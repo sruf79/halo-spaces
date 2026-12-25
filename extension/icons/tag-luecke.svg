@@ -1,0 +1,9 @@
+<!-- Maske für ein Schlagwort, das vom nächsten überlappt wird: alles sichtbar außer der Form des nächsten (7 px weiter
+     rechts) samt rund 1,5 px Rand – so entsteht der feine Spalt in der Farbe der Zeile, in jedem Zustand -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 14 14" width="14" height="14">
+  <mask id="m">
+    <rect width="14" height="14" fill="#fff"/>
+    <path transform="translate(7 0) scale(1.166667)" fill="#000" stroke="#000" stroke-width="2.6" stroke-linejoin="round" d="M6-.004a1.2 1.2 0 0 0-.844.35l-4.81 4.81a1.202 1.202 0 0 0 0 1.688l4.81 4.81a1.202 1.202 0 0 0 1.688 0l4.789-4.79c.416-.372.37-.911.367-1.063V1.19A1.2 1.2 0 0 0 10.808 0 1272.319 1272.319 0 0 1 6-.005z"/>
+  </mask>
+  <rect width="14" height="14" mask="url(#m)"/>
+</svg>

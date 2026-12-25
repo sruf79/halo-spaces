@@ -21,6 +21,25 @@
 // Beendet man Thunderbird währenddessen, gehen wartende Mails vorher hinaus.
 const UNDO_SEND_PREF = "extensions.mailcards.undoSend";
 const UNDO_SEND_CHOICES = [0, 10, 20, 30];
+// Beenden mit denselben Angaben neu anfragen, nicht mitten in der ersten Anfrage: andere offene Fenster fragen nach dem
+// Speichern, und nur wenn niemand abbricht und ok() dann noch gilt, wird beendet. owner.quitAsking: die eigene zweite
+// Anfrage, die der eigene Beobachter übergeht. Neustart (Update installieren) bleibt ein Neustart
+async function quitAgain(data, owner, ok = () => true) {
+  await new Promise(r => Services.tm.dispatchToMainThread(r));
+  const cancel = Cc["@mozilla.org/supports-PRBool;1"].createInstance(Ci.nsISupportsPRBool);
+  cancel.data = false;
+  owner.quitAsking = true;
+  try {
+    Services.obs.notifyObservers(cancel, "quit-application-requested", data);
+    if (!cancel.data && ok()) {
+      Services.startup.quit(Ci.nsIAppStartup.eAttemptQuit | (data == "restart" ? Ci.nsIAppStartup.eRestart : 0));
+      return true;
+    }
+    return false;
+  } finally {
+    owner.quitAsking = false;
+  }
+}
 const UndoSend = {
   pending: new Map(), // Verfassen-Fenster → { msgType, timer, until }
   sending: new Map(), // Verfassen-Fenster → { msgType, run }, solange Thunderbird die Mail verschickt
@@ -236,17 +255,8 @@ const UndoSend = {
       if (background) {
         await this.outboxSent();
       }
-      // nicht mitten in der ersten Anfrage
-      await new Promise(r => Services.tm.dispatchToMainThread(r));
-      const cancel = Cc["@mozilla.org/supports-PRBool;1"].createInstance(Ci.nsISupportsPRBool);
-      cancel.data = false;
-      this.quitAsking = true;
-      Services.obs.notifyObservers(cancel, "quit-application-requested", data);
       // (Fragen der Fenster laufen verschachtelt: inzwischen kann eine neue Mail warten)
-      if (!cancel.data && !this.pending.size && !this.sending.size) {
-        // Neustart (Update installieren) bleibt ein Neustart
-        Services.startup.quit(Ci.nsIAppStartup.eAttemptQuit | (data == "restart" ? Ci.nsIAppStartup.eRestart : 0));
-      }
+      await quitAgain(data, this, () => !this.pending.size && !this.sending.size);
     } catch (e) {
       log("undo send quit error", e);
     } finally {
@@ -326,6 +336,8 @@ const SCHEDULED = "x-halo-scheduled";
 const SEND_LATER_KEEP_MS = 7 * 24 * 60 * 60 * 1000;
 // Nachweis für Entwürfe aus früheren Fassungen (nur X-Halo-Send-At, kein Auftrag)
 const SEND_PROOF = "extensions.mailcards.sendLaterProof";
+// Hinweise zu geplanten Mails, die noch auf ein Hauptfenster warten
+const SEND_NOTICES = "extensions.mailcards.sendLaterNotices";
 // Entwurf ohne Nachweis: Hinweis erst 15 Minuten nach der Sendezeit (ein zweiter
 // Rechner mit einer früheren Fassung sendet ihn bis dahin selbst)
 const SEND_ALT_GRACE = 15 * 60 * 1000;
@@ -334,6 +346,9 @@ const SEND_ALT_GRACE = 15 * 60 * 1000;
 const SEND_ALT_RETRY = 10 * 60 * 1000;
 // Kopieren in den Postausgang: nach so langer Wartezeit ohne Abschluss gilt er als offen (Sperre der Runde frei)
 const SEND_COPY_LIMIT_MS = 60 * 1000;
+// Kunstnummern: Thunderbird vergibt sie für Köpfe ohne Nummer vom Server (z. B. ohne Netz an IMAP abgelegt), ab
+// 0xffffff80 abwärts; Reserve nach unten, echte Nummern vom Server liegen weit darunter
+const SEND_PSEUDO_KEY = 0xffff0000;
 // Postausgang im Hintergrund senden wie Thunderbird selbst: dessen
 // automatischer Weg (nsMsgSendLater, Zeitgeber nach „Nachricht im Postausgang
 // abgelegt“) überspringt Mails mit dem Flag „Queued“, also die mit
@@ -349,7 +364,8 @@ function sendOutboxInBackground() {
 }
 const SendLater = {
   timer: null,
-  // geplante Mails dieses Rechners: Kennung → { id, at, messageId (des Entwurfs), folder, origURIs, disposition,
+  // geplante Mails dieses Rechners: Kennung → { id, at, messageId (des Entwurfs), folder, key (Nummer des Entwurfs im
+  // Ordner, fehlt bei einem Platzhalter), origURIs, disposition,
   // stale: Entwurf seither geändert, die abgelegte Mail ist veraltet und geht nie hinaus,
   // gone: Entwurf im noch vorhandenen Konto gelöscht, die Planung ist abgesagt }
   jobs: null,
@@ -373,6 +389,84 @@ const SendLater = {
   jobFor(hdr) {
     const id = hdr.getStringProperty(SCHEDULED).split(" ")[1];
     return this.jobs?.get(id) || [...(this.jobs?.values() || [])].find(j => j.messageId && j.messageId == hdr.messageId) || null;
+  },
+  // Nummer, wenn sie vom Server stammt, sonst 0 (fehlt oder Kunstnummer; gilt auch für schon gespeicherte Aufträge)
+  realKey(key) {
+    return key > 0 && key < SEND_PSEUDO_KEY ? key : 0;
+  },
+  // Nummer eines Entwurfs im Ordner für den Auftrag; 0: Platzhalter (IMAP legt nach dem Ablegen teils einen Kopf mit
+  // vorläufiger Nummer an, ohne Netz einen mit Kunstnummer ohne Merkmal), der Auftrag wird dann in einer späteren
+  // frischen Runde gebunden
+  draftKey(hdr) {
+    let pseudo = 0;
+    try {
+      pseudo = hdr.getUint32Property?.("pseudoHdr") || 0;
+    } catch {} // gewollt: Eigenschaft fehlt, kein Platzhalter
+    return pseudo ? 0 : this.realKey(hdr.messageKey);
+  },
+  // ist dieser Entwurf genau der, zu dem geplant wurde? Message-ID gleich; bei IMAP auch Ordner und Nummer (ein am
+  // Server ersetzter Entwurf kann dieselbe Message-ID tragen, bekommt aber immer eine neue Nummer). Lokale Ordner
+  // ändert nur dieses Thunderbird, und es gibt jedem Speichern eine neue Message-ID. Ohne Message-ID oder Nummer im
+  // Auftrag (wird gerade geplant, Platzhalter, ältere Fassung) nicht zu unterscheiden: gilt als derselbe
+  sameDraft(job, hdr) {
+    if (!job.messageId) {
+      return true;
+    }
+    if (hdr.messageId != job.messageId) {
+      return false;
+    }
+    // maßgeblich ist der Ordner des Auftrags, nicht der des gefundenen Entwurfs: eine Kopie in lokalen Entwürfen ist
+    // nicht der geplante IMAP-Entwurf (sonst wirkte ein Löschen am Handy nicht)
+    if (!job.folder || !this.imapFolder(job.folder)) {
+      return true;
+    }
+    if (hdr.folder?.URI != job.folder) {
+      return false;
+    }
+    return !this.realKey(job.key) || hdr.messageKey == job.key;
+  },
+  // liegt der Ordner (Adresse) in einem IMAP-Konto? Auch, wenn Thunderbird ihn gerade nicht kennt
+  imapFolder(uri) {
+    try {
+      const folder = MailServices.folderLookup.getFolderForURL(uri);
+      if (folder) {
+        return folder.server?.type == "imap";
+      }
+    } catch {} // gewollt: unbekannt, dann nach der Adresse
+    return uri.startsWith("imap:");
+  },
+  // liegt der Entwurf des Auftrags noch in seinem Ordner (nicht als gelöscht markiert)?
+  draftPresent(job) {
+    try {
+      const folder = job.folder && MailServices.folderLookup.getFolderForURL(job.folder);
+      const gone = Ci.nsMsgMessageFlags.Expunged | Ci.nsMsgMessageFlags.IMAPDeleted;
+      return !!folder && [...folder.msgDatabase.enumerateMessages()].some(h => !(h.flags & gone) && this.sameDraft(job, h));
+    } catch {
+      return false;
+    }
+  },
+  // Aufträge ohne Nummer (geplant über einen Platzhalter, ältere Fassung) nach einem frisch gelesenen IMAP-Ordner an
+  // den einen passenden Entwurf binden; bei mehreren bleibt es offen
+  async bindKeys(folder, jobs) {
+    if (folder.server?.type != "imap") {
+      return;
+    }
+    let hdrs;
+    try {
+      hdrs = [...folder.msgDatabase.enumerateMessages()];
+    } catch {
+      return;
+    }
+    for (const job of jobs.values()) {
+      if (this.realKey(job.key) || !job.messageId || job.folder != folder.URI) {
+        continue;
+      }
+      const found = hdrs.filter(h => h.messageId == job.messageId && this.draftKey(h));
+      if (found.length == 1) {
+        job.key = this.draftKey(found[0]);
+        await this.saveJob(job);
+      }
+    }
   },
   // ---- Ablage der fertigen Mails: je geplante Mail <Kennung>.eml und <Kennung>.json
   path(id, ext) {
@@ -431,15 +525,52 @@ const SendLater = {
     return parts.join("");
   },
   // Hinweis als Karte im Fenster (eigene Funktion: der Test ersetzt sie, Marionette schlösse den Dialog selbst).
-  // false: kein Hauptfenster, nichts gezeigt
+  // false: kein Hauptfenster, nichts gezeigt; sonst ein Promise, das mit dem Schließen des Dialogs endet
   notify(text, win = Services.wm.getMostRecentWindow("mail:3pane")) {
     if (!win || win.closed) {
       return false;
     }
     const P = Services.prompt;
-    P.asyncAlert(win.browsingContext.top, P.MODAL_TYPE_WINDOW, tr("Send Later"), text).catch(e => log("send later notice error", e));
-    return true;
+    return P.asyncAlert(win.browsingContext.top, P.MODAL_TYPE_WINDOW, tr("Send Later"), text).catch(e => log("send later notice error", e)).then(() => true);
   },
+  // offene Hinweise im Profil ([{ id, text }]): sie überstehen Beenden und Neustart
+  notices() {
+    try {
+      const list = JSON.parse(Services.prefs.getStringPref(SEND_NOTICES, "[]"));
+      return Array.isArray(list) ? list.filter(n => n && typeof n.text == "string") : [];
+    } catch {
+      return []; // gewollt: kaputt, wie leer
+    }
+  },
+  // Hinweis zu einer geplanten Mail (id: Kennung des Auftrags bzw. Message-ID, je id nur einmal): zuerst im Profil
+  // festhalten, dann zeigen, sobald ein Hauptfenster offen ist. Vor dem Zurücknehmen der Planung aufrufen
+  tell(text, id) {
+    const list = this.notices();
+    if (!list.some(n => n.id == id)) {
+      list.push({ id, text });
+      Services.prefs.setStringPref(SEND_NOTICES, JSON.stringify(list.slice(-50)));
+    }
+    this.flush();
+  },
+  // offene Hinweise in einem Dialog zeigen (gleiche Texte einmal) und erst nach dem Schließen streichen; ohne
+  // Hauptfenster oder bei schon offenem Dialog bleibt alles für eine spätere Runde liegen
+  flush() {
+    const list = this.notices();
+    if (this.showing || !list.length) {
+      return;
+    }
+    const shown = this.notify([...new Set(list.map(n => n.text))].join("\n\n"));
+    if (!shown) {
+      return;
+    }
+    this.showing = true;
+    Promise.resolve(shown).catch(e => log("send later notice error", e)).then(() => {
+      this.showing = false;
+      const ids = new Set(list.map(n => n.id));
+      Services.prefs.setStringPref(SEND_NOTICES, JSON.stringify(this.notices().filter(n => !ids.has(n.id))));
+    });
+  },
+  showing: false,
   // Entwürfe, die gerade in einem Verfassen-Fenster offen sind: ihre Adressen und die Kennungen geplanter Mails
   // (beim Speichern wechselt die Adresse, beim Planen fehlt sie kurz)
   openDrafts() {
@@ -653,7 +784,7 @@ const SendLater = {
     // (inzwischen gesendet oder neu geplant: nichts mehr festzuhalten)
     if (draft && win.__mcPlan == plan && this.jobs.has(plan.job.id)) {
       draft.setStringProperty(SCHEDULED, `${plan.at} ${plan.job.id}`);
-      Object.assign(plan.job, { messageId: draft.messageId, folder: draft.folder.URI });
+      Object.assign(plan.job, { messageId: draft.messageId, folder: draft.folder.URI, key: this.draftKey(draft) });
       await this.saveJob(plan.job);
     }
     return result;
@@ -671,10 +802,59 @@ const SendLater = {
       return false;
     }
     if (plan?.job?.stale && !unsaved) {
-      this.replan(win).catch(e => log("send later replan error", e));
+      // (bis zum Ende der laufenden Beenden-Anfrage festgehalten: sie fragt nach dem Neuplanen selbst noch einmal)
+      const replan = this.replan(win).catch(e => {
+        log("send later replan error", e);
+        return false;
+      });
+      this.replanning.add(replan);
+      Services.tm.dispatchToMainThread(() => this.replanning.delete(replan));
       return false;
     }
     return true;
+  },
+  // Neuplanen aus canClose, begonnen in diesem Durchgang der Ereignisschleife (Promise mit true: geglückt)
+  replanning: new Set(),
+  quitObserver: null,
+  quitAsking: false,
+  // Beenden mit einer gespeicherten, noch nicht neu geplanten Mail: canClose sagt das Beenden ab und plant neu. Ist die
+  // Anfrage vorbei (alle Beobachter gefragt), auf das Neuplanen warten und, wenn alles geglückt ist, mit denselben
+  // Angaben neu anfragen. Scheitert ein Neuplanen oder ist die Zeit vorbei (Rückfrage), bleibt Thunderbird offen
+  observeQuit() {
+    if (this.quitObserver) {
+      return;
+    }
+    this.quitObserver = {
+      // die Verfassen-Fenster fragen vor oder nach diesem Beobachter: Neuplanen von davor jetzt, von danach nach der
+      // Anfrage einsammeln (beides vor dem Austragen aus replanning, das erst nach der Anfrage drankommt)
+      observe: (subject, topic, data) => {
+        if (this.quitAsking) {
+          return;
+        }
+        const started = new Set(this.replanning);
+        Services.tm.dispatchToMainThread(() => {
+          this.replanning.forEach(r => started.add(r));
+          this.quitAfterReplan(subject, data, [...started]).catch(e => log("send later quit error", e));
+        });
+      },
+    };
+    Services.obs.addObserver(this.quitObserver, "quit-application-requested");
+  },
+  unobserveQuit() {
+    if (this.quitObserver) {
+      Services.obs.removeObserver(this.quitObserver, "quit-application-requested");
+      this.quitObserver = null;
+    }
+  },
+  async quitAfterReplan(subject, data, replans) {
+    let cancelled = false;
+    try {
+      cancelled = subject.QueryInterface(Ci.nsISupportsPRBool).data;
+    } catch {} // gewollt: keine Antwort lesbar, nichts tun
+    if (!cancelled || !replans.length || !(await Promise.all(replans)).every(Boolean)) {
+      return false;
+    }
+    return quitAgain(data, this);
   },
   // geänderte Mail mit derselben Zeit neu planen; ist die Zeit vorbei, zuerst fragen
   async replan(win) {
@@ -888,8 +1068,8 @@ const SendLater = {
     const raw = await this.readJob(job);
     const drafts = raw !== null && this.localFolder(Ci.nsMsgFolderFlags.Drafts, "Drafts");
     if (drafts && await this.queueRaw(raw, drafts)) {
+      this.tell(tr("A scheduled message was not sent. It is in Drafts: open it and send it again."), job.id);
       await this.dropJob(job);
-      this.notify(tr("A scheduled message was not sent. It is in Drafts: open it and send it again."));
     }
   },
   // Planen; true nur, wenn fertige Mail und Entwurf nachweislich abgelegt sind. Sonst bleibt das Fenster mit
@@ -902,7 +1082,8 @@ const SendLater = {
     const { Later, SaveAsDraft } = Ci.nsIMsgCompDeliverMode;
     const autosave = win.gAutoSaveTimeout;
     win.clearTimeout(autosave);
-    // nach dem Senden schließt Thunderbird das Fenster selbst, gebraucht wird es noch für den Entwurf
+    // nach dem Senden schließt Thunderbird das Fenster selbst, gebraucht wird es noch für den Entwurf; auch der
+    // Schließknopf des Systems („close“) wirkt bis zum Ende des Planens nicht
     const keepOpen = event => {
       if (event.target == win || event.target == win.document) {
         event.preventDefault();
@@ -914,7 +1095,18 @@ const SendLater = {
       asked ||= !!event.detail?.exception;
     };
     win.addEventListener("DOMWindowClose", keepOpen);
+    win.addEventListener("close", keepOpen);
     win.addEventListener("compose-prepare-message-completed", onPrepared);
+    // Fenster bis zum Ende des Planens gesperrt (Senden, Tippen): Thunderbird entsperrt nach jedem seiner Schritte selbst
+    const lock = on => {
+      try {
+        if (!win.closed) {
+          win.ToggleWindowLock?.(on);
+        }
+      } catch (e) {
+        log("send later lock error", e);
+      }
+    };
     const previous = win.__mcPlan?.job; // bisherige Fassung derselben Mail
     const wasValid = previous && !previous.stale;
     let job = null, queued = null, done = false, left = false, kept = false; // left: Kopie liegt noch im Postausgang, kept: dazu liegt ein Merker
@@ -960,6 +1152,7 @@ const SendLater = {
         await this.step(win, Later);
       } finally {
         fields.draftId = draftId;
+        lock(true);
       }
       queued = await this.findById(this.laterFolder(), fields.messageId);
       if (queued && known.has(queued.messageKey)) {
@@ -997,6 +1190,7 @@ const SendLater = {
       Object.assign(fields, { forcePlainText, useMultipartAlternative });
       fields.setHeader("X-Halo-Scheduled", `${job.at} ${job.id}`);
       await this.step(win, SaveAsDraft);
+      lock(true);
       const draft = await this.findById(MailServices.folderLookup.getFolderForURL(win.gMsgCompose.savedFolderURI), fields.messageId, 4);
       if (!draft) {
         throw new Error("draft not saved");
@@ -1004,6 +1198,7 @@ const SendLater = {
       draft.setStringProperty(SCHEDULED, `${job.at} ${job.id}`);
       job.messageId = draft.messageId;
       job.folder = draft.folder.URI;
+      job.key = this.draftKey(draft);
       await this.saveJob(job);
       done = true;
     } catch (e) {
@@ -1030,6 +1225,11 @@ const SendLater = {
         }
         await this.saveJob(job);
         kept = true;
+      } else if (!done && job && win.closed && this.jobs?.get(job.id) == job) {
+        // Fenster trotz Sperre weg, bevor der Entwurf lag: die fertige Mail als Entwurf retten (mit Hinweis), statt sie
+        // zu verwerfen; Getipptes ginge sonst mit dem Fenster verloren
+        // (eine bisherige Fassung bleibt veraltet: ihr Entwurf bekommt in der nächsten Runde den Hinweis „nicht gesendet“)
+        await this.rescue(job);
       } else if (drop) {
         await this.dropJob(drop);
       }
@@ -1037,6 +1237,7 @@ const SendLater = {
       log("send later cleanup error", e);
     }
     win.removeEventListener("DOMWindowClose", keepOpen);
+    win.removeEventListener("close", keepOpen);
     win.removeEventListener("compose-prepare-message-completed", onPrepared);
     win.__mcScheduling = win.__mcPlanning = null;
     if (done) {
@@ -1046,6 +1247,7 @@ const SendLater = {
       return true;
     }
     if (!win.closed) {
+      lock(false);
       // (sonst ginge die Kopfzeile bei „Senden“ mit an die Empfänger)
       win.gMsgCompose.compFields.deleteHeader("X-Halo-Scheduled");
       win.gContentChanged = true; // beim Schließen wieder nach dem Speichern fragen
@@ -1098,7 +1300,9 @@ const SendLater = {
     this.ended = false;
     if (!this.hooked) {
       this.hooked = true;
+      this.observeQuit();
       enhancer.restorers.push(() => {
+        this.unobserveQuit();
         this.gen++;
         this.ended = true;
         clearTimeout(this.retry);
@@ -1191,7 +1395,12 @@ const SendLater = {
         // noch nicht erfasster Ordner: auffrischen, bis er erfasst ist (auch nach einem Start ohne Netz), außer in der
         // Startrunde höchstens alle 10 Minuten
         const pending = !!proof && proof.altPending.includes(folder.URI);
-        const needed = imap && (update || this.dueIn(folder, null, ids).length > 0);
+        // (auch, wenn ein Entwurf zu einem Auftrag passt, aber nicht der geplante ist: entschieden wird nur frisch)
+        // Auftrag hier noch ohne Nummer: bald nach dem Planen binden, nicht erst zur Sendezeit (bis dahin könnte der
+        // Entwurf am Server mit gleicher Message-ID ersetzt sein, gebunden würde dann an den neuen)
+        const replaced = [];
+        const unbound = [...jobs.values()].some(j => j.folder == folder.URI && j.messageId && !this.realKey(j.key));
+        const needed = imap && (update || unbound || this.dueIn(folder, null, ids, null, null, replaced).length > 0 || replaced.some(c => !c.copy));
         const retry = imap && pending && Date.now() - (this.altAsked.get(folder.URI) || 0) >= SEND_ALT_RETRY;
         const ask = needed || retry;
         if (ask && pending) {
@@ -1215,7 +1424,31 @@ const SendLater = {
         }
         const unproven = [];
         // (noch nicht erfasst: kein Hinweis „nicht gesendet“, die Entwürfe bekommen vielleicht noch den Nachweis)
-        const due = this.dueIn(folder, seen, ids, proof && captured ? unproven : null, strangers);
+        if (ask) {
+          await this.bindKeys(folder, jobs); // (nur frisch gelesen)
+        }
+        const changed = [];
+        const due = this.dueIn(folder, seen, ids, proof && captured ? unproven : null, strangers, changed);
+        for (const { hdr, job, copy } of changed) {
+          // nur mit frischem Stand (lokal immer; IMAP nur nach geglücktem Abruf in dieser Runde)
+          if (imap && !ask || stopped() || jobs.get(job.id) != job) {
+            continue;
+          }
+          const own = [job.id, undefined].includes(hdr.getStringProperty(SCHEDULED).split(" ")[1]);
+          if (copy) {
+            if (own) {
+              this.unmark(hdr); // Kopie des geplanten Entwurfs: nur das eigene Merkmal weg
+            }
+            continue;
+          }
+          // der geplante Entwurf wurde anderswo ersetzt (gleiche Message-ID oder Kennung, neue Nummer): die abgelegte
+          // Mail hätte den alten Text. Nichts senden, der Entwurf bleibt, einmal Bescheid geben
+          this.tell(tr("A scheduled message was not sent. It is in Drafts: open it and send it again."), job.id);
+          if (own) {
+            this.unmark(hdr);
+          }
+          await this.dropJob(job);
+        }
         for (const hdr of unproven) {
           // ohne Nachweis: geht nie hinaus; einmal Hinweis, eigenes Merkmal weg, Entwurf bleibt. Ohne Hauptfenster
           // gilt er als noch nicht gemeldet und kommt in einer späteren Runde wieder dran
@@ -1255,6 +1488,11 @@ const SendLater = {
             }
             const alive = () => !stopped();
             const result = job ? await this.queueJob(job, outbox, alive) : await this.queueWithoutHeader(hdr, outbox, alive);
+            if (result === null) {
+              // nicht so zu senden, wie sie gedacht war: Entwurf bleibt, einmal Bescheid geben (festgehalten, bevor die
+              // Planung zurückgenommen wird; ohne Hauptfenster kommt er, sobald eines offen ist)
+              this.tell(tr("A scheduled message was not sent. It is in Drafts: open it and send it again."), job ? job.id : hdr.messageId);
+            }
             if (result === null || result) {
               // gleich als erledigt vermerken: scheitert das Löschen unten, ginge die Mail sonst in der nächsten Runde erneut
               this.unmark(hdr);
@@ -1266,10 +1504,7 @@ const SendLater = {
                 altSent = true;
               }
             }
-            if (result === null) {
-              // nicht so zu senden, wie sie gedacht war: Entwurf bleibt, einmal Bescheid geben
-              this.notify(tr("A scheduled message was not sent. It is in Drafts: open it and send it again."));
-            } else if (result) {
+            if (result) {
               done.push(hdr);
             }
           } catch (e) {
@@ -1374,13 +1609,16 @@ const SendLater = {
         }
       }
       this.busy = false;
+      this.flush(); // offene Hinweise, sobald ein Hauptfenster offen ist (auch nach einem Neustart)
       enhancer?.countScheduled(); // Zeile „Send Later“ in den Favoriten
     }
   },
   // fällige Entwürfe eines Ordners; seen sammelt die Kennungen aller noch vorhandenen geplanten Mails. ids: Nachweis
   // für Entwürfe aus früheren Fassungen (ohne ihn ist keiner fällig); unproven sammelt die ohne Nachweis, die
-  // 15 Minuten über der Sendezeit liegen; strangers sammelt Kennung → Entwurf für Kennungen ohne Auftrag hier
-  dueIn(folder, seen = null, ids = null, unproven = null, strangers = null) {
+  // 15 Minuten über der Sendezeit liegen; strangers sammelt Kennung → Entwurf für Kennungen ohne Auftrag hier;
+  // changed sammelt { hdr, job, copy } für Entwürfe, die über Kennung oder Message-ID zu einem Auftrag passen, aber
+  // nicht der geplante sind (copy: der geplante liegt noch, sonst wurde er anderswo ersetzt). Sie sind nie fällig
+  dueIn(folder, seen = null, ids = null, unproven = null, strangers = null, changed = null) {
     let db;
     try {
       db = folder.msgDatabase;
@@ -1390,8 +1628,15 @@ const SendLater = {
     const now = Date.now();
     const open = this.openDrafts();
     const due = [];
+    const deleted = Ci.nsMsgMessageFlags.Expunged | Ci.nsMsgMessageFlags.IMAPDeleted;
     for (const hdr of db.enumerateMessages()) {
       const job = this.jobFor(hdr);
+      if (job && !this.sameDraft(job, hdr)) {
+        if (!(hdr.flags & deleted) && !(open.size && (open.has(job.id) || open.has(folder.getUriForMsg(hdr))))) {
+          changed?.push({ hdr, job, copy: this.draftPresent(job) });
+        }
+        continue;
+      }
       if (job && !this.scheduledAt(hdr) && !hdr.getStringProperty(SCHEDULED)) {
         hdr.setStringProperty(SCHEDULED, `${job.at} ${job.id}`); // Kopfzeile noch nicht in der Datenbank
       }
@@ -1646,6 +1891,246 @@ const SendLater = {
   },
 };
 
+// ---------- Anzeigefarben der Schlagwörter ----------
+// Die fünf Grundfarben von Thunderbird passen nicht zur Palette von halo.spaces
+// (Maintainer 25.12.2026, Fassung 3 mit „ja“ bestätigt): angezeigt werden sie in
+// den Systemfarben hell bzw. dunkel; die gespeicherte Farbe bleibt unverändert,
+// jede selbst gewählte Farbe bleibt, wie sie ist. Einzige Stelle der Zuordnung:
+// Mailliste, Schlagwort-Ordner (tagColorRules), Menüs (TagMenus.icon); die
+// Schlagwortliste der Einstellungen wiederholt sie in spaces.css,
+// tests/logik/schlagwort-farben.test.mjs hält beide gleich. Hoher Kontrast:
+// Thunderbirds Farben bleiben.
+const TAG_DISPLAY_COLORS = {
+  "#ff0000": ["#FF3B30", "#FF453A"],
+  "#ff9900": ["#E07F00", "#FF9F0A"],
+  "#009900": ["#28A046", "#30D158"],
+  "#3333ff": ["#5856D6", "#7D7AFF"],
+  "#993399": ["#AF52DE", "#BF5AF2"],
+};
+
+function tagDisplayColor(color, dark) {
+  const pair = TAG_DISPLAY_COLORS[String(color || "").trim().toLowerCase()];
+  return pair ? pair[dark ? 1 : 0] : color;
+}
+
+// Schlagwort-Schild im Mailkopf (Soll des designers 25.12.2026, tag-schild-mailkopf.md): zarte Fläche in der
+// Anzeigefarbe (hell 14 % auf #FFFFFF, dunkel 24 % auf #1E1E1E), Schrift im selben Ton (Anzeigefarbe in Schritten
+// von 1 % mit Schwarz bzw. Weiß gemischt, bis der Kontrast zur Fläche mindestens 5 ist; bei „Kontrast erhöhen“
+// mindestens 7, dann auch Rand in der Schriftfarbe). Grautöne, die im Grund verschwinden (Kanalspanne höchstens 24,
+// Kontrast zum Grund unter 1,3): Fläche --mt-control, Schrift --mt-text.
+// color: Farbe des Schlagworts (#rrggbb); Ergebnis { hell, dunkel } mit { fl, tx, hc } als CSS-Werte, oder null
+function tagShield(color) {
+  const parse = s => {
+    let t = String(s || "").trim().replace(/^#/, "");
+    if (t.length == 3) {
+      t = [...t].map(c => c + c).join("");
+    }
+    return /^[0-9a-f]{6}$/i.test(t) ? [0, 2, 4].map(i => parseInt(t.slice(i, i + 2), 16)) : null;
+  };
+  const hex = c => "#" + c.map(v => v.toString(16).padStart(2, "0")).join("").toUpperCase();
+  const lum = c => {
+    const [r, g, b] = c.map(v => {
+      v /= 255;
+      return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+    });
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  };
+  const contrast = (a, b) => {
+    const x = lum(a), y = lum(b);
+    return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05);
+  };
+  const mix = (a, b, p) => a.map((v, i) => Math.round(v * (1 - p) + b[i] * p));
+  if (!parse(color)) {
+    return null;
+  }
+  const make = dark => {
+    const c = parse(tagDisplayColor(String(color).trim(), dark));
+    const ground = dark ? [30, 30, 30] : [255, 255, 255];
+    if (Math.max(...c) - Math.min(...c) <= 24 && contrast(c, ground) < 1.3) {
+      return { fl: "var(--mt-control)", tx: "var(--mt-text)", hc: "var(--mt-text)" };
+    }
+    const fl = mix(ground, c, dark ? 0.24 : 0.14);
+    const text = target => {
+      const end = dark ? [255, 255, 255] : [0, 0, 0];
+      for (let p = 0; p <= 100; p++) {
+        const m = mix(c, end, p / 100);
+        if (contrast(m, fl) >= target || p == 100) {
+          return hex(m);
+        }
+      }
+    };
+    return { fl: hex(fl), tx: text(5), hc: text(7) };
+  };
+  return { hell: make(false), dunkel: make(true) };
+}
+
+// Mailkopf (about:message): Thunderbird setzt Farbe und Fläche als style am li.tag (buildTags in header-fields.js);
+// das Schild bekommt seine Werte als Eigenschaften am Eintrag, die Regeln dazu stehen in spaces.css
+// (hell/dunkel und „Kontrast erhöhen“ wechseln dort per Medienbedingung, auch bei offener Mail)
+function tagShieldApply(row) {
+  for (const li of row.querySelectorAll("li.tag")) {
+    const bg = /rgba?\((\d+),\s*(\d+),\s*(\d+)/.exec(li.style.backgroundColor || "");
+    const shield = bg && tagShield("#" + [bg[1], bg[2], bg[3]].map(v => (+v).toString(16).padStart(2, "0")).join(""));
+    if (!shield) {
+      continue;
+    }
+    for (const [mode, key] of [["l", "hell"], ["d", "dunkel"]]) {
+      li.style.setProperty(`--mc-tag-fl-${mode}`, shield[key].fl);
+      li.style.setProperty(`--mc-tag-tx-${mode}`, shield[key].tx);
+      li.style.setProperty(`--mc-tag-hc-${mode}`, shield[key].hc);
+    }
+    li.setAttribute("data-mc-tag-schild", "");
+  }
+}
+
+// Stilregeln für about:3pane: Thunderbird setzt --tag-<key>-backcolor am body
+// (Symbole der Mailliste) und --icon-color an den Schlagwort-Ordnern, beides
+// inline – die Regeln gewinnen mit !important. tags: [{ key, color }],
+// esc: CSS.escape. Leer, wenn kein Schlagwort eine Grundfarbe hat
+function tagColorRules(tags, esc) {
+  const block = dark => {
+    const out = [];
+    for (const { key, color } of tags) {
+      const shown = tagDisplayColor(color, dark);
+      if (!color || shown == color) {
+        continue;
+      }
+      const k = esc(key);
+      out.push(`body { --tag-${k}-backcolor: ${shown} !important; }`);
+      out.push(`#folderTree li[data-tag-key="${k}"] > .container .icon { --icon-color: ${shown} !important; }`);
+    }
+    return out.join("\n");
+  };
+  const light = block(false);
+  if (!light) {
+    return "";
+  }
+  return `@media not (forced-colors: active) {\n${light}\n}\n` +
+    `@media (not (forced-colors: active)) and (prefers-color-scheme: dark) {\n${block(true)}\n}\n`;
+}
+
+const TagColors = {
+  // Form der Symbole in der Mailliste (Schattenbaum von thread-card-tags)
+  sheet: () => `resource://mailcards/tagsymbole.css?v=${extensionVersion}`,
+  apply(doc) {
+    let style = doc.getElementById("mc-tag-colors");
+    if (!style) {
+      style = doc.createElement("style");
+      style.id = "mc-tag-colors";
+      doc.head.appendChild(style);
+    }
+    style.textContent = tagColorRules(MailServices.tags.getAllTags(), doc.defaultView.CSS.escape);
+  },
+  addSheet(el) {
+    const root = el.shadowRoot;
+    if (root && !root.querySelector("link.mc-tag-sheet")) {
+      const link = el.ownerDocument.createElement("link");
+      link.rel = "stylesheet";
+      link.className = "mc-tag-sheet";
+      link.href = this.sheet();
+      root.append(link);
+    }
+  },
+  // about:message: das Schild der Schlagwörter im Mailkopf (tagShieldApply) nach jedem buildTags von Thunderbird
+  attachHeader(win, push) {
+    const hook = Row => {
+      if (!Row || Row.prototype.__mcBuildTags) {
+        return;
+      }
+      const original = Row.prototype.buildTags;
+      Row.prototype.__mcBuildTags = original;
+      Row.prototype.buildTags = function (...args) {
+        const result = original.apply(this, args);
+        try {
+          tagShieldApply(this);
+        } catch (e) {
+          log("tag shield", e);
+        }
+        return result;
+      };
+      for (const row of win.document.querySelectorAll("[is='header-tags-row']")) {
+        tagShieldApply(row);
+      }
+      push(() => {
+        Row.prototype.buildTags = original;
+        delete Row.prototype.__mcBuildTags;
+      });
+    };
+    const Row = win.customElements.get("header-tags-row");
+    if (Row) {
+      hook(Row);
+    } else {
+      win.customElements.whenDefined("header-tags-row").then(hook, () => {});
+    }
+  },
+  // about:3pane: Farben einsetzen und bei jeder Änderung der Schlagwörter
+  // (Thunderbirds setUpTagStyles) erneuern; jedes Symbolfeld bekommt beim
+  // Einhängen das eigene Stilblatt in seinen Schattenbaum
+  attach(win, push) {
+    const doc = win.document;
+    this.apply(doc);
+    const pane = win.threadPane;
+    if (pane && typeof pane.setUpTagStyles == "function" && !pane.__mcTagStyles) {
+      const original = pane.setUpTagStyles;
+      pane.__mcTagStyles = original;
+      pane.setUpTagStyles = function (...args) {
+        const result = original.apply(this, args);
+        try {
+          TagColors.apply(doc);
+        } catch (e) {
+          log("tag colors", e);
+        }
+        return result;
+      };
+      push(() => {
+        pane.setUpTagStyles = original;
+        delete pane.__mcTagStyles;
+      });
+    }
+    // Neue Symbolfelder beobachten statt connectedCallback am Prototyp zu ersetzen: der Browser liest die
+    // Lebenszyklus-Rückrufe eines Custom Elements nur einmal bei customElements.define, ein späterer
+    // Austausch am Prototyp wird nie aufgerufen. Den Schattenbaum legt Thunderbird beim Einhängen synchron
+    // an, der Beobachter läuft danach und findet ihn also schon vor.
+    if (!win.__mcTagObserver) {
+      const scan = node => {
+        if (node.nodeType != 1) {
+          return;
+        }
+        if (node.localName == "thread-card-tags") {
+          this.addSheet(node);
+        }
+        for (const el of node.getElementsByTagName("thread-card-tags")) {
+          this.addSheet(el);
+        }
+      };
+      const observer = new win.MutationObserver(records => {
+        try {
+          for (const r of records) {
+            for (const n of r.addedNodes) {
+              scan(n);
+            }
+          }
+        } catch (e) {
+          log("tag sheet", e);
+        }
+      });
+      // (die Karten liegen in der Mailliste; nur ohne sie das ganze Dokument)
+      const scope = doc.getElementById("threadTree") || doc.documentElement;
+      observer.observe(scope, { childList: true, subtree: true });
+      win.__mcTagObserver = observer;
+      scan(scope);
+      push(() => {
+        observer.disconnect();
+        delete win.__mcTagObserver;
+        for (const el of doc.querySelectorAll("thread-card-tags")) {
+          el.shadowRoot?.querySelector("link.mc-tag-sheet")?.remove();
+        }
+      });
+    }
+    push(() => doc.getElementById("mc-tag-colors")?.remove());
+  },
+};
+
 // ---------- Schlagwörter in Menüs (wie die Schlagwort-Ordner) ----------
 // Thunderbird füllt jedes Schlagwort-Menü mit InitMessageTags: „Markieren“
 // in der Toolbar, Mail → Schlagwort in der Menüleiste, Weitere Aktionen →
@@ -1661,8 +2146,12 @@ const SendLater = {
 const TAG_FOLDER_PATH = "M3 7.8A2.3 2.3 0 0 1 5.3 5.5h3.9l2.1 2.1h7.4A2.3 2.3 0 0 1 21 9.9v7.8a2.3 2.3 0 0 1-2.3 2.3H5.3A2.3 2.3 0 0 1 3 17.7z";
 const TagMenus = {
   // (gleicher Ordner wie --mi-folder in userChrome.css)
-  icon(color, filled) {
-    const c = color || "#8E8E93";
+  // win: Fenster des Menüs – dort entscheidet sich hell oder dunkel
+  // (Anzeigefarben oben; bei hohem Kontrast Thunderbirds Farbe)
+  icon(color, filled, win) {
+    const dark = !!win?.matchMedia?.("(prefers-color-scheme: dark)").matches;
+    const forced = !!win?.matchMedia?.("(forced-colors: active)").matches;
+    const c = (forced ? color : tagDisplayColor(color, dark)) || "#8E8E93";
     const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="${filled ? c : "none"}" stroke="${c}" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="${TAG_FOLDER_PATH}"/>${filled ? "" : '<path d="M3 10.3h18"/>'}</svg>`;
     return "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg);
   },
@@ -1692,7 +2181,7 @@ const TagMenus = {
       item.removeAttribute("type");
       item.setAttribute("label", tag.tag);
       item.classList.add("menuitem-iconic", "mc-tag-item");
-      const image = this.icon(tag.color, item.hasAttribute("checked"));
+      const image = this.icon(tag.color, item.hasAttribute("checked"), popup.ownerGlobal);
       // image für die native Menüleiste von macOS; in unseren Menüs steht
       // dasselbe Bild als eigenes Element bündig mit dem Text (userChrome.css)
       item.setAttribute("image", image);

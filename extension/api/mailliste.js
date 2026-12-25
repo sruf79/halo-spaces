@@ -470,6 +470,19 @@ class EnhancerMailliste {
       }
       return true;
     };
+    // Karte nach Löschen, Archivieren, Verschieben und Spam aus der Konversation nehmen
+    const removeCard = t => {
+      // Rahmen weg, kein Sprung auf die Nachbarkarte; bis zur nächsten Wahl wirken
+      // Löschen, Archivieren, Verschieben und Spam auf nichts (Vorgabe designer)
+      if (t.classList.contains("mc-selected")) {
+        conv.gesperrt = true;
+      }
+      const box = t.parentNode;
+      t.remove();
+      updateConversationCount(box);
+      conv.refreshToolbar();
+      win.top?.goUpdateCommand?.("cmd_delete");
+    };
     const cardRun = (command, t, args) => {
       if (!cardEnabled(command, t)) {
         return;
@@ -510,8 +523,26 @@ class EnhancerMailliste {
             // ältere Fassung (ESR): msgWindow, sonst gäbe es dort kein Rückgängig
             archiver.interactive = true;
             archiver.msgWindow = msgWindow;
-            archiver.archiveMessages([hdr]);
-            gone = true;
+            // Ergebnis abwarten (ab 162/163 meldet der Archivierer Fehlschläge): bei Fehler bleibt die Karte, die Meldung
+            // wie bei Thunderbird; bis dahin läuft kein zweites Archivieren dieser Karte
+            if (t.__mcArchiving) {
+              return;
+            }
+            t.__mcArchiving = true;
+            (async () => {
+              try {
+                await archiver.archiveMessages([hdr]);
+              } catch (e) {
+                log("card archive error", e);
+                t.__mcArchiving = false;
+                self.showArchiveError(win.top, e).catch(e2 => log("archive error dialog error", e2));
+                return;
+              }
+              t.__mcArchiving = false;
+              if (t.isConnected) {
+                removeCard(t);
+              }
+            })();
             break;
           }
           case "cmd_moveMessage":
@@ -608,17 +639,11 @@ class EnhancerMailliste {
         return;
       }
       if (gone) {
-        // Rahmen weg, kein Sprung auf die Nachbarkarte; bis zur nächsten Wahl wirken
-        // Löschen, Archivieren, Verschieben und Spam auf nichts (Vorgabe designer)
-        if (t.classList.contains("mc-selected")) {
-          conv.gesperrt = true;
-        }
-        const box = t.parentNode;
-        t.remove();
-        updateConversationCount(box);
+        removeCard(t);
+      } else {
+        conv.refreshToolbar();
+        win.top?.goUpdateCommand?.("cmd_delete");
       }
-      conv.refreshToolbar();
-      win.top?.goUpdateCommand?.("cmd_delete");
     };
     if (ctxPopup && !ctxPopup.__mcCardMenu) {
       ctxPopup.__mcCardMenu = true;
@@ -660,7 +685,7 @@ class EnhancerMailliste {
           if (colors.has(key)) {
             item.toggleAttribute("checked", keys.includes(key));
             if (item.classList.contains("mc-tag-item")) {
-              item.setAttribute("image", TagMenus.icon(colors.get(key), keys.includes(key)));
+              item.setAttribute("image", TagMenus.icon(colors.get(key), keys.includes(key), popup.ownerGlobal));
             }
           }
         }
@@ -1805,6 +1830,21 @@ class EnhancerMailliste {
     this.restorers.push(() => sendLater.removeListener(listener));
   }
 
+  // Archivieren einer Karte gescheitert: Meldung wie Thunderbird (Archivordner fehlt bzw. allgemein)
+  async showArchiveError(win, e) {
+    // die Konstante fehlt in älteren Fassungen (161): ohne sie nie „Archivordner fehlt“ (sonst undefined == undefined)
+    const folderMissing = Cr.NS_MSG_ERROR_FOLDER_MISSING;
+    const missing = folderMissing !== undefined && e?.result == folderMissing;
+    const key = missing ? "archive-folder-missing" : "archive-message-error";
+    let title = "", message = "";
+    try {
+      [title, message] = await win.document.l10n.formatValues(["archive-message-error-title", key]);
+    } catch {} // gewollt: ohne Thunderbirds Texte unsere eigenen
+    title ||= tr("Archiving failed");
+    message ||= missing ? tr("The archive folder could not be found.") : tr("The message could not be archived.");
+    Services.prompt.alert(win, title, message);
+  }
+
   async showSendError(hdr, message) {
     const win = Services.wm.getMostRecentWindow("mail:3pane");
     if (!win) {
@@ -2350,6 +2390,7 @@ class EnhancerMailliste {
     safely("open thread", () => this.hookOpenThread(win));
     safely("collapsed commands", () => this.hookCollapsedCommands(win));
     safely("scheduled view", () => this.hookScheduledView(win));
+    safely("tag colors", () => TagColors.attach(win, fn => this.addWinRestorer(win, fn)));
     safely("remind menu", () => Remind.hookMenu(win.document));
     safely("follow up", () => FollowUp.hook(win));
     safely("arrivals", () => this.hookArrivals(win));
@@ -2419,13 +2460,14 @@ class EnhancerMailliste {
     if (mb?.readyState == "complete") {
       safely("message context", () => this.hookMailContext(mb));
       safely("message header", () => this.hookHeaderAvatar(mb));
+      safely("message tag shield", () => TagColors.attachHeader(mb.defaultView, fn => this.addWinRestorer(mb.defaultView, fn)));
       safely("address search", () => this.hookAddressSearch(mb));
       safely("find bar", () => hookFindbarDone(mb));
-      safely("message edge", () => hookMessageScrollEdge(mb));
+      safely("message edge", () => hookMessageScrollEdge(mb, { push: fn => this.addWinRestorer(mb.defaultView, fn) }));
       safely("dark switch", () => hookDarkSwitch(mb.defaultView, { push: fn => this.addWinRestorer(mb.defaultView, fn) }));
       safely("message search pause", () => this.hookMessageSearchPause(mb));
     }
-    safely("scroll edge", () => hookScrollEdge(doc, "#threadTree, #mcConversation"));
+    safely("scroll edge", () => hookScrollEdge(doc, "#threadTree, #mcConversation", { push: fn => this.addWinRestorer(win, fn) }));
     const threadPane = win.threadPane;
 
     // Die echten Thunderbird-Funktionen am Fenster merken. So überschreibt
@@ -2732,7 +2774,7 @@ class EnhancerMailliste {
   // Einmalig wie Apple Mail: „Sammelordner“ (Alle Eingänge, Alle
   // gesendeten …) oben in der Ordnerliste einschalten. Wer sie danach wieder
   // abschaltet, behält das so.
-  enableUnifiedOnce(win, tries = 0) {
+  enableUnifiedOnce(win, tries = 0, waits = 0) {
     const PREF = "extensions.mailcards.unifiedApplied";
     if (Services.prefs.getBoolPref(PREF, false)) {
       return;
@@ -2749,15 +2791,20 @@ class EnhancerMailliste {
     try {
       const hatPosteingang = MailServices.accounts.allFolders.some(f => f.flags & Ci.nsMsgFolderFlags.Inbox);
       if (!hatPosteingang) {
-        // alle 2 s erneut prüfen, bis ein Konto mit Posteingang besteht (neues Konto, Posteingang angelegt)
+        // erneut prüfen, bis ein Konto mit Posteingang besteht (neues Konto, Posteingang angelegt); der Abstand wächst,
+        // ein neu angelegter Ordner löst die Prüfung aber sofort aus (sonst stünde ein eben angelegter Posteingang bis zu
+        // 60 s ohne Sammelordner da)
         if (!win.closed) {
-          win.setTimeout(() => this.enableUnifiedOnce(win, tries + 1), 2000);
+          this.watchNewInbox(win);
+          win.clearTimeout(win.__mcUnifiedTimer);
+          win.__mcUnifiedTimer = win.setTimeout(() => this.enableUnifiedOnce(win, tries + 1, waits + 1), unifiedWait(waits));
         }
         return;
       }
     } catch (e) {
       log("unified folders inbox check error", e);
     }
+    this.unwatchNewInbox(win);
     try {
       const modes = pane.activeModes;
       if (!modes.includes("smart")) {
@@ -2766,6 +2813,38 @@ class EnhancerMailliste {
       Services.prefs.setBoolPref(PREF, true);
     } catch (e) {
       log("unified folders error", e);
+    }
+  }
+
+  // Neuer Ordner (z. B. Posteingang eines neuen Kontos): Prüfung von enableUnifiedOnce gleich neu beginnen, Abstand
+  // wieder ab 2 s; ein einziger Listener und ein einziger Zeitgeber je Fenster
+  watchNewInbox(win) {
+    if (win.__mcUnifiedListener) {
+      return;
+    }
+    const listener = {
+      folderAdded: () => {
+        if (win.closed) {
+          return;
+        }
+        win.clearTimeout(win.__mcUnifiedTimer);
+        // kurz warten: das Merkmal „Posteingang“ steht erst nach dem Anlegen fest
+        win.__mcUnifiedTimer = win.setTimeout(() => this.enableUnifiedOnce(win), 300);
+      },
+    };
+    win.__mcUnifiedListener = listener;
+    MailServices.mfn.addListener(listener, MailServices.mfn.folderAdded);
+    win.addEventListener("unload", () => this.unwatchNewInbox(win), { once: true });
+    this.addWinRestorer(win, () => {
+      this.unwatchNewInbox(win);
+      win.clearTimeout(win.__mcUnifiedTimer);
+    });
+  }
+
+  unwatchNewInbox(win) {
+    if (win.__mcUnifiedListener) {
+      MailServices.mfn.removeListener(win.__mcUnifiedListener);
+      delete win.__mcUnifiedListener;
     }
   }
 

@@ -267,6 +267,38 @@ test("Später senden: endet Thunderbird, während der Entwurf gespeichert wird, 
   assert.deepEqual([w.lokal.mails.map(m => m.raw), w.hinweise.length, w.dateien.size, w.gesendet], [[FERTIG], 1, 0, []]);
 });
 
+test("Später senden: während des Planens weist das Fenster den Schließknopf („close“) ab und ist nach jedem Schritt gesperrt; scheitert das Planen, wird es wieder entsperrt", async () => {
+  for (const panne of ["", "entwurf"]) {
+    const w = werkstatt({ panne });
+    const sperre = [], abgewiesen = [];
+    w.win.ToggleWindowLock = an => sperre.push(an);
+    const echt = w.win.GenericSendMessage;
+    w.win.GenericSendMessage = async modus => {
+      w.horcher.get("close")?.({ target: w.win, preventDefault: () => abgewiesen.push(modus) });
+      return echt(modus);
+    };
+    assert.equal(await w.SendLater.schedule(w.win, new Date(Date.now() + 60000)), !panne);
+    assert.deepEqual(abgewiesen, [1, 4]);
+    assert.deepEqual(sperre, panne ? [true, true, false] : [true, true]);
+    assert.equal(w.horcher.has("close"), false); // danach schließt das Fenster wieder normal
+  }
+});
+
+test("Später senden: geht das Fenster zwischen fertiger Mail und Entwurf trotzdem zu, liegt die fertige Mail mit einem Hinweis in den lokalen Entwürfen", async () => {
+  const w = werkstatt();
+  const echt = w.win.GenericSendMessage;
+  w.win.GenericSendMessage = async modus => {
+    if (modus == 4) {
+      w.win.closed = true; // erzwungen geschlossen, der Entwurf wird nicht mehr gespeichert
+      return;
+    }
+    return echt(modus);
+  };
+  assert.equal(await w.SendLater.schedule(w.win, new Date(Date.now() + 60000)), false);
+  await w.SendLater.check(true);
+  assert.deepEqual([w.lokal.mails.map(m => m.raw), w.hinweise.length, w.dateien.size, w.gesendet, w.postausgang.mails.length], [[FERTIG], 1, 0, [], 0]);
+});
+
 test("Später senden: ist der Postausgang gerade beschäftigt, wird das Löschen der Kopie wiederholt; bleibt sie liegen, ist nichts geplant, der Auftrag bleibt als Merker", async () => {
   const w = werkstatt();
   const loesche = w.postausgang.deleteMessages;
@@ -546,6 +578,143 @@ test("Später senden: Konto samt Entwurf entfernt – zur Sendezeit liegt die Ma
   assert.equal(!!c.SendLater.jobs.get("plan-1").gone, false);
 });
 
+// geplanter Entwurf wird anderswo durch einen mit gleicher Message-ID und neuer Nummer ersetzt (am Server oder von einem
+// Programm, das die Message-ID behält): ohne Kopfzeile, mit der eigenen oder mit einer fremden Kennung
+for (const [fall, kopf] of [["ohne Kopfzeile", () => ({})], ["mit der eigenen Kopfzeile", at => ({ "x-halo-scheduled": `${at} plan-1` })],
+  ["mit fremder Kennung", at => ({ "x-halo-scheduled": `${at} 0123abcd-0123-4abc-8def-0123456789ab` })]]) {
+  test(`Später senden: Entwurf anderswo ersetzt (${fall}) – nichts geht hinaus, der neue Entwurf bleibt, genau ein Hinweis auch nach zwei Runden`, async () => {
+    const w = await geplant();
+    const [alt] = w.entwuerfe.mails.splice(0);
+    const neu = w.entwuerfe.lege(alt.messageId, "Subject: a\r\n\r\nneu\r\n", kopf(w.job.at));
+    await w.SendLater.check();
+    await w.SendLater.check(true);
+    assert.deepEqual([w.gesendet, w.entwuerfe.mails, w.hinweise.length, w.SendLater.jobs.size], [[], [neu], 1, 0]);
+  });
+}
+
+test("Später senden: Entwurf anderswo ersetzt, Server nicht erreichbar – weder gesendet noch abgesagt; mit frischem Stand ein Hinweis", async () => {
+  const w = await geplant({}, -60000); // Sendezeit noch nicht da: entschieden wird trotzdem gleich
+  const [alt] = w.entwuerfe.mails.splice(0);
+  w.entwuerfe.lege(alt.messageId, "Subject: a\r\n\r\nneu\r\n");
+  w.SendLater.refresh = async () => false;
+  await w.SendLater.check();
+  assert.deepEqual([w.gesendet.length, w.hinweise.length, w.SendLater.jobs.size], [0, 0, 1]);
+  w.SendLater.refresh = async () => true;
+  await w.SendLater.check();
+  assert.deepEqual([w.gesendet.length, w.hinweise.length, w.SendLater.jobs.size, w.entwuerfe.mails.length], [0, 1, 0, 1]);
+});
+
+test("Später senden: Kopie des geplanten Entwurfs mit gleicher Message-ID und neuer Nummer – der geplante geht genau einmal, die Kopie bleibt ohne Merkmal, kein Hinweis", async () => {
+  const w = await geplant();
+  const [erster] = w.entwuerfe.mails;
+  const kopie = w.entwuerfe.lege(erster.messageId, "Entwurf", { "x-halo-scheduled": erster.getStringProperty("x-halo-scheduled") });
+  await w.SendLater.check();
+  await w.SendLater.check();
+  assert.deepEqual([w.gesendet.length, w.entwuerfe.mails, w.hinweise.length], [1, [kopie], 0]);
+  assert.equal(w.SendLater.scheduledAt(kopie), 0);
+});
+
+test("Später senden: über einen Platzhalter geplant (vorläufige Nummer) – der Auftrag wird in der nächsten frischen Runde an den Entwurf gebunden und geht hinaus", async () => {
+  const w = werkstatt();
+  const lege = w.entwuerfe.lege;
+  w.entwuerfe.lege = (...a) => Object.assign(lege(...a), { getUint32Property: k => (k == "pseudoHdr" ? 1 : 0) });
+  await w.SendLater.schedule(w.win, new Date(Date.now() + 60000));
+  while (w.SendLater.busy) {
+    await new Promise(r => setTimeout(r, 1));
+  }
+  const job = w.SendLater.jobs.get("plan-1");
+  assert.equal(job.key, 0);
+  // Thunderbird ersetzt den Platzhalter durch den echten Kopf mit der Nummer vom Server
+  const [platzhalter] = w.entwuerfe.mails.splice(0);
+  const echt = lege(platzhalter.messageId, platzhalter.raw, { "x-halo-scheduled": platzhalter.getStringProperty("x-halo-scheduled") });
+  await w.SendLater.check(true);
+  assert.equal(w.SendLater.jobs.get("plan-1").key, echt.messageKey);
+  job.at = Date.now() - 1000;
+  echt.setStringProperty("x-halo-scheduled", `${job.at} plan-1`);
+  await w.SendLater.check();
+  assert.deepEqual([w.gesendet.length, w.entwuerfe.mails.length, w.hinweise.length], [1, 0, 0]);
+});
+
+// ohne Netz an einem IMAP-Konto geplant: Thunderbird legt den Entwurf mit einer Kunstnummer ab (ab 0xffffff80 abwärts,
+// ohne Eigenschaft „pseudoHdr“); wieder online ersetzt der hochgeladene Entwurf mit der Nummer vom Server den Kunstkopf
+test("Später senden: zwei ohne Netz geplante Mails (Kunstnummern 0xffffff80 und 0xffffff7f) gehen nach dem Hochladen beide hinaus, ohne Hinweis", async () => {
+  const w = werkstatt();
+  const lege = w.entwuerfe.lege;
+  let kunst = 0xffffff80;
+  w.entwuerfe.lege = (...a) => Object.assign(lege(...a), { messageKey: kunst-- });
+  w.context.Services.io.offline = true;
+  const plane = async () => {
+    Object.assign(w.win, { closed: false, gContentChanged: true });
+    Object.assign(w.win.gMsgCompose.compFields, { draftId: "", messageId: "" });
+    assert.equal(await w.SendLater.schedule(w.win, new Date(Date.now() + 60000)), true);
+    while (w.SendLater.busy) {
+      await new Promise(r => setTimeout(r, 1));
+    }
+    return w.entwuerfe.mails.splice(0); // (die Attrappe ersetzt sonst beim nächsten Speichern den Entwurf)
+  };
+  const kunstkoepfe = [...await plane(), ...await plane()];
+  assert.deepEqual(kunstkoepfe.map(h => h.messageKey), [0xffffff80, 0xffffff7f]);
+  // wieder online: Thunderbird lädt hoch, löscht die Kunstköpfe, die echten Köpfe tragen die Nummer vom Server
+  w.context.Services.io.offline = false;
+  const at = Date.now() - 1000;
+  for (const h of kunstkoepfe) {
+    const id = h.getStringProperty("x-halo-scheduled").split(" ")[1];
+    w.SendLater.jobs.get(id).at = at;
+    lege(h.messageId, h.raw, { "x-halo-scheduled": `${at} ${id}` });
+  }
+  await w.SendLater.check();
+  await w.SendLater.check();
+  assert.deepEqual([w.gesendet.length, w.entwuerfe.mails.length, w.hinweise.length, w.SendLater.jobs.size], [2, 0, 0, 0]);
+});
+
+test("Später senden: ein von einer früheren Fassung gespeicherter Auftrag mit Kunstnummer geht nach dem Hochladen hinaus", async () => {
+  const w = await geplant();
+  w.job.key = 0xffffff7e; // so gespeichert, bevor Kunstnummern als Platzhalter galten
+  const [kunstkopf] = w.entwuerfe.mails.splice(0);
+  w.entwuerfe.lege(kunstkopf.messageId, kunstkopf.raw, { "x-halo-scheduled": kunstkopf.getStringProperty("x-halo-scheduled") });
+  await w.SendLater.check();
+  await w.SendLater.check();
+  assert.deepEqual([w.gesendet.length, w.entwuerfe.mails.length, w.hinweise.length, w.SendLater.jobs.size], [1, 0, 0, 0]);
+});
+
+test("Später senden: über einen Platzhalter geplant und die erste Runde scheitert – eine spätere Runde vor der Sendezeit bindet den Auftrag; danach am Server ersetzt, geht nichts hinaus", async () => {
+  const w = werkstatt();
+  const lege = w.entwuerfe.lege;
+  w.entwuerfe.lege = (...a) => Object.assign(lege(...a), { getUint32Property: k => (k == "pseudoHdr" ? 1 : 0) });
+  w.SendLater.refresh = async () => false; // Runde direkt nach dem Planen: Abruf scheitert
+  await w.SendLater.schedule(w.win, new Date(Date.now() + 60000));
+  while (w.SendLater.busy) {
+    await new Promise(r => setTimeout(r, 1));
+  }
+  const job = w.SendLater.jobs.get("plan-1");
+  const [platzhalter] = w.entwuerfe.mails.splice(0);
+  const echt = lege(platzhalter.messageId, platzhalter.raw, { "x-halo-scheduled": platzhalter.getStringProperty("x-halo-scheduled") });
+  w.SendLater.refresh = async () => true;
+  await w.SendLater.check(); // gewöhnliche Runde, Sendezeit noch nicht da
+  assert.equal(w.SendLater.jobs.get("plan-1")?.key, echt.messageKey);
+  // vor der Sendezeit am Server durch einen Entwurf mit gleicher Message-ID ersetzt
+  w.entwuerfe.mails.splice(0);
+  job.at = Date.now() - 1000;
+  w.entwuerfe.lege(echt.messageId, "Subject: a\r\n\r\nneu\r\n", { "x-halo-scheduled": `${job.at} plan-1` });
+  await w.SendLater.check();
+  await w.SendLater.check();
+  assert.deepEqual([w.gesendet.length, w.entwuerfe.mails.length, w.hinweise.length, w.SendLater.jobs.size], [0, 1, 1, 0]);
+});
+
+for (const [fall, binde] of [["mit Nummer", () => {}], ["noch ohne Nummer", job => { job.key = 0; }]]) {
+  test(`Später senden: IMAP-Auftrag ${fall}, Kopie mit gleicher Message-ID in den lokalen Entwürfen, geplanter Entwurf am Handy gelöscht – nichts geht hinaus, die Kopie bleibt`, async () => {
+    const w = await geplant();
+    binde(w.job);
+    w.SendLater.draftFolders = async () => [w.entwuerfe, w.lokal];
+    const [erster] = w.entwuerfe.mails.splice(0);
+    const kopie = w.lokal.lege(erster.messageId, "Subject: a\r\n\r\nalt\r\n");
+    await w.SendLater.check();
+    await w.SendLater.check();
+    assert.deepEqual([w.gesendet.length, w.lokal.mails, w.SendLater.jobs.size], [0, [kopie], 0]);
+    assert.equal(w.SendLater.scheduledAt(kopie), 0);
+  });
+}
+
 test("Später senden: kennt Thunderbird die Kopfzeile noch nicht, zählt die Message-ID des Entwurfs", async () => {
   const w = await geplant();
   w.entwuerfe.mails[0].setStringProperty("x-halo-scheduled", "");
@@ -664,6 +833,26 @@ test("Später senden, Bearbeiten: gespeichert, aber nicht neu geplant (Absturz, 
   assert.deepEqual([w.gesendet.length, w.hinweise.length, w.entwuerfe.mails.length, w.SendLater.jobs.size], [0, 1, 1, 0]);
 });
 
+test("Später senden, Bearbeiten: ohne Hauptfenster gespeichert und nicht neu geplant – der Hinweis wartet im Profil und kommt nach dem Neustart mit Hauptfenster genau einmal", async () => {
+  const w = await geoeffnet();
+  let fenster = false; // Hauptfenster offen?
+  w.SendLater.notify = text => fenster && w.hinweise.push(text) > 0;
+  await w.win.GenericSendMessage(9); // automatisch gespeichert
+  w.win.closed = true; // Hauptfenster schon zu, Verfassen-Fenster mit „Nicht speichern“ geschlossen
+  await w.SendLater.check();
+  await w.SendLater.check();
+  const offen = () => JSON.parse(w.context.Services.prefs.getStringPref("extensions.mailcards.sendLaterNotices", "[]")).length;
+  assert.deepEqual([w.gesendet.length, w.hinweise.length, offen(), w.entwuerfe.mails.length], [0, 0, 1, 1]);
+  w.neustart();
+  fenster = true;
+  await w.SendLater.check(true);
+  await w.ruhe();
+  await w.SendLater.check(true);
+  await w.ruhe();
+  assert.deepEqual([w.gesendet.length, w.hinweise, offen(), w.entwuerfe.mails.length],
+    [0, ["A scheduled message was not sent. It is in Drafts: open it and send it again."], 0, 1]);
+});
+
 for (const [weg, plane] of [
   ["„Speichern“ in der Rückfrage beim Schließen", w => { w.win.gCloseWindowAfterSave = true; return w.win.GenericSendMessage(9); }],
   ["andere Zeit im Menü", w => w.SendLater.schedule(w.win, new Date(Date.now() + 7200000))],
@@ -685,6 +874,57 @@ for (const [weg, plane] of [
     }
   });
 }
+
+// Beenden mit einer geänderten, gespeicherten geplanten Mail im offenen Fenster; Thunderbirds Beobachter und das Beenden
+// sind Attrappen (zuletzt angemeldet kommt zuerst dran, wie in Thunderbird). panne: das Neuplanen scheitert
+async function beendeGeoeffnet(data, panne = "") {
+  const w = await geoeffnet();
+  const { context } = w;
+  const FRAGE = "quit-application-requested";
+  Object.assign(context.Ci.nsIAppStartup, { eAttemptQuit: 2, eRestart: 16 });
+  context.Services.tm.dispatchToMainThread = fn => setImmediate(fn);
+  const merker = () => ({ data: false, QueryInterface() { return this; } });
+  context.Cc["@mozilla.org/supports-PRBool;1"].createInstance = merker;
+  const beobachter = [], anfragen = [], beendet = [];
+  context.Services.obs.addObserver = (o, t) => t == FRAGE && beobachter.push(o);
+  context.Services.obs.removeObserver = (o, t) => t == FRAGE && beobachter.splice(beobachter.indexOf(o), 1);
+  context.Services.obs.notifyObservers = (subject, t, d) => {
+    if (t == FRAGE) {
+      anfragen.push(d);
+      [...beobachter].reverse().forEach(o => o.observe(subject, t, d));
+    }
+  };
+  context.Services.startup.quit = mode => beendet.push(mode);
+  w.SendLater.observeQuit?.();
+  // Verfassen-Fenster wie Thunderbird: fragt ComposeCanClose, „nein“ sagt das Beenden ab
+  beobachter.push({ observe: subject => {
+    if (!subject.data && !w.win.closed && !w.win.ComposeCanClose()) {
+      subject.data = true;
+    }
+  } });
+  await w.win.GenericSendMessage(4); // geändert und gespeichert, noch nicht neu geplant
+  w.lage.panne = panne;
+  const erste = merker();
+  context.Services.obs.notifyObservers(erste, FRAGE, data);
+  for (let i = 0; i < 40; i++) {
+    await new Promise(r => setImmediate(r));
+  }
+  return { ...w, erste, anfragen, beendet };
+}
+
+test("Später senden, Bearbeiten: Beenden mit geänderter, gespeicherter geplanter Mail – nach dem Neuplanen wird das Beenden fortgesetzt, ein Neustart bleibt ein Neustart", async () => {
+  for (const [data, modus] of [[null, 2], ["restart", 18]]) {
+    const w = await beendeGeoeffnet(data);
+    assert.equal(w.erste.data, true); // die erste Anfrage sagt canClose ab, um neu zu planen
+    assert.deepEqual([w.win.closed, [...w.SendLater.jobs.values()].map(j => [j.id, !!j.stale])], [true, [["plan-2", false]]]);
+    assert.deepEqual([w.anfragen, w.beendet], [[data, data], [modus]]);
+  }
+});
+
+test("Später senden, Bearbeiten: scheitert beim Beenden das Neuplanen, bleibt Thunderbird offen", async () => {
+  const w = await beendeGeoeffnet(null, "senden");
+  assert.deepEqual([w.erste.data, w.win.closed, w.anfragen.length, w.beendet], [true, false, 1, []]);
+});
 
 test("Später senden, Bearbeiten: bricht der Nutzer das neue Planen in Thunderbirds Rückfrage ab, bleibt die bisherige Planung gültig", async () => {
   const w = await geoeffnet();

@@ -2115,6 +2115,18 @@ class EnhancerOberflaeche {
           sss.unregisterSheet(parts, sss.AUTHOR_SHEET);
         }
       });
+      // reine Textmails ruhiger (textmail.css): Zitate grau, ein Balken je Ebene,
+      // eine Kante mit dem Mailkopf, Zeilen höchstens 680 px – mit dem Design,
+      // unabhängig vom Schalter „Mails in Systemschrift“
+      const textmail = Services.io.newURI(`resource://mailcards/textmail.css?v=${extensionVersion}`);
+      if (!sss.sheetRegistered(textmail, sss.USER_SHEET)) {
+        sss.loadAndRegisterSheet(textmail, sss.USER_SHEET);
+      }
+      this.restorers.push(() => {
+        if (sss.sheetRegistered(textmail, sss.USER_SHEET)) {
+          sss.unregisterSheet(textmail, sss.USER_SHEET);
+        }
+      });
       // Quelltext einer Mail: Systemschrift für Code, Rand, Fläche des Fensters
       // (viewsource.css); die Namen der Kopfzeilen markiert ein kleiner Actor
       // im Inhaltsprozess (viewsource-child.mjs), damit sie grau stehen
@@ -2267,8 +2279,10 @@ class EnhancerOberflaeche {
         start.before(el);
       }
     }
-    // Stern als Ein-/Ausschalter mit Text statt Häkchen
-    $("mailContext-markFlagged")?.removeAttribute("type");
+    // Stern als Ein-/Ausschalter mit Text statt Häkchen (Merkmal und Thunderbirds Text merken: der Rückbau gibt beides zurück)
+    const star = $("mailContext-markFlagged");
+    const starWas = star && { type: star.getAttribute("type"), label: star.getAttribute("label") };
+    star?.removeAttribute("type");
     const off = ["mailContext-open", "mailContext-reply", "mailContext-forwardRedirect", "mailContext-moveToFolderAgain",
       "mailContext-tags", "mailContext-mark", "mailContext-organize", "mailContext-threads", "mailContext-saveAs",
       "mailContext-print", "mailContext-navigation", "mailContext-sep-navigation"].map($).filter(Boolean);
@@ -2353,6 +2367,13 @@ class EnhancerOberflaeche {
     this.addWinRestorer(win, () => {
       doc.removeEventListener("popupshowing", onShowing);
       off.forEach(el => el.removeAttribute("mc-ctx-off"));
+      if (star && starWas) {
+        for (const [name, value] of Object.entries(starWas)) {
+          if (value != null) {
+            star.setAttribute(name, value);
+          }
+        }
+      }
       for (const [el, parent, next] of moved.reverse()) {
         // (auch „Create Rule from Message…“: blieb sonst stehen und stand nach einem Update ohne Neustart doppelt)
         if (el == open || el == filters || el == makeFilter || el == sendOutbox || el.classList.contains("mc-ctx-sep")) {

@@ -5003,16 +5003,92 @@ splitter.splitter:has(+ .conv-bottom) {
   overflow: hidden !important;
 }
 
-/* Schlagwortliste: Namen wie in der Mailliste abgedunkelt (hell) bzw.
-   aufgehellt (dunkel) – die Grundfarben (Orange, Blau) sind sonst kaum
-   lesbar; currentColor ist die Farbe des Eintrags */
-#tagList > richlistitem:not([selected]) > label {
-  color: color-mix(in srgb, currentColor 60%, black) !important;
+/* Schlagwortliste (Soll des designers 25.12.2026, tag-liste-und-linie.md): vor dem
+   Namen das Symbol der Mailliste (Thunderbirds Form wie extension/icons/tag-liste.svg,
+   14 px, einfarbig ohne Rand, 8 px Abstand) in der reinen Farbe des Schlagworts; der
+   Name in der normalen Schriftfarbe, keine Mischung. about:preferences lädt Bilder nur
+   aus chrome: und data:, und context-fill gilt nicht für data:, darum Maske plus
+   Fläche. Eigene Farben: currentColor ist die Farbe, die Thunderbird als
+   style="color: …" an den Eintrag schreibt; ohne Farbe sekundärer Text. Blau
+   ausgewählte Zeile (Thunderbird färbt die Auswahl hier immer blau): Symbol und Name
+   in der Auswahl-Schriftfarbe. Hoher Kontrast: Thunderbird unverändert, kein Symbol */
+@media not (forced-colors: active) {
+  #tagList > richlistitem::before {
+    content: "" !important;
+    flex: none !important;
+    align-self: center !important;
+    inline-size: 14px !important;
+    block-size: 14px !important;
+    margin-inline-end: 8px !important;
+    background-color: currentColor !important;
+    mask: url("data:image/svg+xml,%3Csvg%20xmlns=%22http://www.w3.org/2000/svg%22%20viewBox=%220%200%2012%2012%22%3E%3Cpath%20fill-rule=%22evenodd%22%20d=%22M6-.004a1.2%201.2%200%200%200-.844.35l-4.81%204.81a1.202%201.202%200%200%200%200%201.688l4.81%204.81a1.202%201.202%200%200%200%201.688%200l4.789-4.79c.416-.372.37-.911.367-1.063V1.19A1.2%201.2%200%200%200%2010.808%200%201272.319%201272.319%200%200%201%206-.005zM9%201.85a1.15%201.15%200%201%200%200%202.3%201.15%201.15%200%200%200%200-2.3Z%22/%3E%3C/svg%3E") center / 14px 14px no-repeat !important;
+  }
+
+  #tagList > richlistitem > label {
+    color: var(--mt-text) !important;
+  }
+
+  #tagList > richlistitem:not([style*="color"])::before {
+    background-color: var(--mt-text-secondary) !important;
+  }
+
+  #tagList > richlistitem[selected]::before {
+    background-color: var(--mt-selection-text) !important;
+  }
+
+  #tagList > richlistitem[selected] > label {
+    color: var(--mt-selection-text) !important;
+  }
 }
 
-@media (prefers-color-scheme: dark) {
-  #tagList > richlistitem:not([selected]) > label {
-    color: color-mix(in srgb, currentColor 55%, white) !important;
+/* die fünf Grundfarben am Symbol in den Anzeigefarben der Mailliste (Soll des
+   designers 25.12.2026, Maintainer „ja“; gleiche Werte wie TAG_DISPLAY_COLORS in
+   extension/api/mail.js, tests/logik/schlagwort-farben.test.mjs). Thunderbird
+   schreibt seine Grundfarbe als style="color: rgb(…)" an den Eintrag */
+@media not (forced-colors: active) {
+  #tagList > richlistitem:not([selected])[style*="color: rgb(255, 0, 0)"]::before { background-color: #FF3B30 !important; }
+  #tagList > richlistitem:not([selected])[style*="color: rgb(255, 153, 0)"]::before { background-color: #E07F00 !important; }
+  #tagList > richlistitem:not([selected])[style*="color: rgb(0, 153, 0)"]::before { background-color: #28A046 !important; }
+  #tagList > richlistitem:not([selected])[style*="color: rgb(51, 51, 255)"]::before { background-color: #5856D6 !important; }
+  #tagList > richlistitem:not([selected])[style*="color: rgb(153, 51, 153)"]::before { background-color: #AF52DE !important; }
+}
+
+@media (not (forced-colors: active)) and (prefers-color-scheme: dark) {
+  #tagList > richlistitem:not([selected])[style*="color: rgb(255, 0, 0)"]::before { background-color: #FF453A !important; }
+  #tagList > richlistitem:not([selected])[style*="color: rgb(255, 153, 0)"]::before { background-color: #FF9F0A !important; }
+  #tagList > richlistitem:not([selected])[style*="color: rgb(0, 153, 0)"]::before { background-color: #30D158 !important; }
+  #tagList > richlistitem:not([selected])[style*="color: rgb(51, 51, 255)"]::before { background-color: #7D7AFF !important; }
+  #tagList > richlistitem:not([selected])[style*="color: rgb(153, 51, 153)"]::before { background-color: #BF5AF2 !important; }
+}
+
+/* Schlagwort-Schild im Mailkopf (Soll des designers 25.12.2026, tag-schild-mailkopf.md): zarte Fläche in der
+   Anzeigefarbe, Schrift im selben Ton, kein sichtbarer Rand (der 1-px-Rand von Thunderbird bleibt durchsichtig);
+   „Kontrast erhöhen“: Rand in der Schriftfarbe, Schrift mindestens 7:1. Die Werte setzt tagShieldApply in
+   extension/api/mail.js als --mc-tag-fl/-tx/-hc-l bzw. -d an den Eintrag (Thunderbird schreibt Farbe und Fläche
+   inline, darum !important); hell und dunkel wechseln hier per Medienbedingung. Hoher Kontrast des Systems
+   (forced-colors): Thunderbirds Verhalten */
+@media not (forced-colors: active) {
+  li.tag[data-mc-tag-schild] {
+    --mc-tag-fl: var(--mc-tag-fl-l);
+    --mc-tag-tx: var(--mc-tag-tx-l);
+    --mc-tag-hc: var(--mc-tag-hc-l);
+    background-color: var(--mc-tag-fl) !important;
+    color: var(--mc-tag-tx) !important;
+  }
+}
+
+@media (not (forced-colors: active)) and (prefers-color-scheme: dark) {
+  li.tag[data-mc-tag-schild] {
+    --mc-tag-fl: var(--mc-tag-fl-d);
+    --mc-tag-tx: var(--mc-tag-tx-d);
+    --mc-tag-hc: var(--mc-tag-hc-d);
+  }
+}
+
+@media (not (forced-colors: active)) and (prefers-contrast: more) {
+  li.tag[data-mc-tag-schild] {
+    color: var(--mc-tag-hc) !important;
+    border-color: var(--mc-tag-hc) !important;
   }
 }
 
@@ -7424,6 +7500,60 @@ addon-card .addon-inline-options {
   box-shadow: none !important;
 }
 
+/* T4dhE Teil B, Verfassen: gedrückt wird die ganze Kapsel hell (Schleier als innerer Schatten, Rand
+   und Wachsen um 1 px als äußere; Werte --mt-cap-rest/--mt-cap-down aus dem Block „Teil A“ in
+   userChrome.css), der Kreis wird blasser; an in 0,08 s, aus in 0,45 s, nur solange Zeiger oder Fokus
+   in der Leiste sind (Gesperrt ↔ bereit springt wie bisher); offenes Menü und Herausziehen blenden
+   aus, Leertaste wie Maus. Senden und „Send Later“ bleiben (Hauptknöpfe, werden dunkler) */
+#composeToolbar2:is(:hover, :focus-within) > toolbarbutton:not(#button-send, #mcSendLater):not([disabled]) {
+  box-shadow: var(--mt-cap-rest) !important;
+  transition: box-shadow 0.45s cubic-bezier(.2, .6, .3, 1), --mt-press 0.45s cubic-bezier(.2, .6, .3, 1) !important;
+}
+
+#composeToolbar2 > toolbarbutton:not(#button-send, #mcSendLater):not([disabled], [open], :has([open])):is(:hover, :focus-visible):active {
+  --mt-press: 1;
+  box-shadow: var(--mt-cap-down) !important;
+  transition-duration: 0.08s !important;
+}
+
+@media (prefers-color-scheme: dark) {
+  /* (Verlaufsanteil nur solange gedrückt: in Ruhe bleibt die Fläche bei zwei Verläufen) */
+  #composeToolbar2 > toolbarbutton:not(#button-send, #mcSendLater):not([disabled], [open], :has([open])):is(:hover, :focus-visible):active {
+    background: linear-gradient(rgba(255, 255, 255, calc(0.07 * var(--mt-press, 0))), rgba(255, 255, 255, calc(0.02 * var(--mt-press, 0))) 45%, rgba(255, 255, 255, 0)), var(--mt-cap-face) !important;
+  }
+
+  /* Symbole reines Weiß; gesperrte bleiben (die Regel schließt sie aus) */
+  #composeToolbar2 > toolbarbutton:not(#button-send, #mcSendLater):not([disabled], [open], :has([open])):is(:hover, :focus-visible):active,
+  #composeToolbar2 > toolbarbutton:not(#button-send, #mcSendLater):not([disabled], [open], :has([open])):is(:hover, :focus-visible):active > :is(.toolbarbutton-menubutton-button, .toolbarbutton-menubutton-dropmarker) {
+    color: #FFF !important;
+  }
+}
+
+/* Kreis gedrückt: blasser, ohne inneren Schatten (auch auf den Hälften geteilter Knöpfe) */
+#composeToolbar2 > toolbarbutton:not(#button-send, #mcSendLater):not([disabled], [open], :has([open])):is(:hover, :focus-visible):active::after,
+#composeToolbar2 > toolbarbutton:not(#button-send, #mcSendLater):not([disabled], [open], :has([open])):is(:hover, :focus-visible):active > :is(.toolbarbutton-menubutton-button, .toolbarbutton-menubutton-dropmarker)::after {
+  background-color: var(--mt-cap-down-dot) !important;
+  box-shadow: none !important;
+  translate: none !important;
+}
+
+#composeToolbar2 > toolbarbutton:not(#button-send, #mcSendLater):not([disabled], [open], :has([open])):is(:hover, :focus-visible):active:focus-visible::after,
+#composeToolbar2 > toolbarbutton:not(#button-send, #mcSendLater):not([disabled], [open], :has([open])):is(:hover, :focus-visible):active:focus-visible > :is(.toolbarbutton-menubutton-button, .toolbarbutton-menubutton-dropmarker)::after {
+  opacity: 1 !important;
+}
+
+/* „Bewegung reduzieren“: kein Übergang, kein Wachsen (Rand an der alten Kante) */
+@media (prefers-reduced-motion: reduce) {
+  #composeToolbar2:is(:hover, :focus-within) > toolbarbutton:not(#button-send, #mcSendLater):not([disabled]),
+  #composeToolbar2 > toolbarbutton:not(#button-send, #mcSendLater):not([disabled], [open], :has([open])):is(:hover, :focus-visible):active {
+    transition: none !important;
+  }
+
+  #composeToolbar2 > toolbarbutton:not(#button-send, #mcSendLater):not([disabled], [open], :has([open])):is(:hover, :focus-visible):active {
+    box-shadow: var(--mt-cap-down-flat) !important;
+  }
+}
+
 :root[mc-format-hidden] #FormatToolbar {
   display: none !important;
 }
@@ -8452,49 +8582,43 @@ addon-card .addon-inline-options {
   background: var(--mt-window) !important;
 }
 
-/* Glasrand oben und unten (Maintainer 23.11.2026, Variante A): wo die Liste
-   weiterläuft, verschwimmt der Inhalt auf --mt-glass-edge und blendet zum
-   Grund der Karte (--mt-window) aus, statt an der Kante hart abgeschnitten
-   zu werden. Oben nur gescrollt (data-mc-scrolled), unten nur, solange
-   unten noch Termine verborgen sind (data-mc-more); beides setzt die
-   Erweiterung. Keine Schattenkante: über der Liste liegt nichts, das einen
-   Schatten werfen könnte (Tiefenordnung, docs/design-vorgaben.md).
-   Bauregel: Vorbild sind zwei Schichten, Weichzeichner blur(5px) mit Maske
-   (#000 30 % → transparent) und darüber ein Verlauf Grund 100 % → 70 % (45 %)
-   → 0. Ein Element hat nur eine Maske; Maske M' = G + M − G·M und Verlauf
-   G' = G / M' ergeben dasselbe Bild (Deckkraft von Grund, Weichzeichner und
-   Inhalt stimmen an jeder Stelle), darum die krummen Werte. Klebt mit
-   negativem Rand am Kartenrand (Innenabstand 4,5 / 25 px, seitlich 14 / 18 px)
-   und nimmt mit negativem Rand keinen Platz (kein Sprung beim Einblenden). */
+/* Leiser Schatten oben und unten (Maintainer 18.12.2026: „ich möchte variante 1
+   mit dem leisen schatten für alle bereiche“; ersetzt den Glasrand vom
+   23.11.2026): wo die Liste weiterläuft, liegt an der Kartenkante der kurze
+   Schatten der Listen (--mt-scroll-shadow, 13 px, ohne Unschärfe, ohne
+   Schleier), unten gespiegelt. Oben nur gescrollt (data-mc-scrolled), unten
+   nur, solange unten noch Termine verborgen sind (data-mc-more); beides setzt
+   die Erweiterung, ebenso die Stärke: oben aus dem Scrollweg (--mc-edge-k),
+   unten aus dem Restweg bis zum Ende (--mc-edge-kb), je min(1, Weg / 12 px).
+   Klebt mit negativem Rand am Kartenrand (Innenabstand 4,5 / 25 px, seitlich
+   14 / 18 px) und nimmt mit negativem Rand keinen Platz (kein Sprung beim
+   Einblenden). Die beiden Stärken vererben sich nicht (@property in
+   userChrome.css), die Ränder übernehmen sie ausdrücklich. */
 #agenda[data-mc-scrolled]::before,
 #agenda[data-mc-more]::after {
   content: "" !important;
   display: block !important;
   position: sticky !important;
   z-index: 1 !important;
-  height: var(--mt-glass-edge) !important;
+  height: var(--mt-scroll-shadow-h) !important;
   margin-inline: -14px -18px !important;
   pointer-events: none !important;
-  backdrop-filter: blur(var(--mt-glass-blur)) !important;
-  --mc-glass-mask: #000 30%, rgba(0,0,0,.936) 45%, rgba(0,0,0,.79) 60%, rgba(0,0,0,.562) 75%, rgba(0,0,0,.252) 90%, transparent;
-  --mc-glass-fill: var(--mt-window), color-mix(in srgb, var(--mt-window) 80%, transparent) 30%,
-    color-mix(in srgb, var(--mt-window) 75%, transparent) 45%, color-mix(in srgb, var(--mt-window) 64.5%, transparent) 60%,
-    color-mix(in srgb, var(--mt-window) 56.5%, transparent) 75%, color-mix(in srgb, var(--mt-window) 50.5%, transparent) 90%,
-    color-mix(in srgb, var(--mt-window) 47%, transparent);
 }
 
 #agenda[data-mc-scrolled]::before {
   top: -4.5px !important;
-  margin-bottom: calc(-1 * var(--mt-glass-edge)) !important;
-  mask-image: linear-gradient(to bottom, var(--mc-glass-mask)) !important;
-  background: linear-gradient(to bottom, var(--mc-glass-fill)) !important;
+  margin-bottom: calc(-1 * var(--mt-scroll-shadow-h)) !important;
+  background: linear-gradient(to bottom, var(--mt-scroll-shadow)) !important;
+  --mc-edge-k: inherit;
+  opacity: var(--mc-edge-k, 0) !important;
 }
 
 #agenda[data-mc-more]::after {
   bottom: -25px !important;
-  margin-top: calc(-1 * var(--mt-glass-edge)) !important;
-  mask-image: linear-gradient(to top, var(--mc-glass-mask)) !important;
-  background: linear-gradient(to top, var(--mc-glass-fill)) !important;
+  margin-top: calc(-1 * var(--mt-scroll-shadow-h)) !important;
+  background: linear-gradient(to top, var(--mt-scroll-shadow)) !important;
+  --mc-edge-kb: inherit;
+  opacity: var(--mc-edge-kb, 0) !important;
 }
 
 /* jede Zeile: links Platz für die Tagesspalte, rechts der Farbblock */
@@ -15258,16 +15382,19 @@ notification-message toolbarbutton.notification-button > .toolbarbutton-menubutt
   outline-offset: 1px !important;
 }
 /* Mailkopf: Absenderbild wie in der Mailkarte (mc-hdr-avatar setzt die Erweiterung) */
-/* wie Apple Mail: Bild links, daneben Name, Betreff und Empfänger */
+/* wie Apple Mail: Bild links, daneben Name, Betreff und Empfänger. Eine Kante:
+   das Bild beginnt beim Rand um die Mail (--mt-mail-rand) wie die Linie unter
+   dem Kopf und der Text einer Textmail (textmail.css), in jeder Mail gleich,
+   damit der Kopf beim Mailwechsel nicht springt; 6 px bis zum Namen */
 #messageHeader:has(.mc-hdr-avatar) {
   position: relative !important;
-  padding-inline-start: 58px !important;
+  padding-inline-start: calc(var(--mt-mail-rand) + 46px) !important;
   min-height: 64px !important;
 }
 
 #messageHeader .recipient-avatar.mc-hdr-avatar {
   position: absolute !important;
-  inset-inline-start: 12px !important;
+  inset-inline-start: var(--mt-mail-rand) !important;
   top: 12px !important;
   width: 40px !important;
   height: 40px !important;

@@ -473,3 +473,26 @@ test("Archiv: Platzbedarf schätzt bei IMAP ohne lokale Größe nach Mailzahl, S
   assert.equal(A.enoughSpace(1e9, 1.6e9), true);
   assert.equal(A.enoughSpace(1e9, null), true);
 });
+
+test("Archiv: ruft Thunderbird einen IMAP-Ordner gerade selbst ab, wird die übergangene Bitte wiederholt, bis das Ende des eigenen Abrufs kommt", async t => {
+  const { ArchiveAccount: A, context } = lade();
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+  context.Date = globalThis.Date;
+  context.Components = { isSuccessCode: c => c >= 0 };
+  A.timers = () => ({ setTimeout: globalThis.setTimeout, clearTimeout: globalThis.clearTimeout });
+  // erste Bitte übergeht Thunderbird (eigener Abruf läuft), die Wiederholung endet mit Erfolg
+  let bitten = 0;
+  const ordner = { server: { type: "imap" }, getFlag: () => false, getTotalMessages: () => 3,
+    QueryInterface: () => ({ updateFolderWithListener: (win, l) => { if (++bitten > 1) l.OnStopRunningUrl(null, 0); } }) };
+  let ergebnis = null;
+  A.update(ordner).then(r => { ergebnis = r; });
+  for (let ms = 0; ms < 70000 && !ergebnis; ms += 250) {
+    t.mock.timers.tick(250);
+    await Promise.resolve();
+  }
+  assert.equal(ergebnis?.refreshed, "yes");
+  assert.equal(bitten, 2);
+  // nach dem Ende keine weiteren Bitten
+  t.mock.timers.tick(10000);
+  assert.equal(bitten, 2);
+});

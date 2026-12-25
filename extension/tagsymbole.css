@@ -1,0 +1,26 @@
+/* Schlagwort-Symbole der Mailliste, im Schattenbaum von thread-card-tags (TagColors in mail.js hängt dieses
+   Stilblatt nach Thunderbirds threadCardTags.css ein; gleiche Selektoren, darum gewinnt die spätere Regel).
+   Soll des designers, Fassung 3 vom 25.12.2026 (Maintainer „ja“): Thunderbirds Form, 14 statt 12 px, einfarbig
+   ohne Rand, das kleine Loch in der Farbe der Zeile (durchsichtig); auf der blau ausgewählten Mail Rand und Loch
+   weiß (--mc-tag-rim aus userChrome.css). Mehrere: jedes überlappt das vorige um 7 px, dazwischen ein Spalt von
+   rund 1,5 px (Maske am überlappten Symbol, also in jeder Zeilenfarbe richtig). Die Farbe kommt wie bei
+   Thunderbird über --tag-color (Anzeigefarben: tagColorRules in mail.js). Hoher Kontrast: Thunderbirds Aussehen. */
+@media not (forced-colors: active) {
+  :host .tag-icon {
+    inline-size: 14px;
+    block-size: 14px;
+    content: url("resource://mailcards/icons/tag-liste.svg");
+    fill: var(--tag-color, currentColor);
+    stroke: var(--mc-tag-rim, transparent);
+  }
+
+  /* Abstand der Gruppe (gap 3 px) eingerechnet: von Symbol zu Symbol 7 px; doppelte Klasse, weil Thunderbirds
+     verschachtelte Regel (& + &) als :is(:host .tag-icon) + :is(:host .tag-icon) stärker wiegt */
+  :host .tag-icon.tag-icon + .tag-icon.tag-icon {
+    margin-inline-start: -10px;
+  }
+
+  :host .tag-icon:has(+ .tag-icon:not([hidden])) {
+    mask: url("resource://mailcards/icons/tag-luecke.svg") 0 0 / 14px 14px no-repeat;
+  }
+}

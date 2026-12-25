@@ -274,6 +274,12 @@ function commandRedirectReady(cc) {
   return !!cc && typeof cc.doCommand == "function" && typeof cc.isCommandEnabled == "function";
 }
 
+// Abstand der erneuten Prüfung auf einen Posteingang (enableUnifiedOnce): 2 s, dann doppelt so lang bis höchstens 60 s
+// (Profil nur mit lokalen Ordnern, RSS oder Newsgruppen: sonst liefe die Abfrage alle 2 s ohne Ende)
+function unifiedWait(waits) {
+  return Math.min(60000, 2000 * 2 ** waits);
+}
+
 // Doppelklick bzw. Eingabetaste auf eine Zeile der Liste (Thunderbird: Öffnen, im Ordner „Entwürfe“ Entwurf
 // bearbeiten, bei Vorlagen neue Nachricht aus der Vorlage) gilt der Zeile, nie der umrandeten Karte; target: Ziel
 // des Ereignisses. „Edit Draft“ im Rechtsklick-Menü einer Karte bleibt bei der Karte (Ziel ist kein Listenelement)

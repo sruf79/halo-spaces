@@ -1922,6 +1922,9 @@ class EnhancerKalender {
     // AGENDA_GAP unter den Rand (dort blendet der Schatten ein). Welcher Termin das ist, wird nur neu bestimmt, wenn
     // seine Zeile fort ist (Nachladen) oder ausdrücklich neu gestellt wird („Heute“, Tageswahl): Die Liste springt
     // nicht von selbst weiter, nur weil ein Termin endet
+    // Auch die erste Zeile eines Tages (heute wie jeder gewählte Tag) steht AGENDA_GAP unter dem Rand: zwischen zwei
+    // Tagen sind 14 px frei, der Schatten fällt in die Lücke, vom Vortag bleibt nichts sichtbar (gleiche Lücke wie in
+    // der Monatsansicht des Kalenders); am Listenanfang nie unter 0, im vergangenen Monat bleibt es am Ende
     const AGENDA_GAP = 12;
     let nowRow = null;
     const anchorSpot = fresh => {
@@ -1930,7 +1933,7 @@ class EnhancerKalender {
       const today = dayKey(cal.dtz.now()); // Thunderbirds Zeitzone, wie die Zeilen
       if (!first || key != today || (first.dateString || "").slice(0, 8) != today) {
         nowRow = null;
-        return { row: first, gap: 0 };
+        return { row: first, gap: AGENDA_GAP };
       }
       if (fresh || !nowRow?.isConnected) {
         const rows = [...agenda.querySelectorAll(":scope > li.agenda-listitem")].filter(li => (li.dateString || "").slice(0, 8) == today && li.item);
@@ -1945,10 +1948,10 @@ class EnhancerKalender {
         nowRow = at < 0 ? null : rows[at];
       }
       if (!nowRow || nowRow == first) {
-        return { row: first, gap: 0 };
+        return { row: first, gap: AGENDA_GAP };
       }
-      const inHalf = nowRow.getBoundingClientRect().bottom - first.getBoundingClientRect().top <= agenda.clientHeight / 2;
-      return inHalf ? { row: first, gap: 0 } : { row: nowRow, gap: AGENDA_GAP };
+      const inHalf = nowRow.getBoundingClientRect().bottom - first.getBoundingClientRect().top + AGENDA_GAP <= agenda.clientHeight / 2;
+      return inHalf ? { row: first, gap: AGENDA_GAP } : { row: nowRow, gap: AGENDA_GAP };
     };
     // vergangener Monat (‹): ans Ende, die letzten Termine zuerst sichtbar,
     // Älteres darüber (Entscheidung des Maintainers vom 5.11.2026)

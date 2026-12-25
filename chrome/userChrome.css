@@ -33,11 +33,6 @@
   --mt-selection: var(--mt-accent);
   --mt-selection-text: var(--mt-accent-text);
   --mt-window: #FFFFFF;
-  /* Glasrand: Inhalt verschwimmt und verblasst auf diesem Streifen, bevor
-     er an einer Kante verschwindet (Terminliste der Today-Pane oben und
-     unten); hell und dunkel gleich, die Farbe kommt vom Grund des Bereichs */
-  --mt-glass-edge: 26px;
-  --mt-glass-blur: 5px;
   /* Streifen der Scrollleiste am rechten Rand (Griff unter dem Zeiger 7 px, 1 px vom Rand, mit Rand und Schatten) */
   --mt-scroll-strip: 11px;
   /* Rand links und rechts um jede Mail (Mailtext in Leseansicht, Tab, Fenster
@@ -45,17 +40,20 @@
      Variante A): hält den Text aus den Schatten der Nachbarbereiche
      (--mt-area-shadow-w) und bündig mit der Linie über den Anhängen */
   --mt-mail-rand: 16px;
-  /* Schattenkante beim Scrollen (Variante B, Maintainer 23.11.2026): die feste
-     Kante (Symbolleiste, Kopf über einer Liste) wirft eine feine Kante und einen
-     kurzen Schatten auf den Inhalt, der darunter scrollt; nur gescrollt.
-     Gezeichnet als Verlauf ab der Kante, Stufen je Bildpunkt aus
-     0 1px 0 rgba(0,0,0,.07) und 0 2px 6px -1px rgba(0,0,0,.08) (hell) bzw.
-     0 1px 0 rgba(0,0,0,.55) und 0 2px 8px rgba(0,0,0,.45) (dunkel, davor die
-     helle Kante rgba(255,255,255,.06)); --mt-scroll-shadow ohne Kante für Köpfe,
-     die ihre Linie schon haben (Mailkopf) */
-  --mt-scroll-edge: rgba(0, 0, 0, 0.112) 0 1px, rgba(0, 0, 0, 0.035) 1.5px, rgba(0, 0, 0, 0.025) 2.5px,
-    rgba(0, 0, 0, 0.016) 3.5px, rgba(0, 0, 0, 0.0097) 4.5px, rgba(0, 0, 0, 0.0053) 5.5px, rgba(0, 0, 0, 0.0027) 6.5px, transparent 8.5px;
+  /* Leiser Schatten beim Scrollen (Maintainer 18.12.2026: „ich möchte variante 1
+     mit dem leisen schatten für alle bereiche“; einzelne Mail 8.12.2026 „ja r ist
+     gut“): die feste Kante (Symbolleiste, Kopf über einer Liste, Mailkopf) wirft
+     einen kurzen Schatten ohne feste Linie auf den Inhalt, der darunter scrollt;
+     keine Unschärfe, kein Schleier. Gezeichnet als Verlauf ab der Kante, Stufen
+     je Bildpunkt aus 0 2px 6px -1px rgba(0,0,0,.08) (hell) bzw.
+     0 2px 8px rgba(0,0,0,.45) (dunkel, läuft bei 12,5 px aus, darum 13 px hoch).
+     Die Stärke wächst über die ersten 12 px Scrollweg (--mc-edge-k, setzt die
+     Erweiterung). Einzelne Mail und Mail im eigenen Fenster: immer der helle
+     Wert (--mt-mail-scroll-shadow, im Dunkelmodus nicht überschrieben) */
+  --mt-scroll-shadow-h: 13px;
   --mt-scroll-shadow: rgba(0, 0, 0, 0.045) 0, rgba(0, 0, 0, 0.035) 1.5px, rgba(0, 0, 0, 0.025) 2.5px,
+    rgba(0, 0, 0, 0.016) 3.5px, rgba(0, 0, 0, 0.0097) 4.5px, rgba(0, 0, 0, 0.0053) 5.5px, rgba(0, 0, 0, 0.0027) 6.5px, transparent 8.5px;
+  --mt-mail-scroll-shadow: rgba(0, 0, 0, 0.045) 0, rgba(0, 0, 0, 0.035) 1.5px, rgba(0, 0, 0, 0.025) 2.5px,
     rgba(0, 0, 0, 0.016) 3.5px, rgba(0, 0, 0, 0.0097) 4.5px, rgba(0, 0, 0, 0.0053) 5.5px, rgba(0, 0, 0, 0.0027) 6.5px, transparent 8.5px;
   /* Grund der Konversation: Karten (Fensterfarbe) heben sich davon ab wie in Apple Mail */
   --mt-conv-bg: #F5F5F7;
@@ -519,9 +517,6 @@
       rgba(0, 0, 0, 0.099) 33.333%, rgba(0, 0, 0, 0.044) 50%, rgba(0, 0, 0, 0.015) 66.667%, rgba(0, 0, 0, 0.004) 83.333%, transparent 100%;
     --mt-area-edge: rgba(255, 255, 255, 0.06);
     --mt-area-line: rgba(0, 0, 0, 0.6);
-    --mt-scroll-edge: rgba(255, 255, 255, 0.06) 0 1px, rgba(0, 0, 0, 0.681) 1px 2px, rgba(0, 0, 0, 0.247) 2.5px, rgba(0, 0, 0, 0.202) 3.5px,
-      rgba(0, 0, 0, 0.159) 4.5px, rgba(0, 0, 0, 0.12) 5.5px, rgba(0, 0, 0, 0.086) 6.5px, rgba(0, 0, 0, 0.059) 7.5px,
-      rgba(0, 0, 0, 0.023) 9.5px, rgba(0, 0, 0, 0.0076) 11.5px, transparent 13.5px;
     --mt-scroll-shadow: rgba(0, 0, 0, 0.291) 0, rgba(0, 0, 0, 0.247) 1.5px, rgba(0, 0, 0, 0.202) 2.5px, rgba(0, 0, 0, 0.159) 3.5px,
       rgba(0, 0, 0, 0.12) 4.5px, rgba(0, 0, 0, 0.086) 5.5px, rgba(0, 0, 0, 0.059) 6.5px, rgba(0, 0, 0, 0.023) 8.5px,
       rgba(0, 0, 0, 0.0076) 10.5px, transparent 12.5px;
@@ -1541,15 +1536,25 @@ body.layout-vertical #messagePaneSplitter {
     calc(100% + var(--mt-area-shadow-w) - 1px) 0 / var(--mt-area-shadow-w) 100% no-repeat !important;
 }
 
-/* Kreuzung mit der Schattenkante beim Scrollen (Unterhaltung gescrollt): der
+/* Kreuzung mit dem leisen Schatten beim Scrollen (Unterhaltung gescrollt): der
    erste Punkt nach der Linie gehört dem Teiler (sein letzter; die übrigen
-   liegen über der Liste, die ihre Kante selbst zeichnet), die Kante läuft
-   dort ohne Lücke und ohne doppelte Verdunklung weiter */
-body.layout-vertical #messagePaneSplitter:has(~ #messagePane #mcConversation[data-mc-scrolled]) {
-  background:
-    linear-gradient(to bottom, var(--mt-scroll-edge)) 100% 0 / 1px var(--mt-glass-edge) no-repeat,
-    linear-gradient(to right, var(--mt-area-shadow))
-      calc(100% + var(--mt-area-shadow-w) - 1px) 0 / var(--mt-area-shadow-w) 100% no-repeat !important;
+   liegen über der Liste, die ihren Schatten selbst zeichnet), der Schatten
+   läuft dort ohne Lücke und ohne doppelte Verdunklung weiter, gleich hoch und
+   gleich stark: eigene Ebene, damit die Stärke (--mc-edge-k, die Erweiterung
+   schreibt sie auch an den Teiler, er ist kein Elternteil der Unterhaltung)
+   nicht den senkrechten Schatten trifft */
+body.layout-vertical #messagePaneSplitter:has(~ #messagePane #mcConversation[data-mc-scrolled])::after {
+  content: "" !important;
+  display: block !important;
+  position: absolute !important;
+  top: 0 !important;
+  inset-inline-end: 0 !important;
+  width: 1px !important;
+  height: var(--mt-scroll-shadow-h) !important;
+  pointer-events: none !important;
+  background: linear-gradient(to bottom, var(--mt-scroll-shadow)) !important;
+  --mc-edge-k: inherit;
+  opacity: var(--mc-edge-k, 0) !important;
 }
 
 /* Ebenso die Seitenleiste auf die Mailliste (die Toolbar-Zeile darüber zeichnet
@@ -1596,37 +1601,44 @@ body.layout-vertical #messagePane::after {
   pointer-events: none;
 }
 
-/* Glasrand mit Schattenkante (Maintainer 23.11.2026, Variante A mit Kante B):
-   wo Inhalt unter der Symbolleiste bzw. einem festen Kopf weiterläuft,
-   verschwimmt er auf --mt-glass-edge und blendet zum Grund des eigenen Bereichs
-   aus (--mc-glass-bg: Liste, einzelne Mail und Unterhaltung --mt-window);
-   darüber die Schattenkante. Nur gescrollt (data-mc-scrolled
-   setzt die Erweiterung), ganz oben nichts. Bauweise wie der Glasrand der
-   Terminliste (spaces.css #agenda): Maske und Verlauf in einer Schicht
-   zusammengerechnet; klebt oben im Scrollbereich und nimmt mit negativem Rand
-   keinen Platz (kein Sprung). Die senkrechten Schatten der Kanten zwischen
-   Bereichen liegen darüber (z-index 5 im Fenster der Liste), der Glasrand
-   zeichnet sie nicht weich und hellt sie nicht auf.
+/* Leiser Schatten beim Scrollen (Maintainer 18.12.2026, alle Bereiche; einzelne
+   Mail 8.12.2026): wo Inhalt unter der Symbolleiste bzw. einem festen Kopf
+   weiterläuft, wirft die Kante einen kurzen Schatten (--mt-scroll-shadow, ohne
+   feste Linie, ohne Unschärfe und ohne Schleier). Nur gescrollt
+   (data-mc-scrolled setzt die Erweiterung), ganz oben nichts; die Stärke wächst
+   über die ersten 12 px Scrollweg (--mc-edge-k = min(1, Weg / 12), ebenfalls von
+   der Erweiterung), nichts springt beim Wechsel zwischen oben und gescrollt.
+   Klebt oben im Scrollbereich und nimmt mit negativem Rand keinen Platz (kein
+   Sprung). Die senkrechten Schatten der Kanten zwischen Bereichen liegen
+   darüber (z-index 5 im Fenster der Liste).
    Der Rand ist immer da und wird nur sichtbar geschaltet: erschien bzw.
    verschwand das ::before beim Wechsel zwischen ganz oben und gescrollt, baute
    Thunderbird den Scrollbereich samt Scrollleiste neu auf, die neue Leiste
    stand unsichtbar da und blendete wieder ein – beim Ziehen am Griff ganz nach
-   oben flackerte sie (gemessen 15.12.2026) */
+   oben flackerte sie (gemessen 15.12.2026).
+   Die Stärke vererbt sich nicht (sonst gestaltete jeder neue Wert alle Kinder
+   des Scrollbereichs neu): angemeldet mit inherits: false, nur der Rand
+   übernimmt sie ausdrücklich */
+@property --mc-edge-k {
+  syntax: "*";
+  inherits: false;
+}
+
+@property --mc-edge-kb {
+  syntax: "*";
+  inherits: false;
+}
+
 :is(#threadTree, #mcConversation, #cards, #messagepanebox, .mc-tb-cards, .contact-details-scroll, :root[mc-task-list]:not([mc-task-board]) #mcTaskCards)::before {
   content: "" !important;
   visibility: hidden !important;
   display: block !important;
   z-index: 4 !important;
-  height: var(--mt-glass-edge) !important;
+  height: var(--mt-scroll-shadow-h) !important;
   pointer-events: none !important;
-  backdrop-filter: blur(var(--mt-glass-blur)) !important;
-  --mc-glass-mask: #000 30%, rgba(0,0,0,.936) 45%, rgba(0,0,0,.79) 60%, rgba(0,0,0,.562) 75%, rgba(0,0,0,.252) 90%, transparent;
-  --mc-glass-fill: var(--mc-glass-bg), color-mix(in srgb, var(--mc-glass-bg) 80%, transparent) 30%,
-    color-mix(in srgb, var(--mc-glass-bg) 75%, transparent) 45%, color-mix(in srgb, var(--mc-glass-bg) 64.5%, transparent) 60%,
-    color-mix(in srgb, var(--mc-glass-bg) 56.5%, transparent) 75%, color-mix(in srgb, var(--mc-glass-bg) 50.5%, transparent) 90%,
-    color-mix(in srgb, var(--mc-glass-bg) 47%, transparent);
-  mask-image: linear-gradient(to bottom, var(--mc-glass-mask)) !important;
-  background: linear-gradient(to bottom, var(--mt-scroll-edge)), linear-gradient(to bottom, var(--mc-glass-fill)) !important;
+  background: linear-gradient(to bottom, var(--mt-scroll-shadow)) !important;
+  --mc-edge-k: inherit;
+  opacity: var(--mc-edge-k, 0) !important;
 }
 
 :is(#threadTree, #mcConversation, #cards, #messagepanebox, .mc-tb-cards, .contact-details-scroll, :root[mc-task-list]:not([mc-task-board]) #mcTaskCards)[data-mc-scrolled]::before {
@@ -1636,7 +1648,7 @@ body.layout-vertical #messagePane::after {
 :is(#threadTree, #mcConversation, #cards, .mc-tb-cards, .contact-details-scroll, :root[mc-task-list]:not([mc-task-board]) #mcTaskCards)::before {
   position: sticky !important;
   top: var(--mc-edge-top, 0px) !important;
-  margin-bottom: calc(-1 * var(--mt-glass-edge)) !important;
+  margin-bottom: calc(-1 * var(--mt-scroll-shadow-h)) !important;
 }
 
 /* Liste und Kontaktliste scrollen als waagrechte Flexbox (Thunderbirds
@@ -1650,44 +1662,23 @@ body.layout-vertical #messagePane::after {
   margin-inline-end: -100% !important;
 }
 
-#threadTree,
-#cards,
-#messagepanebox {
-  --mc-glass-bg: var(--mt-window);
-}
-
-#mcConversation {
-  --mc-glass-bg: var(--mt-window);
-}
-
-/* Kontaktdetails: Grund der Seite (#detailsPane) */
-.contact-details-scroll {
-  --mc-glass-bg: var(--mt-window);
-}
-
-/* Spalten der Kanban-Ansicht und Kartenliste der Aufgaben: Grund der Liste */
-.mc-tb-cards,
-#mcTaskCards {
-  --mc-glass-bg: var(--mt-table-stripe);
-}
-
 /* einzelne Mail (auch im eigenen Fenster): der Text scrollt unter dem festen
-   Mailkopf, der seine Linie schon hat; darunter nur Schatten und Glasrand.
+   Mailkopf, der seine Linie schon hat; darunter nur der leise Schatten, immer
+   im hellen Wert (--mt-mail-scroll-shadow): auf einer dunklen Mail bleibt er
+   fast unsichtbar, auf einer hellen im dunklen Fenster so stark wie hell.
    In den Karten der Unterhaltung scrollt nicht die Mail, sondern die Liste */
 :root:not([mc-conv-card]) #messagepanebox {
   position: relative !important;
 }
 
-/* rechts bleibt der Streifen der Scrollleiste frei (sie steht innerhalb des
-   Rands um die Mail, --mt-mail-rand): die Leiste des Mailtexts
-   liegt im Inhalt darunter, Glasrand und Schatten wuschen sonst gescrollt das
-   obere Ende des Griffs aus (ganz oben scharf, beim Ziehen an den Anfang ein
-   Flackern); in Liste und Unterhaltung zeichnet Thunderbird die Leiste über dem Rand */
+/* Der Schatten läuft rechts bis an den Rand der Leseansicht durch (keine Stufe
+   vor dem Streifen der Scrollleiste); über dem Griff dunkelt er höchstens
+   4,5 % ab und hellt nichts auf, wäscht ihn also nicht aus */
 :root:not([mc-conv-card]) #messagepanebox::before {
   position: absolute !important;
   top: var(--mc-pane-top, 0px) !important;
-  inset-inline: 0 calc(var(--mt-mail-rand) + var(--mt-scroll-strip)) !important;
-  background: linear-gradient(to bottom, var(--mt-scroll-shadow)), linear-gradient(to bottom, var(--mc-glass-fill)) !important;
+  inset-inline: 0 !important;
+  background: linear-gradient(to bottom, var(--mt-mail-scroll-shadow)) !important;
 }
 
 :root[mc-conv-card] #messagepanebox::before {
@@ -2043,6 +2034,12 @@ hr[is="pane-splitter"]::after {
   order: -1 !important;
 }
 
+/* Schlagwort-Symbole auf der blau ausgewählten Mail: Rand und Loch weiß, die
+   Fläche bleibt in der Schlagwortfarbe (Form und Farben: extension/tagsymbole.css) */
+#threadTree:focus-within tr[is="thread-card"]:is(.selected, [aria-selected="true"]) thread-card-tags {
+  --mc-tag-rim: var(--mt-selection-text);
+}
+
 /* mit Ort davor gilt das auch für ihn: ohne Schlagwort ganz nach vorn, sonst
    endete der Ort rund 6 px vor der Kante des Datums */
 #threadTree tr[is="thread-card"] .thread-card-icon-info > .mc-loc ~ thread-card-tags:is(:not([tags]), [tags=""]) {
@@ -2357,16 +2354,11 @@ body:has(> #accountCentral),
 /* Helle Mail im dunklen Fenster (Schalter im Mailkopf oder „Show with Light
    Background“, Merkmal data-mc-light setzt hookDarkSwitch im selben Bild wie den
    Farbwechsel): die ganze Fläche unter dem Mailkopf ist weiß; der Rand links und
-   rechts wird zur weißen Kante gleicher Breite, der Text behält Lage und Breite.
-   Der Glasrand über der hellen Mail ist ebenfalls weiß */
+   rechts wird zur weißen Kante gleicher Breite, der Text behält Lage und Breite */
 @media (prefers-color-scheme: dark) {
   #messagepanebox[data-mc-light] #messagepane {
     margin-inline: 0 !important;
     border-inline: var(--mt-mail-rand) solid #FFFFFF !important;
-  }
-
-  #messagepanebox[data-mc-light] {
-    --mc-glass-bg: #FFFFFF;
   }
 }
 
@@ -2413,9 +2405,16 @@ body:has(> #accountCentral),
 }
 
 /* Thunderbird zieht unter dem Kopf eine zweite Linie (Rand der Hinweisleisten)
-   – zusammen mit der des Kopfs eine doppelt dicke, zweifarbige Kante */
+   – zusammen mit der des Kopfs eine doppelt dicke, zweifarbige Kante. Ab
+   Thunderbird 163 sitzt dieselbe Linie als oberer Rand am Mailinhalt
+   (aboutMessage.css: #messagepane border-block-start) und stand fest unter dem
+   Kopf; ohne sie bleibt dort nur der leise Schatten beim Scrollen */
 #mail-notification-top {
   border-block-end: none !important;
+}
+
+#messagepane {
+  border-block-start: none !important;
 }
 
 /* Einladung (iMIP-Leiste): graue Kapsel wie der Verteiler-Hinweis statt
@@ -9645,6 +9644,122 @@ menuseparator[mc-tidy-hidden] {
   }
 }
 
+/* ---- T4dhE Teil B: Kapsel hell beim Drücken (eigenes Mailfenster und Verfassen) ---- */
+/* Eigenes Mailfenster: jedes Stück malt seine Fläche, Kante und Schatten zeichnet die Auflage ::before
+   (über die Nachbarn hinaus, an der Kante des Stücks abgeschnitten). Gedrückt wird die ganze Kapsel hell:
+   der Schleier liegt je Stück als innerer Schatten, Rand und Wachsen um 1 px an der Auflage; deren
+   clip-path lässt oben, unten und an Enden ohne Nachbarn 12 px frei, das Wachsen wird also nicht
+   abgeschnitten (an den Stößen bleibt es abgeschnitten, dort wächst nichts). Kreis blasser, an in
+   0,08 s, aus in 0,45 s; offenes Menü und Herausziehen blenden aus (kein :active mit :hover);
+   Leertaste wie Maus. Die Werte stehen im Block „Teil A“ oben. */
+:root[mc-standalone] #header-view-toolbar > :is(toolbarbutton, toolbaritem, button):not([hidden]) {
+  transition: box-shadow 0.45s cubic-bezier(.2, .6, .3, 1), --mt-press 0.45s cubic-bezier(.2, .6, .3, 1) !important;
+}
+
+:root[mc-standalone] #header-view-toolbar > :is(toolbarbutton, toolbaritem, button):not([hidden])::before {
+  box-shadow: var(--mt-cap-rest-rim) !important;
+  transition: box-shadow 0.45s cubic-bezier(.2, .6, .3, 1), --mt-press 0.45s cubic-bezier(.2, .6, .3, 1) !important;
+}
+
+/* Verlaufsanteil im Dunkeln (oben 7 % mehr Weiß, auslaufend) auf der Auflage, die die ganze Kapsel überdeckt */
+@media (prefers-color-scheme: dark) {
+  :root[mc-standalone] #header-view-toolbar > :is(toolbarbutton, toolbaritem, button):not([hidden])::before {
+    background: linear-gradient(rgba(255, 255, 255, calc(0.07 * var(--mt-press, 0))), rgba(255, 255, 255, calc(0.02 * var(--mt-press, 0))) 45%, rgba(255, 255, 255, 0)) !important;
+  }
+}
+
+/* Kreis gedrückt: blasser, ohne inneren Schatten (designer 22.12.2026, Antwort 7); gilt am Streifen,
+   solange ein Stück gedrückt ist (die Regeln der Stücke lesen die Werte von dort) */
+:root[mc-standalone] #header-view-toolbar:not(:has(> :is(#hdrArchiveButton, #hdrForwardButton, #hdrJunkButton, #hdrReplyToSenderButton, #hdrSmartReplyButton, #hdrTrashButton, #mcHdrFlagMenuButton, #mcHdrMoveButton, #mcHdrPrintButton, #otherActionsButton, #starMessageButton, .webextension-action:not([hidden])) > [open])):has(> :is(#hdrArchiveButton, #hdrForwardButton, #hdrJunkButton, #hdrReplyToSenderButton, #hdrSmartReplyButton, #hdrTrashButton, #mcHdrFlagMenuButton, #mcHdrMoveButton, #mcHdrPrintButton, #otherActionsButton, #starMessageButton, .webextension-action:not([hidden])):is(:hover, :focus-visible):active:not([disabled], [open]), > :is(#hdrArchiveButton, #hdrForwardButton, #hdrJunkButton, #hdrReplyToSenderButton, #hdrSmartReplyButton, #hdrTrashButton, #mcHdrFlagMenuButton, #mcHdrMoveButton, #mcHdrPrintButton, #otherActionsButton, #starMessageButton, .webextension-action:not([hidden])):active:not([disabled], [open]) > :focus-visible) {
+  --mt-cap-press: var(--mt-cap-down-dot);
+  --mt-cap-dot-press: var(--mt-cap-dot-down);
+  --mt-cap-dot-narrow-press: var(--mt-cap-dot-narrow-down);
+  --mt-btn-press-in: 0 0 0 0 transparent;
+}
+
+/* gedrückt: die ganze Kapsel, auch wenn nur ein Stück gedrückt ist; nicht bei offenem Menü */
+:root[mc-standalone] #header-view-toolbar:not(:has(> :is(#hdrReplyToSenderButton, #hdrSmartReplyButton, #hdrForwardButton) > [open])):has(> :is(#hdrReplyToSenderButton, #hdrSmartReplyButton, #hdrForwardButton):is(:hover, :focus-visible):active:not([disabled], [open]), > :is(#hdrReplyToSenderButton, #hdrSmartReplyButton, #hdrForwardButton):active:not([disabled], [open]) > :focus-visible) > :is(#hdrReplyToSenderButton, #hdrSmartReplyButton, #hdrForwardButton),
+:root[mc-standalone] #header-view-toolbar:not(:has(> :is(#hdrArchiveButton, #hdrTrashButton, #hdrJunkButton) > [open])):has(> :is(#hdrArchiveButton, #hdrTrashButton, #hdrJunkButton):is(:hover, :focus-visible):active:not([disabled], [open]), > :is(#hdrArchiveButton, #hdrTrashButton, #hdrJunkButton):active:not([disabled], [open]) > :focus-visible) > :is(#hdrArchiveButton, #hdrTrashButton, #hdrJunkButton),
+:root[mc-standalone] #header-view-toolbar:not(:has(> #mcHdrPrintButton)):not(:has(> :is(#otherActionsButton, #starMessageButton) > [open])):has(> :is(#otherActionsButton, #starMessageButton):is(:hover, :focus-visible):active:not([disabled], [open]), > :is(#otherActionsButton, #starMessageButton):active:not([disabled], [open]) > :focus-visible) > :is(#otherActionsButton, #starMessageButton),
+:root[mc-standalone] #header-view-toolbar:has(> #mcHdrPrintButton):not(:has(> :is(#starMessageButton, #mcHdrFlagMenuButton) > [open])):has(> :is(#starMessageButton, #mcHdrFlagMenuButton):is(:hover, :focus-visible):active:not([disabled], [open]), > :is(#starMessageButton, #mcHdrFlagMenuButton):active:not([disabled], [open]) > :focus-visible) > :is(#starMessageButton, #mcHdrFlagMenuButton),
+:root[mc-standalone] #header-view-toolbar:has(> #mcHdrPrintButton):not(:has(> :is(#otherActionsButton) > [open])):has(> :is(#otherActionsButton):is(:hover, :focus-visible):active:not([disabled], [open]), > :is(#otherActionsButton):active:not([disabled], [open]) > :focus-visible) > :is(#otherActionsButton),
+:root[mc-standalone] #header-view-toolbar:not(:has(> :is(#mcHdrPrintButton) > [open])):has(> :is(#mcHdrPrintButton):is(:hover, :focus-visible):active:not([disabled], [open]), > :is(#mcHdrPrintButton):active:not([disabled], [open]) > :focus-visible) > :is(#mcHdrPrintButton),
+:root[mc-standalone] #header-view-toolbar:not(:has(> :is(#mcHdrMoveButton) > [open])):has(> :is(#mcHdrMoveButton):is(:hover, :focus-visible):active:not([disabled], [open]), > :is(#mcHdrMoveButton):active:not([disabled], [open]) > :focus-visible) > :is(#mcHdrMoveButton),
+:root[mc-standalone] #header-view-toolbar:not(:has(> :is(.webextension-action:not([hidden])) > [open])):has(> :is(.webextension-action:not([hidden])):is(:hover, :focus-visible):active:not([disabled], [open]), > :is(.webextension-action:not([hidden])):active:not([disabled], [open]) > :focus-visible) > :is(.webextension-action:not([hidden])) {
+  --mt-press: 1;
+  box-shadow: var(--mt-cap-veil-down) !important;
+  transition-duration: 0.08s !important;
+}
+
+:root[mc-standalone] #header-view-toolbar:not(:has(> :is(#hdrReplyToSenderButton, #hdrSmartReplyButton, #hdrForwardButton) > [open])):has(> :is(#hdrReplyToSenderButton, #hdrSmartReplyButton, #hdrForwardButton):is(:hover, :focus-visible):active:not([disabled], [open]), > :is(#hdrReplyToSenderButton, #hdrSmartReplyButton, #hdrForwardButton):active:not([disabled], [open]) > :focus-visible) > :is(#hdrReplyToSenderButton, #hdrSmartReplyButton, #hdrForwardButton)::before,
+:root[mc-standalone] #header-view-toolbar:not(:has(> :is(#hdrArchiveButton, #hdrTrashButton, #hdrJunkButton) > [open])):has(> :is(#hdrArchiveButton, #hdrTrashButton, #hdrJunkButton):is(:hover, :focus-visible):active:not([disabled], [open]), > :is(#hdrArchiveButton, #hdrTrashButton, #hdrJunkButton):active:not([disabled], [open]) > :focus-visible) > :is(#hdrArchiveButton, #hdrTrashButton, #hdrJunkButton)::before,
+:root[mc-standalone] #header-view-toolbar:not(:has(> #mcHdrPrintButton)):not(:has(> :is(#otherActionsButton, #starMessageButton) > [open])):has(> :is(#otherActionsButton, #starMessageButton):is(:hover, :focus-visible):active:not([disabled], [open]), > :is(#otherActionsButton, #starMessageButton):active:not([disabled], [open]) > :focus-visible) > :is(#otherActionsButton, #starMessageButton)::before,
+:root[mc-standalone] #header-view-toolbar:has(> #mcHdrPrintButton):not(:has(> :is(#starMessageButton, #mcHdrFlagMenuButton) > [open])):has(> :is(#starMessageButton, #mcHdrFlagMenuButton):is(:hover, :focus-visible):active:not([disabled], [open]), > :is(#starMessageButton, #mcHdrFlagMenuButton):active:not([disabled], [open]) > :focus-visible) > :is(#starMessageButton, #mcHdrFlagMenuButton)::before,
+:root[mc-standalone] #header-view-toolbar:has(> #mcHdrPrintButton):not(:has(> :is(#otherActionsButton) > [open])):has(> :is(#otherActionsButton):is(:hover, :focus-visible):active:not([disabled], [open]), > :is(#otherActionsButton):active:not([disabled], [open]) > :focus-visible) > :is(#otherActionsButton)::before,
+:root[mc-standalone] #header-view-toolbar:not(:has(> :is(#mcHdrPrintButton) > [open])):has(> :is(#mcHdrPrintButton):is(:hover, :focus-visible):active:not([disabled], [open]), > :is(#mcHdrPrintButton):active:not([disabled], [open]) > :focus-visible) > :is(#mcHdrPrintButton)::before,
+:root[mc-standalone] #header-view-toolbar:not(:has(> :is(#mcHdrMoveButton) > [open])):has(> :is(#mcHdrMoveButton):is(:hover, :focus-visible):active:not([disabled], [open]), > :is(#mcHdrMoveButton):active:not([disabled], [open]) > :focus-visible) > :is(#mcHdrMoveButton)::before,
+:root[mc-standalone] #header-view-toolbar:not(:has(> :is(.webextension-action:not([hidden])) > [open])):has(> :is(.webextension-action:not([hidden])):is(:hover, :focus-visible):active:not([disabled], [open]), > :is(.webextension-action:not([hidden])):active:not([disabled], [open]) > :focus-visible) > :is(.webextension-action:not([hidden]))::before {
+  --mt-press: 1;
+  box-shadow: var(--mt-cap-down-rim) !important;
+  transition-duration: 0.08s !important;
+}
+
+/* Kreis auf ::after auch mit der Leertaste ohne Maus darüber sichtbar, ohne Hebung */
+:root[mc-standalone] #header-view-toolbar:not(:has(> :is(#hdrReplyToSenderButton, #hdrSmartReplyButton, #hdrForwardButton) > [open])):has(> :is(#hdrReplyToSenderButton, #hdrSmartReplyButton, #hdrForwardButton):is(:hover, :focus-visible):active:not([disabled], [open]), > :is(#hdrReplyToSenderButton, #hdrSmartReplyButton, #hdrForwardButton):active:not([disabled], [open]) > :focus-visible) > :is(#hdrReplyToSenderButton, #hdrSmartReplyButton, #hdrForwardButton)::after,
+:root[mc-standalone] #header-view-toolbar:not(:has(> :is(#hdrArchiveButton, #hdrTrashButton, #hdrJunkButton) > [open])):has(> :is(#hdrArchiveButton, #hdrTrashButton, #hdrJunkButton):is(:hover, :focus-visible):active:not([disabled], [open]), > :is(#hdrArchiveButton, #hdrTrashButton, #hdrJunkButton):active:not([disabled], [open]) > :focus-visible) > :is(#hdrArchiveButton, #hdrTrashButton, #hdrJunkButton)::after,
+:root[mc-standalone] #header-view-toolbar:not(:has(> #mcHdrPrintButton)):not(:has(> :is(#otherActionsButton, #starMessageButton) > [open])):has(> :is(#otherActionsButton, #starMessageButton):is(:hover, :focus-visible):active:not([disabled], [open]), > :is(#otherActionsButton, #starMessageButton):active:not([disabled], [open]) > :focus-visible) > :is(#otherActionsButton, #starMessageButton)::after,
+:root[mc-standalone] #header-view-toolbar:has(> #mcHdrPrintButton):not(:has(> :is(#starMessageButton, #mcHdrFlagMenuButton) > [open])):has(> :is(#starMessageButton, #mcHdrFlagMenuButton):is(:hover, :focus-visible):active:not([disabled], [open]), > :is(#starMessageButton, #mcHdrFlagMenuButton):active:not([disabled], [open]) > :focus-visible) > :is(#starMessageButton, #mcHdrFlagMenuButton)::after,
+:root[mc-standalone] #header-view-toolbar:has(> #mcHdrPrintButton):not(:has(> :is(#otherActionsButton) > [open])):has(> :is(#otherActionsButton):is(:hover, :focus-visible):active:not([disabled], [open]), > :is(#otherActionsButton):active:not([disabled], [open]) > :focus-visible) > :is(#otherActionsButton)::after,
+:root[mc-standalone] #header-view-toolbar:not(:has(> :is(#mcHdrPrintButton) > [open])):has(> :is(#mcHdrPrintButton):is(:hover, :focus-visible):active:not([disabled], [open]), > :is(#mcHdrPrintButton):active:not([disabled], [open]) > :focus-visible) > :is(#mcHdrPrintButton)::after,
+:root[mc-standalone] #header-view-toolbar:not(:has(> :is(#mcHdrMoveButton) > [open])):has(> :is(#mcHdrMoveButton):is(:hover, :focus-visible):active:not([disabled], [open]), > :is(#mcHdrMoveButton):active:not([disabled], [open]) > :focus-visible) > :is(#mcHdrMoveButton)::after,
+:root[mc-standalone] #header-view-toolbar:not(:has(> :is(.webextension-action:not([hidden])) > [open])):has(> :is(.webextension-action:not([hidden])):is(:hover, :focus-visible):active:not([disabled], [open]), > :is(.webextension-action:not([hidden])):active:not([disabled], [open]) > :focus-visible) > :is(.webextension-action:not([hidden]))::after {
+  opacity: 1 !important;
+  box-shadow: none !important;
+  translate: none !important;
+}
+
+/* Symbole der gedrückten Kapsel im Dunkeln reines Weiß; gesperrte bleiben, der gefüllte Stern bleibt
+   orange (er setzt background-color, nicht color) */
+@media (prefers-color-scheme: dark) {
+  :root[mc-standalone] #header-view-toolbar:not(:has(> :is(#hdrReplyToSenderButton, #hdrSmartReplyButton, #hdrForwardButton) > [open])):has(> :is(#hdrReplyToSenderButton, #hdrSmartReplyButton, #hdrForwardButton):is(:hover, :focus-visible):active:not([disabled], [open]), > :is(#hdrReplyToSenderButton, #hdrSmartReplyButton, #hdrForwardButton):active:not([disabled], [open]) > :focus-visible) > :is(#hdrReplyToSenderButton, #hdrSmartReplyButton, #hdrForwardButton):not([disabled]),
+  :root[mc-standalone] #header-view-toolbar:not(:has(> :is(#hdrReplyToSenderButton, #hdrSmartReplyButton, #hdrForwardButton) > [open])):has(> :is(#hdrReplyToSenderButton, #hdrSmartReplyButton, #hdrForwardButton):is(:hover, :focus-visible):active:not([disabled], [open]), > :is(#hdrReplyToSenderButton, #hdrSmartReplyButton, #hdrForwardButton):active:not([disabled], [open]) > :focus-visible) > :is(#hdrReplyToSenderButton, #hdrSmartReplyButton, #hdrForwardButton) > :is(toolbarbutton, button):not([disabled]),
+  :root[mc-standalone] #header-view-toolbar:not(:has(> :is(#hdrArchiveButton, #hdrTrashButton, #hdrJunkButton) > [open])):has(> :is(#hdrArchiveButton, #hdrTrashButton, #hdrJunkButton):is(:hover, :focus-visible):active:not([disabled], [open]), > :is(#hdrArchiveButton, #hdrTrashButton, #hdrJunkButton):active:not([disabled], [open]) > :focus-visible) > :is(#hdrArchiveButton, #hdrTrashButton, #hdrJunkButton):not([disabled]),
+  :root[mc-standalone] #header-view-toolbar:not(:has(> :is(#hdrArchiveButton, #hdrTrashButton, #hdrJunkButton) > [open])):has(> :is(#hdrArchiveButton, #hdrTrashButton, #hdrJunkButton):is(:hover, :focus-visible):active:not([disabled], [open]), > :is(#hdrArchiveButton, #hdrTrashButton, #hdrJunkButton):active:not([disabled], [open]) > :focus-visible) > :is(#hdrArchiveButton, #hdrTrashButton, #hdrJunkButton) > :is(toolbarbutton, button):not([disabled]),
+  :root[mc-standalone] #header-view-toolbar:not(:has(> #mcHdrPrintButton)):not(:has(> :is(#otherActionsButton, #starMessageButton) > [open])):has(> :is(#otherActionsButton, #starMessageButton):is(:hover, :focus-visible):active:not([disabled], [open]), > :is(#otherActionsButton, #starMessageButton):active:not([disabled], [open]) > :focus-visible) > :is(#otherActionsButton, #starMessageButton):not([disabled]),
+  :root[mc-standalone] #header-view-toolbar:not(:has(> #mcHdrPrintButton)):not(:has(> :is(#otherActionsButton, #starMessageButton) > [open])):has(> :is(#otherActionsButton, #starMessageButton):is(:hover, :focus-visible):active:not([disabled], [open]), > :is(#otherActionsButton, #starMessageButton):active:not([disabled], [open]) > :focus-visible) > :is(#otherActionsButton, #starMessageButton) > :is(toolbarbutton, button):not([disabled]),
+  :root[mc-standalone] #header-view-toolbar:has(> #mcHdrPrintButton):not(:has(> :is(#starMessageButton, #mcHdrFlagMenuButton) > [open])):has(> :is(#starMessageButton, #mcHdrFlagMenuButton):is(:hover, :focus-visible):active:not([disabled], [open]), > :is(#starMessageButton, #mcHdrFlagMenuButton):active:not([disabled], [open]) > :focus-visible) > :is(#starMessageButton, #mcHdrFlagMenuButton):not([disabled]),
+  :root[mc-standalone] #header-view-toolbar:has(> #mcHdrPrintButton):not(:has(> :is(#starMessageButton, #mcHdrFlagMenuButton) > [open])):has(> :is(#starMessageButton, #mcHdrFlagMenuButton):is(:hover, :focus-visible):active:not([disabled], [open]), > :is(#starMessageButton, #mcHdrFlagMenuButton):active:not([disabled], [open]) > :focus-visible) > :is(#starMessageButton, #mcHdrFlagMenuButton) > :is(toolbarbutton, button):not([disabled]),
+  :root[mc-standalone] #header-view-toolbar:has(> #mcHdrPrintButton):not(:has(> :is(#otherActionsButton) > [open])):has(> :is(#otherActionsButton):is(:hover, :focus-visible):active:not([disabled], [open]), > :is(#otherActionsButton):active:not([disabled], [open]) > :focus-visible) > :is(#otherActionsButton):not([disabled]),
+  :root[mc-standalone] #header-view-toolbar:has(> #mcHdrPrintButton):not(:has(> :is(#otherActionsButton) > [open])):has(> :is(#otherActionsButton):is(:hover, :focus-visible):active:not([disabled], [open]), > :is(#otherActionsButton):active:not([disabled], [open]) > :focus-visible) > :is(#otherActionsButton) > :is(toolbarbutton, button):not([disabled]),
+  :root[mc-standalone] #header-view-toolbar:not(:has(> :is(#mcHdrPrintButton) > [open])):has(> :is(#mcHdrPrintButton):is(:hover, :focus-visible):active:not([disabled], [open]), > :is(#mcHdrPrintButton):active:not([disabled], [open]) > :focus-visible) > :is(#mcHdrPrintButton):not([disabled]),
+  :root[mc-standalone] #header-view-toolbar:not(:has(> :is(#mcHdrPrintButton) > [open])):has(> :is(#mcHdrPrintButton):is(:hover, :focus-visible):active:not([disabled], [open]), > :is(#mcHdrPrintButton):active:not([disabled], [open]) > :focus-visible) > :is(#mcHdrPrintButton) > :is(toolbarbutton, button):not([disabled]),
+  :root[mc-standalone] #header-view-toolbar:not(:has(> :is(#mcHdrMoveButton) > [open])):has(> :is(#mcHdrMoveButton):is(:hover, :focus-visible):active:not([disabled], [open]), > :is(#mcHdrMoveButton):active:not([disabled], [open]) > :focus-visible) > :is(#mcHdrMoveButton):not([disabled]),
+  :root[mc-standalone] #header-view-toolbar:not(:has(> :is(#mcHdrMoveButton) > [open])):has(> :is(#mcHdrMoveButton):is(:hover, :focus-visible):active:not([disabled], [open]), > :is(#mcHdrMoveButton):active:not([disabled], [open]) > :focus-visible) > :is(#mcHdrMoveButton) > :is(toolbarbutton, button):not([disabled]),
+  :root[mc-standalone] #header-view-toolbar:not(:has(> :is(.webextension-action:not([hidden])) > [open])):has(> :is(.webextension-action:not([hidden])):is(:hover, :focus-visible):active:not([disabled], [open]), > :is(.webextension-action:not([hidden])):active:not([disabled], [open]) > :focus-visible) > :is(.webextension-action:not([hidden])):not([disabled]),
+  :root[mc-standalone] #header-view-toolbar:not(:has(> :is(.webextension-action:not([hidden])) > [open])):has(> :is(.webextension-action:not([hidden])):is(:hover, :focus-visible):active:not([disabled], [open]), > :is(.webextension-action:not([hidden])):active:not([disabled], [open]) > :focus-visible) > :is(.webextension-action:not([hidden])) > :is(toolbarbutton, button):not([disabled]) {
+    color: #FFF !important;
+  }
+}
+
+/* „Bewegung reduzieren“: kein Übergang und kein Wachsen, der Rand liegt an der alten Kante */
+@media (prefers-reduced-motion: reduce) {
+  :root[mc-standalone] #header-view-toolbar > :is(toolbarbutton, toolbaritem, button):not([hidden]),
+  :root[mc-standalone] #header-view-toolbar > :is(toolbarbutton, toolbaritem, button):not([hidden])::before {
+    transition: none !important;
+  }
+
+  :root[mc-standalone] #header-view-toolbar:not(:has(> :is(#hdrReplyToSenderButton, #hdrSmartReplyButton, #hdrForwardButton) > [open])):has(> :is(#hdrReplyToSenderButton, #hdrSmartReplyButton, #hdrForwardButton):is(:hover, :focus-visible):active:not([disabled], [open]), > :is(#hdrReplyToSenderButton, #hdrSmartReplyButton, #hdrForwardButton):active:not([disabled], [open]) > :focus-visible) > :is(#hdrReplyToSenderButton, #hdrSmartReplyButton, #hdrForwardButton)::before,
+  :root[mc-standalone] #header-view-toolbar:not(:has(> :is(#hdrArchiveButton, #hdrTrashButton, #hdrJunkButton) > [open])):has(> :is(#hdrArchiveButton, #hdrTrashButton, #hdrJunkButton):is(:hover, :focus-visible):active:not([disabled], [open]), > :is(#hdrArchiveButton, #hdrTrashButton, #hdrJunkButton):active:not([disabled], [open]) > :focus-visible) > :is(#hdrArchiveButton, #hdrTrashButton, #hdrJunkButton)::before,
+  :root[mc-standalone] #header-view-toolbar:not(:has(> #mcHdrPrintButton)):not(:has(> :is(#otherActionsButton, #starMessageButton) > [open])):has(> :is(#otherActionsButton, #starMessageButton):is(:hover, :focus-visible):active:not([disabled], [open]), > :is(#otherActionsButton, #starMessageButton):active:not([disabled], [open]) > :focus-visible) > :is(#otherActionsButton, #starMessageButton)::before,
+  :root[mc-standalone] #header-view-toolbar:has(> #mcHdrPrintButton):not(:has(> :is(#starMessageButton, #mcHdrFlagMenuButton) > [open])):has(> :is(#starMessageButton, #mcHdrFlagMenuButton):is(:hover, :focus-visible):active:not([disabled], [open]), > :is(#starMessageButton, #mcHdrFlagMenuButton):active:not([disabled], [open]) > :focus-visible) > :is(#starMessageButton, #mcHdrFlagMenuButton)::before,
+  :root[mc-standalone] #header-view-toolbar:has(> #mcHdrPrintButton):not(:has(> :is(#otherActionsButton) > [open])):has(> :is(#otherActionsButton):is(:hover, :focus-visible):active:not([disabled], [open]), > :is(#otherActionsButton):active:not([disabled], [open]) > :focus-visible) > :is(#otherActionsButton)::before,
+  :root[mc-standalone] #header-view-toolbar:not(:has(> :is(#mcHdrPrintButton) > [open])):has(> :is(#mcHdrPrintButton):is(:hover, :focus-visible):active:not([disabled], [open]), > :is(#mcHdrPrintButton):active:not([disabled], [open]) > :focus-visible) > :is(#mcHdrPrintButton)::before,
+  :root[mc-standalone] #header-view-toolbar:not(:has(> :is(#mcHdrMoveButton) > [open])):has(> :is(#mcHdrMoveButton):is(:hover, :focus-visible):active:not([disabled], [open]), > :is(#mcHdrMoveButton):active:not([disabled], [open]) > :focus-visible) > :is(#mcHdrMoveButton)::before,
+  :root[mc-standalone] #header-view-toolbar:not(:has(> :is(.webextension-action:not([hidden])) > [open])):has(> :is(.webextension-action:not([hidden])):is(:hover, :focus-visible):active:not([disabled], [open]), > :is(.webextension-action:not([hidden])):active:not([disabled], [open]) > :focus-visible) > :is(.webextension-action:not([hidden]))::before {
+    box-shadow: var(--mt-cap-down-rim-flat) !important;
+  }
+}
+
 /* ==== Bereiche: Kalender, Aufgaben, Adressbuch, Chat, Einstellungen ==== */
 
 /* Toolbar-Zeile über der Seitenleiste im Seitenleisten-Grau wie in Apples
@@ -14650,16 +14765,92 @@ splitter.splitter:has(+ .conv-bottom) {
   overflow: hidden !important;
 }
 
-/* Schlagwortliste: Namen wie in der Mailliste abgedunkelt (hell) bzw.
-   aufgehellt (dunkel) – die Grundfarben (Orange, Blau) sind sonst kaum
-   lesbar; currentColor ist die Farbe des Eintrags */
-#tagList > richlistitem:not([selected]) > label {
-  color: color-mix(in srgb, currentColor 60%, black) !important;
+/* Schlagwortliste (Soll des designers 25.12.2026, tag-liste-und-linie.md): vor dem
+   Namen das Symbol der Mailliste (Thunderbirds Form wie extension/icons/tag-liste.svg,
+   14 px, einfarbig ohne Rand, 8 px Abstand) in der reinen Farbe des Schlagworts; der
+   Name in der normalen Schriftfarbe, keine Mischung. about:preferences lädt Bilder nur
+   aus chrome: und data:, und context-fill gilt nicht für data:, darum Maske plus
+   Fläche. Eigene Farben: currentColor ist die Farbe, die Thunderbird als
+   style="color: …" an den Eintrag schreibt; ohne Farbe sekundärer Text. Blau
+   ausgewählte Zeile (Thunderbird färbt die Auswahl hier immer blau): Symbol und Name
+   in der Auswahl-Schriftfarbe. Hoher Kontrast: Thunderbird unverändert, kein Symbol */
+@media not (forced-colors: active) {
+  #tagList > richlistitem::before {
+    content: "" !important;
+    flex: none !important;
+    align-self: center !important;
+    inline-size: 14px !important;
+    block-size: 14px !important;
+    margin-inline-end: 8px !important;
+    background-color: currentColor !important;
+    mask: url("data:image/svg+xml,%3Csvg%20xmlns=%22http://www.w3.org/2000/svg%22%20viewBox=%220%200%2012%2012%22%3E%3Cpath%20fill-rule=%22evenodd%22%20d=%22M6-.004a1.2%201.2%200%200%200-.844.35l-4.81%204.81a1.202%201.202%200%200%200%200%201.688l4.81%204.81a1.202%201.202%200%200%200%201.688%200l4.789-4.79c.416-.372.37-.911.367-1.063V1.19A1.2%201.2%200%200%200%2010.808%200%201272.319%201272.319%200%200%201%206-.005zM9%201.85a1.15%201.15%200%201%200%200%202.3%201.15%201.15%200%200%200%200-2.3Z%22/%3E%3C/svg%3E") center / 14px 14px no-repeat !important;
+  }
+
+  #tagList > richlistitem > label {
+    color: var(--mt-text) !important;
+  }
+
+  #tagList > richlistitem:not([style*="color"])::before {
+    background-color: var(--mt-text-secondary) !important;
+  }
+
+  #tagList > richlistitem[selected]::before {
+    background-color: var(--mt-selection-text) !important;
+  }
+
+  #tagList > richlistitem[selected] > label {
+    color: var(--mt-selection-text) !important;
+  }
 }
 
-@media (prefers-color-scheme: dark) {
-  #tagList > richlistitem:not([selected]) > label {
-    color: color-mix(in srgb, currentColor 55%, white) !important;
+/* die fünf Grundfarben am Symbol in den Anzeigefarben der Mailliste (Soll des
+   designers 25.12.2026, Maintainer „ja“; gleiche Werte wie TAG_DISPLAY_COLORS in
+   extension/api/mail.js, tests/logik/schlagwort-farben.test.mjs). Thunderbird
+   schreibt seine Grundfarbe als style="color: rgb(…)" an den Eintrag */
+@media not (forced-colors: active) {
+  #tagList > richlistitem:not([selected])[style*="color: rgb(255, 0, 0)"]::before { background-color: #FF3B30 !important; }
+  #tagList > richlistitem:not([selected])[style*="color: rgb(255, 153, 0)"]::before { background-color: #E07F00 !important; }
+  #tagList > richlistitem:not([selected])[style*="color: rgb(0, 153, 0)"]::before { background-color: #28A046 !important; }
+  #tagList > richlistitem:not([selected])[style*="color: rgb(51, 51, 255)"]::before { background-color: #5856D6 !important; }
+  #tagList > richlistitem:not([selected])[style*="color: rgb(153, 51, 153)"]::before { background-color: #AF52DE !important; }
+}
+
+@media (not (forced-colors: active)) and (prefers-color-scheme: dark) {
+  #tagList > richlistitem:not([selected])[style*="color: rgb(255, 0, 0)"]::before { background-color: #FF453A !important; }
+  #tagList > richlistitem:not([selected])[style*="color: rgb(255, 153, 0)"]::before { background-color: #FF9F0A !important; }
+  #tagList > richlistitem:not([selected])[style*="color: rgb(0, 153, 0)"]::before { background-color: #30D158 !important; }
+  #tagList > richlistitem:not([selected])[style*="color: rgb(51, 51, 255)"]::before { background-color: #7D7AFF !important; }
+  #tagList > richlistitem:not([selected])[style*="color: rgb(153, 51, 153)"]::before { background-color: #BF5AF2 !important; }
+}
+
+/* Schlagwort-Schild im Mailkopf (Soll des designers 25.12.2026, tag-schild-mailkopf.md): zarte Fläche in der
+   Anzeigefarbe, Schrift im selben Ton, kein sichtbarer Rand (der 1-px-Rand von Thunderbird bleibt durchsichtig);
+   „Kontrast erhöhen“: Rand in der Schriftfarbe, Schrift mindestens 7:1. Die Werte setzt tagShieldApply in
+   extension/api/mail.js als --mc-tag-fl/-tx/-hc-l bzw. -d an den Eintrag (Thunderbird schreibt Farbe und Fläche
+   inline, darum !important); hell und dunkel wechseln hier per Medienbedingung. Hoher Kontrast des Systems
+   (forced-colors): Thunderbirds Verhalten */
+@media not (forced-colors: active) {
+  li.tag[data-mc-tag-schild] {
+    --mc-tag-fl: var(--mc-tag-fl-l);
+    --mc-tag-tx: var(--mc-tag-tx-l);
+    --mc-tag-hc: var(--mc-tag-hc-l);
+    background-color: var(--mc-tag-fl) !important;
+    color: var(--mc-tag-tx) !important;
+  }
+}
+
+@media (not (forced-colors: active)) and (prefers-color-scheme: dark) {
+  li.tag[data-mc-tag-schild] {
+    --mc-tag-fl: var(--mc-tag-fl-d);
+    --mc-tag-tx: var(--mc-tag-tx-d);
+    --mc-tag-hc: var(--mc-tag-hc-d);
+  }
+}
+
+@media (not (forced-colors: active)) and (prefers-contrast: more) {
+  li.tag[data-mc-tag-schild] {
+    color: var(--mc-tag-hc) !important;
+    border-color: var(--mc-tag-hc) !important;
   }
 }
 
@@ -17071,6 +17262,60 @@ addon-card .addon-inline-options {
   box-shadow: none !important;
 }
 
+/* T4dhE Teil B, Verfassen: gedrückt wird die ganze Kapsel hell (Schleier als innerer Schatten, Rand
+   und Wachsen um 1 px als äußere; Werte --mt-cap-rest/--mt-cap-down aus dem Block „Teil A“ in
+   userChrome.css), der Kreis wird blasser; an in 0,08 s, aus in 0,45 s, nur solange Zeiger oder Fokus
+   in der Leiste sind (Gesperrt ↔ bereit springt wie bisher); offenes Menü und Herausziehen blenden
+   aus, Leertaste wie Maus. Senden und „Send Later“ bleiben (Hauptknöpfe, werden dunkler) */
+#composeToolbar2:is(:hover, :focus-within) > toolbarbutton:not(#button-send, #mcSendLater):not([disabled]) {
+  box-shadow: var(--mt-cap-rest) !important;
+  transition: box-shadow 0.45s cubic-bezier(.2, .6, .3, 1), --mt-press 0.45s cubic-bezier(.2, .6, .3, 1) !important;
+}
+
+#composeToolbar2 > toolbarbutton:not(#button-send, #mcSendLater):not([disabled], [open], :has([open])):is(:hover, :focus-visible):active {
+  --mt-press: 1;
+  box-shadow: var(--mt-cap-down) !important;
+  transition-duration: 0.08s !important;
+}
+
+@media (prefers-color-scheme: dark) {
+  /* (Verlaufsanteil nur solange gedrückt: in Ruhe bleibt die Fläche bei zwei Verläufen) */
+  #composeToolbar2 > toolbarbutton:not(#button-send, #mcSendLater):not([disabled], [open], :has([open])):is(:hover, :focus-visible):active {
+    background: linear-gradient(rgba(255, 255, 255, calc(0.07 * var(--mt-press, 0))), rgba(255, 255, 255, calc(0.02 * var(--mt-press, 0))) 45%, rgba(255, 255, 255, 0)), var(--mt-cap-face) !important;
+  }
+
+  /* Symbole reines Weiß; gesperrte bleiben (die Regel schließt sie aus) */
+  #composeToolbar2 > toolbarbutton:not(#button-send, #mcSendLater):not([disabled], [open], :has([open])):is(:hover, :focus-visible):active,
+  #composeToolbar2 > toolbarbutton:not(#button-send, #mcSendLater):not([disabled], [open], :has([open])):is(:hover, :focus-visible):active > :is(.toolbarbutton-menubutton-button, .toolbarbutton-menubutton-dropmarker) {
+    color: #FFF !important;
+  }
+}
+
+/* Kreis gedrückt: blasser, ohne inneren Schatten (auch auf den Hälften geteilter Knöpfe) */
+#composeToolbar2 > toolbarbutton:not(#button-send, #mcSendLater):not([disabled], [open], :has([open])):is(:hover, :focus-visible):active::after,
+#composeToolbar2 > toolbarbutton:not(#button-send, #mcSendLater):not([disabled], [open], :has([open])):is(:hover, :focus-visible):active > :is(.toolbarbutton-menubutton-button, .toolbarbutton-menubutton-dropmarker)::after {
+  background-color: var(--mt-cap-down-dot) !important;
+  box-shadow: none !important;
+  translate: none !important;
+}
+
+#composeToolbar2 > toolbarbutton:not(#button-send, #mcSendLater):not([disabled], [open], :has([open])):is(:hover, :focus-visible):active:focus-visible::after,
+#composeToolbar2 > toolbarbutton:not(#button-send, #mcSendLater):not([disabled], [open], :has([open])):is(:hover, :focus-visible):active:focus-visible > :is(.toolbarbutton-menubutton-button, .toolbarbutton-menubutton-dropmarker)::after {
+  opacity: 1 !important;
+}
+
+/* „Bewegung reduzieren“: kein Übergang, kein Wachsen (Rand an der alten Kante) */
+@media (prefers-reduced-motion: reduce) {
+  #composeToolbar2:is(:hover, :focus-within) > toolbarbutton:not(#button-send, #mcSendLater):not([disabled]),
+  #composeToolbar2 > toolbarbutton:not(#button-send, #mcSendLater):not([disabled], [open], :has([open])):is(:hover, :focus-visible):active {
+    transition: none !important;
+  }
+
+  #composeToolbar2 > toolbarbutton:not(#button-send, #mcSendLater):not([disabled], [open], :has([open])):is(:hover, :focus-visible):active {
+    box-shadow: var(--mt-cap-down-flat) !important;
+  }
+}
+
 :root[mc-format-hidden] #FormatToolbar {
   display: none !important;
 }
@@ -18099,49 +18344,43 @@ addon-card .addon-inline-options {
   background: var(--mt-window) !important;
 }
 
-/* Glasrand oben und unten (Maintainer 23.11.2026, Variante A): wo die Liste
-   weiterläuft, verschwimmt der Inhalt auf --mt-glass-edge und blendet zum
-   Grund der Karte (--mt-window) aus, statt an der Kante hart abgeschnitten
-   zu werden. Oben nur gescrollt (data-mc-scrolled), unten nur, solange
-   unten noch Termine verborgen sind (data-mc-more); beides setzt die
-   Erweiterung. Keine Schattenkante: über der Liste liegt nichts, das einen
-   Schatten werfen könnte (Tiefenordnung, docs/design-vorgaben.md).
-   Bauregel: Vorbild sind zwei Schichten, Weichzeichner blur(5px) mit Maske
-   (#000 30 % → transparent) und darüber ein Verlauf Grund 100 % → 70 % (45 %)
-   → 0. Ein Element hat nur eine Maske; Maske M' = G + M − G·M und Verlauf
-   G' = G / M' ergeben dasselbe Bild (Deckkraft von Grund, Weichzeichner und
-   Inhalt stimmen an jeder Stelle), darum die krummen Werte. Klebt mit
-   negativem Rand am Kartenrand (Innenabstand 4,5 / 25 px, seitlich 14 / 18 px)
-   und nimmt mit negativem Rand keinen Platz (kein Sprung beim Einblenden). */
+/* Leiser Schatten oben und unten (Maintainer 18.12.2026: „ich möchte variante 1
+   mit dem leisen schatten für alle bereiche“; ersetzt den Glasrand vom
+   23.11.2026): wo die Liste weiterläuft, liegt an der Kartenkante der kurze
+   Schatten der Listen (--mt-scroll-shadow, 13 px, ohne Unschärfe, ohne
+   Schleier), unten gespiegelt. Oben nur gescrollt (data-mc-scrolled), unten
+   nur, solange unten noch Termine verborgen sind (data-mc-more); beides setzt
+   die Erweiterung, ebenso die Stärke: oben aus dem Scrollweg (--mc-edge-k),
+   unten aus dem Restweg bis zum Ende (--mc-edge-kb), je min(1, Weg / 12 px).
+   Klebt mit negativem Rand am Kartenrand (Innenabstand 4,5 / 25 px, seitlich
+   14 / 18 px) und nimmt mit negativem Rand keinen Platz (kein Sprung beim
+   Einblenden). Die beiden Stärken vererben sich nicht (@property in
+   userChrome.css), die Ränder übernehmen sie ausdrücklich. */
 #agenda[data-mc-scrolled]::before,
 #agenda[data-mc-more]::after {
   content: "" !important;
   display: block !important;
   position: sticky !important;
   z-index: 1 !important;
-  height: var(--mt-glass-edge) !important;
+  height: var(--mt-scroll-shadow-h) !important;
   margin-inline: -14px -18px !important;
   pointer-events: none !important;
-  backdrop-filter: blur(var(--mt-glass-blur)) !important;
-  --mc-glass-mask: #000 30%, rgba(0,0,0,.936) 45%, rgba(0,0,0,.79) 60%, rgba(0,0,0,.562) 75%, rgba(0,0,0,.252) 90%, transparent;
-  --mc-glass-fill: var(--mt-window), color-mix(in srgb, var(--mt-window) 80%, transparent) 30%,
-    color-mix(in srgb, var(--mt-window) 75%, transparent) 45%, color-mix(in srgb, var(--mt-window) 64.5%, transparent) 60%,
-    color-mix(in srgb, var(--mt-window) 56.5%, transparent) 75%, color-mix(in srgb, var(--mt-window) 50.5%, transparent) 90%,
-    color-mix(in srgb, var(--mt-window) 47%, transparent);
 }
 
 #agenda[data-mc-scrolled]::before {
   top: -4.5px !important;
-  margin-bottom: calc(-1 * var(--mt-glass-edge)) !important;
-  mask-image: linear-gradient(to bottom, var(--mc-glass-mask)) !important;
-  background: linear-gradient(to bottom, var(--mc-glass-fill)) !important;
+  margin-bottom: calc(-1 * var(--mt-scroll-shadow-h)) !important;
+  background: linear-gradient(to bottom, var(--mt-scroll-shadow)) !important;
+  --mc-edge-k: inherit;
+  opacity: var(--mc-edge-k, 0) !important;
 }
 
 #agenda[data-mc-more]::after {
   bottom: -25px !important;
-  margin-top: calc(-1 * var(--mt-glass-edge)) !important;
-  mask-image: linear-gradient(to top, var(--mc-glass-mask)) !important;
-  background: linear-gradient(to top, var(--mc-glass-fill)) !important;
+  margin-top: calc(-1 * var(--mt-scroll-shadow-h)) !important;
+  background: linear-gradient(to top, var(--mt-scroll-shadow)) !important;
+  --mc-edge-kb: inherit;
+  opacity: var(--mc-edge-kb, 0) !important;
 }
 
 /* jede Zeile: links Platz für die Tagesspalte, rechts der Farbblock */
@@ -24905,16 +25144,19 @@ notification-message toolbarbutton.notification-button > .toolbarbutton-menubutt
   outline-offset: 1px !important;
 }
 /* Mailkopf: Absenderbild wie in der Mailkarte (mc-hdr-avatar setzt die Erweiterung) */
-/* wie Apple Mail: Bild links, daneben Name, Betreff und Empfänger */
+/* wie Apple Mail: Bild links, daneben Name, Betreff und Empfänger. Eine Kante:
+   das Bild beginnt beim Rand um die Mail (--mt-mail-rand) wie die Linie unter
+   dem Kopf und der Text einer Textmail (textmail.css), in jeder Mail gleich,
+   damit der Kopf beim Mailwechsel nicht springt; 6 px bis zum Namen */
 #messageHeader:has(.mc-hdr-avatar) {
   position: relative !important;
-  padding-inline-start: 58px !important;
+  padding-inline-start: calc(var(--mt-mail-rand) + 46px) !important;
   min-height: 64px !important;
 }
 
 #messageHeader .recipient-avatar.mc-hdr-avatar {
   position: absolute !important;
-  inset-inline-start: 12px !important;
+  inset-inline-start: var(--mt-mail-rand) !important;
   top: 12px !important;
   width: 40px !important;
   height: 40px !important;

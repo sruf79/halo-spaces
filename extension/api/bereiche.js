@@ -715,6 +715,11 @@ const FifthSpace = {
     const tab = tm.openTab("contentTab", { url: target.url, linkHandler: "single-site", background: false });
     if (tab) {
       tab.__mcFifth = true;
+      // openTab hat schon umgeschaltet, die Tab-Wächter kannten den neuen Tab aber noch nicht als Bereich: „current“ jetzt
+      // setzen, damit der Röhre kein Zwischenstand ohne aktiven Knopf bleibt (sonst kein Lauf, Board …U9br8)
+      if (tm.currentTabInfo == tab) {
+        w.document.getElementById("chatButton")?.classList.add("current");
+      }
     }
   },
   attach(w, restorers) {
@@ -972,6 +977,15 @@ const FifthSpace = {
       }
       webTabs.delete(tab);
     };
+    // „current“ am fünften Knopf im selben Schritt wie Thunderbirds Wechsel (Thunderbird nimmt dem alten Knopf es sofort, ein
+    // Webseiten-Tab gehört für es zu keinem Bereich); sync folgt verzögert, weil es die Webleiste ausmisst. Ohne das sähe der
+    // Beobachter der Röhre dazwischen keinen aktiven Knopf und der Lauf entfiele (Board …U9br8)
+    // (nur Webseite und Erweiterung; beim Chat setzt Thunderbird „current“ selbst)
+    const markNow = () => {
+      if (target.mode == "addon" || target.mode == "web") {
+        chat.classList.toggle("current", this.isTarget(w, target, tm.currentTabInfo));
+      }
+    };
     const sync = () => {
       const on = (target.mode == "addon" || target.mode == "web") && this.isTarget(w, target, tm.currentTabInfo);
       chat.classList.toggle("current", on || (target.mode == "chat" && w.gSpacesToolbar.currentSpace?.button == chat));
@@ -1115,7 +1129,10 @@ const FifthSpace = {
       onTabPersist() {},
       onTabRestored() {},
       onTabClosing() {},
-      onTabSwitched: () => w.setTimeout(sync, 0),
+      onTabSwitched: () => {
+        markNow();
+        w.setTimeout(sync, 0);
+      },
     };
     tm.registerTabMonitor(monitor);
     // target=_blank gilt als noopener (kein Opener): ein Inhalts-Tab, der entsteht, während der Webseiten-Tab

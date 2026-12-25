@@ -126,13 +126,13 @@ test("Kontostatus: Rangfolge Offline, Zertifikat, Anmeldung, Verbindung, Postfac
 test("Kontostatus: Offline an allen Netz-Konten samt News und RSS, lokale Ordner nie", () => {
   const { KontoStatus } = mitVorlagen();
   KontoStatus.setzeOffline("gewaehlt");
-  for (const typ of ["imap", "pop3", "nntp", "ews", "rss"]) {
+  for (const typ of ["imap", "pop3", "nntp", "ews", "graph", "owl", "rss"]) {
     assert.equal(KontoStatus.zustand("s", typ)?.art, "offline", typ);
   }
   assert.equal(KontoStatus.zustand("s", "none"), null);
   assert.equal(KontoStatus.zustand("s", "im"), null);
   KontoStatus.setzeOffline(null);
-  for (const typ of ["imap", "pop3", "nntp", "ews", "rss", "none"]) {
+  for (const typ of ["imap", "pop3", "nntp", "ews", "graph", "owl", "rss", "none"]) {
     assert.equal(KontoStatus.zustand("s", typ), null, typ);
   }
 });

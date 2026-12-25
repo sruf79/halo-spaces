@@ -24,7 +24,7 @@
 const KONTO_RANG = ["offline", "zertifikat", "anmeldung", "verbindung", "voll"];
 // Kontoarten mit Netz (Offline, Verbindungsfehler); RSS nur bei Offline,
 // lokale Ordner („none“) und Chat nie
-const KONTO_NETZ = new Set(["imap", "pop3", "nntp", "ews"]);
+const KONTO_NETZ = new Set(["imap", "pop3", "nntp", "ews", "graph", "owl"]);
 // Thunderbirds Fehlertexte, die über onAlert kommen, und ihre Art; der Text
 // steht mit eingesetztem Servernamen in der Sprache von Thunderbird, also
 // wird gegen Thunderbirds eigene Vorlagen verglichen, nicht gegen Englisch

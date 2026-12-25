@@ -1,6 +1,9 @@
 // Übersetzungstabellen: jede Sprache kennt dieselben Texte; Platzhalter bleiben erhalten
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync, readdirSync } from "node:fs";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { lade } from "./lader.mjs";
 
 // bewusst nur in einzelnen Tabellen (Deutsch: „Updates“ heißt gleich; „en“ nur in der deutschen)
@@ -141,4 +144,41 @@ test("UOfiM: Update-Knopf „Install version {v}“ nennt nur Version und Tätig
   assert.equal(x.FR["Install version {v}"], "Installer {v}");
   assert.equal(x.ES["Install version {v}"], "Instalar {v}");
   assert.equal(x.IT["Install version {v}"], "Installa {v}");
+});
+
+test("Texte: kein Schlüssel steht in einer Tabelle zweimal (im Quelltext gelesen, im geladenen Objekt ist ein doppelter schon verschwunden)", () => {
+  const quelle = readFileSync(fileURLToPath(new URL("../../extension/api/texte.js", import.meta.url)), "utf8");
+  for (const [, name, koerper] of quelle.matchAll(/^const (DE|FR|ES|IT) = \{\n([\s\S]*?)^\};/gm)) {
+    const keys = [...koerper.matchAll(/^ {2}"((?:[^"\\]|\\.)*)":/gm)].map(m => m[1]);
+    const doppelt = keys.filter((k, i) => keys.indexOf(k) != i);
+    assert.deepEqual(doppelt, [], `${name}: doppelte Schlüssel`);
+  }
+});
+
+test("Texte: jeder deutsche Schlüssel kommt wörtlich in einer Datei unter extension/ vor (außer den zusammengesetzten Formen)", () => {
+  const wurzel = fileURLToPath(new URL("../../extension/", import.meta.url));
+  const alle = [];
+  const geh = dir => {
+    for (const e of readdirSync(dir, { withFileTypes: true })) {
+      const p = join(dir, e.name);
+      if (e.isDirectory()) {
+        if (e.name != "vendor" && e.name != "icons") geh(p);
+      } else if (/\.(js|mjs|html|xhtml|json)$/.test(e.name) && e.name != "texte.js") {
+        alle.push(readFileSync(p, "utf8"));
+      }
+    }
+  };
+  geh(wurzel);
+  const code = alle.join("\n");
+  const x = lade();
+  // zusammengesetzt im Code: „Hide|Show Folder List“ (tr((shown ? "Hide " : "Show ") + name)), Erinnerungsabstände, Wiederholungen
+  const zusammen = [/^(Hide|Show) /, /^(1|\{n\}) (minutes?|hours?|days?)( before| after)$/, /^Every (\{n\} )?(days?|weeks?|months?|years?)$/];
+  const unbenutzt = Object.keys(x.DE).filter(k => {
+    const teil = k.split("|")[0];
+    if (zusammen.some(re => re.test(k))) return false;
+    // nur von tests/logik/verwerfen.test.mjs benutzt (Mechanismus „Schlüssel|Zusatz“), im Code steht „Archive“ ohne Zusatz
+    if (k == "Archive|folder") return false;
+    return !code.includes(JSON.stringify(k).slice(1, -1)) && !code.includes(JSON.stringify(teil).slice(1, -1) + "|");
+  });
+  assert.deepEqual(unbenutzt, [], "Schlüssel ohne Fundstelle im Code");
 });

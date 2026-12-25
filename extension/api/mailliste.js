@@ -2770,7 +2770,7 @@ class EnhancerMailliste {
   // Einmalig wie Apple Mail: „Sammelordner“ (Alle Eingänge, Alle
   // gesendeten …) oben in der Ordnerliste einschalten. Wer sie danach wieder
   // abschaltet, behält das so.
-  enableUnifiedOnce(win, tries = 0) {
+  enableUnifiedOnce(win, tries = 0, waits = 0) {
     const PREF = "extensions.mailcards.unifiedApplied";
     if (Services.prefs.getBoolPref(PREF, false)) {
       return;
@@ -2787,9 +2787,9 @@ class EnhancerMailliste {
     try {
       const hatPosteingang = MailServices.accounts.allFolders.some(f => f.flags & Ci.nsMsgFolderFlags.Inbox);
       if (!hatPosteingang) {
-        // alle 2 s erneut prüfen, bis ein Konto mit Posteingang besteht (neues Konto, Posteingang angelegt)
+        // erneut prüfen, bis ein Konto mit Posteingang besteht (neues Konto, Posteingang angelegt); der Abstand wächst
         if (!win.closed) {
-          win.setTimeout(() => this.enableUnifiedOnce(win, tries + 1), 2000);
+          win.setTimeout(() => this.enableUnifiedOnce(win, tries + 1, waits + 1), unifiedWait(waits));
         }
         return;
       }

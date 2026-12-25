@@ -1651,6 +1651,10 @@ class EnhancerMailliste {
         }
         win.setTimeout(() => {
           try {
+            // zurückgeholt (Rückgängig): die Karte öffnet sich schon mit dem Nachrücken, kein zweites Einblenden
+            if (win.__mcNachrueck?.zurueckgeholt?.(hdr)) {
+              return;
+            }
             const i = win.gDBView?.findIndexOfMsgHdr(hdr, false);
             const row = i >= 0 ? win.threadTree?.getRowAtIndex?.(i) : null;
             row?.querySelector(".card-container")?.animate(

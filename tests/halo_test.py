@@ -30349,7 +30349,7 @@ Neu
     check("Bewegung: gelöschte Karte verschwindet ohne Wegrutschen, neue Mail gleitet ein, Ungelesen-Zahl hüpft, Kalenderansicht blendet ein; „Bewegung reduzieren“ sofort", motion, results)
 
     def close_gap():
-        # Weiches Nachrücken (Board T7s9k): Löschen, drei schnell hintereinander, drei auf einmal und Verschieben – die
+        # Weiches Nachrücken: Löschen, drei schnell hintereinander, drei auf einmal und Verschieben – die
         # Liste wechselt sofort (richtige Mail weg, Auswahl, Anzahl schon im ersten Bild), die Karten darunter gleiten in
         # 0,34 s nach: Lage je Bild nach der Uhr (Bildzeitstempel), nie schneller als die Kurve erlaubt (größte Steigung
         # 2,25 Höhen je Dauer), nie zurück, letztes Bild ohne Sprung in den Ruhezustand. Danach kein Versatz, kein Abbild,
@@ -30381,6 +30381,7 @@ Neu
           const H = () => cards()[0]?.getBoundingClientRect().height || 0;
           // Ablauf aufnehmen: vor der Aktion Lage, dann je Bild Zeit, Lage, Auswahl, Anzahl, Abbilder
           const pngs = {};
+          let zurSubj = null; // Rückgängig: Betreff der zurückgeholten Mail (Deckkraft und Einblenden je Bild)
           const aufnahme = async (aktion, ms = 800, name = null) => {
             await ruhig(800);
             const vorher = lage(), n0 = f.getTotalMessages(false), bilder = [], snaps = [];
@@ -30393,7 +30394,9 @@ Neu
               // Abbild genau über der Spalte der Karten (nicht seitlich versetzt)
               abX: (() => { const gr = ad.querySelector("#threadTree > .mc-nachrueck tr"), g = gr?.getBoundingClientRect(), c = cards()[0]?.getBoundingClientRect();
                 const gs = gr?.querySelector(".subject")?.getBoundingClientRect(), cs = cards()[0]?.querySelector(".subject")?.getBoundingClientRect();
-                return g && c && g.height ? Math.abs(g.left - c.left) + Math.abs(g.width - c.width) + (gs && cs ? Math.abs(gs.left - cs.left) : 99) : 0; })() });
+                return g && c && g.height ? Math.abs(g.left - c.left) + Math.abs(g.width - c.width) + (gs && cs ? Math.abs(gs.left - cs.left) : 99) : 0; })(),
+              zur: (() => { const c = zurSubj && cards().find(r => r.querySelector(".subject")?.textContent == zurSubj);
+                return c ? { op: parseFloat(a3.getComputedStyle(c).opacity), ani: c.querySelector(".card-container")?.getAnimations().length || 0 } : null; })() });
               if (BILDER && name && snaps.length < 50) snaps.push(a3.browsingContext.currentWindowGlobal.drawSnapshot(new a3.DOMRect(tr.left, tr.top, tr.width, Math.min(tr.height, 500)), 1, "white"));
               a3.requestAnimationFrame(bild); };
             a3.requestAnimationFrame(bild);
@@ -30448,6 +30451,30 @@ Neu
             const unten5 = subj(2), z0 = ziel.getTotalMessages(false);
             r = await aufnahme(async () => { tree.selectedIndex = 1; await ruhig(600); const s = subj(1); a3.commandController.doCommand("cmd_moveMessage", ziel); return [s]; }, 800, "verschieben");
             out.verschieben = { spur: spur(r, unten5), rest: r.rest, weg: r.n0 - r.n, noch: r.noch, ziel: ziel.getTotalMessages(false) - z0 };
+            // Rückgängig (das Verschieben): die Lücke öffnet sich weich, die Mail darunter gleitet hinab, die zurückgeholte
+            // Karte blendet ein (nicht zusätzlich wie eine neue Mail); Spur gespiegelt, damit „abwärts“ wie „aufrücken“ zählt
+            const spiegel = x => ({ ...x, bilder: x.bilder.map(b => ({ ...b, lage: new Map([...b.lage].map(([k, v]) => [k, -v])) })),
+              nachher: new Map([...x.nachher].map(([k, v]) => [k, -v])) });
+            zurSubj = r.weg[0];
+            const unten6 = subj(1);
+            const w = Services.wm.getMostRecentWindow("mail:3pane"), txn = w.messenger?.transactionManager ?? MailServices.txns?.transactionManager;
+            r = await aufnahme(async () => { w.messenger ? w.messenger.undo(w.msgWindow) : txn?.undoTransaction();
+              await bis(() => [...Array(a3.gDBView.rowCount).keys()].some(i => subj(i) == zurSubj), "Mail zurückgeholt", 4000); return [zurSubj]; }, 800, "zurueck");
+            const zur = r.bilder.map(b => b.zur).filter(Boolean);
+            out.zurueck = { spur: spur(spiegel(r), unten6), rest: r.rest, noch: r.noch, opMin: zur.length ? Math.min(...zur.map(x => x.op)) : null,
+              ani: zur.some(x => x.ani > 0) };
+            zurSubj = null;
+            // Löschen außerhalb des sichtbaren Teils (wie von einem anderen Gerät, ohne Auswahl): keine Bewegung (Festlegung
+            // designer: nur, wenn eine gelöschte Karte im sichtbaren Teil liegt)
+            await ruhig(600);
+            const unterKante = tree.getBoundingClientRect().top + tree.clientHeight;
+            const aussen = cards().find(c => Number.isInteger(c._index) && c.getBoundingClientRect().top > unterKante + H());
+            out.aussen = { da: !!aussen };
+            if (aussen) {
+              const hdr = a3.gDBView.getMsgHdrAt(aussen._index), s = subj(aussen._index);
+              r = await aufnahme(async () => { hdr.folder.deleteMessages([hdr], null, true, false, null, false); return [s]; }, 600);
+              out.aussen = { da: true, versatz: r.bilder.some(b => b.versatz || b.abbild), rest: r.rest, weg: r.n0 - r.n, noch: r.noch };
+            }
             // Nachrücken kaputt (jeder Einstieg aus der Liste wirft): Löschen wirkt trotzdem, jede Karte zeigt ihre Mail
             erwartet(/Test: Nachr.cken kaputt/);
             const echt = a3.__mcNachrueck, wirf = () => { throw new Error("Test: Nachrücken kaputt"); };
@@ -30499,6 +30526,25 @@ Neu
             bad.append(f"eine: Abbild seitlich versetzt oder mit anderen Innenabständen ({res['eine'].get('abX')} px)")
         if (res.get("verschieben") or {}).get("ziel") != 1:
             bad.append("verschieben: Mail nicht im Zielordner")
+        zr = res.get("zurueck") or {}
+        zs = zr.get("spur") or {}
+        if len(zr.get("noch") or []) != 1:
+            bad.append(f"zurueck: Mail nicht zurückgeholt {zr}")
+        if not ruhe(zr.get("rest")):
+            bad.append(f"zurueck: Ruhezustand nicht wie ohne Bewegung {zr.get('rest')}")
+        if zs.get("ueber", 99) > 0 or zs.get("zurueck", 99) > 0 or zs.get("letzter") is None or zs["letzter"] > 0.5:
+            bad.append(f"zurueck: Bewegung mit Sprung {zs}")
+        if zs.get("start", 0) < h * 0.5:
+            bad.append(f"zurueck: Lücke öffnet sich nicht weich {zs}")
+        if zr.get("opMin") is None or zr["opMin"] > 0.5:
+            bad.append(f"zurueck: Karte blendet nicht ein (kleinste Deckkraft {zr.get('opMin')})")
+        if zr.get("ani"):
+            bad.append("zurueck: zurückgeholte Mail zusätzlich wie eine neue eingeblendet")
+        au = res.get("aussen") or {}
+        if not au.get("da"):
+            bad.append("aussen: keine Karte unterhalb des sichtbaren Teils gefunden")
+        elif au.get("versatz") is not False or au.get("weg") != 1 or au.get("noch") or not ruhe(au.get("rest")):
+            bad.append(f"aussen: Löschen außerhalb des sichtbaren Teils mit Bewegung {au}")
         kp = res.get("kaputt") or {}
         if kp.get("weg") != 1 or kp.get("noch") or kp.get("falsch") != 0 or (kp.get("sel") or -1) < 0:
             bad.append(f"kaputt: Löschen ohne Nachrücken nicht wie bisher {kp}")
@@ -30506,7 +30552,7 @@ Neu
         if rz.get("versatz") is not False or rz.get("weg") != 1 or rz.get("noch") or not ruhe(rz.get("rest")):
             bad.append(f"reduziert: {rz}")
         return not bad, ("; ".join(bad) + " – " if bad else "") + f"{res}"
-    check("Mailliste: weiches Nachrücken beim Löschen, schnellen Löschen, drei auf einmal und Verschieben – richtige Mail weg, Auswahl sofort, Karten gleiten ohne Sprung nach, Ruhezustand wie ohne Bewegung; „Bewegung reduzieren“ ohne Bewegung; scheitert das Nachrücken, wirkt das Löschen trotzdem", close_gap, results)
+    check("Mailliste: weiches Nachrücken beim Löschen, schnellen Löschen, drei auf einmal und Verschieben – richtige Mail weg, Auswahl sofort, Karten gleiten ohne Sprung nach, Ruhezustand wie ohne Bewegung; Rückgängig öffnet die Lücke weich, Löschen außerhalb des sichtbaren Teils ohne Bewegung; „Bewegung reduzieren“ ohne Bewegung; scheitert das Nachrücken, wirkt das Löschen trotzdem", close_gap, results)
 
     def rtl_and_contrast():
         # Rechts-nach-links (Pseudosprache „bidi“, neues Fenster): Listenkopf über der Mailliste, Seitenleisten-Knopf

@@ -402,8 +402,10 @@ class EnhancerOberflaeche {
     // (421 → 460 px), während Ordnerliste und Mail gleiten. Die Variable teilen sich Seitenleiste und Today-Pane:
     // Wer sie zuerst hält, führt und räumt sie weg (__mcListHold am Element)
     const listGlide = vertical && threadPane && listStart > 0 && listEnd > 0 && Math.abs(listEnd - listStart) >= 1;
+    // nach dem Ende nicht mehr führen: follow() ruft die Bereiche-Leiste noch einmal nach ende()
+    let listDone = false;
     const listAt = () => {
-      if (!listGlide || (threadPane.__mcListHold && threadPane.__mcListHold != "side")) {
+      if (listDone || !listGlide || (threadPane.__mcListHold && threadPane.__mcListHold != "side")) {
         return;
       }
       threadPane.__mcListHold = "side";
@@ -506,6 +508,7 @@ class EnhancerOberflaeche {
       ab.__mcMidEnde?.();
       delete ab.__mcMidEnde;
       unfollow();
+      listDone = true;
       listFree();
       inner.forEach(el => (el.style.minWidth = ""));
       pane.style.overflow = "";

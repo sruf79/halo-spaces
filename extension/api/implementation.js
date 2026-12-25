@@ -7127,7 +7127,7 @@ class CardEnhancer {
         }
         if (popup.dataset.kind == "view") {
           // „list“ bleibt der gespeicherte Wert (Kompatibilität), heißt aber wie in der Mail „Kartenansicht“
-          popup.replaceChildren(...[["list", "Card View"], ["table", "Table View"], ["board", "Kanban View"]].map(([key, label]) => {
+          popup.replaceChildren(...[["list", "Card View"], ["board", "Kanban View"]].map(([key, label]) => {
             const item = d.createXULElement("menuitem");
             item.setAttribute("type", "radio");
             item.setAttribute("name", "mctaskview");

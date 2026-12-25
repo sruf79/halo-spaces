@@ -7117,7 +7117,9 @@ def reading_checks(m, results):
                  and z.get("nach") == {"q": False, "b": True} for z in (z2, z3)) \
             and gk.get("q") is True and gk.get("b") is False
         return ok, f"{res}"
-    check("Konversation: Drucken einer Karte zeigt den ganzen zitierten Verlauf ohne Knopf „Show More“ und klappt danach wieder zu", conversation_print_unfold, results)
+    # nach=: liest die Mails im Ordner KonvZitat, den erst die Prüfung davor anlegt (ohne sie ist der Ordner null)
+    check("Konversation: Drucken einer Karte zeigt den ganzen zitierten Verlauf ohne Knopf „Show More“ und klappt danach wieder zu", conversation_print_unfold, results,
+          nach="Konversation: zitierter Verlauf am Ende einer Antwort hinter „Show More“ (Text und Outlook), Klick klappt auf, eingeschobene Antworten offen")
 
     def conversation_cards():
         # Konversation wie Apple Mail: jede Mail ganz (auch ältere gelesene), Karte mit einem

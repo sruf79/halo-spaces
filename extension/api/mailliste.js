@@ -2263,6 +2263,11 @@ class EnhancerMailliste {
     // anderen Ordner gewählt, während gesucht wurde: wie Apple Mail dort
     // weitersuchen (Sammelordner: wieder in allen Postfächern)
     const leave = () => {
+      // Befehl aus dem Ordnermenü läuft noch: erst danach weitersuchen
+      if (top.__mcHoldSearch) {
+        top.__mcSearchLeave = leave;
+        return;
+      }
       // Suchordner geöffnet: Klammern der Bedingungen wiederherstellen
       if (self.isSearchFolder(win.gFolder)) {
         self.searchGroupView(win);

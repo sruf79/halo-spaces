@@ -10091,10 +10091,41 @@ function hookFolderContextExtras(a3, restorers) {
     item.setAttribute("label", label || src?.getAttribute("label") || id);
     item.addEventListener("command", () => {
       const folder = a3.folderPaneContextMenu?.activeFolder;
-      if (folder && folder != a3.gFolder) {
-        a3.displayFolder(folder);
+      const run = () => {
+        // nie am falschen Ordner: nur, wenn der gezeigte Ordner der gemeinte ist
+        if (folder && a3.gFolder != folder) {
+          log("folder command skipped, folder not shown", command);
+          return;
+        }
+        a3.commandController?.doCommand(command);
+      };
+      if (!folder || folder == a3.gFolder) {
+        a3.setTimeout(run, 0);
+        return;
       }
-      a3.setTimeout(() => a3.commandController?.doCommand(command), 0);
+      // (läuft eine Suche, zöge sie sofort in den Ordner um und der Befehl träfe den Suchordner:
+      // mailliste.js „leave“ wartet, bis der Befehl am Ordner gelaufen ist)
+      mailWin.__mcHoldSearch = true;
+      const release = () => {
+        mailWin.__mcHoldSearch = false;
+        const later = mailWin.__mcSearchLeave;
+        mailWin.__mcSearchLeave = null;
+        later?.();
+      };
+      try {
+        a3.displayFolder(folder);
+      } catch (e) {
+        log("folder command displayFolder", e);
+        release();
+        return;
+      }
+      a3.setTimeout(() => {
+        try {
+          run();
+        } finally {
+          release();
+        }
+      }, 0);
     });
     return item;
   };

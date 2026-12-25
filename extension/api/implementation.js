@@ -8737,14 +8737,12 @@ function hookTaskCards(win, restorers) {
     enhancer?.updateListHeader?.(win); // Anzahl im Listenkopf
   };
   // Kanban-Ansicht: drei Spalten nach Fortschritt – „Not Started“ (0 %),
-  // „In Progress“ (1–99 %), „Completed“ (100 % bzw. erledigt), je mit Anzahl im
+  // „In Progress“ (1–99 % oder Status in Arbeit), „Completed“ (100 % bzw. erledigt), je mit Anzahl im
   // Kopf; „New Task“ unter der ersten Spalte. Die Karten sind dieselben wie in
   // der Kartenansicht (Auswahl, Kreis, Kontextmenü, Doppelklick gleich)
   const BOARD_COLUMNS = [["todo", "Not Started"], ["doing", "In Progress"], ["done", "Completed"]];
-  const stageOf = task => {
-    const pct = task.percentComplete || 0;
-    return task.isCompleted || pct >= 100 ? 2 : pct > 0 ? 1 : 0;
-  };
+  // (eine Regel für Spalten und Details: Status „in Arbeit“ zählt auch ohne Prozentwert)
+  const stageOf = taskStage;
   const renderBoard = (tasks, cards) => {
     const groups = BOARD_COLUMNS.map(() => []);
     cards.forEach((card, i) => groups[stageOf(tasks[i])].push(card));

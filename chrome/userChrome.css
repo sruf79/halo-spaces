@@ -11931,9 +11931,12 @@ calendar-event-box :is(.alarm-icons-box, .item-classification-icon, .item-recurr
   color: var(--mt-text-tertiary);
 }
 
+/* Priorität „!!!“ in Textfarbe halbfett statt Akzentfarbe (designer 16.11.2026:
+   Farbe nur für den Hauptknopf) */
 .mc-tc-prio {
   margin-inline-end: 4px;
-  color: var(--mt-accent);
+  font-weight: 600;
+  color: var(--mt-text);
 }
 
 /* darunter, nur wenn vorhanden: Datum (Beginn – Fällig, überfällig rot), Ort –
@@ -12437,7 +12440,8 @@ calendar-event-box :is(.alarm-icons-box, .item-classification-icon, .item-recurr
 #mcTaskInfo .mc-ti-row[data-icon="attach"] { --mc-ti-icon: url("resource://mailcards/icons/attachment.svg"); }
 #mcTaskInfo .mc-ti-row[data-icon="attach-add"] { --mc-ti-icon: url("resource://mailcards/icons/add.svg"); }
 
-/* Anhänge (5d/5d): Name als Link in Akzentfarbe, „Add Link…“ ebenso */
+/* Anhänge (5d/5d): Name als Link in Akzentfarbe; „Add Link…“ als grauer
+   Textknopf (designer 16.11.2026) */
 #mcTaskInfo .mc-ti-row[data-icon="attach"] > .mc-ti-label,
 #mcTaskInfo .mc-ti-row[data-icon="attach-add"] > .mc-ti-label {
   overflow: hidden;
@@ -12446,8 +12450,12 @@ calendar-event-box :is(.alarm-icons-box, .item-classification-icon, .item-recurr
   cursor: pointer;
 }
 
+#mcTaskInfo .mc-ti-row[data-icon="attach-add"] > .mc-ti-label {
+  color: var(--mt-text-secondary);
+}
+
 #mcTaskInfo .mc-ti-row[data-icon="attach-add"] > .mc-ti-icon {
-  stroke: AccentColor;
+  stroke: var(--mt-text-secondary);
 }
 
 /* Ganztägig als Schalter wie in Apple Erinnerungen */
@@ -26327,10 +26335,8 @@ datepicker[mc-inline] > menulist {
 #mcTaskOpenWindow { --mc-ta-icon: url("resource://mailcards/icons/open-window.svg"); }
 #mcTaskMore { --mc-ta-icon: url("resource://mailcards/icons/more.svg"); }
 
-/* „Delete Task“ im „…“-Menü rot wie bei Apple */
-#mcTaskMoreMenu > menuitem.mc-ta-danger:not([disabled], [_moz-menuactive]) {
-  color: var(--mt-red) !important;
-}
+/* „Delete Task“ im „…“-Menü nicht rot, wie im Kontextmenü und allen übrigen
+   Menüs (designer 16.11.2026, ersetzt die Vorgabe vom 6.11.) */
 
 /* Kapseln wie in den übrigen Bereichen, je mit eigener Fläche (plastisch
    wie die Mail-Symbolleiste, 17.11.2026; Kapseln C „Neu 2“, Maintainer

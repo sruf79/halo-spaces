@@ -37106,7 +37106,7 @@ Neu
 
     def task_more_menu():
         # Aufgaben, neue Detailansicht 5a/5d: „…“ über der Aufgabe öffnet Duplicate ⌘D, Move to List >, Open in New Window ⌘O,
-        # Delete Task (rot); Duplicate legt eine Kopie an, ⌘D in der Liste ebenso, „In eigenem Fenster“ und ⌘O öffnen die
+        # Delete Task (nicht rot, designer 16.11.2026); Duplicate legt eine Kopie an, ⌘D in der Liste ebenso, „In eigenem Fenster“ und ⌘O öffnen die
         # Aufgabe im Aufgabenfenster (5c/5d), Delete Task löscht
         res = m.js(CAL_CHECK_JS + r"""
           await groesse(1500, 900, 600);
@@ -37126,9 +37126,10 @@ Neu
             const pop = await till(() => { const p = d.getElementById("mcTaskMoreMenu"); return p?.state == "open" ? p : null; }, 3000);
             out.items = pop ? [...pop.children].map(x => x.localName == "menuseparator" ? "-" : [x.getAttribute("label"), x.getAttribute("acceltext") || ""]) : null;
             const del = pop ? [...pop.children].find(x => x.getAttribute("label") == "Delete Task") : null;
+            // „Delete Task“ nicht rot: dieselbe Farbe wie „Duplicate“ (designer 16.11.2026)
             const ref = d.createElement("span"); ref.style.color = "var(--mt-red)"; d.documentElement.append(ref);
-            out.red = del ? [csOf(del).color, csOf(ref).color] : null; ref.remove();
             const dup = pop ? [...pop.children].find(x => x.getAttribute("label") == "Duplicate") : null;
+            out.red = del && dup ? [csOf(del).color, csOf(dup).color, csOf(ref).color] : null; ref.remove();
             dup?.doCommand(); pop?.hidePopup();
             for (let k = 0; k < 40 && (await mine()).length < 2; k++) await pause(100);
             out.afterDup = (await mine()).length;
@@ -37173,12 +37174,47 @@ Neu
           return out;""")
         it = res.get("items") or []
         acc = "⌘" if sys.platform == "darwin" else "Ctrl+"
-        red = res.get("red") or ["", ""]
+        red = res.get("red") or ["", "-", ""]
         ok = (it == [["Duplicate", acc + "D"], ["Move to List", ""], "-", ["Open in New Window", acc + "O"], "-", ["Delete Task", "⌫" if sys.platform == "darwin" else "Del"]]
-              and same_color(red[0], red[1]) and res.get("afterDup") == 2 and res.get("afterKey") == 3
+              and same_color(red[0], red[1]) and not same_color(red[0], red[2]) and res.get("afterDup") == 2 and res.get("afterKey") == 3
               and res.get("opened") == ["Halo Mehr-Aufgabe"] and res.get("afterDelete") == 2)
         return ok, f"{res}"
-    check("Aufgaben: „…“ über der Aufgabe mit Duplicate, Move to List, Open in New Window, Delete Task (rot); ⌘D dupliziert, ⌘O und Fenster-Knopf öffnen die Aufgabe", task_more_menu, results)
+    def task_grey_points():
+        # Farb- und Textpunkte vom 16.11. (designer): „!!!“ in Textfarbe halbfett statt Akzent, „Add Link…“ als grauer
+        # Textknopf (Text und Symbol grau), Anzahl unter dem Listentitel grau; berechnete Farben, hell wie dunkel
+        res = m.js(CAL_CHECK_JS + r"""
+          await groesse(1500, 900, 600);
+          const c = testCalendar();
+          const { CalTodo } = ChromeUtils.importESModule("resource:///modules/CalTodo.sys.mjs");
+          const t = new CalTodo(); t.title = "Halo Graue Punkte"; t.calendar = c; t.priority = 1; const saved = await c.addItem(t);
+          const out = {};
+          try {
+            tm.openTab("tasks", {}); await ruhig(1500);
+            const tree = d.getElementById("calendar-task-tree");
+            const i = await till(() => { const k = tree.mTaskArray.findIndex(x => x.title == "Halo Graue Punkte"); return k >= 0 ? k + 1 : 0; }, 5000) - 1;
+            tree.focus(); tree.view.selection.select(i); await ruhig(1000);
+            const card = [...d.getElementById("mcTaskCards").children].find(k => /Halo Graue Punkte/.test(k.textContent));
+            const prio = card?.querySelector(".mc-tc-prio");
+            out.prio = prio ? [prio.textContent, csOf(prio).color, +csOf(prio).fontWeight] : null;
+            const add = await till(() => d.querySelector('#mcTaskInfo .mc-ti-row[data-icon="attach-add"]'), 3000);
+            const lab = add?.querySelector(".mc-ti-label"), ico = add?.querySelector(".mc-ti-icon");
+            out.add = add ? [lab && csOf(lab).color, ico && csOf(ico).stroke] : null;
+            const cnt = d.querySelector("#mcListHeader .mc-lh-count");
+            out.count = cnt ? csOf(cnt).color : null;
+            out.want = { text: colorOf(d, "var(--mt-text)"), sec: colorOf(d, "var(--mt-text-secondary)"), ter: colorOf(d, "var(--mt-text-tertiary)"), acc: colorOf(d, "AccentColor") };
+          } finally {
+            try { await c.deleteItem(await c.getItem(saved.id) || saved); } catch {}
+            for (const x of [...tm.tabInfo].slice(1)) tm.closeTab(x);
+          }
+          return out;""")
+        wnt, p, a = res.get("want") or {}, res.get("prio") or ["", "", 0], res.get("add") or ["", ""]
+        ok = (p[0] == "!!!" and same_color(p[1], wnt.get("text", "")) and p[2] >= 600
+              and same_color(a[0] or "", wnt.get("sec", "")) and same_color(a[1] or "", wnt.get("sec", "")) and not same_color(a[0] or "", wnt.get("acc", ""))
+              and (res.get("count") is None or same_color(res["count"], wnt.get("ter", ""))))
+        return ok, f"{res}"
+    check("Aufgaben: „!!!“ in Textfarbe halbfett, „Add Link…“ als grauer Textknopf, Anzahl unter dem Listentitel grau", task_grey_points, results)
+
+    check("Aufgaben: „…“ über der Aufgabe mit Duplicate, Move to List, Open in New Window, Delete Task (nicht rot); ⌘D dupliziert, ⌘O und Fenster-Knopf öffnen die Aufgabe", task_more_menu, results)
 
     def tables_like_mail():
         # Tabellenmaße (--mt-table-*: Schrift, Zeilen- und Kopfhöhe, Tönung) bleiben als Variablen definiert. Mail, Adressbuch

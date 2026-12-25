@@ -346,6 +346,10 @@ const SEND_ALT_GRACE = 15 * 60 * 1000;
 const SEND_ALT_RETRY = 10 * 60 * 1000;
 // Zeitgeber: ohne Änderung und ohne fällige Mail höchstens so oft zur Sicherheit alle Entwurfsordner lesen
 const SEND_SCAN_MAX = 10 * 60 * 1000;
+// lokaler Entwurfsordner mit unlesbarem Verzeichnis und fälliger Mail: höchstens so oft neu aufbauen lassen; bleibt er
+// so lange nach der Sendezeit unlesbar, einmal Bescheid geben
+const SEND_REBUILD_RETRY = 5 * 60 * 1000;
+const SEND_UNREAD_NOTICE = 15 * 60 * 1000;
 // Kopieren in den Postausgang: nach so langer Wartezeit ohne Abschluss gilt er als offen (Sperre der Runde frei)
 const SEND_COPY_LIMIT_MS = 60 * 1000;
 // Kunstnummern: Thunderbird vergibt sie für Köpfe ohne Nummer vom Server (z. B. ohne Netz an IMAP abgelegt), ab
@@ -375,6 +379,8 @@ const SendLater = {
   jobs: null,
   // noch nicht erfasste Entwurfsordner: Adresse → Zeit des letzten Abrufs zum Erfassen (nur in dieser Fassung)
   altAsked: new Map(),
+  // lokale Entwurfsordner mit unlesbarem Verzeichnis: Adresse → Zeit des letzten angestoßenen Neuaufbaus
+  rebuilt: new Map(),
   // Kennungen ohne Auftrag, deren Auftragsdatei in diesem Programmlauf schon einmal nachgelesen wurde
   reread: new Set(),
   // geplante Sendezeit (ms) einer Mail, sonst 0. IMAPDeleted: IMAP „nur als gelöscht markieren“
@@ -1573,7 +1579,26 @@ const SendLater = {
           unread.add(folder.URI);
           fresh.delete(folder.URI);
           complete = false;
-          again ||= [...jobs.values()].some(j => j.folder == folder.URI && j.at <= Date.now());
+          const waiting = [...jobs.values()].filter(j => j.folder == folder.URI && j.at <= Date.now() && j.messageId && !j.stale);
+          again ||= waiting.length > 0;
+          // lokal baut Thunderbird das Verzeichnis erst neu auf, wenn jemand den Ordner öffnet; bloßes Lesen genügt
+          // nicht. Also selbst anstoßen (IMAP legt ein ungültiges Verzeichnis selbst neu an)
+          if (waiting.length && !imap && Date.now() - (this.rebuilt.get(folder.URI) || 0) >= SEND_REBUILD_RETRY) {
+            this.rebuilt.set(folder.URI, Date.now());
+            try {
+              folder.updateFolder(null);
+            } catch (e) {
+              log("send later rebuild error", e);
+            }
+          }
+          // bleibt er unlesbar, einmal Bescheid geben: die Mail ist nicht abgesagt und geht hinaus, sobald er lesbar ist
+          for (const job of waiting) {
+            if (!job.unreadTold && job.at + SEND_UNREAD_NOTICE <= Date.now()) {
+              job.unreadTold = true;
+              await this.saveJob(job);
+              this.tell(tr("“{s}” has not been sent yet because its drafts folder cannot be read. Open the folder so Thunderbird can repair it; the message will then be sent.", { s: job.subject || tr("(no subject)") }), `${job.id} unread`);
+            }
+          }
           continue;
         }
         for (const { hdr, job, copy } of changed) {

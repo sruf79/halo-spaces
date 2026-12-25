@@ -1945,3 +1945,29 @@ test("Später senden, Zeitgeber: ohne Hauptfenster festgehaltene Hinweise kommen
   assert.deepEqual(x.hinweise, ["fremd@example.invalid"]);
   assert.equal(await takt(x.SendLater, vorX(30000)), false);
 });
+
+const UNLESBAR = "“Halo Plan” has not been sent yet because its drafts folder cannot be read. Open the folder so Thunderbird can repair it; the message will then be sent.";
+test("Später senden: bleibt ein lokaler Entwurfsordner mit fälliger Mail unlesbar, wird sein Neuaufbau angestoßen (höchstens alle 5 Minuten) und nach 15 Minuten genau einmal Bescheid gegeben; wieder lesbar geht die Mail genau einmal hinaus", async () => {
+  const w = await geplant({ typ: "none" });
+  const vor = stellbar(w.context);
+  const db = Object.getOwnPropertyDescriptor(w.entwuerfe, "msgDatabase");
+  Object.defineProperty(w.entwuerfe, "msgDatabase", { configurable: true, get() { throw new Error("NS_MSG_ERROR_FOLDER_SUMMARY_OUT_OF_DATE"); } });
+  let aufbau = 0;
+  w.entwuerfe.updateFolder = () => { aufbau++; };
+  await w.SendLater.check();
+  await w.SendLater.check();
+  assert.deepEqual([aufbau, w.hinweise, w.gesendet.length], [1, [], 0]);
+  vor(5 * 60 * 1000);
+  await w.SendLater.check();
+  assert.deepEqual([aufbau, w.hinweise], [2, []]);
+  vor(10 * 60 * 1000);
+  await w.SendLater.check();
+  vor(5 * 60 * 1000);
+  await w.SendLater.check();
+  await w.SendLater.check(true);
+  assert.deepEqual([w.hinweise, w.gesendet.length, !!w.SendLater.jobs.get("plan-1").gone], [[UNLESBAR], 0, false]);
+  Object.defineProperty(w.entwuerfe, "msgDatabase", db);
+  await w.SendLater.check();
+  await w.SendLater.check();
+  assert.deepEqual([w.hinweise, w.gesendet.length], [[UNLESBAR], 1]);
+});

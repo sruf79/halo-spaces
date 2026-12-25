@@ -655,12 +655,14 @@ class EnhancerOberflaeche {
   // hiddenCopyCount je Ansicht und Zeilenzahl nur einmal (während eine Suche Treffer nachliefert, ändert sich die
   // Zeilenzahl oft); der Merker hält die Ansicht bis zur nächsten Suche bzw. bis die Suche geschlossen ist
   hiddenCopies(view, rows) {
+    // (Sortierung im Schlüssel: nach dem Umsortieren stehen Kopien anders, die Zeilenzahl bleibt gleich)
+    const key = `${rows}|${view?.sortType}|${view?.sortOrder}|${view?.viewFlags}`;
     const last = this._copyCount;
-    if (last?.view == view && last.rows == rows) {
+    if (last?.view == view && last.key == key) {
       return last.n;
     }
     const n = hiddenCopyCount(view, rows);
-    this._copyCount = { view, rows, n };
+    this._copyCount = { view, key, n };
     return n;
   }
 

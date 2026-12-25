@@ -721,6 +721,26 @@ test("Später senden, Bearbeiten: gespeichert, aber nicht neu geplant (Absturz, 
   assert.deepEqual([w.gesendet.length, w.hinweise.length, w.entwuerfe.mails.length, w.SendLater.jobs.size], [0, 1, 1, 0]);
 });
 
+test("Später senden, Bearbeiten: ohne Hauptfenster gespeichert und nicht neu geplant – der Hinweis wartet im Profil und kommt nach dem Neustart mit Hauptfenster genau einmal", async () => {
+  const w = await geoeffnet();
+  let fenster = false; // Hauptfenster offen?
+  w.SendLater.notify = text => fenster && w.hinweise.push(text) > 0;
+  await w.win.GenericSendMessage(9); // automatisch gespeichert
+  w.win.closed = true; // Hauptfenster schon zu, Verfassen-Fenster mit „Nicht speichern“ geschlossen
+  await w.SendLater.check();
+  await w.SendLater.check();
+  const offen = () => JSON.parse(w.context.Services.prefs.getStringPref("extensions.mailcards.sendLaterNotices", "[]")).length;
+  assert.deepEqual([w.gesendet.length, w.hinweise.length, offen(), w.entwuerfe.mails.length], [0, 0, 1, 1]);
+  w.neustart();
+  fenster = true;
+  await w.SendLater.check(true);
+  await w.ruhe();
+  await w.SendLater.check(true);
+  await w.ruhe();
+  assert.deepEqual([w.gesendet.length, w.hinweise, offen(), w.entwuerfe.mails.length],
+    [0, ["A scheduled message was not sent. It is in Drafts: open it and send it again."], 0, 1]);
+});
+
 for (const [weg, plane] of [
   ["„Speichern“ in der Rückfrage beim Schließen", w => { w.win.gCloseWindowAfterSave = true; return w.win.GenericSendMessage(9); }],
   ["andere Zeit im Menü", w => w.SendLater.schedule(w.win, new Date(Date.now() + 7200000))],

@@ -21447,11 +21447,18 @@ def server_checks(m, results):
                            circles: nicks.filter(i => i.dataset.mcInitial && parseFloat(cs(i, "::before").width) == 22 && cs(i, "::before").borderTopLeftRadius != "0px").length,
                            box: box && { radius: parseFloat(cs(box).borderTopLeftRadius), border: parseFloat(cs(box).borderTopWidth) } };
               // Chat-Leiste mit Konto plastisch wie die Kapseln der übrigen Spaces; unter der Maus Kreis bzw. Kapsel 3 px
-              // innen mit Lichtkante, gedrückt ohne Licht (18.11.2026)
+              // innen mit Lichtkante, gedrückt ohne Licht (18.11.2026). Kapseln C „Neu 2“ (Maintainer 8.12.2026, Vorgaben
+              // vom 25.12.2026 „regelpunkte-kapseln“): je Stück nur die Fläche, Kante, Lichtlinie und Schatten einmal über die
+              // ganze Kapsel; bei „Join Chat | Accounts“ zeichnet sie die Auflage ::before am ersten Stück über beide
               out.bar = {};
               for (const id of ["button-add-buddy", "button-join-chat"]) {
                 const b = d.getElementById(id); if (!b) continue;
                 const one = { dis: b.disabled, img: cs(b).backgroundImage.split("linear-gradient").length - 1, sh: cs(b).boxShadow };
+                if (id == "button-join-chat") {
+                  const acc2 = d.getElementById("button-chat-accounts"), bf = cs(b, "::before");
+                  one.over = { sh: bf.boxShadow, w: parseFloat(bf.width), want: Math.round((b.getBoundingClientRect().width + (acc2?.getBoundingClientRect().width || 0)) * 10) / 10,
+                               accSh: acc2 ? cs(acc2).boxShadow : "fehlt", accImg: acc2 ? cs(acc2).backgroundImage.split("linear-gradient").length - 1 : -1 };
+                }
                 InspectorUtils.addPseudoClassLock(b, ":hover"); await ruhig(150);
                 const a = cs(b, "::after"); Object.assign(one, { hOp: a.opacity, hSh: a.boxShadow, hW: parseFloat(a.width), bW: b.getBoundingClientRect().width, hImg: cs(b).backgroundImage.split("linear-gradient").length - 1 });
                 InspectorUtils.addPseudoClassLock(b, ":active"); await ruhig(150); one.pSh = cs(b, "::after").boxShadow;
@@ -21479,11 +21486,22 @@ def server_checks(m, results):
             ok = (ok and lk.get("side") and lk.get("nicks", 0) >= 1 and lk.get("circles") == lk.get("nicks")
                   and (lk.get("box") or {}).get("radius", 99) <= 8 and (lk.get("box") or {}).get("border", 0) > 0)
             bar = res2.get("bar") or {}
-            def plastic_btn(o, wpx):
-                return (bool(o) and not o["dis"] and o["img"] >= 3 and o["hImg"] == o["img"] and "inset" in o["sh"] and o["hOp"] == "1"
+            # Fläche je Stück: zwei Verläufe (--mt-cap-face, Glanz über Grundfarbe), unter der Maus dieselbe; ganze Kapsel
+            # (--mt-cap-whole): zwei innere, zwei äußere sichtbare Schatten, einmal je Kapsel (wie die Mail-Symbolleiste)
+            whole = lambda sh: (lambda v: v.count("inset") == 2 and len(re.findall(r"rgba?\(|color\(", v)) == 4)(visible_shadow(sh))
+            def plastic_btn(o, wpx, geteilt=False):
+                if not o:
+                    return False
+                if geteilt:
+                    ov = o.get("over") or {}
+                    kapsel = (visible_shadow(o["sh"]) == "none" and whole(ov.get("sh")) and abs((ov.get("w") or 0) - (ov.get("want") or -9)) <= 1
+                              and visible_shadow(ov.get("accSh")) == "none" and ov.get("accImg") == 2)
+                else:
+                    kapsel = whole(o["sh"])
+                return (not o["dis"] and o["img"] == 2 and o["hImg"] == o["img"] and kapsel and o["hOp"] == "1"
                         and o["hSh"].startswith("rgba(255, 255, 255") and "inset" in o["pSh"] and not o["pSh"].startswith("rgba(255, 255, 255")
                         and abs(o["hW"] - (wpx if wpx else o["bW"] - 6)) <= 0.5)
-            ok = ok and plastic_btn(bar.get("button-add-buddy"), None) and plastic_btn(bar.get("button-join-chat"), 32)
+            ok = ok and plastic_btn(bar.get("button-add-buddy"), None) and plastic_btn(bar.get("button-join-chat"), 32, geteilt=True)
             return ok, f"{res} {res2} IRC: {servers.irc.log[:8]}"
         check("Testkonto: Chat mit Testserver – anmelden, Raum betreten, Gespräch ausgewählt (grau wie die Ordnerliste mit und ohne Fokus, ohne blauen Strich; Name 13 px halbfett, Zeile 32 px; Titel an x = 16, Pfeil rechts leise sichtbar, Symbol 44 und Name 77 wie Mail und Adressbuch), Nachrichten hin und zurück; Seitenleiste, Teilnehmer-Kreise und Eingabefeld im halo-Stil; Chat-Leiste plastisch mit Kreis unter der Maus", chat_irc, results)
 

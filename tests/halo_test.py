@@ -29918,9 +29918,16 @@ def run_checks(m, version, profile, results):
             # Spalte ab Index 1 (Index 0 liegt über der Kante): die dunkelste Stelle in den ersten 3 Punkten, danach heller
             # werdend bis zum Grund; ganz oben kein Rand
             # (Schatten über rund 8 Punkte; weiter unten kann Inhalt der Fläche in der Spalte liegen)
-            k = min(range(1, 4), key=lambda i: sp[i])
+            # Gemessen wird, was der Schatten dazutut: Punkt für Punkt gegen das Gegenbild an derselben Lage ohne Rand
+            # („ohne“). Feststehender Inhalt in der Spalte (unter der Beta die graue Linie unter dem Mailkopf 1 px unter
+            # der Kante, in allen drei Bildern 217) zählt so nicht als Schatten; ohne solchen Inhalt ist das Gegenbild
+            # überall der Grund und die Rechnung dieselbe wie zuvor (grund − sp)
+            osp_ohne = ohne.get("spalte") or []
+            bezug = osp_ohne if len(osp_ohne) == len(sp) else [sp[min(len(sp) - 1, 9)]] * len(sp)
+            dazu = [bezug[i] - sp[i] for i in range(len(sp))]
+            k = max(range(1, 4), key=lambda i: dazu[i])
             grund = sp[k + 8]
-            abfall = grund - sp[k]
+            abfall = dazu[k]
             if mail:
                 # einzelne Mail nach dem Grund der Mail, nicht nach dem Fenster (immer der helle Wert): auf hellem Grund
                 # 8 bis 14 Stufen, auf dunklem 0 bis 2 – dort belegen Deckkraft 1 und der helle Wert, dass er da ist
@@ -29936,7 +29943,7 @@ def run_checks(m, version, profile, results):
                 dunkel = 6 <= abfall <= (14 if grund >= 200 else 11 if grund <= 60 else 0)
             # Schrift 3 px unter der Kante bleibt scharf (hell 0,9, dunkel 0,7 des Werts ohne Rand; Mail immer 0,9)
             faktor = 0.9 if (mail or grund >= 128) else 0.7
-            fallend = all(abs(grund - sp[i + 1]) <= abs(grund - sp[i]) + 1 for i in range(k, k + 8))
+            fallend = all(abs(dazu[i + 1]) <= abs(dazu[i]) + 1 for i in range(k, k + 8))
             # ganz oben nichts: kein (sichtbarer) Rand, und die Spalte gleicht Punkt für Punkt dem Gegenbild mit ganz
             # abgeschaltetem Rand (der stehende, unsichtbare Rand trägt nichts bei; Inhalt unter der Kante darf in beiden
             # Bildern liegen, z. B. die Linie unter dem Mailkopf unter Linux oder die erste Karte der Kontaktliste)

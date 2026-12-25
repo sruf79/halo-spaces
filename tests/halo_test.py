@@ -21259,6 +21259,95 @@ def server_checks(m, results):
             return ok, f"{res}"
         check("Testkonto: Erinnern – Mail in „Remind Me“, kommt zur Zeit ungelesen zurück", remind_me, results)
 
+        # Gegenprobe gegen Datenverlust, Erinnern (M4: Sperre hung/waiting, R3 alter Eintrag zurück, R4): gezählt wird am
+        # Testserver selbst, in welchem Postfach die Mail wie oft liegt (gelöschte nicht), dazu die Einträge in
+        # extensions.mailcards.reminders. Gemeinsamer Teil: Remind aus dem Add-on, Mail im Posteingang abwarten,
+        # zurückholen(id) setzt die Zeit des Eintrags in der Einstellung in die Vergangenheit und prüft, bis sie zurück ist
+        def remind_js(body, mid):
+            return r"""
+              const { MailServices } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
+              const { ExtensionParent } = ChromeUtils.importESModule("resource://gre/modules/ExtensionParent.sys.mjs");
+              const R = Cu.evalInSandbox("Remind", ExtensionParent.GlobalManager.getExtension("%s").experimentAPIManager.global);
+              const acc = MailServices.accounts.getAccount("%s"), root = acc.incomingServer.rootFolder;
+              const inbox = root.getFolderWithFlags(Ci.nsMsgFolderFlags.Inbox), ID = "%s";
+              // Ordner abrufen höchstens einmal je Sekunde (die Warte-Hilfen fragen alle 25 ms)
+              const zuletzt = new Map(), holen = f => { const t = zuletzt.get(f.URI) || 0;
+                if (Date.now() - t >= 1000) { zuletzt.set(f.URI, Date.now()); try { f.updateFolder(null); } catch {} } };
+              const hdrIn = f => { if (!f) return null; holen(f); try { const h = f.msgDatabase?.getMsgHdrForMessageID(ID);
+                return h && !(h.flags & Ci.nsMsgMessageFlags.IMAPDeleted) ? h : null; } catch { return null; } };
+              const box = () => root.containsChildNamed("Remind Me") ? root.getChildNamed("Remind Me") : null;
+              const eintraege = () => R.list().filter(e => e.id == ID);
+              const zurueckholen = async () => {
+                Services.prefs.setStringPref("extensions.mailcards.reminders", JSON.stringify(R.list().map(e => e.id == ID ? { ...e, at: Date.now() - 60000 } : e)));
+                // (läuft gerade der Durchlauf des Add-ons, kehrt check() sofort zurück: dann erneut)
+                for (let i = 0; i < 30 && !hdrIn(inbox); i++) { await R.check(); await until(() => hdrIn(inbox), 1000); }
+                return !!hdrIn(inbox); };
+            """ % (ADDON_ID, key, mid) + body
+
+        def server_kopien(mid):
+            # je Postfach am Testserver die Zahl der nicht gelöschten Kopien dieser Message-ID und ob sie gelesen sind
+            with servers.imap.lock:
+                return {name: [("\\Seen" in x.flags) for x in mb.messages if f"<{mid}>".encode() in x.raw and "\\Deleted" not in x.flags]
+                        for name, mb in servers.imap.boxes.items()
+                        if any(f"<{mid}>".encode() in x.raw and "\\Deleted" not in x.flags for x in mb.messages)}
+
+        def remind_due_once():
+            # M4 Schritt 1: Mail erinnern (in einer Stunde), dann in der Einstellung „at“ auf eine vergangene Zeit setzen: die
+            # Mail kommt genau einmal zurück, ungelesen; zwei weitere Durchläufe bringen keine zweite Kopie, der Eintrag ist weg.
+            # Mutation: bliebe der Eintrag stehen oder kopierte das Zurücklegen statt zu verschieben, läge die Mail danach
+            # zweimal am Server bzw. noch in „Remind Me“: rot
+            mid = "srv-remind-einmal@example.invalid"
+            servers.imap.add("INBOX", f"From: Clara <clara@example.invalid>\nTo: Halo Test <halo@example.invalid>\nSubject: Einmal zurück\n"
+                             f"Date: Sat, 24 Oct 2026 11:30:00 +0200\nMessage-ID: <{mid}>\n\nErinnerungsprobe einmal.\n", flags=["\\Seen"])
+            res = m.js(remind_js(r"""
+              const a3 = await toMail(); a3.displayFolder(inbox.URI);
+              const hdr = await bis(() => hdrIn(inbox), "Mail im Posteingang", 15000);
+              await R.remind([hdr], new Date(Date.now() + 3600000));
+              const out = { weg: !!(await until(() => hdrIn(box()) && !hdrIn(inbox), 15000)), eintraegeWeg: eintraege().length };
+              out.zurueck = await zurueckholen();
+              await R.check(); await wait(1500);  // zweiter Durchlauf: es soll nichts mehr geschehen
+              await R.check(); await wait(1500);  // dritter Durchlauf ebenso
+              const h = hdrIn(inbox);
+              Object.assign(out, { ungelesen: h ? !h.isRead : null, inBox: !!hdrIn(box()), eintraegeDanach: eintraege().length });
+              return out;""", mid))
+            kopien = server_kopien(mid)
+            # (ob die Mail noch in „Remind Me“ liegt, entscheidet der Server, nicht die Übersicht des Ordners im Programm)
+            ok = (res.get("weg") and res.get("eintraegeWeg") == 1 and res.get("zurueck") and res.get("ungelesen")
+                  and res.get("eintraegeDanach") == 0 and list(kopien) == ["INBOX"] and len(kopien["INBOX"]) == 1)
+            return ok, f"{res}; am Server (gelesen je Kopie) {kopien}"
+        check("Testkonto: Erinnern – fällige Erinnerung (Zeit in der Einstellung zurückgesetzt) bringt die Mail genau einmal ungelesen zurück, keine zweite Kopie", remind_due_once, results)
+
+        def remind_twice_fast():
+            # M4 Schritt 2: dieselbe Mail zweimal schnell hintereinander erinnert (zweiter Aufruf, bevor der erste fertig ist):
+            # ein Eintrag, eine Mail in „Remind Me“, keine im Posteingang. Kommt „Reminder Not Set“ (zweiter Auftrag abgelehnt),
+            # steht der erste Eintrag noch (R3). Mutation: ohne R3 strich die Ablehnung den Eintrag, die Mail läge ohne Eintrag
+            # in „Remind Me“ und käme nie zurück (Einträge 0); zwei Aufträge, die beide kopieren, gäben zwei Kopien: rot
+            mid = "srv-remind-doppelt@example.invalid"
+            servers.imap.add("INBOX", f"From: Clara <clara@example.invalid>\nTo: Halo Test <halo@example.invalid>\nSubject: Zweimal erinnert\n"
+                             f"Date: Sat, 24 Oct 2026 11:45:00 +0200\nMessage-ID: <{mid}>\n\nErinnerungsprobe doppelt.\n", flags=["\\Seen"])
+            try:
+                res = m.js(remind_js(r"""
+                  const a3 = await toMail(); a3.displayFolder(inbox.URI);
+                  const hdr = await bis(() => hdrIn(inbox), "Mail im Posteingang", 15000);
+                  const titel = [], notify = R.notify;
+                  R.notify = function (e, t) { titel.push(t || "Reminder"); return notify.call(this, e, t); };
+                  const t1 = Date.now() + 3600000, t2 = t1 + 3600000;
+                  try { await Promise.all([R.remind([hdr], new Date(t1)), R.remind([hdr], new Date(t2))]); } finally { R.notify = notify; }
+                  await until(() => hdrIn(box()) && !hdrIn(inbox), 15000);
+                  await wait(2000);  // ein zweiter Auftrag dürfte jetzt noch etwas verschieben: Zeit dafür, es soll nichts geschehen
+                  return { eintraege: eintraege().map(e => e.at == t1 ? "t1" : e.at == t2 ? "t2" : e.at), titel, inBox: !!hdrIn(box()), inInbox: !!hdrIn(inbox) };""", mid))
+                kopien = server_kopien(mid)
+            finally:
+                # aufräumen: Mail zurück in den Posteingang, Eintrag weg (spätere Prüfungen erwarten eine leere Liste)
+                zurueck = m.js(remind_js(r"""
+                  const ok = eintraege().length ? await zurueckholen() : !!hdrIn(inbox);
+                  Services.prefs.setStringPref("extensions.mailcards.reminders", JSON.stringify(R.list().filter(e => e.id != ID)));
+                  return ok;""", mid))
+            ok = (len(res.get("eintraege") or []) == 1 and res["eintraege"][0] in ("t1", "t2")
+                  and list(kopien) == ["Remind Me"] and len(kopien["Remind Me"]) == 1 and all(t == "Reminder Not Set" for t in res.get("titel") or []))
+            return ok, f"{res}; am Server (gelesen je Kopie) {kopien}; aufgeräumt {zurueck}"
+        check("Testkonto: Erinnern – dieselbe Mail zweimal schnell erinnert: ein Eintrag, eine Mail in „Remind Me“, auch nach „Reminder Not Set“", remind_twice_fast, results)
+
         def follow_up():
             # Nachfassen: eigene Mail von vor 5 Tagen ohne Antwort → Hinweis über dem Posteingang mit „Follow Up“; ✕ blendet aus
             five = time.strftime("%a, %d %b %Y 09:00:00 +0000", time.gmtime(time.time() - 5 * 86400))
@@ -22373,6 +22462,74 @@ def schrift_checks(m, results):
         ok = res.get("type") == "content" and res.get("system") is False
         return ok, f"{res}"
     check("Aufgabenfenster: Beschreibung ist Inhaltsrahmen (type content, nicht Systemrechte)", aufgabenfenster_inhaltsrahmen, results)
+
+
+# Gegenprobe Löschtaste (M1, Datenverlust): echte Tasten über Marionette (wie ein Tastendruck, erreichen Thunderbirds
+# <key>-Befehle in messenger.xhtml, ein dispatchEvent nicht). Umschalt dazu: shift=True
+LOESCH_TASTEN = {"Backspace": "", "Delete": "", "Enter": "", "Space": "",
+                 "ArrowRight": "", "ArrowLeft": ""}
+
+
+def loesch_taste(m, taste, shift=False):
+    k = LOESCH_TASTEN[taste]
+    acts = [{"type": "keyDown", "value": k}, {"type": "keyUp", "value": k}]
+    if shift:
+        acts = [{"type": "keyDown", "value": ""}] + acts + [{"type": "keyUp", "value": ""}]
+    m.cmd("WebDriver:PerformActions", {"actions": [{"type": "key", "id": "tasten", "actions": acts}]})
+    m.cmd("WebDriver:ReleaseActions", {})
+
+
+# Gemeinsamer Aufbau der Löschtasten-Prüfungen: lokaler Ordner „Loeschprobe“ mit erfundenen Mails (je Aufruf neue
+# Message-IDs), wo(id) sagt, ob die Mail noch im Ordner bzw. im Papierkorb liegt. rueckfragen() fängt jede Rückfrage
+# (eigenes Fenster oder Dialog im Fenster) mit einem Zeitgeber des Moduls ab, zählt sie, merkt den Text und bricht sie
+# ab bzw. bestätigt sie (w.__mcRueck.antwort); der Zeitgeber läuft auch, solange die modale Rückfrage das Fenster
+# anhält. tasten() merkt sich jede Lösch- und Rücktaste, die im Mail-Tab ankommt, mit ihrem Ziel (zeigt, dass die
+# echte Taste das gemeinte Element erreicht hat und die Prüfung nicht ins Leere läuft)
+LOESCH_JS = r"""
+  const { MailServices } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
+  const { setInterval: siM, clearInterval: ciM } = ChromeUtils.importESModule("resource://gre/modules/Timer.sys.mjs");
+  try { MailServices.accounts.localFoldersServer; } catch { MailServices.accounts.createLocalMailAccount(); await ruhig(500); }
+  const lroot = MailServices.accounts.localFoldersServer.rootFolder;
+  if (!lroot.containsChildNamed("Loeschprobe")) { lroot.createSubfolder("Loeschprobe", null);
+    await bis(() => lroot.containsChildNamed("Loeschprobe"), "Ordner Loeschprobe angelegt", 4000); await ruhig(600); }
+  const probe = lroot.getChildNamed("Loeschprobe");
+  const trash = lroot.getFolderWithFlags(Ci.nsMsgFolderFlags.Trash);
+  const neueMails = async (n, wort) => { const lauf = Date.now().toString(36), ids = [];
+    const lf = probe.QueryInterface(Ci.nsIMsgLocalMailFolder);
+    for (let i = 0; i < n; i++) { const id = `loesch-${lauf}-${i}@example.invalid`; ids.push(id);
+      lf.addMessage(unescape(encodeURIComponent(["From: Anna Beispiel <anna@example.invalid>", "To: Halo Test <halo@example.invalid>",
+        `Subject: Halo ${wort} ${i + 1}`, "Date: Mon, 19 Oct 2026 10:00:00 +0200", `Message-ID: <${id}>`, "MIME-Version: 1.0",
+        "Content-Type: text/plain; charset=UTF-8", "", "Probe gegen falsches Löschen.", ""].join("\r\n")))); }
+    await bis(() => ids.every(id => probe.msgDatabase.getMsgHdrForMessageID(id)), "Probemails gespeichert", 4000); await ruhig(500);
+    return ids; };
+  const da = (f, id) => { try { return !!f?.msgDatabase?.getMsgHdrForMessageID(id); } catch { return false; } };
+  const wo = id => ({ probe: da(probe, id), trash: da(trash, id) });
+  const rueckfragen = antwort => { try { w.__mcRueck?.stopp(); } catch {}
+    const r = { n: 0, texte: [], antwort };
+    const fang = () => { const docs = [];
+      for (const x of Services.wm.getEnumerator(null)) { try {
+        if (/commonDialog/.test(x.location.href)) docs.push(x.document);
+        for (const f of x.document.querySelectorAll(".dialogFrame")) if (f.contentDocument) docs.push(f.contentDocument);
+        for (const b of x.document.querySelectorAll("browser")) { try { for (const f of b.contentDocument?.querySelectorAll(".dialogFrame") || []) if (f.contentDocument) docs.push(f.contentDocument); } catch {} }
+      } catch {} }
+      for (const dd of docs) { const dl = dd.getElementById?.("commonDialog");
+        // erst wenn der Dialog fertig geladen ist: vorher gibt es seine Knöpfe noch nicht
+        if (!dl || dl.__mcGefangen || !dl._buttons || dd.readyState != "complete") continue;
+        dl.__mcGefangen = true; r.n++; r.texte.push(dd.getElementById("infoBody")?.textContent || "");
+        try { r.antwort == "accept" ? dl.acceptDialog() : dl.cancelDialog(); } catch (e) { r.texte.push("Fehler " + e); } } };
+    r.id = siM(fang, 50); r.stopp = () => ciM(r.id); w.__mcRueck = r; return r; };
+  const tasten = (a3, zone) => { try { w.__mcTastenAus?.(); } catch {}
+    const lst = []; const rec = e => { if (e.key == "Delete" || e.key == "Backspace") lst.push([e.key, e.shiftKey, !!e.target?.closest?.(zone)]); };
+    a3.addEventListener("keydown", rec, true); w.__mcTasten = lst; w.__mcTastenAus = () => a3.removeEventListener("keydown", rec, true); return lst; };
+  const zeile = (a3, id) => { for (let i = 0; i < (a3.gDBView?.rowCount || 0); i++) if (a3.gDBView.getMsgHdrAt(i)?.messageId == id) return i; return -1; };
+  const waehle = async (a3, id) => { await bis(() => zeile(a3, id) >= 0, "Mail in der Liste: " + id, 5000);
+    a3.threadTree.selectedIndex = zeile(a3, id);
+    await bis(() => a3.gDBView.numSelected == 1 && a3.gDBView.hdrForFirstSelectedMessage?.messageId == id, "Mail gewählt: " + id, 4000); await ruhig(400); };
+  const gewaehlt = a3 => a3.gDBView?.numSelected == 1 ? a3.gDBView.hdrForFirstSelectedMessage?.messageId : null;
+"""
+LOESCH_ENDE_JS = r"""
+  try { w.__mcRueck?.stopp(); } catch {} try { w.__mcTastenAus?.(); } catch {}
+  delete w.__mcRueck; delete w.__mcTasten; delete w.__mcTastenAus; return 1;"""
 
 
 def run_checks(m, version, profile, results):
@@ -39018,6 +39175,199 @@ Neu
                                                   and set(res.get("typedSmart") or []) == set(res.get("inSmart") or []))))
         return ok, f"{res}"
     check("Suche: zu Beginn alle Postfächer, Bereich im Abschnitt „Search“ wählbar (Konto, Postfach), Kopf „Searching – <Bereich>“, in Sammelordnern global, keine Mails ohne den Begriff, Platzhalter je Ordner, Ordnerwechsel sucht weiter", search_scope, results)
+
+    # Gegenprobe gegen Datenverlust, Löschtaste (M1, hookStrayDelete/STRAY_DELETE_ZONES in implementation.js): Thunderbirds
+    # Löschtasten fragen nicht, wo der Fokus steht, und löschten die gewählte Mail auch bei Fokus auf einem eigenen
+    # Bedienelement. Die Prüfungen drücken echte Tasten und zählen die Mail im Ordner und im Papierkorb.
+    # Mutation: fehlt die Zone (oder hookStrayDelete), löscht Entf die gewählte Mail (wo().probe falsch) und Umschalt+Entf
+    # zeigt Thunderbirds Rückfrage (Zähler > 0): rot. Die Liste der angekommenen Tasten zeigt, dass die Taste wirklich auf
+    # dem Element lag (sonst wäre „nichts gelöscht“ wertlos)
+    def stray_delete_search_row():
+        warn = None
+        try:
+            res = m.js(LOESCH_JS + r"""
+              const a3 = await toMail(), ad = a3.document, tree = ad.getElementById("folderTree");
+              const ids = await neueMails(2, "Kiebitzprobe");
+              a3.displayFolder(probe.URI); await ruhig(800);
+              const bar = d.querySelector("#unifiedToolbarContent global-search-bar");
+              bar.dispatchEvent(new w.CustomEvent("search", { detail: "kiebitzprobe", bubbles: true, composed: true }));
+              await bis(() => !ad.documentElement.hasAttribute("mc-search-stage") && zeile(a3, ids[0]) >= 0, "Suche fertig, Treffer da", 10000); await ruhig(1500);
+              await waehle(a3, ids[0]);
+              const row = await bis(() => tree.querySelector(':scope > li[data-mode="mc-search"] li.mc-search-row[mc-current]'), "gewählte Zeile im Abschnitt „Search“", 4000);
+              row.click(); await ruhig(400);  // schon gewählte Zeile: Bereich und gewählter Treffer bleiben
+              // (ein echter Klick setzt den Fokus auf die Zeile, tabIndex -1; .click() tut das nicht)
+              w.focus(); a3.focus(); row.focus(); await ruhig(200);
+              rueckfragen("cancel"); tasten(a3, "li.mc-search-row"); w.__mcLoeschIds = ids;
+              return { ids, warn: Services.prefs.getBoolPref("mail.warn_on_shift_delete", true),
+                       vor: { gewaehlt: gewaehlt(a3), fokus: ad.activeElement == row, wo: wo(ids[0]) } };""")
+            ids, warn, schritte = res["ids"], res["warn"], []
+            for taste, shift in (("Backspace", False), ("Delete", False), ("Delete", True)):
+                loesch_taste(m, taste, shift)
+                schritte.append(m.js(LOESCH_JS + r"""
+                  const a3 = tm.currentAbout3Pane, ids = w.__mcLoeschIds;
+                  await wait(1200);  // es soll nichts geschehen: Zeit für ein (falsches) Löschen über den Kopierdienst
+                  return { wo: wo(ids[0]), gewaehlt: gewaehlt(a3), fokus: !!a3.document.activeElement?.closest?.("li.mc-search-row"), rueck: w.__mcRueck?.n };"""))
+            ende = m.js(LOESCH_JS + r"""
+              const a3 = tm.currentAbout3Pane;
+              const out = { rueck: w.__mcRueck?.n, texte: w.__mcRueck?.texte, tasten: w.__mcTasten };
+              d.querySelector("#unifiedToolbarContent global-search-bar").dispatchEvent(new w.CustomEvent("search", { detail: "", bubbles: true, composed: true }));
+              await until(() => !a3.document.querySelector('#folderTree > li[data-mode="mc-search"]'), 6000); await ruhig(600);
+              return out;""")
+        finally:
+            m.js(LOESCH_ENDE_JS)
+        v, liegt = res["vor"], {"probe": True, "trash": False}
+        ok = (v["gewaehlt"] == ids[0] and v["fokus"] and v["wo"] == liegt
+              and all(s["wo"] == liegt and s["gewaehlt"] == ids[0] and s["fokus"] for s in schritte)
+              and ende["rueck"] == 0 and ende["tasten"] == [["Backspace", False, True], ["Delete", False, True], ["Delete", True, True]])
+        return ok, f"Umschalt+Entf-Warnung {warn}; vorher {v}; je Taste {schritte}; Ende {ende}"
+    check("Löschtaste auf einer Zeile des Abschnitts „Search“: Rücktaste, Entf und Umschalt+Entf lassen den gewählten Treffer liegen, keine Rückfrage", stray_delete_search_row, results)
+
+    def stray_delete_mode_twisty():
+        # M1 Schritt 3: Fokus (wie per Tab) auf dem Pfeil eines Abschnitts der Ordnerliste („Favourites“), eine Mail gewählt:
+        # Rücktaste und Entf lassen sie liegen (früher Sonderstelle in onModeKey, jetzt Zone „.mc-mode-twisty“); Eingabe-
+        # und Leertaste klappen den Abschnitt zu und wieder auf. Nach einem Klick auf den Pfeil steht der Fokus auf der
+        # Ordnerliste: Rücktaste darf dann höchstens nach dem Ordner fragen (wird abgebrochen), die Mail bleibt.
+        # Mutation: ohne „.mc-mode-twisty“ in den Zonen löscht Rücktaste/Entf die Mail (wo().probe falsch): rot
+        try:
+            res = m.js(LOESCH_JS + r"""
+              const a3 = await toMail(), ad = a3.document, tree = ad.getElementById("folderTree");
+              const ids = await neueMails(1, "Pfeilprobe");
+              w.__mcPfeilModes = [...a3.folderPane.activeModes];
+              if (!a3.folderPane.activeModes.includes("smart")) a3.folderPane.activeModes = [...a3.folderPane.activeModes, "smart"];
+              const tw = await bis(() => tree.querySelector(':scope > li[data-mode="smart"] > .mode-container > .mc-mode-twisty[tabindex]'), "Pfeil des Abschnitts „Favourites“", 6000);
+              await ruhig(600);
+              a3.displayFolder(probe.URI); await ruhig(800);
+              await waehle(a3, ids[0]);
+              w.focus(); a3.focus(); tw.focus(); await ruhig(200);
+              rueckfragen("cancel"); tasten(a3, ".mc-mode-twisty"); w.__mcLoeschIds = ids;
+              return { ids, vor: { gewaehlt: gewaehlt(a3), fokus: ad.activeElement == tw,
+                                   offen: tw.getAttribute("aria-expanded"), wo: wo(ids[0]) } };""")
+            ids, schritte, klappen = res["ids"], [], []
+            for taste in ("Backspace", "Delete"):
+                loesch_taste(m, taste)
+                schritte.append(m.js(LOESCH_JS + r"""
+                  const a3 = tm.currentAbout3Pane, ids = w.__mcLoeschIds;
+                  await wait(1200);  // es soll nichts geschehen: Zeit für ein (falsches) Löschen über den Kopierdienst
+                  return { wo: wo(ids[0]), gewaehlt: gewaehlt(a3), fokus: !!a3.document.activeElement?.closest?.(".mc-mode-twisty"), rueck: w.__mcRueck?.n };"""))
+            for taste in ("Enter", "Space"):
+                vorher = m.js(r"""return tm.currentAbout3Pane.document.querySelector('#folderTree > li[data-mode="smart"] .mc-mode-twisty')?.getAttribute("aria-expanded");""")
+                loesch_taste(m, taste)
+                klappen.append([vorher, m.js(r"""
+                  const tw = () => tm.currentAbout3Pane.document.querySelector('#folderTree > li[data-mode="smart"] .mc-mode-twisty');
+                  await until(() => tw()?.getAttribute("aria-expanded") != "%s", 3000); await ruhig(400);
+                  return tw()?.getAttribute("aria-expanded");""" % vorher)])
+            klick = m.js(r"""
+              const a3 = tm.currentAbout3Pane, ad = a3.document, tree = ad.getElementById("folderTree");
+              const tw = tree.querySelector(':scope > li[data-mode="smart"] .mc-mode-twisty');
+              // Klick auf den Pfeil: ein echter Mausdruck fokussiert ihn vorher (tabindex), onModeClick gibt den Fokus der Ordnerliste
+              tw.focus(); tw.click(); await ruhig(400);
+              return { fokusBaum: ad.activeElement == tree, ordner: tree.selectedRow?.uri };""")
+            loesch_taste(m, "Backspace")
+            nachklick = m.js(LOESCH_JS + r"""
+              const a3 = tm.currentAbout3Pane, ids = w.__mcLoeschIds;
+              await until(() => w.__mcRueck.n > 0, 3000);  // Ordner-Rückfrage kommt erst nach einer Übersetzung (async) oder gar nicht
+              await ruhig(500);
+              return { wo: wo(ids[0]), rueck: w.__mcRueck.n, texte: w.__mcRueck.texte, ordner: lroot.containsChildNamed("Loeschprobe"), tasten: w.__mcTasten };""")
+        finally:
+            m.js(r"""
+              const a3 = tm.currentAbout3Pane, tw = a3?.document.querySelector('#folderTree > li[data-mode="smart"] .mc-mode-twisty');
+              // Abschnitt wieder auf, Ansicht der Ordnerliste wie vorher
+              if (tw?.getAttribute("aria-expanded") == "false") { tw.click(); await ruhig(400); }
+              if (w.__mcPfeilModes) { a3.folderPane.activeModes = w.__mcPfeilModes; delete w.__mcPfeilModes; await ruhig(600); }
+              """ + LOESCH_ENDE_JS)
+        v, liegt = res["vor"], {"probe": True, "trash": False}
+        flip = {"true": "false", "false": "true"}
+        ok = (v["gewaehlt"] == ids[0] and v["fokus"] and v["wo"] == liegt and v["offen"] in flip
+              and all(s["wo"] == liegt and s["gewaehlt"] == ids[0] and s["fokus"] and s["rueck"] == 0 for s in schritte)
+              and all(a in flip and b == flip[a] for a, b in klappen) and klappen[1][1] == v["offen"]
+              and klick["fokusBaum"] and nachklick["wo"] == liegt and nachklick["ordner"] and nachklick["rueck"] <= 1
+              and all("Loeschprobe" in t for t in nachklick["texte"])
+              and nachklick["tasten"] == [["Backspace", False, True], ["Delete", False, True], ["Backspace", False, False]])
+        return ok, f"vorher {v}; je Taste {schritte}; klappen {klappen}; Klick {klick}; danach {nachklick}"
+    check("Löschtaste auf dem Pfeil eines Abschnitts der Ordnerliste: Rücktaste und Entf lassen die gewählte Mail liegen, Eingabe- und Leertaste klappen den Abschnitt zu und wieder auf, nach Klick auf den Pfeil höchstens die Ordner-Rückfrage", stray_delete_mode_twisty, results)
+
+    def stray_delete_list_control():
+        # M1 Schritt 8, Gegenprobe zur Gegenprobe: wo die Taste das Gezeigte löschen soll, löscht sie wie bisher. Mailliste:
+        # Rücktaste legt die gewählte Mail in den Papierkorb, Umschalt+Entf löscht nach Thunderbirds Rückfrage (bestätigt)
+        # endgültig; Fokus auf der Ordnerliste: Entf fragt nach dem Ordner (abgebrochen), Ordner und Mails bleiben.
+        # Mutation: wäre die Mailliste (oder die ganze Ordnerliste) eine Zone, bliebe die Mail liegen bzw. käme keine
+        # Ordner-Rückfrage: rot. (Schnellfilter nicht: halo.spaces zeigt die Schnellfilter-Leiste nie, hookUnreadFilter)
+        try:
+            res = m.js(LOESCH_JS + r"""
+              const a3 = await toMail(), ad = a3.document;
+              const ids = await neueMails(3, "Listenprobe");
+              a3.displayFolder(probe.URI); await ruhig(800);
+              await waehle(a3, ids[0]);
+              const body = a3.threadTree.table.body;
+              w.focus(); a3.focus(); body.focus(); await ruhig(200);
+              rueckfragen("cancel"); tasten(a3, "#threadTree"); w.__mcLoeschIds = ids;
+              return { ids, warn: Services.prefs.getBoolPref("mail.warn_on_shift_delete", true), fokus: a3.threadTree.contains(ad.activeElement), wo: wo(ids[0]) };""")
+            ids, warn = res["ids"], res["warn"]
+            loesch_taste(m, "Backspace")
+            rueck = m.js(LOESCH_JS + r"""
+              const ids = w.__mcLoeschIds;
+              await until(() => !wo(ids[0]).probe && wo(ids[0]).trash, 6000); await ruhig(400);
+              return { wo: wo(ids[0]), rueck: w.__mcRueck.n };""")
+            m.js(LOESCH_JS + r"""
+              const a3 = tm.currentAbout3Pane, ids = w.__mcLoeschIds;
+              await waehle(a3, ids[1]); w.focus(); a3.focus(); a3.threadTree.table.body.focus(); await ruhig(200);
+              w.__mcRueck.antwort = "accept"; return 1;""")
+            loesch_taste(m, "Delete", shift=True)
+            umschalt = m.js(LOESCH_JS + r"""
+              const ids = w.__mcLoeschIds;
+              await until(() => !wo(ids[1]).probe, 6000); await ruhig(600);
+              const out = { wo: wo(ids[1]), rueck: w.__mcRueck.n };
+              w.__mcRueck.antwort = "cancel"; w.__mcRueck.n = 0; w.__mcRueck.texte = [];
+              const a3 = tm.currentAbout3Pane, ad = a3.document, tree = ad.getElementById("folderTree");
+              w.focus(); a3.focus(); tree.focus(); await ruhig(200);
+              out.baum = { fokus: ad.activeElement == tree, ordner: tree.selectedRow?.uri == probe.URI };
+              return out;""")
+            loesch_taste(m, "Delete")
+            ordner = m.js(LOESCH_JS + r"""
+              const ids = w.__mcLoeschIds;
+              await bis(() => w.__mcRueck.n > 0, "Ordner-Rückfrage", 5000); await ruhig(500);
+              return { rueck: w.__mcRueck.n, texte: w.__mcRueck.texte, da: lroot.containsChildNamed("Loeschprobe"), wo: wo(ids[2]), tasten: w.__mcTasten };""")
+        finally:
+            m.js(LOESCH_ENDE_JS)
+        ok = (res["fokus"] and res["wo"] == {"probe": True, "trash": False}
+              and rueck["wo"] == {"probe": False, "trash": True} and rueck["rueck"] == 0
+              and umschalt["wo"] == {"probe": False, "trash": False} and umschalt["rueck"] == (1 if warn else 0)
+              and umschalt["baum"]["fokus"] and umschalt["baum"]["ordner"]
+              and ordner["rueck"] == 1 and "Loeschprobe" in ordner["texte"][0] and ordner["da"] and ordner["wo"] == {"probe": True, "trash": False}
+              and ordner["tasten"] == [["Backspace", False, True], ["Delete", True, True], ["Delete", False, False]])
+        return ok, f"Umschalt+Entf-Warnung {warn}; vorher {res}; Rücktaste {rueck}; Umschalt+Entf {umschalt}; Ordnerliste {ordner}"
+    check("Löschtaste in der Mailliste wie bisher: Rücktaste löscht in den Papierkorb, Umschalt+Entf nach Rückfrage endgültig, Entf auf der Ordnerliste fragt nach dem Ordner", stray_delete_list_control, results)
+
+    def folder_side_key():
+        # M2 Schritt 1: „On My Mac“ (aufgeklappt) gewählt, Pfeil rechts: die erste sichtbare Zeile darunter ist gewählt und
+        # die Mailliste zeigt sie (folderSideTarget, onSideKey in mailliste.js); Thunderbird allein nähme die erste Zeile im
+        # Baum, auch wenn halo.spaces sie ausblendet oder anders reiht. Mutation: ohne onSideKey wählt Pfeil rechts die
+        # erste Zeile im Baum – rot, wenn sie nicht die erste sichtbare ist („scharf“ im Ergebnis; sonst prüft die
+        # Prüfung nur das Verhalten, nicht den Unterschied)
+        res = m.js(LOESCH_JS + r"""
+          const a3 = await toMail(), ad = a3.document, tree = ad.getElementById("folderTree");
+          const acc = await bis(() => tree.querySelector(':scope > li[data-mode="all"] > ul > li[data-server-type="none"]'), "Zeile „On My Mac“", 5000);
+          if (acc.classList.contains("collapsed")) { tree.expandRow(acc); await ruhig(400); }
+          const box = li => li?.querySelector(":scope > .container")?.getBoundingClientRect();
+          const shown = li => { const r = box(li); return !!r && r.width > 0 && r.height > 0; };
+          const kinder = [...acc.querySelectorAll(":scope > ul > li")];
+          const ziel = kinder.filter(shown).sort((a, b) => box(a).top - box(b).top)[0];
+          tree.selectedIndex = tree.rows.indexOf(acc); await ruhig(600);
+          w.focus(); a3.focus(); tree.focus(); await ruhig(200);
+          w.__mcSeitenZiel = ziel?.uri;
+          return { offen: !acc.classList.contains("collapsed"), gewaehlt: tree.selectedRow == acc, fokus: ad.activeElement == tree,
+                   ziel: ziel?.uri, scharf: kinder[0] != ziel, erste: kinder[0]?.uri, sichtbar: kinder.filter(shown).length, alle: kinder.length };""")
+        loesch_taste(m, "ArrowRight")
+        nach = m.js(r"""
+          const a3 = tm.currentAbout3Pane, tree = a3.document.getElementById("folderTree");
+          await until(() => tree.selectedRow?.uri == w.__mcSeitenZiel && a3.gFolder?.URI == w.__mcSeitenZiel, 3000); await ruhig(600);
+          const r = tree.selectedRow?.querySelector(":scope > .container")?.getBoundingClientRect();
+          const out = { zeile: tree.selectedRow?.uri, ordner: a3.gFolder?.URI, sichtbar: !!r && r.width > 0 && r.height > 0 };
+          delete w.__mcSeitenZiel; return out;""")
+        ok = (res["offen"] and res["gewaehlt"] and res["fokus"] and res["ziel"]
+              and nach["zeile"] == res["ziel"] and nach["ordner"] == res["ziel"] and nach["sichtbar"])
+        return ok, f"vorher {res}; nach Pfeil rechts {nach}"
+    check("Ordnerliste: Pfeil rechts auf dem aufgeklappten „On My Mac“ wählt die erste sichtbare Zeile darunter statt der ersten im Baum, die Mailliste zeigt sie", folder_side_key, results)
 
     def search_suggest():
         # Mail-Suche: beim Tippen ein Vorschlagsmenü unter dem Suchfeld zum Eingrenzen (Personen aus dem Adressbuch,

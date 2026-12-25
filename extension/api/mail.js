@@ -1671,9 +1671,11 @@ const Remind = {
     const before = this.list();
     const list = before.filter(e => !hdrs.some((h, i) => dests[i] && this.same(e, h.messageId, dests[i].URI)));
     const bySrc = new Map();
+    const failed = []; // Betreffs der Mails, die sich nicht zurücklegen ließen
     for (const [i, hdr] of hdrs.entries()) {
       const dest = dests[i];
       if (!dest) {
+        failed.push({ id: hdr.messageId, subject: hdr.mime2DecodedSubject || "" });
         continue;
       }
       if (dest == hdr.folder) {
@@ -1694,7 +1696,19 @@ const Remind = {
     }
     this.save(list);
     for (const { src, dest, hdrs: group } of bySrc.values()) {
-      await this.move(src, group, dest);
+      // Message-ID und Betreff vorher lesen: nach dem Verschieben sind die Köpfe ungültig
+      const mails = group.map(h => ({ id: h.messageId, subject: h.mime2DecodedSubject || "" }));
+      // nur bei echter Ablehnung streichen: bei null (Zeitlimit) kann das Verschieben noch gelingen,
+      // dann läge die Mail ohne Eintrag in „Erinnern“
+      if ((await this.move(src, group, dest)) === false) {
+        // Liste frisch lesen, wie in check
+        const ids = new Set(mails.map(m => m.id));
+        this.save(this.list().filter(e => !(ids.has(e.id) && e.folder == dest.URI && e.at == when.getTime())));
+        failed.push(...mails);
+      }
+    }
+    for (const m of failed) {
+      this.notify(m, tr("Reminder Not Set"));
     }
   },
   // Zeitgeber wie bei SendLater.start: alle drei werden beim Abbau gestoppt
@@ -1853,11 +1867,11 @@ const Remind = {
       this.busy = false;
     }
   },
-  notify(entry) {
+  notify(entry, title = tr("Reminder")) {
     try {
       const alerts = Cc["@mozilla.org/alerts-service;1"].getService(Ci.nsIAlertsService);
       const alert = Cc["@mozilla.org/alert-notification;1"].createInstance(Ci.nsIAlertNotification);
-      alert.init("halo-remind-" + entry.id, "", tr("Reminder"), entry.subject || tr("(no subject)"), false, "", null, null, null, null, false, false);
+      alert.init("halo-remind-" + entry.id, "", title, entry.subject || tr("(no subject)"), false, "", null, null, null, null, false, false);
       alerts.showAlert(alert, null);
     } catch (e) {
       debugLog("remind alert", String(e).slice(0, 120));
@@ -1868,7 +1882,9 @@ const Remind = {
   canRemind(hdrs) {
     const F = Ci.nsMsgFolderFlags;
     const list = [...(hdrs || [])];
-    return list.length > 0 && !list.some(h => !h.folder || h.folder.isSpecialFolder(F.Drafts | F.Queue | F.Templates, true) || h.folder.server?.type == "nntp");
+    // === false, nicht „!…“: Ordner ohne dieses Feld gelten als erlaubt
+    return list.length > 0 && !list.some(h => !h.folder || h.folder.canDeleteMessages === false ||
+      h.folder.isSpecialFolder(F.Drafts | F.Queue | F.Templates, true) || h.folder.server?.type == "nntp");
   },
   // Kontextmenü der Mailliste: Untermenü „Erinnern“ nach „Markieren“
   hookMenu(doc) {

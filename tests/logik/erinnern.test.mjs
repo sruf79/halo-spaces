@@ -111,6 +111,8 @@ test("Erinnern: nur für Mails, die man verschieben kann – Kontextmenü und Me
   assert.equal(Remind.canRemind([mail(F.Templates)]), false);
   assert.equal(Remind.canRemind([mail(0, "nntp")]), false);
   assert.equal(Remind.canRemind([{ folder: null }]), false);
+  // ohne Löschrecht (geteilter, nur lesbarer Ordner): keine Erinnerung; fehlendes Feld gilt als erlaubt
+  assert.equal(Remind.canRemind([{ folder: { canDeleteMessages: false, isSpecialFolder: () => false, server: { type: "imap" } } }]), false);
 });
 
 test("Erinnern: war Thunderbird tagelang zu, kommt die Mail trotzdem zurück, auch wenn sie erst abgerufen werden muss und das Netz noch fehlt", async () => {
@@ -419,4 +421,55 @@ test("Erinnern: unveränderter Herkunftsordner: die Mail geht dorthin zurück, g
   await Remind.check();
   assert.deepEqual(ziele, [inbox]);
   assert.deepEqual(mitteilungen, ["a@x"]);
+});
+
+function zuruecklegen(dests, moveErgebnis) {
+  const { Remind, prefs } = lade();
+  const A = konto("A"), B = konto("B");
+  const hdrs = [
+    { messageId: "a@x", folder: A.inbox, mime2DecodedSubject: "Eins" },
+    { messageId: "b@x", folder: B.inbox, mime2DecodedSubject: "Zwei" },
+  ];
+  Remind.folderFor = async h => dests({ A, B }, h, hdrs);
+  const mitteilungen = [];
+  Remind.notify = (m, titel) => mitteilungen.push([m.subject, titel]);
+  Remind.move = async src => moveErgebnis(src, { A, B });
+  return { Remind, prefs, A, B, hdrs, mitteilungen };
+}
+
+test("Erinnern: lehnt der Kopierdienst das Zurücklegen ab, wird der Eintrag gestrichen und „Reminder Not Set“ gemeldet", async () => {
+  const t = zuruecklegen(({ A }) => A.remind, () => false);
+  await t.Remind.remind([t.hdrs[0]], new Date(5000));
+  assert.deepEqual(JSON.parse(t.prefs.get(PREF)), []);
+  assert.deepEqual(t.mitteilungen, [["Eins", "Reminder Not Set"]]);
+});
+
+test("Erinnern: Zeitlimit beim Zurücklegen (null): Eintrag bleibt, keine Meldung", async () => {
+  const t = zuruecklegen(({ A }) => A.remind, () => null);
+  await t.Remind.remind([t.hdrs[0]], new Date(5000));
+  assert.equal(JSON.parse(t.prefs.get(PREF)).length, 1);
+  assert.deepEqual(t.mitteilungen, []);
+});
+
+test("Erinnern: ließ sich der Ordner „Erinnern“ nicht anlegen, kein Eintrag und eine Meldung", async () => {
+  const t = zuruecklegen(() => null, () => true);
+  await t.Remind.remind([t.hdrs[0]], new Date(5000));
+  assert.deepEqual(JSON.parse(t.prefs.get(PREF)), []);
+  assert.deepEqual(t.mitteilungen, [["Eins", "Reminder Not Set"]]);
+});
+
+test("Erinnern: scheitert nur eine von zwei Gruppen, bleibt der andere Eintrag samt fremder Erinnerung, eine Meldung", async () => {
+  const t = zuruecklegen(({ A, B }, h, hdrs) => (h == hdrs[0] ? A.remind : B.remind), (src, { A }) => src != A.inbox);
+  t.prefs.set(PREF, JSON.stringify([{ id: "fremd@x", at: 9, back: "imap://x/o", folder: "imap://x/r", subject: "F" }]));
+  await t.Remind.remind(t.hdrs, new Date(5000));
+  const ids = JSON.parse(t.prefs.get(PREF)).map(e => e.id).sort();
+  assert.deepEqual(ids, ["b@x", "fremd@x"]);
+  assert.deepEqual(t.mitteilungen, [["Eins", "Reminder Not Set"]]);
+});
+
+test("Erinnern: gelungenes Zurücklegen meldet nichts", async () => {
+  const t = zuruecklegen(({ A }) => A.remind, () => true);
+  await t.Remind.remind([t.hdrs[0]], new Date(5000));
+  assert.equal(JSON.parse(t.prefs.get(PREF)).length, 1);
+  assert.deepEqual(t.mitteilungen, []);
 });

@@ -39,6 +39,20 @@ test("Schnellfenster: „Time zone support“ – eigene Einstellung vor Thunder
   assert.equal(mit({}, "true"), true);
 });
 
+// Zeile „Priority“ im Reiter Task (N17)
+test("Schnellfenster: übernommene Priorität steht als None, High, Medium oder Low im Feld", () => {
+  const { quickPriority } = lade();
+  assert.deepEqual([0, undefined, null, 1, 4, 5, 6, 9, 12].map(quickPriority), ["0", "0", "0", "1", "1", "5", "9", "9", "0"]);
+});
+
+test("Schnellfenster: Unterzeile der Aufgabe nennt die Priorität nur, wenn eine gewählt ist", () => {
+  const { quickTaskLine } = lade();
+  assert.equal(quickTaskLine("", "0"), "Add Due Date or Alert");
+  assert.equal(quickTaskLine("", "1"), "High priority");
+  assert.equal(quickTaskLine("Alert: At time", "9"), "Alert: At time · Low priority");
+  assert.equal(lade({ locale: "de-DE" }).quickTaskLine("", "5"), "Mittlere Priorität");
+});
+
 test("Schnellfenster: nur Leerzeichen ist keine Eingabe", () => {
   const f = felder();
   f.title.value = "  ";

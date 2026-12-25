@@ -64,6 +64,18 @@ function wallDate(dt) {
   return new Date(dt.year, dt.month, dt.day, dt.hour || 0, dt.minute || 0, dt.second || 0);
 }
 
+// Schnellfenster, zweite Zeile der Aufgabe: Erinnerung und gewählte Priorität, sonst der Platzhalter (N17)
+function quickTaskLine(alertText, priority) {
+  const set = [alertText, { 1: tr("High priority"), 5: tr("Medium priority"), 9: tr("Low priority") }[priority]].filter(Boolean);
+  return set.length ? set.join(" · ") : tr("Add Due Date or Alert");
+}
+
+// übernommene Priorität (Thunderbird: 1–4 hoch, 5 mittel, 6–9 niedrig) als Wert des Feldes „Priority“
+function quickPriority(prio) {
+  const p = +prio || 0;
+  return p < 1 || p > 9 ? "0" : p < 5 ? "1" : p == 5 ? "5" : "9";
+}
+
 // Zeile „Time Zone“ im Schnellfenster (Einstellungen › Calendar „Time zone support“). Ohne eigene Wahl
 // gilt Thunderbirds gemerktes Häkchen „Show Time Zones“ aus dem großen Termin-Fenster, sonst aus
 const TIMEZONE_PREF = "extensions.mailcards.timezoneSupport";
@@ -404,7 +416,7 @@ class EnhancerKalender {
           }
           const due = f.hasDue.checked ? parse(f.dueDate.value, f.dueTime.value) : null;
           f.line1.textContent = due ? `${tr("Due")} ${fmtDate.format(due)}${f.dueTime.value ? ` ${fmtTime.format(due)}` : ""}` : tr("No Due Date");
-          f.line2.textContent = f.alert.value ? chosen(f.alert) : tr("Add Due Date or Alert");
+          f.line2.textContent = quickTaskLine(f.alert.value ? chosen(f.alert) : "", f.priority.disabled ? "0" : f.priority.value);
           return;
         }
         const s = parse(f.startDate.value, f.startTime.value);
@@ -429,10 +441,6 @@ class EnhancerKalender {
         }
         if (eventZone().tzid != cal.dtz.defaultTimezone.tzid) {
           set.push(eventZone().displayName);
-        }
-        // Priorität nur bei Aufgaben und nur, wenn eine gewählt ist
-        if (state.mode == "task" && f.priority.value != "0") {
-          set.push({ 1: tr("High priority"), 5: tr("Medium priority"), 9: tr("Low priority") }[f.priority.value]);
         }
         f.line2.textContent = set.length ? set.join(" · ") : tr("Add Alert, Repeat or Show As");
       };
@@ -503,8 +511,7 @@ class EnhancerKalender {
           panel.__mcManualTime = true;
           panel.__mcKeep = from.keep || null;
           // übernommene Priorität (Thunderbird: 1–4 hoch, 5 mittel, 6–9 niedrig) steht im Feld und lässt sich ändern
-          const prio = from.keep?.priority || 0;
-          f.priority.value = prio ? (prio < 5 ? "1" : prio == 5 ? "5" : "9") : "0";
+          f.priority.value = quickPriority(from.keep?.priority);
           if (from.keep?.due) {
             f.hasDue.checked = true;
             root.toggleAttribute("data-due", true);

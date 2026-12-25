@@ -107,3 +107,16 @@ test("Texte: Zeitzone im Schnellfenster und ihr Schalter sind in allen vier Spra
     assert.deepEqual(NEU.filter(k => !(k in x[lang])), [], `${lang}: fehlende Texte`);
   }
 });
+
+// Zeile „Priority“ und Karte „Category“ im Schnellfenster (N17, N18)
+test("Texte: Priorität und Kategorie im Schnellfenster sind in allen vier Sprachen übersetzt", () => {
+  const x = lade();
+  const NEU = ["None|priority", "High priority", "Medium priority", "Low priority", "Add Category", "None|category"];
+  for (const lang of ["DE", "FR", "ES", "IT"]) {
+    assert.deepEqual(NEU.filter(k => !(k in x[lang])), [], `${lang}: fehlende Texte`);
+  }
+  assert.equal(lade({ locale: "en-US" }).tr("None|category"), "None");
+  assert.equal(lade({ locale: "es-ES" }).tr("None|category"), "Ninguna");
+  assert.equal(lade({ locale: "it-IT" }).tr("None|category"), "Nessuna");
+  assert.equal(lade({ locale: "de-DE" }).tr("High priority"), "Hohe Priorität");
+});

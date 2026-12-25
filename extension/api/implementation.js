@@ -8928,7 +8928,7 @@ async function openTaskWindow(main, item) {
         }
         // eigenes „Move to List“: Beobachter und Fensterschlüssel ziehen in die neue Liste um
         currentTaskState(cur, target).then(moved => {
-          if (!moved) {
+          if (!moved || nw.closed) {
             nw.close();
             return;
           }

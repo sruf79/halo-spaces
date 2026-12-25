@@ -29774,11 +29774,13 @@ def run_checks(m, version, profile, results):
                     m.js(f'if (w.gSpacesToolbar.isHidden == !!{seite}) {{ d.getElementById("spacesPinnedButton").click(); await ruhig(1500); }} return 1;')
                     for richtung, reihe in (("kleiner", folge), ("groesser", list(reversed(folge)))):
                         # Takt wie mit der Maus: Schritte mindestens 40 ms auseinander, ab Schrittbeginn gerechnet (die zwei
-                        # Bildwechsel zählen mit, unter Linux dauern sie allein schon 70 bis 190 ms); gemessen wird weiter
-                        # erst nach zwei Bildwechseln
+                        # Bildwechsel zählen mit, unter Linux dauern sie allein schon 70 bis 190 ms); gemessen wird erst, wenn
+                        # die neue Fenstergröße angekommen ist (sonst Zwischenstand vor dem Nachführen der Mailliste), danach
+                        # nach zwei Bildwechseln; kommt sie nicht an, steht "an": 0 im Messbild (eigene Meldung)
                         daten = m.js(T.MESS + f'''const out = []; for (const b of {json.dumps(reihe)}) {{ const t0 = performance.now(); w.resizeTo(b, 900);
+                            const an = await until(() => w.outerWidth == b || w.innerWidth == b, 3000);
                             await new Promise(r => w.requestAnimationFrame(() => w.requestAnimationFrame(r)));
-                            await wait(Math.max(0, t0 + 40 - performance.now())); out.push(w.__mcTb.mess()); }}
+                            await wait(Math.max(0, t0 + 40 - performance.now())); out.push(Object.assign(w.__mcTb.mess(), {{ an: an ? 1 : 0 }})); }}
                             await ruhig(800); out.push(Object.assign(w.__mcTb.mess(), {{ ruhe: 1 }})); return out;''')
                         n += 1
                         a = T.auswerten(daten, richtung)
@@ -29786,6 +29788,10 @@ def run_checks(m, version, profile, results):
                         for k in ("suche", "pillen", "today", "lupe"):
                             if a[k]:
                                 bad.append(f"{lage}: {k} rückwärts {a[k][:3]}; Umfeld {T.umfeld(daten, a[k][0][1])}")
+                        if a["nicht_angekommen"]:
+                            bad.append(f"{lage}: Fenstergröße nicht angekommen bei {a['nicht_angekommen'][:3]}")
+                        if a["anfang"]:
+                            bad.append(f"{lage}: Beginn der Knöpfe weicht vom Soll ab (Fenster, ist, soll) {a['anfang'][:3]}; Umfeld {T.umfeld(daten, a['anfang'][0][0])}")
         finally:
             m.js('for (const t of [...tm.tabInfo].slice(1)) tm.closeTab(t); if (w.gSpacesToolbar.isHidden) { d.getElementById("spacesPinnedButton").click(); await ruhig(1000); } w.resizeTo(1500, 900); await ruhig(800); return 1;')
         return not bad, f"{n} Folgen; " + ("; ".join(bad[:8]) if bad else "Suchfeld, Pillen und Today-Pane monoton")

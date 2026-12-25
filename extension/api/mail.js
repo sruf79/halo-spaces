@@ -415,10 +415,25 @@ const SendLater = {
     if (hdr.messageId != job.messageId) {
       return false;
     }
-    if (!this.realKey(job.key) || hdr.folder?.server?.type != "imap") {
+    // maßgeblich ist der Ordner des Auftrags, nicht der des gefundenen Entwurfs: eine Kopie in lokalen Entwürfen ist
+    // nicht der geplante IMAP-Entwurf (sonst wirkte ein Löschen am Handy nicht)
+    if (!job.folder || !this.imapFolder(job.folder)) {
       return true;
     }
-    return hdr.folder.URI == job.folder && hdr.messageKey == job.key;
+    if (hdr.folder?.URI != job.folder) {
+      return false;
+    }
+    return !this.realKey(job.key) || hdr.messageKey == job.key;
+  },
+  // liegt der Ordner (Adresse) in einem IMAP-Konto? Auch, wenn Thunderbird ihn gerade nicht kennt
+  imapFolder(uri) {
+    try {
+      const folder = MailServices.folderLookup.getFolderForURL(uri);
+      if (folder) {
+        return folder.server?.type == "imap";
+      }
+    } catch {} // gewollt: unbekannt, dann nach der Adresse
+    return uri.startsWith("imap:");
   },
   // liegt der Entwurf des Auftrags noch in seinem Ordner (nicht als gelöscht markiert)?
   draftPresent(job) {

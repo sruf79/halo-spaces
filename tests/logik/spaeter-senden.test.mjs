@@ -701,6 +701,20 @@ test("Später senden: über einen Platzhalter geplant und die erste Runde scheit
   assert.deepEqual([w.gesendet.length, w.entwuerfe.mails.length, w.hinweise.length, w.SendLater.jobs.size], [0, 1, 1, 0]);
 });
 
+for (const [fall, binde] of [["mit Nummer", () => {}], ["noch ohne Nummer", job => { job.key = 0; }]]) {
+  test(`Später senden: IMAP-Auftrag ${fall}, Kopie mit gleicher Message-ID in den lokalen Entwürfen, geplanter Entwurf am Handy gelöscht – nichts geht hinaus, die Kopie bleibt`, async () => {
+    const w = await geplant();
+    binde(w.job);
+    w.SendLater.draftFolders = async () => [w.entwuerfe, w.lokal];
+    const [erster] = w.entwuerfe.mails.splice(0);
+    const kopie = w.lokal.lege(erster.messageId, "Subject: a\r\n\r\nalt\r\n");
+    await w.SendLater.check();
+    await w.SendLater.check();
+    assert.deepEqual([w.gesendet.length, w.lokal.mails, w.SendLater.jobs.size], [0, [kopie], 0]);
+    assert.equal(w.SendLater.scheduledAt(kopie), 0);
+  });
+}
+
 test("Später senden: kennt Thunderbird die Kopfzeile noch nicht, zählt die Message-ID des Entwurfs", async () => {
   const w = await geplant();
   w.entwuerfe.mails[0].setStringProperty("x-halo-scheduled", "");

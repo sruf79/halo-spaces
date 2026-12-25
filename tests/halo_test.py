@@ -29785,11 +29785,13 @@ def run_checks(m, version, profile, results):
                         # die neue Fenstergröße angekommen ist (sonst Zwischenstand vor dem Nachführen der Mailliste), danach
                         # nach zwei Bildwechseln; kommt sie nicht an, steht "an": 0 im Messbild (eigene Meldung). Unter der
                         # kleinsten Fensterbreite (Seitenleiste + Today-Pane, unter Linux bei Aufgaben um 1320 px) bleibt das
-                        # Fenster stehen: das ist kein Zwischenstand – einmal erkannt (Fenster nach 1,5 s unverändert breiter als
-                        # verlangt), wird darunter nicht mehr gewartet (sonst 3 s je Schritt, Zeitlimit des Skripts nach 30 s)
+                        # Fenster stehen: das ist kein Zwischenstand – einmal erkannt (Fenster nach 1,5 s breiter als verlangt
+                        # und weitere 300 ms unverändert), wird darunter nicht mehr gewartet (sonst 3 s je Schritt, Zeitlimit
+                        # des Skripts nach 30 s). Die Grenze liegt selten auf einem 10-px-Schritt: der Schritt, der sie
+                        # erreicht, endet zwischen alter und verlangter Breite (CI: 1540 → 1530 verlangt, Fenster bei 1539)
                         daten = m.js(T.MESS + f'''const out = []; w.__mcTb.grenze = 0; for (const b of {json.dumps(reihe)}) {{ const t0 = performance.now(); const vor = w.outerWidth; w.resizeTo(b, 900);
                             let an = (w.__mcTb.grenze && b < w.__mcTb.grenze) || await until(() => w.outerWidth == b || w.innerWidth == b, 1500);
-                            if (!an && b < vor && w.outerWidth == vor) {{ w.__mcTb.grenze = vor; an = true; }}
+                            if (!an && b < vor && w.outerWidth > b) {{ const g = w.outerWidth; await wait(300); if (w.outerWidth == g) {{ w.__mcTb.grenze = g; an = true; }} }}
                             await new Promise(r => w.requestAnimationFrame(() => w.requestAnimationFrame(r)));
                             await wait(Math.max(0, t0 + 40 - performance.now())); out.push(Object.assign(w.__mcTb.mess(), {{ an: an ? 1 : 0 }})); }}
                             await ruhig(800); out.push(Object.assign(w.__mcTb.mess(), {{ ruhe: 1 }})); return out;''')

@@ -47,6 +47,23 @@ function nextMailRow(rows, cur, isMail) {
   return -1;
 }
 
+// Ziel, wenn die Auswahl nur auf ausgeblendeten Kopien derselben Mail steht (dupSelect): ab cur in Laufrichtung step
+// (+1 oder -1) die nächste Zeile, für die isDup(k) false ist; am Rand ohne Treffer zurück zur nächsten sichtbaren Zeile
+// gegen die Laufrichtung; -1, wenn es keine gibt (nur Kopien)
+function dupStep(rows, cur, step, isDup) {
+  for (let k = cur; k >= 0 && k < rows; k += step) {
+    if (!isDup(k)) {
+      return k;
+    }
+  }
+  for (let k = cur; k >= 0 && k < rows; k -= step) {
+    if (!isDup(k)) {
+      return k;
+    }
+  }
+  return -1;
+}
+
 // Gmail-Ordner direkt unter dem Konto oder unter „[Gmail]“, die die Ordnerliste wie Apple Mail ausblendet: Gmails eigenes
 // „Markiert“ (liegt immer unter „[Gmail]“; ein gleichnamiges eigenes Label direkt unter dem Konto bleibt sichtbar) und
 // die Notizen-Ablage „Notes“/„Notizen“, aber nur, solange sie leer ist und keine Unterordner hat – ein eigenes Label
@@ -123,7 +140,8 @@ class EnhancerMailliste {
       } else if (action == "scroll") {
         smoothTo(pane, Math.min(maxY, baseY + height));
       } else {
-        const next = nextMailRow(view.rowCount, i, k => !(view.getFlagsAt(k) & 0x20000000));
+        // ausgeblendete Kopien derselben Mail (data-mc-dup) wie Gruppenköpfe überspringen
+        const next = nextMailRow(view.rowCount, i, k => !(view.getFlagsAt(k) & 0x20000000) && !this.isDuplicateIndex(view, k));
         if (next >= 0) {
           tree.selectedIndex = next;
           tree.scrollToIndex?.(next);
@@ -2167,7 +2185,74 @@ class EnhancerMailliste {
       }
     };
     win.threadTree?.addEventListener("select", convSelect);
+
+    // Ausgeblendete Kopien derselben Mail (data-mc-dup) zählen für Auswahl und Tastatur nicht (director 24.12.2026):
+    // aus der Auswahl nehmen; steht die Auswahl nur auf Kopien (Pfeiltaste, Auswahl nach dem Löschen), zur nächsten
+    // sichtbaren Zeile in Laufrichtung (dupStep). Gibt zurück, ob die Auswahl geändert wurde
+    let dupBusy = false;
+    let dupLast = -1;
+    const dupSelect = () => {
+      const tree = win.threadTree;
+      const view = tree?.view;
+      if (dupBusy || !view) {
+        return false;
+      }
+      let changed = false;
+      dupBusy = true;
+      try {
+        const isDup = k => enhancer.isDuplicateIndex(view, k);
+        const picked = tree.selectedIndices;
+        const dups = picked.filter(isDup);
+        if (dups.length) {
+          const cur = tree.currentIndex;
+          if (dups.length < picked.length) {
+            dups.forEach(i => tree.toggleSelectionAtIndex(i, false, true));
+            changed = true;
+            if (dups.includes(cur)) {
+              // nächste gewählte Zeile, damit Umschalt+Pfeil nicht auf der unsichtbaren Zeile hängt
+              tree.currentIndex = tree.selectedIndices.reduce((a, b) => (Math.abs(b - cur) < Math.abs(a - cur) ? b : a));
+            }
+          } else {
+            const k = dupStep(view.rowCount, cur, cur < dupLast ? -1 : 1, isDup);
+            if (k >= 0) {
+              tree.selectedIndex = k;
+              tree.scrollToIndex?.(k);
+              changed = true;
+            }
+          }
+        }
+        dupLast = tree.currentIndex;
+      } catch (e) {
+        log("dup select error", e);
+      } finally {
+        dupBusy = false;
+      }
+      return changed;
+    };
+    // vor Thunderbirds eigenem „select“-Lauscher (lädt die Mail rechts) bereinigen: darum onSelectionChanged der Liste
+    // umhüllen, alle Auswahlwege laufen dort durch
+    const dupTree = win.threadTree;
+    const dupOwn = dupTree && Object.prototype.hasOwnProperty.call(dupTree, "onSelectionChanged");
+    const origChanged = dupTree?.onSelectionChanged;
+    if (typeof origChanged == "function") {
+      dupTree.onSelectionChanged = function (delaySelect = false, suppressEvent = false) {
+        if (dupBusy) {
+          return; // Änderungen der Bereinigung selbst: das äußere Ereignis folgt einmal, mit dem fertigen Stand
+        }
+        const changed = dupSelect();
+        // hat die Bereinigung die Auswahl geändert, muss Thunderbird es erfahren, auch wenn der Aufrufer kein Ereignis
+        // wollte (Wiederherstellen nach Sortieren, Ansichtswechsel, Rechtsklick), sonst träfe Entf die falsche Mail
+        return origChanged.call(this, delaySelect, changed ? false : suppressEvent);
+      };
+    }
     this.addWinRestorer(win, () => {
+      if (typeof origChanged == "function") {
+        if (dupOwn) {
+          dupTree.onSelectionChanged = origChanged;
+        } else {
+          delete dupTree.onSelectionChanged;
+        }
+      }
       win.threadTree?.removeEventListener("select", convSelect);
       delete win.__mcConvSel;
       for (const el of doc.querySelectorAll("#threadTree [data-mc-conv-sel], #threadTree [data-mc-count]")) {

@@ -37586,6 +37586,45 @@ Neu
         return ok, f"falsch: {falsch}; {res}"
     check("Suche: gilt nur in dem Tab und Fenster, in dem gesucht wurde (Ordnerwechsel nebenan zeigt den Ordner, die Treffer bleiben; eigene Suche nebenan beendet die erste)", mail_search_one_view, results)
 
+    def mail_search_tabwechsel_tippen():
+        # Tabwechsel in den 250 ms nach dem Tippen: die wartende Suche ging verloren (Feld leer oder Text ohne Treffer).
+        # Sie läuft nicht im neuen Tab, wird aber bei der Rückkehr in den Tab nachgeholt, in dem getippt wurde
+        res = m.js(r"""
+          const { MailServices } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
+          try { MailServices.accounts.localFoldersServer; } catch { MailServices.accounts.createLocalMailAccount(); await ruhig(500); }
+          const root = MailServices.accounts.localFoldersServer.rootFolder;
+          const mail = (n, subject) => `From: Shop <shop@example.invalid>\r\nTo: Halo <h@example.invalid>\r\nSubject: ${subject}\r\nDate: 1 Oct 2026 10:0${n}:00 +0200\r\nMessage-ID: <halo-tabtipp-${n}@example.invalid>\r\nContent-Type: text/plain; charset=UTF-8\r\n\r\nText\r\n`;
+          const name = "TabTippA";
+          if (!root.containsChildNamed(name)) { root.createSubfolder(name, null); await bis(() => root.containsChildNamed(name), "Ordner", 4000); }
+          const F = root.getChildNamed(name);
+          if (!F.getTotalMessages(false)) { const lf = F.QueryInterface(Ci.nsIMsgLocalMailFolder); lf.addMessage(mail(1, "Wombatix eins")); lf.addMessage(mail(2, "Anderes"));
+            await bis(() => F.getTotalMessages(false) >= 2, "Mails", 5000); }
+          const bar = x => x.document.querySelector("#unifiedToolbarContent global-search-bar");
+          const feld = x => bar(x)?.shadowRoot?.querySelector("input")?.value ?? null;
+          const a1 = await toMail(); a1.displayFolder(F.URI); await bis(() => a1.gFolder && a1.gDBView, "Ordner", 6000); await ruhig(500);
+          const vor = new Set(tm.tabInfo); tm.openTab("mail3PaneTab", { folderURI: F.URI, background: false });
+          const tab = await bis(() => tm.tabInfo.find(t => !vor.has(t) && t.mode.name == "mail3PaneTab"), "zweiter Mail-Tab", 8000);
+          const a2 = await bis(() => (c => c?.document.documentElement && c.document.__mcPatched && c.gFolder && c.gDBView ? c : null)(tab.chromeBrowser?.contentWindow), "Mail-Ansicht", 10000);
+          await ruhig(800);
+          const out = {};
+          try {
+            bar(w).overrideSearchTerm("wombatix");
+            bar(w).dispatchEvent(new w.CustomEvent("autocomplete", { detail: "wombatix", cancelable: true }));
+            tm.switchToTab(0);                       // sofort, vor Ablauf der 250 ms
+            await ruhig(700);
+            out.erster = a1.gFolder?.URI == F.URI;   // im anderen Tab keine Suche
+            tm.switchToTab(tm.tabInfo.indexOf(tab));
+            await until(() => a2.gFolder && a2.gFolder.URI != F.URI && !a2.gViewWrapper?.searching && a2.gDBView?.rowCount == 1, 8000);
+            out.zeilen = a2.gDBView?.rowCount; out.suche = a2.gFolder?.URI != F.URI; out.feld = feld(w);
+          } finally {
+            tm.switchToTab(tm.tabInfo.indexOf(tab)); bar(w).overrideSearchTerm(""); bar(w).dispatchEvent(new w.CustomEvent("search", { detail: "", cancelable: true })); await ruhig(500);
+            tm.closeTab(tab); await bis(() => !tm.tabInfo.includes(tab), "Tab zu", 5000); tm.switchToTab(0); await ruhig(400);
+          }
+          return out;""")
+        ok = res.get("erster") is True and res.get("suche") is True and res.get("zeilen") == 1 and res.get("feld") == "wombatix"
+        return ok, f"{res}"
+    check("Suche: Tabwechsel in den 250 ms nach dem Tippen verwirft die Suche nicht (läuft nicht im neuen Tab, wird bei der Rückkehr nachgeholt, Feld zeigt den Begriff)", mail_search_tabwechsel_tippen, results)
+
     def mail_search_address():
         # Suche nach einer Adresse, die in der Karte nicht steht: wie Apple Mail ist der angezeigte Name des Absenders
         # ganz gelb, Wort für Wort (die Lücke bleibt frei); ein Wort aus dem Betreff markiert weiter nur das Wort

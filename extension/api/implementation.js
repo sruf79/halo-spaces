@@ -16752,14 +16752,29 @@ class CardEnhancer {
       // Kapseln der Mail-Suche nur im Mail-Space zeigen; beim Wechsel das
       // Vorschlagsmenü schließen (nicht im Sekundentakt von markTab ohne Wechsel)
       if (!sameTab) {
-        // getippter, noch nicht gestarteter Begriff gehört zum verlassenen Tab: nicht im neuen suchen
+        // getippter, noch nicht gestarteter Begriff gehört zum verlassenen Tab: nicht im neuen suchen, aber merken
+        // und bei der Rückkehr in den Tab nachholen (sonst blieb die Suche verworfen, das Feld ohne Treffer)
         w.clearTimeout(w.__mcMailSearchTimer);
+        if (w.__mcMailSearchDue && w.__mcMailSearchDue.a3 != w.document.getElementById("tabmail")?.currentAbout3Pane) {
+          w.__mcMailSearchPending = w.__mcMailSearchDue;
+        }
+        w.__mcMailSearchDue = null;
         this.closeSearchSuggest(w);
       }
       this.renderSearchCaps(w);
       if (target && !sameTab) {
         const term = target.input(currentTarget()?.cw)?.value || "";
         bar.overrideSearchTerm?.(term);
+      }
+      // zurück im Tab, in dem getippt wurde: die beim Wechsel noch wartende Suche jetzt ausführen
+      const pend = w.__mcMailSearchPending;
+      if (pend && target?.mail && !sameTab) {
+        const a3now = w.document.getElementById("tabmail")?.currentAbout3Pane;
+        if (a3now == pend.a3) {
+          w.__mcMailSearchPending = null;
+          bar.overrideSearchTerm?.(pend.text);
+          this.mailSearch(w, pend.text);
+        }
       }
       // im anderen Bereich läuft keine Suche mehr: Feld nicht offen stehen lassen
       if (!sameTab) {
@@ -16786,7 +16801,9 @@ class CardEnhancer {
           // in der neuen Ansicht (sonst übernahm diese die Suche und beendete die im Tab, in dem gesucht wurde)
           const tabmail = w.document.getElementById("tabmail");
           const a3 = tabmail?.currentAbout3Pane;
+          w.__mcMailSearchPending = null;
           const run = () => {
+            w.__mcMailSearchDue = null;
             if (tabmail?.currentAbout3Pane == a3) {
               this.mailSearch(w, text || "");
             }
@@ -16799,6 +16816,7 @@ class CardEnhancer {
           if (event.type == "search" || !text) {
             run();
           } else {
+            w.__mcMailSearchDue = { a3, text };
             w.__mcMailSearchTimer = w.setTimeout(run, 250);
           }
           return;

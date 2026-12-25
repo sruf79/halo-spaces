@@ -75,16 +75,21 @@ function folderKeyRows(rows) {
     (!r.hasAttribute("data-mc-flatten") && !r.closest("li[mc-collapsed], li[data-mc-hide]")));
 }
 
-// Zeilen der Ordnerliste in der gezeichneten Reihenfolge: Geschwister nach style.order (Konten und Ordner werden nur
-// per CSS umsortiert), bei Gleichstand wie im Dokument, Unterordner gleich unter ihrer Zeile. Thunderbirds rows
+// Zeilen der Ordnerliste in der gezeichneten Reihenfolge: Geschwister nach style.order (Ordner unter einem Konto werden
+// nur per CSS umsortiert; bei den Konten steht nur „On My Mac“ per Stilregel vor den anderen), bei Gleichstand wie im
+// Dokument, Unterordner gleich unter ihrer Zeile. Thunderbirds rows
 // folgt sonst der Reihenfolge im Dokument, die Pfeiltasten sprängen dann gegen das Bild
 function folderDrawnOrder(root, rows) {
   const keep = new Set(rows);
   const out = [];
+  // „On My Mac“ steht per Stilregel vor den Konten (implementation.js: order: -1), solange die Konten nicht umsortiert wurden
+  const localFirst = !root.hasAttribute?.("mc-accounts-ordered");
+  const rank = li => parseInt(li.style.order, 10) ||
+    (localFirst && li.dataset?.serverType == "none" && li.parentElement?.parentElement?.dataset?.mode == "all" ? -1 : 0);
   const walk = list => {
     [...list.children]
       .filter(c => c.localName == "li")
-      .map((li, i) => ({ li, i, o: parseInt(li.style.order, 10) || 0 }))
+      .map((li, i) => ({ li, i, o: rank(li) }))
       .sort((a, b) => a.o - b.o || a.i - b.i)
       .forEach(({ li }) => {
         if (keep.delete(li)) {

@@ -87,6 +87,24 @@ test("Ordnerliste Tasten: Reihenfolge wie gezeichnet (order, bei Gleichstand wie
   assert.deepEqual(Array.from(folderDrawnOrder(root, alle), r => r.name), ["C", "D", "B", "Sub1", "Sub2", "A"]);
 });
 
+test("Ordnerliste Tasten: „On My Mac“ kommt vor den Konten, solange diese nicht umsortiert sind", () => {
+  const { folderDrawnOrder } = lade();
+  const lokalSub = baumZeile("Papierkorb", "");
+  const kontoA = baumZeile("A", ""), lokal = baumZeile("Lokal", "", [lokalSub]);
+  const abschnitt = { dataset: { mode: "all" } };
+  const liste = { parentElement: abschnitt };
+  for (const k of [kontoA, lokal]) {
+    k.parentElement = liste;
+  }
+  lokal.dataset = { serverType: "none" };
+  kontoA.dataset = { serverType: "imap" };
+  const alle = [kontoA, lokal, lokalSub];
+  const frei = { children: [kontoA, lokal], hasAttribute: () => false };
+  assert.deepEqual(Array.from(folderDrawnOrder(frei, alle), r => r.name), ["Lokal", "Papierkorb", "A"]);
+  const gezogen = { children: [kontoA, lokal], hasAttribute: a => a == "mc-accounts-ordered" };
+  assert.deepEqual(Array.from(folderDrawnOrder(gezogen, alle), r => r.name), ["A", "Lokal", "Papierkorb"]);
+});
+
 test("Ordnerliste Tasten: Zeilen außerhalb des Gangs bleiben erhalten, nicht angefragte kommen nicht dazu", () => {
   const { folderDrawnOrder } = lade();
   const a = baumZeile("A", ""), b = baumZeile("B", ""), fremd = baumZeile("Fremd", "");

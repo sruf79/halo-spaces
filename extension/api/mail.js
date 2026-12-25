@@ -346,6 +346,9 @@ const SEND_ALT_GRACE = 15 * 60 * 1000;
 const SEND_ALT_RETRY = 10 * 60 * 1000;
 // Kopieren in den Postausgang: nach so langer Wartezeit ohne Abschluss gilt er als offen (Sperre der Runde frei)
 const SEND_COPY_LIMIT_MS = 60 * 1000;
+// Kunstnummern: Thunderbird vergibt sie für Köpfe ohne Nummer vom Server (z. B. ohne Netz an IMAP abgelegt), ab
+// 0xffffff80 abwärts; Reserve nach unten, echte Nummern vom Server liegen weit darunter
+const SEND_PSEUDO_KEY = 0xffff0000;
 // Postausgang im Hintergrund senden wie Thunderbird selbst: dessen
 // automatischer Weg (nsMsgSendLater, Zeitgeber nach „Nachricht im Postausgang
 // abgelegt“) überspringt Mails mit dem Flag „Queued“, also die mit
@@ -387,14 +390,19 @@ const SendLater = {
     const id = hdr.getStringProperty(SCHEDULED).split(" ")[1];
     return this.jobs?.get(id) || [...(this.jobs?.values() || [])].find(j => j.messageId && j.messageId == hdr.messageId) || null;
   },
+  // Nummer, wenn sie vom Server stammt, sonst 0 (fehlt oder Kunstnummer; gilt auch für schon gespeicherte Aufträge)
+  realKey(key) {
+    return key > 0 && key < SEND_PSEUDO_KEY ? key : 0;
+  },
   // Nummer eines Entwurfs im Ordner für den Auftrag; 0: Platzhalter (IMAP legt nach dem Ablegen teils einen Kopf mit
-  // vorläufiger Nummer an), der Auftrag wird dann in einer späteren frischen Runde gebunden
+  // vorläufiger Nummer an, ohne Netz einen mit Kunstnummer ohne Merkmal), der Auftrag wird dann in einer späteren
+  // frischen Runde gebunden
   draftKey(hdr) {
     let pseudo = 0;
     try {
       pseudo = hdr.getUint32Property?.("pseudoHdr") || 0;
     } catch {} // gewollt: Eigenschaft fehlt, kein Platzhalter
-    return pseudo ? 0 : hdr.messageKey || 0;
+    return pseudo ? 0 : this.realKey(hdr.messageKey);
   },
   // ist dieser Entwurf genau der, zu dem geplant wurde? Message-ID gleich; bei IMAP auch Ordner und Nummer (ein am
   // Server ersetzter Entwurf kann dieselbe Message-ID tragen, bekommt aber immer eine neue Nummer). Lokale Ordner
@@ -407,7 +415,7 @@ const SendLater = {
     if (hdr.messageId != job.messageId) {
       return false;
     }
-    if (!job.key || hdr.folder?.server?.type != "imap") {
+    if (!this.realKey(job.key) || hdr.folder?.server?.type != "imap") {
       return true;
     }
     return hdr.folder.URI == job.folder && hdr.messageKey == job.key;
@@ -435,7 +443,7 @@ const SendLater = {
       return;
     }
     for (const job of jobs.values()) {
-      if (job.key || !job.messageId || job.folder != folder.URI) {
+      if (this.realKey(job.key) || !job.messageId || job.folder != folder.URI) {
         continue;
       }
       const found = hdrs.filter(h => h.messageId == job.messageId && this.draftKey(h));

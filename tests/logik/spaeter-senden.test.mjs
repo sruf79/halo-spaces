@@ -635,6 +635,48 @@ test("Später senden: über einen Platzhalter geplant (vorläufige Nummer) – d
   assert.deepEqual([w.gesendet.length, w.entwuerfe.mails.length, w.hinweise.length], [1, 0, 0]);
 });
 
+// ohne Netz an einem IMAP-Konto geplant: Thunderbird legt den Entwurf mit einer Kunstnummer ab (ab 0xffffff80 abwärts,
+// ohne Eigenschaft „pseudoHdr“); wieder online ersetzt der hochgeladene Entwurf mit der Nummer vom Server den Kunstkopf
+test("Später senden: zwei ohne Netz geplante Mails (Kunstnummern 0xffffff80 und 0xffffff7f) gehen nach dem Hochladen beide hinaus, ohne Hinweis", async () => {
+  const w = werkstatt();
+  const lege = w.entwuerfe.lege;
+  let kunst = 0xffffff80;
+  w.entwuerfe.lege = (...a) => Object.assign(lege(...a), { messageKey: kunst-- });
+  w.context.Services.io.offline = true;
+  const plane = async () => {
+    Object.assign(w.win, { closed: false, gContentChanged: true });
+    Object.assign(w.win.gMsgCompose.compFields, { draftId: "", messageId: "" });
+    assert.equal(await w.SendLater.schedule(w.win, new Date(Date.now() + 60000)), true);
+    while (w.SendLater.busy) {
+      await new Promise(r => setTimeout(r, 1));
+    }
+    return w.entwuerfe.mails.splice(0); // (die Attrappe ersetzt sonst beim nächsten Speichern den Entwurf)
+  };
+  const kunstkoepfe = [...await plane(), ...await plane()];
+  assert.deepEqual(kunstkoepfe.map(h => h.messageKey), [0xffffff80, 0xffffff7f]);
+  // wieder online: Thunderbird lädt hoch, löscht die Kunstköpfe, die echten Köpfe tragen die Nummer vom Server
+  w.context.Services.io.offline = false;
+  const at = Date.now() - 1000;
+  for (const h of kunstkoepfe) {
+    const id = h.getStringProperty("x-halo-scheduled").split(" ")[1];
+    w.SendLater.jobs.get(id).at = at;
+    lege(h.messageId, h.raw, { "x-halo-scheduled": `${at} ${id}` });
+  }
+  await w.SendLater.check();
+  await w.SendLater.check();
+  assert.deepEqual([w.gesendet.length, w.entwuerfe.mails.length, w.hinweise.length, w.SendLater.jobs.size], [2, 0, 0, 0]);
+});
+
+test("Später senden: ein von einer früheren Fassung gespeicherter Auftrag mit Kunstnummer geht nach dem Hochladen hinaus", async () => {
+  const w = await geplant();
+  w.job.key = 0xffffff7e; // so gespeichert, bevor Kunstnummern als Platzhalter galten
+  const [kunstkopf] = w.entwuerfe.mails.splice(0);
+  w.entwuerfe.lege(kunstkopf.messageId, kunstkopf.raw, { "x-halo-scheduled": kunstkopf.getStringProperty("x-halo-scheduled") });
+  await w.SendLater.check();
+  await w.SendLater.check();
+  assert.deepEqual([w.gesendet.length, w.entwuerfe.mails.length, w.hinweise.length, w.SendLater.jobs.size], [1, 0, 0, 0]);
+});
+
 test("Später senden: kennt Thunderbird die Kopfzeile noch nicht, zählt die Message-ID des Entwurfs", async () => {
   const w = await geplant();
   w.entwuerfe.mails[0].setStringProperty("x-halo-scheduled", "");

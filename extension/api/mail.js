@@ -1639,6 +1639,10 @@ const Remind = {
       }, null, false);
     });
   },
+  // ein Eintrag gehört zu einer Kopie: Message-ID und Ordner „Erinnern“ ihres Kontos
+  same(e, id, folderURI) {
+    return e.id == id && e.folder == folderURI;
+  },
   async remind(hdrs, when) {
     const dests = [];
     for (const hdr of hdrs) {
@@ -1646,7 +1650,7 @@ const Remind = {
     }
     // Liste erst nach dem Warten lesen und ohne Pause speichern: eine zweite Erinnerung dazwischen ginge sonst verloren
     const before = this.list();
-    const list = before.filter(e => !hdrs.some(h => h.messageId == e.id));
+    const list = before.filter(e => !hdrs.some((h, i) => dests[i] && this.same(e, h.messageId, dests[i].URI)));
     const bySrc = new Map();
     for (const [i, hdr] of hdrs.entries()) {
       const dest = dests[i];
@@ -1656,7 +1660,7 @@ const Remind = {
       if (dest == hdr.folder) {
         // liegt schon im Ordner „Erinnern“: nur die Zeit neu, Herkunft bleibt
         // (sonst fiel die Erinnerung weg und die Mail kam nie zurück)
-        const prev = before.find(e => e.id == hdr.messageId);
+        const prev = before.find(e => this.same(e, hdr.messageId, dest.URI));
         if (prev) {
           list.push({ ...prev, at: when.getTime(), tried: undefined });
         }
@@ -1723,7 +1727,7 @@ const Remind = {
       // erledigte bzw. aufgegebene Einträge; gespeichert wird am Ende auf den
       // dann aktuellen Stand – Erinnerungen, die während des Zurückholens
       // dazukommen, bleiben so erhalten
-      const key = e => `${e.id}\n${e.at}`;
+      const key = e => `${e.id}\n${e.at}\n${e.folder}`;
       const done = new Set();
       const tried = new Map(); // erster vergeblicher Versuch, wird mitgespeichert
       this.failing ??= new Map(); // erster vergeblicher Versuch seit dem Start

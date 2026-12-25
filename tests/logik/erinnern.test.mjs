@@ -234,3 +234,60 @@ test("Erinnern: nach langem Ruhezustand wird nicht beim ersten Fehlversuch aufge
   await Remind.check();
   assert.deepEqual(JSON.parse(prefs.get(PREF)), []);
 });
+
+function konto(n) {
+  const remind = ordner(`Remind Me${n}`, [{ messageId: "a@x" }]), inbox = ordner(`INBOX${n}`);
+  return { remind, inbox };
+}
+
+test("Erinnern: dieselbe Mail in zwei Konten ergibt zwei Einträge, die Erinnerung der ersten Kopie bleibt", async () => {
+  const { Remind, prefs } = lade();
+  const A = konto("A"), B = konto("B");
+  const hdrA = { messageId: "a@x", folder: A.inbox, mime2DecodedSubject: "S" };
+  const hdrB = { messageId: "a@x", folder: B.inbox, mime2DecodedSubject: "S" };
+  Remind.folderFor = async h => (h == hdrA ? A.remind : B.remind);
+  Remind.move = async () => true;
+  await Remind.remind([hdrA], new Date(5000));
+  await Remind.remind([hdrB], new Date(5000));
+  const list = JSON.parse(prefs.get(PREF));
+  assert.equal(list.length, 2);
+  assert.deepEqual(list.map(e => e.back).sort(), [A.inbox.URI, B.inbox.URI].sort());
+});
+
+test("Erinnern: zwei Kopien mit gleicher Fälligkeit, eine scheitert: nur der gelungene Eintrag verschwindet", async () => {
+  const { Remind, prefs, context } = lade();
+  const A = konto("A"), B = konto("B");
+  const ordnerFür = { [A.remind.URI]: A.remind, [A.inbox.URI]: A.inbox, [B.remind.URI]: B.remind, [B.inbox.URI]: B.inbox };
+  context.MailServices = { folderLookup: { getFolderForURL: uri => ordnerFür[uri] } };
+  context.setTimeout = (fn, ms) => setTimeout(fn, Math.min(ms, 10));
+  const at = Date.now() - 1000;
+  prefs.set(PREF, JSON.stringify([
+    { id: "a@x", at, back: A.inbox.URI, folder: A.remind.URI, subject: "S" },
+    { id: "a@x", at, back: B.inbox.URI, folder: B.remind.URI, subject: "S" },
+  ]));
+  Remind.notify = () => {};
+  Remind.move = async (src) => src == A.remind;
+  await Remind.check();
+  const list = JSON.parse(prefs.get(PREF));
+  assert.equal(list.length, 1);
+  assert.equal(list[0].folder, B.remind.URI);
+  assert.ok(list[0].tried);
+});
+
+test("Erinnern: liegt die Kopie schon in „Erinnern“ von Konto B, bekommt nur deren Eintrag die neue Zeit", async () => {
+  const { Remind, prefs } = lade();
+  const A = konto("A"), B = konto("B");
+  prefs.set(PREF, JSON.stringify([
+    { id: "a@x", at: 1000, back: A.inbox.URI, folder: A.remind.URI, subject: "S" },
+    { id: "a@x", at: 1000, back: B.inbox.URI, folder: B.remind.URI, subject: "S" },
+  ]));
+  const hdr = { messageId: "a@x", folder: B.remind, mime2DecodedSubject: "S" };
+  Remind.folderFor = async () => B.remind;
+  Remind.move = async () => true;
+  await Remind.remind([hdr], new Date(5000));
+  const list = JSON.parse(prefs.get(PREF));
+  const a = list.find(e => e.folder == A.remind.URI), b = list.find(e => e.folder == B.remind.URI);
+  assert.equal(a.at, 1000);
+  assert.equal(b.at, 5000);
+  assert.equal(b.back, B.inbox.URI);
+});

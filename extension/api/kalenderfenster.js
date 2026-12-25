@@ -87,6 +87,25 @@ function quickWallTime(dt, value, use) {
   return dt;
 }
 
+// Kategorien im Schnellfenster: wie viele der Kalender kann (ohne Angabe beliebig viele, 0 = keine)
+function quickCatLimit(max) {
+  return max === null || max === undefined ? Infinity : Math.max(0, +max || 0);
+}
+
+// Klick im Kategorien-Menü (value "" = „None“): neue Liste; null, wenn der Kalender nicht mehr kann
+function quickCatPick(now, value, max) {
+  if (!value) {
+    return [];
+  }
+  if (max == 1) {
+    return now.includes(value) ? [] : [value];
+  }
+  if (now.includes(value)) {
+    return now.filter(x => x != value);
+  }
+  return now.length < max ? [...now, value] : null;
+}
+
 // Zeile „Time Zone“ im Schnellfenster (Einstellungen › Calendar „Time zone support“). Ohne eigene Wahl
 // gilt Thunderbirds gemerktes Häkchen „Show Time Zones“ aus dem großen Termin-Fenster, sonst aus
 const TIMEZONE_PREF = "extensions.mailcards.timezoneSupport";
@@ -406,8 +425,7 @@ class EnhancerKalender {
       // Kategorien nur, soweit der Kalender sie kann (wie Thunderbirds Fenster: ohne Angabe beliebig viele,
       // 0 = keine, dann fehlt die Karte)
       const catMax = () => {
-        const max = selectedCalendar()?.getProperty("capabilities.categories.maxCount");
-        return max === null || max === undefined ? Infinity : Math.max(0, +max || 0);
+        return quickCatLimit(selectedCalendar()?.getProperty("capabilities.categories.maxCount"));
       };
       const catList = () => cal.category.stringToArray(f.category.value).slice(0, catMax());
       const updateCategory = () => {
@@ -1202,17 +1220,8 @@ class EnhancerKalender {
             item.setAttribute("checked", "true");
           }
           item.addEventListener("command", () => {
-            const now = catList();
-            let list;
-            if (!value) {
-              list = [];
-            } else if (max == 1) {
-              list = now.includes(value) ? [] : [value];
-            } else if (now.includes(value)) {
-              list = now.filter(x => x != value);
-            } else if (now.length < max) {
-              list = [...now, value];
-            } else {
+            const list = quickCatPick(catList(), value, max);
+            if (!list) {
               // mehr, als der Kalender kann: die eben gewählte wieder abwählen
               item.removeAttribute("checked");
               return;

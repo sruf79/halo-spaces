@@ -65,6 +65,22 @@ test("Schnellfenster: fremde Zone – Uhrzeit wörtlich aus dem Feld, sonst unve
   assert.deepEqual(quickWallTime({ hour: 3, minute: 30 }, "", true), { hour: 3, minute: 30 });
 });
 
+// Karte „Category“ (N18)
+test("Schnellfenster: Kategorien – Grenze des Kalenders und Klick im Menü", () => {
+  const { quickCatLimit, quickCatPick } = lade();
+  assert.equal(quickCatLimit(null), Infinity);
+  assert.equal(quickCatLimit(undefined), Infinity);
+  assert.equal(quickCatLimit(0), 0);
+  assert.equal(quickCatLimit("1"), 1);
+  assert.equal(quickCatLimit(-3), 0);
+  assert.deepEqual([...quickCatPick(["A"], "B", Infinity)], ["A", "B"]);
+  assert.deepEqual([...quickCatPick(["A", "B"], "A", Infinity)], ["B"]);
+  assert.deepEqual([...quickCatPick(["A"], "B", 1)], ["B"]);
+  assert.deepEqual([...quickCatPick(["A"], "A", 1)], []);
+  assert.deepEqual([...quickCatPick(["A", "B"], "", 1)], []);
+  assert.equal(quickCatPick(["A", "B"], "C", 2), null);
+});
+
 test("Schnellfenster: nur Leerzeichen ist keine Eingabe", () => {
   const f = felder();
   f.title.value = "  ";

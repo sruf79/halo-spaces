@@ -3341,7 +3341,7 @@ function calSearchMatch(text, fields) {
 // zuerst, dann nach Beginn. „Today“ steht immer da (bei Apple auch leer), damit
 // die Liste dort beginnen kann; kind: "today", "tomorrow" oder "date"
 function calSearchGroups(entries, today, tomorrow) {
-  const sorted = [...entries].sort((a, b) => a.key - b.key || (b.allDay ? 1 : 0) - (a.allDay ? 1 : 0) || a.time - b.time);
+  const sorted = calSearchSort(entries);
   const groups = [];
   for (const e of sorted) {
     const last = groups[groups.length - 1];
@@ -3359,6 +3359,46 @@ function calSearchGroups(entries, today, tomorrow) {
     g.kind = g.key == today ? "today" : g.key == tomorrow ? "tomorrow" : "date";
   }
   return groups;
+}
+
+// Trefferliste begrenzen (U7Lc0) und beim Rollen nachladen (U7Hqk): gezeichnet wird ein
+// Fenster der sortierten Treffer um heute, am Rand wächst es um CAL_SEARCH_STEP
+const CAL_SEARCH_MAX = 400; // erste Zeichnung
+const CAL_SEARCH_STEP = 200; // Nachladen je Rand
+// dieselbe Folge wie die Tagesgruppen: Tag, ganztägige zuerst, dann nach Beginn
+function calSearchSort(entries) {
+  return [...entries].sort((a, b) => a.key - b.key || (b.allDay ? 1 : 0) - (a.allDay ? 1 : 0) || a.time - b.time);
+}
+// erster Treffer ab heute (ohne künftige: hinter dem letzten)
+function calSearchTodayIndex(sorted, today) {
+  const i = sorted.findIndex(e => e.key >= today);
+  return i < 0 ? sorted.length : i;
+}
+// ohne ext: bis max alles; darüber max um heute (ein Viertel davor, die andere Seite füllt auf);
+// mit ext { before, after }: genau dieses Fenster um heute
+function calSearchWindow(sorted, today, max, ext) {
+  const n = sorted.length, i = calSearchTodayIndex(sorted, today);
+  if (ext) {
+    return { from: Math.max(0, i - ext.before), to: Math.min(n, i + ext.after) };
+  }
+  if (n <= max) {
+    return { from: 0, to: n };
+  }
+  const from = Math.max(0, Math.min(i - Math.floor(max / 4), n - max));
+  return { from, to: from + max };
+}
+function calSearchGrow(win, total, dir, step) {
+  return dir < 0 ? { from: Math.max(0, win.from - step), to: win.to } : { from: win.from, to: Math.min(total, win.to + step) };
+}
+// -1 oben nachladen, 1 unten, 0 nichts (unten zuerst)
+function calSearchEdge(top, height, full, win, total, near) {
+  if (win.to < total && full - top - height < near) {
+    return 1;
+  }
+  if (win.from > 0 && top < near) {
+    return -1;
+  }
+  return 0;
 }
 
 // Greift der Pfeil nach unten im Suchfeld in die Kalender-Trefferliste? Nur mit Kalender-Tab vorn,
@@ -3392,7 +3432,7 @@ const CalSearch = {
   // Zustand je Fenster: Suchbegriff, geladene Termine, Beobachter
   state(w) {
     if (!w.__mcCalSearch) {
-      w.__mcCalSearch = { term: "", items: null, loading: null, observer: null, composite: null, selected: null };
+      w.__mcCalSearch = { term: "", items: null, loading: null, observer: null, composite: null, selected: null, sorted: null, sortedDay: 0, sortedTerm: "", ext: null, win: null };
     }
     return w.__mcCalSearch;
   },
@@ -3418,6 +3458,7 @@ const CalSearch = {
     empty.hidden = true;
     panel.append(list, empty);
     box.append(panel);
+    panel.addEventListener("scroll", () => this.grow(w), { passive: true });
     const rowOf = event => event.target.closest?.(".mc-cal-search-row");
     panel.addEventListener("click", event => {
       const row = rowOf(event);
@@ -3533,6 +3574,12 @@ const CalSearch = {
     const st = this.state(w);
     const was = st.term;
     st.term = text || "";
+    if (st.term != was) {
+      // neuer Begriff: wieder höchstens CAL_SEARCH_MAX um heute
+      st.sorted = null;
+      st.ext = null;
+      st.win = null;
+    }
     const panel = this.panel(w);
     if (!panel) {
       return;
@@ -3546,6 +3593,9 @@ const CalSearch = {
       st.gen = (st.gen || 0) + 1;
       st.items = null;
       st.selected = null;
+      st.sorted = null;
+      st.ext = null;
+      st.win = null;
       return;
     }
     panel.hidden = false;
@@ -3612,6 +3662,8 @@ const CalSearch = {
         }
         st.gen = (st.gen || 0) + 1;
         st.items = null;
+        // Treffer neu bauen; das nachgeladene Fenster (ext) bleibt
+        st.sorted = null;
         this.load(w).then(() => st.term == term && this.render(w, false));
       }, 200);
     };
@@ -3656,53 +3708,62 @@ const CalSearch = {
     const { cal } = ChromeUtils.importESModule("resource:///modules/calendar/calUtils.sys.mjs");
     const tz = cal.dtz.defaultTimezone;
     const now = cal.dtz.now();
-    const from = now.clone(), to = now.clone();
-    from.isDate = to.isDate = true;
-    from.year -= 1;
-    to.year += 2;
-    const entries = [];
-    const add = item => {
-      const start = item.startDate;
-      if (!start) {
-        return;
-      }
-      const local = start.isDate ? start : start.getInTimezone(tz);
-      entries.push({ item, key: calDayKey(local.year, local.month, local.day), allDay: start.isDate, time: local.nativeTime, local });
-    };
-    const hit = item => calSearchMatch(st.term, ["SUMMARY", "DESCRIPTION", "LOCATION", "URL"].map(p => item.getProperty(p)));
-    for (const item of st.items || []) {
-      if (item.recurrenceInfo) {
-        // Serie: jedes Vorkommen für sich – ein geändertes Vorkommen (eigener
-        // Titel, Ort …) trifft auch ohne die Serie bzw. fehlt trotz der Serie
-        try {
-          const info = item.recurrenceInfo;
-          if (!hit(item) && !info.getExceptionIds().some(id => hit(info.getExceptionFor(id)))) {
-            continue;
-          }
-          for (const occ of info.getOccurrences(from, to, 0)) {
-            if (hit(occ)) {
-              add(occ);
-            }
-          }
-        } catch (e) {
-          log("cal search occurrences error", e);
-        }
-      } else if (hit(item)) {
-        add(item);
-      }
-    }
     const t = new Date(now.year, now.month, now.day), m = new Date(now.year, now.month, now.day + 1);
     const today = calDayKey(t.getFullYear(), t.getMonth(), t.getDate());
     const tomorrow = calDayKey(m.getFullYear(), m.getMonth(), m.getDate());
+    // Treffer nur neu bauen, wenn Termine, Begriff oder Tag sich geändert haben (nicht beim Nachladen)
+    if (!st.sorted || st.sortedDay != today || st.sortedTerm != st.term) {
+      const from = now.clone(), to = now.clone();
+      from.isDate = to.isDate = true;
+      from.year -= 1;
+      to.year += 2;
+      const entries = [];
+      const add = item => {
+        const start = item.startDate;
+        if (!start) {
+          return;
+        }
+        const local = start.isDate ? start : start.getInTimezone(tz);
+        entries.push({ item, key: calDayKey(local.year, local.month, local.day), allDay: start.isDate, time: local.nativeTime, local });
+      };
+      const hit = item => calSearchMatch(st.term, ["SUMMARY", "DESCRIPTION", "LOCATION", "URL"].map(p => item.getProperty(p)));
+      for (const item of st.items || []) {
+        if (item.recurrenceInfo) {
+          // Serie: jedes Vorkommen für sich – ein geändertes Vorkommen (eigener
+          // Titel, Ort …) trifft auch ohne die Serie bzw. fehlt trotz der Serie
+          try {
+            const info = item.recurrenceInfo;
+            if (!hit(item) && !info.getExceptionIds().some(id => hit(info.getExceptionFor(id)))) {
+              continue;
+            }
+            for (const occ of info.getOccurrences(from, to, 0)) {
+              if (hit(occ)) {
+                add(occ);
+              }
+            }
+          } catch (e) {
+            log("cal search occurrences error", e);
+          }
+        } else if (hit(item)) {
+          add(item);
+        }
+      }
+      st.sorted = calSearchSort(entries);
+      st.sortedDay = today;
+      st.sortedTerm = st.term;
+    }
+    const sorted = st.sorted;
     const list = panel.querySelector(".mc-cal-search-list");
     const empty = panel.querySelector(".mc-cal-search-empty");
-    empty.hidden = entries.length > 0;
-    list.hidden = !entries.length;
-    if (!entries.length) {
+    empty.hidden = sorted.length > 0;
+    list.hidden = !sorted.length;
+    if (!sorted.length) {
+      st.win = null;
       list.replaceChildren();
       return;
     }
-    const groups = calSearchGroups(entries, today, tomorrow);
+    const win = st.win = calSearchWindow(sorted, today, CAL_SEARCH_MAX, st.ext);
+    const groups = calSearchGroups(sorted.slice(win.from, win.to), today, tomorrow);
     const dayOptions = { weekday: "long", day: "numeric", month: "long", year: "numeric" };
     let dayFormat;
     try {
@@ -3755,8 +3816,41 @@ const CalSearch = {
       out.push(group);
     }
     const keep = panel.scrollTop;
+    // Fokus auf derselben Zeile halten (Vorkommen über hashId, auch über eine Nachladegrenze)
+    const focused = list.contains(d.activeElement) ? d.activeElement.closest?.(".mc-cal-search-row")?.__mcItem?.hashId : null;
     list.replaceChildren(...out);
     panel.scrollTop = scrollToToday && todayNode ? todayNode.offsetTop - list.offsetTop : keep;
+    if (focused) {
+      [...list.querySelectorAll(".mc-cal-search-row")].find(r => r.__mcItem?.hashId == focused)?.focus({ preventScroll: true });
+    }
+  },
+
+  // Nachladen beim Rollen (U7Hqk): am Rand das Fenster um CAL_SEARCH_STEP erweitern, Lage halten
+  grow(w) {
+    const st = this.state(w);
+    const panel = this.panel(w);
+    const list = panel?.querySelector(".mc-cal-search-list");
+    if (!panel || !list || panel.hidden || !st.sorted || !st.win || st.growing) {
+      return;
+    }
+    const total = st.sorted.length;
+    const dir = calSearchEdge(panel.scrollTop, panel.clientHeight, panel.scrollHeight, st.win, total, 300);
+    if (!dir) {
+      return;
+    }
+    const next = calSearchGrow(st.win, total, dir, CAL_SEARCH_STEP);
+    const i = calSearchTodayIndex(st.sorted, st.sortedDay);
+    st.ext = { before: i - next.from, after: next.to - i };
+    const height = list.scrollHeight, top = panel.scrollTop;
+    st.growing = true;
+    try {
+      this.render(w, false);
+      if (dir < 0) {
+        panel.scrollTop = top + (list.scrollHeight - height);
+      }
+    } finally {
+      st.growing = false;
+    }
   },
 };
 

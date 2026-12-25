@@ -1711,6 +1711,10 @@ const Remind = {
     this.busy = true;
     try {
       const now = Date.now();
+      // lange Pause seit der letzten Prüfung (Ruhezustand): wie nach einem Start erst wieder zehn Minuten Zeit
+      if (now - (this.checked ?? now) > 5 * 60 * 1000) {
+        this.failing?.clear();
+      }
       const list = this.list();
       const due = list.filter(e => e.at <= now);
       if (!due.length) {
@@ -1781,6 +1785,7 @@ const Remind = {
     } catch (err) {
       log("remind check error", err);
     } finally {
+      this.checked = Date.now();
       this.busy = false;
     }
   },

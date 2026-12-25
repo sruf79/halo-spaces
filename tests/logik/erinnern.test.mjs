@@ -211,3 +211,26 @@ for (const name of ["Remind", "SendLater"]) {
     assert.deepEqual([laufend, wecker.size], [0, 0]);
   });
 }
+
+test("Erinnern: nach langem Ruhezustand wird nicht beim ersten Fehlversuch aufgegeben", async () => {
+  const { Remind, prefs, context } = lade();
+  const remind = ordner("Remind Me", [{ messageId: "a@x" }]), inbox = ordner("INBOX");
+  const ordnerFür = { [remind.URI]: remind, [inbox.URI]: inbox };
+  context.MailServices = { folderLookup: { getFolderForURL: uri => ordnerFür[uri] } };
+  context.setTimeout = (fn, ms) => setTimeout(fn, Math.min(ms, 10));
+  prefs.set(PREF, JSON.stringify([{ id: "a@x", at: Date.now() - 1000, back: inbox.URI, folder: remind.URI, subject: "A" }]));
+  Remind.notify = () => {};
+  let netz = false;
+  Remind.move = async () => netz;
+  await Remind.check(); // erster Fehlversuch vor dem Ruhezustand
+  // drei Tage Ruhezustand: gespeicherter erster Versuch, Merker im Speicher und letzte Prüfung liegen so weit zurück
+  const alt = Date.now() - 3 * 24 * 3600e3;
+  prefs.set(PREF, JSON.stringify(JSON.parse(prefs.get(PREF)).map(e => ({ ...e, tried: alt }))));
+  Remind.failing.forEach((t, k) => Remind.failing.set(k, alt));
+  Remind.checked = alt;
+  await Remind.check(); // gleich nach dem Aufwachen, Netz fehlt noch
+  assert.equal(JSON.parse(prefs.get(PREF)).length, 1);
+  netz = true;
+  await Remind.check();
+  assert.deepEqual(JSON.parse(prefs.get(PREF)), []);
+});

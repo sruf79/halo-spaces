@@ -5048,9 +5048,9 @@ def reading_checks(m, results):
           }
           await index([eingang, gesendet], 2);
           const a3 = await openFolder(eingang);
-          const d = w.document, li = d.querySelector('#unifiedToolbarContent > li[item-id="mark-as"]');
+          const dk = w.document, li = dk.querySelector('#unifiedToolbarContent > li[item-id="mark-as"]');
           // die Menüleiste unter Windows/Linux blendet sich bei „popupshowing“ ein: danach wieder wie vorher
-          const tbm = d.getElementById("toolbar-menubar"), inactive = tbm?.getAttribute("inactive");
+          const tbm = dk.getElementById("toolbar-menubar"), inactive = tbm?.getAttribute("inactive");
           const pref = "extensions.mailcards.reminders", erinnerungen = Services.prefs.getStringPref(pref, "");
           const out = { knopf: !!li };
           try {
@@ -5063,11 +5063,11 @@ def reading_checks(m, results):
             await until(() => c.classList.contains("mc-selected") && li?.hasAttribute("mc-starred"), 3000); await ruhig(300);
             out.umrandet = c.classList.contains("mc-selected");
             out.knopfKarte = !!li?.hasAttribute("mc-starred");
-            const p = d.getElementById("messageMenuPopup");
+            const p = dk.getElementById("messageMenuPopup");
             p.dispatchEvent(new w.Event("popupshowing", { bubbles: true })); await ruhig(300);
-            out.sternText = d.getElementById("markFlaggedMenuItem")?.getAttribute("label");
-            out.erinnernGrau = !!d.getElementById("mcMailRemindMenu")?.disabled;
-            const rp = d.getElementById("mcMailRemindPopup");
+            out.sternText = dk.getElementById("markFlaggedMenuItem")?.getAttribute("label");
+            out.erinnernGrau = !!dk.getElementById("mcMailRemindMenu")?.disabled;
+            const rp = dk.getElementById("mcMailRemindPopup");
             rp?.dispatchEvent(new w.Event("popupshowing", { bubbles: true })); await ruhig(200);
             const punkt = rp?.querySelector("menuitem");
             out.punkt = !!punkt;
@@ -5174,8 +5174,8 @@ def reading_checks(m, results):
           }
           await index([eingang, gesendet], 2);
           const a3 = await openFolder(eingang);
-          const d = w.document, tm = d.getElementById("tabmail"), erster = tm.currentTabInfo, vorher = new Set(tm.tabInfo);
-          const tbm = d.getElementById("toolbar-menubar"), inactive = tbm?.getAttribute("inactive");
+          const dk = w.document, tmk = dk.getElementById("tabmail"), erster = tmk.currentTabInfo, vorher = new Set(tmk.tabInfo);
+          const tbm = dk.getElementById("toolbar-menubar"), inactive = tbm?.getAttribute("inactive");
           const neuId = "halo-tb-n" + Date.now().toString(36);
           const k = hdr(gesendet, "halo-tb-2"), x = hdr(andere, "halo-tb-x");
           const out = {};
@@ -5187,14 +5187,14 @@ def reading_checks(m, results):
             c.dispatchEvent(new a3.MouseEvent("click", { bubbles: true }));
             await until(() => c.classList.contains("mc-selected"), 3000); await ruhig(300);
             out.umrandet = c.classList.contains("mc-selected");
-            tm.openTab("mail3PaneTab", { folderURI: andere.URI, background: false });
-            tab2 = await bis(() => tm.tabInfo.find(t => !vorher.has(t) && t.mode.name == "mail3PaneTab"), "zweiter Mail-Tab", 8000);
+            tmk.openTab("mail3PaneTab", { folderURI: andere.URI, background: false });
+            tab2 = await bis(() => tmk.tabInfo.find(t => !vorher.has(t) && t.mode.name == "mail3PaneTab"), "zweiter Mail-Tab", 8000);
             const b3 = await bis(() => (cd => cd?.readyState == "complete" && cd.__mcPatched ? cd.defaultView : null)(tab2.chromeBrowser?.contentDocument), "Mailansicht im zweiten Tab", 10000);
             await bis(() => b3.gFolder?.URI == andere.URI && b3.gDBView?.rowCount >= 1, "Ordner TbAndere", 6000);
             b3.threadTree.selectedIndex = 0;
             await until(() => tab2.message?.messageId?.startsWith("halo-tb-x"), 4000); await ruhig(500);
-            out.zweiterVorn = tm.currentTabInfo == tab2 && tab2.message?.messageId?.split("@")[0];
-            const tp = d.getElementById("tagMenu-tagpopup");
+            out.zweiterVorn = tmk.currentTabInfo == tab2 && tab2.message?.messageId?.split("@")[0];
+            const tp = dk.getElementById("tagMenu-tagpopup");
             const haken = async () => {
               tp.dispatchEvent(new w.Event("popupshowing", { bubbles: true })); await ruhig(300);
               const r = [...tp.querySelectorAll(":scope > menuitem.mc-tag-item[checked]")].map(i => i.getAttribute("value")).join();
@@ -5211,15 +5211,15 @@ def reading_checks(m, results):
             const neu = () => hdr(eingang, neuId);
             out.neuKarte = !!karte(a3, neuId);
             out.neuHinten = neu() ? !!neu().isRead : null;
-            tm.switchToTab(erster);
+            tmk.switchToTab(erster);
             await until(() => neu()?.isRead, 5000); await ruhig(300);
             out.neuVorn = neu() ? !!neu().isRead : null;
             // Gegenprobe: der erste Tab ist vorn, das Menü zeigt das Schlagwort der umrandeten Karte
             out.hakenErster = await haken();
           } finally {
             if (inactive != null) tbm.setAttribute("inactive", inactive);
-            if (tab2 && tm.tabInfo.includes(tab2)) { tm.closeTab(tab2); await ruhig(400); }
-            if (tm.tabInfo.includes(erster)) tm.switchToTab(erster);
+            if (tab2 && tmk.tabInfo.includes(tab2)) { tmk.closeTab(tab2); await ruhig(400); }
+            if (tmk.tabInfo.includes(erster)) tmk.switchToTab(erster);
             k.folder.removeKeywordsFromMessages([k], "$label1");
             const weg = [...eingang.messages].filter(h => h.messageId.startsWith("halo-tb-n"));
             if (weg.length) eingang.deleteMessages(weg, null, true, false, null, false);

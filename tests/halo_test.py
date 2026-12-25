@@ -9073,6 +9073,8 @@ def compose_checks(m, results):
           const fields = Cc["@mozilla.org/messengercompose/composefields;1"].createInstance(Ci.nsIMsgCompFields);
           fields.to = "Anna Beispiel <anna@example.invalid>"; fields.subject = "Halo Weiterleiten getippt"; fields.body = "<p>Hallo</p>";
           params.composeFields = fields; params.identity = acc.identities[0]; params.format = Ci.nsIMsgCompFormat.HTML;
+          // als „Weiterleiten im Text“: nur dort baut halo.spaces den Weiterleitungskopf um (Mail bc1e6754)
+          params.type = Ci.nsIMsgCompType.ForwardInline;
           const before = new Set(Services.wm.getEnumerator("msgcompose"));
           MailServices.compose.OpenComposeWindowWithParams(null, params);
           // nur bis Thunderbird und halo.spaces fertig sind (gLoadingComplete, „Aa“, Mailtext geladen), nicht länger: die Abfrage läuft 10 s

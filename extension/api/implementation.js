@@ -21248,6 +21248,8 @@ loadPart("halofenster.js");
 loadPart("mailliste.js");
 loadPart("mailkarten.js");
 loadPart("suchvorschlag.js");
+// Verbindungszustand je Konto und Kalender für das Warndreieck (Dienst ohne Oberfläche)
+loadPart("kontostatus.js");
 for (const teil of [EnhancerOberflaeche, EnhancerKalender, EnhancerHaloFenster, EnhancerMailliste, EnhancerMailkarten, EnhancerSuchvorschlag]) {
   for (const [name, desc] of Object.entries(Object.getOwnPropertyDescriptors(teil.prototype))) {
     if (name == "constructor") {

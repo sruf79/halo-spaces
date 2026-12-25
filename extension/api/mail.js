@@ -36,7 +36,9 @@ const UndoSend = {
     const onSend = event => {
       const msgType = event.detail?.msgType;
       const sending = msgType == Ci.nsIMsgCompDeliverMode.Now || msgType == Ci.nsIMsgCompDeliverMode.Background;
-      if (!sending || win.__mcSendNow || !this.delay() || Services.io.offline || typeof win.CompleteGenericSendMessage != "function") {
+      // ohne Hauptfenster gäbe es keinen Hinweis und keinen Weg zurück: dann wie ohne Wartezeit senden
+      const main = Services.wm.getMostRecentWindow("mail:3pane");
+      if (!sending || !main || win.__mcSendNow || !this.delay() || Services.io.offline || typeof win.CompleteGenericSendMessage != "function") {
         return;
       }
       event.preventDefault(); // Thunderbird bricht ab wie bei „Abbrechen“, das Fenster bleibt

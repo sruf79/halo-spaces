@@ -108,3 +108,20 @@ test("Senden rückgängig: ein noch laufendes Speichern wird vor dem Senden abge
   assert.equal(await lauf, true);
   assert.deepEqual([gesendet[0].speichert, UndoSend.sending.size], [false, 0]);
 });
+
+test("Senden rückgängig: ohne Hauptfenster geht die Mail sofort hinaus, mit Hauptfenster wird sie gehalten", () => {
+  for (const hauptfenster of [false, true]) {
+    const { UndoSend, context } = lade({ prefs: { "extensions.mailcards.undoSend": 10 } });
+    context.Ci.nsIMsgCompDeliverMode = { Now: 0, Background: 2 };
+    context.Services.io.offline = false;
+    context.Services.wm.getMostRecentWindow = () => (hauptfenster ? {} : null);
+    UndoSend.hold = () => {};
+    let lauscher = null;
+    const win = { addEventListener: (typ, fn) => typ == "compose-send-message" && (lauscher = fn), setTimeout() {}, CompleteGenericSendMessage() {} };
+    UndoSend.hook(win, new Set());
+    let gehalten = false;
+    UndoSend.hold = () => (gehalten = true);
+    lauscher({ detail: { msgType: 0 }, preventDefault() {} });
+    assert.equal(gehalten, hauptfenster);
+  }
+});

@@ -10792,7 +10792,7 @@ function downloadStarredForOffline(w) {
       const hdrs = starred.filter(h => !(h.flags & Ci.nsMsgMessageFlags.Offline));
       result.already += starred.length - hdrs.length;
       if (hdrs.length) {
-        f.downloadMessagesForOffline(hdrs, w.msgWindow);
+        f.downloadMessagesForOffline(hdrs, userAction(null));
         result.queued += hdrs.length;
       }
     } catch (e) {

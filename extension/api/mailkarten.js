@@ -2463,7 +2463,7 @@ class EnhancerMailkarten {
     const uri = hdr.folder.getUriForMsg(hdr);
     const T = Ci.nsIMsgCompType;
     if (command == "cmd_deleteMessage") {
-      hdr.folder.deleteMessages([hdr], msgWindow, false, false, null, true);
+      hdr.folder.deleteMessages([hdr], userAction(msgWindow), false, false, null, true);
       const box = card.parentNode;
       // war die Karte umrandet, träfe ein folgendes Entf sonst die Mail der Liste: bis zur nächsten Wahl nichts
       const conv = box?.parentNode?.__mcConversation;
@@ -2496,7 +2496,7 @@ class EnhancerMailkarten {
       } catch (e) {
         debugLog("card action identity", String(e).slice(0, 120));
       }
-      MailServices.compose.OpenComposeWindow(null, hdr, uri, type, Ci.nsIMsgCompFormat.Default, identity || null, null, msgWindow);
+      MailServices.compose.OpenComposeWindow(null, hdr, uri, type, Ci.nsIMsgCompFormat.Default, identity || null, null, userAction(msgWindow));
     }
   }
 

@@ -282,7 +282,7 @@ class EnhancerMailliste {
       let dest = null;
       if (junk && !inJunk && settings?.manualMark && f.canDeleteMessages) {
         if (settings.manualMarkMode == Ci.nsISpamSettings.MANUAL_MARK_MODE_DELETE) {
-          f.deleteMessages([hdr], null, false, false, null, true);
+          f.deleteMessages([hdr], userAction(null), false, false, null, true);
           return true;
         }
         dest = settings.spamFolderURI ? mailUtils().getExistingFolder(settings.spamFolderURI) : null;
@@ -366,7 +366,7 @@ class EnhancerMailliste {
             if (!mailUtils().confirmDelete(shift, { numSelected: 1, selection: { count: 1 }, hdrForFirstSelectedMessage: hdr }, f)) {
               return;
             }
-            f.deleteMessages([hdr], msgWindow, shift, false, null, !shift);
+            f.deleteMessages([hdr], userAction(msgWindow), shift, false, null, !shift);
             gone = true;
             break;
           }

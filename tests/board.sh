@@ -9,12 +9,15 @@
 #   tests/board.sh zeige <id|Muster> […]         Einträge mit Text (mehrere in einem Aufruf: Board nur einmal geladen)
 #   tests/board.sh neu <bug|feature> <Titel> <Text> [<Status>]   legt an, gibt die id aus (Text braucht die Zeile „Aufwand: <1–10> · Modell: Sonnet|Opus“)
 #   tests/board.sh status <id> <todo|arbeit|pruefung|ok|pausiert|fehlgeschlagen|done> [<Commit-Hash>]   done archiviert gleich mit (Hash fürs Archivverzeichnis);
-#                                                arbeit merkt sich, wer daran sitzt (~/halo-nacht/in-arbeit.tsv, Leitstand)
+#                                                arbeit merkt sich, wer daran sitzt (~/halo-nacht/in-arbeit.tsv, Leitstand) und warnt, wenn
+#                                                schon eine fremde Sitzung mit lebendem Prozess daran sitzt
 #   tests/board.sh notiz <id> <Text>             hängt einen Absatz an den Text an
 #   tests/board.sh titel <id|Muster> <neuer Titel>   ersetzt den Titel eines offenen Eintrags (alter Wert ins Protokoll)
 #   tests/board.sh text <id|Muster> <neuer Text>     ersetzt den ganzen Text eines offenen Eintrags (alter Wert ins Protokoll)
 #   tests/board.sh stand <id|Muster> <Text>      setzt oder ersetzt EINE Zeile „Stand <TT.MM.JJJJ>: <Text>“ ganz oben im Text,
 #                                                der übrige Text bleibt unverändert (Board-Pflege, Beschluss 8.12.2026)
+#   tests/board.sh wartet <id|Muster> <Text>     setzt oder ersetzt den Zusatz „ · wartet auf <Text>“ in der Aufwandszeile, der
+#                                                übrige Text bleibt (solche Einträge wählt die Schleife nicht; Fable 25.12.2026)
 #   tests/board.sh stand <id|Muster> --nach-oben die letzte Zeile „Stand <Datum>…: …“ weiter unten wandert unverändert nach oben
 #   tests/board.sh archiv <id> [<Commit-Hash>]   schreibt eine Zeile ins Archivverzeichnis, dann archiviert
 #   tests/board.sh wiederherstellen <id> [<Status>]   holt einen archivierten Eintrag zurück (Standard Todo), nimmt seine Zeile aus dem
@@ -143,12 +146,12 @@ nachtragen() {
     case $art in
       notiz) HALO_BOARD_NACHTRAG=1 zsh $SKRIPT notiz $id "$wert" >/dev/null 2>&1;;
       status) HALO_BOARD_NACHTRAG=1 zsh $SKRIPT status $id ${=wert} >/dev/null 2>&1;;
-      titel|text|stand) HALO_BOARD_NACHTRAG=1 zsh $SKRIPT $art $id "$wert" >/dev/null 2>&1;;
+      titel|text|stand|wartet) HALO_BOARD_NACHTRAG=1 zsh $SKRIPT $art $id "$wert" >/dev/null 2>&1;;
       *) false;;
     esac
     rc=$?
     if (( rc == 0 )); then n=$((n + 1))
-    elif (( rc == 3 )) && [[ $art == (titel|text|stand) ]]; then print -u2 "Warteschlange: $art für $id verworfen (Eintrag nicht mehr offen)"
+    elif (( rc == 3 )) && [[ $art == (titel|text|stand|wartet) ]]; then print -u2 "Warteschlange: $art für $id verworfen (Eintrag nicht mehr offen)"
     else bleibt+=("$z"); fi
   done < $WARTESCHLANGE
   if (( ${#bleibt} )); then print -rl -- $bleibt > $WARTESCHLANGE.neu && mv $WARTESCHLANGE.neu $WARTESCHLANGE
@@ -189,18 +192,43 @@ setze() {   # <Item-id> <Feld> <Option>
 # nicht woran diese arbeiten“): status arbeit schreibt eine Zeile „<Epoche>\t<id>\t<Titel>\t<Prozesskette>\t<Zweig>\t<Ordner>“
 # (Prozesskette = PIDs der Vorfahren, daran ordnet tests/leitstand-status.zsh Nachtlauf, Tagesroutine und Worker zu);
 # jeder andere Status, archiv und eine Notiz „wartet auf Push“ räumen sie. Fehler hier halten board.sh nie auf.
+# Siebte Spalte „wer“ (Fable 25.12.2026, Maintainer 25.12.2026 direkt in neon): Name des Laufs aus HALO_LAUF, sonst „hand“;
+# tests/gruppe-waehlen.zsh nimmt Einträge mit einer Zeile „hand“ unter 3 Tagen nicht in die Wahl (Zeilen der Läufe sperren nie).
 IN_ARBEIT=${HALO_IN_ARBEIT:-$HOME/halo-nacht/in-arbeit.tsv}
 in_arbeit_weg() {   # <id>
   [[ -s $IN_ARBEIT ]] || return 0
   { grep -v -F -- "	$1	" $IN_ARBEIT > $IN_ARBEIT.neu; mv $IN_ARBEIT.neu $IN_ARBEIT } 2>/dev/null
   return 0
 }
-in_arbeit_setzen() {   # <id> <Titel>
-  local p=$$ kette=() zweig n=0
+in_arbeit_kette() {   # → PIDs der eigenen Vorfahren, mit Komma
+  local p=$$ kette=() n=0
   while (( p > 1 && n++ < 40 )); do kette+=($p); p=$(ps -o ppid= -p $p 2>/dev/null) || break; p=${p// /}; [[ -n $p ]] || break; done
+  print -r -- ${(j:,:)kette}
+}
+# Warnung bei fremder Belegung: eine Zeile desselben Eintrags unter 3 Tagen, in deren Prozesskette noch ein Claude-Prozess
+# lebt, der nicht zur eigenen Kette gehört (gemeinsame Vorfahren wie tmux zählen nicht; nur Warnung, nie ein Abbruch)
+in_arbeit_fremd() {   # <id> <eigene Kette>
+  [[ -s $IN_ARBEIT ]] || return 0
+  local zeit id ti kette zw ord wer p
+  local -a eigen; eigen=(${(s:,:)2})
+  while IFS=$'\t' read -r zeit id ti kette zw ord wer; do
+    [[ $id == $1 && $zeit == <-> ]] && (( EPOCHSECONDS - zeit < 3 * 86400 )) || continue
+    for p in ${(s:,:)kette}; do
+      [[ $p == <-> ]] && (( p > 1 && ! ${eigen[(Ie)$p]} )) || continue
+      kill -0 $p 2>/dev/null && [[ $(ps -o comm= -p $p 2>/dev/null) == *claude* ]] || continue
+      print -u2 "WARNUNG: $1 belegt von ${wer:-unbekannt} seit $(date -r $zeit '+%d.%m. %H:%M') (Prozess $p lebt, Zweig $zw) – Doppelbau vermeiden"
+      return 0
+    done
+  done < $IN_ARBEIT 2>/dev/null
+  return 0
+}
+in_arbeit_setzen() {   # <id> <Titel>
+  local kette zweig
+  kette=$(in_arbeit_kette)
+  in_arbeit_fremd $1 $kette
   zweig=$(git rev-parse --abbrev-ref HEAD 2>/dev/null)
   in_arbeit_weg $1
-  { mkdir -p ${IN_ARBEIT:h} && print -r -- "$EPOCHSECONDS	$1	${${2//$'\t'/ }//$'\n'/ }	${(j:,:)kette}	${zweig:--}	$PWD" >> $IN_ARBEIT } 2>/dev/null
+  { mkdir -p ${IN_ARBEIT:h} && print -r -- "$EPOCHSECONDS	$1	${${2//$'\t'/ }//$'\n'/ }	$kette	${zweig:--}	$PWD	${HALO_LAUF:-hand}" >> $IN_ARBEIT } 2>/dev/null
   return 0
 }
 
@@ -227,6 +255,18 @@ stand_text() {   # <alter Text> <Text|--nach-oben> → neuer Text; Rückgabe 1: 
   print -r -- "${(F)zl}"
 }
 
+# Zusatz „ · wartet auf <Text>“ in der Aufwandszeile (Fable 25.12.2026 Abschnitt 5 Teil A): ersetzt einen vorhandenen Zusatz, der
+# übrige Text bleibt; ohne Aufwandszeile Rückgabe 1
+AUFWAND_RE='^Aufwand: ([1-9]|10) · Modell: (Sonnet|Opus)'
+wartet_text() {   # <alter Text> <Text> → neuer Text
+  local i t=0
+  local -a zl; zl=("${(@f)1}")
+  for (( i = 1; i <= $#zl; i++ )); do [[ $zl[i] =~ $AUFWAND_RE ]] && { t=$i; break }; done
+  (( t )) || return 1
+  zl[t]="${zl[t]%% · wartet auf *} · wartet auf $2"
+  print -r -- "${(F)zl}"
+}
+
 befehl=$1; (( $# )) && shift
 # Nur lesen (Board-Durchgang mit Sonnet, Maintainer 8.12.2026: Schließen nur über neon-board): HALO_BOARD_NUR_LESEN gesetzt →
 # jeder Schreibbefehl bricht ab, bevor gh gerufen wird; die Warteschlange wird dann auch nicht nachgetragen
@@ -235,14 +275,14 @@ if [[ -n $HALO_BOARD_NUR_LESEN && $befehl != (liste|export|zeige|suche|archiv-ze
 fi
 # einmal laden (im eigenen Prozess, nicht in $(…)): danach liest jeder Schritt dieselbe Liste
 # (notiz/status mit Board-id: auch ohne lesbares Board weiter – dann in die Warteschlange)
-if [[ $befehl == (liste|export|zeige|neu|status|notiz|titel|text|stand|archiv|wiederherstellen|suche|nachtragen) ]]; then
-  [[ $befehl == (notiz|titel|text|stand|neu|nachtragen) ]] && FRISCH=1
+if [[ $befehl == (liste|export|zeige|neu|status|notiz|titel|text|stand|wartet|archiv|wiederherstellen|suche|nachtragen) ]]; then
+  [[ $befehl == (notiz|titel|text|stand|wartet|neu|nachtragen) ]] && FRISCH=1
   # notiz, status und archiv mit Board-id fragen nur den einen Eintrag ab (ein Punkt statt der ganzen Liste, die
   # mehr als 1000 Punkte kosten kann); ein frischer Zwischenspeicher wird nur mitgenutzt
-  if [[ $befehl == (notiz|titel|text|stand|status|archiv|wiederherstellen) && $1 == PVTI_* ]]; then
+  if [[ $befehl == (notiz|titel|text|stand|wartet|status|archiv|wiederherstellen) && $1 == PVTI_* ]]; then
     zw_frisch && BOARD=$(<$ZWISCHEN)
   else
-    board_laden || [[ $befehl == (notiz|titel|text|stand|status) && $1 == PVTI_* ]] || fehler "Board nicht lesbar (gh project, Scope project?)"
+    board_laden || [[ $befehl == (notiz|titel|text|stand|wartet|status) && $1 == PVTI_* ]] || fehler "Board nicht lesbar (gh project, Scope project?)"
     [[ -n $BOARD ]] && nachtragen && board_laden
   fi
 fi
@@ -347,19 +387,24 @@ $2" >/dev/null || in_warteschlange notiz $(print -r -- $e | jq -r .id) "$2" "Not
 $2"
     print -r -- "$(print -r -- $e | jq -r .id)  Notiz ergänzt: $(print -r -- $e | jq -r .title)"
     ;;
-  titel|text|stand)
+  titel|text|stand|wartet)
     # Vorhandene Einträge bearbeiten (laut neon-board erlaubte der Maintainer am 20.11.2026: „du darfst ab sofort
     # für jetzt und später immer vorhandene board-einträge bearbeiten“; von uns nicht geprüft). Ersetzt Titel bzw.
     # ganzen Text genau eines offenen Entwurfs (nicht Done, nicht archiviert); Typ und Status bleiben (Mutation
     # updateProjectV2DraftIssue nur mit diesem einen Feld). Gleicher Wert: nichts tun (Nachtragen idempotent).
     # Der alte Wert kommt vorher ins Änderungsprotokoll; scheitert das Schreiben: Warteschlange wie bei notiz.
     # stand: wie text, aber nur die erste Zeile (stand_text oben); in der Warteschlange steht der Stand-Text, nicht der ganze Text
-    typeset e eid di alt neu=$2 arg=$2 was=${${${befehl:/titel/Titel}:/text/Text}:/stand/Stand} feld=${${${befehl:/titel/title}:/text/body}:/stand/body}
+    # wartet: wie stand, aber nur der Zusatz in der Aufwandszeile (wartet_text oben)
+    typeset e eid di alt neu=$2 arg=$2 was=${${${${befehl:/titel/Titel}:/text/Text}:/stand/Stand}:/wartet/Wartet-Zusatz} feld=${${${${befehl:/titel/title}:/text/body}:/stand/body}:/wartet/body}
     [[ -n $1 && $# == 2 ]] || fehler "Aufruf: board.sh $befehl <id|Muster> <neuer $was>"
     [[ -n ${neu//[[:space:]]/} ]] || fehler "neuer $was leer – nichts geändert"
     if [[ $befehl == stand && $neu != --nach-oben ]]; then
       [[ $neu != *$'\n'* ]] || fehler "Stand mit Zeilenumbruch – nichts geändert (eine Zeile)"
       [[ $neu != Stand\ * ]] || fehler "Stand-Text ohne „Stand <Datum>:“ angeben, das setzt board.sh – nichts geändert"
+    fi
+    if [[ $befehl == wartet ]]; then
+      arg=${${arg#[Ww]artet auf }##[[:space:]]##}; neu=$arg
+      [[ -n $arg && $arg != *$'\n'* ]] || fehler "Wartet-Text leer oder mit Zeilenumbruch – nichts geändert (eine Zeile)"
     fi
     if [[ $befehl == titel ]]; then
       [[ $neu != *$'\n'* ]] || fehler "Titel mit Zeilenumbruch – nichts geändert"
@@ -382,6 +427,8 @@ $2"
     alt=$(print -r -- $e | jq -r --arg f $befehl 'if $f == "titel" then (.title // "") else (.content.body // "") end')
     if [[ $befehl == stand ]]; then
       neu=$(stand_text "$alt" "$arg") || { print -u2 "FEHLER: $eid hat keine Zeile „Stand <Datum>: …“ unterhalb der ersten – nichts geändert"; exit 3 }
+    elif [[ $befehl == wartet ]]; then
+      neu=$(wartet_text "$alt" "$arg") || { print -u2 "FEHLER: $eid hat keine Aufwandszeile – nichts geändert"; exit 3 }
     fi
     if [[ "$alt" != "$neu" ]]; then
       { mkdir -p ${AENDERUNGEN:h} && print -r -- "$(date '+%F %T')	$befehl	$eid	$(einzeilig "$alt")	$(einzeilig "${neu[1,200]}")" >> $AENDERUNGEN } 2>/dev/null \
@@ -398,6 +445,7 @@ $2"
     fi
     if [[ "$alt" == "$neu" ]]; then print -r -- "$eid  $was unverändert (steht schon so): $(print -r -- $e | jq -r .title)"
     elif [[ $befehl == stand ]]; then print -r -- "$eid  Stand gesetzt: ${${(f)neu}[1]}"
+    elif [[ $befehl == wartet ]]; then print -r -- "$eid  wartet auf $arg: $(print -r -- $e | jq -r .title)"
     else print -r -- "$eid  $was geändert: $([[ $befehl == titel ]] && print -r -- $neu || print -r -- $e | jq -r .title)"; fi
     ;;
   archiv)

@@ -184,3 +184,12 @@ test("Delete All Future Events: ein vor den Serienbeginn verschobenes erstes Vor
   // nichts
   assert.equal(occurrenceBefore(info([10], []), null, at), false);
 });
+
+test("Serie ohne Datum vorher erkennen: nur Wiederholung ohne recurrenceStartDate", () => {
+  const { datelessSeries } = lade();
+  assert.equal(datelessSeries({ recurrenceInfo: {}, recurrenceStartDate: null }), true);
+  assert.equal(datelessSeries({ recurrenceInfo: {} }), true);
+  assert.equal(datelessSeries({ recurrenceInfo: {}, recurrenceStartDate: {} }), false);
+  assert.equal(datelessSeries({ recurrenceInfo: null, recurrenceStartDate: null }), false);
+  assert.equal(datelessSeries(null), false);
+});

@@ -271,7 +271,7 @@ Tagesroutine, Wächtern und Routinen: `docs/testrechner.md` (vor Arbeit auf neon
   Verhalten, mehrere Änderungen mit `;`. Behebt er ein GitHub-Issue, endet er auf „(GitHub #n)“,
   ein Teil-Fix auf „(GitHub #n, teilweise)“.
 - **CSS:** Variablen mit Präfix `--mt-`, Werte für Hell und Dunkel, Akzent über `AccentColor`; Scrollleiste nur beim
-  Scrollen, plastisch wie die Kapseln; ohne Leiste nur, wo der Scrollbereich begrenzt ist (Today Pane, Kalender Tag/Woche,
+  Scrollen, Griff flach und voll in einem Grau (hell Schwarz 42 %, dunkel Weiß 42 %); am Mac bei „Scrollbalken einblenden: Immer“ dauerhaft mit Spur sichtbar; ohne Leiste nur, wo der Scrollbereich begrenzt ist (Today Pane, Kalender Tag/Woche,
   Minikalender, kleine Aufklappfenster) – Maintainer 25.11. und 12.12.2026, Board Luzfk; Maße wie Apple Mail. Knöpfe und Suchfelder als Kapsel, übrige Felder mit
   kleinem Radius und Haarlinie; Suchfelder ohne Hover-Zustand, erst der Fokus zeigt den Fokusring.
 - **Symbolleisten bei Platzmangel:** zuerst das Suchfeld bis auf die Lupe, danach Pillen nie abschneiden, sondern ganz ausblenden mit Chevron-Menü (alle Spaces außer ersetztem Chat; `ENTSCHEIDUNGEN.md`).
@@ -299,7 +299,9 @@ Apple-Vorlagen, Notweg, Archivsuche: `docs/board.md`.
   5. Freies Kontingent = Soll am Fensterende − Verbrauch jetzt, vor jeder Runde neu gemessen, ohne Abzug für Sitzungen von Hand:
      tagsüber Fensterende 20:30; nachts der größere Wert aus Nachtanteil (`docs/alltagsmodus.md`) und Soll um 07:30 − Verbrauch
      (das Skript nennt den Wert). Nach Rot, Vorzug und kritischen Fehlern sieht die Schleife vor jeder Runde alle Gruppen mit
-     allen baubaren Einträgen an. Gruppen mit einem angefangenen Eintrag („In Progress“) gehen vor, danach Gruppen mit
+     allen baubaren Einträgen an. Baubar ist ein Eintrag nicht, solange ihn eine Sitzung von Hand belegt hat oder sein Text
+     einen Commit nennt, der nur auf einem Nebenzweig liegt (Maintainer 25.12.2026, `tests/gruppe-waehlen.zsh`, Liste
+     `~/halo-nacht/nicht-waehlbar.tsv`). Gruppen mit einem angefangenen Eintrag („In Progress“) gehen vor, danach Gruppen mit
      mindestens drei Einträgen. Dann gewinnt die Gruppe mit dem höchsten Gesamtaufwand (Summe der Aufwandszahlen), bei
      Gleichstand die mit mehr Einträgen, dann die im Alphabet erste. In der Gruppe kommen zuerst die angefangenen Einträge,
      dann der höchste Aufwand zuerst (Gleichstand: nach Titel); genommen werden so viele, wie die Runde fasst (Tag 4, Nacht 6)

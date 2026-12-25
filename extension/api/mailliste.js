@@ -1059,8 +1059,8 @@ class EnhancerMailliste {
           }
         }, 0);
       },
-      // Mail aus dem Postausgang gesendet (Thunderbird löscht sie dort erst
-      // nach der Kopie in Gesendet): Karte der Postausgangs-Kopie ersetzen
+      // Mail aus dem Postausgang gesendet (Thunderbird löscht sie dort vor der
+      // Kopie in Gesendet): nur merken, Abgleich bei onStopSending (syncSent)
       msgsDeleted: hdrs => {
         gone([...hdrs]);
         try {
@@ -1090,11 +1090,41 @@ class EnhancerMailliste {
       },
     };
     MailServices.mfn.addListener(listener, MailServices.mfn.msgAdded | MailServices.mfn.msgsDeleted | MailServices.mfn.msgsMoveCopyCompleted);
+    // Senden samt Kopie beendet: jetzt Gesendet abgleichen
+    let sendLater = null;
+    const stopListener = {
+      QueryInterface: ChromeUtils.generateQI(["nsIMsgSendLaterListener"]),
+      onStartSending() {},
+      onMessageStartSending() {},
+      onMessageSendProgress() {},
+      onMessageSendError() {},
+      onStopSending: () => {
+        win.setTimeout(() => {
+          try {
+            conv.syncSent();
+          } catch (e) {
+            log("conversation sent sync error", e);
+          }
+        }, 0);
+      },
+    };
+    try {
+      sendLater = Cc["@mozilla.org/messengercompose/sendlater;1"].getService(Ci.nsIMsgSendLater);
+      sendLater.addListener(stopListener);
+    } catch (e) {
+      sendLater = null;
+      log("conversation send later error", e);
+    }
     let on = true;
     const off = () => {
       if (on) {
         on = false;
         MailServices.mfn.removeListener(listener);
+        try {
+          sendLater?.removeListener(stopListener);
+        } catch (e) {
+          log("conversation send later remove error", e);
+        }
       }
     };
     win.addEventListener("unload", off, { once: true });

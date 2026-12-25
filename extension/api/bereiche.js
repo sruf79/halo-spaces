@@ -391,7 +391,7 @@ const Weather = {
       let geo = null;
       try {
         geo = Cc["@mozilla.org/geolocation;1"].getService(Ci.nsISupports);
-      } catch {}
+      } catch {} // gewollt: ohne Dienst folgt der Ersatz über das Fenster
       geo = geo?.getCurrentPosition ? geo : win?.navigator?.geolocation;
       if (!geo) {
         resolve({ error: "unavailable" });
@@ -748,6 +748,11 @@ const FifthSpace = {
       if (tab.__mcFifth) {
         return tab.__mcFifth === true || tab.__mcFifth === target.url;
       }
+      // (während tm.openTab in open() gilt der neue Tab schon als fünfter Bereich: die Beobachter laufen vor dem Setzen
+      // von __mcFifth, sonst fehlte dem Wechsel der Startpunkt und die Lichtlinie der Glasröhre entfiel beim ersten Öffnen)
+      if (w.__mcFifthOpening && !w.__mcFifthOpening.has(tab)) {
+        return true;
+      }
       try {
         return tab.browser?.currentURI?.host == Services.io.newURI(target.url).host;
       } catch {
@@ -790,9 +795,17 @@ const FifthSpace = {
       return;
     }
     // wie eine App: keine Adressleiste; Links auf andere Seiten öffnen im Standardbrowser
-    const tab = tm.openTab("contentTab", { url: target.url, linkHandler: "single-site", background: false });
+    w.__mcFifthOpening = new Set(tm.tabInfo);
+    let tab;
+    try {
+      tab = tm.openTab("contentTab", { url: target.url, linkHandler: "single-site", background: false });
+    } finally {
+      delete w.__mcFifthOpening;
+    }
     if (tab) {
       tab.__mcFifth = target.url; // (Markierung merkt sich die Adresse)
+      // (openTab schaltete schon um, bevor der Tab als fünfter Bereich galt: Knopf gleich nachziehen)
+      w.__mcFifthSync?.();
     }
   },
   attach(w, restorers) {
@@ -916,7 +929,7 @@ const FifthSpace = {
       if (tab.__mcWebPl) {
         try {
           tab.browser?.removeProgressListener(tab.__mcWebPl);
-        } catch {}
+        } catch {} // gewollt: Tab schon zu
         delete tab.__mcWebPl;
       }
       // volle Adresse und Thunderbirds Tooltip-loses Adressfeld zurück
@@ -1086,9 +1099,18 @@ const FifthSpace = {
         }
       },
       onTabClosing() {},
-      onTabSwitched: () => w.setTimeout(sync, 0),
+      // (beim Wechsel ZUM fünften Bereich „current“ gleich im selben Schritt setzen, nicht erst später: Thunderbird nimmt dem
+      // alten Knopf es sofort weg, sonst war kurz kein Knopf aktiv und die Lichtlinie der Glasröhre entfiel. Beim Wechsel
+      // WEG nimmt erst der Zeitgeber es zurück, da Thunderbird „current“ am neuen Knopf erst nach den Beobachtern setzt)
+      onTabSwitched: () => {
+        if ((target.mode == "addon" || target.mode == "web") && this.isTarget(w, target, tm.currentTabInfo)) {
+          sync();
+        }
+        w.setTimeout(sync, 0);
+      },
     };
     tm.registerTabMonitor(monitor);
+    w.__mcFifthSync = sync;
     // target=_blank gilt als noopener (kein Opener): ein Inhalts-Tab, der entsteht, während der Webseiten-Tab
     // aktiv ist, kommt von dessen Seite
     // (nur Webadressen: Thunderbirds eigene Seiten aus dem Menü, etwa Informationen zur Fehlerbehebung, Importieren,
@@ -1157,6 +1179,7 @@ const FifthSpace = {
       root.removeAttribute("mc-fifth-current");
       d.l10n?.translateElements([chat, item()].filter(Boolean));
       delete w.__mcFifth;
+      delete w.__mcFifthSync;
     });
   },
 };
@@ -1181,7 +1204,7 @@ const UpdateNote = {
     for (const fn of Thanks.listeners) {
       try {
         fn();
-      } catch {}
+      } catch {} // Kandidat fürs Protokoll: ein Zuhörer scheitert still
     }
   },
   mark(w) {

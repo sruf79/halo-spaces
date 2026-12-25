@@ -4277,6 +4277,11 @@ def reading_checks(m, results):
               Services.perms.addFromPrincipal(principal, "install", Services.perms.ALLOW_ACTION);
               try {
                 await toMail();
+                // Thunderbird zeigt die Rückfragen nur im aktiven Fenster: die Prüfung davor („Anhänge: gekürzter Name …“) öffnet und
+                // schließt ein Verfassen-Fenster, auf Linux ohne Fensterverwaltung bleibt das Hauptfenster danach inaktiv (wie fd6eddc5)
+                out.aktivVor = Services.focus.activeWindow == w;
+                if (!out.aktivVor) { w.focus(); await bis(() => Services.focus.activeWindow == w, "Hauptfenster aktiv", 4000); }
+                out.aktivNach = Services.focus.activeWindow == w;
                 w.switchToTabHavingURI(URL, true);
                 const tab = await until(() => tm.tabInfo.find(t => t.browser?.currentURI?.spec == URL && !t.browser.webProgress?.isLoadingDocument), 8000);
                 await ruhig(800);
@@ -5435,7 +5440,7 @@ def reading_checks(m, results):
         soll = {"knopf": True, "karten": ["halo-kh-3", "halo-kh-1"], "grau": True, "eingang": ["halo-kh-1"], "gesendet": ["halo-kh-3"]}
         falsch = {k: res.get(k) for k, v in soll.items() if res.get(k) != v}
         return not falsch, f"falsch: {falsch}; {res}"
-    check("Leseansicht: nach dem Löschen der umrandeten Karte über ihren Knopf trifft Entf nicht die Mail der Liste", conversation_hover_delete_then_key, results)
+    check("Leseansicht: nach dem Löschen der umrandeten Karte über ihren Knopf trifft Entf nicht mehr die Mail der Liste", conversation_hover_delete_then_key, results)
 
     def single_mail_no_frame():
         # Board Qywmk, Ergänzung Designer 13.12.2026 (Maintainer: „bei einzelnen emails ist es gar nicht möglich, da
@@ -7346,6 +7351,11 @@ COMPOSE_CHECK_JS = r"""
   const closeCompose = async cw => { if (!cw || cw.closed) return; cw.gContentChanged = false; if (cw.gMsgCompose) cw.gMsgCompose.bodyModified = false;
     cw.close(); await till(() => cw.closed, 4000); await ruhig(300); };
   // mit Verfassen-Fenster: fn(cw, cd), danach das Fenster immer schließen
+  // Befehl im Verfassen-Fenster erst auslösen, wenn er bereit ist: goDoCommand tut sonst still nichts (der Editor ist
+  // auf langsamen Rechnern nach der festen Wartezeit von compose() evtl. noch nicht fertig, dann öffnete „cmd_image“
+  // keinen Dialog und die Prüfung meldete nur „EdImageProps nicht offen“)
+  const cmdBereit = async (cw, cmd, ms = 10000) => { const ok = await till(() => { try { return cw.document.commandDispatcher.getControllerForCommand(cmd)?.isCommandEnabled(cmd); } catch { return false; } }, ms);
+    if (!ok) throw new Error(cmd + " im Verfassen-Fenster nach " + ms / 1000 + " s nicht bereit"); };
   const withCompose = async (o, fn) => { const cw = await compose(o); try { return await fn(cw, cw.document); } finally { await closeCompose(cw); } };
   const winUrl = (part, ms = 10000) => till(() => [...Services.wm.getEnumerator(null)].find(x => x.location.href.includes(part) && x.document.readyState == "complete"), ms);
   // Rückfrage bei Serien (calendar-occurrence-prompt): seit dem Hinweisfenster wie Apple Kalender eine Kachel im Fenster
@@ -14522,17 +14532,27 @@ def calendar_checks(m, results):
             await api.setSetting("weatherPlace", ""); await ruhig(300);
             await api.setSetting("weather", false); await ruhig(300);
             out.off = { attr: title.dataset.weather || null, tip: title.getAttribute("title"), iconTip: d.getElementById("mcTodayWeather")?.getAttribute("title") ?? null, icon: shown() };
-            // Ortung scheitert: ohne Wunsch (force) nicht von selbst wiederholen, auch nicht nach 30 Minuten
-            Cu.evalInSandbox(`globalThis.__mcLoc = 0; Weather.locate = async () => { __mcLoc++; return { error: "unavailable" }; };`, g);
+            // Ortung scheitert: ohne Wunsch (force) nicht von selbst wiederholen, auch nicht nach 30 Minuten.
+            // Wetter muss dafür an sein (Weather.refresh bricht seit der Begrüßungs-Änderung bei ausgeschaltetem Wetter ab, ohne zu orten);
+            // das Einschalten ortet einmal über die Ersatzfunktion „denied“ von oben, danach beginnt die Zählung neu
+            await api.setSetting("weather", true); await ruhig(300);
+            Cu.evalInSandbox(`globalThis.__mcLoc = 0; globalThis.__mcObs = []; Weather.locate = async () => { __mcLoc++; return { error: "unavailable" }; };
+              if (Weather.observer && !Weather.observer.__mcWrapped) { const o = Weather.observer, alt = o.observe; o.__mcWrapped = true;
+                o.observe = function (s, t, d) { __mcObs.push(d + "@" + __mcLoc); return alt.apply(o, arguments); }; }`, g);
             Services.prefs.clearUserPref("extensions.mailcards.weatherState");
+            const diag = [];
             for (let i = 0; i < 10; i++) {
               const sv = JSON.parse(Services.prefs.getStringPref("extensions.mailcards.weatherState", "{}"));
               if (sv.time) { sv.time -= 31 * 60 * 1000; Services.prefs.setStringPref("extensions.mailcards.weatherState", JSON.stringify(sv)); }
               await Cu.waiveXrays(Cu.evalInSandbox("Weather.refresh()", g));
+              const na = JSON.parse(Services.prefs.getStringPref("extensions.mailcards.weatherState", "{}"));
+              diag.push([Cu.evalInSandbox("__mcLoc", g), na.status, na.for, na.lat ?? null, !!na.time]);
             }
             const locAuto = Cu.evalInSandbox("__mcLoc", g);
             await Cu.waiveXrays(Cu.evalInSandbox("Weather.refresh(true)", g));
             out.locCalls = { auto: locAuto, afterForce: Cu.evalInSandbox("__mcLoc", g) };
+            out.locObs = Cu.evalInSandbox("JSON.stringify(__mcObs)", g); // Beobachter-Aufrufe (Pref@Zähler), Diagnose
+            out.locDiag = diag; // Zähler, Status, Ort, Breite, Zeit je Lauf (nur zur Fehlersuche unter Linux)
             // Thunderbirds Standortdienst (Windows/Linux, Rückfall): antwortet statt ewig zu warten wie navigator.geolocation im Fenster
             Cu.evalInSandbox("Weather.locate = __mcRealLocate;", g);
             const t0 = Date.now();
@@ -15057,7 +15077,7 @@ def calendar_checks(m, results):
           return out;""")
         ok = res.get("acked") == [True, True] and res.get("edit") == [5, 1, 5] and res.get("del") == 5
         return ok, f"{res}"
-    check("Kalender: „… und alle zukünftigen“ teilt die Serie auch, wenn währenddessen ihre Erinnerung kommt", occurrence_following_alarm, results)
+    check("Kalender: „… und alle zukünftigen“ teilt die Serie auch dann, wenn währenddessen ihre Erinnerung kommt", occurrence_following_alarm, results)
 
     def quick_segment():
         # Schnellfenster: gewähltes Segment („Termin“/„Aufgabe“) heller als die Spur – dunkel früher dunkler (#1E1E1E)
@@ -19757,7 +19777,13 @@ def server_checks(m, results):
             return ok, f"{'lokal' if lokal else 'IMAP'}: {res} gesendet: {len(got)}"
 
         def forward_in_conversation():
-            a, b = forward_case(False), forward_case(True)
+            # Die Kopie in IMAP-Gesendet liegt erst ~1,5 s nach dem Löschen aus dem Postausgang da (wie bei einem
+            # langsamen Server): ein Abgleich schon beim Löschen sähe sie nicht, die Karte bliebe stehen
+            servers.imap.append_delay = 1.5
+            try:
+                a, b = forward_case(False), forward_case(True)
+            finally:
+                servers.imap.append_delay = 0.0
             return a[0] and b[0], f"{a[1]} | {b[1]}"
         check("Testkonto: Konversation weiterleiten – nach dem Senden steht die Weiterleitung oben in der offenen Konversation, als Kopie aus Gesendet (IMAP und lokal) statt aus dem Postausgang, auch nach erneutem Öffnen", forward_in_conversation, results)
 
@@ -22313,7 +22339,7 @@ def run_checks(m, version, profile, results):
       const oeffne = async () => {
         welcomeWin()?.close(); await until(() => !welcomeWin(), 3000);
         Cu.evalInSandbox(`enhancer.openHaloWindow(Services.wm.getMostRecentWindow("mail:3pane"), { welcome: true });`, g);
-        const hw = await until(() => { const x = welcomeWin(); return x?.document.documentElement.dataset.page == "0" && x; }, 8000);
+        const hw = await until(() => { const x = welcomeWin(); return x?.document?.documentElement?.dataset.page == "0" && x; }, 8000);
         if (hw) await seite(hw, 0);
         return hw;
       };
@@ -24401,7 +24427,7 @@ def run_checks(m, version, profile, results):
         ok = (res.get("month") == ["Halo Tagwahl", res["want"], "10:00"] and res.get("range") == ["Halo Kapitel 3-4 lesen", res["want"], "15:00"]
               and ev[:3] == ["Halo Zusatz Dr. Huber", ev[3], "10:00"] and td[:3] == ["Halo Todozusatz Dr. Huber", td[3], "10:00"])
         return ok, f"{res}"
-    check("Schnellfenster: Uhrzeit im Titel gilt am angeklickten Tag, „3-4“ ist keine Uhrzeit, Ergänzung im Titel bleibt nach geändertem Datum (Termin und Aufgabe)", quick_picked_day, results)
+    check("Schnellfenster: Uhrzeit im Titel gilt am angeklickten Tag, „3-4“ ist keine Uhrzeit, Ergänzung im Titel bleibt auch nach geändertem Datum (Termin und Aufgabe)", quick_picked_day, results)
 
     def quick_rejected():
         # Der Kalender lehnt einen neuen Termin ab, ohne selbst etwas zu zeigen (wie CalDAV mit Zwischenspeicher bei
@@ -25292,12 +25318,35 @@ def run_checks(m, version, profile, results):
           const f = panel().__mc;
           const shown = [f.startTime, f.endTime].map(i => i.nextElementSibling.textContent);
           const line = f.line1.textContent;
+          const dates = [f.startDate.value, f.endDate.value];
           f.segTask.click(); f.segEvent.click(); f.segTask.click(); await ruhig(200);
           panel().hidePopup(); await bis(() => panel().state == "closed", "zu", 4000);
-          return { line, shown };""")
+          return { line, shown, dates };""")
         added = quick_added(False)
-        same = " – ".join(clock["shown"]) in clock["line"]
-        return not bad and not added and same, f"angelegt {bad} {added}, Uhrzeit {clock}, Klick selbst geschlossen: {real}"
+
+        # „+“ zwischen 22 und 23 Uhr schlägt 23:00–00:00 vor, also über Mitternacht: dann stehen beide Tage in der Zeile
+        # (Datum Zeit – Datum Zeit), sonst ein Tag (Datum Zeit – Zeit); die Prüfung kennt beide Formen
+        def zeile_passt(c):
+            t0, t1 = c["shown"]
+            if c["dates"][0] == c["dates"][1]:
+                return f"{t0} – {t1}" in c["line"]
+            mm = re.fullmatch(r"(\S.*?) " + re.escape(t0) + " – (\\S.*?) " + re.escape(t1), c["line"])
+            return bool(mm) and mm.group(1) != mm.group(2)
+        same = zeile_passt(clock)
+        # fester Fall unabhängig von der Uhrzeit des Laufs: 23:00 bis 00:00 am Folgetag (mit „Delete“ verworfen, nichts angelegt)
+        quick_open("plus")
+        mitternacht = m.js(quick_js + r"""
+          const f = panel().__mc;
+          const set = (i, v) => { i.value = v; i.dispatchEvent(new w.Event("change", { bubbles: true })); };
+          set(f.startDate, "2026-11-12"); set(f.startTime, "23:00"); set(f.endDate, "2026-11-13"); set(f.endTime, "00:00");
+          await ruhig(300);
+          const out = { line: f.line1.textContent, shown: [f.startTime, f.endTime].map(i => i.nextElementSibling.textContent), dates: [f.startDate.value, f.endDate.value] };
+          f.del.click(); await bis(() => panel().state == "closed", "zu", 4000);
+          return out;""")
+        added2 = quick_added(False)
+        same2 = mitternacht["dates"] == ["2026-11-12", "2026-11-13"] and zeile_passt(mitternacht)
+        return (not bad and not added and not added2 and same and same2,
+                f"angelegt {bad} {added} {added2}, Uhrzeit {clock}, über Mitternacht {mitternacht}, Klick selbst geschlossen: {real}")
     check("Schnellfenster ohne Eingabe: Escape, Klick daneben und „+“ legen nichts an, Uhrzeit zu wie aufgeklappt", quick_empty, results)
 
     def quick_entered():
@@ -26365,13 +26414,22 @@ def run_checks(m, version, profile, results):
     def uninstall_keeps_files_when_reinstalled():
         # Entfernen und sofort rückgängig (halo.spaces bleibt installiert): Logo-Speicher, Protokoll und der Ordner mit
         # den Kontaktfoto-Kopien dürfen nach dem zweiten Durchgang (2 s) nicht gelöscht sein; gelöscht wird nur, wenn
-        # halo.spaces dann wirklich entfernt ist
+        # halo.spaces dann wirklich entfernt ist. Das Aufräumen setzt auch Kartenzeilen, Suchliste und Toolbar auf
+        # Thunderbirds Standard: wie in den beiden Prüfungen davor alles sichern und zurückschreiben (sonst blieben
+        # die folgenden Prüfungen bei 3 Kartenzeilen, Suchtreffern ohne Liste und Thunderbirds Toolbar)
         res = m.js('''
           const { ExtensionParent } = ChromeUtils.importESModule("resource://gre/modules/ExtensionParent.sys.mjs");
+          const { getState, storeState } = ChromeUtils.importESModule("resource:///modules/CustomizationState.mjs");
           const g = ExtensionParent.GlobalManager.getExtension("%s").experimentAPIManager.global;
           const P = Services.prefs, B = "extensions.mailcards.";
-          const saved = Object.fromEntries(P.getChildList(B).filter(n => P.prefHasUserValue(n)).map(n => {
-            const t = P.getPrefType(n); return [n, t == P.PREF_INT ? P.getIntPref(n) : t == P.PREF_BOOL ? P.getBoolPref(n) : P.getStringPref(n)]; }));
+          const TB = ["mail.threadpane.cardsview.rowcount", "gloda.show_as_list_by_default", "toolbar.unifiedtoolbar.buttonstyle"];
+          const read = name => { const t = P.getPrefType(name); return !P.prefHasUserValue(name) ? undefined
+            : t == P.PREF_INT ? P.getIntPref(name) : t == P.PREF_BOOL ? P.getBoolPref(name) : P.getStringPref(name); };
+          const write = (name, v) => v === undefined ? P.clearUserPref(name) : typeof v == "number" ? P.setIntPref(name, v)
+            : typeof v == "boolean" ? P.setBoolPref(name, v) : P.setStringPref(name, v);
+          const ours = P.getChildList(B).filter(n => P.prefHasUserValue(n));
+          const saved = Object.fromEntries([...ours, ...TB].map(n => [n, read(n)]));
+          const state = getState();
           const logo = PathUtils.join(PathUtils.profileDir, "mail-cards-logos.json");
           const dir = PathUtils.join(PathUtils.profileDir, "mail-cards-photos");
           const logPath = PathUtils.join(PathUtils.profileDir, "mail-cards-debug.log");
@@ -26385,9 +26443,11 @@ def run_checks(m, version, profile, results):
             await wait(2600);
             out.kept = [await IOUtils.exists(logo), await IOUtils.exists(dir), await IOUtils.exists(logPath)];
           } finally {
-            for (const [n, v] of Object.entries(saved)) {
-              typeof v == "number" ? P.setIntPref(n, v) : typeof v == "boolean" ? P.setBoolPref(n, v) : P.setStringPref(n, v);
-            }
+            for (const [n, v] of Object.entries(saved)) write(n, v);
+            storeState(state);
+            // (wie oben: Thunderbird die Kartenhöhe neu berechnen lassen)
+            const rows = P.getIntPref(TB[0], 3);
+            P.setIntPref(TB[0], rows == 3 ? 2 : 3); await ruhig(300); write(TB[0], saved[TB[0]]); await ruhig(300);
             if (!hadLogo) await IOUtils.remove(logo, { ignoreAbsent: true });
             if (!hadDir) await IOUtils.remove(dir, { recursive: true, ignoreAbsent: true });
           }
@@ -30598,16 +30658,24 @@ def run_checks(m, version, profile, results):
         # (228 px). Beim Wechsel in den Kalender wird sie nicht erneut gesetzt – vorher schrieb der Abgleich bei jedem
         # Bereichswechsel und in den ersten 30 s jede Sekunde dieselbe Breite und stieß jedes Mal dreimal das Nachmessen
         # der Toolbar an (ruhig() wartete deshalb oft bis zur Höchstzeit)
+        # (die gemeinsame Breite setzt die Prüfung selbst auf 206 px: sonst hing sie am Startwert im frischen Profil – leer
+        # (Ersatzwert 206) oder 240 –, und bei leerem Wert verglich sie „206px“ mit „0px“ und war rot; danach der alte Wert zurück)
         res = m.js(r"""
-          await toCalendar(); await toMail();
-          const el = d.getElementById("calSidebar"); const writes = [];
-          const mo = new w.MutationObserver(rs => { for (const r of rs) writes.push(r.attributeName); });
-          mo.observe(el, { attributes: true, attributeFilter: ["width", "style"] });
-          await toCalendar(); await wait(1200); mo.disconnect();  // (fest: über den verzögerten Abgleich nach 400 ms hinaus)
-          return { writes, style: el.style.getPropertyValue("width"), breit: Math.round(el.getBoundingClientRect().width),
-            pref: Services.prefs.getIntPref("extensions.mailcards.sidebarWidth", 0) };""")
-        m.js("await toMail(); return 1;")
-        ok = not res["writes"] and res["style"] == f"{res['pref']}px"
+          const WP = "extensions.mailcards.sidebarWidth", gesetzt = Services.prefs.prefHasUserValue(WP), alt = Services.prefs.getIntPref(WP, 0);
+          try {
+            Services.prefs.setIntPref(WP, 206);
+            await toCalendar(); await toMail(); await ruhig(500);
+            const el = d.getElementById("calSidebar"); const writes = [];
+            const mo = new w.MutationObserver(rs => { for (const r of rs) writes.push(r.attributeName); });
+            mo.observe(el, { attributes: true, attributeFilter: ["width", "style"] });
+            await toCalendar(); await wait(1200); mo.disconnect();  // (fest: über den verzögerten Abgleich nach 400 ms hinaus)
+            return { writes, style: el.style.getPropertyValue("width"), breit: Math.round(el.getBoundingClientRect().width),
+              pref: Services.prefs.getIntPref(WP, 0) };
+          } finally {
+            if (gesetzt) Services.prefs.setIntPref(WP, alt); else Services.prefs.clearUserPref(WP);
+            await toMail();
+          }""")
+        ok = not res["writes"] and res["pref"] == 206 and res["style"] == "206px" and res["breit"] > 206
         return ok, f"{res}"
     check("Kalender: Seitenleiste mit Mindestbreite bekommt die gemeinsame Breite nicht bei jedem Wechsel erneut (kein ständiges Nachmessen der Toolbar)", cal_width_no_reapply, results)
 
@@ -33985,7 +34053,16 @@ Neu
 
     def card_separators():
         # Kartenansicht: keine Kontur unter jeder Karte (Innenschatten folgte der Rundung), gerade Haarlinie zwischen
-        # zwei Karten, bei „Gruppiert nach Sortierung“ nicht doppelt mit Thunderbirds eigener Linie (GitHub #55)
+        # zwei Karten, bei „Gruppiert nach Sortierung“ nicht doppelt mit Thunderbirds eigener Linie (GitHub #55).
+        # Sauberer Ausgangszustand: Zeiger zuerst über die Leseansicht. Eine frühere Prüfung ließ den Zeiger von
+        # WebDriver über der ersten Karte stehen (Mac, Lauf 51706050636: Karte 1 :hover), neben einer Karte unter der
+        # Maus fehlt die Linie gewollt; keine Lockerung, die Prüfung verlangt zusätzlich, dass keine Karte unter dem Zeiger liegt
+        ziel = m.js(MAILLIST_JS + r"""
+          w.resizeTo(1500, 900); await showFolder(); await asCards(); await ruhig(600);
+          const mp = ad.getElementById("messagePane")?.getBoundingClientRect(), b = tm.currentTabInfo.chromeBrowser.getBoundingClientRect();
+          return mp?.width && mp.height ? [Math.round(b.left + mp.left + mp.width / 2), Math.round(b.top + mp.top + mp.height / 2)] : null;""")
+        if ziel:
+            m.pointer([{"type": "pointerMove", "x": ziel[0], "y": ziel[1], "origin": "viewport", "duration": 0}])
         res = m.js(MAILLIST_JS + r''' w.resizeTo(1500, 900); await showFolder(); await asCards();
           const out = {};
           for (const mode of ["flat", "grouped"]) {
@@ -33994,13 +34071,13 @@ Neu
             a3.threadTree.selectedIndex = -1; await ruhig(400);
             const cs2 = cards().slice(0, 3);
             out[mode] = cs2.map(r => { const c = r.querySelector(".card-container"), cr = c.getBoundingClientRect(), b = cs(c, "::before"), af = cs(c, "::after");
-              return { shadow: cs(c).boxShadow, after: af.content == "none" || af.display == "none",
+              return { hover: r.matches(":hover"), shadow: cs(c).boxShadow, after: af.content == "none" || af.display == "none",
                        line: b.content == "none" ? null : { h: parseFloat(b.height), left: Math.round(parseFloat(b.insetInlineStart ?? b.left)), w: Math.round(parseFloat(b.width)), cw: Math.round(cr.width), bg: b.backgroundColor } }; });
           }
           a3.gViewWrapper.showGroupedBySort = false; await ruhig(500);
           return out;''')
         def good(rows):
-            return (len(rows) >= 2 and all(r["shadow"] == "none" and r["after"] for r in rows) and rows[0]["line"] is None
+            return (len(rows) >= 2 and all(r["shadow"] == "none" and r["after"] and not r["hover"] for r in rows) and rows[0]["line"] is None
                     and all(r["line"] and 0 < r["line"]["h"] <= 1 and r["line"]["left"] >= 6 and r["line"]["w"] < r["line"]["cw"] for r in rows[1:]))
         return good(res.get("flat", [])) and good(res.get("grouped", [])), f"{res}"
     check("Mailliste: Karten ohne Kontur, gerade Haarlinie zwischen den Karten, bei Gruppen nicht doppelt (GitHub #55)", card_separators, results)
@@ -39847,6 +39924,7 @@ Neu
           tm.closeTab(tm.currentTabInfo); await ruhig(500);
           out.compose = await withCompose({}, async (cw, cd) => {
             const r = { identity: H(cd.getElementById("msgIdentity")) };
+            await cmdBereit(cw, "cmd_image");
             r.image = await dialog(() => cw.goDoCommand("cmd_image"), "EdImageProps", async (dw, dd) => { await ruhig(400);
               return { src: H(dd.getElementById("srcInput")), units: H(dd.getElementById("widthUnitsMenulist")) ?? "verborgen", srcLabel: T(dd.getElementById("srcLabel")),
                        alt: T(dd.getElementById("altTextRadio")), altInput: H(dd.getElementById("altTextInput")), href: T(dd.getElementById("hrefLabel")) }; });
@@ -43868,12 +43946,13 @@ Neu
                 } catch (e) { return { error: String(e?.message || e), ms: Date.now() - t }; }
               };
               try {
-                // Name zeigt auf eine private Adresse (127.0.0.1): Abbruch, sobald die Gegenstelle bekannt ist
-                const priv = await run("/ziel");
-                // lokaler Testserver auf 127.0.0.1 mit Zufallsport: Port- und Adressprüfung nur für die folgenden Läufe umgehen
+                // lokaler Testserver mit Zufallsport: die Portprüfung wird für alle Läufe umgangen, sonst käme schon vorher „blocked url“
                 Cu.evalInSandbox(`globalThis.__mcOrigPub = isPublicHttps; globalThis.__mcOrigPriv = isPrivateAddress;
-                  isPublicHttps = u => __mcOrigPub(String(u).replace(":${PORT}", ""));
-                  isPrivateAddress = a => (a == "127.0.0.1" || a == "::1") ? false : __mcOrigPriv(a);`, g);
+                  isPublicHttps = u => __mcOrigPub(String(u).replace(":${PORT}", ""));`, g);
+                // Name zeigt auf eine private Adresse (127.0.0.1): Abbruch, sobald die Gegenstelle bekannt ist (Adressprüfung scharf)
+                const priv = await run("/ziel");
+                // Adressprüfung nur für die folgenden Läufe umgehen
+                Cu.evalInSandbox(`isPrivateAddress = a => (a == "127.0.0.1" || a == "::1") ? false : __mcOrigPriv(a);`, g);
                 return { priv, redirect: await run("/umleitung"), follow: await run("/weiter"), auth: await run("/anmelden"),
                          endless: await run("/endlos", { max: 512 * 1024 }), head: await run("/endlos", { max: 200000, truncate: true }),
                          stall: await run("/stumm"),
@@ -44684,15 +44763,19 @@ Neu
           // Zeiten im Fenster selbst messen (Linux-CI: zwischen zwei Marionette-Befehlen vergehen dort oft über
           // 200 ms, von außen gemessen war die Verzögerung dann schon abgelaufen – Läufe 44491376934, 44958579983
           // „dwell: in“, 44488339409 „brush: on“): Ankunft im Auslösestreifen und erstes Einblenden danach
-          w.__mcRandAn = 0; w.__mcRandAuf = 0; w.__mcRandFn = () => { w.__mcRandAn = w.performance.now(); };
+          w.__mcRandAn = 0; w.__mcRandAuf = 0; w.__mcRandAb = 0; w.__mcRandFn = () => { w.__mcRandAn = w.performance.now(); };
           d.getElementById("mcSideHot").addEventListener("mouseenter", w.__mcRandFn);
+          // Verlassen des Streifens nach der Ankunft (wie die App, die dabei den Zeitgeber abbricht): so lange stand der
+          // Zeiger wirklich am Rand
+          w.__mcRandAbFn = () => { if (w.__mcRandAn && !w.__mcRandAb) { w.__mcRandAb = w.performance.now(); } };
+          d.getElementById("mcSideHot").addEventListener("mouseleave", w.__mcRandAbFn);
           const lauf = () => { if (!w.__mcRandFn) { return; }
             if (w.__mcRandAn && !w.__mcRandAuf && w.__mcSideFloatState?.() != "off") { w.__mcRandAuf = w.performance.now(); }
             w.requestAnimationFrame(lauf); };
           w.requestAnimationFrame(lauf); return 1;""")
         zeit = {}
         def rand_neu():
-            m.js("w.__mcRandAn = 0; w.__mcRandAuf = 0; return 1;")
+            m.js("w.__mcRandAn = 0; w.__mcRandAuf = 0; w.__mcRandAb = 0; return 1;")
         try:
             out["mid"] = [mitte()]
             to(8)
@@ -44715,13 +44798,28 @@ Neu
             out["dwell_off"] = weg()
             # kurz anstoßen: hin und zurück in einer Folge (30 ms am Rand, unter der Verweilzeit von 100 ms), damit keine Befehlspause dazwischen liegt;
             # die Leiste darf dabei auch nicht kurz erscheinen
+            # Gemessen wird im Fenster, wie lange der Zeiger wirklich am Rand stand (Ankunft im Streifen bis zu seinem
+            # Verlassen): stockt der Rechner, steht er dort trotz 30 ms Pause 100 ms und länger (Windows-VM
+            # 25.12.2026: „erschienen True“), dann war es kein kurzes Anstoßen und das Einblenden richtig. Ein solcher
+            # Versuch zählt nicht und wird wiederholt (höchstens dreimal); kommt kein kurzer zustande, ist die Prüfung rot
             out["mid"].append(mitte())
-            rand_neu()
-            act([{"type": "pointerMove", "x": 3, "y": 420, "origin": "viewport", "duration": 30}, {"type": "pause", "duration": 30},
-                 {"type": "pointerMove", "x": 400, "y": 420, "origin": "viewport", "duration": 30}])
-            brush = m.js("await wait(700); return [w.__mcSideFloatState?.(), w.__mcRandAn > 0, w.__mcRandAuf > 0];")
-            zeit["brush"] = brush[1:]
-            out["brush"] = brush[0] if brush[1] and not brush[2] else f"{brush[0]} (Streifen erreicht {brush[1]}, erschienen {brush[2]})"
+            zeit["brush"] = []
+            for versuch in range(3):
+                if versuch:
+                    weg()
+                    mitte()
+                rand_neu()
+                act([{"type": "pointerMove", "x": 3, "y": 420, "origin": "viewport", "duration": 30}, {"type": "pause", "duration": 30},
+                     {"type": "pointerMove", "x": 400, "y": 420, "origin": "viewport", "duration": 30}])
+                brush = m.js("""await wait(700); return [w.__mcSideFloatState?.(), w.__mcRandAn > 0, w.__mcRandAuf > 0,
+                  w.__mcRandAn && w.__mcRandAb ? Math.round(w.__mcRandAb - w.__mcRandAn) : -1];""")
+                zeit["brush"].append(brush[1:])
+                if 0 <= brush[3] < 100:
+                    break
+            if not 0 <= brush[3] < 100:
+                out["brush"] = f"kein kurzes Anstoßen erzeugt (am Rand {[z[2] for z in zeit['brush']]} ms)"
+            else:
+                out["brush"] = brush[0] if brush[1] and not brush[2] else f"{brush[0]} (Streifen erreicht {brush[1]}, erschienen {brush[2]}, am Rand {brush[3]} ms)"
             to(600, 1)
             out["top"] = leave(600, -1, "off")
             out["mid"].append(mitte())
@@ -44733,6 +44831,7 @@ Neu
             weg()
             m.js("""w.removeEventListener("mouseover", w.__mcSpurFn, true); delete w.__mcSpurFn; delete w.__mcSpurZiel;
               d.getElementById("mcSideHot")?.removeEventListener("mouseenter", w.__mcRandFn); delete w.__mcRandFn; delete w.__mcRandAn; delete w.__mcRandAuf;
+              d.getElementById("mcSideHot")?.removeEventListener("mouseleave", w.__mcRandAbFn); delete w.__mcRandAbFn; delete w.__mcRandAb;
               await toMail(); await ruhig(300); if (w.gSpacesToolbar.isHidden) { d.getElementById("spacesPinnedButton").click();
               await bis(() => !w.gSpacesToolbar.isHidden && !w.__mcSpacesAnimating && !tm.currentAbout3Pane.__mcAnimating, "Seitenleiste wieder da", 3000); }
               const a3 = tm.currentAbout3Pane; if (w.__mcVorOrdner && a3.gFolder?.URI != w.__mcVorOrdner) { a3.displayFolder(w.__mcVorOrdner); }
@@ -45540,7 +45639,9 @@ Neu
             for x, ps in r["grund"]:
                 a = 0.5 + 0.5 * math.cos(math.pi * min(x, 240) / 240)
                 soll = [a * s + (1 - a) * g for s, g in zip(r["spalte"], r["seite"])]
-                if all(max(abs(u - v) for u, v in zip(p, soll)) > 3 for p in (ps[:1] if x < 89 else ps)):
+                # (hell fällt der leise Schatten der Röhre, T6, bis rund 12 px neben die Röhre: dort darf der Grund bis 8 dunkler sein)
+                tief = 8 if (not r["dark"] and 10 <= x <= 80) else 3
+                if all(max(max(u - v, v - u - (tief - 3)) for u, v in zip(p, soll)) > 3 for p in (ps[:1] if x < 89 else ps)):
                     bad.append(f"{k}: Grund bei {x} px {ps} statt {[round(v) for v in soll]}"); break
             ref = out.get(f"aus-{tile}")
             if k == tile and ref:
@@ -46182,6 +46283,67 @@ Neu
     check("Seitenleiste: Lichtlinie der Glasröhre deckt sich um einen stehenden Kreis mit dem ruhenden Ring (kein Punkt unten am Ring)",
           sidebar_roehre_lauf_ringende, results)
 
+    def sidebar_roehre_lauf_webseite():
+        # Glasröhre, Lauf zum fünften Bereich Webseite: Thunderbird nimmt dem alten Knopf „current“ sofort weg, halo.spaces
+        # setzte es am fünften Knopf erst einen Moment später; dazwischen war kein Knopf aktiv, der Lauf entfiel und der
+        # Kreis stand sofort am Ziel. Jetzt läuft er beim ersten Öffnen und bei schon offener Webseite, von der Webseite
+        # zurück nach Mail und zu Settings (Erweiterung als fünfter Bereich teilt den Weg, im leeren Profil keine da)
+        import http.server
+        import threading
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                self.send_response(200)
+                self.send_header("Content-Type", "text/html; charset=utf-8")
+                self.end_headers()
+                self.wfile.write(b'<!doctype html><meta charset="utf-8"><title>Halo Lauf</title><h1>Halo Lauf</h1>')
+
+            def log_message(self, *a):
+                pass
+        web = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        threading.Thread(target=web.serve_forever, daemon=True).start()
+        P = "extensions.mailcards.fifthSpace"
+        try:
+            res = m.js(roehre_ein_js + r"""
+              await groesse(1300, 800, 800); await ruhig(300);
+              const rest = 8000 - w.performance.now(); if (rest > 0) await wait(rest);
+              const L = () => w.__mcRoehreLauf?.();
+              const bild = () => new Promise(r => w.requestAnimationFrame(() => w.requestAnimationFrame(r)));
+              const fertig = async () => { w.__mcRoehreLaufHalt = undefined; await bis(() => !L(), "Lauf fertig", 3000).catch(() => {}); await ruhig(300); };
+              const o = {};
+              try {
+                Services.prefs.setStringPref("extensions.mailcards.fifthSpaceUrl", "http://127.0.0.1:%d/");
+                Services.prefs.setStringPref("%s", "web"); await ruhig(500);
+                // Mail → Webseite, erstes Öffnen
+                // Beobachter, der beim Umschalten fragt, ob der neue Tab schon als fünfter Bereich gilt (die Reihenfolge der
+                // Beobachter ist je nach Start verschieden: halo.spaces kann vor Thunderbirds eigenem Beobachter dran sein)
+                o.imWechsel = null;
+                const sonde = { monitorName: "mcSondeFuenfter", onTabTitleChanged() {}, onTabOpened() {}, onTabPersist() {}, onTabRestored() {}, onTabClosing() {},
+                  onTabSwitched() { if (tm.currentTabInfo?.mode?.name == "contentTab" && o.imWechsel === null) o.imWechsel = !!w.__mcFifthOpening?.size; } };
+                tm.registerTabMonitor(sonde);
+                w.__mcRoehreLaufHalt = 0.3; d.getElementById("chatButton").click();
+                await bis(() => tm.currentTabInfo.mode.name == "contentTab" && tm.currentTabInfo.browser?.currentURI?.spec.includes("127.0.0.1"), "Webseiten-Tab", 8000);
+                tm.unregisterTabMonitor(sonde);
+                await bild(); await bild(); o.erstes = !!L(); await fertig();
+                // Webseite → Mail, Webseite → Settings
+                w.__mcRoehreLaufHalt = 0.3; d.getElementById("mailButton").click(); await bild(); await bild(); o.zuMail = !!L(); await fertig();
+                // Mail → Webseite bei schon offener Webseite
+                w.__mcRoehreLaufHalt = 0.3; d.getElementById("chatButton").click(); await bild(); await bild(); o.offen = !!L(); await fertig();
+                w.__mcRoehreLaufHalt = 0.3; d.getElementById("settingsButton").click(); await bild(); await bild(); o.zuSettings = !!L(); await fertig();
+              } finally {
+                w.__mcRoehreLaufHalt = undefined;
+                for (const t of [...tm.tabInfo].slice(1)) tm.closeTab(t);
+                for (const p of ["%s", "extensions.mailcards.fifthSpaceUrl"]) Services.prefs.clearUserPref(p);
+                await toMail(); await ruhig(300);
+              }
+              return o;""" % (web.server_port, P, P))
+        finally:
+            web.shutdown()
+        ok = all(res.get(k) is True for k in ("erstes", "zuMail", "offen", "zuSettings", "imWechsel"))
+        return ok, f"Lauf startet (erstes Öffnen, zu Mail, bei offener Webseite, zu Settings): {res}"
+    check("Seitenleiste: Lichtlinie der Glasröhre läuft auch zum fünften Bereich Webseite (erstes Öffnen und offene Webseite) und von ihm weg",
+          sidebar_roehre_lauf_webseite, results)
+
     def sidebar_roehre_haarlinie():
         # Haarlinie der Glasröhre (Board …UV9Yc, designer 24.12.2026): auf Bildschirmen mit einfacher Auflösung (unter 1,5
         # Bildpunkte je Pixel) mit halber Deckung (hell 0,18 statt 0,34, dunkel #111112 mit halber Deckung), auf Retina wie
@@ -46195,11 +46357,39 @@ Neu
           } finally { if (alt == null) Services.prefs.clearUserPref(P); else Services.prefs.setStringPref(P, alt); await ruhig(800); }
           return o;""")
         dark = (res.get("1.0") or {}).get("dark")
-        soll = {"1.0": "rgba(17, 17, 18, 0.5)" if dark else "rgba(38, 38, 44, 0.18)", "2.0": "rgb(17, 17, 18)" if dark else "rgba(38, 38, 44, 0.34)"}
+        soll = {"1.0": "rgba(17, 17, 18, 0.5)" if dark else "rgba(52, 56, 70, 0.08)", "2.0": "rgb(17, 17, 18)" if dark else "rgba(52, 56, 70, 0.15)"}
         ok = all((res.get(k) or {}).get("rand") == v for k, v in soll.items())
         return ok, f"soll {soll}, ist {res}"
     check("Seitenleiste: Haarlinie der Glasröhre auf Bildschirmen mit einfacher Auflösung mit halber Deckung, auf Retina wie gezeichnet",
           sidebar_roehre_haarlinie, results)
+
+    def sidebar_roehre_hell_t6():
+        # Helle Glasröhre T6 (Board …U9lHY, designer 25.12.2026): hell gewölbtes Glas im Verlauf (Rand #C6C8CF, Mitte #EEEFF2), Haarlinie
+        # rgba(52,56,70,.15) an den Enden oben 80 % / unten 90 % und nach 40 px voll, leiser Schatten außen, Lichteinfall 70 % / 24 %,
+        # KEINE Lichtkante innen (sonst Doppellinie mit der Haarlinie); dunkel unverändert: Glas #272729 bis #303032, Lichtkante innen
+        # 0,75 px Weiß 46 % / 30 %, Haarlinie 40 % an den Enden nach 54 px, kein Schatten. Eingeblendet und schwebend gleich.
+        res = m.js(roehre_ein_js + r"""
+          const lies = () => { const box = d.querySelector("#spacesToolbar > .mc-roehre"), cs = getComputedStyle(box);
+            const kante = getComputedStyle(box, "::before").boxShadow, haar = getComputedStyle(box, "::after");
+            const alphas = [...kante.matchAll(/rgba?\(([^)]*)\)/g)].map(x => { const v = x[1].split(",").map(Number); return v.length > 3 ? v[3] : 1; });
+            return { dark: w.matchMedia("(prefers-color-scheme: dark)").matches, float: d.getElementById("spacesToolbar").hasAttribute("mc-float"),
+              glas: cs.backgroundImage, schatten: cs.boxShadow, kante, kanteSichtbar: alphas.some(a => a > 0), maske: haar.maskImage || haar.webkitMaskImage,
+              oben: cs.getPropertyValue("--mt-r-oben").trim(), unten: cs.getPropertyValue("--mt-r-unten").trim() }; };
+          const o = { ein: lies() };
+          return o;""")
+        r = res.get("ein") or {}
+        if r.get("dark"):
+            ok = (r.get("kanteSichtbar") and "rgba(255, 255, 255, 0.46)" in r.get("kante", "") and r.get("schatten") == "none"
+                  and "rgb(39, 39, 41)" in r.get("glas", "") and "rgb(48, 48, 50)" in r.get("glas", "")
+                  and "54px" in r.get("maske", "") and r.get("oben") == "0.105")
+        else:
+            ok = (not r.get("kanteSichtbar") and "rgb(198, 200, 207)" in r.get("glas", "") and "rgb(238, 239, 242)" in r.get("glas", "")
+                  and "rgba(30, 34, 48, 0.07) 0px 1px 1.5px 0px" in r.get("schatten", "") and "rgba(30, 34, 48, 0.07) 0px 5px 12px 0px" in r.get("schatten", "")
+                  and "0.8" in r.get("maske", "") and "0.9" in r.get("maske", "") and "40px" in r.get("maske", "")
+                  and r.get("oben") == "0.7" and r.get("unten") == "0.24")
+        return ok, f"{res}"
+    check("Seitenleiste: helle Glasröhre mit gewölbtem Glas (Verlauf), leisem Schatten, Haarlinie an den Enden schwächer und ohne Lichtkante innen, dunkel unverändert mit Lichtkante",
+          sidebar_roehre_hell_t6, results)
 
     def sidebar_drag_button():
         # Seitenleiste durch Ziehen der Trennlinie nach links eingeklappt: der Seitenleisten-Knopf steht wie nach dem

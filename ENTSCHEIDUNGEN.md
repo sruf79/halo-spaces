@@ -653,3 +653,8 @@ Herkunft: Maintainer 14.12.2026 ca. 11:2x, über den director, Doku-Prüfung 14.
 ## 25.12.2026: Leiste über der Webseite (U9sTY)
 
 - **QzPNU zurückgenommen, U9sTY: Leiste über der Webseite immer Grund der Seitenleiste** (designer 25.12.2026, Baupläne 15 Punkt 13): „Leiste über der Webseite hat immer den Grund der Seitenleiste, nie die Randfarbe der Seite.“
+
+## 25.12.2026: Nicht baubare Einträge aus der Wahl halten
+
+- **Wortlaut** (Maintainer 25.12.2026, direkt in neon): „Ausnahme zur Betriebs-Pause, Opus: Baue nach ~/halo-director/2026-12-25-fable-nicht-baubar.md Abschnitt 5 die Teile A bis D (Baubar-Prüfung vor der Wahl, Rückgabe wirkt am Board, nach leerer Runde sofort weiter), nur Syntaxprüfung und die vorhandenen Tests, dann Kopien erneuern und die Schleife zwischen zwei Runden neu starten. Trag in AGENTS.md Auswahlregel Punkt 5 ein: Baubar ist ein Eintrag nicht, solange ihn eine Sitzung von Hand belegt hat oder sein Text einen Commit nennt, der nur auf einem Nebenzweig liegt“
+- **Umsetzung** (Unteragent von neon, 25.12.2026): `tests/board.sh` (Spalte „wer“ in in-arbeit.tsv, Warnung bei fremder Belegung, Befehl `wartet`), `tests/gruppe-waehlen.zsh` (Fragen A und B, `~/halo-nacht/nicht-waehlbar.tsv`), `tests/lauf.sh` und `tests/lauf-auftrag.md` (Rückgabe-Wörter „gebaut“ und „wartet“, nach leerer Bau-Runde sofort weiter, nach drei leeren Runden Takt und INFO an den director, INFO für Einträge über 3 Tage in der Liste); Satz in `AGENTS.md` Auswahlregel Punkt 5.

@@ -1841,7 +1841,7 @@ function restoreFieldColons() {
         }
       }
       delete doc.__mcFieldColons;
-    } catch {}
+    } catch {} // gewollt: Fenster schon zu
   }
   colonDocs.clear();
 }
@@ -1957,7 +1957,7 @@ function restoreAddonMenuOrder() {
         delete C._template;
         delete C.__mcOrder;
       }
-    } catch {}
+    } catch {} // gewollt: Fenster schon zu
   }
   addonMenuDocs.clear();
 }
@@ -6986,6 +6986,12 @@ function swapRepeatRule(it, type, make, Info) {
   it.recurrenceInfo = info;
 }
 
+// Aufgabe mit Wiederholung, aber ohne Start und Fälligkeit (recurrenceStartDate fehlt):
+// Thunderbirds getNextOccurrence bricht dann ab, also gar nicht erst aufrufen
+function datelessSeries(item) {
+  return !!(item && item.recurrenceInfo && !item.recurrenceStartDate);
+}
+
 // Änderungen an derselben Aufgabe nacheinander speichern: Bis ein langsamer Server
 // geantwortet hat, zeigt die Liste noch den alten Stand; eine zweite Änderung auf dieser
 // Grundlage nähme die erste zurück (oder löste eine falsche Konfliktfrage aus). Je Aufgabe
@@ -7139,6 +7145,10 @@ function hookTaskSeriesGuard(win, restorers) {
   }
   const orig = proto.getOccurrences;
   proto.getOccurrences = function (item) {
+    if (datelessSeries(item)) {
+      // Abbruch vorab vermeiden (kein Fehler in Protokoll und Konsole), Ergebnis wie beim Auffangen
+      return this.mFilterProperties ? this.filterItems([item]) : null;
+    }
     try {
       return orig.call(this, item);
     } catch (e) {
@@ -8214,7 +8224,7 @@ function hookTaskInfo(win, restorers, solo = null) {
       let on = false;
       try {
         on = ndoc?.designMode == "on" && ndoc.queryCommandState(b.dataset.cmd);
-      } catch {}
+      } catch {} // gewollt: Zustand unbekannt, Knopf bleibt aus
       b.setAttribute("aria-pressed", on ? "true" : "false");
     }
   }
@@ -8254,7 +8264,7 @@ function hookTaskInfo(win, restorers, solo = null) {
     ndoc.designMode = "on";
     try {
       ndoc.execCommand("styleWithCSS", false, false);
-    } catch {}
+    } catch {} // gewollt: nur eine Vorgabe des Editors
     noteBar.hidden = false;
     ndoc.addEventListener("selectionchange", noteState);
     noteState();
@@ -8681,7 +8691,7 @@ async function createTaskDirect(win, calendar, dueDate, summary, todo, initialDa
   let added = item;
   try {
     added = (await target.getItem(item.id)) || item;
-  } catch {}
+  } catch {} // Kandidat fürs Protokoll: es geht mit dem eigenen Stand weiter
   // Titel erst zum Eintippen öffnen, wenn die Ansicht die Aufgabe zeigt
   const editTitle = async (w, ready) => {
     for (let i = 0; i < 40 && !ready(); i++) {
@@ -8861,7 +8871,7 @@ async function openTaskWindow(main, item) {
             if (event.isTrusted && frame.contentDocument.designMode != "on") {
               try {
                 openTaskLink(a.getAttribute("href"));
-              } catch {}
+              } catch {} // Kandidat fürs Protokoll: Klick ohne Wirkung, der Nutzer merkt es
             }
           });
         }
@@ -12391,6 +12401,17 @@ class CardEnhancer {
             const root = doc.documentElement;
             root.setAttribute("mc-footer-wait", "");
             doc.defaultView.setTimeout(() => root.removeAttribute("mc-footer-wait"), 8000);
+            // eigene Kategorien und Gruppen (halo.spaces, Konten, Hinweis unter „Chat & More“) nach dem Aufbau der
+            // Seite noch einmal einhängen: der Abgleich beim Tabwechsel läuft nur bis 1,5 s danach – baute Thunderbird
+            // die Seite langsamer auf (gemessen auf der Windows-VM), fehlten sie, bis man den Tab wechselte
+            const pw = doc.defaultView;
+            pw.addEventListener("load", () => {
+              try {
+                pw.browsingContext?.topChromeWindow?.__mcStyleContentPages?.();
+              } catch (e) {
+                log("preferences load error", e);
+              }
+            }, { once: true });
           }
           dialogEdgeReset(doc.defaultView, url);
           // Unterdialoge der Einstellungen (Schriften, Passwörter, Cookies, …):
@@ -12407,7 +12428,7 @@ class CardEnhancer {
             if (url.startsWith("about:preferences") && doc.defaultView) {
               doc.defaultView.windowUtils.loadSheetUsingURIString("data:text/css,.dialogBox%20resizer%7Bopacity:0%20!important%7D", doc.defaultView.windowUtils.AGENT_SHEET);
             }
-          } catch {}
+          } catch {} // Kandidat fürs Protokoll: betrifft nur das Aussehen
           // Termin-Details: Fenster so groß, dass alles sichtbar ist
           if (url.startsWith("chrome://calendar/content/calendar-summary-dialog.xhtml") && doc.defaultView) {
             const dlg = doc.defaultView;
@@ -12518,7 +12539,7 @@ class CardEnhancer {
             iw.addEventListener("load", () => {
               try {
                 iw.browsingContext?.topChromeWindow?.__mcMarkImportTab?.();
-              } catch {}
+              } catch {} // gewollt: Hauptfenster nicht da
               try {
                 PstImport.hookWizard(iw);
               } catch (e) {
@@ -15621,6 +15642,9 @@ class CardEnhancer {
         }
       }
     };
+    // (für den Ladeabschluss der Einstellungen im docObserver)
+    w.__mcStyleContentPages = styleContentPages;
+    this.restorers.push(() => delete w.__mcStyleContentPages);
 
     // Seitenleisten der übrigen Bereiche ein-/ausblenden wie die Ordnerliste
     // (gleiche Animation wie in der Mail). Bereiche-Leiste und linke Leiste
@@ -16744,7 +16768,15 @@ class CardEnhancer {
         if (cur?.target.mail) {
           const text = event.type == "search" ? event.detail ?? event.target.value : event.detail;
           w.clearTimeout(w.__mcMailSearchTimer);
-          const run = () => this.mailSearch(w, text || "");
+          // Mail-Ansicht, in der getippt wurde: wechselt der Tab, bevor die verzögerte Suche fällig ist, sucht sie nicht
+          // in der neuen Ansicht (sonst übernahm diese die Suche und beendete die im Tab, in dem gesucht wurde)
+          const tabmail = w.document.getElementById("tabmail");
+          const a3 = tabmail?.currentAbout3Pane;
+          const run = () => {
+            if (tabmail?.currentAbout3Pane == a3) {
+              this.mailSearch(w, text || "");
+            }
+          };
           // ↩: Begriff für die Vorschläge merken (frühere Suchen)
           if (event.type == "search" && text) {
             this.rememberSearch(text);

@@ -100,6 +100,11 @@ Klons) und den Gruppenzweig pruef/gruppe-<datum>-<n>, abgezweigt von origin/main
 Ergebnisdatei, je Eintrag der Gruppe genau eine Zeile:
     erledigt <Item-ID> <Hash>       Commit auf dem Gruppenzweig, Prüfungen lokal grün
     zurück <Item-ID> <Grund>        nicht gebaut (Grund in wenigen Worten: Rückfrage, vorschau, rot, Zeit, …)
+  Zwei feste Wörter als Grund wirken am Board (das Skript wertet sie aus, Fable 25.12.2026, Maintainer 25.12.2026):
+    zurück <Item-ID> gebaut <Hash> [<Hash> …]   schon gebaut und auf origin/main (Hashes der Commits auf main); das
+                                    Skript prüft jeden Hash, schreibt „committet, auf main als <Hash>“ und setzt „Wartet auf Prüfung“
+    zurück <Item-ID> wartet <worauf>   nichts zu bauen, bis etwas anderes da ist (Baustein, Nebenzweig, nur Bilder oder Messung
+                                    offen); das Skript hängt „ · wartet auf <worauf>“ an die Aufwandszeile, die Wahl nimmt ihn nicht mehr
 
 Rot („Rot auf main: Lauf …“ bzw. „Roter Nebenzweig …“)
 Rot bleibt rot (AGENTS.md): Ursache belegen, ein belegter Fix, die Prüfung nie abschwächen; Skill systematic-debugging.

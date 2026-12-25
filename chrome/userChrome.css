@@ -5142,13 +5142,18 @@ findbar .findbar-closebutton[data-mc-label] > .toolbarbutton-icon {
 /* Röhre (Kind der Bereiche-Leiste, von implementation.js angelegt, unter den Knöpfen über dem Grund). Glas waagrecht im
    Verlauf, Lichteinfall oben und unten (Weiß, 54 px weich auf null), kein Schatten; Lichtrichtung wie bei den Kapseln */
 #spacesToolbar > .mc-roehre {
-  --mt-r-glas: linear-gradient(to right, #EFEFF2, #F5F5F7 28%, #F7F7F9 50%, #F5F5F7 72%, #EFEFF2);
-  --mt-r-oben: 0.8;
-  --mt-r-unten: 0.28;
-  --mt-r-kante: 1.25px;
-  --mt-r-kante-oben: #FFFFFF;
-  --mt-r-kante-unten: rgba(255, 255, 255, 0.8);
-  --mt-r-rand: rgba(38, 38, 44, 0.34);
+  /* hell T6 (25.12.2026): gewölbtes Glas mit Verlauf, Haarlinie ohne helle Kante daneben, leiser Schatten */
+  --mt-r-glas: linear-gradient(to right, #C6C8CF 0%, #D1D3D9 5%, #DBDDE2 12%, #E4E6EA 23%, #EBECF0 36%, #EEEFF2 50%, #EBECF0 64%, #E4E6EA 77%, #DBDDE2 88%, #D1D3D9 95%, #C6C8CF 100%);
+  --mt-r-oben: 0.7;
+  --mt-r-unten: 0.24;
+  --mt-r-kante: 0px;
+  --mt-r-kante-oben: transparent;
+  --mt-r-kante-unten: transparent;
+  --mt-r-rand: rgba(52, 56, 70, 0.15);
+  --mt-r-rand-oben: 0.8;
+  --mt-r-rand-unten: 0.9;
+  --mt-r-rand-ende: 40px;
+  --mt-r-schatten: 0 1px 1.5px rgba(30, 34, 48, 0.07), 0 5px 12px rgba(30, 34, 48, 0.07);
   position: absolute;
   z-index: -1;
   left: 20px;
@@ -5157,6 +5162,7 @@ findbar .findbar-closebutton[data-mc-label] > .toolbarbutton-icon {
   bottom: 11px;
   border-radius: 24px;
   pointer-events: none;
+  box-shadow: var(--mt-r-schatten);
   background:
     linear-gradient(to bottom, rgba(255, 255, 255, calc(var(--mt-r-oben) * 1)) 0, rgba(255, 255, 255, calc(var(--mt-r-oben) * 0.85)) 8px,
       rgba(255, 255, 255, calc(var(--mt-r-oben) * 0.57)) 18px, rgba(255, 255, 255, calc(var(--mt-r-oben) * 0.27)) 30px,
@@ -5183,6 +5189,10 @@ findbar .findbar-closebutton[data-mc-label] > .toolbarbutton-icon {
     --mt-r-kante-oben: rgba(255, 255, 255, 0.46);
     --mt-r-kante-unten: rgba(255, 255, 255, 0.3);
     --mt-r-rand: #111112;
+    --mt-r-rand-oben: 0.4;
+    --mt-r-rand-unten: 0.4;
+    --mt-r-rand-ende: 54px;
+    --mt-r-schatten: none;
   }
 }
 
@@ -5190,7 +5200,7 @@ findbar .findbar-closebutton[data-mc-label] > .toolbarbutton-icon {
    gerundet und wirkt doppelt so stark, dort mit halber Deckung (designer 24.12.2026, Board …UV9Yc); Retina bleibt */
 @media (max-resolution: 1.49dppx) {
   #spacesToolbar > .mc-roehre {
-    --mt-r-rand: rgba(38, 38, 44, 0.18);
+    --mt-r-rand: rgba(52, 56, 70, 0.08);
   }
 }
 
@@ -5200,7 +5210,7 @@ findbar .findbar-closebutton[data-mc-label] > .toolbarbutton-icon {
   }
 }
 
-/* Lichtkante innen an beiden Enden, nach 26 px weg */
+/* Lichtkante innen an beiden Enden, nach 26 px weg (nur dunkel; hell entfällt, sie wäre neben der Haarlinie eine Doppellinie) */
 #spacesToolbar > .mc-roehre::before {
   content: "";
   position: absolute;
@@ -5210,14 +5220,14 @@ findbar .findbar-closebutton[data-mc-label] > .toolbarbutton-icon {
   mask-image: linear-gradient(to bottom, black 0, transparent 26px, transparent calc(100% - 26px), black 100%);
 }
 
-/* Haarlinie außen 0,5 px, an den Enden auf 40 % (über dem Licht: nichts tritt aus der Röhre) */
+/* Haarlinie außen 0,5 px, an den Enden schwächer (hell oben 80 %, unten 90 %, nach 40 px voll; dunkel 40 %, nach 54 px) (über dem Licht: nichts tritt aus der Röhre) */
 #spacesToolbar > .mc-roehre::after {
   content: "";
   position: absolute;
   inset: -0.5px;
   border: 0.5px solid var(--mt-r-rand);
   border-radius: 24.5px;
-  mask-image: linear-gradient(to bottom, rgba(0, 0, 0, 0.4) 0, black 54px, black calc(100% - 54px), rgba(0, 0, 0, 0.4) 100%);
+  mask-image: linear-gradient(to bottom, rgba(0, 0, 0, var(--mt-r-rand-oben)) 0, black var(--mt-r-rand-ende), black calc(100% - var(--mt-r-rand-ende)), rgba(0, 0, 0, var(--mt-r-rand-unten)) 100%);
 }
 
 /* Inneres der Röhre: schneidet Licht und Scheine des Kreises an der Glaswand ab */

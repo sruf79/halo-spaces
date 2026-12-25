@@ -237,7 +237,29 @@ abschnitt() {   # <Name> → Pfad des Berichtsabschnitts; erste Zeile merkt die 
 }
 
 # --- Board (nur scharf) ---
-board() { if [[ -n $TROCKEN ]]; then wuerde "board.sh $1 $2 ${3[1,100]}"; return 0; fi; zsh $T/board.sh "$@" >/dev/null 2>&1 || log "WARNUNG: board.sh $1 $2 gescheitert" }
+# board.sh und gruppe-waehlen.zsh aus der Kopie neben lauf.sh (~/.config/halo-spaces, tests/sk-paare.zsh) wie gruppe-nach-main.zsh,
+# sonst aus dem Klon: so wirken neue Befehle (board.sh wartet) gleich nach dem Erneuern der Kopien, nicht erst nach dem Push
+BOARD_SH=$HIER/board.sh; [[ -r $BOARD_SH ]] || BOARD_SH=$T/board.sh
+board() { if [[ -n $TROCKEN ]]; then wuerde "board.sh $1 $2 ${3[1,100]}"; return 0; fi; zsh $BOARD_SH "$@" >/dev/null 2>&1 || log "WARNUNG: board.sh $1 $2 gescheitert" }
+# Nicht wählbare Einträge (tests/gruppe-waehlen.zsh schreibt A/B, rueckgaben_auswerten „wartet“; Fable 25.12.2026 Abschnitt 5)
+NW=${HALO_NICHT_WAEHLBAR:-$NACHT/nicht-waehlbar.tsv}; [[ -n $TROCKEN ]] && NW=$NACHT/lauf-trocken-nicht-waehlbar.tsv
+nw_merken() {   # <id> <Art> <Grund> <Titel> – Zeile setzen oder ersetzen, Beginn und „gemeldet“ einer alten Zeile bleiben
+  local alt seit=$(jetzt) gem=-
+  alt=$(awk -F'\t' -v i=$1 -v a=$2 '$1 == i && $2 == a' $NW 2>/dev/null | head -1)
+  [[ -n $alt ]] && seit=$(cut -f3 <<< $alt) gem=$(cut -f6 <<< $alt)
+  { awk -F'\t' -v i=$1 -v a=$2 '!($1 == i && $2 == a)' $NW 2>/dev/null
+    print -r -- "$1"$'\t'"$2"$'\t'"$seit"$'\t'"${3//$'\t'/ }"$'\t'"${4//$'\t'/ }"$'\t'"${gem:--}" } > $NW.neu && mv -f $NW.neu $NW
+}
+nw_melden() {   # Einträge über 3 Tage in der Liste: einmal je Eintrag eine INFO an den director (Teil D)
+  [[ -z $TROCKEN && -s $NW ]] || return 0
+  local t=$(jetzt) z
+  z=$(awk -F'\t' -v t=$t '$3 ~ /^[0-9]+$/ && t - $3 > 3 * 86400 && $6 == "-" { printf "%s%s (%s: %s)", (n++ ? "; " : ""), substr($1, length($1) - 4), $2, $4 }' $NW)
+  [[ -n $z ]] || return 0
+  awk -F'\t' -v OFS='\t' -v t=$t '$3 ~ /^[0-9]+$/ && t - $3 > 3 * 86400 && $6 == "-" { $6 = t } { print }' $NW > $NW.neu && mv -f $NW.neu $NW
+  log "nicht wählbar über 3 Tage, an director: ${z[1,300]}"
+  HALO_NEON_SITZUNG=director an_neon "INFO [lauf] Seit über 3 Tagen nicht wählbar: ${z[1,1500]}. Liste $NW; die Sperre löst sich mit dem nächsten Status, dem Commit auf main, nach 14 Tagen bzw. wenn der Zusatz „wartet auf“ am Board fällt." lauf >/dev/null 2>&1
+  return 0
+}
 
 # ======================= Schritt 1: Pflichten =======================
 letzte_version() { git -C $REPO describe --tags --abbrev=0 --match 'v[0-9]*' origin/main 2>/dev/null | sed 's/^v//' }
@@ -572,7 +594,8 @@ print(round(100 * h.get("utilization", 0)), int(h.get("resetsAt") or 0))' $NACHT
 
 # ======================= Schritte 5–7: Gruppe =======================
 gruppe_waehlen() {   # setzt AUSWAHL (Zeilen „<Item-ID>\t<Aufwand>\t<Modell>\t<Titel>“) und GRUPPE_NAME; 1 = nichts wählbar
-  local gw=$T/gruppe-waehlen.zsh aus
+  local gw=$HIER/gruppe-waehlen.zsh aus
+  [[ -r $gw ]] || gw=$T/gruppe-waehlen.zsh
   AUSWAHL= GRUPPE_NAME=
   [[ -r $gw ]] || { log "Gruppe wählen: ${gw:t} fehlt (Schritt A)"; return 1 }
   # Einträge der Gruppen in der Warteschlange bzw. unterwegs nach main nicht noch einmal wählen
@@ -582,7 +605,7 @@ gruppe_waehlen() {   # setzt AUSWAHL (Zeilen „<Item-ID>\t<Aufwand>\t<Modell>\t
   sed -nE 's/^(zurück|zurueck) ([^ ]+).*$/\2/p' $PFX-gruppe-*.erg(N) /dev/null >> $PFX-ohne.txt
   # kein Eintrag am selben Tag zweimal gewählt (Maintainer 22.12.2026, Auswahlregel Satz 5; $PFX trägt das Datum)
   cat $PFX-gewaehlt.txt 2>/dev/null >> $PFX-ohne.txt
-  aus=$(HALO_LAUF_CONF=$KONF_DATEI HALO_LAUF_PHASE=$PHASE zsh $gw --frei $FREI_ZAHL --phase $PHASE --bis $(hm $(uhr $K[MORGEN_GRUEN])) --ohne $PFX-ohne.txt ${SIM:+--jetzt} ${SIM:+$(date -r $(jetzt) '+%FT%H:%M%z')} 2>>$LOG) || return 1
+  aus=$(HALO_LAUF_CONF=$KONF_DATEI HALO_LAUF_PHASE=$PHASE HALO_NICHT_WAEHLBAR=$NW HALO_SPACES_REPO=$SPACES zsh $gw --frei $FREI_ZAHL --phase $PHASE --bis $(hm $(uhr $K[MORGEN_GRUEN])) --ohne $PFX-ohne.txt ${SIM:+--jetzt} ${SIM:+$(date -r $(jetzt) '+%FT%H:%M%z')} 2>>$LOG) || return 1
   GRUPPE_NAME=${${(f)aus}[1]#gruppe }
   AUSWAHL=${(F)${(f)aus}[2,-1]}
   [[ -n $AUSWAHL ]] || return 1
@@ -654,8 +677,9 @@ gruppe_bauen() {
   puls bauen - - "Gruppe $nr $GRUPPE_NAME"
   arbeitskopie $zw $wt || return 1
   cut -f1 <<< $AUSWAHL >> $PFX-gewaehlt.txt
-  claude_runde bauen $modell "$(kopf "Gruppe $nr „$GRUPPE_NAME“ bauen (Abschnitt „Bau-Runde“ des Auftrags). Einträge (Item-ID, Aufwand, Modell, Titel):
+  claude_runde bauen $modell "$(kopf "Gruppe $nr „$GRUPPE_NAME“ bauen (Abschnitt „Bau-Runde“ des Auftrags). Rückgabe-Wörter, die am Board wirken: „zurück <Item-ID> gebaut <Hash> …“ (schon gebaut, Hashes auf origin/main), „zurück <Item-ID> wartet <worauf>“ (nichts zu bauen, bis etwas anderes da ist, auch nur Bilder oder Messung offen). Einträge (Item-ID, Aufwand, Modell, Titel):
 $AUSWAHL" $erg $abschnitt $wt $zw)" ${${TROCKEN:+$REPO}:-$wt} $(frist $K[RUNDE_MAX])
+  rueckgaben_auswerten $erg
   # nicht gemeldete Einträge ohne Fehlversuch zurück; nicht, wenn nichts gemeldet ist, der Zweig aber Commits trägt (nach_bau
   # lässt ihn dann stehen und meldet ihn dem director, Gegenprüfung Punkt 4)
   [[ -z $TROCKEN ]] && { grep -q '^erledigt ' $erg 2>/dev/null || (( $(git -C $REPO rev-list --count origin/main..$zw 2>/dev/null || print 0) == 0 )) } \
@@ -665,6 +689,44 @@ $AUSWAHL" $erg $abschnitt $wt $zw)" ${${TROCKEN:+$REPO}:-$wt} $(frist $K[RUNDE_M
     board status $id arbeit
   done
   nach_bau $nr $zw $wt $erg $kd "$GRUPPE_NAME"
+  return 0
+}
+# Rückgabe-Wörter der Bau-Runde (Fable 25.12.2026 Abschnitt 5 Teil C, Maintainer 25.12.2026): „zurück <id> gebaut <Hash> …“ → jeder
+# Hash muss auf origin/main liegen, dann Notiz „committet, auf main als <Hash>“ und Status „Wartet auf Prüfung“ (danach schließen
+# ihn Abnahme und Board nach dem Release); „zurück <id> wartet <worauf>“ → Zusatz „ · wartet auf <worauf>“ in der Aufwandszeile
+# (board.sh wartet) und Zeile „wartet“ in nicht-waehlbar.tsv. Nur Einträge der gewählten Gruppe; jeder andere Grund wie bisher.
+rueckgaben_auswerten() {   # <Ergebnisdatei>
+  local z id wort rest h ok
+  local -a hs
+  [[ -z $TROCKEN && -r $1 ]] || return 0
+  git -C $REPO fetch -q origin 2>/dev/null
+  for z in ${(f)"$(<$1)"}; do
+    [[ $z == (#b)(zurück|zurueck)\ ([^ ]##)\ (gebaut|wartet)(\ *|) ]] || continue
+    id=$match[2] wort=$match[3] rest=${${match[4]##[[:space:]]##}%%[[:space:]]##}
+    [[ $'\n'$(cut -f1 <<< $AUSWAHL)$'\n' == *$'\n'$id$'\n'* ]] || { log "Rückgabe $wort für $id: nicht in der Gruppe – übergangen"; continue }
+    if [[ $wort == gebaut ]]; then
+      hs=() ok=1
+      for h in ${=rest}; do h=${h%%[,;.]}; [[ $h == [0-9a-f](#c7,40) ]] || break; hs+=($h); done
+      (( ${#hs} )) || ok=
+      for h in $hs; do git -C $REPO merge-base --is-ancestor $h origin/main 2>/dev/null || { ok=; break }; done
+      if [[ -n $ok ]]; then
+        board notiz $id "**$(date '+%d.%m.%Y %H:%M'):** committet, auf main als ${(j:, :)hs} (Bau-Runde der Schleife: schon gebaut)."
+        board status $id pruefung
+        log "Rückgabe gebaut: $id auf main als ${(j: :)hs} – Wartet auf Prüfung"
+      else log "Rückgabe gebaut: $id – kein Hash oder nicht auf origin/main (${rest[1,80]}), Board unverändert"; fi
+    elif [[ -n $rest ]]; then
+      board wartet $id "$rest"
+      nw_merken $id wartet "wartet auf $rest" "$(awk -F'\t' -v i=$id '$1 == i { print $4; exit }' <<< $AUSWAHL)"
+      log "Rückgabe wartet: $id wartet auf $rest"
+    fi
+  done
+  return 0
+}
+leer_melden() {   # drei Bau-Runden ohne Ergebnis in Folge: einmal am Tag an den director (Teil D)
+  local m=$NACHT/$TAG.lauf-leer-gemeldet
+  [[ -n $TROCKEN || -e $m ]] && return 0
+  : > $m
+  HALO_NEON_SITZUNG=director an_neon "INFO [lauf] Drei Bau-Runden ohne Ergebnis in Folge (zuletzt Gruppe „$GRUPPE_NAME“); die Schleife wartet bis zum nächsten Takt. Gründe in den Ergebnisdateien $PFX-gruppe-*.erg." lauf >/dev/null 2>&1
   return 0
 }
 gruppe_status() {   # <Tag> <Nr> <Status> <Text> – Zeile in der Gruppen-Datei des Tags ersetzen
@@ -792,15 +854,16 @@ board_durchgang_tag() {
 }
 
 # ======================= Hauptschleife =======================
-ITER=0 RUNDE_T0=
+ITER=0 RUNDE_T0= LEER_FOLGE=0 LEER_SOFORT=
 while true; do
   (( ++ITER > 1 )) && [[ -n $EINMAL ]] && break
   dateien_setzen
   [[ -n $SIM_ENDE ]] && (( $(jetzt) >= SIM_ENDE )) && { log "Probe beendet (--bis)"; break }
   # Mindestdauer: war die vorige Runde kürzer als eine Minute und hat sie nicht selbst gewartet (schnelles Scheitern von
-  # Ursachensuche, Abnahme, Arbeitskopie), bis zum nächsten Takt warten statt im Sekundentakt zu kreisen (Fable A9)
-  [[ -n $RUNDE_T0 && -z $GEWARTET ]] && (( $(jetzt) - RUNDE_T0 < 60 )) && { warten_bis $(viertelstunde) "vorige Runde kürzer als eine Minute"; dateien_setzen }
-  RUNDE_T0=$(jetzt) GEWARTET=
+  # Ursachensuche, Abnahme, Arbeitskopie), bis zum nächsten Takt warten statt im Sekundentakt zu kreisen (Fable A9); nicht nach
+  # einer leeren Bau-Runde vor dem Zähler (Teil D, LEER_SOFORT)
+  [[ -n $RUNDE_T0 && -z $GEWARTET && -z $LEER_SOFORT ]] && (( $(jetzt) - RUNDE_T0 < 60 )) && { warten_bis $(viertelstunde) "vorige Runde kürzer als eine Minute"; dateien_setzen }
+  RUNDE_T0=$(jetzt) GEWARTET= LEER_SOFORT=
   # Ruhe: Tagesbericht, dann enden (scharf) bzw. bis START warten (Trockenlauf)
   if [[ $PHASE == ruhe ]]; then
     if (( $(jetzt) >= $(uhr $K[RUHE_AB]) )) && ! erledigt tagesbericht; then
@@ -824,6 +887,7 @@ while true; do
   board_durchgang_tag                        # täglich, einmal (nur Tagphase)
   puls runde - - "Phase $PHASE"
   nach_main                                  # Ergebnis der letzten Gruppe, nächste nach main
+  nw_melden                                  # über 3 Tage nicht wählbar → einmal an den director
   pflichten                                  # 1
   rot && continue                            # 2
   FENSTER_BIS=
@@ -840,8 +904,15 @@ while true; do
   elif puls waehlen - - "frei $FREI" && gruppe_waehlen; then   # 5 (bei frei ≤ 0 wählt das Skript nur Vorzug und kritische Fehler, W2)
     gruppe_bauen                             # 6
     nach_main                                # 7
-    # Gruppe ohne Ergebnis (alle Karten „zurück“, nichts gebaut): nicht sofort dieselbe Auswahl noch einmal, sondern bis zum nächsten Takt warten
-    [[ -z $TROCKEN && $(tail -1 $GRUPPEN 2>/dev/null | cut -f4) == leer ]] && warten_bis $(viertelstunde) "Gruppe ohne Ergebnis"
+    # Gruppe ohne Ergebnis (alle Karten „zurück“, nichts gebaut): sofort die nächste Wahl (Fable 25.12.2026 Teil D; die Gewählten
+    # stehen für den Tag in --ohne, dieselbe Auswahl kommt nicht wieder); nach drei leeren Runden in Folge bis zum nächsten Takt
+    # warten und einmal am Tag dem director melden
+    if [[ -z $TROCKEN && $(tail -1 $GRUPPEN 2>/dev/null | cut -f4) == leer ]]; then
+      if (( ++LEER_FOLGE >= 3 )); then
+        LEER_FOLGE=0; leer_melden
+        warten_bis $(viertelstunde) "drei Gruppen ohne Ergebnis in Folge"
+      else LEER_SOFORT=1; log "Gruppe ohne Ergebnis ($LEER_FOLGE in Folge) – sofort die nächste Wahl"; fi
+    elif [[ -z $TROCKEN ]]; then LEER_FOLGE=0; fi
   else
     ohne_claude "nichts wählbar (frei $FREI)"   # 8
   fi

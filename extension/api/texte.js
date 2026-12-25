@@ -15,6 +15,7 @@
 // TRANSLATIONS eintragen.
 // ---------------------------------------------------------------------------
 const DE = {
+  "“{s}” is no longer scheduled and will not be sent. Its draft was changed, moved or deleted, possibly on another device. If it is still in Drafts, open it and schedule it again.": "„{s}“ ist nicht mehr geplant und wird nicht gesendet. Der Entwurf wurde geändert, verschoben oder gelöscht, vielleicht auf einem anderen Gerät. Liegt er noch in den Entwürfen: öffnen und neu planen.",
   "You are offline.": "Du bist offline.",
   "No internet connection.": "Keine Internetverbindung.",
   "Go Online": "Online gehen",
@@ -717,6 +718,7 @@ const DE = {
   "No, keep it clean": "Nein, lieber schlicht"
 };
 const FR = {
+  "“{s}” is no longer scheduled and will not be sent. Its draft was changed, moved or deleted, possibly on another device. If it is still in Drafts, open it and schedule it again.": "« {s} » n’est plus programmé et ne sera pas envoyé. Son brouillon a été modifié, déplacé ou supprimé, peut-être sur un autre appareil. S’il se trouve encore dans les brouillons, ouvrez-le et programmez-le de nouveau.",
   "You are offline.": "Vous êtes hors ligne.",
   "No internet connection.": "Aucune connexion Internet.",
   "Go Online": "Se connecter",
@@ -1417,6 +1419,7 @@ const FR = {
   "No, keep it clean": "Non, en toute sobriété"
 };
 const ES = {
+  "“{s}” is no longer scheduled and will not be sent. Its draft was changed, moved or deleted, possibly on another device. If it is still in Drafts, open it and schedule it again.": "«{s}» ya no está programado y no se enviará. Su borrador se ha modificado, movido o eliminado, quizá en otro dispositivo. Si sigue en Borradores, ábrelo y vuelve a programarlo.",
   "You are offline.": "Estás sin conexión.",
   "No internet connection.": "No hay conexión a Internet.",
   "Go Online": "Conectarse",
@@ -2117,6 +2120,7 @@ const ES = {
   "No, keep it clean": "No, mejor sencillo"
 };
 const IT = {
+  "“{s}” is no longer scheduled and will not be sent. Its draft was changed, moved or deleted, possibly on another device. If it is still in Drafts, open it and schedule it again.": "«{s}» non è più programmato e non verrà inviato. La bozza è stata modificata, spostata o eliminata, forse su un altro dispositivo. Se si trova ancora nelle bozze, aprila e programmala di nuovo.",
   "You are offline.": "Sei offline.",
   "No internet connection.": "Nessuna connessione a Internet.",
   "Go Online": "Vai online",

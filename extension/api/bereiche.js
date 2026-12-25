@@ -750,7 +750,7 @@ const FifthSpace = {
       }
       // (während tm.openTab in open() gilt der neue Tab schon als fünfter Bereich: die Beobachter laufen vor dem Setzen
       // von __mcFifth, sonst fehlte dem Wechsel der Startpunkt und die Lichtlinie der Glasröhre entfiel beim ersten Öffnen)
-      if (w.__mcFifthOpening && !w.__mcFifthOpening.has(tab)) {
+      if (w?.__mcFifthOpening && !w.__mcFifthOpening.has(tab)) {
         return true;
       }
       try {

@@ -14052,14 +14052,18 @@ def calendar_checks(m, results):
             await api.setSetting("weather", true); await ruhig(300);
             Cu.evalInSandbox(`globalThis.__mcLoc = 0; Weather.locate = async () => { __mcLoc++; return { error: "unavailable" }; };`, g);
             Services.prefs.clearUserPref("extensions.mailcards.weatherState");
+            const diag = [];
             for (let i = 0; i < 10; i++) {
               const sv = JSON.parse(Services.prefs.getStringPref("extensions.mailcards.weatherState", "{}"));
               if (sv.time) { sv.time -= 31 * 60 * 1000; Services.prefs.setStringPref("extensions.mailcards.weatherState", JSON.stringify(sv)); }
               await Cu.waiveXrays(Cu.evalInSandbox("Weather.refresh()", g));
+              const na = JSON.parse(Services.prefs.getStringPref("extensions.mailcards.weatherState", "{}"));
+              diag.push([Cu.evalInSandbox("__mcLoc", g), na.status, na.for, na.lat ?? null, !!na.time]);
             }
             const locAuto = Cu.evalInSandbox("__mcLoc", g);
             await Cu.waiveXrays(Cu.evalInSandbox("Weather.refresh(true)", g));
             out.locCalls = { auto: locAuto, afterForce: Cu.evalInSandbox("__mcLoc", g) };
+            out.locDiag = diag; // Zähler, Status, Ort, Breite, Zeit je Lauf (nur zur Fehlersuche unter Linux)
             // Thunderbirds Standortdienst (Windows/Linux, Rückfall): antwortet statt ewig zu warten wie navigator.geolocation im Fenster
             Cu.evalInSandbox("Weather.locate = __mcRealLocate;", g);
             const t0 = Date.now();

@@ -21,6 +21,25 @@
 // Beendet man Thunderbird währenddessen, gehen wartende Mails vorher hinaus.
 const UNDO_SEND_PREF = "extensions.mailcards.undoSend";
 const UNDO_SEND_CHOICES = [0, 10, 20, 30];
+// Beenden mit denselben Angaben neu anfragen, nicht mitten in der ersten Anfrage: andere offene Fenster fragen nach dem
+// Speichern, und nur wenn niemand abbricht und ok() dann noch gilt, wird beendet. owner.quitAsking: die eigene zweite
+// Anfrage, die der eigene Beobachter übergeht. Neustart (Update installieren) bleibt ein Neustart
+async function quitAgain(data, owner, ok = () => true) {
+  await new Promise(r => Services.tm.dispatchToMainThread(r));
+  const cancel = Cc["@mozilla.org/supports-PRBool;1"].createInstance(Ci.nsISupportsPRBool);
+  cancel.data = false;
+  owner.quitAsking = true;
+  try {
+    Services.obs.notifyObservers(cancel, "quit-application-requested", data);
+    if (!cancel.data && ok()) {
+      Services.startup.quit(Ci.nsIAppStartup.eAttemptQuit | (data == "restart" ? Ci.nsIAppStartup.eRestart : 0));
+      return true;
+    }
+    return false;
+  } finally {
+    owner.quitAsking = false;
+  }
+}
 const UndoSend = {
   pending: new Map(), // Verfassen-Fenster → { msgType, timer, until }
   sending: new Map(), // Verfassen-Fenster → { msgType, run }, solange Thunderbird die Mail verschickt
@@ -236,17 +255,8 @@ const UndoSend = {
       if (background) {
         await this.outboxSent();
       }
-      // nicht mitten in der ersten Anfrage
-      await new Promise(r => Services.tm.dispatchToMainThread(r));
-      const cancel = Cc["@mozilla.org/supports-PRBool;1"].createInstance(Ci.nsISupportsPRBool);
-      cancel.data = false;
-      this.quitAsking = true;
-      Services.obs.notifyObservers(cancel, "quit-application-requested", data);
       // (Fragen der Fenster laufen verschachtelt: inzwischen kann eine neue Mail warten)
-      if (!cancel.data && !this.pending.size && !this.sending.size) {
-        // Neustart (Update installieren) bleibt ein Neustart
-        Services.startup.quit(Ci.nsIAppStartup.eAttemptQuit | (data == "restart" ? Ci.nsIAppStartup.eRestart : 0));
-      }
+      await quitAgain(data, this, () => !this.pending.size && !this.sending.size);
     } catch (e) {
       log("undo send quit error", e);
     } finally {
@@ -769,10 +779,59 @@ const SendLater = {
       return false;
     }
     if (plan?.job?.stale && !unsaved) {
-      this.replan(win).catch(e => log("send later replan error", e));
+      // (bis zum Ende der laufenden Beenden-Anfrage festgehalten: sie fragt nach dem Neuplanen selbst noch einmal)
+      const replan = this.replan(win).catch(e => {
+        log("send later replan error", e);
+        return false;
+      });
+      this.replanning.add(replan);
+      Services.tm.dispatchToMainThread(() => this.replanning.delete(replan));
       return false;
     }
     return true;
+  },
+  // Neuplanen aus canClose, begonnen in diesem Durchgang der Ereignisschleife (Promise mit true: geglückt)
+  replanning: new Set(),
+  quitObserver: null,
+  quitAsking: false,
+  // Beenden mit einer gespeicherten, noch nicht neu geplanten Mail: canClose sagt das Beenden ab und plant neu. Ist die
+  // Anfrage vorbei (alle Beobachter gefragt), auf das Neuplanen warten und, wenn alles geglückt ist, mit denselben
+  // Angaben neu anfragen. Scheitert ein Neuplanen oder ist die Zeit vorbei (Rückfrage), bleibt Thunderbird offen
+  observeQuit() {
+    if (this.quitObserver) {
+      return;
+    }
+    this.quitObserver = {
+      // die Verfassen-Fenster fragen vor oder nach diesem Beobachter: Neuplanen von davor jetzt, von danach nach der
+      // Anfrage einsammeln (beides vor dem Austragen aus replanning, das erst nach der Anfrage drankommt)
+      observe: (subject, topic, data) => {
+        if (this.quitAsking) {
+          return;
+        }
+        const started = new Set(this.replanning);
+        Services.tm.dispatchToMainThread(() => {
+          this.replanning.forEach(r => started.add(r));
+          this.quitAfterReplan(subject, data, [...started]).catch(e => log("send later quit error", e));
+        });
+      },
+    };
+    Services.obs.addObserver(this.quitObserver, "quit-application-requested");
+  },
+  unobserveQuit() {
+    if (this.quitObserver) {
+      Services.obs.removeObserver(this.quitObserver, "quit-application-requested");
+      this.quitObserver = null;
+    }
+  },
+  async quitAfterReplan(subject, data, replans) {
+    let cancelled = false;
+    try {
+      cancelled = subject.QueryInterface(Ci.nsISupportsPRBool).data;
+    } catch {} // gewollt: keine Antwort lesbar, nichts tun
+    if (!cancelled || !replans.length || !(await Promise.all(replans)).every(Boolean)) {
+      return false;
+    }
+    return quitAgain(data, this);
   },
   // geänderte Mail mit derselben Zeit neu planen; ist die Zeit vorbei, zuerst fragen
   async replan(win) {
@@ -1218,7 +1277,9 @@ const SendLater = {
     this.ended = false;
     if (!this.hooked) {
       this.hooked = true;
+      this.observeQuit();
       enhancer.restorers.push(() => {
+        this.unobserveQuit();
         this.gen++;
         this.ended = true;
         clearTimeout(this.retry);

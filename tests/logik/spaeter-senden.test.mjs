@@ -795,6 +795,57 @@ for (const [weg, plane] of [
   });
 }
 
+// Beenden mit einer geänderten, gespeicherten geplanten Mail im offenen Fenster; Thunderbirds Beobachter und das Beenden
+// sind Attrappen (zuletzt angemeldet kommt zuerst dran, wie in Thunderbird). panne: das Neuplanen scheitert
+async function beendeGeoeffnet(data, panne = "") {
+  const w = await geoeffnet();
+  const { context } = w;
+  const FRAGE = "quit-application-requested";
+  Object.assign(context.Ci.nsIAppStartup, { eAttemptQuit: 2, eRestart: 16 });
+  context.Services.tm.dispatchToMainThread = fn => setImmediate(fn);
+  const merker = () => ({ data: false, QueryInterface() { return this; } });
+  context.Cc["@mozilla.org/supports-PRBool;1"].createInstance = merker;
+  const beobachter = [], anfragen = [], beendet = [];
+  context.Services.obs.addObserver = (o, t) => t == FRAGE && beobachter.push(o);
+  context.Services.obs.removeObserver = (o, t) => t == FRAGE && beobachter.splice(beobachter.indexOf(o), 1);
+  context.Services.obs.notifyObservers = (subject, t, d) => {
+    if (t == FRAGE) {
+      anfragen.push(d);
+      [...beobachter].reverse().forEach(o => o.observe(subject, t, d));
+    }
+  };
+  context.Services.startup.quit = mode => beendet.push(mode);
+  w.SendLater.observeQuit?.();
+  // Verfassen-Fenster wie Thunderbird: fragt ComposeCanClose, „nein“ sagt das Beenden ab
+  beobachter.push({ observe: subject => {
+    if (!subject.data && !w.win.closed && !w.win.ComposeCanClose()) {
+      subject.data = true;
+    }
+  } });
+  await w.win.GenericSendMessage(4); // geändert und gespeichert, noch nicht neu geplant
+  w.lage.panne = panne;
+  const erste = merker();
+  context.Services.obs.notifyObservers(erste, FRAGE, data);
+  for (let i = 0; i < 40; i++) {
+    await new Promise(r => setImmediate(r));
+  }
+  return { ...w, erste, anfragen, beendet };
+}
+
+test("Später senden, Bearbeiten: Beenden mit geänderter, gespeicherter geplanter Mail – nach dem Neuplanen wird das Beenden fortgesetzt, ein Neustart bleibt ein Neustart", async () => {
+  for (const [data, modus] of [[null, 2], ["restart", 18]]) {
+    const w = await beendeGeoeffnet(data);
+    assert.equal(w.erste.data, true); // die erste Anfrage sagt canClose ab, um neu zu planen
+    assert.deepEqual([w.win.closed, [...w.SendLater.jobs.values()].map(j => [j.id, !!j.stale])], [true, [["plan-2", false]]]);
+    assert.deepEqual([w.anfragen, w.beendet], [[data, data], [modus]]);
+  }
+});
+
+test("Später senden, Bearbeiten: scheitert beim Beenden das Neuplanen, bleibt Thunderbird offen", async () => {
+  const w = await beendeGeoeffnet(null, "senden");
+  assert.deepEqual([w.erste.data, w.win.closed, w.anfragen.length, w.beendet], [true, false, 1, []]);
+});
+
 test("Später senden, Bearbeiten: bricht der Nutzer das neue Planen in Thunderbirds Rückfrage ab, bleibt die bisherige Planung gültig", async () => {
   const w = await geoeffnet();
   w.lage.panne = "abbruch";

@@ -12226,27 +12226,50 @@ menupopup menucaption {
 
 #chat-toolbar > :is(#button-add-buddy, #button-join-chat, #button-chat-accounts, #chat-status-selector),
 #chat-toolbar > :is(#button-add-buddy, #button-join-chat, #button-chat-accounts):not([disabled]):is(:hover, :hover:active) {
-  background: var(--mt-cap-fill) !important;
+  background: var(--mt-cap-face) !important;
 }
 
 #chat-toolbar > :is(#button-add-buddy, #chat-status-selector) {
-  box-shadow: var(--mt-cap-solo-shadow) !important;
+  box-shadow: var(--mt-cap-whole) !important;
 }
 
-#chat-toolbar > #button-join-chat:dir(ltr),
-#chat-toolbar > #button-chat-accounts:dir(rtl) {
-  box-shadow: inset 1px 0 0 var(--mt-cap-edge), var(--mt-cap-shadow) !important;
+/* „Join Chat | Accounts“ als ein Stück (Kapseln C „Neu 2“, Qy47g): je Stück
+   nur die Fläche; Kante, Lichtlinie und Schatten zeichnet eine Auflage am
+   ersten Stück einmal über beide (gleich breit, je 44 px) wie bei „Neues
+   Adressbuch | Neue Liste“ */
+#chat-toolbar > :is(#button-join-chat, #button-chat-accounts) {
+  box-sizing: border-box !important;
+  width: 44px !important;
+  min-width: 44px !important;
+  box-shadow: none !important;
 }
 
-#chat-toolbar > #button-chat-accounts:dir(ltr),
-#chat-toolbar > #button-join-chat:dir(rtl) {
-  box-shadow: inset -1px 0 0 var(--mt-cap-edge), var(--mt-cap-shadow) !important;
+#chat-toolbar > #button-join-chat {
+  z-index: 1 !important;
+}
+
+#chat-toolbar > #button-join-chat::before {
+  content: "" !important;
+  display: block !important;
+  position: absolute !important;
+  top: 0 !important;
+  inset-inline-start: 0 !important;
+  width: 200% !important;
+  height: 100% !important;
+  border-radius: 999px !important;
+  background: none !important;
+  box-shadow: var(--mt-cap-whole) !important;
+  pointer-events: none !important;
 }
 
 #chat-toolbar > #button-add-buddy[disabled],
 #chat-toolbar:not(:has(> :is(#button-join-chat, #button-chat-accounts):not([disabled]))) > :is(#button-join-chat, #button-chat-accounts),
 #chat-toolbar > #chat-status-selector:has(> #statusTypeIcon[disabled]) {
   background: var(--mt-control) !important;
+  box-shadow: none !important;
+}
+
+#chat-toolbar:not(:has(> :is(#button-join-chat, #button-chat-accounts):not([disabled]))) > #button-join-chat::before {
   box-shadow: none !important;
 }
 
@@ -16778,10 +16801,12 @@ datepicker[mc-inline] > menulist {
 }
 
 /* Kapseln wie in den übrigen Bereichen, je mit eigener Fläche (plastisch
-   wie die Mail-Symbolleiste, 17.11.2026; gesperrt flach) */
+   wie die Mail-Symbolleiste, 17.11.2026; Kapseln C „Neu 2“, Maintainer
+   8.12.2026: Fläche je Kapsel, Kante, Lichtlinie und Schatten als ein Stück;
+   gesperrt flach) */
 :root[mc-tab="tasks"] #task-actions-toolbar > toolbarbutton {
-  background: var(--mt-cap-fill) !important;
-  box-shadow: var(--mt-cap-solo-shadow) !important;
+  background: var(--mt-cap-face) !important;
+  box-shadow: var(--mt-cap-whole) !important;
   border-radius: var(--mt-radius-capsule, 999px) !important;
 }
 
@@ -16814,7 +16839,7 @@ datepicker[mc-inline] > menulist {
 }
 
 :root[mc-tab="tasks"] #task-actions-toolbar > toolbarbutton:not([disabled]):hover {
-  background: var(--mt-cap-fill) !important;
+  background: var(--mt-cap-face) !important;
 }
 
 :root[mc-tab="tasks"] #task-actions-toolbar > toolbarbutton:not(#task-actions-markcompleted)::after {

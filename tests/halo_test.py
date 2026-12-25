@@ -21369,6 +21369,38 @@ def server_checks(m, results):
             return ok, f"{res}"
         check("Testkonto: Konto lokal archivieren – meldet Thunderbird „Ordner geladen“ und scheitert der Abruf danach, gilt der Ordner nicht als vollständig (kein „✓“)", archive_loaded_then_failed, results)
 
+        def archive_fetch_running():
+            # Konto lokal archivieren: rief Thunderbird den Ordner gerade selbst ab, übergab es unsere Bitte ohne Meldung;
+            # es kam nur „FolderLoaded“ des eigenen Abrufs, nie das Ende unseres Abrufs, und nach 60 s galt der Ordner als
+            # „nicht kopiert“. Attrappe: die erste Bitte wird übergangen (nur „FolderLoaded“), erst die Wiederholung endet
+            # mit Erfolg; der Ordner muss in wenigen Sekunden „yes“ sein
+            res = m.js(r"""
+              const { MailServices } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
+              const { ExtensionParent } = ChromeUtils.importESModule("resource://gre/modules/ExtensionParent.sys.mjs");
+              const g = ExtensionParent.GlobalManager.getExtension("%s").experimentAPIManager.global;
+              const AA = Cu.evalInSandbox("ArchiveAccount", g);
+              const echt = MailServices.mailSession, vorher = Object.getOwnPropertyDescriptor(MailServices, "mailSession");
+              let hoerer = null;
+              const ersatz = {};
+              for (const k in echt) { try { const v = echt[k]; ersatz[k] = typeof v == "function" ? v.bind(echt) : v; } catch {} }
+              ersatz.AddFolderListener = (l, f) => { hoerer = l; };
+              ersatz.RemoveFolderListener = () => {};
+              Object.defineProperty(MailServices, "mailSession", { value: ersatz, configurable: true, writable: true });
+              let bitten = 0;
+              const t0 = Date.now();
+              try {
+                const ordner = { server: { type: "imap" }, getFlag: () => false, getTotalMessages: () => 3 };
+                ordner.QueryInterface = () => ({ updateFolderWithListener: (win, l) => {
+                  bitten++;
+                  hoerer.onFolderEvent(ordner, "FolderLoaded");
+                  if (bitten > 1) { l.OnStopRunningUrl(null, Cr.NS_OK); } } });
+                const ende = await Promise.race([AA.update(ordner, w), wait(10000).then(() => "haengt")]);
+                return { ende, bitten, ms: Date.now() - t0 };
+              } finally { Object.defineProperty(MailServices, "mailSession", vorher); }""" % ADDON_ID)
+            ok = ((res.get("ende") or {}).get("refreshed") == "yes" and res.get("bitten", 0) >= 2 and res.get("ms", 99999) < 10000) if isinstance(res.get("ende"), dict) else False
+            return ok, f"{res}"
+        check("Testkonto: Konto lokal archivieren – ruft Thunderbird einen IMAP-Ordner gerade selbst ab, wird die Bitte wiederholt und der Ordner ist mit dem Ende des eigenen Abrufs vollständig (nicht nach 60 s „nicht kopiert“)", archive_fetch_running, results)
+
         def archive_large_folder():
             # Konto lokal archivieren: bei großen, neuen Ordnern kommen die Kopfzeilen noch lange nach dem Ende des Abrufs,
             # nach 3 s galt der Ordner als vollständig („✓“ trotz Teilliste). Dazu: wird das Hauptfenster geschlossen,

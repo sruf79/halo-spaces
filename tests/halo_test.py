@@ -5624,13 +5624,42 @@ def reading_checks(m, results):
           for (let k = 0; k < 3; k++) { ue.__mcFit?.(); await ruhig(200); }
           mo.disconnect();
           out.nachmessen = { vorher: hv, min: hoehen.length ? Math.min(...hoehen) : hv, nachher: parseFloat(bu.style.height), fit: typeof ue.__mcFit };
+          // nachladendes Bild, längerer Text und schmaleres, dann wieder breiteres Fenster: der gemerkte Überstand zählt
+          // nicht doppelt (Höhe aus scrollHeight enthält ihn schon) und bleibt nach dem breiteren Fenster nicht als
+          // Leerraum stehen. leer = sichtbare Fläche unter dem untersten Element des Mailtexts, muss bei jedem Schritt so
+          // groß bleiben wie zu Beginn; der Mailtext hat nie etwas zu scrollen
+          const td = tw.document;
+          const leer = () => Math.round(tw.innerHeight - Math.max(...[...td.body.querySelectorAll("*")].map(e => e.getBoundingClientRect().bottom)));
+          const ruhe = async () => { await ruhig(300); await stabil(() => `${bu.style.height}|${Math.round(tw.scrollMaxY)}`); };
+          const schritt = () => ({ leer: leer(), max: Math.round(tw.scrollMaxY), breite: td.documentElement.clientWidth, h: parseFloat(bu.style.height) });
+          out.leer0 = leer();
+          const img = td.createElement("img");
+          img.style.display = "block";
+          img.src = "data:image/svg+xml," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="120" height="50"><rect width="120" height="50" fill="#888"/></svg>');
+          td.body.insertBefore(img, td.body.firstChild);
+          await until(() => img.complete && img.naturalHeight > 0, 4000); await ruhe();
+          out.bild = { ...schritt(), geladen: img.naturalHeight };
+          // fester Kasten mit umbrechendem Text: der Überstand hängt von der Breite ab
+          const lang = td.createElement("div");
+          lang.style.height = "16px";
+          lang.textContent = "Langer Text, der je nach Breite anders umbricht. ".repeat(10);
+          td.body.append(lang); await ruhe();
+          out.lang = schritt();
+          const ow = w.outerWidth, oh = w.outerHeight;
+          try { await groesse(ow - 500, oh); await ruhe(); out.schmal = schritt(); }
+          finally { await groesse(ow, oh); await ruhe(); }
+          out.breit = schritt();
           a3.threadTree.selectedIndex = -1; await ruhig(300);
           return out;""")
         nm = res.get("nachmessen") or {}
+        schritte = [res.get(k) or {} for k in ("bild", "lang", "schmal", "breit")]
+        ohne_leerraum = (res.get("leer0") is not None and (res.get("bild") or {}).get("geladen", 0) > 0
+                         and all(s.get("max") == 0 and s.get("leer") is not None and abs(s["leer"] - res["leer0"]) <= 1 for s in schritte)
+                         and schritte[2].get("breite", 0) < schritte[3].get("breite", 0))
         ok = (res.get("found") and res.get("max") == 0 and res.get("oy") == "hidden" and res.get("scrollY") == 0 and res.get("stabil") is True
-              and nm.get("fit") == "function" and nm["min"] >= nm["vorher"] - 1 and abs(nm["nachher"] - nm["vorher"]) <= 1)
+              and nm.get("fit") == "function" and nm["min"] >= nm["vorher"] - 1 and abs(nm["nachher"] - nm["vorher"]) <= 1 and ohne_leerraum)
         return ok, f"{res}"
-    check("Leseansicht: ragt der Inhalt einer Karte unten über seinen Kasten hinaus, wächst die Karte, der Mailtext hat nichts zu scrollen und die Höhe bleibt stabil (keine zweite Scrollleiste)", conversation_card_no_inner_scroll, results)
+    check("Leseansicht: ragt der Inhalt einer Karte unten über seinen Kasten hinaus, wächst die Karte, der Mailtext hat nichts zu scrollen und die Höhe bleibt stabil (keine zweite Scrollleiste), auch nach nachladendem Bild und breiterem Fenster ohne Leerraum", conversation_card_no_inner_scroll, results)
 
     def conversation_without_cards():
         # Board RJAZU (Maintainer 13.12.2026: „ja und ich möchte variante a von deinem vorherigen vorschlag - wie apple“;

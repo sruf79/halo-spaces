@@ -222,6 +222,19 @@ function quickGrowY(y, height, top, bottom) {
   return y + height > bottom ? Math.max(top, bottom - height) : y;
 }
 
+// Senkrechte Lage beim Öffnen, wenn unten Platz für eine größere Höhe (room, Linux: aufgeklappt) frei bleiben soll:
+// zuerst mit room in den Rahmen (spanY(size) → [oben, unten]); hebt das Freihalten das Fenster so weit, dass die
+// Spitze (am Rand edge vor den Ecken begrenzt) den Termin (cellMid) nicht mehr erreicht, nur so weit oben, dass sie
+// ihn noch erreicht, und dann mit der eigenen Höhe in den Rahmen (Aufklappen rückt danach nach, quickGrowY)
+function quickRoomY(y, height, room, spanY, cellMid, rim, edge) {
+  const fit = (v, size, lo, hi) => (hi - lo >= size ? Math.max(lo, Math.min(v, hi - size)) : lo);
+  const held = fit(y, room, ...spanY(room));
+  if (room <= height) {
+    return held;
+  }
+  return fit(Math.max(held, cellMid - height + rim + edge), height, ...spanY(height));
+}
+
 // Voller Tag: so weit muss die Liste des Tages rollen, damit der vorläufige Termin ganz zu sehen ist
 // (0: schon sichtbar; höher als die Liste: bis zu seiner Oberkante)
 function ghostScrollBy(ghost, box) {
@@ -1747,7 +1760,7 @@ class EnhancerKalender {
         const room = roomFor(height);
         const placed = {
           x: Math.round(right - left >= pw ? fit(x, pw, left, right) : fit(x, pw, scrL + 8, scrL + bounds.width - 8)),
-          y: Math.round(fit(y, room, ...spanY(room))),
+          y: Math.round(quickRoomY(y, height, room, spanY, cell.top + cell.height / 2, rim, TIP_EDGE)),
           side: toRight ? "right" : "left",
         };
         placed.tip = tipFor(cell, placed.y, height, rim);

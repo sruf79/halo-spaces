@@ -1937,7 +1937,6 @@ function timeSegEdit(win, io) {
         pending = null;
         write(r.value);
       }
-      wishAt = stamp();
       if (r.next && segs[i + 1]) {
         pick(segs[i + 1]);
       }
@@ -2640,6 +2639,7 @@ function inlineDateEdit(win, io) {
   box.addEventListener("focusout", event => {
     if (!box.contains(event.relatedTarget)) {
       commit();
+      wish = 0;
       for (const el of segs) {
         el.removeAttribute("selected");
       }
@@ -2683,6 +2683,7 @@ function inlineDateEdit(win, io) {
         typing = null;
         write(r.value);
       }
+      wishAt = stamp();
       if (r.next && segs[i + 1]) {
         pick(segs[i + 1]);
       }

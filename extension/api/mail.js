@@ -2402,7 +2402,7 @@ const FollowUp = {
         return;
       }
       try {
-        this.reply(hdr, a3.msgWindow);
+        this.reply(hdr, userAction(null));
       } catch (e) {
         log("follow up error", e);
         this.invalidate();

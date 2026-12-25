@@ -78,6 +78,13 @@ function log(...parts) {
     .catch(() => {});
 }
 
+// Platz des früheren Nachrichtenfensters (nsIMsgWindow) in Thunderbirds Aufrufen: Ab Thunderbird 162 steht dort
+// ein Ja/Nein „vom Nutzer ausgelöst“. Für Handlungen des Nutzers: neue Fassung → true (wie Thunderbird selbst,
+// z. B. FolderCommands.mjs), alte Fassung → das Nachrichtenfenster, soweit vorhanden
+function userAction(msgWindow) {
+  return typeof Ci.nsIMsgWindow == "undefined" ? true : msgWindow || null;
+}
+
 // ---------------------------------------------------------------------------
 // Hilfsfunktionen
 // ---------------------------------------------------------------------------

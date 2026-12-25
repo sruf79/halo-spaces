@@ -3382,6 +3382,9 @@ function edgeStrength(px) {
   return Math.round(Math.min(1, weg / 12) * 100) / 100;
 }
 
+// Raster von Woche und Tag (nicht die gedrehte Tagesansicht): scrollt unter dem festen Kopf
+const MULTIDAY_EDGE_SELECTOR = ":is(#day-view, #week-view) .multiday-grid:not(.multiday-grid-rotated)";
+
 // Leiser Schatten beim Scrollen (Maintainer 18.12.2026: „ich möchte variante 1
 // mit dem leisen schatten für alle bereiche“): wo Inhalt unter einer festen
 // Kante weiterläuft (Symbolleiste, Kopf einer Liste), markiert data-mc-scrolled
@@ -21250,6 +21253,8 @@ class CardEnhancer {
       ["hookMultiweekBuffer", () => hookMultiweekBuffer(w.document.getElementById("multiweek-view"), this.restorers)],
       ["hookMonthIsMultiweek", () => hookMonthIsMultiweek(w, this.restorers)],
       ["hookMultidayZoom", hookMultidayZoom],
+      // leiser Schatten unter dem festen Kopf von Woche und Tag (mehrfacher Aufruf sammelt nur die Auswahl)
+      ["hookMultidayEdge", () => hookScrollEdge(w.document, MULTIDAY_EDGE_SELECTOR, { push: fn => this.restorers.push(fn) })],
       ["hookNewButton", hookNewButton],
       ["hookCalendarNotes", hookCalendarNotes],
       ["hookCalendarEmoji", hookCalendarEmoji],

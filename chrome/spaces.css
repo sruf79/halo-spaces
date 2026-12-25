@@ -1530,6 +1530,39 @@ calendar-week-view, calendar-day-view {
   border-block-end-width: var(--mt-hairline) !important;
 }
 
+/* Leiser Schatten in Woche und Tag (Maintainer 18.12.2026: „ich möchte variante 1
+   mit dem leisen schatten für alle bereiche“; Lage LLPuE 23.11.2026): das Raster
+   scrollt unter dem festen Kopf (Wochentage, Ganztags-Zeile). Der Schatten
+   hängt an der Unterkante der Ganztags-Zeile jeder Spalte und der Ecke links
+   (je ein ::after, 13 px, --mt-scroll-shadow, ohne Unschärfe), ganz oben bleibt
+   nur die feine Linie. Kein Kind am Raster (das verschöbe die Tage). Die Stärke
+   (--mc-edge-k = min(1, Weg / 12), setzt die Erweiterung am Raster) vererbt sich
+   nicht, die Kette gibt sie ausdrücklich weiter. Gedrehte Tagesansicht
+   (waagrecht) ausgenommen. */
+.multiday-grid:not(.multiday-grid-rotated) :is(.day-column-container, calendar-header-container, .multiday-header-corner) {
+  --mc-edge-k: inherit;
+}
+
+.multiday-grid:not(.multiday-grid-rotated) :is(calendar-header-container, .multiday-header-corner)::after {
+  content: "" !important;
+  display: block !important;
+  position: absolute !important;
+  inset-inline: -1px 0 !important;
+  height: var(--mt-scroll-shadow-h) !important;
+  pointer-events: none !important;
+  background: linear-gradient(to bottom, var(--mt-scroll-shadow)) !important;
+  --mc-edge-k: inherit;
+  opacity: var(--mc-edge-k, 0) !important;
+}
+
+.multiday-grid:not(.multiday-grid-rotated) calendar-header-container::after {
+  top: calc(100% + var(--mt-hairline)) !important;
+}
+
+.multiday-grid:not(.multiday-grid-rotated) .multiday-header-corner::after {
+  top: 100% !important;
+}
+
 /* Rasterlinien einheitlich als Haarlinie: keine 2-px-Linie der Zeitleiste
    neben der Linie der ersten Spalte (die bringt ihre eigene mit) und keine
    zweite Linie rechts der ausgewählten Spalte (Thunderbird rahmt sie ein) */

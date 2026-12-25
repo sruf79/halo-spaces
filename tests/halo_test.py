@@ -30075,6 +30075,45 @@ def run_checks(m, version, profile, results):
         return ok, f"{res}"
     check("Today-Pane: leiser Schatten der Terminliste – oben nur gescrollt, unten gespiegelt solange Termine verborgen sind (13 px über die volle Breite, ohne Unschärfe und Maske, Stärke über die ersten 12 px Weg, Schrift scharf, ohne Sprung)", today_glass_edge, results)
 
+    def multiday_glass_edge():
+        # Leiser Schatten in Woche und Tag (Board UUbps; Maintainer 18.12.2026: „ich möchte variante 1 mit dem leisen
+        # schatten für alle bereiche“, Lage LLPuE): das Raster scrollt unter dem festen Kopf; der Schatten (13 px, ohne
+        # Unschärfe und Maske) hängt als ::after an der Unterkante der Ganztags-Zeile jeder Spalte (unter ihrer Haarlinie)
+        # und an der Ecke links, Stärke min(1, Weg / 12) bei 0 / 1 / 6 / 12 / 40 px, ganz oben nichts; kein Kind am
+        # Raster, die Spalten bleiben, wo sie sind
+        res = m.js(CAL_CHECK_JS + SCHATTEN_JS + r"""
+          const out = {};
+          await toWeek(1500);
+          const grid = await bis(() => d.querySelector("#week-view .multiday-grid:not(.multiday-grid-rotated)"), "Raster", 4000);
+          await bis(() => grid.scrollHeight > grid.clientHeight + 100, "Raster scrollbar", 4000);
+          const kopf = () => [...grid.querySelectorAll("calendar-header-container")].filter(vis), ecke = grid.querySelector(".multiday-header-corner");
+          const lage = () => kopf().map(h => Math.round(h.getBoundingClientRect().left * 10) / 10);
+          out.kinder = grid.children.length;
+          const stell = async y => { grid.scrollTop = y; await new Promise(z => w.requestAnimationFrame(() => w.requestAnimationFrame(z))); await ruhig(150); };
+          await stell(60); await stell(0);
+          out.lage0 = lage(); out.deck = []; out.deckEcke = [];
+          const f = el => { const sc = w.getComputedStyle(el, "::after");
+            return { opa: sc.content == "none" || sc.display == "none" ? null : parseFloat(sc.opacity), h: sc.height, pos: sc.position, bf: sc.backdropFilter, mask: sc.maskImage != "none", bg: sc.backgroundImage.startsWith("linear-gradient"),
+                     top: parseFloat(sc.top), hoehe: el.getBoundingClientRect().height, vis: sc.visibility }; };
+          for (const y of [0, 1, 6, 12, 40]) { await stell(y);
+            const a = f(kopf()[0]), e = f(ecke), weg = Math.round(grid.scrollTop * 100) / 100;
+            out.deck.push({ soll: y, weg, ...a, alle: kopf().every(x => f(x).opa == a.opa) });
+            out.deckEcke.push({ soll: y, weg, ...e }); }
+          out.lage40 = lage();
+          return out;""")
+        d_, ec = res.get("deck", []), res.get("deckEcke", [])
+        def eins(e):
+            return e["h"] == "13px" and e["pos"] == "absolute" and e["bf"] == "none" and not e["mask"] and e["bg"] and e["vis"] == "visible"
+        ok = (schatten_deckung_ok([{"soll": e["soll"], "weg": e["weg"], "opa": e["opa"]} for e in d_], True)
+              and schatten_deckung_ok([{"soll": e["soll"], "weg": e["weg"], "opa": e["opa"]} for e in ec], True)
+              and all(eins(e) and e["alle"] for e in d_[1:]) and all(eins(e) for e in ec[1:])
+              # Lage unter der Unterkante der Ganztags-Zeile (höchstens 1,5 px Haarlinie dazwischen), Ecke genau an der Unterkante
+              and all(e["hoehe"] <= e["top"] <= e["hoehe"] + 1.5 for e in d_[1:])
+              and all(abs(e["top"] - e["hoehe"]) <= 0.5 for e in ec[1:])
+              and res.get("lage0") == res.get("lage40") and res.get("kinder") is not None)
+        return ok, f"{res}"
+    check("Kalender Woche: leiser Schatten unter dem festen Kopf – 13 px, ohne Unschärfe und Maske, an der Unterkante der Ganztags-Zeile und der Ecke, Stärke über die ersten 12 px Weg, ganz oben nichts, Spalten unverändert", multiday_glass_edge, results)
+
     def scroll_glass_edge():
         # Leiser Schatten beim Scrollen (Maintainer 18.12.2026: „nein zu aufwendig. ich möchte variante 1 mit dem leisen
         # schatten für alle bereiche“; einzelne Mail 8.12.2026: „ja r ist gut“; ersetzt Glasrand mit Schattenkante vom

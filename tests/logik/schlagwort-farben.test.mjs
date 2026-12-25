@@ -38,7 +38,7 @@ test("Schlagwörter: Einstellungen (spaces.css) mit denselben Anzeigefarben wie 
   for (const [hex, [hell, dunkelWert]] of Object.entries(TAG_DISPLAY_COLORS)) {
     const n = parseInt(hex.slice(1), 16);
     const rgb = `rgb(${n >> 16}, ${(n >> 8) & 255}, ${n & 255})`;
-    const regel = wert => `#tagList > richlistitem:not([selected])[style*="color: ${rgb}"] > label { color: ${wert} !important; }`;
+    const regel = wert => `#tagList > richlistitem:not([selected])[style*="color: ${rgb}"] { color: ${wert} !important; }`;
     const a = css.indexOf(regel(hell)), b = css.indexOf(regel(dunkelWert), dunkel);
     assert.ok(a > 0 && a < dunkel, `hell ${hex}`);
     assert.ok(b > dunkel, `dunkel ${hex}`);

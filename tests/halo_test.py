@@ -36985,14 +36985,12 @@ Neu
             }
             out.prioChecked = checkedIn(prioPopup);
             const halfCard = [...list.children].find(k => /Halo Halbe Aufgabe/.test(k.textContent));
-            const bar = halfCard?.querySelector(".mc-tc-bar"), fill = halfCard?.querySelector(".mc-tc-fill");
-            out.ring = bar ? { on: true, p: halfCard.style.getPropertyValue("--mc-tc-p"), bg: csOf(bar).backgroundImage.startsWith("repeating-linear-gradient"),
-              step: halfCard.dataset.step, color: csOf(fill).backgroundColor, want: colorOf(d, "var(--mt-prog-50)"),
-              half: Math.abs(fill.getBoundingClientRect().height * 2 - bar.getBoundingClientRect().height) <= 1, pct: halfCard.querySelector(".mc-tc-pct")?.textContent } : null;
-            // ohne Fortschritt: der ganze Strich gestrichelt, keine Füllung (Karte nachgestellt)
-            const zero = halfCard.cloneNode(true); zero.style.setProperty("--mc-tc-p", 0); zero.dataset.step = "25"; halfCard.after(zero);
-            out.zero = [csOf(zero.querySelector(".mc-tc-bar")).backgroundImage.slice(0, 25), Math.round(zero.querySelector(".mc-tc-fill").getBoundingClientRect().height)]; zero.remove();
-            // Menü „Fortschritt“: vor jedem Eintrag derselbe Ring in Ampelfarbe
+            // Zustand statt Strich und Zahl: 50 % heißt „In Progress“, grauer halber Ring 11 px, kein Prozent
+            const st = halfCard?.querySelector(".mc-tc-state"), stB = st && w.getComputedStyle(st, "::before");
+            out.ring = st ? { on: true, text: st.textContent, stage: halfCard.dataset.stage, old: !!halfCard.querySelector(".mc-tc-bar, .mc-tc-pct, .mc-tc-fill"),
+              pctText: /%/.test(halfCard.textContent), color: csOf(st).color, want: colorOf(d, "var(--mt-text-secondary)"),
+              ringBg: stB.backgroundImage.slice(0, 15), ringBorder: stB.borderTopColor, w: Math.round(parseFloat(stB.width)) } : null;
+            // Menü „Status“: Zustände mit grauem Ring statt der Prozentstufen
             // das Menü am Erledigt-Knopf der Details (ein Untermenü ließe sich nicht allein öffnen)
             const progs = [...d.querySelectorAll('menupopup[is="calendar-task-progress-menupopup"]')];
             const progPopup = progs.find(p => p.parentElement?.localName == "toolbarbutton") || progs[0];
@@ -37001,9 +36999,10 @@ Neu
               const owner = progPopup.parentElement;
               if (owner?.localName == "toolbarbutton") owner.open = true; else progPopup.openPopup(d.documentElement, "after_start");
               await Promise.race([sh, pause(2000)]); }
-            out.menuRings = progPopup ? [...progPopup.querySelectorAll("menuitem")].map(it => {
+            out.menuRings = progPopup ? [...progPopup.querySelectorAll("menuitem")].filter(it => !it.hidden).map(it => {
               const lab = it.querySelector(".menu-text, .menu-iconic-text"); const st = lab && w.getComputedStyle(lab, "::before");
-              return st ? [st.content, st.backgroundImage.slice(0, 14), st.backgroundColor] : null; }) : null;
+              return st ? [it.getAttribute("label"), st.content, st.borderTopColor, st.backgroundColor] : null; }) : null;
+            out.menuWant = colorOf(d, "var(--mt-text-secondary)");
             progPopup?.hidePopup(); await ruhig(200);
             // erledigte Aufgabe: „Complete“ (Befehl) → Rückfrage (ersetzt: Marionette schlösse den Dialog selbst) → bestätigen
             const { ExtensionParent } = ChromeUtils.importESModule("resource://gre/modules/ExtensionParent.sys.mjs");
@@ -37030,15 +37029,80 @@ Neu
         ring = res.get("ring") or {}
         ok = (not (res.get("field") or {}).get("visible", True) and (res.get("field") or {}).get("box", 99) <= 1 and pills
               and res.get("sidePills") == [True, True, True, False, False, False]
-              and res.get("tips") == ["Open in New Window", "More"] and ring.get("on") and ring.get("p") == "50" and ring.get("bg") and ring.get("half") and ring.get("pct") == "50 %"
+              and res.get("tips") == ["Open in New Window", "More"]
               and res.get("dialog") == "[1]" and res.get("texts") == '["Reopen task?","Reopen"]' and res.get("reopened") == {"completed": False, "pct": 0}
               and len(res.get("prioChecked") or []) == 1
-              # Ampel: 50 % in der Farbe der Stufe 50, Ring auch im Menü vor jedem Eintrag
-              and ring.get("step") == "50" and same_color(ring.get("color", ""), ring.get("want", ""))
-              and res.get("menuRings") and len(res["menuRings"]) == 5 and all(r and r[0] == '""' for r in res["menuRings"])
-              and res.get("zero") == ["repeating-linear-gradient", 0] and res["menuRings"][0][1] == "repeating-coni")
+              # Zustand statt Prozent: „In Progress“ grau mit halbem grauem Ring 11 px, kein Strich, keine Zahl
+              and ring.get("on") and ring.get("text") == "In Progress" and ring.get("stage") == "progress" and not ring.get("old") and not ring.get("pctText")
+              and same_color(ring.get("color", ""), ring.get("want", "")) and same_color(ring.get("ringBorder", ""), ring.get("want", ""))
+              and ring.get("ringBg") == "conic-gradient(" and ring.get("w") == 11
+              # Menü „Status“: Open, In Progress, Completed, Cancelled, je mit grauem Ring, keine Prozentstufen
+              and [r and r[0] for r in (res.get("menuRings") or [])] == ["Open", "In Progress", "Completed", "Cancelled"]
+              and all(r[1] == '""' for r in res["menuRings"])
+              and same_color(res["menuRings"][0][2], res.get("menuWant", "")) and same_color(res["menuRings"][2][3], res.get("menuWant", "")))
         return ok, f"{res}"
-    check("Aufgaben: ohne Schnelleingabe, Knöpfe über der Aufgabe (Complete, In eigenem Fenster, „…“) mit Tooltips, Fortschritt als Strich in Ampelfarben (im Menü als Ring), erledigte Aufgabe nach Rückfrage wieder offen", task_pills_ring_reopen, results)
+    check("Aufgaben: ohne Schnelleingabe, Knöpfe über der Aufgabe (Complete, In eigenem Fenster, „…“) mit Tooltips, Zustand „In Progress“ mit grauem Ring statt Prozent (Menü „Status“ mit Zuständen und Ringen), erledigte Aufgabe nach Rückfrage wieder offen", task_pills_ring_reopen, results)
+
+    def task_stage_lists():
+        # Drei Zustände: „In Progress“ zeigt auch IN-PROCESS ohne Prozentwert (Thunderbirds Filter kennt nur > 0 %);
+        # abgesagte Aufgaben stehen grau unter „Completed“ (Text „Cancelled“, Datum nie rot, nicht durchgestrichen),
+        # nicht unter „Open“ (designer 22.12.2026, D5); das Menü „Status“ ändert zwei gewählte Aufgaben in einem
+        # Rückgängig-Schritt
+        res = m.js(CAL_CHECK_JS + r"""
+          await groesse(1500, 900, 600);
+          const c = testCalendar();
+          const { CalTodo } = ChromeUtils.importESModule("resource:///modules/CalTodo.sys.mjs");
+          const { cal } = ChromeUtils.importESModule("resource:///modules/calendar/calUtils.sys.mjs");
+          const mk = async (title, f) => { const t = new CalTodo(); t.title = title; t.calendar = c; f?.(t); return c.addItem(t); };
+          const gestern = cal.dtz.now(); gestern.isDate = true; gestern.day -= 1;
+          const saved = [await mk("Halo Zustand Arbeit", t => (t.status = "IN-PROCESS")),
+            await mk("Halo Zustand Abgesagt", t => { t.status = "CANCELLED"; t.dueDate = gestern; }),
+            await mk("Halo Zustand Stapel 1"), await mk("Halo Zustand Stapel 2")];
+          const out = {};
+          const tree = d.getElementById("calendar-task-tree");
+          const titles = () => (tree.mTaskArray || []).map(t => t.title).filter(x => /^Halo Zustand/.test(x)).sort();
+          const pick = async key => { d.querySelector(`#mcTaskLists [data-list="${key}"]`)?.click(); await ruhig(900); };
+          try {
+            tm.openTab("tasks", {}); await ruhig(1500);
+            await pick("progress"); out.progress = titles();
+            await pick("all"); out.open = titles();
+            await pick("completed"); out.completed = titles();
+            const card = [...d.getElementById("mcTaskCards").children].find(k => /Halo Zustand Abgesagt/.test(k.textContent));
+            const title = card?.querySelector(".mc-tc-title"), due = card?.querySelector(".mc-tc-due");
+            out.card = card ? { cancelled: card.hasAttribute("data-cancelled"), stage: card.dataset.stage, state: card.querySelector(".mc-tc-state")?.textContent,
+              title: csOf(title).color, want: colorOf(d, "var(--mt-text-tertiary)"), deco: csOf(title).textDecorationLine,
+              overdue: !!due?.hasAttribute("data-overdue"), dueColor: due ? csOf(due).color : null } : null;
+            // zwei offene Aufgaben wählen, „Status“ > „In Progress“, dann einmal Rückgängig
+            await pick("all");
+            const idx = name => tree.mTaskArray.findIndex(t => t.title == name);
+            tree.focus(); tree.view.selection.select(idx("Halo Zustand Stapel 1")); tree.view.selection.toggleSelect(idx("Halo Zustand Stapel 2")); await ruhig(400);
+            out.selected = w.getSelectedTasks().length;
+            const popup = d.querySelector('#task-context-menu-progress > menupopup');
+            popup?.dispatchEvent(new w.Event("popupshowing"));
+            out.menuLabel = d.getElementById("task-context-menu-progress")?.getAttribute("label");
+            popup?.querySelector("menuitem.mc-stage-1")?.doCommand();
+            const stapel = async () => Promise.all([2, 3].map(async i => (await c.getItem(saved[i].id))?.status || null));
+            await till(async () => (await stapel()).every(s => s == "IN-PROCESS"), 4000); await ruhig(300);
+            out.batch = await stapel();
+            w.undo(); await till(async () => (await stapel()).every(s => s != "IN-PROCESS"), 4000); await ruhig(300);
+            out.undo = await stapel();
+          } finally {
+            await pick("all"); w.taskViewUpdate("throughcurrent");
+            for (const it of saved) { try { await c.deleteItem(await c.getItem(it.id) || it); } catch {} }
+            for (const t of [...tm.tabInfo].slice(1)) tm.closeTab(t);
+          }
+          return out;""")
+        k = res.get("card") or {}
+        stapel = ["Halo Zustand Stapel 1", "Halo Zustand Stapel 2"]
+        ok = ("Halo Zustand Arbeit" in (res.get("progress") or []) and "Halo Zustand Abgesagt" not in (res.get("progress") or [])
+              and "Halo Zustand Abgesagt" not in (res.get("open") or []) and all(s in (res.get("open") or []) for s in stapel)
+              and res.get("completed") == ["Halo Zustand Abgesagt"]
+              and k.get("cancelled") and k.get("stage") == "cancelled" and k.get("state") == "Cancelled"
+              and same_color(k.get("title", ""), k.get("want", "")) and k.get("deco") == "none" and not k.get("overdue")
+              and res.get("selected") == 2 and res.get("menuLabel") == "Status"
+              and res.get("batch") == ["IN-PROCESS", "IN-PROCESS"] and all(s != "IN-PROCESS" for s in (res.get("undo") or ["IN-PROCESS"])))
+        return ok, f"{res}"
+    check("Aufgaben: „In Progress“ zeigt auch Aufgaben mit Status in Arbeit ohne Prozentwert, abgesagte stehen grau mit „Cancelled“ unter „Completed“ statt unter „Open“, das Menü „Status“ ändert mehrere Aufgaben in einem Rückgängig-Schritt", task_stage_lists, results)
 
     def task_more_menu():
         # Aufgaben, neue Detailansicht 5a/5d: „…“ über der Aufgabe öffnet Duplicate ⌘D, Move to List >, Open in New Window ⌘O,

@@ -43938,7 +43938,9 @@ Neu
             for x, ps in r["grund"]:
                 a = 0.5 + 0.5 * math.cos(math.pi * min(x, 240) / 240)
                 soll = [a * s + (1 - a) * g for s, g in zip(r["spalte"], r["seite"])]
-                if all(max(abs(u - v) for u, v in zip(p, soll)) > 3 for p in (ps[:1] if x < 89 else ps)):
+                # (hell fällt der leise Schatten der Röhre, T6, bis rund 12 px neben die Röhre: dort darf der Grund bis 8 dunkler sein)
+                tief = 8 if (not r["dark"] and 10 <= x <= 80) else 3
+                if all(max(max(u - v, v - u - (tief - 3)) for u, v in zip(p, soll)) > 3 for p in (ps[:1] if x < 89 else ps)):
                     bad.append(f"{k}: Grund bei {x} px {ps} statt {[round(v) for v in soll]}"); break
             ref = out.get(f"aus-{tile}")
             if k == tile and ref:
@@ -44593,11 +44595,39 @@ Neu
           } finally { if (alt == null) Services.prefs.clearUserPref(P); else Services.prefs.setStringPref(P, alt); await ruhig(800); }
           return o;""")
         dark = (res.get("1.0") or {}).get("dark")
-        soll = {"1.0": "rgba(17, 17, 18, 0.5)" if dark else "rgba(38, 38, 44, 0.18)", "2.0": "rgb(17, 17, 18)" if dark else "rgba(38, 38, 44, 0.34)"}
+        soll = {"1.0": "rgba(17, 17, 18, 0.5)" if dark else "rgba(52, 56, 70, 0.08)", "2.0": "rgb(17, 17, 18)" if dark else "rgba(52, 56, 70, 0.15)"}
         ok = all((res.get(k) or {}).get("rand") == v for k, v in soll.items())
         return ok, f"soll {soll}, ist {res}"
     check("Seitenleiste: Haarlinie der Glasröhre auf Bildschirmen mit einfacher Auflösung mit halber Deckung, auf Retina wie gezeichnet",
           sidebar_roehre_haarlinie, results)
+
+    def sidebar_roehre_hell_t6():
+        # Helle Glasröhre T6 (Board …U9lHY, designer 25.12.2026): hell gewölbtes Glas im Verlauf (Rand #C6C8CF, Mitte #EEEFF2), Haarlinie
+        # rgba(52,56,70,.15) an den Enden oben 80 % / unten 90 % und nach 40 px voll, leiser Schatten außen, Lichteinfall 70 % / 24 %,
+        # KEINE Lichtkante innen (sonst Doppellinie mit der Haarlinie); dunkel unverändert: Glas #272729 bis #303032, Lichtkante innen
+        # 0,75 px Weiß 46 % / 30 %, Haarlinie 40 % an den Enden nach 54 px, kein Schatten. Eingeblendet und schwebend gleich.
+        res = m.js(roehre_ein_js + r"""
+          const lies = () => { const box = d.querySelector("#spacesToolbar > .mc-roehre"), cs = getComputedStyle(box);
+            const kante = getComputedStyle(box, "::before").boxShadow, haar = getComputedStyle(box, "::after");
+            const alphas = [...kante.matchAll(/rgba?\(([^)]*)\)/g)].map(x => { const v = x[1].split(",").map(Number); return v.length > 3 ? v[3] : 1; });
+            return { dark: w.matchMedia("(prefers-color-scheme: dark)").matches, float: d.getElementById("spacesToolbar").hasAttribute("mc-float"),
+              glas: cs.backgroundImage, schatten: cs.boxShadow, kante, kanteSichtbar: alphas.some(a => a > 0), maske: haar.maskImage || haar.webkitMaskImage,
+              oben: cs.getPropertyValue("--mt-r-oben").trim(), unten: cs.getPropertyValue("--mt-r-unten").trim() }; };
+          const o = { ein: lies() };
+          return o;""")
+        r = res.get("ein") or {}
+        if r.get("dark"):
+            ok = (r.get("kanteSichtbar") and "rgba(255, 255, 255, 0.46)" in r.get("kante", "") and r.get("schatten") == "none"
+                  and "rgb(39, 39, 41)" in r.get("glas", "") and "rgb(48, 48, 50)" in r.get("glas", "")
+                  and "54px" in r.get("maske", "") and r.get("oben") == "0.105")
+        else:
+            ok = (not r.get("kanteSichtbar") and "rgb(198, 200, 207)" in r.get("glas", "") and "rgb(238, 239, 242)" in r.get("glas", "")
+                  and "rgba(30, 34, 48, 0.07) 0px 1px 1.5px 0px" in r.get("schatten", "") and "rgba(30, 34, 48, 0.07) 0px 5px 12px 0px" in r.get("schatten", "")
+                  and "0.8" in r.get("maske", "") and "0.9" in r.get("maske", "") and "40px" in r.get("maske", "")
+                  and r.get("oben") == "0.7" and r.get("unten") == "0.24")
+        return ok, f"{res}"
+    check("Seitenleiste: helle Glasröhre mit gewölbtem Glas (Verlauf), leisem Schatten, Haarlinie an den Enden schwächer und ohne Lichtkante innen, dunkel unverändert mit Lichtkante",
+          sidebar_roehre_hell_t6, results)
 
     def sidebar_drag_button():
         # Seitenleiste durch Ziehen der Trennlinie nach links eingeklappt: der Seitenleisten-Knopf steht wie nach dem

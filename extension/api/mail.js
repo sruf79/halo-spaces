@@ -2087,37 +2087,45 @@ const TagColors = {
         delete pane.__mcTagStyles;
       });
     }
-    const hook = Tags => {
-      if (!Tags || Tags.prototype.__mcConnected) {
-        return;
-      }
-      const original = Tags.prototype.connectedCallback;
-      Tags.prototype.__mcConnected = original;
-      Tags.prototype.connectedCallback = function (...args) {
-        const result = original.apply(this, args);
+    // Neue Symbolfelder beobachten statt connectedCallback am Prototyp zu ersetzen: der Browser liest die
+    // Lebenszyklus-Rückrufe eines Custom Elements nur einmal bei customElements.define, ein späterer
+    // Austausch am Prototyp wird nie aufgerufen. Den Schattenbaum legt Thunderbird beim Einhängen synchron
+    // an, der Beobachter läuft danach und findet ihn also schon vor.
+    if (!win.__mcTagObserver) {
+      const scan = node => {
+        if (node.nodeType != 1) {
+          return;
+        }
+        if (node.localName == "thread-card-tags") {
+          this.addSheet(node);
+        }
+        for (const el of node.getElementsByTagName("thread-card-tags")) {
+          this.addSheet(el);
+        }
+      };
+      const observer = new win.MutationObserver(records => {
         try {
-          TagColors.addSheet(this);
+          for (const r of records) {
+            for (const n of r.addedNodes) {
+              scan(n);
+            }
+          }
         } catch (e) {
           log("tag sheet", e);
         }
-        return result;
-      };
-      for (const el of doc.querySelectorAll("thread-card-tags")) {
-        this.addSheet(el);
-      }
+      });
+      // (die Karten liegen in der Mailliste; nur ohne sie das ganze Dokument)
+      const scope = doc.getElementById("threadTree") || doc.documentElement;
+      observer.observe(scope, { childList: true, subtree: true });
+      win.__mcTagObserver = observer;
+      scan(scope);
       push(() => {
-        Tags.prototype.connectedCallback = original;
-        delete Tags.prototype.__mcConnected;
+        observer.disconnect();
+        delete win.__mcTagObserver;
         for (const el of doc.querySelectorAll("thread-card-tags")) {
           el.shadowRoot?.querySelector("link.mc-tag-sheet")?.remove();
         }
       });
-    };
-    const Tags = win.customElements.get("thread-card-tags");
-    if (Tags) {
-      hook(Tags);
-    } else {
-      win.customElements.whenDefined("thread-card-tags").then(hook, () => {});
     }
     push(() => doc.getElementById("mc-tag-colors")?.remove());
   },

@@ -14046,7 +14046,10 @@ def calendar_checks(m, results):
             await api.setSetting("weatherPlace", ""); await ruhig(300);
             await api.setSetting("weather", false); await ruhig(300);
             out.off = { attr: title.dataset.weather || null, tip: title.getAttribute("title"), iconTip: d.getElementById("mcTodayWeather")?.getAttribute("title") ?? null, icon: shown() };
-            // Ortung scheitert: ohne Wunsch (force) nicht von selbst wiederholen, auch nicht nach 30 Minuten
+            // Ortung scheitert: ohne Wunsch (force) nicht von selbst wiederholen, auch nicht nach 30 Minuten.
+            // Wetter muss dafür an sein (Weather.refresh bricht seit der Begrüßungs-Änderung bei ausgeschaltetem Wetter ab, ohne zu orten);
+            // das Einschalten ortet einmal über die Ersatzfunktion „denied“ von oben, danach beginnt die Zählung neu
+            await api.setSetting("weather", true); await ruhig(300);
             Cu.evalInSandbox(`globalThis.__mcLoc = 0; Weather.locate = async () => { __mcLoc++; return { error: "unavailable" }; };`, g);
             Services.prefs.clearUserPref("extensions.mailcards.weatherState");
             for (let i = 0; i < 10; i++) {

@@ -5729,6 +5729,12 @@ menupopup > .folderMenuItem:is([_moz-menuactive]:not([disabled]), [disabled]) {
   box-shadow: inset 1px 0 0 var(--mt-float-rim), var(--mt-tiles-shadow) !important;
 }
 
+/* U9sTY: neben der Leiste über der Webseite keine Kante – Leiste und Seitenleiste sind ein Grund */
+:root[mc-fifth-current][mc-fifth="web"] #spacesToolbar:not([mc-seite], [mc-float]) {
+  border-image: linear-gradient(to bottom, transparent var(--mc-web-band-b, 0px), var(--mt-sidebar-border) var(--mc-web-band-b, 0px)) 1;
+  clip-path: polygon(0 0, 100% 0, 100% var(--mc-web-band-b, 0px), calc(100% + 12px) var(--mc-web-band-b, 0px), calc(100% + 12px) 100%, 0 100%);
+}
+
 /* keine Kapsel – alle Knöpfe bekommen gleich viel Höhe (Container auflösen) */
 #spacesToolbar .spaces-toolbar-container {
   display: contents !important;
@@ -5935,13 +5941,13 @@ menupopup > .folderMenuItem:is([_moz-menuactive]:not([disabled]), [disabled]) {
   }
 }
 
-/* UxPoQ (designer 25.12.2026): Zähler am Chat-Symbol an der Stelle des roten Punkts an Settings, Mitte 14 px rechts
+/* UxPoQ (designer 25.12.2026): Zähler am Chat-Symbol an der Stelle des roten Punkts an Settings, Mitte 13 px rechts
    und über der Symbolmitte, 16 px hoch, wächst nach links (rechtes Ende fest), ab 100 „99+“ (Merkmal mc-many) */
 #spacesToolbar #chatButton > .spaces-badge-container {
   inset-inline: auto !important;
   left: auto !important;
-  right: calc(50% - 22px) !important;
-  top: calc(50% - 22px) !important;
+  right: calc(50% - 21px) !important;
+  top: calc(50% - 21px) !important;
   box-sizing: border-box;
   min-width: 16px;
   height: 16px;
@@ -5972,6 +5978,12 @@ menupopup > .folderMenuItem:is([_moz-menuactive]:not([disabled]), [disabled]) {
     background: #FF453A;
     box-shadow: 0 0 0 2px #303032;
   }
+}
+
+/* UxPoQ: Zähler samt Ring nur, wenn der fünfte Platz wirklich Chat ist; bei Webseite oder Erweiterung weg (Thunderbird
+   führt den Stand weiter, beim Zurückwechseln ist er sofort aktuell da) */
+:root:is([mc-fifth="addon"], [mc-fifth="web"]) #spacesToolbar #chatButton > .spaces-badge-container {
+  display: none !important;
 }
 
 /* Fünfter Bereich (Erweiterung: mc-fifth = chat | addon | web | none): ohne
@@ -10490,7 +10502,9 @@ calendar-minimonth:not(#calMinimonth, #today-minimonth, #from-minimonth, #to-min
 
 @media (prefers-reduced-motion: reduce) {
   :root[mc-tab="calendar"] #viewToggle,
-  :root[mc-tab="chat"] #chat-view-toolbox {
+  :root[mc-tab="chat"] #chat-view-toolbox,
+  :root[mc-search-wide][mc-tab="calendar"] #viewToggle,
+  :root[mc-search-wide][mc-tab="chat"] #chat-view-toolbox {
     transition: none !important;
   }
 }

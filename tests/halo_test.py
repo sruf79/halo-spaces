@@ -42163,6 +42163,7 @@ Neu
               const look = () => ({ color: root.hasAttribute("mc-web-color"), bg: rgb(w.getComputedStyle(band()).backgroundColor),
                 side: rgb(w.getComputedStyle(d.getElementById("spacesToolbar")).backgroundColor),
                 fg: rgb(w.getComputedStyle(wt.urlbar).color), line: w.getComputedStyle(band()).boxShadow != "none",
+                fgRaw: w.getComputedStyle(wt.urlbar).color, bgRaw: w.getComputedStyle(band()).backgroundColor,
                 name: wt.urlbar.value, tip: wt.urlbar.closest(".contentTabAddress")?.getAttribute("tooltiptext") || "",
                 lock: w.getComputedStyle(wt.root.querySelector(".contentTabSecurity")).display });
               const go = async (path, title) => {
@@ -42196,6 +42197,9 @@ Neu
                     and v.get("line") is True and v.get("name") == "127.0.0.1" and v.get("tip", "").startswith(base + "/")
                     and v.get("lock") == "none"):
                 bad.append(k)
+            # Lesbarkeit: Schrift gegen den Grund der Leiste mindestens 4,5 (WCAG AA), nicht nur gleich wie bei den anderen Seiten
+            elif contrast(v.get("fgRaw"), v.get("bgRaw")) < 4.5:
+                bad.append(f"{k}: Schrift schlecht lesbar")
         ld, lf = res.get("loading") or {}, res.get("loaded") or {}
         if not (ld.get("attr") and ld.get("opacity", 0) > 0.9 and ld.get("h") == 2):
             bad.append("Ladelinie fehlt")

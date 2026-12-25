@@ -28522,6 +28522,98 @@ def run_checks(m, version, profile, results):
         return ok, str(res)
     check("Mailansicht: Pinch und ⌘ + Mausrad zoomen auch die Karten einer Konversation", conversation_zoom, results)
 
+    def conversation_zoom_keep():
+        # Pinch in den Karten einer Konversation (Soll des designers 24.12.2026): bei jeder Stufe unter, über und quer über
+        # 100 % dieselben Zeilenenden wie bei 100 % (vorher verkleinerte fitWideMessage unter 100 % ein zweites Mal, aus
+        # 80 % wurden 64 % mit neuem Umbruch); der Punkt unter dem Zeiger bleibt senkrecht und ab 100 % auch waagrecht auf
+        # 2 px stehen (vorher zählte ein Anteil der ganzen Karte samt Kopf, und waagrecht wuchs die Mail nur vom linken
+        # Rand aus); keine senkrechte Scrollleiste in der Karte; der rechte Rand der vergrößerten Mail ist durch Scrollen
+        # erreichbar. Die Wörter sind feste Kästchen: die Zeilenenden hängen dann nur an der Breite der Seite, nicht an
+        # der Schriftglättung je Stufe
+        res = m.js(READING_JS + r"""
+          if (!root.containsChildNamed("ZoomHalt")) { root.createSubfolder("ZoomHalt", null); await bis(() => root.containsChildNamed("ZoomHalt"), "Ordner ZoomHalt", 4000); }
+          const zh = root.getChildNamed("ZoomHalt");
+          if (!zh.getTotalMessages(false)) {
+            const wort = (a, i) => `<span class="w" style="display:inline-block;width:58px;height:16px;background:#ddd">${i}</span> `;
+            const absatz = a => `<p id="${a}">${[...Array(28).keys()].map(i => wort(a, i)).join("")}</p>`;
+            const html = `<html><body>${[...Array(40).keys()].map(k => absatz(k == 20 ? "mitte" : "p" + k)).join("")}</body></html>`;
+            const lf = zh.QueryInterface(Ci.nsIMsgLocalMailFolder);
+            lf.addMessage(raw({ id: "halo-zh-1", subject: "Zoomhalt", date: new Date(Date.now() - 86400000 * 3), type: "text/html; charset=UTF-8", body: html }));
+            lf.addMessage("References: <halo-zh-1@example.invalid>\r\n" + raw({ id: "halo-zh-2", subject: "Re: Zoomhalt", body: "Kurze erfundene Antwort.\r\n" }));
+            await bis(() => zh.getTotalMessages(false) >= 2, "Testmails gespeichert", 5000);
+          }
+          a3.displayFolder(zh.URI); await bis(() => a3.gFolder?.URI == zh.URI && a3.gDBView?.rowCount > 0, "Ordner ZoomHalt", 6000);
+          a3.gViewWrapper.showThreaded = true; await ruhig(300); a3.gDBView.doCommand(Ci.nsMsgViewCommandType.collapseAll); await ruhig(200);
+          const box = () => a3.document.querySelector("#mcConversation:not(.mc-stack)");
+          const cards = () => [...(box()?.querySelectorAll(".mc-conv-card") || [])];
+          const brow = c => c.querySelector("browser.mc-conv-browser");
+          const pane = c => brow(c)?.contentDocument?.getElementById("messagepane");
+          const zoomOf = () => Math.round((pane(cards()[0])?.browsingContext?.fullZoom || 0) * 100) / 100;
+          // Mitte eines Elements im Mailtext einer Karte in Pixeln von a3
+          const lage = (c, el) => { const b = brow(c).getBoundingClientRect(), p = pane(c).getBoundingClientRect(), z = pane(c).browsingContext.fullZoom || 1, r = el.getBoundingClientRect();
+            return { x: b.left + p.left + (r.left + r.width / 2) * z, y: b.top + p.top + (r.top + r.height / 2) * z }; };
+          const rad = async (P, dy) => { w.windowUtils.sendWheelEvent(a3.mozInnerScreenX - w.mozInnerScreenX + P.x, a3.mozInnerScreenY - w.mozInnerScreenY + P.y,
+            0, dy, 0, 0, Ci.nsIDOMWindowUtils.MODIFIER_CONTROL, 0, 0, 0); await ruhig(80); };
+          const ruhe = async () => { await ruhig(500); await stabil(() => cards().map(c => Math.round(c.getBoundingClientRect().height)).join() + "|" + Math.round(box().scrollTop), 3000); };
+          // Strg-Rad in Pixeln: Stufe × e^(−dy/100), je Ereignis höchstens 20 % weit
+          const auf = async (P, ziel) => { for (let i = 0; i < 30 && Math.abs(zoomOf() - ziel) >= 0.03; i++) await rad(P, Math.max(-20, Math.min(20, Math.round(Math.log(zoomOf() / ziel) * 100)))); await ruhe(); };
+          // Zeilenanfänge des Absatzes „mitte“ (Nummern der Wörter, mit denen eine Zeile beginnt)
+          const zeilen = c => { let top = null; const anf = [];
+            [...pane(c).contentDocument.querySelectorAll("#mitte .w")].forEach((el, i) => { const t = el.getBoundingClientRect().top; if (top == null || t > top + 4) { anf.push(i); top = t; } });
+            return anf.join(","); };
+          const out = { stufen: [] };
+          try {
+            a3.threadTree.selectedIndex = -1; await ruhig(100); a3.threadTree.selectedIndex = 0;
+            await bis(() => box() && !box().classList.contains("mc-conv-loading") && cards().length == 2 && cards().every(c => c.__mcFitted), "Konversation", 8000); await ruhig(500);
+            const lang = cards().find(c => pane(c)?.contentDocument?.getElementById("mitte"));
+            if (!lang) return { found: false };
+            const kurz = cards().find(c => c != lang), mdoc = () => pane(lang).contentDocument;
+            // Absatz „mitte“ in die Mitte der Konversation, Zeiger auf das Wort darin bei 60 % der Breite des Mailtexts
+            const br = box().getBoundingClientRect();
+            box().scrollTop += lage(lang, mdoc().getElementById("mitte")).y - (br.top + br.height / 2); await ruhe();
+            const b0 = brow(lang).getBoundingClientRect(), p0 = pane(lang).getBoundingClientRect();
+            const ziel = { x: b0.left + p0.left + p0.width * 0.6, y: br.top + br.height / 2 };
+            const nah = el => { const q = lage(lang, el); return Math.hypot(q.x - ziel.x, q.y - ziel.y); };
+            const wort = [...mdoc().querySelectorAll("#mitte .w")].sort((a, b) => nah(a) - nah(b))[0];
+            const P = lage(lang, wort);
+            out.P = [Math.round(P.x), Math.round(P.y)];
+            out.zeilen100 = zeilen(lang);
+            // erst über 100 % (der Punkt bleibt auch waagrecht), dann darunter und quer über 100 % (bis 100 % beginnt der Text
+            // links, waagrecht zählt dort nur die Rückkehr auf 100 %)
+            for (const [soll, waag] of [[1.25, 1], [2, 1], [1.5, 1], [1, 1], [0.8, 0], [0.6, 0], [1.25, 0], [0.8, 0], [1, 1]]) {
+              await auf(P, soll);
+              const L = lage(lang, wort), tw = pane(lang).contentWindow, kw = pane(kurz).contentWindow;
+              out.stufen.push({ soll, z: zoomOf(), x: waag, dx: Math.round((L.x - P.x) * 10) / 10, dy: Math.round((L.y - P.y) * 10) / 10, zeilen: zeilen(lang),
+                maxY: [Math.round(tw.scrollMaxY), Math.round(kw.scrollMaxY)], oy: tw.getComputedStyle(tw.document.documentElement).overflowY });
+            }
+            // vergrößert: der rechte Rand der Mail ist durch Scrollen erreichbar
+            await auf(P, 2);
+            const tw = pane(lang).contentWindow;
+            tw.scrollTo({ left: tw.scrollMaxX, behavior: "instant" }); await ruhig(200);
+            out.rechts = { max: Math.round(tw.scrollMaxX), rand: Math.round(tw.document.documentElement.getBoundingClientRect().right - tw.innerWidth) };
+          } finally {
+            for (let i = 0; i < 12 && box(); i++) {
+              const z = zoomOf(); if (z == 1) break;
+              const r = box().getBoundingClientRect();
+              await rad({ x: r.left + r.width / 2, y: r.top + 150 }, Math.round(Math.log(z) * 100)); await ruhig(300);
+            }
+            out.ende = cards().map(c => Math.round((pane(c)?.browsingContext?.fullZoom || 0) * 100) / 100);
+            a3.gViewWrapper.showUnthreaded = true;
+          }
+          return out;""")
+        st = res.get("stufen") or []
+        rechts = res.get("rechts") or {}
+        ok = (len(st) == 9 and bool(res.get("zeilen100"))
+              and all(abs(s.get("z", 0) - s["soll"]) <= 0.05 for s in st)
+              and all(s.get("zeilen") == res["zeilen100"] for s in st)
+              and all(abs(s.get("dy", 99)) <= 2 for s in st)
+              and all(abs(s.get("dx", 99)) <= 2 for s in st if s.get("x"))
+              and all(max(s.get("maxY") or [99]) <= 1 and s.get("oy") == "hidden" for s in st)
+              and rechts.get("max", 0) > 10 and rechts.get("rand", 99) <= 1
+              and res.get("ende") == [1, 1])
+        return ok, str(res)
+    check("Mailansicht: Pinch in einer Konversation bricht bei keiner Stufe zwischen 60 und 200 % neu um, der Punkt unter dem Zeiger bleibt stehen, keine Scrollleiste in der Karte, rechter Rand erreichbar", conversation_zoom_keep, results)
+
     def print_style():
         # gedruckte Mail wie Apple Mail: Kopf in Systemschrift, Beschriftungen halbfett grau, Betreff fett, feine Linie
         # darunter, Textmail in Systemschrift (Druckdarstellung über mediumOverride = "print" nachgestellt)

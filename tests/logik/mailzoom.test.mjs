@@ -26,3 +26,25 @@ test("Zoom: eine Raste am Mausrad zoomt gleich weit, auch wenn Windows die Zeile
   // Strg + Mausrad (Windows, Linux) ebenso
   assert.equal(mailZoomStep(1, { deltaY: -6, deltaMode: 1 }), mailZoomStep(1, { deltaY: -3, deltaMode: 1 }));
 });
+
+test("Zoom: verkleinerte Mail wird nicht ein zweites Mal auf die Breite verkleinert", () => {
+  const { mailWidthNeed } = lade();
+  // 80 %: Seite fest auf 800 px, Ansicht 1000 px breit – das Maß der Seite meldet nur die Ansicht
+  assert.equal(mailWidthNeed(784, 1000, 1000, true), 784);
+  // ragt etwas über die Ansicht hinaus, zählt es weiter
+  assert.equal(mailWidthNeed(784, 1600, 1000, true), 1600);
+  // ohne festgehaltene Seite wie bisher
+  assert.equal(mailWidthNeed(784, 1000, 1000, false), 1000);
+  // vergrößert (Ansicht schmaler als die Seite): die Seite zählt
+  assert.equal(mailWidthNeed(784, 800, 400, true), 800);
+});
+
+test("Zoom: der Punkt unter dem Zeiger bleibt beim Zoomen stehen", () => {
+  const { zoomScrollKeep } = lade();
+  // 100 → 200 %: Zeiger 300 px vom Rand, Stelle im Text bei 300 px → neuer Scrollstand 150 (150 + 300 / 2 = 300)
+  assert.equal(zoomScrollKeep(0, 300, 1, 2), 150);
+  // zurück auf 100 %
+  assert.equal(zoomScrollKeep(150, 300, 2, 1), 0);
+  // am linken Rand bleibt der Stand
+  assert.equal(zoomScrollKeep(40, 0, 1.25, 2), 40);
+});

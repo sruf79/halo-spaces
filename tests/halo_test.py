@@ -17538,16 +17538,19 @@ def calendar_checks(m, results):
               // richtig am Tag stand)
               const row = [...agenda.querySelectorAll(":scope > li.agenda-listitem")].find(li => (li.dateString || "").slice(6, 8) == "01");
               return { sel: [...mm.querySelectorAll("td.minimonth-day[selected]")].map(td => td.textContent.trim()),
-                       off: Math.round(row.getBoundingClientRect().top - agenda.getBoundingClientRect().top), start: w.TodayPane.start.day };""")
+                       off: Math.round(row.getBoundingClientRect().top - agenda.getBoundingClientRect().top), st: Math.round(agenda.scrollTop), start: w.TodayPane.start.day };""")
         finally:
             m.pointer([{"type": "pointerMove", "duration": 0, "x": 5, "y": 5}])
             m.js(CAL_CHECK_JS + r"""
               const c = testCalendar(); for (const id of w.__mcFolgenIds || []) { const it = await c.getItem(id); if (it) await c.deleteItem(it); }
               delete w.__mcFolgenIds; try { w.TodayPane.setDay(today()); } catch {} return true;""")
         s, b = res.get("steps") or {}, res.get("back") or {}
+        # (die erste Zeile des Tages steht wie bei jeder Tageswahl 12 px unter dem Rand, der Schatten fällt in die Lücke;
+        # ganz am Listenanfang steht sie zwischen 0 und 12 px – wie in der Prüfung zum Klick)
         ok = (bool(prep.get("scrolls")) and s.get("before") == ["1"] and s.get("top5") == ["5"] and s.get("peek4") == ["4"]
               and s.get("startStill") == 1 and s.get("value") == 1 and s.get("reloads") == 0
-              and b.get("sel") == ["1"] and b.get("start") == 1 and b.get("off") is not None and abs(b["off"]) <= 2)
+              and b.get("sel") == ["1"] and b.get("start") == 1 and b.get("off") is not None
+              and (abs(b["off"] - 12) <= 2 or (b.get("st", 99) <= 1 and 0 <= b["off"] <= 12)))
         return ok, f"{res}"
     check("Today-Pane: grauer Kreis im Mini-Kalender folgt beim Scrollen dem obersten sichtbaren Tag der Liste, Klick auf den gewählten Tag bringt die Liste zurück", agenda_minimonth_follow, results)
 

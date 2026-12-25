@@ -70,7 +70,9 @@ function gmailRowHide(li, params, setAttr) {
 // (data-mc-hide an der Zeile oder darüber, auch Unterordner eines ausgeblendeten Ordners) zählen für die Tastatur nicht;
 // die gewählte Zeile bleibt erreichbar (sonst fände selectedIndex sie nicht und die Taste spränge an den Anfang)
 function folderKeyRows(rows) {
-  return rows.filter(r => r.classList.contains("selected") || !r.closest("li[mc-collapsed], li[data-mc-hide]"));
+  // (der aufgelöste Gmail-Zwischenordner „[Gmail]“ ist selbst unsichtbar, seine Unterordner bleiben)
+  return rows.filter(r => r.classList.contains("selected") ||
+    (!r.hasAttribute("data-mc-flatten") && !r.closest("li[mc-collapsed], li[data-mc-hide]")));
 }
 
 // Zeilen der Ordnerliste in der gezeichneten Reihenfolge: Geschwister nach style.order (Konten und Ordner werden nur

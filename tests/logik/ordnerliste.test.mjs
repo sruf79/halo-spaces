@@ -44,8 +44,9 @@ test("Gmail: einmal ausgeblendet erscheint die Zeile wieder, sobald Mails oder U
 });
 
 // Zeilen-Attrappe für die Tastenwahl: zu = eingeklappt oder ausgeblendet an der Zeile selbst oder darüber
-const zeile = (name, { zu = false, gewaehlt = false } = {}) => ({
+const zeile = (name, { zu = false, gewaehlt = false, aufgeloest = false } = {}) => ({
   name,
+  hasAttribute: a => a == "data-mc-flatten" && aufgeloest,
   classList: { contains: k => k == "selected" && gewaehlt },
   closest: () => (zu ? {} : null),
 });
@@ -60,6 +61,14 @@ test("Ordnerliste Tasten: eine gewählte, ausgeblendete Zeile bleibt erreichbar"
   const { folderKeyRows } = lade();
   const a = zeile("Inbox"), b = zeile("Leer", { zu: true, gewaehlt: true });
   assert.deepEqual(folderKeyRows([a, b]).map(r => r.name), ["Inbox", "Leer"]);
+});
+
+test("Ordnerliste Tasten: aufgelöste Zeile („[Gmail]“) fällt heraus, ihre Unterzeile bleibt, gewählt bleibt sie erreichbar", () => {
+  const { folderKeyRows } = lade();
+  const g = zeile("[Gmail]", { aufgeloest: true }), sub = zeile("Wichtig");
+  assert.deepEqual(folderKeyRows([g, sub]).map(r => r.name), ["Wichtig"]);
+  const gw = zeile("[Gmail]", { aufgeloest: true, gewaehlt: true });
+  assert.deepEqual(folderKeyRows([gw, sub]).map(r => r.name), ["[Gmail]", "Wichtig"]);
 });
 
 // Baum-Attrappe: Zeile mit style.order und optionalen Unterzeilen

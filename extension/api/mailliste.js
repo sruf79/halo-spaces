@@ -2528,14 +2528,23 @@ class EnhancerMailliste {
         return;
       }
       toggleMode(li);
+      // (Klick auf den Pfeil: Fokus wie bisher auf der Ordnerliste, nicht auf dem Pfeil)
+      if (doc.activeElement?.closest?.(".mc-mode-twisty")) {
+        tree.focus();
+      }
     };
     tree.addEventListener("click", onModeClick);
     // Taste auf dem Pfeil selbst (vor Thunderbirds Listentasten, in der Einfangphase)
     const onModeKey = event => {
       const tw = event.target.closest?.(".mc-mode-twisty");
       const li = tw?.closest("li[data-mode]");
-      if (li && li.parentElement === tree) {
-        keyStationPress(event, tw, () => toggleMode(li));
+      if (!li || li.parentElement !== tree) {
+        return;
+      }
+      if (!keyStationPress(event, tw, () => toggleMode(li)) && (event.key == "Delete" || event.key == "Backspace")) {
+        // Thunderbird löscht sonst die gewählte Mail: cmd_delete fragt nur „Fokus genau auf der Ordnerliste?“
+        event.preventDefault();
+        event.stopPropagation();
       }
     };
     tree.addEventListener("keydown", onModeKey, true);

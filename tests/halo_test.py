@@ -34807,7 +34807,8 @@ Neu
           // gespeichertes „table“ (früherer Stand): das Menü zeigt „Card View“ gewählt und löscht den Wert
           Services.prefs.setCharPref("extensions.mailcards.taskView", "table");
           btn.click(); await until(() => popup.state == "open", 2000); await ruhig(200);
-          out.table = { checked: [...popup.querySelectorAll("menuitem[checked='true']")].map(i => i.dataset.view),
+          // nur die Ansichten zählen, nicht die Häkchen im Untermenü „Sort By“
+          out.table = { checked: [...popup.querySelectorAll("menuitem[data-view][checked='true']")].map(i => i.dataset.view),
                         pref: Services.prefs.getCharPref("extensions.mailcards.taskView", "gelöscht") };
           popup.hidePopup(); await ruhig(200);
           await pick("list"); out.list = { cols: cols(), ...geo(), side: d.documentElement.hasAttribute("mc-task-side") };
@@ -36290,6 +36291,10 @@ Neu
             const row = await till(() => { for (let i = 0; i < tree.mTreeView.rowCount; i++) if (tree.mTreeView.getItemAtIndex?.(i)?.title == "Halo Detailaufgabe" || tree.getTaskAtRow?.(i)?.title == "Halo Detailaufgabe") return i + 1; return 0; }, 6000) - 1;
             out.row = row;
             if (row < 0) return out;
+            // Fenster aktiv wie vor dem Streichen der Tabelle (dort fokussierte der Teil zum Fokusrechteck das Fenster):
+            // „Complete“ mit Pfeil und „Knöpfe der gewählten Aufgabe“ hängen per nach= an dieser Prüfung und klicken mit
+            // echter Maus; unter ESR blieb das Menü ohne aktives Fenster zu (CI 25.12.2026)
+            w.focus(); await till(() => Services.focus.activeWindow == w, 3000);
             tree.focus(); tree.mTreeView.selection.select(row); await ruhig(900);
             const frame = d.getElementById("calendar-task-details-description");
             const b = await till(() => { const x = frame.contentDocument?.body; return x && /Halo Notiz/.test(x.textContent) && x; }, 4000);
@@ -36526,8 +36531,10 @@ Neu
             // gespeichertes „table“ (früherer Stand): die Karten bleiben, das Menü zeigt „Card View“ gewählt, der Wert ist danach gelöscht
             Services.prefs.setCharPref("extensions.mailcards.taskView", "table");
             popup?.dispatchEvent(new w.Event("popupshowing")); await ruhig(600);
-            out.table = { cards: list.getBoundingClientRect().height > 0, tree: tree.getBoundingClientRect().height > 50,
-                          checked: popup ? [...popup.querySelectorAll("menuitem[checked='true']")].map(i => i.dataset.view) : null,
+            // Thunderbirds Baum behält in der Kartenansicht seine Höhe und ist nur unsichtbar (wie treeShown oben);
+            // gezählt werden nur die Ansichten, nicht die Häkchen im Untermenü „Sort By“
+            out.table = { cards: list.getBoundingClientRect().height > 0, tree: w.getComputedStyle(tree).opacity != "0" || w.getComputedStyle(tree).pointerEvents != "none",
+                          checked: popup ? [...popup.querySelectorAll("menuitem[data-view][checked='true']")].map(i => i.dataset.view) : null,
                           pref: Services.prefs.getCharPref("extensions.mailcards.taskView", "gelöscht") };
           } finally {
             Services.prefs.clearUserPref("extensions.mailcards.taskView"); w.taskViewUpdate("throughcurrent");
@@ -36705,7 +36712,7 @@ Neu
               and not ly.get("trash") and bool(plus) and plus["l"] >= ly["listRight"] and ly["actRight"] <= ly["detRight"]
               and abs(ly.get("line", 0) - ly.get("split", -9)) <= 1 and ly.get("details", 0) >= ly.get("detMin", 9999) - 1
               and em.get("hidden") and em.get("text") == "No Task Selected" and em.get("content") and em.get("vis") == "visible"
-              and res.get("viewMenu") == ["Card View", "Table View", "Kanban View"]
+              and res.get("viewMenu") == ["Card View", "Kanban View"]
               and (not res.get("drag") or (res["drag"]["split"] <= -60 and abs(res["drag"]["plus"] - res["drag"]["split"]) <= 2
                                            and abs(res["drag"]["acts"] - res["drag"]["split"]) <= 2 and abs(res["drag"]["back"]) <= 2)))
         return ok, f"{res}"

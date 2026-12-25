@@ -16318,6 +16318,8 @@ class CardEnhancer {
       // Kapseln der Mail-Suche nur im Mail-Space zeigen; beim Wechsel das
       // Vorschlagsmenü schließen (nicht im Sekundentakt von markTab ohne Wechsel)
       if (!sameTab) {
+        // getippter, noch nicht gestarteter Begriff gehört zum verlassenen Tab: nicht im neuen suchen
+        w.clearTimeout(w.__mcMailSearchTimer);
         this.closeSearchSuggest(w);
       }
       this.renderSearchCaps(w);

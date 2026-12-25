@@ -14,7 +14,7 @@ A beautiful, colourful design for Thunderbird. Clear order for mail, calendar an
 <li>A clear message header: sender picture, folder and time, a mailing-list note with Unsubscribe that disappears once you have unsubscribed</li>
 <li>Messages in the system font (Mac: SF Pro, Windows: Segoe UI, Linux: your desktop font)</li>
 <li>Unified inboxes, Inbox always first, the search field top right – it searches the selected folder, or all mailboxes from a unified folder</li>
-<li>Card view or classic table in one menu; optionally a light accent tint behind unread mail; replied and forwarded mail marked with a small arrow</li>
+<li>Messages always appear as cards; optionally a light accent tint behind unread mail; replied and forwarded mail marked with a small arrow</li>
 <li>Quick Look in the context menu of an attachment (macOS, Thunderbird 158 or newer)</li>
 <li>Folder menu with "Run Rules" for the whole folder and "Erase Junk Mail" on the Junk folder</li>
 <li>Archive Account Locally: copies all folders of an account to Local Folders, for example before a work or school account expires</li>

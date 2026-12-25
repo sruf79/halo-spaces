@@ -14,7 +14,7 @@ Ein schönes, farbiges Design für Thunderbird. Klare Ordnung für Mail, Kalende
 <li>Übersichtlicher Mailkopf: Absenderbild, Ordner und Uhrzeit, Verteiler-Hinweis mit Abmelden, der Knopf verschwindet nach der Abmeldung</li>
 <li>Mails in der Systemschrift (Mac: SF Pro, Windows: Segoe UI, Linux: Schrift der Oberfläche)</li>
 <li>Gemeinsame Posteingänge, der Posteingang immer zuerst, das Suchfeld oben rechts – es sucht im gewählten Ordner, aus einem Sammelordner in allen Postfächern</li>
-<li>Kartenansicht oder klassische Tabelle in einem Menü; auf Wunsch ungelesene Mails zart in der Akzentfarbe hinterlegt; beantwortete und weitergeleitete Mails mit kleinem Pfeil</li>
+<li>Mails erscheinen immer als Karten; auf Wunsch ungelesene Mails zart in der Akzentfarbe hinterlegt; beantwortete und weitergeleitete Mails mit kleinem Pfeil</li>
 <li>Quick Look im Kontextmenü eines Anhangs (macOS, Thunderbird 158 oder neuer)</li>
 <li>Ordnermenü mit „Filter anwenden“ für den ganzen Ordner und „Werbung löschen“ beim Spam-Ordner</li>
 <li>Konto lokal archivieren: kopiert alle Ordner eines Kontos nach „Lokale Ordner“, etwa bevor ein Konto der Arbeit oder Uni abläuft</li>

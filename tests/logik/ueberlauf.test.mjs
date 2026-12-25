@@ -1,6 +1,8 @@
 // Symbolleisten-Überlauf wie Apple Mail: Pillen weichen nur ganz, in fester Reihenfolge
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { lade } from "./lader.mjs";
 
 // (Felder aus dem vm-Kontext haben andere Prototypen)
@@ -157,4 +159,24 @@ test("Customize Toolbar: Häkchen „Show Today Pane button“ macht Save, Resto
   // Thunderbirds eigenes Urteil bleibt: Änderung an Knöpfen, Leiste nicht im Standard, andere Bereiche
   assert.deepEqual({ ...customizeButtons({ ...ruhig, unsaved: true, isDefault: false, otherUnsaved: true }) },
     { saveDisabled: false, resetDisabled: false, hintHidden: false });
+});
+
+test("Urb0c: Breite des offenen Suchfelds", () => {
+  const { searchOpenWidth } = lade();
+  assert.equal(searchOpenWidth(0, false), 160);
+  assert.equal(searchOpenWidth(0, true), 333);
+  assert.equal(searchOpenWidth(120, false), 120);
+  assert.equal(searchOpenWidth(500, true), 333);
+});
+
+test("Urb0c: in Kalender und Chat blenden die Knöpfe links vom offenen Suchfeld aus, statt überdeckt zu werden (designer 25.12.2026)", () => {
+  const quelle = datei => readFileSync(fileURLToPath(new URL(`../../${datei}`, import.meta.url)), "utf8");
+  const spaces = quelle("chrome/spaces.css");
+  assert.match(spaces, /:root\[mc-search-wide\]\[mc-tab="calendar"\] #viewToggle/);
+  assert.match(spaces, /:root\[mc-search-wide\]\[mc-tab="chat"\] #chat-view-toolbox/);
+  const impl = quelle("extension/api/implementation.js");
+  assert.match(impl, /toggleAttribute\("mc-search-wide", searchWide\)/);
+  // Kalender und Chat öffnen das Feld nicht mehr nur als Lupe weichender Pillen
+  assert.doesNotMatch(impl, /hasAttribute\("mc-search-lupe"\) && searchOpens\(w\.document\)/);
+  assert.doesNotMatch(impl, /hasAttribute\("mc-search-lupe"\) \|\| !searchOpens\(w\.document\)/);
 });

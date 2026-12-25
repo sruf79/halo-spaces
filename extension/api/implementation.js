@@ -13592,8 +13592,11 @@ class CardEnhancer {
           const start = rectOf(first).left;
           setBarVar(d, "--mc-tab-offset", `${Math.max(0, Math.round(pinned.right + 12 - start))}px`);
         }
+        d.documentElement.removeAttribute("mc-search-wide");
         return;
       }
+      // blenden die Knöpfe links vom offenen Suchfeld aus (Kalender, Chat; Urb0c)?
+      let searchWide = false;
       const inContent = el.ownerDocument != d;
       const shift = inContent ? rectOf(tab.browser).left : 0;
       const r = rectOf(el);
@@ -13849,7 +13852,13 @@ class CardEnhancer {
           // (das Suchfeld ist höchstens so breit wie sein Text, oft unter 160 px)
           const sWant = Math.min(160, parseFloat(sLi.style.getPropertyValue("--mc-search-fit")) || 160);
           edge = Math.max(sideEdge, Math.min(edge, s.right - 12 - sWant - tb.width));
-          setBarVar(d, "--mc-chat-search-max", `${Math.max(40, Math.floor(s.right - (edge + tb.width) - 12))}px`);
+          // per Klick geöffnet (mc-search-open) wächst das Feld bei festem rechtem Ende auf seine offene Breite;
+          // reicht die Lücke nicht, blenden die Chat-Knöpfe aus, statt dass sie rücken oder überdeckt werden (Urb0c)
+          const room = Math.max(40, Math.floor(s.right - (edge + tb.width) - 12));
+          const need = sLi.hasAttribute("mc-search-open") ? searchOpenWidth(parseFloat(sLi.style.getPropertyValue("--mc-search-fit")),
+            !!sLi.querySelector("global-search-bar[mc-caps]")) : 0;
+          setBarVar(d, "--mc-chat-search-max", `${Math.max(room, need)}px`);
+          searchWide = room < need;
         }
       }
       setBarVar(d, "--mc-tab-offset", `${Math.max(0, Math.round(edge - start))}px`);
@@ -13894,12 +13903,21 @@ class CardEnhancer {
         setVar(toggle2, "--mc-toggle-half", `${Math.ceil(toggle2.offsetWidth / 2)}px`);
         // Suchfeld im Kalender nie unter der mittigen Umschaltung (Windows:
         // Fenstertasten und ≡-Menü nehmen rechts Platz weg)
-        const search = rectOf(d.querySelector('#unifiedToolbarContent > li[item-id="search-bar"]'));
+        const sLi = d.querySelector('#unifiedToolbarContent > li[item-id="search-bar"]');
+        const search = rectOf(sLi);
         if (search?.width) {
           const tr = rectOf(toggle2);
-          setBarVar(d, "--mc-cal-search-max", `${Math.max(40, Math.floor(search.right - tr.right - 12))}px`);
+          // per Klick geöffnet wächst das Feld bei festem rechtem Ende auf seine offene Breite; reicht die Lücke
+          // nicht, blendet die Umschaltung aus (sie bleibt messbar, visibility), nichts rückt (Urb0c)
+          const room = Math.max(40, Math.floor(search.right - tr.right - 12));
+          const need = sLi.hasAttribute("mc-search-open") ? searchOpenWidth(parseFloat(sLi.style.getPropertyValue("--mc-search-fit")),
+            !!sLi.querySelector("global-search-bar[mc-caps]")) : 0;
+          setBarVar(d, "--mc-cal-search-max", `${Math.max(room, need)}px`);
+          searchWide ||= tab.mode.name == "calendar" && room < need;
         }
       }
+      // in allen anderen Bereichen weicht nichts dem Suchfeld
+      d.documentElement.toggleAttribute("mc-search-wide", searchWide);
     };
     // Mindestbreite des Fensters in der Mail im eigenen Tab: so breit, dass rechts
     // vom Seitenleisten-Knopf die Pillen, die nie weichen (Abrufen + Verfassen),
@@ -13930,6 +13948,7 @@ class CardEnhancer {
       }
     };
     this.restorers.push(() => clearCaptionStart(w.document));
+    this.restorers.push(() => w.document.documentElement.removeAttribute("mc-search-wide"));
     this.restorers.push(() => {
       if (w.__mcMinWidth) {
         w.document.documentElement.style.removeProperty("min-width");
@@ -14004,10 +14023,14 @@ class CardEnhancer {
         before = now;
       }
     };
+    // Darf sich das Feld öffnen? In der Mail, wenn es wegen weichender Pillen die Lupe ist; in Kalender und Chat,
+    // wenn es schmaler ist als offen: dort blenden dafür die Knöpfe links daneben aus (mc-search-wide, Urb0c)
+    const searchMayOpen = li => searchOpens(w.document) ? !!li.parentNode?.hasAttribute("mc-search-lupe")
+      : searchLack(rectOf(li)?.width || 0, true, false, parseFloat(li.style.getPropertyValue("--mc-search-fit")),
+        !!li.querySelector("global-search-bar[mc-caps]")) > 0;
     const openSearch = e => {
       const li = searchLiOf(e);
-      // (nur, wenn es wegen weichender Pillen die Lupe ist)
-      if (!li || li.hasAttribute("mc-search-open") || !li.parentNode?.hasAttribute("mc-search-lupe") || !searchOpens(w.document)) {
+      if (!li || li.hasAttribute("mc-search-open") || !searchMayOpen(li)) {
         return;
       }
       // schwebt die Seitenleiste (⌘K, während sie offen ist), steht die Leiste oben still und das Feld bliebe 40 px
@@ -14045,7 +14068,7 @@ class CardEnhancer {
       const open = li.hasAttribute("mc-search-open"), busy = searchBusy(li) || afterFloat && li.matches(":focus-within");
       if (open && !busy && !li.matches(":focus-within")) {
         glideSearch(w, () => li.removeAttribute("mc-search-open"), relayoutToolbar, 200);
-      } else if (!open && busy && li.parentNode.hasAttribute("mc-search-lupe") && searchOpens(w.document)) {
+      } else if (!open && busy && searchMayOpen(li)) {
         glideSearch(w, () => li.setAttribute("mc-search-open", ""), relayoutToolbar, 250);
       }
     }, 0);

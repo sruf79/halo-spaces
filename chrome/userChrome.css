@@ -10470,6 +10470,31 @@ calendar-minimonth:not(#calMinimonth, #today-minimonth, #from-minimonth, #to-min
   min-width: 40px !important;
 }
 
+/* Urb0c (designer 25.12.2026): Das Suchfeld wächst per Klick bei festem rechtem
+   Ende nach links wie in der Mail. Reicht der Platz nicht (mc-search-wide misst
+   die Erweiterung), blenden die Knöpfe links daneben aus (erste Hälfte des
+   Öffnens) und kommen beim Schließen zurück (zweite Hälfte) – nichts verschiebt
+   sich, nichts wird überdeckt */
+:root[mc-tab="calendar"] #viewToggle,
+:root[mc-tab="chat"] #chat-view-toolbox {
+  transition: opacity 100ms ease 100ms, visibility 0s linear 100ms !important;
+}
+
+:root[mc-search-wide][mc-tab="calendar"] #viewToggle,
+:root[mc-search-wide][mc-tab="chat"] #chat-view-toolbox {
+  opacity: 0 !important;
+  visibility: hidden !important;
+  pointer-events: none !important;
+  transition: opacity 125ms ease, visibility 0s linear 125ms !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root[mc-tab="calendar"] #viewToggle,
+  :root[mc-tab="chat"] #chat-view-toolbox {
+    transition: none !important;
+  }
+}
+
 /* Tag/Woche/Mehrere Wochen/Monat oben in der Toolbar-Zeile wie in Apple
    Kalender – mittig über dem Kalender (--mc-tab-left, --mc-row-top/-h
    misst die Erweiterung) */

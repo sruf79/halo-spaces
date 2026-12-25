@@ -796,12 +796,16 @@ const SendLater = {
     } catch {} // gewollt: Einstellung unbrauchbar, der Postausgang der Lokalen Ordner
     return this.outbox();
   },
-  // Kopie einer fertigen Mail aus dem Postausgang nehmen und nachsehen, ob sie weg ist (der Ordner kann gerade
-  // beschäftigt sein). Endgültig: im Papierkorb läge sonst die fertige Mail samt Blindkopie-Empfängern
-  async dropCopy(messageId) {
-    const find = () => this.findById(this.laterFolder(), messageId);
-    let hdr = await find();
-    for (let i = 0; hdr && i < 20; i++) {
+  // genau diese Kopie einer fertigen Mail aus dem Postausgang nehmen und nachsehen, ob sie weg ist (der Ordner kann
+  // gerade beschäftigt sein). Nachgesehen wird über ihren Schlüssel, nicht über die Message-ID: eine andere Mail mit
+  // derselben Message-ID (vom Nutzer selbst abgelegt) bleibt. Endgültig: im Papierkorb läge sonst die fertige Mail
+  // samt Blindkopie-Empfängern
+  async dropHdr(hdr) {
+    const there = () => {
+      const db = hdr.folder?.msgDatabase;
+      return !db || db.containsKey(hdr.messageKey);
+    };
+    for (let i = 0; i < 20 && there(); i++) {
       if (i) {
         await new Promise(r => setTimeout(r, 250));
       }
@@ -810,13 +814,13 @@ const SendLater = {
       } catch (e) {
         log("send later copy error", e);
       }
-      hdr = await find();
     }
-    return !hdr;
+    return !there();
   },
-  // einmal nach dem Start: endete Thunderbird mitten im Planen, kann die Kopie noch im Postausgang liegen. Weg darf
-  // nur, was zurückgehalten ist und Byte für Byte einer abgelegten Mail gleicht; alles andere hat der Nutzer
-  // selbst dorthin gelegt
+  // Kopien aus dem Postausgang nehmen: nach dem Start (endete Thunderbird mitten im Planen, kann die Kopie noch dort
+  // liegen) und in jeder Runde, solange ein Merker eines gescheiterten Planens liegt (job.copy). Weg darf nur, was
+  // zurückgehalten ist und Byte für Byte einer abgelegten Mail gleicht, und nur genau diese Mail; alles andere hat der
+  // Nutzer selbst dorthin gelegt
   copiesCleared: false,
   async clearCopies() {
     const db = !this.copiesCleared && this.laterFolder()?.msgDatabase;
@@ -826,15 +830,26 @@ const SendLater = {
     const held = [...db.enumerateMessages()].filter(h => h.flags & Ci.nsMsgMessageFlags.Queued);
     const open = this.openDrafts();
     let cleared = true;
-    for (const job of held.length ? [...(await this.loadJobs()).values()] : []) {
-      const raw = open.has(job.id) ? null : await this.readJob(job);
+    for (const job of [...(await this.loadJobs()).values()]) {
+      if (open.has(job.id) || !held.length && !job.copy) {
+        cleared &&= !job.copy;
+        continue;
+      }
+      const raw = await this.readJob(job);
       const id = raw && /^message-id:\s*<([^>]*)>/im.exec(this.head(raw))?.[1];
-      const copy = id && held.find(h => h.messageId == id);
-      if (copy && this.stripHeader(await this.readRaw(copy)) == raw) {
-        cleared = await this.dropCopy(id) && cleared;
+      let gone = true;
+      for (const h of id ? held.filter(h => h.messageId == id) : []) {
+        if (this.stripHeader(await this.readRaw(h)) == raw) {
+          gone = await this.dropHdr(h) && gone;
+        }
+      }
+      cleared &&= gone;
+      if (gone && job.copy && this.jobs?.get(job.id) == job) {
+        await this.dropJob(job); // Kopie weg (oder vom Nutzer selbst gelöscht bzw. gesendet): Merker weg
       }
     }
-    this.copiesCleared = cleared;
+    // (entstand während dieses Durchgangs ein Merker, den er nicht mehr gesehen hat: nächste Runde wieder)
+    this.copiesCleared = cleared && ![...(this.jobs?.values() || [])].some(j => j.copy);
   },
   // abgelegte Mail als gewöhnlichen Entwurf in die Lokalen Ordner, mit Hinweis
   async rescue(job) {
@@ -870,7 +885,7 @@ const SendLater = {
     win.addEventListener("compose-prepare-message-completed", onPrepared);
     const previous = win.__mcPlan?.job; // bisherige Fassung derselben Mail
     const wasValid = previous && !previous.stale;
-    let job = null, queued = null, done = false;
+    let job = null, queued = null, done = false, left = false; // left: Kopie liegt noch im Postausgang
     try {
       this.ensureHeaderIndexed();
       // scheitert das neue Planen, geht die bisherige Fassung nicht mit altem Text oder zur alten Zeit hinaus
@@ -886,9 +901,22 @@ const SendLater = {
       const fields = win.gMsgCompose.compFields;
       const { forcePlainText, useMultipartAlternative, draftId } = fields;
       const before = draftId ? this.draftHdr(draftId) : null;
+      // liegt zu dieser Mail noch der Merker eines gescheiterten Planens (Thunderbird behält die Message-ID je Fenster),
+      // erst dessen Kopie weg; sonst gingen alte und neue Fassung mit „Senden“ im Postausgang hinaus
+      const mid = String(fields.messageId || "").trim().replace(/^<|>$/g, "");
+      const marked = async () => !!mid && [...(await this.loadJobs()).values()].some(j => j.copy == mid);
+      if (await marked()) {
+        this.copiesCleared = false;
+        await this.clearCopies();
+        if (await marked()) {
+          left = true;
+          throw new Error("earlier copy still in outbox");
+        }
+      }
       fields.deleteHeader("X-Halo-Send-At");
       fields.deleteHeader("X-Halo-Scheduled");
       // 1. fertige Mail. Der bisherige Entwurf bleibt, bis der neue liegt (Thunderbird löschte ihn hier schon)
+      const known = new Set([...(this.laterFolder()?.msgDatabase?.enumerateMessages() || [])].map(h => h.messageKey));
       fields.draftId = "";
       try {
         await this.step(win, Later);
@@ -896,6 +924,11 @@ const SendLater = {
         fields.draftId = draftId;
       }
       queued = await this.findById(this.laterFolder(), fields.messageId);
+      if (queued && known.has(queued.messageKey)) {
+        // lag schon vorher dort (gleiche Message-ID, etwa vom Nutzer selbst abgelegt): die eben gebaute nehmen
+        const id = queued.messageId;
+        queued = [...this.laterFolder().msgDatabase.enumerateMessages()].find(h => h.messageId == id && !known.has(h.messageKey)) || null;
+      }
       if (!queued) {
         throw new Error("message not built");
       }
@@ -916,7 +949,7 @@ const SendLater = {
       await this.saveJob(job, raw);
       // Kopie im Postausgang gleich wieder weg, nicht erst nach dem Entwurf (langsamer Server): endete Thunderbird
       // dazwischen, böte es beim nächsten Start an, sie zu senden, und zur geplanten Zeit ginge die Mail erneut hinaus
-      if (!(await this.dropCopy(fields.messageId))) {
+      if (!(await this.dropHdr(queued))) {
         throw new Error("copy still in outbox");
       }
       queued = null;
@@ -940,14 +973,21 @@ const SendLater = {
     }
     try {
       if (queued) {
-        await this.dropCopy(queued.messageId);
+        left = !(await this.dropHdr(queued).catch(() => false));
       }
       if (wasValid && !done && asked) {
         delete previous.stale; // vom Nutzer abgebrochen: es bleibt bei der bisherigen Planung
         await this.saveJob(previous);
       }
       const drop = done ? previous : job;
-      if (drop) {
+      if (left && job && this.jobs?.get(job.id) == job) {
+        // Kopie nicht wegzubekommen: Auftrag samt Datei als Merker behalten (geht nie hinaus); clearCopies nimmt die
+        // Kopie in den nächsten Runden und beim Start heraus und löscht ihn dann
+        job.stale = true;
+        job.copy = queued.messageId || true;
+        this.copiesCleared = false;
+        await this.saveJob(job);
+      } else if (drop) {
         await this.dropJob(drop);
       }
     } catch (e) {
@@ -969,7 +1009,9 @@ const SendLater = {
       if (autosave) {
         win.gAutoSaveTimeout = win.setTimeout(win.AutoSave, win.gAutoSaveInterval);
       }
-      if (!asked) {
+      if (left) {
+        this.notify(tr("This message could not be scheduled. It is still open. A copy is still in the Outbox and will be removed automatically; until then, do not send from the Outbox."), win);
+      } else if (!asked) {
         this.notify(tr("This message could not be scheduled. It is still open and has not been sent."), win);
       }
     }
@@ -1234,7 +1276,7 @@ const SendLater = {
           if (stopped()) {
             break;
           }
-          if (!seen.has(job.id) && job.at + SEND_LATER_KEEP_MS < Date.now()) {
+          if (!seen.has(job.id) && !job.copy && job.at + SEND_LATER_KEEP_MS < Date.now()) {
             await this.dropJob(job);
           }
         }

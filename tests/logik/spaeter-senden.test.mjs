@@ -124,11 +124,13 @@ function werkstatt({ panne = "", fertig = FERTIG, typ = "imap" } = {}) {
     readJSON: async f => JSON.parse(dateien.get(f)),
     remove: async f => dateien.delete(f),
   };
+  let schluessel = 0; // messageKey wie in Thunderbird: je Mail eindeutig
   const ordner = (URI, server) => {
     const mails = [];
     const f = {
       URI, server: { type: server }, mails,
-      msgDatabase: { enumerateMessages: () => [...mails], getMsgHdrForMessageID: id => mails.find(m => m.messageId == id) || null },
+      msgDatabase: { enumerateMessages: () => [...mails], getMsgHdrForMessageID: id => mails.find(m => m.messageId == id) || null,
+        containsKey: k => mails.some(m => m.messageKey == k) },
       getUriForMsg: h => `${URI}#${h.messageId}`,
       deleteMessages: (msgs, _w, endgueltig) => {
         ablauf.push(`loeschen ${URI} ${endgueltig}`);
@@ -137,7 +139,7 @@ function werkstatt({ panne = "", fertig = FERTIG, typ = "imap" } = {}) {
         }
       },
       lege: (messageId, raw, props = {}) => {
-        const h = { messageId, raw, flags: 0, folder: f, getStringProperty: k => props[k] ?? "", setStringProperty: (k, v) => { props[k] = v; } };
+        const h = { messageId, messageKey: ++schluessel, raw, flags: 0, folder: f, getStringProperty: k => props[k] ?? "", setStringProperty: (k, v) => { props[k] = v; } };
         mails.push(h);
         return h;
       },
@@ -265,7 +267,7 @@ test("Später senden: endet Thunderbird, während der Entwurf gespeichert wird, 
   assert.deepEqual([w.lokal.mails.map(m => m.raw), w.hinweise.length, w.dateien.size, w.gesendet], [[FERTIG], 1, 0, []]);
 });
 
-test("Später senden: ist der Postausgang gerade beschäftigt, wird das Löschen der Kopie wiederholt; bleibt sie liegen, ist nichts geplant", async () => {
+test("Später senden: ist der Postausgang gerade beschäftigt, wird das Löschen der Kopie wiederholt; bleibt sie liegen, ist nichts geplant, der Auftrag bleibt als Merker", async () => {
   const w = werkstatt();
   const loesche = w.postausgang.deleteMessages;
   let versuche = 0;
@@ -277,11 +279,143 @@ test("Später senden: ist der Postausgang gerade beschäftigt, wird das Löschen
   };
   assert.equal(await w.SendLater.schedule(w.win, new Date(Date.now() + 60000)), true);
   assert.deepEqual([versuche, w.postausgang.mails.length], [2, 0]);
-  const b = werkstatt();
-  b.context.setTimeout = f => setTimeout(f, 0);
-  b.postausgang.deleteMessages = () => {}; // wie Thunderbird: kein Fehler, aber nichts gelöscht
-  assert.equal(await b.SendLater.schedule(b.win, new Date(Date.now() + 60000)), false);
-  assert.deepEqual([b.win.closed, b.entwuerfe.mails.length, b.dateien.size, b.hinweise.length], [false, 0, 0, 1]);
+  const b = await gescheitert();
+  assert.deepEqual([b.win.closed, b.entwuerfe.mails.length, b.postausgang.mails.length, b.hinweise], [false, 0, 1, [HINWEIS_KOPIE]]);
+  // Merker: geht nie hinaus (stale), merkt sich die Kopie (copy), Datei zum Vergleich bleibt
+  assert.deepEqual([...b.SendLater.jobs.values()].map(j => [j.stale, j.copy, j.messageId]), [[true, "fertig@x", ""]]);
+  assert.deepEqual([...b.dateien.keys()].sort(), ["/p/halo-spaces/send-later/plan-1.eml", "/p/halo-spaces/send-later/plan-1.json"]);
+  await b.SendLater.check(true);
+  assert.deepEqual([b.gesendet, b.lokal.mails.length, b.postausgang.mails.length, b.SendLater.jobs.size], [[], 0, 1, 1]);
+});
+
+// Kopie im Postausgang nicht zu löschen (lage.fest: wie Thunderbird kein Fehler, aber nichts gelöscht); Planen scheitert
+const HINWEIS_KOPIE = "This message could not be scheduled. It is still open. A copy is still in the Outbox and will be removed automatically; until then, do not send from the Outbox.";
+async function gescheitert(w = werkstatt()) {
+  w.context.setTimeout = f => setTimeout(f, 0);
+  const loesche = w.postausgang.deleteMessages;
+  w.geloescht = []; // Message-ID und Text jeder tatsächlich gelöschten Mail
+  w.postausgang.deleteMessages = (msgs, ...rest) => {
+    if (w.lage.vorLoeschen) {
+      w.lage.vorLoeschen(msgs);
+    }
+    if (!w.lage.fest) {
+      w.geloescht.push(...msgs.map(m => m.raw));
+      loesche(msgs, ...rest);
+    }
+  };
+  w.lage.fest = true;
+  assert.equal(await w.SendLater.schedule(w.win, new Date(Date.now() + 60000)), false);
+  return w;
+}
+const legeKopie = (w, id, raw, flags = 0x800) => {
+  w.postausgang.lege(id, "X-Mozilla-Status: 0800\r\n" + raw, {}).flags = flags;
+};
+
+test("Später senden: Merker einer liegengebliebenen Kopie – lässt sich die Kopie wieder löschen, räumt die nächste Runde Kopie und Merker weg, nichts geht hinaus", async () => {
+  const w = await gescheitert();
+  w.lage.fest = false;
+  await w.SendLater.check();
+  assert.deepEqual([w.postausgang.mails.length, w.SendLater.jobs.size, w.dateien.size, w.gesendet, w.hinweise.length], [0, 0, 0, [], 1]);
+});
+
+test("Später senden: Merker einer liegengebliebenen Kopie – nach dem Neustart räumt die erste Runde Kopie und Merker weg, ohne Entwurf und ohne Hinweis", async () => {
+  const w = await gescheitert();
+  w.lage.fest = false;
+  w.neustart();
+  await w.SendLater.check(true);
+  assert.deepEqual([w.postausgang.mails.length, w.dateien.size, w.lokal.mails.length, w.gesendet, w.hinweise.length], [0, 0, 0, [], 1]);
+});
+
+test("Später senden: Merker räumt nur seine eigene Kopie; fremde Mails und eine mit gleicher Message-ID, aber anderem Text bleiben", async () => {
+  const anders = FERTIG.replace("Hallo", "Anders");
+  const fremd = FERTIG.replace("fertig@x", "fremd@x");
+  const w = await gescheitert();
+  legeKopie(w, "fremd@x", fremd);
+  legeKopie(w, "fertig@x", anders);
+  w.lage.fest = false;
+  await w.SendLater.check();
+  assert.deepEqual(w.postausgang.mails.map(m => m.raw.slice(24)), [fremd, anders]);
+  assert.deepEqual([w.geloescht.length, w.SendLater.jobs.size, w.dateien.size], [1, 0, 0]);
+  // Kopie schon weg (vom Nutzer gelöscht): nur der Merker fällt, sonst wird nichts gelöscht
+  const v = await gescheitert();
+  v.postausgang.mails.length = 0;
+  legeKopie(v, "fremd@x", fremd);
+  legeKopie(v, "fertig@x", anders);
+  v.lage.fest = false;
+  await v.SendLater.check();
+  assert.deepEqual([v.postausgang.mails.length, v.geloescht, v.SendLater.jobs.size, v.dateien.size], [2, [], 0, 0]);
+});
+
+test("Später senden: liegt der Merker und ist die Kopie nicht zu löschen, wird im selben Fenster nicht neu geplant; ist sie weg, klappt es", async () => {
+  const w = await gescheitert();
+  assert.equal(await w.SendLater.schedule(w.win, new Date(Date.now() + 60000)), false);
+  assert.deepEqual([w.postausgang.mails.length, w.SendLater.jobs.size, w.ablauf.filter(a => a == "senden").length, w.hinweise.at(-1), w.win.closed],
+    [1, 1, 1, HINWEIS_KOPIE, false]);
+  w.lage.fest = false;
+  assert.equal(await w.SendLater.schedule(w.win, new Date(Date.now() + 60000)), true);
+  const jobs = [...w.SendLater.jobs.values()];
+  assert.deepEqual([w.postausgang.mails.length, jobs.length, !!jobs[0].stale, !!jobs[0].copy, w.win.closed], [0, 1, false, false, true]);
+});
+
+test("Später senden: ein Merker, dessen Sendezeit über 7 Tage zurückliegt, bleibt, solange die Kopie liegt", async () => {
+  const w = await gescheitert();
+  w.SendLater.jobs.get("plan-1").at = Date.now() - 8 * 24 * 60 * 60 * 1000;
+  await w.SendLater.check(true);
+  assert.deepEqual([w.SendLater.jobs.size, w.dateien.size, w.postausgang.mails.length, w.gesendet], [1, 2, 1, []]);
+});
+
+test("Später senden: legt der Nutzer, während der Merker seine Kopie löscht, dieselbe Mail selbst in den Postausgang, bleibt seine Mail", async () => {
+  const w = await gescheitert();
+  const eigene = FERTIG.replace(/^Date: .*$/m, "Date: Tue, 22 Dec 2026 10:05:00 +0100");
+  let erster = true;
+  w.lage.fest = false;
+  w.lage.vorLoeschen = () => {
+    if (erster) { // erster Versuch: Ordner beschäftigt, inzwischen kommt die Mail des Nutzers dazu
+      erster = false;
+      legeKopie(w, "fertig@x", eigene);
+      throw new Error("NS_MSG_FOLDER_BUSY");
+    }
+  };
+  await w.SendLater.check();
+  assert.deepEqual([w.postausgang.mails.map(m => m.raw.slice(24)), w.SendLater.jobs.size, w.dateien.size], [[eigene], 0, 0]);
+});
+
+test("Später senden: liegt im Postausgang eine Kopie ohne Merker, wird trotzdem geplant (die neue Fassung), ohne Hinweis auf automatisches Entfernen", async () => {
+  const w = werkstatt();
+  const alt = FERTIG.replace("Hallo", "Alt");
+  legeKopie(w, "fertig@x", alt);
+  w.win.gMsgCompose.compFields.messageId = "<fertig@x>";
+  assert.equal(await w.SendLater.schedule(w.win, new Date(Date.now() + 60000)), true);
+  assert.equal(w.hinweise.includes(HINWEIS_KOPIE), false);
+  assert.equal(byteText(w.dateien.get("/p/halo-spaces/send-later/plan-1.eml")), FERTIG);
+  assert.deepEqual(w.postausgang.mails.map(m => m.raw.slice(24)), [alt]); // die vorhandene Mail wird nicht angefasst
+});
+
+test("Später senden: entsteht ein Merker, während clearCopies gerade läuft, räumt die nächste Runde trotzdem", async () => {
+  const w = werkstatt();
+  w.context.setTimeout = f => setTimeout(f, 0);
+  const echt = w.SendLater.loadJobs;
+  let frei, erster = true;
+  const tor = new Promise(r => { frei = r; });
+  w.SendLater.loadJobs = async function () {
+    const jobs = await echt.call(this);
+    if (erster) { // Auftragsliste gelesen, dann wartet der Durchgang
+      erster = false;
+      const stand = new Map(jobs);
+      await tor;
+      return stand;
+    }
+    return jobs;
+  };
+  const lauf = w.SendLater.clearCopies();
+  await new Promise(r => setTimeout(r, 5));
+  await gescheitert(w);
+  frei();
+  await lauf;
+  assert.equal(w.SendLater.copiesCleared, false);
+  w.lage.fest = false;
+  await w.SendLater.check();
+  assert.deepEqual([w.postausgang.mails.length, w.SendLater.jobs.size, w.dateien.size], [0, 0, 0]);
 });
 
 test("Später senden: nach einem Absturz liegengebliebene Kopie wird beim Start entfernt, eigene Mails des Nutzers im Postausgang bleiben", async () => {

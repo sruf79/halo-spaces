@@ -692,6 +692,11 @@ const FifthSpace = {
       if (tab.__mcFifth) {
         return true;
       }
+      // (während tm.openTab in open() gilt der neue Tab schon als fünfter Bereich: die Beobachter laufen vor dem Setzen
+      // von __mcFifth, sonst fehlte dem Wechsel der Startpunkt und die Lichtlinie der Glasröhre entfiel beim ersten Öffnen)
+      if (w.__mcFifthOpening && !w.__mcFifthOpening.has(tab)) {
+        return true;
+      }
       try {
         return tab.browser?.currentURI?.host == Services.io.newURI(target.url).host;
       } catch {
@@ -712,7 +717,13 @@ const FifthSpace = {
       return;
     }
     // wie eine App: keine Adressleiste; Links auf andere Seiten öffnen im Standardbrowser
-    const tab = tm.openTab("contentTab", { url: target.url, linkHandler: "single-site", background: false });
+    w.__mcFifthOpening = new Set(tm.tabInfo);
+    let tab;
+    try {
+      tab = tm.openTab("contentTab", { url: target.url, linkHandler: "single-site", background: false });
+    } finally {
+      delete w.__mcFifthOpening;
+    }
     if (tab) {
       tab.__mcFifth = true;
       // (openTab schaltete schon um, bevor der Tab als fünfter Bereich galt: Knopf gleich nachziehen)

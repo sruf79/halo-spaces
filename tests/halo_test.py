@@ -44627,8 +44627,15 @@ Neu
                 Services.prefs.setStringPref("extensions.mailcards.fifthSpaceUrl", "http://127.0.0.1:%d/");
                 Services.prefs.setStringPref("%s", "web"); await ruhig(500);
                 // Mail → Webseite, erstes Öffnen
+                // Beobachter, der beim Umschalten fragt, ob der neue Tab schon als fünfter Bereich gilt (die Reihenfolge der
+                // Beobachter ist je nach Start verschieden: halo.spaces kann vor Thunderbirds eigenem Beobachter dran sein)
+                o.imWechsel = null;
+                const sonde = { monitorName: "mcSondeFuenfter", onTabTitleChanged() {}, onTabOpened() {}, onTabPersist() {}, onTabRestored() {}, onTabClosing() {},
+                  onTabSwitched() { if (tm.currentTabInfo?.mode?.name == "contentTab" && o.imWechsel === null) o.imWechsel = !!w.__mcFifthOpening?.size; } };
+                tm.registerTabMonitor(sonde);
                 w.__mcRoehreLaufHalt = 0.3; d.getElementById("chatButton").click();
                 await bis(() => tm.currentTabInfo.mode.name == "contentTab" && tm.currentTabInfo.browser?.currentURI?.spec.includes("127.0.0.1"), "Webseiten-Tab", 8000);
+                tm.unregisterTabMonitor(sonde);
                 await bild(); await bild(); o.erstes = !!L(); await fertig();
                 // Webseite → Mail, Webseite → Settings
                 w.__mcRoehreLaufHalt = 0.3; d.getElementById("mailButton").click(); await bild(); await bild(); o.zuMail = !!L(); await fertig();
@@ -44644,7 +44651,7 @@ Neu
               return o;""" % (web.server_port, P, P))
         finally:
             web.shutdown()
-        ok = all(res.get(k) is True for k in ("erstes", "zuMail", "offen", "zuSettings"))
+        ok = all(res.get(k) is True for k in ("erstes", "zuMail", "offen", "zuSettings", "imWechsel"))
         return ok, f"Lauf startet (erstes Öffnen, zu Mail, bei offener Webseite, zu Settings): {res}"
     check("Seitenleiste: Lichtlinie der Glasröhre läuft auch zum fünften Bereich Webseite (erstes Öffnen und offene Webseite) und von ihm weg",
           sidebar_roehre_lauf_webseite, results)

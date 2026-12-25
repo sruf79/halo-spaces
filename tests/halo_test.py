@@ -43938,7 +43938,10 @@ Neu
             for x, ps in r["grund"]:
                 a = 0.5 + 0.5 * math.cos(math.pi * min(x, 240) / 240)
                 soll = [a * s + (1 - a) * g for s, g in zip(r["spalte"], r["seite"])]
-                if all(max(abs(u - v) for u, v in zip(p, soll)) > 3 for p in (ps[:1] if x < 89 else ps)):
+                # hell liegt seit T6 (Board …U9lHY) der leise Schatten der Röhre (0 5px 12px, 7 %) bei 70 px noch auf dem Grund und
+                # dunkelt ihn um etwa 4 Stufen ab; die Farbe bleibt neutral, darum dort 4 Stufen mehr Spielraum (dunkel unverändert 3)
+                spiel = 3 + (4 if (x < 89 and not r["dark"]) else 0)
+                if all(max(abs(u - v) for u, v in zip(p, soll)) > spiel for p in (ps[:1] if x < 89 else ps)):
                     bad.append(f"{k}: Grund bei {x} px {ps} statt {[round(v) for v in soll]}"); break
             ref = out.get(f"aus-{tile}")
             if k == tile and ref:
@@ -44609,7 +44612,7 @@ Neu
             const vor = getComputedStyle(box, "::before"), nach = getComputedStyle(box, "::after");
             return { glas: v("--mt-r-glas"), oben: v("--mt-r-oben"), unten: v("--mt-r-unten"), schatten: cs.boxShadow, rand: v("--mt-r-rand"),
               maske: nach.maskImage, kante: vor.display, kanteSchatten: vor.boxShadow,
-              dark: w.matchMedia("(prefers-color-scheme: dark)").matches }; };
+              dark: w.matchMedia("(prefers-color-scheme: dark)").matches, dpr: w.devicePixelRatio }; };
           return { ein: lies() };""")
         e = res.get("ein") or {}
         norm = lambda t: re.sub(r"\s+", "", (t or "").lower())
@@ -44620,7 +44623,7 @@ Neu
         else:
             stufen = ["#c6c8cf0%", "#d1d3d95%", "#dbdde212%", "#e4e6ea23%", "#ebecf036%", "#eeeff250%", "#ebecf064%", "#e4e6ea77%", "#dbdde288%", "#d1d3d995%", "#c6c8cf100%"]
             ok = (all(sp in norm(e.get("glas")) for sp in stufen) and e.get("oben") == "0.7" and e.get("unten") == "0.24"
-                  and norm(e.get("rand")) == "rgba(52,56,70,0.15)"
+                  and norm(e.get("rand")) == ("rgba(52,56,70,0.08)" if (e.get("dpr") or 1) < 1.5 else "rgba(52,56,70,0.15)")
                   and "0.8" in norm(e.get("maske")) and "0.9" in norm(e.get("maske")) and "40px" in norm(e.get("maske"))
                   and "rgba(30,34,48,0.07)0px1px1.5px" in norm(e.get("schatten")) and "rgba(30,34,48,0.07)0px5px12px" in norm(e.get("schatten"))
                   and e.get("kante") == "none")

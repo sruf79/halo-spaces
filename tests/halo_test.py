@@ -3521,6 +3521,80 @@ def reading_checks(m, results):
         return ok, f"{res}"
     check("Mailkopf: langer Absender im schmalen Mailbereich endet mit „…“ vor Ordner und Uhrzeit, Betreff ganz", long_sender, results)
 
+    def tag_shield():
+        # Schlagwort-Schild im Mailkopf (Soll des designers 25.12.2026, tag-schild-mailkopf.md): zarte Fläche in der Anzeigefarbe
+        # (hell 14 % auf Weiß, dunkel 24 % auf #1E1E1E), Schrift im selben Ton mit Kontrast mindestens 5, Rand durchsichtig,
+        # Größe wie bei Thunderbird; bei „Kontrast erhöhen“ Rand in der Schriftfarbe und Schrift mindestens 7:1; Grauton, der im
+        # Grund verschwindet (Schwarz im Dunkeln): Fläche --mt-control, Schrift --mt-text. Werte der fünf Grundfarben aus der Tabelle des designers
+        tabelle = {"#ff0000": ["#FFE4E2", "#BA2B23", "#542725", "#FF7F77", "#91221B", "#FFAFAA"],
+                   "#ff9900": ["#FBEDDB", "#965500", "#543D19", "#FFA10F", "#774300", "#FFCF84"],
+                   "#009900": ["#E1F2E5", "#1D7332", "#22492C", "#30D158", "#175B28", "#98E8AC"],
+                   "#3333ff": ["#E8E7F9", "#5351C9", "#353454", "#A19FFF", "#41409E", "#C3C2FF"],
+                   "#993399": ["#F4E7FA", "#8A41AF", "#452C51", "#D28AF6", "#6C338A", "#E2B5F9"]}
+        res = m.js("const TABELLE = " + json.dumps(tabelle) + ";" + READING_JS + r"""
+          const { ExtensionParent } = ChromeUtils.importESModule("resource://gre/modules/ExtensionParent.sys.mjs");
+          const g = ExtensionParent.GlobalManager.getExtension("mail-cards@sebastian.local").experimentAPIManager.global;
+          const tagShield = Cu.evalInSandbox("tagShield", g);
+          const hexRgb = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
+          const near = (a, b) => a.length >= 3 && b.length >= 3 && [0, 1, 2].every(i => Math.abs(a[i] - b[i]) <= 1);
+          const hdr = f.msgDatabase.getMsgHdrForMessageID("halo-kopf-jetzt@example.invalid");
+          const eigen = ["halotagschild1", "halotagschild2"];
+          MailServices.tags.addTagForKey(eigen[0], "Halo Eigen", "#12AB34", "");
+          MailServices.tags.addTagForKey(eigen[1], "Halo Schwarz", "#000000", "");
+          const keys = "$label1 $label2 $label3 $label4 $label5 " + eigen.join(" ");
+          const out = {};
+          let doc = await showMail("Halo Jetzt");
+          const dark = doc.defaultView.matchMedia("(prefers-color-scheme: dark)").matches;
+          out.dark = dark;
+          const aufloesen = (doc, name) => { const e = doc.createElement("div"); e.style.color = `var(${name})`; doc.documentElement.append(e); const c = cs(e).color; e.remove(); return c; };
+          const messen = (modus) => {
+            const lis = [...doc.querySelectorAll("#expandedtagsBox li.tag")];
+            return lis.map(li => { const s = cs(li), name = li.textContent;
+              const key = MailServices.tags.getKeyForTag(name), stored = MailServices.tags.getColorForKey(key).toLowerCase();
+              const sh = tagShield(stored)[dark ? "dunkel" : "hell"];
+              const wertFl = sh.fl.startsWith("var(") ? aufloesen(doc, sh.fl.slice(4, -1)) : null;
+              const tx = modus == "hc" ? sh.hc : sh.tx;
+              const txRgb = tx.startsWith("var(") ? rgb(aufloesen(doc, tx.slice(4, -1))) : hexRgb(tx);
+              const flRgb = sh.fl.startsWith("var(") ? rgb(wertFl) : hexRgb(sh.fl);
+              const got = { fl: rgb(s.backgroundColor), tx: rgb(s.color) };
+              return { name, stored, got, flRgb, txRgb,
+                       passt: near(got.fl, flRgb) && near(got.tx, txRgb), kontrast: contrast(got.tx, over(got.fl, dark ? [30, 30, 30] : [255, 255, 255])),
+                       rand: s.borderTopColor, randBreite: s.borderTopWidth, padding: s.paddingTop + " " + s.paddingLeft, schrift: s.fontSize,
+                       grau: sh.fl.startsWith("var("), tabelle: TABELLE[stored] || null,
+                       tabelleOk: TABELLE[stored] ? near(got.fl, hexRgb(TABELLE[stored][dark ? 2 : 0])) && (modus == "hc" ? near(got.tx, hexRgb(TABELLE[stored][dark ? 5 : 4])) : near(got.tx, hexRgb(TABELLE[stored][dark ? 3 : 1]))) : null,
+                       gleich: rgb(s.borderTopColor).join() == got.tx.join() };
+            });
+          };
+          try {
+            f.addKeywordsToMessages([hdr], keys); await ruhig(400);
+            a3.threadTree.selectedIndex = -1; await ruhig(500);
+            doc = await showMail("Halo Jetzt");
+            await bis(() => doc.querySelectorAll("#expandedtagsBox li.tag").length == 7, "sieben Schlagwörter im Mailkopf", 6000); await ruhig(500);
+            out.normal = messen("normal");
+            out.shield = !!doc.querySelector("#expandedtagsBox li.tag[data-mc-tag-schild]");
+            Services.prefs.setIntPref("ui.useAccessibilityTheme", 1);
+            try {
+              await bis(() => doc.defaultView.matchMedia("(prefers-contrast: more)").matches, "Kontrast erhöhen aktiv", 3000); await ruhig(700);
+              out.more = messen("hc");
+            } finally { Services.prefs.clearUserPref("ui.useAccessibilityTheme"); await bis(() => !doc.defaultView.matchMedia("(prefers-contrast: more)").matches, "Kontrast wieder normal", 3000); await ruhig(500); }
+          } finally {
+            a3.threadTree.selectedIndex = -1; f.removeKeywordsFromMessages([hdr], keys);
+            for (const k of eigen) { try { MailServices.tags.deleteKey(k); } catch {} }
+            await ruhig(400);
+          }
+          return out;""")
+        normal, more = res.get("normal", []), res.get("more", [])
+        ok = (res.get("shield") and len(normal) == 7 and len(more) == 7
+              and all(t["passt"] and t["kontrast"] >= 5 for t in normal)
+              and all(t["tabelleOk"] is not False for t in normal) and sum(1 for t in normal if t["tabelle"]) == 5
+              and all(same_color(t["rand"], "rgba(0, 0, 0, 0)") and t["randBreite"] == "1px" and t["padding"] == "1px 3px" for t in normal)
+              and len({t["schrift"] for t in normal}) == 1
+              and all(t["passt"] and t["kontrast"] >= 7 and t["gleich"] and t["randBreite"] == "1px" for t in more)
+              and all(t["tabelleOk"] is not False for t in more)
+              and (res.get("dark") is not True or any(t["grau"] for t in normal)))
+        return ok, f"{res}"
+    check("Mailkopf: Schlagwort-Schild mit zarter Fläche in der Tag-Farbe und Schrift im selben Ton (Kontrast mindestens 5, bei „Kontrast erhöhen“ Rand in der Schriftfarbe und mindestens 7), eigene Farben und Grauton", tag_shield, results)
+
     def invitation():
         # Einladung: graue Kapsel statt blauer/lila Fläche mit Schatten, Text einzeilig und lesbar; Details in voller Breite
         res = m.js(READING_JS + r"""

@@ -1887,6 +1887,76 @@ function tagDisplayColor(color, dark) {
   return pair ? pair[dark ? 1 : 0] : color;
 }
 
+// Schlagwort-Schild im Mailkopf (Soll des designers 25.12.2026, tag-schild-mailkopf.md): zarte Fläche in der
+// Anzeigefarbe (hell 14 % auf #FFFFFF, dunkel 24 % auf #1E1E1E), Schrift im selben Ton (Anzeigefarbe in Schritten
+// von 1 % mit Schwarz bzw. Weiß gemischt, bis der Kontrast zur Fläche mindestens 5 ist; bei „Kontrast erhöhen“
+// mindestens 7, dann auch Rand in der Schriftfarbe). Grautöne, die im Grund verschwinden (Kanalspanne höchstens 24,
+// Kontrast zum Grund unter 1,3): Fläche --mt-control, Schrift --mt-text.
+// color: Farbe des Schlagworts (#rrggbb); Ergebnis { hell, dunkel } mit { fl, tx, hc } als CSS-Werte, oder null
+function tagShield(color) {
+  const parse = s => {
+    let t = String(s || "").trim().replace(/^#/, "");
+    if (t.length == 3) {
+      t = [...t].map(c => c + c).join("");
+    }
+    return /^[0-9a-f]{6}$/i.test(t) ? [0, 2, 4].map(i => parseInt(t.slice(i, i + 2), 16)) : null;
+  };
+  const hex = c => "#" + c.map(v => v.toString(16).padStart(2, "0")).join("").toUpperCase();
+  const lum = c => {
+    const [r, g, b] = c.map(v => {
+      v /= 255;
+      return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+    });
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  };
+  const contrast = (a, b) => {
+    const x = lum(a), y = lum(b);
+    return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05);
+  };
+  const mix = (a, b, p) => a.map((v, i) => Math.round(v * (1 - p) + b[i] * p));
+  if (!parse(color)) {
+    return null;
+  }
+  const make = dark => {
+    const c = parse(tagDisplayColor(String(color).trim(), dark));
+    const ground = dark ? [30, 30, 30] : [255, 255, 255];
+    if (Math.max(...c) - Math.min(...c) <= 24 && contrast(c, ground) < 1.3) {
+      return { fl: "var(--mt-control)", tx: "var(--mt-text)", hc: "var(--mt-text)" };
+    }
+    const fl = mix(ground, c, dark ? 0.24 : 0.14);
+    const text = target => {
+      const end = dark ? [255, 255, 255] : [0, 0, 0];
+      for (let p = 0; p <= 100; p++) {
+        const m = mix(c, end, p / 100);
+        if (contrast(m, fl) >= target || p == 100) {
+          return hex(m);
+        }
+      }
+    };
+    return { fl: hex(fl), tx: text(5), hc: text(7) };
+  };
+  return { hell: make(false), dunkel: make(true) };
+}
+
+// Mailkopf (about:message): Thunderbird setzt Farbe und Fläche als style am li.tag (buildTags in header-fields.js);
+// das Schild bekommt seine Werte als Eigenschaften am Eintrag, die Regeln dazu stehen in spaces.css
+// (hell/dunkel und „Kontrast erhöhen“ wechseln dort per Medienbedingung, auch bei offener Mail)
+function tagShieldApply(row) {
+  for (const li of row.querySelectorAll("li.tag")) {
+    const bg = /rgba?\((\d+),\s*(\d+),\s*(\d+)/.exec(li.style.backgroundColor || "");
+    const shield = bg && tagShield("#" + [bg[1], bg[2], bg[3]].map(v => (+v).toString(16).padStart(2, "0")).join(""));
+    if (!shield) {
+      continue;
+    }
+    for (const [mode, key] of [["l", "hell"], ["d", "dunkel"]]) {
+      li.style.setProperty(`--mc-tag-fl-${mode}`, shield[key].fl);
+      li.style.setProperty(`--mc-tag-tx-${mode}`, shield[key].tx);
+      li.style.setProperty(`--mc-tag-hc-${mode}`, shield[key].hc);
+    }
+    li.setAttribute("data-mc-tag-schild", "");
+  }
+}
+
 // Stilregeln für about:3pane: Thunderbird setzt --tag-<key>-backcolor am body
 // (Symbole der Mailliste) und --icon-color an den Schlagwort-Ordnern, beides
 // inline – die Regeln gewinnen mit !important. tags: [{ key, color }],
@@ -1933,6 +2003,38 @@ const TagColors = {
       link.className = "mc-tag-sheet";
       link.href = this.sheet();
       root.append(link);
+    }
+  },
+  // about:message: das Schild der Schlagwörter im Mailkopf (tagShieldApply) nach jedem buildTags von Thunderbird
+  attachHeader(win, push) {
+    const hook = Row => {
+      if (!Row || Row.prototype.__mcBuildTags) {
+        return;
+      }
+      const original = Row.prototype.buildTags;
+      Row.prototype.__mcBuildTags = original;
+      Row.prototype.buildTags = function (...args) {
+        const result = original.apply(this, args);
+        try {
+          tagShieldApply(this);
+        } catch (e) {
+          log("tag shield", e);
+        }
+        return result;
+      };
+      for (const row of win.document.querySelectorAll("[is='header-tags-row']")) {
+        tagShieldApply(row);
+      }
+      push(() => {
+        Row.prototype.buildTags = original;
+        delete Row.prototype.__mcBuildTags;
+      });
+    };
+    const Row = win.customElements.get("header-tags-row");
+    if (Row) {
+      hook(Row);
+    } else {
+      win.customElements.whenDefined("header-tags-row").then(hook, () => {});
     }
   },
   // about:3pane: Farben einsetzen und bei jeder Änderung der Schlagwörter

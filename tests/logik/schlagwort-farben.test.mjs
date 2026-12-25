@@ -44,3 +44,29 @@ test("Schlagwörter: Einstellungen (spaces.css) mit denselben Anzeigefarben wie 
     assert.ok(b > dunkel, `dunkel ${hex}`);
   }
 });
+
+test("Schlagwörter: Schild im Mailkopf, fünf Grundfarben wie in der Tabelle des designers (höchstens 1 je Kanal daneben), Kontrast und Grauton", () => {
+  const { tagShield } = lade();
+  const tabelle = {
+    "#FF0000": ["#FFE4E2", "#BA2B23", "#542725", "#FF7F77", "#91221B", "#FFAFAA"],
+    "#FF9900": ["#FBEDDB", "#965500", "#543D19", "#FFA10F", "#774300", "#FFCF84"],
+    "#009900": ["#E1F2E5", "#1D7332", "#22492C", "#30D158", "#175B28", "#98E8AC"],
+    "#3333FF": ["#E8E7F9", "#5351C9", "#353454", "#A19FFF", "#41409E", "#C3C2FF"],
+    "#993399": ["#F4E7FA", "#8A41AF", "#452C51", "#D28AF6", "#6C338A", "#E2B5F9"],
+  };
+  const rgb = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
+  const nah = (a, b) => rgb(a).every((v, i) => Math.abs(v - rgb(b)[i]) <= 1);
+  for (const [farbe, [hf, ht, df, dt, hh, dh]] of Object.entries(tabelle)) {
+    const s = tagShield(farbe.toLowerCase());
+    assert.ok(nah(s.hell.fl, hf) && nah(s.hell.tx, ht) && nah(s.hell.hc, hh), `hell ${farbe} ${JSON.stringify(s.hell)}`);
+    assert.ok(nah(s.dunkel.fl, df) && nah(s.dunkel.tx, dt) && nah(s.dunkel.hc, dh), `dunkel ${farbe} ${JSON.stringify(s.dunkel)}`);
+  }
+  // Grauton, der im Grund verschwindet: Schwarz im Dunkeln, Weiß im Hellen
+  const schwarz = tagShield("#000000");
+  assert.equal(schwarz.dunkel.fl, "var(--mt-control)");
+  assert.equal(schwarz.dunkel.tx, "var(--mt-text)");
+  assert.match(schwarz.hell.fl, /^#/);
+  assert.equal(tagShield("#FFFFFF").hell.fl, "var(--mt-control)");
+  assert.equal(tagShield("kein Wert"), null);
+  assert.match(tagShield("#12AB34").hell.tx, /^#[0-9A-F]{6}$/);
+});

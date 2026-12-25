@@ -12703,6 +12703,11 @@ class CardEnhancer {
               }
               if (url.startsWith("about:message")) {
                 this.hookHeaderAvatar(doc);
+                try {
+                  TagColors.attachHeader(win, fn => this.addWinRestorer(win, fn));
+                } catch (e) {
+                  log("tag shield", e);
+                }
                 this.hookAddressSearch(doc);
                 hookFindbarDone(doc);
                 hookMessageScrollEdge(doc, { push: fn => this.addWinRestorer(win, fn) });

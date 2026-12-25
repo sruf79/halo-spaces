@@ -2458,6 +2458,7 @@ class EnhancerMailliste {
     if (mb?.readyState == "complete") {
       safely("message context", () => this.hookMailContext(mb));
       safely("message header", () => this.hookHeaderAvatar(mb));
+      safely("message tag shield", () => TagColors.attachHeader(mb.defaultView, fn => this.addWinRestorer(mb.defaultView, fn)));
       safely("address search", () => this.hookAddressSearch(mb));
       safely("find bar", () => hookFindbarDone(mb));
       safely("message edge", () => hookMessageScrollEdge(mb, { push: fn => this.addWinRestorer(mb.defaultView, fn) }));

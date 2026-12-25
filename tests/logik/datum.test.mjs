@@ -10,12 +10,13 @@ const n = x => JSON.parse(JSON.stringify(x));
 // tippt eine Folge von Ziffern ab dem Feld seg (Reihenfolge Tag, Monat, Jahr) und
 // liefert den übernommenen Wert und das Feld am Ende
 function tippe(start, seg, folge) {
-  let value = start, buf = "";
+  let value = start, buf = "", wish = 0;
   const segs = ["d", "m", "y"];
   for (const d of folge) {
-    const r = dateTypeDigit(seg, buf, d, value);
+    const r = dateTypeDigit(seg, buf, d, value, wish);
     value = r.value;
     buf = r.buf;
+    wish = r.wish;
     if (r.next && segs[segs.indexOf(seg) + 1]) {
       seg = segs[segs.indexOf(seg) + 1];
       buf = "";
@@ -31,8 +32,21 @@ test("Tag: zwei Ziffern, danach weiter zum Monat", () => {
 
 test("Tag: eine Ziffer, die keinen zweistelligen Tag beginnen kann, geht gleich weiter", () => {
   assert.deepEqual(tippe([2026, 10, 16], "d", "4"), [[2026, 10, 4], "m"]);
-  // Februar: „3“ kann keinen Tag 30+ beginnen
-  assert.deepEqual(tippe([2026, 1, 16], "d", "3"), [[2026, 1, 3], "m"]);
+  // Februar: „3“ wartet wie in jedem Monat auf die zweite Ziffer (der Monat kommt erst danach)
+  assert.deepEqual(tippe([2026, 1, 16], "d", "3"), [[2026, 1, 3], "d"]);
+});
+
+test("Tag bis 31 tippen: der Monat danach entscheidet, nicht der Monat von vorher", () => {
+  assert.deepEqual(tippe([2026, 10, 16], "d", "31122026"), [[2026, 11, 31], "y"]);
+  assert.deepEqual(tippe([2026, 1, 16], "d", "3003"), [[2026, 2, 30], "y"]);
+  // Schaltjahr erst mit dem Jahr bekannt
+  assert.deepEqual(tippe([2026, 1, 16], "d", "29022028"), [[2028, 1, 29], "y"]);
+  assert.deepEqual(tippe([2026, 1, 16], "d", "29022027"), [[2027, 1, 28], "y"]);
+  // nur der Tag: letzter Tag des stehenden Monats
+  assert.deepEqual(tippe([2026, 10, 16], "d", "31"), [[2026, 10, 30], "m"]);
+  // ohne Wunsch (z. B. nach Klick im Monatskalender) gilt der stehende Tag
+  assert.deepEqual(n(dateTypeDigit("m", "", "2", [2026, 10, 30]).value), [2026, 1, 28]);
+  assert.deepEqual(n(dateTypeDigit("m", "", "5", [2026, 10, 30], 31).value), [2026, 4, 31]);
 });
 
 test("Tag: zweite Ziffer, die nicht passt, beginnt neu", () => {

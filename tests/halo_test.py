@@ -29198,7 +29198,9 @@ def run_checks(m, version, profile, results):
           return { writes, style: el.style.getPropertyValue("width"), breit: Math.round(el.getBoundingClientRect().width),
             pref: Services.prefs.getIntPref("extensions.mailcards.sidebarWidth", 0) };""")
         m.js("await toMail(); return 1;")
-        ok = not res["writes"] and res["style"] == f"{res['pref']}px"
+        # gemeinsame Breite wie im Code: die gespeicherte, ohne gespeicherte (vor dem ersten Ziehen, nach Doppelklick auf
+        # die Trennlinie) der Ersatzwert 206 – einen Startwert aus der gemessenen Breite gibt es nicht mehr
+        ok = not res["writes"] and res["style"] == f"{res['pref'] or 206}px"
         return ok, f"{res}"
     check("Kalender: Seitenleiste mit Mindestbreite bekommt die gemeinsame Breite nicht bei jedem Wechsel erneut (kein ständiges Nachmessen der Toolbar)", cal_width_no_reapply, results)
 
@@ -29765,7 +29767,12 @@ def run_checks(m, version, profile, results):
         folge = list(range(1800, 1249, -10))
         bad, n = [], 0
         try:
-            for name, geh, seiten in (("Mail", "await toMail(); await ruhig(800);", (1, 0)),
+            # Mail: eine Mailliste muss zu sehen sein (Beginn der Knöpfe gegen die rechte Kante der Liste); zeigt der Mailtab
+            # die Kontoübersicht (keine Liste, Breite 0), den Papierkorb der lokalen Ordner zeigen und am Ende zurück
+            for name, geh, seiten in (("Mail", 'const a3 = await toMail(); const lp = () => a3.document.getElementById("threadPane")?.getBoundingClientRect().width > 0;'
+                                       ' if (!lp()) { const { MailServices } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");'
+                                       ' w.__mcTbOrdner = a3.gFolder?.URI || null; a3.displayFolder(MailServices.accounts.localFoldersServer.rootFolder.getFolderWithFlags(Ci.nsMsgFolderFlags.Trash).URI);'
+                                       ' await bis(lp, "Mailliste sichtbar", 5000); } await ruhig(800);', (1, 0)),
                                       ("Aufgaben", 'tm.openTab("tasks", {}); await bis(() => tm.currentTabInfo?.mode?.name == "tasks", "Aufgaben", 8000); await ruhig(1500);'
                                        ' if (!w.TodayPane?.isVisible) { d.getElementById("mcTodayToggle")?.click(); await ruhig(1500); }', (1,))):
                 m.js('w.resizeTo(1800, 900); await ruhig(600); if (w.gSpacesToolbar.isHidden) { d.getElementById("spacesPinnedButton").click(); await ruhig(1500); } return 1;')
@@ -29776,9 +29783,13 @@ def run_checks(m, version, profile, results):
                         # Takt wie mit der Maus: Schritte mindestens 40 ms auseinander, ab Schrittbeginn gerechnet (die zwei
                         # Bildwechsel zählen mit, unter Linux dauern sie allein schon 70 bis 190 ms); gemessen wird erst, wenn
                         # die neue Fenstergröße angekommen ist (sonst Zwischenstand vor dem Nachführen der Mailliste), danach
-                        # nach zwei Bildwechseln; kommt sie nicht an, steht "an": 0 im Messbild (eigene Meldung)
-                        daten = m.js(T.MESS + f'''const out = []; for (const b of {json.dumps(reihe)}) {{ const t0 = performance.now(); w.resizeTo(b, 900);
-                            const an = await until(() => w.outerWidth == b || w.innerWidth == b, 3000);
+                        # nach zwei Bildwechseln; kommt sie nicht an, steht "an": 0 im Messbild (eigene Meldung). Unter der
+                        # kleinsten Fensterbreite (Seitenleiste + Today-Pane, unter Linux bei Aufgaben um 1320 px) bleibt das
+                        # Fenster stehen: das ist kein Zwischenstand – einmal erkannt (Fenster nach 1,5 s unverändert breiter als
+                        # verlangt), wird darunter nicht mehr gewartet (sonst 3 s je Schritt, Zeitlimit des Skripts nach 30 s)
+                        daten = m.js(T.MESS + f'''const out = []; w.__mcTb.grenze = 0; for (const b of {json.dumps(reihe)}) {{ const t0 = performance.now(); const vor = w.outerWidth; w.resizeTo(b, 900);
+                            let an = (w.__mcTb.grenze && b < w.__mcTb.grenze) || await until(() => w.outerWidth == b || w.innerWidth == b, 1500);
+                            if (!an && b < vor && w.outerWidth == vor) {{ w.__mcTb.grenze = vor; an = true; }}
                             await new Promise(r => w.requestAnimationFrame(() => w.requestAnimationFrame(r)));
                             await wait(Math.max(0, t0 + 40 - performance.now())); out.push(Object.assign(w.__mcTb.mess(), {{ an: an ? 1 : 0 }})); }}
                             await ruhig(800); out.push(Object.assign(w.__mcTb.mess(), {{ ruhe: 1 }})); return out;''')
@@ -29793,7 +29804,8 @@ def run_checks(m, version, profile, results):
                         if a["anfang"]:
                             bad.append(f"{lage}: Beginn der Knöpfe weicht vom Soll ab (Fenster, ist, soll) {a['anfang'][:3]}; Umfeld {T.umfeld(daten, a['anfang'][0][0])}")
         finally:
-            m.js('for (const t of [...tm.tabInfo].slice(1)) tm.closeTab(t); if (w.gSpacesToolbar.isHidden) { d.getElementById("spacesPinnedButton").click(); await ruhig(1000); } w.resizeTo(1500, 900); await ruhig(800); return 1;')
+            m.js('for (const t of [...tm.tabInfo].slice(1)) tm.closeTab(t); if (w.gSpacesToolbar.isHidden) { d.getElementById("spacesPinnedButton").click(); await ruhig(1000); } w.resizeTo(1500, 900); await ruhig(800);'
+                 ' if (w.__mcTbOrdner !== undefined) { const u = w.__mcTbOrdner; delete w.__mcTbOrdner; if (u) { (await toMail()).displayFolder(u); await ruhig(600); } } return 1;')
         return not bad, f"{n} Folgen; " + ("; ".join(bad[:8]) if bad else "Suchfeld, Pillen und Today-Pane monoton")
     check("Toolbar beim Verkleinern des Fensters: Suchfeld wird nie wieder breiter und bleibt bei der Lupe, keine Pille kommt zurück, Today-Pane ohne Hin und Her "
           "(Mail mit und ohne Seitenleiste, Aufgaben mit Today-Pane; 1800 → 1250 → 1800 px in 10-px-Schritten)", toolbar_shrink_monotone, results)

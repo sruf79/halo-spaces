@@ -7074,6 +7074,51 @@ def reading_checks(m, results):
         return ok, f"{res}"
     check("Konversation: zitierter Verlauf am Ende einer Antwort hinter „Show More“ (Text und Outlook), Klick klappt auf, eingeschobene Antworten offen", conversation_quotes, results)
 
+    def conversation_print_unfold():
+        # Drucken einer Karte (beforeprint/afterprint im Mail-Dokument): ganzer zitierter Verlauf ohne „Show More“,
+        # danach wieder zugeklappt; hat der Nutzer selbst aufgeklappt, bleibt es offen
+        res = m.js(r"""
+          const { MailServices } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
+          const f = MailServices.accounts.localFoldersServer.rootFolder.getChildNamed("KonvZitat");
+          const a4 = await toMail(); a4.displayFolder(f.URI); await bis(() => a4.gFolder?.URI == f.URI && a4.gDBView?.rowCount >= 1, "Ordner KonvZitat", 6000); await ruhig(600);
+          a4.gViewWrapper.showThreaded = true; await ruhig(500);
+          const ik = [...Array(a4.gDBView.rowCount).keys()].find(k => a4.gDBView.getMsgHdrAt(k)?.messageId == "halo-zitat-4@example.invalid");
+          a4.threadTree.selectedIndex = -1; await ruhig(300); a4.threadTree.selectedIndex = ik ?? 0;
+          const boxk = await until(() => a4.document.getElementById("mcConversation"), 6000);
+          if (!boxk) return { box: false };
+          const mdk = id => boxk.querySelector(`.mc-conv-card[data-message-id="${id}@example.invalid"] .mc-conv-browser`)?.contentDocument?.getElementById("messagepane")?.contentDocument;
+          const ids = ["halo-zitat-2", "halo-zitat-3"];
+          await bis(() => ids.every(id => mdk(id)?.querySelector(".mc-show-more")), "Karten geladen und eingeklappt", 10000);
+          await ruhig(500);
+          const visk = (dk, text) => { const walker = dk.createTreeWalker(dk.body, 4); let n;
+            while ((n = walker.nextNode())) if (n.data.includes(text)) { const e = n.parentElement; return !!e && e.getClientRects().length > 0 && dk.defaultView.getComputedStyle(e).display != "none"; } return false; };
+          const btnVis = dk => { const b = dk.querySelector(".mc-show-more"); return !!b && b.getClientRects().length > 0 && dk.defaultView.getComputedStyle(b).display != "none"; };
+          const out = {};
+          for (const [id, quoted] of [["halo-zitat-2", "Freitag"], ["halo-zitat-3", "Sent:"]]) {
+            const dk = mdk(id), w = dk.defaultView;
+            const o = { vorher: { q: visk(dk, quoted), b: btnVis(dk) } };
+            w.dispatchEvent(new Event("beforeprint"));
+            await bis(() => visk(dk, quoted) && !btnVis(dk), "Druck: Verlauf offen, Knopf weg " + id, 3000).catch(() => {});
+            o.druck = { q: visk(dk, quoted), b: btnVis(dk) };
+            w.dispatchEvent(new Event("afterprint"));
+            await bis(() => !visk(dk, quoted) && btnVis(dk), "nach Druck: zugeklappt, Knopf da " + id, 3000).catch(() => {});
+            o.nach = { q: visk(dk, quoted), b: btnVis(dk) };
+            out[id] = o;
+          }
+          // Nutzer klickt selbst (Karte 2): nach afterprint bleibt der Verlauf offen
+          const dc = mdk("halo-zitat-2");
+          dc.querySelector(".mc-show-more")?.click(); await ruhig(300);
+          dc.defaultView.dispatchEvent(new Event("beforeprint")); await ruhig(200);
+          dc.defaultView.dispatchEvent(new Event("afterprint")); await ruhig(300);
+          out.geklickt = { q: visk(dc, "Freitag"), b: !!dc.querySelector(".mc-show-more") };
+          return out;""")
+        z2, z3, gk = res.get("halo-zitat-2") or {}, res.get("halo-zitat-3") or {}, res.get("geklickt") or {}
+        ok = all(z.get("vorher") == {"q": False, "b": True} and z.get("druck") == {"q": True, "b": False}
+                 and z.get("nach") == {"q": False, "b": True} for z in (z2, z3)) \
+            and gk.get("q") is True and gk.get("b") is False
+        return ok, f"{res}"
+    check("Konversation: Drucken einer Karte zeigt den ganzen zitierten Verlauf ohne Knopf „Show More“ und klappt danach wieder zu", conversation_print_unfold, results)
+
     def conversation_cards():
         # Konversation wie Apple Mail: jede Mail ganz (auch ältere gelesene), Karte mit einem
         # Anhang nicht abgeschnitten, keine Schnellantwort, Kapsel je Karte wirkt auf deren Mail,

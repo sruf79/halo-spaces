@@ -17014,6 +17014,88 @@ def calendar_checks(m, results):
         return ok, f"{res}"
     check("Kalender: Doppelklick an einem Tag mit Ganztagstermin: vorläufiger Termin von Anfang an darunter, Spitze zeigt darauf (Monat und Ganztags-Zeile)", quick_ghost_allday, results)
 
+    def quick_tip_title():
+        # Neuer Termin per Doppelklick wie Apple Kalender: das Fenster steht so neben dem vorläufigen Termin, dass die
+        # Spitze auf der Mitte der Titelzeile sitzt (früher senkrecht mittig, die Spitze rund 140 px unter dem Titel),
+        # in der obersten, mittleren und untersten Woche; aufgeklappt wächst es nach unten, fehlt dort Platz, rückt es
+        # um das Fehlende nach oben und die Spitze bleibt am Bildschirm auf dem Termin; das Fenster bleibt ganz im Bild.
+        # Wo der Rand die Titelhöhe nicht zulässt, darf das Fenster am Rand stehen (Spitze weiter auf dem Termin)
+        res = m.js(CAL_CHECK_JS + r"""
+          const { ExtensionParent } = ChromeUtils.importESModule("resource://gre/modules/ExtensionParent.sys.mjs");
+          const g = ExtensionParent.GlobalManager.getExtension("%s").experimentAPIManager.global;
+          const open = (cell, start) => {
+            const r = cell.getBoundingClientRect();
+            g.__mcQuickArgs = { w, cell, start, rect: { left: w.mozInnerScreenX + r.left, top: w.mozInnerScreenY + r.top, width: r.width, height: r.height } };
+            Cu.evalInSandbox("enhancer.openQuickCreate(__mcQuickArgs.w, 'event', null, { start: __mcQuickArgs.start, allDay: true, at: { x: __mcQuickArgs.rect.left, y: __mcQuickArgs.rect.top, rect: __mcQuickArgs.rect, cell: __mcQuickArgs.cell } })", g);
+          };
+          // senkrechter Rahmen wie im Schnellfenster: im Fenster und auf dem Bildschirm, 8 px Abstand
+          const top = Math.max(w.mozInnerScreenY, w.screen.availTop) + 8;
+          const bottom = Math.min(w.mozInnerScreenY + w.innerHeight, w.screen.availTop + w.screen.availHeight) - 8;
+          const measure = (qp, cell) => {
+            const o = qp.getOuterScreenRect(), card = qp.querySelector(".mc-qc").getBoundingClientRect();
+            const t = qp.__mc.title.getBoundingClientRect(), gh = cell.querySelector(".mc-qc-ghost")?.getBoundingClientRect();
+            const tipY = parseFloat(qp.style.getPropertyValue("--mc-tip-y"));
+            const ghostMid = gh ? w.mozInnerScreenY + gh.top + gh.height / 2 : null;
+            const tipScreen = o.y + qcTop(qp) + tipY;
+            return { y: Math.round(o.y), h: Math.round(o.height), bottom: Math.round(o.y + o.height), tipScreen: Math.round(tipScreen),
+                     titleMid: Math.round((t.top + t.height / 2 - card.top) * 10) / 10,
+                     titleOff: Math.round((t.top + t.height / 2 - card.top - tipY) * 10) / 10,
+                     tipOff: ghostMid == null ? null : Math.round(tipScreen - ghostMid),
+                     want: ghostMid == null ? null : Math.round(ghostMid - qcTop(qp) - (t.top + t.height / 2 - card.top)) };
+          };
+          const out = { top, bottom, os: Services.appinfo.OS, rows: [] };
+          await toCalendar(); w.switchToView?.("month"); await ruhig(1200);
+          const cells = [...d.querySelectorAll("calendar-month-day-box")].filter(vis).filter(c => c.date);
+          const tops = [...new Set(cells.map(c => Math.round(c.getBoundingClientRect().top)))].sort((a, b) => a - b);
+          if (tops.length < 3) return { cells: cells.length, tops };
+          for (const [name, rt] of [["oben", tops[0]], ["mitte", tops[Math.floor(tops.length / 2)]], ["unten", tops.at(-1)]]) {
+            const row = cells.filter(c => Math.round(c.getBoundingClientRect().top) == rt);
+            const cell = row[Math.min(2, row.length - 1)];
+            open(cell, new Date(cell.date.year, cell.date.month, cell.date.day));
+            const qp = await till(() => { const q = d.getElementById("mcQuickPanel"); return q?.state == "open" && q; }, 4000);
+            if (!qp) { out.rows.push({ name, open: false }); continue; }
+            await ruhig(800);
+            const r = { name, open: true, zu: measure(qp, cell), heightOpen: qp.__mcHeightOpen || 0 };
+            qp.__mc.summary.click(); await ruhig(800);
+            r.auf = measure(qp, cell);
+            r.expanded = !!qp.querySelector(".mc-qc[data-expanded]");
+            out.rows.push(r);
+            await shutPop(qp); await ruhig(400);
+            r.ghostAfter = !!cell.querySelector(".mc-qc-ghost");
+          }
+          return out;""" % ADDON_ID)
+        top, bottom, rows = res.get("top", 0), res.get("bottom", 0), res.get("rows") or []
+        bad, aligned = [], 0
+        for r in rows:
+            zu, auf = r.get("zu") or {}, r.get("auf") or {}
+            if not r.get("open") or not r.get("expanded") or zu.get("tipOff") is None or auf.get("tipOff") is None:
+                bad.append(f"{r.get('name')}: nicht offen/aufgeklappt")
+                continue
+            # zu: Spitze auf dem Termin; Titelhöhe überall dort, wo der Rahmen sie zulässt (unter Linux mit
+            # freigehaltener aufgeklappter Höhe)
+            room = max(zu["h"], r.get("heightOpen") or 0) if res.get("os") == "Linux" else zu["h"]
+            fits = zu["want"] >= top + 2 and zu["want"] + room <= bottom - 2
+            if abs(zu["tipOff"]) > 2:
+                bad.append(f"{r['name']} zu: Spitze nicht auf dem Termin")
+            if fits:
+                aligned += 1
+                if abs(zu["titleOff"]) > 1:
+                    bad.append(f"{r['name']} zu: Spitze nicht auf Titelhöhe ({zu['titleOff']} px)")
+            elif zu["y"] > top + 1 and zu["y"] + room < bottom - 1:
+                bad.append(f"{r['name']} zu: Titelhöhe ging nicht, Fenster steht aber nicht am Rand")
+            # auf: Spitze am Bildschirm unverändert auf dem Termin, Fenster ganz im Rahmen; ohne Verschiebung weiter auf Titelhöhe
+            if abs(auf["tipScreen"] - zu["tipScreen"]) > 1 or abs(auf["tipOff"]) > 2:
+                bad.append(f"{r['name']} auf: Spitze gewandert")
+            if auf["y"] < top - 1 or auf["bottom"] > bottom + 1:
+                bad.append(f"{r['name']} auf: Fenster nicht ganz im Bild")
+            if auf["y"] == zu["y"] and fits and abs(auf["titleOff"]) > 1:
+                bad.append(f"{r['name']} auf: Spitze nicht auf Titelhöhe ({auf['titleOff']} px)")
+            if r.get("ghostAfter"):
+                bad.append(f"{r['name']}: vorläufiger Termin nach Abbrechen noch da")
+        ok = len(rows) == 3 and not bad and aligned >= 1
+        return ok, f"{bad} {res}"
+    check("Kalender: Neuer Termin per Doppelklick – Spitze auf der Mitte der Titelzeile (oberste, mittlere, unterste Woche), aufgeklappt rückt das Fenster nur um das Fehlende nach oben, die Spitze bleibt auf dem Termin", quick_tip_title, results)
+
     def quick_footer():
         # Fußzeile des Schnellfensters : keine Knöpfe Cancel, Add, Save, „More Options…“; unten links nur
         # „Delete“ als Textknopf, bündig mit den Feldern links, unter den Notizen; keiner der Knöpfe ist ein Hauptknopf

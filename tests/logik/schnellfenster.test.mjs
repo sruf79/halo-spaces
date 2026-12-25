@@ -154,3 +154,22 @@ test("Schnellfenster: vorläufiger Termin steht vor dem ersten Termin mit Uhrzei
   assert.equal(ghostBefore([leiste, ganztag]), null);
   assert.equal(ghostBefore(null), null);
 });
+
+// Neuer Termin neben dem vorläufigen Termin: Spitze auf Titelhöhe, Aufklappen, voller Tag
+test("Schnellfenster: Spitze auf der Mitte der Titelzeile, Aufklappen rückt nur um das Fehlende nach oben", () => {
+  const { quickSideY, quickGrowY, ghostScrollBy, QUICK_TITLE_MID } = lade();
+  // Termin bei 500, Rand 8, Titelmitte 73: Karte beginnt bei 500 − 73, das Fenster 8 darüber
+  assert.equal(quickSideY(500, 420, 8, 73), 419);
+  assert.equal(500 - (quickSideY(500, 420, 8, 73) + 8), 73);
+  // ohne Titelmitte (Fenster ohne vorläufigen Termin): mittig wie bisher
+  assert.equal(quickSideY(500, 420, 8, 0), 290);
+  assert.ok(QUICK_TITLE_MID > 32 && QUICK_TITLE_MID < 120);
+  // Aufklappen: passt es unten, bleibt die Lage; sonst nach oben um das Fehlende, höchstens bis oben
+  assert.equal(quickGrowY(100, 500, 20, 900), 100);
+  assert.equal(quickGrowY(600, 500, 20, 900), 400);
+  assert.equal(quickGrowY(600, 1000, 20, 900), 20);
+  // voller Tag: so weit rollen, dass der vorläufige Termin ganz sichtbar ist
+  assert.equal(ghostScrollBy({ top: 100, bottom: 118 }, { top: 50, bottom: 150 }), 0);
+  assert.equal(ghostScrollBy({ top: 160, bottom: 178 }, { top: 50, bottom: 150 }), 28);
+  assert.equal(ghostScrollBy({ top: 60, bottom: 260 }, { top: 50, bottom: 150 }), 10);
+});

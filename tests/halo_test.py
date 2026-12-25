@@ -28507,7 +28507,7 @@ def run_checks(m, version, profile, results):
             out.cal.todayB = await states([todayB], () => own(todayB));
             out.cal.todayB.h = todayB.getBoundingClientRect().height;
             await leiste("kalender");
-            const ne = li("new-event"); out.cal.plus = ne ? await states([ne, ne.querySelector("button")], () => dot(ne)) : null;
+            const ne = li("new-event"); out.cal.plus = ne ? await states([ne, ne.querySelector("button")], () => ({ ...dot(ne), img: cs(ne.querySelector("button")).backgroundImage })) : null;
             // Aufgaben: Knopf ohne Teilung (Fenster öffnen) – Kreis über ::after
             tm.openTab("tasks", {}); await ruhig(1200);
             const tb = d.getElementById("mcTaskOpenWindow");
@@ -28541,8 +28541,9 @@ def run_checks(m, version, profile, results):
             if hell:
                 box = visible_shadow((st.get("pressBox") or {}).get("sh"))
                 # (ohne_flaeche: der Kreis sitzt auf dem Knopf im Kapselstück, nicht auf ::after – „+“ in Kalender und Aufgaben)
-                gedrueckt = (p["sh"] == "none" and (ohne_flaeche or rgba_alpha(p["bg"]) > 0) and "999px inset" in box
-                             and bool(re.search(r"0px 0px 0px 1px(?! inset)", box)))
+                # der gedrückte Kreis ist dort das Hintergrundbild des Knopfs (--mt-cap-dot-down), das bleibt mitgeprüft
+                gedrueckt = (p["sh"] == "none" and (("radial-gradient" in p.get("img", "")) if ohne_flaeche else rgba_alpha(p["bg"]) > 0)
+                             and "999px inset" in box and bool(re.search(r"0px 0px 0px 1px(?! inset)", box)))
             else:
                 gedrueckt = "inset" in p["sh"] and not lite(p["sh"])
             return ((rest_ok or plastic)(st["rest"]) and st["hoverBox"] == st["rest"] and h["op"] == "1" and (wpx is None or h["w"] == wpx) and h["h"] == hpx
@@ -28585,7 +28586,7 @@ def run_checks(m, version, profile, results):
             on ? InspectorUtils.addPseudoClassLock(e, c) : InspectorUtils.removePseudoClassLock(e, c); await ruhig(on ? 250 : 800); };
           // Kapsel (Träger des Schattens) und die gedrückten Stücke; Ruhe, gedrückt, danach wieder Ruhe
           const probe = async (kapsel, stuecke) => { const rest = cs(kapsel).boxShadow; await lock(stuecke, true);
-            const press = cs(kapsel).boxShadow, dot = stuecke.map(s => ({ sh: cs(s).boxShadow, bg: cs(s).backgroundColor })); await lock(stuecke, false);
+            const press = cs(kapsel).boxShadow, dot = stuecke.map(s => ({ sh: cs(s).boxShadow, bg: cs(s).backgroundColor, img: cs(s).backgroundImage })); await lock(stuecke, false);
             return { rest, press, nach: cs(kapsel).boxShadow, dot }; };
           const out = {};
           const oldW = w.outerWidth, oldH = w.outerHeight;
@@ -28616,6 +28617,9 @@ def run_checks(m, version, profile, results):
             return any(d_["sh"] == "none" and rgba_alpha(d_["bg"]) > 0 for d_ in p["dot"])
         ok = {k: hell(res.get(k)) for k in ("umschalter", "blaettern", "plus", "aufgabe") if res.get(k) is not None}
         ok["kreis"] = all(punkt(res[k]) for k in ("umschalter", "blaettern") if res.get(k))
+        # „+“ im Kalender: der Kreis ist das Hintergrundbild des gedrückten Knopfs (--mt-cap-dot-down)
+        if res.get("plus"):
+            ok["plus-kreis"] = all("radial-gradient" in d_["img"] and d_["sh"] == "none" for d_ in res["plus"]["dot"])
         return bool(ok) and all(ok.values()) and "umschalter" in ok, f"{ok} {res}"
     check("Kapseln: gedrückt wird die ganze Kapsel hell und wächst um 1 px, auch bei einem gedrückten Stück (Kalender-Umschalter und ‹ Today ›, „+“, Aufgaben-Leiste), danach wieder der Ruhewert, der Kreis blasser ohne inneren Schatten", capsules_down_spaces, results)
 

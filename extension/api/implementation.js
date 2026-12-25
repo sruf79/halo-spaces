@@ -8636,6 +8636,80 @@ function hookTaskCards(win, restorers) {
     }
   };
   let pending = false;
+  // Karten wiederverwenden: Thunderbird ersetzt nur geänderte Aufgaben durch neue
+  // Objekte, unveränderte bleiben dieselben. full: alles neu (Zeitgeber wegen
+  // „Today“/überfällig, Ansichtswechsel); sonst nur neue und geänderte Karten bauen
+  let full = true;
+  let lastTerm = null;
+  const cardKey = task => `${color(task.calendar)}|${task.calendar?.name || ""}`;
+  // eine Karte für eine Aufgabe (ohne Index, Auswahl und „wird gezogen“, die setzt render je Aufbau)
+  const buildCard = (task, term) => {
+    const card = el("div", "mc-tc");
+    card.__mcTask = task;
+    card.toggleAttribute("data-completed", !!task.isCompleted);
+    // Aufbau nach Entwurf I (Entscheidung des Maintainers vom 6.11.2026):
+    // links der Farbstreifen der Liste (so hoch wie der Inhalt, mindestens
+    // 48 px), oben der Titel mit Priorität, rechts der Fortschrittsstrich –
+    // erledigter Teil füllt von unten in der Ampelfarbe der Stufe, der
+    // offene Teil ist fein rot gestrichelt –, unten rechts daneben die Zahl
+    // „n %“; darunter nur, was es gibt: Datum, Ort, Beschreibung,
+    // Kategorien. Kein Abhak-Kreis mehr (zu oft versehentlich erledigt)
+    card.style.setProperty("--mc-tc-color", color(task.calendar));
+    const pct = task.isCompleted ? 100 : Math.max(0, Math.min(100, task.percentComplete || 0));
+    card.dataset.step = String(pct >= 100 ? 100 : pct >= 75 ? 75 : pct >= 50 ? 50 : 25);
+    card.style.setProperty("--mc-tc-p", pct);
+    const title = el("div", "mc-tc-title");
+    // Priorität wie Apple: „!!!“ hoch, „!!“ mittel, „!“ niedrig vor dem Titel
+    const prio = task.priority;
+    if (prio >= 1 && prio <= 9) {
+      title.append(el("span", "mc-tc-prio", prio <= 4 ? "!!!" : prio == 5 ? "!!" : "!"));
+    }
+    title.append(task.title || "");
+    const bar = el("span", "mc-tc-bar");
+    bar.title = tr("{n} % done", { n: pct });
+    bar.append(el("i", "mc-tc-fill"));
+    const num = el("span", "mc-tc-pct", `${pct} %`);
+    card.append(el("span", "mc-tc-stripe"), title, num, bar);
+    const due = dueText(task);
+    const start = dateText(task.entryDate);
+    if (due || start) {
+      const row = el("div", "mc-tc-row mc-tc-due", start && due ? `${start} – ${due.text}` : due ? due.text : start);
+      row.dataset.icon = "calendar";
+      row.toggleAttribute("data-overdue", !!due?.overdue);
+      card.append(row);
+    }
+    const where = task.getProperty?.("LOCATION");
+    if (where) {
+      const row = el("div", "mc-tc-row mc-tc-where", where);
+      row.dataset.icon = "location";
+      card.append(row);
+    }
+    const note = (task.descriptionText || task.getProperty?.("DESCRIPTION") || "").trim();
+    if (note) {
+      card.append(el("div", "mc-tc-note", note));
+    }
+    // Kategorien als Kapseln; eine Liste mit ⚠️ im Namen (iCloud: nicht mehr
+    // abgeglichen) ebenso – die Liste selbst zeigt der Streifen
+    const chips = task.getCategories?.() || [];
+    if (/⚠/.test(task.calendar?.name || "")) {
+      chips.unshift(task.calendar.name);
+    }
+    if (chips.length) {
+      const cats = el("div", "mc-tc-cats");
+      cats.append(...chips.map(c => el("span", "mc-tc-chip", c)));
+      card.append(cats);
+    }
+    // Suchtreffer gelb hinterlegt wie in der Mail (Suchfeld oben filtert die Liste)
+    if (term) {
+      for (const part of card.querySelectorAll(".mc-tc-title, .mc-tc-where, .mc-tc-note, .mc-tc-chip")) {
+        markHits(part, term);
+      }
+    }
+    // (Streifen, Strich und Zahl reichen über alle Zeilen der Karte)
+    card.style.setProperty("--mc-tc-rows", card.children.length - 3);
+    card.__mcKey = cardKey(task);
+    return card;
+  };
   const render = () => {
     pending = false;
     if (!list.isConnected || !doc.documentElement.hasAttribute("mc-task-list")) {
@@ -8644,77 +8718,29 @@ function hookTaskCards(win, restorers) {
     const tasks = tree.mTaskArray || [];
     const sel = tree.view?.selection;
     const term = (doc.getElementById("task-text-filter-field")?.value || "").trim();
+    // vorhandene Karten nach ihrer Aufgabe (nicht bei vollem Aufbau oder geändertem Suchbegriff)
+    const old = !full && term === lastTerm
+      ? new Map([...list.querySelectorAll(".mc-tc[data-index]")].filter(c => c != drag && c.__mcTask).map(c => [c.__mcTask, c]))
+      : null;
+    full = false;
+    lastTerm = term;
+    let built = 0;
     const cards = tasks.map((task, i) => {
-      const card = el("div", "mc-tc");
+      let card = old?.get(task);
+      if (!card || card.__mcKey != cardKey(task)) {
+        card = buildCard(task, term);
+        built++;
+      }
       card.dataset.index = i;
-      card.__mcTask = task;
-      card.toggleAttribute("data-completed", !!task.isCompleted);
       card.toggleAttribute("data-dragging", !!drag && drag.__mcHash == task.hashId);
       if (sel?.isSelected(i)) {
         card.setAttribute("aria-selected", "true");
+      } else {
+        card.removeAttribute("aria-selected");
       }
-      // Aufbau nach Entwurf I (Entscheidung des Maintainers vom 6.11.2026):
-      // links der Farbstreifen der Liste (so hoch wie der Inhalt, mindestens
-      // 48 px), oben der Titel mit Priorität, rechts der Fortschrittsstrich –
-      // erledigter Teil füllt von unten in der Ampelfarbe der Stufe, der
-      // offene Teil ist fein rot gestrichelt –, unten rechts daneben die Zahl
-      // „n %“; darunter nur, was es gibt: Datum, Ort, Beschreibung,
-      // Kategorien. Kein Abhak-Kreis mehr (zu oft versehentlich erledigt)
-      card.style.setProperty("--mc-tc-color", color(task.calendar));
-      const pct = task.isCompleted ? 100 : Math.max(0, Math.min(100, task.percentComplete || 0));
-      card.dataset.step = String(pct >= 100 ? 100 : pct >= 75 ? 75 : pct >= 50 ? 50 : 25);
-      card.style.setProperty("--mc-tc-p", pct);
-      const title = el("div", "mc-tc-title");
-      // Priorität wie Apple: „!!!“ hoch, „!!“ mittel, „!“ niedrig vor dem Titel
-      const prio = task.priority;
-      if (prio >= 1 && prio <= 9) {
-        title.append(el("span", "mc-tc-prio", prio <= 4 ? "!!!" : prio == 5 ? "!!" : "!"));
-      }
-      title.append(task.title || "");
-      const bar = el("span", "mc-tc-bar");
-      bar.title = tr("{n} % done", { n: pct });
-      bar.append(el("i", "mc-tc-fill"));
-      const num = el("span", "mc-tc-pct", `${pct} %`);
-      card.append(el("span", "mc-tc-stripe"), title, num, bar);
-      const due = dueText(task);
-      const start = dateText(task.entryDate);
-      if (due || start) {
-        const row = el("div", "mc-tc-row mc-tc-due", start && due ? `${start} – ${due.text}` : due ? due.text : start);
-        row.dataset.icon = "calendar";
-        row.toggleAttribute("data-overdue", !!due?.overdue);
-        card.append(row);
-      }
-      const where = task.getProperty?.("LOCATION");
-      if (where) {
-        const row = el("div", "mc-tc-row mc-tc-where", where);
-        row.dataset.icon = "location";
-        card.append(row);
-      }
-      const note = (task.descriptionText || task.getProperty?.("DESCRIPTION") || "").trim();
-      if (note) {
-        card.append(el("div", "mc-tc-note", note));
-      }
-      // Kategorien als Kapseln; eine Liste mit ⚠️ im Namen (iCloud: nicht mehr
-      // abgeglichen) ebenso – die Liste selbst zeigt der Streifen
-      const chips = task.getCategories?.() || [];
-      if (/⚠/.test(task.calendar?.name || "")) {
-        chips.unshift(task.calendar.name);
-      }
-      if (chips.length) {
-        const cats = el("div", "mc-tc-cats");
-        cats.append(...chips.map(c => el("span", "mc-tc-chip", c)));
-        card.append(cats);
-      }
-      // Suchtreffer gelb hinterlegt wie in der Mail (Suchfeld oben filtert die Liste)
-      if (term) {
-        for (const part of card.querySelectorAll(".mc-tc-title, .mc-tc-where, .mc-tc-note, .mc-tc-chip")) {
-          markHits(part, term);
-        }
-      }
-      // (Streifen, Strich und Zahl reichen über alle Zeilen der Karte)
-      card.style.setProperty("--mc-tc-rows", card.children.length - 3);
       return card;
     });
+    list.__mcBuilt = built; // (Zahl neu gebauter Karten des letzten Aufbaus, für die Prüfung)
     // (eine Zeile in Bearbeitung nicht umhängen – sie verlöre den Fokus)
     if (doc.documentElement.hasAttribute("mc-task-board")) {
       renderBoard(tasks, cards);
@@ -8728,7 +8754,16 @@ function hookTaskCards(win, restorers) {
     } else {
       // (in „Completed“ ohne Zeile „New Task“: eine neue Aufgabe wäre dort sofort verschwunden)
       const listKey = Services.prefs.getCharPref("extensions.mailcards.taskList", "all");
-      list.replaceChildren(...cards, ...(listKey == "completed" ? [] : [newTaskRow()]));
+      const withRow = listKey != "completed";
+      // (stimmt die Reihenfolge schon, nichts umhängen; eine Zeile „New Task“ nach
+      // beendeter Eingabe noch mit data-editing wird dagegen durch eine frische ersetzt)
+      const now = [...list.children];
+      const last = now[cards.length];
+      const same = now.length == cards.length + (withRow ? 1 : 0) && cards.every((c, i) => now[i] == c) &&
+        (!withRow || (last.classList.contains("mc-tc-new") && !last.hasAttribute("data-editing")));
+      if (!same) {
+        list.replaceChildren(...cards, ...(withRow ? [newTaskRow()] : []));
+      }
     }
     list.toggleAttribute("data-focused", doc.activeElement == tree);
     // Wechsel von gescrollten Karten zu Kanban (und zurück): die Liste steht
@@ -9080,7 +9115,10 @@ function hookTaskCards(win, restorers) {
     tree.dispatchEvent(trigger);
     menu?.openPopupAtScreen(event.screenX, event.screenY, true, trigger);
   });
-  const prefObs = () => schedule();
+  const prefObs = () => {
+    full = true;
+    schedule();
+  };
   Services.prefs.addObserver(TASK_VIEW_PREF, prefObs);
   win.addEventListener("unload", () => Services.prefs.removeObserver(TASK_VIEW_PREF, prefObs), { once: true });
   // Suchbegriff geändert: Markierungen neu (auch wenn die Treffer gleich bleiben)
@@ -9091,7 +9129,10 @@ function hookTaskCards(win, restorers) {
   const fieldMo = field ? new win.MutationObserver(() => enhancer?.updateListHeader?.(win)) : null;
   fieldMo?.observe(field, { attributes: true, attributeFilter: ["readonly", "aria-disabled", "value", "placeholder"] });
   // (Mitternacht: „Heute“/„Morgen“ und überfällig neu)
-  const timer = win.setInterval(schedule, 10 * 60 * 1000);
+  const timer = win.setInterval(() => {
+    full = true;
+    schedule();
+  }, 10 * 60 * 1000);
   const toggleCmd = doc.getElementById("calendar_toggle_completed_command");
   const onToggle = event => {
     const sel = tree.selectedTasks || [];

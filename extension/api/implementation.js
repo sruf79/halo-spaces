@@ -9221,6 +9221,439 @@ function hookPhotoDialog(cw, restorers = null) {
 // – hier geladen, damit die Reihenfolge bleibt
 loadPart("import.js");
 
+// Weiches Nachrücken in der Mailliste: Wird eine Mail gelöscht, archiviert oder verschoben, wechselt Thunderbirds
+// Liste wie bisher sofort (Auswahl, geöffnete Mail, Anzahl). halo zeichnet die Karten nur 0,34 s lang um den alten
+// Abstand versetzt und lässt den Versatz ausklingen; die gelöschte Karte verblasst als Abbild an ihrem Platz. Der
+// Ruhezustand ist damit derselbe wie ohne Bewegung. Gerechnet wird über Plätze (Zeilennummern vor und nach jeder
+// Änderung), nicht über Zeilen: Thunderbird belegt seine Zeilen nach dem Löschen mit anderen Mails.
+// Bewusst nicht animiere()/bildAnteil(): die halten bei langen Bildern an; hier gilt die Lage nach der vergangenen
+// Zeit (Board-Eintrag), ein zu spätes erstes Bild lässt die Bewegung ganz weg.
+const NACHRUECK_MS = 340;
+const NACHRUECK_SPAET_MS = 100; // Änderung bis erstes Bild: darüber keine Bewegung (Festlegung designer 22.12.2026)
+// Weg x(p): sanfter Anlauf und Auslauf, x(0) = 0, x(1) = 1, streng steigend
+const nachrueckWeg = p => p <= 0 ? 0 : p >= 1 ? 1 : (1 - (1 + 6 * p) * Math.exp(-6 * p)) / (1 - 7 * Math.exp(-6));
+// Bewegung b: { t, dauer, warte, weg: alte Plätze (aufsteigend), dazu: neue Plätze (aufsteigend), klemm }
+const nachrueckAnteil = (b, t) => nachrueckWeg((t - b.t - (b.warte || 0)) / b.dauer);
+const nachrueckZahlUnter = (liste, x) => {
+  let n = 0;
+  for (const v of liste) {
+    if (v >= x) {
+      break;
+    }
+    n++;
+  }
+  return n;
+};
+// neuer Platz -> alter Platz (null: kam dazu)
+function nachrueckAlt(b, neu) {
+  if (b.dazu.includes(neu)) {
+    return null;
+  }
+  let a = neu - nachrueckZahlUnter(b.dazu, neu);
+  for (const r of b.weg) {
+    if (r > a) {
+      break;
+    }
+    a++;
+  }
+  return a;
+}
+// alter Platz -> neuer Platz (für gelöschte: wo die Lücke liegt)
+function nachrueckNeu(b, alt) {
+  let n = alt - nachrueckZahlUnter(b.weg, alt);
+  for (const d of b.dazu) {
+    if (d > n) {
+      break;
+    }
+    n++;
+  }
+  return n;
+}
+// Versatz der Karte auf Platz neu in px zur Zeit t; mehrere laufende Bewegungen addieren sich ohne Sprung
+function nachrueckVersatz(bs, neu, t, H) {
+  let y = 0, i = neu;
+  for (let j = bs.length - 1; j >= 0; j--) {
+    const a = nachrueckAlt(bs[j], i);
+    if (a === null) {
+      return { y, b: bs[j] };
+    }
+    y += ((a - i) * H + (bs[j].klemm || 0)) * (1 - nachrueckAnteil(bs[j], t));
+    i = a;
+  }
+  return { y, b: null };
+}
+// Abbild der in Bewegung j gelöschten Karte (alter Platz alt): Oberkante (Platz 0 = 0) und sichtbare Höhe
+function nachrueckAbbild(bs, j, alt, t, H) {
+  let y = nachrueckVersatz(bs.slice(0, j), alt, t, H).y, i = alt;
+  for (const b of bs.slice(j)) {
+    const n = nachrueckNeu(b, i);
+    y += ((i - n) * H + (b.klemm || 0)) * (1 - nachrueckAnteil(b, t));
+    i = n;
+  }
+  return { top: i * H + y, hoch: H * (1 - nachrueckAnteil(bs[j], t)) };
+}
+// Vergleich vorher/nachher: je gemerkter Karte ihr alter Platz und ihr neuer (Zahl), null = aus dem Ordner
+// verschwunden, undefined = nicht mehr in der Ansicht, aber noch im Ordner (Filter, Zuklappen …). Bewegung nur,
+// wenn wirklich Mails verschwunden sind und jede übrige Karte genau um die Zahl der gelöschten darüber aufrückt
+// (sonst: Umsortieren, neue Mail, Neuaufbau zugleich – dann wie bisher ohne Bewegung). Ergebnis: weg oder null
+function nachrueckVergleich(eintraege) {
+  if (eintraege.some(e => e.neu === undefined)) {
+    return null;
+  }
+  const weg = eintraege.filter(e => e.neu === null).map(e => e.alt).sort((a, b) => a - b);
+  if (!weg.length) {
+    return null;
+  }
+  for (const e of eintraege) {
+    if (e.neu !== null && e.alt - e.neu != nachrueckZahlUnter(weg, e.alt)) {
+      return null;
+    }
+  }
+  return weg;
+}
+
+function hookNachruecken(a3, restorers) {
+  const doc = a3.document;
+  const tree = doc.getElementById("threadTree");
+  if (!tree || a3.__mcNachrueck) {
+    return;
+  }
+  const schluessel = hdr => {
+    try {
+      return hdr ? `${hdr.folder?.URI}#${hdr.messageKey}` : null;
+    } catch {
+      return null;
+    }
+  };
+  const zeilen = () => [...(tree._rows?.values?.() ?? [])].filter(r => r.isConnected);
+  const z = { bs: [], vorher: null, raf: 0, schicht: null, abbilder: [], H: 0 };
+  // alles sofort auf Ruhe: Versatz, Abbilder und Takt weg
+  const ende = () => {
+    if (z.raf) {
+      a3.cancelAnimationFrame(z.raf);
+    }
+    z.raf = 0;
+    z.bs = [];
+    z.view = null;
+    z.vorher = null;
+    z.abbilder = [];
+    z.schicht?.remove();
+    z.schicht = null;
+    z.ursprung = null;
+    tree.removeAttribute("data-mc-nachrueck");
+    for (const r of zeilen()) {
+      r.style.removeProperty("translate");
+    }
+  };
+  const lageSetzen = (row, t) => {
+    if (!z.bs.length || !Number.isInteger(row._index)) {
+      row.style.removeProperty("translate");
+      return;
+    }
+    const y = nachrueckVersatz(z.bs, row._index, t, z.H).y;
+    if (Math.abs(y) < 0.01) {
+      row.style.removeProperty("translate");
+    } else {
+      row.style.translate = `0 ${y}px`;
+    }
+  };
+  const abbildBauen = row => {
+    const tr = doc.createElement("tr");
+    tr.setAttribute("is", "thread-card"); // nachträglich gesetzt: kein eigenes Element, hängt keine Vorlage an
+    tr.className = row.className;
+    for (const at of row.attributes) {
+      if (at.name.startsWith("data-") || at.name == "aria-selected") {
+        tr.setAttribute(at.name, at.value);
+      }
+    }
+    for (const kind of row.childNodes) {
+      tr.appendChild(kind.cloneNode(true));
+    }
+    for (const el of tr.querySelectorAll("[id]")) {
+      el.removeAttribute("id");
+    }
+    tr.style.height = `${z.H}px`;
+    return tr;
+  };
+  // vor einer Änderung (Hülle vor Thunderbirds Aufruf): Plätze und Mails der Karten merken, einmal je Änderung
+  const vor = () => {
+    try {
+      // ein Merkstand, der nie zum Vergleich kam (Liste wurde nicht neu gefüllt), gilt nach 200 ms nicht mehr
+      if (z.vorher && a3.performance.now() - z.vorher.seit > 200) {
+        z.vorher = null;
+      }
+      if (z.vorher || motionMs(NACHRUECK_MS) <= 1 || doc.hidden || !a3.gDBView) {
+        return;
+      }
+      const rows = zeilen().filter(r => r.__mcPlatz && r.__mcPlatz.index === r._index);
+      if (!rows.length) {
+        return;
+      }
+      z.H = rows[0].getBoundingClientRect().height || rows[0].offsetHeight;
+      if (!z.H) {
+        return;
+      }
+      z.vorher = {
+        view: a3.gDBView,
+        scrollTop: tree.scrollTop,
+        seit: a3.performance.now(),
+        gemeldet: a3.performance.now(),
+        klone: new Map(),
+        plaetze: rows.map(r => ({ row: r, alt: r.__mcPlatz.index, hdr: r.__mcPlatz.hdr, key: schluessel(r.__mcPlatz.hdr) })),
+      };
+    } catch (e) {
+      log("nachrueck vor", e);
+      z.vorher = null;
+    }
+  };
+  // nach Thunderbirds Aufruf: im nächsten Bild vergleichen (nach Thunderbirds eigenem Neufüllen, das vorher
+  // angemeldet wurde); die Uhr für „zu spät“ läuft ab dieser Meldung
+  const nach = () => {
+    try {
+      if (!z.vorher) {
+        return;
+      }
+      z.vorher.gemeldet = a3.performance.now();
+      a3.requestAnimationFrame(ts => pruefen(ts));
+    } catch (e) {
+      log("nachrueck nach", e);
+      ende();
+    }
+  };
+  const pruefen = ts => {
+    const v = z.vorher;
+    if (!v) {
+      return;
+    }
+    try {
+      const view = a3.gDBView;
+      if (view !== v.view) {
+        ende();
+        return;
+      }
+      // Karten noch nicht neu gefüllt (Sammelblock beim Löschen mehrerer Mails: Thunderbird ruft invalidate erst
+      // danach): Merkstand behalten, höchstens 200 ms
+      const bereit = zeilen().every(r => {
+        if (!Number.isInteger(r._index) || r._index >= view.rowCount) {
+          return true;
+        }
+        return r.__mcPlatz?.index === r._index && schluessel(r.__mcPlatz.hdr) == schluessel(view.getMsgHdrAt(r._index));
+      });
+      if (!bereit) {
+        if (a3.performance.now() - v.seit > 200) {
+          z.vorher = null;
+        }
+        return;
+      }
+      z.vorher = null;
+      const zaehl = view.rowCount;
+      const eintraege = v.plaetze.map(e => {
+        // erst die Nachbarplätze probieren (große Ordner), dann die ganze Ansicht
+        for (let k = 0; k <= v.plaetze.length; k++) {
+          const i = e.alt - k;
+          if (i < 0) {
+            break;
+          }
+          if (i < zaehl && schluessel(view.getMsgHdrAt(i)) == e.key) {
+            return { ...e, neu: i };
+          }
+        }
+        const i = view.findIndexOfMsgHdr(e.hdr, false); // nicht gefunden: nsMsgViewIndex_None (0xFFFFFFFF)
+        if (i >= 0 && i < zaehl) {
+          return { ...e, neu: i };
+        }
+        return { ...e, neu: msgStillInFolder(e.hdr) ? undefined : null };
+      });
+      const unveraendert = eintraege.every(e => e.neu === e.alt);
+      if (unveraendert) {
+        return; // z. B. invalidate nach dem Wählen der nächsten Mail: laufende Bewegung geht weiter
+      }
+      const weg = nachrueckVergleich(eintraege);
+      const spaet = a3.__mcNachrueckSpaet ?? NACHRUECK_SPAET_MS;
+      if (!weg || a3.performance.now() - v.gemeldet > spaet || doc.hidden || motionMs(NACHRUECK_MS) <= 1) {
+        ende();
+        return;
+      }
+      // ans Ende gescrollt: die kürzere Liste zwingt die Scrollstellung nach oben, die Karten darüber rücken dann
+      // von oben nach (eigenes Scrollen zählt nicht)
+      const max = tree.scrollHeight - tree.clientHeight;
+      const d = tree.scrollTop - v.scrollTop;
+      const klemm = d < 0 && Math.abs(tree.scrollTop - max) < 1 ? d : 0;
+      if (Math.abs(d) > tree.clientHeight) {
+        ende();
+        return;
+      }
+      const b = { t: ts, dauer: NACHRUECK_MS, warte: 0, weg, dazu: [], klemm };
+      z.bs.push(b);
+      z.view = view;
+      for (const e of eintraege.filter(e => e.neu === null)) {
+        // Karte schon neu belegt: Abbild aus dem Moment vor dem Neufüllen, sonst jetzt
+        const tr = v.klone.get(e.key) ?? (schluessel(e.row.__mcPlatz?.hdr) == e.key ? abbildBauen(e.row) : null);
+        if (tr) {
+          z.abbilder.push({ tr, b, alt: e.alt });
+        }
+      }
+      tree.setAttribute("data-mc-nachrueck", "true");
+      if (z.raf) {
+        a3.cancelAnimationFrame(z.raf);
+      }
+      zeichnen(ts);
+    } catch (e) {
+      log("nachrueck pruefen", e);
+      ende();
+    }
+  };
+  const zeichnen = t => {
+    z.raf = 0;
+    try {
+      if (a3.gDBView !== z.view) {
+        ende();
+        return;
+      }
+      while (z.bs.length && nachrueckAnteil(z.bs[0], t) >= 1) {
+        const b = z.bs.shift();
+        z.abbilder = z.abbilder.filter(a => a.b !== b);
+      }
+      if (!z.bs.length) {
+        ende();
+        return;
+      }
+      const rows = zeilen();
+      for (const r of rows) {
+        lageSetzen(r, t);
+      }
+      // Abbilder in einer eigenen Schicht genau über dem sichtbaren Teil der Liste: sie verlängern die Liste
+      // nie (die letzte Mail spränge sonst am Ende) und fangen keine Klicks
+      if (z.abbilder.length) {
+        const ref = rows.find(r => Number.isInteger(r._index));
+        if (ref && !z.schicht) {
+          z.schicht = doc.createElement("div");
+          z.schicht.className = "mc-nachrueck";
+          z.schicht.setAttribute("aria-hidden", "true");
+          z.schicht.inert = true;
+          tree.appendChild(z.schicht);
+        }
+        if (ref) {
+          const box = tree.getBoundingClientRect();
+          const rr = ref.getBoundingClientRect();
+          const ty = parseFloat(ref.style.translate?.split(" ")[1]) || 0;
+          const null0 = rr.top - ty - ref._index * z.H; // Bildschirmlage von Platz 0
+          const kopf = tree.querySelector("thead")?.getBoundingClientRect();
+          const oben = kopf?.height ? Math.max(box.top, kopf.bottom) : box.top;
+          // „fixed“ bezieht sich hier nicht aufs Fenster (ein Vorfahr der Liste bildet den Bezugsrahmen, sonst läge das
+          // Abbild um die Breite der Ordnerliste versetzt): Ursprung des Bezugsrahmens einmal messen
+          if (!z.ursprung) {
+            Object.assign(z.schicht.style, { top: "0px", left: "0px" });
+            const u = z.schicht.getBoundingClientRect();
+            z.ursprung = { x: u.left, y: u.top };
+          }
+          Object.assign(z.schicht.style, {
+            top: `${oben - z.ursprung.y}px`, left: `${rr.left - z.ursprung.x}px`, width: `${rr.width}px`,
+            height: `${box.top + tree.clientHeight - oben}px`,
+          });
+          for (const a of z.abbilder) {
+            const j = z.bs.indexOf(a.b);
+            const lage = nachrueckAbbild(z.bs, j, a.alt, t, z.H);
+            const p = Math.max(0, Math.min(1, (t - a.b.t) / a.b.dauer));
+            if (!a.table) {
+              // Tabelle und Tabellenkörper mit den Merkmalen der Liste (ohne id und Stil): Thunderbirds Kartenregeln hängen an
+              // ihnen, sonst stünde das Abbild mit anderen Innenabständen da
+              const kopie = (el, von) => {
+                for (const at of von?.attributes ?? []) {
+                  if (at.name != "id" && at.name != "style") {
+                    el.setAttribute(at.name, at.value);
+                  }
+                }
+                return el;
+              };
+              a.table = kopie(doc.createElement("table"), ref.closest("table"));
+              a.table.appendChild(kopie(doc.createElement("tbody"), ref.parentElement)).appendChild(a.tr);
+              z.schicht.appendChild(a.table);
+            }
+            a.table.style.top = `${null0 + lage.top - oben}px`;
+            a.table.style.clipPath = `inset(0 0 ${Math.max(0, z.H - lage.hoch)}px 0)`;
+            a.table.style.opacity = String(1 - Math.min(1, p * 2.6)); // weg nach rund 38 % der Zeit
+          }
+        }
+      }
+      z.raf = a3.requestAnimationFrame(zeichnen);
+    } catch (e) {
+      log("nachrueck zeichnen", e);
+      ende();
+    }
+  };
+  a3.__mcNachrueck = {
+    vor,
+    nach,
+    ende,
+    // fillRow-Hülle: vor dem Neufüllen ein Abbild einer verschwundenen Mail sichern, danach Platz merken und die
+    // laufende Lage übernehmen (Thunderbird füllt Zeilen erst im nächsten Bild)
+    vorFill(row) {
+      try {
+        const v = z.vorher;
+        const alt = row.__mcPlatz?.hdr;
+        if (v && alt && !v.klone.has(schluessel(alt)) && !msgStillInFolder(alt)) {
+          v.klone.set(schluessel(alt), abbildBauen(row));
+        }
+      } catch (e) {
+        log("nachrueck vorFill", e);
+      }
+    },
+    nachFill(row) {
+      try {
+        row.__mcPlatz = { index: row._index, hdr: row.view?.getMsgHdrAt(row._index) };
+      } catch {
+        row.__mcPlatz = null;
+      }
+      try {
+        if (z.bs.length) {
+          lageSetzen(row, a3.document.timeline?.currentTime ?? a3.performance.now());
+        }
+      } catch (e) {
+        log("nachrueck nachFill", e);
+        ende();
+      }
+      // Thunderbird füllt die Zeilen manchmal auf anderem Weg neu als über die gehüllten Meldungen (Sammelblock beim
+      // Löschen mehrerer Mails): gleich nach diesem Füllen, noch vor dem Zeichnen des Bildes, vergleichen – sonst
+      // stünde ein Bild lang die neue Liste ohne Versatz da und die Karten sprängen
+      if (z.vorher && !z.vorher.mikro) {
+        z.vorher.mikro = true;
+        Promise.resolve().then(() => {
+          if (z.vorher) {
+            z.vorher.mikro = false;
+            pruefen(a3.document.timeline?.currentTime ?? a3.performance.now());
+          }
+        });
+      }
+    },
+    laeuft: () => z.bs.length > 0,
+  };
+  // Liste mehrerer Mails per Entf: Thunderbird verwirft die Zeilenmeldungen im Sammelblock, die Änderung kommt erst
+  // über invalidate am Element (rowCountChanged hüllt hookFolderEvents)
+  const origInv = tree.invalidate;
+  if (typeof origInv == "function") {
+    tree.invalidate = function (...args) {
+      vor();
+      const r = origInv.apply(this, args);
+      nach();
+      return r;
+    };
+  }
+  const neu = () => ende();
+  a3.addEventListener("folderURIChanged", neu);
+  restorers?.push(() => {
+    ende();
+    a3.removeEventListener("folderURIChanged", neu);
+    if (typeof origInv == "function") {
+      delete tree.invalidate;
+    }
+    for (const r of zeilen()) {
+      delete r.__mcPlatz;
+    }
+    delete a3.__mcNachrueck;
+  });
+}
+
 // Kontextmenü der Ordnerliste: „Run Spam Controls“ und „Mark as Read by Date…“
 // – sie standen nur in der Menüleiste (Tools bzw. Message › Mark)
 function hookFolderContextExtras(a3, restorers) {

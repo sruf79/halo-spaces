@@ -24301,6 +24301,28 @@ notification-message toolbarbutton.notification-button > .toolbarbutton-menubutt
   visibility: hidden !important;
 }
 
+/* Fälligkeit ohne Uhrzeit (designer 25.12.2026): Zeitfeld weg, an seiner Stelle grau „Add Time“ */
+#mcQuickPanel .mc-qc[data-due-notime] .mc-td .mc-time-edit,
+#mcQuickPanel .mc-qc:not([data-due-notime]) .mc-qc-addtime,
+#mcQuickPanel .mc-qc:not([data-due]) .mc-qc-addtime {
+  display: none !important;
+}
+
+#mcQuickPanel .mc-qc .mc-qc-addtime {
+  appearance: none !important;
+  border: 0 !important;
+  padding: 0 4px !important;
+  background: none !important;
+  color: var(--mt-text-tertiary) !important;
+  font: inherit !important;
+  border-radius: 6px !important;
+}
+
+#mcQuickPanel .mc-qc .mc-qc-addtime:focus-visible {
+  outline: none !important;
+  box-shadow: var(--mt-focus-ring) !important;
+}
+
 #mcQuickPanel .mc-qc-field {
   min-height: 40px !important;
   padding: 0 14px !important;

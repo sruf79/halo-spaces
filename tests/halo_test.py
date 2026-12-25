@@ -29323,6 +29323,10 @@ def run_checks(m, version, profile, results):
             const tw = pane(lang).contentWindow;
             tw.scrollTo({ left: tw.scrollMaxX, behavior: "instant" }); await ruhig(200);
             out.rechts = { max: Math.round(tw.scrollMaxX), rand: Math.round(tw.document.documentElement.getBoundingClientRect().right - tw.innerWidth) };
+            // ⌘+ ohne ⌘0 vorab bei zugeklapptem Faden: von 200 % aus größer (vorher rechnete Thunderbird von seiner
+            // verdeckten Zusammenfassung auf 100 % aus, die Karten sprangen auf 110 %)
+            a3.commandController.doCommand("cmd_fullZoomEnlarge"); await ruhe();
+            out.tasteGross = zoomOf();
             // ⌘0 und ⌘+ (Befehle der Tasten und des Menüs View › Zoom): Thunderbird zoomt den Browser unter den Karten
             // (#messagepane bzw. bei zugeklapptem Faden seine Zusammenfassung); die Karten folgen, die Kapsel zeigt die Stufe
             a3.commandController.doCommand("cmd_fullZoomReset"); await ruhe();
@@ -29353,6 +29357,7 @@ def run_checks(m, version, profile, results):
               and all(abs(s.get("dx", 99)) <= 2 for s in st if s.get("x"))
               and all(max(s.get("maxY") or [99]) <= 1 and s.get("oy") == "hidden" for s in st)
               and rechts.get("max", 0) > 10 and rechts.get("rand", 99) <= 1
+              and res.get("tasteGross", 0) > 2.05
               and res.get("tasteNull") == 1
               and taste.get("z", 1) > 1.05 and taste.get("an") is True and taste.get("text") == str(round(taste.get("z", 0) * 100))
               and res.get("ende") == [1, 1])

@@ -110,3 +110,28 @@ test("Zoom: ⌘+ bei zugeklapptem Faden (Thunderbird zoomt seine Zusammenfassung
   mailZoomCommand({}, zm, sammel);
   assert.equal(aufrufe.length, 1);
 });
+
+test("Zoom: ⌘+ bei zugeklapptem Faden rechnet von der Stufe der Karten (150 % wird größer, nicht 110 %)", () => {
+  const { mailZoomCommand, zoomCommandBase } = lade();
+  const { aufrufe, aussen } = zoomAttrappen({ mitKonversation: true });
+  // Thunderbirds Zusammenfassung unter den Karten: niemand gleicht ihre Stufe an, sie steht auf 100 %
+  const sammel = { id: "multiMessageBrowser", parentNode: aussen.parentNode, fullZoom: 1, contentDocument: { getElementById: () => null } };
+  // wie ZoomManager: enlarge nimmt die nächste Stufe nach der des übergebenen Browsers
+  const stufen = [1, 1.1, 1.2, 1.33, 1.5, 1.7, 2];
+  const zm = {
+    getZoomForBrowser: b => b.fullZoom, setZoomForBrowser: (b, z) => (b.fullZoom = z), useFullZoomForBrowser: () => true,
+    enlarge(b) {
+      const z = this.getZoomForBrowser(b);
+      this.setZoomForBrowser(b, stufen.find(s => s > z + 0.005) ?? z);
+    },
+  };
+  // Karten stehen auf 150 % (Mail auf 150 % gestellt oder Pinch)
+  zoomCommandBase(zm, sammel, 1.5);
+  zm.enlarge(sammel);
+  mailZoomCommand({}, zm, sammel);
+  assert.deepEqual(aufrufe, [["karten", 1.7]]);
+  // Einzelmail und Webseite bleiben unberührt
+  const web = { id: "webBrowser", fullZoom: 1, contentDocument: null };
+  zoomCommandBase(zm, web, 1.5);
+  assert.equal(web.fullZoom, 1);
+});

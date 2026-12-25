@@ -6459,21 +6459,32 @@ async function reopenTasks(win, tasks) {
   if (!await confirmReopen(win, done.length)) {
     return true;
   }
-  for (const task of done) {
-    try {
-      const copy = task.clone();
-      copy.isCompleted = false;
-      copy.percentComplete = 0;
-      copy.completedDate = null;
-      if (typeof win.doTransaction == "function") {
-        win.doTransaction("modify", copy, copy.calendar, task, null);
-      } else {
+  if (typeof win.doTransaction != "function") {
+    // (Fenster ohne Thunderbirds Transaktion: wie bisher direkt)
+    for (const task of done) {
+      try {
+        const copy = task.clone();
+        copy.isCompleted = false;
+        copy.percentComplete = 0;
+        copy.completedDate = null;
         await task.calendar.modifyItem(copy, task);
+      } catch (e) {
+        log("reopen task error", e);
       }
-    } catch (e) {
-      log("reopen task error", e);
     }
+    return true;
   }
+  // (über die Speicher-Reihe, auf frischem Stand: eine Änderung davor geht nicht verloren)
+  await Promise.all(done.map(task => saveTaskChange(win, task, cur => {
+    if (!cur?.isCompleted) {
+      return null; // inzwischen gelöscht oder schon offen
+    }
+    const copy = cur.clone();
+    copy.isCompleted = false;
+    copy.percentComplete = 0;
+    copy.completedDate = null;
+    return { item: copy, old: cur, calendar: copy.calendar };
+  }).catch(e => log("reopen task error", e))));
   return true;
 }
 
@@ -6482,6 +6493,7 @@ async function reopenTasks(win, tasks) {
 // Schreibgeschützte Listen bleiben unverändert. Ergebnis: Anzahl geänderter Aufgaben
 async function archiveTasks(win, tasks, on) {
   const seen = new Set();
+  const jobs = [];
   let n = 0;
   win.startBatchTransaction?.();
   try {
@@ -6491,21 +6503,28 @@ async function archiveTasks(win, tasks, on) {
         continue;
       }
       seen.add(item.hashId);
-      try {
-        const copy = item.clone();
+      const change = cur => {
+        if (!cur || isTaskArchived(cur) == on || cur.calendar?.readOnly) {
+          return null;
+        }
+        const copy = cur.clone();
         if (on) {
           copy.setProperty(TASK_ARCHIVED_PROP, "1");
         } else {
           copy.deleteProperty(TASK_ARCHIVED_PROP);
         }
-        if (typeof win.doTransaction == "function") {
-          win.doTransaction("modify", copy, copy.calendar, item, null);
-        } else {
-          await item.calendar.modifyItem(copy, item);
-        }
+        return { item: copy, old: cur, calendar: copy.calendar };
+      };
+      // (über die Speicher-Reihe: eine Änderung davor, z. B. Complete, geht nicht verloren, ein Fehler wird gezählt)
+      jobs.push(typeof win.doTransaction == "function"
+        ? saveTaskChange(win, item, change)
+        : Promise.resolve().then(() => item.calendar.modifyItem(change(item).item, item)));
+    }
+    for (const r of await Promise.allSettled(jobs)) {
+      if (r.status == "fulfilled") {
         n++;
-      } catch (e) {
-        log("archive task error", e);
+      } else {
+        log("archive task error", r.reason);
       }
     }
   } finally {

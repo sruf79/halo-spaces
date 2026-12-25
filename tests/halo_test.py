@@ -25063,13 +25063,22 @@ def run_checks(m, version, profile, results):
     def uninstall_keeps_files_when_reinstalled():
         # Entfernen und sofort rückgängig (halo.spaces bleibt installiert): Logo-Speicher, Protokoll und der Ordner mit
         # den Kontaktfoto-Kopien dürfen nach dem zweiten Durchgang (2 s) nicht gelöscht sein; gelöscht wird nur, wenn
-        # halo.spaces dann wirklich entfernt ist
+        # halo.spaces dann wirklich entfernt ist. Das Aufräumen setzt auch Kartenzeilen, Suchliste und Toolbar auf
+        # Thunderbirds Standard: wie in den beiden Prüfungen davor alles sichern und zurückschreiben (sonst blieben
+        # die folgenden Prüfungen bei 3 Kartenzeilen, Suchtreffern ohne Liste und Thunderbirds Toolbar)
         res = m.js('''
           const { ExtensionParent } = ChromeUtils.importESModule("resource://gre/modules/ExtensionParent.sys.mjs");
+          const { getState, storeState } = ChromeUtils.importESModule("resource:///modules/CustomizationState.mjs");
           const g = ExtensionParent.GlobalManager.getExtension("%s").experimentAPIManager.global;
           const P = Services.prefs, B = "extensions.mailcards.";
-          const saved = Object.fromEntries(P.getChildList(B).filter(n => P.prefHasUserValue(n)).map(n => {
-            const t = P.getPrefType(n); return [n, t == P.PREF_INT ? P.getIntPref(n) : t == P.PREF_BOOL ? P.getBoolPref(n) : P.getStringPref(n)]; }));
+          const TB = ["mail.threadpane.cardsview.rowcount", "gloda.show_as_list_by_default", "toolbar.unifiedtoolbar.buttonstyle"];
+          const read = name => { const t = P.getPrefType(name); return !P.prefHasUserValue(name) ? undefined
+            : t == P.PREF_INT ? P.getIntPref(name) : t == P.PREF_BOOL ? P.getBoolPref(name) : P.getStringPref(name); };
+          const write = (name, v) => v === undefined ? P.clearUserPref(name) : typeof v == "number" ? P.setIntPref(name, v)
+            : typeof v == "boolean" ? P.setBoolPref(name, v) : P.setStringPref(name, v);
+          const ours = P.getChildList(B).filter(n => P.prefHasUserValue(n));
+          const saved = Object.fromEntries([...ours, ...TB].map(n => [n, read(n)]));
+          const state = getState();
           const logo = PathUtils.join(PathUtils.profileDir, "mail-cards-logos.json");
           const dir = PathUtils.join(PathUtils.profileDir, "mail-cards-photos");
           const logPath = PathUtils.join(PathUtils.profileDir, "mail-cards-debug.log");
@@ -25083,9 +25092,11 @@ def run_checks(m, version, profile, results):
             await wait(2600);
             out.kept = [await IOUtils.exists(logo), await IOUtils.exists(dir), await IOUtils.exists(logPath)];
           } finally {
-            for (const [n, v] of Object.entries(saved)) {
-              typeof v == "number" ? P.setIntPref(n, v) : typeof v == "boolean" ? P.setBoolPref(n, v) : P.setStringPref(n, v);
-            }
+            for (const [n, v] of Object.entries(saved)) write(n, v);
+            storeState(state);
+            // (wie oben: Thunderbird die Kartenhöhe neu berechnen lassen)
+            const rows = P.getIntPref(TB[0], 3);
+            P.setIntPref(TB[0], rows == 3 ? 2 : 3); await ruhig(300); write(TB[0], saved[TB[0]]); await ruhig(300);
             if (!hadLogo) await IOUtils.remove(logo, { ignoreAbsent: true });
             if (!hadDir) await IOUtils.remove(dir, { recursive: true, ignoreAbsent: true });
           }

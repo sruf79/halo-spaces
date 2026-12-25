@@ -6656,6 +6656,25 @@ function shiftSeriesTime(series, occOld, occNew) {
   return series + (occNew - occOld);
 }
 
+// Thunderbird-Datum als Date mit denselben Feldern in Thunderbirds Zeitzone (Anzeige und
+// Eingabefelder der Aufgaben; nicht derselbe Zeitpunkt, siehe wallDate). cal wird übergeben,
+// es gibt es nur innerhalb der Funktionen
+function zoneDate(cal, dt) {
+  return wallDate(dt.isDate ? dt : dt.getInTimezone(cal.dtz.defaultTimezone));
+}
+// jetzt, nach der Uhr in Thunderbirds Zeitzone
+function zoneNow(cal) {
+  return wallDate(cal.dtz.now());
+}
+// zurück: die Felder eines solchen Date als Thunderbird-Datum in Thunderbirds Zeitzone
+function fromZoneDate(cal, js, isDate) {
+  const dt = cal.createDateTime();
+  dt.resetTo(js.getFullYear(), js.getMonth(), js.getDate(), isDate ? 0 : js.getHours(), isDate ? 0 : js.getMinutes(), 0,
+    isDate ? cal.dtz.floating : cal.dtz.defaultTimezone);
+  dt.isDate = isDate;
+  return dt;
+}
+
 // Wiederholung ohne Start und Fälligkeit bricht Thunderbirds Berechnung des nächsten
 // Vorkommens ab (und damit das Einlesen der Aufgaben des Kalenders). Nach dem Ändern
 // einer Aufgabe: "ok" (nichts zu tun), "drop" (Serie: Wiederholung entfernen, es bleibt
@@ -6946,15 +6965,16 @@ function hookTaskInfo(win, restorers, solo = null) {
     if (!dt?.isValid) {
       return null;
     }
-    const js = cal.dtz.dateTimeToJsDate(dt.isDate ? dt : dt.getInTimezone(cal.dtz.defaultTimezone));
-    const now = new Date();
+    const js = zoneDate(cal, dt);
+    const now = zoneNow(cal);
     const days = Math.round((dayStart(js) - dayStart(now)) / 86400000);
     let text = Math.abs(days) <= 1 ? rel.format(days, "day") : (js.getFullYear() == now.getFullYear() ? fmtDay : fmtDayYear).format(js);
     text = text.charAt(0).toLocaleUpperCase(locale) + text.slice(1);
     if (!dt.isDate) {
       text += ", " + fmtTime.format(js);
     }
-    return { text, past: dt.isDate ? days < 0 : js < now };
+    // „überfällig“ bleibt am wirklichen Zeitpunkt
+    return { text, past: dt.isDate ? days < 0 : cal.dtz.dateTimeToJsDate(dt) < new Date() };
   };
   // Wiederholung kurz wie Apple („Every week“) statt Thunderbirds ganzem Satz
   const repeatText = item => {
@@ -7524,9 +7544,9 @@ function hookTaskInfo(win, restorers, solo = null) {
       const isDate = cur?.isValid ? cur.isDate : false;
       let value;
       if (cur?.isValid) {
-        value = cal.dtz.dateTimeToJsDate(cur.isDate ? cur : cur.getInTimezone(cal.dtz.defaultTimezone));
+        value = zoneDate(cal, cur);
       } else {
-        value = new Date();
+        value = zoneNow(cal);
         value.setHours(value.getHours() + 1, 0, 0, 0);
       }
       const before = cur?.isValid ? value.getTime() : null;
@@ -7569,8 +7589,7 @@ function hookTaskInfo(win, restorers, solo = null) {
         mini.panel.remove();
         let job = null;
         if (keep && value.getTime() !== before) {
-          const dt = cal.dtz.jsDateToDateTime(value, cal.dtz.defaultTimezone);
-          dt.isDate = isDate;
+          const dt = fromZoneDate(cal, value, isDate);
           job = save(it => (it[prop] = dt), null, { shift: prop, occurrence: prop == "completedDate", target: item });
         } else {
           v.replaceChildren(...old);
@@ -7621,7 +7640,7 @@ function hookTaskInfo(win, restorers, solo = null) {
     rowOf("sun")?.querySelector("input")?.addEventListener("change", event => {
       const wantAll = event.target.checked;
       save(it => {
-        const hour = new Date().getHours() + 1;
+        const hour = zoneNow(cal).getHours() + 1;
         const dates = ["entryDate", "dueDate"].filter(p => it[p]?.isValid);
         if (!dates.length) {
           if (wantAll) {
@@ -7639,14 +7658,14 @@ function hookTaskInfo(win, restorers, solo = null) {
             d.isDate = true;
             it[p] = d;
           } else if (cur.isDate) {
-            const js = cal.dtz.dateTimeToJsDate(cur);
+            const js = zoneDate(cal, cur);
             js.setHours(Math.min(23, hour), 0, 0, 0);
             // (Fälligkeit am selben Tag eine Stunde nach dem Start)
             if (prev && js <= prev) {
               js.setTime(prev.getTime() + 3600000);
             }
             prev = js;
-            it[p] = cal.dtz.jsDateToDateTime(js, cal.dtz.defaultTimezone);
+            it[p] = fromZoneDate(cal, js, false);
           }
         }
       }).catch(() => {});
@@ -8682,8 +8701,8 @@ function hookTaskCards(win, restorers) {
     if (!date?.isValid) {
       return null;
     }
-    const js = cal.dtz.dateTimeToJsDate(date.isDate ? date : date.getInTimezone(cal.dtz.defaultTimezone));
-    const now = new Date();
+    const js = zoneDate(cal, date);
+    const now = zoneNow(cal);
     const days = Math.round((dayStart(js) - dayStart(now)) / 86400000);
     let text = Math.abs(days) <= 1 ? rel.format(days, "day") : (js.getFullYear() == now.getFullYear() ? fmtDay : fmtDayYear).format(js);
     text = text.charAt(0).toLocaleUpperCase(locale) + text.slice(1);
@@ -8698,10 +8717,8 @@ function hookTaskCards(win, restorers) {
     if (!text) {
       return null;
     }
-    const js = cal.dtz.dateTimeToJsDate(due.isDate ? due : due.getInTimezone(cal.dtz.defaultTimezone));
-    const now = new Date();
-    const days = Math.round((dayStart(js) - dayStart(now)) / 86400000);
-    return { text, overdue: !task.isCompleted && (due.isDate ? days < 0 : js < now) };
+    const days = Math.round((dayStart(zoneDate(cal, due)) - dayStart(zoneNow(cal))) / 86400000);
+    return { text, overdue: !task.isCompleted && (due.isDate ? days < 0 : cal.dtz.dateTimeToJsDate(due) < new Date()) };
   };
   const color = calendar => {
     try {

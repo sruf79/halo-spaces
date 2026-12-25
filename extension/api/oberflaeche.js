@@ -2269,6 +2269,8 @@ class EnhancerOberflaeche {
       } catch {} // gewollt: Mail ohne lesbaren Ordner, dann kein „Send“
       sendOutbox.hidden = !messages || !queued;
       filters.hidden = !messages || !enabled("cmd_applyFiltersToSelection");
+      // Thunderbird erlaubt „Create Rule“ nur bei genau einer gewählten Mail; sonst wäre der Punkt ohne Wirkung
+      makeFilter.hidden = !messages || !enabled("cmd_createFilterFromMenu");
       // „Erinnern“ (Remind.hookMenu) hinter die Antworten
       const remind = $("mcRemindMenu");
       if (remind && remind.previousElementSibling != remindSep) {

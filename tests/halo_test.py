@@ -15534,6 +15534,392 @@ def calendar_checks(m, results):
         return ok, f"{res}"
     check("Kalender: „… und alle zukünftigen“ teilt die Serie auch dann, wenn währenddessen ihre Erinnerung kommt", occurrence_following_alarm, results)
 
+    def occurrence_following_moved_first():
+        # Geräteliste A19 (U7BQU, N9): wöchentliche Serie, deren erstes Vorkommen zwei Tage vor den Serienbeginn
+        # verlegt ist („nur dieses“). „Delete All Future Events“ am zweiten Vorkommen lässt den vorverlegten Termin stehen
+        # (vorher galt „ab hier“ als ganze Serie, weil Thunderbird das frühere Vorkommen nicht sah, und alles war weg);
+        # ⌘Z holt die Serie ganz zurück; „Change All Future Events“ lässt den vorverlegten Termin unverändert.
+        # Gegenproben: erstes Vorkommen gelöscht → ganze Serie weg (wie bisher); erstes hinter das dritte verschoben →
+        # nur dieser Termin bleibt (bewusster Restfall). „Am ersten Vorkommen ohne Verschiebung“ prüft schon
+        # occurrence_following (firstGone).
+        # Mutation: occurrenceBefore in splitSeries (kalender.js) durch die alte Abfrage ohne getExceptionIds ersetzt →
+        # moved_del [] statt [-2], all_day [] statt [-2], ch_old [] – die Prüfung wird rot.
+        res = m.js(CAL_CHECK_JS + r"""
+          const { CalRecurrenceInfo } = ChromeUtils.importESModule("resource:///modules/CalRecurrenceInfo.sys.mjs");
+          for (const x of [...Services.wm.getEnumerator(null)]) if (!x.location.href.includes("messenger.xhtml")) x.close();
+          const c = testCalendar(), F = Ci.calICalendar;
+          // Serie: wöchentlich, 6 Vorkommen, Beginn in zwei Wochen um 10 Uhr (ganztägig: der Tag ohne Uhrzeit)
+          const mk = async (title, allDay = false) => { const e = new CalEvent(); e.title = title; e.calendar = c;
+            const s = cal.dtz.now(); s.day += 14; s.hour = 10; s.minute = 0; s.second = 0; if (allDay) s.isDate = true;
+            const en = s.clone(); if (allDay) en.day += 1; else en.hour += 1;
+            e.startDate = s; e.endDate = en; e.recurrenceInfo = new CalRecurrenceInfo(e);
+            e.recurrenceInfo.appendRecurrenceItem(cal.createRecurrenceRule("RRULE:FREQ=WEEKLY;COUNT=6")); return c.addItem(e); };
+          const ridAt = (it, n) => { const r = it.startDate.clone(); r.day += 7 * n; return r; };
+          const occAt = (it, n) => it.recurrenceInfo.getOccurrenceFor(ridAt(it, n));
+          // Vorkommen n um days Tage verlegen („nur dieses“) bzw. löschen
+          const shift = async (it, n, days) => { const p = it.clone(), ex = p.recurrenceInfo.getOccurrenceFor(ridAt(it, n)).clone();
+            const s = ex.startDate.clone(), e = ex.endDate.clone(); s.day += days; e.day += days; ex.startDate = s; ex.endDate = e;
+            p.recurrenceInfo.modifyException(ex, true); return c.modifyItem(p, it); };
+          const drop = async (it, n) => { const p = it.clone(); p.recurrenceInfo.removeOccurrenceAt(ridAt(it, n)); return c.modifyItem(p, it); };
+          // alle Termine eines Titels als Tage ab dem ursprünglichen Serienbeginn s0 (sortiert)
+          const occs = async (title, s0) => { const a = cal.dtz.now(); a.day -= 2; const b = a.clone(); b.day += 140;
+            return (await c.getItemsAsArray(F.ITEM_FILTER_TYPE_EVENT | F.ITEM_FILTER_CLASS_OCCURRENCES, 0, a, b)).filter(i => i.title == title)
+              .map(i => Math.round((i.startDate.nativeTime - s0.nativeTime) / 86400e6)).sort((x, y) => x - y); };
+          // eigene Schleife: bis() wartet nicht auf async-Bedingungen
+          const settle = async (title, s0, want) => { for (let t = 0; t < 60; t++) { const o = await occs(title, s0); if (JSON.stringify(o) == JSON.stringify(want)) return o; await wait(100); } return occs(title, s0); };
+          const gone = async id => { for (let t = 0; t < 60 && await c.getItem(id); t++) await wait(100); return !(await c.getItem(id)); };
+          const press = b => (b.doCommand ? b.doCommand() : b.click());
+          // Rückfrage beantworten: „… und alle zukünftigen“
+          const following = async fn => { later(fn); const pw = await occWin(); if (!pw) return false; await ruhig(400);
+            const b = pw.document.getElementById("accept-allfollowing-button"); if (!b) { pw.close(); return false; }
+            press(b); await till(() => pw.closed, 4000); return true; };
+          const out = {};
+          let dw = null;
+          try {
+            await toCalendar(); w.switchToView("week"); await ruhig(800);
+            const all6 = [0, 7, 14, 21, 28, 35];
+            // 1) vorverlegt, „Delete All Future Events“ am zweiten Vorkommen, dann ⌘Z
+            let a = await mk("Halo Vorverlegt"); const sa = a.startDate.clone();
+            a = await shift(a, 0, -2);
+            out.moved = await settle("Halo Vorverlegt", sa, [-2, ...all6.slice(1)]);
+            out.prompt1 = await following(() => w.calendarViewController.deleteOccurrences([occAt(a, 1)], false, false));
+            out.moved_del = await settle("Halo Vorverlegt", sa, [-2]);
+            out.undoFn = typeof w.undo == "function";
+            if (out.undoFn) w.undo();
+            out.undo = await settle("Halo Vorverlegt", sa, [-2, ...all6.slice(1)]);
+            // 2) dasselbe ganztägig
+            let g = await mk("Halo Vorverlegt Ganztag", true); const sg = g.startDate.clone();
+            g = await shift(g, 0, -2);
+            out.prompt2 = await following(() => w.calendarViewController.deleteOccurrences([occAt(g, 1)], false, false));
+            out.all_day = await settle("Halo Vorverlegt Ganztag", sg, [-2]);
+            // 3) Gegenprobe: erstes Vorkommen gelöscht, am zweiten „alle zukünftigen“ → ganze Serie weg
+            let x = await mk("Halo Erstes Geloescht"); x = await drop(x, 0);
+            out.prompt3 = await following(() => w.calendarViewController.deleteOccurrences([occAt(x, 1)], false, false));
+            out.drop_gone = await gone(x.id);
+            // 4) Restfall: erstes hinter das dritte verschoben (Tag 16), am zweiten löschen → nur dieser Termin bleibt
+            let y = await mk("Halo Erstes Dahinter"); const sy = y.startDate.clone(); y = await shift(y, 0, 16);
+            out.prompt4 = await following(() => w.calendarViewController.deleteOccurrences([occAt(y, 1)], false, false));
+            out.behind = await settle("Halo Erstes Dahinter", sy, [16]);
+            // 5) „Change All Future Events“ am zweiten Vorkommen: neuer Titel ab dort, der vorverlegte bleibt wie er war
+            let z = await mk("Halo Vorverlegt Aendern"); const sz = z.startDate.clone(); z = await shift(z, 0, -2);
+            out.prompt5 = await following(() => w.modifyEventWithDialog(occAt(z, 1), true));
+            dw = await winUrl("calendar-event-dialog");
+            if (dw) {
+              const iw = await till(() => { const f = dw.document.getElementById("calendar-item-panel-iframe")?.contentWindow;
+                return f?.document.readyState == "complete" && f.document.getElementById("item-title") && f.gStartTime && f; }, 8000);
+              await ruhig(600);
+              iw.document.getElementById("item-title").value = "Halo Vorverlegt Neu";
+              iw.onCommandSave(false);
+              out.ch_new = await settle("Halo Vorverlegt Neu", sz, all6.slice(1));
+              out.ch_old = await settle("Halo Vorverlegt Aendern", sz, [-2]);
+              iw.gConfirmCancel = false;
+            }
+          } finally {
+            if (dw && !dw.closed) { dw.close(); await till(() => dw.closed, 4000); }
+            await ruhig(300);
+            for (const it of await c.getItemsAsArray(Ci.calICalendar.ITEM_FILTER_ALL_ITEMS, 0, null, null))
+              if (/^Halo (Vorverlegt|Erstes)/.test(it.title)) { try { await c.deleteItem(it); } catch {} }
+          }
+          return out;""")
+        r = res
+        ok = (r.get("moved") == [-2, 7, 14, 21, 28, 35] and r.get("prompt1") and r.get("moved_del") == [-2]
+              and r.get("undoFn") and r.get("undo") == [-2, 7, 14, 21, 28, 35]
+              and r.get("prompt2") and r.get("all_day") == [-2]
+              and r.get("prompt3") and r.get("drop_gone") is True
+              and r.get("prompt4") and r.get("behind") == [16]
+              and r.get("prompt5") and r.get("ch_new") == [7, 14, 21, 28, 35] and r.get("ch_old") == [-2])
+        return ok, f"{res}"
+    check("Kalender: „Delete All Future Events“ am zweiten Vorkommen lässt ein vor den Serienbeginn verlegtes erstes Vorkommen stehen (auch ganztägig), ⌘Z holt die Serie ganz zurück, „Change All Future Events“ lässt es unverändert; erstes gelöscht → ganze Serie weg, hinter das dritte verschoben → nur dieses bleibt", occurrence_following_moved_first, results)
+
+    def event_dialog_type_switch_carries():
+        # Geräteliste A25 (U6_hE, N5): Umschalter „Event | Task“ im großen Dialog nimmt Datum, Uhrzeit, Wiederholung und
+        # Erinnerung mit: (a) Termin 20.1. 10:00, wöchentlich, Erinnerung 15 Minuten vorher → Aufgabe fällig und Start
+        # 20.1. 10:00, wöchentlich, Erinnerung 15 Minuten vor der Fälligkeit (9:45); (b) ganztägiger Termin → Aufgabe am
+        # selben Tag ohne Uhrzeit; (c) neue Aufgabe fällig morgen 9:00 → Termin 9:00 bis 10:00; (f) „Erinnerung für
+        # Aufgaben: an“ (calendar.alarms.onfortodos), Termin heute 00:15 → Start nie nach der Fälligkeit, „Speichern“ frei.
+        # Mutation: Stand vor d1240d3c (Vorlage ohne Datum und Wiederholung) → a ohne Fälligkeit/Wiederholung, rot;
+        # Stand vor ecc72136 → f mit Start (jetzt) nach der Fälligkeit, cmd_save gesperrt bzw. nichts gespeichert, rot.
+        res = m.js(CAL_CHECK_JS + r"""
+          const { CalRecurrenceInfo } = ChromeUtils.importESModule("resource:///modules/CalRecurrenceInfo.sys.mjs");
+          const { CalAlarm } = ChromeUtils.importESModule("resource:///modules/CalAlarm.sys.mjs");
+          const { CalTodo } = ChromeUtils.importESModule("resource:///modules/CalTodo.sys.mjs");
+          for (const x of [...Services.wm.getEnumerator(null)]) if (!x.location.href.includes("messenger.xhtml")) x.close();
+          const c = testCalendar(); await toCalendar();
+          const dialogs = () => [...Services.wm.getEnumerator(null)].filter(x => x.location.href.includes("calendar-event-dialog"));
+          const inner = dw => till(() => { const f = dw.document.getElementById("calendar-item-panel-iframe")?.contentWindow;
+            return f?.document.readyState == "complete" && f.document.getElementById("item-title") && f.calendarItem && f; }, 8000);
+          const opened = async fn => { const known = new Set(dialogs()); fn(); const dw = await till(() => dialogs().find(x => !known.has(x)), 8000);
+            const iw = dw && await inner(dw); if (iw) await ruhig(700); return { dw, iw }; };
+          const switchTo = (dw, i) => opened(() => dw.document.getElementById("mcTypeSwitch")?.children[i].click());
+          const stored = async (title, kind) => { for (let t = 0; t < 60; t++) {
+            const l = (await c.getItemsAsArray(Ci.calICalendar.ITEM_FILTER_ALL_ITEMS, 0, null, null)).filter(i => i.title == title && i[kind]());
+            if (l.length) return l; await wait(100); } return []; };
+          const wall = dt => { if (!dt) return null; const x = dt.isDate ? dt : dt.getInTimezone(cal.dtz.defaultTimezone);
+            return [x.year, x.month + 1, x.day, x.isDate ? null : x.hour, x.isDate ? null : x.minute]; };
+          const shut = async x => { if (x?.iw) x.iw.gConfirmCancel = false; if (x?.dw && !x.dw.closed) { x.dw.close(); await till(() => x.dw.closed, 4000); } };
+          const cmdOff = dw => ["cmd_save", "cmd_accept"].map(id => dw.document.getElementById(id)?.getAttribute("disabled") == "true");
+          const Y = cal.dtz.now().year + 1;
+          const at = (y, mo, dd, h, mi) => { const s = cal.dtz.now(); s.isDate = false; s.second = 0; s.day = 1; s.year = y; s.month = mo; s.day = dd; s.hour = h; s.minute = mi; return s; };
+          const out = {}, open = [];
+          const P = Services.prefs, ON = "calendar.alarms.onfortodos", onBefore = P.prefHasUserValue(ON) ? P.getIntPref(ON) : null;
+          try {
+            // (a) wöchentlicher Termin mit Erinnerung → Aufgabe
+            { const s = at(Y, 0, 20, 10, 0), en = s.clone(); en.hour += 1;
+              const ev = new CalEvent(); ev.title = "Halo Umschalten Serie"; ev.calendar = c; ev.startDate = s; ev.endDate = en;
+              ev.recurrenceInfo = new CalRecurrenceInfo(ev); ev.recurrenceInfo.appendRecurrenceItem(cal.createRecurrenceRule("RRULE:FREQ=WEEKLY"));
+              const al = new CalAlarm(); al.related = Ci.calIAlarm.ALARM_RELATED_START; const off = cal.createDuration(); off.minutes = -15;
+              al.offset = off; al.action = "DISPLAY"; ev.addAlarm(al);
+              const e1 = await opened(() => w.createEventWithDialog(c, s, en, "Halo Umschalten Serie", ev)); open.push(e1);
+              if (e1.iw) { const t1 = await switchTo(e1.dw, 1); open.push(t1);
+                if (t1.iw) { out.a_isTask = !!t1.iw.calendarItem?.isTodo?.(); out.a_cmd = cmdOff(t1.dw); t1.iw.onCommandSave(false);
+                  const td = (await stored("Halo Umschalten Serie", "isTodo"))[0];
+                  const alm = td?.getAlarms()[0];
+                  out.a = td ? { due: wall(td.dueDate), entry: wall(td.entryDate), rule: td.recurrenceInfo?.getRecurrenceItems().map(r => r.type || r.icalProperty?.icalString?.trim()),
+                    alarm: alm ? [alm.related == Ci.calIAlarm.ALARM_RELATED_END ? "end" : alm.related == Ci.calIAlarm.ALARM_RELATED_START ? "start" : "abs", alm.offset?.inSeconds] : null } : null; } } }
+            for (const x of open.splice(0)) await shut(x);
+            // (b) ganztägiger Termin → Aufgabe am selben Tag ohne Uhrzeit
+            { const s = at(Y, 0, 21, 0, 0); s.isDate = true; const en = s.clone(); en.day += 1;
+              const ev = new CalEvent(); ev.title = "Halo Umschalten Ganztag"; ev.calendar = c; ev.startDate = s; ev.endDate = en;
+              const e2 = await opened(() => w.createEventWithDialog(c, s, en, "Halo Umschalten Ganztag", ev)); open.push(e2);
+              if (e2.iw) { const t2 = await switchTo(e2.dw, 1); open.push(t2);
+                if (t2.iw) { t2.iw.onCommandSave(false); const td = (await stored("Halo Umschalten Ganztag", "isTodo"))[0];
+                  out.b = td ? { due: wall(td.dueDate), isDate: !!td.dueDate?.isDate } : null; } } }
+            for (const x of open.splice(0)) await shut(x);
+            // (c) neue Aufgabe fällig morgen 9:00 → Termin 9:00 bis 10:00
+            { const due = cal.dtz.now(); due.day += 1; due.hour = 9; due.minute = 0; due.second = 0;
+              const todo = new CalTodo(); todo.title = "Halo Umschalten Aufgabe"; todo.calendar = c; todo.dueDate = due;
+              out.c_orig = typeof w.createTodoWithDialog.__mcOrig == "function";
+              const t3 = await opened(() => (w.createTodoWithDialog.__mcOrig || w.createTodoWithDialog)(c, due, "Halo Umschalten Aufgabe", todo)); open.push(t3);
+              if (t3.iw) { const e3 = await switchTo(t3.dw, 0); open.push(e3);
+                if (e3.iw) { e3.iw.onCommandSave(false); const ev = (await stored("Halo Umschalten Aufgabe", "isEvent"))[0];
+                  out.c = ev ? { start: wall(ev.startDate), end: wall(ev.endDate), want: wall(due) } : null; } } }
+            for (const x of open.splice(0)) await shut(x);
+            // (f) „Erinnerung für Aufgaben: an“, Termin heute 00:15 (liegt vorbei) → Aufgabe mit Start nicht nach der Fälligkeit
+            const now = cal.dtz.now();
+            out.f_skip = now.hour == 0 && now.minute < 30;
+            if (!out.f_skip) {
+              P.setIntPref(ON, 1);
+              const s = now.clone(); s.hour = 0; s.minute = 15; s.second = 0; const en = s.clone(); en.hour += 1;
+              const ev = new CalEvent(); ev.title = "Halo Umschalten Wecker"; ev.calendar = c; ev.startDate = s; ev.endDate = en;
+              const e4 = await opened(() => w.createEventWithDialog(c, s, en, "Halo Umschalten Wecker", ev)); open.push(e4);
+              if (e4.iw) { const t4 = await switchTo(e4.dw, 1); open.push(t4);
+                if (t4.iw) { const st = t4.iw.gStartTime, du = t4.iw.gEndTime;
+                  out.f_dialog = { order: !!(st && du) ? st.compare(du) <= 0 : null, cmd: cmdOff(t4.dw) };
+                  t4.iw.onCommandSave(false); const td = (await stored("Halo Umschalten Wecker", "isTodo"))[0];
+                  out.f = td ? { saved: true, order: !td.entryDate || !td.dueDate || td.entryDate.compare(td.dueDate) <= 0 } : { saved: false }; } } }
+          } finally {
+            for (const x of open) await shut(x);
+            if (onBefore === null) P.clearUserPref(ON); else P.setIntPref(ON, onBefore);
+            await ruhig(300);
+            for (const it of await c.getItemsAsArray(Ci.calICalendar.ITEM_FILTER_ALL_ITEMS, 0, null, null))
+              if (/^Halo Umschalten (Serie|Ganztag|Aufgabe|Wecker)$/.test(it.title)) { try { await c.deleteItem(it); } catch {} }
+          }
+          return out;""")
+        r = res
+        a, b, cc, f = r.get("a") or {}, r.get("b") or {}, r.get("c") or {}, r.get("f") or {}
+        y = None
+        if a.get("due"):
+            y = a["due"][0]
+        want = lambda d, h, mi: [y, 1, d, h, mi]
+        ok = (r.get("a_isTask") and r.get("a_cmd") == [False, False]
+              and a.get("due") == want(20, 10, 0) and a.get("entry") == want(20, 10, 0)
+              and a.get("rule") == ["WEEKLY"] and a.get("alarm") == ["end", -900]
+              and b.get("due") == [y, 1, 21, None, None] and b.get("isDate") is True
+              and r.get("c_orig") and cc.get("start") == cc.get("want") and cc.get("start")
+              and cc.get("end") == cc["start"][:3] + [10, 0]
+              and (r.get("f_skip") or ((r.get("f_dialog") or {}).get("order") is True and r["f_dialog"].get("cmd") == [False, False]
+                                       and f.get("saved") and f.get("order"))))
+        return ok, f"{res}"
+    check("Termin-Dialog: Umschalter „Event | Task“ nimmt Datum, Uhrzeit, Wiederholung und Erinnerung mit (20.1. 10:00 wöchentlich mit Erinnerung → Aufgabe fällig 10:00, Erinnerung 9:45; ganztägig → Tag ohne Uhrzeit; Aufgabe 9:00 → Termin 9 bis 10 Uhr), mit „Erinnerung für Aufgaben“ Start nie nach der Fälligkeit", event_dialog_type_switch_carries, results)
+
+    def event_dialog_type_day31():
+        # Geräteliste A26 (U6-DY, N1, mit N-16a/N-16b): Datum im großen Termin-Dialog eintippen. Wunsch-Tag 31 (bzw. 29/30
+        # im Februar) wird erst nach Monat und Jahr angepasst: „31122026“ im November → 31.12.2026 (im Feld und
+        # gespeichert), Februar „3003“ → 30.03., „29022028“ → 29.02.2028, „29022027“ → 28.02.2027; „31“ im November und
+        # Feld verlassen → 30.11. (gespeichert); „3“, Rücktaste, „15“ → 15.; „31“, Pfeil hoch im Monat → Tag 30 im
+        # nächsten Monat; „3“, Pfeil rechts → Tag 3, weiter zum nächsten Teilfeld; nach „31“ den 12. im Monatskalender,
+        # dann Monat „12“ → 12.12.; „31“, Feld verlassen, wieder hinein, Monat „01“ → 30.01. (Wunsch verfällt beim
+        # Verlassen). Getippt wird in der Reihenfolge der Teilfelder nach dem Datumsformat des Systems (Tag–Monat–Jahr,
+        # Monat vorn oder Jahr vorn – Schritt 8 der Liste läuft so je Rechner im dort eingestellten Format mit).
+        # Uhrzeit „0930“ in der Stunde des Beginns → 09:30, Sprung zur Minute von selbst, jede Ziffer abgefangen.
+        # Mutationen: ohne Wunsch-Tag (Stand vor a6e3142f) bzw. wishAt im Uhrzeitfeld (a6e3142f vor 49d0905d) →
+        # c1 [2026, 12, 30], rot; ohne N-16b (wish = 0 beim Verlassen) → c10 [2026, 1, 31], rot; wishAt im Uhrzeitfeld →
+        # Fehler „stamp is not defined“, Ziffern der Uhrzeit nicht abgefangen (time.prevented), kein Sprung, rot.
+        res = m.js(CAL_CHECK_JS + r"""
+          for (const x of [...Services.wm.getEnumerator(null)]) if (!x.location.href.includes("messenger.xhtml")) x.close();
+          const c = testCalendar(); const e = new CalEvent(); e.title = "Halo Datum Tippen"; e.calendar = c;
+          const s = cal.dtz.now(); s.second = 0; s.day = 1; s.year = 2026; s.month = 10; s.day = 16; s.hour = 10; s.minute = 0;
+          const en = s.clone(); en.hour += 1; e.startDate = s; e.endDate = en; const saved = await c.addItem(e);
+          const out = {};
+          let dw = null;
+          try {
+            await toCalendar(); w.modifyEventWithDialog(saved, true);
+            dw = await winUrl("calendar-event-dialog"); if (!dw) return { dialog: false };
+            const iw = await till(() => { const f = dw.document.getElementById("calendar-item-panel-iframe")?.contentWindow;
+              return f?.document.readyState == "complete" && f.document.getElementById("event-grid") && f.gStartTime && f; }, 8000);
+            const id = iw.document; await ruhig(1200);
+            const dp = id.querySelector("#event-starttime datepicker"), de = dp?.querySelector(".mc-date-edit");
+            if (!de) return { edit: false };
+            const seg = k => de.querySelector(`.mc-date-seg[data-seg="${k}"]`);
+            const order = [...de.querySelectorAll(".mc-date-seg")].map(x => x.dataset.seg);
+            out.order = order;
+            const ymd = () => { const v = dp.value; return [v.getFullYear(), v.getMonth() + 1, v.getDate()]; };
+            const key = k => id.activeElement?.dispatchEvent(new iw.KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true }));
+            const leave = async () => { id.getElementById("item-title").focus(); await ruhig(200); };
+            const enter = async k => { seg(k).focus(); await ruhig(120); };
+            // Teilfelder der Reihe nach tippen: nur das erste wird angewählt, danach geht es von selbst weiter
+            const typeSegs = async map => { const ks = order.filter(k => map[k] != null); if (!ks.length) return;
+              await enter(ks[0]); for (const k of ks) for (const ch of map[k]) { key(ch); await ruhig(60); } await ruhig(200); };
+            const pad = v => String(v).padStart(2, "0");
+            // Ausgangsdatum über die Tastatur stellen, danach Feld verlassen (Wunsch verfällt)
+            const reset = async (y, mo, dd) => { await leave(); await typeSegs({ d: pad(dd), m: pad(mo), y: String(y) }); await leave(); return ymd(); };
+            const savedDay = async want => { iw.onCommandSave(false);
+              for (let t = 0; t < 60; t++) { const it = await c.getItem(saved.id), sd = it?.startDate?.getInTimezone(cal.dtz.defaultTimezone);
+                if (sd && JSON.stringify([sd.year, sd.month + 1, sd.day]) == JSON.stringify(want)) return want; await wait(100); }
+              const sd = (await c.getItem(saved.id))?.startDate?.getInTimezone(cal.dtz.defaultTimezone); return sd ? [sd.year, sd.month + 1, sd.day] : null; };
+            out.r1 = await reset(2026, 11, 16); await typeSegs({ d: "31", m: "12", y: "2026" }); out.c1 = ymd(); out.c1text = de.textContent;
+            await leave(); out.c1saved = await savedDay([2026, 12, 31]);
+            out.r2 = await reset(2026, 2, 16); await typeSegs({ d: "30", m: "03" }); out.c2 = ymd();
+            out.r3 = await reset(2026, 2, 16); await typeSegs({ d: "29", m: "02", y: "2028" }); out.c3 = ymd();
+            out.r4 = await reset(2026, 2, 16); await typeSegs({ d: "29", m: "02", y: "2027" }); out.c4 = ymd();
+            out.r5 = await reset(2026, 11, 16); await enter("d"); key("3"); key("1"); await ruhig(150); await leave(); out.c5 = ymd();
+            out.c5saved = await savedDay([2026, 11, 30]);
+            out.r6 = await reset(2026, 11, 16); await enter("d"); key("3"); key("Backspace"); key("1"); key("5"); await ruhig(200); out.c6 = ymd();
+            out.r7 = await reset(2026, 11, 16); await enter("d"); key("3"); key("1"); await ruhig(150);
+            if (id.activeElement != seg("m")) await enter("m");
+            key("ArrowUp"); await ruhig(200); out.c7 = ymd();
+            out.r8 = await reset(2026, 11, 16); await enter("d"); key("3"); key("ArrowRight"); await ruhig(200);
+            const next = order[order.indexOf("d") + 1];
+            out.c8 = [...ymd(), next ? id.activeElement == seg(next) : true];
+            // Monatskalender: nach „31“ den 12. anklicken, dann Monat „12“
+            out.r9 = await reset(2026, 11, 16);
+            seg("d").dispatchEvent(new iw.MouseEvent("mousedown", { bubbles: true, cancelable: true, button: 0 }));
+            const mini = await until(() => [...id.querySelectorAll(".mc-date-panel")].find(p => p.state == "open"), 3000);
+            key("3"); key("1"); await ruhig(200);
+            const cell = mini?.querySelector('.mc-mini-day[data-date="2026-10-12"]');
+            out.c9cell = !!cell;
+            cell?.dispatchEvent(new iw.MouseEvent("click", { bubbles: true, cancelable: true, button: 0 }));
+            await until(() => mini?.state == "closed", 3000); await ruhig(200);
+            out.c9mid = ymd();
+            await enter("m"); key("1"); key("2"); await ruhig(200); out.c9 = ymd();
+            out.r10 = await reset(2026, 11, 16); await enter("d"); key("3"); key("1"); await ruhig(150); await leave();
+            await enter("m"); key("0"); key("1"); await ruhig(200); out.c10 = ymd();
+            await leave();
+            // Uhrzeit „0930“ in der Stunde des Beginns (12-Stunden-Format: vormittags)
+            const tp = id.querySelector("#event-starttime timepicker"), te = tp?.querySelector(".mc-time-edit");
+            const tseg = k => te?.querySelector(`.mc-time-seg[data-seg="${k}"]`);
+            if (te) {
+              tp.value = [8, 0]; await ruhig(200);
+              const hs = tseg("h");
+              hs.dispatchEvent(new iw.MouseEvent("mousedown", { bubbles: true, cancelable: true, button: 0 })); await ruhig(200);
+              const prevented = [];
+              for (const ch of "09") prevented.push(!key(ch));
+              await ruhig(150);
+              const afterHour = id.activeElement?.dataset?.seg;
+              for (const ch of "30") prevented.push(!key(ch));
+              await ruhig(300);
+              out.time = { value: tp.value, afterHour, prevented, h12: !!tseg("ap") };
+            }
+          } finally {
+            if (dw && !dw.closed) { try { dw.document.getElementById("calendar-item-panel-iframe").contentWindow.gConfirmCancel = false; } catch {} dw.close(); await till(() => dw.closed, 4000); }
+            for (const it of await items("Halo Datum Tippen")) { try { await c.deleteItem(it); } catch {} }
+          }
+          return out;""")
+        r = res
+        if r.get("dialog") is False or r.get("edit") is False:
+            return False, f"Dialog bzw. Datumsfeld nicht da {res}"
+        nov, feb = [2026, 11, 16], [2026, 2, 16]
+        resets = [r.get(f"r{i}") for i in range(1, 11)]
+        want_resets = [nov, feb, feb, feb, nov, nov, nov, nov, nov, nov]
+        t = r.get("time") or {}
+        ok = (resets == want_resets
+              and r.get("c1") == [2026, 12, 31] and r.get("c1saved") == [2026, 12, 31]
+              and r.get("c2") == [2026, 3, 30] and r.get("c3") == [2028, 2, 29] and r.get("c4") == [2027, 2, 28]
+              and r.get("c5") == [2026, 11, 30] and r.get("c5saved") == [2026, 11, 30]
+              and r.get("c6") == [2026, 11, 15] and r.get("c7") == [2026, 12, 30] and r.get("c8") == [2026, 11, 3, True]
+              and r.get("c9cell") and r.get("c9mid") == [2026, 11, 12] and r.get("c9") == [2026, 12, 12]
+              and r.get("c10") == [2026, 1, 30]
+              and t.get("value") == [9, 30] and t.get("afterHour") == "m" and t.get("prevented") == [True, True, True, True])
+        return ok, f"{res}"
+    check("Termin-Dialog: Datum eintippen nimmt den 31. an (31122026 im November → 31.12.2026, auch gespeichert; Februar 3003, 29022028, 29022027), passt erst beim Verlassen an, Rücktaste, Pfeil hoch, Pfeil rechts, Klick im Monatskalender und Verlassen löschen den Wunsch-Tag; Uhrzeit 0930 springt zur Minute", event_dialog_type_day31, results)
+
+    def event_dialog_alt_down():
+        # Geräteliste A27 (U7LNA, N30): Tastenweg im großen Termin-Dialog. Datum: Alt+↓ öffnet den Monatskalender, Esc
+        # schließt nur ihn (der Dialog bleibt), Eingabetaste ebenso. Endzeit: Alt+↓ öffnet die Zeitliste mit der jetzigen
+        # Dauer hervorgehoben, ↓ ↓ Eingabetaste setzt das Ende auf die gewählte Zeit (10:00 + 2 h), Esc schließt nur die
+        # Liste; „1“ tippen, Alt+↓, ↓, Eingabetaste → Ende ist die gewählte Zeit (10:30), die angefangene Ziffer
+        # überschreibt sie danach nicht; Klick ins Ende und ↑ stellt die Stunde (die Liste nimmt die Pfeile nur nach
+        # Alt+↓); ganztägig öffnet Alt+↓ am Ende nichts. Schnellfenster: nicht hier (eigene Prüfung offen).
+        # Mutationen: Stand vor c8d3289c → Alt+↓ öffnet nichts (date_open/list_open false), rot; Stand vor b9ec1c98 →
+        # typed_pick [1, 0] bzw. click_up unverändert [10, 30], rot.
+        res = m.js(CAL_CHECK_JS + r"""
+          for (const x of [...Services.wm.getEnumerator(null)]) if (!x.location.href.includes("messenger.xhtml")) x.close();
+          const c = testCalendar(); const e = new CalEvent(); e.title = "Halo Alt Pfeil"; e.calendar = c;
+          const s = cal.dtz.now(); s.day += 3; s.hour = 10; s.minute = 0; s.second = 0;
+          const en = s.clone(); en.hour += 1; e.startDate = s; e.endDate = en; const saved = await c.addItem(e);
+          const out = {};
+          let dw = null;
+          try {
+            await toCalendar(); w.modifyEventWithDialog(saved, true);
+            dw = await winUrl("calendar-event-dialog"); if (!dw) return { dialog: false };
+            const iw = await till(() => { const f = dw.document.getElementById("calendar-item-panel-iframe")?.contentWindow;
+              return f?.document.readyState == "complete" && f.document.getElementById("event-grid") && f.gStartTime && f; }, 8000);
+            const id = iw.document; await ruhig(1200);
+            const kd = (k, o = {}) => id.activeElement?.dispatchEvent(new iw.KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true, ...o }));
+            const altDown = () => kd("ArrowDown", { altKey: true });
+            const openPanel = () => [...id.querySelectorAll(".mc-date-panel")].find(p => p.state == "open") || null;
+            // Datum
+            const ds = id.querySelector("#event-starttime datepicker .mc-date-seg");
+            ds.focus(); await ruhig(150);
+            altDown(); out.date_open = !!(await until(openPanel, 3000));
+            kd("Escape"); await until(() => !openPanel(), 3000); await ruhig(200);
+            out.date_esc = [!openPanel(), !dw.closed];
+            ds.focus(); altDown(); await until(openPanel, 3000);
+            kd("Enter"); await until(() => !openPanel(), 3000); await ruhig(200);
+            out.date_enter = [!openPanel(), !dw.closed];
+            // Endzeit
+            const endTp = id.querySelector("#event-endtime timepicker"), eh = endTp.querySelector('.mc-time-seg[data-seg="h"]');
+            const list = () => [...id.querySelectorAll(".mc-end-list")].find(l => l.state == "open") || null;
+            eh.focus(); await ruhig(150);
+            altDown(); const l1 = await until(list, 3000);
+            out.list_open = !!l1;
+            out.list_active = l1 ? [...l1.children].findIndex(x => x.getAttribute("_moz-menuactive") == "true") : null;
+            out.list_checked = l1 ? [...l1.children].findIndex(x => x.hasAttribute("checked")) : null;
+            kd("ArrowDown"); kd("ArrowDown"); kd("Enter"); await until(() => !list(), 3000); await ruhig(300);
+            out.pick = [endTp.value, !list(), !dw.closed];
+            eh.focus(); altDown(); await until(list, 3000);
+            kd("Escape"); await until(() => !list(), 3000); await ruhig(200);
+            out.esc = [endTp.value, !list(), !dw.closed];
+            // angefangene Ziffer, dann Wahl aus der Liste
+            eh.focus(); await ruhig(100); kd("1"); altDown(); await until(list, 3000);
+            kd("ArrowDown"); kd("Enter"); await until(() => !list(), 3000); await ruhig(200);
+            id.getElementById("item-title").focus(); await ruhig(300);
+            const sd = iw.gStartTime.getInTimezone(cal.dtz.defaultTimezone), ed = iw.gEndTime.getInTimezone(cal.dtz.defaultTimezone);
+            out.typed_pick = [endTp.value, ed.day == sd.day && ed.month == sd.month];
+            // Klick ins Ende: ↑ stellt die Stunde
+            eh.dispatchEvent(new iw.MouseEvent("mousedown", { bubbles: true, cancelable: true, button: 0 })); await ruhig(200);
+            kd("ArrowUp"); await ruhig(300);
+            out.click_up = endTp.value;
+            kd("Escape"); await ruhig(200);
+            // ganztägig: Alt+↓ am Ende öffnet nichts
+            const ad = id.getElementById("event-all-day");
+            if (ad) { ad.click(); await ruhig(400); eh.focus(); altDown(); await ruhig(400); out.allday = [!!ad.checked, !list()]; }
+          } finally {
+            if (dw && !dw.closed) { try { dw.document.getElementById("calendar-item-panel-iframe").contentWindow.gConfirmCancel = false; } catch {} dw.close(); await till(() => dw.closed, 4000); }
+            for (const it of await items("Halo Alt Pfeil")) { try { await c.deleteItem(it); } catch {} }
+          }
+          return out;""")
+        r = res
+        if r.get("dialog") is False:
+            return False, "Termin-Dialog nicht offen"
+        ok = (r.get("date_open") and r.get("date_esc") == [True, True] and r.get("date_enter") == [True, True]
+              and r.get("list_open") and r.get("list_checked") == 1 and r.get("list_active") == 1
+              and r.get("pick") == [[12, 0], True, True] and r.get("esc") == [[12, 0], True, True]
+              and r.get("typed_pick") == [[10, 30], True] and r.get("click_up") == [11, 30]
+              and r.get("allday") == [True, True])
+        return ok, f"{res}"
+    check("Termin-Dialog: Alt+↓ öffnet am Datum den Monatskalender und an der Endzeit die Zeitliste (jetzige Dauer hervorgehoben), ↓ ↓ Eingabetaste setzt das Ende, Esc schließt nur Kalender bzw. Liste, angefangene Ziffer überschreibt die Wahl nicht, Klick ins Ende und ↑ stellt die Stunde, ganztägig nichts", event_dialog_alt_down, results)
+
     def quick_segment():
         # Schnellfenster: gewähltes Segment („Termin“/„Aufgabe“) heller als die Spur – dunkel früher dunkler (#1E1E1E)
         res = m.js(CAL_CHECK_JS + r"""
@@ -37647,6 +38033,525 @@ Neu
               and res.get("menu") == ["Duplicate", "Move to List", "-", "Delete Task"] and res.get("closed") and not res.get("left"))
         return ok, f"{res}"
     check("Aufgaben: Aufgabe in eigenem Fenster (Doppelklick, Enter, ⌘O, Edit Task) mit derselben Ansicht wie die Detailspalte, oben Complete und „…“ (macOS in der Zeile der Fensterknöpfe, ohne Titelleiste), Bearbeiten, zweites Öffnen holt es nach vorn, Löschen schließt es", task_window, results)
+
+    def task_window_move_list():
+        # Geräteliste A20 (U12dw) und Nachtrag 4 (F1 Kalender, 87b32938): „Move to List“ im Aufgabenfenster. Das Fenster
+        # bleibt offen und nennt die neue Liste, eine Titeländerung landet dort (genau einmal, in der alten Liste nicht
+        # mehr); Doppelklick im Hauptfenster holt dasselbe Fenster, Löschen schließt es. Lehnt die Zielliste ab, zeigt das
+        # Fenster den alten Stand (Aufgabe genau einmal in der alten Liste), Löschen schließt es danach. ⌘Z nach dem
+        # Verschieben: wieder genau einmal in der alten Liste. Fenster während des Verschiebens schließen und die Aufgabe
+        # danach in der neuen Liste ändern: keine Fehler (Beobachter des geschlossenen Fensters nicht an der neuen Liste).
+        # Die schreibgeschützte Liste der Geräteliste bietet „Move to List“ gar nicht an (nur beschreibbare Listen);
+        # nachgestellt wird darum das scheiternde Speichern mit einer Liste, die das Anlegen ablehnt.
+        # Mutationen: Stand vor fe898be0 → Fenster schließt beim Verschieben (after_move.open False), rot; Stand vor
+        # 87b32938 → Fehler „dead object“ aus dem Beobachter des geschlossenen Fensters (closed_move.errs), rot.
+        res = m.js(CAL_CHECK_JS + r"""
+          const out = {};
+          await groesse(1500, 900, 400);
+          tm.openTab("tasks", {}); await ruhig(1200);
+          const c = testCalendar();
+          const { CalTodo } = ChromeUtils.importESModule("resource:///modules/CalTodo.sys.mjs");
+          const ALL = Ci.calICalendar.ITEM_FILTER_ALL_ITEMS;
+          const c2 = cal.manager.createCalendar("storage", Services.io.newURI("moz-storage-calendar://")); c2.name = "Halo Liste Zwei"; cal.manager.registerCalendar(c2);
+          const rj = cal.manager.createCalendar("memory", Services.io.newURI("moz-memory-calendar://")); rj.name = "Halo Liste Ablehner"; cal.manager.registerCalendar(rj);
+          const rjRaw = rj.wrappedJSObject || rj;
+          erwartet(/Halo Test: abgelehnt|task info save error|task window move error/);
+          rjRaw.addItem = rjRaw.adoptItem = async () => { throw Components.Exception("Halo Test: abgelehnt", Cr.NS_ERROR_FAILURE); };
+          const mk = async title => { const t = new CalTodo(); t.title = title; t.calendar = c; return c.addItem(t); };
+          const inCal = async (cc, title) => (await cc.getItemsAsArray(ALL, 0, null, null)).filter(i => i.title == title);
+          // (bis() wartet nicht auf async-Bedingungen)
+          const spaeter = async (fn, ms = 6000) => { const end = Date.now() + ms; while (Date.now() < end) { const v = await fn(); if (v) return v; await takt(50); } return fn(); };
+          const wins = () => [...Services.wm.getEnumerator(null)].filter(x => x.document?.documentElement?.hasAttribute("mc-task-window") && !x.closed);
+          const openWin = async item => { const before = new Set(wins()); w.modifyEventWithDialog(item, true);
+            const nw = await bis(() => wins().find(x => !before.has(x)) || null, "Aufgabenfenster", 6000);
+            await bis(() => nw.document.querySelector("#mcTaskInfo .mc-ti-row") && nw.document.getElementById("calendar-task-details-title")?.textContent, "Ansicht gefüllt", 6000);
+            await ruhig(500); return nw; };
+          const listRow = nw => [...nw.document.querySelectorAll("#mcTaskInfo .mc-ti-row")].find(r => r.querySelector(".mc-ti-label")?.textContent == "List")
+            ?.querySelector(".mc-ti-value")?.textContent?.trim() ?? null;
+          const moveTo = async (nw, name) => { const nd = nw.document; nd.getElementById("mcTaskMore").click();
+            const pop = await bis(() => { const p = nd.getElementById("mcTaskMoreMenu"); return p?.state == "open" ? p : null; }, "Menü", 3000);
+            const menu = [...pop.children].find(x => x.getAttribute("label") == "Move to List");
+            const it = menu && [...menu.querySelectorAll("menuitem")].find(x => x.getAttribute("label") == name);
+            it?.doCommand(); pop.hidePopup(); await ruhig(200); return !!it; };
+          const errs = [];
+          let lis = null;
+          try {
+            // 1) verschieben: Fenster bleibt offen, nennt die neue Liste; Titel ändern landet dort
+            const a = await mk("Halo Umzug");
+            const nw = await openWin(a);
+            out.list_before = listRow(nw);
+            out.move_item = await moveTo(nw, "Halo Liste Zwei");
+            out.moved = !!(await spaeter(async () => (await inCal(c2, "Halo Umzug")).length == 1 && !(await inCal(c, "Halo Umzug")).length));
+            await until(() => nw.closed || listRow(nw) == "Halo Liste Zwei", 4000);
+            out.after_move = { open: !nw.closed, wins: wins().length, list: nw.closed ? null : listRow(nw) };
+            if (!nw.closed) {
+              nw.document.getElementById("calendar-task-details-title").click();
+              const inp = await bis(() => nw.document.querySelector("#calendar-task-details-title input"), "Titelfeld", 3000);
+              inp.value = "Halo Umzug neu"; inp.dispatchEvent(new nw.KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+              await spaeter(async () => (await inCal(c2, "Halo Umzug neu")).length == 1);
+            }
+            out.renamed = [(await inCal(c2, "Halo Umzug neu")).length,
+              (await inCal(c, "Halo Umzug neu")).length + (await inCal(c, "Halo Umzug")).length, (await inCal(c2, "Halo Umzug")).length];
+            // 2) Doppelklick im Hauptfenster holt dasselbe Fenster, Löschen schließt es
+            const moved = (await inCal(c2, "Halo Umzug neu"))[0];
+            if (moved && !nw.closed) {
+              w.modifyEventWithDialog(moved, true); await ruhig(500);
+              out.again = { wins: wins().length, same: wins()[0] == nw };
+              await c2.deleteItem(moved);
+              out.closed_on_delete = !!(await until(() => nw.closed, 5000));
+            }
+            // 3) Zielliste lehnt ab: alter Stand im Fenster, Aufgabe genau einmal in der alten Liste
+            const b = await mk("Halo Umzug Abgelehnt");
+            const nb = await openWin(b);
+            out.rj_item = await moveTo(nb, "Halo Liste Ablehner");
+            // (feste Pause: das Scheitern hat im Fenster kein Zeichen, auf das sich warten ließe – der alte Stand bleibt)
+            await wait(1500); await ruhig(300);
+            out.rejected = { open: !nb.closed, list: nb.closed ? null : listRow(nb), in_old: (await inCal(c, "Halo Umzug Abgelehnt")).length,
+              in_rj: (await inCal(rj, "Halo Umzug Abgelehnt")).length };
+            const bOld = (await inCal(c, "Halo Umzug Abgelehnt"))[0];
+            if (bOld) await c.deleteItem(bOld);
+            out.rj_closed_on_delete = !!(await until(() => nb.closed, 5000));
+            // 4) ⌘Z nach dem Verschieben: wieder genau einmal in der alten Liste
+            const u = await mk("Halo Umzug Zurueck");
+            const nu = await openWin(u);
+            await moveTo(nu, "Halo Liste Zwei");
+            await spaeter(async () => (await inCal(c2, "Halo Umzug Zurueck")).length == 1);
+            out.undo_fn = typeof w.undo == "function";
+            if (out.undo_fn) w.undo();
+            await spaeter(async () => (await inCal(c, "Halo Umzug Zurueck")).length == 1 && !(await inCal(c2, "Halo Umzug Zurueck")).length);
+            out.undo = [(await inCal(c, "Halo Umzug Zurueck")).length, (await inCal(c2, "Halo Umzug Zurueck")).length];
+            for (const x of wins()) x.close();
+            await ruhig(300);
+            // 5) Nachtrag 4: verschieben, Fenster sofort schließen, danach die Aufgabe in der neuen Liste ändern – keine Fehler
+            lis = { observe(msg) { try { if (msg instanceof Ci.nsIScriptError && !(msg.flags & Ci.nsIScriptError.warningFlag)
+                && /dead object|implementation\.js|kalender\.js|mail-cards/i.test((msg.sourceName || "") + " " + msg.errorMessage)) errs.push(String(msg.errorMessage).slice(0, 160)); } catch {} } };
+            Services.console.registerListener(lis);
+            const z = await mk("Halo Umzug Zu");
+            const nz = await openWin(z);
+            await moveTo(nz, "Halo Liste Zwei"); nz.close();
+            await spaeter(async () => (await inCal(c2, "Halo Umzug Zu")).length == 1);
+            const zi = (await inCal(c2, "Halo Umzug Zu"))[0];
+            if (zi) { const cp = zi.clone(); cp.title = "Halo Umzug Zu neu"; await c2.modifyItem(cp, zi); }
+            await spaeter(async () => (await inCal(c2, "Halo Umzug Zu neu")).length == 1);
+            await ruhig(600);
+            out.closed_move = { n: (await inCal(c2, "Halo Umzug Zu neu")).length, errs: errs.slice() };
+          } finally {
+            if (lis) Services.console.unregisterListener(lis);
+            for (const x of wins()) x.close();
+            await ruhig(300);
+            for (const cc of [c, c2]) for (const it of await cc.getItemsAsArray(ALL, 0, null, null)) if (/^Halo Umzug/.test(it.title)) { try { await cc.deleteItem(it); } catch {} }
+            cal.manager.unregisterCalendar(c2); cal.manager.unregisterCalendar(rj);
+            for (const t of [...tm.tabInfo].slice(1)) tm.closeTab(t);
+          }
+          return out;""")
+        r = res
+        ok = (r.get("list_before") == "Halo Test" and r.get("move_item") and r.get("moved")
+              and r.get("after_move") == {"open": True, "wins": 1, "list": "Halo Liste Zwei"} and r.get("renamed") == [1, 0, 0]
+              and r.get("again") == {"wins": 1, "same": True} and r.get("closed_on_delete")
+              and r.get("rj_item") and r.get("rejected") == {"open": True, "list": "Halo Test", "in_old": 1, "in_rj": 0} and r.get("rj_closed_on_delete")
+              and r.get("undo_fn") and r.get("undo") == [1, 0]
+              and r.get("closed_move") == {"n": 1, "errs": []})
+        return ok, f"{res}"
+    check("Aufgaben: „Move to List“ im Aufgabenfenster – Fenster bleibt offen und nennt die neue Liste, Titel ändern landet genau einmal dort, Doppelklick holt dasselbe Fenster, Löschen schließt es; abgelehnte Liste zeigt den alten Stand; ⌘Z holt sie zurück; Fenster sofort zu und danach ändern ohne Fehler", task_window_move_list, results)
+
+    def task_archive_after_complete():
+        # Geräteliste A21 (U13ok): Archivieren läuft über die Speicher-Reihe auf frischem Stand. „Complete“ (Fortschrittsstrich
+        # oben, gespeichert über die Reihe) und sofort Taste A → archiviert UND erledigt; drei Aufgaben archivieren, ein ⌘Z →
+        # alle drei zurück; zwei Vorkommen derselben Serie archivieren → die Serie archiviert, als eine Änderung gezählt.
+        # Damit die Reihenfolge nicht vom Zufall abhängt, hält die Prüfung das erste Speichern (Complete) an, bis der neue
+        # Weg in der Reihe wartet bzw. der alte am Haltepunkt vorbei geschrieben hätte.
+        # Mutation: archiveTasks wieder mit item.calendar.modifyItem auf dem gezeigten Stand (vor e29d9362) → das Merkmal
+        # wird sofort geschrieben (calls_held 2), das freigegebene Complete schreibt danach den alten Stand ohne Merkmal
+        # zurück → first [True, None], rot.
+        res = m.js(CAL_CHECK_JS + r"""
+          await groesse(1500, 900, 400);
+          Services.prefs.clearUserPref("extensions.mailcards.taskView");
+          const { CalTodo } = ChromeUtils.importESModule("resource:///modules/CalTodo.sys.mjs");
+          const { CalRecurrenceInfo } = ChromeUtils.importESModule("resource:///modules/CalRecurrenceInfo.sys.mjs");
+          const c = testCalendar(), raw = c.wrappedJSObject || c, orig = raw.modifyItem;
+          const spaeter = async (fn, ms = 6000) => { const end = Date.now() + ms; while (Date.now() < end) { const v = await fn(); if (v) return v; await takt(50); } return fn(); };
+          let halt = 0, tor = Promise.resolve(), auf = () => {}, rufe = 0;
+          raw.modifyItem = async function (n, o) { rufe++; if (halt > 0) { halt--; await tor; } return orig.call(this, n, o); };
+          const ids = [], out = {};
+          const mk = async (title, fn) => { const t = new CalTodo(); t.title = title; t.calendar = c; fn?.(t); const it = await c.addItem(t); ids.push(it.id); return it; };
+          const arch = async id => (await c.getItem(id))?.getProperty("X-HALO-ARCHIVED") ?? null;
+          try {
+            tm.openTab("tasks", {}); await bis(() => d.getElementById("calendar-task-tree"), "Aufgabenliste", 6000); await ruhig(800);
+            w.taskViewUpdate?.("all"); await ruhig(600);
+            const tree = d.getElementById("calendar-task-tree");
+            const waehle = async list => { await bis(() => list.every(id => (tree.mTaskArray || []).some(x => x.id == id)), "Aufgaben in der Liste", 6000);
+              const sel = tree.view.selection; sel.clearSelection();
+              for (const id of list) { const i = tree.mTaskArray.findIndex(x => x.id == id); sel.toggleSelect(i); tree.currentIndex = i; }
+              tree.focus(); await bis(() => tree.selectedTasks.length == list.length, "Auswahl", 3000); await ruhig(400); };
+            const taste = () => tree.dispatchEvent(new w.KeyboardEvent("keydown", { key: "a", bubbles: true, cancelable: true }));
+            // 1) Complete über den Strich, sofort Taste A
+            const a = await mk("Halo Archiv Sofort");
+            await waehle([a.id]);
+            await bis(() => d.getElementById("calendar-task-details-title")?.textContent.includes("Halo Archiv Sofort") && d.getElementById("mcTaskProg"), "Details", 6000); await ruhig(300);
+            const bar = d.getElementById("mcTaskProg"), br = bar.getBoundingClientRect();
+            const at = type => new w.MouseEvent(type, { bubbles: true, cancelable: true, button: 0, clientX: br.left + br.width / 2, clientY: br.top + 1 });
+            rufe = 0; halt = 1; tor = new Promise(r => (auf = r));
+            bar.dispatchEvent(at("mousedown")); w.dispatchEvent(at("mouseup"));
+            taste();
+            // (Zeitgrenze, keine feste Pause: der alte Weg schriebe das Merkmal sofort am Haltepunkt vorbei, der neue wartet)
+            await until(() => rufe >= 2, 1500);
+            out.calls_held = rufe;
+            auf();
+            await spaeter(async () => { const x = await c.getItem(a.id); return x?.isCompleted && x.getProperty("X-HALO-ARCHIVED") == "1"; });
+            await ruhig(300);
+            { const x = await c.getItem(a.id); out.first = [!!x?.isCompleted, x?.getProperty("X-HALO-ARCHIVED") ?? null]; }
+            // 2) drei archivieren, ein ⌘Z holt alle drei zurück
+            const three = [await mk("Halo Archiv Drei 1"), await mk("Halo Archiv Drei 2"), await mk("Halo Archiv Drei 3")];
+            w.taskViewUpdate?.("all"); await ruhig(400);
+            await waehle(three.map(t => t.id));
+            taste();
+            await spaeter(async () => (await Promise.all(three.map(t => arch(t.id)))).every(v => v == "1"));
+            out.three = await Promise.all(three.map(t => arch(t.id)));
+            out.undo_fn = typeof w.undo == "function";
+            if (out.undo_fn) w.undo();
+            await spaeter(async () => (await Promise.all(three.map(t => arch(t.id)))).every(v => v === null));
+            out.undone = await Promise.all(three.map(t => arch(t.id)));
+            // 3) zwei Vorkommen derselben Serie → die Serie archiviert, eine Änderung
+            const s = await mk("Halo Archiv Serie", t => { const e = cal.dtz.now(); e.day += 1; e.hour = 9; e.minute = 0; e.second = 0;
+              t.entryDate = e; t.dueDate = e.clone(); t.recurrenceInfo = new CalRecurrenceInfo(t);
+              t.recurrenceInfo.appendRecurrenceItem(cal.createRecurrenceRule("RRULE:FREQ=DAILY;COUNT=5")); });
+            const occs = s.recurrenceInfo.getOccurrences(s.entryDate, null, 2);
+            out.series_n = typeof w.__mcArchiveTasks == "function" ? await w.__mcArchiveTasks(occs, true) : null;
+            out.series = [occs.length, await spaeter(async () => (await arch(s.id)) == "1") ? "1" : await arch(s.id)];
+          } finally {
+            auf(); halt = 0; await ruhig(300);
+            delete raw.modifyItem; if (raw.modifyItem != orig) raw.modifyItem = orig;
+            for (const id of ids) { try { const it = await c.getItem(id); if (it) await c.deleteItem(it); } catch {} }
+            for (const x of [...tm.tabInfo].slice(1)) tm.closeTab(x);
+          }
+          return out;""")
+        r = res
+        ok = (r.get("first") == [True, "1"] and r.get("three") == ["1", "1", "1"] and r.get("undo_fn")
+              and r.get("undone") == [None, None, None] and r.get("series_n") == 1 and r.get("series") == [2, "1"])
+        return ok, f"{res}"
+    check("Aufgaben: Complete und sofort archivieren ergibt archiviert und erledigt, drei archivieren und ein ⌘Z holt alle drei zurück, zwei Vorkommen einer Serie archivieren die Serie einmal", task_archive_after_complete, results)
+
+    def task_pct_target():
+        # Geräteliste A22 (a) (U1rYE): Prozentzahl im Kopf der Detailspalte anklicken, „100“ tippen, dann Karte B wählen →
+        # die Zahl gilt der Aufgabe A, bei der das Feld geöffnet wurde (A erledigt, B unverändert, der Kopf zeigt B).
+        # Nachgestellt wie ein Klick auf Karte B: das Feld verliert den Fokus (gespeichert wird erst nach setTimeout 0) und
+        # die Auswahl wechselt im selben Zug vorher. Gegenprobe: Eingabetaste speichert in die Aufgabe, Esc verwirft.
+        # Mutation: setPct ohne target (vor 11c65548) → die 100 landet in B (click.b [True, …]), rot.
+        res = m.js(CAL_CHECK_JS + r"""
+          await groesse(1500, 900, 400);
+          Services.prefs.clearUserPref("extensions.mailcards.taskView");
+          const { CalTodo } = ChromeUtils.importESModule("resource:///modules/CalTodo.sys.mjs");
+          const c = testCalendar(), ids = [], out = {};
+          const spaeter = async (fn, ms = 5000) => { const end = Date.now() + ms; while (Date.now() < end) { const v = await fn(); if (v) return v; await takt(50); } return fn(); };
+          const mk = async (title, pct) => { const t = new CalTodo(); t.title = title; t.calendar = c; if (pct) { t.status = "IN-PROCESS"; t.percentComplete = pct; }
+            const it = await c.addItem(t); ids.push(it.id); return it; };
+          try {
+            tm.openTab("tasks", {}); await bis(() => d.getElementById("calendar-task-tree"), "Aufgabenliste", 6000); await ruhig(800);
+            w.taskViewUpdate?.("all"); await ruhig(600);
+            const tree = d.getElementById("calendar-task-tree");
+            const idx = id => (tree.mTaskArray || []).findIndex(x => x.id == id);
+            const pick = async id => { await bis(() => idx(id) >= 0, "Aufgabe in der Liste", 6000); tree.view.selection.select(idx(id));
+              await bis(() => tree.currentTask?.id == id && d.getElementById("mcTaskProgNum") && d.getElementById("calendar-task-details-title")?.textContent, "Details", 6000); await ruhig(300); };
+            const numText = () => (d.getElementById("mcTaskProgNum")?.textContent || "").trim().split(/\s/)[0];
+            const a = await mk("Halo Prozent A", 30), b = await mk("Halo Prozent B", 0);
+            await pick(a.id);
+            const num = d.getElementById("mcTaskProgNum"); num.click(); await ruhig(200);
+            const ni = num.querySelector("input"); out.input = !!ni;
+            if (ni) { ni.value = "100"; ni.blur(); tree.view.selection.select(idx(b.id)); }
+            await spaeter(async () => (await c.getItem(a.id))?.isCompleted);
+            await bis(() => tree.currentTask?.id == b.id, "B gewählt", 3000).catch(() => {}); await ruhig(400);
+            { const A = await c.getItem(a.id), B = await c.getItem(b.id);
+              out.click = { a: !!A?.isCompleted, b: [!!B?.isCompleted, B?.percentComplete || 0], num: numText() }; }
+            // Gegenprobe Eingabetaste und Esc
+            const k = await mk("Halo Prozent C", 30);
+            await pick(k.id); d.getElementById("mcTaskProgNum").click(); await ruhig(200);
+            let inp = d.querySelector("#mcTaskProgNum input");
+            if (inp) { inp.value = "70"; inp.dispatchEvent(new w.KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })); }
+            await spaeter(async () => (await c.getItem(k.id))?.percentComplete == 70);
+            out.enter = (await c.getItem(k.id))?.percentComplete;
+            await pick(k.id); d.getElementById("mcTaskProgNum").click(); await ruhig(200);
+            inp = d.querySelector("#mcTaskProgNum input");
+            if (inp) { inp.value = "10"; inp.dispatchEvent(new w.KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); }
+            await ruhig(600);
+            out.esc = (await c.getItem(k.id))?.percentComplete;
+          } finally {
+            for (const id of ids) { try { const it = await c.getItem(id); if (it) await c.deleteItem(it); } catch {} }
+            for (const x of [...tm.tabInfo].slice(1)) tm.closeTab(x);
+          }
+          return out;""")
+        r = res
+        ok = (r.get("input") and r.get("click") == {"a": True, "b": [False, 0], "num": "0"} and r.get("enter") == 70 and r.get("esc") == 70)
+        return ok, f"{res}"
+    check("Aufgaben: eingetippte Prozentzahl gilt der Aufgabe, bei der das Feld geöffnet wurde, auch wenn vor dem Speichern schon eine andere gewählt ist, Eingabetaste speichert, Esc verwirft", task_pct_target, results)
+
+    def task_window_occurrence_close():
+        # Geräteliste A22 (c) (UcAhU): wiederkehrende Aufgabe im eigenen Fenster (ein Vorkommen), Titel tippen und das
+        # Fenster sofort schließen → keine Rückfrage, der Titel steht nur an diesem Vorkommen, die Serie bleibt.
+        # Gegenprobe: Feld verlassen, ohne zu schließen → Rückfrage „nur dieses/alle“ wie bisher (abgebrochen: nichts
+        # gespeichert). Nicht hier: (b) Rückfrage gilt A beim Vorkommen (Geräteliste A22 b).
+        # Mutation: saveScope ohne closing (vor 0948b1c5) → beim Schließen fragt das schließende Fenster nach bzw. die
+        # Eingabe geht verloren → close_save.prompted True oder ex [] statt [["Halo Vorkommen neu", True]], rot.
+        res = m.js(CAL_CHECK_JS + r"""
+          await groesse(1500, 900, 400);
+          tm.openTab("tasks", {}); await ruhig(1200);
+          const c = testCalendar(), out = {};
+          const { CalTodo } = ChromeUtils.importESModule("resource:///modules/CalTodo.sys.mjs");
+          const { CalRecurrenceInfo } = ChromeUtils.importESModule("resource:///modules/CalRecurrenceInfo.sys.mjs");
+          const spaeter = async (fn, ms = 5000) => { const end = Date.now() + ms; while (Date.now() < end) { const v = await fn(); if (v) return v; await takt(50); } return fn(); };
+          const wins = () => [...Services.wm.getEnumerator(null)].filter(x => x.document?.documentElement?.hasAttribute("mc-task-window") && !x.closed);
+          const openWin = async item => { const before = new Set(wins()); w.modifyEventWithDialog(item, true);
+            const nw = await bis(() => wins().find(x => !before.has(x)) || null, "Aufgabenfenster", 6000);
+            await bis(() => nw.document.querySelector("#mcTaskInfo .mc-ti-row") && nw.document.getElementById("calendar-task-details-title")?.textContent, "Ansicht gefüllt", 6000);
+            await ruhig(500); return nw; };
+          const titleInput = async nw => { nw.document.getElementById("calendar-task-details-title").click();
+            return bis(() => nw.document.querySelector("#calendar-task-details-title input"), "Titelfeld", 3000); };
+          const t = new CalTodo(); t.title = "Halo Serie Fenster"; t.calendar = c;
+          const e = cal.dtz.now(); e.day += 1; e.hour = 9; e.minute = 0; e.second = 0; t.entryDate = e; t.dueDate = e.clone();
+          t.recurrenceInfo = new CalRecurrenceInfo(t); t.recurrenceInfo.appendRecurrenceItem(cal.createRecurrenceRule("RRULE:FREQ=DAILY;COUNT=5"));
+          const p = await c.addItem(t);
+          const ridAt = n => { const r = p.entryDate.clone(); r.day += n; return r; };
+          const state = async () => { const x = await c.getItem(p.id), ri = x.recurrenceInfo;
+            return { parent: x.title, ex: ri ? ri.getExceptionIds().map(id => [ri.getExceptionFor(id).title, id.compare(ridAt(1)) == 0]) : [] }; };
+          try {
+            // 1) Titel tippen, Fenster sofort schließen
+            const nw = await openWin(p.recurrenceInfo.getOccurrenceFor(ridAt(1)));
+            const inp = await titleInput(nw);
+            inp.value = "Halo Vorkommen neu";
+            nw.close();
+            let prompted = false;
+            // (Zeitgrenze: eine Rückfrage käme gleich beim Schließen)
+            const end = Date.now() + 2000; while (Date.now() < end) { const q = occNow(); if (q) { prompted = true; q.close(); break; } await takt(50); }
+            await spaeter(async () => (await state()).ex.length > 0);
+            await ruhig(300);
+            out.close_save = { prompted, ...(await state()) };
+            // 2) Gegenprobe: Feld verlassen ohne Schließen → Rückfrage, abbrechen
+            const n2 = await openWin((await c.getItem(p.id)).recurrenceInfo.getOccurrenceFor(ridAt(2)));
+            const inp2 = await titleInput(n2);
+            inp2.value = "Halo Feld verlassen"; inp2.blur();
+            const pw = await occWin(4000);
+            out.leave_prompt = !!pw;
+            if (pw) { const dl = pw.document.querySelector("dialog"); if (dl?.cancelDialog) dl.cancelDialog(); else pw.close(); await till(() => pw.closed, 4000); }
+            await ruhig(400);
+            const st = await state();
+            out.leave_saved = st.parent == "Halo Feld verlassen" || st.ex.some(x => x[0] == "Halo Feld verlassen");
+          } finally {
+            for (const x of wins()) x.close();
+            await ruhig(300);
+            try { await c.deleteItem(await c.getItem(p.id)); } catch {}
+            for (const x of [...tm.tabInfo].slice(1)) tm.closeTab(x);
+          }
+          return out;""")
+        r = res
+        ok = (r.get("close_save") == {"prompted": False, "parent": "Halo Serie Fenster", "ex": [["Halo Vorkommen neu", True]]}
+              and r.get("leave_prompt") is True and r.get("leave_saved") is False)
+        return ok, f"{res}"
+    check("Aufgaben: Titel im Fenster eines Vorkommens tippen und sofort schließen speichert ohne Rückfrage nur dieses Vorkommen, Feld verlassen ohne Schließen fragt wie bisher", task_window_occurrence_close, results)
+
+    def task_repeat_rule_only():
+        # Geräteliste A23 (U7A88, N8): „Repeat“ in der Detailspalte tauscht nur die Regel. Serie „Every Week“ seit vier
+        # Wochen mit zwei abgehakten und einem gelöschten Vorkommen: „Every week“ (schon gewählt) ändert nichts (keine
+        # neue Fassung), „Every month“ behält die zwei Erledigten und das Gelöschte; „wöchentlich, 10 Mal“ → „Every day“
+        # behält die 10; „Mo und Mi“ und „jeden Werktag“ zeigen „Custom“ ohne Haken; „Never“ bei einer Aufgabe ohne
+        # Wiederholung speichert nichts.
+        # Mutation: Repeat baut die Wiederholung neu (vor 64662b7d) → same.gen größer, month.done [] und month.exdates 0,
+        # ten [["DAILY", None]], rot.
+        res = m.js(CAL_CHECK_JS + r"""
+          await groesse(1500, 900, 600);
+          Services.prefs.clearUserPref("extensions.mailcards.taskView");
+          const { CalTodo } = ChromeUtils.importESModule("resource:///modules/CalTodo.sys.mjs");
+          const { CalRecurrenceInfo } = ChromeUtils.importESModule("resource:///modules/CalRecurrenceInfo.sys.mjs");
+          const c = testCalendar(), ids = [], out = {};
+          const spaeter = async (fn, ms = 5000) => { const end = Date.now() + ms; while (Date.now() < end) { const v = await fn(); if (v) return v; await takt(50); } return fn(); };
+          const mk = async (title, rule) => { const t = new CalTodo(); t.title = title; t.calendar = c;
+            const s = cal.dtz.now(); s.day -= 28; s.hour = 9; s.minute = 0; s.second = 0; t.entryDate = s; t.dueDate = s.clone();
+            if (rule) { t.recurrenceInfo = new CalRecurrenceInfo(t); t.recurrenceInfo.appendRecurrenceItem(cal.createRecurrenceRule("RRULE:" + rule)); }
+            const it = await c.addItem(t); ids.push(it.id); return it; };
+          // zweites und drittes Vorkommen abgehakt, viertes gelöscht
+          const prep = async it => { const np = it.clone(), ri = np.recurrenceInfo;
+            for (const n of [1, 2]) { const r = it.entryDate.clone(); r.day += 7 * n; const ex = ri.getOccurrenceFor(r).clone(); ex.isCompleted = true; ri.modifyException(ex, true); }
+            const r3 = it.entryDate.clone(); r3.day += 21; ri.removeOccurrenceAt(r3); return c.modifyItem(np, it); };
+          const state = async id => { const x = await c.getItem(id), ri = x.recurrenceInfo;
+            const items = ri ? ri.getRecurrenceItems() : [];
+            return { gen: x.generation, rules: items.filter(r => !r.isNegative && r instanceof Ci.calIRecurrenceRule).map(r => [r.type, r.isByCount ? r.count : null]),
+              exdates: items.filter(r => r.isNegative).length, done: ri ? ri.getExceptionIds().map(e => !!ri.getExceptionFor(e).isCompleted) : [] }; };
+          try {
+            const wk = await prep(await mk("Halo Wiederholung Woche", "FREQ=WEEKLY"));
+            const ten = await mk("Halo Wiederholung Zehn", "FREQ=WEEKLY;COUNT=10");
+            await mk("Halo Wiederholung MoMi", "FREQ=WEEKLY;BYDAY=MO,WE");
+            await mk("Halo Wiederholung Werktag", "FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR");
+            const one = await mk("Halo Wiederholung Einmal", null);
+            tm.openTab("tasks", {}); await ruhig(800);
+            w.taskViewUpdate?.("all"); await bis(() => d.querySelector("#mcTaskCards .mc-tc-title"), "Aufgabenkarte", 6000); await ruhig(800);
+            const tree = d.getElementById("calendar-task-tree"), info = () => d.getElementById("mcTaskInfo");
+            const pick = async title => { await bis(() => (tree.mTaskArray || []).some(x => x.title == title), title, 6000);
+              tree.view.selection.select(tree.mTaskArray.findIndex(x => x.title == title));
+              await bis(() => info()?.querySelector(".mc-ti-row") && d.getElementById("calendar-task-details-title")?.textContent.includes(title), "Details", 6000); await ruhig(300); };
+            const repRow = () => info().querySelector('.mc-ti-row[data-icon="repeat"]');
+            const menuOpen = async () => { repRow().querySelector(".mc-ti-value").click();
+              return bis(() => { const x = d.getElementById("mcTaskInfoMenu"); return x?.state == "open" ? x : null; }, "Menü Repeat", 3000); };
+            // (occWin als Zeitgrenze: eine Rückfrage „nur dieses/alle“ beantwortet mit „alle“; ohne Rückfrage bleibt die Zeit zum Speichern)
+            const choose = async (title, label) => { await pick(title); const mp = await menuOpen();
+              const mi = [...mp.querySelectorAll("menuitem")].find(x => x.getAttribute("label") == label);
+              mi?.doCommand(); mp.hidePopup(); await ruhig(300);
+              const pw = await occWin(1500); if (pw) { pw.document.getElementById("accept-parent-button")?.click(); await till(() => pw.closed, 4000); }
+              await ruhig(300); return !!mi; };
+            out.before = await state(wk.id);
+            out.same_item = await choose("Halo Wiederholung Woche", "Every week");
+            out.same = await state(wk.id);
+            out.month_item = await choose("Halo Wiederholung Woche", "Every month");
+            await spaeter(async () => (await state(wk.id)).rules[0]?.[0] == "MONTHLY");
+            out.month = await state(wk.id);
+            out.day_item = await choose("Halo Wiederholung Zehn", "Every day");
+            await spaeter(async () => (await state(ten.id)).rules[0]?.[0] == "DAILY");
+            out.ten = (await state(ten.id)).rules;
+            for (const [k, title] of [["momi", "Halo Wiederholung MoMi"], ["werktag", "Halo Wiederholung Werktag"]]) {
+              await pick(title); const value = repRow().querySelector(".mc-ti-value").textContent.trim();
+              const mp = await menuOpen();
+              out[k] = { value, checked: [...mp.querySelectorAll("menuitem")].filter(x => x.getAttribute("checked") == "true").map(x => x.getAttribute("label")) };
+              mp.hidePopup(); await ruhig(200);
+            }
+            const g0 = (await state(one.id)).gen;
+            out.never_item = await choose("Halo Wiederholung Einmal", "Never");
+            out.never = [(await state(one.id)).gen == g0, !!(await c.getItem(one.id)).recurrenceInfo];
+          } finally {
+            d.getElementById("mcTaskInfoMenu")?.hidePopup();
+            for (const id of ids) { try { const it = await c.getItem(id); if (it) await c.deleteItem(it); } catch {} }
+            for (const x of [...tm.tabInfo].slice(1)) tm.closeTab(x);
+          }
+          return out;""")
+        r = res
+        b, s, mo = r.get("before") or {}, r.get("same") or {}, r.get("month") or {}
+        ok = (b.get("rules") == [["WEEKLY", None]] and b.get("done") == [True, True] and b.get("exdates") == 1
+              and r.get("same_item") and s.get("gen") == b.get("gen") and s.get("rules") == b.get("rules")
+              and r.get("month_item") and mo.get("rules") == [["MONTHLY", None]] and mo.get("done") == [True, True] and mo.get("exdates") == 1
+              and r.get("day_item") and r.get("ten") == [["DAILY", 10]]
+              and r.get("momi") == {"value": "Custom", "checked": []} and r.get("werktag") == {"value": "Custom", "checked": []}
+              and r.get("never_item") and r.get("never") == [True, False])
+        return ok, f"{res}"
+    check("Aufgaben: „Repeat“ in den Details tauscht nur die Regel – gleiche Wahl ändert nichts, Every month behält Erledigte und Gelöschte, 10 Mal bleibt, Mo/Mi und Werktag zeigen „Custom“ ohne Haken, „Never“ bei einer Aufgabe ohne Wiederholung speichert nichts", task_repeat_rule_only, results)
+
+    def task_cards_reuse():
+        # Geräteliste A28 (UxeG0, mit U1tOI/U1tAg): Liste mit 20 Aufgaben. Ändert sich eine Aufgabe, baut die Liste genau
+        # eine Karte neu (__mcBuilt 1), Auswahl und Rollstand bleiben; ein von außen geänderter Titel steht ohne Wechsel
+        # der Ansicht in der Karte; nach Listenwechsel und zurück zeigt jede Karte ihre eigene Aufgabe, keine doppelt.
+        # (Abhaken nimmt die Aufgabe in „Open“ aus der Liste; geändert wird darum der Fortschritt.) Kanban-Ziehen, „New
+        # Task“ mit Esc und die Suche sind hier nicht nachgestellt.
+        # Mutation: render baut alle Karten neu (vor 8f6c6156) → built None bzw. ≥ 20, rot.
+        res = m.js(CAL_CHECK_JS + r"""
+          await groesse(1500, 900, 400);
+          const { CalTodo } = ChromeUtils.importESModule("resource:///modules/CalTodo.sys.mjs");
+          const c = testCalendar(), ids = [], out = {};
+          const view0 = Services.prefs.getCharPref("extensions.mailcards.taskView", ""), list0 = Services.prefs.getCharPref("extensions.mailcards.taskList", "");
+          for (let i = 1; i <= 20; i++) { const t = new CalTodo(); t.title = "Halo Zwanzig " + String(i).padStart(2, "0"); t.calendar = c; ids.push((await c.addItem(t)).id); }
+          try {
+            Services.prefs.setCharPref("extensions.mailcards.taskView", "list");
+            tm.openTab("tasks", {}); await bis(() => d.getElementById("mcTaskCards"), "Karten", 6000); await ruhig(800);
+            const box = d.getElementById("mcTaskLists"), lrow = key => box?.querySelector(`.mc-tl-row[data-list="${key}"]`);
+            const show = async key => { if (lrow(key)) lrow(key).click(); else w.taskViewUpdate?.(key);
+              await till(() => (d.getElementById("calendar-task-tree").getAttribute("filterValue") || "").startsWith("mcTasks-" + key), 3000); await ruhig(700); };
+            await show("all");
+            const list = d.getElementById("mcTaskCards"), tree = d.getElementById("calendar-task-tree");
+            const mine = () => [...list.querySelectorAll(".mc-tc[data-index]")].filter(k => /^Halo Zwanzig/.test(k.__mcTask?.title || ""));
+            const cardOf = title => mine().find(k => k.__mcTask?.title == title);
+            await bis(() => mine().length == 20, "20 Karten", 8000); await ruhig(600);
+            const consistent = () => [...list.querySelectorAll(".mc-tc[data-index]")].every(k => (k.querySelector(".mc-tc-title")?.textContent || "").endsWith(tree.mTaskArray[+k.dataset.index]?.title ?? "\u0000"));
+            const unique = () => { const t = mine().map(k => k.__mcTask.title); return [t.length, new Set(t).size]; };
+            const sc = [list, list.parentElement].find(e => e && e.scrollHeight > e.clientHeight + 10) || list;
+            // a) Fortschritt einer gewählten Aufgabe ändert sich
+            const i5 = tree.mTaskArray.findIndex(x => x.title == "Halo Zwanzig 05");
+            tree.view.selection.select(i5); await ruhig(300);
+            sc.scrollTop = Math.min(120, sc.scrollHeight - sc.clientHeight); await ruhig(300);
+            const st0 = sc.scrollTop;
+            const t5 = await c.getItem(ids[4]); const n5 = t5.clone(); n5.status = "IN-PROCESS"; n5.percentComplete = 40; await c.modifyItem(n5, t5);
+            await bis(() => cardOf("Halo Zwanzig 05")?.querySelector(".mc-tc-pct")?.textContent.startsWith("40"), "Karte 40 %", 5000).catch(() => {});
+            await ruhig(300);
+            out.a = { built: list.__mcBuilt ?? null, sel: tree.currentTask?.title ?? null, selCard: list.querySelector('.mc-tc[aria-selected="true"]')?.__mcTask?.title ?? null,
+              scroll: Math.round(sc.scrollTop - st0), pct: cardOf("Halo Zwanzig 05")?.querySelector(".mc-tc-pct")?.textContent ?? null };
+            // f) Titel von außen ändern
+            const t7 = await c.getItem(ids[6]); const n7 = t7.clone(); n7.title = "Halo Zwanzig 07 neu"; await c.modifyItem(n7, t7);
+            out.f_seen = !!(await until(() => cardOf("Halo Zwanzig 07 neu")?.querySelector(".mc-tc-title")?.textContent.endsWith("Halo Zwanzig 07 neu"), 5000));
+            await ruhig(300);
+            out.f = { built: list.__mcBuilt ?? null, old: !!cardOf("Halo Zwanzig 07"), consistent: consistent(), unique: unique() };
+            // d) Liste wechseln und zurück
+            await show("important"); await show("all");
+            await bis(() => mine().length == 20, "20 Karten nach dem Wechsel", 6000).catch(() => {});
+            out.d = { consistent: consistent(), unique: unique() };
+          } finally {
+            for (const id of ids) { try { const it = await c.getItem(id); if (it) await c.deleteItem(it); } catch {} }
+            if (view0) Services.prefs.setCharPref("extensions.mailcards.taskView", view0); else Services.prefs.clearUserPref("extensions.mailcards.taskView");
+            if (list0) Services.prefs.setCharPref("extensions.mailcards.taskList", list0); else Services.prefs.clearUserPref("extensions.mailcards.taskList");
+            for (const x of [...tm.tabInfo].slice(1)) tm.closeTab(x);
+          }
+          return out;""")
+        r = res
+        a, f, dd = r.get("a") or {}, r.get("f") or {}, r.get("d") or {}
+        ok = (a.get("built") == 1 and a.get("sel") == "Halo Zwanzig 05" and a.get("selCard") == "Halo Zwanzig 05"
+              and abs(a.get("scroll", 99)) <= 1 and (a.get("pct") or "").startswith("40")
+              and r.get("f_seen") and f.get("built") == 1 and not f.get("old") and f.get("consistent") and f.get("unique") == [20, 20]
+              and dd.get("consistent") and dd.get("unique") == [20, 20])
+        return ok, f"{res}"
+    check("Aufgaben: Liste mit 20 Aufgaben baut bei einer Änderung genau eine Karte neu (Auswahl und Rollstand bleiben), ein Titel von außen steht sofort in der Karte, nach Listenwechsel jede Karte mit ihrer Aufgabe, keine doppelt", task_cards_reuse, results)
+
+    def task_zone_cards():
+        # Geräteliste A29 (UrbUU, a88273b9, 485fe032): Thunderbirds Zeitzone New York, Rechner in einer anderen Zone.
+        # Fälligkeit heute 14:00 New York zeigt die Karte wie eine Uhrzeit ohne Zone 14:00 (nicht die Uhrzeit des
+        # Rechners), die Detailspalte dieselbe Uhrzeit; Uhrzeit ohne Zone vor einer Stunde rot, in einer und zwei Stunden
+        # nicht (nach New Yorker Uhr); Zeitzone bei offener Liste umstellen → die Uhrzeit der Karte wechselt sofort.
+        # Nicht hier: Thunderbirds Fenster, Mitternacht, ganztägig, „ganztägig“ aus (Geräteliste A29 Rest).
+        # Mutationen (nur wenn die Zone des Rechners östlich von New York liegt, z. B. Wien oder UTC der CI, steht in
+        # off): Karte rechnet über die Zone des Rechners (vor 485fe032) → zoned ≠ floating, rot; „überfällig“ ohne
+        # Umrechnung (vor a88273b9) → plus1/plus2 rot markiert, rot.
+        res = m.js(CAL_CHECK_JS + r"""
+          await groesse(1500, 900, 400);
+          Services.prefs.clearUserPref("extensions.mailcards.taskView");
+          const { CalTodo } = ChromeUtils.importESModule("resource:///modules/CalTodo.sys.mjs");
+          const P = Services.prefs, U = "calendar.timezone.useSystemTimezone", L = "calendar.timezone.local";
+          const keep = { u: P.prefHasUserValue(U) ? P.getBoolPref(U) : null, l: P.prefHasUserValue(L) ? P.getStringPref(L) : null };
+          const c = testCalendar(), ids = [], out = {};
+          try {
+            P.setBoolPref(U, false); P.setStringPref(L, "America/New_York");
+            out.tz = (await until(() => cal.dtz.defaultTimezone?.tzid == "America/New_York", 3000)) ? "America/New_York" : cal.dtz.defaultTimezone?.tzid;
+            const ny = cal.dtz.now();
+            // Abstand der Rechnerzone zu New York in Stunden (positiv: Rechner östlich)
+            out.off = Math.round((cal.dtz.dateTimeToJsDate(ny).getTimezoneOffset() * -60 - ny.timezoneOffset) / 3600);
+            const fixed = (h, floating) => { const x = ny.clone(); x.hour = h; x.minute = 0; x.second = 0; if (floating) x.timezone = cal.dtz.floating; return x; };
+            const rel = mins => { const x = ny.clone(); x.second = 0; x.minute += mins; x.timezone = cal.dtz.floating; return x; };
+            const mk = async (title, due) => { const t = new CalTodo(); t.title = title; t.calendar = c; t.dueDate = due; ids.push((await c.addItem(t)).id); };
+            await mk("Halo Zone Zoniert", fixed(14, false)); await mk("Halo Zone Frei", fixed(14, true));
+            await mk("Halo Zone Vorbei", rel(-60)); await mk("Halo Zone Plus1", rel(60)); await mk("Halo Zone Plus2", rel(120));
+            tm.openTab("tasks", {}); await ruhig(800);
+            w.taskViewUpdate?.("all"); await ruhig(600);
+            const list = d.getElementById("mcTaskCards"), tree = d.getElementById("calendar-task-tree");
+            const card = title => [...list.querySelectorAll(".mc-tc[data-index]")].find(k => k.__mcTask?.title == title);
+            const due = title => { const r = card(title)?.querySelector(".mc-tc-due"); return r ? [r.textContent, r.hasAttribute("data-overdue")] : null; };
+            const names = ["Halo Zone Zoniert", "Halo Zone Frei", "Halo Zone Vorbei", "Halo Zone Plus1", "Halo Zone Plus2"];
+            await bis(() => names.every(n => due(n)), "Karten mit Fälligkeit", 6000); await ruhig(300);
+            out.cards = Object.fromEntries(names.map(n => [n.slice(10), due(n)]));
+            // Detailspalte: dieselbe Uhrzeit wie die Karte
+            tree.view.selection.select(tree.mTaskArray.findIndex(x => x.title == "Halo Zone Zoniert"));
+            await bis(() => d.getElementById("calendar-task-details-title")?.textContent.includes("Halo Zone Zoniert") && d.querySelector('#mcTaskInfo .mc-ti-row[data-icon="clock"]'), "Details", 6000); await ruhig(300);
+            out.detail = d.querySelector('#mcTaskInfo .mc-ti-row[data-icon="clock"] .mc-ti-value')?.textContent?.trim() ?? null;
+            // Zone bei offener Liste umstellen: die Uhrzeit der Karte wechselt ohne Wechsel der Ansicht
+            const before = due("Halo Zone Zoniert")?.[0];
+            P.setStringPref(L, "Europe/Vienna");
+            out.switched = !!(await until(() => due("Halo Zone Zoniert") && due("Halo Zone Zoniert")[0] != before, 4000));
+          } finally {
+            if (keep.u === null) P.clearUserPref(U); else P.setBoolPref(U, keep.u);
+            if (keep.l === null) P.clearUserPref(L); else P.setStringPref(L, keep.l);
+            for (const id of ids) { try { const it = await c.getItem(id); if (it) await c.deleteItem(it); } catch {} }
+            for (const x of [...tm.tabInfo].slice(1)) tm.closeTab(x);
+          }
+          return out;""")
+        r = res
+        cards = r.get("cards") or {}
+        z, fr = cards.get("Zoniert") or [None, None], cards.get("Frei") or [None, None]
+        zeit = (z[0] or "").split(", ")[-1]
+        ok = (r.get("tz") == "America/New_York" and z[0] and z[0] == fr[0] and any(t in zeit for t in ("14:00", "2:00"))
+              and z[1] is False and (cards.get("Vorbei") or [None, None])[1] is True
+              and (cards.get("Plus1") or [None, True])[1] is False and (cards.get("Plus2") or [None, True])[1] is False
+              and zeit and zeit in (r.get("detail") or "") and r.get("switched"))
+        return ok, f"{res}"
+    check("Aufgaben: in Thunderbirds Zeitzone New York zeigen Karte und Details die Fälligkeit 14:00 New York als 14:00, überfällig nach New Yorker Uhr, Zonenwechsel ändert die Karte sofort", task_zone_cards, results)
 
     def task_links():
         # Aufgabenfenster: Klick auf einen Link-Anhang und auf einen Link in der Beschreibung öffnet die Adresse im

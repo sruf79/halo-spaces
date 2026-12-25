@@ -44582,6 +44582,60 @@ Neu
     check("Seitenleiste: Lichtlinie der Glasröhre deckt sich um einen stehenden Kreis mit dem ruhenden Ring (kein Punkt unten am Ring)",
           sidebar_roehre_lauf_ringende, results)
 
+    def sidebar_roehre_lauf_webseite():
+        # Glasröhre, Lauf zum fünften Bereich Webseite: Thunderbird nimmt dem alten Knopf „current“ sofort weg, halo.spaces
+        # setzte es am fünften Knopf erst einen Moment später; dazwischen war kein Knopf aktiv, der Lauf entfiel und der
+        # Kreis stand sofort am Ziel. Jetzt läuft er beim ersten Öffnen und bei schon offener Webseite, von der Webseite
+        # zurück nach Mail und zu Settings (Erweiterung als fünfter Bereich teilt den Weg, im leeren Profil keine da)
+        import http.server
+        import threading
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                self.send_response(200)
+                self.send_header("Content-Type", "text/html; charset=utf-8")
+                self.end_headers()
+                self.wfile.write(b'<!doctype html><meta charset="utf-8"><title>Halo Lauf</title><h1>Halo Lauf</h1>')
+
+            def log_message(self, *a):
+                pass
+        web = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        threading.Thread(target=web.serve_forever, daemon=True).start()
+        P = "extensions.mailcards.fifthSpace"
+        try:
+            res = m.js(roehre_ein_js + r"""
+              await groesse(1300, 800, 800); await ruhig(300);
+              const rest = 8000 - w.performance.now(); if (rest > 0) await wait(rest);
+              const L = () => w.__mcRoehreLauf?.();
+              const bild = () => new Promise(r => w.requestAnimationFrame(() => w.requestAnimationFrame(r)));
+              const fertig = async () => { w.__mcRoehreLaufHalt = undefined; await bis(() => !L(), "Lauf fertig", 3000).catch(() => {}); await ruhig(300); };
+              const o = {};
+              try {
+                Services.prefs.setStringPref("extensions.mailcards.fifthSpaceUrl", "http://127.0.0.1:%d/");
+                Services.prefs.setStringPref("%s", "web"); await ruhig(500);
+                // Mail → Webseite, erstes Öffnen
+                w.__mcRoehreLaufHalt = 0.3; d.getElementById("chatButton").click();
+                await bis(() => tm.currentTabInfo.mode.name == "contentTab" && tm.currentTabInfo.browser?.currentURI?.spec.includes("127.0.0.1"), "Webseiten-Tab", 8000);
+                await bild(); await bild(); o.erstes = !!L(); await fertig();
+                // Webseite → Mail, Webseite → Settings
+                w.__mcRoehreLaufHalt = 0.3; d.getElementById("mailButton").click(); await bild(); await bild(); o.zuMail = !!L(); await fertig();
+                // Mail → Webseite bei schon offener Webseite
+                w.__mcRoehreLaufHalt = 0.3; d.getElementById("chatButton").click(); await bild(); await bild(); o.offen = !!L(); await fertig();
+                w.__mcRoehreLaufHalt = 0.3; d.getElementById("settingsButton").click(); await bild(); await bild(); o.zuSettings = !!L(); await fertig();
+              } finally {
+                w.__mcRoehreLaufHalt = undefined;
+                for (const t of [...tm.tabInfo].slice(1)) tm.closeTab(t);
+                for (const p of ["%s", "extensions.mailcards.fifthSpaceUrl"]) Services.prefs.clearUserPref(p);
+                await toMail(); await ruhig(300);
+              }
+              return o;""" % (web.server_port, P, P))
+        finally:
+            web.shutdown()
+        ok = all(res.get(k) is True for k in ("erstes", "zuMail", "offen", "zuSettings"))
+        return ok, f"Lauf startet (erstes Öffnen, zu Mail, bei offener Webseite, zu Settings): {res}"
+    check("Seitenleiste: Lichtlinie der Glasröhre läuft auch zum fünften Bereich Webseite (erstes Öffnen und offene Webseite) und von ihm weg",
+          sidebar_roehre_lauf_webseite, results)
+
     def sidebar_roehre_haarlinie():
         # Haarlinie der Glasröhre (Board …UV9Yc, designer 24.12.2026): auf Bildschirmen mit einfacher Auflösung (unter 1,5
         # Bildpunkte je Pixel) mit halber Deckung (hell 0,18 statt 0,34, dunkel #111112 mit halber Deckung), auf Retina wie

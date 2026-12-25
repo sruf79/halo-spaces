@@ -834,6 +834,14 @@ const PstImport = {
     try {
       flagged = msg.getIntItem(0x1090) == 2; // PidTagFlagStatus: 2 = markiert
     } catch {}
+    // nur messen: Text und HTML leer, aber RTF vorhanden (Outlook-Text nur als RTF; wird noch nicht übernommen)
+    if (!s(msg.body).trim() && !s(msg.bodyHTML).trim()) {
+      try {
+        if (msg.bodyRTF) {
+          log("pst item with rtf only");
+        }
+      } catch {} // gewollt: nur Messung, ein nicht entpackbares RTF ändert nichts
+    }
     const subject = s(msg.subject);
     return {
       headers: s(msg.transportMessageHeaders), subject, date,

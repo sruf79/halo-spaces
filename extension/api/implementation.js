@@ -8726,7 +8726,9 @@ function hookTaskCards(win, restorers) {
       }
       editing.before(...cards);
     } else {
-      list.replaceChildren(...cards, newTaskRow());
+      // (in „Completed“ ohne Zeile „New Task“: eine neue Aufgabe wäre dort sofort verschwunden)
+      const listKey = Services.prefs.getCharPref("extensions.mailcards.taskList", "all");
+      list.replaceChildren(...cards, ...(listKey == "completed" ? [] : [newTaskRow()]));
     }
     list.toggleAttribute("data-focused", doc.activeElement == tree);
     // Wechsel von gescrollten Karten zu Kanban (und zurück): die Liste steht
@@ -8939,7 +8941,7 @@ function hookTaskCards(win, restorers) {
         task.calendar = calendar;
         // (derselbe Titel noch einmal: dieselbe Kennung, siehe Schnellfenster)
         task.id = row.__mcRetry?.title == title ? row.__mcRetry.id : cal.getUUID();
-        // in „Today“ bzw. „Scheduled“ fällig heute – sonst verschwände sie gleich aus der Ansicht
+        // in „Today“ bzw. „Scheduled“ fällig heute, in „In Progress“ in Arbeit – sonst verschwände sie gleich aus der Ansicht
         const key = Services.prefs.getCharPref("extensions.mailcards.taskList", "all");
         if (key == "today" || key == "scheduled") {
           const due = cal.dtz.now();
@@ -8949,6 +8951,8 @@ function hookTaskCards(win, restorers) {
           task.priority = 1;
         } else if (key == "archived") {
           task.setProperty(TASK_ARCHIVED_PROP, "1");
+        } else if (key == "progress") {
+          setTaskStage(task, 1); // „in Arbeit“ mit 50 % (Thunderbirds Filter braucht den Prozentwert)
         }
         win.doTransaction("add", task, calendar, null, null).catch(e => {
           log("new task error", String(e).slice(0, 160));

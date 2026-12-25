@@ -44582,7 +44582,7 @@ Neu
 
     def sidebar_roehre_haarlinie():
         # Haarlinie der Glasröhre (Board …UV9Yc, designer 24.12.2026): auf Bildschirmen mit einfacher Auflösung (unter 1,5
-        # Bildpunkte je Pixel) mit halber Deckung (hell 0,18 statt 0,34, dunkel #111112 mit halber Deckung), auf Retina wie
+        # Bildpunkte je Pixel) mit halber Deckung (hell 0,08 statt 0,15, seit T6 Board …U9lHY; dunkel #111112 mit halber Deckung), auf Retina wie
         # gezeichnet. Die Auflösung wird über layout.css.devPixelsPerPx gestellt
         res = m.js(roehre_ein_js + r"""
           const P = "layout.css.devPixelsPerPx", alt = Services.prefs.prefHasUserValue(P) ? Services.prefs.getStringPref(P) : null, o = {};
@@ -44593,11 +44593,40 @@ Neu
           } finally { if (alt == null) Services.prefs.clearUserPref(P); else Services.prefs.setStringPref(P, alt); await ruhig(800); }
           return o;""")
         dark = (res.get("1.0") or {}).get("dark")
-        soll = {"1.0": "rgba(17, 17, 18, 0.5)" if dark else "rgba(38, 38, 44, 0.18)", "2.0": "rgb(17, 17, 18)" if dark else "rgba(38, 38, 44, 0.34)"}
+        soll = {"1.0": "rgba(17, 17, 18, 0.5)" if dark else "rgba(52, 56, 70, 0.08)", "2.0": "rgb(17, 17, 18)" if dark else "rgba(52, 56, 70, 0.15)"}
         ok = all((res.get(k) or {}).get("rand") == v for k, v in soll.items())
         return ok, f"soll {soll}, ist {res}"
     check("Seitenleiste: Haarlinie der Glasröhre auf Bildschirmen mit einfacher Auflösung mit halber Deckung, auf Retina wie gezeichnet",
           sidebar_roehre_haarlinie, results)
+
+    def sidebar_roehre_glas_hell():
+        # Glasröhre hell gewölbt (T6, Board …U9lHY, designer 25.12.2026): Glas waagrecht in elf Stufen von #C6C8CF (Rand) bis
+        # #EEEFF2 (Mitte), Haarlinie rgba(52,56,70,.15) mit Maske oben 80 % / unten 90 % und nach 40 px voll, Schatten außen,
+        # keine Lichtkante innen; dunkel unverändert: flaches Glas, Haarlinie #111112 mit Maske 40 % / 54 px, kein Schatten,
+        # Lichtkante innen vorhanden (schwebend ändert nur die Lage, dieselben Regeln)
+        res = m.js(roehre_ein_js + r"""
+          const lies = () => { const box = d.querySelector("#spacesToolbar > .mc-roehre"), cs = getComputedStyle(box), v = n => cs.getPropertyValue(n).trim();
+            const vor = getComputedStyle(box, "::before"), nach = getComputedStyle(box, "::after");
+            return { glas: v("--mt-r-glas"), oben: v("--mt-r-oben"), unten: v("--mt-r-unten"), schatten: cs.boxShadow, rand: v("--mt-r-rand"),
+              maske: nach.maskImage, kante: vor.display, kanteSchatten: vor.boxShadow,
+              dark: w.matchMedia("(prefers-color-scheme: dark)").matches }; };
+          return { ein: lies() };""")
+        e = res.get("ein") or {}
+        norm = lambda t: re.sub(r"\s+", "", (t or "").lower())
+        if e.get("dark"):
+            ok = (e.get("schatten") == "none" and e.get("kante") != "none" and "255,255,255" in norm(e.get("kanteSchatten"))
+                  and norm(e.get("rand")) in ("#111112", "rgb(17,17,18)") and "0.4" in norm(e.get("maske")) and "54px" in norm(e.get("maske"))
+                  and norm(e.get("glas")).startswith("linear-gradient(toright,#272729"))
+        else:
+            stufen = ["#c6c8cf0%", "#d1d3d95%", "#dbdde212%", "#e4e6ea23%", "#ebecf036%", "#eeeff250%", "#ebecf064%", "#e4e6ea77%", "#dbdde288%", "#d1d3d995%", "#c6c8cf100%"]
+            ok = (all(sp in norm(e.get("glas")) for sp in stufen) and e.get("oben") == "0.7" and e.get("unten") == "0.24"
+                  and norm(e.get("rand")) == "rgba(52,56,70,0.15)"
+                  and "0.8" in norm(e.get("maske")) and "0.9" in norm(e.get("maske")) and "40px" in norm(e.get("maske"))
+                  and "rgba(30,34,48,0.07)0px1px1.5px" in norm(e.get("schatten")) and "rgba(30,34,48,0.07)0px5px12px" in norm(e.get("schatten"))
+                  and e.get("kante") == "none")
+        return ok, f"{res}"
+    check("Seitenleiste: Glasröhre hell gewölbt (elf Stufen #C6C8CF bis #EEEFF2, Haarlinie 15 %, Schatten, keine Lichtkante innen), dunkel unverändert "
+          "(flach, kein Schatten, Lichtkante vorhanden)", sidebar_roehre_glas_hell, results)
 
     def sidebar_drag_button():
         # Seitenleiste durch Ziehen der Trennlinie nach links eingeklappt: der Seitenleisten-Knopf steht wie nach dem

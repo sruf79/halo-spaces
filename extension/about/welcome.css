@@ -284,7 +284,8 @@ h2 {
   background: #e9e9eb;
 }
 
-/* Röhre liegend (Seite 3): sechs Plätze zu 48 px, mittig; Licht von oben */
+/* Röhre liegend (Seite 3): sechs Plätze zu 48 px, mittig; Licht von oben; hell wie die echte Röhre (T6, Board …U9lHY):
+   Glas quer zur Röhre gewölbt (oben und unten dunkler, in der Mitte am hellsten), Schatten außen, keine Lichtkante innen */
 .rq {
   position: absolute;
   left: 50%;
@@ -294,14 +295,15 @@ h2 {
   margin: -24px 0 0 -144px;
   border-radius: 24px;
   overflow: hidden;
-  background: linear-gradient(to bottom, rgba(255, 255, 255, 0.8), rgba(255, 255, 255, 0.46) 9px, rgba(255, 255, 255, 0.12) 19px, rgba(255, 255, 255, 0) 26px, rgba(255, 255, 255, 0) 38px, rgba(255, 255, 255, 0.28)), linear-gradient(to bottom, #f1f1f4, #f6f6f8 45%, #efeff2);
+  background: linear-gradient(to bottom, rgba(255, 255, 255, 0.7), rgba(255, 255, 255, 0.4) 9px, rgba(255, 255, 255, 0.105) 19px, rgba(255, 255, 255, 0) 26px, rgba(255, 255, 255, 0) 38px, rgba(255, 255, 255, 0.24)), linear-gradient(to bottom, #C6C8CF 0%, #D1D3D9 5%, #DBDDE2 12%, #E4E6EA 23%, #EBECF0 36%, #EEEFF2 50%, #EBECF0 64%, #E4E6EA 77%, #DBDDE2 88%, #D1D3D9 95%, #C6C8CF 100%);
+  box-shadow: 0 1px 1.5px rgba(30, 34, 48, 0.07), 0 5px 12px rgba(30, 34, 48, 0.07);
 }
 
 .rq-rand,
 .rs4 {
   position: absolute;
   pointer-events: none;
-  border: 0.5px solid rgba(38, 38, 44, 0.34);
+  border: 0.5px solid rgba(52, 56, 70, 0.15);
 }
 
 .rq-rand {
@@ -313,8 +315,9 @@ h2 {
   border-radius: 24.5px;
 }
 
-/* Lichtkante unter dem Schein, damit sie ihn nicht durchschneidet */
+/* Lichtkante unter dem Schein, damit sie ihn nicht durchschneidet (nur dunkel; hell gäbe sie mit der Haarlinie eine Doppellinie) */
 .rq::before {
+  display: none;
   content: "";
   position: absolute;
   inset: 0;
@@ -438,10 +441,12 @@ h2 {
 
 .rt {
   overflow: hidden;
-  background: linear-gradient(to bottom, rgba(255, 255, 255, 0.8) 0px, rgba(255, 255, 255, 0.68) 8px, rgba(255, 255, 255, 0.456) 18px, rgba(255, 255, 255, 0.216) 30px, rgba(255, 255, 255, 0.072) 42px, rgba(255, 255, 255, 0) 54px), linear-gradient(to right, #efeff2, #f5f5f7 28%, #f7f7f9 50%, #f5f5f7 72%, #efeff2);
+  background: linear-gradient(to bottom, rgba(255, 255, 255, 0.7) 0px, rgba(255, 255, 255, 0.595) 8px, rgba(255, 255, 255, 0.399) 18px, rgba(255, 255, 255, 0.189) 30px, rgba(255, 255, 255, 0.063) 42px, rgba(255, 255, 255, 0) 54px), linear-gradient(to right, #C6C8CF 0%, #D1D3D9 5%, #DBDDE2 12%, #E4E6EA 23%, #EBECF0 36%, #EEEFF2 50%, #EBECF0 64%, #E4E6EA 77%, #DBDDE2 88%, #D1D3D9 95%, #C6C8CF 100%);
+  box-shadow: 0 1px 1.5px rgba(30, 34, 48, 0.07), 0 5px 12px rgba(30, 34, 48, 0.07);
 }
 
 .rt-kante {
+  display: none;
   box-shadow: inset 0 1.25px 0 #fff;
   mask-image: linear-gradient(to bottom, #000, transparent 26px);
 }
@@ -452,7 +457,7 @@ h2 {
   width: 49px;
   height: 301px;
   border-radius: 24.5px;
-  mask-image: linear-gradient(to bottom, rgba(0, 0, 0, 0.4), #000 54px);
+  mask-image: linear-gradient(to bottom, rgba(0, 0, 0, 0.8), #000 40px);
 }
 
 .k4 .ls {
@@ -518,7 +523,16 @@ h2 {
     border-color: #0c0c0d;
   }
 
+  .rs4 {
+    mask-image: linear-gradient(to bottom, rgba(0, 0, 0, 0.4), #000 54px);
+  }
+
+  .rq {
+    box-shadow: none;
+  }
+
   .rq::before {
+    display: block;
     box-shadow: inset 0 0.75px 0 rgba(255, 255, 255, 0.34), inset 0 -0.75px 0 rgba(255, 255, 255, 0.16);
   }
 
@@ -563,7 +577,12 @@ h2 {
     background: linear-gradient(to bottom, rgba(255, 255, 255, 0.105) 0px, rgba(255, 255, 255, 0.089) 8px, rgba(255, 255, 255, 0.06) 18px, rgba(255, 255, 255, 0.028) 30px, rgba(255, 255, 255, 0.009) 42px, rgba(255, 255, 255, 0) 54px), linear-gradient(to right, #272729, #2d2d2f 28%, #303032 50%, #2d2d2f 72%, #272729);
   }
 
+  .rt {
+    box-shadow: none;
+  }
+
   .rt-kante {
+    display: block;
     box-shadow: inset 0 0.75px 0 rgba(255, 255, 255, 0.46);
   }
 

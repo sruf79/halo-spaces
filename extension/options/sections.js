@@ -55,6 +55,7 @@ var SECTIONS = t => [
       info: t("Asks open-meteo.com about every 30 minutes. Off: no symbol next to the title, no outside requests.") + " " + t("Weather data: Open-Meteo.com, CC BY 4.0") },
     { key: "weatherPlace", type: "place", showIf: ["weather", true], label: t("Place"),
       info: t("The system asks for permission once."), placeholder: t("City") },
+    { key: "timezoneSupport", label: t("Time zone support"), hint: t("Choose a time zone for each event.") },
   ]],
   // fünfter Platz der Bereichsleiste (Chat, Bereich einer Erweiterung, Webseite, nichts) in der Reihenfolge der
   // Spaces nach Kalender (Aufgaben und Adressbuch haben keine Einstellung; Maintainer 17.11.2026: „der punkt "Chat -

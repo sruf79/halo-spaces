@@ -21102,6 +21102,7 @@ const SETTINGS = {
   discardTo: [DISCARD_PREF, "string", "archive"],
   weather: [WEATHER_PREF, "bool", false],
   weatherPlace: [WEATHER_PLACE_PREF, "string", ""],
+  timezoneSupport: [TIMEZONE_PREF, "bool", false],
   fifthSpace: [FIFTH_PREF, "string", "chat"],
   fifthSpaceAddon: [FIFTH_ADDON_PREF, "string", ""],
   fifthSpaceUrl: [FIFTH_URL_PREF, "string", ""],
@@ -21174,6 +21175,7 @@ this.mailCards = class extends ExtensionCommon.ExtensionAPI {
               if (Services.prefs.prefIsLocked(spec[0])) out.locked[key] = true;
             } catch {}
           }
+          out.timezoneSupport = timezoneSupport(); // (ohne eigene Wahl gilt Thunderbirds Häkchen)
           out.spacesOrderCustom = SpacesOrder.isCustom();
           out.thanksDue = Thanks.due();
           // fünfter Bereich: Bereiche fremder Erweiterungen zur Auswahl
@@ -21228,8 +21230,9 @@ this.mailCards = class extends ExtensionCommon.ExtensionAPI {
             value = url;
           }
           // Kontaktfotos immer ausdrücklich speichern: ohne Wert gälten sie als
-          // an, sobald es mail-cards-photos/index.json gibt (MacPhotos.enabled)
-          if ((value === null || value === def) && key != "macContactPhotos") {
+          // an, sobald es mail-cards-photos/index.json gibt (MacPhotos.enabled); ebenso die Zeitzone,
+          // sonst schaltete Thunderbirds altes Häkchen „Show Time Zones“ sie wieder ein (timezoneSupport)
+          if ((value === null || value === def) && key != "macContactPhotos" && key != "timezoneSupport") {
             Services.prefs.clearUserPref(pref); // Standard: nichts im Profil speichern
           } else if (type == "bool") {
             Services.prefs.setBoolPref(pref, !!value);

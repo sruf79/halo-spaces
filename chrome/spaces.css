@@ -14863,6 +14863,12 @@ notification-message toolbarbutton.notification-button > .toolbarbutton-menubutt
   display: none !important;
 }
 
+/* Zeitzone: nur mit „Time zone support“ (Einstellungen › Calendar), nie bei ganztägigen Terminen */
+#mcQuickPanel .mc-qc:not([data-tz]) .mc-tz,
+#mcQuickPanel .mc-qc[data-allday] .mc-tz {
+  display: none !important;
+}
+
 #mcQuickPanel .mc-qc:not([data-due]) .mc-td :is(input[type="date"], input[type="time"], .mc-date-edit, .mc-time-edit) {
   visibility: hidden !important;
 }
@@ -14885,11 +14891,11 @@ notification-message toolbarbutton.notification-button > .toolbarbutton-menubutt
 }
 
 /* Pfeil der Kalenderauswahl wie in Apple Kalender */
-#mcQuickPanel .mc-qc-calcard {
+#mcQuickPanel :is(.mc-qc-calcard, .mc-qc-catcard) {
   position: relative !important;
 }
 
-#mcQuickPanel .mc-qc-calcard::after {
+#mcQuickPanel :is(.mc-qc-calcard, .mc-qc-catcard)::after {
   content: "" !important;
   position: absolute !important;
   inset-inline-end: 14px !important;
@@ -14911,7 +14917,7 @@ notification-message toolbarbutton.notification-button > .toolbarbutton-menubutt
   color: var(--mt-text-tertiary) !important;
 }
 
-#mcQuickPanel .mc-qc-calcard {
+#mcQuickPanel :is(.mc-qc-calcard, .mc-qc-catcard) {
   display: flex !important;
   align-items: center !important;
   gap: 8px !important;
@@ -14939,6 +14945,38 @@ notification-message toolbarbutton.notification-button > .toolbarbutton-menubutt
   color: var(--mt-text) !important;
   font: inherit !important;
   outline: none !important;
+}
+
+/* Kategorien: Karte wie die Kalenderwahl, nur aufgeklappt und nur, wenn der Kalender Kategorien kann */
+#mcQuickPanel .mc-qc:not([data-expanded]) .mc-qc-catcard,
+#mcQuickPanel .mc-qc[data-nocat] .mc-qc-catcard {
+  display: none !important;
+}
+
+#mcQuickPanel .mc-qc-catsel {
+  appearance: none !important;
+  flex: 1 !important;
+  min-width: 0 !important;
+  height: 38px !important;
+  margin: 0 !important;
+  padding-inline: 0 24px !important;
+  border: none !important;
+  background: transparent !important;
+  color: var(--mt-text) !important;
+  font: inherit !important;
+  text-align: start !important;
+  outline: none !important;
+}
+
+#mcQuickPanel .mc-qc-cattext {
+  display: block !important;
+  overflow: hidden !important;
+  text-overflow: ellipsis !important;
+  white-space: nowrap !important;
+}
+
+#mcQuickPanel .mc-qc-catsel[data-empty] {
+  color: var(--mt-text-tertiary) !important;
 }
 
 /* Kalendermenü: Farbpunkt vor dem Namen, gewählter Kalender fett */

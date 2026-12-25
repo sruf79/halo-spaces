@@ -6,7 +6,7 @@ import { lade } from "./lader.mjs";
 
 const { quickFieldState, quickTitle, parseNatural, wallDate } = lade();
 const TEXT = ["title", "location", "notes", "startDate", "startTime", "endDate", "endTime", "dueDate", "dueTime",
-  "repeat", "alert", "showAs", "privacy", "calendar"];
+  "repeat", "alert", "showAs", "privacy", "priority", "category", "timezone", "calendar"];
 const felder = () => Object.fromEntries([...TEXT.map(k => [k, { type: "text", value: "" }]),
   ["allDay", { type: "checkbox", checked: false }], ["hasDue", { type: "checkbox", checked: false }]]);
 
@@ -23,6 +23,62 @@ test("Schnellfenster: jedes Feld zählt als Eingabe", () => {
     f[k].checked = true;
     assert.notEqual(quickFieldState(f), start, k);
   }
+});
+
+// Zeile „Time Zone“ (N19): eigene Einstellung vor Thunderbirds gemerktem Häkchen „Show Time Zones“
+test("Schnellfenster: „Time zone support“ – eigene Einstellung vor Thunderbirds Häkchen", () => {
+  const PREF = "extensions.mailcards.timezoneSupport";
+  // speicher: null = nie angefasst, "" = Häkchen gesetzt (Attribut ohne Wert), "-moz-missing\n" = wieder entfernt
+  const mit = (prefs, speicher) => {
+    const x = lade({ prefs });
+    x.context.Services.xulStore.hasValue = () => speicher !== null;
+    x.context.Services.xulStore.getValue = () => speicher || "";
+    return x.timezoneSupport();
+  };
+  assert.equal(mit({}, null), false);
+  assert.equal(mit({}, ""), true);
+  assert.equal(mit({}, "true"), true);
+  assert.equal(mit({}, "-moz-missing\n"), false);
+  assert.equal(mit({ [PREF]: true }, null), true);
+  assert.equal(mit({ [PREF]: false }, ""), false);
+});
+
+// Zeile „Priority“ im Reiter Task (N17)
+test("Schnellfenster: übernommene Priorität steht als None, High, Medium oder Low im Feld", () => {
+  const { quickPriority } = lade();
+  assert.deepEqual([0, undefined, null, 1, 4, 5, 6, 9, 12].map(quickPriority), ["0", "0", "0", "1", "1", "5", "9", "9", "0"]);
+});
+
+test("Schnellfenster: Unterzeile der Aufgabe nennt die Priorität nur, wenn eine gewählt ist", () => {
+  const { quickTaskLine } = lade();
+  assert.equal(quickTaskLine("", "0"), "Add Due Date or Alert");
+  assert.equal(quickTaskLine("", "1"), "High priority");
+  assert.equal(quickTaskLine("Alert: At time", "9"), "Alert: At time · Low priority");
+  assert.equal(lade({ locale: "de-DE" }).quickTaskLine("", "5"), "Mittlere Priorität");
+});
+
+// fremde Zone (N19, Zeitumstellung): Uhrzeit wörtlich aus dem Feld
+test("Schnellfenster: fremde Zone – Uhrzeit wörtlich aus dem Feld, sonst unverändert", () => {
+  const { quickWallTime } = lade();
+  assert.deepEqual(quickWallTime({ hour: 3, minute: 30 }, "02:30", true), { hour: 2, minute: 30 });
+  assert.deepEqual(quickWallTime({ hour: 3, minute: 30 }, "02:30", false), { hour: 3, minute: 30 });
+  assert.deepEqual(quickWallTime({ hour: 3, minute: 30 }, "", true), { hour: 3, minute: 30 });
+});
+
+// Karte „Category“ (N18)
+test("Schnellfenster: Kategorien – Grenze des Kalenders und Klick im Menü", () => {
+  const { quickCatLimit, quickCatPick } = lade();
+  assert.equal(quickCatLimit(null), Infinity);
+  assert.equal(quickCatLimit(undefined), Infinity);
+  assert.equal(quickCatLimit(0), 0);
+  assert.equal(quickCatLimit("1"), 1);
+  assert.equal(quickCatLimit(-3), 0);
+  assert.deepEqual([...quickCatPick(["A"], "B", Infinity)], ["A", "B"]);
+  assert.deepEqual([...quickCatPick(["A", "B"], "A", Infinity)], ["B"]);
+  assert.deepEqual([...quickCatPick(["A"], "B", 1)], ["B"]);
+  assert.deepEqual([...quickCatPick(["A"], "A", 1)], []);
+  assert.deepEqual([...quickCatPick(["A", "B"], "", 1)], []);
+  assert.equal(quickCatPick(["A", "B"], "C", 2), null);
 });
 
 test("Schnellfenster: nur Leerzeichen ist keine Eingabe", () => {

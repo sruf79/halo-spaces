@@ -30,7 +30,7 @@ function quickBounds(w, os) {
 // neues Feld im Schnellfenster gehört hierher, sonst ginge seine Eingabe
 // verloren (tests/logik/schnellfenster.test.mjs)
 const QUICK_FIELDS = ["title", "location", "notes", "allDay", "startDate", "startTime", "endDate", "endTime",
-  "hasDue", "dueDate", "dueTime", "repeat", "alert", "showAs", "privacy", "calendar"];
+  "hasDue", "dueDate", "dueTime", "repeat", "alert", "showAs", "privacy", "priority", "category", "timezone", "calendar"];
 function quickFieldState(f) {
   return JSON.stringify(QUICK_FIELDS
     .map(k => (f[k].type == "checkbox" ? f[k].checked : String(f[k].value).trim())));
@@ -62,6 +62,65 @@ function quickTitle(text, last, parse) {
 // Zeitpunkt, der zeigte bei abweichender Zone eine andere Uhrzeit
 function wallDate(dt) {
   return new Date(dt.year, dt.month, dt.day, dt.hour || 0, dt.minute || 0, dt.second || 0);
+}
+
+// Schnellfenster, zweite Zeile der Aufgabe: Erinnerung und gewählte Priorität, sonst der Platzhalter (N17)
+function quickTaskLine(alertText, priority) {
+  const set = [alertText, { 1: tr("High priority"), 5: tr("Medium priority"), 9: tr("Low priority") }[priority]].filter(Boolean);
+  return set.length ? set.join(" · ") : tr("Add Due Date or Alert");
+}
+
+// übernommene Priorität (Thunderbird: 1–4 hoch, 5 mittel, 6–9 niedrig) als Wert des Feldes „Priority“
+function quickPriority(prio) {
+  const p = +prio || 0;
+  return p < 1 || p > 9 ? "0" : p < 5 ? "1" : p == 5 ? "5" : "9";
+}
+
+// (N19) fremde Zone: Stunde und Minute wörtlich aus dem Zeitfeld – der Weg über das Date des Rechners
+// verschiebt Uhrzeiten, die es dort wegen der Zeitumstellung nicht gibt
+function quickWallTime(dt, value, use) {
+  const m = use && /^(\d\d):(\d\d)$/.exec(value || "");
+  if (m) {
+    dt.hour = +m[1];
+    dt.minute = +m[2];
+  }
+  return dt;
+}
+
+// Kategorien im Schnellfenster: wie viele der Kalender kann (ohne Angabe beliebig viele, 0 = keine)
+function quickCatLimit(max) {
+  return max === null || max === undefined ? Infinity : Math.max(0, +max || 0);
+}
+
+// Klick im Kategorien-Menü (value "" = „None“): neue Liste; null, wenn der Kalender nicht mehr kann
+function quickCatPick(now, value, max) {
+  if (!value) {
+    return [];
+  }
+  if (max == 1) {
+    return now.includes(value) ? [] : [value];
+  }
+  if (now.includes(value)) {
+    return now.filter(x => x != value);
+  }
+  return now.length < max ? [...now, value] : null;
+}
+
+// Zeile „Time Zone“ im Schnellfenster (Einstellungen › Calendar „Time zone support“). Ohne eigene Wahl
+// gilt Thunderbirds gemerktes Häkchen „Show Time Zones“ aus dem großen Termin-Fenster, sonst aus
+const TIMEZONE_PREF = "extensions.mailcards.timezoneSupport";
+function timezoneSupport() {
+  if (Services.prefs.prefHasUserValue(TIMEZONE_PREF)) {
+    return Services.prefs.getBoolPref(TIMEZONE_PREF, false);
+  }
+  try {
+    // Thunderbird setzt das Häkchen als Attribut ohne Wert: gemerkt ist dann "", nach dem Entfernen
+    // "-moz-missing\n"; nie angefasst = kein Eintrag
+    const url = "chrome://calendar/content/calendar-event-dialog.xhtml";
+    return Services.xulStore.hasValue(url, "cmd_timezone", "checked") && Services.xulStore.getValue(url, "cmd_timezone", "checked") != "-moz-missing\n";
+  } catch {
+    return false; // gewollt: Speicher nicht lesbar, es gilt „aus“
+  }
 }
 
 // Today-Pane: welcher Termin von heute soll sichtbar sein (UOovA, designer 23.12.2026)? Der laufende, sonst der
@@ -209,8 +268,8 @@ class EnhancerKalender {
     // wie die Zeitfelder (timeSegEdit) nach dem Uhrzeitformat des Systems,
     // sonst zu „02:00 PM“ und aufgeklappt „14:00“
     const fmtTime = new Services.intl.DateTimeFormat(undefined, { timeStyle: "short" });
-    const toCal = (js, dateOnly) => {
-      const dt = cal.dtz.jsDateToDateTime(js, cal.dtz.defaultTimezone);
+    const toCal = (js, dateOnly, zone = cal.dtz.defaultTimezone) => {
+      const dt = cal.dtz.jsDateToDateTime(js, zone);
       if (dateOnly) {
         dt.isDate = true;
       }
@@ -253,16 +312,22 @@ class EnhancerKalender {
       f.showAs = el("select", {}, ...options([["OPAQUE", tr("Busy")], ["TRANSPARENT", tr("Free")]]));
       // Sichtbarkeit aus Thunderbirds großem Fenster (CLASS), aufgeklappt unter „Show As“
       f.privacy = el("select", {}, ...options([["PUBLIC", tr("Public")], ["PRIVATE", tr("Private")], ["CONFIDENTIAL", tr("Confidential")]]));
+      // Priorität aus Thunderbirds großem Fenster (PRIORITY 0/9/5/1), nur bei Aufgaben
+      f.priority = el("select", {}, ...options([["0", tr("None|priority")], ["9", tr("Low")], ["5", tr("Medium")], ["1", tr("High")]]));
+      // Zeitzone (N19): Liste füllt fillZones beim Öffnen
+      f.timezone = el("select", {});
       const row = (label, cls, ...ctrls) => el("div", { class: `mc-qc-row ${cls || ""}` }, el("label", {}, label), el("div", { class: "mc-qc-ctrl" }, ...ctrls));
       f.details = el("div", { class: "mc-qc-details" },
         row(tr("All Day"), "mc-ev", f.allDay),
         row(tr("Starts"), "mc-ev", f.startDate, f.startTime),
         row(tr("Ends"), "mc-ev", f.endDate, f.endTime),
+        row(tr("Time Zone"), "mc-ev mc-tz", f.timezone),
         row(tr("Due"), "mc-td", f.hasDue, f.dueDate, f.dueTime),
         row(tr("Repeat"), "mc-ev", f.repeat),
         row(tr("Alert"), "", f.alert),
         row(tr("Show As"), "mc-ev", f.showAs),
         row(tr("Privacy"), "", f.privacy),
+        row(tr("Priority"), "mc-td", f.priority),
       );
       f.time = el("div", { class: "mc-qc-time mc-qc-card" }, f.summary, f.details);
       f.main = el("div", { class: "mc-qc-main" }, el("div", { class: "mc-qc-card mc-qc-titlecard" }, f.title), f.time);
@@ -270,12 +335,19 @@ class EnhancerKalender {
       f.invitees = el("button", { type: "button", class: "mc-qc-card mc-qc-field mc-qc-placeholder mc-ev-only" }, tr("Add Invitees…"));
       f.calendar = el("select", { class: "mc-qc-calsel" });
       f.calCard = el("div", { class: "mc-qc-card mc-qc-field mc-qc-calcard" }, f.calendar);
+      // Kategorien: Karte unter der Kalenderwahl, nur aufgeklappt. Der Wert liegt als Text in einem versteckten
+      // Feld (Form wie Thunderbirds Einstellung, Komma im Namen als „\,“): so zählt er über QUICK_FIELDS als
+      // Eingabe und kommt nach einer Ablehnung zurück
+      f.category = el("input", { type: "hidden" });
+      f.catText = el("span", { class: "mc-qc-cattext" });
+      f.catBtn = el("button", { type: "button", class: "mc-qc-catsel", "aria-haspopup": "menu" }, f.catText);
+      f.catCard = el("div", { class: "mc-qc-card mc-qc-field mc-qc-catcard" }, f.catBtn, f.category);
       f.notes = el("textarea", { class: "mc-qc-card mc-qc-field", rows: "2", placeholder: tr("Add Notes or URL") });
       // unten links nur „Delete“ als grauer Textknopf, kein Hauptknopf (G15)
       f.del = el("button", { type: "button", class: "mc-qc-btn mc-qc-delete" }, tr("Delete"));
       const root = el("div", { class: "mc-qc" },
         el("div", { class: "mc-qc-seg" }, f.segEvent, f.segTask),
-        f.main, f.location, f.invitees, f.calCard, f.notes,
+        f.main, f.location, f.invitees, f.calCard, f.catCard, f.notes,
         el("div", { class: "mc-qc-footer" }, f.del),
       );
       panel.append(root);
@@ -319,8 +391,20 @@ class EnhancerKalender {
         }
         updateColor();
         updatePrivacy();
+        updateCategory();
       };
       const selectedCalendar = () => cal.manager.getCalendarById(f.calendar.value);
+      // Zeitzone: eigene Zone, zuletzt benutzte, „Other…“ (Thunderbirds Auswahl). Die Felder Starts/Ends
+      // gelten in der gewählten Zone; ohne „Time zone support“ und bei ganztägigen Terminen in der eigenen
+      const zones = new Map();
+      const addZone = z => {
+        if (z && !zones.has(z.tzid)) {
+          zones.set(z.tzid, z);
+          f.timezone.insertBefore(el("option", { value: z.tzid }, z.displayName), f.timezone.querySelector("hr"));
+        }
+        return z;
+      };
+      const eventZone = () => (root.hasAttribute("data-tz") && !f.allDay.checked && zones.get(f.timezone.value)) || cal.dtz.defaultTimezone;
       // Sichtbarkeit nur, soweit der Kalender sie kann (wie Thunderbirds Fenster)
       const updatePrivacy = () => {
         const c = selectedCalendar();
@@ -333,6 +417,23 @@ class EnhancerKalender {
           f.privacy.value = "PUBLIC";
         }
         f.privacy.disabled = !supported;
+        f.priority.disabled = c?.getProperty("capabilities.priority.supported") === false;
+        if (f.priority.disabled) {
+          f.priority.value = "0";
+        }
+      };
+      // Kategorien nur, soweit der Kalender sie kann (wie Thunderbirds Fenster: ohne Angabe beliebig viele,
+      // 0 = keine, dann fehlt die Karte)
+      const catMax = () => {
+        return quickCatLimit(selectedCalendar()?.getProperty("capabilities.categories.maxCount"));
+      };
+      const catList = () => cal.category.stringToArray(f.category.value).slice(0, catMax());
+      const updateCategory = () => {
+        const list = catList();
+        f.category.value = cal.category.arrayToString(list);
+        root.toggleAttribute("data-nocat", catMax() == 0);
+        f.catText.textContent = list.length ? list.join(", ") : tr("Add Category");
+        f.catBtn.toggleAttribute("data-empty", !list.length);
       };
       const updateColor = () => {
         root.style.setProperty("--mc-qc-color", color(selectedCalendar()));
@@ -347,7 +448,7 @@ class EnhancerKalender {
           }
           const due = f.hasDue.checked ? parse(f.dueDate.value, f.dueTime.value) : null;
           f.line1.textContent = due ? `${tr("Due")} ${fmtDate.format(due)}${f.dueTime.value ? ` ${fmtTime.format(due)}` : ""}` : tr("No Due Date");
-          f.line2.textContent = f.alert.value ? chosen(f.alert) : tr("Add Due Date or Alert");
+          f.line2.textContent = quickTaskLine(f.alert.value ? chosen(f.alert) : "", f.priority.disabled ? "0" : f.priority.value);
           return;
         }
         const s = parse(f.startDate.value, f.startTime.value);
@@ -369,6 +470,9 @@ class EnhancerKalender {
         }
         if (f.privacy.value != "PUBLIC") {
           set.push(chosen(f.privacy));
+        }
+        if (eventZone().tzid != cal.dtz.defaultTimezone.tzid) {
+          set.push(eventZone().displayName);
         }
         f.line2.textContent = set.length ? set.join(" · ") : tr("Add Alert, Repeat or Show As");
       };
@@ -400,7 +504,7 @@ class EnhancerKalender {
         exact: [f.startDate.__mcExact, f.endDate.__mcExact],
         custom: [f.repeat, f.alert].map(x => customOption(x).textContent),
         state: Object.fromEntries(["__mcRecurrence", "__mcAlertSpec", "__mcParsed", "__mcManualTime", "__mcDefaults", "__mcKeep"].map(k => [k, panel[k]])),
-        attributes: ["data-expanded", "data-allday", "data-due"].filter(a => root.hasAttribute(a)),
+        attributes: ["data-expanded", "data-allday", "data-due", "data-tz"].filter(a => root.hasAttribute(a)),
         opened: panel.__mcOpened,
         uid: panel.__mcUid || cal.getUUID(),
       });
@@ -413,9 +517,15 @@ class EnhancerKalender {
           updateColor();
           updatePrivacy();
         }
+        // (Zone aus „Other…“ steht nach dem Neuöffnen nicht mehr in der Liste)
+        if (values.timezone && values.timezone != "OTHER") {
+          addZone(cal.timezoneService.getTimezone(values.timezone));
+        }
         for (const k of QUICK_FIELDS.filter(x => x in values && x != "calendar")) {
           f[k][f[k].type == "checkbox" ? "checked" : "value"] = values[k];
         }
+        lastChoice.set(f.timezone, f.timezone.value);
+        updateCategory();
         if (from.state) {
           Object.assign(panel, from.state);
           [f.startDate.__mcExact, f.endDate.__mcExact] = from.exact;
@@ -432,6 +542,8 @@ class EnhancerKalender {
           // (keine Zeiterkennung mehr in diesem Fenster: sie nähme beim Weitertippen die übernommene Fälligkeit wieder weg)
           panel.__mcManualTime = true;
           panel.__mcKeep = from.keep || null;
+          // übernommene Priorität (Thunderbird: 1–4 hoch, 5 mittel, 6–9 niedrig) steht im Feld und lässt sich ändern
+          f.priority.value = quickPriority(from.keep?.priority);
           if (from.keep?.due) {
             f.hasDue.checked = true;
             root.toggleAttribute("data-due", true);
@@ -494,6 +606,43 @@ class EnhancerKalender {
           updateSummary();
         });
       }
+      const fillZones = () => {
+        zones.clear();
+        f.timezone.replaceChildren(el("hr"), el("option", { value: "OTHER" }, tr("Other…")));
+        addZone(cal.dtz.defaultTimezone);
+        cal.dtz.getRecentTimezones(true).forEach(addZone);
+        f.timezone.value = cal.dtz.defaultTimezone.tzid;
+        lastChoice.set(f.timezone, f.timezone.value);
+      };
+      panel.__mcFillZones = fillZones;
+      f.timezone.addEventListener("change", () => {
+        if (f.timezone.value == "OTHER") {
+          // (erst zurück auf die vorige Wahl: der Entwurf und Thunderbirds Fenster gehen von ihr aus)
+          f.timezone.value = lastChoice.get(f.timezone);
+          const { item, calendar } = buildItem({ plain: true });
+          let picked = null;
+          if (calendar) {
+            modal("chrome://calendar/content/calendar-event-dialog-timezone.xhtml", {
+              time: item.startDate, calendar, onOk: dt => (picked = dt.timezone),
+            });
+          }
+          if (picked) {
+            cal.dtz.saveRecentTimezone(picked.tzid);
+            f.timezone.value = addZone(picked).tzid;
+          }
+        }
+        // (H7) eigene Wiederholung mit Enddatum: ihr Ende ist ein fester Zeitpunkt am alten Beginn; nach dem
+        // Wechsel der Zone fiele der letzte Termin weg – darum zurück auf „None“ (die Zeile zeigt es)
+        if (f.timezone.value != lastChoice.get(f.timezone) && f.repeat.value == "CUSTOM"
+          && panel.__mcRecurrence?.getRecurrenceItems().some(r => r.untilDate)) {
+          f.repeat.value = "";
+          panel.__mcRecurrence = null;
+          customOption(f.repeat).textContent = tr("Custom…");
+          lastChoice.set(f.repeat, "");
+        }
+        lastChoice.set(f.timezone, f.timezone.value);
+        updateSummary();
+      });
       // Erinnerung „Custom…“ wie in Apple Kalender (Board RSn_4, Soll 2 bis 5),
       // ohne dessen oberste Auswahl „Message with sound“: kleines Popover mit
       // Pfeil an der Zeile „Alert“, Zahl und Einheit (Menü wie die übrigen
@@ -806,7 +955,8 @@ class EnhancerKalender {
       });
       f.calendar.addEventListener("change", updateColor);
       f.calendar.addEventListener("change", updatePrivacy);
-      for (const input of [f.showAs, f.privacy]) {
+      f.calendar.addEventListener("change", updateCategory);
+      for (const input of [f.showAs, f.privacy, f.priority]) {
         input.addEventListener("change", updateSummary);
       }
 
@@ -1046,6 +1196,55 @@ class EnhancerKalender {
         }
       });
 
+      // Kategorien-Menü: Haken je Kategorie, bei Mehrfachwahl bleibt es offen. Kann der Kalender nur eine,
+      // steht oben „None“, darunter eine Trennlinie, und das Menü schließt nach der Wahl (Antwort designer 25.12.2026).
+      // Der Haken folgt dem Wert im Feld, nicht dem Umschalten des Menüeintrags
+      const catMenu = d.createXULElement("menupopup");
+      catMenu.id = "mcQuickCatMenu";
+      panel.append(catMenu);
+      const openCatMenu = () => {
+        const max = catMax();
+        const picked = catList();
+        const names = [...new Set([...cal.category.fromPrefs(), ...picked])].sort(new Intl.Collator().compare);
+        if (!max || !names.length) {
+          return;
+        }
+        const entry = (label, value) => {
+          const item = d.createXULElement("menuitem");
+          item.setAttribute("label", label);
+          item.setAttribute("type", "checkbox");
+          if (max > 1) {
+            item.setAttribute("closemenu", "none");
+          }
+          if (value ? picked.includes(value) : !picked.length) {
+            item.setAttribute("checked", "true");
+          }
+          item.addEventListener("command", () => {
+            const list = quickCatPick(catList(), value, max);
+            if (!list) {
+              // mehr, als der Kalender kann: die eben gewählte wieder abwählen
+              item.removeAttribute("checked");
+              return;
+            }
+            f.category.value = cal.category.arrayToString(list);
+            updateCategory();
+          });
+          return item;
+        };
+        catMenu.replaceChildren(
+          ...(max == 1 ? [entry(tr("None|category"), ""), d.createXULElement("menuseparator")] : []),
+          ...names.map(n => entry(n, n)));
+        catMenu.style.minWidth = `${Math.round(f.catCard.getBoundingClientRect().width)}px`;
+        catMenu.openPopup(f.catCard, "after_start", 0, 2);
+      };
+      f.catBtn.addEventListener("click", openCatMenu);
+      f.catBtn.addEventListener("keydown", event => {
+        if (["ArrowDown", "ArrowUp"].includes(event.key)) {
+          event.preventDefault();
+          openCatMenu();
+        }
+      });
+
       const buildItem = ({ plain = false } = {}) => {
         const calendar = selectedCalendar();
         let item;
@@ -1059,8 +1258,8 @@ class EnhancerKalender {
               item.dueDate = toCal(due, !!panel.__mcKeep?.due && !f.dueTime.value);
             }
           }
-          if (panel.__mcKeep?.priority) {
-            item.priority = panel.__mcKeep.priority;
+          if (+f.priority.value && !f.priority.disabled) {
+            item.priority = +f.priority.value;
           }
           if (panel.__mcKeep?.archived) {
             item.setProperty("X-HALO-ARCHIVED", "1");
@@ -1080,8 +1279,16 @@ class EnhancerKalender {
           } else if (!e || e <= s) {
             e = plusMinutes(s, 60);
           }
-          item.startDate = toCal(s, f.allDay.checked);
-          item.endDate = toCal(e, f.allDay.checked);
+          const zone = f.allDay.checked ? undefined : eventZone();
+          // (N19) fremde Zone: Stunde und Minute wörtlich aus dem Feld – der Weg über das Date des
+          // Rechners verschiebt Uhrzeiten, die es dort wegen der Zeitumstellung nicht gibt
+          const foreign = zone && zone.tzid != cal.dtz.defaultTimezone.tzid;
+          const wall = (dt, ti, fromField) => quickWallTime(dt, ti.value, foreign && fromField);
+          // fremde Zone: Ende „nach“ dem Beginn nach den getippten Feldern, nicht nach dem Date des Rechners
+          const lit = (di, ti) => `${di.value} ${ti.value}`;
+          const endTyped = foreign ? lit(f.endDate, f.endTime) > lit(f.startDate, f.startTime) : when(f.endDate, f.endTime) > s;
+          item.startDate = wall(toCal(s, f.allDay.checked, zone), f.startTime, true);
+          item.endDate = wall(toCal(foreign && endTyped ? when(f.endDate, f.endTime) : e, f.allDay.checked, zone), f.endTime, endTyped);
           const loc = f.location.value.trim();
           if (loc) {
             item.setProperty("LOCATION", loc);
@@ -1122,6 +1329,10 @@ class EnhancerKalender {
           alarm.offset = offset;
           alarm.action = "DISPLAY";
           item.addAlarm(alarm);
+        }
+        const categories = catList();
+        if (categories.length) {
+          item.setCategories(categories);
         }
         item.calendar = calendar;
         return { item, calendar };
@@ -1252,6 +1463,10 @@ class EnhancerKalender {
     panel.__mcResetCustom?.();
     f.showAs.value = "OPAQUE";
     f.privacy.value = "PUBLIC";
+    f.priority.value = "0";
+    f.category.value = "";
+    root.toggleAttribute("data-tz", timezoneSupport());
+    panel.__mcFillZones();
     // Tag: in der Today-Pane der dort gewählte Tag, sonst heute; Beginn zur
     // nächsten vollen Stunde, eine Stunde lang
     const now = zoneNow();

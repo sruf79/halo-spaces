@@ -799,6 +799,29 @@ class ConversationCards {
     this.refreshToolbar();
   }
 
+  // gezeigte Mails gelöscht (keine Entwürfe, die nimmt draftsGone): liegt die neue Fassung derselben Mail schon im
+  // selben Ordner (arrived hat sie gemerkt), die Karte auf sie umstellen; sonst merken, dass die Mail der Karte weg ist
+  cardsGone(hdrs) {
+    const box = this.box;
+    if (!box?.isConnected || box.classList.contains("mc-stack")) {
+      return;
+    }
+    for (const card of [...box.querySelectorAll(".mc-conv-card")]) {
+      // die gemerkte Fassung ist selbst gelöscht worden
+      if (card.__mcTwin && hdrs.some(h => sameMail(card.__mcTwin, h))) {
+        card.__mcTwin = null;
+      }
+      if (card.classList.contains("mc-draft") || !hdrs.some(h => sameMail(card.__mcHdr, h))) {
+        continue;
+      }
+      if (card.__mcTwin) {
+        this.swapCard(card, card.__mcTwin);
+      } else {
+        card.__mcGone = true;
+      }
+    }
+  }
+
   // gehört die Mail zu dieser Konversation: sie verweist auf eine ihrer Mails
   // (References, In-Reply-To) oder steht im selben Faden desselben Ordners
   // rest: noch nicht gezeigte Mails (box.__mcRest), nur ihre Message-IDs zählen
@@ -815,6 +838,17 @@ class ConversationCards {
       }
     } catch {} // gewollt: Verweise nicht lesbar – nur der Faden zählt
     return known.some(m => m?.folder && m.folder == hdr.folder && m.threadId == hdr.threadId);
+  }
+
+  // Karte auf eine andere Fassung derselben Mail umstellen; ein Rahmen bleibt
+  swapCard(old, hdr) {
+    const card = this.makeCard(hdr);
+    card.classList.toggle("mc-selected", old.classList.contains("mc-selected"));
+    this.observer?.unobserve(old);
+    old.replaceWith(card);
+    this.observer?.observe(card);
+    this.refreshToolbar();
+    return card;
   }
 
   // Thunderbird zeigt eine neu eingegangene Mail einer gewählten Konversation
@@ -838,12 +872,20 @@ class ConversationCards {
         cards.find(c => c.dataset.messageId == hdr.messageId && !sameMail(c.__mcHdr, hdr) &&
           (c.__mcHdr?.folder?.getFlag(F.Queue) || c.classList.contains("mc-draft")));
       if (queued) {
-        const card = this.makeCard(hdr);
-        card.classList.toggle("mc-selected", queued.classList.contains("mc-selected"));
-        this.observer?.unobserve(queued);
-        queued.replaceWith(card);
-        this.observer?.observe(card);
-        this.refreshToolbar();
+        this.swapCard(queued, hdr);
+        return;
+      }
+      // Thunderbird ersetzt eine Mail im selben Ordner durch eine neue Fassung (Anhang gelöscht oder abgetrennt:
+      // neue Mail mit derselben Message-ID, die alte wird gelöscht). Ist die alte schon gelöscht (cardsGone),
+      // die Karte jetzt umstellen; sonst die neue Fassung merken, bis die alte gelöscht wird
+      const twin = !hdr.folder?.getFlag(F.Queue) && cards.find(c => c.dataset.messageId && c.dataset.messageId == hdr.messageId &&
+        !sameMail(c.__mcHdr, hdr) && !c.classList.contains("mc-draft") && c.__mcHdr?.folder?.URI == hdr.folder?.URI);
+      if (twin) {
+        if (twin.__mcGone) {
+          this.swapCard(twin, hdr);
+        } else {
+          twin.__mcTwin = hdr;
+        }
         return;
       }
       if (!this.related(hdr, cards.map(c => c.__mcHdr), box.__mcRest)) {

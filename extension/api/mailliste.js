@@ -926,6 +926,11 @@ class EnhancerMailliste {
         } catch (e) {
           log("conversation draft error", e);
         }
+        try {
+          conv.cardsGone([...hdrs]);
+        } catch (e) {
+          log("conversation replaced error", e);
+        }
         const queued = [...hdrs].filter(h => h?.folder?.getFlag(Ci.nsMsgFolderFlags.Queue));
         if (!queued.length) {
           return;

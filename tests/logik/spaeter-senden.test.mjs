@@ -1971,3 +1971,13 @@ test("Später senden: bleibt ein lokaler Entwurfsordner mit fälliger Mail unles
   await w.SendLater.check();
   assert.deepEqual([w.hinweise, w.gesendet.length], [[UNLESBAR], 1]);
 });
+
+test("Später senden: lokaler Entwurfsordner gelöscht, aber noch als Entwurfsordner eingetragen (ESR 153: leeres Ordnerobjekt, Verzeichnis nicht lesbar) – gilt als fehlend: genau ein Hinweis „nicht mehr geplant“, nichts im Postausgang", async () => {
+  const w = await geplant({ typ: "none" });
+  w.context.MailServices.folderLookup.getFolderForURL = () => null; // nicht im Ordnerbaum, das Konto bleibt
+  // draftFolders liefert ihn weiter (getOrCreateFolderForURL), sein Verzeichnis ist nicht lesbar
+  Object.defineProperty(w.entwuerfe, "msgDatabase", { configurable: true, get() { throw new Error("NS_ERROR_FILE_NOT_FOUND"); } });
+  await w.SendLater.check();
+  await w.SendLater.check(true);
+  assert.deepEqual([w.hinweise, w.gesendet.length], [[NICHT_MEHR], 0]);
+});

@@ -1575,7 +1575,9 @@ const SendLater = {
         }
         // Verzeichnis nicht lesbar: kein frischer Stand. Nichts gilt als verschwunden, kein Hinweis, nichts abgesagt;
         // liegt hier ein fälliger Auftrag, gleich die nächste Runde, sonst wie gewohnt (Meldung des Ordners, 10 Minuten)
-        if (read.unreadable) {
+        // (ein Ordner, den es nicht mehr gibt, ist nie lesbar: ESR 153 liefert für einen noch als Entwurfsordner
+        // eingetragenen gelöschten Ordner ein leeres Objekt; er gilt als fehlend, nicht als unlesbar)
+        if (read.unreadable && !missing.has(folder.URI)) {
           unread.add(folder.URI);
           fresh.delete(folder.URI);
           complete = false;

@@ -869,13 +869,13 @@ class EnhancerMailkarten {
   }
 
   // Suchbereich wie Apple Mail: Sammelordner (Alle Eingänge …) und ohne
-  // gewählten Ordner alle Postfächer aller Konten – ohne Papierkorb, Spam und
-  // Suchordner; ein Konto: dessen Ordner; sonst nur der gewählte Ordner (auch
+  // gewählten Ordner alle Postfächer aller Konten – ohne Papierkorb und Spam
+  // samt deren Unterordnern und ohne Suchordner; ein Konto: dessen Ordner; sonst nur der gewählte Ordner (auch
   // Papierkorb oder Spam, wenn genau der gewählt ist)
   searchScope(base = null) {
     const F = Ci.nsMsgFolderFlags;
     const all = MailServices.accounts.allFolders.filter(f =>
-      !f.isServer && !(f.flags & (F.Virtual | F.Trash | F.Junk | F.ImapNoselect)));
+      !f.isServer && !(f.flags & (F.Virtual | F.ImapNoselect)) && !f.isSpecialFolder(F.Trash | F.Junk, true));
     if (!base || this.isUnifiedFolder(base)) {
       return all;
     }

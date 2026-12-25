@@ -273,9 +273,10 @@ async function render() {
       const badge = savedBadge();
       const label = el("span", { class: "label", textContent: row.label });
       const text = el("label", { class: "text", htmlFor: id }, label, badge, el("span", { class: "hint", textContent: row.hint || "" }));
-      // Einzelheiten erst auf Nachfrage: ⓘ mit Tooltip
+      // Einzelheiten erst auf Nachfrage: ⓘ als Knopf mit Tooltip; bei Tastaturfokus steht der Text als zweite graue Zeile da
       if (row.info) {
-        label.after(el("span", { class: "info", title: row.info, "aria-label": row.info, role: "img", textContent: "ⓘ" }));
+        label.after(el("button", { type: "button", class: "info", title: row.info, "aria-label": row.info, textContent: "ⓘ" }));
+        text.append(el("span", { class: "hint info-text", textContent: row.info }));
       }
       let control;
       const save = saveRow(row, badge, () => control);

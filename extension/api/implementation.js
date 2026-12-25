@@ -4268,19 +4268,25 @@ function hookComposeContactPicker(win, cleanups) {
     const dir = MailServices.ab.getDirectory(uri);
     return dir ? (kind == "b" || kind == "l" ? cardsOf(dir) : []).map(contactPickerEntry) : [];
   };
+  // Adressbuch wählen; die gewählte Zeile ist die Tab-Station der Spalte (Pfeile wechseln, Eingabetaste zurück in die Suche)
+  const chooseBook = (it, toSearch) => {
+    state.source = it.dataset.key;
+    for (const b of books.querySelectorAll(".mc-cp-book")) {
+      b.toggleAttribute("selected", b == it);
+      b.setAttribute("aria-selected", String(b == it));
+      b.tabIndex = b == it ? 0 : -1;
+    }
+    render();
+    (toSearch ? search : it).focus();
+  };
   const bookItem = (key, label) => {
     const it = el("div", "mc-cp-book", label);
     it.dataset.key = key;
     it.setAttribute("role", "option");
     it.toggleAttribute("selected", key == state.source);
-    it.addEventListener("click", () => {
-      state.source = key;
-      for (const b of books.querySelectorAll(".mc-cp-book")) {
-        b.toggleAttribute("selected", b == it);
-      }
-      render();
-      search.focus();
-    });
+    it.setAttribute("aria-selected", String(key == state.source));
+    it.tabIndex = key == state.source ? 0 : -1;
+    it.addEventListener("click", () => chooseBook(it, true));
     return it;
   };
   const fillBooks = () => {
@@ -4301,6 +4307,8 @@ function hookComposeContactPicker(win, cleanups) {
     if (!out.some(b => b.dataset.key == state.source)) {
       state.source = "all";
       out[0].toggleAttribute("selected", true);
+      out[0].setAttribute("aria-selected", "true");
+      out[0].tabIndex = 0;
     }
     books.replaceChildren(...out);
   };
@@ -4410,6 +4418,17 @@ function hookComposeContactPicker(win, cleanups) {
       event.preventDefault();
       event.stopPropagation();
       close("esc");
+    } else if (event.target.closest?.(".mc-cp-book") && (event.key == "ArrowDown" || event.key == "ArrowUp")) {
+      // Fokus in der Adressbuch-Spalte: Pfeile wechseln das Adressbuch (nicht die Trefferliste)
+      event.preventDefault();
+      const all = [...books.querySelectorAll(".mc-cp-book")];
+      const to = all[all.indexOf(event.target.closest(".mc-cp-book")) + (event.key == "ArrowDown" ? 1 : -1)];
+      if (to) {
+        chooseBook(to, false);
+      }
+    } else if (event.target.closest?.(".mc-cp-book") && event.key == "Enter") {
+      event.preventDefault();
+      search.focus(); // zurück ins Suchfeld, die Treffer des Adressbuchs stehen schon da
     } else if (event.key == "ArrowDown" || event.key == "ArrowUp") {
       event.preventDefault();
       if (state.items.length) {

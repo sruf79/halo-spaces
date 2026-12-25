@@ -22666,6 +22666,323 @@ def server_checks(m, results):
             return ok, f"{res}"
         check("Testkonto: abgelehnte Mail → Fehler-Dialog (mit „Postausgang zeigen“), Mail bleibt im Postausgang", send_error, results)
 
+        # Geräteprüfungen Block 3 „Erinnern“ (Geräteliste 25.12.2026, A15–A17, dazu U_KFs): gezählt wird am Testserver
+        # (Postfach und Zahl der nicht gelöschten Kopien), in den Ordnern des Programms und in extensions.mailcards.reminders;
+        # Mitteilungen zählt eine Hülle um Remind.notify (sie ruft die echte weiter, auch im Durchlauf des Add-ons).
+        # Die Fälligkeit stellt „at“ in der Einstellung zurück (wie in der Liste verlangt); die Wartezeiten des Add-ons
+        # (zehn Minuten Schonfrist, Abruf je Ordner höchstens alle fünf Minuten) spult vorspulen() an Remind.failing und
+        # Remind.fetched vor, statt sie abzuwarten. A18 (nur lesbarer Ordner, Server lehnt ab) kann der Testserver nicht.
+        def erinnern_js(body, mid):
+            return r"""
+              const { MailServices } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
+              const { ExtensionParent } = ChromeUtils.importESModule("resource://gre/modules/ExtensionParent.sys.mjs");
+              const R = Cu.evalInSandbox("Remind", ExtensionParent.GlobalManager.getExtension("%s").experimentAPIManager.global);
+              const PREF = "extensions.mailcards.reminders", ID = "%s";
+              const acc = MailServices.accounts.getAccount("%s"), root = acc.incomingServer.rootFolder;
+              const F = Ci.nsMsgFolderFlags, inbox = root.getFolderWithFlags(F.Inbox);
+              try { MailServices.accounts.localFoldersServer; } catch { MailServices.accounts.createLocalMailAccount(); }
+              const lroot = MailServices.accounts.localFoldersServer.rootFolder;
+              const unter = (r, name) => r.containsChildNamed(name) ? r.getChildNamed(name) : null;
+              // Posteingang der Lokalen Ordner (als eigenes Konto mit Posteingang, wie ein POP-Konto)
+              const linbox = () => { if (!unter(lroot, "Inbox")) lroot.createSubfolder("Inbox", null);
+                const f = unter(lroot, "Inbox"); if (f && !(f.flags & F.Inbox)) f.setFlag(F.Inbox); return f; };
+              // Kopf dieser Mail im Ordner, ohne Köpfe mit Löschmerkmal (IMAP „nur als gelöscht markieren“); IMAP-Ordner
+              // höchstens einmal je Sekunde abrufen (die Warte-Hilfen fragen alle 25 ms)
+              const abgerufen = new Map();
+              const kopf = f => { if (!f) return null;
+                if (f.server.type == "imap" && Date.now() - (abgerufen.get(f.URI) || 0) >= 1000) { abgerufen.set(f.URI, Date.now()); try { f.updateFolder(null); } catch {} }
+                try { return [...f.msgDatabase.enumerateMessages()].find(h => h.messageId == ID && !(h.flags & Ci.nsMsgMessageFlags.IMAPDeleted)) || null; } catch { return null; } };
+              const eintraege = () => R.list().filter(e => e.id == ID);
+              const schluessel = e => `${e.id}\n${e.at}\n${e.folder}`;
+              // eigener Durchlauf von Remind.check (läuft gerade der des Add-ons, kehrte check() sofort zurück: erst dessen Ende)
+              const lauf = async () => { await until(() => !R.busy, 90000); await R.check(); };
+              const faellig = () => Services.prefs.setStringPref(PREF, JSON.stringify(R.list().map(e => e.id == ID ? { ...e, at: Date.now() - 60000 } : e)));
+              const versucht = () => eintraege().length > 0 && eintraege().every(e => R.failing?.has(schluessel(e)));
+              // Zeit vorspulen: erster vergeblicher Versuch dieser Einträge vor <min> Minuten, Abruf-Drossel zurückgesetzt
+              const vorspulen = min => { for (const e of eintraege()) if (R.failing?.has(schluessel(e))) R.failing.set(schluessel(e), Date.now() - min * 60000);
+                R.fetched?.clear(); };
+              const mitteilungen = [], notifyAlt = R.notify;
+              R.notify = function (e, t) { mitteilungen.push((t || "Reminder") + ": " + (e?.subject || "")); return notifyAlt.call(this, e, t); };
+              const a3 = await toMail();
+              // „Remind Me in 1 Hour“ über das Kontextmenü der Mailliste, wie der Nutzer (false: Menü oder Punkt fehlt)
+              const perMenue = async f => { a3.displayFolder(f.URI);
+                const zeile = () => { for (let i = 0; i < (a3.gDBView?.rowCount || 0); i++) if (a3.gDBView.getMsgHdrAt(i).messageId == ID) return i + 1; return 0; };
+                await bis(zeile, "Mail in der Liste von " + f.name, 15000);
+                a3.threadTree.selectedIndex = zeile() - 1; await ruhig(500);
+                const popup = a3.document.getElementById("mailContext"), menu = a3.document.getElementById("mcRemindMenu");
+                popup.dispatchEvent(new a3.Event("popupshowing"));
+                if (!menu || menu.hidden) return false;
+                const inner = menu.menupopup || menu.querySelector("menupopup");
+                inner.dispatchEvent(new a3.Event("popupshowing"));
+                const it = [...inner.querySelectorAll("menuitem")].find(x => (x.getAttribute("label") || "").startsWith("Remind Me in 1 Hour"));
+                if (!it) return false;
+                it.dispatchEvent(new a3.CustomEvent("command", { bubbles: true }));
+                return true; };
+              try {
+            """ % (ADDON_ID, mid, key) + body + r"""
+              } finally { R.notify = notifyAlt; }"""
+
+        def am_server(mid):
+            # je Postfach am Testserver: nicht gelöschte Kopien dieser Message-ID, je Kopie gelesen ja/nein
+            with servers.imap.lock:
+                out = {}
+                for name, mb in servers.imap.boxes.items():
+                    k = [("\\Seen" in x.flags) for x in mb.messages if f"<{mid}>".encode() in x.raw and "\\Deleted" not in x.flags]
+                    if k:
+                        out[name] = k
+                return out
+
+        def erinnern_aufraeumen(mid):
+            # Einträge dieser Mail aus der Einstellung (spätere Prüfungen erwarten keine fremden Einträge)
+            return m.js(r"""const P = "extensions.mailcards.reminders"; let l = [];
+              try { l = JSON.parse(Services.prefs.getStringPref(P, "[]")); } catch {}
+              Services.prefs.setStringPref(P, JSON.stringify(l.filter(e => e.id != "%s"))); return 1;""" % mid)
+
+        def erinnern_zwei_konten():
+            # A15 (U12Qs): dieselbe Mail (eine Message-ID) liegt in zwei Konten, im Testkonto (IMAP) und in den Lokalen
+            # Ordnern (eigenes Konto, eigener Ordner „Remind Me“). Beide Kopien nacheinander über das Kontextmenü „Remind Me
+            # in 1 Hour“ erinnert: zwei Einträge, je einer pro Ordner „Remind Me“; fällig gestellt liegt jede Kopie wieder in
+            # ihrem Posteingang, ungelesen, je eine Mitteilung. Mutation: strich das zweite Erinnern den Eintrag der ersten
+            # Kopie (gleiche Message-ID, Stand vor U12Qs), stünde nur ein Eintrag da und eine Kopie bliebe für immer in
+            # „Remind Me“: rot
+            mid = "srv-erinnern-zwei-konten@example.invalid"
+            raw = (f"From: Clara <clara@example.invalid>\nTo: Halo Test <halo@example.invalid>\nSubject: Halo Probe zwei Konten\n"
+                   f"Date: Sat, 24 Oct 2026 12:00:00 +0200\nMessage-ID: <{mid}>\n\nErinnerungsprobe in zwei Konten.\n")
+            servers.imap.add("INBOX", raw, flags=["\\Seen"])
+            try:
+                res = m.js(erinnern_js(r"""
+                  const li = linbox();
+                  if (!kopf(li)) li.QueryInterface(Ci.nsIMsgLocalMailFolder).addMessage(%s);
+                  const hl = await bis(() => kopf(li), "Kopie in den Lokalen Ordnern", 5000); li.markMessagesRead([hl], true);
+                  await bis(() => kopf(inbox), "Kopie im Posteingang des Testkontos", 15000);
+                  const out = { menue: [await perMenue(inbox)] };
+                  await until(() => eintraege().length == 1 && !kopf(inbox), 20000);
+                  out.menue.push(await perMenue(li));
+                  await until(() => eintraege().length == 2 && !kopf(li), 20000);
+                  const e = eintraege();
+                  out.eintraege = e.length; out.ordner = new Set(e.map(x => x.folder)).size;
+                  out.inEinerStunde = e.length > 0 && e.every(x => Math.abs(x.at - (Date.now() + 3600000)) < 5 * 60000);
+                  const rmL = unter(lroot, "Remind Me");
+                  out.weg = [!kopf(inbox), !kopf(li), !!kopf(rmL)];
+                  faellig();
+                  for (let i = 0; i < 40 && !(kopf(inbox) && kopf(li)); i++) { await lauf(); await until(() => kopf(inbox) && kopf(li), 1000); }
+                  const zi = kopf(inbox), zl = kopf(li);
+                  Object.assign(out, { zurueck: [!!zi, !!zl], ungelesen: [zi ? !zi.isRead : null, zl ? !zl.isRead : null],
+                    nochInRemindMe: !!kopf(rmL), danach: eintraege().length, mitteilungen });
+                  return out;""" % json.dumps(raw.replace("\n", "\r\n")), mid))
+                server = am_server(mid)
+            finally:
+                erinnern_aufraeumen(mid)
+            ok = (res.get("menue") == [True, True] and res.get("eintraege") == 2 and res.get("ordner") == 2 and res.get("inEinerStunde")
+                  and res.get("weg") == [True, True, True] and res.get("zurueck") == [True, True] and res.get("ungelesen") == [True, True]
+                  and res.get("nochInRemindMe") is False and res.get("danach") == 0
+                  and res.get("mitteilungen") == ["Reminder: Halo Probe zwei Konten"] * 2 and server == {"INBOX": [False]})
+            return ok, f"{res}; am Server (gelesen je Kopie) {server}"
+        check("Testkonto: Erinnern – dieselbe Mail in zwei Konten nacheinander erinnert: zwei Einträge, fällig liegt jede Kopie ungelesen wieder in ihrem Posteingang", erinnern_zwei_konten, results)
+
+        def erinnern_ordner_umbenannt():
+            # A16 a (UxmcQ): Mail in Ordner X (Lokale Ordner; der Testserver kennt kein RENAME) über das Kontextmenü erinnert,
+            # X umbenannt, fällig gestellt. Vor Ablauf der zehn Minuten bleibt sie in „Remind Me“; danach liegt sie im
+            # Posteingang des Kontos, ungelesen, genau eine Mitteilung, Einstellung ohne Eintrag. Mutation: ohne Ersatzziel
+            # (Stand vor UxmcQ) bliebe die Mail in „Remind Me“ und der Eintrag stehen: rot
+            mid = "halo-erinnern-umbenannt@example.invalid"
+            raw = ("From: Clara <clara@example.invalid>\r\nTo: Halo Test <halo@example.invalid>\r\nSubject: Halo Probe Ordner umbenannt\r\n"
+                   f"Date: Sat, 24 Oct 2026 12:10:00 +0200\r\nMessage-ID: <{mid}>\r\n\r\nErinnerungsprobe, Ordner danach umbenannt.\r\n")
+            try:
+                res = m.js(erinnern_js(r"""
+                  const alt = "Halo Erinnern X", neu = "Halo Erinnern Y", li = linbox();
+                  if (!unter(lroot, alt)) lroot.createSubfolder(alt, null);
+                  const x = await bis(() => unter(lroot, alt), "Ordner X", 5000);
+                  x.QueryInterface(Ci.nsIMsgLocalMailFolder).addMessage(%s);
+                  const h = await bis(() => kopf(x), "Mail in X", 5000); x.markMessagesRead([h], true);
+                  const out = { menue: await perMenue(x) };
+                  const rmL = await until(() => unter(lroot, "Remind Me"), 10000);
+                  out.erinnert = !!(await until(() => eintraege().length == 1 && !kopf(x) && kopf(rmL), 15000));
+                  x.rename(neu, null);
+                  out.umbenannt = !!(await until(() => unter(lroot, neu) && !unter(lroot, alt), 8000));
+                  faellig();
+                  for (let i = 0; i < 10 && !versucht() && eintraege().length; i++) await lauf();
+                  // vor Ablauf der zehn Minuten: noch in „Remind Me“, keine Mitteilung
+                  out.vorZehn = { inRemindMe: !!kopf(rmL), imPosteingang: !!kopf(li), mitteilungen: mitteilungen.length };
+                  vorspulen(11);
+                  for (let i = 0; i < 20 && !kopf(li); i++) { await lauf(); await until(() => kopf(li), 1000); }
+                  const z = kopf(li);
+                  Object.assign(out, { zurueck: !!z, ungelesen: z ? !z.isRead : null, inY: !!kopf(unter(lroot, neu)), inRemindMe: !!kopf(rmL),
+                    danach: eintraege().length, mitteilungen });
+                  return out;""" % json.dumps(raw), mid))
+            finally:
+                erinnern_aufraeumen(mid)
+            ok = (res.get("menue") and res.get("erinnert") and res.get("umbenannt")
+                  and res.get("vorZehn") == {"inRemindMe": True, "imPosteingang": False, "mitteilungen": 0}
+                  and res.get("zurueck") and res.get("ungelesen") and res.get("inY") is False and res.get("inRemindMe") is False
+                  and res.get("danach") == 0 and res.get("mitteilungen") == ["Reminder: Halo Probe Ordner umbenannt"])
+            return ok, f"{res}"
+        check("Testkonto: Erinnern – Herkunftsordner umbenannt: nach der Schonfrist liegt die Mail ungelesen im Posteingang des Kontos, eine Mitteilung, kein Eintrag", erinnern_ordner_umbenannt, results)
+
+        def erinnern_von_hand_geloescht():
+            # A16 b (UxmcQ): Mail erinnert, in „Remind Me“ von Hand endgültig gelöscht, fällig gestellt. Vor Ablauf der zehn
+            # Minuten keine Mitteilung, danach genau eine (Eintrag trägt „told“), auch nach zwanzig Minuten keine zweite;
+            # die Mail taucht nirgends wieder auf. Mutation: ohne gemerktes „told“ käme bei jedem Durchlauf nach der
+            # Schonfrist eine weitere Mitteilung: rot
+            mid = "srv-erinnern-geloescht@example.invalid"
+            servers.imap.add("INBOX", "From: Clara <clara@example.invalid>\nTo: Halo Test <halo@example.invalid>\nSubject: Halo Probe weg aus Remind Me\n"
+                             f"Date: Sat, 24 Oct 2026 12:20:00 +0200\nMessage-ID: <{mid}>\n\nErinnerungsprobe, von Hand geloescht.\n", flags=["\\Seen"])
+            try:
+                res = m.js(erinnern_js(r"""
+                  const h = await bis(() => kopf(inbox), "Mail im Posteingang", 15000);
+                  await R.remind([h], new Date(Date.now() + 3600000));
+                  const rm = await bis(() => unter(root, "Remind Me"), "Ordner Remind Me", 8000);
+                  const out = { erinnert: !!(await until(() => eintraege().length == 1 && !kopf(inbox) && kopf(rm), 20000)) };
+                  // von Hand in „Remind Me“ löschen, endgültig (wie Umschalt+Entf)
+                  const hr = kopf(rm); if (hr) rm.deleteMessages([hr], null, true, false, null, false);
+                  out.geloescht = !!(await until(() => !kopf(rm), 15000));
+                  faellig();
+                  for (let i = 0; i < 10 && !versucht(); i++) await lauf();
+                  out.vorZehn = mitteilungen.length;
+                  vorspulen(11);
+                  for (let i = 0; i < 10 && !mitteilungen.length; i++) await lauf();
+                  out.nachZehn = [...mitteilungen]; out.told = eintraege().map(e => !!e.told);
+                  vorspulen(21); await lauf(); await lauf(); await lauf();
+                  Object.assign(out, { nachZwanzig: [...mitteilungen], inPosteingang: !!kopf(inbox) });
+                  return out;""", mid))
+                server = am_server(mid)
+            finally:
+                erinnern_aufraeumen(mid)
+            soll = ["Reminder: Halo Probe weg aus Remind Me"]
+            ok = (res.get("erinnert") and res.get("geloescht") and res.get("vorZehn") == 0 and res.get("nachZehn") == soll
+                  and res.get("told") == [True] and res.get("nachZwanzig") == soll and res.get("inPosteingang") is False
+                  and "INBOX" not in server and "Remind Me" not in server)
+            return ok, f"{res}; am Server (gelesen je Kopie) {server}"
+        check("Testkonto: Erinnern – Mail in „Remind Me“ von Hand gelöscht: nach der Schonfrist genau eine Mitteilung, auch später keine zweite", erinnern_von_hand_geloescht, results)
+
+        def erinnern_erfundener_eintrag():
+            # A17 a (U2pCo): vor einen echten fälligen Eintrag steht in der Einstellung einer mit erfundenem Ordner. Die echte
+            # Mail kommt innerhalb einer Minute ungelesen zurück, der erfundene Eintrag trägt „tried“. Mutation: hielte ein
+            # kaputter Eintrag den Durchlauf an (kein eigenes try je Eintrag), käme die echte Mail nicht zurück; ohne
+            # gespeichertes „tried“ fehlte es am erfundenen Eintrag: rot
+            mid = "srv-erinnern-erfunden@example.invalid"
+            servers.imap.add("INBOX", "From: Clara <clara@example.invalid>\nTo: Halo Test <halo@example.invalid>\nSubject: Halo Probe nach erfundenem Eintrag\n"
+                             f"Date: Sat, 24 Oct 2026 12:30:00 +0200\nMessage-ID: <{mid}>\n\nErinnerungsprobe hinter erfundenem Eintrag.\n", flags=["\\Seen"])
+            fake = "halo-erfunden-eintrag@example.invalid"
+            try:
+                res = m.js(erinnern_js(r"""
+                  const h = await bis(() => kopf(inbox), "Mail im Posteingang", 15000);
+                  await R.remind([h], new Date(Date.now() + 3600000));
+                  const rm = await bis(() => unter(root, "Remind Me"), "Ordner Remind Me", 8000);
+                  // (auch das Programm kennt die Mail in „Remind Me“: die Minute misst das Zurückholen, nicht den ersten Abruf)
+                  const out = { erinnert: !!(await until(() => eintraege().length == 1 && !kopf(inbox) && kopf(rm), 20000)) };
+                  const FAKE = "%s";
+                  const erfunden = { id: FAKE, at: Date.now() - 120000, back: inbox.URI, folder: root.URI + "/Halo-gibt-es-nicht", subject: "Halo erfunden" };
+                  R.fetched?.clear();
+                  Services.prefs.setStringPref(PREF, JSON.stringify([erfunden, ...R.list().filter(e => e.id != FAKE).map(e => e.id == ID ? { ...e, at: Date.now() - 60000 } : e)]));
+                  const t0 = Date.now();
+                  while (Date.now() - t0 < 60000 && !kopf(inbox)) { await lauf(); await until(() => kopf(inbox), 1000); }
+                  const z = kopf(inbox), f = R.list().find(e => e.id == FAKE);
+                  Object.assign(out, { sekunden: Math.round((Date.now() - t0) / 1000), zurueck: !!z, ungelesen: z ? !z.isRead : null,
+                    erfunden: f ? { tried: typeof f.tried == "number" } : null, danach: eintraege().length });
+                  return out;""" % fake, mid))
+                server = am_server(mid)
+            finally:
+                erinnern_aufraeumen(fake)
+                erinnern_aufraeumen(mid)
+            ok = (res.get("erinnert") and res.get("zurueck") and res.get("ungelesen") and res.get("sekunden") is not None and res["sekunden"] <= 60
+                  and res.get("erfunden") == {"tried": True} and res.get("danach") == 0 and server == {"INBOX": [False]})
+            return ok, f"{res}; am Server (gelesen je Kopie) {server}"
+        check("Testkonto: Erinnern – ein Eintrag mit erfundenem Ordner vor einem echten fälligen hält nichts auf: echte Mail binnen einer Minute zurück, erfundener trägt „tried“", erinnern_erfundener_eintrag, results)
+
+        def erinnern_offline_als_geloescht():
+            # A17 b (U2pCo, N1): Testkonto auf „nur als gelöscht markieren“ (der Kopf bleibt mit Löschmerkmal im Posteingang),
+            # gelesene Mail erinnert, „Remind Me“ nicht geöffnet, „Offline arbeiten“, fällig gestellt, zwölf Minuten
+            # (vorgespult). Soll: der Eintrag steht dann noch (oder die Mail ist offline schon zurückgelegt), nach „Online“
+            # liegt die Mail genau einmal ungelesen im Posteingang am Server, „Remind Me“ leer, kein Eintrag, genau eine
+            # Mitteilung. Mutation: der alte Zweig „schon zurück“ hielt den Kopf mit Löschmerkmal für die zurückgekehrte
+            # Mail und strich den Eintrag still, die Mail bliebe für immer in „Remind Me“: rot
+            mid = "srv-erinnern-offline@example.invalid"
+            servers.imap.add("INBOX", "From: Clara <clara@example.invalid>\nTo: Halo Test <halo@example.invalid>\nSubject: Halo Probe offline\n"
+                             f"Date: Sat, 24 Oct 2026 12:40:00 +0200\nMessage-ID: <{mid}>\n\nErinnerungsprobe ohne Netz.\n", flags=["\\Seen"])
+            try:
+                res = m.js(erinnern_js(r"""
+                  const imap = acc.incomingServer.QueryInterface(Ci.nsIImapIncomingServer), modellAlt = imap.deleteModel;
+                  const om = Cc["@mozilla.org/messenger/offline-manager;1"].getService(Ci.nsIMsgOfflineManager);
+                  const out = {};
+                  try {
+                    imap.deleteModel = Ci.nsMsgImapDeleteModels.IMAPDelete;
+                    const h = await bis(() => kopf(inbox), "Mail im Posteingang", 15000);
+                    await R.remind([h], new Date(Date.now() + 3600000));
+                    // „Remind Me“ nicht öffnen: nur warten, bis die Mail im Posteingang nur noch mit Löschmerkmal steht
+                    out.erinnert = !!(await until(() => eintraege().length == 1 && !kopf(inbox), 20000));
+                    out.markiert = [...inbox.msgDatabase.enumerateMessages()].some(x => x.messageId == ID && (x.flags & Ci.nsMsgMessageFlags.IMAPDeleted));
+                    Services.io.offline = true;
+                    faellig();
+                    for (let i = 0; i < 10 && !versucht() && eintraege().length; i++) await lauf();
+                    vorspulen(12); await lauf(); await lauf();
+                    out.offline = { eintraege: eintraege().length, zurueck: !!kopf(inbox) };
+                    // „Online“ wie der Knopf „Offline arbeiten“: offline Vorgemerktes wird dabei abgespielt
+                    om.goOnline(false, true, null);
+                    await bis(() => !Services.io.offline, "wieder online", 5000);
+                    const rm = unter(root, "Remind Me");
+                    for (let i = 0; i < 40 && (eintraege().length || !kopf(inbox) || kopf(rm)); i++) {
+                      vorspulen(12); await lauf(); await until(() => !eintraege().length && kopf(inbox) && !kopf(rm), 1000); }
+                    const z = kopf(inbox);
+                    Object.assign(out, { zurueck: !!z, ungelesen: z ? !z.isRead : null, inRemindMe: !!kopf(rm), danach: eintraege().length, mitteilungen });
+                  } finally {
+                    if (Services.io.offline) Services.io.offline = false;
+                    imap.deleteModel = modellAlt;
+                  }
+                  return out;""", mid))
+                server = am_server(mid)
+            finally:
+                erinnern_aufraeumen(mid)
+                # als gelöscht markierte Reste am Server fort (bei „in den Papierkorb“ blieben sie sonst stehen)
+                with servers.imap.lock:
+                    for mb in servers.imap.boxes.values():
+                        mb.messages = [x for x in mb.messages if not (f"<{mid}>".encode() in x.raw and "\\Deleted" in x.flags)]
+            off = res.get("offline") or {}
+            ok = (res.get("erinnert") and res.get("markiert") and (off.get("eintraege") == 1 or off.get("zurueck"))
+                  and res.get("zurueck") and res.get("ungelesen") and res.get("inRemindMe") is False and res.get("danach") == 0
+                  and len(res.get("mitteilungen") or []) == 1 and server == {"INBOX": [False]})
+            return ok, f"{res}; am Server (gelesen je Kopie) {server}"
+        check("Testkonto: Erinnern – „nur als gelöscht markieren“ und offline fällig: Eintrag bleibt trotz Kopf mit Löschmerkmal, nach „Online“ kommt die Mail genau einmal zurück", erinnern_offline_als_geloescht, results)
+
+        def erinnern_zwei_ordner_abgelehnt():
+            # U_KFs (b8fac418): dieselbe Mail liegt im Posteingang und in „Sent“ desselben Kontos (Mail an sich selbst), beide
+            # Kopien zusammen erinnert, das Verschieben aus „Sent“ wird abgelehnt. Der Testserver kann nicht ablehnen: dafür
+            # meldet hier Remind.move für die Gruppe aus „Sent“ „abgelehnt“ (false), das Verschieben aus dem Posteingang
+            # läuft echt. Soll: ein Eintrag (Herkunft Posteingang), „Reminder Not Set“ mit Betreff, die Kopie in „Sent“
+            # bleibt, die andere liegt in „Remind Me“ und kommt fällig ungelesen zurück. Mutation: strich die Ablehnung
+            # alle Einträge gleicher Message-ID, gleichen Ziels und gleicher Zeit (Stand vor b8fac418), hätte die Kopie in
+            # „Remind Me“ keinen Eintrag mehr und käme nie zurück: rot
+            mid = "srv-erinnern-zwei-ordner@example.invalid"
+            raw = (f"From: Halo Test <halo@example.invalid>\nTo: Halo Test <halo@example.invalid>\nSubject: Halo Probe zwei Ordner\n"
+                   f"Date: Sat, 24 Oct 2026 12:50:00 +0200\nMessage-ID: <{mid}>\n\nErinnerungsprobe in zwei Ordnern.\n")
+            servers.imap.add("INBOX", raw, flags=["\\Seen"])
+            servers.imap.add("Sent", raw, flags=["\\Seen"])
+            try:
+                res = m.js(erinnern_js(r"""
+                  const sent = await bis(() => root.getFolderWithFlags(F.SentMail), "Ordner Sent", 15000);
+                  const hI = await bis(() => kopf(inbox), "Kopie im Posteingang", 15000), hS = await bis(() => kopf(sent), "Kopie in Sent", 15000);
+                  const moveAlt = R.move;
+                  R.move = function (src, hdrs, dest, limit) { return src.URI == sent.URI ? Promise.resolve(false) : moveAlt.call(this, src, hdrs, dest, limit); };
+                  try { await R.remind([hI, hS], new Date(Date.now() + 3600000)); } finally { R.move = moveAlt; }
+                  const rm = await bis(() => unter(root, "Remind Me"), "Ordner Remind Me", 8000);
+                  await until(() => !kopf(inbox) && kopf(rm), 20000);
+                  const out = { eintraege: eintraege().map(x => x.back == inbox.URI ? "Posteingang" : x.back == sent.URI ? "Sent" : x.back),
+                    inSent: !!kopf(sent), inPosteingang: !!kopf(inbox), inRemindMe: !!kopf(rm), vorher: [...mitteilungen] };
+                  faellig();
+                  for (let i = 0; i < 40 && !kopf(inbox); i++) { await lauf(); await until(() => kopf(inbox), 1000); }
+                  const z = kopf(inbox);
+                  Object.assign(out, { zurueck: !!z, ungelesen: z ? !z.isRead : null, danach: eintraege().length, mitteilungen });
+                  return out;""", mid))
+                server = am_server(mid)
+            finally:
+                erinnern_aufraeumen(mid)
+            ok = (res.get("eintraege") == ["Posteingang"] and res.get("inSent") and res.get("inPosteingang") is False and res.get("inRemindMe")
+                  and res.get("vorher") == ["Reminder Not Set: Halo Probe zwei Ordner"] and res.get("zurueck") and res.get("ungelesen")
+                  and res.get("danach") == 0 and res.get("mitteilungen") == ["Reminder Not Set: Halo Probe zwei Ordner", "Reminder: Halo Probe zwei Ordner"]
+                  and server == {"INBOX": [False], "Sent": [True]})
+            return ok, f"{res}; am Server (gelesen je Kopie) {server}"
+        check("Testkonto: Erinnern – zwei Kopien aus Posteingang und Sent, eine abgelehnt: der Eintrag der anderen bleibt, sie kommt fällig zurück, die abgelehnte bleibt in Sent", erinnern_zwei_ordner_abgelehnt, results)
+
         def chat_irc():
             # Chat mit dem IRC-Testserver: anmelden, Raum betreten, Gespräch in der Liste ausgewählt (grau wie die Ordnerliste),
             # Nachricht einer erfundenen Person erscheint, eigene Nachricht kommt beim Server an

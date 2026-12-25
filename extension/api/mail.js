@@ -346,6 +346,12 @@ const SEND_ALT_GRACE = 15 * 60 * 1000;
 const SEND_ALT_RETRY = 10 * 60 * 1000;
 // Zeitgeber: ohne Änderung und ohne fällige Mail höchstens so oft zur Sicherheit alle Entwurfsordner lesen
 const SEND_SCAN_MAX = 10 * 60 * 1000;
+// lokaler Entwurfsordner mit unlesbarem Verzeichnis und fälliger Mail: höchstens so oft neu aufbauen lassen; bleibt er
+// so lange nach der Sendezeit unlesbar, einmal Bescheid geben
+const SEND_REBUILD_RETRY = 5 * 60 * 1000;
+const SEND_UNREAD_NOTICE = 15 * 60 * 1000;
+// Ordner eines Auftrags unbekannt: erst so lange danach (in einer späteren Runde) gilt er als gelöscht oder umbenannt
+const SEND_MISSING_WAIT = 5 * 60 * 1000;
 // Kopieren in den Postausgang: nach so langer Wartezeit ohne Abschluss gilt er als offen (Sperre der Runde frei)
 const SEND_COPY_LIMIT_MS = 60 * 1000;
 // Kunstnummern: Thunderbird vergibt sie für Köpfe ohne Nummer vom Server (z. B. ohne Netz an IMAP abgelegt), ab
@@ -375,6 +381,10 @@ const SendLater = {
   jobs: null,
   // noch nicht erfasste Entwurfsordner: Adresse → Zeit des letzten Abrufs zum Erfassen (nur in dieser Fassung)
   altAsked: new Map(),
+  // lokale Entwurfsordner mit unlesbarem Verzeichnis: Adresse → Zeit des letzten angestoßenen Neuaufbaus
+  rebuilt: new Map(),
+  // Ordner von Aufträgen, die Thunderbird nicht kennt: Adresse → Zeit, seit der er fehlt
+  absent: new Map(),
   // Kennungen ohne Auftrag, deren Auftragsdatei in diesem Programmlauf schon einmal nachgelesen wurde
   reread: new Set(),
   // geplante Sendezeit (ms) einer Mail, sonst 0. IMAPDeleted: IMAP „nur als gelöscht markieren“
@@ -1462,12 +1472,36 @@ const SendLater = {
       const info = { next: Infinity, held: false, touched: false };
       const folders = new Set(drafts);
       const missing = new Set(); // Ordner von Aufträgen, die es nicht mehr gibt (gelöscht, umbenannt; Adressen)
+      const loaded = new Set(); // Konten, deren Ordner in dieser Runde eingelesen wurden
+      const lookup = uri => MailServices.folderLookup.getFolderForURL(uri);
       for (const job of jobs.values()) {
-        const folder = job.folder && MailServices.folderLookup.getFolderForURL(job.folder);
+        let folder = job.folder && lookup(job.folder);
+        if (!folder && job.folder) {
+          // Thunderbird kennt nur schon eingelesene Ordner (kurz nach dem Start, viele Konten): die Ordner des Kontos
+          // einlesen und erneut nachsehen
+          for (const server of MailServices.accounts.allServers) {
+            const uri = server.serverURI;
+            if ((job.folder == uri || job.folder.startsWith(`${uri}/`)) && !loaded.has(uri)) {
+              loaded.add(uri);
+              try {
+                server.rootFolder.descendants; // (der Abruf liest die Ordner ein)
+              } catch {} // gewollt: Konto nicht lesbar, dann bleibt er fehlend
+              folder = lookup(job.folder);
+            }
+          }
+        }
         if (folder) {
           folders.add(folder);
+          this.absent.delete(job.folder);
         } else if (job.folder) {
-          missing.add(job.folder);
+          // fehlend erst, wenn er in einer späteren Runde einige Minuten danach noch fehlt (ein Server, der ihn einmal
+          // nicht auflistet, nimmt ihn sonst vorübergehend aus dem Ordnerbaum); bis dahin wird gewartet
+          const since = this.absent.get(job.folder);
+          if (since === undefined) {
+            this.absent.set(job.folder, Date.now());
+          } else if (Date.now() - since >= SEND_MISSING_WAIT) {
+            missing.add(job.folder);
+          }
         }
       }
       // Nachweis: nur für Entwürfe aus früheren Fassungen (X-Halo-Send-At ohne Auftrag). Aufträge fragen ihn nie
@@ -1569,11 +1603,32 @@ const SendLater = {
         }
         // Verzeichnis nicht lesbar: kein frischer Stand. Nichts gilt als verschwunden, kein Hinweis, nichts abgesagt;
         // liegt hier ein fälliger Auftrag, gleich die nächste Runde, sonst wie gewohnt (Meldung des Ordners, 10 Minuten)
-        if (read.unreadable) {
+        // (ein Ordner, den es nicht mehr gibt, ist nie lesbar: ESR 153 liefert für einen noch als Entwurfsordner
+        // eingetragenen gelöschten Ordner ein leeres Objekt; er gilt als fehlend, nicht als unlesbar)
+        if (read.unreadable && !missing.has(folder.URI)) {
           unread.add(folder.URI);
           fresh.delete(folder.URI);
           complete = false;
-          again ||= [...jobs.values()].some(j => j.folder == folder.URI && j.at <= Date.now());
+          const waiting = [...jobs.values()].filter(j => j.folder == folder.URI && j.at <= Date.now() && j.messageId && !j.stale);
+          again ||= waiting.length > 0;
+          // lokal baut Thunderbird das Verzeichnis erst neu auf, wenn jemand den Ordner öffnet; bloßes Lesen genügt
+          // nicht. Also selbst anstoßen (IMAP legt ein ungültiges Verzeichnis selbst neu an)
+          if (waiting.length && !imap && Date.now() - (this.rebuilt.get(folder.URI) || 0) >= SEND_REBUILD_RETRY) {
+            this.rebuilt.set(folder.URI, Date.now());
+            try {
+              folder.updateFolder(null);
+            } catch (e) {
+              log("send later rebuild error", e);
+            }
+          }
+          // bleibt er unlesbar, einmal Bescheid geben: die Mail ist nicht abgesagt und geht hinaus, sobald er lesbar ist
+          for (const job of waiting) {
+            if (!job.unreadTold && job.at + SEND_UNREAD_NOTICE <= Date.now()) {
+              job.unreadTold = true;
+              await this.saveJob(job);
+              this.tell(tr("“{s}” has not been sent yet because its drafts folder cannot be read. Open the folder so Thunderbird can repair it; the message will then be sent.", { s: job.subject || tr("(no subject)") }), `${job.id} unread`);
+            }
+          }
           continue;
         }
         for (const { hdr, job, copy } of changed) {

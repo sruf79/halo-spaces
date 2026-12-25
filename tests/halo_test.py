@@ -34420,7 +34420,7 @@ Neu
           return out;""")
         cb, mb, pr = res.get("complete"), res.get("more"), res.get("prog")
         ok = (res.get("hooked") and res.get("title") == "Halo Fensteraufgabe" and res.get("head") == "Halo Fensteraufgabe" and res.get("note") == "Notiz im Fenster"
-              and res.get("rows") == ["Start", "Due", "All Day", "Repeat", "Reminder", "List", "Category", "Privacy", "Priority", "Status", "Location", "Add Link…"]
+              and res.get("rows") == ["Start", "Due", "All Day", "Repeat", "Alert", "List", "Category", "Privacy", "Priority", "Status", "Location", "Add Link…"]
               and res.get("buttons") == ["task-actions-markcompleted", "mcTaskMore"] and cb and mb and cb["l"] < mb["l"] and mb["l"] + mb["w"] <= res["inner"][0]
               # Knöpfe oben über der Kopfkarte, nicht darin (vorher griff die Lage der Toolbar-Zeile des Hauptfensters)
               and bool(res.get("card")) and cb["t"] + cb["h"] <= res["card"]["t"] and mb["t"] + mb["h"] <= res["card"]["t"] and cb["t"] >= 0 and mb["l"] + mb["w"] >= res["inner"][0] - 30

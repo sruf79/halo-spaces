@@ -205,6 +205,7 @@ function werkstatt({ panne = "", fertig = FERTIG, typ = "imap" } = {}) {
         entwuerfe.mails.length = 0;
         fields.messageId = `<entwurf${kennung}@x>`;
         const h = entwuerfe.lege(`entwurf${kennung}@x`, "Entwurf", { "x-halo-scheduled": kopf.get("x-halo-scheduled") });
+        h.mime2DecodedSubject = "Halo Plan";
         fields.draftId = entwuerfe.getUriForMsg(h);
       }
     },
@@ -1801,4 +1802,84 @@ test("Später senden, Zeitgeber: start() hängt den Zeitgeber an tick und einen 
     enhancer.restorers.splice(0).forEach(r => r());
     w.context.enhancer = null;
   }
+});
+
+// ---- geplante Mail nicht mehr geplant: Entwurf verschwindet, ohne dass es in diesem Thunderbird geschah
+const NICHT_MEHR = "“Halo Plan” is no longer scheduled and will not be sent. Its draft was changed, moved or deleted, possibly on another device. If it is still in Drafts, open it and schedule it again.";
+
+for (const typ of ["imap", "none"]) {
+  test(`Später senden: Entwurf von außen ersetzt (neue Message-ID, ohne Kopfzeile; ${typ}) – ein einziger Hinweis mit Betreff, nichts im Postausgang, auch nach drei Runden und einem Neustart`, async () => {
+    const w = await geplant({ typ }, -60000);
+    assert.equal(w.job.subject, "Halo Plan");
+    const [alt] = w.entwuerfe.mails.splice(0);
+    const neu = w.entwuerfe.lege("anderswo@x", "Subject: Halo Plan\r\n\r\nam Handy geändert\r\n");
+    neu.mime2DecodedSubject = alt.mime2DecodedSubject;
+    for (let i = 0; i < 3; i++) {
+      await w.SendLater.check();
+    }
+    w.neustart();
+    await w.SendLater.check();
+    w.job.at = Date.now() - 1000; // auch zur Sendezeit nichts
+    await w.SendLater.check(true);
+    assert.deepEqual([w.hinweise, w.gesendet, w.postausgang.mails.length, w.entwuerfe.mails], [[NICHT_MEHR], [], 0, [neu]]);
+  });
+}
+
+test("Später senden: Entwurf hier verschoben oder in einem lokalen Ordner gelöscht (Lauscher gemeldet) – kein Hinweis; ein Löschen, das IMAP meldet, gilt als anderswo", async () => {
+  const w = await geplant({}, -60000);
+  const [alt] = w.entwuerfe.mails.splice(0);
+  w.SendLater.goneHere([alt], true); // verschoben (auch IMAP „in den Papierkorb“)
+  await w.SendLater.check();
+  await w.SendLater.check(true);
+  assert.deepEqual([w.hinweise, w.gesendet, w.SendLater.jobs.get("plan-1").gone], [[], [], true]);
+  const l = await geplant({ typ: "none" }, -60000);
+  const [lokal] = l.entwuerfe.mails.splice(0);
+  l.SendLater.goneHere([lokal], false);
+  await l.SendLater.check();
+  await l.SendLater.check(true);
+  assert.deepEqual([l.hinweise, l.gesendet], [[], []]);
+  const i = await geplant({}, -60000);
+  const [imap] = i.entwuerfe.mails.splice(0);
+  i.SendLater.goneHere([imap], false); // IMAP meldet so auch das Verschwinden am Server
+  await i.SendLater.check();
+  await i.SendLater.check();
+  assert.deepEqual(i.hinweise, [NICHT_MEHR]);
+});
+
+test("Später senden: hat ein zweiter Rechner mit halo den Entwurf übernommen (gleicher Betreff, fremde Kennung), kommt kein Hinweis; eine schon vor dem Update abgesagte Planung bleibt still", async () => {
+  const w = await geplant({}, -60000);
+  w.entwuerfe.mails.splice(0);
+  const neu = w.entwuerfe.lege("zweiter@x", "Subject: Halo Plan\r\n\r\nText\r\n", { "x-halo-scheduled": `${w.job.at} 0123abcd-0123-4abc-8def-0123456789ab` });
+  neu.mime2DecodedSubject = "Halo Plan";
+  await w.SendLater.check();
+  await w.SendLater.check();
+  await w.SendLater.check(true);
+  assert.deepEqual([w.hinweise, w.gesendet], [[], []]);
+  // abgesagt in einer früheren Fassung (gone ohne lost): kein Hinweis nach dem Update
+  const a = await geplant({}, -60000);
+  a.entwuerfe.mails.splice(0);
+  a.job.gone = true;
+  await a.SendLater.saveJob(a.job);
+  await a.SendLater.check(true);
+  await a.SendLater.check(true);
+  assert.deepEqual(a.hinweise, []);
+});
+
+test("Später senden: taucht der Entwurf nach dem Hinweis wieder auf, ist die Mail wieder geplant und geht hinaus; ein zweites Verschwinden bringt keinen zweiten Hinweis", async () => {
+  const w = await geplant({ typ: "none" }, -60000);
+  const [alt] = w.entwuerfe.mails.splice(0);
+  await w.SendLater.check();
+  assert.equal(w.hinweise.length, 1);
+  w.entwuerfe.mails.push(alt);
+  await w.SendLater.check();
+  assert.deepEqual([!!w.SendLater.jobs.get("plan-1").gone, w.SendLater.jobs.get("plan-1").told], [false, true]);
+  w.entwuerfe.mails.splice(0);
+  await w.SendLater.check();
+  await w.SendLater.check(true);
+  assert.equal(w.hinweise.length, 1);
+  w.entwuerfe.mails.push(alt);
+  w.job.at = Date.now() - 1000;
+  alt.setStringProperty("x-halo-scheduled", `${w.job.at} plan-1`);
+  await w.SendLater.check();
+  assert.equal(w.gesendet.length, 1);
 });

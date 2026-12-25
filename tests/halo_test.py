@@ -20825,7 +20825,8 @@ def server_checks(m, results):
 
         def send_later_stale():
             # Maßgeblich ist der Server: am anderen Gerät gelöscht (Thunderbirds Stand kennt den Entwurf noch) heißt nicht senden,
-            # ohne erreichbaren Server wird gewartet. Beides in der gewöhnlichen 30-s-Runde, mit echtem Abruf
+            # ohne erreichbaren Server wird gewartet. Beides in der gewöhnlichen 30-s-Runde, mit echtem Abruf. Am anderen Gerät
+            # gelöscht gibt es genau einen Hinweis mit dem Betreff („nicht mehr geplant“), früher kam keiner
             m.cmd("WebDriver:SetTimeouts", {"script": 150000})
             before = len(servers.smtp.sent)
             sent = lambda: [g for g in servers.smtp.sent[before:] if "Halo Fern" in g[2]]
@@ -20838,6 +20839,7 @@ def server_checks(m, results):
             """
             try:
                 res["plan"] = m.js(later_compose % (ADDON_ID, key) + r"""
+                  SL.__mcNotifyEcht ??= SL.notify; SL.__mcHinweise = []; SL.notify = t => SL.__mcHinweise.push(t);
                   const cw = await openCompose("Halo Fern");
                   SL.schedule(cw, new Date(Date.now() + 3600000));
                   const zu = !!(await until(() => cw.closed, 20000));
@@ -20846,23 +20848,27 @@ def server_checks(m, results):
                 servers.imap.down = True
                 res["ohne"] = m.js(later_compose % (ADDON_ID, key) + faellig + r"""
                   job.at = Date.now() - 1000; h.setStringProperty("x-halo-scheduled", `${job.at} ${job.id}`);
-                  await runde(); return stand();""")
+                  await runde(); return { ...stand(), hinweise: SL.__mcHinweise.length };""")
                 res["ohneGesendet"] = len(sent())
                 with servers.imap.lock:
                     box = servers.imap.boxes["Drafts"]
                     box.messages = [x for x in box.messages if b"Halo Fern" not in x.raw]
                 servers.imap.down = False
                 res["weg"] = m.js(later_compose % (ADDON_ID, key) + faellig + r"""
-                  await runde(); await runde(); return stand();""")
+                  await runde(); await runde(); await runde(); return { ...stand(), hinweise: [...SL.__mcHinweise] };""")
                 time.sleep(5)  # feste Wartezeit: es soll nichts geschehen
             finally:
                 servers.imap.down = False
                 m.js(later_compose % (ADDON_ID, key) + r"""
                   for (const j of [...(SL.jobs?.values() || [])]) await SL.dropJob(j);
+                  if (SL.__mcNotifyEcht) { SL.notify = SL.__mcNotifyEcht; delete SL.__mcNotifyEcht; delete SL.__mcHinweise; }
                   return await cleanup("Halo Fern");""")
                 m.cmd("WebDriver:SetTimeouts", {"script": 30000})
-            ok = (res["plan"]["zu"] and res["ohne"] == {"lokal": True, "job": True, "post": 0} and res["ohneGesendet"] == 0
-                  and res["weg"] == {"lokal": False, "job": True, "post": 0} and not sent())
+            weg = dict(res.get("weg") or {})
+            hinweise = weg.pop("hinweise", None)
+            ok = (res["plan"]["zu"] and res["ohne"] == {"lokal": True, "job": True, "post": 0, "hinweise": 0} and res["ohneGesendet"] == 0
+                  and weg == {"lokal": False, "job": True, "post": 0} and isinstance(hinweise, list) and len(hinweise) == 1
+                  and "Halo Fern" in hinweise[0] and not sent())
             return ok, f"{res} gesendet: {len(sent())}"
         check("Testkonto: Später senden – am Server gelöschter Entwurf wird nicht gesendet, ohne erreichbaren Server wird gewartet", send_later_stale, results)
 

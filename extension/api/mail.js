@@ -369,7 +369,9 @@ const SendLater = {
   // geplante Mails dieses Rechners: Kennung → { id, at, messageId (des Entwurfs), folder, key (Nummer des Entwurfs im
   // Ordner, fehlt bei einem Platzhalter), origURIs, disposition,
   // stale: Entwurf seither geändert, die abgelegte Mail ist veraltet und geht nie hinaus,
-  // gone: Entwurf im noch vorhandenen Konto gelöscht, die Planung ist abgesagt }
+  // gone: Entwurf im noch vorhandenen Konto gelöscht, die Planung ist abgesagt,
+  // subject: Betreff des Entwurfs (für Hinweise), here: Entwurf in diesem Thunderbird gelöscht oder verschoben,
+  // lost: Entwurf verschwunden, ohne dass es hier geschah (Hinweis nach frischem Stand), told: Hinweis gegeben }
   jobs: null,
   // noch nicht erfasste Entwurfsordner: Adresse → Zeit des letzten Abrufs zum Erfassen (nur in dieser Fassung)
   altAsked: new Map(),
@@ -1201,6 +1203,7 @@ const SendLater = {
       }
       draft.setStringProperty(SCHEDULED, `${job.at} ${job.id}`);
       job.messageId = draft.messageId;
+      job.subject = draft.mime2DecodedSubject || "";
       job.folder = draft.folder.URI;
       job.key = this.draftKey(draft);
       await this.saveJob(job);
@@ -1317,11 +1320,20 @@ const SendLater = {
       };
       const LF = Ci.nsIFolderListener;
       MailServices.mailSession.AddFolderListener(this.watch, LF.added | LF.removed | LF.propertyFlagChanged);
+      // in diesem Thunderbird gelöscht oder verschoben: die Absage bleibt still. Sicher von hier sind nur Verschieben
+      // und Löschen in einem lokalen Ordner; IMAP meldet „gelöscht“ auch, wenn die Mail am Server verschwunden ist
+      this.mfnWatch = {
+        msgsDeleted: hdrs => this.goneHere(hdrs, false),
+        msgsMoveCopyCompleted: (move, hdrs) => move && this.goneHere(hdrs, true),
+      };
+      const mfn = MailServices.mfn;
+      mfn.addListener(this.mfnWatch, mfn.msgsDeleted | mfn.msgsMoveCopyCompleted);
       enhancer.restorers.push(() => {
         this.unobserveQuit();
         // (sonst bliebe diese Fassung nach einem Update ohne Neustart über den Lauscher erreichbar)
         MailServices.mailSession.RemoveFolderListener(this.watch);
-        this.watch = null;
+        MailServices.mfn.removeListener(this.mfnWatch);
+        this.watch = this.mfnWatch = null;
         this.gen++;
         this.ended = true;
         clearTimeout(this.retry);
@@ -1360,6 +1372,24 @@ const SendLater = {
     }
     this.check(); // (fängt seine Fehler selbst)
     return true;
+  },
+  mfnWatch: null,
+  // Entwürfe geplanter Mails, die dieses Thunderbird löscht (lokal) oder verschiebt: here merken
+  goneHere(hdrs, moved) {
+    for (const hdr of hdrs || []) {
+      try {
+        if (!moved && hdr.folder?.server?.type == "imap") {
+          continue;
+        }
+        const job = this.jobFor(hdr);
+        if (job && !job.here && this.sameDraft(job, hdr)) {
+          job.here = true;
+          this.saveJob(job).catch(e => log("send later job error", e));
+        }
+      } catch (e) {
+        log("send later job error", e); // Kopf schon ungültig: dann gilt es als anderswo
+      }
+    }
   },
   // Meldung eines Ordners: zählt, wenn es ein Entwurfsordner ist oder einer, in dem ein Auftrag seinen Entwurf hat
   touch(folder) {
@@ -1443,6 +1473,7 @@ const SendLater = {
       const seen = new Set(); // geplante Mails, deren Entwurf noch liegt
       const strangers = new Map(); // Kennungen ohne Auftrag hier → ihr Entwurf (Kopfzeile)
       let complete = update; // alle Ordner frisch gelesen
+      const fresh = new Set(); // in dieser Runde frisch gelesene Ordner (Adressen)
       let reached = true; // kein Abruf gescheitert
       let moved = 0;
       for (const folder of folders) {
@@ -1466,7 +1497,9 @@ const SendLater = {
           pre = { seen: new Set(), unproven: [], strangers: new Map(), changed: [], info: { next: Infinity, grace: Infinity, held: false, touched: false } };
           pre.due = this.dueIn(folder, pre.seen, ids, pre.unproven, pre.strangers, pre.changed, pre.info);
         }
-        const needed = imap && (update || unbound || pre.due.length > 0 || pre.changed.some(c => !c.copy));
+        // (auch, wenn ein Auftrag dieses Ordners seinen Entwurf verloren hat: Hinweis nur nach frischem Stand)
+        const lost = [...jobs.values()].some(j => j.folder == folder.URI && j.lost && !j.here && !j.told);
+        const needed = imap && (update || unbound || lost || pre.due.length > 0 || pre.changed.some(c => !c.copy));
         const retry = imap && pending && Date.now() - (this.altAsked.get(folder.URI) || 0) >= SEND_ALT_RETRY;
         const ask = needed || retry;
         if (ask && pending) {
@@ -1484,6 +1517,9 @@ const SendLater = {
         }
         if (stopped()) {
           break;
+        }
+        if (!imap || ask) {
+          fresh.add(folder.URI);
         }
         // (lokaler Ordner sofort; IMAP nur nach geglücktem Abruf in dieser Runde)
         const captured = !pending || ((!imap || ask) && this.capture(folder, ids, told));
@@ -1632,8 +1668,35 @@ const SendLater = {
           }
           const gone = !seen.has(job.id);
           if (servers.some(uri => job.folder == uri || job.folder.startsWith(`${uri}/`))) {
+            let save = false;
             if (gone != !!job.gone) {
               job.gone = gone;
+              if (!gone) {
+                delete job.here; // wieder da (Löschen widerrufen): geplant wie vorher, ein gegebener Hinweis bleibt gegeben
+                delete job.lost;
+              } else if (!job.here) {
+                job.lost = true;
+              }
+              save = true;
+            }
+            // verschwunden, ohne dass es hier geschah (anderes Gerät, Webmail, am Server ersetzt): einmal Bescheid geben,
+            // aber nur mit frischem Stand und nicht, wenn ein zweiter Rechner mit halo den Entwurf übernommen hat
+            if (gone && job.lost && !job.here && !job.told) {
+              if (fresh.has(job.folder)) {
+                delete job.lost;
+                const subject = job.subject ?? "";
+                const taken = [...strangers.values()].some(h => h.folder?.URI == job.folder && (h.mime2DecodedSubject || "") == subject);
+                if (!taken) {
+                  job.told = true;
+                  await this.saveJob(job);
+                  this.tell(tr("“{s}” is no longer scheduled and will not be sent. Its draft was changed, moved or deleted, possibly on another device. If it is still in Drafts, open it and schedule it again.", { s: subject || tr("(no subject)") }), job.id);
+                }
+                save = true;
+              } else {
+                again = true; // die nächste Runde frischt den Ordner auf
+              }
+            }
+            if (save) {
               await this.saveJob(job);
             }
           } else if (gone && !job.gone && job.at <= Date.now()) {
@@ -1768,6 +1831,7 @@ const SendLater = {
       const isOpen = open.size && (open.has(job?.id) || open.has(folder.getUriForMsg(hdr)));
       if (job) {
         seen?.add(job.id);
+        job.subject ??= hdr.mime2DecodedSubject || ""; // (Auftrag aus einer früheren Fassung; gespeichert mit der nächsten Änderung)
       } else if (hdr.getStringProperty(SCHEDULED)) {
         strangers?.set(hdr.getStringProperty(SCHEDULED).split(" ")[1] || "", hdr);
         continue; // auf einem anderen Rechner geplant, nur der hat die fertige Mail

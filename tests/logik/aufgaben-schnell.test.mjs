@@ -148,3 +148,14 @@ test("Aufgaben: Archivieren läuft über die Speicher-Reihe – eine Änderung d
   c.scheitern = 1;
   assert.equal(await archiveTasks(win, [c.daten.get("a")], false), 0);
 });
+
+test("Aufgaben: Archivieren lässt die Erinnerung unberührt, Zurückholen bestätigt alles bis jetzt (U13bA)", async () => {
+  const { c, win } = kalender();
+  const a = c.lege("a", { title: "A" });
+  Object.assign(a, mitMerkmal(a, c), { id: a.id });
+  c.daten.set("a", a);
+  assert.equal(await archiveTasks(win, [a], true), 1);
+  assert.equal(c.daten.get("a").alarmLastAck, undefined, "Archivieren ändert die Erinnerung nicht");
+  assert.equal(await archiveTasks(win, [c.daten.get("a")], false), 1);
+  assert.ok(c.daten.get("a").alarmLastAck, "Zurückholen setzt alarmLastAck (Verpasstes wird nicht nachgeholt)");
+});

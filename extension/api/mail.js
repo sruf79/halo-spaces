@@ -344,6 +344,8 @@ const SEND_ALT_GRACE = 15 * 60 * 1000;
 // noch nicht erfasster Entwurfsordner: außer in der Startrunde höchstens so oft vom Server holen (Konto, das nie
 // antwortet, hielte sonst jede Runde bis zu einer Minute auf)
 const SEND_ALT_RETRY = 10 * 60 * 1000;
+// Zeitgeber: ohne Änderung und ohne fällige Mail höchstens so oft zur Sicherheit alle Entwurfsordner lesen
+const SEND_SCAN_MAX = 10 * 60 * 1000;
 // Kopieren in den Postausgang: nach so langer Wartezeit ohne Abschluss gilt er als offen (Sperre der Runde frei)
 const SEND_COPY_LIMIT_MS = 60 * 1000;
 // Kunstnummern: Thunderbird vergibt sie für Köpfe ohne Nummer vom Server (z. B. ohne Netz an IMAP abgelegt), ab
@@ -504,8 +506,10 @@ const SendLater = {
     const json = this.path(job.id, "json");
     await IOUtils.writeJSON(json, job, { tmpPath: `${json}.tmp`, flush: true });
     this.jobs.set(job.id, job);
+    this.dirty = true; // Planen, Bearbeiten, Absagen ändern nur Eigenschaften, ohne Meldung eines Ordners
   },
   async dropJob(job) {
+    this.dirty = true;
     this.jobs?.delete(job.id);
     for (const ext of ["eml", "json"]) {
       await IOUtils.remove(this.path(job.id, ext), { ignoreAbsent: true });
@@ -1301,8 +1305,23 @@ const SendLater = {
     if (!this.hooked) {
       this.hooked = true;
       this.observeQuit();
+      // Änderungen in Entwurfsordnern und Ordnern geplanter Mails, unabhängig von Fenstern (eine Runde liest erst dann)
+      this.watch = {
+        onMessageAdded: folder => this.touch(folder),
+        onMessageRemoved: folder => this.touch(folder),
+        onFolderPropertyFlagChanged: (hdr, property, oldFlag, newFlag) => {
+          if ((oldFlag ^ newFlag) & Ci.nsMsgMessageFlags.IMAPDeleted) {
+            this.touch(hdr?.folder);
+          }
+        },
+      };
+      const LF = Ci.nsIFolderListener;
+      MailServices.mailSession.AddFolderListener(this.watch, LF.added | LF.removed | LF.propertyFlagChanged);
       enhancer.restorers.push(() => {
         this.unobserveQuit();
+        // (sonst bliebe diese Fassung nach einem Update ohne Neustart über den Lauscher erreichbar)
+        MailServices.mailSession.RemoveFolderListener(this.watch);
+        this.watch = null;
         this.gen++;
         this.ended = true;
         clearTimeout(this.retry);
@@ -1310,6 +1329,8 @@ const SendLater = {
         clearInterval(this.timer);
         this.timer = this.retry = this.first = null;
         this.hooked = false;
+        this.dirty = true; // beginnt neu: die erste Runde liest wieder alles
+        this.nextDue = 0;
       });
     }
     if (!Services.wm.getMostRecentWindow("mail:3pane")) {
@@ -1318,8 +1339,38 @@ const SendLater = {
     }
     // Modul-Zeitgeber: ein Fenster-Zeitgeber endete mit diesem Hauptfenster,
     // auch wenn ein anderes offen bleibt – und start() setzte ihn nie wieder auf
-    this.timer = setInterval(() => this.check(), 30 * 1000);
+    this.timer = setInterval(() => this.tick(), 30 * 1000);
     this.first = setTimeout(() => this.check(true), 5000);
+  },
+  // Runde des Zeitgebers: nur nachsehen, wenn sich etwas geändert hat (dirty), eine Mail fällig ist (nextDue), eine
+  // Kopie im Postausgang noch weg muss, ein Kopieren aussteht, oder zur Sicherheit alle 10 Minuten. check() selbst
+  // bleibt „jetzt nachsehen“. Math.abs: nach einer zurückgestellten Systemuhr sofort. true: Runde angestoßen
+  dirty: true,
+  nextDue: 0,
+  lastScan: 0,
+  watch: null,
+  // Runde hat die Anzeige geändert (für countScheduled am Ende; null: unbekannt, dann zählen)
+  touched: null,
+  tick(now = Date.now()) {
+    if (this.busy || this.ended) {
+      return false;
+    }
+    if (!this.dirty && this.copiesCleared && !this.hung.size && now < this.nextDue && Math.abs(now - this.lastScan) < SEND_SCAN_MAX) {
+      return false;
+    }
+    this.check(); // (fängt seine Fehler selbst)
+    return true;
+  },
+  // Meldung eines Ordners: zählt, wenn es ein Entwurfsordner ist oder einer, in dem ein Auftrag seinen Entwurf hat
+  touch(folder) {
+    try {
+      if (folder && (folder.isSpecialFolder?.(Ci.nsMsgFolderFlags.Drafts, true) ||
+          [...(this.jobs?.values() || [])].some(j => j.folder && j.folder == folder.URI))) {
+        this.dirty = true;
+      }
+    } catch {
+      this.dirty = true; // gewollt: Ordner nicht zu prüfen, dann lieber einmal mehr lesen
+    }
   },
   async draftFolders() {
     const out = new Set();
@@ -1344,6 +1395,9 @@ const SendLater = {
   },
   // fällige Mails in den Postausgang, dann senden; update: Ordner in jedem Fall vom Server auffrischen
   async check(update = false) {
+    if (update) {
+      this.dirty = true; // (vor der Sperre: eine Bitte während einer laufenden Runde geht sonst verloren)
+    }
     if (this.busy || this.ended) {
       return;
     }
@@ -1362,6 +1416,11 @@ const SendLater = {
       if (stopped()) {
         return;
       }
+      // ab hier liest die Runde: Änderungen danach gelten für die nächste. again: gleich die nächste Runde des
+      // Zeitgebers; info.next: früheste Zeit, zu der in einem Ordner etwas zu tun ist; touched: Anzeige ändert sich
+      this.dirty = false;
+      let again = false, touched = update;
+      const info = { next: Infinity, held: false, touched: false };
       const folders = new Set(drafts);
       for (const job of jobs.values()) {
         const folder = job.folder && MailServices.folderLookup.getFolderForURL(job.folder);
@@ -1377,6 +1436,7 @@ const SendLater = {
       }
       if (!Array.isArray(proof.altPending)) {
         proof = null; // Entwurfsordner noch nicht bekannt: in dieser Runde nur Aufträge, die nächste Runde wieder
+        again = true;
       }
       ids = new Set(proof?.ids);
       told = new Set(proof?.told);
@@ -1398,9 +1458,15 @@ const SendLater = {
         // (auch, wenn ein Entwurf zu einem Auftrag passt, aber nicht der geplante ist: entschieden wird nur frisch)
         // Auftrag hier noch ohne Nummer: bald nach dem Planen binden, nicht erst zur Sendezeit (bis dahin könnte der
         // Entwurf am Server mit gleicher Message-ID ersetzt sein, gebunden würde dann an den neuen)
-        const replaced = [];
+        // Vorab gelesen nur bei IMAP und nur einmal: ohne Abruf in dieser Runde gilt dieses Ergebnis auch unten (ein
+        // Durchlauf je Ordner); nach einem Abruf wird neu gelesen
+        let pre = null;
         const unbound = [...jobs.values()].some(j => j.folder == folder.URI && j.messageId && !this.realKey(j.key));
-        const needed = imap && (update || unbound || this.dueIn(folder, null, ids, null, null, replaced).length > 0 || replaced.some(c => !c.copy));
+        if (imap) {
+          pre = { seen: new Set(), unproven: [], strangers: new Map(), changed: [], info: { next: Infinity, grace: Infinity, held: false, touched: false } };
+          pre.due = this.dueIn(folder, pre.seen, ids, pre.unproven, pre.strangers, pre.changed, pre.info);
+        }
+        const needed = imap && (update || unbound || pre.due.length > 0 || pre.changed.some(c => !c.copy));
         const retry = imap && pending && Date.now() - (this.altAsked.get(folder.URI) || 0) >= SEND_ALT_RETRY;
         const ask = needed || retry;
         if (ask && pending) {
@@ -1412,6 +1478,8 @@ const SendLater = {
           if (needed || [...jobs.values()].some(j => j.folder == folder.URI)) {
             reached = false;
           }
+          // (fällig: gleich wieder versuchen; bloßes Erfassen wartet auf seine 10 Minuten)
+          again ||= needed;
           continue;
         }
         if (stopped()) {
@@ -1422,18 +1490,38 @@ const SendLater = {
         if (pending && captured) {
           proof.altPending = proof.altPending.filter(u => u != folder.URI);
         }
-        const unproven = [];
+        let unproven = [];
         // (noch nicht erfasst: kein Hinweis „nicht gesendet“, die Entwürfe bekommen vielleicht noch den Nachweis)
         if (ask) {
           await this.bindKeys(folder, jobs); // (nur frisch gelesen)
         }
-        const changed = [];
-        const due = this.dueIn(folder, seen, ids, proof && captured ? unproven : null, strangers, changed);
+        let changed = [], due;
+        const collect = proof && captured;
+        if (pre && !ask) {
+          due = pre.due;
+          changed = pre.changed;
+          pre.seen.forEach(id => seen.add(id));
+          pre.strangers.forEach((hdr, id) => strangers.set(id, hdr));
+          if (collect) {
+            unproven = pre.unproven;
+          }
+          // (Wartezeit für Entwürfe ohne Nachweis zählt nur, wenn sie hier gesammelt werden)
+          info.next = Math.min(info.next, pre.info.next, collect ? pre.info.grace : Infinity);
+          info.held ||= pre.info.held;
+          info.touched ||= pre.info.touched;
+        } else {
+          const mine = { next: Infinity, grace: Infinity, held: false, touched: false };
+          due = this.dueIn(folder, seen, ids, collect ? unproven : null, strangers, changed, mine);
+          info.next = Math.min(info.next, mine.next, mine.grace);
+          info.held ||= mine.held;
+          info.touched ||= mine.touched;
+        }
         for (const { hdr, job, copy } of changed) {
           // nur mit frischem Stand (lokal immer; IMAP nur nach geglücktem Abruf in dieser Runde)
           if (imap && !ask || stopped() || jobs.get(job.id) != job) {
             continue;
           }
+          touched = true;
           const own = [job.id, undefined].includes(hdr.getStringProperty(SCHEDULED).split(" ")[1]);
           if (copy) {
             if (own) {
@@ -1454,17 +1542,21 @@ const SendLater = {
           // gilt er als noch nicht gemeldet und kommt in einer späteren Runde wieder dran
           if (told.has(hdr.messageId)) {
             hdr.setStringProperty(SEND_AT, ""); // Kopie einer schon gemeldeten oder gesendeten Mail: nur das Merkmal weg
+            touched = true;
           } else if (this.tellNotSent(hdr)) {
             told.add(hdr.messageId);
             hdr.setStringProperty(SEND_AT, "");
+            touched = true;
           }
         }
         // (erst eben fällig geworden, noch nicht aufgefrischt: die nächste Runde)
         if (!due.length || imap && !ask) {
+          again ||= due.length > 0;
           continue;
         }
         const outbox = this.outbox();
         if (!outbox) {
+          again = true;
           break;
         }
         const done = [];
@@ -1478,6 +1570,7 @@ const SendLater = {
               if (hdr.getStringProperty(SCHEDULED)) {
                 // zweiter Entwurf zu einem Auftrag, der in dieser Runde schon hinausging: bleibt als gewöhnlicher Entwurf
                 this.unmark(hdr);
+                touched = true;
                 continue;
               }
               // Entwurf aus einer früheren Fassung: nur mit Nachweis, und je Nachweis eine Mail (eine Kopie mit
@@ -1493,8 +1586,12 @@ const SendLater = {
               // Planung zurückgenommen wird; ohne Hauptfenster kommt er, sobald eines offen ist)
               this.tell(tr("A scheduled message was not sent. It is in Drafts: open it and send it again."), job ? job.id : hdr.messageId);
             }
+            if (result !== null && !result) {
+              again = true; // nicht abgelegt oder Abschluss offen: gleich wieder versuchen
+            }
             if (result === null || result) {
               // gleich als erledigt vermerken: scheitert das Löschen unten, ginge die Mail sonst in der nächsten Runde erneut
+              touched = true;
               this.unmark(hdr);
               if (job) {
                 await this.dropJob(job);
@@ -1508,6 +1605,7 @@ const SendLater = {
               done.push(hdr);
             }
           } catch (e) {
+            again = true;
             log("send later queue error", e);
           }
         }
@@ -1589,6 +1687,7 @@ const SendLater = {
                 Object.assign(job, { messageId: hdr.messageId, folder: hdr.folder?.URI || "" });
               }
               jobs.set(id, job);
+              again = touched = true; // nachgelesen: die nächste Runde sendet, nicht erst in 10 Minuten
             }
           }
         } catch (e) {
@@ -1596,29 +1695,48 @@ const SendLater = {
         }
       }
       if (moved) {
+        touched = true;
         sendOutboxInBackground();
       }
+      // nächste Runde des Zeitgebers: sofort, sonst zur frühesten Sendezeit (Entwürfe und Aufträge, die noch nicht
+      // abgesagt sind; abgesagte liegen bis zu 7 Tage und hielten sie sonst auf „jetzt“)
+      again ||= info.held || !reached;
+      const ahead = [...jobs.values()].filter(j => !j.gone && j.at > Date.now()).map(j => j.at);
+      this.nextDue = again || stopped() ? 0 : Math.min(info.next, ...ahead);
+      this.lastScan = Date.now();
+      this.touched = touched || info.touched;
     } catch (e) {
       log("send later check error", e);
+      this.nextDue = 0;
+      this.dirty = true;
+      this.touched = true;
     } finally {
       // abgebaut: Nachweis nur noch für hier schon Abgelegtes schreiben, sonst gilt der Stand der neuen Fassung
       if (proof && (!stopped() || altSent)) {
         const after = { ...proof, ids: [...ids], told: [...told] };
         if (JSON.stringify(after) != before) {
           this.saveProof(after);
+          this.touched = true; // (Nachweis ändert die angezeigte Sendezeit)
         }
       }
       this.busy = false;
       this.flush(); // offene Hinweise, sobald ein Hauptfenster offen ist (auch nach einem Neustart)
-      enhancer?.countScheduled(); // Zeile „Send Later“ in den Favoriten
+      // Zeile „Send Later“ in den Favoriten nur nach Änderungen (Änderungen an den Ordnern selbst zählt der Lauscher
+      // der Mailliste); frühe Ausstiege (offline, abgebaut) zählen wie bisher
+      if (this.touched !== false) {
+        enhancer?.countScheduled();
+      }
+      this.touched = null;
     }
   },
   // fällige Entwürfe eines Ordners; seen sammelt die Kennungen aller noch vorhandenen geplanten Mails. ids: Nachweis
   // für Entwürfe aus früheren Fassungen (ohne ihn ist keiner fällig); unproven sammelt die ohne Nachweis, die
   // 15 Minuten über der Sendezeit liegen; strangers sammelt Kennung → Entwurf für Kennungen ohne Auftrag hier;
   // changed sammelt { hdr, job, copy } für Entwürfe, die über Kennung oder Message-ID zu einem Auftrag passen, aber
-  // nicht der geplante sind (copy: der geplante liegt noch, sonst wurde er anderswo ersetzt). Sie sind nie fällig
-  dueIn(folder, seen = null, ids = null, unproven = null, strangers = null, changed = null) {
+  // nicht der geplante sind (copy: der geplante liegt noch, sonst wurde er anderswo ersetzt). Sie sind nie fällig.
+  // info: next = früheste künftige Sendezeit, grace = Ende der Wartezeit eines Entwurfs ohne Nachweis (nur mit
+  // unproven), held = fällig, aber im Verfassen-Fenster offen, touched = Kopfzeile nachgetragen
+  dueIn(folder, seen = null, ids = null, unproven = null, strangers = null, changed = null, info = null) {
     let db;
     try {
       db = folder.msgDatabase;
@@ -1639,6 +1757,9 @@ const SendLater = {
       }
       if (job && !this.scheduledAt(hdr) && !hdr.getStringProperty(SCHEDULED)) {
         hdr.setStringProperty(SCHEDULED, `${job.at} ${job.id}`); // Kopfzeile noch nicht in der Datenbank
+        if (info) {
+          info.touched = true;
+        }
       }
       const at = this.scheduledAt(hdr);
       if (!at) {
@@ -1654,6 +1775,13 @@ const SendLater = {
         // Entwurf aus einer früheren Fassung ohne Nachweis auf diesem Rechner: geht nie hinaus
         if (unproven && !isOpen && now - at >= SEND_ALT_GRACE) {
           unproven.push(hdr);
+        } else if (unproven && info) {
+          // vor Ablauf der Wartezeit: dann nachsehen; offen und schon drüber: nach dem Schließen
+          if (now - at < SEND_ALT_GRACE) {
+            info.grace = Math.min(info.grace ?? Infinity, at + SEND_ALT_GRACE);
+          } else {
+            info.held = true;
+          }
         }
         continue;
       }
@@ -1661,6 +1789,12 @@ const SendLater = {
       // ein zweites Mal hinaus; nach dem Schließen nimmt die nächste Runde sie. Veraltete sofort, für den Hinweis
       if ((at <= now || job?.stale) && !isOpen) {
         due.push(hdr);
+      } else if (info) {
+        if (at <= now || job?.stale) {
+          info.held = true;
+        } else {
+          info.next = Math.min(info.next, at);
+        }
       }
     }
     return due;
@@ -1851,6 +1985,7 @@ const SendLater = {
               }
               // verspäteter Abschluss: Ergebnis merken, Datei jetzt weg, gleich die nächste Runde
               this.hung.set(key, good && (job?.id || true));
+              this.dirty = true;
               remove();
               log("send later copy late", good);
               this.check().catch(e => log("send later late check", e));

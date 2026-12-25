@@ -21016,6 +21016,36 @@ def server_checks(m, results):
             return ok, f"{res} gesendet: {len(servers.smtp.sent) - before}"
         check("Testkonto: Später senden – ist das Konto samt Entwurf entfernt, liegt die Mail zur Sendezeit mit Hinweis in den lokalen Entwürfen, eine abgesagte nicht", send_later_account_gone, results)
 
+        def send_later_tick():
+            # Später senden las früher alle 30 Sekunden jeden Entwurfsordner (IMAP zweimal) und zählte danach die Zeile
+            # „Send Later“ neu. Jetzt ruht der Zeitgeber ohne Änderung und ohne fällige Mail, liest nach 10 Minuten einmal
+            # zur Sicherheit, und eine Meldung eines Entwurfsordners (eigener Ordner-Lauscher) lässt die nächste Runde lesen.
+            # Zeiten werden tick() übergeben, gewartet wird nicht
+            res = m.js(r"""
+              const { MailServices } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
+              const { ExtensionParent } = ChromeUtils.importESModule("resource://gre/modules/ExtensionParent.sys.mjs");
+              const SL = Cu.evalInSandbox("SendLater", ExtensionParent.GlobalManager.getExtension("%s").experimentAPIManager.global);
+              const out = {}, fertig = () => bis(() => !SL.busy, "keine Runde läuft", 20000);
+              out.zeitgeber = !!SL.timer;
+              await fertig(); await SL.check(true); await fertig();
+              const t = Date.now(), ruhe = [];
+              for (let i = 1; i <= 10; i++) { ruhe.push(SL.tick(t + i * 30000)); await fertig(); }
+              out.ruhe = ruhe.filter(Boolean).length;
+              out.sicherheit = SL.tick(t + 11 * 60000); await fertig();
+              out.danach = SL.tick(Date.now() + 30000); await fertig();
+              const [ordner] = await SL.draftFolders();
+              out.ordner = !!ordner;
+              if (ordner) {
+                try {
+                  MailServices.mailSession.QueryInterface(Ci.nsIFolderListener).onMessageAdded(ordner, null);
+                } catch (e) { out.fehler = String(e); }
+                out.meldung = SL.dirty; out.gelesen = SL.tick(Date.now() + 30000); await fertig();
+              }
+              return out;""" % ADDON_ID)
+            ok = res == {"zeitgeber": True, "ruhe": 0, "sicherheit": True, "danach": False, "ordner": True, "meldung": True, "gelesen": True}
+            return ok, f"{res}"
+        check("Testkonto: Später senden – ohne geplante Mail und ohne Änderung ruht der Zeitgeber, nach 10 Minuten liest er einmal, eine Meldung eines Entwurfsordners lässt ihn lesen", send_later_tick, results)
+
         def scheduled_open():
             # „Send Later“ in den Favoriten: Doppelklick öffnet den Entwurf zum Bearbeiten (nicht zum Lesen) mit der Identität seines Kontos;
             # solange er offen ist, geht er auch zur Sendezeit nicht hinaus (sonst käme er mit „Senden“ dort zweimal an), danach schon

@@ -71,12 +71,16 @@ test("Schnellfenster: Uhrzeit aus den Feldern der Zone in Thunderbird, nicht vom
   assert.deepEqual(felder(wallDate({ year: 2027, month: 2, day: 14 })), [2027, 3, 14, 0, 0]);
 });
 
-test("Schnellfenster: unter Linux nur am Fenster begrenzen, sonst am Bildschirm", () => {
+test("Schnellfenster: nur unter Wayland am Fenster begrenzen, unter X11 und sonst am Bildschirm", () => {
   const { quickBounds } = lade();
   // Wayland, zweiter Bildschirm: Fensterlage ab 0, Bildschirm beginnt bei 1920
   const w = { mozInnerScreenX: 100, mozInnerScreenY: 50, innerWidth: 1200, innerHeight: 800,
     screen: { availLeft: 1920, availTop: 0, availWidth: 1920, availHeight: 1080 } };
-  assert.deepEqual({ ...quickBounds(w, "Linux") }, { left: 100, top: 50, width: 1200, height: 800 });
+  assert.deepEqual({ ...quickBounds(w, "Linux", "wayland") }, { left: 100, top: 50, width: 1200, height: 800 });
+  // X11 und XWayland: Bildschirm, sonst bliebe das Schnellfenster bei einem über den Rand ragenden Fenster halb draußen
+  assert.deepEqual({ ...quickBounds(w, "Linux", "x11") }, { left: 1920, top: 0, width: 1920, height: 1080 });
+  assert.deepEqual({ ...quickBounds(w, "Linux", "xwayland") }, { left: 1920, top: 0, width: 1920, height: 1080 });
+  assert.deepEqual({ ...quickBounds(w, "Linux") }, { left: 1920, top: 0, width: 1920, height: 1080 });
   assert.deepEqual({ ...quickBounds(w, "Darwin") }, { left: 1920, top: 0, width: 1920, height: 1080 });
   assert.deepEqual({ ...quickBounds(w, "WINNT") }, { left: 1920, top: 0, width: 1920, height: 1080 });
 });

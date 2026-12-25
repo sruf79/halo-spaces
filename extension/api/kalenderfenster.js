@@ -14,15 +14,25 @@
 
 "use strict";
 
-// Grenzen, in die das Schnellfenster passen muss (Bildschirmkoordinaten). Unter Linux nur das
-// Fenster selbst: unter Wayland beginnt die Fensterlage bei 0, der Bildschirm (screen.availLeft)
-// nicht, und auf einem zweiten Bildschirm landete das Fenster weit weg
-function quickBounds(w, os) {
-  if (os == "Linux") {
+// Grenzen, in die das Schnellfenster passen muss (Bildschirmkoordinaten). Nur unter Wayland das
+// Fenster selbst: dort beginnt die Fensterlage bei 0, der Bildschirm (screen.availLeft) nicht, und auf
+// einem zweiten Bildschirm landete das Fenster weit weg. Unter X11 (auch XWayland), macOS und Windows der
+// Bildschirm: ragt das Programmfenster über dessen Rand, bliebe das Schnellfenster sonst halb draußen
+function quickBounds(w, os, protocol = "") {
+  if (os == "Linux" && protocol == "wayland") {
     return { left: w.mozInnerScreenX, top: w.mozInnerScreenY, width: w.innerWidth, height: w.innerHeight };
   }
   const s = w.screen;
   return { left: s.availLeft, top: s.availTop, width: s.availWidth, height: s.availHeight };
+}
+
+// Fensterprotokoll unter Linux ("wayland", "x11", "xwayland"); sonst und bei Fehlern leer
+function windowProtocol() {
+  try {
+    return Cc["@mozilla.org/gfx/info;1"].getService(Ci.nsIGfxInfo).windowProtocol || "";
+  } catch {
+    return ""; // gewollt: kein Linux oder Angabe fehlt, dann wie X11 am Bildschirm
+  }
 }
 
 // Alle Eingaben des Schnellfensters als ein Text (nur die sichtbaren Werte):
@@ -1253,7 +1263,7 @@ class EnhancerKalender {
     const PANEL_W = 380;
     // Mitte der Spitze mindestens so weit vom Rand: Rundung 20 + halbe Breite 12
     const TIP_EDGE = 32;
-    const bounds = quickBounds(w, Services.appinfo.OS);
+    const bounds = quickBounds(w, Services.appinfo.OS, Services.appinfo.OS == "Linux" ? windowProtocol() : "");
     const screenRight = bounds.left + bounds.width;
     panel.__mcPlaced = null;
     // wie Apple Kalender: Doppelklick legt sofort sichtbar einen vorläufigen

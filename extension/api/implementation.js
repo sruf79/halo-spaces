@@ -5530,6 +5530,12 @@ function hookTaskLists(win, restorers) {
   };
   const composite = cal.view.getCompositeCalendar(win);
   composite.addObserver(observer);
+  // Fenster zu: sofort abmelden (der Sammelkalender bleibt an den Kalendern angemeldet, siehe Kalendersuche)
+  win.addEventListener("unload", () => {
+    try {
+      composite.removeObserver(observer);
+    } catch {} // gewollt: Kalender-Dienst beim Beenden schon fort
+  }, { once: true });
 
   // Kalender ohne Aufgaben in „Task Lists“ ausblenden
   const calList = doc.getElementById("calendar-list");
@@ -16586,6 +16592,10 @@ class CardEnhancer {
       },
     };
     this.restorers.push(() => CalSearch.remove(w));
+    // Fenster zu bei offener Suche: Beobachter sofort abmelden. Thunderbirds Sammelkalender des Fensters bleibt an
+    // den Kalendern angemeldet (beim Schließen meldet Thunderbird nur seinen Verwalter-Beobachter ab); der Beobachter
+    // liefe sonst auf dem geschlossenen Fenster weiter und hielte es fest
+    w.addEventListener("unload", () => w.__mcCalSearch && CalSearch.unwatch(w), { once: true });
     const currentTarget = () => {
       const tab = w.document.getElementById("tabmail")?.currentTabInfo;
       const target = SEARCH_TARGETS[tab?.mode?.name];

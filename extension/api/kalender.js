@@ -2100,6 +2100,8 @@ function endTimeMenu(win, edit, io, host = null) {
     if (event.button != 0 || !io.usable() || list.state == "open" || list.state == "showing") {
       return;
     }
+    aktiv = -1;
+    perTaste = false;
     fill();
     // knapp unter dem Feld, die Zeiten der Liste etwas links der Uhrzeit des
     // Feldes (Häkchen-Spalte davor)
@@ -2109,6 +2111,7 @@ function endTimeMenu(win, edit, io, host = null) {
   list.__mcRefill = () => {
     if (list.state == "open" && io.usable()) {
       fill();
+      aktiv = perTaste ? [...list.children].findIndex(m => m.hasAttribute("checked")) : -1;
       zeigeAktiv();
     }
   };
@@ -2120,21 +2123,27 @@ function endTimeMenu(win, edit, io, host = null) {
   // Tastenweg: Alt+↓ öffnet die Liste, ↑/↓ wählen, Eingabetaste übernimmt, Esc schließt; eigene Auswahl, weil die Liste
   // keine Tasten nimmt (ignorekeys)
   let aktiv = -1;
+  let perTaste = false; // Liste mit Alt+↓ geöffnet: nur dann gehören Pfeile und Eingabetaste der Liste
   function zeigeAktiv() {
     [...list.children].forEach((m, i) => (i == aktiv ? m.setAttribute("_moz-menuactive", "true") : m.removeAttribute("_moz-menuactive")));
   }
   edit.box.addEventListener("keydown", event => {
     const offen = list.state == "open";
     if (event.key == "ArrowDown" && event.altKey && !offen && list.state != "showing" && io.usable()) {
+      edit.pick(event.target.closest?.(".mc-time-seg")); // angefangene Ziffer zuerst übernehmen, sonst überschreibt sie später die Wahl aus der Liste
+      perTaste = true;
       fill();
       aktiv = [...list.children].findIndex(m => m.hasAttribute("checked"));
       list.openPopup(edit.box, "after_start", -40, 0, false, false);
       zeigeAktiv();
-    } else if (offen && (event.key == "ArrowDown" || event.key == "ArrowUp")) {
+    } else if (offen && perTaste && (event.key == "ArrowDown" || event.key == "ArrowUp")) {
       aktiv = Math.max(0, Math.min(list.children.length - 1, aktiv + (event.key == "ArrowDown" ? 1 : -1)));
       zeigeAktiv();
-    } else if (offen && event.key == "Enter" && aktiv >= 0) {
-      list.children[aktiv].doCommand();
+    } else if (offen && perTaste && event.key == "Enter" && aktiv >= 0) {
+      // Wahl als Zeitpunkt merken: pick kann __mcRefill auslösen und aktiv neu setzen
+      const gewaehlt = new Date(io.start().getTime() + (aktiv + 1) * 30 * 60000);
+      edit.pick(event.target.closest?.(".mc-time-seg")); // angefangene Ziffer zuerst übernehmen
+      io.set(gewaehlt);
       list.hidePopup();
     } else if (event.key == "Escape" && offen) {
       list.hidePopup();

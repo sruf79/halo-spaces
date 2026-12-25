@@ -445,8 +445,11 @@ test("Archiv: Platzbedarf schätzt bei IMAP ohne lokale Größe nach Mailzahl, S
   assert.equal(A.missingBytes(1e9, 5e9), 0);
   // geschätzt (IMAP, Größe 0): 100 000 Mails = 10 GB; Archiv mit allen Mails (3 GB echt) -> nichts fehlt, 90 000 -> 1 GB
   const schaetz = A.needBytes(100000, 0, "imap");
-  assert.equal(A.missingBytes(schaetz, 3e9, 100000, 100000), 0);
-  assert.equal(A.missingBytes(schaetz, 3e9, 100000, 90000), 1e9);
+  assert.equal(A.missingBytes(schaetz, 3e9, 100000, 100000, true), 0);
+  assert.equal(A.missingBytes(schaetz, 3e9, 100000, 90000, true), 1e9);
+  // bekannte Größe: nur (a), auch wenn die Mailzahl weniger fehlend nahelegt; geschätzt: (b)
+  assert.equal(A.missingBytes(30e9, 3e9, 100000, 60000, false), 27e9);
+  assert.equal(A.missingBytes(30e9, 3e9, 100000, 60000, true), 12e9);
   assert.equal(A.missingBytes(30e9, 30e9, 100000, 100000), 0); // POP3 wie bisher
   assert.equal(A.missingBytes(30e9, 0, 100000, 0), 30e9); // ohne Archiv wie bisher
   // frei < Bedarf + Reserve: gesperrt; genug: frei; unbekannt: nicht sperren

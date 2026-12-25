@@ -10598,7 +10598,10 @@ def dialog_checks(m, results):
             for (const id of ids) { try { am.removeActivity(id); } catch {} }
             leeren();
             await bis(() => !ad.querySelector("li.activityitem"), "Liste leer", 3000); await ruhig(300);
-            out.emptyText = cs(ad.getElementById("activityView"), "::after").content; out.clearEmpty = cs(ad.getElementById("clearListButton")).display;
+            // (manche Versionen geben content als „attr(mc-empty)“ zurück statt aufgelöst: dann der Wert des Attributs)
+            { const av = ad.getElementById("activityView"), c = cs(av, "::after").content;
+              out.emptyText = c == "attr(mc-empty)" ? `"${av.getAttribute("mc-empty") || ""}"` : c; out.emptyRaw = c; }
+            out.clearEmpty = cs(ad.getElementById("clearListButton")).display;
           } finally { for (const p of procs) { try { p.state = Ci.nsIActivityProcess.STATE_COMPLETED; } catch {} }
                       for (const id of ids) { try { am.removeActivity(id); } catch {} } await shut(aw); }
           return out;""")

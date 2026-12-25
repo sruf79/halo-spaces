@@ -8133,10 +8133,6 @@ ul[is="customization-palette"] .preview-label {
   background-size: 100% var(--mt-hairline) !important;
 }
 
-#activityManager li.activitygroup li.activityitem[mc-run] {
-  padding-inline-start: 0 !important;
-}
-
 #activityManager li.activityitem[mc-run] > img {
   display: none !important;
 }

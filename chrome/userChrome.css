@@ -10490,7 +10490,9 @@ calendar-minimonth:not(#calMinimonth, #today-minimonth, #from-minimonth, #to-min
 
 @media (prefers-reduced-motion: reduce) {
   :root[mc-tab="calendar"] #viewToggle,
-  :root[mc-tab="chat"] #chat-view-toolbox {
+  :root[mc-tab="chat"] #chat-view-toolbox,
+  :root[mc-search-wide][mc-tab="calendar"] #viewToggle,
+  :root[mc-search-wide][mc-tab="chat"] #chat-view-toolbox {
     transition: none !important;
   }
 }

@@ -94,3 +94,17 @@ test("Kalendersuche: Sortierung wie die Tagesgruppen, Index von heute", () => {
   assert.equal(calSearchTodayIndex(s, 2), 1);
   assert.equal(calSearchTodayIndex(s, 3), 3);
 });
+
+// Urb0c F4: Bei „Bewegung reduzieren“ blenden die Knöpfe auch beim Öffnen (mc-search-wide) ohne Übergang aus
+test("Urb0c: Bewegung reduzieren schaltet den Übergang auch bei mc-search-wide ab", async () => {
+  const { readFileSync } = await import("node:fs");
+  for (const datei of ["spaces.css", "userChrome.css"]) {
+    const css = readFileSync(new URL(`../../chrome/${datei}`, import.meta.url), "utf8");
+    const i = css.indexOf('@media (prefers-reduced-motion: reduce) {\n  :root[mc-tab="calendar"] #viewToggle');
+    assert.ok(i > 0, `${datei}: Block für Bewegung reduzieren`);
+    const block = css.slice(i, css.indexOf("\n}\n", i));
+    assert.match(block, /:root\[mc-search-wide\]\[mc-tab="calendar"\] #viewToggle/);
+    assert.match(block, /:root\[mc-search-wide\]\[mc-tab="chat"\] #chat-view-toolbox/);
+    assert.match(block, /transition: none !important/);
+  }
+});

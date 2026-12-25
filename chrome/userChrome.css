@@ -2403,9 +2403,16 @@ body:has(> #accountCentral),
 }
 
 /* Thunderbird zieht unter dem Kopf eine zweite Linie (Rand der Hinweisleisten)
-   – zusammen mit der des Kopfs eine doppelt dicke, zweifarbige Kante */
+   – zusammen mit der des Kopfs eine doppelt dicke, zweifarbige Kante. Ab
+   Thunderbird 163 sitzt dieselbe Linie als oberer Rand am Mailinhalt
+   (aboutMessage.css: #messagepane border-block-start) und stand fest unter dem
+   Kopf; ohne sie bleibt dort nur der leise Schatten beim Scrollen */
 #mail-notification-top {
   border-block-end: none !important;
+}
+
+#messagepane {
+  border-block-start: none !important;
 }
 
 /* Einladung (iMIP-Leiste): graue Kapsel wie der Verteiler-Hinweis statt

@@ -1332,7 +1332,7 @@ body.layout-wide {
    Maintainer 15.11.2026): All Inboxes/All Sent/Starred und die Schlagwörter
    stehen mit Symbol und Text bündig über den Ordnern der Konten; die Konten
    darunter je Stufe eine Textspalte tiefer */
-#folderTree > li:is([data-mode="smart"], [data-mode="tags"], [data-mode="mc-search"]) li > .container {
+#folderTree > li:is([data-mode="smart"], [data-mode="mc-fav"], [data-mode="tags"], [data-mode="mc-search"]) li > .container {
   padding-inline-start: calc(var(--mt-fav-row-start) + var(--depth, 0) * var(--mt-fav-level)) !important;
 }
 
@@ -5930,6 +5930,45 @@ menupopup > .folderMenuItem:is([_moz-menuactive]:not([disabled]), [disabled]) {
 
 @media (prefers-color-scheme: dark) {
   #spacesToolbar #settingsButton[mc-update]::after {
+    background: #FF453A;
+    box-shadow: 0 0 0 2px #303032;
+  }
+}
+
+/* UxPoQ (designer 25.12.2026): Zähler am Chat-Symbol an der Stelle des roten Punkts an Settings, Mitte 14 px rechts
+   und über der Symbolmitte, 16 px hoch, wächst nach links (rechtes Ende fest), ab 100 „99+“ (Merkmal mc-many) */
+#spacesToolbar #chatButton > .spaces-badge-container {
+  inset-inline: auto !important;
+  left: auto !important;
+  right: calc(50% - 22px) !important;
+  top: calc(50% - 22px) !important;
+  box-sizing: border-box;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4.5px;
+  border-radius: 8px;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 16px;
+  text-align: center;
+  color: #FFF;
+  background: #FF3B30;
+  box-shadow: 0 0 0 2px #F7F7F9;
+  z-index: 2;
+  pointer-events: none;
+}
+
+#spacesToolbar #chatButton[mc-many] > .spaces-badge-container {
+  font-size: 0;
+}
+
+#spacesToolbar #chatButton[mc-many] > .spaces-badge-container::after {
+  content: "99+";
+  font-size: 11px;
+}
+
+@media (prefers-color-scheme: dark) {
+  #spacesToolbar #chatButton > .spaces-badge-container {
     background: #FF453A;
     box-shadow: 0 0 0 2px #303032;
   }

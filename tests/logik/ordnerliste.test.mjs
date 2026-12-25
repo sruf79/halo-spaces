@@ -200,3 +200,23 @@ test("Ordnerliste Pfeil links: keine sichtbare Zeile darüber, nichts wird gewä
   const wichtig = seitenZeile("Wichtig", { eltern: gmail });
   assert.equal(folderSideTarget([wichtig], wichtig, false), null);
 });
+
+// UxXrM: sind „Gruppierte Ordner“ aus, stehen „Send Later“ und „Starred“ in einem eigenen Abschnitt „Favourites“ oben;
+// gibt es keine der beiden, entfällt er (designer 25.12.2026)
+test("UxXrM: ohne Gruppierte Ordner eigener Abschnitt nur mit Send Later oder Starred", () => {
+  const { favouritePlace } = lade();
+  assert.equal(favouritePlace(true, false, false), "smart");
+  assert.equal(favouritePlace(true, true, true), "smart");
+  assert.equal(favouritePlace(false, true, false), "own");
+  assert.equal(favouritePlace(false, false, true), "own");
+  assert.equal(favouritePlace(false, false, false), "none");
+});
+
+test("UxXrM: eigener Abschnitt sieht aus wie „Favourites“ und verschwindet mit dem Add-on", async () => {
+  const { readFileSync } = await import("node:fs");
+  const css = readFileSync(new URL("../../chrome/userChrome.css", import.meta.url), "utf8");
+  const ml = readFileSync(new URL("../../extension/api/mailliste.js", import.meta.url), "utf8");
+  assert.match(css, /#folderTree > li:is\(\[data-mode="smart"\],[^)]*\[data-mode="mc-fav"\][^)]*\) li > \.container \{/);
+  assert.match(ml, /tree\.querySelector\(':scope > li\[data-mode="mc-fav"\]'\)\?\.remove\(\);/);
+  assert.match(ml, /pane\.getRowForFolder = pane\.__mcRowFor;/);
+});

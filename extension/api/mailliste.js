@@ -176,6 +176,12 @@ function folderSideTarget(rows, selected, toChild) {
   return parent;
 }
 
+// UxXrM: wo stehen „Send Later“ und „Starred“? Im Abschnitt „Favourites“ von Thunderbird, sind „Gruppierte Ordner“
+// aus im eigenen Abschnitt oben, gibt es keine der beiden gar nicht (designer 25.12.2026)
+function favouritePlace(hasSmart, anyScheduled, anyStarred) {
+  return hasSmart ? "smart" : anyScheduled || anyStarred ? "own" : "none";
+}
+
 // Liste der eingeklappten Abschnitte nach dem Umschalten von `mode`: war er eingeklappt, fällt er heraus, sonst kommt er dazu
 function collapsedModesToggled(collapsed, mode, wasCollapsed) {
   const zu = collapsed.filter(m => m != mode);
@@ -2770,13 +2776,48 @@ class EnhancerMailliste {
       }
     };
     const retried = new Set();
+    // Abschnitt für „Send Later“ und „Starred“: Thunderbirds „Favourites“, sind „Gruppierte Ordner“ aus ein eigener
+    // Abschnitt oben (Aufbau wie der Abschnitt „Search“ in mailkarten.js), ohne beide keiner (UxXrM, designer 25.12.2026)
+    const favHost = () => {
+      const smart = tree.querySelector(':scope > li[data-mode="smart"]');
+      let own = tree.querySelector(':scope > li[data-mode="mc-fav"]');
+      if (favouritePlace(!!smart, !!this.scheduledCount, !!this.starredAny) != "own") {
+        own?.remove();
+        return smart;
+      }
+      if (!own) {
+        own = doc.createElement("li");
+        own.className = "unselectable";
+        own.dataset.mode = "mc-fav";
+        const head = doc.createElement("div");
+        head.className = "mode-container";
+        const title = doc.createElement("div");
+        title.className = "mode-name";
+        if (L.native) {
+          doc.l10n?.setAttributes(title, "folder-pane-mode-header-smart");
+        } else {
+          title.textContent = L.favourites;
+        }
+        head.append(title);
+        own.append(head, doc.createElement("ul"));
+        const first = tree.querySelector(':scope > li[data-mode]:not([data-mode="mc-search"])');
+        first ? first.before(own) : tree.append(own);
+      }
+      return own;
+    };
     // eigene Zeile unter den Favoriten: attr = Merkmal der Zeile, any = zeigen?, folderFor(anlegen),
     // after = Zeile, hinter der sie steht
     const favouriteRow = (attr, any, folderFor, label, after) => {
       if (gone()) {
         return;
       }
-      const smart = tree.querySelector(':scope > li[data-mode="smart"]');
+      const smart = favHost();
+      // Abschnitt gewechselt („Gruppierte Ordner“ umgeschaltet): Zeile im anderen Abschnitt entfernen
+      for (const old of tree.querySelectorAll(`:scope > li[data-mode] > ul > li[${attr}]`)) {
+        if (old.parentNode.parentNode != smart) {
+          old.remove();
+        }
+      }
       const folder = folderFor(any);
       let row = smart?.querySelector(`:scope > ul > li[${attr}]`);
       if (!smart || !folder || !win.folderPane?._createFolderRow) {
@@ -2931,6 +2972,17 @@ class EnhancerMailliste {
     };
     if (modesDesc?.get && modesDesc.configurable) {
       Object.defineProperty(pane, "activeModes", { configurable: true, enumerable: modesDesc.enumerable, set: modesDesc.set, get: modesGet });
+    }
+    // Zeilen im eigenen Abschnitt „Favourites“ (UxXrM): Thunderbird sucht nur in seinen aktiven Abschnitten, die
+    // Auswahl nach dem Klick fände die Zeile sonst nicht
+    if (pane && !pane.__mcRowFor && typeof pane.getRowForFolder == "function") {
+      const orig = pane.__mcRowFor = pane.getRowForFolder;
+      pane.getRowForFolder = function (folderOrURI, modeName) {
+        const uri = typeof folderOrURI == "string" ? folderOrURI : folderOrURI?.URI;
+        const own = modeName ? null : [...tree.querySelectorAll(':scope > li[data-mode="mc-fav"] > ul > li')]
+          .find(r => r.uri == uri && !r.hasAttribute("data-mc-hide"));
+        return own || orig.call(this, folderOrURI, modeName);
+      };
     }
     const apply = () => {
       try {
@@ -3243,6 +3295,11 @@ class EnhancerMailliste {
       win.removeEventListener("keydown", onSideKey, true);
       delete tree.rows;
       tree.querySelectorAll(':scope > li[data-mode="mc-search"]').forEach(li => li.remove());
+      tree.querySelector(':scope > li[data-mode="mc-fav"]')?.remove();
+      if (pane?.__mcRowFor) {
+        pane.getRowForFolder = pane.__mcRowFor;
+        delete pane.__mcRowFor;
+      }
       // (nur den eigenen Getter zurücknehmen – hat eine neuere Version schon übernommen, bleibt deren)
       if (Object.getOwnPropertyDescriptor(pane || {}, "activeModes")?.get === modesGet) {
         Object.defineProperty(pane, "activeModes", modesDesc);

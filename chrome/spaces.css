@@ -14863,6 +14863,12 @@ notification-message toolbarbutton.notification-button > .toolbarbutton-menubutt
   display: none !important;
 }
 
+/* Zeitzone: nur mit „Time zone support“ (Einstellungen › Calendar), nie bei ganztägigen Terminen */
+#mcQuickPanel .mc-qc:not([data-tz]) .mc-tz,
+#mcQuickPanel .mc-qc[data-allday] .mc-tz {
+  display: none !important;
+}
+
 #mcQuickPanel .mc-qc:not([data-due]) .mc-td :is(input[type="date"], input[type="time"], .mc-date-edit, .mc-time-edit) {
   visibility: hidden !important;
 }

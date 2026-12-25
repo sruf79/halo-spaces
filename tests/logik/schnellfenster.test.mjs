@@ -6,7 +6,7 @@ import { lade } from "./lader.mjs";
 
 const { quickFieldState, quickTitle, parseNatural, wallDate } = lade();
 const TEXT = ["title", "location", "notes", "startDate", "startTime", "endDate", "endTime", "dueDate", "dueTime",
-  "repeat", "alert", "showAs", "privacy", "priority", "category", "calendar"];
+  "repeat", "alert", "showAs", "privacy", "priority", "category", "timezone", "calendar"];
 const felder = () => Object.fromEntries([...TEXT.map(k => [k, { type: "text", value: "" }]),
   ["allDay", { type: "checkbox", checked: false }], ["hasDue", { type: "checkbox", checked: false }]]);
 
@@ -23,6 +23,20 @@ test("Schnellfenster: jedes Feld zählt als Eingabe", () => {
     f[k].checked = true;
     assert.notEqual(quickFieldState(f), start, k);
   }
+});
+
+// Zeile „Time Zone“ (N19): eigene Einstellung vor Thunderbirds gemerktem Häkchen „Show Time Zones“
+test("Schnellfenster: „Time zone support“ – eigene Einstellung vor Thunderbirds Häkchen", () => {
+  const PREF = "extensions.mailcards.timezoneSupport";
+  const mit = (prefs, speicher) => {
+    const x = lade({ prefs });
+    x.context.Services.xulStore.getValue = () => speicher;
+    return x.timezoneSupport();
+  };
+  assert.equal(mit({}, ""), false);
+  assert.equal(mit({ [PREF]: true }, ""), true);
+  assert.equal(mit({ [PREF]: false }, "true"), false);
+  assert.equal(mit({}, "true"), true);
 });
 
 test("Schnellfenster: nur Leerzeichen ist keine Eingabe", () => {

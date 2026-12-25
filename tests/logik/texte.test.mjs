@@ -98,3 +98,12 @@ test("Texte: Knopftexte des Info-Fensters sind in allen fünf Sprachen höchsten
     }
   }
 });
+
+// Zeile „Time Zone“ im Schnellfenster und Schalter in Einstellungen › Calendar (N19)
+test("Texte: Zeitzone im Schnellfenster und ihr Schalter sind in allen vier Sprachen übersetzt", () => {
+  const x = lade();
+  const NEU = ["Time Zone", "Other…", "Time zone support", "Choose a time zone for each event."];
+  for (const lang of ["DE", "FR", "ES", "IT"]) {
+    assert.deepEqual(NEU.filter(k => !(k in x[lang])), [], `${lang}: fehlende Texte`);
+  }
+});

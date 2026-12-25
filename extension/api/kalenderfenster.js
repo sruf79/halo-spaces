@@ -30,7 +30,7 @@ function quickBounds(w, os) {
 // neues Feld im Schnellfenster gehört hierher, sonst ginge seine Eingabe
 // verloren (tests/logik/schnellfenster.test.mjs)
 const QUICK_FIELDS = ["title", "location", "notes", "allDay", "startDate", "startTime", "endDate", "endTime",
-  "hasDue", "dueDate", "dueTime", "repeat", "alert", "showAs", "privacy", "priority", "category", "calendar"];
+  "hasDue", "dueDate", "dueTime", "repeat", "alert", "showAs", "privacy", "priority", "category", "timezone", "calendar"];
 function quickFieldState(f) {
   return JSON.stringify(QUICK_FIELDS
     .map(k => (f[k].type == "checkbox" ? f[k].checked : String(f[k].value).trim())));
@@ -62,6 +62,20 @@ function quickTitle(text, last, parse) {
 // Zeitpunkt, der zeigte bei abweichender Zone eine andere Uhrzeit
 function wallDate(dt) {
   return new Date(dt.year, dt.month, dt.day, dt.hour || 0, dt.minute || 0, dt.second || 0);
+}
+
+// Zeile „Time Zone“ im Schnellfenster (Einstellungen › Calendar „Time zone support“). Ohne eigene Wahl
+// gilt Thunderbirds gemerktes Häkchen „Show Time Zones“ aus dem großen Termin-Fenster, sonst aus
+const TIMEZONE_PREF = "extensions.mailcards.timezoneSupport";
+function timezoneSupport() {
+  if (Services.prefs.prefHasUserValue(TIMEZONE_PREF)) {
+    return Services.prefs.getBoolPref(TIMEZONE_PREF, false);
+  }
+  try {
+    return Services.xulStore.getValue("chrome://calendar/content/calendar-event-dialog.xhtml", "cmd_timezone", "checked") == "true";
+  } catch {
+    return false; // gewollt: Speicher nicht lesbar, es gilt „aus“
+  }
 }
 
 // Today-Pane: welcher Termin von heute soll sichtbar sein (UOovA, designer 23.12.2026)? Der laufende, sonst der
@@ -209,8 +223,8 @@ class EnhancerKalender {
     // wie die Zeitfelder (timeSegEdit) nach dem Uhrzeitformat des Systems,
     // sonst zu „02:00 PM“ und aufgeklappt „14:00“
     const fmtTime = new Services.intl.DateTimeFormat(undefined, { timeStyle: "short" });
-    const toCal = (js, dateOnly) => {
-      const dt = cal.dtz.jsDateToDateTime(js, cal.dtz.defaultTimezone);
+    const toCal = (js, dateOnly, zone = cal.dtz.defaultTimezone) => {
+      const dt = cal.dtz.jsDateToDateTime(js, zone);
       if (dateOnly) {
         dt.isDate = true;
       }
@@ -255,11 +269,14 @@ class EnhancerKalender {
       f.privacy = el("select", {}, ...options([["PUBLIC", tr("Public")], ["PRIVATE", tr("Private")], ["CONFIDENTIAL", tr("Confidential")]]));
       // Priorität aus Thunderbirds großem Fenster (PRIORITY 0/9/5/1), nur bei Aufgaben
       f.priority = el("select", {}, ...options([["0", tr("None|priority")], ["9", tr("Low")], ["5", tr("Medium")], ["1", tr("High")]]));
+      // Zeitzone (N19): Liste füllt fillZones beim Öffnen
+      f.timezone = el("select", {});
       const row = (label, cls, ...ctrls) => el("div", { class: `mc-qc-row ${cls || ""}` }, el("label", {}, label), el("div", { class: "mc-qc-ctrl" }, ...ctrls));
       f.details = el("div", { class: "mc-qc-details" },
         row(tr("All Day"), "mc-ev", f.allDay),
         row(tr("Starts"), "mc-ev", f.startDate, f.startTime),
         row(tr("Ends"), "mc-ev", f.endDate, f.endTime),
+        row(tr("Time Zone"), "mc-ev mc-tz", f.timezone),
         row(tr("Due"), "mc-td", f.hasDue, f.dueDate, f.dueTime),
         row(tr("Repeat"), "mc-ev", f.repeat),
         row(tr("Alert"), "", f.alert),
@@ -332,6 +349,17 @@ class EnhancerKalender {
         updateCategory();
       };
       const selectedCalendar = () => cal.manager.getCalendarById(f.calendar.value);
+      // Zeitzone: eigene Zone, zuletzt benutzte, „Other…“ (Thunderbirds Auswahl). Die Felder Starts/Ends
+      // gelten in der gewählten Zone; ohne „Time zone support“ und bei ganztägigen Terminen in der eigenen
+      const zones = new Map();
+      const addZone = z => {
+        if (z && !zones.has(z.tzid)) {
+          zones.set(z.tzid, z);
+          f.timezone.insertBefore(el("option", { value: z.tzid }, z.displayName), f.timezone.querySelector("hr"));
+        }
+        return z;
+      };
+      const eventZone = () => (root.hasAttribute("data-tz") && !f.allDay.checked && zones.get(f.timezone.value)) || cal.dtz.defaultTimezone;
       // Sichtbarkeit nur, soweit der Kalender sie kann (wie Thunderbirds Fenster)
       const updatePrivacy = () => {
         const c = selectedCalendar();
@@ -399,6 +427,9 @@ class EnhancerKalender {
         if (f.privacy.value != "PUBLIC") {
           set.push(chosen(f.privacy));
         }
+        if (eventZone().tzid != cal.dtz.defaultTimezone.tzid) {
+          set.push(eventZone().displayName);
+        }
         // Priorität nur bei Aufgaben und nur, wenn eine gewählt ist
         if (state.mode == "task" && f.priority.value != "0") {
           set.push({ 1: tr("High priority"), 5: tr("Medium priority"), 9: tr("Low priority") }[f.priority.value]);
@@ -433,7 +464,7 @@ class EnhancerKalender {
         exact: [f.startDate.__mcExact, f.endDate.__mcExact],
         custom: [f.repeat, f.alert].map(x => customOption(x).textContent),
         state: Object.fromEntries(["__mcRecurrence", "__mcAlertSpec", "__mcParsed", "__mcManualTime", "__mcDefaults", "__mcKeep"].map(k => [k, panel[k]])),
-        attributes: ["data-expanded", "data-allday", "data-due"].filter(a => root.hasAttribute(a)),
+        attributes: ["data-expanded", "data-allday", "data-due", "data-tz"].filter(a => root.hasAttribute(a)),
         opened: panel.__mcOpened,
         uid: panel.__mcUid || cal.getUUID(),
       });
@@ -446,9 +477,14 @@ class EnhancerKalender {
           updateColor();
           updatePrivacy();
         }
+        // (Zone aus „Other…“ steht nach dem Neuöffnen nicht mehr in der Liste)
+        if (values.timezone && values.timezone != "OTHER") {
+          addZone(cal.timezoneService.getTimezone(values.timezone));
+        }
         for (const k of QUICK_FIELDS.filter(x => x in values && x != "calendar")) {
           f[k][f[k].type == "checkbox" ? "checked" : "value"] = values[k];
         }
+        lastChoice.set(f.timezone, f.timezone.value);
         updateCategory();
         if (from.state) {
           Object.assign(panel, from.state);
@@ -531,6 +567,34 @@ class EnhancerKalender {
           updateSummary();
         });
       }
+      const fillZones = () => {
+        zones.clear();
+        f.timezone.replaceChildren(el("hr"), el("option", { value: "OTHER" }, tr("Other…")));
+        addZone(cal.dtz.defaultTimezone);
+        cal.dtz.getRecentTimezones(true).forEach(addZone);
+        f.timezone.value = cal.dtz.defaultTimezone.tzid;
+        lastChoice.set(f.timezone, f.timezone.value);
+      };
+      panel.__mcFillZones = fillZones;
+      f.timezone.addEventListener("change", () => {
+        if (f.timezone.value == "OTHER") {
+          // (erst zurück auf die vorige Wahl: der Entwurf und Thunderbirds Fenster gehen von ihr aus)
+          f.timezone.value = lastChoice.get(f.timezone);
+          const { item, calendar } = buildItem({ plain: true });
+          let picked = null;
+          if (calendar) {
+            modal("chrome://calendar/content/calendar-event-dialog-timezone.xhtml", {
+              time: item.startDate, calendar, onOk: dt => (picked = dt.timezone),
+            });
+          }
+          if (picked) {
+            cal.dtz.saveRecentTimezone(picked.tzid);
+            f.timezone.value = addZone(picked).tzid;
+          }
+        }
+        lastChoice.set(f.timezone, f.timezone.value);
+        updateSummary();
+      });
       // Erinnerung „Custom…“ wie in Apple Kalender (Board RSn_4, Soll 2 bis 5),
       // ohne dessen oberste Auswahl „Message with sound“: kleines Popover mit
       // Pfeil an der Zeile „Alert“, Zahl und Einheit (Menü wie die übrigen
@@ -1176,8 +1240,21 @@ class EnhancerKalender {
           } else if (!e || e <= s) {
             e = plusMinutes(s, 60);
           }
-          item.startDate = toCal(s, f.allDay.checked);
-          item.endDate = toCal(e, f.allDay.checked);
+          const zone = f.allDay.checked ? undefined : eventZone();
+          // (N19) fremde Zone: Stunde und Minute wörtlich aus dem Feld – der Weg über das Date des
+          // Rechners verschiebt Uhrzeiten, die es dort wegen der Zeitumstellung nicht gibt
+          const foreign = zone && zone.tzid != cal.dtz.defaultTimezone.tzid;
+          const wall = (dt, ti, fromField) => {
+            const m = foreign && fromField && /^(\d\d):(\d\d)$/.exec(ti.value);
+            if (m) {
+              dt.hour = +m[1];
+              dt.minute = +m[2];
+            }
+            return dt;
+          };
+          const endTyped = when(f.endDate, f.endTime) > s;
+          item.startDate = wall(toCal(s, f.allDay.checked, zone), f.startTime, true);
+          item.endDate = wall(toCal(e, f.allDay.checked, zone), f.endTime, endTyped);
           const loc = f.location.value.trim();
           if (loc) {
             item.setProperty("LOCATION", loc);
@@ -1354,6 +1431,8 @@ class EnhancerKalender {
     f.privacy.value = "PUBLIC";
     f.priority.value = "0";
     f.category.value = "";
+    root.toggleAttribute("data-tz", timezoneSupport());
+    panel.__mcFillZones();
     // Tag: in der Today-Pane der dort gewählte Tag, sonst heute; Beginn zur
     // nächsten vollen Stunde, eine Stunde lang
     const now = zoneNow();

@@ -38225,7 +38225,7 @@ Neu
           await groesse(1500, 900, 600);
           const c = testCalendar();
           const { CalTodo } = ChromeUtils.importESModule("resource:///modules/CalTodo.sys.mjs");
-          const { cal } = ChromeUtils.importESModule("resource:///modules/calendar/calUtils.sys.mjs");
+          // (cal stammt aus CAL_CHECK_JS; ein zweites „const { cal }“ brach das Skript mit „redeclaration of const cal“ ab)
           const mk = async (title, f) => { const t = new CalTodo(); t.title = title; t.calendar = c; f?.(t); return c.addItem(t); };
           const gestern = cal.dtz.now(); gestern.isDate = true; gestern.day -= 1;
           const saved = [await mk("Halo Zustand Arbeit", t => (t.status = "IN-PROCESS")),

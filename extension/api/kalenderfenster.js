@@ -296,6 +296,8 @@ class EnhancerKalender {
       f.hasDue = el("input", { type: "checkbox" });
       f.dueDate = el("input", { type: "date" });
       f.dueTime = el("input", { type: "time" });
+      // Fälligkeit ohne Uhrzeit: statt des Zeitfelds grau „Add Time“ (designer 25.12.2026)
+      f.addTime = el("button", { type: "button", class: "mc-qc-addtime" }, tr("Add Time"));
       const options = (pairs) => pairs.map(([v, label]) => el("option", { value: v }, label));
       f.repeat = el("select", {}, ...options([
         ["", tr("Never")], ["DAILY", tr("Every Day")], ["WEEKLY", tr("Every Week")],
@@ -322,7 +324,7 @@ class EnhancerKalender {
         row(tr("Starts"), "mc-ev", f.startDate, f.startTime),
         row(tr("Ends"), "mc-ev", f.endDate, f.endTime),
         row(tr("Time Zone"), "mc-ev mc-tz", f.timezone),
-        row(tr("Due"), "mc-td", f.hasDue, f.dueDate, f.dueTime),
+        row(tr("Due"), "mc-td", f.hasDue, f.dueDate, f.dueTime, f.addTime),
         row(tr("Repeat"), "mc-ev", f.repeat),
         row(tr("Alert"), "", f.alert),
         row(tr("Show As"), "mc-ev", f.showAs),
@@ -440,6 +442,7 @@ class EnhancerKalender {
         panel.__mcGhost?.style.setProperty("--mc-ghost-color", color(selectedCalendar()));
       };
       const updateSummary = () => {
+        root.toggleAttribute("data-due-notime", !f.dueTime.value);
         if (state.mode == "task") {
           // Erinnerung braucht eine Fälligkeit (sonst ginge sie beim Anlegen verloren)
           if (f.alert.value && !f.hasDue.checked) {
@@ -504,7 +507,7 @@ class EnhancerKalender {
         exact: [f.startDate.__mcExact, f.endDate.__mcExact],
         custom: [f.repeat, f.alert].map(x => customOption(x).textContent),
         state: Object.fromEntries(["__mcRecurrence", "__mcAlertSpec", "__mcParsed", "__mcManualTime", "__mcDefaults", "__mcKeep"].map(k => [k, panel[k]])),
-        attributes: ["data-expanded", "data-allday", "data-due", "data-tz"].filter(a => root.hasAttribute(a)),
+        attributes: ["data-expanded", "data-allday", "data-due", "data-due-notime", "data-tz"].filter(a => root.hasAttribute(a)),
         opened: panel.__mcOpened,
         uid: panel.__mcUid || cal.getUUID(),
       });
@@ -953,6 +956,14 @@ class EnhancerKalender {
         }
         updateSummary();
       });
+      // „Add Time“: Zeitfeld mit der nächsten vollen Stunde zeigen
+      f.addTime.addEventListener("click", () => {
+        const [y, m, d] = f.dueDate.value.split("-").map(Number);
+        f.dueTime.value = timeValue(new Date(y, m - 1, d, Math.min(zoneNow().getHours() + 1, 23), 0));
+        panel.__mcManualTime = true;
+        updateSummary();
+        f.dueTime.nextElementSibling?.querySelector(".mc-time-seg")?.focus();
+      });
       f.calendar.addEventListener("change", updateColor);
       f.calendar.addEventListener("change", updatePrivacy);
       f.calendar.addEventListener("change", updateCategory);
@@ -1254,8 +1265,8 @@ class EnhancerKalender {
           if (f.hasDue.checked) {
             const due = parse(f.dueDate.value, f.dueTime.value);
             if (due) {
-              // (ganztägig bleibt eine übernommene Fälligkeit ohne Uhrzeit)
-              item.dueDate = toCal(due, !!panel.__mcKeep?.due && !f.dueTime.value);
+              // (ganztägig, wenn keine Uhrzeit dasteht)
+              item.dueDate = toCal(due, !f.dueTime.value);
             }
           }
           if (+f.priority.value && !f.priority.disabled) {
@@ -1453,6 +1464,7 @@ class EnhancerKalender {
     f.summary.setAttribute("aria-expanded", "false");
     root.removeAttribute("data-allday");
     root.removeAttribute("data-due");
+    root.removeAttribute("data-due-notime");
     f.title.value = "";
     f.location.value = "";
     f.notes.value = "";

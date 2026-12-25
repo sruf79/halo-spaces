@@ -3437,7 +3437,8 @@ const DarkSwitch = {
 // Namen bleiben wie bisher (Neuladen)
 function hookDarkSwitch(mw, restorers) {
   if (!mw || mw.__mcDarkSwitch || typeof mw.adaptMessageForDarkMode != "function" ||
-      typeof mw.preferenceObserver?.observe != "function" || typeof mw.getMessagePaneBrowser != "function") {
+      typeof mw.preferenceObserver?.observe != "function" || typeof mw.getMessagePaneBrowser != "function" ||
+      !mw.document?.getElementById("darkReaderToggle")) {
     return;
   }
   const PREF = "mail.dark-reader.enabled";
@@ -3495,20 +3496,34 @@ function hookDarkSwitch(mw, restorers) {
       return origObserve.call(this, subject, topic, data);
     }
     // helles Fenster, keine Mail, helle Einzelmail: nichts neu laden
-    if (darkQuery.matches && mw.gMessageURI && !light()) {
-      const browser = mw.getMessagePaneBrowser();
-      if (on) {
-        // sofort und noch einmal vor dem nächsten Bild: die Umfärbung liest die
-        // Einstellung über einen Zwischenspeicher, der erst mit seinem eigenen
-        // Beobachter verfällt (Reihenfolge der Beobachter liegt im Programmkern)
-        adapt(browser);
-        mw.requestAnimationFrame(() => adapt(browser));
-      } else {
-        restore(browser?.contentDocument);
+    let fehler = false;
+    try {
+      if (darkQuery.matches && mw.gMessageURI && !light()) {
+        const browser = mw.getMessagePaneBrowser();
+        if (on) {
+          // sofort und noch einmal vor dem nächsten Bild: die Umfärbung liest die
+          // Einstellung über einen Zwischenspeicher, der erst mit seinem eigenen
+          // Beobachter verfällt (Reihenfolge der Beobachter liegt im Programmkern)
+          adapt(browser);
+          mw.requestAnimationFrame(() => {
+            try {
+              adapt(browser);
+            } catch (e) {
+              log("dark switch error", e);
+            }
+          });
+        } else {
+          restore(browser?.contentDocument);
+        }
       }
+    } catch (e) {
+      log("dark switch error", e);
+      fehler = !on;
+    } finally {
+      syncLight();
     }
-    syncLight();
-    return undefined;
+    // Fehler beim Zurückgeben (Wechsel auf hell): Thunderbirds eigener Weg
+    return fehler ? origObserve.call(this, subject, topic, data) : undefined;
   };
   // Klick auf den Schalter: Thunderbird merkt sich dabei die Scrollstelle und
   // springt beim nächsten Laden dorthin; ohne Neuladen begänne sonst die nächste
@@ -16449,14 +16464,20 @@ class CardEnhancer {
         // ohne Neuladen: auf hell das Gemerkte zurückgeben, auf dunkel neu umfärben;
         // ohne Gemerktes (oder ältere Thunderbird-Fassung) wie bisher neu laden
         const ds = mw.__mcDarkSwitch, browser = mw.getMessagePaneBrowser?.();
-        if (ds && light && ds.kept.has(browser?.contentDocument)) {
-          ds.restore(browser.contentDocument);
-        } else if (ds && !light && browser?.contentDocument) {
-          ds.adapt(browser);
-        } else {
+        try {
+          if (ds && light && ds.kept.has(browser?.contentDocument)) {
+            ds.restore(browser.contentDocument);
+          } else if (ds && !light && browser?.contentDocument) {
+            ds.adapt(browser);
+          } else {
+            mw.ReloadMessage?.();
+          }
+        } catch (e) {
+          log("light message error", e);
           mw.ReloadMessage?.();
+        } finally {
+          ds?.syncLight();
         }
-        ds?.syncLight();
       });
       anchorItem.after(item);
       const viewPopup = d.getElementById("menu_View_Popup");

@@ -142,3 +142,56 @@ test("Hell/dunkel: ohne Thunderbirds Umfärbung wird nichts eingehängt", () => 
   assert.equal(restorers.length, 0);
   assert.equal(mw.__mcDarkSwitch, undefined);
 });
+
+// Fenster-Attrappe für die Hülle um Thunderbirds Beobachter; `fehler` lässt die Umfärbung scheitern
+function fenster({ ohneKasten = false, fehler = false } = {}) {
+  const mdoc = { documentElement: {}, ...dokument(["color: red"]) };
+  const box = { toggleAttribute: (n, v) => (box.licht = v) };
+  const live = { checked: false };
+  const aufrufe = [];
+  const mw = {
+    gMessageURI: "mid:1",
+    document: { getElementById: id => (id == "darkReaderToggle" ? (ohneKasten ? null : { addEventListener() {} }) : id == "messagepanebox" ? box : id == "disableDarkReader" ? live : null), l10n: null },
+    matchMedia: () => ({ matches: true, addEventListener() {} }),
+    MutationObserver: class { observe() {} takeRecords() { return []; } disconnect() {} },
+    adaptMessageForDarkMode() {
+      if (fehler) {
+        throw new Error("Umfärbung kaputt");
+      }
+    },
+    preferenceObserver: { observe: (...a) => aufrufe.push(a) },
+    getMessagePaneBrowser: () => ({ contentDocument: mdoc, focus() {} }),
+    requestAnimationFrame: fn => fn(),
+    addEventListener() {},
+  };
+  return { mw, mdoc, box, aufrufe };
+}
+
+test("Hell/dunkel: fehlt der Schalter-Kasten, wird nichts eingehängt (N2)", () => {
+  const { mw } = fenster({ ohneKasten: true });
+  const restorers = [];
+  hookDarkSwitch(mw, restorers);
+  assert.equal(restorers.length, 0);
+  assert.equal(mw.__mcDarkSwitch, undefined);
+});
+
+test("Hell/dunkel: wirft die Umfärbung beim Wechsel auf dunkel, läuft syncLight trotzdem (N1)", () => {
+  const { mw, box } = fenster({ fehler: true });
+  hookDarkSwitch(mw, []);
+  box.licht = "unberührt";
+  mw.preferenceObserver.observe({}, "nsPref:changed", "mail.dark-reader.enabled");
+  assert.notEqual(box.licht, "unberührt");
+});
+
+test("Hell/dunkel: wirft das Zurückgeben beim Wechsel auf hell, läuft syncLight und danach Thunderbirds Weg (N1)", () => {
+  const { prefs, hookDarkSwitch: hook } = lade({ prefs: { "mail.dark-reader.enabled": true } });
+  const { mw, mdoc, box, aufrufe } = fenster();
+  hook(mw, []);
+  mw.__mcDarkSwitch.adapt(mw.getMessagePaneBrowser());
+  mw.__mcDarkSwitch.kept.set(mdoc, {}); // kaputter Merker: Zurückgeben wirft
+  prefs.set("mail.dark-reader.enabled", false);
+  box.licht = "unberührt";
+  mw.preferenceObserver.observe({}, "nsPref:changed", "mail.dark-reader.enabled");
+  assert.notEqual(box.licht, "unberührt");
+  assert.equal(aufrufe.length, 1);
+});

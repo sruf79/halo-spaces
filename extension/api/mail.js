@@ -350,6 +350,8 @@ const SEND_SCAN_MAX = 10 * 60 * 1000;
 // so lange nach der Sendezeit unlesbar, einmal Bescheid geben
 const SEND_REBUILD_RETRY = 5 * 60 * 1000;
 const SEND_UNREAD_NOTICE = 15 * 60 * 1000;
+// Ordner eines Auftrags unbekannt: erst so lange danach (in einer späteren Runde) gilt er als gelöscht oder umbenannt
+const SEND_MISSING_WAIT = 5 * 60 * 1000;
 // Kopieren in den Postausgang: nach so langer Wartezeit ohne Abschluss gilt er als offen (Sperre der Runde frei)
 const SEND_COPY_LIMIT_MS = 60 * 1000;
 // Kunstnummern: Thunderbird vergibt sie für Köpfe ohne Nummer vom Server (z. B. ohne Netz an IMAP abgelegt), ab
@@ -381,6 +383,8 @@ const SendLater = {
   altAsked: new Map(),
   // lokale Entwurfsordner mit unlesbarem Verzeichnis: Adresse → Zeit des letzten angestoßenen Neuaufbaus
   rebuilt: new Map(),
+  // Ordner von Aufträgen, die Thunderbird nicht kennt: Adresse → Zeit, seit der er fehlt
+  absent: new Map(),
   // Kennungen ohne Auftrag, deren Auftragsdatei in diesem Programmlauf schon einmal nachgelesen wurde
   reread: new Set(),
   // geplante Sendezeit (ms) einer Mail, sonst 0. IMAPDeleted: IMAP „nur als gelöscht markieren“
@@ -1468,12 +1472,36 @@ const SendLater = {
       const info = { next: Infinity, held: false, touched: false };
       const folders = new Set(drafts);
       const missing = new Set(); // Ordner von Aufträgen, die es nicht mehr gibt (gelöscht, umbenannt; Adressen)
+      const loaded = new Set(); // Konten, deren Ordner in dieser Runde eingelesen wurden
+      const lookup = uri => MailServices.folderLookup.getFolderForURL(uri);
       for (const job of jobs.values()) {
-        const folder = job.folder && MailServices.folderLookup.getFolderForURL(job.folder);
+        let folder = job.folder && lookup(job.folder);
+        if (!folder && job.folder) {
+          // Thunderbird kennt nur schon eingelesene Ordner (kurz nach dem Start, viele Konten): die Ordner des Kontos
+          // einlesen und erneut nachsehen
+          for (const server of MailServices.accounts.allServers) {
+            const uri = server.serverURI;
+            if ((job.folder == uri || job.folder.startsWith(`${uri}/`)) && !loaded.has(uri)) {
+              loaded.add(uri);
+              try {
+                server.rootFolder.descendants; // (der Abruf liest die Ordner ein)
+              } catch {} // gewollt: Konto nicht lesbar, dann bleibt er fehlend
+              folder = lookup(job.folder);
+            }
+          }
+        }
         if (folder) {
           folders.add(folder);
+          this.absent.delete(job.folder);
         } else if (job.folder) {
-          missing.add(job.folder);
+          // fehlend erst, wenn er in einer späteren Runde einige Minuten danach noch fehlt (ein Server, der ihn einmal
+          // nicht auflistet, nimmt ihn sonst vorübergehend aus dem Ordnerbaum); bis dahin wird gewartet
+          const since = this.absent.get(job.folder);
+          if (since === undefined) {
+            this.absent.set(job.folder, Date.now());
+          } else if (Date.now() - since >= SEND_MISSING_WAIT) {
+            missing.add(job.folder);
+          }
         }
       }
       // Nachweis: nur für Entwürfe aus früheren Fassungen (X-Halo-Send-At ohne Auftrag). Aufträge fragen ihn nie

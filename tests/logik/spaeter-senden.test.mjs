@@ -1902,13 +1902,17 @@ for (const typ of ["none", "imap"]) {
   });
 }
 
-test("Später senden: Entwurfsordner gelöscht oder umbenannt, Konto noch da – genau ein Hinweis „nicht mehr geplant“, nichts im Postausgang, danach ruht der Zeitgeber statt alle 30 s eine volle Runde", async () => {
+test("Später senden: Entwurfsordner gelöscht oder umbenannt, Konto noch da – nach 5 Minuten genau ein Hinweis „nicht mehr geplant“, nichts im Postausgang, danach ruht der Zeitgeber statt alle 30 s eine volle Runde", async () => {
   const w = await geplant({}, -60000);
   w.context.MailServices.folderLookup.getFolderForURL = () => null; // Ordner weg, das Konto (allServers) bleibt
   w.SendLater.draftFolders = async () => [];
   const vor = stellbar(w.context);
   w.SendLater.touch(w.entwuerfe);
   assert.equal(await takt(w.SendLater, vor()), true);
+  assert.deepEqual([w.hinweise, w.gesendet.length], [[], 0]); // in der ersten Runde fehlend: noch kein Hinweis
+  assert.equal(await takt(w.SendLater, vor(30000)), true); // gewartet wird mit Runden alle 30 s
+  assert.deepEqual(w.hinweise, []);
+  await takt(w.SendLater, vor(5 * 60 * 1000));
   assert.deepEqual([w.hinweise, w.gesendet.length], [[NICHT_MEHR], 0]);
   await takt(w.SendLater, vor(30000)); // Runde für die eigenen Änderungen (Auftrag gespeichert)
   assert.equal(await takt(w.SendLater, vor(30000)), false);
@@ -1977,7 +1981,33 @@ test("Später senden: lokaler Entwurfsordner gelöscht, aber noch als Entwurfsor
   w.context.MailServices.folderLookup.getFolderForURL = () => null; // nicht im Ordnerbaum, das Konto bleibt
   // draftFolders liefert ihn weiter (getOrCreateFolderForURL), sein Verzeichnis ist nicht lesbar
   Object.defineProperty(w.entwuerfe, "msgDatabase", { configurable: true, get() { throw new Error("NS_ERROR_FILE_NOT_FOUND"); } });
+  const vor = stellbar(w.context);
+  await w.SendLater.check();
+  vor(5 * 60 * 1000); // fehlend gilt erst in einer späteren Runde nach 5 Minuten
   await w.SendLater.check();
   await w.SendLater.check(true);
   assert.deepEqual([w.hinweise, w.gesendet.length], [[NICHT_MEHR], 0]);
+});
+
+test("Später senden: kennt Thunderbird den Entwurfsordner eines Auftrags in einer Runde nicht (Ordner noch nicht eingelesen, vom Server einmal nicht aufgelistet), kommt kein Hinweis; wieder da geht die Mail genau einmal hinaus; die Ordner des Kontos werden vorher eingelesen", async () => {
+  const w = await geplant({});
+  const echt = w.context.MailServices.folderLookup.getFolderForURL;
+  w.context.MailServices.folderLookup.getFolderForURL = () => null;
+  w.SendLater.draftFolders = async () => [];
+  await w.SendLater.check();
+  await w.SendLater.check(true);
+  assert.deepEqual([w.hinweise, w.gesendet.length], [[], 0]);
+  w.context.MailServices.folderLookup.getFolderForURL = echt;
+  w.SendLater.draftFolders = async () => [w.entwuerfe];
+  await w.SendLater.check();
+  await w.SendLater.check();
+  assert.deepEqual([w.hinweise, w.gesendet.length], [[], 1]);
+  // erst nach dem Einlesen der Ordner des Kontos bekannt: gleich in derselben Runde gesendet
+  const e = await geplant({});
+  let eingelesen = false;
+  e.context.MailServices.folderLookup.getFolderForURL = uri => (eingelesen && uri == "entwuerfe" ? e.entwuerfe : null);
+  e.context.MailServices.accounts.allServers[0].rootFolder = { get descendants() { eingelesen = true; return []; } };
+  e.SendLater.draftFolders = async () => [];
+  await e.SendLater.check();
+  assert.deepEqual([e.hinweise, e.gesendet.length], [[], 1]);
 });

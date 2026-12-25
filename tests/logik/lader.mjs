@@ -18,7 +18,7 @@ export const OFFEN = ["Thanks", "TRANSLATIONS", "DE", "FR", "ES", "IT", "tr", "p
   "DONATE_URL", "THANKS_UPDATE_DAY_PREF", "UpdateNote", "MULTIWEEK_BUFFER_WEEKS", "listDeleteText", "msgStillInFolder", "rowGone",
   "timeTypeDigit", "timeStep", "segAria", "durationText", "endFromTime", "dateTypeDigit", "dateFinish", "systemDateFormat", "dateStep", "monthWeeks", "daysInMonth", "mapsUrl", "openMaps", "mapsService", "mapsServices", "mapsAppExists", "MAPS_NAMES", "occurrenceBefore",
   "initialsFor", "decodeEntities", "stripHtml", "cleanPreview", "searchDate", "hitRanges", "markRanges", "searchSuggestRows", "searchSuggestRetarget", "searchMatchSplit", "searchRecentAdd", "searchFilterSpecs", "searchGroupTerms", "searchContactFilter", "searchCapText", "searchAttachMatch", "searchAttachLike", "emojiFor", "resetEmojiRules", "isTextSymbol", "senderLabel", "orgDomain", "appleListDate",
-  "UndoSend", "SendLater", "TagMenus", "Remind", "FollowUp", "Weather", "SpacesOrder", "FifthSpace", "escapeBelongsToPage",
+  "UndoSend", "SendLater", "TagMenus", "Remind", "FollowUp", "Weather", "SpacesOrder", "FifthSpace", "escapeBelongsToPage", "webBarColor",
   "PstFs", "PstImport", "ArchiveAccount", "hookArchiveAccount", "overflowPills", "headerPills", "searchLack", "glideAt",
   "hookMultiweekScroll", "hookMultiweekBuffer", "monthDayOnTop", "monthMoreCut", "appleEventLayout", "hookDateTimePickers", "EMOJI_RULES",
   "calDayKey", "calSearchMatch", "calSearchGroups", "occurrenceScope", "shiftSeriesTime", "datelessFix", "findCode",

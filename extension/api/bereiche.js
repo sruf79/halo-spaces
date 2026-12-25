@@ -654,6 +654,64 @@ const FIFTH_URL_PREF = "extensions.mailcards.fifthSpaceUrl";
 // Webseite mit dem halo-Symbol (kein Favicon)
 const FIFTH_CHOICES = ["chat", "addon", "web", "none"];
 
+// Farbe der Leiste über einer Webseite aus deren oberster Bildzeile (RGBA-Reihe, halbe Größe):
+// 1. mindestens 85 % gleich (auf 8er-Stufen gerundet) -> diese Farbe;
+// 2. sonst linker und rechter Rand je einfarbig und untereinander gleich (höchstens 8 Stufen je Kanal um den
+//    Mittelwert) -> Randfarbe, auch wenn die Mitte anders ist (Navigation, Logo, Bild; designer 23.12.2026,
+//    Anlass wetter.orf.at: Blau 63 %, Navigation 36 %);
+// 3. sonst null = neutrale Leiste (Bild, Verlauf, ungleiche Ränder, durchsichtige Punkte).
+// Die Ränder beginnen 10 Punkte innen (eine feste Bildlaufleiste unter Windows/Linux könnte im Abbild liegen)
+// und sind 4 % der Breite, mindestens 8 Punkte
+function webBarColor(px) {
+  const n = px.length >> 2;
+  if (!n) {
+    return null;
+  }
+  const count = new Map();
+  for (let i = 0; i < px.length; i += 4) {
+    if (px[i + 3] < 250) {
+      return null;
+    }
+    const k = (px[i] >> 3) << 10 | (px[i + 1] >> 3) << 5 | px[i + 2] >> 3;
+    const c = count.get(k) || { n: 0, r: 0, g: 0, b: 0 };
+    c.n++;
+    c.r += px[i];
+    c.g += px[i + 1];
+    c.b += px[i + 2];
+    count.set(k, c);
+  }
+  const top = [...count.values()].sort((a, b) => b.n - a.n)[0];
+  if (top.n >= n * 0.85) {
+    return [top.r, top.g, top.b].map(v => Math.round(v / top.n));
+  }
+  const skip = 10, len = Math.max(8, Math.round(n * 0.04));
+  if (n < 2 * (skip + len) + 8) {
+    return null;
+  }
+  // Mittelwert eines Stücks; null, wenn ein Punkt mehr als 8 Stufen abweicht
+  const edge = from => {
+    const m = [0, 0, 0];
+    for (let x = from; x < from + len; x++) {
+      for (let j = 0; j < 3; j++) {
+        m[j] += px[x * 4 + j] / len;
+      }
+    }
+    for (let x = from; x < from + len; x++) {
+      for (let j = 0; j < 3; j++) {
+        if (Math.abs(px[x * 4 + j] - m[j]) > 8) {
+          return null;
+        }
+      }
+    }
+    return m;
+  };
+  const left = edge(skip), right = edge(n - skip - len);
+  if (!left || !right || left.some((v, j) => Math.abs(v - right[j]) > 8)) {
+    return null;
+  }
+  return left.map((v, j) => Math.round((v + right[j]) / 2));
+}
+
 const FifthSpace = {
   mode() {
     const m = Services.prefs.getStringPref(FIFTH_PREF, "chat");
@@ -805,26 +863,6 @@ const FifthSpace = {
       }
       return b;
     };
-    // vorherrschende Farbe einer Pixelreihe: mindestens 85 % gleich (auf
-    // 8er-Stufen gerundet), sonst null (Bild, Verlauf); Seiten ohne eigene
-    // Hintergrundfarbe zeigt Thunderbird weiß, sie bekommen die weiße Leiste
-    const dominant = px => {
-      const n = px.length / 4, count = new Map();
-      for (let i = 0; i < px.length; i += 4) {
-        if (px[i + 3] < 250) {
-          return null;
-        }
-        const k = (px[i] >> 3) << 10 | (px[i + 1] >> 3) << 5 | px[i + 2] >> 3;
-        const c = count.get(k) || { n: 0, r: 0, g: 0, b: 0 };
-        c.n++;
-        c.r += px[i];
-        c.g += px[i + 1];
-        c.b += px[i + 2];
-        count.set(k, c);
-      }
-      const top = [...count.values()].sort((a, b) => b.n - a.n)[0];
-      return top && top.n >= n * 0.85 ? [top.r, top.g, top.b].map(v => Math.round(v / top.n)) : null;
-    };
     const luminance = rgb => {
       const [r, g, b] = rgb.map(v => {
         v /= 255;
@@ -914,7 +952,7 @@ const FifthSpace = {
           const g = c.getContext("2d", { willReadFrequently: true });
           g.drawImage(bmp, 0, 0);
           bmp.close?.();
-          rgb = dominant(g.getImageData(0, 0, c.width, 1).data);
+          rgb = webBarColor(g.getImageData(0, 0, c.width, 1).data);
         } catch (e) {
           log("web bar color", String(e).slice(0, 120));
         }

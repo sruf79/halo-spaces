@@ -9776,6 +9776,33 @@ def dialog_checks(m, results):
         return ok, f"{res}"
     check("Einstellungen: Unterdialoge Schriften, Schlagwort, Kategorie – Formularfelder auf grauen Karten (Zeichensatz allein, Schriftfelder samt Mindestgröße als eine Karte, zwei Häkchen als Zeilen mit 38 px), Felder hell mit Haarlinie, Beschriftungen grau an einer rechten Kante", pref_subdialog_fields, results)
 
+    def pref_masterpw():
+        # Hauptpasswort: graue Karte um die drei Felder und den Balken, Beschriftung ohne Doppelpunkt und grau,
+        # Balken 6 px in Systemfarbe auf --mt-control-hover (designer 22. und 24.12.2026)
+        res = m.js(COMPOSE_CHECK_JS + r"""
+          tm.switchToTab(0); await ruhig(300);
+          w.openPreferencesTab("paneGeneral");
+          await bis(() => tm.currentTabInfo.browser?.contentDocument?.getElementById("preferencesContainer") && tm.currentTabInfo.browser.contentWindow.gPrivacyPane, "Einstellungen-Tab geladen", 10000);
+          const tab = tm.currentTabInfo, cw = tab.browser.contentWindow, cd = cw.document, out = {};
+          try {
+            cw.gotoPref("panePrivacy"); await ruhig(800);
+            cw.gSubDialog.open("chrome://mozapps/content/preferences/changemp.xhtml", { features: "resizable=no" });
+            const fr = await bis(() => [...cd.querySelectorAll(".dialogFrame")].find(f => f.contentDocument?.readyState == "complete" && f.contentDocument.documentElement.hasAttribute("mc-pref-dialog") && f.contentDocument.getElementById("pw1")?.getBoundingClientRect().height), "Hauptpasswort offen mit Muster", 8000);
+            const fd = fr.contentDocument;
+            await ruhig(800);
+            const pm = fd.getElementById("pwmeter"), c1 = fd.getElementById("pw1-container");
+            out.meter = [parseFloat(csOf(pm).height), colorOf(fd, "var(--mt-control-hover)", "backgroundColor"), csOf(pm).backgroundColor, csOf(pm).borderTopWidth];
+            out.card = [csOf(c1).backgroundColor, colorOf(fd, "var(--mt-control)", "backgroundColor")];
+            out.labels = [...fd.querySelectorAll("moz-input-password, moz-input-text")].filter(e => e.getBoundingClientRect().height).map(e => (e.getAttribute("label") || "").trim());
+            out.color = [csOf(fd.getElementById("pw1")).color, colorOf(fd, "var(--mt-text-secondary)")];
+          } finally { cw.gSubDialog._topDialog?.close(); await ruhig(300); tm.closeTab(tab); await ruhig(300); }
+          return out;""")
+        ok = res["meter"][0] == 6 and same_color(res["meter"][1], res["meter"][2]) and res["meter"][3] == "0px"
+        ok = ok and same_color(res["card"][0], res["card"][1]) and same_color(res["color"][0], res["color"][1])
+        ok = ok and len(res["labels"]) >= 2 and all(l and not l.endswith(":") for l in res["labels"])
+        return ok, f"{res}"
+    check("Einstellungen: Hauptpasswort – graue Karte um Felder und Balken, Beschriftung grau ohne Doppelpunkt, Balken 6 px in Systemfarbe auf --mt-control-hover ohne Rand", pref_masterpw, results)
+
     def expert_shot(out, name):
         # mit HALO_SHOTS Bilder der Expertenseiten (Testprofil, keine echten Daten)
         png = out.pop("png", None)

@@ -80,3 +80,17 @@ test("Schnellfenster: unter Linux nur am Fenster begrenzen, sonst am Bildschirm"
   assert.deepEqual({ ...quickBounds(w, "Darwin") }, { left: 1920, top: 0, width: 1920, height: 1080 });
   assert.deepEqual({ ...quickBounds(w, "WINNT") }, { left: 1920, top: 0, width: 1920, height: 1080 });
 });
+
+test("Schnellfenster: vorläufiger Termin steht vor dem ersten Termin mit Uhrzeit, nicht vor einer mehrtägigen Leiste", () => {
+  const { ghostBefore } = lade();
+  const eintrag = (isDate, lane) => ({
+    hasAttribute: a => a == "data-mc-lane" && !!lane,
+    firstElementChild: { occurrence: { startDate: { isDate } } },
+  });
+  const leiste = eintrag(false, true);
+  const ganztag = eintrag(true, false);
+  const termin = eintrag(false, false);
+  assert.equal(ghostBefore([leiste, ganztag, termin]), termin);
+  assert.equal(ghostBefore([leiste, ganztag]), null);
+  assert.equal(ghostBefore(null), null);
+});

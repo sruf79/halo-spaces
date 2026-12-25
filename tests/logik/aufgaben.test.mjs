@@ -55,6 +55,14 @@ test("Aufgaben: Zustand setzen schreibt nur erlaubte Status, Prozent unter 100 b
   assert.deepEqual(stand(b), ["IN-PROCESS", 50, null]);
 });
 
+test("Aufgaben: frische Aufgabe in Arbeit setzen ergibt IN-PROCESS mit 50 % und Zustand 1", () => {
+  const { setTaskStage, taskStage } = lade();
+  const a = aufgabe();
+  setTaskStage(a, 1);
+  assert.deepEqual(stand(a), ["IN-PROCESS", 50, null]);
+  assert.equal(taskStage(a), 1);
+});
+
 test("Aufgaben: Absagen behält den Prozentwert unter 100", () => {
   const { setTaskCancelled } = lade();
   const a = aufgabe({ status: "IN-PROCESS", percentComplete: 30 });

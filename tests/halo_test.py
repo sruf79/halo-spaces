@@ -2016,6 +2016,10 @@ def maillist_checks(m, results):
                         && style.includes("body { --tag-\\$label1-backcolor: #FF453A !important; }");
             const icon = TagMenus.icon("#FF0000", true, a3);
             out.menu = decodeURIComponent(icon).includes(dark ? "#FF453A" : "#FF3B30");
+            // Medienbedingung der dunklen Regeln gültig (ungültige liest Gecko als "not all") und Symbolfarbe = dunkler Palettenwert
+            const medien = [...(ad.getElementById("mc-tag-colors")?.sheet?.cssRules || [])].map(r => r.media?.mediaText).filter(Boolean);
+            out.medienOk = medien.length == 2 && !medien.some(t => t == "not all") && medien.some(t => t.includes("prefers-color-scheme: dark"));
+            out.paletteFill = dark ? imgs.some(i => cs(i).fill == "rgb(255, 69, 58)") : true;
           } finally {
             a3.threadTree.selectedIndex = -1; list.markMessagesFlagged([hdr], false); list.removeKeywordsFromMessages([hdr], "$label1 $label4"); await ruhig(600);
           }
@@ -2028,7 +2032,7 @@ def maillist_checks(m, results):
               and all(same_color(x, "rgba(0, 0, 0, 0)") for x in res.get("stroke", ["?"]))
               and res.get("mask") == [True, True, False] and abs((res["height"][0] or 0) - res["height"][1]) < 0.5
               and same_color(res["sel"]["stroke"], res["sel"]["text"]) and res["sel"]["fill"] == want
-              and res.get("rules") and res.get("menu"))
+              and res.get("rules") and res.get("menu") and res.get("medienOk") and res.get("paletteFill"))
         return ok, f"{res}"
     check("Mailliste: Schlagwort-Symbole 14 px in den Farben der Palette, mehrere 7 px versetzt mit Spalt, blau ausgewählt mit Rand in der Schrift der Auswahl; Ordner und Menü in denselben Farben", tag_symbols, results)
 

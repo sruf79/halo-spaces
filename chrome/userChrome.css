@@ -14727,7 +14727,7 @@ splitter.splitter:has(+ .conv-bottom) {
   #tagList > richlistitem:not([selected])[style*="color: rgb(153, 51, 153)"] > label { color: #AF52DE !important; }
 }
 
-@media not (forced-colors: active) and (prefers-color-scheme: dark) {
+@media (not (forced-colors: active)) and (prefers-color-scheme: dark) {
   #tagList > richlistitem:not([selected])[style*="color: rgb(255, 0, 0)"] > label { color: #FF453A !important; }
   #tagList > richlistitem:not([selected])[style*="color: rgb(255, 153, 0)"] > label { color: #FF9F0A !important; }
   #tagList > richlistitem:not([selected])[style*="color: rgb(0, 153, 0)"] > label { color: #30D158 !important; }

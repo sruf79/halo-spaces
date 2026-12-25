@@ -33,7 +33,7 @@ test("Schlagwörter: Stilregeln nur für Grundfarben, hell und dunkel, nicht bei
 test("Schlagwörter: Einstellungen (spaces.css) mit denselben Anzeigefarben wie TAG_DISPLAY_COLORS", () => {
   const { TAG_DISPLAY_COLORS } = lade();
   const css = readFileSync(fileURLToPath(new URL("../../chrome/spaces.css", import.meta.url)), "utf8");
-  const dunkel = css.indexOf("@media not (forced-colors: active) and (prefers-color-scheme: dark) {\n  #tagList");
+  const dunkel = css.indexOf("@media (not (forced-colors: active)) and (prefers-color-scheme: dark) {\n  #tagList");
   assert.ok(dunkel > 0);
   for (const [hex, [hell, dunkelWert]] of Object.entries(TAG_DISPLAY_COLORS)) {
     const n = parseInt(hex.slice(1), 16);

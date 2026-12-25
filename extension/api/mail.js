@@ -1910,7 +1910,7 @@ function tagColorRules(tags, esc) {
     return "";
   }
   return `@media not (forced-colors: active) {\n${light}\n}\n` +
-    `@media not (forced-colors: active) and (prefers-color-scheme: dark) {\n${block(true)}\n}\n`;
+    `@media (not (forced-colors: active)) and (prefers-color-scheme: dark) {\n${block(true)}\n}\n`;
 }
 
 const TagColors = {

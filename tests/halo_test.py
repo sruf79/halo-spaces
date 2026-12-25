@@ -5596,10 +5596,10 @@ def reading_checks(m, results):
           const mal = () => cards.map(c => parseFloat(brow(c).style.height));
           const h0 = mal();
           const ue = cards.find(c => (text(c)?.document?.body?.textContent || "").includes("Signatur Ende"));
-          const w = text(ue);
-          const out = { found: true, max: Math.round(w.scrollMaxY), oy: w.getComputedStyle(w.document.documentElement).overflowY };
-          w.scrollTo(0, 100); await ruhig(400);
-          out.scrollY = Math.round(w.scrollY);
+          const tw = text(ue);
+          const out = { found: true, max: Math.round(tw.scrollMaxY), oy: tw.getComputedStyle(tw.document.documentElement).overflowY };
+          tw.scrollTo(0, 100); await ruhig(400);
+          out.scrollY = Math.round(tw.scrollY);
           await ruhig(600); await stabil(() => mal().join());
           out.stabil = mal().every((v, k) => Math.abs(v - h0[k]) <= 1);
           a3.threadTree.selectedIndex = -1; await ruhig(300);

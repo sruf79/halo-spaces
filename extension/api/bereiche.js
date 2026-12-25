@@ -272,7 +272,9 @@ const Weather = {
     this.titles.add(title);
     win.addEventListener("unload", () => this.titles.delete(title), { once: true });
     if (!this.observer) {
-      this.observer = { observe: () => this.refresh(true) };
+      // addObserver horcht auf den Präfix: ohne Filter löst auch jedes Schreiben von
+      // weatherState (und weatherPlaceName usw.) einen neuen Abruf samt Ortung aus
+      this.observer = { observe: (subject, topic, pref) => { if (pref == WEATHER_PREF || pref == WEATHER_PLACE_PREF) this.refresh(true); } };
       Services.prefs.addObserver(WEATHER_PREF, this.observer);
       Services.prefs.addObserver(WEATHER_PLACE_PREF, this.observer);
       // Zeitgeber im Erweiterungs-Scope, nicht an einem Fenster: schließt das

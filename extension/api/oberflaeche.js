@@ -287,6 +287,10 @@ class EnhancerOberflaeche {
     // Leseansicht vor jeder Änderung messen (beim Einblenden klappt Thunderbird
     // die Ordnerliste gleich auf und nimmt ihr die Breite)
     const msgBefore = ab.document.getElementById("messagePane")?.getBoundingClientRect().width || 0;
+    // ebenso die Mailliste: nach dem Aufklappen hält die Leseansicht ihre volle Breite, die Liste stand dann auf
+    // ihrer Mindestbreite (300 statt 460 px), und das Mitführen (listAt) hielt sie die ersten Bilder dort fest
+    const threadPane = ab.document.getElementById("threadPane");
+    const listStart = threadPane?.getBoundingClientRect().width || 0;
     let full;
     if (collapsing) {
       full = pane.getBoundingClientRect().width;
@@ -413,9 +417,6 @@ class EnhancerOberflaeche {
     const grow = () => (column ? grid.getBoundingClientRect().width - gridStart : 0);
     // Fortschritt der Animation (0 → 1); steht vor msgAt und listAt, die ihn lesen
     let k = 0;
-    // Breite der Mailliste vor dem Animieren: im vertikalen Layout bleibt sie stehen
-    const threadPane = ab.document.getElementById("threadPane");
-    const listStart = threadPane?.getBoundingClientRect().width || 0;
     // Leseansicht für den aktuellen Fortschritt k und die aktuelle Breite der
     // Ansicht setzen. Mit der Bereiche-Leiste ruft auch deren Animation das in
     // jedem ihrer Bilder auf: sie startet ein Bild früher und läuft im

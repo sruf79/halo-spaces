@@ -616,3 +616,29 @@ test("Erinnern: Feed-Konten (rss) gelten wie lokale Ordner: schon kopierte Mail 
   assert.equal(JSON.parse(prefs.get(PREF)).length, 1);
   assert.deepEqual(meldungen, []);
 });
+
+// K F4: lokales bzw. POP-Konto, „Gesendet“ gelingt zuerst, der Posteingang wird abgelehnt. Die Kopie aus „Gesendet“ liegt
+// schon in „Erinnern“ und darf die abgelehnte nicht als verschoben ausgeben: deren Eintrag fällt weg, Meldung kommt
+test("Erinnern: zwei Kopien, POP-Konto, die zweite abgelehnt: die schon verschobene erste verschluckt die Meldung nicht", async () => {
+  const { Remind, prefs } = lade();
+  const msgs = [];
+  const sent = ordner("Sent"), inbox = ordner("INBOX"), remind = ordner("Remind Me", msgs);
+  remind.server = { type: "pop3" };
+  const hdrs = [
+    { messageId: "a@x", folder: sent, mime2DecodedSubject: "S" },
+    { messageId: "a@x", folder: inbox, mime2DecodedSubject: "S" },
+  ];
+  Remind.folderFor = async () => remind;
+  const meldungen = [];
+  Remind.notify = (m, text) => meldungen.push([m.subject, text]);
+  Remind.move = async (src, group) => {
+    if (src == inbox) {
+      return false;
+    }
+    msgs.push(...group.map(h => ({ messageId: h.messageId })));
+    return true;
+  };
+  await Remind.remind(hdrs, new Date(5000));
+  assert.deepEqual(JSON.parse(prefs.get(PREF)).map(e => e.back), [sent.URI]);
+  assert.deepEqual(meldungen, [["S", "Reminder Not Set"]]);
+});

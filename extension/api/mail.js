@@ -1904,12 +1904,14 @@ const Remind = {
       bySrc.get(key).hdrs.push(hdr);
     }
     this.save(list);
+    const moved = new Set(); // schon in diesem Zug nach „Erinnern“ gelegt (Ziel und Message-ID)
     for (const { src, dest, hdrs: group } of bySrc.values()) {
       // Message-ID und Betreff vorher lesen: nach dem Verschieben sind die Köpfe ungültig
       const mails = group.map(h => ({ id: h.messageId, subject: h.mime2DecodedSubject || "" }));
       // nur bei echter Ablehnung streichen: bei null (Zeitlimit) kann das Verschieben noch gelingen,
       // dann läge die Mail ohne Eintrag in „Erinnern“
-      if ((await this.move(src, group, dest)) === false) {
+      const ok = await this.move(src, group, dest);
+      if (ok === false) {
         // abgelehnt heißt nicht „nichts verschoben“ (Lokale Ordner: schon kopierte Mails bleiben im Ziel). Gestrichen
         // und gemeldet wird nur, was nicht in „Erinnern“ liegt. Gab es vorher schon einen Eintrag derselben
         // Message-ID in diesem Ordner (erste Kopie liegt dort), gilt die neue Kopie als nicht verschoben
@@ -1927,7 +1929,8 @@ const Remind = {
             return false; // gewollt: Übersicht nicht lesbar, dann gilt „nicht da“
           }
         };
-        const gone = mails.filter(m => hadOld(m.id) || !there(m.id));
+        // (eine Kopie derselben Mail aus einem anderen Ordner, eben erst verschoben, zählt nicht als diese)
+        const gone = mails.filter(m => hadOld(m.id) || moved.has(`${dest.URI}\n${m.id}`) || !there(m.id));
         const ids = new Set(gone.map(m => m.id));
         // Liste frisch lesen, wie in check
         // nur die Einträge dieser Gruppe (Herkunftsordner): zwei Kopien derselben Mail aus zwei Ordnern haben
@@ -1937,6 +1940,8 @@ const Remind = {
         const old = before.filter(e => ids.has(e.id) && e.folder == dest.URI && !fresh.some(f => this.same(f, e.id, e.folder)));
         this.save(fresh.concat(old));
         failed.push(...gone);
+      } else {
+        mails.forEach(m => moved.add(`${dest.URI}\n${m.id}`));
       }
     }
     for (const m of failed) {

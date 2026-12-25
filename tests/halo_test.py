@@ -21082,7 +21082,7 @@ def run_checks(m, version, profile, results):
       const oeffne = async () => {
         welcomeWin()?.close(); await until(() => !welcomeWin(), 3000);
         Cu.evalInSandbox(`enhancer.openHaloWindow(Services.wm.getMostRecentWindow("mail:3pane"), { welcome: true });`, g);
-        const hw = await until(() => { const x = welcomeWin(); return x?.document.documentElement.dataset.page == "0" && x; }, 8000);
+        const hw = await until(() => { const x = welcomeWin(); return x?.document?.documentElement?.dataset.page == "0" && x; }, 8000);
         if (hw) await seite(hw, 0);
         return hw;
       };

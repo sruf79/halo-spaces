@@ -1951,6 +1951,7 @@ class EnhancerMailliste {
     safely("remind menu", () => Remind.hookMenu(win.document));
     safely("follow up", () => FollowUp.hook(win));
     safely("arrivals", () => this.hookArrivals(win));
+    safely("close gap", () => hookNachruecken(win, { push: fn => this.addWinRestorer(win, fn) }));
     safely("star button", () => {
       // Stern-Knopf der Symbolleiste folgt der Auswahl („select“ der
       // Mailliste steigt nicht auf – darum in der Capture-Phase)
@@ -2049,7 +2050,19 @@ class EnhancerMailliste {
       if (rowGone(this)) {
         return;
       }
+      // weiches Nachrücken nur als Zusatz: ein Fehler dort darf das Füllen der Karte nie aufhalten
+      const nachrueck = this.ownerDocument?.defaultView?.__mcNachrueck;
+      try {
+        nachrueck?.vorFill(this);
+      } catch (e) {
+        log("nachrueck vorFill", e);
+      }
       reg.fill.call(this);
+      try {
+        nachrueck?.nachFill(this);
+      } catch (e) {
+        log("nachrueck nachFill", e);
+      }
       try {
         enhancer.decorate(win, this);
       } catch (e) {
@@ -2174,7 +2187,20 @@ class EnhancerMailliste {
     if (origRows && origInvalidate) {
       jsTree.rowCountChanged = function (...args) {
         rowsChanged();
-        return origRows.apply(this, args);
+        // weiches Nachrücken (hookNachruecken): Plätze vor der Änderung merken, danach vergleichen; ein Fehler dort
+        // darf Thunderbirds Meldung nie aufhalten (Löschen und Verschieben wirken immer)
+        try {
+          win.__mcNachrueck?.vor();
+        } catch (e) {
+          log("nachrueck vor", e);
+        }
+        const r = origRows.apply(this, args);
+        try {
+          win.__mcNachrueck?.nach();
+        } catch (e) {
+          log("nachrueck nach", e);
+        }
+        return r;
       };
       jsTree.invalidate = function (...args) {
         rowsChanged();

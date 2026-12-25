@@ -1762,6 +1762,39 @@ hr[is="pane-splitter"]::after {
   background: var(--mt-hover) !important;
 }
 
+/* Weiches Nachrücken: Karten gleiten unter dem stehenden Mauszeiger durch – bis zum Ende der Bewegung kein
+   Überfahren-Zustand (Fläche und Trennlinien wie unüberfahren); Klicks wirken weiter. Abbilder gelöschter Karten
+   liegen in einer eigenen Schicht über dem sichtbaren Teil der Liste */
+#threadTree[data-mc-nachrueck] tr[is="thread-card"]:hover:not(.selected, [aria-selected="true"]) .card-container {
+  background: transparent !important;
+}
+
+#threadTree[data-mc-nachrueck] tr[is="thread-card"]:not(.selected, [aria-selected="true"]) + tr[is="thread-card"]:hover:not(.selected, [aria-selected="true"]) .card-container::before,
+#threadTree[data-mc-nachrueck] tr[is="thread-card"]:hover:not(.selected, [aria-selected="true"]) + tr[is="thread-card"]:not(.selected, [aria-selected="true"]) .card-container::before {
+  content: "" !important;
+  position: absolute !important;
+  top: 0 !important;
+  inset-inline: var(--mt-radius-row) !important;
+  height: var(--mt-hairline) !important;
+  background: var(--mt-separator) !important;
+  pointer-events: none !important;
+}
+
+#threadTree > .mc-nachrueck {
+  position: fixed;
+  overflow: clip;
+  pointer-events: none;
+  z-index: 0;
+}
+
+#threadTree > .mc-nachrueck > table {
+  position: absolute;
+  inset-inline: 0;
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+}
+
 #threadTree tr[is="thread-card"].selected .card-container,
 #threadTree tr[is="thread-card"][aria-selected="true"] .card-container {
   background: var(--mt-selected-unfocused) !important;

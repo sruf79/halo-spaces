@@ -30348,6 +30348,166 @@ Neu
         return ok, f"{res}"
     check("Bewegung: gelöschte Karte verschwindet ohne Wegrutschen, neue Mail gleitet ein, Ungelesen-Zahl hüpft, Kalenderansicht blendet ein; „Bewegung reduzieren“ sofort", motion, results)
 
+    def close_gap():
+        # Weiches Nachrücken (Board T7s9k): Löschen, drei schnell hintereinander, drei auf einmal und Verschieben – die
+        # Liste wechselt sofort (richtige Mail weg, Auswahl, Anzahl schon im ersten Bild), die Karten darunter gleiten in
+        # 0,34 s nach: Lage je Bild nach der Uhr (Bildzeitstempel), nie schneller als die Kurve erlaubt (größte Steigung
+        # 2,25 Höhen je Dauer), nie zurück, letztes Bild ohne Sprung in den Ruhezustand. Danach kein Versatz, kein Abbild,
+        # Karten im Raster wie ohne Bewegung. „Bewegung reduzieren“: nie ein Versatz. In Echtzeit gemessen (rAF des
+        # Mailtabs); „zu spät“ (erstes Bild über 100 ms nach der Änderung) ist für den Test abgeschaltet, unter xvfb
+        # brauchen einzelne Bilder so lang. HALO_BILDFOLGE=<Ordner>: legt die Bilder je Fall für die Abnahme dort ab (nie ins Repo)
+        bildfolge = os.environ.get("HALO_BILDFOLGE")
+        res = m.js(r"""
+          const BILDER = __BILDFOLGE__;
+          const { MailServices } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
+          const root = MailServices.accounts.localFoldersServer.rootFolder;
+          const mk = async name => { if (!root.containsChildNamed(name)) { root.createSubfolder(name, null); await bis(() => root.containsChildNamed(name), "Ordner " + name, 4000); } return root.getChildNamed(name); };
+          const f = await mk("Nachruecken"), ziel = await mk("Nachruecken-Ziel");
+          const lf = f.QueryInterface(Ci.nsIMsgLocalMailFolder);
+          const stamp = Date.now();
+          for (let i = f.getTotalMessages(false); i < 24; i++)
+            lf.addMessage(`From: Halo <h@example.invalid>\r\nSubject: Nachruecken ${String(i).padStart(2, "0")}\r\nDate: Sat, 17 Oct 2026 10:${String(i).padStart(2, "0")}:00 +0200\r\nMessage-ID: <halo-gap-${i}-${stamp}@example.invalid>\r\n\r\nText ${i}\r\n`);
+          await bis(() => f.getTotalMessages(false) >= 24, "Testmails Nachruecken", 4000);
+          const viewBefore = Services.prefs.getIntPref("mail.threadpane.listview", 0);
+          Services.prefs.setIntPref("mail.threadpane.listview", 0);
+          const a3 = await toMail(); const ad = a3.document;
+          a3.displayFolder(f.URI); await bis(() => a3.gFolder?.URI == f.URI && a3.gDBView?.rowCount >= 24, "Ordner Nachruecken angezeigt", 5000);
+          a3.gViewWrapper.sort(Ci.nsMsgViewSortType.byDate, Ci.nsMsgViewSortOrder.descending); await ruhig(1200);
+          a3.__mcNachrueckSpaet = 1e6;
+          const tree = a3.threadTree;
+          const subj = i => a3.gDBView.getMsgHdrAt(i)?.mime2DecodedSubject;
+          const cards = () => [...ad.querySelectorAll('#threadTree tr[is="thread-card"]:not(.mc-nachrueck tr)')].filter(r => r.getClientRects().length);
+          const lage = () => { const m = new Map(); for (const r of cards()) { const s = r.querySelector(".subject")?.textContent; if (s) m.set(s, r.getBoundingClientRect().top); } return m; };
+          const H = () => cards()[0]?.getBoundingClientRect().height || 0;
+          // Ablauf aufnehmen: vor der Aktion Lage, dann je Bild Zeit, Lage, Auswahl, Anzahl, Abbilder
+          const pngs = {};
+          const aufnahme = async (aktion, ms = 800, name = null) => {
+            await ruhig(800);
+            const vorher = lage(), n0 = f.getTotalMessages(false), bilder = [], snaps = [];
+            const tr = tree.getBoundingClientRect();
+            // Diese Abfrage läuft in jedem Bild vor dem Takt des Nachrückens (früher angemeldet): sie sieht die Lage, die
+            // im vorigen Bild gezeichnet wurde – darum mit dessen Zeitstempel
+            let lauf = true, vorTs = null;
+            const bild = ts => { if (!lauf) return; const t = vorTs ?? ts; vorTs = ts; bilder.push({ ts: t, lage: lage(), n: a3.gDBView.rowCount, sel: tree.selectedIndex, selSubj: subj(tree.selectedIndex),
+              versatz: cards().some(r => r.style.translate), abbild: ad.querySelectorAll("#threadTree > .mc-nachrueck tr").length,
+              // Abbild genau über der Spalte der Karten (nicht seitlich versetzt)
+              abX: (() => { const gr = ad.querySelector("#threadTree > .mc-nachrueck tr"), g = gr?.getBoundingClientRect(), c = cards()[0]?.getBoundingClientRect();
+                const gs = gr?.querySelector(".subject")?.getBoundingClientRect(), cs = cards()[0]?.querySelector(".subject")?.getBoundingClientRect();
+                return g && c && g.height ? Math.abs(g.left - c.left) + Math.abs(g.width - c.width) + (gs && cs ? Math.abs(gs.left - cs.left) : 99) : 0; })() });
+              if (BILDER && name && snaps.length < 50) snaps.push(a3.browsingContext.currentWindowGlobal.drawSnapshot(new a3.DOMRect(tr.left, tr.top, tr.width, Math.min(tr.height, 500)), 1, "white"));
+              a3.requestAnimationFrame(bild); };
+            a3.requestAnimationFrame(bild);
+            const weg = await aktion();
+            await wait(ms); lauf = false;
+            if (snaps.length) {
+              const cv = ad.createElementNS("http://www.w3.org/1999/xhtml", "canvas"), ctx = cv.getContext("2d");
+              pngs[name] = [];
+              for (const p of snaps) { const bm = await p; cv.width = bm.width; cv.height = bm.height; ctx.drawImage(bm, 0, 0); pngs[name].push(cv.toDataURL("image/png")); }
+            }
+            await ruhig(1000);
+            return { vorher, bilder, n0, weg, nachher: lage(), rest: { versatz: cards().filter(r => r.style.translate).length,
+              schicht: ad.querySelectorAll("#threadTree > .mc-nachrueck").length, attr: tree.hasAttribute("data-mc-nachrueck"),
+              raster: (() => { const c = cards(), h = H(); const o = c.map(r => r.getBoundingClientRect().top - r._index * h); return Math.round((Math.max(...o) - Math.min(...o)) * 10) / 10; })() },
+              n: f.getTotalMessages(false), noch: (weg || []).filter(s => [...Array(a3.gDBView.rowCount).keys()].some(i => subj(i) == s)) };
+          };
+          // eine Mail-Spur auswerten (k: Zahl der Plätze, um die eine Karte höchstens zugleich aufrückt – drei auf einmal
+          // ist dieselbe Kurve über drei Höhen, drei schnell hintereinander überlagern sich): größter Sprung über der Kurve, Rückwärtsschritte, Anfangsversatz, letzter Schritt
+          const spur = (r, s, k = 1) => {
+            const h = H(), pts = r.bilder.filter(b => b.lage.has(s)).map(b => [b.ts, b.lage.get(s)]), ende = r.nachher.get(s);
+            let ueber = 0, zurueck = 0, start = 0;
+            for (let i = 1; i < pts.length; i++) {
+              const dt = pts[i][0] - pts[i - 1][0], dy = pts[i - 1][1] - pts[i][1];
+              ueber = Math.max(ueber, Math.abs(dy) - (k * h * 2.25 * dt / 340 + 1)); // k Bewegungen zugleich addieren sich
+              if (dy < -0.5) zurueck++;
+            }
+            start = Math.max(0, ...pts.map(p => p[1] - ende));
+            const letzter = pts.length ? Math.round(Math.abs(pts.at(-1)[1] - ende) * 10) / 10 : null;
+            return { ueber: Math.round(ueber * 10) / 10, zurueck, start: Math.round(start), letzter, bilder: pts.length };
+          };
+          const out = { H: 0 };
+          try {
+            out.H = H();
+            // eine Mail (Platz 2) per Entf; Spur der Mail darunter
+            const unten = subj(3);
+            let r = await aufnahme(async () => { tree.selectedIndex = 2; await ruhig(600); const s = subj(2); a3.commandController.doCommand("cmd_delete"); return [s]; }, 800, "eine");
+            const ersteNeu = r.bilder.find(b => b.n == r.bilder[0].n - 1 || b.n < r.bilder[0].n);
+            out.eine = { spur: spur(r, unten), rest: r.rest, weg: r.n0 - r.n, noch: r.noch, abbild: Math.max(0, ...r.bilder.map(b => b.abbild)),
+              abX: Math.round(Math.max(0, ...r.bilder.map(b => b.abX)) * 10) / 10,
+              selSofort: ersteNeu ? ersteNeu.selSubj != r.weg[0] && ersteNeu.sel >= 0 : null };
+            // dreimal schnell (je 60 ms), oben in der Liste
+            const unten3 = subj(4);
+            r = await aufnahme(async () => { tree.selectedIndex = 0; await ruhig(600); const weg = [];
+              for (let k = 0; k < 3; k++) { weg.push(subj(tree.selectedIndex)); a3.commandController.doCommand("cmd_delete"); await wait(60); }
+              return weg; }, 1000, "schnell");
+            out.schnell = { spur: spur(r, unten3, 3), rest: r.rest, weg: r.n0 - r.n, noch: r.noch };
+            // drei auf einmal (Plätze 1, 2, 3)
+            const unten4 = subj(5);
+            r = await aufnahme(async () => { tree.selectedIndices = [1, 2, 3]; await ruhig(600); const weg = [1, 2, 3].map(subj); a3.commandController.doCommand("cmd_delete"); return weg; }, 800, "drei");
+            out.drei = { spur: spur(r, unten4, 3), rest: r.rest, weg: r.n0 - r.n, noch: r.noch, abbild: Math.max(0, ...r.bilder.map(b => b.abbild)) };
+            // Verschieben in einen anderen Ordner
+            const unten5 = subj(2), z0 = ziel.getTotalMessages(false);
+            r = await aufnahme(async () => { tree.selectedIndex = 1; await ruhig(600); const s = subj(1); a3.commandController.doCommand("cmd_moveMessage", ziel); return [s]; }, 800, "verschieben");
+            out.verschieben = { spur: spur(r, unten5), rest: r.rest, weg: r.n0 - r.n, noch: r.noch, ziel: ziel.getTotalMessages(false) - z0 };
+            // Nachrücken kaputt (jeder Einstieg aus der Liste wirft): Löschen wirkt trotzdem, jede Karte zeigt ihre Mail
+            erwartet(/Test: Nachr.cken kaputt/);
+            const echt = a3.__mcNachrueck, wirf = () => { throw new Error("Test: Nachrücken kaputt"); };
+            a3.__mcNachrueck = { vor: wirf, nach: wirf, ende: () => {}, vorFill: wirf, nachFill: wirf, laeuft: () => false };
+            try {
+              r = await aufnahme(async () => { tree.selectedIndex = 1; await ruhig(600); const s = subj(1); a3.commandController.doCommand("cmd_delete"); return [s]; }, 500);
+            } finally {
+              a3.__mcNachrueck = echt;
+            }
+            out.kaputt = { weg: r.n0 - r.n, noch: r.noch, sel: tree.selectedIndex,
+              falsch: cards().filter(c => Number.isInteger(c._index) && c.querySelector(".subject")?.textContent != subj(c._index)).length };
+            // „Bewegung reduzieren“: sofort, nie ein Versatz
+            Services.prefs.setIntPref("ui.prefersReducedMotion", 1); await ruhig(500);
+            r = await aufnahme(async () => { tree.selectedIndex = 1; await ruhig(600); const s = subj(1); a3.commandController.doCommand("cmd_delete"); return [s]; }, 500);
+            out.reduziert = { versatz: r.bilder.some(b => b.versatz || b.abbild), rest: r.rest, weg: r.n0 - r.n, noch: r.noch };
+          } finally {
+            delete a3.__mcNachrueckSpaet;
+            Services.prefs.clearUserPref("ui.prefersReducedMotion");
+            Services.prefs.setIntPref("mail.threadpane.listview", viewBefore);
+          }
+          out.dunkel = a3.matchMedia("(prefers-color-scheme: dark)").matches;
+          if (BILDER) out.png = pngs;
+          return out;""".replace("__BILDFOLGE__", "true" if bildfolge else "false"))
+        for fall, liste in ((res.pop("png", None) or {}).items() if bildfolge else ()):
+            ziel = os.path.join(bildfolge, f"{'dunkel' if res.get('dunkel') else 'hell'}-{fall}")
+            os.makedirs(ziel, exist_ok=True)
+            for i, url in enumerate(liste):
+                with open(os.path.join(ziel, f"bild-{i + 1:03d}.png"), "wb") as fh:
+                    fh.write(base64.b64decode(url.split(",", 1)[1]))
+        bad = []
+        h = res.get("H") or 0
+        ruhe = lambda x: x and x.get("versatz") == 0 and x.get("schicht") == 0 and not x.get("attr") and x.get("raster", 99) <= 0.5
+        for k, n in (("eine", 1), ("schnell", 3), ("drei", 3), ("verschieben", 1)):
+            x = res.get(k) or {}
+            s = x.get("spur") or {}
+            if x.get("weg") != n or x.get("noch"):
+                bad.append(f"{k}: falsche Mails entfernt ({x.get('weg')}, noch da {x.get('noch')})")
+            if not ruhe(x.get("rest")):
+                bad.append(f"{k}: Ruhezustand nicht wie ohne Bewegung {x.get('rest')}")
+            if s.get("ueber", 99) > 0 or s.get("zurueck", 99) > 0 or s.get("letzter") is None or s["letzter"] > 0.5:
+                bad.append(f"{k}: Bewegung mit Sprung {s}")
+            if s.get("start", 0) < h * 0.5:
+                bad.append(f"{k}: kein Nachrücken {s}")
+        if (res.get("eine") or {}).get("selSofort") is not True:
+            bad.append("eine: Auswahl im ersten Bild nicht neu")
+        if not (res.get("eine") or {}).get("abbild"):
+            bad.append("eine: kein verblassendes Abbild")
+        if (res.get("eine") or {}).get("abX", 99) > 1:
+            bad.append(f"eine: Abbild seitlich versetzt oder mit anderen Innenabständen ({res['eine'].get('abX')} px)")
+        if (res.get("verschieben") or {}).get("ziel") != 1:
+            bad.append("verschieben: Mail nicht im Zielordner")
+        kp = res.get("kaputt") or {}
+        if kp.get("weg") != 1 or kp.get("noch") or kp.get("falsch") != 0 or (kp.get("sel") or -1) < 0:
+            bad.append(f"kaputt: Löschen ohne Nachrücken nicht wie bisher {kp}")
+        rz = res.get("reduziert") or {}
+        if rz.get("versatz") is not False or rz.get("weg") != 1 or rz.get("noch") or not ruhe(rz.get("rest")):
+            bad.append(f"reduziert: {rz}")
+        return not bad, ("; ".join(bad) + " – " if bad else "") + f"{res}"
+    check("Mailliste: weiches Nachrücken beim Löschen, schnellen Löschen, drei auf einmal und Verschieben – richtige Mail weg, Auswahl sofort, Karten gleiten ohne Sprung nach, Ruhezustand wie ohne Bewegung; „Bewegung reduzieren“ ohne Bewegung; scheitert das Nachrücken, wirkt das Löschen trotzdem", close_gap, results)
+
     def rtl_and_contrast():
         # Rechts-nach-links (Pseudosprache „bidi“, neues Fenster): Listenkopf über der Mailliste, Seitenleisten-Knopf
         # neben der Bereiche-Leiste rechts, Knöpfe über der Leseansicht links – gespiegelt wie die Fenster selbst;

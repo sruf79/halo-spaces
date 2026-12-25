@@ -3242,7 +3242,7 @@ function hideMailZoom(top) {
 }
 
 // ⌘+, ⌘−, ⌘0 und Menü View › Zoom laufen über Thunderbirds ZoomManager des Fensters: nach dem Original die Stufe zeigen
-// (auch am Anschlag und bei ⌘0), nur wenn eine Mail zu sehen ist. Zeigt die Leseansicht eine Konversation, zoomt die
+// (auch am Anschlag und bei ⌘0), nur wenn eine Mail zu sehen ist. Zeigt die Leseansicht (oder das Mailfenster) eine Konversation, zoomt die
 // Taste deren Karten (Thunderbird zoomte nur die verdeckte Einzelansicht darunter). Beim Abschalten gelten wieder
 // Thunderbirds Methoden
 function hookZoomCommands(top) {
@@ -3288,19 +3288,38 @@ function hookZoomCommands(top) {
   });
 }
 
-function mailZoomCommand(top, zm, browser) {
-  const mp = browser?.contentDocument?.getElementById?.("messagepane");
+// Mailtext und Konversation zum Browser, den Thunderbird zoomt. Thunderbird (auch ESR 153) übergibt den Mailtext
+// #messagepane selbst (Leseansicht über visibleMessagePaneBrowser, Mail im Tab, eigenes Mailfenster); ältere Aufrufe
+// den Browser mit about:message. Die Konversation hängt am Elternelement des Browsers mit about:message (Leseansicht:
+// #messagePane, eigenes Fenster: dessen Stapel). Zugeklappter Faden: Thunderbird zoomt seine Zusammenfassung
+// (#multiMessageBrowser, auch Kind von #messagePane) unter den Karten
+function zoomTargets(browser) {
+  if (browser?.id == "multiMessageBrowser") {
+    return { mp: null, conv: browser.parentNode?.__mcConversation || null };
+  }
+  const mp = browser?.id == "messagepane" ? browser : browser?.contentDocument?.getElementById?.("messagepane");
   if (!mp) {
+    return { mp: null, conv: null };
+  }
+  const outer = mp.ownerGlobal?.frameElement;
+  return { mp, conv: outer?.parentNode?.__mcConversation || null };
+}
+
+function mailZoomCommand(top, zm, browser) {
+  const { mp, conv } = zoomTargets(browser);
+  if (!mp && !conv) {
     return; // Webseite, Einstellungen, mehrere Mails
   }
   // „Zoom Text Only“: getZoomForBrowser liefert dann textZoom
   const z = zm.getZoomForBrowser(browser);
-  const conv = browser.ownerDocument?.getElementById("messagePane")?.__mcConversation;
   const box = conv?.box;
   if (box?.isConnected && !box.classList.contains("mc-stack") && box.getClientRects().length) {
     const r = box.getBoundingClientRect(), win = conv.win;
     conv.zoomCards(box, z, { screenX: win.mozInnerScreenX + r.left + r.width / 2, screenY: win.mozInnerScreenY + r.top + r.height / 2 });
     return;
+  }
+  if (!mp) {
+    return; // Zusammenfassung ohne Karten
   }
   // der Mailtext folgt der Stufe (nach Pinch stand er sonst auf einer anderen als die Ansicht, ⌘0 schien wirkungslos)
   if (zm.useFullZoomForBrowser(browser) && mp.browsingContext && Math.abs((mp.browsingContext.fullZoom || 1) - z) >= 0.005) {

@@ -25662,6 +25662,594 @@ def geraete78_checks(m, results):
     check("Kalender: Suche mit sehr vielen Treffern zeichnet zuerst 400 Zeilen um heute und lädt beim Rollen oben und unten je 200 nach, ohne dass die Liste springt", kalendersuche_nachladen, results)
 
 
+# ======================================================================================================================
+# Geräteprüfungen Nachtrag 2 (25.12.2026): N17, N18, N19, N20, N8 (Kette 6b), Qy47g, „Move to List“ im Aufgabenfenster.
+# Erwartet wird das Soll (Nachbesserungen F1–F4, F8 sind drin). Nur Testprofil, erfundene Daten.
+# Nicht als Prüfung geschrieben: „Other…“ im Zonen-Fenster (modal), Chat mit Konto, Bilder, IMAP-Anhang löschen, helle
+# Einzelmail im dunklen Modus (Scrollgriff), Sprachen DE/FR/ES/IT am Gerät.
+GN2_JS = CAL_CHECK_JS + r"""
+  const { ExtensionParent } = ChromeUtils.importESModule("resource://gre/modules/ExtensionParent.sys.mjs");
+  const enh = Cu.evalInSandbox("enhancer", ExtensionParent.GlobalManager.getExtension("__ID__").experimentAPIManager.global);
+  const set = (input, v) => { if (typeof v == "boolean") input.checked = v; else input.value = v; input.dispatchEvent(new w.Event("change", { bubbles: true })); };
+  const title = (f, t) => { f.title.value = t; f.title.dispatchEvent(new w.Event("input", { bubbles: true })); };
+  const offen = () => bis(() => { const q = d.getElementById("mcQuickPanel"); return q?.state == "open" && q.__mc && q; }, "Schnellfenster offen", 5000);
+  const expand = async f => { const q = d.getElementById("mcQuickPanel"); if (!q.querySelector(".mc-qc[data-expanded]")) { f.summary.click(); await ruhig(500); } };
+  const zu = async q => { q.hidePopup(); await bis(() => q.state == "closed", "Schnellfenster zu", 4000); };
+  const verwerfen = async q => { if (q && q.state != "closed") { q.__mcDiscard(); await bis(() => q.state == "closed", "Schnellfenster verworfen", 4000); } };
+  const holen = async (c, t) => { for (let i = 0; i < 100; i++) { const x = (await c.getItemsAsArray(Ci.calICalendar.ITEM_FILTER_ALL_ITEMS, 0, null, null)).find(i => i.title == t); if (x) return x; await wait(50); } return null; };
+  const weg = async (c, titles) => { for (const x of await c.getItemsAsArray(Ci.calICalendar.ITEM_FILTER_ALL_ITEMS, 0, null, null)) if (titles.includes(x.title)) { try { await c.deleteItem(x); } catch {} } };
+  const neu = async (mode, c = testCalendar()) => { enh.openQuickCreate(w, mode); const q = await offen(); const f = q.__mc; set(f.calendar, c.id); await expand(f); return [q, f]; };
+  const neuerKalender = name => { const c = cal.manager.createCalendar("memory", Services.io.newURI("moz-memory-calendar://")); c.name = name; cal.manager.registerCalendar(c); return c; };
+"""
+GN2_JS = GN2_JS.replace("__ID__", ADDON_ID)
+
+
+def geraete_nachtrag2_checks(m, results):
+    def n17_priority():
+        # N17 (Schritte 1–3): Reiter Task, aufgeklappt: Zeile „Priority“ unter „Privacy“ mit None, Low, Medium, High (im Reiter
+        # Event fehlt sie); „High“ gewählt: zugeklappte zweite Zeile nennt „High priority“ (Soll nach F1), die Aufgabe hat
+        # Priorität 1; „None“: keine Priorität in Zeile und Aufgabe.
+        # Mutation: Zeile „Priority“ im Reiter Event sichtbar machen, quickTaskLine ohne Priorität oder item.priority nicht setzen
+        res = m.js(GN2_JS + r"""
+          const out = {}, T = ["Halo Prio Hoch", "Halo Prio Keine"];
+          const sicht = e => e.getBoundingClientRect().width > 0;
+          let q;
+          try {
+            let f; [q, f] = await neu("task");
+            const row = f.priority.closest(".mc-qc-row"), prev = row.previousElementSibling;
+            out.opts = [...f.priority.options].map(o => o.value + ":" + o.textContent);
+            out.row = { shown: sicht(row), label: row.querySelector("label").textContent, belowPrivacy: prev.contains(f.privacy) };
+            f.segEvent.click(); await ruhig(400); out.eventShown = sicht(row);
+            f.segTask.click(); await ruhig(400);
+            title(f, T[0]); set(f.priority, "1");
+            f.summary.click(); await ruhig(400); out.line2 = f.line2.textContent;
+            await zu(q);
+            const a = await holen(testCalendar(), T[0]); out.hoch = a?.priority;
+            [q, f] = await neu("task");
+            title(f, T[1]); set(f.priority, "9"); set(f.priority, "0");
+            f.summary.click(); await ruhig(400); out.line2none = f.line2.textContent;
+            await zu(q);
+            const b = await holen(testCalendar(), T[1]); out.keine = b?.priority;
+          } finally { await verwerfen(q); await weg(testCalendar(), T); }
+          return out;""")
+        row = res.get("row") or {}
+        ok = (res.get("opts") == ["0:None", "9:Low", "5:Medium", "1:High"] and row.get("shown") and row.get("label") in ("Priority", "Priorität")
+              and row.get("belowPrivacy") and res.get("eventShown") is False
+              and re.search(r"High priority|Hohe Priorität", res.get("line2", "")) and res.get("hoch") == 1
+              and not re.search(r"priorit", res.get("line2none", ""), re.I) and res.get("keine") == 0)
+        return ok, f"{res}"
+    check("Nachtrag 2 N17: Schnellfenster Task: Zeile „Priority“ unter „Privacy“ (nicht im Reiter Event), zugeklappt „High priority“, Aufgabe mit Priorität 1, „None“ ohne", n17_priority, results)
+
+    def n18_categories():
+        # N18 (Schritte 1–3, 5, 6, 8): Karte „Add Category“ nur aufgeklappt (Event und Task); Menü mit Häkchen je Kategorie, zwei
+        # wählen, Menü bleibt offen, Karte nennt beide, Termin trägt beide; Kategorie mit Komma bleibt ein Name; Kalender mit
+        # höchstens einer Kategorie: „None“, Trennlinie, zweite Wahl ersetzt die erste, Wechsel dorthin kürzt auf eine; bei
+        # unbegrenzten Kalendern bleibt die Wahl nach dem Wechsel; Pfeil nach unten auf der Karte öffnet das Menü.
+        # Annahme: capabilities.categories.maxCount lässt sich am Speicher-Kalender mit setProperty überschreiben
+        # Mutation: closemenu=none fehlt (Menü schließt), quickCatLimit ignorieren oder arrayToString durch join(",") ersetzen
+        res = m.js(GN2_JS + r"""
+          const PREF = "calendar.categories.names", had = Services.prefs.prefHasUserValue(PREF), old = had ? Services.prefs.getStringPref(PREF) : null;
+          Services.prefs.setStringPref(PREF, "Halo Eins,Halo Zwei,Halo\\, Komma");
+          const out = {}, T = ["Halo Kat Termin", "Halo Kat Aufgabe", "Halo Kat Komma"];
+          const sicht = e => e.getBoundingClientRect().width > 0;
+          const c1 = neuerKalender("Halo Eine Kategorie"), c2 = neuerKalender("Halo Andere");
+          c1.setProperty("capabilities.categories.maxCount", 1);
+          const menuItems = () => [...d.getElementById("mcQuickCatMenu").children];
+          const oeffnen = async f => { f.catBtn.click(); const mn = await bis(() => { const x = d.getElementById("mcQuickCatMenu"); return x.state == "open" && x; }, "Kategorien-Menü offen", 4000); await ruhig(200); return mn; };
+          let q;
+          try {
+            let f; [q, f] = await neu("event");
+            out.card = { expanded: sicht(f.catCard), text: f.catText.textContent };
+            f.summary.click(); await ruhig(400); out.collapsed = sicht(f.catCard); f.summary.click(); await ruhig(400);
+            title(f, T[0]);
+            let mn = await oeffnen(f);
+            const it = menuItems().filter(x => x.localName == "menuitem");
+            out.labels = it.map(x => x.getAttribute("label")).sort(); out.sep = menuItems().some(x => x.localName == "menuseparator");
+            it.find(x => x.getAttribute("label") == "Halo Eins").doCommand();
+            it.find(x => x.getAttribute("label") == "Halo Zwei").doCommand(); await ruhig(300);
+            out.zwei = { text: f.catText.textContent, value: f.category.value, menu: mn.state };
+            mn.hidePopup(); await bis(() => mn.state == "closed", "Menü zu", 3000);
+            // Kalender wechseln und zurück (unbegrenzt): Wahl bleibt; Kalender mit einer Kategorie kürzt auf eine
+            set(f.calendar, c2.id); out.bleibt = f.category.value;
+            set(f.calendar, c1.id); out.gekuerzt = f.category.value;
+            set(f.calendar, testCalendar().id); await ruhig(200);
+            // Tastatur: Pfeil nach unten auf der Karte öffnet das Menü
+            f.catBtn.dispatchEvent(new w.KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, cancelable: true }));
+            out.keyOpen = !!(await bis(() => d.getElementById("mcQuickCatMenu").state == "open", "Menü per Pfeil", 3000).catch(() => false));
+            d.getElementById("mcQuickCatMenu").hidePopup(); await ruhig(300);
+            f.category.value = "Halo Eins,Halo Zwei"; set(f.calendar, testCalendar().id);
+            await zu(q);
+            const ev = await holen(testCalendar(), T[0]); out.termin = ev ? ev.getCategories().slice().sort() : null;
+            // Aufgabe mit der Kategorie mit Komma: ein Name
+            [q, f] = await neu("task");
+            title(f, T[1]); out.cardTask = sicht(f.catCard);
+            mn = await oeffnen(f);
+            menuItems().find(x => x.getAttribute("label") == "Halo, Komma").doCommand(); await ruhig(200);
+            mn.hidePopup(); await ruhig(300);
+            await zu(q);
+            const td = await holen(testCalendar(), T[1]); out.aufgabe = td ? td.getCategories() : null;
+            // Kalender mit einer Kategorie: „None“, Trennlinie, zweite Wahl ersetzt die erste
+            [q, f] = await neu("event", c1);
+            mn = await oeffnen(f);
+            const ch = menuItems(); out.eine = { first: ch[0].getAttribute("label"), sep: ch[1].localName, type: ch[2]?.getAttribute("type") };
+            ch.find(x => x.getAttribute("label") == "Halo Eins").doCommand();
+            ch.find(x => x.getAttribute("label") == "Halo Zwei").doCommand(); await ruhig(200);
+            out.eineWahl = f.category.value;
+            mn.hidePopup(); await ruhig(300);
+          } finally {
+            await verwerfen(q);
+            await weg(testCalendar(), T);
+            cal.manager.unregisterCalendar(c1); cal.manager.unregisterCalendar(c2);
+            if (had) Services.prefs.setStringPref(PREF, old); else Services.prefs.clearUserPref(PREF);
+          }
+          return out;""")
+        z, e = res.get("zwei") or {}, res.get("eine") or {}
+        ok = (res.get("card", {}).get("expanded") and res["card"].get("text") in ("Add Category", "Kategorie hinzufügen") and res.get("collapsed") is False
+              and res.get("labels") == sorted(["Halo Eins", "Halo Zwei", "Halo, Komma"]) and res.get("sep") is False
+              and "Halo Eins" in z.get("text", "") and "Halo Zwei" in z.get("text", "") and z.get("menu") == "open"
+              and res.get("bleibt") == z.get("value") and len((res.get("gekuerzt") or "").split(",")) == 1 and res.get("gekuerzt")
+              and res.get("keyOpen") and res.get("termin") == ["Halo Eins", "Halo Zwei"]
+              and res.get("cardTask") and res.get("aufgabe") == ["Halo, Komma"]
+              and e.get("first") in ("None", "Keine") and e.get("sep") == "menuseparator" and res.get("eineWahl") == "Halo Zwei")
+        return ok, f"{res}"
+    check("Nachtrag 2 N18: Schnellfenster: Karte „Add Category“ nur aufgeklappt, Menü mit Mehrfachwahl bleibt offen, Komma im Namen bleibt ein Name, Kalender mit einer Kategorie mit „None“ und Trennlinie, Wahl bleibt beim Kalenderwechsel", n18_categories, results)
+
+    def n18_escape():
+        # N18 Schritt 2: Escape schließt nur das Kategorien-Menü, nicht das Schnellfenster (sonst legte das Schließen einen
+        # Termin an). Annahme: windowUtils.sendKeyEvent erreicht das offene Menü wie eine echte Taste (nur der Lauf klärt es)
+        res = m.js(GN2_JS + r"""
+          const PREF = "calendar.categories.names", had = Services.prefs.prefHasUserValue(PREF), old = had ? Services.prefs.getStringPref(PREF) : null;
+          Services.prefs.setStringPref(PREF, "Halo Eins,Halo Zwei");
+          const out = {}; let q;
+          try {
+            let f; [q, f] = await neu("event");
+            title(f, "Halo Kat Escape");
+            f.catBtn.click();
+            const mn = await bis(() => { const x = d.getElementById("mcQuickCatMenu"); return x.state == "open" && x; }, "Menü offen", 4000);
+            const key = t => w.windowUtils.sendKeyEvent(t, 27, 0, 0);
+            key("keydown"); key("keypress"); key("keyup");
+            await bis(() => mn.state == "closed", "Menü zu", 3000).catch(() => {});
+            await ruhig(300);
+            out.menu = mn.state; out.panel = q.state;
+            out.angelegt = !!(await items("Halo Kat Escape"))[0];
+          } finally {
+            await verwerfen(q);
+            for (const x of await items("Halo Kat Escape")) { try { await x.calendar.deleteItem(x); } catch {} }
+            if (had) Services.prefs.setStringPref(PREF, old); else Services.prefs.clearUserPref(PREF);
+          }
+          return out;""")
+        ok = res.get("menu") == "closed" and res.get("panel") == "open" and res.get("angelegt") is False
+        return ok, f"{res}"
+    check("Nachtrag 2 N18 Escape: im Kategorien-Menü schließt Escape nur das Menü, das Schnellfenster bleibt offen und legt nichts an", n18_escape, results)
+
+    def n19_zones():
+        # N19 (Schritte 2–9): mit „Time zone support“ an steht aufgeklappt unter „Ends“ die Zeile „Time Zone“ (eigene Zone vorn,
+        # „Other…“ zuletzt; nicht bei All Day und nicht bei Task); New York 14:00–15:00 → Zone, 14 und 15 Uhr wörtlich (19 Uhr UTC),
+        # zugeklappt nennt die zweite Zeile die Zone; nächstes Öffnen: eigene Zone gewählt, New York in der Liste; Ende am
+        # Folgetag 23:00–01:00; All Day ohne Zone; Zeitumstellung 02:30–03:30 am 14.3.2027: Ende 03:30 (Soll nach F4);
+        # eigene Wiederholung bis Datum: Zone zuerst, dann Wiederholung → 6 Termine (Soll nach F3); danach Zone ändern setzt
+        # die Wiederholung auf „None“.
+        # Nicht prüfbar ohne Handarbeit: „Other…“ (Thunderbirds Zonen-Fenster ist modal), Floating/UTC.
+        # Annahme: die eigene Wiederholung kommt über panel.__mcRecurrence (Hilfsweg statt Thunderbirds Dialog)
+        # Mutation: quickWallTime ohne Wirkung (Ende 04:30), quickSerieEnde ohne Zone (5 Termine), Zeile bei All Day sichtbar
+        res = m.js(GN2_JS + r"""
+          const { CalRecurrenceInfo } = ChromeUtils.importESModule("resource:///modules/CalRecurrenceInfo.sys.mjs");
+          const PREF = "extensions.mailcards.timezoneSupport", had = Services.prefs.prefHasUserValue(PREF), old = had ? Services.prefs.getBoolPref(PREF) : null;
+          Services.prefs.setBoolPref(PREF, true);
+          const NY = "America/New_York", nyZone = cal.timezoneService.getTimezone(NY);
+          cal.dtz.saveRecentTimezone(NY);
+          const T = ["Halo Zone Alpha", "Halo Zone Beta", "Halo Zone Gamma", "Halo Zone Delta", "Halo Zone Epsilon"];
+          const sicht = e => e.getBoundingClientRect().width > 0;
+          const rowOf = f => f.timezone.closest(".mc-qc-row");
+          const fill = (f, s, st, e, et) => { f.startDate.value = s; f.startTime.value = st; f.endDate.value = e; f.endTime.value = et; };
+          const serie = () => { const tmp = new CalEvent(); tmp.startDate = cal.createDateTime("20270112T140000"); tmp.endDate = cal.createDateTime("20270112T150000");
+            const info = new CalRecurrenceInfo(tmp), rule = cal.createRecurrenceRule(); rule.type = "DAILY"; rule.interval = 1;
+            const u = cal.createDateTime("20270117T140000"); u.resetTo(2027, 0, 17, 14, 0, 0, nyZone); rule.untilDate = u; info.appendRecurrenceItem(rule); return info; };
+          const out = {}; let q;
+          try {
+            let f; [q, f] = await neu("event");
+            const row = rowOf(f), opts = [...f.timezone.options];
+            out.row = { shown: sicht(row), label: row.querySelector("label").textContent, afterEnds: row.previousElementSibling.contains(f.endDate),
+              own: f.timezone.value == cal.dtz.defaultTimezone.tzid, last: opts[opts.length - 1].value, ny: opts.some(o => o.value == NY) };
+            set(f.allDay, true); await ruhig(400); out.row.allDayHidden = !sicht(row); set(f.allDay, false); await ruhig(400); out.row.back = sicht(row);
+            f.segTask.click(); await ruhig(400); out.row.taskHidden = !sicht(row); f.segEvent.click(); await ruhig(400);
+            title(f, T[0]); fill(f, "2027-01-12", "14:00", "2027-01-12", "15:00"); set(f.timezone, NY);
+            f.summary.click(); await ruhig(400); out.line2 = f.line2.textContent;
+            await zu(q);
+            const a = await holen(testCalendar(), T[0]);
+            out.a = a && { tz: a.startDate.timezone.tzid, h: a.startDate.hour, m: a.startDate.minute, eh: a.endDate.hour, endTz: a.endDate.timezone.tzid, utc: new Date(a.startDate.nativeTime / 1000).getUTCHours() };
+            // nächstes Öffnen: eigene Zone, New York in der Liste; Ende am Folgetag
+            [q, f] = await neu("event");
+            out.reopen = { own: f.timezone.value == cal.dtz.defaultTimezone.tzid, ny: [...f.timezone.options].some(o => o.value == NY) };
+            title(f, T[1]); fill(f, "2027-01-12", "23:00", "2027-01-13", "01:00"); set(f.timezone, NY);
+            await zu(q);
+            const b = await holen(testCalendar(), T[1]);
+            out.b = b && { tz: b.endDate.timezone.tzid, day: b.endDate.day, h: b.endDate.hour, sh: b.startDate.hour };
+            // All Day nach gewählter Zone: ganztägig, ohne Zone
+            [q, f] = await neu("event");
+            title(f, T[2]); fill(f, "2027-01-12", "14:00", "2027-01-12", "15:00"); set(f.timezone, NY); set(f.allDay, true); await ruhig(400);
+            out.allDayRow = sicht(rowOf(f));
+            await zu(q);
+            const c = await holen(testCalendar(), T[2]); out.c = c && { isDate: c.startDate.isDate, floating: c.startDate.timezone.isFloating };
+            // Zeitumstellung der Zone New York (14.3.2027, 02:00 → 03:00): 02:30–03:30
+            [q, f] = await neu("event");
+            title(f, T[3]); fill(f, "2027-03-14", "02:30", "2027-03-14", "03:30"); set(f.timezone, NY);
+            await zu(q);
+            const dd = await holen(testCalendar(), T[3]); out.dst = dd && { sh: dd.startDate.hour, sm: dd.startDate.minute, eh: dd.endDate.hour, em: dd.endDate.minute };
+            // eigene Wiederholung bis Datum: Zone zuerst, dann Wiederholung (Hilfsweg statt Thunderbirds Dialog)
+            [q, f] = await neu("event");
+            title(f, T[4]); fill(f, "2027-01-12", "14:00", "2027-01-12", "15:00"); set(f.timezone, NY);
+            q.__mcRecurrence = serie(); f.repeat.value = "CUSTOM";
+            await zu(q);
+            const e = await holen(testCalendar(), T[4]);
+            out.serie = e && { n: e.recurrenceInfo ? e.recurrenceInfo.getOccurrences(e.startDate, cal.createDateTime("20271231T000000"), 0).length : 0, tz: e.startDate.timezone.tzid };
+            // Zone nach der Wiederholung ändern: Wiederholung steht wieder auf „None“
+            [q, f] = await neu("event");
+            title(f, "Halo Zone Zeta"); q.__mcRecurrence = serie(); f.repeat.value = "CUSTOM"; set(f.timezone, NY);
+            out.nachher = { repeat: f.repeat.value, leer: q.__mcRecurrence == null };
+            await verwerfen(q);
+            // Schalter aus: keine Zeile
+            Services.prefs.setBoolPref(PREF, false);
+            [q, f] = await neu("event");
+            out.aus = { attr: q.querySelector(".mc-qc").hasAttribute("data-tz"), shown: sicht(rowOf(f)) };
+          } finally {
+            await verwerfen(q);
+            await weg(testCalendar(), [...T, "Halo Zone Zeta"]);
+            if (had) Services.prefs.setBoolPref(PREF, old); else Services.prefs.clearUserPref(PREF);
+          }
+          return out;""")
+        r, a, b, c, dd, s, n, aus = (res.get(k) or {} for k in ("row", "a", "b", "c", "dst", "serie", "nachher", "aus"))
+        ok = (r.get("shown") and r.get("label") in ("Time Zone", "Zeitzone") and r.get("afterEnds") and r.get("own") and r.get("last") == "OTHER" and r.get("ny")
+              and r.get("allDayHidden") and r.get("back") and r.get("taskHidden")
+              and re.search(r"New.York", res.get("line2", ""))
+              and a.get("tz") == "America/New_York" and a.get("endTz") == "America/New_York" and (a.get("h"), a.get("m"), a.get("eh")) == (14, 0, 15) and a.get("utc") == 19
+              and (res.get("reopen") or {}).get("own") and res["reopen"].get("ny")
+              and b.get("tz") == "America/New_York" and (b.get("day"), b.get("h"), b.get("sh")) == (13, 1, 23)
+              and res.get("allDayRow") is False and c.get("isDate")
+              and (dd.get("sh"), dd.get("sm"), dd.get("eh"), dd.get("em")) == (2, 30, 3, 30)
+              and s.get("n") == 6 and s.get("tz") == "America/New_York"
+              and n.get("repeat") == "" and n.get("leer") is True
+              and aus.get("attr") is False and aus.get("shown") is False)
+        return ok, f"{res}"
+    check("Nachtrag 2 N19: Schnellfenster Zeitzone: Zeile unter „Ends“ (nicht bei All Day und Task), New York wörtlich 14–15 Uhr, nächstes Öffnen eigene Zone, Folgetag, Zeitumstellung Ende 03:30, Serie 6 Termine, Zonenwechsel setzt Wiederholung auf „None“", n19_zones, results)
+
+    def n19_start_value():
+        # N19 Schritte 0, 1 und 10 (F2): ohne eigene Einstellung gilt Thunderbirds gemerktes Häkchen „Show Time Zones“ des großen
+        # Termin-Fensters (Eintrag "" = gesetzt, "-moz-missing\n" = wieder entfernt, nie angefasst = aus); eine eigene Einstellung
+        # geht vor. Das Häkchen selbst wird hier über XULStore gesetzt, nicht im Fenster (Annahme: dasselbe Format wie dort)
+        res = m.js(GN2_JS + r"""
+          const PREF = "extensions.mailcards.timezoneSupport", had = Services.prefs.prefHasUserValue(PREF), old = had ? Services.prefs.getBoolPref(PREF) : null;
+          const URL_ = "chrome://calendar/content/calendar-event-dialog.xhtml", X = Services.xulStore;
+          const alt = X.hasValue(URL_, "cmd_timezone", "checked") ? X.getValue(URL_, "cmd_timezone", "checked") : null;
+          const speicher = v => { if (v === null) { try { X.removeValue(URL_, "cmd_timezone", "checked"); } catch {} } else X.setValue(URL_, "cmd_timezone", "checked", v); };
+          const probe = async () => { enh.openQuickCreate(w, "event"); const q = await offen(); const r = q.querySelector(".mc-qc").hasAttribute("data-tz"); await verwerfen(q); return r; };
+          const out = {};
+          try {
+            Services.prefs.clearUserPref(PREF);
+            speicher(null); out.nie = await probe();
+            speicher(""); out.gesetzt = await probe();
+            speicher("-moz-missing\n"); out.entfernt = await probe();
+            speicher(""); Services.prefs.setBoolPref(PREF, false); out.eigenAus = await probe();
+            speicher(null); Services.prefs.setBoolPref(PREF, true); out.eigenAn = await probe();
+          } finally {
+            speicher(alt);
+            if (had) Services.prefs.setBoolPref(PREF, old); else Services.prefs.clearUserPref(PREF);
+          }
+          return out;""")
+        ok = res == {"nie": False, "gesetzt": True, "entfernt": False, "eigenAus": False, "eigenAn": True}
+        return ok, f"{res}"
+    check("Nachtrag 2 N19 Startwert: „Time zone support“ folgt ohne eigene Wahl Thunderbirds Häkchen „Show Time Zones“ (gesetzt, entfernt, nie), eine eigene Einstellung geht vor", n19_start_value, results)
+
+    def n17_19_rejected():
+        # N17 Schritt 4, N18 Schritt 7, N19 Schritt 11: lehnt der Kalender ab, ist das Schnellfenster wieder offen und Zone, Kategorien
+        # und Priorität stehen da; beim zweiten Mal über „Edit“ (Priorität „Low“ bleibt); im anderen Kalender entsteht der Eintrag
+        # mit Zone, Kategorien und der geänderten Priorität. Annahme: das Fenster ist aktiv, sonst zeigt Thunderbird nur den Hinweis
+        # (wie bei „Schnellfenster: lehnt der Kalender den Termin ab“)
+        res = m.js(GN2_JS + r"""
+          erwartet(/quick create add error|Halo Test: abgelehnt/);
+          const PREF = "extensions.mailcards.timezoneSupport", had = Services.prefs.prefHasUserValue(PREF), old = had ? Services.prefs.getBoolPref(PREF) : null;
+          const CP = "calendar.categories.names", hadC = Services.prefs.prefHasUserValue(CP), oldC = hadC ? Services.prefs.getStringPref(CP) : null;
+          Services.prefs.setBoolPref(PREF, true); Services.prefs.setStringPref(CP, "Halo Eins,Halo Zwei");
+          const NY = "America/New_York"; cal.dtz.saveRecentTimezone(NY);
+          const c = neuerKalender("Halo Ablehner"), raw = c.wrappedJSObject || c, ids = [];
+          raw.addItem = async item => { ids.push(item.id); throw Components.Exception("Halo Test: abgelehnt", Cr.NS_ERROR_FAILURE); };
+          const notes = () => [...d.querySelectorAll("#messenger-notification-bottom notification-message")].filter(n => /^mc-save-failed/.test(n.getAttribute("value")));
+          const editBtn = n => n.buttonContainer?.querySelector(".notification-button") || n.querySelector(".notification-button");
+          const T = ["Halo Ablehnung Zone", "Halo Ablehnung Prio"], out = {}; let q;
+          try {
+            let f; [q, f] = await neu("event", c);
+            title(f, T[0]); f.category.value = "Halo Eins,Halo Zwei"; set(f.calendar, c.id); set(f.timezone, NY);
+            f.startDate.value = "2027-01-12"; f.startTime.value = "14:00"; f.endDate.value = "2027-01-12"; f.endTime.value = "15:00";
+            q.hidePopup();
+            await bis(() => notes().length == 1, "Hinweis", 5000); await offen();
+            out.ev = { zone: f.timezone.value, cat: f.category.value, text: f.catText.textContent, title: f.title.value };
+            set(f.calendar, testCalendar().id);
+            await zu(q);
+            const a = await holen(testCalendar(), T[0]);
+            out.evSaved = a && { tz: a.startDate.timezone.tzid, cats: a.getCategories().slice().sort() };
+            await bis(() => !notes().length, "Hinweis weg", 4000);
+            // Aufgabe: Priorität „High“ und eine Kategorie, abgelehnt, in der Wiederholung auf „Low“ gestellt
+            ids.length = 0;
+            [q, f] = await neu("task", c);
+            title(f, T[1]); f.category.value = "Halo Zwei"; set(f.calendar, c.id); set(f.priority, "1");
+            q.hidePopup();
+            await bis(() => notes().length == 1, "Hinweis Aufgabe", 5000); await offen();
+            out.t1 = { prio: f.priority.value, cat: f.category.value, title: f.title.value };
+            set(f.priority, "9");
+            await zu(q);
+            await bis(() => ids.length == 2 && notes().length == 1 && editBtn(notes()[0]), "Hinweis mit Edit", 5000);
+            const b = await bis(() => { const x = editBtn(notes()[0]); return x && !x.disabled && x; }, "Knopf bereit", 5000); b.click();
+            await offen();
+            out.t2 = { prio: f.priority.value, cat: f.category.value };
+            set(f.calendar, testCalendar().id);
+            await zu(q);
+            const t = await holen(testCalendar(), T[1]); out.tSaved = t && { prio: t.priority, cats: t.getCategories() };
+          } finally {
+            await verwerfen(q);
+            for (const n of notes()) n.remove();
+            await weg(testCalendar(), T);
+            cal.manager.unregisterCalendar(c);
+            if (had) Services.prefs.setBoolPref(PREF, old); else Services.prefs.clearUserPref(PREF);
+            if (hadC) Services.prefs.setStringPref(CP, oldC); else Services.prefs.clearUserPref(CP);
+          }
+          return out;""")
+        ev, es, t1, t2, ts = (res.get(k) or {} for k in ("ev", "evSaved", "t1", "t2", "tSaved"))
+        ok = (ev.get("zone") == "America/New_York" and ev.get("cat") == "Halo Eins,Halo Zwei" and "Halo Zwei" in ev.get("text", "") and ev.get("title") == "Halo Ablehnung Zone"
+              and es.get("tz") == "America/New_York" and es.get("cats") == ["Halo Eins", "Halo Zwei"]
+              and t1.get("prio") == "1" and t1.get("cat") == "Halo Zwei" and t1.get("title") == "Halo Ablehnung Prio"
+              and t2.get("prio") == "9" and t2.get("cat") == "Halo Zwei"
+              and ts.get("prio") == 9 and ts.get("cats") == ["Halo Zwei"])
+        return ok, f"{res}"
+    check("Nachtrag 2 N17 N18 N19 Ablehnung: nach der Ablehnung durch den Kalender stehen Zone, Kategorien und Priorität wieder im Schnellfenster (auch über „Edit“), im anderen Kalender entsteht der Eintrag damit", n17_19_rejected, results)
+
+    def n20_alt_arrows():
+        # N20 (Schritte 1, 2, 3, 7): Alt+↓ (Mac ⌥↓) auf dem Bereichssymbol verschiebt den Bereich einen Platz nach unten, Fokus bleibt am
+        # selben Symbol, die Einstellung spacesOrder ändert sich; Alt+↑ zurück (Einstellung wieder leer); am oberen und unteren
+        # Rand nichts (kein Umlauf); ↓ ohne Alt springt zum Nachbarn in gezeichneter Reihenfolge; AltGr (AltGraph bzw. Strg+Alt)
+        # verschiebt nicht (Soll nach F8). Die Tasten sind künstlich, Annahme: der Hörer der Leiste reagiert auf sie wie auf echte
+        # Mutation: Hörer ohne getModifierState("AltGraph") und ohne ctrlKey-Prüfung, oder step() mit Umlauf am Rand
+        res = m.js(GN2_JS + r"""
+          await toMail();
+          const IDS = ["mailButton", "addressBookButton", "calendarButton", "tasksButton", "chatButton", "settingsButton"], PREF = "extensions.mailcards.spacesOrder";
+          const btn = id => d.getElementById(id);
+          const drawn = () => IDS.map(btn).filter(b => b && !b.hidden && b.getBoundingClientRect().height > 0)
+            .sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top).map(b => b.id);
+          const taste = (b, k, init = {}) => { b.focus(); return b.dispatchEvent(new w.KeyboardEvent("keydown", { key: k, altKey: true, bubbles: true, cancelable: true, ...init })); };
+          const still = async () => { await bis(() => !w.__mcSpacesAnimating, "Bewegung fertig", 4000).catch(() => {}); await ruhig(400); };
+          const out = {}, o0 = drawn(), erste = btn(o0[0]), letzte = btn(o0[o0.length - 1]);
+          out.o0 = o0;
+          try {
+            erste.focus(); out.fokus0 = d.activeElement?.id;
+            out.verschoben = !taste(erste, "ArrowDown");   // preventDefault = true heißt: der Hörer hat es genommen
+            await bis(() => drawn()[1] == o0[0], "Reihenfolge geändert", 4000); await still();
+            out.nach = drawn(); out.pref = Services.prefs.getStringPref(PREF, ""); out.fokusBleibt = d.activeElement?.id == o0[0];
+            // ↓ ohne Alt: Fokus zum nächsten Symbol in gezeichneter Reihenfolge
+            erste.dispatchEvent(new w.KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, cancelable: true }));
+            out.sprung = await bis(() => d.activeElement?.id == drawn()[2] && d.activeElement.id, "Fokus zum Nachbarn", 3000).catch(() => d.activeElement?.id);
+            out.sprungSoll = drawn()[2];
+            taste(erste, "ArrowUp");
+            await bis(() => drawn().join() == o0.join(), "zurück", 4000); await still();
+            out.zurueck = drawn().join() == o0.join(); out.prefLeer = Services.prefs.getStringPref(PREF, "") == "";
+            // Rand: oben ↑ und unten ↓ ohne Wirkung
+            out.randOben = taste(erste, "ArrowUp") === true; out.randUnten = taste(letzte, "ArrowDown") === true; await still();
+            out.randUnveraendert = drawn().join() == o0.join() && Services.prefs.getStringPref(PREF, "") == "";
+            // AltGr: weder AltGraph-Taste noch Strg+Alt verschieben
+            out.altgrFrei = taste(erste, "ArrowDown", { modifierAltGraph: true }) === true;
+            out.ctrlAltFrei = taste(erste, "ArrowDown", { ctrlKey: true }) === true; await still();
+            out.altgrUnveraendert = drawn().join() == o0.join() && Services.prefs.getStringPref(PREF, "") == "";
+          } finally { Services.prefs.clearUserPref(PREF); await ruhig(600); }
+          return out;""")
+        n = res.get("o0") or []
+        ok = (len(n) >= 4 and res.get("fokus0") == n[0] and res.get("verschoben") and res.get("nach", [None, None])[1] == n[0]
+              and res.get("pref", "").split(",")[0] == n[1] and res.get("fokusBleibt")
+              and res.get("sprung") and res.get("sprung") == res.get("sprungSoll")
+              and res.get("zurueck") and res.get("prefLeer") and res.get("randOben") and res.get("randUnten") and res.get("randUnveraendert")
+              and res.get("altgrFrei") and res.get("ctrlAltFrei") and res.get("altgrUnveraendert"))
+        return ok, f"{res}"
+    check("Nachtrag 2 N20: Bereiche-Leiste: Alt+Pfeil verschiebt den Bereich einen Platz (Fokus bleibt, Einstellung ändert sich), am Rand nichts, AltGr verschiebt nicht", n20_alt_arrows, results)
+
+    def n20_command_numbers():
+        # N20 Schritt 6: ⌘1 bis ⌘5 (Strg+1 …) folgen der neuen Reihenfolge der Leiste (Befehle key_mail, key_selectTab2 …). Der Befehl
+        # wird ausgelöst statt der Taste (Annahme: dieselbe Wirkung)
+        res = m.js(GN2_JS + r"""
+          await toMail();
+          const PREF = "extensions.mailcards.spacesOrder", out = {};
+          const modus = () => tm.currentTabInfo.mode.name;
+          const befehl = id => { d.getElementById(id).dispatchEvent(new w.Event("command", { bubbles: true })); return ruhig(900); };
+          try {
+            Services.prefs.setStringPref(PREF, "addressBookButton,mailButton,calendarButton,tasksButton,chatButton,settingsButton"); await ruhig(800);
+            await befehl("key_mail"); out.eins = modus();
+            await befehl("key_selectTab2"); out.zwei = modus();
+            Services.prefs.clearUserPref(PREF); await ruhig(800);
+            await befehl("key_mail"); out.standard = modus();
+          } finally { Services.prefs.clearUserPref(PREF); await toMail(); }
+          return out;""")
+        ok = res.get("eins") == "addressBookTab" and res.get("zwei") == "mail3PaneTab" and res.get("standard") == "mail3PaneTab"
+        return ok, f"{res}"
+    check("Nachtrag 2 N20 Zahlen: ⌘1 und ⌘2 öffnen nach dem Umstellen den ersten und zweiten Bereich der neuen Reihenfolge", n20_command_numbers, results)
+
+    def n8_custom_repeat():
+        # N8: „Repeat“ der Detailspalte der Aufgaben nennt eine eigene Regel (Montag und Mittwoch) „Custom“ (DE „Benutzerdefiniert“), eine
+        # einfache wöchentliche „Every week“. Nur Englisch prüfbar (das Testprofil ist englisch); DE/FR/ES/IT und das Menü
+        # „Custom…“ der Schnellfenster-Wiederholung sind Sache der Logik-Prüfung der Texte und eines Blicks am Gerät
+        res = m.js(GN2_JS + r"""
+          const { CalTodo } = ChromeUtils.importESModule("resource:///modules/CalTodo.sys.mjs");
+          const { CalRecurrenceInfo } = ChromeUtils.importESModule("resource:///modules/CalRecurrenceInfo.sys.mjs");
+          await groesse(1500, 900, 600);
+          const c = testCalendar(), made = [], out = {};
+          const mk = (t, setup) => { const r = new CalTodo(); r.title = t; r.calendar = c; const rs = cal.dtz.now(); rs.hour = 9; rs.minute = 0; rs.second = 0; r.entryDate = rs;
+            const ri = new CalRecurrenceInfo(r), rule = cal.createRecurrenceRule(); rule.type = "WEEKLY"; rule.interval = 1; setup(rule); ri.appendRecurrenceItem(rule); r.recurrenceInfo = ri; return r; };
+          made.push(await c.addItem(mk("Halo Eigene Serie", rule => rule.setComponent("BYDAY", [2, 4]))));
+          made.push(await c.addItem(mk("Halo Einfache Serie", () => {})));
+          try {
+            tm.openTab("tasks", {}); await bis(() => d.querySelector("#mcTaskCards .mc-tc-title"), "Aufgabenkarte", 6000); await ruhig(1000);
+            const tree = d.getElementById("calendar-task-tree");
+            const pick = async t => { await bis(() => (tree.mTaskArray || []).some(x => x.title == t), t + " in der Liste", 6000);
+              tree.view.selection.select(tree.mTaskArray.findIndex(x => x.title == t));
+              await bis(() => d.getElementById("calendar-task-details-title")?.textContent.includes(t) && d.querySelector("#mcTaskInfo .mc-ti-row"), t + " in den Details", 6000); await ruhig(400);
+              return d.querySelector('#mcTaskInfo .mc-ti-row[data-icon="repeat"] .mc-ti-value')?.textContent; };
+            out.eigene = await pick("Halo Eigene Serie"); out.einfache = await pick("Halo Einfache Serie");
+          } finally {
+            for (const t of [...tm.tabInfo].slice(1)) tm.closeTab(t);
+            for (const x of made) await c.deleteItem(x);
+          }
+          return out;""")
+        ok = res.get("eigene") == "Custom" and res.get("einfache") == "Every week"
+        return ok, f"{res}"
+    check("Nachtrag 2 N8: Aufgaben-Detailspalte: eigene Wiederholung (Mo und Mi) heißt „Custom“, einfache „Every week“", n8_custom_repeat, results)
+
+    def qy47g_tasks_bar():
+        # Qy47g (Aufgaben): jede bereite Kapsel der Aufgaben-Leiste malt die Fläche (--mt-cap-face) und trägt Kante, Lichtlinie und
+        # Schatten als ein Stück (--mt-cap-whole); gesperrt (keine Aufgabe gewählt) flach. Messung am berechneten Stil gegen
+        # Vergleichselemente, kein Bildvergleich (der gehört dem designer)
+        res = m.js(GN2_JS + r"""
+          const { CalTodo } = ChromeUtils.importESModule("resource:///modules/CalTodo.sys.mjs");
+          await groesse(1500, 900, 600);
+          const c = testCalendar(), t = new CalTodo(); t.title = "Halo Kapsel Aufgabe"; t.calendar = c;
+          const made = [await c.addItem(t)], out = {};
+          const probe = d.createElementNS("http://www.w3.org/1999/xhtml", "div"); probe.style.cssText = "position: fixed; background: var(--mt-cap-face); box-shadow: var(--mt-cap-whole)"; d.documentElement.append(probe);
+          const soll = { img: getComputedStyle(probe).backgroundImage, sh: getComputedStyle(probe).boxShadow }; probe.remove(); out.soll = soll;
+          const stil = () => [...d.querySelectorAll("#task-actions-toolbar > toolbarbutton")].filter(b => b.getBoundingClientRect().width).map(b => {
+            const cs = getComputedStyle(b); return { id: b.id, off: b.hasAttribute("disabled"), img: cs.backgroundImage, sh: cs.boxShadow, round: parseFloat(cs.borderTopLeftRadius) >= b.getBoundingClientRect().height / 2 - 1 }; });
+          try {
+            tm.openTab("tasks", {}); await bis(() => d.querySelector("#mcTaskCards .mc-tc-title"), "Aufgabenkarte", 6000); await ruhig(1000);
+            const tree = d.getElementById("calendar-task-tree");
+            tree.view.selection.clearSelection(); await ruhig(500); out.ohne = stil();
+            await bis(() => (tree.mTaskArray || []).some(x => x.title == "Halo Kapsel Aufgabe"), "Aufgabe in der Liste", 6000);
+            tree.view.selection.select(tree.mTaskArray.findIndex(x => x.title == "Halo Kapsel Aufgabe"));
+            await bis(() => d.getElementById("calendar-task-details-title")?.textContent.includes("Halo Kapsel Aufgabe"), "Details", 6000); await ruhig(600);
+            out.mit = stil();
+          } finally {
+            for (const x of [...tm.tabInfo].slice(1)) tm.closeTab(x);
+            for (const x of made) await c.deleteItem(x);
+          }
+          return out;""")
+        soll, mit, ohne = res.get("soll") or {}, res.get("mit") or [], res.get("ohne") or []
+        ready = [b for b in mit if not b["off"]]
+        ok = (soll.get("sh") and len(ready) >= 2 and all(b["img"] == soll["img"] and b["sh"] == soll["sh"] and b["round"] for b in ready)
+              and all(b["sh"] == "none" for b in ohne if b["off"]) and any(b["off"] for b in ohne))
+        return ok, f"{res}"
+    check("Nachtrag 2 Qy47g Aufgaben: Kapseln der Aufgaben-Leiste mit Fläche und Kante, Lichtlinie, Schatten als ein Stück, ohne gewählte Aufgabe flach", qy47g_tasks_bar, results)
+
+    def qy47g_chat():
+        # Qy47g (Chat): „Join Chat | Accounts“ gleich breit (je 44 px), die Stücke ohne eigenen Schatten, die Auflage am ersten Stück
+        # doppelt so breit mit Schatten (ohne Chat-Konto, wie im Testprofil, flach: ohne Schatten). Mit Konto nicht prüfbar (kein
+        # Chat-Konto im Testprofil): Schatten der Auflage dort nur am Gerät
+        res = m.js(GN2_JS + r"""
+          const out = {};
+          try {
+            tm.openTab("chat", {}); await ruhig(1500);
+            const cs = (e, p) => getComputedStyle(e, p), j = d.getElementById("button-join-chat"), a = d.getElementById("button-chat-accounts");
+            if (!j || !a) return { missing: true };
+            const r = e => e.getBoundingClientRect();
+            const ov = cs(j, "::before");
+            out.breite = [Math.round(r(j).width * 10) / 10, Math.round(r(a).width * 10) / 10];
+            out.schatten = [cs(j).boxShadow, cs(a).boxShadow];
+            out.auflage = { content: ov.content, w: parseFloat(ov.width), h: parseFloat(ov.height), sh: ov.boxShadow, off: j.hasAttribute("disabled") && a.hasAttribute("disabled") };
+            out.z = [cs(j).zIndex, cs(a).zIndex];
+          } finally { await toMail(); }
+          return out;""")
+        if res.get("missing"):
+            return False, f"Knöpfe fehlen {res}"
+        o = res.get("auflage") or {}
+        ok = (res.get("breite") == [44, 44] and res.get("schatten") == ["none", "none"] and o.get("content") not in (None, "none", "normal")
+              and abs(o.get("w", 0) - 88) <= 1 and o.get("h", 0) > 20 and (o["sh"] == "none" if o.get("off") else o.get("sh") != "none"))
+        return ok, f"{res}"
+    check("Nachtrag 2 Qy47g Chat: „Join Chat | Accounts“ je 44 px, Stücke ohne eigenen Schatten, Auflage doppelt so breit (ohne Konto flach)", qy47g_chat, results)
+
+    def qy47g_customize():
+        # Qy47g (Anpassen-Fenster): Vorschau der Mail-Leiste – Stücke malen nur die Fläche (kein eigener Schatten), die Auflage (::after)
+        # trägt Kante, Lichtlinie und Schatten (--mt-cap-whole); Reiter-Spur plastisch (--mt-cap-face, --mt-cap-whole), der gewählte Reiter
+        # mit innerem Schatten (--mt-btn-press-in). Messung am berechneten Stil; Bilder und Kanten am Stoß macht der designer
+        res = m.js(FOLDER_JS + r"""
+          await toMail(); w.resizeTo(1500, 900); await ruhig(400);
+          d.querySelector("unified-toolbar").showCustomization();
+          const out = { on: !!await until(() => d.documentElement.classList.contains("customizingUnifiedToolbar")) };
+          const cs = (e, p) => getComputedStyle(e, p);
+          const probe = (css) => { const p = d.createElementNS("http://www.w3.org/1999/xhtml", "div"); p.style.cssText = "position: fixed; " + css; d.documentElement.append(p);
+            const s = getComputedStyle(p), v = { img: s.backgroundImage, sh: s.boxShadow }; p.remove(); return v; };
+          try {
+            await ruhig(800);
+            out.face = probe("background: var(--mt-cap-face)").img; out.whole = probe("box-shadow: var(--mt-cap-whole)").sh; out.press = probe("box-shadow: var(--mt-btn-press-in)").sh;
+            const tabs = d.getElementById("customizationTabs");
+            out.spur = { img: cs(tabs).backgroundImage, sh: cs(tabs).boxShadow };
+            const sel = [...tabs.querySelectorAll("unified-toolbar-tab")].map(t => t.shadowRoot.querySelector("button")).find(b => b.getAttribute("aria-selected") == "true");
+            out.gewaehlt = sel && { sh: cs(sel).boxShadow };
+            const pane = d.querySelector('unified-toolbar-customization unified-toolbar-customization-pane[space="mail"]') || d.querySelector('unified-toolbar-customization-pane[space="mail"]');
+            const t = pane.shadowRoot.querySelector(".toolbar-target"), li = id => t.querySelector(`li[item-id="${id}"]`);
+            out.stuecke = ["get-messages", "write-message", "archive", "delete", "junk"].map(id => ({ id, img: cs(li(id)).backgroundImage, sh: cs(li(id)).boxShadow,
+              auflage: cs(li(id), "::after").boxShadow, content: cs(li(id), "::after").content }));
+          } finally {
+            d.querySelector("unified-toolbar-customization").toggle(false);
+            await until(() => !d.documentElement.classList.contains("customizingUnifiedToolbar")); await ruhig(400);
+          }
+          return out;""")
+        if not res or not res.get("on"):
+            return False, f"{res}"
+        st = res.get("stuecke") or []
+        ok = (res.get("whole") and res["whole"] != "none"
+              and (res.get("spur") or {}).get("img") == res["face"] and res["spur"].get("sh") == res["whole"]
+              and (res.get("gewaehlt") or {}).get("sh") == res["press"]
+              and len(st) == 5 and all(s["img"] == res["face"] and s["sh"] == "none" and s["auflage"] == res["whole"] and s["content"] not in ("none", "normal") for s in st))
+        return ok, f"{res}"
+    check("Nachtrag 2 Qy47g Anpassen: Vorschau-Kapseln mit Fläche je Stück und Kante, Lichtlinie, Schatten als Auflage, Reiter-Spur plastisch, gewählter Reiter mit innerem Schatten", qy47g_customize, results)
+
+    def task_window_move_to_list():
+        # Nachtrag Punkt 4 (F1 Kalender, U12dw): Aufgabenfenster „…“ › Move to List › andere Liste, Fenster sofort schließen, danach die
+        # Aufgabe in der neuen Liste ändern: die Aufgabe liegt in der neuen Liste (nicht mehr in der alten), die Änderung kommt an,
+        # und die Fehlerkonsole bleibt leer (keine Fehler aus mailcards, kein „dead object“). Annahme: Menü und Fenster lassen sich
+        # unter xvfb wie in „Aufgaben: „…“ über der Aufgabe …“ bedienen
+        res = m.js(GN2_JS + r"""
+          const { CalTodo } = ChromeUtils.importESModule("resource:///modules/CalTodo.sys.mjs");
+          await groesse(1500, 900, 600);
+          const a = testCalendar(), z = neuerKalender("Halo Ziel Liste"), out = {};
+          z.setProperty("capabilities.tasks.supported", true);
+          const t = new CalTodo(); t.title = "Halo Verschiebe Aufgabe"; t.calendar = a; const made = [await a.addItem(t)];
+          const fehler = [];
+          const hoerer = { observe(msg) { if (msg instanceof Ci.nsIScriptError && !(msg.flags & Ci.nsIScriptError.warningFlag)) fehler.push(`${msg.sourceName || ""}: ${msg.errorMessage}`.slice(0, 220)); },
+            QueryInterface: ChromeUtils.generateQI(["nsIConsoleListener"]) };
+          Services.console.registerListener(hoerer);
+          const fenster = () => [...Services.wm.getEnumerator(null)].filter(x => x.document?.documentElement?.hasAttribute("mc-task-window"));
+          const alle = async c => (await c.getItemsAsArray(Ci.calICalendar.ITEM_FILTER_ALL_ITEMS, 0, null, null)).filter(i => i.title.startsWith("Halo Verschiebe Aufgabe"));
+          try {
+            tm.openTab("tasks", {}); await bis(() => d.querySelector("#mcTaskCards .mc-tc-title"), "Aufgabenkarte", 6000); await ruhig(1000);
+            const tree = d.getElementById("calendar-task-tree");
+            await bis(() => (tree.mTaskArray || []).some(x => x.title == "Halo Verschiebe Aufgabe"), "Aufgabe in der Liste", 6000);
+            tree.view.selection.select(tree.mTaskArray.findIndex(x => x.title == "Halo Verschiebe Aufgabe"));
+            await bis(() => d.getElementById("calendar-task-details-title")?.textContent.includes("Halo Verschiebe Aufgabe"), "Details", 6000); await ruhig(500);
+            d.getElementById("mcTaskOpenWindow").click();
+            const nw = await bis(() => fenster()[0], "Aufgabenfenster", 8000); await ruhig(800);
+            const nd = nw.document;
+            await bis(() => nd.getElementById("mcTaskMore")?.getBoundingClientRect().width, "Knopf „…“", 5000);
+            nd.getElementById("mcTaskMore").click();
+            const pop = await bis(() => { const p = nd.getElementById("mcTaskMoreMenu"); return p?.state == "open" && p; }, "Menü offen", 4000);
+            const eintrag = [...pop.querySelectorAll("menuitem")].find(x => x.getAttribute("label") == "Halo Ziel Liste");
+            out.eintrag = !!eintrag;
+            eintrag.doCommand();
+            nw.close();                                    // sofort schließen
+            await bis(() => nw.closed, "Fenster zu", 4000);
+            await bis(async () => (await alle(z)).length == 1, "Aufgabe in der neuen Liste", 8000);
+            await ruhig(800);
+            const moved = (await alle(z))[0], cp = moved.clone(); cp.title = "Halo Verschiebe Aufgabe neu";
+            await z.modifyItem(cp, moved); await ruhig(1000);
+            out.alt = (await alle(a)).length; out.neu = (await alle(z)).map(x => x.title);
+            out.fenster = fenster().length;
+          } catch (e) { out.fehlerImLauf = String(e).slice(0, 200); }
+          finally {
+            Services.console.unregisterListener(hoerer);
+            for (const x of fenster()) x.close();
+            for (const x of [...tm.tabInfo].slice(1)) tm.closeTab(x);
+            for (const c of [a, z]) for (const x of await alle(c)) { try { await c.deleteItem(x); } catch {} }
+            cal.manager.unregisterCalendar(z);
+          }
+          out.konsole = fehler.filter(x => /mailcards|dead object|halo/i.test(x));
+          return out;""")
+        ok = (res.get("eintrag") and res.get("alt") == 0 and res.get("neu") == ["Halo Verschiebe Aufgabe neu"] and res.get("konsole") == []
+              and "fehlerImLauf" not in res)
+        return ok, f"{res}"
+    check("Nachtrag 2 Move to List: Aufgabenfenster „Move to List“, Fenster sofort schließen, Aufgabe in der neuen Liste ändern: Änderung kommt an, Fehlerkonsole bleibt leer", task_window_move_to_list, results)
+
+
 def run_checks(m, version, profile, results):
     global SCREEN_W
     # verfügbare Bildschirmbreite (Windows-VM: 1024 px) – einige Breitenprüfungen hängen davon ab
@@ -32303,6 +32891,7 @@ def run_checks(m, version, profile, results):
     calendar_checks(m, results)
     geraete_block56_checks(m, results)
     geraete78_checks(m, results)
+    geraete_nachtrag2_checks(m, results)
 
     def min_widths():
         res = m.js('''

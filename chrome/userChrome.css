@@ -9223,6 +9223,13 @@ menuseparator[mc-tidy-hidden] {
   box-shadow: none !important;
 }
 
+/* Leertaste ohne Maus darüber: der Kreis auf ::after ist sonst unsichtbar (Ä17) */
+#unifiedToolbarContent > li[item-id="move-to"]:has(button:focus-visible:active:not([disabled], [open]))::after,
+#spacesToolbar + #button-appmenu:focus-visible:active:not([open])::after,
+:is(#spacesPinnedButton, #mcTodayToggle, #mcTodayNew, #mcListHeader > .mc-lh-plus):not([disabled], [open]):focus-visible:active::after {
+  opacity: 1 !important;
+}
+
 #mcToolbarOverflow > button:is(:hover, :focus-visible):active:not([disabled], [open]),
 #mcListHeader .mc-lh-tools > button:is(:hover, :focus-visible):active:not([aria-pressed="true"]) {
   background-color: var(--mt-cap-down-dot) !important;

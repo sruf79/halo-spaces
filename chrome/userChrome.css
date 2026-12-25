@@ -2329,12 +2329,14 @@ body:has(> #accountCentral),
    schon für sein Symbol */
 #darkReaderToggle .toggle-label {
   position: relative !important;
+  z-index: 0;
 }
 
 #darkReaderToggle .toggle-label::after {
   content: "";
   position: absolute;
   inset: -6px;
+  z-index: -1;
 }
 
 #messageHeader {

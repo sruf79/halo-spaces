@@ -16845,7 +16845,12 @@ class CardEnhancer {
           // in der neuen Ansicht (sonst übernahm diese die Suche und beendete die im Tab, in dem gesucht wurde)
           const tabmail = w.document.getElementById("tabmail");
           const a3 = tabmail?.currentAbout3Pane;
-          w.__mcMailSearchPending = null;
+          // die beim Tabwechsel gemerkte Suche verwirft nur ↩ oder neues Tippen in ihrer eigenen Ansicht: Thunderbirds
+          // overrideSearchTerm meldet den beim Wechsel ins Feld geschriebenen Begriff des neuen Tabs 250 ms später als
+          // „autocomplete“ zurück – das löschte die gemerkte Suche, bevor man in ihren Tab zurückkam
+          if (event.type == "search" || w.__mcMailSearchPending?.a3 == a3) {
+            w.__mcMailSearchPending = null;
+          }
           const run = () => {
             w.__mcMailSearchDue = null;
             if (tabmail?.currentAbout3Pane == a3) {

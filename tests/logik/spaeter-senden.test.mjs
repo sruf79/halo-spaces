@@ -584,7 +584,7 @@ test("Später senden: Entwurf aus einer früheren Fassung mit Nachweis geht weit
 });
 
 // geplante Mail (in einer Minute fällig) zum Bearbeiten öffnen; rest: Zeit bis zur Sendezeit
-async function geoeffnet(rest = 60000, entwurf = null) {
+async function geoeffnet(rest = 60000, entwurf = null, vorher = null) {
   const alt = await geplant({}, -rest);
   if (entwurf) {
     alt.entwuerfe.mails.length = 0;
@@ -603,6 +603,7 @@ async function geoeffnet(rest = 60000, entwurf = null) {
   alt.SendLater.draftHdr = uri => alt.entwuerfe.mails.find(m => alt.entwuerfe.getUriForMsg(m) == uri) || null;
   alt.context.Services.wm.getEnumerator = () => (win.closed ? [] : [win]);
   alt.ablauf.length = 0;
+  vorher?.(alt);
   await alt.SendLater.edit(win, null);
   const ruhe = async () => {
     for (let i = 0; i < 30; i++) {
@@ -732,6 +733,14 @@ test("Später senden, Bearbeiten: Entwurf aus einer früheren Fassung oder von e
     assert.deepEqual([...w.SendLater.jobs.values()].map(j => [j.id != "anderswo", j.at, !!j.stale]), [[true, at, false]]);
     assert.equal(w.win.closed, true);
   }
+});
+
+test("Später senden, Bearbeiten: Entwurf aus einer früheren Fassung ohne Nachweis (Ordner erfasst) zeigt keine Leiste, mit Nachweis schon", async () => {
+  const kopf = at => ({ "x-halo-send-at": String(at) });
+  const ohne = await geoeffnet(60000, kopf, w => w.SendLater.saveProof({ ids: [], told: [], altPending: [] }));
+  assert.deepEqual([ohne.leiste.length, ohne.win.__mcPlan ?? null, ohne.win.GenericSendMessage.toString().includes("onSaveOrSend")], [0, null, false]);
+  const mit = await geoeffnet(60000, kopf, w => w.SendLater.saveProof({ ids: ["entwurf1@x"], told: [], altPending: [] }));
+  assert.equal(mit.leiste.length, 1);
 });
 
 test("Sendezeit in der Karte: heute, morgen, sonst ganzes Datum; „Morgen“ nur bei geplanten Mails", () => {
@@ -1152,4 +1161,62 @@ test("Später senden: liefert die gelesene Datei eine andere Kennung, entsteht k
   await SendLater.check();
   await SendLater.check();
   assert.deepEqual([gesendet.length, SendLater.jobs.size], [0, 0]);
+});
+
+// Anzeige geplanter Mails (plannedAt): ein Entwurf aus einer früheren Fassung ohne Nachweis gilt als gewöhnlicher Entwurf
+function anzeige(nachweis) {
+  const { SendLater, context } = lade({ prefs: nachweis ? { "extensions.mailcards.sendLaterProof": JSON.stringify(nachweis) } : {} });
+  context.Ci.nsMsgMessageFlags.Expunged = 0x8;
+  context.Ci.nsMsgMessageFlags.IMAPDeleted = 0x200000;
+  SendLater.jobs = new Map();
+  const ordner = { URI: "imap://halo@example.invalid/Drafts" };
+  const kopf = (id, props) => ({ flags: 0, messageId: id, folder: ordner, getStringProperty: k => props[k] ?? "" });
+  return { SendLater, context, ordner, kopf };
+}
+
+test("Später senden, Anzeige: Entwurf aus einer früheren Fassung ohne Nachweis zeigt keine Sendezeit, mit Nachweis oder noch nicht erfasstem Ordner schon", () => {
+  const AT = String(Date.now() + 60000);
+  const ohne = anzeige({ ids: [], told: [], altPending: [] });
+  const alt = ohne.kopf("alt@x", { "x-halo-send-at": AT });
+  assert.equal(ohne.SendLater.plannedAt(alt), 0);
+  assert.equal(ohne.SendLater.plannedAt(ohne.kopf("keins@x", {})), 0);
+  const mit = anzeige({ ids: ["alt@x"], told: [], altPending: [] });
+  assert.equal(mit.SendLater.plannedAt(mit.kopf("alt@x", { "x-halo-send-at": AT })), Number(AT));
+  const offen = anzeige({ ids: [], told: [], altPending: ["imap://halo@example.invalid/Drafts"] });
+  assert.equal(offen.SendLater.plannedAt(offen.kopf("alt@x", { "x-halo-send-at": AT })), Number(AT));
+  const neu = anzeige(null); // noch kein Nachweis gespeichert: alle Ordner noch zu erfassen
+  assert.equal(neu.SendLater.plannedAt(neu.kopf("alt@x", { "x-halo-send-at": AT })), Number(AT));
+  // Kennung ohne Auftrag (anderer Rechner) und Entwurf mit Auftrag bleiben geplant
+  assert.equal(ohne.SendLater.plannedAt(ohne.kopf("k@x", { "x-halo-scheduled": `${AT} ${KENNUNG}` })), Number(AT));
+  ohne.SendLater.jobs.set(KENNUNG, { id: KENNUNG, at: Number(AT), messageId: "j@x" });
+  assert.equal(ohne.SendLater.plannedAt(ohne.kopf("j@x", { "x-halo-send-at": AT })), Number(AT));
+  // Nachweis wird je Stand der Einstellung nur einmal zerlegt und folgt einer Änderung
+  ohne.SendLater.saveProof({ ids: ["alt@x"], told: [], altPending: [] });
+  assert.equal(ohne.SendLater.plannedAt(alt), Number(AT));
+});
+
+test("Später senden, Anzeige: Karte und Zähler der Zeile „Send Later“ übergehen den Entwurf ohne Nachweis", async () => {
+  const AT = String(Date.now() + 60000);
+  const x = anzeige({ ids: [], told: [], altPending: [] });
+  const alt = x.kopf("alt@x", { "x-halo-send-at": AT });
+  const karten = vm.runInContext("EnhancerMailkarten.prototype", x.context);
+  karten.scheduledScope = [x.ordner];
+  assert.equal(karten.scheduledTime(alt), 0);
+  x.SendLater.saveProof({ ids: ["alt@x"], told: [], altPending: [] });
+  assert.equal(karten.scheduledTime(alt), Number(AT));
+  // Zähler: ein Ordner aus zwei Entwürfen, einer mit, einer ohne Nachweis
+  const ohne = x.kopf("ohne@x", { "x-halo-send-at": AT });
+  x.ordner.msgDatabase = { enumerateMessages: () => [alt, ohne] };
+  x.SendLater.draftFolders = async () => [x.ordner];
+  const zaehler = Object.create(karten);
+  zaehler.refreshScheduledFolders = zaehler.updateScheduledFolders = () => {};
+  await zaehler.countScheduled().catch(() => {});
+  assert.equal(zaehler.scheduledCount, 1);
+});
+
+test("Später senden: ist die Message-ID eines Entwurfs ohne Nachweis schon gemeldet, verliert die Kopie nur das Merkmal, ohne neuen Hinweis", async () => {
+  const kopie = entwurf("fremd@example.invalid", Date.now() - VIERTEL - 20 * 60000);
+  const x = pruefling(() => {}, [kopie], { ids: [], told: ["fremd@example.invalid"], altPending: [] });
+  await x.SendLater.check();
+  assert.deepEqual([x.hinweise, kopie.getStringProperty("x-halo-send-at")], [[], ""]);
 });

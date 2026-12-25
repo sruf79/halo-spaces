@@ -490,6 +490,27 @@ const SendLater = {
   altAt(hdr) {
     return !hdr.getStringProperty(SCHEDULED) && Number(hdr.getStringProperty(SEND_AT)) > 0 && !this.jobFor(hdr) ? this.scheduledAt(hdr) : 0;
   },
+  // Message-IDs mit Nachweis und noch nicht erfasste Ordner; je Stand der Einstellung nur einmal zerlegt
+  proofIndex() {
+    const text = Services.prefs.getStringPref(SEND_PROOF, "");
+    if (this.proofText !== text) {
+      const p = this.proof();
+      this.proofText = text;
+      this.proofSeen = { ids: new Set(p?.ids), pending: p ? p.altPending : "all" };
+    }
+    return this.proofSeen;
+  },
+  // Sendezeit für die Anzeige: nur wenn die Mail von hier (Auftrag, Nachweis) oder von einem anderen Rechner
+  // (Kennung) wirklich hinausgeht. Entwurf aus einer früheren Fassung ohne Nachweis: 0, außer sein Ordner ist
+  // noch nicht erfasst (dann bekommt er den Nachweis vielleicht noch)
+  plannedAt(hdr) {
+    const at = this.scheduledAt(hdr);
+    if (!at || !this.altAt(hdr)) {
+      return at;
+    }
+    const { ids, pending } = this.proofIndex();
+    return ids.has(hdr.messageId) || pending == "all" || pending.includes(hdr.folder?.URI) ? at : 0;
+  },
   // einmal je Entwurfsordner nach dem Update: Entwürfe aus früheren Fassungen mit eigenem Absender bekommen den
   // Nachweis. false: Ordner nicht lesbar, bleibt vorgemerkt
   capture(folder, ids, told) {
@@ -550,8 +571,8 @@ const SendLater = {
     this.edit(win, cleanups).catch(e => log("send later edit error", e));
   },
   // Verfassen-Fenster mit einer geplanten Mail: sie bleibt geplant, mit derselben Zeit. win.__mcPlan = { at, job }
-  // (job null: Entwurf aus einer früheren Fassung oder auf einem anderen Rechner geplant, dieser übernimmt sie mit
-  // der ersten Änderung). Jedes Speichern behält die Sendezeit und merkt die abgelegte Mail als veraltet vor
+  // (job null: Entwurf aus einer früheren Fassung mit Nachweis oder auf einem anderen Rechner geplant, dieser übernimmt
+  // sie mit der ersten Änderung; ein Entwurf aus einer früheren Fassung ohne Nachweis gilt als gewöhnlicher Entwurf). Jedes Speichern behält die Sendezeit und merkt die abgelegte Mail als veraltet vor
   async edit(win, cleanups) {
     while (!win.closed && !(win.gMsgCompose && win.gLoadingComplete)) {
       await new Promise(r => setTimeout(r, 100));
@@ -563,7 +584,7 @@ const SendLater = {
     await this.loadJobs();
     const hdr = this.draftHdr(draftId);
     const job = hdr && this.jobFor(hdr);
-    const at = job?.at || (hdr ? this.scheduledAt(hdr) : 0);
+    const at = job?.at || (hdr ? this.plannedAt(hdr) : 0);
     if (!at || win.closed) {
       return;
     }
@@ -1189,7 +1210,9 @@ const SendLater = {
         for (const hdr of unproven) {
           // ohne Nachweis: geht nie hinaus; einmal Hinweis, eigenes Merkmal weg, Entwurf bleibt. Ohne Hauptfenster
           // gilt er als noch nicht gemeldet und kommt in einer späteren Runde wieder dran
-          if (!told.has(hdr.messageId) && this.tellNotSent(hdr)) {
+          if (told.has(hdr.messageId)) {
+            hdr.setStringProperty(SEND_AT, ""); // Kopie einer schon gemeldeten oder gesendeten Mail: nur das Merkmal weg
+          } else if (this.tellNotSent(hdr)) {
             told.add(hdr.messageId);
             hdr.setStringProperty(SEND_AT, "");
           }

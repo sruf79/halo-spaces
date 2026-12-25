@@ -878,8 +878,8 @@ python3 tests/halo_test.py       # automated checks in a fresh, temporary profil
 
 ## Support
 
-halo.spaces is free and made in spare time. If you enjoy it, you can say thanks with a coffee:
-[buymeacoffee.com/diversion](https://buymeacoffee.com/diversion), or in Thunderbird via
+halo.spaces is free and made in spare time. If you enjoy it, you can say thanks via PayPal or with a coffee:
+[paypal.me/neoskycat](https://paypal.me/neoskycat) · [buymeacoffee.com/diversion](https://buymeacoffee.com/diversion), or in Thunderbird via
 **Help → halo.spaces → Say Thanks**.
 
 ## Credits
@@ -890,6 +890,7 @@ in the Today pane uses data from [Open-Meteo.com](https://open-meteo.com/) (CC B
 The layout of this page started from [FluentBird](https://github.com/Deathbyteacup/fluentbird) by Danny King.
 Thanks to [Thiago Pedro](https://github.com/ThiagoPedro) for the idea and first version of
 accounts and add-ons as items in the settings sidebar (since 3.17.0).
+The interface font on Windows and Linux is [Inter](https://github.com/rsms/inter) by Rasmus Andersson (SIL Open Font License 1.1), bundled unchanged in `extension/vendor/inter`.
 
 Released under the Mozilla Public License 2.0.
 

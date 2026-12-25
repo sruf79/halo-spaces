@@ -1381,8 +1381,11 @@ const SendLater = {
         // Startrunde höchstens alle 10 Minuten
         const pending = !!proof && proof.altPending.includes(folder.URI);
         // (auch, wenn ein Entwurf zu einem Auftrag passt, aber nicht der geplante ist: entschieden wird nur frisch)
+        // Auftrag hier noch ohne Nummer: bald nach dem Planen binden, nicht erst zur Sendezeit (bis dahin könnte der
+        // Entwurf am Server mit gleicher Message-ID ersetzt sein, gebunden würde dann an den neuen)
         const replaced = [];
-        const needed = imap && (update || this.dueIn(folder, null, ids, null, null, replaced).length > 0 || replaced.some(c => !c.copy));
+        const unbound = [...jobs.values()].some(j => j.folder == folder.URI && j.messageId && !this.realKey(j.key));
+        const needed = imap && (update || unbound || this.dueIn(folder, null, ids, null, null, replaced).length > 0 || replaced.some(c => !c.copy));
         const retry = imap && pending && Date.now() - (this.altAsked.get(folder.URI) || 0) >= SEND_ALT_RETRY;
         const ask = needed || retry;
         if (ask && pending) {

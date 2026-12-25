@@ -677,6 +677,30 @@ test("Später senden: ein von einer früheren Fassung gespeicherter Auftrag mit 
   assert.deepEqual([w.gesendet.length, w.entwuerfe.mails.length, w.hinweise.length, w.SendLater.jobs.size], [1, 0, 0, 0]);
 });
 
+test("Später senden: über einen Platzhalter geplant und die erste Runde scheitert – eine spätere Runde vor der Sendezeit bindet den Auftrag; danach am Server ersetzt, geht nichts hinaus", async () => {
+  const w = werkstatt();
+  const lege = w.entwuerfe.lege;
+  w.entwuerfe.lege = (...a) => Object.assign(lege(...a), { getUint32Property: k => (k == "pseudoHdr" ? 1 : 0) });
+  w.SendLater.refresh = async () => false; // Runde direkt nach dem Planen: Abruf scheitert
+  await w.SendLater.schedule(w.win, new Date(Date.now() + 60000));
+  while (w.SendLater.busy) {
+    await new Promise(r => setTimeout(r, 1));
+  }
+  const job = w.SendLater.jobs.get("plan-1");
+  const [platzhalter] = w.entwuerfe.mails.splice(0);
+  const echt = lege(platzhalter.messageId, platzhalter.raw, { "x-halo-scheduled": platzhalter.getStringProperty("x-halo-scheduled") });
+  w.SendLater.refresh = async () => true;
+  await w.SendLater.check(); // gewöhnliche Runde, Sendezeit noch nicht da
+  assert.equal(w.SendLater.jobs.get("plan-1")?.key, echt.messageKey);
+  // vor der Sendezeit am Server durch einen Entwurf mit gleicher Message-ID ersetzt
+  w.entwuerfe.mails.splice(0);
+  job.at = Date.now() - 1000;
+  w.entwuerfe.lege(echt.messageId, "Subject: a\r\n\r\nneu\r\n", { "x-halo-scheduled": `${job.at} plan-1` });
+  await w.SendLater.check();
+  await w.SendLater.check();
+  assert.deepEqual([w.gesendet.length, w.entwuerfe.mails.length, w.hinweise.length, w.SendLater.jobs.size], [0, 1, 1, 0]);
+});
+
 test("Später senden: kennt Thunderbird die Kopfzeile noch nicht, zählt die Message-ID des Entwurfs", async () => {
   const w = await geplant();
   w.entwuerfe.mails[0].setStringProperty("x-halo-scheduled", "");

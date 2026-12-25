@@ -76,6 +76,19 @@ function cardSeen(top, bottom, viewTop, viewBottom) {
   return height > 0 && overlap > 0 && overlap >= Math.min(120, height / 2, (viewBottom - viewTop) / 2);
 }
 
+// Zielhöhe einer Konversationskarte: rest = Kopf, Anhänge … (alles außer dem Mailtext), scrollH/clientH = scrollHeight
+// und clientHeight des Mailtexts, content = Höhe seines Inhalts, ueberstand = gemerkter Rest, der unten über den Kasten
+// ragt (Nachprüfen in fit()), breite/breiteVorher = Breite des Mailtexts jetzt und bei der letzten Messung.
+// Nur bei echtem Überlauf zählt scrollHeight (es ist nie kleiner als die sichtbare Fläche); darin steckt der Überstand
+// schon, er kommt dann nicht noch einmal dazu, sondern wird aus dem Überlauf neu gemerkt (sonst war die Karte nach einem
+// nachladenden Bild um ihn zu hoch). Bei anderer Breite gilt der alte Überstand nicht mehr (Zeilen brechen anders um;
+// sonst behielt die Karte nach einem breiteren Fenster Leerraum)
+function cardFitHeight({ rest, scrollH, clientH, content, zoom = 1, ueberstand = 0, breite, breiteVorher }) {
+  const ausScroll = scrollH > clientH + 1 && scrollH > content;
+  const ue = ausScroll ? Math.max(0, Math.ceil((scrollH - content) * zoom)) : breite == breiteVorher ? ueberstand || 0 : 0;
+  return { height: Math.ceil(rest + (ausScroll ? scrollH : content) * zoom) + 2 + (ausScroll ? 0 : ue), ueberstand: ue };
+}
+
 // Karten, die jetzt laden dürfen (cards in der Reihenfolge der Ansicht: top, bottom, wanted = in der Nähe und noch
 // nicht geladen; free = freie Plätze): zuerst die im Blickfeld (view), die übrigen nur, wenn die Konversation schon
 // zu sehen ist (shown)
@@ -1146,10 +1159,15 @@ class ConversationCards {
           applyMailZoom(cdoc);
         }
         const zoom = mp.browsingContext?.fullZoom || 1;
-        const body = (inner.scrollHeight > inner.clientHeight + 1 ? Math.max(inner.scrollHeight, content) : content) * zoom;
         // gemerkter Überstand (Nachprüfen unten) gleich in die Zielhöhe: sonst setzte jeder weitere Lauf erst die Höhe
         // ohne ihn und dann wieder mit ihm, und ganz unten in der Konversation rutschte die Ansicht dabei hoch
-        const height = Math.ceil(rest + body) + 2 + (card.__mcUeberstand || 0);
+        // (doppelt gezählt wird er nicht, bei anderer Breite neu gemessen: cardFitHeight)
+        const breite = inner.clientWidth;
+        const plan = cardFitHeight({ rest, scrollH: inner.scrollHeight, clientH: inner.clientHeight, content, zoom,
+          ueberstand: card.__mcUeberstand, breite, breiteVorher: card.__mcUeberstandBreite });
+        card.__mcUeberstand = plan.ueberstand;
+        card.__mcUeberstandBreite = breite;
+        const height = plan.height;
         if (Math.abs(parseFloat(browserEl.style.height || 0) - height) > 1) {
           const keep = this.keepBelow(card);
           browserEl.style.height = `${height}px`;

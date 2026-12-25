@@ -3210,9 +3210,11 @@ PLANUNG_JS = r"""
           const row = () => tree.querySelector('li[data-mode="smart"] > ul > li[data-mc-scheduled]');
           const shown = () => !!row() && vis(row());
           const um = (tage, stunde) => { const t = new Date(); t.setDate(t.getDate() + tage); t.setHours(stunde, 0, 0, 0); return t.getTime(); };
+          // geplant wie von der heutigen Fassung (X-Halo-Scheduled „<Zeit> <Kennung>“); ein Entwurf nur mit X-Halo-Send-At
+          // stammt aus einer früheren Fassung und gilt ohne Nachweis nicht als geplant (eigene Prüfungen unter „Testkonto“)
           const entwurf = (o, subject, at, alter = 1) => o.QueryInterface(Ci.nsIMsgLocalMailFolder).addMessage(["From: Halo Test <halo@example.invalid>",
             "To: Anna Beispiel <anna@example.invalid>", `Subject: ${subject}`, `Date: ${rfc(new Date(Date.now() - alter * 86400000))}`,
-            `Message-ID: <${subject.replace(/\W/g, "")}@example.invalid>`, ...(at ? [`X-Halo-Send-At: ${at}`] : []), "MIME-Version: 1.0",
+            `Message-ID: <${subject.replace(/\W/g, "")}@example.invalid>`, ...(at ? [`X-Halo-Scheduled: ${at} halo-${subject.replace(/\W/g, "")}`] : []), "MIME-Version: 1.0",
             "Content-Type: text/plain; charset=UTF-8", "", "Erfundener Entwurf.", ""].join("\r\n"));
           const liste = () => [...Array(a3.gDBView?.rowCount || 0).keys()].map(i => a3.gDBView.getMsgHdrAt(i).mime2DecodedSubject);
           const karte = subject => [...a3.threadTree.querySelectorAll('tr[is="thread-card"]')].find(r => vis(r) && r.querySelector(".subject")?.textContent.includes(subject));

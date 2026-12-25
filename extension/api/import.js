@@ -1664,7 +1664,7 @@ const ArchiveAccount = {
           }
         },
       };
-      let finished = false, t = null;
+      let finished = false, t = null, again = null;
       // IMAP: „FolderLoaded“ allein genügt nicht; erst das Ende des Abrufs sagt, ob er gelang (kam die Meldung vor einem
       // Fehler, galt der Ordner als vollständig). seen: Meldung gekommen, stopWaiting: Ende des Abrufs steht noch aus
       let seen = false, stopWaiting = false;
@@ -1686,6 +1686,7 @@ const ArchiveAccount = {
         }
         finished = true;
         clearTimeout(t);
+        clearTimeout(again);
         MailServices.mailSession.RemoveFolderListener(listener);
         resolve({ refreshed: state || (complete ? "yes" : "no"), server: complete ? serverTotal() : null });
       };
@@ -1735,24 +1736,43 @@ const ArchiveAccount = {
       // zusätzlich das Ende des Abrufs selbst: „FolderLoaded“ kam manchmal nicht
       // (etwa wenn Thunderbird den Ordner gerade selbst abrief), dann wartete das
       // Archivieren 60 s an einem Ordner und der Assistent stand so lange auf „…“
+      // Ruft Thunderbird den Ordner gerade selbst ab, übergeht es die Bitte ohne jede Meldung (nur „FolderLoaded“ des
+      // eigenen Abrufs kommt, nie unser Ende; nach 60 s galt der Ordner als „nicht kopiert“): alle 2 s wiederholen, bis
+      // das Ende des eigenen Abrufs kommt (wie SendLater.refresh in mail.js)
+      const urlListener = {
+        OnStartRunningUrl() {},
+        OnStopRunningUrl(url, exitCode) {
+          clearTimeout(again);
+          if (!Components.isSuccessCode(exitCode)) {
+            done(false);
+            return;
+          }
+          // Das Ende des Abrufs kommt vor den Kopfzeilen im Ordner (gemessen in der ESR 153: 50 bis 600 ms davor, die
+          // erste Runde sah dann einen leeren Posteingang und kopierte nichts): tick wartet auf Ruhe
+          stopWaiting = false;
+          ended = Date.now();
+          if (seen) {
+            loaded();
+          }
+        },
+      };
+      const ask = () => {
+        if (finished || !stopWaiting) {
+          return;
+        }
+        again = setTimeout(ask, 2000);
+        try {
+          folder.QueryInterface(Ci.nsIMsgImapMailFolder).updateFolderWithListener(null, urlListener);
+        } catch (e) {
+          log("archive refresh error", e);
+        }
+      };
       try {
         stopWaiting = true;
-        folder.QueryInterface(Ci.nsIMsgImapMailFolder).updateFolderWithListener(null, {
-          OnStartRunningUrl() {},
-          OnStopRunningUrl(url, exitCode) {
-            if (!Components.isSuccessCode(exitCode)) {
-              done(false);
-              return;
-            }
-            // Das Ende des Abrufs kommt vor den Kopfzeilen im Ordner (gemessen in der ESR 153: 50 bis 600 ms davor, die
-            // erste Runde sah dann einen leeren Posteingang und kopierte nichts): tick wartet auf Ruhe
-            stopWaiting = false;
-            ended = Date.now();
-            if (seen) {
-              loaded();
-            }
-          },
-        });
+        folder.QueryInterface(Ci.nsIMsgImapMailFolder).updateFolderWithListener(null, urlListener);
+        if (!finished && stopWaiting) {
+          again = setTimeout(ask, 2000);
+        }
       } catch {
         stopWaiting = false;
         try {

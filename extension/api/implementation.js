@@ -9267,6 +9267,14 @@ function hookTaskCards(win, restorers) {
   });
   list.addEventListener("contextmenu", event => {
     event.preventDefault();
+    // SWI3w: langes Drücken schickt kein mousedown – die gedrückte Karte erst hier wählen (beim
+    // Rechtsklick ist sie es schon)
+    const at = indexOf(event);
+    const touchSel = tree.view?.selection;
+    if (touchSel && at >= 0 && !touchSel.isSelected(at)) {
+      touchSel.select(at);
+      tree.currentIndex = at;
+    }
     const menu = doc.getElementById(tree.getAttribute("context") || "taskitem-context-menu");
     // wie für Thunderbirds Aufgabenliste: die Varianten der Today-Pane aus
     // (seine Menülogik findet in den Karten keine Aufgabenliste und ließ
@@ -9894,6 +9902,44 @@ function hookAllContactsLabel(cw, restorers) {
       nameEl.setAttribute("data-l10n-id", l10n);
       doc.l10n?.translateElements([nameEl]);
     }
+  });
+}
+
+// Langes Drücken am Touchscreen (SWI3w): Gecko schickt dafür „contextmenu“ mit der linken Taste (unter Windows beim
+// Loslassen, unter Linux beim Halten). Thunderbird hält alles außer Taste 2 für die Tastatur und öffnet das Menü für
+// die ausgewählte Zeile statt für die gedrückte – „Löschen“ träfe die falsche Mail. Darum an der Liste abfangen und
+// an derselben Stelle als Rechtsklick weiterschicken; Maus, Trackpad und Tastatur bleiben unberührt. Gehört wird
+// an der Liste, nicht am Fenster (dort hört ggf. das Ziehen mit dem Finger zuerst)
+const TOUCH_SOURCE = 5; // MouseEvent.MOZ_SOURCE_TOUCH
+function hookTouchMenu(el, restorers) {
+  if (!el || el.__mcTouchMenu) {
+    return;
+  }
+  el.__mcTouchMenu = true;
+  const win = el.ownerGlobal;
+  const onMenu = event => {
+    if (event.button == 2 || (event.inputSource ?? event.mozInputSource) != TOUCH_SOURCE) {
+      return;
+    }
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    event.target.dispatchEvent(new win.MouseEvent("contextmenu", {
+      bubbles: true,
+      cancelable: true,
+      composed: true,
+      view: win,
+      button: 2,
+      buttons: 2,
+      clientX: event.clientX,
+      clientY: event.clientY,
+      screenX: event.screenX,
+      screenY: event.screenY,
+    }));
+  };
+  el.addEventListener("contextmenu", onMenu, true);
+  restorers.push(() => {
+    el.removeEventListener("contextmenu", onMenu, true);
+    delete el.__mcTouchMenu;
   });
 }
 
@@ -15235,6 +15281,12 @@ class CardEnhancer {
             hookLastContact(cw, winRestorers);
           } catch (e) {
             log("last contact error", e);
+          }
+          try {
+            hookTouchMenu(cw.cardsPane?.cardsList, winRestorers);
+            hookTouchMenu(cw.booksList, winRestorers);
+          } catch (e) {
+            log("touch menu error", e);
           }
         }
         if (!cw || !CONTENT_PAGES.test(url) || cw.__mcSheet == uri || cw.__mcTheme) {

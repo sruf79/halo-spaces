@@ -5557,6 +5557,57 @@ def reading_checks(m, results):
         return ok, f"{res}"
     check("Leseansicht: einzelne Mail ohne Markierungsrahmen, auch nach Klick in den Inhalt; Gegenprobe: in einer Konversation aus zwei Mails umrandet der Klick die Karte", single_mail_no_frame, results)
 
+    def conversation_card_no_inner_scroll():
+        # Board Un9IU (Maintainer 24.12.2026: „zwei scrollbars, eine für die gesamte konversation und eine innerhalb einer
+        # einzelnen email“): ragt der Inhalt einer HTML-Mail 14 px unten über seinen Kasten hinaus (feste Höhe mit
+        # überstehendem Kind, wie in Outlook-Signaturen), wächst die Karte um den Rest, der Mailtext hat nichts mehr zu
+        # scrollen (scrollMaxY 0), scrollt senkrecht nie (overflow-y hidden, auch nicht per Programm) und die Höhe bleibt stabil
+        res = m.js(r"""
+          const { MailServices } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
+          const root = MailServices.accounts.localFoldersServer.rootFolder;
+          if (!root.containsChildNamed("KonvUeberstand")) root.createSubfolder("KonvUeberstand", null);
+          const ordner = root.getChildNamed("KonvUeberstand"); await ruhig(500);
+          const html = "<html><body><p>Text von Ben.</p><div style=\"height:20px\"><div style=\"height:34px\">Signatur Ende</div></div></body></html>";
+          const mail = (from, subject, id, refs, minutesAgo, typ, text) => unescape(encodeURIComponent([`From: ${from}`, "To: Halo Test <halo@example.invalid>", `Subject: ${subject}`,
+            `Date: ${new Date(Date.now() - minutesAgo * 60000).toUTCString().replace("GMT", "+0000")}`, `Message-ID: <${id}@example.invalid>`,
+            ...(refs ? [`In-Reply-To: <${refs}@example.invalid>`, `References: <${refs}@example.invalid>`] : []),
+            "MIME-Version: 1.0", `Content-Type: ${typ}; charset=UTF-8`, "", text, ""].join("\r\n")));
+          if (!ordner.getTotalMessages(false)) {
+            const lf = ordner.QueryInterface(Ci.nsIMsgLocalMailFolder);
+            lf.addMessage(mail("Ben Muster <ben@example.invalid>", "Halo Ueberstand", "halo-ue-1", null, 90, "text/html", html));
+            lf.addMessage(mail("Carla Probe <carla@example.invalid>", "Re: Halo Ueberstand", "halo-ue-2", "halo-ue-1", 30, "text/plain", "Text von Carla.\n"));
+            await bis(() => ordner.getTotalMessages(false) >= 2, "Testmails gespeichert", 5000);
+          }
+          const a3 = await toMail(); a3.displayFolder(ordner.URI);
+          await bis(() => a3.gFolder?.URI == ordner.URI && a3.gDBView?.rowCount >= 1, "Ordner KonvUeberstand", 6000); await ruhig(600);
+          a3.gViewWrapper.showThreaded = true; await ruhig(400); a3.goDoCommand?.("cmd_expandAllThreads"); await ruhig(400);
+          a3.threadTree.selectedIndex = -1; await ruhig(300);
+          const ad = a3.document;
+          const i = [...Array(a3.gDBView.rowCount).keys()].find(k => a3.gDBView.getMsgHdrAt(k)?.messageId == "halo-ue-1@example.invalid");
+          a3.threadTree.selectedIndex = i ?? -1;
+          const box = await until(() => { const b = ad.getElementById("mcConversation"); return b && !b.classList.contains("mc-conv-loading") && b.querySelectorAll(".mc-conv-card").length == 2 && b; }, 8000);
+          if (!box) return { found: false };
+          const cards = [...box.querySelectorAll(".mc-conv-card")];
+          const brow = c => c.querySelector(".mc-conv-browser");
+          const text = c => brow(c)?.contentDocument?.getElementById("messagepane")?.contentWindow;
+          await until(() => cards.every(c => (text(c)?.document?.body?.textContent || "").includes("Text von")), 8000);
+          await until(() => cards.every(c => parseFloat(brow(c)?.style.height) > 60), 8000);
+          await stabil(() => cards.map(c => Math.round(c.getBoundingClientRect().height)).join());
+          const mal = () => cards.map(c => parseFloat(brow(c).style.height));
+          const h0 = mal();
+          const ue = cards.find(c => (text(c)?.document?.body?.textContent || "").includes("Signatur Ende"));
+          const w = text(ue);
+          const out = { found: true, max: Math.round(w.scrollMaxY), oy: w.getComputedStyle(w.document.documentElement).overflowY };
+          w.scrollTo(0, 100); await ruhig(400);
+          out.scrollY = Math.round(w.scrollY);
+          await ruhig(600); await stabil(() => mal().join());
+          out.stabil = mal().every((v, k) => Math.abs(v - h0[k]) <= 1);
+          a3.threadTree.selectedIndex = -1; await ruhig(300);
+          return out;""")
+        ok = res.get("found") and res.get("max") == 0 and res.get("oy") == "hidden" and res.get("scrollY") == 0 and res.get("stabil") is True
+        return ok, f"{res}"
+    check("Leseansicht: ragt der Inhalt einer Karte unten über seinen Kasten hinaus, wächst die Karte, der Mailtext hat nichts zu scrollen und die Höhe bleibt stabil (keine zweite Scrollleiste)", conversation_card_no_inner_scroll, results)
+
     def conversation_without_cards():
         # Board RJAZU (Maintainer 13.12.2026: „ja und ich möchte variante a von deinem vorherigen vorschlag - wie apple“;
         # Kopf weg: „ja“): Konversation aus drei Mails ohne Karten – kein Abstand, keine Rundung, kein Rahmen, keine eigene

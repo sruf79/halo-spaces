@@ -1126,6 +1126,31 @@ class ConversationCards {
           browserEl.style.height = `${height}px`;
           keep?.();
         }
+        // Nachprüfen: bleibt im Mailtext etwas zu scrollen (Inhalt ragt über den gemessenen
+        // Kasten hinaus, z. B. Outlook-Signatur), die Höhe um den Rest erhöhen – sonst gäbe es
+        // eine zweite Scrollleiste in der Karte. Der Mailtext scrollt senkrecht nie selbst
+        // (nur zusammen mit dem Nachprüfen: sonst wäre der Rest unerreichbar)
+        if (mw) {
+          inner.style.setProperty("overflow-y", "hidden", "important");
+          if (!mw.__mcNoScroll) {
+            mw.__mcNoScroll = true;
+            mw.addEventListener("scroll", () => {
+              if (mw.scrollY) {
+                mw.scrollTo(0, 0);
+                fit();
+              }
+            });
+          }
+          const rest2 = Math.ceil((mw.scrollMaxY || 0) * zoom);
+          if (rest2 > 0) {
+            const keep = this.keepBelow(card);
+            browserEl.style.height = `${(parseFloat(browserEl.style.height) || height) + rest2}px`;
+            keep?.();
+          }
+          if (mw.scrollY) {
+            mw.scrollTo(0, 0);
+          }
+        }
         // erste Vermessung nach dem Laden der Mail: Konversation darf erscheinen,
         // wenn alle Karten im Blickfeld so weit sind
         // (der Mailtext lädt nach „MsgLoaded“ noch in sein eigenes Dokument: erst

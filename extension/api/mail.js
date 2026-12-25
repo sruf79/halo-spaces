@@ -330,6 +330,8 @@ const SEND_ALT_GRACE = 15 * 60 * 1000;
 // noch nicht erfasster Entwurfsordner: außer in der Startrunde höchstens so oft vom Server holen (Konto, das nie
 // antwortet, hielte sonst jede Runde bis zu einer Minute auf)
 const SEND_ALT_RETRY = 10 * 60 * 1000;
+// Kopieren in den Postausgang: nach so langer Wartezeit ohne Abschluss gilt er als offen (Sperre der Runde frei)
+const SEND_COPY_LIMIT_MS = 60 * 1000;
 // Postausgang im Hintergrund senden wie Thunderbird selbst: dessen
 // automatischer Weg (nsMsgSendLater, Zeitgeber nach „Nachricht im Postausgang
 // abgelegt“) überspringt Mails mit dem Flag „Queued“, also die mit
@@ -845,6 +847,10 @@ const SendLater = {
   // zurückgehalten ist und Byte für Byte einer abgelegten Mail gleicht, und nur genau diese Mail; alles andere hat der
   // Nutzer selbst dorthin gelegt
   copiesCleared: false,
+  // Zielordner + Message-ID → "wait" (Abschluss des Kopierens steht aus) | true | false (verspätet gemeldet)
+  hung: new Map(),
+  // Kopieren in den Postausgang: danach gilt der Abschluss als offen
+  copyLimit: SEND_COPY_LIMIT_MS,
   async clearCopies() {
     const db = !this.copiesCleared && this.laterFolder()?.msgDatabase;
     if (!db) {
@@ -1513,43 +1519,101 @@ const SendLater = {
   },
   // Rohtext in den Postausgang (wie Thunderbirds Senden im Hintergrund:
   // Umschlag, ohne Flag „Queued“ – das tragen nur mit „Später senden“
-  // zurückgehaltene Mails, die liegen bleiben)
+  // zurückgehaltene Mails, die liegen bleiben).
+  // true: liegt im Ziel; false: nicht abgelegt; undefined: Abschluss des Kopierens offen (nichts anfassen, nicht
+  // neu ablegen, die nächste Runde fragt wieder)
   async queueRaw(raw, outbox, job = null) {
     if (!/\n\r?\n/.test(raw)) {
       return false; // kein vollständiger Kopfteil gelesen, Entwurf bleibt
+    }
+    const mid = /^message-id:\s*(<[^>]*>)/im.exec(this.head(raw))?.[1] || "";
+    const key = `${outbox.URI} ${mid || raw}`;
+    const tag = async () => {
+      if (job?.origURIs) {
+        const hdr = await this.findById(outbox, mid);
+        hdr?.setStringProperty("origURIs", job.origURIs);
+        hdr?.setStringProperty("queuedDisposition", job.disposition);
+      }
+      return true;
+    };
+    // früherer Versuch ohne Abschluss: warten; verspätet geglückt: erledigt; verspätet gescheitert: neu
+    const earlier = this.hung.get(key);
+    if (earlier == "wait") {
+      return undefined;
+    }
+    this.hung.delete(key);
+    if (earlier) {
+      return tag();
+    }
+    // liegt schon im Postausgang (nach Neustart oder Update mitten im Kopieren): nicht noch einmal. Nur dort: in den
+    // Entwürfen der Lokalen Ordner (rescue) kann unter derselben Message-ID ein älterer Text liegen, die fertige
+    // Fassung darf dann nicht verloren gehen
+    const id = mid.replace(/^<|>$/g, "");
+    if (id && outbox.getFlag(Ci.nsMsgFolderFlags.Queue) &&
+        [...(outbox.msgDatabase?.enumerateMessages() || [])].some(h => h.messageId == id && !(h.flags & Ci.nsMsgMessageFlags.Queued))) {
+      log("send later already in target", id);
+      return tag();
+    }
+    // hängt gerade ein anderes Kopieren in diesen Ordner: nichts dazulegen
+    if ([...this.hung].some(([k, v]) => v == "wait" && k.startsWith(`${outbox.URI} `))) {
+      return undefined;
     }
     const date = new Date().toUTCString();
     const data = `From - ${date}\r\nX-Mozilla-Status: 0000\r\nX-Mozilla-Status2: 00000000\r\n` + raw;
     const file = Services.dirsvc.get("TmpD", Ci.nsIFile);
     file.append("halo-sendlater.eml");
     file.createUnique(Ci.nsIFile.NORMAL_FILE_TYPE, 0o600);
+    const remove = () => {
+      try {
+        file.remove(false);
+      } catch {} // gewollt: Datei schon entfernt
+    };
+    let late = false;
     try {
       const os = Cc["@mozilla.org/network/file-output-stream;1"].createInstance(Ci.nsIFileOutputStream);
       os.init(file, -1, 0o600, 0);
       os.write(data, data.length);
       os.close();
-      const ok = await new Promise(resolve => {
-        MailServices.copy.copyFileMessage(file, outbox, null, false, 0, "", {
-          QueryInterface: ChromeUtils.generateQI(["nsIMsgCopyServiceListener"]),
-          onStartCopy() {},
-          onProgress() {},
-          setMessageKey() {},
-          getMessageId() {
-            return null;
-          },
-          onStopCopy: status => resolve(Components.isSuccessCode(status)),
-        }, null);
+      const ok = await new Promise((resolve, reject) => {
+        const timer = setTimeout(() => {
+          late = true;
+          this.hung.set(key, "wait");
+          log("send later copy timeout", outbox.URI);
+          resolve(undefined);
+        }, this.copyLimit);
+        try {
+          MailServices.copy.copyFileMessage(file, outbox, null, false, 0, "", {
+            QueryInterface: ChromeUtils.generateQI(["nsIMsgCopyServiceListener"]),
+            onStartCopy() {},
+            onProgress() {},
+            setMessageKey() {},
+            getMessageId() {
+              return null;
+            },
+            onStopCopy: status => {
+              clearTimeout(timer);
+              const good = Components.isSuccessCode(status);
+              if (!late) {
+                resolve(good);
+                return;
+              }
+              // verspäteter Abschluss: Ergebnis merken, Datei jetzt weg, gleich die nächste Runde
+              this.hung.set(key, good);
+              remove();
+              log("send later copy late", good);
+              this.check().catch(e => log("send later late check", e));
+            },
+          }, null);
+        } catch (e) {
+          clearTimeout(timer); // gar nicht begonnen: kein Merker, Fehler wie bisher weiterreichen
+          reject(e);
+        }
       });
-      if (ok && job?.origURIs) {
-        const hdr = await this.findById(outbox, /^message-id:\s*(<[^>]*>)/im.exec(this.head(raw))?.[1]);
-        hdr?.setStringProperty("origURIs", job.origURIs);
-        hdr?.setStringProperty("queuedDisposition", job.disposition);
-      }
-      return ok;
+      return ok ? tag() : ok;
     } finally {
-      try {
-        file.remove(false);
-      } catch {} // gewollt: Datei schon entfernt
+      if (!late) {
+        remove(); // nach dem Zeitlimit bleibt die Datei, bis das Kopieren endet
+      }
     }
   },
   outbox() {

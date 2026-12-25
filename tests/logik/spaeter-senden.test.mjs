@@ -1227,3 +1227,104 @@ test("Später senden: streamMessage bekommt ab Thunderbird 162 (ohne nsIMsgWindo
   context.Ci.nsIMsgWindow = {}; // Thunderbird bis 161: die Schnittstelle gibt es noch
   assert.deepEqual([...SendLater.streamTail()], [null, null, false, "", false]);
 });
+
+// ---- queueRaw mit Attrappe des Kopierdiensts: der Abschluss (onStopCopy) kommt nie, verspätet oder sofort
+const MAIL = "Message-ID: <kopie@x>\r\nSubject: a\r\n\r\nText\r\n";
+function kopierer(art = "sofort") {
+  const { SendLater, context } = lade();
+  const dateien = new Set(), aufrufe = [], mails = [];
+  const ziel = (URI, queue) => ({
+    URI, mails, getFlag: () => queue, msgDatabase: { enumerateMessages: () => [...mails] },
+  });
+  const postausgang = ziel("mailbox://nobody@Local%20Folders/Unsent%20Messages", true);
+  const entwuerfe = ziel("mailbox://nobody@Local%20Folders/Drafts", false);
+  let nummer = 0;
+  Object.assign(context, { Components: { isSuccessCode: code => code == 0 }, setTimeout: (f, ms) => setTimeout(f, ms), clearTimeout });
+  Object.assign(context.Ci, { nsIFile: { NORMAL_FILE_TYPE: 0 }, nsMsgFolderFlags: { Queue: 0x800 }, nsMsgMessageFlags: { Queued: 0x10000 } });
+  context.Ci.nsMsgFolderFlags.Queue = 0x800;
+  context.Cc = { "@mozilla.org/network/file-output-stream;1": { createInstance: () => ({ init() {}, write() {}, close() {} }) } };
+  context.ChromeUtils.generateQI = () => ({});
+  context.Services.dirsvc.get = () => {
+    const name = `datei${++nummer}`;
+    return { append() {}, createUnique() { dateien.add(name); }, remove() { dateien.delete(name); } };
+  };
+  const abschluesse = [];
+  context.MailServices.copy.copyFileMessage = (datei, folder, _a, _b, _c, _d, hoerer) => {
+    aufrufe.push(folder.URI);
+    abschluesse.push(status => {
+      if (status == 0) {
+        folder.mails.push({ messageId: "kopie@x", flags: 0 });
+      }
+      hoerer.onStopCopy(status);
+    });
+    if (art == "sofort") {
+      abschluesse.pop()(0);
+    }
+  };
+  SendLater.copyLimit = 20;
+  SendLater.findById = async () => null;
+  const laeufe = [];
+  SendLater.check = async () => laeufe.push("check");
+  return { SendLater, aufrufe, mails, dateien, abschluesse, postausgang, entwuerfe, laeufe };
+}
+const warte = ms => new Promise(r => setTimeout(r, ms));
+
+test("Später senden, Kopieren: kommt der Abschluss nie, endet queueRaw nach dem Zeitlimit mit „offen“; weder ein zweiter Versuch noch eine zweite Mail in denselben Ordner", async () => {
+  const k = kopierer("nie");
+  assert.equal(await k.SendLater.queueRaw(MAIL, k.postausgang), undefined);
+  assert.equal(await k.SendLater.queueRaw(MAIL, k.postausgang), undefined);
+  assert.equal(await k.SendLater.queueRaw(MAIL.replace("kopie@x", "andere@x"), k.postausgang), undefined);
+  assert.deepEqual([k.aufrufe.length, k.mails.length], [1, 0]);
+  assert.equal(k.dateien.size, 1); // Zwischendatei bleibt, bis das Kopieren endet
+});
+
+test("Später senden, Kopieren: verspätet geglückt – Zwischendatei weg, nächste Runde sofort, die Mail gilt als abgelegt und wird nicht noch einmal kopiert", async () => {
+  const k = kopierer("spaet");
+  assert.equal(await k.SendLater.queueRaw(MAIL, k.postausgang), undefined);
+  k.abschluesse[0](0);
+  assert.deepEqual([k.dateien.size, k.laeufe], [0, ["check"]]);
+  assert.equal(await k.SendLater.queueRaw(MAIL, k.postausgang), true);
+  assert.equal(k.aufrufe.length, 1);
+});
+
+test("Später senden, Kopieren: verspätet gescheitert – die nächste Runde kopiert neu, dann liegt genau eine Mail im Ziel", async () => {
+  const k = kopierer("spaet");
+  assert.equal(await k.SendLater.queueRaw(MAIL, k.postausgang), undefined);
+  k.abschluesse[0](1);
+  assert.equal(k.dateien.size, 0);
+  const zweiter = k.SendLater.queueRaw(MAIL, k.postausgang);
+  await warte(1);
+  k.abschluesse[1](0);
+  assert.equal(await zweiter, true);
+  assert.deepEqual([k.aufrufe.length, k.mails.length], [2, 1]);
+});
+
+test("Später senden, Kopieren: im Normalfall sofort true und Zwischendatei weg; liegt die Mail schon im Postausgang, wird nichts kopiert", async () => {
+  const k = kopierer("sofort");
+  assert.equal(await k.SendLater.queueRaw(MAIL, k.postausgang), true);
+  assert.deepEqual([k.aufrufe.length, k.dateien.size, k.mails.length], [1, 0, 1]);
+  assert.equal(await k.SendLater.queueRaw(MAIL, k.postausgang), true); // liegt schon
+  assert.deepEqual([k.aufrufe.length, k.mails.length], [1, 1]);
+});
+
+test("Später senden, Kopieren: eine nur zurückgehaltene Mail gleicher Message-ID zählt nicht als „liegt schon“", async () => {
+  const k = kopierer("sofort");
+  k.mails.push({ messageId: "kopie@x", flags: 0x10000 });
+  assert.equal(await k.SendLater.queueRaw(MAIL, k.postausgang), true);
+  assert.deepEqual([k.aufrufe.length, k.mails.length], [1, 2]);
+});
+
+test("Später senden, Kopieren: in den Entwürfen (Retten) zählt eine Mail gleicher Message-ID nicht als „liegt schon“, die fertige Fassung wird abgelegt", async () => {
+  const k = kopierer("sofort");
+  k.mails.push({ messageId: "kopie@x", flags: 0 }); // älterer Entwurf derselben Mail
+  assert.equal(await k.SendLater.queueRaw(MAIL, k.entwuerfe), true);
+  assert.equal(k.aufrufe.length, 1);
+});
+
+test("Später senden, Kopieren: hängt der Abschluss beim Retten, bleibt der Auftrag liegen, ohne Hinweis und ohne zweiten Kopierversuch", async () => {
+  const k = kopierer("nie");
+  assert.equal(await k.SendLater.rescue.call(Object.assign(Object.create(k.SendLater), {
+    readJob: async () => MAIL, localFolder: () => k.entwuerfe, dropJob: async () => { throw new Error("Auftrag darf nicht fallen"); }, notify: () => { throw new Error("kein Hinweis"); },
+  }), { id: "j" }), undefined);
+  assert.equal(k.aufrufe.length, 1);
+});

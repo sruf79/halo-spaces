@@ -5729,6 +5729,12 @@ menupopup > .folderMenuItem:is([_moz-menuactive]:not([disabled]), [disabled]) {
   box-shadow: inset 1px 0 0 var(--mt-float-rim), var(--mt-tiles-shadow) !important;
 }
 
+/* U9sTY: neben der Leiste über der Webseite keine Kante – Leiste und Seitenleiste sind ein Grund */
+:root[mc-fifth-current][mc-fifth="web"] #spacesToolbar:not([mc-seite], [mc-float]) {
+  border-image: linear-gradient(to bottom, transparent var(--mc-web-band-b, 0px), var(--mt-sidebar-border) var(--mc-web-band-b, 0px)) 1;
+  clip-path: polygon(0 0, 100% 0, 100% var(--mc-web-band-b, 0px), calc(100% + 12px) var(--mc-web-band-b, 0px), calc(100% + 12px) 100%, 0 100%);
+}
+
 /* keine Kapsel – alle Knöpfe bekommen gleich viel Höhe (Container auflösen) */
 #spacesToolbar .spaces-toolbar-container {
   display: contents !important;

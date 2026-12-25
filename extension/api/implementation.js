@@ -7910,7 +7910,8 @@ function hookTaskInfo(win, restorers, solo = null) {
       ...group(null, [url ? row("link", "URL", url) : null]),
       ...group("Date & Time", [
         row("calendar", "Start", start?.text),
-        row("clock", "Due", due?.text, (r, v) => v.toggleAttribute("data-overdue", !!due?.past && !item.isCompleted)),
+        // (abgesagt: nie überfällig rot wie auf der Karte, D5)
+        row("clock", "Due", due?.text, (r, v) => v.toggleAttribute("data-overdue", !!due?.past && !item.isCompleted && !isTaskCancelled(item))),
         row("sun", "All Day", allDay),
       ]),
       ...group(null, [

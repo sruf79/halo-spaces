@@ -38214,7 +38214,15 @@ Neu
             const title = card?.querySelector(".mc-tc-title"), due = card?.querySelector(".mc-tc-due");
             out.card = card ? { cancelled: card.hasAttribute("data-cancelled"), stage: card.dataset.stage, state: card.querySelector(".mc-tc-state")?.textContent,
               title: csOf(title).color, want: colorOf(d, "var(--mt-text-tertiary)"), deco: csOf(title).textDecorationLine,
-              overdue: !!due?.hasAttribute("data-overdue"), dueColor: due ? csOf(due).color : null } : null;            // zwei offene Aufgaben wählen, „Status“ > „In Progress“, dann einmal Rückgängig
+              overdue: !!due?.hasAttribute("data-overdue"), dueColor: due ? csOf(due).color : null } : null;
+            // dieselbe abgesagte Aufgabe in der Detailspalte: Fälligkeit (gestern) ebenfalls nie rot
+            tree.focus(); tree.view.selection.select(tree.mTaskArray.findIndex(t => t.title == "Halo Zustand Abgesagt"));
+            const dueRow = () => d.querySelector('#mcTaskInfo .mc-ti-row[data-icon="clock"] .mc-ti-value');
+            await till(() => d.getElementById("calendar-task-details-title")?.textContent.includes("Halo Zustand Abgesagt") && dueRow() && !dueRow().hasAttribute("data-none"), 4000);
+            await ruhig(300);
+            out.detail = dueRow() ? { overdue: dueRow().hasAttribute("data-overdue"), color: csOf(dueRow()).color, red: colorOf(d, "var(--mt-red)"),
+              shown: d.getElementById("calendar-task-details-title")?.textContent.includes("Halo Zustand Abgesagt") } : null;
+            // zwei offene Aufgaben wählen, „Status“ > „In Progress“, dann einmal Rückgängig
             await pick("all");
             const idx = name => tree.mTaskArray.findIndex(t => t.title == name);
             tree.focus(); tree.view.selection.select(idx("Halo Zustand Stapel 1")); tree.view.selection.toggleSelect(idx("Halo Zustand Stapel 2")); await ruhig(400);
@@ -38240,10 +38248,12 @@ Neu
               and "Halo Zustand Abgesagt" not in (res.get("open") or []) and all(s in (res.get("open") or []) for s in stapel)
               and res.get("completed") == ["Halo Zustand Abgesagt"]
               and k.get("cancelled") and k.get("stage") == "cancelled" and k.get("state") == "Cancelled"
-              and same_color(k.get("title", ""), k.get("want", "")) and k.get("deco") == "none" and not k.get("overdue")              and res.get("selected") == 2 and res.get("menuLabel") == "Status"
+              and same_color(k.get("title", ""), k.get("want", "")) and k.get("deco") == "none" and not k.get("overdue")
+              and (res.get("detail") or {}).get("shown") and res["detail"].get("overdue") is False and not same_color(res["detail"].get("color", ""), res["detail"].get("red", ""))
+              and res.get("selected") == 2 and res.get("menuLabel") == "Status"
               and res.get("batch") == ["IN-PROCESS", "IN-PROCESS"] and all(s != "IN-PROCESS" for s in (res.get("undo") or ["IN-PROCESS"])))
         return ok, f"{res}"
-    check("Aufgaben: „In Progress“ zeigt auch Aufgaben mit Status in Arbeit ohne Prozentwert, abgesagte stehen grau mit „Cancelled“ unter „Completed“ statt unter „Open“, das Menü „Status“ ändert mehrere Aufgaben in einem Rückgängig-Schritt", task_stage_lists, results)
+    check("Aufgaben: „In Progress“ zeigt auch Aufgaben mit Status in Arbeit ohne Prozentwert, abgesagte stehen grau mit „Cancelled“ unter „Completed“ statt unter „Open“, ihr Datum auch in der Detailspalte nie rot, das Menü „Status“ ändert mehrere Aufgaben in einem Rückgängig-Schritt", task_stage_lists, results)
 
     def task_more_menu():
         # Aufgaben, neue Detailansicht 5a/5d: „…“ über der Aufgabe öffnet Duplicate ⌘D, Move to List >, Open in New Window ⌘O,

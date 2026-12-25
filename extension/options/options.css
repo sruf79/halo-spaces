@@ -336,6 +336,18 @@ textarea {
   font-size: calc(12px * var(--mt-font-scale, 1));
   color: var(--text-secondary);
   cursor: help;
+  height: auto;
+  padding: 0;
+  background: none;
+}
+
+/* Text der Einzelheiten: nur bei Tastaturfokus auf dem Knopf, als zweite graue Zeile */
+.row .info-text {
+  display: none;
+}
+
+.row .info:focus-visible ~ .info-text {
+  display: block;
 }
 
 /* eingeklappter Abschnitt: Überschrift als Knopf mit Pfeil (wie macOS) */

@@ -110,3 +110,44 @@ test("Zoom: ⌘+ bei zugeklapptem Faden (Thunderbird zoomt seine Zusammenfassung
   mailZoomCommand({}, zm, sammel);
   assert.equal(aufrufe.length, 1);
 });
+
+test("Zoom: ⌘+ bei zugeklapptem Faden rechnet von der Stufe der Karten (150 % wird größer, nicht 110 %)", () => {
+  const { mailZoomCommand, zoomCommandBase } = lade();
+  const { aufrufe, aussen } = zoomAttrappen({ mitKonversation: true });
+  // Thunderbirds Zusammenfassung unter den Karten: niemand gleicht ihre Stufe an, sie steht auf 100 %
+  const sammel = { id: "multiMessageBrowser", parentNode: aussen.parentNode, fullZoom: 1, contentDocument: { getElementById: () => null } };
+  // wie ZoomManager: enlarge nimmt die nächste Stufe nach der des übergebenen Browsers
+  const stufen = [1, 1.1, 1.2, 1.33, 1.5, 1.7, 2];
+  const zm = {
+    getZoomForBrowser: b => b.fullZoom, setZoomForBrowser: (b, z) => (b.fullZoom = z), useFullZoomForBrowser: () => true,
+    enlarge(b) {
+      const z = this.getZoomForBrowser(b);
+      this.setZoomForBrowser(b, stufen.find(s => s > z + 0.005) ?? z);
+    },
+  };
+  // Karten stehen auf 150 % (Mail auf 150 % gestellt oder Pinch)
+  zoomCommandBase(zm, sammel, 1.5);
+  zm.enlarge(sammel);
+  mailZoomCommand({}, zm, sammel);
+  assert.deepEqual(aufrufe, [["karten", 1.7]]);
+  // Einzelmail und Webseite bleiben unberührt
+  const web = { id: "webBrowser", fullZoom: 1, contentDocument: null };
+  zoomCommandBase(zm, web, 1.5);
+  assert.equal(web.fullZoom, 1);
+});
+
+test("Zoom: Zeiger über den Karten kommt aus clientX/Y und der Lage des Mailtexts, auch bei gezoomtem Mailtext", () => {
+  const lader = lade();
+  // Ergebnis aus dem Kontext des Laders als einfaches Objekt
+  const convZoomPoint = (e, d) => { const p = lader.convZoomPoint(e, d); return p && { x: p.x, y: p.y }; };
+  const fenster = {}, mail = {};
+  const docs = [{ doc: fenster, left: 0, top: 0, z: 1 }, { doc: mail, left: 551, top: 120, z: 1.5 }];
+  // im Mailtext bei 150 %: 100 Pixel des Mailtexts sind 150 Pixel des Fensters
+  assert.deepEqual(convZoomPoint({ target: { ownerDocument: mail }, clientX: 100, clientY: 40, screenX: 1, screenY: 1 }, docs), { x: 701, y: 180 });
+  // im Fenster selbst (Kopf der Karte) und ohne Ziel (⌘+ über die Mitte des Kastens)
+  assert.deepEqual(convZoomPoint({ target: { ownerDocument: fenster }, clientX: 30, clientY: 50 }, docs), { x: 30, y: 50 });
+  assert.deepEqual(convZoomPoint({ clientX: 200, clientY: 300 }, docs), { x: 200, y: 300 });
+  // unbekanntes Dokument oder nur Bildschirmlage: kein Punkt (zoomCards nimmt dann screenX/Y)
+  assert.equal(convZoomPoint({ target: { ownerDocument: {} }, clientX: 1, clientY: 1 }, docs), null);
+  assert.equal(convZoomPoint({ screenX: 1, screenY: 1 }, docs), null);
+});

@@ -3259,6 +3259,11 @@ function hookZoomCommands(top) {
     }
     saved[name] = Object.getOwnPropertyDescriptor(zm, name) || null;
     zm[name] = function (browser, ...rest) {
+      try {
+        zoomCommandBase(zm, browser || top.getBrowser?.());
+      } catch (e) {
+        log("zoom command error", String(e).slice(0, 120));
+      }
       const result = orig.call(this, browser, ...rest);
       try {
         mailZoomCommand(top, zm, browser || top.getBrowser?.());
@@ -3305,6 +3310,23 @@ function zoomTargets(browser) {
   return { mp, conv: outer?.parentNode?.__mcConversation || null };
 }
 
+// Karten einer Konversation stehen sichtbar über der Mailansicht
+function cardsShown(box) {
+  return !!box?.isConnected && !box.classList.contains("mc-stack") && box.getClientRects().length > 0;
+}
+
+// Vor ⌘+ und ⌘− bei zugeklapptem Faden mit Karten: Thunderbird rechnet die nächste Stufe von der seiner verdeckten
+// Zusammenfassung, die nichts angleicht (stand auf 100 %, Karten auf 150 %: ⌘+ ergab 110 %, die Karten wurden
+// kleiner); darum zuerst die Stufe der Karten (z) übernehmen
+function zoomCommandBase(zm, browser, z = MAIL_ZOOM) {
+  if (browser?.id != "multiMessageBrowser" || !cardsShown(zoomTargets(browser).conv?.box)) {
+    return;
+  }
+  if (Math.abs(zm.getZoomForBrowser(browser) - z) >= 0.005) {
+    zm.setZoomForBrowser(browser, z);
+  }
+}
+
 function mailZoomCommand(top, zm, browser) {
   const { mp, conv } = zoomTargets(browser);
   if (!mp && !conv) {
@@ -3313,9 +3335,9 @@ function mailZoomCommand(top, zm, browser) {
   // „Zoom Text Only“: getZoomForBrowser liefert dann textZoom
   const z = zm.getZoomForBrowser(browser);
   const box = conv?.box;
-  if (box?.isConnected && !box.classList.contains("mc-stack") && box.getClientRects().length) {
-    const r = box.getBoundingClientRect(), win = conv.win;
-    conv.zoomCards(box, z, { screenX: win.mozInnerScreenX + r.left + r.width / 2, screenY: win.mozInnerScreenY + r.top + r.height / 2 });
+  if (cardsShown(box)) {
+    const r = box.getBoundingClientRect();
+    conv.zoomCards(box, z, { clientX: r.left + r.width / 2, clientY: r.top + r.height / 2 });
     return;
   }
   if (!mp) {

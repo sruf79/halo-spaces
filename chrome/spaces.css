@@ -5131,6 +5131,26 @@ splitter.splitter:has(+ .conv-bottom) {
   }
 }
 
+/* die fünf Grundfarben in den Anzeigefarben der Mailliste statt der Mischung
+   (Soll des designers 25.12.2026, Maintainer „ja“; gleiche Werte wie
+   TAG_DISPLAY_COLORS in extension/api/mail.js, tests/logik/schlagwort-farben.test.mjs).
+   Thunderbird schreibt die Farbe als style="color: rgb(…)" an den Eintrag */
+@media not (forced-colors: active) {
+  #tagList > richlistitem:not([selected])[style*="color: rgb(255, 0, 0)"] > label { color: #FF3B30 !important; }
+  #tagList > richlistitem:not([selected])[style*="color: rgb(255, 153, 0)"] > label { color: #E07F00 !important; }
+  #tagList > richlistitem:not([selected])[style*="color: rgb(0, 153, 0)"] > label { color: #28A046 !important; }
+  #tagList > richlistitem:not([selected])[style*="color: rgb(51, 51, 255)"] > label { color: #5856D6 !important; }
+  #tagList > richlistitem:not([selected])[style*="color: rgb(153, 51, 153)"] > label { color: #AF52DE !important; }
+}
+
+@media not (forced-colors: active) and (prefers-color-scheme: dark) {
+  #tagList > richlistitem:not([selected])[style*="color: rgb(255, 0, 0)"] > label { color: #FF453A !important; }
+  #tagList > richlistitem:not([selected])[style*="color: rgb(255, 153, 0)"] > label { color: #FF9F0A !important; }
+  #tagList > richlistitem:not([selected])[style*="color: rgb(0, 153, 0)"] > label { color: #30D158 !important; }
+  #tagList > richlistitem:not([selected])[style*="color: rgb(51, 51, 255)"] > label { color: #7D7AFF !important; }
+  #tagList > richlistitem:not([selected])[style*="color: rgb(153, 51, 153)"] > label { color: #BF5AF2 !important; }
+}
+
 /* Arbeitstage im Kalender: Kästchen mittig über dem Tag und die Tage mit
    Abstand („Wed Thu“ statt „WedThu“) */
 #paneDeck .dayOffCheckbox {

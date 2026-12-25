@@ -1968,6 +1968,70 @@ def maillist_checks(m, results):
         return ok, f"{res}"
     check("Mailliste: Betreff der Karte bündig mit Absender und Vorschau (auch gruppiert), Abstand zu Thread-Knopf und Symbolen", card_alignment, results)
 
+    def tag_symbols():
+        # Schlagwort-Symbole (Soll des designers 25.12.2026, Fassung 3): 14 px, einfarbig in den Anzeigefarben der Palette
+        # (tagDisplayColor, hell bzw. dunkel), ohne Rand; mehrere 7 px versetzt mit Spalt (Maske am überlappten Symbol);
+        # blau ausgewählt Rand und Loch in der Schrift der Auswahl; Zeilenhöhe unverändert; Schlagwort-Ordner und
+        # Menü in denselben Farben
+        shot = "true" if os.environ.get("HALO_SHOTS") else "false"
+        res = m.js(f"const SHOT = {shot};" + MAILLIST_JS + r"""
+          const { ExtensionParent } = ChromeUtils.importESModule("resource://gre/modules/ExtensionParent.sys.mjs");
+          const g = ExtensionParent.GlobalManager.getExtension("mail-cards@sebastian.local").experimentAPIManager.global;
+          const tagDisplayColor = Cu.evalInSandbox("tagDisplayColor", g), TagMenus = Cu.evalInSandbox("TagMenus", g);
+          // Bilder für die Abnahme (nur mit HALO_SHOTS): die Karte dreifach vergrößert
+          const shots = {};
+          const snap = async name => { if (!SHOT) return; const r = row().getBoundingClientRect();
+            const bm = await a3.browsingContext.currentWindowGlobal.drawSnapshot(new a3.DOMRect(r.left, r.top, r.width, r.height), 3, "white");
+            const cv = ad.createElementNS("http://www.w3.org/1999/xhtml", "canvas"); cv.width = bm.width; cv.height = bm.height;
+            cv.getContext("2d").drawImage(bm, 0, 0); shots[name] = cv.toDataURL("image/png").split(",")[1]; };
+          await showFolder(); await asCards();
+          const hdr = list.msgDatabase.getMsgHdrForMessageID("halo-ml-4@example.invalid");
+          const row = () => cards().find(r => subjectOf(r).includes("Halo Schlagwort Work"));
+          const shown = () => [...(row()?.querySelector("thread-card-tags")?.shadowRoot?.querySelectorAll("img.tag-icon:not([hidden])") || [])];
+          const dark = a3.matchMedia("(prefers-color-scheme: dark)").matches;
+          const out = { dark };
+          const before = row()?.getBoundingClientRect().height;
+          list.addKeywordsToMessages([hdr], "$label1 $label4"); await ruhig(600);
+          try {
+            await until(() => shown().length == 3, 6000);
+            const imgs = shown();
+            if (imgs.length != 3) { out.fehlt = imgs.length; return out; }
+            const sr = imgs[0].getRootNode(), R = imgs.map(i => i.getBoundingClientRect());
+            out.sheet = !!sr.querySelector("link.mc-tag-sheet");
+            out.size = R.map(r => [+r.width.toFixed(1), +r.height.toFixed(1)]);
+            out.step = R.slice(1).map((r, i) => +(r.left - R[i].left).toFixed(1));
+            out.fill = imgs.map(i => cs(i).fill).sort();
+            out.want = ["$label1", "$label2", "$label4"].map(k => { const t = MailServices.tags.getAllTags().find(x => x.key == k);
+              const d = a3.document.createElement("div"); d.style.color = tagDisplayColor(t.color, dark); ad.body.append(d); const c = cs(d).color; d.remove(); return c; }).sort();
+            out.stroke = imgs.map(i => cs(i).stroke);
+            out.mask = imgs.map(i => cs(i).maskImage != "none");
+            out.height = [before, row().getBoundingClientRect().height];
+            list.markMessagesFlagged([hdr], true); await ruhig(400); await snap("ruhe");
+            a3.threadTree.focus(); a3.threadTree.selectedIndex = a3.gDBView.findIndexOfMsgHdr(hdr, true); await ruhig(500);
+            out.sel = { stroke: cs(shown()[0]).stroke, text: cs(row().querySelector(".subject")).color, fill: shown().map(i => cs(i).fill).sort() };
+            await snap("blau");
+            if (SHOT) { ad.getElementById("folderTree")?.focus(); await ruhig(400); await snap("grau"); }
+            const style = ad.getElementById("mc-tag-colors")?.textContent || "";
+            out.rules = style.includes('li[data-tag-key="\\$label1"] > .container .icon { --icon-color: #FF3B30 !important; }')
+                        && style.includes("body { --tag-\\$label1-backcolor: #FF453A !important; }");
+            const icon = TagMenus.icon("#FF0000", true, a3);
+            out.menu = decodeURIComponent(icon).includes(dark ? "#FF453A" : "#FF3B30");
+          } finally {
+            a3.threadTree.selectedIndex = -1; list.markMessagesFlagged([hdr], false); list.removeKeywordsFromMessages([hdr], "$label1 $label4"); await ruhig(600);
+          }
+          out.shots = shots;
+          return out;""")
+        save_shots(res.pop("shots", None), "mailliste-schlagwoerter", res.get("dark"))
+        want = res.get("want", [])
+        ok = ("fehlt" not in res and res.get("sheet") and res.get("size") == [[14, 14]] * 3 and res.get("step") == [7, 7]
+              and res.get("fill") == want and len(want) == 3
+              and all(same_color(x, "rgba(0, 0, 0, 0)") for x in res.get("stroke", ["?"]))
+              and res.get("mask") == [True, True, False] and abs((res["height"][0] or 0) - res["height"][1]) < 0.5
+              and same_color(res["sel"]["stroke"], res["sel"]["text"]) and res["sel"]["fill"] == want
+              and res.get("rules") and res.get("menu"))
+        return ok, f"{res}"
+    check("Mailliste: Schlagwort-Symbole 14 px in den Farben der Palette, mehrere 7 px versetzt mit Spalt, blau ausgewählt mit Rand in der Schrift der Auswahl; Ordner und Menü in denselben Farben", tag_symbols, results)
+
     def card_preview_rules():
         # Newsletter-Vorschau mit Trennlinien, Unicode-Strichen und Leerzeichen am Anfang (Board „Vorschauzeile zeigt Linie“):
         # die Vorschau beginnt mit dem ersten Wort, ein Strich im Satz bleibt

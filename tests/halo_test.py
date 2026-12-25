@@ -45100,8 +45100,11 @@ Neu
             const frames = [lage()];
             click();
             let haenger = -1;
-            const t0 = performance.now();
-            while (performance.now() - t0 < 1500 && (frames.length < 4 || !still())) {
+            // gemessen wird nach Zustand (bis die Bewegung fertig ist, mindestens 4 Bilder), nicht nach der Uhr: auf einer
+            // langsamen VM kann nach dem langen Bild mehr als eine Sekunde bis zum nächsten Bild vergehen. Notgrenze nach
+            // Bildern; wird sie erreicht, endet die Bewegung nicht (rot).
+            const zeiten = []; let t1 = performance.now();
+            while (frames.length < 120 && (frames.length < 4 || !still())) {
               await new Promise(r => w.requestAnimationFrame(r));
               if (frames.length == 2) {
                 const t = performance.now();
@@ -45109,7 +45112,9 @@ Neu
                 haenger = frames.length;
               }
               frames.push(lage());
+              const t2 = performance.now(); zeiten.push(Math.round(t2 - t1)); t1 = t2;
             }
+            const endetNicht = frames.length >= 120 && !still();
             await bis(still, "Animation fertig", 3000); await ruhig(400);
             frames.push(lage());
             const v0 = frames[0], v1 = frames[frames.length - 1], weg = Math.abs(v1 - v0);
@@ -45117,6 +45122,7 @@ Neu
             // Lagen nach dem langen Bild, die sich unterscheiden (samt Endlage)
             const stufen = new Set(nach.map(v => Math.round(v))).size;
             out[name] = { weg: Math.round(weg), gleichDanach: weg ? Math.round(Math.abs(nach[0] - v0) / weg * 100) / 100 : null, stufen,
+              endetNicht, msJeBild: zeiten.join(" "),
               frames: frames.filter((v, i) => !i || v != frames[i - 1]).map(v => Math.round(v)).join(" ") };
           };
           const todayWar = !!w.TodayPane?.isVisible;
@@ -45153,7 +45159,9 @@ Neu
         bad = []
         laeufe = {k: v for k, v in res.items() if isinstance(v, dict)}
         for k, v in laeufe.items():
-            if v["weg"] < 50:
+            if v.get("endetNicht"):
+                bad.append(f"{k}: Bewegung endet nicht ({v})")
+            elif v["weg"] < 50:
                 bad.append(f"{k}: keine Bewegung gemessen ({v})")
             elif v["gleichDanach"] > 0.75 or v["stufen"] < 3:
                 bad.append(f"{k}: Bewegung nach einem langen Bild verschluckt ({v})")

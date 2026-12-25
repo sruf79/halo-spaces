@@ -5149,7 +5149,7 @@ def reading_checks(m, results):
         soll = {"knopf": True, "karten": ["halo-kh-3", "halo-kh-1"], "grau": True, "eingang": ["halo-kh-1"], "gesendet": ["halo-kh-3"]}
         falsch = {k: res.get(k) for k, v in soll.items() if res.get(k) != v}
         return not falsch, f"falsch: {falsch}; {res}"
-    check("Leseansicht: nach dem Löschen der umrandeten Karte über ihren Knopf trifft Entf nicht die Mail der Liste", conversation_hover_delete_then_key, results)
+    check("Leseansicht: nach dem Löschen der umrandeten Karte über ihren Knopf trifft Entf nicht mehr die Mail der Liste", conversation_hover_delete_then_key, results)
 
     def single_mail_no_frame():
         # Board Qywmk, Ergänzung Designer 13.12.2026 (Maintainer: „bei einzelnen emails ist es gar nicht möglich, da
@@ -14569,7 +14569,7 @@ def calendar_checks(m, results):
           return out;""")
         ok = res.get("acked") == [True, True] and res.get("edit") == [5, 1, 5] and res.get("del") == 5
         return ok, f"{res}"
-    check("Kalender: „… und alle zukünftigen“ teilt die Serie auch, wenn währenddessen ihre Erinnerung kommt", occurrence_following_alarm, results)
+    check("Kalender: „… und alle zukünftigen“ teilt die Serie auch dann, wenn währenddessen ihre Erinnerung kommt", occurrence_following_alarm, results)
 
     def quick_segment():
         # Schnellfenster: gewähltes Segment („Termin“/„Aufgabe“) heller als die Spur – dunkel früher dunkler (#1E1E1E)
@@ -23081,7 +23081,7 @@ def run_checks(m, version, profile, results):
         ok = (res.get("month") == ["Halo Tagwahl", res["want"], "10:00"] and res.get("range") == ["Halo Kapitel 3-4 lesen", res["want"], "15:00"]
               and ev[:3] == ["Halo Zusatz Dr. Huber", ev[3], "10:00"] and td[:3] == ["Halo Todozusatz Dr. Huber", td[3], "10:00"])
         return ok, f"{res}"
-    check("Schnellfenster: Uhrzeit im Titel gilt am angeklickten Tag, „3-4“ ist keine Uhrzeit, Ergänzung im Titel bleibt nach geändertem Datum (Termin und Aufgabe)", quick_picked_day, results)
+    check("Schnellfenster: Uhrzeit im Titel gilt am angeklickten Tag, „3-4“ ist keine Uhrzeit, Ergänzung im Titel bleibt auch nach geändertem Datum (Termin und Aufgabe)", quick_picked_day, results)
 
     def quick_rejected():
         # Der Kalender lehnt einen neuen Termin ab, ohne selbst etwas zu zeigen (wie CalDAV mit Zwischenspeicher bei

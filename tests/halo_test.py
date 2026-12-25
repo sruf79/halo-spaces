@@ -29922,12 +29922,18 @@ def run_checks(m, version, profile, results):
             # werdend bis zum Grund; ganz oben kein Rand
             # (Schatten über rund 8 Punkte; weiter unten kann Inhalt der Fläche in der Spalte liegen)
             # Gemessen wird, was der Schatten dazutut: Punkt für Punkt gegen das Gegenbild an derselben Lage ohne Rand
-            # („ohne“). Feststehender Inhalt in der Spalte (unter der Beta die graue Linie unter dem Mailkopf 1 px unter
-            # der Kante, in allen drei Bildern 217) zählt so nicht als Schatten; ohne solchen Inhalt ist das Gegenbild
-            # überall der Grund und die Rechnung dieselbe wie zuvor (grund − sp)
+            # („ohne“). Ohne Linie ist das Gegenbild überall der Grund und die Rechnung dieselbe wie mit grund − sp.
+            # „Ohne Linie“ gilt dabei überall: das Gegenbild selbst muss in den 13 px unter der Kante (Index 1 bis 13)
+            # gleichmäßig sein (höchstens 2 Stufen), sonst steht dort eine feste Linie, die in beiden Bildern gleich
+            # wäre und im Vergleich verschwände. Keine Ausnahme je Version: die graue Linie unter dem Mailkopf der
+            # Beta 163 (oberer Rand an #messagepane, 217 in Index 1) nimmt userChrome.css weg (Festlegung des
+            # designers mit dem director, 25.12.2026); die eingerückte Linie im Kopf liegt über der Kante
             osp_ohne = ohne.get("spalte") or []
-            bezug = osp_ohne if len(osp_ohne) == len(sp) else [sp[min(len(sp) - 1, 9)]] * len(sp)
-            dazu = [bezug[i] - sp[i] for i in range(len(sp))]
+            if len(osp_ohne) != len(sp):
+                return False
+            if max(osp_ohne[1:14]) - min(osp_ohne[1:14]) > 2:
+                return False
+            dazu = [osp_ohne[i] - sp[i] for i in range(len(sp))]
             k = max(range(1, 4), key=lambda i: dazu[i])
             grund = sp[k + 8]
             abfall = dazu[k]

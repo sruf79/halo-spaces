@@ -19359,6 +19359,17 @@ class CardEnhancer {
       // Alt+Pfeil auf dem fokussierten Symbol verschiebt den Bereich um einen Platz (wie Ziehen, Board …U7Hbw)
       const onOrderKey = event => {
         const button = event.target.closest?.(".spaces-toolbar-button");
+        if (!event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && ["ArrowUp", "ArrowDown", "Home", "End"].includes(event.key) &&
+          button && SpacesOrder.IDS.includes(button.id) && d.documentElement.hasAttribute("mc-spaces-order") && w.gSpacesToolbar?.setFocusButton) {
+          // nach dem Umstellen folgt der Fokus der sichtbaren, nicht der Dokument-Reihenfolge
+          const target = d.getElementById(SpacesOrder.neighbor(visible().map(b => b.id), button.id, event.key));
+          if (target) {
+            event.preventDefault();
+            event.stopPropagation();
+            w.gSpacesToolbar.setFocusButton(target, true);
+          }
+          return;
+        }
         if (!event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || event.getModifierState?.("AltGraph") || (event.key != "ArrowUp" && event.key != "ArrowDown") || !button || !SpacesOrder.IDS.includes(button.id) || w.__mcSpacesAnimating) {
           return;
         }

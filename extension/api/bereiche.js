@@ -584,6 +584,16 @@ const SpacesOrder = {
     out.splice(to, 0, out.splice(from, 1)[0]);
     return out;
   },
+  // Pfeil ohne Alt (und Pos1/Ende): Nachbar in der sichtbaren Reihenfolge der Leiste, am Rand mit Umlauf wie bei
+  // Thunderbird; Thunderbird selbst geht nach der Reihenfolge im Dokument, halo stellt nur per order um
+  neighbor(ids, id, key) {
+    const from = ids.indexOf(id);
+    if (from < 0 || !ids.length) {
+      return null;
+    }
+    const to = { ArrowDown: from + 1, ArrowUp: from - 1, Home: 0, End: ids.length - 1 }[key];
+    return to === undefined ? null : ids[(to + ids.length) % ids.length];
+  },
   save(ids) {
     const clean = [...new Set([...ids.filter(id => this.IDS.includes(id)), ...this.IDS])];
     if (clean.join() == this.IDS.join()) {

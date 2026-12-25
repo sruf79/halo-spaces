@@ -47,3 +47,22 @@ test("Bereiche: nur Alt allein verschiebt, AltGr, Strg, ⌘ und Umschalt nicht",
     assert.ok(zeile.includes("event." + m), `onOrderKey schließt ${m} aus`);
   }
 });
+
+test("Bereiche: Pfeil ohne Alt folgt der sichtbaren Reihenfolge mit Umlauf, Pos1 und Ende", () => {
+  const { SpacesOrder } = lade();
+  const ids = ["calendarButton", "mailButton", "tasksButton"]; // nach dem Umstellen sichtbar so, im Dokument anders
+  assert.equal(SpacesOrder.neighbor(ids, "calendarButton", "ArrowDown"), "mailButton");
+  assert.equal(SpacesOrder.neighbor(ids, "mailButton", "ArrowUp"), "calendarButton");
+  assert.equal(SpacesOrder.neighbor(ids, "tasksButton", "ArrowDown"), "calendarButton");
+  assert.equal(SpacesOrder.neighbor(ids, "calendarButton", "ArrowUp"), "tasksButton");
+  assert.equal(SpacesOrder.neighbor(ids, "mailButton", "Home"), "calendarButton");
+  assert.equal(SpacesOrder.neighbor(ids, "mailButton", "End"), "tasksButton");
+  assert.equal(SpacesOrder.neighbor(ids, "chatButton", "ArrowDown"), null);
+  assert.equal(SpacesOrder.neighbor(ids, "mailButton", "ArrowLeft"), null);
+});
+
+test("Bereiche: onOrderKey lenkt Pfeil ohne Alt über neighbor und Thunderbirds setFocusButton", () => {
+  const src = readFileSync(new URL("../../extension/api/implementation.js", import.meta.url), "utf8");
+  assert.ok(src.includes("SpacesOrder.neighbor(visible()"));
+  assert.ok(src.includes("w.gSpacesToolbar.setFocusButton(target, true)"));
+});

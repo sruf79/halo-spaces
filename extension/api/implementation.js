@@ -7342,6 +7342,9 @@ function hookTaskInfo(win, restorers, solo = null) {
     // (der gezeigte Stand bestimmt nur, welche Aufgabe gemeint ist; geändert wird der frische,
     // sonst nähme die Änderung eine fremde oder die eigene vorige zurück)
     let refused = false;
+    if (calendar) {
+      tree.__mcMovingTo = calendar; // das Aufgabenfenster zieht mit um statt zu schließen
+    }
     try {
       await saveTaskChange(win, shown, cur => {
         const old = scope == "series" ? cur?.parentItem : cur;
@@ -7369,9 +7372,11 @@ function hookTaskInfo(win, restorers, solo = null) {
       });
     } catch (e) {
       log("task info save error", e);
+      tree.__mcMovingTo = null;
       throw e;
     }
     if (refused) {
+      tree.__mcMovingTo = null;
       reshow();
     }
   };
@@ -8389,7 +8394,7 @@ function openTaskLink(url) {
 }
 
 async function openTaskWindow(main, item) {
-  const key = `${item.calendar?.id}:${item.hashId}`;
+  let key = `${item.calendar?.id}:${item.hashId}`;
   const open = TASK_WINDOWS.get(key);
   if (open && !open.closed) {
     open.focus();
@@ -8565,12 +8570,39 @@ async function openTaskWindow(main, item) {
         }
       },
       onDeleteItem(gone) {
-        if (gone.id == solo.tree.currentTask.id) {
-          nw.close();
+        const cur = solo.tree.currentTask;
+        if (gone.id != cur.id) {
+          return;
         }
+        const target = solo.tree.__mcMovingTo;
+        solo.tree.__mcMovingTo = null;
+        if (!target || target.id == calendar.id) {
+          nw.close();
+          return;
+        }
+        // eigenes „Move to List“: Beobachter und Fensterschlüssel ziehen in die neue Liste um
+        currentTaskState(cur, target).then(moved => {
+          if (!moved) {
+            nw.close();
+            return;
+          }
+          calendar.removeObserver(observer);
+          calendar = target;
+          calendar.addObserver(observer);
+          TASK_WINDOWS.delete(key);
+          key = `${target.id}:${moved.hashId}`;
+          TASK_WINDOWS.set(key, nw);
+          solo.tree.currentTask = moved;
+          if (!solo.defer?.()) {
+            show();
+          }
+        }).catch(e => {
+          log("task window move error", e);
+          nw.close();
+        });
       },
     };
-    const calendar = item.calendar;
+    let calendar = item.calendar;
     calendar.addObserver(observer);
     const onKey = event => {
       if (event.key == "Escape" && !event.defaultPrevented && !doc.querySelector("input:focus, .mc-ti-input")) {

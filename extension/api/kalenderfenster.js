@@ -382,7 +382,7 @@ class EnhancerKalender {
         values: Object.fromEntries(QUICK_FIELDS.map(k => [k, f[k].type == "checkbox" ? f[k].checked : f[k].value])),
         exact: [f.startDate.__mcExact, f.endDate.__mcExact],
         custom: [f.repeat, f.alert].map(x => customOption(x).textContent),
-        state: Object.fromEntries(["__mcRecurrence", "__mcAlarms", "__mcAlertSpec", "__mcParsed", "__mcManualTime", "__mcDefaults", "__mcKeep"].map(k => [k, panel[k]])),
+        state: Object.fromEntries(["__mcRecurrence", "__mcAlertSpec", "__mcParsed", "__mcManualTime", "__mcDefaults", "__mcKeep"].map(k => [k, panel[k]])),
         attributes: ["data-expanded", "data-allday", "data-due"].filter(a => root.hasAttribute(a)),
         opened: panel.__mcOpened,
         uid: panel.__mcUid || cal.getUUID(),

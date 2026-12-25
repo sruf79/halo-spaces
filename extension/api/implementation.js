@@ -10989,6 +10989,17 @@ class CardEnhancer {
             const root = doc.documentElement;
             root.setAttribute("mc-footer-wait", "");
             doc.defaultView.setTimeout(() => root.removeAttribute("mc-footer-wait"), 8000);
+            // eigene Kategorien und Gruppen (halo.spaces, Konten, Hinweis unter „Chat & More“) nach dem Aufbau der
+            // Seite noch einmal einhängen: der Abgleich beim Tabwechsel läuft nur bis 1,5 s danach – baute Thunderbird
+            // die Seite langsamer auf (gemessen auf der Windows-VM), fehlten sie, bis man den Tab wechselte
+            const pw = doc.defaultView;
+            pw.addEventListener("load", () => {
+              try {
+                pw.browsingContext?.topChromeWindow?.__mcStyleContentPages?.();
+              } catch (e) {
+                log("preferences load error", e);
+              }
+            }, { once: true });
           }
           dialogEdgeReset(doc.defaultView, url);
           // Unterdialoge der Einstellungen (Schriften, Passwörter, Cookies, …):
@@ -14115,6 +14126,9 @@ class CardEnhancer {
         }
       }
     };
+    // (für den Ladeabschluss der Einstellungen im docObserver)
+    w.__mcStyleContentPages = styleContentPages;
+    this.restorers.push(() => delete w.__mcStyleContentPages);
 
     // Seitenleisten der übrigen Bereiche ein-/ausblenden wie die Ordnerliste
     // (gleiche Animation wie in der Mail). Bereiche-Leiste und linke Leiste

@@ -8685,6 +8685,21 @@ addon-card .addon-inline-options {
   margin: 2px 0 0 !important;
   border-radius: 0 !important;
   background: transparent !important;
+  /* Raster mit einer Spalte: oben der Termin, darunter in der ersten Zeile eines Tages der unsichtbare Rest bis zur
+     Unterkante der letzten Zeile des Tages (--mc-day-rest, setzt die Erweiterung, agendaDayRests); der negative Rand
+     unten nimmt ihn wieder weg, die folgenden Zeilen stehen wie vorher. So reicht die Zeile, in der das Datum klebt,
+     über den ganzen Tag. Wählen per Tastatur rollt weiter nur die Zeile selbst ins Bild (scroll-margin) */
+  display: grid !important;
+  grid-template-columns: minmax(0, 1fr) !important;
+  grid-template-rows: auto var(--mc-day-rest, 0px) !important;
+  margin-bottom: calc(-1 * var(--mc-day-rest, 0px)) !important;
+  scroll-margin-bottom: calc(-1 * var(--mc-day-rest, 0px)) !important;
+}
+
+#agenda > li.agenda-listitem > .agenda-listitem-details {
+  grid-row: 1 !important;
+  grid-column: 1 !important;
+  align-self: start !important;
 }
 
 #agenda > li.agenda-listitem:has(> .agenda-date-header:not([hidden])) {
@@ -8698,13 +8713,22 @@ addon-card .addon-inline-options {
   min-height: 40px !important;
 }
 
-/* Tagesspalte: Wochentag klein, Tageszahl groß, heute rot */
+/* Tagesspalte: Wochentag klein, Tageszahl groß, heute rot. Bleibt beim Scrollen 12 px unter dem oberen Rand der Liste
+   stehen, solange Termine dieses Tages zu sehen sind, und wird vom nächsten Tag nach oben hinausgeschoben (rückwärts
+   umgekehrt): Kleben des Browsers, Grenze ist die über den ganzen Tag reichende erste Zeile (s. o.), nur am
+   Scrollweg. Liegt im selben Rasterfeld wie der Termin, über beide Rasterzeilen, links im Innenabstand der Zeile
+   (früher absolut, 2 px unter der Zeilenoberkante: in Ruhe unverändert). top zählt ab dem Innenabstand der Liste
+   (4,5 px) */
 #agenda .agenda-date-header {
-  position: absolute !important;
-  inset-inline-start: 0 !important;
-  top: 2px !important;
+  position: sticky !important;
+  top: calc(12px - 4.5px) !important;
+  grid-row: 1 / span 2 !important;
+  grid-column: 1 !important;
+  align-self: start !important;
+  justify-self: start !important;
   width: 46px !important;
-  margin: 0 !important;
+  margin: 2px 0 0 !important;
+  margin-inline-start: -50px !important;
   padding: 0 !important;
   background: transparent !important;
   text-align: center !important;

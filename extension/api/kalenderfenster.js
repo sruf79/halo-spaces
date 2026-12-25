@@ -171,6 +171,30 @@ function agendaNowIndex(list, now) {
   return last;
 }
 
+// Today-Pane: Datum bleibt oben stehen, der nächste Tag schiebt es hinaus (legt die Schiebelogik fest, auch für den
+// Monatsnamen der Monatsansicht). Das Datum klebt per position: sticky in der ersten Zeile des Tages; damit es bis zum
+// Ende des Tages mitgeht, reicht diese Zeile unsichtbar bis zur Unterkante der letzten Zeile des Tages (CSS
+// --mc-day-rest, mit gleich großem negativem Rand: nichts verschiebt sich). Hier nur, wie weit: je Zeile (in
+// Reihenfolge) { head: Zeile zeigt das Datum, bottom: Unterkante, rest: jetziger Wert } → neuer Wert je Zeile, 0 für
+// alle ohne Datum und für Tage mit nur einer Zeile
+function agendaDayRests(rows) {
+  const out = rows.map(() => 0);
+  for (let i = 0; i < rows.length; i++) {
+    if (!rows[i].head) {
+      continue;
+    }
+    let j = i;
+    while (j + 1 < rows.length && !rows[j + 1].head) {
+      j++;
+    }
+    if (j > i) {
+      const own = rows[i].bottom - (rows[i].rest || 0);
+      out[i] = Math.max(0, Math.round((rows[j].bottom - own) * 100) / 100);
+    }
+  }
+  return out;
+}
+
 // Vor welchem Eintrag einer Tagesliste der vorläufige Termin steht: vor dem ersten mit Uhrzeit,
 // der nicht als Leiste in einer Spur liegt (mehrtägige stehen oben, auch mit Uhrzeit)
 function ghostBefore(items) {
@@ -1889,8 +1913,37 @@ class EnhancerKalender {
     // umbrechen, Zusatz „in 2 hr“ kommt dazu): dann rutschte der Tag um eine
     // Zeile nach unten bzw. die Liste stand nicht mehr am Ende – nach jeder
     // Größenänderung einer Zeile neu ausrichten, solange niemand gescrollt hat
-    const pinRo = w.ResizeObserver ? new w.ResizeObserver(() => pinned && scrollToAnchor()) : null;
+    // Datum bleibt oben stehen (agendaDayRests): nach jedem Einfügen und jeder Größenänderung einer Zeile die Länge des
+    // Tages neu setzen. Nur bei Änderung schreiben, sonst meldete der ResizeObserver endlos; versteckte Liste: nichts
+    const dayRests = () => {
+      const lis = [...agenda.querySelectorAll(":scope > li.agenda-listitem")];
+      if (!lis.length || !agenda.clientHeight) {
+        return;
+      }
+      const cur = li => parseFloat(li.style.getPropertyValue("--mc-day-rest")) || 0;
+      const rests = agendaDayRests(lis.map(li => ({
+        head: !!li.querySelector(":scope > .agenda-date-header:not([hidden])"),
+        bottom: li.getBoundingClientRect().bottom,
+        rest: cur(li),
+      })));
+      lis.forEach((li, i) => {
+        if (Math.abs(rests[i] - cur(li)) >= 0.01) {
+          if (rests[i] > 0) {
+            li.style.setProperty("--mc-day-rest", `${rests[i]}px`);
+          } else {
+            li.style.removeProperty("--mc-day-rest");
+          }
+        }
+      });
+    };
+    const pinRo = w.ResizeObserver ? new w.ResizeObserver(() => {
+      dayRests();
+      if (pinned) {
+        scrollToAnchor();
+      }
+    }) : null;
     const pinMo = new w.MutationObserver(records => {
+      dayRests();
       if (pinRo) {
         for (const r of records) {
           r.removedNodes.forEach(n => n.nodeType == 1 && pinRo.unobserve(n));
@@ -1907,6 +1960,7 @@ class EnhancerKalender {
         pinRo.observe(li);
       }
     }
+    dayRests();
     // grauer Kreis im Mini-Kalender folgt beim Scrollen dem obersten
     // sichtbaren Tag der Liste. Nur die Markierung wandert: der gewählte Tag
     // des Mini-Kalenders bleibt, sonst lüde Thunderbird die Liste neu und
@@ -2029,6 +2083,9 @@ class EnhancerKalender {
       mm?.removeEventListener("monthchange", onMmMonth);
       pinMo.disconnect();
       pinRo?.disconnect();
+      for (const li of agenda.querySelectorAll(":scope > li.agenda-listitem")) {
+        li.style.removeProperty("--mc-day-rest");
+      }
       Object.defineProperty(agenda, "numberOfDays", {
         configurable: true,
         get: () => Services.prefs.getIntPref("calendar.agenda.days", 14),

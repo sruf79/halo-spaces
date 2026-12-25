@@ -27861,6 +27861,8 @@ tooltip#itemTooltip > .mc-title-tip {
   border-radius: 3px !important;
   box-sizing: border-box !important;
   height: 6px !important;
+  /* Thunderbirds changemp.css setzt min-height: var(--size-item-xsmall) (12 px) */
+  min-height: 6px !important;
   margin: 0 12px 24px !important;
   /* Rand der Karte um den Balken: Kontur in Kartenfarbe, folgt der Rundung */
   outline: 12px solid var(--mt-control) !important;

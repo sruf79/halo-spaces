@@ -14735,6 +14735,37 @@ splitter.splitter:has(+ .conv-bottom) {
   #tagList > richlistitem:not([selected])[style*="color: rgb(153, 51, 153)"] > label { color: #BF5AF2 !important; }
 }
 
+/* Schlagwort-Schild im Mailkopf (Soll des designers 25.12.2026, tag-schild-mailkopf.md): zarte Fläche in der
+   Anzeigefarbe, Schrift im selben Ton, kein sichtbarer Rand (der 1-px-Rand von Thunderbird bleibt durchsichtig);
+   „Kontrast erhöhen“: Rand in der Schriftfarbe, Schrift mindestens 7:1. Die Werte setzt tagShieldApply in
+   extension/api/mail.js als --mc-tag-fl/-tx/-hc-l bzw. -d an den Eintrag (Thunderbird schreibt Farbe und Fläche
+   inline, darum !important); hell und dunkel wechseln hier per Medienbedingung. Hoher Kontrast des Systems
+   (forced-colors): Thunderbirds Verhalten */
+@media not (forced-colors: active) {
+  li.tag[data-mc-tag-schild] {
+    --mc-tag-fl: var(--mc-tag-fl-l);
+    --mc-tag-tx: var(--mc-tag-tx-l);
+    --mc-tag-hc: var(--mc-tag-hc-l);
+    background-color: var(--mc-tag-fl) !important;
+    color: var(--mc-tag-tx) !important;
+  }
+}
+
+@media (not (forced-colors: active)) and (prefers-color-scheme: dark) {
+  li.tag[data-mc-tag-schild] {
+    --mc-tag-fl: var(--mc-tag-fl-d);
+    --mc-tag-tx: var(--mc-tag-tx-d);
+    --mc-tag-hc: var(--mc-tag-hc-d);
+  }
+}
+
+@media (not (forced-colors: active)) and (prefers-contrast: more) {
+  li.tag[data-mc-tag-schild] {
+    color: var(--mc-tag-hc) !important;
+    border-color: var(--mc-tag-hc) !important;
+  }
+}
+
 /* Arbeitstage im Kalender: Kästchen mittig über dem Tag und die Tage mit
    Abstand („Wed Thu“ statt „WedThu“) */
 #paneDeck .dayOffCheckbox {

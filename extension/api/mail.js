@@ -1363,11 +1363,19 @@ const SendLater = {
   watch: null,
   // Runde hat die Anzeige geändert (für countScheduled am Ende; null: unbekannt, dann zählen)
   touched: null,
+  // letzte Runde konnte einen Hinweis „nicht gesendet“ nicht zeigen (kein Hauptfenster)
+  unshown: false,
   tick(now = Date.now()) {
     if (this.busy || this.ended) {
       return false;
     }
-    if (!this.dirty && this.copiesCleared && !this.hung.size && now < this.nextDue && Math.abs(now - this.lastScan) < SEND_SCAN_MAX) {
+    // festgehaltene Hinweise auch in Ruhe: spätestens 30 s, nachdem ein Hauptfenster offen ist
+    this.flush();
+    // ein nicht gezeigter Hinweis „nicht gesendet“ (Entwurf ohne Nachweis) kommt nur mit einer Runde: sobald ein
+    // Hauptfenster offen ist, gleich eine; ohne Fenster keine Dauerrunde
+    const win = this.unshown && Services.wm.getMostRecentWindow("mail:3pane");
+    const show = !!win && !win.closed;
+    if (!show && !this.dirty && this.copiesCleared && !this.hung.size && now < this.nextDue && Math.abs(now - this.lastScan) < SEND_SCAN_MAX) {
       return false;
     }
     this.check(); // (fängt seine Fehler selbst)
@@ -1449,6 +1457,7 @@ const SendLater = {
       // ab hier liest die Runde: Änderungen danach gelten für die nächste. again: gleich die nächste Runde des
       // Zeitgebers; info.next: früheste Zeit, zu der in einem Ordner etwas zu tun ist; touched: Anzeige ändert sich
       this.dirty = false;
+      this.unshown = false;
       let again = false, touched = update;
       const info = { next: Infinity, held: false, touched: false };
       const folders = new Set(drafts);
@@ -1598,6 +1607,8 @@ const SendLater = {
             told.add(hdr.messageId);
             hdr.setStringProperty(SEND_AT, "");
             touched = true;
+          } else {
+            this.unshown = true; // tick holt die Runde nach, sobald ein Hauptfenster offen ist
           }
         }
         // (erst eben fällig geworden, noch nicht aufgefrischt: die nächste Runde)

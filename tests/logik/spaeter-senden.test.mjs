@@ -1916,3 +1916,32 @@ test("Später senden: Entwurfsordner gelöscht oder umbenannt, Konto noch da –
   await w.SendLater.check(true);
   assert.deepEqual([w.hinweise, w.gesendet.length], [[NICHT_MEHR], 0]);
 });
+
+test("Später senden, Zeitgeber: ohne Hauptfenster festgehaltene Hinweise kommen in Ruhe spätestens mit dem nächsten tick (30 s), sobald ein Hauptfenster offen ist", async () => {
+  // festgehalten im Profil (tell)
+  const w = werkstatt();
+  let fenster = false;
+  w.SendLater.notify = text => fenster && w.hinweise.push(text) > 0;
+  const vor = stellbar(w.context);
+  await takt(w.SendLater, vor());
+  assert.equal(await takt(w.SendLater, vor(30000)), false);
+  w.SendLater.tell("Festgehalten", "id-1");
+  assert.deepEqual(w.hinweise, []);
+  fenster = true;
+  await takt(w.SendLater, vor(30000));
+  assert.deepEqual(w.hinweise, ["Festgehalten"]);
+  // Entwurf ohne Nachweis (tellNotSent ohne Hauptfenster nicht gezeigt)
+  const x = pruefling(() => {}, [entwurf("fremd@example.invalid", Date.now() - VIERTEL - 1000)], { ids: [], told: [], altPending: [] });
+  x.SendLater.laterFolder = () => ({ msgDatabase: { enumerateMessages: () => [] } });
+  let offen = false;
+  x.context.Services.wm.getMostRecentWindow = () => (offen ? { closed: false } : null);
+  x.SendLater.tellNotSent = h => offen && x.hinweise.push(h.messageId) > 0;
+  const vorX = stellbar(x.context);
+  assert.equal(await takt(x.SendLater, vorX()), true);
+  assert.equal(await takt(x.SendLater, vorX(30000)), false); // ohne Fenster keine Dauerrunde
+  assert.deepEqual(x.hinweise, []);
+  offen = true;
+  await takt(x.SendLater, vorX(30000));
+  assert.deepEqual(x.hinweise, ["fremd@example.invalid"]);
+  assert.equal(await takt(x.SendLater, vorX(30000)), false);
+});

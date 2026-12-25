@@ -220,3 +220,14 @@ test("UxXrM: eigener Abschnitt sieht aus wie „Favourites“ und verschwindet m
   assert.match(ml, /tree\.querySelector\(':scope > li\[data-mode="mc-fav"\]'\)\?\.remove\(\);/);
   assert.match(ml, /pane\.getRowForFolder = pane\.__mcRowFor;/);
 });
+
+// UxXrM: beim letzten Stern (bzw. der letzten geplanten Mail) bleibt der eigene Abschnitt, solange seine Zeile gewählt ist –
+// Thunderbird wählte sonst von selbst einen anderen Ordner; „Send Later“ steht im eigenen Abschnitt immer vor „Starred“
+test("UxXrM: eigener Abschnitt bleibt bei gewählter Zeile, verschwindet nach dem Verlassen; Send Later vor Starred", async () => {
+  const { readFileSync } = await import("node:fs");
+  const ml = readFileSync(new URL("../../extension/api/mailliste.js", import.meta.url), "utf8");
+  assert.match(ml, /const held = !smart && !!own\?\.querySelector\("li\.selected"\);\n\s*if \(!held && favouritePlace\(/);
+  assert.match(ml, /tree\.addEventListener\("select", onFavLeave\);/);
+  assert.match(ml, /tree\.removeEventListener\("select", onFavLeave\);/);
+  assert.match(ml, /else if \(attr == "data-mc-scheduled" && smart\.dataset\.mode == "mc-fav"\) \{\n\s*list\?\.prepend\(row\);/);
+});

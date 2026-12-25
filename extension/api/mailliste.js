@@ -2781,7 +2781,9 @@ class EnhancerMailliste {
     const favHost = () => {
       const smart = tree.querySelector(':scope > li[data-mode="smart"]');
       let own = tree.querySelector(':scope > li[data-mode="mc-fav"]');
-      if (favouritePlace(!!smart, !!this.scheduledCount, !!this.starredAny) != "own") {
+      // (steht die Auswahl noch darin, bleibt der Abschnitt, bis ein anderer Ordner gewählt ist: Thunderbird spränge sonst)
+      const held = !smart && !!own?.querySelector("li.selected");
+      if (!held && favouritePlace(!!smart, !!this.scheduledCount, !!this.starredAny) != "own") {
         own?.remove();
         return smart;
       }
@@ -2858,7 +2860,13 @@ class EnhancerMailliste {
         row.setAttribute(attr, "");
         const list = smart.querySelector(":scope > ul");
         const place = after(list);
-        place ? place.after(row) : list?.append(row);
+        if (place) {
+          place.after(row);
+        } else if (attr == "data-mc-scheduled" && smart.dataset.mode == "mc-fav") {
+          list?.prepend(row); // eigener Abschnitt: „Send Later“ immer vor „Starred“
+        } else {
+          list?.append(row);
+        }
       }
       setAttr(row, "data-mc-hide", !any);
       setText(row.querySelector(":scope > .container .name"), tr(label));
@@ -3119,6 +3127,13 @@ class EnhancerMailliste {
     // Beobachter nicht wieder anmelden; sonst bauten nach Aus- und Einschalten zwei Beobachter bei jeder
     // geänderten Zahl je einmal neu auf (in der CI belegt)
     let pending = false, countTimer = 0, cause = "", stopped = false;
+    // eigener Abschnitt „Favourites“, der nur wegen der Auswahl stehen blieb (favHost): nach dem Verlassen wegnehmen
+    const onFavLeave = () => {
+      if (tree.querySelector(':scope > li[data-mode="mc-fav"]')) {
+        win.setTimeout(() => !stopped && apply(), 0);
+      }
+    };
+    tree.addEventListener("select", onFavLeave);
     // für die Prüfung „Ordnerliste: Zahlen …“: welcher Beobachter (je Einrichtung eine Nummer) auf welchem Weg
     // (gesammelte Zahl bzw. sonstige Änderung mit ihrem Auslöser) neu aufgebaut hat – die letzten 20
     const inst = tree.__mcApplyInst = (tree.__mcApplyInst || 0) + 1;
@@ -3291,6 +3306,7 @@ class EnhancerMailliste {
         }
       }
       tree.removeEventListener("click", onModeClick);
+      tree.removeEventListener("select", onFavLeave);
       tree.removeEventListener("keydown", onModeKey, true);
       win.removeEventListener("keydown", onSideKey, true);
       delete tree.rows;

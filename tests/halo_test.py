@@ -9154,7 +9154,7 @@ def compose_checks(m, results):
         res = m.js(COMPOSE_CHECK_JS + r"""
           return await withCompose({}, async (cw, cd) => {
             const tb = cd.getElementById("composeToolbar2"), send = cd.getElementById("button-send");
-            const look = el => { const s = csOf(el); return { bg: s.backgroundColor, img: s.backgroundImage, sh: s.boxShadow, h: Math.round(el.getBoundingClientRect().height),
+            const look = el => { const s = csOf(el); return { bg: s.backgroundColor, img: s.backgroundImage, sh: s.boxShadow, dark: cw.matchMedia("(prefers-color-scheme: dark)").matches, h: Math.round(el.getBoundingClientRect().height),
                                                               w: Math.round(el.getBoundingClientRect().width), r: s.borderTopLeftRadius }; };
             const lock = async (el, cls, on) => { for (const c of cls) on ? InspectorUtils.addPseudoClassLock(el, c) : InspectorUtils.removePseudoClassLock(el, c); await pause(150); };
             const out = { accent: colorOf(cd, "AccentColor"), control: colorOf(cd, "var(--mt-control)", "backgroundColor"),
@@ -9168,6 +9168,7 @@ def compose_checks(m, results):
             // Kreis unter der Maus (::after): 32 px rund, mittig im 38-px-Knopf
             const dot = el => { const s = csOf(el, "::after"); return { op: s.opacity, bg: s.backgroundColor, sh: s.boxShadow, w: s.width, h: s.height, r: s.borderTopLeftRadius }; };
             out.capHover = colorOf(cd, "var(--mt-cap-hover)", "backgroundColor"); out.capPress = colorOf(cd, "var(--mt-cap-press)", "backgroundColor");
+            out.capDown = colorOf(cd, "var(--mt-cap-down-dot)", "backgroundColor");
             if (pill) { out.pill = { ready: look(pill), readyDot: dot(pill) };
               await lock(pill, [":hover"], true); out.pill.hover = look(pill); out.pill.hoverDot = dot(pill);
               await lock(pill, [":active"], true); out.pill.press = look(pill); out.pill.pressDot = dot(pill); await lock(pill, [":active", ":hover"], false); }
@@ -9220,9 +9221,14 @@ def compose_checks(m, results):
                    and len(re.findall(r"rgba?\(|color\(", pl["ready"]["sh"])) == 4
                    and pl["ready"]["h"] == 38 and pl["ready"]["w"] == 63 and rd.get("op") == "0"
                    and pl["hover"]["img"] == pl["ready"]["img"] and pl["hover"]["sh"] == pl["ready"]["sh"]
-                   and pl["press"]["img"] == pl["ready"]["img"] and pl["press"]["sh"] == pl["ready"]["sh"]
+                   # gedrückt (Maintainer 22.12.2026 „ja passt“, Teil B): die ganze Kapsel hell, deckender Schleier (999 px
+                   # innen) und Rand mit 1 px Wachsen außen statt gleich wie in Ruhe; dunkel zusätzlich der Verlaufsanteil
+                   and "999px inset" in visible_shadow(pl["press"]["sh"]) and visible_shadow(pl["press"]["sh"]) != visible_shadow(pl["ready"]["sh"])
+                   and bool(re.search(r"0px 0px 0px 1px(?! inset)", visible_shadow(pl["press"]["sh"])))
+                   and pl["press"]["img"].count("linear-gradient") == (3 if pl["press"]["dark"] else 2)
                    and circle(hd) and hd["op"] == "1" and same_color(hd["bg"], res["capHover"]) and "inset" in hd["sh"] and hd["sh"].count("rgba") >= 2
-                   and circle(pd) and same_color(pd["bg"], res["capPress"]) and "inset" in pd["sh"] and pd["sh"].count("rgba") == 1)
+                   # Kreis gedrückt: blasser (hell 1,8 % Schwarz, dunkel 16 % Weiß), ohne inneren Schatten
+                   and circle(pd) and same_color(pd["bg"], res["capDown"]) and pd["sh"] == "none")
         sp = res.get("split") or {}
         split_ok = bool(sp) and sp["h"] == 38 and sp["w"] == 85 and sp.get("halves") == [44, 41] and circle(sp["dot"]) and sp["dot"]["op"] == "1" and "inset" in sp["dot"]["sh"]
         tg = res.get("toggles") or {}
@@ -42904,6 +42910,63 @@ Neu
         return not bad and not halb and bool(breit), f"geschrumpft: {bad}, Halbpixel: {halb} {res}"
     check("Nachrichtenfenster: schmal (520, 495 px) schrumpfen die Kapselstücke nicht, Überzähliges weicht ins „»“ aus",
           message_window_narrow, results)
+
+    def message_window_capsule_press():
+        # Eigenes Mailfenster, Kapsel gedrückt (Maintainer 22.12.2026 „ja passt“, Eintrag T4dhE Teil B): wird ein Stück
+        # der Antworten-Kapsel gedrückt, wird die ganze Kapsel hell (Schleier als innerer Schatten je Stück, Rand mit
+        # 1 px Wachsen an der Auflage), die Archivieren-Kapsel bleibt; Lage und Größe aller Stücke bleiben gleich; das
+        # Wachsen wird nicht abgeschnitten (Auflage mit 12 px Luft oben und unten); nach dem Loslassen wieder der Ruhewert
+        res = m.js(MESSAGE_JS + r"""
+          const { MailUtils } = ChromeUtils.importESModule("resource:///modules/MailUtils.sys.mjs");
+          const hdr = a3.gDBView.hdrForFirstSelectedMessage;
+          MailUtils.openMessageInNewWindow(hdr);
+          const mw = await until(() => [...Services.wm.getEnumerator("mail:messageWindow")].find(x => x.document.readyState == "complete"), 8000);
+          const out = {};
+          try {
+            await until(() => mw.document.title.length > 0, 6000);
+            const md = await until(() => { const x = mw.document.getElementById("messageBrowser")?.contentDocument; return x?.documentElement.hasAttribute("mc-standalone") ? x : null; }, 8000);
+            const dw = md.defaultView, bar = md.getElementById("header-view-toolbar");
+            const el = id => md.getElementById(id);
+            const sichtbar = id => { const e = el(id); return e && !e.hidden && e.getBoundingClientRect().width > 0 ? e : null; };
+            const reply = ["hdrReplyToSenderButton", "hdrSmartReplyButton", "hdrForwardButton"].filter(sichtbar);
+            const arch = ["hdrArchiveButton", "hdrTrashButton", "hdrJunkButton"].filter(sichtbar);
+            out.reply = reply; out.arch = arch; out.dark = dw.matchMedia("(prefers-color-scheme: dark)").matches;
+            if (reply.length < 2 || !arch.length) return out;
+            const cs = (e, p) => dw.getComputedStyle(e, p);
+            const rects = () => [...bar.children].filter(e => e.getBoundingClientRect().width > 0).map(e => { const b = e.getBoundingClientRect(); return [e.id, b.left, b.top, b.width, b.height].join(":"); }).join("|");
+            const look = id => ({ sh: cs(el(id)).boxShadow, over: cs(el(id), "::before").boxShadow, clip: cs(el(id), "::before").clipPath, dot: cs(el(id), "::after").boxShadow });
+            const lock = async (id, on) => { const e = el(id); for (const x of [e, e.querySelector("toolbarbutton")].filter(Boolean)) for (const c of [":hover", ":active"])
+              on ? InspectorUtils.addPseudoClassLock(x, c) : InspectorUtils.removePseudoClassLock(x, c); await ruhig(250); };
+            const ids = [...reply, ...arch];
+            await ruhig(600);
+            out.layout0 = rects(); out.rest = Object.fromEntries(ids.map(i => [i, look(i)]));
+            await lock(reply[0], true);
+            out.press = Object.fromEntries(ids.map(i => [i, look(i)])); out.layout1 = rects();
+            await lock(reply[0], false); await ruhig(700);
+            out.after = Object.fromEntries(ids.map(i => [i, look(i)])); out.layout2 = rects();
+          } finally { mw.close(); }
+          await ruhig(300);
+          return out;""")
+        if not res.get("press"):
+            return False, f"Knöpfe fehlen {res}"
+        ring = lambda sh: bool(re.search(r"0px 0px 0px 1px(?! inset)", visible_shadow(sh)))
+        p, r0, a = res["press"], res["rest"], res["after"]
+        # die ganze Antworten-Kapsel: jedes Stück mit Schleier, jede Auflage mit dem Ring (Wachsen)
+        ok_all = all("999px inset" in visible_shadow(p[i]["sh"]) and ring(p[i]["over"]) for i in res["reply"])
+        # die andere Kapsel bleibt, wie sie war
+        ok_other = all(p[i]["sh"] == r0[i]["sh"] and p[i]["over"] == r0[i]["over"] for i in res["arch"])
+        # Ruhe: kein Schleier, kein Ring; danach wieder der Ruhewert
+        ok_rest = all("999px inset" not in visible_shadow(r0[i]["sh"]) and not ring(r0[i]["over"]) for i in res["reply"] + res["arch"])
+        ok_back = all("999px inset" not in visible_shadow(a[i]["sh"]) and not ring(a[i]["over"]) for i in res["reply"] + res["arch"])
+        # Kreis gedrückt ohne inneren Schatten, Lage unverändert, Wachsen nicht abgeschnitten (oben und unten 12 px frei)
+        ok_dot = all(p[i]["dot"] == "none" for i in res["reply"])
+        ok_pos = res["layout0"] == res["layout1"] == res["layout2"]
+        ok_clip = all(re.match(r"inset\(-12px ", p[i]["clip"] or "") for i in res["reply"])
+        ok = ok_all and ok_other and ok_rest and ok_back and ok_dot and ok_pos and ok_clip
+        return ok, f"ganz={ok_all} andere={ok_other} ruhe={ok_rest} zurück={ok_back} kreis={ok_dot} lage={ok_pos} clip={ok_clip} {res}"
+    check("Nachrichtenfenster: gedrückt wird die ganze Kapsel hell (Schleier je Stück, Rand mit 1 px Wachsen, nicht abgeschnitten), "
+          "andere Kapseln und Lage unverändert, Kreis ohne inneren Schatten, danach wieder der Ruhewert",
+          message_window_capsule_press, results)
 
     def message_window_light_line():
         # Fenster einer geöffneten Mail wie im Vorbild (Board Nwzeo, Soll des Designers 2.12.2026): am Mac kein

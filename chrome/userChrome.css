@@ -9474,6 +9474,122 @@ menuseparator[mc-tidy-hidden] {
   }
 }
 
+/* ---- T4dhE Teil B: Kapsel hell beim Drücken (eigenes Mailfenster und Verfassen) ---- */
+/* Eigenes Mailfenster: jedes Stück malt seine Fläche, Kante und Schatten zeichnet die Auflage ::before
+   (über die Nachbarn hinaus, an der Kante des Stücks abgeschnitten). Gedrückt wird die ganze Kapsel hell:
+   der Schleier liegt je Stück als innerer Schatten, Rand und Wachsen um 1 px an der Auflage; deren
+   clip-path lässt oben, unten und an Enden ohne Nachbarn 12 px frei, das Wachsen wird also nicht
+   abgeschnitten (an den Stößen bleibt es abgeschnitten, dort wächst nichts). Kreis blasser, an in
+   0,08 s, aus in 0,45 s; offenes Menü und Herausziehen blenden aus (kein :active mit :hover);
+   Leertaste wie Maus. Die Werte stehen im Block „Teil A“ oben. */
+:root[mc-standalone] #header-view-toolbar > :is(toolbarbutton, toolbaritem, button):not([hidden]) {
+  transition: box-shadow 0.45s cubic-bezier(.2, .6, .3, 1), --mt-press 0.45s cubic-bezier(.2, .6, .3, 1) !important;
+}
+
+:root[mc-standalone] #header-view-toolbar > :is(toolbarbutton, toolbaritem, button):not([hidden])::before {
+  box-shadow: var(--mt-cap-rest-rim) !important;
+  transition: box-shadow 0.45s cubic-bezier(.2, .6, .3, 1), --mt-press 0.45s cubic-bezier(.2, .6, .3, 1) !important;
+}
+
+/* Verlaufsanteil im Dunkeln (oben 7 % mehr Weiß, auslaufend) auf der Auflage, die die ganze Kapsel überdeckt */
+@media (prefers-color-scheme: dark) {
+  :root[mc-standalone] #header-view-toolbar > :is(toolbarbutton, toolbaritem, button):not([hidden])::before {
+    background: linear-gradient(rgba(255, 255, 255, calc(0.07 * var(--mt-press, 0))), rgba(255, 255, 255, calc(0.02 * var(--mt-press, 0))) 45%, rgba(255, 255, 255, 0)) !important;
+  }
+}
+
+/* Kreis gedrückt: blasser, ohne inneren Schatten (designer 22.12.2026, Antwort 7); gilt am Streifen,
+   solange ein Stück gedrückt ist (die Regeln der Stücke lesen die Werte von dort) */
+:root[mc-standalone] #header-view-toolbar:has(> :is(#hdrArchiveButton, #hdrForwardButton, #hdrJunkButton, #hdrReplyToSenderButton, #hdrSmartReplyButton, #hdrTrashButton, #mcHdrFlagMenuButton, #mcHdrMoveButton, #mcHdrPrintButton, #otherActionsButton, #starMessageButton, .webextension-action:not([hidden])):is(:hover, :focus-visible, :has(> :focus-visible)):active:not([disabled], [open], :has(> [open]))) {
+  --mt-cap-press: var(--mt-cap-down-dot);
+  --mt-cap-dot-press: var(--mt-cap-dot-down);
+  --mt-cap-dot-narrow-press: var(--mt-cap-dot-narrow-down);
+  --mt-btn-press-in: 0 0 0 0 transparent;
+}
+
+/* gedrückt: die ganze Kapsel, auch wenn nur ein Stück gedrückt ist; nicht bei offenem Menü */
+:root[mc-standalone] #header-view-toolbar:has(> :is(#hdrReplyToSenderButton, #hdrSmartReplyButton, #hdrForwardButton):is(:hover, :focus-visible, :has(> :focus-visible)):active:not([disabled], [open], :has(> [open]))) > :is(#hdrReplyToSenderButton, #hdrSmartReplyButton, #hdrForwardButton),
+:root[mc-standalone] #header-view-toolbar:has(> :is(#hdrArchiveButton, #hdrTrashButton, #hdrJunkButton):is(:hover, :focus-visible, :has(> :focus-visible)):active:not([disabled], [open], :has(> [open]))) > :is(#hdrArchiveButton, #hdrTrashButton, #hdrJunkButton),
+:root[mc-standalone] #header-view-toolbar:not(:has(> #mcHdrPrintButton)):has(> :is(#otherActionsButton, #starMessageButton):is(:hover, :focus-visible, :has(> :focus-visible)):active:not([disabled], [open], :has(> [open]))) > :is(#otherActionsButton, #starMessageButton),
+:root[mc-standalone] #header-view-toolbar:has(> #mcHdrPrintButton):has(> :is(#starMessageButton, #mcHdrFlagMenuButton):is(:hover, :focus-visible, :has(> :focus-visible)):active:not([disabled], [open], :has(> [open]))) > :is(#starMessageButton, #mcHdrFlagMenuButton),
+:root[mc-standalone] #header-view-toolbar:has(> #mcHdrPrintButton):has(> :is(#otherActionsButton):is(:hover, :focus-visible, :has(> :focus-visible)):active:not([disabled], [open], :has(> [open]))) > :is(#otherActionsButton),
+:root[mc-standalone] #header-view-toolbar:has(> :is(#mcHdrPrintButton):is(:hover, :focus-visible, :has(> :focus-visible)):active:not([disabled], [open], :has(> [open]))) > :is(#mcHdrPrintButton),
+:root[mc-standalone] #header-view-toolbar:has(> :is(#mcHdrMoveButton):is(:hover, :focus-visible, :has(> :focus-visible)):active:not([disabled], [open], :has(> [open]))) > :is(#mcHdrMoveButton),
+:root[mc-standalone] #header-view-toolbar:has(> :is(.webextension-action:not([hidden])):is(:hover, :focus-visible, :has(> :focus-visible)):active:not([disabled], [open], :has(> [open]))) > :is(.webextension-action:not([hidden])) {
+  --mt-press: 1;
+  box-shadow: var(--mt-cap-veil-down) !important;
+  transition-duration: 0.08s !important;
+}
+
+:root[mc-standalone] #header-view-toolbar:has(> :is(#hdrReplyToSenderButton, #hdrSmartReplyButton, #hdrForwardButton):is(:hover, :focus-visible, :has(> :focus-visible)):active:not([disabled], [open], :has(> [open]))) > :is(#hdrReplyToSenderButton, #hdrSmartReplyButton, #hdrForwardButton)::before,
+:root[mc-standalone] #header-view-toolbar:has(> :is(#hdrArchiveButton, #hdrTrashButton, #hdrJunkButton):is(:hover, :focus-visible, :has(> :focus-visible)):active:not([disabled], [open], :has(> [open]))) > :is(#hdrArchiveButton, #hdrTrashButton, #hdrJunkButton)::before,
+:root[mc-standalone] #header-view-toolbar:not(:has(> #mcHdrPrintButton)):has(> :is(#otherActionsButton, #starMessageButton):is(:hover, :focus-visible, :has(> :focus-visible)):active:not([disabled], [open], :has(> [open]))) > :is(#otherActionsButton, #starMessageButton)::before,
+:root[mc-standalone] #header-view-toolbar:has(> #mcHdrPrintButton):has(> :is(#starMessageButton, #mcHdrFlagMenuButton):is(:hover, :focus-visible, :has(> :focus-visible)):active:not([disabled], [open], :has(> [open]))) > :is(#starMessageButton, #mcHdrFlagMenuButton)::before,
+:root[mc-standalone] #header-view-toolbar:has(> #mcHdrPrintButton):has(> :is(#otherActionsButton):is(:hover, :focus-visible, :has(> :focus-visible)):active:not([disabled], [open], :has(> [open]))) > :is(#otherActionsButton)::before,
+:root[mc-standalone] #header-view-toolbar:has(> :is(#mcHdrPrintButton):is(:hover, :focus-visible, :has(> :focus-visible)):active:not([disabled], [open], :has(> [open]))) > :is(#mcHdrPrintButton)::before,
+:root[mc-standalone] #header-view-toolbar:has(> :is(#mcHdrMoveButton):is(:hover, :focus-visible, :has(> :focus-visible)):active:not([disabled], [open], :has(> [open]))) > :is(#mcHdrMoveButton)::before,
+:root[mc-standalone] #header-view-toolbar:has(> :is(.webextension-action:not([hidden])):is(:hover, :focus-visible, :has(> :focus-visible)):active:not([disabled], [open], :has(> [open]))) > :is(.webextension-action:not([hidden]))::before {
+  --mt-press: 1;
+  box-shadow: var(--mt-cap-down-rim) !important;
+  transition-duration: 0.08s !important;
+}
+
+/* Kreis auf ::after auch mit der Leertaste ohne Maus darüber sichtbar, ohne Hebung */
+:root[mc-standalone] #header-view-toolbar:has(> :is(#hdrReplyToSenderButton, #hdrSmartReplyButton, #hdrForwardButton):is(:hover, :focus-visible, :has(> :focus-visible)):active:not([disabled], [open], :has(> [open]))) > :is(#hdrReplyToSenderButton, #hdrSmartReplyButton, #hdrForwardButton)::after,
+:root[mc-standalone] #header-view-toolbar:has(> :is(#hdrArchiveButton, #hdrTrashButton, #hdrJunkButton):is(:hover, :focus-visible, :has(> :focus-visible)):active:not([disabled], [open], :has(> [open]))) > :is(#hdrArchiveButton, #hdrTrashButton, #hdrJunkButton)::after,
+:root[mc-standalone] #header-view-toolbar:not(:has(> #mcHdrPrintButton)):has(> :is(#otherActionsButton, #starMessageButton):is(:hover, :focus-visible, :has(> :focus-visible)):active:not([disabled], [open], :has(> [open]))) > :is(#otherActionsButton, #starMessageButton)::after,
+:root[mc-standalone] #header-view-toolbar:has(> #mcHdrPrintButton):has(> :is(#starMessageButton, #mcHdrFlagMenuButton):is(:hover, :focus-visible, :has(> :focus-visible)):active:not([disabled], [open], :has(> [open]))) > :is(#starMessageButton, #mcHdrFlagMenuButton)::after,
+:root[mc-standalone] #header-view-toolbar:has(> #mcHdrPrintButton):has(> :is(#otherActionsButton):is(:hover, :focus-visible, :has(> :focus-visible)):active:not([disabled], [open], :has(> [open]))) > :is(#otherActionsButton)::after,
+:root[mc-standalone] #header-view-toolbar:has(> :is(#mcHdrPrintButton):is(:hover, :focus-visible, :has(> :focus-visible)):active:not([disabled], [open], :has(> [open]))) > :is(#mcHdrPrintButton)::after,
+:root[mc-standalone] #header-view-toolbar:has(> :is(#mcHdrMoveButton):is(:hover, :focus-visible, :has(> :focus-visible)):active:not([disabled], [open], :has(> [open]))) > :is(#mcHdrMoveButton)::after,
+:root[mc-standalone] #header-view-toolbar:has(> :is(.webextension-action:not([hidden])):is(:hover, :focus-visible, :has(> :focus-visible)):active:not([disabled], [open], :has(> [open]))) > :is(.webextension-action:not([hidden]))::after {
+  opacity: 1 !important;
+  box-shadow: none !important;
+  translate: none !important;
+}
+
+/* Symbole der gedrückten Kapsel im Dunkeln reines Weiß; gesperrte bleiben, der gefüllte Stern bleibt
+   orange (er setzt background-color, nicht color) */
+@media (prefers-color-scheme: dark) {
+  :root[mc-standalone] #header-view-toolbar:has(> :is(#hdrReplyToSenderButton, #hdrSmartReplyButton, #hdrForwardButton):is(:hover, :focus-visible, :has(> :focus-visible)):active:not([disabled], [open], :has(> [open]))) > :is(#hdrReplyToSenderButton, #hdrSmartReplyButton, #hdrForwardButton):not([disabled]),
+  :root[mc-standalone] #header-view-toolbar:has(> :is(#hdrReplyToSenderButton, #hdrSmartReplyButton, #hdrForwardButton):is(:hover, :focus-visible, :has(> :focus-visible)):active:not([disabled], [open], :has(> [open]))) > :is(#hdrReplyToSenderButton, #hdrSmartReplyButton, #hdrForwardButton) > :is(toolbarbutton, button):not([disabled]),
+  :root[mc-standalone] #header-view-toolbar:has(> :is(#hdrArchiveButton, #hdrTrashButton, #hdrJunkButton):is(:hover, :focus-visible, :has(> :focus-visible)):active:not([disabled], [open], :has(> [open]))) > :is(#hdrArchiveButton, #hdrTrashButton, #hdrJunkButton):not([disabled]),
+  :root[mc-standalone] #header-view-toolbar:has(> :is(#hdrArchiveButton, #hdrTrashButton, #hdrJunkButton):is(:hover, :focus-visible, :has(> :focus-visible)):active:not([disabled], [open], :has(> [open]))) > :is(#hdrArchiveButton, #hdrTrashButton, #hdrJunkButton) > :is(toolbarbutton, button):not([disabled]),
+  :root[mc-standalone] #header-view-toolbar:not(:has(> #mcHdrPrintButton)):has(> :is(#otherActionsButton, #starMessageButton):is(:hover, :focus-visible, :has(> :focus-visible)):active:not([disabled], [open], :has(> [open]))) > :is(#otherActionsButton, #starMessageButton):not([disabled]),
+  :root[mc-standalone] #header-view-toolbar:not(:has(> #mcHdrPrintButton)):has(> :is(#otherActionsButton, #starMessageButton):is(:hover, :focus-visible, :has(> :focus-visible)):active:not([disabled], [open], :has(> [open]))) > :is(#otherActionsButton, #starMessageButton) > :is(toolbarbutton, button):not([disabled]),
+  :root[mc-standalone] #header-view-toolbar:has(> #mcHdrPrintButton):has(> :is(#starMessageButton, #mcHdrFlagMenuButton):is(:hover, :focus-visible, :has(> :focus-visible)):active:not([disabled], [open], :has(> [open]))) > :is(#starMessageButton, #mcHdrFlagMenuButton):not([disabled]),
+  :root[mc-standalone] #header-view-toolbar:has(> #mcHdrPrintButton):has(> :is(#starMessageButton, #mcHdrFlagMenuButton):is(:hover, :focus-visible, :has(> :focus-visible)):active:not([disabled], [open], :has(> [open]))) > :is(#starMessageButton, #mcHdrFlagMenuButton) > :is(toolbarbutton, button):not([disabled]),
+  :root[mc-standalone] #header-view-toolbar:has(> #mcHdrPrintButton):has(> :is(#otherActionsButton):is(:hover, :focus-visible, :has(> :focus-visible)):active:not([disabled], [open], :has(> [open]))) > :is(#otherActionsButton):not([disabled]),
+  :root[mc-standalone] #header-view-toolbar:has(> #mcHdrPrintButton):has(> :is(#otherActionsButton):is(:hover, :focus-visible, :has(> :focus-visible)):active:not([disabled], [open], :has(> [open]))) > :is(#otherActionsButton) > :is(toolbarbutton, button):not([disabled]),
+  :root[mc-standalone] #header-view-toolbar:has(> :is(#mcHdrPrintButton):is(:hover, :focus-visible, :has(> :focus-visible)):active:not([disabled], [open], :has(> [open]))) > :is(#mcHdrPrintButton):not([disabled]),
+  :root[mc-standalone] #header-view-toolbar:has(> :is(#mcHdrPrintButton):is(:hover, :focus-visible, :has(> :focus-visible)):active:not([disabled], [open], :has(> [open]))) > :is(#mcHdrPrintButton) > :is(toolbarbutton, button):not([disabled]),
+  :root[mc-standalone] #header-view-toolbar:has(> :is(#mcHdrMoveButton):is(:hover, :focus-visible, :has(> :focus-visible)):active:not([disabled], [open], :has(> [open]))) > :is(#mcHdrMoveButton):not([disabled]),
+  :root[mc-standalone] #header-view-toolbar:has(> :is(#mcHdrMoveButton):is(:hover, :focus-visible, :has(> :focus-visible)):active:not([disabled], [open], :has(> [open]))) > :is(#mcHdrMoveButton) > :is(toolbarbutton, button):not([disabled]),
+  :root[mc-standalone] #header-view-toolbar:has(> :is(.webextension-action:not([hidden])):is(:hover, :focus-visible, :has(> :focus-visible)):active:not([disabled], [open], :has(> [open]))) > :is(.webextension-action:not([hidden])):not([disabled]),
+  :root[mc-standalone] #header-view-toolbar:has(> :is(.webextension-action:not([hidden])):is(:hover, :focus-visible, :has(> :focus-visible)):active:not([disabled], [open], :has(> [open]))) > :is(.webextension-action:not([hidden])) > :is(toolbarbutton, button):not([disabled]) {
+    color: #FFF !important;
+  }
+}
+
+/* „Bewegung reduzieren“: kein Übergang und kein Wachsen, der Rand liegt an der alten Kante */
+@media (prefers-reduced-motion: reduce) {
+  :root[mc-standalone] #header-view-toolbar > :is(toolbarbutton, toolbaritem, button):not([hidden]),
+  :root[mc-standalone] #header-view-toolbar > :is(toolbarbutton, toolbaritem, button):not([hidden])::before {
+    transition: none !important;
+  }
+
+  :root[mc-standalone] #header-view-toolbar:has(> :is(#hdrReplyToSenderButton, #hdrSmartReplyButton, #hdrForwardButton):is(:hover, :focus-visible, :has(> :focus-visible)):active:not([disabled], [open], :has(> [open]))) > :is(#hdrReplyToSenderButton, #hdrSmartReplyButton, #hdrForwardButton)::before,
+  :root[mc-standalone] #header-view-toolbar:has(> :is(#hdrArchiveButton, #hdrTrashButton, #hdrJunkButton):is(:hover, :focus-visible, :has(> :focus-visible)):active:not([disabled], [open], :has(> [open]))) > :is(#hdrArchiveButton, #hdrTrashButton, #hdrJunkButton)::before,
+  :root[mc-standalone] #header-view-toolbar:not(:has(> #mcHdrPrintButton)):has(> :is(#otherActionsButton, #starMessageButton):is(:hover, :focus-visible, :has(> :focus-visible)):active:not([disabled], [open], :has(> [open]))) > :is(#otherActionsButton, #starMessageButton)::before,
+  :root[mc-standalone] #header-view-toolbar:has(> #mcHdrPrintButton):has(> :is(#starMessageButton, #mcHdrFlagMenuButton):is(:hover, :focus-visible, :has(> :focus-visible)):active:not([disabled], [open], :has(> [open]))) > :is(#starMessageButton, #mcHdrFlagMenuButton)::before,
+  :root[mc-standalone] #header-view-toolbar:has(> #mcHdrPrintButton):has(> :is(#otherActionsButton):is(:hover, :focus-visible, :has(> :focus-visible)):active:not([disabled], [open], :has(> [open]))) > :is(#otherActionsButton)::before,
+  :root[mc-standalone] #header-view-toolbar:has(> :is(#mcHdrPrintButton):is(:hover, :focus-visible, :has(> :focus-visible)):active:not([disabled], [open], :has(> [open]))) > :is(#mcHdrPrintButton)::before,
+  :root[mc-standalone] #header-view-toolbar:has(> :is(#mcHdrMoveButton):is(:hover, :focus-visible, :has(> :focus-visible)):active:not([disabled], [open], :has(> [open]))) > :is(#mcHdrMoveButton)::before,
+  :root[mc-standalone] #header-view-toolbar:has(> :is(.webextension-action:not([hidden])):is(:hover, :focus-visible, :has(> :focus-visible)):active:not([disabled], [open], :has(> [open]))) > :is(.webextension-action:not([hidden]))::before {
+    box-shadow: var(--mt-cap-down-rim-flat) !important;
+  }
+}
+
 /* ==== Bereiche: Kalender, Aufgaben, Adressbuch, Chat, Einstellungen ==== */
 
 /* Toolbar-Zeile über der Seitenleiste im Seitenleisten-Grau wie in Apples
@@ -17013,6 +17129,60 @@ addon-card .addon-inline-options {
 #composeToolbar2 > toolbarbutton:not(#button-send, #mcSendLater)[disabled] {
   background: var(--mt-control) !important;
   box-shadow: none !important;
+}
+
+/* T4dhE Teil B, Verfassen: gedrückt wird die ganze Kapsel hell (Schleier als innerer Schatten, Rand
+   und Wachsen um 1 px als äußere; Werte --mt-cap-rest/--mt-cap-down aus dem Block „Teil A“ in
+   userChrome.css), der Kreis wird blasser; an in 0,08 s, aus in 0,45 s, nur solange Zeiger oder Fokus
+   in der Leiste sind (Gesperrt ↔ bereit springt wie bisher); offenes Menü und Herausziehen blenden
+   aus, Leertaste wie Maus. Senden und „Send Later“ bleiben (Hauptknöpfe, werden dunkler) */
+#composeToolbar2:is(:hover, :focus-within) > toolbarbutton:not(#button-send, #mcSendLater):not([disabled]) {
+  box-shadow: var(--mt-cap-rest) !important;
+  transition: box-shadow 0.45s cubic-bezier(.2, .6, .3, 1), --mt-press 0.45s cubic-bezier(.2, .6, .3, 1) !important;
+}
+
+#composeToolbar2 > toolbarbutton:not(#button-send, #mcSendLater):not([disabled], [open], :has([open])):is(:hover, :focus-visible):active {
+  --mt-press: 1;
+  box-shadow: var(--mt-cap-down) !important;
+  transition-duration: 0.08s !important;
+}
+
+@media (prefers-color-scheme: dark) {
+  /* (Verlaufsanteil nur solange gedrückt: in Ruhe bleibt die Fläche bei zwei Verläufen) */
+  #composeToolbar2 > toolbarbutton:not(#button-send, #mcSendLater):not([disabled], [open], :has([open])):is(:hover, :focus-visible):active {
+    background: linear-gradient(rgba(255, 255, 255, calc(0.07 * var(--mt-press, 0))), rgba(255, 255, 255, calc(0.02 * var(--mt-press, 0))) 45%, rgba(255, 255, 255, 0)), var(--mt-cap-face) !important;
+  }
+
+  /* Symbole reines Weiß; gesperrte bleiben (die Regel schließt sie aus) */
+  #composeToolbar2 > toolbarbutton:not(#button-send, #mcSendLater):not([disabled], [open], :has([open])):is(:hover, :focus-visible):active,
+  #composeToolbar2 > toolbarbutton:not(#button-send, #mcSendLater):not([disabled], [open], :has([open])):is(:hover, :focus-visible):active > :is(.toolbarbutton-menubutton-button, .toolbarbutton-menubutton-dropmarker) {
+    color: #FFF !important;
+  }
+}
+
+/* Kreis gedrückt: blasser, ohne inneren Schatten (auch auf den Hälften geteilter Knöpfe) */
+#composeToolbar2 > toolbarbutton:not(#button-send, #mcSendLater):not([disabled], [open], :has([open])):is(:hover, :focus-visible):active::after,
+#composeToolbar2 > toolbarbutton:not(#button-send, #mcSendLater):not([disabled], [open], :has([open])):is(:hover, :focus-visible):active > :is(.toolbarbutton-menubutton-button, .toolbarbutton-menubutton-dropmarker)::after {
+  background-color: var(--mt-cap-down-dot) !important;
+  box-shadow: none !important;
+  translate: none !important;
+}
+
+#composeToolbar2 > toolbarbutton:not(#button-send, #mcSendLater):not([disabled], [open], :has([open])):is(:hover, :focus-visible):active:focus-visible::after,
+#composeToolbar2 > toolbarbutton:not(#button-send, #mcSendLater):not([disabled], [open], :has([open])):is(:hover, :focus-visible):active:focus-visible > :is(.toolbarbutton-menubutton-button, .toolbarbutton-menubutton-dropmarker)::after {
+  opacity: 1 !important;
+}
+
+/* „Bewegung reduzieren“: kein Übergang, kein Wachsen (Rand an der alten Kante) */
+@media (prefers-reduced-motion: reduce) {
+  #composeToolbar2:is(:hover, :focus-within) > toolbarbutton:not(#button-send, #mcSendLater):not([disabled]),
+  #composeToolbar2 > toolbarbutton:not(#button-send, #mcSendLater):not([disabled], [open], :has([open])):is(:hover, :focus-visible):active {
+    transition: none !important;
+  }
+
+  #composeToolbar2 > toolbarbutton:not(#button-send, #mcSendLater):not([disabled], [open], :has([open])):is(:hover, :focus-visible):active {
+    box-shadow: var(--mt-cap-down-flat) !important;
+  }
 }
 
 :root[mc-format-hidden] #FormatToolbar {

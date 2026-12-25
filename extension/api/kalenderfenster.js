@@ -64,6 +64,18 @@ function wallDate(dt) {
   return new Date(dt.year, dt.month, dt.day, dt.hour || 0, dt.minute || 0, dt.second || 0);
 }
 
+// Vor welchem Eintrag einer Tagesliste der vorläufige Termin steht: vor dem ersten mit Uhrzeit,
+// der nicht als Leiste in einer Spur liegt (mehrtägige stehen oben, auch mit Uhrzeit)
+function ghostBefore(items) {
+  return [...(items || [])].find(x => {
+    if (x.hasAttribute?.("data-mc-lane")) {
+      return false;
+    }
+    const occ = x.firstElementChild?.occurrence;
+    return occ && !(occ.startDate || occ.entryDate)?.isDate;
+  }) || null;
+}
+
 // Neuer Termin bzw. neue Aufgabe vom Kalender abgelehnt (z. B. Schreibrecht auf
 // dem Server entzogen; Thunderbird sagt bei Kalendern mit Zwischenspeicher
 // nichts): Hinweis unten im Hauptfenster. edit (wenn die Eingabe nicht schon
@@ -1301,13 +1313,7 @@ class EnhancerKalender {
         // vorläufiger Termin ganztägig: hinter die schon vorhandenen Ganztagstermine des Tags (dorthin, wo Thunderbird
         // den echten Termin einsortiert), nicht an den Anfang der Liste – sonst stand er zuerst an der Stelle des
         // Ganztagstermins, der echte Termin danach darunter, und die Spitze des Dialogs zeigte auf die alte Stelle (Board Qe0ls)
-        const afterAllDay = list => {
-          const firstTimed = [...(list?.children || [])].find(x => {
-            const occ = x.firstElementChild?.occurrence;
-            return occ && !(occ.startDate || occ.entryDate)?.isDate;
-          });
-          list?.insertBefore(li, firstTimed || null);
-        };
+        const afterAllDay = list => list?.insertBefore(li, ghostBefore(list.children));
         if (ghostCell.localName == "calendar-month-day-box") {
           li.classList.add("calendar-month-day-box-list-item");
           afterAllDay(ghostCell.dayList);
@@ -1345,18 +1351,20 @@ class EnhancerKalender {
       // sehr breite Zelle (Tagesansicht: eine Spalte fast so breit wie das
       // Fenster): neben der Klickstelle statt neben der ganzen Spalte, sonst
       // landete das Fenster weit weg am Fensterrand
-      let cell = preset.at.rect.width > 2 * PANEL_W ? { ...preset.at.rect, left: preset.at.x, width: 0 } : preset.at.rect;
+      const clickCell = preset.at.rect.width > 2 * PANEL_W ? { ...preset.at.rect, left: preset.at.x, width: 0 } : preset.at.rect;
       // mit vorläufigem Termin: daneben, senkrecht auf seiner Mitte
       const ghost = panel.__mcGhost;
       const TIP = 9;
-      const gr = ghost?.getBoundingClientRect();
       const gw = ghost?.ownerDocument.defaultView;
-      const toRightOfCell = cell.left + cell.width / 2 < w.mozInnerScreenX + w.innerWidth / 2;
-      if (gr?.width && gw) {
-        cell = { left: gw.mozInnerScreenX + gr.left, top: gw.mozInnerScreenY + gr.top, width: gr.width, height: gr.height };
-      }
+      const ghostRect = () => {
+        const gr = ghost?.isConnected ? ghost.getBoundingClientRect() : null;
+        return gr?.width && gw ? { left: gw.mozInnerScreenX + gr.left, top: gw.mozInnerScreenY + gr.top, width: gr.width, height: gr.height } : null;
+      };
+      const toRightOfCell = clickCell.left + clickCell.width / 2 < w.mozInnerScreenX + w.innerWidth / 2;
       const fit = (v, size, lo, hi) => (hi - lo >= size ? Math.max(lo, Math.min(v, hi - size)) : lo);
       const place = height => {
+        // (die Spurenlogik kann den vorläufigen Termin nach dem ersten Messen verschieben: jedes Mal neu lesen)
+        const cell = ghostRect() || clickCell;
         const winL = w.mozInnerScreenX;
         const winT = w.mozInnerScreenY;
         const scrL = bounds.left;

@@ -6699,6 +6699,10 @@ def reading_checks(m, results):
           const tree = a3.document.getElementById("folderTree");
           const row = () => tree.querySelector('li[data-mode="smart"] li[data-mc-starred]');
           const shown = () => !!row() && vis(row());
+          // Favoriten schaltet halo.spaces erst mit einem Posteingang ein (mit --only und in der Wiederholung gibt es hier
+          // noch keinen; ohne Favoriten stünde „Starred“ im eigenen Abschnitt), wie in der Prüfung zu „Send Later“
+          const modi = a3.folderPane.activeModes; if (!modi.includes("smart")) { a3.folderPane.activeModes = ["smart", ...modi]; await ruhig(500); }
+          try {
           for (const h of [...f.messages]) if (h.isFlagged) f.markMessagesFlagged([h], false);
           await ruhig(1500);
           const out = { before: shown() };
@@ -6717,7 +6721,10 @@ def reading_checks(m, results):
           // im Bereich „Alle Ordner“ taucht der Suchordner nie auf
           out.hiddenInAll = [...tree.querySelectorAll('li[data-mode="all"] li')].filter(li => /halo\.spaces starred/.test(li.uri || "") && vis(li)).length;
           a3.displayFolder(f.URI); await ruhig(800);
-          return out;""")
+          return out;
+          } finally {
+            if (!modi.includes("smart")) { a3.folderPane.activeModes = modi; await ruhig(300); }
+          }""")
         fl, v = res.get("flagged") or {}, res.get("view") or {}
         ok = (res.get("before") is False and fl.get("shown") and fl.get("name") in ("Starred", "Markiert")
               and v.get("rows") == 1 and v.get("subject") == "Halo Kontakt" and res.get("after") is False and res.get("hiddenInAll") == 0)

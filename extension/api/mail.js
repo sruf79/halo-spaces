@@ -1812,11 +1812,25 @@ const Remind = {
     }
     return get();
   },
+  // Mails, deren Verschieben das Zeitlimit überschritten hat und noch keinen Rückruf hatte:
+  // „Message-ID\nQuellordner“ → Zeitpunkt. Zehn Minuten lang stellt halo für sie keinen weiteren Auftrag
+  // (der Kopierdienst reiht Aufträge in denselben Zielordner hintereinander; alle liefen los, sobald der erste endet).
+  // Der späte Rückruf gibt die Mail sofort frei; ganz ohne Rückruf gibt es nach zehn Minuten einen neuen Versuch
+  hung: new Map(),
+  waiting(id, srcURI, now = Date.now()) {
+    const at = this.hung.get(`${id}\n${srcURI}`);
+    return at !== undefined && now - at < 10 * 60 * 1000;
+  },
   // true: verschoben, false: vom Dienst abgelehnt oder Wurf, null: kein Rückruf innerhalb des Zeitlimits
   move(src, hdrs, dest, limit = 60 * 1000) {
     return new Promise(resolve => {
       let over = false;
+      let keys = [];
       const end = ok => {
+        // (jeder Rückruf, auch der späte nach dem Zeitlimit, gibt die Mails wieder frei)
+        if (ok !== null) {
+          keys.forEach(k => this.hung.delete(k));
+        }
         if (!over) {
           over = true;
           clearTimeout(timer);
@@ -1826,9 +1840,12 @@ const Remind = {
       // ohne Rückruf des Kopierdiensts gilt das Verschieben als nicht entschieden (sonst bliebe busy für immer gesetzt)
       const timer = setTimeout(() => {
         log("remind move timeout", dest?.URI);
+        keys.forEach(k => this.hung.set(k, Date.now()));
         end(null);
       }, limit);
       try {
+        // (Message-IDs vorher lesen: nach dem Verschieben sind die Köpfe ungültig)
+        keys = hdrs.map(h => `${h.messageId}\n${src.URI}`);
         MailServices.copy.copyMessages(src, hdrs, dest, true, {
           QueryInterface: ChromeUtils.generateQI(["nsIMsgCopyServiceListener"]),
           onStartCopy() {},
@@ -1876,6 +1893,10 @@ const Remind = {
         continue;
       }
       list.push({ id: hdr.messageId, at: when.getTime(), back: hdr.folder.URI, folder: dest.URI, subject: hdr.mime2DecodedSubject || "" });
+      // voriges Wegschieben dieser Mail noch ohne Rückruf: nur die neue Zeit merken, kein zweiter Auftrag
+      if (this.waiting(hdr.messageId, hdr.folder.URI)) {
+        continue;
+      }
       const key = hdr.folder.URI + " " + dest.URI;
       if (!bySrc.has(key)) {
         bySrc.set(key, { src: hdr.folder, dest, hdrs: [] });
@@ -1889,10 +1910,31 @@ const Remind = {
       // nur bei echter Ablehnung streichen: bei null (Zeitlimit) kann das Verschieben noch gelingen,
       // dann läge die Mail ohne Eintrag in „Erinnern“
       if ((await this.move(src, group, dest)) === false) {
+        // abgelehnt heißt nicht „nichts verschoben“ (Lokale Ordner: schon kopierte Mails bleiben im Ziel). Gestrichen
+        // und gemeldet wird nur, was nicht in „Erinnern“ liegt. Gab es vorher schon einen Eintrag derselben
+        // Message-ID in diesem Ordner (erste Kopie liegt dort), gilt die neue Kopie als nicht verschoben
+        const hadOld = id => before.some(e => this.same(e, id, dest.URI));
+        // nur lokale Ordner: dort bleiben schon kopierte Mails im Ziel. Bei IMAP ist nach einer Ablehnung nichts
+        // verschoben; eine dort schon liegende Mail gleicher Message-ID darf die Meldung nicht verschlucken
+        const local = ["none", "pop3"].includes(dest.server?.type);
+        const there = id => {
+          if (!local) {
+            return false;
+          }
+          try {
+            return !!dest.msgDatabase.getMsgHdrForMessageID(id);
+          } catch {
+            return false; // gewollt: Übersicht nicht lesbar, dann gilt „nicht da“
+          }
+        };
+        const gone = mails.filter(m => hadOld(m.id) || !there(m.id));
+        const ids = new Set(gone.map(m => m.id));
         // Liste frisch lesen, wie in check
-        const ids = new Set(mails.map(m => m.id));
-        this.save(this.list().filter(e => !(ids.has(e.id) && e.folder == dest.URI && e.at == when.getTime())));
-        failed.push(...mails);
+        const fresh = this.list().filter(e => !(ids.has(e.id) && e.folder == dest.URI && e.at == when.getTime()));
+        // der ältere Eintrag derselben Mail kommt zurück (sonst läge die erste Kopie ohne Eintrag in „Erinnern“)
+        const old = before.filter(e => ids.has(e.id) && e.folder == dest.URI && !fresh.some(f => this.same(f, e.id, e.folder)));
+        this.save(fresh.concat(old));
+        failed.push(...gone);
       }
     }
     for (const m of failed) {
@@ -2015,6 +2057,11 @@ const Remind = {
               this.notify(e);
               told.add(key(e));
             }
+            failed();
+            continue;
+          }
+          // voriges Zurücklegen dieser Mail noch ohne Rückruf: keinen zweiten Auftrag dahinterstellen
+          if (this.waiting(hdr.messageId, folder.URI, now)) {
             failed();
             continue;
           }

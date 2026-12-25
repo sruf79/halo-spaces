@@ -482,3 +482,108 @@ test("Erinnern: gelungenes Zurücklegen meldet nichts", async () => {
   assert.equal(JSON.parse(t.prefs.get(PREF)).length, 1);
   assert.deepEqual(t.mitteilungen, []);
 });
+
+// R2 bis R4 (Kette 1): kein zweiter Auftrag hinter einem hängenden, Ablehnung streicht nichts Fremdes
+test("Erinnern: Zeitlimit ohne Rückruf sperrt die Mail, der späte Rückruf gibt sie frei", async () => {
+  const { Remind, context } = lade();
+  let listener;
+  context.MailServices = { copy: { copyMessages: (...a) => { listener = a[4]; } } };
+  context.Components = { isSuccessCode: s => s == 0 };
+  context.setTimeout = setTimeout;
+  context.clearTimeout = clearTimeout;
+  const quelle = { URI: "imap://x/INBOX" };
+  assert.equal(await Remind.move(quelle, [{ messageId: "a@x" }], { URI: "x" }, 20), null);
+  assert.equal(Remind.waiting("a@x", quelle.URI), true);
+  assert.equal(Remind.waiting("a@x", quelle.URI, Date.now() + 11 * 60 * 1000), false);
+  listener.onStopCopy(0);
+  assert.equal(Remind.waiting("a@x", quelle.URI), false);
+});
+
+function faellig(Remind, prefs, context) {
+  const remind = ordner("Remind Me", [{ messageId: "a@x" }]), inbox = ordner("INBOX");
+  const ordnerFür = { [remind.URI]: remind, [inbox.URI]: inbox };
+  context.MailServices = { folderLookup: { getFolderForURL: uri => ordnerFür[uri] } };
+  context.setTimeout = (fn, ms) => setTimeout(fn, Math.min(ms, 10));
+  prefs.set(PREF, JSON.stringify([{ id: "a@x", at: Date.now() - 1000, back: inbox.URI, folder: remind.URI, subject: "A" }]));
+  Remind.notify = () => {};
+  return { remind, inbox };
+}
+
+test("Erinnern: fälliger Eintrag, Zurücklegen hängt noch: kein zweiter Auftrag, Eintrag bleibt", async () => {
+  const { Remind, prefs, context } = lade();
+  const { remind } = faellig(Remind, prefs, context);
+  Remind.hung.set("a@x\n" + remind.URI, Date.now());
+  let aufrufe = 0;
+  Remind.move = async () => { aufrufe++; return true; };
+  await Remind.check();
+  assert.equal(aufrufe, 0);
+  const list = JSON.parse(prefs.get(PREF));
+  assert.equal(list.length, 1);
+  assert.ok(list[0].tried);
+});
+
+test("Erinnern: fälliger Eintrag, Sperre älter als zehn Minuten: genau ein neuer Auftrag", async () => {
+  const { Remind, prefs, context } = lade();
+  const { remind } = faellig(Remind, prefs, context);
+  Remind.hung.set("a@x\n" + remind.URI, Date.now() - 11 * 60 * 1000);
+  let aufrufe = 0;
+  Remind.move = async () => { aufrufe++; return true; };
+  await Remind.check();
+  assert.equal(aufrufe, 1);
+});
+
+test("Erinnern: erneutes Erinnern einer Mail mit hängendem Auftrag stellt keinen zweiten, die Zeit wird neu", async () => {
+  const { Remind, prefs } = lade();
+  const A = konto("A");
+  const hdr = { messageId: "a@x", folder: A.inbox, mime2DecodedSubject: "S" };
+  Remind.folderFor = async () => A.remind;
+  Remind.hung.set("a@x\n" + A.inbox.URI, Date.now());
+  let aufrufe = 0;
+  Remind.move = async () => { aufrufe++; return true; };
+  await Remind.remind([hdr], new Date(7000));
+  assert.equal(aufrufe, 0);
+  const list = JSON.parse(prefs.get(PREF));
+  assert.equal(list.length, 1);
+  assert.equal(list[0].at, 7000);
+});
+
+test("Erinnern: R3, Ablehnung bei zweiter Kopie derselben Message-ID: der ältere Eintrag kommt zurück, eine Meldung", async () => {
+  const t = zuruecklegen(({ A }) => A.remind, () => false);
+  const alt = { id: "a@x", at: 1000, back: "imap://x/X", folder: t.A.remind.URI, subject: "Eins" };
+  t.prefs.set(PREF, JSON.stringify([alt]));
+  await t.Remind.remind([t.hdrs[0]], new Date(5000));
+  assert.deepEqual(JSON.parse(t.prefs.get(PREF)), [alt]);
+  assert.deepEqual(t.mitteilungen, [["Eins", "Reminder Not Set"]]);
+});
+
+function gruppe(lokal) {
+  const { Remind, prefs } = lade();
+  const inbox = ordner("INBOX", [{ messageId: "a@x" }, { messageId: "b@x" }]);
+  const remind = ordner("Remind Me", [{ messageId: "a@x" }]); // nur die erste Mail wurde noch kopiert
+  if (lokal) {
+    remind.server = { type: "none" };
+  }
+  const hdrs = [
+    { messageId: "a@x", folder: inbox, mime2DecodedSubject: "Eins" },
+    { messageId: "b@x", folder: inbox, mime2DecodedSubject: "Zwei" },
+  ];
+  Remind.folderFor = async () => remind;
+  const mitteilungen = [];
+  Remind.notify = (m, titel) => mitteilungen.push([m.subject, titel]);
+  Remind.move = async () => false;
+  return { Remind, prefs, hdrs, mitteilungen };
+}
+
+test("Erinnern: R4, Lokale Ordner: abgelehnt, die schon kopierte Mail behält den Eintrag, nur die andere wird gemeldet", async () => {
+  const t = gruppe(true);
+  await t.Remind.remind(t.hdrs, new Date(5000));
+  assert.deepEqual(JSON.parse(t.prefs.get(PREF)).map(e => [e.id, e.at]), [["a@x", 5000]]);
+  assert.deepEqual(t.mitteilungen, [["Zwei", "Reminder Not Set"]]);
+});
+
+test("Erinnern: R4, IMAP: abgelehnt heißt nichts verschoben, beide Einträge weg, zwei Meldungen", async () => {
+  const t = gruppe(false);
+  await t.Remind.remind(t.hdrs, new Date(5000));
+  assert.deepEqual(JSON.parse(t.prefs.get(PREF)), []);
+  assert.deepEqual(t.mitteilungen, [["Eins", "Reminder Not Set"], ["Zwei", "Reminder Not Set"]]);
+});

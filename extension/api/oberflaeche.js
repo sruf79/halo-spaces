@@ -2115,6 +2115,18 @@ class EnhancerOberflaeche {
           sss.unregisterSheet(parts, sss.AUTHOR_SHEET);
         }
       });
+      // reine Textmails ruhiger (textmail.css): Zitate grau, ein Balken je Ebene,
+      // eine Kante mit dem Mailkopf, Zeilen höchstens 680 px – mit dem Design,
+      // unabhängig vom Schalter „Mails in Systemschrift“
+      const textmail = Services.io.newURI(`resource://mailcards/textmail.css?v=${extensionVersion}`);
+      if (!sss.sheetRegistered(textmail, sss.USER_SHEET)) {
+        sss.loadAndRegisterSheet(textmail, sss.USER_SHEET);
+      }
+      this.restorers.push(() => {
+        if (sss.sheetRegistered(textmail, sss.USER_SHEET)) {
+          sss.unregisterSheet(textmail, sss.USER_SHEET);
+        }
+      });
       // Quelltext einer Mail: Systemschrift für Code, Rand, Fläche des Fensters
       // (viewsource.css); die Namen der Kopfzeilen markiert ein kleiner Actor
       // im Inhaltsprozess (viewsource-child.mjs), damit sie grau stehen

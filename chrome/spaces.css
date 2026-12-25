@@ -15246,16 +15246,19 @@ notification-message toolbarbutton.notification-button > .toolbarbutton-menubutt
   outline-offset: 1px !important;
 }
 /* Mailkopf: Absenderbild wie in der Mailkarte (mc-hdr-avatar setzt die Erweiterung) */
-/* wie Apple Mail: Bild links, daneben Name, Betreff und Empfänger */
+/* wie Apple Mail: Bild links, daneben Name, Betreff und Empfänger. Eine Kante:
+   das Bild beginnt beim Rand um die Mail (--mt-mail-rand) wie die Linie unter
+   dem Kopf und der Text einer Textmail (textmail.css), in jeder Mail gleich,
+   damit der Kopf beim Mailwechsel nicht springt; 6 px bis zum Namen */
 #messageHeader:has(.mc-hdr-avatar) {
   position: relative !important;
-  padding-inline-start: 58px !important;
+  padding-inline-start: calc(var(--mt-mail-rand) + 46px) !important;
   min-height: 64px !important;
 }
 
 #messageHeader .recipient-avatar.mc-hdr-avatar {
   position: absolute !important;
-  inset-inline-start: 12px !important;
+  inset-inline-start: var(--mt-mail-rand) !important;
   top: 12px !important;
   width: 40px !important;
   height: 40px !important;

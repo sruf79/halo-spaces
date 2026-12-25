@@ -1,0 +1,79 @@
+/* halo.spaces – reine Textmails ruhiger (Maintainer 22.12.2026, Variante A:
+   „ja und ja“): Zitate grau, ein Balken je Ebene, eine Kante mit Mailkopf und
+   Absenderbild, begrenzte Zeilenlänge. Gilt mit dem halo-Design (nicht mit dem
+   Schalter „Mails in Systemschrift“, der nur die Schrift steuert,
+   plaintext.css); nur in angezeigten Mails (Lesebereich, Tab, eigenes Fenster,
+   Unterhaltung), nicht beim Verfassen und nicht im Druck. HTML-Mails bleiben,
+   wie sie sind.
+   Die Grauwerte richten sich nach der Darstellung der Mail, nicht nach dem
+   Fenster: dunkel nur, wenn Thunderbird die Mail dunkel zeigt (dieselbe
+   Bedingung wie Thunderbirds messageBody.css; „Show with Light Background“
+   stellt für die Mail hell ein). Als Benutzer-Stilblatt mit !important: weder
+   Thunderbirds Zitatfarben noch seine Dunkelumfärbung (schreibt nur in die
+   Mail) verändern die Werte. */
+@-moz-document url-prefix("imap:"), url-prefix("mailbox:"), url-prefix("news:"),
+               url-prefix("nntp:"), url-prefix("ews:"), url-prefix("owl:") {
+  @media screen {
+    :root {
+      /* Zitat und Signatur: Sekundärgrau des Designs (--mt-text-secondary) */
+      --mt-tm-quote: #6E6E73;
+      /* Balken der Zitate, alle Ebenen gleich */
+      --mt-tm-bar: #C7C7CC;
+      /* längste Zeile, wächst mit Thunderbirds Schriftgröße */
+      --mt-tm-line: calc(680px * var(--mt-font-scale, 1));
+    }
+
+    /* stylelint-disable-next-line media-query-no-invalid */
+    @media (prefers-color-scheme: dark) and -moz-pref("mail.dark-reader.enabled") {
+      :root {
+        --mt-tm-quote: #A1A1A6;
+        --mt-tm-bar: #55555A;
+      }
+    }
+
+    /* Eine Kante: der Text beginnt wie Absenderbild und Linie unter dem
+       Mailkopf beim Rand um die Mail (--mt-mail-rand, 16 px); der zusätzliche
+       Standardrand der Seite links und rechts entfällt, in heller und dunkler
+       Darstellung gleich (der Text bleibt beim Umschalten stehen) */
+    body:has(> div:is(.moz-text-plain, .moz-text-flowed)):not(:has(.moz-text-html)) {
+      margin-inline: 0 !important;
+    }
+
+    /* Zeilenlänge höchstens 680 px, linksbündig; schmalere Bereiche bleiben,
+       die Fläche der Mail läuft weiter über die ganze Breite (Grund der Seite).
+       Zeilen ohne Umbruch (wrap="false") bleiben ungebrochen */
+    div:is(.moz-text-plain, .moz-text-flowed) {
+      max-inline-size: var(--mt-tm-line) !important;
+    }
+
+    /* Zitate aller Ebenen grau, ein Balken je Ebene: 2 px, Enden gerundet, Text
+       14 px rechts vom Balkenanfang, durchgehend (eingebettete Ebenen liegen
+       innerhalb des Balkens ihrer Eltern). Links behalten ihre Farbe */
+    :is(.moz-text-plain, .moz-text-flowed) blockquote[type="cite"] {
+      position: relative !important;
+      margin-inline: 0 !important;
+      padding-inline: 14px 0 !important;
+      border-inline-start: none !important;
+      color: var(--mt-tm-quote) !important;
+    }
+
+    :is(.moz-text-plain, .moz-text-flowed) blockquote[type="cite"]::before {
+      content: "" !important;
+      position: absolute !important;
+      inset-block: 0 !important;
+      inset-inline-start: 0 !important;
+      width: 2px !important;
+      border-radius: 1px !important;
+      background: var(--mt-tm-bar) !important;
+      pointer-events: none !important;
+    }
+
+    /* Signatur im selben Grau statt halb durchsichtig */
+    div.moz-text-flowed > div.moz-txt-sig,
+    div.moz-text-plain > pre > div.moz-txt-sig,
+    div.moz-text-plain div.moz-txt-sig {
+      opacity: 1 !important;
+      color: var(--mt-tm-quote) !important;
+    }
+  }
+}

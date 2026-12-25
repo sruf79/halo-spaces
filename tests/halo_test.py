@@ -29821,6 +29821,104 @@ def run_checks(m, version, profile, results):
         return ok, f"{res}"
     check("Scrollleiste: kein Flackern beim Ziehen ganz nach oben – Mailliste und Unterhaltung behalten ihre Leiste, wenn der Schatten an- und ausgeht, im Mailtext wäscht der Schatten den Griff nicht aus", scroll_edge_no_flicker, results)
 
+    def textmail_ruhig():
+        # Reine Textmails ruhiger (Maintainer 22.12.2026 zu Variante A: „ja und ja“): zitierter Text aller Ebenen grau
+        # (hell #6E6E73, dunkel #A1A1A6), die eigene Antwort und „Am … schrieb …“ in Textfarbe, Links im Zitat bleiben
+        # Links; ein Balken je Ebene (2 px, Enden gerundet, hell #C7C7CC, dunkel #55555A, Text 14 px rechts vom
+        # Balkenanfang, durchgehend); Signatur im selben Grau statt halb durchsichtig; eine Kante: Absenderbild, Linie
+        # unter dem Kopf und Text bei 16 px; Zeilen höchstens 680 px. Die Grauwerte folgen der Darstellung der Mail, nicht
+        # dem Fenster (helle Mail im dunklen Fenster hell), der Text bleibt beim Umschalten stehen; der Schalter „Mails in
+        # Systemschrift“ steuert nur die Schrift. Gegenprobe: eine HTML-Mail bleibt mit ihrem Rand, das Absenderbild steht
+        # beim Mailwechsel an derselben Stelle
+        res = m.js(r"""
+          const { MailServices } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
+          try { MailServices.accounts.localFoldersServer; } catch { MailServices.accounts.createLocalMailAccount(); await ruhig(500); }
+          const root = MailServices.accounts.localFoldersServer.rootFolder;
+          if (!root.containsChildNamed("Textmail")) { root.createSubfolder("Textmail", null); await bis(() => root.containsChildNamed("Textmail"), "Ordner Textmail", 4000); }
+          const tf = root.getChildNamed("Textmail"), enc = x => unescape(encodeURIComponent(x)), tlf = tf.QueryInterface(Ci.nsIMsgLocalMailFolder);
+          const roh = (subj, id, typ, text) => enc(`From: Lena Muster <lena@example.invalid>\r\nTo: Paul Beispiel <paul@example.invalid>\r\nSubject: ${subj}\r\n`
+            + `Date: Tue, 22 Dec 2026 10:00:00 +0100\r\nMessage-ID: <${id}@example.invalid>\r\nContent-Type: ${typ}; charset=UTF-8\r\n\r\n${text.replace(/\n/g, "\r\n")}\r\n`);
+          if (!tf.getTotalMessages(false)) {
+            tlf.addMessage(roh("Textmail Zitate", "halo-textmail-1", "text/plain", "Hallo Paul,\n\nder 16. passt mir gut.\n\nAm 21.12.26 um 14:30 schrieb Paul Beispiel:\n"
+              + "> Hallo Lena, wie wäre es mit dem 16. Jänner? Plan: https://example.invalid/plan\n>\n>> Wollen wir im Jänner wieder einmal wandern gehen?\n\nBis bald\n\n-- \nLena Muster\nVerein Sonnhof"));
+            tlf.addMessage(roh("Textmail HTML", "halo-textmail-2", "text/html", "<html><body><p>Hallo Paul,</p><blockquote type=\"cite\"><p>Zitat in HTML</p></blockquote></body></html>"));
+            await bis(() => tf.getTotalMessages(false) >= 2, "Testmails gespeichert", 6000);
+          }
+          const vorW = w.outerWidth, vorH = w.outerHeight, vorOrdner = (await toMail()).gFolder?.URI;
+          w.resizeTo(1500, 900); await until(() => w.outerWidth == 1500 || w.innerWidth == 1500, 3000);
+          const a3 = await toMail(); a3.displayFolder(tf.URI); await bis(() => a3.gFolder?.URI == tf.URI && a3.gDBView?.rowCount >= 2, "Ordner Textmail", 6000); await ruhig(500);
+          const waehle = async (subj, fertig) => { const v = a3.gDBView;
+            for (let k = 0; k < v.rowCount; k++) if (v.getMsgHdrAt(k).subject == subj) a3.threadTree.selectedIndex = k;
+            return bis(() => { const md = a3.messageBrowser?.contentDocument, cd = md?.getElementById("messagepane")?.contentDocument;
+              return a3.messageBrowser.contentWindow?.gMessage?.subject == subj && cd?.readyState == "complete" && fertig(cd) && { md, cd }; }, subj, 8000); };
+          const bild = win => new Promise(r => win.requestAnimationFrame(() => win.requestAnimationFrame(r)));
+          const out = {};
+          const PREF_SCHRIFT = "extensions.mailcards.plainTextSystemFont";
+          let pane = null;
+          try {
+            const { md, cd } = await waehle("Textmail Zitate", c => c.querySelector("div:is(.moz-text-plain, .moz-text-flowed) blockquote[type=cite] blockquote[type=cite]")); await ruhig(600);
+            const cw = cd.defaultView; pane = md.getElementById("messagepane");
+            const plain = cd.querySelector("div:is(.moz-text-plain, .moz-text-flowed)");
+            const q1 = plain.querySelector("blockquote[type=cite]"), q2 = q1.querySelector("blockquote[type=cite]");
+            const antwort = plain.querySelector(":scope > pre, :scope > div:not(.moz-txt-sig)") || plain, sig = plain.querySelector(".moz-txt-sig"), link = q1.querySelector("a");
+            const kopf = md.getElementById("messageHeader"), av = md.querySelector("#messageHeader .recipient-avatar.mc-hdr-avatar");
+            // (Inhalt beginnt nach dem Rand des Browser-Elements: bei heller Mail im dunklen Fenster ist der Rand eine weiße Kante)
+            const links = () => { const k = kopf.getBoundingClientRect().left, p = pane.getBoundingClientRect().left + (parseFloat(md.defaultView.getComputedStyle(pane).borderLeftWidth) || 0);
+              return { textX: Math.round((p + plain.getBoundingClientRect().left - k) * 10) / 10, bild: av ? Math.round((av.getBoundingClientRect().left - k) * 10) / 10 : null,
+                       linie: md.defaultView.getComputedStyle(kopf, "::after").insetInlineStart }; };
+            const balken = q => { const s = cw.getComputedStyle(q, "::before"); return { content: s.content, w: s.width, r: s.borderTopLeftRadius, bg: s.backgroundColor, top: s.top, bottom: s.bottom }; };
+            const zustand = () => ({ dunkel: cw.matchMedia("(prefers-color-scheme: dark)").matches && Services.prefs.getBoolPref("mail.dark-reader.enabled", true),
+              text: cw.getComputedStyle(cd.body).color, antwort: cw.getComputedStyle(antwort).color, q1: cw.getComputedStyle(q1).color, q2: cw.getComputedStyle(q2).color,
+              link: link && cw.getComputedStyle(link).color, sig: sig && [cw.getComputedStyle(sig).color, cw.getComputedStyle(sig).opacity],
+              b1: balken(q1), b2: balken(q2), rand: cw.getComputedStyle(q1).borderInlineStartStyle, einzug: cw.getComputedStyle(q1).paddingInlineStart,
+              stufe: Math.round((q2.getBoundingClientRect().left - q1.getBoundingClientRect().left) * 10) / 10,
+              body: cw.getComputedStyle(cd.body).marginLeft, max: cw.getComputedStyle(plain).maxInlineSize, breite: Math.round(plain.getBoundingClientRect().width * 10) / 10,
+              schrift: cw.getComputedStyle(antwort).fontFamily, ...links() });
+            out.jetzt = zustand();
+            // Darstellung der Mail umgestellt (wie „Show with Light Background“ bzw. dunkel), Fenster unverändert
+            for (const art of ["dark", "light"]) { pane.browsingContext.prefersColorSchemeOverride = art; await bild(cw); await ruhig(200); out[art] = zustand(); }
+            pane.browsingContext.prefersColorSchemeOverride = "none"; await bild(cw); await ruhig(200);
+            // Schalter „Mails in Systemschrift“ aus: nur die Schrift ändert sich
+            Services.prefs.setBoolPref(PREF_SCHRIFT, false); await bild(cw); await ruhig(400);
+            out.ohneSchrift = zustand();
+            Services.prefs.clearUserPref(PREF_SCHRIFT); await bild(cw); await ruhig(300);
+            // Gegenprobe HTML-Mail: Rand der Seite und Zitat wie bisher, Absenderbild an derselben Stelle
+            const h = await waehle("Textmail HTML", c => c.querySelector("blockquote")); await ruhig(600);
+            const hw = h.cd.defaultView, hk = h.md.getElementById("messageHeader"), hav = h.md.querySelector("#messageHeader .recipient-avatar.mc-hdr-avatar");
+            out.html = { body: hw.getComputedStyle(h.cd.body).marginLeft, vor: hw.getComputedStyle(h.cd.querySelector("blockquote"), "::before").content,
+                         bild: hav ? Math.round((hav.getBoundingClientRect().left - hk.getBoundingClientRect().left) * 10) / 10 : null };
+          } finally {
+            if (pane) pane.browsingContext.prefersColorSchemeOverride = "none";
+            Services.prefs.clearUserPref(PREF_SCHRIFT);
+            a3.threadTree.selectedIndices = []; if (vorOrdner) a3.displayFolder(vorOrdner);
+            w.resizeTo(vorW, vorH); await until(() => w.outerWidth == vorW, 3000); await ruhig(500);
+          }
+          return out;""")
+        HELL, DUNKEL = ("rgb(110, 110, 115)", "rgb(199, 199, 204)"), ("rgb(161, 161, 166)", "rgb(85, 85, 90)")
+        def zustand_ok(z, dunkel=None):
+            if not z:
+                return False
+            dk = z.get("dunkel") if dunkel is None else dunkel
+            if z.get("dunkel") != dk:
+                return False
+            grau, balkenfarbe = DUNKEL if dk else HELL
+            def balken_ok(b):
+                return b["content"] != "none" and b["w"] == "2px" and b["r"] == "1px" and b["bg"] == balkenfarbe and b["top"] == "0px" and b["bottom"] == "0px"
+            return (z["q1"] == grau and z["q2"] == grau and z["antwort"] == z["text"] and z["antwort"] != grau
+                    and z["link"] and z["link"] != grau and z["sig"] and z["sig"] == [grau, "1"]
+                    and balken_ok(z["b1"]) and balken_ok(z["b2"]) and z["rand"] == "none" and z["einzug"] == "14px" and abs(z["stufe"] - 14) <= 0.5
+                    and z["body"] == "0px" and z["max"] == "680px" and z["breite"] <= 680.5
+                    and abs(z["textX"] - 16) <= 0.5 and z["bild"] is not None and abs(z["bild"] - 16) <= 0.5 and z["linie"] == "16px")
+        j, dk, hl, os_, h = res.get("jetzt"), res.get("dark"), res.get("light"), res.get("ohneSchrift"), res.get("html") or {}
+        ok = (zustand_ok(j) and zustand_ok(dk, True) and zustand_ok(hl, False) and zustand_ok(os_, j.get("dunkel") if j else None)
+              # Text beim Umschalten hell/dunkel auf ±0 px an derselben Stelle
+              and dk["textX"] == hl["textX"] == j["textX"]
+              # der Schalter hat nur die Schrift umgestellt
+              and os_["schrift"] != j["schrift"]
+              and h.get("body") == "8px" and h.get("vor") == "none" and h.get("bild") is not None and abs(h["bild"] - j["bild"]) <= 0.5)
+        return ok, f"{res}"
+    check("Mail: reine Textmails ruhiger – Zitate aller Ebenen grau, ein grauer Balken je Ebene (2 px, gerundet, Text 14 px daneben), Signatur grau, Text, Absenderbild und Linie bei 16 px, Zeilen höchstens 680 px; Grau nach der Darstellung der Mail, Text beim Umschalten an derselben Stelle, unabhängig vom Schalter „Mails in Systemschrift“; HTML-Mail unverändert", textmail_ruhig, results)
+
     def minimonth_heading():
         # Monat und Jahr über dem Mini-Kalender so groß wie die Überschrift „Today“ der Today-Pane (gemeinsamer Wert
         # --mt-cal-heading-size, Maintainer 1.12.2026), halbfett, grau, in der Schrift des übrigen Texts statt der der

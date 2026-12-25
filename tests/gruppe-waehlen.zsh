@@ -18,7 +18,8 @@
 # gewählt wird ein Eintrag, wenn
 #   A von Hand belegt: in ~/halo-nacht/in-arbeit.tsv (HALO_IN_ARBEIT) steht eine Zeile mit „wer“ = hand, jünger als 3 Tage
 #     (Zeilen der Läufe sperren nie; der nächste Status räumt die Zeile, tests/board.sh);
-#   B auf einem Nebenzweig: der Text nennt (nach dem letzten Vermerk „Fehlversuch“/„zurückgenommen“) einen Commit, der im
+#   B auf einem Nebenzweig: der Text nennt (nach dem letzten Vermerk „Fehlversuch“/„zurückgenommen“, und nur in einem Satz mit
+#     „gebaut“, „committet“ oder „fertig“; Maintainer 25.12.2026) einen Commit, der im
 #     Checkout ~/halo-spaces (HALO_SPACES_REPO) höchstens 14 Tage alt ist, auf einem Zweig liegt und nicht auf main bzw.
 #     origin/main (auch nicht als gleicher Patch); oder ein höchstens 14 Tage alter Zweig trägt die Kurz-Kennung (letzte fünf
 #     Zeichen der Item-ID) im Namen und hat Commits, die nicht auf main sind.
@@ -212,6 +213,12 @@ class Repo:
         return z[0] if z else None
 HEXW = re.compile(r"(?<![0-9A-Za-z#/])[0-9a-f]{7,40}(?![0-9A-Za-z])")
 LOESCHT = re.compile(r"Fehlversuch|zurückgenommen|Rücknahme", re.I)
+# Maintainer 25.12.2026 (direkt in neon): ein genannter Commit sperrt nur, wenn im selben Satz „gebaut“, „committet“ oder „fertig“
+# steht (Groß-/Kleinschreibung und Beugung egal, nur diese drei Wörter); Satzgrenze: Punkt vor Leerraum/Zeilenende oder Zeilenumbruch
+GEBAUT = re.compile(r"(?<![A-Za-zÄÖÜäöüß])(?:gebaut|committet|fertig)(?:e|en|er|es|em)?(?![A-Za-zÄÖÜäöüß])", re.I)
+SATZ = re.compile(r"\.(?:\s|$)|\n")
+def gebaute_hashes(absatz):
+    return [m for s_ in SATZ.split(absatz) if GEBAUT.search(s_) for m in HEXW.findall(s_) if not m.isdigit() and re.search(r"[a-f]", m)]
 def nebenzweig(kand_items):   # Frage B: {Item-ID: Grund}
     aus = {}
     sp = e.get("GW_SPACES") or ""
@@ -223,7 +230,7 @@ def nebenzweig(kand_items):   # Frage B: {Item-ID: Grund}
     for it in kand_items:
         abs_ = re.split(r"\n\s*\n", it.get("body") or "")
         letzte = max([i for i, a in enumerate(abs_) if LOESCHT.search(a)] or [-1])
-        hs = [m for a in abs_[letzte + 1:] for m in HEXW.findall(a) if not m.isdigit() and re.search(r"[a-f]", m)]
+        hs = [m for a in abs_[letzte + 1:] for m in gebaute_hashes(a)]
         if hs: je[it["id"]] = list(dict.fromkeys(hs))
     alle = sorted({h for hs in je.values() for h in hs})
     voll = {}
@@ -248,7 +255,7 @@ def nebenzweig(kand_items):   # Frage B: {Item-ID: Grund}
                 aus[i] = "Text nennt Commit %s, nur auf Nebenzweig %s" % (h[:8], geprueft[f]); break
     # Zweig mit Kurz-Kennung im Namen, höchstens 14 Tage alt, mit Commits nicht auf main
     junge = [z for z in r.zweige if JETZT_S - z[2] <= TAG14]
-    warum("Baubar-Prüfung B: %d Einträge geprüft, %d mit Commit-Hash im Text (%d Hashes, %d im Checkout gefunden, %d jünger als 14 Tage), %d Zweige jünger als 14 Tage, %d vorerst gesperrt" % (
+    warum("Baubar-Prüfung B: %d Einträge geprüft, %d mit gebautem Commit im Satz (%d Hashes, %d im Checkout gefunden, %d jünger als 14 Tage), %d Zweige jünger als 14 Tage, %d vorerst gesperrt" % (
         len(kand_items), len(je), len(alle), len(voll), sum(1 for f in voll.values() if JETZT_S - alter.get(f, 0) <= TAG14), len(junge), len(aus)))
     for it in kand_items:
         if it["id"] in aus: continue

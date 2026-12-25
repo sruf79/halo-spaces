@@ -76,6 +76,17 @@ function quickPriority(prio) {
   return p < 1 || p > 9 ? "0" : p < 5 ? "1" : p == 5 ? "5" : "9";
 }
 
+// (N19) fremde Zone: Stunde und Minute wörtlich aus dem Zeitfeld – der Weg über das Date des Rechners
+// verschiebt Uhrzeiten, die es dort wegen der Zeitumstellung nicht gibt
+function quickWallTime(dt, value, use) {
+  const m = use && /^(\d\d):(\d\d)$/.exec(value || "");
+  if (m) {
+    dt.hour = +m[1];
+    dt.minute = +m[2];
+  }
+  return dt;
+}
+
 // Zeile „Time Zone“ im Schnellfenster (Einstellungen › Calendar „Time zone support“). Ohne eigene Wahl
 // gilt Thunderbirds gemerktes Häkchen „Show Time Zones“ aus dem großen Termin-Fenster, sonst aus
 const TIMEZONE_PREF = "extensions.mailcards.timezoneSupport";
@@ -1263,17 +1274,12 @@ class EnhancerKalender {
           // (N19) fremde Zone: Stunde und Minute wörtlich aus dem Feld – der Weg über das Date des
           // Rechners verschiebt Uhrzeiten, die es dort wegen der Zeitumstellung nicht gibt
           const foreign = zone && zone.tzid != cal.dtz.defaultTimezone.tzid;
-          const wall = (dt, ti, fromField) => {
-            const m = foreign && fromField && /^(\d\d):(\d\d)$/.exec(ti.value);
-            if (m) {
-              dt.hour = +m[1];
-              dt.minute = +m[2];
-            }
-            return dt;
-          };
-          const endTyped = when(f.endDate, f.endTime) > s;
+          const wall = (dt, ti, fromField) => quickWallTime(dt, ti.value, foreign && fromField);
+          // fremde Zone: Ende „nach“ dem Beginn nach den getippten Feldern, nicht nach dem Date des Rechners
+          const lit = (di, ti) => `${di.value} ${ti.value}`;
+          const endTyped = foreign ? lit(f.endDate, f.endTime) > lit(f.startDate, f.startTime) : when(f.endDate, f.endTime) > s;
           item.startDate = wall(toCal(s, f.allDay.checked, zone), f.startTime, true);
-          item.endDate = wall(toCal(e, f.allDay.checked, zone), f.endTime, endTyped);
+          item.endDate = wall(toCal(foreign && endTyped ? when(f.endDate, f.endTime) : e, f.allDay.checked, zone), f.endTime, endTyped);
           const loc = f.location.value.trim();
           if (loc) {
             item.setProperty("LOCATION", loc);

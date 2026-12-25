@@ -57,6 +57,14 @@ test("Schnellfenster: Unterzeile der Aufgabe nennt die Priorität nur, wenn eine
   assert.equal(lade({ locale: "de-DE" }).quickTaskLine("", "5"), "Mittlere Priorität");
 });
 
+// fremde Zone (N19, Zeitumstellung): Uhrzeit wörtlich aus dem Feld
+test("Schnellfenster: fremde Zone – Uhrzeit wörtlich aus dem Feld, sonst unverändert", () => {
+  const { quickWallTime } = lade();
+  assert.deepEqual(quickWallTime({ hour: 3, minute: 30 }, "02:30", true), { hour: 2, minute: 30 });
+  assert.deepEqual(quickWallTime({ hour: 3, minute: 30 }, "02:30", false), { hour: 3, minute: 30 });
+  assert.deepEqual(quickWallTime({ hour: 3, minute: 30 }, "", true), { hour: 3, minute: 30 });
+});
+
 test("Schnellfenster: nur Leerzeichen ist keine Eingabe", () => {
   const f = felder();
   f.title.value = "  ";

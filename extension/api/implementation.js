@@ -19361,9 +19361,13 @@ class CardEnhancer {
       const onOrderKey = event => {
         const button = event.target.closest?.(".spaces-toolbar-button");
         if (!event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && ["ArrowUp", "ArrowDown", "Home", "End"].includes(event.key) &&
-          button && SpacesOrder.IDS.includes(button.id) && d.documentElement.hasAttribute("mc-spaces-order") && w.gSpacesToolbar?.setFocusButton) {
-          // nach dem Umstellen folgt der Fokus der sichtbaren, nicht der Dokument-Reihenfolge
-          const target = d.getElementById(SpacesOrder.neighbor(visible().map(b => b.id), button.id, event.key));
+          button && d.documentElement.hasAttribute("mc-spaces-order") && w.gSpacesToolbar?.setFocusButton) {
+          // nach dem Umstellen folgt der Fokus der sichtbaren, nicht der Dokument-Reihenfolge: alle sichtbaren Knöpfe der
+          // Leiste, auch die anderer Add-ons und der Überlauf-Knopf (beide haben in Thunderbird immer eine id), gezeichnet
+          const drawn = [...bar.querySelectorAll(".spaces-toolbar-button:not([hidden])")]
+            .map(b => ({ b, r: b.getBoundingClientRect() })).filter(x => x.r.height > 0)
+            .sort((a, b) => a.r.top - b.r.top).map(x => x.b);
+          const target = d.getElementById(SpacesOrder.neighbor(drawn.map(b => b.id), button.id, event.key));
           if (target) {
             event.preventDefault();
             event.stopPropagation();

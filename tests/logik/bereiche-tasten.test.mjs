@@ -61,8 +61,19 @@ test("Bereiche: Pfeil ohne Alt folgt der sichtbaren Reihenfolge mit Umlauf, Pos1
   assert.equal(SpacesOrder.neighbor(ids, "mailButton", "ArrowLeft"), null);
 });
 
+test("Bereiche: Pfeil ohne Alt erreicht auch den Knopf eines anderen Add-ons zwischen Chat und Settings", () => {
+  const { SpacesOrder } = lade();
+  const ids = ["calendarButton", "mailButton", "chatButton", "fremdes_addon-spacesButton", "settingsButton"];
+  assert.equal(SpacesOrder.neighbor(ids, "chatButton", "ArrowDown"), "fremdes_addon-spacesButton");
+  assert.equal(SpacesOrder.neighbor(ids, "settingsButton", "ArrowUp"), "fremdes_addon-spacesButton");
+  assert.equal(SpacesOrder.neighbor(ids, "fremdes_addon-spacesButton", "ArrowDown"), "settingsButton");
+  assert.equal(SpacesOrder.neighbor(ids, "fremdes_addon-spacesButton", "ArrowUp"), "chatButton");
+});
+
 test("Bereiche: onOrderKey lenkt Pfeil ohne Alt über neighbor und Thunderbirds setFocusButton", () => {
   const src = readFileSync(new URL("../../extension/api/implementation.js", import.meta.url), "utf8");
-  assert.ok(src.includes("SpacesOrder.neighbor(visible()"));
+  // alle sichtbaren Knöpfe der Leiste in gezeichneter Reihenfolge, auch die anderer Add-ons und der Überlauf-Knopf
+  assert.ok(src.includes("SpacesOrder.neighbor(drawn.map("));
+  assert.ok(src.includes('bar.querySelectorAll(".spaces-toolbar-button:not([hidden])")'));
   assert.ok(src.includes("w.gSpacesToolbar.setFocusButton(target, true)"));
 });

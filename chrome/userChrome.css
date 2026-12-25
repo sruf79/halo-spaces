@@ -79,6 +79,8 @@
   --mt-text-tertiary: #8E8E93;
   /* Ungelesen-Zahl der Ordnerliste: Grau der Vorlage (blasser als Sekundärtext) */
   --mt-folder-count: rgba(60, 60, 67, 0.6);
+  /* Warndreieck der Ordnerliste (statt Statusleiste): Grau der Vorlage, kein Gelb, kein Rot */
+  --mt-warn-icon: rgba(0, 0, 0, 0.26);
   --mt-separator: rgba(0, 0, 0, 0.08);
   --mt-hover: rgba(0, 0, 0, 0.05);
   --mt-selected-unfocused: rgba(0, 0, 0, 0.08);
@@ -481,6 +483,7 @@
     --mt-text-secondary: #A1A1A6;
     --mt-text-tertiary: #7C7C80;
     --mt-folder-count: rgba(235, 235, 245, 0.4);
+    --mt-warn-icon: rgba(255, 255, 255, 0.27);
     --mt-separator: rgba(255, 255, 255, 0.08);
     --mt-hover: rgba(255, 255, 255, 0.06);
     --mt-selected-unfocused: rgba(255, 255, 255, 0.10);
@@ -1503,6 +1506,117 @@ img:is(.twisty-icon, [src="chrome://messenger/skin/icons/new/nav-down-sm.svg"]) 
   font-weight: 600 !important;
   font-variant-numeric: tabular-nums !important;
   padding: 0 !important;
+}
+
+/* Warndreieck an Zeilen, die für ein Konto stehen (ersetzt die Statusleiste;
+   setzt die Erweiterung, Zustand aus kontostatus.js): Dreieck 14,5 × 13 als
+   Umriss in einem Symbol von 18 px, senkrecht mittig, die rechte Kante des
+   sichtbaren Dreiecks an der rechten Kante der Zähler (deren Kasten endet
+   6 px vor dem Inhalt der Zeile); ein Zähler bleibt und rückt 6 px davor
+   (sein eigener Rand), ohne Zähler steht der Name 6 px davor und kürzt früher.
+   Trefffläche 28 px über einen größeren Knopf mit negativem Rand (die Zeile
+   wächst nicht; je Seite 5 px plus 1,75 px Leerraum des Symbols neben dem
+   Dreieck, also 6,75 px) */
+#folderTree .container > .mc-warn {
+  appearance: none !important;
+  flex: none !important;
+  box-sizing: border-box !important;
+  width: 28px !important;
+  height: 28px !important;
+  min-width: 0 !important;
+  min-height: 0 !important;
+  margin-block: -5px !important;
+  margin-inline: -6.75px -0.75px !important;
+  padding: 0 !important;
+  border: none !important;
+  border-radius: 0 !important;
+  background: url("resource://mailcards/icons/warning-18.svg") center / 18px 18px no-repeat !important;
+  box-shadow: none !important;
+  -moz-context-properties: stroke !important;
+  stroke: var(--mt-warn-icon) !important;
+  cursor: default !important;
+}
+
+/* ohne sichtbaren Zähler: 6 px Abstand zum Namen */
+#folderTree li:not(.unread) > .container:not(:has(> .total-count:not([hidden]))) > .mc-warn {
+  margin-inline-start: -0.75px !important;
+}
+
+/* Kontoüberschrift: links vom Aufklapp-Pfeil (der steht mit order 99 rechts) */
+#folderTree > li > ul > li[data-server-type] > .container > .mc-warn {
+  order: 98 !important;
+}
+
+/* Thunderbirds eigenes Symbol (Zertifikatsfehler) weicht unserem, und kein
+   Rot an Name und Symbol: der Fehler steht im Popover des Dreiecks */
+#folderTree li[mc-warn] > .container > .status-icon {
+  display: none !important;
+}
+
+#folderTree li.tls-error:not([data-server-type]) > .container > .name {
+  color: inherit !important;
+}
+
+#folderTree li.tls-error > .container > .icon {
+  --icon-color: var(--mt-accent) !important;
+}
+
+/* Popover des Dreiecks in der Bauart der übrigen (Fläche, Haarlinie, Radius
+   wie „Kontakt bearbeiten“): eine Zeile, darunter klein Thunderbirds Text,
+   darunter höchstens zwei Kapseln */
+#mcWarnPanel {
+  --panel-background-color: var(--mt-popover-bg) !important;
+  --panel-border-color: var(--mt-popover-border) !important;
+  --panel-border-radius: var(--mt-popover-radius) !important;
+}
+
+#mcWarnPanel::part(content) {
+  border-width: var(--mt-hairline) !important;
+}
+
+#mcWarnPanel .mc-warn-box {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-width: 300px;
+  padding: 12px 14px;
+  font-size: calc(13px * var(--mt-font-scale, 1));
+  color: var(--mt-text);
+}
+
+#mcWarnPanel .mc-warn-detail {
+  font-size: calc(11px * var(--mt-font-scale, 1));
+  color: var(--mt-text-secondary);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+#mcWarnPanel .mc-warn-detail[hidden] {
+  display: none;
+}
+
+#mcWarnPanel .mc-warn-buttons {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+#mcWarnPanel .mc-warn-button {
+  appearance: none;
+  margin: 0;
+  padding: 3px 12px;
+  border: none;
+  border-radius: 999px;
+  background: var(--mt-hover);
+  color: var(--mt-text);
+  font: inherit;
+  font-size: calc(13px * var(--mt-font-scale, 1));
+}
+
+#mcWarnPanel .mc-warn-button:focus-visible {
+  outline: 2px solid AccentColor;
+  outline-offset: 1px;
 }
 
 /* Senkrechte Linie zwischen Mailliste und geöffneter Mail wie in Apple Mail

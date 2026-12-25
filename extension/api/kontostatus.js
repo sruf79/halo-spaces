@@ -165,6 +165,48 @@ function kontoZustand(typ, { offline = null, fehler = null, voll = null } = {}) 
   return null;
 }
 
+// Größe aus dem Kontingent (Thunderbird zählt in KB) für den Satz „… (4.8 GB of 5 GB)“
+function kontoGroesse(kb, locale = undefined) {
+  const n = Math.max(0, Number(kb) || 0);
+  const [wert, einheit] = n >= 1024 ** 2 ? [n / 1024 ** 2, "GB"] : n >= 1024 ? [n / 1024, "MB"] : [n, "KB"];
+  return `${new Intl.NumberFormat(locale, { maximumFractionDigits: 1 }).format(wert)} ${einheit}`;
+}
+
+// Inhalt von Popover und Tooltip des Dreiecks zu kontoZustand() (konto = angezeigter Name): erste Zeile (auch
+// Tooltip und Vorlesetext), darunter klein Thunderbirds Text (text) bzw. sein Zertifikatsgrund (l10n) und die
+// Knöpfe in ihrer Reihenfolge: online (Go Online), nochmal (Try Again), einstellungen (Account Settings…),
+// details (Show Details); ohne Dreieck null
+function kontoWarnInhalt(z, konto, t = tr) {
+  if (!z?.dreieck) {
+    return null;
+  }
+  const account = konto || "";
+  switch (z.art) {
+    case "offline":
+      return z.grund == "netz"
+        ? { zeile: t("No internet connection."), text: null, l10n: null, knoepfe: ["nochmal"] }
+        : { zeile: t("You are offline."), text: null, l10n: null, knoepfe: ["online"] };
+    case "verbindung":
+      return { zeile: t("Cannot connect to {account}.", { account }), text: z.text || null, l10n: null, knoepfe: ["nochmal", "einstellungen"] };
+    case "zertifikat":
+      return { zeile: t("Cannot connect securely to {account}.", { account }), text: z.text || null, l10n: z.l10n || null, knoepfe: ["nochmal", "einstellungen"] };
+    case "anmeldung":
+      return { zeile: t("Cannot sign in to {account}.", { account }), text: z.text || null, l10n: null, knoepfe: ["nochmal", "einstellungen"] };
+    case "voll": {
+      const menge = x => (z.speicher ? kontoGroesse(x) : new Intl.NumberFormat().format(Number(x) || 0));
+      return {
+        zeile: t("{account} is {percent}% full ({used} of {total}).", { account, percent: z.prozent, used: menge(z.belegt), total: menge(z.gesamt) }),
+        text: null, l10n: null, knoepfe: ["details"],
+      };
+    }
+    default:
+      return null;
+  }
+}
+
+// Beschriftung der Knöpfe aus kontoWarnInhalt()
+const KONTO_WARN_KNOEPFE = { online: "Go Online", nochmal: "Try Again", einstellungen: "Account Settings…", details: "Show Details" };
+
 // Lesefehler eines Kalenders wie Thunderbirds Kalenderliste: currentStatus
 // kein Erfolgscode (oberstes Bit gesetzt) oder force-disabled
 function kalenderLesefehler(status, forceDisabled) {

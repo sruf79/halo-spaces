@@ -12468,6 +12468,10 @@ class CardEnhancer {
     this.sendErrors();
     this.flushOutbox();
     SendLater.start();
+    // Verbindungszustand je Konto für das Warndreieck der Ordnerliste (ersetzt die Statusleiste): ein Dienst je
+    // Programm, beim Abschalten wieder abgemeldet (kontostatus.js)
+    KontoStatus.start();
+    this.restorers.push(() => KontoStatus.stop());
     // Einmal nach der Erstinstallation begrüßen: was halo.spaces ändert und wo
     // die Einstellungen liegen. Windows/Linux: im selben Fenster der Hinweis,
     // dass halo.spaces für macOS gemacht ist (früher ein eigenes Fenster)

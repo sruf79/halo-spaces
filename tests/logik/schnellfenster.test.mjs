@@ -28,15 +28,19 @@ test("Schnellfenster: jedes Feld zählt als Eingabe", () => {
 // Zeile „Time Zone“ (N19): eigene Einstellung vor Thunderbirds gemerktem Häkchen „Show Time Zones“
 test("Schnellfenster: „Time zone support“ – eigene Einstellung vor Thunderbirds Häkchen", () => {
   const PREF = "extensions.mailcards.timezoneSupport";
+  // speicher: null = nie angefasst, "" = Häkchen gesetzt (Attribut ohne Wert), "-moz-missing\n" = wieder entfernt
   const mit = (prefs, speicher) => {
     const x = lade({ prefs });
-    x.context.Services.xulStore.getValue = () => speicher;
+    x.context.Services.xulStore.hasValue = () => speicher !== null;
+    x.context.Services.xulStore.getValue = () => speicher || "";
     return x.timezoneSupport();
   };
-  assert.equal(mit({}, ""), false);
-  assert.equal(mit({ [PREF]: true }, ""), true);
-  assert.equal(mit({ [PREF]: false }, "true"), false);
+  assert.equal(mit({}, null), false);
+  assert.equal(mit({}, ""), true);
   assert.equal(mit({}, "true"), true);
+  assert.equal(mit({}, "-moz-missing\n"), false);
+  assert.equal(mit({ [PREF]: true }, null), true);
+  assert.equal(mit({ [PREF]: false }, ""), false);
 });
 
 // Zeile „Priority“ im Reiter Task (N17)

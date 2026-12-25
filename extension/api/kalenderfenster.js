@@ -84,7 +84,10 @@ function timezoneSupport() {
     return Services.prefs.getBoolPref(TIMEZONE_PREF, false);
   }
   try {
-    return Services.xulStore.getValue("chrome://calendar/content/calendar-event-dialog.xhtml", "cmd_timezone", "checked") == "true";
+    // Thunderbird setzt das Häkchen als Attribut ohne Wert: gemerkt ist dann "", nach dem Entfernen
+    // "-moz-missing\n"; nie angefasst = kein Eintrag
+    const url = "chrome://calendar/content/calendar-event-dialog.xhtml";
+    return Services.xulStore.hasValue(url, "cmd_timezone", "checked") && Services.xulStore.getValue(url, "cmd_timezone", "checked") != "-moz-missing\n";
   } catch {
     return false; // gewollt: Speicher nicht lesbar, es gilt „aus“
   }

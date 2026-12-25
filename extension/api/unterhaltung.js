@@ -634,19 +634,39 @@ class ConversationCards {
     // Konversation, das sichert fromGloda über die Message-ID
   }
 
-  // Pinch und ⌘ + Rad über den Karten: alle auf dieselbe Stufe; die Stelle der Karte unter dem Zeiger bleibt stehen
+  // Pinch und ⌘ + Rad über den Karten: alle auf dieselbe Stufe; der Punkt unter dem Zeiger bleibt waagrecht und
+  // senkrecht stehen. Kopf und Anhänge einer Karte wachsen nicht mit: senkrecht zählt darum die Stelle im Mailtext
+  // (vorher ein Anteil der ganzen Karte, der Punkt wanderte um Absätze); waagrecht scrollt der Mailtext jeder Karte
+  // (vorher wuchs die Mail nur vom linken Rand aus und war rechts abgeschnitten). Am Rand hält der Scrollstand an
   zoomCards(box, z, event) {
     const rect = box.getBoundingClientRect();
-    const at = Math.max(0, Math.min(rect.height, event.screenY - (this.win.mozInnerScreenY + rect.top)));
+    const x = event.screenX - this.win.mozInnerScreenX;
+    const y = Math.max(rect.top, Math.min(rect.bottom, event.screenY - this.win.mozInnerScreenY));
     const cards = [...box.querySelectorAll(".mc-conv-card")];
-    const anchor = cards.find(c => c.getBoundingClientRect().bottom > rect.top + at);
-    const share = () => (rect.top + at - anchor.getBoundingClientRect().top) / anchor.getBoundingClientRect().height;
-    const part = anchor ? share() : 0;
+    const paneOf = c => c.querySelector("browser.mc-conv-browser")?.contentDocument?.getElementById("messagepane");
+    // Fläche des Mailtexts einer Karte in Pixeln des Fensters
+    const textRect = c => {
+      const b = c.querySelector("browser.mc-conv-browser")?.getBoundingClientRect();
+      const r = paneOf(c)?.getBoundingClientRect();
+      return b && r ? { left: b.left + r.left, top: b.top + r.top, width: r.width, height: r.height } : null;
+    };
+    const anchor = cards.find(c => c.getBoundingClientRect().bottom > y);
+    let keep = null;
+    if (anchor) {
+      const t = textRect(anchor);
+      const z0 = paneOf(anchor)?.browsingContext?.fullZoom || 1;
+      // im Mailtext: Stelle in dessen Pixeln (er scrollt senkrecht nie selbst); im Kopf: Abstand zur Oberkante
+      keep = t && y >= t.top ? { text: (y - t.top) / z0 } : { head: y - anchor.getBoundingClientRect().top };
+    }
+    const sideways = cards.map(c => {
+      const mp = paneOf(c), t = textRect(c);
+      return mp?.contentWindow && t ? { w: mp.contentWindow, scroll: mp.contentWindow.scrollX, at: Math.max(0, Math.min(t.width, x - t.left)),
+        z0: mp.browsingContext?.fullZoom || 1 } : null;
+    });
     MAIL_ZOOM = z;
     // auch die verdeckte Einzelansicht: ihre nächste Messung setzte die Stufe sonst zurück
     const single = this.win.messageBrowser?.contentDocument?.getElementById("messagepane");
-    const docs = [single, ...cards.map(c => c.querySelector("browser.mc-conv-browser")?.contentDocument?.getElementById("messagepane"))];
-    for (const mp of docs) {
+    for (const mp of [single, ...cards.map(paneOf)]) {
       if (mp?.browsingContext) {
         mp.browsingContext.fullZoom = z;
         applyMailZoom(mp.ownerDocument);
@@ -654,10 +674,17 @@ class ConversationCards {
       }
     }
     cards.forEach(c => c.__mcFit?.());
-    if (anchor) {
-      const r = anchor.getBoundingClientRect();
-      box.scrollTop += r.top + part * r.height - (rect.top + at);
+    for (const s of sideways) {
+      try {
+        s?.w.scrollTo({ left: zoomScrollKeep(s.scroll, s.at, s.z0, z), behavior: "instant" });
+      } catch {} // gewollt: Mail der Karte inzwischen gewechselt
     }
+    if (keep) {
+      const t = textRect(anchor);
+      const now = keep.text != null && t ? t.top + keep.text * z : anchor.getBoundingClientRect().top + (keep.head ?? 0);
+      box.scrollTop += now - y;
+    }
+    showMailZoom(box, z);
   }
 
   // Karte einer Mail (noch leer, loadCard füllt sie); eigene Mail: in einem
@@ -1138,7 +1165,7 @@ class ConversationCards {
             mw.__mcNoScroll = true;
             mw.addEventListener("scroll", () => {
               if (mw.scrollY) {
-                mw.scrollTo(0, 0);
+                mw.scrollTo(mw.scrollX, 0);
                 fit();
               }
             });
@@ -1151,7 +1178,7 @@ class ConversationCards {
             keep?.();
           }
           if (mw.scrollY) {
-            mw.scrollTo(0, 0);
+            mw.scrollTo(mw.scrollX, 0);
           }
         }
         // erste Vermessung nach dem Laden der Mail: Konversation darf erscheinen,

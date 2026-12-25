@@ -3064,6 +3064,14 @@ function fitShortMessage(target) {
   } catch {} // gewollt: Mail schon entladen, keine Anpassung nötig
 }
 
+// Breite, die eine HTML-Mail braucht (fitWideMessage): das Überlauf-Maß des Mailtexts und das der Seite. Hält
+// applyMailZoom die Seite fest (fixed) und ist die Ansicht verkleinert, ist die Ansicht breiter als die Seite, und das
+// Maß der Seite meldet nur die Breite der Ansicht: die Mail wurde dann ein zweites Mal verkleinert (aus 80 % wurden
+// 64 %) und brach bei jeder Stufe neu um. Die Seite zählt dann nur, wenn etwas über die Ansicht hinausragt
+function mailWidthNeed(bodyScroll, rootScroll, rootClient, fixed) {
+  return Math.max(bodyScroll, fixed && rootScroll <= rootClient + 1 ? 0 : rootScroll);
+}
+
 function fitWideMessage(target) {
   try {
     const doc = target?.document || target?.ownerDocument || target;
@@ -3088,7 +3096,7 @@ function fitWideMessage(target) {
         body.style.removeProperty("zoom");
         // vergrößerte Mailansicht (applyMailZoom): gerechnet wird mit der Breite bei 100 %, nicht mit der geschrumpften
         const avail = mdoc.__mcZoomBase || root.clientWidth;
-        const need = Math.max(body.scrollWidth, root.scrollWidth);
+        const need = mailWidthNeed(body.scrollWidth, root.scrollWidth, root.clientWidth, !!mdoc.__mcZoomBase);
         if (avail > 0 && need > avail + 2) {
           // nicht kleiner als die Hälfte – sonst wird die Schrift unlesbar
           body.style.setProperty("zoom", String(Math.max(0.5, Math.floor((avail / need) * 1000) / 1000)));
@@ -3167,6 +3175,140 @@ function hookZoomWheel(target, current, zoom) {
   return () => target.removeEventListener("wheel", onWheel, options);
 }
 
+// Scrollstand nach einem Zoom von z0 auf z1, bei dem die Stelle at (Abstand vom Rand der Ansicht in Pixeln des
+// Fensters) stehen bleibt; scroll in Pixeln des Mailtexts bei z0, Ergebnis in denen bei z1
+function zoomScrollKeep(scroll, at, z0, z1) {
+  return scroll + at / z0 - at / z1;
+}
+
+// Zoomstufe als Text im Zahlenformat der Sprache, ganze Prozent („125 %“, englisch „125%“)
+function zoomPercentText(z, locale) {
+  return new Intl.NumberFormat(locale, { style: "percent", maximumFractionDigits: 0 }).format(z);
+}
+
+// Zoomstufe der Mailansicht kurz einblenden (Vorgabe des designers 23.12.2026): Kapsel mit nur der Zahl, waagrecht mittig
+// über dem Bereich, in dem der Mailtext scrollt (area: Mailtext bzw. Kasten der Konversation), 12 px unter seiner
+// Oberkante, im obersten Fenster. Weiterzoomen ändert nur die Zahl; 1 s nach der letzten Änderung blendet sie aus.
+// Vorleseprogramme bekommen nur den Endwert (unsichtbare Statuszeile, erst beim Ausblenden gefüllt)
+function showMailZoom(area, z) {
+  try {
+    const top = area?.ownerGlobal?.top;
+    const d = top?.document;
+    if (!d?.documentElement || !area.isConnected) {
+      return;
+    }
+    const r = area.getBoundingClientRect();
+    let x = r.left + r.width / 2, y = r.top;
+    for (let v = area.ownerGlobal; v && v != top && v.frameElement; v = v.parent) {
+      const f = v.frameElement.getBoundingClientRect();
+      x += f.left;
+      y += f.top;
+    }
+    let el = d.getElementById("mcZoomInfo");
+    if (!el) {
+      el = d.createElementNS("http://www.w3.org/1999/xhtml", "div");
+      el.id = "mcZoomInfo";
+      const num = d.createElementNS("http://www.w3.org/1999/xhtml", "span");
+      num.className = "mc-zi-num";
+      num.setAttribute("aria-hidden", "true");
+      const live = d.createElementNS("http://www.w3.org/1999/xhtml", "span");
+      live.className = "mc-zi-live";
+      live.setAttribute("role", "status");
+      el.append(num, live);
+      d.documentElement.append(el);
+    }
+    const text = zoomPercentText(z, Services.locale.appLocaleAsBCP47);
+    el.querySelector(".mc-zi-num").textContent = text;
+    el.style.left = `${Math.round(x)}px`;
+    el.style.top = `${Math.round(y + 12)}px`;
+    el.setAttribute("mc-show", "");
+    top.clearTimeout(el.__mcTimer);
+    el.__mcTimer = top.setTimeout(() => {
+      el.removeAttribute("mc-show");
+      el.querySelector(".mc-zi-live").textContent = text;
+    }, 1000);
+  } catch (e) {
+    log("zoom info error", String(e).slice(0, 120));
+  }
+}
+
+// Kapsel der Zoomstufe sofort entfernen (Mail- oder Tabwechsel)
+function hideMailZoom(top) {
+  const el = top?.document?.getElementById("mcZoomInfo");
+  if (el) {
+    top.clearTimeout(el.__mcTimer);
+    el.remove();
+  }
+}
+
+// ⌘+, ⌘−, ⌘0 und Menü View › Zoom laufen über Thunderbirds ZoomManager des Fensters: nach dem Original die Stufe zeigen
+// (auch am Anschlag und bei ⌘0), nur wenn eine Mail zu sehen ist. Zeigt die Leseansicht eine Konversation, zoomt die
+// Taste deren Karten (Thunderbird zoomte nur die verdeckte Einzelansicht darunter). Beim Abschalten gelten wieder
+// Thunderbirds Methoden
+function hookZoomCommands(top) {
+  const zm = top?.ZoomManager;
+  if (!zm || top.__mcZoomCmd) {
+    return;
+  }
+  top.__mcZoomCmd = true;
+  const saved = {};
+  for (const name of ["enlarge", "reduce", "reset"]) {
+    const orig = zm[name];
+    if (typeof orig != "function") {
+      continue;
+    }
+    saved[name] = Object.getOwnPropertyDescriptor(zm, name) || null;
+    zm[name] = function (browser, ...rest) {
+      const result = orig.call(this, browser, ...rest);
+      try {
+        mailZoomCommand(top, zm, browser || top.getBrowser?.());
+      } catch (e) {
+        log("zoom command error", String(e).slice(0, 120));
+      }
+      return result;
+    };
+  }
+  const hide = () => hideMailZoom(top);
+  const tabs = top.document.getElementById("tabmail")?.tabContainer;
+  tabs?.addEventListener("TabSelect", hide);
+  // neue Mail in der Leseansicht bzw. im Fenster (die Karten der Konversation halten ihr „MsgLoaded“ selbst an)
+  top.addEventListener("MsgLoaded", hide);
+  onStop(top, () => {
+    for (const [name, desc] of Object.entries(saved)) {
+      if (desc) {
+        Object.defineProperty(zm, name, desc);
+      } else {
+        delete zm[name];
+      }
+    }
+    tabs?.removeEventListener("TabSelect", hide);
+    top.removeEventListener("MsgLoaded", hide);
+    hideMailZoom(top);
+    delete top.__mcZoomCmd;
+  });
+}
+
+function mailZoomCommand(top, zm, browser) {
+  const mp = browser?.contentDocument?.getElementById?.("messagepane");
+  if (!mp) {
+    return; // Webseite, Einstellungen, mehrere Mails
+  }
+  // „Zoom Text Only“: getZoomForBrowser liefert dann textZoom
+  const z = zm.getZoomForBrowser(browser);
+  const conv = browser.ownerDocument?.getElementById("messagePane")?.__mcConversation;
+  const box = conv?.box;
+  if (box?.isConnected && !box.classList.contains("mc-stack") && box.getClientRects().length) {
+    const r = box.getBoundingClientRect(), win = conv.win;
+    conv.zoomCards(box, z, { screenX: win.mozInnerScreenX + r.left + r.width / 2, screenY: win.mozInnerScreenY + r.top + r.height / 2 });
+    return;
+  }
+  // der Mailtext folgt der Stufe (nach Pinch stand er sonst auf einer anderen als die Ansicht, ⌘0 schien wirkungslos)
+  if (zm.useFullZoomForBrowser(browser) && mp.browsingContext && Math.abs((mp.browsingContext.fullZoom || 1) - z) >= 0.005) {
+    mp.browsingContext.fullZoom = z;
+  }
+  showMailZoom(mp, z);
+}
+
 // Mailansicht auf Stufe z1; der Punkt unter dem Zeiger bzw. zwischen den Fingern bleibt stehen
 function zoomMessagePane(mp, z1, event) {
   const bc = mp.browsingContext;
@@ -3190,6 +3332,7 @@ function zoomMessagePane(mp, z1, event) {
     mp.contentDocument?.__mcZoomApply?.();
     iw?.scrollTo({ left: px - (cx * z0) / z1, top: py - (cy * z0) / z1, behavior: "instant" });
   } catch {} // gewollt: Mail inzwischen gewechselt
+  showMailZoom(mp, z1);
 }
 
 function applyMailZoom(target) {
@@ -3200,6 +3343,8 @@ function applyMailZoom(target) {
     if (!mp || !cwin) {
       return;
     }
+    // Tasten und Menü View › Zoom: Stufe einblenden (einmal je Fenster)
+    hookZoomCommands(cwin.top);
     // Pinch und ⌘ + Rad: einmal je Mailansicht (die Ereignisse des Mailtexts steigen zum Browser-Element auf); in den
     // Karten hört der Kasten der Konversation
     if (!mp.__mcPinch && !doc.documentElement.hasAttribute("mc-conv-card")) {
@@ -3258,6 +3403,7 @@ function applyMailZoom(target) {
         // Stufe gilt für die nächsten Mails: geänderte Stufe merken (⌘0 = 1 setzt zurück)
         MAIL_ZOOM = z;
         const sc = mdoc.scrollingElement || root;
+        const pane = Math.round(mp.getBoundingClientRect().width);
         if (Math.abs(z - 1) < 0.005) {
           delete mdoc.__mcZoomBase;
           delete mdoc.__mcZoomPane;
@@ -3266,13 +3412,16 @@ function applyMailZoom(target) {
           root.style.removeProperty("max-width");
           root.style.removeProperty("--mc-mail-base");
           root.style.removeProperty("--mc-mail-zoom");
+          // Breite bei 100 % merken: die nächste Stufe hält genau sie fest (sichtbare Breite × Zoom ist gerundet und
+          // wich um ein paar Pixel ab – über 100 % hinweg brachen Zeilen dann anders um)
+          mdoc.__mcZoom100 = { pane, width: sc.clientWidth };
         } else {
           // Breite bei 100 % = sichtbare Breite jetzt × Zoom; feste Breite der Seite statt Neuumbruch (die sichtbare
           // Breite des scrollenden Elements hängt nicht an der Breite der Seite)
           // (gleich breite Ansicht: Breite behalten – klassische Scrollleisten zoomen nicht mit und änderten sie sonst
           // je Stufe um ein paar Pixel)
-          const pane = Math.round(mp.getBoundingClientRect().width);
-          const base = mdoc.__mcZoomBase && mdoc.__mcZoomPane == pane ? mdoc.__mcZoomBase : Math.round(sc.clientWidth * z);
+          const at100 = mdoc.__mcZoom100?.pane == pane ? mdoc.__mcZoom100.width : 0;
+          const base = mdoc.__mcZoomBase && mdoc.__mcZoomPane == pane ? mdoc.__mcZoomBase : at100 || Math.round(sc.clientWidth * z);
           mdoc.__mcZoomPane = pane;
           if (base > 0 && mdoc.__mcZoomBase != base) {
             mdoc.__mcZoomBase = base;
@@ -3307,6 +3456,7 @@ function applyMailZoom(target) {
         root.style.removeProperty("--mc-mail-base");
         root.style.removeProperty("--mc-mail-zoom");
         delete mdoc.__mcZoomBase;
+        delete mdoc.__mcZoom100;
         delete mdoc.__mcZoomApply;
         delete mdoc.__mcZoomHooked;
       } catch {} // gewollt: Mail schon entladen

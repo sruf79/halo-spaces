@@ -164,3 +164,17 @@ test("Erinnerungen: ganztägiges oder überlapptes Serien-Vorkommen besteht: auc
     }
   }
 });
+
+test("Erinnerungen: archivierte Aufgaben melden nichts (U13bA), nicht archivierte wie bisher", () => {
+  for (const archiviert of [true, false]) {
+    const { item, alarms, gezeigt } = aufbau([0]);
+    item.isTodo = () => true;
+    item.getProperty = k => (archiviert && k == "X-HALO-ARCHIVED" ? "1" : "");
+    try {
+      AA.onAlarm(item, alarms[0]);
+      assert.equal(gezeigt.length, archiviert ? 0 : 1, archiviert ? "archiviert: keine Meldung" : "nicht archiviert: Meldung");
+    } finally {
+      ende();
+    }
+  }
+});

@@ -6748,6 +6748,9 @@ async function archiveTasks(win, tasks, on) {
           copy.setProperty(TASK_ARCHIVED_PROP, "1");
         } else {
           copy.deleteProperty(TASK_ARCHIVED_PROP);
+          // (U13bA) Verpasstes nicht nachholen: alles bis jetzt gilt als bestätigt, Künftiges meldet sich wieder
+          const { cal } = ChromeUtils.importESModule("resource:///modules/calendar/calUtils.sys.mjs");
+          copy.alarmLastAck = cal.dtz.jsDateToDateTime(new Date(), cal.dtz.UTC);
         }
         return { item: copy, old: cur, calendar: copy.calendar };
       };

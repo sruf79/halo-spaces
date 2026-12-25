@@ -2451,6 +2451,21 @@ const AlarmAlerts = {
         onAlarmsLoaded() {},
       };
       this.service.addObserver(this.observer);
+      // (U13bA) Thunderbird stellt für archivierte Aufgaben gar keinen Wecker (sonst spielte es den Ton trotzdem)
+      const svc = this.service.wrappedJSObject;
+      if (svc?.addAlarmsForItem && !svc.__mcAddAlarms) {
+        const orig = svc.__mcAddAlarms = svc.addAlarmsForItem;
+        svc.addAlarmsForItem = function (item) {
+          try {
+            if (isTaskArchived(item?.parentItem || item)) {
+              return undefined;
+            }
+          } catch {
+            // gewollt: im Zweifel wie Thunderbird
+          }
+          return orig.call(this, item);
+        };
+      }
     } catch (e) {
       log("alarm alerts start error", String(e).slice(0, 160));
       this.stop();
@@ -2463,6 +2478,15 @@ const AlarmAlerts = {
       } catch {
         // gewollt: der Dienst ist beim Beenden schon fort
       }
+    }
+    try {
+      const svc = this.service?.wrappedJSObject;
+      if (svc?.__mcAddAlarms) {
+        svc.addAlarmsForItem = svc.__mcAddAlarms;
+        delete svc.__mcAddAlarms;
+      }
+    } catch {
+      // gewollt: der Dienst ist beim Beenden schon fort
     }
     this.observer = null;
     for (const timer of this.own.values()) {
@@ -2488,6 +2512,10 @@ const AlarmAlerts = {
   },
   onAlarm(item, alarm) {
     if (alarm.action != "DISPLAY" || Services.prefs.getBoolPref(ALARM_SHOW_PREF, false)) {
+      return;
+    }
+    // (U13bA, designer 25.12.2026) archivierte Aufgaben erinnern nicht – unterdrückt, nicht gelöscht
+    if (isTaskArchived(item.parentItem || item)) {
       return;
     }
     // dieselbe Erinnerung nur einmal melden (Thunderbird und der eigene Zeitgeber, siehe keep())

@@ -649,3 +649,7 @@ Herkunft: Maintainer 14.12.2026 ca. 11:2x, über den director, Doku-Prüfung 14.
 ## 15.12.2026: Say Thanks grau, wachsende Kapsel (nachgetragen 25.12.2026 mit dem Bau, UOfiM)
 
 - **Say Thanks grau, wachsende Kapsel** (Maintainer 15.12.2026, Board UOfiM, Zeichnung `~/halo-designer/entwurf-info-fenster/` Variante E): „ja variante e ist gut.“ Dazu designer 23.12.2026 (Antworten am Eintrag) zu den kurzen Knopftexten und zum Hover-Ton. Löst für das Info-Fenster den goldenen Knopf vom 5.11.2026 und „Klappt unter dem Knopf auf“ vom 24.11.2026 ab; in den Einstellungen wird nur der Knopf grau. Zitat aus dem Bauplan `2026-12-25-fable-bauplaene-13.md` Nr. 3 übernommen, nicht selbst am Board nachgelesen.
+
+## 25.12.2026: Leiste über der Webseite (U9sTY)
+
+- **QzPNU zurückgenommen, U9sTY: Leiste über der Webseite immer Grund der Seitenleiste** (designer 25.12.2026, Baupläne 15 Punkt 13): „Leiste über der Webseite hat immer den Grund der Seitenleiste, nie die Randfarbe der Seite.“

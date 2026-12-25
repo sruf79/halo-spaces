@@ -9803,6 +9803,59 @@ def dialog_checks(m, results):
         return ok, f"{res}"
     check("Einstellungen: Hauptpasswort – graue Karte um Felder und Balken, Beschriftung grau ohne Doppelpunkt, Balken 6 px in Systemfarbe auf --mt-control-hover ohne Rand", pref_masterpw, results)
 
+    def pref_connection_cookies():
+        # Unterdialoge Verbindung und Cookie-Details: eine graue Karte um alle Proxy-Optionen samt Feldraster (Optionen
+        # durchsichtig, SOCKS v4/v5 ohne Karte), Felder hell mit Haarlinie, mehrzeiliges Feld ohne Größengriff, Hinweise grau;
+        # Cookie-Details als Karte mit grauer rechtsbündiger Beschriftung und Werten ohne Rahmen. Vorher: je Reihe von
+        # Optionen eine eigene Karte, SOCKS als graue Klötze, Beschriftungen in Textfarbe, Felder mit Rahmen
+        res = m.js(COMPOSE_CHECK_JS + r"""
+          tm.switchToTab(0); await ruhig(300);
+          w.openPreferencesTab("paneGeneral");
+          await bis(() => tm.currentTabInfo.browser?.contentDocument?.readyState == "complete" && tm.currentTabInfo.browser.contentDocument.getElementById("dialogTemplate") && tm.currentTabInfo.browser.contentWindow.gPrivacyPane, "Einstellungen-Tab geladen", 10000);
+          const tab = tm.currentTabInfo, cw = tab.browser.contentWindow, cd = cw.document, out = {};
+          const open = async (url, probe) => { cw.gSubDialog.open(url, { features: "resizable=no" });
+            const fr = await bis(() => [...cd.querySelectorAll(".dialogFrame")].find(f => f.contentDocument?.readyState == "complete" && f.contentDocument.documentElement.hasAttribute("mc-pref-dialog") && f.contentDocument.getElementById(probe)?.getBoundingClientRect().height), probe + " offen mit Muster", 8000);
+            await bis(() => fr.contentDocument.l10n ? Promise.race([fr.contentDocument.l10n.ready.then(() => true), takt(5000)]) : true, "Übersetzung fertig", 5000);
+            await ruhig(500); return fr; };
+          const zu = async () => { cw.gSubDialog._topDialog?.close(); await bis(() => ![...cd.querySelectorAll(".dialogFrame")].some(f => f.getBoundingClientRect().height > 30), "Dialog zu", 3000); await ruhig(300); };
+          try {
+            let fr = await open("chrome://messenger/content/preferences/connection.xhtml", "networkProxyType"), fd = fr.contentDocument;
+            const g = id => fd.getElementById(id), vars = { control: colorOf(fd, "var(--mt-control)", "backgroundColor"),
+              window: colorOf(fd, "var(--mt-window)", "backgroundColor"), secondary: colorOf(fd, "var(--mt-text-secondary)") };
+            const card = g("networkProxyType"), grid = g("proxy-grid"), cr = card.getBoundingClientRect(), gr = grid.getBoundingClientRect();
+            out.conn = { vars, card: [csOf(card).backgroundColor, csOf(card).borderTopLeftRadius],
+              inside: gr.top >= cr.top && gr.bottom <= cr.bottom,
+              radios: [...card.querySelectorAll(":scope > radio:not([hidden])")].map(r => csOf(r).backgroundColor),
+              socks: [...fd.querySelectorAll("#networkProxySOCKSVersion > radio")].map(r => csOf(r).backgroundColor),
+              indent: Math.round(gr.left - cr.left), field: [csOf(g("networkProxyHTTP")).backgroundColor, csOf(g("networkProxyHTTP")).borderTopWidth, csOf(g("networkProxyHTTP")).borderTopLeftRadius],
+              label: csOf(fd.querySelector("#proxy-grid label")).color,
+              resize: csOf(g("networkProxyNone")).resize, hint: [csOf(g("networkProxyNoneLocalhost")).color, csOf(g("networkProxyNoneLocalhost")).fontSize],
+              spacers: [...grid.querySelectorAll(":scope > separator")].every(s => csOf(s).display == "none"),
+              buttons: [...fd.querySelectorAll("dialog > checkbox")].every(c => c.getBoundingClientRect().bottom <= fd.documentElement.getBoundingClientRect().bottom) };
+            // Manual proxy gewählt: die Karte hält zusammen
+            card.value = "1"; await ruhig(300);
+            const cr2 = card.getBoundingClientRect(), gr2 = grid.getBoundingClientRect();
+            out.connManual = { inside: gr2.top >= cr2.top && gr2.bottom <= cr2.bottom, bg: csOf(card).backgroundColor };
+            await zu();
+            fr = await open("chrome://messenger/content/preferences/cookies.xhtml", "cookieInfoSettings"); fd = fr.contentDocument;
+            const tb = fd.getElementById("cookieInfoSettings"), th = tb.querySelector("th"), inp = tb.querySelector("input");
+            out.cook = { control: vars.control, secondary: vars.secondary, card: [csOf(tb).backgroundColor, csOf(tb).borderTopLeftRadius], th: [csOf(th).textAlign, csOf(th.querySelector("label")).color],
+              input: [csOf(inp).backgroundColor, csOf(inp).borderTopWidth] };
+            await zu();
+          } finally { cw.gSubDialog._topDialog?.close(); await ruhig(300); tm.closeTab(tab); await ruhig(300); }
+          return out;""")
+        c, mn, k = res["conn"], res["connManual"], res["cook"]
+        v = c["vars"]
+        ok = same_color(c["card"][0], v["control"]) and c["card"][1] == "12px" and c["inside"]
+        ok = ok and all(same_color(x, "rgba(0, 0, 0, 0)") for x in c["radios"] + c["socks"])
+        ok = ok and 30 <= c["indent"] <= 50 and same_color(c["field"][0], v["window"]) and c["field"][1] != "0px" and c["field"][2] == "7px"
+        ok = ok and same_color(c["label"], v["secondary"]) and c["resize"] == "none" and same_color(c["hint"][0], v["secondary"]) and c["spacers"] and c["buttons"]
+        ok = ok and mn["inside"] and same_color(mn["bg"], v["control"])
+        ok = ok and same_color(k["card"][0], k["control"]) and k["card"][1] == "12px" and k["th"][0] in ("right", "end") and same_color(k["th"][1], k["secondary"])
+        ok = ok and same_color(k["input"][0], "rgba(0, 0, 0, 0)") and k["input"][1] == "0px"
+        return ok, f"{res}"
+    check("Einstellungen: Unterdialoge Verbindung und Cookie-Details – eine graue Karte um alle Proxy-Optionen samt Feldraster (auch bei Manual proxy), SOCKS v4/v5 ohne Karte, Felder hell mit Haarlinie, mehrzeiliges Feld ohne Größengriff, Hinweise grau; Cookie-Details als Karte mit grauer rechtsbündiger Beschriftung und Werten ohne Rahmen", pref_connection_cookies, results)
+
     def expert_shot(out, name):
         # mit HALO_SHOTS Bilder der Expertenseiten (Testprofil, keine echten Daten)
         png = out.pop("png", None)

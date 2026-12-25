@@ -19011,6 +19011,126 @@ wizardpage label[id$=".text"] {
   background-position: 38px 0 !important;
   background-size: calc(100% - 50px) var(--mt-hairline, 1px) !important;
 }
+/* Verbindung: eine graue Karte um alle Proxy-Optionen samt Feldraster (die
+   Gruppenregel oben bildet je Reihe von Optionen eine eigene Karte und bräche
+   bei „Manual proxy setup“ ab); Zeilen durchsichtig mit Haarlinie ab der
+   Textkante, Raster eingerückt auf die Textkante der Optionen, SOCKS v4/v5 ohne
+   Karte, Felder hell mit Haarlinie; der Dialog wird nicht höher (dünne
+   Abstandhalter im Raster entfallen) */
+:root[mc-pref-dialog] #ConnectionsDialog fieldset {
+  border: none !important;
+  padding: 0 !important;
+  margin: 0 !important;
+}
+
+:root[mc-pref-dialog] #ConnectionsDialog fieldset > legend {
+  margin: 0 0 6px 8px !important;
+  padding: 0 !important;
+  font-size: calc(12px * var(--mt-font-scale, 1)) !important;
+  font-weight: 600 !important;
+  color: var(--mt-text-secondary) !important;
+}
+
+:root[mc-pref-dialog] #ConnectionsDialog #networkProxyType {
+  background-color: var(--mt-control) !important;
+  border-radius: var(--mt-radius-card, 12px) !important;
+  margin: 0 !important;
+  padding-block: 4px !important;
+  overflow: hidden !important;
+}
+
+:root[mc-pref-dialog] #ConnectionsDialog #networkProxyType > radio {
+  background-color: transparent !important;
+  background-image: none !important;
+  border-radius: 0 !important;
+  min-height: 34px !important;
+}
+
+:root[mc-pref-dialog] #ConnectionsDialog #networkProxyType > radio:not(:first-of-type) {
+  background-image: linear-gradient(var(--mt-separator), var(--mt-separator)) !important;
+  background-repeat: no-repeat !important;
+  background-position: 38px 0 !important;
+  background-size: calc(100% - 50px) var(--mt-hairline, 1px) !important;
+}
+
+:root[mc-pref-dialog] #ConnectionsDialog #proxy-grid {
+  margin-inline: 38px 12px !important;
+  padding: 0 !important;
+}
+
+:root[mc-pref-dialog] #ConnectionsDialog #proxy-grid > separator {
+  display: none !important;
+}
+
+:root[mc-pref-dialog] #ConnectionsDialog #proxy-grid label {
+  color: var(--mt-text-secondary) !important;
+}
+
+:root[mc-pref-dialog] #ConnectionsDialog #networkProxySOCKSVersion {
+  margin: 0 !important;
+}
+
+:root[mc-pref-dialog] #ConnectionsDialog #networkProxySOCKSVersion > radio {
+  background: transparent !important;
+  border-radius: 0 !important;
+  min-height: 0 !important;
+  padding: 0 !important;
+  margin-inline-end: 12px !important;
+}
+
+:root[mc-pref-dialog] #ConnectionsDialog :is(#proxy-grid, .input-container) input:not([type="checkbox"]),
+:root[mc-pref-dialog] #ConnectionsDialog #networkProxyNone {
+  background-color: var(--mt-window) !important;
+  border: var(--mt-hairline, 1px) solid var(--mt-pane-line) !important;
+  border-radius: var(--mt-radius-field, 7px) !important;
+  min-height: var(--mt-field-h, 30px) !important;
+  box-shadow: none !important;
+  appearance: none !important;
+}
+
+/* mehrzeiliges Feld ohne Größengriff; Beispiel und Hinweis darunter grau, 11 px */
+:root[mc-pref-dialog] #ConnectionsDialog #networkProxyNone {
+  resize: none !important;
+  min-height: 0 !important;
+}
+
+:root[mc-pref-dialog] #ConnectionsDialog label[control="networkProxyNone"] {
+  color: var(--mt-text-secondary) !important;
+}
+
+:root[mc-pref-dialog] #ConnectionsDialog #networkProxyNone ~ label[control="networkProxyNone"] {
+  font-size: calc(11px * var(--mt-font-scale, 1)) !important;
+}
+
+/* Cookies: Details als graue Karte, Beschriftung grau und rechtsbündig, die
+   Werte nur lesbar: ohne Rahmen und Fläche */
+:root[mc-pref-dialog]#CookiesDialog #cookieInfoSettings {
+  background-color: var(--mt-control) !important;
+  border-radius: var(--mt-radius-card, 12px) !important;
+  padding: 8px 12px !important;
+  box-sizing: border-box !important;
+  width: 100% !important;
+}
+
+:root[mc-pref-dialog]#CookiesDialog #cookieInfoSettings th {
+  text-align: end !important;
+  color: var(--mt-text-secondary) !important;
+  font-weight: normal !important;
+  white-space: nowrap !important;
+}
+
+:root[mc-pref-dialog]#CookiesDialog #cookieInfoSettings th label {
+  color: var(--mt-text-secondary) !important;
+}
+
+:root[mc-pref-dialog]#CookiesDialog #cookieInfoSettings input {
+  background: transparent !important;
+  border: none !important;
+  box-shadow: none !important;
+  appearance: none !important;
+  color: var(--mt-text) !important;
+}
+
 /* ==== Ende Unterdialoge: Formularfelder ==== */
 
 /* Knöpfe 30 px wie in allen Dialogen; Listenaktionen bleiben graue

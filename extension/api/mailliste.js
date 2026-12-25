@@ -470,6 +470,19 @@ class EnhancerMailliste {
       }
       return true;
     };
+    // Karte nach Löschen, Archivieren, Verschieben und Spam aus der Konversation nehmen
+    const removeCard = t => {
+      // Rahmen weg, kein Sprung auf die Nachbarkarte; bis zur nächsten Wahl wirken
+      // Löschen, Archivieren, Verschieben und Spam auf nichts (Vorgabe designer)
+      if (t.classList.contains("mc-selected")) {
+        conv.gesperrt = true;
+      }
+      const box = t.parentNode;
+      t.remove();
+      updateConversationCount(box);
+      conv.refreshToolbar();
+      win.top?.goUpdateCommand?.("cmd_delete");
+    };
     const cardRun = (command, t, args) => {
       if (!cardEnabled(command, t)) {
         return;
@@ -510,8 +523,26 @@ class EnhancerMailliste {
             // ältere Fassung (ESR): msgWindow, sonst gäbe es dort kein Rückgängig
             archiver.interactive = true;
             archiver.msgWindow = msgWindow;
-            archiver.archiveMessages([hdr]);
-            gone = true;
+            // Ergebnis abwarten (ab 162/163 meldet der Archivierer Fehlschläge): bei Fehler bleibt die Karte, die Meldung
+            // wie bei Thunderbird; bis dahin läuft kein zweites Archivieren dieser Karte
+            if (t.__mcArchiving) {
+              return;
+            }
+            t.__mcArchiving = true;
+            (async () => {
+              try {
+                await archiver.archiveMessages([hdr]);
+              } catch (e) {
+                log("card archive error", e);
+                t.__mcArchiving = false;
+                self.showArchiveError(win.top, e).catch(e2 => log("archive error dialog error", e2));
+                return;
+              }
+              t.__mcArchiving = false;
+              if (t.isConnected) {
+                removeCard(t);
+              }
+            })();
             break;
           }
           case "cmd_moveMessage":
@@ -608,17 +639,11 @@ class EnhancerMailliste {
         return;
       }
       if (gone) {
-        // Rahmen weg, kein Sprung auf die Nachbarkarte; bis zur nächsten Wahl wirken
-        // Löschen, Archivieren, Verschieben und Spam auf nichts (Vorgabe designer)
-        if (t.classList.contains("mc-selected")) {
-          conv.gesperrt = true;
-        }
-        const box = t.parentNode;
-        t.remove();
-        updateConversationCount(box);
+        removeCard(t);
+      } else {
+        conv.refreshToolbar();
+        win.top?.goUpdateCommand?.("cmd_delete");
       }
-      conv.refreshToolbar();
-      win.top?.goUpdateCommand?.("cmd_delete");
     };
     if (ctxPopup && !ctxPopup.__mcCardMenu) {
       ctxPopup.__mcCardMenu = true;
@@ -1805,6 +1830,19 @@ class EnhancerMailliste {
     this.restorers.push(() => sendLater.removeListener(listener));
   }
 
+  // Archivieren einer Karte gescheitert: Meldung wie Thunderbird (Archivordner fehlt bzw. allgemein)
+  async showArchiveError(win, e) {
+    const missing = e?.result == Cr.NS_MSG_ERROR_FOLDER_MISSING;
+    const key = missing ? "archive-folder-missing" : "archive-message-error";
+    let title = "", message = "";
+    try {
+      [title, message] = await win.document.l10n.formatValues(["archive-message-error-title", key]);
+    } catch {} // gewollt: ohne Thunderbirds Texte unsere eigenen
+    title ||= tr("Archiving failed");
+    message ||= missing ? tr("The archive folder could not be found.") : tr("The message could not be archived.");
+    Services.prompt.alert(win, title, message);
+  }
+
   async showSendError(hdr, message) {
     const win = Services.wm.getMostRecentWindow("mail:3pane");
     if (!win) {
@@ -2732,7 +2770,7 @@ class EnhancerMailliste {
   // Einmalig wie Apple Mail: „Sammelordner“ (Alle Eingänge, Alle
   // gesendeten …) oben in der Ordnerliste einschalten. Wer sie danach wieder
   // abschaltet, behält das so.
-  enableUnifiedOnce(win, tries = 0) {
+  enableUnifiedOnce(win, tries = 0, waits = 0) {
     const PREF = "extensions.mailcards.unifiedApplied";
     if (Services.prefs.getBoolPref(PREF, false)) {
       return;
@@ -2749,9 +2787,9 @@ class EnhancerMailliste {
     try {
       const hatPosteingang = MailServices.accounts.allFolders.some(f => f.flags & Ci.nsMsgFolderFlags.Inbox);
       if (!hatPosteingang) {
-        // alle 2 s erneut prüfen, bis ein Konto mit Posteingang besteht (neues Konto, Posteingang angelegt)
+        // erneut prüfen, bis ein Konto mit Posteingang besteht (neues Konto, Posteingang angelegt); der Abstand wächst
         if (!win.closed) {
-          win.setTimeout(() => this.enableUnifiedOnce(win, tries + 1), 2000);
+          win.setTimeout(() => this.enableUnifiedOnce(win, tries + 1, waits + 1), unifiedWait(waits));
         }
         return;
       }

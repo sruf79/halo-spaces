@@ -10615,6 +10615,23 @@ function enableCalendarOffline() {
   return changed;
 }
 
+// Schritte nacheinander, jeder für sich abgesichert: ein Fehler in einem
+// Schritt hält die folgenden nicht auf. Protokoll „<label> step error“ mit
+// dem Namen des Schritts; mit `seen` (Set, z. B. je Fenster) je Name nur
+// einmal, damit wiederholte Durchläufe das Protokoll nicht füllen
+function runSteps(steps, label, seen = null) {
+  for (const [name, step] of steps) {
+    try {
+      step();
+    } catch (e) {
+      if (!seen || !seen.has(name)) {
+        seen?.add(name);
+        log(`${label} step error`, name, e);
+      }
+    }
+  }
+}
+
 // ---------------------------------------------------------------------------
 // Einbindung in die Kartenansicht
 // ---------------------------------------------------------------------------
@@ -10779,7 +10796,17 @@ class CardEnhancer {
     }
   }
 
+  // Start in zwei Hälften: ein Fehler in den Grundlagen (Einstellungen,
+  // Beobachter, Dokument-Stilblätter) darf das Einhängen der Fenster nicht
+  // verhindern – sonst bliebe halo.spaces bis zum Neustart ganz aus
   start() {
+    runSteps([
+      ["basics", () => this.startBasics()],
+      ["windows", () => this.startWindows()],
+    ], "start");
+  }
+
+  startBasics() {
     // Erstinstallation oder Update? Bestandsnutzer haben schon Einmal-Prefs einer
     // früheren Fassung (Suche, Toolbar, Kartenzeilen) – vor allem anderen prüfen, der Start setzt sie gleich
     const WELCOME_PREF = "extensions.mailcards.welcomeShown";
@@ -10821,8 +10848,10 @@ class CardEnhancer {
     Services.prefs.addObserver(CONTACT_PHOTOS_PREF, photosObs);
     this.restorers.push(() => Services.prefs.removeObserver(CONTACT_PHOTOS_PREF, photosObs));
     // Mailliste nur als Karten, vertikal – beim Start bestehende Profile umstellen
-    syncListView();
-    syncTitlebar();
+    runSteps([
+      ["syncListView", syncListView],
+      ["syncTitlebar", syncTitlebar],
+    ], "start");
     const titleObs = { observe: () => Services.tm.dispatchToMainThread(syncTitlebar) };
     Services.prefs.addObserver(TITLEBAR_PREF, titleObs);
     this.restorers.push(() => Services.prefs.removeObserver(TITLEBAR_PREF, titleObs));
@@ -10836,7 +10865,7 @@ class CardEnhancer {
       Services.prefs.removeObserver(PANE_PREF, viewObs);
     });
     // Kalender-Vorgaben fest (Termin 60 Minuten, Aufgaben ohne Datum, …)
-    syncCalendarDefaults();
+    runSteps([["syncCalendarDefaults", syncCalendarDefaults]], "start");
     const calObs = { observe: () => syncCalendarDefaults() };
     for (const name of Object.keys(CAL_FIXED_PREFS)) Services.prefs.addObserver(name, calObs);
     this.restorers.push(() => {
@@ -10853,7 +10882,7 @@ class CardEnhancer {
         Services.prefs.setBoolPref("extensions.mailcards.rowcountApplied", true);
       }
     };
-    twoRows();
+    runSteps([["twoRows", twoRows]], "start");
     // gegen eine Wahl in Thunderbirds Einstellungen – nicht beim Deinstallieren:
     // dort räumt halo.spaces den Wert selbst weg und gleich danach seine eigenen
     // Einstellungen (dann fehlt rowcountApplied, es bleibt beim Standard)
@@ -10864,37 +10893,45 @@ class CardEnhancer {
     }, 0) };
     Services.prefs.addObserver(ROWS_PREF, rowsObs);
     this.restorers.push(() => Services.prefs.removeObserver(ROWS_PREF, rowsObs));
-    this.applyToolbarOnce();
-    Services.prefs.clearUserPref(QUICK_REPLY_PREF); // (Schnellantwort entfernt)
-    // entfernte Optionen (17.11.2026): alte Werte nicht im Profil lassen
-    for (const pref of REMOVED_OPTION_PREFS) {
-      Services.prefs.clearUserPref(pref);
-    }
-    // Suche über alle Konten und Treffer als einfache Liste (Einstellungen →
-    // Allgemein) – einmalig, wer es danach abschaltet, behält das
-    if (!Services.prefs.getBoolPref("extensions.mailcards.searchApplied", false)) {
-      Services.prefs.setBoolPref("mailnews.database.global.indexer.enabled", true);
-      Services.prefs.setBoolPref("gloda.show_as_list_by_default", true);
-      Services.prefs.setBoolPref("extensions.mailcards.searchApplied", true);
-    }
+    runSteps([
+      ["applyToolbarOnce", () => this.applyToolbarOnce()],
+      ["removedPrefs", () => {
+        Services.prefs.clearUserPref(QUICK_REPLY_PREF); // (Schnellantwort entfernt)
+        // entfernte Optionen (17.11.2026): alte Werte nicht im Profil lassen
+        for (const pref of REMOVED_OPTION_PREFS) {
+          Services.prefs.clearUserPref(pref);
+        }
+      }],
+      // Suche über alle Konten und Treffer als einfache Liste (Einstellungen →
+      // Allgemein) – einmalig, wer es danach abschaltet, behält das
+      ["searchApplied", () => {
+        if (!Services.prefs.getBoolPref("extensions.mailcards.searchApplied", false)) {
+          Services.prefs.setBoolPref("mailnews.database.global.indexer.enabled", true);
+          Services.prefs.setBoolPref("gloda.show_as_list_by_default", true);
+          Services.prefs.setBoolPref("extensions.mailcards.searchApplied", true);
+        }
+      }],
+    ], "start");
     // Wie Apple Mail: Doppelklick öffnet die Mail in einem eigenen Fenster
     // statt in einem Tab (die Tab-Leiste ist ausgeblendet, der Tab wäre
     // versteckt) – einmalig; wer danach in Thunderbirds Einstellungen wieder
     // Tab wählt, behält das. Beim Abschalten der alte Wert zurück, solange
     // noch unser Wert gilt
-    this.openMessageInWindowOnce();
-    // Ebenso PDF-Anhänge: mit dem Standardprogramm des Systems (Vorschau)
-    // statt in einem Thunderbird-Tab
-    this.pdfInSystemViewerOnce();
+    runSteps([
+      ["openMessageInWindowOnce", () => this.openMessageInWindowOnce()],
+      // Ebenso PDF-Anhänge: mit dem Standardprogramm des Systems (Vorschau)
+      // statt in einem Thunderbird-Tab
+      ["pdfInSystemViewerOnce", () => this.pdfInSystemViewerOnce()],
+    ], "start");
     // Wie Apple Mail: das Verfassen-Fenster schließt beim Senden sofort, die
     // Mail geht im Hintergrund über den Postausgang hinaus, ohne Fenster
     // „Nachricht wird gesendet“. Thunderbird meldet Fehler dabei nur in der
     // Aktivitätsanzeige – darum zeigt sendErrors() sie selbst als Dialog.
     // Die vorherigen Werte werden gemerkt und beim Ausschalten wiederhergestellt.
-    for (const [pref, saved, value, def] of [
+    runSteps([
       ["mailnews.show_send_progress", "extensions.mailcards.sendProgressSaved", false, true],
       ["mailnews.sendInBackground", "extensions.mailcards.sendBackgroundSaved", true, false],
-    ]) {
+    ].map(([pref, saved, value, def]) => [pref, () => {
       if (!Services.prefs.prefHasUserValue(saved)) {
         Services.prefs.setBoolPref(saved, Services.prefs.getBoolPref(pref, def));
       }
@@ -10911,7 +10948,7 @@ class CardEnhancer {
           Services.prefs.setBoolPref(pref, was);
         }
       });
-    }
+    }]), "start");
     this.sendErrors();
     this.flushOutbox();
     SendLater.start();
@@ -11254,6 +11291,11 @@ class CardEnhancer {
       MacPhotos.listeners.delete(onPhotos);
     });
     this.syncGmailLabels();
+  }
+
+  // zweite Hälfte des Starts: Fenster einhängen (Hauptfenster zuerst), Vorgaben
+  // für Thunderbirds eigene Standardwerte, Verfassen-Fenster und Adressvorschläge
+  startWindows() {
     // Thunderbird lädt die Mailansicht (about:3pane) beim Start oft erst,
     // nachdem die Erweiterung schon läuft – darum jedes Hauptfenster
     // beobachten und seine Tabs wiederholt nach neuen Mailansichten absuchen.

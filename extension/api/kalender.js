@@ -2109,6 +2109,7 @@ function endTimeMenu(win, edit, io, host = null) {
   list.__mcRefill = () => {
     if (list.state == "open" && io.usable()) {
       fill();
+      zeigeAktiv();
     }
   };
   edit.box.addEventListener("focusout", event => {
@@ -2116,12 +2117,32 @@ function endTimeMenu(win, edit, io, host = null) {
       list.hidePopup();
     }
   });
+  // Tastenweg: Alt+↓ öffnet die Liste, ↑/↓ wählen, Eingabetaste übernimmt, Esc schließt; eigene Auswahl, weil die Liste
+  // keine Tasten nimmt (ignorekeys)
+  let aktiv = -1;
+  function zeigeAktiv() {
+    [...list.children].forEach((m, i) => (i == aktiv ? m.setAttribute("_moz-menuactive", "true") : m.removeAttribute("_moz-menuactive")));
+  }
   edit.box.addEventListener("keydown", event => {
-    if (event.key == "Escape" && list.state == "open") {
+    const offen = list.state == "open";
+    if (event.key == "ArrowDown" && event.altKey && !offen && list.state != "showing" && io.usable()) {
+      fill();
+      aktiv = [...list.children].findIndex(m => m.hasAttribute("checked"));
+      list.openPopup(edit.box, "after_start", -40, 0, false, false);
+      zeigeAktiv();
+    } else if (offen && (event.key == "ArrowDown" || event.key == "ArrowUp")) {
+      aktiv = Math.max(0, Math.min(list.children.length - 1, aktiv + (event.key == "ArrowDown" ? 1 : -1)));
+      zeigeAktiv();
+    } else if (offen && event.key == "Enter" && aktiv >= 0) {
+      list.children[aktiv].doCommand();
       list.hidePopup();
-      event.preventDefault();
-      event.stopPropagation();
+    } else if (event.key == "Escape" && offen) {
+      list.hidePopup();
+    } else {
+      return;
     }
+    event.preventDefault();
+    event.stopPropagation();
   }, true);
   return list;
 }
@@ -2847,6 +2868,13 @@ function miniMonthPopover(win, edit, io, host = null) {
     }
   });
   edit.box.addEventListener("keydown", event => {
+    // Alt+↓ öffnet den Monatskalender (show steht darunter und läuft erst beim Tastendruck)
+    if (event.key == "ArrowDown" && event.altKey && !open() && !io.off() && isDate(io.get())) {
+      show();
+      event.preventDefault();
+      event.stopPropagation();
+      return;
+    }
     if ((event.key == "Escape" || event.key == "Enter") && open()) {
       edit.commit();
       panel.hidePopup();

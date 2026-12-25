@@ -3038,12 +3038,28 @@ def maillist_checks(m, results):
           w.openAccountHub("MAIL");
           const dl = await until(hub, 8000);
           if (!dl) return { open: false };
+          // (der Hub ist ein modaler Dialog: bliebe er offen, wären alle folgenden Prüfungen des Teils blockiert)
+          try {
           await ruhig(400);
-          const tf = d.getElementById("accountHubEmailConfigFoundTemplate"), te = d.getElementById("accountHubEmailExchangeTypeTemplate");
+          // Vorlagen: bis Thunderbird 162 im Hauptfenster, ab 163 als eigene Dateien unter accountcreation/templates/
+          // (die Bausteine lesen sie über TemplateLoader.mjs) – dann dieselbe Datei holen und ihr <template> nehmen
+          const vorlage = async (id, datei) => d.getElementById(id) || await (async () => {
+            try {
+              const txt = await (await fetch(`chrome://messenger/content/accountcreation/templates/${datei}.html`)).text();
+              return new w.DOMParser().parseFromString(txt, "text/html").getElementById(id);
+            } catch { return null; }
+          })();
+          const tf = await vorlage("accountHubEmailConfigFoundTemplate", "email-config-found");
+          const te = await vorlage("accountHubEmailExchangeTypeTemplate", "email-exchange-type");
           if (!tf || !te) return { open: true, vorlage: false };
-          // das Element wird sonst erst mit der Exchange-Ansicht definiert
-          if (!w.customElements.get("account-hub-radio-card-large")) {
-            try { await w.eval('import("chrome://messenger/content/accountcreation/content/widgets/account-hub-radio-card-large.mjs")'); } catch (e) { return { open: true, import: String(e) }; }
+          // ESR 153 hat noch keine Exchange-Karten: Vorlage leer, Baustein account-hub-radio-card-large.mjs fehlt im Paket
+          const ohneKarten = !te.content.querySelector("account-hub-radio-card-large");
+          // das Element wird sonst erst mit der Exchange-Ansicht definiert (eval() sperrt die CSP: als Modul-Skript laden)
+          if (!ohneKarten && !w.customElements.get("account-hub-radio-card-large")) {
+            const s = d.createElementNS("http://www.w3.org/1999/xhtml", "script");
+            s.type = "module"; s.src = "chrome://messenger/content/accountcreation/content/widgets/account-hub-radio-card-large.mjs";
+            d.documentElement.append(s);
+            if (!await until(() => w.customElements.get("account-hub-radio-card-large"), 4000)) return { open: true, import: false };
           }
           const box = d.createElement("div");
           box.append(tf.content.cloneNode(true), te.content.cloneNode(true));
@@ -3051,19 +3067,20 @@ def maillist_checks(m, results):
           const imap = box.querySelector("#imap"), pop = box.querySelector("#pop3");
           imap.classList.add("selected");
           const karten = [...box.querySelectorAll("account-hub-radio-card-large")];
-          karten[0].setAttribute("aria-checked", "true");
+          karten[0]?.setAttribute("aria-checked", "true");
           await ruhig(300);
           const sel = box.querySelector(".form-selection");
           const lab = k => k.shadowRoot?.querySelector("label");
           const farbe = n => { const e = d.createElement("div"); e.style.color = `var(${n})`; dl.append(e); const c = cs(e).color; e.remove(); return c; };
-          const out = { open: true,
+          const out = { open: true, ohneKarten, haupt: parseInt(Services.appinfo.version, 10),
             ctl: farbe("--mt-control"), acc: farbe("--mt-accent"),
             gewaehlt: { bg: cs(imap).backgroundColor, radius: cs(imap).borderTopLeftRadius, rand: cs(imap).borderTopWidth, ring: cs(imap).boxShadow, titel: cs(imap.querySelector(".config-title")).backgroundColor },
             frei: { bg: cs(pop).backgroundColor, radius: cs(pop).borderTopLeftRadius, ring: cs(pop).boxShadow },
             server: sel ? { rand: cs(sel).borderTopWidth, radius: cs(sel).borderTopLeftRadius } : null,
             karten: karten.map(k => { const l = lab(k); return l ? { bg: cs(l).backgroundColor, radius: cs(l).borderTopLeftRadius, rand: cs(l).borderTopWidth, ring: cs(l).boxShadow } : null; }) };
-          box.remove(); dl.close(); await ruhig(500);
-          return out;""")
+          box.remove();
+          return out;
+          } finally { if (dl.open) dl.close(); await ruhig(500); }""")
         if not res.get("open") or "gewaehlt" not in res:
             return False, f"{res}"
         g, fr, sv, ka = res["gewaehlt"], res["frei"], res.get("server"), res["karten"]
@@ -3072,9 +3089,12 @@ def maillist_checks(m, results):
               and g["titel"] in ("rgba(0, 0, 0, 0)", "transparent")
               and fr["bg"] == ctl and fr["radius"] == "12px" and acc not in fr["ring"]
               and (sv is None or (sv["rand"] == "0px" and sv["radius"] == "12px"))
-              and len(ka) == 2 and all(k for k in ka)
-              and all(k["bg"] == ctl and k["radius"] == "12px" and k["rand"] == "0px" for k in ka)
-              and acc in ka[0]["ring"] and acc not in ka[1]["ring"])
+              # (Exchange-Karten fehlen nur vor Thunderbird 162: ESR 153.9 hat eine leere Vorlage und keinen Baustein
+              # account-hub-radio-card-large.mjs, 162 und 163 haben beides; ab 162 sind fehlende Karten rot)
+              and ((res.get("ohneKarten") and ka == [] and 0 < res.get("haupt", 0) < 162)
+                   or (not res.get("ohneKarten") and len(ka) == 2 and all(k for k in ka)
+                       and all(k["bg"] == ctl and k["radius"] == "12px" and k["rand"] == "0px" for k in ka)
+                       and acc in ka[0]["ring"] and acc not in ka[1]["ring"])))
         return ok, f"{res}"
     check("Account Hub: Fund-Seite und Exchange-Karten als graue Karten Radius 12, gewählt nur mit Ring in der Systemfarbe ohne blauen Titelbalken, Serverangaben graue Karte ohne Rand", account_hub_fund_karten, results)
 
@@ -5133,9 +5153,9 @@ def reading_checks(m, results):
           }
           await index([eingang, gesendet], 2);
           const a3 = await openFolder(eingang);
-          const d = w.document, li = d.querySelector('#unifiedToolbarContent > li[item-id="mark-as"]');
+          const dk = w.document, li = dk.querySelector('#unifiedToolbarContent > li[item-id="mark-as"]');
           // die Menüleiste unter Windows/Linux blendet sich bei „popupshowing“ ein: danach wieder wie vorher
-          const tbm = d.getElementById("toolbar-menubar"), inactive = tbm?.getAttribute("inactive");
+          const tbm = dk.getElementById("toolbar-menubar"), inactive = tbm?.getAttribute("inactive");
           const pref = "extensions.mailcards.reminders", erinnerungen = Services.prefs.getStringPref(pref, "");
           const out = { knopf: !!li };
           try {
@@ -5148,11 +5168,11 @@ def reading_checks(m, results):
             await until(() => c.classList.contains("mc-selected") && li?.hasAttribute("mc-starred"), 3000); await ruhig(300);
             out.umrandet = c.classList.contains("mc-selected");
             out.knopfKarte = !!li?.hasAttribute("mc-starred");
-            const p = d.getElementById("messageMenuPopup");
+            const p = dk.getElementById("messageMenuPopup");
             p.dispatchEvent(new w.Event("popupshowing", { bubbles: true })); await ruhig(300);
-            out.sternText = d.getElementById("markFlaggedMenuItem")?.getAttribute("label");
-            out.erinnernGrau = !!d.getElementById("mcMailRemindMenu")?.disabled;
-            const rp = d.getElementById("mcMailRemindPopup");
+            out.sternText = dk.getElementById("markFlaggedMenuItem")?.getAttribute("label");
+            out.erinnernGrau = !!dk.getElementById("mcMailRemindMenu")?.disabled;
+            const rp = dk.getElementById("mcMailRemindPopup");
             rp?.dispatchEvent(new w.Event("popupshowing", { bubbles: true })); await ruhig(200);
             const punkt = rp?.querySelector("menuitem");
             out.punkt = !!punkt;
@@ -5259,8 +5279,8 @@ def reading_checks(m, results):
           }
           await index([eingang, gesendet], 2);
           const a3 = await openFolder(eingang);
-          const d = w.document, tm = d.getElementById("tabmail"), erster = tm.currentTabInfo, vorher = new Set(tm.tabInfo);
-          const tbm = d.getElementById("toolbar-menubar"), inactive = tbm?.getAttribute("inactive");
+          const dk = w.document, tmk = dk.getElementById("tabmail"), erster = tmk.currentTabInfo, vorher = new Set(tmk.tabInfo);
+          const tbm = dk.getElementById("toolbar-menubar"), inactive = tbm?.getAttribute("inactive");
           const neuId = "halo-tb-n" + Date.now().toString(36);
           const k = hdr(gesendet, "halo-tb-2"), x = hdr(andere, "halo-tb-x");
           const out = {};
@@ -5272,14 +5292,14 @@ def reading_checks(m, results):
             c.dispatchEvent(new a3.MouseEvent("click", { bubbles: true }));
             await until(() => c.classList.contains("mc-selected"), 3000); await ruhig(300);
             out.umrandet = c.classList.contains("mc-selected");
-            tm.openTab("mail3PaneTab", { folderURI: andere.URI, background: false });
-            tab2 = await bis(() => tm.tabInfo.find(t => !vorher.has(t) && t.mode.name == "mail3PaneTab"), "zweiter Mail-Tab", 8000);
+            tmk.openTab("mail3PaneTab", { folderURI: andere.URI, background: false });
+            tab2 = await bis(() => tmk.tabInfo.find(t => !vorher.has(t) && t.mode.name == "mail3PaneTab"), "zweiter Mail-Tab", 8000);
             const b3 = await bis(() => (cd => cd?.readyState == "complete" && cd.__mcPatched ? cd.defaultView : null)(tab2.chromeBrowser?.contentDocument), "Mailansicht im zweiten Tab", 10000);
             await bis(() => b3.gFolder?.URI == andere.URI && b3.gDBView?.rowCount >= 1, "Ordner TbAndere", 6000);
             b3.threadTree.selectedIndex = 0;
             await until(() => tab2.message?.messageId?.startsWith("halo-tb-x"), 4000); await ruhig(500);
-            out.zweiterVorn = tm.currentTabInfo == tab2 && tab2.message?.messageId?.split("@")[0];
-            const tp = d.getElementById("tagMenu-tagpopup");
+            out.zweiterVorn = tmk.currentTabInfo == tab2 && tab2.message?.messageId?.split("@")[0];
+            const tp = dk.getElementById("tagMenu-tagpopup");
             const haken = async () => {
               tp.dispatchEvent(new w.Event("popupshowing", { bubbles: true })); await ruhig(300);
               const r = [...tp.querySelectorAll(":scope > menuitem.mc-tag-item[checked]")].map(i => i.getAttribute("value")).join();
@@ -5296,15 +5316,15 @@ def reading_checks(m, results):
             const neu = () => hdr(eingang, neuId);
             out.neuKarte = !!karte(a3, neuId);
             out.neuHinten = neu() ? !!neu().isRead : null;
-            tm.switchToTab(erster);
+            tmk.switchToTab(erster);
             await until(() => neu()?.isRead, 5000); await ruhig(300);
             out.neuVorn = neu() ? !!neu().isRead : null;
             // Gegenprobe: der erste Tab ist vorn, das Menü zeigt das Schlagwort der umrandeten Karte
             out.hakenErster = await haken();
           } finally {
             if (inactive != null) tbm.setAttribute("inactive", inactive);
-            if (tab2 && tm.tabInfo.includes(tab2)) { tm.closeTab(tab2); await ruhig(400); }
-            if (tm.tabInfo.includes(erster)) tm.switchToTab(erster);
+            if (tab2 && tmk.tabInfo.includes(tab2)) { tmk.closeTab(tab2); await ruhig(400); }
+            if (tmk.tabInfo.includes(erster)) tmk.switchToTab(erster);
             k.folder.removeKeywordsFromMessages([k], "$label1");
             const weg = [...eingang.messages].filter(h => h.messageId.startsWith("halo-tb-n"));
             if (weg.length) eingang.deleteMessages(weg, null, true, false, null, false);
@@ -9078,6 +9098,8 @@ def compose_checks(m, results):
           const fields = Cc["@mozilla.org/messengercompose/composefields;1"].createInstance(Ci.nsIMsgCompFields);
           fields.to = "Anna Beispiel <anna@example.invalid>"; fields.subject = "Halo Weiterleiten getippt"; fields.body = "<p>Hallo</p>";
           params.composeFields = fields; params.identity = acc.identities[0]; params.format = Ci.nsIMsgCompFormat.HTML;
+          // als „Weiterleiten im Text“: nur dort baut halo.spaces den Weiterleitungskopf um (Mail bc1e6754)
+          params.type = Ci.nsIMsgCompType.ForwardInline;
           const before = new Set(Services.wm.getEnumerator("msgcompose"));
           MailServices.compose.OpenComposeWindowWithParams(null, params);
           // nur bis Thunderbird und halo.spaces fertig sind (gLoadingComplete, „Aa“, Mailtext geladen), nicht länger: die Abfrage läuft 10 s
@@ -9569,7 +9591,8 @@ def dialog_checks(m, results):
           const tab = tm.currentTabInfo, cw = tab.browser.contentWindow, cd = cw.document, out = {};
           const open = async (url, probe, arg) => { cw.gSubDialog.open(url, { features: "resizable=no" }, arg);
             const fr = await bis(() => [...cd.querySelectorAll(".dialogFrame")].find(f => f.contentDocument?.readyState == "complete" && f.contentDocument.documentElement.hasAttribute("mc-pref-dialog") && f.contentDocument.getElementById(probe)?.getBoundingClientRect().height), probe + " offen mit Muster", 8000);
-            await bis(() => fr.contentDocument.l10n ? fr.contentDocument.l10n.ready : true, "Übersetzung fertig", 5000);
+            // (l10n.ready erfüllt sich mit undefined: ohne .then(() => true) brach bis() sofort ab)
+            await bis(() => fr.contentDocument.l10n ? Promise.race([fr.contentDocument.l10n.ready.then(() => true), takt(5000)]) : true, "Übersetzung fertig", 5000);
             await ruhig(500); return fr; };
           const zu = async () => { cw.gSubDialog._topDialog?.close(); await bis(() => ![...cd.querySelectorAll(".dialogFrame")].some(f => f.getBoundingClientRect().height > 30), "Dialog zu", 3000); await ruhig(300); };
           const bg = e => csOf(e).backgroundColor;
@@ -9988,7 +10011,7 @@ def dialog_checks(m, results):
         # Gegenprobe: ohne laufenden Import schließt Esc den Tab wie gewohnt (zeigt, dass die echte Taste ankommt)
         def esc():
             m.cmd("WebDriver:PerformActions", {"actions": [{"type": "key", "id": "tasten", "actions": [
-                {"type": "keyDown", "value": ""}, {"type": "keyUp", "value": ""}]}]})
+                {"type": "keyDown", "value": ""}, {"type": "keyUp", "value": ""}]}]})
             m.cmd("WebDriver:ReleaseActions", {})
         res = m.js(r"""
           await toMail(); await ruhig(300); const out = {};
@@ -13672,6 +13695,11 @@ def calendar_checks(m, results):
         if res.get("dialog") is False:
             return False, f"{res}"
         std = res.get("std", 0)
+        if sys.platform != "darwin":
+            # Zurücksetzen nur am Mac (Bausteine 7b19eba9): unter Windows und Linux bleibt die gezogene Breite
+            ok = (std > 200 and res.get("stdAfter") == std and abs(res["right"]["w"] - std - 300) <= 2
+                  and abs(res["left"]["w"] - std - 300) <= 2)
+            return ok, f"{res}"
         ok = (std > 200 and res.get("stdAfter") == std and abs(res["right"]["w"] - std) <= 2 and abs(res["right"]["left"]) <= 1
               and abs(res["left"]["w"] - std) <= 2 and abs(res["left"]["right"]) <= 2)
         return ok, f"{res}"
@@ -17908,7 +17936,9 @@ def calendar_checks(m, results):
             const x = await fresh();
             out.rec = !!x.recurrenceInfo; out.start = !!x.entryDate;
             out.startIsDue = !!(x.entryDate && x.dueDate && x.entryDate.compare(x.dueDate) == 0);
-            const occ = x.recurrenceInfo ? x.recurrenceInfo.getOccurrences(x.entryDate || x.dueDate, null, 2) : [];
+            // (getOccurrences verlangt ein Ende des Bereichs, null wirft in CalRecurrenceRule)
+            const von = x.entryDate || x.dueDate, bisEnde = von?.clone(); if (bisEnde) bisEnde.day += 30;
+            const occ = x.recurrenceInfo && von ? x.recurrenceInfo.getOccurrences(von, bisEnde, 2) : [];
             const d0 = occ[0]?.dueDate, d1 = occ[1]?.dueDate;
             out.diffDays = d0 && d1 ? Math.round((d1.nativeTime - d0.nativeTime) / 86400000000) : null;
           } finally {
@@ -23477,13 +23507,21 @@ def run_checks(m, version, profile, results):
             const now = d.activeElement?.closest?.('li[is="customizable-element"]');
             if (now && gone(now)) bad("Fokus auf eingeklapptem Knopf " + now.getAttribute("item-id"));
           }
-          const zero = lis().filter(l => !gone(l) && l.tabIndex == 0);
+          // (Thunderbird reicht den Tab-Platz vom Eintrag an seinen Knopf weiter, siehe syncSkipFocus)
+          const zero = lis().filter(l => !gone(l) && (l.tabIndex == 0 || l.querySelector('.live-content button[tabindex="0"]')));
           if (zero.length != 1) bad("sichtbare Einträge mit tabIndex 0: " + zero.length);
-          await groesse(1500, 900, 800);
+          // Breit genug, dass alle Pillen zurückkommen: bei 1500 px blieben „Verschieben“ und „Markieren“ unter Linux
+          // eingeklappt (auch allein im frischen Profil; die Marke hängt genau an mc-squeezed, syncSkipFocus), die Prüfung
+          // maß dort nichts. So breit wie die Prüfung „Überlauf wie Apple Mail“ für ihren breiten Zustand
+          await groesse(Math.min(1900, w.screen.availWidth), 900, 800);
           await ruhig(800);
-          const marked = lis().filter(l => l.hasAttribute("mc-skip-focus")).map(l => l.getAttribute("item-id"));
+          const still = lis().filter(l => !l.hidden && l.hasAttribute("mc-squeezed")).map(l => l.getAttribute("item-id"));
+          if (still.length) bad("im breiten Fenster noch eingeklappt: " + still);
+          // (Einträge anderer Bereiche blendet Thunderbird mit hidden aus: die behalten skip-focus samt Marke)
+          const marked = lis().filter(l => !l.hidden && l.hasAttribute("mc-skip-focus")).map(l => l.getAttribute("item-id"));
           if (marked.length) bad("Marke nach breitem Fenster noch da: " + marked);
           if (spacer && spacerSkip && !spacer.classList.contains("skip-focus")) bad("Abstandhalter verlor skip-focus");
+          await groesse(1500, 900, 800);
           return out;""")
         return bool(res.get("ok")), f"{res}"
     check("Toolbar: Pfeiltasten überspringen eingeklappte Knöpfe, ein sichtbarer Eintrag bleibt per Tab erreichbar, Abstandhalter behalten skip-focus", toolbar_arrows_skip_squeezed, results)
@@ -26475,10 +26513,12 @@ def run_checks(m, version, profile, results):
             P.clearUserPref(SAVED);
             // der Nutzer hatte eigene Werte: halo.spaces stellt sofort um und merkt sie sich
             P.setBoolPref(DEL, true); P.setIntPref(LEN, 45);
-            out.fixed = [read(DEL), read(LEN)];
+            // wirksame Werte statt nur gesetzter: ein Wert gleich Thunderbirds Vorgabe (Rückfrage an, 60 min) steht nie als eigener Wert da
+            const eff = () => [P.getBoolPref(DEL), P.getIntPref(LEN)];
+            out.fixed = eff();
             Cu.evalInSandbox("restoreUserPrefs", g)();
             await ruhig(300);
-            out.back = [read(DEL), read(LEN)];
+            out.back = eff();
             out.savedLeft = P.prefHasUserValue(SAVED);
           } finally {
             Cu.evalInSandbox("holdUserPrefs", g)();
@@ -35045,7 +35085,7 @@ Neu
           return out;""")
         cb, mb, pr = res.get("complete"), res.get("more"), res.get("prog")
         ok = (res.get("hooked") and res.get("title") == "Halo Fensteraufgabe" and res.get("head") == "Halo Fensteraufgabe" and res.get("note") == "Notiz im Fenster"
-              and res.get("rows") == ["Start", "Due", "All Day", "Repeat", "Reminder", "List", "Category", "Privacy", "Priority", "Status", "Location", "Add Link…"]
+              and res.get("rows") == ["Start", "Due", "All Day", "Repeat", "Alert", "List", "Category", "Privacy", "Priority", "Status", "Location", "Add Link…"]
               and res.get("buttons") == ["task-actions-markcompleted", "mcTaskMore"] and cb and mb and cb["l"] < mb["l"] and mb["l"] + mb["w"] <= res["inner"][0]
               # Knöpfe oben über der Kopfkarte, nicht darin (vorher griff die Lage der Toolbar-Zeile des Hauptfensters)
               and bool(res.get("card")) and cb["t"] + cb["h"] <= res["card"]["t"] and mb["t"] + mb["h"] <= res["card"]["t"] and cb["t"] >= 0 and mb["l"] + mb["w"] >= res["inner"][0] - 30
@@ -35670,7 +35710,8 @@ Neu
           const t = new CalTodo(); t.title = "Halo Fenster Dup"; t.calendar = c;
           const id = (await c.addItem(t)).id;
           const wins = () => [...Services.wm.getEnumerator(null)].filter(x => x.document?.documentElement?.hasAttribute("mc-task-window"));
-          const alle = async () => (await c.getItemsAsArray(Ci.calICalendar.ITEM_FILTER_TYPE_TODO, 0, null, null)).filter(i => i.title == "Halo Fenster Dup");
+          // (ohne COMPLETED_ALL liefert der Filter keine einzige Aufgabe)
+          const alle = async () => (await c.getItemsAsArray(Ci.calICalendar.ITEM_FILTER_TYPE_TODO | Ci.calICalendar.ITEM_FILTER_COMPLETED_ALL, 0, null, null)).filter(i => i.title == "Halo Fenster Dup");
           const mac = Services.appinfo.OS == "Darwin";
           const out = {};
           try {
@@ -35685,7 +35726,10 @@ Neu
             dup(inp); await ruhig(1200);
             out.imFeld = (await alle()).length;
             dup(nd.documentElement);
-            out.ausserhalb = (await until(async () => (await alle()).length == 2, 4000)) ? 2 : (await alle()).length;
+            // (alle() ist asynchron: until() wertete die Zusage selbst als Treffer und wartete nicht, die Kopie kam erst danach)
+            let n = (await alle()).length;
+            for (const end = Date.now() + 4000; n < 2 && Date.now() < end; ) { await takt(25); n = (await alle()).length; }
+            out.ausserhalb = n;
           } finally {
             for (const x of wins()) x.close();
             for (const i of await alle()) { try { await c.deleteItem(i); } catch {} }
@@ -40909,7 +40953,7 @@ Neu
           const src = await (await fetch(ext.baseURL + "options/sections.js")).text() + "\\n" + await (await fetch(ext.baseURL + "options/options.js")).text();
           const sb = Cu.Sandbox(null);
           sb.browser = Cu.cloneInto({ mailCards: {} }, sb);
-          Cu.evalInSandbox(src.replace(/\\nrender\\(\\)[^\\n]*\\s*$/, "\\n").replace(/\\nwindow\\.addEventListener[^\\n]*/, "\\n"), sb);
+          Cu.evalInSandbox(src.replace(/\\nrender\\(\\)[^\\n]*\\s*$/, "\\n").replace(/\\nwindow\\.addEventListener[^\\n]*/g, "\\n"), sb);
           const sections = JSON.parse(Cu.evalInSandbox("JSON.stringify(SECTIONS(t))", sb)).map(([title, rows]) => [title, rows.filter(r => r.type != "chat").map(r => r.key)]);
           const used = [...src.matchAll(/\\bt\\("((?:[^"\\\\]|\\\\.)*)"\\)/g)].map(x => JSON.parse('"' + x[1] + '"'));
           const T = Cu.evalInSandbox("TRANSLATIONS", g), SETTINGS = Cu.evalInSandbox("SETTINGS", g);
@@ -41586,7 +41630,9 @@ Neu
             out.alt = names(local);
             // Kontextmenü: Move Up/Down grau an den Enden
             const ctx = pd.getElementById("mcRuleContextMenu");
-            const first = [...pd.querySelectorAll("#mcRulesList .mc-rule")][0];
+            // (erste Regel der Lokalen Ordner, nicht die erste Zeile: neue Konten stehen vor den Lokalen Ordnern, oben stünde
+            // dann „Halo Reihe X“ als einzige Regel ihres Kontos mit beiden Pfeilen grau)
+            const first = row("1");
             first.dispatchEvent(new pw.MouseEvent("contextmenu", { bubbles: true, cancelable: true, button: 2, clientX: 50, clientY: 50, screenX: 60, screenY: 120 })); await ruhig(500);
             out.ctxFirst = ["mcRuleCtxEdit", "mcRuleCtxUp", "mcRuleCtxDown"].map(id => pd.getElementById(id).disabled);
             ctx.hidePopup(); await ruhig(200);

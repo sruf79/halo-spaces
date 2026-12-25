@@ -186,6 +186,11 @@ class RequestMemo {
       this.map.set(id, { failedAt: now });
     }
   }
+
+  // wie bei der früheren Set: Eintrag freigeben, damit die Vorschau neu angefordert werden kann
+  delete(id) {
+    return this.map.delete(id);
+  }
 }
 
 // Mehrere Auslöser bis zum nächsten Bild ergeben einen Durchlauf von fn (fitWideMessage: je geladenem Bild
@@ -2171,7 +2176,34 @@ function squeezeToolbar(doc, fits) {
     squeezeToolbarCore(doc, content, fits);
   } finally {
     syncSkipFocus(content);
+    watchTabStop(content);
   }
+}
+
+// Thunderbird vergibt den Tab-Platz auch selbst neu, wenn ein Knopf frei oder gesperrt wird (buttonenabled/buttondisabled,
+// unified-toolbar.mjs): hat dann kein Eintrag ohne skip-focus einen Tab-Platz, bekommt ihn der auslösende Eintrag, auch
+// ein eingeklappter (skip-focus prüft Thunderbird dort nur bei der Suche nach einem vorhandenen Platz). Die Toolbar war
+// so per Tab nicht erreichbar bis zum nächsten Einklappen. Danach zieht syncSkipFocus den Platz auf einen sichtbaren
+// Knopf (Thunderbirds Lauscher hängt früher am selben Element und läuft zuerst)
+const TAB_STOP_EVENTS = ["buttonenabled", "buttondisabled"];
+function watchTabStop(content) {
+  if (!content || content.__mcTabStop) {
+    return;
+  }
+  content.__mcTabStop = () => syncSkipFocus(content);
+  for (const type of TAB_STOP_EVENTS) {
+    content.addEventListener(type, content.__mcTabStop, true);
+  }
+}
+
+function unwatchTabStop(content) {
+  if (!content?.__mcTabStop) {
+    return;
+  }
+  for (const type of TAB_STOP_EVENTS) {
+    content.removeEventListener(type, content.__mcTabStop, true);
+  }
+  delete content.__mcTabStop;
 }
 
 function squeezeToolbarCore(doc, content, fits) {
@@ -2565,6 +2597,7 @@ function removeOverflowButton(doc) {
   squeezeToolbar(doc, () => true);
   const content = doc.getElementById("unifiedToolbarContent");
   if (content) {
+    unwatchTabStop(content);
     clearSkipFocus(content);
   }
   doc.getElementById(OVERFLOW_ID)?.remove();

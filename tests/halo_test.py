@@ -18256,7 +18256,8 @@ def calendar_checks(m, results):
     def tasks_info_column():
         # Aufgaben: Detailspalte wie das Info-Fenster von Apple Erinnerungen – Titel und Notiz als Kopfkarte, Abschnitte
         # „Date & Time“, „Organisation“, „Place“ mit Symbol, Bezeichnung und Wert; leere Werte grau „None“; Thunderbirds Zeilen weg;
-        # Kopfkarte nach K2 (5b/5d): Streifen in Listenfarbe links, Titel linksbündig, Fortschrittsstrich rechts mit Zahl daneben
+        # Kopfkarte nach K2 (5b/5d): Streifen in Listenfarbe links, Titel linksbündig; kein Fortschrittsstrich und keine Zahl
+        # mehr (drei Zustände), der Zustand steht in der Zeile „Status“ (Open bzw. In Progress)
         # (keine Zeile „Progress“ mehr)
         res = m.js(CAL_CHECK_JS + r"""
           await groesse(1500, 900, 600);
@@ -18284,12 +18285,13 @@ def calendar_checks(m, results):
               const info = d.getElementById("mcTaskInfo");
               return { heads: [...info.querySelectorAll(".mc-ti-head")].map(h => h.textContent),
                 rows: [...info.querySelectorAll(".mc-ti-row")].map(r => [r.dataset.icon, r.querySelector(".mc-ti-label").textContent, r.querySelector(".mc-ti-value").textContent, r.querySelector(".mc-ti-value").hasAttribute("data-none")]),
-                head: (() => { const R = id => d.getElementById(id)?.getBoundingClientRect(); const st = R("mcTaskStripe"), pb = R("mcTaskProg"), nm = R("mcTaskProgNum"),
-                  ti = R("calendar-task-details-title"), bx = R("calendar-task-details-box"), fl = d.querySelector("#mcTaskProg > i")?.getBoundingClientRect();
-                  if (!st?.width || !pb?.width || !nm?.width) return null;
-                  return { num: d.getElementById("mcTaskProgNum").textContent.replace(/\s/g, ""), step: d.getElementById("mcTaskProg").dataset.step,
-                    fill: Math.round(fl.height / pb.height * 100), stripeW: Math.round(st.width), color: w.getComputedStyle(d.getElementById("mcTaskStripe")).backgroundColor,
-                    order: st.left >= bx.left && st.right <= ti.left + 20 && nm.right <= pb.left + 6 && pb.right <= bx.right, top: Math.round(st.top - bx.top),
+                // (drei Zustände statt Prozent: kein Fortschrittsstrich und keine Zahl mehr im Kopf, der Zustand steht in der Zeile „Status“)
+                head: (() => { const R = id => d.getElementById(id)?.getBoundingClientRect(); const st = R("mcTaskStripe"),
+                  ti = R("calendar-task-details-title"), bx = R("calendar-task-details-box");
+                  if (!st?.width) return null;
+                  return { gone: !d.getElementById("mcTaskProg") && !d.getElementById("mcTaskProgNum") && !d.querySelector("#calendar-task-details-container [role=slider]"),
+                    stripeW: Math.round(st.width), color: w.getComputedStyle(d.getElementById("mcTaskStripe")).backgroundColor,
+                    order: st.left >= bx.left && st.right <= ti.left + 20 && st.right <= bx.right, top: Math.round(st.top - bx.top),
                     align: w.getComputedStyle(d.getElementById("calendar-task-details-title")).textAlign }; })(),
                 icon: (() => { const i = info.querySelector('.mc-ti-row[data-icon="location"] > .mc-ti-icon'); return i ? [Math.round(i.getBoundingClientRect().width), w.getComputedStyle(i).backgroundImage.includes("location.svg")] : null; })(),
                 note: [d.documentElement.hasAttribute("mc-task-note"), Math.round(d.getElementById("calendar-task-details-description").getBoundingClientRect().height)],
@@ -18312,14 +18314,14 @@ def calendar_checks(m, results):
               and res.get("series") == "Every week" and vals.get("repeat") == "None" and vals.get("bell") == "1 hour before" and vals.get("tag") == "Kunden"
               and vals.get("lock") == "Public" and vals.get("star") == "High" and vals.get("location") == "Wien"
               and "Halo Test" in vals.get("list", "") and vals.get("calendar") == vals.get("clock") and ("16:00" in vals.get("clock", "") or "4:00" in vals.get("clock", ""))
-              and (f.get("head") or {}).get("num") == "50%" and f["head"].get("step") == "50" and 45 <= f["head"].get("fill", 0) <= 55
+              and (f.get("head") or {}).get("gone") and vals.get("status") == "In Progress"
               and f["head"].get("stripeW") == 5 and f["head"].get("order") and f["head"].get("top") == 16 and f["head"].get("align") == "start"
               and f.get("icon") == [18, True] and f.get("note", [False])[0] and 24 <= f["note"][1] <= 80
               and f.get("tbRows") == [False, False, False] and f.get("card") == "12px"
               and not e.get("note", [True])[0] and all(r[3] for r in e.get("rows", []) if r[0] in ("calendar", "clock", "repeat", "bell", "star", "location"))
-              and (e.get("head") or {}).get("num") == "0%" and e["head"].get("fill") == 0)
+              and (e.get("head") or {}).get("gone") and {r[0]: r[2] for r in e.get("rows", [])}.get("status") == "Open")
         return ok, f"{res}"
-    check("Aufgaben: Detailspalte wie Erinnerungen – Kopfkarte (K2) mit Streifen, Titel, Notiz und Fortschrittsstrich, Abschnitte Date & Time, Organisation, Place, leere Werte grau „None“", tasks_info_column, results)
+    check("Aufgaben: Detailspalte wie Erinnerungen – Kopfkarte (K2) mit Streifen, Titel und Notiz ohne Fortschrittsstrich (Zustand in der Zeile „Status“), Abschnitte Date & Time, Organisation, Place, leere Werte grau „None“", tasks_info_column, results)
 
     def tasks_info_edit():
         # Aufgaben: Werte direkt in der Detailspalte ändern wie in Apple Erinnerungen – Menü (Priorität, Fortschritt,
@@ -18352,18 +18354,19 @@ def calendar_checks(m, results):
             await pick();
             out.editable = info().hasAttribute("data-editable");
             out.prio = await menuPick("star", "Low"); out.prioSaved = (await fresh()).priority;
-            // Fortschritt im Kopf (K2, 5b/5d): Strich oben anklicken = 100 %, Zahl anklicken und 25 eintippen, Pfeil hoch = 30 %
-            { const bar = d.getElementById("mcTaskProg"), br = bar.getBoundingClientRect();
-              const at = type => new w.MouseEvent(type, { bubbles: true, cancelable: true, button: 0, clientX: br.left + br.width / 2, clientY: br.top + 1 });
-              bar.dispatchEvent(at("mousedown")); w.dispatchEvent(at("mouseup"));
-              out.prog = await saw(x => x.isCompleted); out.done = saved.isCompleted; await pick();
-              const num = d.getElementById("mcTaskProgNum"); num.click(); await ruhig(200);
-              const ni = num.querySelector("input"); if (ni) { ni.value = "25"; ni.dispatchEvent(new w.KeyboardEvent("keydown", { key: "Enter", bubbles: true })); }
-              await saw(x => !x.isCompleted && x.percentComplete == 25); out.back = [saved.isCompleted, saved.percentComplete]; await pick();
-              bar.focus(); bar.dispatchEvent(new w.KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true, cancelable: true }));
-              await saw(x => x.percentComplete == 30); out.arrow = saved.percentComplete; await pick(); }
-            // Status „Not Started“: geschrieben wird NEEDS-ACTION, nie STATUS:NONE
-            out.open = await menuPick("status", "Not Started") && await saw(x => x.status == "NEEDS-ACTION");
+            // Zustand statt Fortschritt (drei Zustände, designer D1): kein Strich und keine Zahl im Kopf; das Menü der Zeile
+            // „Status“ bietet Open, In Progress, Completed und Cancelled je mit grauem Ring; Completed erledigt,
+            // In Progress danach wieder offen in Arbeit (50 %), Cancelled sagt ab
+            out.noBar = !d.getElementById("mcTaskProg") && !d.getElementById("mcTaskProgNum");
+            { row("status").querySelector(".mc-ti-value").click();
+              const mp = await until(() => d.getElementById("mcTaskInfoMenu"), 3000);
+              out.stageMenu = mp ? [...mp.querySelectorAll("menuitem")].map(x => [x.getAttribute("label"), x.className]) : null; mp?.hidePopup(); await ruhig(300); }
+            out.prog = await menuPick("status", "Completed") && await saw(x => x.isCompleted); out.done = saved.isCompleted;
+            out.back = await menuPick("status", "In Progress") && await saw(x => !x.isCompleted && x.status == "IN-PROCESS")
+              ? [saved.isCompleted, saved.status, saved.percentComplete] : null;
+            out.cancel = await menuPick("status", "Cancelled") && await saw(x => x.status == "CANCELLED" && !x.isCompleted);
+            // Status „Open“: geschrieben wird NEEDS-ACTION, nie STATUS:NONE
+            out.open = await menuPick("status", "Open") && await saw(x => x.status == "NEEDS-ACTION");
             out.openStatus = saved.status;
             out.rep = await menuPick("repeat", "Every week"); out.repSaved = !!(await fresh()).recurrenceInfo;
             await menuPick("repeat", "Never"); out.repOff = !(await fresh()).recurrenceInfo;
@@ -18437,7 +18440,8 @@ def calendar_checks(m, results):
           return out;""")
         sc = res.get("scroll") or {}
         ok = (res.get("titleAlign") == ["start", "start"] and res.get("editable") and res.get("prio") and res.get("prioSaved") == 9 and res.get("prog") and res.get("done") is True
-              and res.get("back") == [False, 25] and res.get("arrow") == 30 and res.get("open") is True and res.get("rep") and res.get("repSaved") and res.get("repOff")
+              and res.get("noBar") and res.get("stageMenu") == [["Open", "mc-stage-0"], ["In Progress", "mc-stage-1"], ["Completed", "mc-stage-2"], ["Cancelled", "mc-stage-3"]]
+              and res.get("back") == [False, "IN-PROCESS", 50] and res.get("cancel") is True and res.get("open") is True and res.get("rep") and res.get("repSaved") and res.get("repOff")
               and res.get("locInput") and res.get("loc") == "Graz" and res.get("dueGone")
               and res.get("dueEdit") == {"date": True, "time": True, "input": False, "panel": True} and res.get("panelClosed")
               and res.get("timeAfterSmall") and res.get("timeAfterNotch") and res.get("timeAfterSmall") != res.get("timeAfterNotch")
@@ -18445,7 +18449,7 @@ def calendar_checks(m, results):
               and res.get("titleInput") and res.get("title") == "Halo Bearbeiten neu"
               and sc.get("can") and sc.get("head", 0) > 0 and sc.get("head") == sc.get("group"))
         return ok, f"{res}"
-    check("Aufgaben: Werte direkt in der Detailspalte ändern (Menüs, Felder, Datum zum Eintippen mit sofort offenem Monatskalender und „Remove“), sofort gespeichert; Fortschritt im Kopf (Strich, Zahl, Pfeiltasten), Titel linksbündig; Kopfkarte scrollt mit", tasks_info_edit, results)
+    check("Aufgaben: Werte direkt in der Detailspalte ändern (Menüs, Felder, Datum zum Eintippen mit sofort offenem Monatskalender und „Remove“), sofort gespeichert; Zustand über das Menü „Status“ (Open, In Progress, Completed, Cancelled) statt Fortschritt im Kopf, Titel linksbündig; Kopfkarte scrollt mit", tasks_info_edit, results)
 
     def task_alarms_keep():
         # Aufgaben: Aufgabe mit zwei Erinnerungen (aus einem anderen Programm): in der Detailspalte ändert sich nur die
@@ -36188,7 +36192,7 @@ Neu
 
     def task_board():
         # Kanban-Ansicht der Aufgaben (Entscheidung 9.11.2026): „Kanban View“ im „…“ neben Karten/Tabelle; drei Spalten
-        # nebeneinander nach Fortschritt (0 %, 1–99 %, 100 %) mit Titel und Anzahl, dieselben Karten; keine Detailspalte;
+        # nebeneinander nach Zustand (Open, In Progress, Completed statt Prozent) mit Titel und Anzahl, dieselben Karten; keine Detailspalte;
         # Klick wählt in Thunderbirds Liste; Doppelklick öffnet die Aufgabe; zurück zur Kartenansicht wie vorher
         res = m.js(CAL_CHECK_JS + r"""
           await groesse(1500, 900, 400);
@@ -36235,7 +36239,7 @@ Neu
               } finally { w.modifyEventWithDialog = orig; }
               out.dbl = opened2;
             }
-            // Ziehen: „offen“ nach Completed (erledigt), „halb“ nach Not Started (0 %), „fertig“ nach In Progress (50 %);
+            // Ziehen: „offen“ nach Completed (erledigt), „halb“ nach Open (offen, 0 %), „fertig“ nach In Progress (50 %);
             // Zielspalte beim Ziehen umrandet, Kopie der Karte folgt der Maus
             const dragTo = async (title, k) => {
               const cardOf = () => [...list.querySelectorAll(".mc-tc[data-index]")].find(x => x.querySelector(".mc-tc-title")?.textContent.includes(title));
@@ -36261,7 +36265,7 @@ Neu
             const moved = async () => [await after(saved[0]), await after(saved[1]), await after(saved[2])];
             for (const end = Date.now() + 5000; Date.now() < end && JSON.stringify(await moved()) != '["done","0","50"]';) await takt(25);
             out.moved = await moved();
-            // nach „Not Started“ gezogen: gespeichert wird ein erlaubter Status, nie STATUS:NONE
+            // nach „Open“ gezogen: gespeichert wird ein erlaubter Status, nie STATUS:NONE
             out.status = (await c.getItem(saved[1].id))?.status;
             // (die Karten zieht erst der nächste Bildwechsel nach Thunderbirds Meldung an die Liste nach – auf den
             // Stand der Spalten warten statt auf Ruhe)
@@ -36287,7 +36291,7 @@ Neu
         row = len(cols) == 3 and all(abs(x["r"]["t"] - cols[0]["r"]["t"]) <= 1 and x["r"]["w"] >= 200 and x["r"]["h"] >= 200 for x in cols) \
             and cols[0]["r"]["l"] < cols[1]["r"]["l"] < cols[2]["r"]["l"]
         ok = (res.get("label") == "Kanban View" and row
-              and [x["title"] for x in cols] == ["Not Started", "In Progress", "Completed"]
+              and [x["title"] for x in cols] == ["Open", "In Progress", "Completed"]
               and [x["tasks"] for x in cols] == [["Halo Kanban offen"], ["Halo Kanban halb"], ["Halo Kanban fertig"]]
               and res.get("countsMatch") and res.get("newRow") == [True, False, False]
               and res.get("details") == 0 and res.get("attr")
@@ -36297,7 +36301,7 @@ Neu
               and res.get("movedCols") == [["Halo Kanban halb"], ["Halo Kanban fertig"], ["Halo Kanban offen"]]
               and bk.get("cols") == 0 and bk.get("cards", 0) >= 2 and not bk.get("board"))
         return ok, f"{res}"
-    check("Aufgaben: Kanban-Ansicht über „…“, drei Spalten nach Fortschritt (Not Started, In Progress, Completed) mit Anzahl, ohne Detailspalte, Klick wählt, Doppelklick öffnet, Ziehen in eine Spalte setzt 0/50/100 %", task_board, results)
+    check("Aufgaben: Kanban-Ansicht über „…“, drei Spalten nach Zustand (Open, In Progress, Completed) mit Anzahl, ohne Detailspalte, Klick wählt, Doppelklick öffnet, Ziehen in eine Spalte setzt offen/in Arbeit/erledigt", task_board, results)
 
     def task_board_glass_edge():
         # Leiser Schatten in den Spalten der Kanban-Ansicht (Maintainer 18.12.2026, alle Bereiche): nur die gescrollte
@@ -36578,7 +36582,9 @@ Neu
             out.note = nd.getElementById("calendar-task-details-description").contentDocument.body.textContent;
             out.buttons = [...nd.querySelectorAll("#task-actions-toolbar > toolbarbutton")].map(b => b.id);
             out.complete = r(nd.getElementById("task-actions-markcompleted")); out.more = r(nd.getElementById("mcTaskMore"));
-            out.prog = r(nd.getElementById("mcTaskProg")); out.inner = [nw.innerWidth, nw.innerHeight];
+            // (Kopfkarte mit Streifen in Listenfarbe; Fortschrittsstrich und Zahl gibt es nicht mehr, drei Zustände)
+            out.prog = r(nd.getElementById("mcTaskStripe")); out.noBar = !nd.getElementById("mcTaskProg") && !nd.getElementById("mcTaskProgNum");
+            out.inner = [nw.innerWidth, nw.innerHeight];
             out.card = r(nd.getElementById("calendar-task-details-box"));
             // macOS: ohne eigene Titelleiste, Complete und „…“ in der Zeile der Fensterknöpfe (vorher 32 px Titelleiste darüber)
             out.titlebar = nw.outerHeight - nw.innerHeight; out.mac = Services.appinfo.OS == "Darwin";
@@ -36599,7 +36605,8 @@ Neu
               onPropertyChanged() {}, onPropertyDeleting() {}, onDeleteItem() {}, onModifyItem(item) { if (item.id == saved.id) mods++; } };
             c.addObserver(modObs);
             nd.getElementById("task-actions-markcompleted").click();
-            out.done = await until(() => nd.getElementById("task-actions-markcompleted").hasAttribute("data-done") && nd.getElementById("mcTaskProgNum").textContent.startsWith("100"), 4000);
+            out.done = await until(() => nd.getElementById("task-actions-markcompleted").hasAttribute("data-done")
+              && nd.querySelector('#mcTaskInfo .mc-ti-row[data-icon="status"] .mc-ti-value')?.textContent == "Completed", 4000);
             nd.getElementById("task-actions-markcompleted").click();
             out.undone = await until(() => !nd.getElementById("task-actions-markcompleted").hasAttribute("data-done"), 4000);
             // wieder offen: gespeichert ist ein erlaubter Status, nie STATUS:NONE
@@ -36629,7 +36636,7 @@ Neu
               # Knöpfe oben über der Kopfkarte, nicht darin (vorher griff die Lage der Toolbar-Zeile des Hauptfensters)
               and bool(res.get("card")) and cb["t"] + cb["h"] <= res["card"]["t"] and mb["t"] + mb["h"] <= res["card"]["t"] and cb["t"] >= 0 and mb["l"] + mb["w"] >= res["inner"][0] - 30
               and (not res.get("mac") or res.get("titlebar", 99) <= 2) and res.get("icon", [None, False])[1]
-              and pr and pr["h"] >= 20 and not res.get("dialogs") and res.get("count") == 1 and res.get("renamed") and res.get("done") and res.get("undone") and res.get("undoneStatus") == "NEEDS-ACTION" and res.get("mods") == 2
+              and pr and pr["h"] >= 20 and res.get("noBar") and not res.get("dialogs") and res.get("count") == 1 and res.get("renamed") and res.get("done") and res.get("undone") and res.get("undoneStatus") == "NEEDS-ACTION" and res.get("mods") == 2
               and res.get("menu") == ["Duplicate", "Move to List", "-", "Delete Task"] and res.get("closed") and not res.get("left"))
         return ok, f"{res}"
     check("Aufgaben: Aufgabe in eigenem Fenster (Doppelklick, Enter, ⌘O, Edit Task) mit derselben Ansicht wie die Detailspalte, oben Complete und „…“ (macOS in der Zeile der Fensterknöpfe, ohne Titelleiste), Bearbeiten, zweites Öffnen holt es nach vorn, Löschen schließt es", task_window, results)
@@ -36817,7 +36824,7 @@ Neu
             and a["det"] and b["det"] and abs(a["det"][0] - b["det"][0]) <= 1 and b["det"][1] <= b["inner"] + 1
         ok = (same(ne, nf) and same(ne, nx) and res.get("narrowRows") == [True, True]
               and res.get("allDayBefore") is False and res.get("allDay") and res.get("allDayShown")
-              and res.get("statusMenu") == ["Not Started", "In Progress", "Completed", "Cancelled"] and res.get("completed")
+              and res.get("statusMenu") == ["Open", "In Progress", "Completed", "Cancelled"] and res.get("completed")
               and res.get("doneRow") == ["Completed On", False] and res.get("cancelled") and res.get("doneGone")
               and res.get("attach") == "example.org/plan.pdf" and res.get("addLink") == "Add Link…" and res.get("attachGone")
               and res.get("edit") == ["on", True, ["bold", "italic", "underline", "insertUnorderedList", "insertOrderedList", "createLink"]]
@@ -37279,7 +37286,7 @@ Neu
     check("Aufgaben: eigenes Aufgabenfenster – ⌘D dupliziert nicht, solange im Titelfeld getippt wird, außerhalb eines Felds weiter", task_window_dup_typing, results)
 
     def task_bar_cancel():
-        # Rechtsklick auf den Fortschrittsstrich, „Cancelled“: auch eine erledigte Aufgabe wird abgesagt (vorher blieb sie
+        # Menü der Zeile „Status“ (früher Rechtsklick auf den Fortschrittsstrich), „Cancelled“: auch eine erledigte Aufgabe wird abgesagt (vorher blieb sie
         # über Erledigt-Datum und 100 % erledigt, nur der Status wechselte unsichtbar)
         res = m.js(CAL_CHECK_JS + r"""
           await groesse(1500, 900, 400);
@@ -37298,8 +37305,10 @@ Neu
             await bis(() => d.getElementById("calendar-task-details-title")?.textContent.includes("Halo Absage") && d.querySelector('#mcTaskInfo .mc-ti-row[data-icon="status"]'), "Details", 6000);
             await ruhig(300);
             out.before = (await cur())?.isCompleted;
-            d.getElementById("mcTaskProg").dispatchEvent(new w.MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
-            const p = await bis(() => { const x = d.getElementById("mcTaskInfoMenu"); return x?.state == "open" ? x : null; }, "Menü am Strich", 3000);
+            // (drei Zustände: kein Fortschrittsstrich mehr, abgesagt wird über das Menü der Zeile „Status“)
+            out.noBar = !d.getElementById("mcTaskProg");
+            d.querySelector('#mcTaskInfo .mc-ti-row[data-icon="status"] .mc-ti-value').click();
+            const p = await bis(() => { const x = d.getElementById("mcTaskInfoMenu"); return x?.state == "open" ? x : null; }, "Menü Status", 3000);
             out.menu = [...p.children].map(x => x.getAttribute("label") || "-");
             [...p.children].find(x => x.getAttribute("label") == "Cancelled")?.doCommand(); p.hidePopup();
             for (let i = 0; i < 40 && (await cur())?.status != "CANCELLED"; i++) await wait(100);
@@ -37310,9 +37319,9 @@ Neu
             for (const tb of [...tm.tabInfo].slice(1)) tm.closeTab(tb);
           }
           return out;""")
-        ok = res.get("before") is True and "Cancelled" in (res.get("menu") or []) and res.get("after") == ["CANCELLED", False]
+        ok = res.get("before") is True and res.get("noBar") and "Cancelled" in (res.get("menu") or []) and res.get("after") == ["CANCELLED", False]
         return ok, f"{res}"
-    check("Aufgaben: „Cancelled“ im Menü des Fortschrittsstrichs sagt auch eine erledigte Aufgabe ab", task_bar_cancel, results)
+    check("Aufgaben: „Cancelled“ im Menü „Status“ der Detailspalte sagt auch eine erledigte Aufgabe ab", task_bar_cancel, results)
 
     def task_series_repeat():
         # Die eigenen Ansichten (Heute, Offen …) zeigen von einer Serie nur Vorkommen: „Repeat“ → „Never“ in der Detailspalte
@@ -37450,13 +37459,14 @@ Neu
             await ruhig(600);
             out.saved = !!(await c.getItem(saved.id))?.recurrenceInfo?.getExceptionFor(occ.recurrenceId)?.isCompleted;
             out.done = btn.hasAttribute("data-done");
-            out.num = nd.getElementById("mcTaskProgNum").textContent.replace(/\s/g, "");
+            // (Zustand in der Zeile „Status“ statt Prozentzahl im Kopf)
+            out.num = nd.querySelector('#mcTaskInfo .mc-ti-row[data-icon="status"] .mc-ti-value')?.textContent;
           } finally {
             for (const x of wins()) x.close();
             for (const x of await items("Halo Fensterserie")) { try { await c.deleteItem(x); } catch {} }
           }
           return out;""")
-        ok = res.get("occurrence") is True and res.get("saved") is True and res.get("done") is True and res.get("num") == "100%"
+        ok = res.get("occurrence") is True and res.get("saved") is True and res.get("done") is True and res.get("num") == "Completed"
         return ok, f"{res}"
     check("Aufgaben: Vorkommen einer Serie im eigenen Fenster bleibt nach „Complete“ das Vorkommen (erledigt)", task_window_occurrence, results)
 
@@ -37799,8 +37809,8 @@ Neu
 
     def task_cards():
         # Kartenansicht der Aufgaben nach Entwurf I (Entscheidung 6.11.2026): Menü heißt „Card View“; je Karte links der
-        # Farbstreifen der Liste, oben Titel mit Priorität, rechts Fortschrittsstrich (offener Teil rot gestrichelt) und
-        # unten daneben „n %“, Streifen und Strich gleich hoch (mindestens 48 px), darunter Fälligkeit (überfällig rot) und
+        # Farbstreifen der Liste (mindestens 48 px), oben Titel mit Priorität, unten rechts der Zustand grau mit Ring statt
+        # Fortschrittsstrich und „n %“ (offen zeigt nichts; drei Zustände, designer D1), darunter Fälligkeit (überfällig rot) und
         # Kategorien als Kapseln; kein Abhak-Kreis; Auswahl als Rahmen in Akzentfarbe; Klick wählt in Thunderbirds Liste
         # (Details rechts), Erledigen über den Befehl; Tabellenansicht zeigt wieder Thunderbirds Liste
         res = m.js(CAL_CHECK_JS + r"""
@@ -37824,22 +37834,26 @@ Neu
             tree.view.selection.clearSelection(); await ruhig(300);
             const cs = csOf(card), r = card.getBoundingClientRect();
             const R = e => { const b = e?.getBoundingClientRect(); return b ? { l: Math.round(b.left), t: Math.round(b.top), r: Math.round(b.right), b: Math.round(b.bottom), h: Math.round(b.height), w: Math.round(b.width) } : null; };
-            const stripe = card.querySelector(".mc-tc-stripe"), bar = card.querySelector(".mc-tc-bar"), pct = card.querySelector(".mc-tc-pct"), ttl = card.querySelector(".mc-tc-title");
+            // (drei Zustände statt Prozent: kein Strich, keine Zahl; eine offene Aufgabe zeigt keinen Zustand)
+            const stripe = card.querySelector(".mc-tc-stripe"), ttl = card.querySelector(".mc-tc-title");
+            const ring = e => e && (s => ({ w: s.width, img: s.backgroundImage }))(w.getComputedStyle(e, "::before"));
             out.look = { radius: cs.borderTopLeftRadius, hairline: cs.boxShadow.includes("0.5px"), h: Math.round(r.height), check: !!card.querySelector(".mc-tc-check"),
                          order: [...card.children].map(e => e.className.split(" ")[0]), prio: card.querySelector(".mc-tc-prio")?.textContent,
-                         stripe: R(stripe), bar: R(bar), pct: R(pct), pctText: pct?.textContent, title: R(ttl), card: R(card),
+                         stripe: R(stripe), title: R(ttl), card: R(card), stage: card.dataset.stage,
+                         old: !!card.querySelector(".mc-tc-bar, .mc-tc-pct, .mc-tc-fill, .mc-tc-state"),
                          stripeColor: stripe && csOf(stripe).backgroundColor, calColor: colorOf(d, c.getProperty("color")),
-                         barDashed: bar && csOf(bar).backgroundImage.slice(0, 25), fillH: Math.round(card.querySelector(".mc-tc-fill")?.getBoundingClientRect().height ?? -1),
                          due: card.querySelector(".mc-tc-due")?.textContent, overdue: card.querySelector(".mc-tc-due")?.hasAttribute("data-overdue"),
                          chips: [...card.querySelectorAll(".mc-tc-chip")].map(x => [x.textContent, csOf(x).borderTopLeftRadius]),
                          treeShown: w.getComputedStyle(tree).opacity != "0" || w.getComputedStyle(tree).pointerEvents != "none" };
-            // zweite Karte: überfällig rot, Ort, Beschreibung auf zwei Zeilen, Strich zur Hälfte gefüllt (gelb), Karte nur nach unten gewachsen
+            // zweite Karte: überfällig rot, Ort, Beschreibung auf zwei Zeilen, Zustand „In Progress“ unten rechts grau mit
+            // halb gefülltem Ring (11 px), bündig mit der letzten Zeile, Karte nur nach unten gewachsen
             const lc = [...list.children].find(k => /Halo Spätaufgabe/.test(k.textContent));
-            const lb = lc?.querySelector(".mc-tc-bar"), lf = lc?.querySelector(".mc-tc-fill"), ld = lc?.querySelector(".mc-tc-due"), ln = lc?.querySelector(".mc-tc-note");
+            const ls = lc?.querySelector(".mc-tc-state"), ld = lc?.querySelector(".mc-tc-due"), ln = lc?.querySelector(".mc-tc-note");
             out.late = lc ? { overdue: ld?.hasAttribute("data-overdue"), dueColor: ld && csOf(ld).color, red: colorOf(d, "var(--mt-prog-0)"),
                               where: lc.querySelector(".mc-tc-where")?.textContent, noteH: Math.round(ln?.getBoundingClientRect().height ?? -1), noteLine: ln && csOf(ln).lineHeight,
-                              pct: lc.querySelector(".mc-tc-pct")?.textContent, step: lc.dataset.step, fillH: Math.round(lf?.getBoundingClientRect().height ?? -1), barH: Math.round(lb?.getBoundingClientRect().height ?? -1),
-                              fillColor: lf && csOf(lf).backgroundColor, want: colorOf(d, "var(--mt-prog-50)"), stripe: R(lc.querySelector(".mc-tc-stripe")), bar: R(lb), pctBox: R(lc.querySelector(".mc-tc-pct")),
+                              stage: lc.dataset.stage, state: ls?.textContent, ring: ring(ls), stateColor: ls && csOf(ls).color, grey: colorOf(d, "var(--mt-text-secondary)"),
+                              old: !!lc.querySelector(".mc-tc-bar, .mc-tc-pct, .mc-tc-fill"),
+                              stripe: R(lc.querySelector(".mc-tc-stripe")), stateBox: R(ls), card: R(lc),
                               h: Math.round(lc.getBoundingClientRect().height), w: Math.round(lc.getBoundingClientRect().width) } : null;
             // Klick auf die Karte: Thunderbirds Liste wählt die Aufgabe, Details zeigen sie; Auswahl als Rahmen, nicht als Fläche
             const rect = card.getBoundingClientRect();
@@ -37869,15 +37883,15 @@ Neu
             } finally { w.modifyEventWithDialog = origModify; }
             out.edited = edited;
             cmenu?.hidePopup(); await ruhig(300);
-            // Erledigen über den Befehl (kein Kreis mehr): Strich ganz grün, „100 %“
+            // Erledigen über den Befehl (kein Kreis mehr): Zustand „Completed“, Ring gefüllt mit Haken
             d.getElementById("calendar_toggle_completed_command").doCommand();
             await till(async () => (await c.getItem(saved.id))?.isCompleted, 4000); await (async () => { for (let i = 0; i < 80 && !(await c.getItem(saved.id))?.isCompleted; i++) await new Promise(r => setTimeout(r, 50)); })(); await ruhig(500);
             out.completed = !!(await c.getItem(saved.id))?.isCompleted;
             // (erledigte Aufgaben zeigt erst der Filter „Alle“)
             w.taskViewUpdate("all"); await bis(() => [...list.children].find(k => /Halo Kartenaufgabe/.test(k.textContent)), "erledigte Karte", 4000).catch(() => {}); await ruhig(400);
             const dc = [...list.children].find(k => /Halo Kartenaufgabe/.test(k.textContent));
-            out.done = dc ? { step: dc.dataset.step, pct: dc.querySelector(".mc-tc-pct")?.textContent, fillH: Math.round(dc.querySelector(".mc-tc-fill").getBoundingClientRect().height),
-                              barH: Math.round(dc.querySelector(".mc-tc-bar").getBoundingClientRect().height), fill: csOf(dc.querySelector(".mc-tc-fill")).backgroundColor, want: colorOf(d, "var(--mt-prog-100)") } : null;
+            out.done = dc ? { stage: dc.dataset.stage, state: dc.querySelector(".mc-tc-state")?.textContent, ring: ring(dc.querySelector(".mc-tc-state")),
+                              completed: dc.hasAttribute("data-completed") } : null;
             // Menü: „Card View“ statt „List View“
             const popup = d.getElementById("mcTaskFilterPopup");
             if (popup) popup.dataset.kind = "view";
@@ -37898,28 +37912,31 @@ Neu
           }
           return out;""")
         lk, sl, lt, dn = res.get("look") or {}, res.get("selected") or {}, res.get("late") or {}, res.get("done") or {}
-        st, br, pc, tt, cd = lk.get("stripe") or {}, lk.get("bar") or {}, lk.get("pct") or {}, lk.get("title") or {}, lk.get("card") or {}
-        layout = (bool(st) and bool(br) and bool(pc) and st["w"] == 4 and br["w"] == 4 and st["h"] >= 48 and st["h"] == br["h"] and st["t"] == br["t"]
-                  and abs(pc["b"] - br["b"]) <= 3 and pc["r"] < br["l"] and br["l"] - pc["r"] <= 14 and abs(tt["t"] - st["t"]) <= 1 and tt["l"] - st["r"] == 12
-                  and st["l"] - cd["l"] == 12 and cd["r"] - br["r"] == 14)
-        lst, lbr, lpc = lt.get("stripe") or {}, lt.get("bar") or {}, lt.get("pctBox") or {}
+        st, tt, cd = lk.get("stripe") or {}, lk.get("title") or {}, lk.get("card") or {}
+        layout = (bool(st) and bool(tt) and st["w"] == 4 and st["h"] >= 48 and abs(tt["t"] - st["t"]) <= 1 and tt["l"] - st["r"] == 12
+                  and st["l"] - cd["l"] == 12)
+        lst, lsb, lcd = lt.get("stripe") or {}, lt.get("stateBox") or {}, lt.get("card") or {}
+        lring = lt.get("ring") or {}
         late = (lt.get("overdue") and same_color(lt.get("dueColor", ""), lt.get("red", "")) and lt.get("where") == "Halo Ort"
-                and lt.get("noteH", -1) == 2 * round(float((lt.get("noteLine") or "0px")[:-2])) and lt.get("pct") == "50 %" and lt.get("step") == "50"
-                and abs(lt.get("fillH", -1) * 2 - lt.get("barH", 0)) <= 1 and same_color(lt.get("fillColor", ""), lt.get("want", ""))
-                and lst and lbr and lst["h"] == lbr["h"] and lst["h"] > 48 and abs(lpc["b"] - lbr["b"]) <= 3 and lt.get("h", 0) > lk.get("h", 0) and lt.get("w") == cd.get("w"))
+                and lt.get("noteH", -1) == 2 * round(float((lt.get("noteLine") or "0px")[:-2]))
+                and lt.get("stage") == "progress" and lt.get("state") == "In Progress" and not lt.get("old")
+                and lring.get("w") == "11px" and "conic-gradient" in (lring.get("img") or "") and same_color(lt.get("stateColor", ""), lt.get("grey", ""))
+                and lst and lsb and lcd and lst["h"] > 48 and abs(lsb["b"] - lst["b"]) <= 3 and abs(lcd["r"] - lsb["r"] - 14) <= 1
+                and lt.get("h", 0) > lk.get("h", 0) and lt.get("w") == cd.get("w"))
         ok = (res.get("card") and lk.get("radius") == "12px" and lk.get("hairline") and not lk.get("check") and lk.get("prio") == "!!!"
-              and lk.get("order") == ["mc-tc-stripe", "mc-tc-title", "mc-tc-pct", "mc-tc-bar", "mc-tc-row", "mc-tc-cats"]
-              and lk.get("pctText") == "0 %" and lk.get("fillH") == 0 and lk.get("barDashed") == "repeating-linear-gradient" and same_color(lk.get("stripeColor", ""), lk.get("calColor", ""))
+              and lk.get("order") == ["mc-tc-stripe", "mc-tc-title", "mc-tc-row", "mc-tc-cats"]
+              and lk.get("stage") == "open" and not lk.get("old") and same_color(lk.get("stripeColor", ""), lk.get("calColor", ""))
               and lk.get("due") and not lk.get("overdue") and lk.get("chips") == [["Halo Kategorie", "10px"]] and layout and late
               and not lk.get("treeShown") and sl.get("task") == "Halo Kartenaufgabe" and sl.get("card") and sl.get("focused")
               and not same_color(sl.get("bg", ""), sl.get("accent", "")) and sl.get("frameWide") and same_color(sl.get("frameColor") or "", sl.get("accent", ""))
               and same_color(sl.get("titleColor", ""), sl.get("text", ""))
-              and res.get("completed") and dn.get("step") == "100" and dn.get("pct") == "100 %" and dn.get("fillH") == dn.get("barH") and same_color(dn.get("fill", ""), dn.get("want", ""))
+              and res.get("completed") and dn.get("stage") == "done" and dn.get("state") == "Completed" and dn.get("completed")
+              and "check.svg" in ((dn.get("ring") or {}).get("img") or "")
               and (res.get("menu") or [None])[0] == "Card View"
               and res.get("table") == {"cards": True, "tree": False, "checked": ["list"], "pref": "gelöscht"} and res.get("menuDup") == [] and res.get("menuN", 0) >= 4
               and res.get("menuFirst") == "Edit Task…" and not res.get("openTask") and res.get("edited") == "Halo Kartenaufgabe")
         return ok, f"{res}"
-    check("Aufgaben: Kartenansicht nach Entwurf I (Streifen der Liste links, Titel, Fortschrittsstrich rechts mit „n %“, Datum/Ort/Beschreibung/Kategorien darunter, kein Kreis, Auswahl als Rahmen), Kontextmenü mit „Edit Task…“ ganz oben, gespeichertes „table“ zeigt Karten und wird gelöscht", task_cards, results)
+    check("Aufgaben: Kartenansicht nach Entwurf I (Streifen der Liste links, Titel, Zustand unten rechts grau mit Ring statt Fortschrittsstrich, Datum/Ort/Beschreibung/Kategorien darunter, kein Kreis, Auswahl als Rahmen), Kontextmenü mit „Edit Task…“ ganz oben, gespeichertes „table“ zeigt Karten und wird gelöscht", task_cards, results)
 
     def hit_look_ok(look, sel=True):
         # Treffer-Markierung wie die Vorlage (Mail- und Aufgaben-Karten gleich): deckend #F4F0C1, dunkel #686748, Radius 0,
@@ -38197,8 +38214,7 @@ Neu
             const title = card?.querySelector(".mc-tc-title"), due = card?.querySelector(".mc-tc-due");
             out.card = card ? { cancelled: card.hasAttribute("data-cancelled"), stage: card.dataset.stage, state: card.querySelector(".mc-tc-state")?.textContent,
               title: csOf(title).color, want: colorOf(d, "var(--mt-text-tertiary)"), deco: csOf(title).textDecorationLine,
-              overdue: !!due?.hasAttribute("data-overdue"), dueColor: due ? csOf(due).color : null } : null;
-            // zwei offene Aufgaben wählen, „Status“ > „In Progress“, dann einmal Rückgängig
+              overdue: !!due?.hasAttribute("data-overdue"), dueColor: due ? csOf(due).color : null } : null;            // zwei offene Aufgaben wählen, „Status“ > „In Progress“, dann einmal Rückgängig
             await pick("all");
             const idx = name => tree.mTaskArray.findIndex(t => t.title == name);
             tree.focus(); tree.view.selection.select(idx("Halo Zustand Stapel 1")); tree.view.selection.toggleSelect(idx("Halo Zustand Stapel 2")); await ruhig(400);
@@ -38224,8 +38240,7 @@ Neu
               and "Halo Zustand Abgesagt" not in (res.get("open") or []) and all(s in (res.get("open") or []) for s in stapel)
               and res.get("completed") == ["Halo Zustand Abgesagt"]
               and k.get("cancelled") and k.get("stage") == "cancelled" and k.get("state") == "Cancelled"
-              and same_color(k.get("title", ""), k.get("want", "")) and k.get("deco") == "none" and not k.get("overdue")
-              and res.get("selected") == 2 and res.get("menuLabel") == "Status"
+              and same_color(k.get("title", ""), k.get("want", "")) and k.get("deco") == "none" and not k.get("overdue")              and res.get("selected") == 2 and res.get("menuLabel") == "Status"
               and res.get("batch") == ["IN-PROCESS", "IN-PROCESS"] and all(s != "IN-PROCESS" for s in (res.get("undo") or ["IN-PROCESS"])))
         return ok, f"{res}"
     check("Aufgaben: „In Progress“ zeigt auch Aufgaben mit Status in Arbeit ohne Prozentwert, abgesagte stehen grau mit „Cancelled“ unter „Completed“ statt unter „Open“, das Menü „Status“ ändert mehrere Aufgaben in einem Rückgängig-Schritt", task_stage_lists, results)

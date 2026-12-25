@@ -14,6 +14,18 @@
 # ohne „ · wartet auf …“ in der Aufwandszeile, nicht unterwegs (nur „In Progress“: letzter Vermerk „committet …“ ohne späteres
 # „zurück“, „Fehlversuch“, „zurückgenommen“, „Abnahme: Rest“; Todo ist nie unterwegs) und nicht in --ohne. Ablauf und Betrieb nie (Punkt 10); „Tests: …“ nur Flacker-Einträge.
 # Modell nach der Aufwandszeile, bis Aufwand 4 immer Sonnet (Punkt 6); ohne gültige Zeile Aufwand 5, Opus.
+# Baubar-Prüfung vor der Wahl (Fable 25.12.2026 Abschnitt 5 Teil B; AGENTS.md Auswahlregel Punkt 5, Maintainer 25.12.2026): nicht
+# gewählt wird ein Eintrag, wenn
+#   A von Hand belegt: in ~/halo-nacht/in-arbeit.tsv (HALO_IN_ARBEIT) steht eine Zeile mit „wer“ = hand, jünger als 3 Tage
+#     (Zeilen der Läufe sperren nie; der nächste Status räumt die Zeile, tests/board.sh);
+#   B auf einem Nebenzweig: der Text nennt (nach dem letzten Vermerk „Fehlversuch“/„zurückgenommen“) einen Commit, der im
+#     Checkout ~/halo-spaces (HALO_SPACES_REPO) höchstens 14 Tage alt ist, auf einem Zweig liegt und nicht auf main bzw.
+#     origin/main (auch nicht als gleicher Patch); oder ein höchstens 14 Tage alter Zweig trägt die Kurz-Kennung (letzte fünf
+#     Zeichen der Item-ID) im Namen und hat Commits, die nicht auf main sind.
+# Jeder übersprungene Eintrag steht mit Grund und Beginn in ~/halo-nacht/nicht-waehlbar.tsv (HALO_NICHT_WAEHLBAR; Spalten
+# Item-ID, Art A|B|wartet, seit (Epoche), Grund, Titel, gemeldet (Epoche oder -)); Zeilen „wartet“ schreibt tests/lauf.sh, hier
+# bleiben sie, solange der Eintrag offen ist und den Zusatz trägt. Grund je Eintrag auf stderr. Fehlt in-arbeit.tsv, der Checkout
+# oder der Commit, wird nicht gesperrt (ein Fehler der Prüfung sperrt nie).
 #
 #   tests/gruppe-waehlen.zsh --frei <Punkte> --phase nacht|tag|abend --bis <HH:MM> [--ohne <Datei mit IDs>] [--jetzt <ISO>]
 # Ausgabe: Zeile 1 „gruppe <Name>“, danach je Eintrag „<Item-ID>\t<Aufwand>\t<Modell>\t<Titel>“; eine Begründung auf
@@ -114,12 +126,14 @@ PY
   exit $?
 fi
 
+GW_IN_ARBEIT=${HALO_IN_ARBEIT:-$HOME/halo-nacht/in-arbeit.tsv} GW_SPACES=${HALO_SPACES_REPO:-$HOME/halo-spaces} \
+GW_NW=${HALO_NICHT_WAEHLBAR:-$HOME/halo-nacht/nicht-waehlbar.tsv} \
 GW_FREI=$FREI GW_PHASE=$PHASE GW_BIS=$BIS GW_JETZT=$JETZT GW_OHNE=$OHNE \
 GW_VORRANG=${HALO_VORRANG:-$HOME/halo-nacht/vorrang.txt} GW_VERBRAUCH=${HALO_GW_VERBRAUCH:-$HOME/halo-nacht/verbrauch-je-eintrag.tsv} \
 GW_MIN=$K[GRUPPE_MIN] GW_MAX=$( [[ $PHASE == nacht ]] && print $K[GRUPPE_MAX_NACHT] || print $K[GRUPPE_MAX_TAG] ) \
 GW_PS=$K[PUNKTE_JE_AUFWAND_SONNET] GW_PO=$K[PUNKTE_JE_AUFWAND_OPUS] GW_BAU=$K[RUNDE_MAX] GW_TEST=$K[TESTRUNDE] \
 python3 -X utf8 -I - $T/board.json <<'PY'
-import json, os, re, sys, datetime as dt
+import json, os, re, subprocess, sys, time, datetime as dt
 from zoneinfo import ZoneInfo
 e = os.environ
 W = ZoneInfo("Europe/Vienna")
@@ -149,18 +163,151 @@ def unterwegs(body):
     return last == "committet"
 def anfang(t):
     return re.split(r"[:(/,]", t, maxsplit=1)[0].strip() or t
+
+# --- Baubar-Prüfung (Teil B); jeder Fehler hier sperrt nichts ---
+JETZT_S = int(jetzt.timestamp())
+TAG3, TAG14 = 3 * 86400, 14 * 86400
+def von_hand():   # Frage A: {Item-ID: Grund}
+    aus = {}
+    for z in lies(e.get("GW_IN_ARBEIT") or ""):
+        t = z.split("\t")
+        if len(t) >= 7 and t[0].isdigit() and t[6].strip() == "hand" and 0 <= JETZT_S - int(t[0]) < TAG3:
+            aus[t[1]] = "von Hand belegt seit %s (in-arbeit.tsv, Zweig %s)" % (
+                dt.datetime.fromtimestamp(int(t[0]), W).strftime("%d.%m. %H:%M"), t[4] or "-")
+    return aus
+class Repo:
+    def __init__(self, pfad):
+        self.p = pfad
+        self.mains = [r for r in ("origin/main", "main") if self.git("rev-parse", "-q", "--verify", r + "^{commit}")[0] == 0]
+        self.pids = None
+        if not self.mains: raise RuntimeError("kein main")
+        refs = self.git("for-each-ref", "--format=%(refname)\t%(refname:short)\t%(committerdate:unix)", "refs/heads", "refs/remotes")[1]
+        self.zweige = []
+        for z in refs.splitlines():
+            t = z.split("\t")
+            if len(t) == 3 and t[0] not in ("refs/heads/main", "refs/remotes/origin/main", "refs/remotes/origin/HEAD") and t[2].isdigit():
+                self.zweige.append((t[0], t[1], int(t[2])))
+    def git(self, *a, eingabe=None):
+        r = subprocess.run(["git", "-C", self.p, *a], capture_output=True, text=True, input=eingabe, timeout=60)
+        return r.returncode, r.stdout.strip()
+    def auf_main(self, h):
+        return any(self.git("merge-base", "--is-ancestor", h, m)[0] == 0 for m in self.mains)
+    def patch_id(self, h):
+        r = subprocess.run("git -C '%s' show %s | git patch-id --stable" % (self.p, h), shell=True, capture_output=True, text=True, timeout=60)
+        return (r.stdout.split() or [None])[0]
+    def patch_auf_main(self, h):
+        if self.pids is None:
+            r = subprocess.run("git -C '%s' log --no-merges --since=30.days -p %s | git patch-id --stable" % (self.p, " ".join(self.mains)),
+                               shell=True, capture_output=True, text=True, timeout=120)
+            self.pids = {z.split()[0] for z in r.stdout.splitlines() if z.strip()}
+        pid = self.patch_id(h)
+        return bool(pid) and pid in self.pids
+    def neben(self, h):   # Commit nur auf einem Nebenzweig → Name des Zweigs, sonst None
+        if self.auf_main(h) or self.patch_auf_main(h): return None
+        z = self.git("for-each-ref", "--contains", h, "--format=%(refname:short)", "refs/heads", "refs/remotes")[1].split()
+        z = [x for x in z if x not in ("main", "origin/main", "origin/HEAD", "origin")]
+        return z[0] if z else None
+HEXW = re.compile(r"(?<![0-9A-Za-z#/])[0-9a-f]{7,40}(?![0-9A-Za-z])")
+LOESCHT = re.compile(r"Fehlversuch|zurückgenommen|Rücknahme", re.I)
+def nebenzweig(kand_items):   # Frage B: {Item-ID: Grund}
+    aus = {}
+    sp = e.get("GW_SPACES") or ""
+    if not os.path.isdir(os.path.join(sp, ".git")) and not os.path.isfile(os.path.join(sp, ".git")): return aus
+    r = Repo(sp)
+    # Hashes je Eintrag: nur Absätze nach dem letzten Vermerk „Fehlversuch“/„zurückgenommen“ (der Commit gilt dann nicht mehr)
+    je = {}
+    for it in kand_items:
+        abs_ = re.split(r"\n\s*\n", it.get("body") or "")
+        letzte = max([i for i, a in enumerate(abs_) if LOESCHT.search(a)] or [-1])
+        hs = [m for a in abs_[letzte + 1:] for m in HEXW.findall(a) if not m.isdigit() and re.search(r"[a-f]", m)]
+        if hs: je[it["id"]] = list(dict.fromkeys(hs))
+    alle = sorted({h for hs in je.values() for h in hs})
+    voll = {}
+    if alle:
+        rc, out = r.git("cat-file", "--batch-check=%(objectname) %(objecttype)", eingabe="".join(h + "^{commit}\n" for h in alle))
+        for h, z in zip(alle, out.splitlines()):
+            t = z.split()
+            if len(t) == 2 and t[1] == "commit": voll[h] = t[0]
+    alter = {}
+    if voll:
+        out = r.git("log", "--no-walk=unsorted", "--format=%H %ct", *sorted(set(voll.values())))[1]
+        for z in out.splitlines():
+            t = z.split()
+            if len(t) == 2 and t[1].isdigit(): alter[t[0]] = int(t[1])
+    geprueft = {}
+    for i, hs in je.items():
+        for h in hs:
+            f = voll.get(h)
+            if not f or JETZT_S - alter.get(f, 0) > TAG14: continue
+            if f not in geprueft: geprueft[f] = r.neben(f)
+            if geprueft[f]:
+                aus[i] = "Text nennt Commit %s, nur auf Nebenzweig %s" % (h[:8], geprueft[f]); break
+    # Zweig mit Kurz-Kennung im Namen, höchstens 14 Tage alt, mit Commits nicht auf main
+    junge = [z for z in r.zweige if JETZT_S - z[2] <= TAG14]
+    for it in kand_items:
+        if it["id"] in aus: continue
+        k = it["id"][-5:]
+        muster = re.compile(r"(?:^|[/_.-])%s(?:[/_.-]|$)" % re.escape(k), re.I)
+        for ref, kurz, _ in junge:
+            if not muster.search(kurz.split("/", 1)[1] if kurz.startswith("origin/") else kurz): continue
+            offen = [z[2:] for z in r.git("cherry", r.mains[0], ref)[1].splitlines() if z.startswith("+ ")]
+            offen = [c for c in offen if not r.auf_main(c)]
+            if offen:
+                aus[it["id"]] = "Zweig %s mit %d Commit(s) nicht auf main" % (kurz, len(offen)); break
+    return aus
+gesperrt = {}
+def sonst_waehlbar(it):   # dieselben Bedingungen wie unten, ohne die Baubar-Prüfung (nur solche Einträge prüfen und auflisten)
+    st, body = it.get("status") or "", it.get("body") or ""
+    if st not in ("Todo", "In Progress") or it["id"] in ohne or (st == "In Progress" and unterwegs(body)): return False
+    m = ZEILE.search(body)
+    return not (m and m.group(3))
+offen_items = [it for it in items if sonst_waehlbar(it)]
+for art, f in (("A", lambda: von_hand()), ("B", lambda: nebenzweig(offen_items))):
+    try:
+        for i, g in f().items(): gesperrt.setdefault(i, (art, g))
+    except Exception as x:
+        warum("Baubar-Prüfung %s übersprungen (%s) – sperrt nichts" % (art, x))
 kand = []
 for it in items:
     st, t, body = it.get("status") or "", it.get("title") or "", it.get("body") or ""
     if st not in ("Todo", "In Progress") or it["id"] in ohne or (st == "In Progress" and unterwegs(body)): continue
     m = ZEILE.search(body)
     if m and m.group(3): continue
+    if it["id"] in gesperrt:
+        warum("nicht baubar %s „%s“: %s" % (it["id"][-5:], " ".join(t.split())[:70], gesperrt[it["id"]][1])); continue
     a, mod = (int(m.group(1)), m.group(2)) if m else (5, "Opus")
     modell = "sonnet" if a <= 4 else mod.lower()
     kosten = verbrauch.get(it["id"], a * float(e["GW_PS"] if modell == "sonnet" else e["GW_PO"]))
     kand.append(dict(id=it["id"], t=t, a=a, m=modell, k=kosten, ip=st == "In Progress", g=anfang(t),
                      krit=bool(re.search(r"^Kritisch: ja\s*$", body, re.M)),
                      flacker=bool(re.search(r"flacker", t + "\n" + body, re.I))))
+# Liste der nicht wählbaren Einträge: A/B neu aus dieser Prüfung (Beginn bleibt), „wartet“ (tests/lauf.sh) bleibt, solange der
+# Eintrag offen ist und den Zusatz trägt
+def liste_schreiben():
+    p = e.get("GW_NW") or ""
+    if not p: return
+    alt = {}
+    for z in lies(p):
+        t = z.split("\t")
+        if len(t) >= 6 and t[2].isdigit(): alt[(t[0], t[1])] = t
+    offen = {it["id"]: it for it in items if (it.get("status") or "") != "Done"}
+    neu = []
+    for (i, art), t in alt.items():
+        if art == "wartet" and i in offen:
+            m = ZEILE.search(offen[i].get("body") or "")
+            if m and m.group(3): neu.append(t[:6])
+    for i, (art, g) in gesperrt.items():
+        if i not in offen: continue
+        a = alt.get((i, art))
+        ti = " ".join((offen[i].get("title") or "").split())
+        neu.append([i, art, a[2] if a else str(JETZT_S), g.replace("\t", " "), ti.replace("\t", " "), a[5] if a else "-"])
+    try:
+        with open(p + ".neu", "w", encoding="utf-8") as f:
+            for t in neu: f.write("\t".join(t) + "\n")
+        os.replace(p + ".neu", p)
+    except OSError as x:
+        warum("nicht-waehlbar.tsv nicht schreibbar (%s)" % x)
+liste_schreiben()
 def ausgabe(name, liste, grund):
     warum("%s: %s" % (name, grund))
     print("gruppe %s" % name)

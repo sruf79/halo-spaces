@@ -9461,8 +9461,10 @@ function hookNachruecken(a3, restorers) {
   // vor einer Änderung (Hülle vor Thunderbirds Aufruf): Plätze und Mails der Karten merken, einmal je Änderung
   const vor = () => {
     try {
-      // ein Merkstand, der nie zum Vergleich kam (Liste wurde nicht neu gefüllt), gilt nach 200 ms nicht mehr
-      if (z.vorher && a3.performance.now() - z.vorher.seit > 200) {
+      // ein Merkstand, der nie zum Vergleich kam (Liste wurde nicht neu gefüllt), gilt 200 ms nach dem ersten Bild
+      // nicht mehr (gezählt ab dem ersten Bild, nicht ab der Meldung: ein langsames erstes Bild, etwa während
+      // Rückgängig die Mail zurückkopiert, verwirft ihn sonst, bevor die Karten überhaupt neu gefüllt werden konnten)
+      if (z.vorher && a3.performance.now() - (z.vorher.bild ?? z.vorher.seit) > 200) {
         z.vorher = null;
       }
       if (z.vorher || motionMs(NACHRUECK_MS) <= 1 || doc.hidden || !a3.gDBView) {
@@ -9517,7 +9519,8 @@ function hookNachruecken(a3, restorers) {
         return;
       }
       // Karten noch nicht neu gefüllt (Sammelblock beim Löschen mehrerer Mails: Thunderbird ruft invalidate erst
-      // danach): Merkstand behalten, höchstens 200 ms
+      // danach): Merkstand behalten, höchstens 200 ms ab dem ersten Bild nach der Meldung
+      v.bild ??= a3.performance.now();
       const bereit = zeilen().every(r => {
         if (!Number.isInteger(r._index) || r._index >= view.rowCount) {
           return true;
@@ -9525,7 +9528,7 @@ function hookNachruecken(a3, restorers) {
         return r.__mcPlatz?.index === r._index && schluessel(r.__mcPlatz.hdr) == schluessel(view.getMsgHdrAt(r._index));
       });
       if (!bereit) {
-        if (a3.performance.now() - v.seit > 200) {
+        if (a3.performance.now() - v.bild > 200) {
           z.vorher = null;
         }
         return;

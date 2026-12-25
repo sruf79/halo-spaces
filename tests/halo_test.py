@@ -14050,7 +14050,9 @@ def calendar_checks(m, results):
             // Wetter muss dafür an sein (Weather.refresh bricht seit der Begrüßungs-Änderung bei ausgeschaltetem Wetter ab, ohne zu orten);
             // das Einschalten ortet einmal über die Ersatzfunktion „denied“ von oben, danach beginnt die Zählung neu
             await api.setSetting("weather", true); await ruhig(300);
-            Cu.evalInSandbox(`globalThis.__mcLoc = 0; Weather.locate = async () => { __mcLoc++; return { error: "unavailable" }; };`, g);
+            Cu.evalInSandbox(`globalThis.__mcLoc = 0; globalThis.__mcObs = []; Weather.locate = async () => { __mcLoc++; return { error: "unavailable" }; };
+              if (Weather.observer && !Weather.observer.__mcWrapped) { const o = Weather.observer, alt = o.observe; o.__mcWrapped = true;
+                o.observe = function (s, t, d) { __mcObs.push(d + "@" + __mcLoc); return alt.apply(o, arguments); }; }`, g);
             Services.prefs.clearUserPref("extensions.mailcards.weatherState");
             const diag = [];
             for (let i = 0; i < 10; i++) {
@@ -14063,6 +14065,7 @@ def calendar_checks(m, results):
             const locAuto = Cu.evalInSandbox("__mcLoc", g);
             await Cu.waiveXrays(Cu.evalInSandbox("Weather.refresh(true)", g));
             out.locCalls = { auto: locAuto, afterForce: Cu.evalInSandbox("__mcLoc", g) };
+            out.locObs = Cu.evalInSandbox("JSON.stringify(__mcObs)", g); // Beobachter-Aufrufe (Pref@Zähler), Diagnose
             out.locDiag = diag; // Zähler, Status, Ort, Breite, Zeit je Lauf (nur zur Fehlersuche unter Linux)
             // Thunderbirds Standortdienst (Windows/Linux, Rückfall): antwortet statt ewig zu warten wie navigator.geolocation im Fenster
             Cu.evalInSandbox("Weather.locate = __mcRealLocate;", g);

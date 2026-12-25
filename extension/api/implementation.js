@@ -15232,7 +15232,15 @@ class CardEnhancer {
         if (cur?.target.mail) {
           const text = event.type == "search" ? event.detail ?? event.target.value : event.detail;
           w.clearTimeout(w.__mcMailSearchTimer);
-          const run = () => this.mailSearch(w, text || "");
+          // Mail-Ansicht, in der getippt wurde: wechselt der Tab, bevor die verzögerte Suche fällig ist, sucht sie nicht
+          // in der neuen Ansicht (sonst übernahm diese die Suche und beendete die im Tab, in dem gesucht wurde)
+          const tabmail = w.document.getElementById("tabmail");
+          const a3 = tabmail?.currentAbout3Pane;
+          const run = () => {
+            if (tabmail?.currentAbout3Pane == a3) {
+              this.mailSearch(w, text || "");
+            }
+          };
           // ↩: Begriff für die Vorschläge merken (frühere Suchen)
           if (event.type == "search" && text) {
             this.rememberSearch(text);

@@ -5635,7 +5635,7 @@ def reading_checks(m, results):
           await until(() => mid.classList.contains("mc-selected"), 3000); await ruhig(300);
           out.nachher = { sel: cards.map(c => c.classList.contains("mc-selected")), linien: cards.map(linie), rahmen: cards.map(rahmen), lage: lage() };
           out.png.nachher = await bild();
-          // gescrollt (Glasrand oben, Prüfung dazu: „Glasrand mit Schattenkante …“) – hier nur das Bild für die Abnahme
+          // gescrollt (leiser Schatten oben, Prüfung dazu: „leiser Schatten beim Scrollen …“) – hier nur das Bild für die Abnahme
           box.scrollTo({ top: 60, behavior: "instant" }); await ruhig(400);
           out.gescrollt = box.hasAttribute("data-mc-scrolled") || box.scrollTop == 0;
           out.png.gescrollt = await bild();
@@ -21723,6 +21723,35 @@ GLASRAND_JS = r"""
           }
 """
 
+# Stärke des leisen Schattens je Scrollweg (Maintainer 18.12.2026, „variante 1 mit dem leisen schatten für alle bereiche“):
+# je Lage 0 / 1 / 6 / 12 / 40 px der tatsächliche Weg und die berechnete Deckkraft des Rands (null: kein Rand)
+SCHATTEN_JS = r"""
+          const deckung = async (el, set, ew, pseudo = "::before", weg = () => el.scrollTop) => {
+            const r = [];
+            for (const y of [0, 1, 6, 12, 40]) { await set(y); await new Promise(z => ew.requestAnimationFrame(() => ew.requestAnimationFrame(z))); await ruhig(150);
+              const s = ew.getComputedStyle(el, pseudo);
+              r.push({ soll: y, weg: Math.round(weg() * 100) / 100, opa: s.content == "none" || s.display == "none" ? null : parseFloat(s.opacity), vis: s.visibility }); }
+            return r;
+          };
+"""
+
+
+def schatten_deckung_ok(r, ohne_rand_oben=False):
+    # Deckkraft = min(1, Weg / 12), zwei Stellen, ±0,01 (bei 0 / 1 / 6 / 12 / 40 px: 0 / 0,08 / 0,5 / 1 / 1); der Weg
+    # weicht höchstens 0,5 px vom Soll ab (gebrochene Scrollwege). Kein Rand (null) nur bei Weg 0 und nur, wo erlaubt
+    if not r or len(r) != 5:
+        return False
+    for e in r:
+        if abs(e["weg"] - e["soll"]) > 0.5:
+            return False
+        soll = round(min(1, max(0, e["weg"]) / 12), 2)
+        if e["opa"] is None:
+            if not (ohne_rand_oben and e["soll"] == 0):
+                return False
+        elif abs(e["opa"] - soll) > 0.011:
+            return False
+    return True
+
 
 def schrift_checks(m, results):
     def schrift():
@@ -29460,12 +29489,13 @@ def run_checks(m, version, profile, results):
     check("Today-Pane: Kopf aufgeräumt – oben nur der Today-Knopf, „Today“ mittig zwischen Mini-Kalender und Liste, „+“ fest mittig unten unter der Liste, Liste links und rechts bündig am Rahmen (Mail, Aufgaben, Adressbuch, Chat, Einstellungen)", today_head_tidy, results)
 
     def today_glass_edge():
-        # Glasrand der Terminliste (Maintainer 23.11.2026, Variante A „auch für die today pane am oberen und unteren ende
-        # der liste von events“): wo die Liste weiterläuft, verschwimmt der Inhalt auf 26 px und blendet zum Grund der
-        # Karte aus – oben nur gescrollt, unten nur, solange unten noch Termine verborgen sind; ganz oben bzw. ganz
-        # unten nichts. Keine Schattenkante (über der Liste liegt nichts). Der Streifen nimmt keinen Platz (die Zeilen
-        # springen beim Einblenden nicht) und die oberste Bildzeile der Karte hat gescrollt die Farbe des Grunds.
-        res = m.js(CAL_CHECK_JS + r"""
+        # Leiser Schatten der Terminliste (Maintainer 18.12.2026: „ich möchte variante 1 mit dem leisen schatten für alle
+        # bereiche“; ersetzt den Glasrand vom 23.11.2026): wo die Liste weiterläuft, liegt an der Kartenkante der kurze
+        # Schatten der Listen, 13 px, ohne Unschärfe, ohne Maske – oben nur gescrollt, unten gespiegelt, solange unten noch
+        # Termine verborgen sind; ganz oben bzw. ganz unten kein Rand oder einer mit Deckkraft 0. Stärke oben aus dem
+        # Scrollweg, unten aus dem Restweg (min(1, Weg / 12)). Der Streifen nimmt keinen Platz (die Zeilen springen beim
+        # Einblenden nicht) und die Schrift unter der Kante bleibt scharf.
+        res = m.js(CAL_CHECK_JS + SCHATTEN_JS + r"""
           const c = testCalendar(), added = [];
           for (let i = 0; i < 30; i++) { const e = new CalEvent(); e.title = "Halo Glas " + i; e.calendar = c; const s = today(); s.isDate = false; s.hour = 8 + (i % 9); s.day += 1 + Math.floor(i / 4);
             const en = s.clone(); en.hour += 1; e.startDate = s; e.endDate = en; added.push(await c.addItem(e)); }
@@ -29476,17 +29506,21 @@ def run_checks(m, version, profile, results):
             await bis(() => w.TodayPane?.isVisible && !d.getElementById("today-pane-panel").__mcAnimating, "Today-Pane offen", 3000);
             const agenda = d.getElementById("agenda");
             await bis(() => agenda.scrollHeight > agenda.clientHeight + 150, "Liste länger als die Karte", 6000); await ruhig(300);
-            const P = k => { const s = getComputedStyle(agenda, k); return { content: s.content, pos: s.position, h: s.height, voll: Math.abs(parseFloat(s.width) - agenda.clientWidth) <= 0.5, bf: s.backdropFilter, mask: s.maskImage != "none", shadow: s.boxShadow, bg: s.backgroundImage.startsWith("linear-gradient") }; };
+            const P = k => { const s = getComputedStyle(agenda, k); return { content: s.content, pos: s.position, h: s.height, voll: Math.abs(parseFloat(s.width) - agenda.clientWidth) <= 0.5, bf: s.backdropFilter, mask: s.maskImage != "none", shadow: s.boxShadow, bg: s.backgroundImage.startsWith("linear-gradient"), opa: parseFloat(s.opacity) }; };
             const zustand = () => ({ scrolled: agenda.hasAttribute("data-mc-scrolled"), more: agenda.hasAttribute("data-mc-more"), vor: P("::before"), nach: P("::after") });
             const roll = async y => { agenda.scrollTop = y; agenda.dispatchEvent(new w.Event("scroll")); await ruhig(300); };
             await roll(0); out.oben = zustand();
+            // Stärke oben (Scrollweg) und unten (Restweg bis zum Ende)
+            const stell = async y => { agenda.scrollTop = y; agenda.dispatchEvent(new w.Event("scroll")); };
+            out.deckOben = await deckung(agenda, stell, w, "::before");
+            out.deckUnten = await deckung(agenda, y => stell(agenda.scrollTopMax - y), w, "::after", () => agenda.scrollTopMax - agenda.scrollTop);
             await roll(137); out.mitte = zustand();
             // kein Sprung: Lage der Zeilen mit und ohne Streifen gleich
             const lage = () => [...agenda.children].slice(0, 6).map(li => Math.round((li.getBoundingClientRect().top) * 10) / 10);
             const mit = lage(); agenda.removeAttribute("data-mc-scrolled"); agenda.removeAttribute("data-mc-more"); await ruhig(100);
             const ohne = lage(); await roll(137); out.sprung = mit.map((v, i) => Math.round((v - ohne[i]) * 10) / 10);
-            // Bildzeile 2 px unter der Kante (ohne Ecken): mit Glasrand fast der Grund (Verlauf dort ca. 95 %), ohne ihn
-            // schneidet die Kante die Schrift hart ab – größte Abweichung vom Grund mit und ohne Streifen
+            // Bildzeile 2 px unter der Kante (ohne Ecken): die Schrift bleibt mit dem Schatten scharf (fast dieselbe
+            // Abweichung vom Grund wie ohne ihn) – größte Abweichung vom Grund mit und ohne Streifen
             const r = agenda.getBoundingClientRect(), grund = getComputedStyle(agenda).backgroundColor.match(/\d+/g).slice(0, 3).map(Number);
             const abw = async () => { const bmp = await w.browsingContext.currentWindowGlobal.drawSnapshot(new w.DOMRect(r.left + 16, r.top + 2, r.width - 32, 1), 1, "white");
               const cv = d.createElementNS("http://www.w3.org/1999/xhtml", "canvas"); cv.width = bmp.width; cv.height = bmp.height; const cx = cv.getContext("2d"); cx.drawImage(bmp, 0, 0);
@@ -29497,7 +29531,7 @@ def run_checks(m, version, profile, results):
             if (t) { agenda.scrollTop += Math.round(t.getBoundingClientRect().top + t.getBoundingClientRect().height / 2 - (r.top + 2)); agenda.dispatchEvent(new w.Event("scroll")); await ruhig(300); }
             // ohne Glasrand: unter ESR löst das Entfernen des Attributs Scroll-Ereignisse aus (Lage unverändert), auf die
             // die Erweiterung den Rand sofort wieder setzt – darum Scroll-Ereignisse für die Messung vor der Liste abfangen
-            const mitGlas = await abw(), st = agenda.scrollTop, halt = e => { if (e.target == agenda) e.stopPropagation(); };
+            out.grund = grund; const mitGlas = await abw(), st = agenda.scrollTop, halt = e => { if (e.target == agenda) e.stopPropagation(); };
             agenda.parentNode.addEventListener("scroll", halt, true);
             try { agenda.removeAttribute("data-mc-scrolled"); await ruhig(100);
               out.kante = { mit: mitGlas, ohne: await abw(), aus: !agenda.hasAttribute("data-mc-scrolled"), lage: agenda.scrollTop - st };
@@ -29509,25 +29543,32 @@ def run_checks(m, version, profile, results):
           } finally { for (const e of added) { try { await c.deleteItem(e); } catch {} } }
           return out;""")
         def streifen(p):
-            return (p["pos"] == "sticky" and p["h"] == "26px" and p["voll"] and p["bf"] == "blur(5px)" and p["mask"] and p["bg"] and p["shadow"] == "none")
+            return (p["pos"] == "sticky" and p["h"] == "13px" and p["voll"] and p["bf"] == "none" and not p["mask"] and p["bg"] and p["shadow"] == "none")
+        def unsichtbar(p):
+            return p["content"] == "none" or p["opa"] == 0
         o, mi, u = res.get("oben", {}), res.get("mitte", {}), res.get("unten", {})
-        ok = (not o.get("scrolled") and o.get("more") and o["vor"]["content"] == "none" and streifen(o["nach"])
+        hell = sum(res.get("grund", [0, 0, 0])) / 3 >= 128
+        ka = res.get("kante", {})
+        ok = (not o.get("scrolled") and o.get("more") and unsichtbar(o["vor"]) and streifen(o["nach"])
               and mi.get("scrolled") and mi.get("more") and streifen(mi["vor"]) and streifen(mi["nach"])
-              and u.get("scrolled") and not u.get("more") and streifen(u["vor"]) and u["nach"]["content"] == "none"
+              and u.get("scrolled") and not u.get("more") and streifen(u["vor"]) and unsichtbar(u["nach"])
+              and schatten_deckung_ok(res.get("deckOben"), True) and schatten_deckung_ok(res.get("deckUnten"), True)
               and all(abs(x) <= 0.5 for x in res.get("sprung", [9]))
-              and res.get("kante", {}).get("aus") and res["kante"]["lage"] == 0 and res["kante"]["ohne"] >= 60 and res["kante"]["mit"] <= 32)
+              and ka.get("aus") and ka["lage"] == 0 and ka["ohne"] >= 60 and ka["mit"] >= (0.9 if hell else 0.7) * ka["ohne"])
         return ok, f"{res}"
-    check("Today-Pane: Glasrand der Terminliste – oben nur gescrollt, unten nur solange Termine verborgen sind (26 px über die volle Breite, weichgezeichnet, zum Grund der Karte, ohne Schattenkante, ohne Sprung)", today_glass_edge, results)
+    check("Today-Pane: leiser Schatten der Terminliste – oben nur gescrollt, unten gespiegelt solange Termine verborgen sind (13 px über die volle Breite, ohne Unschärfe und Maske, Stärke über die ersten 12 px Weg, Schrift scharf, ohne Sprung)", today_glass_edge, results)
 
     def scroll_glass_edge():
-        # Glasrand mit Schattenkante (Maintainer 23.11.2026, Variante A mit Kante B; G14 überall gleich): wo Inhalt unter
-        # der Symbolleiste bzw. einem festen Kopf weiterläuft (Mailliste, Unterhaltung, einzelne Mail unter dem Mailkopf,
-        # Kontaktliste unter ihrem Suchkopf), zeigt sich gescrollt eine Kante mit kurzem Schatten und der Inhalt
-        # verschwimmt davor zum Grund des Bereichs; ganz oben nichts. Gemessen je Stelle in einer Spalte ab der Kante
-        # (Kante deutlich, Schatten fällt danach ab, ganz oben Grund) und in einer Bildzeile 3 px unter der Kante
-        # (gescrollt fast der Grund, ohne Rand hart geschnittene Schrift); der Rand nimmt keinen Platz (kein Sprung)
+        # Leiser Schatten beim Scrollen (Maintainer 18.12.2026: „nein zu aufwendig. ich möchte variante 1 mit dem leisen
+        # schatten für alle bereiche“; einzelne Mail 8.12.2026: „ja r ist gut“; ersetzt Glasrand mit Schattenkante vom
+        # 23.11.2026): wo Inhalt unter der Symbolleiste bzw. einem festen Kopf weiterläuft (Mailliste, Unterhaltung,
+        # einzelne Mail unter dem Mailkopf, Kontaktliste unter ihrem Suchkopf), zeigt sich gescrollt ein kurzer Schatten
+        # ohne feste Linie, ohne Unschärfe und Maske, 13 px hoch; Stärke min(1, Weg / 12); ganz oben nichts. Gemessen je
+        # Stelle in einer Spalte ab der Kante (Schatten deutlich, aber keine Linie, fällt danach ab, ganz oben Grund) und
+        # in einer Bildzeile 3 px unter der Kante (Schrift bleibt scharf); der Rand nimmt keinen Platz (kein Sprung).
+        # Einzelne Mail immer mit dem hellen Wert: auf heller Mail deutlich, auf dunkler fast unsichtbar
         res = m.js(r"""
-""" + GLASRAND_JS + r"""
+""" + GLASRAND_JS + SCHATTEN_JS + r"""
           // Zustand vorher (Fenstergröße, Ordner): am Ende zurück, sonst laufen spätere Prüfungen mit der langen
           // Unterhaltung in der Leseansicht (unter Linux bremste ihr Neuumbruch je Bild das Ein-/Ausblenden der Seitenleiste)
           const vorW = w.outerWidth, vorH = w.outerHeight, vorOrdner = (await toMail()).gFolder?.URI;
@@ -29544,10 +29585,11 @@ def run_checks(m, version, profile, results):
             const mitte = [...werte].sort((a, b) => a - b)[werte.length >> 1];
             return { spalte, zeile: Math.max(...werte.map(v => Math.abs(v - mitte))) };
           };
-          const pseudo = (el, win) => { const s = win.getComputedStyle(el, "::before"); return { content: s.content, h: s.height, bf: s.backdropFilter, mask: s.maskImage != "none" }; };
-          // sx: Spalte (Fensterkoordinaten), sonst die Mitte der Zeile
-          const stelle = async (name, el, win, kante, rollen, x0, wd, lage, sx) => {
+          const pseudo = (el, win) => { const s = win.getComputedStyle(el, "::before"); return { content: s.content, h: s.height, bf: s.backdropFilter, mask: s.maskImage != "none", opa: parseFloat(s.opacity), bg: s.backgroundImage }; };
+          // sx: Spalte (Fensterkoordinaten), sonst die Mitte der Zeile; weg: Scrollweg (sonst scrollTop)
+          const stelle = async (name, el, win, kante, rollen, x0, wd, lage, sx, weg) => {
             const o = {};
+            o.deck = await deckung(el, rollen, el.ownerDocument.defaultView, "::before", weg);
             await rollen(0); await ruhig(300);
             // ganz oben: Rand nicht da oder unsichtbar (er bleibt stehen und wird nur sichtbar geschaltet, Board RIYv8)
             { const ps = el.ownerDocument.defaultView.getComputedStyle(el, "::before");
@@ -29592,11 +29634,12 @@ def run_checks(m, version, profile, results):
           const md = a3.messageBrowser.contentDocument, mp = md.getElementById("messagepane"), box = md.getElementById("messagepanebox");
           const mpTop = () => { const b = a3.messageBrowser.getBoundingClientRect(); return { top: Math.round(fr().top + b.top + mp.getBoundingClientRect().top), left: Math.round(fr().left + b.left), w: Math.round(b.width) }; };
           out.mail = await stelle("mail", box, w, () => mpTop().top, async y => { mp.contentWindow.scrollTo(0, y); }, mpTop().left, mpTop().w - 20,
-            () => mp.contentDocument.body.getBoundingClientRect().top);
+            () => mp.contentDocument.body.getBoundingClientRect().top, undefined, () => mp.contentWindow.scrollY);
           // nächste Mail: wieder oben, kein Rand
           for (let k = 0; k < v.rowCount; k++) if (v.getMsgHdrAt(k).subject == "Glasrand 24") a3.threadTree.selectedIndex = k;
           await bis(() => a3.messageBrowser.contentWindow?.gMessage?.subject == "Glasrand 24", "nächste Mail", 6000); await ruhig(1200);
-          out.mailNeu = a3.messageBrowser.contentDocument.getElementById("messagepanebox").hasAttribute("data-mc-scrolled");
+          { const nb = a3.messageBrowser.contentDocument.getElementById("messagepanebox");
+            out.mailNeu = nb.hasAttribute("data-mc-scrolled"); out.mailNeuOpa = parseFloat(a3.messageBrowser.contentWindow.getComputedStyle(nb, "::before").opacity); }
           // Unterhaltung (zugeklappter Faden): Kante an der Oberkante der ersten Mail, Grund --mt-window
           for (let k = 0; k < v.rowCount; k++) if (v.getMsgHdrAt(k).subject.endsWith("Glasrand Faden")) { a3.threadTree.selectedIndex = k; break; }
           const conv = await bis(() => a3.document.getElementById("mcConversation")?.querySelectorAll(".mc-conv-card").length >= 2 && a3.document.getElementById("mcConversation"), "Unterhaltung", 8000);
@@ -29614,7 +29657,7 @@ def run_checks(m, version, profile, results):
           // helle Lücke (der Punkt gehört dem Teiler), so dunkel wie in der Unterhaltung
           { const tp = a3.document.getElementById("threadPane").getBoundingClientRect(), y = Math.round(fr().top + conv.getBoundingClientRect().top);
             const z = await snap(w, Math.round(fr().left + tp.right), y, 6, 1); out.unterhaltung.kreuzung = [0, 1, 2, 3, 4, 5].map(i => z[i * 4]); }
-          out.unterhaltung.grund = [a3.getComputedStyle(conv, "::before").getPropertyValue("--mc-glass-bg").trim(), a3.getComputedStyle(conv).backgroundColor];
+          out.unterhaltung.teiler = [a3.document.getElementById("messagePaneSplitter")?.style.getPropertyValue("--mc-edge-k"), a3.getComputedStyle(conv).backgroundColor];
           // Kontaktliste: Kante unter ihrem Suchkopf
           const book = MailServices.ab.getDirectory("jsaddrbook://abook.sqlite");
           for (let i = book.childCards.filter(c => c.displayName.startsWith("Glasrand")).length; i < 30; i++) { const c = Cc["@mozilla.org/addressbook/cardproperty;1"].createInstance(Ci.nsIAbCard);
@@ -29632,7 +29675,7 @@ def run_checks(m, version, profile, results):
           a3.threadTree.selectedIndices = []; if (vorOrdner) a3.displayFolder(vorOrdner);
           w.resizeTo(vorW, vorH); await until(() => w.outerWidth == vorW, 3000); await ruhig(500);
           return out;""")
-        def stelle_ok(o, kante=True):
+        def stelle_ok(o, mail=False):
             if not o:
                 return False
             ob, mit, ohne, p = o.get("oben", {}), o.get("mit", {}), o.get("ohne", {}), o.get("pseudo", {})
@@ -29640,11 +29683,26 @@ def run_checks(m, version, profile, results):
             if len(sp) < 16:
                 return False
             # Spalte ab Index 1 (Index 0 liegt über der Kante): die dunkelste Stelle in den ersten 3 Punkten, danach heller
-            # werdend bis zum Grund; ganz oben kein Rand (weder Kante noch Schatten)
+            # werdend bis zum Grund; ganz oben kein Rand
             # (Schatten über rund 8 Punkte; weiter unten kann Inhalt der Fläche in der Spalte liegen)
             k = min(range(1, 4), key=lambda i: sp[i])
             grund = sp[k + 8]
-            dunkel = abs(grund - sp[k]) >= (6 if kante else 4)
+            abfall = grund - sp[k]
+            if mail:
+                # einzelne Mail nach dem Grund der Mail, nicht nach dem Fenster (immer der helle Wert): auf hellem Grund
+                # 8 bis 14 Stufen, auf dunklem 0 bis 2 – dort belegen Deckkraft 1 und der helle Wert, dass er da ist
+                if grund >= 200:
+                    dunkel = 8 <= abfall <= 14
+                elif grund <= 60:
+                    bg = p.get("bg", "")
+                    dunkel = 0 <= abfall <= 2 and p.get("opa") == 1 and "rgba(0, 0, 0, 0.045)" in bg and "0.291" not in bg
+                else:
+                    dunkel = False
+            else:
+                # deutlich, aber keine feste Linie: erste Bildzeile auf weißem Grund mindestens 241, auf Grund 30 mindestens 19
+                dunkel = 6 <= abfall <= (14 if grund >= 200 else 11 if grund <= 60 else 0)
+            # Schrift 3 px unter der Kante bleibt scharf (hell 0,9, dunkel 0,7 des Werts ohne Rand; Mail immer 0,9)
+            faktor = 0.9 if (mail or grund >= 128) else 0.7
             fallend = all(abs(grund - sp[i + 1]) <= abs(grund - sp[i]) + 1 for i in range(k, k + 8))
             # ganz oben nichts: kein (sichtbarer) Rand, und die Spalte gleicht Punkt für Punkt dem Gegenbild mit ganz
             # abgeschaltetem Rand (der stehende, unsichtbare Rand trägt nichts bei; Inhalt unter der Kante darf in beiden
@@ -29652,19 +29710,22 @@ def run_checks(m, version, profile, results):
             osp, ref = ob.get("spalte", []), ob.get("ohneRand", [])
             ruhig_oben = (ob.get("rand") == "none" and len(osp) == 16 and len(ref) == 16
                           and all(abs(a - b) <= 2 for a, b in zip(osp, ref)))
-            return (not ob.get("attr") and ruhig_oben and o.get("attr") and p.get("h") == "26px" and p.get("bf") == "blur(5px)" and p.get("mask")
-                    and dunkel and fallend and o.get("aus") and ohne.get("zeile", 0) >= 60 and mit.get("zeile", 99) <= 40 and abs(o.get("sprung", 9)) <= 0.5)
-        ok = (stelle_ok(res.get("liste")) and stelle_ok(res.get("mail"), kante=False) and res.get("mailNeu") is False
+            return (not ob.get("attr") and ruhig_oben and o.get("attr") and p.get("h") == "13px" and p.get("bf") == "none" and not p.get("mask")
+                    and schatten_deckung_ok(o.get("deck"))
+                    and dunkel and fallend and o.get("aus") and ohne.get("zeile", 0) >= 60 and mit.get("zeile", 0) >= faktor * ohne.get("zeile", 0)
+                    and abs(o.get("sprung", 9)) <= 0.5)
+        ok = (stelle_ok(res.get("liste")) and stelle_ok(res.get("mail"), mail=True) and res.get("mailNeu") is False and res.get("mailNeuOpa") == 0
               and stelle_ok(res.get("unterhaltung")) and stelle_ok(res.get("kontakte"))
               and len(res["unterhaltung"].get("kreuzung", [])) == 6
-              and max(res["unterhaltung"]["kreuzung"]) <= res["unterhaltung"]["mit"]["spalte"][1] + 6)
+              and max(res["unterhaltung"]["kreuzung"]) <= res["unterhaltung"]["mit"]["spalte"][1] + 3)
         return ok, f"{res}"
-    check("Glasrand mit Schattenkante beim Scrollen unter Symbolleiste und festen Köpfen (Mailliste, einzelne Mail unter dem Mailkopf, Unterhaltung, Kontaktliste): gescrollt Kante, kurzer Schatten und weich ausgeblendeter Inhalt, ganz oben nichts, ohne Sprung", scroll_glass_edge, results)
+    check("leiser Schatten beim Scrollen unter Symbolleiste und festen Köpfen (Mailliste, einzelne Mail unter dem Mailkopf, Unterhaltung, Kontaktliste): gescrollt kurzer Schatten ohne Linie, ohne Unschärfe, 13 px, Stärke über die ersten 12 px Weg, Schrift scharf, ganz oben nichts, ohne Sprung", scroll_glass_edge, results)
 
     def contact_details_glass_edge():
-        # Glasrand mit Schattenkante in den Kontaktdetails: der Scrollbereich ist .contact-details-scroll (nicht #detailsPane);
-        # gescrollt 26 px weichgezeichnet, ganz oben nichts, Lage des Kopfs ohne Sprung
-        res = m.js(r"""
+        # Leiser Schatten in den Kontaktdetails (Maintainer 18.12.2026, alle Bereiche): der Scrollbereich ist
+        # .contact-details-scroll (nicht #detailsPane); gescrollt 13 px ohne Unschärfe, Stärke min(1, Weg / 12), ganz oben
+        # nichts, Lage des Kopfs ohne Sprung
+        res = m.js(SCHATTEN_JS + r"""
           const book = MailServices.ab.getDirectory("jsaddrbook://abook.sqlite");
           let card = book.childCards.find(c => c.displayName == "Halo Rand Kontakt");
           if (!card) { card = Cc["@mozilla.org/addressbook/cardproperty;1"].createInstance(Ci.nsIAbCard); card.displayName = "Halo Rand Kontakt"; card.primaryEmail = "halorand@example.invalid"; card = book.addCard(card); }
@@ -29685,24 +29746,28 @@ def run_checks(m, version, profile, results):
             out.down = { s: st(), scrolled: sc.hasAttribute("data-mc-scrolled") };
             sc.scrollTop = 0; await ruhig(400);
             out.back = { scrolled: sc.hasAttribute("data-mc-scrolled"), y: head() };
+            out.deck = await deckung(sc, y => { sc.scrollTop = y; }, cw);
+            sc.scrollTop = 0; await ruhig(300);
             sp.remove();
           } finally { tm.closeTab(tab); }
           return out;""")
         t, dn, bk = res.get("top") or {}, res.get("down") or {}, res.get("back") or {}
         ok = (res.get("canScroll") and not t.get("scrolled") and t["s"]["vis"] == "hidden"
-              and dn.get("scrolled") and dn["s"]["vis"] == "visible" and dn["s"]["h"] == "26px" and dn["s"]["blur"] != "none" and dn["s"]["pos"] == "sticky"
+              and dn.get("scrolled") and dn["s"]["vis"] == "visible" and dn["s"]["h"] == "13px" and dn["s"]["blur"] == "none" and dn["s"]["pos"] == "sticky"
+              and schatten_deckung_ok(res.get("deck"))
               and not bk.get("scrolled") and bk["y"] == t["y"])
         return ok, f"{res}"
-    check("Kontaktdetails: Glasrand mit Schattenkante nur gescrollt (26 px, weichgezeichnet), ganz oben nichts, kein Sprung", contact_details_glass_edge, results)
+    check("Kontaktdetails: leiser Schatten nur gescrollt (13 px, ohne Unschärfe, Stärke über die ersten 12 px Weg), ganz oben nichts, kein Sprung", contact_details_glass_edge, results)
 
     def scroll_edge_no_flicker():
         # Scrollleiste flackert nicht beim Ziehen ganz nach oben (Board RIYv8, Maintainer 13./14.12.2026: „die scrollleisten
         # von sowohl dem mail-content als auch von der cardview-ansicht flackern wenn man mit dem cursor die scrollbar ganz
-        # nach oben schiebt“). Ursache (gemessen 15.12.2026): erschien bzw. verschwand der Glasrand (::before) beim Wechsel
+        # nach oben schiebt“). Ursache (gemessen 15.12.2026): erschien bzw. verschwand der Rand (::before) beim Wechsel
         # zwischen Lage 0 und 1, baute Thunderbird den Scrollbereich samt Leiste neu auf – die neue Leiste stand unsichtbar
-        # da und blendete erst wieder ein; im Mailtext lag der Glasrand zudem über dem Griff und wusch dessen oberes Ende
-        # aus. Geprüft wie beim Ziehen am Griff (Lage 2 → 0 → 1 → 0): Mailliste (Karten) und Unterhaltung behalten dieselbe,
-        # sichtbare Leiste; im Mailtext ist der Griff gescrollt (Glasrand an) wie ganz oben (Glasrand aus)
+        # da und blendete erst wieder ein; im Mailtext wusch der damalige Glasrand zudem das obere Ende des Griffs aus.
+        # Geprüft wie beim Ziehen am Griff (Lage 2 → 0 → 1 → 0): Mailliste (Karten) und Unterhaltung behalten dieselbe,
+        # sichtbare Leiste; im Mailtext ist der Griff gescrollt (Schatten an) wie ganz oben (Schatten aus) – der Schatten
+        # wäscht den Griff nicht aus
         res = m.js(r"""
 """ + GLASRAND_JS + r"""
           const vorW = w.outerWidth, vorH = w.outerHeight, vorOrdner = (await toMail()).gFolder?.URI;
@@ -29711,7 +29776,7 @@ def run_checks(m, version, profile, results):
           const out = {}, fr = () => a3.frameElement.getBoundingClientRect(), bild = ew => new Promise(r => ew.requestAnimationFrame(() => r()));
           const teile = (n, t = 0) => t > 5 ? [] : [...InspectorUtils.getChildrenForNode(n, true, false)].flatMap(c => [c, ...teile(c, t + 1)]);
           const leiste = el => teile(el).filter(n => n.localName == "scrollbar" && n.hasAttribute("vertical") && n.getBoundingClientRect().height > 0).pop();
-          // Ziehen am Griff nachgestellt: je Lage ein Bild, danach Leiste (dieselbe?), Deckkraft und Glasrand
+          // Ziehen am Griff nachgestellt: je Lage ein Bild, danach Leiste (dieselbe?), Deckkraft und Schatten
           const ziehen = async (el, ew, set) => {
             set(150); await wait(300); set(2); await wait(300); /* bewusst feste Zeiten: Leiste eingeblendet (Übergang), vor dem Ausblenden nach ~1 s */
             const a = leiste(el), o = { start: [el.hasAttribute("data-mc-scrolled"), a && ew.getComputedStyle(a).opacity], lagen: [] };
@@ -29747,14 +29812,14 @@ def run_checks(m, version, profile, results):
           w.resizeTo(vorW, vorH); await until(() => w.outerWidth == vorW, 3000); await ruhig(500);
           return out;""")
         def zug_ok(o):
-            # Glasrand schaltet wie bisher (an bei Lage > 0, aus bei 0), die Leiste bleibt dieselbe und sichtbar
+            # Schatten schaltet wie bisher (an bei Lage > 0, aus bei 0), die Leiste bleibt dieselbe und sichtbar
             return (o and o["start"] == [True, "1"] and len(o["lagen"]) == 5
                     and all(an == (y > 0) and gleich and opa == "1" for y, an, gleich, opa in o["lagen"]))
         ml = res.get("mail", {})
         ok = (zug_ok(res.get("liste")) and zug_ok(res.get("unterhaltung"))
               and ml.get("an") and ml.get("aus") and ml.get("griff", 0) >= 30 and ml.get("abw", 99) <= 12)
         return ok, f"{res}"
-    check("Scrollleiste: kein Flackern beim Ziehen ganz nach oben – Mailliste und Unterhaltung behalten ihre Leiste, wenn der Glasrand an- und ausgeht, im Mailtext liegt der Glasrand nicht über dem Griff", scroll_edge_no_flicker, results)
+    check("Scrollleiste: kein Flackern beim Ziehen ganz nach oben – Mailliste und Unterhaltung behalten ihre Leiste, wenn der Schatten an- und ausgeht, im Mailtext wäscht der Schatten den Griff nicht aus", scroll_edge_no_flicker, results)
 
     def minimonth_heading():
         # Monat und Jahr über dem Mini-Kalender so groß wie die Überschrift „Today“ der Today-Pane (gemeinsamer Wert
@@ -34893,9 +34958,10 @@ Neu
     check("Aufgaben: Kanban-Ansicht über „…“, drei Spalten nach Fortschritt (Not Started, In Progress, Completed) mit Anzahl, ohne Detailspalte, Klick wählt, Doppelklick öffnet, Ziehen in eine Spalte setzt 0/50/100 %", task_board, results)
 
     def task_board_glass_edge():
-        # Glasrand mit Schattenkante in den Spalten der Kanban-Ansicht: nur die gescrollte Spalte zeigt ihn
-        # (26 px, weichgezeichnet), ganz oben und in der Nachbarspalte nichts, Lage der ersten Karte ohne Sprung
-        res = m.js(CAL_CHECK_JS + r"""
+        # Leiser Schatten in den Spalten der Kanban-Ansicht (Maintainer 18.12.2026, alle Bereiche): nur die gescrollte
+        # Spalte zeigt ihn (13 px, ohne Unschärfe, Stärke min(1, Weg / 12)), ganz oben und in der Nachbarspalte nichts,
+        # Lage der ersten Karte ohne Sprung
+        res = m.js(CAL_CHECK_JS + SCHATTEN_JS + r"""
           await groesse(1500, 900, 400);
           const c = testCalendar();
           const { CalTodo } = ChromeUtils.importESModule("resource:///modules/CalTodo.sys.mjs");
@@ -34919,6 +34985,8 @@ Neu
             out.down = { a: st(a), b: st(b), scrolled: a.hasAttribute("data-mc-scrolled"), nb: b.hasAttribute("data-mc-scrolled") };
             a.scrollTop = 0; await ruhig(300);
             out.back = { scrolled: a.hasAttribute("data-mc-scrolled"), y: first(a) };
+            out.deck = await deckung(a, y => { a.scrollTop = y; }, w);
+            a.scrollTop = 0; await ruhig(300);
           } finally {
             Services.prefs.clearUserPref("extensions.mailcards.taskView");
             if (typeof w.taskViewUpdate == "function") w.taskViewUpdate("throughcurrent");
@@ -34928,18 +34996,19 @@ Neu
           return out;""")
         t, dn, bk = res.get("top") or {}, res.get("down") or {}, res.get("back") or {}
         ok = (res.get("canScroll") and not t.get("scrolled") and t["a"]["vis"] == "hidden"
-              and dn.get("scrolled") and dn["a"]["vis"] == "visible" and dn["a"]["h"] == "26px" and dn["a"]["blur"] != "none"
-              and dn["a"]["pos"] == "sticky"
+              and dn.get("scrolled") and dn["a"]["vis"] == "visible" and dn["a"]["h"] == "13px" and dn["a"]["blur"] == "none"
+              and dn["a"]["pos"] == "sticky" and schatten_deckung_ok(res.get("deck"))
               and not dn.get("nb") and dn["b"]["vis"] == "hidden"
               and not bk.get("scrolled") and bk["y"] == t["y"])
         return ok, f"{res}"
-    check("Aufgaben: Kanban-Spalten mit Glasrand und Schattenkante – nur die gescrollte Spalte (26 px, weichgezeichnet), ganz oben und Nachbarspalte nichts, kein Sprung", task_board_glass_edge, results)
+    check("Aufgaben: Kanban-Spalten mit leisem Schatten – nur die gescrollte Spalte (13 px, ohne Unschärfe, Stärke über die ersten 12 px Weg), ganz oben und Nachbarspalte nichts, kein Sprung", task_board_glass_edge, results)
 
     def task_list_glass_edge():
-        # Glasrand mit Schattenkante in der Kartenliste der Aufgaben: nur gescrollt (26 px, weichgezeichnet),
-        # ganz oben nichts, Lage der ersten Karte ohne Sprung. Gescrollt zu Kanban und zurück: die Liste steht wieder oben,
-        # der Glasrand ist weg (er blieb stehen; stand die Liste vor der Kanban-Prüfung gescrollt, war diese hier rot)
-        res = m.js(CAL_CHECK_JS + r"""
+        # Leiser Schatten in der Kartenliste der Aufgaben (Maintainer 18.12.2026, alle Bereiche): nur gescrollt (13 px,
+        # ohne Unschärfe, Stärke min(1, Weg / 12)), ganz oben nichts, Lage der ersten Karte ohne Sprung. Gescrollt zu Kanban
+        # und zurück: die Liste steht wieder oben, der Schatten ist weg und seine Stärke zurück auf 0 (er blieb stehen;
+        # stand die Liste vor der Kanban-Prüfung gescrollt, war diese hier rot)
+        res = m.js(CAL_CHECK_JS + SCHATTEN_JS + r"""
           await groesse(1500, 900, 400);
           const c = testCalendar();
           const { CalTodo } = ChromeUtils.importESModule("resource:///modules/CalTodo.sys.mjs");
@@ -34952,7 +35021,7 @@ Neu
             const list = d.getElementById("mcTaskCards");
             await bis(() => list.querySelectorAll(".mc-tc[data-index]").length >= 20, "Karten", 6000).catch(() => {});
             await ruhig(400);
-            const st = () => { const cs = w.getComputedStyle(list, "::before"); return { vis: cs.visibility, h: cs.height, blur: cs.backdropFilter, pos: cs.position }; };
+            const st = () => { const cs = w.getComputedStyle(list, "::before"); return { vis: cs.visibility, h: cs.height, blur: cs.backdropFilter, pos: cs.position, opa: parseFloat(cs.opacity) }; };
             const first = () => Math.round(list.querySelector(".mc-tc").getBoundingClientRect().top);
             out.canScroll = list.scrollHeight > list.clientHeight + 40;
             list.scrollTop = 0; await ruhig(200);
@@ -34962,13 +35031,14 @@ Neu
             out.down = { s: st(), scrolled: list.hasAttribute("data-mc-scrolled") };
             list.scrollTop = 0; await ruhig(300);
             out.back = { scrolled: list.hasAttribute("data-mc-scrolled"), y: first() };
+            out.deck = await deckung(list, y => { list.scrollTop = y; }, w);
             list.scrollTop = 40; await bis(() => list.hasAttribute("data-mc-scrolled"), "gescrollt", 2000).catch(() => {});
             const vorher = list.hasAttribute("data-mc-scrolled");
             Services.prefs.setCharPref("extensions.mailcards.taskView", "board");
             await bis(() => list.querySelectorAll(".mc-tb-col").length == 3, "Kanban", 6000).catch(() => {}); await ruhig(400);
             Services.prefs.clearUserPref("extensions.mailcards.taskView");
             await bis(() => !list.querySelector(".mc-tb-col") && list.querySelectorAll(".mc-tc[data-index]").length >= 20, "Karten wieder", 6000).catch(() => {}); await ruhig(400);
-            out.wechsel = { vorher, scrollTop: list.scrollTop, scrolled: list.hasAttribute("data-mc-scrolled"), vis: st().vis };
+            out.wechsel = { vorher, scrollTop: list.scrollTop, scrolled: list.hasAttribute("data-mc-scrolled"), vis: st().vis, opa: st().opa };
           } finally {
             Services.prefs.clearUserPref("extensions.mailcards.taskView");
             for (const s of saved) { try { await c.deleteItem(s); } catch {} }
@@ -34978,11 +35048,12 @@ Neu
         t, dn, bk = res.get("top") or {}, res.get("down") or {}, res.get("back") or {}
         ws = res.get("wechsel") or {}
         ok = (res.get("canScroll") and not t.get("scrolled") and t["s"]["vis"] == "hidden"
-              and dn.get("scrolled") and dn["s"]["vis"] == "visible" and dn["s"]["h"] == "26px" and dn["s"]["blur"] != "none"
-              and dn["s"]["pos"] == "sticky" and not bk.get("scrolled") and bk["y"] == t["y"]
-              and ws.get("vorher") and ws["scrolled"] == (ws["scrollTop"] > 0) and ws["vis"] == ("visible" if ws["scrollTop"] > 0 else "hidden"))
+              and dn.get("scrolled") and dn["s"]["vis"] == "visible" and dn["s"]["h"] == "13px" and dn["s"]["blur"] == "none"
+              and dn["s"]["pos"] == "sticky" and not bk.get("scrolled") and bk["y"] == t["y"] and schatten_deckung_ok(res.get("deck"))
+              and ws.get("vorher") and ws["scrolled"] == (ws["scrollTop"] > 0) and ws["vis"] == ("visible" if ws["scrollTop"] > 0 else "hidden")
+              and (ws["scrollTop"] > 0 or ws["opa"] == 0))
         return ok, f"{res}"
-    check("Aufgaben: Kartenliste mit Glasrand und Schattenkante – nur gescrollt (26 px, weichgezeichnet), ganz oben nichts, kein Sprung", task_list_glass_edge, results)
+    check("Aufgaben: Kartenliste mit leisem Schatten – nur gescrollt (13 px, ohne Unschärfe, Stärke über die ersten 12 px Weg), ganz oben nichts, kein Sprung", task_list_glass_edge, results)
 
     def task_board_completed():
         # Rückschritt: mit der Standardliste „Open“ (eigener Filter mcTasks-all, nur offene) blieb die Spalte

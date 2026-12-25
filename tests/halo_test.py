@@ -25147,6 +25147,521 @@ def loeschen_checks(m, results):
     check("Mailliste: langes Drücken mit dem Finger auf eine nicht gewählte Mail, Delete im Menü löscht genau diese Mail, die gewählte bleibt", touch_menu_delete, results)
 
 
+# Geräteprüfungen Block 7 und 8 der Geräteliste vom 25.12.2026 (Kalender, Fenster, Symbolleiste: Lage und Bewegung;
+# Einstellungen, Begrüßung, Verfassen, Info-Fenster) und Kette 15 (Pfeiltasten der Bereiche-Leiste, Suchfeld Kalender,
+# Favourites, Chat-Zähler, Kalendersuche, Add Time). Nur Testprofil, erfundene Daten, nichts wird gesendet.
+# Jede Prüfung nennt im Kommentar ihre Mutation (was sie rot machte).
+def geraete78_checks(m, results):
+    def pfeile_fremder_knopf():
+        # U_J2U / Kette 15: Nach dem Umordnen folgen Pfeil hoch/runter, Pos1 und Ende der gezeichneten Reihenfolge aller
+        # sichtbaren Knöpfe der Leiste, auch eines Knopfs, den ein anderes Add-on dazustellt (nachgebildet: ein Knopf mit der
+        # Klasse der Bereichsknöpfe zwischen Chat und Einstellungen), mit Umlauf. Mutation: nur die sechs festen Bereiche
+        # (visible() statt der gezeichneten Knöpfe) überspringen den fremden Knopf
+        res = m.js(FOLDER_JS + r"""
+          await toMail(); await groesse(1500, 900, 800);
+          const bar = d.getElementById("spacesToolbar"), P = "extensions.mailcards.spacesOrder", out = {};
+          const fremd = d.createElementNS("http://www.w3.org/1999/xhtml", "button");
+          fremd.id = "mcFremdProbe"; fremd.className = "spaces-toolbar-button"; fremd.setAttribute("aria-label", "Fremd");
+          try {
+            Services.prefs.setStringPref(P, "calendarButton,mailButton,addressBookButton,tasksButton");
+            await bis(() => d.documentElement.hasAttribute("mc-spaces-order"), "Reihenfolge angewendet", 4000); await ruhig(600);
+            d.getElementById("chatButton").after(fremd); await ruhig(300);
+            out.fremdHoch = Math.round(fremd.getBoundingClientRect().height);
+            const gezeichnet = () => [...bar.querySelectorAll(".spaces-toolbar-button:not([hidden])")]
+              .map(b => ({ b, r: b.getBoundingClientRect() })).filter(x => x.r.height > 0).sort((a, b) => a.r.top - b.r.top).map(x => x.b.id);
+            const ids = out.ids = gezeichnet(), n = ids.length;
+            out.mitFremd = ids.includes("mcFremdProbe");
+            const druck = (id, k) => d.getElementById(id).dispatchEvent(new w.KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true }));
+            const fokus = id => { w.gSpacesToolbar.setFocusButton(d.getElementById(id), true); return d.activeElement?.id; };
+            const lauf = (start, k, mal) => { let cur = fokus(start); const seq = [];
+              for (let i = 0; i < mal; i++) { druck(cur, k); cur = d.activeElement?.id; seq.push(cur); } return seq; };
+            out.runter = lauf(ids[0], "ArrowDown", n);
+            out.runterSoll = [...ids.slice(1), ids[0]];
+            out.hoch = lauf(ids[0], "ArrowUp", n);
+            out.hochSoll = [...ids].reverse();
+            out.pos1 = lauf(ids[Math.min(2, n - 1)], "Home", 1)[0];
+            out.ende = lauf(ids[Math.min(2, n - 1)], "End", 1)[0];
+            // Wert zurück: kein Merker mehr (dann gilt wieder Thunderbirds eigene Behandlung)
+            Services.prefs.clearUserPref(P); await bis(() => !d.documentElement.hasAttribute("mc-spaces-order"), "Reihenfolge zurück", 4000);
+            out.zurueck = d.documentElement.hasAttribute("mc-spaces-order");
+          } finally { fremd.remove(); Services.prefs.clearUserPref(P); await ruhig(400); }
+          return out;""")
+        ok = (res.get("mitFremd") and res.get("fremdHoch", 0) > 0 and len(res.get("ids") or []) >= 5
+              and res.get("runter") == res.get("runterSoll") and res.get("hoch") == res.get("hochSoll")
+              and res.get("pos1") == res["ids"][0] and res.get("ende") == res["ids"][-1] and res.get("zurueck") is False)
+        return ok, f"{res}"
+    check("Bereiche-Leiste: nach dem Umordnen erreichen Pfeil hoch/runter, Pos1 und Ende alle sichtbaren Knöpfe in gezeichneter Reihenfolge mit Umlauf, auch den Knopf eines anderen Add-ons", pfeile_fremder_knopf, results)
+
+    def chat_zaehler_lage():
+        # UxPoQ / Kette 15: Zähler am Chat-Symbol: 16 px hoch, Mitte rund 13 px rechts und über der Symbolmitte, rechtes Ende
+        # bei 1 und 12 gleich (wächst nach links), ab 100 ungelesenen „99+“ (mc-many). Der Zähler wird nachgebildet (Klasse
+        # has-badge, Zahl wie Thunderbirds Chat sie setzt), ein Chat-Konto ist nicht nötig. Mutation: right/top der Regel
+        # verändern oder mc-many nicht setzen
+        res = m.js(FOLDER_JS + r"""
+          await toMail(); await groesse(1500, 900, 800);
+          const btn = d.getElementById("chatButton"), badge = btn?.querySelector(".spaces-badge-container");
+          if (!badge) return { kein: true };
+          const fifth = d.documentElement.getAttribute("mc-fifth");
+          const had = btn.classList.contains("has-badge"), args = badge.getAttribute("data-l10n-args"), text = badge.textContent, out = { fifth, n: {} };
+          try {
+            for (const n of [1, 12, 99, 100]) {
+              badge.setAttribute("data-l10n-args", JSON.stringify({ count: n })); badge.textContent = String(n);
+              btn.classList.add("has-badge");
+              await bis(() => btn.hasAttribute("mc-many") == (n >= 100), "99+ bei " + n, 3000); await ruhig(150);
+              const b = badge.getBoundingClientRect(), r = btn.getBoundingClientRect(), cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+              out.n[n] = { w: Math.round(b.width * 10) / 10, h: Math.round(b.height * 10) / 10, rechts: Math.round((b.right - cx) * 10) / 10,
+                midX: Math.round(((b.left + b.right) / 2 - cx) * 10) / 10, midY: Math.round(((b.top + b.bottom) / 2 - cy) * 10) / 10,
+                many: btn.hasAttribute("mc-many"), after: getComputedStyle(badge, "::after").content, display: getComputedStyle(badge).display };
+            }
+          } finally {
+            if (args == null) badge.removeAttribute("data-l10n-args"); else badge.setAttribute("data-l10n-args", args);
+            badge.textContent = text; btn.classList.toggle("has-badge", had); await ruhig(300);
+          }
+          return out;""")
+        n = res.get("n") or {}
+        ok = (not res.get("kein") and res.get("fifth") in (None, "chat") and all(k in n for k in ("1", "12", "99", "100"))
+              and n["1"]["h"] == 16 and 15.5 <= n["1"]["w"] <= 17 and 11 <= n["1"]["midX"] <= 15 and -15 <= n["1"]["midY"] <= -11
+              and n["12"]["w"] > n["1"]["w"] + 4 and abs(n["12"]["rechts"] - n["1"]["rechts"]) <= 0.6
+              and not n["1"]["many"] and not n["99"]["many"] and n["100"]["many"] and n["100"]["after"] == '"99+"'
+              and n["100"]["w"] >= 24 and abs(n["100"]["rechts"] - n["1"]["rechts"]) <= 0.6
+              and all(x["display"] != "none" for x in n.values()))
+        return ok, f"{res}"
+    check("Bereiche-Leiste: Zähler am Chat-Symbol 16 px hoch mit Mitte rund 13 px rechts und über der Symbolmitte, rechtes Ende fest, ab 100 ungelesenen „99+“", chat_zaehler_lage, results)
+
+    def suche_reduzierte_bewegung():
+        # Urb0c / Kette 15 (F4): Die Knöpfe neben dem aufgehenden Suchfeld im Kalender und im Chat blenden mit „Bewegung
+        # reduzieren“ nie weich aus – auch nicht in der Regel mit mc-search-wide. Die Merkmale werden im selben Schritt gesetzt
+        # und zurückgenommen (ohne Pause dazwischen). Mutation: die Zeilen mit [mc-search-wide] aus dem Block
+        # prefers-reduced-motion streichen
+        res = m.js(FOLDER_JS + r"""
+          await toCalendar();
+          const root = d.documentElement, P = "ui.prefersReducedMotion", out = { normal: {}, reduziert: {} };
+          const ziele = [["calendar", "viewToggle"], ["chat", "chat-view-toolbox"]];
+          const dauer = (tab, id, weit) => { const el = d.getElementById(id); if (!el) return null;
+            const alt = root.getAttribute("mc-tab"), altWeit = root.hasAttribute("mc-search-wide");
+            root.setAttribute("mc-tab", tab); root.toggleAttribute("mc-search-wide", weit);
+            const r = w.getComputedStyle(el).transitionDuration;
+            if (alt == null) root.removeAttribute("mc-tab"); else root.setAttribute("mc-tab", alt); root.toggleAttribute("mc-search-wide", altWeit); return r; };
+          const messen = into => { for (const [tab, id] of ziele) for (const weit of [false, true]) into[`${tab}${weit ? " weit" : ""}`] = dauer(tab, id, weit); };
+          const vorher = Services.prefs.prefHasUserValue(P) ? Services.prefs.getIntPref(P) : null;
+          try {
+            Services.prefs.setIntPref(P, 0);
+            await bis(() => !w.matchMedia("(prefers-reduced-motion: reduce)").matches, "Bewegung normal", 3000); messen(out.normal);
+            Services.prefs.setIntPref(P, 1);
+            await bis(() => w.matchMedia("(prefers-reduced-motion: reduce)").matches, "Bewegung reduziert", 3000); messen(out.reduziert);
+          } finally { if (vorher == null) Services.prefs.clearUserPref(P); else Services.prefs.setIntPref(P, vorher); await ruhig(300); }
+          return out;""")
+        sek = lambda v: [float(x.strip().rstrip("s")) for x in v.split(",")]
+        nor, red = res.get("normal") or {}, res.get("reduziert") or {}
+        ok = (nor.get("calendar") and red.get("calendar") and nor.get("calendar weit") and red.get("calendar weit")
+              and max(sek(nor["calendar"])) > 0 and max(sek(nor["calendar weit"])) > 0
+              and all(max(sek(v)) == 0 for v in red.values() if v))
+        return bool(ok), f"{res}"
+    check("Kalender und Chat: Knöpfe neben dem Suchfeld blenden mit „Bewegung reduzieren“ nie weich aus (auch bei mc-search-wide), sonst mit Übergang", suche_reduzierte_bewegung, results)
+
+    def suche_kalender_umschalter():
+        # Urb0c / Kette 15 und Geräteliste A (Urb0c 1–6): Im Kalender wächst das Suchfeld bei festem rechtem Ende nach links; reicht
+        # der Platz nicht (mc-search-wide), blendet die Tag/Woche/Monat-Umschaltung aus, nichts überdeckt sie, beim Schließen kommt
+        # sie zurück. Von breit nach schmal; bei jeder Breite: offen → Zustand, geschlossen → Umschaltung da. Annahme für den
+        # Lauf: unter den Breiten ist mindestens eine, bei der der Platz nicht reicht (sonst FEHLER mit den Breiten).
+        # Mutation: mc-search-wide nie setzen (Feld überdeckt) oder beim Schließen nicht entfernen
+        res = m.js(FOLDER_JS + r"""
+          await toCalendar();
+          const c = d.getElementById("unifiedToolbarContent"), li = c.querySelector(':scope > li[item-id="search-bar"]');
+          const bar = li.querySelector("global-search-bar"), inp = bar.shadowRoot.querySelector("input"), root = d.documentElement;
+          const vt = () => d.getElementById("viewToggle");
+          const sicht = () => { const cs = getComputedStyle(vt()); return cs.visibility != "hidden" && parseFloat(cs.opacity) > 0.5; };
+          const out = { stufen: [] };
+          try {
+            for (const b of [1500, 1250, 1100, 1000, 900, 820]) {
+              await groesse(b, 900, 700); inp.value = "";
+              inp.focus(); try { await bis(() => li.hasAttribute("mc-search-open"), "Feld offen", 2500); } catch {} await ruhig(900);
+              const tr = vt().getBoundingClientRect(), fr = li.getBoundingClientRect();
+              const s = { breite: w.innerWidth, offen: li.hasAttribute("mc-search-open"), weit: root.hasAttribute("mc-search-wide"), sicht: sicht(),
+                ueberdeckt: sicht() && tr.width > 0 && fr.left < tr.right - 1 && fr.right > tr.left + 1 };
+              inp.blur(); d.getElementById("calendarButton")?.focus(); try { await bis(() => !li.hasAttribute("mc-search-open"), "Feld zu", 2500); } catch {} await ruhig(900);
+              s.nach = { offen: li.hasAttribute("mc-search-open"), weit: root.hasAttribute("mc-search-wide"), sicht: sicht() };
+              out.stufen.push(s);
+            }
+          } finally { await groesse(1500, 900, 800); }
+          return out;""")
+        st = res.get("stufen") or []
+        ok = (len(st) >= 4 and st[0]["offen"] and not st[0]["weit"] and st[0]["sicht"]
+              and any(s["offen"] and s["weit"] and not s["sicht"] for s in st)
+              and all(s["offen"] and not s["ueberdeckt"] for s in st)
+              and all(not s["nach"]["offen"] and not s["nach"]["weit"] and s["nach"]["sicht"] for s in st))
+        return ok, f"{res}"
+    check("Kalender: Suchfeld öffnen blendet die Umschaltung Tag/Woche/Monat nur aus, wenn der Platz nicht reicht, nichts überdeckt sie, nach dem Schließen ist sie wieder da (von breit bis schmal)", suche_kalender_umschalter, results)
+
+    def liste_halt_ende():
+        # UOgRE / A43: Ändert sich die Breite der Mailliste (Today Pane ein/aus, Bereiche-Leiste ein/aus, auch zweimal kurz
+        # nacheinander), gleitet sie ohne Sprung von 8 px oder mehr zwischen zwei Bildern (feste Bildzeit); am Ende ist
+        # --mt-list-hold leer und threadPane.__mcListHold nicht gesetzt; in der klassischen Ansicht wird die Variable nie gesetzt.
+        # Annahme für den Lauf: unter den Breiten ist eine, bei der die Liste neben der Today Pane begrenzt ist (sonst FEHLER).
+        # Mutation: __mcListHold nach dem zweiten Klick nicht räumen oder den Sprung 421 → 460 wie an der Basis
+        res = m.js(MAILLIST_JS + r"""
+          const P = "mail.pane_config.dynamic", alt = Services.prefs.getIntPref(P, 0), out = { runs: {} };
+          const tp = d.getElementById("calendar_toggle_todaypane_command"), knopf = d.getElementById("spacesPinnedButton");
+          const tpAn = w.TodayPane.isVisible, barAn = !w.gSpacesToolbar.isHidden;
+          const still = () => !w.__mcSpacesAnimating && !tm.currentAbout3Pane.__mcAnimating;
+          const tpane = () => tm.currentAbout3Pane.document.getElementById("threadPane");
+          const breite = () => tpane().getBoundingClientRect().width;
+          const setTp = async an => { if (w.TodayPane.isVisible != an) { tp.doCommand(); await ruhig(1200); } };
+          const setBar = async an => { if ((!w.gSpacesToolbar.isHidden) != an) { knopf.click(); await ruhig(1200); } };
+          const lauf = async (name, tun, jeBild) => { const ws = [breite()], hold = [], merker = []; const t0 = ws[0];
+            const f = () => { ws.push(breite()); const p = tpane(); hold.push(p.style.getPropertyValue("--mt-list-hold")); merker.push(p.__mcListHold ?? null); };
+            tun(); await imTakt(700, i => { jeBild?.(i); f(); });
+            await ruhig(600);
+            const p = tpane(); const sprung = Math.max(0, ...ws.slice(1).map((v, k) => Math.abs(v - ws[k])));
+            out.runs[name] = { von: Math.round(t0), nach: Math.round(breite()), sprung: Math.round(sprung * 10) / 10, holdBilder: hold.filter(x => x).length, merkerBilder: merker.filter(x => x).length,
+              holdEnde: p.style.getPropertyValue("--mt-list-hold"), merkerEnde: p.__mcListHold ?? null }; };
+          try {
+            await toMail(); Services.prefs.setIntPref(P, 2);
+            await bis(() => tm.currentAbout3Pane.document.body.classList.contains("layout-vertical"), "senkrechte Ansicht", 4000); await ruhig(900);
+            await setBar(true);
+            for (const b of [1700, 1500, 1300, 1150, 1000]) {
+              await groesse(b, 900, 800); await setTp(true); const mit = breite(); await setTp(false); const ohne = breite();
+              if (Math.abs(mit - ohne) >= 12) { out.breite = b; out.listeMit = Math.round(mit); out.listeOhne = Math.round(ohne); break; }
+            }
+            if (out.breite) {
+              await setTp(false);
+              await lauf("Today Pane ein", () => tp.doCommand()); await bis(still, "ruhig", 4000);
+              await lauf("Today Pane aus", () => tp.doCommand()); await bis(still, "ruhig", 4000);
+              await lauf("Leiste aus", () => knopf.click()); await bis(still, "ruhig", 4000);
+              await lauf("Leiste ein", () => knopf.click()); await bis(still, "ruhig", 4000);
+              // N1: Leiste zweimal kurz nacheinander (zweiter Klick nach rund 100 ms = Bild 6 bei 60 Hz), danach beide zusammen
+              await lauf("Leiste doppelt", () => knopf.click(), i => { if (i == 6) knopf.click(); }); await bis(still, "ruhig", 4000);
+              await lauf("Leiste und Today Pane", () => { knopf.click(); tp.doCommand(); }); await bis(still, "ruhig", 4000);
+              await lauf("beide zurück", () => { knopf.click(); tp.doCommand(); }); await bis(still, "ruhig", 4000);
+              // klassische Ansicht: die Variable wird nie gesetzt
+              Services.prefs.setIntPref(P, 0); await bis(() => !tm.currentAbout3Pane.document.body.classList.contains("layout-vertical"), "klassische Ansicht", 4000); await ruhig(900);
+              await lauf("klassisch Today Pane", () => tp.doCommand()); await bis(still, "ruhig", 4000);
+              await lauf("klassisch Today Pane zurück", () => tp.doCommand()); await bis(still, "ruhig", 4000);
+            }
+          } finally {
+            Services.prefs.setIntPref(P, alt); await ruhig(900); await setTp(tpAn); await setBar(barAn); await groesse(1500, 900, 800);
+          }
+          return out;""")
+        runs = res.get("runs") or {}
+        senkrecht = [v for k, v in runs.items() if not k.startswith("klassisch")]
+        klassisch = [v for k, v in runs.items() if k.startswith("klassisch")]
+        ok = (bool(res.get("breite")) and len(senkrecht) == 7 and len(klassisch) == 2
+              and all(v["sprung"] < 8 for v in senkrecht) and all(not v["holdEnde"] and v["merkerEnde"] is None for v in runs.values())
+              and all(v["holdBilder"] == 0 and v["merkerBilder"] == 0 for v in klassisch)
+              and any(abs(v["von"] - v["nach"]) >= 10 for v in senkrecht))
+        return ok, f"{res}"
+    check("Mail: Breite der Mailliste ändert sich mit Today Pane und Bereiche-Leiste ohne Sprung von 8 px, am Ende bleibt kein Halte-Wert übrig (auch bei zweitem Klick nach 100 ms), in der klassischen Ansicht nie", liste_halt_ende, results,
+          nach="Kalender: „Month“ zeigt vom ersten Bild an Monatstitel, Wochen in endgültiger Höhe und Lage und alle Termine (Öffnen aus der Mail, Blättern, Kalender-Tab neu, Kalender geändert, Woche → Month)")
+
+    def info_fenster_knoepfe():
+        # UOfiM / A48: Info-Fenster 280 px breit; Knöpfe 196 × 38 und mittig, die Spenden-Kapsel grau wie die anderen und ohne
+        # Schatten; aufgeklappt PayPal über Buy Me a Coffee, je 172 × 34; zweiter Klick und Escape klappen zu; Platz unten
+        # bleibt auf und zu gleich (Fenster wächst und schrumpft genau um die Fläche), nie scrollbar; Tab-Reihenfolge
+        # Say Thanks → PayPal → Buy Me a Coffee → Recommend; Fokusring um „Say Thanks“ offen und zu, nicht abgeschnitten.
+        # Zusatz: „Install version …“ in allen Sprachen mit der längsten Version im Knopf (176 px Text) – passt ein Text nicht,
+        # ist das ein Befund für den designer, kein Grund zum Kürzen (erscheint hier als FEHLER mit den Breiten).
+        # Mutation: Knopfbreite oder -höhe in halo.css ändern, DOM-Reihenfolge von PayPal und Buy Me a Coffee tauschen
+        texte = [("en", "Install version {v}")]
+        quelle = open(os.path.join(ROOT, "extension", "api", "texte.js"), encoding="utf-8").read()
+        texte += [("andere", t) for t in re.findall(r'"Install version \{v\}":\s*"([^"]*)"', quelle)]
+        res = m.js(r"""
+          await toMail();
+          const TEXTE = __TEXTE__;
+          d.getElementById("mcHaloSpaces").doCommand();
+          const hw = await until(() => [...Services.wm.getEnumerator(null)].find(x => x.location?.href.startsWith("resource://mailcards/about/halo.html") && x.document.getElementById("version")?.textContent), 8000);
+          if (!hw) return { fenster: false };
+          try {
+            await ruhig(500);
+            const fd = hw.document, r = e => e.getBoundingClientRect(), cs = e => hw.getComputedStyle(e), $ = id => fd.getElementById(id);
+            const fold = $("thanks-fold"), give = $("donate"), pp = $("pay-paypal"), bmc = $("pay-bmc");
+            const settled = async () => { await ruhig(300); await stabil(() => [hw.innerHeight, r(fold).height]); };
+            const mitte = e => Math.round((r(e).left + r(e).width / 2 - hw.innerWidth / 2) * 10) / 10;
+            const ma = e => [Math.round(r(e).width * 10) / 10, Math.round(r(e).height * 10) / 10];
+            const out = { fenster: true, innen: hw.innerWidth };
+            out.knoepfe = Object.fromEntries(["update", "settings", "feedback", "donate", "recommend"].map(id => [id, { m: ma($(id)), mitte: mitte($(id)) }]));
+            out.spende = { bg: cs(give).backgroundColor, bgAndere: cs($("feedback")).backgroundColor, schatten: cs(give).boxShadow };
+            const unten = () => { const l = fd.querySelector("main").lastElementChild; return Math.round(hw.innerHeight - r(l).bottom); };
+            const h0 = hw.innerHeight, u0 = unten(), scroll = () => fd.documentElement.scrollHeight - hw.innerHeight;
+            out.zu = { scroll: scroll(), unten: u0 };
+            Services.focus.setFocus(give, Services.focus.FLAG_BYKEY); await ruhig(150);
+            const ring = () => ({ stil: cs(give).outlineStyle, breite: cs(give).outlineWidth });
+            out.ringZu = ring();
+            let ueberlauf = []; for (let e = give.parentElement; e && e != fd.documentElement; e = e.parentElement) { const o = cs(e); if (/hidden|clip|auto|scroll/.test(o.overflowX + o.overflowY)) ueberlauf.push(e.localName + (e.id ? "#" + e.id : "")); }
+            out.ueberlauf = ueberlauf;
+            give.click(); await bis(() => fold.classList.contains("open"), "Fläche auf"); await settled();
+            out.offen = { pp: ma(pp), bmc: ma(bmc), ppMitte: mitte(pp), bmcMitte: mitte(bmc), ppUeber: r(pp).bottom <= r(bmc).top + 1, scroll: scroll(), unten: unten(), gewachsen: hw.innerHeight - h0,
+              fold: Math.round(r(fold).height) };
+            Services.focus.setFocus(give, Services.focus.FLAG_BYKEY); await ruhig(100); out.offen.ring = ring();
+            const folge = []; Services.focus.moveFocus(hw, null, Services.focus.MOVEFOCUS_FORWARD, 0);
+            for (let i = 0; i < 3; i++) { folge.push(fd.activeElement?.id); Services.focus.moveFocus(hw, null, Services.focus.MOVEFOCUS_FORWARD, 0); }
+            out.tab = folge;
+            give.click(); await bis(() => !fold.classList.contains("open"), "Fläche zu (zweiter Klick)"); await settled();
+            out.zuNachKlick = { h: hw.innerHeight - h0, unten: unten(), scroll: scroll(), inert: fold.inert };
+            give.click(); await bis(() => fold.classList.contains("open"), "Fläche wieder auf"); await settled();
+            fd.dispatchEvent(new hw.KeyboardEvent("keydown", { key: "Escape", bubbles: true })); await bis(() => !fold.classList.contains("open"), "Fläche zu (Escape)"); await settled();
+            out.zuNachEscape = { h: hw.innerHeight - h0, unten: unten(), fenster: !hw.closed };
+            // „Install version …“: längste Version, jede Sprache, Text gegen die Innenbreite des Knopfes
+            const knopf = $("update"), label = knopf.querySelector(".label"); out.texte = [];
+            for (const t of TEXTE) { label.textContent = t[1].replace("{v}", "99.99.99");
+              const rg = fd.createRange(); rg.selectNodeContents(label); const k = cs(knopf);
+              const innen = knopf.clientWidth - parseFloat(k.paddingLeft) - parseFloat(k.paddingRight);
+              out.texte.push({ s: label.textContent, text: Math.round(rg.getBoundingClientRect().width * 10) / 10, innen: Math.round(innen * 10) / 10, ueber: knopf.scrollWidth > knopf.clientWidth }); }
+            return out;
+          } finally { try { if (!hw.closed) hw.close(); } catch {} }""".replace("__TEXTE__", json.dumps(texte)))
+        if not res.get("fenster"):
+            return False, f"Info-Fenster nicht geöffnet {res}"
+        kn, sp, of, zu = res["knoepfe"], res["spende"], res["offen"], res["zu"]
+        ok = (270 <= res["innen"] <= 290
+              and all(abs(v["m"][0] - 196) <= 1 and abs(v["m"][1] - 38) <= 1 and abs(v["mitte"]) <= 1 for v in kn.values())
+              and sp["bg"] == sp["bgAndere"] and sp["schatten"] == "none"
+              and abs(of["pp"][0] - 172) <= 1 and abs(of["pp"][1] - 34) <= 1 and abs(of["bmc"][0] - 172) <= 1 and abs(of["bmc"][1] - 34) <= 1
+              and abs(of["ppMitte"]) <= 1 and abs(of["bmcMitte"]) <= 1 and of["ppUeber"] and of["gewachsen"] > 40
+              and of["scroll"] <= 0 and zu["scroll"] <= 0 and abs(of["unten"] - zu["unten"]) <= 1
+              and abs(res["zuNachKlick"]["h"]) <= 1 and res["zuNachKlick"]["inert"] and abs(res["zuNachKlick"]["unten"] - zu["unten"]) <= 1 and res["zuNachKlick"]["scroll"] <= 0
+              and abs(res["zuNachEscape"]["h"]) <= 1 and res["zuNachEscape"]["fenster"]
+              and res["tab"] == ["pay-paypal", "pay-bmc", "recommend"]
+              and res["ringZu"]["stil"] == "solid" and res["ringZu"]["breite"] == "2px" and of["ring"]["stil"] == "solid" and res.get("ueberlauf") == []
+              and len(res["texte"]) >= 5 and all(t["text"] <= t["innen"] + 0.5 and not t["ueber"] for t in res["texte"]))
+        return ok, f"{res}"
+    check("Info-Fenster: Knöpfe 196 × 38 mittig, Spenden-Kapsel grau ohne Schatten, aufgeklappt PayPal über Buy Me a Coffee je 172 × 34, zweiter Klick und Escape klappen zu (Platz unten gleich, nie scrollbar), Tab-Reihenfolge, Fokusring, „Install version“ passt in allen Sprachen", info_fenster_knoepfe, results)
+
+    def verfassen_adressbuch_tastatur():
+        # U7K4I (N29) / A47: Kontaktauswahl am ⊕ im Verfassen-Fenster: Die gewählte Adressbuch-Zeile ist die Tab-Station der Spalte
+        # (Umschalt+Tab aus der Suche), Pfeil runter/hoch wechselt das Adressbuch und der Fokus bleibt in der Spalte, die
+        # Eingabetaste führt in die Suche und fügt keinen Kontakt ein, Tab und Umschalt+Tab wechseln nur zwischen Spalte und
+        # Suche, Esc schließt und setzt den Cursor in die Adresszeile. Mutation: tabIndex der Zeilen auf -1 lassen oder
+        # Enter in der Spalte einen Kontakt einsetzen lassen
+        res = m.js(COMPOSE_CHECK_JS + r"""
+          try { return await withCompose({ to: "" }, async (cw, cd) => {
+            await front(cw);
+            const row = id => cd.getElementById(id), inp = id => row(id).querySelector("input.address-row-input");
+            const plus = id => row(id).querySelector(":scope > .mc-cp-plus");
+            const panel = cd.getElementById("mcContactPicker");
+            if (!panel || !plus("addressRowTo")) return { gebaut: false };
+            const search = panel.querySelector(".mc-cp-search > input"), out = { gebaut: true };
+            const press = (type, x, y) => cw.synthesizeMouseEvent ? cw.synthesizeMouseEvent(type, x, y, { button: 0, clickCount: 1 }, {}) : cw.windowUtils.sendMouseEvent(type, x, y, 0, 1, 0);
+            const click = el => { const r = el.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2; press("mousedown", x, y); press("mouseup", x, y); };
+            const key = k => (cd.activeElement || search).dispatchEvent(new cw.KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true }));
+            const books = () => [...panel.querySelectorAll(".mc-cp-book")], sel = () => books().filter(b => b.hasAttribute("selected")).map(b => b.dataset.key);
+            const art = () => { const a = cd.activeElement; return a == search ? "suche" : a?.classList?.contains("mc-cp-book") ? "buch" : (a?.localName || "?"); };
+            const zurueck = () => Services.focus.moveFocus(cw, null, Services.focus.MOVEFOCUS_BACKWARD, 0);
+            const vor = () => Services.focus.moveFocus(cw, null, Services.focus.MOVEFOCUS_FORWARD, 0);
+            const empf = () => row("addressRowTo").querySelectorAll("mail-address-pill").length;
+            inp("addressRowTo").focus(); await ruhig(200);
+            click(plus("addressRowTo")); await till(() => panel.state == "open", 3000); await ruhig(300);
+            out.buecher = books().length; out.start = { fokus: art(), sel: sel(), tab: books().map(b => b.tabIndex) };
+            zurueck(); await pause(150);
+            out.rueck = { fokus: art(), gewaehlt: !!cd.activeElement?.hasAttribute?.("selected"), ring: csOf(cd.activeElement).boxShadow, key: cd.activeElement?.dataset?.key };
+            const erste = sel()[0];
+            key("ArrowDown"); await pause(250);
+            out.runter = { sel: sel(), fokus: art(), key: cd.activeElement?.dataset?.key, offen: panel.state };
+            key("ArrowUp"); await pause(250);
+            out.hoch = { sel: sel(), fokus: art(), key: cd.activeElement?.dataset?.key, wieder: sel()[0] == erste };
+            key("Enter"); await pause(250);
+            out.enter = { fokus: art(), offen: panel.state, empfaenger: empf() };
+            const folge = [];
+            for (let i = 0; i < 3; i++) { zurueck(); await pause(120); folge.push(art()); vor(); await pause(120); folge.push(art()); }
+            out.folge = folge;
+            zurueck(); await pause(120); key("Escape"); await till(() => panel.state == "closed", 3000); await ruhig(300);
+            out.esc = { zu: panel.state == "closed", fenster: !cw.closed, cursor: cd.activeElement == inp("addressRowTo"), empfaenger: empf() };
+            return out; }); } catch (e) { return { fehler: String(e) }; }""")
+        ok = (res.get("gebaut") and res.get("buecher", 0) >= 2
+              and res["start"]["fokus"] == "suche" and len(res["start"]["sel"]) == 1 and sorted(res["start"]["tab"]) == [-1] * (res["buecher"] - 1) + [0]
+              and res["rueck"]["fokus"] == "buch" and res["rueck"]["gewaehlt"] and res["rueck"]["ring"] != "none"
+              and len(res["runter"]["sel"]) == 1 and res["runter"]["sel"] != res["start"]["sel"] and res["runter"]["fokus"] == "buch"
+              and res["runter"]["key"] == res["runter"]["sel"][0] and res["runter"]["offen"] == "open"
+              and res["hoch"]["wieder"] and res["hoch"]["fokus"] == "buch"
+              and res["enter"]["fokus"] == "suche" and res["enter"]["offen"] == "open" and res["enter"]["empfaenger"] == 0
+              and res["folge"] == ["buch", "suche"] * 3
+              and res["esc"]["zu"] and res["esc"]["fenster"] and res["esc"]["cursor"] and res["esc"]["empfaenger"] == 0)
+        return bool(ok), f"{res}"
+    check("Verfassen: Adressbuch-Spalte der Kontaktauswahl mit Tab und Pfeilen (Umschalt+Tab aus der Suche, Pfeile wechseln das Adressbuch, Eingabetaste in die Suche ohne Empfänger, Tab nur zwischen Spalte und Suche, Esc zurück in die Adresszeile)", verfassen_adressbuch_tastatur, results)
+
+    def einstellungen_info_knopf():
+        # U7Kmo (N28) / A47: „ⓘ“ auf der Einstellungsseite ist ein Knopf mit Tab-Platz; bei Tastaturfokus steht sein Text als zweite
+        # graue Zeile darunter (die Zeile wächst), beim Weitergehen verschwindet er, Maus und Klick zeigen ihn nicht und schalten
+        # nichts um. Die Seite läuft wie in „Einstellungen minimalistisch“ in einem Testfenster mit nachgebildeter Schnittstelle.
+        # Mutation: wieder ein span (role img) ohne Fokus oder der Text bei Mausklick sichtbar
+        res = m.js(r"""
+          const saved = [];
+          const settings = { mac: true, darkReader: true, fullConversation: true, unreadTint: false, undoSend: 10, senderLogos: true,
+            macContactPhotos: false, darkMessages: true, plainTextSystemFont: true, calendarEmoji: true,
+            emojiCustom: "", weather: false, weatherPlace: "", calendarOffline: false, fifthSpace: "chat", fifthSpaceAddon: "",
+            fifthSpaceUrl: "", fifthSpaceAddons: [], earlyTheme: false, sidebarGlow: true, debug: false,
+            weatherStatus: "Location access is off.", weatherTone: "warn", weatherLink: true, weatherRecent: [] };
+          const obs = { observe(doc) {
+            if (!doc.location?.href.startsWith("resource://mailcards/options/options.html")) return;
+            const win = doc.defaultView;
+            win.wrappedJSObject.browser = Cu.cloneInto({ mailCards: {
+              getSettings: () => win.Promise.resolve(Cu.cloneInto(settings, win)),
+              getTranslations: () => win.Promise.resolve(Cu.cloneInto({ lang: "en", table: {} }, win)),
+              setSetting: (k, v) => { saved.push([k, v]); settings[k] = v; return win.Promise.resolve(v); },
+              searchPlaces: () => win.Promise.resolve(Cu.cloneInto([], win)),
+              getPendingUpdate: () => win.Promise.resolve(null), installUpdateNow: () => win.Promise.resolve(),
+              openLocationSettings: () => { saved.push(["openLocationSettings"]); return win.Promise.resolve(); },
+              choosePlace: () => win.Promise.resolve() } }, win, { cloneFunctions: true });
+          } };
+          Services.obs.addObserver(obs, "document-element-inserted");
+          const ow = w.openDialog("resource://mailcards/options/options.html", "", "chrome,dialog=no,width=700,height=900");
+          try {
+            const od = await until(() => ow.document?.getElementById("row-weather") && ow.document, 8000);
+            if (!od) return { seite: false };
+            await ruhig(400); ow.focus(); await until(() => Services.focus.activeWindow == ow, 3000);
+            const cs = e => ow.getComputedStyle(e), r = e => e.getBoundingClientRect();
+            const infos = [...od.querySelectorAll(".row .info")];
+            const out = { seite: true, zahl: infos.length, knoepfe: infos.every(b => b.localName == "button" && b.tabIndex >= 0 && b.title) };
+            const b = infos.find(x => r(x.closest(".row")).height > 0), zeile = b?.closest(".row");
+            const text = [...(b?.parentElement.children || [])].find(x => x.classList.contains("info-text"));
+            if (!b || !text) return { ...out, text: false };
+            out.vorher = { anzeige: cs(text).display, hoch: Math.round(r(zeile).height) };
+            // Maus: darüberfahren und klicken zeigt den Text nicht und schaltet nichts um
+            const boxen = [...zeile.querySelectorAll("input[type=checkbox]")], an = boxen.map(x => x.checked);
+            InspectorUtils.addPseudoClassLock(b, ":hover"); await ruhig(100); out.hover = cs(text).display; InspectorUtils.removePseudoClassLock(b, ":hover");
+            b.click(); await ruhig(150);
+            out.klick = { anzeige: cs(text).display, boxen: boxen.map((x, i) => x.checked == an[i]), gespeichert: saved.length };
+            // Tastatur: Fokus per Taste zeigt den Text als graue zweite Zeile, Weitergehen blendet ihn aus
+            Services.focus.setFocus(b, Services.focus.FLAG_BYKEY); await ruhig(200);
+            const f = cs(text), k = f.color.match(/[\d.]+/g).map(Number);
+            out.fokus = { anzeige: f.display, hoch: Math.round(r(zeile).height), farbe: f.color, grau: Math.max(...k.slice(0, 3)) - Math.min(...k.slice(0, 3)) <= 14,
+              inhalt: text.textContent == b.title, unterKnopf: r(text).top >= r(b).bottom - 1, ring: cs(b).boxShadow != "none" || cs(b).outlineStyle != "none" };
+            Services.focus.moveFocus(ow, null, Services.focus.MOVEFOCUS_FORWARD, 0); await ruhig(200);
+            out.weiter = { anzeige: cs(text).display, hoch: Math.round(r(zeile).height) };
+            // Erreichbar mit Tab: vom ersten Bedienelement der Seite aus
+            const erstes = od.querySelector("input, select, button:not(.info)"); erstes.focus();
+            let erreicht = 0; for (let i = 0; i < 80 && !erreicht; i++) { Services.focus.moveFocus(ow, null, Services.focus.MOVEFOCUS_FORWARD, 0); if (od.activeElement?.classList.contains("info")) erreicht = i + 1; }
+            out.erreicht = erreicht; out.gespeichertEnde = saved.length;
+            return out;
+          } finally { Services.obs.removeObserver(obs, "document-element-inserted"); ow.close(); }""")
+        ok = (res.get("seite") and res.get("zahl", 0) >= 8 and res.get("knoepfe") and res["vorher"]["anzeige"] == "none"
+              and res["hover"] == "none" and res["klick"]["anzeige"] == "none" and all(res["klick"]["boxen"]) and res["klick"]["gespeichert"] == 0
+              and res["fokus"]["anzeige"] == "block" and res["fokus"]["hoch"] > res["vorher"]["hoch"] and res["fokus"]["grau"] and res["fokus"]["inhalt"]
+              and res["fokus"]["unterKnopf"] and res["fokus"]["ring"]
+              and res["weiter"]["anzeige"] == "none" and res["weiter"]["hoch"] == res["vorher"]["hoch"]
+              and res["erreicht"] > 0 and res["gespeichertEnde"] == 0)
+        return bool(ok), f"{res}"
+    check("Einstellungen: „ⓘ“ ist ein Knopf mit Tab-Platz und Ring, sein Text steht nur bei Tastaturfokus als zweite graue Zeile da (Zeile wächst), Maus und Klick zeigen ihn nicht und schalten nichts um", einstellungen_info_knopf, results,
+          nach="Kalender: „Month“ zeigt vom ersten Bild an Monatstitel, Wochen in endgültiger Höhe und Lage und alle Termine (Öffnen aus der Mail, Blättern, Kalender-Tab neu, Kalender geändert, Woche → Month)")
+
+    def favourites_letzter_stern():
+        # UxXrM / Kette 15 (F1): Ohne „Gruppierte Ordner“ steht „Starred“ in einem eigenen Abschnitt „Favourites“ oben. Nimmt man
+        # in der geöffneten Ansicht „Starred“ den letzten Stern weg, bleibt die Ansicht stehen (Thunderbird sprang sonst in einen
+        # anderen Ordner); erst nach dem Wechsel in einen anderen Ordner verschwindet der Abschnitt. Mutation: favHost ohne den
+        # Halt der gewählten Zeile (held)
+        res = m.js(MAILLIST_JS + r"""
+          const fp = a3.folderPane, modi = fp.activeModes, tree = ad.getElementById("folderTree"), out = {};
+          const fav = () => tree.querySelector(':scope > li[data-mode="mc-fav"]');
+          const stern = () => fav()?.querySelector("li[data-mc-starred]");
+          const f = await folder("Halo Stern", [{ id: "halo-stern-1", from: "Ben Muster <ben@example.invalid>", subject: "Halo Stern Mail", date: ago(2, 9), read: true }]);
+          const hdr = () => f.msgDatabase.getMsgHdrForMessageID("halo-stern-1@example.invalid");
+          try {
+            hdr().markFlagged(false); await ruhig(500);
+            fp.activeModes = modi.filter(x => x != "smart"); await ruhig(1200);
+            out.ohneModus = !tree.querySelector(':scope > li[data-mode="smart"]'); out.start = !!fav();
+            hdr().markFlagged(true);
+            await bis(() => stern(), "Abschnitt mit „Starred“", 10000); await ruhig(400);
+            out.zeile = stern().querySelector(".name")?.textContent;
+            tree.selectedIndex = [...tree.rows].indexOf(stern()); await until(() => a3.gFolder && a3.gFolder.URI != f.URI, 5000); await ruhig(1200);
+            const uri = out.ansicht = a3.gFolder?.URI; out.starredOffen = !!uri && uri != f.URI;
+            hdr().markFlagged(false);
+            await ruhig(2500);
+            out.nachStern = { gleich: a3.gFolder?.URI == uri, abschnitt: !!fav(), gewaehlt: !!fav()?.querySelector("li.selected") };
+            a3.displayFolder(f.URI); await bis(() => a3.gFolder?.URI == f.URI, "anderer Ordner", 6000);
+            await bis(() => !fav(), "Abschnitt weg", 6000); out.weg = !fav();
+          } finally { try { hdr().markFlagged(false); } catch {} fp.activeModes = modi; await ruhig(600); }
+          return out;""")
+        ok = (res.get("ohneModus") and res.get("start") is False and res.get("zeile") in ("Starred", "Markiert") and res.get("starredOffen")
+              and (res.get("nachStern") or {}).get("gleich") and res["nachStern"]["abschnitt"] and res["nachStern"]["gewaehlt"] and res.get("weg"))
+        return bool(ok), f"{res}"
+    check("Ordnerliste: ohne „Gruppierte Ordner“ bleibt die Ansicht „Starred“ stehen, wenn man den letzten Stern wegnimmt; der Abschnitt „Favourites“ verschwindet erst nach dem Wechsel in einen anderen Ordner", favourites_letzter_stern, results)
+
+    def add_time_aufgabe():
+        # U_JOM / Kette 15 (be2ec13f): Im Schnellfenster zeigt eine Aufgabe mit Fälligkeit ohne Uhrzeit statt des Zeitfelds grau
+        # „Add Time“; ein Klick füllt die nächste volle Stunde (nach 23 Uhr 23:00) und setzt den Fokus ins Zeitfeld; ein neu
+        # geöffnetes Fenster mit Fälligkeit hat das Zeitfeld und kein „Add Time“. Mutation: Merker data-due-notime nicht setzen
+        # oder beim Klick nicht entfernen
+        res = m.js(CAL_CHECK_JS + r"""
+          await toWeek();
+          const oeffnen = async () => { const li = [...d.querySelectorAll('#unifiedToolbarContent li[item-id="new-event"]')].find(vis);
+            li.querySelector("button").click(); const q = await till(() => { const x = d.getElementById("mcQuickPanel"); return x?.state == "open" && x; }, 4000);
+            await ruhig(400); return q; };
+          let qp = await oeffnen(); if (!qp) return { offen: false, sichtbar: d.visibilityState };
+          const out = { offen: true };
+          try {
+            let f = qp.__mc, wurzel = qp.querySelector(".mc-qc");
+            f.segTask.click(); await ruhig(300);
+            if (!f.hasDue.checked) f.hasDue.click(); await ruhig(200);
+            f.dueTime.value = ""; f.dueDate.dispatchEvent(new w.Event("change", { bubbles: true })); await ruhig(300);
+            const edit = () => qp.querySelector(".mc-td .mc-time-edit");
+            out.ohneZeit = { merker: wurzel.hasAttribute("data-due-notime"), knopf: vis(f.addTime), zeitfeld: !!edit() && vis(edit()), text: f.addTime.textContent };
+            const h = cal.dtz.now().hour; f.addTime.click(); await ruhig(400);
+            out.nachKlick = { zeit: f.dueTime.value, soll: String(Math.min(h + 1, 23)).padStart(2, "0") + ":00", merker: wurzel.hasAttribute("data-due-notime"),
+              knopf: vis(f.addTime), zeitfeld: !!edit() && vis(edit()), fokus: !!d.activeElement?.classList?.contains("mc-time-seg"), ort: qp.contains(d.activeElement) };
+            await shutPop(qp); await ruhig(400);
+            qp = await oeffnen();
+            if (qp) { f = qp.__mc; wurzel = qp.querySelector(".mc-qc"); f.segTask.click(); await ruhig(300); if (!f.hasDue.checked) f.hasDue.click(); await ruhig(300);
+              out.neu = { merker: wurzel.hasAttribute("data-due-notime"), knopf: vis(f.addTime), zeit: f.dueTime.value, zeitfeld: !!qp.querySelector(".mc-td .mc-time-edit") && vis(qp.querySelector(".mc-td .mc-time-edit")) }; }
+          } finally { await shutPop(d.getElementById("mcQuickPanel")); }
+          return out;""")
+        if not res.get("offen"):
+            return res.get("sichtbar") == "hidden", f"Schnellfenster nicht offen {res}"
+        o, n, nw = res["ohneZeit"], res["nachKlick"], res.get("neu") or {}
+        ok = (o["merker"] and o["knopf"] and not o["zeitfeld"] and o["text"] == "Add Time"
+              and n["zeit"] == n["soll"] and not n["merker"] and not n["knopf"] and n["zeitfeld"] and n["fokus"] and n["ort"]
+              and nw.get("merker") is False and nw.get("knopf") is False and nw.get("zeitfeld") and nw.get("zeit"))
+        return bool(ok), f"{res}"
+    check("Schnellfenster: Aufgabe mit Fälligkeit ohne Uhrzeit zeigt grau „Add Time“, ein Klick füllt die nächste volle Stunde und setzt den Fokus ins Zeitfeld, ein neues Fenster mit Fälligkeit zeigt das Zeitfeld", add_time_aufgabe, results,
+          nach="Kalender: „Month“ zeigt vom ersten Bild an Monatstitel, Wochen in endgültiger Höhe und Lage und alle Termine (Öffnen aus der Mail, Blättern, Kalender-Tab neu, Kalender geändert, Woche → Month)")
+
+    def kalendersuche_nachladen():
+        # U7Lc0 und U7Hqk / Kette 15: Die Kalendersuche zeichnet bei sehr vielen Treffern (tägliche Serie ohne Ende) zuerst höchstens
+        # 400 Zeilen um heute und lädt beim Rollen an den Rändern je 200 nach, ohne dass die Liste springt (die Zeile am Rand
+        # bleibt an ihrer Stelle). Mutation: Obergrenze entfernen (alle Zeilen) oder Lage beim Nachladen oben nicht halten
+        res = m.js(r'''
+          const { CalRecurrenceInfo } = ChromeUtils.importESModule("resource:///modules/CalRecurrenceInfo.sys.mjs");
+          const { CalEvent } = ChromeUtils.importESModule("resource:///modules/CalEvent.sys.mjs");
+          w.resizeTo(1500, 900);
+          const c = testCalendar(), out = {}; let made = null;
+          try {
+            const e = new CalEvent(); e.title = "Halo Lauftest"; e.calendar = c;
+            const s = cal.dtz.now(); s.day -= 400; s.hour = 7; s.minute = 0; s.second = 0; const en = s.clone(); en.hour += 1; e.startDate = s; e.endDate = en;
+            e.recurrenceInfo = new CalRecurrenceInfo(e); e.recurrenceInfo.appendRecurrenceItem(cal.createRecurrenceRule("RRULE:FREQ=DAILY"));
+            made = await c.addItem(e);
+            await toCalendar(); w.switchToView("week"); await ruhig(800);
+            const bar = d.querySelector("#unifiedToolbarContent global-search-bar");
+            const panel = () => d.getElementById("mc-cal-search");
+            const rows = () => [...(panel()?.querySelectorAll(".mc-cal-search-row") || [])];
+            const t0 = Date.now(); bar.dispatchEvent(new CustomEvent("autocomplete", { detail: "halo lauftest", cancelable: true }));
+            await bis(() => panel() && !panel().hidden && rows().length >= 100, "Treffer", 25000);
+            await stabil(() => rows().length, 8000); out.dauer = Date.now() - t0; out.erst = rows().length;
+            const heute = panel().querySelector(".mc-cal-search-day[mc-today]");
+            out.heute = !!heute && Math.abs(heute.getBoundingClientRect().top - panel().getBoundingClientRect().top) < 80;
+            const anker = zeile => ({ id: zeile?.__mcItem?.hashId, top: Math.round(zeile.getBoundingClientRect().top - panel().getBoundingClientRect().top) });
+            const warte = async n => { try { await bis(() => rows().length >= n, "mehr Zeilen", 8000); } catch {} await stabil(() => rows().length, 5000); await ruhig(300); };
+            // oben nachladen: die oberste sichtbare Zeile bleibt an ihrer Stelle
+            panel().scrollTop = 0; await ruhig(100);
+            const a1 = anker(rows().find(r => r.getBoundingClientRect().bottom > panel().getBoundingClientRect().top + 1));
+            panel().dispatchEvent(new Event("scroll")); await warte(out.erst + 200);
+            out.oben = { zeilen: rows().length, vorher: a1, nachher: anker(rows().find(r => r.__mcItem?.hashId == a1.id) || rows()[0]) };
+            // unten nachladen
+            panel().scrollTop = panel().scrollHeight; await ruhig(100);
+            const unten = rows().filter(r => r.getBoundingClientRect().top < panel().getBoundingClientRect().bottom).pop(), a2 = anker(unten);
+            panel().dispatchEvent(new Event("scroll")); await warte(out.oben.zeilen + 200);
+            out.unten = { zeilen: rows().length, vorher: a2, nachher: anker(rows().find(r => r.__mcItem?.hashId == a2.id) || rows()[0]) };
+            // neuer Begriff: wieder die erste Zeichnung um heute
+            bar.dispatchEvent(new CustomEvent("autocomplete", { detail: "halo lauftes", cancelable: true })); await ruhig(800); await stabil(() => rows().length, 8000);
+            out.neu = rows().length;
+            bar.dispatchEvent(new CustomEvent("autocomplete", { detail: "", cancelable: true })); await bis(() => panel()?.hidden, "zu", 5000);
+          } finally { if (made) { try { await c.deleteItem(made); } catch {} } }
+          return out;''')
+        o, u = res.get("oben") or {}, res.get("unten") or {}
+        ok = (res.get("erst") == 400 and res.get("heute") and o.get("zeilen") == 600 and u.get("zeilen") == 800
+              and o["vorher"]["id"] and abs(o["nachher"]["top"] - o["vorher"]["top"]) <= 2 and o["nachher"]["id"] == o["vorher"]["id"]
+              and u["vorher"]["id"] and abs(u["nachher"]["top"] - u["vorher"]["top"]) <= 2 and u["nachher"]["id"] == u["vorher"]["id"]
+              and res.get("neu") == 400)
+        return bool(ok), f"{res}"
+    check("Kalender: Suche mit sehr vielen Treffern zeichnet zuerst 400 Zeilen um heute und lädt beim Rollen oben und unten je 200 nach, ohne dass die Liste springt", kalendersuche_nachladen, results)
+
+
 def run_checks(m, version, profile, results):
     global SCREEN_W
     # verfügbare Bildschirmbreite (Windows-VM: 1024 px) – einige Breitenprüfungen hängen davon ab
@@ -31787,6 +32302,7 @@ def run_checks(m, version, profile, results):
     menu_checks(m, results)
     calendar_checks(m, results)
     geraete_block56_checks(m, results)
+    geraete78_checks(m, results)
 
     def min_widths():
         res = m.js('''

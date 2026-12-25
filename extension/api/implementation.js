@@ -6417,6 +6417,16 @@ function taskStage(task) {
 // Zustand setzen (auf einer Kopie): geschrieben werden nur erlaubte Werte.
 // „In Arbeit“ behält einen Prozentwert unter 100, sonst 50 % – Thunderbirds
 // Filter erkennt „in Arbeit“ nur an einem Wert über 0
+// Prozentzahl setzen: welche Aufgabe gemeint ist (die beim Öffnen des Felds gewählte, sonst die gewählte)
+// und ob sie noch die gezeigte ist (sonst zeichnet die Detailspalte den Wert der gezeigten Aufgabe neu)
+function pctPlan(v, target, cur) {
+  return {
+    p: Math.max(0, Math.min(100, Math.round(v))),
+    item: target || cur,
+    shown: !target || cur?.hashId == target.hashId,
+  };
+}
+
 function setTaskStage(item, k) {
   if (k == 2) {
     item.isCompleted = true;
@@ -7026,22 +7036,24 @@ function hookTaskInfo(win, restorers, solo = null) {
     num.replaceChildren(String(p), el("small", null, "\u2009%"));
   };
   const curPct = item => (item.isCompleted ? 100 : item.percentComplete || 0);
-  const setPct = v => {
-    const p = Math.max(0, Math.min(100, Math.round(v)));
-    const item = tree.currentTask;
+  const setPct = (v, target = null) => {
+    const cur = tree.currentTask;
+    const { p, item, shown } = pctPlan(v, target, cur);
+    // (Feld bei einer anderen Aufgabe geöffnet: Balken und Zahl zeigen weiter die jetzt gewählte)
+    const paint = q => (shown ? showPct(q) : cur && showPct(curPct(cur)));
     if (!item || p == curPct(item)) {
       if (item) {
-        showPct(curPct(item));
+        paint(curPct(item));
       }
       return;
     }
-    showPct(p);
+    paint(p);
     save(it => {
       setTaskStage(it, p == 100 ? 2 : p ? 1 : 0);
       if (p > 0 && p < 100) {
         it.percentComplete = p;
       }
-    }).catch(() => {});
+    }, null, { target: item }).catch(() => {});
   };
   const head = (item, color) => {
     stripe.style.backgroundColor = color;
@@ -7129,7 +7141,7 @@ function hookTaskInfo(win, restorers, solo = null) {
     if (!item || num.hasAttribute("data-readonly") || num.querySelector("input")) {
       return;
     }
-    editText(num, String(curPct(item)), text => setPct(parseFloat(text) || 0), { type: "number", track: false });
+    editText(num, String(curPct(item)), text => setPct(parseFloat(text) || 0, item), { type: "number", track: false });
     const input = num.querySelector("input");
     if (input) {
       input.min = "0";
@@ -7404,7 +7416,7 @@ function hookTaskInfo(win, restorers, solo = null) {
       // (erst nach dem Speichern: done ist gesetzt, ein weiteres blur speichert nicht noch einmal)
       refocus();
     };
-    // (Prozentzahl nicht: sie speichert in die gewählte Aufgabe, ein Wechsel darf sie nicht mitnehmen)
+    // (Prozentzahl nicht: ein Wechsel speichert sie nicht vorab; beim Verlassen gilt sie der Aufgabe, bei der das Feld geöffnet wurde, setPct mit target)
     if (track) {
       editing = { input, hashId: tree.currentTask?.hashId, alive: () => !done && input.isConnected, flush: () => finish(true) };
     }

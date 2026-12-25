@@ -36290,6 +36290,66 @@ Neu
         return ok, f"{res}"
     check("Kalender: lehnt der Kalender das Speichern einer gemeldeten Erinnerung ab, kommt kein Fehlerfenster von selbst; bei einer Änderung des Nutzers zeigt Thunderbird es weiter", calendar_alarm_write_error, results)
 
+    def calendar_alarm_second():
+        # Termin mit zwei Erinnerungen wenige Sekunden auseinander: nach der ersten Mitteilung nahm das eigene „erledigt“
+        # (dismissAlarm) Thunderbirds Zeitgeber der zweiten mit, gestellt wurde er nur bei beschreibbaren Kalendern neu.
+        # Echte Zeitgeber, kein Eingriff in Thunderbirds Liste: beschreibbar, schreibgeschützt, Speichern abgelehnt je
+        # genau zwei Mitteilungen (keine doppelt); Termin zwischen den Erinnerungen gelöscht: nur die erste.
+        res = m.js(r'''
+          const { ExtensionParent } = ChromeUtils.importESModule("resource://gre/modules/ExtensionParent.sys.mjs");
+          const g = ExtensionParent.GlobalManager.getExtension("%s").experimentAPIManager.global;
+          const AA = Cu.evalInSandbox("AlarmAlerts", g);
+          const { CalAlarm } = ChromeUtils.importESModule("resource:///modules/CalAlarm.sys.mjs");
+          erwartet(/alarm dismiss failed, error window closed|Failed to dismiss alarm|Halo: Schreiben abgelehnt/);
+          const ARTEN = ["beschreibbar", "schreibgeschützt", "abgelehnt", "gelöscht"];
+          const shown = Object.fromEntries(ARTEN.map(a => [a, 0]));
+          AA.alerts = { showAlertWithCallbacks: n => shown[n.title.split(" ").pop()]++, showAlert: n => shown[n.title.split(" ").pop()]++ };
+          const prompts = () => [...Services.wm.getEnumerator(null)].filter(x => String(x.location?.href).includes("calendar-error-prompt"));
+          const made = [];
+          const reject = async function () {
+            this.notifyError(Ci.calIErrors.MODIFICATION_FAILED, "Server Replied with 400");
+            throw Components.Exception("Halo: Schreiben abgelehnt", Cr.NS_ERROR_FAILURE);
+          };
+          // erste Erinnerung in 8 s, zweite in 14 s (Termin in 2 Minuten)
+          const start = cal.dtz.now(), plus = cal.createDuration(); plus.inSeconds = 120; start.addDuration(plus);
+          const out = {};
+          try {
+            for (const art of ARTEN) {
+              const c = cal.manager.createCalendar("storage", Services.io.newURI("moz-storage-calendar://"));
+              c.name = "Halo Zweimal " + art; cal.manager.registerCalendar(c);
+              const raw = c.wrappedJSObject || c;
+              const e = new CalEvent(); e.title = "Halo Zweimal " + art; e.calendar = c;
+              const en = start.clone(); en.hour += 1; e.startDate = start.clone(); e.endDate = en;
+              for (const sec of [-112, -106]) { const al = new CalAlarm(); al.related = Ci.calIAlarm.ALARM_RELATED_START;
+                const off = cal.createDuration(); off.inSeconds = sec; al.offset = off; al.action = "DISPLAY"; e.addAlarm(al); }
+              const saved = await c.addItem(e);
+              made.push({ c, raw });
+              if (art == "schreibgeschützt") { c.readOnly = true; }
+              if (art == "abgelehnt" || art == "gelöscht") { raw.modifyItem = reject; }
+              if (art == "gelöscht") {
+                // nach der ersten Mitteilung löschen
+                until(() => shown[art] >= 1, 30000).then(async () => { try { await c.deleteItem(saved); out.deleted = true; } catch (x) { out.deleteError = String(x); } });
+              }
+            }
+            await until(() => ARTEN.every(a => shown[a] >= (a == "gelöscht" ? 1 : 2)), 30000);
+            // feste Pause: nach der letzten erwarteten Mitteilung den eigenen Zeitgeber (Zuschlag 1,5 s) und eine mögliche
+            // doppelte Meldung abwarten
+            await takt(4000);
+            await until(() => !AA.writing.size, 6000);
+            out.shown = { ...shown };
+          } finally {
+            AA.alerts = null;
+            for (const { c, raw } of made) { delete raw.modifyItem; c.readOnly = false; try { cal.manager.removeCalendar(c); } catch {} }
+            prompts().forEach(x => x.close());
+            await until(() => !prompts().length, 3000);
+          }
+          return out;''' % ADDON_ID)
+        sh = res.get("shown") or {}
+        ok = (sh.get("beschreibbar") == 2 and sh.get("schreibgeschützt") == 2 and sh.get("abgelehnt") == 2
+              and sh.get("gelöscht") == 1 and res.get("deleted"))
+        return ok, f"{res}"
+    check("Kalender: bei zwei Erinnerungen kommt auch die zweite genau einmal, wenn der Kalender schreibgeschützt ist oder das Speichern ablehnt; nach dem Löschen des Termins keine", calendar_alarm_second, results)
+
     def calendar_alarm_write_error_missed():
         # Wie oben, aber auf dem Weg beim Öffnen von Thunderbird: eine während der Pause verpasste Erinnerung (Termin
         # läuft noch) meldet Thunderbirds Erinnerungsdienst selbst, sobald er den Kalender lädt; halo.spaces zeigt sie
@@ -42283,7 +42343,13 @@ Neu
                 } catch (e) { return { error: String(e?.message || e), ms: Date.now() - t }; }
               };
               try {
-                return { redirect: await run("/umleitung"), follow: await run("/weiter"), auth: await run("/anmelden"),
+                // Name zeigt auf eine private Adresse (127.0.0.1): Abbruch, sobald die Gegenstelle bekannt ist
+                const priv = await run("/ziel");
+                // lokaler Testserver auf 127.0.0.1 mit Zufallsport: Port- und Adressprüfung nur für die folgenden Läufe umgehen
+                Cu.evalInSandbox(`globalThis.__mcOrigPub = isPublicHttps; globalThis.__mcOrigPriv = isPrivateAddress;
+                  isPublicHttps = u => __mcOrigPub(String(u).replace(":${PORT}", ""));
+                  isPrivateAddress = a => (a == "127.0.0.1" || a == "::1") ? false : __mcOrigPriv(a);`, g);
+                return { priv, redirect: await run("/umleitung"), follow: await run("/weiter"), auth: await run("/anmelden"),
                          endless: await run("/endlos", { max: 512 * 1024 }), head: await run("/endlos", { max: 200000, truncate: true }),
                          stall: await run("/stumm"),
                          post: await run("/abmelden", { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" },
@@ -42291,13 +42357,15 @@ Neu
                          postRedirect: await run("/abmelden-umleitung", { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" },
                                                         body: "List-Unsubscribe=One-Click", max: 0, truncate: true, followRedirects: false }) };
               } finally {
+                Cu.evalInSandbox("if (globalThis.__mcOrigPub) { isPublicHttps = __mcOrigPub; isPrivateAddress = __mcOrigPriv; }", g);
                 co.clearValidityOverride(HOST, PORT, {});
                 Services.prefs.clearUserPref("network.dns.localDomains");
               }''' % (json.dumps(host), port, ADDON_ID, json.dumps(der)))
         finally:
             close()
         res["device"], res["posts"] = hits, posts
-        ok = (res["redirect"].get("error") == "blocked redirect" and not hits
+        ok = (res["priv"].get("error") == "blocked address"
+              and res["redirect"].get("error") == "blocked redirect" and not hits
               and res["follow"].get("ok") and res["follow"].get("url", "").endswith("/ziel") and res["follow"].get("text") == "Grüße"
               and res["auth"].get("status") == 401
               and res["endless"].get("error") == "too large" and res["head"].get("len") == 200000
@@ -42320,6 +42388,12 @@ Neu
               const cert = Cc["@mozilla.org/security/x509certdb;1"].getService(Ci.nsIX509CertDB).constructX509FromBase64(%s);
               Cc["@mozilla.org/security/certoverride;1"].getService(Ci.nsICertOverrideService).rememberValidityOverride(HOST, PORT, {}, cert, true);
               Services.prefs.setStringPref("network.dns.localDomains", HOST);
+              // lokaler Testserver auf 127.0.0.1 mit Zufallsport: Port- und Adressprüfung nur hier umgehen
+              const { ExtensionParent } = ChromeUtils.importESModule("resource://gre/modules/ExtensionParent.sys.mjs");
+              const g = ExtensionParent.GlobalManager.getExtension("%s").experimentAPIManager.global;
+              Cu.evalInSandbox(`globalThis.__mcOrigPub = isPublicHttps; globalThis.__mcOrigPriv = isPrivateAddress;
+                isPublicHttps = u => __mcOrigPub(String(u).replace(":${PORT}", ""));
+                isPrivateAddress = a => (a == "127.0.0.1" || a == "::1") ? false : __mcOrigPriv(a);`, g);
               const { MailServices } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
               const root = MailServices.accounts.localFoldersServer.rootFolder;
               if (!root.containsChildNamed("Abbestellt")) { root.createSubfolder("Abbestellt", null); await bis(() => root.containsChildNamed("Abbestellt"), "Ordner Abbestellt angelegt", 3000); await ruhig(800); }
@@ -42330,7 +42404,7 @@ Neu
               a3.threadTree.selectedIndex = 0; await ruhig(1800);
               await until(() => a3.messageBrowser.contentDocument.querySelector("#mcListBanner .mc-lb-unsub"), 4000);
               a3.messageBrowser.contentDocument.querySelector("#mcListBanner .mc-lb-unsub").click();
-              return 1;""" % (json.dumps(host), port, json.dumps(der)))
+              return 1;""" % (json.dumps(host), port, json.dumps(der), ADDON_ID))
             for _ in range(20):
                 try:
                     m.cmd("WebDriver:AcceptAlert", {})
@@ -42347,7 +42421,10 @@ Neu
               out.pref = Services.prefs.getStringPref("extensions.mailcards.unsubscribedLists", "");
               Services.prefs.clearUserPref("extensions.mailcards.unsubscribedLists");
               Services.prefs.clearUserPref("network.dns.localDomains");
-              return out;""")
+              const { ExtensionParent } = ChromeUtils.importESModule("resource://gre/modules/ExtensionParent.sys.mjs");
+              Cu.evalInSandbox("if (globalThis.__mcOrigPub) { isPublicHttps = __mcOrigPub; isPrivateAddress = __mcOrigPriv; }",
+                ExtensionParent.GlobalManager.getExtension("%s").experimentAPIManager.global);
+              return out;""" % ADDON_ID)
         finally:
             close()
         res["posts"] = posts

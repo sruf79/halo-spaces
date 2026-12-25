@@ -417,12 +417,18 @@ function readHeader(hdr, name) {
 // Nur öffentliche https-Adressen – Absender bestimmen die Adresse (BIMI,
 // Kontaktfotos), damit darf kein Zugriff auf lokale Geräte oder Firmennetze
 // ausgelöst werden
-function isPublicHttps(url) {
+// eigenesNetz: nur für Adressen aus dem eigenen Adressbuch (Foto-Verweise): der
+// Port ist dann frei; Absender-Adressen bleiben auf 443 beschränkt
+function isPublicHttps(url, eigenesNetz = false) {
   try {
     // nsIURI statt URL: URL gibt es im Experiment-Kontext nicht (new URL
     // warf, damit galt jede Adresse als gesperrt und es kamen keine Logos)
     const u = Services.io.newURI(url);
     if (u.scheme != "https") {
+      return false;
+    }
+    // nur der Standardport (-1 = keiner angegeben)
+    if (!eigenesNetz && u.port != -1 && u.port != 443) {
       return false;
     }
     const host = u.host.toLowerCase();
@@ -435,6 +441,44 @@ function isPublicHttps(url) {
   }
 }
 
+// Private, lokale oder reservierte Adresse (Text einer IPv4- oder IPv6-Adresse)?
+// Unlesbares gilt als privat. IPv4 in IPv6 (::ffff:a.b.c.d) zählt wie die IPv4-Adresse.
+function isPrivateAddress(text) {
+  let a = String(text || "").trim().toLowerCase().replace(/^\[|\]$/g, "").replace(/%.*$/, "");
+  const mapped = a.match(/^(?:0*:){2,5}ffff:(.+)$/) || a.match(/^::ffff:(.+)$/);
+  if (mapped) {
+    a = mapped[1];
+    const hex = a.match(/^([0-9a-f]{1,4}):([0-9a-f]{1,4})$/);
+    if (hex) {
+      const hi = parseInt(hex[1], 16), lo = parseInt(hex[2], 16);
+      a = `${hi >> 8}.${hi & 255}.${lo >> 8}.${lo & 255}`;
+    }
+  }
+  const v4 = a.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+  if (v4) {
+    const [x, y] = [Number(v4[1]), Number(v4[2])];
+    if (v4.slice(1).some(n => Number(n) > 255)) {
+      return true;
+    }
+    return x == 10 || x == 127 || x == 0 || (x == 172 && y >= 16 && y <= 31) || (x == 192 && y == 168) ||
+      (x == 169 && y == 254) || (x == 100 && y >= 64 && y <= 127);
+  }
+  if (a.includes(":") && /^[0-9a-f:]+$/.test(a)) {
+    return a == "::1" || a == "::" || /^f[cd][0-9a-f]{2}:/.test(a) || /^fe[89ab][0-9a-f]:/.test(a);
+  }
+  return true;
+}
+
+// Was tun, wenn die Gegenstelle eine private Adresse hat? "ok" (keine Prüfung:
+// leer, eigenes Netz), "abbruch" oder "ergebnis" (nurErgebnis: der Server hat die
+// Anfrage schon erhalten, die Antwort wird als Ergebnis gewertet, ihr Inhalt nie gelesen)
+function gegenstelleUrteil(remote, { eigenesNetz = false, nurErgebnis = false } = {}) {
+  if (eigenesNetz || !remote || !isPrivateAddress(remote)) {
+    return "ok";
+  }
+  return nurErgebnis ? "ergebnis" : "abbruch";
+}
+
 // Zeitüberschreitungen zählen: dann kein „kein Logo“ merken (nur langsames Netz)
 let fetchTimeouts = 0;
 
@@ -444,9 +488,9 @@ let fetchTimeouts = 0;
 // Zeitlimit und Größengrenze (max Bytes) gelten für die ganze Antwort, danach
 // wird abgebrochen; mit truncate liefert eine längere Antwort nur ihren Anfang.
 // Ergebnis wie bei fetch: ok, status, url, headers.get(), text(), arrayBuffer()
-function fetchWithTimeout(win, url, { method = "GET", headers = {}, body = null, max = 2 * 1024 * 1024, truncate = false, followRedirects = true } = {}) {
+function fetchWithTimeout(win, url, { method = "GET", headers = {}, body = null, max = 2 * 1024 * 1024, truncate = false, followRedirects = true, eigenesNetz = false, nurErgebnis = false } = {}) {
   return new Promise((resolve, reject) => {
-    if (!isPublicHttps(url)) {
+    if (!isPublicHttps(url, eigenesNetz)) {
       reject(new Error("blocked url"));
       return;
     }
@@ -536,7 +580,7 @@ function fetchWithTimeout(win, url, { method = "GET", headers = {}, body = null,
           return;
         }
         // das Ziel muss ebenfalls öffentlich sein – sonst gar nicht erst verbinden
-        if (!isPublicHttps(newChannel.URI.spec)) {
+        if (!isPublicHttps(newChannel.URI.spec, eigenesNetz)) {
           callback.onRedirectVerifyCallback(Cr.NS_ERROR_ABORT);
           fail(new Error("blocked redirect"));
           return;
@@ -550,6 +594,24 @@ function fetchWithTimeout(win, url, { method = "GET", headers = {}, body = null,
         QueryInterface: ChromeUtils.generateQI(["nsIStreamListener", "nsIRequestObserver"]),
         onStartRequest(request) {
           current = request;
+          // Gegenstelle ansehen: zeigt der Name auf eine private Adresse, abbrechen
+          // (über einen Proxy ist die Gegenstelle der Proxy, dann keine Prüfung)
+          let remote = "";
+          try {
+            if (!request.QueryInterface(Ci.nsIProxiedChannel).proxyInfo) {
+              remote = request.QueryInterface(Ci.nsIHttpChannelInternal).remoteAddress;
+            }
+          } catch {} // gewollt: Kanal ohne diese Angaben, dann keine Prüfung
+          const urteil = gegenstelleUrteil(remote, { eigenesNetz, nurErgebnis });
+          if (urteil == "abbruch") {
+            fail(new Error("blocked address"));
+          } else if (urteil == "ergebnis") {
+            // Verteiler im eigenen Netz: die Anfrage ist angekommen, nichts lesen
+            finish(request);
+            try {
+              request.cancel(Cr.NS_BINDING_ABORTED);
+            } catch {} // gewollt: Anfrage schon beendet
+          }
         },
         onDataAvailable(request, stream, offset, count) {
           const input = Cc["@mozilla.org/binaryinputstream;1"].createInstance(Ci.nsIBinaryInputStream);
@@ -1313,7 +1375,7 @@ class AvatarResolver {
       return null;
     }
     try {
-      const res = await fetchWithTimeout(win, url);
+      const res = await fetchWithTimeout(win, url, { eigenesNetz: true });
       const type = (res.headers.get("content-type") || "").split(";")[0].trim();
       // Anmeldeseiten (iCloud: 401 mit HTML) sind kein Foto – dann Initialen
       if (!res.ok || !type.startsWith("image/")) {

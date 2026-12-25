@@ -2211,8 +2211,118 @@ const AlarmAlerts = {
   showBefore: null,
   // Namen der Kalender, in die gerade das eigene „erledigt“ geschrieben wird (Name → Anzahl)
   writing: new Map(),
+  // Thunderbirds dismissAlarm nimmt die Zeitgeber ALLER Erinnerungen des Termins weg und stellt die übrigen nur neu,
+  // wenn das Speichern gelingt (schreibgeschützter Kalender oder abgelehntes Speichern: die zweite Erinnerung käme
+  // nie; wann genau er sie wegnimmt, hängt von der Version ab). Deshalb stellt halo.spaces für die übrigen
+  // Erinnerungen eigene Zeitgeber, unabhängig von Thunderbirds Liste: own (Schlüssel → Zeitgeber), seen (Schlüssel →
+  // Zeit der letzten Mitteilung), damit keine Erinnerung doppelt kommt, wenn Thunderbird sie doch selbst meldet.
+  own: new Map(),
+  seen: new Map(),
+  // Zuschlag auf den eigenen Zeitgeber: Thunderbird meldet zuerst, wenn er die Erinnerung noch selbst gestellt hat
+  KEEP_LATE_MS: 1500,
+  // weiter voraus stellt halo.spaces keine eigenen Zeitgeber (Thunderbird lädt seine Erinnerungen regelmäßig neu)
+  KEEP_AHEAD_MS: 6 * 3600 * 1000,
+  key(item, alarm) {
+    return `${item.hashId}|${alarm.icalString}`;
+  },
+  // Zeitpunkt einer Erinnerung in ms seit 1970 (ganztägige und schwebende Zeiten in der Zeitzone des Nutzers,
+  // wie Thunderbirds addAlarmsForItem); null ohne Zeit
+  alarmMs(item, alarm) {
+    const { cal } = ChromeUtils.importESModule("resource:///modules/calendar/calUtils.sys.mjs");
+    let d = cal.alarms.calculateAlarmDate(item, alarm);
+    if (!d) {
+      return null;
+    }
+    if (d.isDate || d.timezone?.isFloating) {
+      d = d.getInTimezone(cal.dtz.defaultTimezone);
+      d.isDate = false;
+    }
+    return d.nativeTime / 1000;
+  },
+  // nach einer Mitteilung: für die übrigen, noch kommenden Erinnerungen desselben Termins eigene Zeitgeber stellen
+  keep(item, fired) {
+    let alarms = [];
+    try {
+      alarms = item.getAlarms();
+    } catch (e) {
+      log("alarm keep error", String(e).slice(0, 120));
+    }
+    const now = Date.now();
+    for (const alarm of alarms) {
+      if (alarm.action != "DISPLAY" || alarm.icalString == fired.icalString) {
+        continue;
+      }
+      const key = this.key(item, alarm);
+      let at = null;
+      try {
+        at = this.alarmMs(item, alarm);
+      } catch (e) {
+        log("alarm keep time error", String(e).slice(0, 120));
+      }
+      if (at == null || at <= now || at - now > this.KEEP_AHEAD_MS || this.own.has(key)) {
+        continue;
+      }
+      const timer = setTimeout(() => {
+        this.own.delete(key);
+        this.fire(key, item, alarm).catch(e => log("alarm keep fire error", String(e).slice(0, 120)));
+      }, at - now + this.KEEP_LATE_MS);
+      this.own.set(key, timer);
+    }
+  },
+  // eigener Zeitgeber abgelaufen: nur melden, wenn Thunderbird es nicht selbst getan hat und den Termin samt
+  // dieser Erinnerung noch gibt (gelöscht, abgesagt, Kalender aus oder Erinnerung geändert: nichts)
+  async fire(key, item, alarm) {
+    if (this.seen.has(key) || !this.observer) {
+      return;
+    }
+    const calendar = item.calendar;
+    if (!calendar || calendar.getProperty("disabled") || calendar.getProperty("suppressAlarms")) {
+      return;
+    }
+    let fresh = await calendar.getItem(item.id);
+    if (fresh && item.recurrenceId) {
+      const info = fresh.recurrenceInfo;
+      const rid = item.recurrenceId;
+      // getOccurrenceFor liefert auch für gelöschte Tage ein Vorkommen: nur melden, wenn es noch besteht
+      // (Ausnahme für diesen Tag oder Treffer im Bereich von einer Sekunde)
+      let besteht = false;
+      try {
+        if (info?.getExceptionFor?.(rid)) {
+          besteht = true;
+        } else if (info) {
+          // Bereich eine Sekunde (ganztägig: einen Tag) vor bis nach dem Vorkommen, ohne Höchstzahl: bei reinem Datum
+          // wirkt „second += 1“ nicht, bei Anfang = Ende und bei Höchstzahl 1 findet Thunderbird das Vorkommen nicht
+          const { cal } = ChromeUtils.importESModule("resource:///modules/calendar/calUtils.sys.mjs");
+          const von = rid.clone();
+          const bis = rid.clone();
+          von.addDuration(cal.createDuration(rid.isDate ? "-P1D" : "-PT1S"));
+          bis.addDuration(cal.createDuration(rid.isDate ? "P1D" : "PT1S"));
+          besteht = (info.getOccurrences(von, bis, 0) || []).some(o => o.recurrenceId && o.recurrenceId.compare(rid) == 0);
+        }
+      } catch (e) {
+        log("alarm occurrence check error", String(e).slice(0, 120));
+        besteht = true;
+      }
+      fresh = besteht ? info.getOccurrenceFor(rid) || null : null;
+    }
+    // erledigte Aufgaben melden nicht (wie Thunderbird)
+    if (!fresh || fresh.status == "CANCELLED" || fresh.isCompleted || this.seen.has(key)) {
+      return;
+    }
+    const same = fresh.getAlarms().find(a => a.action == "DISPLAY" && a.icalString == alarm.icalString);
+    const at = same ? this.alarmMs(fresh, same) : null;
+    if (at == null || Math.abs(Date.now() - at) > 60000 + this.KEEP_LATE_MS) {
+      return;
+    }
+    this.onAlarm(fresh, same);
+  },
   // wie „Dismiss“ im Erinnerungsfenster (wiederholte Termine: nur dieses Vorkommen)
   dismiss(item, alarm) {
+    try {
+      this.keep(item, alarm);
+    } catch (e) {
+      log("alarm keep error", String(e).slice(0, 120));
+    }
     const name = item.calendar?.name || "";
     const done = () => {
       const n = (this.writing.get(name) || 1) - 1;
@@ -2277,6 +2387,11 @@ const AlarmAlerts = {
       }
     }
     this.observer = null;
+    for (const timer of this.own.values()) {
+      clearTimeout(timer);
+    }
+    this.own.clear();
+    this.seen.clear();
     if (this.showBefore != null) {
       Services.prefs.getDefaultBranch("").setBoolPref(ALARM_SHOW_PREF, this.showBefore);
       this.showBefore = null;
@@ -2297,6 +2412,17 @@ const AlarmAlerts = {
     if (alarm.action != "DISPLAY" || Services.prefs.getBoolPref(ALARM_SHOW_PREF, false)) {
       return;
     }
+    // dieselbe Erinnerung nur einmal melden (Thunderbird und der eigene Zeitgeber, siehe keep())
+    const key = this.key(item, alarm), now = Date.now();
+    if (now - (this.seen.get(key) ?? -Infinity) < 60000) {
+      return;
+    }
+    for (const [k, t] of this.seen) {
+      if (now - t > 600000) {
+        this.seen.delete(k);
+      }
+    }
+    this.seen.set(key, now);
     // abgesagte Termine und abgelehnte Einladungen wie Thunderbird nicht melden
     if (item.status == "CANCELLED") {
       return;
@@ -3732,6 +3858,18 @@ function hookOccurrencePrompt(win, restorers) {
   });
 }
 
+// „Diesen und folgende“ legt den neuen Teil und das Kürzen der alten Serie in einem Stapel an;
+// fehlt Thunderbirds Stapel (andere Version), würde nur angelegt und die alte Serie liefe weiter.
+// Schon vor dem Dialog prüfen, auch ob der Stapel von außen sichtbar ist (calendar-item-editing.js
+// legt ihn mit var an); sonst schlüge erst das Speichern fehl und die Eingabe ginge verloren
+function seriesBatchAvailable(win) {
+  return typeof win?.startBatchTransaction == "function" && typeof win?.endBatchTransaction == "function" &&
+    "gCalBatchTransaction" in win;
+}
+function seriesBatchStarted(win) {
+  return typeof win?.gCalBatchTransaction?.commit == "function";
+}
+
 function hookFollowingOccurrences(win, restorers) {
   const { cal } = ChromeUtils.importESModule("resource:///modules/calendar/calUtils.sys.mjs");
   const { CalModifyTransaction } = ChromeUtils.importESModule("resource:///modules/CalTransactionManager.sys.mjs");
@@ -3797,6 +3935,10 @@ function hookFollowingOccurrences(win, restorers) {
     }
     const parent = occ.parentItem;
     const split = answer == 2 ? splitSeries(parent, occ.recurrenceId) : null;
+    if (answer == 2 && split && !seriesBatchAvailable(win)) {
+      log("following: no batch transaction, opening whole series");
+      return origModify.call(this, parent, false, initialDate);
+    }
     if (answer == 3 || (answer == 2 && !split)) {
       return origModify.call(this, parent, false, initialDate);
     }
@@ -3812,9 +3954,14 @@ function hookFollowingOccurrences(win, restorers) {
       if (added) {
         return win.doTransaction("modify", newItem, calendar, originalItem, listener, extResponse);
       }
-      added = true;
       win.startBatchTransaction();
       const batch = win.gCalBatchTransaction;
+      if (!seriesBatchStarted(win)) {
+        win.endBatchTransaction();
+        log("following: no batch after start, nothing added");
+        throw new Error("no batch transaction");
+      }
+      added = true;
       let adding;
       try {
         adding = win.doTransaction("add", newItem, calendar, null, listener, extResponse);

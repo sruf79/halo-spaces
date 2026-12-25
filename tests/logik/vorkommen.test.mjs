@@ -36,3 +36,119 @@ test("Serie ohne Datum: Wiederholung fällt mit dem letzten Datum weg, ein Vorko
   assert.equal(datelessFix(true, true, true, false), "ok");
   assert.equal(datelessFix(false, false, false, false), "ok");
 });
+
+test("Diesen und folgende: ohne Thunderbirds Stapel wird nichts angelegt (sonst stünde die Serie doppelt)", () => {
+  const { seriesBatchAvailable, seriesBatchStarted } = lade();
+  const f = () => {};
+  assert.equal(seriesBatchAvailable({ startBatchTransaction: f, endBatchTransaction: f, gCalBatchTransaction: null }), true);
+  assert.equal(seriesBatchAvailable({ startBatchTransaction: f, endBatchTransaction: f }), false);
+  assert.equal(seriesBatchAvailable({ startBatchTransaction: f }), false);
+  assert.equal(seriesBatchAvailable({}), false);
+  assert.equal(seriesBatchAvailable(null), false);
+  assert.equal(seriesBatchStarted({ gCalBatchTransaction: { commit: f } }), true);
+  assert.equal(seriesBatchStarted({ gCalBatchTransaction: {} }), false);
+  assert.equal(seriesBatchStarted({ gCalBatchTransaction: null }), false);
+});
+
+// Ablauf von „Diesen und folgende“ an einem Attrappen-Fenster: Rückfrage und Teilen der Serie
+// sind ersetzt, alles andere (Prüfungen vor dem Dialog, Speichern) läuft wie in Thunderbird
+function folgendeFenster({ start = true, end = true, stapel = true, stapelBeimStart = true } = {}) {
+  const x = lade();
+  const ctx = x.context;
+  const calUtils = {
+    acl: { isCalendarWritable: () => true, userCanModifyItem: () => true },
+    item: { findWindow: () => null },
+  };
+  class CalModifyTransaction {
+    constructor(...args) {
+      this.args = args;
+    }
+  }
+  ctx.ChromeUtils.importESModule = name =>
+    String(name).includes("calUtils") ? { cal: calUtils } :
+      String(name).includes("CalTransactionManager") ? { CalModifyTransaction } : {};
+  ctx.askOccurrenceFollowing = () => 2;
+  const split = { head: { teil: "head" }, tail: { teil: "tail" } };
+  ctx.splitSeries = () => split;
+  const calendar = { id: "k1" };
+  const parent = { calendar };
+  // wie Thunderbirds calICalendar.getItem (Promise); currentHead liest die Serie vor dem Kürzen frisch
+  calendar.getItem = async () => parent;
+  const occ = { isEvent: () => true, parentItem: parent, recurrenceId: {}, calendar };
+  const log = { modify: [], dialog: [], tx: [], commit: [] };
+  const batch = { commit: t => (log.commit.push(t), Promise.resolve()) };
+  const win = {
+    calendarViewController: { deleteOccurrences() {} },
+    modifyEventWithDialog: (item, prompt) => log.modify.push({ item, prompt }),
+    openEventDialog: (item, cal, mode, onSave) => log.dialog.push({ item, mode, onSave }),
+    doTransaction: (action, item) => (log.tx.push({ action, item }), Promise.resolve()),
+  };
+  if (start) {
+    win.startBatchTransaction = () => {
+      if (stapelBeimStart) {
+        win.gCalBatchTransaction = batch;
+      }
+    };
+  }
+  if (end) {
+    win.endBatchTransaction = () => {
+      if (stapel) {
+        win.gCalBatchTransaction = null;
+      }
+    };
+  }
+  if (stapel) {
+    win.gCalBatchTransaction = null;
+  }
+  x.hookFollowingOccurrences(win, []);
+  return { win, occ, parent, split, log };
+}
+
+test("Diesen und folgende: ist Thunderbirds Stapel von außen nicht sichtbar, öffnet sich sofort die ganze Serie statt des Dialogs", () => {
+  const { win, occ, parent, log } = folgendeFenster({ stapel: false });
+  win.modifyEventWithDialog(occ);
+  assert.equal(log.dialog.length, 0, "kein Dialog, dessen Speichern scheitern würde");
+  assert.equal(log.modify.length, 1);
+  assert.equal(log.modify[0].item, parent);
+  assert.equal(log.modify[0].prompt, false);
+  assert.equal(log.tx.length, 0);
+});
+
+test("Diesen und folgende: mit Stapel legt Speichern genau einen neuen Teil an und kürzt die alte Serie genau einmal", async () => {
+  const { win, occ, parent, split, log } = folgendeFenster();
+  win.modifyEventWithDialog(occ);
+  assert.equal(log.modify.length, 0);
+  assert.equal(log.dialog.length, 1);
+  assert.equal(log.dialog[0].item, split.tail);
+  const neu = { teil: "neu" };
+  await log.dialog[0].onSave(neu, parent.calendar, null, null);
+  assert.deepEqual(log.tx.map(t => t.action), ["add"]);
+  assert.equal(log.tx[0].item, neu);
+  assert.equal(log.commit.length, 1);
+  assert.equal(log.commit[0].args[0], split.head);
+  assert.equal(log.commit[0].args[2], parent);
+  // nochmals Speichern ohne Schließen ändert nur noch den neuen Teil
+  await log.dialog[0].onSave(neu, parent.calendar, neu, null);
+  assert.deepEqual(log.tx.map(t => t.action), ["add", "modify"]);
+  assert.equal(log.commit.length, 1);
+});
+
+test("Diesen und folgende: fehlt Beginnen oder Beenden des Stapels, öffnet sich die ganze Serie und nichts wird angelegt", () => {
+  for (const fehlt of [{ start: false }, { end: false }]) {
+    const { win, occ, parent, log } = folgendeFenster(fehlt);
+    win.modifyEventWithDialog(occ);
+    assert.equal(log.dialog.length, 0, JSON.stringify(fehlt));
+    assert.equal(log.modify.length, 1);
+    assert.equal(log.modify[0].item, parent);
+    assert.equal(log.tx.length, 0);
+  }
+});
+
+test("Diesen und folgende: entsteht beim Speichern kein Stapel, wird nichts angelegt und die alte Serie bleibt ungekürzt", () => {
+  const { win, occ, log } = folgendeFenster({ stapelBeimStart: false });
+  win.modifyEventWithDialog(occ);
+  assert.equal(log.dialog.length, 1);
+  assert.throws(() => log.dialog[0].onSave({ teil: "neu" }, { id: "k1" }, null, null));
+  assert.equal(log.tx.length, 0, "kein doTransaction(\"add\") ohne Stapel");
+  assert.equal(log.commit.length, 0);
+});

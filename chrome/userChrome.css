@@ -23320,7 +23320,8 @@ body:has(> #accountTreeBox.mc-side-hidden) {
   position: absolute !important;
   z-index: 3 !important;
   top: 50% !important;
-  transform: translateY(-50%) !important;
+  /* translate statt transform: die Today-Animation schreibt ihre Verschiebung als transform ans Element */
+  translate: 0 -50% !important;
   /* rechts der Knopfleiste (ihr Innenabstand ohne den Zusatz oben), mit 2 px Luft */
   inset-inline-end: calc(max(calc(var(--mc-tp-btn-room, 60px) + var(--mc-row-tail, 0px)), calc(var(--mc-tp-room, var(--mc-tp-w, 0px)) + 12px)) + 2px) !important;
   margin: 0 !important;

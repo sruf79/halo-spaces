@@ -3536,7 +3536,7 @@ const CalSearch = {
       }, 200);
     };
     st.observer = {
-      QueryInterface: ChromeUtils.generateQI(["calIObserver"]),
+      QueryInterface: ChromeUtils.generateQI(["calIObserver", "calICompositeObserver"]),
       onStartBatch() {},
       onEndBatch: refresh,
       onLoad: refresh,
@@ -3545,7 +3545,11 @@ const CalSearch = {
       onDeleteItem: refresh,
       onError() {},
       onPropertyChanged: refresh,
-      onPropertyDeleting() {},
+      // Ausblenden löscht nur das Merkmal: ohne dies blieben die Termine des Kalenders in der Trefferliste
+      onPropertyDeleting: refresh,
+      onCalendarAdded: refresh,
+      onCalendarRemoved: refresh,
+      onDefaultCalendarChanged() {},
     };
     st.composite = cal.view.getCompositeCalendar(w);
     st.composite.addObserver(st.observer);

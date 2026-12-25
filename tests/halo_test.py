@@ -43232,15 +43232,19 @@ Neu
           // Zeiten im Fenster selbst messen (Linux-CI: zwischen zwei Marionette-Befehlen vergehen dort oft über
           // 200 ms, von außen gemessen war die Verzögerung dann schon abgelaufen – Läufe 44491376934, 44958579983
           // „dwell: in“, 44488339409 „brush: on“): Ankunft im Auslösestreifen und erstes Einblenden danach
-          w.__mcRandAn = 0; w.__mcRandAuf = 0; w.__mcRandFn = () => { w.__mcRandAn = w.performance.now(); };
+          w.__mcRandAn = 0; w.__mcRandAuf = 0; w.__mcRandAb = 0; w.__mcRandFn = () => { w.__mcRandAn = w.performance.now(); };
           d.getElementById("mcSideHot").addEventListener("mouseenter", w.__mcRandFn);
+          // Verlassen des Streifens nach der Ankunft (wie die App, die dabei den Zeitgeber abbricht): so lange stand der
+          // Zeiger wirklich am Rand
+          w.__mcRandAbFn = () => { if (w.__mcRandAn && !w.__mcRandAb) { w.__mcRandAb = w.performance.now(); } };
+          d.getElementById("mcSideHot").addEventListener("mouseleave", w.__mcRandAbFn);
           const lauf = () => { if (!w.__mcRandFn) { return; }
             if (w.__mcRandAn && !w.__mcRandAuf && w.__mcSideFloatState?.() != "off") { w.__mcRandAuf = w.performance.now(); }
             w.requestAnimationFrame(lauf); };
           w.requestAnimationFrame(lauf); return 1;""")
         zeit = {}
         def rand_neu():
-            m.js("w.__mcRandAn = 0; w.__mcRandAuf = 0; return 1;")
+            m.js("w.__mcRandAn = 0; w.__mcRandAuf = 0; w.__mcRandAb = 0; return 1;")
         try:
             out["mid"] = [mitte()]
             to(8)
@@ -43263,13 +43267,28 @@ Neu
             out["dwell_off"] = weg()
             # kurz anstoßen: hin und zurück in einer Folge (30 ms am Rand, unter der Verweilzeit von 100 ms), damit keine Befehlspause dazwischen liegt;
             # die Leiste darf dabei auch nicht kurz erscheinen
+            # Gemessen wird im Fenster, wie lange der Zeiger wirklich am Rand stand (Ankunft im Streifen bis zu seinem
+            # Verlassen): stockt der Rechner, steht er dort trotz 30 ms Pause 100 ms und länger (Windows-VM
+            # 25.12.2026: „erschienen True“), dann war es kein kurzes Anstoßen und das Einblenden richtig. Ein solcher
+            # Versuch zählt nicht und wird wiederholt (höchstens dreimal); kommt kein kurzer zustande, ist die Prüfung rot
             out["mid"].append(mitte())
-            rand_neu()
-            act([{"type": "pointerMove", "x": 3, "y": 420, "origin": "viewport", "duration": 30}, {"type": "pause", "duration": 30},
-                 {"type": "pointerMove", "x": 400, "y": 420, "origin": "viewport", "duration": 30}])
-            brush = m.js("await wait(700); return [w.__mcSideFloatState?.(), w.__mcRandAn > 0, w.__mcRandAuf > 0];")
-            zeit["brush"] = brush[1:]
-            out["brush"] = brush[0] if brush[1] and not brush[2] else f"{brush[0]} (Streifen erreicht {brush[1]}, erschienen {brush[2]})"
+            zeit["brush"] = []
+            for versuch in range(3):
+                if versuch:
+                    weg()
+                    mitte()
+                rand_neu()
+                act([{"type": "pointerMove", "x": 3, "y": 420, "origin": "viewport", "duration": 30}, {"type": "pause", "duration": 30},
+                     {"type": "pointerMove", "x": 400, "y": 420, "origin": "viewport", "duration": 30}])
+                brush = m.js("""await wait(700); return [w.__mcSideFloatState?.(), w.__mcRandAn > 0, w.__mcRandAuf > 0,
+                  w.__mcRandAn && w.__mcRandAb ? Math.round(w.__mcRandAb - w.__mcRandAn) : -1];""")
+                zeit["brush"].append(brush[1:])
+                if 0 <= brush[3] < 100:
+                    break
+            if not 0 <= brush[3] < 100:
+                out["brush"] = f"kein kurzes Anstoßen erzeugt (am Rand {[z[2] for z in zeit['brush']]} ms)"
+            else:
+                out["brush"] = brush[0] if brush[1] and not brush[2] else f"{brush[0]} (Streifen erreicht {brush[1]}, erschienen {brush[2]}, am Rand {brush[3]} ms)"
             to(600, 1)
             out["top"] = leave(600, -1, "off")
             out["mid"].append(mitte())
@@ -43281,6 +43300,7 @@ Neu
             weg()
             m.js("""w.removeEventListener("mouseover", w.__mcSpurFn, true); delete w.__mcSpurFn; delete w.__mcSpurZiel;
               d.getElementById("mcSideHot")?.removeEventListener("mouseenter", w.__mcRandFn); delete w.__mcRandFn; delete w.__mcRandAn; delete w.__mcRandAuf;
+              d.getElementById("mcSideHot")?.removeEventListener("mouseleave", w.__mcRandAbFn); delete w.__mcRandAbFn; delete w.__mcRandAb;
               await toMail(); await ruhig(300); if (w.gSpacesToolbar.isHidden) { d.getElementById("spacesPinnedButton").click();
               await bis(() => !w.gSpacesToolbar.isHidden && !w.__mcSpacesAnimating && !tm.currentAbout3Pane.__mcAnimating, "Seitenleiste wieder da", 3000); }
               const a3 = tm.currentAbout3Pane; if (w.__mcVorOrdner && a3.gFolder?.URI != w.__mcVorOrdner) { a3.displayFolder(w.__mcVorOrdner); }

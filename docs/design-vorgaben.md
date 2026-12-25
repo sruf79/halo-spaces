@@ -335,6 +335,8 @@ Stand 23.12.2026 (Fassung 23, Entscheidung des Maintainers im Gespräch mit dem 
 
 Quelle: `~/halo-designer/soll-2026-12-22/glasroehre.md` Abschnitt B (Teil 1), Werte unverändert übernommen; Wortlaut des Maintainers in der Zeile „Glasröhre“ oben und in G6/G15. Bis zum Bau gelten die alten Zeilen der Tabelle weiter. Das wandernde Licht beim Wechsel gehört nicht dazu (eigener Eintrag nach der Vorschau); bis dahin wechselt der Kreis ohne Bewegung. (Vermerk 23.12.2026: Die Bewegung beim Wechsel ist entschieden, Punkt 10; sie ersetzt den Lichttropfen. Bis zum Bau des Eintrags UD8pw wechselt der Kreis weiter ohne Bewegung.)
 
+Nachtrag 25.12.2026 (T6, helle Röhre, nur Spalte „hell“ in Punkt 3, dunkel unverändert): Wortlaut des Maintainers (25.12.2026, direkt in neon): „Ändere die Designvorgaben zur hellen Glasröhre laut /Users/neosky.cat/halo-designer/soll-2026-12-25/roehre-hell-regel.md.“ Beleg für die Doppellinie: Maintainer 25.12.2026, Gesprächskanal designer, „das klare glas hat doppellinien am rand, sieht nicht gut aus. auch bei t2 sieht es nach doppellinien aus“. Werte vom designer aus der Zeichnung https://claude.ai/artifact/QDp8vwwsKtsNN1sjJnHdaq (Fassung 3, T6; nichts am Gerät geprüft); Quelle `~/halo-designer/soll-2026-12-25/roehre-hell-t6.md`. Gebaut wird erst nach dieser Änderung.
+
 1. **Entfällt:** Fläche, Rand, Glas und Schatten der einzelnen Kacheln, Lichtschiene, Lichtkegel, Kantenschatten der Spalte. In der Ordnerliste liegt keine Farbe mehr.
 2. **Röhre:** 48 px breit, 20 px vom linken Fensterrand (Mitte 44 px), oben 55 px unter dem Fensterrand, unten 11 px Abstand, Rundung 24 px. Breite der Spalte bleibt 88 px. So viele gleich hohe Abschnitte wie sichtbare Bereiche, Symbol (24 px) je in der Mitte des Abschnitts. Auf großen Monitoren wachsen nur die Abstände.
 3. **Grund und Glas** (fertige Farben im Bild):
@@ -342,13 +344,13 @@ Quelle: `~/halo-designer/soll-2026-12-22/glasroehre.md` Abschnitt B (Teil 1), We
 | | hell | dunkel |
 |---|---|---|
 | Grund der Spalte | reines Grau #E3E3E3 am Fensterrand, weich in den Ton der Ordnerliste, zu Ende bei 240 px vom Fensterrand | #202020, gleicher Übergang in den Ton der Ordnerliste |
-| Glas waagrecht | #EFEFF2 → 28 % #F5F5F7 → Mitte #F7F7F9 → 72 % #F5F5F7 → #EFEFF2 | #272729 → #2D2D2F → Mitte #303032 → #2D2D2F → #272729 |
-| Haarlinie außen, 0,5 px | rgba(38,38,44,.34), an den Enden auf 40 % davon | #111112, ebenso |
-| Lichteinfall oben (Weiß, 54 px weich auf null) | 80 % | 10,5 % |
-| Lichteinfall unten (Weiß, 54 px weich auf null) | 28 % | 3,2 % |
-| Lichtkante innen an beiden Enden, nach 26 px weg | 1,25 px Weiß, unten 80 % | 0,75 px Weiß 46 %, unten 30 % |
+| Glas waagrecht | 0 % #C6C8CF · 5 % #D1D3D9 · 12 % #DBDDE2 · 23 % #E4E6EA · 36 % #EBECF0 · 50 % #EEEFF2 · 64 % #EBECF0 · 77 % #E4E6EA · 88 % #DBDDE2 · 95 % #D1D3D9 · 100 % #C6C8CF (T6, 25.12.2026) | #272729 → #2D2D2F → Mitte #303032 → #2D2D2F → #272729 |
+| Haarlinie außen, 0,5 px | rgba(52,56,70,.15), oben am Ende 80 %, unten am Ende 90 % davon, nach 40 px voll; bei einfacher Auflösung (unter 1,5) rgba(52,56,70,.08) (T6, 25.12.2026) | #111112, ebenso |
+| Lichteinfall oben (Weiß, 54 px weich auf null) | 70 % (T6) | 10,5 % |
+| Lichteinfall unten (Weiß, 54 px weich auf null) | 24 % (T6) | 3,2 % |
+| Lichtkante innen an beiden Enden, nach 26 px weg | entfällt (T6, 25.12.2026) | 0,75 px Weiß 46 %, unten 30 % |
 
-   Grundübergang (Ü3, 22.12. abends): Anteil des Spaltentons = 50 % + 50 % × cos(180° × x / 240), x = Abstand vom Fensterrand in px, alle 10 px eine Stufe (0 px 100 %, 60 px 85,4 %, 120 px 50 %, 180 px 14,6 %, 240 px 0). Liegt unter Röhre, Ordnernamen und Markierung. Stufen des Lichteinfalls (Anteil der Stärke, Abstand vom Ende): 0 px 1 · 8 px 0,85 · 18 px 0,57 · 30 px 0,27 · 42 px 0,09 · 54 px 0. Kein Schatten an der Röhre. Lichtrichtung wie bei den Kapseln der Symbolleiste: oben hell, unten leiser.
+   Grundübergang (Ü3, 22.12. abends): Anteil des Spaltentons = 50 % + 50 % × cos(180° × x / 240), x = Abstand vom Fensterrand in px, alle 10 px eine Stufe (0 px 100 %, 60 px 85,4 %, 120 px 50 %, 180 px 14,6 %, 240 px 0). Liegt unter Röhre, Ordnernamen und Markierung. Stufen des Lichteinfalls (Anteil der Stärke, Abstand vom Ende): 0 px 1 · 8 px 0,85 · 18 px 0,57 · 30 px 0,27 · 42 px 0,09 · 54 px 0. Dunkel kein Schatten an der Röhre. Hell ein leiser Schatten: 0 1px 1.5px rgba(30,34,48,.07), 0 5px 12px rgba(30,34,48,.07). Hell liegt nie eine helle Linie direkt neben der dunklen Außenlinie der Röhre, das wirkt als Doppellinie. Die Rundung entsteht allein durch den Verlauf. Lichtrichtung wie bei den Kapseln der Symbolleiste: oben hell, unten leiser.
 4. **Farben je Bereich einzeln abstimmen, keine gemeinsame Prozentregel** (glasroehre.md: „Jeder Bereich ist einzeln abgestimmt. Bitte keine gemeinsame Rechenregel daraus machen.“):
 
 | Bereich | Ring hell | Licht hell | Stärke hell (23.12.2026) | Stärke dunkel (23.12.2026) |

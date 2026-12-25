@@ -546,6 +546,63 @@ test("Später senden: Konto samt Entwurf entfernt – zur Sendezeit liegt die Ma
   assert.equal(!!c.SendLater.jobs.get("plan-1").gone, false);
 });
 
+// geplanter Entwurf wird anderswo durch einen mit gleicher Message-ID und neuer Nummer ersetzt (am Server oder von einem
+// Programm, das die Message-ID behält): ohne Kopfzeile, mit der eigenen oder mit einer fremden Kennung
+for (const [fall, kopf] of [["ohne Kopfzeile", () => ({})], ["mit der eigenen Kopfzeile", at => ({ "x-halo-scheduled": `${at} plan-1` })],
+  ["mit fremder Kennung", at => ({ "x-halo-scheduled": `${at} 0123abcd-0123-4abc-8def-0123456789ab` })]]) {
+  test(`Später senden: Entwurf anderswo ersetzt (${fall}) – nichts geht hinaus, der neue Entwurf bleibt, genau ein Hinweis auch nach zwei Runden`, async () => {
+    const w = await geplant();
+    const [alt] = w.entwuerfe.mails.splice(0);
+    const neu = w.entwuerfe.lege(alt.messageId, "Subject: a\r\n\r\nneu\r\n", kopf(w.job.at));
+    await w.SendLater.check();
+    await w.SendLater.check(true);
+    assert.deepEqual([w.gesendet, w.entwuerfe.mails, w.hinweise.length, w.SendLater.jobs.size], [[], [neu], 1, 0]);
+  });
+}
+
+test("Später senden: Entwurf anderswo ersetzt, Server nicht erreichbar – weder gesendet noch abgesagt; mit frischem Stand ein Hinweis", async () => {
+  const w = await geplant({}, -60000); // Sendezeit noch nicht da: entschieden wird trotzdem gleich
+  const [alt] = w.entwuerfe.mails.splice(0);
+  w.entwuerfe.lege(alt.messageId, "Subject: a\r\n\r\nneu\r\n");
+  w.SendLater.refresh = async () => false;
+  await w.SendLater.check();
+  assert.deepEqual([w.gesendet.length, w.hinweise.length, w.SendLater.jobs.size], [0, 0, 1]);
+  w.SendLater.refresh = async () => true;
+  await w.SendLater.check();
+  assert.deepEqual([w.gesendet.length, w.hinweise.length, w.SendLater.jobs.size, w.entwuerfe.mails.length], [0, 1, 0, 1]);
+});
+
+test("Später senden: Kopie des geplanten Entwurfs mit gleicher Message-ID und neuer Nummer – der geplante geht genau einmal, die Kopie bleibt ohne Merkmal, kein Hinweis", async () => {
+  const w = await geplant();
+  const [erster] = w.entwuerfe.mails;
+  const kopie = w.entwuerfe.lege(erster.messageId, "Entwurf", { "x-halo-scheduled": erster.getStringProperty("x-halo-scheduled") });
+  await w.SendLater.check();
+  await w.SendLater.check();
+  assert.deepEqual([w.gesendet.length, w.entwuerfe.mails, w.hinweise.length], [1, [kopie], 0]);
+  assert.equal(w.SendLater.scheduledAt(kopie), 0);
+});
+
+test("Später senden: über einen Platzhalter geplant (vorläufige Nummer) – der Auftrag wird in der nächsten frischen Runde an den Entwurf gebunden und geht hinaus", async () => {
+  const w = werkstatt();
+  const lege = w.entwuerfe.lege;
+  w.entwuerfe.lege = (...a) => Object.assign(lege(...a), { getUint32Property: k => (k == "pseudoHdr" ? 1 : 0) });
+  await w.SendLater.schedule(w.win, new Date(Date.now() + 60000));
+  while (w.SendLater.busy) {
+    await new Promise(r => setTimeout(r, 1));
+  }
+  const job = w.SendLater.jobs.get("plan-1");
+  assert.equal(job.key, 0);
+  // Thunderbird ersetzt den Platzhalter durch den echten Kopf mit der Nummer vom Server
+  const [platzhalter] = w.entwuerfe.mails.splice(0);
+  const echt = lege(platzhalter.messageId, platzhalter.raw, { "x-halo-scheduled": platzhalter.getStringProperty("x-halo-scheduled") });
+  await w.SendLater.check(true);
+  assert.equal(w.SendLater.jobs.get("plan-1").key, echt.messageKey);
+  job.at = Date.now() - 1000;
+  echt.setStringProperty("x-halo-scheduled", `${job.at} plan-1`);
+  await w.SendLater.check();
+  assert.deepEqual([w.gesendet.length, w.entwuerfe.mails.length, w.hinweise.length], [1, 0, 0]);
+});
+
 test("Später senden: kennt Thunderbird die Kopfzeile noch nicht, zählt die Message-ID des Entwurfs", async () => {
   const w = await geplant();
   w.entwuerfe.mails[0].setStringProperty("x-halo-scheduled", "");

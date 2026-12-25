@@ -1567,7 +1567,7 @@ function restoreFieldColons() {
         }
       }
       delete doc.__mcFieldColons;
-    } catch {}
+    } catch {} // gewollt: Fenster schon zu
   }
   colonDocs.clear();
 }
@@ -1683,7 +1683,7 @@ function restoreAddonMenuOrder() {
         delete C._template;
         delete C.__mcOrder;
       }
-    } catch {}
+    } catch {} // gewollt: Fenster schon zu
   }
   addonMenuDocs.clear();
 }
@@ -6167,6 +6167,12 @@ function datelessFix(recurring, isOccurrence, hasStart, hasDue) {
   return isOccurrence ? "refuse" : "drop";
 }
 
+// Aufgabe mit Wiederholung, aber ohne Start und Fälligkeit (recurrenceStartDate fehlt):
+// Thunderbirds getNextOccurrence bricht dann ab, also gar nicht erst aufrufen
+function datelessSeries(item) {
+  return !!(item && item.recurrenceInfo && !item.recurrenceStartDate);
+}
+
 // Änderungen an derselben Aufgabe nacheinander speichern: Bis ein langsamer Server
 // geantwortet hat, zeigt die Liste noch den alten Stand; eine zweite Änderung auf dieser
 // Grundlage nähme die erste zurück (oder löste eine falsche Konfliktfrage aus). Je Aufgabe
@@ -6320,6 +6326,10 @@ function hookTaskSeriesGuard(win, restorers) {
   }
   const orig = proto.getOccurrences;
   proto.getOccurrences = function (item) {
+    if (datelessSeries(item)) {
+      // Abbruch vorab vermeiden (kein Fehler in Protokoll und Konsole), Ergebnis wie beim Auffangen
+      return this.mFilterProperties ? this.filterItems([item]) : null;
+    }
     try {
       return orig.call(this, item);
     } catch (e) {
@@ -7233,7 +7243,7 @@ function hookTaskInfo(win, restorers, solo = null) {
       let on = false;
       try {
         on = ndoc?.designMode == "on" && ndoc.queryCommandState(b.dataset.cmd);
-      } catch {}
+      } catch {} // gewollt: Zustand unbekannt, Knopf bleibt aus
       b.setAttribute("aria-pressed", on ? "true" : "false");
     }
   }
@@ -7262,7 +7272,7 @@ function hookTaskInfo(win, restorers, solo = null) {
     ndoc.designMode = "on";
     try {
       ndoc.execCommand("styleWithCSS", false, false);
-    } catch {}
+    } catch {} // gewollt: nur eine Vorgabe des Editors
     noteBar.hidden = false;
     ndoc.addEventListener("selectionchange", noteState);
     noteState();
@@ -7687,7 +7697,7 @@ async function createTaskDirect(win, calendar, dueDate, summary, todo, initialDa
   let added = item;
   try {
     added = (await target.getItem(item.id)) || item;
-  } catch {}
+  } catch {} // Kandidat fürs Protokoll: es geht mit dem eigenen Stand weiter
   // Titel erst zum Eintippen öffnen, wenn die Ansicht die Aufgabe zeigt
   const editTitle = async (w, ready) => {
     for (let i = 0; i < 40 && !ready(); i++) {
@@ -7865,7 +7875,7 @@ async function openTaskWindow(main, item) {
             if (event.isTrusted && frame.contentDocument.designMode != "on") {
               try {
                 openTaskLink(a.getAttribute("href"));
-              } catch {}
+              } catch {} // Kandidat fürs Protokoll: Klick ohne Wirkung, der Nutzer merkt es
             }
           });
         }
@@ -11016,7 +11026,7 @@ class CardEnhancer {
             if (url.startsWith("about:preferences") && doc.defaultView) {
               doc.defaultView.windowUtils.loadSheetUsingURIString("data:text/css,.dialogBox%20resizer%7Bopacity:0%20!important%7D", doc.defaultView.windowUtils.AGENT_SHEET);
             }
-          } catch {}
+          } catch {} // Kandidat fürs Protokoll: betrifft nur das Aussehen
           // Termin-Details: Fenster so groß, dass alles sichtbar ist
           if (url.startsWith("chrome://calendar/content/calendar-summary-dialog.xhtml") && doc.defaultView) {
             const dlg = doc.defaultView;
@@ -11108,7 +11118,7 @@ class CardEnhancer {
             iw.addEventListener("load", () => {
               try {
                 iw.browsingContext?.topChromeWindow?.__mcMarkImportTab?.();
-              } catch {}
+              } catch {} // gewollt: Hauptfenster nicht da
               try {
                 PstImport.hookWizard(iw);
               } catch (e) {

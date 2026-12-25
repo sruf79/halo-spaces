@@ -152,3 +152,12 @@ test("Diesen und folgende: entsteht beim Speichern kein Stapel, wird nichts ange
   assert.equal(log.tx.length, 0, "kein doTransaction(\"add\") ohne Stapel");
   assert.equal(log.commit.length, 0);
 });
+
+test("Serie ohne Datum vorher erkennen: nur Wiederholung ohne recurrenceStartDate", () => {
+  const { datelessSeries } = lade();
+  assert.equal(datelessSeries({ recurrenceInfo: {}, recurrenceStartDate: null }), true);
+  assert.equal(datelessSeries({ recurrenceInfo: {} }), true);
+  assert.equal(datelessSeries({ recurrenceInfo: {}, recurrenceStartDate: {} }), false);
+  assert.equal(datelessSeries({ recurrenceInfo: null, recurrenceStartDate: null }), false);
+  assert.equal(datelessSeries(null), false);
+});

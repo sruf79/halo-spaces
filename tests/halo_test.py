@@ -4197,6 +4197,11 @@ def reading_checks(m, results):
               Services.perms.addFromPrincipal(principal, "install", Services.perms.ALLOW_ACTION);
               try {
                 await toMail();
+                // Thunderbird zeigt die Rückfragen nur im aktiven Fenster: die Prüfung davor („Anhänge: gekürzter Name …“) öffnet und
+                // schließt ein Verfassen-Fenster, auf Linux ohne Fensterverwaltung bleibt das Hauptfenster danach inaktiv (wie fd6eddc5)
+                out.aktivVor = Services.focus.activeWindow == w;
+                if (!out.aktivVor) { w.focus(); await bis(() => Services.focus.activeWindow == w, "Hauptfenster aktiv", 4000); }
+                out.aktivNach = Services.focus.activeWindow == w;
                 w.switchToTabHavingURI(URL, true);
                 const tab = await until(() => tm.tabInfo.find(t => t.browser?.currentURI?.spec == URL && !t.browser.webProgress?.isLoadingDocument), 8000);
                 await ruhig(800);
@@ -19156,7 +19161,13 @@ def server_checks(m, results):
             return ok, f"{'lokal' if lokal else 'IMAP'}: {res} gesendet: {len(got)}"
 
         def forward_in_conversation():
-            a, b = forward_case(False), forward_case(True)
+            # Die Kopie in IMAP-Gesendet liegt erst ~1,5 s nach dem Löschen aus dem Postausgang da (wie bei einem
+            # langsamen Server): ein Abgleich schon beim Löschen sähe sie nicht, die Karte bliebe stehen
+            servers.imap.append_delay = 1.5
+            try:
+                a, b = forward_case(False), forward_case(True)
+            finally:
+                servers.imap.append_delay = 0.0
             return a[0] and b[0], f"{a[1]} | {b[1]}"
         check("Testkonto: Konversation weiterleiten – nach dem Senden steht die Weiterleitung oben in der offenen Konversation, als Kopie aus Gesendet (IMAP und lokal) statt aus dem Postausgang, auch nach erneutem Öffnen", forward_in_conversation, results)
 
@@ -21109,7 +21120,7 @@ def run_checks(m, version, profile, results):
       const oeffne = async () => {
         welcomeWin()?.close(); await until(() => !welcomeWin(), 3000);
         Cu.evalInSandbox(`enhancer.openHaloWindow(Services.wm.getMostRecentWindow("mail:3pane"), { welcome: true });`, g);
-        const hw = await until(() => { const x = welcomeWin(); return x?.document.documentElement.dataset.page == "0" && x; }, 8000);
+        const hw = await until(() => { const x = welcomeWin(); return x?.document?.documentElement?.dataset.page == "0" && x; }, 8000);
         if (hw) await seite(hw, 0);
         return hw;
       };
@@ -23999,12 +24010,35 @@ def run_checks(m, version, profile, results):
           const f = panel().__mc;
           const shown = [f.startTime, f.endTime].map(i => i.nextElementSibling.textContent);
           const line = f.line1.textContent;
+          const dates = [f.startDate.value, f.endDate.value];
           f.segTask.click(); f.segEvent.click(); f.segTask.click(); await ruhig(200);
           panel().hidePopup(); await bis(() => panel().state == "closed", "zu", 4000);
-          return { line, shown };""")
+          return { line, shown, dates };""")
         added = quick_added(False)
-        same = " – ".join(clock["shown"]) in clock["line"]
-        return not bad and not added and same, f"angelegt {bad} {added}, Uhrzeit {clock}, Klick selbst geschlossen: {real}"
+
+        # „+“ zwischen 22 und 23 Uhr schlägt 23:00–00:00 vor, also über Mitternacht: dann stehen beide Tage in der Zeile
+        # (Datum Zeit – Datum Zeit), sonst ein Tag (Datum Zeit – Zeit); die Prüfung kennt beide Formen
+        def zeile_passt(c):
+            t0, t1 = c["shown"]
+            if c["dates"][0] == c["dates"][1]:
+                return f"{t0} – {t1}" in c["line"]
+            mm = re.fullmatch(r"(\S.*?) " + re.escape(t0) + " – (\\S.*?) " + re.escape(t1), c["line"])
+            return bool(mm) and mm.group(1) != mm.group(2)
+        same = zeile_passt(clock)
+        # fester Fall unabhängig von der Uhrzeit des Laufs: 23:00 bis 00:00 am Folgetag (mit „Delete“ verworfen, nichts angelegt)
+        quick_open("plus")
+        mitternacht = m.js(quick_js + r"""
+          const f = panel().__mc;
+          const set = (i, v) => { i.value = v; i.dispatchEvent(new w.Event("change", { bubbles: true })); };
+          set(f.startDate, "2026-11-12"); set(f.startTime, "23:00"); set(f.endDate, "2026-11-13"); set(f.endTime, "00:00");
+          await ruhig(300);
+          const out = { line: f.line1.textContent, shown: [f.startTime, f.endTime].map(i => i.nextElementSibling.textContent), dates: [f.startDate.value, f.endDate.value] };
+          f.del.click(); await bis(() => panel().state == "closed", "zu", 4000);
+          return out;""")
+        added2 = quick_added(False)
+        same2 = mitternacht["dates"] == ["2026-11-12", "2026-11-13"] and zeile_passt(mitternacht)
+        return (not bad and not added and not added2 and same and same2,
+                f"angelegt {bad} {added} {added2}, Uhrzeit {clock}, über Mitternacht {mitternacht}, Klick selbst geschlossen: {real}")
     check("Schnellfenster ohne Eingabe: Escape, Klick daneben und „+“ legen nichts an, Uhrzeit zu wie aufgeklappt", quick_empty, results)
 
     def quick_entered():
@@ -29260,16 +29294,24 @@ def run_checks(m, version, profile, results):
         # (228 px). Beim Wechsel in den Kalender wird sie nicht erneut gesetzt – vorher schrieb der Abgleich bei jedem
         # Bereichswechsel und in den ersten 30 s jede Sekunde dieselbe Breite und stieß jedes Mal dreimal das Nachmessen
         # der Toolbar an (ruhig() wartete deshalb oft bis zur Höchstzeit)
+        # (die gemeinsame Breite setzt die Prüfung selbst auf 206 px: sonst hing sie am Startwert im frischen Profil – leer
+        # (Ersatzwert 206) oder 240 –, und bei leerem Wert verglich sie „206px“ mit „0px“ und war rot; danach der alte Wert zurück)
         res = m.js(r"""
-          await toCalendar(); await toMail();
-          const el = d.getElementById("calSidebar"); const writes = [];
-          const mo = new w.MutationObserver(rs => { for (const r of rs) writes.push(r.attributeName); });
-          mo.observe(el, { attributes: true, attributeFilter: ["width", "style"] });
-          await toCalendar(); await wait(1200); mo.disconnect();  // (fest: über den verzögerten Abgleich nach 400 ms hinaus)
-          return { writes, style: el.style.getPropertyValue("width"), breit: Math.round(el.getBoundingClientRect().width),
-            pref: Services.prefs.getIntPref("extensions.mailcards.sidebarWidth", 0) };""")
-        m.js("await toMail(); return 1;")
-        ok = not res["writes"] and res["style"] == f"{res['pref']}px"
+          const WP = "extensions.mailcards.sidebarWidth", gesetzt = Services.prefs.prefHasUserValue(WP), alt = Services.prefs.getIntPref(WP, 0);
+          try {
+            Services.prefs.setIntPref(WP, 206);
+            await toCalendar(); await toMail(); await ruhig(500);
+            const el = d.getElementById("calSidebar"); const writes = [];
+            const mo = new w.MutationObserver(rs => { for (const r of rs) writes.push(r.attributeName); });
+            mo.observe(el, { attributes: true, attributeFilter: ["width", "style"] });
+            await toCalendar(); await wait(1200); mo.disconnect();  // (fest: über den verzögerten Abgleich nach 400 ms hinaus)
+            return { writes, style: el.style.getPropertyValue("width"), breit: Math.round(el.getBoundingClientRect().width),
+              pref: Services.prefs.getIntPref(WP, 0) };
+          } finally {
+            if (gesetzt) Services.prefs.setIntPref(WP, alt); else Services.prefs.clearUserPref(WP);
+            await toMail();
+          }""")
+        ok = not res["writes"] and res["pref"] == 206 and res["style"] == "206px" and res["breit"] > 206
         return ok, f"{res}"
     check("Kalender: Seitenleiste mit Mindestbreite bekommt die gemeinsame Breite nicht bei jedem Wechsel erneut (kein ständiges Nachmessen der Toolbar)", cal_width_no_reapply, results)
 
@@ -44784,8 +44826,15 @@ Neu
                 Services.prefs.setStringPref("extensions.mailcards.fifthSpaceUrl", "http://127.0.0.1:%d/");
                 Services.prefs.setStringPref("%s", "web"); await ruhig(500);
                 // Mail → Webseite, erstes Öffnen
+                // Beobachter, der beim Umschalten fragt, ob der neue Tab schon als fünfter Bereich gilt (die Reihenfolge der
+                // Beobachter ist je nach Start verschieden: halo.spaces kann vor Thunderbirds eigenem Beobachter dran sein)
+                o.imWechsel = null;
+                const sonde = { monitorName: "mcSondeFuenfter", onTabTitleChanged() {}, onTabOpened() {}, onTabPersist() {}, onTabRestored() {}, onTabClosing() {},
+                  onTabSwitched() { if (tm.currentTabInfo?.mode?.name == "contentTab" && o.imWechsel === null) o.imWechsel = !!w.__mcFifthOpening?.size; } };
+                tm.registerTabMonitor(sonde);
                 w.__mcRoehreLaufHalt = 0.3; d.getElementById("chatButton").click();
                 await bis(() => tm.currentTabInfo.mode.name == "contentTab" && tm.currentTabInfo.browser?.currentURI?.spec.includes("127.0.0.1"), "Webseiten-Tab", 8000);
+                tm.unregisterTabMonitor(sonde);
                 await bild(); await bild(); o.erstes = !!L(); await fertig();
                 // Webseite → Mail, Webseite → Settings
                 w.__mcRoehreLaufHalt = 0.3; d.getElementById("mailButton").click(); await bild(); await bild(); o.zuMail = !!L(); await fertig();
@@ -44801,7 +44850,7 @@ Neu
               return o;""" % (web.server_port, P, P))
         finally:
             web.shutdown()
-        ok = all(res.get(k) is True for k in ("erstes", "zuMail", "offen", "zuSettings"))
+        ok = all(res.get(k) is True for k in ("erstes", "zuMail", "offen", "zuSettings", "imWechsel"))
         return ok, f"Lauf startet (erstes Öffnen, zu Mail, bei offener Webseite, zu Settings): {res}"
     check("Seitenleiste: Lichtlinie der Glasröhre läuft auch zum fünften Bereich Webseite (erstes Öffnen und offene Webseite) und von ihm weg",
           sidebar_roehre_lauf_webseite, results)

@@ -19251,7 +19251,7 @@ class CardEnhancer {
       // Alt+Pfeil auf dem fokussierten Symbol verschiebt den Bereich um einen Platz (wie Ziehen, Board …U7Hbw)
       const onOrderKey = event => {
         const button = event.target.closest?.(".spaces-toolbar-button");
-        if (!event.altKey || (event.key != "ArrowUp" && event.key != "ArrowDown") || !button || !SpacesOrder.IDS.includes(button.id) || w.__mcSpacesAnimating) {
+        if (!event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || event.getModifierState?.("AltGraph") || (event.key != "ArrowUp" && event.key != "ArrowDown") || !button || !SpacesOrder.IDS.includes(button.id) || w.__mcSpacesAnimating) {
           return;
         }
         event.preventDefault();

@@ -38,3 +38,12 @@ test("Bereiche: die Leiste fängt Alt+Pfeil ab und baut den Beobachter zurück",
   assert.ok(src.includes('bar.addEventListener("keydown", onOrderKey, true)'));
   assert.ok(src.includes('bar.removeEventListener("keydown", onOrderKey, true)'));
 });
+
+test("Bereiche: nur Alt allein verschiebt, AltGr, Strg, ⌘ und Umschalt nicht", () => {
+  const src = readFileSync(new URL("../../extension/api/implementation.js", import.meta.url), "utf8");
+  const zeile = src.split("\n").find(l => l.includes("!event.altKey") && l.includes('"ArrowUp"') && l.includes("SpacesOrder.IDS"));
+  assert.ok(zeile, "Prüfzeile von onOrderKey gefunden");
+  for (const m of ["ctrlKey", "metaKey", "shiftKey", 'getModifierState?.("AltGraph")']) {
+    assert.ok(zeile.includes("event." + m), `onOrderKey schließt ${m} aus`);
+  }
+});

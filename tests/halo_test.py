@@ -10537,11 +10537,15 @@ def dialog_checks(m, results):
             const done = ad.querySelector("li.activityitem:not([mc-run])");
             out.runningFirst = !!done && R(run[0])[1] < R(done)[1] && R(run[1])[1] < R(done)[1];
             out.clearShown = cs(ad.getElementById("clearListButton")).display != "none";
+            // removeActivity wirft bei einem laufenden Vorgang („Activity in progress“): erst beenden, dann entfernen
+            const beenden = () => { for (const p of procs) { try { p.state = Ci.nsIActivityProcess.STATE_COMPLETED; } catch {} } };
+            beenden();
             for (const id of ids) { try { am.removeActivity(id); } catch {} }
             leeren();
             await bis(() => !ad.querySelector("li.activityitem"), "Liste leer", 3000); await ruhig(300);
             out.emptyText = cs(ad.getElementById("activityView"), "::after").content; out.clearEmpty = cs(ad.getElementById("clearListButton")).display;
-          } finally { for (const id of ids) { try { am.removeActivity(id); } catch {} } await shut(aw); }
+          } finally { for (const p of procs) { try { p.state = Ci.nsIActivityProcess.STATE_COMPLETED; } catch {} }
+                      for (const id of ids) { try { am.removeActivity(id); } catch {} } await shut(aw); }
           return out;""")
         rows = res.get("rows") or []
         ok = (res.get("title") in ("Activity", "Aktivität", "Activité", "Actividad", "Attività") and len(rows) == 2

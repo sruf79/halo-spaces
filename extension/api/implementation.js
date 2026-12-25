@@ -3436,23 +3436,22 @@ function hookScrollEdge(doc, selector, restorers) {
   });
 }
 
-// Einzelne Mail: der Text scrollt im Inhaltsfenster unter dem festen Mailkopf.
-// Dessen Ereignisse kommen am Browser-Element an (Ereignis-Eltern des
-// Inhalts); Attribut und Stärke (--mc-edge-k) sitzen an #messagepanebox. Neue
-// Mail: zurück auf oben. Eigener Merkname wie bei hookScrollEdge.
-function hookMessageScrollEdge(doc, restorers) {
-  if (!doc || doc.__mcMessageEdgeK) {
+// Inhalt in einem Browser-Element unter einer festen Kante (einzelne Mail unter
+// dem Mailkopf, Chatverlauf unter der Symbolleiste): die Ereignisse kommen am
+// Browser-Element an (Ereignis-Eltern des Inhalts); Attribut und Stärke
+// (--mc-edge-k, edgeStrength) sitzen an box, die Oberkante des Inhalts in box
+// als --mc-pane-top (nur gescrollt gemessen). Neuer Inhalt (load): zurück auf
+// den Wert des Inhalts. resize: Größenänderung von Browser und box (eine
+// Hinweisleiste darüber schiebt die Oberkante ohne Scroll-Ereignis) misst neu.
+function hookBrowserScrollEdge(pane, box, restorers, { resize = false } = {}) {
+  if (!pane || !box || pane.__mcBrowserEdge) {
     return;
   }
-  const pane = doc.getElementById("messagepane"), box = doc.getElementById("messagepanebox");
-  if (!pane || !box) {
-    return;
-  }
-  doc.__mcMessageEdgeK = true;
+  pane.__mcBrowserEdge = true;
   const mark = () => {
     const y = pane.contentWindow?.scrollY || 0, on = y > 0;
     if (on) {
-      // Oberkante des Textes in #messagepanebox (darüber liegt der Mailkopf)
+      // Oberkante des Inhalts in box (darüber liegt der Kopf)
       const top = pane.getBoundingClientRect().top - box.getBoundingClientRect().top;
       setVar(box, "--mc-pane-top", `${Math.round(top * 100) / 100}px`);
     }
@@ -3462,11 +3461,58 @@ function hookMessageScrollEdge(doc, restorers) {
   pane.addEventListener("scroll", mark, { capture: true, passive: true });
   pane.addEventListener("DOMContentLoaded", mark, true);
   pane.addEventListener("load", mark, true);
+  const ro = resize && pane.ownerGlobal?.ResizeObserver ? new pane.ownerGlobal.ResizeObserver(mark) : null;
+  ro?.observe(pane);
   restorers?.push(() => {
     pane.removeEventListener("scroll", mark, { capture: true });
     pane.removeEventListener("DOMContentLoaded", mark, true);
     pane.removeEventListener("load", mark, true);
+    ro?.disconnect();
+    delete pane.__mcBrowserEdge;
+  });
+}
+
+// Einzelne Mail: der Text scrollt im Inhaltsfenster unter dem festen Mailkopf;
+// Attribut und Stärke sitzen an #messagepanebox. Eigener Merkname wie bei hookScrollEdge.
+function hookMessageScrollEdge(doc, restorers) {
+  if (!doc || doc.__mcMessageEdgeK) {
+    return;
+  }
+  const pane = doc.getElementById("messagepane"), box = doc.getElementById("messagepanebox");
+  if (!pane || !box) {
+    return;
+  }
+  doc.__mcMessageEdgeK = true;
+  hookBrowserScrollEdge(pane, box, restorers);
+  restorers?.push(() => {
     delete doc.__mcMessageEdgeK;
+  });
+}
+
+// Chat: der Verlauf der offenen Unterhaltung (Browser in .conv-top des
+// chat-conversation) und die früheren Unterhaltungen (#conv-log-browser) laufen
+// unter der Symbolleiste; derselbe leise Schatten wie bei der einzelnen Mail
+// (Variante R, Board R01cg). Jede Unterhaltung hat ihren eigenen Browser und
+// damit ihren Wert; neue Unterhaltungen holt der Beobachter nach.
+function hookChatScrollEdge(doc, restorers) {
+  const box = doc?.getElementById("conversationsBox");
+  if (!box || doc.__mcChatEdge) {
+    return;
+  }
+  doc.__mcChatEdge = true;
+  const hookAll = () => {
+    for (const conv of doc.querySelectorAll("chat-conversation")) {
+      hookBrowserScrollEdge(conv.convBrowser, conv.convTop, restorers, { resize: true });
+    }
+    const log = doc.getElementById("conv-log-browser");
+    hookBrowserScrollEdge(log, log?.parentNode, restorers, { resize: true });
+  };
+  hookAll();
+  const mo = new doc.defaultView.MutationObserver(hookAll);
+  mo.observe(box, { childList: true, subtree: true });
+  restorers?.push(() => {
+    mo.disconnect();
+    delete doc.__mcChatEdge;
   });
 }
 
@@ -21254,6 +21300,7 @@ class CardEnhancer {
       ["hookMonthIsMultiweek", () => hookMonthIsMultiweek(w, this.restorers)],
       ["hookMultidayZoom", hookMultidayZoom],
       // leiser Schatten unter dem festen Kopf von Woche und Tag (mehrfacher Aufruf sammelt nur die Auswahl)
+      ["hookChatEdge", () => hookChatScrollEdge(w.document, { push: fn => this.restorers.push(fn) })],
       ["hookMultidayEdge", () => hookScrollEdge(w.document, MULTIDAY_EDGE_SELECTOR, { push: fn => this.restorers.push(fn) })],
       ["hookNewButton", hookNewButton],
       ["hookCalendarNotes", hookCalendarNotes],

@@ -13846,6 +13846,32 @@ search-bar {
   pointer-events: none;
 }
 
+/* Chatverlauf unter der Symbolleiste: leiser Schatten wie bei der einzelnen
+   Mail (Variante R; Maintainer 15.12.2026: „ich folge seiner empfehlung“), immer
+   im hellen Wert (--mt-mail-scroll-shadow: eine Regel für Inhalte mit eigenem
+   Grund). Gilt für die offene Unterhaltung (.conv-top) und die früheren
+   (#logDisplayBrowserBox); Oberkante und Stärke setzt die Erweiterung an
+   diesen Kästen (--mc-pane-top, --mc-edge-k, data-mc-scrolled), ganz oben
+   nichts. Kontaktliste und Seitenleisten bleiben ohne. */
+chat-conversation .conv-top,
+#logDisplayBrowserBox {
+  position: relative !important;
+}
+
+:is(chat-conversation .conv-top, #logDisplayBrowserBox)[data-mc-scrolled]::before {
+  content: "" !important;
+  display: block !important;
+  position: absolute !important;
+  top: var(--mc-pane-top, 0px) !important;
+  inset-inline: 0 !important;
+  z-index: 4 !important;
+  height: var(--mt-scroll-shadow-h) !important;
+  pointer-events: none !important;
+  background: linear-gradient(to bottom, var(--mt-mail-scroll-shadow)) !important;
+  --mc-edge-k: inherit;
+  opacity: var(--mc-edge-k, 0) !important;
+}
+
 #contactlistbox {
   background: transparent !important;
   border: none !important;

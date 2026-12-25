@@ -30114,6 +30114,47 @@ def run_checks(m, version, profile, results):
         return ok, f"{res}"
     check("Kalender Woche: leiser Schatten unter dem festen Kopf – 13 px, ohne Unschärfe und Maske, an der Unterkante der Ganztags-Zeile und der Ecke, Stärke über die ersten 12 px Weg, ganz oben nichts, Spalten unverändert", multiday_glass_edge, results)
 
+    def chat_glass_edge():
+        # Leiser Schatten im Chatverlauf (Board R01cg, Variante R; Maintainer 15.12.2026: „ich folge seiner empfehlung“):
+        # der Verlauf der offenen Unterhaltung läuft unter der Symbolleiste; derselbe leise Schatten wie bei der einzelnen
+        # Mail (heller Wert, 13 px, ohne Unschärfe und Maske), Stärke min(1, Weg / 12) bei 0 / 1 / 4 / 12 / 40 px, ganz
+        # oben nichts. Ohne Netz: zwei Unterhaltungs-Elemente mit eigenem Browser und langem Inhalt; jede hat ihren Wert
+        # (eine gescrollt, die andere oben), und die früheren Unterhaltungen (#conv-log-browser) sind mit gehakt
+        res = m.js(SCHATTEN_JS + r"""
+          const out = {};
+          tm.openTab("chat", {}); await ruhig(1500);
+          const box = await bis(() => d.getElementById("conversationsBox"), "Unterhaltungen", 5000);
+          const lang = "data:text/html,<body style='margin:0;height:3000px'>x";
+          const neu = async () => { const el = d.createXULElement("chat-conversation"); box.appendChild(el);
+            const b = await bis(() => el.convBrowser && el.convTop && el, "Unterhaltung", 4000);
+            b.convBrowser.loadURI(Services.io.newURI(lang), { triggeringPrincipal: Services.scriptSecurityManager.getSystemPrincipal() });
+            await bis(() => b.convBrowser.contentWindow?.document.body && b.convBrowser.contentDocument.documentElement.scrollHeight > 2000, "langer Inhalt", 6000);
+            await bis(() => b.convBrowser.__mcBrowserEdge, "Schatten angemeldet", 5000);
+            return b; };
+          const a = await neu(), b = await neu();
+          try {
+            const stell = async (c, y) => { c.convBrowser.contentWindow.scrollTo(0, y); await new Promise(z => w.requestAnimationFrame(() => w.requestAnimationFrame(z))); await ruhig(150); };
+            out.deck = [];
+            for (const y of [0, 1, 4, 12, 40]) { await stell(a, y);
+              const sc = w.getComputedStyle(a.convTop, "::before");
+              out.deck.push({ soll: y, weg: Math.round(a.convBrowser.contentWindow.scrollY * 100) / 100, opa: sc.content == "none" || sc.display == "none" ? null : parseFloat(sc.opacity),
+                              h: sc.height, pos: sc.position, bf: sc.backdropFilter, mask: sc.maskImage != "none", bg: sc.backgroundImage }); }
+            // jede Unterhaltung für sich: a gescrollt, b oben
+            await stell(a, 40); await stell(b, 0);
+            const op = c => { const sc = w.getComputedStyle(c.convTop, "::before"); return sc.content == "none" || sc.display == "none" ? null : parseFloat(sc.opacity); };
+            out.zwei = [op(a), op(b)];
+            const log = d.getElementById("conv-log-browser"); out.log = !!(log && log.__mcBrowserEdge);
+          } finally { a.remove(); b.remove(); }
+          return out;""")
+        dk = res.get("deck", [])
+        spitze = all(e["h"] == "13px" and e["pos"] == "absolute" and e["bf"] == "none" and not e["mask"] and e["bg"].startswith("linear-gradient")
+                     and "rgba(0, 0, 0, 0.045)" in e["bg"] for e in dk[1:])
+        zwei = res.get("zwei") or [None, None]
+        ok = (schatten_deckung_ok([{"soll": e["soll"], "weg": e["weg"], "opa": e["opa"]} for e in dk], True) and bool(dk) and spitze
+              and zwei[0] == 1 and zwei[1] in (None, 0) and res.get("log") is True)
+        return ok, f"{res}"
+    check("Chat: leiser Schatten im Verlauf unter der Symbolleiste wie bei der einzelnen Mail – 13 px, heller Wert, ohne Unschärfe und Maske, Stärke über die ersten 12 px Weg, ganz oben nichts, je Unterhaltung eigener Wert, frühere Unterhaltungen mit", chat_glass_edge, results)
+
     def scroll_glass_edge():
         # Leiser Schatten beim Scrollen (Maintainer 18.12.2026: „nein zu aufwendig. ich möchte variante 1 mit dem leisen
         # schatten für alle bereiche“; einzelne Mail 8.12.2026: „ja r ist gut“; ersetzt Glasrand mit Schattenkante vom

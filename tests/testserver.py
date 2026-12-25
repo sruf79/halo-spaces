@@ -141,6 +141,7 @@ class IMAPStore:
             self.boxes[name] = Mailbox(name)
         self.boxes["Projekte"].subscribed = False  # für den Abonnieren-Dialog
         self.fail_login = False
+        self.append_delay = 0.0  # Sekunden Verzögerung vor APPEND (die Kopie in Gesendet liegt später da)
         self.log = []  # empfangene Befehle (zur Fehlersuche)
 
     def add(self, box, raw, flags=()):
@@ -299,6 +300,8 @@ def _imap_handler(store):
                     flags = toks[i + 1:toks.index(")")]
                 last = toks[-1]
                 raw = self.literals[int(last[7:])].decode(errors="replace") if last.startswith("LITERAL") else self.strip(last)
+                if store.append_delay:
+                    time.sleep(store.append_delay)
                 store.add(name, raw, flags)
                 mb = store.boxes[name]
                 ok_text = f"[APPENDUID {mb.uidvalidity} {mb.next_uid - 1}] APPEND erledigt"

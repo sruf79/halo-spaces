@@ -19134,7 +19134,13 @@ def server_checks(m, results):
             return ok, f"{'lokal' if lokal else 'IMAP'}: {res} gesendet: {len(got)}"
 
         def forward_in_conversation():
-            a, b = forward_case(False), forward_case(True)
+            # Die Kopie in IMAP-Gesendet liegt erst ~1,5 s nach dem Löschen aus dem Postausgang da (wie bei einem
+            # langsamen Server): ein Abgleich schon beim Löschen sähe sie nicht, die Karte bliebe stehen
+            servers.imap.append_delay = 1.5
+            try:
+                a, b = forward_case(False), forward_case(True)
+            finally:
+                servers.imap.append_delay = 0.0
             return a[0] and b[0], f"{a[1]} | {b[1]}"
         check("Testkonto: Konversation weiterleiten – nach dem Senden steht die Weiterleitung oben in der offenen Konversation, als Kopie aus Gesendet (IMAP und lokal) statt aus dem Postausgang, auch nach erneutem Öffnen", forward_in_conversation, results)
 

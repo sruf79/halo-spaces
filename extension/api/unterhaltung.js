@@ -76,6 +76,21 @@ function cardSeen(top, bottom, viewTop, viewBottom) {
   return height > 0 && overlap > 0 && overlap >= Math.min(120, height / 2, (viewBottom - viewTop) / 2);
 }
 
+// Zeiger eines Rad-Ereignisses über den Karten in Pixeln des Fensters. clientX/Y liegen in Pixeln des Dokuments, in dem
+// das Ereignis liegt (im Mailtext einer Karte: bei dessen Stufe z); docs: je Dokument seine Lage im Fenster und Stufe.
+// Nicht screenX/Y: über einem gezoomten Mailtext rechnet Gecko sie in dessen Pixel um (durch z geteilt), abzüglich
+// mozInnerScreenX des Fensters lag der Punkt dann ab der ersten Stufe über 100 % links bzw. oberhalb, waagrecht meist vor
+// dem Mailtext, und der Scrollstand blieb stehen. Ereignis ohne passendes Dokument (⌘+ über die Mitte): clientX/Y
+// gelten im Fenster; ohne beides null
+function convZoomPoint(event, docs) {
+  const doc = event?.target?.ownerDocument;
+  const d = doc ? docs.find(e => e.doc == doc) : docs[0];
+  if (!d || typeof event.clientX != "number" || typeof event.clientY != "number") {
+    return null;
+  }
+  return { x: d.left + event.clientX * d.z, y: d.top + event.clientY * d.z };
+}
+
 // Zielhöhe einer Konversationskarte: rest = Kopf, Anhänge … (alles außer dem Mailtext), scrollH/clientH = scrollHeight
 // und clientHeight des Mailtexts, content = Höhe seines Inhalts, ueberstand = gemerkter Rest, der unten über den Kasten
 // ragt (Nachprüfen in fit()), breite/breiteVorher = Breite des Mailtexts jetzt und bei der letzten Messung.
@@ -653,8 +668,6 @@ class ConversationCards {
   // (vorher wuchs die Mail nur vom linken Rand aus und war rechts abgeschnitten). Am Rand hält der Scrollstand an
   zoomCards(box, z, event) {
     const rect = box.getBoundingClientRect();
-    const x = event.screenX - this.win.mozInnerScreenX;
-    const y = Math.max(rect.top, Math.min(rect.bottom, event.screenY - this.win.mozInnerScreenY));
     const cards = [...box.querySelectorAll(".mc-conv-card")];
     const paneOf = c => c.querySelector("browser.mc-conv-browser")?.contentDocument?.getElementById("messagepane");
     // Fläche des Mailtexts einer Karte in Pixeln des Fensters
@@ -663,6 +676,21 @@ class ConversationCards {
       const r = paneOf(c)?.getBoundingClientRect();
       return b && r ? { left: b.left + r.left, top: b.top + r.top, width: r.width, height: r.height } : null;
     };
+    // Zeiger in Pixeln des Fensters aus clientX/Y und der Lage des Dokuments, in dem das Ereignis liegt
+    const docs = [{ doc: this.win.document, left: 0, top: 0, z: 1 }];
+    for (const c of cards) {
+      const b = c.querySelector("browser.mc-conv-browser"), t = textRect(c);
+      if (b?.contentDocument) {
+        const r = b.getBoundingClientRect();
+        docs.push({ doc: b.contentDocument, left: r.left, top: r.top, z: 1 });
+      }
+      if (t && paneOf(c)?.contentDocument) {
+        docs.push({ doc: paneOf(c).contentDocument, left: t.left, top: t.top, z: paneOf(c).browsingContext?.fullZoom || 1 });
+      }
+    }
+    const at = convZoomPoint(event, docs) || { x: event.screenX - this.win.mozInnerScreenX, y: event.screenY - this.win.mozInnerScreenY };
+    const x = at.x;
+    const y = Math.max(rect.top, Math.min(rect.bottom, at.y));
     const anchor = cards.find(c => c.getBoundingClientRect().bottom > y);
     let keep = null;
     if (anchor) {

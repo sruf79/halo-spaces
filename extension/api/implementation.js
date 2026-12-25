@@ -3336,8 +3336,8 @@ function mailZoomCommand(top, zm, browser) {
   const z = zm.getZoomForBrowser(browser);
   const box = conv?.box;
   if (cardsShown(box)) {
-    const r = box.getBoundingClientRect(), win = conv.win;
-    conv.zoomCards(box, z, { screenX: win.mozInnerScreenX + r.left + r.width / 2, screenY: win.mozInnerScreenY + r.top + r.height / 2 });
+    const r = box.getBoundingClientRect();
+    conv.zoomCards(box, z, { clientX: r.left + r.width / 2, clientY: r.top + r.height / 2 });
     return;
   }
   if (!mp) {

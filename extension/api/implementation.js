@@ -10352,6 +10352,10 @@ function addTypeSwitch(iw) {
           // Fälligkeit = Beginn des Termins (wie im Schnellfenster); ganztägig bleibt es ein Tag ohne Uhrzeit
           const due = date("startDate") || start;
           const todo = template(CalTodo, null, due, start);
+          // (Vorgabe „Erinnerung für Aufgaben: an“ setzt den Start auf die jetzige Uhrzeit: nie nach der Fälligkeit)
+          if (todo?.entryDate && todo.dueDate && todo.entryDate.compare(todo.dueDate) > 0) {
+            todo.entryDate = todo.dueDate.clone();
+          }
           (main.createTodoWithDialog.__mcOrig || main.createTodoWithDialog)(calendar, due, title, todo, start);
         } else {
           const { CalEvent } = ChromeUtils.importESModule("resource:///modules/CalEvent.sys.mjs");

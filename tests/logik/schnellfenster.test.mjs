@@ -6,7 +6,7 @@ import { lade } from "./lader.mjs";
 
 const { quickFieldState, quickTitle, parseNatural, wallDate } = lade();
 const TEXT = ["title", "location", "notes", "startDate", "startTime", "endDate", "endTime", "dueDate", "dueTime",
-  "repeat", "alert", "showAs", "privacy", "priority", "calendar"];
+  "repeat", "alert", "showAs", "privacy", "priority", "category", "calendar"];
 const felder = () => Object.fromEntries([...TEXT.map(k => [k, { type: "text", value: "" }]),
   ["allDay", { type: "checkbox", checked: false }], ["hasDue", { type: "checkbox", checked: false }]]);
 

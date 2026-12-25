@@ -30,7 +30,7 @@ function quickBounds(w, os) {
 // neues Feld im Schnellfenster gehört hierher, sonst ginge seine Eingabe
 // verloren (tests/logik/schnellfenster.test.mjs)
 const QUICK_FIELDS = ["title", "location", "notes", "allDay", "startDate", "startTime", "endDate", "endTime",
-  "hasDue", "dueDate", "dueTime", "repeat", "alert", "showAs", "privacy", "priority", "calendar"];
+  "hasDue", "dueDate", "dueTime", "repeat", "alert", "showAs", "privacy", "priority", "category", "calendar"];
 function quickFieldState(f) {
   return JSON.stringify(QUICK_FIELDS
     .map(k => (f[k].type == "checkbox" ? f[k].checked : String(f[k].value).trim())));
@@ -273,12 +273,19 @@ class EnhancerKalender {
       f.invitees = el("button", { type: "button", class: "mc-qc-card mc-qc-field mc-qc-placeholder mc-ev-only" }, tr("Add Invitees…"));
       f.calendar = el("select", { class: "mc-qc-calsel" });
       f.calCard = el("div", { class: "mc-qc-card mc-qc-field mc-qc-calcard" }, f.calendar);
+      // Kategorien: Karte unter der Kalenderwahl, nur aufgeklappt. Der Wert liegt als Text in einem versteckten
+      // Feld (Form wie Thunderbirds Einstellung, Komma im Namen als „\,“): so zählt er über QUICK_FIELDS als
+      // Eingabe und kommt nach einer Ablehnung zurück
+      f.category = el("input", { type: "hidden" });
+      f.catText = el("span", { class: "mc-qc-cattext" });
+      f.catBtn = el("button", { type: "button", class: "mc-qc-catsel", "aria-haspopup": "menu" }, f.catText);
+      f.catCard = el("div", { class: "mc-qc-card mc-qc-field mc-qc-catcard" }, f.catBtn, f.category);
       f.notes = el("textarea", { class: "mc-qc-card mc-qc-field", rows: "2", placeholder: tr("Add Notes or URL") });
       // unten links nur „Delete“ als grauer Textknopf, kein Hauptknopf (G15)
       f.del = el("button", { type: "button", class: "mc-qc-btn mc-qc-delete" }, tr("Delete"));
       const root = el("div", { class: "mc-qc" },
         el("div", { class: "mc-qc-seg" }, f.segEvent, f.segTask),
-        f.main, f.location, f.invitees, f.calCard, f.notes,
+        f.main, f.location, f.invitees, f.calCard, f.catCard, f.notes,
         el("div", { class: "mc-qc-footer" }, f.del),
       );
       panel.append(root);
@@ -322,6 +329,7 @@ class EnhancerKalender {
         }
         updateColor();
         updatePrivacy();
+        updateCategory();
       };
       const selectedCalendar = () => cal.manager.getCalendarById(f.calendar.value);
       // Sichtbarkeit nur, soweit der Kalender sie kann (wie Thunderbirds Fenster)
@@ -340,6 +348,20 @@ class EnhancerKalender {
         if (f.priority.disabled) {
           f.priority.value = "0";
         }
+      };
+      // Kategorien nur, soweit der Kalender sie kann (wie Thunderbirds Fenster: ohne Angabe beliebig viele,
+      // 0 = keine, dann fehlt die Karte)
+      const catMax = () => {
+        const max = selectedCalendar()?.getProperty("capabilities.categories.maxCount");
+        return max === null || max === undefined ? Infinity : Math.max(0, +max || 0);
+      };
+      const catList = () => cal.category.stringToArray(f.category.value).slice(0, catMax());
+      const updateCategory = () => {
+        const list = catList();
+        f.category.value = cal.category.arrayToString(list);
+        root.toggleAttribute("data-nocat", catMax() == 0);
+        f.catText.textContent = list.length ? list.join(", ") : tr("Add Category");
+        f.catBtn.toggleAttribute("data-empty", !list.length);
       };
       const updateColor = () => {
         root.style.setProperty("--mc-qc-color", color(selectedCalendar()));
@@ -427,6 +449,7 @@ class EnhancerKalender {
         for (const k of QUICK_FIELDS.filter(x => x in values && x != "calendar")) {
           f[k][f[k].type == "checkbox" ? "checked" : "value"] = values[k];
         }
+        updateCategory();
         if (from.state) {
           Object.assign(panel, from.state);
           [f.startDate.__mcExact, f.endDate.__mcExact] = from.exact;
@@ -820,6 +843,7 @@ class EnhancerKalender {
       });
       f.calendar.addEventListener("change", updateColor);
       f.calendar.addEventListener("change", updatePrivacy);
+      f.calendar.addEventListener("change", updateCategory);
       for (const input of [f.showAs, f.privacy, f.priority]) {
         input.addEventListener("change", updateSummary);
       }
@@ -1060,6 +1084,64 @@ class EnhancerKalender {
         }
       });
 
+      // Kategorien-Menü: Haken je Kategorie, bei Mehrfachwahl bleibt es offen. Kann der Kalender nur eine,
+      // steht oben „None“, darunter eine Trennlinie, und das Menü schließt nach der Wahl (Antwort designer 25.12.2026).
+      // Der Haken folgt dem Wert im Feld, nicht dem Umschalten des Menüeintrags
+      const catMenu = d.createXULElement("menupopup");
+      catMenu.id = "mcQuickCatMenu";
+      panel.append(catMenu);
+      const openCatMenu = () => {
+        const max = catMax();
+        const picked = catList();
+        const names = [...new Set([...cal.category.fromPrefs(), ...picked])].sort(new Intl.Collator().compare);
+        if (!max || !names.length) {
+          return;
+        }
+        const entry = (label, value) => {
+          const item = d.createXULElement("menuitem");
+          item.setAttribute("label", label);
+          item.setAttribute("type", "checkbox");
+          if (max > 1) {
+            item.setAttribute("closemenu", "none");
+          }
+          if (value ? picked.includes(value) : !picked.length) {
+            item.setAttribute("checked", "true");
+          }
+          item.addEventListener("command", () => {
+            const now = catList();
+            let list;
+            if (!value) {
+              list = [];
+            } else if (max == 1) {
+              list = now.includes(value) ? [] : [value];
+            } else if (now.includes(value)) {
+              list = now.filter(x => x != value);
+            } else if (now.length < max) {
+              list = [...now, value];
+            } else {
+              // mehr, als der Kalender kann: die eben gewählte wieder abwählen
+              item.removeAttribute("checked");
+              return;
+            }
+            f.category.value = cal.category.arrayToString(list);
+            updateCategory();
+          });
+          return item;
+        };
+        catMenu.replaceChildren(
+          ...(max == 1 ? [entry(tr("None|category"), ""), d.createXULElement("menuseparator")] : []),
+          ...names.map(n => entry(n, n)));
+        catMenu.style.minWidth = `${Math.round(f.catCard.getBoundingClientRect().width)}px`;
+        catMenu.openPopup(f.catCard, "after_start", 0, 2);
+      };
+      f.catBtn.addEventListener("click", openCatMenu);
+      f.catBtn.addEventListener("keydown", event => {
+        if (["ArrowDown", "ArrowUp"].includes(event.key)) {
+          event.preventDefault();
+          openCatMenu();
+        }
+      });
+
       const buildItem = ({ plain = false } = {}) => {
         const calendar = selectedCalendar();
         let item;
@@ -1136,6 +1218,10 @@ class EnhancerKalender {
           alarm.offset = offset;
           alarm.action = "DISPLAY";
           item.addAlarm(alarm);
+        }
+        const categories = catList();
+        if (categories.length) {
+          item.setCategories(categories);
         }
         item.calendar = calendar;
         return { item, calendar };
@@ -1267,6 +1353,7 @@ class EnhancerKalender {
     f.showAs.value = "OPAQUE";
     f.privacy.value = "PUBLIC";
     f.priority.value = "0";
+    f.category.value = "";
     // Tag: in der Today-Pane der dort gewählte Tag, sonst heute; Beginn zur
     // nächsten vollen Stunde, eine Stunde lang
     const now = zoneNow();

@@ -7201,6 +7201,34 @@ function keyStationPress(event, node, fn) {
   fn();
   return true;
 }
+// Entf und Rücktaste auf einem eigenen Bedienelement, das selbst keine Mail, kein Termin und keine Aufgabe ist:
+// Thunderbirds Löschtasten fragen nicht, wo der Fokus steht (cmd_delete nur „genau auf der Ordnerliste?“,
+// about3Pane.js; Termin und Aufgabe gar nicht, messenger.xhtml „calendar-delete-item-key“) und löschten die
+// zuletzt gewählte Mail, den gewählten Termin oder die gewählte Aufgabe, Termin und Aufgabe ohne Rückfrage.
+// Neue Stelle: hier eintragen. Nicht eintragen, wo die Taste das Gezeigte löschen soll (Karten, Suchtreffer)
+const STRAY_DELETE_ZONES = [
+  "li.mc-search-row", // Zeilen des Suchabschnitts in der Ordnerliste
+  ".mc-mode-twisty", // Pfeil der Abschnitte der Ordnerliste
+  "#mcQuickPanel", // Schnellfenster „Neuer Termin / Neue Aufgabe“
+  "#mcTaskLists", // Aufgabenlisten (Today, Scheduled …)
+  "#mcNewList", // „New List“
+  ".mc-time-seg", // Zeit- und Datumsfelder (löschen sonst selbst; gesperrt oder leer nicht)
+].join(", ");
+// wahr: Taste abbrechen (preventDefault auf keydown, dann kommt kein keypress bei Thunderbirds Tasten an).
+// In Textfeldern tippt die Taste; mit Befehls-, Steuerungs- oder Wahltaste bleibt sie bei Thunderbird
+function strayDeleteKey(event) {
+  if ((event.key != "Delete" && event.key != "Backspace") || event.metaKey || event.ctrlKey || event.altKey ||
+    event.isComposing) {
+    return false;
+  }
+  const t = event.target;
+  if (!t?.closest?.(STRAY_DELETE_ZONES)) {
+    return false;
+  }
+  const text = t.isContentEditable || t.localName == "textarea" || (t.localName == "input" &&
+    !["checkbox", "radio", "button", "submit", "reset", "range", "color", "file", "image"].includes(t.type));
+  return !text;
+}
 // Fokus verloren: nach dem Entfernen eines Felds steht er auf dem Dokument selbst
 function focusLost(doc) {
   const a = doc.activeElement;
@@ -13267,6 +13295,18 @@ class CardEnhancer {
     set.add(fn);
   }
 
+  // Löschtaste auf eigenen Bedienelementen abbrechen (strayDeleteKey), je Dokument einmal: Hauptfenster
+  // und jeder Mail-Tab. Nur preventDefault, kein stopPropagation: eigene Hörer (Zeitfeld) bekommen die Taste weiter
+  hookStrayDelete(win) {
+    const onKey = event => {
+      if (strayDeleteKey(event)) {
+        event.preventDefault();
+      }
+    };
+    win.addEventListener("keydown", onKey, true);
+    this.addWinRestorer(win, () => win.removeEventListener("keydown", onKey, true));
+  }
+
   watchMainWindow(w) {
     if (this.mainWindows.has(w)) {
       return;
@@ -13283,6 +13323,7 @@ class CardEnhancer {
     let sidebarTip = null;
     let newPopup = null;
     this.hookMinWindowWidth(w);
+    this.hookStrayDelete(w);
     // Leerer Chat: Thunderbird fokussiert den Standardknopf („Get started“)
     // per Skript, Gecko zeigt dann dauerhaft den Fokusring – Fokus behalten
     // (Return löst ihn aus), den Ring aber nur bei Tastaturbedienung zeigen

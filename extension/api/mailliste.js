@@ -2303,6 +2303,7 @@ class EnhancerMailliste {
     safely("conversation", () => this.hookConversation(win));
     safely("empty pane", () => this.hookEmptyPane(win));
     safely("space key", () => this.hookSpaceKey(win));
+    safely("stray delete", () => this.hookStrayDelete(win));
     safely("scroll watch", () => {
       const onScroll = () => (this.lastListScroll = Date.now());
       win.threadTree.addEventListener("scroll", onScroll, { passive: true, capture: true });
@@ -2849,18 +2850,15 @@ class EnhancerMailliste {
       }
     };
     tree.addEventListener("click", onModeClick);
-    // Taste auf dem Pfeil selbst (vor Thunderbirds Listentasten, in der Einfangphase)
+    // Taste auf dem Pfeil selbst (vor Thunderbirds Listentasten, in der Einfangphase).
+    // Entf und Rücktaste bricht hookStrayDelete ab (implementation.js, STRAY_DELETE_ZONES)
     const onModeKey = event => {
       const tw = event.target.closest?.(".mc-mode-twisty");
       const li = tw?.closest("li[data-mode]");
       if (!li || li.parentElement !== tree) {
         return;
       }
-      if (!keyStationPress(event, tw, () => toggleMode(li)) && (event.key == "Delete" || event.key == "Backspace")) {
-        // Thunderbird löscht sonst die gewählte Mail: cmd_delete fragt nur „Fokus genau auf der Ordnerliste?“
-        event.preventDefault();
-        event.stopPropagation();
-      }
+      keyStationPress(event, tw, () => toggleMode(li));
     };
     tree.addEventListener("keydown", onModeKey, true);
     // Pfeiltasten überspringen die Zeilen eingeklappter Abschnitte wie bei

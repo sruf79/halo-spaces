@@ -389,7 +389,7 @@ const Weather = {
       let geo = null;
       try {
         geo = Cc["@mozilla.org/geolocation;1"].getService(Ci.nsISupports);
-      } catch {}
+      } catch {} // gewollt: ohne Dienst folgt der Ersatz über das Fenster
       geo = geo?.getCurrentPosition ? geo : win?.navigator?.geolocation;
       if (!geo) {
         resolve({ error: "unavailable" });
@@ -956,7 +956,7 @@ const FifthSpace = {
       if (tab.__mcWebPl) {
         try {
           tab.browser?.removeProgressListener(tab.__mcWebPl);
-        } catch {}
+        } catch {} // gewollt: Tab schon zu
         delete tab.__mcWebPl;
       }
       // volle Adresse und Thunderbirds Tooltip-loses Adressfeld zurück
@@ -1223,7 +1223,7 @@ const UpdateNote = {
     for (const fn of Thanks.listeners) {
       try {
         fn();
-      } catch {}
+      } catch {} // Kandidat fürs Protokoll: ein Zuhörer scheitert still
     }
   },
   mark(w) {

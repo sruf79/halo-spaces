@@ -1305,10 +1305,32 @@ const SendLater = {
           }
         }
       }
+      if (complete && !stopped()) {
+        // Thunderbird endete zwischen Ablage und Entwurf: es gibt nur noch die Datei
+        const open = this.openDrafts();
+        for (const job of [...jobs.values()]) {
+          if (stopped()) {
+            break;
+          }
+          if (!job.messageId && !job.stale && !seen.has(job.id) && !open.has(job.id)) {
+            await this.rescue(job);
+          }
+        }
+        // Entwurf gelöscht: abgesagt. Die Datei noch einige Tage aufheben
+        for (const job of [...jobs.values()]) {
+          if (stopped()) {
+            break;
+          }
+          if (!seen.has(job.id) && !job.copy && job.at + SEND_LATER_KEEP_MS < Date.now()) {
+            await this.dropJob(job);
+          }
+        }
+      }
       // Kennung ohne Auftrag: einmal je Kennung die Auftragsdatei nachlesen. Beim Update ohne Neustart hat die alte
       // Fassung sie geschrieben, nachdem diese Fassung ihre Liste schon gelesen hatte; die nächste Runde sendet dann.
-      // Bewusst nach den zwei Blöcken oben: stünde der Auftrag früher in jobs, hielte der Block „es gibt nur noch die
-      // Datei“ ihn für einen Auftrag ohne Entwurf und legte die Mail als gewöhnlichen Entwurf ab
+      // Bewusst nach den beiden Blöcken oben („Konto samt Entwurf entfernt“ und „es gibt nur noch die Datei“): stünde
+      // der Auftrag früher in jobs, hielte der Block „es gibt nur noch die Datei“ ihn für einen Auftrag ohne Entwurf
+      // und legte die Mail als gewöhnlichen Entwurf ab
       for (const [id, hdr] of strangers) {
         if (stopped()) {
           break;
@@ -1333,27 +1355,6 @@ const SendLater = {
           }
         } catch (e) {
           log("send later job error", e);
-        }
-      }
-      if (complete && !stopped()) {
-        // Thunderbird endete zwischen Ablage und Entwurf: es gibt nur noch die Datei
-        const open = this.openDrafts();
-        for (const job of [...jobs.values()]) {
-          if (stopped()) {
-            break;
-          }
-          if (!job.messageId && !job.stale && !seen.has(job.id) && !open.has(job.id)) {
-            await this.rescue(job);
-          }
-        }
-        // Entwurf gelöscht: abgesagt. Die Datei noch einige Tage aufheben
-        for (const job of [...jobs.values()]) {
-          if (stopped()) {
-            break;
-          }
-          if (!seen.has(job.id) && !job.copy && job.at + SEND_LATER_KEEP_MS < Date.now()) {
-            await this.dropJob(job);
-          }
         }
       }
       if (moved) {

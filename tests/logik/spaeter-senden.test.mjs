@@ -1129,8 +1129,8 @@ function mitKennung(messageId, at, kennung) {
   hdr.setStringProperty("x-halo-scheduled", `${at} ${kennung}`);
   return hdr;
 }
-function ohneAuftrag(kennung, datei) {
-  const p = pruefling((msgs, inhalt) => msgs.forEach(h => inhalt.splice(inhalt.indexOf(h), 1)), [mitKennung("k@example.invalid", Date.now() - 1000, kennung)], null);
+function ohneAuftrag(kennung, datei, messageId = "k@example.invalid") {
+  const p = pruefling((msgs, inhalt) => msgs.forEach(h => inhalt.splice(inhalt.indexOf(h), 1)), [mitKennung(messageId, Date.now() - 1000, kennung)], null);
   const gefragt = [], gesendet = [];
   p.context.IOUtils.exists = async f => (gefragt.push(f), true);
   p.context.IOUtils.readJSON = async () => datei;
@@ -1147,6 +1147,16 @@ test("Später senden: Kennung ohne Auftrag (Update ohne Neustart): die Auftragsd
   assert.equal(gesendet.length, 1);
   await SendLater.check();
   assert.deepEqual([gesendet.length, gefragt.length], [1, 1]);
+});
+
+test("Später senden: Kennung ohne Auftrag und ohne Message-ID im Entwurf, frischer Stand (check(true)): kein rescue in derselben Runde, die zweite Runde sendet genau einmal", async () => {
+  const { SendLater, gesendet } = ohneAuftrag(KENNUNG, { id: KENNUNG, at: Date.now() - 1000, messageId: "", folder: "" }, "");
+  const gerettet = [];
+  SendLater.rescue = async job => gerettet.push(job.id);
+  await SendLater.check(true);
+  assert.deepEqual([gerettet.length, gesendet.length, SendLater.jobs.has(KENNUNG)], [0, 0, true]);
+  await SendLater.check(true);
+  assert.deepEqual([gerettet.length, gesendet.length], [0, 1]);
 });
 
 test("Später senden: eine Kennung, die kein Dateiname dieser Form ist, wird nie nachgelesen", async () => {

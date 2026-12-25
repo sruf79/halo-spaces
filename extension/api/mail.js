@@ -1923,14 +1923,21 @@ const Remind = {
     this.first = setTimeout(() => this.check(), 6000);
   },
   async check() {
+    // auch während eines laufenden Durchlaufs zählen: eine Lücke über fünf Minuten ist ein Ruhezustand
+    const beat = Date.now();
+    if (beat - (this.beat ?? beat) > 5 * 60 * 1000) {
+      this.slept = true;
+    }
+    this.beat = beat;
     if (this.busy) {
       return;
     }
     this.busy = true;
     try {
       const now = Date.now();
-      // lange Pause seit der letzten Prüfung (Ruhezustand): wie nach einem Start erst wieder zehn Minuten Zeit
-      if (now - (this.checked ?? now) > 5 * 60 * 1000) {
+      // nach einem Ruhezustand: wie nach einem Start erst wieder zehn Minuten Zeit
+      if (this.slept) {
+        this.slept = false;
         this.failing?.clear();
       }
       const list = this.list();
@@ -1996,17 +2003,6 @@ const Remind = {
                 }
               }
             }
-            // schon zurück (verspäteter Abschluss nach dem Zeitlimit): erledigt. Nur nach vergeblicher Wartezeit,
-            // sonst ginge die Erinnerung verloren, wenn dieselbe Message-ID im Herkunftsordner liegt und der Ordner
-            // „Erinnern“ noch nicht geladen ist
-            let home = null;
-            try {
-              home = back?.msgDatabase?.getMsgHdrForMessageID(e.id);
-            } catch {} // gewollt: ohne lesbaren Zielordner weiter wie bisher
-            if (waited && home) {
-              done.add(key(e));
-              continue;
-            }
             // Ordner „Erinnern“, Mail oder Ziel nicht zu finden: wenigstens die Mitteilung, einmal
             if (waited && !e.told) {
               this.notify(e);
@@ -2044,7 +2040,6 @@ const Remind = {
     } catch (err) {
       log("remind check error", err);
     } finally {
-      this.checked = Date.now();
       this.busy = false;
     }
   },

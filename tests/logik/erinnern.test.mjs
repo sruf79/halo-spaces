@@ -229,7 +229,7 @@ test("Erinnern: nach langem Ruhezustand wird nicht beim ersten Fehlversuch aufge
   const alt = Date.now() - 3 * 24 * 3600e3;
   prefs.set(PREF, JSON.stringify(JSON.parse(prefs.get(PREF)).map(e => ({ ...e, tried: alt }))));
   Remind.failing.forEach((t, k) => Remind.failing.set(k, alt));
-  Remind.checked = alt;
+  Remind.beat = alt;
   await Remind.check(); // gleich nach dem Aufwachen, Netz fehlt noch
   assert.equal(JSON.parse(prefs.get(PREF)).length, 1);
   netz = true;
@@ -350,19 +350,28 @@ test("Erinnern: ohne Rückruf des Kopierdiensts endet das Verschieben nach dem Z
   assert.equal(await Remind.move({}, [{}], { URI: "x" }, 20), false);
 });
 
-test("Erinnern: schon im Herkunftsordner gilt erst nach vergeblicher Wartezeit als zurück", async () => {
+test("Erinnern: fehlt die Mail in „Erinnern“ und liegt eine mit gleicher Message-ID im Herkunftsordner, bleibt der Eintrag, genau eine Mitteilung", async () => {
   const { Remind, prefs, context } = lade();
   const remind = ordner("Remind Me"), inbox = ordner("INBOX", [{ messageId: "a@x" }]);
   const ordnerFür = { [remind.URI]: remind, [inbox.URI]: inbox };
   context.MailServices = { folderLookup: { getFolderForURL: uri => ordnerFür[uri] } };
   context.setTimeout = (fn, ms) => setTimeout(fn, Math.min(ms, 10));
   prefs.set(PREF, JSON.stringify([{ id: "a@x", at: Date.now() - 1000, back: inbox.URI, folder: remind.URI, subject: "A" }]));
-  Remind.notify = () => {};
-  await Remind.check(); // erste Prüfung: noch nicht gewartet, Eintrag bleibt
+  const mitteilungen = [];
+  Remind.notify = e => mitteilungen.push(e.id);
+  await Remind.check(); // erste Prüfung: noch nicht gewartet
   assert.equal(JSON.parse(prefs.get(PREF)).length, 1);
+  assert.deepEqual(mitteilungen, []);
   Remind.failing.forEach((t, k) => Remind.failing.set(k, Date.now() - 11 * 60e3));
-  await Remind.check(); // nach zehn Minuten Warten: erledigt
-  assert.deepEqual(JSON.parse(prefs.get(PREF)), []);
+  await Remind.check(); // nach zehn Minuten: Eintrag bleibt, eine Mitteilung
+  const list = JSON.parse(prefs.get(PREF));
+  assert.equal(list.length, 1);
+  assert.equal(list[0].told, true);
+  assert.deepEqual(mitteilungen, ["a@x"]);
+  Remind.failing.forEach((t, k) => Remind.failing.set(k, Date.now() - 12 * 60e3));
+  await Remind.check();
+  assert.equal(JSON.parse(prefs.get(PREF)).length, 1);
+  assert.deepEqual(mitteilungen, ["a@x"]);
 });
 
 test("Erinnern: Herkunftsordner weg: nach zehn Minuten Wartezeit kommt die Mail in den Posteingang des Kontos", async () => {

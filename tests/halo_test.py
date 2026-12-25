@@ -26364,7 +26364,7 @@ def run_checks(m, version, profile, results):
           const radios = [...rg.querySelectorAll("radio")];
           const out = { menulist: !!cd.querySelector("#mcAppearanceGroup menulist"),
             tiles: radios.map(r => { const i = r.querySelector(".radio-icon"), b = i?.getBoundingClientRect();
-              return { v: r.value, label: r.label, w: Math.round(b?.width || 0), h: Math.round(b?.height || 0),
+              return { v: r.value, label: r.label, tip: r.getAttribute("tooltiptext"), w: Math.round(b?.width || 0), h: Math.round(b?.height || 0),
                        img: (pw.getComputedStyle(i).listStyleImage || "").startsWith("url(\"data:image/svg"), top: Math.round(r.getBoundingClientRect().top) }; }),
             selected: rg.selectedItem?.value, theme: Object.keys(THEMES).find(k => THEMES[k] == before) };
           // Beschriftungen der Darstellung ohne Doppelpunkt (Fluent setzt sie spät, darum auf den übersetzten Wert warten)
@@ -26390,6 +26390,8 @@ def run_checks(m, version, profile, results):
         ok = (not res.get("menulist") and [x["v"] for x in ts] == ["light", "dark", "auto"]
               and all(x["w"] == 118 and x["h"] == 76 and x["img"] and x["label"] for x in ts) and len({x["top"] for x in ts}) == 1
               and res.get("selected") == res.get("theme") and cl.get("now") == cl.get("target") and cl.get("sel") == cl.get("target")
+              # der dritte Knopf heißt auf allen Systemen „System“ (nicht „Auto“), sein Hinweis „Same as the system“
+              and ts[2]["label"] == "System" and ts[2]["tip"] == "Same as the system"
               # (ältere Versionen, z. B. die ESR, haben „View style“ noch nicht: fehlende Beschriftung zählt nicht, eine muss da sein)
               and any(x and x != "fehlt" for x in res.get("labels") or []) and not any(x.rstrip().endswith(":") for x in res.get("labels") or []))
         return ok, f"{res}"

@@ -665,7 +665,7 @@ function hookAppearanceChoice(cw, restorers = null) {
   const list = doc.createXULElement("radiogroup");
   list.id = "mcAppearance";
   list.className = "indent appearance-options mc-appearance-tiles";
-  for (const [value, text, tip] of [["light", tr("Light")], ["dark", tr("Dark")], ["auto", tr("Auto"), tr(IS_MAC ? "Automatic (like macOS)" : "Automatic (like the system)")]]) {
+  for (const [value, text, tip] of [["light", tr("Light")], ["dark", tr("Dark")], ["auto", tr("System"), tr("Same as the system")]]) {
     const item = doc.createXULElement("radio");
     item.id = `mcAppearance-${value}`;
     item.setAttribute("value", value);

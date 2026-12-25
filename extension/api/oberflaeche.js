@@ -121,6 +121,22 @@ const Rollbalken = {
   },
 };
 
+// Ausgeblendete Kopien derselben Mail (mailkarten.js isDuplicateAt) unter den ersten rows Zeilen der Ansicht; über
+// 5000 Zeilen nicht gezählt (dann bleibt die rohe Trefferzahl). Gruppenköpfe und Zeile 0 zählen nie als Kopie
+function hiddenCopyCount(view, rows) {
+  if (!view || rows > 5000) {
+    return 0;
+  }
+  let n = 0;
+  const memo = new WeakMap(); // rowMemoFor erwartet eine WeakMap je Ansicht
+  for (let i = 1; i < rows; i++) {
+    if (isDuplicateAt(view, i, memo)) {
+      n++;
+    }
+  }
+  return n;
+}
+
 class EnhancerOberflaeche {
   // Suchfeld wie Apple Mail: Lupe links, Platzhalter nur „Search“/„Suchen“
   // (ohne „…“ und ohne ⌘+K-Hinweis). Liegt im Shadow-DOM, daher hier statt CSS.
@@ -621,7 +637,7 @@ class EnhancerOberflaeche {
     } catch {} // gewollt: Ansicht ohne Zähler, dann nur die Zeilen
     const rows = view?.rowCount || 0;
     if (rows <= n) {
-      return n;
+      return Math.max(n ? 1 : 0, n - this.hiddenCopies(view, rows));
     }
     let mails = rows;
     if (view.viewFlags & Ci.nsMsgViewFlagsType.kGroupBySort) {
@@ -632,7 +648,22 @@ class EnhancerOberflaeche {
         }
       }
     }
-    return Math.max(n, mails);
+    const total = Math.max(n, mails);
+    return Math.max(total ? 1 : 0, total - this.hiddenCopies(view, rows));
+  }
+
+  // hiddenCopyCount je Ansicht und Zeilenzahl nur einmal (während eine Suche Treffer nachliefert, ändert sich die
+  // Zeilenzahl oft); der Merker hält die Ansicht bis zur nächsten Suche bzw. bis die Suche geschlossen ist
+  hiddenCopies(view, rows) {
+    // (Sortierung im Schlüssel: nach dem Umsortieren stehen Kopien anders, die Zeilenzahl bleibt gleich)
+    const key = `${rows}|${view?.sortType}|${view?.sortOrder}|${view?.viewFlags}`;
+    const last = this._copyCount;
+    if (last?.view == view && last.key == key) {
+      return last.n;
+    }
+    const n = hiddenCopyCount(view, rows);
+    this._copyCount = { view, key, n };
+    return n;
   }
 
   updateListHeader(w) {
@@ -690,6 +721,7 @@ class EnhancerOberflaeche {
         count.textContent = tr(n == 1 ? "{n} result" : "{n} results", { n: n.toLocaleString(Services.locale.appLocaleAsBCP47) });
         return;
       }
+      this._copyCount = null; // Suche geschlossen: Ansicht nicht festhalten
       title.textContent = folder ? appleFolderTitle(folder) : ab.document.title || "";
       count.classList.toggle("mc-lh-filtered", this.unreadFilterOn(ab));
       if (this.unreadFilterOn(ab)) {

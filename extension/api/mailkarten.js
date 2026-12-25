@@ -2099,6 +2099,11 @@ class EnhancerMailkarten {
     return isDuplicateAt(row.view, row._index, (this._rowMemo ??= new WeakMap()));
   }
 
+  // dieselbe Abfrage ohne Zeile, nur mit Zeilennummer (Auswahl und Tastatur der Mailliste, dupSelect)
+  isDuplicateIndex(view, index) {
+    return isDuplicateAt(view, index, (this._rowMemo ??= new WeakMap()));
+  }
+
   // Unterhaltung (Variante A2, Maintainer 1.12.2026): an der ersten Karte
   // die Zahl der Mails für den Knopf rechts (data-mc-count, CSS ::after);
   // jede Karte einer gewählten Unterhaltung bekommt data-mc-conv-sel (die

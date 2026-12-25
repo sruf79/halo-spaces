@@ -55,3 +55,22 @@ test("Toolbar: Abschalten nimmt allen Einträgen Klasse und Marke, auch dem ausg
   assert.ok(sp.cls.has("skip-focus"));
   assert.equal(stops(lis).length, 1);
 });
+
+test("Toolbar: gibt Thunderbird den Tab-Platz beim Freiwerden eines Knopfs einem eingeklappten Eintrag, zieht er auf den ersten sichtbaren; abgeschaltet lauscht nichts mehr", () => {
+  const { syncSkipFocus, watchTabStop, unwatchTabStop } = lade();
+  const a = eintrag("a", { squeezed: true }), b = eintrag("b"), c = eintrag("c");
+  const lauscher = new Map();
+  const content = { ...leiste([a, b, c]),
+    addEventListener: (t, f, cap) => { assert.equal(cap, true); lauscher.set(t, f); },
+    removeEventListener: (t, f) => { if (lauscher.get(t) == f) lauscher.delete(t); } };
+  syncSkipFocus(content);
+  watchTabStop(content);
+  watchTabStop(content);
+  assert.deepEqual([...lauscher.keys()].sort(), ["buttondisabled", "buttonenabled"]);
+  // Thunderbirds #handleButtonEnabled: kein Platz ohne skip-focus da → der auslösende (eingeklappte) Eintrag bekommt ihn
+  a.tabIndex = 0;
+  lauscher.get("buttonenabled")();
+  assert.deepEqual(stops([a, b, c]), ["b"]);
+  unwatchTabStop(content);
+  assert.equal(lauscher.size, 0);
+});

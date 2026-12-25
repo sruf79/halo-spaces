@@ -30478,11 +30478,13 @@ Neu
             zurSubj = r.weg[0];
             const unten6 = subj(1);
             const w = Services.wm.getMostRecentWindow("mail:3pane"), txn = w.messenger?.transactionManager ?? MailServices.txns?.transactionManager;
-            r = await aufnahme(async () => { w.messenger ? w.messenger.undo(w.msgWindow) : txn?.undoTransaction();
+            // Spur des Nachrückens (je Meldung: Bewegung oder warum keine) für die Fehlermeldung
+            r = await aufnahme(async () => { a3.__mcNachrueckSpur = []; w.messenger ? w.messenger.undo(w.msgWindow) : txn?.undoTransaction();
               await bis(() => [...Array(a3.gDBView.rowCount).keys()].some(i => subj(i) == zurSubj), "Mail zurückgeholt", 4000); return [zurSubj]; }, 800, "zurueck");
             const zur = r.bilder.map(b => b.zur).filter(Boolean);
             out.zurueck = { spur: spur(spiegel(r), unten6), rest: r.rest, noch: r.noch, opMin: zur.length ? Math.min(...zur.map(x => x.op)) : null,
-              ani: zur.some(x => x.ani > 0) };
+              ani: zur.some(x => x.ani > 0), meldungen: a3.__mcNachrueckSpur };
+            delete a3.__mcNachrueckSpur;
             zurSubj = null;
             // Löschen außerhalb des sichtbaren Teils (wie von einem anderen Gerät, ohne Auswahl): keine Bewegung (Festlegung
             // designer: nur, wenn eine gelöschte Karte im sichtbaren Teil liegt)
@@ -30512,6 +30514,7 @@ Neu
             out.reduziert = { versatz: r.bilder.some(b => b.versatz || b.abbild), rest: r.rest, weg: r.n0 - r.n, noch: r.noch };
           } finally {
             delete a3.__mcNachrueckSpaet;
+            delete a3.__mcNachrueckSpur;
             Services.prefs.clearUserPref("ui.prefersReducedMotion");
             Services.prefs.setIntPref("mail.threadpane.listview", viewBefore);
           }
@@ -30555,7 +30558,7 @@ Neu
         if zs.get("ueber", 99) > 0 or zs.get("zurueck", 99) > 0 or zs.get("letzter") is None or zs["letzter"] > 0.5:
             bad.append(f"zurueck: Bewegung mit Sprung {zs}")
         if zs.get("start", 0) < h * 0.5:
-            bad.append(f"zurueck: Lücke öffnet sich nicht weich {zs}")
+            bad.append(f"zurueck: Lücke öffnet sich nicht weich {zs}; Meldungen {zr.get('meldungen')}")
         if zr.get("opMin") is None or zr["opMin"] > 0.5:
             bad.append(f"zurueck: Karte blendet nicht ein (kleinste Deckkraft {zr.get('opMin')})")
         if zr.get("ani"):

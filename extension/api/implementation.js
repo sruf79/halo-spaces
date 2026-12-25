@@ -9373,6 +9373,13 @@ function hookNachruecken(a3, restorers) {
   };
   const zeilen = () => [...(tree._rows?.values?.() ?? [])].filter(r => r.isConnected);
   const z = { bs: [], vorher: null, raf: 0, schicht: null, abbilder: [], H: 0, anmeldungen: new Map(), kuerzlich: [] };
+  // nur im Testprofil (a3.__mcNachrueckSpur = []): je Meldung, warum sie ohne Bewegung blieb oder dass sie lief
+  const spurAuf = (was, x = null) => {
+    const sp = a3.__mcNachrueckSpur;
+    if (Array.isArray(sp) && sp.length < 40) {
+      sp.push([Math.round(a3.performance.now()), was, x]);
+    }
+  };
   const mid = hdr => {
     try {
       return hdr?.messageId || null;
@@ -9468,14 +9475,17 @@ function hookNachruecken(a3, restorers) {
         z.vorher = null;
       }
       if (z.vorher || motionMs(NACHRUECK_MS) <= 1 || doc.hidden || !a3.gDBView) {
+        spurAuf("vor: aus", { offen: !!z.vorher, hidden: doc.hidden });
         return;
       }
       const rows = zeilen().filter(r => r.__mcPlatz && r.__mcPlatz.index === r._index);
       if (!rows.length) {
+        spurAuf("vor: keine Karte mit Platz");
         return;
       }
       z.H = rows[0].getBoundingClientRect().height || rows[0].offsetHeight;
       if (!z.H) {
+        spurAuf("vor: Höhe 0");
         return;
       }
       const s = sichtbar();
@@ -9488,6 +9498,7 @@ function hookNachruecken(a3, restorers) {
         plaetze: rows.map(r => ({ row: r, alt: r.__mcPlatz.index, hdr: r.__mcPlatz.hdr, key: schluessel(r.__mcPlatz.hdr),
           mid: mid(r.__mcPlatz.hdr), sicht: imBild(r, s) })),
       };
+      spurAuf("vor", { n: a3.gDBView.rowCount, karten: rows.length });
     } catch (e) {
       log("nachrueck vor", e);
       z.vorher = null;
@@ -9515,6 +9526,7 @@ function hookNachruecken(a3, restorers) {
     try {
       const view = a3.gDBView;
       if (view !== v.view) {
+        spurAuf("pruefen: andere Ansicht");
         ende();
         return;
       }
@@ -9531,6 +9543,7 @@ function hookNachruecken(a3, restorers) {
         if (a3.performance.now() - v.bild > 200) {
           z.vorher = null;
         }
+        spurAuf("pruefen: nicht neu gefüllt", { verworfen: !z.vorher, n: view.rowCount });
         return;
       }
       z.vorher = null;
@@ -9554,6 +9567,7 @@ function hookNachruecken(a3, restorers) {
       });
       const unveraendert = eintraege.every(e => e.neu === e.alt);
       if (unveraendert) {
+        spurAuf("pruefen: unverändert", { n: zaehl });
         return; // z. B. invalidate nach dem Wählen der nächsten Mail: laufende Bewegung geht weiter
       }
       // entfernte Mails für Rückgängig merken, auch wenn sie sich nicht bewegen
@@ -9585,6 +9599,8 @@ function hookNachruecken(a3, restorers) {
       // Löschen von anderswo nur dann weich, Rückgängig außerhalb ohne Bewegung und ohne Hinscrollen)
       const imSicht = eintraege.some(e => e.neu === null && e.sicht) || dazuImBild;
       if (!vergleich || !imSicht || a3.performance.now() - v.gemeldet > spaet || doc.hidden || motionMs(NACHRUECK_MS) <= 1) {
+        spurAuf("pruefen: ohne Bewegung", { vergleich: !!vergleich, imSicht, dazu, kuerzlich: z.kuerzlich.length, n: zaehl,
+          plaetze: eintraege.map(e => `${e.alt}>${e.neu === undefined ? "u" : e.neu}`).join(" "), ms: Math.round(a3.performance.now() - v.gemeldet) });
         ende();
         return;
       }
@@ -9604,10 +9620,12 @@ function hookNachruecken(a3, restorers) {
       const d = tree.scrollTop - v.scrollTop;
       const klemm = d < 0 && Math.abs(tree.scrollTop - max) < 1 ? d : 0;
       if (Math.abs(d) > tree.clientHeight) {
+        spurAuf("pruefen: weit gescrollt", { d });
         ende();
         return;
       }
       const b = { t: ts, dauer: NACHRUECK_MS, warte: angemeldet?.warte ?? 0, weg, dazu: vergleich.dazu, klemm, ids: dazuIds };
+      spurAuf("pruefen: Bewegung", { weg, dazu: vergleich.dazu });
       z.bs.push(b);
       z.view = view;
       for (const e of eintraege.filter(e => e.neu === null)) {
@@ -9624,6 +9642,7 @@ function hookNachruecken(a3, restorers) {
       zeichnen(ts);
     } catch (e) {
       log("nachrueck pruefen", e);
+      spurAuf("pruefen: Fehler", String(e));
       ende();
     }
   };

@@ -2465,6 +2465,11 @@ const AlarmAlerts = {
           }
           return orig.call(this, item);
         };
+        // (U13bA) auch Wecker, die Thunderbird schon vor halo.spaces gestellt hat: weder Ton noch Fenster
+        const fired = svc.__mcAlarmFired = svc.alarmFired;
+        svc.alarmFired = function (item, alarm) {
+          return isTaskArchived(item?.parentItem || item) ? undefined : fired.call(this, item, alarm);
+        };
       }
     } catch (e) {
       log("alarm alerts start error", String(e).slice(0, 160));
@@ -2484,6 +2489,8 @@ const AlarmAlerts = {
       if (svc?.__mcAddAlarms) {
         svc.addAlarmsForItem = svc.__mcAddAlarms;
         delete svc.__mcAddAlarms;
+        svc.alarmFired = svc.__mcAlarmFired;
+        delete svc.__mcAlarmFired;
       }
     } catch {
       // gewollt: der Dienst ist beim Beenden schon fort

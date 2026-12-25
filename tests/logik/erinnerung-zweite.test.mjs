@@ -178,3 +178,33 @@ test("Erinnerungen: archivierte Aufgaben melden nichts (U13bA), nicht archiviert
     }
   }
 });
+
+// (U13bA) Wecker, die Thunderbird beim Start vor halo.spaces gestellt hat, laufen über alarmFired am Dienst: für archivierte
+// Aufgaben weder Ton noch Fenster; nach dem Ausschalten wieder Thunderbirds eigene Fassung
+test("Erinnerungen: schon gestellte Wecker archivierter Aufgaben feuern nicht, nach dem Ausschalten wie Thunderbird (U13bA)", () => {
+  const { AlarmAlerts, context } = lade();
+  const gefeuert = [];
+  const svc = {
+    addAlarmsForItem() {},
+    alarmFired(item) {
+      gefeuert.push(item.title);
+    },
+  };
+  const echtesFired = svc.alarmFired;
+  const alterCc = context.Cc;
+  context.Cc = { "@mozilla.org/calendar/alarm-service;1": { getService: () => ({ wrappedJSObject: svc, addObserver() {}, removeObserver() {} }) } };
+  const aufgabe = (title, archiviert) => ({ title, isTodo: () => true, getProperty: k => (archiviert && k == "X-HALO-ARCHIVED" ? "1" : "") });
+  try {
+    AlarmAlerts.start();
+    svc.alarmFired(aufgabe("archiviert", true), {});
+    svc.alarmFired(aufgabe("offen", false), {});
+    svc.alarmFired({ title: "Vorkommen", parentItem: aufgabe("Serie archiviert", true) }, {});
+    assert.deepEqual(gefeuert, ["offen"]);
+    AlarmAlerts.stop();
+    assert.equal(svc.alarmFired, echtesFired, "Ausschalten stellt Thunderbirds alarmFired wieder her");
+    assert.equal("__mcAlarmFired" in svc, false);
+  } finally {
+    AlarmAlerts.stop();
+    context.Cc = alterCc;
+  }
+});

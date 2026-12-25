@@ -299,7 +299,9 @@ Apple-Vorlagen, Notweg, Archivsuche: `docs/board.md`.
   5. Freies Kontingent = Soll am Fensterende − Verbrauch jetzt, vor jeder Runde neu gemessen, ohne Abzug für Sitzungen von Hand:
      tagsüber Fensterende 20:30; nachts der größere Wert aus Nachtanteil (`docs/alltagsmodus.md`) und Soll um 07:30 − Verbrauch
      (das Skript nennt den Wert). Nach Rot, Vorzug und kritischen Fehlern sieht die Schleife vor jeder Runde alle Gruppen mit
-     allen baubaren Einträgen an. Gruppen mit einem angefangenen Eintrag („In Progress“) gehen vor, danach Gruppen mit
+     allen baubaren Einträgen an. Baubar ist ein Eintrag nicht, solange ihn eine Sitzung von Hand belegt hat oder sein Text
+     einen Commit nennt, der nur auf einem Nebenzweig liegt (Maintainer 25.12.2026, `tests/gruppe-waehlen.zsh`, Liste
+     `~/halo-nacht/nicht-waehlbar.tsv`). Gruppen mit einem angefangenen Eintrag („In Progress“) gehen vor, danach Gruppen mit
      mindestens drei Einträgen. Dann gewinnt die Gruppe mit dem höchsten Gesamtaufwand (Summe der Aufwandszahlen), bei
      Gleichstand die mit mehr Einträgen, dann die im Alphabet erste. In der Gruppe kommen zuerst die angefangenen Einträge,
      dann der höchste Aufwand zuerst (Gleichstand: nach Titel); genommen werden so viele, wie die Runde fasst (Tag 4, Nacht 6)

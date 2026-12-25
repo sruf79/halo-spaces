@@ -2436,6 +2436,27 @@ class EnhancerMailliste {
       }
     });
 
+    // Tageswechsel (Mitternacht, Aufwachen nach Mitternacht): „Heute“/„Gestern“ der sichtbaren Karten neu schreiben.
+    // Thunderbird zeichnet die Liste dann nur bei gruppierter Sortierung neu (refreshGroupedBySortView)
+    let metronome = null;
+    const dayTurn = () => {
+      try {
+        win.threadTree?.invalidate();
+      } catch (e) {
+        log("day change redraw error", e);
+      }
+    };
+    try {
+      metronome = ChromeUtils.importESModule("resource:///modules/CalMetronome.sys.mjs").CalMetronome;
+      metronome.on("day", dayTurn);
+    } catch {} // gewollt: Thunderbird ohne dieses Modul, dann wie bisher
+    const dayOff = () => metronome?.off("day", dayTurn);
+    win.addEventListener("unload", dayOff, { once: true });
+    this.addWinRestorer(win, () => {
+      dayOff();
+      win.removeEventListener("unload", dayOff);
+    });
+
     // Die Tabellenansicht ist gestrichen (Maintainer 25.11.2026): Thunderbirds
     // Tabellenzeile bleibt unverändert (eine frühere Version hatte sie getönt)
     if (TableRow && reg.rowFill) {

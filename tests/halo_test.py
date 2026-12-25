@@ -23439,6 +23439,43 @@ def run_checks(m, version, profile, results):
         return ok, f"{res}"
     check("Toolbar: Add-on-Hinweis (Puzzle) als runder Knopf links neben dem Today-Knopf, nicht am Fensterrand (GitHub #43)", toolbar_addon_hint, results)
 
+    def toolbar_addon_hint_glides():
+        # Bewegung je Bild: beim Ein- und Ausblenden der Today-Pane gleitet der Add-on-Hinweis wie die übrigen Knöpfe
+        # mit (stand früher im ersten Bild am Ziel); kein Schritt größer als der größte Schritt der Pane, mindestens zwei
+        # Bilder mit Bewegung, am Ende an seinem Platz
+        res = m.js(r"""
+          await toMail(); w.resizeTo(1400, 850); await ruhig(600);
+          const box = d.getElementById("notification-popup-box"), img = d.getElementById("addons-notification-icon");
+          const panel = d.getElementById("today-pane-panel"), btn = d.getElementById("mcTodayToggle");
+          if (!box || !img || !panel || !btn) return { box: false };
+          const L = () => Math.round(box.getBoundingClientRect().left * 10) / 10, P = () => Math.round(panel.getBoundingClientRect().width * 10) / 10;
+          const out = { visibility: d.visibilityState };
+          try {
+            box.hidden = false; img.setAttribute("showing", "true"); await ruhig(400);
+            for (const phase of ["eins", "zwei"]) {
+              const tp = !!w.TodayPane?.isVisible, bl = [L()], pw = [P()];
+              btn.click();
+              const t0 = performance.now();
+              while (performance.now() - t0 < 600) { await new Promise(r => w.requestAnimationFrame(r)); bl.push(L()); pw.push(P()); }
+              await bis(() => !!w.TodayPane?.isVisible != tp, "Today-Pane umgeschaltet", 3000); await ruhig(400);
+              const step = a => a.slice(1).map((v, i) => Math.abs(v - a[i]));
+              const bs = step(bl), ps = step(pw);
+              out[phase] = { tp: !tp, weg: Math.round(Math.abs(bl.at(-1) - bl[0])), boxMax: Math.max(...bs), paneMax: Math.max(...ps),
+                             bewegt: bs.filter(s => s > 0.5).length, ersterSchritt: bs[0], ende: Math.abs(L() - bl.at(-1)) };
+            }
+          } finally { box.hidden = true; img.removeAttribute("showing"); }
+          return out;""")
+        if res.get("box") is False:
+            return False, "kein Add-on-Hinweis oder keine Today-Pane im Dokument"
+        if res.get("visibility") == "hidden":
+            return True, "Testfenster verdeckt – übersprungen"
+        def gleitet(v):
+            return (isinstance(v, dict) and v["weg"] >= 20 and v["bewegt"] >= 2 and v["boxMax"] <= v["paneMax"] + 2
+                    and v["ersterSchritt"] < v["weg"] - 2 and v["ende"] <= 1)
+        ok = gleitet(res.get("eins")) and gleitet(res.get("zwei")) and res["eins"]["tp"] != res["zwei"]["tp"]
+        return ok, f"{res}"
+    check("Toolbar: Add-on-Hinweis gleitet beim Ein- und Ausblenden der Today-Pane Bild für Bild mit (kein Sprung im ersten Bild)", toolbar_addon_hint_glides, results)
+
     def toolbar_hint_box_empty():
         # Thunderbird blendet die Hinweis-Box auch ohne sichtbares Symbol ein (unter Windows beobachtet): dann kein leerer
         # grauer Kreis am Ende des Suchfelds (Mail, Today-Pane offen und zu) bzw. rechts daneben (Kalender)

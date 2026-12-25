@@ -602,6 +602,15 @@ class EnhancerKalender {
             f.timezone.value = addZone(picked).tzid;
           }
         }
+        // (H7) eigene Wiederholung mit Enddatum: ihr Ende ist ein fester Zeitpunkt am alten Beginn; nach dem
+        // Wechsel der Zone fiele der letzte Termin weg – darum zurück auf „None“ (die Zeile zeigt es)
+        if (f.timezone.value != lastChoice.get(f.timezone) && f.repeat.value == "CUSTOM"
+          && panel.__mcRecurrence?.getRecurrenceItems().some(r => r.untilDate)) {
+          f.repeat.value = "";
+          panel.__mcRecurrence = null;
+          customOption(f.repeat).textContent = tr("Custom…");
+          lastChoice.set(f.repeat, "");
+        }
         lastChoice.set(f.timezone, f.timezone.value);
         updateSummary();
       });

@@ -38157,10 +38157,11 @@ Neu
             }
             out.prioChecked = checkedIn(prioPopup);
             const halfCard = [...list.children].find(k => /Halo Halbe Aufgabe/.test(k.textContent));
-            // Zustand statt Strich und Zahl: 50 % heißt „In Progress“, grauer halber Ring 11 px, kein Prozent
+            // Zustand statt Strich und Zahl: 50 %% heißt „In Progress“, grauer halber Ring 11 px, kein Prozent
+            // (Prozentzeichen in diesem Skript doppelt: das Skript wird mit Python-Formatierung gefüllt, ein einfaches Zeichen vor „ h“ las Python als Formatangabe)
             const st = halfCard?.querySelector(".mc-tc-state"), stB = st && w.getComputedStyle(st, "::before");
             out.ring = st ? { on: true, text: st.textContent, stage: halfCard.dataset.stage, old: !!halfCard.querySelector(".mc-tc-bar, .mc-tc-pct, .mc-tc-fill"),
-              pctText: /%/.test(halfCard.textContent), color: csOf(st).color, want: colorOf(d, "var(--mt-text-secondary)"),
+              pctText: /%%/.test(halfCard.textContent), color: csOf(st).color, want: colorOf(d, "var(--mt-text-secondary)"),
               ringBg: stB.backgroundImage.slice(0, 15), ringBorder: stB.borderTopColor, w: Math.round(parseFloat(stB.width)) } : null;
             // Menü „Status“: Zustände mit grauem Ring statt der Prozentstufen
             // das Menü am Erledigt-Knopf der Details (ein Untermenü ließe sich nicht allein öffnen)

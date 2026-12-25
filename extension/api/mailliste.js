@@ -2791,15 +2791,20 @@ class EnhancerMailliste {
     try {
       const hatPosteingang = MailServices.accounts.allFolders.some(f => f.flags & Ci.nsMsgFolderFlags.Inbox);
       if (!hatPosteingang) {
-        // erneut prüfen, bis ein Konto mit Posteingang besteht (neues Konto, Posteingang angelegt); der Abstand wächst
+        // erneut prüfen, bis ein Konto mit Posteingang besteht (neues Konto, Posteingang angelegt); der Abstand wächst,
+        // ein neu angelegter Ordner löst die Prüfung aber sofort aus (sonst stünde ein eben angelegter Posteingang bis zu
+        // 60 s ohne Sammelordner da)
         if (!win.closed) {
-          win.setTimeout(() => this.enableUnifiedOnce(win, tries + 1, waits + 1), unifiedWait(waits));
+          this.watchNewInbox(win);
+          win.clearTimeout(win.__mcUnifiedTimer);
+          win.__mcUnifiedTimer = win.setTimeout(() => this.enableUnifiedOnce(win, tries + 1, waits + 1), unifiedWait(waits));
         }
         return;
       }
     } catch (e) {
       log("unified folders inbox check error", e);
     }
+    this.unwatchNewInbox(win);
     try {
       const modes = pane.activeModes;
       if (!modes.includes("smart")) {
@@ -2808,6 +2813,38 @@ class EnhancerMailliste {
       Services.prefs.setBoolPref(PREF, true);
     } catch (e) {
       log("unified folders error", e);
+    }
+  }
+
+  // Neuer Ordner (z. B. Posteingang eines neuen Kontos): Prüfung von enableUnifiedOnce gleich neu beginnen, Abstand
+  // wieder ab 2 s; ein einziger Listener und ein einziger Zeitgeber je Fenster
+  watchNewInbox(win) {
+    if (win.__mcUnifiedListener) {
+      return;
+    }
+    const listener = {
+      folderAdded: () => {
+        if (win.closed) {
+          return;
+        }
+        win.clearTimeout(win.__mcUnifiedTimer);
+        // kurz warten: das Merkmal „Posteingang“ steht erst nach dem Anlegen fest
+        win.__mcUnifiedTimer = win.setTimeout(() => this.enableUnifiedOnce(win), 300);
+      },
+    };
+    win.__mcUnifiedListener = listener;
+    MailServices.mfn.addListener(listener, MailServices.mfn.folderAdded);
+    win.addEventListener("unload", () => this.unwatchNewInbox(win), { once: true });
+    this.addWinRestorer(win, () => {
+      this.unwatchNewInbox(win);
+      win.clearTimeout(win.__mcUnifiedTimer);
+    });
+  }
+
+  unwatchNewInbox(win) {
+    if (win.__mcUnifiedListener) {
+      MailServices.mfn.removeListener(win.__mcUnifiedListener);
+      delete win.__mcUnifiedListener;
     }
   }
 

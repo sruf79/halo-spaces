@@ -659,7 +659,7 @@ const DE = {
   "High": "Hoch",
   "Medium": "Mittel",
   "Low": "Niedrig",
-  "Custom": "Eigene",
+  "Custom": "Benutzerdefiniert",
   "At time": "Zum Zeitpunkt",
   "Every day": "Täglich",
   "Every week": "Wöchentlich",

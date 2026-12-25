@@ -98,3 +98,9 @@ test("Texte: Knopftexte des Info-Fensters sind in allen fünf Sprachen höchsten
     }
   }
 });
+
+test("Texte: „Custom“ (Wiederholung, Erinnerung) heißt deutsch „Benutzerdefiniert“, nicht „Eigene“ (Board …U7A88)", () => {
+  assert.equal(lade({ locale: "de-DE" }).tr("Custom"), "Benutzerdefiniert");
+  assert.equal(lade({ locale: "de-DE" }).tr("Custom…"), "Benutzerdefiniert…");
+  assert.equal(lade({ locale: "en-US" }).tr("Custom"), "Custom");
+});

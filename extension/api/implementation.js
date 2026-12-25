@@ -3348,6 +3348,202 @@ function hookMessageScrollEdge(doc) {
   pane.addEventListener("load", mark, true);
 }
 
+// Wechsel hell/dunkel einer Mail ohne Neuladen (Schalter im Mailkopf, Einstellung
+// mail.dark-reader.enabled, „Show with Light Background“). Thunderbirds
+// Umfärbung (adaptMessageForDarkMode) löscht Farben aus der Mail unwiderruflich
+// und lädt darum beim Zurückschalten neu: erst färbt messageBody.css die noch
+// stehende Mail um, dann ist die Fläche leer, dann kommt die neu geladene Mail
+// (Flackern). Hier merkt sich halo beim Umfärben, was gelöscht wurde, und gibt
+// es beim Zurückschalten wieder zurück.
+// k = { attrs: Map(Element → Map(Attribut → alter Wert)), rules: Map(Regel-style → alter cssText) }
+const DarkSwitch = {
+  // Eigenschaften im style eines Elements, die die Umfärbung entfernt
+  COLOR: /^(color|background|mix-blend-mode)/,
+  fresh() {
+    return { attrs: new Map(), rules: new Map() };
+  },
+  // vor dem Umfärben: Text jeder Regel der <style>-Blöcke (dort schreibt halo nie)
+  keepRules(k, doc) {
+    for (const s of doc.querySelectorAll("style")) {
+      const list = s.sheet?.cssRules;
+      for (let i = 0; i < (list?.length || 0); i++) {
+        const style = list[i].style;
+        if (style && !k.rules.has(style)) {
+          k.rules.set(style, style.cssText);
+        }
+      }
+    }
+  },
+  // nach dem Umfärben: geänderte Attribute aus den Meldungen eines MutationObserver;
+  // je Element und Attribut gilt der erste alte Wert, auch über mehrere Aufrufe
+  // (die Umfärbung läuft beim Wechsel zweimal, die zweite fände sonst schon
+  // umgefärbte Werte vor)
+  keepRecords(k, records) {
+    for (const m of records) {
+      if (m.type && m.type != "attributes") {
+        continue;
+      }
+      const a = k.attrs.get(m.target) || new Map();
+      if (!a.has(m.attributeName)) {
+        a.set(m.attributeName, m.oldValue);
+      }
+      k.attrs.set(m.target, a);
+    }
+  },
+  // zurückgeben: Regeln ganz; Attribute wie vorher; im style nur die Farben,
+  // alles andere bleibt, wie es jetzt ist (halo setzt dort zoom für breite Mails
+  // und display am eingeklappten Zitat). Nicht mehr eingehängte Elemente
+  // überspringen
+  restore(k, doc) {
+    for (const [style, text] of k.rules) {
+      try {
+        style.cssText = text;
+      } catch {} // gewollt: Stilblatt schon entfernt
+    }
+    let tmp = null;
+    for (const [el, attrs] of k.attrs) {
+      if (!el.isConnected) {
+        continue;
+      }
+      for (const [name, old] of attrs) {
+        if (name != "style") {
+          if (old == null) {
+            el.removeAttribute(name);
+          } else {
+            el.setAttribute(name, old);
+          }
+          continue;
+        }
+        if (!old) {
+          continue;
+        }
+        tmp ??= doc.createElement("span");
+        tmp.setAttribute("style", old);
+        const s = tmp.style;
+        for (let i = 0; i < s.length; i++) {
+          const prop = s.item(i);
+          if (DarkSwitch.COLOR.test(prop)) {
+            el.style.setProperty(prop, s.getPropertyValue(prop), s.getPropertyPriority(prop));
+          }
+        }
+      }
+    }
+  },
+};
+
+// mw = Fenster einer Mailansicht (about:message: Vorschau, Tab, eigenes Fenster,
+// Karte einer Unterhaltung); jede hat ihre eigene Umfärbung (DarkReader je
+// Fenster), darum je Fenster einhängen. Ältere Thunderbird-Fassungen ohne diese
+// Namen bleiben wie bisher (Neuladen)
+function hookDarkSwitch(mw, restorers) {
+  if (!mw || mw.__mcDarkSwitch || typeof mw.adaptMessageForDarkMode != "function" ||
+      typeof mw.preferenceObserver?.observe != "function" || typeof mw.getMessagePaneBrowser != "function") {
+    return;
+  }
+  const PREF = "mail.dark-reader.enabled";
+  const origAdapt = mw.adaptMessageForDarkMode, observer = mw.preferenceObserver, origObserve = observer.observe;
+  const kept = new WeakMap();
+  const doc = mw.document;
+  const darkQuery = mw.matchMedia("(prefers-color-scheme: dark)");
+  // „Show with Light Background“ gilt für die angezeigte Mail
+  const light = () => !!mw.__mcLight && mw.__mcLight == mw.gMessageURI;
+  const enabled = () => Services.prefs.getBoolPref(PREF, true);
+  // weiße Fläche unter dem Mailkopf (userChrome.css, data-mc-light)
+  const syncLight = () => {
+    doc.getElementById("messagepanebox")?.toggleAttribute("data-mc-light", darkQuery.matches && (!enabled() || light()));
+  };
+  const adapt = browser => {
+    const mdoc = browser?.contentDocument;
+    if (!mdoc?.documentElement || light()) {
+      return;
+    }
+    const k = kept.get(mdoc) || DarkSwitch.fresh();
+    DarkSwitch.keepRules(k, mdoc);
+    const mo = new mw.MutationObserver(() => {});
+    mo.observe(mdoc, { subtree: true, attributes: true, attributeOldValue: true });
+    try {
+      origAdapt(browser);
+    } finally {
+      DarkSwitch.keepRecords(k, mo.takeRecords());
+      mo.disconnect();
+      kept.set(mdoc, k);
+    }
+  };
+  const restore = mdoc => {
+    const k = mdoc && kept.get(mdoc);
+    if (k) {
+      kept.delete(mdoc);
+      DarkSwitch.restore(k, mdoc);
+    }
+  };
+  // lädt Thunderbird beim Wechsel neu? Nur dann, wenn halo nichts gemerkt hat
+  // (Erweiterung bei offener Mail installiert oder aktualisiert)
+  const needsReload = on => darkQuery.matches && !!mw.gMessageURI && !light() && !on &&
+    !kept.has(mw.getMessagePaneBrowser()?.contentDocument);
+  Object.defineProperty(mw, "adaptMessageForDarkMode", { configurable: true, writable: true, value: adapt });
+  observer.observe = function (subject, topic, data) {
+    if (data != PREF) {
+      return origObserve.call(this, subject, topic, data);
+    }
+    const on = enabled();
+    const toggle = doc.getElementById("disableDarkReader");
+    if (toggle) {
+      toggle.checked = !on;
+    }
+    if (needsReload(on)) {
+      syncLight();
+      return origObserve.call(this, subject, topic, data);
+    }
+    // helles Fenster, keine Mail, helle Einzelmail: nichts neu laden
+    if (darkQuery.matches && mw.gMessageURI && !light()) {
+      const browser = mw.getMessagePaneBrowser();
+      if (on) {
+        // sofort und noch einmal vor dem nächsten Bild: die Umfärbung liest die
+        // Einstellung über einen Zwischenspeicher, der erst mit seinem eigenen
+        // Beobachter verfällt (Reihenfolge der Beobachter liegt im Programmkern)
+        adapt(browser);
+        mw.requestAnimationFrame(() => adapt(browser));
+      } else {
+        restore(browser?.contentDocument);
+      }
+    }
+    syncLight();
+    return undefined;
+  };
+  // Klick auf den Schalter: Thunderbird merkt sich dabei die Scrollstelle und
+  // springt beim nächsten Laden dorthin; ohne Neuladen begänne sonst die nächste
+  // geöffnete Mail mitten im Text. Darum den Klick selbst ausführen (ohne die
+  // Scrollstelle), wenn nicht neu geladen wird; sonst Thunderbirds Weg. Der Klick
+  // auf die Beschriftung löst einen zweiten auf dem Häkchen aus, nur der zählt
+  const box = doc.getElementById("darkReaderToggle");
+  const onClick = event => {
+    const toggle = event.target;
+    if (toggle?.id != "disableDarkReader" || needsReload(!toggle.checked)) {
+      return;
+    }
+    event.stopPropagation();
+    Services.prefs.setBoolPref(PREF, !toggle.checked);
+    doc.l10n?.setAttributes(toggle, toggle.checked ? "dark-message-mode-toggle-disabled" : "dark-message-mode-toggle-enabled");
+    mw.getMessagePaneBrowser()?.focus();
+  };
+  box?.addEventListener("click", onClick, true);
+  mw.addEventListener("MsgLoaded", syncLight);
+  darkQuery.addEventListener("change", syncLight);
+  mw.__mcDarkSwitch = { adapt, restore, kept, syncLight };
+  syncLight();
+  restorers.push(() => {
+    try {
+      Object.defineProperty(mw, "adaptMessageForDarkMode", { configurable: true, writable: true, value: origAdapt });
+      observer.observe = origObserve;
+      box?.removeEventListener("click", onClick, true);
+      mw.removeEventListener("MsgLoaded", syncLight);
+      darkQuery.removeEventListener("change", syncLight);
+      doc.getElementById("messagepanebox")?.removeAttribute("data-mc-light");
+      delete mw.__mcDarkSwitch;
+    } catch {} // gewollt: Fenster schon geschlossen, Rückbau nicht mehr nötig
+  });
+}
+
 // Empfänger-Vorschläge (Verfassen, Einladungen, Listen-Dialoge): jede Zeile
 // „Name — Adresse“ statt „Name <adresse>“, die Adresse grau (Stilblatt,
 // --mt-ac-secondary); ohne Namen nur die Adresse; Verteilerlisten nur mit
@@ -12050,6 +12246,11 @@ class CardEnhancer {
                 this.hookAddressSearch(doc);
                 hookFindbarDone(doc);
                 hookMessageScrollEdge(doc);
+                try {
+                  hookDarkSwitch(win, { push: fn => this.addWinRestorer(win, fn) });
+                } catch (e) {
+                  log("dark switch error", e);
+                }
                 this.hookMessageSearchPause(doc);
               }
               // Nachricht im eigenen Fenster: Knöpfe im Mailkopf zeigen
@@ -16197,7 +16398,8 @@ class CardEnhancer {
     // Nur in der Kartenansicht wirksam, in der Tabelle daher ausgegraut
     // Darstellung → „Show with Light Background“ wie Apple Mail: die gerade
     // angezeigte Nachricht im Dunkelmodus ohne Umfärbung hell zeigen; gilt nur
-    // für sie (die nächste Nachricht ist wieder dunkel)
+    // für sie (die nächste Nachricht ist wieder dunkel). Umfärben und
+    // Zurückgeben ohne Neuladen übernimmt hookDarkSwitch (liest mw.__mcLight)
     const hookLightMessage = () => {
       const d = w.document;
       const anchorItem = d.getElementById("viewBodyMenu");
@@ -16211,7 +16413,7 @@ class CardEnhancer {
           return;
         }
         mw.__mcLightPatched = true;
-        const origDisplay = mw.displayMessage, origAdapt = mw.adaptMessageForDarkMode;
+        const origDisplay = mw.displayMessage;
         const pane = () => mw.getMessagePaneBrowser?.();
         // andere Nachricht: wieder wie eingestellt (dunkel)
         mw.displayMessage = function (uri, ...rest) {
@@ -16220,12 +16422,11 @@ class CardEnhancer {
             try {
               pane().browsingContext.prefersColorSchemeOverride = "none";
             } catch {} // gewollt: Nachrichtenbereich schon weg
+            mw.__mcDarkSwitch?.syncLight();
           }
           return origDisplay.call(this, uri, ...rest);
         };
-        Object.defineProperty(mw, "adaptMessageForDarkMode", { configurable: true, writable: true,
-          value: browser => (mw.__mcLight && mw.__mcLight == mw.gMessageURI ? undefined : origAdapt(browser)) });
-        patched.add([mw, origDisplay, origAdapt]);
+        patched.add([mw, origDisplay]);
       };
       const current = () => tabmail?.currentAboutMessage || d.getElementById("messageBrowser")?.contentWindow || null;
       const item = d.createXULElement("menuitem");
@@ -16245,7 +16446,17 @@ class CardEnhancer {
         } catch (e) {
           log("light message error", e);
         }
-        mw.ReloadMessage?.();
+        // ohne Neuladen: auf hell das Gemerkte zurückgeben, auf dunkel neu umfärben;
+        // ohne Gemerktes (oder ältere Thunderbird-Fassung) wie bisher neu laden
+        const ds = mw.__mcDarkSwitch, browser = mw.getMessagePaneBrowser?.();
+        if (ds && light && ds.kept.has(browser?.contentDocument)) {
+          ds.restore(browser.contentDocument);
+        } else if (ds && !light && browser?.contentDocument) {
+          ds.adapt(browser);
+        } else {
+          mw.ReloadMessage?.();
+        }
+        ds?.syncLight();
       });
       anchorItem.after(item);
       const viewPopup = d.getElementById("menu_View_Popup");
@@ -16263,14 +16474,14 @@ class CardEnhancer {
       this.restorers.push(() => {
         viewPopup?.removeEventListener("popupshowing", onView);
         item.remove();
-        for (const [mw, origDisplay, origAdapt] of patched) {
+        for (const [mw, origDisplay] of patched) {
           try {
             if (mw.__mcLight) {
               mw.getMessagePaneBrowser().browsingContext.prefersColorSchemeOverride = "none";
             }
             mw.displayMessage = origDisplay;
-            Object.defineProperty(mw, "adaptMessageForDarkMode", { configurable: true, writable: true, value: origAdapt });
             delete mw.__mcLight;
+            mw.__mcDarkSwitch?.syncLight();
             delete mw.__mcLightPatched;
           } catch {} // gewollt: Fenster schon geschlossen, Rückbau nicht mehr nötig
         }

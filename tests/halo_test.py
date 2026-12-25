@@ -27862,20 +27862,33 @@ def run_checks(m, version, profile, results):
             const vp = d.getElementById("menu_View_Popup"), li = d.getElementById("mcLightMessage");
             vp?.dispatchEvent(new w.Event("popupshowing"));
             out.lightItem = li ? [li.hidden, li.disabled, li.hasAttribute("checked")] : null;
+            // ohne Neuladen: dasselbe Dokument, die Farben der Mail kommen zurück
             const md = a3.messageBrowser.contentDocument, before = md.getElementById("messagepane")?.contentDocument;
             li?.doCommand();
-            const t2 = await until(() => { const doc = md.getElementById("messagepane")?.contentDocument; return doc != before && doc?.getElementById("t"); }, 5000); await ruhig(800);
             const lum = c => { const v = (c.match(/[\d.]+/g) || []).map(Number); return 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2]; };
+            const hellBody = () => { const doc = md.getElementById("messagepane")?.contentDocument; return doc?.body ? lum(doc.defaultView.getComputedStyle(doc.body).backgroundColor) : 0; };
+            await bis(() => hellBody() > 200, "Mail hell", 3000).catch(() => {}); await ruhig(300);
+            const t2 = md.getElementById("messagepane")?.contentDocument?.getElementById("t");
+            out.lightSame = !!before && md.getElementById("messagepane")?.contentDocument == before;
             out.light = t2 ? Math.round(lum(t2.ownerDocument.defaultView.getComputedStyle(t2.ownerDocument.body).backgroundColor)) : null;
             vp?.dispatchEvent(new w.Event("popupshowing")); out.lightChecked = li?.hasAttribute("checked");
             out.again = await show(); // andere Auswahl und zurück: wieder dunkel
           }
           await api.setSetting("darkMessages", false); out.off = await show();
-          // Schalter im Mailkopf auf hell: weiße Fläche behält Lage, innen 16 px Rahmen; Schalter aus: kein Rahmen
+          // Umfärbung aus (Schalter im Mailkopf auf hell): weiße Fläche unter dem Mailkopf, der Rand links und rechts
+          // wird zur weißen Kante gleicher Breite, oben und unten nichts; Wechsel hin und zurück ohne Neuladen
+          // (dasselbe Dokument), dunkel ohne Kante, hell wieder mit den Farben der Mail
           if (out.dark) {
-            const md = a3.messageBrowser.contentDocument, cb = md.getElementById("disableDarkReader"), pn = md.getElementById("messagepane");
-            const rahmen = () => { const c = md.defaultView.getComputedStyle(pn); return [c.borderTopWidth, c.borderLeftWidth, c.borderBottomWidth, c.borderRightWidth, c.borderLeftColor].join(" "); };
-            const r0 = rahmen(); cb.checked = true; await ruhig(300); out.rahmenAn = rahmen(); cb.checked = false; await ruhig(300); out.rahmenAus = rahmen(); out.rahmenVor = r0;
+            const md = a3.messageBrowser.contentDocument, pn = md.getElementById("messagepane");
+            const rahmen = () => { const c = md.defaultView.getComputedStyle(pn); return [c.borderTopWidth, c.borderLeftWidth, c.borderBottomWidth, c.borderRightWidth, c.borderLeftColor, c.marginLeft, c.marginRight].join(" "); };
+            const lum = c => { const v = (c.match(/[\d.]+/g) || []).map(Number); return 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2]; };
+            const grund = () => { const doc = pn.contentDocument, cs = doc.defaultView.getComputedStyle(doc.body);
+              return Math.round(cs.backgroundColor != "rgba(0, 0, 0, 0)" ? lum(cs.backgroundColor) : lum(doc.defaultView.getComputedStyle(doc.documentElement).backgroundColor)); };
+            out.rahmenAn = rahmen(); const d0 = pn.contentDocument;
+            await api.setSetting("darkMessages", true); await bis(() => grund() < 80, "Mail dunkel ohne Neuladen", 3000).catch(() => {}); await ruhig(300);
+            out.wechselDunkel = [pn.contentDocument == d0, grund()]; out.rahmenAus = rahmen();
+            await api.setSetting("darkMessages", false); await bis(() => grund() > 200, "Mail hell ohne Neuladen", 3000).catch(() => {}); await ruhig(300);
+            out.wechselHell = [pn.contentDocument == d0, grund()]; out.rahmenWieder = rahmen();
           }
           await api.setSetting("darkMessages", true); out.stored = Services.prefs.prefHasUserValue("mail.dark-reader.enabled");
           return out;""" % ADDON_ID)
@@ -27883,9 +27896,13 @@ def run_checks(m, version, profile, results):
             return True, f"Thunderbird ohne eigene Umfärbung – Option entfällt {res}"
         ok = (res["option"] is True and res["off"] > 200 and not res["stored"] and (res["on"] < 80 if res["dark"] else res["on"] > 200)
               and (not res["dark"] or (res.get("lightItem") == [False, False, False] and (res.get("light") or 0) > 200
-                                       and res.get("lightChecked") and res.get("again", 999) < 80
-                                       and res.get("rahmenAn") == "16px 16px 16px 16px rgb(255, 255, 255)"
-                                       and res.get("rahmenAus", "").startswith("0px 0px 0px 0px"))))
+                                       and res.get("lightSame") and res.get("lightChecked") and res.get("again", 999) < 80
+                                       and res.get("rahmenAn") == "0px 16px 0px 16px rgb(255, 255, 255) 0px 0px"
+                                       and res.get("rahmenAus", "").startswith("0px 0px 0px 0px")
+                                       and res.get("rahmenAus", "").endswith(" 16px 16px")
+                                       and res.get("rahmenWieder") == res.get("rahmenAn")
+                                       and (res.get("wechselDunkel") or [False])[0] and (res.get("wechselDunkel") or [0, 999])[1] < 80
+                                       and (res.get("wechselHell") or [False])[0] and (res.get("wechselHell") or [0, 0])[1] > 200)))
         return ok, f"{res}"
     check("Dunkelmodus: HTML-Mail mit hellem Hintergrund dunkel (Option „Dunkle Hintergründe für Nachrichten“), „Show with Light Background“ zeigt nur diese Nachricht hell, ausgeschaltet und hell bleibt sie hell", html_dark, results)
 

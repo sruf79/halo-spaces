@@ -11662,7 +11662,7 @@ function haloSections() {
   try {
     const scope = {};
     Services.scriptloader.loadSubScript("resource://mailcards/options/sections.js", scope);
-    return scope.SECTIONS(english => tr(english));
+    return scope.SECTIONS(english => tr(english), IS_MAC);
   } catch (e) {
     log("halo sections error", String(e).slice(0, 120));
     return [];
@@ -19248,6 +19248,21 @@ class CardEnhancer {
           finish(true);
         }
       };
+      // Alt+Pfeil auf dem fokussierten Symbol verschiebt den Bereich um einen Platz (wie Ziehen, Board …U7Hbw)
+      const onOrderKey = event => {
+        const button = event.target.closest?.(".spaces-toolbar-button");
+        if (!event.altKey || (event.key != "ArrowUp" && event.key != "ArrowDown") || !button || !SpacesOrder.IDS.includes(button.id) || w.__mcSpacesAnimating) {
+          return;
+        }
+        event.preventDefault();
+        event.stopPropagation(); // sonst wandert Thunderbirds Fokus mit dem Pfeil weiter
+        const ids = SpacesOrder.step(visible().map(b => b.id), button.id, event.key);
+        if (ids) {
+          SpacesOrder.save(ids); // der Beobachter der Einstellung wendet an
+          button.focus();
+        }
+      };
+      bar.addEventListener("keydown", onOrderKey, true);
       bar.addEventListener("pointerdown", onDown);
       bar.addEventListener("pointermove", onMove);
       bar.addEventListener("pointerup", onUp);
@@ -19293,6 +19308,7 @@ class CardEnhancer {
       w.addEventListener("unload", unobserve, { once: true });
       this.restorers.push(() => {
         unobserve();
+        bar.removeEventListener("keydown", onOrderKey, true);
         bar.removeEventListener("pointerdown", onDown);
         bar.removeEventListener("pointermove", onMove);
         bar.removeEventListener("pointerup", onUp);

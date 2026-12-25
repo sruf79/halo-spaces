@@ -58,6 +58,19 @@ const toolbarMerker = (liste, bereiche) => {
 
 // Aufräumen des Haken am „Zurücksetzen“ (hookToolbarReset): merkt „abgebrochen“, nimmt den Haken
 // weg, falls schon eingehängt, und löscht den Merker am Fenster
+// „Send“ im Postausgang: ohne Netz wie Thunderbirds Befehl fragen, ob online gegangen und gesendet werden soll;
+// sonst direkt senden, ohne beides im Fenster der Hintergrundweg (bewusst nicht goDoCommand: der Befehl hängt am
+// gewählten Ordner der Ordnerliste und könnte aus dem Mailmenü still nichts tun)
+const sendOutboxNow = (top, hintergrund = () => sendOutboxInBackground()) => {
+  const offline = top?.MailOfflineMgr;
+  if (typeof offline?.isOnline == "function" && !offline.isOnline() && typeof offline.goOnlineToSendMessages == "function") {
+    offline.goOnlineToSendMessages();
+  } else if (typeof top?.SendUnsentMessages == "function") {
+    top.SendUnsentMessages();
+  } else {
+    hintergrund();
+  }
+};
 const toolbarHakenAb = (top, wegnehmen) => {
   wegnehmen.abgebrochen = true;
   wegnehmen.fn?.();
@@ -2167,12 +2180,7 @@ class EnhancerOberflaeche {
     sendOutbox.setAttribute("label", tr("Send"));
     sendOutbox.addEventListener("command", event => {
       event.stopPropagation();
-      const top = win.browsingContext?.topChromeWindow;
-      if (typeof top?.SendUnsentMessages == "function") {
-        top.SendUnsentMessages();
-      } else {
-        sendOutboxInBackground();
-      }
+      sendOutboxNow(win.browsingContext?.topChromeWindow);
     });
     const remindSep = doc.createXULElement("menuseparator");
     remindSep.id = "mcContextRemindSep";

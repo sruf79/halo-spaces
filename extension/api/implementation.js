@@ -1818,11 +1818,16 @@ function hookActivityWindow(win) {
     view.setAttribute("mc-empty", tr("No activity"));
     const meterOf = li => li.querySelector(":scope > progress.progressmeter");
     const running = li => !!(meterOf(li) && !meterOf(li).hidden);
+    const eigenerWert = li => li.activityListener.onProgressChanged(li.activity, li.activity.lastStatusText,
+      li.activity.workUnitComplete, li.activity.totalWorkUnits);
     const tidy = () => {
-      for (const li of view.querySelectorAll("li[is='activity-process-item']")) {
+      const items = [...view.querySelectorAll("li[is='activity-process-item']")];
+      let neu = false;
+      for (const li of items) {
         const meter = meterOf(li);
         if (meter && !li.__mcFixed) {
           li.__mcFixed = true;
+          neu = true;
           li.activityListener.onProgressChanged = (act, statusText, done, total) => {
             if (total == 0) {
               meter.removeAttribute("value");
@@ -1831,12 +1836,23 @@ function hookActivityWindow(win) {
             }
             li.statusText = statusText;
           };
-          li.activityListener.onProgressChanged(li.activity, li.activity.lastStatusText, li.activity.workUnitComplete,
-            li.activity.totalWorkUnits);
         }
         const text = li.querySelector(".displayText");
         if (text) {
           text.title = text.textContent;
+        }
+      }
+      // Beim Einfügen einer Zeile lief noch Thunderbirds alter Listener und schrieb ihren Wert in den ersten Balken
+      // des Fensters: dann alle korrigierten Zeilen einmal auf ihren eigenen Wert setzen, nicht nur die neue
+      if (neu) {
+        for (const li of items) {
+          if (li.__mcFixed) {
+            try {
+              eigenerWert(li);
+            } catch (e) {
+              debugLog("activity value", String(e).slice(0, 120));
+            }
+          }
         }
       }
       for (const li of view.querySelectorAll("li.activityitem")) {

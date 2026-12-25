@@ -10566,6 +10566,11 @@ def dialog_checks(m, results):
             const done = ad.querySelector("li.activityitem:not([mc-run])");
             out.runningFirst = !!done && R(run[0])[1] < R(done)[1] && R(run[1])[1] < R(done)[1];
             out.clearShown = cs(ad.getElementById("clearListButton")).display != "none";
+            // kommt bei offenem Fenster ein Vorgang dazu, behalten die vorhandenen Balken ihren eigenen Wert
+            // (Thunderbirds alter Listener schrieb beim Einfügen den neuen Wert in den ersten Balken)
+            mk("Synchronizing folder C", 90);
+            await bis(() => ad.querySelectorAll("li.activityitem[mc-run]").length >= 3, "dritte laufende Zeile", 4000); await ruhig(400);
+            out.values3 = [...ad.querySelectorAll("li.activityitem[mc-run] progress")].map(p => Math.round(p.value)).sort((x, y) => x - y);
             // removeActivity wirft bei einem laufenden Vorgang („Activity in progress“): erst beenden, dann entfernen
             const beenden = () => { for (const p of procs) { try { p.state = Ci.nsIActivityProcess.STATE_COMPLETED; } catch {} } };
             beenden();
@@ -10579,7 +10584,7 @@ def dialog_checks(m, results):
         rows = res.get("rows") or []
         ok = (res.get("title") in ("Activity", "Aktivität", "Activité", "Actividad", "Attività") and len(rows) == 2
               and all(abs(r["h"] - 49) <= 1 and r["img"] == "none" and r["meterH"] == 8 and abs(r["textLeft"] - 12) <= 1 for r in rows)
-              and res["values"] == [20, 70] and res["runningFirst"] and res["clearShown"]
+              and res["values"] == [20, 70] and res.get("values3") == [20, 70, 90] and res["runningFirst"] and res["clearShown"]
               and any(t in res["emptyText"] for t in ("No activity", "Keine Aktivität", "Aucune activité", "Sin actividad", "Nessuna attività"))
               and res["clearEmpty"] == "none")
         return ok, f"{res}"

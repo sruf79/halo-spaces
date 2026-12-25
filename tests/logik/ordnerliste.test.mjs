@@ -42,3 +42,22 @@ test("Gmail: einmal ausgeblendet erscheint die Zeile wieder, sobald Mails oder U
   gmailRowHide(li, { ...leer, hasSubFolders: true }, setAttr);
   assert.equal(li.hide, false);
 });
+
+// Zeilen-Attrappe für die Tastenwahl: zu = eingeklappt oder ausgeblendet an der Zeile selbst oder darüber
+const zeile = (name, { zu = false, gewaehlt = false } = {}) => ({
+  name,
+  classList: { contains: k => k == "selected" && gewaehlt },
+  closest: () => (zu ? {} : null),
+});
+
+test("Ordnerliste Tasten: ausgeblendete und eingeklappte Zeilen werden übersprungen", () => {
+  const { folderKeyRows } = lade();
+  const a = zeile("Inbox"), b = zeile("Notizen", { zu: true }), c = zeile("Sent");
+  assert.deepEqual(folderKeyRows([a, b, c]).map(r => r.name), ["Inbox", "Sent"]);
+});
+
+test("Ordnerliste Tasten: eine gewählte, ausgeblendete Zeile bleibt erreichbar", () => {
+  const { folderKeyRows } = lade();
+  const a = zeile("Inbox"), b = zeile("Leer", { zu: true, gewaehlt: true });
+  assert.deepEqual(folderKeyRows([a, b]).map(r => r.name), ["Inbox", "Leer"]);
+});

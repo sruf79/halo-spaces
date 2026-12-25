@@ -66,6 +66,13 @@ function gmailRowHide(li, params, setAttr) {
   return hidden;
 }
 
+// Zeilen der Ordnerliste, die die Pfeiltasten erreichen: Zeilen in eingeklappten Abschnitten und ausgeblendete Zeilen
+// (data-mc-hide an der Zeile oder darüber, auch Unterordner eines ausgeblendeten Ordners) zählen für die Tastatur nicht;
+// die gewählte Zeile bleibt erreichbar (sonst fände selectedIndex sie nicht und die Taste spränge an den Anfang)
+function folderKeyRows(rows) {
+  return rows.filter(r => r.classList.contains("selected") || !r.closest("li[mc-collapsed], li[data-mc-hide]"));
+}
+
 class EnhancerMailliste {
   // Leertaste in der Mailliste wie Apple Mail (spaceAction, nextMailRow): ausgeblendete Leseansicht einblenden, je
   // Druck genau eine sichtbare Höhe blättern, am Ende die nächste Mail der Liste. In der Einfangphase vor Thunderbirds
@@ -2478,7 +2485,7 @@ class EnhancerMailliste {
     };
     tree.addEventListener("click", onModeClick);
     // Pfeiltasten überspringen die Zeilen eingeklappter Abschnitte wie bei
-    // eingeklappten Konten (die gewählte Zeile bleibt erreichbar)
+    // eingeklappten Konten und ausgeblendete Zeilen (die gewählte Zeile bleibt erreichbar)
     let rowsGetter = null;
     for (let p = Object.getPrototypeOf(tree); p && !rowsGetter; p = Object.getPrototypeOf(p)) {
       rowsGetter = Object.getOwnPropertyDescriptor(p, "rows")?.get || null;
@@ -2487,7 +2494,7 @@ class EnhancerMailliste {
       Object.defineProperty(tree, "rows", {
         configurable: true,
         get() {
-          return rowsGetter.call(this).filter(r => !r.closest("li[mc-collapsed]") || r.classList.contains("selected"));
+          return folderKeyRows(rowsGetter.call(this));
         },
       });
     }

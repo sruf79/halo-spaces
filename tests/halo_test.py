@@ -35061,7 +35061,10 @@ Neu
             dup(inp); await ruhig(1200);
             out.imFeld = (await alle()).length;
             dup(nd.documentElement);
-            out.ausserhalb = (await until(async () => (await alle()).length == 2, 4000)) ? 2 : (await alle()).length;
+            // (alle() ist asynchron: until() wertete die Zusage selbst als Treffer und wartete nicht, die Kopie kam erst danach)
+            let n = (await alle()).length;
+            for (const end = Date.now() + 4000; n < 2 && Date.now() < end; ) { await takt(25); n = (await alle()).length; }
+            out.ausserhalb = n;
           } finally {
             for (const x of wins()) x.close();
             for (const i of await alle()) { try { await c.deleteItem(i); } catch {} }

@@ -7539,6 +7539,60 @@ addon-card .addon-inline-options {
   box-shadow: none !important;
 }
 
+/* T4dhE Teil B, Verfassen: gedrückt wird die ganze Kapsel hell (Schleier als innerer Schatten, Rand
+   und Wachsen um 1 px als äußere; Werte --mt-cap-rest/--mt-cap-down aus dem Block „Teil A“ in
+   userChrome.css), der Kreis wird blasser; an in 0,08 s, aus in 0,45 s, nur solange Zeiger oder Fokus
+   in der Leiste sind (Gesperrt ↔ bereit springt wie bisher); offenes Menü und Herausziehen blenden
+   aus, Leertaste wie Maus. Senden und „Send Later“ bleiben (Hauptknöpfe, werden dunkler) */
+#composeToolbar2:is(:hover, :focus-within) > toolbarbutton:not(#button-send, #mcSendLater):not([disabled]) {
+  box-shadow: var(--mt-cap-rest) !important;
+  transition: box-shadow 0.45s cubic-bezier(.2, .6, .3, 1), --mt-press 0.45s cubic-bezier(.2, .6, .3, 1) !important;
+}
+
+#composeToolbar2 > toolbarbutton:not(#button-send, #mcSendLater):not([disabled], [open], :has([open])):is(:hover, :focus-visible):active {
+  --mt-press: 1;
+  box-shadow: var(--mt-cap-down) !important;
+  transition-duration: 0.08s !important;
+}
+
+@media (prefers-color-scheme: dark) {
+  /* (Verlaufsanteil nur solange gedrückt: in Ruhe bleibt die Fläche bei zwei Verläufen) */
+  #composeToolbar2 > toolbarbutton:not(#button-send, #mcSendLater):not([disabled], [open], :has([open])):is(:hover, :focus-visible):active {
+    background: linear-gradient(rgba(255, 255, 255, calc(0.07 * var(--mt-press, 0))), rgba(255, 255, 255, calc(0.02 * var(--mt-press, 0))) 45%, rgba(255, 255, 255, 0)), var(--mt-cap-face) !important;
+  }
+
+  /* Symbole reines Weiß; gesperrte bleiben (die Regel schließt sie aus) */
+  #composeToolbar2 > toolbarbutton:not(#button-send, #mcSendLater):not([disabled], [open], :has([open])):is(:hover, :focus-visible):active,
+  #composeToolbar2 > toolbarbutton:not(#button-send, #mcSendLater):not([disabled], [open], :has([open])):is(:hover, :focus-visible):active > :is(.toolbarbutton-menubutton-button, .toolbarbutton-menubutton-dropmarker) {
+    color: #FFF !important;
+  }
+}
+
+/* Kreis gedrückt: blasser, ohne inneren Schatten (auch auf den Hälften geteilter Knöpfe) */
+#composeToolbar2 > toolbarbutton:not(#button-send, #mcSendLater):not([disabled], [open], :has([open])):is(:hover, :focus-visible):active::after,
+#composeToolbar2 > toolbarbutton:not(#button-send, #mcSendLater):not([disabled], [open], :has([open])):is(:hover, :focus-visible):active > :is(.toolbarbutton-menubutton-button, .toolbarbutton-menubutton-dropmarker)::after {
+  background-color: var(--mt-cap-down-dot) !important;
+  box-shadow: none !important;
+  translate: none !important;
+}
+
+#composeToolbar2 > toolbarbutton:not(#button-send, #mcSendLater):not([disabled], [open], :has([open])):is(:hover, :focus-visible):active:focus-visible::after,
+#composeToolbar2 > toolbarbutton:not(#button-send, #mcSendLater):not([disabled], [open], :has([open])):is(:hover, :focus-visible):active:focus-visible > :is(.toolbarbutton-menubutton-button, .toolbarbutton-menubutton-dropmarker)::after {
+  opacity: 1 !important;
+}
+
+/* „Bewegung reduzieren“: kein Übergang, kein Wachsen (Rand an der alten Kante) */
+@media (prefers-reduced-motion: reduce) {
+  #composeToolbar2:is(:hover, :focus-within) > toolbarbutton:not(#button-send, #mcSendLater):not([disabled]),
+  #composeToolbar2 > toolbarbutton:not(#button-send, #mcSendLater):not([disabled], [open], :has([open])):is(:hover, :focus-visible):active {
+    transition: none !important;
+  }
+
+  #composeToolbar2 > toolbarbutton:not(#button-send, #mcSendLater):not([disabled], [open], :has([open])):is(:hover, :focus-visible):active {
+    box-shadow: var(--mt-cap-down-flat) !important;
+  }
+}
+
 :root[mc-format-hidden] #FormatToolbar {
   display: none !important;
 }

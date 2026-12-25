@@ -7999,7 +7999,9 @@ def compose_checks(m, results):
         ok = (res["bottom"] == 0 and res["radius"] >= 12 and same_color(res["bg"], res["control"])
               and (res["after"][0] == "none" or res["after"][1] == "none") and res["tabsLine"] == 0 and rgba_alpha(res["other"]) == 0)
         return ok, f"{res}"
-    check("Dialoge: Reiter als Segment-Kapseln ohne Strich und Linie (Bild einfügen)", tabs, results)
+    # nach=: nur zum Ausgleich der vier Linux-Teile (±10 %, Plan Prüfzeit Nr. 7); läuft wie im vollen Lauf nach jener Prüfung
+    check("Dialoge: Reiter als Segment-Kapseln ohne Strich und Linie (Bild einfügen)", tabs, results,
+          nach="Dialoge: Knöpfe im Inhalt 30 px als Kapsel (Rechtschreibung, Suchen und Ersetzen, Junk-Protokoll), „Close“ im Junk-Protokoll in Akzentfarbe")
 
     def image_align_icons():
         # Ausrichtung im Bild-Dialog (Reiter „Appearance“): halo-Symbole statt der alten GIF-Bildchen, im Feld und in allen
@@ -8345,7 +8347,9 @@ def compose_checks(m, results):
               and 4 <= gb <= 20 and abs(gb - gs) <= 1.5)
         return ok, (f"{r['rows']} Zeilen, erste Pille links {r['first']}, umbrochene {r['wrapped']}; "
                     f"Abstand Bezeichnung–Text leeres Bcc {gb:.1f}, Betreff {gs:.1f}" + ("" if ok else f"; {r.get('diag')}"))
-    check("Verfassen: umbrochene Empfänger-Pillen beginnen bündig mit der ersten, leeres Feld so dicht hinter der Bezeichnung wie der Betreff", wrap, results)
+    # nach=: nur zum Ausgleich der vier Linux-Teile (±10 %, Plan Prüfzeit Nr. 7); läuft wie im vollen Lauf nach jener Prüfung
+    check("Verfassen: umbrochene Empfänger-Pillen beginnen bündig mit der ersten, leeres Feld so dicht hinter der Bezeichnung wie der Betreff", wrap, results,
+          nach="Verfassen: „An“, „Cc“ und „Bcc“ auf der Höhe der ersten Pille bzw. des leeren Eingabefelds")
 
     def pill_color():
         r = recipients()
@@ -8478,7 +8482,9 @@ def compose_checks(m, results):
         ok = (title_ok and rows_ok and order == sorted(order) and len(set(order)) == 5 and cf.get("shown") and abs(cf.get("below", 9)) <= 0.5
               and cf.get("buttons") == 0 and res.get("fmtLine") == 0)
         return ok, f"{res}"
-    check("Verfassen: kein Fenstertitel; Kopfzeilen To, Cc, Bcc, Subject, From je 37 px mit Haarlinie ab 20 px, Beschriftung und Wert mittig in der Zeile, Cc von Anfang an als eigene Zeile unter To ohne Knöpfe, ohne Formatleiste keine zweite Linie", compose_header_rows, results)
+    # nach=: nur zum Ausgleich der vier Linux-Teile (±10 %, Plan Prüfzeit Nr. 7); läuft wie im vollen Lauf nach jener Prüfung
+    check("Verfassen: kein Fenstertitel; Kopfzeilen To, Cc, Bcc, Subject, From je 37 px mit Haarlinie ab 20 px, Beschriftung und Wert mittig in der Zeile, Cc von Anfang an als eigene Zeile unter To ohne Knöpfe, ohne Formatleiste keine zweite Linie", compose_header_rows, results,
+          nach="Verfassen: keine Knöpfe in den Kopfzeilen, Cc immer als eigene Zeile ohne ×; Bcc, Reply-To, Newsgroup und Followup-To über das Menü View (gemerkt für die nächste Mail); Entfernen als grauer Kreis mit × rechts am Ende der Zeile (nur unter der Maus), Beschriftungen bündig")
 
     def compose_toolbar_line():
         # Ampel, Kapseln und Senden wie beim Mac (Maintainer 21.11.2026: „pixelgenau hier die positionierung von apple mail
@@ -9343,9 +9349,11 @@ def compose_checks(m, results):
                      and "lock-disabled" in lock["aus"]["lsi"] and "lock-disabled" not in lock["ein"]["lsi"])
         ok = send_ok and pill_ok and split_ok and toggle_ok and res.get("lit") == ["button-send"]
         return ok, f"schalter={toggle_ok} {res}"
+    # nach=: nur zum Ausgleich der vier Linux-Teile (±10 %, Plan Prüfzeit Nr. 7); läuft wie im vollen Lauf nach jener Prüfung
     check("Knöpfe im Verfassen-Fenster: Senden einziger leuchtender Knopf (Systemfarbe mit Licht, 38 × 38 rund, Maus ohne Änderung, gedrückt dunkler ohne Licht), "
           "Kapseln 38 px plastisch (einzeln 63 px, geteilt 85 px), unter der Maus Kreis 32 px mit Lichtkante, gedrückt ohne Kante; "
-          "„Aa“ und Signieren eingeschaltet unverändert, Schloss nur offen/zu in gleicher Farbe", compose_family, results)
+          "„Aa“ und Signieren eingeschaltet unverändert, Schloss nur offen/zu in gleicher Farbe", compose_family, results,
+          nach="Weiterleiten: vor dem Umbau des Weiterleitungskopfs Getipptes bleibt „geändert“ (Rückfrage beim Schließen)")
 
     def compose_icon_size():
         # Symbole der Verfassen-Leiste so groß wie in der Mail-Symbolleiste (Maintainer 3.12.2026: „im vergleich zu den
@@ -10283,7 +10291,9 @@ def dialog_checks(m, results):
               and float(res["disabled"][0]) == 1 and same_color(res["disabled"][1], res["control"]) and res["disabled"][2] == "none"
               and not same_color(res["disabled"][3], res["text"]))
         return ok, f"{res}"
-    check("„Öffnen von …“: Knöpfe als Kapseln wie in den Dialogen (Cancel grau, OK in Akzentfarbe), gesperrt grau und flach mit blasser Schrift statt Transparenz, statt nativem Knopf", open_with, results)
+    # nach=: nur zum Ausgleich der vier Linux-Teile (±10 %, Plan Prüfzeit Nr. 7); läuft wie im vollen Lauf nach jener Prüfung
+    check("„Öffnen von …“: Knöpfe als Kapseln wie in den Dialogen (Cancel grau, OK in Akzentfarbe), gesperrt grau und flach mit blasser Schrift statt Transparenz, statt nativem Knopf", open_with, results,
+          nach="Druckvorschau: Hauptknopf in der Systemakzentfarbe mit Licht statt Proton-Blau/-Türkis, gesperrt grau und flach, „Cancel“ mit Lichtkante, Panel neutral")
 
     def primary_button():
         # Hauptknopf der Dialoge (Neuer Ordner, Ordner-Eigenschaften): Systemfarbe mit Licht (Verlauf, innere Kanten),
@@ -10916,8 +10926,10 @@ def folder_checks(m, results):
         }
         detail = {"tb": tb, "lupe": res["lupe"], "text": res["text"], "tertiary": res["tertiary"]}
         return all(flags.values()), f"{flags} {detail}"
+    # nach=: nur zum Ausgleich der vier Linux-Teile (±10 %, Plan Prüfzeit Nr. 7); läuft wie im vollen Lauf nach jener Prüfung
     check("Symbole: hohle Antwortpfeile, Papierkorb mit drei Strichen, Leisten-Symbole in Textfarbe (gesperrt blass), Lupe grau ohne Fläche in allen Suchfeldern",
-          main_symbols, results)
+          main_symbols, results,
+          nach="Ordnermenüs (Verschieben): Umriss-Symbole in Akzentfarbe wie die Ordnerliste statt Thunderbirds gefüllter Ordner")
 
     def suggestions():
         res = m.js(FOLDER_JS + r"""
@@ -11019,7 +11031,9 @@ def folder_checks(m, results):
         ok = (res["on"] and res["off"] and not res["shown"] and not res["hits"] and r[0] == "none" and same_color(r[1], r[2])
               and r[3] == "none" and same_color(r[4], r[2]) and not res["back"])
         return ok, f"{res}"
-    check("Toolbar anpassen: Listenkopf und Today-Knöpfe ausgeblendet, Zeile einfarbig im Grund des Anpassen-Fensters; danach wieder da", customize_toolbar, results)
+    # nach=: nur zum Ausgleich der vier Linux-Teile (±10 %, Plan Prüfzeit Nr. 7); läuft wie im vollen Lauf nach jener Prüfung
+    check("Toolbar anpassen: Listenkopf und Today-Knöpfe ausgeblendet, Zeile einfarbig im Grund des Anpassen-Fensters; danach wieder da", customize_toolbar, results,
+          nach="Chat: Vorschlagsliste der Suche oben so breit wie das Suchfeld in voller Breite, rechts bündig mit dem Feld, nie über den Fensterrand, Einträge nicht abgeschnitten (auch bei schmalem Feld)")
 
     def customize_symbols():
         # E27 (Symbolsatz, 17.11.2026): „Symbolleiste anpassen“ zeigt in Vorschauzeile und Auswahl aller Spaces nur
@@ -12603,7 +12617,9 @@ def menu_checks(m, results):
         ok = (res.get("state") == "open" and need <= set(res.get("ids", [])) and res.get("icons") == []
               and len(res.get("xs", [])) == 1)
         return ok, f"{res}"
-    check("Kontextmenü Mailliste: keine leeren Symbolplätze, alle Einträge an derselben Textkante (auch mit angehaktem Eintrag, „needsgutter“)", context_no_icons, results)
+    # nach=: nur zum Ausgleich der vier Linux-Teile (±10 %, Plan Prüfzeit Nr. 7); läuft wie im vollen Lauf nach jener Prüfung
+    check("Kontextmenü Mailliste: keine leeren Symbolplätze, alle Einträge an derselben Textkante (auch mit angehaktem Eintrag, „needsgutter“)", context_no_icons, results,
+          nach="Kontextmenü Mailliste: im Postausgang steht „Send“ ganz oben und sendet die wartenden Mails, in anderen Ordnern nicht")
 
     def tag_menu():
         # Schlagwort-Menü wie die Schlagwort-Ordner (GitHub #50): Name in der normalen Textfarbe ohne „1 “ davor, davor ein
@@ -12907,7 +12923,9 @@ def calendar_checks(m, results):
                    hourBox: hb ? csOf(hb).borderRightWidth : null, selHeader: shc ? csOf(shc).borderRightWidth : null };""")
         ok = res["selected"] and res["timebar"] == "0px" and res["header"] <= 1 and res["hourBox"] == "0px" and res["selHeader"] == "0px"
         return ok, f"{res}"
-    check("Woche: Rasterlinien als Haarlinie (Zeitleiste, Ganztags-Zeile, ausgewählte Spalte ohne doppelte Linie)", grid_lines, results)
+    # nach=: nur zum Ausgleich der vier Linux-Teile (±10 %, Plan Prüfzeit Nr. 7); läuft wie im vollen Lauf nach jener Prüfung
+    check("Woche: Rasterlinien als Haarlinie (Zeitleiste, Ganztags-Zeile, ausgewählte Spalte ohne doppelte Linie)", grid_lines, results,
+          nach="Woche: ganztägige Termine einzeilig (höchstens 26 px hoch)")
 
     def quick_panel_surfaces():
         # Schnellfenster in der deckenden Popover-Fläche (hell #F9F9F9, dunkel #1A1A1A) mit Haarlinie in der
@@ -14701,7 +14719,9 @@ def calendar_checks(m, results):
         al, hs = res.get("align"), res.get("heights") or [None, None]
         ok = ok and al is not None and abs(al) <= 1 and None not in hs and abs(hs[0] - 30) <= 1 and abs(hs[1] - 30) <= 1
         return ok, f"{res}"
-    check("Wiederholung: Vorschau-Monate mit Haarlinie und 10 px Radius, ohne Fläche, Belegt-Punkte bleiben; „Repeat“ mittig zur Liste, Zahlenfeld 30 px wie die Liste", recurrence_preview, results)
+    # nach=: nur zum Ausgleich der vier Linux-Teile (±10 %, Plan Prüfzeit Nr. 7); läuft wie im vollen Lauf nach jener Prüfung
+    check("Wiederholung: Vorschau-Monate mit Haarlinie und 10 px Radius, ohne Fläche, Belegt-Punkte bleiben; „Repeat“ mittig zur Liste, Zahlenfeld 30 px wie die Liste", recurrence_preview, results,
+          nach="Erinnerungen anpassen: Liste und Trenner als Haarlinie ohne native Rahmen")
 
     def today_weather():
         # Wetter in der Today-Pane (Option, aus): Stadt → Koordinaten (gerundet) → Symbol und Temperatur im Tooltip;

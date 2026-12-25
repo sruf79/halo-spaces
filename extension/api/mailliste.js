@@ -660,7 +660,7 @@ class EnhancerMailliste {
           if (colors.has(key)) {
             item.toggleAttribute("checked", keys.includes(key));
             if (item.classList.contains("mc-tag-item")) {
-              item.setAttribute("image", TagMenus.icon(colors.get(key), keys.includes(key)));
+              item.setAttribute("image", TagMenus.icon(colors.get(key), keys.includes(key), popup.ownerGlobal));
             }
           }
         }
@@ -2350,6 +2350,7 @@ class EnhancerMailliste {
     safely("open thread", () => this.hookOpenThread(win));
     safely("collapsed commands", () => this.hookCollapsedCommands(win));
     safely("scheduled view", () => this.hookScheduledView(win));
+    safely("tag colors", () => TagColors.attach(win, fn => this.addWinRestorer(win, fn)));
     safely("remind menu", () => Remind.hookMenu(win.document));
     safely("follow up", () => FollowUp.hook(win));
     safely("arrivals", () => this.hookArrivals(win));

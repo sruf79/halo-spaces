@@ -42124,9 +42124,9 @@ Neu
     check("Bereichsleiste: Webseite als fünfter Bereich – window.open und target=_blank gehen an den Standardbrowser, kein zusätzlicher Tab oder Fenster", fifth_space_web_popup, results)
 
     def fifth_space_web_color():
-        # Webseite als fünfter Bereich: die Leiste über der Seite nimmt die Farbe am oberen Rand der Seite an (blau → weiße
-        # Pfeile und Name, weiß → dunkle Schrift mit Haarlinie, dunkel → weiße Schrift), Name nur der Host, volle Adresse im
-        # Tooltip, kein Schloss; beim Laden statt des Kreisels eine feine Linie am unteren Rand, danach weg
+        # Webseite als fünfter Bereich: die Leiste über der Seite hat bei blauer, weißer und dunkler Seite immer den Grund der
+        # Seitenleiste (U9sTY), Name nur der Host, volle Adresse im Tooltip, kein Schloss; beim Laden statt des Kreisels eine
+        # feine Linie am unteren Rand, danach weg
         import http.server
         import threading
         import time as _t
@@ -42161,15 +42161,15 @@ Neu
               const root = d.documentElement, band = () => d.getElementById("mcWebBand");
               const rgb = c => (c.match(/[\d.]+/g) || []).slice(0, 3).map(Number);
               const look = () => ({ color: root.hasAttribute("mc-web-color"), bg: rgb(w.getComputedStyle(band()).backgroundColor),
+                side: rgb(w.getComputedStyle(d.getElementById("spacesToolbar")).backgroundColor),
                 fg: rgb(w.getComputedStyle(wt.urlbar).color), line: w.getComputedStyle(band()).boxShadow != "none",
                 name: wt.urlbar.value, tip: wt.urlbar.closest(".contentTabAddress")?.getAttribute("tooltiptext") || "",
                 lock: w.getComputedStyle(wt.root.querySelector(".contentTabSecurity")).display });
               const go = async (path, title) => {
                 if (path) wt.browser.fixupAndLoadURIString("%s" + path, { triggeringPrincipal: Services.scriptSecurityManager.getSystemPrincipal() });
                 await bis(() => wt.browser.contentTitle == title, title, 8000);
-                const want = { "Halo blau": [30, 90, 160], "Halo weiss": [255, 255, 255], "Halo dunkel": [17, 17, 17] }[title];
-                await until(() => root.hasAttribute("mc-web-color") && rgb(w.getComputedStyle(band()).backgroundColor).every((v, i) => Math.abs(v - want[i]) <= 6), 4000);
-                await ruhig(400); return look(); };
+                await ruhig(900);  // (Zeit für eine Farbprobe der Seite, die es nicht mehr gibt: Leiste darf sich nicht ändern)
+                return look(); };
               const out = { blau: await go(null, "Halo blau"), weiss: await go("/weiss", "Halo weiss"), dunkel: await go("/dunkel", "Halo dunkel") };
               // Laden: Linie sichtbar, solange die Seite lädt, danach weg
               const after = () => +w.getComputedStyle(band(), "::after").opacity;
@@ -42188,11 +42188,13 @@ Neu
             web.shutdown()
         near = lambda a, b: len(a) == 3 and all(abs(x - y) <= 6 for x, y in zip(a, b))
         bad = []
-        for k, page, fg, line in (("blau", [30, 90, 160], [255, 255, 255], False), ("weiss", [255, 255, 255], [29, 29, 31], True),
-                                  ("dunkel", [17, 17, 17], [255, 255, 255], False)):
+        side = (res.get("blau") or {}).get("side", [])
+        for k in ("blau", "weiss", "dunkel"):
             v = res.get(k) or {}
-            if not (v.get("color") and near(v.get("bg", []), page) and near(v.get("fg", []), fg) and v.get("line") == line
-                    and v.get("name") == "127.0.0.1" and v.get("tip", "").startswith(base + "/") and v.get("lock") == "none"):
+            # Grund der Seitenleiste, nie eine Farbe der Seite: gleiche Farbe wie die Seitenleiste, kein Attribut, Haarlinie unten
+            if not (v.get("color") is False and near(v.get("bg", []), side) and near(v.get("fg", []), (res.get("blau") or {}).get("fg", []))
+                    and v.get("line") is True and v.get("name") == "127.0.0.1" and v.get("tip", "").startswith(base + "/")
+                    and v.get("lock") == "none"):
                 bad.append(k)
         ld, lf = res.get("loading") or {}, res.get("loaded") or {}
         if not (ld.get("attr") and ld.get("opacity", 0) > 0.9 and ld.get("h") == 2):
@@ -42203,11 +42205,11 @@ Neu
         if not ld.get("pad") or ld.get("pad") != lf.get("pad"):
             bad.append("Name rückt beim Laden")
         return not bad, f"{bad} {res}"
-    check("Bereichsleiste: Webseite als fünfter Bereich – Leiste in der Farbe der Seite mit Kontrast für Zurück/Vor und Name (blau, weiß mit Haarlinie, dunkel), Name nur der Host, volle Adresse im Tooltip, kein Schloss, beim Laden eine feine Linie statt Kreisel", fifth_space_web_color, results)
+    check("Bereichsleiste: Webseite als fünfter Bereich – Leiste über der Seite hat bei blauer, weißer und dunkler Seite immer den Grund der Seitenleiste, Name nur der Host, volle Adresse im Tooltip, kein Schloss, beim Laden eine feine Linie statt Kreisel", fifth_space_web_color, results)
 
     def fifth_space_web_theme_color():
-        # Webseite als fünfter Bereich: meta theme-color der Seite hat Vorrang vor der Bildprobe (weiße Seite mit
-        # theme-color rot → rote Leiste mit weißem Namen; zwei theme-color mit media → die zu prefers-color-scheme passende)
+        # Webseite als fünfter Bereich: ein meta theme-color der Seite ändert die Leiste nicht (U9sTY; rotes theme-color,
+        # auch zwei mit media: Leiste bleibt im Grund der Seitenleiste)
         import http.server
         import threading
 
@@ -42238,15 +42240,13 @@ Neu
               const wt = await bis(() => tm.currentTabInfo.mode.name == "contentTab" && tm.currentTabInfo.browser?.currentURI?.spec.includes("127.0.0.1") && tm.currentTabInfo, "Webseiten-Tab", 8000);
               const root = d.documentElement, band = () => d.getElementById("mcWebBand");
               const rgb = c => (c.match(/[\d.]+/g) || []).slice(0, 3).map(Number);
-              const go = async (path, title, want) => {
+              const go = async (path, title) => {
                 if (path) wt.browser.fixupAndLoadURIString("%s" + path, { triggeringPrincipal: Services.scriptSecurityManager.getSystemPrincipal() });
                 await bis(() => wt.browser.contentTitle == title, title, 8000);
-                await until(() => root.hasAttribute("mc-web-color") && rgb(w.getComputedStyle(band()).backgroundColor).every((v, i) => Math.abs(v - want[i]) <= 6), 4000);
-                await ruhig(400);
-                return { bg: rgb(w.getComputedStyle(band()).backgroundColor), fg: rgb(w.getComputedStyle(wt.urlbar).color), color: root.hasAttribute("mc-web-color") }; };
-              // bei mehreren theme-color gilt die zu prefers-color-scheme passende: hell rot, dunkel #112233
-              const dunkel = w.matchMedia("(prefers-color-scheme: dark)").matches, wantZwei = dunkel ? [17, 34, 51] : [192, 57, 43];
-              return { meta: await go(null, "Halo meta", [192, 57, 43]), zwei: await go("/zwei", "Halo zwei", wantZwei), wantZwei, dunkel };""" % (base, P, base))
+                await ruhig(900);  // (Zeit für eine Farbprobe der Seite, die es nicht mehr gibt: Leiste darf sich nicht ändern)
+                return { bg: rgb(w.getComputedStyle(band()).backgroundColor), side: rgb(w.getComputedStyle(d.getElementById("spacesToolbar")).backgroundColor),
+                  fg: rgb(w.getComputedStyle(wt.urlbar).color), color: root.hasAttribute("mc-web-color") }; };
+              return { meta: await go(null, "Halo meta"), zwei: await go("/zwei", "Halo zwei") };""" % (base, P, base))
         finally:
             m.js(r"""
               for (const t of [...tm.tabInfo].slice(1)) tm.closeTab(t);
@@ -42254,11 +42254,10 @@ Neu
               await toMail(); return true;""" % P)
             web.shutdown()
         near = lambda a, b: len(a) == 3 and all(abs(x - y) <= 6 for x, y in zip(a, b))
-        want = {"meta": [192, 57, 43], "zwei": res.get("wantZwei") or [192, 57, 43]}
-        bad = [k for k in ("meta", "zwei") if not (res.get(k) or {}).get("color") or not near(res[k].get("bg", []), want[k])
-               or not near(res[k].get("fg", []), [255, 255, 255])]
+        bad = [k for k in ("meta", "zwei") if (res.get(k) or {}).get("color") is not False
+               or not near(res[k].get("bg", []), res[k].get("side", [])) or near(res[k].get("bg", []), [192, 57, 43])]
         return not bad, f"{bad} {res}"
-    check("Bereichsleiste: Webseite als fünfter Bereich – meta theme-color der Seite hat Vorrang vor der Bildprobe (weiße Seite mit rotem theme-color → rote Leiste mit weißem Namen; bei mehreren die zu prefers-color-scheme passende)", fifth_space_web_theme_color, results)
+    check("Bereichsleiste: Webseite als fünfter Bereich – ein meta theme-color der Seite ändert die Leiste nicht (rotes theme-color, auch zwei mit media: Leiste bleibt im Grund der Seitenleiste)", fifth_space_web_theme_color, results)
 
     def fifth_space():
         # fünfter Bereich der Leiste: keiner (Chat weg, übrige Knöpfe gleich groß, Bereiche-Symbol mit fünf Feldern),

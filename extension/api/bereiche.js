@@ -800,12 +800,15 @@ const FifthSpace = {
     // Toolbar-Zeile, der Seite und dem Today-Knopf; neu bei jeder Größenänderung
     // der Seite (Fenster, Today-Pane)
     const webTabs = new Set();
-    // Leiste in der Farbe der Seite wie Safari mit Website-Färbung: eine
-    // Fläche hinter der Toolbar-Zeile über der Breite der Seite (#mcWebBand),
-    // Farbe am oberen Rand der Seite (Bildprobe nach dem Laden), Pfeile und
-    // Name im Kontrast; keine eindeutige Farbe → neutrale Leiste. Die Leiste
-    // folgt der Seite, nicht dem Erscheinungsbild der App. Nur der Host als
-    // Name, volle Adresse im Tooltip, kein Schloss (CSS)
+    // Reste früherer Stände (Farbe der Seite) einmal entfernen
+    for (const name of ["mc-web-color", "mc-web-dark", "mc-web-white"]) {
+      root.removeAttribute(name);
+    }
+    root.style.removeProperty("--mc-web-bg");
+    // Leiste über der Seite: eine Fläche hinter der Toolbar-Zeile über der Breite
+    // der Seite (#mcWebBand) mit dem Grund der Seitenleiste (CSS), nie eine
+    // Farbe der Seite. Nur der Host als Name, volle Adresse im Tooltip, kein
+    // Schloss (CSS)
     const XHTML = "http://www.w3.org/1999/xhtml";
     const band = () => {
       let b = d.getElementById("mcWebBand");
@@ -815,124 +818,6 @@ const FifthSpace = {
         d.getElementById("unifiedToolbarContainer")?.prepend(b);
       }
       return b;
-    };
-    // vorherrschende Farbe einer Pixelreihe: mindestens 85 % gleich (auf
-    // 8er-Stufen gerundet), sonst null (Bild, Verlauf); Seiten ohne eigene
-    // Hintergrundfarbe zeigt Thunderbird weiß, sie bekommen die weiße Leiste
-    const dominant = px => {
-      const n = px.length / 4, count = new Map();
-      for (let i = 0; i < px.length; i += 4) {
-        if (px[i + 3] < 250) {
-          return null;
-        }
-        const k = (px[i] >> 3) << 10 | (px[i + 1] >> 3) << 5 | px[i + 2] >> 3;
-        const c = count.get(k) || { n: 0, r: 0, g: 0, b: 0 };
-        c.n++;
-        c.r += px[i];
-        c.g += px[i + 1];
-        c.b += px[i + 2];
-        count.set(k, c);
-      }
-      const top = [...count.values()].sort((a, b) => b.n - a.n)[0];
-      return top && top.n >= n * 0.85 ? [top.r, top.g, top.b].map(v => Math.round(v / top.n)) : null;
-    };
-    const luminance = rgb => {
-      const [r, g, b] = rgb.map(v => {
-        v /= 255;
-        return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
-      });
-      return 0.2126 * r + 0.7152 * g + 0.0722 * b;
-    };
-    const paintWeb = rgb => {
-      if (!rgb) {
-        for (const a of ["mc-web-color", "mc-web-dark", "mc-web-white"]) {
-          root.removeAttribute(a);
-        }
-        return;
-      }
-      const l = luminance(rgb);
-      root.style.setProperty("--mc-web-bg", `rgb(${rgb.join(", ")})`);
-      root.setAttribute("mc-web-color", "");
-      // Schwelle etwa 0,4: darüber dunkle Schrift, darunter weiße
-      root.toggleAttribute("mc-web-dark", l < 0.4);
-      // fast weiß: Haarlinie zur Seite
-      root.toggleAttribute("mc-web-white", l > 0.9);
-    };
-    // meta theme-color der Seite (bei mehreren die zu prefers-color-scheme passende, sonst die ohne media); die
-    // Seite läuft in einem eigenen Prozess, deshalb liest ein kurzes Rahmenskript sie und meldet zurück.
-    // Rückgabe: [r, g, b] oder null (keine, ungültige oder durchsichtige Farbe)
-    const themeColor = tab => new Promise(resolve => {
-      const mm = tab?.browser?.messageManager;
-      if (!mm) {
-        resolve(null);
-        return;
-      }
-      const msg = "mailcards:themeColor";
-      let timer = 0;
-      const done = v => {
-        w.clearTimeout(timer);
-        try {
-          mm.removeMessageListener(msg, listener);
-        } catch {} // gewollt: Tab schon geschlossen
-        resolve(v);
-      };
-      const listener = ({ data }) => {
-        let rgb = null;
-        try {
-          const c = d.createElementNS(XHTML, "canvas").getContext("2d");
-          c.fillStyle = "#000001";
-          c.fillStyle = String(data || "");
-          const v = c.fillStyle;
-          const m = v.match(/^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i) || v.match(/^rgba?\((\d+), (\d+), (\d+)(?:, ([\d.]+))?\)$/);
-          if (data && m && (m[4] === undefined || +m[4] >= 0.98) && v != "#000001") {
-            rgb = v[0] == "#" ? [1, 2, 3].map(i => parseInt(m[i], 16)) : [1, 2, 3].map(i => +m[i]);
-          }
-        } catch {} // gewollt: ungültige Farbe → Bildprobe
-        done(rgb);
-      };
-      mm.addMessageListener(msg, listener);
-      timer = w.setTimeout(() => done(null), 1500);
-      try {
-        const script = `(${(() => {
-          const metas = [...content.document.querySelectorAll('meta[name="theme-color" i]')].filter(x => x.content);
-          const ok = x => !x.media || content.matchMedia(x.media).matches;
-          const pick = metas.find(x => x.media && ok(x)) || metas.find(x => !x.media);
-          sendAsyncMessage("mailcards:themeColor", pick ? pick.content : "");
-        }).toString()})()`;
-        mm.loadFrameScript("data:application/javascript," + encodeURIComponent(script), false);
-      } catch {
-        done(null); // gewollt: ohne Rahmenskript bleibt die Bildprobe
-      }
-    });
-    const probeWeb = async tab => {
-      const wg = tab?.browser?.browsingContext?.currentWindowGlobal;
-      // (nur fertig geladen und mit Größe: sonst scheitert die Bildprobe mit „Data conversion failed“; nach dem
-      // Laden folgt ohnehin eine)
-      const br = tab.browser.getBoundingClientRect();
-      if (!wg || tm.currentTabInfo != tab || target.mode != "web" || tab.browser.webProgress?.isLoadingDocument || !br.width || !br.height) {
-        return;
-      }
-      // theme-color der Seite hat Vorrang vor der Bildprobe
-      let rgb = await themeColor(tab);
-      if (!rgb) {
-        try {
-          // nur ein schmaler Streifen am oberen Rand (die ganze Seite zu zeichnen ist teuer und scheitert bei
-          // großen Seiten mit „Data conversion failed“)
-          const bmp = await wg.drawSnapshot(new w.DOMRect(0, 0, Math.max(1, Math.round(br.width)), 4), 0.5, "white");
-          const c = d.createElementNS(XHTML, "canvas");
-          c.width = bmp.width;
-          c.height = 1;
-          const g = c.getContext("2d", { willReadFrequently: true });
-          g.drawImage(bmp, 0, 0);
-          bmp.close?.();
-          rgb = dominant(g.getImageData(0, 0, c.width, 1).data);
-        } catch (e) {
-          log("web bar color", String(e).slice(0, 120));
-        }
-      }
-      if (tm.currentTabInfo == tab && webTabs.has(tab)) {
-        paintWeb(rgb);
-      }
     };
     // Laden: statt des Kreisels (fällt mit dem Schloss weg) eine feine Linie
     // am unteren Rand der Leiste, von Start bis Ende des Ladens (CSS
@@ -958,18 +843,12 @@ const FifthSpace = {
           w.setTimeout(() => nameWeb(tab), 0);
         }
       },
-      // Farbe erst nach dem Laden messen (bis dahin bleibt die alte: kein
-      // Flackern); zweite Probe für Seiten, die ihren Kopf nachträglich färben
       onStateChange(wp, req, state) {
         const L = Ci.nsIWebProgressListener;
         if (wp?.isTopLevel !== false && state & L.STATE_IS_WINDOW && state & (L.STATE_START | L.STATE_STOP)) {
           if (tm.currentTabInfo == tab) {
             root.toggleAttribute("mc-web-loading", !!(state & L.STATE_START));
           }
-        }
-        if (wp?.isTopLevel !== false && state & L.STATE_STOP && state & L.STATE_IS_WINDOW) {
-          w.setTimeout(() => probeWeb(tab), 50);
-          w.setTimeout(() => probeWeb(tab), 800);
         }
       },
       onProgressChange() {},
@@ -1004,6 +883,8 @@ const FifthSpace = {
       band();
       root.style.setProperty("--mc-web-band-l", `${Math.round(br.left - row.left)}px`);
       root.style.setProperty("--mc-web-band-w", `${Math.round(br.width)}px`);
+      const side = d.getElementById("spacesToolbar");
+      root.style.setProperty("--mc-web-band-b", `${Math.max(0, Math.round(row.bottom - (side ? side.getBoundingClientRect().top : 0)))}px`);
       // Adresse nur zur Anzeige: kein Fokus über die Tabulatortaste
       if (tab.urlbar) {
         tab.urlbar.tabIndex = -1;
@@ -1015,7 +896,6 @@ const FifthSpace = {
         tab.__mcWebPl = webListener(tab);
         tab.browser.addProgressListener(tab.__mcWebPl, NOTIFY);
         nameWeb(tab);
-        probeWeb(tab);
       }
     };
     const unplaceWeb = tab => {
@@ -1055,13 +935,10 @@ const FifthSpace = {
         }
       }
       if (!webTabs.size) {
-        paintWeb(null);
         d.getElementById("mcWebBand")?.remove();
-        for (const v of ["--mc-web-bg", "--mc-web-band-l", "--mc-web-band-w"]) {
+        for (const v of ["--mc-web-band-l", "--mc-web-band-w", "--mc-web-band-b"]) {
           root.style.removeProperty(v);
         }
-      } else if (on && target.mode == "web") {
-        probeWeb(tm.currentTabInfo);
       }
       if (on && target.mode == "web") {
         loadingWeb(tm.currentTabInfo);
@@ -1214,10 +1091,6 @@ const FifthSpace = {
       }
       return tab;
     });
-    // Seiten mit eigenem Dunkelmodus wechseln ihre Farbe mit dem System
-    const scheme = w.matchMedia("(prefers-color-scheme: dark)");
-    const onScheme = () => w.setTimeout(() => webTabs.size && probeWeb(tm.currentTabInfo), 300);
-    scheme.addEventListener("change", onScheme);
     // Bereiche anderer Erweiterungen entstehen erst nach dem Start
     const addons = d.getElementById("spacesToolbarAddonsContainer");
     let pending = false;
@@ -1252,7 +1125,6 @@ const FifthSpace = {
       d.removeEventListener("command", onCommand, true);
       tm.unregisterTabMonitor(monitor);
       openTab.restore(); // (tote Hüllen ab, fremde bleiben; die Funktion des Elements gilt wieder)
-      scheme.removeEventListener("change", onScheme);
       mo?.disconnect();
       moBtn.disconnect();
       unobserve();
@@ -1261,10 +1133,9 @@ const FifthSpace = {
       for (const t of [...webTabs]) {
         unplaceWeb(t);
       }
-      paintWeb(null);
       root.removeAttribute("mc-web-loading");
       d.getElementById("mcWebBand")?.remove();
-      for (const v of ["--mc-web-bg", "--mc-web-band-l", "--mc-web-band-w"]) {
+      for (const v of ["--mc-web-band-l", "--mc-web-band-w", "--mc-web-band-b"]) {
         root.style.removeProperty(v);
       }
       if (item()) {

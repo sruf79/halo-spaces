@@ -12046,10 +12046,10 @@ menupopup menucaption {
   display: none !important;
 }
 
-/* Fläche der Leiste in der Farbe der Seite (misst und färbt die
-   Erweiterung: --mc-web-band-l/-w, --mc-web-bg), hinter dem Inhalt der
-   Toolbar-Zeile; weicher Übergang beim Seitenwechsel. Ohne eindeutige Farbe
-   durchsichtig: neutrale Leiste. Kein Lichtschein im Webseiten-Space */
+/* Fläche der Leiste über der Seite (Lage misst die Erweiterung:
+   --mc-web-band-l/-w), hinter dem Inhalt der Toolbar-Zeile, immer mit dem Grund
+   der Seitenleiste (Verlauf und Farbe), nie eine Farbe der Seite. Kein
+   Lichtschein im Webseiten-Space */
 #mcWebBand {
   position: absolute;
   z-index: -1;
@@ -12057,21 +12057,17 @@ menupopup menucaption {
   bottom: 0;
   inset-inline-start: var(--mc-web-band-l, 0px);
   width: var(--mc-web-band-w, 0px);
-  background-color: transparent;
+  background: var(--mt-side-verlauf) calc(0px - var(--spaces-total-width) - var(--mc-web-band-l, 0px)) 0 / clamp(0px, calc(var(--spaces-total-width) * 1000), 240px) 100% no-repeat, var(--mt-sidebar);
+  box-shadow: inset 0 -1px 0 var(--mt-separator);
   pointer-events: none;
-  transition: background-color 0.25s ease, box-shadow 0.25s ease;
 }
 
 :root:not([mc-fifth-current][mc-fifth="web"]) #mcWebBand {
   display: none;
 }
 
-:root[mc-fifth-current][mc-fifth="web"][mc-web-color] #mcWebBand {
-  background-color: var(--mc-web-bg);
-}
-
 /* Laden: feine Linie 2 px am unteren Rand der Leiste über der Breite der
-   Seite, Kontrastfarbe mit 40 % (ohne Farbe der Seite: Textfarbe), ohne
+   Seite, Textfarbe mit 40 %, ohne
    Fortschritt, weich ein- und ausgeblendet (Ersatz für den Kreisel) */
 #mcWebBand::after {
   content: "";
@@ -12079,7 +12075,7 @@ menupopup menucaption {
   inset-inline: 0;
   bottom: 0;
   height: 2px;
-  background-color: color-mix(in srgb, var(--mc-web-fg, var(--mt-text)) 40%, transparent);
+  background-color: color-mix(in srgb, var(--mt-text) 40%, transparent);
   opacity: 0;
   transition: opacity 0.25s ease;
 }
@@ -12088,38 +12084,9 @@ menupopup menucaption {
   opacity: 1;
 }
 
-/* fast weiße Leiste: Haarlinie zur Seite; farbig oder dunkel ohne Linie */
-:root[mc-fifth-current][mc-fifth="web"][mc-web-color][mc-web-white] #mcWebBand {
-  box-shadow: inset 0 -1px 0 var(--mt-separator);
-}
-
-/* Kontrast: Pfeile und Name dunkel auf heller, weiß auf dunkler Farbe;
-   ein gerade nicht möglicher Pfeil mit 35 % Deckkraft */
-:root[mc-fifth-current][mc-fifth="web"][mc-web-color] {
-  --mc-web-fg: #1D1D1F;
-}
-
-:root[mc-fifth-current][mc-fifth="web"][mc-web-color][mc-web-dark] {
-  --mc-web-fg: #FFFFFF;
-}
-
-:root[mc-fifth-current][mc-fifth="web"][mc-web-color] .contentTabInstance[mc-web-bar] :is(.nav-button, .contentTabUrlInput) {
-  color: var(--mc-web-fg) !important;
-  fill: var(--mc-web-fg) !important;
-  stroke: var(--mc-web-fg) !important;
-}
-
+/* ein gerade nicht möglicher Pfeil mit 35 % Deckkraft */
 .contentTabInstance[mc-web-bar] .nav-button[disabled] {
   opacity: 0.35 !important;
-}
-
-/* Today-Knopf auf der gefärbten Leiste im selben Kontrast (ohne die helle
-   plastische Fläche, die auf der Farbe weiß stünde) */
-:root[mc-fifth-current][mc-fifth="web"][mc-web-color] #unifiedToolbarContainer:not([data-mc-tp-open]) > #mcTodayToggle {
-  color: var(--mc-web-fg) !important;
-  background-image: none !important;
-  box-shadow: none !important;
-  background-color: color-mix(in srgb, var(--mc-web-fg) 12%, transparent) !important;
 }
 
 #chat-toolbar {

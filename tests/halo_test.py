@@ -22532,6 +22532,607 @@ LOESCH_ENDE_JS = r"""
   delete w.__mcRueck; delete w.__mcTasten; delete w.__mcTastenAus; return 1;"""
 
 
+# Geräteprüfungen „Mails löschen“ (Geräteliste 25.12.2026, Teil A Block 1): es verschwindet immer genau die sichtbar
+# gewählte Mail. Nur Lokale Ordner im Testprofil, erfundene Mails; jeder Aufbau mit eigenem Namen (Lauf wiederholbar)
+LOESCH_JS = MAILLIST_JS + r"""
+  const { VirtualFolderHelper } = ChromeUtils.importESModule("resource:///modules/VirtualFolderWrapper.sys.mjs");
+  const lacc = MailServices.accounts.findAccountForServer(MailServices.accounts.localFoldersServer);
+  if (!lacc.identities.length) { const id = MailServices.accounts.createIdentity(); id.fullName = "Halo Test"; id.email = "halo@example.invalid"; lacc.addIdentity(id); }
+  const muell = root.getFolderWithFlags(Ci.nsMsgFolderFlags.Trash);
+  const kurz = h => h?.messageId?.split("@")[0] ?? null;
+  const ids = f => [...f.messages].map(kurz).sort();
+  const lnr = () => String(Date.now()).slice(-7) + Math.floor(Math.random() * 90 + 10);
+  // Rückfragen selbst beantworten und zählen (sonst hielte ein modaler Dialog das Skript an): als eigenes Fenster
+  // (domwindowopened) und im Fenster (.dialogFrame, auch im Mail-Tab)
+  const rueckfragen = annehmen => {
+    const st = { zahl: 0, texte: [] }, fertig = new WeakSet();
+    const fass = doc => { const dl = doc?.getElementById?.("commonDialog");
+      if (!dl || fertig.has(dl) || doc.readyState != "complete") return false;
+      fertig.add(dl); st.zahl++; st.texte.push((doc.getElementById("infoBody")?.textContent || "").trim().slice(0, 90));
+      if (annehmen) dl.acceptDialog(); else dl.cancelDialog(); return true; };
+    const obs = (sub, topic) => { if (topic == "domwindowopened") sub.addEventListener("load", () => sub.setTimeout(() => fass(sub.document), 100), { once: true }); };
+    Services.ww.registerNotification(obs);
+    const { setInterval, clearInterval } = ChromeUtils.importESModule("resource://gre/modules/Timer.sys.mjs");
+    const iv = setInterval(() => { for (const doc of [d, a3.document]) { try { for (const fr of doc.querySelectorAll(".dialogFrame")) {
+      const fd = fr.contentDocument; if (fd?.getElementById("commonDialog")?._buttons) fass(fd); } } catch {} } }, 40);
+    st.ende = () => { Services.ww.unregisterNotification(obs); clearInterval(iv); };
+    return st; };
+  // echte Tasten (TextInputProcessor), wie die Tastatur: erreichen auch Thunderbirds Tastenkürzel (Entf → cmd_delete)
+  const tastatur = () => { const tip = Cc["@mozilla.org/text-input-processor;1"].createInstance(Ci.nsITextInputProcessor);
+    tip.beginInputTransactionForTests(w);
+    return (key, code, keyCode) => { const e = new w.KeyboardEvent("", { key, code, keyCode }); tip.keydown(e); tip.keyup(e); }; };
+  const V = () => a3.gDBView, baum = a3.threadTree;
+  const hAt = k => { try { return V().getMsgHdrAt(k); } catch { return null; } };
+  // ausgeblendete Kopie: dieselbe Message-ID direkt in der Zeile darüber (flache Liste; so blendet die Mailliste aus,
+  // Prüfung „Mailliste: dieselbe Mail mehrfach …“)
+  const kopieAt = k => k > 0 && !!hAt(k) && kurz(hAt(k)) == kurz(hAt(k - 1));
+  const gezeigt = () => a3.messageBrowser?.contentWindow?.gMessage || null;
+  const gleich = (x, y) => !!x && !!y && x.folder?.URI == y.folder?.URI && x.messageKey == y.messageKey;
+  // genau eine gewählte, sichtbare Zeile, und rechts steht genau ihre Mail (Ordner und Schlüssel)
+  const stimmig = async () => {
+    const ok = await until(() => baum.selectedIndices.length == 1 && gleich(gezeigt(), hAt(baum.selectedIndex)), 5000);
+    const k = baum.selectedIndex; if (k >= 0) { baum.scrollToIndex?.(k); await ruhig(200); }
+    const row = k >= 0 ? baum.getRowAtIndex?.(k) : null;
+    return { ok: !!ok && !kopieAt(k) && !!row && !row.hasAttribute("data-mc-dup") && row.getBoundingClientRect().height > 0,
+             zahl: baum.selectedIndices.length, zeile: k, mail: kurz(gezeigt()) }; };
+  const taste = (key, o = {}) => baum.table.body.dispatchEvent(new a3.KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...o }));
+  const klickAuf = async (k, o = {}) => { baum.scrollToIndex(k); const r = await until(() => baum.getRowAtIndex(k), 2000);
+    (r?.querySelector("td") || r)?.dispatchEvent(new a3.MouseEvent("click", { bubbles: true, cancelable: true, button: 0, detail: 1, ...o }));
+    await ruhig(300); return !!r; };
+  // Lage zu A1/A2: Ordner „<T>-1“ mit A, K, B, C, D (und „mehr“ älteren), Ordner „<T>-2“ mit einer Kopie von K (gleiche
+  // Message-ID und Zeit), Suchordner „<T>-S“ über beide; flach, neueste oben, Karten. Von den zwei Zeilen von K ist die
+  // zweite die ausgeblendete Kopie K'. kAmEnde: K ist die älteste (Kopie in der letzten Zeile); ohneKopie: „<T>-2“
+  // ohne K (Gegenprobe)
+  const kopienLage = async (name, { mehr = 0, kAmEnde = false, ohneKopie = false } = {}) => {
+    const T = name + lnr(), t0 = Date.now() - 3600000, um = n => new Date(t0 - n * 60000);
+    const brief = (key, subj, n) => ({ id: `${T}-${key}`, from: "Lena Probe <lena@example.invalid>", subject: `${T} ${subj}`, date: um(n), read: true });
+    const kk = brief("k", "Kopie", kAmEnde ? 900 : 10);
+    const eins = [brief("a", "Alpha", 0), kk, brief("b", "Beta", 20), brief("c", "Gamma", 30), brief("d", "Delta", 40),
+      ...Array.from({ length: mehr }, (_, i) => brief("f" + i, "Fuell " + i, 50 + i))];
+    const f1 = await folder(T + "-1", eins), f2 = await folder(T + "-2", [ohneKopie ? brief("z", "Zweit", 950) : kk]);
+    const vf = VirtualFolderHelper.createNewVirtualFolder(T + "-S", root, [f1, f2], `AND (subject,contains,${T})`, false).virtualFolder;
+    const zeilen = eins.length + 1;
+    a3.displayFolder(vf.URI);
+    await bis(() => a3.gFolder?.URI == vf.URI && V()?.rowCount == zeilen && !a3.gViewWrapper.searching, "Suchordner " + T, 10000);
+    await asCards(); a3.gViewWrapper.showUnthreaded = true;
+    a3.gViewWrapper.sort(Ci.nsMsgViewSortType.byDate, Ci.nsMsgViewSortOrder.descending);
+    await bis(() => V()?.rowCount == zeilen, "flache Liste " + T, 5000); await ruhig(800);
+    const L = { T, f1, f2, vf };
+    L.key = h => { const id = kurz(h) || "?"; return id.startsWith(T + "-") ? id.slice(T.length + 1) : id; };
+    L.zeile = key => [...Array(V().rowCount).keys()].find(k => L.key(hAt(k)) == key && !kopieAt(k)) ?? -1;
+    L.gewaehlt = () => baum.selectedIndices.map(k => L.key(hAt(k)).toUpperCase() + (kopieAt(k) ? "'" : ""));
+    L.ort = h => h?.folder == f1 ? "eins" : h?.folder == f2 ? "zwei" : "?";
+    L.stand = () => ({ eins: ids(f1).map(x => x.slice(T.length + 1)), zwei: ids(f2).map(x => x.slice(T.length + 1)) });
+    // Ordner der ausgeblendeten Kopie K'
+    L.kopieOrt = () => { const k = L.zeile("k"); return kopieAt(k + 1) ? L.ort(hAt(k + 1)) : null; };
+    // Entf (Befehl der Löschtaste) und warten, bis mindestens n Mails aus den beiden Ordnern weg sind
+    L.entf = async n => { const n0 = [...f1.messages].length + [...f2.messages].length;
+      cmd("cmd_deleteMessage");
+      await bis(() => [...f1.messages].length + [...f2.messages].length <= n0 - n, `${n} gelöscht in ${T}`, 8000); await ruhig(900); };
+    return L; };
+"""
+
+
+def loeschen_checks(m, results):
+    def ohne(stand, key, ort):
+        s = {k: list(v) for k, v in stand.items()}
+        if ort in s and key in s[ort]:
+            s[ort].remove(key)
+        return s
+
+    def kopie_delete_one():
+        # A1 (a), (b), (c), U1rmc: dieselbe Mail K liegt in zwei Ordnern, im Suchordner über beide ist ihre zweite Zeile
+        # ausgeblendet. Entf löscht genau die gewählte, rechts angezeigte Mail, nie die unsichtbare Kopie; danach ist eine
+        # sichtbare Karte gewählt und rechts steht genau sie. Gegenprobe im Sinn der Prüfung: würde die Kopie mitgewählt
+        # (Umschalt+Klick über K) oder nach dem Löschen eine unsichtbare Zeile gewählt, fehlte K in beiden Ordnern bzw.
+        # stünde rechts eine andere Mail als gewählt – beides wird gemessen
+        m.cmd("WebDriver:SetTimeouts", {"script": 150000})
+        try:
+            res = m.js(LOESCH_JS + r"""
+          const out = {};
+          { // (a) K wählen, Entf; danach noch einmal Entf (die frei gewordene Kopie ist jetzt die gewählte Karte)
+            const L = await kopienLage("LoA"); out.a = { vorher: L.stand() };
+            baum.selectedIndex = L.zeile("k"); baum.table.body.focus(); out.a.vor = (await stimmig()).ok;
+            out.a.weg = [L.key(gezeigt()), L.ort(gezeigt())];
+            await L.entf(1); out.a.stand1 = L.stand(); out.a.nach1 = await stimmig();
+            out.a.weg2 = [L.key(gezeigt()), L.ort(gezeigt())];
+            await L.entf(1); out.a.stand2 = L.stand(); out.a.nach2 = await stimmig();
+          }
+          { // (b) A anklicken, Umschalt+Klick auf B, Entf: A, K und B weg, die Kopie K' bleibt im anderen Ordner
+            const L = await kopienLage("LoB"); out.b = { vorher: L.stand(), kopie: L.kopieOrt() };
+            await klickAuf(L.zeile("a")); await klickAuf(L.zeile("b"), { shiftKey: true });
+            out.b.gewaehlt = L.gewaehlt(); out.b.kWeg = L.ort(hAt(L.zeile("k")));
+            await L.entf(3); out.b.stand = L.stand(); out.b.nach = await stimmig();
+          }
+          { // (c) letzte Karte, wenn die letzte Zeile die Kopie ist: K löschen, danach noch einmal Entf
+            const L = await kopienLage("LoC", { kAmEnde: true }); out.c = { vorher: L.stand(), letzte: kopieAt(V().rowCount - 1) };
+            baum.selectedIndex = L.zeile("k"); out.c.vor = (await stimmig()).ok;
+            out.c.weg = [L.key(gezeigt()), L.ort(gezeigt())];
+            await L.entf(1); out.c.stand1 = L.stand(); out.c.nach1 = await stimmig();
+            out.c.weg2 = [L.key(gezeigt()), L.ort(gezeigt())];
+            await L.entf(1); out.c.stand2 = L.stand(); out.c.nach2 = await stimmig();
+          }
+          baum.selectedIndex = -1; await ruhig(300);
+          return out;""")
+        finally:
+            m.cmd("WebDriver:SetTimeouts", {"script": 30000})
+        a, b, c = res.get("a") or {}, res.get("b") or {}, res.get("c") or {}
+        bad = []
+        if not (a.get("vor") and (a.get("weg") or [None])[0] == "k"):
+            bad.append("a: K nicht stimmig gewählt")
+        else:
+            s1 = ohne(a["vorher"], "k", a["weg"][1])
+            if a.get("stand1") != s1 or not (a.get("nach1") or {}).get("ok"):
+                bad.append("a: erstes Entf")
+            elif a.get("stand2") != ohne(s1, a["weg2"][0], a["weg2"][1]) or not (a.get("nach2") or {}).get("ok"):
+                bad.append("a: zweites Entf")
+        if b.get("gewaehlt") != ["A", "K", "B"] or b.get("kopie") not in ("eins", "zwei"):
+            bad.append("b: Auswahl")
+        else:
+            s = ohne(ohne(ohne(b["vorher"], "a", "eins"), "b", "eins"), "k", b.get("kWeg"))
+            if b.get("stand") != s or b.get("kopie") == b.get("kWeg") or "k" not in s[b["kopie"]] or not (b.get("nach") or {}).get("ok"):
+                bad.append("b: Entf traf die Kopie oder Folgeauswahl")
+        if not (c.get("letzte") and c.get("vor") and (c.get("weg") or [None])[0] == "k"):
+            bad.append("c: Aufbau")
+        else:
+            s1 = ohne(c["vorher"], "k", c["weg"][1])
+            if c.get("stand1") != s1 or not (c.get("nach1") or {}).get("ok"):
+                bad.append("c: erstes Entf")
+            elif c.get("stand2") != ohne(s1, c["weg2"][0], c["weg2"][1]) or not (c.get("nach2") or {}).get("ok"):
+                bad.append("c: zweites Entf")
+        return not bad, f"{bad} {res}"
+    check("Mail löschen mit ausgeblendeter Kopie: Entf auf K, auf A bis B (Umschalt+Klick) und auf der letzten Karte trifft nur die gewählte Mail, die Kopie im anderen Ordner bleibt, danach ist stets eine sichtbare Karte gewählt und rechts angezeigt", kopie_delete_one, results)
+
+    def kopie_delete_two():
+        # A1 (d), (e), (f), U1rmc mit Ä1 und N-7a: K wählen und die Sortierung umdrehen (die gewählte Fassung kann dabei
+        # zur ausgeblendeten werden), A und dreimal Umschalt+↓, ⌘A in der kleinen Suche – Entf löscht nur Sichtbares.
+        # Gegenprobe: bliebe die unsichtbare Kopie gewählt, fehlte K danach in beiden Ordnern
+        m.cmd("WebDriver:SetTimeouts", {"script": 150000})
+        try:
+            res = m.js(LOESCH_JS + r"""
+          const out = {};
+          { // (d) K wählen, Sortierung umdrehen, Entf
+            const L = await kopienLage("LoD"); out.d = { vorher: L.stand() };
+            baum.selectedIndex = L.zeile("k"); await stimmig();
+            a3.gViewWrapper.sort(Ci.nsMsgViewSortType.byDate, Ci.nsMsgViewSortOrder.ascending); await ruhig(900);
+            out.d.nachSort = await stimmig(); out.d.gewaehlt = L.gewaehlt();
+            out.d.weg = [L.key(gezeigt()), L.ort(gezeigt())];
+            await L.entf(1); out.d.stand = L.stand(); out.d.nach = await stimmig();
+          }
+          { // (e) A wählen, dreimal Umschalt+↓, Entf
+            const L = await kopienLage("LoE"); out.e = { vorher: L.stand(), kopie: L.kopieOrt() };
+            baum.selectedIndex = L.zeile("a"); await stimmig(); baum.table.body.focus();
+            for (let n = 0; n < 3; n++) { taste("ArrowDown", { shiftKey: true }); await ruhig(400); }
+            out.e.gewaehlt = L.gewaehlt(); out.e.kWeg = L.ort(hAt(L.zeile("k")));
+            await L.entf(4); out.e.stand = L.stand(); out.e.nach = await stimmig();
+          }
+          { // (f) kleine Suche (Suchordner über beide), ⌘A, Entf: nur die Kopie bleibt
+            const L = await kopienLage("LoF"); out.f = { vorher: L.stand(), kopie: L.kopieOrt() };
+            baum.selectedIndex = L.zeile("a"); await stimmig();
+            cmd("cmd_selectAll"); await ruhig(600); out.f.gewaehlt = L.gewaehlt(); out.f.kWeg = L.ort(hAt(L.zeile("k")));
+            await L.entf(5); out.f.stand = L.stand(); out.f.nach = await stimmig();
+          }
+          baum.selectedIndex = -1; await ruhig(300);
+          return out;""")
+        finally:
+            m.cmd("WebDriver:SetTimeouts", {"script": 30000})
+        dd, e, f = res.get("d") or {}, res.get("e") or {}, res.get("f") or {}
+        bad = []
+        if not ((dd.get("nachSort") or {}).get("ok") and dd.get("gewaehlt") == ["K"] and (dd.get("weg") or [None])[0] == "k"):
+            bad.append("d: nach dem Umsortieren")
+        elif dd.get("stand") != ohne(dd["vorher"], "k", dd["weg"][1]) or not (dd.get("nach") or {}).get("ok"):
+            bad.append("d: Entf")
+        if e.get("gewaehlt") != ["A", "K", "B", "C"] or e.get("kopie") not in ("eins", "zwei"):
+            bad.append("e: Auswahl")
+        else:
+            s = ohne(ohne(ohne(ohne(e["vorher"], "a", "eins"), "b", "eins"), "c", "eins"), "k", e.get("kWeg"))
+            if e.get("stand") != s or e.get("kopie") == e.get("kWeg") or "k" not in s[e["kopie"]] or not (e.get("nach") or {}).get("ok"):
+                bad.append("e: Entf traf die Kopie oder Folgeauswahl")
+        if f.get("gewaehlt") != ["A", "K", "B", "C", "D"] or f.get("kopie") not in ("eins", "zwei"):
+            bad.append("f: Auswahl")
+        else:
+            s = ohne(f["vorher"], "k", f.get("kWeg"))
+            for key in "abcd":
+                s = ohne(s, key, "eins")
+            if f.get("stand") != s or f.get("kopie") == f.get("kWeg") or "k" not in s[f["kopie"]] or not (f.get("nach") or {}).get("ok"):
+                bad.append("f: Entf traf die Kopie oder Folgeauswahl")
+        return not bad, f"{bad} {res}"
+    check("Mail löschen mit ausgeblendeter Kopie: nach umgedrehter Sortierung, nach dreimal Umschalt+↓ und nach ⌘A in der kleinen Suche löscht Entf nur sichtbar gewählte Karten, die Kopie bleibt", kopie_delete_two, results)
+
+    def kopie_keys():
+        # A2, U1rmc (Schritte 1, 3, 4, 8, 11, 12 im Bericht): Pfeiltasten, Umschalt+Pfeil, Umschalt+Klick und Leertaste
+        # wählen nur sichtbare Karten, nie die ausgeblendete Kopie K', und Umschalt+Pfeil kommt über sie hinweg.
+        # Gegenprobe: ohne N-7a blieb Umschalt+↓ vor K' hängen (A, K statt A, K, B, C) und Umschalt+↓ nach Umschalt+Klick
+        # verkleinerte den Bereich – die Listen werden genau verglichen
+        res = m.js(LOESCH_JS + r"""
+          const L = await kopienLage("LoT"); const out = {};
+          const nach = async () => [...L.gewaehlt(), (await stimmig()).ok];
+          baum.selectedIndex = L.zeile("a"); await stimmig(); baum.table.body.focus();
+          out.pfeile = [];
+          for (const k of ["ArrowDown", "ArrowDown", "ArrowUp", "ArrowUp"]) { taste(k); await ruhig(300); out.pfeile.push(await nach()); }
+          baum.selectedIndex = L.zeile("a"); await stimmig(); baum.table.body.focus(); out.umschalt = [];
+          for (let n = 0; n < 3; n++) { taste("ArrowDown", { shiftKey: true }); await ruhig(400); out.umschalt.push(L.gewaehlt()); }
+          taste("ArrowUp", { shiftKey: true }); await ruhig(400); out.umschalt.push(L.gewaehlt());
+          await klickAuf(L.zeile("a")); await klickAuf(L.zeile("c"), { shiftKey: true }); out.klick = [L.gewaehlt()];
+          baum.table.body.focus(); taste("ArrowDown", { shiftKey: true }); await ruhig(400); out.klick.push(L.gewaehlt());
+          // Leertaste am Ende der (kurzen) Mail: nächste sichtbare Karte
+          if (!a3.paneLayout?.messagePaneVisible) { w.goDoCommand("cmd_toggleMessagePane"); await bis(() => a3.paneLayout?.messagePaneVisible, "Leseansicht an", 3000); }
+          const druck = tastatur();
+          baum.selectedIndex = L.zeile("a"); await stimmig(); baum.focus(); await ruhig(300); out.leer = [];
+          for (let n = 0; n < 2; n++) { const vor = baum.selectedIndex; druck(" ", "Space", 32); await until(() => baum.selectedIndex != vor, 3000); out.leer.push(await nach()); }
+          baum.selectedIndex = -1; await ruhig(300);
+          return out;""")
+        soll = {"pfeile": [["K", True], ["B", True], ["K", True], ["A", True]],
+                "umschalt": [["A", "K"], ["A", "K", "B"], ["A", "K", "B", "C"], ["A", "K", "B"]],
+                "klick": [["A", "K", "B", "C"], ["A", "K", "B", "C", "D"]],
+                "leer": [["K", True], ["B", True]]}
+        falsch = {k: res.get(k) for k, v in soll.items() if res.get(k) != v}
+        return not falsch, f"falsch: {falsch}; {res}"
+    check("Mailliste mit ausgeblendeter Kopie: ↓/↑, Umschalt+↓/↑, Umschalt+Klick mit Umschalt+↓ und die Leertaste wählen nur sichtbare Karten, Umschalt+↓ läuft über die Kopie hinweg", kopie_keys, results)
+
+    def kopie_select_all_scroll():
+        # A2 (⌘A in einer langen Liste, weit weggerollt), N-7a: das Abwählen der Kopie stellt den Tastatur-Platz zurück
+        # und darf die Liste dabei nicht zur gewählten Karte rollen. Gegenprobe: dieselbe Liste ohne Kopie – springt sie
+        # schon bei Thunderbird allein, zählt nur der Sprung darüber hinaus
+        res = m.js(LOESCH_JS + r"""
+          const messen = async L => { const last = V().rowCount - 1;
+            baum.selectedIndex = L.zeile("a"); await stimmig();
+            baum.scrollToIndex(last); await ruhig(400); await stabil(() => baum.scrollTop); const vor = baum.scrollTop;
+            cmd("cmd_selectAll"); await ruhig(700); await stabil(() => baum.scrollTop);
+            const r = { vor: Math.round(vor), nach: Math.round(baum.scrollTop), alle: baum.selectedIndices.length,
+                        kopien: baum.selectedIndices.filter(kopieAt).length, zeilen: V().rowCount };
+            baum.selectedIndex = -1; await ruhig(300); return r; };
+          return { mit: await messen(await kopienLage("LoS", { mehr: 40 })), ohne: await messen(await kopienLage("LoO", { mehr: 40, ohneKopie: true })) };""")
+        mit, ohne_ = res.get("mit") or {}, res.get("ohne") or {}
+        grund = abs(ohne_.get("nach", 0) - ohne_.get("vor", 0))
+        ok = (mit.get("vor", 0) > 200 and mit.get("kopien") == 0 and mit.get("alle") == mit.get("zeilen", 0) - 1
+              and abs(mit.get("nach", -999) - mit.get("vor", 0)) <= max(2, grund))
+        return ok, f"{res}"
+    check("Mailliste mit ausgeblendeter Kopie: ⌘A weit weggerollt wählt alle sichtbaren Karten ohne die Kopie, die Liste springt nicht", kopie_select_all_scroll, results)
+
+    def collapsed_thread_copies():
+        # A3, U6_-4 (N7): zugeklappte Unterhaltung aus drei Mails, die mittlere auch in einem zweiten Ordner (Suchordner über
+        # beide). (a) Entf: drei Mails im Papierkorb, die Kopie bleibt und steht als einzelne Karte, genau eine Rückfrage;
+        # (b) gelesen, Stern, Schlagwort treffen alle drei, die Unterhaltung ist danach zu und gewählt; (c) ohne Kopie im
+        # gewöhnlichen Ordner: wie bisher, eine Rückfrage; (d) im Papierkorb mit Warnung, Abbrechen: nichts gelöscht, zu.
+        # Gegenprobe: ohne den Bau löschte Entf die Kopie mit (fehlt im zweiten Ordner), zwei Rückfragen würden gezählt
+        m.cmd("WebDriver:SetTimeouts", {"script": 150000})
+        warn = m.js('return [Services.prefs.getBoolPref("mail.warn_on_collapsed_thread_operation", true), Services.prefs.getBoolPref("mail.warn_on_delete_from_trash", true)];')
+        try:
+            res = m.js(LOESCH_JS + r"""
+          Services.prefs.setBoolPref("mail.warn_on_collapsed_thread_operation", true);
+          Services.prefs.setBoolPref("mail.warn_on_delete_from_trash", true);
+          const T = "LoU" + lnr(), t0 = Date.now() - 7200000, um = n => new Date(t0 - n * 60000);
+          const brief = (key, n, ref) => ({ id: `${T}-${key}`, from: "Lena Probe <lena@example.invalid>", subject: `${T} Faden ${key[0]}`, date: um(n), ...(ref ? { ref: `${T}-${ref}` } : {}) });
+          const faden = (x, n) => [brief(x + "1", n + 20), brief(x + "2", n + 10, x + "1"), brief(x + "3", n, x + "2")];
+          const f1 = await folder(T + "-1", [...faden("t", 0), ...faden("s", 100)]);
+          const f2 = await folder(T + "-2", [brief("t2", 10, "t1"), brief("s2", 110, "s1")]);
+          const f3 = await folder(T + "-3", faden("u", 200));
+          const vf = VirtualFolderHelper.createNewVirtualFolder(T + "-S", root, [f1, f2], `AND (subject,contains,${T})`, false).virtualFolder;
+          const key = h => (kurz(h) || "?").replace(T + "-", "");
+          const keys = f => ids(f).filter(x => x.startsWith(T + "-")).map(x => x.slice(T.length + 1));
+          const msg = (f, k) => f.msgDatabase.getMsgHdrForMessageID(`${T}-${k}@example.invalid`);
+          const zu = async f => { a3.displayFolder(f.URI); await bis(() => a3.gFolder?.URI == f.URI && !a3.gViewWrapper.searching && V()?.rowCount > 0, "Ordner " + f.name, 10000);
+            await asCards(); a3.gViewWrapper.showThreaded = true; a3.gViewWrapper.sort(Ci.nsMsgViewSortType.byDate, Ci.nsMsgViewSortOrder.descending);
+            await ruhig(600); baum.selectedIndex = -1; cmd("cmd_collapseAllThreads"); await ruhig(700); };
+          const wurzel = k => [...Array(V().rowCount).keys()].find(i => key(hAt(i)) == k) ?? -1;
+          const out = {};
+          // (a)
+          await zu(vf); out.zeilen = V().rowCount;
+          baum.selectedIndex = wurzel("t1"); await ruhig(500); out.aZu = !V().isContainerOpen(baum.selectedIndex) && V().isContainer(baum.selectedIndex);
+          let rf = rueckfragen(true);
+          try { cmd("cmd_deleteMessage"); await bis(() => !keys(f1).some(x => x[0] == "t"), "Unterhaltung t gelöscht", 8000); await ruhig(1000); }
+          finally { rf.ende(); }
+          const einzeln = [...Array(V().rowCount).keys()].find(i => key(hAt(i)) == "t2" && hAt(i).folder == f2) ?? -1;
+          let row = null; if (einzeln >= 0) { baum.scrollToIndex(einzeln); row = await until(() => baum.getRowAtIndex(einzeln), 2000); }
+          out.a = { eins: keys(f1), zwei: keys(f2), muell: keys(muell).filter(x => x[0] == "t"), fragen: rf.zahl, texte: rf.texte,
+                    einzeln: einzeln >= 0 && !V().getLevel(einzeln) && !V().isContainer(einzeln) && !!row && row.getBoundingClientRect().height > 0 };
+          // (b)
+          const sb = () => wurzel("s1"); baum.selectedIndex = sb(); await ruhig(500); out.b = [];
+          for (const [c, test] of [["cmd_markAsRead", h => h.isRead], ["cmd_markAsFlagged", h => h.isFlagged], ["cmd_tag1", h => (h.getStringProperty("keywords") || "").includes("$label1")]]) {
+            rf = rueckfragen(false);
+            try { cmd(c); await until(() => ["s1", "s2", "s3"].every(k => test(msg(f1, k))), 4000); await ruhig(600); } finally { rf.ende(); }
+            const i = sb();
+            out.b.push({ c, alle: ["s1", "s2", "s3"].every(k => test(msg(f1, k))), zu: i >= 0 && V().isContainer(i) && !V().isContainerOpen(i),
+                         gewaehlt: JSON.stringify(baum.selectedIndices) == JSON.stringify([i]), fragen: rf.zahl });
+          }
+          // (c) ohne Kopie im gewöhnlichen Ordner
+          await zu(f3); baum.selectedIndex = wurzel("u1"); await ruhig(500);
+          rf = rueckfragen(true);
+          try { cmd("cmd_deleteMessage"); await bis(() => !keys(f3).length, "Unterhaltung u gelöscht", 8000); await ruhig(800); } finally { rf.ende(); }
+          out.c = { drei: keys(f3), fragen: rf.zahl };
+          // (d) im Papierkorb, mit Kopie, Warnung an, Abbrechen
+          const lm = muell.QueryInterface(Ci.nsIMsgLocalMailFolder);
+          for (const o of [brief("p1", 320), brief("p2", 310, "p1"), brief("p2", 310, "p1"), brief("p3", 300, "p2")]) lm.addMessage(raw(o));
+          await bis(() => keys(muell).filter(x => x[0] == "p").length == 4, "Papierkorb-Mails", 5000);
+          await zu(muell); baum.selectedIndex = wurzel("p1"); await ruhig(500);
+          rf = rueckfragen(false);
+          try { cmd("cmd_deleteMessage"); await until(() => rf.zahl > 0, 5000); await ruhig(1200); } finally { rf.ende(); }
+          const ip = wurzel("p1");
+          out.d = { p: keys(muell).filter(x => x[0] == "p"), fragen: rf.zahl, zu: ip >= 0 && V().isContainer(ip) && !V().isContainerOpen(ip) };
+          baum.selectedIndex = -1; await ruhig(300);
+          return out;""")
+        finally:
+            m.js('Services.prefs.setBoolPref("mail.warn_on_collapsed_thread_operation", %s); Services.prefs.setBoolPref("mail.warn_on_delete_from_trash", %s); return 1;'
+                 % ("true" if (warn or [True, True])[0] else "false", "true" if (warn or [True, True])[1] else "false"))
+            m.cmd("WebDriver:SetTimeouts", {"script": 30000})
+        a, b, c, dd = res.get("a") or {}, res.get("b") or [], res.get("c") or {}, res.get("d") or {}
+        ok = (res.get("aZu") is True and a.get("eins") == ["s1", "s2", "s3"] and a.get("zwei") == ["s2", "t2"]
+              and a.get("muell") == ["t1", "t2", "t3"] and a.get("fragen") == 1 and a.get("einzeln") is True
+              and len(b) == 3 and all(x.get("alle") and x.get("zu") and x.get("gewaehlt") and x.get("fragen") == 0 for x in b)
+              and c.get("drei") == [] and c.get("fragen") == 1
+              and dd.get("p") == ["p1", "p2", "p2", "p3"] and dd.get("fragen") == 1 and dd.get("zu") is True)
+        return ok, f"{res}"
+    check("Zugeklappte Unterhaltung mit Kopie in einem zweiten Ordner: Entf löscht nur ihre drei Mails mit einer Rückfrage, die Kopie bleibt als Karte; Gelesen, Stern, Schlagwort treffen alle drei; ohne Kopie und im Papierkorb wie bisher", collapsed_thread_copies, results)
+
+    def junk_menu_during_search():
+        # A4, U12rU: während einer Suche über alle Postfächer trifft das Ordnermenü den gewählten Ordner, nicht den
+        # Suchordner. „Erase Junk Mail“ am Spam-Ordner löscht nur dessen Spam, die als Spam markierte Mail im anderen
+        # Ordner bleibt (Gegenprobe: lief der Befehl am Suchordner, verschwände sie – Thunderbird löscht dann in allen
+        # Ordnern der Suche); „Mark as Read by Date“ öffnet den Dialog für den gemeinten Ordner, Abbrechen ändert nichts;
+        # am leeren Spam-Ordner geschieht nichts
+        res = m.js(LOESCH_JS + r"""
+          const T = "LoJ" + lnr(), t0 = Date.now() - 3600000;
+          const brief = (key, n, read = true) => ({ id: `${T}-${key}`, from: "Werbung Probe <werbung@example.invalid>", subject: `${T} Angebot ${key}`, date: new Date(t0 - n * 60000), read });
+          const fJ = await folder(T + "-Spam", [brief("j1", 1), brief("j2", 2), brief("j3", 3)], Ci.nsMsgFolderFlags.Junk);
+          const fN = await folder(T + "-Post", [brief("n1", 4), brief("n2", 5, false)]);
+          const fL = await folder(T + "-Leer", [], Ci.nsMsgFolderFlags.Junk);
+          for (const [f, k] of [[fJ, "j1"], [fJ, "j2"], [fN, "n1"]]) f.msgDatabase.getMsgHdrForMessageID(`${T}-${k}@example.invalid`).setStringProperty("junkscore", "100");
+          const keys = f => ids(f).filter(x => x.startsWith(T + "-")).map(x => x.slice(T.length + 1));
+          const treffer = () => [...Array(V()?.rowCount || 0).keys()].map(i => kurz(hAt(i))).filter(x => x?.startsWith(T + "-")).map(x => x.slice(T.length + 1)).sort();
+          const bar = d.querySelector("#unifiedToolbarContent global-search-bar");
+          const fire = (type, text) => bar.dispatchEvent(new CustomEvent(type, { detail: text, cancelable: true }));
+          const fertig = () => !a3.document.documentElement.hasAttribute("mc-search-stage") && !a3.gViewWrapper?.searching;
+          const popup = a3.document.getElementById("folderPaneContext");
+          const menue = async (f, id) => {
+            const r = await until(() => [...a3.document.querySelectorAll("#folderTree li")].find(li => li.uri == f.URI)?.querySelector(".container"), 6000);
+            if (!r) return "keine Zeile";
+            const auf = new Promise(x => popup.addEventListener("popupshown", x, { once: true }));
+            r.dispatchEvent(new a3.MouseEvent("contextmenu", { bubbles: true, button: 2, clientX: 20, clientY: 10 }));
+            await Promise.race([auf, wait(3000)]);
+            const it = a3.document.getElementById(id);
+            if (popup.state != "open" || !it || it.hidden) { popup.hidePopup(); await ruhig(300); return "kein Punkt"; }
+            popup.activateItem(it); await ruhig(300); return "ok"; };
+          const out = {};
+          await showFolder(fN);
+          // Suche über alle Postfächer (ob der Spam-Ordner dazugehört, entscheidet die Suche; die Mails in „Post“ sind dabei)
+          fire("search", T); await bis(() => fertig() && ["n1", "n2"].every(k => treffer().includes(k)), "Suche mit Treffern", 15000); await ruhig(600);
+          out.suche = treffer();
+          out.erase = await menue(fJ, "mcFolderEraseJunk");
+          await until(() => keys(fJ).length < 3, 8000); await ruhig(1500);
+          out.nachErase = { spam: keys(fJ), post: keys(fN) };
+          // „Mark as Read by Date“: der Dialog gilt dem gemeinten Ordner; abbrechen
+          let dialog = null;
+          const obs = (sub, topic) => { if (topic == "domwindowopened") sub.addEventListener("load", () => {
+            if (!/markByDate/.test(sub.location.href)) return;
+            dialog = sub.arguments?.[0]?.URI || "?"; sub.setTimeout(() => sub.document.querySelector("dialog")?.cancelDialog(), 100); }, { once: true }); };
+          Services.ww.registerNotification(obs);
+          try { out.datum = await menue(fN, "mcFolderReadByDate"); await until(() => dialog, 8000);
+                await until(() => ![...Services.wm.getEnumerator(null)].some(x => /markByDate/.test(x.location.href)), 4000); await ruhig(800); }
+          finally { Services.ww.unregisterNotification(obs); }
+          out.dialogOrdner = dialog == fN.URI ? "gemeint" : dialog; out.ungelesen = fN.getNumUnread(false);
+          // leerer Spam-Ordner: nichts geschieht
+          out.leer = await menue(fL, "mcFolderEraseJunk"); await ruhig(1500);
+          out.nachLeer = { spam: keys(fJ), post: keys(fN), leer: keys(fL) };
+          fire("autocomplete", ""); await until(fertig, 5000); await ruhig(800);
+          return out;""")
+        ok = (res.get("erase") == "ok" and res.get("nachErase") == {"spam": ["j3"], "post": ["n1", "n2"]}
+              and res.get("datum") == "ok" and res.get("dialogOrdner") == "gemeint" and res.get("ungelesen") == 1
+              and res.get("leer") == "ok" and res.get("nachLeer") == {"spam": ["j3"], "post": ["n1", "n2"], "leer": []})
+        return ok, f"{res}"
+    check("Ordnermenü während der Suche: Erase Junk Mail löscht nur den Spam des gewählten Ordners, Spam-markierte Treffer anderer Ordner bleiben; Mark as Read by Date gilt dem gemeinten Ordner, Abbrechen ändert nichts; leerer Ordner bleibt still", junk_menu_during_search, results)
+
+    def section_arrow_delete_key():
+        # A5, U7JXg (N27): Fokus per Tab auf dem Pfeil eines Abschnitts der Ordnerliste, Entf und Rücktaste (echte Tasten)
+        # löschen keine Mail und fragen nichts; nach einem Mausklick auf den Pfeil kommt höchstens die Ordner-Rückfrage
+        # (abgebrochen), keine Mail verschwindet. Gegenprobe: dieselbe Taste in der Mailliste löscht die gewählte Mail –
+        # die Taste erreicht also Thunderbirds Löschbefehl; ohne den Bau löschte sie auch vom Pfeil aus
+        res = m.js(LOESCH_JS + r"""
+          const T = "LoP" + lnr(), t0 = Date.now() - 3600000;
+          const f = await folder(T, ["x", "y", "z"].map((k, i) => ({ id: `${T}-${k}`, from: "Lena Probe <lena@example.invalid>", subject: `${T} Pfeil ${k}`, date: new Date(t0 - i * 60000), read: true })));
+          await showFolder(f); await asCards(); a3.gViewWrapper.showUnthreaded = true; await ruhig(400);
+          baum.selectedIndex = 1; await stimmig();
+          const zahl = () => [...f.messages].length, gew = () => kurz(hAt(baum.selectedIndex));
+          const vorher = { n: zahl(), sel: gew() };
+          const tree = a3.document.getElementById("folderTree");
+          const modes = [...tree.querySelectorAll(":scope > li[data-mode]")].filter(li => li.dataset.mode != "mc-search" && li.querySelector(".mc-mode-twisty")?.getBoundingClientRect().width);
+          // möglichst ein Abschnitt ohne den Testordner (Zuklappen soll die gewählte Zeile nicht verstecken)
+          const li = modes.find(x => ![...x.querySelectorAll("li")].some(y => y.uri == f.URI)) || modes[0];
+          const tw = li?.querySelector(".mc-mode-twisty");
+          if (!tw) return { fehlt: "Pfeil" };
+          const druck = tastatur(), out = { vorher };
+          let rf = rueckfragen(false);
+          try { tw.focus(); await ruhig(200); out.fokus = a3.document.activeElement == tw || !!a3.document.activeElement?.closest?.(".mc-mode-twisty");
+                druck("Delete", "Delete", 46); await ruhig(800); druck("Backspace", "Backspace", 8); await ruhig(800); }
+          finally { rf.ende(); }
+          out.taste = { n: zahl(), sel: gew(), fragen: rf.zahl };
+          const zuVor = li.classList.contains("collapsed") || li.hasAttribute("collapsed");
+          rf = rueckfragen(false);
+          try { tw.dispatchEvent(new a3.MouseEvent("click", { bubbles: true, cancelable: true, button: 0, detail: 1 })); await ruhig(600);
+                druck("Delete", "Delete", 46); await ruhig(1500); }
+          finally { rf.ende(); }
+          out.maus = { n: zahl(), sel: gew(), fragen: rf.zahl, ordner: root.containsChildNamed(T) && f.parent == root };
+          // Abschnitt wie vorher
+          if ((li.classList.contains("collapsed") || li.hasAttribute("collapsed")) != zuVor) { tw.dispatchEvent(new a3.MouseEvent("click", { bubbles: true, cancelable: true, button: 0, detail: 1 })); await ruhig(600); }
+          // Gegenprobe: in der Mailliste löscht Entf die gewählte Mail
+          await showFolder(f); baum.selectedIndex = 1; await stimmig(); baum.table.body.focus(); await ruhig(300);
+          rf = rueckfragen(false);
+          try { druck("Delete", "Delete", 46); await until(() => zahl() < vorher.n, 4000); await ruhig(600); } finally { rf.ende(); }
+          out.gegenprobe = { n: zahl(), weg: ![...f.messages].some(h => kurz(h) == vorher.sel) };
+          baum.selectedIndex = -1; await ruhig(300);
+          return out;""")
+        v, t, mo, g = res.get("vorher") or {}, res.get("taste") or {}, res.get("maus") or {}, res.get("gegenprobe") or {}
+        ok = (res.get("fokus") is True and t.get("n") == v.get("n") == 3 and t.get("sel") == v.get("sel") and t.get("fragen") == 0
+              and mo.get("n") == 3 and mo.get("sel") == v.get("sel") and mo.get("fragen", 9) <= 1 and mo.get("ordner") is True
+              and g.get("n") == 2 and g.get("weg") is True)
+        return ok, f"{res}"
+    check("Ordnerliste: Entf und Rücktaste auf dem Pfeil eines Ordnerabschnitts löschen keine Mail (auch nach Klick auf den Pfeil höchstens die Ordner-Rückfrage), dieselbe Taste in der Mailliste löscht wie gewohnt", section_arrow_delete_key, results)
+
+    def attachment_card_stays():
+        # A6, U7Bt8 (N11), Lokale Ordner: Anhang löschen bzw. abtrennen ersetzt die Mail durch eine neue Fassung (neue
+        # Mail, alte gelöscht). Die Karte der Konversation bleibt an ihrem Platz und es gibt in keinem Bild eine zweite
+        # Karte; die Liste (neueste oben) behält ihre Auswahl; „Antworten“ auf der Karte gilt der neuen Fassung.
+        # Gegenprobe: ohne den Bau zeigte die Karte weiter auf die gelöschte Mail (Antwort mit altem Schlüssel) bzw. die
+        # neue Fassung käme als zweite Karte dazu
+        m.cmd("WebDriver:SetTimeouts", {"script": 150000})
+        try:
+            res = m.js((KONV_JS + r"""
+          const { AttachmentInfo } = ChromeUtils.importESModule("resource:///modules/AttachmentInfo.sys.mjs");
+          const T = "LoH" + String(Date.now()).slice(-7), f = folder(T); await ruhig(500);
+          const brief = (from, to, subject, id, refs, minutesAgo, anhang) => unescape(encodeURIComponent([`From: ${from}`, `To: ${to}`, `Subject: ${subject}`,
+            `Date: ${new Date(Date.now() - minutesAgo * 60000).toUTCString().replace("GMT", "+0000")}`, `Message-ID: <${id}@example.invalid>`,
+            ...(refs ? [`In-Reply-To: <${refs}@example.invalid>`, `References: <${refs}@example.invalid>`] : []), "MIME-Version: 1.0",
+            ...(anhang ? [`Content-Type: multipart/mixed; boundary="halo-grenze"`, "", "--halo-grenze", "Content-Type: text/plain; charset=UTF-8", "",
+              "Erfundene Testnachricht mit Anhang.", "", "--halo-grenze", `Content-Type: text/plain; name="${anhang}"`,
+              `Content-Disposition: attachment; filename="${anhang}"`, "", "Inhalt des erfundenen Anhangs.", "", "--halo-grenze--", ""]
+              : ["Content-Type: text/plain; charset=UTF-8", "", "Erfundene Antwort.", ""])].join("\r\n")));
+          const lf = f.QueryInterface(Ci.nsIMsgLocalMailFolder);
+          lf.addMessage(brief(anna, ich, `${T} Anhang`, `${T}-1`, null, 180, "halo-loeschen.txt"));
+          lf.addMessage(brief(ich, anna, `Re: ${T} Anhang`, `${T}-2`, `${T}-1`, 120, null));
+          lf.addMessage(brief(anna, ich, `Re: ${T} Anhang`, `${T}-3`, `${T}-2`, 60, "halo-abtrennen.txt"));
+          await bis(() => f.getTotalMessages(false) >= 3, "Testmails", 5000);
+          await index([f], 3);
+          const a3 = await openFolder(f);
+          a3.gViewWrapper.sort(Ci.nsMsgViewSortType.byDate, Ci.nsMsgViewSortOrder.descending); await ruhig(400);
+          // in der Liste die Mail ohne Anhang wählen: beide Mails mit Anhang stehen dann nur als Karten der Konversation
+          await choose(a3, `${T}-2`, [`${T}-1`, `${T}-2`, `${T}-3`]);
+          const sent = [], compose = w.ComposeMessage;
+          w.ComposeMessage = (type, format, fo, uris) => { sent.push([...uris].map(u => u.split("#").pop()).join()); };
+          const inhalt = c => c?.querySelector(".mc-conv-browser")?.contentDocument?.getElementById("messagepane")?.contentWindow;
+          const listenwahl = () => kurzId(a3.gDBView.getMsgHdrAt(a3.threadTree.selectedIndex));
+          const dir = PathUtils.join(PathUtils.tempDir, "halo-abtrennen-" + T);
+          const durchgang = async (id, art) => {
+            const c = karte(a3, id), cw = c?.querySelector(".mc-conv-browser")?.contentWindow;
+            const att = await until(() => [...(cw?.currentAttachments || [])].find(x => x.name?.startsWith("halo-")), 8000);
+            if (!att) return { fehlt: "Anhang", karten: karten(a3) };
+            const alt = c.__mcHdr, altKey = alt.messageKey, platz = karten(a3).indexOf(id), liste = listenwahl();
+            const bilder = new Set(); let lauf = true;
+            const tick = () => { if (!lauf) return; bilder.add(karten(a3).filter(x => x == id).length); a3.requestAnimationFrame(tick); };
+            a3.requestAnimationFrame(tick);
+            const neu = () => [...f.messages].find(h => kurzId(h) == id && h.messageKey != altKey);
+            try {
+              if (art == "loeschen") await AttachmentInfo.deleteAttachments(alt, [att], true);
+              else { await IOUtils.makeDirectory(dir); await AttachmentInfo.detachAttachments(alt, [att], dir); }
+              await bis(() => neu() && karte(a3, id)?.__mcHdr?.messageKey == neu().messageKey, "Karte auf neuer Fassung", 10000); await ruhig(800);
+            } finally { lauf = false; }
+            const r = { bilder: [...bilder].sort(), platz: [platz, karten(a3).indexOf(id)], alteDa: [...f.messages].some(h => h.messageKey == altKey),
+                        zahl: [...f.messages].filter(h => kurzId(h) == id).length, liste: [liste, listenwahl()] };
+            // „Antworten“ auf der Karte: Karte anklicken (umrandet), Antworten
+            const k = karte(a3, id), kw = inhalt(k);
+            kw?.document?.body?.dispatchEvent(new kw.MouseEvent("click", { bubbles: true, button: 0 }));
+            await until(() => k?.classList.contains("mc-selected"), 3000); await ruhig(300);
+            sent.length = 0; a3.commandController.doCommand("cmd_reply"); await ruhig(300);
+            r.antwort = sent.length == 1 && sent[0] == String(neu()?.messageKey) ? "neue Fassung" : [...sent, "neu " + neu()?.messageKey, "alt " + altKey];
+            return r;
+          };
+          const out = {};
+          try {
+            out.karten = karten(a3);
+            out.loeschen = await durchgang(`${T}-1`, "loeschen");
+            out.abtrennen = await durchgang(`${T}-3`, "abtrennen");
+          } finally {
+            w.ComposeMessage = compose;
+            try { await IOUtils.remove(dir, { recursive: true }); } catch {} // gewollt: Ordner gibt es nur nach dem Abtrennen
+            await closeFolder(a3);
+          }
+          return out;""").replace("__BILDFOLGE__", "false"))
+        finally:
+            m.cmd("WebDriver:SetTimeouts", {"script": 30000})
+
+        def gut(x):
+            x = x or {}
+            platz, liste = x.get("platz") or [-1, -2], x.get("liste") or [0, 1]
+            return (x.get("bilder") == [1] and platz[0] >= 0 and platz[0] == platz[1] and x.get("alteDa") is False and x.get("zahl") == 1
+                    and liste[0] == liste[1] and x.get("antwort") == "neue Fassung")
+        ok = len(res.get("karten") or []) == 3 and gut(res.get("loeschen")) and gut(res.get("abtrennen"))
+        return ok, f"{res}"
+    check("Konversation: Anhang löschen und abtrennen – die Karte bleibt an ihrem Platz ohne zweite Karte in keinem Bild, die Auswahl der Liste bleibt, Antworten auf der Karte gilt der neuen Fassung", attachment_card_stays, results)
+
+    def menu_card_vanished_reply():
+        # A8, U1CMU: Rechtsklick auf eine Karte der Konversation, bei offenem Menü wird ihre Mail von außen gelöscht (Karte
+        # verschwindet), dann „Reply“ im Menü: kein Verfassen-Fenster (ComposeMessage ist eine Attrappe und zählt).
+        # Danach Antworten per Befehl der Taste: genau ein Fenster, für eine vorhandene Mail der Konversation.
+        # Gegenprobe: ohne den Bau öffnete „Reply“ ein Fenster für die neueste übrige Karte
+        m.cmd("WebDriver:SetTimeouts", {"script": 150000})
+        try:
+            res = m.js((KONV_JS + r"""
+          const T = "LoR" + String(Date.now()).slice(-7), f = folder(T); await ruhig(500);
+          const add = (...a) => f.QueryInterface(Ci.nsIMsgLocalMailFolder).addMessage(mail(...a));
+          add(anna, ich, `${T} Menue`, `${T}-1`, null, 180); add(ich, anna, `Re: ${T} Menue`, `${T}-2`, `${T}-1`, 120); add(anna, ich, `Re: ${T} Menue`, `${T}-3`, `${T}-2`, 60);
+          await bis(() => f.getTotalMessages(false) >= 3, "Testmails", 5000);
+          await index([f], 3);
+          const a3 = await openFolder(f);
+          await choose(a3, `${T}-1`, [`${T}-1`, `${T}-2`, `${T}-3`]);
+          const sent = [], compose = w.ComposeMessage;
+          w.ComposeMessage = (type, format, fo, uris) => { sent.push([...uris].map(u => u.split("#").pop()).join()); };
+          const inhalt = c => c?.querySelector(".mc-conv-browser")?.contentDocument?.getElementById("messagepane")?.contentWindow;
+          const ctx = a3.document.getElementById("mailContext"), out = { karten: karten(a3) };
+          try {
+            const cw = inhalt(karte(a3, `${T}-3`));
+            if (cw) { const r = cw.document.body.getBoundingClientRect(), x = r.left + 20, y = r.top + 10;
+              if (cw.synthesizeMouseEvent) cw.synthesizeMouseEvent("contextmenu", x, y, { button: 2, buttons: 2, clickCount: 1 }, {});
+              else cw.windowUtils.sendMouseEvent("contextmenu", x, y, 2, 1, 0); }
+            await until(() => ctx.state == "open", 3000); out.menue = ctx.state;
+            // die Mail der Karte von außen löschen
+            const weg = hdr(f, `${T}-3`), wegKey = String(weg?.messageKey);
+            f.deleteMessages([weg], null, true, false, null, false);
+            out.kartWeg = !!await until(() => !karte(a3, `${T}-3`), 5000);
+            const it = a3.document.getElementById("navContext-reply");
+            out.punkt = !it || it.hidden ? "fehlt" : it.disabled || it.getAttribute("disabled") == "true" ? "grau" : "an";
+            if (ctx.state == "open" && out.punkt == "an") ctx.activateItem(it);
+            await ruhig(800); out.ausMenue = sent.length;
+            if (ctx.state == "open") ctx.hidePopup(); await until(() => ctx.state == "closed", 2000); await ruhig(300);
+            sent.length = 0; a3.commandController.doCommand("cmd_reply"); await ruhig(300);
+            const da = [...f.messages].map(h => String(h.messageKey));
+            out.taste = { zahl: sent.length, vorhanden: sent.length == 1 && da.includes(sent[0]), nichtWeg: !sent.includes(wegKey) };
+          } finally {
+            w.ComposeMessage = compose;
+            if (ctx.state == "open") ctx.hidePopup();
+            await closeFolder(a3);
+          }
+          return out;""").replace("__BILDFOLGE__", "false"))
+        finally:
+            m.cmd("WebDriver:SetTimeouts", {"script": 30000})
+        t = res.get("taste") or {}
+        ok = (len(res.get("karten") or []) == 3 and res.get("menue") == "open" and res.get("kartWeg") is True and res.get("punkt") in ("an", "grau")
+              and res.get("ausMenue") == 0 and t.get("zahl") == 1 and t.get("vorhanden") is True and t.get("nichtWeg") is True)
+        return ok, f"{res}"
+    check("Konversation: Reply im Rechtsklick-Menü einer Karte, die bei offenem Menü verschwunden ist, öffnet kein Verfassen-Fenster; Antworten per Taste danach wie gewohnt", menu_card_vanished_reply, results)
+
+    def touch_menu_delete():
+        # A8a, SWI3w (Mac, Windows, Linux): langes Drücken mit dem Finger kommt als „contextmenu“ mit der linken Taste und
+        # Quelle Finger (inputSource 5). Auf der nicht gewählten Mail M2: Menü „Delete“ löscht M2, M1 bleibt. Gegenprobe:
+        # ohne den Bau hielt Thunderbird das Ereignis für die Tastatur und öffnete das Menü der gewählten M1 – dann fehlte M1
+        res = m.js(LOESCH_JS + r"""
+          const T = "LoG" + lnr(), t0 = Date.now() - 3600000;
+          const f = await folder(T, [1, 2].map(n => ({ id: `${T}-m${n}`, from: "Lena Probe <lena@example.invalid>", subject: `${T} Finger ${n}`, date: new Date(t0 - n * 60000), read: true })));
+          await showFolder(f); await asCards(); a3.gViewWrapper.showUnthreaded = true;
+          a3.gViewWrapper.sort(Ci.nsMsgViewSortType.byDate, Ci.nsMsgViewSortOrder.descending); await ruhig(600);
+          const zeile = k => [...Array(V().rowCount).keys()].find(i => kurz(hAt(i)) == `${T}-${k}`) ?? -1;
+          baum.selectedIndex = zeile("m1"); await stimmig();
+          const row = await until(() => baum.getRowAtIndex(zeile("m2")), 3000);
+          if (!row) return { fehlt: "Zeile M2" };
+          const r = row.getBoundingClientRect(), x = Math.round(r.left + r.width / 2), y = Math.round(r.top + r.height / 2);
+          const ev = new a3.MouseEvent("contextmenu");
+          if (typeof ev.initNSMouseEvent != "function") return { fehlt: "initNSMouseEvent" };
+          ev.initNSMouseEvent("contextmenu", true, true, a3, 0, Math.round(a3.mozInnerScreenX + x), Math.round(a3.mozInnerScreenY + y), x, y,
+            false, false, false, false, 0, null, 0, 5);
+          const ctx = a3.document.getElementById("mailContext"), out = { quelle: ev.mozInputSource, taste: ev.button };
+          (row.querySelector("td") || row).dispatchEvent(ev);
+          await until(() => ctx.state == "open", 3000); out.menue = ctx.state;
+          out.gewaehlt = baum.selectedIndices.map(i => kurz(hAt(i)).slice(T.length + 1));
+          const del = a3.document.getElementById("navContext-delete");
+          if (ctx.state == "open" && del && !del.hidden && !del.disabled) ctx.activateItem(del); else if (ctx.state == "open") ctx.hidePopup();
+          await until(() => [...f.messages].length < 2, 5000); await ruhig(600);
+          out.ordner = ids(f).map(x => x.slice(T.length + 1)); out.papierkorb = ids(muell).filter(x => x.startsWith(T + "-")).map(x => x.slice(T.length + 1));
+          baum.selectedIndex = -1; await ruhig(300);
+          return out;""")
+        ok = (res.get("quelle") == 5 and res.get("taste") == 0 and res.get("menue") == "open" and res.get("gewaehlt") == ["m2"]
+              and res.get("ordner") == ["m1"] and res.get("papierkorb") == ["m2"])
+        return ok, f"{res}"
+    check("Mailliste: langes Drücken mit dem Finger auf eine nicht gewählte Mail, Delete im Menü löscht genau diese Mail, die gewählte bleibt", touch_menu_delete, results)
+
+
 def run_checks(m, version, profile, results):
     global SCREEN_W
     # verfügbare Bildschirmbreite (Windows-VM: 1024 px) – einige Breitenprüfungen hängen davon ab
@@ -27521,6 +28122,7 @@ def run_checks(m, version, profile, results):
 
     maillist_checks(m, results)
     scrollbar_checks(m, results)
+    loeschen_checks(m, results)
 
     def reading():
         res = m.js(MESSAGE_JS + '''

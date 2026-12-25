@@ -1474,6 +1474,7 @@ const SendLater = {
       const strangers = new Map(); // Kennungen ohne Auftrag hier → ihr Entwurf (Kopfzeile)
       let complete = update; // alle Ordner frisch gelesen
       const fresh = new Set(); // in dieser Runde frisch gelesene Ordner (Adressen)
+      const unread = new Set(); // Ordner, deren Verzeichnis in dieser Runde nicht lesbar war (Adressen)
       let reached = true; // kein Abruf gescheitert
       let moved = 0;
       for (const folder of folders) {
@@ -1531,10 +1532,11 @@ const SendLater = {
         if (ask) {
           await this.bindKeys(folder, jobs); // (nur frisch gelesen)
         }
-        let changed = [], due;
+        let changed = [], due, read;
         const collect = proof && captured;
         if (pre && !ask) {
           due = pre.due;
+          read = pre.info;
           changed = pre.changed;
           pre.seen.forEach(id => seen.add(id));
           pre.strangers.forEach((hdr, id) => strangers.set(id, hdr));
@@ -1548,9 +1550,19 @@ const SendLater = {
         } else {
           const mine = { next: Infinity, grace: Infinity, held: false, touched: false };
           due = this.dueIn(folder, seen, ids, collect ? unproven : null, strangers, changed, mine);
+          read = mine;
           info.next = Math.min(info.next, mine.next, mine.grace);
           info.held ||= mine.held;
           info.touched ||= mine.touched;
+        }
+        // Verzeichnis nicht lesbar: kein frischer Stand. Nichts gilt als verschwunden, kein Hinweis, nichts abgesagt;
+        // liegt hier ein fälliger Auftrag, gleich die nächste Runde, sonst wie gewohnt (Meldung des Ordners, 10 Minuten)
+        if (read.unreadable) {
+          unread.add(folder.URI);
+          fresh.delete(folder.URI);
+          complete = false;
+          again ||= [...jobs.values()].some(j => j.folder == folder.URI && j.at <= Date.now());
+          continue;
         }
         for (const { hdr, job, copy } of changed) {
           // nur mit frischem Stand (lokal immer; IMAP nur nach geglücktem Abruf in dieser Runde)
@@ -1663,7 +1675,8 @@ const SendLater = {
           if (stopped()) {
             break;
           }
-          if (jobs.get(job.id) != job || !job.messageId || job.stale || open.has(job.id)) {
+          // (Ordner nicht lesbar: ob der Entwurf noch liegt, ist unbekannt)
+          if (jobs.get(job.id) != job || !job.messageId || job.stale || open.has(job.id) || unread.has(job.folder)) {
             continue;
           }
           const gone = !seen.has(job.id);
@@ -1804,6 +1817,10 @@ const SendLater = {
     try {
       db = folder.msgDatabase;
     } catch {
+      // gewollt: Verzeichnis gerade nicht lesbar (nach Absturz, „Reparieren“). Kein Stand, nicht „leer“
+      if (info) {
+        info.unreadable = true;
+      }
       return [];
     }
     const now = Date.now();

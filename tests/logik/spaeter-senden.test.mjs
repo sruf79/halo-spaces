@@ -1883,3 +1883,21 @@ test("Später senden: taucht der Entwurf nach dem Hinweis wieder auf, ist die Ma
   await w.SendLater.check();
   assert.equal(w.gesendet.length, 1);
 });
+
+for (const typ of ["none", "imap"]) {
+  test(`Später senden: Entwurfsordner gerade nicht lesbar (${typ}, msgDatabase wirft) – kein Hinweis „nicht mehr geplant“, nichts abgesagt; wieder lesbar geht die Mail genau einmal hinaus`, async () => {
+    const w = await geplant({ typ }, -60000);
+    const db = Object.getOwnPropertyDescriptor(w.entwuerfe, "msgDatabase");
+    Object.defineProperty(w.entwuerfe, "msgDatabase", { configurable: true, get() { throw new Error("NS_MSG_ERROR_FOLDER_SUMMARY_OUT_OF_DATE"); } });
+    await w.SendLater.check();
+    await w.SendLater.check(true);
+    const job = w.SendLater.jobs.get("plan-1");
+    assert.deepEqual([w.hinweise, w.gesendet.length, !!job.gone, !!job.lost, !!job.told], [[], 0, false, false, false]);
+    Object.defineProperty(w.entwuerfe, "msgDatabase", db);
+    w.job.at = Date.now() - 1000;
+    w.entwuerfe.mails[0].setStringProperty("x-halo-scheduled", `${w.job.at} plan-1`);
+    await w.SendLater.check();
+    await w.SendLater.check();
+    assert.deepEqual([w.hinweise, w.gesendet.length], [[], 1]);
+  });
+}

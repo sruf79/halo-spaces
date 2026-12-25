@@ -105,3 +105,14 @@ test("Aufgaben: Prozentzahl gilt der Aufgabe, bei der das Feld geöffnet wurde, 
   assert.equal(ohne.shown, true);
   assert.equal(ohne.p, 100);
 });
+
+test("Aufgaben: die Tabellenansicht ist gestrichen, ein gespeichertes „table“ zeigt Karten und wird einmal gelöscht", () => {
+  const KEY = "extensions.mailcards.taskView";
+  const alt = lade({ prefs: { [KEY]: "table" } });
+  assert.equal(alt.taskView(), "list");
+  assert.equal(alt.prefs.has(KEY), false);
+  assert.equal(alt.taskView(), "list");
+  assert.equal(lade({ prefs: { [KEY]: "board" } }).taskView(), "board");
+  assert.equal(lade().taskView(), "list");
+  assert.equal(lade({ prefs: { [KEY]: "Unsinn" } }).taskView(), "list");
+});

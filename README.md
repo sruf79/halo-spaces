@@ -159,7 +159,7 @@ The search field sits top right:
   <img src="screenshots/tasks.png" alt="Tasks in the Kanban view" width="100%">
 </p>
 
-- **Tasks** laid out like Mail: **card**, **table** or **Kanban** view, details editable right in the column, archive done tasks
+- **Tasks** laid out like Mail: **card** or **Kanban** view, details editable right in the column, archive done tasks
 
 ### One address book
 

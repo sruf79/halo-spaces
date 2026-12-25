@@ -2144,7 +2144,10 @@ class EnhancerKalender {
     // Alle Knöpfe der Zeile, nicht nur ab dem Suchfeld: klappen Knöpfe weiter
     // links ein (Junk, Mark), rückten die übrigen sonst gleich zu Beginn nach
     const content = d.getElementById("unifiedToolbarContent");
-    const kidsAll = content ? [...content.children] : [];
+    // Auch die Hinweis-Box (Add-on-Puzzle) gleitet mit: sie ist in Thunderbird ein Geschwister der Leiste, kein
+    // Kind, und stand sonst gleich im ersten Bild am Ziel (sprang); ohne Symbol ist sie 0 px breit und fällt raus
+    const noteBox = d.getElementById("notification-popup-box");
+    const kidsAll = content ? [...content.children, ...(noteBox ? [noteBox] : [])] : [];
     const place = li => {
       const r = !li.hidden && li.getBoundingClientRect();
       return r?.width ? r.left : null;

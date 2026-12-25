@@ -1797,6 +1797,88 @@ function fixFieldColons(doc, changed) {
     }
   }
 }
+// Aktivitätsfenster wie Apple Mail „Activity“: Titel, erste Größe 300 × 165 (nur ohne gemerkte Größe), Laufendes
+// über Beendetem, leerer Zustand, „Clear List“ nur mit Beendetem; dazu der Balken-Fehler von Thunderbird
+// (onProgressChanged nimmt den ersten Balken des Fensters statt den eigenen). Aussehen: userChrome.css „Aktivitäten“
+function hookActivityWindow(win) {
+  const url = "chrome://messenger/content/activity.xhtml";
+  const root = win.document.documentElement;
+  if (root && !Services.xulStore.hasValue(url, "activityManager", "width")) {
+    root.setAttribute("width", "300");
+    root.setAttribute("height", "165");
+  }
+  win.addEventListener("DOMContentLoaded", () => {
+    const doc = win.document;
+    doc.querySelector("title")?.removeAttribute("data-l10n-id");
+    doc.title = tr("Activity");
+    const view = doc.getElementById("activityView");
+    if (!view) {
+      return;
+    }
+    view.setAttribute("mc-empty", tr("No activity"));
+    const meterOf = li => li.querySelector(":scope > progress.progressmeter");
+    const running = li => !!(meterOf(li) && !meterOf(li).hidden);
+    const eigenerWert = li => li.activityListener.onProgressChanged(li.activity, li.activity.lastStatusText,
+      li.activity.workUnitComplete, li.activity.totalWorkUnits);
+    const tidy = () => {
+      const items = [...view.querySelectorAll("li[is='activity-process-item']")];
+      let neu = false;
+      for (const li of items) {
+        const meter = meterOf(li);
+        if (meter && !li.__mcFixed) {
+          li.__mcFixed = true;
+          neu = true;
+          li.activityListener.onProgressChanged = (act, statusText, done, total) => {
+            if (total == 0) {
+              meter.removeAttribute("value");
+            } else {
+              meter.value = (100.0 * done) / total;
+            }
+            li.statusText = statusText;
+          };
+        }
+        const text = li.querySelector(".displayText");
+        if (text) {
+          text.title = text.textContent;
+        }
+      }
+      // Beim Einfügen einer Zeile lief noch Thunderbirds alter Listener und schrieb ihren Wert in den ersten Balken
+      // des Fensters: dann alle korrigierten Zeilen einmal auf ihren eigenen Wert setzen, nicht nur die neue
+      if (neu) {
+        for (const li of items) {
+          if (li.__mcFixed) {
+            try {
+              eigenerWert(li);
+            } catch (e) {
+              debugLog("activity value", String(e).slice(0, 120));
+            }
+          }
+        }
+      }
+      for (const li of view.querySelectorAll("li.activityitem")) {
+        li.toggleAttribute("mc-run", running(li));
+      }
+      const cards = [];
+      for (const li of [...view.children].filter(c => c.localName == "li")) {
+        const run = li.classList.contains("activitygroup") ? [...li.querySelectorAll("li.activityitem")].some(running) : running(li);
+        li.toggleAttribute("mc-run", run);
+        li.toggleAttribute("mc-card", !run);
+        li.removeAttribute("mc-top");
+        li.removeAttribute("mc-bottom");
+        if (!run) {
+          cards.push(li);
+        }
+      }
+      cards[0]?.setAttribute("mc-top", "");
+      cards.at(-1)?.setAttribute("mc-bottom", "");
+      doc.getElementById("activityContainer")?.toggleAttribute("mc-clearable",
+        [...view.querySelectorAll("li.activityitem")].some(li => !running(li)));
+    };
+    new win.MutationObserver(tidy).observe(view, { childList: true, subtree: true, attributes: true, attributeFilter: ["hidden"] });
+    tidy();
+  }, { once: true });
+}
+
 function hookFieldColons(win) {
   const doc = win.document;
   if (!doc?.documentElement || doc.__mcFieldColons) {
@@ -5240,9 +5322,15 @@ const TASK_LIST_MAX = 640;
 // „board“: Kanban-Ansicht – Karten in Spalten nach Fortschritt (0 %, 1–99 %,
 // 100 %), ohne Detailspalte (Details über das eigene Fenster); Entscheidung des
 // Maintainers vom 9.11.2026
+// Die Tabellenansicht ist gestrichen: ein gespeichertes „table“ gilt als
+// Kartenansicht und wird dabei einmal gelöscht (intern bleibt applyTaskView mit
+// „table“ für den Weg beim Abschalten, der Thunderbirds eigene Ansicht zurückholt)
 function taskView() {
   const v = Services.prefs.getCharPref(TASK_VIEW_PREF, "list");
-  return v == "table" || v == "board" ? v : "list";
+  if (v == "table") {
+    Services.prefs.clearUserPref(TASK_VIEW_PREF);
+  }
+  return v == "board" ? v : "list";
 }
 
 function applyTaskView(win, mode = taskView()) {
@@ -12570,6 +12658,9 @@ class CardEnhancer {
               fw.document.title = tr(ruleTitle);
             }, { once: true });
           }
+          if (url.startsWith("chrome://messenger/content/activity.xhtml") && doc.defaultView) {
+            hookActivityWindow(doc.defaultView);
+          }
           // Eigenschaften eines Kalenders aus dem Bereich Aufgaben: „List Info“
           if (url.startsWith("chrome://calendar/content/calendar-properties-dialog.xhtml") && doc.defaultView) {
             const lw = doc.defaultView;
@@ -17241,7 +17332,7 @@ class CardEnhancer {
         }
         if (popup.dataset.kind == "view") {
           // „list“ bleibt der gespeicherte Wert (Kompatibilität), heißt aber wie in der Mail „Kartenansicht“
-          popup.replaceChildren(...[["list", "Card View"], ["table", "Table View"], ["board", "Kanban View"]].map(([key, label]) => {
+          popup.replaceChildren(...[["list", "Card View"], ["board", "Kanban View"]].map(([key, label]) => {
             const item = d.createXULElement("menuitem");
             item.setAttribute("type", "radio");
             item.setAttribute("name", "mctaskview");

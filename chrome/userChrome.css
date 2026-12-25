@@ -1266,11 +1266,13 @@ body.layout-wide {
    Kante (x = 16 in jeder Dichte; vor dem Namen hält Thunderbird 12 px frei),
    über jedem außer dem ersten mehr Luft als darunter */
 :root[uidensity="compact"] {
+  --mt-side-row: 24px;
   --mt-section-h: 20px;
   --mt-section-gap: 8px;
 }
 
 :root[uidensity="touch"] {
+  --mt-side-row: 38px;
   --mt-section-h: 26px;
   --mt-section-gap: 12px;
 }
@@ -3769,6 +3771,9 @@ findbar .findbar-closebutton[data-mc-label] > .toolbarbutton-icon {
 :root[mc-standalone] #header-view-toolbar {
   flex-wrap: nowrap !important;
   overflow: hidden !important;
+  /* keine Rundung: die Zeile ist mit dem Innenabstand 46 px hoch, ihre 23 px Rundung schnitt sonst
+     den Rahmen der ersten und letzten Kapsel (19 px) oben außen ab */
+  border-radius: 0 !important;
   background: none !important;
   /* unten Platz für den Schatten der Kapseln (sonst schnitt overflow ihn
      samt Kontaktlinie ab); der Rand gleicht die Höhe wieder aus */
@@ -7979,12 +7984,53 @@ ul[is="customization-palette"] .preview-label {
 #activityManager ul.activityview {
   flex: 0 1 auto !important;
   border: none !important;
-  border-radius: 12px !important;
+  background-color: transparent !important;
+}
+
+/* Fenster „Activity“ wie Apple Mail: Laufendes (mc-run, setzt hookActivityWindow) ohne Fläche über den beendeten
+   Zeilen, die zusammen die graue Karte bilden (mc-card, oben mc-top, unten mc-bottom) */
+#activityManager ul#activityView {
+  display: flex !important;
+  flex-direction: column !important;
+}
+
+#activityManager ul#activityView > li {
+  flex: none !important;
+}
+
+#activityManager ul#activityView > li[mc-run] {
+  order: -1 !important;
+}
+
+#activityManager ul#activityView > li[mc-card] {
   background-color: var(--mt-control) !important;
 }
 
-#activityManager ul.activityview:empty {
-  background-color: transparent !important;
+#activityManager ul#activityView > li[mc-top] {
+  border-start-start-radius: 12px !important;
+  border-start-end-radius: 12px !important;
+}
+
+#activityManager ul#activityView > li[mc-bottom] {
+  border-end-start-radius: 12px !important;
+  border-end-end-radius: 12px !important;
+}
+
+/* leer: nur „No activity“, mittig, in der leisesten Textfarbe */
+#activityManager ul#activityView:empty {
+  flex: 1 1 auto !important;
+  justify-content: center !important;
+  align-items: center !important;
+}
+
+#activityManager ul#activityView:empty::after {
+  content: attr(mc-empty) !important;
+  color: var(--mt-text-tertiary, var(--mt-text-secondary)) !important;
+  font-size: calc(13px * var(--mt-font-scale, 1)) !important;
+}
+
+#activityManager #activityContainer:not([mc-clearable]) #clearListButton {
+  display: none !important;
 }
 
 /* Gruppen (mehrere Vorgänge eines Kontos): Überschrift klein und grau, ihre
@@ -7992,6 +8038,11 @@ ul[is="customization-palette"] .preview-label {
 #activityManager li.activitygroup > ul.activityview {
   border-radius: 0 !important;
   background-color: transparent !important;
+}
+
+/* Gruppenüberschrift nur über Beendetem (designer 23.12.2026) */
+#activityManager li.activitygroup[mc-run] > h2.contextDisplayText {
+  display: none !important;
 }
 
 #activityManager h2.contextDisplayText {
@@ -8009,8 +8060,9 @@ ul[is="customization-palette"] .preview-label {
   font-size: calc(13px * var(--mt-font-scale, 1)) !important;
 }
 
-/* feine Linie zwischen den Zeilen, ab der Schrift */
-#activityManager li:is(.activityitem, .activitygroup) + li:is(.activityitem, .activitygroup) {
+/* feine Linie zwischen den Zeilen, ab der Schrift (oberste Karte ohne; Laufendes eigene Linie unten) */
+#activityManager li.activitygroup li.activityitem + li.activityitem:not([mc-run]),
+#activityManager ul#activityView > li[mc-card]:not([mc-top]) {
   background-image: linear-gradient(var(--mt-separator), var(--mt-separator)) !important;
   background-repeat: no-repeat !important;
   background-position: 56px 0 !important;
@@ -8063,6 +8115,77 @@ ul[is="customization-palette"] .preview-label {
 #activityManager li.activityitem > .progressmeter {
   block-size: 4px !important;
   margin-block: 4px !important;
+}
+
+/* laufende Zeile (49 hoch): Text ab 32, Balken 8 hoch ab 147 bei 300 Breite, Linie von 20 bis 280; ohne Symbol */
+#activityManager li.activityitem[mc-run] {
+  display: grid !important;
+  grid-template-columns: minmax(0, 1fr) clamp(100px, 33.3vw, 160px) !important;
+  column-gap: 0 !important;
+  align-items: center !important;
+  min-block-size: 49px !important;
+  box-sizing: border-box !important;
+  padding: 0 33px 0 12px !important;
+  background-image: linear-gradient(var(--mt-act-line, #D2D2D2), var(--mt-act-line, #D2D2D2)) !important;
+  background-repeat: no-repeat !important;
+  background-position: 0 100% !important;
+  background-size: 100% var(--mt-hairline) !important;
+}
+
+#activityManager li.activityitem[mc-run] > img {
+  display: none !important;
+}
+
+#activityManager li.activityitem[mc-run] > .displayText {
+  grid-column: 1 !important;
+  white-space: nowrap !important;
+  overflow: hidden !important;
+  text-overflow: ellipsis !important;
+  font-size: calc(11px * var(--mt-font-scale, 1)) !important;
+  padding-inline-end: 8px !important;
+}
+
+#activityManager li.activityitem[mc-run] > .progressmeter {
+  grid-column: 2 !important;
+  grid-row: 1 !important;
+  block-size: 8px !important;
+  margin: 0 !important;
+  appearance: none !important;
+  border: none !important;
+  border-radius: 999px !important;
+  background-color: var(--mt-control-hover) !important;
+  overflow: hidden !important;
+}
+
+#activityManager li.activityitem[mc-run] > .progressmeter::-moz-progress-bar {
+  appearance: none !important;
+  border-radius: 999px !important;
+  background-color: AccentColor !important;
+}
+
+#activityManager:-moz-window-inactive li.activityitem[mc-run] > .progressmeter::-moz-progress-bar {
+  background-color: #AAAAAA !important;
+}
+
+/* Status („Paused“ …) nur, wenn vorhanden, in der zweiten Zeile unter dem Text */
+#activityManager li.activityitem[mc-run] > .statusText {
+  grid-column: 1 / -1 !important;
+  grid-row: 2 !important;
+  padding-block-end: 6px !important;
+}
+
+#activityManager li.activityitem[mc-run] > .statusText:empty {
+  display: none !important;
+}
+
+@media (prefers-color-scheme: dark) {
+  #activityManager { --mt-act-line: var(--mt-separator); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #activityManager li.activityitem[mc-run] > .progressmeter:indeterminate::-moz-progress-bar {
+    animation: none !important;
+  }
 }
 
 #activityManager #clearListButton {
@@ -9804,9 +9927,9 @@ menuseparator[mc-tidy-hidden] {
 
 :root[mc-tab="tasks"] #mcTaskLists {
   display: block;
-  /* erste Zeile (32 px) mit der Mitte 23 px unter der Kante wie „Favourites“
-     in der Mail */
-  padding: 7px 8px 2px;
+  /* erste Zeile mit der Mitte 23 px unter der Kante wie „Favourites“
+     in der Mail (32 px: 7, Compact 24: 11, Touch 38: 4) */
+  padding: calc(23px - var(--mt-side-row) / 2) 8px 2px;
 }
 
 :root[mc-tab="tasks"] :is(#minimonth-pane, #task-filter-pane),
@@ -11998,64 +12121,6 @@ menuitem.percent-100-menuitem > :is(.menu-text, .menu-iconic-text)::before {
   white-space: nowrap;
 }
 
-/* Tabellenansicht der Aufgaben (Erweiterung: ohne mc-task-list) wie die
-   Mail-Tabelle: Zeilen 28 px mit feiner Trennlinie, jede zweite Zeile leicht
-   getönt, Spaltenkopf 30 px in 13 px, Auswahl mit Fokus in Akzentfarbe
-   (Schrift, Kreis und Priorität in Akzentkontrast). Die Listenansicht bleibt
-   luftig wie Apple Erinnerungen, die Aufgaben der Today-Pane
-   (.calendar-task-tree) bleiben, wie sie sind. */
-:root:not([mc-task-list]) #calendar-task-tree > treecols {
-  min-height: var(--mt-table-head-h) !important;
-}
-
-:root:not([mc-task-list]) #calendar-task-tree > treecols > :is(treecol, treecolpicker) {
-  min-height: var(--mt-table-head-h) !important;
-  font-size: var(--mt-table-font) !important;
-  font-weight: 400 !important;
-}
-
-:root:not([mc-task-list]) #calendar-task-tree treechildren::-moz-tree-row {
-  height: var(--mt-table-row-h) !important;
-  min-height: var(--mt-table-row-h) !important;
-  border-bottom: 1px solid var(--mt-separator) !important;
-}
-
-:root:not([mc-task-list]) #calendar-task-tree treechildren::-moz-tree-row(odd) {
-  background-color: var(--mt-table-stripe) !important;
-}
-
-:root:not([mc-task-list]) #calendar-task-tree treechildren::-moz-tree-row(hover) {
-  background-color: var(--mt-control) !important;
-}
-
-:root:not([mc-task-list]) #calendar-task-tree treechildren::-moz-tree-row(selected) {
-  background-color: var(--mt-selected-unfocused) !important;
-}
-
-:root:not([mc-task-list]) #calendar-task-tree treechildren::-moz-tree-row(selected, focus) {
-  background-color: var(--mt-accent) !important;
-}
-
-:root:not([mc-task-list]) #calendar-task-tree treechildren::-moz-tree-cell-text(selected, focus) {
-  color: var(--mt-accent-text) !important;
-}
-
-:root:not([mc-task-list]) #calendar-task-tree > treechildren::-moz-tree-image(calendar-task-tree-col-completed, selected, focus) {
-  list-style-image: url("resource://mailcards/icons/task-open.svg") !important;
-  -moz-context-properties: stroke !important;
-  stroke: var(--mt-accent-text) !important;
-}
-
-:root:not([mc-task-list]) #calendar-task-tree > treechildren::-moz-tree-image(calendar-task-tree-col-completed, completed, selected, focus) {
-  list-style-image: url("resource://mailcards/icons/task-done.svg") !important;
-  fill: var(--mt-accent-text) !important;
-  stroke: var(--mt-accent) !important;
-}
-
-:root:not([mc-task-list]) #calendar-task-tree > treechildren::-moz-tree-image(calendar-task-tree-col-priority, highpriority, selected, focus) {
-  stroke: var(--mt-accent-text) !important;
-}
-
 /* Detailbereich unten: helle Fläche, Titel groß, Angaben in leiser Schrift */
 /* ohne Auswahl blendet Thunderbird nur die Details aus, den Teiler nicht
    (calendar-task-view.js: displayElement(…) && displayElement(splitter, …)
@@ -13757,9 +13822,9 @@ search-bar {
   margin: 0 !important;
 }
 
-/* Zeilen wie in den übrigen Seitenleisten: 32 px, Name 13 px, gewählt halbfett */
+/* Zeilen wie in den übrigen Seitenleisten: Höhe der Dichte, Name 13 px, gewählt halbfett */
 #contactlistbox > richlistitem {
-  min-height: 32px !important;
+  min-height: var(--mt-side-row) !important;
   border-radius: var(--mt-radius-row) !important;
 }
 
@@ -14090,9 +14155,9 @@ splitter.splitter:has(+ .conv-bottom) {
 #pref-category-box {
   background: var(--mt-sidebar) !important;
   border-inline-end: 1px solid var(--mt-sidebar-border) !important;
-  /* erster Eintrag (32 px) mit der Mitte 23 px unter der Kante wie
-     „Favourites“ in der Mail */
-  padding-top: 7px !important;
+  /* erster Eintrag mit der Mitte 23 px unter der Kante wie „Favourites“ in
+     der Mail (32 px: 7, Compact 24: 11, Touch 38: 4) */
+  padding-top: calc(23px - var(--mt-side-row) / 2) !important;
 }
 
 /* Die Kategorien liegen über den Einstellungen: Schatten der Kante
@@ -23533,7 +23598,8 @@ body:has(> #accountTreeBox.mc-side-hidden) {
   position: absolute !important;
   z-index: 3 !important;
   top: 50% !important;
-  transform: translateY(-50%) !important;
+  /* translate statt transform: die Today-Animation schreibt ihre Verschiebung als transform ans Element */
+  translate: 0 -50% !important;
   /* rechts der Knopfleiste (ihr Innenabstand ohne den Zusatz oben), mit 2 px Luft */
   inset-inline-end: calc(max(calc(var(--mc-tp-btn-room, 60px) + var(--mc-row-tail, 0px)), calc(var(--mc-tp-room, var(--mc-tp-w, 0px)) + 12px)) + 2px) !important;
   margin: 0 !important;
@@ -27357,5 +27423,23 @@ tooltip#itemTooltip > .mc-title-tip {
   justify-content: center;
   color: var(--mt-cal-search-empty);
   font-size: calc(18px * var(--mt-font-scale, 1));
+}
+
+/* Compact (Zeile 24 px): gefüllte Symbole 18 statt 22 px, mittig im 22er-Feld
+   (Liniensymbole und Kästchen bleiben); „Enable“ höchstens 18 px hoch */
+:root[uidensity="compact"] #mcTaskLists .mc-tl-icon,
+:root[uidensity="compact"] #categories .category-icon,
+:root[uidensity="compact"] .sidebar-footer-list .sidebar-footer-icon {
+  width: 18px !important;
+  height: 18px !important;
+  margin: 2px !important;
+  padding: 2.5px !important;
+  /* 18 px samt Innenabstand, sonst wird das Symbol der Aufgabenlisten 23 px und die Zeile 27 statt 24 px hoch */
+  box-sizing: border-box !important;
+}
+
+:root[uidensity="compact"] #calendar-list > li > button.calendar-enable-button {
+  max-height: 18px !important;
+  padding-block: 0 !important;
 }
 /* ==== Ende Bereiche ==== */

@@ -9227,7 +9227,7 @@ loadPart("import.js");
 // Ruhezustand ist damit derselbe wie ohne Bewegung. Gerechnet wird über Plätze (Zeilennummern vor und nach jeder
 // Änderung), nicht über Zeilen: Thunderbird belegt seine Zeilen nach dem Löschen mit anderen Mails.
 // Bewusst nicht animiere()/bildAnteil(): die halten bei langen Bildern an; hier gilt die Lage nach der vergangenen
-// Zeit (Board-Eintrag), ein zu spätes erstes Bild lässt die Bewegung ganz weg.
+// Zeit, ein zu spätes erstes Bild lässt die Bewegung ganz weg.
 const NACHRUECK_MS = 340;
 const NACHRUECK_SPAET_MS = 100; // Änderung bis erstes Bild: darüber keine Bewegung (Festlegung designer 22.12.2026)
 // Weg x(p): sanfter Anlauf und Auslauf, x(0) = 0, x(1) = 1, streng steigend
@@ -9295,21 +9295,67 @@ function nachrueckAbbild(bs, j, alt, t, H) {
 // Vergleich vorher/nachher: je gemerkter Karte ihr alter Platz und ihr neuer (Zahl), null = aus dem Ordner
 // verschwunden, undefined = nicht mehr in der Ansicht, aber noch im Ordner (Filter, Zuklappen …). Bewegung nur,
 // wenn wirklich Mails verschwunden sind und jede übrige Karte genau um die Zahl der gelöschten darüber aufrückt
-// (sonst: Umsortieren, neue Mail, Neuaufbau zugleich – dann wie bisher ohne Bewegung). Ergebnis: weg oder null
-function nachrueckVergleich(eintraege) {
+// (sonst: Umsortieren, neue Mail, Neuaufbau zugleich – dann wie bisher ohne Bewegung). dazu: neue Plätze
+// zurückgeholter Mails (Rückgängig), die übrigen Karten rücken um sie hinunter. Ergebnis: { weg, dazu } oder null
+function nachrueckVergleich(eintraege, dazu = []) {
   if (eintraege.some(e => e.neu === undefined)) {
     return null;
   }
   const weg = eintraege.filter(e => e.neu === null).map(e => e.alt).sort((a, b) => a - b);
-  if (!weg.length) {
+  dazu = [...dazu].sort((a, b) => a - b);
+  if (!weg.length && !dazu.length) {
     return null;
   }
+  const b = { weg, dazu };
   for (const e of eintraege) {
-    if (e.neu !== null && e.alt - e.neu != nachrueckZahlUnter(weg, e.alt)) {
+    if (e.neu !== null && e.neu !== nachrueckNeu(b, e.alt)) {
       return null;
     }
   }
-  return weg;
+  return b;
+}
+// Zurückgeholte Karte (Rückgängig) zur Zeit t: öffnet sich wie die Lücke (unten beschnitten) und blendet ein; Werte
+// wie in der Vorschau des designers
+function nachrueckOeffnen(b, t, H) {
+  const p = Math.max(0, Math.min(1, (t - b.t - (b.warte || 0)) / b.dauer));
+  return { clip: H * (1 - nachrueckAnteil(b, t)), opacity: Math.min(1, p * 1.4) ** 2 };
+}
+// Anmeldung fürs Wischen (noch ohne Aufrufer): das Wischen meldet Mails vor dem Löschen an (Schlüssel → Wartezeit,
+// Zeitpunkt, Lage der Karte); fällt die Zeile weg, beginnt das Nachrücken erst nach der Restwartezeit. Scheitert das
+// Löschen, meldet das Wischen wieder ab. Anmeldungen älter als eine Minute verfallen
+const NACHRUECK_ANMELDUNG_MS = 60000;
+function nachrueckAnmelden(reg, keys, { warte = 100, seit = 0, x = 0 } = {}) {
+  for (const k of keys) {
+    if (k) {
+      reg.set(k, { warte, seit, x });
+    }
+  }
+}
+function nachrueckAbmelden(reg, keys) {
+  for (const k of keys) {
+    reg.delete(k);
+  }
+}
+// Restwartezeit für die weggefallenen Schlüssel (die größte) und Lage der Karte; verbraucht deren Anmeldung.
+// null: keiner angemeldet
+function nachrueckWarte(reg, keys, jetzt) {
+  for (const [k, a] of reg) {
+    if (jetzt - a.seit > NACHRUECK_ANMELDUNG_MS) {
+      reg.delete(k);
+    }
+  }
+  let r = null;
+  for (const k of keys) {
+    const a = reg.get(k);
+    if (a) {
+      reg.delete(k);
+      const w = Math.max(0, a.warte - (jetzt - a.seit));
+      if (!r || w > r.warte) {
+        r = { warte: w, x: a.x };
+      }
+    }
+  }
+  return r;
 }
 
 function hookNachruecken(a3, restorers) {
@@ -9326,7 +9372,27 @@ function hookNachruecken(a3, restorers) {
     }
   };
   const zeilen = () => [...(tree._rows?.values?.() ?? [])].filter(r => r.isConnected);
-  const z = { bs: [], vorher: null, raf: 0, schicht: null, abbilder: [], H: 0 };
+  const z = { bs: [], vorher: null, raf: 0, schicht: null, abbilder: [], H: 0, anmeldungen: new Map(), kuerzlich: [] };
+  const mid = hdr => {
+    try {
+      return hdr?.messageId || null;
+    } catch {
+      return null;
+    }
+  };
+  // Message-IDs der zuletzt entfernten Mails (letzte 20 Vorgänge): kommt eine davon zurück (Rückgängig), öffnet sich
+  // ihre Lücke; neue Mails bleiben außen vor
+  const bekannt = id => !!id && z.kuerzlich.some(k => k.has(id));
+  // sichtbarer Teil der Liste (unter dem Listenkopf) in Bildschirmlage
+  const sichtbar = () => {
+    const box = tree.getBoundingClientRect();
+    const kopf = tree.querySelector("thead")?.getBoundingClientRect();
+    return { oben: kopf?.height ? Math.max(box.top, kopf.bottom) : box.top, unten: box.top + tree.clientHeight };
+  };
+  const imBild = (row, s) => {
+    const r = row.getBoundingClientRect();
+    return r.height > 0 && r.bottom > s.oben + 0.5 && r.top < s.unten - 0.5;
+  };
   // alles sofort auf Ruhe: Versatz, Abbilder und Takt weg
   const ende = () => {
     if (z.raf) {
@@ -9342,19 +9408,36 @@ function hookNachruecken(a3, restorers) {
     z.ursprung = null;
     tree.removeAttribute("data-mc-nachrueck");
     for (const r of zeilen()) {
-      r.style.removeProperty("translate");
+      ruhe(r);
     }
+  };
+  const ruhe = row => {
+    row.style.removeProperty("translate");
+    row.style.removeProperty("clip-path");
+    row.style.removeProperty("opacity");
   };
   const lageSetzen = (row, t) => {
     if (!z.bs.length || !Number.isInteger(row._index)) {
-      row.style.removeProperty("translate");
+      ruhe(row);
       return;
     }
-    const y = nachrueckVersatz(z.bs, row._index, t, z.H).y;
+    const { y, b } = nachrueckVersatz(z.bs, row._index, t, z.H);
     if (Math.abs(y) < 0.01) {
       row.style.removeProperty("translate");
     } else {
       row.style.translate = `0 ${y}px`;
+    }
+    // zurückgeholte Karte: öffnet sich und blendet ein
+    const o = b ? nachrueckOeffnen(b, t, z.H) : null;
+    if (o && o.clip > 0.01) {
+      row.style.clipPath = `inset(0 0 ${o.clip}px 0)`;
+    } else {
+      row.style.removeProperty("clip-path");
+    }
+    if (o && o.opacity < 1) {
+      row.style.opacity = String(o.opacity);
+    } else {
+      row.style.removeProperty("opacity");
     }
   };
   const abbildBauen = row => {
@@ -9393,13 +9476,15 @@ function hookNachruecken(a3, restorers) {
       if (!z.H) {
         return;
       }
+      const s = sichtbar();
       z.vorher = {
         view: a3.gDBView,
         scrollTop: tree.scrollTop,
         seit: a3.performance.now(),
         gemeldet: a3.performance.now(),
         klone: new Map(),
-        plaetze: rows.map(r => ({ row: r, alt: r.__mcPlatz.index, hdr: r.__mcPlatz.hdr, key: schluessel(r.__mcPlatz.hdr) })),
+        plaetze: rows.map(r => ({ row: r, alt: r.__mcPlatz.index, hdr: r.__mcPlatz.hdr, key: schluessel(r.__mcPlatz.hdr),
+          mid: mid(r.__mcPlatz.hdr), sicht: imBild(r, s) })),
       };
     } catch (e) {
       log("nachrueck vor", e);
@@ -9468,12 +9553,48 @@ function hookNachruecken(a3, restorers) {
       if (unveraendert) {
         return; // z. B. invalidate nach dem Wählen der nächsten Mail: laufende Bewegung geht weiter
       }
-      const weg = nachrueckVergleich(eintraege);
+      // entfernte Mails für Rückgängig merken, auch wenn sie sich nicht bewegen
+      const wegIds = new Set(eintraege.filter(e => e.neu === null && e.mid).map(e => e.mid));
+      if (wegIds.size) {
+        z.kuerzlich.push(wegIds);
+        z.kuerzlich.splice(0, Math.max(0, z.kuerzlich.length - 20));
+      }
+      // zurückgeholte Mails (Rückgängig): neue Plätze im Bereich der Karten, deren Message-ID kürzlich entfernt wurde
+      const s = sichtbar();
+      const alteKeys = new Set(v.plaetze.map(e => e.key));
+      const dazu = [];
+      let dazuImBild = false;
+      if (z.kuerzlich.length) {
+        for (const r of zeilen()) {
+          const i = r._index;
+          if (Number.isInteger(i) && i < zaehl) {
+            const hdr = view.getMsgHdrAt(i);
+            if (!alteKeys.has(schluessel(hdr)) && bekannt(mid(hdr))) {
+              dazu.push(i);
+              dazuImBild ||= imBild(r, s);
+            }
+          }
+        }
+      }
+      const vergleich = nachrueckVergleich(eintraege, dazu);
       const spaet = a3.__mcNachrueckSpaet ?? NACHRUECK_SPAET_MS;
-      if (!weg || a3.performance.now() - v.gemeldet > spaet || doc.hidden || motionMs(NACHRUECK_MS) <= 1) {
+      // nur, wenn eine gelöschte oder zurückgeholte Karte im sichtbaren Teil liegt (Festlegung designer 22.12.2026:
+      // Löschen von anderswo nur dann weich, Rückgängig außerhalb ohne Bewegung und ohne Hinscrollen)
+      const imSicht = eintraege.some(e => e.neu === null && e.sicht) || dazuImBild;
+      if (!vergleich || !imSicht || a3.performance.now() - v.gemeldet > spaet || doc.hidden || motionMs(NACHRUECK_MS) <= 1) {
         ende();
         return;
       }
+      const { weg } = vergleich;
+      const dazuIds = new Set(dazu.map(i => mid(view.getMsgHdrAt(i))));
+      for (const id of dazuIds) {
+        for (const k of z.kuerzlich) {
+          k.delete(id);
+        }
+      }
+      z.kuerzlich = z.kuerzlich.filter(k => k.size);
+      // vom Wischen angemeldet: das Nachrücken wartet die Restzeit ab (Wischen gleitet zuerst hinaus)
+      const angemeldet = nachrueckWarte(z.anmeldungen, eintraege.filter(e => e.neu === null).map(e => e.key), a3.performance.now());
       // ans Ende gescrollt: die kürzere Liste zwingt die Scrollstellung nach oben, die Karten darüber rücken dann
       // von oben nach (eigenes Scrollen zählt nicht)
       const max = tree.scrollHeight - tree.clientHeight;
@@ -9483,14 +9604,14 @@ function hookNachruecken(a3, restorers) {
         ende();
         return;
       }
-      const b = { t: ts, dauer: NACHRUECK_MS, warte: 0, weg, dazu: [], klemm };
+      const b = { t: ts, dauer: NACHRUECK_MS, warte: angemeldet?.warte ?? 0, weg, dazu: vergleich.dazu, klemm, ids: dazuIds };
       z.bs.push(b);
       z.view = view;
       for (const e of eintraege.filter(e => e.neu === null)) {
         // Karte schon neu belegt: Abbild aus dem Moment vor dem Neufüllen, sonst jetzt
         const tr = v.klone.get(e.key) ?? (schluessel(e.row.__mcPlatz?.hdr) == e.key ? abbildBauen(e.row) : null);
         if (tr) {
-          z.abbilder.push({ tr, b, alt: e.alt });
+          z.abbilder.push({ tr, b, alt: e.alt, x: angemeldet?.x ?? 0 });
         }
       }
       tree.setAttribute("data-mc-nachrueck", "true");
@@ -9554,7 +9675,7 @@ function hookNachruecken(a3, restorers) {
           for (const a of z.abbilder) {
             const j = z.bs.indexOf(a.b);
             const lage = nachrueckAbbild(z.bs, j, a.alt, t, z.H);
-            const p = Math.max(0, Math.min(1, (t - a.b.t) / a.b.dauer));
+            const p = Math.max(0, Math.min(1, (t - a.b.t - (a.b.warte || 0)) / a.b.dauer));
             if (!a.table) {
               // Tabelle und Tabellenkörper mit den Merkmalen der Liste (ohne id und Stil): Thunderbirds Kartenregeln hängen an
               // ihnen, sonst stünde das Abbild mit anderen Innenabständen da
@@ -9627,6 +9748,16 @@ function hookNachruecken(a3, restorers) {
       }
     },
     laeuft: () => z.bs.length > 0,
+    // fürs Wischen: Mails vor dem Löschen anmelden (warte in ms, seit = performance.now(), x = Lage der Karte),
+    // bei gescheitertem Löschen abmelden
+    anmelden(hdrs, opts = {}) {
+      nachrueckAnmelden(z.anmeldungen, hdrs.map(schluessel), { seit: a3.performance.now(), ...opts });
+    },
+    abmelden(hdrs) {
+      nachrueckAbmelden(z.anmeldungen, hdrs.map(schluessel));
+    },
+    // hookArrivals: zurückgeholte Mail nicht zusätzlich wie eine neue einblenden
+    zurueckgeholt: hdr => bekannt(mid(hdr)) || z.bs.some(b => b.ids?.has(mid(hdr))),
   };
   // Liste mehrerer Mails per Entf: Thunderbird verwirft die Zeilenmeldungen im Sammelblock, die Änderung kommt erst
   // über invalidate am Element (rowCountChanged hüllt hookFolderEvents)

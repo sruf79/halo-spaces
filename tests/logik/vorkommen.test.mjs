@@ -4,7 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { lade } from "./lader.mjs";
 
-const { occurrenceScope, shiftSeriesTime } = lade();
+const { occurrenceScope, saveScope, shiftSeriesTime } = lade();
 const H = 3600000, D = 24 * H;
 
 test("Vorkommen: Antwort der Rückfrage – 1 nur dieses, 3 alle, Abbrechen und das ausgeblendete „folgende“ ändern nichts", () => {
@@ -159,4 +159,13 @@ test("Wiederholung einer Aufgabe nur mit Fälligkeit: Start wird auf die Fällig
   assert.equal(repeatStartFix(true, true), "ok");
   assert.equal(repeatStartFix(true, false), "ok");
   assert.equal(repeatStartFix(false, false), "ok");
+});
+
+test("Vorkommen: schließendes Fenster fragt nie, speichert nur dieses Vorkommen", () => {
+  assert.equal(saveScope(true, false, false, true), "series");
+  assert.equal(saveScope(true, false, true, true), "series");
+  assert.equal(saveScope(false, false, false, true), "ask");
+  assert.equal(saveScope(false, false, true, true), "occurrence");
+  assert.equal(saveScope(false, true, false, true), "occurrence");
+  assert.equal(saveScope(false, false, false, false), "occurrence");
 });

@@ -79,3 +79,21 @@ test("Aufgaben: nur die sichtbare Erinnerung ersetzen, auch zweimal vom selben S
   // Wahl gleich einer weiteren: nicht doppelt
   assert.deepEqual(min(swapAlarm([A, X], shown, [], al(1440))), [1440]);
 });
+
+test("Aufgaben: Prozentzahl gilt der Aufgabe, bei der das Feld geöffnet wurde, nicht der danach gewählten", () => {
+  const { pctPlan } = lade();
+  const A = { hashId: "a" };
+  const B = { hashId: "b" };
+  // Feld bei A geöffnet, inzwischen B gewählt: gespeichert wird A, gezeigt bleibt B
+  const wechsel = pctPlan(100, A, B);
+  assert.equal(wechsel.item, A);
+  assert.equal(wechsel.shown, false);
+  assert.equal(wechsel.p, 100);
+  // Feld bei A geöffnet, A noch gewählt
+  assert.equal(pctPlan(30, A, A).shown, true);
+  // ohne Ziel (Balken, Pfeiltasten, Menü): die gewählte Aufgabe
+  const ohne = pctPlan(150, null, B);
+  assert.equal(ohne.item, B);
+  assert.equal(ohne.shown, true);
+  assert.equal(ohne.p, 100);
+});

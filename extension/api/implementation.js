@@ -6417,6 +6417,16 @@ function taskStage(task) {
 // Zustand setzen (auf einer Kopie): geschrieben werden nur erlaubte Werte.
 // „In Arbeit“ behält einen Prozentwert unter 100, sonst 50 % – Thunderbirds
 // Filter erkennt „in Arbeit“ nur an einem Wert über 0
+// Prozentzahl setzen: welche Aufgabe gemeint ist (die beim Öffnen des Felds gewählte, sonst die gewählte)
+// und ob sie noch die gezeigte ist (sonst zeichnet die Detailspalte den Wert der gezeigten Aufgabe neu)
+function pctPlan(v, target, cur) {
+  return {
+    p: Math.max(0, Math.min(100, Math.round(v))),
+    item: target || cur,
+    shown: !target || cur?.hashId == target.hashId,
+  };
+}
+
 function setTaskStage(item, k) {
   if (k == 2) {
     item.isCompleted = true;
@@ -6449,21 +6459,32 @@ async function reopenTasks(win, tasks) {
   if (!await confirmReopen(win, done.length)) {
     return true;
   }
-  for (const task of done) {
-    try {
-      const copy = task.clone();
-      copy.isCompleted = false;
-      copy.percentComplete = 0;
-      copy.completedDate = null;
-      if (typeof win.doTransaction == "function") {
-        win.doTransaction("modify", copy, copy.calendar, task, null);
-      } else {
+  if (typeof win.doTransaction != "function") {
+    // (Fenster ohne Thunderbirds Transaktion: wie bisher direkt)
+    for (const task of done) {
+      try {
+        const copy = task.clone();
+        copy.isCompleted = false;
+        copy.percentComplete = 0;
+        copy.completedDate = null;
         await task.calendar.modifyItem(copy, task);
+      } catch (e) {
+        log("reopen task error", e);
       }
-    } catch (e) {
-      log("reopen task error", e);
     }
+    return true;
   }
+  // (über die Speicher-Reihe, auf frischem Stand: eine Änderung davor geht nicht verloren)
+  await Promise.all(done.map(task => saveTaskChange(win, task, cur => {
+    if (!cur?.isCompleted) {
+      return null; // inzwischen gelöscht oder schon offen
+    }
+    const copy = cur.clone();
+    copy.isCompleted = false;
+    copy.percentComplete = 0;
+    copy.completedDate = null;
+    return { item: copy, old: cur, calendar: copy.calendar };
+  }).catch(e => log("reopen task error", e))));
   return true;
 }
 
@@ -6472,6 +6493,7 @@ async function reopenTasks(win, tasks) {
 // Schreibgeschützte Listen bleiben unverändert. Ergebnis: Anzahl geänderter Aufgaben
 async function archiveTasks(win, tasks, on) {
   const seen = new Set();
+  const jobs = [];
   let n = 0;
   win.startBatchTransaction?.();
   try {
@@ -6481,21 +6503,28 @@ async function archiveTasks(win, tasks, on) {
         continue;
       }
       seen.add(item.hashId);
-      try {
-        const copy = item.clone();
+      const change = cur => {
+        if (!cur || isTaskArchived(cur) == on || cur.calendar?.readOnly) {
+          return null;
+        }
+        const copy = cur.clone();
         if (on) {
           copy.setProperty(TASK_ARCHIVED_PROP, "1");
         } else {
           copy.deleteProperty(TASK_ARCHIVED_PROP);
         }
-        if (typeof win.doTransaction == "function") {
-          win.doTransaction("modify", copy, copy.calendar, item, null);
-        } else {
-          await item.calendar.modifyItem(copy, item);
-        }
+        return { item: copy, old: cur, calendar: copy.calendar };
+      };
+      // (über die Speicher-Reihe: eine Änderung davor, z. B. Complete, geht nicht verloren, ein Fehler wird gezählt)
+      jobs.push(typeof win.doTransaction == "function"
+        ? saveTaskChange(win, item, change)
+        : Promise.resolve().then(() => item.calendar.modifyItem(change(item).item, item)));
+    }
+    for (const r of await Promise.allSettled(jobs)) {
+      if (r.status == "fulfilled") {
         n++;
-      } catch (e) {
-        log("archive task error", e);
+      } else {
+        log("archive task error", r.reason);
       }
     }
   } finally {
@@ -6604,6 +6633,15 @@ function occurrenceScope(answer) {
   return answer == 1 ? "occurrence" : answer == 3 ? "series" : null;
 }
 
+// Umfang einer Änderung in den Aufgaben-Details: "series", "occurrence" oder "ask" (Rückfrage).
+// closing: das Fenster schließt gerade – dann nie fragen, nur dieses Vorkommen speichern
+function saveScope(series, occurrence, closing, isOccurrence) {
+  if (series) {
+    return "series";
+  }
+  return occurrence || closing || !isOccurrence ? "occurrence" : "ask";
+}
+
 // Datum der Serie, wenn bei „Alle Vorkommen“ das Datum eines Vorkommens geändert
 // wurde (Wanduhrzeiten in ms): wie Apple um dieselbe Spanne verschoben statt auf
 // den Tag des Vorkommens gesetzt; entfernt bleibt entfernt, fehlte es (bei der
@@ -6616,6 +6654,25 @@ function shiftSeriesTime(series, occOld, occNew) {
     return occNew;
   }
   return series + (occNew - occOld);
+}
+
+// Thunderbird-Datum als Date mit denselben Feldern in Thunderbirds Zeitzone (Anzeige und
+// Eingabefelder der Aufgaben; nicht derselbe Zeitpunkt, siehe wallDate). cal wird übergeben,
+// es gibt es nur innerhalb der Funktionen
+function zoneDate(cal, dt) {
+  return wallDate(dt.isDate ? dt : dt.getInTimezone(cal.dtz.defaultTimezone));
+}
+// jetzt, nach der Uhr in Thunderbirds Zeitzone
+function zoneNow(cal) {
+  return wallDate(cal.dtz.now());
+}
+// zurück: die Felder eines solchen Date als Thunderbird-Datum in Thunderbirds Zeitzone
+function fromZoneDate(cal, js, isDate) {
+  const dt = cal.createDateTime();
+  dt.resetTo(js.getFullYear(), js.getMonth(), js.getDate(), isDate ? 0 : js.getHours(), isDate ? 0 : js.getMinutes(), 0,
+    isDate ? cal.dtz.floating : cal.dtz.defaultTimezone);
+  dt.isDate = isDate;
+  return dt;
 }
 
 // Wiederholung ohne Start und Fälligkeit bricht Thunderbirds Berechnung des nächsten
@@ -6636,6 +6693,57 @@ function datelessFix(recurring, isOccurrence, hasStart, hasDue) {
 // setzen (wie Thunderbirds Fenster), sonst "ok"
 function repeatStartFix(hasStart, hasDue) {
   return !hasStart && hasDue ? "copyDue" : "ok";
+}
+
+// Umschalter „Event | Task“ im großen Dialog, Aufgabe › Termin: Beginn ist der Start der Aufgabe, sonst ihre
+// Fälligkeit; die Fälligkeit wird nur dann das Ende, wenn sie nach dem Start liegt (sonst Thunderbirds Vorgabe)
+function eventSpanOfTask(entry, due) {
+  return { start: entry || due || null, end: entry && due && due.compare(entry) > 0 ? due : null };
+}
+
+// Die eine schlichte Regel einer Wiederholung (kein Zusatztermin daneben, je Angabe höchstens ein Wochentag,
+// Monatstag usw.), sonst null: nur sie zeigt „Repeat“ als „Every week“ usw., alles andere als „Custom“.
+// rules: Einträge der Wiederholung ohne die gestrichenen Vorkommen
+function repeatPlain(rules) {
+  const r = rules.length == 1 ? rules[0] : null;
+  if (!r || typeof r.interval != "number") {
+    return null; // (ein Zusatztermin hat keinen Abstand)
+  }
+  const many = ["BYDAY", "BYMONTHDAY", "BYMONTH", "BYYEARDAY", "BYWEEKNO", "BYSETPOS"].some(part => {
+    try {
+      return (r.getComponent?.(part) || []).length > 1;
+    } catch {
+      return false; // gewollt: Angabe passt nicht zur Art der Regel
+    }
+  });
+  return many ? null : r;
+}
+
+// Neue schlichte Regel in die vorhandene Wiederholung der Serie it: nur die Regel(n) werden getauscht; geänderte
+// (z. B. erledigte) und gestrichene Vorkommen sowie Zusatztermine bleiben (wie Thunderbirds Dialog). Das Ende der
+// bisherigen Regel (bis Datum bzw. Anzahl) geht mit. make(text): Regel aus iCalendar-Text; Info: Klasse CalRecurrenceInfo
+function swapRepeatRule(it, type, make, Info) {
+  const info = it.recurrenceInfo ? it.recurrenceInfo.clone() : new Info(it);
+  const rule = make(`RRULE:FREQ=${type}`);
+  // (getRecurrenceItems gibt Thunderbirds eigene Liste heraus: von hinten löschen)
+  const items = info.getRecurrenceItems();
+  let old = null;
+  for (let i = items.length - 1; i >= 0; i--) {
+    if (!items[i].isNegative && typeof items[i].interval == "number") {
+      old = items[i];
+      info.deleteRecurrenceItemAt(i);
+    }
+  }
+  if (old?.isFinite) {
+    if (old.isByCount) {
+      rule.count = old.count;
+    } else if (old.untilDate) {
+      rule.untilDate = old.untilDate.clone();
+    }
+  }
+  info.insertRecurrenceItemAt(rule, 0);
+  info.item = it;
+  it.recurrenceInfo = info;
 }
 
 // Änderungen an derselben Aufgabe nacheinander speichern: Bis ein langsamer Server
@@ -6908,15 +7016,16 @@ function hookTaskInfo(win, restorers, solo = null) {
     if (!dt?.isValid) {
       return null;
     }
-    const js = cal.dtz.dateTimeToJsDate(dt.isDate ? dt : dt.getInTimezone(cal.dtz.defaultTimezone));
-    const now = new Date();
+    const js = zoneDate(cal, dt);
+    const now = zoneNow(cal);
     const days = Math.round((dayStart(js) - dayStart(now)) / 86400000);
     let text = Math.abs(days) <= 1 ? rel.format(days, "day") : (js.getFullYear() == now.getFullYear() ? fmtDay : fmtDayYear).format(js);
     text = text.charAt(0).toLocaleUpperCase(locale) + text.slice(1);
     if (!dt.isDate) {
       text += ", " + fmtTime.format(js);
     }
-    return { text, past: dt.isDate ? days < 0 : js < now };
+    // „überfällig“ bleibt am wirklichen Zeitpunkt
+    return { text, past: dt.isDate ? days < 0 : cal.dtz.dateTimeToJsDate(dt.getInTimezone(cal.dtz.defaultTimezone)) < new Date() };
   };
   // Wiederholung kurz wie Apple („Every week“) statt Thunderbirds ganzem Satz
   const repeatText = item => {
@@ -6925,7 +7034,7 @@ function hookTaskInfo(win, restorers, solo = null) {
       return null;
     }
     const rules = info.getRecurrenceItems().filter(r => !r.isNegative);
-    const rule = rules.length == 1 && rules[0] instanceof Ci.calIRecurrenceRule ? rules[0] : null;
+    const rule = repeatPlain(rules);
     const unit = { DAILY: "day", WEEKLY: "week", MONTHLY: "month", YEARLY: "year" }[rule?.type];
     if (!unit) {
       return tr("Custom");
@@ -7026,22 +7135,24 @@ function hookTaskInfo(win, restorers, solo = null) {
     num.replaceChildren(String(p), el("small", null, "\u2009%"));
   };
   const curPct = item => (item.isCompleted ? 100 : item.percentComplete || 0);
-  const setPct = v => {
-    const p = Math.max(0, Math.min(100, Math.round(v)));
-    const item = tree.currentTask;
+  const setPct = (v, target = null) => {
+    const cur = tree.currentTask;
+    const { p, item, shown } = pctPlan(v, target, cur);
+    // (Feld bei einer anderen Aufgabe geöffnet: Balken und Zahl zeigen weiter die jetzt gewählte)
+    const paint = q => (shown ? showPct(q) : cur && showPct(curPct(cur)));
     if (!item || p == curPct(item)) {
       if (item) {
-        showPct(curPct(item));
+        paint(curPct(item));
       }
       return;
     }
-    showPct(p);
+    paint(p);
     save(it => {
       setTaskStage(it, p == 100 ? 2 : p ? 1 : 0);
       if (p > 0 && p < 100) {
         it.percentComplete = p;
       }
-    }).catch(() => {});
+    }, null, { target: item }).catch(() => {});
   };
   const head = (item, color) => {
     stripe.style.backgroundColor = color;
@@ -7129,7 +7240,7 @@ function hookTaskInfo(win, restorers, solo = null) {
     if (!item || num.hasAttribute("data-readonly") || num.querySelector("input")) {
       return;
     }
-    editText(num, String(curPct(item)), text => setPct(parseFloat(text) || 0), { type: "number", track: false });
+    editText(num, String(curPct(item)), text => setPct(parseFloat(text) || 0, item), { type: "number", track: false });
     const input = num.querySelector("input");
     if (input) {
       input.min = "0";
@@ -7246,6 +7357,7 @@ function hookTaskInfo(win, restorers, solo = null) {
   // offen ist, zeichnet ein Abgleich derselben Aufgabe nichts neu (pending), sonst wäre
   // das Getippte weg; nachgeholt wird nach dem Ende der Eingabe
   let editing = null;
+  let closing = false; // (das eigene Fenster schließt gerade: keine Rückfrage mehr, nur dieses Vorkommen)
   let pending = false;
   const editOpen = () => {
     if (editing && !editing.alive()) {
@@ -7297,8 +7409,9 @@ function hookTaskInfo(win, restorers, solo = null) {
   // Verlassen erst nach dem Klick, der schon eine andere Aufgabe gewählt haben kann
   const save = async (mutate, calendar = null, { series = false, occurrence = false, shift = null, target = null } = {}) => {
     const shown = target || tree.currentTask;
-    let scope = series ? "series" : "occurrence";
-    if (!series && !occurrence && shown && shown.parentItem && shown.parentItem != shown && writable(shown)) {
+    let scope = saveScope(series, occurrence, closing,
+      !!(shown && shown.parentItem && shown.parentItem != shown && writable(shown)));
+    if (scope == "ask") {
       scope = askOccurrence(shown, "edit");
       if (!scope) {
         reshow();
@@ -7311,6 +7424,9 @@ function hookTaskInfo(win, restorers, solo = null) {
     // (der gezeigte Stand bestimmt nur, welche Aufgabe gemeint ist; geändert wird der frische,
     // sonst nähme die Änderung eine fremde oder die eigene vorige zurück)
     let refused = false;
+    if (calendar) {
+      tree.__mcMovingTo = calendar; // das Aufgabenfenster zieht mit um statt zu schließen
+    }
     try {
       await saveTaskChange(win, shown, cur => {
         const old = scope == "series" ? cur?.parentItem : cur;
@@ -7338,9 +7454,11 @@ function hookTaskInfo(win, restorers, solo = null) {
       });
     } catch (e) {
       log("task info save error", e);
+      tree.__mcMovingTo = null;
       throw e;
     }
     if (refused) {
+      tree.__mcMovingTo = null;
       reshow();
     }
   };
@@ -7404,7 +7522,7 @@ function hookTaskInfo(win, restorers, solo = null) {
       // (erst nach dem Speichern: done ist gesetzt, ein weiteres blur speichert nicht noch einmal)
       refocus();
     };
-    // (Prozentzahl nicht: sie speichert in die gewählte Aufgabe, ein Wechsel darf sie nicht mitnehmen)
+    // (Prozentzahl nicht: ein Wechsel speichert sie nicht vorab; beim Verlassen gilt sie der Aufgabe, bei der das Feld geöffnet wurde, setPct mit target)
     if (track) {
       editing = { input, hashId: tree.currentTask?.hashId, alive: () => !done && input.isConnected, flush: () => finish(true) };
     }
@@ -7477,9 +7595,9 @@ function hookTaskInfo(win, restorers, solo = null) {
       const isDate = cur?.isValid ? cur.isDate : false;
       let value;
       if (cur?.isValid) {
-        value = cal.dtz.dateTimeToJsDate(cur.isDate ? cur : cur.getInTimezone(cal.dtz.defaultTimezone));
+        value = zoneDate(cal, cur);
       } else {
-        value = new Date();
+        value = zoneNow(cal);
         value.setHours(value.getHours() + 1, 0, 0, 0);
       }
       const before = cur?.isValid ? value.getTime() : null;
@@ -7522,8 +7640,7 @@ function hookTaskInfo(win, restorers, solo = null) {
         mini.panel.remove();
         let job = null;
         if (keep && value.getTime() !== before) {
-          const dt = cal.dtz.jsDateToDateTime(value, cal.dtz.defaultTimezone);
-          dt.isDate = isDate;
+          const dt = fromZoneDate(cal, value, isDate);
           job = save(it => (it[prop] = dt), null, { shift: prop, occurrence: prop == "completedDate", target: item });
         } else {
           v.replaceChildren(...old);
@@ -7574,7 +7691,7 @@ function hookTaskInfo(win, restorers, solo = null) {
     rowOf("sun")?.querySelector("input")?.addEventListener("change", event => {
       const wantAll = event.target.checked;
       save(it => {
-        const hour = new Date().getHours() + 1;
+        const hour = zoneNow(cal).getHours() + 1;
         const dates = ["entryDate", "dueDate"].filter(p => it[p]?.isValid);
         if (!dates.length) {
           if (wantAll) {
@@ -7592,14 +7709,14 @@ function hookTaskInfo(win, restorers, solo = null) {
             d.isDate = true;
             it[p] = d;
           } else if (cur.isDate) {
-            const js = cal.dtz.dateTimeToJsDate(cur);
+            const js = zoneDate(cal, cur);
             js.setHours(Math.min(23, hour), 0, 0, 0);
             // (Fälligkeit am selben Tag eine Stunde nach dem Start)
             if (prev && js <= prev) {
               js.setTime(prev.getTime() + 3600000);
             }
             prev = js;
-            it[p] = cal.dtz.jsDateToDateTime(js, cal.dtz.defaultTimezone);
+            it[p] = fromZoneDate(cal, js, false);
           }
         }
       }).catch(() => {});
@@ -7665,18 +7782,18 @@ function hookTaskInfo(win, restorers, solo = null) {
     on("repeat", r => {
       const info = (item.parentItem || item).recurrenceInfo;
       const rules = info ? info.getRecurrenceItems().filter(x => !x.isNegative) : [];
-      const curType = rules.length == 1 && rules[0] instanceof Ci.calIRecurrenceRule && rules[0].interval == 1 ? rules[0].type : info ? "custom" : "";
+      const plain = repeatPlain(rules);
+      const curType = plain && plain.interval == 1 ? plain.type : info ? "custom" : "";
       openMenu(r, [
-        { label: tr("Never"), type: "radio", checked: !curType, run: () => save(it => (it.recurrenceInfo = null), null, { series: true }) },
+        { label: tr("Never"), type: "radio", checked: !curType, run: () => curType && save(it => (it.recurrenceInfo = null), null, { series: true }) },
         ...Object.entries(RULES).map(([type, label]) => ({ label: tr(label), type: "radio", checked: curType == type, disabled: !base,
-          run: () => save(it => {
+          // der angehakte Eintrag ändert nichts (sonst würde die Serie ohne Anlass neu gespeichert)
+          run: () => curType != type && save(it => {
             if (repeatStartFix(!!it.entryDate?.isValid, !!it.dueDate?.isValid) == "copyDue") {
               it.entryDate = it.dueDate.clone();
             }
             const { CalRecurrenceInfo } = ChromeUtils.importESModule("resource:///modules/CalRecurrenceInfo.sys.mjs");
-            const ri = new CalRecurrenceInfo(it);
-            ri.appendRecurrenceItem(cal.createRecurrenceRule(`RRULE:FREQ=${type}`));
-            it.recurrenceInfo = ri;
+            swapRepeatRule(it, type, text => cal.createRecurrenceRule(text), CalRecurrenceInfo);
           }, null, { series: true }) })),
       ]);
     });
@@ -8162,6 +8279,7 @@ function hookTaskInfo(win, restorers, solo = null) {
     // Tippen und gleich schließen (⌘W, roter Knopf): offene Eingabe noch speichern – der
     // Zeitgeber nach dem Verlassen des Felds liefe im geschlossenen Fenster nicht mehr
     win.addEventListener("unload", () => {
+      closing = true;
       try {
         editOpen()?.flush();
       } catch (e) {
@@ -8358,7 +8476,7 @@ function openTaskLink(url) {
 }
 
 async function openTaskWindow(main, item) {
-  const key = `${item.calendar?.id}:${item.hashId}`;
+  let key = `${item.calendar?.id}:${item.hashId}`;
   const open = TASK_WINDOWS.get(key);
   if (open && !open.closed) {
     open.focus();
@@ -8534,12 +8652,39 @@ async function openTaskWindow(main, item) {
         }
       },
       onDeleteItem(gone) {
-        if (gone.id == solo.tree.currentTask.id) {
-          nw.close();
+        const cur = solo.tree.currentTask;
+        if (gone.id != cur.id) {
+          return;
         }
+        const target = solo.tree.__mcMovingTo;
+        solo.tree.__mcMovingTo = null;
+        if (!target || target.id == calendar.id) {
+          nw.close();
+          return;
+        }
+        // eigenes „Move to List“: Beobachter und Fensterschlüssel ziehen in die neue Liste um
+        currentTaskState(cur, target).then(moved => {
+          if (!moved) {
+            nw.close();
+            return;
+          }
+          calendar.removeObserver(observer);
+          calendar = target;
+          calendar.addObserver(observer);
+          TASK_WINDOWS.delete(key);
+          key = `${target.id}:${moved.hashId}`;
+          TASK_WINDOWS.set(key, nw);
+          solo.tree.currentTask = moved;
+          if (!solo.defer?.()) {
+            show();
+          }
+        }).catch(e => {
+          log("task window move error", e);
+          nw.close();
+        });
       },
     };
-    const calendar = item.calendar;
+    let calendar = item.calendar;
     calendar.addObserver(observer);
     const onKey = event => {
       if (event.key == "Escape" && !event.defaultPrevented && !doc.querySelector("input:focus, .mc-ti-input")) {
@@ -8607,8 +8752,8 @@ function hookTaskCards(win, restorers) {
     if (!date?.isValid) {
       return null;
     }
-    const js = cal.dtz.dateTimeToJsDate(date.isDate ? date : date.getInTimezone(cal.dtz.defaultTimezone));
-    const now = new Date();
+    const js = zoneDate(cal, date);
+    const now = zoneNow(cal);
     const days = Math.round((dayStart(js) - dayStart(now)) / 86400000);
     let text = Math.abs(days) <= 1 ? rel.format(days, "day") : (js.getFullYear() == now.getFullYear() ? fmtDay : fmtDayYear).format(js);
     text = text.charAt(0).toLocaleUpperCase(locale) + text.slice(1);
@@ -8623,10 +8768,8 @@ function hookTaskCards(win, restorers) {
     if (!text) {
       return null;
     }
-    const js = cal.dtz.dateTimeToJsDate(due.isDate ? due : due.getInTimezone(cal.dtz.defaultTimezone));
-    const now = new Date();
-    const days = Math.round((dayStart(js) - dayStart(now)) / 86400000);
-    return { text, overdue: !task.isCompleted && (due.isDate ? days < 0 : js < now) };
+    const days = Math.round((dayStart(zoneDate(cal, due)) - dayStart(zoneNow(cal))) / 86400000);
+    return { text, overdue: !task.isCompleted && (due.isDate ? days < 0 : cal.dtz.dateTimeToJsDate(due.getInTimezone(cal.dtz.defaultTimezone)) < new Date()) };
   };
   const color = calendar => {
     try {
@@ -10122,6 +10265,14 @@ function addTypeSwitch(iw) {
       } catch (e) {
         log("type switch save error", String(e).slice(0, 120));
       }
+      // Datum, Uhrzeit und Wiederholung aus dem Stand des Dialogs (saved); null, wenn er sich nicht lesen ließ
+      const date = name => {
+        try {
+          return saved?.[name]?.clone() || null;
+        } catch {
+          return null;
+        }
+      };
       const location = saved?.getProperty?.("LOCATION") || "";
       const description = saved?.descriptionText ? saved : null;
       // dazu Teilnehmer (mit Organisator), Erinnerungen, Kategorien und Anhänge – auch sie wären sonst ohne Rückfrage weg
@@ -10136,10 +10287,9 @@ function addTypeSwitch(iw) {
       const alarms = list(x => x.getAlarms());
       const categories = list(x => x.getCategories());
       const attachments = list(x => x.getAttachments());
-      const more = attendees.length || alarms.length || categories.length || attachments.length;
-      // Vorlage für die andere Art wie Thunderbird sie ohne Vorlage anlegt, plus Ort, Notiz und das Übrige
+      // Vorlage für die andere Art wie Thunderbird sie ohne Vorlage anlegt, plus Datum, Wiederholung, Ort, Notiz und das Übrige
       const template = (Cls, ...dates) => {
-        if ((!location && !description && !more) || typeof main.setDefaultItemValues != "function") {
+        if (typeof main.setDefaultItemValues != "function") {
           return null;
         }
         const item = new Cls();
@@ -10158,7 +10308,17 @@ function addTypeSwitch(iw) {
           attendees.forEach(a => item.addAttendee(a.clone()));
           if (alarms.length) {
             item.clearAlarms();
-            alarms.forEach(a => item.addAlarm(a.clone()));
+            // Termin › Aufgabe: der Beginn ist jetzt die Fälligkeit; Aufgabe ohne Start › Termin: die Fälligkeit ist jetzt der Beginn
+            const R = Ci.calIAlarm;
+            const [from, to] = isEvent ? [R.ALARM_RELATED_START, R.ALARM_RELATED_END] : [R.ALARM_RELATED_END, R.ALARM_RELATED_START];
+            const turn = isEvent || !date("entryDate");
+            alarms.forEach(a => {
+              const c = a.clone();
+              if (turn && c.related == from) {
+                c.related = to;
+              }
+              item.addAlarm(c);
+            });
           }
           if (categories.length) {
             item.setCategories(categories);
@@ -10166,6 +10326,20 @@ function addTypeSwitch(iw) {
           attachments.forEach(a => item.addAttachment(a.clone()));
         } catch (e) {
           log("type switch copy error", String(e).slice(0, 120));
+        }
+        // Wiederholung: Kopie der gewählten; eine Aufgabe braucht dafür einen Start (repeatStartFix)
+        try {
+          const info = saved?.recurrenceInfo;
+          if (info && (item.isEvent() || item.dueDate)) {
+            if (item.isTodo() && repeatStartFix(!!item.entryDate, !!item.dueDate) == "copyDue") {
+              item.entryDate = item.dueDate.clone();
+            }
+            const copy = info.clone();
+            copy.item = item;
+            item.recurrenceInfo = copy;
+          }
+        } catch (e) {
+          log("type switch repeat error", String(e).slice(0, 120));
         }
         return item;
       };
@@ -10175,12 +10349,19 @@ function addTypeSwitch(iw) {
       main.setTimeout(() => {
         if (mode == "task") {
           const { CalTodo } = ChromeUtils.importESModule("resource:///modules/CalTodo.sys.mjs");
-          const todo = template(CalTodo, null, null, start);
-          (main.createTodoWithDialog.__mcOrig || main.createTodoWithDialog)(calendar, null, title, todo, start);
+          // Fälligkeit = Beginn des Termins (wie im Schnellfenster); ganztägig bleibt es ein Tag ohne Uhrzeit
+          const due = date("startDate") || start;
+          const todo = template(CalTodo, null, due, start);
+          // (Vorgabe „Erinnerung für Aufgaben: an“ setzt den Start auf die jetzige Uhrzeit: nie nach der Fälligkeit)
+          if (todo?.entryDate && todo.dueDate && todo.entryDate.compare(todo.dueDate) > 0) {
+            todo.entryDate = todo.dueDate.clone();
+          }
+          (main.createTodoWithDialog.__mcOrig || main.createTodoWithDialog)(calendar, due, title, todo, start);
         } else {
           const { CalEvent } = ChromeUtils.importESModule("resource:///modules/CalEvent.sys.mjs");
-          const event = template(CalEvent, start, end, main.currentView?.()?.selectedDay?.clone?.() || null);
-          main.createEventWithDialog(calendar, start, end, title, event);
+          const span = saved ? eventSpanOfTask(date("entryDate"), date("dueDate")) : { start, end };
+          const event = template(CalEvent, span.start, span.end, main.currentView?.()?.selectedDay?.clone?.() || null);
+          main.createEventWithDialog(calendar, span.start, span.end, title, event);
         }
       }, 0);
     });

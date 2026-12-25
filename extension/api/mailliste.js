@@ -1832,7 +1832,9 @@ class EnhancerMailliste {
 
   // Archivieren einer Karte gescheitert: Meldung wie Thunderbird (Archivordner fehlt bzw. allgemein)
   async showArchiveError(win, e) {
-    const missing = e?.result == Cr.NS_MSG_ERROR_FOLDER_MISSING;
+    // die Konstante fehlt in älteren Fassungen (161): ohne sie nie „Archivordner fehlt“ (sonst undefined == undefined)
+    const folderMissing = Cr.NS_MSG_ERROR_FOLDER_MISSING;
+    const missing = folderMissing !== undefined && e?.result == folderMissing;
     const key = missing ? "archive-folder-missing" : "archive-message-error";
     let title = "", message = "";
     try {

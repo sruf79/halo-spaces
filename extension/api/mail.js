@@ -1000,7 +1000,8 @@ const SendLater = {
     const { Later, SaveAsDraft } = Ci.nsIMsgCompDeliverMode;
     const autosave = win.gAutoSaveTimeout;
     win.clearTimeout(autosave);
-    // nach dem Senden schließt Thunderbird das Fenster selbst, gebraucht wird es noch für den Entwurf
+    // nach dem Senden schließt Thunderbird das Fenster selbst, gebraucht wird es noch für den Entwurf; auch der
+    // Schließknopf des Systems („close“) wirkt bis zum Ende des Planens nicht
     const keepOpen = event => {
       if (event.target == win || event.target == win.document) {
         event.preventDefault();
@@ -1012,7 +1013,18 @@ const SendLater = {
       asked ||= !!event.detail?.exception;
     };
     win.addEventListener("DOMWindowClose", keepOpen);
+    win.addEventListener("close", keepOpen);
     win.addEventListener("compose-prepare-message-completed", onPrepared);
+    // Fenster bis zum Ende des Planens gesperrt (Senden, Tippen): Thunderbird entsperrt nach jedem seiner Schritte selbst
+    const lock = on => {
+      try {
+        if (!win.closed) {
+          win.ToggleWindowLock?.(on);
+        }
+      } catch (e) {
+        log("send later lock error", e);
+      }
+    };
     const previous = win.__mcPlan?.job; // bisherige Fassung derselben Mail
     const wasValid = previous && !previous.stale;
     let job = null, queued = null, done = false, left = false, kept = false; // left: Kopie liegt noch im Postausgang, kept: dazu liegt ein Merker
@@ -1058,6 +1070,7 @@ const SendLater = {
         await this.step(win, Later);
       } finally {
         fields.draftId = draftId;
+        lock(true);
       }
       queued = await this.findById(this.laterFolder(), fields.messageId);
       if (queued && known.has(queued.messageKey)) {
@@ -1095,6 +1108,7 @@ const SendLater = {
       Object.assign(fields, { forcePlainText, useMultipartAlternative });
       fields.setHeader("X-Halo-Scheduled", `${job.at} ${job.id}`);
       await this.step(win, SaveAsDraft);
+      lock(true);
       const draft = await this.findById(MailServices.folderLookup.getFolderForURL(win.gMsgCompose.savedFolderURI), fields.messageId, 4);
       if (!draft) {
         throw new Error("draft not saved");
@@ -1129,6 +1143,11 @@ const SendLater = {
         }
         await this.saveJob(job);
         kept = true;
+      } else if (!done && job && win.closed && this.jobs?.get(job.id) == job) {
+        // Fenster trotz Sperre weg, bevor der Entwurf lag: die fertige Mail als Entwurf retten (mit Hinweis), statt sie
+        // zu verwerfen; Getipptes ginge sonst mit dem Fenster verloren
+        // (eine bisherige Fassung bleibt veraltet: ihr Entwurf bekommt in der nächsten Runde den Hinweis „nicht gesendet“)
+        await this.rescue(job);
       } else if (drop) {
         await this.dropJob(drop);
       }
@@ -1136,6 +1155,7 @@ const SendLater = {
       log("send later cleanup error", e);
     }
     win.removeEventListener("DOMWindowClose", keepOpen);
+    win.removeEventListener("close", keepOpen);
     win.removeEventListener("compose-prepare-message-completed", onPrepared);
     win.__mcScheduling = win.__mcPlanning = null;
     if (done) {
@@ -1145,6 +1165,7 @@ const SendLater = {
       return true;
     }
     if (!win.closed) {
+      lock(false);
       // (sonst ginge die Kopfzeile bei „Senden“ mit an die Empfänger)
       win.gMsgCompose.compFields.deleteHeader("X-Halo-Scheduled");
       win.gContentChanged = true; // beim Schließen wieder nach dem Speichern fragen

@@ -267,6 +267,38 @@ test("Später senden: endet Thunderbird, während der Entwurf gespeichert wird, 
   assert.deepEqual([w.lokal.mails.map(m => m.raw), w.hinweise.length, w.dateien.size, w.gesendet], [[FERTIG], 1, 0, []]);
 });
 
+test("Später senden: während des Planens weist das Fenster den Schließknopf („close“) ab und ist nach jedem Schritt gesperrt; scheitert das Planen, wird es wieder entsperrt", async () => {
+  for (const panne of ["", "entwurf"]) {
+    const w = werkstatt({ panne });
+    const sperre = [], abgewiesen = [];
+    w.win.ToggleWindowLock = an => sperre.push(an);
+    const echt = w.win.GenericSendMessage;
+    w.win.GenericSendMessage = async modus => {
+      w.horcher.get("close")?.({ target: w.win, preventDefault: () => abgewiesen.push(modus) });
+      return echt(modus);
+    };
+    assert.equal(await w.SendLater.schedule(w.win, new Date(Date.now() + 60000)), !panne);
+    assert.deepEqual(abgewiesen, [1, 4]);
+    assert.deepEqual(sperre, panne ? [true, true, false] : [true, true]);
+    assert.equal(w.horcher.has("close"), false); // danach schließt das Fenster wieder normal
+  }
+});
+
+test("Später senden: geht das Fenster zwischen fertiger Mail und Entwurf trotzdem zu, liegt die fertige Mail mit einem Hinweis in den lokalen Entwürfen", async () => {
+  const w = werkstatt();
+  const echt = w.win.GenericSendMessage;
+  w.win.GenericSendMessage = async modus => {
+    if (modus == 4) {
+      w.win.closed = true; // erzwungen geschlossen, der Entwurf wird nicht mehr gespeichert
+      return;
+    }
+    return echt(modus);
+  };
+  assert.equal(await w.SendLater.schedule(w.win, new Date(Date.now() + 60000)), false);
+  await w.SendLater.check(true);
+  assert.deepEqual([w.lokal.mails.map(m => m.raw), w.hinweise.length, w.dateien.size, w.gesendet, w.postausgang.mails.length], [[FERTIG], 1, 0, [], 0]);
+});
+
 test("Später senden: ist der Postausgang gerade beschäftigt, wird das Löschen der Kopie wiederholt; bleibt sie liegen, ist nichts geplant, der Auftrag bleibt als Merker", async () => {
   const w = werkstatt();
   const loesche = w.postausgang.deleteMessages;

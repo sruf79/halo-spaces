@@ -160,3 +160,12 @@ test("Wiederholung einer Aufgabe nur mit Fälligkeit: Start wird auf die Fällig
   assert.equal(repeatStartFix(true, false), "ok");
   assert.equal(repeatStartFix(false, false), "ok");
 });
+
+test("Serie ohne Datum vorher erkennen: nur Wiederholung ohne recurrenceStartDate", () => {
+  const { datelessSeries } = lade();
+  assert.equal(datelessSeries({ recurrenceInfo: {}, recurrenceStartDate: null }), true);
+  assert.equal(datelessSeries({ recurrenceInfo: {} }), true);
+  assert.equal(datelessSeries({ recurrenceInfo: {}, recurrenceStartDate: {} }), false);
+  assert.equal(datelessSeries({ recurrenceInfo: null, recurrenceStartDate: null }), false);
+  assert.equal(datelessSeries(null), false);
+});

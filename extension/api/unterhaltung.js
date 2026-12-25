@@ -876,13 +876,13 @@ class ConversationCards {
     }).catch(e => log("conversation arrived error", e));
   }
 
-  // Eine Mail der angezeigten Konversation hat den Postausgang verlassen, ist
-  // also gesendet und in Gesendet abgelegt. Thunderbird holt eine Kopie in
-  // einem IMAP-Ordner Gesendet erst beim nächsten Abgleich dieses Ordners ab
-  // (bis dahin kein msgAdded): sonst blieb die Karte auf der gelöschten
-  // Postausgangs-Kopie stehen, und beim erneuten Öffnen fehlte die gesendete
-  // Mail ganz. Darum IMAP-Gesendet gleich abgleichen; ihre Kopie ersetzt die
-  // Karte dann in arrived()
+  // Eine Mail der angezeigten Konversation hat den Postausgang verlassen. Thunderbird
+  // löscht sie dort, sobald der Versand klappt, und legt die Kopie in Gesendet erst
+  // danach ab (nsMsgSendLater: gesendet, dann gelöscht; MessageSend: dann Kopie).
+  // Darum nur merken; abgeglichen wird erst, wenn das Senden samt Kopie beendet ist
+  // (syncSent, aus onStopSending). Ein IMAP-Ordner Gesendet meldet die Kopie sonst
+  // erst beim nächsten Abgleich (kein msgAdded): die Karte bliebe auf der gelöschten
+  // Postausgangs-Kopie stehen. Die Kopie ersetzt die Karte dann in arrived()
   leftOutbox(hdrs) {
     const box = this.box;
     if (!box?.isConnected) {
@@ -892,6 +892,16 @@ class ConversationCards {
     if (![...box.querySelectorAll(".mc-conv-card")].some(c => ids.has(c.dataset.messageId))) {
       return;
     }
+    this.sentPending = true;
+  }
+
+  // Senden samt Kopie beendet: IMAP-Gesendet abgleichen, wenn eine Mail der
+  // Konversation den Postausgang verlassen hat (leftOutbox)
+  syncSent() {
+    if (!this.sentPending) {
+      return;
+    }
+    this.sentPending = false;
     for (const server of MailServices.accounts.allServers) {
       if (server.type != "imap") {
         continue;

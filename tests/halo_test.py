@@ -15229,6 +15229,75 @@ def calendar_checks(m, results):
         return ok, f"{res}"
     check("Today-Pane: Tage mit nur einem Eintrag ragen nicht in den nächsten Tag", agenda_days, results)
 
+    def agenda_sticky_date():
+        # Today-Pane: das Datum des Tages, dessen Termine oben stehen, bleibt 12 px unter dem oberen Rand der Liste stehen,
+        # solange Termine des Tages zu sehen sind; der nächste Tag schiebt es hinaus, rückwärts umgekehrt, nur am
+        # Scrollweg (gleiche Lage vor und zurück), nie überlappend; gilt für jeden Tag, auch mit nur einem Termin. Früher
+        # hing es fest an der ersten Zeile des Tages und rollte mit ihr weg (nach „Today“ fehlte es neben dem laufenden
+        # Termin). Wählen per Tastatur rollt weiter nur die Zeile ins Bild, nicht den ganzen Tag
+        res = m.js(CAL_CHECK_JS + r"""
+          const c = testCalendar(); const added = [];
+          // vier Tage hintereinander im Monat (die Liste reicht nur bis zum Monatsende): ab übermorgen, am Monatsende davor
+          const t0 = today(); const last = new Date(t0.year, t0.month + 1, 0).getDate();
+          const base = t0.day + 5 <= last ? 2 : -5;
+          const plan = [[base, "A", [8, 10, 12, 14, 16]], [base + 1, "B", [9]], [base + 2, "C", [8, 11, 15]], [base + 3, "D", [8, 10, 12, 14, 16]]];
+          try {
+            for (const [dd, tag, hours] of plan) for (const h of hours) {
+              const e = new CalEvent(); e.title = `Halo Kleben ${tag} ${h}`; e.calendar = c;
+              const s = today(); s.day += dd; s.isDate = false; s.hour = h; s.minute = 0; const en = s.clone(); en.hour = h + 1;
+              e.startDate = s; e.endDate = en; added.push(await c.addItem(e)); }
+            await toMail(); if (!w.TodayPane?.isVisible) d.getElementById("calendar_toggle_todaypane_command").doCommand();
+            const agenda = d.getElementById("agenda");
+            const rows = () => [...agenda.querySelectorAll(":scope > li.agenda-listitem")];
+            await bis(() => rows().some(li => vis(li) && /Halo Kleben D 16/.test(li.textContent)), "Agenda mit Testterminen", 6000); await ruhig(1500);
+            const keyOf = tag => (rows().find(li => li.textContent.includes(`Halo Kleben ${tag} `))?.dateString || "").slice(0, 8);
+            const days = ["A", "B", "C"].map(tag => { const k = keyOf(tag); return { tag, rows: rows().filter(li => (li.dateString || "").slice(0, 8) == k) }; });
+            const hdr = x => x.rows[0]?.querySelector(":scope > .agenda-date-header");
+            const out = { n: days.map(x => x.rows.length), heads: days.map(x => !!hdr(x) && !hdr(x).hidden) };
+            if (out.heads.includes(false)) return out;
+            const ar = () => agenda.getBoundingClientRect().top, H = () => agenda.clientHeight;
+            // (Lage nach jedem Schritt erst im nächsten Bild lesen; verdecktes Fenster ohne Bilder: höchstens 50 ms)
+            const frame = () => Promise.race([new Promise(r => w.requestAnimationFrame(() => r())), wait(50)]);
+            // (Rad-Ereignis: die Liste bleibt nicht mehr am gewählten Tag hängen)
+            agenda.dispatchEvent(new w.WheelEvent("wheel", { deltaY: 1 }));
+            const s0 = Math.max(0, Math.floor(agenda.scrollTop + days[0].rows[0].getBoundingClientRect().top - ar() - 40));
+            const s1 = Math.min(agenda.scrollTopMax, Math.ceil(agenda.scrollTop + days[2].rows[0].getBoundingClientRect().top - ar() + 20));
+            out.range = [s0, s1, agenda.scrollTopMax, H()];
+            const sample = () => days.map(x => { const h = hdr(x).getBoundingClientRect(), f = x.rows[0].getBoundingClientRect(), l = x.rows.at(-1).getBoundingClientRect();
+              return { top: h.top - ar(), bottom: h.bottom - ar(), first: f.top - ar(), end: l.bottom - ar() }; });
+            // Soll: in Ruhe 2 px unter der ersten Zeile; ist diese höher als 12 px gerollt, 12 px unter dem Rand, aber nie
+            // tiefer als die Unterkante der letzten Zeile des Tages (dort schiebt der nächste Tag)
+            const want = p => p.first + 2 >= 12 ? p.first + 2 : Math.max(p.first + 2, Math.min(12, p.end - (p.bottom - p.top)));
+            const r1 = v => Math.round(v * 10) / 10;
+            out.bad = []; out.overlap = []; out.stuck = 0; out.pushed = 0;
+            const steps = []; for (let s = s0; s <= s1; s += 3) steps.push(s);
+            const pass = async list => { const got = [];
+              for (const s of list) { agenda.scrollTop = s; await frame(); const p = sample(); got.push(p.map(q => q.top));
+                p.forEach((q, i) => { if (q.bottom <= 0 || q.top >= H()) return;
+                  if (Math.abs(q.top - want(q)) > 0.6 && out.bad.length < 6) out.bad.push([s, days[i].tag, r1(q.top), r1(want(q)), r1(q.first), r1(q.end)]);
+                  if (q.first + 2 < 11 && Math.abs(q.top - 12) <= 0.6) out.stuck++;
+                  if (q.first + 2 < 11 && q.top < 11.4) out.pushed++; });
+                for (let i = 0; i + 1 < p.length; i++) {
+                  if (p[i].bottom > 0 && p[i + 1].top < H() && p[i + 1].top - p[i].bottom < 12 && out.overlap.length < 4) out.overlap.push([s, days[i].tag, r1(p[i + 1].top - p[i].bottom)]); } }
+              return got; };
+            const fwd = await pass(steps), back = (await pass([...steps].reverse())).reverse();
+            out.jitter = r1(Math.max(0, ...fwd.flatMap((p, i) => p.map((v, j) => Math.abs(v - back[i][j])))));
+            // Wählen: Thunderbird rollt die gewählte Zeile mit scrollIntoView({ block: "nearest" }) ins Bild – die erste
+            // Zeile eines Tages reicht unsichtbar über den ganzen Tag, ins Bild kommt trotzdem nur sie selbst
+            const f0 = days[0].rows[0], det = f0.querySelector(":scope > .agenda-listitem-details");
+            const sIn = agenda.scrollTop + f0.getBoundingClientRect().top - ar() - H() - 10;
+            if (sIn >= 0) { agenda.scrollTop = sIn; await frame(); f0.scrollIntoView({ block: "nearest" }); await frame();
+              out.into = r1(det.getBoundingClientRect().bottom - ar() - H()); }
+            return out;
+          } finally { for (const it of added) try { await c.deleteItem(it); } catch {} }""")
+        rng = res.get("range") or [0, 0, 0, 0]
+        ok = (res.get("heads") == [True, True, True] and len(res.get("n") or []) == 3 and res["n"][0] >= 5 and res["n"][2] >= 3
+              and rng[1] - rng[0] >= 100 and not res.get("bad") and not res.get("overlap")
+              and res.get("stuck", 0) >= 4 and res.get("pushed", 0) >= 1 and res.get("jitter", 99) <= 0.6
+              and (res.get("into") is None or abs(res["into"]) <= 3))
+        return ok, f"{res}"
+    check("Today-Pane: Datum bleibt beim Scrollen 12 px unter dem Rand stehen, der nächste Tag schiebt es hinaus (vor und zurück gleich, nie überlappend, auch bei Tagen mit einem Termin); Wählen rollt nur die Zeile ins Bild", agenda_sticky_date, results)
+
     def agenda_in_chat():
         # Today-Pane im Chat-Bereich: dieselben Termine wie in Mail (Liste blieb dort leer)
         res = m.js(CAL_CHECK_JS + r"""

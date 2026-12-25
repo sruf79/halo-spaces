@@ -28120,7 +28120,7 @@ def run_checks(m, version, profile, results):
         plastic = lambda o: bool(o) and o["img"].count("linear-gradient") >= 2 and "inset" in o["sh"]
         lite = lambda sh: sh.startswith("rgba(255, 255, 255") and "inset" in sh
         aplus = lambda o: o["img"].count("linear-gradient") == 2 and o["sh"].startswith("rgb(112, 112, 115) 0px 0px 0px 1px inset")
-        def circle(st, wpx="32px", hpx="32px", rest_ok=None, hell=False):
+        def circle(st, wpx="32px", hpx="32px", rest_ok=None, hell=False, ohne_flaeche=False):
             # Kapsel bleibt unter der Maus gleich, Kreis mit Lichtkante, gedrückt innerer Schatten ohne Licht. Seitenleisten-
             # und Today-Knopf und „+“ im Listenkopf werden gedrückt als Ganzes hell (Maintainer 22.12.2026 „ja passt“,
             # designer Antwort 7, Vorgaben vom 25.12.2026): Kreis dann blasser ohne Licht und ohne inneren Schatten, der
@@ -28128,7 +28128,8 @@ def run_checks(m, version, profile, results):
             h, p = st["hover"], st["press"]
             if hell:
                 box = visible_shadow((st.get("pressBox") or {}).get("sh"))
-                gedrueckt = (p["sh"] == "none" and rgba_alpha(p["bg"]) > 0 and "999px inset" in box
+                # (ohne_flaeche: der Kreis sitzt auf dem Knopf im Kapselstück, nicht auf ::after – „+“ in Kalender und Aufgaben)
+                gedrueckt = (p["sh"] == "none" and (ohne_flaeche or rgba_alpha(p["bg"]) > 0) and "999px inset" in box
                              and bool(re.search(r"0px 0px 0px 1px(?! inset)", box)))
             else:
                 gedrueckt = "inset" in p["sh"] and not lite(p["sh"])
@@ -28142,13 +28143,15 @@ def run_checks(m, version, profile, results):
             "adressbuch": circle(r["abPlus"], hell=True),
             "today": r["today"] is None or circle(r["today"], hell=True),
             "kalender": (plastic(r["cal"]["toggle"]) and plastic(r["cal"]["group"]) and "inset" in r["cal"]["sel"]["sh"]
-                         and lite(r["cal"]["other"]["hover"]["sh"]) and "inset" in r["cal"]["other"]["press"]["sh"] and not lite(r["cal"]["other"]["press"]["sh"])
+                         and lite(r["cal"]["other"]["hover"]["sh"]) and r["cal"]["other"]["press"]["sh"] == "none" and rgba_alpha(r["cal"]["other"]["press"]["bg"]) > 0
                          and lite(r["cal"]["next"]["hover"]["sh"]) and r["cal"]["next"]["hover"]["w"] == "32px"
                          and lite(r["cal"]["todayB"]["hover"]["sh"]) and not lite(r["cal"]["todayB"]["press"]["sh"])
-                         and (r["cal"]["plus"] is None or circle(r["cal"]["plus"]))),
-            "aufgaben": r["task"] is None or circle(r["task"]),
-            # (Neu 2: Auflage über beide Stücke, Schatten nicht je Stück)
-            "paare": all(p is None or (abs(p["w"] - p["sum"]) <= 0.5 and "inset" in p["sh"] and p["own"] == ["none", "none"])
+                         and (r["cal"]["plus"] is None or circle(r["cal"]["plus"], hell=True, ohne_flaeche=True))),
+            "aufgaben": r["task"] is None or circle(r["task"], hell=True),
+            # (Neu 2: Auflage über beide Stücke, Schatten nicht je Stück; die Stücke tragen nur den durchsichtigen Schleier
+            # für das Hellwerden beim Drücken, T4dhE Teil C)
+            "paare": all(p is None or (abs(p["w"] - p["sum"]) <= 0.5 and "inset" in p["sh"]
+                                       and all(o == "none" or re.fullmatch(r"rgba\(255, 255, 255, 0\) 0px 0px 0px 999px inset", o) for o in p["own"]))
                          for p in (r.get("abPair"),)) and r.get("abPair") is not None,
             "chat": bool(r["chat"]) and r["chat"]["img"].startswith("radial-gradient") and "linear-gradient" in r["chat"]["img"] and "inset" in r["chat"]["sh"],
             "einstellungen": (lite(r["pref"]["ready"]["sh"]) and "inset" in r["pref"]["press"]["sh"] and not lite(r["pref"]["press"]["sh"])
@@ -28157,6 +28160,52 @@ def run_checks(m, version, profile, results):
         return all(ok.values()), f"{ok} {res}"
     check("Knöpfe: plastisch in allen Spaces (Seitenleisten- und Today-Knopf, Adressbuch, Kalender-Umschalter und ‹ Today ›, Aufgaben), "
           "Zustand am Kreis mit Lichtkante, gedrückt ohne Licht; Textknöpfe der Einstellungen mit Lichtkante, gesperrt flach; „Get started“ als Hauptknopf", buttons_plastic_spaces, results)
+
+    def capsules_down_spaces():
+        # Kapseln heller beim Drücken – Kalender, Adressbuch, Aufgaben (Board UBH_8, T4dhE Teil C; Maintainer 22.12.2026
+        # „man sieht deutlich wie die farbe viel heller wird sobald der button angeklickt wird“): gedrückt wird die ganze
+        # Kapsel hell (deckender Schleier, Rand 1 px außen, Wachsen), auch wenn nur ein Stück gedrückt ist (Umschalter
+        # Day/Week/Month, ‹ Today ›, „+“ in Kalender und Aufgaben, Taste der Aufgaben-Leiste); nach dem Loslassen wieder der
+        # Ruhewert; der Kreis wird blasser ohne inneren Schatten. Zustände über InspectorUtils.addPseudoClassLock
+        res = m.js(r"""
+          const cs = (e, p) => (e.ownerGlobal || w).getComputedStyle(e, p);
+          const lock = async (els, on) => { for (const e of els) for (const c of [":hover", ":active"])
+            on ? InspectorUtils.addPseudoClassLock(e, c) : InspectorUtils.removePseudoClassLock(e, c); await ruhig(on ? 250 : 800); };
+          // Kapsel (Träger des Schattens) und die gedrückten Stücke; Ruhe, gedrückt, danach wieder Ruhe
+          const probe = async (kapsel, stuecke) => { const rest = cs(kapsel).boxShadow; await lock(stuecke, true);
+            const press = cs(kapsel).boxShadow, dot = stuecke.map(s => ({ sh: cs(s).boxShadow, bg: cs(s).backgroundColor })); await lock(stuecke, false);
+            return { rest, press, nach: cs(kapsel).boxShadow, dot }; };
+          const out = {};
+          const oldW = w.outerWidth, oldH = w.outerHeight;
+          w.resizeTo(1600, 900); await ruhig(500);
+          try {
+            tm.openTab("calendar", {}); await bis(() => d.getElementById("viewToggle")?.getBoundingClientRect().width, "Kalenderkopf", 8000); await ruhig(600);
+            const vt = d.getElementById("viewToggle"), grp = d.querySelector("#calendarControls .button-group");
+            const other = [...vt.querySelectorAll(".calview-toggle-item")].find(x => x.getAttribute("aria-selected") != "true");
+            out.umschalter = await probe(vt, [other]);
+            out.blaettern = await probe(grp, [d.getElementById("nextViewButton")]);
+            const ne = d.querySelector('#unifiedToolbarContent > li[item-id="new-event"]');
+            out.plus = ne?.getBoundingClientRect().width ? await probe(ne, [ne.querySelector("button")]) : null;
+            tm.openTab("tasks", {}); await ruhig(1200);
+            const tb = d.getElementById("mcTaskOpenWindow");
+            out.aufgabe = tb?.getBoundingClientRect().width ? await probe(tb, [tb]) : null;
+          } finally { await toMail(); w.resizeTo(oldW, oldH); await ruhig(300); }
+          out.dark = w.matchMedia("(prefers-color-scheme: dark)").matches;
+          return out;""")
+        def hell(p):
+            # Schleier deckend (hell) bzw. weiß ab 10 % (dunkel), Rand 1 px außen, Wachsen
+            if not p:
+                return False
+            box = visible_shadow(p["press"])
+            return ("999px inset" in box and bool(re.search(r"0px 0px 0px 1px(?! inset)", box))
+                    and box != visible_shadow(p["rest"]) and p["nach"] == p["rest"])
+        def punkt(p):
+            # gedrückter Kreis: blasse Fläche ohne inneren Schatten
+            return any(d_["sh"] == "none" and rgba_alpha(d_["bg"]) > 0 for d_ in p["dot"])
+        ok = {k: hell(res.get(k)) for k in ("umschalter", "blaettern", "plus", "aufgabe") if res.get(k) is not None}
+        ok["kreis"] = all(punkt(res[k]) for k in ("umschalter", "blaettern") if res.get(k))
+        return bool(ok) and all(ok.values()) and "umschalter" in ok, f"{ok} {res}"
+    check("Kapseln: gedrückt wird die ganze Kapsel hell und wächst um 1 px, auch bei einem gedrückten Stück (Kalender-Umschalter und ‹ Today ›, „+“, Aufgaben-Leiste), danach wieder der Ruhewert, der Kreis blasser ohne inneren Schatten", capsules_down_spaces, results)
 
     def header_account_dot():
         # Mailkopf: Farbpunkt des Kontos links vom Ordnersymbol; Lokale Ordner

@@ -42812,6 +42812,8 @@ Neu
                           banner: (q => q?.height ? [r1(br.top + q.top), r1(br.top + q.bottom)] : null)(md.querySelector("#mcListBanner, #mcCodeBanner")?.getBoundingClientRect()),
                           clipped: caps.filter(c => { const q = c.getBoundingClientRect(); return q.left < b.left - 0.5 || q.right > b.right + 0.5 || q.right > mwin.innerWidth; }).map(c => c.id),
                           overflow: bar.scrollWidth - bar.clientWidth,
+                          ecken: [...new Set(["borderTopLeftRadius", "borderTopRightRadius", "borderBottomLeftRadius", "borderBottomRightRadius"].map(k => mwin.getComputedStyle(bar)[k]))].join(),
+                          ovf: mwin.getComputedStyle(bar).overflowX,
                           squeezed: [...bar.querySelectorAll(":scope > [mc-squeezed]")].filter(c => c != ov && !c.hidden).map(c => c.id),
                           ovShown: !!ov && ov.getBoundingClientRect().width > 0, width: mwin.innerWidth, barW: r1(b.width),
                           sumW: r1(caps.filter(c => c != ov).reduce((s, c) => s + c.getBoundingClientRect().width, 0)),
@@ -42855,6 +42857,11 @@ Neu
                         and o.get("first", 0) >= o.get("lightsEnd", 999) + 6 and o.get("strip", 9) <= 0.5
                         and head_ok(o) and o.get("drag") == ["drag", "no-drag"]):
                     bad.append(f"{k}: Mac {o}")
+        # Rundung der Zeile 0 (sonst schnitt ihre 23-px-Rundung den Rahmen der ersten und letzten Kapsel oben außen ab), overflow bleibt
+        for k in ("wide", "narrow"):
+            o = res.get(k) or {}
+            if o.get("ecken") != "0px" or o.get("ovf") != "hidden":
+                bad.append(f"{k}: Ecken der Knopfzeile {o.get('ecken')}, overflow {o.get('ovf')}")
         w, n = res.get("wide") or {}, res.get("narrow") or {}
         if w.get("squeezed") or w.get("ovShown"):
             bad.append(f"breit ausgeblendet: {w}")

@@ -3770,6 +3770,9 @@ findbar .findbar-closebutton[data-mc-label] > .toolbarbutton-icon {
 :root[mc-standalone] #header-view-toolbar {
   flex-wrap: nowrap !important;
   overflow: hidden !important;
+  /* keine Rundung: die Zeile ist mit dem Innenabstand 46 px hoch, ihre 23 px Rundung schnitt sonst
+     den Rahmen der ersten und letzten Kapsel (19 px) oben außen ab */
+  border-radius: 0 !important;
   background: none !important;
   /* unten Platz für den Schatten der Kapseln (sonst schnitt overflow ihn
      samt Kontaktlinie ab); der Rand gleicht die Höhe wieder aus */

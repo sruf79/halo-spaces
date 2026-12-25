@@ -150,6 +150,32 @@ function folderDrawnOrder(root, rows) {
   return out.concat([...keep]); // was der Gang nicht fand, hinten an (nichts geht verloren)
 }
 
+// Pfeil rechts/links in der Ordnerliste gehen in Thunderbird nicht über rows: „zum Kind“ wählt das erste Kind im
+// Dokument, „zur Zeile darüber“ die Elternzeile, auch wenn halo sie ausgeblendet hat (leerer Papierkorb unter
+// „On My Mac“, aufgelöstes „[Gmail]“). rows = erreichbare Zeilen in gezeichneter Folge (tree.rows).
+// Ergebnis: undefined = Thunderbird machen lassen; Zeile = diese wählen; null = nichts wählen (kein sichtbares Ziel)
+function folderSideTarget(rows, selected, toChild) {
+  const open = selected.classList.contains("children") && !selected.classList.contains("collapsed");
+  if (toChild) {
+    const first = open ? selected.querySelector("li") : null;
+    if (!first) {
+      return undefined;
+    }
+    // erste gezeichnete Unterzeile: rows folgt dem Bild, Unterzeilen stehen gleich unter ihrer Zeile
+    const drawn = rows.find(r => r != selected && selected.contains(r)) || null;
+    return drawn == first ? undefined : drawn;
+  }
+  const above = r => r.parentNode?.closest?.(".children:not(.unselectable)") || null;
+  let parent = above(selected);
+  if (open || !parent || rows.includes(parent)) {
+    return undefined;
+  }
+  while (parent && !rows.includes(parent)) {
+    parent = above(parent);
+  }
+  return parent;
+}
+
 // Liste der eingeklappten Abschnitte nach dem Umschalten von `mode`: war er eingeklappt, fällt er heraus, sonst kommt er dazu
 function collapsedModesToggled(collapsed, mode, wasCollapsed) {
   const zu = collapsed.filter(m => m != mode);
@@ -2303,6 +2329,7 @@ class EnhancerMailliste {
     safely("conversation", () => this.hookConversation(win));
     safely("empty pane", () => this.hookEmptyPane(win));
     safely("space key", () => this.hookSpaceKey(win));
+    safely("stray delete", () => this.hookStrayDelete(win));
     safely("scroll watch", () => {
       const onScroll = () => (this.lastListScroll = Date.now());
       win.threadTree.addEventListener("scroll", onScroll, { passive: true, capture: true });
@@ -2849,20 +2876,37 @@ class EnhancerMailliste {
       }
     };
     tree.addEventListener("click", onModeClick);
-    // Taste auf dem Pfeil selbst (vor Thunderbirds Listentasten, in der Einfangphase)
+    // Taste auf dem Pfeil selbst (vor Thunderbirds Listentasten, in der Einfangphase).
+    // Entf und Rücktaste bricht hookStrayDelete ab (implementation.js, STRAY_DELETE_ZONES)
     const onModeKey = event => {
       const tw = event.target.closest?.(".mc-mode-twisty");
       const li = tw?.closest("li[data-mode]");
       if (!li || li.parentElement !== tree) {
         return;
       }
-      if (!keyStationPress(event, tw, () => toggleMode(li)) && (event.key == "Delete" || event.key == "Backspace")) {
-        // Thunderbird löscht sonst die gewählte Mail: cmd_delete fragt nur „Fokus genau auf der Ordnerliste?“
-        event.preventDefault();
-        event.stopPropagation();
-      }
+      keyStationPress(event, tw, () => toggleMode(li));
     };
     tree.addEventListener("keydown", onModeKey, true);
+    // Pfeil rechts/links: Thunderbirds Ziel kann eine ausgeblendete Zeile sein (folderSideTarget). Am Fenster in der
+    // Einfangphase: Thunderbirds eigener Hörer hängt an der Liste und wäre sonst vor uns dran. Auch bei Fokus auf einer
+    // Zeile des Suchabschnitts oder dem Pfeil eines Abschnitts (Thunderbird fragt nicht, wo in der Liste der Fokus steht)
+    const onSideKey = event => {
+      const sel = tree.contains(event.target) && !event.altKey && (event.key == "ArrowRight" || event.key == "ArrowLeft") &&
+        tree.selectedRow;
+      if (!sel) {
+        return;
+      }
+      const target = folderSideTarget(tree.rows, sel, (event.key == "ArrowRight") != tree.matches(":dir(rtl)"));
+      if (target === undefined) {
+        return;
+      }
+      event.preventDefault();
+      event.stopPropagation();
+      if (target) {
+        tree.updateSelection(target);
+      }
+    };
+    win.addEventListener("keydown", onSideKey, true);
     // Pfeiltasten überspringen die Zeilen eingeklappter Abschnitte wie bei
     // eingeklappten Konten und ausgeblendete Zeilen (die gewählte Zeile bleibt erreichbar)
     let rowsGetter = null;
@@ -3196,6 +3240,7 @@ class EnhancerMailliste {
       }
       tree.removeEventListener("click", onModeClick);
       tree.removeEventListener("keydown", onModeKey, true);
+      win.removeEventListener("keydown", onSideKey, true);
       delete tree.rows;
       tree.querySelectorAll(':scope > li[data-mode="mc-search"]').forEach(li => li.remove());
       // (nur den eigenen Getter zurücknehmen – hat eine neuere Version schon übernommen, bleibt deren)

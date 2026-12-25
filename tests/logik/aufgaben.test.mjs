@@ -39,6 +39,24 @@ test("Aufgaben: Zustand aus Status, Prozentwerte anderer Programme zählen mit",
   assert.equal(taskStage(aufgabe({ completedDate: "gestern" })), 2);
 });
 
+test("Aufgaben: drei Zustände in der Oberfläche, Abgesagte stehen unter Completed ohne Änderung der Werte", () => {
+  const { TASK_STAGES, isTaskCancelled, taskShownStage, taskStage } = lade();
+  // (Felder aus dem vm-Kontext: über JSON vergleichen)
+  assert.equal(JSON.stringify(TASK_STAGES), JSON.stringify([["open", "Open|tasks"], ["progress", "In Progress"], ["done", "Completed"]]));
+  // IN-PROCESS ohne Prozent (anderes Programm): In Arbeit
+  assert.equal(taskShownStage(aufgabe({ status: "IN-PROCESS" })), 1);
+  // abgesagt, auch mit 30 %: Completed in der Anzeige, taskStage bleibt 1
+  const ab = aufgabe({ status: "CANCELLED", percentComplete: 30 });
+  assert.equal(isTaskCancelled(ab), true);
+  assert.equal(taskShownStage(ab), 2);
+  assert.equal(taskStage(ab), 1);
+  assert.deepEqual(stand(ab), ["CANCELLED", 30, null]);
+  assert.equal(taskShownStage(aufgabe({ status: "CANCELLED" })), 2);
+  assert.equal(isTaskCancelled(aufgabe({ status: "NEEDS-ACTION" })), false);
+  assert.equal(isTaskCancelled(null), false);
+  assert.equal(taskShownStage(aufgabe()), 0);
+});
+
 test("Aufgaben: Zustand setzen schreibt nur erlaubte Status, Prozent unter 100 bleibt bei In Arbeit", () => {
   const { setTaskStage } = lade();
   const a = aufgabe({ status: "NEEDS-ACTION", percentComplete: 30 });
@@ -86,24 +104,6 @@ test("Aufgaben: nur die sichtbare Erinnerung ersetzen, auch zweimal vom selben S
   assert.deepEqual(min(swapAlarm([X], shown, [null], al(30))), [30, 1440]);
   // Wahl gleich einer weiteren: nicht doppelt
   assert.deepEqual(min(swapAlarm([A, X], shown, [], al(1440))), [1440]);
-});
-
-test("Aufgaben: Prozentzahl gilt der Aufgabe, bei der das Feld geöffnet wurde, nicht der danach gewählten", () => {
-  const { pctPlan } = lade();
-  const A = { hashId: "a" };
-  const B = { hashId: "b" };
-  // Feld bei A geöffnet, inzwischen B gewählt: gespeichert wird A, gezeigt bleibt B
-  const wechsel = pctPlan(100, A, B);
-  assert.equal(wechsel.item, A);
-  assert.equal(wechsel.shown, false);
-  assert.equal(wechsel.p, 100);
-  // Feld bei A geöffnet, A noch gewählt
-  assert.equal(pctPlan(30, A, A).shown, true);
-  // ohne Ziel (Balken, Pfeiltasten, Menü): die gewählte Aufgabe
-  const ohne = pctPlan(150, null, B);
-  assert.equal(ohne.item, B);
-  assert.equal(ohne.shown, true);
-  assert.equal(ohne.p, 100);
 });
 
 test("Aufgaben: die Tabellenansicht ist gestrichen, ein gespeichertes „table“ zeigt Karten und wird einmal gelöscht", () => {

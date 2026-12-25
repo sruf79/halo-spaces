@@ -26,7 +26,7 @@ A beautiful, colourful design for Thunderbird. Clear order for mail, calendar an
 <li>Day, week, multiweek and month switcher in the title bar, a month view without scrollbars</li>
 <li>Quick event window: type naturally – “tomorrow 12:30 for 90 min”, “Fri 9–11”. A double-click in the calendar opens it too; repeat and alerts also with your own rules</li>
 <li>Clear event window: title on top, cards for time, location, invitees and calendar, notes at the bottom, a stripe in the calendar colour; separate date and time popovers, hours and minutes change with the mouse wheel, the duration is kept</li>
-<li>Tasks as a list, cards, table or Kanban with details on the right, shown like an info panel (date and time, list, priority, progress, place), or as a table; filters in a menu next to the search field; "Edit Task…" at the top of the context menu</li>
+<li>Tasks as a list with details on the right, shown like an info panel (date and time, list, priority, status, place), or as a Kanban board with the columns Open, In Progress and Completed; Today, Scheduled and Important one click away in the sidebar; "Edit Task…" at the top of the context menu</li>
 <li>Reminders that look like a notification: date tile, calendar name, time and place, "Snooze for" and "Dismiss"; the arrow opens the event in the calendar</li>
 <li>Matching emoji before event titles (birthday, dentist, training …), with your own keywords</li>
 <li>Birthdays from your address books as their own read-only calendar</li>

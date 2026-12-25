@@ -2134,7 +2134,7 @@ calendar-event-box :is(.alarm-icons-box, .item-classification-icon, .item-recurr
   --mc-tc-rows: 1;
   position: relative;
   display: grid;
-  grid-template-columns: 4px minmax(0, 1fr) auto 4px;
+  grid-template-columns: 4px minmax(0, 1fr) auto;
   column-gap: 12px;
   align-items: start;
   margin: 0 8px 8px;
@@ -2174,10 +2174,9 @@ calendar-event-box :is(.alarm-icons-box, .item-classification-icon, .item-recurr
   }
 }
 
-/* Streifen der Liste und Fortschrittsstrich: 4 px, Radius 2 px, über alle
-   Zeilen der Karte, mindestens 48 px */
-.mc-tc-stripe,
-.mc-tc-bar {
+/* Streifen der Liste: 4 px, Radius 2 px, über alle Zeilen der Karte,
+   mindestens 48 px */
+.mc-tc-stripe {
   grid-row: 1 / span var(--mc-tc-rows);
   align-self: stretch;
   box-sizing: border-box;
@@ -2220,8 +2219,8 @@ calendar-event-box :is(.alarm-icons-box, .item-classification-icon, .item-recurr
   line-height: calc(22px * var(--mt-font-scale, 1));
 }
 
-/* Fortschritt in Ampelfarben (0 % rot … 75 % grün, erledigt kräftig grün);
-   die Listenfarbe bleibt am Punkt unter dem Titel */
+/* Ampelfarben (Seitenleiste, überfällige Fälligkeit); die Zustände der
+   Aufgaben selbst sind grau (designer 22.12.2026, D1) */
 :root {
   --mt-prog-0: #FF3B30;
   --mt-prog-25: #FF9500;
@@ -2242,80 +2241,78 @@ calendar-event-box :is(.alarm-icons-box, .item-classification-icon, .item-recurr
   }
 }
 
-/* Fortschrittsstrich rechts: offener Teil fein rot gestrichelt (Striche
-   1,5 px, Lücken 2,5 px, ca. 55 % Deckkraft), der erledigte Teil füllt von
-   unten in der Farbe der Stufe (25 % orange, 50 % gelb, 75 % grün, erledigt
-   kräftig grün); bei 0 % ist alles gestrichelt, bei 100 % nichts */
-.mc-tc-bar {
-  grid-column: 4;
-  position: relative;
-  overflow: hidden;
-  background: repeating-linear-gradient(to bottom,
-      color-mix(in srgb, var(--mt-prog-0) 55%, transparent) 0 1.5px, transparent 1.5px 4px);
-}
-
-.mc-tc-fill {
-  position: absolute;
-  inset-inline: 0;
-  bottom: 0;
-  height: calc(var(--mc-tc-p, 0) * 1%);
-  border-radius: 2px;
-  background: var(--mc-bar, var(--mt-prog-25));
-}
-
-.mc-tc[data-step="25"] { --mc-bar: var(--mt-prog-25); }
-.mc-tc[data-step="50"] { --mc-bar: var(--mt-prog-50); }
-.mc-tc[data-step="75"] { --mc-bar: var(--mt-prog-75); }
-.mc-tc[data-step="100"] { --mc-bar: var(--mt-prog-100); }
-
-/* Zahl „n %“ unten rechts neben dem Strich, bündig mit dessen Unterkante –
-   diagonal gegenüber vom Titel, in dessen Schrift */
-.mc-tc-pct {
+/* Zustand unten rechts, bündig mit der letzten Zeile – diagonal gegenüber vom
+   Titel, grau mit Ring 11 px wie im Menü „Status“ (In Arbeit halb gefüllt,
+   Erledigt gefüllt mit Haken, Abgesagt mit kleinem x); offene Aufgaben
+   zeigen nichts. Farbe auf der Karte tragen nur Listenstreifen und
+   überfällige Fälligkeit (designer 22.12.2026, D1). In der Kanban-Ansicht
+   nennt die Spalte den Zustand; nur „Cancelled“ bleibt dort in der
+   Datumszeile stehen (D5) */
+.mc-tc-state {
   grid-column: 3;
   grid-row: 1 / span var(--mc-tc-rows);
   align-self: end;
   justify-self: end;
-  margin-bottom: -3px;
-  font-size: calc(14px * var(--mt-font-scale, 1));
-  font-weight: 600;
-  line-height: calc(20px * var(--mt-font-scale, 1));
-  font-variant-numeric: tabular-nums;
-  color: var(--mt-text);
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin-bottom: -2px;
+  font-size: calc(12px * var(--mt-font-scale, 1));
+  line-height: calc(18px * var(--mt-font-scale, 1));
+  color: var(--mt-text-secondary);
   white-space: nowrap;
 }
 
-.mc-tc[data-completed] .mc-tc-pct {
-  color: var(--mt-text-tertiary);
+:root[mc-task-board] .mc-tc:not([data-cancelled]) .mc-tc-state {
+  display: none;
 }
 
-/* Menü „Fortschritt“ (Erledigt-Knopf, Kontextmenü): derselbe Ring vor dem Text */
-:is(menuitem.percent-0-menuitem, menuitem.percent-25-menuitem, menuitem.percent-50-menuitem,
-    menuitem.percent-75-menuitem, menuitem.percent-100-menuitem) > :is(.menu-text, .menu-iconic-text)::before {
+:root[mc-task-board] .mc-tc[data-cancelled] .mc-tc-state {
+  grid-row: 2;
+  align-self: center;
+  margin: 4px 0 0;
+}
+
+:root[mc-task-board] .mc-tc[data-cancelled] .mc-tc-state::before {
+  content: none;
+}
+
+/* Ring der Zustände (Karte und Menü „Status“): grau in der Textfarbe;
+   Offen leerer Ring mit durchgehendem Strich */
+:is(.mc-tc-state, :is(menuitem.mc-stage-0, menuitem.mc-stage-1, menuitem.mc-stage-2, menuitem.mc-stage-3) > :is(.menu-text, .menu-iconic-text))::before {
   content: "";
+  flex: none;
   display: inline-block;
-  vertical-align: -2px;
-  width: 14px;
-  height: 14px;
-  margin-inline-end: 8px;
+  box-sizing: border-box;
+  width: 11px;
+  height: 11px;
   border-radius: 50%;
-  background: conic-gradient(var(--mc-ring) calc(var(--mc-p) * 1%),
-                             color-mix(in srgb, var(--mc-ring) var(--mc-ring-track, var(--mt-prog-track)), transparent) 0);
-  mask: radial-gradient(closest-side, transparent calc(100% - 2px), #000 calc(100% - 1.5px));
+  border: 1.5px solid var(--mt-text-secondary);
+  background: none;
 }
 
-menuitem.percent-0-menuitem > :is(.menu-text, .menu-iconic-text)::before {
-  --mc-ring: var(--mt-prog-0);
-  background: repeating-conic-gradient(var(--mc-ring) 0 25deg,
-                                       color-mix(in srgb, var(--mc-ring) var(--mt-prog-track), transparent) 0 45deg);
+:is(menuitem.mc-stage-0, menuitem.mc-stage-1, menuitem.mc-stage-2, menuitem.mc-stage-3) > :is(.menu-text, .menu-iconic-text)::before {
+  vertical-align: -1px;
+  width: 13px;
+  height: 13px;
+  margin-inline-end: 8px;
 }
-menuitem.percent-25-menuitem > :is(.menu-text, .menu-iconic-text)::before { --mc-ring: var(--mt-prog-25); --mc-p: 25; }
-menuitem.percent-50-menuitem > :is(.menu-text, .menu-iconic-text)::before { --mc-ring: var(--mt-prog-50); --mc-p: 50; }
-menuitem.percent-75-menuitem > :is(.menu-text, .menu-iconic-text)::before { --mc-ring: var(--mt-prog-75); --mc-p: 75; }
-menuitem.percent-100-menuitem > :is(.menu-text, .menu-iconic-text)::before {
-  background: var(--mt-prog-100) url("chrome://messenger/skin/overrides/check.svg") center / 9px no-repeat;
+
+:is(.mc-tc[data-stage="progress"] .mc-tc-state, menuitem.mc-stage-1 > :is(.menu-text, .menu-iconic-text))::before {
+  background: conic-gradient(var(--mt-text-secondary) 50%, transparent 0) content-box;
+  padding: 1.5px;
+}
+
+:is(.mc-tc[data-stage="done"] .mc-tc-state, menuitem.mc-stage-2 > :is(.menu-text, .menu-iconic-text))::before {
+  border: none;
+  background: var(--mt-text-secondary) url("chrome://messenger/skin/overrides/check.svg") center / 7px no-repeat;
   -moz-context-properties: fill;
-  fill: white;
-  mask: none;
+  fill: Canvas;
+}
+
+:is(.mc-tc[data-stage="cancelled"] .mc-tc-state, menuitem.mc-stage-3 > :is(.menu-text, .menu-iconic-text))::before {
+  background: linear-gradient(45deg, transparent calc(50% - 0.75px), var(--mt-text-secondary) 0 calc(50% + 0.75px), transparent 0) center / 5px 5px no-repeat,
+              linear-gradient(-45deg, transparent calc(50% - 0.75px), var(--mt-text-secondary) 0 calc(50% + 0.75px), transparent 0) center / 5px 5px no-repeat;
 }
 
 .mc-tc-title {
@@ -2330,14 +2327,17 @@ menuitem.percent-100-menuitem > :is(.menu-text, .menu-iconic-text)::before {
   text-overflow: ellipsis;
 }
 
-.mc-tc[data-completed] .mc-tc-title {
+.mc-tc:is([data-completed], [data-cancelled]) .mc-tc-title {
   font-weight: 400;
   color: var(--mt-text-tertiary);
 }
 
+/* Priorität „!!!“ in Textfarbe halbfett statt Akzentfarbe (designer 16.11.2026:
+   Farbe nur für den Hauptknopf) */
 .mc-tc-prio {
   margin-inline-end: 4px;
-  color: var(--mt-accent);
+  font-weight: 600;
+  color: var(--mt-text);
 }
 
 /* darunter, nur wenn vorhanden: Datum (Beginn – Fällig, überfällig rot), Ort –
@@ -2596,9 +2596,7 @@ menuitem.percent-100-menuitem > :is(.menu-text, .menu-iconic-text)::before {
   min-height: 96px;
 }
 
-#mcTaskStripe,
-#mcTaskProg,
-#mcTaskProgNum {
+#mcTaskStripe {
   position: absolute;
   z-index: 1;
 }
@@ -2607,59 +2605,6 @@ menuitem.percent-100-menuitem > :is(.menu-text, .menu-iconic-text)::before {
   width: 5px;
   border-radius: 2.5px;
   pointer-events: none;
-}
-
-/* (17 px breit zum Greifen, sichtbar die 5 px in der Mitte) */
-#mcTaskProg {
-  width: 17px;
-  cursor: ns-resize;
-  background: repeating-linear-gradient(color-mix(in srgb, var(--mt-red) 55%, transparent) 0 1.5px, transparent 1.5px 4px) center / 5px 100% no-repeat;
-  border-radius: 2.5px;
-  --mc-tp: var(--mt-prog-0);
-}
-
-#mcTaskProg[data-step="25"] { --mc-tp: var(--mt-prog-25); }
-#mcTaskProg[data-step="50"] { --mc-tp: var(--mt-prog-50); }
-#mcTaskProg[data-step="75"] { --mc-tp: var(--mt-prog-75); }
-#mcTaskProg[data-step="100"] { --mc-tp: var(--mt-prog-100); }
-
-#mcTaskProg > i {
-  position: absolute;
-  inset-inline: 6px;
-  bottom: 0;
-  border-radius: 2.5px;
-  background: var(--mc-tp);
-}
-
-#mcTaskProg:focus-visible {
-  outline: 2px solid AccentColor;
-  outline-offset: 0;
-}
-
-#mcTaskProg[data-readonly],
-#mcTaskProgNum[data-readonly] {
-  cursor: default;
-}
-
-#mcTaskProgNum {
-  font-size: calc(20px * var(--mt-font-scale, 1));
-  font-weight: 700;
-  line-height: 20px;
-  white-space: nowrap;
-  color: var(--mt-text);
-  cursor: text;
-}
-
-#mcTaskProgNum > small {
-  font-size: calc(13px * var(--mt-font-scale, 1));
-  font-weight: 600;
-  color: var(--mt-text-secondary);
-}
-
-#mcTaskProgNum > .mc-ti-input {
-  width: 56px;
-  font-size: calc(13px * var(--mt-font-scale, 1));
-  font-weight: 400;
 }
 
 /* Notiz direkt unter dem Titel in derselben Karte, nur so hoch wie ihr Text;
@@ -2721,13 +2666,6 @@ menuitem.percent-100-menuitem > :is(.menu-text, .menu-iconic-text)::before {
   outline: 2px solid AccentColor;
   outline-offset: -2px;
   border-radius: 8px;
-}
-
-/* (die Zahl hat keinen Innenabstand: Ring außen) */
-#mcTaskProgNum[tabindex]:focus-visible {
-  outline: 2px solid AccentColor;
-  outline-offset: 2px;
-  border-radius: 4px;
 }
 
 #mcTaskInfo .mc-ti-input,
@@ -2903,7 +2841,8 @@ menuitem.percent-100-menuitem > :is(.menu-text, .menu-iconic-text)::before {
 #mcTaskInfo .mc-ti-row[data-icon="attach"] { --mc-ti-icon: url("resource://mailcards/icons/attachment.svg"); }
 #mcTaskInfo .mc-ti-row[data-icon="attach-add"] { --mc-ti-icon: url("resource://mailcards/icons/add.svg"); }
 
-/* Anhänge (5d/5d): Name als Link in Akzentfarbe, „Add Link…“ ebenso */
+/* Anhänge (5d/5d): Name als Link in Akzentfarbe; „Add Link…“ als grauer
+   Textknopf (designer 16.11.2026) */
 #mcTaskInfo .mc-ti-row[data-icon="attach"] > .mc-ti-label,
 #mcTaskInfo .mc-ti-row[data-icon="attach-add"] > .mc-ti-label {
   overflow: hidden;
@@ -2912,8 +2851,12 @@ menuitem.percent-100-menuitem > :is(.menu-text, .menu-iconic-text)::before {
   cursor: pointer;
 }
 
+#mcTaskInfo .mc-ti-row[data-icon="attach-add"] > .mc-ti-label {
+  color: var(--mt-text-secondary);
+}
+
 #mcTaskInfo .mc-ti-row[data-icon="attach-add"] > .mc-ti-icon {
-  stroke: AccentColor;
+  stroke: var(--mt-text-secondary);
 }
 
 /* Ganztägig als Schalter wie in Apple Erinnerungen */
@@ -16519,14 +16462,15 @@ datepicker[mc-inline] > menulist {
 
   /* Symbole als Maske: Fläche in der Textfarbe des Designs */
   :is(#unifiedToolbarContent li:is([item-id="get-messages"], [item-id="write-message"], [item-id="reply"], [item-id="reply-all"], [item-id="forward-inline"], [item-id="archive"], [item-id="delete"], [item-id="junk"], [item-id="move-to"], [item-id="mark-as"], [item-id="create-contact"], [item-id="create-address-book"], [item-id="create-list"], [item-id="new-event"], [item-id="new-task"]) button .button-icon, #mcListHeader .mc-lh-tools > button::before,
-      #task-actions-toolbar > toolbarbutton::before, .mc-tc-stripe, .mc-tc-fill) {
+      #task-actions-toolbar > toolbarbutton::before, .mc-tc-stripe) {
     forced-color-adjust: none;
     background-color: ButtonText !important;
   }
 
-  .mc-tc-bar {
-    background: transparent !important;
-    border: 1px solid ButtonText !important;
+  /* Ring der Zustände: Verlauf bleibt (halb gefüllt, Haken, x), in der Textfarbe */
+  :is(.mc-tc-state, :is(menuitem.mc-stage-0, menuitem.mc-stage-1, menuitem.mc-stage-2, menuitem.mc-stage-3) > :is(.menu-text, .menu-iconic-text))::before {
+    forced-color-adjust: none;
+    --mt-text-secondary: ButtonText;
   }
 }
 
@@ -16912,10 +16856,8 @@ datepicker[mc-inline] > menulist {
 #mcTaskOpenWindow { --mc-ta-icon: url("resource://mailcards/icons/open-window.svg"); }
 #mcTaskMore { --mc-ta-icon: url("resource://mailcards/icons/more.svg"); }
 
-/* „Delete Task“ im „…“-Menü rot wie bei Apple */
-#mcTaskMoreMenu > menuitem.mc-ta-danger:not([disabled], [_moz-menuactive]) {
-  color: var(--mt-red) !important;
-}
+/* „Delete Task“ im „…“-Menü nicht rot, wie im Kontextmenü und allen übrigen
+   Menüs (designer 16.11.2026, ersetzt die Vorgabe vom 6.11.) */
 
 /* Kapseln wie in den übrigen Bereichen, je mit eigener Fläche (plastisch
    wie die Mail-Symbolleiste, 17.11.2026; Kapseln C „Neu 2“, Maintainer

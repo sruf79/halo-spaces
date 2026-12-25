@@ -5615,9 +5615,20 @@ def reading_checks(m, results):
           out.scrollY = Math.round(tw.scrollY);
           await ruhig(600); await stabil(() => mal().join());
           out.stabil = mal().every((v, k) => Math.abs(v - h0[k]) <= 1);
+          // weitere Vermessungen (Bild lädt nach, Nachmessung): die Karte mit Überstand wird dabei nie zwischendurch
+          // kleiner (sonst rutscht die Ansicht ganz unten in der Konversation hoch); jede gesetzte Höhe wird mitgeschrieben
+          const bu = brow(ue), hoehen = [];
+          const mo = new a3.MutationObserver(() => hoehen.push(parseFloat(bu.style.height)));
+          mo.observe(bu, { attributes: true, attributeFilter: ["style"] });
+          const hv = parseFloat(bu.style.height);
+          for (let k = 0; k < 3; k++) { ue.__mcFit?.(); await ruhig(200); }
+          mo.disconnect();
+          out.nachmessen = { vorher: hv, min: hoehen.length ? Math.min(...hoehen) : hv, nachher: parseFloat(bu.style.height), fit: typeof ue.__mcFit };
           a3.threadTree.selectedIndex = -1; await ruhig(300);
           return out;""")
-        ok = res.get("found") and res.get("max") == 0 and res.get("oy") == "hidden" and res.get("scrollY") == 0 and res.get("stabil") is True
+        nm = res.get("nachmessen") or {}
+        ok = (res.get("found") and res.get("max") == 0 and res.get("oy") == "hidden" and res.get("scrollY") == 0 and res.get("stabil") is True
+              and nm.get("fit") == "function" and nm["min"] >= nm["vorher"] - 1 and abs(nm["nachher"] - nm["vorher"]) <= 1)
         return ok, f"{res}"
     check("Leseansicht: ragt der Inhalt einer Karte unten über seinen Kasten hinaus, wächst die Karte, der Mailtext hat nichts zu scrollen und die Höhe bleibt stabil (keine zweite Scrollleiste)", conversation_card_no_inner_scroll, results)
 

@@ -1120,7 +1120,9 @@ class ConversationCards {
         }
         const zoom = mp.browsingContext?.fullZoom || 1;
         const body = (inner.scrollHeight > inner.clientHeight + 1 ? Math.max(inner.scrollHeight, content) : content) * zoom;
-        const height = Math.ceil(rest + body) + 2;
+        // gemerkter Überstand (Nachprüfen unten) gleich in die Zielhöhe: sonst setzte jeder weitere Lauf erst die Höhe
+        // ohne ihn und dann wieder mit ihm, und ganz unten in der Konversation rutschte die Ansicht dabei hoch
+        const height = Math.ceil(rest + body) + 2 + (card.__mcUeberstand || 0);
         if (Math.abs(parseFloat(browserEl.style.height || 0) - height) > 1) {
           const keep = this.keepBelow(card);
           browserEl.style.height = `${height}px`;
@@ -1143,6 +1145,7 @@ class ConversationCards {
           }
           const rest2 = Math.ceil((mw.scrollMaxY || 0) * zoom);
           if (rest2 > 0) {
+            card.__mcUeberstand = (card.__mcUeberstand || 0) + rest2;
             const keep = this.keepBelow(card);
             browserEl.style.height = `${(parseFloat(browserEl.style.height) || height) + rest2}px`;
             keep?.();

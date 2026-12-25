@@ -2430,6 +2430,9 @@ class CardEnhancer {
               fw.document.title = tr(ruleTitle);
             }, { once: true });
           }
+          if (url.startsWith("chrome://messenger/content/activity.xhtml") && doc.defaultView) {
+            hookActivityWindow(doc.defaultView);
+          }
           // Eigenschaften eines Kalenders aus dem Bereich Aufgaben: „List Info“
           if (url.startsWith("chrome://calendar/content/calendar-properties-dialog.xhtml") && doc.defaultView) {
             const lw = doc.defaultView;

@@ -185,3 +185,46 @@ test("Konversation: wechselt der Mail-Tab nach vorn, wird neu geprüft, ob Karte
   conv.watchSeen({ addEventListener() {} });
   assert.deepEqual(tabHoerer, ["TabSelect"]);
 });
+
+test("Konversation: neue Fassung derselben Mail im selben Ordner ersetzt die Karte, sobald die alte gelöscht ist (beide Reihenfolgen)", () => {
+  const { ConversationCards } = lade();
+  const ordner = { URI: "mailbox://x/Inbox", getFlag: () => false };
+  const klassen = (...c) => { const s = new Set(c); return { contains: x => s.has(x), toggle: (x, an) => (an ? s.add(x) : s.delete(x)) }; };
+  const aufbau = () => {
+    const box = { isConnected: true, classList: klassen(), cards: [], __mcRest: [] };
+    box.querySelectorAll = () => box.cards;
+    const karte = (hdr, ...c) => {
+      const k = { __mcHdr: hdr, dataset: { messageId: hdr.messageId }, classList: klassen(...c) };
+      k.replaceWith = neu => { box.cards[box.cards.indexOf(k)] = neu; };
+      return k;
+    };
+    const alt = { messageKey: 1, messageId: "a@x", folder: ordner, date: 1 }, andere = { messageKey: 2, messageId: "b@x", folder: ordner, date: 2 };
+    box.cards.push(karte(alt, "mc-selected"), karte(andere));
+    const conv = { __proto__: ConversationCards.prototype, box, enabled: () => true, makeCard: h => karte(h), refreshToolbar() {} };
+    return { conv, box, alt, neu: { messageKey: 9, messageId: "a@x", folder: ordner, date: 1 } };
+  };
+  // neu zuerst, dann gelöscht
+  let x = aufbau();
+  x.conv.arrived(x.neu);
+  assert.equal(x.box.cards[0].__mcHdr, x.alt, "vor dem Löschen bleibt die Karte");
+  x.conv.cardsGone([x.alt]);
+  assert.equal(x.box.cards[0].__mcHdr, x.neu);
+  assert.ok(x.box.cards[0].classList.contains("mc-selected"), "Rahmen bleibt");
+  assert.equal(x.box.cards.length, 2);
+  // gelöscht zuerst, dann neu
+  x = aufbau();
+  x.conv.cardsGone([x.alt]);
+  assert.equal(x.box.cards[0].__mcGone, true);
+  x.conv.arrived(x.neu);
+  assert.equal(x.box.cards[0].__mcHdr, x.neu);
+  // anderer Ordner: kein Ersatz
+  x = aufbau();
+  x.conv.arrived({ ...x.neu, folder: { URI: "mailbox://x/Archiv", getFlag: () => false } });
+  x.conv.cardsGone([x.alt]);
+  assert.equal(x.box.cards[0].__mcHdr, x.alt);
+  // Entwurfskarte: nie über diesen Weg
+  x = aufbau();
+  x.box.cards[0].classList = klassen("mc-draft");
+  x.conv.cardsGone([x.alt]);
+  assert.ok(!x.box.cards[0].__mcGone);
+});

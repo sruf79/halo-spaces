@@ -20042,6 +20042,145 @@ def server_checks(m, results):
             return ok, f"{res}"
         check("Ordnerliste: „Favourites“ einklappbar wie die Konten (Pfeil an derselben Stelle rechts, Zustand gemerkt), in „Kompakt“ Titel und Kontopunkt an einer Kante (x = 16) mit 8 px Luft über dem Titel", favourites_collapse, results)
 
+        def warn_triangle():
+            # Warndreieck statt Statusleiste (designer, Vorlage aus Apple Mail): graues Dreieck an jeder Zeile, die für ein
+            # Konto steht (Kontoüberschrift, Konto unter All Inboxes), nicht an der Sammelzeile, nicht an Ordnern im Konto,
+            # nie an den lokalen Ordnern; hell 26 % Schwarz, dunkel 27 % Weiß; rechte Kante bündig mit den Zählern (ein
+            # Zähler rückt 6 px davor), in der Kontoüberschrift links vom Pfeil; Trefffläche 28. Klick öffnet ein Popover mit
+            # einer Zeile und den Knöpfen, ohne die Zeile zu wählen; Alt+Pfeil runter auf der gewählten Zeile öffnet es mit
+            # Fokus auf dem ersten Knopf, Escape schließt, danach ist wieder die Zeile dran. Kein echtes Netz: Fehler über
+            # den Hörer des Dienstes (wie Thunderbird ihn aufruft), Entwarnung über Thunderbirds Meldung, offline über
+            # Services.io; nach der Entwarnung bzw. wieder online ist das Dreieck ohne Neustart weg
+            res = m.js(r"""
+              const { MailServices } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
+              const { ExtensionParent } = ChromeUtils.importESModule("resource://gre/modules/ExtensionParent.sys.mjs");
+              const g = ExtensionParent.GlobalManager.getExtension("mail-cards@sebastian.local").experimentAPIManager.global;
+              const KS = Cu.evalInSandbox("KontoStatus", g);
+              const acc = MailServices.accounts.getAccount("__KEY__"), server = acc.incomingServer, key = server.key, name = server.prettyName;
+              const a3 = await toMail(), ad = a3.document, tree = ad.getElementById("folderTree");
+              const shown = el => !!el && el.getClientRects().length > 0 && el.getBoundingClientRect().width > 0;
+              const warn = li => li?.querySelector(":scope > .container > .mc-warn") || null;
+              const head = await bis(() => [...tree.querySelectorAll(':scope > li[data-mode="all"] > ul > li[data-server-type="imap"]')].find(l => l.dataset.serverKey == key), "Kontoüberschrift", 8000);
+              const smart = await bis(() => tree.querySelector(':scope > li[data-mode="smart"]'), "Favoriten", 8000);
+              const inboxAll = await bis(() => smart.querySelector(':scope > ul > li[data-folder-type="inbox"]'), "All Inboxes", 8000);
+              if (inboxAll.classList.contains("collapsed")) { inboxAll.querySelector(":scope > .container .twisty")?.click(); await ruhig(400); }
+              const kid = await bis(() => [...inboxAll.querySelectorAll(":scope > ul > li")].find(l => shown(l) && l.uri?.startsWith(server.rootFolder.URI + "/")), "Konto unter All Inboxes", 6000);
+              let lroot = null; try { lroot = MailServices.accounts.localFoldersServer?.rootFolder; } catch {}
+              const localKid = lroot && [...inboxAll.querySelectorAll(":scope > ul > li")].find(l => l.uri?.startsWith(lroot.URI + "/"));
+              const inner = [...head.querySelectorAll(":scope > ul > li")].find(shown);
+              const state = () => ({ head: shown(warn(head)), kid: shown(warn(kid)), all: !!warn(inboxAll), inner: !!warn(inner), local: localKid ? !!warn(localKid) : null });
+              const R = el => el.getBoundingClientRect();
+              const count = li => [...li.querySelectorAll(":scope > .container > .unread-count, :scope > .container > .total-count")].find(c => shown(c) && c.textContent.trim());
+              const dunkel = a3.matchMedia("(prefers-color-scheme: dark)").matches;
+              const panel = () => ad.getElementById("mcWarnPanel");
+              const pop = () => { const p = panel(); return p ? { state: p.state, line: p.querySelector(".mc-warn-line")?.textContent,
+                detail: p.querySelector(".mc-warn-detail")?.hidden ? "" : p.querySelector(".mc-warn-detail")?.textContent || "",
+                buttons: [...p.querySelectorAll(".mc-warn-button")].map(b => b.textContent) } : null; };
+              const zu = async () => { panel()?.hidePopup(); await bis(() => !panel() || panel().state == "closed", "Popover zu", 3000); };
+              const vorlage = art => (KS.vorlagen ??= Cu.evalInSandbox("kontoVorlagenLaden()", g)).find(v => v.art == art)?.vorlage.replace(/%(\d+\$)?S/g, "127.0.0.1");
+              const out = { before: state(), dunkel };
+              const manage = Services.io.manageOfflineStatus, SUP = "mail.suppressAlertsForTests";
+              const sup = Services.prefs.prefHasUserValue(SUP) ? Services.prefs.getBoolPref(SUP) : null;
+              Services.prefs.setBoolPref(SUP, true);
+              try {
+                // Verbindungsfehler: Thunderbirds eigene Meldung bleibt (onAlert gibt false zurück)
+                out.ret = KS.feedback.onAlert(vorlage("verbindung"), key);
+                await bis(() => shown(warn(head)) && shown(warn(kid)), "Dreieck nach Verbindungsfehler", 4000);
+                await ruhig(300);
+                const hb = warn(head), kb = warn(kid), cs = a3.getComputedStyle(kb);
+                const tw = R(head.querySelector(":scope > .container > .twisty"));
+                const kc = R(kid.querySelector(":scope > .container")), pe = parseFloat(a3.getComputedStyle(kid.querySelector(":scope > .container")).paddingRight) || 0;
+                const kCount = count(kid);
+                out.conn = { ...state(), title: hb.title, desc: head.getAttribute("aria-description"), kidTitle: kb.title,
+                  stroke: cs.stroke, size: [Math.round(R(kb).width), Math.round(R(kb).height)], tab: kb.tabIndex,
+                  // sichtbares Dreieck: 6,75 px innerhalb des Knopfs (Trefffläche 5 px plus 1,75 px Leerraum des Symbols)
+                  visR: R(kb).right - 6.75, visL: R(kb).left + 6.75, contentEnd: kc.right - pe, countR: kCount ? R(kCount).right : null,
+                  nameR: R(kid.querySelector(":scope > .container > .name")).right,
+                  mid: Math.abs((R(kb).top + R(kb).bottom) / 2 - (kc.top + kc.bottom) / 2), headGap: tw.left - (R(hb).right - 6.75) };
+                // Klick: Popover mit Spitze zum Dreieck, die gewählte Zeile bleibt
+                const sel0 = tree.selectedRow;
+                hb.click();
+                await bis(() => panel()?.state == "open", "Popover offen", 3000);
+                out.clickPop = { ...pop(), same: tree.selectedRow == sel0 };
+                await zu();
+                // Anmeldung geht vor Verbindung, Zertifikat vor beiden
+                KS.feedback.onAlert(vorlage("anmeldung"), key);
+                await bis(() => warn(head)?.title.startsWith("Cannot sign in"), "Anmeldung", 3000);
+                out.auth = warn(head).title;
+                const T = Ci.nsITransportSecurityInfo;
+                KS.feedback.onCertError({ overridableErrorCategory: T.ERROR_TRUST, serverCert: null }, Services.io.newURI("imap://127.0.0.1"), key);
+                await bis(() => warn(head)?.title.startsWith("Cannot connect securely"), "Zertifikat", 3000);
+                out.cert = warn(head).title;
+                warn(kid).click();
+                await bis(() => panel()?.state == "open" && pop().detail, "Popover mit Zertifikatsgrund", 3000);
+                out.certPop = pop();
+                await zu();
+                // Entwarnung: Thunderbirds Meldung nach geglückter Verbindung
+                Services.obs.notifyObservers(Services.io.newURI(server.serverURI), "server-connection-succeeded");
+                await bis(() => !warn(head) && !warn(kid), "Dreieck weg nach Entwarnung", 3000);
+                await ruhig(300);
+                const kCount2 = count(kid);
+                out.ok = { ...state(), desc: head.getAttribute("aria-description"), countR: kCount2 ? R(kCount2).right : null };
+                // offline gewählt: alle Netz-Konten, nie die lokalen Ordner; nur mit der Tastatur
+                Services.io.manageOfflineStatus = false;
+                Services.io.offline = true;
+                await bis(() => shown(warn(head)) && shown(warn(kid)), "Dreieck offline", 4000);
+                out.off = { ...state(), title: warn(head).title };
+                tree.updateSelection(head); tree.focus(); await ruhig(400);
+                const tip = Cc["@mozilla.org/text-input-processor;1"].createInstance(Ci.nsITextInputProcessor);
+                tip.beginInputTransactionForTests(w);
+                const K = (k, code, keyCode) => new w.KeyboardEvent("", { key: k, code, keyCode });
+                const ALT = K("Alt", "AltLeft", 18), DOWN = K("ArrowDown", "ArrowDown", 40), ESC = K("Escape", "Escape", 27);
+                tip.keydown(ALT); tip.keydown(DOWN); tip.keyup(DOWN); tip.keyup(ALT);
+                await bis(() => panel()?.state == "open", "Popover per Alt+Pfeil runter", 3000);
+                await until(() => ad.activeElement?.classList?.contains("mc-warn-button"), 2000);
+                out.keyPop = { ...pop(), same: tree.selectedRow == head, focus: ad.activeElement?.textContent || ad.activeElement?.localName };
+                tip.keydown(ESC); tip.keyup(ESC);
+                await bis(() => panel()?.state == "closed", "Popover zu per Escape", 3000);
+                await ruhig(200);
+                out.afterEsc = { same: tree.selectedRow == head, focus: ad.activeElement == tree || tree.contains(ad.activeElement) };
+              } finally {
+                panel()?.hidePopup();
+                Services.io.offline = false;
+                Services.io.manageOfflineStatus = manage;
+                if (sup === null) Services.prefs.clearUserPref(SUP); else Services.prefs.setBoolPref(SUP, sup);
+              }
+              await bis(() => !warn(head) && !warn(kid), "Dreieck weg nach online", 4000).catch(e => (out.onlineErr = String(e)));
+              out.online = state();
+              return out;""".replace("__KEY__", key))
+            b, c, o, f = res.get("before") or {}, res.get("conn") or {}, res.get("ok") or {}, res.get("off") or {}
+            leer = {"head": False, "kid": False, "all": False, "inner": False}
+            nichts = lambda s: all(s.get(k) is False for k in leer) and s.get("local") in (None, False)
+            # hell 26 % Schwarz, dunkel 27 % Weiß
+            alpha = re.search(r"rgba?\(\s*(\d+),\s*(\d+),\s*(\d+)(?:,\s*([\d.]+))?\)", c.get("stroke") or "")
+            soll = (255, 0.27) if res.get("dunkel") else (0, 0.26)
+            farbe_ok = (bool(alpha) and all(int(alpha.group(i)) == soll[0] for i in (1, 2, 3))
+                        and abs(float(alpha.group(4) or 1) - soll[1]) <= 0.011)
+            # rechte Kante: dort, wo der Kasten des Zählers ohne Dreieck endet (6 px vor dem Ende des Inhalts der Zeile);
+            # mit Zähler 6 px Abstand zu ihm, ohne Zähler 6 px zum Namen
+            kante = o.get("countR") if o.get("countR") is not None else (c["contentEnd"] - 6 if c.get("contentEnd") is not None else None)
+            name = "Halo Testkonto"
+            ok = (nichts(b) and res.get("conn") and c.get("head") and c.get("kid") and c.get("all") is False and c.get("inner") is False
+                  and c.get("local") in (None, False) and res.get("ret") is False
+                  and c.get("title") == f"Cannot connect to {name}." and c.get("desc") == c.get("title") and c.get("kidTitle") == c.get("title")
+                  and farbe_ok and c.get("size") == [28, 28] and c.get("tab") == -1 and c.get("mid", 9) <= 1
+                  and kante is not None and abs(c["visR"] - kante) <= 1
+                  and (abs(c["visL"] - c["countR"] - 6) <= 1 if c.get("countR") is not None else c["visL"] - c.get("nameR", 1e9) >= 5)
+                  and c.get("headGap", -1) >= 0
+                  and (res.get("clickPop") or {}).get("line") == c.get("title") and (res.get("clickPop") or {}).get("same")
+                  and (res.get("clickPop") or {}).get("buttons") == ["Try Again", "Account Settings…"]
+                  and "127.0.0.1" in ((res.get("clickPop") or {}).get("detail") or "")
+                  and res.get("auth") == f"Cannot sign in to {name}." and res.get("cert") == f"Cannot connect securely to {name}."
+                  and (res.get("certPop") or {}).get("line") == res.get("cert") and "Click to open" not in ((res.get("certPop") or {}).get("detail") or "x Click to open")
+                  and nichts(o) and o.get("desc") is None
+                  and f.get("head") and f.get("kid") and f.get("local") in (None, False) and f.get("title") == "You are offline."
+                  and (res.get("keyPop") or {}).get("line") == "You are offline." and (res.get("keyPop") or {}).get("buttons") == ["Go Online"]
+                  and (res.get("keyPop") or {}).get("same") and (res.get("keyPop") or {}).get("focus") == "Go Online"
+                  and (res.get("afterEsc") or {}).get("same") and (res.get("afterEsc") or {}).get("focus")
+                  and not res.get("onlineErr") and nichts(res.get("online") or {}))
+            return ok, f"{res}"
+        check("Ordnerliste: Warndreieck an Konten bei Verbindungs-, Anmelde- und Zertifikatsfehler und offline (grau, bündig mit den Zählern, nie lokale Ordner), Popover per Klick und Alt+Pfeil runter, Escape zurück zur Zeile, weg nach Entwarnung", warn_triangle, results)
+
         def sidebar_fonts():
             # Seitenleisten aus einem Guss (Variante A, Maintainer 16.11.2026): Zeilen 13 px, die gewählte Zeile halbfett (600)
             # in Mail (Ordnerliste), Kalender (Kalenderliste), Aufgaben (Filter) und Adressbuch, die übrigen normal; ein

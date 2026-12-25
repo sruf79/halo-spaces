@@ -2062,8 +2062,19 @@ const FollowUp = {
     let identity = null;
     try {
       const { MailUtils } = ChromeUtils.importESModule("resource:///modules/MailUtils.sys.mjs");
-      const [eigene, treffer] = MailUtils.getBestIdentity(MailServices.accounts.allIdentities, hdr.mime2DecodedAuthor || hdr.author);
-      [identity] = treffer && eigene ? [eigene] : MailUtils.getIdentityForHeader(hdr, Ci.nsIMsgCompType.ReplyAll);
+      const author = hdr.mime2DecodedAuthor || hdr.author;
+      const [kopf] = MailUtils.getIdentityForHeader(hdr, Ci.nsIMsgCompType.ReplyAll);
+      // dieselbe Adresse in zwei Konten: das Konto des Ordners, in dem die Mail liegt, geht vor
+      let from = "";
+      try {
+        from = String(MailServices.headerParser.parseDecodedHeader(author)[0]?.email || "").toLowerCase();
+      } catch {} // gewollt: ohne lesbare Adresse weiter wie bisher
+      if (kopf && from && String(kopf.email || "").toLowerCase() == from) {
+        identity = kopf;
+      } else {
+        const [eigene, treffer] = MailUtils.getBestIdentity(MailServices.accounts.allIdentities, author);
+        identity = treffer && eigene ? eigene : kopf;
+      }
     } catch (e) {
       log("follow up identity", e);
     }

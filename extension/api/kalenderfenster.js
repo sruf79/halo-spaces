@@ -1831,6 +1831,14 @@ class EnhancerKalender {
     // Älteres darüber (Entscheidung des Maintainers vom 5.11.2026)
     const scrollToAnchor = (fresh = false) => {
       const { row, gap } = agenda.__mcAtEnd ? { row: null, gap: 0 } : anchorSpot(fresh);
+      // (designer 25.12.2026) der oben stehende Termin ist auch der gewählte, solange niemand selbst gewählt hat;
+      // vor dem Stellen, weil Thunderbird beim Wählen die Zeile ins Bild rollt (tree-listbox-mixin.mjs)
+      if (pinned && row && agenda.selectedRow != row) {
+        const at = agenda.rows.indexOf(row);
+        if (at >= 0) {
+          agenda.selectedIndex = at;
+        }
+      }
       const to = row ? agenda.scrollTop + row.getBoundingClientRect().top - agenda.getBoundingClientRect().top - gap : agenda.scrollHeight;
       // (gebrochene Scrollwege unter Windows/Linux: auf zwei Stellen)
       agenda.scrollTop = Math.max(0, Math.round(to * 100) / 100);

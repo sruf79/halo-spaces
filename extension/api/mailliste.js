@@ -216,6 +216,8 @@ class EnhancerMailliste {
     // nach dem Löschen usw. der umrandeten Karte tun diese nichts bis zur nächsten Wahl
     const CARD_GONE = new Set(["cmd_deleteMessage", "cmd_shiftDeleteMessage", "cmd_archive", "cmd_moveMessage", "cmd_moveToFolderAgain",
       "cmd_markAsJunk", "cmd_markAsNotJunk"]);
+    // Rechtsklick-Menü galt einer Karte, die bei offenem Menü verschwunden ist
+    const menuGoneNow = () => !!(conv.menuOpen && conv.menuCard && !conv.menuCard.isConnected);
     const cardTarget = command => {
       if (!CARD_DO.has(command) && !CARD_OFF.has(command)) {
         return null;
@@ -223,7 +225,7 @@ class EnhancerMailliste {
       const box = conv.box;
       // Rechtsklick-Menü galt einer Karte, die bei offenem Menü verschwunden ist: kein Befehl tut etwas
       // (auch wenn die ganze Konversation weg ist), sonst träfe er die Auswahl der Liste
-      const menuGone = !!(conv.menuOpen && conv.menuCard && !conv.menuCard.isConnected);
+      const menuGone = menuGoneNow();
       if (!box?.isConnected && !menuGone) {
         return null;
       }
@@ -643,6 +645,10 @@ class EnhancerMailliste {
         if (t) {
           return cardEnabled(command, t);
         }
+        // Antworten und Weiterleiten: Karte des Menüs ist weg, also grau (sonst gälte die neueste Karte)
+        if (CONV_CMDS.has(command) && menuGoneNow()) {
+          return false;
+        }
         // Antworten und Weiterleiten nie auf einen Entwurf
         const card = CONV_CMDS.has(command) && answerCard(command);
         return card ? !(ANSWER_CMDS.has(command) && isDraft(card.__mcHdr)) : isOn.call(this, command, ...rest);
@@ -661,6 +667,9 @@ class EnhancerMailliste {
         const t = cardTarget(command);
         if (t) {
           return cardRun(command, t, rest);
+        }
+        if (CONV_CMDS.has(command) && menuGoneNow()) {
+          return undefined; // Karte des Menüs ist weg: nichts tun
         }
         const card = CONV_CMDS.has(command) && answerCard(command);
         return card ? self.cardAction({}, card, command) : doIt.call(this, command, ...rest);

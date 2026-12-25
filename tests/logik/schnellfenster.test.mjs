@@ -173,3 +173,25 @@ test("Schnellfenster: Spitze auf der Mitte der Titelzeile, Aufklappen rückt nur
   assert.equal(ghostScrollBy({ top: 160, bottom: 178 }, { top: 50, bottom: 150 }), 28);
   assert.equal(ghostScrollBy({ top: 60, bottom: 260 }, { top: 50, bottom: 150 }), 10);
 });
+
+// Linux hält beim Öffnen Platz für das aufgeklappte Fenster frei; in der untersten Woche darf das die Spitze
+// nicht vom Termin wegheben (zugeklappt stand sie 163 px darüber, an ihrer unteren Grenze)
+test("Schnellfenster: freigehaltener Platz unten hebt die Spitze nicht vom Termin", () => {
+  const { quickRoomY } = lade();
+  const fit = (v, size, lo, hi) => (hi - lo >= size ? Math.max(lo, Math.min(v, hi - size)) : lo);
+  const spanY = () => [8, 892];
+  const RIM = 8, EDGE = 32, H = 438, OFFEN = 679, MITTE = 774;
+  const tip = y => Math.max(EDGE, Math.min(H - 2 * RIM - EDGE, MITTE - y - RIM));
+  // unterste Woche: Termin bei 774, die Titelmitte will das Fenster bei 774 − 8 − 73
+  const y = quickRoomY(MITTE - RIM - 73, H, OFFEN, spanY, MITTE, RIM, EDGE);
+  assert.equal(y, 376);
+  assert.equal(y + RIM + tip(y), MITTE);
+  assert.ok(y + H <= 892);
+  // weiter oben passt das aufgeklappte Fenster: freihalten ändert nichts
+  assert.equal(quickRoomY(300, H, OFFEN, spanY, 381, RIM, EDGE), 213);
+  assert.equal(quickRoomY(100, H, OFFEN, spanY, 181, RIM, EDGE), 100);
+  // ohne Freihalten (macOS, Windows, ohne vorläufigen Termin) wie bisher fit()
+  for (const v of [0, 100, 453, 600, 900]) {
+    assert.equal(quickRoomY(v, H, H, spanY, MITTE, RIM, EDGE), fit(v, H, ...spanY()));
+  }
+});

@@ -2374,9 +2374,18 @@ class EnhancerMailliste {
           if (dups.length < picked.length) {
             dups.forEach(i => tree.toggleSelectionAtIndex(i, false, true));
             changed = true;
+            // toggleSelect verstellt den Tastatur-Platz auf die abgewählte Zeile (TB TreeSelection.mjs 209); zurückstellen
+            // wie Thunderbird selbst (about3Pane.js 4879–4883). Stand er auf einer Kopie (Umschalt+Pfeil), weiter zur
+            // nächsten sichtbaren Zeile in Laufrichtung und sie mitwählen, sonst bleibt Umschalt+Pfeil vor der Kopie hängen
+            let to = cur;
             if (dups.includes(cur)) {
-              // nächste gewählte Zeile, damit Umschalt+Pfeil nicht auf der unsichtbaren Zeile hängt
-              tree.currentIndex = tree.selectedIndices.reduce((a, b) => (Math.abs(b - cur) < Math.abs(a - cur) ? b : a));
+              to = dupStep(view.rowCount, cur, cur < dupLast ? -1 : 1, isDup);
+              if (to >= 0 && !tree.selectedIndices.includes(to)) {
+                tree.toggleSelectionAtIndex(to, true, true);
+              }
+            }
+            if (to >= 0) {
+              tree.currentIndex = to;
             }
           } else {
             const k = dupStep(view.rowCount, cur, cur < dupLast ? -1 : 1, isDup);

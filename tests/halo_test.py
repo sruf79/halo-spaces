@@ -28492,7 +28492,7 @@ def run_checks(m, version, profile, results):
         plastic = lambda o: bool(o) and o["img"].count("linear-gradient") >= 2 and "inset" in o["sh"]
         lite = lambda sh: sh.startswith("rgba(255, 255, 255") and "inset" in sh
         aplus = lambda o: o["img"].count("linear-gradient") == 2 and o["sh"].startswith("rgb(112, 112, 115) 0px 0px 0px 1px inset")
-        def circle(st, wpx="32px", hpx="32px", rest_ok=None, hell=False):
+        def circle(st, wpx="32px", hpx="32px", rest_ok=None, hell=False, ohne_flaeche=False):
             # Kapsel bleibt unter der Maus gleich, Kreis mit Lichtkante, gedrückt innerer Schatten ohne Licht. Seitenleisten-
             # und Today-Knopf und „+“ im Listenkopf werden gedrückt als Ganzes hell (Maintainer 22.12.2026 „ja passt“,
             # designer Antwort 7, Vorgaben vom 25.12.2026): Kreis dann blasser ohne Licht und ohne inneren Schatten, der
@@ -28500,7 +28500,8 @@ def run_checks(m, version, profile, results):
             h, p = st["hover"], st["press"]
             if hell:
                 box = visible_shadow((st.get("pressBox") or {}).get("sh"))
-                gedrueckt = (p["sh"] == "none" and rgba_alpha(p["bg"]) > 0 and "999px inset" in box
+                # (ohne_flaeche: der Kreis sitzt auf dem Knopf im Kapselstück, nicht auf ::after – „+“ in Kalender und Aufgaben)
+                gedrueckt = (p["sh"] == "none" and (ohne_flaeche or rgba_alpha(p["bg"]) > 0) and "999px inset" in box
                              and bool(re.search(r"0px 0px 0px 1px(?! inset)", box)))
             else:
                 gedrueckt = "inset" in p["sh"] and not lite(p["sh"])
@@ -28514,13 +28515,15 @@ def run_checks(m, version, profile, results):
             "adressbuch": circle(r["abPlus"], hell=True),
             "today": r["today"] is None or circle(r["today"], hell=True),
             "kalender": (plastic(r["cal"]["toggle"]) and plastic(r["cal"]["group"]) and "inset" in r["cal"]["sel"]["sh"]
-                         and lite(r["cal"]["other"]["hover"]["sh"]) and "inset" in r["cal"]["other"]["press"]["sh"] and not lite(r["cal"]["other"]["press"]["sh"])
+                         and lite(r["cal"]["other"]["hover"]["sh"]) and r["cal"]["other"]["press"]["sh"] == "none" and rgba_alpha(r["cal"]["other"]["press"]["bg"]) > 0
                          and lite(r["cal"]["next"]["hover"]["sh"]) and r["cal"]["next"]["hover"]["w"] == "32px"
                          and lite(r["cal"]["todayB"]["hover"]["sh"]) and not lite(r["cal"]["todayB"]["press"]["sh"])
-                         and (r["cal"]["plus"] is None or circle(r["cal"]["plus"]))),
-            "aufgaben": r["task"] is None or circle(r["task"]),
-            # (Neu 2: Auflage über beide Stücke, Schatten nicht je Stück)
-            "paare": all(p is None or (abs(p["w"] - p["sum"]) <= 0.5 and "inset" in p["sh"] and p["own"] == ["none", "none"])
+                         and (r["cal"]["plus"] is None or circle(r["cal"]["plus"], hell=True, ohne_flaeche=True))),
+            "aufgaben": r["task"] is None or circle(r["task"], hell=True),
+            # (Neu 2: Auflage über beide Stücke, Schatten nicht je Stück; die Stücke tragen nur den durchsichtigen Schleier
+            # für das Hellwerden beim Drücken, T4dhE Teil C)
+            "paare": all(p is None or (abs(p["w"] - p["sum"]) <= 0.5 and "inset" in p["sh"]
+                                       and all(o == "none" or re.fullmatch(r"rgba\(255, 255, 255, 0\) 0px 0px 0px 999px inset", o) for o in p["own"]))
                          for p in (r.get("abPair"),)) and r.get("abPair") is not None,
             "chat": bool(r["chat"]) and r["chat"]["img"].startswith("radial-gradient") and "linear-gradient" in r["chat"]["img"] and "inset" in r["chat"]["sh"],
             "einstellungen": (lite(r["pref"]["ready"]["sh"]) and "inset" in r["pref"]["press"]["sh"] and not lite(r["pref"]["press"]["sh"])
@@ -28529,6 +28532,52 @@ def run_checks(m, version, profile, results):
         return all(ok.values()), f"{ok} {res}"
     check("Knöpfe: plastisch in allen Spaces (Seitenleisten- und Today-Knopf, Adressbuch, Kalender-Umschalter und ‹ Today ›, Aufgaben), "
           "Zustand am Kreis mit Lichtkante, gedrückt ohne Licht; Textknöpfe der Einstellungen mit Lichtkante, gesperrt flach; „Get started“ als Hauptknopf", buttons_plastic_spaces, results)
+
+    def capsules_down_spaces():
+        # Kapseln heller beim Drücken – Kalender, Adressbuch, Aufgaben (Board UBH_8, T4dhE Teil C; Maintainer 22.12.2026
+        # „man sieht deutlich wie die farbe viel heller wird sobald der button angeklickt wird“): gedrückt wird die ganze
+        # Kapsel hell (deckender Schleier, Rand 1 px außen, Wachsen), auch wenn nur ein Stück gedrückt ist (Umschalter
+        # Day/Week/Month, ‹ Today ›, „+“ in Kalender und Aufgaben, Taste der Aufgaben-Leiste); nach dem Loslassen wieder der
+        # Ruhewert; der Kreis wird blasser ohne inneren Schatten. Zustände über InspectorUtils.addPseudoClassLock
+        res = m.js(r"""
+          const cs = (e, p) => (e.ownerGlobal || w).getComputedStyle(e, p);
+          const lock = async (els, on) => { for (const e of els) for (const c of [":hover", ":active"])
+            on ? InspectorUtils.addPseudoClassLock(e, c) : InspectorUtils.removePseudoClassLock(e, c); await ruhig(on ? 250 : 800); };
+          // Kapsel (Träger des Schattens) und die gedrückten Stücke; Ruhe, gedrückt, danach wieder Ruhe
+          const probe = async (kapsel, stuecke) => { const rest = cs(kapsel).boxShadow; await lock(stuecke, true);
+            const press = cs(kapsel).boxShadow, dot = stuecke.map(s => ({ sh: cs(s).boxShadow, bg: cs(s).backgroundColor })); await lock(stuecke, false);
+            return { rest, press, nach: cs(kapsel).boxShadow, dot }; };
+          const out = {};
+          const oldW = w.outerWidth, oldH = w.outerHeight;
+          w.resizeTo(1600, 900); await ruhig(500);
+          try {
+            tm.openTab("calendar", {}); await bis(() => d.getElementById("viewToggle")?.getBoundingClientRect().width, "Kalenderkopf", 8000); await ruhig(600);
+            const vt = d.getElementById("viewToggle"), grp = d.querySelector("#calendarControls .button-group");
+            const other = [...vt.querySelectorAll(".calview-toggle-item")].find(x => x.getAttribute("aria-selected") != "true");
+            out.umschalter = await probe(vt, [other]);
+            out.blaettern = await probe(grp, [d.getElementById("nextViewButton")]);
+            const ne = d.querySelector('#unifiedToolbarContent > li[item-id="new-event"]');
+            out.plus = ne?.getBoundingClientRect().width ? await probe(ne, [ne.querySelector("button")]) : null;
+            tm.openTab("tasks", {}); await ruhig(1200);
+            const tb = d.getElementById("mcTaskOpenWindow");
+            out.aufgabe = tb?.getBoundingClientRect().width ? await probe(tb, [tb]) : null;
+          } finally { await toMail(); w.resizeTo(oldW, oldH); await ruhig(300); }
+          out.dark = w.matchMedia("(prefers-color-scheme: dark)").matches;
+          return out;""")
+        def hell(p):
+            # Schleier deckend (hell) bzw. weiß ab 10 % (dunkel), Rand 1 px außen, Wachsen
+            if not p:
+                return False
+            box = visible_shadow(p["press"])
+            return ("999px inset" in box and bool(re.search(r"0px 0px 0px 1px(?! inset)", box))
+                    and box != visible_shadow(p["rest"]) and p["nach"] == p["rest"])
+        def punkt(p):
+            # gedrückter Kreis: blasse Fläche ohne inneren Schatten
+            return any(d_["sh"] == "none" and rgba_alpha(d_["bg"]) > 0 for d_ in p["dot"])
+        ok = {k: hell(res.get(k)) for k in ("umschalter", "blaettern", "plus", "aufgabe") if res.get(k) is not None}
+        ok["kreis"] = all(punkt(res[k]) for k in ("umschalter", "blaettern") if res.get(k))
+        return bool(ok) and all(ok.values()) and "umschalter" in ok, f"{ok} {res}"
+    check("Kapseln: gedrückt wird die ganze Kapsel hell und wächst um 1 px, auch bei einem gedrückten Stück (Kalender-Umschalter und ‹ Today ›, „+“, Aufgaben-Leiste), danach wieder der Ruhewert, der Kreis blasser ohne inneren Schatten", capsules_down_spaces, results)
 
     def header_account_dot():
         # Mailkopf: Farbpunkt des Kontos links vom Ordnersymbol; Lokale Ordner
@@ -30613,6 +30662,86 @@ def run_checks(m, version, profile, results):
               and ka.get("aus") and ka["lage"] == 0 and ka["ohne"] >= 60 and ka["mit"] >= (0.9 if hell else 0.7) * ka["ohne"])
         return ok, f"{res}"
     check("Today-Pane: leiser Schatten der Terminliste – oben nur gescrollt, unten gespiegelt solange Termine verborgen sind (13 px über die volle Breite, ohne Unschärfe und Maske, Stärke über die ersten 12 px Weg, Schrift scharf, ohne Sprung)", today_glass_edge, results)
+
+    def multiday_glass_edge():
+        # Leiser Schatten in Woche und Tag (Board UUbps; Maintainer 18.12.2026: „ich möchte variante 1 mit dem leisen
+        # schatten für alle bereiche“, Lage LLPuE): das Raster scrollt unter dem festen Kopf; der Schatten (13 px, ohne
+        # Unschärfe und Maske) hängt als ::after an der Unterkante der Ganztags-Zeile jeder Spalte (unter ihrer Haarlinie)
+        # und an der Ecke links, Stärke min(1, Weg / 12) bei 0 / 1 / 6 / 12 / 40 px, ganz oben nichts; kein Kind am
+        # Raster, die Spalten bleiben, wo sie sind
+        res = m.js(CAL_CHECK_JS + SCHATTEN_JS + r"""
+          const out = {};
+          await toWeek(1500);
+          const grid = await bis(() => d.querySelector("#week-view .multiday-grid:not(.multiday-grid-rotated)"), "Raster", 4000);
+          await bis(() => grid.scrollHeight > grid.clientHeight + 100, "Raster scrollbar", 4000);
+          const kopf = () => [...grid.querySelectorAll("calendar-header-container")].filter(vis), ecke = grid.querySelector(".multiday-header-corner");
+          const lage = () => kopf().map(h => Math.round(h.getBoundingClientRect().left * 10) / 10);
+          out.kinder = grid.children.length;
+          const stell = async y => { grid.scrollTop = y; await new Promise(z => w.requestAnimationFrame(() => w.requestAnimationFrame(z))); await ruhig(150); };
+          await stell(60); await stell(0);
+          out.lage0 = lage(); out.deck = []; out.deckEcke = [];
+          const f = el => { const sc = w.getComputedStyle(el, "::after");
+            return { opa: sc.content == "none" || sc.display == "none" ? null : parseFloat(sc.opacity), h: sc.height, pos: sc.position, bf: sc.backdropFilter, mask: sc.maskImage != "none", bg: sc.backgroundImage.startsWith("linear-gradient"),
+                     top: parseFloat(sc.top), hoehe: el.getBoundingClientRect().height, vis: sc.visibility }; };
+          for (const y of [0, 1, 6, 12, 40]) { await stell(y);
+            const a = f(kopf()[0]), e = f(ecke), weg = Math.round(grid.scrollTop * 100) / 100;
+            out.deck.push({ soll: y, weg, ...a, alle: kopf().every(x => f(x).opa == a.opa) });
+            out.deckEcke.push({ soll: y, weg, ...e }); }
+          out.lage40 = lage();
+          return out;""")
+        d_, ec = res.get("deck", []), res.get("deckEcke", [])
+        def eins(e):
+            return e["h"] == "13px" and e["pos"] == "absolute" and e["bf"] == "none" and not e["mask"] and e["bg"] and e["vis"] == "visible"
+        ok = (schatten_deckung_ok([{"soll": e["soll"], "weg": e["weg"], "opa": e["opa"]} for e in d_], True)
+              and schatten_deckung_ok([{"soll": e["soll"], "weg": e["weg"], "opa": e["opa"]} for e in ec], True)
+              and all(eins(e) and e["alle"] for e in d_[1:]) and all(eins(e) for e in ec[1:])
+              # Lage unter der Unterkante der Ganztags-Zeile (höchstens 1,5 px Haarlinie dazwischen), Ecke genau an der Unterkante
+              and all(e["hoehe"] <= e["top"] <= e["hoehe"] + 1.5 for e in d_[1:])
+              and all(abs(e["top"] - e["hoehe"]) <= 0.5 for e in ec[1:])
+              and res.get("lage0") == res.get("lage40") and res.get("kinder") is not None)
+        return ok, f"{res}"
+    check("Kalender Woche: leiser Schatten unter dem festen Kopf – 13 px, ohne Unschärfe und Maske, an der Unterkante der Ganztags-Zeile und der Ecke, Stärke über die ersten 12 px Weg, ganz oben nichts, Spalten unverändert", multiday_glass_edge, results)
+
+    def chat_glass_edge():
+        # Leiser Schatten im Chatverlauf (Board R01cg, Variante R; Maintainer 15.12.2026: „ich folge seiner empfehlung“):
+        # der Verlauf der offenen Unterhaltung läuft unter der Symbolleiste; derselbe leise Schatten wie bei der einzelnen
+        # Mail (heller Wert, 13 px, ohne Unschärfe und Maske), Stärke min(1, Weg / 12) bei 0 / 1 / 4 / 12 / 40 px, ganz
+        # oben nichts. Ohne Netz: zwei Unterhaltungs-Elemente mit eigenem Browser und langem Inhalt; jede hat ihren Wert
+        # (eine gescrollt, die andere oben), und die früheren Unterhaltungen (#conv-log-browser) sind mit gehakt
+        res = m.js(SCHATTEN_JS + r"""
+          const out = {};
+          tm.openTab("chat", {}); await ruhig(1500);
+          const box = await bis(() => d.getElementById("conversationsBox"), "Unterhaltungen", 5000);
+          const lang = "data:text/html,<body style='margin:0;height:3000px'>x";
+          const neu = async () => { const el = d.createXULElement("chat-conversation"); box.appendChild(el);
+            const b = await bis(() => el.convBrowser && el.convTop && el, "Unterhaltung", 4000);
+            b.convBrowser.loadURI(Services.io.newURI(lang), { triggeringPrincipal: Services.scriptSecurityManager.getSystemPrincipal() });
+            await bis(() => b.convBrowser.contentWindow?.document.body && b.convBrowser.contentDocument.documentElement.scrollHeight > 2000, "langer Inhalt", 6000);
+            await bis(() => b.convBrowser.__mcBrowserEdge, "Schatten angemeldet", 5000);
+            return b; };
+          const a = await neu(), b = await neu();
+          try {
+            const stell = async (c, y) => { c.convBrowser.contentWindow.scrollTo(0, y); await new Promise(z => w.requestAnimationFrame(() => w.requestAnimationFrame(z))); await ruhig(150); };
+            out.deck = [];
+            for (const y of [0, 1, 4, 12, 40]) { await stell(a, y);
+              const sc = w.getComputedStyle(a.convTop, "::before");
+              out.deck.push({ soll: y, weg: Math.round(a.convBrowser.contentWindow.scrollY * 100) / 100, opa: sc.content == "none" || sc.display == "none" ? null : parseFloat(sc.opacity),
+                              h: sc.height, pos: sc.position, bf: sc.backdropFilter, mask: sc.maskImage != "none", bg: sc.backgroundImage }); }
+            // jede Unterhaltung für sich: a gescrollt, b oben
+            await stell(a, 40); await stell(b, 0);
+            const op = c => { const sc = w.getComputedStyle(c.convTop, "::before"); return sc.content == "none" || sc.display == "none" ? null : parseFloat(sc.opacity); };
+            out.zwei = [op(a), op(b)];
+            const log = d.getElementById("conv-log-browser"); out.log = !!(log && log.__mcBrowserEdge);
+          } finally { a.remove(); b.remove(); }
+          return out;""")
+        dk = res.get("deck", [])
+        spitze = all(e["h"] == "13px" and e["pos"] == "absolute" and e["bf"] == "none" and not e["mask"] and e["bg"].startswith("linear-gradient")
+                     and "rgba(0, 0, 0, 0.045)" in e["bg"] for e in dk[1:])
+        zwei = res.get("zwei") or [None, None]
+        ok = (schatten_deckung_ok([{"soll": e["soll"], "weg": e["weg"], "opa": e["opa"]} for e in dk], True) and bool(dk) and spitze
+              and zwei[0] == 1 and zwei[1] in (None, 0) and res.get("log") is True)
+        return ok, f"{res}"
+    check("Chat: leiser Schatten im Verlauf unter der Symbolleiste wie bei der einzelnen Mail – 13 px, heller Wert, ohne Unschärfe und Maske, Stärke über die ersten 12 px Weg, ganz oben nichts, je Unterhaltung eigener Wert, frühere Unterhaltungen mit", chat_glass_edge, results)
 
     def scroll_glass_edge():
         # Leiser Schatten beim Scrollen (Maintainer 18.12.2026: „nein zu aufwendig. ich möchte variante 1 mit dem leisen

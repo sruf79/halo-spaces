@@ -1530,6 +1530,39 @@ calendar-week-view, calendar-day-view {
   border-block-end-width: var(--mt-hairline) !important;
 }
 
+/* Leiser Schatten in Woche und Tag (Maintainer 18.12.2026: „ich möchte variante 1
+   mit dem leisen schatten für alle bereiche“; Lage LLPuE 23.11.2026): das Raster
+   scrollt unter dem festen Kopf (Wochentage, Ganztags-Zeile). Der Schatten
+   hängt an der Unterkante der Ganztags-Zeile jeder Spalte und der Ecke links
+   (je ein ::after, 13 px, --mt-scroll-shadow, ohne Unschärfe), ganz oben bleibt
+   nur die feine Linie. Kein Kind am Raster (das verschöbe die Tage). Die Stärke
+   (--mc-edge-k = min(1, Weg / 12), setzt die Erweiterung am Raster) vererbt sich
+   nicht, die Kette gibt sie ausdrücklich weiter. Gedrehte Tagesansicht
+   (waagrecht) ausgenommen. */
+.multiday-grid:not(.multiday-grid-rotated) :is(.day-column-container, calendar-header-container, .multiday-header-corner) {
+  --mc-edge-k: inherit;
+}
+
+.multiday-grid:not(.multiday-grid-rotated) :is(calendar-header-container, .multiday-header-corner)::after {
+  content: "" !important;
+  display: block !important;
+  position: absolute !important;
+  inset-inline: -1px 0 !important;
+  height: var(--mt-scroll-shadow-h) !important;
+  pointer-events: none !important;
+  background: linear-gradient(to bottom, var(--mt-scroll-shadow)) !important;
+  --mc-edge-k: inherit;
+  opacity: var(--mc-edge-k, 0) !important;
+}
+
+.multiday-grid:not(.multiday-grid-rotated) calendar-header-container::after {
+  top: calc(100% + var(--mt-hairline)) !important;
+}
+
+.multiday-grid:not(.multiday-grid-rotated) .multiday-header-corner::after {
+  top: 100% !important;
+}
+
 /* Rasterlinien einheitlich als Haarlinie: keine 2-px-Linie der Zeitleiste
    neben der Linie der ersten Spalte (die bringt ihre eigene mit) und keine
    zweite Linie rechts der ausgewählten Spalte (Thunderbird rahmt sie ein) */
@@ -4040,6 +4073,32 @@ search-bar {
   background: linear-gradient(to right, var(--mt-area-shadow));
   z-index: 11;
   pointer-events: none;
+}
+
+/* Chatverlauf unter der Symbolleiste: leiser Schatten wie bei der einzelnen
+   Mail (Variante R; Maintainer 15.12.2026: „ich folge seiner empfehlung“), immer
+   im hellen Wert (--mt-mail-scroll-shadow: eine Regel für Inhalte mit eigenem
+   Grund). Gilt für die offene Unterhaltung (.conv-top) und die früheren
+   (#logDisplayBrowserBox); Oberkante und Stärke setzt die Erweiterung an
+   diesen Kästen (--mc-pane-top, --mc-edge-k, data-mc-scrolled), ganz oben
+   nichts. Kontaktliste und Seitenleisten bleiben ohne. */
+chat-conversation .conv-top,
+#logDisplayBrowserBox {
+  position: relative !important;
+}
+
+:is(chat-conversation .conv-top, #logDisplayBrowserBox)[data-mc-scrolled]::before {
+  content: "" !important;
+  display: block !important;
+  position: absolute !important;
+  top: var(--mc-pane-top, 0px) !important;
+  inset-inline: 0 !important;
+  z-index: 4 !important;
+  height: var(--mt-scroll-shadow-h) !important;
+  pointer-events: none !important;
+  background: linear-gradient(to bottom, var(--mt-mail-scroll-shadow)) !important;
+  --mc-edge-k: inherit;
+  opacity: var(--mc-edge-k, 0) !important;
 }
 
 #contactlistbox {
@@ -17909,3 +17968,200 @@ tooltip#itemTooltip > .mc-title-tip {
   border-radius: 3px !important;
 }
 /* ==== Ende Hauptpasswort ==== */
+
+/* ==== T4dhE Teil C: Kapseln heller beim Drücken – Kalender, Adressbuch, Termin/Aufgabe neu, Chat, Aufgaben ====
+   (Maintainer 22.12.2026: „man sieht deutlich wie die farbe viel heller wird sobald der button angeklickt wird“;
+   designer 22.12.2026, Antworten 7 bis 9; Werte --mt-cap-rest/-down/-down-dot aus dem Block „Teil A“ in
+   userChrome.css). Gedrückt wird die ganze Kapsel hell (Schleier als innerer Schatten, Rand und Wachsen um 1 px
+   als äußere), der Kreis wird blasser; an in 0,08 s, aus in 0,45 s; Herausziehen lässt die Kapsel ausblenden
+   (überall :hover:active), offenes Menü behält den heutigen Kreis (hell wird nur das Drücken); Leertaste wie Maus.
+   Zwei Stücke („Neues Adressbuch | Neue Liste“, „Join Chat | Accounts“): Schleier je Stück, Rand und Wachsen an der
+   Auflage (::before) über beide. Ruhe mit gleich vielen Schatten gleicher Art wie gedrückt, damit sie überblenden.
+   Nicht gemeint: Hauptknöpfe, Zeilen, Popover, Notizleiste, Fensterknöpfe im Verfassen-Fenster. */
+
+/* Kalender: Ansichten und Blättern, eine Kapsel mit mehreren Knöpfen */
+#viewToggle,
+#calendarControls .button-group {
+  box-shadow: var(--mt-cap-rest) !important;
+  transition: box-shadow 0.45s cubic-bezier(.2, .6, .3, 1), --mt-press 0.45s cubic-bezier(.2, .6, .3, 1) !important;
+}
+
+#viewToggle:has(.calview-toggle-item:hover:active),
+#calendarControls .button-group:has(> button:not([disabled]):hover:active) {
+  --mt-press: 1;
+  box-shadow: var(--mt-cap-down) !important;
+  transition-duration: 0.08s !important;
+}
+
+#viewToggle .calview-toggle-item:not([aria-selected="true"]):hover:active,
+#calendarControls .button-group > button:not([disabled]):hover:active {
+  background: var(--mt-cap-down-dot) !important;
+  box-shadow: none !important;
+}
+
+/* Adressbuch, Kalender, Aufgaben: Knöpfe der Symbolleiste (einzelne Kapseln) */
+#unifiedToolbarContent:is(:hover, :focus-within) > :is(li[item-id="create-contact"], li[item-id="create-address-book"], li[item-id="create-list"], li[item-id="new-event"], li[item-id="new-task"]) {
+  transition: box-shadow 0.45s cubic-bezier(.2, .6, .3, 1), --mt-press 0.45s cubic-bezier(.2, .6, .3, 1) !important;
+}
+
+#unifiedToolbarContent > :is(li:is([item-id="create-contact"], [item-id="new-event"], [item-id="new-task"]), li[item-id="create-address-book"]:not(:has(+ li[item-id="create-list"]:not([hidden]))), li[item-id="create-list"]:not(li[item-id="create-address-book"]:not([hidden]) + li)):has(button:not([disabled])) {
+  box-shadow: var(--mt-cap-rest) !important;
+}
+
+#unifiedToolbarContent > :is(li[item-id="create-address-book"]:has(+ li[item-id="create-list"]:not([hidden])), li[item-id="create-list"]:is(li[item-id="create-address-book"]:not([hidden]) + li)):has(button:not([disabled])) {
+  box-shadow: var(--mt-cap-veil-rest) !important;
+}
+
+#unifiedToolbarContent > li[item-id="create-address-book"]:has(+ li[item-id="create-list"]:not([hidden])):has(button:not([disabled]))::before {
+  box-shadow: var(--mt-cap-rest-rim) !important;
+}
+
+#unifiedToolbarContent:is(:hover, :focus-within) > li[item-id="create-address-book"]:has(+ li[item-id="create-list"]:not([hidden]))::before {
+  transition: box-shadow 0.45s cubic-bezier(.2, .6, .3, 1) !important;
+}
+
+#unifiedToolbarContent > :is(li:is([item-id="create-contact"], [item-id="new-event"], [item-id="new-task"]), li[item-id="create-address-book"]:not(:has(+ li[item-id="create-list"]:not([hidden]))), li[item-id="create-list"]:not(li[item-id="create-address-book"]:not([hidden]) + li)):has(button:hover:active:not([disabled], [open])) {
+  --mt-press: 1;
+  box-shadow: var(--mt-cap-down) !important;
+  transition-duration: 0.08s !important;
+}
+
+#unifiedToolbarContent:has(> :is(li[item-id="create-address-book"]:has(+ li[item-id="create-list"]:not([hidden])), li[item-id="create-list"]:is(li[item-id="create-address-book"]:not([hidden]) + li)) button:hover:active:not([disabled], [open])) > :is(li[item-id="create-address-book"]:has(+ li[item-id="create-list"]:not([hidden])), li[item-id="create-list"]:is(li[item-id="create-address-book"]:not([hidden]) + li)) {
+  --mt-press: 1;
+  box-shadow: var(--mt-cap-veil-down) !important;
+  transition-duration: 0.08s !important;
+}
+
+#unifiedToolbarContent:has(> :is(li[item-id="create-address-book"]:has(+ li[item-id="create-list"]:not([hidden])), li[item-id="create-list"]:is(li[item-id="create-address-book"]:not([hidden]) + li)) button:hover:active:not([disabled], [open])) > li[item-id="create-address-book"]:has(+ li[item-id="create-list"]:not([hidden]))::before {
+  box-shadow: var(--mt-cap-down-rim) !important;
+  transition-duration: 0.08s !important;
+}
+
+#unifiedToolbarContent > li:is([item-id="create-address-book"], [item-id="create-list"], [item-id="new-event"], [item-id="new-task"]) button:hover:active:not([disabled]) {
+  background-image: var(--mt-cap-dot-down) !important;
+}
+
+#unifiedToolbarContent > li:is([item-id="create-contact"], [item-id="create-address-book"], [item-id="create-list"], [item-id="new-event"], [item-id="new-task"]):has(button:hover:active:not([disabled]))::after {
+  box-shadow: none !important;
+  translate: none !important;
+}
+
+#unifiedToolbarContent > li[item-id="create-contact"]:has(button:hover:active:not([disabled]))::after {
+  background-color: var(--mt-cap-down-dot) !important;
+}
+
+/* Chat: „Add Contact“, Status, „Join Chat | Accounts“ */
+#chat-toolbar > :is(#button-add-buddy:not([disabled]), #chat-status-selector:not(:has(> #statusTypeIcon[disabled]))) {
+  box-shadow: var(--mt-cap-rest) !important;
+  transition: box-shadow 0.45s cubic-bezier(.2, .6, .3, 1), --mt-press 0.45s cubic-bezier(.2, .6, .3, 1) !important;
+}
+
+#chat-toolbar:has(> :is(#button-join-chat, #button-chat-accounts):not([disabled])) > :is(#button-join-chat, #button-chat-accounts) {
+  box-shadow: var(--mt-cap-veil-rest) !important;
+  transition: box-shadow 0.45s cubic-bezier(.2, .6, .3, 1), --mt-press 0.45s cubic-bezier(.2, .6, .3, 1) !important;
+}
+
+#chat-toolbar:has(> :is(#button-join-chat, #button-chat-accounts):not([disabled])) > #button-join-chat::before {
+  box-shadow: var(--mt-cap-rest-rim) !important;
+  transition: box-shadow 0.45s cubic-bezier(.2, .6, .3, 1), --mt-press 0.45s cubic-bezier(.2, .6, .3, 1) !important;
+}
+
+#chat-toolbar > :is(#button-add-buddy:not([disabled], [open]), #chat-status-selector:not(:has(> #statusTypeIcon[disabled]), :has([open]))):hover:active {
+  --mt-press: 1;
+  box-shadow: var(--mt-cap-down) !important;
+  transition-duration: 0.08s !important;
+}
+
+#chat-toolbar:has(> :is(#button-join-chat, #button-chat-accounts):not([disabled], [open]):hover:active) > :is(#button-join-chat, #button-chat-accounts) {
+  --mt-press: 1;
+  box-shadow: var(--mt-cap-veil-down) !important;
+  transition-duration: 0.08s !important;
+}
+
+#chat-toolbar:has(> :is(#button-join-chat, #button-chat-accounts):not([disabled], [open]):hover:active) > #button-join-chat::before {
+  box-shadow: var(--mt-cap-down-rim) !important;
+  transition-duration: 0.08s !important;
+}
+
+#chat-toolbar > :is(#button-add-buddy, #button-join-chat, #button-chat-accounts):not([disabled], [open]):hover:active::after,
+#chat-toolbar > #chat-status-selector:not(:has(> #statusTypeIcon[disabled]), :has([open])):hover:active::after {
+  background-color: var(--mt-cap-down-dot) !important;
+  box-shadow: none !important;
+}
+
+/* Aufgaben-Leiste: jede Taste eine Kapsel, „Complete“ ein geteilter Knopf (Haken | Pfeil) */
+:root[mc-tab="tasks"] #task-actions-toolbar > toolbarbutton:not([disabled]) {
+  box-shadow: var(--mt-cap-rest) !important;
+  transition: box-shadow 0.45s cubic-bezier(.2, .6, .3, 1), --mt-press 0.45s cubic-bezier(.2, .6, .3, 1) !important;
+}
+
+:root[mc-tab="tasks"] #task-actions-toolbar > toolbarbutton:not([disabled], [open], :has([open])):hover:active {
+  --mt-press: 1;
+  box-shadow: var(--mt-cap-down) !important;
+  transition-duration: 0.08s !important;
+}
+
+:root[mc-tab="tasks"] #task-actions-toolbar > toolbarbutton:not(#task-actions-markcompleted, [disabled], [open]):hover:active::after {
+  background-color: var(--mt-cap-down-dot) !important;
+  box-shadow: none !important;
+}
+
+:root[mc-tab="tasks"] #task-actions-toolbar > #task-actions-markcompleted:not([disabled], [open]) > .toolbarbutton-menubutton-button:hover:active {
+  background: var(--mt-cap-dot-down) padding-box !important;
+  box-shadow: none !important;
+}
+
+:root[mc-tab="tasks"] #task-actions-toolbar > #task-actions-markcompleted:not([disabled], [open]) > .toolbarbutton-menubutton-dropmarker:not([open]):hover:active {
+  background: var(--mt-cap-dot-narrow-down) padding-box !important;
+  box-shadow: none !important;
+}
+
+/* im Dunkeln: Verlaufsanteil des Schleiers (oben 7 % mehr Weiß, auslaufend; Ersatzwert 0 ist Pflicht) und
+   Symbole der gedrückten Kapsel reines Weiß, gesperrte bleiben */
+@media (prefers-color-scheme: dark) {
+  #viewToggle,
+  #calendarControls .button-group,
+  #unifiedToolbarContent > li:is([item-id="create-contact"], [item-id="create-address-book"], [item-id="create-list"], [item-id="new-event"], [item-id="new-task"]):has(button:not([disabled])),
+  #chat-toolbar > :is(#button-add-buddy:not([disabled]), #chat-status-selector:not(:has(> #statusTypeIcon[disabled])), #button-join-chat, #button-chat-accounts),
+  :root[mc-tab="tasks"] #task-actions-toolbar > toolbarbutton:not([disabled]) {
+    background: linear-gradient(rgba(255, 255, 255, calc(0.07 * var(--mt-press, 0))), rgba(255, 255, 255, calc(0.02 * var(--mt-press, 0))) 45%, rgba(255, 255, 255, 0)), var(--mt-cap-face) !important;
+  }
+
+  #viewToggle:has(.calview-toggle-item:hover:active) .calview-toggle-item,
+  #calendarControls .button-group:has(> button:not([disabled]):hover:active) > button:not([disabled]),
+  #unifiedToolbarContent > :is(li:is([item-id="create-contact"], [item-id="new-event"], [item-id="new-task"]), li[item-id="create-address-book"]:not(:has(+ li[item-id="create-list"]:not([hidden]))), li[item-id="create-list"]:not(li[item-id="create-address-book"]:not([hidden]) + li)):has(button:hover:active:not([disabled], [open])) button:not([disabled]),
+  #unifiedToolbarContent:has(> :is(li[item-id="create-address-book"]:has(+ li[item-id="create-list"]:not([hidden])), li[item-id="create-list"]:is(li[item-id="create-address-book"]:not([hidden]) + li)) button:hover:active:not([disabled], [open])) > :is(li[item-id="create-address-book"]:has(+ li[item-id="create-list"]:not([hidden])), li[item-id="create-list"]:is(li[item-id="create-address-book"]:not([hidden]) + li)) button:not([disabled]),
+  #chat-toolbar > :is(#button-add-buddy:not([disabled], [open]), #chat-status-selector:not(:has(> #statusTypeIcon[disabled]), :has([open]))):hover:active,
+  #chat-toolbar:has(> :is(#button-join-chat, #button-chat-accounts):not([disabled], [open]):hover:active) > :is(#button-join-chat, #button-chat-accounts),
+  :root[mc-tab="tasks"] #task-actions-toolbar > toolbarbutton:not([disabled], [open], :has([open])):hover:active,
+  :root[mc-tab="tasks"] #task-actions-toolbar > toolbarbutton:not([disabled], [open], :has([open])):hover:active > :is(.toolbarbutton-menubutton-button, .toolbarbutton-menubutton-dropmarker) {
+    color: #FFF !important;
+  }
+}
+
+/* „Bewegung reduzieren“: kein Übergang, kein Wachsen (Rand an der alten Kante) */
+@media (prefers-reduced-motion: reduce) {
+  #viewToggle,
+  #calendarControls .button-group,
+  #unifiedToolbarContent:is(:hover, :focus-within) > li:is([item-id="create-contact"], [item-id="create-address-book"], [item-id="create-list"], [item-id="new-event"], [item-id="new-task"]),
+  #unifiedToolbarContent > li[item-id="create-address-book"]:has(+ li[item-id="create-list"]:not([hidden]))::before,
+  #chat-toolbar > *,
+  #chat-toolbar > #button-join-chat::before,
+  :root[mc-tab="tasks"] #task-actions-toolbar > toolbarbutton {
+    transition: none !important;
+  }
+
+  #viewToggle:has(.calview-toggle-item:hover:active),
+  #calendarControls .button-group:has(> button:not([disabled]):hover:active),
+  #unifiedToolbarContent > :is(li:is([item-id="create-contact"], [item-id="new-event"], [item-id="new-task"]), li[item-id="create-address-book"]:not(:has(+ li[item-id="create-list"]:not([hidden]))), li[item-id="create-list"]:not(li[item-id="create-address-book"]:not([hidden]) + li)):has(button:hover:active:not([disabled], [open])),
+  #chat-toolbar > :is(#button-add-buddy:not([disabled], [open]), #chat-status-selector:not(:has(> #statusTypeIcon[disabled]), :has([open]))):hover:active,
+  :root[mc-tab="tasks"] #task-actions-toolbar > toolbarbutton:not([disabled], [open], :has([open])):hover:active {
+    box-shadow: var(--mt-cap-down-flat) !important;
+  }
+
+  #unifiedToolbarContent:has(> :is(li[item-id="create-address-book"]:has(+ li[item-id="create-list"]:not([hidden])), li[item-id="create-list"]:is(li[item-id="create-address-book"]:not([hidden]) + li)) button:hover:active:not([disabled], [open])) > li[item-id="create-address-book"]:has(+ li[item-id="create-list"]:not([hidden]))::before,
+  #chat-toolbar:has(> :is(#button-join-chat, #button-chat-accounts):not([disabled], [open]):hover:active) > #button-join-chat::before {
+    box-shadow: var(--mt-cap-down-rim-flat) !important;
+  }
+}
+/* ==== Ende T4dhE Teil C ==== */

@@ -14819,14 +14819,8 @@ class CardEnhancer {
         return;
       }
       el.__mcWidthWatch = this;
-      // Startwert: die Breite der Ordnerliste in der Mail
-      if (!Services.prefs.getIntPref(WIDTH_PREF, 0) && tab.mode?.name == "mail3PaneTab") {
-        const width = Math.round(el.getBoundingClientRect().width);
-        if (width >= 160) {
-          // nie schmaler als Apple Mails 206 px; Thunderbirds Vorgabe (198) ist keine eigene Wahl
-          Services.prefs.setIntPref(WIDTH_PREF, Math.max(width, 206));
-        }
-      }
+      // (kein Startwert aus der gemessenen Breite: beim ersten Aufruf ist die Leiste oft noch nicht ausgelegt, dann blieb
+      // nichts gespeichert; bis zum ersten Ziehen gilt der Ersatzwert 206)
       // Nur echtes Ziehen am Trenner zählt als neue Breite – übernommen erst
       // beim Loslassen und nie schmaler als 160 px (nicht das Einrichten der
       // Seite, Animationen oder Thunderbirds Mindestbreiten)

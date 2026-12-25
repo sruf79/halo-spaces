@@ -1681,7 +1681,7 @@ const Remind = {
         // (sonst fiel die Erinnerung weg und die Mail kam nie zurück)
         const prev = before.find(e => this.same(e, hdr.messageId, dest.URI));
         if (prev) {
-          list.push({ ...prev, at: when.getTime(), tried: undefined });
+          list.push({ ...prev, at: when.getTime(), tried: undefined, told: undefined });
         }
         continue;
       }
@@ -1749,13 +1749,14 @@ const Remind = {
       const key = e => `${e.id}\n${e.at}\n${e.folder}`;
       const done = new Set();
       const tried = new Map(); // erster vergeblicher Versuch, wird mitgespeichert
+      const told = new Set(); // Mitteilung schon gezeigt, obwohl die Mail nicht zurückkam
       this.failing ??= new Map(); // erster vergeblicher Versuch seit dem Start
       for (const e of due) {
         let folder, back;
         try {
           folder = MailServices.folderLookup.getFolderForURL(e.folder);
           back = MailServices.folderLookup.getFolderForURL(e.back);
-        } catch {} // gewollt: Ordner gibt es nicht mehr, Eintrag fällt weg
+        } catch {} // gewollt: Ordner gibt es nicht mehr: Ersatzziel bzw. Mitteilung unten
         // höchstens einen Tag lang weiter versuchen (Mail noch nicht da bzw.
         // Zurückschieben vom Server abgelehnt), danach aufgeben. Der Tag zählt
         // ab dem ersten Versuch, nicht ab der Fälligkeit (Thunderbird war
@@ -1773,11 +1774,23 @@ const Remind = {
         };
         try {
           const hdr = folder?.msgDatabase?.getMsgHdrForMessageID(e.id);
-          if (!hdr || !back) {
+          // das Fehlen hält seit zehn Minuten an (nicht nur kurz nach dem Start, Netz, Abruf)
+          const waited = now - since >= 10 * 60 * 1000;
+          // Herkunftsordner umbenannt, verschoben oder gelöscht: Posteingang des Kontos
+          let dest = back;
+          if (!dest && hdr && waited) {
+            try {
+              dest = folder.server.rootFolder.getFolderWithFlags(Ci.nsMsgFolderFlags.Inbox);
+            } catch {} // gewollt: Konto ohne Posteingang
+            if (dest == folder) {
+              dest = null;
+            }
+          }
+          if (!hdr || !dest) {
             // noch nicht da: bei IMAP ohne Offline-Synchronisierung kennt die
             // Datenbank des Ordners die Mail erst nach einem Abruf – den Ordner
             // darum abrufen, je Ordner höchstens alle 5 Minuten
-            if (folder && back && !giveUp) {
+            if (folder && !hdr && !giveUp) {
               const last = (this.fetched ??= new Map()).get(e.folder) || 0;
               if (now - last >= 5 * 60 * 1000) {
                 this.fetched.set(e.folder, now);
@@ -1795,9 +1808,14 @@ const Remind = {
             try {
               home = back?.msgDatabase?.getMsgHdrForMessageID(e.id);
             } catch {} // gewollt: ohne lesbaren Zielordner weiter wie bisher
-            if (now - since >= 10 * 60 * 1000 && home) {
+            if (waited && home) {
               done.add(key(e));
               continue;
+            }
+            // Ordner „Erinnern“, Mail oder Ziel nicht zu finden: wenigstens die Mitteilung, einmal
+            if (waited && !e.told) {
+              this.notify(e);
+              told.add(key(e));
             }
             failed();
             continue;
@@ -1806,22 +1824,28 @@ const Remind = {
           // übernimmt die Markierung beim Kopieren)
           folder.markMessagesRead([hdr], false);
           await new Promise(r => setTimeout(r, 500));
-          if (!(await this.move(folder, [hdr], back))) {
+          if (!(await this.move(folder, [hdr], dest))) {
             // vom Server abgelehnt: Eintrag bleibt, die nächste Prüfung versucht
             // es wieder (höchstens einen Tag lang, siehe oben)
-            log("remind move failed", e.back);
+            log("remind move failed", dest.URI);
             failed();
             continue;
           }
           done.add(key(e));
-          this.notify(e);
+          if (!e.told) {
+            this.notify(e);
+          }
         } catch (err) {
           // ein kaputter Eintrag (Ordner ohne lesbare Übersicht) darf die späteren nicht aufhalten
           log("remind entry error", err);
           failed();
         }
       }
-      this.save(this.list().filter(e => !done.has(key(e))).map(e => (tried.has(key(e)) ? { ...e, tried: tried.get(key(e)) } : e)));
+      this.save(this.list().filter(e => !done.has(key(e))).map(e => ({
+        ...e,
+        ...(tried.has(key(e)) ? { tried: tried.get(key(e)) } : {}),
+        ...(told.has(key(e)) ? { told: true } : {}),
+      })));
     } catch (err) {
       log("remind check error", err);
     } finally {

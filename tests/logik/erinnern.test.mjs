@@ -362,3 +362,61 @@ test("Erinnern: schon im Herkunftsordner gilt erst nach vergeblicher Wartezeit a
   await Remind.check(); // nach zehn Minuten Warten: erledigt
   assert.deepEqual(JSON.parse(prefs.get(PREF)), []);
 });
+
+test("Erinnern: Herkunftsordner weg: nach zehn Minuten Wartezeit kommt die Mail in den Posteingang des Kontos", async () => {
+  const { Remind, prefs, context } = lade();
+  const remind = ordner("Remind Me", [{ messageId: "a@x" }]), inbox = ordner("INBOX");
+  remind.server = { rootFolder: { getFolderWithFlags: () => inbox } };
+  const ordnerFür = { [remind.URI]: remind, [inbox.URI]: inbox };
+  context.Ci = { ...context.Ci, nsMsgFolderFlags: { Inbox: 0x1000 } };
+  context.MailServices = { folderLookup: { getFolderForURL: uri => ordnerFür[uri] } };
+  context.setTimeout = (fn, ms) => setTimeout(fn, Math.min(ms, 10));
+  prefs.set(PREF, JSON.stringify([{ id: "a@x", at: Date.now() - 1000, back: "imap://x/umbenannt", folder: remind.URI, subject: "A" }]));
+  const mitteilungen = [], ziele = [];
+  Remind.notify = e => mitteilungen.push(e.id);
+  Remind.move = async (src, hdrs, dest) => { ziele.push(dest); return true; };
+  await Remind.check();
+  assert.deepEqual(ziele, []);
+  assert.equal(JSON.parse(prefs.get(PREF)).length, 1);
+  Remind.failing.forEach((t, k) => Remind.failing.set(k, Date.now() - 11 * 60e3));
+  await Remind.check();
+  assert.deepEqual(ziele, [inbox]);
+  assert.deepEqual(mitteilungen, ["a@x"]);
+  assert.deepEqual(JSON.parse(prefs.get(PREF)), []);
+});
+
+test("Erinnern: Ordner „Erinnern“ unbekannt: nach der Wartezeit genau eine Mitteilung, der Eintrag trägt „told“", async () => {
+  const { Remind, prefs, context } = lade();
+  const inbox = ordner("INBOX");
+  context.MailServices = { folderLookup: { getFolderForURL: uri => (uri == inbox.URI ? inbox : null) } };
+  context.setTimeout = (fn, ms) => setTimeout(fn, Math.min(ms, 10));
+  prefs.set(PREF, JSON.stringify([{ id: "a@x", at: Date.now() - 1000, back: inbox.URI, folder: "imap://x/weg", subject: "A" }]));
+  const mitteilungen = [];
+  Remind.notify = e => mitteilungen.push(e.id);
+  await Remind.check();
+  assert.deepEqual(mitteilungen, []);
+  Remind.failing.forEach((t, k) => Remind.failing.set(k, Date.now() - 11 * 60e3));
+  await Remind.check();
+  assert.deepEqual(mitteilungen, ["a@x"]);
+  const list = JSON.parse(prefs.get(PREF));
+  assert.equal(list.length, 1);
+  assert.equal(list[0].told, true);
+  Remind.failing.forEach((t, k) => Remind.failing.set(k, Date.now() - 12 * 60e3));
+  await Remind.check();
+  assert.deepEqual(mitteilungen, ["a@x"]);
+});
+
+test("Erinnern: unveränderter Herkunftsordner: die Mail geht dorthin zurück, genau eine Mitteilung", async () => {
+  const { Remind, prefs, context } = lade();
+  const remind = ordner("Remind Me", [{ messageId: "a@x" }]), inbox = ordner("INBOX");
+  const ordnerFür = { [remind.URI]: remind, [inbox.URI]: inbox };
+  context.MailServices = { folderLookup: { getFolderForURL: uri => ordnerFür[uri] } };
+  context.setTimeout = (fn, ms) => setTimeout(fn, Math.min(ms, 10));
+  prefs.set(PREF, JSON.stringify([{ id: "a@x", at: Date.now() - 1000, back: inbox.URI, folder: remind.URI, subject: "A" }]));
+  const mitteilungen = [], ziele = [];
+  Remind.notify = e => mitteilungen.push(e.id);
+  Remind.move = async (src, hdrs, dest) => { ziele.push(dest); return true; };
+  await Remind.check();
+  assert.deepEqual(ziele, [inbox]);
+  assert.deepEqual(mitteilungen, ["a@x"]);
+});

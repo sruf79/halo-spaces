@@ -22912,12 +22912,18 @@ def run_checks(m, version, profile, results):
           // (Thunderbird reicht den Tab-Platz vom Eintrag an seinen Knopf weiter, siehe syncSkipFocus)
           const zero = lis().filter(l => !gone(l) && (l.tabIndex == 0 || l.querySelector('.live-content button[tabindex="0"]')));
           if (zero.length != 1) bad("sichtbare Einträge mit tabIndex 0: " + zero.length);
-          await groesse(1500, 900, 800);
+          // Breit genug, dass alle Pillen zurückkommen: bei 1500 px blieben „Verschieben“ und „Markieren“ unter Linux
+          // eingeklappt (auch allein im frischen Profil; die Marke hängt genau an mc-squeezed, syncSkipFocus), die Prüfung
+          // maß dort nichts. So breit wie die Prüfung „Überlauf wie Apple Mail“ für ihren breiten Zustand
+          await groesse(Math.min(1900, w.screen.availWidth), 900, 800);
           await ruhig(800);
+          const still = lis().filter(l => !l.hidden && l.hasAttribute("mc-squeezed")).map(l => l.getAttribute("item-id"));
+          if (still.length) bad("im breiten Fenster noch eingeklappt: " + still);
           // (Einträge anderer Bereiche blendet Thunderbird mit hidden aus: die behalten skip-focus samt Marke)
           const marked = lis().filter(l => !l.hidden && l.hasAttribute("mc-skip-focus")).map(l => l.getAttribute("item-id"));
           if (marked.length) bad("Marke nach breitem Fenster noch da: " + marked);
           if (spacer && spacerSkip && !spacer.classList.contains("skip-focus")) bad("Abstandhalter verlor skip-focus");
+          await groesse(1500, 900, 800);
           return out;""")
         return bool(res.get("ok")), f"{res}"
     check("Toolbar: Pfeiltasten überspringen eingeklappte Knöpfe, ein sichtbarer Eintrag bleibt per Tab erreichbar, Abstandhalter behalten skip-focus", toolbar_arrows_skip_squeezed, results)

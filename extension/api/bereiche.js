@@ -729,6 +729,8 @@ const FifthSpace = {
     const tab = tm.openTab("contentTab", { url: target.url, linkHandler: "single-site", background: false });
     if (tab) {
       tab.__mcFifth = true;
+      // (openTab schaltete schon um, bevor der Tab als fünfter Bereich galt: Knopf gleich nachziehen)
+      w.__mcFifthSync?.();
     }
   },
   attach(w, restorers) {
@@ -1129,9 +1131,18 @@ const FifthSpace = {
       onTabPersist() {},
       onTabRestored() {},
       onTabClosing() {},
-      onTabSwitched: () => w.setTimeout(sync, 0),
+      // (beim Wechsel ZUM fünften Bereich „current“ gleich im selben Schritt setzen, nicht erst später: Thunderbird nimmt dem
+      // alten Knopf es sofort weg, sonst war kurz kein Knopf aktiv und die Lichtlinie der Glasröhre entfiel. Beim Wechsel
+      // WEG nimmt erst der Zeitgeber es zurück, da Thunderbird „current“ am neuen Knopf erst nach den Beobachtern setzt)
+      onTabSwitched: () => {
+        if ((target.mode == "addon" || target.mode == "web") && this.isTarget(w, target, tm.currentTabInfo)) {
+          sync();
+        }
+        w.setTimeout(sync, 0);
+      },
     };
     tm.registerTabMonitor(monitor);
+    w.__mcFifthSync = sync;
     // target=_blank gilt als noopener (kein Opener): ein Inhalts-Tab, der entsteht, während der Webseiten-Tab
     // aktiv ist, kommt von dessen Seite
     const originalOpenTab = tm.openTab;
@@ -1201,6 +1212,7 @@ const FifthSpace = {
       root.removeAttribute("mc-fifth-current");
       d.l10n?.translateElements([chat, item()].filter(Boolean));
       delete w.__mcFifth;
+      delete w.__mcFifthSync;
     });
   },
 };

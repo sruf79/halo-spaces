@@ -847,7 +847,8 @@ const SendLater = {
   // zurückgehalten ist und Byte für Byte einer abgelegten Mail gleicht, und nur genau diese Mail; alles andere hat der
   // Nutzer selbst dorthin gelegt
   copiesCleared: false,
-  // Zielordner + Message-ID → "wait" (Abschluss des Kopierens steht aus) | true | false (verspätet gemeldet)
+  // Zielordner + Message-ID → "wait" (Abschluss des Kopierens steht aus) | Kennung des Auftrags bzw. true (verspätet
+  // geglückt) | false (verspätet gescheitert)
   hung: new Map(),
   // Kopieren in den Postausgang: danach gilt der Abschluss als offen
   copyLimit: SEND_COPY_LIMIT_MS,
@@ -1537,20 +1538,23 @@ const SendLater = {
       }
       return true;
     };
-    // früherer Versuch ohne Abschluss: warten; verspätet geglückt: erledigt; verspätet gescheitert: neu
+    // früherer Versuch ohne Abschluss: warten; verspätet geglückt: erledigt; verspätet gescheitert: neu.
+    // „Verspätet geglückt“ gilt nur für denselben Auftrag (Kennung): ist die Mail inzwischen geändert oder neu geplant
+    // (neuer Auftrag, gleiche Message-ID), ist die angekommene Kopie die alte Fassung; die neue wird dann abgelegt
     const earlier = this.hung.get(key);
     if (earlier == "wait") {
       return undefined;
     }
     this.hung.delete(key);
-    if (earlier) {
+    const other = !!earlier && earlier !== true && earlier !== job?.id;
+    if (earlier && !other) {
       return tag();
     }
     // liegt schon im Postausgang (nach Neustart oder Update mitten im Kopieren): nicht noch einmal. Nur dort: in den
     // Entwürfen der Lokalen Ordner (rescue) kann unter derselben Message-ID ein älterer Text liegen, die fertige
     // Fassung darf dann nicht verloren gehen
     const id = mid.replace(/^<|>$/g, "");
-    if (id && outbox.getFlag(Ci.nsMsgFolderFlags.Queue) &&
+    if (!other && id && outbox.getFlag(Ci.nsMsgFolderFlags.Queue) &&
         [...(outbox.msgDatabase?.enumerateMessages() || [])].some(h => h.messageId == id && !(h.flags & Ci.nsMsgMessageFlags.Queued))) {
       log("send later already in target", id);
       return tag();
@@ -1599,7 +1603,7 @@ const SendLater = {
                 return;
               }
               // verspäteter Abschluss: Ergebnis merken, Datei jetzt weg, gleich die nächste Runde
-              this.hung.set(key, good);
+              this.hung.set(key, good && (job?.id || true));
               remove();
               log("send later copy late", good);
               this.check().catch(e => log("send later late check", e));

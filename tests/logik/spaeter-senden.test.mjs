@@ -1297,6 +1297,29 @@ test("Später senden, Kopieren: verspätet geglückt – Zwischendatei weg, näc
   assert.equal(k.aufrufe.length, 1);
 });
 
+test("Später senden, Kopieren: verspätet geglückt gilt nur für denselben Auftrag (Kennung, auch als neu geladenes Objekt); ein anderer Auftrag gleicher Message-ID wird kopiert; ohne Auftrag wie bisher", async () => {
+  const k = kopierer("spaet");
+  assert.equal(await k.SendLater.queueRaw(MAIL, k.postausgang, { id: "A" }), undefined);
+  k.abschluesse[0](0);
+  assert.equal(await k.SendLater.queueRaw(MAIL, k.postausgang, { id: "A" }), true); // neu geladenes Objekt, gleiche Kennung
+  assert.equal(k.aufrufe.length, 1);
+  // danach ein anderer Auftrag B mit gleicher Message-ID (Merker war mit dem Abruf verbraucht, daher neu aufbauen)
+  const m = kopierer("spaet");
+  assert.equal(await m.SendLater.queueRaw(MAIL, m.postausgang, { id: "A" }), undefined);
+  m.abschluesse[0](0);
+  const b = m.SendLater.queueRaw(MAIL, m.postausgang, { id: "B" });
+  await warte(1);
+  m.abschluesse[1]?.(0);
+  assert.equal(await b, true);
+  assert.equal(m.aufrufe.length, 2);
+  // ohne Auftrag wie bisher
+  const o = kopierer("spaet");
+  assert.equal(await o.SendLater.queueRaw(MAIL, o.postausgang), undefined);
+  o.abschluesse[0](0);
+  assert.equal(await o.SendLater.queueRaw(MAIL, o.postausgang), true);
+  assert.equal(o.aufrufe.length, 1);
+});
+
 test("Später senden, Kopieren: verspätet gescheitert – die nächste Runde kopiert neu, dann liegt genau eine Mail im Ziel", async () => {
   const k = kopierer("spaet");
   assert.equal(await k.SendLater.queueRaw(MAIL, k.postausgang), undefined);

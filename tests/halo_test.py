@@ -6994,6 +6994,11 @@ COMPOSE_CHECK_JS = r"""
   const closeCompose = async cw => { if (!cw || cw.closed) return; cw.gContentChanged = false; if (cw.gMsgCompose) cw.gMsgCompose.bodyModified = false;
     cw.close(); await till(() => cw.closed, 4000); await ruhig(300); };
   // mit Verfassen-Fenster: fn(cw, cd), danach das Fenster immer schließen
+  // Befehl im Verfassen-Fenster erst auslösen, wenn er bereit ist: goDoCommand tut sonst still nichts (der Editor ist
+  // auf langsamen Rechnern nach der festen Wartezeit von compose() evtl. noch nicht fertig, dann öffnete „cmd_image“
+  // keinen Dialog und die Prüfung meldete nur „EdImageProps nicht offen“)
+  const cmdBereit = async (cw, cmd, ms = 10000) => { const ok = await till(() => { try { return cw.document.commandDispatcher.getControllerForCommand(cmd)?.isCommandEnabled(cmd); } catch { return false; } }, ms);
+    if (!ok) throw new Error(cmd + " im Verfassen-Fenster nach " + ms / 1000 + " s nicht bereit"); };
   const withCompose = async (o, fn) => { const cw = await compose(o); try { return await fn(cw, cw.document); } finally { await closeCompose(cw); } };
   const winUrl = (part, ms = 10000) => till(() => [...Services.wm.getEnumerator(null)].find(x => x.location.href.includes(part) && x.document.readyState == "complete"), ms);
   // Rückfrage bei Serien (calendar-occurrence-prompt): seit dem Hinweisfenster wie Apple Kalender eine Kachel im Fenster
@@ -38479,6 +38484,7 @@ Neu
           tm.closeTab(tm.currentTabInfo); await ruhig(500);
           out.compose = await withCompose({}, async (cw, cd) => {
             const r = { identity: H(cd.getElementById("msgIdentity")) };
+            await cmdBereit(cw, "cmd_image");
             r.image = await dialog(() => cw.goDoCommand("cmd_image"), "EdImageProps", async (dw, dd) => { await ruhig(400);
               return { src: H(dd.getElementById("srcInput")), units: H(dd.getElementById("widthUnitsMenulist")) ?? "verborgen", srcLabel: T(dd.getElementById("srcLabel")),
                        alt: T(dd.getElementById("altTextRadio")), altInput: H(dd.getElementById("altTextInput")), href: T(dd.getElementById("hrefLabel")) }; });

@@ -351,6 +351,8 @@ const SendLater = {
   jobs: null,
   // noch nicht erfasste Entwurfsordner: Adresse → Zeit des letzten Abrufs zum Erfassen (nur in dieser Fassung)
   altAsked: new Map(),
+  // Kennungen ohne Auftrag, deren Auftragsdatei in diesem Programmlauf schon einmal nachgelesen wurde
+  reread: new Set(),
   // geplante Sendezeit (ms) einer Mail, sonst 0. IMAPDeleted: IMAP „nur als gelöscht markieren“
   // lässt den gesendeten Entwurf mit diesem Merkmal stehen
   scheduledAt(hdr) {
@@ -1145,6 +1147,7 @@ const SendLater = {
       ids = new Set(proof?.ids);
       told = new Set(proof?.told);
       const seen = new Set(); // geplante Mails, deren Entwurf noch liegt
+      const strangers = new Map(); // Kennungen ohne Auftrag hier → ihr Entwurf (Kopfzeile)
       let complete = update; // alle Ordner frisch gelesen
       let reached = true; // kein Abruf gescheitert
       let moved = 0;
@@ -1182,7 +1185,7 @@ const SendLater = {
         }
         const unproven = [];
         // (noch nicht erfasst: kein Hinweis „nicht gesendet“, die Entwürfe bekommen vielleicht noch den Nachweis)
-        const due = this.dueIn(folder, seen, ids, proof && captured ? unproven : null);
+        const due = this.dueIn(folder, seen, ids, proof && captured ? unproven : null, strangers);
         for (const hdr of unproven) {
           // ohne Nachweis: geht nie hinaus; einmal Hinweis, eigenes Merkmal weg, Entwurf bleibt. Ohne Hauptfenster
           // gilt er als noch nicht gemeldet und kommt in einer späteren Runde wieder dran
@@ -1273,6 +1276,36 @@ const SendLater = {
           }
         }
       }
+      // Kennung ohne Auftrag: einmal je Kennung die Auftragsdatei nachlesen. Beim Update ohne Neustart hat die alte
+      // Fassung sie geschrieben, nachdem diese Fassung ihre Liste schon gelesen hatte; die nächste Runde sendet dann.
+      // Bewusst nach den zwei Blöcken oben: stünde der Auftrag früher in jobs, hielte der Block „es gibt nur noch die
+      // Datei“ ihn für einen Auftrag ohne Entwurf und legte die Mail als gewöhnlichen Entwurf ab
+      for (const [id, hdr] of strangers) {
+        if (stopped()) {
+          break;
+        }
+        // Prüfung der Kennung ist Pflicht: sie stammt aus einer Kopfzeile und wird Teil eines Dateipfads
+        if (this.reread.has(id) || jobs.has(id) || !/^[0-9a-f-]{36}$/i.test(id)) {
+          continue;
+        }
+        this.reread.add(id);
+        try {
+          const file = this.path(id, "json");
+          if (await IOUtils.exists(file)) {
+            const job = await IOUtils.readJSON(file);
+            if (job?.id === id && !jobs.has(id)) {
+              // erste Form der alten Fassung ohne Message-ID: den Entwurf eintragen, sonst hielte eine spätere Absage
+              // (Entwurf gelöscht) ihn für einen Auftrag ohne Entwurf
+              if (!job.messageId) {
+                Object.assign(job, { messageId: hdr.messageId, folder: hdr.folder?.URI || "" });
+              }
+              jobs.set(id, job);
+            }
+          }
+        } catch (e) {
+          log("send later job error", e);
+        }
+      }
       if (complete && !stopped()) {
         // Thunderbird endete zwischen Ablage und Entwurf: es gibt nur noch die Datei
         const open = this.openDrafts();
@@ -1313,8 +1346,8 @@ const SendLater = {
   },
   // fällige Entwürfe eines Ordners; seen sammelt die Kennungen aller noch vorhandenen geplanten Mails. ids: Nachweis
   // für Entwürfe aus früheren Fassungen (ohne ihn ist keiner fällig); unproven sammelt die ohne Nachweis, die
-  // 15 Minuten über der Sendezeit liegen
-  dueIn(folder, seen = null, ids = null, unproven = null) {
+  // 15 Minuten über der Sendezeit liegen; strangers sammelt Kennung → Entwurf für Kennungen ohne Auftrag hier
+  dueIn(folder, seen = null, ids = null, unproven = null, strangers = null) {
     let db;
     try {
       db = folder.msgDatabase;
@@ -1337,6 +1370,7 @@ const SendLater = {
       if (job) {
         seen?.add(job.id);
       } else if (hdr.getStringProperty(SCHEDULED)) {
+        strangers?.set(hdr.getStringProperty(SCHEDULED).split(" ")[1] || "", hdr);
         continue; // auf einem anderen Rechner geplant, nur der hat die fertige Mail
       } else if (!ids?.has(hdr.messageId)) {
         // Entwurf aus einer früheren Fassung ohne Nachweis auf diesem Rechner: geht nie hinaus

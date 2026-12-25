@@ -1111,3 +1111,45 @@ test("Später senden: baut Thunderbird still nichts und liegt schon eine eigene 
   assert.equal(await w.SendLater.schedule(w.win, new Date(Date.now() + 60000)), false);
   assert.deepEqual([w.postausgang.mails.map(m => m.raw.slice(24)), w.SendLater.jobs.size, w.dateien.size, w.win.closed, w.gesendet], [[eigene], 0, 0, false, []]);
 });
+
+// Entwurf mit Kennung (X-Halo-Scheduled: „<Zeit> <Kennung>“) ohne Auftrag hier, wie nach einem Update ohne Neustart
+const KENNUNG = "0123abcd-0123-4abc-8def-0123456789ab";
+function mitKennung(messageId, at, kennung) {
+  const hdr = entwurf(messageId, at);
+  hdr.setStringProperty("x-halo-send-at", "");
+  hdr.setStringProperty("x-halo-scheduled", `${at} ${kennung}`);
+  return hdr;
+}
+function ohneAuftrag(kennung, datei) {
+  const p = pruefling((msgs, inhalt) => msgs.forEach(h => inhalt.splice(inhalt.indexOf(h), 1)), [mitKennung("k@example.invalid", Date.now() - 1000, kennung)], null);
+  const gefragt = [], gesendet = [];
+  p.context.IOUtils.exists = async f => (gefragt.push(f), true);
+  p.context.IOUtils.readJSON = async () => datei;
+  p.context.IOUtils.remove = async () => {};
+  p.SendLater.queueJob = async job => (gesendet.push(job.id), true);
+  return { ...p, gefragt, gesendet };
+}
+
+test("Später senden: Kennung ohne Auftrag (Update ohne Neustart): die Auftragsdatei wird einmal nachgelesen, die nächste Runde sendet genau einmal", async () => {
+  const { SendLater, gesendet, gefragt } = ohneAuftrag(KENNUNG, { id: KENNUNG, at: Date.now() - 1000, messageId: "", folder: "" });
+  await SendLater.check();
+  assert.deepEqual([gesendet.length, SendLater.jobs.has(KENNUNG), SendLater.jobs.get(KENNUNG)?.messageId, gefragt.length], [0, true, "k@example.invalid", 1]);
+  await SendLater.check();
+  assert.equal(gesendet.length, 1);
+  await SendLater.check();
+  assert.deepEqual([gesendet.length, gefragt.length], [1, 1]);
+});
+
+test("Später senden: eine Kennung, die kein Dateiname dieser Form ist, wird nie nachgelesen", async () => {
+  const { SendLater, gesendet, gefragt } = ohneAuftrag("../../prefs", { id: "../../prefs", at: 1 });
+  await SendLater.check();
+  await SendLater.check();
+  assert.deepEqual([gefragt.length, gesendet.length, SendLater.jobs.size], [0, 0, 0]);
+});
+
+test("Später senden: liefert die gelesene Datei eine andere Kennung, entsteht kein Auftrag", async () => {
+  const { SendLater, gesendet } = ohneAuftrag(KENNUNG, { id: "fremd", at: Date.now() - 1000 });
+  await SendLater.check();
+  await SendLater.check();
+  assert.deepEqual([gesendet.length, SendLater.jobs.size], [0, 0]);
+});

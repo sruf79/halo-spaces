@@ -29315,7 +29315,17 @@ def run_checks(m, version, profile, results):
             const tw = pane(lang).contentWindow;
             tw.scrollTo({ left: tw.scrollMaxX, behavior: "instant" }); await ruhig(200);
             out.rechts = { max: Math.round(tw.scrollMaxX), rand: Math.round(tw.document.documentElement.getBoundingClientRect().right - tw.innerWidth) };
+            // ⌘0 und ⌘+ (Befehle der Tasten und des Menüs View › Zoom): Thunderbird zoomt den Browser unter den Karten
+            // (#messagepane bzw. bei zugeklapptem Faden seine Zusammenfassung); die Karten folgen, die Kapsel zeigt die Stufe
+            a3.commandController.doCommand("cmd_fullZoomReset"); await ruhe();
+            out.tasteNull = zoomOf();
+            a3.commandController.doCommand("cmd_fullZoomEnlarge"); await ruhig(200);
+            const zi = w.document.getElementById("mcZoomInfo");
+            out.taste = { z: zoomOf(), an: !!zi?.hasAttribute("mc-show"), text: (zi?.querySelector(".mc-zi-num")?.textContent || "").replace(/\D/g, "") };
+            await ruhe();
           } finally {
+            try { a3.commandController.doCommand("cmd_fullZoomReset"); } catch {} // gewollt: Aufräumen, auch nach Abbruch
+            await ruhig(300);
             for (let i = 0; i < 12 && box(); i++) {
               const z = zoomOf(); if (z == 1) break;
               const r = box().getBoundingClientRect();
@@ -29327,6 +29337,7 @@ def run_checks(m, version, profile, results):
           return out;""")
         st = res.get("stufen") or []
         rechts = res.get("rechts") or {}
+        taste = res.get("taste") or {}
         ok = (len(st) == 9 and bool(res.get("zeilen100"))
               and all(abs(s.get("z", 0) - s["soll"]) <= 0.05 for s in st)
               and all(s.get("zeilen") == res["zeilen100"] for s in st)
@@ -29334,6 +29345,8 @@ def run_checks(m, version, profile, results):
               and all(abs(s.get("dx", 99)) <= 2 for s in st if s.get("x"))
               and all(max(s.get("maxY") or [99]) <= 1 and s.get("oy") == "hidden" for s in st)
               and rechts.get("max", 0) > 10 and rechts.get("rand", 99) <= 1
+              and res.get("tasteNull") == 1
+              and taste.get("z", 1) > 1.05 and taste.get("an") is True and taste.get("text") == str(round(taste.get("z", 0) * 100))
               and res.get("ende") == [1, 1])
         return ok, str(res)
     check("Mailansicht: Pinch in einer Konversation bricht bei keiner Stufe zwischen 60 und 200 % neu um, der Punkt unter dem Zeiger bleibt stehen, keine Scrollleiste in der Karte, rechter Rand erreichbar", conversation_zoom_keep, results)
@@ -29365,9 +29378,15 @@ def run_checks(m, version, profile, results):
           const textLage = () => { const r = mp().getBoundingClientRect(); let x = r.left + r.width / 2, y = r.top;
             for (let v = mp().ownerGlobal; v && v != w && v.frameElement; v = v.parent) { const f = v.frameElement.getBoundingClientRect(); x += f.left; y += f.top; }
             return { cx: Math.round(x), top: Math.round(y) }; };
-          const zm = w.ZoomManager, stufe = () => Math.round(zm.getZoomForBrowser(a3.messageBrowser) * 100);
-          // Befehl wie aus Tastatur und Menü (Thunderbirds Befehlsverteiler der Leseansicht)
-          const befehl = c => a3.commandController.doCommand(c);
+          // Thunderbird (auch ESR 153) zoomt den Mailtext #messagepane selbst (visibleMessagePaneBrowser), nicht den
+          // Browser mit about:message: die Stufe dort lesen
+          const zm = w.ZoomManager, stufe = () => Math.round(zm.getZoomForBrowser(mp()) * 100);
+          // Befehl wie aus Tastatur und Menü (Thunderbirds Befehlsverteiler der Leseansicht); merkt, welchen Browser
+          // Thunderbird an ZoomManager übergibt (halos Hülle bleibt dahinter)
+          let uebergeben = [];
+          const befehl = c => { const name = { cmd_fullZoomReset: "reset", cmd_fullZoomEnlarge: "enlarge", cmd_fullZoomReduce: "reduce" }[c];
+            const davor = zm[name]; zm[name] = function (b, ...rest) { uebergeben.push(b?.id || String(b)); return davor.call(this, b, ...rest); };
+            try { a3.commandController.doCommand(c); } finally { zm[name] = davor; } };
           const out = {};
           try {
             await show("Zoominfo Eins");
@@ -29386,8 +29405,12 @@ def run_checks(m, version, profile, results):
             // ⌘0 und ⌘+ (Befehle der Tasten und des Menüs View › Zoom)
             befehl("cmd_fullZoomReset"); await ruhig(200); out.reset = lesen();
             befehl("cmd_fullZoomEnlarge"); await ruhig(200); out.plus = { ...(lesen() || {}), z: stufe(), mail: Math.round((mp().browsingContext.fullZoom || 1) * 100) };
+            out.uebergeben = uebergeben.slice();
+            // ohne Angabe des Browsers (about:message, Mail im Tab, eigenes Fenster: ZoomManager nimmt getBrowser(), also
+            // ebenfalls #messagepane)
+            await ruhig(1700); zm.reduce(); await ruhig(200); out.ohne = { ...(lesen() || {}), z: stufe() };
             // Anschlag: größte Stufe, noch einmal ⌘+
-            zm.setZoomForBrowser(a3.messageBrowser, zm.zoomValues.at(-1)); await ruhig(1700);
+            zm.setZoomForBrowser(mp(), zm.zoomValues.at(-1)); await ruhig(1700);
             befehl("cmd_fullZoomEnlarge"); await ruhig(200); out.anschlag = { ...(lesen() || {}), z: stufe() };
             // nächste Mail bei vergrößerter Stufe: keine Kapsel
             befehl("cmd_fullZoomReset"); await ruhig(300); befehl("cmd_fullZoomEnlarge"); await ruhig(1700);
@@ -29399,7 +29422,7 @@ def run_checks(m, version, profile, results):
           }
           return out;""")
         d = lambda s: "".join(ch for ch in (s or "") if ch.isdigit())
-        rad, weg, rs, pl, an, we = (res.get(k) or {} for k in ("rad", "weg", "reset", "plus", "anschlag", "wechsel"))
+        rad, weg, rs, pl, oh, an, we = (res.get(k) or {} for k in ("rad", "weg", "reset", "plus", "ohne", "anschlag", "wechsel"))
         lage = res.get("lage") or {}
         ok = (res.get("vorher") is False
               and rad.get("an") is True and rad.get("z", 100) != 100 and d(rad.get("text")) == str(rad.get("z"))
@@ -29408,6 +29431,8 @@ def run_checks(m, version, profile, results):
               and res.get("durch") is True and not weg.get("an")
               and rs.get("an") is True and d(rs.get("text")) == "100"
               and pl.get("an") is True and pl.get("z", 100) > 100 and d(pl.get("text")) == str(pl.get("z")) and pl.get("mail") == pl.get("z")
+              and res.get("uebergeben") == ["messagepane", "messagepane"]
+              and oh.get("an") is True and oh.get("z", 999) < pl.get("z", 0) and d(oh.get("text")) == str(oh.get("z"))
               and an.get("an") is True and d(an.get("text")) == str(an.get("z"))
               and not we.get("an"))
         return ok, str(res)

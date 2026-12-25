@@ -761,7 +761,8 @@ function ruleLists() {
         out.push({ server, list: server.rootFolder.getEditableFilterList(null) });
       }
     } catch (e) {
-      log("rule list", server?.prettyName, e);
+      debugLog("rule list", server?.prettyName);
+      log("rule list", e);
     }
   }
   return out;
@@ -8698,6 +8699,9 @@ function cleanupAfterUninstall() {
       log("uninstall toolbar error", e);
     }
   }
+  // Protokollzeile vor dem Löschen; danach schreibt nichts mehr ins Protokoll
+  log("deinstalliert: Einstellungen aufgeräumt");
+  logOff = true;
   Services.prefs.getBranch("extensions.mailcards.").deleteBranch("");
   // (ein noch ausstehender Zeitgeber eines Fensters schrieb danach die
   // gemerkte Breite der Seitenleiste neu – kurz darauf noch einmal aufräumen,
@@ -8708,10 +8712,20 @@ function cleanupAfterUninstall() {
     later(async () => {
       if (!(await AddonManager.getAddonByID("mail-cards@sebastian.local"))) {
         Services.prefs.clearUserPref("extensions.mailcards.sidebarWidth");
+        // Dateien von halo.spaces im Profil entfernen: Logo-Speicher, Protokoll, Kopien der Kontaktfotos
+        for (const c of [...LogoCache.open]) {
+          c.close();
+        }
+        await logChain.catch(() => {});
+        for (const path of [LOG_PATH, PathUtils.join(PathUtils.profileDir, CACHE_FILE), PathUtils.join(PathUtils.profileDir, CACHE_FILE + ".tmp")]) {
+          await IOUtils.remove(path, { ignoreAbsent: true }).catch(() => {});
+        }
+        await IOUtils.remove(MacPhotos.folder(), { recursive: true, ignoreAbsent: true }).catch(() => {});
+      } else {
+        logOff = false; // wieder installiert: Protokoll läuft weiter
       }
     }, 2000);
   } catch {} // gewollt: beim Entfernen nur Aufräumen, Fehler ändern nichts
-  log("deinstalliert: Einstellungen aufgeräumt");
   return reverted;
 }
 
@@ -11247,7 +11261,13 @@ class CardEnhancer {
     const onPhotos = () => this.avatars.byEmail.clear(); // neue Fotos beim nächsten Anzeigen nutzen
     MacPhotos.listeners.add(onPhotos);
     const t1 = setTimeout(() => MacPhotos.sync(), 20000);
-    const t2 = setInterval(() => MacPhotos.sync(), 3600 * 1000);
+    // alle 6 Stunden, nicht bei verdeckten Fenstern
+    const t2 = setInterval(() => {
+      const sichtbar = [...Services.wm.getEnumerator("mail:3pane")].some(w => !w.document.hidden);
+      if (sichtbar) {
+        MacPhotos.sync();
+      }
+    }, 6 * 3600 * 1000);
     this.restorers.push(() => {
       clearTimeout(t1);
       clearInterval(t2);

@@ -14046,6 +14046,17 @@ def calendar_checks(m, results):
             await api.setSetting("weatherPlace", ""); await ruhig(300);
             await api.setSetting("weather", false); await ruhig(300);
             out.off = { attr: title.dataset.weather || null, tip: title.getAttribute("title"), iconTip: d.getElementById("mcTodayWeather")?.getAttribute("title") ?? null, icon: shown() };
+            // Ortung scheitert: ohne Wunsch (force) nicht von selbst wiederholen, auch nicht nach 30 Minuten
+            Cu.evalInSandbox(`globalThis.__mcLoc = 0; Weather.locate = async () => { __mcLoc++; return { error: "unavailable" }; };`, g);
+            Services.prefs.clearUserPref("extensions.mailcards.weatherState");
+            for (let i = 0; i < 10; i++) {
+              const sv = JSON.parse(Services.prefs.getStringPref("extensions.mailcards.weatherState", "{}"));
+              if (sv.time) { sv.time -= 31 * 60 * 1000; Services.prefs.setStringPref("extensions.mailcards.weatherState", JSON.stringify(sv)); }
+              await Cu.waiveXrays(Cu.evalInSandbox("Weather.refresh()", g));
+            }
+            const locAuto = Cu.evalInSandbox("__mcLoc", g);
+            await Cu.waiveXrays(Cu.evalInSandbox("Weather.refresh(true)", g));
+            out.locCalls = { auto: locAuto, afterForce: Cu.evalInSandbox("__mcLoc", g) };
             // Thunderbirds Standortdienst (Windows/Linux, Rückfall): antwortet statt ewig zu warten wie navigator.geolocation im Fenster
             Cu.evalInSandbox("Weather.locate = __mcRealLocate;", g);
             const t0 = Date.now();
@@ -14067,6 +14078,7 @@ def calendar_checks(m, results):
               and l.get("link") is (sys.platform in ("darwin", "win32")) and l.get("iconTip") == l.get("status")
               and (res.get("recent") or [None])[0] == "Graz, Österreich" and res.get("okTone") == "ok" and "Graz" in (res.get("okStatus") or "")
               and (res.get("realLocate") or {}).get("answered") is True
+              and res.get("locCalls") == {"auto": 1, "afterForce": 2}
               and res.get("notfound") == {"first": "City not found", "again": "City not found", "attr": None, "forecast": False}
               and o.get("attr") is None and o.get("tip") == "Go to Today" and o.get("iconTip") is None)
         return ok, f"{res}"
@@ -25037,6 +25049,39 @@ def run_checks(m, version, profile, results):
           return out;''' % ADDON_ID)
         return res["before"] > 0 and res["lost"] == [], f"{res}"
     check("Deinstallieren: zweites Aufräumen nach 2 s lässt die Einstellungen einer sofort folgenden Neuinstallation stehen", uninstall_reinstall_prefs, results)
+
+    def uninstall_keeps_files_when_reinstalled():
+        # Entfernen und sofort rückgängig (halo.spaces bleibt installiert): Logo-Speicher, Protokoll und der Ordner mit
+        # den Kontaktfoto-Kopien dürfen nach dem zweiten Durchgang (2 s) nicht gelöscht sein; gelöscht wird nur, wenn
+        # halo.spaces dann wirklich entfernt ist
+        res = m.js('''
+          const { ExtensionParent } = ChromeUtils.importESModule("resource://gre/modules/ExtensionParent.sys.mjs");
+          const g = ExtensionParent.GlobalManager.getExtension("%s").experimentAPIManager.global;
+          const P = Services.prefs, B = "extensions.mailcards.";
+          const saved = Object.fromEntries(P.getChildList(B).filter(n => P.prefHasUserValue(n)).map(n => {
+            const t = P.getPrefType(n); return [n, t == P.PREF_INT ? P.getIntPref(n) : t == P.PREF_BOOL ? P.getBoolPref(n) : P.getStringPref(n)]; }));
+          const logo = PathUtils.join(PathUtils.profileDir, "mail-cards-logos.json");
+          const dir = PathUtils.join(PathUtils.profileDir, "mail-cards-photos");
+          const logPath = PathUtils.join(PathUtils.profileDir, "mail-cards-debug.log");
+          const hadLogo = await IOUtils.exists(logo), hadDir = await IOUtils.exists(dir);
+          const out = {};
+          try {
+            if (!hadLogo) await IOUtils.writeUTF8(logo, "{}");
+            await IOUtils.makeDirectory(dir, { ignoreExisting: true });
+            Cu.evalInSandbox("cleanupAfterUninstall", g)();
+            // feste Pause: der zweite Durchgang hängt an einem Zeitgeber von 2 s und hinterlässt kein Zeichen zum Warten
+            await wait(2600);
+            out.kept = [await IOUtils.exists(logo), await IOUtils.exists(dir), await IOUtils.exists(logPath)];
+          } finally {
+            for (const [n, v] of Object.entries(saved)) {
+              typeof v == "number" ? P.setIntPref(n, v) : typeof v == "boolean" ? P.setBoolPref(n, v) : P.setStringPref(n, v);
+            }
+            if (!hadLogo) await IOUtils.remove(logo, { ignoreAbsent: true });
+            if (!hadDir) await IOUtils.remove(dir, { recursive: true, ignoreAbsent: true });
+          }
+          return out;''' % ADDON_ID)
+        return res["kept"][0] and res["kept"][1] and res["kept"][2], f"{res}"
+    check("Deinstallieren: Logo-Speicher, Protokoll und Foto-Ordner bleiben, wenn halo.spaces gleich wieder installiert ist", uninstall_keeps_files_when_reinstalled, results)
 
     def account_dot_rename():
         # Farbpunkt vor dem Kontonamen: neue und umbenannte Konten bekommen ihn

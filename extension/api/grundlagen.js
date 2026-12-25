@@ -19,6 +19,11 @@
 const LOG_PATH = PathUtils.join(PathUtils.profileDir, "mail-cards-debug.log");
 let logChain = Promise.resolve();
 let logged = 0;
+// Beim Entfernen schreibt nichts mehr ins Protokoll (sonst legt ein später laufender Schreibvorgang die Datei wieder an)
+let logOff = false;
+// Alte Protokolle (aus Versionen, die Adressen mitschrieben) einmal leeren, wenn
+// „Detailed log“ aus ist; Merker in den Einstellungen (bei „Detailed log“ an wird
+// es nachgeholt, sobald der Schalter aus ist)
 // Ausführliche Einträge (z. B. Absenderadressen beim Bild-Auflösen) nur mit
 // extensions.mailcards.debug = true – Fehler werden immer protokolliert
 function debugLog(...parts) {
@@ -27,22 +32,41 @@ function debugLog(...parts) {
   }
 }
 
+// Zeile des Protokolls; ohne ausführliches Protokoll ohne Mail- und Ordneradressen
+function logLine(parts, detailed) {
+  let text = parts
+    // Fehler aus anderen Bereichen sind kein „instanceof Error“ – an message erkennen
+    .map(p => (p && typeof p == "object" && typeof p.message == "string"
+      ? `${p.name || "Error"}: ${p.message}${p.stack ? ` @ ${String(p.stack).split("\n")[0]}` : ""}`
+      : typeof p == "string" ? p : JSON.stringify(p)))
+    .join(" ");
+  if (!detailed) {
+    // Ordner- und Kontoadressen zuerst (sie enthalten „%40“ oder „@“)
+    text = text
+      .replace(/\b(imap|mailbox|pop3|news|nntp|owl|ews|rss|jmap|smtp|moz-abmdbdirectory|jsaddrbook)(-message)?:\/\/[^\s"']+/gi, "<ordner>")
+      .replace(/[^\s"'<>(),;:]+@[^\s"'<>(),;]+\.[a-z]{2,}/gi, "<adresse>");
+  }
+  return new Date().toISOString() + " " + text + "\n";
+}
+
 function log(...parts) {
-  if (++logged > 2000) {
+  if (logOff || ++logged > 2000) {
     return;
   }
-  const line =
-    new Date().toISOString() +
-    " " +
-    parts
-      // Fehler aus anderen Bereichen sind kein „instanceof Error“ – an message erkennen
-      .map(p => (p && typeof p == "object" && typeof p.message == "string"
-        ? `${p.name || "Error"}: ${p.message}${p.stack ? ` @ ${String(p.stack).split("\n")[0]}` : ""}`
-        : typeof p == "string" ? p : JSON.stringify(p)))
-      .join(" ") +
-    "\n";
+  const detailed = Services.prefs.getBoolPref("extensions.mailcards.debug", false);
+  const line = logLine(parts, detailed);
+  let altlastLeeren = false;
+  if (!detailed && !Services.prefs.getBoolPref("extensions.mailcards.logBereinigt", false)) {
+    Services.prefs.setBoolPref("extensions.mailcards.logBereinigt", true);
+    altlastLeeren = true;
+  }
   logChain = logChain
     .then(async () => {
+      if (altlastLeeren) {
+        try {
+          await IOUtils.remove(LOG_PATH);
+        } catch {} // gewollt: Protokoll fehlt schon
+      }
       try {
         const info = await IOUtils.stat(LOG_PATH);
         if (info.size > 200 * 1024) {
@@ -812,7 +836,7 @@ function blockNativeSplitter(event) {
 
 // Fotos aus der macOS-Kontakte-App. iCloud liefert Kontaktfotos nur als Link,
 // der eine iCloud-Web-Anmeldung verlangt – die Kontakte-App hat sie aber lokal.
-// Ein Hilfsskript (eigener Prozess, nur lesend) legt stündlich Vorschaubilder
+// Ein Hilfsskript (eigener Prozess, nur lesend) legt beim Start und alle 6 Stunden Vorschaubilder
 // und eine Zuordnungsliste (E-Mail, Name) im Profilordner „mail-cards-photos“
 // ab. An den Kontakten selbst ändert sich nichts.
 const MAC_PHOTOS_PREF = "extensions.mailcards.macContactPhotos";
@@ -843,6 +867,7 @@ function run(argv) {
     $.CNContactEmailAddressesKey, $.CNContactGivenNameKey, $.CNContactFamilyNameKey, $.CNContactOrganizationNameKey]);
   const req = $.CNContactFetchRequest.alloc.initWithKeysToFetch(keys);
   const out = [];
+  let geaendert = 0;
   store.enumerateContactsWithFetchRequestErrorUsingBlock(req, null, function (c, stop) {
     if (!c.imageDataAvailable) return;
     // Kontakte ohne Vorschaubild (z. B. Google/CardDAV) liefern ein nil-Objekt, das "!data" passiert:
@@ -857,7 +882,12 @@ function run(argv) {
         data = klein(voll.imageData);
       }
       if (data.isNil() || Number(data.length) == 0) return;
-      if (!data.writeToFileAtomically(dir + "/" + file, true)) return;
+      // nur schreiben, wenn sich der Inhalt geändert hat (sonst bleibt die Datei und der Bilder-Speicher unberührt)
+      const alt = $.NSData.dataWithContentsOfFile(dir + "/" + file);
+      if (alt.isNil() || !alt.isEqualToData(data)) {
+        if (!data.writeToFileAtomically(dir + "/" + file, true)) return;
+        geaendert = 1;
+      }
     } catch (e) {
       return;
     }
@@ -869,8 +899,14 @@ function run(argv) {
       n: (String(ObjC.unwrap(c.givenName) || "") + " " + String(ObjC.unwrap(c.familyName) || "")).trim(),
       o: String(ObjC.unwrap(c.organizationName) || "") });
   });
-  $(JSON.stringify(out)).writeToFileAtomicallyEncodingError(dir + "/index.json", true, $.NSUTF8StringEncoding, null);
-  return String(out.length);
+  const neu = JSON.stringify(out);
+  const altIndex = $.NSString.stringWithContentsOfFileEncodingError(dir + "/index.json", $.NSUTF8StringEncoding, null);
+  if (altIndex.isNil() || String(ObjC.unwrap(altIndex)) != neu) {
+    $(neu).writeToFileAtomicallyEncodingError(dir + "/index.json", true, $.NSUTF8StringEncoding, null);
+    geaendert = 1;
+  }
+  // erste Zahl: Fotos, zweite: 1 = Liste oder ein Foto hat sich geändert
+  return out.length + " " + geaendert;
 }`;
 
 const MacPhotos = {
@@ -946,8 +982,9 @@ const MacPhotos = {
     this.running = true;
     const t0 = Date.now();
     const dir = this.folder();
-    const script = PathUtils.join(PathUtils.tempDir, "mail-cards-contact-photos.js");
+    let script = null;
     try {
+      script = await IOUtils.createUniqueFile(PathUtils.tempDir, "mail-cards-contact-photos.js", 0o600);
       await IOUtils.makeDirectory(dir, { ignoreExisting: true });
       await IOUtils.writeUTF8(script, MAC_PHOTOS_SCRIPT);
       const { Subprocess } = ChromeUtils.importESModule("resource://gre/modules/Subprocess.sys.mjs");
@@ -957,7 +994,9 @@ const MacPhotos = {
       const { exitCode } = await proc.wait();
       clearTimeout(killer);
       log("mac photos sync", { ms: Date.now() - t0, exitCode, photos: out.trim(), err: err.trim().slice(0, 160) });
-      if (exitCode == 0) {
+      // unverändert: nichts neu laden und die Absenderbilder behalten
+      const geaendert = out.trim().split(" ")[1] != "0";
+      if (exitCode == 0 && (geaendert || this.version == 0)) {
         await this.load();
         // Dateien von Kontakten, die es nicht mehr gibt, entfernen
         const keep = new Set([...this.byEmail.values(), ...this.byName.values()]);
@@ -972,7 +1011,9 @@ const MacPhotos = {
       log("mac photos sync error", String(e).slice(0, 200));
     } finally {
       this.running = false;
-      await IOUtils.remove(script).catch(() => {});
+      if (script) {
+        await IOUtils.remove(script).catch(() => {});
+      }
     }
   },
 };
@@ -988,6 +1029,18 @@ class LogoCache {
     this.entries = {};
     this.loaded = this.load();
     this.saveTimer = null;
+    this.closed = false;
+    LogoCache.open.add(this);
+  }
+
+  // Beim Entfernen: Zeitgeber anhalten und nicht mehr speichern, damit die Datei nicht wieder entsteht
+  close() {
+    this.closed = true;
+    if (this.saveTimer) {
+      clearTimeout(this.saveTimer);
+      this.saveTimer = null;
+    }
+    LogoCache.open.delete(this);
   }
 
   async load() {
@@ -1028,11 +1081,14 @@ class LogoCache {
   }
 
   scheduleSave() {
-    if (this.saveTimer) {
+    if (this.closed || this.saveTimer) {
       return;
     }
     this.saveTimer = setTimeout(async () => {
       this.saveTimer = null;
+      if (this.closed) {
+        return;
+      }
       try {
         await IOUtils.writeJSON(this.path, this.entries, {
           tmpPath: this.path + ".tmp",
@@ -1043,6 +1099,8 @@ class LogoCache {
     }, 2000);
   }
 }
+
+LogoCache.open = new Set();
 
 // ---------------------------------------------------------------------------
 // Absenderbilder
@@ -1430,12 +1488,9 @@ class AvatarResolver {
         }
         let found = null;
         const timeoutsBefore = fetchTimeouts;
-        for (const d of new Set([domain, org])) {
-          found = await this.bimi(win, d);
-          if (found) {
-            break;
-          }
-        }
+        // Nur die Hauptdomain: eine vom Absender frei gewählte Unterdomain darf das Gerät nie verlassen
+        // (weder DNS-Frage noch Abruf), sonst verrät der Abruf, dass seine Mail gezeigt wurde
+        found = await this.bimi(win, org);
         if (!found) {
           found = await this.siteIcon(win, org);
         }

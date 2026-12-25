@@ -238,7 +238,7 @@ const PstImport = {
     return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20, 32)}`;
   },
   bare(id) {
-    return String(id || "").trim().replace(/^<|>$/g, "");
+    return String(id || "").trim().replace(/^</, "").split(/[\s>]/)[0];
   },
   email(...candidates) {
     for (const c of candidates) {

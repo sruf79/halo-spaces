@@ -2512,7 +2512,9 @@ class EnhancerMailliste {
         setAttr(head.parentElement, "mc-collapsed", closed);
         // Tab-Station mit Namen und Zustand: Eingabe- oder Leertaste klappt den Abschnitt auf und zu
         const tw = head.querySelector(":scope > .mc-mode-twisty");
-        keyStation(tw, true, tr(closed ? "Expand Section" : "Collapse Section"));
+        const titel = head.querySelector(":scope > .mode-name")?.textContent?.trim();
+        const aktion = tr(closed ? "Expand Section" : "Collapse Section");
+        keyStation(tw, true, titel ? `${titel}: ${aktion}` : aktion);
         tw.setAttribute("aria-expanded", closed ? "false" : "true");
       }
     };

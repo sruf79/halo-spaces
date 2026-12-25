@@ -1916,7 +1916,7 @@ const Remind = {
         const hadOld = id => before.some(e => this.same(e, id, dest.URI));
         // nur lokale Ordner: dort bleiben schon kopierte Mails im Ziel. Bei IMAP ist nach einer Ablehnung nichts
         // verschoben; eine dort schon liegende Mail gleicher Message-ID darf die Meldung nicht verschlucken
-        const local = ["none", "pop3"].includes(dest.server?.type);
+        const local = ["none", "pop3", "rss"].includes(dest.server?.type);
         const there = id => {
           if (!local) {
             return false;
@@ -1930,7 +1930,9 @@ const Remind = {
         const gone = mails.filter(m => hadOld(m.id) || !there(m.id));
         const ids = new Set(gone.map(m => m.id));
         // Liste frisch lesen, wie in check
-        const fresh = this.list().filter(e => !(ids.has(e.id) && e.folder == dest.URI && e.at == when.getTime()));
+        // nur die Einträge dieser Gruppe (Herkunftsordner): zwei Kopien derselben Mail aus zwei Ordnern haben
+        // gleiche Message-ID, Ziel und Zeit, die andere Kopie liegt vielleicht schon in „Erinnern“
+        const fresh = this.list().filter(e => !(ids.has(e.id) && e.folder == dest.URI && e.at == when.getTime() && e.back == src.URI));
         // der ältere Eintrag derselben Mail kommt zurück (sonst läge die erste Kopie ohne Eintrag in „Erinnern“)
         const old = before.filter(e => ids.has(e.id) && e.folder == dest.URI && !fresh.some(f => this.same(f, e.id, e.folder)));
         this.save(fresh.concat(old));

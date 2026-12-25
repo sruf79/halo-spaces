@@ -587,3 +587,32 @@ test("Erinnern: R4, IMAP: abgelehnt heißt nichts verschoben, beide Einträge we
   assert.deepEqual(JSON.parse(t.prefs.get(PREF)), []);
   assert.deepEqual(t.mitteilungen, [["Eins", "Reminder Not Set"], ["Zwei", "Reminder Not Set"]]);
 });
+
+// Kette 15i: zwei Kopien derselben Mail aus zwei Ordnern, eine Gruppe wird abgelehnt
+test("Erinnern: zwei Kopien derselben Mail aus zwei Ordnern, eine Gruppe abgelehnt: nur deren Eintrag fällt weg", async () => {
+  const { Remind, prefs } = lade();
+  const inbox = ordner("INBOX"), sent = ordner("Sent"), remind = ordner("Remind Me");
+  const hdrs = [
+    { messageId: "a@x", folder: inbox, mime2DecodedSubject: "S" },
+    { messageId: "a@x", folder: sent, mime2DecodedSubject: "S" },
+  ];
+  Remind.folderFor = async () => remind;
+  Remind.notify = () => {};
+  Remind.move = async src => src != inbox;
+  await Remind.remind(hdrs, new Date(5000));
+  const list = JSON.parse(prefs.get(PREF));
+  assert.deepEqual(list.map(e => e.back), [sent.URI]);
+});
+
+test("Erinnern: Feed-Konten (rss) gelten wie lokale Ordner: schon kopierte Mail bleibt mit Eintrag, keine Meldung", async () => {
+  const { Remind, prefs } = lade();
+  const inbox = ordner("INBOX"), remind = ordner("Remind Me", [{ messageId: "a@x" }]);
+  remind.server = { type: "rss" };
+  Remind.folderFor = async () => remind;
+  const meldungen = [];
+  Remind.notify = m => meldungen.push(m.id);
+  Remind.move = async () => false;
+  await Remind.remind([{ messageId: "a@x", folder: inbox, mime2DecodedSubject: "S" }], new Date(5000));
+  assert.equal(JSON.parse(prefs.get(PREF)).length, 1);
+  assert.deepEqual(meldungen, []);
+});

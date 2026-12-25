@@ -179,6 +179,11 @@ class RequestMemo {
       this.map.set(id, { failedAt: now });
     }
   }
+
+  // wie bei der früheren Set: Eintrag freigeben, damit die Vorschau neu angefordert werden kann
+  delete(id) {
+    return this.map.delete(id);
+  }
 }
 
 // Mehrere Auslöser bis zum nächsten Bild ergeben einen Durchlauf von fn (fitWideMessage: je geladenem Bild

@@ -6695,6 +6695,12 @@ function repeatStartFix(hasStart, hasDue) {
   return !hasStart && hasDue ? "copyDue" : "ok";
 }
 
+// Umschalter „Event | Task“ im großen Dialog, Aufgabe › Termin: Beginn ist der Start der Aufgabe, sonst ihre
+// Fälligkeit; die Fälligkeit wird nur dann das Ende, wenn sie nach dem Start liegt (sonst Thunderbirds Vorgabe)
+function eventSpanOfTask(entry, due) {
+  return { start: entry || due || null, end: entry && due && due.compare(entry) > 0 ? due : null };
+}
+
 // Die eine schlichte Regel einer Wiederholung (kein Zusatztermin daneben, je Angabe höchstens ein Wochentag,
 // Monatstag usw.), sonst null: nur sie zeigt „Repeat“ als „Every week“ usw., alles andere als „Custom“.
 // rules: Einträge der Wiederholung ohne die gestrichenen Vorkommen
@@ -10259,6 +10265,14 @@ function addTypeSwitch(iw) {
       } catch (e) {
         log("type switch save error", String(e).slice(0, 120));
       }
+      // Datum, Uhrzeit und Wiederholung aus dem Stand des Dialogs (saved); null, wenn er sich nicht lesen ließ
+      const date = name => {
+        try {
+          return saved?.[name]?.clone() || null;
+        } catch {
+          return null;
+        }
+      };
       const location = saved?.getProperty?.("LOCATION") || "";
       const description = saved?.descriptionText ? saved : null;
       // dazu Teilnehmer (mit Organisator), Erinnerungen, Kategorien und Anhänge – auch sie wären sonst ohne Rückfrage weg
@@ -10273,10 +10287,9 @@ function addTypeSwitch(iw) {
       const alarms = list(x => x.getAlarms());
       const categories = list(x => x.getCategories());
       const attachments = list(x => x.getAttachments());
-      const more = attendees.length || alarms.length || categories.length || attachments.length;
-      // Vorlage für die andere Art wie Thunderbird sie ohne Vorlage anlegt, plus Ort, Notiz und das Übrige
+      // Vorlage für die andere Art wie Thunderbird sie ohne Vorlage anlegt, plus Datum, Wiederholung, Ort, Notiz und das Übrige
       const template = (Cls, ...dates) => {
-        if ((!location && !description && !more) || typeof main.setDefaultItemValues != "function") {
+        if (typeof main.setDefaultItemValues != "function") {
           return null;
         }
         const item = new Cls();
@@ -10295,7 +10308,17 @@ function addTypeSwitch(iw) {
           attendees.forEach(a => item.addAttendee(a.clone()));
           if (alarms.length) {
             item.clearAlarms();
-            alarms.forEach(a => item.addAlarm(a.clone()));
+            // Termin › Aufgabe: der Beginn ist jetzt die Fälligkeit; Aufgabe ohne Start › Termin: die Fälligkeit ist jetzt der Beginn
+            const R = Ci.calIAlarm;
+            const [from, to] = isEvent ? [R.ALARM_RELATED_START, R.ALARM_RELATED_END] : [R.ALARM_RELATED_END, R.ALARM_RELATED_START];
+            const turn = isEvent || !date("entryDate");
+            alarms.forEach(a => {
+              const c = a.clone();
+              if (turn && c.related == from) {
+                c.related = to;
+              }
+              item.addAlarm(c);
+            });
           }
           if (categories.length) {
             item.setCategories(categories);
@@ -10303,6 +10326,20 @@ function addTypeSwitch(iw) {
           attachments.forEach(a => item.addAttachment(a.clone()));
         } catch (e) {
           log("type switch copy error", String(e).slice(0, 120));
+        }
+        // Wiederholung: Kopie der gewählten; eine Aufgabe braucht dafür einen Start (repeatStartFix)
+        try {
+          const info = saved?.recurrenceInfo;
+          if (info && (item.isEvent() || item.dueDate)) {
+            if (item.isTodo() && repeatStartFix(!!item.entryDate, !!item.dueDate) == "copyDue") {
+              item.entryDate = item.dueDate.clone();
+            }
+            const copy = info.clone();
+            copy.item = item;
+            item.recurrenceInfo = copy;
+          }
+        } catch (e) {
+          log("type switch repeat error", String(e).slice(0, 120));
         }
         return item;
       };
@@ -10312,12 +10349,15 @@ function addTypeSwitch(iw) {
       main.setTimeout(() => {
         if (mode == "task") {
           const { CalTodo } = ChromeUtils.importESModule("resource:///modules/CalTodo.sys.mjs");
-          const todo = template(CalTodo, null, null, start);
-          (main.createTodoWithDialog.__mcOrig || main.createTodoWithDialog)(calendar, null, title, todo, start);
+          // Fälligkeit = Beginn des Termins (wie im Schnellfenster); ganztägig bleibt es ein Tag ohne Uhrzeit
+          const due = date("startDate") || start;
+          const todo = template(CalTodo, null, due, start);
+          (main.createTodoWithDialog.__mcOrig || main.createTodoWithDialog)(calendar, due, title, todo, start);
         } else {
           const { CalEvent } = ChromeUtils.importESModule("resource:///modules/CalEvent.sys.mjs");
-          const event = template(CalEvent, start, end, main.currentView?.()?.selectedDay?.clone?.() || null);
-          main.createEventWithDialog(calendar, start, end, title, event);
+          const span = saved ? eventSpanOfTask(date("entryDate"), date("dueDate")) : { start, end };
+          const event = template(CalEvent, span.start, span.end, main.currentView?.()?.selectedDay?.clone?.() || null);
+          main.createEventWithDialog(calendar, span.start, span.end, title, event);
         }
       }, 0);
     });

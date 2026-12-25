@@ -113,10 +113,14 @@ function gmailRowHide(li, params, setAttr) {
 
 // Zeilen der Ordnerliste, die die Pfeiltasten erreichen: Zeilen in eingeklappten Abschnitten und ausgeblendete Zeilen
 // (data-mc-hide an der Zeile oder darüber, auch Unterordner eines ausgeblendeten Ordners) zählen für die Tastatur nicht;
-// die gewählte Zeile bleibt erreichbar (sonst fände selectedIndex sie nicht und die Taste spränge an den Anfang)
-function folderKeyRows(rows) {
+// die gewählte Zeile bleibt erreichbar (sonst fände selectedIndex sie nicht und die Taste spränge an den Anfang).
+// Gewählt heißt auch selected = Thunderbirds selectedRow ohne die Klasse: eine neu eingefügte Zeile, die im selben
+// Durchlauf gewählt wurde (Suchordner bei der ersten Suche), verliert die Klasse im Beobachter der Liste vor dessen
+// Prüfung; fehlte sie dann in rows (ausgeblendet), wählte der Beobachter die erste Zeile („Inbox“ der Sammelordner)
+// und die Suche lief dort weiter
+function folderKeyRows(rows, selected = null) {
   // (der aufgelöste Gmail-Zwischenordner „[Gmail]“ ist selbst unsichtbar, seine Unterordner bleiben)
-  return rows.filter(r => r.classList.contains("selected") ||
+  return rows.filter(r => r === selected || r.classList.contains("selected") ||
     (!r.hasAttribute("data-mc-flatten") && !r.closest("li[mc-collapsed], li[data-mc-hide]")));
 }
 
@@ -2996,7 +3000,7 @@ class EnhancerMailliste {
       Object.defineProperty(tree, "rows", {
         configurable: true,
         get() {
-          return folderDrawnOrder(this, folderKeyRows(rowsGetter.call(this)));
+          return folderDrawnOrder(this, folderKeyRows(rowsGetter.call(this), this.selectedRow));
         },
       });
     }

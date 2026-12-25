@@ -3221,9 +3221,11 @@ PLANUNG_JS = r"""
           const row = () => tree.querySelector('li[data-mode="smart"] > ul > li[data-mc-scheduled]');
           const shown = () => !!row() && vis(row());
           const um = (tage, stunde) => { const t = new Date(); t.setDate(t.getDate() + tage); t.setHours(stunde, 0, 0, 0); return t.getTime(); };
+          // geplant wie von der heutigen Fassung (X-Halo-Scheduled „<Zeit> <Kennung>“); ein Entwurf nur mit X-Halo-Send-At
+          // stammt aus einer früheren Fassung und gilt ohne Nachweis nicht als geplant (eigene Prüfungen unter „Testkonto“)
           const entwurf = (o, subject, at, alter = 1) => o.QueryInterface(Ci.nsIMsgLocalMailFolder).addMessage(["From: Halo Test <halo@example.invalid>",
             "To: Anna Beispiel <anna@example.invalid>", `Subject: ${subject}`, `Date: ${rfc(new Date(Date.now() - alter * 86400000))}`,
-            `Message-ID: <${subject.replace(/\W/g, "")}@example.invalid>`, ...(at ? [`X-Halo-Send-At: ${at}`] : []), "MIME-Version: 1.0",
+            `Message-ID: <${subject.replace(/\W/g, "")}@example.invalid>`, ...(at ? [`X-Halo-Scheduled: ${at} halo-${subject.replace(/\W/g, "")}`] : []), "MIME-Version: 1.0",
             "Content-Type: text/plain; charset=UTF-8", "", "Erfundener Entwurf.", ""].join("\r\n"));
           const liste = () => [...Array(a3.gDBView?.rowCount || 0).keys()].map(i => a3.gDBView.getMsgHdrAt(i).mime2DecodedSubject);
           const karte = subject => [...a3.threadTree.querySelectorAll('tr[is="thread-card"]')].find(r => vis(r) && r.querySelector(".subject")?.textContent.includes(subject));
@@ -6708,6 +6710,10 @@ def reading_checks(m, results):
           const tree = a3.document.getElementById("folderTree");
           const row = () => tree.querySelector('li[data-mode="smart"] li[data-mc-starred]');
           const shown = () => !!row() && vis(row());
+          // Favoriten schaltet halo.spaces erst mit einem Posteingang ein (mit --only und in der Wiederholung gibt es hier
+          // noch keinen; ohne Favoriten stünde „Starred“ im eigenen Abschnitt), wie in der Prüfung zu „Send Later“
+          const modi = a3.folderPane.activeModes; if (!modi.includes("smart")) { a3.folderPane.activeModes = ["smart", ...modi]; await ruhig(500); }
+          try {
           for (const h of [...f.messages]) if (h.isFlagged) f.markMessagesFlagged([h], false);
           await ruhig(1500);
           const out = { before: shown() };
@@ -6726,7 +6732,10 @@ def reading_checks(m, results):
           // im Bereich „Alle Ordner“ taucht der Suchordner nie auf
           out.hiddenInAll = [...tree.querySelectorAll('li[data-mode="all"] li')].filter(li => /halo\.spaces starred/.test(li.uri || "") && vis(li)).length;
           a3.displayFolder(f.URI); await ruhig(800);
-          return out;""")
+          return out;
+          } finally {
+            if (!modi.includes("smart")) { a3.folderPane.activeModes = modi; await ruhig(300); }
+          }""")
         fl, v = res.get("flagged") or {}, res.get("view") or {}
         ok = (res.get("before") is False and fl.get("shown") and fl.get("name") in ("Starred", "Markiert")
               and v.get("rows") == 1 and v.get("subject") == "Halo Kontakt" and res.get("after") is False and res.get("hiddenInAll") == 0)
@@ -21223,7 +21232,7 @@ def server_checks(m, results):
               const kal = { getItemsAsArray: async () => { throw new Error("halo-Test: Server nicht erreichbar"); } };
               out.kalStreng = await AA.events(kal, true).then(() => "leer", () => "fehler");
               // 3) ganzer Lauf, jeder Abruf scheitert
-              const orig = AA.update; AA.update = async () => false;
+              const orig = AA.update; AA.update = async () => ({ refreshed: "no", server: null });
               try {
                 const job = await Promise.race([w.__mcArchiveAccount(server), wait(60000).then(() => null)]);
                 const ordner = job ? job.done.map(x => x.folder.prettyName) : [];
@@ -21231,7 +21240,8 @@ def server_checks(m, results):
               } finally { AA.update = orig; }
               return out;""" % (ADDON_ID, key))
             l = res.get("lauf") or {}
-            ok = (res.get("abruf") is False and res.get("heil") is True and res.get("kalStreng") == "fehler"
+            ok = (res.get("abruf") == {"refreshed": "no", "server": None} and res.get("heil") == {"refreshed": "yes", "server": None}
+                  and res.get("kalStreng") == "fehler"
                   and l.get("ende") and l.get("ordner", 0) > 0 and l.get("nichtKopiert") == l.get("ordner"))
             return ok, f"{res}"
         check("Testkonto: Konto lokal archivieren – nicht vollständig gelesene Ordner (Abruf gescheitert) und nicht lesbare Kalender stehen unter „Nicht kopiert“ statt „✓“", archive_incomplete_source, results)
@@ -21266,7 +21276,7 @@ def server_checks(m, results):
               const inbox = server.rootFolder.getFolderWithFlags(Ci.nsMsgFolderFlags.Inbox);
               const orig = { update: AA.update, messages: AA.messages, copy: AA.copy };
               const ablage = new Map();
-              AA.update = async () => true;
+              AA.update = async () => ({ refreshed: "yes", server: null });
               AA.messages = f => f == inbox ? [{ messageId: "zwei@example.invalid" }, { messageId: "zwei@example.invalid" }]
                 : f.parent && f.name == inbox.name ? ablage.get(f.URI) || [] : [];
               AA.copy = async (src, hdrs, dest) => { ablage.set(dest.URI, [...(ablage.get(dest.URI) || []), ...hdrs]); return true; };
@@ -21277,7 +21287,8 @@ def server_checks(m, results):
                 out.nochmal = zweit && { kopiert: zweit.copied, skipped: zweit.skipped };
               } finally { Object.assign(AA, orig); }
               return out;""" % (ADDON_ID, key))
-            ok = (res.get("gross") is True and res.get("zahl") == 40 and res.get("ohneFenster") is True and res.get("anlegen") == "da"
+            ok = (res.get("gross") == {"refreshed": "yes", "server": None} and res.get("zahl") == 40
+                  and res.get("ohneFenster") == {"refreshed": "yes", "server": None} and res.get("anlegen") == "da"
                   and res.get("doppelt") == {"kopiert": 2, "failed": []} and res.get("nochmal") == {"kopiert": 0, "skipped": 2})
             return ok, f"{res}"
         check("Testkonto: Konto lokal archivieren – große Ordner gelten erst als gelesen, wenn keine Kopfzeilen mehr kommen; ohne Hauptfenster hängt nichts; zwei Mails mit gleicher Message-ID kommen beide ins Archiv", archive_large_folder, results)

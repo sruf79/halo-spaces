@@ -134,3 +134,11 @@ test("UxmvM: „Reminder Not Set“ nach designer 25.12.2026", () => {
   assert.equal(x.ES["Reminder Not Set"], "Recordatorio no establecido");
   assert.equal(x.IT["Reminder Not Set"], "Promemoria non impostato");
 });
+
+test("UOfiM: Update-Knopf „Install version {v}“ nennt nur Version und Tätigkeitswort (designer 25.12.2026)", () => {
+  const x = lade();
+  assert.equal(x.DE["Install version {v}"], "{v} installieren");
+  assert.equal(x.FR["Install version {v}"], "Installer {v}");
+  assert.equal(x.ES["Install version {v}"], "Instalar {v}");
+  assert.equal(x.IT["Install version {v}"], "Installa {v}");
+});

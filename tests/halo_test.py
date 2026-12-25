@@ -32576,7 +32576,16 @@ Neu
 
     def card_separators():
         # Kartenansicht: keine Kontur unter jeder Karte (Innenschatten folgte der Rundung), gerade Haarlinie zwischen
-        # zwei Karten, bei „Gruppiert nach Sortierung“ nicht doppelt mit Thunderbirds eigener Linie (GitHub #55)
+        # zwei Karten, bei „Gruppiert nach Sortierung“ nicht doppelt mit Thunderbirds eigener Linie (GitHub #55).
+        # Sauberer Ausgangszustand: Zeiger zuerst über die Leseansicht. Eine frühere Prüfung ließ den Zeiger von
+        # WebDriver über der ersten Karte stehen (Mac, Lauf 51706050636: Karte 1 :hover), neben einer Karte unter der
+        # Maus fehlt die Linie gewollt; keine Lockerung, die Prüfung verlangt zusätzlich, dass keine Karte unter dem Zeiger liegt
+        ziel = m.js(MAILLIST_JS + r"""
+          w.resizeTo(1500, 900); await showFolder(); await asCards(); await ruhig(600);
+          const mp = ad.getElementById("messagePane")?.getBoundingClientRect(), b = tm.currentTabInfo.chromeBrowser.getBoundingClientRect();
+          return mp?.width && mp.height ? [Math.round(b.left + mp.left + mp.width / 2), Math.round(b.top + mp.top + mp.height / 2)] : null;""")
+        if ziel:
+            m.pointer([{"type": "pointerMove", "x": ziel[0], "y": ziel[1], "origin": "viewport", "duration": 0}])
         res = m.js(MAILLIST_JS + r''' w.resizeTo(1500, 900); await showFolder(); await asCards();
           const out = {};
           for (const mode of ["flat", "grouped"]) {
@@ -32585,13 +32594,13 @@ Neu
             a3.threadTree.selectedIndex = -1; await ruhig(400);
             const cs2 = cards().slice(0, 3);
             out[mode] = cs2.map(r => { const c = r.querySelector(".card-container"), cr = c.getBoundingClientRect(), b = cs(c, "::before"), af = cs(c, "::after");
-              return { shadow: cs(c).boxShadow, after: af.content == "none" || af.display == "none",
+              return { hover: r.matches(":hover"), shadow: cs(c).boxShadow, after: af.content == "none" || af.display == "none",
                        line: b.content == "none" ? null : { h: parseFloat(b.height), left: Math.round(parseFloat(b.insetInlineStart ?? b.left)), w: Math.round(parseFloat(b.width)), cw: Math.round(cr.width), bg: b.backgroundColor } }; });
           }
           a3.gViewWrapper.showGroupedBySort = false; await ruhig(500);
           return out;''')
         def good(rows):
-            return (len(rows) >= 2 and all(r["shadow"] == "none" and r["after"] for r in rows) and rows[0]["line"] is None
+            return (len(rows) >= 2 and all(r["shadow"] == "none" and r["after"] and not r["hover"] for r in rows) and rows[0]["line"] is None
                     and all(r["line"] and 0 < r["line"]["h"] <= 1 and r["line"]["left"] >= 6 and r["line"]["w"] < r["line"]["cw"] for r in rows[1:]))
         return good(res.get("flat", [])) and good(res.get("grouped", [])), f"{res}"
     check("Mailliste: Karten ohne Kontur, gerade Haarlinie zwischen den Karten, bei Gruppen nicht doppelt (GitHub #55)", card_separators, results)

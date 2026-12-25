@@ -838,7 +838,11 @@ const PstImport = {
     if (!s(msg.body).trim() && !s(msg.bodyHTML).trim()) {
       try {
         if (msg.bodyRTF) {
-          log("pst item with rtf only");
+          // nur zählen und selten schreiben: je Element eine Zeile bräuchte das Protokoll der Sitzung auf (log: höchstens 2000 Zeilen)
+          const n = (this.rtfOnly = (this.rtfOnly || 0) + 1);
+          if ([1, 10, 100, 1000, 10000, 100000].includes(n)) {
+            log("pst items with rtf only so far", n);
+          }
         }
       } catch {} // gewollt: nur Messung, ein nicht entpackbares RTF ändert nichts
     }

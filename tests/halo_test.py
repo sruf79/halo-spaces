@@ -40492,6 +40492,13 @@ Neu
           await bis(() => /\d/.test(cs(cd.getElementById("tagList")).backgroundColor), "Schlagwortliste gestaltet", 5000);
           const bg = rgb(cs(cd.getElementById("tagList")).backgroundColor);
           out.tags = [...cd.querySelectorAll("#tagList > richlistitem:not([selected]) > label")].map(l => contrast(rgb(cs(l).color), bg));
+          // Symbol vor dem Namen in der reinen Anzeigefarbe der Mailliste, Name in einer Schriftfarbe für alle
+          // (Soll des designers 25.12.2026, tag-liste-und-linie.md); vorher keine Zeile ausgewählt
+          cd.getElementById("tagList").clearSelection();
+          out.tagDark = dark;
+          out.tagNames = [...new Set([...cd.querySelectorAll("#tagList > richlistitem:not([selected]) > label")].map(l => cs(l).color))];
+          out.tagIcons = [...cd.querySelectorAll("#tagList > richlistitem:not([selected])")].map(it => { const p = it.ownerDocument.defaultView.getComputedStyle(it, "::before");
+            return [it.style.color, p.backgroundColor, p.width, p.height]; });
           // Schriftgröße neben der Schriftart kompakt statt gleich breit
           const fsz = cd.getElementById("defaultFontSize");
           out.size = [Math.round(fsz.getBoundingClientRect().width), Math.round(cd.getElementById("defaultFont").getBoundingClientRect().width)];
@@ -40562,7 +40569,16 @@ Neu
         narrow_ok = all(v[0] <= 1 and v[1] == 0 for v in res["narrow"].values())
         chat = res["chat"]
         chat_ok = (chat[0] == "Dark" and chat[2] is not None and chat[2] < 0.2) if chat[1] else (chat[0] != "Dark" and chat[2] is not None and chat[2] > 0.5)
-        ok = (res["abEdit"] == ["38px", "500"] and res["tags"] and min(res["tags"]) >= 4.5
+        # Symbolfarbe je Grundfarbe gleich dem Wert der Mailliste (TAG_DISPLAY_COLORS in mail.js), hell und dunkel
+        tag_soll = {"rgb(255, 0, 0)": ("rgb(255, 59, 48)", "rgb(255, 69, 58)"),
+                    "rgb(255, 153, 0)": ("rgb(224, 127, 0)", "rgb(255, 159, 10)"),
+                    "rgb(0, 153, 0)": ("rgb(40, 160, 70)", "rgb(48, 209, 88)"),
+                    "rgb(51, 51, 255)": ("rgb(88, 86, 214)", "rgb(125, 122, 255)"),
+                    "rgb(153, 51, 153)": ("rgb(175, 82, 222)", "rgb(191, 90, 242)")}
+        icons = {i[0]: i[1:] for i in res.get("tagIcons", [])}
+        tag_icons_ok = (all(icons.get(k) == [v[1 if res.get("tagDark") else 0], "14px", "14px"] for k, v in tag_soll.items())
+                        and len(res.get("tagNames", [])) == 1)
+        ok = (res["abEdit"] == ["38px", "500"] and res["tags"] and min(res["tags"]) >= 4.5 and tag_icons_ok
               and (res.get("history") == "Liste" or isinstance(res.get("history"), list) and res["history"][0] >= 6 and res["history"][1] >= 4)
               and res.get("port") == ["none", "center", "7px"] and res["edit"] == [True, "400"]
               and res["preview"][0] >= 6 and res["preview"][1:] == ["8px", True] and chat_ok

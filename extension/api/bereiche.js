@@ -504,7 +504,9 @@ const Weather = {
         }
         where.locTime ||= Date.now();
         if (where.error) {
-          if (latest()) this.save({ ...st, for: wanted, status: where.error, time: Date.now(), kind: null, place: null });
+          // Koordinaten einer vorher gewählten Stadt sind kein Standort: verwerfen (sonst gälte sie später als „Current Location“)
+          const drop = st.for ? { lat: null, lon: null, locTime: undefined } : {};
+          if (latest()) this.save({ ...st, ...drop, for: wanted, status: where.error, time: Date.now(), kind: null, place: null });
           this.show();
           return;
         }

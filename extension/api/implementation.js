@@ -8923,7 +8923,14 @@ function hookTaskCards(win, restorers) {
       if (!enhancer) {
         return false;
       }
-      enhancer.openQuickCreate(win, "task", null, null, { values: { title: task.title, calendar: calendar.id }, uid: task.id });
+      // (Titel wörtlich, Merkmale der Liste mitgeben: das Schnellfenster hat dafür keine Felder)
+      const keep = {
+        due: task.dueDate?.isValid ? new Date(task.dueDate.year, task.dueDate.month, task.dueDate.day) : null,
+        priority: task.priority || 0,
+        archived: isTaskArchived(task),
+      };
+      enhancer.openQuickCreate(win, "task", null, null,
+        { values: { title: task.title, calendar: calendar.id }, uid: task.id, literal: true, keep });
       return true;
     });
   };

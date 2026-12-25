@@ -370,12 +370,13 @@ class EnhancerKalender {
         values: Object.fromEntries(QUICK_FIELDS.map(k => [k, f[k].type == "checkbox" ? f[k].checked : f[k].value])),
         exact: [f.startDate.__mcExact, f.endDate.__mcExact],
         custom: [f.repeat, f.alert].map(x => customOption(x).textContent),
-        state: Object.fromEntries(["__mcRecurrence", "__mcAlarms", "__mcAlertSpec", "__mcParsed", "__mcManualTime", "__mcDefaults"].map(k => [k, panel[k]])),
+        state: Object.fromEntries(["__mcRecurrence", "__mcAlarms", "__mcAlertSpec", "__mcParsed", "__mcManualTime", "__mcDefaults", "__mcKeep"].map(k => [k, panel[k]])),
         attributes: ["data-expanded", "data-allday", "data-due"].filter(a => root.hasAttribute(a)),
         opened: panel.__mcOpened,
         uid: panel.__mcUid || cal.getUUID(),
       });
       panel.__mcRestore = from => {
+        panel.__mcKeep = null;
         const values = from.values;
         // (Kalender zuerst: von ihm hängt ab, welche Sichtbarkeit es gibt)
         if ([...f.calendar.options].some(o => o.value == values.calendar)) {
@@ -396,6 +397,16 @@ class EnhancerKalender {
           from.attributes.forEach(a => root.toggleAttribute(a, true));
           panel.__mcSetLastStart(when(f.startDate, f.startTime));
           updateSummary();
+        } else if (from.literal) {
+          // abgelehnte Aufgabe aus der Zeile „New Task“: Titel wie getippt, keine Zeiterkennung
+          panel.__mcParsed = null;
+          panel.__mcKeep = from.keep || null;
+          if (from.keep?.due) {
+            f.hasDue.checked = true;
+            root.toggleAttribute("data-due", true);
+            f.dueDate.value = dateValue(from.keep.due);
+            f.dueTime.value = "";
+          }
         } else {
           panel.__mcApplyNatural();
         }
@@ -1012,8 +1023,15 @@ class EnhancerKalender {
           if (f.hasDue.checked) {
             const due = parse(f.dueDate.value, f.dueTime.value);
             if (due) {
-              item.dueDate = toCal(due, false);
+              // (ganztägig bleibt eine übernommene Fälligkeit ohne Uhrzeit)
+              item.dueDate = toCal(due, !!panel.__mcKeep?.due && !f.dueTime.value);
             }
+          }
+          if (panel.__mcKeep?.priority) {
+            item.priority = panel.__mcKeep.priority;
+          }
+          if (panel.__mcKeep?.archived) {
+            item.setProperty("X-HALO-ARCHIVED", "1");
           }
         } else {
           item = new CalEvent();
@@ -1179,6 +1197,7 @@ class EnhancerKalender {
     panel.__mcDone = false;
     panel.__mcOpened = { anchor, preset };
     panel.__mcUid = null;
+    panel.__mcKeep = null;
     panel.__mcRetry = false;
     panel.__mcTouched = false;
     panel.__mcStart = null;

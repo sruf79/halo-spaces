@@ -6166,6 +6166,12 @@ function datelessFix(recurring, isOccurrence, hasStart, hasDue) {
   return isOccurrence ? "refuse" : "drop";
 }
 
+// Aufgabe mit Wiederholung, aber ohne Start und Fälligkeit (recurrenceStartDate fehlt):
+// Thunderbirds getNextOccurrence bricht dann ab, also gar nicht erst aufrufen
+function datelessSeries(item) {
+  return !!(item && item.recurrenceInfo && !item.recurrenceStartDate);
+}
+
 // Änderungen an derselben Aufgabe nacheinander speichern: Bis ein langsamer Server
 // geantwortet hat, zeigt die Liste noch den alten Stand; eine zweite Änderung auf dieser
 // Grundlage nähme die erste zurück (oder löste eine falsche Konfliktfrage aus). Je Aufgabe
@@ -6319,6 +6325,10 @@ function hookTaskSeriesGuard(win, restorers) {
   }
   const orig = proto.getOccurrences;
   proto.getOccurrences = function (item) {
+    if (datelessSeries(item)) {
+      // Abbruch vorab vermeiden (kein Fehler in Protokoll und Konsole), Ergebnis wie beim Auffangen
+      return this.mFilterProperties ? this.filterItems([item]) : null;
+    }
     try {
       return orig.call(this, item);
     } catch (e) {

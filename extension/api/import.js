@@ -1912,7 +1912,7 @@ const ArchiveAccount = {
       lines.push(tr("Error: {message}", { message: job.error }));
     }
     const note = ok ? tr("The archive is in Local Folders under {target}. As of {time}. It does not contain unsubscribed folders, Trash, Junk, Drafts, Templates, Outbox or mail that arrived after {time}. Folders without a check mark are incomplete. A check mark only confirms the messages Thunderbird had already downloaded on this device. Before you remove the account, open every important folder in the archive and compare.", { target, time }) :
-      tr("What was copied is in Local Folders under {target}. Don't remove the account yet.", { target });
+      tr("The copy is in Local Folders under {target}, as of {time}. Not included: Trash, Junk, Drafts, Templates, Outbox and unsubscribed folders. Don't remove the account yet.", { target, time });
     return { ok, lines, note };
   },
   // POP3: vor dem Lauf „Nachrichten abrufen“ für das Konto und auf das Ende warten (noch nicht abgeholte Mails lagen sonst

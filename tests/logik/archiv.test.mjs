@@ -304,6 +304,22 @@ for (const locale of ["en-US", "de"]) {
   });
 }
 
+for (const locale of ["en-US", "de"]) {
+  test(`Archiv: unvollständiger Abschluss nennt Uhrzeit, Ziel, ausgelassene Ordner und „Konto noch nicht entfernen“ (${locale})`, () => {
+    const { ArchiveAccount: A, tr } = lade({ locale });
+    const planned = [{ name: "INBOX", URI: "imap://x/INBOX" }, { name: "Sent", URI: "imap://x/Sent" }];
+    const s = A.summary(job({ results: [ordner("INBOX", true), ordner("Sent", false, "not-refreshed")] }), planned, "10:15");
+    assert.equal(s.ok, false);
+    assert.ok(s.note.includes("10:15") && s.note.includes("Halo (Archive)"), s.note);
+    if (locale == "de") {
+      assert.equal(s.note, "Die Kopie liegt in „Lokale Ordner“ unter Halo (Archive), Stand 10:15. Nicht dabei: Papierkorb, Spam, Entwürfe, Vorlagen, Postausgang und abbestellte Ordner. Entferne das Konto noch nicht.");
+      assert.ok(!s.note.includes("Local Folders") && !s.note.includes("Don't remove"), s.note);
+    } else {
+      assert.ok(s.note.includes("Not included: Trash, Junk, Drafts, Templates, Outbox and unsubscribed folders. Don't remove the account yet."), s.note);
+    }
+  });
+}
+
 test("Archiv: scheitert ein Päckchen, werden seine Mails einzeln versucht, nicht kopierbare übersprungen und der Rest weiterkopiert", async () => {
   const { ArchiveAccount: A } = lade();
   const mails = Array.from({ length: 250 }, (_, i) => i);

@@ -22,18 +22,41 @@
 const CONVERSATION_PREF = "extensions.mailcards.fullConversation";
 // Reihenfolge wie Apple Mail „Neueste Nachricht oben anzeigen“ (Standard an)
 const CONVERSATION_NEWEST_PREF = "extensions.mailcards.conversationNewestFirst";
+// so viele Mails zeigt eine Konversation beim Öffnen (dazu immer die gewählte); je Klick auf „ältere anzeigen“ kommen
+// noch einmal so viele
 const CONVERSATION_MAX = 30;
 // frühere Schnellantwort unter der Mail (entfernt): alte Einstellung beim Start löschen
 const QUICK_REPLY_PREF = "extensions.mailcards.quickReply";
 // so lange wartet die Konversation höchstens auf ihre sichtbaren Karten, bevor sie erscheint
 const CONVERSATION_READY_MS = 500;
+// so viele Karten laden zugleich, bis die Konversation erscheint bzw. danach: jede ist eine ganze Mailansicht, alle auf
+// einmal wurden erst gemeinsam fertig
+const CONVERSATION_PARALLEL = 2;
+const CONVERSATION_PARALLEL_SHOWN = 4;
+
+// Entwurf: liegt in einem Entwürfe-Ordner (oder darunter). Er steht in der
+// Konversation, gekennzeichnet, ist aber nie Ziel einer Antwort
+function isDraft(hdr) {
+  try {
+    return !!hdr?.folder?.isSpecialFolder(Ci.nsMsgFolderFlags.Drafts, true);
+  } catch {
+    return false; // gewollt: Ordner ohne diese Auskunft
+  }
+}
+
+// Befehle, die eine Mail beantworten oder an andere weitergeben – auf einen Entwurf gehen sie nie
+const ANSWER_CMDS = new Set(["cmd_reply", "cmd_replySender", "cmd_replyall", "cmd_replylist", "cmd_forward", "cmd_forwardInline",
+  "cmd_forwardAttachment", "cmd_redirect"]);
 
 // Ziel von Antworten und Weiterleiten in der Konversation: die angeklickte
-// Karte, sonst die neueste Mail (beim Öffnen ist keine Karte gewählt, Board
-// Qywmk); nur Karten mit Ordner
-function conversationTarget(cards, isSelected = c => c.classList.contains("mc-selected")) {
+// Karte, sonst die neueste Mail, die kein Entwurf ist (beim Öffnen ist keine
+// Karte gewählt, Board Qywmk); nur Karten mit Ordner. Ein angeklickter Entwurf
+// (und eine Konversation nur aus Entwürfen) bleibt das Ziel – die Antwort-
+// Befehle sind dann gesperrt
+function conversationTarget(cards, isSelected = c => c.classList.contains("mc-selected"), draft = isDraft) {
   const list = (cards || []).filter(c => c?.__mcHdr?.folder);
-  return list.find(isSelected) || list.reduce((a, b) => (!a || b.__mcHdr.date > a.__mcHdr.date ? b : a), null);
+  const newest = some => some.reduce((a, b) => (!a || b.__mcHdr.date > a.__mcHdr.date ? b : a), null);
+  return list.find(isSelected) || newest(list.filter(c => !draft(c.__mcHdr))) || newest(list);
 }
 
 // Konversation fertig zum Zeigen: jede Karte, die im Blickfeld beginnt (oberer
@@ -42,6 +65,54 @@ function conversationTarget(cards, isSelected = c => c.classList.contains("mc-se
 function conversationReady(cards, bottom) {
   const visible = (cards || []).filter(c => c.top < bottom);
   return visible.length > 0 && visible.every(c => c.fitted);
+}
+
+// Karten, die jetzt laden dürfen (cards in der Reihenfolge der Ansicht: top, bottom, wanted = in der Nähe und noch
+// nicht geladen; free = freie Plätze): zuerst die im Blickfeld (view), die übrigen nur, wenn die Konversation schon
+// zu sehen ist (shown)
+function conversationNext(cards, view, free, shown) {
+  const wanted = cards.filter(c => c.wanted);
+  const visible = wanted.filter(c => c.top < view.bottom && c.bottom > view.top);
+  return [...visible, ...(shown ? wanted.filter(c => !visible.includes(c)) : [])].slice(0, Math.max(0, free));
+}
+
+// dieselbe Mail: gleicher Ordner und Schlüssel (Suchindex und Ordner liefern für
+// eine Mail nicht immer dasselbe Objekt)
+function sameMail(a, b) {
+  return a == b || (!!a && !!b && a.messageKey == b.messageKey && !!a.folder && a.folder.URI == b.folder?.URI);
+}
+
+// lange Konversation (sorted: neueste zuerst): shown sind die neuesten max Mails
+// und immer die gewählte (als letzte, wenn sie älter ist), rest die übrigen.
+// Entwürfe stehen immer dabei und belegen keinen der max Plätze
+function conversationPick(sorted, hdr, max, same = sameMail, draft = isDraft) {
+  const extra = sorted.filter(m => draft(m) && !same(m, hdr));
+  const mails = sorted.filter(m => !extra.includes(m));
+  const shown = mails.slice(0, max), rest = mails.slice(max);
+  const i = rest.findIndex(m => same(m, hdr));
+  if (i >= 0) {
+    shown.push(...rest.splice(i, 1));
+  }
+  return { shown: extra.length ? [...shown, ...extra].sort((a, b) => b.date - a.date) : shown, rest };
+}
+
+// Platz in den Karten (dates in der Reihenfolge der Ansicht) für eine Mail bzw. für den Knopf vor den älteren Mails,
+// deren neueste date trägt: Stelle der Karte, vor die er gehört, -1 = ans Ende
+function conversationSlot(dates, date, newestFirst) {
+  return dates.findIndex(d => (newestFirst ? d < date : d >= date));
+}
+
+// Zahl der Mails einer angezeigten Konversation: Karten und die noch nicht
+// gezeigten älteren Mails (box.__mcRest)
+function conversationTotal(box) {
+  return box.querySelectorAll(".mc-conv-card").length + (box.__mcRest?.length || 0);
+}
+
+function updateConversationCount(box) {
+  const count = box?.querySelector(".mc-conv-count");
+  if (count) {
+    count.textContent = tr("{n} messages", { n: conversationTotal(box) });
+  }
 }
 
 class ConversationCards {
@@ -78,7 +149,8 @@ class ConversationCards {
     return set;
   }
 
-  // alle Mails der Konversation: Suchindex (alle Ordner), sonst Faden im Ordner
+  // alle Mails der Konversation: Suchindex (alle Ordner), sonst Faden im Ordner;
+  // messages in der Reihenfolge der Ansicht, rest die nicht gezeigten älteren (neueste zuerst)
   async collect(hdr) {
     let list = [];
     // Hinweis „nur dieser Ordner“ nur bei ausgeschaltetem Suchindex: eine gerade
@@ -96,11 +168,11 @@ class ConversationCards {
     // Indexeintrag noch auf eine verschobene Kopie zeigen kann): sonst fehlte
     // einer frisch eingegangenen Mail, die der Index noch nicht kennt, ihre
     // Konversation, und Thunderbirds Zusammenfassung blieb stehen
-    list.push(...this.fromThread(hdr));
+    list.push(hdr, ...this.fromThread(hdr));
     // gleiche Mail in mehreren Ordnern (Gmail „Alle Nachrichten“, Gesendet) nur
     // einmal – lieber nicht aus Papierkorb/Spam, die gewählte Mail behält ihren Ordner
     const F = Ci.nsMsgFolderFlags;
-    const rank = m => (m == hdr ? -1 : m.folder?.getFlag(F.Trash) || m.folder?.getFlag(F.Junk) ? 2 :
+    const rank = m => (sameMail(m, hdr) ? -1 : m.folder?.getFlag(F.Trash) || m.folder?.getFlag(F.Junk) ? 2 : isDraft(m) ? 1.5 :
       m.folder?.getFlag(F.Archive) || /all mail|alle nachrichten/i.test(m.folder?.name || "") ? 1 : 0);
     const byId = new Map();
     for (const m of list) {
@@ -113,14 +185,15 @@ class ConversationCards {
         byId.set(key, m);
       }
     }
-    const out = [...byId.values()].filter(m => m == hdr || !(m.folder?.getFlag(F.Trash) || m.folder?.getFlag(F.Junk)));
-    // die neuesten 30 behalten, auch wenn die älteste oben stehen soll
+    const out = [...byId.values()].filter(m => sameMail(m, hdr) || !(m.folder?.getFlag(F.Trash) || m.folder?.getFlag(F.Junk)));
+    // die neuesten 30 behalten, auch wenn die älteste oben stehen soll, und immer
+    // die gewählte Mail; die übrigen holt der Knopf in der Lücke (placeMore)
     out.sort((a, b) => b.date - a.date);
-    const messages = out.slice(0, CONVERSATION_MAX);
+    const { shown: messages, rest } = conversationPick(out, hdr, CONVERSATION_MAX);
     if (!Services.prefs.getBoolPref(CONVERSATION_NEWEST_PREF, true)) {
       messages.reverse();
     }
-    return { messages, indexed };
+    return { messages, rest, indexed };
   }
 
   fromGloda(hdr) {
@@ -261,12 +334,12 @@ class ConversationCards {
     // Sicherheitsnetz: nie länger als 400 ms leer
     this.pendingTimer = setTimeout(() => this.reveal(), 400);
     try {
-      const { messages, indexed } = await this.collect(hdr);
+      const { messages, rest, indexed } = await this.collect(hdr);
       if (token != this.seq) {
         return;
       }
       if (messages.length >= 2) {
-        this.render(messages, hdr, { indexed, thread });
+        this.render(messages, hdr, { rest, indexed, thread });
       }
     } finally {
       if (token == this.seq) {
@@ -310,6 +383,42 @@ class ConversationCards {
     clearTimeout(this.readyTimer);
     box.classList.remove("mc-conv-loading");
     this.reveal();
+    this.loadNext();
+  }
+
+  // wartende Karten laden, höchstens CONVERSATION_PARALLEL(_SHOWN) zugleich: erst die im Blickfeld, und solange die
+  // Konversation noch unsichtbar ist, nur diese. Vorher luden alle leeren (noch kleinen) Karten der Umgebung auf
+  // einmal, bis zu 14 Mailansichten; keine war nach der Höchstzeit fertig. Den Platz gibt eine Karte frei, sobald sie
+  // vermessen ist, spätestens nach CONVERSATION_READY_MS (Mail kommt langsam vom Server)
+  loadNext() {
+    const box = this.box, wanted = this.wanted;
+    if (!box?.isConnected || !wanted?.size) {
+      return;
+    }
+    const all = [...box.querySelectorAll(".mc-conv-card")];
+    const shown = !box.classList.contains("mc-conv-loading");
+    const free = (shown ? CONVERSATION_PARALLEL_SHOWN : CONVERSATION_PARALLEL) - all.filter(c => c.__mcBusy).length;
+    if (free <= 0) {
+      return;
+    }
+    const cards = all.map(card => {
+      const { top, bottom } = card.getBoundingClientRect();
+      return { card, top, bottom, wanted: wanted.has(card) };
+    });
+    for (const { card } of conversationNext(cards, box.getBoundingClientRect(), free, shown)) {
+      wanted.delete(card);
+      card.__mcBusy = true;
+      this.win.setTimeout(() => this.loaded(card), CONVERSATION_READY_MS);
+      this.loadCard(card);
+    }
+  }
+
+  // Karte vermessen (oder zu langsam): ihr Platz ist frei für die nächste
+  loaded(card) {
+    if (card.__mcBusy) {
+      card.__mcBusy = false;
+      this.loadNext();
+    }
   }
 
   // Karte, auf die Antworten und Weiterleiten der Toolbar und des
@@ -326,7 +435,7 @@ class ConversationCards {
     return conversationTarget([...this.box.querySelectorAll(".mc-conv-card")]);
   }
 
-  render(messages, selected, { indexed, thread }) {
+  render(messages, selected, { rest = [], indexed, thread }) {
     const win = this.win, doc = win.document;
     this.thread = !!thread;
     const X = "http://www.w3.org/1999/xhtml";
@@ -340,6 +449,9 @@ class ConversationCards {
     // die neueste schob sie beim Wachsen aus dem Bild (Board Qywmk)
     box.className = "mc-conv-loading";
     box.__mcOwner = HOOK_OWNER;
+    box.__mcNewest = Services.prefs.getBoolPref(CONVERSATION_NEWEST_PREF, true);
+    // Kennung und Datum einmal lesen: sie werden bei jeder ankommenden Mail verglichen
+    box.__mcRest = rest.map(hdr => ({ hdr, id: hdr.messageId, date: hdr.date }));
     const head = doc.createElementNS(X, "div");
     head.className = "mc-conv-head";
     const title = doc.createElementNS(X, "div");
@@ -347,7 +459,6 @@ class ConversationCards {
     title.textContent = selected.mime2DecodedSubject || messages[0].mime2DecodedSubject || "";
     const count = doc.createElementNS(X, "div");
     count.className = "mc-conv-count";
-    count.textContent = tr("{n} messages", { n: messages.length });
     head.append(title, count);
     box.append(head);
     if (!indexed) {
@@ -368,6 +479,8 @@ class ConversationCards {
       box.append(card);
       return card;
     });
+    updateConversationCount(box);
+    this.placeMore(box);
     this.pane.append(box);
     this.box = box;
     clearTimeout(this.readyTimer);
@@ -383,16 +496,20 @@ class ConversationCards {
     });
     this.refreshToolbar();
     hookZoomWheel(box, () => MAIL_ZOOM, (z, event) => this.zoomCards(box, z, event));
-    // Karten erst laden, wenn sie in die Nähe kommen (lange Konversationen)
+    // Karten erst laden, wenn sie in die Nähe kommen (lange Konversationen), der Reihe nach (loadNext); die
+    // ersten gleich, ohne die Meldung des Beobachters abzuwarten
+    const wanted = this.wanted = new Set(cards.slice(0, CONVERSATION_PARALLEL));
     this.observer = new win.IntersectionObserver(entries => {
       for (const entry of entries) {
         if (entry.isIntersecting) {
           this.observer.unobserve(entry.target);
-          this.loadCard(entry.target);
+          wanted.add(entry.target);
         }
       }
+      this.loadNext();
     }, { root: box, rootMargin: "800px 0px" });
-    cards.forEach(card => this.observer.observe(card));
+    cards.filter(card => !wanted.has(card)).forEach(card => this.observer.observe(card));
+    this.loadNext();
     // beim Öffnen steht die Ansicht oben bei der obersten Mail, auch wenn die
     // in der Liste gewählte Mail weiter unten liegt (z. B. Posteingang, die
     // neueren Antworten in Gesendet) – Maintainer 10.12.2026. Vorher richtete
@@ -437,15 +554,156 @@ class ConversationCards {
         own.has((MailServices.headerParser.parseDecodedHeader(m.mime2DecodedAuthor || m.author)[0]?.email || "").toLowerCase());
     } catch {} // gewollt: Absender nicht lesbar – als fremde Mail zeigen
     card.classList.toggle("mc-own", mine);
+    card.classList.toggle("mc-draft", isDraft(m));
     card.dataset.messageId = m.messageId;
     card.__mcHdr = m;
     return card;
   }
 
+  // Knopf „ältere anzeigen“ in der Lücke zwischen den gezeigten und den noch
+  // nicht gezeigten Mails: neueste oben unter der letzten jüngeren Karte, älteste
+  // oben über ihr; die gewählte ältere Mail steht jenseits davon. Ohne Rest kein Knopf
+  placeMore(box) {
+    const rest = box.__mcRest || [];
+    let row = box.querySelector(":scope > .mc-conv-more");
+    if (!rest.length) {
+      row?.remove();
+      return;
+    }
+    if (!row) {
+      const doc = this.win.document, X = "http://www.w3.org/1999/xhtml";
+      row = doc.createElementNS(X, "div");
+      row.className = "mc-conv-more";
+      const button = doc.createElementNS(X, "button");
+      button.type = "button";
+      button.className = "mc-conv-more-button";
+      button.addEventListener("click", () => this.showEarlier(box));
+      row.append(button);
+    }
+    const n = Math.min(rest.length, CONVERSATION_MAX);
+    row.firstChild.textContent = n == 1 ? tr("Show 1 Earlier Message") : tr("Show {n} Earlier Messages", { n });
+    const cards = [...box.querySelectorAll(":scope > .mc-conv-card")];
+    const next = cards[conversationSlot(cards.map(c => c.__mcHdr.date), rest[0].date, box.__mcNewest)] || null;
+    if (!row.parentNode || row.nextElementSibling != next) {
+      box.insertBefore(row, next);
+    }
+  }
+
+  // die nächsten älteren Mails an ihren Platz stellen; was beim Klick neben dem
+  // Knopf auf der Seite der jüngeren Mails stand, bleibt an seiner Stelle im Bild
+  // (geladen werden die Karten wie immer erst beim Hineinscrollen)
+  showEarlier(box) {
+    if (box != this.box || !box.__mcRest?.length) {
+      return;
+    }
+    const row = box.querySelector(":scope > .mc-conv-more");
+    const fix = box.__mcNewest ? row?.previousElementSibling : row?.nextElementSibling;
+    const edge = () => fix.getBoundingClientRect()[box.__mcNewest ? "bottom" : "top"];
+    const before = fix ? edge() : 0;
+    const own = this.ownAddresses();
+    const shown = [...box.querySelectorAll(":scope > .mc-conv-card")].map(card => ({ card, date: card.__mcHdr.date }));
+    const added = [];
+    for (const { hdr, date } of box.__mcRest.splice(0, CONVERSATION_MAX)) {
+      const card = this.makeCard(hdr, own);
+      const i = conversationSlot(shown.map(s => s.date), date, box.__mcNewest);
+      box.insertBefore(card, shown[i]?.card || null);
+      shown.splice(i < 0 ? shown.length : i, 0, { card, date });
+      added.push(card);
+    }
+    this.placeMore(box);
+    updateConversationCount(box);
+    if (fix) {
+      box.scrollTop += edge() - before;
+      // älteste oben: die neuen Karten darüber wachsen erst beim Laden (keepBelow)
+      box.__mcHold = box.__mcNewest ? null : { el: fix, y: edge() };
+    }
+    added.forEach(card => this.observer?.observe(card));
+  }
+
+  // vor einer neuen Höhe der Karte (Laden, Vermessen): liegt sie über dem Gelesenen, liefert dies
+  // eine Funktion, die es danach wieder an seine Stelle im Bild rückt. Das
+  // Gelesene ist nach dem Nachladen bei „älteste oben“ die Karte unter dem Knopf
+  // (__mcHold, bis jemand blättert), sonst alles unter einer Karte, die ganz über
+  // dem Blickfeld liegt
+  keepBelow(card) {
+    const box = this.box;
+    if (!box?.scrollTop || card.parentNode != box) {
+      return null;
+    }
+    const top = el => el.getBoundingClientRect().top;
+    let hold = box.__mcHold;
+    if (hold && (!hold.el.isConnected || Math.abs(top(hold.el) - hold.y) > 1)) {
+      hold = box.__mcHold = null;
+    }
+    const el = hold && card.compareDocumentPosition(hold.el) & 4 /* folgt */ ? hold.el :
+      card.getBoundingClientRect().bottom <= top(box) + 1 ? card.nextElementSibling : null;
+    if (!el) {
+      return null;
+    }
+    const y = top(el);
+    return () => {
+      const d = top(el) - y;
+      if (Math.abs(d) >= 1) {
+        box.scrollTop += d;
+      }
+      if (hold) {
+        hold.y = top(hold.el);
+      }
+    };
+  }
+
+  // noch nicht gezeigte Mails gelöscht oder verschoben (moved: ihre neuen Köpfe,
+  // gleiche Reihenfolge): aus dem Rest nehmen bzw. auf den neuen Ort umstellen,
+  // damit der Knopf keine leeren Karten bringt
+  restGone(hdrs, moved = []) {
+    const box = this.box, rest = box?.__mcRest;
+    if (!box?.isConnected || !rest?.length) {
+      return;
+    }
+    const F = Ci.nsMsgFolderFlags;
+    const before = rest.length;
+    hdrs.forEach((hdr, k) => {
+      const i = rest.findIndex(r => sameMail(r.hdr, hdr));
+      if (i < 0) {
+        return;
+      }
+      const to = moved[k];
+      if (to?.folder && !to.folder.getFlag(F.Trash) && !to.folder.getFlag(F.Junk)) {
+        rest[i].hdr = to;
+      } else {
+        rest.splice(i, 1);
+      }
+    });
+    if (rest.length != before) {
+      this.placeMore(box);
+      updateConversationCount(box);
+    }
+  }
+
+  // gelöschte oder weggelegte Entwürfe: ihre Karte verschwindet (Thunderbird
+  // ersetzt einen Entwurf beim erneuten Speichern und löscht ihn nach dem Senden)
+  draftsGone(hdrs) {
+    const box = this.box;
+    if (!box?.isConnected || box.classList.contains("mc-stack")) {
+      return;
+    }
+    const cards = [...box.querySelectorAll(":scope > .mc-conv-card.mc-draft")].filter(c => hdrs.some(h => sameMail(c.__mcHdr, h)));
+    if (!cards.length) {
+      return;
+    }
+    for (const card of cards) {
+      this.observer?.unobserve(card);
+      card.remove();
+    }
+    updateConversationCount(box);
+    this.refreshToolbar();
+  }
+
   // gehört die Mail zu dieser Konversation: sie verweist auf eine ihrer Mails
   // (References, In-Reply-To) oder steht im selben Faden desselben Ordners
-  related(hdr, known) {
-    const ids = new Set(known.map(m => m?.messageId).filter(Boolean));
+  // rest: noch nicht gezeigte Mails (box.__mcRest), nur ihre Message-IDs zählen
+  related(hdr, known, rest = []) {
+    const ids = new Set([...known.map(m => m?.messageId), ...rest.map(r => r.id)].filter(Boolean));
     if (!hdr?.messageId || ids.has(hdr.messageId)) {
       return false;
     }
@@ -474,9 +732,11 @@ class ConversationCards {
       const cards = [...box.querySelectorAll(".mc-conv-card")];
       // gesendete Mail: ihre Kopie in Gesendet ersetzt die Karte der Kopie im
       // Postausgang (die Thunderbird nach dem Senden löscht; ein gelöschter Kopf
-      // liest sich ohne Message-ID, darum die beim Anlegen gemerkte)
+      // liest sich ohne Message-ID, darum die beim Anlegen gemerkte). Ebenso
+      // ersetzt die neue Fassung bzw. die gesendete Mail die Karte ihres Entwurfs
       const queued = !hdr.folder?.getFlag(F.Queue) &&
-        cards.find(c => c.dataset.messageId == hdr.messageId && c.__mcHdr?.folder?.getFlag(F.Queue));
+        cards.find(c => c.dataset.messageId == hdr.messageId && !sameMail(c.__mcHdr, hdr) &&
+          (c.__mcHdr?.folder?.getFlag(F.Queue) || c.classList.contains("mc-draft")));
       if (queued) {
         const card = this.makeCard(hdr);
         card.classList.toggle("mc-selected", queued.classList.contains("mc-selected"));
@@ -486,21 +746,18 @@ class ConversationCards {
         this.refreshToolbar();
         return;
       }
-      if (!this.related(hdr, cards.map(c => c.__mcHdr))) {
+      if (!this.related(hdr, cards.map(c => c.__mcHdr), box.__mcRest)) {
         return;
       }
       const card = this.makeCard(hdr);
-      const newest = Services.prefs.getBoolPref(CONVERSATION_NEWEST_PREF, true);
-      const after = cards.find(c => (newest ? c.__mcHdr.date < hdr.date : c.__mcHdr.date > hdr.date));
+      const after = cards.find(c => (box.__mcNewest ? c.__mcHdr.date < hdr.date : c.__mcHdr.date > hdr.date));
       if (after) {
         after.before(card);
       } else {
-        cards.at(-1).after(card);
+        box.append(card);
       }
-      const count = box.querySelector(".mc-conv-count");
-      if (count) {
-        count.textContent = tr("{n} messages", { n: cards.length + 1 });
-      }
+      this.placeMore(box);
+      updateConversationCount(box);
       this.observer?.observe(card);
       this.refreshToolbar();
       return;
@@ -512,9 +769,9 @@ class ConversationCards {
       return;
     }
     const token = this.seq;
-    this.collect(shown.hdr).then(({ messages, indexed }) => {
+    this.collect(shown.hdr).then(({ messages, rest, indexed }) => {
       if (token == this.seq && this.shown == shown && !this.box && messages.length >= 2) {
-        this.render(messages, shown.hdr, { indexed, thread: shown.thread });
+        this.render(messages, shown.hdr, { rest, indexed, thread: shown.thread });
       }
     }).catch(e => log("conversation arrived error", e));
   }
@@ -601,7 +858,7 @@ class ConversationCards {
     // auf den mail-content kein blauer rahmen“, Board Qywmk); der Stapel der
     // Mehrfachauswahl hat seine eigene Regel (ohne Auswahl-Kante)
     if (!card.parentNode.classList.contains("mc-stack-pile")
-        && card.parentNode.querySelectorAll(":scope > .mc-conv-card").length < 2) {
+        && conversationTotal(card.parentNode) < 2) {
       return;
     }
     for (const c of card.parentNode.querySelectorAll(".mc-conv-card.mc-selected")) {
@@ -653,7 +910,9 @@ class ConversationCards {
     const browserEl = doc.createXULElement("browser");
     browserEl.setAttribute("src", "about:message");
     browserEl.className = "mc-conv-browser";
+    const keep = this.keepBelow(card);
     card.append(browserEl);
+    keep?.();
     const fit = () => {
       try {
         const cdoc = browserEl.contentDocument;
@@ -680,7 +939,9 @@ class ConversationCards {
         const body = (inner.scrollHeight > inner.clientHeight + 1 ? Math.max(inner.scrollHeight, content) : content) * zoom;
         const height = Math.ceil(rest + body) + 2;
         if (Math.abs(parseFloat(browserEl.style.height || 0) - height) > 1) {
+          const keep = this.keepBelow(card);
           browserEl.style.height = `${height}px`;
+          keep?.();
         }
         // erste Vermessung nach dem Laden der Mail: Konversation darf erscheinen,
         // wenn alle Karten im Blickfeld so weit sind
@@ -690,6 +951,7 @@ class ConversationCards {
         if (card.__mcShown && loaded && !card.__mcFitted) {
           card.__mcFitted = true;
           this.checkReady();
+          this.loaded(card);
         }
       } catch {} // gewollt: Seite schon geschlossen, nächste Messung folgt
     };

@@ -2324,6 +2324,29 @@ function onStop(win, fn) {
   win.addEventListener("unload", drop, { once: true });
 }
 
+// Anhang-Kachel: passt der Name nicht in zwei Zeilen, wird nur er gekürzt und die Endung steht dahinter
+// ([mc-long]), damit sie immer ganz zu sehen ist. Neu gemessen wird bei neuem Namen und sobald die Kachel
+// sichtbar wird bzw. sich ihre Größe ändert
+function attNameFitter(win) {
+  const measure = title => {
+    title.removeAttribute("mc-long");
+    const ext = title.querySelector(".attachmentcell-extension");
+    if (ext?.textContent && title.clientHeight && title.scrollHeight > title.clientHeight + 1) {
+      title.setAttribute("mc-long", "");
+    }
+  };
+  const sizes = new win.ResizeObserver(entries => entries.forEach(e => measure(e.target)));
+  return {
+    fit(title) {
+      if (title) {
+        sizes.observe(title);
+        measure(title);
+      }
+    },
+    stop: () => sizes.disconnect(),
+  };
+}
+
 // Die Liste baut Thunderbird erst nach „MsgLoaded“ fertig – daher über einen
 // Beobachter der Liste
 function decorateAttachments(target) {
@@ -2336,6 +2359,7 @@ function decorateAttachments(target) {
       return;
     }
     list.__mcDecorated = true;
+    const names = attNameFitter(win);
     const update = () => {
       const items = [...list.querySelectorAll(":scope > .attachmentItem")];
       for (const item of items) {
@@ -2404,6 +2428,7 @@ function decorateAttachments(target) {
         if (item.getAttribute("tooltiptext") != tip) {
           item.setAttribute("tooltiptext", tip);
         }
+        names.fit(item.querySelector(".mc-att-title"));
       }
     };
     // Dateisymbol in 32 px statt 16 (scharf statt vergrößert); Thunderbird
@@ -2459,6 +2484,7 @@ function decorateAttachments(target) {
     }
     onStop(win, () => {
       watchers.forEach(([obs]) => obs.disconnect());
+      names.stop();
       for (const item of list.querySelectorAll(":scope > .attachmentItem")) {
         item.querySelector(":scope > .mc-att-save")?.remove();
         const text = item.querySelector(":scope > .mc-att-text");
@@ -3174,6 +3200,7 @@ function hookComposeApple(win, cleanups) {
   };
   // Name und Endung in einen Block (Name bis zwei Zeilen) und die Größe nur im Tooltip „Name (Größe)“, wie die
   // Anhang-Kachel der Leseansicht (E16)
+  const names = attNameFitter(win);
   const tiles = () => {
     for (const item of bucket?.querySelectorAll(":scope > .attachmentItem") || []) {
       const name = item.querySelector(":scope > .attachmentcell-name");
@@ -3190,6 +3217,7 @@ function hookComposeApple(win, cleanups) {
       if (full && item.getAttribute("tooltiptext") != tip) {
         item.setAttribute("tooltiptext", tip);
       }
+      names.fit(item.querySelector(":scope > .mc-att-title"));
     }
   };
   const tileObserver = bucket ? new win.MutationObserver(tiles) : null;
@@ -3228,6 +3256,7 @@ function hookComposeApple(win, cleanups) {
   cleanups?.add(() => {
     iconObserver?.disconnect();
     tileObserver?.disconnect();
+    names.stop();
     subject?.removeEventListener("keydown", onSubjectTab);
     Services.prefs.removeObserver(COMPOSE_FORMAT_PREF, prefObs);
     toggle.remove();
@@ -6137,6 +6166,149 @@ function datelessFix(recurring, isOccurrence, hasStart, hasDue) {
   return isOccurrence ? "refuse" : "drop";
 }
 
+// Änderungen an derselben Aufgabe nacheinander speichern: Bis ein langsamer Server
+// geantwortet hat, zeigt die Liste noch den alten Stand; eine zweite Änderung auf dieser
+// Grundlage nähme die erste zurück (oder löste eine falsche Konfliktfrage aus). Je Aufgabe
+// (id, für alle Fenster und Listen gemeinsam) eine Kette mit dem Kalender, in dem sie
+// zuletzt lag – „Move to List“ kann noch laufen
+const TASK_SAVES = new Map();
+// so lange wartet die nächste Änderung höchstens auf eine Antwort des Servers
+const TASK_SAVE_WAIT_MS = 30000;
+
+// job(calendar, waited) läuft, sobald die vorige Änderung fertig, gescheitert oder
+// waitMs ohne Antwort ist; gibt er einen Kalender zurück, liegt die Aufgabe ab dann dort.
+// Rückgabe: Versprechen dieses Auftrags (auch sein Fehler)
+function queueTaskSave(id, calendar, job, waitMs = TASK_SAVE_WAIT_MS) {
+  const chain = TASK_SAVES.get(id) || { calendar, tail: null };
+  const waited = !!chain.tail;
+  let timer = null;
+  const run = async () => {
+    const moved = await job(chain.calendar, waited);
+    if (moved) {
+      chain.calendar = moved;
+    }
+  };
+  // (die Frist zählt ab dem Beginn des Auftrags, nicht ab dem Einreihen)
+  let giveUp;
+  const expired = new Promise(resolve => (giveUp = resolve));
+  const start = () => {
+    timer = setTimeout(giveUp, waitMs);
+    return run();
+  };
+  const done = waited ? chain.tail.then(start) : start();
+  const tail = Promise.race([done.catch(() => {}), expired]).then(() => {
+    clearTimeout(timer);
+    if (chain.tail == tail) {
+      TASK_SAVES.delete(id);
+    }
+  });
+  chain.tail = tail;
+  TASK_SAVES.set(id, chain);
+  return done;
+}
+
+// Frischer Stand einer Aufgabe aus ihrem Kalender; null, wenn sie inzwischen gelöscht ist.
+// Vorkommen einer Serie: dasselbe Vorkommen der frischen Serie (wurde die Serie seither
+// verschoben, um dieselbe Spanne wie Thunderbirds Ausnahmen); ist aus der Serie eine
+// einzelne Aufgabe geworden, diese
+async function currentTaskState(task, calendar) {
+  const fresh = await calendar.getItem(task.id);
+  if (!fresh || !task.recurrenceId || !fresh.recurrenceInfo) {
+    return fresh || null;
+  }
+  const info = fresh.recurrenceInfo;
+  let rid = task.recurrenceId;
+  const from = task.parentItem?.recurrenceStartDate, to = fresh.recurrenceStartDate;
+  if (from && to && from.isDate != to.isDate) {
+    // (ganztägig ein- oder ausgeschaltet: ganze Tage zählen, Uhrzeit der Serie)
+    const day = dt => {
+      const x = dt.clone();
+      x.isDate = true;
+      return x;
+    };
+    rid = day(rid.isDate ? rid : rid.getInTimezone(from.timezone));
+    rid.addDuration(day(to).subtractDate(day(from)));
+    if (!to.isDate) {
+      rid.isDate = false;
+      rid.timezone = to.timezone;
+      rid.hour = to.hour;
+      rid.minute = to.minute;
+      rid.second = to.second;
+    }
+  } else if (from && to && from.compare(to) != 0) {
+    // (gerechnet wie Thunderbirds onStartDateChange, damit vorhandene Ausnahmen passen)
+    const { cal } = ChromeUtils.importESModule("resource:///modules/calendar/calUtils.sys.mjs");
+    const diff = to.getInTimezone(cal.dtz.UTC).subtractDate(from.getInTimezone(cal.dtz.UTC));
+    rid = (rid.isDate ? rid : rid.getInTimezone(to.timezone)).clone();
+    rid.addDuration(diff);
+  }
+  if (info.getRecurrenceItems().some(x => x.isNegative && x.date?.compare(rid) == 0)) {
+    return null;
+  }
+  return info.getOccurrenceFor(rid) || null;
+}
+
+// Eine Änderung an einer Aufgabe speichern: der Reihe nach und immer auf dem frischen Stand.
+// change(stand) gibt { item, old, calendar } für Thunderbirds Transaktion oder null (nichts
+// zu speichern); stand ist null, wenn die Aufgabe inzwischen gelöscht ist
+function saveTaskChange(win, task, change) {
+  // (gleich merken: das Aufgabenfenster kann schon zu sein, wenn der Auftrag an die Reihe kommt)
+  const commit = win.doTransaction;
+  return queueTaskSave(task.id, task.calendar, async (calendar, waited) => {
+    let state;
+    try {
+      state = await currentTaskState(task, calendar);
+    } catch (e) {
+      // (nicht lesbar: der gezeigte Stand – nur, wenn keine eigene Änderung davor lag, die er nicht kennt)
+      if (waited) {
+        throw e;
+      }
+      log("task fresh state error", e);
+      state = task;
+    }
+    const next = change(state);
+    if (!next) {
+      return null;
+    }
+    await commit("modify", next.item, next.calendar, next.old, null);
+    return next.calendar;
+  });
+}
+
+// Erinnerung am Inhalt wiedererkennen (Aktion, Bezug, Abstand bzw. fester Zeitpunkt)
+const alarmKey = a => [a.action, a.related, a.offset ? a.offset.inSeconds : a.alarmDate?.icalString].join("|");
+
+// Nur die sichtbare Erinnerung ersetzen (next null: entfernen), die übrigen bleiben. shown ist die beim Öffnen
+// des Menüs sichtbare, chosen die seither aus diesem Stand gewählten (null: entfernt) – so ergibt eine zweite
+// Wahl auf demselben alten Stand keine doppelte. Die neue steht an der Stelle der alten, bleibt also sichtbar
+function swapAlarm(alarms, shown, chosen, next) {
+  let at = -1;
+  for (const want of [shown, ...[...chosen].reverse()]) {
+    if (want == null) {
+      break;
+    }
+    at = alarms.findIndex(a => alarmKey(a) == want);
+    if (at >= 0) {
+      break;
+    }
+  }
+  const rest = alarms.filter((a, i) => i != at && !(next && alarmKey(a) == alarmKey(next)));
+  if (next) {
+    rest.splice(Math.max(at, 0), 0, next);
+  }
+  return rest;
+}
+
+// Zustand (setTaskStage) als Änderung für saveTaskChange
+const stageChange = k => old => {
+  if (!old) {
+    return null;
+  }
+  const item = old.clone();
+  setTaskStage(item, k);
+  return { item, old, calendar: item.calendar };
+};
+
 // Schon beschädigte Serien (Wiederholung ohne Datum) vertragen: bricht Thunderbirds
 // Ausdehnung der Vorkommen ab, zeigt die Liste die Aufgabe unausgedehnt als einzelne,
 // statt dass alle Aufgaben des Kalenders fehlen
@@ -6528,21 +6700,7 @@ function hookTaskInfo(win, restorers, solo = null) {
     openOccurrencePrompt(win, rv);
     return occurrenceScope(rv.value);
   };
-  // Frischer Stand einer Aufgabe aus ihrem Kalender (Vorkommen einer Serie: das
-  // Vorkommen der frischen Serie); null, wenn sie inzwischen gelöscht ist
-  const freshTask = async task => {
-    try {
-      const fresh = await task.calendar?.getItem(task.id);
-      if (!fresh) {
-        return null;
-      }
-      return task.recurrenceId ? fresh.recurrenceInfo?.getOccurrenceFor(task.recurrenceId) || null : fresh;
-    } catch (e) {
-      log("task info fresh error", e);
-      return null;
-    }
-  };
-  // Offene Eingabe (Titel, Ort, URL, Notiz): { hashId, alive(), flush() }. Solange sie
+  // Offene Eingabe (Titel, Ort, URL, Notiz, Datum): { hashId, alive(), flush() }. Solange sie
   // offen ist, zeichnet ein Abgleich derselben Aufgabe nichts neu (pending), sonst wäre
   // das Getippte weg; nachgeholt wird nach dem Ende der Eingabe
   let editing = null;
@@ -6596,50 +6754,52 @@ function hookTaskInfo(win, restorers, solo = null) {
   // target: die Aufgabe, deren Feld bearbeitet wurde – gespeichert wird beim
   // Verlassen erst nach dem Klick, der schon eine andere Aufgabe gewählt haben kann
   const save = async (mutate, calendar = null, { series = false, occurrence = false, shift = null, target = null } = {}) => {
-    // (dann ihr aktueller Stand aus der Liste, falls sie seit dem Öffnen gespeichert wurde)
-    const sel = tree.currentTask;
-    let cur = target && sel?.hashId != target.hashId ? tree.mTaskArray?.find(x => x.hashId == target.hashId) || null : sel;
-    if (target && !cur) {
-      // (nicht mehr in der Liste – z. B. anderswo erledigt und ausgeblendet: frischer Stand aus dem
-      // Kalender, sonst schriebe der gemerkte alte Stand die fremde Änderung zurück; gelöscht: nichts)
-      cur = await freshTask(target);
-      if (!cur) {
-        return;
-      }
-    }
+    const shown = target || tree.currentTask;
     let scope = series ? "series" : "occurrence";
-    if (!series && !occurrence && cur && cur.parentItem && cur.parentItem != cur && writable(cur)) {
-      scope = askOccurrence(cur, "edit");
+    if (!series && !occurrence && shown && shown.parentItem && shown.parentItem != shown && writable(shown)) {
+      scope = askOccurrence(shown, "edit");
       if (!scope) {
         reshow();
         return;
       }
     }
-    const old = scope == "series" ? cur?.parentItem : cur;
-    if (!old || !writable(old)) {
+    if (!shown || !writable(shown)) {
       return;
     }
-    const item = old.clone();
-    mutate(item);
-    if (shift && scope == "series" && old != cur) {
-      const ms = shiftSeriesTime(wall(old[shift]), wall(cur[shift]), wall(item[shift]));
-      item[shift] = ms == null ? null : fromWall(ms, !!(old[shift]?.isValid ? old[shift] : item[shift]).isDate);
-    }
-    // eine Wiederholung braucht ein Datum: fällt das letzte weg, bleibt die Serie als einzelne Aufgabe
-    const fix = datelessFix(!!(item.recurrenceInfo || item.parentItem?.recurrenceInfo), !!item.parentItem && item.parentItem != item,
-      !!item.entryDate?.isValid, !!item.dueDate?.isValid);
-    if (fix == "refuse") {
-      reshow();
-      return;
-    }
-    if (fix == "drop") {
-      item.recurrenceInfo = null;
-    }
+    // (der gezeigte Stand bestimmt nur, welche Aufgabe gemeint ist; geändert wird der frische,
+    // sonst nähme die Änderung eine fremde oder die eigene vorige zurück)
+    let refused = false;
     try {
-      await win.doTransaction("modify", item, calendar || item.calendar, old, null);
+      await saveTaskChange(win, shown, cur => {
+        const old = scope == "series" ? cur?.parentItem : cur;
+        if (!old || !writable(old)) {
+          refused = true;
+          return null;
+        }
+        const item = old.clone();
+        mutate(item);
+        if (shift && scope == "series" && old != cur) {
+          const ms = shiftSeriesTime(wall(old[shift]), wall(cur[shift]), wall(item[shift]));
+          item[shift] = ms == null ? null : fromWall(ms, !!(old[shift]?.isValid ? old[shift] : item[shift]).isDate);
+        }
+        // eine Wiederholung braucht ein Datum: fällt das letzte weg, bleibt die Serie als einzelne Aufgabe
+        const fix = datelessFix(!!(item.recurrenceInfo || item.parentItem?.recurrenceInfo), !!item.parentItem && item.parentItem != item,
+          !!item.entryDate?.isValid, !!item.dueDate?.isValid);
+        if (fix == "refuse") {
+          refused = true;
+          return null;
+        }
+        if (fix == "drop") {
+          item.recurrenceInfo = null;
+        }
+        return { item, old, calendar: calendar || item.calendar };
+      });
     } catch (e) {
       log("task info save error", e);
       throw e;
+    }
+    if (refused) {
+      reshow();
     }
   };
   let menu = null;
@@ -6727,6 +6887,8 @@ function hookTaskInfo(win, restorers, solo = null) {
   const RULES = { DAILY: "Every day", WEEKLY: "Every week", MONTHLY: "Every month", YEARLY: "Every year" };
   const ALARMS = [[0, "At time"], [5, "5 minutes before"], [15, "15 minutes before"], [30, "30 minutes before"],
     [60, "1 hour before"], [1440, "1 day before"]];
+  // je gezeigtem Stand: die daraus gewählten Erinnerungen (swapAlarm)
+  const alarmChoices = new WeakMap();
   const wire = item => {
     if (!writable(item)) {
       box.removeAttribute("data-editable");
@@ -6794,17 +6956,24 @@ function hookTaskInfo(win, restorers, solo = null) {
           return;
         }
         done = true;
+        if (editing?.input == wrap) {
+          editing = null;
+        }
         edit.commit();
         mini.panel.hidePopup();
         mini.panel.remove();
+        let job = null;
         if (keep && value.getTime() !== before) {
           const dt = cal.dtz.jsDateToDateTime(value, cal.dtz.defaultTimezone);
           dt.isDate = isDate;
-          save(it => (it[prop] = dt), null, { shift: prop, occurrence: prop == "completedDate", target: item });
+          job = save(it => (it[prop] = dt), null, { shift: prop, occurrence: prop == "completedDate", target: item });
         } else {
           v.replaceChildren(...old);
         }
+        settle(job);
       };
+      // (auch das offene Datum bleibt stehen, wenn inzwischen eine vorige Änderung gespeichert ist)
+      editing = { input: wrap, hashId: item.hashId, alive: () => !done && wrap.isConnected, flush: () => finish(true) };
       wrap.addEventListener("keydown", event => {
         if (event.key == "Enter") {
           event.preventDefault();
@@ -6824,9 +6993,12 @@ function hookTaskInfo(win, restorers, solo = null) {
         b.addEventListener("mousedown", event => event.preventDefault());
         b.addEventListener("click", () => {
           done = true;
+          if (editing?.input == wrap) {
+            editing = null;
+          }
           mini.panel.hidePopup();
           mini.panel.remove();
-          save(it => (it[prop] = null), null, { shift: prop });
+          settle(save(it => (it[prop] = null), null, { shift: prop, target: item }));
         });
         parts.push(b);
       }
@@ -6885,8 +7057,7 @@ function hookTaskInfo(win, restorers, solo = null) {
       r.setAttribute("data-edit", "");
       r.addEventListener("click", () => {
         try {
-          Cc["@mozilla.org/uriloader/external-protocol-service;1"].getService(Ci.nsIExternalProtocolService)
-            .loadURI(Services.io.newURI(r.dataset.uri));
+          openTaskLink(r.dataset.uri);
         } catch (e) {
           log("task attachment open error", e);
         }
@@ -6946,8 +7117,17 @@ function hookTaskInfo(win, restorers, solo = null) {
     on("bell", r => {
       const alarm = item.getAlarms()[0];
       const mins = alarm?.offset ? Math.round(Math.abs(alarm.offset.inSeconds) / 60) : alarm ? -1 : null;
+      // (nur die sichtbare ändern; weitere, etwa aus anderen Programmen, bleiben)
+      const shown = alarm ? alarmKey(alarm) : null;
+      const chosen = alarmChoices.get(item) || alarmChoices.set(item, []).get(item);
+      const swap = (it, next) => {
+        const list = swapAlarm(it.getAlarms(), shown, chosen, next);
+        chosen.push(next ? alarmKey(next) : null);
+        it.clearAlarms();
+        list.forEach(a => it.addAlarm(a));
+      };
       openMenu(r, [
-        { label: tr("None"), type: "radio", checked: mins == null, run: () => save(it => it.clearAlarms()) },
+        { label: tr("None"), type: "radio", checked: mins == null, run: () => save(it => swap(it, null)) },
         ...ALARMS.map(([n, label]) => ({ label: tr(label), type: "radio", checked: mins == n, disabled: !base,
           run: () => save(it => {
             const { CalAlarm } = ChromeUtils.importESModule("resource:///modules/CalAlarm.sys.mjs");
@@ -6957,8 +7137,7 @@ function hookTaskInfo(win, restorers, solo = null) {
             const d = cal.createDuration();
             d.inSeconds = -n * 60;
             a.offset = d;
-            it.clearAlarms();
-            it.addAlarm(a);
+            swap(it, a);
           }) })),
       ]);
     });
@@ -6974,7 +7153,8 @@ function hookTaskInfo(win, restorers, solo = null) {
       openMenu(r, cats.map(c => ({ label: c, type: "checkbox", checked: has.has(c),
         run: () => save(it => {
           const next = new Set(it.getCategories());
-          next.has(c) ? next.delete(c) : next.add(c);
+          // (nach dem gezeigten Häkchen: der frische Stand kann die vorige Änderung schon enthalten)
+          has.has(c) ? next.delete(c) : next.add(c);
           it.setCategories([...next]);
         }) })));
     });
@@ -7561,6 +7741,18 @@ async function addTaskWindowFont(main, nw) {
   }
 }
 
+// Adresse aus einer Aufgabe öffnen: Webseiten im Standardbrowser (loadURI tut ohne Herkunft seit Thunderbird 140
+// nichts, GitHub #56). Alles andere bleibt ohne Herkunft: die Aufgabe kann aus einem fremden Kalender stammen
+function openTaskLink(url) {
+  const main = Services.wm.getMostRecentWindow("mail:3pane");
+  if (/^https?:/i.test(url) && typeof main?.openLinkExternally == "function") {
+    main.openLinkExternally(url);
+    return;
+  }
+  Cc["@mozilla.org/uriloader/external-protocol-service;1"].getService(Ci.nsIExternalProtocolService)
+    .loadURI(Services.io.newURI(url));
+}
+
 async function openTaskWindow(main, item) {
   const key = `${item.calendar?.id}:${item.hashId}`;
   const open = TASK_WINDOWS.get(key);
@@ -7671,8 +7863,7 @@ async function openTaskWindow(main, item) {
             event.preventDefault();
             if (event.isTrusted && frame.contentDocument.designMode != "on") {
               try {
-                Cc["@mozilla.org/uriloader/external-protocol-service;1"].getService(Ci.nsIExternalProtocolService)
-                  .loadURI(Services.io.newURI(a.getAttribute("href")));
+                openTaskLink(a.getAttribute("href"));
               } catch {}
             }
           });
@@ -7702,11 +7893,10 @@ async function openTaskWindow(main, item) {
     complete.addEventListener("command", () => {
       const task = solo.tree.currentTask;
       const done = !task.isCompleted;
-      const copy = task.clone();
-      setTaskStage(copy, done ? 2 : 0);
-      nw.doTransaction("modify", copy, copy.calendar, task, null).catch(e => log("task complete error", e));
+      saveTaskChange(nw, task, stageChange(done ? 2 : 0)).catch(e => log("task complete error", e));
     });
-    complete.addEventListener("click", event => event.button == 0 && complete.doCommand?.());
+    // (kein eigener Klick-Lauscher: der Klick löst „command“ schon selbst aus, mit doCommand()
+    // dazu lief jede Änderung zweimal – die zweite schrieb noch, als das Fenster schon fertig aussah)
     // Änderungen von außen (auch die eigenen) zeigen: neuer Stand bzw. Fenster zu bei gelöschter Aufgabe
     const observer = {
       QueryInterface: ChromeUtils.generateQI(["calIObserver"]),
@@ -7995,10 +8185,8 @@ function hookTaskCards(win, restorers) {
     } catch {
       return;
     }
-    const item = task.clone();
-    setTaskStage(item, k);
     try {
-      await win.doTransaction("modify", item, item.calendar, task, null);
+      await saveTaskChange(win, task, stageChange(k));
     } catch (e) {
       log("task board move error", e);
     }
@@ -8075,17 +8263,48 @@ function hookTaskCards(win, restorers) {
     row.append(el("div", "mc-tc-body mc-tc-new-text", tr("New Task")));
     return row;
   };
-  const startNewTask = row => {
-    const calendar = win.getSelectedCalendar?.();
-    if (!calendar || calendar.readOnly || editing) {
+  // vom Kalender abgelehnte neue Aufgabe: Hinweis, und der Titel steht wieder in
+  // der Zeile, wenn sie noch leer offen ist; sonst holt ihn „Edit“ dorthin zurück
+  // (ohne Zeile, z. B. in der Tabelle oder in Mail: ins Schnellfenster)
+  const newTaskRejected = (row, task, calendar) => {
+    const input = editing == row ? row.querySelector("input") : null;
+    if (input && !input.value) {
+      input.value = task.title;
+      row.__mcRetry = { title: task.title, id: task.id };
+      row.__mcFailed = showSaveFailed(win, task.title, calendar);
       return;
     }
+    showSaveFailed(win, task.title, calendar, () => {
+      const next = list.checkVisibility() ? list.querySelector(".mc-tc-new:not([data-editing])") : null;
+      if (next && startNewTask(next, { title: task.title, id: task.id })) {
+        return true;
+      }
+      if (!enhancer) {
+        return false;
+      }
+      enhancer.openQuickCreate(win, "task", null, null, { values: { title: task.title, calendar: calendar.id }, uid: task.id });
+      return true;
+    });
+  };
+  const startNewTask = (row, again = null) => {
+    const calendar = win.getSelectedCalendar?.();
+    if (!calendar || calendar.readOnly || editing) {
+      return false;
+    }
     const input = el("input", "mc-tc-new-input");
+    input.value = again?.title || "";
+    row.__mcRetry = again;
     input.setAttribute("aria-label", tr("New Task"));
     row.querySelector(".mc-tc-body").replaceChildren(input);
     row.setAttribute("data-editing", "");
     editing = row;
+    const settled = () => {
+      row.__mcFailed?.();
+      row.__mcFailed = null;
+      row.__mcRetry = null;
+    };
     const stop = () => {
+      settled();
       editing = null;
       schedule();
     };
@@ -8110,6 +8329,8 @@ function hookTaskCards(win, restorers) {
         const task = new CalTodo();
         task.title = title;
         task.calendar = calendar;
+        // (derselbe Titel noch einmal: dieselbe Kennung, siehe Schnellfenster)
+        task.id = row.__mcRetry?.title == title ? row.__mcRetry.id : cal.getUUID();
         // in „Today“ bzw. „Scheduled“ fällig heute – sonst verschwände sie gleich aus der Ansicht
         const key = Services.prefs.getCharPref("extensions.mailcards.taskList", "all");
         if (key == "today" || key == "scheduled") {
@@ -8121,10 +8342,16 @@ function hookTaskCards(win, restorers) {
         } else if (key == "archived") {
           task.setProperty(TASK_ARCHIVED_PROP, "1");
         }
-        win.doTransaction("add", task, calendar, null, null);
+        win.doTransaction("add", task, calendar, null, null).catch(e => {
+          log("new task error", String(e).slice(0, 160));
+          if (!win.closed && list.isConnected && !Services.startup.shuttingDown) {
+            newTaskRejected(row, task, calendar);
+          }
+        });
       } catch (e) {
         log("new task error", e);
       }
+      settled();
       input.value = "";
     });
     input.addEventListener("blur", () => win.setTimeout(() => {
@@ -8137,6 +8364,7 @@ function hookTaskCards(win, restorers) {
       }
     }, 0));
     input.focus();
+    return true;
   };
   const schedule = () => {
     if (!pending) {
@@ -8303,6 +8531,7 @@ function hookTaskCards(win, restorers) {
   schedule();
   restorers?.push(() => {
     toggleCmd?.removeEventListener("command", onToggle, true);
+    saveFailedNotes.forEach(remove => remove());
     win.removeEventListener("popupshowing", onMenuShowing, true);
     if (editPlace) {
       const [parent, next, l10n] = editPlace;
@@ -11428,7 +11657,12 @@ class CardEnhancer {
           const cs = w.getComputedStyle(list);
           const pad = cs.boxSizing == "border-box" ? 0 : (parseFloat(cs.paddingLeft) || 0) + (parseFloat(cs.paddingRight) || 0);
           const tp = d.getElementById("today-pane-panel");
-          const end = shown(tp) ? tp.getBoundingClientRect().left : w.innerWidth;
+          // (rechts endet der Platz an der Innenkante des Bereichs: neben der
+          // Today-Pane liegt noch die 1-px-Kante, ohne sie liefe die Tafel um
+          // 1 px über, bei „Scrollbalken einblenden: Immer“ mit eigener Leiste)
+          const area = d.getElementById("calendarDisplayBox");
+          const end = Math.min(shown(tp) ? tp.getBoundingClientRect().left : w.innerWidth,
+            shown(area) ? area.getBoundingClientRect().left + area.clientLeft + area.clientWidth : Infinity);
           const watch = [list, tp].filter(Boolean);
           return { width: end - list.getBoundingClientRect().left, min: (parseFloat(cs.minWidth) || 0) + pad, watch, overflow: true };
         }
@@ -11503,7 +11737,9 @@ class CardEnhancer {
           value = Math.min(value, Math.max(800, screenWidth - (w.outerWidth - w.innerWidth)));
         }
         // nur bei echter Änderung schreiben (jedes Setzen gestaltet das Fenster neu)
-        if (Math.abs((parseFloat(root.style.minWidth) || 0) - value) >= 2) {
+        // (Kanban: schon 1 px zu wenig ließe die Tafel überlaufen)
+        const less = value - (parseFloat(root.style.minWidth) || 0);
+        if (Math.abs(less) >= 2 || overflow && less > 0) {
           root.style.minWidth = `${value}px`;
         }
         if (value > w.innerWidth + 1) {
@@ -12273,6 +12509,16 @@ class CardEnhancer {
       if (!li || li.hasAttribute("mc-search-open") || !li.parentNode?.hasAttribute("mc-search-lupe") || !searchOpens(w.document)) {
         return;
       }
+      // schwebt die Seitenleiste (⌘K, während sie offen ist), steht die Leiste oben still und das Feld bliebe 40 px
+      // schmal, auch danach: erst sie wegschicken, floatCleanup öffnet das Feld dann über settleSearch
+      if (w.__mcSideFloat) {
+        // (der Fokusring kommt erst mit dem Wachsen, sonst blitzte er so lange um die Lupe auf)
+        const bar = li.querySelector("global-search-bar");
+        bar?.setAttribute("mc-growing", "");
+        bar?.style.setProperty("--mc-search-ring", "0%");
+        w.__mcSideFloatEnd?.();
+        return;
+      }
       glideSearch(w, () => li.setAttribute("mc-search-open", ""), relayoutToolbar, 250);
       // (die Lupe ist ein Knopf im Feld – der Klick soll ins Textfeld führen)
       const input = searchInputOf(li);
@@ -12284,12 +12530,18 @@ class CardEnhancer {
     // Lupe öffnen, wenn ohne Klick eine Suche beginnt („Mails von …“ einer
     // Kontaktkarte, Rückkehr in die Mail mit laufender Suche)
     // (erst nach dem Fokuswechsel: innerhalb des Felds wandert er nur)
-    const settleSearch = () => w.setTimeout(() => {
+    // afterFloat: die schwebende Seitenleiste ist weg, der Fokus kam schon vorher ins Feld
+    const settleSearch = (afterFloat = false) => w.setTimeout(() => {
       const li = w.document.querySelector('#unifiedToolbarContent > li[item-id="search-bar"]');
-      if (!li) {
+      if (!li || w.__mcSideFloat) {
         return;
       }
-      const open = li.hasAttribute("mc-search-open"), busy = searchBusy(li);
+      if (afterFloat) {
+        const bar = li.querySelector("global-search-bar");
+        bar?.removeAttribute("mc-growing");
+        bar?.style.removeProperty("--mc-search-ring");
+      }
+      const open = li.hasAttribute("mc-search-open"), busy = searchBusy(li) || afterFloat && li.matches(":focus-within");
       if (open && !busy && !li.matches(":focus-within")) {
         glideSearch(w, () => li.removeAttribute("mc-search-open"), relayoutToolbar, 200);
       } else if (!open && busy && li.parentNode.hasAttribute("mc-search-lupe") && searchOpens(w.document)) {
@@ -14859,7 +15111,7 @@ class CardEnhancer {
       // Mail: alle Postfächer (Suchordner), Tippen sucht kurz verzögert
       mail3PaneTab: {
         label: "Search All Mailboxes",
-        input: () => ({ value: this.mailSearchTerm || "" }),
+        input: () => ({ value: (this.ownsSearch(w.document.getElementById("tabmail")?.currentAbout3Pane) && this.mailSearchTerm) || "" }),
         mail: true,
       },
       preferencesTab: {
@@ -16083,6 +16335,8 @@ class CardEnhancer {
         FLOAT_VARS.forEach(p => f.el.style.removeProperty(p));
       }
       w.__mcSideFloat = false;
+      // Suchfeld nachholen, das inzwischen den Fokus bekam oder verlor
+      w.__mcSearchSettle?.(true);
     };
     const floatAnimate = show => {
       const f = float;
@@ -16539,10 +16793,12 @@ class CardEnhancer {
       sideFloat.place();
       // für die Prüfungen
       w.__mcSideFloatState = () => float?.state || "off";
+      w.__mcSideFloatEnd = floatEnd;
       this.restorers.push(() => {
         delete sideFloat.end;
         delete sideFloat.place;
         delete w.__mcSideFloatState;
+        delete w.__mcSideFloatEnd;
       });
     };
 
@@ -17050,7 +17306,12 @@ class CardEnhancer {
       titleText.textContent = tr("Today");
       const weatherIcon = d.createElementNS("http://www.w3.org/1999/xhtml", "span");
       weatherIcon.id = "mcTodayWeather";
-      title.append(titleText, weatherIcon);
+      weatherIcon.setAttribute("role", "img");
+      // Temperatur neben dem Symbol (füllt Weather.show)
+      const weatherTemp = d.createElementNS("http://www.w3.org/1999/xhtml", "span");
+      weatherTemp.className = "mc-today-temp";
+      weatherTemp.setAttribute("aria-hidden", "true");
+      title.append(titleText, weatherIcon, weatherTemp);
       const agendaList = d.getElementById("agenda");
       if (agendaList?.parentNode) {
         agendaList.before(title);
@@ -18679,7 +18940,7 @@ class CardEnhancer {
           let start = null;
           let allDay = !!forceAllday;
           if (startTime) {
-            start = cal.dtz.dateTimeToJsDate(startTime.isDate ? startTime : startTime.getInTimezone(cal.dtz.defaultTimezone));
+            start = wallDate(startTime.isDate ? startTime : startTime.getInTimezone(cal.dtz.defaultTimezone));
             allDay ||= startTime.isDate;
           } else {
             // Monat: der angeklickte Tag, wie bei Apple ein ganztägiger Termin
@@ -18717,7 +18978,7 @@ class CardEnhancer {
             let start = null;
             const picked = timed ? at.dateTime || view?.selectedDateTime : null;
             if (picked && !picked.isDate) {
-              start = cal.dtz.dateTimeToJsDate(picked.getInTimezone(cal.dtz.defaultTimezone));
+              start = wallDate(picked.getInTimezone(cal.dtz.defaultTimezone));
               start.setMinutes(Math.floor(start.getMinutes() / 15) * 15, 0, 0);
             } else {
               const day = at.cell.date || view?.selectedDay;

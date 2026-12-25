@@ -68,3 +68,36 @@ test("Konversation: nach dem Löschen der umrandeten Karte wirkt nichts, bis wie
 test("Konversation: Karten ohne Ordner sind kein Ziel", () => {
   assert.equal(cardCommandTarget({ selectedCard: { __mcHdr: { date: 1 } }, listHdrs: [anna] }), null);
 });
+
+// Entwürfe: in der Konversation sichtbar, nie Ziel einer Antwort, kein Platz unter den 30
+const { conversationTarget, conversationPick, isDraft } = lade();
+const entwuerfe = { isSpecialFolder: () => true }, post = { isSpecialFolder: () => false };
+
+test("Konversation: Entwurf erkannt am Entwürfe-Ordner", () => {
+  assert.equal(isDraft({ folder: entwuerfe }), true);
+  assert.equal(isDraft({ folder: post }), false);
+  assert.equal(isDraft({ folder: {} }), false);
+  assert.equal(isDraft(null), false);
+});
+
+test("Konversation: ohne gewählte Karte nie der Entwurf, auch wenn er der neueste ist", () => {
+  const k = (date, folder) => ({ __mcHdr: { folder, date } });
+  const empfangen = k(100, post), entwurf = k(300, entwuerfe);
+  assert.equal(conversationTarget([entwurf, empfangen], () => false), empfangen);
+  // angeklickt bleibt er das Ziel (die Antwort-Befehle sind dann gesperrt)
+  assert.equal(conversationTarget([entwurf, empfangen], c => c == entwurf), entwurf);
+});
+
+test("Konversation: zugeklappter Faden antwortet nicht auf den Entwurf", () => {
+  const empfangen = { folder: post, date: 100 }, entwurf = { folder: entwuerfe, date: 300 };
+  assert.equal(threadCommandTarget({ count: 1, numSelected: 2, overridden: false, card: null, hdrs: [entwurf, empfangen] }).__mcHdr, empfangen);
+});
+
+test("Konversation: Entwürfe stehen immer dabei und belegen keinen der Plätze", () => {
+  const mails = Array.from({ length: 5 }, (_, i) => ({ date: 100 - i * 10 }));
+  const neu = { date: 200, entwurf: true }, alt = { date: 1, entwurf: true };
+  const r = conversationPick([neu, ...mails, alt], mails[0], 3, (a, b) => a == b, m => !!m.entwurf);
+  assert.equal(r.shown.length, 5);
+  assert.deepEqual([...r.shown].map(m => m.date), [200, 100, 90, 80, 1]);
+  assert.equal(r.rest.length, 2);
+});

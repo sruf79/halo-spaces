@@ -2884,7 +2884,9 @@ function emojiFor(title) {
 // morgen 12 Uhr“ → Titel „Lunch mit Anna“, morgen 12:00–13:00. Erkennt
 // Deutsch und Englisch: heute/morgen/übermorgen, Wochentage, 17.10.(2026),
 // 17. Oktober, Uhrzeiten (12 Uhr, 12:30, 9am), Zeiträume (10–11 Uhr,
-// von 10 bis 12), Dauer (für 2 Stunden) und „ganztägig“.
+// von 10 bis 12), Dauer (für 2 Stunden) und „ganztägig“. Eine Uhrzeit ohne
+// Datum gilt am Tag „baseDay“ (im Kalender angeklickt), relative Tage wie
+// „morgen“ und „Freitag“ zählen immer ab „now“.
 // ---------------------------------------------------------------------------
 const NL_MONTHS = {
   jan: 0, januar: 0, jänner: 0, january: 0, feb: 1, februar: 1, february: 1, mär: 2, märz: 2, mar: 2, march: 2,
@@ -2896,7 +2898,7 @@ const NL_WEEKDAYS = {
   mittwoch: 3, wednesday: 3, mi: 3, wed: 3, donnerstag: 4, thursday: 4, do: 4, thu: 4,
   freitag: 5, friday: 5, fr: 5, fri: 5, samstag: 6, saturday: 6, sa: 6, sat: 6,
 };
-function parseNatural(text, now = new Date()) {
+function parseNatural(text, now = new Date(), baseDay = now) {
   let rest = ` ${text} `;
   const take = re => {
     const m = rest.match(re);
@@ -2938,12 +2940,15 @@ function parseNatural(text, now = new Date()) {
     day = new Date(y, Number(m[2]) - 1, Number(m[1]));
     want = [Number(m[2]) - 1, Number(m[1])];
   }
-  // 17. Oktober / Oct 17 / October 17th
+  // 17. Oktober / Oct 17 / October 17th; „Jan 10 Uhr“, „April 12:30“ und „August
+  // 10-12 Uhr“ sind ein Vorname (bzw. Monat ohne Tag) vor einer Uhrzeit
+  const CLOCK = `(?::\\d{2}|\\s*(?:uhr|h|(?<=(?<!\\d)(?:0?\\d|1[0-2])\\s*)(?:am|pm|a\\.m\\.|p\\.m\\.))${E})`;
+  const NOT_CLOCK = `(?!(?:\\s*(?:-|–|bis|to|until)\\s*\\d{1,2})?${CLOCK})`;
   const monthNames = Object.keys(NL_MONTHS).sort((a, b) => b.length - a.length).join("|");
   if (!day && (m = take(new RegExp(`${B}(?:am\\s+|on\\s+)?(\\d{1,2})\\.?\\s*(${monthNames})\\.?(?:\\s+(\\d{4}))?${E}`, "iu")))) {
     want = [NL_MONTHS[m[2].toLowerCase()], Number(m[1])];
     day = new Date(m[3] ? Number(m[3]) : nextYear(...want), ...want);
-  } else if (!day && (m = take(new RegExp(`${B}(${monthNames})\\.?\\s+(\\d{1,2})(?:st|nd|rd|th)?(?:,?\\s+(\\d{4}))?${E}`, "iu")))) {
+  } else if (!day && (m = take(new RegExp(`${B}(${monthNames})\\.?\\s+(\\d{1,2})(?!\\d)${NOT_CLOCK}(?:st|nd|rd|th)?(?:,?\\s+(\\d{4}))?${E}`, "iu")))) {
     want = [NL_MONTHS[m[1].toLowerCase()], Number(m[2])];
     day = new Date(m[3] ? Number(m[3]) : nextYear(...want), ...want);
   }
@@ -2979,7 +2984,17 @@ function parseNatural(text, now = new Date()) {
   };
   let startMin = null;
   let endMin = null;
-  const range = take(new RegExp(`${B}(?:von\\s+|from\\s+|um\\s+|at\\s+)?${T}\\s*(?:-|–|bis|to|until)\\s*${T}\\s*(?:uhr|h)?${E}`, "iu"));
+  // Zeitraum nur mit einer Angabe zur Uhrzeit (von/um davor, „:“, am/pm oder
+  // „Uhr“ danach): „Kapitel 3-4“ und „10-12 Personen“ sind keine; der erste
+  // solche gilt („Seite 3-4 von 10-12 Uhr“ → 10–12 Uhr)
+  const RANGE = new RegExp(`${B}(von\\s+|from\\s+|um\\s+|at\\s+)?${T}\\s*(?:-|–|bis|to|until)\\s*${T}\\s*(uhr|h)?${E}`, "giu");
+  let range = null;
+  for (let r; !range && (r = RANGE.exec(rest)); RANGE.lastIndex = r.index + 1) {
+    if (r[1] || r[4] || r[7] || r[8] || /\d:\d/.test(r[0])) {
+      rest = rest.slice(0, r.index) + " " + rest.slice(r.index + r[0].length);
+      range = [r[0], ...r.slice(2, 8)]; // je Stunde, Minute, am/pm für Beginn und Ende
+    }
+  }
   if (range) {
     startMin = toMinutes(range[1], range[2], range[3]);
     endMin = toMinutes(range[4], range[5], range[6]);
@@ -3023,7 +3038,7 @@ function parseNatural(text, now = new Date()) {
   // Füllwörter am Rand entfernen („am“, „um“, „on“, „at“)
   const title = rest.replace(new RegExp(`${B}(am|um|on|at|von|from)\\s*$`, "iu"), "")
     .replace(/\s+/g, " ").replace(/\s+([,.;:!?])/g, "$1").replace(/^[\s,–-]+|[\s,–-]+$/g, "").trim();
-  const base = day || new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const base = day || new Date(baseDay.getFullYear(), baseDay.getMonth(), baseDay.getDate());
   // Dauer ohne Uhrzeit („Meeting morgen für 2h“): nicht ganztägig, die
   // Uhrzeit kommt aus der Vorbelegung des Schnellfensters
   const result = { title: title || text.trim(), allDay: allDay || (startMin == null && !!day && duration == null) };
@@ -3501,6 +3516,15 @@ function splitSeries(parent, rid) {
   return { head, tail };
 }
 
+// Serie parent so, wie sie jetzt im Kalender steht, und ihr Teil vor rid. Zwischen Rückfrage, Dialog und Speichern
+// kann sie sich geändert haben (eine gemeldete Erinnerung wird als erledigt in die Serie geschrieben); mit dem alten
+// Stand lehnt der Kalender das Kürzen ab, und die alte Serie liefe neben der neuen weiter
+async function currentHead(parent, rid, split) {
+  const now = await parent.calendar.getItem(parent.id);
+  const head = now && splitSeries(now, rid)?.head;
+  return head ? { head, old: now } : { head: split.head, old: parent };
+}
+
 // Thunderbirds Rückfrage mit eingeblendetem „… und alle zukünftigen“; Antwort
 // 0 Abbrechen, 1 nur dieses, 2 dieses und alle zukünftigen, 3 alle
 function askOccurrenceFollowing(win, item, action) {
@@ -3799,12 +3823,13 @@ function hookFollowingOccurrences(win, restorers) {
       }
       return adding.then(
         // (wechselt der Kalender, zieht der alte Teil mit um: sonst bliebe er im alten Kalender zurück, der Termin wäre doppelt)
-        () => {
+        async () => {
+          const { head, old } = await currentHead(parent, occ.recurrenceId, split);
           const target = calendar?.id && calendar.id != parent.calendar.id ? calendar : parent.calendar;
           if (target != parent.calendar) {
-            split.head.calendar = target;
+            head.calendar = target;
           }
-          return batch.commit(new CalModifyTransaction(split.head, target, parent, null));
+          return batch.commit(new CalModifyTransaction(head, target, old, null));
         },
         e => {
           added = false;
@@ -3836,7 +3861,9 @@ function hookFollowingOccurrences(win, restorers) {
       return origDelete.call(this, [occ], true, true, ...rest);
     }
     if (split) {
-      win.doTransaction("modify", split.head, parent.calendar, parent, null);
+      currentHead(parent, occ.recurrenceId, split)
+        .then(({ head, old }) => win.doTransaction("modify", head, parent.calendar, old, null))
+        .catch(e => log("series delete following error", String(e).slice(0, 160)));
     }
     return undefined;
   };

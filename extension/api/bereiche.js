@@ -244,14 +244,18 @@ const Weather = {
     return ["US", "BS", "BZ", "KY", "PR", "PW"].includes(region) ? "F" : "C";
   },
   // Temperatur aus Open-Meteo (immer Celsius) als „12 °C“ bzw. „54 °F“,
-  // unter null mit echtem Minuszeichen (U+2212) statt Bindestrich: „−1 °C“
+  // unter null mit dem kurzen Bindestrich (U+002D): „-1 °C“
   tempText(celsius, locale = regionLocale(), zone = "") {
     if (celsius == null || !Number.isFinite(Number(celsius))) {
       return "";
     }
     const f = this.tempUnit(locale, zone) == "F";
     const n = Math.round(f ? celsius * 9 / 5 + 32 : celsius);
-    return `${n < 0 ? "\u2212" + -n : n} ${f ? "°F" : "°C"}`;
+    return `${n || 0} ${f ? "°F" : "°C"}`;
+  },
+  // dieselbe Temperatur ohne Einheit für die Today-Pane: „-12°“
+  tempShort(celsius, locale = regionLocale(), zone = "") {
+    return this.tempText(celsius, locale, zone).replace(/ °[CF]$/, "°");
   },
   // WMO-Wettercode → Symbol
   kind(code, isDay) {
@@ -291,6 +295,8 @@ const Weather = {
       t.removeAttribute("data-weather");
       t.removeAttribute("data-weather-off");
       t.querySelector("#mcTodayWeather")?.removeAttribute("title");
+      t.querySelector("#mcTodayWeather")?.removeAttribute("aria-label");
+      t.querySelector(".mc-today-temp")?.replaceChildren();
     }
     this.titles.clear();
   },
@@ -304,19 +310,34 @@ const Weather = {
     for (const t of this.titles) {
       t.toggleAttribute("data-weather-off", !this.enabled());
       const icon = t.querySelector("#mcTodayWeather");
+      const temp = t.querySelector(".mc-today-temp");
+      let tip = "", short = "";
       if (on) {
         t.dataset.weather = st.kind;
         // Temperatur und Wetter wie unter „Place“ in den Einstellungen, ohne Ort
         const ws = this.status();
-        icon?.setAttribute("title", ws.tip || ws.text);
+        tip = ws.tip || ws.text;
+        short = ws.short || "";
       } else {
         t.removeAttribute("data-weather");
         // eingeschaltet, aber ohne Daten: eigener Hinweis (erbte sonst „Go to Today“)
         if (this.enabled()) {
-          icon?.setAttribute("title", this.status().text || tr("Locating…"));
-        } else {
-          icon?.removeAttribute("title");
+          tip = this.status().text || tr("Locating…");
         }
+      }
+      // Hinweis am Symbol und an der Zahl; vorgelesen wird nur der des Symbols
+      // (die Zahl ist aria-hidden), so kommt die Temperatur nur einmal
+      for (const [el, names] of [[icon, ["title", "aria-label"]], [temp, ["title"]]]) {
+        for (const name of names) {
+          if (tip) {
+            el?.setAttribute(name, tip);
+          } else {
+            el?.removeAttribute(name);
+          }
+        }
+      }
+      if (temp && temp.textContent != short) {
+        temp.textContent = short;
       }
     }
   },
@@ -334,7 +355,8 @@ const Weather = {
       const word = tr(WEATHER_WORDS[st.kind] || "Clear");
       // text mit Ort für die Zeile unter „Place“ und die Begrüßung; tip ohne Ort
       // für den Tooltip des Symbols (sonst zu breit)
-      return { tone: "ok", text: `${st.place || tr("Current Location")} · ${temp}${word}`, tip: `${temp}${word}` };
+      return { tone: "ok", text: `${st.place || tr("Current Location")} · ${temp}${word}`, tip: `${temp}${word}`,
+               short: this.tempShort(st.temp, undefined, st.tz) };
     }
     if (st.status == "denied") {
       return { tone: "warn", text: tr("Location access is off."), link: !!LOCATION_SETTINGS_URL };

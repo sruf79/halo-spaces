@@ -1275,6 +1275,61 @@ def signale_abfangen():
         signal.signal(signal.SIGHUP, signal_beenden)
 
 
+# Helfer für die Prüfungen der Konversationsbefehle (Testmails in Lokale Ordner, Suchindex, Karten)
+KONV_JS = r"""
+  const { MailServices } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
+  const { GlodaMsgIndexer } = ChromeUtils.importESModule("resource:///modules/gloda/IndexMsg.sys.mjs");
+  const { Gloda } = ChromeUtils.importESModule("resource:///modules/gloda/GlodaPublic.sys.mjs");
+  const BILDER = __BILDFOLGE__;
+  const acc = MailServices.accounts.findAccountForServer(MailServices.accounts.localFoldersServer);
+  if (!acc.identities.length) { const id = MailServices.accounts.createIdentity(); id.fullName = "Halo Test"; id.email = "halo@example.invalid"; acc.addIdentity(id); }
+  const root = MailServices.accounts.localFoldersServer.rootFolder;
+  const folder = (name, flag) => { if (!root.containsChildNamed(name)) root.createSubfolder(name, null); const f = root.getChildNamed(name); if (flag) f.setFlag(flag); return f; };
+  const mail = (from, to, subject, id, refs, minutesAgo) => unescape(encodeURIComponent([`From: ${from}`, `To: ${to}`, `Subject: ${subject}`,
+    `Date: ${new Date(Date.now() - minutesAgo * 60000).toUTCString().replace("GMT", "+0000")}`, `Message-ID: <${id}@example.invalid>`,
+    ...(refs ? [`In-Reply-To: <${refs}@example.invalid>`, `References: <${refs}@example.invalid>`] : []),
+    "MIME-Version: 1.0", "Content-Type: text/plain; charset=UTF-8", "", `Text von ${from.split(" ")[0]}.\n`.repeat(3), ""].join("\r\n")));
+  const anna = "Anna Beispiel <anna@example.invalid>", ich = "Halo Test <halo@example.invalid>";
+  const kurzId = h => h.messageId.split("@")[0];
+  const hdr = (f, id) => [...f.messages].find(h => kurzId(h) == id);
+  const ids = f => [...f.messages].map(kurzId).sort();
+  // Suchindex: bis die erste Mail eine Konversation aus n Mails kennt
+  const index = async (folders, n) => {
+    GlodaMsgIndexer.indexMessages(folders.flatMap(f => [...f.messages]).map(h => [h.folder, h.messageKey]));
+    const first = [...folders[0].messages][0];
+    let ok = false;
+    for (let i = 0; i < 300 && !ok; i++) { ok = await new Promise(r => Gloda.getMessageCollectionForHeader(first, { onItemsAdded() {}, onItemsModified() {}, onItemsRemoved() {},
+        onQueryCompleted: c => { const conv = c.items[0]?.conversation; if (!conv) return r(false);
+          conv.getMessagesCollection({ onItemsAdded() {}, onItemsModified() {}, onItemsRemoved() {}, onQueryCompleted: q => r(q.items.filter(x => x.folderMessage).length >= n) }); } }));
+      if (!ok) await wait(100); }
+    return ok;
+  };
+  let threaded;
+  const openFolder = async f => {
+    const a3 = await toMail(); a3.displayFolder(f.URI); await bis(() => a3.gFolder?.URI == f.URI && a3.gDBView?.rowCount >= 1, "Ordner " + f.name, 6000); await ruhig(600);
+    threaded = a3.gViewWrapper.showThreaded; a3.gViewWrapper.showUnthreaded = true; await ruhig(400);
+    return a3;
+  };
+  const closeFolder = async a3 => { a3.threadTree.selectedIndex = -1; await ruhig(300); a3.gViewWrapper.showThreaded = threaded; await ruhig(300); };
+  const box = a3 => a3.document.getElementById("mcConversation");
+  const karten = a3 => [...(box(a3)?.querySelectorAll(".mc-conv-card") || [])].map(c => c.dataset.messageId.split("@")[0]);
+  const karte = (a3, id) => [...(box(a3)?.querySelectorAll(".mc-conv-card") || [])].find(c => c.dataset.messageId.split("@")[0] == id);
+  // Mail in der Liste wählen, bis alle genannten Karten stehen (der Suchindex kann nach dem Start länger brauchen)
+  const choose = async (a3, id, cards) => {
+    for (let n = 0; n < 6; n++) {
+      a3.threadTree.selectedIndex = -1; await ruhig(200);
+      a3.threadTree.selectedIndex = [...Array(a3.gDBView.rowCount).keys()].find(k => a3.gDBView.getMsgHdrAt(k)?.messageId.split("@")[0] == id) ?? -1;
+      if (await until(() => cards.every(c => karte(a3, c)) && box(a3).dataset.mcReady, 8000)) break;
+    }
+    await ruhig(500);
+  };
+  const bild = async a3 => { const p = a3.document.getElementById("messagePane"), r = p.getBoundingClientRect();
+    const bm = await a3.browsingContext.currentWindowGlobal.drawSnapshot(new a3.DOMRect(r.left, r.top, r.width, r.height), 2, "white");
+    const cv = a3.document.createElementNS("http://www.w3.org/1999/xhtml", "canvas"); cv.width = bm.width; cv.height = bm.height;
+    cv.getContext("2d").drawImage(bm, 0, 0); return cv.toDataURL("image/png"); };
+"""
+
+
 def main():
     global LAST_END, CHECK_M, KONSOLE_DUNKEL, KONSOLE_VERGLEICH, VERGLEICH_AUS, AUFRAEUMEN, FRUEH, FRUEH_ART
     signale_abfangen()
@@ -3208,7 +3263,12 @@ def scrollbar_checks(m, results):
               // Thunderbird blendet die Leiste beim Laden kurz ein (unter Linux belegt: aktiv, nach 0,4 s Ausblenden weg):
               // erst danach messen, sonst zählt das Aufblitzen als stehende Leiste bzw. fehlt am Mac der Beleg, dass sie bleibt
               { const mw = () => mp().contentWindow, sbar = () => teile(mp().contentDocument.documentElement).find(n => n.localName == "scrollbar" && n.hasAttribute("vertical"));
-                await bis(() => { const s = sbar(); return s && !s.hasAttribute("active") && ["0", "1"].includes(mw().getComputedStyle(s).opacity); }, "Aufblitzen beim Laden vorbei", 5000); await ruhig(300); }
+                // Ruhestand heißt am Mac ganz sichtbar, sonst ganz unsichtbar, und zwar 1 s lang ohne Unterbrechung: „nicht aktiv“
+                // gilt schon vor dem ersten Einblenden (Deckkraft 0) und 3 bis 33 ms lang zu Beginn des Ausblendens (noch Deckkraft
+                // 1; beides am Mac gemessen), das Bild zeigte dann den Griff (vermutlich so unter Windows, Lauf 51475174068)
+                const ruhe = Services.appinfo.OS == "Darwin" ? "1" : "0"; let seit = 0;
+                await bis(() => { const s = sbar(); if (!s || s.hasAttribute("active") || mw().getComputedStyle(s).opacity != ruhe) { seit = 0; return false; }
+                  seit ||= Date.now(); return Date.now() - seit >= 1000; }, "Aufblitzen beim Laden vorbei", 8000); }
               // (ab 2 px unter der Oberkante: in der Beta liegt dort die Trennlinie unter dem Kopf, sie wäre sonst der Grund)
               { const b = mp().getBoundingClientRect(), mb = a3.messageBrowser.getBoundingClientRect();
                 const bm = await w.browsingContext.currentWindowGlobal.drawSnapshot(new w.DOMRect(off.left + mb.left + b.right - 16, off.top + mb.top + b.top + 2, 16, 200), 1, "white");
@@ -3463,7 +3523,9 @@ def reading_checks(m, results):
           const longName = "Ladung zu einem bestimmten Termin mit sehr langem Namen für die Kachel.txt";
           list.setAttachmentName(rows[2], longName); await ruhig(200);
           const lt = rows[2].querySelector(".mc-att-title"), lh = parseFloat(cs(lt).lineHeight);
-          out.long = { lines: r1(lt.getBoundingClientRect().height / lh), clipped: lt.scrollHeight > lt.clientHeight + 1, h: r1(rows[2].getBoundingClientRect().height) };
+          // (gekürzt wird der Name, die Endung bleibt dahinter stehen)
+          const ln = lt.querySelector(".attachmentcell-name");
+          out.long = { lines: r1(lt.getBoundingClientRect().height / lh), clipped: ln.scrollHeight > ln.clientHeight + 1, h: r1(rows[2].getBoundingClientRect().height) };
           list.setAttachmentName(rows[2], "Notizen.txt"); await ruhig(100);
           // „Save All“ endet am rechten Rand der rechten Kachelspalte, die Anzahl steht links
           const saveAll = doc.getElementById("attachmentSaveAllMultiple");
@@ -3524,6 +3586,62 @@ def reading_checks(m, results):
               and sg.get("menu") == 4 and sg.get("ctx") == "attachmentItemContext")
         return ok, f"{res}"
     check("Anhänge: Liste offen, alle Dateien ganz sichtbar (auch im niedrigen Fenster), Chevron klappt ruhig zu und auf, alles bündig 16 px vom Rand, Kacheln wie Apple Mail (Symbol, Name zweizeilig, Größe nur im Tooltip, runder Sichern-Knopf, Akzent beim Überfahren), „Save All“ bündig mit der rechten Kachelspalte, ein Anhang ohne Kopfzeile", attachments_layout, results)
+
+    def attachments_ending():
+        # Anhang-Kachel (Leseansicht und Verfassen): ein gekürzter Name zeigt seine Endung immer ganz, auch nach vielen
+        # (auch nicht zusammenfallenden) Leerzeichen; ein kurzer Name bleibt wie bisher
+        namen = ["Rechnung 2026 Dezember Kundennummer 48213.pdf          .html",
+                 "Bericht.pdf" + "\u00a0" * 90 + ".jpeg", "Notizen.txt"]
+        messen = r"""
+          const messen = (item, win) => {
+            const title = item.querySelector(".mc-att-title"), name = title.querySelector(".attachmentcell-name"), ext = title.querySelector(".attachmentcell-extension");
+            const t = title.getBoundingClientRect(), k = item.getBoundingClientRect(), rects = [...ext.getClientRects()], r = rects[0];
+            return { ext: ext.textContent, zeilen: rects.length,
+              ganz: !!r && r.width > 4 && [t, k].every(b => r.left >= b.left - 0.5 && r.right <= b.right + 0.5 && r.top >= b.top - 0.5 && r.bottom <= b.bottom + 0.5),
+              hoch: Math.round(t.height / parseFloat(win.getComputedStyle(title).lineHeight) * 10) / 10,
+              gekuerzt: name.clientHeight > 0 && name.scrollHeight > name.clientHeight + 1, kurz: title.hasAttribute("mc-long") };
+          };
+          const bild = async (win, el, doc) => { const R = el.getBoundingClientRect();
+            const bm = await win.browsingContext.currentWindowGlobal.drawSnapshot(new win.DOMRect(R.left, R.top, R.width, R.height), 2, "white");
+            const cv = doc.createElementNS("http://www.w3.org/1999/xhtml", "canvas"); cv.width = bm.width; cv.height = bm.height;
+            cv.getContext("2d").drawImage(bm, 0, 0); return cv.toDataURL("image/png").split(",")[1]; };
+        """
+        res = m.js(READING_JS + messen + r"""
+          const NAMEN = %s, out = {};
+          await showMail("Halo Jetzt");
+          const doc = await showMail("Halo Anhänge"), mw = doc.defaultView;
+          const view = doc.getElementById("attachmentView"), list = doc.getElementById("attachmentList");
+          await until(() => list.querySelectorAll(".attachmentItem .mc-att-save").length == 3, 4000);
+          const rows = [...list.querySelectorAll(".attachmentItem")], alt = rows.map(i => i.getAttribute("name"));
+          try {
+            rows.forEach((i, n) => list.setAttachmentName(i, NAMEN[n])); await ruhig(400);
+            out.kacheln = rows.map(i => messen(i, mw));
+            out.png = await bild(mw, view, doc);
+            // zurück zu kurzen Namen: wieder wie vorher
+            rows.forEach((i, n) => list.setAttachmentName(i, alt[n])); await ruhig(400);
+            out.wieder = rows.map(i => messen(i, mw).kurz);
+          } finally { rows.forEach((i, n) => list.setAttachmentName(i, alt[n])); }
+          return out;""" % json.dumps(namen))
+        cw = m.js(COMPOSE_CHECK_JS + messen + r"""
+          const NAMEN = %s;
+          return await withCompose({}, async (cw, cd) => {
+            const atts = [];
+            for (const [i, n] of NAMEN.entries()) { const path = PathUtils.join(PathUtils.profileDir, `halo-endung-${i}.txt`);
+              if (!await IOUtils.exists(path)) await IOUtils.writeUTF8(path, "Erfundene Testdatei\n");
+              const a = Cc["@mozilla.org/messengercompose/attachment;1"].createInstance(Ci.nsIMsgAttachment); a.url = PathUtils.toFileURI(path); a.name = n; a.size = 40345; atts.push(a); }
+            cw.AddAttachments(atts);
+            if (!await till(() => cw.gAttachmentBucket?.itemCount >= 3, 5000)) return { attached: false };
+            await ruhig(1200);
+            const items = [...cd.querySelectorAll("#attachmentBucket > .attachmentItem")];
+            return { attached: true, kacheln: items.map(i => messen(i, cw)), png: await bild(cw, cd.getElementById("attachmentBucket"), cd) }; });""" % json.dumps(namen))
+        dark = m.js("return window.matchMedia('(prefers-color-scheme: dark)').matches;")
+        save_shots({"lesen": res.pop("png", None), "verfassen": cw.pop("png", None)}, "anhang-name", dark)
+        def gut(k):
+            return (len(k) == 3 and [x["ext"] for x in k] == [".html", ".jpeg", ".txt"] and all(x["ganz"] and x["zeilen"] == 1 and x["hoch"] <= 2.2 for x in k)
+                    and k[1]["gekuerzt"] and not k[2]["kurz"])
+        ok = gut(res.get("kacheln") or []) and res.get("wieder") == [False] * 3 and gut(cw.get("kacheln") or [])
+        return ok, f"Lesen {res} Verfassen {cw}"
+    check("Anhänge: gekürzter Name zeigt die Endung immer ganz, auch nach vielen Leerzeichen (Leseansicht und Verfassen)", attachments_ending, results)
 
     def attachments_line():
         # Haarlinie über den Anhängen durchgehend von 16 px links bis 16 px rechts, bei einem und bei mehreren
@@ -3758,6 +3876,8 @@ def reading_checks(m, results):
           }
           if (a3.gFolder?.URI != lk.URI) { a3.displayFolder(lk.URI); await bis(() => a3.gFolder?.URI == lk.URI && a3.gDBView?.rowCount > 0, "Ordner LeerKonv", 6000); }
           if (!a3.paneLayout?.messagePaneVisible) { w.goDoCommand("cmd_toggleMessagePane"); await bis(() => a3.paneLayout?.messagePaneVisible, "Leseansicht an", 3000); }
+          // nach einer Prüfung mit Verfassen-Fenster ist das Hauptfenster nicht aktiv, die Tasten kämen nicht bei der Liste an
+          if (Services.focus.activeWindow != w) { w.focus(); await bis(() => Services.focus.activeWindow == w, "Hauptfenster aktiv", 4000); }
           const T = Ci.nsMsgViewSortType, O = Ci.nsMsgViewSortOrder;
           const v = () => a3.gDBView, subj = k => k < 0 ? "" : v().getMsgHdrAt(k).mime2DecodedSubject;
           const idx = s => { for (let k = 0; k < v().rowCount; k++) if (subj(k) == s) return k; return -1; };
@@ -4731,6 +4851,306 @@ def reading_checks(m, results):
           return out;""")
     check("Leseansicht: Löschen, Umschalt+Entf, Verschieben und Rechtsklick-Menü in der Konversation wirken auf die umrandete Karte bzw. die Karte unter dem Zeiger, nicht auf die Mail der Liste; nach dem Löschen der umrandeten Karte wirkt ein zweites Entf auf nichts", conversation_card_commands, results)
 
+    def conversation_drafts():
+        # Konversation: ein gespeicherter Entwurf ist als „Draft“ gekennzeichnet (nur Löschen am Zeiger) und wird nie Ziel
+        # einer Antwort, obwohl er die neueste Mail ist: ohne gewählte Karte gehen Antworten und Weiterleiten auf die
+        # empfangene Mail; ist der Entwurf gewählt, sind sie gesperrt (Symbolleiste, Karte, eigenes Fenster). Neu
+        # gespeichert ersetzt die neue Fassung seine Karte, gelöscht verschwindet sie. ComposeMessage ist eine Attrappe.
+        # HALO_BILDFOLGE=<Ordner>: Bild der Konversation für die Abnahme (nie ins Repo)
+        bildfolge = os.environ.get("HALO_BILDFOLGE")
+        m.cmd("WebDriver:SetTimeouts", {"script": 150000})
+        try:
+            res = m.js((KONV_JS + r"""
+          const eingang = folder("EwEingang"), entwuerfe = folder("EwEntwuerfe", Ci.nsMsgFolderFlags.Drafts);
+          await ruhig(800);
+          const add = (f, ...a) => f.QueryInterface(Ci.nsIMsgLocalMailFolder).addMessage(mail(...a));
+          if (!eingang.getTotalMessages(false)) {
+            add(eingang, anna, ich, "Halo Entwurf", "halo-ew-1", null, 100);
+            add(entwuerfe, ich, anna, "Re: Halo Entwurf", "halo-ew-2", "halo-ew-1", 50);
+            await bis(() => eingang.getTotalMessages(false) >= 1 && entwuerfe.getTotalMessages(false) >= 1, "Testmails", 5000);
+          }
+          await index([eingang, entwuerfe], 2);
+          const a3 = await openFolder(eingang);
+          const sent = [], compose = w.ComposeMessage;
+          w.ComposeMessage = (type, format, f, uris) => { sent.push([...uris].map(u => u.split("#").pop()).join()); };
+          const out = {};
+          try {
+            await choose(a3, "halo-ew-1", ["halo-ew-1", "halo-ew-2"]);
+            out.karten = karten(a3);
+            const d = karte(a3, "halo-ew-2"), cdoc = () => d?.querySelector(".mc-conv-browser")?.contentDocument;
+            await until(() => d.__mcFitted && cdoc().querySelector(".mc-hdr-draft"), 8000); await ruhig(400);
+            const label = cdoc()?.querySelector(".mc-hdr-draft");
+            out.klasse = d.classList.contains("mc-draft");
+            out.hinweis = label?.textContent;
+            out.sichtbar = !!label && label.getBoundingClientRect().width > 0;
+            out.andere = !karte(a3, "halo-ew-1").querySelector(".mc-conv-browser").contentDocument.querySelector(".mc-hdr-draft");
+            out.knoepfe = [...(cdoc()?.querySelectorAll("#mcHoverActions button") || [])].map(b => b.dataset.command);
+            if (BILDER) out.png = await bild(a3);
+            const cc = a3.commandController;
+            // ohne Rahmen: Antworten und Weiterleiten auf die empfangene Mail, nicht auf den neueren Entwurf
+            a3.commandController.doCommand("cmd_reply"); a3.commandController.doCommand("cmd_forward");
+            out.ohne = sent.splice(0).map(x => x == String(hdr(eingang, "halo-ew-1").messageKey) ? "empfangen" : "entwurf");
+            // Entwurf gewählt: gesperrt, auch mit dem Fokus in seiner Karte
+            d.dispatchEvent(new a3.MouseEvent("click", { bubbles: true })); await ruhig(300);
+            out.gesperrt = ["cmd_reply", "cmd_replyall", "cmd_forward", "cmd_redirect"].filter(c => !cc.isCommandEnabled(c)).length;
+            const kc = d.querySelector(".mc-conv-browser").contentWindow.commandController;
+            out.karteGesperrt = !kc.isCommandEnabled("cmd_reply");
+            cc.doCommand("cmd_reply"); cc.doCommand("cmd_forward"); kc.doCommand("cmd_reply");
+            out.nichts = sent.splice(0).length;
+            // Gegenprobe: empfangene Karte gewählt
+            karte(a3, "halo-ew-1").dispatchEvent(new a3.MouseEvent("click", { bubbles: true })); await ruhig(300);
+            cc.doCommand("cmd_reply"); out.gegenprobe = sent.splice(0).length;
+            // neu gespeichert: neue Fassung dazu, alte gelöscht – eine Karte, weiter Entwurf
+            const alt = hdr(entwuerfe, "halo-ew-2");
+            add(entwuerfe, ich, anna, "Re: Halo Entwurf", "halo-ew-2", "halo-ew-1", 5);
+            await until(() => entwuerfe.getTotalMessages(false) >= 2, 5000);
+            entwuerfe.deleteMessages([alt], null, true, false, null, false);
+            await until(() => entwuerfe.getTotalMessages(false) == 1 && karten(a3).length == 2, 5000); await ruhig(600);
+            out.neu = karten(a3);
+            out.neuEntwurf = karte(a3, "halo-ew-2")?.classList.contains("mc-draft") && karte(a3, "halo-ew-2").__mcHdr.messageKey != alt.messageKey;
+            // eigenes Fenster: gewählter Entwurf wird nicht beantwortet (die neue Fassung muss dafür im Suchindex sein)
+            await index([eingang, entwuerfe], 2);
+            await choose(a3, "halo-ew-1", ["halo-ew-1", "halo-ew-2"]);
+            a3.threadTree.getRowAtIndex(a3.threadTree.selectedIndex).dispatchEvent(new a3.MouseEvent("dblclick", { bubbles: true, button: 0, detail: 2 }));
+            const mw = await until(() => [...Services.wm.getEnumerator("mail:messageWindow")].find(x => x.document.readyState == "complete"), 8000);
+            try {
+              const wk = () => [...(mw?.document.querySelectorAll("#mcConversation .mc-conv-card") || [])];
+              await until(() => wk().length == 2 && wk().every(c => c.__mcFitted), 10000); await ruhig(500);
+              const wc = mw.document.getElementById("messageBrowser").contentWindow.commandController;
+              out.fensterKarten = wk().length;
+              out.fensterVorher = wc.isCommandEnabled("cmd_reply");
+              wk().find(c => c.classList.contains("mc-draft"))?.dispatchEvent(new mw.MouseEvent("click", { bubbles: true })); await ruhig(800);
+              out.fensterGesperrt = !wc.isCommandEnabled("cmd_reply") && !wc.isCommandEnabled("cmd_forward");
+            } finally {
+              mw?.close(); await ruhig(600);
+            }
+            // gelöscht (nach dem Senden oder verworfen): Karte weg
+            entwuerfe.deleteMessages([hdr(entwuerfe, "halo-ew-2")], null, true, false, null, false);
+            await until(() => karten(a3).length < 2, 5000); await ruhig(300);
+            out.weg = karten(a3);
+          } finally {
+            w.ComposeMessage = compose;
+            await closeFolder(a3);
+          }
+          return out;""").replace("__BILDFOLGE__", "true" if bildfolge else "false"))
+        finally:
+            m.cmd("WebDriver:SetTimeouts", {"script": 30000})
+        png = res.pop("png", None)
+        if bildfolge and png:
+            os.makedirs(bildfolge, exist_ok=True)
+            dunkel = "dunkel" if m.js("return w.matchMedia('(prefers-color-scheme: dark)').matches;") else "hell"
+            with open(os.path.join(bildfolge, f"{dunkel}-entwurf.png"), "wb") as fh:
+                fh.write(base64.b64decode(png.split(",", 1)[1]))
+        soll = {"karten": ["halo-ew-2", "halo-ew-1"], "klasse": True, "hinweis": "Draft", "sichtbar": True, "andere": True,
+                "knoepfe": ["cmd_deleteMessage"], "ohne": ["empfangen", "empfangen"], "gesperrt": 4, "karteGesperrt": True, "nichts": 0,
+                "gegenprobe": 1, "neu": ["halo-ew-2", "halo-ew-1"], "neuEntwurf": True, "fensterKarten": 2, "fensterVorher": True, "fensterGesperrt": True}
+        falsch = {k: res.get(k) for k, v in soll.items() if res.get(k) != v}
+        ok = not falsch and res.get("weg") in ([], ["halo-ew-1"])
+        return ok, f"falsch: {falsch}; {res}"
+    check("Leseansicht: Entwurf in der Konversation ist als „Draft“ gekennzeichnet und nie Ziel einer Antwort (ohne Auswahl, gewählt, eigenes Fenster); neu gespeichert oder gelöscht folgt die Karte", conversation_drafts, results)
+
+    def conversation_card_more_commands():
+        # Konversation: auch Schlagwörter, Stern, Gelesen, Spam, Speichern, Drucken, Öffnen und Regel anlegen wirken auf die
+        # umrandete Karte bzw. die Karte unter dem Zeiger, die in der Liste gewählte Mail bleibt unberührt; das
+        # Rechtsklick-Menü zeigt Häkchen und Punkte nach dem Stand der Karte. Speichern, Drucken, Öffnen und Regel sind
+        # Attrappen
+        m.cmd("WebDriver:SetTimeouts", {"script": 150000})
+        try:
+            res = m.js((KONV_JS + r"""
+          const eingang = folder("KrEingang"), gesendet = folder("KrGesendet", Ci.nsMsgFolderFlags.SentMail);
+          await ruhig(800);
+          const add = (f, ...a) => f.QueryInterface(Ci.nsIMsgLocalMailFolder).addMessage(mail(...a));
+          if (!eingang.getTotalMessages(false)) {
+            add(eingang, anna, ich, "Halo Weitere", "halo-kr-1", null, 100);
+            add(gesendet, ich, anna, "Re: Halo Weitere", "halo-kr-2", "halo-kr-1", 50);
+            await bis(() => eingang.getTotalMessages(false) >= 1 && gesendet.getTotalMessages(false) >= 1, "Testmails", 5000);
+          }
+          await index([eingang, gesendet], 2);
+          const a3 = await openFolder(eingang);
+          const { MailUtils } = ChromeUtils.importESModule("resource:///modules/MailUtils.sys.mjs");
+          const calls = [], echt = { save: w.SaveAsFile, print: w.PrintUtils.startPrintWindow, filter: w.MsgFilters, open: MailUtils.displayMessages };
+          const wer = uri => uri.split("#").pop();
+          w.SaveAsFile = uris => calls.push("speichern " + uris.map(wer));
+          w.PrintUtils.startPrintWindow = bc => calls.push("drucken " + (bc == karte(a3, "halo-kr-2")?.querySelector(".mc-conv-browser").contentWindow.getMessagePaneBrowser().browsingContext ? "karte" : "anderes"));
+          w.MsgFilters = (email, f) => calls.push(`regel ${email} ${f.name}`);
+          MailUtils.displayMessages = hdrs => calls.push("öffnen " + hdrs.map(kurzId));
+          const out = {};
+          try {
+            await choose(a3, "halo-kr-1", ["halo-kr-1", "halo-kr-2"]);
+            const cc = a3.commandController, k = hdr(gesendet, "halo-kr-2"), l = hdr(eingang, "halo-kr-1");
+            const stand = h => [h.getStringProperty("keywords"), h.isFlagged, h.isRead, h.getStringProperty("junkscore") == "100"].join("|");
+            k.folder.markMessagesRead([k], true); l.folder.markMessagesRead([l], true); await ruhig(300);
+            const listeVorher = stand(l);
+            karte(a3, "halo-kr-2").dispatchEvent(new a3.MouseEvent("click", { bubbles: true })); await ruhig(300);
+            out.frei = ["cmd_tag", "cmd_tag1", "cmd_removeTags", "cmd_markAsFlagged", "cmd_markAsUnread", "cmd_markAsJunk", "cmd_saveAsFile", "cmd_print", "cmd_openMessage", "cmd_createFilterFromMenu"].filter(c => !cc.isCommandEnabled(c));
+            cc.doCommand("cmd_tag1"); cc.doCommand("cmd_toggleTag", { target: { value: "$label2" } }); cc.doCommand("cmd_markAsFlagged"); cc.doCommand("cmd_markAsUnread"); await ruhig(400);
+            out.karte = stand(k);
+            // Rechtsklick-Menü: auf der Karte mit Schlagwort und auf der anderen
+            const ctx = a3.document.getElementById("mailContext");
+            const menue = async id => {
+              const cw = karte(a3, id).querySelector(".mc-conv-browser").contentDocument.getElementById("messagepane").contentWindow;
+              const r = cw.document.body.getBoundingClientRect();
+              if (cw.synthesizeMouseEvent) cw.synthesizeMouseEvent("contextmenu", r.left + 20, r.top + 10, { button: 2, buttons: 2, clickCount: 1 }, {});
+              else cw.windowUtils.sendMouseEvent("contextmenu", r.left + 20, r.top + 10, 2, 1, 0);
+              await until(() => ctx.state == "open", 3000); await ruhig(300);
+              const d = a3.document, sichtbar = i => { const el = d.getElementById(i); return !!el && !el.hidden; };
+              const res = { haken: [...d.querySelectorAll("#mailContext-tagpopup > menuitem[checked]")].map(i => i.getAttribute("value")).join(),
+                stern: !!d.getElementById("mailContext-markFlagged")?.hasAttribute("checked"), gelesen: sichtbar("mailContext-markRead"), ungelesen: sichtbar("mailContext-markUnread"), tags: sichtbar("mailContext-tags") };
+              ctx.hidePopup(); await until(() => ctx.state == "closed", 3000); await ruhig(300);
+              return res;
+            };
+            out.menueKarte = await menue("halo-kr-2");
+            out.menueAndere = await menue("halo-kr-1");
+            cc.doCommand("cmd_removeTags"); cc.doCommand("cmd_toggleRead"); cc.doCommand("cmd_markAsFlagged"); await ruhig(400);
+            out.zurueck = stand(k);
+            cc.doCommand("cmd_saveAsFile"); cc.doCommand("cmd_print"); cc.doCommand("cmd_openMessage"); cc.doCommand("cmd_createFilterFromMenu");
+            // Doppelklick in der Liste öffnet weiter die Zeile
+            cc.doCommand("cmd_openMessage", { target: a3.threadTree.getRowAtIndex(a3.threadTree.selectedIndex), button: 0 });
+            out.aufrufe = calls.splice(0).map(x => x.replace(" " + k.messageKey, " karte"));
+            cc.doCommand("cmd_markAsJunk"); await ruhig(500);
+            const jetzt = [root.getChildNamed("KrGesendet"), ...["Junk", "Spam"].filter(n => root.containsChildNamed(n)).map(n => root.getChildNamed(n))].flatMap(f => [...f.messages]).find(h => kurzId(h) == "halo-kr-2");
+            out.spam = jetzt?.getStringProperty("junkscore");
+            out.liste = stand(hdr(eingang, "halo-kr-1")) == listeVorher;
+          } finally {
+            w.SaveAsFile = echt.save; w.PrintUtils.startPrintWindow = echt.print; w.MsgFilters = echt.filter; MailUtils.displayMessages = echt.open;
+            // der Spamfilter hat eine Mail gelernt: vergessen, sonst gelten spätere Testmails als Spam
+            Cc["@mozilla.org/messenger/filter-plugin;1?name=bayesianfilter"].getService(Ci.nsIJunkMailPlugin).resetTrainingData();
+            await closeFolder(a3);
+          }
+          return out;""").replace("__BILDFOLGE__", "false"))
+        finally:
+            m.cmd("WebDriver:SetTimeouts", {"script": 30000})
+        soll = {"frei": [], "karte": "$label1 $label2|true|false|false",
+                "menueKarte": {"haken": "$label1,$label2", "stern": True, "gelesen": True, "ungelesen": False, "tags": True},
+                "menueAndere": {"haken": "", "stern": False, "gelesen": False, "ungelesen": True, "tags": True},
+                "zurueck": "|false|true|false",
+                "aufrufe": ["speichern karte", "drucken karte", "öffnen halo-kr-2", "regel halo@example.invalid KrGesendet", "öffnen halo-kr-1"],
+                "spam": "100", "liste": True}
+        falsch = {k: res.get(k) for k, v in soll.items() if res.get(k) != v}
+        return not falsch, f"falsch: {falsch}; {res}"
+    check("Leseansicht: Schlagwörter, Stern, Gelesen, Spam, Speichern, Drucken, Öffnen und Regel wirken in der Konversation auf die umrandete Karte bzw. die Karte unter dem Zeiger, nicht auf die Mail der Liste", conversation_card_more_commands, results)
+
+    def conversation_window_card_commands():
+        # eigenes Mailfenster: Rechtsklick auf eine nicht umrandete Karte wirkt auf diese Mail („Löschen“ nur sie,
+        # „Antworten“ auf sie), nicht auf die Mail, die das Fenster zeigt. Mail-Tab: ohne Konversationskarten
+        m.cmd("WebDriver:SetTimeouts", {"script": 150000})
+        try:
+            res = m.js((KONV_JS + r"""
+          const eingang = folder("KfEingang"), gesendet = folder("KfGesendet", Ci.nsMsgFolderFlags.SentMail);
+          await ruhig(800);
+          const add = (f, ...a) => f.QueryInterface(Ci.nsIMsgLocalMailFolder).addMessage(mail(...a));
+          if (!eingang.getTotalMessages(false)) {
+            add(eingang, anna, ich, "Halo Kf", "halo-kf-1", null, 100);
+            add(gesendet, ich, anna, "Re: Halo Kf", "halo-kf-2", "halo-kf-1", 60);
+            add(gesendet, ich, anna, "Re: Halo Kf", "halo-kf-3", "halo-kf-1", 30);
+            await bis(() => eingang.getTotalMessages(false) >= 1 && gesendet.getTotalMessages(false) >= 2, "Testmails", 5000);
+          }
+          await index([eingang, gesendet], 3);
+          const a3 = await openFolder(eingang);
+          const alle = ["halo-kf-1", "halo-kf-2", "halo-kf-3"];
+          const sent = [], compose = w.ComposeMessage;
+          w.ComposeMessage = (type, format, f, uris) => sent.push(f.name + " " + [...uris].map(u => u.split("#").pop()));
+          const out = {};
+          const wins = () => [...Services.wm.getEnumerator("mail:messageWindow")];
+          try {
+            for (const x of wins()) x.close();
+            await choose(a3, "halo-kf-1", alle);
+            a3.threadTree.getRowAtIndex(a3.threadTree.selectedIndex).dispatchEvent(new a3.MouseEvent("dblclick", { bubbles: true, button: 0, detail: 2 }));
+            const mw = await until(() => wins().find(x => x.document.readyState == "complete"), 8000);
+            const wk = () => [...(mw?.document.querySelectorAll("#mcConversation .mc-conv-card") || [])];
+            const kurz = () => wk().map(c => c.dataset.messageId.split("@")[0]);
+            await until(() => wk().length == 3 && wk().every(c => c.__mcFitted), 10000); await ruhig(600);
+            out.karten = kurz();
+            const mb = mw.document.getElementById("messageBrowser"), md = () => mb.contentDocument, ctx = md().getElementById("mailContext");
+            const rechts = async id => {
+              const cw = wk().find(c => c.dataset.messageId.startsWith(id)).querySelector(".mc-conv-browser").contentDocument.getElementById("messagepane").contentWindow;
+              const r = cw.document.body.getBoundingClientRect();
+              if (cw.synthesizeMouseEvent) cw.synthesizeMouseEvent("contextmenu", r.left + 20, r.top + 10, { button: 2, buttons: 2, clickCount: 1 }, {});
+              else cw.windowUtils.sendMouseEvent("contextmenu", r.left + 20, r.top + 10, 2, 1, 0);
+              await until(() => ctx.state == "open", 3000); await ruhig(300);
+              return ctx.state;
+            };
+            out.menue = await rechts("halo-kf-3");
+            const antworten = ["mailContext-replySender", "navContext-reply"].map(i => md().getElementById(i)).find(el => el && !el.hidden && el.getBoundingClientRect().height);
+            out.punkte = [...md().querySelectorAll("#mailContext menuitem")].filter(el => el.getBoundingClientRect().height).map(el => el.id);
+            const k3 = hdr(gesendet, "halo-kf-3").messageKey;
+            if (ctx.state == "open" && antworten) ctx.activateItem(antworten);
+            await until(() => sent.length, 3000);
+            out.antwort = sent.splice(0).join() == "KfGesendet " + k3;
+            ctx.hidePopup?.(); await until(() => ctx.state == "closed", 3000); await ruhig(300);
+            out.menue2 = await rechts("halo-kf-2");
+            out.umrandet = mw.document.querySelectorAll(".mc-conv-card.mc-selected").length;
+            const del = md().getElementById("navContext-delete");
+            if (ctx.state == "open") ctx.activateItem(del);
+            await until(() => !ids(gesendet).includes("halo-kf-2") || !ids(eingang).length, 4000); await ruhig(600);
+            out.eingang = ids(eingang); out.gesendet = ids(gesendet);
+            out.danach = kurz();
+          } finally {
+            for (const x of wins()) x.close();
+            w.ComposeMessage = compose;
+            await ruhig(600);
+          }
+          const tabs = w.document.getElementById("tabmail");
+          const h = hdr(eingang, "halo-kf-1");
+          if (h) {
+            const tab = tabs.openTab("mailMessageTab", { messageURI: h.folder.getUriForMsg(h), background: false });
+            await until(() => tab.chromeBrowser?.contentWindow?.gMessage, 6000); await ruhig(1200);
+            out.tabKarten = tab.chromeBrowser.contentDocument.querySelectorAll(".mc-conv-card").length + w.document.querySelectorAll("#messageBrowser .mc-conv-card").length;
+            tabs.closeTab(tab); await ruhig(600);
+          }
+          await closeFolder(await toMail());
+          return out;""").replace("__BILDFOLGE__", "false"))
+        finally:
+            m.cmd("WebDriver:SetTimeouts", {"script": 30000})
+        soll = {"karten": ["halo-kf-3", "halo-kf-2", "halo-kf-1"], "menue": "open", "antwort": True, "menue2": "open", "umrandet": 0,
+                "eingang": ["halo-kf-1"], "gesendet": ["halo-kf-3"], "danach": ["halo-kf-3", "halo-kf-1"], "tabKarten": 0}
+        falsch = {k: res.get(k) for k, v in soll.items() if res.get(k) != v}
+        return not falsch, f"falsch: {falsch}; {res}"
+    check("Nachrichtenfenster: Konversation – Rechtsklick auf eine nicht umrandete Karte wirkt auf diese Mail (Antworten, Löschen), nicht auf die gezeigte", conversation_window_card_commands, results)
+
+    def conversation_hover_delete_then_key():
+        # Konversation: nach dem Löschen der umrandeten Karte über ihren Knopf am Zeiger tut Entf nichts – vorher traf
+        # es wieder die in der Liste gewählte Mail
+        m.cmd("WebDriver:SetTimeouts", {"script": 150000})
+        try:
+            res = m.js((KONV_JS + r"""
+          const eingang = folder("KhEingang"), gesendet = folder("KhGesendet", Ci.nsMsgFolderFlags.SentMail);
+          await ruhig(800);
+          const add = (f, ...a) => f.QueryInterface(Ci.nsIMsgLocalMailFolder).addMessage(mail(...a));
+          if (!eingang.getTotalMessages(false)) {
+            add(eingang, anna, ich, "Halo Kh", "halo-kh-1", null, 100);
+            add(gesendet, ich, anna, "Re: Halo Kh", "halo-kh-2", "halo-kh-1", 60);
+            add(gesendet, ich, anna, "Re: Halo Kh", "halo-kh-3", "halo-kh-1", 30);
+            await bis(() => eingang.getTotalMessages(false) >= 1 && gesendet.getTotalMessages(false) >= 2, "Testmails", 5000);
+          }
+          await index([eingang, gesendet], 3);
+          const a3 = await openFolder(eingang);
+          const alle = ["halo-kh-1", "halo-kh-2", "halo-kh-3"];
+          const out = {};
+          try {
+            await choose(a3, "halo-kh-1", alle);
+            const cc = a3.commandController;
+            karte(a3, "halo-kh-2").dispatchEvent(new a3.MouseEvent("click", { bubbles: true })); await ruhig(300);
+            const cdoc = () => karte(a3, "halo-kh-2")?.querySelector(".mc-conv-browser")?.contentDocument;
+            const knopf = await until(() => cdoc()?.querySelector("#mcHoverActions .mc-hover-delete"), 8000);
+            out.knopf = !!knopf;
+            knopf?.click();
+            await until(() => !ids(gesendet).includes("halo-kh-2"), 4000); await ruhig(600);
+            out.karten = karten(a3);
+            out.grau = !cc.isCommandEnabled("cmd_deleteMessage");
+            cc.doCommand("cmd_deleteMessage"); a3.goDoCommand("cmd_delete"); await ruhig(1000);
+            out.eingang = ids(eingang); out.gesendet = ids(gesendet);
+          } finally {
+            await closeFolder(a3);
+          }
+          return out;""").replace("__BILDFOLGE__", "false"))
+        finally:
+            m.cmd("WebDriver:SetTimeouts", {"script": 30000})
+        soll = {"knopf": True, "karten": ["halo-kh-3", "halo-kh-1"], "grau": True, "eingang": ["halo-kh-1"], "gesendet": ["halo-kh-3"]}
+        falsch = {k: res.get(k) for k, v in soll.items() if res.get(k) != v}
+        return not falsch, f"falsch: {falsch}; {res}"
+    check("Leseansicht: nach dem Löschen der umrandeten Karte über ihren Knopf trifft Entf nicht die Mail der Liste", conversation_hover_delete_then_key, results)
+
     def single_mail_no_frame():
         # Board Qywmk, Ergänzung Designer 13.12.2026 (Maintainer: „bei einzelnen emails ist es gar nicht möglich, da
         # erscheint nach einem klick auf den mail-content kein blauer rahmen“): eine einzelne Mail bekommt nie einen
@@ -5033,6 +5453,157 @@ def reading_checks(m, results):
         ok = res.get("before") is True and res.get("selected") == 0 and res.get("after") is False
         return ok, f"{res}"
     check("Leseansicht: Konversation verschwindet beim Ordnerwechsel ohne neue Auswahl", conversation_folder_switch, results)
+
+    def conversation_long():
+        # Konversation mit mehr als 30 Mails: gezeigt werden die neuesten 30 und immer die in der Liste gewählte Mail
+        # (vorher fehlte sie ohne Hinweis); an der Lücke steht ein Knopf, der die nächsten 30 holt. Faden aus 70 Mails
+        # (die älteste gewählt), in beiden Reihenfolgen; Löschen der umrandeten Karte und einer noch nicht gezeigten Mail,
+        # neue Antwort. Gegenprobe: genau 30 Mails – kein Knopf; 31 mit der ältesten gewählt – 31 Karten, kein Knopf
+        res = m.js(r"""
+          const { MailServices } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
+          const root = MailServices.accounts.localFoldersServer.rootFolder;
+          const folder = async name => { if (!root.containsChildNamed(name)) { root.createSubfolder(name, null); await bis(() => root.containsChildNamed(name), "Ordner " + name, 4000); } return root.getChildNamed(name); };
+          const mail = (p, k, minutesAgo) => unescape(encodeURIComponent(["From: Anna Beispiel <anna@example.invalid>", "To: Halo Test <halo@example.invalid>",
+            `Subject: ${k > 1 ? "Re: " : ""}Halo ${p}`, `Date: ${new Date(Date.now() - minutesAgo * 60000).toUTCString().replace("GMT", "+0000")}`,
+            `Message-ID: <halo-${p}-${k}@example.invalid>`, ...(k > 1 ? [`In-Reply-To: <halo-${p}-1@example.invalid>`, `References: <halo-${p}-1@example.invalid>`] : []),
+            "MIME-Version: 1.0", "Content-Type: text/plain; charset=UTF-8", "", `Mail ${k} der Konversation.\n`.repeat(6), ""].join("\r\n")));
+          const a3 = await toMail(), T = Ci.nsMsgViewSortType;
+          const fill = async (name, p, n) => { const f = await folder(name);
+            if (!f.getTotalMessages(false)) { const lf = f.QueryInterface(Ci.nsIMsgLocalMailFolder);
+              for (let k = 1; k <= n; k++) lf.addMessage(mail(p, k, (n - k + 1) * 60));
+              await bis(() => f.getTotalMessages(false) >= n, "Testmails " + name, 8000); }
+            return f; };
+          const open = async f => { a3.displayFolder(f.URI); await bis(() => a3.gFolder?.URI == f.URI && a3.gDBView?.rowCount > 0, "Ordner " + f.name, 6000); a3.gViewWrapper.showUnthreaded = true; await ruhig(400); };
+          const box = () => a3.document.querySelector("#mcConversation:not(.mc-stack)");
+          const cards = () => [...(box()?.querySelectorAll(".mc-conv-card") || [])];
+          const nr = c => Number(c.dataset.messageId.split("@")[0].split("-").at(-1));
+          const more = () => box()?.querySelector("button.mc-conv-more-button");
+          // Reihenfolge der Kinder: Nummern der Mails, „+“ für den Knopf
+          const folge = () => [...(box()?.querySelectorAll(".mc-conv-card, .mc-conv-more") || [])].map(e => e.classList.contains("mc-conv-more") ? "+" : nr(e));
+          const kurz = l => { const r = []; for (const x of l) { const p = r.at(-1); if (p && x != "+" && p[1] != "+" && Math.abs(x - p[1]) == 1 && (p[0] == p[1] || Math.sign(x - p[1]) == Math.sign(p[1] - p[0]))) p[1] = x; else r.push([x, x]); }
+            return r.map(([a, b]) => a == b ? String(a) : `${a}..${b}`).join(" "); };
+          const zahl = () => box()?.querySelector(".mc-conv-count")?.textContent.match(/\d+/)?.[0];
+          const stand = () => ({ folge: kurz(folge()), knopf: more()?.textContent.trim() ?? null, zahl: zahl() });
+          const choose = async id => { a3.threadTree.selectedIndex = -1; await ruhig(200);
+            a3.threadTree.selectedIndex = [...Array(a3.gDBView.rowCount).keys()].find(k => a3.gDBView.getMsgHdrAt(k)?.messageId == `halo-${id}@example.invalid`);
+            await bis(() => box() && !box().classList.contains("mc-conv-loading"), "Konversation " + id, 8000); await ruhig(300); };
+          const out = {}, NEU = "extensions.mailcards.conversationNewestFirst";
+          const lang = await fill("KlLang", "kl", 70), dreissig = await fill("KlDreissig", "kd", 30), ein = await fill("KlEinunddreissig", "ke", 31);
+          try {
+            await open(dreissig); await choose("kd-1"); out.dreissig = stand();
+            await open(ein); await choose("ke-1"); out.einunddreissigAlt = stand();
+            await choose("ke-31"); out.einunddreissigNeu = stand();
+            await open(lang); await choose("kl-1"); out.auf = stand();
+            out.oben = box().scrollTop; out.rahmen = box().querySelectorAll(".mc-selected").length;
+            out.geladen = box().querySelectorAll("browser").length;
+            if (!more()) return out;
+            // Knopf in die Mitte holen, Klick: die Karte davor bleibt stehen, die neuen folgen darunter
+            const mitte = async el => { for (let i = 0; i < 12; i++) { const b = box().getBoundingClientRect(), r = el().getBoundingClientRect(), d = r.top - (b.top + b.height / 2);
+              if (Math.abs(d) < 60) break; box().scrollTop += d; await ruhig(250); } await stabil(() => Math.round(el().getBoundingClientRect().top)); };
+            await mitte(more);
+            const davor = cards().find(c => nr(c) == 41), y0 = davor.getBoundingClientRect().bottom;
+            more().click(); out.versatz = Math.round(davor.getBoundingClientRect().bottom - y0);
+            out.nachKlick = stand();
+            const neue = cards().find(c => nr(c) == 40);
+            out.neueGeladen = !!(await until(() => neue.__mcFitted, 6000)) && neue.querySelector("browser").contentWindow.gMessage?.messageId == "halo-kl-40@example.invalid";
+            // noch nicht gezeigte Mail wird gelöscht: verschwindet aus dem Rest
+            lang.deleteMessages([[...lang.messages].find(h => h.messageId == "halo-kl-5@example.invalid")], null, false, false, null, false);
+            await until(() => zahl() == "69", 4000); out.restGeloescht = stand();
+            // umrandete Karte löschen: nur sie, die Zahl zählt den Rest weiter mit
+            // (nicht die in der Liste gewählte: deren Löschen wählt die nächste Zeile und baut neu auf)
+            const alt = cards().find(c => nr(c) == 40); alt.dispatchEvent(new a3.MouseEvent("click", { bubbles: true }));
+            out.umrandet = alt.classList.contains("mc-selected");
+            a3.commandController.doCommand("cmd_deleteMessage");
+            await until(() => !cards().some(c => nr(c) == 40), 4000); out.karteGeloescht = stand();
+            await until(() => ![...lang.messages].some(h => h.messageId == "halo-kl-40@example.invalid"), 4000);
+            out.imOrdner = [...lang.messages].map(h => h.messageId.match(/-(\d+)@/)[1]).map(Number).filter(k => k <= 6 || (k > 38 && k < 43)).sort((a, b) => a - b).join();
+            // neue Antwort: oben, Rest und Knopf bleiben
+            if (![...lang.messages].some(h => h.messageId == "halo-kl-71@example.invalid")) lang.QueryInterface(Ci.nsIMsgLocalMailFolder).addMessage(mail("kl", 71, 1));
+            await until(() => cards().some(c => nr(c) == 71), 4000); out.neueAntwort = stand();
+            more()?.click(); out.alle = stand();
+            // älteste oben: gewählte Mail zuerst, dann der Knopf, dann die neuesten 30; der Klick lässt die Karte darunter stehen
+            Services.prefs.setBoolPref(NEU, false);
+            await choose("kl-2"); out.altOben = stand();
+            await mitte(more);
+            const danach = cards().find(c => nr(c) == 42), y1 = danach.getBoundingClientRect().top;
+            more().click(); await until(() => cards().find(c => nr(c) == 41)?.__mcFitted, 6000); await ruhig(600);
+            out.altObenVersatz = Math.round(danach.getBoundingClientRect().top - y1);
+            out.altObenKlick = stand();
+          } finally {
+            Services.prefs.clearUserPref(NEU);
+            a3.threadTree.selectedIndex = -1; await ruhig(200);
+          }
+          return out;""")
+        r = res or {}
+        k30, k8 = "Show 30 Earlier Messages", "Show 8 Earlier Messages"
+        soll = {
+            "dreissig": {"folge": "30..1", "knopf": None, "zahl": "30"},
+            "einunddreissigAlt": {"folge": "31..1", "knopf": None, "zahl": "31"},
+            "einunddreissigNeu": {"folge": "31..2 +", "knopf": "Show 1 Earlier Message", "zahl": "31"},
+            "auf": {"folge": "70..41 + 1", "knopf": k30, "zahl": "70"},
+            "nachKlick": {"folge": "70..11 + 1", "knopf": "Show 9 Earlier Messages", "zahl": "70"},
+            "restGeloescht": {"folge": "70..11 + 1", "knopf": k8, "zahl": "69"},
+            "karteGeloescht": {"folge": "70..41 39..11 + 1", "knopf": k8, "zahl": "68"},
+            "neueAntwort": {"folge": "71..41 39..11 + 1", "knopf": k8, "zahl": "69"},
+            "alle": {"folge": "71..41 39..6 4..1", "knopf": None, "zahl": "69"},
+            "altOben": {"folge": "2 + 42..71", "knopf": k30, "zahl": "69"},
+            "altObenKlick": {"folge": "2 + 11..39 41..71", "knopf": k8, "zahl": "69"},
+        }
+        falsch = {k: r.get(k) for k, v in soll.items() if r.get(k) != v}
+        ok = (not falsch and r.get("oben") == 0 and r.get("rahmen") == 0 and r.get("geladen", 99) < 25
+              and abs(r.get("versatz", 99)) <= 2 and r.get("neueGeladen") is True and r.get("umrandet") is True
+              and r.get("imOrdner") == "1,2,3,4,6,39,41,42" and abs(r.get("altObenVersatz", 99)) <= 2)
+        return ok, f"falsch: {falsch}; {res}"
+    def conversation_loads_in_turn():
+        # Jede Karte ist eine ganze Mailansicht. Leere Karten sind niedrig: früher luden alle in der Umgebung auf einmal (14
+        # von 15), keine war zur Höchstzeit fertig, und die Konversation erschien spät und leer. Soll: bis sie erscheint,
+        # laden höchstens zwei zugleich, und nur solche, die im Blickfeld beginnen; danach laden die in der Nähe, ohne
+        # Zutun, auch beim Blättern bis zur letzten Mail. Gezählt wird, nicht gestoppt (unabhängig vom Rechner)
+        res = m.js(r"""
+          const { MailServices } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
+          try { MailServices.accounts.localFoldersServer; } catch { MailServices.accounts.createLocalMailAccount(); await ruhig(500); }
+          const root = MailServices.accounts.localFoldersServer.rootFolder, N = 15;
+          if (!root.containsChildNamed("KonvReihe")) { root.createSubfolder("KonvReihe", null); await bis(() => root.containsChildNamed("KonvReihe"), "Ordner KonvReihe", 4000); }
+          const f = root.getChildNamed("KonvReihe");
+          if (!f.getTotalMessages(false)) { const lf = f.QueryInterface(Ci.nsIMsgLocalMailFolder);
+            for (let k = 1; k <= N; k++) lf.addMessage(["From: Anna Beispiel <anna@example.invalid>", "To: Halo Test <halo@example.invalid>", `Subject: ${k > 1 ? "Re: " : ""}Halo Reihe`,
+              `Date: ${new Date(Date.now() - (N - k + 1) * 3600000).toUTCString().replace("GMT", "+0000")}`, `Message-ID: <halo-reihe-${k}@example.invalid>`,
+              ...(k > 1 ? ["In-Reply-To: <halo-reihe-1@example.invalid>", "References: <halo-reihe-1@example.invalid>"] : []),
+              "MIME-Version: 1.0", "Content-Type: text/plain; charset=UTF-8", "", `Mail ${k} der Reihe.\n`.repeat(20), ""].join("\r\n"));
+            await bis(() => f.getTotalMessages(false) >= N, "Testmails KonvReihe", 8000); }
+          await groesse(1500, 900);
+          const a3 = await toMail(); a3.displayFolder(f.URI); await bis(() => a3.gFolder?.URI == f.URI && a3.gDBView?.rowCount > 0, "Ordner KonvReihe", 6000);
+          a3.gViewWrapper.showUnthreaded = true; await ruhig(600); a3.threadTree.selectedIndex = -1; await ruhig(400);
+          const pane = a3.document.getElementById("messagePane"), box = () => a3.document.querySelector("#mcConversation:not(.mc-stack)");
+          const karten = () => [...(box()?.querySelectorAll(".mc-conv-card") || [])], geladen = () => karten().filter(c => c.querySelector("browser"));
+          const out = { zugleich: 0, ausserhalb: 0, vorher: 0 };
+          // bei jeder neuen Mailansicht, solange die Konversation unsichtbar ist: wie viele laden, beginnt die neue im Blickfeld
+          const mo = new a3.MutationObserver(rs => { if (!box()?.classList.contains("mc-conv-loading")) return;
+            const neu = rs.flatMap(r => [...r.addedNodes]).filter(n => n.classList?.contains("mc-conv-browser") && box().contains(n));
+            if (!neu.length) return;
+            const unten = box().getBoundingClientRect().bottom; out.vorher = geladen().length;
+            out.zugleich = Math.max(out.zugleich, geladen().filter(c => !c.__mcFitted).length);
+            out.ausserhalb += neu.filter(n => n.parentNode.getBoundingClientRect().top >= unten).length; });
+          mo.observe(pane, { childList: true, subtree: true });
+          try {
+            a3.threadTree.selectedIndex = [...Array(a3.gDBView.rowCount).keys()].find(k => a3.gDBView.getMsgHdrAt(k)?.messageId == `halo-reihe-${N}@example.invalid`);
+            await bis(() => box() && !box().classList.contains("mc-conv-loading"), "Konversation zu sehen", 8000);
+          } finally { mo.disconnect(); }
+          out.karten = karten().length;
+          // danach: alles, was im Blickfeld oder knapp darunter liegt, lädt ohne Zutun
+          const nah = () => { const b = box().getBoundingClientRect(); return karten().filter(c => { const r = c.getBoundingClientRect(); return r.top < b.bottom + 400 && r.bottom > b.top; }); };
+          out.nah = !!(await until(() => nah().every(c => c.__mcFitted), 8000));
+          out.geladen = geladen().length;
+          // bis ans Ende blättern
+          for (let i = 0; i < 60; i++) { const b = box(); if (b.scrollTop + b.clientHeight >= b.scrollHeight - 2 && nah().every(c => c.__mcFitted)) break; b.scrollTop += b.clientHeight; await until(() => nah().every(c => c.__mcFitted), 4000); }
+          const letzte = karten().at(-1); out.letzte = !!letzte?.__mcFitted && letzte.querySelector("browser").contentWindow.gMessage?.messageId == "halo-reihe-1@example.invalid";
+          a3.threadTree.selectedIndex = -1; await ruhig(300);
+          return out;""")
+        ok = (res["karten"] == 15 and 1 <= res["zugleich"] <= 2 and res["ausserhalb"] == 0 and res["nah"] and res["letzte"])
+        return ok, f"{res}"
+    check("Leseansicht: Konversation lädt ihre Karten der Reihe nach (bis sie erscheint höchstens zwei zugleich, nur im Blickfeld), danach die in der Nähe und beim Blättern bis zur letzten", conversation_loads_in_turn, results)
+
+    check("Leseansicht: Konversation mit mehr als 30 Mails zeigt die neuesten 30 und immer die gewählte, ein Knopf an der Lücke holt die nächsten älteren (Ansicht bleibt stehen, Zahl zählt alle, gelöschte und neue Mails stimmen), beide Reihenfolgen; bis 30 Mails kein Knopf", conversation_long, results)
 
     def conversation_web_page():
         # Webseite in der Leseansicht (Thunderbird: messagePane.displayWebPage, etwa die Startseite oder ein Link aus
@@ -13450,7 +14021,7 @@ def calendar_checks(m, results):
             Cu.evalInSandbox(`regionLocale = () => "en-US"; Weather.show();`, g);
             out.city.tipUS = icon?.getAttribute("title");
             Cu.evalInSandbox(`regionLocale = () => "de-AT"; Weather.show();`, g);
-            // unter null: echtes Minus (U+2212) im Tooltip und unter „Place“, Tooltip weiter ohne Ort
+            // unter null: Bindestrich (U+002D) im Tooltip und unter „Place“, Tooltip weiter ohne Ort
             Cu.evalInSandbox("globalThis.__mcTemp = -1.2;", g);
             await Cu.waiveXrays(Cu.evalInSandbox("Weather.refresh(true)", g)); await ruhig(200);
             out.minus = { iconTip: icon?.getAttribute("title"), status: (await api.getSettings()).weatherStatus };
@@ -13490,7 +14061,7 @@ def calendar_checks(m, results):
         ok = (res["start"] == {"attr": None, "setting": False, "icon": False} and c.get("icon") is True and l.get("icon") is True and o.get("icon") is False
               and c.get("attr") == "rain" and c.get("tip") == "Go to Today" and c.get("iconTip") == "12 °C, Rain" and c.get("status") == "Wien, Österreich · 12 °C, Rain"
               and c.get("tipUS") == "54 °F, Rain"
-              and res.get("minus") == {"iconTip": "\u22121 °C, Rain", "status": "Wien, Österreich · \u22121 °C, Rain"}
+              and res.get("minus") == {"iconTip": "-1 °C, Rain", "status": "Wien, Österreich · -1 °C, Rain"}
               and "weather/rain.svg" in c.get("mask", "") and any("latitude=48.21&longitude=16.37" in u for u in urls)
               and l.get("attr") is None and l.get("status") == "Location access is off." and l.get("tone") == "warn"
               and l.get("link") is (sys.platform in ("darwin", "win32")) and l.get("iconTip") == l.get("status")
@@ -13499,7 +14070,102 @@ def calendar_checks(m, results):
               and res.get("notfound") == {"first": "City not found", "again": "City not found", "attr": None, "forecast": False}
               and o.get("attr") is None and o.get("tip") == "Go to Today" and o.get("iconTip") is None)
         return ok, f"{res}"
-    check("Today-Pane: Wetter (Option) – Stadt → Symbol, Temperatur (Region USA in Fahrenheit, unter null mit echtem Minus) und Zustand im Tooltip des Symbols ohne Ort (Ort nur unter „Place“; Titel: „Go to Today“), unbekannter Ort bleibt „City not found“ auch beim nächsten Abruf, Standort verweigert → Hinweis mit Link (auch im Tooltip), gewählte Orte im Menü, Standortdienst antwortet, aus → kein Symbol neben dem Titel", today_weather, results)
+    check("Today-Pane: Wetter (Option) – Stadt → Symbol, Temperatur (Region USA in Fahrenheit, unter null mit Bindestrich) und Zustand im Tooltip des Symbols ohne Ort (Ort nur unter „Place“; Titel: „Go to Today“), unbekannter Ort bleibt „City not found“ auch beim nächsten Abruf, Standort verweigert → Hinweis mit Link (auch im Tooltip), gewählte Orte im Menü, Standortdienst antwortet, aus → kein Symbol neben dem Titel", today_weather, results)
+
+    def today_temperature():
+        # Temperatur neben dem Wettersymbol („Today ☁ 7°“): mit Daten, ohne Daten, ausgeschaltet, ohne Temperatur,
+        # große Schrift, langes Wort; die Zeile bleibt gleich hoch. Open-Meteo nachgestellt (kein Netz).
+        # Mit HALO_SHOTS Bilder der Zeile
+        res = m.js(CAL_CHECK_JS + r"""
+          const SHOT = %s;
+          const { ExtensionParent } = ChromeUtils.importESModule("resource://gre/modules/ExtensionParent.sys.mjs");
+          const { UIFontSize } = ChromeUtils.importESModule("resource:///modules/UIFontSize.sys.mjs");
+          const g = ExtensionParent.GlobalManager.getExtension("%s").experimentAPIManager.global;
+          const api = Cu.evalInSandbox("mailCards.prototype.getAPI({})", g).mailCards;
+          await toMail(); if (!w.TodayPane?.isVisible) d.getElementById("calendar_toggle_todaypane_command").doCommand();
+          await ruhig(800);
+          const title = d.getElementById("mcTodayTitle");
+          const out = { cases: {}, shots: {} };
+          Cu.evalInSandbox(`globalThis.__mcRealFetch = fetchWithTimeout;
+            fetchWithTimeout = async (win, url) => {
+              if (globalThis.__mcDown) throw new Error("kein Netz (Attrappe)");
+              const current = { weather_code: 3, is_day: 1 };
+              if (globalThis.__mcTemp !== null) current.temperature_2m = globalThis.__mcTemp;
+              const body = url.includes("geocoding") ? { results: [{ name: "Wien", country: "Österreich", latitude: 48.20849, longitude: 16.37208 }] } : { current };
+              return { ok: true, status: 200, text: async () => JSON.stringify(body) }; };
+            globalThis.__mcRealRegion = regionLocale; regionLocale = () => "de-AT"; globalThis.__mcTemp = 7;`, g);
+          const refresh = async () => { await Cu.waiveXrays(Cu.evalInSandbox("Weather.refresh(true)", g)); await ruhig(300); };
+          const R = e => e.getBoundingClientRect(), shown = e => !!e && w.getComputedStyle(e).display != "none" && R(e).width > 0;
+          const measure = async name => {
+            await ruhig(200);
+            const tt = title.querySelector(".mc-tt-text"), icon = d.getElementById("mcTodayWeather"), temp = title.querySelector(".mc-today-temp");
+            const r = R(title), a = R(tt), o = { h: r.height, top: r.top, agenda: R(d.getElementById("agenda")).top, icon: shown(icon), temp: shown(temp) ? temp.textContent : null };
+            o.iconLabel = icon.getAttribute("aria-label"); o.iconRole = icon.getAttribute("role"); o.iconTip = icon.getAttribute("title");
+            o.cut = tt.scrollWidth > tt.clientWidth;
+            if (shown(temp)) {
+              const i = R(icon), t = R(temp), cs = w.getComputedStyle(temp), ref = w.getComputedStyle(title);
+              const probe = d.createElementNS("http://www.w3.org/1999/xhtml", "span"); probe.style.color = "var(--mt-text-secondary)"; title.parentNode.append(probe);
+              o.look = { gapIcon: i.left - a.right, gapTemp: t.left - i.right, center: (a.left + t.right) / 2 - (r.left + r.width / 2),
+                         inside: t.right <= r.right + 0.5 && temp.scrollWidth <= temp.clientWidth && Math.abs(i.width - 20) < 0.5,
+                         size: cs.fontSize == ref.fontSize, weight: cs.fontWeight, color: cs.color == w.getComputedStyle(probe).color,
+                         hidden: temp.getAttribute("aria-hidden"), tip: temp.getAttribute("title"),
+                         hit: d.elementFromPoint(t.left + t.width / 2, t.top + t.height / 2) == temp };
+              probe.remove();
+            }
+            out.cases[name] = o;
+            if (SHOT) {
+              const p = R(d.getElementById("today-pane-panel")), cv = d.createElementNS("http://www.w3.org/1999/xhtml", "canvas");
+              const bm = await w.browsingContext.currentWindowGlobal.drawSnapshot(new w.DOMRect(p.left, r.top - 4, p.width, r.height + 14), 3, "white");
+              cv.width = bm.width; cv.height = bm.height; cv.getContext("2d").drawImage(bm, 0, 0);
+              out.shots[name] = cv.toDataURL("image/png").split(",")[1];
+            }
+          };
+          let word = null;
+          try {
+            Services.prefs.clearUserPref("mail.uifontsize");
+            await api.setSetting("weather", false); await ruhig(400); await measure("aus");
+            // eingeschaltet, noch keine Daten: Sonne ohne Zahl
+            erwartet(/kein Netz \(Attrappe\)/);
+            Cu.evalInSandbox("globalThis.__mcDown = true;", g);
+            await api.setSetting("weatherPlace", "Wien"); await api.setSetting("weather", true); await refresh(); await measure("ohne-daten");
+            Cu.evalInSandbox("globalThis.__mcDown = false;", g);
+            for (const [name, v] of [["7", 7.2], ["minus12", -12.4], ["0", -0.4], ["102", 102], ["ohne-temperatur", null]]) {
+              Cu.evalInSandbox(`globalThis.__mcTemp = ${v};`, g); await refresh(); await measure(name);
+            }
+            // große Schrift (Thunderbirds Schriftgröße), auch mit langem Wort: „Today“ kürzt, Symbol und Zahl bleiben
+            Cu.evalInSandbox("globalThis.__mcTemp = -12;", g); await refresh();
+            Services.prefs.setIntPref("mail.uifontsize", UIFontSize.MAX_VALUE); await ruhig(1500);
+            await measure("gross");
+            const tt = title.querySelector(".mc-tt-text"); word = tt.textContent; tt.textContent = "Aujourd’hui, heute, vandaag, oggi";
+            await measure("langes-wort"); tt.textContent = word; word = null;
+            await api.setSetting("weather", false); await ruhig(400); await measure("gross-aus");
+          } finally {
+            if (word !== null) title.querySelector(".mc-tt-text").textContent = word;
+            Services.prefs.clearUserPref("mail.uifontsize");
+            Cu.evalInSandbox("fetchWithTimeout = __mcRealFetch; regionLocale = __mcRealRegion; delete globalThis.__mcTemp; delete globalThis.__mcDown;", g);
+            for (const p of ["weather", "weatherPlace", "weatherState"]) Services.prefs.clearUserPref("extensions.mailcards." + p);
+            await ruhig(1200);
+          }
+          return out;""" % ("true" if os.environ.get("HALO_SHOTS") else "false", ADDON_ID))
+        save_shots(res.pop("shots", None), "temperatur", m.js('return Services.wm.getMostRecentWindow("mail:3pane").matchMedia("(prefers-color-scheme: dark)").matches;'))
+        c = res.get("cases") or {}
+        want = {"aus": None, "ohne-daten": None, "7": "7°", "minus12": "-12°", "0": "0°", "102": "102°", "ohne-temperatur": None,
+                "gross": "-12°", "langes-wort": "-12°", "gross-aus": None}
+        def look_ok(n, o):
+            l = o.get("look") or {}
+            return (abs(l.get("gapTemp", 0) - 6) <= 0.6 and abs(l.get("gapIcon", 0) - 7) <= 0.6 and abs(l.get("center", 9)) <= 1
+                    and l.get("inside") and l.get("size") and l.get("weight") == "400" and l.get("color") and l.get("hidden") == "true"
+                    and l.get("hit") and l.get("tip") == o.get("iconTip") == o.get("iconLabel") and o.get("iconRole") == "img")
+        normal = [c.get(n) or {} for n in ("aus", "ohne-daten", "7", "minus12", "0", "102", "ohne-temperatur")]
+        big = [c.get(n) or {} for n in ("gross", "langes-wort", "gross-aus")]
+        ok = (set(c) == set(want) and all(c[n].get("temp") == t for n, t in want.items())
+              and all(look_ok(n, c[n]) for n, t in want.items() if t)
+              and all(c[n].get("icon") is (n not in ("aus", "gross-aus")) for n in want)
+              and all(len({round(o.get(k, -1), 1) for o in group}) == 1 for group in (normal, big) for k in ("h", "top", "agenda"))
+              and c["langes-wort"].get("cut") is True and c["7"].get("cut") is False
+              and c["minus12"].get("iconTip") == "-12 °C, Cloudy" and c["aus"].get("iconLabel") is None)
+        return ok, f"{res}"
+    check("Today-Pane: Temperatur neben dem Wettersymbol – 7°, -12°, 0° und 102° mit Daten, ohne Daten, ohne Temperatur und ausgeschaltet keine Zahl; Zeilenhöhe in allen Fällen gleich, grau und normal stark, 6 px Abstand, derselbe Hinweis wie am Symbol, vorgelesen nur einmal; bei großer Schrift und langem Wort kürzt nur „Today“", today_temperature, results)
 
     def agenda_days():
         # Today-Pane: Tagesspalte (ca. 38 px) eines Tags mit nur einem Eintrag ragte bis auf 2–6 px an den nächsten Tag
@@ -13837,6 +14503,73 @@ def calendar_checks(m, results):
               and res.get("invCount") == 10 and res.get("invItems") == 1)
         return ok, f"{res}"
     check("Kalender: Vorkommen einer Serie „… und alle zukünftigen“ löschen bzw. bearbeiten teilt die Serie wie Apple Kalender (Zahl der Wiederholungen bleibt, alte Serie bleibt bei abgelehntem Anlegen), Einladungen anderer Organisatoren nicht", occurrence_following, results)
+
+    def occurrence_following_alarm():
+        # „… und alle zukünftigen“, während die Erinnerung der Serie kommt: halo.spaces schreibt sie als erledigt in die
+        # Serie, der Stand vom Öffnen ist dann alt. Vorher lehnte der lokale Kalender das Kürzen ab, die alte Serie lief
+        # neben der neuen weiter (jeder künftige Termin doppelt), beim Löschen blieb die Serie unverändert.
+        res = m.js(CAL_CHECK_JS + r"""
+          const { CalRecurrenceInfo } = ChromeUtils.importESModule("resource:///modules/CalRecurrenceInfo.sys.mjs");
+          const { CalAlarm } = ChromeUtils.importESModule("resource:///modules/CalAlarm.sys.mjs");
+          const { ExtensionParent } = ChromeUtils.importESModule("resource://gre/modules/ExtensionParent.sys.mjs");
+          const AA = Cu.evalInSandbox("AlarmAlerts", ExtensionParent.GlobalManager.getExtension("mail-cards@sebastian.local").experimentAPIManager.global);
+          for (const x of [...Services.wm.getEnumerator(null)]) if (!x.location.href.includes("messenger.xhtml")) x.close();
+          const c = testCalendar();
+          const mk = async title => { const e = new CalEvent(); e.title = title; e.calendar = c;
+            const s = cal.dtz.now(); s.day -= 3; s.hour = 10; s.minute = 0; s.second = 0; const en = s.clone(); en.hour += 1;
+            e.startDate = s; e.endDate = en; e.recurrenceInfo = new CalRecurrenceInfo(e);
+            e.recurrenceInfo.appendRecurrenceItem(cal.createRecurrenceRule("RRULE:FREQ=DAILY;COUNT=10"));
+            const al = new CalAlarm(); al.related = Ci.calIAlarm.ALARM_RELATED_START; const off = cal.createDuration(); off.minutes = -10;
+            al.offset = off; al.action = "DISPLAY"; e.addAlarm(al); return c.addItem(e); };
+          const occAt = (it, n) => { const r = it.startDate.clone(); r.day += n; return it.recurrenceInfo.getOccurrenceFor(r); };
+          const count = it => { const e = it.startDate.clone(); e.day += 60; return it.recurrenceInfo.getOccurrenceDates(it.startDate, e, 50).length; };
+          const all = async () => (await c.getItemsAsArray(Ci.calICalendar.ITEM_FILTER_ALL_ITEMS, 0, null, null)).filter(i => /^Halo Mahnt/.test(i.title));
+          // die Erinnerung kommt (Attrappe statt Wartezeit): halo.spaces meldet sie und speichert sie als erledigt
+          const remind = async (it, out) => { const now = await c.getItem(it.id), occ = occAt(now, 5), gen = now.generation;
+            AA.onAlarm(occ, occ.getAlarms()[0]);
+            for (let t = 0; t < 100 && (await c.getItem(it.id)).generation == gen; t++) await wait(50);
+            out.push((await c.getItem(it.id)).generation > gen); };
+          const press = b => (b.doCommand ? b.doCommand() : b.click());
+          const prompt = async () => { const pw = await occWin(); if (!pw) return null; await ruhig(600);
+            return { pw, b: pw.document.getElementById("accept-allfollowing-button") }; };
+          const out = { acked: [] };
+          let pw = null, dw = null;
+          try {
+            AA.alerts = { showAlertWithCallbacks() {}, showAlert() {} };
+            await toCalendar(); w.switchToView("week"); await ruhig(800);
+            // Bearbeiten: Erinnerung kommt, während der Dialog offen ist
+            const b = await mk("Halo Mahnt Bearbeiten");
+            later(() => w.modifyEventWithDialog(occAt(b, 5), true));
+            let p = await prompt(); if (!p) return { prompt: "edit" };
+            pw = p.pw; press(p.b); await till(() => pw.closed, 4000);
+            dw = await winUrl("calendar-event-dialog"); if (!dw) return { dialog: false };
+            const iw = await till(() => { const f = dw.document.getElementById("calendar-item-panel-iframe")?.contentWindow;
+              return f?.document.readyState == "complete" && f.document.getElementById("item-title") && f.gStartTime && f; }, 8000);
+            await ruhig(600);
+            await remind(b, out.acked);
+            iw.document.getElementById("item-title").value = "Halo Mahnt Neu";
+            iw.onCommandSave(false);
+            for (let t = 0; t < 60 && count(await c.getItem(b.id)) == 10; t++) await wait(100);
+            const n = (await all()).filter(i => i.title == "Halo Mahnt Neu");
+            out.edit = [count(await c.getItem(b.id)), n.length, n[0] ? count(n[0]) : 0];
+            if (dw && !dw.closed) { dw.close(); await till(() => dw.closed, 4000); }
+            // Löschen: Erinnerung kommt, während die Rückfrage offen ist
+            const d2 = await mk("Halo Mahnt Loeschen");
+            later(() => w.calendarViewController.deleteOccurrences([occAt(d2, 5)], false, false));
+            p = await prompt(); if (!p) return { ...out, prompt: "delete" };
+            pw = p.pw; await remind(d2, out.acked); press(p.b); await till(() => pw.closed, 4000);
+            for (let t = 0; t < 60 && count(await c.getItem(d2.id)) == 10; t++) await wait(100);
+            out.del = count(await c.getItem(d2.id));
+          } finally {
+            AA.alerts = null;
+            for (const x of [pw, dw]) if (x && !x.closed) { x.close(); await till(() => x.closed, 4000); }
+            await ruhig(300);
+            for (const x of await all()) { try { await c.deleteItem(x); } catch {} }
+          }
+          return out;""")
+        ok = res.get("acked") == [True, True] and res.get("edit") == [5, 1, 5] and res.get("del") == 5
+        return ok, f"{res}"
+    check("Kalender: „… und alle zukünftigen“ teilt die Serie auch, wenn währenddessen ihre Erinnerung kommt", occurrence_following_alarm, results)
 
     def quick_segment():
         # Schnellfenster: gewähltes Segment („Termin“/„Aufgabe“) heller als die Spur – dunkel früher dunkler (#1E1E1E)
@@ -16425,6 +17158,71 @@ def calendar_checks(m, results):
               and sc.get("can") and sc.get("head", 0) > 0 and sc.get("head") == sc.get("group"))
         return ok, f"{res}"
     check("Aufgaben: Werte direkt in der Detailspalte ändern (Menüs, Felder, Datum zum Eintippen mit sofort offenem Monatskalender und „Remove“), sofort gespeichert; Fortschritt im Kopf (Strich, Zahl, Pfeiltasten), Titel linksbündig; Kopfkarte scrollt mit", tasks_info_edit, results)
+
+    def task_alarms_keep():
+        # Aufgaben: Aufgabe mit zwei Erinnerungen (aus einem anderen Programm): in der Detailspalte ändert sich nur die
+        # sichtbare, „None“ entfernt nur sie; zwei Wahlen vor der Antwort des Servers ergeben keine doppelte
+        res = m.js(CAL_CHECK_JS + r"""
+          await groesse(1500, 900, 400);
+          Services.prefs.clearUserPref("extensions.mailcards.taskView");
+          const { CalTodo } = ChromeUtils.importESModule("resource:///modules/CalTodo.sys.mjs");
+          const { CalAlarm } = ChromeUtils.importESModule("resource:///modules/CalAlarm.sys.mjs");
+          const c = testCalendar(), raw = c.wrappedJSObject || c, orig = raw.modifyItem;
+          const spaeter = async (fn, ms = 5000) => { const end = Date.now() + ms; while (Date.now() < end) { const v = await fn(); if (v) return v; await takt(50); } return fn(); };
+          let tor = Promise.resolve(), auf = () => {}, rufe = 0;
+          raw.modifyItem = async function (n, o) { rufe++; await tor; return orig.call(this, n, o); };
+          const out = {}, ids = [];
+          const mk = async title => { const t = new CalTodo(); t.title = title; t.calendar = c; const due = cal.dtz.now(); due.day += 3; due.hour = 15; due.minute = 0; due.second = 0; t.dueDate = due;
+            for (const min of [60, 1440]) { const al = new CalAlarm(); al.action = "DISPLAY"; al.related = Ci.calIAlarm.ALARM_RELATED_END; const off = cal.createDuration(); off.inSeconds = -min * 60; al.offset = off; t.addAlarm(al); }
+            const id = (await c.addItem(t)).id; ids.push(id); return id; };
+          const mins = async id => (await c.getItem(id)).getAlarms().map(a => -a.offset.inSeconds / 60);
+          const soll = async (id, want) => { await spaeter(async () => String(await mins(id)) == String(want)); return mins(id); };
+          try {
+            tm.openTab("tasks", {}); await bis(() => d.getElementById("calendar-task-tree"), "Aufgabenliste", 6000); await ruhig(800);
+            w.taskViewUpdate?.("all"); await ruhig(600);
+            const tree = d.getElementById("calendar-task-tree"), cell = d.getElementById("calendar-task-details-title");
+            const row = () => d.querySelector('#mcTaskInfo .mc-ti-row[data-icon="bell"]');
+            const waehle = async (id, title) => {
+              await bis(() => (tree.mTaskArray || []).some(x => x.id == id), "Aufgabe in der Liste", 6000);
+              tree.view.selection.clearSelection();
+              tree.view.selection.select(tree.mTaskArray.findIndex(x => x.id == id));
+              await bis(() => tree.currentTask?.id == id && cell.textContent.includes(title) && row(), "Details", 6000); await ruhig(300);
+            };
+            const menue = async label => {
+              row().querySelector(".mc-ti-value").click();
+              const mp = await bis(() => { const x = d.getElementById("mcTaskInfoMenu"); return x?.state == "open" ? x : null; }, "Menü Erinnerung", 3000);
+              [...mp.children].find(x => x.getAttribute("label") == label).doCommand(); mp.hidePopup();
+              await ruhig(200);
+            };
+            const a = await mk("Halo Wecker A"); await waehle(a, "Halo Wecker A");
+            await menue("5 minutes before");
+            out.neu = await soll(a, [5, 1440]);
+            await bis(() => row().textContent.includes("5 minutes before"), "neue Erinnerung gezeigt", 4000).catch(() => {});
+            out.gezeigt = row().querySelector(".mc-ti-value").textContent;
+            await menue("None");
+            out.ohne = await soll(a, [1440]);
+            const b = await mk("Halo Wecker B"); await waehle(b, "Halo Wecker B");
+            rufe = 0; tor = new Promise(r => (auf = r));
+            await menue("5 minutes before"); await bis(() => rufe == 1, "erste Änderung beim Server", 3000);
+            await menue("15 minutes before"); auf();
+            out.schnell = await soll(b, [15, 1440]);
+            const k = await mk("Halo Wecker C"); await waehle(k, "Halo Wecker C");
+            rufe = 0; tor = new Promise(r => (auf = r));
+            await menue("None"); await bis(() => rufe == 1, "erste Änderung beim Server", 3000);
+            await menue("30 minutes before"); auf();
+            out.ohneDann = await soll(k, [30, 1440]);
+          } finally {
+            auf(); await ruhig(300);
+            delete raw.modifyItem; if (raw.modifyItem != orig) raw.modifyItem = orig;
+            d.getElementById("mcTaskInfoMenu")?.hidePopup();
+            for (const id of ids) { try { const it = await c.getItem(id); if (it) await c.deleteItem(it); } catch {} }
+            for (const x of [...tm.tabInfo].slice(1)) tm.closeTab(x);
+          }
+          return out;""")
+        ok = (res.get("neu") == [5, 1440] and res.get("gezeigt") == "5 minutes before" and res.get("ohne") == [1440]
+              and res.get("schnell") == [15, 1440] and res.get("ohneDann") == [30, 1440])
+        return ok, f"{res}"
+    check("Aufgaben: Ändern der sichtbaren Erinnerung lässt die weiteren stehen, „None“ entfernt nur sie, zwei schnelle Wahlen ergeben keine doppelte", task_alarms_keep, results)
 
     def tasks_series_no_date():
         # Aufgaben: „Remove“ beim letzten Datum einer Serie (alle Vorkommen) lässt eine einzelne Aufgabe ohne Datum zurück;
@@ -19126,6 +19924,52 @@ def server_checks(m, results):
             return ok, f"{res}"
         check("Testkonto: Konto lokal archivieren – nicht vollständig gelesene Ordner (Abruf gescheitert) und nicht lesbare Kalender stehen unter „Nicht kopiert“ statt „✓“", archive_incomplete_source, results)
 
+        def archive_large_folder():
+            # Konto lokal archivieren: bei großen, neuen Ordnern kommen die Kopfzeilen noch lange nach dem Ende des Abrufs,
+            # nach 3 s galt der Ordner als vollständig („✓“ trotz Teilliste). Dazu: wird das Hauptfenster geschlossen,
+            # feuern seine Zeitgeber nie mehr und das Archivieren hing; von zwei Mails mit derselben Message-ID wurde nur
+            # eine kopiert und beide als archiviert gezählt. Attrappen: ein Ordner, dessen Zahl nach dem Ende des Abrufs
+            # weiter wächst (ohne „FolderLoaded“), ein Fenster mit toten Zeitgebern, ein Ordner mit doppelter Message-ID
+            res = m.js(r"""
+              const { ExtensionParent } = ChromeUtils.importESModule("resource://gre/modules/ExtensionParent.sys.mjs");
+              const g = ExtensionParent.GlobalManager.getExtension("%s").experimentAPIManager.global;
+              const AA = Cu.evalInSandbox("ArchiveAccount", g);
+              const tot = { setTimeout: () => 0, clearTimeout() {} };
+              const out = {};
+              let n = 10, beginn = 0;
+              const gross = { server: { type: "imap" }, getFlag: () => false,
+                getTotalMessages: () => n,
+                QueryInterface: () => ({ updateFolderWithListener: (win, l) => { beginn = Date.now(); l.OnStopRunningUrl(null, Cr.NS_OK);
+                  for (const [ms, zahl] of [[1000, 20], [3500, 30], [6000, 40]]) w.setTimeout(() => (n = zahl), ms); } }) };
+              out.gross = await Promise.race([AA.update(gross, w), wait(15000).then(() => "haengt")]);
+              out.zahl = n;
+              const heil = { server: { type: "imap" }, getFlag: () => false,
+                QueryInterface: () => ({ updateFolderWithListener: (win, l) => l.OnStopRunningUrl(null, Cr.NS_OK) }) };
+              out.ohneFenster = await Promise.race([AA.update(heil, tot), wait(6000).then(() => "haengt")]);
+              out.anlegen = await (async () => { let k = 0; const p = { getChildNamed: () => (++k > 3 ? "da" : null), createSubfolder() {} };
+                return Promise.race([AA.child(p, "x", tot), wait(2000).then(() => "haengt")]); })();
+              // ganzer Lauf mit zwei Fassungen derselben Message-ID
+              const { MailServices } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
+              const server = MailServices.accounts.getAccount("%s").incomingServer;
+              const inbox = server.rootFolder.getFolderWithFlags(Ci.nsMsgFolderFlags.Inbox);
+              const orig = { update: AA.update, messages: AA.messages, copy: AA.copy };
+              const ablage = new Map();
+              AA.update = async () => true;
+              AA.messages = f => f == inbox ? [{ messageId: "zwei@example.invalid" }, { messageId: "zwei@example.invalid" }]
+                : f.parent && f.name == inbox.name ? ablage.get(f.URI) || [] : [];
+              AA.copy = async (src, hdrs, dest) => { ablage.set(dest.URI, [...(ablage.get(dest.URI) || []), ...hdrs]); return true; };
+              try {
+                const job = await Promise.race([AA.run(server, tot), wait(5000).then(() => null)]);
+                out.doppelt = job ? { kopiert: job.copied, failed: job.failed } : null;
+                const zweit = await Promise.race([AA.run(server, tot), wait(3000).then(() => null)]);
+                out.nochmal = zweit && { kopiert: zweit.copied, skipped: zweit.skipped };
+              } finally { Object.assign(AA, orig); }
+              return out;""" % (ADDON_ID, key))
+            ok = (res.get("gross") is True and res.get("zahl") == 40 and res.get("ohneFenster") is True and res.get("anlegen") == "da"
+                  and res.get("doppelt") == {"kopiert": 2, "failed": []} and res.get("nochmal") == {"kopiert": 0, "skipped": 2})
+            return ok, f"{res}"
+        check("Testkonto: Konto lokal archivieren – große Ordner gelten erst als gelesen, wenn keine Kopfzeilen mehr kommen; ohne Hauptfenster hängt nichts; zwei Mails mit gleicher Message-ID kommen beide ins Archiv", archive_large_folder, results)
+
         def send_error():
             # Server lehnt ab → halo.spaces meldet den Fehler als Dialog mit „Postausgang zeigen“ (statt nur in der
             # Aktivitätsanzeige). Der Dialog selbst unterbräche Marionette – mitgeschnitten wird sein Aufruf. (Unter Windows
@@ -21567,6 +22411,51 @@ def run_checks(m, version, profile, results):
     check("Toolbar: Suchfeld wächst aus der Lupe in einer Bewegung nach links, weichende Knöpfe wandern dabei zu „»“ und blenden aus, zurück genauso; "
           "bei laufender Suche bleibt es offen, bei reduzierter Bewegung ohne Übergang", search_lupe_glides, results)
 
+    def search_lupe_float():
+        # Schwebt die Seitenleiste und bekommt die Lupe den Fokus (⌘K), geht die Seitenleiste weg und das Feld wächst; vorher
+        # blieb es 40 px schmal (auch noch, nachdem die Seitenleiste weg war), man tippte unsichtbar hinein. Ohne Fokus
+        # wieder die Lupe; kommt dabei keine schwebende Seitenleiste zustande, sagt das die Prüfung (kein stilles Grün)
+        def zeiger(x):
+            m.pointer([{"type": "pointerMove", "x": 400, "y": 420, "origin": "viewport", "duration": 30},
+                       {"type": "pointerMove", "x": x, "y": 420, "origin": "viewport", "duration": 30}])
+        VOR = r"""
+          const a3 = await toMail(), c = d.getElementById("unifiedToolbarContent"), li = c.querySelector(':scope > li[item-id="search-bar"]');
+          const bar = li.querySelector("global-search-bar"), inp = bar.shadowRoot.querySelector("input");
+          const st = () => ({ b: Math.round(bar.getBoundingClientRect().width), lupe: c.hasAttribute("mc-search-lupe"), offen: li.hasAttribute("mc-search-open"), schwebt: w.__mcSideFloatState?.() });
+        """
+        res = {}
+        try:
+            res["vor"] = m.js(VOR + r"""
+              const tp = d.getElementById("calendar_toggle_todaypane_command"); w.__testTp = !w.TodayPane.isVisible; if (w.__testTp) { tp.doCommand(); await ruhig(1500); }
+              const sp = a3.paneLayout.folderPaneSplitter;
+              if (!w.gSpacesToolbar.isHidden) d.getElementById("spacesPinnedButton").click();
+              await bis(() => w.gSpacesToolbar.isHidden && sp.isCollapsed && !w.__mcSpacesAnimating && !a3.__mcAnimating, "Seitenleiste aus", 3000);
+              a3.document.getElementById("threadTree").focus();
+              let b = Math.min(1700, w.screen.availWidth); await groesse(b, 900, 1500);
+              while (b > 820 && !(c.hasAttribute("mc-search-lupe") && bar.getBoundingClientRect().width < 42)) { b -= 30; await groesse(b, 900, 800); }
+              return st();""")
+            zeiger(1)
+            res["auf"] = m.js(VOR + r"""
+              await bis(() => w.__mcSideFloatState?.() == "on", "schwebt", 3000); await ruhig(400);
+              // (solange die Seitenleiste weggeht, bleibt die Lupe wie in Ruhe: der helle Fokusgrund mit dem Ring kommt erst mit dem Wachsen)
+              const vorher = st(), grund = () => getComputedStyle(inp).backgroundColor, g = [grund()]; inp.focus(); g.push(grund());
+              try { await bis(() => w.__mcSideFloatState() == "off" && bar.getBoundingClientRect().width > 100, "Feld offen", 3000); } catch {}
+              await ruhig(500); g.push(grund()); return { vorher, nachher: st(), g, fokus: li.matches(":focus-within") };""")
+            zeiger(900)
+            res["zu"] = m.js(VOR + r"""a3.document.getElementById("threadTree").focus();
+              try { await bis(() => bar.getBoundingClientRect().width < 42, "wieder Lupe", 3000); } catch {} await ruhig(400); return st();""")
+        finally:
+            zeiger(900)
+            m.js(VOR + r"""a3.document.getElementById("threadTree").focus(); if (w.gSpacesToolbar.isHidden) d.getElementById("spacesPinnedButton").click();
+              await ruhig(900); if (w.__testTp) { d.getElementById("calendar_toggle_todaypane_command").doCommand(); await ruhig(800); } delete w.__testTp;
+              await groesse(1500, 900, 800); return 1;""")
+        a, z = res["auf"], res["zu"]
+        ok = (res["vor"]["b"] < 42 and a["vorher"]["schwebt"] == "on" and a["vorher"]["b"] < 42 and a["fokus"] and a["nachher"]["schwebt"] == "off"
+              and [x.startswith("rgb(") for x in a["g"]] == [False, False, True]  # (deckend erst mit dem Ring)
+              and a["nachher"]["offen"] and a["nachher"]["b"] > 100 and z["b"] < 42 and not z["offen"])
+        return ok, f"{res}"
+    check("Toolbar: Suchfeld wächst auch bei schwebender Seitenleiste aus der Lupe, sie geht dabei weg", search_lupe_float, results)
+
     def toolbar_overflow():
         # Symbolleisten-Überlauf wie Apple Mail (alle Bereiche): im schmalen Fenster mit Today-Pane ist das Suchfeld nur noch die
         # Lupe, Pillen weichen ganz (nie einzelne Knöpfe daraus, nichts ragt aus der Zeile), direkt links neben dem Suchfeld steht
@@ -22094,11 +22983,11 @@ def run_checks(m, version, profile, results):
           const f = x => x ? `${p(x.getDate())}.${p(x.getMonth() + 1)}.${x.getFullYear()} ${p(x.getHours())}:${p(x.getMinutes())}` : "-";
           const out = {};
           for (const t of ["Lunch für 2h um 12 Uhr", "Workshop für 1.5h morgen um 10 Uhr", "Meeting 14:00 für 2h", "Arzt Freitag morgen 8 Uhr",
-                           "Arzt morgen 8 Uhr", "Termin 1.3.25", "Call 11-1pm", "Call 2-4pm", "Party 22-2 Uhr", "Arbeit 9-5",
+                           "Arzt morgen 8 Uhr", "Termin 1.3.25", "Call 11-1pm", "Call 2-4pm", "Party 22-2 Uhr", "Arbeit 9-5", "Arbeit 9-5 Uhr",
                            "Schicht 18-7 Uhr", "Standup 11-12am", "Gottesdienst Karfreitag morgen 10 Uhr", "Party 11-1am", "Party 10-2am",
                            "Meeting morgen für 2h", "Lunch next Thursday", "Lunch Thursday", "Essen nächsten Freitag 19 Uhr"]) {
             const r = parse(t, new Date(2026, 9, 20, 15, 0));
-            out[t] = `${r.title} | ${f(r.start)} – ${f(r.end)}` + (!r.end && !r.allDay ? ` | ohne Uhrzeit, ${r.duration} min` : "");
+            out[t] = `${r.title} | ${f(r.start)} – ${f(r.end)}` + (r.start && !r.end && !r.allDay ? ` | ohne Uhrzeit, ${r.duration} min` : "");
           }
           return out;''' % ADDON_ID)
         expected = {
@@ -22111,7 +23000,8 @@ def run_checks(m, version, profile, results):
             "Call 11-1pm": "Call | 20.10.2026 11:00 – 20.10.2026 13:00",
             "Call 2-4pm": "Call | 20.10.2026 14:00 – 20.10.2026 16:00",
             "Party 22-2 Uhr": "Party | 20.10.2026 22:00 – 21.10.2026 02:00",
-            "Arbeit 9-5": "Arbeit | 20.10.2026 09:00 – 20.10.2026 17:00",
+            "Arbeit 9-5": "Arbeit 9-5 | - – -",  # ohne „Uhr“ keine Uhrzeit („Kapitel 3-4 lesen“)
+            "Arbeit 9-5 Uhr": "Arbeit | 20.10.2026 09:00 – 20.10.2026 17:00",
             "Schicht 18-7 Uhr": "Schicht | 20.10.2026 18:00 – 21.10.2026 07:00",
             "Standup 11-12am": "Standup | 20.10.2026 11:00 – 20.10.2026 12:00",
             "Gottesdienst Karfreitag morgen 10 Uhr": "Gottesdienst Karfreitag | 21.10.2026 10:00 – 21.10.2026 11:00",
@@ -22127,6 +23017,224 @@ def run_checks(m, version, profile, results):
         bad = [f"„{k}“ → {res.get(k)}" for k, v in expected.items() if res.get(k) != v]
         return not bad, "; ".join(bad) or f"{len(expected)} Eingaben richtig (Dauer, Dauer ohne Uhrzeit, „Freitag morgen“, „Karfreitag morgen“, Jahr „25“, am/pm, „12am“, „11-1am“, über Mitternacht, „next Thursday“)"
     check("Schnellfenster: Dauer, Wochentag mit „morgen“, zweistelliges Jahr, Zeiträume", natural_rules, results)
+
+    def quick_picked_day():
+        # Uhrzeit im Titel ohne Datum gilt am angeklickten Tag (früher heute), auch beim gewählten ganzen Tag der Monatsansicht;
+        # „Kapitel 3-4“ ist keine Uhrzeit; nach einer Änderung des Datums von Hand bleibt eine Ergänzung des Titels erhalten
+        # (früher wurde der vorher erkannte Titel gespeichert), je Termin und Aufgabe
+        res = m.js(CAL_CHECK_JS + r'''
+          const { ExtensionParent } = ChromeUtils.importESModule("resource://gre/modules/ExtensionParent.sys.mjs");
+          const enh = Cu.evalInSandbox("enhancer", ExtensionParent.GlobalManager.getExtension("%s").experimentAPIManager.global);
+          await toCalendar();
+          const zwei = n => String(n).padStart(2, "0"), iso = t => `${t.getFullYear()}-${zwei(t.getMonth() + 1)}-${zwei(t.getDate())}`;
+          const jetzt = new Date(), tag = new Date(jetzt.getFullYear(), jetzt.getMonth(), jetzt.getDate() + 21);
+          const out = {}, made = [];
+          let qp;
+          // (bis() fragt nur einmal, wenn die Bedingung selbst auf den Kalender wartet)
+          const gefunden = async (fn, was) => { for (let i = 0; i < 100; i++) { const x = await fn(); if (x) return x; await wait(50); } throw new Error(`nicht gefunden: ${was}`); };
+          const type = (f, t) => { f.title.value = t; f.title.dispatchEvent(new w.Event("input", { bubbles: true })); };
+          const open = async (mode, preset) => {
+            enh.openQuickCreate(w, mode, null, preset);
+            qp = await bis(() => { const q = d.getElementById("mcQuickPanel"); return q?.state == "open" && q; }, "Schnellfenster offen", 4000);
+            const f = qp.__mc; f.calendar.value = testCalendar().id; f.calendar.dispatchEvent(new w.Event("change")); return f;
+          };
+          const save = async muster => {
+            qp.hidePopup();
+            const all = () => testCalendar().getItemsAsArray(Ci.calICalendar.ITEM_FILTER_ALL_ITEMS, 0, null, null);
+            const it = await gefunden(async () => (await all()).find(i => i.title.startsWith(muster)), muster);
+            await bis(() => qp.state == "closed", "Schnellfenster zu", 3000);
+            made.push(it);
+            const s = it.startDate || it.dueDate;
+            return [it.title, s ? `${s.year}-${zwei(s.month + 1)}-${zwei(s.day)}` : null, s ? s.isDate ? "ganztägig" : `${zwei(s.hour)}:${zwei(s.minute)}` : null];
+          };
+          try {
+            let f = await open("event", { start: tag, allDay: true });
+            type(f, "Halo Tagwahl 10 Uhr"); out.month = await save("Halo Tagwahl");
+            f = await open("event", { start: new Date(tag.getFullYear(), tag.getMonth(), tag.getDate(), 15, 0), allDay: false });
+            type(f, "Halo Kapitel 3-4 lesen"); out.range = await save("Halo Kapitel");
+            for (const mode of ["event", "task"]) {
+              f = await open(mode, { start: tag, allDay: false });
+              const name = mode == "event" ? "Halo Zusatz" : "Halo Todozusatz";
+              type(f, `${name} 10 Uhr`);
+              // Datum von Hand: Klick auf einen Tag im kleinen Monatskalender
+              await bis(() => d.activeElement == f.title, "Titel im Fokus", 3000);
+              f.summary.click();
+              const input = mode == "event" ? f.startDate : f.dueDate;
+              const box = await bis(() => { const b = input.parentNode.querySelector(".mc-date-edit"); return vis(b) && b; }, "Datumsfeld", 3000);
+              const mini = [...d.querySelectorAll(".mc-date-panel")].find(x => x.__mcFor == box);
+              box.querySelector('[data-seg="d"]').dispatchEvent(new w.MouseEvent("mousedown", { bubbles: true, cancelable: true, button: 0 }));
+              await bis(() => mini.state == "open", "Monatskalender offen", 3000);
+              const andere = tag.getDate() == 18 ? "17" : "18";
+              [...mini.querySelectorAll(".mc-mini-day:not([othermonth])")].find(x => x.textContent == andere)
+                .dispatchEvent(new w.MouseEvent("click", { bubbles: true, cancelable: true, button: 0 }));
+              await bis(() => mini.state == "closed" && input.value.endsWith(andere), "Tag übernommen", 3000);
+              type(f, `${name} 10 Uhr Dr. Huber`);
+              out[mode] = [...await save(name), iso(new Date(tag.getFullYear(), tag.getMonth(), Number(andere)))];
+            }
+            out.want = iso(tag);
+          } finally {
+            await shutPop(qp);
+            for (const it of made) try { await testCalendar().deleteItem(it); } catch {}
+          }
+          return out;''' % ADDON_ID)
+        ev, td = res.get("event") or [None] * 4, res.get("task") or [None] * 4
+        ok = (res.get("month") == ["Halo Tagwahl", res["want"], "10:00"] and res.get("range") == ["Halo Kapitel 3-4 lesen", res["want"], "15:00"]
+              and ev[:3] == ["Halo Zusatz Dr. Huber", ev[3], "10:00"] and td[:3] == ["Halo Todozusatz Dr. Huber", td[3], "10:00"])
+        return ok, f"{res}"
+    check("Schnellfenster: Uhrzeit im Titel gilt am angeklickten Tag, „3-4“ ist keine Uhrzeit, Ergänzung im Titel bleibt nach geändertem Datum (Termin und Aufgabe)", quick_picked_day, results)
+
+    def quick_rejected():
+        # Der Kalender lehnt einen neuen Termin ab, ohne selbst etwas zu zeigen (wie CalDAV mit Zwischenspeicher bei
+        # entzogenem Schreibrecht): früher war die Eingabe ohne Meldung weg. Jetzt Hinweis unten im Fenster, und das
+        # Schnellfenster ist mit allem Eingegebenen wieder offen; beim zweiten Mal nur der Hinweis mit „Edit“ (kein Kreis),
+        # „Edit“ holt es zurück; in einem anderen Kalender entsteht genau ein Termin mit derselben Kennung, der Hinweis ist
+        # weg. Ist inzwischen ein anderes Schnellfenster offen, bleibt dessen Eingabe. Gegenprobe: Erfolg ohne Hinweis
+        res = m.js(CAL_CHECK_JS + r'''
+          const { ExtensionParent } = ChromeUtils.importESModule("resource://gre/modules/ExtensionParent.sys.mjs");
+          const enh = Cu.evalInSandbox("enhancer", ExtensionParent.GlobalManager.getExtension("%s").experimentAPIManager.global);
+          erwartet(/quick create add error|Halo Test: abgelehnt/);
+          await toCalendar();
+          const c = cal.manager.createCalendar("memory", Services.io.newURI("moz-memory-calendar://")); c.name = "Halo Ablehner"; cal.manager.registerCalendar(c);
+          const raw = c.wrappedJSObject || c, ids = [];
+          let warten = null;
+          raw.addItem = async item => { ids.push(item.id); await warten; throw Components.Exception("Halo Test: abgelehnt", Cr.NS_ERROR_FAILURE); };
+          const notes = () => [...d.querySelectorAll("#messenger-notification-bottom notification-message")].filter(n => /^mc-save-failed/.test(n.getAttribute("value")));
+          const text = n => n.label || n.messageText?.textContent || n.shadowRoot?.textContent || "";
+          const editBtn = n => n.buttonContainer?.querySelector(".notification-button") || n.querySelector(".notification-button");
+          const set = (input, v) => { if (typeof v == "boolean") input.checked = v; else input.value = v; input.dispatchEvent(new w.Event("change", { bubbles: true })); };
+          const title = (f, t) => { f.title.value = t; f.title.dispatchEvent(new w.Event("input", { bubbles: true })); };
+          const offen = async () => bis(() => { const q = d.getElementById("mcQuickPanel"); return q?.state == "open" && q; }, "Schnellfenster offen", 5000);
+          const zu = async () => { qp.hidePopup(); await bis(() => qp.state == "closed", "Schnellfenster zu", 4000); };
+          const stand = f => ({ title: f.title.value, start: f.startDate.value + " " + f.startTime.value, end: f.endTime.value, loc: f.location.value, notes: f.notes.value,
+            repeat: f.repeat.value, alert: f.alert.value, cal: cal.manager.getCalendarById(f.calendar.value)?.name });
+          const druecken = async n => { const b = await bis(() => { const x = editBtn(n); return x && !x.disabled && x; }, "Knopf Edit bereit", 5000); b.click(); };
+          const morgen = new Date(); morgen.setDate(morgen.getDate() + 1); morgen.setHours(9, 0, 0, 0);
+          const out = {}, made = [];
+          const all = async t => (await testCalendar().getItemsAsArray(Ci.calICalendar.ITEM_FILTER_ALL_ITEMS, 0, null, null)).filter(i => i.title == t);
+          // (bis() fragt nur einmal, wenn die Bedingung selbst auf den Kalender wartet)
+          const gefunden = async t => { for (let i = 0; i < 100; i++) { const x = (await all(t))[0]; if (x) return x; await wait(50); } throw new Error(`nicht angelegt: ${t}`); };
+          let qp;
+          try {
+            enh.openQuickCreate(w, "event", null, { start: morgen, allDay: false });
+            qp = await offen(); let f = qp.__mc;
+            set(f.calendar, c.id);
+            title(f, "Halo Ablehnung 11 Uhr"); f.location.value = "Wien"; f.notes.value = "Unterlagen";
+            set(f.repeat, "WEEKLY"); set(f.alert, "PT15M");
+            const vorher = stand(f);
+            qp.hidePopup();
+            await bis(() => notes().length == 1, "Hinweis nach der Ablehnung", 5000);
+            await offen();
+            out.first = { same: JSON.stringify(stand(f)) == JSON.stringify(vorher), stand: stand(f), text: text(notes()[0]), edit: !!editBtn(notes()[0]) };
+            // unverändert geschlossen: noch ein Versuch, dann nur der Hinweis mit „Edit“
+            await zu();
+            await bis(() => ids.length == 2 && notes().length == 1 && editBtn(notes()[0]), "Hinweis mit Edit", 5000); await ruhig(400);
+            out.second = { state: qp.state, edit: editBtn(notes()[0]).getAttribute("label") || editBtn(notes()[0]).textContent };
+            // ruhige Fläche wie die übrigen Hinweise, keine gelbe Leiste (Warnung hell: rgb(255, 241, 96); deren 4 px Radius schneidet der Hinweis auf 12 px zu)
+            const nt = notes()[0], sh = nt.shadowRoot, probe = d.createElementNS("http://www.w3.org/1999/xhtml", "div");
+            probe.style.cssText = "position: fixed; background-color: var(--mt-control); color: var(--mt-text)"; d.documentElement.append(probe);
+            const flaeche = [...sh.querySelectorAll("*")].map(e => getComputedStyle(e)).filter(cs => cs.display != "none" && cs.backgroundColor != "rgba(0, 0, 0, 0)" && cs.borderTopLeftRadius != "0px")[0];
+            const soll = getComputedStyle(probe), p2 = probe.cloneNode(); p2.style.backgroundColor = "var(--mt-window)"; d.documentElement.append(p2);
+            const fenster = getComputedStyle(p2);
+            out.look = { grund: flaeche?.backgroundColor, soll: soll.backgroundColor, text: flaeche?.color, textSoll: soll.color,
+              radius: getComputedStyle(nt).borderTopLeftRadius, schnitt: getComputedStyle(nt).overflowX, deckt: getComputedStyle(nt).backgroundColor, fenster: fenster.backgroundColor };
+            probe.remove(); p2.remove();
+            await druecken(notes()[0]); await offen();
+            out.again = JSON.stringify(stand(f)) == JSON.stringify(vorher);
+            set(f.calendar, testCalendar().id);
+            await zu();
+            const it = await gefunden("Halo Ablehnung"); made.push(it);
+            await bis(() => !notes().length, "Hinweis weg", 4000);
+            out.saved = { n: (await all("Halo Ablehnung")).length, hour: it.startDate.hour, loc: it.getProperty("LOCATION"), rule: !!it.recurrenceInfo, alarms: it.getAlarms().length,
+              id: ids.length == 2 && ids.every(i => i && i == it.id) };
+            // Antwort kommt erst, wenn schon ein anderes Schnellfenster offen ist
+            let weiter; warten = new Promise(r => (weiter = r));
+            enh.openQuickCreate(w, "event"); await offen(); set(f.calendar, c.id); title(f, "Halo Spaet"); await zu();
+            enh.openQuickCreate(w, "event"); await offen(); set(f.calendar, testCalendar().id); title(f, "Halo Danach");
+            weiter(); warten = null;
+            await bis(() => notes().length == 1, "später Hinweis", 5000); await ruhig(300);
+            out.busy = { title: f.title.value, state: qp.state, text: text(notes()[0]) };
+            await druecken(notes()[0]);
+            await bis(() => qp.state == "open" && f.title.value == "Halo Spaet", "späte Eingabe zurück", 5000);
+            made.push(await gefunden("Halo Danach"));
+            // „Delete“ verwirft; Gegenprobe oben: „Halo Danach“ ohne Hinweis
+            qp.__mcDiscard(); await bis(() => qp.state == "closed", "Schnellfenster zu", 4000); await ruhig(300);
+            out.end = { notes: notes().length, tries: ids.length };
+          } finally {
+            await shutPop(qp);
+            for (const n of notes()) n.remove();
+            for (const it of made) try { await testCalendar().deleteItem(it); } catch {}
+            cal.manager.unregisterCalendar(c);
+          }
+          return out;''' % ADDON_ID)
+        a, b, s, u, g = (res.get(k) or {} for k in ("first", "second", "saved", "busy", "look"))
+        ok = (a.get("same") and g.get("grund") == g.get("soll") and g.get("text") == g.get("textSoll") and g.get("radius") == "12px" and g.get("schnitt") == "clip" and g.get("deckt") == g.get("fenster") and a["stand"]["loc"] == "Wien" and a["stand"]["cal"] == "Halo Ablehner" and "“Halo Ablehnung”" in a.get("text", "")
+              and "Halo Ablehner" in a["text"] and not a.get("edit") and b.get("state") == "closed" and (b.get("edit") or "").strip() == "Edit" and res.get("again")
+              and s == {"n": 1, "hour": 11, "loc": "Wien", "rule": True, "alarms": 1, "id": True}
+              and u.get("title") == "Halo Danach" and u.get("state") == "open" and "Halo Spaet" in u.get("text", "") and res.get("end") == {"notes": 0, "tries": 3})
+        return ok, f"{res}"
+    check("Schnellfenster: lehnt der Kalender den Termin ab, erscheint ein ruhiger Hinweis (keine gelbe Leiste) und die Eingabe ist wieder da (zweites Mal über „Edit“), anderer Kalender legt genau einen an", quick_rejected, results)
+
+    def new_task_rejected():
+        # wie oben für „New Task“ unter den Aufgaben (Karten und Kanban): Hinweis, der Titel steht wieder in der Zeile; nach
+        # dem Verlassen der Zeile holt ihn „Edit“ dorthin zurück; nimmt der Kalender wieder an, entsteht genau eine Aufgabe
+        res = m.js(r'''
+          erwartet(/new task error|Halo Test: abgelehnt/);
+          await toCalendar();
+          const c = cal.manager.createCalendar("memory", Services.io.newURI("moz-memory-calendar://")); c.name = "Halo Ablehner"; cal.manager.registerCalendar(c);
+          const raw = c.wrappedJSObject || c, orig = raw.addItem, ids = [];
+          raw.addItem = async item => { ids.push(item.id); throw Components.Exception("Halo Test: abgelehnt", Cr.NS_ERROR_FAILURE); };
+          const notes = () => [...d.querySelectorAll("#messenger-notification-bottom notification-message")].filter(n => /^mc-save-failed/.test(n.getAttribute("value")));
+          const editBtn = n => n.buttonContainer?.querySelector(".notification-button") || n.querySelector(".notification-button");
+          const vorher = w.getSelectedCalendar?.()?.id, liste = Services.prefs.getCharPref("extensions.mailcards.taskList", "all"),
+            sicht = Services.prefs.getCharPref("extensions.mailcards.taskView", "list");
+          const waehle = async id => { const li = await bis(() => d.querySelector(`#calendar-list > li[calendar-id="${id}"]`), "Liste in der Seitenleiste", 4000);
+            li.click(); await bis(() => w.getSelectedCalendar()?.id == id, "Liste gewählt", 4000); };
+          const out = {};
+          try {
+            tm.openTab("tasks", {}); await ruhig(1000);
+            Services.prefs.setCharPref("extensions.mailcards.taskList", "all");
+            await waehle(c.id);
+            const enter = i => i.dispatchEvent(new w.KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+            const feld = () => d.querySelector("#mcTaskCards .mc-tc-new input");
+            for (const view of ["list", "board"]) {
+              Services.prefs.setCharPref("extensions.mailcards.taskView", view);
+              await bis(() => d.documentElement.hasAttribute("mc-task-board") == (view == "board"), `Ansicht ${view}`, 4000);
+              const row = await bis(() => { const r = d.querySelector(view == "board" ? "#mcTaskCards .mc-tb-col .mc-tc-new" : "#mcTaskCards > .mc-tc-new"); return r?.getBoundingClientRect().width && r; }, "Zeile New Task", 4000);
+              row.dispatchEvent(new w.MouseEvent("mousedown", { bubbles: true, button: 0 }));
+              const input = await bis(feld, "Eingabefeld", 3000);
+              ids.length = 0;
+              input.value = `Halo Abgelehnt ${view}`; enter(input);
+              await bis(() => notes().length == 1, "Hinweis", 5000);
+              const o = (out[view] = { back: feld()?.value, edit: !!editBtn(notes()[0]) });
+              // Zeile verlassen: noch ein Versuch, danach nur der Hinweis mit „Edit“
+              input.blur();
+              await bis(() => ids.length == 2 && notes().length == 1 && editBtn(notes()[0]) && !feld(), "Hinweis mit Edit", 5000);
+              const btn = await bis(() => { const b = editBtn(notes()[0]); return b && !b.disabled && b; }, "Knopf bereit", 5000);
+              btn.click();
+              o.again = (await bis(feld, "Zeile wieder offen", 4000)).value;
+              const ablehnen = raw.addItem;
+              raw.addItem = function (item) { ids.push(item.id); return orig.call(this, item); };
+              enter(feld());
+              const da = async () => (await c.getItemsAsArray(Ci.calICalendar.ITEM_FILTER_ALL_ITEMS, 0, null, null)).filter(i => i.title == `Halo Abgelehnt ${view}`);
+              for (let i = 0; i < 100 && !(await da()).length; i++) await wait(50); await ruhig(400);
+              o.n = (await da()).length; o.sameId = ids.length == 3 && new Set(ids).size == 1; o.notes = notes().length;
+              raw.addItem = ablehnen;
+              feld()?.dispatchEvent(new w.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+              await bis(() => !feld(), "Zeile zu", 3000);
+            }
+          } finally {
+            for (const n of notes()) n.remove();
+            Services.prefs.setCharPref("extensions.mailcards.taskView", sicht); Services.prefs.setCharPref("extensions.mailcards.taskList", liste);
+            if (vorher) await waehle(vorher).catch(() => {});
+            // (die Aufgabenliste zeigte sie sonst auch ohne den Kalender weiter)
+            for (const x of await c.getItemsAsArray(Ci.calICalendar.ITEM_FILTER_ALL_ITEMS, 0, null, null)) await c.deleteItem(x);
+            cal.manager.unregisterCalendar(c);
+            await toMail();
+          }
+          return out;''')
+        ok = all(res.get(v) == {"back": f"Halo Abgelehnt {v}", "edit": False, "again": f"Halo Abgelehnt {v}", "n": 1, "sameId": True, "notes": 0} for v in ("list", "board"))
+        return ok, f"{res}"
+    check("Aufgaben: lehnt der Kalender eine neue Aufgabe ab, erscheint ein Hinweis und der Titel steht wieder in der Zeile (Karten und Kanban)", new_task_rejected, results)
 
     def quick_late_allday():
         # Doppelklick auf einen Tag um 23:15: der Termin bleibt an diesem Tag
@@ -22671,6 +23779,116 @@ def run_checks(m, version, profile, results):
     check("Schnellfenster für alle Wege: Rechtsklick › New Event öffnet es an der Stelle (vorläufiger Termin, kein großes Fenster), "
           "zu „Add Alert, Repeat or Show As“, aufgeklappt mit Privacy; Schließen legt an, „Delete“ verwirft", quick_ways, results)
 
+    def quick_zone():
+        # Eigene Zeitzone in Thunderbird (Settings › Calendar), abweichend vom Rechner: Doppelklick und Rechtsklick ›
+        # „New Event“ auf 10:00 zeigen und speichern 10:00 dieser Zone am angeklickten Tag (früher die Uhrzeit des
+        # Rechners zum selben Zeitpunkt), auch an Tagen mit Zeitumstellung (Zone 14.3.2027, Europa 28.3.2027) und mit
+        # Uhrzeit im Titel; ganztägig (Monat) bleibt der angeklickte Tag, „+“ beginnt zur nächsten vollen Stunde der Zone.
+        # „system“: mit der Vorgabe „Zeitzone des Systems“ dasselbe
+        cases = []
+        def pointer(x, y, button):
+            down = [{"type": "pointerDown", "button": button}, {"type": "pointerUp", "button": button}]
+            m.pointer([{"type": "pointerMove", "x": x, "y": y, "origin": "viewport"}] + down
+                      + ([{"type": "pause", "duration": 80}] + down if button == 0 else []))
+        def read(title):
+            # angezeigt und (nach dem Schließen) gespeichert, beides in Thunderbirds Zeitzone
+            return m.js(r'''
+              const p = await until(() => { const q = d.getElementById("mcQuickPanel"); return q?.state == "open" && q; }, 5000) || d.getElementById("mcQuickPanel");
+              if (p?.state != "open") return { state: p?.state || "fehlt" };
+              const f = p.__mc, all = f.allDay.checked;
+              const shown = all ? f.startDate.value : `${f.startDate.value} ${f.startTime.value}-${f.endTime.value}`;
+              f.calendar.value = testCalendar().id; f.calendar.dispatchEvent(new w.Event("change"));
+              f.title.value = %s; f.title.dispatchEvent(new w.Event("input", { bubbles: true }));
+              const typed = all ? f.startDate.value : `${f.startDate.value} ${f.startTime.value}-${f.endTime.value}`;
+              p.hidePopup();
+              let it = null;
+              for (let i = 0; i < 40 && !it; i++) { it = (await items("Halo Zone"))[0]; if (!it) await wait(100); }
+              await until(() => p.state == "closed", 3000);
+              const pad = n => String(n).padStart(2, "0");
+              const at = dt => { const x = dt.isDate ? dt : dt.getInTimezone(cal.dtz.defaultTimezone);
+                return [`${x.year}-${pad(x.month + 1)}-${pad(x.day)}`, `${pad(x.hour)}:${pad(x.minute)}`]; };
+              const saved = !it ? null : it.startDate.isDate ? at(it.startDate)[0] : `${at(it.startDate).join(" ")}-${at(it.endDate)[1]}`;
+              for (const x of await items("Halo Zone")) { try { await x.calendar.deleteItem(x); } catch {} }
+              return { shown, typed, saved };''' % json.dumps(title))
+        def timed(zone, view, day, button, title="Halo Zone"):
+            x, y, date = m.js(r'''
+              for (const x of [...Services.wm.getEnumerator(null)]) if (!x.location.href.includes("messenger.xhtml")) x.close();
+              await toCalendar(); w.switchToView(%s); await Promise.race([w.currentView().ready, wait(4000)]);
+              w.currentView().goToDay(cal.createDateTime(%s)); await ruhig(1200);
+              const day = %s;
+              const col = [...d.querySelectorAll(`#${w.currentView().id} calendar-event-column`)].find(c => c.getBoundingClientRect().width
+                && c.date && c.date.year * 10000 + (c.date.month + 1) * 100 + c.date.day == Number(day));
+              const lbl = [...d.querySelectorAll(`#${w.currentView().id} .multiday-timebar-time`)].find(l => /^\s*(10[:.]00|10:00\s*AM)\s*$/i.test(l.textContent));
+              lbl.scrollIntoView({ block: "center" }); await ruhig(500);
+              const r = col.getBoundingClientRect();
+              return [Math.round(r.left + r.width / 2), Math.round(lbl.getBoundingClientRect().top + 8),
+                      `${day.slice(0, 4)}-${day.slice(4, 6)}-${day.slice(6)}`];''' % (json.dumps(view), json.dumps(day), json.dumps(day)))
+            time.sleep(1.0)
+            pointer(x, y, button)
+            if button == 2:
+                m.js(r"""const menu = d.getElementById("calendar-view-context-menu");
+                  await until(() => menu.state == "open", 3000); await ruhig(200);
+                  const it = d.getElementById("calendar-view-context-menu-newevent");
+                  if (menu.state == "open" && menu.activateItem) menu.activateItem(it); else it.doCommand();
+                  await until(() => menu.state == "closed", 2000); if (menu.state != "closed") menu.hidePopup(); return 1;""")
+            r = read(title)
+            want = f"{date} 10:00-11:00"
+            cases.append((f"{zone} {view} {day} {'Rechtsklick' if button else 'Doppelklick'} {title}",
+                          r.get("saved") == want and r.get("typed") == want and (r.get("shown") == want), r))
+        def month(zone, day):
+            # (Ganztags-Weg: der angeklickte Tag, Doppelklick auf freie Fläche der Tageszelle)
+            x, y = m.js(r'''
+              await toCalendar(); w.switchToView("month"); await Promise.race([w.currentView().ready, wait(4000)]);
+              w.currentView().goToDay(cal.createDateTime(%s)); await ruhig(1200);
+              const box = [...d.querySelectorAll("#month-view calendar-month-day-box")].find(b => b.date
+                && b.date.year * 10000 + (b.date.month + 1) * 100 + b.date.day == Number(%s));
+              const r = box.getBoundingClientRect();
+              return [Math.round(r.left + r.width / 2), Math.round(r.bottom - 8)];''' % (json.dumps(day), json.dumps(day)))
+            time.sleep(1.0)
+            pointer(x, y, 0)
+            r = read("Halo Zone")
+            want = f"{day[:4]}-{day[4:6]}-{day[6:]}"
+            cases.append((f"{zone} Monat {day}", r.get("saved") == want and r.get("shown") == want, r))
+        def plus(zone):
+            want = m.js(r'''await toCalendar(); w.switchToView("week"); await ruhig(600);
+              const now = cal.dtz.now().getInTimezone(cal.dtz.defaultTimezone);
+              const li = [...d.querySelectorAll('#unifiedToolbarContent li[item-id="new-event"]')].find(l => l.getBoundingClientRect().width);
+              li.querySelector("button").click();
+              const pad = n => String(n).padStart(2, "0");
+              now.minute = 0; now.hour += 1;
+              return `${now.year}-${pad(now.month + 1)}-${pad(now.day)} ${pad(now.hour)}:00`;''')
+            r = read("Halo Zone")
+            cases.append((f"{zone} „+“ {want}", (r.get("saved") or "").startswith(want) and (r.get("shown") or "").startswith(want), r))
+        before = m.js("""return [Services.prefs.getBoolPref("calendar.timezone.useSystemTimezone"),
+          Services.prefs.prefHasUserValue("calendar.timezone.local") ? Services.prefs.getStringPref("calendar.timezone.local") : null];""")
+        try:
+            # eine Zone hinter und eine vor der des Rechners (Europa bzw. UTC in der CI), dann die Vorgabe
+            for zone in ("America/New_York", "Asia/Tokyo", "system"):
+                m.js(r'''const z = %s;
+                  if (z != "system") Services.prefs.setStringPref("calendar.timezone.local", z);
+                  Services.prefs.setBoolPref("calendar.timezone.useSystemTimezone", z == "system");
+                  await until(() => z == "system" || cal.dtz.defaultTimezone.tzid == z, 4000); await ruhig(1200); return 1;''' % json.dumps(zone))
+                timed(zone, "week", "20270310", 0)
+                timed(zone, "day", "20270310", 0)
+                timed(zone, "week", "20270310", 2)
+                if zone == "America/New_York":
+                    timed(zone, "week", "20270314", 0)
+                    timed(zone, "week", "20270310", 0, "Halo Zone 10:00")
+                timed(zone, "week", "20270328", 2)
+                month(zone, "20270310")
+                plus(zone)
+        finally:
+            m.js(r'''const [sys, local] = %s;
+              Services.prefs.setBoolPref("calendar.timezone.useSystemTimezone", sys);
+              if (local === null) Services.prefs.clearUserPref("calendar.timezone.local");
+              else Services.prefs.setStringPref("calendar.timezone.local", local);
+              for (const x of [...Services.wm.getEnumerator(null)]) if (!x.location.href.includes("messenger.xhtml")) x.close();
+              await toCalendar(); w.switchToView("week"); await ruhig(600); w.currentView().goToDay(cal.dtz.now()); await ruhig(600); return 1;''' % json.dumps(before))
+        bad = [(n, r) for n, ok, r in cases if not ok]
+        return bool(cases) and not bad, f"{len(cases) - len(bad)}/{len(cases)} richtig; falsch: {bad}"
+    check("Schnellfenster: mit eigener Zeitzone in Thunderbird zeigen und speichern Doppelklick, Rechtsklick › New Event, "
+          "Monat und „+“ die Uhrzeit dieser Zone am angeklickten Tag (auch Tage mit Zeitumstellung); Vorgabe Systemzone unverändert", quick_zone, results)
+
     # Schnellfenster öffnen (Auslöser), auf einem Weg schließen und zählen, was in den Kalendern dazukam
     quick_js = r"""
       const { ExtensionParent } = ChromeUtils.importESModule("resource://gre/modules/ExtensionParent.sys.mjs");
@@ -22777,7 +23995,8 @@ def run_checks(m, version, profile, results):
         only = {
             "Kalender": ('set(f.calendar, [...f.calendar.options].find(o => o.value != f.calendar.value).value); return f.calendar.selectedOptions[0].textContent;',
                          lambda a, v: a["cal"] == v),
-            "Uhrzeit": ('set(f.startTime, "05:00"); return 5;', lambda a, v: a["hour"] == v),
+            # (nicht die vorbelegte nächste volle Stunde: zwischen 4 und 5 Uhr wäre 05:00 keine Eingabe)
+            "Uhrzeit": ('const h = f.startTime.value.startsWith("05") ? 6 : 5; set(f.startTime, `0${h}:00`); return h;', lambda a, v: a["hour"] == v),
             "Ort": ('f.location.value = "Halo Ort"; return "Halo Ort";', lambda a, v: a["loc"] == v),
             "Notiz": ('f.notes.value = "https://example.org"; return "https://example.org";', lambda a, v: a["notes"] == v),
             "Ganztägig": ('set(f.allDay, !f.allDay.checked); return 1;', lambda a, v: True),
@@ -28293,6 +29512,10 @@ def run_checks(m, version, profile, results):
                                 # der zweite in Mail folgt der Nachrichtenliste, eigener Weg), Knöpfe des Bereichs
                                 spacer = min((k for f in fr for k in f["e"] if k.startswith("top:[spacer]@")), key=lambda k: int(k.rsplit("@", 1)[1]), default="")
                                 passt = lambda k: (mac and "titlebar-buttonbox." in k) or k == spacer or any(x in k for x in knoepfe)
+                                # Bildreihe (Zeit, Leiste [links, Breite], Element [links, oben, Breite, Höhe, Deckkraft], Zeichen der
+                                # laufenden Bewegung, Variablen der Zeile, im Chat dazu die Teile der Zeile): was im Sprungbild woher kommt
+                                reihe = lambda k, von, bis: str([(round(f["t"]), f["kern"], f["e"].get(k), f["flags"], f.get("vars"), (f.get("bar") or {}).get("--mc-chat-search-max"))
+                                                                 + ((f["zeile"],) if f.get("zeile") else ()) for f in fr[max(0, von):bis]])
                                 for k, v in a["ruck"].items():
                                     gross = v["gross"]
                                     if modus == "mail" and k != spacer:
@@ -28302,16 +29525,16 @@ def run_checks(m, version, profile, results):
                                         gross = [g for g in gross if sicht(g[0])]
                                     if passt(k) and gross:
                                         b0 = gross[0][0]
-                                        bad.append(f"{lage}: {k} springt {gross[0][1]:.0f} px (Breite {gross[0][2]:.0f}, oben {gross[0][3]:.0f} px) in Bild {b0} (Kante höchstens {a['kante']} px"
+                                        bad.append(f"{lage}: {k} springt {gross[0][1]:.0f} px (Breite {gross[0][2]:.0f}, oben {gross[0][3]:.0f} px) in Bild {b0} (Kante dort {a['schritte'][b0 - a['i0']]}, höchstens {a['kante']} px"
                                                    + (f", Weg {a['weg'][k]} × Kante" if k in a.get("weg", {}) else "") + ")"
-                                                   # Bildreihe (Zeit, Leiste [links, Breite], Element [links, oben, Breite, Höhe, Deckkraft], Zeichen
-                                                   # der laufenden Bewegung, Variablen der Zeile): was im Sprungbild woher kommt
-                                                   + f"; Bewegung Bild {a['i0']}–{a['i1']}; Bilder "
-                                                   + str([(round(f["t"]), f["kern"], f["e"].get(k), f["flags"], f.get("vars"), (f.get("bar") or {}).get("--mc-chat-search-max"))
-                                                          for f in fr[max(0, b0 - 4):b0 + 3]]))
+                                                   + f"; Bewegung Bild {a['i0']}–{a['i1']}; Bilder " + reihe(k, b0 - 4, b0 + 3))
                                 for k, v in a["ende"].items():
                                     if passt(k) and max(x[1] for x in v) > 1.5:
-                                        bad.append(f"{lage}: {k} nach dem Ende noch {max(x[1] for x in v)} px")
+                                        # (v: Bild nach dem Ende, größte Änderung, Änderung [links, oben, Breite, Höhe]; Reihe von zwei Bildern
+                                        # vor dem Ende bis zwei nach dem größten Sprung, dazu der Ruhezustand)
+                                        n_ende = max(v, key=lambda x: x[1])[0]
+                                        bad.append(f"{lage}: {k} nach dem Ende noch {max(x[1] for x in v)} px; Sprünge {v[:4]}; Bewegung Bild {a['i0']}–{a['i1']}; Bilder "
+                                                   + reihe(k, a["i1"] - 2, min(a["i1"] + n_ende + 3, len(fr) - 1)) + "; Ruhe " + reihe(k, len(fr) - 1, len(fr)))
                                 # Mail: Abstand von „Verfassen“ zu „Antworten“ im letzten Bild der Bewegung schon am Endwert – die
                                 # Vorabrechnung des Endzustands sagte im schmalen Fenster 49 statt 69 px voraus (ein Durchgang statt
                                 # zwei), die Knöpfe liefen der Seitenleiste voraus und sprangen am Ende 20 px zurück.
@@ -32157,7 +33380,8 @@ Neu
         # Kanban-Ansicht im schmalen Fenster: alle drei Spalten gleich breit (mindestens 240 px) und ganz zu sehen –
         # das Fenster wird nicht schmaler als die drei Spalten (vorher lief „Completed“ rechts aus dem Bild)
         res = m.js(CAL_CHECK_JS + r"""
-          const out = {};
+          const out = {}, tpCmd = d.getElementById("calendar_toggle_todaypane_command");
+          let auf = false;
           const size = async W => { const before = w.outerWidth; w.resizeTo(W, 900);
             if (before != W) await until(() => w.outerWidth != before, 1500);
             await stabil(() => [w.outerWidth, w.innerWidth], 3000); await ruhig(400); };
@@ -32172,8 +33396,9 @@ Neu
               const tp = d.getElementById("today-pane-panel"), tr = tp?.getBoundingClientRect();
               return { window: w.outerWidth, inner: w.innerWidth, cards: [Math.round(lr.left), Math.round(lr.right)],
                 end: Math.round(tr?.width > 0 && tp.checkVisibility() ? tr.left : w.innerWidth),
+                over: ["mcTaskCards", "calendarDisplayBox"].map(i => { const e = d.getElementById(i); return e.scrollWidth - e.clientWidth; }),
                 cols: [...d.getElementById("mcTaskCards").querySelectorAll(".mc-tb-col")].map(c => { const r = c.getBoundingClientRect(); return [Math.round(r.left), Math.round(r.width)]; }) }; };
-            out.wide = measure();
+            out.wide = measure(); out.bild = w.screen.availWidth;
             await size(600);
             out.narrow = measure();
             // Fenster schon schmal, erst dann Aufgaben als Kanban öffnen (beim Maintainer weiter nur die halbe
@@ -32184,7 +33409,16 @@ Neu
             await bis(() => d.getElementById("mcTaskCards").querySelectorAll(".mc-tb-col").length == 3, "drei Spalten", 6000).catch(() => {});
             await stabil(() => [w.outerWidth, w.innerWidth], 3000); await ruhig(400);
             out.later = measure();
+            // Today-Pane daneben, Fenster am kleinsten: die Tafel läuft nicht über. Fehlte 1 px (die Kante zwischen Tafel und
+            // Today-Pane), stand mit „Scrollbalken einblenden: Immer“ eine waagrechte Leiste in voller Länge (Abnahme
+            // 23.12.2026). Auch eine um 1 px zu kleine Mindestbreite des Fensters wird nachgezogen
+            if (!w.TodayPane.isVisible) { auf = true; tpCmd.doCommand(); await ruhig(1500); }
+            await size(600); out.pane = measure();
+            const root = d.documentElement, soll = parseFloat(root.style.minWidth);
+            root.style.minWidth = `${soll - 1}px`; await size(1500); await size(600);
+            out.nachgezogen = { ...measure(), min: [soll, parseFloat(root.style.minWidth)] };
           } finally {
+            if (auf) { tpCmd.doCommand(); await ruhig(800); }
             Services.prefs.clearUserPref("extensions.mailcards.taskView");
             for (const t of [...tm.tabInfo].slice(1)) tm.closeTab(t);
             await groesse(1500, 900, 800); await toMail();
@@ -32195,9 +33429,12 @@ Neu
             widths = [c[1] for c in cols]
             return (len(cols) == 3 and min(widths) >= 239 and max(widths) - min(widths) <= 1
                     and cols[-1][0] + cols[-1][1] <= min(n["inner"], n["end"], n["cards"][1]) + 1)
-        ok = ganz(res.get("narrow", {})) and ganz(res.get("later", {}))
+        # nichts läuft über, außer das Fenster ist schon so breit wie der Bildschirm (dort nicht zu verhindern)
+        frei = lambda n: n.get("over") == [0, 0] or n.get("inner", 0) >= res.get("bild", 0) - 2
+        ok = (ganz(res.get("narrow", {})) and ganz(res.get("later", {}))
+              and all(frei(res.get(k) or {}) for k in ("narrow", "later", "pane", "nachgezogen")))
         return ok, f"{res}"
-    check("Aufgaben: Kanban-Spalten im schmalen Fenster gleich breit und alle drei ganz zu sehen (Fenster nicht schmaler als die Spalten, auch wenn es vor dem Öffnen schon schmal war)", task_board_min_width, results)
+    check("Aufgaben: Kanban-Spalten im schmalen Fenster gleich breit und alle drei ganz zu sehen (Fenster nicht schmaler als die Spalten, auch wenn es vor dem Öffnen schon schmal war), nichts läuft über, auch nicht um 1 px neben der Today-Pane", task_board_min_width, results)
 
     def view_switch_grows_window():
         # Wechsel der Ansicht bei schmalem Fenster am rechten Bildschirmrand (Aufgaben Liste → Kanban, Kalender Tag → Monat):
@@ -32262,6 +33499,7 @@ Neu
           const saved = await c.addItem(todo);
           const wins = () => [...Services.wm.getEnumerator(null)].filter(x => x.document?.documentElement?.hasAttribute("mc-task-window"));
           const dialogs = () => [...Services.wm.getEnumerator(null)].filter(x => /calendar-event-dialog|calendar-summary-dialog/.test(x.location.href)).length;
+          let modObs = null;
           try {
             out.hooked = !!w.modifyEventWithDialog.__mcTaskWindow;
             w.modifyEventWithDialog(saved, true);
@@ -32289,13 +33527,21 @@ Neu
             const inp = await bis(() => nd.querySelector("#calendar-task-details-title input"), "Titelfeld", 3000);
             inp.value = "Halo Fenster neu"; inp.dispatchEvent(new nw.KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
             out.renamed = await until(() => nd.title == "Halo Fenster neu" && nd.getElementById("calendar-task-details-title").textContent == "Halo Fenster neu", 4000);
-            // Complete
+            // Complete (ein Klick speichert genau einmal: ein zweites, überflüssiges Speichern lief noch, während das
+            // Fenster schon den neuen Stand zeigte, und die Aufgabe fehlte so lange im Kalender)
+            let mods = 0;
+            modObs = { QueryInterface: ChromeUtils.generateQI(["calIObserver"]), onStartBatch() {}, onEndBatch() {}, onLoad() {}, onAddItem() {}, onError() {},
+              onPropertyChanged() {}, onPropertyDeleting() {}, onDeleteItem() {}, onModifyItem(item) { if (item.id == saved.id) mods++; } };
+            c.addObserver(modObs);
             nd.getElementById("task-actions-markcompleted").click();
             out.done = await until(() => nd.getElementById("task-actions-markcompleted").hasAttribute("data-done") && nd.getElementById("mcTaskProgNum").textContent.startsWith("100"), 4000);
             nd.getElementById("task-actions-markcompleted").click();
             out.undone = await until(() => !nd.getElementById("task-actions-markcompleted").hasAttribute("data-done"), 4000);
             // wieder offen: gespeichert ist ein erlaubter Status, nie STATUS:NONE
             out.undoneStatus = (await items("Halo Fenster neu"))[0]?.status;
+            // (feste Pause: ein überflüssiges weiteres Speichern hätte kein Zeichen, auf das sich warten ließe)
+            await wait(1000); out.mods = mods;
+            c.removeObserver(modObs); modObs = null;
             // „…“: Menü ohne „Open in New Window“, Delete Task schließt das Fenster
             Services.prefs.setBoolPref("calendar.item.promptDelete", false);
             nd.getElementById("mcTaskMore").click();
@@ -32306,6 +33552,7 @@ Neu
             out.left = (await items("Halo Fenster neu")).length;
           } finally {
             Services.prefs.clearUserPref("calendar.item.promptDelete");
+            if (modObs) c.removeObserver(modObs);
             for (const x of wins()) x.close();
             for (const t of [...await items("Halo Fensteraufgabe"), ...await items("Halo Fenster neu")]) { try { await c.deleteItem(t); } catch {} }
           }
@@ -32317,10 +33564,48 @@ Neu
               # Knöpfe oben über der Kopfkarte, nicht darin (vorher griff die Lage der Toolbar-Zeile des Hauptfensters)
               and bool(res.get("card")) and cb["t"] + cb["h"] <= res["card"]["t"] and mb["t"] + mb["h"] <= res["card"]["t"] and cb["t"] >= 0 and mb["l"] + mb["w"] >= res["inner"][0] - 30
               and (not res.get("mac") or res.get("titlebar", 99) <= 2) and res.get("icon", [None, False])[1]
-              and pr and pr["h"] >= 20 and not res.get("dialogs") and res.get("count") == 1 and res.get("renamed") and res.get("done") and res.get("undone") and res.get("undoneStatus") == "NEEDS-ACTION"
+              and pr and pr["h"] >= 20 and not res.get("dialogs") and res.get("count") == 1 and res.get("renamed") and res.get("done") and res.get("undone") and res.get("undoneStatus") == "NEEDS-ACTION" and res.get("mods") == 2
               and res.get("menu") == ["Duplicate", "Move to List", "-", "Delete Task"] and res.get("closed") and not res.get("left"))
         return ok, f"{res}"
     check("Aufgaben: Aufgabe in eigenem Fenster (Doppelklick, Enter, ⌘O, Edit Task) mit derselben Ansicht wie die Detailspalte, oben Complete und „…“ (macOS in der Zeile der Fensterknöpfe, ohne Titelleiste), Bearbeiten, zweites Öffnen holt es nach vorn, Löschen schließt es", task_window, results)
+
+    def task_links():
+        # Aufgabenfenster: Klick auf einen Link-Anhang und auf einen Link in der Beschreibung öffnet die Adresse im
+        # Standardbrowser (loadURI ohne Herkunft tat nichts). Andere Schemata aus einer Aufgabe gehen nicht diesen Weg
+        res = m.js(CAL_CHECK_JS + r"""
+          const out = {}, opened = [];
+          const c = testCalendar();
+          const { CalTodo } = ChromeUtils.importESModule("resource:///modules/CalTodo.sys.mjs");
+          const { CalAttachment } = ChromeUtils.importESModule("resource:///modules/CalAttachment.sys.mjs");
+          const todo = new CalTodo(); todo.title = "Halo Linkaufgabe"; todo.calendar = c; todo.descriptionText = "https://example.org/notiz";
+          const a = new CalAttachment(); a.uri = Services.io.newURI("https://example.org/plan.pdf"); todo.addAttachment(a);
+          const saved = await c.addItem(todo);
+          const wins = () => [...Services.wm.getEnumerator(null)].filter(x => x.document?.documentElement?.hasAttribute("mc-task-window"));
+          const orig = w.openLinkExternally;
+          w.openLinkExternally = url => { opened.push(String(url)); };
+          try {
+            w.modifyEventWithDialog(saved, true);
+            const nw = await bis(() => wins()[0], "Aufgabenfenster", 6000), nd = nw.document;
+            const row = await bis(() => nd.querySelector('#mcTaskInfo .mc-ti-row[data-icon="attach"][data-uri]'), "Anhang-Zeile", 6000);
+            const frame = nd.getElementById("calendar-task-details-description");
+            const link = await bis(() => frame.contentDocument?.querySelector("a[href]"), "Link in der Beschreibung", 6000);
+            await ruhig(600);
+            row.click(); await until(() => opened.length == 1, 2000); out.anhang = [...opened]; opened.length = 0;
+            // echter Mausklick (der Link wirkt nur bei Klicks des Nutzers)
+            const r = link.getBoundingClientRect(), fw = frame.contentWindow, x = r.left + 10, y = r.top + r.height / 2;
+            for (const [type, buttons] of [["mousedown", 1], ["mouseup", 0]]) {
+              if (fw.synthesizeMouseEvent) fw.synthesizeMouseEvent(type, x, y, { button: 0, buttons, clickCount: 1 }, {});
+              else fw.windowUtils.sendMouseEvent(type, x, y, 0, 1, 0);
+            }
+            await until(() => opened.length == 1, 2000); out.notiz = [...opened];
+          } finally {
+            w.openLinkExternally = orig;
+            for (const x of wins()) x.close();
+            for (const x of await items("Halo Linkaufgabe")) { try { await c.deleteItem(x); } catch {} }
+          }
+          return out;""")
+        return res == {"anhang": ["https://example.org/plan.pdf"], "notiz": ["https://example.org/notiz"]}, f"{res}"
+    check("Aufgaben: Klick auf einen Link-Anhang und auf einen Link in der Beschreibung öffnet die Adresse im Browser", task_links, results)
 
     def task_detail_fields():
         # Aufgaben (neue Detailansicht 5d/5d): die Detailspalte kann, was der alte Bearbeiten-Dialog konnte – All Day als
@@ -32700,6 +33985,195 @@ Neu
         ok = res.get("keeps") == [True, "Halo Fenster getippt"] and res.get("saved") and res.get("shown") and res.get("closeSaved")
         return ok, f"{res}"
     check("Aufgaben: eigenes Aufgabenfenster – Abgleich während des Tippens im Titel lässt das Getippte stehen; Tippen und sofort schließen speichert die Eingabe", task_window_edit_sync, results)
+
+    def task_quick_changes():
+        # Zwei schnelle Änderungen an einer Aufgabe, während der Server die erste noch nicht beantwortet hat (Attrappe: modifyItem
+        # des Testkalenders wartet auf Freigabe): vorher nahm die zweite den alten Stand und die erste oder sie selbst ging verloren.
+        # Auch: offenes Datum bleibt beim Eintreffen der ersten Antwort stehen, erste scheitert, Liste gewechselt, Fenster und Kanban
+        res = m.js(CAL_CHECK_JS + r"""
+          await groesse(1500, 900, 400);
+          Services.prefs.clearUserPref("extensions.mailcards.taskView");
+          const { CalTodo } = ChromeUtils.importESModule("resource:///modules/CalTodo.sys.mjs");
+          const c = testCalendar(), raw = c.wrappedJSObject || c, orig = raw.modifyItem;
+          const zwei = cal.manager.createCalendar("memory", Services.io.newURI("moz-memory-calendar://")); zwei.name = "Halo Zweite Liste";
+          cal.manager.registerCalendar(zwei);
+          const wins = () => [...Services.wm.getEnumerator(null)].filter(x => x.document?.documentElement?.hasAttribute("mc-task-window"));
+          const spaeter = async (fn, ms = 5000) => { const end = Date.now() + ms; while (Date.now() < end) { const v = await fn(); if (v) return v; await takt(50); } return fn(); };
+          // Server: jede Änderung wartet auf die Freigabe; „ablehnen“ lässt die nächste scheitern
+          let tor = Promise.resolve(), auf = () => {}, ablehnen = false, rufe = 0;
+          const halt = () => { rufe = 0; tor = new Promise(r => (auf = r)); };
+          raw.modifyItem = async function (n, o) {
+            rufe++;
+            const nein = ablehnen; ablehnen = false;
+            await tor;
+            if (nein) throw Components.Exception("Halo: Server lehnt ab", Cr.NS_ERROR_FAILURE);
+            return orig.call(this, n, o);
+          };
+          // (abgelehnte Änderungen vermerkt halo.spaces im Protokoll; hier absichtlich ausgelöst)
+          erwartet(/task (info save|complete|board move) error|Halo: Server lehnt ab/);
+          const out = {}, ids = [];
+          const mk = async title => { const t = new CalTodo(); t.title = title; t.calendar = c; const due = cal.dtz.now(); due.day += 2; due.hour = 15; due.minute = 0; due.second = 0; t.dueDate = due;
+            const id = (await c.addItem(t)).id; ids.push(id); return id; };
+          try {
+            tm.openTab("tasks", {}); await bis(() => d.getElementById("calendar-task-tree"), "Aufgabenliste", 6000); await ruhig(800);
+            w.taskViewUpdate?.("all"); await ruhig(600);
+            const tree = d.getElementById("calendar-task-tree"), cell = d.getElementById("calendar-task-details-title");
+            const row = icon => d.querySelector(`#mcTaskInfo .mc-ti-row[data-icon="${icon}"]`);
+            const waehle = async (id, title) => {
+              await bis(() => (tree.mTaskArray || []).some(x => x.id == id), "Aufgabe in der Liste", 6000);
+              tree.view.selection.clearSelection();
+              tree.view.selection.select(tree.mTaskArray.findIndex(x => x.id == id));
+              await bis(() => tree.currentTask?.id == id && cell.textContent.includes(title) && row("star") && row("clock"), "Details", 6000); await ruhig(300);
+            };
+            const titel = async (text, dd = d) => {
+              const z = dd.getElementById("calendar-task-details-title"); z.click();
+              const inp = await bis(() => z.querySelector("input.mc-ti-input"), "Titelfeld", 3000);
+              inp.value = text; inp.dispatchEvent(new dd.defaultView.KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+              await bis(() => rufe == 1, "erste Änderung beim Server", 3000);
+            };
+            const menue = async (icon, label) => {
+              row(icon).querySelector(".mc-ti-value").click();
+              const mp = await bis(() => { const x = d.getElementById("mcTaskInfoMenu"); return x?.state == "open" ? x : null; }, "Menü " + icon, 3000);
+              [...mp.children].find(x => x.getAttribute("label") == label).doCommand(); mp.hidePopup();
+            };
+            // a) Titel, dann Priorität, beide vor der ersten Antwort
+            const a = await mk("Halo Schnell A"); await waehle(a, "Halo Schnell A");
+            halt(); await titel("Halo Schnell A neu"); await menue("star", "High"); await ruhig(300);
+            out.aZugleich = rufe; auf();
+            out.a = !!(await spaeter(async () => { const x = await c.getItem(a); return x.title == "Halo Schnell A neu" && x.priority == 1; }));
+            // b) Titel, dann Fälligkeit offen, während die Antwort eintrifft
+            const b = await mk("Halo Schnell B"); await waehle(b, "Halo Schnell B");
+            halt(); await titel("Halo Schnell B neu");
+            row("clock").querySelector(".mc-ti-value").click();
+            const feld = await bis(() => row("clock").querySelector(".mc-ti-dates"), "Datumsfeld", 3000);
+            auf(); await spaeter(async () => (await c.getItem(b)).title == "Halo Schnell B neu"); await ruhig(600);
+            out.bOffen = feld.isConnected;
+            const te = feld.querySelector(".mc-time-edit");
+            te?.dispatchEvent(new w.WheelEvent("wheel", { deltaY: -40, deltaMode: 0, bubbles: true, cancelable: true }));
+            te?.querySelector(".mc-time-seg").dispatchEvent(new w.KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+            const uhr = x => { const j = cal.dtz.dateTimeToJsDate(x.dueDate.getInTimezone(cal.dtz.defaultTimezone)); return [j.getHours(), j.getMinutes()].join(":"); };
+            out.b = out.bOffen && !!(await spaeter(async () => { const x = await c.getItem(b); return x.title == "Halo Schnell B neu" && uhr(x) != "15:0"; }));
+            for (const p of d.querySelectorAll("panel.mc-date-panel")) p.hidePopup();
+            // c) die erste lehnt der Server ab: die zweite kommt trotzdem an
+            const k = await mk("Halo Schnell C"); await waehle(k, "Halo Schnell C");
+            halt(); ablehnen = true; await titel("Halo Schnell C neu"); await menue("star", "Low"); await ruhig(300); auf();
+            out.c = !!(await spaeter(async () => (await c.getItem(k)).priority == 9));
+            out.cTitel = (await c.getItem(k)).title;
+            // d) Titel, dann andere Liste, dann Priorität
+            const e = await mk("Halo Schnell D"); await waehle(e, "Halo Schnell D");
+            halt(); await titel("Halo Schnell D neu"); await menue("list", "Halo Zweite Liste"); await menue("star", "Medium"); await ruhig(300); auf();
+            out.d = !!(await spaeter(async () => { const x = await zwei.getItem(e); return x?.title == "Halo Schnell D neu" && x.priority == 5; }));
+            // (über die Datenbank: getItem liefert aus Thunderbirds Zwischenspeicher, in den ein Neuaufbau der Liste während des Löschens den Eintrag zurückholt)
+            out.dWeg = !(await items("Halo Schnell D neu")).length;
+            // e) eigenes Fenster: Titel, dann „Complete“; danach Titel im Fenster und Karte im Kanban nach „In Progress“
+            const f = await mk("Halo Schnell E");
+            w.modifyEventWithDialog(await c.getItem(f), true);
+            const nw = await bis(() => wins()[0], "Aufgabenfenster", 6000), nd = nw.document;
+            await bis(() => nd.querySelector("#mcTaskInfo .mc-ti-row") && nd.getElementById("calendar-task-details-title")?.textContent, "Ansicht gefüllt", 6000); await ruhig(400);
+            halt(); await titel("Halo Schnell E neu", nd); nd.getElementById("task-actions-markcompleted").click(); await ruhig(300); auf();
+            out.e = !!(await spaeter(async () => { const x = await c.getItem(f); return x.title == "Halo Schnell E neu" && x.isCompleted; }));
+            out.eGezeigt = !!(await until(() => nd.getElementById("calendar-task-details-title").textContent == "Halo Schnell E neu" && !nd.querySelector("#calendar-task-details-title input"), 4000));
+            if (!out.eGezeigt) return out;
+            w.focus(); Services.prefs.setCharPref("extensions.mailcards.taskView", "board");
+            const list = d.getElementById("mcTaskCards");
+            const karte = () => [...list.querySelectorAll(".mc-tb-col .mc-tc[data-index]")].find(x => x.__mcTask?.id == f);
+            await bis(karte, "Karte im Kanban", 6000); await ruhig(400);
+            halt(); await titel("Halo Schnell E zuletzt", nd);
+            const k0 = karte(), r0 = k0.getBoundingClientRect(), r1 = list.querySelectorAll(".mc-tb-col")[1].getBoundingClientRect();
+            const ev = (type, x, y, t = w) => t.dispatchEvent(new w.MouseEvent(type, { bubbles: true, cancelable: true, button: 0, clientX: x, clientY: y, view: w }));
+            ev("mousedown", r0.left + 60, r0.top + 10, k0.querySelector(".mc-tc-title")); ev("mousemove", r0.left + 70, r0.top + 14);
+            ev("mousemove", r1.left + r1.width / 2, r1.top + r1.height / 2); ev("mouseup", r1.left + r1.width / 2, r1.top + r1.height / 2);
+            await ruhig(300); auf();
+            out.f = !!(await spaeter(async () => { const x = await c.getItem(f); return x.title == "Halo Schnell E zuletzt" && x.percentComplete == 50; }));
+          } finally {
+            auf(); await ruhig(300);
+            delete raw.modifyItem; if (raw.modifyItem != orig) raw.modifyItem = orig;
+            for (const x of wins()) x.close();
+            d.getElementById("mcTaskInfoMenu")?.hidePopup();
+            Services.prefs.clearUserPref("extensions.mailcards.taskView");
+            for (const id of ids) { try { const it = await c.getItem(id); if (it) await c.deleteItem(it); } catch {} }
+            for (const x of [...tm.tabInfo].slice(1)) tm.closeTab(x);
+            cal.manager.unregisterCalendar(zwei);
+          }
+          return out;""")
+        ok = (res.get("aZugleich") == 1 and res.get("a") and res.get("bOffen") and res.get("b") and res.get("c")
+              and res.get("cTitel") == "Halo Schnell C" and res.get("d") and res.get("dWeg") and res.get("e") and res.get("f"))
+        return ok, f"{res}"
+    check("Aufgaben: zwei schnelle Änderungen bei langsamem Server bleiben beide (Titel und Priorität, offenes Datum, erste abgelehnt, andere Liste, eigenes Fenster mit Complete, Kanban)", task_quick_changes, results)
+
+    def task_quick_series():
+        # Serie: Start für alle verschoben bzw. „All Day“ für alle eingeschaltet, gleich danach (Server antwortet noch nicht)
+        # Priorität nur für das gezeigte Vorkommen: die Verschiebung bleibt, und die Ausnahme sitzt am verschobenen Vorkommen
+        # (sonst käme sie als zusätzliches Vorkommen an einem Tag bzw. zu einer Uhrzeit außerhalb der Serie dazu)
+        res = m.js(CAL_CHECK_JS + r"""
+          await groesse(1500, 900, 400);
+          Services.prefs.clearUserPref("extensions.mailcards.taskView");
+          for (let x = occNow(); x; x = occNow()) { x.close(); await till(() => x.closed, 4000); }
+          const { CalTodo } = ChromeUtils.importESModule("resource:///modules/CalTodo.sys.mjs");
+          const { CalRecurrenceInfo } = ChromeUtils.importESModule("resource:///modules/CalRecurrenceInfo.sys.mjs");
+          const c = testCalendar(), raw = c.wrappedJSObject || c, orig = raw.modifyItem, out = {};
+          const antwort = async all => { const pw = await occWin(6000); if (!pw) return false;
+            await bis(() => pw.document.getElementById("accept-parent-button")?.label, "Knöpfe beschriftet", 4000);
+            pw.document.getElementById(all ? "accept-parent-button" : "accept-occurrence-button").doCommand(); await till(() => pw.closed, 4000); return true; };
+          const lauf = async art => {
+            let auf = () => {}, rufe = 0; const tor = new Promise(r => (auf = r)), o = {};
+            const t = new CalTodo(); t.title = "Halo Schnell Serie " + art; t.calendar = c;
+            const start = cal.dtz.now(); start.day -= 1; start.hour = 9; start.minute = 0; start.second = 0; t.entryDate = start;
+            const ri = new CalRecurrenceInfo(t); ri.appendRecurrenceItem(cal.createRecurrenceRule("RRULE:FREQ=WEEKLY")); t.recurrenceInfo = ri;
+            const saved = await c.addItem(t);
+            const von = start.clone(); von.day -= 1; const bisDann = start.clone(); bisDann.day += 30;
+            const zahl = x => x.recurrenceInfo.getOccurrences(von, bisDann, 0).length, ohne = zahl(saved);
+            raw.modifyItem = async function (n, alt) { rufe++; await tor; return orig.call(this, n, alt); };
+            try {
+              const tree = d.getElementById("calendar-task-tree");
+              const row = icon => d.querySelector(`#mcTaskInfo .mc-ti-row[data-icon="${icon}"]`);
+              await bis(() => (tree.mTaskArray || []).some(x => x.id == saved.id), "Vorkommen in der Liste", 6000);
+              tree.view.selection.clearSelection();
+              tree.view.selection.select(tree.mTaskArray.findIndex(x => x.id == saved.id));
+              await bis(() => tree.currentTask?.id == saved.id && d.getElementById("calendar-task-details-title")?.textContent.includes(t.title) && row("calendar") && row("star"), "Details", 6000); await ruhig(300);
+              o.vorkommen = !!tree.currentTask.recurrenceId;
+              if (art == "Zeit") {
+                row("calendar").querySelector(".mc-ti-value").click();
+                const feld = await bis(() => row("calendar").querySelector(".mc-ti-dates .mc-time-edit"), "Uhrzeit", 3000);
+                feld.dispatchEvent(new w.WheelEvent("wheel", { deltaY: -40, deltaMode: 0, bubbles: true, cancelable: true }));
+                later(() => feld.querySelector(".mc-time-seg").dispatchEvent(new w.KeyboardEvent("keydown", { key: "Enter", bubbles: true })));
+              } else {
+                later(() => row("sun").querySelector("input").click());
+              }
+              o.alle = await antwort(true);
+              await bis(() => rufe == 1, "Serie beim Server", 3000);
+              row("star").querySelector(".mc-ti-value").click();
+              const mp = await bis(() => { const x = d.getElementById("mcTaskInfoMenu"); return x?.state == "open" ? x : null; }, "Menü Priority", 3000);
+              later(() => { [...mp.children].find(x => x.getAttribute("label") == "High").doCommand(); mp.hidePopup(); });
+              o.eines = await antwort(false);
+              await ruhig(300); auf();
+              let p; for (let i = 0; i < 100; i++) { p = await c.getItem(saved.id); if (p.recurrenceInfo?.getExceptionIds().length) break; await takt(50); }
+              const ex = p.recurrenceInfo.getExceptionIds(), e0 = ex.length ? p.recurrenceInfo.getExceptionFor(ex[0]) : null;
+              o.verschoben = art == "Zeit" ? !p.entryDate.isDate && p.entryDate.hour == 10 : p.entryDate.isDate;
+              o.ausnahmen = ex.length; o.gleichViele = zahl(p) == ohne;
+              o.prio = [p.priority, e0?.priority];
+              o.start = !!e0 && e0.entryDate.isDate == p.entryDate.isDate && e0.entryDate.compare(ex[0]) == 0;
+            } finally {
+              auf(); await ruhig(300);
+              delete raw.modifyItem; if (raw.modifyItem != orig) raw.modifyItem = orig;
+              for (let x = occNow(); x; x = occNow()) { x.close(); await till(() => x.closed, 4000); }
+              for (const x of d.querySelectorAll("panel.mc-date-panel")) x.hidePopup();
+              try { const it = await c.getItem(saved.id); if (it) await c.deleteItem(it); } catch {}
+            }
+            return o;
+          };
+          try {
+            tm.openTab("tasks", {}); await bis(() => d.getElementById("calendar-task-tree"), "Aufgabenliste", 6000); await ruhig(800);
+            w.taskViewUpdate("mcTasks-all"); await ruhig(600);
+            out.Zeit = await lauf("Zeit"); out.Tag = await lauf("Tag");
+          } finally {
+            for (const x of [...tm.tabInfo].slice(1)) tm.closeTab(x);
+          }
+          return out;""")
+        soll = {"vorkommen": True, "alle": True, "eines": True, "verschoben": True, "ausnahmen": 1, "gleichViele": True, "prio": [0, 1], "start": True}
+        ok = res.get("Zeit") == soll and res.get("Tag") == soll
+        return ok, f"{res}"
+    check("Aufgaben: Serie für alle verschieben oder ganztägig machen und gleich danach nur ein Vorkommen ändern (langsamer Server) – beides bleibt, die Ausnahme sitzt am verschobenen Vorkommen", task_quick_series, results)
 
     def task_bar_cancel():
         # Rechtsklick auf den Fortschrittsstrich, „Cancelled“: auch eine erledigte Aufgabe wird abgesagt (vorher blieb sie
@@ -34337,6 +35811,90 @@ Neu
             ok = ok and any(t.lower() == "rechnung" for t in res["marks"])
         return ok, f"{res}"
     check("Suche: alle Postfächer, Datum, Trefferzahl, Markierung, zurück zum Ordner", mail_search, results)
+
+    def mail_search_one_view():
+        # Suche und Eingrenzungen gelten nur in der Mail-Ansicht, in der gesucht wurde: vorher startete ein Ordnerklick
+        # in einem zweiten Mail-Tab oder Fenster dort dieselbe Suche und änderte den Bereich der ersten. Je für Tab und
+        # Fenster: Ordnerwechsel nebenan zeigt den Ordner (Feld leer, keine Kapsel), die erste Suche behält Treffer, Bereich,
+        # Text und Kapsel. Eine eigene Suche nebenan beendet die erste (es gibt nur einen Suchordner), die Kapsel der ersten
+        # gilt für sie nicht; ist die Ansicht mit der Suche geschlossen, läuft die Suche nicht im anderen Fenster weiter
+        # (je Fall ein eigener Aufruf, jeder bleibt so auch auf langsamen Rechnern unter der Zeitgrenze)
+        res = {fall: m.js(r"""
+          const FALL = "%s";
+          const { MailServices } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
+          try { MailServices.accounts.localFoldersServer; } catch { MailServices.accounts.createLocalMailAccount(); await ruhig(500); }
+          const root = MailServices.accounts.localFoldersServer.rootFolder;
+          const mail = (n, subject) => `From: Shop <shop@example.invalid>\r\nTo: Halo <h@example.invalid>\r\nSubject: ${subject}\r\nDate: 1 Oct 2026 10:0${n}:00 +0200\r\nMessage-ID: <halo-eine-${n}@example.invalid>\r\nContent-Type: text/plain; charset=UTF-8\r\n\r\nText\r\n`;
+          const ordner = async (name, mails) => { if (!root.containsChildNamed(name)) { root.createSubfolder(name, null); await bis(() => root.containsChildNamed(name), "Ordner " + name, 4000); }
+            const f = root.getChildNamed(name); if (!f.getTotalMessages(false)) { const lf = f.QueryInterface(Ci.nsIMsgLocalMailFolder); mails.forEach(x => lf.addMessage(mail(...x)));
+              await bis(() => f.getTotalMessages(false) >= mails.length, "Mails in " + name, 5000); } return f; };
+          const A = await ordner("EineSucheA", [[1, "Kasuarix eins"], [2, "Kasuarix zwei"], [3, "Anderes"]]);
+          const B = await ordner("EineSucheB", [[4, "Kasuarix drei"], [5, "Numbatix vier"]]);
+          const C = await ordner("EineSucheC", [[6, "Kasuarix fuenf"], [7, "Weiteres"], [8, "Noch eins"], [9, "Und eins"]]);
+          const { ExtensionParent } = ChromeUtils.importESModule("resource://gre/modules/ExtensionParent.sys.mjs");
+          const halo = ExtensionParent.GlobalManager.getExtension("%s").experimentAPIManager.global;
+          const bar = x => x.document.querySelector("#unifiedToolbarContent global-search-bar");
+          const feld = x => bar(x)?.shadowRoot?.querySelector("input")?.value ?? null;
+          const kapseln = x => bar(x)?.shadowRoot?.querySelectorAll(".mc-cap").length ?? 0;
+          const suche = (x, text) => { bar(x).overrideSearchTerm?.(text); bar(x).dispatchEvent(new x.CustomEvent("search", { detail: text, cancelable: true })); };
+          const fertig = a => !a.document.documentElement.hasAttribute("mc-search-stage") && !a.gViewWrapper?.searching;
+          const betreffe = a => [...Array(a.gDBView?.rowCount || 0).keys()].map(i => a.gDBView.getMsgHdrAt(i).mime2DecodedSubject).sort().join();
+          const inSuche = a => !!a.gFolder && ![A.URI, B.URI, C.URI].includes(a.gFolder.URI);
+          const zeige = async (a, f) => { a.displayFolder(f.URI); await bis(() => a.gFolder && a.gDBView, "Ordner " + f.name, 6000); };
+          const treffer = a => inSuche(a) && fertig(a) && betreffe(a);
+          const a1 = await toMail(); await zeige(a1, A); await ruhig(500);
+          const eine = async (oeffnen, nachVorn, schliessen) => {
+            const out = {};
+            await nachVorn(true); await zeige(a1, A);
+            // Text und Kapsel (Betreff)
+            bar(w).overrideSearchTerm("kasuarix"); w.__haloEine = true;
+            Cu.evalInSandbox(`{ const x = Services.wm.getEnumerator("mail:3pane"); for (const h of x) if (h.__haloEine) enhancer.setSearchFilters(h, [{ kind: "subject", value: "kasuarix" }], "kasuarix"); }`, halo); delete w.__haloEine;
+            await until(() => (treffer(a1) || "").includes("Kasuarix fuenf"), 8000); await ruhig(600);
+            out.vorher = betreffe(a1);
+            const [x2, a2] = await oeffnen(); await nachVorn(false); await ruhig(800);
+            out.feld2 = [feld(x2), kapseln(x2)];
+            // Ordnerwechsel nebenan
+            await zeige(a2, C); await until(() => inSuche(a2), 1500); await ruhig(600);
+            out.ordner2 = a2.gFolder?.name; out.zeilen2 = a2.gDBView?.rowCount;
+            await nachVorn(true); await ruhig(600);
+            out.nachher = betreffe(a1); out.sucht1 = inSuche(a1); out.feld1 = [feld(w), kapseln(w)];
+            // eigene Suche nebenan: die erste endet, ihr Feld ist leer
+            await nachVorn(false); await ruhig(400); suche(x2, "numbatix");
+            await until(() => treffer(a2) == "Numbatix vier", 8000);
+            out.eigene = [inSuche(a2), betreffe(a2)];
+            await nachVorn(true); await until(() => a1.gFolder?.URI == A.URI && !feld(w), 3000); out.erste = [a1.gFolder?.name, feld(w), kapseln(w)];
+            await nachVorn(false); await ruhig(400); out.zweite = [inSuche(a2), betreffe(a2), feld(x2)];
+            // Ansicht mit der Suche geschlossen: Ordnerwechsel nebenan startet nichts
+            await schliessen(); await nachVorn(true); await zeige(a1, C); await until(() => inSuche(a1), 1500); await ruhig(400);
+            out.zu = [a1.gFolder?.name, feld(w)];
+            await zeige(a1, A); await ruhig(400);
+            return out; };
+          let res = null;
+          let tab = null, win2 = null;
+          try {
+            if (FALL == "tab") res = await eine(async () => { const vor = new Set(tm.tabInfo); tm.openTab("mail3PaneTab", { folderURI: B.URI, background: false });
+                tab = await bis(() => tm.tabInfo.find(t => !vor.has(t) && t.mode.name == "mail3PaneTab"), "zweiter Mail-Tab", 8000);
+                return [w, await bis(() => (c => c?.document.documentElement && c.document.__mcPatched && c.gFolder && c.gDBView ? c : null)(tab.chromeBrowser?.contentWindow), "Mail-Ansicht im Tab", 10000)]; },
+              async erste => { tm.switchToTab(erste ? 0 : tm.tabInfo.indexOf(tab)); await ruhig(500); },
+              async () => { tm.closeTab(tab); await bis(() => !tm.tabInfo.includes(tab), "Tab zu", 5000); tab = null; });
+            else res = await eine(async () => { const vor = new Set(Services.wm.getEnumerator("mail:3pane")); w.MsgOpenNewWindowForFolder(B.URI, -1);
+                win2 = await bis(() => [...Services.wm.getEnumerator("mail:3pane")].find(x => !vor.has(x)), "zweites Fenster", 10000);
+                const a2 = await bis(() => { const c = win2.document.getElementById("tabmail")?.currentAbout3Pane; return c?.document.__mcPatched && c.gFolder && c.gDBView && bar(win2)?.shadowRoot && win2.__mcSearchMode ? c : null; }, "Mail-Ansicht im Fenster", 15000);
+                return [win2, a2]; },
+              async () => {},
+              async () => { win2.close(); await bis(() => win2.closed, "Fenster zu", 5000); win2 = null; await ruhig(500); });
+          } finally {
+            if (tab) tm.closeTab(tab); if (win2) win2.close();
+            tm.switchToTab(0); await ruhig(400); suche(w, ""); await until(() => !inSuche(a1), 3000); await ruhig(400);
+          }
+          return res;""" % (fall, ADDON_ID)) for fall in ("tab", "fenster")}
+        soll = {"feld2": ["", 0], "ordner2": "EineSucheC", "zeilen2": 4, "sucht1": True, "feld1": ["kasuarix", 1],
+                "eigene": [True, "Numbatix vier"], "erste": ["EineSucheA", "", 0], "zweite": [True, "Numbatix vier", "numbatix"],
+                "zu": ["EineSucheC", ""]}
+        falsch = {k: {f: r.get(f) for f, v in soll.items() if r.get(f) != v} for k, r in res.items()}
+        ok = not any(falsch.values()) and all("Kasuarix fuenf" in r["vorher"] and r["vorher"] == r["nachher"] for r in res.values())
+        return ok, f"falsch: {falsch}; {res}"
+    check("Suche: gilt nur in dem Tab und Fenster, in dem gesucht wurde (Ordnerwechsel nebenan zeigt den Ordner, die Treffer bleiben; eigene Suche nebenan beendet die erste)", mail_search_one_view, results)
 
     def mail_search_address():
         # Suche nach einer Adresse, die in der Karte nicht steht: wie Apple Mail ist der angezeigte Name des Absenders

@@ -1979,6 +1979,11 @@ class EnhancerOberflaeche {
       try {
         hdrs = [...(win.gDBView?.getSelectedMsgHdrs() || [])];
       } catch {} // gewollt: ohne Mailliste (z. B. Kontextmenü eines Ordners) gibt es keine gewählten Mails
+      // Konversation: gilt das Menü einer Karte, zählt deren Mail (mailliste.js)
+      const cardHdr = popup.__mcCardHdr?.();
+      if (cardHdr) {
+        hdrs = [cardHdr];
+      }
       const first = hdrs[0];
       const unread = hdrs.some(h => !h.isRead);
       const junk = first?.getStringProperty("junkscore") == Ci.nsIJunkMailPlugin.IS_SPAM_SCORE && hdrs.length == 1;

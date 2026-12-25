@@ -162,50 +162,15 @@ class EnhancerMailliste {
     }
   }
 
-  // Leseansicht: ganze Konversation als Karten (ConversationCards) über
-  // Thunderbirds Anzeige von Einzelmail bzw. Faden-Zusammenfassung
-  hookConversation(win) {
+  // Konversation (Leseansicht: about:3pane, eigenes Fenster: dessen about:message): Befehle der Tasten,
+  // der Symbol- und Menüleiste und des Rechtsklick-Menüs wirken auf die umrandete Karte bzw. die unter
+  // dem Zeiger. listHdrs: die Mails, auf die Thunderbird selbst wirken würde. Ergebnis: menuCard() und
+  // hookController(commandController, answerCard(Befehl), restore) für Antworten und Weiterleiten
+  hookCardCommands(win, conv, { owner, listHdrs: ownHdrs }) {
     const self = this;
-    const pane = win.document.getElementById("messagePane");
-    if (!pane || pane.__mcConv === HOOK_OWNER || typeof pane.displayMessage != "function") {
-      return;
-    }
-    // (Reste einer älteren Fassung entfernen)
-    win.document.getElementById("mcConversation")?.remove();
-    pane.__mcConversation?.hide();
-    delete pane.displayMessage;
-    delete pane.displayMessages;
-    delete pane.clearAll;
-    delete pane.displayWebPage;
-    pane.__mcConv = HOOK_OWNER;
-    const conv = new ConversationCards(win, pane);
-    pane.__mcConversation = conv;
-    const unhookArrivals = this.hookConversationArrivals(win, conv);
-    // zugeklappter Faden: Thunderbird graut Antworten und Weiterleiten aus
-    // bzw. blendet sie im Kontextmenü aus (mehrere Mails gewählt) – wie Apple
-    // Mail wirken sie auf die neueste bzw. gewählte Mail der Konversation; ebenso
-    // bei einer einzelnen gewählten Mail, deren Konversation als Karten steht
-    // (keine Karte gewählt: die neueste, nicht die ältere Mail aus der Liste)
-    const cc = win.commandController;
-    const CONV_CMDS = new Set(["cmd_reply", "cmd_replySender", "cmd_replyall", "cmd_replylist", "cmd_forward", "cmd_forwardInline",
-      "cmd_forwardAttachment", "cmd_editAsNew", "cmd_redirect"]);
-    const target = () => {
-      const view = win.gDBView;
-      let hdrs = [];
-      try {
-        hdrs = [...(view?.getSelectedMsgHdrs() || [])];
-      } catch {} // gewollt: ohne Ansicht keine gewählten Mails
-      return threadCommandTarget({
-        count: view?.selection?.count ?? 0,
-        numSelected: view?.numSelected ?? 0,
-        overridden: !!win.mailContextMenu?.selectionIsOverridden,
-        card: menuCard() || conv.threadTarget(),
-        hdrs,
-      });
-    };
-    const listTarget = () => menuCard() || (conv.thread || conv.copies ? conv.threadTarget() : null);
-    // Löschen, Umschalt+Entf, Archivieren, Verschieben, Kopieren, Gelesen und Stern
-    // wirken auf die umrandete Karte bzw. die Karte unter dem Rechtsklick, nicht
+    const CONV_CMDS = new Set([...ANSWER_CMDS, "cmd_editAsNew"]);
+    // Löschen, Umschalt+Entf, Archivieren, Verschieben, Kopieren, Gelesen, Stern,
+    // Schlagwörter, Spam, Speichern, Drucken, Öffnen und Regel anlegen wirken auf die umrandete Karte bzw. die Karte unter dem Rechtsklick, nicht
     // auf die Auswahl der Liste (die Karte kann aus „Gesendet“ stammen, der Faden
     // zugeklappt sein); Befehle ohne sicheren Weg für eine einzelne Karte sind dann
     // grau bzw. im Kontextmenü ausgeblendet – nie fällt ein Befehl auf die Liste
@@ -218,13 +183,15 @@ class EnhancerMailliste {
     function menuCard() {
       return conv.menuOpen && conv.menuCard?.isConnected && !conv.menuCard.closest(".mc-stack") ? conv.menuCard : null;
     }
+    const TAG_KEYS = Array.from({ length: 9 }, (_, n) => `cmd_tag${n + 1}`);
     const CARD_DO = new Set(["cmd_deleteMessage", "cmd_shiftDeleteMessage", "cmd_archive", "cmd_moveMessage", "cmd_copyMessage",
-      "cmd_moveToFolderAgain", "cmd_markAsRead", "cmd_markAsUnread", "cmd_toggleRead", "cmd_markAsFlagged"]);
-    const CARD_OFF = new Set(["cmd_tag", "cmd_tag1", "cmd_tag2", "cmd_tag3", "cmd_tag4", "cmd_tag5", "cmd_tag6", "cmd_tag7", "cmd_tag8",
-      "cmd_tag9", "cmd_addTag", "cmd_removeTags", "cmd_toggleTag", "cmd_markAsJunk", "cmd_markAsNotJunk", "cmd_recalculateJunkScore",
-      "cmd_killThread", "cmd_killSubthread", "cmd_watchThread", "cmd_saveAsFile", "cmd_openMessage", "cmd_openConversation",
-      "cmd_createFilterFromMenu", "cmd_applyFiltersToSelection", "cmd_copyDecryptedTo", "cmd_cancel", "cmd_editDraftMsg",
-      "cmd_newMsgFromTemplate", "cmd_editTemplateMsg", "cmd_markThreadAsRead", "cmd_downloadSelected"]);
+      "cmd_moveToFolderAgain", "cmd_markAsRead", "cmd_markAsUnread", "cmd_toggleRead", "cmd_markAsFlagged",
+      "cmd_tag", ...TAG_KEYS, "cmd_addTag", "cmd_removeTags", "cmd_toggleTag", "cmd_markAsJunk", "cmd_markAsNotJunk",
+      "cmd_saveAsFile", "cmd_print", "cmd_openMessage", "cmd_createFilterFromMenu", "cmd_editDraftMsg"]);
+    // Befehle zum ganzen Faden bzw. Ordner: für eine einzelne Karte gibt es sie nicht
+    const CARD_OFF = new Set(["cmd_recalculateJunkScore", "cmd_killThread", "cmd_killSubthread", "cmd_watchThread",
+      "cmd_openConversation", "cmd_applyFiltersToSelection", "cmd_copyDecryptedTo", "cmd_cancel", "cmd_newMsgFromTemplate",
+      "cmd_editTemplateMsg", "cmd_markThreadAsRead", "cmd_downloadSelected"]);
     // nach dem Löschen usw. der umrandeten Karte tun diese nichts bis zur nächsten Wahl
     const CARD_GONE = new Set(["cmd_deleteMessage", "cmd_shiftDeleteMessage", "cmd_archive", "cmd_moveMessage", "cmd_moveToFolderAgain",
       "cmd_markAsJunk", "cmd_markAsNotJunk"]);
@@ -243,7 +210,7 @@ class EnhancerMailliste {
       }
       let listHdrs = [];
       try {
-        listHdrs = [...(win.gDBView?.getSelectedMsgHdrs() || [])];
+        listHdrs = ownHdrs();
       } catch {} // gewollt: ohne Ansicht keine gewählten Mails
       const t = cardCommandTarget({
         stack: box.classList.contains("mc-stack"),
@@ -263,6 +230,49 @@ class EnhancerMailliste {
       } catch {
         return null; // gewollt: kein letzter Zielordner
       }
+    };
+    const isJunk = hdr => hdr.getStringProperty("junkscore") == String(Ci.nsIJunkMailPlugin.IS_SPAM_SCORE);
+    const cardWindow = card => card.querySelector(".mc-conv-browser")?.contentWindow || null;
+    const keywords = hdr => hdr.getStringProperty("keywords").split(" ").filter(Boolean);
+    const setTag = (hdr, key, on) => {
+      hdr.folder[on ? "addKeywordsToMessages" : "removeKeywordsFromMessages"]([hdr], key);
+    };
+    // Spam bzw. kein Spam wie Thunderbird: Einstufung setzen, den Filter lernen lassen und die Mail nach den
+    // Einstellungen des Kontos verschieben bzw. löschen. Ergebnis: ob sie ihren Ordner verlässt
+    const setJunk = (hdr, junk, msgWindow) => {
+      const f = hdr.folder, plugin = Ci.nsIJunkMailPlugin;
+      const old = hdr.getStringProperty("junkscore");
+      const db = f.msgDatabase;
+      db.setStringProperty(hdr.messageKey, "junkscore", String(junk ? plugin.IS_SPAM_SCORE : plugin.IS_HAM_SCORE));
+      db.setStringProperty(hdr.messageKey, "junkscoreorigin", "user");
+      try {
+        const filter = Cc["@mozilla.org/messenger/filter-plugin;1?name=bayesianfilter"].getService(plugin);
+        const was = old === "" ? plugin.UNCLASSIFIED : old == String(plugin.IS_SPAM_SCORE) ? plugin.JUNK : plugin.GOOD;
+        filter.setMessageClassification(f.getUriForMsg(hdr), was, junk ? plugin.JUNK : plugin.GOOD, msgWindow, null);
+      } catch (e) {
+        log("card junk training error", e);
+      }
+      const inJunk = f.isSpecialFolder(Ci.nsMsgFolderFlags.Junk, true);
+      const settings = f.server.spamSettings;
+      let dest = null;
+      if (junk && !inJunk && settings?.manualMark && f.canDeleteMessages) {
+        if (settings.manualMarkMode == Ci.nsISpamSettings.MANUAL_MARK_MODE_DELETE) {
+          f.deleteMessages([hdr], null, false, false, null, true);
+          return true;
+        }
+        dest = settings.spamFolderURI ? mailUtils().getExistingFolder(settings.spamFolderURI) : null;
+      } else if (!junk && inJunk) {
+        dest = f.server.rootFolder.getFolderWithFlags(Ci.nsMsgFolderFlags.Inbox);
+      }
+      if (!dest || dest == f) {
+        return false;
+      }
+      try {
+        MailServices.copy.copyMessages(f, [hdr], dest, true, null, true, true);
+      } catch {
+        MailServices.copy.copyMessages(f, [hdr], dest, true, null, msgWindow, true);
+      }
+      return true;
     };
     const cardEnabled = (command, t) => {
       if (t == "gesperrt" || CARD_OFF.has(command)) {
@@ -288,6 +298,16 @@ class EnhancerMailliste {
           return !hdr.isRead;
         case "cmd_markAsUnread":
           return hdr.isRead;
+        case "cmd_markAsJunk":
+          return !isJunk(hdr);
+        case "cmd_markAsNotJunk":
+          return isJunk(hdr);
+        case "cmd_createFilterFromMenu":
+          return !!f.server.canHaveFilters;
+        case "cmd_editDraftMsg":
+          return isDraft(hdr);
+        case "cmd_print":
+          return !!cardWindow(t);
       }
       return true;
     };
@@ -328,7 +348,9 @@ class EnhancerMailliste {
           case "cmd_archive": {
             const Archiver = archiverClass();
             const archiver = new Archiver();
+            // ältere Fassung (ESR): msgWindow, sonst gäbe es dort kein Rückgängig
             archiver.interactive = true;
+            archiver.msgWindow = msgWindow;
             archiver.archiveMessages([hdr]);
             gone = true;
             break;
@@ -343,11 +365,75 @@ class EnhancerMailliste {
           case "cmd_markAsRead":
           case "cmd_markAsUnread":
           case "cmd_toggleRead":
+            // sonst setzte der Lesezeitgeber der Karte die Mail gleich wieder auf gelesen
+            win.commandController?._clearReadTimer?.();
+            cardWindow(t)?.commandController?._clearReadTimer?.();
             f.markMessagesRead([hdr], command == "cmd_toggleRead" ? !hdr.isRead : command == "cmd_markAsRead");
             break;
           case "cmd_markAsFlagged":
             f.markMessagesFlagged([hdr], !hdr.isFlagged);
             break;
+          case "cmd_tag":
+            return;
+          case "cmd_addTag":
+            win.top.openDialog("chrome://messenger/content/newTagDialog.xhtml", "", "chrome,titlebar,modal,centerscreen", {
+              result: "",
+              okCallback: (name, color) => {
+                MailServices.tags.addTag(name, color, "");
+                const key = MailServices.tags.getKeyForTag(name);
+                ChromeUtils.importESModule("resource:///modules/TagUtils.sys.mjs").TagUtils.addTagToAllDocumentSheets(key, color);
+                setTag(hdr, key, true);
+                return true;
+              },
+            });
+            break;
+          case "cmd_removeTags": {
+            const known = new Set(MailServices.tags.getAllTags().map(x => x.key));
+            const keys = keywords(hdr).filter(k => known.has(k));
+            if (keys.length) {
+              setTag(hdr, keys.join(" "), false);
+            }
+            break;
+          }
+          case "cmd_toggleTag": {
+            // nach dem Stand der Karte, nicht nach dem Häkchen (das Menü der Menüleiste zeigt die Listenmail)
+            const key = args[0]?.target?.value || args[0]?.target?.getAttribute?.("value");
+            if (key) {
+              setTag(hdr, key, !keywords(hdr).includes(key));
+            }
+            break;
+          }
+          case "cmd_markAsJunk":
+          case "cmd_markAsNotJunk": {
+            const junk = command == "cmd_markAsJunk";
+            if (junk && Services.prefs.getBoolPref("mailnews.ui.junk.manualMarkAsJunkMarksRead", true)) {
+              cardWindow(t)?.commandController?._clearReadTimer?.();
+              f.markMessagesRead([hdr], true);
+            }
+            gone = setJunk(hdr, junk, msgWindow);
+            break;
+          }
+          case "cmd_saveAsFile":
+            win.top.SaveAsFile([f.getUriForMsg(hdr)]);
+            break;
+          case "cmd_print":
+            win.top.PrintUtils.startPrintWindow(cardWindow(t).getMessagePaneBrowser().browsingContext, {});
+            break;
+          case "cmd_openMessage":
+            mailUtils().displayMessages([hdr], null, win.top.document.getElementById("tabmail"));
+            break;
+          case "cmd_createFilterFromMenu":
+            win.top.MsgFilters(MailServices.headerParser.parseDecodedHeader(hdr.mime2DecodedAuthor || hdr.author)[0]?.email || "", f);
+            break;
+          case "cmd_editDraftMsg":
+            win.top.ComposeMessage(Ci.nsIMsgCompType.Draft, Ci.nsIMsgCompFormat.Default, f, [f.getUriForMsg(hdr)]);
+            break;
+          default: {
+            const key = TAG_KEYS.includes(command) && MailServices.tags.getAllTags()[TAG_KEYS.indexOf(command)]?.key;
+            if (key) {
+              setTag(hdr, key, !keywords(hdr).includes(key));
+            }
+          }
         }
       } catch (e) {
         log("card command error", command, e);
@@ -361,10 +447,7 @@ class EnhancerMailliste {
         }
         const box = t.parentNode;
         t.remove();
-        const count = box?.querySelector(".mc-conv-count");
-        if (count) {
-          count.textContent = tr("{n} messages", { n: box.querySelectorAll(".mc-conv-card").length });
-        }
+        updateConversationCount(box);
       }
       conv.refreshToolbar();
       win.top?.goUpdateCommand?.("cmd_delete");
@@ -395,6 +478,39 @@ class EnhancerMailliste {
           conv.menuOpen = true;
         }
       };
+      // Schlagwort-Menüs (Kontextmenü, Menüleiste, Symbolleiste) zeigen die Häkchen der Listenmail:
+      // gilt eine Karte, deren Stand setzen
+      const syncTags = popup => {
+        const t = cardTarget("cmd_toggleTag");
+        if (!t || t == "gesperrt") {
+          return;
+        }
+        const keys = keywords(t.__mcHdr);
+        const colors = new Map(MailServices.tags.getAllTags().map(x => [x.key, x.color]));
+        for (const item of popup.querySelectorAll(":scope > menuitem[value]")) {
+          const key = item.getAttribute("value");
+          if (colors.has(key)) {
+            item.toggleAttribute("checked", keys.includes(key));
+            if (item.classList.contains("mc-tag-item")) {
+              item.setAttribute("image", TagMenus.icon(colors.get(key), keys.includes(key)));
+            }
+          }
+        }
+        TagMenus.placeIcons(popup);
+      };
+      const onTagMenu = e => {
+        if (e.target.querySelector?.(":scope > menuitem.mc-tag-item")) {
+          syncTags(e.target);
+        }
+      };
+      win.addEventListener("popupshowing", onTagMenu);
+      // (das Hauptfenster überlebt den Tab: ohne Abmelden hielte es ihn nach dem Schließen im Speicher)
+      const top = win.top;
+      const offTop = () => top?.removeEventListener("popupshowing", onTagMenu);
+      if (top && top != win) {
+        top.addEventListener("popupshowing", onTagMenu);
+        win.addEventListener("unload", offTop, { once: true });
+      }
       // nach Thunderbirds Aufbau: Punkte ohne Befehl, die an der Liste hängen, für eine Kartenmail ausblenden
       const onShown = e => {
         const t = e.target == ctxPopup && cardTarget("cmd_deleteMessage");
@@ -403,12 +519,33 @@ class EnhancerMailliste {
         }
         const d = win.document;
         for (const id of ["mailContext-openNewTab", "mailContext-openNewWindow", "mailContext-openContainingFolder",
-          "mailContext-calendar-convert-menu", "mailContext-copyMessageLink", "mailContext-copyNewsLink", "mailContext-tags",
+          "mailContext-calendar-convert-menu", "mailContext-copyMessageLink", "mailContext-copyNewsLink",
           "mailContext-decryptToFolder", "mcRemindMenu"]) {
           const el = d.getElementById(id);
           if (el) {
             el.hidden = true;
           }
+        }
+        // Häkchen und Punkte nach dem Stand der Karte, nicht der Listenmail
+        const hdr = t.__mcHdr;
+        const show = (id, on) => {
+          const el = d.getElementById(id);
+          if (el) {
+            el.hidden = !on;
+          }
+        };
+        // (Gelesen/Ungelesen, Spam und den Text „Star“ setzt danach oberflaeche.js, siehe __mcCardHdr)
+        show("navContext-markAsJunk", !isJunk(hdr));
+        show("navContext-markAsNotJunk", isJunk(hdr));
+        d.getElementById("mailContext-markFlagged")?.toggleAttribute("checked", hdr.isFlagged);
+        show("mailContext-tags", true);
+        const tags = d.getElementById("mailContext-tagpopup");
+        if (tags) {
+          syncTags(tags);
+        }
+        const del = d.getElementById("navContext-delete");
+        if (del?.dataset.imapDeleted != "true") {
+          d.l10n?.setAttributes(del, "mail-context-messages-delete", { count: 1 });
         }
         const move = d.getElementById("mailContext-moveMenu"), copyMenu = d.getElementById("mailContext-copyMenu");
         if (move) {
@@ -425,20 +562,31 @@ class EnhancerMailliste {
           conv.menuCard = null;
         }
       };
+      ctxPopup.__mcCardHdr = () => {
+        const t = cardTarget("cmd_deleteMessage");
+        return t && t != "gesperrt" ? t.__mcHdr : null;
+      };
       win.addEventListener("popupshowing", onShowing, true);
       ctxPopup.addEventListener("popupshowing", onShown);
       ctxPopup.addEventListener("popuphidden", onHidden);
-      this.addWinRestorer(win, () => {
+      this.addWinRestorer(owner, () => {
         if (typeof openMenu == "function") {
           win.openContextMenu = openMenu;
         }
         win.removeEventListener("popupshowing", onShowing, true);
+        win.removeEventListener("popupshowing", onTagMenu);
+        win.removeEventListener("unload", offTop);
+        offTop();
         ctxPopup.removeEventListener("popupshowing", onShown);
         ctxPopup.removeEventListener("popuphidden", onHidden);
         delete ctxPopup.__mcCardMenu;
+        delete ctxPopup.__mcCardHdr;
       });
     }
-    if (cc && !cc.__mcConv) {
+    const hookController = (cc, answerCard, restore = true) => {
+      if (!cc || cc.__mcConv) {
+        return;
+      }
       const isOn = cc.isCommandEnabled, doIt = cc.doCommand;
       cc.__mcConv = true;
       cc.isCommandEnabled = function (command, ...rest) {
@@ -446,66 +594,87 @@ class EnhancerMailliste {
         if (t) {
           return cardEnabled(command, t);
         }
-        // „Reply to List“ wie bisher nur mit Karten eines zugeklappten Fadens (ohne sie kein Listenkopf bekannt;
-        // bei einer einzelnen gewählten Mail prüft Thunderbird selbst, ob sie von einer Liste kommt)
-        if (CONV_CMDS.has(command) && (command == "cmd_replylist" ? listTarget() : target())) {
-          return true;
-        }
-        return isOn.call(this, command, ...rest);
+        // Antworten und Weiterleiten nie auf einen Entwurf
+        const card = CONV_CMDS.has(command) && answerCard(command);
+        return card ? !(ANSWER_CMDS.has(command) && isDraft(card.__mcHdr)) : isOn.call(this, command, ...rest);
       };
       cc.doCommand = function (command, ...rest) {
-        const t = cardTarget(command);
+        // Doppelklick und Eingabetaste in der Liste öffnen die Zeile, nicht die Karte
+        const fromList = command == "cmd_openMessage" && rest[0]?.target?.closest?.("#threadTree");
+        const t = !fromList && cardTarget(command);
         if (t) {
           return cardRun(command, t, rest);
         }
-        const card = CONV_CMDS.has(command) && (command == "cmd_replylist" ? listTarget() : target());
-        if (card) {
-          return self.cardAction({}, card, command);
-        }
-        return doIt.call(this, command, ...rest);
+        const card = CONV_CMDS.has(command) && answerCard(command);
+        return card ? self.cardAction({}, card, command) : doIt.call(this, command, ...rest);
       };
-      this.addWinRestorer(win, () => {
-        cc.isCommandEnabled = isOn;
-        cc.doCommand = doIt;
-        delete cc.__mcConv;
-      });
+      if (restore) {
+        this.addWinRestorer(owner, () => {
+          cc.isCommandEnabled = isOn;
+          cc.doCommand = doIt;
+          delete cc.__mcConv;
+        });
+      }
+    };
+    return { menuCard, hookController };
+  }
+
+  // Leseansicht: ganze Konversation als Karten (ConversationCards) über
+  // Thunderbirds Anzeige von Einzelmail bzw. Faden-Zusammenfassung
+  hookConversation(win) {
+    const self = this;
+    const pane = win.document.getElementById("messagePane");
+    if (!pane || pane.__mcConv === HOOK_OWNER || typeof pane.displayMessage != "function") {
+      return;
     }
+    // (Reste einer älteren Fassung entfernen)
+    win.document.getElementById("mcConversation")?.remove();
+    pane.__mcConversation?.hide();
+    delete pane.displayMessage;
+    delete pane.displayMessages;
+    delete pane.clearAll;
+    delete pane.displayWebPage;
+    pane.__mcConv = HOOK_OWNER;
+    const conv = new ConversationCards(win, pane);
+    pane.__mcConversation = conv;
+    const unhookArrivals = this.hookConversationArrivals(win, conv);
+    // zugeklappter Faden: Thunderbird graut Antworten und Weiterleiten aus
+    // bzw. blendet sie im Kontextmenü aus (mehrere Mails gewählt) – wie Apple
+    // Mail wirken sie auf die neueste bzw. gewählte Mail der Konversation; ebenso
+    // bei einer einzelnen gewählten Mail, deren Konversation als Karten steht
+    // (keine Karte gewählt: die neueste, nicht die ältere Mail aus der Liste)
+    const cc = win.commandController;
+    let menuCard = () => null;
+    const target = () => {
+      const view = win.gDBView;
+      let hdrs = [];
+      try {
+        hdrs = [...(view?.getSelectedMsgHdrs() || [])];
+      } catch {} // gewollt: ohne Ansicht keine gewählten Mails
+      return threadCommandTarget({
+        count: view?.selection?.count ?? 0,
+        numSelected: view?.numSelected ?? 0,
+        overridden: !!win.mailContextMenu?.selectionIsOverridden,
+        card: menuCard() || conv.threadTarget(),
+        hdrs,
+      });
+    };
+    const listTarget = () => menuCard() || (conv.thread || conv.copies ? conv.threadTarget() : null);
+    // Befehle und Rechtsklick-Menü auf die Karten lenken; Antworten und Weiterleiten auf die
+    // angeklickte bzw. neueste Karte
+    const cards = this.hookCardCommands(win, conv, {
+      owner: win,
+      listHdrs: () => [...(win.gDBView?.getSelectedMsgHdrs() || [])],
+    });
+    menuCard = cards.menuCard;
+    cards.hookController(cc, command => command == "cmd_replylist" ? listTarget() : target());
     // Liegt der Fokus in einer Mailansicht (Thunderbirds Ansicht unter den Karten
     // oder eine Karte, nach Klick hinein), nimmt die Toolbar deren eigene
     // Befehle: sie antworteten auf die in der Liste gewählte Mail. Auch dort
     // auf die angeklickte bzw. neueste Karte lenken (Board Qywmk)
     // (Karten verschwinden samt Mailansicht: nur Thunderbirds eigene Ansicht bekommt einen Restorer)
-    const hookMessageWindow = (cw, restore = true) => {
-      const mc = cw?.commandController;
-      if (!mc || mc.__mcConv) {
-        return;
-      }
-      const isOn = mc.isCommandEnabled, doIt = mc.doCommand;
-      mc.__mcConv = true;
-      const card = command => CONV_CMDS.has(command) && command != "cmd_replylist" && (menuCard() || conv.threadTarget());
-      mc.isCommandEnabled = function (command, ...rest) {
-        const ct = cardTarget(command);
-        if (ct) {
-          return cardEnabled(command, ct);
-        }
-        return card(command) ? true : isOn.call(this, command, ...rest);
-      };
-      mc.doCommand = function (command, ...rest) {
-        const ct = cardTarget(command);
-        if (ct) {
-          return cardRun(command, ct, rest);
-        }
-        const t = card(command);
-        return t ? self.cardAction({}, t, command) : doIt.call(this, command, ...rest);
-      };
-      if (restore) {
-        this.addWinRestorer(win, () => {
-          mc.isCommandEnabled = isOn;
-          mc.doCommand = doIt;
-          delete mc.__mcConv;
-        });
-      }
-    };
+    const hookMessageWindow = (cw, restore = true) => cards.hookController(cw?.commandController,
+      command => command != "cmd_replylist" && (menuCard() || conv.threadTarget()), restore);
     conv.onCardWindow = cw => hookMessageWindow(cw, false);
     const one = pane.displayMessage, many = pane.displayMessages;
     // Thunderbird leert die Leseansicht auch ohne displayMessage (Ordnerwechsel:
@@ -651,6 +820,14 @@ class EnhancerMailliste {
   // an die angezeigte Konversation weitergeben (ConversationCards.arrived);
   // liefert die Abmeldung
   hookConversationArrivals(win, conv) {
+    // gelöschte bzw. verschobene Mails, die die Konversation noch nicht zeigt
+    const gone = (hdrs, moved) => {
+      try {
+        conv.restGone(hdrs, moved);
+      } catch (e) {
+        log("conversation rest error", e);
+      }
+    };
     const listener = {
       msgAdded: hdr => {
         // erst nach Thunderbirds eigener Verarbeitung (Liste, Faden)
@@ -665,6 +842,12 @@ class EnhancerMailliste {
       // Mail aus dem Postausgang gesendet (Thunderbird löscht sie dort erst
       // nach der Kopie in Gesendet): Karte der Postausgangs-Kopie ersetzen
       msgsDeleted: hdrs => {
+        gone([...hdrs]);
+        try {
+          conv.draftsGone([...hdrs]);
+        } catch (e) {
+          log("conversation draft error", e);
+        }
         const queued = [...hdrs].filter(h => h?.folder?.getFlag(Ci.nsMsgFolderFlags.Queue));
         if (!queued.length) {
           return;
@@ -675,8 +858,13 @@ class EnhancerMailliste {
           log("conversation outbox error", e);
         }
       },
+      msgsMoveCopyCompleted: (isMove, from, dest, to) => {
+        if (isMove) {
+          gone([...from], [...(to || [])]);
+        }
+      },
     };
-    MailServices.mfn.addListener(listener, MailServices.mfn.msgAdded | MailServices.mfn.msgsDeleted);
+    MailServices.mfn.addListener(listener, MailServices.mfn.msgAdded | MailServices.mfn.msgsDeleted | MailServices.mfn.msgsMoveCopyCompleted);
     let on = true;
     const off = () => {
       if (on) {
@@ -720,6 +908,23 @@ class EnhancerMailliste {
         delete stack.__mcConversation;
       });
     }
+    // Befehle und Rechtsklick-Menü wie in der Leseansicht auf die Karten; Thunderbird selbst wirkt auf die
+    // Mail der Ansicht darunter (nach Klick auf eine Karte deren Mail)
+    const cards = this.hookCardCommands(mwin, conv, {
+      owner: top,
+      listHdrs: () => {
+        const shown = mwin.gMessage;
+        const card = [...(conv.box?.querySelectorAll(".mc-conv-card") || [])].find(c => sameMail(c.__mcHdr, shown));
+        return shown ? [card ? card.__mcHdr : shown] : [];
+      },
+    });
+    // Antworten: die Karte unter dem Rechtsklick; ein gewählter Entwurf wird nicht beantwortet
+    const answerCard = command => {
+      const selected = conv.box?.isConnected ? conv.box.querySelector(".mc-conv-card.mc-selected") : null;
+      return command != "cmd_replylist" && (cards.menuCard() || (isDraft(selected?.__mcHdr) ? selected : null));
+    };
+    cards.hookController(mwin.commandController, answerCard);
+    conv.onCardWindow = cw => cards.hookController(cw.commandController, answerCard, false);
     const orig = mwin.displayMessage;
     const wrapped = function (uri, ...rest) {
       // Klick auf eine Karte: die Mailansicht darunter folgt, die Karten bleiben
@@ -1983,11 +2188,12 @@ class EnhancerMailliste {
       if (self.isSearchFolder(win.gFolder)) {
         self.searchGroupView(win);
       }
-      if ((self.mailSearchTerm || self.mailSearchFilters?.length) && win.gFolder && !self.isSearchFolder(win.gFolder)) {
+      // (nur in der Mail-Ansicht der Suche, nicht in einem anderen Tab oder Fenster)
+      if ((self.mailSearchTerm || self.mailSearchFilters?.length) && win.gFolder && !self.isSearchFolder(win.gFolder) && self.ownsSearch(win)) {
         self.searchAllMailboxes = false; // Suche aus dem Kontakt: jetzt im gewählten Ordner
         self.searchScopeKey = "folder"; // (Bereich „Search“: das neu gewählte Postfach)
         self.searchPrevURI = win.gFolder.URI;
-        self.mailSearch(top, self.mailSearchTerm);
+        self.mailSearch(top, self.mailSearchTerm, win);
       }
       top.__mcSearchPlaceholder?.();
     };

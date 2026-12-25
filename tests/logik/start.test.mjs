@@ -67,3 +67,20 @@ test("start: beide Hälften laufen ohne Fehler durch (jeder Name nach der Teilun
   assert.deepEqual(zeilen.filter(z => z[0] == "start step error").map(z => [z[1], String(z[2])]), []);
   assert.ok(e.restorers.length > 20, `nur ${e.restorers.length} Aufräumer: start() lief nicht bis zum Ende`);
 });
+
+test("start: wirft ein nicht einzeln abgesicherter Schritt der Grundlagen, wird das Hauptfenster trotzdem eingehängt", () => {
+  const { CardEnhancer, context, zeilen } = mitProtokoll();
+  const eingehaengt = [];
+  context.ExtensionSupport = { registerWindowListener: name => eingehaengt.push(name), unregisterWindowListener() {} };
+  context.syncListView = () => {
+    throw new Error("syncListView kaputt");
+  };
+  const e = Object.create(CardEnhancer.prototype);
+  e.restorers = [];
+  e.sendErrors = () => {
+    throw new Error("sendErrors kaputt");
+  };
+  e.start();
+  assert.ok(eingehaengt.includes("mail-cards"), `eingehängt: ${eingehaengt.join(", ")}`);
+  assert.deepEqual(zeilen.filter(z => z[0] == "start step error").map(z => z[1]), ["syncListView", "basics"]);
+});

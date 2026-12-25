@@ -64,6 +64,34 @@ function dupStep(rows, cur, step, isDup) {
   return -1;
 }
 
+// Befehl auf zugeklappte Unterhaltungen: neue Auswahl. picked = gewählte Zeilen (aufsteigend); open(i) klappt
+// Zeile i auf, wenn nötig, und gibt die Zahl der neuen Zeilen zurück (0: nichts getan); dup(k): Zeile k ist eine
+// ausgeblendete Kopie. Von unten nach oben, damit die Zeilennummern darüber gültig bleiben
+function collapsedSelection(picked, open, dup) {
+  let out = [];
+  for (let n = picked.length - 1; n >= 0; n--) {
+    const i = picked[n];
+    const added = open(i);
+    if (!added) {
+      out.push(i);
+      continue;
+    }
+    out = out.map(k => k + added);
+    for (let k = i; k <= i + added; k++) {
+      if (!dup(k)) {
+        out.push(k);
+      }
+    }
+  }
+  return out.sort((a, b) => a - b);
+}
+
+// Thunderbirds Warnung „Unterhaltung ist zugeklappt“ käme nach dem Aufklappen nicht mehr. Vorher selbst fragen,
+// außer Thunderbird zeigt danach ohnehin eine Löschwarnung (Papierkorb bzw. endgültig löschen), sonst käme sie doppelt
+function collapsedDeleteAsk({ shift, trash, warnTrash, warnShift, warnCollapsed }) {
+  return !!warnCollapsed && !(trash && warnTrash) && !(shift && !trash && warnShift);
+}
+
 // Gmail-Ordner direkt unter dem Konto oder unter „[Gmail]“, die die Ordnerliste wie Apple Mail ausblendet: Gmails eigenes
 // „Markiert“ (liegt immer unter „[Gmail]“; ein gleichnamiges eigenes Label direkt unter dem Konto bleibt sichtbar) und
 // die Notizen-Ablage „Notes“/„Notizen“, aber nur, solange sie leer ist und keine Unterordner hat – ein eigenes Label
@@ -1916,6 +1944,143 @@ class EnhancerMailliste {
     });
   }
 
+  // Befehl auf eine zugeklappte Unterhaltung (director 25.12.2026): er gilt allen ihren Mails, aber nicht den
+  // ausgeblendeten Kopien derselben Mail aus anderen Ordnern. Thunderbird nimmt alle Mails der Unterhaltung
+  // (MailUtils.confirmDelete: selection.count != numSelected) und lässt sich dabei nicht filtern. Deshalb für die
+  // Dauer des Befehls aufklappen, nur die sichtbaren Zeilen wählen, danach wieder zuklappen. Umhüllt werden die
+  // Einträge der Befehlstabelle (wie hookOpenThread), nicht cc.doCommand (das umhüllt schon die Karten-Hülle)
+  hookCollapsedCommands(win) {
+    const table = win.commandController?._callbackCommands;
+    if (!table || table.__mcCollapsed) {
+      return;
+    }
+    const self = this;
+    const NONE = 0xffffffff;
+    const DUMMY = 0x20000000; // Gruppenkopf („Grouped by Sort“), wie ROW_DUMMY in mailkarten.js
+    const names = ["cmd_deleteMessage", "cmd_shiftDeleteMessage", "cmd_archive", "cmd_moveMessage", "cmd_copyMessage",
+      "cmd_moveToFolderAgain", "cmd_markAsRead", "cmd_markAsUnread", "cmd_toggleRead", "cmd_markAsFlagged", "cmd_markAsJunk",
+      ...Array.from({ length: 9 }, (_, n) => `cmd_tag${n + 1}`), "cmd_addTag", "cmd_removeTags", "cmd_toggleTag"];
+    // dieselbe Message-ID mehrfach in der Unterhaltung an Zeile i?
+    const copies = (view, i) => {
+      const thread = view.getThreadContainingIndex(i);
+      const ids = new Set();
+      for (let n = 0; n < thread.numChildren; n++) {
+        const id = thread.getChildHdrAt(n)?.messageId;
+        if (id && ids.has(id)) {
+          return true;
+        }
+        id && ids.add(id);
+      }
+      return false;
+    };
+    // zugeklappte Unterhaltung (kein Gruppenkopf) mit Kopie an Zeile i
+    const collapsedWithCopies = (view, i) =>
+      view.isContainer(i) && !view.isContainerOpen(i) && !(view.getFlagsAt(i) & DUMMY) && copies(view, i);
+    const rowOf = (view, hdr) => {
+      const i = hdr ? view.findIndexOfMsgHdr(hdr, false) : NONE;
+      return i != NONE && i >= 0 && i < view.rowCount ? i : -1;
+    };
+    // aufklappen und Auswahl setzen; Rückgabe: erste Mails der aufgeklappten Unterhaltungen (leer: nichts getan)
+    const spread = (view, tree) => {
+      const roots = [];
+      const picked = tree.selectedIndices;
+      const out = collapsedSelection(picked, i => {
+        if (!collapsedWithCopies(view, i)) {
+          return 0;
+        }
+        const hdr = view.getMsgHdrAt(i), before = view.rowCount;
+        view.toggleOpenState(i);
+        const added = view.rowCount - before;
+        if (added > 0) {
+          roots.push(hdr);
+        }
+        return Math.max(added, 0);
+      }, k => self.isDuplicateIndex(view, k));
+      if (roots.length) {
+        tree.setSelectedIndices(out, true);
+      }
+      return roots;
+    };
+    const fold = (view, tree, roots, current) => {
+      for (const hdr of roots) {
+        const i = rowOf(view, hdr);
+        if (i >= 0 && view.isContainer(i) && view.isContainerOpen(i)) {
+          view.toggleOpenState(i);
+          tree.toggleSelectionAtIndex(i, true, true);
+        }
+      }
+      const c = rowOf(view, current);
+      if (c >= 0) {
+        tree.currentIndex = c;
+      }
+    };
+    let busy = false;
+    const restore = [];
+    for (const name of names) {
+      const orig = table[name];
+      if (typeof orig != "function") {
+        continue;
+      }
+      const wrapped = function (...args) {
+        const view = win.gDBView, tree = win.threadTree;
+        let roots = [], current = null;
+        try {
+          // (numSelected > count: mindestens eine zugeklappte Unterhaltung ist gewählt; erst ohne Aufklappen prüfen,
+          // ob eine davon eine Kopie enthält, sonst fragte beim Löschen danach Thunderbird noch einmal, Ä11)
+          if (!busy && view?.selection && tree && view.numSelected > view.selection.count &&
+              tree.selectedIndices.some(i => collapsedWithCopies(view, i))) {
+            if (name == "cmd_deleteMessage" || name == "cmd_shiftDeleteMessage") {
+              const { MailUtils } = ChromeUtils.importESModule("resource:///modules/MailUtils.sys.mjs");
+              const folder = win.gFolder || view.hdrForFirstSelectedMessage?.folder;
+              const shift = name == "cmd_shiftDeleteMessage";
+              const ask = collapsedDeleteAsk({
+                shift,
+                trash: !!folder?.isSpecialFolder(Ci.nsMsgFolderFlags.Trash, true),
+                warnTrash: Services.prefs.getBoolPref("mail.warn_on_delete_from_trash", true),
+                warnShift: Services.prefs.getBoolPref("mail.warn_on_shift_delete", true),
+                warnCollapsed: Services.prefs.getBoolPref("mail.warn_on_collapsed_thread_operation", true),
+              });
+              if (ask && !MailUtils.confirmDelete(shift, view, win.gFolder)) {
+                return undefined;
+              }
+            }
+            try {
+              current = tree.currentIndex >= 0 ? view.getMsgHdrAt(tree.currentIndex) : null;
+            } catch {} // gewollt: Gruppenkopf hat keine Mail
+            roots = spread(view, tree);
+          }
+        } catch (e) {
+          log("collapsed command error", String(e).slice(0, 160));
+        }
+        if (!roots.length) {
+          return orig.apply(this, args);
+        }
+        busy = true;
+        try {
+          return orig.apply(this, args);
+        } finally {
+          busy = false;
+          try {
+            fold(view, tree, roots, current);
+          } catch (e) {
+            log("collapsed command fold error", String(e).slice(0, 160));
+          }
+        }
+      };
+      table[name] = wrapped;
+      restore.push(() => {
+        if (table[name] === wrapped) {
+          table[name] = orig;
+        }
+      });
+    }
+    table.__mcCollapsed = true;
+    this.addWinRestorer(win, () => {
+      restore.forEach(fn => fn());
+      delete table.__mcCollapsed;
+    });
+  }
+
   // Ansicht „Send Later“: nach Sendezeit sortiert, die nächste oben; Öffnen bearbeitet
   // den Entwurf wie im Ordner „Entwürfe“ (Thunderbird erkennt Entwürfe am gezeigten Ordner)
   hookScheduledView(win) {
@@ -2043,6 +2208,7 @@ class EnhancerMailliste {
     safely("sort menu", () => this.hookSortMenu(doc));
     safely("unread filter", () => this.hookUnreadFilter(win));
     safely("open thread", () => this.hookOpenThread(win));
+    safely("collapsed commands", () => this.hookCollapsedCommands(win));
     safely("scheduled view", () => this.hookScheduledView(win));
     safely("remind menu", () => Remind.hookMenu(win.document));
     safely("follow up", () => FollowUp.hook(win));

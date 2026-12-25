@@ -73,6 +73,31 @@ function folderKeyRows(rows) {
   return rows.filter(r => r.classList.contains("selected") || !r.closest("li[mc-collapsed], li[data-mc-hide]"));
 }
 
+// Zeilen der Ordnerliste in der gezeichneten Reihenfolge: Geschwister nach style.order (Konten und Ordner werden nur
+// per CSS umsortiert), bei Gleichstand wie im Dokument, Unterordner gleich unter ihrer Zeile. Thunderbirds rows
+// folgt sonst der Reihenfolge im Dokument, die Pfeiltasten sprängen dann gegen das Bild
+function folderDrawnOrder(root, rows) {
+  const keep = new Set(rows);
+  const out = [];
+  const walk = list => {
+    [...list.children]
+      .filter(c => c.localName == "li")
+      .map((li, i) => ({ li, i, o: parseInt(li.style.order, 10) || 0 }))
+      .sort((a, b) => a.o - b.o || a.i - b.i)
+      .forEach(({ li }) => {
+        if (keep.delete(li)) {
+          out.push(li);
+        }
+        const sub = li.querySelector(":scope > ul, :scope > ol");
+        if (sub) {
+          walk(sub);
+        }
+      });
+  };
+  walk(root);
+  return out.concat([...keep]); // was der Gang nicht fand, hinten an (nichts geht verloren)
+}
+
 class EnhancerMailliste {
   // Leertaste in der Mailliste wie Apple Mail (spaceAction, nextMailRow): ausgeblendete Leseansicht einblenden, je
   // Druck genau eine sichtbare Höhe blättern, am Ende die nächste Mail der Liste. In der Einfangphase vor Thunderbirds
@@ -2494,7 +2519,7 @@ class EnhancerMailliste {
       Object.defineProperty(tree, "rows", {
         configurable: true,
         get() {
-          return folderKeyRows(rowsGetter.call(this));
+          return folderDrawnOrder(this, folderKeyRows(rowsGetter.call(this)));
         },
       });
     }

@@ -61,3 +61,26 @@ test("Ordnerliste Tasten: eine gewählte, ausgeblendete Zeile bleibt erreichbar"
   const a = zeile("Inbox"), b = zeile("Leer", { zu: true, gewaehlt: true });
   assert.deepEqual(folderKeyRows([a, b]).map(r => r.name), ["Inbox", "Leer"]);
 });
+
+// Baum-Attrappe: Zeile mit style.order und optionalen Unterzeilen
+const baumZeile = (name, order, kinder) => {
+  const li = { name, localName: "li", style: { order }, children: [] };
+  li.querySelector = () => (kinder ? { children: kinder } : null);
+  return li;
+};
+
+test("Ordnerliste Tasten: Reihenfolge wie gezeichnet (order, bei Gleichstand wie im Dokument), Unterordner unter ihrer Zeile", () => {
+  const { folderDrawnOrder } = lade();
+  const sub1 = baumZeile("Sub1", ""), sub2 = baumZeile("Sub2", "");
+  const a = baumZeile("A", "10"), b = baumZeile("B", "1", [sub1, sub2]), c = baumZeile("C", ""), d = baumZeile("D", "");
+  const root = { children: [a, b, c, d] };
+  const alle = [a, sub1, b, c, d, sub2];
+  assert.deepEqual(Array.from(folderDrawnOrder(root, alle), r => r.name), ["C", "D", "B", "Sub1", "Sub2", "A"]);
+});
+
+test("Ordnerliste Tasten: Zeilen außerhalb des Gangs bleiben erhalten, nicht angefragte kommen nicht dazu", () => {
+  const { folderDrawnOrder } = lade();
+  const a = baumZeile("A", ""), b = baumZeile("B", ""), fremd = baumZeile("Fremd", "");
+  const root = { children: [a, b] };
+  assert.deepEqual(Array.from(folderDrawnOrder(root, [fremd, b]), r => r.name), ["B", "Fremd"]);
+});

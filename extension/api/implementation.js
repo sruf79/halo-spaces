@@ -6695,6 +6695,51 @@ function repeatStartFix(hasStart, hasDue) {
   return !hasStart && hasDue ? "copyDue" : "ok";
 }
 
+// Die eine schlichte Regel einer Wiederholung (kein Zusatztermin daneben, je Angabe höchstens ein Wochentag,
+// Monatstag usw.), sonst null: nur sie zeigt „Repeat“ als „Every week“ usw., alles andere als „Custom“.
+// rules: Einträge der Wiederholung ohne die gestrichenen Vorkommen
+function repeatPlain(rules) {
+  const r = rules.length == 1 ? rules[0] : null;
+  if (!r || typeof r.interval != "number") {
+    return null; // (ein Zusatztermin hat keinen Abstand)
+  }
+  const many = ["BYDAY", "BYMONTHDAY", "BYMONTH", "BYYEARDAY", "BYWEEKNO", "BYSETPOS"].some(part => {
+    try {
+      return (r.getComponent?.(part) || []).length > 1;
+    } catch {
+      return false; // gewollt: Angabe passt nicht zur Art der Regel
+    }
+  });
+  return many ? null : r;
+}
+
+// Neue schlichte Regel in die vorhandene Wiederholung der Serie it: nur die Regel(n) werden getauscht; geänderte
+// (z. B. erledigte) und gestrichene Vorkommen sowie Zusatztermine bleiben (wie Thunderbirds Dialog). Das Ende der
+// bisherigen Regel (bis Datum bzw. Anzahl) geht mit. make(text): Regel aus iCalendar-Text; Info: Klasse CalRecurrenceInfo
+function swapRepeatRule(it, type, make, Info) {
+  const info = it.recurrenceInfo ? it.recurrenceInfo.clone() : new Info(it);
+  const rule = make(`RRULE:FREQ=${type}`);
+  // (getRecurrenceItems gibt Thunderbirds eigene Liste heraus: von hinten löschen)
+  const items = info.getRecurrenceItems();
+  let old = null;
+  for (let i = items.length - 1; i >= 0; i--) {
+    if (!items[i].isNegative && typeof items[i].interval == "number") {
+      old = items[i];
+      info.deleteRecurrenceItemAt(i);
+    }
+  }
+  if (old?.isFinite) {
+    if (old.isByCount) {
+      rule.count = old.count;
+    } else if (old.untilDate) {
+      rule.untilDate = old.untilDate.clone();
+    }
+  }
+  info.insertRecurrenceItemAt(rule, 0);
+  info.item = it;
+  it.recurrenceInfo = info;
+}
+
 // Änderungen an derselben Aufgabe nacheinander speichern: Bis ein langsamer Server
 // geantwortet hat, zeigt die Liste noch den alten Stand; eine zweite Änderung auf dieser
 // Grundlage nähme die erste zurück (oder löste eine falsche Konfliktfrage aus). Je Aufgabe
@@ -6983,7 +7028,7 @@ function hookTaskInfo(win, restorers, solo = null) {
       return null;
     }
     const rules = info.getRecurrenceItems().filter(r => !r.isNegative);
-    const rule = rules.length == 1 && rules[0] instanceof Ci.calIRecurrenceRule ? rules[0] : null;
+    const rule = repeatPlain(rules);
     const unit = { DAILY: "day", WEEKLY: "week", MONTHLY: "month", YEARLY: "year" }[rule?.type];
     if (!unit) {
       return tr("Custom");
@@ -7731,18 +7776,18 @@ function hookTaskInfo(win, restorers, solo = null) {
     on("repeat", r => {
       const info = (item.parentItem || item).recurrenceInfo;
       const rules = info ? info.getRecurrenceItems().filter(x => !x.isNegative) : [];
-      const curType = rules.length == 1 && rules[0] instanceof Ci.calIRecurrenceRule && rules[0].interval == 1 ? rules[0].type : info ? "custom" : "";
+      const plain = repeatPlain(rules);
+      const curType = plain && plain.interval == 1 ? plain.type : info ? "custom" : "";
       openMenu(r, [
-        { label: tr("Never"), type: "radio", checked: !curType, run: () => save(it => (it.recurrenceInfo = null), null, { series: true }) },
+        { label: tr("Never"), type: "radio", checked: !curType, run: () => curType && save(it => (it.recurrenceInfo = null), null, { series: true }) },
         ...Object.entries(RULES).map(([type, label]) => ({ label: tr(label), type: "radio", checked: curType == type, disabled: !base,
-          run: () => save(it => {
+          // der angehakte Eintrag ändert nichts (sonst würde die Serie ohne Anlass neu gespeichert)
+          run: () => curType != type && save(it => {
             if (repeatStartFix(!!it.entryDate?.isValid, !!it.dueDate?.isValid) == "copyDue") {
               it.entryDate = it.dueDate.clone();
             }
             const { CalRecurrenceInfo } = ChromeUtils.importESModule("resource:///modules/CalRecurrenceInfo.sys.mjs");
-            const ri = new CalRecurrenceInfo(it);
-            ri.appendRecurrenceItem(cal.createRecurrenceRule(`RRULE:FREQ=${type}`));
-            it.recurrenceInfo = ri;
+            swapRepeatRule(it, type, text => cal.createRecurrenceRule(text), CalRecurrenceInfo);
           }, null, { series: true }) })),
       ]);
     });

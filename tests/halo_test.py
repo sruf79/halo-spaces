@@ -21246,6 +21246,36 @@ def server_checks(m, results):
             return ok, f"{res}"
         check("Testkonto: Konto lokal archivieren – nicht vollständig gelesene Ordner (Abruf gescheitert) und nicht lesbare Kalender stehen unter „Nicht kopiert“ statt „✓“", archive_incomplete_source, results)
 
+        def archive_loaded_then_failed():
+            # Konto lokal archivieren: kam „FolderLoaded“ vor dem Fehler des Abrufs, galt der Ordner als vollständig und
+            # bekam „✓“, obwohl Mails fehlten. Attrappe: „FolderLoaded“, danach Ende des Abrufs mit Fehler (kein „✓“);
+            # Gegenprobe: „FolderLoaded“, danach Ende ohne Fehler (bleibt „yes“)
+            res = m.js(r"""
+              const { MailServices } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
+              const { ExtensionParent } = ChromeUtils.importESModule("resource://gre/modules/ExtensionParent.sys.mjs");
+              const g = ExtensionParent.GlobalManager.getExtension("%s").experimentAPIManager.global;
+              const AA = Cu.evalInSandbox("ArchiveAccount", g);
+              const echt = MailServices.mailSession, vorher = Object.getOwnPropertyDescriptor(MailServices, "mailSession");
+              let hoerer = null;
+              const ersatz = {};
+              for (const k in echt) { try { const v = echt[k]; ersatz[k] = typeof v == "function" ? v.bind(echt) : v; } catch {} }
+              ersatz.AddFolderListener = (l, f) => { hoerer = l; };
+              ersatz.RemoveFolderListener = () => {};
+              Object.defineProperty(MailServices, "mailSession", { value: ersatz, configurable: true, writable: true });
+              const out = {};
+              try {
+                for (const [name, code] of [["gescheitert", Cr.NS_ERROR_FAILURE], ["heil", Cr.NS_OK]]) {
+                  const ordner = { server: { type: "imap" }, getFlag: () => false, getTotalMessages: () => 3 };
+                  ordner.QueryInterface = () => ({ updateFolderWithListener: (win, l) => {
+                    hoerer.onFolderEvent(ordner, "FolderLoaded"); l.OnStopRunningUrl(null, code); } });
+                  out[name] = await Promise.race([AA.update(ordner, w), wait(10000).then(() => "haengt")]);
+                }
+              } finally { Object.defineProperty(MailServices, "mailSession", vorher); }
+              return out;""" % ADDON_ID)
+            ok = ((res.get("gescheitert") or {}).get("refreshed") == "no" and (res.get("heil") or {}).get("refreshed") == "yes")
+            return ok, f"{res}"
+        check("Testkonto: Konto lokal archivieren – meldet Thunderbird „Ordner geladen“ und scheitert der Abruf danach, gilt der Ordner nicht als vollständig (kein „✓“)", archive_loaded_then_failed, results)
+
         def archive_large_folder():
             # Konto lokal archivieren: bei großen, neuen Ordnern kommen die Kopfzeilen noch lange nach dem Ende des Abrufs,
             # nach 3 s galt der Ordner als vollständig („✓“ trotz Teilliste). Dazu: wird das Hauptfenster geschlossen,

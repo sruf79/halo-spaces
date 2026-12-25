@@ -1660,11 +1660,14 @@ const ArchiveAccount = {
       const listener = {
         onFolderEvent(f, event) {
           if (f == folder && event == "FolderLoaded") {
-            loaded();
+            onLoaded();
           }
         },
       };
       let finished = false, t = null;
+      // IMAP: „FolderLoaded“ allein genügt nicht; erst das Ende des Abrufs sagt, ob er gelang (kam die Meldung vor einem
+      // Fehler, galt der Ordner als vollständig). seen: Meldung gekommen, stopWaiting: Ende des Abrufs steht noch aus
+      let seen = false, stopWaiting = false;
       // Zahl am Server: Eigenschaft der IMAP-Ordner, gesetzt beim Abruf (nicht lesbar: null, dann entscheidet die lokale Liste)
       const serverTotal = () => {
         if (!imap) {
@@ -1687,6 +1690,12 @@ const ArchiveAccount = {
         resolve({ refreshed: state || (complete ? "yes" : "no"), server: complete ? serverTotal() : null });
       };
       const loaded = () => confirms ? done(true) : done(false, "unconfirmed");
+      const onLoaded = () => {
+        seen = true;
+        if (!stopWaiting) {
+          loaded();
+        }
+      };
       // Zahl der Kopfzeilen beobachten: bei großen Ordnern kommen sie noch lange nach dem Ende des Abrufs.
       // Ohne „FolderLoaded“ ist der Ordner erst fertig, wenn danach 3 s nichts mehr dazukam
       const count = () => {
@@ -1727,6 +1736,7 @@ const ArchiveAccount = {
       // (etwa wenn Thunderbird den Ordner gerade selbst abrief), dann wartete das
       // Archivieren 60 s an einem Ordner und der Assistent stand so lange auf „…“
       try {
+        stopWaiting = true;
         folder.QueryInterface(Ci.nsIMsgImapMailFolder).updateFolderWithListener(null, {
           OnStartRunningUrl() {},
           OnStopRunningUrl(url, exitCode) {
@@ -1736,10 +1746,15 @@ const ArchiveAccount = {
             }
             // Das Ende des Abrufs kommt vor den Kopfzeilen im Ordner (gemessen in der ESR 153: 50 bis 600 ms davor, die
             // erste Runde sah dann einen leeren Posteingang und kopierte nichts): tick wartet auf Ruhe
+            stopWaiting = false;
             ended = Date.now();
+            if (seen) {
+              loaded();
+            }
           },
         });
       } catch {
+        stopWaiting = false;
         try {
           folder.updateFolder(null);
         } catch {

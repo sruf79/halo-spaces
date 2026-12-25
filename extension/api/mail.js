@@ -885,7 +885,7 @@ const SendLater = {
     win.addEventListener("compose-prepare-message-completed", onPrepared);
     const previous = win.__mcPlan?.job; // bisherige Fassung derselben Mail
     const wasValid = previous && !previous.stale;
-    let job = null, queued = null, done = false, left = false; // left: Kopie liegt noch im Postausgang
+    let job = null, queued = null, done = false, left = false, kept = false; // left: Kopie liegt noch im Postausgang, kept: dazu liegt ein Merker
     try {
       this.ensureHeaderIndexed();
       // scheitert das neue Planen, geht die bisherige Fassung nicht mit altem Text oder zur alten Zeit hinaus
@@ -909,14 +909,20 @@ const SendLater = {
         this.copiesCleared = false;
         await this.clearCopies();
         if (await marked()) {
-          left = true;
+          left = kept = true;
           throw new Error("earlier copy still in outbox");
         }
       }
       fields.deleteHeader("X-Halo-Send-At");
       fields.deleteHeader("X-Halo-Scheduled");
       // 1. fertige Mail. Der bisherige Entwurf bleibt, bis der neue liegt (Thunderbird löschte ihn hier schon)
-      const known = new Set([...(this.laterFolder()?.msgDatabase?.enumerateMessages() || [])].map(h => h.messageKey));
+      // (Postausgang vor dem Bau nicht lesbar: wie bisher weiter, Thunderbird öffnet ihn beim Bau selbst)
+      let known = new Set();
+      try {
+        known = new Set([...(this.laterFolder()?.msgDatabase?.enumerateMessages() || [])].map(h => h.messageKey));
+      } catch (e) {
+        log("send later outbox not readable before build", e);
+      }
       fields.draftId = "";
       try {
         await this.step(win, Later);
@@ -984,9 +990,14 @@ const SendLater = {
         // Kopie nicht wegzubekommen: Auftrag samt Datei als Merker behalten (geht nie hinaus); clearCopies nimmt die
         // Kopie in den nächsten Runden und beim Start heraus und löscht ihn dann
         job.stale = true;
-        job.copy = queued.messageId || true;
         this.copiesCleared = false;
+        try {
+          job.copy = queued.messageId || true;
+        } catch {
+          job.copy = true; // (dann sperrt neu planen nicht, geräumt wird trotzdem)
+        }
         await this.saveJob(job);
+        kept = true;
       } else if (drop) {
         await this.dropJob(drop);
       }
@@ -1009,8 +1020,10 @@ const SendLater = {
       if (autosave) {
         win.gAutoSaveTimeout = win.setTimeout(win.AutoSave, win.gAutoSaveInterval);
       }
-      if (left) {
-        this.notify(tr("This message could not be scheduled. It is still open. A copy is still in the Outbox and will be removed automatically; until then, do not send from the Outbox."), win);
+      if (left && kept) {
+        this.notify(tr("This message could not be scheduled and is still open. A copy remains in the Outbox and will be removed automatically. Until then, do not send anything from the Outbox."), win);
+      } else if (left) {
+        this.notify(tr("This message could not be scheduled and is still open. A copy remains in the Outbox. Please delete it there before sending anything from the Outbox."), win);
       } else if (!asked) {
         this.notify(tr("This message could not be scheduled. It is still open and has not been sent."), win);
       }

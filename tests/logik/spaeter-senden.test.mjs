@@ -289,7 +289,8 @@ test("Später senden: ist der Postausgang gerade beschäftigt, wird das Löschen
 });
 
 // Kopie im Postausgang nicht zu löschen (lage.fest: wie Thunderbird kein Fehler, aber nichts gelöscht); Planen scheitert
-const HINWEIS_KOPIE = "This message could not be scheduled. It is still open. A copy is still in the Outbox and will be removed automatically; until then, do not send from the Outbox.";
+const HINWEIS_KOPIE = "This message could not be scheduled and is still open. A copy remains in the Outbox and will be removed automatically. Until then, do not send anything from the Outbox.";
+const HINWEIS_OHNE_MERKER = "This message could not be scheduled and is still open. A copy remains in the Outbox. Please delete it there before sending anything from the Outbox.";
 async function gescheitert(w = werkstatt()) {
   w.context.setTimeout = f => setTimeout(f, 0);
   const loesche = w.postausgang.deleteMessages;
@@ -1073,4 +1074,40 @@ test("Später senden: verschlüsselter Alt-Entwurf mit Nachweis – nicht gesend
   await w.SendLater.check();
   const p = w.SendLater.proof();
   assert.deepEqual([w.gesendet.length, w.hinweise.length, w.entwuerfe.mails.length, [...p.ids], [...p.told]], [0, 1, 1, [], ["geheim@x"]]);
+});
+
+test("Später senden: lässt sich der Postausgang vor dem Bau nicht lesen, wird trotzdem geplant", async () => {
+  const w = werkstatt();
+  const lesen = w.postausgang.msgDatabase.enumerateMessages;
+  let erster = true;
+  w.postausgang.msgDatabase.enumerateMessages = () => {
+    if (erster) {
+      erster = false;
+      throw new Error("NS_ERROR_NOT_INITIALIZED");
+    }
+    return lesen();
+  };
+  assert.equal(await w.SendLater.schedule(w.win, new Date(Date.now() + 60000)), true);
+  assert.deepEqual([w.postausgang.mails.length, w.SendLater.jobs.size, w.win.closed], [0, 1, true]);
+});
+
+test("Später senden: scheitert das Planen, und die Kopie ist nicht zu löschen, ohne dass ein Merker entsteht, heißt der Hinweis, sie selbst zu löschen", async () => {
+  const w = werkstatt();
+  w.context.setTimeout = f => setTimeout(f, 0);
+  w.postausgang.deleteMessages = () => {}; // Kopie bleibt liegen
+  w.SendLater.readRaw = async () => {
+    throw new Error("message not readable"); // scheitert vor dem Merker
+  };
+  assert.equal(await w.SendLater.schedule(w.win, new Date(Date.now() + 60000)), false);
+  assert.deepEqual([w.postausgang.mails.length, (w.SendLater.jobs?.size ?? 0), w.dateien.size, w.hinweise, w.win.closed], [1, 0, 0, [HINWEIS_OHNE_MERKER], false]);
+});
+
+test("Später senden: baut Thunderbird still nichts und liegt schon eine eigene Mail mit gleicher Message-ID im Postausgang, ist nichts geplant und seine Mail unberührt", async () => {
+  const w = werkstatt();
+  const eigene = FERTIG.replace("Hallo", "Eigene");
+  legeKopie(w, "fertig@x", eigene);
+  w.win.gMsgCompose.compFields.messageId = "<fertig@x>";
+  w.lage.panne = "senden"; // GenericSendMessage kehrt zurück, ohne etwas abzulegen
+  assert.equal(await w.SendLater.schedule(w.win, new Date(Date.now() + 60000)), false);
+  assert.deepEqual([w.postausgang.mails.map(m => m.raw.slice(24)), w.SendLater.jobs.size, w.dateien.size, w.win.closed, w.gesendet], [[eigene], 0, 0, false, []]);
 });

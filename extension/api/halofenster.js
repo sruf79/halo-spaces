@@ -132,6 +132,41 @@ class EnhancerHaloFenster {
     if (!addon) {
       return { error: true };
     }
+    // schon geladene oder zurückgestellte Installation: Thunderbird meldet für
+    // dieselbe Version „kein Update“ (sonst stand „up to date“, obwohl das
+    // Update bereitlag und die Einstellungen es nannten)
+    const states = [AddonManager.STATE_POSTPONED, AddonManager.STATE_DOWNLOADING, AddonManager.STATE_DOWNLOADED];
+    const waiting = (await AddonManager.getAllInstalls()).find(i =>
+      (i.existingAddon?.id == addon.id || i.addon?.id == addon.id) && states.includes(i.state));
+    const net = await this.findNetworkUpdate(addon, AddonManager);
+    if (net.available || !waiting) {
+      return net; // eine noch neuere Version im Netz gilt
+    }
+    return {
+      available: true,
+      version: waiting.version,
+      install: (now = false) => {
+        if (!now) {
+          return Promise.resolve(); // liegt schon bereit, wird beim nächsten Start eingespielt
+        }
+        return new Promise((resolve, reject) => {
+          waiting.addListener({
+            onInstallPostponed: () => waiting.continuePostponedInstall(),
+            onInstallEnded: () => resolve(),
+            onInstallFailed: () => reject(new Error("install failed")),
+            onDownloadFailed: () => reject(new Error("download failed")),
+            onInstallCancelled: () => reject(new Error("install cancelled")),
+          });
+          if (waiting.state == AddonManager.STATE_POSTPONED) {
+            waiting.continuePostponedInstall();
+          }
+        });
+      },
+    };
+  }
+
+  // Suche im Netz (Thunderbirds Update-Prüfung)
+  findNetworkUpdate(addon, AddonManager) {
     return new Promise(resolve => {
       let found = null;
       addon.findUpdates({

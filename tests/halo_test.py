@@ -4197,6 +4197,11 @@ def reading_checks(m, results):
               Services.perms.addFromPrincipal(principal, "install", Services.perms.ALLOW_ACTION);
               try {
                 await toMail();
+                // Thunderbird zeigt die Rückfragen nur im aktiven Fenster: die Prüfung davor („Anhänge: gekürzter Name …“) öffnet und
+                // schließt ein Verfassen-Fenster, auf Linux ohne Fensterverwaltung bleibt das Hauptfenster danach inaktiv (wie fd6eddc5)
+                out.aktivVor = Services.focus.activeWindow == w;
+                if (!out.aktivVor) { w.focus(); await bis(() => Services.focus.activeWindow == w, "Hauptfenster aktiv", 4000); }
+                out.aktivNach = Services.focus.activeWindow == w;
                 w.switchToTabHavingURI(URL, true);
                 const tab = await until(() => tm.tabInfo.find(t => t.browser?.currentURI?.spec == URL && !t.browser.webProgress?.isLoadingDocument), 8000);
                 await ruhig(800);

@@ -7220,6 +7220,11 @@ const STRAY_DELETE_ZONES = [
   "#mcNewList", // „New List“
   ".mc-time-seg", // Zeit- und Datumsfelder (löschen sonst selbst; gesperrt oder leer nicht)
 ].join(", ");
+// UxPoQ: ab 100 ungelesenen zeigt der Zähler am Chat-Symbol „99+“ (designer 25.12.2026)
+function chatBadgeMany(count) {
+  return Number(count) >= 100;
+}
+
 // wahr: Taste abbrechen (preventDefault auf keydown, dann kommt kein keypress bei Thunderbirds Tasten an).
 // In Textfeldern tippt die Taste; mit Befehls-, Steuerungs- oder Wahltaste bleibt sie bei Thunderbird
 function strayDeleteKey(event) {
@@ -13301,6 +13306,31 @@ class CardEnhancer {
     set.add(fn);
   }
 
+  // UxPoQ: ab 100 ungelesenen zeigt der Zähler „99+“ (Merkmal mc-many, Rest in userChrome.css)
+  hookChatBadge(w) {
+    const button = w.document.getElementById("chatButton");
+    const badge = button?.querySelector(".spaces-badge-container");
+    if (!badge) {
+      return;
+    }
+    const sync = () => {
+      let count = 0;
+      try {
+        count = JSON.parse(badge.getAttribute("data-l10n-args") || "{}").count ?? Number(badge.textContent);
+      } catch {
+        count = Number(badge.textContent);
+      }
+      button.toggleAttribute("mc-many", chatBadgeMany(count));
+    };
+    const observer = new w.MutationObserver(sync);
+    observer.observe(badge, { attributes: true, childList: true, characterData: true, subtree: true });
+    sync();
+    this.addWinRestorer(w, () => {
+      observer.disconnect();
+      button.removeAttribute("mc-many");
+    });
+  }
+
   // Löschtaste auf eigenen Bedienelementen abbrechen (strayDeleteKey), je Dokument einmal: Hauptfenster
   // und jeder Mail-Tab. Nur preventDefault, kein stopPropagation: eigene Hörer (Zeitfeld) bekommen die Taste weiter
   hookStrayDelete(win) {
@@ -13330,6 +13360,7 @@ class CardEnhancer {
     let newPopup = null;
     this.hookMinWindowWidth(w);
     this.hookStrayDelete(w);
+    this.hookChatBadge(w);
     // Leerer Chat: Thunderbird fokussiert den Standardknopf („Get started“)
     // per Skript, Gecko zeigt dann dauerhaft den Fokusring – Fokus behalten
     // (Return löst ihn aus), den Ring aber nur bei Tastaturbedienung zeigen

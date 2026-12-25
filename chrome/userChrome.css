@@ -5935,6 +5935,45 @@ menupopup > .folderMenuItem:is([_moz-menuactive]:not([disabled]), [disabled]) {
   }
 }
 
+/* UxPoQ (designer 25.12.2026): Zähler am Chat-Symbol an der Stelle des roten Punkts an Settings, Mitte 14 px rechts
+   und über der Symbolmitte, 16 px hoch, wächst nach links (rechtes Ende fest), ab 100 „99+“ (Merkmal mc-many) */
+#spacesToolbar #chatButton > .spaces-badge-container {
+  inset-inline: auto !important;
+  left: auto !important;
+  right: calc(50% - 22px) !important;
+  top: calc(50% - 22px) !important;
+  box-sizing: border-box;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4.5px;
+  border-radius: 8px;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 16px;
+  text-align: center;
+  color: #FFF;
+  background: #FF3B30;
+  box-shadow: 0 0 0 2px #F7F7F9;
+  z-index: 2;
+  pointer-events: none;
+}
+
+#spacesToolbar #chatButton[mc-many] > .spaces-badge-container {
+  font-size: 0;
+}
+
+#spacesToolbar #chatButton[mc-many] > .spaces-badge-container::after {
+  content: "99+";
+  font-size: 11px;
+}
+
+@media (prefers-color-scheme: dark) {
+  #spacesToolbar #chatButton > .spaces-badge-container {
+    background: #FF453A;
+    box-shadow: 0 0 0 2px #303032;
+  }
+}
+
 /* Fünfter Bereich (Erweiterung: mc-fifth = chat | addon | web | none): ohne
    Chat rücken die übrigen Knöpfe gleichmäßig zusammen; als Ersatz behält der
    Platz Farbe und Knopf des Chats, das Symbol ist immer einfarbig in der

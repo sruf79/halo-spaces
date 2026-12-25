@@ -246,6 +246,39 @@ test("Konversation: von Hand auf ungelesen gesetzte Karte liest das Blättern ni
   assert.equal(k.__mcSeen, true);
 });
 
+// „Als gelesen markieren“ während die Karten laden: das Sicherheitsnetz nimmt es nicht zurück (Nachtrag zu Uxqe4)
+test("Konversation: von Hand gelesen bleibt gelesen, auch wenn die Karte noch lädt (Karte und Liste)", () => {
+  // Befehl auf der Karte
+  const cc = { doCommand() {}, isCommandEnabled: () => true };
+  const { conv, box } = leseansicht(cc);
+  const k = box.cards[1];
+  k.querySelector = () => null;
+  k.closest = () => null;
+  k.__mcHdr.isRead = false;
+  k.__mcWasUnread = true;
+  k.__mcHdr.folder.markMessagesRead = (h, v) => { k.__mcHdr.isRead = v; };
+  conv.menuOpen = true;
+  conv.menuCard = k;
+  cc.doCommand("cmd_markAsRead");
+  assert.equal(k.__mcHdr.isRead, true);
+  assert.equal(k.__mcWasUnread, false);
+  // Befehl der Liste (kein Rahmen, kein Kartenmenü): nur die Karte, die er gelesen macht
+  const anListe = [];
+  let erste = null;
+  const cc2 = { doCommand: c => { anListe.push(c); erste.__mcHdr.isRead = true; }, isCommandEnabled: () => true };
+  const zwei = leseansicht(cc2);
+  const [a, b] = zwei.box.cards;
+  erste = a;
+  for (const x of [a, b]) {
+    x.__mcHdr.isRead = false;
+    x.__mcWasUnread = true;
+  }
+  cc2.doCommand("cmd_markThreadAsRead");
+  assert.deepEqual(anListe, ["cmd_markThreadAsRead"]);
+  assert.equal(a.__mcWasUnread, false);
+  assert.equal(b.__mcWasUnread, true);
+});
+
 // Doppelklick bzw. Eingabetaste auf eine Zeile der Liste gilt der Zeile, nie der umrandeten Karte (falscher Entwurf)
 const { listRowCommand } = lade();
 const inListe = { closest: sel => (sel == "#threadTree" ? {} : null) }, imMenue = { closest: () => null };
@@ -375,6 +408,30 @@ test("Konversation: verschwindet die Karte bei offenem Rechtsklick-Menü, tut ke
   box.isConnected = true;
   cc.doCommand("cmd_deleteMessage");
   assert.deepEqual(anListe, ["cmd_deleteMessage"]);
+});
+
+// Antworten, Weiterleiten und „Als neu bearbeiten“ aus dem Menü einer verschwundenen Karte treffen nie die neueste Mail
+test("Konversation: Antworten und Weiterleiten aus dem Menü einer verschwundenen Karte tun nichts", () => {
+  const anListe = [], aktionen = [];
+  const cc = { doCommand: c => anListe.push(c), isCommandEnabled: () => true };
+  const { conv, box } = leseansicht(cc, { enhancer: { cardAction: (...a) => aktionen.push(a) } });
+  const k = box.cards[1];
+  conv.menuOpen = true;
+  conv.menuCard = k;
+  k.remove();
+  k.isConnected = false;
+  const befehle = ["cmd_reply", "cmd_replyall", "cmd_forward", "cmd_editAsNew"];
+  for (const c of befehle) {
+    assert.equal(cc.isCommandEnabled(c), false, c);
+    cc.doCommand(c);
+  }
+  assert.deepEqual(aktionen, []);
+  assert.deepEqual(anListe, []);
+  // Menü zu: wieder wie bisher (Karte oder Thunderbird)
+  conv.menuOpen = false;
+  conv.menuCard = null;
+  cc.doCommand("cmd_reply");
+  assert.equal(aktionen.length + anListe.length, 1);
 });
 
 // Kennzeichen einer fremden Umleitung (stehen geblieben nach fehlgeschlagenem Abschalten) gilt nicht als stehende

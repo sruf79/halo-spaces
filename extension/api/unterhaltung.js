@@ -492,6 +492,23 @@ class ConversationCards {
     }
   }
 
+  // Lesebefehl der Liste (kein Kartenziel): was er gelesen macht, bleibt gelesen, auch wenn die Karte noch lädt
+  userReads(run) {
+    const box = this.box;
+    const open = box?.isConnected ? [...box.querySelectorAll(".mc-conv-card")].filter(c => c.__mcWasUnread && c.__mcHdr && !c.__mcHdr.isRead) : [];
+    try {
+      return run();
+    } finally {
+      for (const card of open) {
+        try {
+          if (card.__mcHdr.isRead) {
+            card.__mcWasUnread = false;
+          }
+        } catch {} // gewollt: Kopf nicht mehr lesbar
+      }
+    }
+  }
+
   // höchstens einmal je Bildaufbau prüfen (Scrollen, Vermessen, Laden)
   scheduleSeen() {
     if (this.seenFrame) {

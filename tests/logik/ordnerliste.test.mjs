@@ -42,3 +42,92 @@ test("Gmail: einmal ausgeblendet erscheint die Zeile wieder, sobald Mails oder U
   gmailRowHide(li, { ...leer, hasSubFolders: true }, setAttr);
   assert.equal(li.hide, false);
 });
+
+// Zeilen-Attrappe für die Tastenwahl: zu = eingeklappt oder ausgeblendet an der Zeile selbst oder darüber
+const zeile = (name, { zu = false, gewaehlt = false, aufgeloest = false } = {}) => ({
+  name,
+  hasAttribute: a => a == "data-mc-flatten" && aufgeloest,
+  classList: { contains: k => k == "selected" && gewaehlt },
+  closest: () => (zu ? {} : null),
+});
+
+test("Ordnerliste Tasten: ausgeblendete und eingeklappte Zeilen werden übersprungen", () => {
+  const { folderKeyRows } = lade();
+  const a = zeile("Inbox"), b = zeile("Notizen", { zu: true }), c = zeile("Sent");
+  assert.deepEqual(folderKeyRows([a, b, c]).map(r => r.name), ["Inbox", "Sent"]);
+});
+
+test("Ordnerliste Tasten: eine gewählte, ausgeblendete Zeile bleibt erreichbar", () => {
+  const { folderKeyRows } = lade();
+  const a = zeile("Inbox"), b = zeile("Leer", { zu: true, gewaehlt: true });
+  assert.deepEqual(folderKeyRows([a, b]).map(r => r.name), ["Inbox", "Leer"]);
+});
+
+test("Ordnerliste Tasten: aufgelöste Zeile („[Gmail]“) fällt heraus, ihre Unterzeile bleibt, gewählt bleibt sie erreichbar", () => {
+  const { folderKeyRows } = lade();
+  const g = zeile("[Gmail]", { aufgeloest: true }), sub = zeile("Wichtig");
+  assert.deepEqual(folderKeyRows([g, sub]).map(r => r.name), ["Wichtig"]);
+  const gw = zeile("[Gmail]", { aufgeloest: true, gewaehlt: true });
+  assert.deepEqual(folderKeyRows([gw, sub]).map(r => r.name), ["[Gmail]", "Wichtig"]);
+});
+
+// Baum-Attrappe: Zeile mit style.order und optionalen Unterzeilen
+const baumZeile = (name, order, kinder) => {
+  const li = { name, localName: "li", style: { order }, children: [] };
+  li.querySelector = () => (kinder ? { children: kinder } : null);
+  return li;
+};
+
+test("Ordnerliste Tasten: Reihenfolge wie gezeichnet (order, bei Gleichstand wie im Dokument), Unterordner unter ihrer Zeile", () => {
+  const { folderDrawnOrder } = lade();
+  const sub1 = baumZeile("Sub1", ""), sub2 = baumZeile("Sub2", "");
+  const a = baumZeile("A", "10"), b = baumZeile("B", "1", [sub1, sub2]), c = baumZeile("C", ""), d = baumZeile("D", "");
+  const root = { children: [a, b, c, d] };
+  const alle = [a, sub1, b, c, d, sub2];
+  assert.deepEqual(Array.from(folderDrawnOrder(root, alle), r => r.name), ["C", "D", "B", "Sub1", "Sub2", "A"]);
+});
+
+test("Ordnerliste Tasten: „On My Mac“ kommt vor den Konten, solange diese nicht umsortiert sind", () => {
+  const { folderDrawnOrder } = lade();
+  const lokalSub = baumZeile("Papierkorb", "");
+  const kontoA = baumZeile("A", ""), lokal = baumZeile("Lokal", "", [lokalSub]);
+  const abschnitt = { dataset: { mode: "all" } };
+  const liste = { parentElement: abschnitt };
+  for (const k of [kontoA, lokal]) {
+    k.parentElement = liste;
+  }
+  lokal.dataset = { serverType: "none" };
+  kontoA.dataset = { serverType: "imap" };
+  const alle = [kontoA, lokal, lokalSub];
+  const frei = { children: [kontoA, lokal], hasAttribute: () => false };
+  assert.deepEqual(Array.from(folderDrawnOrder(frei, alle), r => r.name), ["Lokal", "Papierkorb", "A"]);
+  const gezogen = { children: [kontoA, lokal], hasAttribute: a => a == "mc-accounts-ordered" };
+  assert.deepEqual(Array.from(folderDrawnOrder(gezogen, alle), r => r.name), ["A", "Lokal", "Papierkorb"]);
+});
+
+test("Ordnerliste Tasten: Zeilen außerhalb des Gangs bleiben erhalten, nicht angefragte kommen nicht dazu", () => {
+  const { folderDrawnOrder } = lade();
+  const a = baumZeile("A", ""), b = baumZeile("B", ""), fremd = baumZeile("Fremd", "");
+  const root = { children: [a, b] };
+  assert.deepEqual(Array.from(folderDrawnOrder(root, [fremd, b]), r => r.name), ["B", "Fremd"]);
+});
+
+test("Ordnerliste Abschnitte: Taste klappt zu und wieder auf, Einstellung wird geändert", () => {
+  const { collapsedModesToggled } = lade();
+  assert.deepEqual(Array.from(collapsedModesToggled(["smart"], "tags", false)), ["smart", "tags"]);
+  assert.deepEqual(Array.from(collapsedModesToggled(["smart", "tags"], "smart", true)), ["tags"]);
+  assert.deepEqual(Array.from(collapsedModesToggled([], "smart", false)), ["smart"]);
+});
+
+test("Ordnerliste Abschnitte: Eingabe- und Leertaste auf dem Pfeil lösen aus, Pfeiltasten nicht", () => {
+  const { keyStation, keyStationPress } = lade();
+  const attrs = {};
+  const tw = { hasAttribute: a => a in attrs, setAttribute: (a, v) => (attrs[a] = v), removeAttribute: a => delete attrs[a] };
+  keyStation(tw, true, "Collapse Section");
+  let n = 0;
+  const taste = key => ({ key, target: tw, preventDefault() {}, stopPropagation() {} });
+  assert.equal(keyStationPress(taste("Enter"), tw, () => n++), true);
+  assert.equal(keyStationPress(taste(" "), tw, () => n++), true);
+  assert.equal(keyStationPress(taste("ArrowDown"), tw, () => n++), false);
+  assert.equal(n, 2);
+});

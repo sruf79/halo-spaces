@@ -111,6 +111,54 @@ function gmailRowHide(li, params, setAttr) {
   return hidden;
 }
 
+// Zeilen der Ordnerliste, die die Pfeiltasten erreichen: Zeilen in eingeklappten Abschnitten und ausgeblendete Zeilen
+// (data-mc-hide an der Zeile oder darüber, auch Unterordner eines ausgeblendeten Ordners) zählen für die Tastatur nicht;
+// die gewählte Zeile bleibt erreichbar (sonst fände selectedIndex sie nicht und die Taste spränge an den Anfang)
+function folderKeyRows(rows) {
+  // (der aufgelöste Gmail-Zwischenordner „[Gmail]“ ist selbst unsichtbar, seine Unterordner bleiben)
+  return rows.filter(r => r.classList.contains("selected") ||
+    (!r.hasAttribute("data-mc-flatten") && !r.closest("li[mc-collapsed], li[data-mc-hide]")));
+}
+
+// Zeilen der Ordnerliste in der gezeichneten Reihenfolge: Geschwister nach style.order (Ordner unter einem Konto werden
+// nur per CSS umsortiert; bei den Konten steht nur „On My Mac“ per Stilregel vor den anderen), bei Gleichstand wie im
+// Dokument, Unterordner gleich unter ihrer Zeile. Thunderbirds rows
+// folgt sonst der Reihenfolge im Dokument, die Pfeiltasten sprängen dann gegen das Bild
+function folderDrawnOrder(root, rows) {
+  const keep = new Set(rows);
+  const out = [];
+  // „On My Mac“ steht per Stilregel vor den Konten (implementation.js: order: -1), solange die Konten nicht umsortiert wurden
+  const localFirst = !root.hasAttribute?.("mc-accounts-ordered");
+  const rank = li => parseInt(li.style.order, 10) ||
+    (localFirst && li.dataset?.serverType == "none" && li.parentElement?.parentElement?.dataset?.mode == "all" ? -1 : 0);
+  const walk = list => {
+    [...list.children]
+      .filter(c => c.localName == "li")
+      .map((li, i) => ({ li, i, o: rank(li) }))
+      .sort((a, b) => a.o - b.o || a.i - b.i)
+      .forEach(({ li }) => {
+        if (keep.delete(li)) {
+          out.push(li);
+        }
+        const sub = li.querySelector(":scope > ul, :scope > ol");
+        if (sub) {
+          walk(sub);
+        }
+      });
+  };
+  walk(root);
+  return out.concat([...keep]); // was der Gang nicht fand, hinten an (nichts geht verloren)
+}
+
+// Liste der eingeklappten Abschnitte nach dem Umschalten von `mode`: war er eingeklappt, fällt er heraus, sonst kommt er dazu
+function collapsedModesToggled(collapsed, mode, wasCollapsed) {
+  const zu = collapsed.filter(m => m != mode);
+  if (!wasCollapsed) {
+    zu.push(mode);
+  }
+  return zu;
+}
+
 class EnhancerMailliste {
   // Leertaste in der Mailliste wie Apple Mail (spaceAction, nextMailRow): ausgeblendete Leseansicht einblenden, je
   // Druck genau eine sichtbare Höhe blättern, am Ende die nächste Mail der Liste. In der Einfangphase vor Thunderbirds
@@ -2767,8 +2815,20 @@ class EnhancerMailliste {
           tw.append(img);
           head.prepend(tw);
         }
-        setAttr(head.parentElement, "mc-collapsed", zu.includes(head.parentElement.dataset.mode));
+        const closed = zu.includes(head.parentElement.dataset.mode);
+        setAttr(head.parentElement, "mc-collapsed", closed);
+        // Tab-Station mit Namen und Zustand: Eingabe- oder Leertaste klappt den Abschnitt auf und zu
+        const tw = head.querySelector(":scope > .mc-mode-twisty");
+        const titel = head.querySelector(":scope > .mode-name")?.textContent?.trim();
+        const aktion = tr(closed ? "Expand Section" : "Collapse Section");
+        keyStation(tw, true, titel ? `${titel}: ${aktion}` : aktion);
+        tw.setAttribute("aria-expanded", closed ? "false" : "true");
       }
+    };
+    const toggleMode = li => {
+      Services.prefs.setStringPref(COLLAPSED_PREF,
+        collapsedModesToggled(collapsedModes(), li.dataset.mode, li.hasAttribute("mc-collapsed")).join(","));
+      modeTwisties();
     };
     const onModeClick = event => {
       const head = event.target.closest?.(".mode-container");
@@ -2776,16 +2836,29 @@ class EnhancerMailliste {
       if (!li || li.parentElement !== tree || event.button != 0 || event.target.closest(".mode-button")) {
         return;
       }
-      const zu = collapsedModes().filter(m => m != li.dataset.mode);
-      if (!li.hasAttribute("mc-collapsed")) {
-        zu.push(li.dataset.mode);
+      toggleMode(li);
+      // (Klick auf den Pfeil: Fokus wie bisher auf der Ordnerliste, nicht auf dem Pfeil)
+      if (doc.activeElement?.closest?.(".mc-mode-twisty")) {
+        tree.focus();
       }
-      Services.prefs.setStringPref(COLLAPSED_PREF, zu.join(","));
-      modeTwisties();
     };
     tree.addEventListener("click", onModeClick);
+    // Taste auf dem Pfeil selbst (vor Thunderbirds Listentasten, in der Einfangphase)
+    const onModeKey = event => {
+      const tw = event.target.closest?.(".mc-mode-twisty");
+      const li = tw?.closest("li[data-mode]");
+      if (!li || li.parentElement !== tree) {
+        return;
+      }
+      if (!keyStationPress(event, tw, () => toggleMode(li)) && (event.key == "Delete" || event.key == "Backspace")) {
+        // Thunderbird löscht sonst die gewählte Mail: cmd_delete fragt nur „Fokus genau auf der Ordnerliste?“
+        event.preventDefault();
+        event.stopPropagation();
+      }
+    };
+    tree.addEventListener("keydown", onModeKey, true);
     // Pfeiltasten überspringen die Zeilen eingeklappter Abschnitte wie bei
-    // eingeklappten Konten (die gewählte Zeile bleibt erreichbar)
+    // eingeklappten Konten und ausgeblendete Zeilen (die gewählte Zeile bleibt erreichbar)
     let rowsGetter = null;
     for (let p = Object.getPrototypeOf(tree); p && !rowsGetter; p = Object.getPrototypeOf(p)) {
       rowsGetter = Object.getOwnPropertyDescriptor(p, "rows")?.get || null;
@@ -2794,7 +2867,7 @@ class EnhancerMailliste {
       Object.defineProperty(tree, "rows", {
         configurable: true,
         get() {
-          return rowsGetter.call(this).filter(r => !r.closest("li[mc-collapsed]") || r.classList.contains("selected"));
+          return folderDrawnOrder(this, folderKeyRows(rowsGetter.call(this)));
         },
       });
     }
@@ -3116,6 +3189,7 @@ class EnhancerMailliste {
         }
       }
       tree.removeEventListener("click", onModeClick);
+      tree.removeEventListener("keydown", onModeKey, true);
       delete tree.rows;
       tree.querySelectorAll(':scope > li[data-mode="mc-search"]').forEach(li => li.remove());
       // (nur den eigenen Getter zurücknehmen – hat eine neuere Version schon übernommen, bleibt deren)

@@ -3292,23 +3292,38 @@ function hookFindbarDone(doc) {
   }
 }
 
-// Glasrand mit Schattenkante (Maintainer 23.11.2026, Variante A und B): wo
-// Inhalt unter einer festen Kante weiterläuft (Symbolleiste, Mailkopf),
-// markiert data-mc-scrolled den gescrollten Zustand; Glasrand und Schatten
-// zeichnet das Stilblatt nur dann, ganz oben nichts. Scroll-Ereignisse von
-// Elementen steigen nicht auf, darum im Einfangen am Dokument; das Attribut
-// sitzt am gescrollten Element selbst (Liste, Unterhaltung, Kontaktliste).
-function hookScrollEdge(doc, selector) {
+// Stärke des leisen Schattens beim Scrollen (Maintainer 18.12.2026, alle
+// Bereiche): min(1, Weg / 12 px), auf zwei Stellen gerundet (gebrochene
+// Scrollwege unter Windows und Linux), unter 0 gleich 0. 1 px ergibt 0,08.
+function edgeStrength(px) {
+  const weg = Math.max(0, Number(px) || 0);
+  return Math.round(Math.min(1, weg / 12) * 100) / 100;
+}
+
+// Leiser Schatten beim Scrollen (Maintainer 18.12.2026: „ich möchte variante 1
+// mit dem leisen schatten für alle bereiche“): wo Inhalt unter einer festen
+// Kante weiterläuft (Symbolleiste, Kopf einer Liste), markiert data-mc-scrolled
+// den gescrollten Zustand, --mc-edge-k die Stärke (edgeStrength, nur bei
+// geändertem Wert geschrieben: nach 12 px kostet weiteres Scrollen nichts).
+// Den Schatten zeichnet das Stilblatt nur dann, ganz oben nichts. Scroll-
+// Ereignisse von Elementen steigen nicht auf, darum im Einfangen am Dokument;
+// Attribut und Stärke sitzen am gescrollten Element selbst (Liste,
+// Unterhaltung, Kontaktliste). Eigener Merkname (__mcEdgeK): ein Lauscher einer
+// älteren Fassung (Update ohne Neustart) setzt nur das Attribut und schadet
+// daneben nicht; restorers (mit push) baut den Lauscher wieder ab.
+function hookScrollEdge(doc, selector, restorers) {
   if (!doc) {
     return;
   }
   // mehrere Aufrufe (Mailliste, Aufgaben) sammeln ihre Auswahl an einem Lauscher
-  if (doc.__mcScrollEdge) {
-    doc.__mcScrollEdge.push(selector);
+  if (doc.__mcEdgeK) {
+    if (!doc.__mcEdgeK.includes(selector)) {
+      doc.__mcEdgeK.push(selector);
+    }
     return;
   }
-  const selectors = doc.__mcScrollEdge = [selector];
-  doc.addEventListener("scroll", event => {
+  const selectors = doc.__mcEdgeK = [selector];
+  const onScroll = event => {
     const el = event.target;
     if (el?.nodeType == 1 && selectors.some(sel => el.matches(sel))) {
       const on = el.scrollTop > 0;
@@ -3317,35 +3332,57 @@ function hookScrollEdge(doc, selector) {
         // (Listen 2 px): um ihn zurück an die Kante
         el.style.setProperty("--mc-edge-top", `-${el.ownerDocument.defaultView.getComputedStyle(el).paddingTop}`);
       }
+      const k = String(edgeStrength(el.scrollTop));
+      setVar(el, "--mc-edge-k", k);
+      // Kreuzung am Teiler Liste → Unterhaltung: der Teiler ist kein Elternteil
+      // der Unterhaltung, er bekommt die Stärke eigens
+      if (el.id == "mcConversation") {
+        setVar(doc.getElementById("messagePaneSplitter"), "--mc-edge-k", k);
+      }
       el.toggleAttribute("data-mc-scrolled", on);
     }
-  }, { capture: true, passive: true });
+  };
+  doc.addEventListener("scroll", onScroll, { capture: true, passive: true });
+  restorers?.push(() => {
+    doc.removeEventListener("scroll", onScroll, { capture: true });
+    if (doc.__mcEdgeK == selectors) {
+      delete doc.__mcEdgeK;
+    }
+  });
 }
 
 // Einzelne Mail: der Text scrollt im Inhaltsfenster unter dem festen Mailkopf.
 // Dessen Ereignisse kommen am Browser-Element an (Ereignis-Eltern des
-// Inhalts); das Attribut sitzt an #messagepanebox. Neue Mail: zurück auf oben.
-function hookMessageScrollEdge(doc) {
-  if (!doc || doc.__mcMessageEdge) {
+// Inhalts); Attribut und Stärke (--mc-edge-k) sitzen an #messagepanebox. Neue
+// Mail: zurück auf oben. Eigener Merkname wie bei hookScrollEdge.
+function hookMessageScrollEdge(doc, restorers) {
+  if (!doc || doc.__mcMessageEdgeK) {
     return;
   }
   const pane = doc.getElementById("messagepane"), box = doc.getElementById("messagepanebox");
   if (!pane || !box) {
     return;
   }
-  doc.__mcMessageEdge = true;
+  doc.__mcMessageEdgeK = true;
   const mark = () => {
-    const on = (pane.contentWindow?.scrollY || 0) > 0;
+    const y = pane.contentWindow?.scrollY || 0, on = y > 0;
     if (on) {
       // Oberkante des Textes in #messagepanebox (darüber liegt der Mailkopf)
       const top = pane.getBoundingClientRect().top - box.getBoundingClientRect().top;
-      box.style.setProperty("--mc-pane-top", `${Math.round(top * 100) / 100}px`);
+      setVar(box, "--mc-pane-top", `${Math.round(top * 100) / 100}px`);
     }
+    setVar(box, "--mc-edge-k", String(edgeStrength(y)));
     box.toggleAttribute("data-mc-scrolled", on);
   };
   pane.addEventListener("scroll", mark, { capture: true, passive: true });
   pane.addEventListener("DOMContentLoaded", mark, true);
   pane.addEventListener("load", mark, true);
+  restorers?.push(() => {
+    pane.removeEventListener("scroll", mark, { capture: true });
+    pane.removeEventListener("DOMContentLoaded", mark, true);
+    pane.removeEventListener("load", mark, true);
+    delete doc.__mcMessageEdgeK;
+  });
 }
 
 // Wechsel hell/dunkel einer Mail ohne Neuladen (Schalter im Mailkopf, Einstellung
@@ -9006,8 +9043,8 @@ function hookTaskCards(win, restorers) {
   if (!tree || !box || doc.getElementById("mcTaskCards")) {
     return;
   }
-  // Glasrand der Kanban-Spalten: gescrollt markieren (Aufgaben liegen im Hauptfenster)
-  hookScrollEdge(doc, ".mc-tb-cards, #mcTaskCards");
+  // leiser Schatten der Kanban-Spalten: gescrollt markieren (Aufgaben liegen im Hauptfenster)
+  hookScrollEdge(doc, ".mc-tb-cards, #mcTaskCards", restorers);
   const { cal } = ChromeUtils.importESModule("resource:///modules/calendar/calUtils.sys.mjs");
   const X = "http://www.w3.org/1999/xhtml";
   const el = (tag, cls, text) => {
@@ -9193,8 +9230,10 @@ function hookTaskCards(win, restorers) {
     }
     list.toggleAttribute("data-focused", doc.activeElement == tree);
     // Wechsel von gescrollten Karten zu Kanban (und zurück): die Liste steht
-    // danach ohne Scroll-Ereignis wieder ganz oben, der Glasrand blieb stehen
+    // danach ohne Scroll-Ereignis wieder ganz oben, der Schatten blieb stehen
+    // (Attribut und Stärke zurück)
     if (list.hasAttribute("data-mc-scrolled") && !list.scrollTop) {
+      setVar(list, "--mc-edge-k", "0");
       list.removeAttribute("data-mc-scrolled");
     }
     enhancer?.updateListHeader?.(win); // Anzahl im Listenkopf
@@ -12660,13 +12699,13 @@ class CardEnhancer {
               // neu geladene Mailansicht gleich einrichten (Karten, Bilder, …)
               if (url.startsWith("about:3pane")) {
                 this.patch(win, 0);
-                hookScrollEdge(doc, "#threadTree, #mcConversation");
+                hookScrollEdge(doc, "#threadTree, #mcConversation", { push: fn => this.addWinRestorer(win, fn) });
               }
               if (url.startsWith("about:message")) {
                 this.hookHeaderAvatar(doc);
                 this.hookAddressSearch(doc);
                 hookFindbarDone(doc);
-                hookMessageScrollEdge(doc);
+                hookMessageScrollEdge(doc, { push: fn => this.addWinRestorer(win, fn) });
                 try {
                   hookDarkSwitch(win, { push: fn => this.addWinRestorer(win, fn) });
                 } catch (e) {
@@ -15592,7 +15631,7 @@ class CardEnhancer {
             hookEditLayout(cw);
             hookBooksHeader(cw, winRestorers);
             hookSplitterReset(cw.document);
-            hookScrollEdge(cw.document, "#cards, .contact-details-scroll");
+            hookScrollEdge(cw.document, "#cards, .contact-details-scroll", winRestorers);
           } catch (e) {
             log("avatar fix error", e);
           }
@@ -19046,16 +19085,23 @@ class CardEnhancer {
         row?.style.removeProperty("--mc-tp-full");
         row?.removeAttribute("data-mc-tp-none");
       });
-      // Glasrand am Kartenboden nur, solange unten noch Termine verborgen sind,
-      // oben nur, solange gescrollt ist
+      // leiser Schatten am Kartenboden nur, solange unten noch Termine verborgen
+      // sind, oben nur, solange gescrollt ist; Stärke oben aus dem Scrollweg,
+      // unten aus dem Restweg bis zum Ende (je edgeStrength, nur bei geändertem Wert)
       const agenda = d.getElementById("agenda");
       if (agenda) {
         const fade = () => {
           if (panel?.__mcAnimating) {
             return; // nach der Animation misst sync() ohnehin neu
           }
-          agenda.toggleAttribute("data-mc-more", agenda.scrollTop + agenda.clientHeight < agenda.scrollHeight - 2);
-          // Glasrand oben nur, wenn gescrollt ist (ganz oben nichts)
+          // Restweg genau (scrollTopMax statt gerundeter Höhen; unter einem
+          // halben Bildpunkt gilt die Liste als ganz unten)
+          const max = agenda.scrollTopMax ?? agenda.scrollHeight - agenda.clientHeight;
+          const rest = Math.max(0, max - agenda.scrollTop);
+          setVar(agenda, "--mc-edge-k", String(edgeStrength(agenda.scrollTop)));
+          setVar(agenda, "--mc-edge-kb", String(edgeStrength(rest)));
+          agenda.toggleAttribute("data-mc-more", rest >= 0.5);
+          // oben nur, wenn gescrollt ist (ganz oben nichts)
           agenda.toggleAttribute("data-mc-scrolled", agenda.scrollTop > 0);
         };
         const fadeRo = new w.ResizeObserver(fade);
@@ -19070,6 +19116,8 @@ class CardEnhancer {
           fadeMo.disconnect();
           agenda.removeAttribute("data-mc-more");
           agenda.removeAttribute("data-mc-scrolled");
+          agenda.style.removeProperty("--mc-edge-k");
+          agenda.style.removeProperty("--mc-edge-kb");
         });
       }
       // Breite der Today-Pane (0, wenn aus) an die Toolbar-Zeile – Suchfeld,

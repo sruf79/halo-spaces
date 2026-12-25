@@ -2459,11 +2459,11 @@ class EnhancerMailliste {
       safely("message header", () => this.hookHeaderAvatar(mb));
       safely("address search", () => this.hookAddressSearch(mb));
       safely("find bar", () => hookFindbarDone(mb));
-      safely("message edge", () => hookMessageScrollEdge(mb));
+      safely("message edge", () => hookMessageScrollEdge(mb, { push: fn => this.addWinRestorer(mb.defaultView, fn) }));
       safely("dark switch", () => hookDarkSwitch(mb.defaultView, { push: fn => this.addWinRestorer(mb.defaultView, fn) }));
       safely("message search pause", () => this.hookMessageSearchPause(mb));
     }
-    safely("scroll edge", () => hookScrollEdge(doc, "#threadTree, #mcConversation"));
+    safely("scroll edge", () => hookScrollEdge(doc, "#threadTree, #mcConversation", { push: fn => this.addWinRestorer(win, fn) }));
     const threadPane = win.threadPane;
 
     // Die echten Thunderbird-Funktionen am Fenster merken. So überschreibt

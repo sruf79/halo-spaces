@@ -17019,10 +17019,11 @@ def calendar_checks(m, results):
           const title = d.getElementById("mcTodayTitle"), agenda = d.getElementById("agenda");
           const n = new Date(), todayKey = `${n.getFullYear()}${String(n.getMonth() + 1).padStart(2, "0")}${String(n.getDate()).padStart(2, "0")}`;
           const rows = () => [...agenda.querySelectorAll(":scope > li.agenda-listitem")];
-          // heute oben: erste Zeile ab heute an der Oberkante – oder ganz hinuntergescrollt, wenn die Liste dafür zu kurz ist
+          // heute oben: erste Zeile ab heute 12 px unter der Oberkante (am Listenanfang höchstens so weit) – oder ganz hinuntergescrollt, wenn die Liste dafür zu kurz ist
           const atToday = () => { const row = rows().find(li => (li.dateString || "").slice(0, 8) >= todayKey);
             const end = agenda.scrollTop >= agenda.scrollHeight - agenda.clientHeight - 1;
-            return row ? Math.abs(row.getBoundingClientRect().top - agenda.getBoundingClientRect().top) <= 1 || end : end; };
+            const off = row ? row.getBoundingClientRect().top - agenda.getBoundingClientRect().top : 0;
+            return row ? Math.abs(off - 12) <= 1 || (agenda.scrollTop <= 1 && off >= -1 && off <= 12) || end : end; };
           const away = () => { const dt = cal.dtz.now(); dt.isDate = true; dt.month += 2; dt.day = 1; w.TodayPane.setDay(dt); };
           const isToday = () => { const s = w.TodayPane.start, n = new Date(); return s.year == n.getFullYear() && s.month == n.getMonth() && s.day == n.getDate(); };
           const out = { role: title?.getAttribute("role"), tip: title?.title, tab: title?.tabIndex };
@@ -17299,7 +17300,7 @@ def calendar_checks(m, results):
                   const rows = [...agenda.querySelectorAll(":scope > li.agenda-listitem")];
                   const row = rows.find(li => (li.dateString || "").slice(0, 8) >= key);
                   const ar = agenda.getBoundingClientRect(), rr = row?.getBoundingClientRect();
-                  return { t, start: w.TodayPane.start.day, row: row?.textContent.trim().slice(0, 40), off: rr ? Math.round(rr.top - ar.top) : null,
+                  return { t, start: w.TodayPane.start.day, row: row?.textContent.trim().slice(0, 40), off: rr ? Math.round(rr.top - ar.top) : null, st: Math.round(agenda.scrollTop),
                            atEnd: agenda.scrollTop >= agenda.scrollHeight - agenda.clientHeight - 1, h: agenda.clientHeight, rh: rr ? Math.round(rr.height) : 0 };""" % t)
                 res["clicks"].append(one)
         finally:
@@ -17307,11 +17308,12 @@ def calendar_checks(m, results):
             m.js(CAL_CHECK_JS + r"""
               const c = testCalendar(); for (const id of w.__mcSprungIds || []) { const it = await c.getItem(id); if (it) await c.deleteItem(it); }
               delete w.__mcSprungIds; return true;""")
-        # (steht die Liste am Ende, kann die Zeile nicht ganz nach oben – dann muss sie wenigstens sichtbar sein)
+        # (die Zeile steht 12 px unter dem Rand, der Schatten fällt in die Lücke zwischen zwei Tagen; ganz am Listenanfang
+        # kann sie nicht höher als 0 rücken, steht die Liste am Ende, kann sie nicht ganz nach oben – dann muss sie wenigstens sichtbar sein)
         ok = bool(prep.get("scrolls")) and len(res["clicks"]) == 3 and all(
-            c["start"] == c["t"] and c["off"] is not None and (abs(c["off"]) <= 2 or (c["atEnd"] and 0 <= c["off"] <= c["h"] - c["rh"])) for c in res["clicks"])
+            c["start"] == c["t"] and c["off"] is not None and (abs(c["off"] - 12) <= 2 or (c["st"] <= 1 and 0 <= c["off"] <= 12) or (c["atEnd"] and 0 <= c["off"] <= c["h"] - c["rh"])) for c in res["clicks"])
         return ok, f"{res}"
-    check("Today-Pane: Klick auf einen Tag im Mini-Kalender bringt die Liste zu diesem Tag (auch zum Monatsersten und zurück)", agenda_minimonth_click, results)
+    check("Today-Pane: Klick auf einen Tag im Mini-Kalender bringt die Liste zu diesem Tag, 12 px unter den Rand (auch zum Monatsersten und zurück)", agenda_minimonth_click, results)
 
     def agenda_minimonth_follow():
         # Scrollen in der Terminliste der Today-Pane: der graue Kreis (gewählter Tag) im Mini-Kalender wandert zum obersten

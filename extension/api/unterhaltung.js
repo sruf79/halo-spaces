@@ -1304,14 +1304,41 @@ function foldQuotedHistory(doc) {
   // eigene Stile direkt am Knopf (das Mail-Dokument hat unsere Stilblätter nicht)
   button.setAttribute("style", "all: initial; display: block; margin: 10px 0 4px; font: 13px -apple-system, BlinkMacSystemFont, system-ui, sans-serif; " +
     "color: AccentColor; cursor: pointer;");
-  button.addEventListener("click", () => {
+  const expand = () => {
     for (const el of elements) {
       el.style.removeProperty("display");
     }
     for (const [n, data] of parked) {
       n.data = data;
     }
+  };
+  const refold = () => {
+    for (const el of elements) {
+      el.style.setProperty("display", "none", "important");
+    }
+    for (const n of texts) {
+      n.data = "";
+    }
+  };
+  let opened = false;
+  button.addEventListener("click", () => {
+    opened = true;
+    expand();
     button.remove();
+  });
+  // Drucken nimmt die ganze Mail ohne Knopf: vor dem Druck aufklappen, danach wieder einklappen
+  const win = doc.defaultView;
+  win?.addEventListener("beforeprint", () => {
+    if (!opened) {
+      expand();
+      button.style.setProperty("display", "none", "important");
+    }
+  });
+  win?.addEventListener("afterprint", () => {
+    if (!opened) {
+      refold();
+      button.style.removeProperty("display");
+    }
   });
   start.parentNode.insertBefore(button, start);
 }

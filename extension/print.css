@@ -43,6 +43,10 @@
       display: none !important;
     }
 
+    .mc-show-more {
+      display: none !important;
+    }
+
     :is(.moz-text-plain, .moz-text-flowed) :is(pre, div),
     div:is(.moz-text-plain, .moz-text-flowed) {
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif !important;

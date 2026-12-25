@@ -21175,7 +21175,7 @@ def server_checks(m, results):
               const kal = { getItemsAsArray: async () => { throw new Error("halo-Test: Server nicht erreichbar"); } };
               out.kalStreng = await AA.events(kal, true).then(() => "leer", () => "fehler");
               // 3) ganzer Lauf, jeder Abruf scheitert
-              const orig = AA.update; AA.update = async () => false;
+              const orig = AA.update; AA.update = async () => ({ refreshed: "no", server: null });
               try {
                 const job = await Promise.race([w.__mcArchiveAccount(server), wait(60000).then(() => null)]);
                 const ordner = job ? job.done.map(x => x.folder.prettyName) : [];
@@ -21183,7 +21183,8 @@ def server_checks(m, results):
               } finally { AA.update = orig; }
               return out;""" % (ADDON_ID, key))
             l = res.get("lauf") or {}
-            ok = (res.get("abruf") is False and res.get("heil") is True and res.get("kalStreng") == "fehler"
+            ok = (res.get("abruf") == {"refreshed": "no", "server": None} and res.get("heil") == {"refreshed": "yes", "server": None}
+                  and res.get("kalStreng") == "fehler"
                   and l.get("ende") and l.get("ordner", 0) > 0 and l.get("nichtKopiert") == l.get("ordner"))
             return ok, f"{res}"
         check("Testkonto: Konto lokal archivieren – nicht vollständig gelesene Ordner (Abruf gescheitert) und nicht lesbare Kalender stehen unter „Nicht kopiert“ statt „✓“", archive_incomplete_source, results)
@@ -21218,7 +21219,7 @@ def server_checks(m, results):
               const inbox = server.rootFolder.getFolderWithFlags(Ci.nsMsgFolderFlags.Inbox);
               const orig = { update: AA.update, messages: AA.messages, copy: AA.copy };
               const ablage = new Map();
-              AA.update = async () => true;
+              AA.update = async () => ({ refreshed: "yes", server: null });
               AA.messages = f => f == inbox ? [{ messageId: "zwei@example.invalid" }, { messageId: "zwei@example.invalid" }]
                 : f.parent && f.name == inbox.name ? ablage.get(f.URI) || [] : [];
               AA.copy = async (src, hdrs, dest) => { ablage.set(dest.URI, [...(ablage.get(dest.URI) || []), ...hdrs]); return true; };
@@ -21229,7 +21230,8 @@ def server_checks(m, results):
                 out.nochmal = zweit && { kopiert: zweit.copied, skipped: zweit.skipped };
               } finally { Object.assign(AA, orig); }
               return out;""" % (ADDON_ID, key))
-            ok = (res.get("gross") is True and res.get("zahl") == 40 and res.get("ohneFenster") is True and res.get("anlegen") == "da"
+            ok = (res.get("gross") == {"refreshed": "yes", "server": None} and res.get("zahl") == 40
+                  and res.get("ohneFenster") == {"refreshed": "yes", "server": None} and res.get("anlegen") == "da"
                   and res.get("doppelt") == {"kopiert": 2, "failed": []} and res.get("nochmal") == {"kopiert": 0, "skipped": 2})
             return ok, f"{res}"
         check("Testkonto: Konto lokal archivieren – große Ordner gelten erst als gelesen, wenn keine Kopfzeilen mehr kommen; ohne Hauptfenster hängt nichts; zwei Mails mit gleicher Message-ID kommen beide ins Archiv", archive_large_folder, results)

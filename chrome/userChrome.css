@@ -9178,6 +9178,14 @@ menuseparator[mc-tidy-hidden] {
   transition: box-shadow 0.45s cubic-bezier(.2, .6, .3, 1), --mt-press 0.45s cubic-bezier(.2, .6, .3, 1) !important;
 }
 
+/* H8 (designer 25.12.2026, Wunsch des Maintainers 9.12.): „Filter | Mehr“ und Seitenleisten-Knopf behalten im
+   Dunkeln in Ruhe den alten äußeren Schatten; gleiche Zahl und Art der Schatten wie --mt-cap-down (Übergang) */
+@media (prefers-color-scheme: dark) {
+  :is(#mcListHeader .mc-lh-tools, #spacesPinnedButton) {
+    --mt-cap-rest: inset 0 0 0 1px #707073, inset 0 2px 0 rgba(255, 255, 255, 0.08), inset 0 0 0 999px rgba(255, 255, 255, 0), 0 1px 0 rgba(0, 0, 0, 0.35), 0 0 0 0 rgba(255, 255, 255, 0), 0 0 0 0 rgba(0, 0, 0, 0), 0 4.5px 2.5px -2.5px rgba(0, 0, 0, 0.25);
+  }
+}
+
 /* geblendet wird an den Kapseln der Symbolleiste nur, solange Zeiger oder Fokus in ihr sind: das
    Umschalten flach ↔ plastisch beim Wählen einer Mail springt wie bisher */
 #unifiedToolbarContent:is(:hover, :focus-within) > li:is([item-id="get-messages"], [item-id="write-message"], [item-id="reply"], [item-id="reply-all"], [item-id="forward-inline"], [item-id="archive"], [item-id="delete"], [item-id="junk"]),

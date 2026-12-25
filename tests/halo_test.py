@@ -27304,10 +27304,11 @@ def run_checks(m, version, profile, results):
             out.keys = textSpans.map(s => !!s.closest("label")?.getAttribute("accesskey"));
             const shotEls = [textSpans[0]?.closest("label")?.parentElement, valueLabels[0]?.parentElement];
             out.ohne = read(); out.png.ohne = await snap(cw, shotEls);
-            // eigene ::before-Regeln des Designs an value-Beschriftungen bleiben (Fortschrittsring vor „50% Completed“ im
-            // Aufgabenmenü: Inhalt "" statt des Textes; die value-Regel ersetzte ihn einmal mit !important, rote CI 23.11.2026)
+            // eigene ::before-Regeln des Designs an value-Beschriftungen bleiben (Zustandsring vor „In Progress“ im
+            // Menü „Status“, menuitem.mc-stage-1: Inhalt "" statt des Textes; die value-Regel ersetzte ihn einmal mit
+            // !important, rote CI 23.11.2026; bis zu den drei Zuständen saß der Ring an „50% Completed“)
             const pop = d.createXULElement("menupopup"), mi = d.createXULElement("menuitem");
-            mi.className = "percent-50-menuitem"; mi.setAttribute("label", "50% Completed"); mi.setAttribute("accesskey", "5");
+            mi.className = "mc-stage-1"; mi.setAttribute("label", "In Progress"); mi.setAttribute("accesskey", "P");
             pop.append(mi); (d.getElementById("mainPopupSet") || d.documentElement).append(pop);
             try {
               // Menüeinträge bauen ihren Text erst beim Öffnen auf

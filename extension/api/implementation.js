@@ -306,7 +306,7 @@ function accessCuesStep(state, ev) {
 // Menüs bleiben gleich breit; nur fehlt ohne Alt das angehängte „(X)“, wo der Buchstabe nicht im Text vorkommt).
 // Die value-Regel darf nur Thunderbirds Grundregel (label[value]::before, UA-Stilblatt) ersetzen: ohne !important und
 // mit :where() (Spezifität 0) gewinnt jede eigene ::before-Regel des Designs (Benutzer-Stilblatt, z. B. der
-// Fortschrittsring vor „50% Completed“ im Aufgabenmenü); mit !important überschrieb sie diese (rote CI 23.11.2026,
+// Zustandsring vor „In Progress“ im Menü „Status“); mit !important überschrieb sie diese (rote CI 23.11.2026,
 // „Aufgaben: ohne Schnelleingabe …“: Ring-Inhalt war der Text statt "")
 // Tasten fängt je Fenster ein Zuhörer in der Einfangphase: Ereignisse aus Inhalts-Tabs im selben Prozess
 // (about:preferences …) laufen durch das Fenster, in dem ihr Browser steht

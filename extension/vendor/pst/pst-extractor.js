@@ -9131,9 +9131,8 @@ var HaloPST = (() => {
             }
             try {
               const attachmentTable = new PSTTableBC_class_1.PSTTableBC(pstNodeInputStream);
-              if (this.localDescriptorItems && this.descriptorIndexNode) {
-                return PSTUtil_class_1.PSTUtil.createAppropriatePSTMessageObject(this.pstFile, this.descriptorIndexNode, attachmentTable, this.localDescriptorItems);
-              }
+              // halo.spaces (tools/pst-bundle/fix.py): angehängte Nachricht auch ohne eigenen Knoten liefern
+              return PSTUtil_class_1.PSTUtil.createAppropriatePSTMessageObject(this.pstFile, null, attachmentTable, this.localDescriptorItems || new Map());
             } catch (err2) {
               console.error("PSTAttachment::embeddedPSTMessage createAppropriatePSTMessageObject failed\n" + err2);
               throw err2;

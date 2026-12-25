@@ -745,6 +745,24 @@ const PstImport = {
       }
     }
   },
+  // Kontakt, Termin oder Aufgabe, die an einer Mail hängen, als Datei (vCard bzw. iCalendar);
+  // alles andere und alles nicht Lesbare: null (dann wie bisher als Mail)
+  itemFile(inner, store, base) {
+    try {
+      const cls = String(inner.messageClass || "");
+      if (/^IPM\.Contact/i.test(cls)) {
+        const c = this.contactOf(inner, store);
+        return c ? { name: `${base}.vcf`, type: "text/vcard", data: this.utf8(this.vcard(c)) } : null;
+      }
+      const x = /^IPM\.Appointment/i.test(cls) ? this.eventOf(inner, store) : /^IPM\.Task/i.test(cls) ? this.taskOf(inner, store) : null;
+      const part = x && (x.task ? this.vtodo(x) : this.vevent(x));
+      return part ? { name: `${base}.ics`, type: "text/calendar",
+        data: this.utf8(`BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//halo.spaces//PST//EN\r\n${part}END:VCALENDAR\r\n`) } : null;
+    } catch (e) {
+      log("pst embedded item error", String(e).slice(0, 160));
+      return null;
+    }
+  },
   // Mail aus der PST. lost: so viele Anhänge und eingebettete Mails (auch in
   // eingebetteten Mails) waren nicht lesbar und fehlen in der Kopie
   mailOf(msg, store, depth = 0) {
@@ -776,14 +794,22 @@ const PstImport = {
       try {
         const a = msg.getAttachment(i);
         const name = s(a.longFilename || a.filename || a.displayName) || "attachment";
-        // 5: eingebettete Nachricht (weitergeleitete Mail als Anhang)
+        // 5: eingebettete Nachricht (weitergeleitete Mail als Anhang; auch Kontakt, Termin, Aufgabe). Nur
+        // einmal abrufen: der Abruf stellt die Unterknoten des Anhangs um, ein zweiter liefert nichts
         if (a.attachMethod == 5) {
           const inner = depth < 3 && a.embeddedPSTMessage;
           if (!inner) {
             throw new Error(depth < 3 ? "embedded message unreadable" : "embedded message too deep");
           }
+          const base = name.replace(/\.(msg|eml)$/i, "") || "attachment";
+          // Kontakt als vCard, Termin und Aufgabe als iCalendar (als Mail gingen Telefon, Zeiten usw. verloren)
+          const file = this.itemFile(inner, store, base);
+          if (file) {
+            attachments.push(file);
+            continue;
+          }
           const message = this.mailOf(inner, store, depth + 1);
-          attachments.push({ name: name.endsWith(".eml") ? name : `${name}.eml`, message });
+          attachments.push({ name: `${base}.eml`, message });
           lost += message.lost;
           continue;
         }

@@ -183,6 +183,27 @@ function ghostBefore(items) {
   }) || null;
 }
 
+// Senkrechte Lage des Schnellfensters neben dem vorläufigen Termin (Bildschirmpunkte): wie Apple Kalender
+// sitzt die Spitze auf der Mitte der Titelzeile, der obere Fensterrand also bei Mitte des Termins − Rand (--mc-rim)
+// − Mitte der Titelzeile (ab Oberkante der Karte); ohne bekannte Titelmitte senkrecht mittig wie zuvor
+// (geschätzte Titelmitte bis zum ersten Messen: Innenabstand 12 + Umschalter 30 + Abstand 8 + halbe Titelzeile 23)
+const QUICK_TITLE_MID = 73;
+function quickSideY(cellMid, height, rim, titleMid) {
+  return titleMid > 0 ? cellMid - rim - titleMid : cellMid - height / 2;
+}
+
+// Nach dem Aufklappen: wächst nach unten; passt das größere Fenster unten nicht mehr, rückt es um das Fehlende
+// nach oben, höchstens bis zur Oberkante
+function quickGrowY(y, height, top, bottom) {
+  return y + height > bottom ? Math.max(top, bottom - height) : y;
+}
+
+// Voller Tag: so weit muss die Liste des Tages rollen, damit der vorläufige Termin ganz zu sehen ist
+// (0: schon sichtbar; höher als die Liste: bis zu seiner Oberkante)
+function ghostScrollBy(ghost, box) {
+  return ghost.bottom > box.bottom + 0.5 ? Math.ceil(Math.min(ghost.bottom - box.bottom, ghost.top - box.top)) : 0;
+}
+
 // Neuer Termin bzw. neue Aufgabe vom Kalender abgelehnt (z. B. Schreibrecht auf
 // dem Server entzogen; Thunderbird sagt bei Kalendern mit Zwischenspeicher
 // nichts): Hinweis unten im Hauptfenster. edit (wenn die Eingabe nicht schon
@@ -942,6 +963,7 @@ class EnhancerKalender {
       for (const seg of [f.segEvent, f.segTask]) {
         seg.addEventListener("click", () => {
           if (state.mode == "task" && panel.__mcGhost) {
+            panel.__mcUnscroll?.();
             panel.__mcGhost.remove();
             panel.__mcGhost = null;
             panel.removeAttribute("mc-tip");
@@ -955,6 +977,8 @@ class EnhancerKalender {
       const expand = () => {
         root.toggleAttribute("data-expanded", true);
         f.summary.setAttribute("aria-expanded", "true");
+        // neben dem vorläufigen Termin: Lage und Spitze für die neue Höhe (openQuickCreate)
+        panel.__mcReflow?.();
       };
       f.summary.addEventListener("click", expand);
       f.summary.addEventListener("keydown", e => (e.key == "Enter" || e.key == " ") && expand());
@@ -1178,9 +1202,15 @@ class EnhancerKalender {
         // (Hinweis zur wieder geöffneten Eingabe: mit ihr weg, ein neuer Versuch meldet sich selbst)
         panel.__mcFailed?.();
         panel.__mcFailed = null;
-        if (!panel.__mcDone && !untouched) {
+        const saving = !panel.__mcDone && !untouched;
+        if (saving) {
           save();
+        } else {
+          // verworfen: die für den vorläufigen Termin gerollte Liste des Tages zurück
+          panel.__mcUnscroll?.();
         }
+        panel.__mcUnscroll = null;
+        panel.__mcReflow = null;
         panel.__mcDone = true;
         panel.removeAttribute("mc-tip");
         const ghost = panel.__mcGhost;
@@ -1569,9 +1599,11 @@ class EnhancerKalender {
     const bounds = quickBounds(w, Services.appinfo.OS, Services.appinfo.OS == "Linux" ? windowProtocol() : "");
     const screenRight = bounds.left + bounds.width;
     panel.__mcPlaced = null;
+    panel.__mcReflow = null;
     // wie Apple Kalender: Doppelklick legt sofort sichtbar einen vorläufigen
     // Termin „New Event“ im Tag an (in der Farbe des Kalenders, kein echter
     // Termin bis „Add“); der Dialog zeigt mit einer Spitze darauf
+    panel.__mcUnscroll?.();
     panel.__mcGhost?.remove();
     panel.__mcGhost = null;
     const ghostCell = mode == "event" && preset?.at?.rect && preset.at.cell?.isConnected ? preset.at.cell : null;
@@ -1611,6 +1643,23 @@ class EnhancerKalender {
         }
         if (li.isConnected) {
           panel.__mcGhost = li;
+          // voller Tag: liegt der vorläufige Termin unter dem sichtbaren Teil der Liste, nur die Liste dieses Tages
+          // so weit rollen, dass er ganz zu sehen ist (kein scrollIntoView: das rollte auch die Ansicht); der Stand
+          // kommt beim Verwerfen zurück
+          const box = ghostCell.localName == "calendar-month-day-box" ? li.closest(".calendar-month-day-box-scroll") : null;
+          if (box) {
+            const need = ghostScrollBy(li.getBoundingClientRect(), box.getBoundingClientRect());
+            if (need > 0) {
+              const was = box.scrollTop;
+              box.scrollTop = was + need;
+              panel.__mcUnscroll = () => {
+                panel.__mcUnscroll = null;
+                if (box.isConnected) {
+                  box.scrollTop = was;
+                }
+              };
+            }
+          }
         }
       } catch (e) {
         log("quick ghost error", e);
@@ -1644,33 +1693,46 @@ class EnhancerKalender {
       };
       const toRightOfCell = clickCell.left + clickCell.width / 2 < w.mozInnerScreenX + w.innerWidth / 2;
       const fit = (v, size, lo, hi) => (hi - lo >= size ? Math.max(lo, Math.min(v, hi - size)) : lo);
+      // senkrechter Rahmen: im Fenster und auf dem Bildschirm, passt das Fenster dort nicht, nur auf dem Bildschirm
+      const spanY = size => {
+        const top = Math.max(w.mozInnerScreenY, bounds.top) + 8;
+        const bottom = Math.min(w.mozInnerScreenY + w.innerHeight, bounds.top + bounds.height) - 8;
+        return bottom - top >= size ? [top, bottom] : [bounds.top + 8, bounds.top + bounds.height - 8];
+      };
+      // Spitze genau auf der senkrechten Mitte des Termins (am Rand begrenzt: die
+      // 24 px breite Spitze samt weichem Ansatz bleibt neben den runden Ecken)
+      const tipFor = (cell, y, height, rim) => Math.round(Math.max(TIP_EDGE, Math.min(height - 2 * rim - TIP_EDGE, cell.top + cell.height / 2 - y - rim)));
+      // Linux: moveTo kommt dort sichtbar verspätet an (siehe unten), darum schon beim Öffnen unten Platz für
+      // das aufgeklappte Fenster frei halten (Höhe vom letzten Aufklappen); sonst nur die zugeklappte Höhe
+      const roomFor = height => Math.max(height, ghost && Services.appinfo.OS == "Linux" ? panel.__mcHeightOpen || 0 : 0);
       const place = height => {
         // (die Spurenlogik kann den vorläufigen Termin nach dem ersten Messen verschieben: jedes Mal neu lesen)
         const cell = ghostRect() || clickCell;
         const winL = w.mozInnerScreenX;
-        const winT = w.mozInnerScreenY;
         const scrL = bounds.left;
-        const scrT = bounds.top;
         const left = Math.max(winL, scrL) + 8;
         const right = Math.min(winL + w.innerWidth, scrL + bounds.width) - 8;
-        const top = Math.max(winT, scrT) + 8;
-        const bottom = Math.min(winT + w.innerHeight, scrT + bounds.height) - 8;
         const toRight = ghost ? toRightOfCell : cell.left + cell.width / 2 < winL + w.innerWidth / 2;
         // (mit Spitze: das Panel ist um sie breiter und berührt den Termin fast)
         const rim = ghost ? rimOf() : 0;
         const pw = ghost ? PANEL_W + TIP + rim : PANEL_W;
         const gap = ghost ? 2 : 6;
         const x = toRight ? cell.left + cell.width + gap : cell.left - gap - pw;
-        const y = cell.top + cell.height / 2 - height / 2;
+        // mit Spitze: Spitze auf Höhe der Titelzeile (gemessen beim letzten Öffnen, sonst geschätzt), ohne mittig
+        const y = quickSideY(cell.top + cell.height / 2, height, rim, ghost ? panel.__mcTitleMid || QUICK_TITLE_MID : 0);
+        const room = roomFor(height);
         const placed = {
           x: Math.round(right - left >= pw ? fit(x, pw, left, right) : fit(x, pw, scrL + 8, scrL + bounds.width - 8)),
-          y: Math.round(bottom - top >= height ? fit(y, height, top, bottom) : fit(y, height, scrT + 8, scrT + bounds.height - 8)),
+          y: Math.round(fit(y, room, ...spanY(room))),
           side: toRight ? "right" : "left",
         };
-        // Spitze genau auf der senkrechten Mitte des Termins (am Rand begrenzt: die
-        // 24 px breite Spitze samt weichem Ansatz bleibt neben den runden Ecken)
-        placed.tip = Math.round(Math.max(TIP_EDGE, Math.min(height - 2 * rim - TIP_EDGE, cell.top + cell.height / 2 - placed.y - rim)));
+        placed.tip = tipFor(cell, placed.y, height, rim);
         return placed;
+      };
+      // Mitte der Titelzeile ab Oberkante der Karte (nur messbar, solange das Fenster offen ist)
+      const titleMid = () => {
+        const t = f.title.getBoundingClientRect(), c = root.getBoundingClientRect();
+        return t.height && c.height ? t.top + t.height / 2 - c.top : 0;
       };
       // Höhe erst nach dem Öffnen bekannt: mit der Höhe vom letzten Mal öffnen
       // (meist dieselbe), unsichtbar, bis die echte gemessen und das Fenster
@@ -1712,6 +1774,10 @@ class EnhancerKalender {
         if (height) {
           panel.__mcHeight = height;
         }
+        if (ghost) {
+          // wie die Höhe für das nächste Öffnen merken (dann sitzt das Fenster gleich richtig)
+          panel.__mcTitleMid = titleMid() || panel.__mcTitleMid;
+        }
         const again = height ? place(height) : at;
         if ((again.x != at.x || again.y != at.y) && !reopened && Services.appinfo.OS != "Darwin") {
           // beim ersten Öffnen (noch keine Höhe vom letzten Mal) nicht nachrücken: unter Linux kam moveTo sichtbar
@@ -1745,6 +1811,31 @@ class EnhancerKalender {
         tipAt(again);
         w.requestAnimationFrame(() => w.requestAnimationFrame(reveal));
         w.setTimeout(reveal, 200); // (verdecktes Fenster: ohne Bilder)
+      };
+      // Aufklappen (Zeile mit Datum und Uhrzeit): das Fenster wächst nach unten; fehlt unten Platz, rückt es um das
+      // Fehlende nach oben und die Spitze um denselben Betrag nach unten, im selben Bild (Höhe aus der Karte gelesen,
+      // nicht aus dem Fenster: dessen Größe folgt erst später) – die Spitze bleibt auf dem Termin
+      panel.__mcReflow = () => {
+        if (!ghost || panel.__mcGhost != ghost || panel.state != "open" || panel.__mcReopen) {
+          return;
+        }
+        const rim = rimOf();
+        const card = root.getBoundingClientRect().height;
+        if (!card) {
+          return;
+        }
+        const height = Math.round(card + 2 * rim);
+        if (root.hasAttribute("data-expanded")) {
+          panel.__mcHeightOpen = height;
+        }
+        const y = Math.round(quickGrowY(at.y, height, ...spanY(height)));
+        if (y != at.y) {
+          at = { ...at, y };
+          panel.__mcPlaced = at;
+          panel.moveTo(at.x, at.y);
+        }
+        at.tip = tipFor(ghostRect() || clickCell, at.y, height, rim);
+        tipAt(at);
       };
       panel.addEventListener("popupshown", panel.__mcReplace);
       panel.openPopupAtScreen(at.x, at.y, false);

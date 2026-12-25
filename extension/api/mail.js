@@ -1624,19 +1624,38 @@ const Remind = {
     }
     return get();
   },
-  move(src, hdrs, dest) {
+  // true: verschoben, false: vom Dienst abgelehnt oder Wurf, null: kein Rückruf innerhalb des Zeitlimits
+  move(src, hdrs, dest, limit = 60 * 1000) {
     return new Promise(resolve => {
-      MailServices.copy.copyMessages(src, hdrs, dest, true, {
-        QueryInterface: ChromeUtils.generateQI(["nsIMsgCopyServiceListener"]),
-        onStartCopy() {},
-        onProgress() {},
-        setMessageKey() {},
-        getMessageId() {
-          return null;
-        },
-        // Erfolg melden: ein abgelehntes Verschieben darf die Erinnerung nicht löschen
-        onStopCopy: status => resolve(Components.isSuccessCode(status)),
-      }, null, false);
+      let over = false;
+      const end = ok => {
+        if (!over) {
+          over = true;
+          clearTimeout(timer);
+          resolve(ok);
+        }
+      };
+      // ohne Rückruf des Kopierdiensts gilt das Verschieben als nicht entschieden (sonst bliebe busy für immer gesetzt)
+      const timer = setTimeout(() => {
+        log("remind move timeout", dest?.URI);
+        end(null);
+      }, limit);
+      try {
+        MailServices.copy.copyMessages(src, hdrs, dest, true, {
+          QueryInterface: ChromeUtils.generateQI(["nsIMsgCopyServiceListener"]),
+          onStartCopy() {},
+          onProgress() {},
+          setMessageKey() {},
+          getMessageId() {
+            return null;
+          },
+          // Erfolg melden: ein abgelehntes Verschieben darf die Erinnerung nicht löschen
+          onStopCopy: status => end(Components.isSuccessCode(status)),
+        }, null, false);
+      } catch (err) {
+        log("remind move error", err);
+        end(false);
+      }
     });
   },
   // ein Eintrag gehört zu einer Kopie: Message-ID und Ordner „Erinnern“ ihres Kontos
@@ -1752,38 +1771,55 @@ const Remind = {
           this.failing.set(key(e), since);
           tried.set(key(e), e.tried ?? now);
         };
-        const hdr = folder?.msgDatabase?.getMsgHdrForMessageID(e.id);
-        if (!hdr || !back) {
-          // noch nicht da: bei IMAP ohne Offline-Synchronisierung kennt die
-          // Datenbank des Ordners die Mail erst nach einem Abruf – den Ordner
-          // darum abrufen, je Ordner höchstens alle 5 Minuten
-          if (folder && back && !giveUp) {
-            const last = (this.fetched ??= new Map()).get(e.folder) || 0;
-            if (now - last >= 5 * 60 * 1000) {
-              this.fetched.set(e.folder, now);
-              try {
-                folder.updateFolder(null);
-              } catch (err) {
-                log("remind fetch error", err);
+        try {
+          const hdr = folder?.msgDatabase?.getMsgHdrForMessageID(e.id);
+          if (!hdr || !back) {
+            // noch nicht da: bei IMAP ohne Offline-Synchronisierung kennt die
+            // Datenbank des Ordners die Mail erst nach einem Abruf – den Ordner
+            // darum abrufen, je Ordner höchstens alle 5 Minuten
+            if (folder && back && !giveUp) {
+              const last = (this.fetched ??= new Map()).get(e.folder) || 0;
+              if (now - last >= 5 * 60 * 1000) {
+                this.fetched.set(e.folder, now);
+                try {
+                  folder.updateFolder(null);
+                } catch (err) {
+                  log("remind fetch error", err);
+                }
               }
             }
+            // schon zurück (verspäteter Abschluss nach dem Zeitlimit): erledigt. Nur nach vergeblicher Wartezeit,
+            // sonst ginge die Erinnerung verloren, wenn dieselbe Message-ID im Herkunftsordner liegt und der Ordner
+            // „Erinnern“ noch nicht geladen ist
+            let home = null;
+            try {
+              home = back?.msgDatabase?.getMsgHdrForMessageID(e.id);
+            } catch {} // gewollt: ohne lesbaren Zielordner weiter wie bisher
+            if (now - since >= 10 * 60 * 1000 && home) {
+              done.add(key(e));
+              continue;
+            }
+            failed();
+            continue;
           }
+          // zurück: ungelesen wie eine neue Mail (vorher markieren – der Server
+          // übernimmt die Markierung beim Kopieren)
+          folder.markMessagesRead([hdr], false);
+          await new Promise(r => setTimeout(r, 500));
+          if (!(await this.move(folder, [hdr], back))) {
+            // vom Server abgelehnt: Eintrag bleibt, die nächste Prüfung versucht
+            // es wieder (höchstens einen Tag lang, siehe oben)
+            log("remind move failed", e.back);
+            failed();
+            continue;
+          }
+          done.add(key(e));
+          this.notify(e);
+        } catch (err) {
+          // ein kaputter Eintrag (Ordner ohne lesbare Übersicht) darf die späteren nicht aufhalten
+          log("remind entry error", err);
           failed();
-          continue;
         }
-        // zurück: ungelesen wie eine neue Mail (vorher markieren – der Server
-        // übernimmt die Markierung beim Kopieren)
-        folder.markMessagesRead([hdr], false);
-        await new Promise(r => setTimeout(r, 500));
-        if (!(await this.move(folder, [hdr], back))) {
-          // vom Server abgelehnt: Eintrag bleibt, die nächste Prüfung versucht
-          // es wieder (höchstens einen Tag lang, siehe oben)
-          log("remind move failed", e.back);
-          failed();
-          continue;
-        }
-        done.add(key(e));
-        this.notify(e);
       }
       this.save(this.list().filter(e => !done.has(key(e))).map(e => (tried.has(key(e)) ? { ...e, tried: tried.get(key(e)) } : e)));
     } catch (err) {

@@ -291,3 +291,74 @@ test("Erinnern: liegt die Kopie schon in „Erinnern“ von Konto B, bekommt nur
   assert.equal(b.at, 5000);
   assert.equal(b.back, B.inbox.URI);
 });
+
+function zweiFaellige(prefs, context, erster) {
+  const remind = ordner("Remind Me", [{ messageId: "b@x" }]), inbox = ordner("INBOX");
+  const kaputt = { ...ordner("Remind Me kaputt"), URI: "imap://x/kaputt" };
+  Object.defineProperties(kaputt, Object.getOwnPropertyDescriptors(erster));
+  const ordnerFür = { [remind.URI]: remind, [inbox.URI]: inbox, [kaputt.URI]: kaputt };
+  context.MailServices = { folderLookup: { getFolderForURL: uri => ordnerFür[uri] } };
+  context.setTimeout = (fn, ms) => setTimeout(fn, Math.min(ms, 10));
+  const at = Date.now() - 1000;
+  prefs.set(PREF, JSON.stringify([
+    { id: "a@x", at, back: inbox.URI, folder: kaputt.URI, subject: "A" },
+    { id: "b@x", at, back: inbox.URI, folder: remind.URI, subject: "B" },
+  ]));
+  return { remind, inbox, kaputt };
+}
+
+test("Erinnern: wirft der Ordner des ersten Eintrags, kommt der zweite trotzdem zurück und der erste trägt „tried“", async () => {
+  const { Remind, prefs, context } = lade();
+  zweiFaellige(prefs, context, { get msgDatabase() { throw new Error("Datenbank unlesbar"); } });
+  Remind.notify = () => {};
+  Remind.move = async () => true;
+  await Remind.check();
+  const list = JSON.parse(prefs.get(PREF));
+  assert.deepEqual(list.map(e => e.id), ["a@x"]);
+  assert.ok(list[0].tried);
+});
+
+test("Erinnern: wirft das Markieren beim ersten Eintrag, kommt der zweite trotzdem zurück", async () => {
+  const { Remind, prefs, context } = lade();
+  zweiFaellige(prefs, context, {
+    msgDatabase: { getMsgHdrForMessageID: () => ({ messageId: "a@x" }) },
+    markMessagesRead() { throw new Error("kaputt"); },
+  });
+  Remind.notify = () => {};
+  Remind.move = async () => true;
+  await Remind.check();
+  const list = JSON.parse(prefs.get(PREF));
+  assert.deepEqual(list.map(e => e.id), ["a@x"]);
+  assert.ok(list[0].tried);
+});
+
+test("Erinnern: ohne Rückruf des Kopierdiensts endet das Verschieben nach dem Zeitlimit mit null, ein später Rückruf tut nichts", async () => {
+  const { Remind, context } = lade();
+  let listener;
+  context.MailServices = { copy: { copyMessages: (...a) => { listener = a[4]; } } };
+  context.Components = { isSuccessCode: s => s == 0 };
+  context.setTimeout = setTimeout;
+  context.clearTimeout = clearTimeout;
+  const r = await Remind.move({}, [{}], { URI: "x" }, 20);
+  assert.equal(r, null);
+  listener.onStopCopy(0); // verspäteter Abschluss: kein Fehler
+  context.MailServices = { copy: { copyMessages: (...a) => a[4].onStopCopy(1) } };
+  assert.equal(await Remind.move({}, [{}], { URI: "x" }, 20), false);
+  context.MailServices = { copy: { copyMessages: () => { throw new Error("wirft"); } } };
+  assert.equal(await Remind.move({}, [{}], { URI: "x" }, 20), false);
+});
+
+test("Erinnern: schon im Herkunftsordner gilt erst nach vergeblicher Wartezeit als zurück", async () => {
+  const { Remind, prefs, context } = lade();
+  const remind = ordner("Remind Me"), inbox = ordner("INBOX", [{ messageId: "a@x" }]);
+  const ordnerFür = { [remind.URI]: remind, [inbox.URI]: inbox };
+  context.MailServices = { folderLookup: { getFolderForURL: uri => ordnerFür[uri] } };
+  context.setTimeout = (fn, ms) => setTimeout(fn, Math.min(ms, 10));
+  prefs.set(PREF, JSON.stringify([{ id: "a@x", at: Date.now() - 1000, back: inbox.URI, folder: remind.URI, subject: "A" }]));
+  Remind.notify = () => {};
+  await Remind.check(); // erste Prüfung: noch nicht gewartet, Eintrag bleibt
+  assert.equal(JSON.parse(prefs.get(PREF)).length, 1);
+  Remind.failing.forEach((t, k) => Remind.failing.set(k, Date.now() - 11 * 60e3));
+  await Remind.check(); // nach zehn Minuten Warten: erledigt
+  assert.deepEqual(JSON.parse(prefs.get(PREF)), []);
+});

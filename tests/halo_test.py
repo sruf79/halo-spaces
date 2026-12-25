@@ -3040,10 +3040,21 @@ def maillist_checks(m, results):
           // (der Hub ist ein modaler Dialog: bliebe er offen, wären alle folgenden Prüfungen des Teils blockiert)
           try {
           await ruhig(400);
-          const tf = d.getElementById("accountHubEmailConfigFoundTemplate"), te = d.getElementById("accountHubEmailExchangeTypeTemplate");
+          // Vorlagen: bis Thunderbird 162 im Hauptfenster, ab 163 als eigene Dateien unter accountcreation/templates/
+          // (die Bausteine lesen sie über TemplateLoader.mjs) – dann dieselbe Datei holen und ihr <template> nehmen
+          const vorlage = async (id, datei) => d.getElementById(id) || await (async () => {
+            try {
+              const txt = await (await fetch(`chrome://messenger/content/accountcreation/templates/${datei}.html`)).text();
+              return new w.DOMParser().parseFromString(txt, "text/html").getElementById(id);
+            } catch { return null; }
+          })();
+          const tf = await vorlage("accountHubEmailConfigFoundTemplate", "email-config-found");
+          const te = await vorlage("accountHubEmailExchangeTypeTemplate", "email-exchange-type");
           if (!tf || !te) return { open: true, vorlage: false };
+          // ESR 153 hat noch keine Exchange-Karten: Vorlage leer, Baustein account-hub-radio-card-large.mjs fehlt im Paket
+          const ohneKarten = !te.content.querySelector("account-hub-radio-card-large");
           // das Element wird sonst erst mit der Exchange-Ansicht definiert (eval() sperrt die CSP: als Modul-Skript laden)
-          if (!w.customElements.get("account-hub-radio-card-large")) {
+          if (!ohneKarten && !w.customElements.get("account-hub-radio-card-large")) {
             const s = d.createElementNS("http://www.w3.org/1999/xhtml", "script");
             s.type = "module"; s.src = "chrome://messenger/content/accountcreation/content/widgets/account-hub-radio-card-large.mjs";
             d.documentElement.append(s);
@@ -3055,12 +3066,12 @@ def maillist_checks(m, results):
           const imap = box.querySelector("#imap"), pop = box.querySelector("#pop3");
           imap.classList.add("selected");
           const karten = [...box.querySelectorAll("account-hub-radio-card-large")];
-          karten[0].setAttribute("aria-checked", "true");
+          karten[0]?.setAttribute("aria-checked", "true");
           await ruhig(300);
           const sel = box.querySelector(".form-selection");
           const lab = k => k.shadowRoot?.querySelector("label");
           const farbe = n => { const e = d.createElement("div"); e.style.color = `var(${n})`; dl.append(e); const c = cs(e).color; e.remove(); return c; };
-          const out = { open: true,
+          const out = { open: true, ohneKarten,
             ctl: farbe("--mt-control"), acc: farbe("--mt-accent"),
             gewaehlt: { bg: cs(imap).backgroundColor, radius: cs(imap).borderTopLeftRadius, rand: cs(imap).borderTopWidth, ring: cs(imap).boxShadow, titel: cs(imap.querySelector(".config-title")).backgroundColor },
             frei: { bg: cs(pop).backgroundColor, radius: cs(pop).borderTopLeftRadius, ring: cs(pop).boxShadow },
@@ -3077,9 +3088,11 @@ def maillist_checks(m, results):
               and g["titel"] in ("rgba(0, 0, 0, 0)", "transparent")
               and fr["bg"] == ctl and fr["radius"] == "12px" and acc not in fr["ring"]
               and (sv is None or (sv["rand"] == "0px" and sv["radius"] == "12px"))
-              and len(ka) == 2 and all(k for k in ka)
-              and all(k["bg"] == ctl and k["radius"] == "12px" and k["rand"] == "0px" for k in ka)
-              and acc in ka[0]["ring"] and acc not in ka[1]["ring"])
+              # (Exchange-Karten nur, wo die Version sie hat; ohne sie liefert die leere Vorlage keine einzige Karte)
+              and ((res.get("ohneKarten") and ka == [])
+                   or (not res.get("ohneKarten") and len(ka) == 2 and all(k for k in ka)
+                       and all(k["bg"] == ctl and k["radius"] == "12px" and k["rand"] == "0px" for k in ka)
+                       and acc in ka[0]["ring"] and acc not in ka[1]["ring"])))
         return ok, f"{res}"
     check("Account Hub: Fund-Seite und Exchange-Karten als graue Karten Radius 12, gewählt nur mit Ring in der Systemfarbe ohne blauen Titelbalken, Serverangaben graue Karte ohne Rand", account_hub_fund_karten, results)
 

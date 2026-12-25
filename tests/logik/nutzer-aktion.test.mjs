@@ -58,8 +58,10 @@ test("Kartenknopf Löschen: zweiter Wert von deleteMessages ist in der neuen Fas
 });
 
 test("Kartenknopf Reply: in einer Newsgroup an die Gruppe, sonst und bei Reply to Sender an den Absender", () => {
-  const FALL = [["cmd_reply", 0x4, 7], ["cmd_reply", 0, 6], ["cmd_replySender", 0x4, 6]];
-  for (const [befehl, flags, erwartet] of FALL) {
+  // vierter Wert: Kopf Newsgroups der Mail (Gruppenbeitrag in einem lokalen Ordner antwortet wie Thunderbird an die Gruppe)
+  const FALL = [["cmd_reply", 0x4, 7], ["cmd_reply", 0, 6], ["cmd_replySender", 0x4, 6], ["cmd_reply", 0, 7, "comp.test"],
+    ["cmd_replySender", 0, 6, "comp.test"], ["cmd_reply", 0, 6, ""]];
+  for (const [befehl, flags, erwartet, gruppen] of FALL) {
     const { context, aufrufe, typen } = composeAufbau();
     typen.nsIMsgCompType.ReplyToGroup = 7;
     context.Ci = { ...typen, nsMsgFolderFlags: { Newsgroup: 0x4 } };
@@ -67,8 +69,8 @@ test("Kartenknopf Reply: in einer Newsgroup an die Gruppe, sonst und bei Reply t
     const h = hdr();
     h.folder.flags = flags;
     const karten = vm.runInContext("EnhancerMailkarten.prototype", context);
-    karten.cardAction({ gMessage: h }, {}, befehl);
+    karten.cardAction({ gMessage: h, ...(gruppen === undefined ? {} : { currentHeaderData: { newsgroups: gruppen } }) }, {}, befehl);
     assert.equal(aufrufe.length, 1, befehl);
-    assert.equal(aufrufe[0][3], erwartet, `${befehl} flags ${flags}`);
+    assert.equal(aufrufe[0][3], erwartet, `${befehl} flags ${flags} Gruppen ${gruppen}`);
   }
 });

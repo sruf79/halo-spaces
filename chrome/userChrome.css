@@ -1332,7 +1332,7 @@ body.layout-wide {
    Maintainer 15.11.2026): All Inboxes/All Sent/Starred und die Schlagwörter
    stehen mit Symbol und Text bündig über den Ordnern der Konten; die Konten
    darunter je Stufe eine Textspalte tiefer */
-#folderTree > li:is([data-mode="smart"], [data-mode="tags"], [data-mode="mc-search"]) li > .container {
+#folderTree > li:is([data-mode="smart"], [data-mode="mc-fav"], [data-mode="tags"], [data-mode="mc-search"]) li > .container {
   padding-inline-start: calc(var(--mt-fav-row-start) + var(--depth, 0) * var(--mt-fav-level)) !important;
 }
 

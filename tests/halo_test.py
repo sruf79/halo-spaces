@@ -21719,6 +21719,687 @@ def server_checks(m, results):
                         f"{len(sent('Halo Sofortprobe'))}, Zurueckgehalten {held_after}; Postausgang danach {after}; nach „Send Unsent“ gesendet {len(sent('Halo Zurueckgehalten'))}")
         check("Testkonto: mit „Später senden“ im Postausgang zurückgehaltene Mail bleibt liegen, wenn danach eine andere Mail gesendet wird, und geht erst mit „Send Unsent Messages“", outbox_held, results)
 
+        # ---- Geräteprüfungen Senden (Geräteliste 25.12.2026, Teil A Block 2: A9 bis A14). Nur an die Testadresse des
+        # lokalen Servers, Mails mit Umlauten im Text und kleinem Anhang. Hinweise von „Später senden“ zählt ein Ersatz für
+        # SendLater.notify (gezeigt wird nichts, Marionette schlösse den Dialog sonst selbst); hinweiseAus() stellt zurück
+        TEXT_A9 = "Grüße aus Wien: Äpfel, Öl und Übermaß."
+        ANHANG_A9 = "Anhang mit Umlauten: Grüße, Äpfel, Öl, Übermaß.\n"
+        geraet_js = (later_compose % (ADDON_ID, key) + r"""
+              const EN = Cu.evalInSandbox("enhancer", ExtensionParent.GlobalManager.getExtension("@ADDON@").experimentAPIManager.global);
+              const TEXT = @TEXT@, ANHANG = @ANHANG@;
+              const lokal = SL.localFolder(Ci.nsMsgFolderFlags.Drafts, "Drafts");
+              const zaehler = async () => { await EN.countScheduled(); return EN.scheduledCount; };
+              const post = () => { try { return [...SL.outbox().msgDatabase.enumerateMessages()].map(h => h.mime2DecodedSubject); } catch { return null; } };
+              const alle = (o, s) => { try { o.updateFolder(null); } catch {}; return [...o.msgDatabase.enumerateMessages()].filter(h => h.mime2DecodedSubject == s); };
+              const geplant = (o, s) => alle(o, s).filter(h => SL.scheduledAt(h));
+              const hinweise = w.__mcHinweise ??= [];
+              if (!SL.__mcEcht) { SL.__mcEcht = SL.notify; SL.notify = t => { (w.__mcHinweise ??= []).push(String(t)); return true; }; }
+              const hinweiseAus = () => { if (SL.__mcEcht) { SL.notify = SL.__mcEcht; delete SL.__mcEcht; } delete w.__mcHinweise; };
+              const zwischen = async () => (await IOUtils.getChildren(PathUtils.tempDir)).map(p => PathUtils.filename(p)).filter(n => n.startsWith("halo-sendlater"));
+              const fenster = seen => [...Services.wm.getEnumerator("msgcompose")].find(x => !seen.has(x) && x.document.readyState == "complete" && x.gMsgCompose);
+              // neue Mail an die Testadresse, „nur Text“; anhang: Inhalt der Datei halo-anhang-a9.txt (UTF-8)
+              const verfassen = async (titel, text, anhang = null, von = ident) => {
+                Services.prefs.setIntPref("extensions.mailcards.undoSend", 0);
+                const params = Cc["@mozilla.org/messengercompose/composeparams;1"].createInstance(Ci.nsIMsgComposeParams);
+                const fields = Cc["@mozilla.org/messengercompose/composefields;1"].createInstance(Ci.nsIMsgCompFields);
+                fields.to = "ziel@example.invalid"; fields.subject = titel; fields.body = text;
+                if (anhang !== null) {
+                  const datei = PathUtils.join(PathUtils.profileDir, "halo-anhang-a9.txt");
+                  await IOUtils.writeUTF8(datei, anhang);
+                  const file = Cc["@mozilla.org/file/local;1"].createInstance(Ci.nsIFile); file.initWithPath(datei);
+                  const a = Cc["@mozilla.org/messengercompose/attachment;1"].createInstance(Ci.nsIMsgAttachment);
+                  a.url = Services.io.newFileURI(file).spec; a.name = "halo-anhang-a9.txt"; fields.addAttachment(a);
+                }
+                params.type = Ci.nsIMsgCompType.New; params.format = Ci.nsIMsgCompFormat.PlainText; params.composeFields = fields; params.identity = von;
+                const seen = new Set(Services.wm.getEnumerator("msgcompose"));
+                MailServices.compose.OpenComposeWindowWithParams(null, params);
+                const cw = await bis(() => fenster(seen), "Verfassen-Fenster", 10000);
+                await bis(() => cw.gLoadingComplete, "Verfassen-Fenster fertig geladen", 8000); await ruhig(1500);
+                return cw; };
+              // Entwurf zum Bearbeiten öffnen (wie Doppelklick in „Send Later“)
+              const oeffne = async (o, hdr) => {
+                const seen = new Set(Services.wm.getEnumerator("msgcompose"));
+                MailServices.compose.OpenComposeWindow(null, hdr, o.getUriForMsg(hdr), Ci.nsIMsgCompType.Draft, Ci.nsIMsgCompFormat.Default, ident, null, null);
+                const cw = await bis(() => fenster(seen), "Verfassen-Fenster des Entwurfs", 10000);
+                await bis(() => cw.gLoadingComplete, "Verfassen-Fenster fertig geladen", 8000);
+                return cw; };
+              // Pfeil neben „Senden“ › „Send 8:00 AM Tomorrow“ wie der Nutzer (Menüpunkt selbst ausgelöst)
+              const morgen = cw => { const p = cw.document.getElementById("mcSendLaterPopup"); p.dispatchEvent(new cw.Event("popupshowing"));
+                const it = [...p.querySelectorAll("menuitem")].find(i => /Tomorrow|Morgen/.test(i.getAttribute("label") || ""));
+                it?.doCommand(); return it?.getAttribute("label") || null; };
+              const morgenUm8 = () => { const n = new Date(); return new Date(n.getFullYear(), n.getMonth(), n.getDate() + 1, 8, 0).getTime(); };
+              const runde = async () => { await bis(() => !SL.busy, "keine Runde von Später senden läuft", 20000); await SL.check(true); };
+              // fertige Mail wie im Postausgang (Thunderbird legt sie mit Identität und Konto ab)
+              const roh = (titel, text, extra = []) => unescape(encodeURIComponent(["From: Halo Test <halo@example.invalid>", "To: ziel@example.invalid", `Subject: ${titel}`,
+                `Date: ${new Date().toUTCString().replace("GMT", "+0000")}`, `Message-ID: <${titel.replace(/\W/g, "")}-${Date.now()}@example.invalid>`,
+                `X-Identity-Key: ${ident.key}`, `X-Account-Key: ${acc.key}`, ...extra, "MIME-Version: 1.0", "Content-Type: text/plain; charset=UTF-8",
+                "Content-Transfer-Encoding: 8bit", "", text, ""].join("\r\n")));
+        """).replace("@ADDON@", ADDON_ID).replace("@TEXT@", json.dumps(TEXT_A9)).replace("@ANHANG@", json.dumps(ANHANG_A9))
+
+        def mail_teile(raw):
+            """Angekommene Mail → (Kopf, Text der Textteile, {Dateiname: Bytes}); der Testserver hat UTF-8 gelesen."""
+            import email
+            from email import policy
+            msg = email.message_from_bytes(raw.encode("utf-8", "surrogateescape"), policy=policy.default)
+            text, anh = "", {}
+            for p in msg.walk():
+                if p.is_multipart():
+                    continue
+                if p.get_filename():
+                    anh[p.get_filename()] = p.get_payload(decode=True)
+                elif p.get_content_type() == "text/plain":
+                    text += p.get_content()
+            return msg, text, anh
+
+        def warte_smtp(fn, n=1, sek=20):
+            for _ in range(int(sek * 2)):
+                if len(fn()) >= n:
+                    break
+                time.sleep(0.5)
+            return fn()
+
+        def geraet_a9():
+            # A9 (a), (b), (e) – U2o04, Urv8M: je einmal mit Entwurfsordner im IMAP-Konto und in den Lokalen Ordnern.
+            # (a) „Send 8:00 AM Tomorrow“: Fenster zu, kein Hinweis (vor allem keiner mit „Kopie“), „Send Later“ zählt eins mehr,
+            # Postausgang leer; (b) Entwurf öffnen, Text ändern, erneut planen (jetzt in 6 s): weiter genau eine geplante Mail;
+            # (e) zur Zeit genau einmal beim Server, Text mit Umlauten und Anhang unverändert, Zähler zurück, Postausgang
+            # leer, keine neue Zwischendatei halo-sendlater*.eml. Gegenprobe: bliebe die Kopie im Postausgang (dropHdr meldet
+            # „weg“ falsch, U2o04) oder läse streamMessage mit falscher Zahl Werte (Urv8M, Planen scheitert mit Hinweis),
+            # stünde Postausgang oder Hinweis nicht leer; ein doppelter Versand zählt 2
+            m.cmd("WebDriver:SetTimeouts", {"script": 120000})
+            before = len(servers.smtp.sent)
+            sent = lambda ort: [g for g in servers.smtp.sent[before:] if f"Halo Geraet A9 {ort}" in g[2]]
+            res = {}
+            for ort in ("imap", "lokal"):
+                ort_js = geraet_js + r"""
+                  const ORT = "@ORT@", TITEL = "Halo Geraet A9 " + ORT, ziel = ORT == "lokal" ? lokal : drafts;
+                  ident[draftProp] = ziel.URI;
+                """.replace("@ORT@", ort)
+                r = res[ort] = {}
+                try:
+                    r["a"] = m.js(ort_js + r"""
+                      const c0 = await zaehler(); w.__mcA9 = { c0, tmp: await zwischen() }; hinweise.length = 0;
+                      const cw = await verfassen(TITEL, TEXT, ANHANG);
+                      const out = { menu: morgen(cw) };
+                      out.zu = !!(await until(() => cw.closed, 20000));
+                      const h = await until(() => geplant(ziel, TITEL)[0], 10000);
+                      out.zeit = !!h && SL.scheduledAt(h) == morgenUm8();
+                      await bis(() => !SL.busy, "keine Runde läuft", 20000);
+                      Object.assign(out, { zaehler: await zaehler() - c0, post: post(), hinweise: [...hinweise] });
+                      return out;""")
+                    r["b"] = m.js(ort_js + r"""
+                      const { c0 } = w.__mcA9; hinweise.length = 0;
+                      const cw = await oeffne(ziel, geplant(ziel, TITEL)[0]);
+                      const out = { leiste: !!(await until(() => cw.document.querySelector('notification-message[value="mcSendLater"]'), 4000)) };
+                      await ruhig(1000);
+                      cw.document.getElementById("messageEditor").contentDocument.body.append(" Geändert: Öl und Grüße."); cw.gContentChanged = true;
+                      const due = Date.now() + 6000; w.__mcA9.due = due;
+                      SL.schedule(cw, new Date(due));
+                      out.zu = !!(await until(() => cw.closed, 20000));
+                      const neu = await until(() => { const g = geplant(ziel, TITEL); return g.length == 1 && SL.scheduledAt(g[0]) == due ? g : null; }, 10000) || geplant(ziel, TITEL);
+                      out.entwuerfe = neu.length;
+                      await bis(() => !SL.busy, "keine Runde läuft", 20000);
+                      Object.assign(out, { zaehler: await zaehler() - c0, post: post(), hinweise: [...hinweise] });
+                      // Sendezeit abwarten (bis 500 ms danach), dann eine Runde wie der Zeitgeber
+                      await wait(Math.max(0, due + 500 - Date.now()));
+                      await runde();
+                      return out;""")
+                    warte_smtp(lambda: sent(ort))
+                    time.sleep(6)  # feste Wartezeit: es soll keine zweite Mail nachkommen
+                    r["e"] = m.js(ort_js + r"""
+                      await runde();
+                      const { c0, tmp } = w.__mcA9, jetzt = await zwischen();
+                      return { zaehler: await zaehler() - c0, post: post(), entwuerfe: geplant(ziel, TITEL).length,
+                               zwischen: jetzt.filter(n => !tmp.includes(n)), hinweise: [...hinweise] };""")
+                finally:
+                    m.js(ort_js + r"""
+                      for (const x of [...Services.wm.getEnumerator("msgcompose")]) { x.gContentChanged = false; x.close(); }
+                      for (const h of alle(ziel, TITEL)) { const j = SL.jobFor(h); if (j) await SL.dropJob(j); }
+                      const rest = alle(ziel, TITEL); if (rest.length) ziel.deleteMessages(rest, null, true, false, null, false);
+                      delete w.__mcA9; hinweiseAus();
+                      await IOUtils.remove(PathUtils.join(PathUtils.profileDir, "halo-anhang-a9.txt"), { ignoreAbsent: true });
+                      return await cleanup(TITEL);""")
+            m.cmd("WebDriver:SetTimeouts", {"script": 30000})
+            ok, inhalt = True, {}
+            for ort in ("imap", "lokal"):
+                r, got = res[ort], sent(ort)
+                a, b, e = r.get("a") or {}, r.get("b") or {}, r.get("e") or {}
+                kopf, text, anh = mail_teile(got[0][2]) if got else (None, "", {})
+                inhalt[ort] = {"n": len(got), "text": text[:160], "anhang": {k: len(v or b"") for k, v in anh.items()}}
+                ok = ok and bool(a.get("menu") and a.get("zu") and a.get("zeit") and a.get("zaehler") == 1 and a.get("post") == [] and a.get("hinweise") == []
+                                 and b.get("leiste") and b.get("zu") and b.get("entwuerfe") == 1 and b.get("zaehler") == 1 and b.get("post") == [] and b.get("hinweise") == []
+                                 and e == {"zaehler": 0, "post": [], "entwuerfe": 0, "zwischen": [], "hinweise": []}
+                                 and len(got) == 1 and TEXT_A9 in text and "Geändert: Öl und Grüße." in text
+                                 and anh.get("halo-anhang-a9.txt") == ANHANG_A9.encode("utf-8") and "x-halo-" not in str(kopf).lower())
+            return ok, f"{res} angekommen: {inhalt}"
+        check("Testkonto: Später senden mit Umlauten und Anhang, Entwurf im IMAP-Konto und in den Lokalen Ordnern – ohne Hinweis, Zähler eins mehr, Postausgang leer, erneut geplant weiter eine, zur Zeit genau einmal mit unverändertem Text und Anhang, danach Zähler zurück und keine Zwischendatei", geraet_a9, results)
+
+        def geraet_a9_index():
+            # A9 (d) – U2o04 Nachbesserung A: Postausgang ohne Index („Unsent Messages.msf“ gelöscht, Ordner nie angeklickt).
+            # Nachgestellt im laufenden Thunderbird: Datenbank des Postausgangs schließen, .msf löschen, dann planen. Erwartet
+            # wie A9 (a). Gegenprobe: ohne Nachbesserung A wirft das Lesen der Schlüssel vor dem Bau, Planen scheitert mit
+            # Hinweis „could not be scheduled“, Fenster bleibt offen
+            m.cmd("WebDriver:SetTimeouts", {"script": 90000})
+            before = len(servers.smtp.sent)
+            js = geraet_js + 'const TITEL = "Halo Geraet A9 Index";'
+            try:
+                res = m.js(js + r"""
+                  hinweise.length = 0;
+                  const box = SL.outbox(), out = { vorher: post() };
+                  const msf = box.summaryFile || (() => { const x = box.filePath.clone(); x.leafName += ".msf"; return x; })();
+                  box.ForceDBClosed();
+                  try { if (msf.exists()) msf.remove(false); } catch (e) { out.fehler = String(e).slice(0, 120); }
+                  out.weg = !msf.exists();
+                  const c0 = await zaehler();
+                  const cw = await verfassen(TITEL, TEXT, ANHANG);
+                  out.menu = morgen(cw); out.zu = !!(await until(() => cw.closed, 30000));
+                  out.geplant = !!(await until(() => geplant(drafts, TITEL)[0], 10000));
+                  await bis(() => !SL.busy, "keine Runde läuft", 20000);
+                  out.zaehler = await zaehler() - c0;
+                  out.post = await until(() => { const p = post(); return p && !p.length ? p : null; }, 10000) || post();
+                  out.hinweise = [...hinweise];
+                  return out;""")
+            finally:
+                m.js(js + r"""
+                  for (const x of [...Services.wm.getEnumerator("msgcompose")]) { x.gContentChanged = false; x.close(); }
+                  for (const h of alle(drafts, TITEL)) { const j = SL.jobFor(h); if (j) await SL.dropJob(j); }
+                  hinweiseAus();
+                  await IOUtils.remove(PathUtils.join(PathUtils.profileDir, "halo-anhang-a9.txt"), { ignoreAbsent: true });
+                  return await cleanup(TITEL);""")
+                m.cmd("WebDriver:SetTimeouts", {"script": 30000})
+            ok = (res.get("weg") and res.get("menu") and res.get("zu") and res.get("geplant") and res.get("zaehler") == 1 and res.get("post") == []
+                  and res.get("hinweise") == [] and len(servers.smtp.sent) == before)
+            return ok, f"{res} gesendet: {len(servers.smtp.sent) - before}"
+        check("Testkonto: Später senden ohne Index des Postausgangs („Unsent Messages.msf“ gelöscht) – Planen klappt ohne Hinweis, Postausgang leer", geraet_a9_index, results)
+
+        def geraet_a9a():
+            # A9a (b), (c), (d) – U2o04: Verschieben (geplante Mail öffnen, auf eine spätere Zeit planen): zur ersten Zeit nichts,
+            # zur zweiten genau eine; Abbrechen (Entwurf löschen): Zähler zurück, nichts kommt an; Sofort senden (geplante Mail
+            # öffnen, „Senden“): sofort eine, zur geplanten Zeit keine zweite. (a) Ändern und Speichern prüft schon
+            # „Später senden – geplante Mail bearbeiten …“. Gegenprobe: bliebe beim Verschieben die alte Fassung gültig, beim
+            # Löschen der Auftrag fällig oder beim Senden der Auftrag liegen, käme eine Mail zu viel
+            m.cmd("WebDriver:SetTimeouts", {"script": 90000})
+            before = len(servers.smtp.sent)
+            sent = lambda n: [g for g in servers.smtp.sent[before:] if f"Halo Geraet A9a {n}" in g[2]]
+            res = {}
+            js = geraet_js + 'const T = n => "Halo Geraet A9a " + n;'
+            try:
+                res["plan"] = m.js(js + r"""
+                  hinweise.length = 0; const out = { c0: await zaehler() }, z = w.__mcA9a = { c0: out.c0, vorher: [...(await SL.loadJobs()).keys()] };
+                  // Zeiten je vom Augenblick des Planens an (das Öffnen der Fenster dauert je einige Sekunden)
+                  const plane = async (n, ms) => { const cw = await verfassen(T(n), TEXT, null), at = Date.now() + ms; SL.schedule(cw, new Date(at));
+                    out[n] = !!(await until(() => cw.closed, 20000)) && !!(await until(() => geplant(drafts, T(n))[0], 10000)); return at; };
+                  z.t1 = await plane("verschieben", 20000); z.ab = await plane("absagen", 20000); z.so = await plane("sofort", 25000);
+                  // verschieben: öffnen und auf eine spätere Zeit planen
+                  let cw = await oeffne(drafts, geplant(drafts, T("verschieben"))[0]);
+                  await until(() => cw.document.querySelector('notification-message[value="mcSendLater"]'), 4000); await ruhig(500);
+                  z.t2 = Date.now() + 60000;
+                  SL.schedule(cw, new Date(z.t2)); out.verschoben = !!(await until(() => cw.closed, 20000));
+                  out.neueZeit = !!(await until(() => { const g = geplant(drafts, T("verschieben")); return g.length == 1 && SL.scheduledAt(g[0]) == w.__mcA9a.t2; }, 10000));
+                  // absagen: Entwurf löschen wie der Nutzer (in den Papierkorb)
+                  drafts.deleteMessages(geplant(drafts, T("absagen")), null, false, false, null, false);
+                  out.abgesagt = !!(await until(() => !geplant(drafts, T("absagen")).length, 10000));
+                  await bis(() => !SL.busy, "keine Runde läuft", 20000);
+                  out.zaehler = await zaehler() - out.c0;
+                  // sofort: öffnen und „Senden“
+                  cw = await oeffne(drafts, geplant(drafts, T("sofort"))[0]);
+                  await until(() => cw.document.querySelector('notification-message[value="mcSendLater"]'), 4000); await ruhig(500);
+                  out.vorSofort = w.__mcA9a.so - Date.now();
+                  cw.goDoCommand("cmd_sendNow"); out.gesendet = !!(await until(() => cw.closed, 20000));
+                  return out;""")
+                warte_smtp(lambda: sent("sofort"))
+                res["sofortVorZeit"] = len(sent("sofort")) == 1 and time.time() * 1000 < m.js("return w.__mcA9a.so;")
+                # erste Zeit (verschieben, absagen) und Zeit von „sofort“ vorbei: eine Runde wie der Zeitgeber
+                res["mitte"] = m.js(js + r"""
+                  const z = w.__mcA9a;
+                  await wait(Math.max(0, Math.max(z.t1, z.ab, z.so) + 500 - Date.now())); await runde();
+                  return { zeit: Date.now() < z.t2 };""")
+                time.sleep(3)  # feste Wartezeit: zur ersten Zeit darf nichts hinausgehen
+                res["zurErsten"] = {n: len(sent(n)) for n in ("verschieben", "absagen", "sofort")}
+                res["ende"] = m.js(js + r"""
+                  await wait(Math.max(0, w.__mcA9a.t2 + 500 - Date.now())); await runde();
+                  return { zaehler: await zaehler() - w.__mcA9a.c0, hinweise: [...hinweise] };""")
+                warte_smtp(lambda: sent("verschieben"))
+                time.sleep(5)  # feste Wartezeit: es soll keine zweite Mail nachkommen
+            finally:
+                m.js(js + r"""
+                  for (const x of [...Services.wm.getEnumerator("msgcompose")]) { x.gContentChanged = false; x.close(); }
+                  const neu = [...(SL.jobs?.values() || [])].filter(j => w.__mcA9a && !w.__mcA9a.vorher.includes(j.id));
+                  for (const j of neu) await SL.dropJob(j);
+                  delete w.__mcA9a; hinweiseAus();
+                  for (const n of ["verschieben", "absagen"]) await cleanup(T(n));
+                  return await cleanup(T("sofort"));""")
+                m.cmd("WebDriver:SetTimeouts", {"script": 30000})
+            p = res.get("plan") or {}
+            n = {k: len(sent(k)) for k in ("verschieben", "absagen", "sofort")}
+            ok = (all(p.get(k) for k in ("verschieben", "absagen", "sofort", "verschoben", "neueZeit", "abgesagt", "gesendet")) and p.get("zaehler") == 2
+                  and res.get("sofortVorZeit") and (res.get("mitte") or {}).get("zeit") and res.get("zurErsten") == {"verschieben": 0, "absagen": 0, "sofort": 1}
+                  and res.get("ende") == {"zaehler": 0, "hinweise": []} and n == {"verschieben": 1, "absagen": 0, "sofort": 1}
+                  and all(TEXT_A9 in mail_teile(g[2])[1] for k in ("verschieben", "sofort") for g in sent(k)))
+            return ok, f"{res} gesendet: {n}"
+        check("Testkonto: Später senden – verschieben, absagen, sofort senden: zur alten Zeit nichts, zur neuen genau eine; abgesagt nichts und Zähler zurück; sofort eine und zur Zeit keine zweite", geraet_a9a, results)
+
+        def geraet_a9b_offline():
+            # A9b (a) – U2o04: geplant, dann „Offline arbeiten“ über die Sendezeit hinaus: nichts geht hinaus, Entwurf und
+            # Auftrag bleiben, Postausgang leer; wieder online: genau eine Mail. Gegenprobe: legte halo offline ab, läge die
+            # Mail im Postausgang (offline sendet niemand, online fragte Thunderbird) und der Auftrag wäre weg
+            m.cmd("WebDriver:SetTimeouts", {"script": 90000})
+            before = len(servers.smtp.sent)
+            sent = lambda: [g for g in servers.smtp.sent[before:] if "Halo Geraet A9b offline" in g[2]]
+            js = geraet_js + 'const TITEL = "Halo Geraet A9b offline";'
+            res = {}
+            try:
+                res["offline"] = m.js(js + r"""
+                  hinweise.length = 0;
+                  const cw = await verfassen(TITEL, TEXT, ANHANG), at = Date.now() + 5000;
+                  SL.schedule(cw, new Date(at));
+                  const out = { zu: !!(await until(() => cw.closed, 20000)) };
+                  const h = await until(() => geplant(drafts, TITEL)[0], 10000);
+                  await bis(() => !SL.busy, "keine Runde läuft", 20000);
+                  w.__mcManage ??= Services.io.manageOfflineStatus;
+                  Services.io.manageOfflineStatus = false; Services.io.offline = true;
+                  await wait(Math.max(0, at + 1500 - Date.now()));
+                  await runde(); await runde();
+                  Object.assign(out, { io: Services.io.offline, post: post(), geplant: geplant(drafts, TITEL).length, auftrag: !!(h && SL.jobFor(h)) });
+                  return out;""")
+                time.sleep(4)  # feste Wartezeit: offline darf nichts hinausgehen
+                res["offlineGesendet"] = len(sent())
+                res["online"] = m.js(js + r"""
+                  Services.io.offline = false;
+                  // der erste Abruf nach dem Online-Gehen kann noch scheitern: einige Runden, bis der Entwurf weg ist
+                  for (let i = 0; i < 8 && geplant(drafts, TITEL).length; i++) { await runde(); await ruhig(500); }
+                  return { io: Services.io.offline, geplant: geplant(drafts, TITEL).length, hinweise: [...hinweise] };""")
+                warte_smtp(sent)
+                time.sleep(5)  # feste Wartezeit: es soll keine zweite Mail nachkommen
+            finally:
+                m.js(js + r"""
+                  Services.io.offline = false; if ("__mcManage" in w) { Services.io.manageOfflineStatus = w.__mcManage; delete w.__mcManage; }
+                  for (const x of [...Services.wm.getEnumerator("msgcompose")]) { x.gContentChanged = false; x.close(); }
+                  for (const h of alle(drafts, TITEL)) { const j = SL.jobFor(h); if (j) await SL.dropJob(j); }
+                  hinweiseAus();
+                  await IOUtils.remove(PathUtils.join(PathUtils.profileDir, "halo-anhang-a9.txt"), { ignoreAbsent: true });
+                  return await cleanup(TITEL);""")
+                m.cmd("WebDriver:SetTimeouts", {"script": 30000})
+            o, on = res.get("offline") or {}, res.get("online") or {}
+            got = sent()
+            ok = (o == {"zu": True, "io": True, "post": [], "geplant": 1, "auftrag": True} and res.get("offlineGesendet") == 0
+                  and on == {"io": False, "geplant": 0, "hinweise": []} and len(got) == 1 and TEXT_A9 in mail_teile(got[0][2])[1])
+            return ok, f"{res} gesendet: {len(got)}"
+        check("Testkonto: Später senden ohne Netz – „Offline arbeiten“ über die Sendezeit: nichts geht hinaus, Entwurf und Auftrag bleiben; wieder online genau eine Mail", geraet_a9b_offline, results)
+
+        def geraet_a9b_konten():
+            # A9b (c) – U2o04: aus zwei Konten je eine Mail auf dieselbe Sekunde geplant: jede genau einmal, vom richtigen
+            # Absender (Kopf und Umschlag). Zweites Konto ohne Server (Entwürfe in seinen eigenen Ordnern), selber Postausgangsserver
+            m.cmd("WebDriver:SetTimeouts", {"script": 90000})
+            before = len(servers.smtp.sent)
+            sent = lambda n: [g for g in servers.smtp.sent[before:] if f"Halo Geraet A9b Konto {n}" in g[2]]
+            js = geraet_js + r"""
+              const A = MailServices.accounts, T = n => "Halo Geraet A9b Konto " + n;
+              const zweit = () => A.accounts.find(a => a.key == w.__mcZweit);
+            """
+            try:
+                res = m.js(js + r"""
+                  hinweise.length = 0;
+                  const server = A.createIncomingServer("zwei", "halo-zwei.invalid", "pop3"), acc2 = A.createAccount();
+                  server.QueryInterface(Ci.nsIPop3IncomingServer); server.loginAtStartUp = false; server.doBiff = false; acc2.incomingServer = server;
+                  w.__mcZweit = acc2.key; w.__mcZweitJobs = [...(await SL.loadJobs()).keys()];
+                  const id2 = A.createIdentity(); id2.email = "halo-zwei@example.invalid"; id2.fullName = "Halo Zwei"; id2.smtpServerKey = ident.smtpServerKey; id2.doFcc = false;
+                  acc2.addIdentity(id2);
+                  const r2 = server.rootFolder.QueryInterface(Ci.nsIMsgLocalMailFolder);
+                  const d2 = r2.containsChildNamed("Drafts") ? r2.getChildNamed("Drafts") : r2.createLocalSubfolder("Drafts");
+                  d2.setFlag(Ci.nsMsgFolderFlags.Drafts); id2["draftsFolderURI" in id2 ? "draftsFolderURI" : "draftFolder"] = d2.URI;
+                  const at = Math.ceil((Date.now() + 8000) / 1000) * 1000, out = {};
+                  for (const [n, von, o] of [["eins", ident, drafts], ["zwei", id2, d2]]) {
+                    const cw = await verfassen(T(n), TEXT, null, von); SL.schedule(cw, new Date(at));
+                    out[n] = !!(await until(() => cw.closed, 20000)) && !!(await until(() => geplant(o, T(n))[0], 10000));
+                  }
+                  await wait(Math.max(0, at + 500 - Date.now())); await runde();
+                  out.rest = [geplant(drafts, T("eins")).length, geplant(d2, T("zwei")).length]; out.hinweise = [...hinweise];
+                  return out;""")
+                warte_smtp(lambda: sent("eins") + sent("zwei"), 2)
+                time.sleep(5)  # feste Wartezeit: es soll keine zweite Mail nachkommen
+            finally:
+                m.js(js + r"""
+                  for (const x of [...Services.wm.getEnumerator("msgcompose")]) { x.gContentChanged = false; x.close(); }
+                  for (const j of [...(SL.jobs?.values() || [])]) if (w.__mcZweitJobs && !w.__mcZweitJobs.includes(j.id)) await SL.dropJob(j);
+                  if (zweit()) A.removeAccount(zweit(), true); delete w.__mcZweit; delete w.__mcZweitJobs;
+                  hinweiseAus();
+                  return await cleanup(T("eins"));""")
+                m.cmd("WebDriver:SetTimeouts", {"script": 30000})
+            von = lambda g: (str(mail_teile(g[2])[0]["From"]), g[0])
+            e1, e2 = sent("eins"), sent("zwei")
+            ok = (res == {"eins": True, "zwei": True, "rest": [0, 0], "hinweise": []} and len(e1) == 1 and len(e2) == 1
+                  and all("halo@example.invalid" in x for x in von(e1[0])) and all("halo-zwei@example.invalid" in x for x in von(e2[0])))
+            return ok, f"{res} gesendet: eins {[von(g) for g in e1]}, zwei {[von(g) for g in e2]}"
+        check("Testkonto: Später senden aus zwei Konten auf dieselbe Zeit – jede Mail genau einmal, vom richtigen Absender", geraet_a9b_konten, results)
+
+        def geraet_a9b_abgeschaltet():
+            # A9b (d) – U2o04: geplant, halo.spaces abgeschaltet über die Sendezeit hinaus: nichts geht hinaus, auch nicht, wenn
+            # die alte Fassung noch eine Runde anstößt (Zeitgeber vergessen); nach dem Einschalten genau eine Mail (verspätet,
+            # so gewollt). Gegenprobe: liefe der Prüfer der abgeschalteten Fassung weiter, ginge die Mail während „aus“ hinaus
+            m.cmd("WebDriver:SetTimeouts", {"script": 90000})
+            before = len(servers.smtp.sent)
+            sent = lambda: [g for g in servers.smtp.sent[before:] if "Halo Geraet A9b abgeschaltet" in g[2]]
+            js = geraet_js + 'const TITEL = "Halo Geraet A9b abgeschaltet";'
+            aus = r"""
+              const { AddonManager } = ChromeUtils.importESModule("resource://gre/modules/AddonManager.sys.mjs");
+              const addon = await AddonManager.getAddonByID("@ADDON@");
+            """.replace("@ADDON@", ADDON_ID)
+            res = {}
+            try:
+                res["aus"] = m.js(js + aus + r"""
+                  hinweise.length = 0;
+                  const cw = await verfassen(TITEL, TEXT, null), at = Date.now() + 4000;
+                  SL.schedule(cw, new Date(at));
+                  const out = { zu: !!(await until(() => cw.closed, 20000)), geplant: !!(await until(() => geplant(drafts, TITEL)[0], 10000)) };
+                  await bis(() => !SL.busy, "keine Runde läuft", 20000);
+                  hinweiseAus();
+                  await addon.disable(); await bis(() => !addon.isActive, "halo.spaces entladen", 8000);
+                  await wait(Math.max(0, at + 1500 - Date.now()));
+                  // die abgebaute Fassung: Zeitgeber weg, eine angestoßene Runde tut nichts
+                  out.zeitgeber = [SL.timer, SL.first, SL.retry].filter(Boolean).length; out.beendet = SL.ended;
+                  await SL.check(true);
+                  out.post = post();
+                  return out;""")
+                time.sleep(4)  # feste Wartezeit: während halo.spaces aus ist, darf nichts hinausgehen
+                res["ausGesendet"] = len(sent())
+                m.js(aus + r"""
+                  await addon.enable(); await bis(() => typeof w.__mcSideFloatState == "function", "halo.spaces geladen", 10000); await ruhig(1500);
+                  return 1;""")
+                res["an"] = m.js(js + r"""
+                  for (let i = 0; i < 8 && geplant(drafts, TITEL).length; i++) { await runde(); await ruhig(500); }
+                  return { geplant: geplant(drafts, TITEL).length, hinweise: [...hinweise] };""")
+                warte_smtp(sent)
+                time.sleep(5)  # feste Wartezeit: es soll keine zweite Mail nachkommen
+            finally:
+                m.js(aus + "if (!addon.isActive) { await addon.enable(); await bis(() => typeof w.__mcSideFloatState == \"function\", \"halo.spaces geladen\", 10000); } return 1;")
+                m.js(js + r"""
+                  for (const x of [...Services.wm.getEnumerator("msgcompose")]) { x.gContentChanged = false; x.close(); }
+                  for (const h of alle(drafts, TITEL)) { const j = SL.jobFor(h); if (j) await SL.dropJob(j); }
+                  hinweiseAus();
+                  return await cleanup(TITEL);""")
+                m.cmd("WebDriver:SetTimeouts", {"script": 30000})
+            a = res.get("aus") or {}
+            ok = (a == {"zu": True, "geplant": True, "zeitgeber": 0, "beendet": True, "post": []} and res.get("ausGesendet") == 0
+                  and res.get("an") == {"geplant": 0, "hinweise": []} and len(sent()) == 1)
+            return ok, f"{res} gesendet: {len(sent())}"
+        check("Testkonto: Später senden mit abgeschaltetem halo.spaces – während „aus“ geht nichts hinaus, nach dem Einschalten genau eine Mail", geraet_a9b_abgeschaltet, results)
+
+        def geraet_a9c():
+            # A9c – UyQdo: von außen in die Entwürfe gelegte Mail mit eigener Adresse und X-Halo-Send-At (in 5 Minuten), halo lief
+            # schon: Karte ohne Sendezeit, Zähler unverändert, beim Öffnen keine Leiste „Send Later“; 15 Minuten nach der Zeit
+            # genau ein Hinweis „nicht gesendet“ (mit ihrem Betreff), sie bleibt, nichts im Postausgang, nichts beim Server.
+            # Anders als „… ohne Nachweis …“ mit echtem Ablegen (kein Ersatz für queueWithoutHeader). Gegenprobe: zählte
+            # plannedAt die Mail als geplant, stünden Uhr, Zähler und Leiste da; ginge sie hinaus, käme sie beim Server an
+            before = len(servers.smtp.sent)
+            res = m.js(READING_JS + PLANUNG_JS + r"""
+              const id = MailServices.accounts.getAccount("%s").defaultIdentity, TITEL = "Halo Geraet A9c";
+              const alt = SL.draftFolders, k1 = await ordner("Halo Planung 1"), out = {}, hinweise = [], echt = SL.notify;
+              SL.draftFolders = async () => [k1]; SL.notify = t => { hinweise.push(String(t)); return true; };
+              const finde = () => [...k1.msgDatabase.enumerateMessages()].find(h => h.mime2DecodedSubject == TITEL);
+              const postA = () => [...SL.outbox().msgDatabase.enumerateMessages()].map(h => h.mime2DecodedSubject);
+              try {
+                await EN.countScheduled(); const c0 = EN.scheduledCount;
+                k1.QueryInterface(Ci.nsIMsgLocalMailFolder).addMessage(unescape(encodeURIComponent([`From: Halo Test <${id.email}>`, "To: ziel@example.invalid",
+                  `Subject: ${TITEL}`, `Date: ${rfc(new Date())}`, `Message-ID: <halo-geraet-a9c-${Date.now()}@example.invalid>`, `X-Halo-Send-At: ${Date.now() + 5 * 60000}`,
+                  "MIME-Version: 1.0", "Content-Type: text/plain; charset=UTF-8", "Content-Transfer-Encoding: 8bit", "", "Grüße aus Wien: Äpfel, Öl und Übermaß.", ""].join("\r\n"))));
+                const h = await bis(finde, "Mail in den Entwürfen", 6000);
+                await EN.countScheduled(); out.zaehler = EN.scheduledCount - c0;
+                await zeige(k1.URI);
+                const k = await bis(() => karte(TITEL), "Karte", 6000), dt = k.querySelector(".date");
+                out.karte = { spaeter: dt.hasAttribute("data-mc-later"), uhr: cs(dt, "::before").width };
+                const seen = new Set(Services.wm.getEnumerator("msgcompose"));
+                MailServices.compose.OpenComposeWindow(null, h, k1.getUriForMsg(h), Ci.nsIMsgCompType.Draft, Ci.nsIMsgCompFormat.Default, id, null, null);
+                const cw = await bis(() => [...Services.wm.getEnumerator("msgcompose")].find(x => !seen.has(x) && x.document.readyState == "complete" && x.gMsgCompose), "Verfassen-Fenster", 10000);
+                await bis(() => cw.gLoadingComplete, "Verfassen-Fenster fertig geladen", 8000);
+                await ruhig(1500); // die Leiste käme nach dem Laden der Aufträge; dass sie fehlt, lässt sich nur abwarten
+                out.leiste = !!cw.document.querySelector('notification-message[value="mcSendLater"]');
+                cw.gContentChanged = false; cw.close(); await bis(() => cw.closed, "Verfassen-Fenster zu", 5000);
+                // 15 Minuten nach der Sendezeit (Zeit vorgestellt wie in „„Send Later“ öffnet …“)
+                h.setStringProperty("x-halo-send-at", String(Date.now() - 16 * 60000));
+                await bis(() => !SL.busy, "keine Runde läuft", 20000); await SL.check(true);
+                await bis(() => !SL.busy, "keine Runde läuft", 20000); await SL.check(true);
+                Object.assign(out, { hinweise: hinweise.filter(t => t.includes(TITEL)).length, alle: hinweise.length, post: postA().filter(s => s == TITEL).length, bleibt: !!finde() });
+              } finally {
+                SL.notify = echt;
+                await aufraeumen(alt, k1);
+              }
+              return out;""" % key)
+            time.sleep(4)  # feste Wartezeit: es soll nichts beim Server ankommen
+            got = [g for g in servers.smtp.sent[before:] if "Halo Geraet A9c" in g[2]]
+            k = res.get("karte") or {}
+            ok = (res.get("zaehler") == 0 and k.get("spaeter") is False and k.get("uhr") != "12px" and res.get("leiste") is False
+                  and res.get("hinweise") == 1 and res.get("alle") == 1 and res.get("post") == 0 and res.get("bleibt") is True and not got)
+            return ok, f"{res} gesendet: {len(got)}"
+        check("Testkonto: Später senden – von außen hineingelegter Entwurf mit Sendezeit: Karte ohne Sendezeit, Zähler unverändert, keine Leiste beim Öffnen, nach 15 Minuten über der Zeit ein Hinweis, nichts geht hinaus", geraet_a9c, results)
+
+        def geraet_a9d():
+            # A9d (b) – UzZYE, Ersatzweg (laut Bericht unerprobt): Thunderbird läuft schon (Auftragsliste geladen); unter
+            # halo-spaces/send-later liegen <Kennung>.json (at in 6 s, messageId und folder leer) und <Kennung>.eml (fertige
+            # Mail an die Testadresse), in den lokalen Entwürfen eine Mail mit „X-Halo-Scheduled: <at> <Kennung>“. Erwartet:
+            # die erste Runde liest den Auftrag nach, zur Zeit genau eine Mail, beide Dateien weg, kein Entwurf mehr, kein
+            # Hinweis. Gegenprobe: ohne Nachlesen bliebe der Entwurf als „auf einem anderen Rechner geplant“ liegen, nichts
+            # käme an; läse der Block „es gibt nur noch die Datei“ den Auftrag vorher, käme ein Hinweis
+            m.cmd("WebDriver:SetTimeouts", {"script": 60000})
+            before = len(servers.smtp.sent)
+            sent = lambda: [g for g in servers.smtp.sent[before:] if "Halo Geraet A9d" in g[2]]
+            js = geraet_js + 'const TITEL = "Halo Geraet A9d";'
+            res = {}
+            try:
+                res["plan"] = m.js(js + r"""
+                  hinweise.length = 0;
+                  const kennung = Services.uuid.generateUUID().toString().slice(1, -1), at = Date.now() + 6000;
+                  w.__mcA9d = { kennung, at };
+                  await SL.loadJobs();
+                  const fertig = roh(TITEL, TEXT);
+                  await IOUtils.makeDirectory(PathUtils.parent(SL.path(kennung, "eml")), { createAncestors: true, ignoreExisting: true });
+                  await IOUtils.write(SL.path(kennung, "eml"), Uint8Array.from(fertig, c => c.charCodeAt(0)));
+                  await IOUtils.writeJSON(SL.path(kennung, "json"), { id: kennung, at, messageId: "", folder: "" });
+                  const mid = /^message-id:\s*(<[^>]*>)/im.exec(fertig)[1];
+                  lokal.QueryInterface(Ci.nsIMsgLocalMailFolder).addMessage(fertig.replace(/^Message-ID:.*$/im, `Message-ID: ${mid}`)
+                    .replace("\r\nMIME-Version", `\r\nX-Halo-Scheduled: ${at} ${kennung}\r\nMIME-Version`));
+                  const out = { entwurf: !!(await until(() => alle(lokal, TITEL)[0], 6000)), vorher: SL.jobs.has(kennung) };
+                  await runde(); out.nachgelesen = SL.jobs.has(kennung);
+                  await wait(Math.max(0, at + 500 - Date.now())); await runde();
+                  return out;""")
+                warte_smtp(sent)
+                time.sleep(5)  # feste Wartezeit: es soll keine zweite Mail nachkommen
+                res["ende"] = m.js(js + r"""
+                  await runde();
+                  const { kennung } = w.__mcA9d;
+                  return { dateien: [await IOUtils.exists(SL.path(kennung, "eml")), await IOUtils.exists(SL.path(kennung, "json"))],
+                           entwurf: alle(lokal, TITEL).length, hinweise: [...hinweise] };""")
+            finally:
+                m.js(js + r"""
+                  const k = w.__mcA9d?.kennung; if (k) { const j = SL.jobs?.get(k); if (j) await SL.dropJob(j); else for (const e of ["eml", "json"]) await IOUtils.remove(SL.path(k, e), { ignoreAbsent: true }); }
+                  const rest = alle(lokal, TITEL); if (rest.length) lokal.deleteMessages(rest, null, true, false, null, false);
+                  delete w.__mcA9d; hinweiseAus();
+                  return await cleanup(TITEL);""")
+                m.cmd("WebDriver:SetTimeouts", {"script": 30000})
+            got = sent()
+            ok = (res.get("plan") == {"entwurf": True, "vorher": False, "nachgelesen": True}
+                  and res.get("ende") == {"dateien": [False, False], "entwurf": 0, "hinweise": []}
+                  and len(got) == 1 and TEXT_A9 in mail_teile(got[0][2])[1])
+            return ok, f"{res} gesendet: {len(got)}"
+        check("Testkonto: Später senden – Auftrag einer anderen Fassung nur auf der Platte (Update ohne Neustart, Ersatzweg): wird nachgelesen, zur Zeit genau eine Mail, Dateien und Entwurf weg, kein Hinweis", geraet_a9d, results)
+
+        def geraet_a10():
+            # A10 – U2pOc, Kontextmenü „Send“ im Postausgang (Menüpunkt selbst ausgelöst). (a) online, mit „Später senden“
+            # zurückgehaltene Mail: geht hinaus. (b) offline, Mail im Postausgang (wie nach einem Netzfehler, ohne
+            # „zurückgehalten“): genau eine Rückfrage, „Nein“ → nichts, Mail bleibt, Thunderbird bleibt offline. (c) wie (b),
+            # „Ja“ → online, die Mail kommt genau einmal an. (d) online, große zurückgehaltene Mail, „Send“ zweimal schnell →
+            # genau eine Zustellung. A11 nur festgehalten (ohne Einfluss auf OK, Ergebnis an den director): in (c) liegt
+            # zusätzlich eine mit „Später senden“ zurückgehaltene Mail; ob sie mitgeht. Weitere Rückfragen Thunderbirds beim
+            # Online-Gehen („ungesendete Nachrichten senden?“) beantwortet die Prüfung mit „später“ und zählt sie.
+            # Gegenprobe: ohne U2pOc riefe „Send“ offline direkt SendUnsentMessages – keine Rückfrage, (b) wäre rot
+            m.cmd("WebDriver:SetTimeouts", {"script": 90000})
+            before = len(servers.smtp.sent)
+            sent = lambda n: [g for g in servers.smtp.sent[before:] if f"Halo Geraet A10 {n}" in g[2]]
+            js = geraet_js + r"""
+              const T = n => "Halo Geraet A10 " + n, a3 = await toMail();
+              const punkt = () => a3.document.getElementById("mcContextSendOutbox") || d.getElementById("mcContextSendOutbox");
+              const dlg = w.__mcDlg ??= { plan: [], texte: [] };
+              if (!w.__mcDlgObs) {
+                // Rückfrage beantworten, sobald sie geladen ist (plan: true „Ja“, sonst „Nein“/„später“), noch im selben Aufruf
+                w.__mcDlgObs = { observe(sub) { sub.setTimeout(() => { const doc = sub.document, dl = doc?.getElementById("commonDialog"); if (!dl) return;
+                  w.__mcDlg.texte.push((doc.getElementById("infoBody")?.textContent || doc.title || "").slice(0, 100));
+                  if (w.__mcDlg.plan.shift()) dl.acceptDialog(); else dl.cancelDialog(); }, 200); } };
+                Services.obs.addObserver(w.__mcDlgObs, "common-dialog-loaded");
+              }
+              const senden = () => w.setTimeout(() => punkt().doCommand(), 0);
+              const zurueck = async (titel, anhang = null) => { const cw = await verfassen(titel, TEXT, anhang); cw.goDoCommand("cmd_sendLater");
+                await bis(() => cw.closed, "Fenster zu", 15000); await bis(() => (post() || []).includes(titel), "im Postausgang", 10000); };
+              const offline = an => { w.__mcManage ??= Services.io.manageOfflineStatus; Services.io.manageOfflineStatus = false; Services.io.offline = an; };
+            """
+            res = {}
+            try:
+                res["a"] = m.js(js + r"""
+                  const out = { punkt: !!punkt() };
+                  await zurueck(T("online")); senden();
+                  return out;""")
+                warte_smtp(lambda: sent("online"))
+                res["b"] = m.js(js + r"""
+                  dlg.texte.length = 0; dlg.plan = [false];
+                  offline(true);
+                  await SL.queueRaw(roh(T("offline"), TEXT), SL.outbox());
+                  await bis(() => (post() || []).includes(T("offline")), "im Postausgang", 8000);
+                  senden();
+                  await bis(() => dlg.texte.length >= 1, "Rückfrage", 8000); await ruhig(1000);
+                  return { rueckfragen: dlg.texte.length, offline: Services.io.offline, post: (post() || []).filter(s => s == T("offline")).length };""")
+                time.sleep(3)  # feste Wartezeit: nach „Nein“ darf nichts hinausgehen
+                res["bGesendet"] = len(sent("offline"))
+                res["c"] = m.js(js + r"""
+                  await zurueck(T("A11 zurueckgehalten"));
+                  dlg.texte.length = 0; dlg.plan = [true];
+                  senden();
+                  await bis(() => dlg.texte.length >= 1, "Rückfrage", 8000);
+                  await bis(() => !Services.io.offline, "online", 10000); await ruhig(1000);
+                  return { online: !Services.io.offline };""")
+                warte_smtp(lambda: sent("offline"))
+                time.sleep(5)  # feste Wartezeit: keine zweite Zustellung; die zurückgehaltene Mail (A11) hat Zeit mitzugehen
+                res["cDanach"] = m.js(js + "return { rueckfragen: dlg.texte, post: post() };")
+                res["d"] = m.js(js + r"""
+                  dlg.texte.length = 0; dlg.plan = [];
+                  await zurueck(T("gross"), "Groß ".repeat(600000)); // rund 3 MB
+                  senden(); senden();
+                  return { rueckfragen: dlg.texte.length };""")
+                warte_smtp(lambda: sent("gross"), sek=40)
+                time.sleep(8)  # feste Wartezeit: ein zweiter Versand käme erst nach dem ersten
+            finally:
+                m.js(js + r"""
+                  dlg.plan = [];
+                  const box = SL.outbox(), rest = [...box.msgDatabase.enumerateMessages()].filter(h => /^Halo Geraet A10/.test(h.mime2DecodedSubject));
+                  if (rest.length) box.deleteMessages(rest, null, true, false, null, false);
+                  Services.io.offline = false; if ("__mcManage" in w) { Services.io.manageOfflineStatus = w.__mcManage; delete w.__mcManage; }
+                  await ruhig(1000);
+                  if (w.__mcDlgObs) { Services.obs.removeObserver(w.__mcDlgObs, "common-dialog-loaded"); delete w.__mcDlgObs; } delete w.__mcDlg;
+                  for (const x of [...Services.wm.getEnumerator("msgcompose")]) { x.gContentChanged = false; x.close(); }
+                  hinweiseAus();
+                  await IOUtils.remove(PathUtils.join(PathUtils.profileDir, "halo-anhang-a9.txt"), { ignoreAbsent: true });
+                  return await cleanup(T("online"));""")
+                m.cmd("WebDriver:SetTimeouts", {"script": 30000})
+            n = {k: len(sent(k)) for k in ("online", "offline", "A11 zurueckgehalten", "gross")}
+            ok = (res.get("a") == {"punkt": True} and n["online"] == 1
+                  and res.get("b") == {"rueckfragen": 1, "offline": True, "post": 1} and res.get("bGesendet") == 0
+                  and res.get("c") == {"online": True} and n["offline"] == 1
+                  and "Halo Geraet A10 offline" not in ((res.get("cDanach") or {}).get("post") or [])
+                  and n["gross"] == 1)
+            a11 = f"Beobachtung A11: zurückgehaltene Mail beim Online-Gehen mit „Ja“ {'mitgegangen' if n['A11 zurueckgehalten'] else 'nicht mitgegangen'} ({n['A11 zurueckgehalten']}×)"
+            return ok, f"{a11}; {res} gesendet: {n}"
+        check("Testkonto: Postausgang „Send“ im Kontextmenü – online sofort; offline genau eine Rückfrage, „Nein“ lässt alles liegen und offline, „Ja“ geht online und sendet genau einmal; zweimal schnell bei großer Mail nur eine Zustellung", geraet_a10, results)
+
+        def geraet_a12_dock():
+            # A12 (d) – U7JE8 (nur Mac: Verkleinern ins Dock): Hauptfenster verkleinert, senden mit Wartezeit → gehalten
+            # (Verfassen-Fenster versteckt, Hinweis „Senden rückgängig“ im Hauptfenster); hervorgeholt ist der Hinweis da;
+            # nach der Wartezeit genau eine Mail, kein Entwurf. Gegenprobe: zählte ein verkleinertes Hauptfenster als fehlend,
+            # ginge die Mail sofort hinaus und es gäbe keinen Hinweis
+            m.cmd("WebDriver:SetTimeouts", {"script": 60000})
+            before = len(servers.smtp.sent)
+            sent = lambda: [g for g in servers.smtp.sent[before:] if "Halo Geraet A12 Dock" in g[2]]
+            js = geraet_js + 'const TITEL = "Halo Geraet A12 Dock";'
+            try:
+                res = m.js(js + r"""
+                  const cw = await verfassen(TITEL, TEXT, null);
+                  Services.prefs.setIntPref("extensions.mailcards.undoSend", 5);
+                  w.minimize(); await bis(() => w.windowState == w.STATE_MINIMIZED, "Hauptfenster im Dock", 5000);
+                  cw.goDoCommand("cmd_sendNow");
+                  const out = { gehalten: !!(await until(() => d.getElementById("mcUndoSend"), 4000)), versteckt: !!(await until(() => cw.document.hidden, 1500)), offen: !cw.closed };
+                  w.restore(); await bis(() => w.windowState != w.STATE_MINIMIZED, "Hauptfenster zurück", 5000); await ruhig(300);
+                  const bar = d.getElementById("mcUndoSend");
+                  out.hinweis = !!bar && bar.getBoundingClientRect().height > 0;
+                  out.zu = !!(await until(() => cw.closed, 20000));
+                  return out;""")
+                warte_smtp(sent)
+                time.sleep(3)  # feste Wartezeit: keine zweite Mail, kein Entwurf durch automatisches Speichern
+                res["entwuerfe"] = m.js(js + "return alle(drafts, TITEL).length;")
+            finally:
+                m.js(js + r"""
+                  if (w.windowState == w.STATE_MINIMIZED) w.restore();
+                  for (const x of [...Services.wm.getEnumerator("msgcompose")]) { x.gContentChanged = false; x.close(); }
+                  hinweiseAus();
+                  return await cleanup(TITEL);""")
+                m.cmd("WebDriver:SetTimeouts", {"script": 30000})
+            ok = res == {"gehalten": True, "versteckt": True, "offen": True, "hinweis": True, "zu": True, "entwuerfe": 0} and len(sent()) == 1
+            return ok, f"{res} gesendet: {len(sent())}"
+        if sys.platform == "darwin":
+            check("Testkonto: Senden rückgängig bei Hauptfenster im Dock – Mail wird gehalten, Hinweis nach dem Hervorholen da, danach genau einmal gesendet (nur Mac)", geraet_a12_dock, results)
+
+        def geraet_a14():
+            # A14 – U1C2I: zwei Konten mit derselben Absender-Adresse. Nachfassen (FollowUp.reply, wie „Follow Up“) auf einer
+            # Mail in „Gesendet“ von Konto 2 → Identität von Konto 2; Gegenprobe aus Konto 1 → Konto 1; Mail von einer
+            # Zweitadresse von Konto 1 → diese Adresse. Gemessen: Absender-Identität im Verfassen-Fenster (davon hängt der
+            # Ordner „Gesendet“ ab; gesendet wird nicht). Gegenprobe: der alte Weg (erste Identität mit dieser Adresse über alle
+            # Konten) nähme in Fall „zwei“ die Identität von Konto 1
+            run = hex(int(time.time()))[2:]
+            for n, von in (("eins", "halo@example.invalid"), ("alias", "halo-alias@example.invalid")):
+                servers.imap.add("Sent", f"From: Halo Test <{von}>\nTo: Anna Beispiel <anna@example.invalid>\nSubject: Halo Geraet A14 {n}\n"
+                                 f"Date: {time.strftime('%a, %d %b %Y %H:%M:%S +0000', time.gmtime(time.time() - 3600))}\nMessage-ID: <a14-{n}-{run}@example.invalid>\n\nNachfrage folgt.\n")
+            js = later_compose % (ADDON_ID, key) + r"""
+              const A = MailServices.accounts, FU = Cu.evalInSandbox("FollowUp", ExtensionParent.GlobalManager.getExtension("@ADDON@").experimentAPIManager.global);
+              const zweit = () => A.accounts.find(a => a.key == w.__mcA14);
+            """.replace("@ADDON@", ADDON_ID)
+            try:
+                res = m.js(js + r"""
+                  const out = {};
+                  const server = A.createIncomingServer("a14", "halo-a14.invalid", "pop3"), acc2 = A.createAccount();
+                  server.QueryInterface(Ci.nsIPop3IncomingServer); server.loginAtStartUp = false; server.doBiff = false; acc2.incomingServer = server;
+                  w.__mcA14 = acc2.key;
+                  const id2 = A.createIdentity(); id2.email = ident.email; id2.fullName = "Halo Test"; id2.smtpServerKey = ident.smtpServerKey; acc2.addIdentity(id2);
+                  const r2 = server.rootFolder.QueryInterface(Ci.nsIMsgLocalMailFolder);
+                  const s2 = r2.containsChildNamed("Sent") ? r2.getChildNamed("Sent") : r2.createLocalSubfolder("Sent");
+                  s2.setFlag(Ci.nsMsgFolderFlags.SentMail);
+                  s2.QueryInterface(Ci.nsIMsgLocalMailFolder).addMessage(["From: Halo Test <" + ident.email + ">", "To: Anna Beispiel <anna@example.invalid>", "Subject: Halo Geraet A14 zwei",
+                    `Date: ${new Date(Date.now() - 3600000).toUTCString().replace("GMT", "+0000")}`, `Message-ID: <a14-zwei-${Date.now()}@example.invalid>`, "", "Nachfrage folgt.", ""].join("\r\n"));
+                  const idA = A.createIdentity(); idA.email = "halo-alias@example.invalid"; idA.fullName = "Halo Alias"; idA.smtpServerKey = ident.smtpServerKey; acc.addIdentity(idA);
+                  w.__mcA14Alias = idA.key;
+                  if (!root.subFolders.some(f => f.name == "Sent")) acc.incomingServer.performExpand(null);
+                  const s1 = await bis(() => root.subFolders.find(f => f.name == "Sent"), "IMAP-Ordner Sent", 15000);
+                  const finde = (o, n) => [...o.msgDatabase.enumerateMessages()].find(h => h.mime2DecodedSubject == "Halo Geraet A14 " + n);
+                  for (const n of ["eins", "alias"]) await bis(() => { try { s1.updateFolder(null); } catch {}; return finde(s1, n); }, "gesendete Mail " + n, 15000);
+                  await bis(() => finde(s2, "zwei"), "gesendete Mail zwei", 6000);
+                  const soll = { zwei: id2.key, eins: ident.key, alias: idA.key };
+                  for (const [n, o] of [["zwei", s2], ["eins", s1], ["alias", s1]]) {
+                    const seen = new Set(Services.wm.getEnumerator("msgcompose"));
+                    FU.reply(finde(o, n), null);
+                    const cw = await bis(() => [...Services.wm.getEnumerator("msgcompose")].find(x => !seen.has(x) && x.document.readyState == "complete" && x.gMsgCompose), "Verfassen-Fenster " + n, 10000);
+                    await bis(() => cw.gLoadingComplete, "Verfassen-Fenster fertig geladen", 8000);
+                    out[n] = cw.gCurrentIdentity?.key == soll[n] ? true : (cw.gCurrentIdentity?.email + " " + cw.gCurrentIdentity?.key);
+                    cw.gContentChanged = false; cw.close(); await bis(() => cw.closed, "Verfassen-Fenster zu", 5000);
+                  }
+                  return out;""")
+            finally:
+                m.js(js + r"""
+                  for (const x of [...Services.wm.getEnumerator("msgcompose")]) { x.gContentChanged = false; x.close(); }
+                  if (zweit()) A.removeAccount(zweit(), true); delete w.__mcA14;
+                  const idA = [...acc.identities].find(i => i.key == w.__mcA14Alias); if (idA) acc.removeIdentity(idA); delete w.__mcA14Alias;
+                  return await cleanup("Halo Geraet A14");""")
+                with servers.imap.lock:
+                    box = servers.imap.boxes["Sent"]
+                    box.messages = [x for x in box.messages if b"Halo Geraet A14" not in x.raw]
+            ok = res == {"zwei": True, "eins": True, "alias": True}
+            return ok, f"{res}"
+        check("Testkonto: Nachfassen bei derselben Adresse in zwei Konten – Absender ist die Identität des Kontos, aus dem die Mail kam, bei einer Zweitadresse diese", geraet_a14, results)
+
         def send_later_place():
             # „Später senden“ als kleiner Pfeil gleich rechts neben dem runden Senden-Knopf (war eine leere Kapsel links)
             res = m.js(r"""

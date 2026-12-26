@@ -4319,6 +4319,12 @@ function hookComposeTitlebar(win, cleanups) {
   });
 }
 
+// Häkchen eines ausgeblendeten Knopfs für seinen Eintrag im Menü »: Thunderbird setzt „checked“ teils ohne Wert
+// (toggleAttribute, z. B. „Encrypt“), also zählt das Attribut selbst, nur „false“ nicht; „Aa“ zeigt keins
+function composeEntryChecked(el) {
+  return el.id != "mcFormatToggle" && el.hasAttribute("checked") && el.getAttribute("checked") != "false";
+}
+
 // Schmales Verfassen-Fenster: Wie in den Symbolleisten der Spaces (G10) wird nichts abgeschnitten oder umbrochen.
 // Kapseln werden von hinten ganz ausgeblendet, ebenso die Elemente der Formatleiste (sie bleibt einzeilig); » zeigt die
 // ausgeblendeten Funktionen als Menü. Passt keine Kapsel mehr, rücken Senden und » direkt neben die Ampel (bzw. ≡),
@@ -4389,33 +4395,55 @@ function composeOverflow(win, tb) {
     // („Aa“ heißt im Menü wie sein Tooltip, „Show/Hide Format Bar“)
     const named = el.localName != "menulist" && el.id != "mcFormatToggle" && el.getAttribute("label");
     const label = named || el.getAttribute("tooltiptext") || el.id;
-    const popup = el.querySelector(":scope > menupopup");
-    const pureMenu = popup && (el.localName == "menulist" || el.getAttribute("type") == "menu" && el.getAttribute("is") != "toolbarbutton-menu-button");
+    // (Auswahlfeld, auch wenn es in einem toolbaritem liegt wie die Priorität; die Verschlüsselung hat nur ein Aufklappmenü)
+    const list = el.localName == "menulist" ? el : el.localName == "toolbaritem" ? el.querySelector(":scope > menulist") : null;
+    const popup = el.querySelector(":scope > menupopup") || list?.querySelector(":scope > menupopup");
+    const pureMenu = popup && (list || el.id == "button-encryption-options" || el.getAttribute("type") == "menu" && el.getAttribute("is") != "toolbarbutton-menu-button");
     const item = doc.createXULElement(pureMenu ? "menu" : "menuitem");
     item.setAttribute("label", label);
     item.setAttribute("mc-item", el.id);
     if (el.disabled || el.hasAttribute("disabled")) {
       item.setAttribute("disabled", "true");
     }
-    if (el.getAttribute("checked") == "true" && el.id != "mcFormatToggle") {
+    if (composeEntryChecked(el)) {
       item.setAttribute("type", "checkbox");
       item.setAttribute("checked", "true");
     }
     if (pureMenu) {
       const sub = doc.createXULElement("menupopup");
+      // Häkchen, Sperren und Sichtbarkeit der Verschlüsselung setzt Thunderbird erst beim Öffnen seines Menüs
+      // (onpopupshowing); das Original öffnet hier nie, also vorher selbst – sonst schaltet ein Klick unbemerkt aus
+      if (el.id == "button-encryption-options") {
+        try {
+          win.setSecuritySettings?.("_Toolbar");
+        } catch (e) {
+          log("Verfassen »: setSecuritySettings", e);
+        }
+      }
       for (const child of popup.children) {
         if (child.localName == "menuseparator" && !child.hidden) {
           sub.append(doc.createXULElement("menuseparator"));
         } else if (child.localName == "menuitem" && !child.hidden) {
           const copy = doc.createXULElement("menuitem");
           copy.setAttribute("label", child.getAttribute("label"));
-          if (child.getAttribute("disabled") == "true") {
+          if (child.id) {
+            copy.setAttribute("mc-item", child.id);
+          }
+          // (Thunderbird setzt „disabled“ und „checked“ teils ohne Wert, toggleAttribute)
+          if (child.disabled || child.hasAttribute("disabled")) {
             copy.setAttribute("disabled", "true");
           }
+          const type = list ? "radio" : child.getAttribute("type");
+          if (type == "radio" || type == "checkbox") {
+            copy.setAttribute("type", type);
+            if (list ? list.selectedItem == child : child.hasAttribute("checked") && child.getAttribute("checked") != "false") {
+              copy.setAttribute("checked", "true");
+            }
+          }
           copy.addEventListener("command", () => {
-            if (el.localName == "menulist") {
-              el.selectedItem = child;
-              el.doCommand();
+            if (list) {
+              list.selectedItem = child;
+              list.doCommand();
             } else {
               child.doCommand();
             }
@@ -4440,7 +4468,7 @@ function composeOverflow(win, tb) {
     menu.id = "mcComposeOverflowMenu";
     menu.append(...caps().filter(x => x.hasAttribute(SQ)).map(entry));
     const format = [...(fmt?.querySelectorAll(`:scope > [${SQ}]`) || [])].flatMap(el =>
-      el.localName == "toolbaritem" ? [...el.querySelectorAll(".color-button, toolbarbutton")] : [el]).filter(el => el.localName != "toolbarseparator");
+      el.localName == "toolbaritem" ? [...el.querySelectorAll(".color-button, toolbarbutton")] : [el]).filter(el => !["toolbarseparator", "spacer"].includes(el.localName));
     if (format.length) {
       if (menu.children.length) {
         menu.append(doc.createXULElement("menuseparator"));
@@ -4471,8 +4499,8 @@ function composeOverflow(win, tb) {
     ro.observe(fmt);
   }
   const mo = new win.MutationObserver(later);
-  mo.observe(tb, { attributes: true, attributeFilter: ["mc-icons-only"] });
-  mo.observe(tb, { childList: true });
+  // (ein Aufruf: ein zweites observe() auf demselben Element ersetzt die Angaben des ersten)
+  mo.observe(tb, { attributes: true, attributeFilter: ["mc-icons-only"], childList: true });
   mo.observe(root, { attributes: true, attributeFilter: ["mc-format-hidden", "sizemode", "mc-compose-titlebar"] });
   later();
   return () => {

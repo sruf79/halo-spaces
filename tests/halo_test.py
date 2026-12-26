@@ -8983,11 +8983,61 @@ def compose_checks(m, results):
                   cv.getContext("2d").drawImage(bm, 0, 0); out.bilder[String(breite)] = cv.toDataURL("image/png").split(",")[1]; }
                 out.breiten.push(o);
               }
+              // Beobachter für „nur Symbole“ (bei 600): eine Kapsel, die nach dem Umschalten nicht mehr passt, weicht ohne Ziehen am Fenster
+              const erste = [...tb.querySelectorAll(":scope > toolbarbutton")].find(b => vis(b) && !b.hasAttribute("mc-squeezed") && !["button-send", "mcSendLater", "mcComposeMenu", "mcComposeOverflow"].includes(b.id));
+              // (erst die Breite setzen und abwarten: weicht die Kapsel schon dabei, über den ResizeObserver, prüfte das Umschalten
+              // nichts; Gegenlesen 26.12.2026)
+              if (erste) { const alt = erste.getAttribute("style"); tb.removeAttribute("mc-icons-only"); erste.style.minWidth = "400px";
+                await ruhig(500); out.symbolVor = erste.hasAttribute("mc-squeezed");
+                tb.setAttribute("mc-icons-only", "true"); out.symbole = !!await till(() => erste.hasAttribute("mc-squeezed"), 3000);
+                if (alt == null) erste.removeAttribute("style"); else erste.setAttribute("style", alt); tb.removeAttribute("mc-icons-only"); await ruhig(500); }
               // » bei Mindestbreite: die Befehle der ausgeblendeten Knöpfe laufen über den Knopf selbst
               cw.resizeTo(out.min, 700); await till(() => cw.innerWidth == out.min, 3000); await ruhig(700);
               const menue = async () => { more().doCommand(); return await till(() => { const p = cd.getElementById("mcComposeOverflowMenu"); return p?.state == "open" && p; }, 3000); };
-              let menu = await menue();
+              // Knopf aus „Anpassen“ wie die Priorität: toolbaritem mit Auswahlfeld, im Menü ein Untermenü, dessen Einträge wirken
+              const probe = cd.createXULElement("toolbaritem"); probe.id = "mcProbeAuswahl"; probe.setAttribute("tooltiptext", "Probe");
+              const pl = cd.createXULElement("menulist"), pp = cd.createXULElement("menupopup");
+              for (const v of ["a", "b"]) { const mi = cd.createXULElement("menuitem"); mi.setAttribute("label", v); mi.setAttribute("value", v); pp.append(mi); }
+              // Verschlüsselung: Thunderbird blendet den Knopf ohne eingerichtete Verschlüsselung aus (Testprofil), für die
+              // Probe einblenden (vor dem Einfügen der Probe, deren Einfügen die Leiste neu verteilt)
+              const encOpt = cd.getElementById("button-encryption-options"), encHidden = encOpt?.hidden;
+              if (encOpt) encOpt.hidden = false;
+              // „Encrypt“ (eigener Knopf): Thunderbird setzt „checked“ ohne Wert (toggleAttribute); der Eintrag im Menü braucht
+              // trotzdem das Häkchen, sonst schaltet ein Klick unbemerkt aus (Gegenlesen 26.12.2026)
+              const encBtn = cd.getElementById("button-encryption"), encBtnHidden = encBtn?.hidden, encBtnChecked = encBtn?.getAttribute("checked");
+              if (encBtn) { encBtn.hidden = false; encBtn.setAttribute("checked", ""); }
+              pl.append(pp); probe.append(pl); tb.insertBefore(probe, more()); pl.selectedIndex = 0; await ruhig(500);
+              // Verschlüsselung an, aber das Original-Menü nie geöffnet (Häkchen alt): das Untermenü muss den Zustand zeigen,
+              // sonst schaltet „Encrypt“ unbemerkt aus (Gegenlesen 26.12.2026: Häkchen und Sperren fehlten)
+              const encAlt = cw.gSendEncrypted;
+              cd.getElementById("menu_securityEncrypt_Toolbar")?.removeAttribute("checked");
+              cw.gSendEncrypted = true;
+              let menu;
+              try { menu = await menue(); } finally { cw.gSendEncrypted = encAlt; }
+              const es = menu?.querySelector(':scope > menu[mc-item="button-encryption-options"] > menupopup');
+              const ei = id => es?.querySelector(`:scope > [mc-item="${id}"]`);
+              const tech = cw.gSelectedTechnologyIsPGP ? "encTech_OpenPGP_Toolbar" : "encTech_SMIME_Toolbar";
+              out.enc = es ? { an: ei("menu_securityEncrypt_Toolbar")?.getAttribute("checked") ?? null,
+                               typ: ei("menu_securityEncrypt_Toolbar")?.getAttribute("type") ?? null,
+                               tech: ei(tech)?.getAttribute("checked") ?? null,
+                               // ohne eingerichtete Signatur gesperrt; den Betreff sperrt Thunderbird mit toggleAttribute (ohne Wert)
+                               sig: ei("menu_securitySign_Toolbar")?.getAttribute("disabled") ?? null,
+                               sub: ei("menu_securityEncryptSubject_Toolbar")?.getAttribute("disabled") ?? null } : null;
+              // der Eintrag wirkt über Thunderbirds Menü (oncommand → onEncryptionChoice); abgefangen, damit nichts umschaltet
+              const encWahl = cw.onEncryptionChoice, gewaehlt = [];
+              cw.onEncryptionChoice = v => gewaehlt.push(v);
+              try { ei("menu_securityEncrypt_Toolbar")?.doCommand(); } finally { cw.onEncryptionChoice = encWahl; }
+              if (out.enc) out.enc.wahl = gewaehlt.join(",");
+              // (bei Mindestbreite stehen schon Knöpfe vor „Encrypt“ im Menü, also auch er, sofern die Leiste ihn hat)
+              out.encDa = !!encBtn && tb.contains(encBtn);
+              out.encKnopf = menu?.querySelector(':scope > [mc-item="button-encryption"]')?.getAttribute("checked") ?? null;
               out.menue = menu ? [...menu.children].map(i => i.getAttribute("mc-item")).filter(Boolean) : [];
+              // kein leerer Eintrag (Thunderbirds Platzhalter der Formatleiste), jeder Eintrag mit Text
+              out.leer = menu ? [...menu.children].filter(i => i.localName != "menuseparator" && !i.getAttribute("label")).length : -1;
+              const ps = menu?.querySelector(':scope > menu[mc-item="mcProbeAuswahl"] > menupopup');
+              out.probe = ps ? ps.children.length : 0;
+              out.probeHaken = ps ? [...ps.children].map(i => i.getAttribute("checked") == "true") : [];
+              if (ps) { ps.children[1].doCommand(); out.probeWahl = pl.selectedItem?.getAttribute("value") ?? null; }
               // Schrift und Größe: im Menü als Untermenü; unter Windows (Mindestbreite 310 wegen ≡ und Fensterknöpfen in der
               // Kapselzeile) hat die Formatleiste darunter Platz für sie, dann stehen sie ganz sichtbar in der Leiste (-1)
               out.unter = ["FontFaceSelect", "AbsoluteFontSizeButton"].map(id => { const sub = menu?.querySelector(`:scope > menu[mc-item="${id}"] > menupopup`), e = cd.getElementById(id);
@@ -8998,7 +9048,9 @@ def compose_checks(m, results):
                 if (!b || !i) continue;
                 b.doCommand = () => hits.push(id); try { i.doCommand(); } finally { delete b.doCommand; } }
               out.hits = hits;
-              menu?.hidePopup(); await ruhig(300);
+              menu?.hidePopup(); if (encOpt) encOpt.hidden = encHidden;
+              if (encBtn) { encBtn.hidden = encBtnHidden; if (encBtnChecked == null) encBtn.removeAttribute("checked"); else encBtn.setAttribute("checked", encBtnChecked); }
+              await ruhig(300);
               // echter Befehl als Stichprobe: „Contacts“ (Adressbuch) öffnet das Kontakte-Fenster
               menu = await menue(); const k = menu?.querySelector(':scope > [mc-item="button-contacts"]'), feld = cd.getElementById("mcContactPicker");
               if (k) { k.doCommand(); menu.hidePopup(); await till(() => feld?.state == "open", 3000); out.kontakte = feld?.state == "open"; feld?.hidePopup(); await ruhig(300); }
@@ -9010,6 +9062,10 @@ def compose_checks(m, results):
         ok = (res.get("kleinste") == res.get("min") and len(res.get("breiten", [])) == 4 and len(res.get("natuerlich", {})) >= 4
               and all(not o.get("bad") for o in res["breiten"]) and res["breiten"][0].get("more")
               and {"spellingButton", "button-save"} <= set(res.get("menue", [])) and res.get("hits") == erwartet and len(erwartet) >= 3
+              and res.get("leer") == 0 and res.get("probe") == 2 and res.get("probeWahl") == "b" and res.get("symbole") is True
+              and res.get("symbolVor") is False and res.get("probeHaken") == [True, False]
+              and res.get("enc") == {"an": "true", "typ": "checkbox", "tech": "true", "sig": "true", "sub": "true", "wahl": "enc"}
+              and (res.get("encKnopf") == "true" or res.get("encDa") is False)
               and res.get("kontakte") is True and all(n > 3 or (n == -1 and res.get("os") == "WINNT") for n in res.get("unter", [0])))
         return ok, f"{res}"
     check("Verfassen schmal: Mindestbreite wie das Vorbild, bei ihr, 300, 450 und 600 keine Kapsel halb oder unter Ampel bzw. Fensterknöpfen, Formatleiste einzeilig, » löst die ausgeblendeten Funktionen aus", compose_narrow, results)

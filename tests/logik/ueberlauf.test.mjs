@@ -180,3 +180,14 @@ test("Urb0c: in Kalender und Chat blenden die Knöpfe links vom offenen Suchfeld
   assert.doesNotMatch(impl, /hasAttribute\("mc-search-lupe"\) && searchOpens\(w\.document\)/);
   assert.doesNotMatch(impl, /hasAttribute\("mc-search-lupe"\) \|\| !searchOpens\(w\.document\)/);
 });
+
+test("Überlauf Verfassen: „Encrypt“ mit „checked“ ohne Wert zeigt im Menü » ein Häkchen, „false“ und fehlend nicht, „Aa“ nie", () => {
+  const { composeEntryChecked } = lade();
+  const knopf = (id, attrs) => ({ id, hasAttribute: n => n in attrs, getAttribute: n => (n in attrs ? attrs[n] : null) });
+  // Thunderbird schaltet „Encrypt“ mit toggleAttribute: Attribut ohne Wert
+  assert.equal(composeEntryChecked(knopf("button-encryption", { checked: "" })), true);
+  assert.equal(composeEntryChecked(knopf("button-encryption", { checked: "true" })), true);
+  assert.equal(composeEntryChecked(knopf("button-encryption", { checked: "false" })), false);
+  assert.equal(composeEntryChecked(knopf("button-encryption", {})), false);
+  assert.equal(composeEntryChecked(knopf("mcFormatToggle", { checked: "true" })), false);
+});

@@ -204,6 +204,42 @@ function kontoWarnInhalt(z, konto, t = tr) {
   }
 }
 
+// Zeile im Listenkopf bei ausgeblendeter Seitenleiste (statt der Zahl der Mails, davor das Dreieck): kurz,
+// „Offline“, „No connection to …“ (auch ohne sichere Verbindung), „Cannot sign in to …“, „… is 96% full“;
+// ohne Dreieck null
+function kontoKopfInhalt(z, konto, t = tr) {
+  if (!z?.dreieck) {
+    return null;
+  }
+  const account = konto || "";
+  switch (z.art) {
+    case "offline":
+      return t("Offline");
+    case "verbindung":
+    case "zertifikat":
+      return t("No connection to {account}", { account });
+    case "anmeldung":
+      return t("Cannot sign in to {account}", { account });
+    case "voll":
+      return t("{account} is {percent}% full", { account, percent: z.prozent });
+    default:
+      return null;
+  }
+}
+
+// Konto für den Listenkopf aus [{ key, zustand }] (Konten des offenen Ordners): das mit dem schwersten Zustand in
+// der Rangfolge von KONTO_RANG, bei Gleichstand das erste; ohne Dreieck null
+function kontoKopfWahl(eintraege) {
+  let best = null;
+  for (const e of eintraege || []) {
+    const rang = e?.zustand?.dreieck ? KONTO_RANG.indexOf(e.zustand.art) : -1;
+    if (rang >= 0 && (!best || rang < best.rang)) {
+      best = { ...e, rang };
+    }
+  }
+  return best ? { key: best.key, zustand: best.zustand } : null;
+}
+
 // Beschriftung der Knöpfe aus kontoWarnInhalt()
 const KONTO_WARN_KNOEPFE = { online: "Go Online", nochmal: "Try Again", einstellungen: "Account Settings…", details: "Show Details" };
 

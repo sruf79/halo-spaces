@@ -53,3 +53,38 @@ test("Warndreieck: jeder Knopf hat eine Beschriftung", () => {
   const { KONTO_WARN_KNOEPFE } = namen();
   assert.deepEqual(Object.keys(KONTO_WARN_KNOEPFE).sort(), ["details", "einstellungen", "nochmal", "online"]);
 });
+
+// Listenkopf bei ausgeblendeter Seitenleiste: kurze Zeile statt der Zahl, Konto mit dem schwersten Zustand
+function kopf(opts) {
+  const { context } = lade(opts);
+  return Object.fromEntries(["kontoKopfInhalt", "kontoKopfWahl", "kontoZustand"].map(n => [n, vm.runInContext(n, context)]));
+}
+
+test("Warndreieck im Listenkopf: Offline, keine Verbindung (auch ohne sichere), Anmeldung, Postfach voll; ohne Dreieck nichts", () => {
+  const { kontoKopfInhalt, kontoZustand } = kopf();
+  const fehler = art => kontoZustand("imap", { fehler: new Map([[art, { text: "x" }]]) });
+  assert.equal(kontoKopfInhalt(kontoZustand("imap", { offline: "gewaehlt" }), "Google"), "Offline");
+  assert.equal(kontoKopfInhalt(kontoZustand("rss", { offline: "netz" }), "Blogs"), "Offline");
+  assert.equal(kontoKopfInhalt(fehler("verbindung"), "iCloud"), "No connection to iCloud");
+  assert.equal(kontoKopfInhalt(fehler("zertifikat"), "iCloud"), "No connection to iCloud");
+  assert.equal(kontoKopfInhalt(fehler("anmeldung"), "iCloud"), "Cannot sign in to iCloud");
+  assert.equal(kontoKopfInhalt(kontoZustand("imap", { voll: { stufe: "voll", prozent: 96, belegt: 1, gesamt: 2 } }), "Work"), "Work is 96% full");
+  // nur Hinweis (ab 75 %), kein Dreieck: die Zahl bleibt
+  assert.equal(kontoKopfInhalt(kontoZustand("imap", { voll: { stufe: "hinweis", prozent: 80 } }), "Work"), null);
+  assert.equal(kontoKopfInhalt(null, "Work"), null);
+  const de = kopf({ locale: "de-DE" });
+  assert.equal(de.kontoKopfInhalt(de.kontoZustand("imap", { voll: { stufe: "voll", prozent: 96 } }), "Arbeit"), "Arbeit ist zu 96 % voll");
+  assert.equal(de.kontoKopfInhalt(de.kontoZustand("imap", { offline: "gewaehlt" }), "Arbeit"), "Offline");
+});
+
+test("Warndreieck im Listenkopf: von mehreren Konten des offenen Ordners zählt der schwerste Zustand", () => {
+  const { kontoKopfWahl, kontoZustand } = kopf();
+  const voll = kontoZustand("imap", { voll: { stufe: "voll", prozent: 97 } });
+  const verb = kontoZustand("imap", { fehler: new Map([["verbindung", {}]]) });
+  const anm = kontoZustand("imap", { fehler: new Map([["anmeldung", {}]]) });
+  assert.equal(kontoKopfWahl([{ key: "a", zustand: null }, { key: "b", zustand: voll }, { key: "c", zustand: verb }]).key, "c");
+  assert.equal(kontoKopfWahl([{ key: "c", zustand: verb }, { key: "d", zustand: anm }]).key, "d");
+  assert.equal(kontoKopfWahl([{ key: "b", zustand: voll }, { key: "e", zustand: voll }]).key, "b");
+  assert.equal(kontoKopfWahl([{ key: "a", zustand: null }, { key: "h", zustand: kontoZustand("imap", { voll: { stufe: "hinweis", prozent: 80 } }) }]), null);
+  assert.equal(kontoKopfWahl([]), null);
+});

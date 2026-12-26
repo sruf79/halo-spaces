@@ -7343,7 +7343,7 @@ unified-toolbar {
   line-height: 1.25 !important;
 }
 
-#mcListHeader :is(.mc-lh-title, .mc-lh-count, .mc-lh-status) {
+#mcListHeader :is(.mc-lh-title, .mc-lh-count, .mc-lh-status-text) {
   overflow: hidden !important;
   white-space: nowrap !important;
   text-overflow: ellipsis !important;
@@ -7368,6 +7368,41 @@ unified-toolbar {
    („Checking for Mail…“), gleiche Höhe und Schrift; danach wieder die Zahl (statusbaustein.js) */
 #mcListHeader .mc-lh-text[mc-status] > .mc-lh-count {
   display: none !important;
+}
+
+/* eine Zeile so hoch wie die der Zahl; Dauerzustand der Konten des offenen Ordners mit dem Dreieck davor (Kantenlänge
+   14, Symbol von 18 mit Dreieck 14,5 entsprechend kleiner; ragt über die Zeile hinaus, ohne sie zu erhöhen), Klick
+   öffnet das Popover wie in der Ordnerliste */
+#mcListHeader .mc-lh-status {
+  display: flex !important;
+  align-items: center !important;
+  gap: 4px !important;
+  min-width: 0 !important;
+  height: 1.25em !important;
+}
+
+#mcListHeader .mc-lh-status-text {
+  min-width: 0 !important;
+}
+
+#mcListHeader .mc-lh-status > .mc-lh-warn {
+  appearance: none !important;
+  flex: none !important;
+  box-sizing: border-box !important;
+  width: 18px !important;
+  height: 18px !important;
+  min-width: 0 !important;
+  min-height: 0 !important;
+  margin: 0 !important;
+  margin-inline-start: -2px !important;
+  padding: 0 !important;
+  border: none !important;
+  border-radius: 0 !important;
+  background: url("resource://mailcards/icons/warning-18.svg") center / calc(18px * 14 / 14.5) no-repeat !important;
+  box-shadow: none !important;
+  -moz-context-properties: stroke !important;
+  stroke: var(--mt-warn-icon) !important;
+  cursor: default !important;
 }
 
 /* Filter an: „Gefiltert nach: Ungelesen“ in Akzentfarbe, Klick öffnet die

@@ -20624,6 +20624,98 @@ def server_checks(m, results):
             return ok, f"{res}"
         check("Mail: Balken und Text unten in der Seitenleiste (6 hoch, 28 vom Rand, 52 über der Kante, Akzentfarbe, Text 11 mittig, ohne Prozentwert gleitend), leerer Text beendet nichts, „No new messages“ bzw. „Unable to connect“ 3 s, Seitenleiste ausgeblendet im Listenkopf, „Undo Send“ 72 px über dem Rand", status_piece, results)
 
+        def warn_header():
+            # Warndreieck im Listenkopf (designer): ist die ganze Seitenleiste ausgeblendet, steht statt der Zahl der Mails
+            # „Offline“, „No connection to <Konto>“, „Cannot sign in to <Konto>“ bzw. „<Konto> is 96% full“, nur für Konten
+            # des offenen Ordners, davor das Dreieck mit 14 Kantenlänge in der Farbe der Ordnerliste; Klick öffnet das
+            # Popover wie dort, Escape schließt; eingeblendete Seitenleiste oder ein Ordner ohne dieses Konto: die Zahl.
+            # Kein echtes Netz: Fehler über den Hörer des Dienstes, Kontingent über seinen Merker, offline über Services.io
+            res = m.js(r"""
+              const { MailServices } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
+              const { ExtensionParent } = ChromeUtils.importESModule("resource://gre/modules/ExtensionParent.sys.mjs");
+              const g = ExtensionParent.GlobalManager.getExtension("mail-cards@sebastian.local").experimentAPIManager.global;
+              const KS = Cu.evalInSandbox("KontoStatus", g);
+              const server = MailServices.accounts.getAccount("__KEY__").incomingServer, key = server.key;
+              const a3 = await toMail(), ad = a3.document, hd = w.document, split = ad.getElementById("folderPaneSplitter");
+              const inbox = await bis(() => server.rootFolder.getFolderWithFlags(Ci.nsMsgFolderFlags.Inbox), "Posteingang", 10000);
+              try { MailServices.accounts.localFoldersServer; } catch { MailServices.accounts.createLocalMailAccount(); }
+              const lroot = MailServices.accounts.localFoldersServer.rootFolder;
+              if (!lroot.containsChildNamed("Inbox")) { lroot.createSubfolder("Inbox", null); }
+              const lokal = await bis(() => lroot.getChildNamed("Inbox"), "lokaler Posteingang", 5000);
+              a3.displayFolder(inbox.URI);
+              await bis(() => a3.gFolder == inbox, "Posteingang offen", 5000);
+              const lh = hd.getElementById("mcListHeader"), count = lh.querySelector(".mc-lh-count");
+              const R = el => el.getBoundingClientRect();
+              const zeile = () => { const st = lh.querySelector(".mc-lh-status"); return st ? st.querySelector(".mc-lh-status-text")?.textContent : null; };
+              const knopf = () => lh.querySelector(".mc-lh-status > .mc-lh-warn");
+              const panel = () => hd.getElementById("mcWarnPanel");
+              const farbe = wert => { const c = hd.createElementNS("http://www.w3.org/1999/xhtml", "div"); c.style.color = wert; lh.append(c); const f = w.getComputedStyle(c).color; c.remove(); return f; };
+              const vorlage = art => Cu.evalInSandbox("kontoVorlagenLaden()", g).find(v => v.art == art).vorlage.replace(/%(\d+\$)?S/g, "127.0.0.1");
+              const manage = Services.io.manageOfflineStatus;
+              const out = {};
+              try {
+                // eingeblendet: auch bei Fehler die Zahl
+                KS.feedback.onAlert(vorlage("verbindung"), key);
+                await ruhig(300);
+                out.ein = { zeile: zeile(), zahl: R(count).height > 0 };
+                split.collapse();
+                await bis(() => zeile(), "Zeile im Listenkopf", 3000);
+                const b = knopf(), cs = w.getComputedStyle(b);
+                out.verbindung = { zeile: zeile(), zahl: R(count).height > 0, knopf: !!b, size: cs.backgroundSize, w: Math.round(R(b).width),
+                  stroke: cs.stroke, soll: farbe("var(--mt-warn-icon)"), hStatus: Math.round(R(lh.querySelector(".mc-lh-status")).height) };
+                // Klick: Popover wie in der Ordnerliste, Escape schließt
+                b.click();
+                await bis(() => panel()?.state == "open", "Popover offen", 3000);
+                out.pop = { line: panel().querySelector(".mc-warn-line")?.textContent, buttons: [...panel().querySelectorAll(".mc-warn-button")].map(x => x.textContent) };
+                panel().dispatchEvent(new w.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+                await bis(() => panel().state == "closed", "Popover zu", 3000);
+                // Anmeldung vor Verbindung
+                KS.feedback.onAlert(vorlage("anmeldung"), key);
+                await bis(() => zeile()?.startsWith("Cannot sign in"), "Anmeldung", 3000);
+                out.anmeldung = zeile();
+                // Ordner ohne dieses Konto: die Zahl
+                a3.displayFolder(lokal.URI);
+                await bis(() => !zeile(), "Zahl beim lokalen Ordner", 3000).catch(() => null);
+                out.lokal = { zeile: zeile(), zahl: R(count).height > 0 };
+                a3.displayFolder(inbox.URI);
+                await bis(() => zeile(), "Zeile wieder beim Posteingang", 3000);
+                // Postfach voll (ohne Fehler)
+                KS.geglueckt(key);
+                KS.kontingentMerken(key, [{ name: "STORAGE", usage: 96, limit: 100 }]);
+                await bis(() => zeile()?.includes("full"), "Postfach voll", 3000);
+                out.voll = zeile();
+                // offline gewählt
+                Services.io.manageOfflineStatus = false;
+                Services.io.offline = true;
+                await bis(() => zeile() == "Offline", "Offline", 3000);
+                out.offline = { zeile: zeile(), knopf: !!knopf() };
+              } finally {
+                panel()?.hidePopup();
+                Services.io.offline = false;
+                Services.io.manageOfflineStatus = manage;
+                KS.geglueckt(key);
+                KS.voll.delete(key);
+                KS.melden(key);
+                if (split.isCollapsed) split.expand();
+              }
+              await bis(() => !zeile(), "Zahl zurück", 3000).catch(() => null);
+              out.danach = { zeile: zeile(), zahl: R(count).height > 0, attr: lh.querySelector(".mc-lh-text").hasAttribute("mc-status") };
+              return out;""".replace("__KEY__", key))
+            name = "Halo Testkonto"
+            v = res.get("verbindung") or {}
+            ok = (res.get("ein") == {"zeile": None, "zahl": True}
+                  and v.get("zeile") == f"No connection to {name}" and v.get("zahl") is False and v.get("knopf")
+                  and (v.get("size") or "").startswith("17.3") and v.get("w") == 18 and same_color(v.get("stroke"), v.get("soll"))
+                  and abs((v.get("hStatus") or 0) - 14) <= 1
+                  and (res.get("pop") or {}).get("line") == f"Cannot connect to {name}." and (res.get("pop") or {}).get("buttons") == ["Try Again", "Account Settings…"]
+                  and res.get("anmeldung") == f"Cannot sign in to {name}"
+                  and res.get("lokal") == {"zeile": None, "zahl": True}
+                  and res.get("voll") == f"{name} is 96% full"
+                  and res.get("offline") == {"zeile": "Offline", "knopf": True}
+                  and res.get("danach") == {"zeile": None, "zahl": True, "attr": False})
+            return ok, f"{res}"
+        check("Mail: Seitenleiste ausgeblendet – Warndreieck im Listenkopf statt der Zahl (Offline, keine Verbindung, Anmeldung, Postfach voll; nur Konten des offenen Ordners), Klick öffnet das Popover", warn_header, results)
+
         def sidebar_fonts():
             # Seitenleisten aus einem Guss (Variante A, Maintainer 16.11.2026): Zeilen 13 px, die gewählte Zeile halbfett (600)
             # in Mail (Ordnerliste), Kalender (Kalenderliste), Aufgaben (Filter) und Adressbuch, die übrigen normal; ein

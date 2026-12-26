@@ -321,39 +321,106 @@ function statusMailVersteckt(w) {
   return pane && pane.classList.contains("collapsed-by-splitter") && !pane.classList.contains("mc-float-pane") ? a3 : null;
 }
 
+// Konten des offenen Ordners (Sammelordner wie All Inboxes: die Konten der Ordner darin)
+function statusKopfKonten(folder) {
+  const keys = new Set();
+  try {
+    if (folder && folder.flags & Ci.nsMsgFolderFlags.Virtual) {
+      const { VirtualFolderHelper } = ChromeUtils.importESModule("resource:///modules/VirtualFolderWrapper.sys.mjs");
+      for (const f of VirtualFolderHelper.wrapVirtualFolder(folder).searchFolders || []) {
+        f?.server?.key && keys.add(f.server.key);
+      }
+    }
+  } catch (e) {
+    log("Statusbaustein: Sammelordner", e);
+  }
+  try {
+    if (!keys.size && folder?.server?.key) {
+      keys.add(folder.server.key);
+    }
+  } catch {} // gewollt: Ordner ohne Konto, dann ohne Dreieck
+  return [...keys];
+}
+
 // Listenkopf (#mcListHeader, Hauptfenster): bei ausgeblendeter Seitenleiste steht der Text statt der Zahl der
-// Mails, gleiche Höhe und Schrift; danach wieder die Zahl. Eigene Zeile neben .mc-lh-count (die schreibt
+// Mails, gleiche Höhe und Schrift; danach wieder die Zahl. Ohne laufenden Vorgang steht dort ein Dauerzustand der
+// Konten des offenen Ordners mit dem Dreieck davor (Offline, keine Verbindung, Anmeldung, Postfach voll; Klick
+// öffnet das Popover der Ordnerliste, kontoWarnOeffnen). Eigene Zeile neben .mc-lh-count (die schreibt
 // updateListHeader weiter), die Zahl ist solange per Attribut ausgeblendet. Rückgabe: Abschalten
 function statusKopf(w, s) {
+  const doc = w.document;
+  const X = "http://www.w3.org/1999/xhtml";
   const zeichnen = a => {
-    const box = w.document.getElementById("mcListHeader")?.querySelector(":scope > .mc-lh-text");
+    const box = doc.getElementById("mcListHeader")?.querySelector(":scope > .mc-lh-text");
     if (!box) {
       return;
     }
-    const zeile = statusMailVersteckt(w) ? statusZeile(a) : "";
+    const a3 = statusMailVersteckt(w);
+    // laufender Vorgang vor Dauerzustand
+    let zeile = a3 ? statusZeile(a) : "";
+    let warn = null;
+    if (a3 && !zeile) {
+      const wahl = kontoKopfWahl(statusKopfKonten(a3.gFolder).map(key => ({ key, zustand: KontoStatus.zustand(key) })));
+      zeile = (wahl && kontoKopfInhalt(wahl.zustand, kontoWarnName(wahl.key))) || "";
+      warn = zeile ? wahl.key : null;
+    }
     let el = box.querySelector(":scope > .mc-lh-status");
     if (!zeile) {
       if (el || box.hasAttribute("mc-status")) {
         el?.remove();
         box.removeAttribute("mc-status");
       }
+      const panel = doc.getElementById("mcWarnPanel");
+      if (panel?.state == "open" && !panel.__mcBtn?.isConnected) {
+        panel.hidePopup();
+      }
       return;
     }
     if (!el) {
-      el = w.document.createElementNS("http://www.w3.org/1999/xhtml", "div");
+      el = doc.createElementNS(X, "div");
       el.className = "mc-lh-status";
+      const text = doc.createElementNS(X, "span");
+      text.className = "mc-lh-status-text";
+      el.append(text);
       box.append(el);
       box.setAttribute("mc-status", "");
     }
-    if (el.textContent != zeile) {
-      el.textContent = zeile;
+    let btn = el.querySelector(":scope > .mc-lh-warn");
+    if (warn && !btn) {
+      btn = doc.createElementNS(X, "button");
+      btn.className = "mc-lh-warn";
+      btn.type = "button";
+      btn.addEventListener("click", () => kontoWarnOeffnen(btn, false));
+      el.prepend(btn);
+    } else if (!warn && btn) {
+      btn.remove();
+      btn = null;
+    }
+    if (btn) {
+      btn.dataset.serverKey = warn;
+      btn.setAttribute("aria-label", zeile);
+    }
+    const text = el.querySelector(":scope > .mc-lh-status-text");
+    if (text.textContent != zeile) {
+      text.textContent = zeile;
       el.title = zeile;
+    }
+    // ein offenes Popover folgt dem Zustand
+    const panel = doc.getElementById("mcWarnPanel");
+    if (panel?.state == "open" && panel.__mcBtn == btn && btn) {
+      kontoWarnFuellen(panel, btn);
+    } else if (panel?.state == "open" && !panel.__mcBtn?.isConnected) {
+      panel.hidePopup();
     }
   };
   const unwatch = s.beobachten(zeichnen);
+  // Dauerzustand geändert (KontoStatus, kontostatus.js): neu zeichnen
+  const unwatchKonto = KontoStatus.beobachten(() => !w.closed && w.setTimeout(() => s.anzeigen(), 0));
   zeichnen(s.anzeige());
   return () => {
     unwatch();
+    unwatchKonto();
+    doc.getElementById("mcWarnPanel")?.remove();
     const box = w.document.getElementById("mcListHeader")?.querySelector(":scope > .mc-lh-text");
     box?.querySelector(":scope > .mc-lh-status")?.remove();
     box?.removeAttribute("mc-status");
@@ -452,9 +519,13 @@ function statusStueck(win, s) {
     }
   });
   mo.observe(pane, { attributes: true, attributeFilter: ["class"] });
+  // anderer Ordner offen: Dauerzustand im Listenkopf gilt für seine Konten
+  const onFolder = () => versteckt && s.anzeigen();
+  win.addEventListener("folderURIChanged", onFolder);
   return () => {
     unwatch();
     mo.disconnect();
+    win.removeEventListener("folderURIChanged", onFolder);
     el.remove();
   };
 }

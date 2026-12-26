@@ -6167,6 +6167,24 @@ menupopup > menuitem:is([type="checkbox"], [type="radio"], [checked="true"], [se
   align-self: center !important;
 }
 
+/* Gleiche Textkante in allen Menüs, 15 px vom Menürand: Windows und Linux
+   rücken in der Menüleiste und in Menüs mit „gutter-popup“ (Ordnerliste)
+   Einträge ohne Häkchen um 24 px + 0,5rem ein, solange nichts angehakt ist
+   („needsgutter“); „Favorite Folder“ und „Work Offline“ standen außer der
+   Reihe. Der Mac hat zusätzlich 1 px Rand um den Inhalt, darum dort 1 px
+   weniger. :where() hält die Gewichtung niedrig, so behalten Auswahllisten
+   auf about:-Seiten, „Konto hinzufügen“ und die Endzeit-Liste ihren Abstand;
+   Menüs von Erweiterungen bleiben unberührt */
+menupopup:where(:not(.webextension-menupopup, .mc-end-list)) > :is(menu, menuitem) {
+  padding-inline-start: 8px !important;
+}
+
+@media not (-moz-platform: macos) {
+  menupopup:where(:not(.webextension-menupopup, .mc-end-list)) > :is(menu, menuitem) {
+    padding-inline-start: 9px !important;
+  }
+}
+
 /* Markierter Eintrag in Akzentfarbe mit weißer Schrift */
 menupopup > :is(menu, menuitem)[_moz-menuactive]:not([disabled]) {
   background-color: var(--mt-accent) !important;

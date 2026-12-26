@@ -190,7 +190,7 @@ test("Statusbaustein: Quelle Mail umhüllt MsgStatusFeedback einmal, leerer Text
     onAddedActivity() {},
   };
   const fb = Object.assign(Object.create(proto), { log: [], _activeProcesses: [], _statusFeedbackProgress: -1, _meteorsSpinning: false });
-  const w = { MsgStatusFeedback: fb };
+  const w = { MsgStatusFeedback: fb, addEventListener() {}, removeEventListener() {} };
   let jetzt = 0;
   const s = statusSteuerung({ jetzt: () => jetzt, spaeter: () => 1, abbrechen() {} });
   const kurz = new Map([["There are no new messages on the server.", "No new messages"]]);
@@ -267,4 +267,55 @@ test("Statusbaustein: scheitert neben einem Import ein einzelner Abruf, endet de
   a = statusAnzeige(x, 3000);
   assert.equal(a.fehler, true);
   assert.equal(statusZeile(a), "Unable to connect");
+});
+
+// kleines Fenster mit Ereignissen (nur was statusAnmelden und statusStueck brauchen)
+function fakeFenster(extra = {}) {
+  const hoerer = new Map();
+  return Object.assign({
+    closed: false,
+    setTimeout: () => 1,
+    clearTimeout() {},
+    document: { getElementById: () => null },
+    addEventListener(typ, fn) { (hoerer.get(typ) || hoerer.set(typ, new Set()).get(typ)).add(fn); },
+    removeEventListener(typ, fn) { hoerer.get(typ)?.delete(fn); },
+    feuern(typ) { for (const fn of [...(hoerer.get(typ) || [])]) fn(); hoerer.delete(typ); },
+  }, extra);
+}
+
+test("Statusbaustein: Fenster zu meldet die Hörer am Kontodienst und an der Steuerung ab, auch mitten im Abruf", () => {
+  const { context } = lade();
+  const [statusAnmelden, statusStueck, KontoStatus, StatusBaustein] =
+    ["statusAnmelden", "statusStueck", "KontoStatus", "StatusBaustein"].map(n => vm.runInContext(n, context));
+  const proto = { showStatusString() {}, _startMeteors() { this._meteorsSpinning = true; }, _stopMeteors() { this._meteorsSpinning = false; }, updateProgress() {}, onAddedActivity() {} };
+  const fb = Object.assign(Object.create(proto), { _activeProcesses: [], _statusFeedbackProgress: -1, _meteorsSpinning: false });
+  const w = fakeFenster({ MsgStatusFeedback: fb });
+  const vorher = KontoStatus.hoerer.size;
+  const s = statusAnmelden(w, () => {});
+  assert.ok(s);
+  fb._startMeteors();
+  assert.ok(KontoStatus.hoerer.size > vorher, "während des Abrufs angemeldet");
+  // Mail-Tab (about:3pane) mit Baustein; zu: kein Hörer mehr an der Steuerung
+  const erzeugt = [];
+  const el = () => { const e = { dataset: {}, style: {}, classList: { contains: () => false }, setAttribute() {}, toggleAttribute() {}, append() {}, remove() {} }; erzeugt.push(e); return e; };
+  const pane = { ...el(), querySelector: () => null };
+  const tab = fakeFenster({ document: { getElementById: id => (id == "folderPane" ? pane : null), createElement: el }, MutationObserver: class { observe() {} disconnect() {} } });
+  statusStueck(tab, s);
+  const stueck = erzeugt.find(e => e.className == "mc-status");
+  assert.equal(stueck.dataset.phase, "laeuft", "der Baustein des Tabs zeichnet mit");
+  fb._stopMeteors();
+  s.melden("import", { start: true, warten: 0 });
+  assert.equal(stueck.dataset.phase, "laeuft");
+  s.melden("import", { stopp: true });
+  tab.feuern("unload");
+  stueck.dataset.phase = "weg";
+  s.melden("import", { start: true, warten: 0 });
+  assert.equal(stueck.dataset.phase, "weg", "nach dem Schließen des Tabs zeichnet die Steuerung ihn nicht mehr");
+  s.melden("import", { stopp: true });
+  fb._startMeteors();
+  // Hauptfenster zu, mitten im Abruf
+  w.closed = true;
+  w.feuern("unload");
+  assert.equal(KontoStatus.hoerer.size, vorher, "kein Hörer mehr am Kontodienst");
+  assert.equal(StatusBaustein.fuer(w), null);
 });

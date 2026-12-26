@@ -304,7 +304,11 @@ function statusQuelleMail(w, s, kurz = statusKurzLaden()) {
     }
   });
   fb.__mcStatus = true;
+  // Fenster zu während eines Abrufs: den Hörer am Dienst abmelden (Restorer laufen beim Schließen nicht)
+  const zu = () => fehlerHoeren(false);
+  w.addEventListener("unload", zu, { once: true });
   return () => {
+    w.removeEventListener("unload", zu);
     fehlerHoeren(false);
     for (const [name, d] of alt) {
       if (d) {
@@ -420,8 +424,11 @@ function statusKopf(w, s) {
   const unwatch = s.beobachten(zeichnen);
   // Dauerzustand geändert (KontoStatus, kontostatus.js): neu zeichnen
   const unwatchKonto = KontoStatus.beobachten(() => !w.closed && w.setTimeout(() => s.anzeigen(), 0));
+  // Fenster zu: beim Dienst abmelden, sonst bliebe das Fenster im Speicher (Restorer laufen beim Schließen nicht)
+  w.addEventListener("unload", unwatchKonto, { once: true });
   zeichnen(s.anzeige());
   return () => {
+    w.removeEventListener("unload", unwatchKonto);
     unwatch();
     unwatchKonto();
     doc.getElementById("mcWarnPanel")?.remove();
@@ -512,6 +519,8 @@ function statusStueck(win, s) {
     }
   };
   const unwatch = s.beobachten(zeichnen);
+  // Mail-Tab zu: Hörer an der Steuerung des Hauptfensters abmelden (Restorer laufen beim Schließen nicht)
+  win.addEventListener("unload", unwatch, { once: true });
   zeichnen(s.anzeige());
   // Seitenleiste ein-, ausgeblendet oder schwebend: Listenkopf im Hauptfenster neu
   let versteckt = pane.classList.contains("collapsed-by-splitter") && !pane.classList.contains("mc-float-pane");
@@ -527,6 +536,7 @@ function statusStueck(win, s) {
   const onFolder = () => versteckt && s.anzeigen();
   win.addEventListener("folderURIChanged", onFolder);
   return () => {
+    win.removeEventListener("unload", unwatch);
     unwatch();
     mo.disconnect();
     win.removeEventListener("folderURIChanged", onFolder);

@@ -30804,7 +30804,21 @@ def run_checks(m, version, profile, results):
           const neu = async () => { const el = d.createXULElement("chat-conversation"); box.appendChild(el);
             const b = await bis(() => el.convBrowser && el.convTop && el, "Unterhaltung", 4000);
             b.convBrowser.loadURI(Services.io.newURI(lang), { triggeringPrincipal: Services.scriptSecurityManager.getSystemPrincipal() });
-            await bis(() => b.convBrowser.contentWindow?.document.body && b.convBrowser.contentDocument.documentElement.scrollHeight > 2000, "langer Inhalt", 6000);
+            try {
+              await bis(() => b.convBrowser.contentWindow?.document.body && b.convBrowser.contentDocument.documentElement.scrollHeight > 2000, "langer Inhalt", 6000);
+            } catch (e) {
+              // Nur Diagnose (Linux rot ohne Ursache): Stand von Browser, Kästen und Tab beim Timeout in den Fehlertext
+              const cb = b.convBrowser, R = x => { const r = x?.getBoundingClientRect(); return r ? [Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)] : null; };
+              const dsp = id => { const x = d.getElementById(id); return x ? [w.getComputedStyle(x).display, x.hidden] : null; };
+              const t = f => { try { return f(); } catch (x) { return "Fehler: " + x.message; } };
+              const diag = { uri: t(() => cb.currentURI?.spec), docShell: t(() => !!cb.docShell), url: t(() => cb.contentDocument?.URL),
+                             ready: t(() => cb.contentDocument?.readyState), sh: t(() => cb.contentDocument?.documentElement?.scrollHeight),
+                             body: t(() => !!cb.contentWindow?.document.body), browser: R(cb), convTop: R(b.convTop), box: R(box),
+                             convDisplay: t(() => w.getComputedStyle(b).display), boxDisplay: dsp("conversationsBox"), tabPanel: dsp("chatTabPanel"),
+                             tab: t(() => tm.currentTabInfo?.mode?.name), geschwister: [...box.children].map(c => c.id || c.localName + (c.hidden ? "(hidden)" : "")) };
+              el.remove();
+              throw new Error(`${e.message} – ${JSON.stringify(diag)}`);
+            }
             await bis(() => b.convBrowser.__mcBrowserEdge, "Schatten angemeldet", 5000);
             return b; };
           const a = await neu(), b = await neu();

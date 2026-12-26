@@ -5790,9 +5790,14 @@ def reading_checks(m, results):
           // nachladendes Bild, längerer Text und schmaleres, dann wieder breiteres Fenster: der gemerkte Überstand zählt
           // nicht doppelt (Höhe aus scrollHeight enthält ihn schon) und bleibt nach dem breiteren Fenster nicht als
           // Leerraum stehen. leer = sichtbare Fläche unter dem untersten Element des Mailtexts, muss bei jedem Schritt so
-          // groß bleiben wie zu Beginn; der Mailtext hat nie etwas zu scrollen
+          // groß bleiben wie zu Beginn; der Mailtext hat nie etwas zu scrollen. Unterstes Element samt Textzeilen: Text, der
+          // aus seinem festen Kasten ragt (Schritt „lang“), ist Inhalt, kein Leerraum – ohne die Zeilen zählte die ganze
+          // Zeilenhöhe unter dem 16-px-Kasten als Leerraum (Linux: leer 296 statt 56 bei passender Karte)
           const td = tw.document;
-          const leer = () => Math.round(tw.innerHeight - Math.max(...[...td.body.querySelectorAll("*")].map(e => e.getBoundingClientRect().bottom)));
+          const zeilenUnten = () => { const r = td.createRange(), gang = td.createTreeWalker(td.body, 4 /* SHOW_TEXT */); let u = -Infinity;
+            for (let n = gang.nextNode(); n; n = gang.nextNode()) { if (!n.data.trim()) continue; r.selectNodeContents(n); for (const q of r.getClientRects()) u = Math.max(u, q.bottom); }
+            return u; };
+          const leer = () => Math.round(tw.innerHeight - Math.max(zeilenUnten(), ...[...td.body.querySelectorAll("*")].map(e => e.getBoundingClientRect().bottom)));
           const ruhe = async () => { await ruhig(300); await stabil(() => `${bu.style.height}|${Math.round(tw.scrollMaxY)}`); };
           const schritt = () => ({ leer: leer(), max: Math.round(tw.scrollMaxY), breite: td.documentElement.clientWidth, h: parseFloat(bu.style.height) });
           out.leer0 = leer();
@@ -5808,8 +5813,13 @@ def reading_checks(m, results):
           lang.textContent = "Langer Text, der je nach Breite anders umbricht. ".repeat(10);
           td.body.append(lang); await ruhe();
           out.lang = schritt();
+          // schmaler um den Spielraum der Mailliste über ihren 300 px plus 120 px: erst die Liste gibt nach, die Mail steht
+          // bis dahin auf ihren 480 px (spaces.css --mt-msg-want); ein fester Abzug von 500 px ließ die Mail im breiten
+          // Fenster unter Linux unverändert (Breite 448 = 480 − 2 × Rand 16 vorher wie nachher)
           const ow = w.outerWidth, oh = w.outerHeight;
-          try { await groesse(ow - 500, oh); await ruhe(); out.schmal = schritt(); }
+          const spiel = Math.max(0, Math.round(a3.document.getElementById("threadPane")?.getBoundingClientRect().width || 0) - 300);
+          out.fenster = { ow, spiel };
+          try { await groesse(ow - spiel - 120, oh); await ruhe(); out.schmal = { ...schritt(), ow: w.outerWidth }; }
           finally { await groesse(ow, oh); await ruhe(); }
           out.breit = schritt();
           a3.threadTree.selectedIndex = -1; await ruhig(300);
@@ -5819,8 +5829,13 @@ def reading_checks(m, results):
         ohne_leerraum = (res.get("leer0") is not None and (res.get("bild") or {}).get("geladen", 0) > 0
                          and all(s.get("max") == 0 and s.get("leer") is not None and abs(s["leer"] - res["leer0"]) <= 1 for s in schritte)
                          and schritte[2].get("breite", 0) < schritte[3].get("breite", 0))
+        # der Schritt „schmal“ darf nicht ins Leere laufen: die Mail ist dort wirklich schmaler als bei „lang“ und bei
+        # „breit“ wieder genau so breit wie vorher (sonst prüft er den Überstand bei anderer Breite gar nicht)
+        lang_b, schmal_b, breit_b = (schritte[k].get("breite") for k in (1, 2, 3))
+        breite_echt = bool(lang_b) and schmal_b is not None and schmal_b < lang_b and breit_b == lang_b
         ok = (res.get("found") and res.get("max") == 0 and res.get("oy") == "hidden" and res.get("scrollY") == 0 and res.get("stabil") is True
-              and nm.get("fit") == "function" and nm["min"] >= nm["vorher"] - 1 and abs(nm["nachher"] - nm["vorher"]) <= 1 and ohne_leerraum)
+              and nm.get("fit") == "function" and nm["min"] >= nm["vorher"] - 1 and abs(nm["nachher"] - nm["vorher"]) <= 1 and ohne_leerraum
+              and breite_echt)
         return ok, f"{res}"
     check("Leseansicht: ragt der Inhalt einer Karte unten über seinen Kasten hinaus, wächst die Karte, der Mailtext hat nichts zu scrollen und die Höhe bleibt stabil (keine zweite Scrollleiste), auch nach nachladendem Bild und breiterem Fenster ohne Leerraum", conversation_card_no_inner_scroll, results)
 

@@ -2311,9 +2311,44 @@ function tagColorRules(tags, esc) {
     `@media (not (forced-colors: active)) and (prefers-color-scheme: dark) {\n${block(true)}\n}\n`;
 }
 
+// Schlagwort-Symbole der Mailliste: Klasse mc-tag-over an jedem Symbol, auf das ein sichtbares Symbol folgt (es wird
+// überlappt und bekommt in tagsymbole.css die Maske mit dem Spalt). Ersetzt :has(+ .tag-icon:not([hidden])): Gecko ab
+// 162 erneuert diesen Selektor im Schattenbaum nicht, wenn Thunderbird nur `hidden` am Nachbarn umschaltet (die drei
+// Symbole stehen fest im Baum, thread-card-tags.mjs blendet sie nur ein und aus); mit ESR griff er
+function tagGapMarks(root) {
+  for (const img of root.querySelectorAll("img.tag-icon")) {
+    const next = img.nextElementSibling;
+    img.classList.toggle("mc-tag-over", !!next && next.classList.contains("tag-icon") && !next.hidden);
+  }
+}
+
 const TagColors = {
   // Form der Symbole in der Mailliste (Schattenbaum von thread-card-tags)
   sheet: () => `resource://mailcards/tagsymbole.css?v=${extensionVersion}`,
+  // Überlappte Symbole markieren und bei jedem Ein- und Ausblenden neu (MutationObserver läuft vor dem Zeichnen)
+  watchGaps(el) {
+    const root = el.shadowRoot;
+    if (!root || el.__mcTagGaps) {
+      return;
+    }
+    tagGapMarks(root);
+    const observer = new el.ownerDocument.defaultView.MutationObserver(() => {
+      try {
+        tagGapMarks(root);
+      } catch (e) {
+        log("tag gaps", e);
+      }
+    });
+    observer.observe(root, { attributes: true, attributeFilter: ["hidden"], childList: true, subtree: true });
+    el.__mcTagGaps = observer;
+  },
+  unwatchGaps(el) {
+    el.__mcTagGaps?.disconnect();
+    delete el.__mcTagGaps;
+    for (const img of el.shadowRoot?.querySelectorAll("img.mc-tag-over") || []) {
+      img.classList.remove("mc-tag-over");
+    }
+  },
   apply(doc) {
     let style = doc.getElementById("mc-tag-colors");
     if (!style) {
@@ -2332,6 +2367,7 @@ const TagColors = {
       link.href = this.sheet();
       root.append(link);
     }
+    this.watchGaps(el);
   },
   // about:message: das Schild der Schlagwörter im Mailkopf (tagShieldApply) nach jedem buildTags von Thunderbird
   attachHeader(win, push) {
@@ -2426,6 +2462,7 @@ const TagColors = {
         delete win.__mcTagObserver;
         for (const el of doc.querySelectorAll("thread-card-tags")) {
           el.shadowRoot?.querySelector("link.mc-tag-sheet")?.remove();
+          this.unwatchGaps(el);
         }
       });
     }

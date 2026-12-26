@@ -685,7 +685,7 @@ class EnhancerMailliste {
           if (colors.has(key)) {
             item.toggleAttribute("checked", keys.includes(key));
             if (item.classList.contains("mc-tag-item")) {
-              item.setAttribute("image", TagMenus.icon(colors.get(key), keys.includes(key), popup.ownerGlobal));
+              item.setAttribute("image", TagMenus.icon(colors.get(key), keys.includes(key), popup.ownerDocument.defaultView));
             }
           }
         }

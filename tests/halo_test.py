@@ -29460,7 +29460,7 @@ def run_checks(m, version, profile, results):
                      h: Math.round(r.height), cx: Math.round(r.left + r.width / 2), top: Math.round(r.top) }; };
           // Mailtext in Pixeln des Hauptfensters
           const textLage = () => { const r = mp().getBoundingClientRect(); let x = r.left + r.width / 2, y = r.top;
-            for (let v = mp().ownerGlobal; v && v != w && v.frameElement; v = v.parent) { const f = v.frameElement.getBoundingClientRect(); x += f.left; y += f.top; }
+            for (let v = mp().ownerDocument.defaultView; v && v != w && v.frameElement; v = v.parent) { const f = v.frameElement.getBoundingClientRect(); x += f.left; y += f.top; }
             return { cx: Math.round(x), top: Math.round(y) }; };
           // Thunderbird (auch ESR 153) zoomt den Mailtext #messagepane selbst (visibleMessagePaneBrowser), nicht den
           // Browser mit about:message: die Stufe dort lesen

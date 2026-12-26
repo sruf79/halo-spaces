@@ -3192,14 +3192,14 @@ function zoomPercentText(z, locale) {
 // Vorleseprogramme bekommen nur den Endwert (unsichtbare Statuszeile, erst beim Ausblenden gefüllt)
 function showMailZoom(area, z) {
   try {
-    const top = area?.ownerGlobal?.top;
+    const top = area?.ownerDocument?.defaultView?.top;
     const d = top?.document;
     if (!d?.documentElement || !area.isConnected) {
       return;
     }
     const r = area.getBoundingClientRect();
     let x = r.left + r.width / 2, y = r.top;
-    for (let v = area.ownerGlobal; v && v != top && v.frameElement; v = v.parent) {
+    for (let v = area.ownerDocument.defaultView; v && v != top && v.frameElement; v = v.parent) {
       const f = v.frameElement.getBoundingClientRect();
       x += f.left;
       y += f.top;
@@ -3306,7 +3306,7 @@ function zoomTargets(browser) {
   if (!mp) {
     return { mp: null, conv: null };
   }
-  const outer = mp.ownerGlobal?.frameElement;
+  const outer = mp.ownerDocument.defaultView?.frameElement;
   return { mp, conv: outer?.parentNode?.__mcConversation || null };
 }
 
@@ -3658,7 +3658,7 @@ function hookBrowserScrollEdge(pane, box, restorers, { resize = false } = {}) {
   pane.addEventListener("scroll", mark, { capture: true, passive: true });
   pane.addEventListener("DOMContentLoaded", mark, true);
   pane.addEventListener("load", mark, true);
-  const ro = resize && pane.ownerGlobal?.ResizeObserver ? new pane.ownerGlobal.ResizeObserver(mark) : null;
+  const ro = resize && pane.ownerDocument.defaultView?.ResizeObserver ? new pane.ownerDocument.defaultView.ResizeObserver(mark) : null;
   ro?.observe(pane);
   restorers?.push(() => {
     pane.removeEventListener("scroll", mark, { capture: true });
@@ -10554,7 +10554,7 @@ function hookTouchMenu(el, restorers) {
     return;
   }
   el.__mcTouchMenu = true;
-  const win = el.ownerGlobal;
+  const win = el.ownerDocument.defaultView;
   const onMenu = event => {
     if (event.button == 2 || (event.inputSource ?? event.mozInputSource) != TOUCH_SOURCE) {
       return;

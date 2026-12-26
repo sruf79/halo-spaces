@@ -11266,11 +11266,16 @@ function hookTouchMailDrag(a3, restorers) {
               return;
             }
             log("touch drop fertig", hdrs.length, `Fehler 0x${(status >>> 0).toString(16)}`);
+            // (vom Nutzer selbst abgebrochen: keine Meldung)
+            if (status == Cr.NS_BINDING_ABORTED) {
+              return;
+            }
             try {
               // (asyncAlert: hält nichts an, die Meldung erscheint am Hauptfenster)
               const win = a3.browsingContext?.topChromeWindow || a3;
               Services.prompt.asyncAlert(win.browsingContext, Services.prompt.MODAL_TYPE_WINDOW, tr("Moving failed"),
-                tr("The messages could not be moved to “{folder}”.", { folder: target.prettyName || target.name }))
+                trn("The message could not be moved to “{folder}”.", "The messages could not be moved to “{folder}”.", hdrs.length,
+                  { folder: target.prettyName || target.name }))
                 .catch(e => log("touch drop alert error", String(e).slice(0, 160)));
             } catch (e) {
               log("touch drop alert error", String(e).slice(0, 160));

@@ -1715,7 +1715,7 @@ const ArchiveAccount = {
         }
         if (ended && Date.now() - Math.max(ended, changed) >= 3000) {
           loaded();
-        } else if (Date.now() - changed >= 60000) {
+        } else if (Date.now() - changed >= 60000 || this.running?.stop) {
           done(false);
         } else {
           t = setTimeout(tick, 250);
@@ -2151,16 +2151,82 @@ const ArchiveAccount = {
       }
     }
   },
-  copy(src, hdrs, dest, win) {
+  // Frist ohne Fortschritt beim Kopieren: so lange darf nach der letzten Meldung (Start, Fortschritt, neue Mail im
+  // Ziel) nichts kommen, dann gilt der Server als ausgefallen. Gemessen am Fortschritt, nicht an der Gesamtdauer
+  // (5 Minuten: eine große Mail über eine langsame Leitung meldet zwischendurch nichts; „Anhalten“ wirkt sofort)
+  COPY_IDLE_MS: 300000,
+  // Kopiervorgänge, deren Ende noch aussteht, auch aufgegebene (Stopp, Frist): { dest (URI), keys }. Thunderbird kopiert sie
+  // womöglich später doch noch; ein neuer Lauf kopiert diese Mails nicht ein zweites Mal (inFlightKeys)
+  inFlight: new Set(),
+  // Schlüssel der Mails, die gerade noch unterwegs in den Archivordner dest sind
+  inFlightKeys(dest) {
+    const out = new Set();
+    for (const f of this.inFlight) {
+      if (f.dest == dest?.URI) {
+        f.keys.forEach(k => out.add(k));
+      }
+    }
+    return out;
+  },
+  // Mails kopieren (nie verschieben: am Server wird nichts gelöscht). Ergebnis true/false nach Thunderbirds Ende des
+  // Kopierens; null, wenn das Warten aufgegeben wurde: stop() wahr oder idleMs lang kein Fortschritt (Server ausgefallen).
+  // Ein später doch noch gemeldetes Ende ändert dann nichts mehr am Ergebnis; was ankommt, liegt im Archiv und wird beim
+  // nächsten Lauf als vorhanden erkannt
+  copy(src, hdrs, dest, win, { stop = () => false, idleMs = this.COPY_IDLE_MS } = {}) {
+    const { setTimeout, clearTimeout } = this.timers();
     return new Promise(resolve => {
-      MailServices.copy.copyMessages(src, hdrs, dest, false, {
-        QueryInterface: ChromeUtils.generateQI(["nsIMsgCopyServiceListener"]),
-        onStartCopy() {}, onProgress() {}, setMessageKey() {}, getMessageId() {},
-        onStopCopy: status => resolve(Components.isSuccessCode(status)),
-        // ältere Schreibweise
-        OnStartCopy() {}, OnProgress() {}, SetMessageKey() {}, GetMessageId() {},
-        OnStopCopy: status => resolve(Components.isSuccessCode(status)),
-      }, null, false);
+      const flight = { dest: dest?.URI, keys: hdrs.map(h => this.msgKey(h)) };
+      this.inFlight.add(flight);
+      let settled = false, t = null, last = Date.now();
+      const settle = v => {
+        if (!settled) {
+          settled = true;
+          clearTimeout(t);
+          resolve(v);
+        }
+      };
+      const end = status => {
+        this.inFlight.delete(flight);
+        settle(Components.isSuccessCode(status));
+      };
+      const alive = () => {
+        last = Date.now();
+      };
+      const count = () => {
+        try {
+          return dest.getTotalMessages(false);
+        } catch {
+          return -1;
+        }
+      };
+      let seen = count();
+      const tick = () => {
+        const n = count();
+        if (n != seen) {
+          seen = n;
+          alive();
+        }
+        if (stop() || Date.now() - last >= idleMs) {
+          settle(null);
+        } else {
+          t = setTimeout(tick, 500);
+        }
+      };
+      t = setTimeout(tick, 500);
+      try {
+        MailServices.copy.copyMessages(src, hdrs, dest, false, {
+          QueryInterface: ChromeUtils.generateQI(["nsIMsgCopyServiceListener"]),
+          onStartCopy: alive, onProgress: alive, setMessageKey: alive, getMessageId() {},
+          onStopCopy: end,
+          // ältere Schreibweise
+          OnStartCopy: alive, OnProgress: alive, SetMessageKey: alive, GetMessageId() {},
+          OnStopCopy: end,
+        }, null, false);
+      } catch (e) {
+        log("archive copy", e);
+        this.inFlight.delete(flight);
+        settle(false);
+      }
     });
   },
   // Mails in Päckchen kopieren; scheitert ein Päckchen, jede seiner noch fehlenden Mails einzeln versuchen, die nicht
@@ -2171,19 +2237,37 @@ const ArchiveAccount = {
   // Abbruch des Ordners (aborted, Rest nicht versucht und nicht als nicht kopierbar gezählt): nach maxFails gescheiterten
   // Einzelversuchen in Folge, wenn offline() wahr ist, wenn pending null liefert, oder mit probe schon nach dem ersten
   // gescheiterten Päckchen (nach einem abgebrochenen Ordner beginnen die folgenden nur mit einem Päckchen).
-  // Ergebnis: { copied, failed: [nicht kopierbare Mails], aborted }
+  // Liefert copy null (Warten aufgegeben: Stopp oder Frist ohne Fortschritt), endet der Ordner sofort ohne Einzelversuche;
+  // als kopiert zählt nur, was pending zufolge schon im Ziel liegt; hung (und aborted): aufgegeben ohne Stopp (Server
+  // ausgefallen).
+  // Ergebnis: { copied, failed: [nicht kopierbare Mails], aborted, hung }
   async copyBatched(items, copy, { size = 100, stop = () => false, done = () => {}, pending = null,
     offline = () => false, maxFails = 10, probe = false } = {}) {
-    let copied = 0, streak = 0, aborted = false;
+    let copied = 0, streak = 0, aborted = false, hung = false;
     const failed = [];
+    // Warten aufgegeben: nur Bestätigtes zählen, keine Einzelversuche
+    const giveUp = async part => {
+      const left = pending ? await pending(part) : part;
+      if (left) {
+        copied += part.length - left.length;
+      }
+      // (bei Stopp kein Abbruch wegen Fehler: der Ordner heißt „angehalten“, nicht „Kopieren gescheitert“)
+      hung = aborted = !stop();
+      done(copied);
+    };
     for (let i = 0; i < items.length && !stop() && !aborted; i += size) {
       const part = items.slice(i, i + size);
-      if (await copy(part)) {
+      const ok = await copy(part);
+      if (ok) {
         copied += part.length;
         streak = 0;
         probe = false;
         done(copied);
         continue;
+      }
+      if (ok == null) {
+        await giveUp(part);
+        break;
       }
       // vor den Einzelversuchen nachsehen, was vom Päckchen schon im Ziel liegt
       const left = pending ? await pending(part) : part;
@@ -2202,7 +2286,12 @@ const ArchiveAccount = {
           if (stop()) {
             break;
           }
-          if (await copy([one])) {
+          const einzeln = await copy([one]);
+          if (einzeln == null) {
+            await giveUp([one]);
+            break;
+          }
+          if (einzeln) {
             copied++;
             streak = 0;
           } else {
@@ -2216,7 +2305,7 @@ const ArchiveAccount = {
       }
       done(copied);
     }
-    return { copied, failed, aborted };
+    return { copied, failed, aborted, hung };
   },
   // alle zu archivierenden Unterordner unter folder (ohne Papierkorb, Spam …), z. B. eines Ordners, dessen
   // Zielordner sich nicht anlegen ließ: jeder wird als „nicht kopiert“ gemeldet statt still ausgelassen
@@ -2324,7 +2413,7 @@ const ArchiveAccount = {
     if (this.running) {
       return null;
     }
-    const job = { stop: false, folders: 0, copied: 0, skipped: 0, uncopyable: 0, contacts: 0, events: 0, failed: [], done: [], results: [] };
+    const job = { stop: false, hung: false, folders: 0, copied: 0, skipped: 0, uncopyable: 0, contacts: 0, events: 0, failed: [], done: [], results: [] };
     this.running = job;
     try {
       job.name = this.targetName(server);
@@ -2349,7 +2438,8 @@ const ArchiveAccount = {
       const key = h => this.msgKey(h);
       const walk = async (src, destParent) => {
         for (const sub of src.subFolders) {
-          if (job.stop) {
+          // (Server ausgefallen: die übrigen Ordner nicht mehr versuchen, der Abschluss nennt sie „nicht kopiert“)
+          if (job.stop || job.hung) {
             return;
           }
           if (sub.getFlag(this.SKIP) || sub.flags & this.SKIP) {
@@ -2386,8 +2476,12 @@ const ArchiveAccount = {
             if (!round) {
               job.skipped += skipped = known;
             }
+            // Mails, die ein aufgegebener Kopiervorgang (früherer Lauf, Server ausgefallen) noch bringen kann, nicht ein
+            // zweites Mal kopieren: sie fehlen im Archiv, der Ordner bekommt kein „✓“, ein späterer Lauf holt sie nach
+            const busy = this.inFlightKeys(dest);
+            const todo = busy.size ? fresh.filter(h => !busy.has(key(h))) : fresh;
             const base = mine;
-            const r = await this.copyBatched(fresh, part => this.copy(sub, part, dest, win), {
+            const r = await this.copyBatched(todo, part => this.copy(sub, part, dest, win, { stop: () => job.stop }), {
               stop: () => job.stop,
               // nach einem gescheiterten Päckchen: Ziel neu lesen, nur das noch Fehlende einzeln versuchen
               pending: part => {
@@ -2417,6 +2511,7 @@ const ArchiveAccount = {
             // nur mit einem Päckchen; klappt eines wieder, wird normal weiterkopiert
             if (r.aborted) {
               copyFailed = job.copyBroken = true;
+              job.hung ||= r.hung;
             } else if (r.copied) {
               job.copyBroken = false;
             }
@@ -2443,7 +2538,7 @@ const ArchiveAccount = {
         }
       };
       await walk(server.rootFolder, target);
-      if (!job.stop) {
+      if (!job.stop && !job.hung) {
         await this.runExtras(server, job, progress);
       }
       job.target = target;

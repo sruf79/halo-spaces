@@ -44863,51 +44863,74 @@ Neu
           sidebar_roehre_lauf_webseite, results)
 
     def sidebar_roehre_haarlinie():
-        # Haarlinie der Glasröhre (Board …UV9Yc, designer 24.12.2026): auf Bildschirmen mit einfacher Auflösung (unter 1,5
-        # Bildpunkte je Pixel) mit halber Deckung (hell 0,18 statt 0,34, dunkel #111112 mit halber Deckung), auf Retina wie
-        # gezeichnet. Die Auflösung wird über layout.css.devPixelsPerPx gestellt
+        # Kante der Glasröhre: hell T7.2 (26.12.2026, ersetzt T6 und die halbe Deckung bei einfacher Auflösung vom 24.12.):
+        # 1 px innen am Rand, rgba(142,142,147,.28), bei einfacher und doppelter Auflösung gleich (kein eigener Wert mehr);
+        # dunkel unverändert 0,5 px außen #111112, bei einfacher Auflösung mit halber Deckung (Gecko zeichnet 0,5 px dort als
+        # einen Bildpunkt, also 1 px). Die Auflösung wird über layout.css.devPixelsPerPx gestellt
         res = m.js(roehre_ein_js + r"""
           const P = "layout.css.devPixelsPerPx", alt = Services.prefs.prefHasUserValue(P) ? Services.prefs.getStringPref(P) : null, o = {};
-          const lies = () => { const box = d.querySelector("#spacesToolbar > .mc-roehre"); return { dpr: w.devicePixelRatio, rand: getComputedStyle(box, "::after").borderTopColor,
-            dark: w.matchMedia("(prefers-color-scheme: dark)").matches }; };
+          const lies = () => { const box = d.querySelector("#spacesToolbar > .mc-roehre"), h = getComputedStyle(box, "::after");
+            return { dpr: w.devicePixelRatio, rand: h.borderTopColor, breite: h.borderTopWidth, lage: h.top,
+              dark: w.matchMedia("(prefers-color-scheme: dark)").matches }; };
           try {
             for (const f of ["1.0", "2.0"]) { Services.prefs.setStringPref(P, f); await bis(() => w.devicePixelRatio == +f, "Auflösung " + f, 5000); await ruhig(500); o[f] = lies(); }
           } finally { if (alt == null) Services.prefs.clearUserPref(P); else Services.prefs.setStringPref(P, alt); await ruhig(800); }
           return o;""")
         dark = (res.get("1.0") or {}).get("dark")
-        soll = {"1.0": "rgba(17, 17, 18, 0.5)" if dark else "rgba(52, 56, 70, 0.08)", "2.0": "rgb(17, 17, 18)" if dark else "rgba(52, 56, 70, 0.15)"}
-        ok = all((res.get(k) or {}).get("rand") == v for k, v in soll.items())
+        if dark:
+            soll = {"1.0": ("rgba(17, 17, 18, 0.5)", "1px", "-0.5px"), "2.0": ("rgb(17, 17, 18)", "0.5px", "-0.5px")}
+        else:
+            soll = {"1.0": ("rgba(142, 142, 147, 0.28)", "1px", "0px"), "2.0": ("rgba(142, 142, 147, 0.28)", "1px", "0px")}
+        ok = all(tuple((res.get(k) or {}).get(x) for x in ("rand", "breite", "lage")) == v for k, v in soll.items())
         return ok, f"soll {soll}, ist {res}"
-    check("Seitenleiste: Haarlinie der Glasröhre auf Bildschirmen mit einfacher Auflösung mit halber Deckung, auf Retina wie gezeichnet",
+    check("Seitenleiste: Kante der Glasröhre hell 1 px innen rgba(142,142,147,.28) bei einfacher und doppelter Auflösung, dunkel unverändert 0,5 px außen (einfache Auflösung halbe Deckung)",
           sidebar_roehre_haarlinie, results)
 
-    def sidebar_roehre_hell_t6():
-        # Helle Glasröhre T6 (Board …U9lHY, designer 25.12.2026): hell gewölbtes Glas im Verlauf (Rand #C6C8CF, Mitte #EEEFF2), Haarlinie
-        # rgba(52,56,70,.15) an den Enden oben 80 % / unten 90 % und nach 40 px voll, leiser Schatten außen, Lichteinfall 70 % / 24 %,
-        # KEINE Lichtkante innen (sonst Doppellinie mit der Haarlinie); dunkel unverändert: Glas #272729 bis #303032, Lichtkante innen
-        # 0,75 px Weiß 46 % / 30 %, Haarlinie 40 % an den Enden nach 54 px, kein Schatten. Eingeblendet und schwebend gleich.
-        res = m.js(roehre_ein_js + r"""
-          const lies = () => { const box = d.querySelector("#spacesToolbar > .mc-roehre"), cs = getComputedStyle(box);
-            const kante = getComputedStyle(box, "::before").boxShadow, haar = getComputedStyle(box, "::after");
-            const alphas = [...kante.matchAll(/rgba?\(([^)]*)\)/g)].map(x => { const v = x[1].split(",").map(Number); return v.length > 3 ? v[3] : 1; });
-            return { dark: w.matchMedia("(prefers-color-scheme: dark)").matches, float: d.getElementById("spacesToolbar").hasAttribute("mc-float"),
-              glas: cs.backgroundImage, schatten: cs.boxShadow, kante, kanteSichtbar: alphas.some(a => a > 0), maske: haar.maskImage || haar.webkitMaskImage,
-              oben: cs.getPropertyValue("--mt-r-oben").trim(), unten: cs.getPropertyValue("--mt-r-unten").trim() }; };
-          const o = { ein: lies() };
-          return o;""")
-        r = res.get("ein") or {}
-        if r.get("dark"):
-            ok = (r.get("kanteSichtbar") and "rgba(255, 255, 255, 0.46)" in r.get("kante", "") and r.get("schatten") == "none"
-                  and "rgb(39, 39, 41)" in r.get("glas", "") and "rgb(48, 48, 50)" in r.get("glas", "")
-                  and "54px" in r.get("maske", "") and r.get("oben") == "0.105")
-        else:
-            ok = (not r.get("kanteSichtbar") and "rgb(198, 200, 207)" in r.get("glas", "") and "rgb(238, 239, 242)" in r.get("glas", "")
-                  and "rgba(30, 34, 48, 0.07) 0px 1px 1.5px 0px" in r.get("schatten", "") and "rgba(30, 34, 48, 0.07) 0px 5px 12px 0px" in r.get("schatten", "")
-                  and "0.8" in r.get("maske", "") and "0.9" in r.get("maske", "") and "40px" in r.get("maske", "")
-                  and r.get("oben") == "0.7" and r.get("unten") == "0.24")
+    def sidebar_roehre_hell_t72():
+        # Helle Glasröhre T7.2 (designer 26.12.2026, ersetzt T6): Glas waagrecht #DCDCDE am Rand bis #F3F3F4 in der Mitte, Kante
+        # 1 px innen rgba(142,142,147,.28) rundum gleich stark (alle vier Seiten, kein Auslaufen an den Enden), Schatten
+        # 0 1px 0 und 0 7px 3px -5px Schwarz 10 %, Lichteinfall 70 % / 24 % und keine Lichtkante innen (sonst Doppellinie);
+        # dunkel unverändert: Glas #272729 bis #303032, Lichtkante innen 0,75 px Weiß 46 %, Haarlinie 40 % an den Enden nach
+        # 54 px, kein Schatten. Eingeblendet und schwebend gleich
+        lies = r"""
+          const box = d.querySelector("#spacesToolbar > .mc-roehre"), cs = getComputedStyle(box);
+          const kante = getComputedStyle(box, "::before").boxShadow, haar = getComputedStyle(box, "::after");
+          const alpha = s => [...s.matchAll(/rgba?\(([^)]*)\)/g)].map(x => { const v = x[1].split(",").map(Number); return v.length > 3 ? v[3] : 1; });
+          const maske = haar.maskImage || haar.webkitMaskImage;
+          return { dark: w.matchMedia("(prefers-color-scheme: dark)").matches, float: d.getElementById("spacesToolbar").hasAttribute("mc-float"),
+            glas: cs.backgroundImage, schatten: cs.boxShadow, kante, kanteSichtbar: alpha(kante).some(a => a > 0), maske, maskeVoll: alpha(maske).every(a => a == 1),
+            raender: ["Top", "Right", "Bottom", "Left"].map(s => [haar["border" + s + "Width"], haar["border" + s + "Color"]]),
+            lage: [haar.top, haar.left, haar.right, haar.bottom], breite: box.getBoundingClientRect().width,
+            oben: cs.getPropertyValue("--mt-r-oben").trim(), unten: cs.getPropertyValue("--mt-r-unten").trim() };"""
+        res = {}
+        try:
+            res["ein"] = m.js(roehre_ein_js + lies)
+            m.js("""await toMail(); d.getElementById("spacesPinnedButton").click();
+              await bis(() => w.gSpacesToolbar.isHidden && !w.__mcSpacesAnimating && !tm.currentAbout3Pane.__mcAnimating, "Seitenleiste aus", 3000);
+              await ruhig(600); return 1;""")
+            roehre_maus(400); roehre_maus(1)
+            res["schwebend"] = m.js("""try { await bis(() => w.__mcSideFloatState?.() == "on", "schwebt", 2500); } catch {} await ruhig(300);""" + lies)
+            roehre_maus(700)
+            m.js('try { await bis(() => w.__mcSideFloatState?.() == "off", "weg", 2500); } catch {} return 1;')
+        finally:
+            m.js(roehre_ein_js + "return 1;")
+        def gut(r):
+            if r.get("dark"):
+                return bool(r.get("kanteSichtbar") and "rgba(255, 255, 255, 0.46)" in r.get("kante", "") and r.get("schatten") == "none"
+                            and "rgb(39, 39, 41)" in r.get("glas", "") and "rgb(48, 48, 50)" in r.get("glas", "")
+                            and "54px" in r.get("maske", "") and r.get("oben") == "0.105")
+            glas = r.get("glas", "")
+            return bool(not r.get("kanteSichtbar") and "rgb(220, 220, 222)" in glas and "rgb(243, 243, 244)" in glas and "rgb(226, 226, 228)" in glas
+                        and "rgb(198, 200, 207)" not in glas
+                        and r.get("schatten") == "rgba(0, 0, 0, 0.1) 0px 1px 0px 0px, rgba(0, 0, 0, 0.1) 0px 7px 3px -5px"
+                        and r.get("raender") == [["1px", "rgba(142, 142, 147, 0.28)"]] * 4 and r.get("lage") == ["0px"] * 4
+                        and r.get("maskeVoll") and abs((r.get("breite") or 0) - 48) <= 0.5
+                        and r.get("oben") == "0.7" and r.get("unten") == "0.24")
+        e, s = res.get("ein") or {}, res.get("schwebend") or {}
+        ok = gut(e) and gut(s) and s.get("float") and not e.get("float")
         return ok, f"{res}"
-    check("Seitenleiste: helle Glasröhre mit gewölbtem Glas (Verlauf), leisem Schatten, Haarlinie an den Enden schwächer und ohne Lichtkante innen, dunkel unverändert mit Lichtkante",
-          sidebar_roehre_hell_t6, results)
+    check("Seitenleiste: helle Glasröhre T7.2 (leiseres Glas, Kante 1 px innen rundum gleich, Schatten T7.2, ohne Lichtkante innen) eingeblendet und schwebend, dunkel unverändert mit Lichtkante",
+          sidebar_roehre_hell_t72, results)
 
     def sidebar_drag_button():
         # Seitenleiste durch Ziehen der Trennlinie nach links eingeklappt: der Seitenleisten-Knopf steht wie nach dem

@@ -294,25 +294,28 @@ h2 {
   margin: -24px 0 0 -144px;
   border-radius: 24px;
   overflow: hidden;
-  /* hell T6 (25.12.2026): dieselben Töne quer zur Röhre (oben und unten dunkler, Mitte am hellsten), kein Licht darüber */
-  background: linear-gradient(to bottom, #C6C8CF 0%, #D1D3D9 5%, #DBDDE2 12%, #E4E6EA 23%, #EBECF0 36%, #EEEFF2 50%, #EBECF0 64%, #E4E6EA 77%, #DBDDE2 88%, #D1D3D9 95%, #C6C8CF 100%);
-  box-shadow: 0 1px 1.5px rgba(30, 34, 48, 0.07), 0 5px 12px rgba(30, 34, 48, 0.07);
+  /* hell T7.2 (26.12.2026, ersetzt T6): dieselben Töne quer zur Röhre (oben und unten dunkler, Mitte am hellsten), kein Licht darüber */
+  background: linear-gradient(to bottom, #DCDCDE 0%, #E2E2E4 5%, #E8E8EA 12%, #EDEDEF 23%, #F1F1F2 36%, #F3F3F4 50%, #F1F1F2 64%, #EDEDEF 77%, #E8E8EA 88%, #E2E2E4 95%, #DCDCDE 100%);
+  box-shadow: 0 1px 0 rgba(0, 0, 0, 0.1), 0 7px 3px -5px rgba(0, 0, 0, 0.1);
 }
 
 .rq-rand,
 .rs4 {
   position: absolute;
   pointer-events: none;
-  border: 0.5px solid rgba(52, 56, 70, 0.15);
+  box-sizing: border-box;
+  /* hell T7.2: Kante 1 px innen am Rand (Außenmaß bleibt 48 px), rundum gleich, bei jeder Auflösung; dunkel unten
+     0,5 px außen wie bisher */
+  border: 1px solid rgba(142, 142, 147, 0.28);
 }
 
 .rq-rand {
   left: 50%;
   top: 50%;
-  width: 289px;
-  height: 49px;
-  margin: -24.5px 0 0 -144.5px;
-  border-radius: 24.5px;
+  width: 288px;
+  height: 48px;
+  margin: -24px 0 0 -144px;
+  border-radius: 24px;
 }
 
 /* Lichtkante unter dem Schein (nur dunkel; hell entfällt, sie wäre neben der Außenlinie eine Doppellinie) */
@@ -439,9 +442,9 @@ h2 {
 
 .rt {
   overflow: hidden;
-  /* hell T6 (25.12.2026) */
-  background: linear-gradient(to bottom, rgba(255, 255, 255, 0.7) 0px, rgba(255, 255, 255, 0.595) 8px, rgba(255, 255, 255, 0.399) 18px, rgba(255, 255, 255, 0.189) 30px, rgba(255, 255, 255, 0.063) 42px, rgba(255, 255, 255, 0) 54px), linear-gradient(to right, #C6C8CF 0%, #D1D3D9 5%, #DBDDE2 12%, #E4E6EA 23%, #EBECF0 36%, #EEEFF2 50%, #EBECF0 64%, #E4E6EA 77%, #DBDDE2 88%, #D1D3D9 95%, #C6C8CF 100%);
-  box-shadow: 0 1px 1.5px rgba(30, 34, 48, 0.07), 0 5px 12px rgba(30, 34, 48, 0.07);
+  /* hell T7.2 (26.12.2026, ersetzt T6) */
+  background: linear-gradient(to bottom, rgba(255, 255, 255, 0.7) 0px, rgba(255, 255, 255, 0.595) 8px, rgba(255, 255, 255, 0.399) 18px, rgba(255, 255, 255, 0.189) 30px, rgba(255, 255, 255, 0.063) 42px, rgba(255, 255, 255, 0) 54px), linear-gradient(to right, #DCDCDE 0%, #E2E2E4 5%, #E8E8EA 12%, #EDEDEF 23%, #F1F1F2 36%, #F3F3F4 50%, #F1F1F2 64%, #EDEDEF 77%, #E8E8EA 88%, #E2E2E4 95%, #DCDCDE 100%);
+  box-shadow: 0 1px 0 rgba(0, 0, 0, 0.1), 0 7px 3px -5px rgba(0, 0, 0, 0.1);
 }
 
 /* Lichtkante innen: hell entfällt (T6), nur dunkel */
@@ -450,20 +453,11 @@ h2 {
 }
 
 .rs4 {
-  left: 19.5px;
-  top: 11.5px;
-  width: 49px;
-  height: 301px;
-  border-radius: 24.5px;
-  mask-image: linear-gradient(to bottom, rgba(0, 0, 0, 0.8), #000 40px);
-}
-
-/* einfache Auflösung: halbe Deckung der Haarlinie (dunkel setzt unten seine Farbe darüber) */
-@media (max-resolution: 1.49dppx) {
-  .rq-rand,
-  .rs4 {
-    border-color: rgba(52, 56, 70, 0.08);
-  }
+  left: 20px;
+  top: 12px;
+  width: 48px;
+  height: 300px;
+  border-radius: 24px;
 }
 
 .k4 .ls {
@@ -527,10 +521,22 @@ h2 {
 
   .rq-rand,
   .rs4 {
-    border-color: #0c0c0d;
+    border: 0.5px solid #0c0c0d;
+  }
+
+  .rq-rand {
+    width: 289px;
+    height: 49px;
+    margin: -24.5px 0 0 -144.5px;
+    border-radius: 24.5px;
   }
 
   .rs4 {
+    left: 19.5px;
+    top: 11.5px;
+    width: 49px;
+    height: 301px;
+    border-radius: 24.5px;
     mask-image: linear-gradient(to bottom, rgba(0, 0, 0, 0.4), #000 54px);
   }
 

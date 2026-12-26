@@ -5025,18 +5025,21 @@ findbar .findbar-closebutton[data-mc-label] > .toolbarbutton-icon {
 /* Röhre (Kind der Bereiche-Leiste, von implementation.js angelegt, unter den Knöpfen über dem Grund). Glas waagrecht im
    Verlauf, Lichteinfall oben und unten (Weiß, 54 px weich auf null), kein Schatten; Lichtrichtung wie bei den Kapseln */
 #spacesToolbar > .mc-roehre {
-  /* hell T6 (25.12.2026): gewölbtes Glas mit Verlauf, Haarlinie ohne helle Kante daneben, leiser Schatten */
-  --mt-r-glas: linear-gradient(to right, #C6C8CF 0%, #D1D3D9 5%, #DBDDE2 12%, #E4E6EA 23%, #EBECF0 36%, #EEEFF2 50%, #EBECF0 64%, #E4E6EA 77%, #DBDDE2 88%, #D1D3D9 95%, #C6C8CF 100%);
+  /* hell T7.2 (26.12.2026, ersetzt T6): leiseres Glas, Kante 1 px innen am Rand (Außenmaß bleibt 48 px) so dick wie bei
+     den Knöpfen, rundum gleich stark und bei jeder Auflösung, keine helle Kante daneben, leiser Schatten */
+  --mt-r-glas: linear-gradient(to right, #DCDCDE 0%, #E2E2E4 5%, #E8E8EA 12%, #EDEDEF 23%, #F1F1F2 36%, #F3F3F4 50%, #F1F1F2 64%, #EDEDEF 77%, #E8E8EA 88%, #E2E2E4 95%, #DCDCDE 100%);
   --mt-r-oben: 0.7;
   --mt-r-unten: 0.24;
   --mt-r-kante: 0px;
   --mt-r-kante-oben: transparent;
   --mt-r-kante-unten: transparent;
-  --mt-r-rand: rgba(52, 56, 70, 0.15);
-  --mt-r-rand-oben: 0.8;
-  --mt-r-rand-unten: 0.9;
+  --mt-r-rand: rgba(142, 142, 147, 0.28);
+  --mt-r-rand-w: 1px;
+  --mt-r-rand-aus: 0px;
+  --mt-r-rand-oben: 1;
+  --mt-r-rand-unten: 1;
   --mt-r-rand-ende: 40px;
-  --mt-r-schatten: 0 1px 1.5px rgba(30, 34, 48, 0.07), 0 5px 12px rgba(30, 34, 48, 0.07);
+  --mt-r-schatten: 0 1px 0 rgba(0, 0, 0, 0.1), 0 7px 3px -5px rgba(0, 0, 0, 0.1);
   position: absolute;
   z-index: -1;
   left: 20px;
@@ -5072,6 +5075,8 @@ findbar .findbar-closebutton[data-mc-label] > .toolbarbutton-icon {
     --mt-r-kante-oben: rgba(255, 255, 255, 0.46);
     --mt-r-kante-unten: rgba(255, 255, 255, 0.3);
     --mt-r-rand: #111112;
+    --mt-r-rand-w: 0.5px;
+    --mt-r-rand-aus: 0.5px;
     --mt-r-rand-oben: 0.4;
     --mt-r-rand-unten: 0.4;
     --mt-r-rand-ende: 54px;
@@ -5079,14 +5084,9 @@ findbar .findbar-closebutton[data-mc-label] > .toolbarbutton-icon {
   }
 }
 
-/* Bildschirme mit einfacher Auflösung (unter 1,5 Bildpunkte je Pixel): die halbe Haarlinie wird auf einen ganzen Pixel
-   gerundet und wirkt doppelt so stark, dort mit halber Deckung (designer 24.12.2026, Board …UV9Yc); Retina bleibt */
-@media (max-resolution: 1.49dppx) {
-  #spacesToolbar > .mc-roehre {
-    --mt-r-rand: rgba(52, 56, 70, 0.08);
-  }
-}
-
+/* Bildschirme mit einfacher Auflösung (unter 1,5 Bildpunkte je Pixel), nur dunkel: die halbe Haarlinie wird auf einen
+   ganzen Pixel gerundet und wirkt doppelt so stark, dort mit halber Deckung (designer 24.12.2026, Board …UV9Yc); Retina
+   bleibt. Hell hat seit T7.2 keinen eigenen Wert mehr (1 px und .28 bei jeder Auflösung, Festlegung des designers) */
 @media (max-resolution: 1.49dppx) and (prefers-color-scheme: dark) {
   #spacesToolbar > .mc-roehre {
     --mt-r-rand: rgba(17, 17, 18, 0.5);
@@ -5103,13 +5103,14 @@ findbar .findbar-closebutton[data-mc-label] > .toolbarbutton-icon {
   mask-image: linear-gradient(to bottom, black 0, transparent 26px, transparent calc(100% - 26px), black 100%);
 }
 
-/* Haarlinie außen 0,5 px, an den Enden schwächer (hell oben 80 %, unten 90 %, nach 40 px voll; dunkel 40 %, nach 54 px) (über dem Licht: nichts tritt aus der Röhre) */
+/* Haarlinie: hell 1 px innen am Rand, rundum gleich (T7.2); dunkel 0,5 px außen, an den Enden schwächer (40 %, nach
+   54 px voll) (über dem Licht: nichts tritt aus der Röhre) */
 #spacesToolbar > .mc-roehre::after {
   content: "";
   position: absolute;
-  inset: -0.5px;
-  border: 0.5px solid var(--mt-r-rand);
-  border-radius: 24.5px;
+  inset: calc(0px - var(--mt-r-rand-aus));
+  border: var(--mt-r-rand-w) solid var(--mt-r-rand);
+  border-radius: calc(24px + var(--mt-r-rand-aus));
   mask-image: linear-gradient(to bottom, rgba(0, 0, 0, var(--mt-r-rand-oben)) 0, black var(--mt-r-rand-ende), black calc(100% - var(--mt-r-rand-ende)), rgba(0, 0, 0, var(--mt-r-rand-unten)) 100%);
 }
 

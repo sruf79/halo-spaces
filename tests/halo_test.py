@@ -9053,9 +9053,14 @@ def compose_checks(m, results):
               // ist dort mehr Platz, und nichts musste weichen; Lauf 51997776497)
               if (erste) { const alt = erste.getAttribute("style"), tcs = cw.getComputedStyle(tb);
                 const platz = Math.ceil(tb.getBoundingClientRect().width - parseFloat(tcs.paddingLeft) - parseFloat(tcs.paddingRight));
-                tb.removeAttribute("mc-icons-only"); erste.style.minWidth = `${platz + 20}px`;
+                // (Breite über „width“: spaces.css gibt den Kapseln „min-width: 63px !important“, das Stilblatt lädt als
+                // USER_SHEET und schlägt so jede Angabe am Element, auch mit !important; das frühere style.minWidth blieb
+                // wirkungslos, die Kapsel blieb 63 px breit und nichts musste weichen, Linux-Lauf 52002593532. Erst das
+                // Attribut entfernen und abwarten, dann verbreitern: das Entfernen löst selbst eine Neuverteilung aus)
+                tb.removeAttribute("mc-icons-only"); await ruhig(500);
+                erste.style.width = erste.style.minWidth = `${platz + 20}px`;
                 await ruhig(500); out.symbolVor = erste.hasAttribute("mc-squeezed");
-                out.symbolProbe = { erste: erste.id, platz, tbW: r1(tb.getBoundingClientRect().width) };
+                out.symbolProbe = { erste: erste.id, platz, tbW: r1(tb.getBoundingClientRect().width), breite: r1(erste.getBoundingClientRect().width) };
                 tb.setAttribute("mc-icons-only", "true"); out.symbole = !!await till(() => erste.hasAttribute("mc-squeezed"), 3000);
                 out.symbolProbe.weg = [...tb.querySelectorAll(":scope > [mc-squeezed]")].map(b => b.id);
                 if (alt == null) erste.removeAttribute("style"); else erste.setAttribute("style", alt); tb.removeAttribute("mc-icons-only"); await ruhig(500); }

@@ -3837,14 +3837,34 @@ function composeOverflow(win, tb) {
     }
     if (pureMenu) {
       const sub = doc.createXULElement("menupopup");
+      // Häkchen, Sperren und Sichtbarkeit der Verschlüsselung setzt Thunderbird erst beim Öffnen seines Menüs
+      // (onpopupshowing); das Original öffnet hier nie, also vorher selbst – sonst schaltet ein Klick unbemerkt aus
+      if (el.id == "button-encryption-options") {
+        try {
+          win.setSecuritySettings?.("_Toolbar");
+        } catch (e) {
+          log("Verfassen »: setSecuritySettings", e);
+        }
+      }
       for (const child of popup.children) {
         if (child.localName == "menuseparator" && !child.hidden) {
           sub.append(doc.createXULElement("menuseparator"));
         } else if (child.localName == "menuitem" && !child.hidden) {
           const copy = doc.createXULElement("menuitem");
           copy.setAttribute("label", child.getAttribute("label"));
-          if (child.getAttribute("disabled") == "true") {
+          if (child.id) {
+            copy.setAttribute("mc-item", child.id);
+          }
+          // (Thunderbird setzt „disabled“ und „checked“ teils ohne Wert, toggleAttribute)
+          if (child.disabled || child.hasAttribute("disabled")) {
             copy.setAttribute("disabled", "true");
+          }
+          const type = list ? "radio" : child.getAttribute("type");
+          if (type == "radio" || type == "checkbox") {
+            copy.setAttribute("type", type);
+            if (list ? list.selectedItem == child : child.hasAttribute("checked") && child.getAttribute("checked") != "false") {
+              copy.setAttribute("checked", "true");
+            }
           }
           copy.addEventListener("command", () => {
             if (list) {

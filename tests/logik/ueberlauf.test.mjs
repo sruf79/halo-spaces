@@ -158,3 +158,14 @@ test("Customize Toolbar: Häkchen „Show Today Pane button“ macht Save, Resto
   assert.deepEqual({ ...customizeButtons({ ...ruhig, unsaved: true, isDefault: false, otherUnsaved: true }) },
     { saveDisabled: false, resetDisabled: false, hintHidden: false });
 });
+
+test("Überlauf Verfassen: „Encrypt“ mit „checked“ ohne Wert zeigt im Menü » ein Häkchen, „false“ und fehlend nicht, „Aa“ nie", () => {
+  const { composeEntryChecked } = lade();
+  const knopf = (id, attrs) => ({ id, hasAttribute: n => n in attrs, getAttribute: n => (n in attrs ? attrs[n] : null) });
+  // Thunderbird schaltet „Encrypt“ mit toggleAttribute: Attribut ohne Wert
+  assert.equal(composeEntryChecked(knopf("button-encryption", { checked: "" })), true);
+  assert.equal(composeEntryChecked(knopf("button-encryption", { checked: "true" })), true);
+  assert.equal(composeEntryChecked(knopf("button-encryption", { checked: "false" })), false);
+  assert.equal(composeEntryChecked(knopf("button-encryption", {})), false);
+  assert.equal(composeEntryChecked(knopf("mcFormatToggle", { checked: "true" })), false);
+});

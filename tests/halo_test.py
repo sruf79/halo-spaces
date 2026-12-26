@@ -8502,6 +8502,10 @@ def compose_checks(m, results):
               // Probe einblenden (vor dem Einfügen der Probe, deren Einfügen die Leiste neu verteilt)
               const encOpt = cd.getElementById("button-encryption-options"), encHidden = encOpt?.hidden;
               if (encOpt) encOpt.hidden = false;
+              // „Encrypt“ (eigener Knopf): Thunderbird setzt „checked“ ohne Wert (toggleAttribute); der Eintrag im Menü braucht
+              // trotzdem das Häkchen, sonst schaltet ein Klick unbemerkt aus (Gegenlesen 26.12.2026)
+              const encBtn = cd.getElementById("button-encryption"), encBtnHidden = encBtn?.hidden, encBtnChecked = encBtn?.getAttribute("checked");
+              if (encBtn) { encBtn.hidden = false; encBtn.setAttribute("checked", ""); }
               pl.append(pp); probe.append(pl); tb.insertBefore(probe, more()); pl.selectedIndex = 0; await ruhig(500);
               // Verschlüsselung an, aber das Original-Menü nie geöffnet (Häkchen alt): das Untermenü muss den Zustand zeigen,
               // sonst schaltet „Encrypt“ unbemerkt aus (Gegenlesen 26.12.2026: Häkchen und Sperren fehlten)
@@ -8524,6 +8528,9 @@ def compose_checks(m, results):
               cw.onEncryptionChoice = v => gewaehlt.push(v);
               try { ei("menu_securityEncrypt_Toolbar")?.doCommand(); } finally { cw.onEncryptionChoice = encWahl; }
               if (out.enc) out.enc.wahl = gewaehlt.join(",");
+              // (bei Mindestbreite stehen schon Knöpfe vor „Encrypt“ im Menü, also auch er, sofern die Leiste ihn hat)
+              out.encDa = !!encBtn && tb.contains(encBtn);
+              out.encKnopf = menu?.querySelector(':scope > [mc-item="button-encryption"]')?.getAttribute("checked") ?? null;
               out.menue = menu ? [...menu.children].map(i => i.getAttribute("mc-item")).filter(Boolean) : [];
               // kein leerer Eintrag (Thunderbirds Platzhalter der Formatleiste), jeder Eintrag mit Text
               out.leer = menu ? [...menu.children].filter(i => i.localName != "menuseparator" && !i.getAttribute("label")).length : -1;
@@ -8541,7 +8548,9 @@ def compose_checks(m, results):
                 if (!b || !i) continue;
                 b.doCommand = () => hits.push(id); try { i.doCommand(); } finally { delete b.doCommand; } }
               out.hits = hits;
-              menu?.hidePopup(); if (encOpt) encOpt.hidden = encHidden; await ruhig(300);
+              menu?.hidePopup(); if (encOpt) encOpt.hidden = encHidden;
+              if (encBtn) { encBtn.hidden = encBtnHidden; if (encBtnChecked == null) encBtn.removeAttribute("checked"); else encBtn.setAttribute("checked", encBtnChecked); }
+              await ruhig(300);
               // echter Befehl als Stichprobe: „Contacts“ (Adressbuch) öffnet das Kontakte-Fenster
               menu = await menue(); const k = menu?.querySelector(':scope > [mc-item="button-contacts"]'), feld = cd.getElementById("mcContactPicker");
               if (k) { k.doCommand(); menu.hidePopup(); await till(() => feld?.state == "open", 3000); out.kontakte = feld?.state == "open"; feld?.hidePopup(); await ruhig(300); }
@@ -8556,6 +8565,7 @@ def compose_checks(m, results):
               and res.get("leer") == 0 and res.get("probe") == 2 and res.get("probeWahl") == "b" and res.get("symbole") is True
               and res.get("symbolVor") is False and res.get("probeHaken") == [True, False]
               and res.get("enc") == {"an": "true", "typ": "checkbox", "tech": "true", "sig": "true", "sub": "true", "wahl": "enc"}
+              and (res.get("encKnopf") == "true" or res.get("encDa") is False)
               and res.get("kontakte") is True and all(n > 3 or (n == -1 and res.get("os") == "WINNT") for n in res.get("unter", [0])))
         return ok, f"{res}"
     check("Verfassen schmal: Mindestbreite wie das Vorbild, bei ihr, 300, 450 und 600 keine Kapsel halb oder unter Ampel bzw. Fensterknöpfen, Formatleiste einzeilig, » löst die ausgeblendeten Funktionen aus", compose_narrow, results)

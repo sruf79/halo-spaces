@@ -3751,6 +3751,12 @@ function hookComposeTitlebar(win, cleanups) {
   });
 }
 
+// Häkchen eines ausgeblendeten Knopfs für seinen Eintrag im Menü »: Thunderbird setzt „checked“ teils ohne Wert
+// (toggleAttribute, z. B. „Encrypt“), also zählt das Attribut selbst, nur „false“ nicht; „Aa“ zeigt keins
+function composeEntryChecked(el) {
+  return el.id != "mcFormatToggle" && el.hasAttribute("checked") && el.getAttribute("checked") != "false";
+}
+
 // Schmales Verfassen-Fenster: Wie in den Symbolleisten der Spaces (G10) wird nichts abgeschnitten oder umbrochen.
 // Kapseln werden von hinten ganz ausgeblendet, ebenso die Elemente der Formatleiste (sie bleibt einzeilig); » zeigt die
 // ausgeblendeten Funktionen als Menü. Passt keine Kapsel mehr, rücken Senden und » direkt neben die Ampel (bzw. ≡),
@@ -3831,7 +3837,7 @@ function composeOverflow(win, tb) {
     if (el.disabled || el.hasAttribute("disabled")) {
       item.setAttribute("disabled", "true");
     }
-    if (el.getAttribute("checked") == "true" && el.id != "mcFormatToggle") {
+    if (composeEntryChecked(el)) {
       item.setAttribute("type", "checkbox");
       item.setAttribute("checked", "true");
     }

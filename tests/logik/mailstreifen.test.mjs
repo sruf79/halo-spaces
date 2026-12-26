@@ -62,18 +62,57 @@ test("Mailstreifen: bei Zoom gilt die Breite bei 100 % ohne Streifen, das Polste
   assert.equal(r.need, 708);
 });
 
-test("Mailstreifen: ragt der Inhalt über die Seite, wird die Wurzel breiter und das Polster liegt dahinter", () => {
+test("Mailstreifen: ragt der Inhalt über die Seite, steht die Marke an seiner rechten Kante und das Polster liegt dahinter", () => {
   const { mailStripReach } = lade();
   // passt: rechte Kante 576 vor dem Polster (Kasten 600, Polster 16) – nichts ändern
-  assert.equal(mailStripReach({ right: 576, boxRight: 600, width: 600, pad: 16 }), null);
-  assert.equal(mailStripReach({ right: 584, boxRight: 600, width: 600, pad: 16 }), null);
-  // Mail mehr als doppelt so breit (bei 50 % rechte Kante 900): Wurzel (border-box) 916, letzte 16 px erreichbar
-  assert.equal(mailStripReach({ right: 900, boxRight: 600, width: 600, pad: 16 }), 916);
-  // nur unter dem Streifen (rechte Kante 590, im Kasten): ebenfalls breiter, sonst ohne Scrollen verdeckt
-  assert.equal(mailStripReach({ right: 590, boxRight: 600, width: 600, pad: 16 }), 606);
-  // Zoom 150 % (content-box, Breite 584, Polster 16 / 1,5): Inhaltsbreite = rechte Kante
+  assert.equal(mailStripReach({ right: 576, boxRight: 600, pad: 16 }), null);
+  assert.equal(mailStripReach({ right: 584, boxRight: 600, pad: 16 }), null);
+  // Mail mehr als doppelt so breit (bei 50 % rechte Kante 900): Marke ab 900, Scrollbereich bis 916, letzte 16 px erreichbar
+  assert.equal(mailStripReach({ right: 900, boxRight: 600, pad: 16 }), 900);
+  // nur unter dem Streifen (rechte Kante 590, im Kasten): ebenfalls, sonst ohne Scrollen verdeckt
+  assert.equal(mailStripReach({ right: 590, boxRight: 600, pad: 16 }), 590);
+  // Zoom 150 % (content-box, Breite 584, Polster 16 / 1,5)
   const pad = 16 / 1.5;
-  assert.ok(Math.abs(mailStripReach({ right: 700, boxRight: 584 + pad, width: 584, pad }) - 700) < 1e-9);
+  assert.equal(mailStripReach({ right: 700, boxRight: 584 + pad, pad }), 700);
+});
+
+// Attrappe der Mail: Wurzel 600 px (border-box, Polster 16), Body ab 8 px; style wie CSSStyleDeclaration
+function mailDoc({ bodyScrollWidth = 568, rootScrollWidth = 600 } = {}) {
+  const props = new Map();
+  const style = {
+    setProperty: (k, v) => props.set(k, v), removeProperty: k => props.delete(k), getPropertyValue: k => props.get(k) ?? "",
+  };
+  const root = { style, hasAttribute: n => n == "data-mc-strip", getBoundingClientRect: () => ({ left: 0, right: 600 }), scrollWidth: rootScrollWidth, clientWidth: 600 };
+  const body = { getBoundingClientRect: () => ({ left: 8, right: 576 }), scrollWidth: bodyScrollWidth };
+  const defaultView = { scrollX: 0, getComputedStyle: () => ({ width: "600px", paddingRight: "16px" }) };
+  return { mdoc: { documentElement: root, body, defaultView }, props };
+}
+
+test("Mailstreifen: eine überlange Zeile verlängert nur den Scrollbereich, die Seite wird nicht breiter (Textmails laufen nicht über das Fenster)", () => {
+  const { stripReach, stripReachReset } = lade();
+  // Textmail mit einer Zeile von 1200 px: Marke an ihrer rechten Kante, keine Mindestbreite der Wurzel
+  const { mdoc, props } = mailDoc({ bodyScrollWidth: 1200 });
+  stripReach(mdoc);
+  assert.equal(props.get("--mc-strip-reach"), "1208px");
+  assert.ok(!props.has("min-width"), `Mindestbreite ${props.get("min-width")} verbreitert alle Absätze`);
+  // vor dem nächsten Messen zurückgenommen
+  stripReachReset(mdoc);
+  assert.equal(props.size, 0);
+  // passt die Mail, bleibt alles unberührt
+  const passt = mailDoc();
+  stripReach(passt.mdoc);
+  assert.equal(passt.props.size, 0);
+});
+
+test("Mailstreifen: die Marke ist unsichtbar, 1 px hoch, streifenbreit und liegt absolut an der rechten Kante des Inhalts", () => {
+  const i = noscroll.indexOf(':root[data-mc-strip][style*="--mc-strip-reach"]::before {');
+  assert.ok(i >= 0, "Regel der Marke fehlt");
+  const r = noscroll.slice(i, noscroll.indexOf("}", i));
+  assert.match(r, /position:\s*absolute\s*!important/);
+  assert.match(r, /left:\s*var\(--mc-strip-reach\)\s*!important/);
+  assert.match(r, /width:\s*var\(--mc-strip-w\)\s*!important/);
+  assert.match(r, /height:\s*1px\s*!important/);
+  assert.match(r, /visibility:\s*hidden\s*!important/);
 });
 
 test("Mailstreifen: ohne Zoom border-box (Vorlagen mit html { width: 100% } bleiben so breit wie die Ansicht), mit Zoom content-box", () => {

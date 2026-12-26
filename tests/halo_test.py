@@ -4639,14 +4639,16 @@ def reading_checks(m, results):
           breit.style.cssText = `width: ${root.clientWidth * 3}px; height: 20px; background: rgb(0, 128, 0);`;
           cd.body.append(breit); await nachmessen();
           cw.scrollTo(1e6, cw.scrollY); await ruhig(100);
-          out.breit = { rechts: r1(breit.getBoundingClientRect().right), clientW: root.clientWidth, scrollX: cw.scrollX };
+          // (rootW: die Seite selbst bleibt so breit wie die Ansicht, nur der Scrollbereich reicht weiter; sonst liefen in
+          // Textmails alle Absätze so breit wie die längste Zeile, Gegenlesen 26.12.2026)
+          out.breit = { rechts: r1(breit.getBoundingClientRect().right), clientW: root.clientWidth, scrollX: cw.scrollX, rootW: r1(root.getBoundingClientRect().width) };
           cw.scrollTo(0, cw.scrollY); breit.remove(); await nachmessen();
           out.danach = { scrollW: root.scrollWidth, clientW: root.clientWidth };
           return out;""")
         v, b, d = res["voll"], res["breit"], res["danach"]
         ok = (res["strip"]
               and v["scrollW"] <= v["clientW"] and v["bodyRechts"] <= v["clientW"] - 16 + 0.5
-              and b["scrollX"] > 0 and b["rechts"] <= b["clientW"] - 16 + 1
+              and b["scrollX"] > 0 and b["rechts"] <= b["clientW"] - 16 + 1 and b["rootW"] <= b["clientW"] + 0.5
               and d["scrollW"] <= d["clientW"])
         return ok, f"{res}"
     check("Mail: Streifen rechts bei Newslettern mit voller Breite und bei Überbreite (Seite nicht breiter als die Ansicht, letzte Pixel nicht unter dem Streifen)", mail_streifen_breite, results,

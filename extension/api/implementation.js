@@ -3100,26 +3100,22 @@ function mailFitWidths({ clientWidth, rootScrollWidth = 0, bodyLeft = 0, bodyScr
   };
 }
 
-// Mindestbreite der Wurzel, damit ihr Polster (pad, der Streifen) hinter dem Inhalt liegt: ragt der Inhalt (rechte
-// Kante right in der Seite) über die Inhaltsfläche der Wurzel (Kasten bis boxRight abzüglich pad), wird die Wurzel um
-// den Überstand breiter (width: ihre berechnete Breite, je nach box-sizing); null, wenn alles davor liegt. Das Polster
-// verlängert den Scrollbereich sonst nicht, die letzten Pixel blieben unter dem festen Streifen
-function mailStripReach({ right, boxRight, width, pad }) {
-  return right > boxRight - pad + 0.5 ? width + right + pad - boxRight : null;
+// Marke hinter dem Inhalt, damit der Scrollbereich um den Streifen (pad) weiterreicht: ragt der Inhalt (rechte Kante
+// right in der Seite) über die Inhaltsfläche der Wurzel (Kasten bis boxRight abzüglich pad), steht die Marke an seiner
+// rechten Kante (Wert: ihre linke Kante); null, wenn alles davor liegt. Das Polster verlängert den Scrollbereich sonst
+// nicht, die letzten Pixel blieben unter dem festen Streifen. Die Seite selbst wird nicht breiter (eine Mindestbreite
+// der Wurzel ließe in Textmails jeden Absatz so breit laufen wie die längste Zeile)
+function mailStripReach({ right, boxRight, pad }) {
+  return right > boxRight - pad + 0.5 ? right : null;
 }
 
-// Mindestbreite aus mailStripReach zurücknehmen (vor jedem Messen): bei Zoom die feste Breite der Seite (applyMailZoom)
+// Marke aus mailStripReach zurücknehmen (vor jedem Messen; noscroll.css, --mc-strip-reach)
 function stripReachReset(mdoc) {
   if (!mdoc?.__mcStripMin) {
     return;
   }
   delete mdoc.__mcStripMin;
-  const root = mdoc.documentElement;
-  if (mdoc.__mcZoomBase) {
-    root.style.setProperty("min-width", `${mdoc.__mcZoomBase}px`, "important");
-  } else {
-    root.style.removeProperty("min-width");
-  }
+  mdoc.documentElement.style.removeProperty("--mc-strip-reach");
 }
 
 // Überbreite neben dem Streifen (nach stripReachReset und dem Anpassen): rechte Kante des Inhalts right in Pixeln der
@@ -3138,9 +3134,9 @@ function stripReach(mdoc, right) {
     }
     const r = root.getBoundingClientRect();
     const cs = win.getComputedStyle(root);
-    const min = mailStripReach({ right, boxRight: r.right + sx, width: parseFloat(cs.width) || 0, pad: parseFloat(cs.paddingRight) || 0 });
-    if (min != null) {
-      root.style.setProperty("min-width", `${Math.ceil(min)}px`, "important");
+    const mark = mailStripReach({ right, boxRight: r.right + sx, pad: parseFloat(cs.paddingRight) || 0 });
+    if (mark != null) {
+      root.style.setProperty("--mc-strip-reach", `${Math.ceil(mark)}px`);
       mdoc.__mcStripMin = true;
     }
   } catch {} // gewollt: Mail schon entladen

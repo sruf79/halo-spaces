@@ -4598,8 +4598,12 @@ def reading_checks(m, results):
           const mass = () => {
             const b = box.getBoundingClientRect(), p = mp.getBoundingClientRect();
             const rg = cd.createRange(); rg.selectNodeContents(body); const t = rg.getBoundingClientRect();
+            const st = cd.defaultView.getComputedStyle(cd.documentElement, "::after");
             return { boxW: r1(b.width), links: r1(p.left - b.left), rechts: r1(b.right - p.right),
-                     textLinks: r1(p.left + t.left - b.left), textRechts: r1(b.right - (p.left + Math.min(t.right, cd.documentElement.clientWidth))) };
+                     textLinks: r1(p.left + t.left - b.left), textRechts: r1(b.right - (p.left + Math.min(t.right, cd.documentElement.clientWidth))),
+                     // Streifen rechts in der Mail (applyMailStrip, noscroll.css): Polster der Seite und feste Fläche darüber
+                     polster: parseFloat(cd.defaultView.getComputedStyle(cd.documentElement).paddingRight), streifenPos: st.position, streifenW: parseFloat(st.width),
+                     streifenRechts: st.right, streifenBg: st.backgroundColor };
           };
           const out = { rand: parseFloat(cs(box).getPropertyValue("--mt-mail-rand")), schatten: parseFloat(cs(box).getPropertyValue("--mt-area-shadow-w")) };
           out.breit = mass();
@@ -4611,20 +4615,76 @@ def reading_checks(m, results):
           out.fenster = cs(tmp).backgroundColor; tmp.remove();
           out.anhangLinie = cs(doc.getElementById("attachmentView")).backgroundPosition;
           body.style.margin = alt.m; body.style.background = alt.bg;
+          out.mcStrip = mp.hasAttribute("mc-strip");
+          // helle Mail im dunklen Fenster (hookDarkSwitch setzt data-mc-light): der Streifen ist die weiße Kante rechts,
+          // links bleibt die weiße Kante am Browser (nur dunkel)
+          out.dunkel = doc.defaultView.matchMedia("(prefers-color-scheme: dark)").matches;
+          const hatteHell = box.hasAttribute("data-mc-light");
+          box.setAttribute("data-mc-light", ""); await ruhig(200);
+          out.hell = { ...mass(), kanteL: parseFloat(cs(mp).borderLeftWidth), kanteR: parseFloat(cs(mp).borderRightWidth) };
+          if (!hatteHell) box.removeAttribute("data-mc-light");
+          await ruhig(200); out.zurueck = mass().streifenBg;
           await narrow(); await ruhig(300); out.schmal = mass();
           await restore();
           doc.documentElement.setAttribute("mc-conv-card", ""); await ruhig(200); out.karte = mass();
           doc.documentElement.removeAttribute("mc-conv-card");
           return out;""")
         rand = res["rand"]
-        ok = (rand == 16 and res["schatten"] < rand
-              and all(res[k]["links"] == rand and res[k]["rechts"] == rand and res[k]["textLinks"] >= rand and res[k]["textRechts"] >= rand
-                      for k in ("breit", "schmal", "karte", "ohneRand"))
+        # Vorschau: links der Rand am Browser, rechts reicht der Browser bis an den Rand und der Rand liegt als fester
+        # Streifen in Fensterfarbe in der Mail (die Scrollleiste liegt darin, nicht über dem Text); auch neben einer
+        # Mail mit eigenem Hintergrund (rot) in Fensterfarbe. Karte der Unterhaltung: Rand beidseitig am Browser
+        streifen = lambda r, farbe: (r["polster"] == rand and r["streifenPos"] == "fixed" and r["streifenW"] == rand
+                                     and r["streifenRechts"] == "0px" and r["streifenBg"] == farbe)
+        h = res["hell"]
+        ok = (rand == 16 and res["schatten"] < rand and res["mcStrip"]
+              and all(res[k]["links"] == rand and res[k]["rechts"] == 0 and res[k]["textLinks"] >= rand and res[k]["textRechts"] >= rand
+                      and streifen(res[k], res["fenster"])
+                      for k in ("breit", "schmal", "ohneRand"))
+              and res["karte"]["links"] == rand and res["karte"]["rechts"] == rand and res["karte"]["textLinks"] >= rand
+              and res["karte"]["textRechts"] >= rand
               and res["ohneRand"]["textLinks"] == rand
               and res["streifen"] == res["fenster"] and res["mailBg"] == "rgb(255, 0, 0)"
+              and streifen(h, "rgb(255, 255, 255)") and h["rechts"] == 0 and h["textRechts"] >= rand
+              and (not res["dunkel"] or (h["kanteL"] == rand and h["kanteR"] == 0 and h["links"] == 0))
+              and res["zurueck"] == res["fenster"]
               and res["anhangLinie"].startswith("16px"))
         return ok, f"{res}"
-    check("Mail: 16 px Rand links und rechts um den Mailtext (breit, schmal, Unterhaltung, ohne eigenen Rand, farbiger Hintergrund)", mail_rand, results)
+    check("Mail: 16 px Rand links und fester Streifen rechts in Fensterfarbe, kein Mailtext unter der Scrollleiste (breit, schmal, Unterhaltung, ohne eigenen Rand, farbiger Hintergrund, helle Mail im dunklen Fenster)", mail_rand, results)
+
+    def mail_streifen_breite():
+        # Streifen rechts bei Vorlagen mit „html, body { width: 100% !important }“ (verbreitete Newsletter): die Seite
+        # bleibt so breit wie die Ansicht, kein waagrechtes Scrollen, der Body endet vor dem Streifen. Mail viel breiter
+        # als die Ansicht: ganz nach rechts gescrollt endet ihr Inhalt vor dem Streifen, die letzten Pixel liegen nicht
+        # darunter (nur im Testprofil nachgestellt; „load“ löst das Nachmessen aus wie ein nachgeladenes Bild)
+        res = m.js(READING_JS + r"""
+          const doc = await showMail("Halo Jetzt");
+          const mp = doc.getElementById("messagepane"), cd = mp.contentDocument, cw = cd.defaultView, root = cd.documentElement;
+          const r1 = n => Math.round(n * 10) / 10;
+          const nachmessen = async () => { cd.dispatchEvent(new cw.Event("load")); await ruhig(300); };
+          const out = { strip: root.hasAttribute("data-mc-strip") };
+          const st = cd.createElement("style");
+          st.textContent = "html, body { width: 100% !important; margin: 0 !important; }";
+          cd.head.append(st); await nachmessen();
+          out.voll = { scrollW: root.scrollWidth, clientW: root.clientWidth, bodyRechts: r1(cd.body.getBoundingClientRect().right) };
+          st.remove(); await nachmessen();
+          const breit = cd.createElement("div");
+          breit.style.cssText = `width: ${root.clientWidth * 3}px; height: 20px; background: rgb(0, 128, 0);`;
+          cd.body.append(breit); await nachmessen();
+          cw.scrollTo(1e6, cw.scrollY); await ruhig(100);
+          // (rootW: die Seite selbst bleibt so breit wie die Ansicht, nur der Scrollbereich reicht weiter; sonst liefen in
+          // Textmails alle Absätze so breit wie die längste Zeile, Gegenlesen 26.12.2026)
+          out.breit = { rechts: r1(breit.getBoundingClientRect().right), clientW: root.clientWidth, scrollX: cw.scrollX, rootW: r1(root.getBoundingClientRect().width) };
+          cw.scrollTo(0, cw.scrollY); breit.remove(); await nachmessen();
+          out.danach = { scrollW: root.scrollWidth, clientW: root.clientWidth };
+          return out;""")
+        v, b, d = res["voll"], res["breit"], res["danach"]
+        ok = (res["strip"]
+              and v["scrollW"] <= v["clientW"] and v["bodyRechts"] <= v["clientW"] - 16 + 0.5
+              and b["scrollX"] > 0 and b["rechts"] <= b["clientW"] - 16 + 1 and b["rootW"] <= b["clientW"] + 0.5
+              and d["scrollW"] <= d["clientW"])
+        return ok, f"{res}"
+    check("Mail: Streifen rechts bei Newslettern mit voller Breite und bei Überbreite (Seite nicht breiter als die Ansicht, letzte Pixel nicht unter dem Streifen)", mail_streifen_breite, results,
+          nach="Mail: 16 px Rand links und fester Streifen rechts in Fensterfarbe, kein Mailtext unter der Scrollleiste (breit, schmal, Unterhaltung, ohne eigenen Rand, farbiger Hintergrund, helle Mail im dunklen Fenster)")
 
     def addon_buttons():
         # Knopf einer anderen Erweiterung (messageDisplayAction, hier nachgestellt): Zeile bleibt mit

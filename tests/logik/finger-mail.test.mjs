@@ -37,10 +37,16 @@ function aufbau({ mails = ["a", "b", "c", "d"], gewaehlt = [], ziele = ["Archiv"
   const { hookTouchMailDrag, context } = lade();
   const quelle = { URI: "mailbox://q/Inbox", canDeleteMessages: true, flags: 0, canFileMessages: true };
   const ansicht = { hdrs: mails.map(m => ({ folder: quelle, messageKey: m })), sel: [...gewaehlt], waehlen: [] };
+  // (nachgeholte Kontextmenüs, die an einer Zeile ankommen)
+  const menues = [];
   const zeilen = mails.map((_, i) => ({
     index: i, isConnected: true, classList: klassen(),
     closest(sel) {
       return /^tr/.test(sel) ? this : sel == "tbody" ? {} : null;
+    },
+    dispatchEvent(e) {
+      menues.push({ zeile: i, type: e.type, button: e.button });
+      return true;
     },
   }));
   const ordner = new Map([[quelle.URI, quelle]]);
@@ -146,7 +152,7 @@ function aufbau({ mails = ["a", "b", "c", "d"], gewaehlt = [], ziele = ["Archiv"
       }
     }
   };
-  return { a3, ansicht, zeilen, ordnerZeilen, ordner, kopien, restorers, g, uhr, flaeche, ev, laufen, zeitgeber };
+  return { a3, ansicht, zeilen, ordnerZeilen, ordner, kopien, restorers, g, uhr, flaeche, ev, laufen, zeitgeber, menues };
 }
 
 test("Finger Mail: Anheben ändert die Auswahl nicht (keine Mail öffnen, nichts wählen)", () => {
@@ -565,4 +571,27 @@ test("Finger Mail: angehobene Antwort einer Konversation – Fläche und Schatte
   const oben = hand.match(/#threadTree tr\[is="thread-card"\]\.mc-touch-held \{([^}]*)\}/)?.[1] ?? "";
   assert.match(oben, /position: relative !important/);
   assert.match(oben, /z-index: [1-9]/);
+});
+
+test("Finger Mail: Halten ohne Weg in einer Mehrfachauswahl holt genau ein Menü an der gehaltenen Mail nach, die Auswahl bleibt ganz (das Menü gilt für alle)", () => {
+  const { ansicht, kopien, g, menues } = aufbau({ gewaehlt: [0, 1, 2] });
+  g.down(1);
+  g.halten();
+  g.los();
+  assert.deepEqual(menues, [{ zeile: 1, type: "contextmenu", button: 2 }]);
+  assert.deepEqual(ansicht.sel, [0, 1, 2]);
+  assert.deepEqual(ansicht.waehlen, []);
+  assert.deepEqual(kopien, []);
+});
+
+test("Finger Mail: kommt zwischen Anheben und Loslassen ohne Weg oben eine Mail dazu, kommt kein Menü für die Nachbarmail", () => {
+  const { ansicht, kopien, g, menues } = aufbau({ gewaehlt: [3] });
+  g.down(1);
+  g.halten();
+  // (Thunderbird behält Zeile und Nummer und füllt sie neu: in Zeile 1 steht jetzt die Mail darüber)
+  ansicht.hdrs.unshift({ folder: ansicht.hdrs[0].folder, messageKey: "neu" });
+  g.los();
+  assert.deepEqual(menues, []);
+  assert.deepEqual(ansicht.sel, [3]);
+  assert.deepEqual(kopien, []);
 });

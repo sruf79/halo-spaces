@@ -49263,6 +49263,73 @@ Neu
     check("Touch: Mail mit dem Finger – angehobene Antworten einer Konversation zeigen Fläche und Schatten gerundet, gewählte nur den Schatten (berechneter Stil)",
           finger_mail_antwort, results)
 
+    def finger_mail_menue():
+        # Mail mit dem Finger, Kontextmenü nach dem Halten ohne Weg: (1) in einer Mehrfachauswahl öffnet es an der
+        # gehaltenen Mail und gilt für alle gewählten (Thunderbird ersetzt die Auswahl nicht: selectionIsOverridden
+        # bleibt aus, die drei bleiben gewählt); (2) kommt zwischen Anheben und Loslassen oben eine Mail dazu (Thunderbird
+        # füllt die gedrückte Zeile mit der Nachbarmail), kommt kein Menü, die Auswahl bleibt
+        res = m.js(finger_hilfen + r"""
+          const out = {};
+          try {
+            await zeigen();
+            a3.folderPane.activeModes = ["all"];
+            await ruhig(500);
+            { const o = out.mehrfach = {};
+              const drei = ["Finger 3", "Finger 4", "Finger 5"];
+              await waehle(...drei);
+              const mz = await zeileVon("Finger 4");
+              if (!mz) { o.fehler = "Mailzeile fehlt"; }
+              else {
+                const p = mitte(mz);
+                zeiger(mz, "pointerdown", p);
+                await wait(700);
+                o.gesperrt = langDruck(mz, p);
+                o.zuBeimHalten = !menuOffen();
+                zeiger(mz, "pointerup", p);
+                try { await bis(menuOffen, "Menü offen", 3000); o.offen = true; } catch { o.offen = false; }
+                o.ersetzt = !!a3.mailContextMenu?.selectionIsOverridden;
+                o.auswahlOffen = auswahl();
+                o.ziel = mz.classList.contains("context-menu-target");
+                await menuZu();
+                o.auswahl = auswahl();
+              }
+            }
+            { const o = out.nachbar = {};
+              await waehle("Finger 8");
+              const mz = await zeileVon("Finger 6");
+              if (!mz) { o.fehler = "Mailzeile fehlt"; }
+              else {
+                const zeilen = v().rowCount, p = mitte(mz);
+                zeiger(mz, "pointerdown", p);
+                await wait(700);
+                o.angehoben = angehoben(mz);
+                o.gesperrt = langDruck(mz, p);
+                // neue Mail, die vor allen anderen einsortiert wird (Datum je nach Sortierrichtung)
+                const auf = v().sortOrder == Ci.nsMsgViewSortOrder.ascending;
+                ablegen(quelle, "Finger Neu", auf ? "09:00:00" : "11:00:00");
+                await bis(() => v().rowCount > zeilen, "neue Mail in der Liste", 3000);
+                o.verrutscht = !mz.isConnected || v().getMsgHdrAt(mz.index)?.subject != "Finger 6";
+                zeiger(mz, "pointerup", p);
+                await ruhig(800);
+                o.offen = menuOffen();
+                await menuZu();
+                o.auswahl = auswahl();
+              }
+            }
+          } finally {
+            await aufraeumen();
+          }
+          return out;""")
+        mf, nb = (res.get(k) or {} for k in ("mehrfach", "nachbar"))
+        drei = ["Finger 3", "Finger 4", "Finger 5"]
+        ok = (mf.get("gesperrt") is True and mf.get("zuBeimHalten") is True and mf.get("offen") is True and mf.get("ersetzt") is False
+              and mf.get("auswahlOffen") == drei and mf.get("ziel") is False and mf.get("auswahl") == drei and "fehler" not in mf
+              and nb.get("angehoben") is True and nb.get("gesperrt") is True and nb.get("verrutscht") is True and nb.get("offen") is False
+              and nb.get("auswahl") == ["Finger 8"] and "fehler" not in nb)
+        return ok, f"{res}"
+    check("Touch: Mail mit dem Finger – Menü nach Halten ohne Weg gilt in einer Mehrfachauswahl für alle, kommt oben eine Mail dazu, kein Menü für die Nachbarmail",
+          finger_mail_menue, results)
+
     server_checks(m, results)
 
     def update_live_code():

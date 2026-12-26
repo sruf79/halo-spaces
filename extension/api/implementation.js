@@ -10621,7 +10621,8 @@ function touchHoldDecide(dx, dy, ms, hold = TOUCH_HOLD_MS, slop = TOUCH_HOLD_SLO
 // die Mailliste; ein Vorfahr des Elements, an dem hookTouchMenu hört, damit das lange Drücken zuerst hier ankommt).
 // h.pick(event) liefert zum Aufsetzen den Gegenstand (oder null: nichts zu ziehen), h.lift(ctx, s) beginnt das Ziehen
 // (false: doch nicht), h.move(ctx, event) folgt dem Finger, h.drop(ctx, event) legt ab, h.cancel(ctx) bricht ab (System
-// bricht die Geste ab, Finger ohne Weg losgelassen). Nach dem Anheben verhindert ein nicht passiver touchmove-Hörer an
+// bricht die Geste ab, Finger ohne Weg losgelassen), h.menuOk(ctx) (wahlweise) sagt, ob das Kontextmenü nach dem
+// Halten ohne Weg noch an derselben Stelle nachgeholt werden darf. Nach dem Anheben verhindert ein nicht passiver touchmove-Hörer an
 // den Flächen das Scrollen des Systems (sonst schickt Gecko pointercancel und das Ziehen bricht ab); vor dem Anheben
 // tut er nichts, Wischen bleibt Scrollen. Nur an den Flächen, nie am Fenster: dort müsste jedes Scrollen mit dem Finger
 // auf das Programm warten. Am Fenster hängen nur passive Zeiger-Hörer. Während des Ziehens zeigt der Finger kein
@@ -10751,9 +10752,17 @@ function hookTouchHoldDrag(win, h, areas) {
     h.cancel(old.ctx);
     // gehalten und ohne Weg losgelassen: das unterdrückte Kontextmenü des Systems als Rechtsklick an derselben Stelle
     // nachholen, wie hookTouchMenu es tut (ein eigenes Ereignis mit Taste 2 geht in jeder Fassung; windowUtils.
-    // sendMouseEvent gibt es seit Thunderbird 162 nicht mehr)
+    // sendMouseEvent gibt es seit Thunderbird 162 nicht mehr); h.menuOk(ctx) kann es verweigern (die Zeile zeigt
+    // inzwischen etwas anderes)
     const menu = old.menu;
-    if (!old.moved && menu && event.type == "pointerup" && menu.target?.isConnected) {
+    let menuOk = true;
+    try {
+      menuOk = h.menuOk?.(old.ctx) ?? true;
+    } catch (e) {
+      menuOk = false;
+      log("touch menu check error", String(e).slice(0, 160));
+    }
+    if (!old.moved && menu && menuOk && event.type == "pointerup" && menu.target?.isConnected) {
       replay = true;
       try {
         menu.target.dispatchEvent(new win.MouseEvent("contextmenu", {
@@ -11164,6 +11173,11 @@ function hookTouchMailDrag(a3, restorers) {
     cancel(ctx) {
       liftLook(ctx, false);
       unmark();
+    },
+    // Menü nach dem Halten ohne Weg nur, solange die gedrückte Zeile noch die Mail vom Aufsetzen zeigt (kam oben eine
+    // Mail dazu, gälte es sonst für die Nachbarmail)
+    menuOk(ctx) {
+      return rowIndex(ctx) >= 0;
     },
   }, [tree.parentElement]);
   a3.__mcTouchMail = true;

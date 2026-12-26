@@ -215,6 +215,44 @@ function quickScheduleAgentFn(itip, win) {
   }
   return typeof win?.adaptScheduleAgent == "function" ? item => win.adaptScheduleAgent(item) : null;
 }
+// Organisator für den gewählten Kalender: der aus der Teilnehmerwahl; anderer Kalender gewählt, dessen Adresse und
+// Name (wie Thunderbirds Fenster); hatte der Kalender beim Wählen keinen Absender, einer aus dem jetzigen Kalender
+// (make: neuer Teilnehmer), sonst bliebe der Hinweis „can’t send“ stehen. Ohne Adresse beim Kalender: der bisherige
+function quickOrganizerFor(current, calId, calCN, make) {
+  if (!calId || (current && noMailto(calId) == noMailto(current.id))) {
+    return current || null;
+  }
+  const o = current ? current.clone() : make();
+  o.id = String(calId).replace(/^mailto:/i, "");
+  o.commonName = calCN || "";
+  if (!current) {
+    o.isOrganizer = true;
+  }
+  return o;
+}
+// Teilnehmer zum Organisator: stand der bisherige Organisator als Teilnehmer drin (Thunderbirds Fenster führt ihn als
+// ersten mit), steht dort jetzt der neue (gleiche Rolle und Zusage); steht der neue schon drin, fällt der alte weg.
+// Sonst bekäme nach einem Kalenderwechsel die eigene alte Adresse die Einladung
+function quickSwapOrganizer(attendees, before, after) {
+  const list = [...(attendees || [])];
+  const old = noMailto(before?.id), neu = noMailto(after?.id);
+  if (!old || !neu || old == neu) {
+    return list;
+  }
+  const hasNew = list.some(a => noMailto(a?.id) == neu);
+  const out = [];
+  for (const a of list) {
+    if (noMailto(a?.id) != old) {
+      out.push(a);
+    } else if (!hasNew) {
+      const c = a.clone();
+      c.id = after.id;
+      c.commonName = after.commonName || "";
+      out.push(c);
+    }
+  }
+  return out;
+}
 // Thunderbirds Fenster „Invite Attendees“ (modal; eigene Funktion: der Test ersetzt sie, Marionette schlösse es selbst)
 var quickAttendeesDialog = (w, args) => w.openDialog("chrome://calendar/content/calendar-event-dialog-attendees.xhtml",
   "_blank", "chrome,titlebar,modal,resizable,centerscreen", args);
@@ -632,27 +670,33 @@ class EnhancerKalender {
       // E-Mail-Identität (dann gibt es einen Organisator); sonst bleiben die Teilnehmer, und die Karte sagt es
       const inviteOrganizer = () => {
         const att = panel.__mcAtt;
-        if (!att?.organizer) {
+        if (!att?.attendees?.length) {
           return null;
         }
-        // anderer Kalender gewählt: Organisator wie in Thunderbirds Fenster nachziehen
+        // anderer Kalender gewählt: Organisator wie in Thunderbirds Fenster nachziehen; hatte der Kalender beim
+        // Wählen keinen Absender, aus dem jetzigen bilden
         const c = selectedCalendar();
-        const id = c?.getProperty("organizerId");
-        if (!id || noMailto(id) == noMailto(att.organizer.id)) {
-          return att.organizer;
+        const make = () => new (ChromeUtils.importESModule("resource:///modules/CalAttendee.sys.mjs").CalAttendee)();
+        try {
+          return quickOrganizerFor(att.organizer, c?.getProperty("organizerId"), c?.getProperty("organizerCN"), make);
+        } catch (e) {
+          log("quick create organizer error", String(e).slice(0, 160));
+          return att.organizer || null;
         }
-        const o = att.organizer.clone();
-        o.id = cal.email.removeMailTo(id);
-        o.commonName = c.getProperty("organizerCN");
-        return o;
+      };
+      // Teilnehmer zum jetzigen Kalender: eigene alte Adresse nach einem Kalenderwechsel durch die neue ersetzt
+      const inviteList = () => {
+        const att = panel.__mcAtt;
+        const organizer = inviteOrganizer();
+        return { organizer, attendees: quickSwapOrganizer(att?.attendees, att?.organizer, organizer) };
       };
       const updateInvite = () => {
-        const att = panel.__mcAtt;
-        const people = quickInvitees(att?.attendees, att?.organizer);
+        const att = inviteList();
+        const people = quickInvitees(att.attendees, att.organizer);
         root.toggleAttribute("data-invitees", people.length > 0);
         f.invitees.textContent = people.length ? people.map(quickPersonName).join(", ") : tr("Add Invitees…");
         f.invitees.classList.toggle("mc-qc-placeholder", !people.length);
-        const can = !!(att?.organizer && selectedCalendar()?.getProperty("imip.identity"));
+        const can = !!(att.organizer && selectedCalendar()?.getProperty("imip.identity"));
         f.notify.disabled = !can;
         f.notify.checked = can && !!panel.__mcNotifyWant;
         f.undisclose.disabled = !f.notify.checked;
@@ -1544,11 +1588,10 @@ class EnhancerKalender {
           }
           item.setProperty("TRANSP", f.showAs.value);
           // Teilnehmer und Einladungs-Einstellungen wie Thunderbirds saveItem (calendar-item-iframe.js)
-          const att = panel.__mcAtt;
-          if (att?.attendees?.length) {
-            const organizer = inviteOrganizer();
-            if (organizer) {
-              item.organizer = organizer;
+          const att = inviteList();
+          if (att.attendees.length) {
+            if (att.organizer) {
+              item.organizer = att.organizer;
             }
             for (const a of att.attendees) {
               item.addAttendee(a.clone());
@@ -1698,7 +1741,8 @@ class EnhancerKalender {
         if (!calendar) {
           return;
         }
-        const att = panel.__mcAtt;
+        // (zum jetzigen Kalender: Organisator und eigene Adresse nach einem Kalenderwechsel schon nachgezogen)
+        const att = panel.__mcAtt ? inviteList() : null;
         panel.setAttribute("noautohide", "true");
         try {
           quickAttendeesDialog(w, {

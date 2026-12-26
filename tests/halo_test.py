@@ -44877,8 +44877,11 @@ Neu
                 Services.prefs.setStringPref("%s", "web"); await ruhig(500);
                 // Mail → Webseite, erstes Öffnen
                 w.__mcRoehreLaufHalt = 150; d.getElementById("chatButton").click();
+                // wie bei den anderen Fällen zwei Bilder nach dem Klick messen, nicht erst nach dem Laden der Seite (auf Linux 1,5–2 s;
+                // in der Zeit kann ein Aufruf von updateGlow den gehaltenen Wechsel beenden)
+                await bild(); await bild(); o.erstes = !!L();
                 await bis(() => tm.currentTabInfo.mode.name == "contentTab" && tm.currentTabInfo.browser?.currentURI?.spec.includes("127.0.0.1"), "Webseiten-Tab", 8000);
-                await bild(); await bild(); o.erstes = !!L(); await fertig();
+                await fertig();
                 // Webseite → Mail, Webseite → Settings
                 w.__mcRoehreLaufHalt = 150; d.getElementById("mailButton").click(); await bild(); await bild(); o.zuMail = !!L(); await fertig();
                 // Mail → Webseite bei schon offener Webseite

@@ -21187,6 +21187,72 @@ def run_checks(m, version, profile, results):
     check("Symbolleiste (Mail): Knöpfe stehen beim Öffnen des Fensters sofort richtig – ohne gemerkte Stelle erst eingeblendet, wenn sie "
           "feststeht, nie ein sichtbarer Sprung; ohne Messung erscheinen sie von selbst", toolbar_start_place, results)
 
+    def list_header_start_place():
+        # Kapsel Filter/„…“ der Mailliste (#mcListHeader .mc-lh-tools) beim Öffnen des Hauptfensters: in jedem Bild, in dem
+        # sie sichtbar ist, an ihrer Endlage und nie über den Knöpfen der Symbolleiste (früher rund 2 s an falscher Stelle,
+        # zeitweise über Archiv/Löschen/Junk). Mit und ohne gemerkte Stelle
+        res = m.js(r"""
+          const { ExtensionParent } = ChromeUtils.importESModule("resource://gre/modules/ExtensionParent.sys.mjs");
+          const g = ExtensionParent.GlobalManager.getExtension("%s").experimentAPIManager.global;
+          const T = Cu.evalInSandbox("ToolbarStart", g), PREF = "extensions.mailcards.toolbarPlace";
+          const vorher = Services.prefs.getStringPref(PREF, "");
+          const out = { starts: {} };
+          let nw = null;
+          const zu = async () => { if (nw) { nw.close(); await bis(() => nw.closed, "zweites Fenster zu", 5000); nw = null; } };
+          const auf = async (name, gemerkt) => {
+            await zu();
+            await ruhig(300); w.clearTimeout(w.__mcBarSave); w.__mcBarSave = null;
+            if (gemerkt) Services.prefs.setStringPref(PREF, JSON.stringify(gemerkt)); else Services.prefs.clearUserPref(PREF);
+            nw = w.openDialog("chrome://messenger/content/messenger.xhtml", "_blank", "chrome,all,dialog=no");
+            const x = nw;
+            await bis(() => x.__mcBarStart, "Fenster wartet auf seine Stelle", 15000);
+            const st = { gemerkt: !!x.__mcBarStart.held, mitLh: !!x.__mcBarStart.held?.lh, bilder: [] }, t0 = x.performance.now();
+            let ende = 0;
+            await new Promise(fertig => {
+              const bild = () => {
+                const jetzt = x.performance.now(), dd = x.document, box = dd.getElementById("mcListHeader");
+                const tools = box?.querySelector(".mc-lh-tools"), cs = box && x.getComputedStyle(box);
+                if (tools && cs.display != "none") {
+                  const r = tools.getBoundingClientRect();
+                  const knoepfe = [...dd.getElementById("unifiedToolbarContent").children].filter(li => li.getAttribute("item-id") != "spacer" && li.getBoundingClientRect().width)
+                    .map(li => li.getBoundingClientRect().left);
+                  const o = Math.round(100 * cs.opacity);
+                  st.bilder.push({ t: Math.round(jetzt - t0), o, links: Math.round(r.left * 2) / 2, rechts: Math.round(r.right * 2) / 2, breite: r.width,
+                    knopf: knoepfe.length ? Math.min(...knoepfe) : null, symbole: tools.querySelectorAll("button").length });
+                }
+                if (!x.__mcBarStart && !x.document.documentElement.hasAttribute("mc-lh-wait") && !x.document.documentElement.hasAttribute("mc-bar-wait")) ende ||= jetzt;
+                if ((ende && jetzt - ende > 1500) || jetzt - t0 > 15000) fertig(); else x.requestAnimationFrame(bild);
+              };
+              x.requestAnimationFrame(bild);
+            });
+            st.fertig = !!ende;
+            const sichtbar = st.bilder.filter(b => b.o > 2 && b.breite > 0);
+            const ziel = sichtbar.at(-1);
+            st.n = sichtbar.length; st.ziel = ziel;
+            st.falsch = ziel ? sichtbar.filter(b => Math.abs(b.links - ziel.links) > 1 || Math.abs(b.rechts - ziel.rechts) > 1).slice(0, 3) : [];
+            st.ueber = sichtbar.filter(b => b.knopf != null && b.rechts > b.knopf + 1).slice(0, 3);
+            st.leer = sichtbar.filter(b => b.symbole < 2).length;
+            st.bilder = null;
+            out.starts[name] = st;
+            return x;
+          };
+          try {
+            await toMail();
+            let x = await auf("ohne", null);
+            const place = { key: T.key(x), ...T.read(x), x: T.places(x) };
+            await auf("mit", place);
+          } finally {
+            await zu(); w.focus();
+            if (vorher) Services.prefs.setStringPref(PREF, vorher); else Services.prefs.clearUserPref(PREF);
+            await ruhig(400);
+          }
+          return out;""" % ADDON_ID)
+        ok = all(x["fertig"] and x["n"] > 0 and not x["falsch"] and not x["ueber"] and not x["leer"] for x in res["starts"].values()) \
+            and res["starts"]["mit"]["gemerkt"] and res["starts"]["mit"]["mitLh"]
+        return ok, f"{res}"
+    check("Symbolleiste (Mail): die Kapsel Filter/„…“ über der Mailliste erscheint beim Öffnen des Fensters erst an ihrer Endlage – "
+          "nie an falscher Stelle, nie über den Knöpfen, nie leer", list_header_start_place, results)
+
     # Begrüßung (Variante D): gemeinsame Hilfen – Fenster öffnen, auf eine Seite warten (Übergang zu Ende, nicht auf
     # Zeit: verdeckte Fenster drosseln Übergänge stark), Tasten, abgeschnittene Inhalte
     WELCOME_HILFEN = r"""

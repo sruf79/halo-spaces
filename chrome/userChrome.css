@@ -3357,6 +3357,12 @@ findbar .findbar-closebutton[data-mc-label] > .toolbarbutton-icon {
   animation: mc-bar-in 180ms ease-out backwards;
 }
 
+/* Kopfzeile über der Mailliste (Titel, Filter, „…“) ebenso unsichtbar, bis die Mailansicht fertig ist und ihre Kanten
+   stehen (mc-lh-wait, ToolbarStart); gleicher Rückfall nach 5 s */
+:root[mc-lh-wait] #mcListHeader {
+  animation: mc-bar-fallback 180ms ease-out 5s backwards;
+}
+
 /* Toolbar-Zeile immer 52 px hoch wie die Fläche der Ampel, alles darin
    senkrecht mittig (Mitte 26 px vom oberen Rand, auf der Linie der Ampel).
    Thunderbird rechnet die Höhe sonst aus --unified-toolbar-padding (Dichte

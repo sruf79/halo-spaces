@@ -2317,6 +2317,9 @@ const ToolbarStart = {
   LIMIT_MS: 4000,
   YOUNG_MS: 10000, // nur frisch geöffnete Fenster (nicht beim Einschalten oder Update im laufenden Thunderbird)
   VARS: ["--mc-toolbar-offset", "--mc-write-gap", "--mc-row-tail"],
+  // Kanten der Kopfzeile über der Mailliste (Titel, Filter, „…“): erst setzen und zeigen (mc-lh-wait), wenn die
+  // Mailansicht fertig ist; sie gehören nicht zur Anordnung der Knöpfe (same/inPlace ignorieren sie)
+  LH_VARS: ["--mc-lh-right", "--mc-list-right", "--mc-sidebar-right"],
 
   content: top => top.document.getElementById("unifiedToolbarContent"),
   searchOf: content => content?.querySelector(':scope > li[item-id="search-bar"]'),
@@ -2334,6 +2337,7 @@ const ToolbarStart = {
     const s = { held: this.load(), shown: false, last: null, lastAt: 0, measure: null };
     top.__mcBarStart = s;
     top.document.documentElement.setAttribute("mc-bar-wait", "");
+    top.document.documentElement.setAttribute("mc-lh-wait", "");
     s.timer = top.setTimeout(() => this.finish(top), this.LIMIT_MS);
     const step = () => {
       if (top.__mcBarStart != s) {
@@ -2362,6 +2366,7 @@ const ToolbarStart = {
       if (s.shown && !fits) {
         // Fenster, Seitenleiste oder Today-Pane inzwischen anders: gemerkte Stelle gilt nicht mehr
         s.shown = false;
+        s.lhOn = false;
         s.held = null;
         top.document.documentElement.setAttribute("mc-bar-wait", "");
       } else if (!s.shown && !s.last && fits && this.present(top, s.held)) {
@@ -2371,6 +2376,12 @@ const ToolbarStart = {
           top.document.documentElement.removeAttribute("mc-bar-wait");
         }
       }
+    }
+    // gemerkte Kanten der Kopfzeile über der Mailliste erst bei fertiger Mailansicht (vorher sind die Breiten noch nicht da)
+    if (s.shown && !s.lhOn && s.held?.lh && this.ready(top) && this.sameKey(this.key(top), s.held.key)) {
+      s.lhOn = true;
+      this.apply(top, s.held, true);
+      top.document.documentElement.removeAttribute("mc-lh-wait");
     }
     // Die Mailansicht lädt noch (readyState nicht „complete“): Ordnerliste, Mailliste und Nachricht haben ihre Breiten
     // noch nicht, die Mailliste reicht bis zum rechten Rand. Diese Messung stand auf langsamen Rechnern länger als
@@ -2416,7 +2427,7 @@ const ToolbarStart = {
       throw e;
     }
     if (s.shown) {
-      this.apply(top, s.held); // noch vor dem Zeichnen zurück auf die gemerkte Anordnung
+      this.apply(top, s.held, s.lhOn); // noch vor dem Zeichnen zurück auf die gemerkte Anordnung
     }
     if (found) {
       s.measure = update;
@@ -2453,6 +2464,7 @@ const ToolbarStart = {
       log("toolbar start error", e);
     } finally {
       const root = top.document.documentElement;
+      root.removeAttribute("mc-lh-wait");
       if (fade) {
         root.setAttribute("mc-bar-wait", "in");
         top.__mcBarFade = top.setTimeout(() => root.removeAttribute("mc-bar-wait"), 400);
@@ -2475,6 +2487,7 @@ const ToolbarStart = {
     delete top.__mcBarSave;
     delete top.__mcBarFade;
     top.document.documentElement.removeAttribute("mc-bar-wait");
+    top.document.documentElement.removeAttribute("mc-lh-wait");
     for (const name of this.VARS) {
       barTarget(top.document).style.removeProperty(name);
     }
@@ -2539,14 +2552,20 @@ const ToolbarStart = {
     const row = barTarget(top.document).style;
     return {
       vars: Object.fromEntries(this.VARS.map(name => [name, row.getPropertyValue(name)])),
+      lh: Object.fromEntries(this.LH_VARS.map(name => [name, row.getPropertyValue(name)])),
       fit: this.searchOf(content)?.style.getPropertyValue("--mc-search-fit") || "",
       away: [...content.children].filter(li => li.id != OVERFLOW_ID && li.hasAttribute("mc-squeezed")).map(li => li.getAttribute("item-id")),
       lupe: content.hasAttribute("mc-search-lupe"),
       noLead: content.hasAttribute("mc-no-lead"),
     };
   },
-  apply(top, place) {
+  apply(top, place, lh = false) {
     const content = this.content(top);
+    for (const name of lh && place.lh ? this.LH_VARS : []) {
+      if (place.lh[name]) {
+        setBarVar(top.document, name, place.lh[name]);
+      }
+    }
     for (const name of this.VARS) {
       if (place.vars[name]) {
         setBarVar(top.document, name, place.vars[name]);

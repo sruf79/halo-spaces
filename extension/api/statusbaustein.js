@@ -543,3 +543,140 @@ function statusStueck(win, s) {
     el.remove();
   };
 }
+
+// ---- Verfassen-Fenster ----
+
+// Zustand des Bausteins im Verfassen-Fenster aus Thunderbirds Elementen: null = nichts zeigen. Automatisches Sichern
+// (gAutoSaving) nie; Senden sofort (Undo Send versteckt das Fenster, dann sieht man nichts), Speichern von Hand
+// und „Später senden“ erst nach 0,5 s. Fehler beenden den Lauf wie jedes Ende (Thunderbird meldet sie selbst).
+function statusComposeLage({ sichtbar, senden, speichern, auto, spaeter, wert, text }) {
+  if (!sichtbar || auto || !(senden || speichern)) {
+    return null;
+  }
+  const prozent = wert != null && Number(wert) > 0 ? Number(wert) : null;
+  return { warten: senden && !spaeter ? 0 : STATUS_WARTEN, prozent, text: text || "" };
+}
+
+// Fokusring (F6): ohne sichtbare Statusleiste gehört sie nicht hinein; Thunderbird meldet sie sonst als erreicht,
+// sobald der Sprachknopf nicht „hidden“ ist, und F6 bliebe dort hängen. Rückgabe: der entfernte Eintrag oder null
+function statusFokusEntfernen(bereiche) {
+  if (!Array.isArray(bereiche)) {
+    return null;
+  }
+  const i = bereiche.findIndex(a => a?.root?.id == "status-bar");
+  return i < 0 ? null : { eintrag: bereiche.splice(i, 1)[0], index: i };
+}
+
+// Baustein unten mittig im Verfassen-Fenster (Kind von #messageArea, deckende Kapsel, verschiebt nichts). Rückgabe: Abschalten
+function statusCompose(win) {
+  const doc = win.document;
+  const meter = doc.getElementById("compose-progressmeter");
+  const textEl = doc.getElementById("statusText");
+  const area = doc.getElementById("messageArea");
+  if (!meter || !textEl || !area || area.querySelector(":scope > .mc-vstatus")) {
+    return () => {};
+  }
+  const s = statusSteuerung({ spaeter: (fn, ms) => win.setTimeout(fn, ms), abbrechen: id => win.clearTimeout(id) });
+  const div = cls => {
+    const e = doc.createElement("div");
+    e.className = cls;
+    return e;
+  };
+  const el = div("mc-vstatus");
+  el.dataset.phase = "weg";
+  el.setAttribute("role", "status");
+  el.setAttribute("aria-live", "polite");
+  const spur = div("mc-status-spur");
+  const fuellung = div("mc-status-fuellung");
+  spur.append(fuellung);
+  const text = div("mc-status-text");
+  text.setAttribute("aria-hidden", "true");
+  el.append(spur, text);
+  area.append(el);
+  // am Ende sofort weg (die 3 s des Seitenleisten-Bausteins gelten hier nicht, das Fenster schließt beim Senden)
+  const zeichnen = a => {
+    const phase = a.phase == "laeuft" ? "laeuft" : "weg";
+    if (el.dataset.phase != phase) {
+      el.dataset.phase = phase;
+    }
+    if (phase == "weg") {
+      return;
+    }
+    const zeile = a.text || "";
+    if (text.textContent != zeile) {
+      text.textContent = zeile;
+      text.title = zeile;
+      el.setAttribute("aria-label", zeile);
+    }
+    el.toggleAttribute("mc-unbestimmt", a.prozent == null);
+    const breite = a.prozent == null ? "" : `${Math.round(a.prozent * 10) / 10}%`;
+    if (fuellung.style.width != breite) {
+      fuellung.style.width = breite;
+    }
+  };
+  s.beobachten(zeichnen);
+  let spaeter = false;
+  const onSend = e => {
+    spaeter = e.detail?.msgType == Ci.nsIMsgCompDeliverMode.Later;
+  };
+  win.addEventListener("compose-send-message", onSend, true);
+  let aktiv = false;
+  const lesen = () => statusComposeLage({
+    sichtbar: !meter.hidden,
+    senden: !!win.gSendOperationInProgress,
+    speichern: !!win.gSaveOperationInProgress,
+    auto: !!win.gAutoSaving,
+    spaeter,
+    wert: meter.hasAttribute("value") ? meter.value : null,
+    text: textEl.textContent.trim(),
+  });
+  const anwenden = () => {
+    const l = lesen();
+    if (l && !aktiv) {
+      aktiv = true;
+      s.melden("verfassen", { text: l.text, prozent: l.prozent, start: true, warten: l.warten });
+    } else if (l) {
+      s.melden("verfassen", { text: l.text, prozent: l.prozent });
+    } else if (aktiv) {
+      aktiv = false;
+      s.melden("verfassen", { stopp: true });
+      s.z.ende = null;
+      s.anzeigen();
+    }
+  };
+  const mo = new win.MutationObserver(anwenden);
+  mo.observe(meter, { attributes: true, attributeFilter: ["hidden", "value"] });
+  mo.observe(textEl, { childList: true, characterData: true, subtree: true });
+  anwenden();
+  // offene Suchleiste (liegt in #messageArea unter dem Text): der Baustein steht um ihre Höhe höher
+  const suche = doc.getElementById("FindToolbar");
+  const hoehe = () => el.style.setProperty("--mc-find-h", suche && !suche.hidden ? `${Math.round(suche.getBoundingClientRect().height)}px` : "0px");
+  const ro = suche ? new win.ResizeObserver(hoehe) : null;
+  ro?.observe(suche);
+  const mo2 = suche ? new win.MutationObserver(hoehe) : null;
+  mo2?.observe(suche, { attributes: true, attributeFilter: ["hidden"] });
+  hoehe();
+  // Fokusring: Eintrag der Statusleiste herausnehmen, sobald Thunderbird die Liste angelegt hat (nach dem Laden)
+  let entfernt = null;
+  let versuche = 0;
+  const falle = () => {
+    entfernt ||= statusFokusEntfernen(win.gFocusAreas);
+    if (entfernt || win.closed || ++versuche > 40) {
+      win.clearInterval(poll);
+    }
+  };
+  const poll = win.setInterval(falle, 250);
+  falle();
+  return () => {
+    win.clearInterval(poll);
+    win.removeEventListener("compose-send-message", onSend, true);
+    mo.disconnect();
+    ro?.disconnect();
+    mo2?.disconnect();
+    s.stop();
+    el.remove();
+    if (entfernt && Array.isArray(win.gFocusAreas) && !win.gFocusAreas.includes(entfernt.eintrag)) {
+      win.gFocusAreas.splice(Math.min(entfernt.index, win.gFocusAreas.length), 0, entfernt.eintrag);
+    }
+  };
+}

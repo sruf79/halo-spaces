@@ -9317,11 +9317,52 @@ def compose_checks(m, results):
             prog.hidden = false; prog.value = 40; await ruhig(300); out.progress = meas();
             prog.hidden = true; sb.hidden = true; await ruhig(300); out.off = meas(); sb.hidden = false;
             return out; });""")
-        shown = lambda o: o.get("display") != "none" and abs(o.get("h", 0) - 22) <= 0.5 and o.get("gap", 9) <= 0.5 and o.get("line") and o.get("border", 9) == 0
-        ok = (all(res.get(k, {}).get("display") == "none" for k in ("empty", "cleared", "off"))
-              and shown(res.get("text", {})) and shown(res.get("progress", {})))
+        # Soll seit 26.12.2026 (designer 23.12.2026): die Statusleiste ist im Verfassen-Fenster nie mehr sichtbar, auch nicht mit
+        # Meldung, Fortschritt oder Sprachknopf (der Fortschritt steht im Baustein, nächste Prüfung)
+        ok = all(res.get(k, {}).get("display") == "none" for k in ("empty", "text", "cleared", "progress", "off"))
         return ok, f"{res}"
-    check("Verfassen: leere Statusleiste unsichtbar (kein Strich unten), mit Meldung oder Fortschritt 22 px mit Haarlinie oben", compose_empty_statusbar, results)
+    check("Verfassen: Statusleiste nie sichtbar (kein Strich unten), auch nicht mit Meldung oder Fortschritt", compose_empty_statusbar, results)
+
+    def compose_progress_baustein():
+        # Baustein unten mittig im Text (designer 23.12.2026): Senden sofort, Speichern von Hand erst nach 0,5 s, kurzes Speichern
+        # und automatisches Sichern nie; Kapsel 260 breit mit Balken 228 und Text, 12 über der Unterkante des Textbereichs,
+        # deckend, Klicks gehen durch, nichts verschiebt sich; am Ende sofort weg; F6 hat keinen Eintrag der Statusleiste
+        res = m.js(COMPOSE_CHECK_JS + r"""
+          return await withCompose({}, async (cw, cd) => {
+            const area = cd.getElementById("messageArea"), meter = cd.getElementById("compose-progressmeter"), text = cd.getElementById("statusText");
+            const el = () => area.querySelector(":scope > .mc-vstatus");
+            const phase = () => el()?.dataset.phase || "fehlt";
+            const edit = () => { const r = cd.getElementById("messageEditor").getBoundingClientRect(); return [r.top, r.height, r.width].map(Math.round).join(","); };
+            const lage = () => { const e = el(), r = e.getBoundingClientRect(), a = area.getBoundingClientRect(), cs = csOf(e), sp = e.querySelector(".mc-status-spur").getBoundingClientRect();
+              return { w: Math.round(r.width), bar: Math.round(sp.width), unten: Math.round(a.bottom - r.bottom), mitte: Math.round((r.left + r.right) / 2 - (a.left + a.right) / 2),
+                       op: cs.opacity, pe: cs.pointerEvents, bg: cs.backgroundColor, rad: cs.borderTopLeftRadius, txt: e.querySelector(".mc-status-text").textContent }; };
+            const stopp = async () => { cw.gSaveOperationInProgress = false; cw.gSendOperationInProgress = false; cw.gAutoSaving = false;
+              meter.hidden = true; text.textContent = ""; await till(() => phase() == "weg" && csOf(el()).opacity == "0", 3000); };
+            const start = (art, auto) => { cw.gAutoSaving = !!auto; cw[art] = true; meter.removeAttribute("value"); meter.hidden = false; text.textContent = "Copying message to Drafts…"; };
+            const out = { vorher: edit(), fehlt: phase(), leiste: csOf(cd.getElementById("status-bar")).display };
+            // kurz (unter 0,5 s): nichts
+            start("gSaveOperationInProgress"); const gesehen = []; for (let i = 0; i < 3; i++) { await ruhig(100); gesehen.push(phase()); } await stopp(); out.kurz = gesehen;
+            // automatisches Sichern: nie
+            start("gSaveOperationInProgress", true); await ruhig(900); out.auto = phase(); await stopp();
+            // von Hand, länger als 0,5 s: Balken und Text
+            start("gSaveOperationInProgress"); await ruhig(300); out.vor = phase(); await till(() => phase() == "laeuft", 2000); await till(() => csOf(el()).opacity == "1", 2000);
+            out.hand = lage(); out.handMail = edit(); meter.value = 40; await ruhig(200);
+            out.prozent = el().querySelector(".mc-status-fuellung").style.width; await stopp(); out.ende = phase();
+            // Senden: sofort
+            start("gSendOperationInProgress"); await till(() => phase() == "laeuft", 400); out.senden = phase(); await stopp();
+            // F6
+            await till(() => Array.isArray(cw.gFocusAreas), 3000);
+            out.f6 = (cw.gFocusAreas || []).map(a => a.root?.id).filter(i => i == "status-bar").length;
+            out.nachher = edit(); return out; });""")
+        h = res.get("hand", {})
+        ok = (res.get("fehlt") == "weg" and res.get("leiste") == "none" and res.get("kurz") == ["weg"] * 3 and res.get("auto") == "weg" and res.get("vor") == "weg"
+              and abs(h.get("w", 0) - 260) <= 1 and abs(h.get("bar", 0) - 228) <= 1 and abs(h.get("unten", 0) - 12) <= 1 and abs(h.get("mitte", 9)) <= 1
+              and h.get("op") == "1" and h.get("pe") == "none" and h.get("rad") == "14px" and h.get("bg") not in ("rgba(0, 0, 0, 0)", "transparent")
+              and h.get("txt") == "Copying message to Drafts…" and res.get("prozent") == "40%" and res.get("ende") == "weg" and res.get("senden") == "laeuft"
+              and res.get("f6") == 0 and res.get("vorher") == res.get("nachher") == res.get("handMail"))
+        return ok, f"{res}"
+    check("Verfassen: Baustein unten im Text (Kapsel 260 mit Balken 228 und Text, 12 über dem Rand, Klicks gehen durch): Senden sofort, Speichern von Hand "
+          "erst nach 0,5 s, kurzes Speichern und automatisches Sichern nie, am Ende sofort weg, Mailtext verschiebt sich nicht, F6 ohne Statusleiste", compose_progress_baustein, results)
 
     def compose_find_bar():
         res = m.js(COMPOSE_CHECK_JS + FIND_SHAPE_JS + r"""

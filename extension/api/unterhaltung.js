@@ -237,6 +237,16 @@ function cardFitHeight({ rest, scrollH, clientH, content, zoom = 1, ueberstand =
   return { height: Math.ceil(rest + (ausScroll ? scrollH : content) * zoom) + 2 + (ausScroll ? 0 : ue), ueberstand: ue };
 }
 
+// Höhe nach dem Nachprüfen: bleibt im Mailtext rest2 (Pixel der Karte) zu scrollen, wächst die Karte auf dieselbe Höhe
+// wie bei einem Überlauf in cardFitHeight, also samt 2 px Luft unter dem Inhalt (height = jetzt gesetzte Höhe, übrige
+// Werte frisch gemessen wie dort). Nur um rest2 gewachsen fehlten die 2 px: nach einem breiteren Fenster (gemerkter
+// Überstand bei anderer Breite verworfen, die Zielhöhe zu klein) stieß der Text unten an die Kante der Karte, schmaler
+// wieder 2 px darunter. ueberstand so, dass die nächste Messung ohne Überlauf bei gleicher Breite dieselbe Höhe ergibt
+function cardRestHeight({ height, rest2, rest, scrollH, content, zoom = 1, ueberstand = 0 }) {
+  const ziel = Math.max(height + rest2, Math.ceil(rest + scrollH * zoom) + 2);
+  return { height: ziel, ueberstand: Math.max((ueberstand || 0) + rest2, ziel - Math.ceil(rest + content * zoom) - 2) };
+}
+
 // Nachprüfen einer Karte (Rest, der im Mailtext noch zu scrollen bleibt) nur bei aktuellem Maß: eine eben gesetzte
 // Höhe der Karte kommt erst mit dem Umbruch der äußeren Dokumente bei about:message und beim Mailtext an. Vorher ist
 // dessen Ansicht noch so niedrig wie zuvor, scrollMaxY meldete den Unterschied als Überstand, die Karte wuchs um ihn und
@@ -1595,9 +1605,11 @@ class ConversationCards {
           }
           const rest2 = current || tries >= 5 ? Math.ceil((mw.scrollMaxY || 0) * zoom) : 0;
           if (rest2 > 0) {
-            card.__mcUeberstand = (card.__mcUeberstand || 0) + rest2;
+            const nach = cardRestHeight({ height: parseFloat(browserEl.style.height) || height, rest2, rest, scrollH: inner.scrollHeight,
+              content, zoom, ueberstand: card.__mcUeberstand });
+            card.__mcUeberstand = nach.ueberstand;
             const keep = this.keepBelow(card);
-            browserEl.style.height = `${(parseFloat(browserEl.style.height) || height) + rest2}px`;
+            browserEl.style.height = `${nach.height}px`;
             keep?.();
           }
           if (mw.scrollY) {

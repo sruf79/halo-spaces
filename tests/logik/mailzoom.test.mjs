@@ -187,3 +187,20 @@ test("Zoom: Zeiger über den Karten kommt aus clientX/Y und der Lage des Mailtex
   assert.equal(convZoomPoint({ target: { ownerDocument: {} }, clientX: 1, clientY: 1 }, docs), null);
   assert.equal(convZoomPoint({ screenX: 1, screenY: 1 }, docs), null);
 });
+
+test("Zoom: die gemerkte Textstelle gilt nach waagrechtem Scrollen des Mailtexts nicht mehr", () => {
+  const { zoomStelleGilt } = lade();
+  const karte = {};
+  const alt = { card: karte, x: 300, y: 200, scroll: 400, scrollX: 120 };
+  // Zeiger und Scrollstände gleich (1 px Spiel): weiterverwenden
+  assert.equal(zoomStelleGilt(alt, { card: karte, x: 300.6, y: 200, scroll: 400, scrollX: 120.5 }), true);
+  // mit zwei Fingern nach rechts gescrollt, Zeiger steht: neu suchen (vorher sprang die Mail zurück)
+  assert.equal(zoomStelleGilt(alt, { card: karte, x: 300, y: 200, scroll: 400, scrollX: 260 }), false);
+  // senkrecht gescrollt, Zeiger bewegt, andere Karte: neu suchen
+  assert.equal(zoomStelleGilt(alt, { card: karte, x: 300, y: 200, scroll: 380, scrollX: 120 }), false);
+  assert.equal(zoomStelleGilt(alt, { card: karte, x: 310, y: 200, scroll: 400, scrollX: 120 }), false);
+  assert.equal(zoomStelleGilt(alt, { card: {}, x: 300, y: 200, scroll: 400, scrollX: 120 }), false);
+  // waagrechter Stand nicht lesbar (Mail gewechselt): neu suchen, auch bei Stand 0
+  assert.equal(zoomStelleGilt({ ...alt, scrollX: null }, { card: karte, x: 300, y: 200, scroll: 400, scrollX: 0 }), false);
+  assert.equal(zoomStelleGilt(null, { card: karte, x: 300, y: 200, scroll: 400, scrollX: 120 }), false);
+});

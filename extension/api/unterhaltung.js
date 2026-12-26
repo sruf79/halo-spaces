@@ -107,6 +107,14 @@ function zoomAnkerZiel(lo, groesse, a) {
   return a.anteil != null ? lo + a.anteil * groesse : a.vor != null ? lo + a.vor : lo + Math.max(0, groesse) + a.nach;
 }
 
+// Gemerkte Textstelle des letzten Zoomschritts (alt) gilt noch, wenn dieselbe Karte, der Zeiger auf demselben Punkt
+// (1 px) und weder die Konversation (scroll) noch der Mailtext der Karte waagrecht (scrollX) gescrollt ist; ohne
+// scrollX zog der nächste Schritt nach waagrechtem Scrollen die alte Stelle zurück unter den Zeiger
+function zoomStelleGilt(alt, jetzt) {
+  return !!alt && alt.card == jetzt.card && Math.abs(alt.x - jetzt.x) <= 1 && Math.abs(alt.y - jetzt.y) <= 1 &&
+    Math.abs(alt.scroll - jetzt.scroll) <= 1 && Math.abs((alt.scrollX ?? NaN) - jetzt.scrollX) <= 1;
+}
+
 // Rechteck einer Textstelle im Mailtext (Zeichen eines Textknotens bzw. Element) in dessen CSS-Pixeln; null, wenn sie
 // nicht mehr im Dokument steht oder keine Größe hat
 function zoomStellenRect(node, offset) {
@@ -787,8 +795,8 @@ class ConversationCards {
         // im Mailtext (er scrollt senkrecht nie selbst): die Textstelle unter dem Zeiger und die Lage des Zeigers zu ihr
         const px = (x - t.left) / z0, py = (y - t.top) / z0, doc = mp?.contentDocument;
         let stelle = null;
-        const node = alt?.card.deref() == anchor && Math.abs(alt.x - x) <= 1 && Math.abs(alt.y - y) <= 1 &&
-          Math.abs(alt.scroll - box.scrollTop) <= 1 ? alt.node.deref() : null;
+        const node = alt && zoomStelleGilt({ ...alt, card: alt.card.deref() },
+          { card: anchor, x, y, scroll: box.scrollTop, scrollX: mp?.contentWindow?.scrollX }) ? alt.node.deref() : null;
         if (node?.isConnected && node.ownerDocument == doc) {
           stelle = { node, offset: alt.offset, sx: alt.sx, sy: alt.sy };
         } else if (doc) {
@@ -843,8 +851,12 @@ class ConversationCards {
       }
       box.scrollTop += now - y;
       if (r) {
+        let scrollX = null;
+        try {
+          scrollX = mp.contentWindow.scrollX;
+        } catch {} // gewollt: Mail der Karte inzwischen gewechselt, dann gilt die Stelle beim nächsten Schritt nicht
         box.__mcZoomStelle = { card: new WeakRef(anchor), node: new WeakRef(st.node), offset: st.offset, sx: st.sx, sy: st.sy, x, y,
-          scroll: box.scrollTop };
+          scroll: box.scrollTop, scrollX };
       }
     }
     showMailZoom(box, z);

@@ -30893,11 +30893,15 @@ def run_checks(m, version, profile, results):
           const out = {};
           tm.openTab("chat", {}); await ruhig(1500);
           const box = await bis(() => d.getElementById("conversationsBox"), "Unterhaltungen", 5000);
-          const lang = "data:text/html,<body style='margin:0;height:3000px'>x";
+          // Thunderbirds eigene Chat-Seite (conversation-browser.js): der Browser läuft ohne remote im Hauptprozess, dort
+          // verwirft Thunderbird data:-Adressen (nsDocShell::CanLoadInParentProcess), about:blank bliebe stehen
+          const seite = "chrome://chat/content/conv.html";
           const neu = async () => { const el = d.createXULElement("chat-conversation"); box.appendChild(el);
             const b = await bis(() => el.convBrowser && el.convTop && el, "Unterhaltung", 4000);
-            b.convBrowser.loadURI(Services.io.newURI(lang), { triggeringPrincipal: Services.scriptSecurityManager.getSystemPrincipal() });
+            b.convBrowser.loadURI(Services.io.newURI(seite), { triggeringPrincipal: Services.scriptSecurityManager.getSystemPrincipal() });
             try {
+              await bis(() => b.convBrowser.contentDocument?.URL == seite && b.convBrowser.contentDocument.readyState == "complete" && b.convBrowser.contentDocument.body, "Chat-Seite geladen", 6000);
+              const bd = b.convBrowser.contentDocument.body; bd.style.margin = "0"; bd.style.height = "3000px";
               await bis(() => b.convBrowser.contentWindow?.document.body && b.convBrowser.contentDocument.documentElement.scrollHeight > 2000, "langer Inhalt", 6000);
             } catch (e) {
               // Nur Diagnose (Linux rot ohne Ursache): Stand von Browser, Kästen und Tab beim Timeout in den Fehlertext

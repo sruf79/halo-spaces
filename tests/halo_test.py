@@ -20086,6 +20086,17 @@ def server_checks(m, results):
               const manage = Services.io.manageOfflineStatus, SUP = "mail.suppressAlertsForTests";
               const sup = Services.prefs.prefHasUserValue(SUP) ? Services.prefs.getBoolPref(SUP) : null;
               Services.prefs.setBoolPref(SUP, true);
+              // Das Konto spricht mit dem echten Testserver (127.0.0.1): jede neue IMAP-Verbindung, etwa noch aus den
+              // vorangehenden Prüfungen der Ordnerliste, meldet „server-connection-succeeded“ und nimmt die hier nur
+              // vorgespielten Fehler mitten in der Prüfung zurück (rot nur in Folge, allein grün). Bis zur eigenen
+              // Entwarnung zählen deshalb nur die Meldungen dieser Prüfung; die echten werden gezählt (out.echt)
+              const obsOrig = KS.beobachter.observe;
+              let eigen = false;
+              out.echt = 0;
+              KS.beobachter.observe = (s, topic, data) => {
+                if (topic == "server-connection-succeeded" && !eigen) { out.echt++; return; }
+                return obsOrig(s, topic, data);
+              };
               try {
                 // Verbindungsfehler: Thunderbirds eigene Meldung bleibt (onAlert gibt false zurück)
                 out.ret = KS.feedback.onAlert(vorlage("verbindung"), key);
@@ -20120,7 +20131,12 @@ def server_checks(m, results):
                 out.certPop = pop();
                 await zu();
                 // Entwarnung: Thunderbirds Meldung nach geglückter Verbindung
-                Services.obs.notifyObservers(Services.io.newURI(server.serverURI), "server-connection-succeeded");
+                eigen = true;
+                try {
+                  Services.obs.notifyObservers(Services.io.newURI(server.serverURI), "server-connection-succeeded");
+                } finally {
+                  eigen = false;
+                }
                 await bis(() => !warn(head) && !warn(kid), "Dreieck weg nach Entwarnung", 3000);
                 await ruhig(300);
                 const kCount2 = count(kid);
@@ -20144,6 +20160,7 @@ def server_checks(m, results):
                 await ruhig(200);
                 out.afterEsc = { same: tree.selectedRow == head, focus: ad.activeElement == tree || tree.contains(ad.activeElement) };
               } finally {
+                KS.beobachter.observe = obsOrig;
                 panel()?.hidePopup();
                 Services.io.offline = false;
                 Services.io.manageOfflineStatus = manage;

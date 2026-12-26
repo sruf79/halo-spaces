@@ -49596,7 +49596,10 @@ Neu
           const quelle = await ordner("Finger Quelle"), ziel = await ordner("Finger Ziel");
           const betreffe = f => { const l = []; for (const h of f.messages) l.push(h.subject); return l.sort(); };
           const gleich = (a, b) => JSON.stringify([...a].sort()) == JSON.stringify([...b].sort());
-          const ablegen = (f, betreff, zeit) => f.QueryInterface(Ci.nsIMsgLocalMailFolder).addMessage(unescape(encodeURIComponent("From - Sat Oct 17 " + zeit + " 2026\r\nFrom: Finger <finger@example.invalid>\r\nTo: Halo Test <halo@example.invalid>\r\nSubject: " + betreff + "\r\nDate: Sat, 17 Oct 2026 " + zeit + " +0200\r\nMessage-ID: <halo-" + betreff.replace(/\W/g, "") + "-" + lauf + "@example.invalid>\r\nContent-Type: text/plain; charset=UTF-8\r\n\r\n" + betreff + "\r\n")));
+          // (ohne eigene „From “-Trennzeile: addMessage schreibt sie selbst, MboxMsgOutputStream maskiert eine mitgegebene als
+          // „>From …“ im Kopf der Mail; mit ihr scheiterte das Verschieben in allen drei Fassungen, auch mit dem Aufruf der Maus,
+          // mit 0x80004005 – vermutete Ursache, mausWeg in der Prüfung zur Mehrfachauswahl zeigt es)
+          const ablegen = (f, betreff, zeit) => f.QueryInterface(Ci.nsIMsgLocalMailFolder).addMessage(unescape(encodeURIComponent("From: Finger <finger@example.invalid>\r\nTo: Halo Test <halo@example.invalid>\r\nSubject: " + betreff + "\r\nDate: Sat, 17 Oct 2026 " + zeit + " +0200\r\nMessage-ID: <halo-" + betreff.replace(/\W/g, "") + "-" + lauf + "@example.invalid>\r\nContent-Type: text/plain; charset=UTF-8\r\n\r\n" + betreff + "\r\n")));
           for (let n = 1; n <= 8; n++) ablegen(quelle, "Finger " + n, "10:0" + n + ":00");
           await bis(() => betreffe(quelle).length >= 8, "Testmails Finger", 6000);
           const a3 = await toMail(), ad = a3.document;
@@ -49680,6 +49683,10 @@ Neu
               const o = out[name] = {};
               a3.folderPane.activeModes = modus;
               await ruhig(500);
+              // (der Wechsel der Ordneransicht kann den gezeigten Ordner abwählen, dann hat die Mailliste keine Ansicht:
+              // Quelle wieder zeigen wie in zeigen(), ohne Mindestzahl, weil der erste Fall schon eine Mail verschoben hat)
+              if (a3.gFolder?.URI != quelle.URI || !a3.threadTree._selection) a3.displayFolder(quelle.URI);
+              await bis(() => a3.gFolder?.URI == quelle.URI && a3.threadTree._selection && v()?.rowCount > 0, "Quelle nach Wechsel der Ansicht", 6000);
               await waehle("Finger 8");
               const mz = await zeileVon(betreff);
               if (!mz) { o.fehler = "Mailzeile fehlt"; continue; }
@@ -49710,6 +49717,8 @@ Neu
             }
             a3.folderPane.activeModes = ["all"];
             await ruhig(500);
+            if (a3.gFolder?.URI != quelle.URI || !a3.threadTree._selection) a3.displayFolder(quelle.URI);
+            await bis(() => a3.gFolder?.URI == quelle.URI && a3.threadTree._selection && v()?.rowCount > 0, "Quelle nach Wechsel der Ansicht", 6000);
             const ohneWirkung = async (name, geste) => {
               const o = out[name] = {};
               await waehle("Finger 8");

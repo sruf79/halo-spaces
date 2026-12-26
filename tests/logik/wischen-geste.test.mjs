@@ -5,6 +5,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import vm from "node:vm";
+import { readFileSync } from "node:fs";
 import { lade } from "./lader.mjs";
 
 class Stil {
@@ -65,7 +66,7 @@ function el(tag) {
 }
 
 // Aufbau: Mails (Namen) in der Ansicht, so viele Zeilen wie Mails, alle gefüllt
-function aufbau(namen, { ziel = "trash", prefs: mehr = {} } = {}) {
+function aufbau(namen, { ziel = "trash", prefs: mehr = {}, kartenBreite = 384 } = {}) {
   const prefs = { "extensions.mailcards.discardTo": ziel, ...mehr };
   const { context } = lade({ prefs });
   // Protokoll abgefangen
@@ -128,7 +129,7 @@ function aufbau(namen, { ziel = "trash", prefs: mehr = {} } = {}) {
     row.dataset.properties = "";
     row.querySelector = s => (s == ".card-container" ? karte : null);
     row.getBoundingClientRect = () => ({ top: row._index * 70, left: 0, width: 400, height: 70, right: 400, bottom: row._index * 70 + 70 });
-    karte.getBoundingClientRect = () => ({ top: row._index * 70 + 4, left: 8, width: 384, height: 62, right: 392, bottom: row._index * 70 + 66 });
+    karte.getBoundingClientRect = () => ({ top: row._index * 70 + 4, left: 8, width: kartenBreite, height: 62, right: 8 + kartenBreite, bottom: row._index * 70 + 66 });
     zeilen.push(row);
     return row;
   };
@@ -218,10 +219,15 @@ function aufbau(namen, { ziel = "trash", prefs: mehr = {} } = {}) {
       await warte(pause);
     }
   };
+  // ein Rad-Ereignis mit beiden Richtungen
+  const rad2 = (row, dx, dy) => tree.l.wheel[0]({
+    deltaX: dx, deltaY: dy, deltaMode: 0, ctrlKey: false, shiftKey: false, preventDefault() {},
+    target: { closest: () => row },
+  });
   const ganz = Array(10).fill(40); // 400 px nach links, über die volle Schwelle
   const rahmen = () => tree.children.filter(c => c.className == "mc-wisch");
   const kapsel = () => rahmen()[0]?.children[0]?.children[0]?.children[0];
-  return { win, haupt, tree, zeilen, ansicht, mail, imOrdner, geloescht, gelesen, fehler, archivierer, rueckfragen, protokoll, fuellen, warte, wische, rad, ganz, rahmen, kapsel };
+  return { win, haupt, tree, zeilen, ansicht, mail, imOrdner, geloescht, gelesen, fehler, archivierer, rueckfragen, protokoll, fuellen, warte, wische, rad, rad2, ganz, rahmen, kapsel };
 }
 
 test("Wischen (Geste): ist die Ansicht der Zeile voraus (neue Mail, Zeile noch nicht neu gefüllt), trifft die Geste nie die unsichtbare Mail", async () => {
@@ -431,4 +437,77 @@ test("Wischen (Messen): wischMessen an – ganz gewischt löst nichts aus (kein 
   assert.equal(b.archivierer.length, 0);
   assert.deepEqual(b.gelesen, []);
   assert.deepEqual(b.fehler, []);
+});
+
+// Echte Trackpad-Reihen (Messprotokoll des Maintainers, nur Zeiten und Deltas): [ms, deltaX, deltaY] bei Kartenbreite 530,5
+// (volle Schwelle rechts 292 px). Langsames, geführtes Wischen mit Schritten von 1 bis 4 px und ein einzelnes Ereignis
+// mit größerem dy als dx brechen nicht mehr ab und lösen keine Sperre des Nachlaufs aus.
+const REIHEN = JSON.parse(readFileSync(new URL("./wischen-reihen.json", import.meta.url), "utf8"));
+const OFFEN_ERWARTET = ["5", "22", "74"];
+const VOLL_ERWARTET = ["15", "16", "33", "35", "78"];
+
+async function reiheSpielen(nr) {
+  const { breite, rad } = REIHEN[nr];
+  const a = aufbau(["M", "K"], { prefs: LOG, kartenBreite: breite });
+  let vorher = 0;
+  for (const [t, dx, dy] of rad) {
+    await a.warte(Math.max(0, t - vorher));
+    vorher = t;
+    a.rad2(a.zeilen[0], dx, dy);
+  }
+  await a.warte(4000);
+  const z = wischZeilen(a).map(x => JSON.parse(x[1]));
+  return { a, ausgang: z.at(-1)?.ausgang, zeilen: z.length };
+}
+
+test("Wischen (echte Reihen): Reihen 5, 22 und 74 bleiben offen, 15, 16, 33, 35 und 78 lösen aus – kein Abbruch durch einzelne Zitterschritte, keine Sperre bei langsamem Führen", async () => {
+  for (const nr of OFFEN_ERWARTET) {
+    const r = await reiheSpielen(nr);
+    assert.equal(r.ausgang, "offen", `Reihe ${nr}`);
+    assert.deepEqual(r.a.gelesen, [], `Reihe ${nr}`);
+  }
+  for (const nr of VOLL_ERWARTET) {
+    const r = await reiheSpielen(nr);
+    assert.equal(r.ausgang, "ausgelöst", `Reihe ${nr}`);
+    assert.deepEqual(r.a.gelesen, ["M"], `Reihe ${nr}`);
+  }
+});
+
+test("Wischen (Richtung): ein einzelner Zitterschritt mit dy größer als dx bricht die laufende Geste und die offene Kapsel nicht ab", async () => {
+  const a = aufbau(["M", "K"]);
+  const r0 = a.zeilen[0];
+  await a.wische(r0, [40, 40, 40, 40], 0);
+  a.rad2(r0, 0, 1);
+  await a.warte(16);
+  await a.wische(r0, [40, 40, 40, 40, 40, 40], 400);
+  assert.deepEqual(a.geloescht, ["M"], "Zitterschritt mitten im Wisch");
+  // offene Kapsel
+  const b = aufbau(["M", "K"]);
+  await b.wische(b.zeilen[0], [20, 20, 20], 250);
+  assert.equal(b.rahmen().length, 1);
+  b.rad2(b.zeilen[0], 0, 1);
+  await b.warte(600);
+  assert.equal(b.rahmen().length, 1, "Zitterschritt schließt die offene Kapsel nicht");
+});
+
+test("Wischen (Richtung): echtes senkrechtes Scrollen mitten in der Geste und bei offener Kapsel bricht ab", async () => {
+  const a = aufbau(["M", "K"]);
+  const r0 = a.zeilen[0];
+  await a.wische(r0, [40, 40], 0);
+  for (const dy of [-40, -40, -40, -40]) {
+    a.rad2(r0, 0, dy);
+    await a.warte(16);
+  }
+  await a.warte(1000);
+  assert.deepEqual(a.geloescht, []);
+  assert.equal(a.rahmen().length, 0, "Karte zurück, Kapsel weg");
+  const b = aufbau(["M", "K"]);
+  await b.wische(b.zeilen[0], [20, 20, 20], 250);
+  assert.equal(b.rahmen().length, 1);
+  for (const dy of [-5, -5]) {
+    b.rad2(b.zeilen[0], 0, dy);
+    await b.warte(16);
+  }
+  await b.warte(600);
+  assert.equal(b.rahmen().length, 0, "Scrollen schließt die offene Kapsel");
 });

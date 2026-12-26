@@ -46,6 +46,14 @@ const WISCH_NACHLAUF_FENSTER = 6;
 // mehr als das 1,5-Fache des vorigen und mindestens 4 px mehr
 const WISCH_ANSTIEG = 1.5;
 const WISCH_ANSTIEG_PX = 4;
+// Nachlauf nur, wenn zuvor wirklich schnell gezogen wurde: das größte Mittel von 4 Schritten in den letzten 30 Schritten
+// (Spitzenmittel) mindestens so viele px; langsames, geführtes Wischen (Schritte 1 bis 4, oft gleich bleibend) ist keiner
+const WISCH_NACHLAUF_SPITZE_PX = 8;
+const WISCH_NACHLAUF_SPITZE_FENSTER = 30;
+// Richtung in der laufenden Geste: Summe der Ereignisse der letzten 100 ms; erst ab 8 px senkrecht und mehr als
+// waagerecht bricht sie ab (ein einzelner Zitterschritt mit dy größer als dx nicht)
+const WISCH_RICHTUNG_MS = 100;
+const WISCH_SENKRECHT_PX = 8;
 // Karte gleitet zurück (weich auslaufend), nach dem Auslösen höchstens so lange waagerechtes Rad schlucken
 const WISCH_ZURUECK_MS = 400;
 const WISCH_SCHLUCKEN_MS = 300;
@@ -166,9 +174,24 @@ function wischAnstieg(schritte) {
   return b > a * WISCH_ANSTIEG && b - a >= WISCH_ANSTIEG_PX;
 }
 
-// Zustand der Geste: { phase: zieht|offen|voll|aus|zurueck, x, seite, vollSeit, schritte, nachlauf }
+// Spitzenmittel: das größte Mittel von je 4 aufeinander folgenden Schritten in den letzten 30 Schritten (verlauf: Beträge)
+function wischSpitze(verlauf) {
+  const v = verlauf.slice(-(WISCH_NACHLAUF_SPITZE_FENSTER + 3));
+  let spitze = 0;
+  for (let i = 0; i + 4 <= v.length; i++) {
+    spitze = Math.max(spitze, (v[i] + v[i + 1] + v[i + 2] + v[i + 3]) / 4);
+  }
+  return spitze;
+}
+
+// Überwiegt in der Richtungssumme (letzte 100 ms) das Senkrechte? Erst ab 8 px und mehr als waagerecht
+function wischSenkrecht(sx, sy) {
+  return Math.abs(sy) >= WISCH_SENKRECHT_PX && Math.abs(sy) > Math.abs(sx);
+}
+
+// Zustand der Geste: { phase: zieht|offen|voll|aus|zurueck, x, seite, vollSeit, schritte, verlauf, nachlauf }
 function wischNeu() {
-  return { phase: "zieht", x: 0, seite: null, vollSeit: null, schritte: [], nachlauf: false };
+  return { phase: "zieht", x: 0, seite: null, vollSeit: null, schritte: [], verlauf: [], nachlauf: false };
 }
 
 // Nächster Zustand. Ereignisse: { typ: "bewegung", dx, breite, seiten, t } und { typ: "pause", t }.
@@ -183,7 +206,8 @@ function wischZustand(z, e) {
       nachlauf = false;
       schritte = schritte.slice(-1);
     }
-    nachlauf ||= wischNachlauf(schritte);
+    const verlauf = [...(z.verlauf || []), Math.abs(e.dx)].slice(-(WISCH_NACHLAUF_SPITZE_FENSTER + 3));
+    nachlauf ||= wischNachlauf(schritte) && wischSpitze(verlauf) >= WISCH_NACHLAUF_SPITZE_PX;
     let x = wischVersatz(z.x, e.dx, e.breite, e.seiten);
     const seite = wischSeite(x);
     let voll = false;
@@ -197,7 +221,7 @@ function wischZustand(z, e) {
         }
       }
     }
-    return { ...z, x, seite, schritte, nachlauf, phase: voll ? "voll" : "zieht", vollSeit: voll ? (z.phase == "voll" ? z.vollSeit : e.t) : null, warte: 0 };
+    return { ...z, x, seite, schritte, verlauf, nachlauf, phase: voll ? "voll" : "zieht", vollSeit: voll ? (z.phase == "voll" ? z.vollSeit : e.t) : null, warte: 0 };
   }
   if (e.typ == "pause") {
     if (z.phase == "voll") {
@@ -205,9 +229,9 @@ function wischZustand(z, e) {
       return rest > 0 ? { ...z, warte: rest } : { ...z, phase: "aus", warte: 0 };
     }
     if (z.seite && Math.abs(z.x) >= WISCH_HALB_PX) {
-      return { ...z, phase: "offen", x: Math.sign(z.x) * WISCH_RUHE_PX, schritte: [], nachlauf: false, warte: 0 };
+      return { ...z, phase: "offen", x: Math.sign(z.x) * WISCH_RUHE_PX, schritte: [], verlauf: [], nachlauf: false, warte: 0 };
     }
-    return { ...z, phase: "zurueck", x: 0, seite: null, schritte: [], nachlauf: false, warte: 0 };
+    return { ...z, phase: "zurueck", x: 0, seite: null, schritte: [], verlauf: [], nachlauf: false, warte: 0 };
   }
   return z;
 }
@@ -271,6 +295,8 @@ class EnhancerMailwischen {
     let g = null;
     // vor dem Beginn: aufsummierter Weg auf einer Karte { row, sx, sy, t, senkrecht }
     let vor = null;
+    // Rad-Ereignisse der letzten 100 ms [t, dx, dy] für die Richtung in der laufenden Geste
+    let richtung = [];
     // nach dem Auslösen: bis dahin waagerechtes Rad schlucken (Schwung)
     let schlucken = 0;
     // Karten, die hinausgleiten (Zeile → Lauf); Thunderbird füllt die Zeile danach mit einer anderen Mail
@@ -934,13 +960,16 @@ class EnhancerMailwischen {
           return;
         }
         const row = event.target?.closest?.('tr[is="thread-card"]');
-        if (g && g.z.phase == "offen" && (row !== g.row || !waagerecht)) {
+        richtung = richtung.filter(r => t - r[0] <= WISCH_RICHTUNG_MS);
+        richtung.push([t, event.deltaX, event.deltaY]);
+        const senkrecht = wischSenkrecht(richtung.reduce((a, r) => a + r[1], 0), richtung.reduce((a, r) => a + r[2], 0));
+        if (g && g.z.phase == "offen" && (row !== g.row || senkrecht)) {
           // offene Kapsel: senkrechtes Scrollen oder Wischen auf einer anderen Karte schließt sie
           zurueck(g);
         }
         if (g) {
-          if (!wischZaehlt(event.deltaX, event.deltaY, true)) {
-            // wieder überwiegend senkrecht: Karte zurück, Liste scrollt wie immer
+          if (senkrecht) {
+            // wieder überwiegend senkrecht (Summe der letzten 100 ms, kein einzelner Zitterschritt): Karte zurück, Liste scrollt wie immer
             zurueck(g);
             return;
           }
@@ -968,11 +997,13 @@ class EnhancerMailwischen {
           }
           const geste = beginnen(row, vor.key);
           const dx = vor.sx;
+          const vor0y = vor.sy;
           vor = null;
           if (!geste) {
             return;
           }
           g = geste;
+          richtung = [[t, dx, vor0y]];
           event.preventDefault();
           g.z = wischZustand(g.z, { typ: "bewegung", dx, breite: g.breite, seiten: g.seiten, t });
           protGeste(g, eintrag);

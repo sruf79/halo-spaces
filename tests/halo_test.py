@@ -48747,6 +48747,51 @@ Neu
         return ok, f"{res}"
     check("Ordnerliste: „Auf meinem Mac“ klappt trotz Suchordner mit Treffern zu, mit eigenen Mails nicht", local_collapse, results)
 
+    def finger_grundlage():
+        # Ziehen mit dem Finger, Grundlage Halten: nach dem Anheben verhindert hookTouchHoldDrag die Touch-Bewegung auf der
+        # ziehbaren Fläche (sonst scrollt das System und schickt pointercancel, das Ziehen bricht ab), vorher nicht; neben
+        # der Fläche und am Fenster nie (kein bremsender Hörer am Fenster). Echte Ereignisse in Gecko an einer eigenen
+        # Fläche in der Mailansicht; das Scrollen des Systems lösen künstliche Ereignisse nicht aus (Abnahme am Touchgerät)
+        res = m.js(r"""
+          const { ExtensionParent } = ChromeUtils.importESModule("resource://gre/modules/ExtensionParent.sys.mjs");
+          const g = ExtensionParent.GlobalManager.getExtension(%s)?.experimentAPIManager?.global;
+          const hook = g && Cu.evalInSandbox("typeof hookTouchHoldDrag == 'function' ? hookTouchHoldDrag : null", g);
+          if (!hook) return { hook: false };
+          const a3 = await toMail(), ad = a3.document, H = "http://www.w3.org/1999/xhtml";
+          const box = ad.createElementNS(H, "div"), item = ad.createElementNS(H, "div"), neben = ad.createElementNS(H, "div");
+          box.style.cssText = "position: fixed; left: 40px; top: 40px; width: 200px; height: 120px; z-index: 99999";
+          neben.style.cssText = "position: fixed; left: 300px; top: 40px; width: 80px; height: 80px; z-index: 99999";
+          item.style.cssText = "width: 200px; height: 40px";
+          box.append(item); ad.body.append(box, neben);
+          const ruf = [];
+          const aus = hook(a3, { pick: e => (box.contains(e.target) ? { el: e.target } : null), lift: () => (ruf.push("lift"), true),
+            move: () => ruf.push("move"), drop: () => ruf.push("drop"), cancel: () => ruf.push("cancel") }, [box]);
+          const r = item.getBoundingClientRect(), x = r.left + 20, y = r.top + 20;
+          const zeiger = (type, dx = 0) => item.dispatchEvent(new a3.PointerEvent(type, { bubbles: true, cancelable: true, composed: true, pointerId: 7,
+            pointerType: "touch", isPrimary: true, clientX: x + dx, clientY: y, button: 0, buttons: type == "pointerup" ? 0 : 1 }));
+          const beruehren = el => { const e = new a3.Event("touchmove", { bubbles: true, cancelable: true, composed: true }); el.dispatchEvent(e); return e.defaultPrevented; };
+          const out = { hook: true };
+          try {
+            zeiger("pointerdown");
+            out.vorher = beruehren(item);
+            // langes Drücken des Systems (unter Linux während des Haltens): Kontextmenü an derselben Stelle
+            const menu = new a3.MouseEvent("contextmenu", { bubbles: true, cancelable: true, composed: true, clientX: x, clientY: y, button: 0 });
+            item.dispatchEvent(menu);
+            out.menu = menu.defaultPrevented;
+            out.nachher = beruehren(item);
+            out.neben = beruehren(neben);
+            out.fenster = beruehren(ad.documentElement);
+            zeiger("pointermove", 60); zeiger("pointerup", 60);
+            out.ruf = ruf.slice();
+            out.danach = beruehren(item);
+          } finally { aus(); box.remove(); neben.remove(); }
+          return out;""" % json.dumps(ADDON_ID))
+        ok = (res.get("hook") and res.get("vorher") is False and res.get("menu") is True and res.get("nachher") is True
+              and res.get("neben") is False and res.get("fenster") is False and res.get("ruf") == ["lift", "move", "drop"] and res.get("danach") is False)
+        return ok, f"{res}"
+    check("Touch: Halten mit dem Finger – nach dem Anheben ist die Touch-Bewegung auf der ziehbaren Fläche verhindert, vorher nicht, daneben und am Fenster nie",
+          finger_grundlage, results)
+
     server_checks(m, results)
 
     def update_live_code():

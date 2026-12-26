@@ -10592,6 +10592,206 @@ function hookTouchMenu(el, restorers) {
   });
 }
 
+// ---------- Ziehen mit dem Finger nach kurzem Halten (Touchscreen) ----------
+// Gemeinsame Grundlage für Mail auf Ordner und Termin verschieben bzw. verlängern: mit dem Finger beginnt das Ziehen
+// erst, wenn er TOUCH_HOLD_MS lang fast still liegt (Vorbild iPad). Bewegt er sich vorher weiter als TOUCH_HOLD_SLOP,
+// ist es Scrollen und bleibt es bis zum Loslassen; so wird Scrollen nie zum Ziehen. 500 ms: die Haltezeit des iPad und
+// Geckos Wert für langes Drücken (ui.click_hold_context_menus.delay). 10 px: Fingerspitzen zittern beim Halten um
+// einige Pixel (die Mehrwochen-Ansicht nimmt 6 px als Tippen), deutlich weniger, als ein Wischer zum Scrollen braucht.
+// Maus, Trackpad und Stift laufen hier nicht durch (nur pointerType touch) und ziehen wie bisher.
+const TOUCH_HOLD_MS = 500;
+const TOUCH_HOLD_SLOP = 10;
+// Angehoben wird beim langen Drücken des Systems (contextmenu während des Haltens, Linux): erst danach fragt Gecko bei
+// der nächsten Touch-Bewegung neu, ob das Programm sie verhindert (NeedsContentResponseAfterLongTap). Der eigene
+// Zeitgeber hebt nur als Rückfall an, TOUCH_HOLD_LATE nach der Haltezeit (Windows meldet langes Drücken erst beim
+// Loslassen; ob Gecko dort neu fragt, zeigt nur die Messung am Gerät)
+const TOUCH_HOLD_LATE = 50;
+// Protokoll für die Messung am Touchgerät: je Ereignis Art, ms seit dem Aufsetzen, Lage, angehoben, verhindert
+const TOUCH_LOG_PREF = "extensions.mailcards.touchLog";
+// Was ein Finger gerade tut: dx, dy Weg seit dem Aufsetzen, ms Zeit seit dem Aufsetzen. "scroll": weiter als die
+// Schwelle bewegt (Scrollen, nie mehr Ziehen), "lift": lange genug still (Ziehen beginnt), "wait": noch offen
+function touchHoldDecide(dx, dy, ms, hold = TOUCH_HOLD_MS, slop = TOUCH_HOLD_SLOP) {
+  if (dx * dx + dy * dy > slop * slop) {
+    return "scroll";
+  }
+  return ms >= hold ? "lift" : "wait";
+}
+
+// Halten und Ziehen mit dem Finger im Fenster win, auf den Flächen areas (Elemente, auf denen gezogen werden kann, z. B.
+// die Mailliste; ein Vorfahr des Elements, an dem hookTouchMenu hört, damit das lange Drücken zuerst hier ankommt).
+// h.pick(event) liefert zum Aufsetzen den Gegenstand (oder null: nichts zu ziehen), h.lift(ctx, s) beginnt das Ziehen
+// (false: doch nicht), h.move(ctx, event) folgt dem Finger, h.drop(ctx, event) legt ab, h.cancel(ctx) bricht ab (System
+// bricht die Geste ab, Finger ohne Weg losgelassen). Nach dem Anheben verhindert ein nicht passiver touchmove-Hörer an
+// den Flächen das Scrollen des Systems (sonst schickt Gecko pointercancel und das Ziehen bricht ab); vor dem Anheben
+// tut er nichts, Wischen bleibt Scrollen. Nur an den Flächen, nie am Fenster: dort müsste jedes Scrollen mit dem Finger
+// auf das Programm warten. Am Fenster hängen nur passive Zeiger-Hörer. Während des Ziehens zeigt der Finger kein
+// Kontextmenü; hebt er nach dem Halten ohne Weg ab, kommt das unterdrückte Kontextmenü an derselben Stelle nach.
+// Liefert die Funktion zum Aushängen.
+function hookTouchHoldDrag(win, h, areas) {
+  const places = [...(areas || [])].filter(Boolean);
+  const holdMs = TOUCH_HOLD_MS + TOUCH_HOLD_LATE;
+  let s = null;
+  let replay = false;
+  // (nach einem Ziehen mit Weg: ein langes Drücken, das Windows erst beim Loslassen meldet, öffnet kein Menü mehr)
+  let quietUntil = 0;
+  const now = () => win.performance.now();
+  const record = event => {
+    if (!Services.prefs.getBoolPref(TOUCH_LOG_PREF, false)) {
+      return;
+    }
+    const p = event.changedTouches?.[0] || event;
+    log("touch", event.type, s ? Math.round(now() - s.t0) : "-", Math.round(p.clientX), Math.round(p.clientY),
+      s?.lifted ? "angehoben" : "-", event.defaultPrevented ? "verhindert" : "-");
+  };
+  const stop = () => {
+    if (s) {
+      win.clearTimeout(s.timer);
+    }
+    s = null;
+  };
+  const lift = () => {
+    if (!s || s.lifted) {
+      return;
+    }
+    let ok = false;
+    try {
+      ok = h.lift(s.ctx, s);
+    } catch (e) {
+      log("touch lift error", String(e).slice(0, 160));
+    }
+    if (!ok) {
+      stop();
+      return;
+    }
+    s.lifted = true;
+  };
+  const onDown = event => {
+    if (event.pointerType != "touch" || !event.isPrimary) {
+      return;
+    }
+    // (ein zweiter Finger oder ein verlorenes Loslassen: alles Laufende abbrechen, nichts ablegen)
+    if (s) {
+      const old = s;
+      stop();
+      if (old.lifted) {
+        h.cancel(old.ctx);
+      }
+    }
+    const ctx = h.pick(event);
+    if (ctx) {
+      s = { id: event.pointerId, x0: event.clientX, y0: event.clientY, t0: now(), ctx, lifted: false, moved: false, menu: null };
+      s.timer = win.setTimeout(lift, holdMs);
+    }
+    record(event);
+  };
+  const onMove = event => {
+    if (!s || event.pointerId != s.id) {
+      return;
+    }
+    const step = touchHoldDecide(event.clientX - s.x0, event.clientY - s.y0, now() - s.t0, holdMs);
+    if (!s.lifted) {
+      // (vor dem Halten bewegt: Scrollen; der Zeitgeber kann knapp hinter dem letzten Ereignis liegen)
+      if (step == "scroll") {
+        stop();
+      } else if (step == "lift") {
+        lift();
+      }
+      return;
+    }
+    // (passiver Hörer: kein preventDefault, nur andere Hörer fernhalten)
+    event.stopPropagation();
+    // (Zittern beim Halten zählt nicht als Weg: sonst würde ein Termin um eine Viertelstunde verschoben)
+    s.moved ||= step == "scroll";
+    if (s.moved) {
+      h.move(s.ctx, event);
+    }
+  };
+  const onUp = event => {
+    if (!s || event.pointerId != s.id) {
+      return;
+    }
+    record(event);
+    const old = s;
+    stop();
+    if (!old.lifted) {
+      return;
+    }
+    event.stopPropagation();
+    if (old.moved) {
+      quietUntil = now() + 400;
+    }
+    if (event.type == "pointerup" && old.moved) {
+      h.drop(old.ctx, event);
+      return;
+    }
+    h.cancel(old.ctx);
+    // gehalten und ohne Weg losgelassen: das unterdrückte Kontextmenü des Systems nachholen
+    if (!old.moved && old.menu && event.type == "pointerup") {
+      replay = true;
+      try {
+        win.windowUtils.sendMouseEvent("contextmenu", old.menu.x, old.menu.y, 2, 1, 0, false, 0, TOUCH_SOURCE);
+      } catch (e) {
+        log("touch menu replay error", String(e).slice(0, 160));
+      } finally {
+        replay = false;
+      }
+    }
+  };
+  const onMenu = event => {
+    if (replay) {
+      return;
+    }
+    if (!s) {
+      if (now() < quietUntil && (event.inputSource ?? event.mozInputSource) == TOUCH_SOURCE) {
+        event.preventDefault();
+        event.stopPropagation();
+      }
+      return;
+    }
+    // (das lange Drücken des Systems: Ziehen beginnt jetzt, der eigene Zeitgeber ist nur der Rückfall)
+    if (!s.lifted && touchHoldDecide(event.clientX - s.x0, event.clientY - s.y0, 0) != "scroll") {
+      lift();
+    }
+    if (s?.lifted) {
+      event.preventDefault();
+      event.stopPropagation();
+      s.menu = { x: event.clientX, y: event.clientY };
+    }
+    record(event);
+  };
+  const onTouch = event => {
+    if (event.type == "touchmove" && s?.lifted) {
+      event.preventDefault();
+    }
+    record(event);
+  };
+  // Fenster: nur passive Zeiger-Hörer (bremsen kein Scrollen); Flächen: touchmove nicht passiv, touchstart nur fürs Protokoll
+  const atWin = [["pointerdown", onDown], ["pointermove", onMove], ["pointerup", onUp], ["pointercancel", onUp]];
+  const atArea = [["touchstart", onTouch, true], ["touchmove", onTouch, false], ["contextmenu", onMenu, false]];
+  for (const [type, fn] of atWin) {
+    win.addEventListener(type, fn, { capture: true, passive: true });
+  }
+  for (const el of places) {
+    for (const [type, fn, passive] of atArea) {
+      el.addEventListener(type, fn, { capture: true, passive });
+    }
+  }
+  return () => {
+    for (const [type, fn] of atWin) {
+      win.removeEventListener(type, fn, { capture: true });
+    }
+    for (const el of places) {
+      for (const [type, fn] of atArea) {
+        el.removeEventListener(type, fn, { capture: true });
+      }
+    }
+    if (s?.lifted) {
+      h.cancel(s.ctx);
+    }
+    stop();
+  };
+}
+
 // Adressbuch wie Apple Kontakte: nie eine Kontaktliste ohne gewählten Kontakt.
 // Beim Öffnen und nach jedem Neuaufbau der Liste (Buchwechsel, Suche, Löschen)
 // den zuletzt gewählten Kontakt wieder wählen, sonst den ersten Kontakt aus

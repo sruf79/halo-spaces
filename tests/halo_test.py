@@ -7636,13 +7636,21 @@ FIND_SHAPE_JS = r"""
               sh: fcs(close).boxShadow },
       options: [...fb.querySelectorAll(".findbar-container > checkbox")].filter(e => R(e).w > 0).length,
       replace: (() => { const b = fb.querySelector("#findbar-replaceButton"); return b ? { w: R(b).w, radius: parseFloat(fcs(b).borderTopLeftRadius), bg: fcs(b).backgroundColor, sh: fcs(b).boxShadow } : null; })() });
-    // Pfeil unter der Maus: Kreis 20 px mit Lichtkante (::after), gedrückt ohne Licht mit innerem Schatten
+    // Pfeil unter der Maus: Kreis 20 px mit Lichtkante (::after); gedrückt wird die ganze Kapsel hell (beide Hälften
+    // mit Schleier und Rand 1 px außen), der Kreis blasser ohne inneren Schatten, nach dem Loslassen wieder der Ruhewert
+    // (Ruhewert erst nach dem Überblenden lesen: mit dem ersten Treffer werden die Pfeile frei und blenden 0,45 s über)
+    await sleep(600);
+    const ruhe = [fcs(prev).boxShadow, fcs(next).boxShadow];
     InspectorUtils.addPseudoClassLock(prev, ":hover"); await sleep(200);
     const ha = fcs(prev, "::after");
     out.arrowHover = { op: ha.opacity, sh: ha.boxShadow, w: parseFloat(ha.width), h: parseFloat(ha.height), line: fcs(next).backgroundImage };
     InspectorUtils.addPseudoClassLock(prev, ":active"); await sleep(200);
-    out.arrowPress = { sh: fcs(prev, "::after").boxShadow, bg: fcs(prev, "::after").backgroundColor, hoverBg: ha.backgroundColor };
-    InspectorUtils.removePseudoClassLock(prev, ":active"); InspectorUtils.removePseudoClassLock(prev, ":hover"); await sleep(100);
+    out.arrowPress = { sh: fcs(prev, "::after").boxShadow, bg: fcs(prev, "::after").backgroundColor, hoverBg: ha.backgroundColor,
+                       box: [fcs(prev).boxShadow, fcs(next).boxShadow], ruhe };
+    InspectorUtils.removePseudoClassLock(prev, ":active"); InspectorUtils.removePseudoClassLock(prev, ":hover");
+    // (Ausblenden dauert 0,45 s)
+    await sleep(800);
+    out.arrowPress.nach = [fcs(prev).boxShadow, fcs(next).boxShadow];
     await type("Xyzzy Qwv");
     const st = fb.querySelector(".findbar-find-status"), s2 = R(st), t2 = R(tb);
     out.notfound = { status: tb.getAttribute("status"), bg: fcs(tb).backgroundColor, text: st.textContent,
@@ -7672,15 +7680,29 @@ def find_shape_ok(s, compose):
           and d.get("w", 0) >= 30 and d.get("icon") == "none" and d.get("right")
           and 23 <= d.get("h", 0) <= 25 and cap(d.get("radius")) and same_color(d.get("bg"), s["control"])
           and s.get("options") == 4
-          # Pfeil unter der Maus: Kreis 20 px mit Lichtkante, Trennstrich weg; gedrückt mit innerem Schatten
+          # Pfeil unter der Maus: Kreis 20 px mit Lichtkante, Trennstrich weg; gedrückt wird die ganze Kapsel hell (beide
+          # Hälften mit Schleier und Rand 1 px außen, anders als in Ruhe, danach wieder Ruhe), der Kreis blasser ohne
+          # inneren Schatten (designer 22.12.2026 Antwort 9 „Pfeile mitnehmen“, wie die Kapseln der Spaces)
           and (s.get("arrowHover") or {}).get("op") == "1" and s["arrowHover"].get("w") == 20 and s["arrowHover"].get("h") == 20
           and s["arrowHover"].get("sh", "").startswith("rgba(255, 255, 255") and "inset" in s["arrowHover"].get("sh", "")
           and s["arrowHover"].get("line") == "none"
-          and "inset" in (s.get("arrowPress") or {}).get("sh", "") and not (s.get("arrowPress") or {}).get("sh", "").startswith("rgba(255, 255, 255")
+          and find_arrow_press_ok(s.get("arrowPress"))
           and (not compose or (s.get("replace") and s["replace"]["w"] > 30 and cap(s["replace"]["radius"]) and same_color(s["replace"]["bg"], s["control"])))
           and nf.get("status") == "notfound" and nf.get("text") and nf.get("inField") and same_color(nf.get("bg"), s["control"])
           and same_color(nf.get("color"), s["tertiary"]))
     return ok, f"{s}"
+
+
+def find_arrow_press_ok(p):
+    """Gedrückter Pfeil der Suchleiste: Kreis (::after) blass ohne Schatten; beide Hälften der Pfeil-Kapsel tragen
+    gedrückt einen deckenden Schleier (999px inset) und einen Rand 1 px außen, sichtbar anders als in Ruhe, und kehren
+    nach dem Loslassen zum Ruhewert zurück."""
+    p = p or {}
+    box, nach, rest = p.get("box") or [], p.get("nach") or [], p.get("ruhe") or []
+    hell = lambda sh, r: ("999px inset" in visible_shadow(sh) and bool(re.search(r"0px 0px 0px 1px(?! inset)", visible_shadow(sh)))
+                          and visible_shadow(sh) != visible_shadow(r))
+    return (p.get("sh") == "none" and rgba_alpha(p.get("bg")) > 0
+            and len(box) == 2 and len(rest) == 2 and all(hell(b, r) for b, r in zip(box, rest)) and nach == rest)
 
 
 COMPOSE_CHECK_JS = r"""

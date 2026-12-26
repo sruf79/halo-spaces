@@ -21355,14 +21355,18 @@ def server_checks(m, results):
               const orig = AA.update; AA.update = async () => ({ refreshed: "no", server: null });
               try {
                 const job = await Promise.race([w.__mcArchiveAccount(server), wait(60000).then(() => null)]);
-                const ordner = job ? job.done.map(x => x.folder.prettyName) : [];
-                out.lauf = { ende: !!job, ordner: ordner.length, nichtKopiert: ordner.filter(n => job.failed.includes(n)).length };
+                // Ordnername wie in der App (prettyName, sonst localizedName, sonst name): ab Thunderbird 162 ist prettyName
+                // leer, „Nicht kopiert“ nennt die Ordner trotzdem beim Namen; ein leerer Name zählt als Fehler
+                const name = f => f.prettyName || f.localizedName || f.name || "";
+                const ordner = job ? job.done.map(x => name(x.folder)) : [];
+                out.lauf = { ende: !!job, ordner: ordner.length, nichtKopiert: ordner.filter(n => job.failed.includes(n)).length,
+                  ohneName: ordner.filter(n => !n).length + (job ? job.failed.filter(n => !n).length : 0) };
               } finally { AA.update = orig; }
               return out;""" % (ADDON_ID, key))
             l = res.get("lauf") or {}
             ok = (res.get("abruf") == {"refreshed": "no", "server": None} and res.get("heil") == {"refreshed": "yes", "server": None}
                   and res.get("kalStreng") == "fehler"
-                  and l.get("ende") and l.get("ordner", 0) > 0 and l.get("nichtKopiert") == l.get("ordner"))
+                  and l.get("ende") and l.get("ordner", 0) > 0 and l.get("nichtKopiert") == l.get("ordner") and l.get("ohneName") == 0)
             return ok, f"{res}"
         check("Testkonto: Konto lokal archivieren – nicht vollständig gelesene Ordner (Abruf gescheitert) und nicht lesbare Kalender stehen unter „Nicht kopiert“ statt „✓“", archive_incomplete_source, results)
 

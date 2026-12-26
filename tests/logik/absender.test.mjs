@@ -169,3 +169,22 @@ test("Absenderbild: localOnly holt nichts aus dem Netz und merkt kein leeres Erg
   assert.equal(r?.src, "data:logo");
   assert.equal(b.aufrufe, 0);
 });
+
+test("Absenderbild: localOnly-Suche merkt nach dem Umschalten des Schalters nichts mehr", async () => {
+  const { AvatarResolver } = lade();
+  const r = Object.create(AvatarResolver.prototype);
+  r.getWindow = () => ({});
+  r.byEmail = new Map();
+  r.pending = new Map();
+  r.domainPending = new Map();
+  r.generation = 0;
+  let fertig;
+  r._resolve = () => new Promise(res => { fertig = res; });
+  // Suche im Terminfenster läuft, dann wird der Schalter umgeschaltet, dann endet die Suche
+  const laeuft = r.resolve("x@firma-beispiel.at", { localOnly: true });
+  r.forget();
+  fertig({ src: "data:logo", small: true });
+  assert.equal(await laeuft, null);
+  assert.equal(r.byEmail.has("x@firma-beispiel.at"), false);
+  assert.equal(r.peek("x@firma-beispiel.at"), undefined);
+});

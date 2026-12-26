@@ -27,6 +27,191 @@ function conversationRoot(view, i) {
   }
 }
 
+// Gemerkte Ergebnisse je Ansicht der Mailliste (Doppelte, neueste Mail einer
+// zugeklappten Unterhaltung): fillRow fragt für jede Karte, ohne Merkliste
+// liefe jede Karte einer langen Unterhaltung bis zu deren Anfang bzw. durch
+// alle ihre Mails. Verworfen, sobald sich Zeilenzahl, Sortierung oder Ansicht
+// ändern; memo ist eine WeakMap je Ansicht (null: nichts merken)
+const ROW_DUMMY = 0x20000000; // Überschrift einer Gruppe („Grouped by Sort“)
+function rowMemoFor(memo, view) {
+  if (!memo || !view) {
+    return null;
+  }
+  let key;
+  try {
+    key = `${view.rowCount}|${view.sortType}|${view.sortOrder}|${view.viewFlags}`;
+  } catch {
+    return null; // gewollt: Ansicht im Abbau, dann ohne Merkliste
+  }
+  let m = memo.get(view);
+  if (!m || m.key !== key || m.segs.size > 20000 || m.latest.size > 20000) {
+    m = { key, segs: new Map(), latest: new Map() };
+    memo.set(view, m);
+  }
+  return m;
+}
+
+// Abschnitt einer Unterhaltung um Zeile i: von ihrem Anfang (Ebene 0; nach
+// einer Gruppenüberschrift die Zeile danach) bis vor die nächste Ebene 0 bzw.
+// Überschrift, mit den Message-IDs aller Zeilen; einmal gelesen gilt er für
+// jede seiner Zeilen. null: zu lang, dann ohne Merkliste
+function conversationSegment(view, i, m) {
+  const known = m.segs.get(i);
+  if (known) {
+    return known;
+  }
+  const dummy = k => !!(view.getFlagsAt(k) & ROW_DUMMY);
+  let start = i, root = -1;
+  for (;;) {
+    if (i - start > 10000) {
+      return null;
+    }
+    if (dummy(start)) {
+      start++;
+      break;
+    }
+    if (!view.getLevel(start)) {
+      root = start;
+      break;
+    }
+    if (start == 0) {
+      break;
+    }
+    start--;
+  }
+  let end = i + 1;
+  const count = view.rowCount;
+  while (end < count && end - start <= 10000 && !dummy(end) && view.getLevel(end) > 0) {
+    end++;
+  }
+  const seg = { start, root, ids: [], byId: new Map() };
+  for (let k = start; k < end; k++) {
+    const id = view.getMsgHdrAt(k)?.messageId || "";
+    seg.ids.push(id);
+    if (id) {
+      if (!seg.byId.has(id)) {
+        seg.byId.set(id, []);
+      }
+      seg.byId.get(id).push(k);
+    }
+  }
+  for (let k = start; k < end; k++) {
+    m.segs.set(k, seg);
+  }
+  return seg;
+}
+
+// Doppelte ohne Merkliste: in der Konversation rückwärts bis zu ihrem Anfang
+// (Ebene 0); eine eigenständige Kopie (Ebene 0) mit dem Anfang der vorigen
+// Konversation vergleichen (gleiches Datum, steht direkt davor) – höchstens
+// 500 Zeilen
+function duplicateScan(view, index, top, id) {
+  for (let i = index - 1; i >= 0 && index - i <= 500; i--) {
+    try {
+      if (view.getFlagsAt(i) & ROW_DUMMY) {
+        return false;
+      }
+      const root = !view.getLevel(i);
+      if ((!top || root) && view.getMsgHdrAt(i)?.messageId == id) {
+        return true;
+      }
+      if (root) {
+        return false;
+      }
+    } catch {
+      return false;
+    }
+  }
+  return false;
+}
+
+// Weitere Kopie derselben Mail an Zeile index (gleiches Ergebnis wie
+// duplicateScan, aber je Unterhaltung einmal gelesen)
+function isDuplicateAt(view, index, memo) {
+  let hdr, top;
+  try {
+    top = !view?.getLevel(index);
+    hdr = view.getMsgHdrAt(index);
+    if (!hdr?.messageId || index < 1 || view.getFlagsAt(index) & ROW_DUMMY) {
+      return false;
+    }
+  } catch {
+    return false;
+  }
+  const id = hdr.messageId;
+  const m = rowMemoFor(memo, view);
+  if (!m) {
+    return duplicateScan(view, index, top, id);
+  }
+  try {
+    const at = top ? index - 1 : index;
+    if (top && view.getFlagsAt(at) & ROW_DUMMY) {
+      return false;
+    }
+    // stimmt die gemerkte Zeile (bzw. der Anfang) nicht mehr, neu lesen
+    const valid = seg => seg && (top || seg.ids[index - seg.start] === id) && (seg.root < 0 || view.getMsgHdrAt(seg.root)?.messageId == seg.ids[0]);
+    let seg = conversationSegment(view, at, m);
+    if (!valid(seg)) {
+      m.segs.clear();
+      m.latest.clear();
+      seg = conversationSegment(view, at, m);
+      if (!valid(seg)) {
+        return duplicateScan(view, index, top, id);
+      }
+    }
+    if (top) {
+      return seg.root >= 0 && index - seg.root <= 500 && seg.ids[0] == id;
+    }
+    // letzte frühere Zeile mit derselben Message-ID, höchstens 500 Zeilen zurück
+    const earlier = s => {
+      let prev = -1;
+      for (const k of s.byId.get(id) || []) {
+        if (k < index) {
+          prev = k;
+        }
+      }
+      return prev;
+    };
+    let prev = earlier(seg);
+    // die gemerkte frühere Kopie an ihrer Zeile nachprüfen (Änderung unterhalb
+    // des geladenen Ausschnitts bei gleicher Zeilenzahl), sonst neu lesen
+    if (prev >= 0 && view.getMsgHdrAt(prev)?.messageId != id) {
+      m.segs.clear();
+      m.latest.clear();
+      seg = conversationSegment(view, at, m);
+      if (!valid(seg)) {
+        return duplicateScan(view, index, top, id);
+      }
+      prev = earlier(seg);
+    }
+    return prev >= 0 && index - prev <= 500;
+  } catch {
+    return false;
+  }
+}
+
+// Neueste Mail der zugeklappten Unterhaltung an Zeile index (hdr: ihre erste
+// Mail); gemerkt, solange Zeile und Zahl der Mails gleich bleiben
+function latestInThread(view, index, hdr, memo) {
+  const thread = view.getThreadContainingIndex(index);
+  const n = thread.numChildren;
+  const m = rowMemoFor(memo, view);
+  const key = hdr.messageId || hdr.messageKey;
+  const hit = m?.latest.get(index);
+  if (hit && hit.key === key && hit.n === n) {
+    return hit.hdr;
+  }
+  let latest = hdr;
+  for (let i = 0; i < n; i++) {
+    const child = thread.getChildHdrAt(i);
+    if (child && child.date > latest.date) {
+      latest = child;
+    }
+  }
+  m?.latest.set(index, { key, n, hdr: latest });
+  return latest;
+}
+
 // Mail, auf die Antworten, Weiterleiten, „Als neue Nachricht bearbeiten“ und
 // „Umleiten“ bei einer zugeklappten Konversation wirken (wie Apple Mail):
 // die gewählte bzw. neueste Karte der Leseansicht; hat das Kontextmenü die
@@ -53,9 +238,15 @@ function threadCommandTarget({ count, numSelected, overridden, card, hdrs }) {
 // Thunderbird. Ist die Zielkarte genau die eine in der Liste gewählte Mail, ebenso
 // (Folgemail und Rückgängig wie gewohnt). gesperrt: die umrandete Karte wurde
 // eben gelöscht, archiviert bzw. verschoben – bis zur nächsten Wahl wirken die
-// Befehle auf gar nichts (sonst träfe ein zweites Entf die Liste).
+// Befehle auf gar nichts (sonst träfe ein zweites Entf die Liste). menuGone: das
+// offene Kontextmenü wurde über einer Karte geöffnet, die inzwischen verschwunden
+// ist (Entwurf neu gespeichert, gesendet, gelöscht) – dann tut kein Befehl etwas,
+// denn Thunderbirds Menü hängt an der Auswahl der Liste.
 // Ergebnis: Karte, „gesperrt“ oder null (Thunderbird wie bisher)
-function cardCommandTarget({ stack, menuOpen, menuCard, overridden, selectedCard, gesperrt, listHdrs }) {
+function cardCommandTarget({ stack, menuOpen, menuCard, menuGone, overridden, selectedCard, gesperrt, listHdrs }) {
+  if (menuGone) {
+    return "gesperrt";
+  }
   if (stack) {
     return null;
   }
@@ -73,6 +264,45 @@ function cardCommandTarget({ stack, menuOpen, menuCard, overridden, selectedCard
     return own(selectedCard);
   }
   return gesperrt ? "gesperrt" : null;
+}
+
+// Steht die Umleitung der Mailbefehle auf Karten? Nur mit Thunderbirds
+// Befehlsverteiler der Mailansicht (commandController mit doCommand und
+// isCommandEnabled); sonst darf keine Karte Rahmen oder Kontextmenü-Ziel
+// werden, denn Löschen, Archivieren, Verschieben träfen die Auswahl der Liste
+function commandRedirectReady(cc) {
+  return !!cc && typeof cc.doCommand == "function" && typeof cc.isCommandEnabled == "function";
+}
+
+// Doppelklick bzw. Eingabetaste auf eine Zeile der Liste (Thunderbird: Öffnen, im Ordner „Entwürfe“ Entwurf
+// bearbeiten, bei Vorlagen neue Nachricht aus der Vorlage) gilt der Zeile, nie der umrandeten Karte; target: Ziel
+// des Ereignisses. „Edit Draft“ im Rechtsklick-Menü einer Karte bleibt bei der Karte (Ziel ist kein Listenelement)
+const LIST_ROW_CMDS = new Set(["cmd_openMessage", "cmd_editDraftMsg", "cmd_newMsgFromTemplate"]);
+function listRowCommand(command, target) {
+  return LIST_ROW_CMDS.has(command) && !!target?.closest?.("#threadTree");
+}
+
+// Mailansicht im vorderen Mail-Tab (bzw. eigenes Fenster, das hat keine Tabs): nur sie richtet die Menüs der
+// Menüleiste nach ihrer Karte (sonst zeigte das Schlagwort-Menü die Karte eines Tabs im Hintergrund)
+function frontMailView(win) {
+  const tabs = win?.top?.document?.getElementById("tabmail");
+  return !tabs || tabs.currentAbout3Pane == win;
+}
+
+// Mail der Karte, auf die die Mailbefehle dieser Mailansicht gerade wirken; null = Auswahl der Liste.
+// Einzige Quelle: mailContext.__mcCardHdr (mailliste.js, hookCardCommands)
+function cardHdrOf(mailWin) {
+  try {
+    return mailWin?.document.getElementById("mailContext")?.__mcCardHdr?.() || null;
+  } catch {
+    return null; // gewollt: Ansicht schon geschlossen
+  }
+}
+
+// Mails, deren Stand Rechtsklick-Menü, Menüleiste „Message“ und Stern-Knopf zeigen: die Karte, auf die die
+// Befehle wirken, sonst die Auswahl der Liste
+function cardStateHdrs(cardHdr, listHdrs) {
+  return cardHdr ? [cardHdr] : listHdrs || [];
 }
 
 class EnhancerMailkarten {
@@ -103,10 +333,23 @@ class EnhancerMailkarten {
     this.contactPhotos = on;
     this.avatars.forget();
     if (on) {
-      MacPhotos.load().then(() => MacPhotos.sync());
+      // Die Fotoliste kommt erst nach dem Neuzeichnen unten: das dabei gemerkte „kein Foto“ vergessen und neu zeichnen,
+      // sonst bliebe es, wenn der Abgleich danach „unverändert“ meldet
+      MacPhotos.load().then(() => {
+        if (this.contactPhotos) {
+          this.avatars.forget();
+          this.redrawContactPhotos();
+        }
+        return MacPhotos.sync();
+      }).catch(e => log("contact photos error", e));
     } else {
       MacPhotos.forget();
     }
+    this.redrawContactPhotos();
+  }
+
+  // Karten und Mailkopf aller Fenster mit dem aktuellen Stand der Kontaktbilder neu zeichnen
+  redrawContactPhotos() {
     for (const win of this.windows) {
       try {
         const style = win.document?.getElementById(STYLE_ID);
@@ -1099,14 +1342,19 @@ class EnhancerMailkarten {
         this.setSearchScope(top, row.dataset.mcScope);
       });
     }
+    this.hookSearchSectionKeys(tree, top);
     if (tree.firstElementChild != section) {
       tree.prepend(section);
     }
     section.__mcSig = sig;
     const list = section.querySelector(":scope > ul");
+    // lag der Tastaturfokus im Abschnitt, steht er danach auf der gewählten Zeile
+    const hadFocus = section.contains(doc.activeElement);
     list.replaceChildren(...rows.map(r => {
       const li = doc.createElement("li");
       li.className = "unselectable mc-search-row";
+      li.tabIndex = -1;
+      li.setAttribute("role", "option");
       li.dataset.mcScope = r.key;
       if (r.type) {
         li.dataset.folderType = r.type;
@@ -1133,12 +1381,79 @@ class EnhancerMailkarten {
       li.append(box);
       return li;
     }));
+    if (hadFocus) {
+      list.querySelector(":scope > li[mc-current]")?.focus();
+    }
+  }
+
+  // Abschnitt „Search“ ohne Maus: Thunderbirds Pfeiltasten übergehen die Zeilen
+  // (keine Ordner). Pfeil hoch auf der ersten Ordnerzeile führt auf die letzte
+  // Zeile des Abschnitts, darin Pfeil hoch/runter, von der letzten Zeile Pfeil
+  // runter zurück in die Ordnerliste; Eingabe- oder Leertaste wählt den Bereich
+  // (einmal je Ordnerliste; der Abschnitt wird je Suche neu angelegt)
+  hookSearchSectionKeys(tree, top) {
+    if (tree.__mcSearchKeys) {
+      return;
+    }
+    const onKey = event => {
+      const section = tree.querySelector(':scope > li[data-mode="mc-search"]');
+      if (!section || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) {
+        return;
+      }
+      const rows = [...section.querySelectorAll(":scope > ul > li.mc-search-row")];
+      const at = rows.indexOf(event.target);
+      let next = null;
+      if (at < 0) {
+        // Fokus auf der Ordnerliste selbst: nur von der ersten Ordnerzeile weiter nach oben
+        if (event.target != tree || event.key != "ArrowUp" || !rows.length || !(tree.selectedIndex <= 0)) {
+          return;
+        }
+        next = rows.at(-1);
+      } else if (event.key == "ArrowUp") {
+        next = rows[Math.max(0, at - 1)];
+      } else if (event.key == "ArrowDown") {
+        next = rows[at + 1] || tree;
+      } else if (event.key == "Enter" || event.key == " ") {
+        this.setSearchScope(top, rows[at].dataset.mcScope);
+      } else {
+        return;
+      }
+      event.preventDefault();
+      event.stopPropagation();
+      next?.focus();
+    };
+    tree.__mcSearchKeys = true;
+    tree.addEventListener("keydown", onKey, true);
+    this.addWinRestorer(tree.ownerGlobal, () => {
+      tree.removeEventListener("keydown", onKey, true);
+      delete tree.__mcSearchKeys;
+    });
   }
 
   startMailSearch(top, a3, folder, run, hits) {
-    const term = run.term;
     try {
       folder ??= this.searchFolder(true);
+      if (folder) {
+        this.startMailSearchIn(top, a3, folder, run, hits);
+      } else {
+        // „Lokale Ordner“ stehen noch nicht bereit (oder der Suchordner ist weg): kein Fehler von halo, der Lauf endet
+        // wie bei leerem Begriff; ohne Ordner würfe Thunderbird „this.virtualFolder is null“
+        debugLog("search: kein Suchordner");
+        if (this.searchRun === run) {
+          this.searchRun = null;
+        }
+        a3.document.documentElement.removeAttribute("mc-search-stage");
+        a3.document.documentElement.removeAttribute("mc-search-gloda");
+      }
+    } catch (e) {
+      log("mail search error", e);
+    }
+    this.updateListHeader(top);
+  }
+
+  startMailSearchIn(top, a3, folder, run, hits) {
+    const term = run.term;
+    {
       const { VirtualFolderHelper } = ChromeUtils.importESModule("resource:///modules/VirtualFolderWrapper.sys.mjs");
       const wrapper = VirtualFolderHelper.wrapVirtualFolder(folder);
       if (a3.gFolder && !this.isSearchFolder(a3.gFolder)) {
@@ -1203,10 +1518,7 @@ class EnhancerMailkarten {
         }
       }
       this.clearSearchSelection(a3);
-    } catch (e) {
-      log("mail search error", e);
     }
-    this.updateListHeader(top);
   }
 
   // Neuer Begriff oder Bereich: keine Mail gewählt, rechts „No Message
@@ -1553,6 +1865,7 @@ class EnhancerMailkarten {
         this.removeBirthdayCalendar();
         this.removeSearchFolder();
         restorePersonalBookName();
+        restoreUserPrefs();
         EarlyTheme.remove().catch(e => log("early theme remove error", e));
         ToolbarStart.forget();
       }
@@ -1561,29 +1874,14 @@ class EnhancerMailkarten {
     // geschieht – „Entfernen“ in den Add-ons lässt sich noch rückgängig
     // machen. Der Beobachter bleibt dafür über das Abschalten hinaus
     // angemeldet und meldet sich danach selbst ab
-    let pendingUninstall = null;
-    const uninstalling = addon => {
+    // (auch nach dem Abschalten: wer erst abschaltet und dann entfernt, soll nichts von halo.spaces zurücklassen;
+    // wieder einschalten nimmt den Beobachter zurück)
+    const watcher = uninstallWatcher(AddonManager, "mail-cards@sebastian.local", cleanupAfterUninstall);
+    const disabling = addon => {
       goodbye(addon);
-      if (addon.id != "mail-cards@sebastian.local" || pendingUninstall) {
-        return;
-      }
-      pendingUninstall = {
-        onUninstalled: a => {
-          if (a.id == addon.id) {
-            AddonManager.removeAddonListener(pendingUninstall);
-            cleanupAfterUninstall();
-          }
-        },
-        onOperationCancelled: a => {
-          if (a.id == addon.id && !(a.pendingOperations & AddonManager.PENDING_UNINSTALL)) {
-            AddonManager.removeAddonListener(pendingUninstall);
-            pendingUninstall = null;
-          }
-        },
-      };
-      AddonManager.addAddonListener(pendingUninstall);
+      watcher.arm(addon);
     };
-    const addonListener = { onDisabling: goodbye, onUninstalling: uninstalling };
+    const addonListener = { onDisabling: disabling, onUninstalling: disabling };
     AddonManager.addAddonListener(addonListener);
     this.restorers.push(() => {
       clearTimeout(timer);
@@ -1834,42 +2132,7 @@ class EnhancerMailkarten {
   }
 
   isDuplicateRow(row) {
-    const view = row.view;
-    const index = row._index;
-    let hdr, top;
-    try {
-      top = !view?.getLevel(index);
-      hdr = view.getMsgHdrAt(index);
-    } catch {
-      return false;
-    }
-    // Überschrift einer Gruppe („Grouped by Sort“): liefert die erste Mail der
-    // Gruppe – sie ist keine Kopie und darf auch nicht als Vergleich dienen
-    const DUMMY = 0x20000000;
-    const dummy = i => !!(view.getFlagsAt(i) & DUMMY);
-    if (!hdr?.messageId || index < 1 || dummy(index)) {
-      return false;
-    }
-    // in der Konversation rückwärts bis zu ihrem Anfang (Ebene 0); eine
-    // eigenständige Kopie (Ebene 0) mit dem Anfang der vorigen Konversation
-    // vergleichen (gleiches Datum, steht direkt davor) – höchstens 500 Zeilen
-    for (let i = index - 1; i >= 0 && index - i <= 500; i--) {
-      try {
-        if (dummy(i)) {
-          return false;
-        }
-        const root = !view.getLevel(i);
-        if ((!top || root) && view.getMsgHdrAt(i)?.messageId == hdr.messageId) {
-          return true;
-        }
-        if (root) {
-          return false;
-        }
-      } catch {
-        return false;
-      }
-    }
-    return false;
+    return isDuplicateAt(row.view, row._index, (this._rowMemo ??= new WeakMap()));
   }
 
   // Unterhaltung (Variante A2, Maintainer 1.12.2026): an der ersten Karte
@@ -1939,15 +2202,7 @@ class EnhancerMailkarten {
       return hdr;
     }
     try {
-      const thread = row.view.getThreadContainingIndex(row._index);
-      let latest = hdr;
-      for (let i = 0; i < thread.numChildren; i++) {
-        const child = thread.getChildHdrAt(i);
-        if (child && child.date > latest.date) {
-          latest = child;
-        }
-      }
-      return latest;
+      return latestInThread(row.view, row._index, hdr, (this._rowMemo ??= new WeakMap()));
     } catch {
       return hdr;
     }
@@ -1955,6 +2210,28 @@ class EnhancerMailkarten {
 
   // Mailkopf: dasselbe Absenderbild wie in der Karte (Logo, Foto oder
   // Initialen mit Verlauf) statt Thunderbirds einzelnem Buchstaben
+  // Andere Mail: die Einladungsleiste der vorigen gleich zuklappen (aus hookHeaderAvatar). Über wrapFn, damit das
+  // Abschalten ohne Neustart in jeder Reihenfolge Thunderbirds displayMessage zurückbringt, auch wenn die
+  // Konversations-Hülle des eigenen Fensters (hookWindowConversation) darunter oder darüber liegt; ihr Kennzeichen
+  // __mcConv geht auf die äußere Funktion über, sonst legte hookWindowConversation eine zweite an. Gibt restore zurück
+  hookImipReset(win) {
+    if (typeof win.displayMessage != "function") {
+      return () => {};
+    }
+    const { outer, restore } = wrapFn(win, "displayMessage", orig => function (uri, ...rest) {
+      if (uri != win.gMessageURI) {
+        try {
+          win.calImipBar?.resetBar();
+        } catch (e) {
+          log("imip reset error", e);
+        }
+      }
+      return orig.call(this, uri, ...rest);
+    });
+    outer.__mcConv = outer.__mcOrig.__mcConv;
+    return restore;
+  }
+
   hookHeaderAvatar(doc) {
     const win = doc?.defaultView;
     if (!win || doc.__mcHdrAvatar || !Services.prefs.getBoolPref("extensions.mailcards.bundledTheme", true)) {
@@ -2043,22 +2320,7 @@ class EnhancerMailkarten {
     // Andere Mail: die Einladungsleiste der vorigen gleich zuklappen – Thunderbird tut das erst, wenn die neue Mail zu
     // laden beginnt (onStartHeaders, eine Aufgabe später); fiel ein Bild dazwischen, stand sie samt „Accept“ bei der
     // neuen Mail (gemessen rund 10 ms)
-    const origDisplay = win.displayMessage;
-    const display = typeof origDisplay == "function" && function (uri, ...rest) {
-      if (uri != win.gMessageURI) {
-        try {
-          win.calImipBar?.resetBar();
-        } catch (e) {
-          log("imip reset error", e);
-        }
-      }
-      return origDisplay.call(this, uri, ...rest);
-    };
-    if (display) {
-      // (eine schon vorhandene Konversations-Hülle bleibt erkennbar, sonst legte hookWindowConversation eine zweite an)
-      display.__mcConv = origDisplay.__mcConv;
-      win.displayMessage = display;
-    }
+    const unhookImip = this.hookImipReset(win);
     shorten();
     run();
     this.hookNotificationLayout(doc);
@@ -2070,9 +2332,7 @@ class EnhancerMailkarten {
       if (at >= 0) {
         win.gMessageListeners.splice(at, 1);
       }
-      if (display && win.displayMessage === display) {
-        win.displayMessage = origDisplay;
-      }
+      unhookImip();
       delete doc.__mcHdrAvatar;
       this.headerDocs.delete(doc);
       delete doc.__mcDateMoves;
@@ -2268,7 +2528,16 @@ class EnhancerMailkarten {
     if (typeof top?.ComposeMessage == "function") {
       top.ComposeMessage(type, Ci.nsIMsgCompFormat.Default, hdr.folder, [uri]);
     } else {
-      MailServices.compose.OpenComposeWindow(null, hdr, uri, type, Ci.nsIMsgCompFormat.Default, null, null, msgWindow);
+      // ohne Hauptfenster die Identität der Mail selbst mitgeben, sonst
+      // nähme das Verfassen-Fenster das Standardkonto
+      let identity = null;
+      try {
+        const { MailUtils } = ChromeUtils.importESModule("resource:///modules/MailUtils.sys.mjs");
+        [identity] = MailUtils.getIdentityForHeader(hdr, type);
+      } catch (e) {
+        debugLog("card action identity", String(e).slice(0, 120));
+      }
+      MailServices.compose.OpenComposeWindow(null, hdr, uri, type, Ci.nsIMsgCompFormat.Default, identity || null, null, msgWindow);
     }
   }
 
@@ -2557,6 +2826,9 @@ class EnhancerMailkarten {
             max: 0,
             truncate: true,
             followRedirects: false,
+            // Verteiler im eigenen Netz: kam die Antwort, hat der Server die
+            // Abmeldung erhalten, dann kein Abbruch mit „blocked address“
+            nurErgebnis: true,
           });
           if (!res.ok) {
             throw new Error(`status ${res.status}`);
@@ -2692,6 +2964,12 @@ class EnhancerMailkarten {
       // inzwischen gelöschte/verschobene Mails auslassen (Löschen gleich nach
       // dem Öffnen des Ordners) – deren Schlüssel kennt der Ordner nicht mehr
       const hdrs = all.filter(h => msgStillInFolder(h));
+      // gelöscht/verschoben: Anfrage beendet
+      for (const h of all) {
+        if (!hdrs.includes(h)) {
+          this.requested.done(previewKey(h), true);
+        }
+      }
       if (!hdrs.length) {
         continue;
       }
@@ -2702,6 +2980,8 @@ class EnhancerMailkarten {
         for (const hdr of hdrs) {
           if (!cleanPreview(hdr.getStringProperty("preview"))) {
             this.fullQueue.push(hdr);
+          } else {
+            this.requested.done(previewKey(hdr), true);
           }
         }
         this.pumpFull();
@@ -2745,6 +3025,7 @@ class EnhancerMailkarten {
     while (this.fullActive < 2 && this.fullQueue.length) {
       const hdr = this.fullQueue.shift();
       if (cleanPreview(hdr.getStringProperty("preview")) || !msgStillInFolder(hdr)) {
+        this.requested.done(previewKey(hdr), true);
         continue;
       }
       this.fullActive++;
@@ -2755,6 +3036,8 @@ class EnhancerMailkarten {
         }
         done = true;
         this.fullActive--;
+        // Anfrage beendet: mit Text frei, ohne Text (Fehlschlag, Zeitablauf) erst nach der Wartezeit
+        this.requested.done(previewKey(hdr), !!cleanPreview(hdr.getStringProperty("preview")));
         this.refreshPreviews();
         this.pumpFull();
       };

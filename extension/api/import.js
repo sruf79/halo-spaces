@@ -220,6 +220,38 @@ const PstImport = {
   folderName(name) {
     return String(name || "").replace(/[\/\\\r\n\t]+/g, "-").replace(/^\.+/, "").trim().slice(0, 120) || "Outlook";
   },
+  // Zielordner in Lokale Ordner: derselbe Name wie beim ersten Import, aber nie
+  // ein Sonderordner (Papierkorb, Posteingang, Postausgang …), sonst landete eine
+  // Datei „Trash.pst“ im Papierkorb. folders: [{ names (Name, Anzeigename,
+  // Dateiname), special }] der Ordner auf oberster Ebene
+  targetName(name, folders) {
+    const base = this.folderName(name);
+    const low = s => String(s || "").toLowerCase();
+    const taken = n => (folders || []).some(f => f.special && f.names.some(x => low(x) == low(n)));
+    let out = base;
+    for (let i = 1; taken(out) && i < 100; i++) {
+      out = i == 1 ? `${base} (Outlook)` : `${base} (Outlook ${i})`;
+    }
+    return out;
+  },
+  // Ordner auf oberster Ebene der Lokalen Ordner für targetName()
+  get SPECIAL() {
+    const F = Ci.nsMsgFolderFlags;
+    return F.Inbox | F.Drafts | F.Trash | F.SentMail | F.Templates | F.Junk | F.Archive | F.Queue | F.Virtual;
+  },
+  topFolders(root) {
+    const out = [];
+    try {
+      for (const f of root?.subFolders || []) {
+        let leaf = "";
+        try {
+          leaf = f.filePath?.leafName || "";
+        } catch {}
+        out.push({ names: [f.name, f.prettyName, leaf], special: !!f.getFlag(this.SPECIAL) });
+      }
+    } catch {}
+    return out;
+  },
   // kurzer, fester Fingerabdruck eines Textes (für erzeugte Message-IDs und UIDs)
   hash(s, rounds = 2) {
     s = String(s);
@@ -238,7 +270,7 @@ const PstImport = {
     return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20, 32)}`;
   },
   bare(id) {
-    return String(id || "").trim().replace(/^<|>$/g, "");
+    return String(id || "").trim().replace(/^</, "").split(/[\s>]/)[0];
   },
   email(...candidates) {
     for (const c of candidates) {
@@ -413,8 +445,14 @@ const PstImport = {
   },
   // Kalendertag eines Zeitpunkts: Outlook speichert Geburtstage, ganztägige
   // Termine und Aufgaben als Mitternacht der Ortszeit (in UTC) oder als
-  // Mitternacht UTC – mit 12 Stunden Zuschlag ergibt beides denselben Tag
+  // Mitternacht UTC. Ist der Zeitpunkt Mitternacht in der Zeitzone des Rechners,
+  // gilt dieser Tag (auch ab UTC+13 und bei UTC−12); sonst ergibt der Zuschlag
+  // von 12 Stunden für beide Arten denselben Tag
   day(d) {
+    const p = n => String(n).padStart(2, "0");
+    if (d.getHours() == 0 && d.getMinutes() == 0 && d.getSeconds() == 0) {
+      return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}`;
+    }
     const x = new Date(d.getTime() + 12 * 3600e3);
     return `${x.getUTCFullYear()}${String(x.getUTCMonth() + 1).padStart(2, "0")}${String(x.getUTCDate()).padStart(2, "0")}`;
   },
@@ -539,8 +577,11 @@ const PstImport = {
           for (const [bit, kind] of [[1, "s"], [2, 4], [4, 4], [8, 4], [16, "s"], [32, 4], [64, 4], [128, 4], [256, 4]]) {
             if (flags & bit) {
               if (kind == "s") {
+                // erst lesen, dann vorschieben: „pos += u16()“ verlöre den
+                // Vorschub des Lesens (pos wird vor dem Aufruf gemerkt)
                 u16();
-                pos += u16();
+                const len = u16();
+                pos += len;
               } else {
                 pos += kind;
               }
@@ -956,7 +997,7 @@ const PstImport = {
     const key = f => f.path.join("\u0000");
     const needed = f => !chosen || chosen.has(key(f)) || [...chosen].some(k => k.startsWith(`${key(f)}\u0000`));
     const local = this.localRoot();
-    const target = await ArchiveAccount.child(local, this.folderName(source.name));
+    const target = await ArchiveAccount.child(local, this.targetName(source.name, this.topFolders(local)));
     if (!target) {
       job.failed.push(source.name);
       return;
@@ -1173,6 +1214,13 @@ PstImport.tidyWizard = function (cw) {
 // wie Thunderbirds eigene Importe, damit das Design der übrigen Schritte gilt.
 // Der Assistent kennt seine Steuerung nur als let/const im Fensterskript:
 // import-bruecke.js holt sie per loadSubScript in dasselbe Fenster
+// Schritt-Knöpfe oben (1, 2 …) sperren, solange ein Import läuft und danach bis zum Neustart des
+// Assistenten: ein Wechsel ließe den Import unsichtbar weiterlaufen und die Datei verwaisen
+PstImport.lockSteps = function (doc) {
+  for (const b of doc.getElementById("stepNav")?.querySelectorAll("button") || []) {
+    b.disabled = true;
+  }
+};
 PstImport.hookWizard = function (cw) {
   const doc = cw.document;
   const sources = doc.getElementById("start-sources");
@@ -1336,10 +1384,12 @@ PstImport.hookWizard = function (cw) {
   // Schritt 3: Ziel, Übersicht, Start
   const showSummary = () => {
     const w = want();
-    const target = PstImport.folderName(state.source.name);
+    let target = PstImport.folderName(state.source.name);
     let local = "Local Folders";
     try {
-      local = MailServices.accounts.localFoldersServer?.prettyName || local;
+      const server = MailServices.accounts.localFoldersServer;
+      local = server?.prettyName || local;
+      target = PstImport.targetName(state.source.name, PstImport.topFolders(server?.rootFolder));
     } catch {}
     dest.textContent = `${local}/${target}`;
     const picked = state.source.mail.filter(f => w.folders.includes(f.path.join("\u0000")));
@@ -1367,6 +1417,7 @@ PstImport.hookWizard = function (cw) {
     state.running = true;
     pane.classList.add("progress");
     backBtn.disabled = true;
+    PstImport.lockSteps(doc);
     stopBtn.hidden = false;
     // Fortschritt über alle gewählten Teile (Mails je Nachricht, Kontakte und Kalender je Teil)
     const picked = state.source.mail.filter(f => w.folders.includes(f.path.join("\u0000")));

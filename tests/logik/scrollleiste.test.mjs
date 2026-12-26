@@ -8,5 +8,16 @@ const { leistenImmer } = lade();
 test("Scrollleiste: stehend nur am Mac mit „Immer“", () => {
   assert.equal(leistenImmer("Darwin", "Always"), true);
   for (const e of ["Automatic", "WhenScrolling", null]) assert.equal(leistenImmer("Darwin", e), false);
-  for (const os of ["WINNT", "Linux"]) assert.equal(leistenImmer(os, "Always"), false);
+  assert.equal(leistenImmer("WINNT", "Always"), true);
+  assert.equal(leistenImmer("WINNT", null), false);
+  assert.equal(leistenImmer("Linux", "Always"), false);
+});
+
+test("Scrollleiste: ctypes-Modul von moz-src (163) oder resource (153, 161), beide fehlen wirft", () => {
+  const { ladeCtypes } = lade();
+  const modul = { ctypes: {} };
+  const ohne = adresse => { throw new Error(`fehlt: ${adresse}`); };
+  assert.equal(ladeCtypes(a => (a.startsWith("moz-src:") ? modul : ohne(a))), modul);
+  assert.equal(ladeCtypes(a => (a.startsWith("resource:") ? modul : ohne(a))), modul);
+  assert.throws(() => ladeCtypes(ohne), /fehlt/);
 });

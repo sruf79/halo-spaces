@@ -938,7 +938,7 @@ class EnhancerHaloFenster {
     for (const el of doc.querySelectorAll("[data-l10n-en]")) {
       el.textContent = tr(el.dataset.l10nEn);
     }
-    $("version").textContent = `Version ${api.version}`;
+    $("version").textContent = tr("Version {v}", { v: api.version });
     // Windows/Linux ohne Begrüßung: Hinweis zur Plattform (sonst steht er in der Begrüßung)
     const note = $("platform-note");
     const lines = [];

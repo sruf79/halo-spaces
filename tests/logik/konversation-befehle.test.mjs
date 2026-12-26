@@ -59,6 +59,12 @@ test("Konversation: Zielkarte ist die eine gewählte Mail der Liste → Thunderb
   assert.equal(cardCommandTarget({ menuOpen: true, menuCard: kA, listHdrs: [anna] }), null);
 });
 
+test("Konversation: Kontextmenü einer verschwundenen Karte sperrt alle Befehle, auch im Stapel und ohne Rahmen", () => {
+  assert.equal(cardCommandTarget({ menuOpen: true, menuGone: true, listHdrs: [anna] }), "gesperrt");
+  assert.equal(cardCommandTarget({ menuOpen: true, menuGone: true, selectedCard: kB, listHdrs: [anna] }), "gesperrt");
+  assert.equal(cardCommandTarget({ menuOpen: true, menuGone: true, stack: true, listHdrs: [anna, antwort] }), "gesperrt");
+});
+
 test("Konversation: nach dem Löschen der umrandeten Karte wirkt nichts, bis wieder gewählt wird", () => {
   assert.equal(cardCommandTarget({ gesperrt: true, listHdrs: [anna] }), "gesperrt");
   assert.equal(cardCommandTarget({ gesperrt: true, selectedCard: kB, listHdrs: [anna] }), kB);
@@ -100,4 +106,310 @@ test("Konversation: Entwürfe stehen immer dabei und belegen keinen der Plätze"
   assert.equal(r.shown.length, 5);
   assert.deepEqual([...r.shown].map(m => m.date), [200, 100, 90, 80, 1]);
   assert.equal(r.rest.length, 2);
+});
+
+// Ohne Umleitung der Mailbefehle (Befehlsverteiler der Mailansicht fehlt oder ist
+// unvollständig) darf keine Karte Rahmen oder Kontextmenü-Ziel werden: ein Entf
+// träfe sonst still die Auswahl der Liste
+const { commandRedirectReady, CardEnhancer } = lade();
+
+test("Konversation: Umleitung steht nur mit doCommand und isCommandEnabled", () => {
+  assert.equal(commandRedirectReady({ doCommand() {}, isCommandEnabled() {} }), true);
+  assert.equal(commandRedirectReady(undefined), false);
+  assert.equal(commandRedirectReady({ isCommandEnabled() {} }), false);
+  assert.equal(commandRedirectReady({ doCommand() {} }), false);
+  assert.equal(commandRedirectReady({ doCommand: 1, isCommandEnabled() {} }), false);
+});
+
+// kleine Attrappe der Leseansicht: Fenster, Leseansicht, Box mit drei Karten
+function klassen() {
+  const s = new Set();
+  return { add: c => s.add(c), remove: c => s.delete(c), contains: c => s.has(c) };
+}
+function leseansicht(cc, extra = {}) {
+  const pane = { displayMessage() {}, displayMessages() {}, classList: klassen() };
+  const ctx = { addEventListener() {} };
+  const win = {
+    commandController: cc,
+    document: { getElementById: id => (id == "messagePane" ? pane : id == "mailContext" ? ctx : null) },
+    addEventListener() {},
+    gDBView: { getSelectedMsgHdrs: () => [{ folder: {}, date: 1 }] },
+    ...extra.win,
+  };
+  // echte Enhancer-Methoden (hookCardCommands …), nur Restorer und neue Mails ohne Wirkung
+  const enhancer = { __proto__: CardEnhancer.prototype, addWinRestorer() {}, hookConversationArrivals: () => () => {}, ...extra.enhancer };
+  CardEnhancer.prototype.hookConversation.call(enhancer, win);
+  const conv = pane.__mcConversation;
+  const box = { isConnected: true, classList: klassen(), cards: [] };
+  box.querySelectorAll = sel => (sel.includes("mc-selected") ? box.cards.filter(c => c.classList.contains("mc-selected")) : box.cards);
+  box.querySelector = sel => box.querySelectorAll(sel)[0] || null;
+  for (let i = 0; i < 3; i++) {
+    const markiert = [], geloescht = [];
+    const folder = {
+      markMessagesFlagged: (h, v) => markiert.push([h, v]),
+      deleteMessages: h => geloescht.push(...h),
+      canDeleteMessages: true,
+    };
+    const hdr = { date: i, isFlagged: false, folder };
+    const card = { isConnected: true, parentNode: box, classList: klassen(), __mcHdr: hdr, markiert, geloescht };
+    card.remove = () => {
+      box.cards = box.cards.filter(c => c != card);
+    };
+    box.cards.push(card);
+  }
+  conv.box = box;
+  return { conv, box, win, hook: CardEnhancer.prototype.hookCardCommands.bind(enhancer, win, conv, { owner: win, listHdrs: () => [] }) };
+}
+
+test("Konversation: mit Verteiler wird die Karte umrandet, Stern und Löschen gehen an sie, nie an die Liste", () => {
+  const anListe = [];
+  const cc = { doCommand: c => anListe.push(c), isCommandEnabled: () => true };
+  const { conv, box } = leseansicht(cc);
+  assert.equal(conv.cardsSelectable, true);
+  const alt = box.cards[0];
+  conv.select(alt);
+  assert.equal(alt.classList.contains("mc-selected"), true);
+  cc.doCommand("cmd_markAsFlagged");
+  assert.equal(alt.markiert.length, 1);
+  assert.equal(alt.markiert[0][0][0], alt.__mcHdr);
+  cc.doCommand("cmd_deleteMessage");
+  assert.deepEqual(alt.geloescht, [alt.__mcHdr]);
+  assert.deepEqual(anListe, []);
+  // danach gesperrt: ein zweites Entf tut nichts, auch nicht an der Liste
+  cc.doCommand("cmd_deleteMessage");
+  assert.deepEqual(anListe, []);
+  assert.equal(box.cards.some(c => c.geloescht.length && c != alt), false);
+});
+
+test("Konversation: ohne Verteiler oder mit unvollständigem bleibt jede Karte ohne Rahmen und Kontextmenü-Ziel", () => {
+  for (const cc of [undefined, { isCommandEnabled: () => true }, { doCommand() {} }]) {
+    const { conv, box, hook } = leseansicht(cc);
+    conv.select(box.cards[0]);
+    assert.equal(box.cards.some(c => c.classList.contains("mc-selected")), false);
+    assert.equal(conv.cardsSelectable, false);
+    // auch ein gemerktes Rechtsklick-Ziel gilt nicht
+    const { menuCard, hookController } = hook();
+    assert.equal(hookController(cc, () => null), false);
+    conv.menuOpen = true;
+    conv.menuCard = box.cards[1];
+    assert.equal(menuCard(), null);
+  }
+});
+
+// Menüleiste „Message“, Rechtsklick-Menü und Stern-Knopf zeigen die Mail der Karte, auf die die Befehle wirken
+const { cardHdrOf, cardStateHdrs } = lade();
+const a = x => Array.from(x); // (Liste aus dem Ladebereich hat einen anderen Prototyp)
+
+test("Konversation: Stand von Menü und Stern-Knopf nach der Karte, sonst nach der Liste", () => {
+  assert.deepEqual(a(cardStateHdrs(anna, [antwort])), [anna]);
+  assert.deepEqual(a(cardStateHdrs(null, [antwort])), [antwort]);
+  assert.deepEqual(a(cardStateHdrs(null, undefined)), []);
+});
+
+test("Konversation: Mail der Karte nur über das Rechtsklick-Menü der Mailansicht, ohne Ansicht nichts", () => {
+  const ansicht = hdr => ({ document: { getElementById: id => (id == "mailContext" ? { __mcCardHdr: () => hdr } : null) } });
+  assert.equal(cardHdrOf(ansicht(anna)), anna);
+  assert.equal(cardHdrOf(ansicht(null)), null);
+  assert.equal(cardHdrOf(null), null);
+  assert.equal(cardHdrOf({ document: { getElementById() {
+    throw new Error("geschlossen");
+  } } }), null);
+});
+
+test("Konversation: Klick auf eine Karte frischt den Stern-Knopf auf und die Menüleiste sieht ihre Mail", () => {
+  const sterne = [];
+  const cc = { doCommand() {}, isCommandEnabled: () => true };
+  const { conv, box, win } = leseansicht(cc, { enhancer: { updateStarButton: w => sterne.push(w) } });
+  assert.equal(cardHdrOf(win), null);
+  conv.select(box.cards[2]);
+  assert.equal(sterne.length, 1);
+  assert.equal(cardHdrOf(win), box.cards[2].__mcHdr);
+  // nach dem Löschen der umrandeten Karte wieder die Liste
+  cc.doCommand("cmd_deleteMessage");
+  assert.equal(cardHdrOf(win), null);
+});
+
+test("Konversation: von Hand auf ungelesen gesetzte Karte liest das Blättern nie wieder", () => {
+  const cc = { doCommand() {}, isCommandEnabled: () => true };
+  const { conv, box } = leseansicht(cc);
+  const k = box.cards[1];
+  k.querySelector = () => null;
+  k.closest = () => null;
+  k.__mcHdr.isRead = true;
+  const gesetzt = [];
+  k.__mcHdr.folder.markMessagesRead = (h, v) => gesetzt.push(v);
+  // Rechtsklick auf die (noch nicht gesehene) Karte, „Als ungelesen markieren“
+  conv.menuOpen = true;
+  conv.menuCard = k;
+  cc.doCommand("cmd_markAsUnread");
+  assert.deepEqual(gesetzt, [false]);
+  assert.equal(k.__mcSeen, true);
+});
+
+// Doppelklick bzw. Eingabetaste auf eine Zeile der Liste gilt der Zeile, nie der umrandeten Karte (falscher Entwurf)
+const { listRowCommand } = lade();
+const inListe = { closest: sel => (sel == "#threadTree" ? {} : null) }, imMenue = { closest: () => null };
+
+test("Konversation: Öffnen, Entwurf bearbeiten und Vorlage aus der Liste gelten der Zeile", () => {
+  for (const c of ["cmd_openMessage", "cmd_editDraftMsg", "cmd_newMsgFromTemplate"]) {
+    assert.equal(listRowCommand(c, inListe), true);
+    assert.equal(listRowCommand(c, imMenue), false);
+    assert.equal(listRowCommand(c, undefined), false);
+  }
+  assert.equal(listRowCommand("cmd_deleteMessage", inListe), false);
+});
+
+test("Konversation: Doppelklick auf einen Entwurf der Liste bearbeitet die Zeile, nicht den Entwurf der umrandeten Karte", () => {
+  const anListe = [];
+  // wie Thunderbird: doCommand fragt vorher selbst isCommandEnabled
+  const cc = {
+    isCommandEnabled: () => true,
+    doCommand(c) {
+      if (this.isCommandEnabled(c)) {
+        anListe.push(c);
+      }
+    },
+  };
+  const { conv, box } = leseansicht(cc);
+  const k = box.cards[0];
+  k.__mcHdr.folder.isSpecialFolder = () => true; // Entwurf
+  conv.select(k);
+  cc.doCommand("cmd_editDraftMsg", { target: inListe });
+  cc.doCommand("cmd_newMsgFromTemplate", { target: inListe });
+  assert.deepEqual(anListe, ["cmd_editDraftMsg", "cmd_newMsgFromTemplate"]);
+  // ohne Ereignis aus der Liste (Menüleiste, Rechtsklick-Menü der Karte) wirkt der Befehl auf die Karte
+  assert.equal(cc.isCommandEnabled("cmd_newMsgFromTemplate"), false);
+});
+
+// Schlagwort-Menü der Menüleiste: nur die Mailansicht des vorderen Tabs setzt die Häkchen nach ihrer Karte
+const { frontMailView } = lade();
+
+test("Konversation: vorderer Mail-Tab bzw. eigenes Fenster ohne Tabs", () => {
+  const ansicht = {}, andere = {};
+  const mitTabs = vorn => ({ document: { getElementById: id => (id == "tabmail" ? { currentAbout3Pane: vorn } : null) } });
+  ansicht.top = mitTabs(ansicht);
+  assert.equal(frontMailView(ansicht), true);
+  ansicht.top = mitTabs(andere);
+  assert.equal(frontMailView(ansicht), false);
+  ansicht.top = { document: { getElementById: () => null } };
+  assert.equal(frontMailView(ansicht), true);
+});
+
+test("Konversation: Schlagwort-Menü im Hauptfenster richtet nur der vordere Tab nach seiner Karte", () => {
+  for (const vorn of [true, false]) {
+    const hoerer = [];
+    const tabs = {};
+    const top = {
+      document: { getElementById: id => (id == "tabmail" ? tabs : null), querySelectorAll: () => [] },
+      addEventListener: (type, fn) => type == "popupshowing" && hoerer.push(fn),
+      removeEventListener() {},
+    };
+    const cc = { doCommand() {}, isCommandEnabled: () => true };
+    const { conv, box, win } = leseansicht(cc, { win: { top } });
+    tabs.currentAbout3Pane = vorn ? win : {};
+    let gelesen = 0;
+    box.cards[1].__mcHdr.getStringProperty = () => {
+      gelesen++;
+      return "";
+    };
+    conv.select(box.cards[1]);
+    const menue = { querySelector: () => ({}), querySelectorAll: () => [] };
+    for (const fn of hoerer) {
+      fn({ target: menue });
+    }
+    assert.equal(hoerer.length > 0, true);
+    assert.equal(gelesen > 0, vorn, vorn ? "vorderer Tab setzt die Häkchen" : "Tab im Hintergrund lässt das Menü in Ruhe");
+  }
+});
+
+// nach dem Löschen der umrandeten Karte: Klick auf die Zeile der Liste ist wieder eine Wahl
+test("Konversation: Klick auf eine Zeile der Liste löst die Sperre nach dem Löschen der umrandeten Karte", () => {
+  const klicks = [], anListe = [];
+  const threadTree = { addEventListener: (type, fn) => type == "click" && klicks.push(fn), removeEventListener() {} };
+  const cc = { doCommand: c => anListe.push(c), isCommandEnabled: () => true };
+  const { conv, box } = leseansicht(cc, { win: { threadTree } });
+  conv.select(box.cards[0]);
+  cc.doCommand("cmd_deleteMessage");
+  assert.equal(conv.gesperrt, true);
+  cc.doCommand("cmd_deleteMessage");
+  assert.deepEqual(anListe, []);
+  // rechte Taste, Klick außerhalb einer Zeile bzw. auf den Spaltenkopf (auch eine Tabellenzeile) lösen nichts
+  const zeile = { closest: sel => (sel == "tr" || sel == 'tr[is^="thread-"]' ? {} : null) };
+  const kopf = { closest: sel => (sel == "tr" ? {} : null) };
+  klicks.forEach(fn => fn({ button: 2, target: zeile }));
+  klicks.forEach(fn => fn({ button: 0, target: { closest: () => null } }));
+  klicks.forEach(fn => fn({ button: 0, target: kopf }));
+  assert.equal(conv.gesperrt, true);
+  klicks.forEach(fn => fn({ button: 0, target: zeile }));
+  assert.equal(conv.gesperrt, false);
+  cc.doCommand("cmd_deleteMessage");
+  assert.deepEqual(anListe, ["cmd_deleteMessage"]);
+});
+
+// Rechtsklick auf eine Karte, die bei offenem Menü verschwindet (Entwurf neu gespeichert, gesendet, gelöscht):
+// „Löschen“ im Menü darf nie die Auswahl der Liste treffen
+test("Konversation: verschwindet die Karte bei offenem Rechtsklick-Menü, tut kein Befehl etwas", () => {
+  const anListe = [];
+  const cc = { doCommand: c => anListe.push(c), isCommandEnabled: () => true };
+  const { conv, box } = leseansicht(cc);
+  const k = box.cards[1];
+  conv.menuOpen = true;
+  conv.menuCard = k;
+  // die Karte wird ersetzt bzw. entfernt, das Menü ist noch offen
+  k.remove();
+  k.isConnected = false;
+  for (const c of ["cmd_deleteMessage", "cmd_shiftDeleteMessage", "cmd_archive", "cmd_markAsFlagged", "cmd_markAsRead"]) {
+    assert.equal(cc.isCommandEnabled(c), false, c);
+    cc.doCommand(c);
+  }
+  assert.deepEqual(anListe, []);
+  assert.deepEqual(k.geloescht, []);
+  assert.equal(box.cards.some(c => c.geloescht.length || c.markiert.length), false);
+  // auch wenn die ganze Konversation inzwischen weg ist
+  box.isConnected = false;
+  cc.doCommand("cmd_deleteMessage");
+  assert.deepEqual(anListe, []);
+  // Menü zu: wieder Thunderbird wie bisher
+  conv.menuOpen = false;
+  conv.menuCard = null;
+  box.isConnected = true;
+  cc.doCommand("cmd_deleteMessage");
+  assert.deepEqual(anListe, ["cmd_deleteMessage"]);
+});
+
+// Kennzeichen einer fremden Umleitung (stehen geblieben nach fehlgeschlagenem Abschalten) gilt nicht als stehende
+test("Konversation: fremdes Kennzeichen am Befehlsverteiler macht die Karten nicht wählbar", () => {
+  const anListe = [];
+  const cc = { doCommand: c => anListe.push(c), isCommandEnabled: () => true, __mcConv: true };
+  const { conv, box, hook } = leseansicht(cc);
+  assert.equal(conv.cardsSelectable, false);
+  conv.select(box.cards[0]);
+  assert.equal(box.cards.some(c => c.classList.contains("mc-selected")), false);
+  // ein zweiter Aufbau derselben Ansicht hängt nicht doppelt ein, sein eigenes Kennzeichen gilt
+  const { hookController } = hook();
+  const eigen = { doCommand() {}, isCommandEnabled: () => true };
+  assert.equal(hookController(eigen, () => null), true);
+  assert.equal(hookController(eigen, () => null), true);
+  assert.equal(hookController(cc, () => null), false);
+});
+
+// Stern-Knopf nach Wechsel der Auswahl in der Liste: nicht beim Stand der vorher umrandeten Karte stehen bleiben
+test("Konversation: verschwinden die Karten samt umrandeter, frischt sich der Stern-Knopf noch einmal auf", () => {
+  const sterne = [];
+  const cc = { doCommand() {}, isCommandEnabled: () => true };
+  const { conv, box, win } = leseansicht(cc, { enhancer: { updateStarButton: w => sterne.push(w) } });
+  const alle = box.querySelectorAll;
+  box.querySelectorAll = sel => (sel.startsWith("browser") ? [] : alle(sel));
+  box.remove = () => {
+    box.isConnected = false;
+  };
+  conv.select(box.cards[0]);
+  assert.equal(sterne.length, 1);
+  assert.equal(cardHdrOf(win), box.cards[0].__mcHdr);
+  conv.hide();
+  assert.equal(sterne.length, 2);
+  assert.equal(cardHdrOf(win), null);
+  // ohne umrandete Karte kein zusätzliches Auffrischen
+  conv.hide();
+  assert.equal(sterne.length, 2);
 });

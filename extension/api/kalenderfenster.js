@@ -14,6 +14,27 @@
 
 "use strict";
 
+// Grenzen, in die das Schnellfenster passen muss (Bildschirmkoordinaten). Nur unter Wayland das
+// Fenster selbst: dort beginnt die Fensterlage bei 0, der Bildschirm (screen.availLeft) nicht, und auf
+// einem zweiten Bildschirm landete das Fenster weit weg. Unter X11 (auch XWayland), macOS und Windows der
+// Bildschirm: ragt das Programmfenster über dessen Rand, bliebe das Schnellfenster sonst halb draußen
+function quickBounds(w, os, protocol = "") {
+  if (os == "Linux" && protocol == "wayland") {
+    return { left: w.mozInnerScreenX, top: w.mozInnerScreenY, width: w.innerWidth, height: w.innerHeight };
+  }
+  const s = w.screen;
+  return { left: s.availLeft, top: s.availTop, width: s.availWidth, height: s.availHeight };
+}
+
+// Fensterprotokoll unter Linux ("wayland", "x11", "xwayland"); sonst und bei Fehlern leer
+function windowProtocol() {
+  try {
+    return Cc["@mozilla.org/gfx/info;1"].getService(Ci.nsIGfxInfo).windowProtocol || "";
+  } catch {
+    return ""; // gewollt: kein Linux oder Angabe fehlt, dann wie X11 am Bildschirm
+  }
+}
+
 // Alle Eingaben des Schnellfensters als ein Text (nur die sichtbaren Werte):
 // gleich wie beim Öffnen = nichts eingegeben, beim Schließen verworfen. Ein
 // neues Feld im Schnellfenster gehört hierher, sonst ginge seine Eingabe
@@ -188,7 +209,7 @@ class EnhancerKalender {
       f.title = el("input", { class: "mc-qc-title", type: "text" });
       f.line1 = el("div", { class: "mc-qc-line1" });
       f.line2 = el("div", { class: "mc-qc-line2" });
-      f.summary = el("div", { class: "mc-qc-summary", tabindex: "0" }, f.line1, f.line2);
+      f.summary = el("div", { class: "mc-qc-summary", tabindex: "0", role: "button", "aria-expanded": "false" }, f.line1, f.line2);
       f.allDay = el("input", { type: "checkbox" });
       f.startDate = el("input", { type: "date" });
       f.startTime = el("input", { type: "time" });
@@ -343,7 +364,6 @@ class EnhancerKalender {
       const customOption = select => select.querySelector('option[value="CUSTOM"]');
       const resetCustom = () => {
         panel.__mcRecurrence = null;
-        panel.__mcAlarms = null;
         panel.__mcAlertSpec = null;
         customOption(f.repeat).textContent = tr("Custom…");
         customOption(f.alert).textContent = tr("Custom…");
@@ -622,6 +642,7 @@ class EnhancerKalender {
         // Pfeil auf die Zeile „Alert“ (dafür die Zeilen aufgeklappt), das Popover
         // darunter bzw. darüber, wo kein Platz ist
         root.toggleAttribute("data-expanded", true);
+        f.summary.setAttribute("aria-expanded", "true");
         const below = aimAlertTip();
         acPanel.openPopup(f.alert, below ? "after_start" : "before_start", -rimOf(), 0, false, false);
       };
@@ -637,7 +658,6 @@ class EnhancerKalender {
           f.alert.value = preset;
         } else {
           panel.__mcAlertSpec = spec;
-          panel.__mcAlarms = [alarmOf(spec)];
           customOption(f.alert).textContent = shortForm(spec);
           f.alert.value = "CUSTOM";
         }
@@ -648,7 +668,6 @@ class EnhancerKalender {
       };
       function resetAlertCustom() {
         panel.__mcAlertSpec = null;
-        panel.__mcAlarms = null;
         customOption(f.alert).textContent = tr("Custom…");
       }
       ac.ok.addEventListener("click", okAlertCustom);
@@ -691,6 +710,8 @@ class EnhancerKalender {
         root.dataset.mode = m;
         f.segEvent.toggleAttribute("selected", m == "event");
         f.segTask.toggleAttribute("selected", m == "task");
+        f.segEvent.setAttribute("aria-pressed", m == "event" ? "true" : "false");
+        f.segTask.setAttribute("aria-pressed", m == "task" ? "true" : "false");
         f.title.placeholder = m == "task" ? tr("New Task") : tr("New Event");
         fillCalendars();
         updateSummary();
@@ -717,6 +738,7 @@ class EnhancerKalender {
       f.segTask.addEventListener("click", () => setMode("task"));
       const expand = () => {
         root.toggleAttribute("data-expanded", true);
+        f.summary.setAttribute("aria-expanded", "true");
       };
       f.summary.addEventListener("click", expand);
       f.summary.addEventListener("keydown", e => (e.key == "Enter" || e.key == " ") && expand());
@@ -1042,9 +1064,12 @@ class EnhancerKalender {
         if (f.privacy.value != "PUBLIC" && !f.privacy.disabled) {
           item.setProperty("CLASS", f.privacy.value);
         }
-        if (!plain && f.alert.value == "CUSTOM" && panel.__mcAlarms) {
-          for (const alarm of panel.__mcAlarms) {
-            item.addAlarm(alarm.clone());
+        if (!plain && f.alert.value == "CUSTOM" && panel.__mcAlertSpec) {
+          // erst jetzt aus der Wahl bauen: wer nach OK auf Task umschaltet, bekommt
+          // die Erinnerung an der Fälligkeit statt am (fehlenden) Beginn
+          const spec = panel.__mcAlertSpec;
+          if (spec.kind == "date" || state.mode == "event" || item.dueDate) {
+            item.addAlarm(alarmOf(spec));
           }
         } else if (!plain && f.alert.value && f.alert.value != "CUSTOM" && (state.mode == "event" || item.dueDate)) {
           const alarm = new CalAlarm();
@@ -1170,6 +1195,7 @@ class EnhancerKalender {
     const f = panel.__mc;
     const root = panel.firstElementChild;
     root.removeAttribute("data-expanded");
+    f.summary.setAttribute("aria-expanded", "false");
     root.removeAttribute("data-allday");
     root.removeAttribute("data-due");
     f.title.value = "";
@@ -1237,7 +1263,8 @@ class EnhancerKalender {
     const PANEL_W = 380;
     // Mitte der Spitze mindestens so weit vom Rand: Rundung 20 + halbe Breite 12
     const TIP_EDGE = 32;
-    const screenRight = w.screen.availLeft + w.screen.availWidth;
+    const bounds = quickBounds(w, Services.appinfo.OS, Services.appinfo.OS == "Linux" ? windowProtocol() : "");
+    const screenRight = bounds.left + bounds.width;
     panel.__mcPlaced = null;
     // wie Apple Kalender: Doppelklick legt sofort sichtbar einen vorläufigen
     // Termin „New Event“ im Tag an (in der Farbe des Kalenders, kein echter
@@ -1323,12 +1350,12 @@ class EnhancerKalender {
       const place = height => {
         const winL = w.mozInnerScreenX;
         const winT = w.mozInnerScreenY;
-        const scrL = w.screen.availLeft;
-        const scrT = w.screen.availTop;
+        const scrL = bounds.left;
+        const scrT = bounds.top;
         const left = Math.max(winL, scrL) + 8;
-        const right = Math.min(winL + w.innerWidth, scrL + w.screen.availWidth) - 8;
+        const right = Math.min(winL + w.innerWidth, scrL + bounds.width) - 8;
         const top = Math.max(winT, scrT) + 8;
-        const bottom = Math.min(winT + w.innerHeight, scrT + w.screen.availHeight) - 8;
+        const bottom = Math.min(winT + w.innerHeight, scrT + bounds.height) - 8;
         const toRight = ghost ? toRightOfCell : cell.left + cell.width / 2 < winL + w.innerWidth / 2;
         // (mit Spitze: das Panel ist um sie breiter und berührt den Termin fast)
         const rim = ghost ? rimOf() : 0;
@@ -1337,8 +1364,8 @@ class EnhancerKalender {
         const x = toRight ? cell.left + cell.width + gap : cell.left - gap - pw;
         const y = cell.top + cell.height / 2 - height / 2;
         const placed = {
-          x: Math.round(right - left >= pw ? fit(x, pw, left, right) : fit(x, pw, scrL + 8, scrL + w.screen.availWidth - 8)),
-          y: Math.round(bottom - top >= height ? fit(y, height, top, bottom) : fit(y, height, scrT + 8, scrT + w.screen.availHeight - 8)),
+          x: Math.round(right - left >= pw ? fit(x, pw, left, right) : fit(x, pw, scrL + 8, scrL + bounds.width - 8)),
+          y: Math.round(bottom - top >= height ? fit(y, height, top, bottom) : fit(y, height, scrT + 8, scrT + bounds.height - 8)),
           side: toRight ? "right" : "left",
         };
         // Spitze genau auf der senkrechten Mitte des Termins (am Rand begrenzt: die
@@ -1424,7 +1451,7 @@ class EnhancerKalender {
       panel.openPopupAtScreen(at.x, at.y, false);
     } else if (preset?.at) {
       // an der Mausposition, etwas nach rechts unten versetzt
-      const x = Math.max(w.screen.availLeft + 8, Math.min(preset.at.x + 8, screenRight - PANEL_W - 8));
+      const x = Math.max(bounds.left + 8, Math.min(preset.at.x + 8, screenRight - PANEL_W - 8));
       panel.openPopupAtScreen(x, preset.at.y + 8, false);
     } else if (anchor) {
       // am „+“ (Symbolleiste, Today-Pane): Fenster mittig über bzw. unter dem
@@ -1435,7 +1462,7 @@ class EnhancerKalender {
       const target = anchor.querySelector?.("button") || anchor;
       const r = target.getBoundingClientRect();
       const below = r.top < w.innerHeight / 2;
-      const lo = Math.max(8, w.screen.availLeft - w.mozInnerScreenX + 8);
+      const lo = Math.max(8, bounds.left - w.mozInnerScreenX + 8);
       const right = Math.min(w.innerWidth, screenRight - w.mozInnerScreenX) - 8;
       const mid = r.left + r.width / 2;
       const rim = rimOf();
@@ -1445,7 +1472,7 @@ class EnhancerKalender {
       // um --mc-rim ein und die Spitze stieß an ihre Grenze neben der Ecke).
       // Das Fenster selbst bleibt 1 px innerhalb des Bildschirms: reicht es bis
       // an den Rand oder darüber, setzt Gecko es unter Linux neu an den Knopf
-      const pLo = Math.max(lo - rim, Math.ceil(w.screen.availLeft - w.mozInnerScreenX) + 1);
+      const pLo = Math.max(lo - rim, Math.ceil(bounds.left - w.mozInnerScreenX) + 1);
       const pHi = Math.min(right + rim, Math.floor(screenRight - w.mozInnerScreenX) - 1);
       const left = Math.round(pHi - pLo >= pw ? Math.max(pLo, Math.min(mid - pw / 2, pHi - pw)) : pLo);
       // (Gecko rundet den Versatz zum Knopf auf ganze Pixel: die Spitze vom
@@ -2849,7 +2876,7 @@ class EnhancerKalender {
           }
           lab.insertBefore(av, lab.firstChild);
           // Foto bzw. Logo in derselben Reihenfolge wie in der Mailliste
-          this.avatars?.resolve(mail, { name }).then(r => {
+          this.avatars?.resolve(mail, { name, localOnly: true }).then(r => {
             if (r?.src && av.isConnected) {
               const img = el("img");
               img.alt = "";

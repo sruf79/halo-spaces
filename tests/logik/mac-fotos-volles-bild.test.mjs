@@ -48,7 +48,10 @@ test("Kontaktfotos: volles Foto verkleinert ohne Vorschaubild, beschädigte Bild
       const datei = join(dir, "skript.js");
       writeFileSync(datei, skript.replace(alt, () => ersatz + ";"));
       const out = execFileSync("/usr/bin/osascript", ["-l", "JavaScript", datei, dir], { encoding: "utf8" });
-      assert.equal(out.trim(), "2");
+      assert.equal(out.trim(), "2 1");
+      // zweiter Lauf ohne Änderung: nichts neu geschrieben
+      const out2 = execFileSync("/usr/bin/osascript", ["-l", "JavaScript", datei, dir], { encoding: "utf8" });
+      assert.equal(out2.trim(), "2 0");
       const liste = JSON.parse(readFileSync(join(dir, "index.json"), "utf8"));
       assert.deepEqual(liste.map(e => e.n), ["voll", "vorschau"]);
       const jpg = readFileSync(join(dir, "voll.img"));

@@ -14,3 +14,13 @@ test("Kontaktfotos: Lesen und Schreiben des Vorschaubilds sind je Kontakt abgesi
   assert.ok(th > t && th < ende, "Vorschaubild wird außerhalb von try gelesen");
   assert.ok(w > t && w < ende, "Schreiben liegt außerhalb von try");
 });
+
+test("Kontaktfotos: Fotos und Liste werden nur bei Änderung geschrieben, Takt 6 Stunden", () => {
+  const src = readFileSync(new URL("../../extension/api/grundlagen.js", import.meta.url), "utf8");
+  const skript = src.slice(src.indexOf("const MAC_PHOTOS_SCRIPT"), src.indexOf("const MacPhotos"));
+  assert.ok(skript.indexOf("isEqualToData") > 0 && skript.indexOf("isEqualToData") < skript.indexOf("writeToFileAtomically(dir"), "Foto wird ohne Vergleich geschrieben");
+  assert.ok(skript.includes("altIndex"), "Liste wird ohne Vergleich geschrieben");
+  assert.ok(src.includes("geaendert || this.version == 0"), "Neuladen und Bilder verwerfen nicht an Änderung gebunden");
+  const impl = readFileSync(new URL("../../extension/api/implementation.js", import.meta.url), "utf8");
+  assert.ok(/MacPhotos\.sync\(\);\s*\}\s*\}, 6 \* 3600 \* 1000\)/.test(impl), "Takt nicht 6 Stunden");
+});

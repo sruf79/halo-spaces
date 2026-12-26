@@ -50,3 +50,12 @@ test("Dubletten: Gruppen hängen nicht von der Reihenfolge ab, mehrdeutige Konta
   // zwei Thomas Müller ohne E-Mail, verschiedene Nummern: zwei Gruppen
   assert.deepEqual(j(contactClusters([k("t", "", "11111111"), k("t", "", "99999999")])), [[0], [1]]);
 });
+
+test("Dubletten: beschreibbare Fassung hat Vorrang vor der mit mehr Feldern, ohne beschreibbare bleibt die schreibgeschützte", () => {
+  const { bestContact } = lade();
+  assert.equal(bestContact([{ writable: false, score: 20 }, { writable: true, score: 5 }]), 1);
+  assert.equal(bestContact([{ writable: true, score: 5 }, { writable: false, score: 20 }]), 0);
+  assert.equal(bestContact([{ writable: true, score: 5 }, { writable: true, score: 9 }]), 1);
+  assert.equal(bestContact([{ writable: false, score: 5 }, { writable: false, score: 9 }]), 1);
+  assert.equal(bestContact([{ writable: true, score: 5 }, { writable: true, score: 5 }]), 0);
+});

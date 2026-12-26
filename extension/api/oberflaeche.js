@@ -17,19 +17,86 @@
 // volle Breite der Bereiche-Leiste (CSS-Pixel, wie --mc-spaces-w)
 const SPALTE_VOLL = 89;
 
-// Bleiben die Scrollleisten stehen? Nur am Mac mit „Scrollbalken einblenden:
-// Immer“; „Automatisch“ (auch mit Maus) und „Beim Scrollen“ nicht
-const leistenImmer = (os, einstellung) => os == "Darwin" && einstellung == "Always";
+// Bleiben die Scrollleisten stehen? Am Mac mit „Scrollbalken einblenden:
+// Immer“ und unter Windows mit „Bildlaufleisten immer anzeigen“; „Automatisch“
+// (auch mit Maus) und „Beim Scrollen“ nicht. Linux: kein Weg zum Lesen, daher nie
+const leistenImmer = (os, einstellung) => (os == "Darwin" || os == "WINNT") && einstellung == "Always";
+
+// ctypes-Modul laden: Thunderbird 163 hat es nach moz-src:/// verschoben, 153 und
+// 161 haben es noch unter resource://. Beide Adressen der Reihe nach; erst wenn
+// beide fehlen, wird der letzte Fehler geworfen
+const ladeCtypes = (importieren = ChromeUtils.importESModule.bind(ChromeUtils)) => {
+  const adressen = ["moz-src:///toolkit/components/ctypes/ctypes.sys.mjs", "resource://gre/modules/ctypes.sys.mjs"];
+  let fehler;
+  for (const adresse of adressen) {
+    try {
+      return importieren(adresse);
+    } catch (e) {
+      fehler = e;
+    }
+  }
+  throw fehler;
+};
+
+// Symbolleiste anpassen: Bereiche, deren Anordnung der Nutzer bewusst als Thunderbirds Standard
+// gespeichert hat (Thunderbird legt sie nicht ab, sie sähen aus wie „nie angepasst“); die Liste
+// steht in TOOLBAR_CHOSEN_PREF (Bereichsnamen, Komma getrennt)
+const TOOLBAR_CHOSEN_PREF = "extensions.mailcards.toolbarChosen";
+const toolbarGewaehlt = (liste, bereich) => String(liste || "").split(",").includes(bereich);
+// neue Liste nach dem Speichern: bereiche = [[Name, gleicht Thunderbirds Standard], …]
+const toolbarMerker = (liste, bereiche) => {
+  const namen = new Set(String(liste || "").split(",").filter(Boolean));
+  for (const [name, standard] of bereiche) {
+    if (standard) {
+      namen.add(name);
+    } else {
+      namen.delete(name);
+    }
+  }
+  return [...namen].join(",");
+};
+
+// Aufräumen des Haken am „Zurücksetzen“ (hookToolbarReset): merkt „abgebrochen“, nimmt den Haken
+// weg, falls schon eingehängt, und löscht den Merker am Fenster
+const toolbarHakenAb = (top, wegnehmen) => {
+  wegnehmen.abgebrochen = true;
+  wegnehmen.fn?.();
+  delete top.__mcResetHook;
+};
+
+// Meldet einen Fenster-Helfer an, auch wenn derselbe Name noch von einem früheren Start (ohne Neustart,
+// z. B. nach Update oder Neuaufbau) belegt ist: erst abmelden (tut nichts, wenn nicht angemeldet), dann anmelden,
+// sodass nach jedem Start die Adresse der laufenden Version gilt. Fehler beim Anmelden wirft sie weiter.
+const registerActorFresh = (chromeUtils, name, options) => {
+  try {
+    chromeUtils.unregisterWindowActor(name);
+  } catch {} // gewollt: nicht angemeldet, nichts zu tun
+  chromeUtils.registerWindowActor(name, options);
+};
 
 const Rollbalken = {
   // Systemeinstellung des Macs (AppleShowScrollBars: "Always", "Automatic",
   // "WhenScrolling"), null ohne Eintrag und auf anderen Systemen. Nur lesend;
   // Thunderbird selbst verrät nur die Darstellung, nicht die Wahl
   einstellung() {
+    if (Services.appinfo.OS == "WINNT") {
+      // „Bildlaufleisten immer anzeigen“: DynamicScrollbars = 0 (Vorgabe 1)
+      try {
+        const key = Cc["@mozilla.org/windows-registry-key;1"].createInstance(Ci.nsIWindowsRegKey);
+        key.open(key.ROOT_KEY_CURRENT_USER, "Control Panel\\Accessibility", key.ACCESS_READ);
+        try {
+          return key.readIntValue("DynamicScrollbars") === 0 ? "Always" : null;
+        } finally {
+          key.close();
+        }
+      } catch {
+        return null; // gewollt: Wert fehlt, dann wie Windows ab Werk (Leisten blenden aus)
+      }
+    }
     if (Services.appinfo.OS != "Darwin") {
       return null;
     }
-    const { ctypes } = ChromeUtils.importESModule("resource://gre/modules/ctypes.sys.mjs");
+    const { ctypes } = ladeCtypes();
     const cf = ctypes.open("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation");
     try {
       const ref = ctypes.voidptr_t, abi = ctypes.default_abi, UTF8 = 0x08000100;
@@ -535,7 +602,10 @@ class EnhancerOberflaeche {
     }
     let starred = false;
     try {
-      starred = !!w.document.getElementById("tabmail")?.currentTabInfo?.message?.isFlagged;
+      const tab = w.document.getElementById("tabmail")?.currentTabInfo;
+      // Konversation mit umrandeter Karte: deren Stern, nicht der der Listen-Mail (der Befehl wirkt auf die Karte)
+      const onCard = tab?.mode?.name == "mail3PaneTab" ? cardHdrOf(tab.chromeBrowser?.contentWindow) : null;
+      starred = !!cardStateHdrs(onCard, tab?.message ? [tab.message] : [])[0]?.isFlagged;
     } catch {} // gewollt: kein Tab oder keine Nachricht, nicht markiert
     li.toggleAttribute("mc-starred", starred);
   }
@@ -777,13 +847,17 @@ class EnhancerOberflaeche {
     const menubar = Services.appinfo.OS == "Darwin" ? null : d.getElementById("toolbar-menubar");
     const row = d.getElementById("unifiedToolbarContainer");
     // Platz für die Ampel (Mac) bzw. ≡ (Windows, Linux) (--mc-tl-reserve) wechselt von 12 auf 84 px, sobald die
-    // Bereiche-Leiste weg ist – mitführen, sonst springt der Seitenleisten-Knopf am Ende um 72 px
+    // Bereiche-Leiste weg ist – mitführen, sonst springt der Seitenleisten-Knopf am Ende um 72 px. Bei
+    // Fensterknöpfen links (Linux) liegen beide Endwerte weiter rechts (topLeftReserve, GitHub #92)
+    const ends = topLeftReserve(d.documentElement.hasAttribute("mc-caption-start")
+      ? parseFloat(d.documentElement.style.getPropertyValue("--mc-cap-b")) || 0 : 0);
     const set = v => {
       const px = `${v}px`;
       if (row) {
-        row.style.setProperty("--mc-tl-reserve", `${Math.round(12 + 72 * (1 - v / FULL))}px`);
+        const t = 1 - v / FULL;
+        row.style.setProperty("--mc-tl-reserve", `${Math.round(ends.reserveWith + (ends.reserveWithout - ends.reserveWith) * t)}px`);
         // ebenso der Platz der Ampel-Fläche im Fluss der Zeile (84 → 0 px, userChrome.css --mc-tl-flow)
-        row.style.setProperty("--mc-tl-flow", `${Math.round(84 * (1 - v / FULL))}px`);
+        row.style.setProperty("--mc-tl-flow", `${Math.round(ends.flowWith + (ends.flowWithout - ends.flowWith) * t)}px`);
       }
       bar?.style.setProperty("--spaces-total-width", px);
       menubar?.style.setProperty("--spaces-total-width", px);
@@ -1000,7 +1074,7 @@ class EnhancerOberflaeche {
       };
       for (const space of ["mail", ...Object.keys(SPACE_TOOLBARS)]) {
         const stored = state[space];
-        if (!stored || isTbDefault(space, stored)) {
+        if ((!stored || isTbDefault(space, stored)) && !toolbarGewaehlt(Services.prefs.getStringPref(TOOLBAR_CHOSEN_PREF, ""), space)) {
           const ids = this.haloToolbar(space);
           if (ids) {
             state[space] = [...ids, ...(stored || []).filter(id => id.startsWith(EXTENSION_PREFIX) && !ids.includes(id))];
@@ -1016,6 +1090,27 @@ class EnhancerOberflaeche {
     }
   }
 
+  // Speichern in der Anpassung: Bereiche, die Thunderbirds Standard gleichen, in
+  // TOOLBAR_CHOSEN_PREF merken (fillToolbarDefaults lässt sie dann stehen). Der
+  // Hörer sitzt in der Einfang-Phase am Formular und läuft vor Thunderbirds Speichern
+  hookToolbarSave(pane) {
+    const cust = pane.closest("unified-toolbar-customization");
+    const form = cust?.querySelector("form");
+    if (!form || form.__mcSaveHook) {
+      return;
+    }
+    form.__mcSaveHook = true;
+    form.addEventListener("submit", () => {
+      try {
+        const bereiche = [...cust.querySelectorAll("unified-toolbar-customization-pane")]
+          .map(p => [p.getAttribute("space"), p.matchesDefaultState]);
+        Services.prefs.setStringPref(TOOLBAR_CHOSEN_PREF, toolbarMerker(Services.prefs.getStringPref(TOOLBAR_CHOSEN_PREF, ""), bereiche));
+      } catch (e) {
+        log("toolbar save error", e);
+      }
+    }, true);
+  }
+
   // „Zurücksetzen“ in der Anpassung zeigt gleich die halo.spaces-Anordnung
   // (gespeichert wird sie über fillToolbarDefaults)
   hookToolbarReset(top) {
@@ -1025,7 +1120,17 @@ class EnhancerOberflaeche {
     }
     top.__mcResetHook = true;
     const self = this;
+    // Aufräumer sofort anmelden: Thunderbird lädt das Anpassen-Fenster erst beim
+    // ersten Öffnen, das Warten unten kann also lange offen sein und nach dem
+    // Abschalten noch ablaufen (dann nichts mehr einhängen)
+    const wegnehmen = { fn: null };
+    self.addWinRestorer(top, () => {
+      toolbarHakenAb(top, wegnehmen);
+    });
     ce.whenDefined("unified-toolbar-customization-pane").then(() => {
+      if (wegnehmen.abgebrochen) {
+        return;
+      }
       const proto = ce.get("unified-toolbar-customization-pane").prototype;
       if (proto.__mcReset) {
         return;
@@ -1061,6 +1166,11 @@ class EnhancerOberflaeche {
       proto.initialize = function (...args) {
         const result = origInit.apply(this, args);
         try {
+          self.hookToolbarSave(this);
+        } catch (e) {
+          log("toolbar save hook error", e);
+        }
+        try {
           const sr = this.shadowRoot?.querySelector("search-bar.palette-search")?.shadowRoot;
           if (sr && !sr.getElementById("mail-cards-search")) {
             const style = top.document.createElementNS("http://www.w3.org/1999/xhtml", "style");
@@ -1077,16 +1187,145 @@ class EnhancerOberflaeche {
         }
         return result;
       };
-      self.addWinRestorer(top, () => {
+      wegnehmen.fn = () => {
         proto.reset = orig;
         proto.initialize = origInit;
         for (const pane of top.document.querySelectorAll("unified-toolbar-customization-pane")) {
           pane.shadowRoot?.querySelector("search-bar.palette-search")?.shadowRoot?.getElementById("mail-cards-search")?.remove();
         }
         delete proto.__mcReset;
-        delete top.__mcResetHook;
+      };
+    });
+  }
+
+  // Häkchen „Show Today Pane button“ im Fenster „Customize Toolbar“ (GitHub
+  // #92, Vorgabe designer 24.12.2026): in der Gruppe mit „Button Style“, gilt
+  // für alle Bereiche, Standard an. Wie die übrigen Angaben des Fensters: eine
+  // Änderung macht „Save“ bedienbar, übernommen wird mit „Save“, „Cancel“
+  // verwirft, „Restore Default“ setzt es auf an. Der Knopf selbst bleibt ein
+  // eigener Knopf an seinem festen Platz (keine Zeile in der Auswahl)
+  hookTodayBtnCheck(top) {
+    const ce = top?.customElements;
+    if (!ce || top.__mcTodayBtnHook) {
+      return;
+    }
+    top.__mcTodayBtnHook = true;
+    const self = this;
+    ce.whenDefined("unified-toolbar-customization").then(() => {
+      const proto = ce.get("unified-toolbar-customization").prototype;
+      if (proto.__mcTodayBtn) {
+        return;
+      }
+      const orig = proto.toggle;
+      proto.__mcTodayBtn = orig;
+      // toggle(true) läuft bei jedem Öffnen (Thunderbird liest dabei seine
+      // Angaben neu ein); danach das Häkchen einsetzen bzw. auf den
+      // gespeicherten Wert stellen, auch nach „Cancel“
+      proto.toggle = function (visible) {
+        const result = orig.call(this, visible);
+        if (visible) {
+          try {
+            self.attachTodayBtnCheck(top, this);
+          } catch (e) {
+            log("today button check error", e);
+          }
+        }
+        return result;
+      };
+      self.addWinRestorer(top, () => {
+        proto.toggle = orig;
+        delete proto.__mcTodayBtn;
+        delete top.__mcTodayBtnHook;
+        // beim Abschalten verschwindet das Häkchen, die Wahl bleibt gespeichert
+        for (const cust of top.document.querySelectorAll("unified-toolbar-customization")) {
+          cust.__mcTodayBtnOff?.();
+        }
       });
     });
+  }
+
+  attachTodayBtnCheck(top, cust) {
+    const d = top.document;
+    const form = cust.querySelector("form");
+    const select = cust.querySelector("#buttonStyle");
+    const save = cust.querySelector('button[type="submit"]');
+    const reset = cust.querySelector('button[type="reset"]');
+    const hint = d.getElementById("unifiedToolbarCustomizationUnsavedChanges");
+    if (!form || !select || !save || !reset) {
+      return;
+    }
+    const saved = () => Services.prefs.getBoolPref(TODAY_BTN_PREF, true);
+    let box = cust.querySelector("#mcTodayBtnCheck");
+    if (!box) {
+      const XHTML = "http://www.w3.org/1999/xhtml";
+      const label = d.createElementNS(XHTML, "label");
+      label.id = "mcTodayBtnLabel";
+      box = d.createElementNS(XHTML, "input");
+      box.type = "checkbox";
+      box.id = "mcTodayBtnCheck";
+      // „Restore Default“ setzt das Formular zurück: dann wieder an
+      box.defaultChecked = true;
+      label.append(box, d.createTextNode(tr("Show Today Pane button")));
+      select.after(label);
+      const { BUTTON_STYLE_MAP, BUTTON_STYLE_PREF } = ChromeUtils.importESModule("resource:///modules/ButtonStyle.mjs");
+      // Thunderbird schaltet „Save“, „Restore Default“ und den Hinweis auf
+      // ungesicherte Änderungen in privaten Funktionen und überschreibt dabei
+      // jede fremde Freigabe bei der nächsten Änderung an Knöpfen. Darum hier
+      // dasselbe Urteil aus den öffentlichen Angaben der Leisten, dazu das
+      // Häkchen, und nach jeder Änderung durch Thunderbird erneut angewandt
+      // (geschrieben wird nur ein abweichender Wert, also keine Schleife)
+      const update = () => {
+        const panes = [...cust.querySelectorAll("unified-toolbar-customization-pane")];
+        if (!box.isConnected || panes.some(p => typeof p.hasChanges != "boolean" || typeof p.matchesDefaultState != "boolean")) {
+          return; // Thunderbird hat die Leisten umgebaut: sein eigenes Urteil gilt
+        }
+        const want = customizeButtons({
+          unsaved: panes.some(p => p.hasChanges) || select.value != BUTTON_STYLE_MAP[Services.prefs.getIntPref(BUTTON_STYLE_PREF, 0)],
+          isDefault: panes.every(p => p.matchesDefaultState),
+          otherUnsaved: panes.some(p => p.hidden && p.hasChanges),
+          checked: box.checked,
+          saved: saved(),
+        });
+        if (save.disabled != want.saveDisabled) {
+          save.disabled = want.saveDisabled;
+        }
+        if (reset.disabled != want.resetDisabled) {
+          reset.disabled = want.resetDisabled;
+        }
+        if (hint && hint.hidden != want.hintHidden) {
+          hint.hidden = want.hintHidden;
+        }
+      };
+      const mo = new top.MutationObserver(update);
+      mo.observe(save, { attributes: true, attributeFilter: ["disabled"] });
+      mo.observe(reset, { attributes: true, attributeFilter: ["disabled"] });
+      if (hint) {
+        mo.observe(hint, { attributes: true, attributeFilter: ["hidden"] });
+      }
+      box.addEventListener("change", update);
+      // Zurücksetzen: das Formular stellt das Häkchen erst nach diesem
+      // Ereignis auf an, daher eine Aufgabe später neu bewerten
+      const onReset = () => top.setTimeout(update, 0);
+      // Speichern: Thunderbirds eigenes Speichern läuft daneben unverändert
+      const onSubmit = () => {
+        if (box.checked != saved()) {
+          Services.prefs.setBoolPref(TODAY_BTN_PREF, box.checked);
+        }
+      };
+      form.addEventListener("reset", onReset);
+      form.addEventListener("submit", onSubmit);
+      cust.__mcUpdateTodayBtn = update;
+      cust.__mcTodayBtnOff = () => {
+        mo.disconnect();
+        form.removeEventListener("reset", onReset);
+        form.removeEventListener("submit", onSubmit);
+        label.remove();
+        delete cust.__mcUpdateTodayBtn;
+        delete cust.__mcTodayBtnOff;
+      };
+    }
+    box.checked = saved();
+    cust.__mcUpdateTodayBtn?.();
   }
 
   // Mailkopf mit eigenen Antworten-Knöpfen (mc-standalone): im eigenen
@@ -1687,7 +1926,7 @@ class EnhancerOberflaeche {
         log("scrollbar pref error", pref, String(e).slice(0, 120));
       }
     }
-    // Am Mac „Scrollbalken einblenden: Immer“: dieselbe Leiste bleibt stehen.
+    // Am Mac „Scrollbalken einblenden: Immer“, unter Windows „Bildlaufleisten immer anzeigen“: dieselbe Leiste bleibt stehen.
     // Neu gelesen bei Wechsel der Darstellung und wenn Thunderbird wieder nach
     // vorn kommt (dazwischen liegen die Systemeinstellungen)
     const immer = Services.io.newURI(`resource://mailcards/scrollbar-always.css?v=${extensionVersion}`);
@@ -1813,7 +2052,7 @@ class EnhancerOberflaeche {
         sss.loadAndRegisterSheet(src, sss.USER_SHEET);
       }
       try {
-        ChromeUtils.registerWindowActor("McViewSource", {
+        registerActorFresh(ChromeUtils, "McViewSource", {
           child: { esModuleURI: `resource://mailcards/viewsource-child.mjs?v=${extensionVersion}`, events: { DOMContentLoaded: {} } },
           messageManagerGroups: ["browsers"],
         });
@@ -1980,10 +2219,7 @@ class EnhancerOberflaeche {
         hdrs = [...(win.gDBView?.getSelectedMsgHdrs() || [])];
       } catch {} // gewollt: ohne Mailliste (z. B. Kontextmenü eines Ordners) gibt es keine gewählten Mails
       // Konversation: gilt das Menü einer Karte, zählt deren Mail (mailliste.js)
-      const cardHdr = popup.__mcCardHdr?.();
-      if (cardHdr) {
-        hdrs = [cardHdr];
-      }
+      hdrs = cardStateHdrs(popup.__mcCardHdr?.(), hdrs);
       const first = hdrs[0];
       const unread = hdrs.some(h => !h.isRead);
       const junk = first?.getStringProperty("junkscore") == Ci.nsIJunkMailPlugin.IS_SPAM_SCORE && hdrs.length == 1;

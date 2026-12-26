@@ -50,6 +50,94 @@ function slide(node, show) {
 }
 
 let settings = {};
+// Wert speichern und den Stand zurückgeben, den die Erweiterung wirklich hat:
+// setSetting liefert den gelesenen Wert (eine gesperrte Vorgabe bleibt, wie sie war);
+// bei einem Fehler bleibt der bisherige Wert stehen. ok = genau der gewünschte Wert gilt
+async function applySetting(store, call, key, value) {
+  let result;
+  try {
+    result = await call(key, value);
+  } catch (error) {
+    return { ok: false, value: store[key], error };
+  }
+  const shown = result === undefined ? value : result;
+  store[key] = shown;
+  return { ok: shown === value, value: shown };
+}
+
+// Bedienteile je Schlüssel, damit eine offene Seite beim Zurückkehren neu liest
+const controls = {};
+function showValue(control, value) {
+  if (control.type == "checkbox") control.checked = !!value;
+  else if (control.tagName == "SELECT") {
+    control.value = String(value);
+    if (control.selectedIndex < 0) control.selectedIndex = 0;
+  } else if (control.tagName == "INPUT") control.value = value ?? "";
+}
+// Speichern einer Zeile: Schalter und Auswahlen zeigen danach den gespeicherten Stand (gesperrte
+// Vorgabe, Fehler). Textfelder (Adresse) fasst das Speichern nie an: die Erweiterung liefert den
+// bereinigten Wert, der nie gleich dem Getippten ist, und man tippt womöglich gerade weiter;
+// ohne Fehler gilt das als gespeichert, settings bekommt den gelieferten Wert
+function saveRow(row, badge, getControl) {
+  const textField = row.type == "url";
+  return async value => {
+    const res = await applySetting(settings, (k, v) => api.setSetting(k, v), row.key, value);
+    const control = getControl();
+    if (control && !res.ok && !textField) showValue(control, res.value);
+    if (res.error) throw res.error;
+    if (res.ok || textField) flash(badge);
+    updateDependent();
+  };
+}
+
+// Adressfeld (fünfter Bereich): speichert nach einer Tipp-Pause von 0,8 s, ohne das Feld zu ändern
+function urlField(row, id, save) {
+  const input = el("input", { id, type: "url", value: settings[row.key] || "", placeholder: row.placeholder || "", spellcheck: false, class: "place" });
+  const status = el("span", { class: "hint status" });
+  let timer = null;
+  let offen = false; // getippt, noch nicht gespeichert
+  const speichern = async () => {
+    clearTimeout(timer);
+    if (!offen) return;
+    offen = false;
+    try {
+      await save(input.value.trim());
+      status.textContent = "";
+    } catch {
+      status.textContent = t("Not a valid web address");
+    }
+  };
+  input.addEventListener("input", () => {
+    offen = true;
+    clearTimeout(timer);
+    timer = setTimeout(speichern, 800);
+  });
+  // Verlassen des Felds und Schließen der Seite (⌘W, Fenster zu, Beenden) speichern sofort,
+  // sonst ginge eine Adresse verloren, die kürzer als die Tipp-Pause vorher getippt wurde
+  input.addEventListener("change", speichern);
+  window.addEventListener("pagehide", speichern);
+  return { input, status };
+}
+
+// Fokus kehrt zurück (z. B. von einer zweiten offenen Seite): Schalter und Auswahlen neu lesen
+async function syncFromStore() {
+  let fresh;
+  try {
+    fresh = await api.getSettings();
+  } catch {
+    return;
+  }
+  for (const [key, control] of Object.entries(controls)) {
+    if (!(key in fresh) || !control.isConnected || document.activeElement == control) continue;
+    settings[key] = fresh[key];
+    control.disabled = !!fresh.locked?.[key];
+    showValue(control, fresh[key]);
+  }
+  settings.locked = fresh.locked;
+  updateDependent(false);
+}
+window.addEventListener("focus", syncFromStore);
+
 // Zeilen mit showIf: sichtbar nur, wenn die Option davor passt
 const dependent = [];
 function updateDependent(animate = true) {
@@ -61,10 +149,26 @@ function updateDependent(animate = true) {
   }
 }
 
+// Auswahl in der Vorschlagsliste per Pfeiltasten: -1 = keine; ohne Umlauf, am Rand bleibt sie stehen
+function nextSuggestion(current, delta, count) {
+  if (!count) return -1;
+  if (current < 0) return delta > 0 ? 0 : count - 1;
+  return Math.max(0, Math.min(count - 1, current + delta));
+}
+
 // Vorschläge beim Tippen des Orts (wie in der Begrüßung)
 function placeSuggestions(input, onPick) {
   const list = el("div", { class: "suggest", role: "listbox", hidden: true });
-  let timer = null, seq = 0;
+  let timer = null, seq = 0, active = -1;
+  const mark = index => {
+    active = index;
+    [...list.children].forEach((b, i) => {
+      b.setAttribute("aria-selected", String(i == index));
+      if (i == index) b.scrollIntoView({ block: "nearest" });
+    });
+    if (index >= 0) input.setAttribute("aria-activedescendant", list.children[index].id);
+    else input.removeAttribute("aria-activedescendant");
+  };
   input.addEventListener("input", () => {
     clearTimeout(timer);
     const text = input.value.trim();
@@ -79,8 +183,8 @@ function placeSuggestions(input, onPick) {
         hits = await api.searchPlaces(text);
       } catch {}
       if (mine != seq) return;
-      list.replaceChildren(...hits.map(p => {
-        const b = el("button", { type: "button", role: "option", textContent: p.label });
+      list.replaceChildren(...hits.map((p, i) => {
+        const b = el("button", { type: "button", role: "option", id: `place-hit-${i}`, tabIndex: -1, textContent: p.label });
         b.addEventListener("mousedown", e => e.preventDefault());
         b.addEventListener("click", () => {
           list.hidden = true;
@@ -90,11 +194,26 @@ function placeSuggestions(input, onPick) {
         return b;
       }));
       list.hidden = !hits.length;
+      mark(-1);
     }, 250);
   });
   input.addEventListener("blur", () => setTimeout(() => (list.hidden = true), 150));
   input.addEventListener("keydown", e => {
-    if (e.key == "Escape") list.hidden = true;
+    if (list.hidden || !list.children.length) return;
+    if (e.key == "ArrowDown" || e.key == "ArrowUp") {
+      e.preventDefault();
+      mark(nextSuggestion(active, e.key == "ArrowDown" ? 1 : -1, list.children.length));
+    } else if (e.key == "Enter") {
+      // gewählter Vorschlag, sonst der erste
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      list.children[Math.max(active, 0)].click();
+    } else if (e.key == "Escape") {
+      // schließt nur die Liste, das Feld bleibt
+      e.stopImmediatePropagation();
+      list.hidden = true;
+      mark(-1);
+    }
   });
   return list;
 }
@@ -135,6 +254,7 @@ async function render() {
   const main = document.getElementById("settings");
   main.replaceChildren();
   dependent.length = 0;
+  for (const k of Object.keys(controls)) delete controls[k];
   // eingebettet als Kategorie in Thunderbirds Einstellungen: wie die übrigen
   // Kategorien – jeder Abschnitt mit großer Überschrift über seiner Karte
   // (wie „General“, „Language & Fonts“ …), links mit festem Abstand
@@ -157,13 +277,8 @@ async function render() {
       if (row.info) {
         label.after(el("span", { class: "info", title: row.info, "aria-label": row.info, role: "img", textContent: "ⓘ" }));
       }
-      const save = async value => {
-        await api.setSetting(row.key, value);
-        settings[row.key] = value;
-        flash(badge);
-        updateDependent();
-      };
       let control;
+      const save = saveRow(row, badge, () => control);
       if (row.type == "select") {
         // feste Auswahl (options) oder Liste von der Erweiterung (choices: [{ value, label }])
         const list = row.choices ? settings[row.choices] || [] : row.options.map(o => ({ value: o,
@@ -183,7 +298,7 @@ async function render() {
           }
         }
         const numeric = typeof (row.options || [])[0] == "number";
-        control.addEventListener("change", () => save(numeric ? Number(control.value) : control.value));
+        control.addEventListener("change", () => save(numeric ? Number(control.value) : control.value).catch(() => {}));
       } else if (row.type == "place") {
         // Ort fürs Wetter wie in den Systemeinstellungen: Auswahlmenü mit
         // „➤ Current Location“, den zuletzt gewählten Orten und „Choose City…“
@@ -266,8 +381,6 @@ async function render() {
           if (e.key == "Escape") {
             closeSearch();
             menu.value = menu.__last;
-          } else if (e.key == "Enter") {
-            list.querySelector("button")?.click();
           }
         });
         input.addEventListener("blur", () => setTimeout(() => {
@@ -283,20 +396,7 @@ async function render() {
         text.append(status);
         control = el("span", { class: "place-box" }, menu, input, list);
       } else if (row.type == "url") {
-        const input = el("input", { id, type: "url", value: settings[row.key] || "", placeholder: row.placeholder || "", spellcheck: false, class: "place" });
-        const status = el("span", { class: "hint status" });
-        let timer = null;
-        input.addEventListener("input", () => {
-          clearTimeout(timer);
-          timer = setTimeout(async () => {
-            try {
-              await save(input.value.trim());
-              status.textContent = "";
-            } catch {
-              status.textContent = t("Not a valid web address");
-            }
-          }, 800);
-        });
+        const { input, status } = urlField(row, id, save);
         text.append(status);
         control = input;
       } else if (row.type == "textarea") {
@@ -327,8 +427,11 @@ async function render() {
         });
       } else {
         control = el("input", { id, type: "checkbox", class: "switch", checked: !!settings[row.key], role: "switch" });
-        control.addEventListener("change", () => save(control.checked));
+        control.addEventListener("change", () => save(control.checked).catch(() => {}));
       }
+      // gesperrte Einstellung (Richtlinie): ausgegraut
+      if (settings.locked?.[row.key] && control.tagName != "SPAN") control.disabled = true;
+      if (row.type != "place" && row.type != "action") controls[row.key] = control;
       const node = el("div", { class: "row", id: `row-${row.key}` }, text, control);
       section.append(node);
       if (row.showIf) dependent.push({ row, node });

@@ -8,23 +8,82 @@
 
 "use strict";
 
-var { ExtensionCommon } = ChromeUtils.importESModule(
-  "resource://gre/modules/ExtensionCommon.sys.mjs"
-);
-var { MailServices } = ChromeUtils.importESModule(
-  "resource:///modules/MailServices.sys.mjs"
-);
-var { DNS } = ChromeUtils.importESModule("resource:///modules/DNS.sys.mjs");
-var { NetUtil } = ChromeUtils.importESModule("resource://gre/modules/NetUtil.sys.mjs");
-var { MsgHdrToMimeMessage } = ChromeUtils.importESModule(
-  "resource:///modules/gloda/MimeMessage.sys.mjs"
-);
-var { ExtensionSupport } = ChromeUtils.importESModule(
-  "resource:///modules/ExtensionSupport.sys.mjs"
-);
-var { setTimeout, clearTimeout, setInterval, clearInterval } = ChromeUtils.importESModule(
-  "resource://gre/modules/Timer.sys.mjs"
-);
+// Module von Thunderbird: erste Adresse, die es gibt (zieht ein Modul um,
+// kommt die neue Adresse vorn dazu; keine Adresse raten). Scheitern alle,
+// wirft der letzte Fehler.
+function importFirst(urls) {
+  let last = null;
+  for (const url of urls) {
+    try {
+      return ChromeUtils.importESModule(url);
+    } catch (e) {
+      last = e;
+    }
+  }
+  throw last || new Error("no module address");
+}
+// Module, die nur einzelne Stellen brauchen, erst beim ersten Gebrauch laden:
+// fehlt eines, trifft der Fehler nur diese Stelle, nicht das Laden der ganzen
+// Datei. Zuweisen von außen (Logik-Tests, Prüfungen) ersetzt den Abruf.
+const lazyModuleFailed = new Set();
+function lazyModule(name, urls, target = globalThis) {
+  const set = value => {
+    Object.defineProperty(target, name, { value, writable: true, configurable: true, enumerable: true });
+  };
+  Object.defineProperty(target, name, {
+    configurable: true,
+    enumerable: true,
+    get() {
+      let value;
+      try {
+        value = importFirst(urls)[name];
+      } catch (e) {
+        // Protokoll je Name nur einmal; beim nächsten Gebrauch neuer Versuch
+        if (!lazyModuleFailed.has(name)) {
+          lazyModuleFailed.add(name);
+          if (typeof log == "function") {
+            log("module error", name, e);
+          }
+        }
+        throw e;
+      }
+      set(value);
+      return value;
+    },
+    set,
+  });
+}
+
+// Schritte einzeln absichern: ein werfender Schritt hält die übrigen nicht
+// auf. steps = [[Name, Funktion], …] in ihrer Reihenfolge; jeder Fehler gibt
+// eine Protokollzeile mit dem Namen des Schritts, je Name in `seen` nur einmal
+// (wiederholte Durchläufe füllen sonst das Protokoll). Gibt die Zahl der
+// Fehler zurück.
+function runSteps(steps, label, seen = null, report = (...parts) => log(...parts)) {
+  let failed = 0;
+  for (const [name, step] of steps) {
+    try {
+      step();
+    } catch (e) {
+      failed++;
+      if (!seen?.has(name)) {
+        seen?.add(name);
+        report(`${label} step error`, name, e);
+      }
+    }
+  }
+  return failed;
+}
+
+var { ExtensionCommon } = importFirst(["resource://gre/modules/ExtensionCommon.sys.mjs"]);
+var { MailServices } = importFirst(["resource:///modules/MailServices.sys.mjs"]);
+lazyModule("DNS", ["resource:///modules/DNS.sys.mjs"]);
+lazyModule("NetUtil", ["resource://gre/modules/NetUtil.sys.mjs"]);
+lazyModule("MsgHdrToMimeMessage", ["resource:///modules/gloda/MimeMessage.sys.mjs"]);
+var { ExtensionSupport } = importFirst(["resource:///modules/ExtensionSupport.sys.mjs"]);
+var { setTimeout, clearTimeout, setInterval, clearInterval } = importFirst([
+  "resource://gre/modules/Timer.sys.mjs",
+]);
 
 // ---------------------------------------------------------------------------
 // Teile der Experiment-API in eigenen Dateien neben dieser (api/…): in
@@ -51,6 +110,11 @@ function uiLanguage() {
 // Sprache von Thunderbird (sonst 19/11/2026 statt 19.11.2026)
 function regionLocale() {
   return Services.locale.regionalPrefsLocales?.[0] || Services.locale.appLocaleAsBCP47;
+}
+// Uhrzeit wie in der Mailliste: Kurzform des Systems (12/24 Stunden, Stellenzahl)
+// make: liefert den Formatierer zu Optionen (Logik-Tests)
+function systemTime(d, make = opts => new Services.intl.DateTimeFormat(undefined, opts)) {
+  return make({ timeStyle: "short" }).format(d);
 }
 // Kurzes Datum zum Anzeigen und Eintippen in Reihenfolge und mit Trennzeichen
 // des Systems (macOS: Sprache & Region → Datumsformat, z. B. 26.11.2026 auch
@@ -89,11 +153,25 @@ function tr(english, vars = null) {
   return vars ? text.replace(/\{(\w+)\}/g, (all, key) => (key in vars ? String(vars[key]) : all)) : text;
 }
 
+// Erinnerung als Abstand zum Termin: negativ „before“, positiv „after“, 0 „At time“
+function reminderOffsetText(seconds) {
+  const mins = Math.round(Math.abs(seconds) / 60);
+  if (mins == 0) {
+    return tr("At time");
+  }
+  const dir = seconds < 0 ? "before" : "after";
+  const [n, unit] = mins % 1440 == 0 ? [mins / 1440, "day"] : mins % 60 == 0 ? [mins / 60, "hour"] : [mins, "minute"];
+  return n == 1 ? tr(`1 ${unit} ${dir}`) : tr(`{n} ${unit}s ${dir}`, { n });
+}
+
 const STYLE_ID = "mail-cards-style";
 const TOOLBAR_PREF = "extensions.mailcards.toolbarApplied";
 const PREVIEW_PREF = "extensions.mailcards.previewLines";
 // Lichtschein und gefärbte Trennlinie in der Seitenleiste (Maintainer 13.11.2026), Standard an
 const GLOW_PREF = "extensions.mailcards.sidebarGlow";
+// Today-Pane-Knopf oben rechts zeigen (Häkchen im Fenster „Customize Toolbar“,
+// GitHub #92), Standard an; aus setzt mc-no-today-btn am Wurzelelement
+const TODAY_BTN_PREF = "extensions.mailcards.todayButton";
 // Filter über der Mailliste wie Apple Mail: Klick schaltet ihn ein, Halten
 // oder Rechtsklick wählt die Bedingungen (alle müssen zutreffen); Schlüssel
 // sind Thunderbirds Schnellfilter, Standard „Ungelesen“
@@ -754,6 +832,10 @@ const RULES_PANE = "paneMcRules";
 // über Thunderbirds Regel-Editor. Thunderbird führt Regeln je Konto: eine neue
 // Regel kommt ins Konto der gewählten Regel bzw. (mehrere Konten) ins
 // gewählte aus dem Menü des Knopfs
+// Bearbeiten und Duplizieren nur für lesbare Regeln, wie Thunderbirds Filterfenster
+function ruleEditable(sel) {
+  return !!sel && !sel.filter?.unparseable;
+}
 function ruleLists() {
   const out = [];
   // (Reihenfolge der Konten wie in Thunderbird)
@@ -763,11 +845,15 @@ function ruleLists() {
         out.push({ server, list: server.rootFolder.getEditableFilterList(null) });
       }
     } catch (e) {
-      log("rule list", server?.prettyName, e);
+      debugLog("rule list", server?.prettyName);
+      log("rule list", e);
     }
   }
   return out;
 }
+
+// Titel des nächsten Protokollfensters (gesetzt vor dem Öffnen, angewendet im Fenster-Hook)
+let ruleLogTitle = "";
 
 function buildRulesPane(cw, box) {
   const doc = cw.document;
@@ -799,10 +885,17 @@ function buildRulesPane(cw, box) {
   const edit = btn("mcRuleEdit", tr("Edit"));
   const dup = btn("mcRuleDuplicate", tr("Duplicate"));
   const del = btn("mcRuleRemove", tr("Remove"));
+  const logBtn = btn("mcRuleLog", tr("Show Log"));
   const menu = doc.createXULElement("menupopup");
   menu.id = "mcRuleAddMenu";
-  wrap.append(head, list, bar);
-  box.append(wrap, menu);
+  const ctx = doc.createXULElement("menupopup");
+  ctx.id = "mcRuleContextMenu";
+  // Vorleseprogramme: neuer Platz nach dem Verschieben
+  const say = el("div", "mc-rules-say");
+  say.setAttribute("role", "status");
+  say.setAttribute("aria-live", "polite");
+  wrap.append(head, list, bar, say);
+  box.append(wrap, menu, ctx);
   let selected = null; // { list, filter }
   const mailWin = () => Services.wm.getMostRecentWindow("mail:3pane");
   const save = l => {
@@ -821,10 +914,10 @@ function buildRulesPane(cw, box) {
     return -1;
   };
   const sync = () => {
-    for (const b of [edit, dup, del]) {
-      b.disabled = !selected;
-    }
+    del.disabled = !selected;
+    edit.disabled = dup.disabled = !ruleEditable(selected);
     add.disabled = !ruleLists().length;
+    logBtn.disabled = !ruleLists().length;
   };
   const select = row => {
     for (const r of list.children) {
@@ -836,6 +929,7 @@ function buildRulesPane(cw, box) {
   };
   const fill = () => {
     const keep = selected?.filter;
+    const scroll = list.scrollTop;
     list.replaceChildren();
     selected = null;
     const lists = ruleLists();
@@ -864,7 +958,12 @@ function buildRulesPane(cw, box) {
           text.append(el("div", "mc-rule-account", server.prettyName));
         }
         row.append(check, text);
-        row.addEventListener("mousedown", () => select(row));
+        row.addEventListener("mousedown", e => {
+          select(row);
+          if (e.button == 0 && e.target != check) {
+            startDrag(row, e);
+          }
+        });
         row.addEventListener("dblclick", e => {
           if (e.target != check) {
             editRule();
@@ -879,8 +978,117 @@ function buildRulesPane(cw, box) {
     if (!list.children.length) {
       list.append(el("div", "mc-rules-empty", tr("No Rules")));
     }
+    list.scrollTop = scroll;
     sync();
   };
+  // Reihenfolge: Thunderbird führt die Regeln je Konto in Listenreihenfolge aus.
+  // `to` ist die Einfügestelle 0..Anzahl in der Liste des Kontos vor dem Entfernen
+  const moveRule = (sel, to) => {
+    const { list: l, filter } = sel;
+    const from = indexOf(l, filter);
+    if (from < 0 || to == from || to == from + 1 || to < 0 || to > l.filterCount) {
+      return false;
+    }
+    l.removeFilter(filter);
+    l.insertFilterAt(to > from ? to - 1 : to, filter);
+    save(l);
+    fill();
+    const n = indexOf(l, filter) + 1;
+    say.textContent = tr("{name}, {n} of {total}", { name: filter.filterName, n, total: l.filterCount });
+    list.querySelector(".mc-rule[selected]")?.scrollIntoView({ block: "nearest" });
+    return true;
+  };
+  const stepRule = dir => {
+    if (!selected) {
+      return;
+    }
+    const i = indexOf(selected.list, selected.filter);
+    const j = i + dir;
+    if (j >= 0 && j < selected.list.filterCount) {
+      moveRule(selected, dir > 0 ? j + 1 : j);
+    }
+  };
+  // Ziehen der ganzen Zeile (außer Häkchen): Einfügelinie nur im eigenen Konto
+  let drag = null;
+  const dropTarget = e => {
+    const rows = [...list.querySelectorAll(".mc-rule")].filter(r => r.__mcRule.list == drag.row.__mcRule.list);
+    if (!rows.length) {
+      return null;
+    }
+    const lr = list.getBoundingClientRect();
+    if (e.clientX < lr.left || e.clientX > lr.right) {
+      return null;
+    }
+    for (const r of rows) {
+      const b = r.getBoundingClientRect();
+      if (e.clientY >= b.top && e.clientY < b.bottom) {
+        const after = e.clientY > b.top + b.height / 2;
+        const at = indexOf(r.__mcRule.list, r.__mcRule.filter) + (after ? 1 : 0);
+        return { row: r, after, at };
+      }
+    }
+    return null;
+  };
+  const endDrag = apply => {
+    if (!drag) {
+      return;
+    }
+    const d = drag;
+    drag = null;
+    cw.clearInterval(d.timer);
+    doc.removeEventListener("mousemove", d.move, true);
+    doc.removeEventListener("mouseup", d.up, true);
+    doc.removeEventListener("keydown", d.key, true);
+    list.querySelector(".mc-rule[mc-drop]")?.removeAttribute("mc-drop");
+    d.row.removeAttribute("mc-dragging");
+    if (apply && d.active && d.target && d.target.at != d.from && d.target.at != d.from + 1) {
+      moveRule(d.row.__mcRule, d.target.at);
+    }
+  };
+  function startDrag(row, e0) {
+    endDrag(false);
+    const d = {
+      row, active: false, target: null, y: e0.clientY, from: indexOf(row.__mcRule.list, row.__mcRule.filter),
+    };
+    drag = d;
+    d.move = e => {
+      d.y = e.clientY;
+      if (!d.active) {
+        if (Math.abs(e.clientY - e0.clientY) < 4) {
+          return;
+        }
+        d.active = true;
+        row.setAttribute("mc-dragging", "");
+      }
+      list.querySelector(".mc-rule[mc-drop]")?.removeAttribute("mc-drop");
+      const t = dropTarget(e);
+      d.target = t && t.at != d.from && t.at != d.from + 1 ? t : null;
+      d.target?.row.setAttribute("mc-drop", d.target.after ? "after" : "before");
+    };
+    d.up = () => endDrag(true);
+    d.key = e => {
+      if (e.key == "Escape") {
+        e.preventDefault();
+        e.stopPropagation();
+        endDrag(false);
+      }
+    };
+    // am oberen und unteren Rand rollt die Liste mit
+    d.timer = cw.setInterval(() => {
+      if (!d.active) {
+        return;
+      }
+      const lr = list.getBoundingClientRect();
+      if (d.y < lr.top + 20) {
+        list.scrollTop -= 12;
+      } else if (d.y > lr.bottom - 20) {
+        list.scrollTop += 12;
+      }
+    }, 30);
+    doc.addEventListener("mousemove", d.move, true);
+    doc.addEventListener("mouseup", d.up, true);
+    doc.addEventListener("keydown", d.key, true);
+  }
   // Thunderbirds Editor (modal): args.refresh nach OK – der Editor schreibt
   // nicht selbst auf die Platte
   const editor = (l, args) => {
@@ -897,7 +1105,7 @@ function buildRulesPane(cw, box) {
   };
   const newRule = l => editor(l, { filterPosition: l.filterCount });
   function editRule() {
-    if (selected) {
+    if (ruleEditable(selected)) {
       editor(selected.list, { filter: selected.filter });
     }
   }
@@ -917,9 +1125,66 @@ function buildRulesPane(cw, box) {
     menu.openPopup(add, "after_start");
   });
   edit.addEventListener("click", editRule);
-  dup.addEventListener("click", () => {
-    if (selected) {
+  const duplicateRule = () => {
+    if (ruleEditable(selected)) {
       editor(selected.list, { copiedFilter: selected.filter, filterPosition: indexOf(selected.list, selected.filter) + 1 });
+    }
+  };
+  dup.addEventListener("click", duplicateRule);
+  // Protokoll: Thunderbirds Fenster (nicht sperrend) mit der Regelliste des Kontos
+  const showLog = (l, server, many) => {
+    ruleLogTitle = many ? tr("Rule Log: {name}", { name: server.prettyName }) : tr("Rule Log");
+    mailWin()?.openDialog("chrome://messenger/content/viewLog.xhtml", "",
+      "chrome,modeless,titlebar,resizable,centerscreen", { filterList: l });
+  };
+  logBtn.addEventListener("click", () => {
+    const lists = ruleLists();
+    if (lists.length == 1) {
+      showLog(lists[0].list, lists[0].server, false);
+      return;
+    }
+    menu.replaceChildren();
+    for (const { server, list: l } of lists) {
+      const item = doc.createXULElement("menuitem");
+      item.setAttribute("label", server.prettyName);
+      item.addEventListener("command", () => showLog(l, server, true));
+      menu.append(item);
+    }
+    menu.openPopup(logBtn, "after_start");
+  });
+  // Kontextmenü der Zeile: Edit, Duplicate | Move Up, Move Down | Remove
+  const ctxItem = (label, fn, id) => {
+    const item = doc.createXULElement("menuitem");
+    item.setAttribute("label", tr(label));
+    item.id = id;
+    item.addEventListener("command", fn);
+    ctx.append(item);
+    return item;
+  };
+  const ctxEdit = ctxItem("Edit", () => editRule(), "mcRuleCtxEdit");
+  const ctxDup = ctxItem("Duplicate", duplicateRule, "mcRuleCtxDuplicate");
+  ctx.append(doc.createXULElement("menuseparator"));
+  const ctxUp = ctxItem("Move Up", () => stepRule(-1), "mcRuleCtxUp");
+  const ctxDown = ctxItem("Move Down", () => stepRule(1), "mcRuleCtxDown");
+  ctx.append(doc.createXULElement("menuseparator"));
+  ctxItem("Remove", () => del.click(), "mcRuleCtxRemove");
+  ctx.addEventListener("popupshowing", () => {
+    ctxEdit.disabled = ctxDup.disabled = !ruleEditable(selected);
+    const i = selected ? indexOf(selected.list, selected.filter) : -1;
+    ctxUp.disabled = i <= 0;
+    ctxDown.disabled = i < 0 || i >= selected.list.filterCount - 1;
+  });
+  list.addEventListener("contextmenu", e => {
+    const row = e.target.closest?.(".mc-rule") || list.querySelector(".mc-rule[selected]");
+    if (!row) {
+      return;
+    }
+    e.preventDefault();
+    select(row);
+    if (e.button == 2 || e.screenX || e.screenY) {
+      ctx.openPopupAtScreen(e.screenX, e.screenY, true);
+    } else {
+      ctx.openPopup(row, "after_start", 0, 0, true);
     }
   });
   del.addEventListener("click", () => {
@@ -939,7 +1204,10 @@ function buildRulesPane(cw, box) {
   list.addEventListener("keydown", e => {
     const rows = [...list.querySelectorAll(".mc-rule")];
     const i = rows.findIndex(r => r.hasAttribute("selected"));
-    if (e.key == "ArrowDown" || e.key == "ArrowUp") {
+    if ((e.key == "ArrowDown" || e.key == "ArrowUp") && e.altKey) {
+      e.preventDefault();
+      stepRule(e.key == "ArrowDown" ? 1 : -1);
+    } else if (e.key == "ArrowDown" || e.key == "ArrowUp") {
       e.preventDefault();
       select(rows[Math.max(0, Math.min(rows.length - 1, i + (e.key == "ArrowDown" ? 1 : -1)))] || null);
     } else if (e.key == "Enter") {
@@ -1111,6 +1379,11 @@ function hookPrefCategories(cw, restorers = null) {
         const browserEl = embedPage(host, pane.src);
         overlays.set(pane.value, browserEl);
         detach.push(attachSubnav(subs, browserEl, pane.src));
+        if (pane.src == "about:accountsettings") {
+          const topWin = host.ownerDocument.defaultView;
+          detach.push(watchAccountPage(browserEl, topWin,
+            () => topWin.document.getElementById("tabmail")?.currentTabInfo?.browser?.contentWindow == cw));
+        }
         mark();
       }
     };
@@ -1274,6 +1547,8 @@ function hookPrefCategories(cw, restorers = null) {
     }
     categories.selectedItem?.toggleAttribute("mc-folded", folded);
     place();
+    // wieder gezeigte Kontoeinstellungen lesen einen fremd geänderten Stand neu
+    accountPageFreshen(overlays.get("paneMcAccounts"));
   }
   // erneuter Klick auf die schon gewählte Kategorie klappt ihre Unterpunkte
   // auf bzw. zu (Kontoeinstellungen, Add-ons) – wie Ordner im Finder
@@ -1572,7 +1847,7 @@ function restoreFieldColons() {
         }
       }
       delete doc.__mcFieldColons;
-    } catch {}
+    } catch {} // gewollt: Fenster schon zu
   }
   colonDocs.clear();
 }
@@ -1688,7 +1963,7 @@ function restoreAddonMenuOrder() {
         delete C._template;
         delete C.__mcOrder;
       }
-    } catch {}
+    } catch {} // gewollt: Fenster schon zu
   }
   addonMenuDocs.clear();
 }
@@ -1703,20 +1978,35 @@ function restoreAddonMenuOrder() {
 //   in die Mail es nicht abbricht.
 // Tabs, die Add-ons gezielt öffnen (tabs.create), bleiben unberührt – deren
 // Abläufe warten auf genau diesen Tab
+// Läuft im Tab „Importieren“ (about:import) gerade ein Import? Thunderbirds
+// eigene Importe (Profil, Adressbuch, Kalender, Export) zeigen dann ihre
+// Fortschrittsseite (.tabPane.progress, bis „complete“), die Outlook-Datei
+// (PST) läuft über PstImport.running. Solange bleibt der Tab offen: beim
+// Bereichswechsel und mit Esc hörte der Import sonst ohne Meldung auf
+function importBusy(tab) {
+  try {
+    if (!/^about:import/.test(tab?.browser?.currentURI?.spec || "")) {
+      return false;
+    }
+    return !!PstImport.running || !!tab.browser.contentDocument?.querySelector(".tabPane.progress:not(.complete)");
+  } catch {
+    return false;
+  }
+}
+
 function hookLooseTabs(w, restorers = null) {
   const tm = w.document.getElementById("tabmail");
   if (!tm?.registerTabMonitor || !w.gSpacesToolbar || w.__mcLooseTabs) {
     return;
   }
   w.__mcLooseTabs = true;
-  const original = tm.openTab;
-  tm.openTab = function(mode, params, ...rest) {
+  const openTab = wrapFn(tm, "openTab", original => function(mode, params, ...rest) {
     const tab = original.call(this, mode, params, ...rest);
     if (tab && mode == "contentTab" && params?.duplicate) {
       tab.__mcByAddon = true; // (nur tabs.create setzt duplicate)
     }
     return tab;
-  };
+  });
   const KEEP = /^about:accountsetup/;
   const spec = tab => tab.browser?.currentURI?.spec || "";
   // Add-on-Seiten (addons.thunderbird.net, addons.mozilla.org und alle mit
@@ -1771,7 +2061,7 @@ function hookLooseTabs(w, restorers = null) {
     onTabRestored() {},
     onTabClosing() {},
     onTabSwitched(newTab, oldTab) {
-      if (!loose(oldTab) || loose(newTab) || KEEP.test(spec(oldTab))) {
+      if (!loose(oldTab) || loose(newTab) || KEEP.test(spec(oldTab)) || importBusy(oldTab)) {
         return;
       }
       // (nach dem Wechsel schließen, nicht mitten darin)
@@ -1785,14 +2075,17 @@ function hookLooseTabs(w, restorers = null) {
   tm.registerTabMonitor(monitor);
   restorers?.push(() => {
     tm.unregisterTabMonitor(monitor);
-    if (tm.openTab != original) {
-      delete tm.openTab; // (eigene Eigenschaft – die des Elements gilt wieder)
-      if (tm.openTab != original) {
-        tm.openTab = original;
-      }
-    }
+    openTab.restore(); // (tote Hüllen ab, fremde bleiben; die Funktion des Elements gilt wieder)
     delete w.__mcLooseTabs;
   });
+}
+
+// Esc gehört der Webseite (fünfter Bereich „Website“, Add-on-Seiten, andere Inhalts-Tabs mit Seite im eigenen Prozess):
+// Tasten aus der Seite kommen zuerst im Hauptfenster an, die Seite sieht sie erst danach (Kennzeichen
+// isWaitingReplyFromRemoteContent bzw. die Antwort isReplyEventFromRemoteContent). Ein Esc, das dort nur ein Feld,
+// eine Auswahl oder ein Seitenfenster schließen soll, darf den Tab nicht schließen (Eingetipptes wäre weg)
+function escapeBelongsToPage(event, tab) {
+  return !!(event?.isWaitingReplyFromRemoteContent || event?.isReplyEventFromRemoteContent || tab?.browser?.isRemoteBrowser);
 }
 
 // Mailliste nur als Karten (Maintainer 25.11.2026, Tabellenansicht in Mail
@@ -1808,7 +2101,9 @@ const PANE_PREF = "mail.pane_config.dynamic";
 // (mail.tabs.drawInTitlebar false) wird beim Start und bei jeder Änderung auf ausgeblendet zurückgesetzt
 const TITLEBAR_PREF = "mail.tabs.drawInTitlebar";
 function syncTitlebar() {
+  if (userPrefsReleased) return;
   if (!Services.prefs.getBoolPref(TITLEBAR_PREF, true)) {
+    rememberUserPref(TITLEBAR_PREF);
     Services.prefs.clearUserPref(TITLEBAR_PREF);
     if (!Services.prefs.getBoolPref(TITLEBAR_PREF, true)) {
       Services.prefs.setBoolPref(TITLEBAR_PREF, true);
@@ -1816,13 +2111,16 @@ function syncTitlebar() {
   }
 }
 function syncListView() {
+  if (userPrefsReleased) return;
   if (Services.prefs.getIntPref(LISTVIEW_PREF, 0) != 0) {
+    rememberUserPref(LISTVIEW_PREF);
     Services.prefs.clearUserPref(LISTVIEW_PREF);
     if (Services.prefs.getIntPref(LISTVIEW_PREF, 0) != 0) {
       Services.prefs.setIntPref(LISTVIEW_PREF, 0); // Vorgabe des Programms ist nicht Karten
     }
   }
   if (Services.prefs.getIntPref(PANE_PREF, 0) != 2) {
+    rememberUserPref(PANE_PREF);
     Services.prefs.setIntPref(PANE_PREF, 2);
   }
 }
@@ -1842,15 +2140,76 @@ const CAL_FIXED_PREFS = {
   "calendar.dialogs.new.enabled": false,
 };
 function syncCalendarDefaults() {
-  const p = Services.prefs;
+  if (userPrefsReleased) return;
   for (const [name, soll] of Object.entries(CAL_FIXED_PREFS)) {
-    if (typeof soll == "number") {
-      if (p.getIntPref(name, -1) !== soll) p.setIntPref(name, soll);
-    } else if (typeof soll == "string") {
-      if (p.getStringPref(name, "") !== soll) p.setStringPref(name, soll);
-    } else if (p.getBoolPref(name, !soll) !== soll) {
-      p.setBoolPref(name, soll);
+    if (fixedPrefValue(name, soll) !== soll) {
+      rememberUserPref(name);
+      writePrefValue(name, soll);
     }
+  }
+}
+
+// Werte des Nutzers zurück beim Abschalten und Entfernen: vor der ersten Änderung einer fest gestellten
+// Thunderbird-Einstellung (Kalender, Mailansicht, Titelleiste) merkt sich halo.spaces deren Wert
+// (null = keiner gesetzt); beim Abschalten und Entfernen kommt er zurück, solange dort noch der Wert von
+// halo.spaces steht. Ein gemerkter Wert gleich dem von halo.spaces gilt als keiner: so stellten ältere
+// Fassungen um, ohne sich etwas zu merken (sonst bliebe z. B. Löschen ohne Rückfrage nach dem Entfernen)
+const SAVED_USER_PREFS = "extensions.mailcards.savedUserPrefs";
+const HALO_FIXED_PREFS = { ...CAL_FIXED_PREFS, [LISTVIEW_PREF]: 0, [PANE_PREF]: 2, [TITLEBAR_PREF]: true };
+// nach dem Zurückstellen stellt halo.spaces nichts mehr um (die Beobachter laufen bis zum Abschalten weiter)
+let userPrefsReleased = false;
+function fixedPrefValue(name, soll) {
+  const p = Services.prefs;
+  return typeof soll == "number" ? p.getIntPref(name, -1)
+    : typeof soll == "string" ? p.getStringPref(name, "") : p.getBoolPref(name, !soll);
+}
+function writePrefValue(name, v) {
+  const p = Services.prefs;
+  if (typeof v == "number") p.setIntPref(name, v);
+  else if (typeof v == "string") p.setStringPref(name, v);
+  else p.setBoolPref(name, v);
+}
+function savedUserPrefs() {
+  try {
+    return JSON.parse(Services.prefs.getStringPref(SAVED_USER_PREFS, "")) || {};
+  } catch {
+    return {}; // gewollt: noch nichts gemerkt (oder unlesbar)
+  }
+}
+function rememberUserPref(name, behalten = false) {
+  const saved = savedUserPrefs();
+  if (name in saved) return;
+  const soll = HALO_FIXED_PREFS[name];
+  let v = null;
+  try {
+    if (Services.prefs.prefHasUserValue(name)) v = fixedPrefValue(name, soll);
+  } catch {} // gewollt: Wert anderen Typs, dann Thunderbirds Vorgabe zurück
+  saved[name] = v === soll && !behalten ? null : v;
+  Services.prefs.setStringPref(SAVED_USER_PREFS, JSON.stringify(saved));
+}
+function restoreUserPrefs() {
+  userPrefsReleased = true;
+  for (const [name, v] of Object.entries(savedUserPrefs())) {
+    const soll = HALO_FIXED_PREFS[name];
+    try {
+      if (soll === undefined || fixedPrefValue(name, soll) !== soll) continue; // inzwischen anders eingestellt
+      if (v === null) Services.prefs.clearUserPref(name);
+      else writePrefValue(name, v);
+    } catch (e) {
+      log("restore user pref error", name, e);
+    }
+  }
+  Services.prefs.clearUserPref(SAVED_USER_PREFS);
+}
+// beim Start (und nach einem Test) wieder umstellen; steht dabei schon der Wert von halo.spaces da (von einer älteren
+// Fassung umgestellt), wird „keiner gesetzt“ gemerkt, sonst gäbe es beim Abschalten nichts zurückzustellen;
+// nur bei echter Erstinstallation (noch keine halo-Einstellung im Profil) gilt ein gleicher Wert als Wert des Nutzers
+function holdUserPrefs(firstInstall = false) {
+  userPrefsReleased = false;
+  for (const [name, soll] of Object.entries(HALO_FIXED_PREFS)) {
+    try {
+      if (Services.prefs.prefHasUserValue(name) && fixedPrefValue(name, soll) === soll) rememberUserPref(name, firstInstall);
+    } catch {} // gewollt: Wert anderen Typs, stellt die Angleichung gleich danach um und merkt ihn dabei
   }
 }
 
@@ -1900,6 +2259,20 @@ function motionMs(ms) {
     }
   } catch {} // gewollt: ohne Fenster normale Bewegung
   return ms;
+}
+
+// Hat der Tab eine Seitenleiste neben der Röhre? Die sechs Bereiche immer; Add-ons und Kontoeinstellungen als eigener Tab
+// (contentTab) auch, nicht aber im fünften Platz (Board …UziIk)
+function hasSidePane(mode, spec, fifth) {
+  if (["mail3PaneTab", "calendar", "tasks", "chat", "addressBookTab", "preferencesTab"].includes(mode)) {
+    return true;
+  }
+  return mode == "contentTab" && !fifth && (spec.startsWith("about:addons") || spec.startsWith("about:accountsettings"));
+}
+
+// Muss die Kante nach dem Laden dieser Seite nachgezogen werden? (beim ersten Öffnen steht die Adresse noch auf about:blank)
+function kanteNachLaden(url) {
+  return url.startsWith("about:addons") || url.startsWith("about:accountsettings");
 }
 
 // Glasröhre, Wechsel zwischen zwei Bereichen (Fassung 48 des designers, 26.12.2026, Zeichnung roehre48.py neu1(), blitz(),
@@ -2614,8 +2987,9 @@ function fitWideMessage(target) {
     if (!mdoc.__mcFitHooked) {
       mdoc.__mcFitHooked = true;
       // (Fensterbreite, Today-Pane, Seitenleiste – und nachgeladene Bilder)
-      new win.ResizeObserver(() => win.requestAnimationFrame(apply)).observe(mdoc.documentElement);
-      mdoc.addEventListener("load", () => win.requestAnimationFrame(apply), true);
+      const schedule = coalesceFrame(cb => win.requestAnimationFrame(cb), apply);
+      new win.ResizeObserver(schedule).observe(mdoc.documentElement);
+      mdoc.addEventListener("load", schedule, true);
     }
   } catch (e) {
     log("fit message error", String(e).slice(0, 120));
@@ -3762,37 +4136,47 @@ function contactClusters(entries) {
   }
   return clusters.map(g => g.sort((x, y) => x - y)).sort((x, y) => x[0] - y[0]);
 }
+// Welche Fassung eines doppelten Kontakts stehen bleibt: Einträge { writable, score };
+// ein beschreibbarer hat Vorrang (nur er lässt sich bearbeiten und löschen), unter
+// gleichen entscheidet die höhere Feldzahl, bei Gleichstand der erste. Gibt den Index zurück
+function bestContact(items) {
+  let best = 0;
+  for (let i = 1; i < items.length; i++) {
+    const a = items[i], b = items[best];
+    if (!!a.writable != !!b.writable ? a.writable : a.score > b.score) {
+      best = i;
+    }
+  }
+  return best;
+}
 
 // Kontakte am ⊕ der Empfängerzeile (Board „Kontakte auswählen in einem
 // schwebenden Fenster“, Maintainer 3.12.2026 auf die Empfehlung A: „ja“): ein
 // schwebendes Fenster wie das des Mac statt der Tabelle in der Seitenleiste.
 // Reine Logik für die rechte Spalte: Suche über Name und Adressen, Sortierung
 // nach Namen, Gruppen nach dem Anfangsbuchstaben (Umlaute beim Grundbuchstaben,
-// Ziffern und Zeichen unter „#“ am Ende), dieselbe Adresse aus zwei
-// Adressbüchern nur einmal (der Eintrag mit Namen gewinnt). Einträge:
+// Ziffern und Zeichen unter „#“ am Ende), derselbe Eintrag aus zwei
+// Adressbüchern nur einmal, ein namenloser Doppel weicht dem mit Namen; zwei Namen zur selben Adresse bleiben beide. Einträge:
 // { name, email, emails: [], … } – email leer heißt nicht wählbar
 function contactPickerGroups(entries, query = "", locale = undefined) {
   const q = String(query || "").trim().toLowerCase();
   const hit = e => !q || e.name.toLowerCase().includes(q) || (e.emails || [e.email]).some(a => a && a.toLowerCase().includes(q));
-  const seen = new Map();
-  const list = [];
+  const seen = new Set();
+  let list = [];
   for (const e of entries) {
     if (!hit(e)) {
       continue;
     }
-    const key = e.email ? "@" + e.email.toLowerCase() : "#" + e.name.toLowerCase();
-    const prev = seen.get(key);
-    if (prev) {
-      // ohne eigenen Namen (nur die Adresse) weicht dem Eintrag mit Namen
-      if (prev.name == prev.email && e.name != e.email) {
-        list[list.indexOf(prev)] = e;
-        seen.set(key, e);
-      }
-      continue;
+    // zwei Kontakte mit verschiedenen Namen und derselben Adresse bleiben beide stehen
+    const key = e.email ? "@" + e.email.toLowerCase() + "|" + e.name.toLowerCase() : "#" + e.name.toLowerCase();
+    if (!seen.has(key)) {
+      seen.add(key);
+      list.push(e);
     }
-    seen.set(key, e);
-    list.push(e);
   }
+  // ohne eigenen Namen (nur die Adresse) weicht jedem Eintrag mit Namen und derselben Adresse
+  const named = new Set(list.filter(e => e.email && e.name.toLowerCase() != e.email.toLowerCase()).map(e => e.email.toLowerCase()));
+  list = list.filter(e => !e.email || e.name.toLowerCase() != e.email.toLowerCase() || !named.has(e.email.toLowerCase()));
   const letter = e => {
     const c = e.name.normalize("NFD").replace(/[̀-ͯ]/g, "").charAt(0).toUpperCase();
     return /\p{L}/u.test(c) ? c : "#";
@@ -4243,12 +4627,26 @@ function hookComposeIdentityDots(win, cleanups) {
 // false: noch kein Weiterleitungstext da (später erneut versuchen)
 const appleForwardDone = new WeakSet();
 
+// nsIMsgCompType.ForwardInline (New 0, Reply 1, ReplyAll 2, ForwardAsAttachment 3, ForwardInline 4)
+const COMPOSE_FORWARD_INLINE = 4;
+
 function appleForwardHeader(win) {
   try {
+    // Art des Fensters noch nicht gesetzt: später erneut versuchen
+    if (win.gComposeType == null) {
+      return false;
+    }
+    // nur „Weiterleiten im Text“: in Antwort, Entwurf, Vorlage und „Als neu bearbeiten“ bleibt das Zitat unverändert
+    if (win.gComposeType != COMPOSE_FORWARD_INLINE) {
+      return true;
+    }
     const body = win.GetCurrentEditorElement?.()?.contentDocument?.body;
     const box = body?.querySelector(".moz-forward-container");
     if (!box) {
       return false;
+    }
+    if (box.closest?.("blockquote")) {
+      return true;
     }
     if (appleForwardDone.has(box)) {
       return true;
@@ -4256,12 +4654,20 @@ function appleForwardHeader(win) {
     appleForwardDone.add(box);
     const compose = win.gMsgCompose;
     const wasModified = compose?.bodyModified;
-    // Zeile „-------- Forwarded Message --------“
+    // Zeile „-------- Forwarded Message --------“: nur die erste Textzeile vor der Kopftabelle (davor stehen
+    // höchstens Zeilenumbrüche). Ein wieder geöffneter Entwurf hat sie schon ersetzt; eine spätere Zeile
+    // „-----Original Message-----“ im Zitat bleibt dann unverändert
     for (const node of box.childNodes) {
-      if (node.nodeType == 3 && /^\s*-{3,}.*-{3,}\s*$/.test(node.data)) {
-        node.data = tr("Begin forwarded message:");
+      if (node.nodeType == 1 && node.localName != "br") {
         break;
       }
+      if (node.nodeType != 3 || !node.data.trim()) {
+        continue;
+      }
+      if (/^\s*-{3,}.*-{3,}\s*$/.test(node.data)) {
+        node.data = tr("Begin forwarded message:");
+      }
+      break;
     }
     const table = box.querySelector(":scope > table.moz-email-headers-table");
     if (table) {
@@ -4319,6 +4725,41 @@ const CARD_WINDOWS = [
   "chrome://messenger/content/aboutDialog.xhtml",
   "chrome://messenger/content/chat/imAccountWizard.xhtml",
 ];
+
+// OpenPGP-Schlüsselassistent im Unterdialog: nach jedem Wechsel der Seite oder Warnung (hidden/collapsed)
+// den Rahmen auf 1 px stellen und Thunderbirds resizeVertically() neu messen lassen, damit das Fenster
+// auch schrumpfen kann; ohne Unterdialog (Schlüssel-Manager) bleibt alles Thunderbirds sizeToContent
+function keyWizardFitHeight(win) {
+  const top = win.arguments?.[0]?.gSubDialog?._topDialog;
+  if (!top?.resizeVertically || !top._frame) {
+    return;
+  }
+  let busy = false;
+  const fit = () => {
+    if (busy || win.closed) {
+      return;
+    }
+    busy = true;
+    try {
+      top._frame.style.height = "1px";
+      top._overlay?.style.removeProperty("--subdialog-inner-height");
+      if (top._box) {
+        top._box.style.minHeight = "";
+      }
+      top.resizeVertically();
+    } catch (e) {
+      log("keyWizard fit error", String(e).slice(0, 120));
+    }
+    // die Änderungen des eigenen Messens nicht erneut auswerten
+    win.setTimeout(() => {
+      busy = false;
+    }, 0);
+  };
+  const obs = new win.MutationObserver(() => win.setTimeout(fit, 0));
+  obs.observe(win.document.documentElement, { subtree: true, attributes: true, attributeFilter: ["hidden", "collapsed"] });
+  win.addEventListener("unload", () => obs.disconnect(), { once: true });
+  win.setTimeout(fit, 200);
+}
 
 function cardWindow(win) {
   if (Services.appinfo.OS != "Darwin") {
@@ -4944,7 +5385,7 @@ function hookTaskLists(win, restorers) {
   newRow.id = "mcNewList";
   newRow.setAttribute("role", "button");
   newRow.tabIndex = 0;
-  const newIdle = [el("span", "mc-nl-plus"), el("span", "mc-nl-name", tr("New List"))];
+  const newIdle = [el("span", "mc-nl-plus"), el("span", "mc-nl-name", tr("New List|tasks"))];
   newRow.append(...newIdle);
   const LIST_COLORS = ["#FF3B30", "#FF9500", "#FFCC00", "#34C759", "#007AFF", "#5856D6", "#AF52DE", "#A2845E"];
   const startNewList = () => {
@@ -4961,8 +5402,8 @@ function hookTaskLists(win, restorers) {
     const dot = el("span", "mc-nl-dot");
     dot.style.background = color;
     const input = el("input", "mc-nl-input");
-    input.value = tr("New List");
-    input.setAttribute("aria-label", tr("New List"));
+    input.value = tr("New List|tasks");
+    input.setAttribute("aria-label", tr("New List|tasks"));
     newRow.replaceChildren(dot, input);
     newRow.setAttribute("data-editing", "");
     let done = false;
@@ -4972,8 +5413,13 @@ function hookTaskLists(win, restorers) {
       }
       done = true;
       const name = input.value.trim();
+      // Fokus nur zurückgeben, wenn er im Feld stand (nicht nach Klick woandershin)
+      const hadFocus = doc.activeElement == input;
       newRow.replaceChildren(...newIdle);
       newRow.removeAttribute("data-editing");
+      if (hadFocus) {
+        list.focus();
+      }
       if (!keep || !name) {
         return;
       }
@@ -5028,7 +5474,7 @@ function hookTaskLists(win, restorers) {
   const ctx = doc.getElementById("list-calendars-context-menu");
   const ctxNew = doc.createXULElement("menuitem");
   ctxNew.id = "mcListContextNew";
-  ctxNew.setAttribute("label", tr("New List"));
+  ctxNew.setAttribute("label", tr("New List|tasks"));
   ctxNew.addEventListener("command", () => win.setTimeout(startNewList, 0));
   doc.getElementById("list-calendars-context-new")?.before(ctxNew);
   const deleteList = async calendar => {
@@ -5082,8 +5528,12 @@ function hookTaskLists(win, restorers) {
       }
       done = true;
       const name = input.value.trim();
+      const hadFocus = doc.activeElement == input;
       input.remove();
       label.hidden = false;
+      if (hadFocus) {
+        list.focus();
+      }
       if (keep && name && name != calendar.name) {
         try {
           calendar.name = name;
@@ -5376,6 +5826,9 @@ function hookMenubar(win, restorers) {
       return [];
     }
   };
+  // Konversation mit umrandeter Karte: Menüleiste „Message“ zeigt deren Mail (wie das Kontextmenü der Karte);
+  // null = kein Kartenziel, die Auswahl der Liste gilt
+  const cardHdr = () => (tab()?.mode?.name == "mail3PaneTab" ? cardHdrOf(a3()) : null);
 
   // eigene Untermenüs
   const msgMenu = make("menu", "mcViewMessageMenu", "Message");
@@ -5387,7 +5840,8 @@ function hookMenubar(win, restorers) {
   const remind = make("menu", "mcMailRemindMenu", "Remind Me");
   const remindPopup = make("menupopup", "mcMailRemindPopup");
   remind.append(remindPopup);
-  const fmt = new Intl.DateTimeFormat(regionLocale(), { weekday: "short", hour: "2-digit", minute: "2-digit" });
+  const wd = new Intl.DateTimeFormat(regionLocale(), { weekday: "short" });
+  const fmt = { format: d => `${wd.format(d)}, ${systemTime(d)}` };
   remindPopup.addEventListener("popupshowing", event => {
     if (event.target != remindPopup) {
       return;
@@ -5395,7 +5849,7 @@ function hookMenubar(win, restorers) {
     remindPopup.replaceChildren(...Remind.choices().map(([label, when]) => {
       const it = doc.createXULElement("menuitem");
       it.setAttribute("label", `${tr(label)} (${fmt.format(when)})`);
-      it.addEventListener("command", () => Remind.remind(selected(), when).catch(e => log("remind error", e)));
+      it.addEventListener("command", () => !cardHdr() && Remind.remind(selected(), when).catch(e => log("remind error", e)));
       return it;
     }));
   });
@@ -5764,7 +6218,8 @@ function hookMenubar(win, restorers) {
       copyLink.disabled = !selected()[0]?.messageId;
     }
     if (popup.id == "messageMenuPopup") {
-      const hdrs = selected();
+      const onCard = cardHdr();
+      const hdrs = cardStateHdrs(onCard, selected());
       const unread = hdrs.some(h => !h.isRead);
       const junk = hdrs.length == 1 && hdrs[0].getStringProperty("junkscore") == Ci.nsIJunkMailPlugin.IS_SPAM_SCORE;
       const set = (id, on) => {
@@ -5787,13 +6242,22 @@ function hookMenubar(win, restorers) {
         star.removeAttribute("type");
         star.setAttribute("label", tr(hdrs[0]?.isFlagged ? "Remove Star" : "Star"));
       }
-      remind.disabled = !Remind.canRemind(hdrs);
+      // „Erinnern“ hat für eine einzelne Karte keinen Weg (im Kontextmenü der Karte ausgeblendet): grau, nie die Liste
+      remind.disabled = !!onCard || !Remind.canRemind(hdrs);
       getMail.disabled = false;
     }
     // aktiver Bereich mit Häkchen (wie das aktive Fenster im Fenster-Menü)
     for (const x of spaces) {
       const button = $(x.dataset.space);
       x.hidden = !button || button.hidden;
+      if (x.dataset.space == "chatButton") {
+        // fünfter Bereich: bei „keiner“ ausblenden, bei Website/Erweiterung deren Name
+        const mode = doc.documentElement.getAttribute("mc-fifth");
+        if (mode == "none") {
+          x.hidden = true;
+        }
+        x.setAttribute("label", ["addon", "web"].includes(mode) && button?.title ? button.title : tr("Chat"));
+      }
       if (button?.classList.contains("current")) {
         x.setAttribute("checked", "true");
       } else {
@@ -6166,7 +6630,7 @@ function hookTaskArchive(win, restorers) {
   // Taste A wie im Mail-Bereich (ohne Umschalt- und Befehlstasten)
   const tree = doc.getElementById("calendar-task-tree");
   const onKey = event => {
-    if (event.key != "a" || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey || event.repeat) {
+    if (!isArchiveKey(event)) {
       return;
     }
     const tasks = tree.selectedTasks || [];
@@ -6236,6 +6700,20 @@ function datelessFix(recurring, isOccurrence, hasStart, hasDue) {
     return "ok";
   }
   return isOccurrence ? "refuse" : "drop";
+}
+
+// Wiederholung einer Aufgabe nur mit Fälligkeit: Thunderbird gibt jedem Vorkommen das Datum
+// als Start und eine eigene Fälligkeit nur bei Start und Fälligkeit; ohne Start bliebe die
+// erste Fälligkeit an allen Vorkommen (alle überfällig). "copyDue": Start auf die Fälligkeit
+// setzen (wie Thunderbirds Fenster), sonst "ok"
+function repeatStartFix(hasStart, hasDue) {
+  return !hasStart && hasDue ? "copyDue" : "ok";
+}
+
+// Aufgabe mit Wiederholung, aber ohne Start und Fälligkeit (recurrenceStartDate fehlt):
+// Thunderbirds getNextOccurrence bricht dann ab, also gar nicht erst aufrufen
+function datelessSeries(item) {
+  return !!(item && item.recurrenceInfo && !item.recurrenceStartDate);
 }
 
 // Änderungen an derselben Aufgabe nacheinander speichern: Bis ein langsamer Server
@@ -6391,6 +6869,10 @@ function hookTaskSeriesGuard(win, restorers) {
   }
   const orig = proto.getOccurrences;
   proto.getOccurrences = function (item) {
+    if (datelessSeries(item)) {
+      // Abbruch vorab vermeiden (kein Fehler in Protokoll und Konsole), Ergebnis wie beim Auffangen
+      return this.mFilterProperties ? this.filterItems([item]) : null;
+    }
     try {
       return orig.call(this, item);
     } catch (e) {
@@ -6403,6 +6885,70 @@ function hookTaskSeriesGuard(win, restorers) {
     proto.getOccurrences = orig;
     delete proto.__mcSeriesGuard;
   });
+}
+
+// Bedienung ohne Maus in den Aufgaben-Details: Eingabe- oder Leertaste ohne
+// Zusatztaste wirkt wie der Klick (wie ein Knopf)
+function keyActivates(event) {
+  return (event.key == "Enter" || event.key == " ") && !event.altKey && !event.ctrlKey && !event.metaKey &&
+    !event.shiftKey && !event.isComposing;
+}
+// Taste A (auch mit Feststelltaste, dann liefert die Taste „A“) archiviert; mit Umschalt-,
+// Befehls-, Wahl- oder Steuerungstaste und bei Wiederholung nicht
+function isArchiveKey(event) {
+  return String(event.key).toLowerCase() == "a" && !event.metaKey && !event.ctrlKey && !event.altKey &&
+    !event.shiftKey && !event.repeat;
+}
+// Befehlstaste im Aufgabenfenster: "close" (⌘W, bleibt auch beim Tippen), "duplicate" (⌘D, nicht
+// beim Tippen in Titel oder Notiz: inField), "open" (⌘O, nicht im eigenen Fenster) oder null
+function taskWindowKey(event, { solo, mac, inField }) {
+  if (event.altKey || event.shiftKey ||
+    !(mac ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey)) {
+    return null;
+  }
+  const key = String(event.key).toLowerCase();
+  if (solo && key == "w") {
+    return "close";
+  }
+  if (key == "d") {
+    return inField ? null : "duplicate";
+  }
+  return key == "o" && !solo ? "open" : null;
+}
+// Element als Tab-Station mit Namen; on=false nimmt die Station wieder weg (nur lesbare Aufgabe)
+function keyStation(node, on, name = "") {
+  if (!node) {
+    return;
+  }
+  if (!on) {
+    for (const a of ["tabindex", "role", "aria-label"]) {
+      node.removeAttribute(a);
+    }
+    return;
+  }
+  node.setAttribute("tabindex", "0");
+  node.setAttribute("role", "button");
+  if (name) {
+    node.setAttribute("aria-label", name);
+  } else {
+    node.removeAttribute("aria-label");
+  }
+}
+// Taste an einer Station: nur auf ihr selbst (nicht aus einem Feld darin) und nur,
+// solange sie Station ist; dann wie der Klick, ohne dass die Aufgabenliste die Taste bekommt
+function keyStationPress(event, node, fn) {
+  if (event.target != node || !node.hasAttribute("tabindex") || !keyActivates(event)) {
+    return false;
+  }
+  event.preventDefault();
+  event.stopPropagation();
+  fn();
+  return true;
+}
+// Fokus verloren: nach dem Entfernen eines Felds steht er auf dem Dokument selbst
+function focusLost(doc) {
+  const a = doc.activeElement;
+  return !a || a == doc.body || a == doc.documentElement || !a.isConnected;
 }
 
 function hookTaskInfo(win, restorers, solo = null) {
@@ -6436,7 +6982,7 @@ function hookTaskInfo(win, restorers, solo = null) {
   const locale = regionLocale();
   const fmtDay = new Intl.DateTimeFormat(locale, { day: "numeric", month: "short" });
   const fmtDayYear = new Intl.DateTimeFormat(locale, { day: "numeric", month: "short", year: "numeric" });
-  const fmtTime = new Intl.DateTimeFormat(locale, { hour: "2-digit", minute: "2-digit" });
+  const fmtTime = { format: d => systemTime(d) };
   const rel = new Intl.RelativeTimeFormat(locale, { numeric: "auto" });
   const dayStart = d => new Date(d.getFullYear(), d.getMonth(), d.getDate());
   // „Today, 16:00“, „Tomorrow“, „3 Nov“ – wie die Karten der Liste
@@ -6479,12 +7025,7 @@ function hookTaskInfo(win, restorers, solo = null) {
       const date = when(alarm.alarmDate);
       return date ? date.text : tr("Custom");
     }
-    const mins = Math.round(Math.abs(offset.inSeconds) / 60);
-    if (mins == 0) {
-      return tr("At time");
-    }
-    const [n, unit] = mins % 1440 == 0 ? [mins / 1440, "day"] : mins % 60 == 0 ? [mins / 60, "hour"] : [mins, "minute"];
-    return n == 1 ? tr(`1 ${unit} before`) : tr(`{n} ${unit}s before`, { n });
+    return reminderOffsetText(offset.inSeconds);
   };
   const group = (title, rows) => {
     const shown = rows.filter(Boolean);
@@ -6590,6 +7131,8 @@ function hookTaskInfo(win, restorers, solo = null) {
     const canEdit = writable(item);
     bar.toggleAttribute("data-readonly", !canEdit);
     num.toggleAttribute("data-readonly", !canEdit);
+    // (Zahl zum Eintippen auch per Tastatur, Name wie der Strich)
+    keyStation(num, canEdit, tr("Progress"));
   };
   // Streifen, Strich und Zahl an die Karte (Titel samt Notiz) legen
   const place = () => {
@@ -6680,6 +7223,11 @@ function hookTaskInfo(win, restorers, solo = null) {
   bar.addEventListener("keydown", onBarKey);
   bar.addEventListener("contextmenu", onBarMenu);
   num.addEventListener("click", onNum);
+  const onNumKey = event => keyStationPress(event, num, () => {
+    focusAfter = "num";
+    onNum();
+  });
+  num.addEventListener("keydown", onNumKey);
   const headRO = new win.ResizeObserver(() => place());
   for (const e of [detailsEl, cardBox, frame]) {
     e && headRO.observe(e);
@@ -6694,6 +7242,7 @@ function hookTaskInfo(win, restorers, solo = null) {
     const item = tree.currentTask;
     if (!item) {
       box.replaceChildren();
+      keyStation(titleCell, false);
       place();
       return;
     }
@@ -6727,7 +7276,7 @@ function hookTaskInfo(win, restorers, solo = null) {
       ]),
       ...group(null, [
         row("repeat", "Repeat", repeatText(item)),
-        row("bell", "Reminder", reminderText(item)),
+        row("bell", "Alert", reminderText(item)),
       ]),
       ...group("Organisation", [
         row("list", "List", [listDot, item.calendar?.name || ""]),
@@ -6750,6 +7299,9 @@ function hookTaskInfo(win, restorers, solo = null) {
       ]),
     );
     wire(item);
+    keyStation(titleCell, writable(item));
+    // (die Zeilen sind neu gebaut: Fokus zurück auf die zuletzt bediente)
+    refocus();
     sizeNote();
     place();
   };
@@ -6899,7 +7451,13 @@ function hookTaskInfo(win, restorers, solo = null) {
       menu.append(mi);
     }
     doc.getElementById("mainPopupSet")?.append(menu) ?? doc.documentElement.append(menu);
-    menu.addEventListener("popuphidden", event => event.target == menu && menu.remove(), { once: true });
+    menu.addEventListener("popuphidden", event => {
+      if (event.target == menu) {
+        menu.remove();
+        // (Esc schließt nur das Menü; danach steht der Fokus wieder auf der Zeile)
+        win.setTimeout(refocus, 0);
+      }
+    }, { once: true });
     menu.openPopup(anchor, "after_end", 0, 2, false, false);
   };
   // Textfeld an Stelle eines Werts (Enter oder Verlassen speichert, Esc bricht ab)
@@ -6925,6 +7483,8 @@ function hookTaskInfo(win, restorers, solo = null) {
         host.replaceChildren(...old);
       }
       settle(job);
+      // (erst nach dem Speichern: done ist gesetzt, ein weiteres blur speichert nicht noch einmal)
+      refocus();
     };
     // (Prozentzahl nicht: sie speichert in die gewählte Aufgabe, ein Wechsel darf sie nicht mitnehmen)
     if (track) {
@@ -6969,6 +7529,8 @@ function hookTaskInfo(win, restorers, solo = null) {
     box.setAttribute("data-editable", "");
     const rowOf = icon => box.querySelector(`.mc-ti-row[data-icon="${icon}"]`);
     const valueOf = r => r?.querySelector(".mc-ti-value");
+    // Name der Station aus Bezeichnung und Wert („Due: Tomorrow“)
+    const rowName = r => [".mc-ti-label", ".mc-ti-value"].map(s => r.querySelector(s)?.textContent.trim()).filter(Boolean).join(": ");
     const on = (icon, fn) => {
       const r = rowOf(icon);
       if (r) {
@@ -6978,6 +7540,12 @@ function hookTaskInfo(win, restorers, solo = null) {
             fn(r, valueOf(r));
           }
         });
+        // ohne Maus: Tab-Station, Eingabe- oder Leertaste wie der Klick
+        keyStation(r, true, rowName(r));
+        r.addEventListener("keydown", event => keyStationPress(event, r, () => {
+          focusAfter = icon;
+          fn(r, valueOf(r));
+        }));
       }
     };
     // Start/Fällig: Datum (und Uhrzeit) zum Eintippen wie im Termin-Dialog, der
@@ -7043,6 +7611,7 @@ function hookTaskInfo(win, restorers, solo = null) {
           v.replaceChildren(...old);
         }
         settle(job);
+        refocus();
       };
       // (auch das offene Datum bleibt stehen, wenn inzwischen eine vorige Änderung gespeichert ist)
       editing = { input: wrap, hashId: item.hashId, alive: () => !done && wrap.isConnected, flush: () => finish(true) };
@@ -7127,13 +7696,17 @@ function hookTaskInfo(win, restorers, solo = null) {
     // Rechtsklick bietet „Remove“; „Add Link…“ hängt eine Webseite an wie der Dialog
     for (const r of box.querySelectorAll('.mc-ti-row[data-icon="attach"]')) {
       r.setAttribute("data-edit", "");
-      r.addEventListener("click", () => {
+      const openAttach = () => {
         try {
           openTaskLink(r.dataset.uri);
         } catch (e) {
           log("task attachment open error", e);
         }
-      });
+      };
+      r.addEventListener("click", openAttach);
+      // (Kontextmenü-Taste öffnet „Remove“ über dasselbe contextmenu-Ereignis)
+      keyStation(r, true, r.querySelector(".mc-ti-label")?.textContent.trim() || r.dataset.uri);
+      r.addEventListener("keydown", event => keyStationPress(event, r, openAttach));
       r.addEventListener("contextmenu", event => {
         event.preventDefault();
         openMenu(r, [{ label: tr("Remove"), run: () => save(it => {
@@ -7179,6 +7752,9 @@ function hookTaskInfo(win, restorers, solo = null) {
         { label: tr("Never"), type: "radio", checked: !curType, run: () => save(it => (it.recurrenceInfo = null), null, { series: true }) },
         ...Object.entries(RULES).map(([type, label]) => ({ label: tr(label), type: "radio", checked: curType == type, disabled: !base,
           run: () => save(it => {
+            if (repeatStartFix(!!it.entryDate?.isValid, !!it.dueDate?.isValid) == "copyDue") {
+              it.entryDate = it.dueDate.clone();
+            }
             const { CalRecurrenceInfo } = ChromeUtils.importESModule("resource:///modules/CalRecurrenceInfo.sys.mjs");
             const ri = new CalRecurrenceInfo(it);
             ri.appendRecurrenceItem(cal.createRecurrenceRule(`RRULE:FREQ=${type}`));
@@ -7232,7 +7808,7 @@ function hookTaskInfo(win, restorers, solo = null) {
     });
     on("lock", r => openMenu(r, [["PUBLIC", "Public"], ["PRIVATE", "Private"], ["CONFIDENTIAL", "Confidential"]].map(([v, label]) =>
       ({ label: tr(label), type: "radio", checked: (item.privacy || "PUBLIC") == v, run: () => save(it => (it.privacy = v)) }))));
-    on("star", r => openMenu(r, [[0, "None"], [1, "High"], [5, "Medium"], [9, "Low"]].map(([v, label]) => {
+    on("star", r => openMenu(r, [[0, "None|priority"], [1, "High"], [5, "Medium"], [9, "Low"]].map(([v, label]) => {
       const cur = item.priority >= 1 && item.priority <= 4 ? 1 : item.priority == 5 ? 5 : item.priority >= 6 ? 9 : 0;
       return { label: tr(label), type: "radio", checked: cur == v, run: () => save(it => (it.priority = v)) };
     })));
@@ -7251,6 +7827,32 @@ function hookTaskInfo(win, restorers, solo = null) {
     editText(titleCell, item.title || "", text => text.trim() && save(it => (it.title = text.trim()), null, { target: item }));
   };
   titleCell?.addEventListener("click", onTitle);
+  // ohne Maus: Station nur bei beschreibbarer Aufgabe (render), Taste wie der Klick
+  const onTitleKey = event => keyStationPress(event, titleCell, () => {
+    focusAfter = "title";
+    onTitle();
+  });
+  titleCell?.addEventListener("keydown", onTitleKey);
+  // Fokus zurück auf die zuletzt per Tastatur bediente Station (Zeile, Titel, Zahl): nach
+  // Enter oder Esc im Feld, nach dem Menü und nach dem Neuzeichnen, nur wenn er sonst verloren
+  // wäre; steht er inzwischen woanders, ist die Bedienung vorbei
+  let focusAfter = null;
+  const stationOf = key => (key == "title" ? titleCell : key == "num" ? num :
+    box.querySelector(`.mc-ti-row[data-edit][data-icon="${key}"]`));
+  function refocus() {
+    if (!focusAfter) {
+      return;
+    }
+    const node = stationOf(focusAfter);
+    if (focusLost(doc)) {
+      if (node?.hasAttribute("tabindex") && node.isConnected) {
+        node.focus();
+      }
+      focusAfter = null;
+    } else if (!node?.contains(doc.activeElement)) {
+      focusAfter = null;
+    }
+  }
   // (neue Aufgabe ohne Dialog: Titel gleich zum Eintippen, siehe createTaskDirect)
   win.__mcEditTaskTitle = onTitle;
   // Notiz: Klick macht den Text bearbeitbar, Verlassen speichert ihn. Mit
@@ -7304,7 +7906,7 @@ function hookTaskInfo(win, restorers, solo = null) {
       let on = false;
       try {
         on = ndoc?.designMode == "on" && ndoc.queryCommandState(b.dataset.cmd);
-      } catch {}
+      } catch {} // gewollt: Zustand unbekannt, Knopf bleibt aus
       b.setAttribute("aria-pressed", on ? "true" : "false");
     }
   }
@@ -7312,6 +7914,17 @@ function hookTaskInfo(win, restorers, solo = null) {
   const FORMATTED = "b, i, u, strong, em, a, ul, ol, h1, h2, h3, h4, blockquote, pre, font, span[style], p[style], div[style]";
   const onNoteKey = event => {
     const ndoc = frame.contentDocument;
+    // ohne Maus: die Notiz ist über ihr Dokument eine Tab-Station, die Eingabetaste
+    // macht sie bearbeitbar wie der Klick (Links behalten ihre eigene Taste)
+    if (ndoc?.designMode != "on" && event.key == "Enter" && keyActivates(event) && !event.target?.closest?.("a")) {
+      const item = tree.currentTask;
+      if (item && writable(item)) {
+        event.preventDefault();
+        event.stopPropagation();
+        onNoteClick(null);
+        return;
+      }
+    }
     const accel = IS_MAC ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey;
     const cmd = { b: "bold", i: "italic", u: "underline" }[event.key.toLowerCase()];
     if (ndoc?.designMode == "on" && accel && !event.altKey && !event.shiftKey && cmd) {
@@ -7333,7 +7946,7 @@ function hookTaskInfo(win, restorers, solo = null) {
     ndoc.designMode = "on";
     try {
       ndoc.execCommand("styleWithCSS", false, false);
-    } catch {}
+    } catch {} // gewollt: nur eine Vorgabe des Editors
     noteBar.hidden = false;
     ndoc.addEventListener("selectionchange", noteState);
     noteState();
@@ -7552,19 +8165,22 @@ function hookTaskInfo(win, restorers, solo = null) {
   moreBtn.addEventListener("command", openMore);
   // ⌘D und ⌘O in der Aufgabenliste (wie im „…“-Menü angezeigt)
   const onKey = event => {
-    if (doc.documentElement.getAttribute("mc-tab") != "tasks" || event.altKey || event.shiftKey ||
-      !(IS_MAC ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey) ||
+    if (doc.documentElement.getAttribute("mc-tab") != "tasks" ||
       (!solo && !(event.target == tree || event.target.closest?.("#calendar-task-tree, #mcTaskCards"))) || !tree.currentTask) {
       return;
     }
-    const key = event.key.toLowerCase();
-    if (solo && key == "w") {
+    // Tippen in Titel oder Notiz (die Notiz ist ein Rahmen mit designMode)
+    const t = event.target;
+    const inField = !!(t && (/^(input|textarea)$/i.test(t.localName || "") || t.isContentEditable ||
+      t.ownerDocument?.designMode == "on"));
+    const aktion = taskWindowKey(event, { solo, mac: IS_MAC, inField });
+    if (aktion == "close") {
       event.preventDefault();
       win.close();
-    } else if (key == "d" || (key == "o" && !solo)) {
+    } else if (aktion == "duplicate" || aktion == "open") {
       event.preventDefault();
       event.stopPropagation();
-      (key == "d" ? duplicateTask : openTask)();
+      (aktion == "duplicate" ? duplicateTask : openTask)();
     }
   };
   win.addEventListener("keydown", onKey, true);
@@ -7643,6 +8259,9 @@ function hookTaskInfo(win, restorers, solo = null) {
     editing = null;
     pending = false;
     titleCell?.removeEventListener("click", onTitle);
+    titleCell?.removeEventListener("keydown", onTitleKey);
+    keyStation(titleCell, false);
+    focusAfter = null;
     if (win.__mcEditTaskTitle === onTitle) {
       delete win.__mcEditTaskTitle;
     }
@@ -7678,7 +8297,7 @@ function hookTaskOpen(win, restorers) {
   if (typeof orig != "function" || orig.__mcTaskWindow) {
     return;
   }
-  const wrapped = function (item, ...rest) {
+  const { outer: wrapped, restore } = wrapFn(win, "modifyEventWithDialog", () => function (item, ...rest) {
     let task = false;
     try {
       task = !!item && item instanceof Ci.calITodo && !rest[2];
@@ -7688,14 +8307,9 @@ function hookTaskOpen(win, restorers) {
       return undefined;
     }
     return orig.call(this, item, ...rest);
-  };
-  wrapped.__mcTaskWindow = true;
-  win.modifyEventWithDialog = wrapped;
-  restorers.push(() => {
-    if (win.modifyEventWithDialog === wrapped) {
-      win.modifyEventWithDialog = orig;
-    }
   });
+  wrapped.__mcTaskWindow = true;
+  restorers.push(restore);
   // Neue Aufgabe (5d/5d): ohne Bearbeiten-Dialog – sie entsteht sofort und steht
   // gewählt in der Detailspalte mit dem Titel zum Eintippen bzw. außerhalb des
   // Aufgaben-Space im eigenen Aufgabenfenster. (__mcOrig: alter Dialog, nur noch
@@ -7758,7 +8372,7 @@ async function createTaskDirect(win, calendar, dueDate, summary, todo, initialDa
   let added = item;
   try {
     added = (await target.getItem(item.id)) || item;
-  } catch {}
+  } catch {} // Kandidat fürs Protokoll: es geht mit dem eigenen Stand weiter
   // Titel erst zum Eintippen öffnen, wenn die Ansicht die Aufgabe zeigt
   const editTitle = async (w, ready) => {
     for (let i = 0; i < 40 && !ready(); i++) {
@@ -7907,6 +8521,8 @@ async function openTaskWindow(main, item) {
     details.append(actionsBox, detailsBox);
     const wrapper = xul("hbox", "calendar-task-details-description-wrapper");
     const frame = html("iframe", "calendar-task-details-description");
+    // Inhaltsrahmen wie in Thunderbird (fremder Beschreibungstext, keine Programmrechte); vor dem Einhängen setzen
+    frame.setAttribute("type", "content");
     wrapper.append(frame);
     container.append(details, wrapper);
     body.append(container);
@@ -7936,7 +8552,7 @@ async function openTaskWindow(main, item) {
             if (event.isTrusted && frame.contentDocument.designMode != "on") {
               try {
                 openTaskLink(a.getAttribute("href"));
-              } catch {}
+              } catch {} // Kandidat fürs Protokoll: Klick ohne Wirkung, der Nutzer merkt es
             }
           });
         }
@@ -8065,7 +8681,7 @@ function hookTaskCards(win, restorers) {
   const locale = regionLocale();
   const fmtDay = new Intl.DateTimeFormat(locale, { day: "numeric", month: "short" });
   const fmtDayYear = new Intl.DateTimeFormat(locale, { day: "numeric", month: "short", year: "numeric" });
-  const fmtTime = new Intl.DateTimeFormat(locale, { hour: "2-digit", minute: "2-digit" });
+  const fmtTime = { format: d => systemTime(d) };
   const rel = new Intl.RelativeTimeFormat(locale, { numeric: "auto" });
   const dayStart = d => new Date(d.getFullYear(), d.getMonth(), d.getDate());
   // Fälligkeit wie in Apple Erinnerungen: „Heute, 14:00“, „Morgen“, „3. Nov.“
@@ -8378,6 +8994,10 @@ function hookTaskCards(win, restorers) {
     const stop = () => {
       settled();
       editing = null;
+      // Fokus zurück auf die Liste, die die Pfeiltasten annimmt, nur wenn er im Feld stand
+      if (doc.activeElement == input) {
+        tree.focus();
+      }
       schedule();
     };
     input.addEventListener("keydown", event => {
@@ -8770,6 +9390,10 @@ function cleanupAfterUninstall() {
       log("uninstall toolbar error", e);
     }
   }
+  restoreUserPrefs(); // (schon beim Entfernen geschehen; hier für den Fall ohne diese Meldung)
+  // Protokollzeile vor dem Löschen; danach schreibt nichts mehr ins Protokoll
+  log("deinstalliert: Einstellungen aufgeräumt");
+  logOff = true;
   Services.prefs.getBranch("extensions.mailcards.").deleteBranch("");
   // (ein noch ausstehender Zeitgeber eines Fensters schrieb danach die
   // gemerkte Breite der Seitenleiste neu – kurz darauf noch einmal aufräumen,
@@ -8780,11 +9404,56 @@ function cleanupAfterUninstall() {
     later(async () => {
       if (!(await AddonManager.getAddonByID("mail-cards@sebastian.local"))) {
         Services.prefs.clearUserPref("extensions.mailcards.sidebarWidth");
+        // Dateien von halo.spaces im Profil entfernen: Logo-Speicher, Protokoll, Kopien der Kontaktfotos
+        for (const c of [...LogoCache.open]) {
+          c.close();
+        }
+        await logChain.catch(() => {});
+        for (const path of [LOG_PATH, PathUtils.join(PathUtils.profileDir, CACHE_FILE), PathUtils.join(PathUtils.profileDir, CACHE_FILE + ".tmp")]) {
+          await IOUtils.remove(path, { ignoreAbsent: true }).catch(() => {});
+        }
+        await IOUtils.remove(MacPhotos.folder(), { recursive: true, ignoreAbsent: true }).catch(() => {});
+      } else {
+        logOff = false; // wieder installiert: Protokoll läuft weiter
       }
     }, 2000);
   } catch {} // gewollt: beim Entfernen nur Aufräumen, Fehler ändern nichts
-  log("deinstalliert: Einstellungen aufgeräumt");
   return reverted;
+}
+
+// Beobachter für das Entfernen: bleibt nach dem Abschalten angemeldet (sonst bliebe nach „erst abschalten, dann
+// entfernen“ alles von halo.spaces zurück), räumt nach der Deinstallation auf und meldet sich dann selbst ab;
+// bricht der Nutzer ab oder schaltet wieder ein, wird er zurückgenommen
+function uninstallWatcher(AddonManager, id, cleanup) {
+  let listener = null;
+  const disarm = () => {
+    if (listener) AddonManager.removeAddonListener(listener);
+    listener = null;
+  };
+  return {
+    get armed() {
+      return !!listener;
+    },
+    arm(addon) {
+      if (addon.id != id || listener) return;
+      listener = {
+        onUninstalled: a => {
+          if (a.id == id) {
+            disarm();
+            cleanup();
+          }
+        },
+        onEnabled: a => {
+          if (a.id == id) disarm();
+        },
+        onOperationCancelled: a => {
+          // nur wenn das Add-on wieder aktiv ist; im abgeschalteten Zustand bleibt der Beobachter scharf
+          if (a.id == id && a.isActive && !(a.pendingOperations & AddonManager.PENDING_UNINSTALL)) disarm();
+        },
+      };
+      AddonManager.addAddonListener(listener);
+    },
+  };
 }
 
 // Adressbuch: „Collected Addresses“ (automatisch gesammelte Empfänger) nicht
@@ -9446,7 +10115,8 @@ function listInfoDialog(dw) {
 // bleibt stehen. Hauptfenster (Mail, Verfassen, Nachricht) nicht
 const EDGE_RESET_SKIP = new Set(["mail:3pane", "msgcompose", "mail:messageWindow", "mail:addressbook", "mail:extensionPopup"]);
 function dialogEdgeReset(win, url) {
-  if (!win || win.__mcEdgeReset || win.parent != win || !url.startsWith("chrome://") || !win.opener) {
+  // das Zurücksetzen gibt es nur am Mac (Windows und Linux dehnen nicht per Doppelklick aus)
+  if (Services.appinfo.OS != "Darwin" || !win || win.__mcEdgeReset || win.parent != win || !url.startsWith("chrome://") || !win.opener) {
     return;
   }
   win.__mcEdgeReset = true;
@@ -9698,6 +10368,147 @@ function embedPage(host, src) {
   }, true);
   host.append(browserEl);
   return browserEl;
+}
+
+// Kontoeinstellungen nur einmal: Thunderbird hält die Felder der gezeigten
+// Konto-Seite im Formular und schreibt beim Verlassen der Seite und bei jeder
+// Änderung alle zurück, die vom gespeicherten Wert abweichen. Eine zweite, ältere
+// Seite (Thunderbirds eigener Tab neben der eingebetteten, ein zweites Fenster)
+// überschrieb so neuere Werte mit alten, z. B. die Signatur.
+// accountPageReload liest die gezeigte Seite neu aus den Einstellungen, ohne das
+// alte Formular zu speichern (ohne laufendes Konto speichert Thunderbird nichts,
+// ohne laufende Seite lädt es die gewählte neu); mit Konto (server) bzw.
+// Unterseite wählt sie diese wie Thunderbirds MsgAccountManager
+function accountPageReload(aw, server = null, page = null) {
+  if (typeof aw?.onAccountTreeSelect != "function") {
+    return false;
+  }
+  aw.accountArray = {};
+  aw.currentAccount = aw.currentPageId = null;
+  aw.pendingAccount = aw.pendingPageId = null;
+  aw.__mcStale = false;
+  if (server || page) {
+    aw.selectServer?.(server, page);
+  }
+  // (hat die Wahl die Seite schon angestoßen, nicht ein zweites Mal)
+  if (!aw.pendingPageId) {
+    aw.onAccountTreeSelect();
+  }
+  return true;
+}
+
+// eingebettete Kontoeinstellungen eines Hauptfensters samt ihrem Einstellungs-Tab
+function embeddedAccountPage(win) {
+  const doc = win?.document;
+  const browserEl = [...(doc?.querySelectorAll("browser.mc-embed-page") || [])]
+    .find(b => String(b.currentURI?.spec || "").startsWith("about:accountsettings"));
+  const aw = browserEl?.contentWindow;
+  if (typeof aw?.onAccountTreeSelect != "function") {
+    return null;
+  }
+  const tab = doc.getElementById("tabmail")?.tabInfo
+    .find(t => t.mode?.name == "preferencesTab" && t.browser?.parentNode == browserEl.parentNode);
+  return tab ? { browserEl, aw, tab } : null;
+}
+
+// Thunderbirds Wege zu den Kontoeinstellungen (Rechtsklick auf ein Konto ›
+// Einstellungen, Menüs, Verweise aus Konto-Assistent und Schlüsselverwaltung)
+// suchen eine offene Seite nur unter den Tabs und öffneten neben der
+// eingebetteten eine zweite: Ist eine eingebettet, führen sie dorthin (Konto und
+// Unterseite wie verlangt), sonst bleibt es bei Thunderbirds Weg
+function accountManagerVia(orig) {
+  const via = function (selectPage = null, server = null) {
+    const win = Services.wm.getMostRecentWindow("mail:3pane");
+    const found = embeddedAccountPage(win);
+    if (!found) {
+      return orig.apply(this, arguments);
+    }
+    const tabmail = win.document.getElementById("tabmail");
+    win.focus();
+    // (Thunderbird nimmt ohne Konto das des gewählten Ordners)
+    accountPageReload(found.aw, server || tabmail.currentAbout3Pane?.gFolder?.server || null, selectPage);
+    tabmail.switchToTab(found.tab);
+    const pw = found.tab.browser?.contentWindow;
+    if (pw?.document?.getElementById("categories")?.selectedItem?.value != "paneMcAccounts") {
+      pw?.gotoPref?.("paneMcAccounts");
+    }
+    return Promise.resolve();
+  };
+  via.__mcOrig = orig;
+  return via;
+}
+
+// Eingebettete Kontoeinstellungen frisch halten: Ändert jemand anderes Werte der
+// Konten (zweite Seite, Ordnerliste, anderes Fenster), gilt die Seite als
+// veraltet; sobald sie wieder gezeigt wird (Kategorie, Tab, Fenster), liest sie
+// den Stand neu, bevor sie etwas speichert. Eigenes Speichern zählt nicht
+const ACCOUNT_PREF_BRANCHES = ["mail.account.", "mail.identity.", "mail.server.", "mail.smtpserver."];
+function accountPageFreshen(browserEl) {
+  const aw = browserEl?.contentWindow;
+  if (!browserEl || browserEl.hidden || !aw?.__mcStale || aw.__mcSaving) {
+    return false;
+  }
+  return accountPageReload(aw);
+}
+function watchAccountPage(browserEl, topWin, isShown) {
+  const guard = () => {
+    const aw = browserEl.contentWindow;
+    const orig = aw?.onAccept;
+    if (typeof orig != "function" || orig.__mcOrig) {
+      return;
+    }
+    aw.onAccept = function (...args) {
+      aw.__mcSaving = true;
+      try {
+        return orig.apply(this, args);
+      } finally {
+        aw.__mcSaving = false;
+      }
+    };
+    aw.onAccept.__mcOrig = orig;
+  };
+  browserEl.addEventListener("load", guard, true);
+  const observer = {
+    observe() {
+      const aw = browserEl.contentWindow;
+      if (aw && !aw.__mcSaving) {
+        aw.__mcStale = true;
+      }
+    },
+  };
+  for (const branch of ACCOUNT_PREF_BRANCHES) {
+    Services.prefs.addObserver(branch, observer);
+  }
+  const again = () => {
+    if (isShown()) {
+      accountPageFreshen(browserEl);
+    }
+  };
+  const tabs = topWin?.document.getElementById("tabmail")?.tabContainer;
+  tabs?.addEventListener("TabSelect", again);
+  topWin?.addEventListener("activate", again);
+  // Thunderbirds eigene Konten-Seite in diesem Fenster wäre die zweite: schließen
+  // (sie hat jede Änderung schon gespeichert)
+  const tabmail = topWin?.document.getElementById("tabmail");
+  for (const t of [...(tabmail?.tabInfo || [])]) {
+    if (t.mode?.name == "contentTab" && String(t.browser?.currentURI?.spec || "").startsWith("about:accountsettings")) {
+      tabmail.closeTab(t);
+    }
+  }
+  if (topWin && typeof topWin.MsgAccountManager == "function" && !topWin.MsgAccountManager.__mcOrig) {
+    topWin.MsgAccountManager = accountManagerVia(topWin.MsgAccountManager);
+  }
+  return () => {
+    browserEl.removeEventListener("load", guard, true);
+    for (const branch of ACCOUNT_PREF_BRANCHES) {
+      Services.prefs.removeObserver(branch, observer);
+    }
+    tabs?.removeEventListener("TabSelect", again);
+    topWin?.removeEventListener("activate", again);
+    if (topWin?.MsgAccountManager?.__mcOrig) {
+      topWin.MsgAccountManager = topWin.MsgAccountManager.__mcOrig;
+    }
+  };
 }
 
 // Unterpunkte der eingebetteten Seite (Konten mit ihren Seiten bzw.
@@ -10156,8 +10967,40 @@ function hideSearchEnginePref(doc, restorers) {
   });
 }
 
+// Hauptfenster, in dem die Einstellungsseite liegt (nicht das zuletzt benutzte: bei zwei
+// Hauptfenstern wirkten die Karten sonst im falschen oder, nach dessen Schließen, in keinem
+// Fenster); wird bei jedem Klick neu bestimmt, ersatzweise das zuletzt benutzte
+function prefMailWin(doc) {
+  let top = null;
+  try {
+    top = doc.defaultView?.browsingContext?.topChromeWindow;
+  } catch {}
+  if (top && !top.closed && top.document?.documentElement?.getAttribute("windowtype") == "mail:3pane") {
+    return top;
+  }
+  return Services.wm.getMostRecentWindow("mail:3pane");
+}
+
+// Zugriffe auf das Hauptfenster der Einstellungsseite: ohne Hauptfenster (alle zu) tun sie nichts, statt zu werfen
+function prefMailItem(doc, id) {
+  return prefMailWin(doc)?.document?.getElementById(id) || null;
+}
+
+function prefMailRun(doc, name) {
+  const mw = prefMailWin(doc);
+  if (typeof mw?.[name] != "function") {
+    return false;
+  }
+  mw[name]();
+  return true;
+}
+
+function prefMailLater(doc, fn, ms) {
+  doc.defaultView?.setTimeout(fn, ms);
+}
+
 function addPrefTools(doc, restorers) {
-  const mailWin = Services.wm.getMostRecentWindow("mail:3pane");
+  const mailWin = prefMailWin(doc);
   const deck = doc.getElementById("paneDeck");
   if (!mailWin || !deck) {
     return;
@@ -10175,7 +11018,7 @@ function addPrefTools(doc, restorers) {
     });
   }
   const X = "http://www.w3.org/1999/xhtml";
-  const item = id => mailWin.document.getElementById(id);
+  const item = id => prefMailItem(doc, id);
   const label = id => (item(id)?.getAttribute("label") || "").replace(/…$/, "") + (item(id)?.getAttribute("label")?.endsWith("…") ? "…" : "");
   for (const [id, pane, before, legendText, rows] of PREF_TOOLS) {
     if (doc.getElementById(id)) {
@@ -10225,7 +11068,7 @@ function addPrefTools(doc, restorers) {
         // nicht anbietet (kein Ordner gewählt, offline) – wie im Menü
         const b = doc.createElementNS(X, "button");
         b.textContent = label(row.button);
-        const pane = () => mailWin.gTabmail?.tabInfo.find(t => t.mode?.name == "mail3PaneTab")?.chromeBrowser?.contentWindow;
+        const pane = () => prefMailWin(doc)?.gTabmail?.tabInfo.find(t => t.mode?.name == "mail3PaneTab")?.chromeBrowser?.contentWindow;
         const ctl = () => pane()?.commandController;
         const able = () => {
           try {
@@ -10266,7 +11109,7 @@ function addPrefTools(doc, restorers) {
         // Thunderbird setzt „checked“ meist als leeres Attribut (toggleAttribute),
         // bei Einträgen mit command= am Befehl
         const checked = el => {
-          const src = (el?.getAttribute("command") && mailWin.document.getElementById(el.getAttribute("command"))) || el;
+          const src = (el?.getAttribute("command") && prefMailItem(doc, el.getAttribute("command"))) || el;
           return !!src?.hasAttribute("checked") && src.getAttribute("checked") != "false";
         };
         const sync = () => (box.checked = row.pref
@@ -10278,9 +11121,9 @@ function addPrefTools(doc, restorers) {
             // über die Einstellung: Thunderbirds Befehl (Zoom) ist im
             // Einstellungs-Tab je nach Version gesperrt und bliebe ohne Wirkung
             Services.prefs.setBoolPref(row.pref, box.checked != !!row.invert);
-          } else if (row.call && typeof mailWin[row.call] == "function") {
+          } else if (row.call && typeof prefMailWin(doc)?.[row.call] == "function") {
             try {
-              mailWin[row.call]();
+              prefMailRun(doc, row.call);
             } catch (e) {
               // umgeschaltet ist schon; nur das Neuzeichnen der (noch nie gezeigten) Kalenderansicht scheitert
               log("pref tool", row.call, String(e).slice(0, 120));
@@ -10288,7 +11131,7 @@ function addPrefTools(doc, restorers) {
           } else {
             item(row.toggle)?.doCommand();
           }
-          mailWin.setTimeout(sync, 50);
+          prefMailLater(doc, sync, 50);
         });
         card.addEventListener("focusin", sync);
         lab.append(box, " ", label(row.toggle));
@@ -10704,7 +11547,7 @@ class CardEnhancer {
     this.searchPausers = new Set(); // je Mailansicht: laufende Suche beim Scrollen anhalten (hookSearchPause)
     this.restorers = [];
     this.winRestorers = new WeakMap();
-    this.requested = new Set();
+    this.requested = new RequestMemo();
     this.pendingPreview = new Map();
     this.previewTimer = null;
     this.fullQueue = [];
@@ -10895,6 +11738,7 @@ class CardEnhancer {
     Services.prefs.addObserver(CONTACT_PHOTOS_PREF, photosObs);
     this.restorers.push(() => Services.prefs.removeObserver(CONTACT_PHOTOS_PREF, photosObs));
     // Mailliste nur als Karten, vertikal – beim Start bestehende Profile umstellen
+    holdUserPrefs(firstInstall);
     syncListView();
     syncTitlebar();
     const titleObs = { observe: () => Services.tm.dispatchToMainThread(syncTitlebar) };
@@ -11049,6 +11893,31 @@ class CardEnhancer {
             const root = doc.documentElement;
             root.setAttribute("mc-footer-wait", "");
             doc.defaultView.setTimeout(() => root.removeAttribute("mc-footer-wait"), 8000);
+            // eigene Kategorien und Gruppen (halo.spaces, Konten, Hinweis unter „Chat & More“) nach dem Aufbau der
+            // Seite noch einmal einhängen: der Abgleich beim Tabwechsel läuft nur bis 1,5 s danach – baute Thunderbird
+            // die Seite langsamer auf (gemessen auf der Windows-VM), fehlten sie, bis man den Tab wechselte.
+            // Erst nach Thunderbirds eigener Startauswahl: Das Laden endet oft, bevor Thunderbird die Startkategorie
+            // gewählt hat (paneSelected, danach im nächsten Takt der verlangte Bereich über selectPrefPane). Liefen die
+            // Kategorien davor an, galt die zuletzt gezeigte eigene Kategorie noch als Start (xulStore lastSelected), und
+            // der verspätete Aufruf sprang danach auf General zurück – auch über eine eben getroffene Wahl hinweg
+            const pw = doc.defaultView;
+            pw.addEventListener("load", () => {
+              const top = pw.browsingContext?.topChromeWindow;
+              const browserEl = pw.browsingContext?.embedderElement;
+              // (eigener Takt im Hauptfenster: nach dem dort schon geplanten selectPrefPane des Tabs)
+              const run = () => top?.setTimeout(() => {
+                try {
+                  top.__mcStyleContentPages?.();
+                } catch (e) {
+                  log("preferences load error", e);
+                }
+              });
+              if (!browserEl || pw.document.getElementById("paneDeck")?.hasAttribute("lastSelected")) {
+                run();
+              } else {
+                browserEl.addEventListener("paneSelected", run, { once: true });
+              }
+            }, { once: true });
           }
           dialogEdgeReset(doc.defaultView, url);
           // Unterdialoge der Einstellungen (Schriften, Passwörter, Cookies, …):
@@ -11065,7 +11934,7 @@ class CardEnhancer {
             if (url.startsWith("about:preferences") && doc.defaultView) {
               doc.defaultView.windowUtils.loadSheetUsingURIString("data:text/css,.dialogBox%20resizer%7Bopacity:0%20!important%7D", doc.defaultView.windowUtils.AGENT_SHEET);
             }
-          } catch {}
+          } catch {} // Kandidat fürs Protokoll: betrifft nur das Aussehen
           // Termin-Details: Fenster so groß, dass alles sichtbar ist
           if (url.startsWith("chrome://calendar/content/calendar-summary-dialog.xhtml") && doc.defaultView) {
             const dlg = doc.defaultView;
@@ -11133,6 +12002,16 @@ class CardEnhancer {
             const aw = doc.defaultView;
             aw.addEventListener("load", () => aw.setTimeout(() => hookDateTimePickers(aw), 0), { once: true });
           }
+          // Protokoll der Regeln aus den Einstellungen: Titel „Rule Log“ (bzw. mit Konto)
+          if (url.startsWith("chrome://messenger/content/viewLog.xhtml") && doc.defaultView && ruleLogTitle) {
+            const lw = doc.defaultView;
+            const logTitle = ruleLogTitle;
+            ruleLogTitle = "";
+            lw.addEventListener("DOMContentLoaded", () => {
+              lw.document.querySelector("title")?.removeAttribute("data-l10n-id");
+              lw.document.title = logTitle;
+            }, { once: true });
+          }
           // Filterliste und Filter-Editor heißen wie in Apple Mail „Rules“ bzw. „Rule“ (Titel unter Windows/Linux sichtbar)
           const ruleTitle = url.startsWith("chrome://messenger/content/FilterListDialog.xhtml") ? "Rules"
             : url.startsWith("chrome://messenger/content/FilterEditor.xhtml") ? "Rule" : null;
@@ -11151,13 +12030,22 @@ class CardEnhancer {
               lw.addEventListener("DOMContentLoaded", () => listInfoDialog(lw), { once: true });
             }
           }
+          // Glasröhre: Add-ons und Kontoeinstellungen als eigener Tab: nach dem Laden die Kante des Hauptfensters nachziehen
+          if (kanteNachLaden(url) && doc.defaultView) {
+            const kw = doc.defaultView;
+            kw.addEventListener("load", () => {
+              try {
+                kw.browsingContext?.topChromeWindow?.__mcSideEdgeNow?.();
+              } catch {}
+            }, { once: true });
+          }
           // Import-Assistent: Outlook-Datendatei (PST) als eigene Quelle
           if (url.startsWith("about:import") && doc.defaultView) {
             const iw = doc.defaultView;
             iw.addEventListener("load", () => {
               try {
                 iw.browsingContext?.topChromeWindow?.__mcMarkImportTab?.();
-              } catch {}
+              } catch {} // gewollt: Hauptfenster nicht da
               try {
                 PstImport.hookWizard(iw);
               } catch (e) {
@@ -11175,6 +12063,19 @@ class CardEnhancer {
             const cw = doc.defaultView;
             cw.addEventListener("DOMContentLoaded", () => cardWindow(cw), { once: true });
             cw.addEventListener("load", () => dialogExtraLeft(cw), { once: true });
+          }
+          // OpenPGP-Schlüssel erzeugen als Unterdialog der Kontoeinstellungen: Thunderbird misst die Höhe an
+          // body.scrollHeight und kann nur wachsen, nach „Go back“ bliebe Leerfläche über den Knöpfen;
+          // darum den Rahmen vor dem Messen klein stellen (aus dem Schlüssel-Manager gibt es keinen Unterdialog)
+          if (url.startsWith("chrome://openpgp/content/ui/keyWizard.xhtml") && doc.defaultView) {
+            const cw = doc.defaultView;
+            cw.addEventListener("load", () => {
+              try {
+                keyWizardFitHeight(cw);
+              } catch (e) {
+                log("keyWizard fit error", String(e).slice(0, 120));
+              }
+            }, { once: true });
           }
           // OpenPGP-Schlüssel erzeugen unter Windows: Cancel vor dem Hauptknopf wie unter macOS und Linux
           if (url.startsWith("chrome://openpgp/content/ui/keyWizard.xhtml") && doc.defaultView && Services.appinfo.OS == "WINNT") {
@@ -11321,7 +12222,13 @@ class CardEnhancer {
     const onPhotos = () => this.avatars.byEmail.clear(); // neue Fotos beim nächsten Anzeigen nutzen
     MacPhotos.listeners.add(onPhotos);
     const t1 = setTimeout(() => MacPhotos.sync(), 20000);
-    const t2 = setInterval(() => MacPhotos.sync(), 3600 * 1000);
+    // alle 6 Stunden, nicht bei verdeckten Fenstern
+    const t2 = setInterval(() => {
+      const sichtbar = [...Services.wm.getEnumerator("mail:3pane")].some(w => !w.document.hidden);
+      if (sichtbar) {
+        MacPhotos.sync();
+      }
+    }, 6 * 3600 * 1000);
     this.restorers.push(() => {
       clearTimeout(t1);
       clearInterval(t2);
@@ -11865,12 +12772,13 @@ class CardEnhancer {
     w.addEventListener("resize", update);
     // Fenster nie breiter als der Bildschirm (z. B. nach Doppelklick auf die
     // Titelleiste): auf die verfügbare Breite zurück und ganz ins Bild.
-    // Nicht unter Linux: unter Wayland zählt outerWidth den Schatten der
+    // Nur am Mac: unter Linux zählt outerWidth unter Wayland den Schatten der
     // Fensterdekoration mit (+48 px), w.screen ist nicht sicher der Bildschirm
-    // des Fensters, und Tiling-Fenstermanager setzen die Größe selbst
+    // des Fensters, und Tiling-Fenstermanager setzen die Größe selbst; unter
+    // Windows sprang ein über zwei Bildschirme gezogenes Fenster zurück
     let fitLater = null;
     const fitScreen = () => {
-      if (Services.appinfo.OS == "Linux") {
+      if (Services.appinfo.OS != "Darwin") {
         return;
       }
       w.clearTimeout(fitLater);
@@ -12444,6 +13352,8 @@ class CardEnhancer {
         }
       };
       rowVar("--mc-caption-w", `${captionWidth(d)}px`);
+      // Fensterknöpfe links (Linux): ≡, Seitenleisten-Knopf und Toolbar halten ihren Platz frei (GitHub #92)
+      syncCaptionStart(d);
       // Minikalender der Today-Pane so breit wie der in der Kalenderleiste
       const calMm = d.getElementById("calMinimonth");
       if (calMm?.offsetWidth) {
@@ -12508,6 +13418,7 @@ class CardEnhancer {
         w.resizeBy(w.__mcMinWidth - w.innerWidth, 0);
       }
     };
+    this.restorers.push(() => clearCaptionStart(w.document));
     this.restorers.push(() => {
       if (w.__mcMinWidth) {
         w.document.documentElement.style.removeProperty("min-width");
@@ -13123,12 +14034,7 @@ class CardEnhancer {
           keep.add(c[0]);
           continue;
         }
-        let best = c[0];
-        for (const r of c) {
-          if (score(r.card) > score(best.card)) {
-            best = r;
-          }
-        }
+        const best = c[bestContact(c.map(r => ({ writable: !r.directory?.readOnly, score: score(r.card) })))];
         keep.add(best);
         // welcher Eintrag stehen bleibt (Auswahl beim Zusammenführen übertragen);
         // alle Zeilen des Kontakts (c enthält auch die ausgeblendeten aus
@@ -13902,7 +14808,7 @@ class CardEnhancer {
         const now = new cw.Date();
         const loc = Services.locale.appLocaleAsBCP47;
         if (t.toDateString() == now.toDateString()) {
-          return `${tr("Today")}, ${t.toLocaleTimeString(loc, { hour: "numeric", minute: "2-digit" })}`;
+          return tr("Today, {time}", { time: systemTime(t) });
         }
         // ältere Jahre mit Jahr statt Wochentag
         return t.toLocaleDateString(loc, t.getFullYear() == now.getFullYear() ? { weekday: "short", month: "short", day: "numeric" }
@@ -14174,6 +15080,9 @@ class CardEnhancer {
         }
       }
     };
+    // (für den Ladeabschluss der Einstellungen im docObserver)
+    w.__mcStyleContentPages = styleContentPages;
+    this.restorers.push(() => delete w.__mcStyleContentPages);
 
     // Seitenleisten der übrigen Bereiche ein-/ausblenden wie die Ordnerliste
     // (gleiche Animation wie in der Mail). Bereiche-Leiste und linke Leiste
@@ -15291,7 +16200,15 @@ class CardEnhancer {
         if (cur?.target.mail) {
           const text = event.type == "search" ? event.detail ?? event.target.value : event.detail;
           w.clearTimeout(w.__mcMailSearchTimer);
-          const run = () => this.mailSearch(w, text || "");
+          // Mail-Ansicht, in der getippt wurde: wechselt der Tab, bevor die verzögerte Suche fällig ist, sucht sie nicht
+          // in der neuen Ansicht (sonst übernahm diese die Suche und beendete die im Tab, in dem gesucht wurde)
+          const tabmail = w.document.getElementById("tabmail");
+          const a3 = tabmail?.currentAbout3Pane;
+          const run = () => {
+            if (tabmail?.currentAbout3Pane == a3) {
+              this.mailSearch(w, text || "");
+            }
+          };
           // ↩: Begriff für die Vorschläge merken (frühere Suchen)
           if (event.type == "search" && text) {
             this.rememberSearch(text);
@@ -15490,7 +16407,7 @@ class CardEnhancer {
         return;
       }
       const values = [0, 1, 2, 3, 4];
-      const label = n => (n == 0 ? tr("None") : n == 1 ? tr("1 Line") : tr("{n} Lines", { n }));
+      const label = n => (n == 0 ? tr("None|lines") : n == 1 ? tr("1 Line") : tr("{n} Lines", { n }));
       const current = () => Math.max(0, Math.min(4, Services.prefs.getIntPref(PREVIEW_PREF, 1)));
       const choose = n => {
         if (n == 1) {
@@ -15752,6 +16669,7 @@ class CardEnhancer {
       w.document.documentElement.toggleAttribute("mc-import", spec.startsWith("about:import"));
     };
     w.__mcMarkImportTab = markImportTab;
+    w.__mcSideEdgeNow = () => this.sideEdgeUpdaters?.forEach(fn => fn());
     const markTab = () => {
       hookSearchForwarding();
       hookSuggestWidth();
@@ -15821,7 +16739,13 @@ class CardEnhancer {
       );
       w.document.documentElement.setAttribute("mc-tab", mode || "");
       markImportTab();
-      w.setTimeout(markImportTab, 400); // Adresse des neuen Tabs steht evtl. erst später
+      // (Glasröhre: Add-ons und Kontoeinstellungen als eigener Tab haben eine Seitenleiste; beim ersten Öffnen steht die
+      // Adresse noch auf about:blank, darum nach dem Laden noch einmal, Board …UziIk)
+      this.sideEdgeUpdaters?.forEach(fn => fn());
+      w.setTimeout(() => {
+        markImportTab();
+        this.sideEdgeUpdaters?.forEach(fn => fn());
+      }, 400); // Adresse des neuen Tabs steht evtl. erst später
       markSearch();
       if (mode == "calendar") {
         w.document.getElementById("month-view")?.__mcMoreRefresh?.();
@@ -15875,8 +16799,16 @@ class CardEnhancer {
       if (!tab || MAIL_MODES.has(tab.mode?.name) || tabmail.tabInfo.length < 2) {
         return;
       }
+      // Webseite im Tab: Esc geht an die Seite, der Tab bleibt
+      if (escapeBelongsToPage(event, tab)) {
+        return;
+      }
       // Konto einrichten nicht versehentlich mit Esc verwerfen
       if (/^about:accountsetup/.test(tab.browser?.currentURI?.spec || "")) {
+        return;
+      }
+      // laufenden Import nicht mit Esc abbrechen (der Tab hielte ihn an)
+      if (importBusy(tab)) {
         return;
       }
       // Text in einem Eingabefeld: Esc leert zuerst nur das Feld
@@ -16887,7 +17819,6 @@ class CardEnhancer {
     // Anzahl und Platz (--mt-r-n, --mt-r-i), die Farben aus dem Bereich (mc-bereich); nichts wird je Bild gemessen oder
     // geschrieben. Der Beobachter ruft direkt auf, damit der Kreis im selben Bild wie die Klasse „current“ wechselt.
     // Ohne Seitenleiste (Webseite, Erweiterung) bleibt die Kante zwischen den Bereichen (mc-seite fehlt)
-    const GLOW_MODES = new Set(["mail3PaneTab", "calendar", "tasks", "chat", "addressBookTab", "preferencesTab"]);
     const XHTML = "http://www.w3.org/1999/xhtml";
     const roehreEbenen = bar => {
       // (Ebenen der Lichtschiene einer älteren Fassung entfernen)
@@ -17138,7 +18069,7 @@ class CardEnhancer {
       const mode = tab?.mode?.name;
       // (diese sechs Bereiche haben neben der Spalte immer eine Seitenleiste; nicht warten, bis sie geladen ist, sonst
       // stand beim ersten Öffnen von Einstellungen oder Adressbuch kurz Kante und Schatten neben der Röhre, Board …UV9Yc)
-      const seite = GLOW_MODES.has(mode);
+      const seite = hasSidePane(mode, tab?.browser?.currentURI?.spec || "", !!(tab?.__mcFifth || tab?.__mcFifthChild));
       if (bar.hasAttribute("mc-seite") != seite) {
         bar.toggleAttribute("mc-seite", seite);
       }
@@ -17206,6 +18137,39 @@ class CardEnhancer {
         });
       }
       updateGlow();
+    };
+
+    // Today-Pane-Knopf abschaltbar (Häkchen „Show Today Pane button“ im
+    // Fenster „Customize Toolbar“, GitHub #92): Merkmal mc-no-today-btn am
+    // Wurzelelement, beim Einrichten des Fensters und bei jeder Änderung der
+    // Einstellung (auch aus einem anderen Hauptfenster); danach Toolbar neu
+    // anordnen, damit Suchfeld und Knöpfe den Platz gleich nutzen
+    const hookTodayBtnPref = () => {
+      if (w.__mcTodayBtnObs) {
+        return;
+      }
+      const root = w.document.documentElement;
+      const sync = () => {
+        const off = !Services.prefs.getBoolPref(TODAY_BTN_PREF, true);
+        if (root.hasAttribute("mc-no-today-btn") == off) {
+          return;
+        }
+        root.toggleAttribute("mc-no-today-btn", off);
+        this.sideEdgeUpdaters?.forEach(fn => fn());
+      };
+      const obs = { observe: sync };
+      w.__mcTodayBtnObs = obs;
+      Services.prefs.addObserver(TODAY_BTN_PREF, obs);
+      // geschlossenes Hauptfenster: gleich austragen, nicht erst beim Deaktivieren
+      const unobserve = () => Services.prefs.removeObserver(TODAY_BTN_PREF, obs);
+      w.addEventListener("unload", unobserve, { once: true });
+      this.restorers.push(() => {
+        unobserve();
+        w.removeEventListener("unload", unobserve);
+        root.removeAttribute("mc-no-today-btn");
+        delete w.__mcTodayBtnObs;
+      });
+      sync();
     };
 
     // Today-Pane ein-/ausblenden: Knopf unten rechts (Gegenstück zum
@@ -17518,6 +18482,7 @@ class CardEnhancer {
         // sonst rechts neben dem Knopf einen grauen Streifen stehen)
         row.toggleAttribute("data-mc-tp-none", width <= 0);
         setVar(row, "--mc-caption-w", `${caption}px`);
+        syncCaptionStart(d);
         const tail = rowTail(d);
         setVar(row, "--mc-row-tail", `${tail}px`);
       };
@@ -17672,8 +18637,7 @@ class CardEnhancer {
       preload.style.cssText = "position: fixed; left: -10px; top: -10px; width: 1px; height: 1px; visibility: hidden; pointer-events: none; mask-image: " +
         ["envelope", "contacts", "calendar", "tasks", "chat", "settings"].map(n => `url("resource://mailcards/icons/${n}-fill.svg")`).join(", ");
       d.documentElement.append(preload);
-      const visible = () => SpacesOrder.current().map(id => d.getElementById(id))
-        .filter(b => b && !b.hidden && b.getBoundingClientRect().height > 0);
+      const visible = () => SpacesOrder.visibleButtons(d);
       let drag = null;
       // Der Kreis der Röhre (Ring und Licht) wandert mit dem aktiven Symbol, ob es gezogen wird oder ausweicht: gleiche
       // Verschiebung, gleiche Dauer (Board …UDeEA Abschnitt 8, …UV9Yc)
@@ -17840,7 +18804,7 @@ class CardEnhancer {
       for (const [k, n] of keys) {
         const fallback = k.getAttribute("oncommand");
         const fn = event => {
-          const b = SpacesOrder.current().map(id => d.getElementById(id)).filter(e => e && !e.hidden)[n];
+          const b = SpacesOrder.keyButtons(d)[n];
           if (b) {
             w.focus();
             b.click();
@@ -18154,27 +19118,36 @@ class CardEnhancer {
       };
       let zoom = setZoom(parseFloat(Services.prefs.getStringPref(ZOOM_PREF, "1")) || 1);
       let pending = false;
+      // in drei Durchgängen (Board UxbPc): erst alle Tage zurücksetzen, dann alle
+      // messen, dann alle Merkmale und Texte setzen – abwechselnd Ändern und
+      // Messen je Tag zwang Gecko zu einer Neuberechnung des Layouts je Tag;
+      // so höchstens eine beim Messen und eine fürs nächste Bild
       const update = () => {
         pending = false;
+        const days = [];
         for (const box of mv.querySelectorAll("calendar-month-day-box")) {
           const list = box.querySelector(".calendar-month-day-box-list");
-          let more = box.querySelector(":scope > .mc-more");
-          if (!list) {
-            continue;
+          if (list) {
+            days.push({ box, list, items: [...list.children] });
           }
-          // ab Thunderbird 159 steckt die Liste in einem eigenen Rollbereich
-          // (.calendar-month-day-box-scroll) und ist selbst so hoch wie alle
-          // Termine – gemessen wird am sichtbaren Bereich
-          const lr = (list.closest(".calendar-month-day-box-scroll") || list).getBoundingClientRect();
-          const items = [...list.children];
-          // Platz für die Zeile „+N weitere“ freihalten, sobald etwas fehlt
+        }
+        // 1. zurücksetzen (nur schreiben)
+        for (const { items } of days) {
           for (const i of items) {
             i.removeAttribute("data-mc-cut");
           }
-          let cut = [];
-          if (items.some(i => i.getBoundingClientRect().bottom > lr.bottom + 1)) {
-            cut = items.filter(i => i.getBoundingClientRect().bottom > lr.bottom - 18);
-          }
+        }
+        // 2. messen (nur lesen). Ab Thunderbird 159 steckt die Liste in einem
+        // eigenen Rollbereich (.calendar-month-day-box-scroll) und ist selbst
+        // so hoch wie alle Termine – gemessen wird am sichtbaren Bereich
+        for (const day of days) {
+          const lr = (day.list.closest(".calendar-month-day-box-scroll") || day.list).getBoundingClientRect();
+          day.cut = monthMoreCut(day.items.map(i => i.getBoundingClientRect().bottom), lr.bottom).map(n => day.items[n]);
+        }
+        // 3. setzen (nur schreiben); Platz für die Zeile „+N weitere“ ist beim
+        // Messen schon freigehalten
+        for (const { box, cut } of days) {
+          let more = box.querySelector(":scope > .mc-more");
           const hidden = cut.length;
           for (const i of cut) {
             i.setAttribute("data-mc-cut", "true");
@@ -18209,6 +19182,8 @@ class CardEnhancer {
           }
         }
       };
+      // für die Prüfung (Zahl der Neuberechnungen je Durchlauf)
+      mv.__mcMoreUpdate = update;
       // nur messen, wenn der Kalender vorne ist – sonst liefe das bei jeder
       // Größenänderung (z. B. Ein-/Ausblend-Animation in der Mail) mit
       let dirty = false;
@@ -18324,6 +19299,7 @@ class CardEnhancer {
         mv.style.removeProperty("--mc-month-zoom");
         mv.removeAttribute("mc-zoomed");
         delete mv.__mcMore;
+        delete mv.__mcMoreUpdate;
       });
       schedule();
     };
@@ -19449,55 +20425,65 @@ class CardEnhancer {
       });
     };
 
-    const scan = () => {
-      this.styleSearch(w); // vor markTab, damit der Platzhalter des Bereichs gleich gilt
-      markTab();
-      decorateAgenda();
-      hookMonthView();
-      hookMultiweekBuffer(w.document.getElementById("multiweek-view"), this.restorers);
-      hookMonthIsMultiweek(w, this.restorers);
-      hookMultidayZoom();
-      hookNewButton();
-      hookCalendarNotes();
-      hookCalendarEmoji();
-      hookItemTooltip();
-      hookTaskPlaceholders();
-      hookTasksEmpty();
-      hookCalendarDoubleClick();
-      hideUnifinderOnce();
-      hookTaskHint();
-      hookTaskDescription();
-      hookTitle();
-      labelToday();
-      hookTodayPaneHeader();
-      hookEscape();
-      hookSidebarButton();
-      hookSidebarKey();
-      hookTodayKey();
-      hookSpacesToggle();
-      hookSideFloat();
-      hookGlow();
-      hookMarkTags();
-      UpdateNote.hook(w, this.restorers);
-      FifthSpace.attach(w, this.restorers);
-      hookLooseTabs(w, this.restorers);
-      hookTodayToggle();
-      hookSplitterReset(w.document);
-      hookListHeader();
-      hookChatNicklist();
-      hookSpacesOrder();
-      this.updateListHeader(w);
-      hookStarButton();
-      this.updateStarButton(w);
-      const tabmail = w.document.getElementById("tabmail");
-      for (const tab of tabmail?.tabInfo || []) {
-        const cw = tab.chromeBrowser?.contentWindow;
-        if (cw && cw.location?.href == "about:3pane") {
-          hookSplitterReset(cw.document);
-          this.patch(cw, 0);
+    // Schritte eines Durchlaufs, jeder einzeln abgesichert (runSteps): ein
+    // werfender Schritt hält weder die übrigen noch die Wiederholung und den
+    // Tab-Beobachter dieses Fensters auf; Protokoll je Schritt einmal je Fenster
+    const scanSeen = new Set();
+    const scanSteps = [
+      ["styleSearch", () => this.styleSearch(w)], // vor markTab, damit der Platzhalter des Bereichs gleich gilt
+      ["markTab", markTab],
+      ["decorateAgenda", decorateAgenda],
+      ["hookMonthView", hookMonthView],
+      ["hookMultiweekBuffer", () => hookMultiweekBuffer(w.document.getElementById("multiweek-view"), this.restorers)],
+      ["hookMonthIsMultiweek", () => hookMonthIsMultiweek(w, this.restorers)],
+      ["hookMultidayZoom", hookMultidayZoom],
+      ["hookNewButton", hookNewButton],
+      ["hookCalendarNotes", hookCalendarNotes],
+      ["hookCalendarEmoji", hookCalendarEmoji],
+      ["hookItemTooltip", hookItemTooltip],
+      ["hookTaskPlaceholders", hookTaskPlaceholders],
+      ["hookTasksEmpty", hookTasksEmpty],
+      ["hookCalendarDoubleClick", hookCalendarDoubleClick],
+      ["hideUnifinderOnce", hideUnifinderOnce],
+      ["hookTaskHint", hookTaskHint],
+      ["hookTaskDescription", hookTaskDescription],
+      ["hookTitle", hookTitle],
+      ["labelToday", labelToday],
+      ["hookTodayPaneHeader", hookTodayPaneHeader],
+      ["hookEscape", hookEscape],
+      ["hookSidebarButton", hookSidebarButton],
+      ["hookSidebarKey", hookSidebarKey],
+      ["hookTodayKey", hookTodayKey],
+      ["hookSpacesToggle", hookSpacesToggle],
+      ["hookSideFloat", hookSideFloat],
+      ["hookGlow", hookGlow],
+      ["hookMarkTags", hookMarkTags],
+      ["UpdateNote.hook", () => UpdateNote.hook(w, this.restorers)],
+      ["FifthSpace.attach", () => FifthSpace.attach(w, this.restorers)],
+      ["hookLooseTabs", () => hookLooseTabs(w, this.restorers)],
+      ["hookTodayBtnPref", hookTodayBtnPref],
+      ["hookTodayToggle", hookTodayToggle],
+      ["hookSplitterReset", () => hookSplitterReset(w.document)],
+      ["hookListHeader", hookListHeader],
+      ["hookChatNicklist", hookChatNicklist],
+      ["hookSpacesOrder", hookSpacesOrder],
+      ["updateListHeader", () => this.updateListHeader(w)],
+      ["hookStarButton", hookStarButton],
+      ["updateStarButton", () => this.updateStarButton(w)],
+      ["3pane tabs", () => {
+        const tabmail = w.document.getElementById("tabmail");
+        for (const tab of tabmail?.tabInfo || []) {
+          const cw = tab.chromeBrowser?.contentWindow;
+          if (cw && cw.location?.href == "about:3pane") {
+            runSteps([
+              ["tab hookSplitterReset", () => hookSplitterReset(cw.document)],
+              ["tab patch", () => this.patch(cw, 0)],
+            ], "scan", scanSeen);
+          }
         }
-      }
-    };
+      }],
+    ];
+    const scan = () => runSteps(scanSteps, "scan", scanSeen);
     // Nach stop() (Deaktivieren, Update ohne Neustart) dürfen verspätete Zeitgeber nichts mehr neu einhängen
     let stopped = false;
     this.restorers.push(() => {
@@ -19544,7 +20530,7 @@ class CardEnhancer {
     w.addEventListener("unload", () => this.mainWindows.delete(w), { once: true });
     this.restorers.push(() => w.document.documentElement.removeAttribute("mc-mail"));
     this.restorers.push(() => w.document.documentElement.removeAttribute("mc-tab"));
-    this.restorers.push(() => { w.document.documentElement.removeAttribute("mc-import"); delete w.__mcMarkImportTab; });
+    this.restorers.push(() => { w.document.documentElement.removeAttribute("mc-import"); delete w.__mcMarkImportTab; delete w.__mcSideEdgeNow; });
     this.restorers.push(() => w.clearInterval(interval));
   }
 
@@ -19720,8 +20706,13 @@ this.mailCards = class extends ExtensionCommon.ExtensionAPI {
         },
         async getSettings() {
           const out = { mac: Services.appinfo.OS == "Darwin", german: Services.locale.appLocaleAsBCP47.startsWith("de"), ...settingNeeds() };
+          // gesperrte Vorgaben (Richtlinie): die Seite zeigt sie ausgegraut
+          out.locked = {};
           for (const [key, spec] of Object.entries(SETTINGS)) {
             out[key] = readSetting(spec);
+            try {
+              if (Services.prefs.prefIsLocked(spec[0])) out.locked[key] = true;
+            } catch {}
           }
           out.spacesOrderCustom = SpacesOrder.isCustom();
           out.thanksDue = Thanks.due();
@@ -19832,6 +20823,7 @@ this.mailCards = class extends ExtensionCommon.ExtensionAPI {
   }
 
   onShutdown(isAppShutdown) {
+    enhancer?.avatars?.cache?.flush();
     if (isAppShutdown) {
       return;
     }

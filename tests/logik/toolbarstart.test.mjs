@@ -108,6 +108,25 @@ test("Gemerkte Stelle gilt nur bei gleicher Breite, Seitenleiste und Today-Pane 
   assert.equal(h.top.jetzt.vars["--mc-toolbar-offset"], "800px");
 });
 
+test("Today-Pane-Knopf ein- oder abgeschaltet: gemerkte Stelle gilt nur im selben Zustand, alte ohne Angabe galten mit Knopf (GitHub #92)", () => {
+  const x = lade();
+  const T = x.ToolbarStart;
+  const top = aus => ({
+    innerWidth: 1280, gSpacesToolbar: { isHidden: false },
+    document: { getElementById: () => null, documentElement: { hasAttribute: n => aus && n == "mc-no-today-btn" } },
+  });
+  assert.equal(T.key(top(false)).btn, true);
+  assert.equal(T.key(top(true)).btn, false);
+  assert.equal(T.sameKey(T.key(top(false)), T.key(top(false))), true);
+  assert.equal(T.sameKey(T.key(top(true)), T.key(top(false))), false, "anderer Zustand verwirft die gemerkte Stelle");
+  assert.equal(T.sameKey(T.key(top(false)), KEY), true, "gemerkt ohne btn = mit Knopf");
+  assert.equal(T.sameKey(T.key(top(true)), KEY), false);
+  // und im Ablauf: gemerkt mit Knopf, jetzt ohne → unsichtbar bis zur Messung
+  const f = fenster({ gemerkt: gemerkt(643), key: { ...KEY, btn: false } });
+  f.T.begin(f.top); f.vor(100);
+  assert.equal(f.warten(), "", "wartet auf die Messung");
+});
+
 test("Mailansicht lädt noch: eine lange ruhige Messung zählt erst ab dem fertigen Laden, dann an der neuen Stelle", () => {
   // (langsamer Rechner: vor dem Laden reicht die Mailliste bis zum Rand, erst danach haben die Spalten ihre Breiten)
   const f = fenster();

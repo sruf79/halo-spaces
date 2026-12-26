@@ -289,6 +289,14 @@
   outline: none;
 }
 
+/* Tastaturfokus auf der Liste: Rahmen um die gewählte Zeile wie bei den Unterpunkten
+   der Einstellungen (nur bei :focus-visible, nicht nach Mausklick) */
+#mcTaskLists .mc-tl-list:focus-visible .mc-tl-row.selected,
+#mcTaskLists .mc-tl-list:has(.mc-tl-row:focus-visible) .mc-tl-row.selected {
+  outline: 2px solid AccentColor;
+  outline-offset: -2px;
+}
+
 #mcTaskLists .mc-tl-row {
   display: flex;
   align-items: center;
@@ -2785,6 +2793,21 @@ menuitem.percent-100-menuitem > :is(.menu-text, .menu-iconic-text)::before {
 /* bearbeitbare Werte: Klick öffnet Menü bzw. Feld (wie Apple Erinnerungen) */
 #mcTaskInfo[data-editable] .mc-ti-row[data-edit] > .mc-ti-value:hover {
   color: var(--mt-text);
+}
+
+/* ohne Maus: Fokusring wie am Fortschrittsstrich (Zeilen, Titel, Prozentzahl) */
+#mcTaskInfo .mc-ti-row[data-edit]:focus-visible,
+:root[mc-task-info] #calendar-task-details-title[tabindex]:focus-visible {
+  outline: 2px solid AccentColor;
+  outline-offset: -2px;
+  border-radius: 8px;
+}
+
+/* (die Zahl hat keinen Innenabstand: Ring außen) */
+#mcTaskProgNum[tabindex]:focus-visible {
+  outline: 2px solid AccentColor;
+  outline-offset: 2px;
+  border-radius: 4px;
 }
 
 #mcTaskInfo .mc-ti-input,
@@ -5340,6 +5363,7 @@ checkbox > .checkbox-check,
 radio > .radio-check,
 #paneDeck input:is([type="checkbox"], [type="radio"]):not(.toggle-button),
 #mcQuickPanel input[type="checkbox"],
+#mcTodayBtnCheck,
 #folderPickerTree input[type="checkbox"] {
   appearance: none !important;
   box-sizing: border-box !important;
@@ -5356,6 +5380,7 @@ radio > .radio-check,
 checkbox > .checkbox-check,
 #paneDeck input[type="checkbox"]:not(.toggle-button),
 #mcQuickPanel input[type="checkbox"],
+#mcTodayBtnCheck,
 #folderPickerTree input[type="checkbox"] {
   border-radius: 4px !important;
 }
@@ -5386,6 +5411,7 @@ radio > .radio-check,
 checkbox[checked] > .checkbox-check,
 #paneDeck input[type="checkbox"]:not(.toggle-button):checked,
 #mcQuickPanel input[type="checkbox"]:checked,
+#mcTodayBtnCheck:checked,
 #folderPickerTree input[type="checkbox"]:checked {
   border-color: transparent !important;
   background: var(--mt-accent) url("resource://mailcards/icons/check-box-12.svg") center / 12px no-repeat !important;
@@ -9007,6 +9033,13 @@ wizardpage label[id$=".text"] {
   min-height: 0 !important;
 }
 
+/* Einstellungen: Unterdialoge, Leerflächen (Newsgruppen): der Abstandhalter vor dem
+   Schlusssatz der Seite „done“ schob ihn ans Ende der Seitenhöhe; der Trenner davor
+   bleibt als Abstand */
+#AccountWizard #done spacer[flex] {
+  display: none !important;
+}
+
 /* Assistenten unter Windows: Thunderbird stellt Cancel dort rechts neben
    Next/Finish (wizard.js, Aufbau für Windows); wie unter Linux vor Back,
    damit der Hauptknopf ganz rechts steht (Schatten-DOM der <wizard>, daher
@@ -9374,6 +9407,171 @@ wizardpage label[id$=".text"] {
   color: var(--mt-text-secondary) !important;
   margin-inline: 0 !important;
 }
+
+/* ==== Unterdialoge: Formularfelder auf grauen Karten (Schriften, Schlagwort,
+   Kategorie) ====
+   Karten: Schriften drei (Zeichensatz allein; Schriftfelder samt Mindestgröße
+   als eine Karte aus zwei Elementen; die zwei Häkchen als Zeilen), Schlagwort
+   und Kategorie je eine. Felder auf einer Karte hell mit Haarlinie (--mt-window,
+   Radius 7 px, 30 px); Beschriftungen grau. Die Feldregel gilt für jede Karte
+   mit der Auswahl unten und ist für weitere Dialoge erweiterbar. */
+:root[mc-pref-dialog] :is(#font-chooser-group, dialog > box:has(> #nameLabel)) menulist,
+:root[mc-pref-dialog] menulist:is(#selectLangs, #minSize) {
+  background-color: var(--mt-window) !important;
+  border: var(--mt-hairline, 1px) solid var(--mt-pane-line) !important;
+  border-radius: var(--mt-radius-field, 7px) !important;
+  min-height: var(--mt-field-h, 30px) !important;
+  box-shadow: none !important;
+}
+
+:root[mc-pref-dialog] #font-chooser-group menulist:is(:hover, [open="true"]):not([disabled]),
+:root[mc-pref-dialog] menulist:is(#selectLangs, #minSize):is(:hover, [open="true"]):not([disabled]) {
+  background-image: linear-gradient(var(--mt-control-hover), var(--mt-control-hover)) !important;
+}
+
+:root[mc-pref-dialog] :is(#font-chooser-group, dialog > box:has(> #nameLabel)) menulist[disabled],
+:root[mc-pref-dialog] menulist:is(#selectLangs, #minSize)[disabled] {
+  opacity: 0.55 !important;
+}
+
+:root[mc-pref-dialog] dialog > box:has(> #nameLabel) input[type="text"] {
+  background-color: var(--mt-window) !important;
+  border: var(--mt-hairline, 1px) solid var(--mt-pane-line) !important;
+  border-radius: var(--mt-radius-field, 7px) !important;
+  min-height: var(--mt-field-h, 30px) !important;
+  box-shadow: none !important;
+  appearance: none !important;
+}
+
+:root[mc-pref-dialog] :is(#fontsTitle, #nameLabel, #colorLabel, #categoryNameLabel, label[control="minSize"]),
+:root[mc-pref-dialog] #font-chooser-group label {
+  color: var(--mt-text-secondary) !important;
+}
+
+/* Karten */
+:root[mc-pref-dialog] dialog > fieldset:first-of-type {
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 12px !important;
+  border: none !important;
+  padding: 0 !important;
+  margin: 0 0 12px !important;
+}
+
+:root[mc-pref-dialog] dialog > fieldset:first-of-type > separator {
+  display: none !important;
+}
+
+:root[mc-pref-dialog] :is(
+  dialog > fieldset:first-of-type > hbox:first-child,
+  dialog > fieldset:first-of-type > #font-chooser-group,
+  dialog > fieldset:first-of-type > hbox:last-child,
+  dialog > box:has(> #nameLabel),
+  #editCategory > #colorSelectRow
+) {
+  background-color: var(--mt-control) !important;
+  padding: 10px 12px !important;
+  box-sizing: border-box !important;
+}
+
+:root[mc-pref-dialog] :is(dialog > fieldset:first-of-type > hbox:first-child, dialog > box:has(> #nameLabel), #editCategory > #colorSelectRow) {
+  border-radius: var(--mt-radius-card, 12px) !important;
+}
+
+/* Schriftfelder und Mindestgröße: eine Karte aus zwei Elementen */
+:root[mc-pref-dialog] dialog > fieldset:first-of-type > #font-chooser-group {
+  border-radius: var(--mt-radius-card, 12px) var(--mt-radius-card, 12px) 0 0 !important;
+  padding-block-end: 4px !important;
+}
+
+:root[mc-pref-dialog] dialog > fieldset:first-of-type > hbox:last-child {
+  border-radius: 0 0 var(--mt-radius-card, 12px) var(--mt-radius-card, 12px) !important;
+  margin-block-start: -12px !important;
+  padding-block-start: 4px !important;
+  justify-content: flex-start !important;
+}
+
+:root[mc-pref-dialog] dialog > fieldset:first-of-type > hbox:last-child > spacer {
+  display: none !important;
+}
+
+/* Beschriftungen an derselben rechten Kante, 8 px vor dem Feld */
+:root[mc-pref-dialog] :is(dialog > fieldset:first-of-type > hbox:first-child, #font-chooser-group) > hbox[pack="end"] {
+  min-width: 150px !important;
+  margin-inline-end: 8px !important;
+  justify-content: flex-end !important;
+}
+
+:root[mc-pref-dialog] dialog > fieldset:first-of-type > hbox:last-child > hbox[pack="end"] {
+  align-items: center !important;
+}
+
+:root[mc-pref-dialog] dialog > fieldset:first-of-type > hbox:last-child label[control="minSize"] {
+  min-width: 150px !important;
+  margin-inline: 0 8px !important;
+  text-align: end !important;
+}
+
+/* Schlagwort: Beschriftung rechtsbündig, Abstand 8 px */
+:root[mc-pref-dialog] dialog > box:has(> #nameLabel) {
+  column-gap: 8px !important;
+  row-gap: 8px !important;
+}
+
+:root[mc-pref-dialog] dialog > box:has(> #nameLabel) > :is(#nameLabel, hbox:has(> #colorLabel)) {
+  justify-self: end !important;
+}
+
+/* Kategorie: Farbzeile als Karte, Häkchen ohne eigene Fläche */
+:root[mc-pref-dialog] #editCategory > #colorSelectRow > checkbox {
+  background: transparent !important;
+  padding: 0 !important;
+  min-height: 0 !important;
+}
+
+/* Häkchen der Schriftrechte: je Zeile 38 px, als dritte Karte */
+:root[mc-pref-dialog] dialog > fieldset:first-of-type ~ fieldset {
+  border: none !important;
+  padding: 0 !important;
+  margin: 0 !important;
+}
+
+:root[mc-pref-dialog] dialog > fieldset:first-of-type ~ fieldset > legend {
+  margin: 0 0 6px 8px !important;
+  padding: 0 !important;
+  font-size: calc(12px * var(--mt-font-scale, 1)) !important;
+  font-weight: 600 !important;
+  color: var(--mt-text-secondary) !important;
+}
+
+:root[mc-pref-dialog] dialog > fieldset:first-of-type ~ fieldset > hbox:has(> checkbox:only-child) {
+  min-height: 38px !important;
+  align-items: center !important;
+  padding-inline: 12px !important;
+  background-color: var(--mt-control) !important;
+}
+
+:root[mc-pref-dialog] dialog > fieldset:first-of-type ~ fieldset > hbox:has(> checkbox:only-child) > checkbox {
+  margin: 0 !important;
+  padding: 0 !important;
+  background: transparent !important;
+}
+
+:root[mc-pref-dialog] dialog > fieldset:first-of-type ~ fieldset > hbox:has(> checkbox:only-child):first-of-type {
+  border-radius: var(--mt-radius-card, 12px) var(--mt-radius-card, 12px) 0 0 !important;
+}
+
+:root[mc-pref-dialog] dialog > fieldset:first-of-type ~ fieldset > hbox:has(> checkbox:only-child):last-of-type {
+  border-radius: 0 0 var(--mt-radius-card, 12px) var(--mt-radius-card, 12px) !important;
+}
+
+:root[mc-pref-dialog] dialog > fieldset:first-of-type ~ fieldset > hbox:has(> checkbox:only-child) + hbox:has(> checkbox:only-child) {
+  background-image: linear-gradient(var(--mt-separator), var(--mt-separator)) !important;
+  background-repeat: no-repeat !important;
+  background-position: 38px 0 !important;
+  background-size: calc(100% - 50px) var(--mt-hairline, 1px) !important;
+}
+/* ==== Ende Unterdialoge: Formularfelder ==== */
 
 /* Knöpfe 30 px wie in allen Dialogen; Listenaktionen bleiben graue
    Textknöpfe links, rechts steht ein Hauptknopf: „Close“ bei Passwörtern
@@ -11272,6 +11470,88 @@ dialog.account-hub-dialog .account-hub-protocol-select-card .account-hub-protoco
 
 dialog.account-hub-dialog .account-hub-protocol-select-card.recommended .account-hub-protocol-select-card-content {
   padding-block-start: 28px !important;
+}
+
+/* Fund-Seite (IMAP, POP3, Exchange …) und Exchange-Karten im Konto-Assistenten:
+   wie die Kontoart-Karten graue Karten Radius 12, die gewählte nur mit Ring in
+   der Systemfarbe, kein blauer Titelbalken; Serverangaben rechts als graue Karte
+   ohne Rand. Das label der Exchange-Karte liegt im eigenen Schatten-Baum und
+   geht nur ohne Vorfahren; „gewählt“ kommt als Variable vom Element herein.
+   Versteckte Zeilen (hidden) bleiben versteckt, daher kein display hier. */
+dialog.account-hub-dialog .config-option {
+  border: none !important;
+  border-radius: 12px !important;
+  background: var(--mt-control) !important;
+  box-shadow: none !important;
+  font-size: calc(13px * var(--mt-font-scale, 1)) !important;
+}
+
+dialog.account-hub-dialog .config-option.selected {
+  box-shadow: inset 0 0 0 2px var(--mt-accent) !important;
+}
+
+dialog.account-hub-dialog .config-option :is(.config-title, .config-text) {
+  background: transparent !important;
+  color: var(--mt-text) !important;
+  font-size: calc(13px * var(--mt-font-scale, 1)) !important;
+}
+
+dialog.account-hub-dialog .config-option .config-title {
+  font-weight: 600 !important;
+}
+
+dialog.account-hub-dialog .config-option .config-text {
+  color: var(--mt-text-secondary) !important;
+  font-size: calc(11px * var(--mt-font-scale, 1)) !important;
+}
+
+dialog.account-hub-dialog .config-option input[type="radio"] {
+  border-color: var(--mt-text-secondary) !important;
+}
+
+dialog.account-hub-dialog .config-option input[type="radio"]:checked {
+  border-width: 1px !important;
+  border-color: var(--mt-accent) !important;
+}
+
+dialog.account-hub-dialog .config-option input[type="radio"]::before {
+  box-shadow: inset 1em 1em var(--mt-accent) !important;
+}
+
+dialog.account-hub-dialog .config-option .badge {
+  background: var(--mt-control-hover) !important;
+  color: var(--mt-text-secondary) !important;
+  box-shadow: none !important;
+  font-size: calc(10px * var(--mt-font-scale, 1)) !important;
+}
+
+dialog.account-hub-dialog .form-selection {
+  border: none !important;
+  border-radius: 12px !important;
+  background: var(--mt-control) !important;
+  box-shadow: none !important;
+}
+
+dialog.account-hub-dialog account-hub-radio-card-large[aria-checked="true"] {
+  --mc-card-ring: var(--mt-accent);
+}
+
+dialog.account-hub-dialog account-hub-radio-card-large > [slot="title"] {
+  color: var(--mt-text) !important;
+  font-size: calc(13px * var(--mt-font-scale, 1)) !important;
+  font-weight: 600 !important;
+}
+
+dialog.account-hub-dialog account-hub-radio-card-large > [slot="description"] {
+  color: var(--mt-text-secondary) !important;
+  font-size: calc(11px * var(--mt-font-scale, 1)) !important;
+}
+
+label:has(> .title-line > slot[name="tag"]) {
+  border: none !important;
+  border-radius: 12px !important;
+  background: var(--mt-control) !important;
+  box-shadow: inset 0 0 0 2px var(--mc-card-ring, transparent) !important;
 }
 
 dialog.account-hub-dialog fieldset {
@@ -13657,7 +13937,7 @@ body:has(> #accountTreeBox.mc-side-hidden) {
   /* --mc-tp-room statt --mc-tp-w: ändert sich nur am Anfang/Ende der
      Ein-/Ausblend-Animation – sonst berechnet Thunderbirds Toolbar mitten in
      der Bewegung ihre Anordnung neu (ein sichtbarer Hänger) */
-  padding-inline-end: max(60px, calc(var(--mc-tp-room, var(--mc-tp-w, 0px)) + 12px - var(--mc-row-tail, 0px))) !important;
+  padding-inline-end: max(var(--mc-tp-btn-room, 60px), calc(var(--mc-tp-room, var(--mc-tp-w, 0px)) + 12px - var(--mc-row-tail, 0px))) !important;
 }
 
 /* Add-on-Hinweis (Puzzle, nach „Add-on aus Datei installieren“): nicht am
@@ -13665,7 +13945,7 @@ body:has(> #accountTreeBox.mc-side-hidden) {
    links neben dem Platz des Today-Knopfs; die Knopfleiste macht ihm Platz
    (GitHub #43) */
 :root:is([mc-tab="mail3PaneTab"], [mc-tab="mailMessageTab"], [mc-tab="tasks"], [mc-tab="addressBookTab"], [mc-tab="preferencesTab"], [mc-tab="chat"], [mc-tab="contentTab"]):not([mc-fifth-current][mc-fifth="addon"]) #unifiedToolbar:has(> #notification-popup-box:not([hidden]) > [showing]) > #unifiedToolbarContent {
-  padding-inline-end: calc(max(60px, calc(var(--mc-tp-room, var(--mc-tp-w, 0px)) + 12px - var(--mc-row-tail, 0px))) + 44px) !important;
+  padding-inline-end: calc(max(var(--mc-tp-btn-room, 60px), calc(var(--mc-tp-room, var(--mc-tp-w, 0px)) + 12px - var(--mc-row-tail, 0px))) + 44px) !important;
 }
 
 :root:is([mc-tab="mail3PaneTab"], [mc-tab="mailMessageTab"], [mc-tab="tasks"], [mc-tab="addressBookTab"], [mc-tab="preferencesTab"], [mc-tab="chat"], [mc-tab="contentTab"]):not([mc-fifth-current][mc-fifth="addon"]) #notification-popup-box {
@@ -13674,7 +13954,7 @@ body:has(> #accountTreeBox.mc-side-hidden) {
   top: 50% !important;
   transform: translateY(-50%) !important;
   /* rechts der Knopfleiste (ihr Innenabstand ohne den Zusatz oben), mit 2 px Luft */
-  inset-inline-end: calc(max(calc(60px + var(--mc-row-tail, 0px)), calc(var(--mc-tp-room, var(--mc-tp-w, 0px)) + 12px)) + 2px) !important;
+  inset-inline-end: calc(max(calc(var(--mc-tp-btn-room, 60px) + var(--mc-row-tail, 0px)), calc(var(--mc-tp-room, var(--mc-tp-w, 0px)) + 12px)) + 2px) !important;
   margin: 0 !important;
   width: 40px !important;
   height: 38px !important;
@@ -13945,6 +14225,20 @@ body:has(> #accountTreeBox.mc-side-hidden) {
 :root:is([mc-tab="mail3PaneTab"], [mc-tab="mailMessageTab"], [mc-tab="tasks"], [mc-tab="addressBookTab"], [mc-tab="preferencesTab"], [mc-tab="chat"], [mc-tab="contentTab"]):not([mc-fifth-current][mc-fifth="addon"]) #unifiedToolbarContainer[data-mc-tp-slide] > #mcTodayToggle {
   inset-inline-end: max(calc(12px + max(var(--mc-caption-w, 0px), var(--mc-row-tail, 0px))),
                         calc(var(--mc-tp-w, 0px) - var(--mc-tp-full, 0px) + max(calc(12px + max(var(--mc-caption-w, 0px), var(--mc-row-tail, 0px))), calc(var(--mc-tp-full, 0px) - 50px)))) !important;
+}
+
+/* Today-Pane-Knopf abgeschaltet (Häkchen „Show Today Pane button“ im Fenster
+   „Customize Toolbar“, GitHub #92): fehlt in allen Bereichen, bei offener und
+   geschlossener Today-Pane. Er bleibt im Dokument, das Tastenkürzel klickt
+   ihn weiter. Bei geschlossener Pane rückt das letzte Element an seinen
+   Platz (12 px zum Rand bzw. zu den Fensterknöpfen); bei offener bewegt sich
+   nichts. Doppelte Kennung: schlägt die Regeln oben samt Gleiten */
+:root[mc-no-today-btn] {
+  --mc-tp-btn-room: 12px;
+}
+
+:root[mc-no-today-btn] #unifiedToolbarContainer > #mcTodayToggle#mcTodayToggle {
+  display: none !important;
 }
 
 #mcTodayNew:hover {
@@ -17210,6 +17504,10 @@ tooltip#itemTooltip > .mc-title-tip {
   border-radius: 6px;
   outline: none;
 }
+.mc-rules-list:focus-visible {
+  outline: 2px solid AccentColor;
+  outline-offset: -2px;
+}
 .mc-rule {
   display: flex;
   align-items: center;
@@ -17250,7 +17548,28 @@ tooltip#itemTooltip > .mc-title-tip {
 }
 .mc-rules-buttons {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
+}
+#mcRuleLog {
+  margin-inline-start: auto;
+}
+.mc-rules-say {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+/* Reihenfolge per Ziehen: Einfügemarke wie beim Umsortieren der Konten */
+.mc-rule {
+  user-select: none;
+}
+.mc-rule[mc-drop="before"] {
+  box-shadow: inset 0 2px 0 AccentColor;
+}
+.mc-rule[mc-drop="after"] {
+  box-shadow: inset 0 -2px 0 AccentColor;
 }
 
 /* Kalender-Suche wie Apple Kalender: Treffer im rechten Bereich neben der

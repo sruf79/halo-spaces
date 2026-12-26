@@ -219,6 +219,14 @@ section {
   transform: translateX(16px);
 }
 
+/* gesperrte Einstellung (Richtlinie, options.js setzt disabled): ausgegraut wie in macOS, hell und dunkel */
+.switch:disabled,
+select:disabled,
+input:disabled,
+textarea:disabled {
+  opacity: 0.5;
+}
+
 .switch:focus-visible,
 select:focus-visible,
 input:focus-visible,
@@ -389,7 +397,8 @@ h2 .disclosure[aria-expanded="true"]::after {
 }
 
 .suggest button:hover,
-.suggest button:focus-visible {
+.suggest button:focus-visible,
+.suggest button[aria-selected="true"] {
   background: var(--accent);
   color: AccentColorText;
   outline: none;

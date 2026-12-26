@@ -56,3 +56,32 @@ test("Emoji: eigene Stichwörter nehmen auch ein einfarbiges Symbol an (GitHub #
   assert.equal(isTextSymbol("🦷"), false);
   assert.equal(isTextSymbol("Dr"), false);
 });
+
+test("Emoji: die Beispielwörter der Einstellung wirken in jeder Sprache, dazu gängige Wörter in FR/ES/IT", () => {
+  for (const [loc, geb, sport, zahn] of [["de-DE", "Geburtstag", "Training", "Zahnarzt"], ["fr-FR", "Anniversaire", "Sport", "Dentiste"], ["es-ES", "Cumpleaños", "Entrenamiento", "Dentista"], ["it-IT", "Compleanno", "Allenamento", "Dentista"]]) {
+    const { emojiFor, tr } = lade({ locale: loc });
+    const beispiel = tr("🎂 birthday, 🏋️ training, 🦷 dentist …");
+    for (const [wort, emoji] of [[geb, "🎂"], [sport, "🏋️"], [zahn, "🦷"]]) {
+      assert.equal(emojiFor(wort), emoji, `${loc}: ${wort}`);
+      assert.ok(beispiel.toLocaleLowerCase().includes(wort.toLocaleLowerCase()), `${loc}: ${wort} steht im Hinweis`);
+    }
+  }
+  const { emojiFor } = lade();
+  for (const [titel, emoji] of [
+    ["Médecin", "🩺"], ["Vacances d’été", "🏖️"], ["Déjeuner avec Marie", "🍽️"], ["Vol retour", "✈️"], ["Mariage de Paul", "💍"], ["Noël", "🎄"], ["Réunion d’équipe", "👥"],
+    ["Médico", "🩺"], ["Vacaciones", "🏖️"], ["Cena con Ana", "🍽️"], ["Vuelo a Madrid", "✈️"], ["Boda de Luis", "💍"], ["Reunión de equipo", "👥"],
+    ["Visita medica", "🩺"], ["Vacanze", "🏖️"], ["Pranzo", "🍽️"], ["Volo per Roma", "✈️"], ["Matrimonio di Anna", "💍"], ["Natale", "🎄"], ["Riunione di team", "👥"],
+  ]) {
+    assert.equal(emojiFor(titel), emoji, titel);
+  }
+});
+
+test("Emoji: deutsche und englische Ergebnisse bleiben, englische Wörter ohne Regel bleiben leer", () => {
+  const { emojiFor } = lade();
+  for (const [titel, emoji] of [["Geburtstagsfeier", "🎂"], ["Birthday", "🎂"], ["Dentist", "🦷"], ["Urlaub", "🏖️"], ["Flug nach Rom", "✈️"], ["Hochzeit", "💍"], ["Christmas", "🎄"], ["Lunch", "🍽️"], ["Train", "🚆"], ["Doctor", "🩺"]]) {
+    assert.equal(emojiFor(titel), emoji, titel);
+  }
+  for (const titel of ["Reunion", "Manicure", "Noel", "Veterinarian", "Tapas", "Jogging", "Cinema", "Opera", "Tribunal", "Cafe", "Diner", "Football"]) {
+    assert.equal(emojiFor(titel), "", titel);
+  }
+});

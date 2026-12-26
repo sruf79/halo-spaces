@@ -47,6 +47,25 @@ function nextMailRow(rows, cur, isMail) {
   return -1;
 }
 
+// Gmail-Ordner direkt unter dem Konto oder unter „[Gmail]“, die die Ordnerliste wie Apple Mail ausblendet: Gmails eigenes
+// „Markiert“ (liegt immer unter „[Gmail]“; ein gleichnamiges eigenes Label direkt unter dem Konto bleibt sichtbar) und
+// die Notizen-Ablage „Notes“/„Notizen“, aber nur, solange sie leer ist und keine Unterordner hat – ein eigenes Label
+// dieses Namens mit Mails oder Unterlabels bleibt sichtbar (tests/logik/ordnerliste.test.mjs)
+function gmailFolderHidden({ name, inGmailBox, messages, hasSubFolders }) {
+  if (inGmailBox && /^(Markiert|Mit Stern|Starred)$/i.test(name)) {
+    return true;
+  }
+  return /^(Notes|Notizen)$/i.test(name) && !hasSubFolders && !(messages > 0);
+}
+
+// setzt das Merkmal „ausgeblendet“ einer Gmail-Zeile in beide Richtungen (sonst bliebe ein einmal ausgeblendeter Ordner
+// bis zum Neustart weg, auch wenn später Mails oder Unterordner dazukommen); liefert, ob die Zeile ausgeblendet ist
+function gmailRowHide(li, params, setAttr) {
+  const hidden = gmailFolderHidden(params);
+  setAttr(li, "data-mc-hide", hidden);
+  return hidden;
+}
+
 class EnhancerMailliste {
   // Leertaste in der Mailliste wie Apple Mail (spaceAction, nextMailRow): ausgeblendete Leseansicht einblenden, je
   // Druck genau eine sichtbare Höhe blättern, am Ende die nächste Mail der Liste. In der Einfangphase vor Thunderbirds
@@ -181,8 +200,10 @@ class EnhancerMailliste {
     conv.menuCard = null;
     conv.menuOpen = false;
     function menuCard() {
-      return conv.menuOpen && conv.menuCard?.isConnected && !conv.menuCard.closest(".mc-stack") ? conv.menuCard : null;
+      return conv.cardsSelectable !== false && conv.menuOpen && conv.menuCard?.isConnected && !conv.menuCard.closest(".mc-stack") ? conv.menuCard : null;
     }
+    // Stern-Knopf der Symbolleiste folgt der Wahl einer Karte (sonst zeigte er bis zur nächsten Änderung die Listen-Mail)
+    conv.onRefresh = () => self.updateStarButton(win.browsingContext?.topChromeWindow);
     const TAG_KEYS = Array.from({ length: 9 }, (_, n) => `cmd_tag${n + 1}`);
     const CARD_DO = new Set(["cmd_deleteMessage", "cmd_shiftDeleteMessage", "cmd_archive", "cmd_moveMessage", "cmd_copyMessage",
       "cmd_moveToFolderAgain", "cmd_markAsRead", "cmd_markAsUnread", "cmd_toggleRead", "cmd_markAsFlagged",
@@ -200,12 +221,15 @@ class EnhancerMailliste {
         return null;
       }
       const box = conv.box;
-      if (!box?.isConnected) {
+      // Rechtsklick-Menü galt einer Karte, die bei offenem Menü verschwunden ist: kein Befehl tut etwas
+      // (auch wenn die ganze Konversation weg ist), sonst träfe er die Auswahl der Liste
+      const menuGone = !!(conv.menuOpen && conv.menuCard && !conv.menuCard.isConnected);
+      if (!box?.isConnected && !menuGone) {
         return null;
       }
-      const selectedCard = box.querySelector(".mc-conv-card.mc-selected"), onCard = menuCard();
+      const selectedCard = box?.isConnected ? box.querySelector(".mc-conv-card.mc-selected") : null, onCard = menuCard();
       // (häufigster Fall ohne Rahmen: die Auswahl der Liste gar nicht erst abfragen)
-      if (!selectedCard && !onCard && !conv.gesperrt) {
+      if (!selectedCard && !onCard && !conv.gesperrt && !menuGone) {
         return null;
       }
       let listHdrs = [];
@@ -213,15 +237,16 @@ class EnhancerMailliste {
         listHdrs = ownHdrs();
       } catch {} // gewollt: ohne Ansicht keine gewählten Mails
       const t = cardCommandTarget({
-        stack: box.classList.contains("mc-stack"),
+        stack: !!box?.classList.contains("mc-stack"),
         menuOpen: conv.menuOpen,
         menuCard: onCard,
+        menuGone,
         overridden: !!win.mailContextMenu?.selectionIsOverridden,
         selectedCard,
         gesperrt: !!conv.gesperrt,
         listHdrs,
       });
-      return t == "gesperrt" && !CARD_GONE.has(command) ? null : t;
+      return t == "gesperrt" && !CARD_GONE.has(command) && !menuGone ? null : t;
     };
     const lastTarget = () => {
       try {
@@ -368,7 +393,14 @@ class EnhancerMailliste {
             // sonst setzte der Lesezeitgeber der Karte die Mail gleich wieder auf gelesen
             win.commandController?._clearReadTimer?.();
             cardWindow(t)?.commandController?._clearReadTimer?.();
-            f.markMessagesRead([hdr], command == "cmd_toggleRead" ? !hdr.isRead : command == "cmd_markAsRead");
+            {
+              const read = command == "cmd_toggleRead" ? !hdr.isRead : command == "cmd_markAsRead";
+              // von Hand auf ungelesen: das Blättern liest die Karte danach nie wieder (unterhaltung.js, markSeen)
+              if (!read) {
+                t.__mcSeen = true;
+              }
+              f.markMessagesRead([hdr], read);
+            }
             break;
           case "cmd_markAsFlagged":
             f.markMessagesFlagged([hdr], !hdr.isFlagged);
@@ -498,8 +530,9 @@ class EnhancerMailliste {
         }
         TagMenus.placeIcons(popup);
       };
+      // (das Menü der Menüleiste hört jede Mailansicht im Hauptfenster: nur die des vorderen Tabs richtet es)
       const onTagMenu = e => {
-        if (e.target.querySelector?.(":scope > menuitem.mc-tag-item")) {
+        if (frontMailView(win) && e.target.querySelector?.(":scope > menuitem.mc-tag-item")) {
           syncTags(e.target);
         }
       };
@@ -583,13 +616,29 @@ class EnhancerMailliste {
         delete ctxPopup.__mcCardHdr;
       });
     }
+    // Ergebnis: steht die Umleitung an diesem Verteiler? (ohne sie keine Kartenwahl). Kennzeichen je Aufruf von
+    // hookCardCommands: ein fremdes (stehen geblieben nach fehlgeschlagenem Abschalten vor einem Update) gehört
+    // zu toten Karten und gilt nicht als Umleitung
+    const mark = {};
     const hookController = (cc, answerCard, restore = true) => {
-      if (!cc || cc.__mcConv) {
-        return;
+      if (!commandRedirectReady(cc)) {
+        return false;
+      }
+      if (cc.__mcConv === mark) {
+        return true;
+      }
+      if (cc.__mcConv) {
+        log("conversation: foreign command redirect, cards not selectable");
+        return false;
       }
       const isOn = cc.isCommandEnabled, doIt = cc.doCommand;
-      cc.__mcConv = true;
+      // läuft gerade ein Befehl einer Zeile der Liste (Thunderbird fragt dabei selbst isCommandEnabled)
+      let listRow = false;
+      cc.__mcConv = mark;
       cc.isCommandEnabled = function (command, ...rest) {
+        if (listRow) {
+          return isOn.call(this, command, ...rest);
+        }
         const t = cardTarget(command);
         if (t) {
           return cardEnabled(command, t);
@@ -599,9 +648,17 @@ class EnhancerMailliste {
         return card ? !(ANSWER_CMDS.has(command) && isDraft(card.__mcHdr)) : isOn.call(this, command, ...rest);
       };
       cc.doCommand = function (command, ...rest) {
-        // Doppelklick und Eingabetaste in der Liste öffnen die Zeile, nicht die Karte
-        const fromList = command == "cmd_openMessage" && rest[0]?.target?.closest?.("#threadTree");
-        const t = !fromList && cardTarget(command);
+        // Doppelklick und Eingabetaste in der Liste öffnen bzw. bearbeiten die Zeile (auch einen Entwurf), nie
+        // die umrandete Karte: sonst würde ein anderer Entwurf bearbeitet und gesendet
+        if (listRowCommand(command, rest[0]?.target)) {
+          listRow = true;
+          try {
+            return doIt.call(this, command, ...rest);
+          } finally {
+            listRow = false;
+          }
+        }
+        const t = cardTarget(command);
         if (t) {
           return cardRun(command, t, rest);
         }
@@ -615,6 +672,7 @@ class EnhancerMailliste {
           delete cc.__mcConv;
         });
       }
+      return true;
     };
     return { menuCard, hookController };
   }
@@ -667,7 +725,13 @@ class EnhancerMailliste {
       listHdrs: () => [...(win.gDBView?.getSelectedMsgHdrs() || [])],
     });
     menuCard = cards.menuCard;
-    cards.hookController(cc, command => command == "cmd_replylist" ? listTarget() : target());
+    // ohne Umleitung keine Kartenwahl (Rahmen, Kontextmenü-Ziel): sonst träfe ein Befehl still die
+    // Auswahl der Liste statt der umrandeten Karte. Maßgeblich ist der Verteiler der Mailansicht (Tasten,
+    // Symbol- und Menüleiste), nicht die der Karten bzw. der Ansicht darunter
+    conv.cardsSelectable = cards.hookController(cc, command => command == "cmd_replylist" ? listTarget() : target());
+    if (!conv.cardsSelectable) {
+      log("conversation: no command redirect, cards not selectable");
+    }
     // Liegt der Fokus in einer Mailansicht (Thunderbirds Ansicht unter den Karten
     // oder eine Karte, nach Klick hinein), nimmt die Toolbar deren eigene
     // Befehle: sie antworteten auf die in der Liste gewählte Mail. Auch dort
@@ -804,7 +868,21 @@ class EnhancerMailliste {
       }
       return result;
     };
+    // Klick auf eine Mail der Liste ist wieder eine Wahl (Vorgabe designer 23.12.2026), auch auf die schon gewählte
+    // Zeile: Thunderbird zeigt sie dann nicht neu an (kein displayMessage), darum die Sperre nach dem Löschen der
+    // umrandeten Karte hier lösen; danach wirken die Befehle wieder auf die Auswahl der Liste
+    const tree = win.threadTree;
+    const unlock = e => {
+      // (nur Mailzeilen wie Thunderbird selbst, nicht der Spaltenkopf der Tabellenansicht)
+      if (conv.gesperrt && e.button == 0 && e.target?.closest?.('tr[is^="thread-"]')) {
+        conv.gesperrt = false;
+        conv.refreshToolbar();
+        win.top?.goUpdateCommand?.("cmd_delete");
+      }
+    };
+    tree?.addEventListener("click", unlock);
     this.addWinRestorer(win, () => {
+      tree?.removeEventListener("click", unlock);
       unhookArrivals();
       conv.hide();
       delete pane.displayMessage;
@@ -839,8 +917,8 @@ class EnhancerMailliste {
           }
         }, 0);
       },
-      // Mail aus dem Postausgang gesendet (Thunderbird löscht sie dort erst
-      // nach der Kopie in Gesendet): Karte der Postausgangs-Kopie ersetzen
+      // Mail aus dem Postausgang gesendet (Thunderbird löscht sie dort vor der
+      // Kopie in Gesendet): nur merken, Abgleich bei onStopSending (syncSent)
       msgsDeleted: hdrs => {
         gone([...hdrs]);
         try {
@@ -865,11 +943,41 @@ class EnhancerMailliste {
       },
     };
     MailServices.mfn.addListener(listener, MailServices.mfn.msgAdded | MailServices.mfn.msgsDeleted | MailServices.mfn.msgsMoveCopyCompleted);
+    // Senden samt Kopie beendet: jetzt Gesendet abgleichen
+    let sendLater = null;
+    const stopListener = {
+      QueryInterface: ChromeUtils.generateQI(["nsIMsgSendLaterListener"]),
+      onStartSending() {},
+      onMessageStartSending() {},
+      onMessageSendProgress() {},
+      onMessageSendError() {},
+      onStopSending: () => {
+        win.setTimeout(() => {
+          try {
+            conv.syncSent();
+          } catch (e) {
+            log("conversation sent sync error", e);
+          }
+        }, 0);
+      },
+    };
+    try {
+      sendLater = Cc["@mozilla.org/messengercompose/sendlater;1"].getService(Ci.nsIMsgSendLater);
+      sendLater.addListener(stopListener);
+    } catch (e) {
+      sendLater = null;
+      log("conversation send later error", e);
+    }
     let on = true;
     const off = () => {
       if (on) {
         on = false;
         MailServices.mfn.removeListener(listener);
+        try {
+          sendLater?.removeListener(stopListener);
+        } catch (e) {
+          log("conversation send later remove error", e);
+        }
       }
     };
     win.addEventListener("unload", off, { once: true });
@@ -923,10 +1031,15 @@ class EnhancerMailliste {
       const selected = conv.box?.isConnected ? conv.box.querySelector(".mc-conv-card.mc-selected") : null;
       return command != "cmd_replylist" && (cards.menuCard() || (isDraft(selected?.__mcHdr) ? selected : null));
     };
-    cards.hookController(mwin.commandController, answerCard);
+    // (wie in der Leseansicht: ohne Umleitung keine Kartenwahl, die Knöpfe oben wirken dann auf die geöffnete Mail)
+    conv.cardsSelectable = cards.hookController(mwin.commandController, answerCard);
+    if (!conv.cardsSelectable) {
+      log("conversation window: no command redirect, cards not selectable");
+    }
     conv.onCardWindow = cw => cards.hookController(cw.commandController, answerCard, false);
-    const orig = mwin.displayMessage;
-    const wrapped = function (uri, ...rest) {
+    // über wrapFn: das Abschalten ohne Neustart bringt Thunderbirds displayMessage in jeder Reihenfolge zurück, auch
+    // unter oder über der Hülle der Einladungsleiste (hookImipReset); eine fremde Hülle obenauf bleibt
+    const { outer: wrapped, restore } = wrapFn(mwin, "displayMessage", orig => function (uri, ...rest) {
       // Klick auf eine Karte: die Mailansicht darunter folgt, die Karten bleiben
       if (conv.syncing) {
         return orig.call(this, uri, ...rest);
@@ -940,14 +1053,9 @@ class EnhancerMailliste {
         conv.show(conv.hdrFromURI(uri));
       }
       return result;
-    };
-    wrapped.__mcConv = true;
-    mwin.displayMessage = wrapped;
-    this.addWinRestorer(top, () => {
-      if (mwin.displayMessage === wrapped) {
-        mwin.displayMessage = orig;
-      }
     });
+    wrapped.__mcConv = true;
+    this.addWinRestorer(top, restore);
     // Mail schon angezeigt (Fenster war schneller): gleich nachholen
     if (mwin.gMessage) {
       conv.show(mwin.gMessage);
@@ -2106,6 +2214,7 @@ class EnhancerMailliste {
 
     this.trackToolbarOffset(win);
     this.hookToolbarReset(win.browsingContext?.topChromeWindow);
+    this.hookTodayBtnCheck(win.browsingContext?.topChromeWindow);
     this.decorateFolders(win);
     this.hookFolderEvents(win);
 
@@ -2513,11 +2622,13 @@ class EnhancerMailliste {
         const gmail = /^imap:\/\/[^/]*@?imap\.(gmail|googlemail)\.com\//i.test(li.uri || "");
         const directChild = folder?.parent && (folder.parent.isServer || /^\[(Gmail|Google Mail)\]$/.test(folder.parent.name));
         if (gmail && directChild && !roleOf(folder)) {
-          // Gmails eigener Ordner „Markiert“ liegt immer unter „[Gmail]“; ein
-          // gleichnamiges eigenes Label direkt unter dem Konto bleibt sichtbar
+          // („Notes“ nur leer und ohne Unterordner, gmailFolderHidden)
           const inGmailBox = /^\[(Gmail|Google Mail)\]$/.test(folder.parent.name || "");
-          if ((inGmailBox && /^(Markiert|Mit Stern|Starred)$/i.test(folder.name)) || /^(Notes|Notizen)$/i.test(folder.name)) {
-            setAttr(li, "data-mc-hide", true);
+          let messages = 0;
+          try {
+            messages = folder.getTotalMessages(false);
+          } catch {} // gewollt: ohne Zählung gilt der Ordner als leer
+          if (gmailRowHide(li, { name: folder.name, inGmailBox, messages, hasSubFolders: !!folder.hasSubFolders }, setAttr)) {
             continue;
           }
           if (/^(Wichtig|Important)$/i.test(folder.name)) {

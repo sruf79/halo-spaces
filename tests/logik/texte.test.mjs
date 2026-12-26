@@ -37,3 +37,33 @@ test("Texte: tr() übersetzt und setzt Platzhalter ein, unbekannte Texte bleiben
   const en = lade({ locale: "en-US" });
   assert.equal(en.tr("New List"), "New List");
 });
+
+test("Texte: „None|priority“, „None|lines“ und „New List|tasks“ haben das richtige Geschlecht, Englisch ohne Zusatz", () => {
+  for (const [loc, keine, liste] of [["es-ES", "Ninguna", "Nueva lista"], ["it-IT", "Nessuna", "Nuovo elenco"], ["fr-FR", "Aucune", "Nouvelle liste"], ["de-DE", "Keine", "Neue Liste"]]) {
+    const x = lade({ locale: loc });
+    assert.equal(x.tr("None|priority"), keine);
+    assert.equal(x.tr("None|lines"), keine);
+    assert.equal(x.tr("New List|tasks"), liste);
+  }
+  const en = lade({ locale: "en-US" });
+  assert.equal(en.tr("None|priority"), "None");
+  assert.equal(en.tr("New List|tasks"), "New List");
+  assert.equal(lade({ locale: "it-IT" }).tr("None"), "Nessuno");
+});
+
+test("Texte: „Version {v}“ und der iCloud-Listenhinweis sind in allen vier Sprachen übersetzt, calendarNote ohne Sprachweiche", () => {
+  const liste = { name: "Einkauf ⚠️", uri: { host: "p01-caldav.icloud.com" } };
+  for (const [loc, version, teil] of [["de-DE", "Version 3.1", "Erinnerungen-App"], ["fr-FR", "Version 3.1", "app Rappels"], ["es-ES", "Versión 3.1", "app Recordatorios"], ["it-IT", "Versione 3.1", "app Promemoria"], ["en-US", "Version 3.1", "Reminders app"]]) {
+    const x = lade({ locale: loc });
+    assert.equal(x.tr("Version {v}", { v: "3.1" }), version);
+    assert.ok(x.calendarNote(liste).includes(teil), `${loc}: iCloud-Hinweis`);
+  }
+  const x = lade({ locale: "fr-FR" });
+  assert.equal(x.calendarNote({ name: "Einkauf", uri: { host: "p01-caldav.icloud.com" } }), null);
+});
+
+test("Texte: „New List…“ im Menü Ablage heißt auf Italienisch „Nuovo elenco…“ wie in den Aufgaben, Englisch bleibt", () => {
+  assert.equal(lade({ locale: "it-IT" }).tr("New List…"), "Nuovo elenco…");
+  assert.equal(lade({ locale: "fr-FR" }).tr("New List…"), "Nouvelle liste…");
+  assert.equal(lade({ locale: "en-US" }).tr("New List…"), "New List…");
+});

@@ -32,6 +32,12 @@ test("Kontaktauswahl: dieselbe Adresse aus zwei Adressbüchern nur einmal, der E
   assert.deepEqual(j(g.flatMap(x => x.items.map(i => i.name))), ["Vera Vogel", "Volker", "Volkmar"]);
 });
 
+test("Kontaktauswahl: zwei Kontakte mit verschiedenen Namen und derselben Adresse stehen beide in der Liste, ein namenloser Doppel fällt weg", () => {
+  const { contactPickerGroups } = lade();
+  const g = contactPickerGroups([e("Anna Alt", "team@x.invalid"), e("Berta Neu", "TEAM@x.invalid"), e("team@x.invalid", "team@x.invalid")]);
+  assert.deepEqual(j(g.flatMap(x => x.items.map(i => i.name))), ["Anna Alt", "Berta Neu"]);
+});
+
 test("Kontaktauswahl: Karte ohne Anzeigenamen nimmt Vor- und Nachname, sonst die Adresse; ohne Adresse bleibt sie leer", () => {
   const { contactPickerEntry } = lade();
   assert.equal(JSON.stringify(contactPickerEntry({ displayName: "", firstName: "Ida", lastName: "Iller", primaryEmail: "ida@x.invalid", emailAddresses: ["ida@x.invalid"] })),

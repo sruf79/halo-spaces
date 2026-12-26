@@ -232,7 +232,7 @@ const SendLater = {
       it.addEventListener("command", fn);
       return it;
     };
-    const fmt = new Intl.DateTimeFormat(regionLocale(), { hour: "2-digit", minute: "2-digit" });
+    const fmt = { format: d => systemTime(d) };
     popup.addEventListener("popupshowing", event => {
       if (event.target != popup) {
         return;
@@ -836,7 +836,8 @@ const Remind = {
     const inner = doc.createXULElement("menupopup");
     menu.append(inner);
     mark.after(menu);
-    const fmt = new Intl.DateTimeFormat(regionLocale(), { weekday: "short", hour: "2-digit", minute: "2-digit" });
+    const wd = new Intl.DateTimeFormat(regionLocale(), { weekday: "short" });
+    const fmt = { format: d => `${wd.format(d)}, ${systemTime(d)}` };
     inner.addEventListener("popupshowing", event => {
       if (event.target != inner) {
         return;
@@ -1072,6 +1073,23 @@ const FollowUp = {
       this.listener = null;
     }
   },
+  // Nachfrage auf die eigene gesendete Mail: Absender ist die Identität, mit
+  // der sie ging, nicht das Standardkonto. Zuerst die Identität mit genau der
+  // Absender-Adresse der Mail unter allen Konten (Alias eines Kontos; Gesendet
+  // in Lokalen Ordnern oder im Ordner eines anderen Kontos), sonst wie
+  // Thunderbirds „Allen antworten“
+  reply(hdr, msgWindow) {
+    const uri = hdr.folder.getUriForMsg(hdr);
+    let identity = null;
+    try {
+      const { MailUtils } = ChromeUtils.importESModule("resource:///modules/MailUtils.sys.mjs");
+      const [eigene, treffer] = MailUtils.getBestIdentity(MailServices.accounts.allIdentities, hdr.mime2DecodedAuthor || hdr.author);
+      [identity] = treffer && eigene ? [eigene] : MailUtils.getIdentityForHeader(hdr, Ci.nsIMsgCompType.ReplyAll);
+    } catch (e) {
+      log("follow up identity", e);
+    }
+    MailServices.compose.OpenComposeWindow(null, hdr, uri, Ci.nsIMsgCompType.ReplyAll, Ci.nsIMsgCompFormat.Default, identity || null, null, msgWindow);
+  },
   // Hinweis über der Mailliste, nur im Posteingang bzw. allen Posteingängen
   render(a3) {
     const doc = a3?.document;
@@ -1098,6 +1116,7 @@ const FollowUp = {
     if (!bar) {
       bar = doc.createElementNS(X, "div");
       bar.id = "mcFollowUp";
+      bar.setAttribute("role", "status");
       const text = doc.createElementNS(X, "span");
       text.className = "mc-fu-text";
       const go = doc.createElementNS(X, "button");
@@ -1125,8 +1144,7 @@ const FollowUp = {
         return;
       }
       try {
-        const uri = hdr.folder.getUriForMsg(hdr);
-        MailServices.compose.OpenComposeWindow(null, hdr, uri, Ci.nsIMsgCompType.ReplyAll, Ci.nsIMsgCompFormat.Default, null, null, a3.msgWindow);
+        this.reply(hdr, a3.msgWindow);
       } catch (e) {
         log("follow up error", e);
         this.invalidate();
@@ -1301,6 +1319,7 @@ function decorateCode(target) {
     const X = "http://www.w3.org/1999/xhtml";
     const banner = doc.createElementNS(X, "div");
     banner.id = "mcCodeBanner";
+    banner.setAttribute("role", "status");
     banner.dataset.mcFor = hdr.messageId;
     const text = doc.createElementNS(X, "span");
     text.className = "mc-lb-text";

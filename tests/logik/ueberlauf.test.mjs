@@ -73,3 +73,88 @@ test("Überlauf: Knopfzeile im Fenster einer Mail – Add-ons zuerst, dann recht
     [["addon-b"], ["addon-a"], ["hdrTrashButton"], ["hdrSmartReplyButton"]]);
   assert.deepEqual(j(headerPills([])), []);
 });
+
+// Today-Knopf und Suchfeld: Breite der Fensterknöpfe nur melden, wenn sie am Ende der Zeile stehen (GitHub #92)
+function kaptionDoc({ links, breite = 75, rtl = false, ohneKnoepfe = false }) {
+  const W = 1200;
+  const rect = (left, width) => ({ left, right: left + width, width, top: 0, bottom: 40, y: 0, height: 40 });
+  const zeile = rect(0, W);
+  const box = ohneKnoepfe ? rect(0, 0) : links ? rect(0, breite) : rect(W - breite, breite);
+  // bei Schreibrichtung rechts nach links liegt die Geometrie gespiegelt
+  const spiegel = r => (rtl ? rect(W - r.right, r.width) : r);
+  const doc = {
+    __mcRtl: rtl,
+    documentElement: { clientWidth: W },
+  };
+  const el = r => ({ ownerDocument: doc, getBoundingClientRect: () => spiegel(r) });
+  doc.getElementById = () => el(zeile);
+  doc.querySelector = () => el(box);
+  return doc;
+}
+
+test("Fensterknöpfe: Breite nur, wenn sie am Ende der Zeile stehen (GitHub #92)", () => {
+  const unter = (os, opt) => lade({ os }).captionWidth(kaptionDoc(opt));
+  assert.equal(unter("Darwin", { links: false }), 0);
+  assert.equal(unter("Linux", { links: false }), 75);
+  assert.equal(unter("Linux", { links: true }), 0);
+  assert.equal(unter("Linux", { links: true, rtl: true }), 0);
+  assert.equal(unter("Linux", { links: false, rtl: true }), 75);
+  assert.equal(unter("Linux", { ohneKnoepfe: true }), 0);
+});
+
+test("Fensterknöpfe links: Breite B nur, wenn sie am Anfang der Zeile stehen (GitHub #92)", () => {
+  const unter = (os, opt) => lade({ os }).captionLead(kaptionDoc(opt));
+  assert.equal(unter("Darwin", { links: true }), 0);
+  assert.equal(unter("Linux", { links: true }), 75);
+  assert.equal(unter("Linux", { links: true, breite: 130 }), 130);
+  assert.equal(unter("Linux", { links: true, rtl: true }), 75);
+  assert.equal(unter("Linux", { links: false }), 0);
+  assert.equal(unter("Linux", { links: false, rtl: true }), 0);
+  assert.equal(unter("Linux", { ohneKnoepfe: true }), 0);
+});
+
+test("Fensterknöpfe links: Platz für ≡, Seitenleisten-Knopf und Toolbar (GitHub #92)", () => {
+  const { topLeftReserve } = lade({ os: "Linux" });
+  // Knöpfe rechts oder Mac: die festen Werte aus userChrome.css
+  assert.deepEqual({ ...topLeftReserve(0) }, { reserveWith: 12, reserveWithout: 84, flowWith: 0, flowWithout: 84 });
+  // B = 75: ≡ bei 96 px, Seitenleisten-Knopf ausgeblendet bei 148 px (mit Bereiche-Leiste 148 − 88)
+  assert.deepEqual({ ...topLeftReserve(75) }, { reserveWith: 60, reserveWithout: 148, flowWith: 0, flowWithout: 148 });
+  // B = 130: ≡ bei 138 px, Seitenleisten-Knopf bei 190 px
+  assert.deepEqual({ ...topLeftReserve(130) }, { reserveWith: 102, reserveWithout: 190, flowWith: 0, flowWithout: 190 });
+});
+
+// Toolbar-Zeile ohne Knöpfe: nur Ränder und Platz rechts; aus = Merkmal mc-no-today-btn am Wurzelelement
+function leereZeile(aus) {
+  const content = { children: [] };
+  const win = { getComputedStyle: () => ({ paddingInlineEnd: "0px" }) };
+  return {
+    defaultView: win,
+    documentElement: { hasAttribute: n => aus && n == "mc-no-today-btn" },
+    getElementById: id => (id == "unifiedToolbarContent" ? content : null),
+  };
+}
+
+test("Today-Pane-Knopf abgeschaltet: rechts nur 12 px statt 60 px Platz, auch im Bedarf der Toolbar (GitHub #92)", () => {
+  const { todayBtnRoom, toolbarNeed } = lade({ os: "Darwin" });
+  assert.equal(todayBtnRoom(leereZeile(false)), 60);
+  assert.equal(todayBtnRoom(leereZeile(true)), 12);
+  // 10 + Platz rechts + 12 (Mac ohne Fensterknöpfe)
+  assert.equal(toolbarNeed(leereZeile(false)), 82);
+  assert.equal(toolbarNeed(leereZeile(true)), 34);
+});
+
+test("Customize Toolbar: Häkchen „Show Today Pane button“ macht Save, Restore Default und Hinweis bedienbar wie eine Änderung an Knöpfen (GitHub #92)", () => {
+  const { customizeButtons } = lade();
+  const ruhig = { unsaved: false, isDefault: true, otherUnsaved: false, checked: true, saved: true };
+  // nichts geändert, alles im Standard: wie Thunderbird
+  assert.deepEqual({ ...customizeButtons(ruhig) }, { saveDisabled: true, resetDisabled: true, hintHidden: true });
+  // Häkchen aus (gespeichert an): Save bedienbar, Hinweis sichtbar, Restore Default bedienbar
+  assert.deepEqual({ ...customizeButtons({ ...ruhig, checked: false }) }, { saveDisabled: false, resetDisabled: false, hintHidden: false });
+  // gespeichert aus, unverändert: nichts zu sichern, aber Abweichung vom Standard
+  assert.deepEqual({ ...customizeButtons({ ...ruhig, checked: false, saved: false }) }, { saveDisabled: true, resetDisabled: false, hintHidden: true });
+  // gespeichert aus, wieder an (z. B. Restore Default): zu sichern
+  assert.deepEqual({ ...customizeButtons({ ...ruhig, saved: false }) }, { saveDisabled: false, resetDisabled: true, hintHidden: false });
+  // Thunderbirds eigenes Urteil bleibt: Änderung an Knöpfen, Leiste nicht im Standard, andere Bereiche
+  assert.deepEqual({ ...customizeButtons({ ...ruhig, unsaved: true, isDefault: false, otherUnsaved: true }) },
+    { saveDisabled: false, resetDisabled: false, hintHidden: false });
+});

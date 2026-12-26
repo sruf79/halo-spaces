@@ -272,7 +272,9 @@ const Weather = {
     this.titles.add(title);
     win.addEventListener("unload", () => this.titles.delete(title), { once: true });
     if (!this.observer) {
-      this.observer = { observe: () => this.refresh(true) };
+      // addObserver horcht auf den Präfix: ohne Filter löst auch jedes Schreiben von
+      // weatherState (und weatherPlaceName usw.) einen neuen Abruf samt Ortung aus
+      this.observer = { observe: (subject, topic, pref) => { if (pref == WEATHER_PREF || pref == WEATHER_PLACE_PREF) this.refresh(true); } };
       Services.prefs.addObserver(WEATHER_PREF, this.observer);
       Services.prefs.addObserver(WEATHER_PLACE_PREF, this.observer);
       // Zeitgeber im Erweiterungs-Scope, nicht an einem Fenster: schließt das
@@ -389,7 +391,7 @@ const Weather = {
       let geo = null;
       try {
         geo = Cc["@mozilla.org/geolocation;1"].getService(Ci.nsISupports);
-      } catch {}
+      } catch {} // gewollt: ohne Dienst folgt der Ersatz über das Fenster
       geo = geo?.getCurrentPosition ? geo : win?.navigator?.geolocation;
       if (!geo) {
         resolve({ error: "unavailable" });
@@ -486,10 +488,22 @@ const Weather = {
           return;
         }
       } else {
-        // Standort höchstens alle 3 Stunden neu bestimmen, das Wetter dazu
-        // weiter alle 30 Minuten
-        const fresh = !force && !st.for && st.lat != null && st.locTime && Date.now() - st.locTime < 3 * 3600 * 1000;
+        // Nach einem Ortungsfehler nicht von selbst wiederholen (sonst alle
+        // 30 Minuten eine Anfrage an den Standortdienst); neu geortet wird nur
+        // auf Wunsch (force: Einstellungen, Info-Fenster, Wetter ein)
+        if (!force && !st.for && st.lat == null && (st.status == "denied" || st.status == "unavailable")) {
+          this.show();
+          return;
+        }
+        // Standort nur auf ausdrücklichen Wunsch neu bestimmen (gespeicherte
+        // Koordinaten gelten ohne Zeitgrenze), das Wetter dazu alle 30 Minuten
+        const fresh = !force && !st.for && st.lat != null && st.locTime;
         where = fresh ? { lat: st.lat, lon: st.lon, locTime: st.locTime } : await this.locate(win);
+        // Ortung gescheitert, aber ein Standort gespeichert: mit ihm weiter
+        // abrufen (keine zusätzliche Ortung von selbst)
+        if (where.error && !st.for && st.lat != null) {
+          where = { lat: st.lat, lon: st.lon, locTime: st.locTime };
+        }
         where.locTime ||= Date.now();
         if (where.error) {
           if (latest()) this.save({ ...st, for: wanted, status: where.error, time: Date.now(), kind: null, place: null });
@@ -538,6 +552,19 @@ const SpacesOrder = {
     tasksButton: "spacesPopupButtonTasks",
     chatButton: "spacesPopupButtonChat",
     settingsButton: "spacesPopupButtonSettings",
+  },
+  // Sichtbare Bereichsknöpfe in Reihenfolge der Leiste (ohne hidden und ohne Knöpfe, die nur das Stilblatt
+  // ausblendet, z. B. Chat bei „Nothing“): gleiche Auswahl für Ziehen und ⌘1 bis ⌘5 (Board …UxPXI)
+  visibleButtons(d) {
+    return this.current().map(id => d.getElementById(id))
+      .filter(b => b && !b.hidden && b.getBoundingClientRect().height > 0);
+  },
+  // Knöpfe für ⌘1 bis ⌘5: nicht hidden und nicht per Stilblatt ausgeblendet (Chat bei „Nothing“). Bewusst ohne
+  // Höhenprüfung: bei ausgeblendeter Bereiche-Leiste haben die Knöpfe Höhe 0, ⌘1 bis ⌘5 sollen dort weiter gehen (Board …UxPXI)
+  keyButtons(d) {
+    const w = d.defaultView;
+    return this.current().map(id => d.getElementById(id))
+      .filter(b => b && !b.hidden && w.getComputedStyle(b).display != "none");
   },
   current() {
     const saved = Services.prefs.getStringPref(SPACES_ORDER_PREF, "").split(",").filter(id => this.IDS.includes(id));
@@ -652,6 +679,11 @@ const FifthSpace = {
   url() {
     return this.normalizeURL(Services.prefs.getStringPref(FIFTH_URL_PREF, "")) || "";
   },
+  // Inhalts-Tab, der entsteht, während die Website vorn ist: kommt nur dann von der Seite (und geht an den
+  // Standardbrowser), wenn er eine Webadresse öffnet; about:, chrome: usw. sind Thunderbirds eigene Seiten
+  fromPage(params) {
+    return /^https?:/i.test(String(params?.url ?? ""));
+  },
   // erlaubt sind nur Bereiche fremder Erweiterungen (Thunderbirds spaces-API)
   addonSpaces(w) {
     return (w?.gSpacesToolbar?.spaces || []).filter(s => s.isExtensionSpace && s.button)
@@ -689,7 +721,13 @@ const FifthSpace = {
       if (tab.mode?.name != "contentTab") {
         return false;
       }
+      // markierter Tab: nur für die Adresse, mit der er geöffnet wurde (true: aus einer älteren Fassung)
       if (tab.__mcFifth) {
+        return tab.__mcFifth === true || tab.__mcFifth === target.url;
+      }
+      // (während tm.openTab in open() gilt der neue Tab schon als fünfter Bereich: die Beobachter laufen vor dem Setzen
+      // von __mcFifth, sonst fehlte dem Wechsel der Startpunkt und die Lichtlinie der Glasröhre entfiel beim ersten Öffnen)
+      if (w?.__mcFifthOpening && !w.__mcFifthOpening.has(tab)) {
         return true;
       }
       try {
@@ -697,6 +735,28 @@ const FifthSpace = {
       } catch {
         return false;
       }
+    }
+    return false;
+  },
+  // markierter Website-Tab, der nicht mehr zur Einstellung passt (andere Adresse, Chat, Erweiterung, keiner):
+  // wird geschlossen, statt unsichtbar weiterzulaufen
+  staleTab(target, tab) {
+    if (!tab?.__mcFifth) {
+      return false;
+    }
+    return target.mode != "web" || (tab.__mcFifth !== true && tab.__mcFifth !== target.url);
+  },
+  // Markierung übersteht den Neustart: Thunderbird stellt Inhalts-Tabs wieder her und reicht je Tab-Wächter den
+  // gemerkten Wert durch (onTabPersist/onTabRestored). Ohne sie galt eine Seite, die auf einem anderen Rechnernamen
+  // gelandet war (notion.so → www.notion.so), als lose Seite (eigenes Fenster oder doppelter Tab), und Links der
+  // Seite gingen nicht mehr an den Standardbrowser
+  persist(tab) {
+    return typeof tab?.__mcFifth == "string" && tab.__mcFifth ? { url: tab.__mcFifth } : null;
+  },
+  restore(tab, state) {
+    if (tab?.mode?.name == "contentTab" && typeof state?.url == "string" && state.url) {
+      tab.__mcFifth = state.url;
+      return true;
     }
     return false;
   },
@@ -712,9 +772,15 @@ const FifthSpace = {
       return;
     }
     // wie eine App: keine Adressleiste; Links auf andere Seiten öffnen im Standardbrowser
-    const tab = tm.openTab("contentTab", { url: target.url, linkHandler: "single-site", background: false });
+    w.__mcFifthOpening = new Set(tm.tabInfo);
+    let tab;
+    try {
+      tab = tm.openTab("contentTab", { url: target.url, linkHandler: "single-site", background: false });
+    } finally {
+      delete w.__mcFifthOpening;
+    }
     if (tab) {
-      tab.__mcFifth = true;
+      tab.__mcFifth = target.url; // (Markierung merkt sich die Adresse)
       // (openTab schaltete schon um, bevor der Tab als fünfter Bereich galt: Knopf gleich nachziehen)
       w.__mcFifthSync?.();
     }
@@ -925,6 +991,10 @@ const FifthSpace = {
       let right = Math.min(row.right, br.right) - 12;
       if (tg?.width && tg.left < right + 12) {
         right = tg.left - 12;
+      } else if (!tg?.width) {
+        // ohne Today-Knopf (abgeschaltet, GitHub #92): 12 px vor den
+        // Fensterknöpfen von Windows/Linux bzw. dem Fensterrand
+        right = Math.min(right, row.right - 12 - Math.max(captionWidth(d), rowTail(d)));
       }
       const st = tab.root.style;
       st.setProperty("--mc-web-top", `${Math.round(row.top)}px`);
@@ -956,7 +1026,7 @@ const FifthSpace = {
       if (tab.__mcWebPl) {
         try {
           tab.browser?.removeProgressListener(tab.__mcWebPl);
-        } catch {}
+        } catch {} // gewollt: Tab schon zu
         delete tab.__mcWebPl;
       }
       // volle Adresse und Thunderbirds Tooltip-loses Adressfeld zurück
@@ -1012,6 +1082,13 @@ const FifthSpace = {
     };
     const apply = () => {
       target = this.target(w);
+      // andere Adresse oder Wahl: die alte Seite schließen (die Tab-Leiste ist ausgeblendet, sie liefe sonst
+      // unsichtbar weiter, angemeldet und mit Tönen)
+      for (const t of [...tm.tabInfo]) {
+        if (this.staleTab(target, t)) {
+          tm.closeTab(t);
+        }
+      }
       reset();
       root.setAttribute("mc-fifth", target.mode);
       const mi = item();
@@ -1114,8 +1191,13 @@ const FifthSpace = {
         tab.__mcFifthChild = true;
         w.setTimeout(() => forward(tab), 0);
       },
-      onTabPersist() {},
-      onTabRestored() {},
+      onTabPersist: tab => this.persist(tab),
+      onTabRestored: (tab, state) => {
+        // (Thunderbird ruft dann onTabOpened nicht auf); gilt die Einstellung inzwischen anders: schließen
+        if (this.restore(tab, state) && this.staleTab(this.target(w), tab)) {
+          w.setTimeout(() => tm.tabInfo.includes(tab) && tm.closeTab(tab), 0);
+        }
+      },
       onTabClosing() {},
       // (beim Wechsel ZUM fünften Bereich „current“ gleich im selben Schritt setzen, nicht erst später: Thunderbird nimmt dem
       // alten Knopf es sofort weg, sonst war kurz kein Knopf aktiv und die Lichtlinie der Glasröhre entfiel. Beim Wechsel
@@ -1131,17 +1213,18 @@ const FifthSpace = {
     w.__mcFifthSync = sync;
     // target=_blank gilt als noopener (kein Opener): ein Inhalts-Tab, der entsteht, während der Webseiten-Tab
     // aktiv ist, kommt von dessen Seite
-    const originalOpenTab = tm.openTab;
-    tm.openTab = function(mode, params, ...rest) {
+    // (nur Webadressen: Thunderbirds eigene Seiten aus dem Menü, etwa Informationen zur Fehlerbehebung, Importieren,
+    // Add-ons oder Konten, sind auch Inhalts-Tabs und blieben sonst nicht offen)
+    const openTab = wrapFn(tm, "openTab", originalOpenTab => function(mode, params, ...rest) {
       const from = tm.currentTabInfo;
       const tab = originalOpenTab.call(this, mode, params, ...rest);
       if (tab && mode == "contentTab" && from?.__mcFifth && tab != from && !tab.__mcFifth && !params?.duplicate
-          && !tab.__mcFifthChild) {
+          && !tab.__mcFifthChild && FifthSpace.fromPage(params)) {
         tab.__mcFifthChild = true;
         w.setTimeout(() => forward(tab), 0);
       }
       return tab;
-    };
+    });
     // Seiten mit eigenem Dunkelmodus wechseln ihre Farbe mit dem System
     const scheme = w.matchMedia("(prefers-color-scheme: dark)");
     const onScheme = () => w.setTimeout(() => webTabs.size && probeWeb(tm.currentTabInfo), 300);
@@ -1160,6 +1243,14 @@ const FifthSpace = {
     };
     const mo = addons ? new w.MutationObserver(later) : null;
     mo?.observe(addons, { childList: true });
+    // Today-Knopf ein- oder abgeschaltet (GitHub #92): die Adresszeile nutzt
+    // den Platz gleich, ohne Neustart (die Seite selbst ändert ihre Größe nicht)
+    const moBtn = new w.MutationObserver(() => {
+      if (webTabs.has(tm.currentTabInfo)) {
+        placeWeb(tm.currentTabInfo);
+      }
+    });
+    moBtn.observe(root, { attributes: true, attributeFilter: ["mc-no-today-btn"] });
     const prefs = [FIFTH_PREF, FIFTH_ADDON_PREF, FIFTH_URL_PREF];
     const obs = { observe: later };
     prefs.forEach(p => Services.prefs.addObserver(p, obs));
@@ -1171,14 +1262,10 @@ const FifthSpace = {
       bar.removeEventListener("click", onBarClick, true);
       d.removeEventListener("command", onCommand, true);
       tm.unregisterTabMonitor(monitor);
-      if (tm.openTab != originalOpenTab) {
-        delete tm.openTab; // (eigene Eigenschaft – die des Elements gilt wieder)
-        if (tm.openTab != originalOpenTab) {
-          tm.openTab = originalOpenTab;
-        }
-      }
+      openTab.restore(); // (tote Hüllen ab, fremde bleiben; die Funktion des Elements gilt wieder)
       scheme.removeEventListener("change", onScheme);
       mo?.disconnect();
+      moBtn.disconnect();
       unobserve();
       w.removeEventListener("unload", unobserve);
       reset();
@@ -1223,7 +1310,7 @@ const UpdateNote = {
     for (const fn of Thanks.listeners) {
       try {
         fn();
-      } catch {}
+      } catch {} // Kandidat fürs Protokoll: ein Zuhörer scheitert still
     }
   },
   mark(w) {

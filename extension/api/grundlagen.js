@@ -19,6 +19,11 @@
 const LOG_PATH = PathUtils.join(PathUtils.profileDir, "mail-cards-debug.log");
 let logChain = Promise.resolve();
 let logged = 0;
+// Beim Entfernen schreibt nichts mehr ins Protokoll (sonst legt ein später laufender Schreibvorgang die Datei wieder an)
+let logOff = false;
+// Alte Protokolle (aus Versionen, die Adressen mitschrieben) einmal leeren, wenn
+// „Detailed log“ aus ist; Merker in den Einstellungen (bei „Detailed log“ an wird
+// es nachgeholt, sobald der Schalter aus ist)
 // Ausführliche Einträge (z. B. Absenderadressen beim Bild-Auflösen) nur mit
 // extensions.mailcards.debug = true – Fehler werden immer protokolliert
 function debugLog(...parts) {
@@ -27,22 +32,41 @@ function debugLog(...parts) {
   }
 }
 
+// Zeile des Protokolls; ohne ausführliches Protokoll ohne Mail- und Ordneradressen
+function logLine(parts, detailed) {
+  let text = parts
+    // Fehler aus anderen Bereichen sind kein „instanceof Error“ – an message erkennen
+    .map(p => (p && typeof p == "object" && typeof p.message == "string"
+      ? `${p.name || "Error"}: ${p.message}${p.stack ? ` @ ${String(p.stack).split("\n")[0]}` : ""}`
+      : typeof p == "string" ? p : JSON.stringify(p)))
+    .join(" ");
+  if (!detailed) {
+    // Ordner- und Kontoadressen zuerst (sie enthalten „%40“ oder „@“)
+    text = text
+      .replace(/\b(imap|mailbox|pop3|news|nntp|owl|ews|rss|jmap|smtp|moz-abmdbdirectory|jsaddrbook)(-message)?:\/\/[^\s"']+/gi, "<ordner>")
+      .replace(/[^\s"'<>(),;:]+@[^\s"'<>(),;]+\.[a-z]{2,}/gi, "<adresse>");
+  }
+  return new Date().toISOString() + " " + text + "\n";
+}
+
 function log(...parts) {
-  if (++logged > 2000) {
+  if (logOff || ++logged > 2000) {
     return;
   }
-  const line =
-    new Date().toISOString() +
-    " " +
-    parts
-      // Fehler aus anderen Bereichen sind kein „instanceof Error“ – an message erkennen
-      .map(p => (p && typeof p == "object" && typeof p.message == "string"
-        ? `${p.name || "Error"}: ${p.message}${p.stack ? ` @ ${String(p.stack).split("\n")[0]}` : ""}`
-        : typeof p == "string" ? p : JSON.stringify(p)))
-      .join(" ") +
-    "\n";
+  const detailed = Services.prefs.getBoolPref("extensions.mailcards.debug", false);
+  const line = logLine(parts, detailed);
+  let altlastLeeren = false;
+  if (!detailed && !Services.prefs.getBoolPref("extensions.mailcards.logBereinigt", false)) {
+    Services.prefs.setBoolPref("extensions.mailcards.logBereinigt", true);
+    altlastLeeren = true;
+  }
   logChain = logChain
     .then(async () => {
+      if (altlastLeeren) {
+        try {
+          await IOUtils.remove(LOG_PATH);
+        } catch {} // gewollt: Protokoll fehlt schon
+      }
       try {
         const info = await IOUtils.stat(LOG_PATH);
         if (info.size > 200 * 1024) {
@@ -57,6 +81,44 @@ function log(...parts) {
 // ---------------------------------------------------------------------------
 // Hilfsfunktionen
 // ---------------------------------------------------------------------------
+
+// Umhüllt obj[name] mit make(orig) so, dass das Aufräumen in jeder Reihenfolge
+// wieder Thunderbirds Funktion einsetzt: restore() schaltet die eigene Hülle tot
+// (sie reicht nur noch an orig durch) und nimmt tote halo-Hüllen obenauf ab, bis
+// eine lebende oder fremde Funktion kommt. Liegt eine fremde Hülle obenauf, bleibt
+// sie stehen. War die Funktion keine eigene Eigenschaft (Funktion der Klasse, z. B.
+// tabmail.openTab), wird die eigene Eigenschaft gelöscht.
+function wrapFn(obj, name, make) {
+  const own = Object.prototype.hasOwnProperty.call(obj, name);
+  const orig = obj[name];
+  const inner = make(orig);
+  const outer = function (...args) {
+    return outer.__mcDead ? orig.apply(this, args) : inner.apply(this, args);
+  };
+  outer.__mcWrapFn = true;
+  outer.__mcOrig = orig;
+  outer.__mcOwn = own;
+  obj[name] = outer;
+  const restore = () => {
+    outer.__mcDead = true;
+    let top = obj[name], below = null;
+    while (top?.__mcWrapFn && top.__mcDead) {
+      below = top;
+      top = top.__mcOrig;
+    }
+    if (!below) {
+      return; // lebende oder fremde Hülle obenauf: die eigene reicht nur noch durch
+    }
+    if (!below.__mcOwn) {
+      delete obj[name];
+      if (obj[name] === top) {
+        return;
+      }
+    }
+    obj[name] = top;
+  };
+  return { outer, restore };
+}
 
 function orgDomain(domain) {
   // Thunderbirds Liste der Domain-Endungen (co.uk, com.pl, co.kr …)
@@ -73,21 +135,119 @@ function orgDomain(domain) {
     : lastTwo;
 }
 
+// Merkliste der Vorschau-Anfragen (mailkarten.js requestPreview): ein Eintrag steht nur, solange die Anfrage läuft.
+// Endet sie mit Text, verschwindet er; endet sie ohne Text, bleibt er für die Wartezeit (retryMs) stehen und gibt
+// die Mail danach wieder frei. Obergrenze: ältester Eintrag zuerst weg.
+class RequestMemo {
+  constructor(max = 5000, retryMs = 10 * 60 * 1000) {
+    this.max = max;
+    this.retryMs = retryMs;
+    this.map = new Map();
+  }
+
+  get size() {
+    return this.map.size;
+  }
+
+  has(id, now = Date.now()) {
+    const e = this.map.get(id);
+    if (!e) {
+      return false;
+    }
+    if (e.failedAt && now - e.failedAt >= this.retryMs) {
+      this.map.delete(id);
+      return false;
+    }
+    return true;
+  }
+
+  add(id) {
+    this.map.delete(id);
+    this.map.set(id, {});
+    while (this.map.size > this.max) {
+      this.map.delete(this.map.keys().next().value);
+    }
+  }
+
+  done(id, gotText, now = Date.now()) {
+    if (!this.map.has(id)) {
+      return;
+    }
+    if (gotText) {
+      this.map.delete(id);
+    } else {
+      this.map.set(id, { failedAt: now });
+    }
+  }
+
+  // wie bei der früheren Set: Eintrag freigeben, damit die Vorschau neu angefordert werden kann
+  delete(id) {
+    return this.map.delete(id);
+  }
+}
+
+// Mehrere Auslöser bis zum nächsten Bild ergeben einen Durchlauf von fn (fitWideMessage: je geladenem Bild
+// sonst ein eigener Durchlauf mit zwei Neuberechnungen der ganzen Mail)
+function coalesceFrame(raf, fn) {
+  let queued = false;
+  return () => {
+    if (queued) {
+      return;
+    }
+    queued = true;
+    raf(() => {
+      queued = false;
+      fn();
+    });
+  };
+}
+
+// Schlüssel einer Mail in der Merkliste der Vorschau-Anfragen
+function previewKey(hdr) {
+  return `${hdr.folder?.URI}#${hdr.messageKey}`;
+}
+
 // Datum in der Mailliste immer mit Uhrzeit: „Heute, 14:32“, „Gestern, 14:32“,
 // davor das ganze Datum (17.10.2026, 14:32) – kein Wochentag.
 // Formatiert wie der Mailkopf: Thunderbirds eigener Formatierer ohne Sprache
 // nimmt die Regionaleinstellungen des Systems (auch 12/24 Stunden) – sonst
 // stand in der Liste „12:49 AM“ neben „00:49“ im Kopf
 // planned: Sendezeit einer geplanten Mail – nur dort heißt der nächste Tag „Morgen, 08:00“
+// Die beiden Formatierer werden einmal angelegt und gemerkt (je Karte neu anzulegen kostete beim Scrollen);
+// verworfen werden sie bei geänderter Sprache/Region, geänderter Zeitzone und spätestens beim Tageswechsel;
+// eine Umstellung von 12/24 Stunden im System meldet Thunderbird nicht: höchstens alle 30 Sekunden prüft ein frischer
+// Formatierer, ob die Stundenform noch dieselbe ist (sonst blieb die alte Form bis Mitternacht).
+let listDateFormats = null;
+const LIST_CYCLE_CHECK_MS = 30000;
+function listDateFormatters() {
+  const nowMs = Date.now();
+  if (listDateFormats && nowMs - listDateFormats.checked >= LIST_CYCLE_CHECK_MS) {
+    const cycle = new Services.intl.DateTimeFormat(undefined, { timeStyle: "short" }).resolvedOptions?.().hourCycle;
+    if (cycle !== listDateFormats.cycle) {
+      listDateFormats = null;
+    } else {
+      listDateFormats.checked = nowMs;
+    }
+  }
+  const loc = Services.locale;
+  const key = [String(loc?.appLocaleAsBCP47 ?? ""), String(loc?.regionalPrefsLocales?.join?.(",") ?? ""), new Date().getTimezoneOffset(), new Date().toDateString()].join("|");
+  if (listDateFormats?.key != key) {
+    const make = opts => new Services.intl.DateTimeFormat(undefined, opts);
+    const time = make({ timeStyle: "short" });
+    listDateFormats = { key, time, date: make({ dateStyle: "medium" }), cycle: time.resolvedOptions?.().hourCycle, checked: nowMs };
+  }
+  return listDateFormats;
+}
+
 function appleListDate(ms, now = new Date(), planned = false) {
-  const fmt = opts => new Services.intl.DateTimeFormat(undefined, opts);
+  const formats = listDateFormatters();
   const d = new Date(ms);
   const startOfDay = x => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
   const days = Math.round((startOfDay(now) - startOfDay(d)) / 86400000);
   // immer mit Uhrzeit: „Heute, 14:32“, „Gestern, 14:32“, sonst „17.10.2026,
   // 14:32“ – Datum in der Zukunft (falsche Uhr beim Absender, Spam „oben
   // halten“) zeigt das ganze Datum
-  const time = fmt({ timeStyle: "short" }).format(d);
+  const time = formats.time.format(d);
   if (days == 0) {
     return tr("Today, {time}", { time });
   }
@@ -100,7 +260,7 @@ function appleListDate(ms, now = new Date(), planned = false) {
   // „mittel“ ist das ganze Datum im Muster des Systems (17.10.2026); Datum
   // und Uhrzeit getrennt formatiert und mit Komma verbunden – zusammen
   // setzt Englisch „at“ dazwischen („17.10.2026 at 14:32“)
-  return `${fmt({ dateStyle: "medium" }).format(d)}, ${time}`;
+  return `${formats.date.format(d)}, ${time}`;
 }
 
 // Absender ohne eigenen Namen (nur die Adresse, oft auch als Name
@@ -417,12 +577,18 @@ function readHeader(hdr, name) {
 // Nur öffentliche https-Adressen – Absender bestimmen die Adresse (BIMI,
 // Kontaktfotos), damit darf kein Zugriff auf lokale Geräte oder Firmennetze
 // ausgelöst werden
-function isPublicHttps(url) {
+// eigenesNetz: nur für Adressen aus dem eigenen Adressbuch (Foto-Verweise): der
+// Port ist dann frei; Absender-Adressen bleiben auf 443 beschränkt
+function isPublicHttps(url, eigenesNetz = false) {
   try {
     // nsIURI statt URL: URL gibt es im Experiment-Kontext nicht (new URL
     // warf, damit galt jede Adresse als gesperrt und es kamen keine Logos)
     const u = Services.io.newURI(url);
     if (u.scheme != "https") {
+      return false;
+    }
+    // nur der Standardport (-1 = keiner angegeben)
+    if (!eigenesNetz && u.port != -1 && u.port != 443) {
       return false;
     }
     const host = u.host.toLowerCase();
@@ -435,6 +601,44 @@ function isPublicHttps(url) {
   }
 }
 
+// Private, lokale oder reservierte Adresse (Text einer IPv4- oder IPv6-Adresse)?
+// Unlesbares gilt als privat. IPv4 in IPv6 (::ffff:a.b.c.d) zählt wie die IPv4-Adresse.
+function isPrivateAddress(text) {
+  let a = String(text || "").trim().toLowerCase().replace(/^\[|\]$/g, "").replace(/%.*$/, "");
+  const mapped = a.match(/^(?:0*:){2,5}ffff:(.+)$/) || a.match(/^::ffff:(.+)$/);
+  if (mapped) {
+    a = mapped[1];
+    const hex = a.match(/^([0-9a-f]{1,4}):([0-9a-f]{1,4})$/);
+    if (hex) {
+      const hi = parseInt(hex[1], 16), lo = parseInt(hex[2], 16);
+      a = `${hi >> 8}.${hi & 255}.${lo >> 8}.${lo & 255}`;
+    }
+  }
+  const v4 = a.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+  if (v4) {
+    const [x, y] = [Number(v4[1]), Number(v4[2])];
+    if (v4.slice(1).some(n => Number(n) > 255)) {
+      return true;
+    }
+    return x == 10 || x == 127 || x == 0 || (x == 172 && y >= 16 && y <= 31) || (x == 192 && y == 168) ||
+      (x == 169 && y == 254) || (x == 100 && y >= 64 && y <= 127);
+  }
+  if (a.includes(":") && /^[0-9a-f:]+$/.test(a)) {
+    return a == "::1" || a == "::" || /^f[cd][0-9a-f]{2}:/.test(a) || /^fe[89ab][0-9a-f]:/.test(a);
+  }
+  return true;
+}
+
+// Was tun, wenn die Gegenstelle eine private Adresse hat? "ok" (keine Prüfung:
+// leer, eigenes Netz), "abbruch" oder "ergebnis" (nurErgebnis: der Server hat die
+// Anfrage schon erhalten, die Antwort wird als Ergebnis gewertet, ihr Inhalt nie gelesen)
+function gegenstelleUrteil(remote, { eigenesNetz = false, nurErgebnis = false } = {}) {
+  if (eigenesNetz || !remote || !isPrivateAddress(remote)) {
+    return "ok";
+  }
+  return nurErgebnis ? "ergebnis" : "abbruch";
+}
+
 // Zeitüberschreitungen zählen: dann kein „kein Logo“ merken (nur langsames Netz)
 let fetchTimeouts = 0;
 
@@ -444,9 +648,9 @@ let fetchTimeouts = 0;
 // Zeitlimit und Größengrenze (max Bytes) gelten für die ganze Antwort, danach
 // wird abgebrochen; mit truncate liefert eine längere Antwort nur ihren Anfang.
 // Ergebnis wie bei fetch: ok, status, url, headers.get(), text(), arrayBuffer()
-function fetchWithTimeout(win, url, { method = "GET", headers = {}, body = null, max = 2 * 1024 * 1024, truncate = false, followRedirects = true } = {}) {
+function fetchWithTimeout(win, url, { method = "GET", headers = {}, body = null, max = 2 * 1024 * 1024, truncate = false, followRedirects = true, eigenesNetz = false, nurErgebnis = false } = {}) {
   return new Promise((resolve, reject) => {
-    if (!isPublicHttps(url)) {
+    if (!isPublicHttps(url, eigenesNetz)) {
       reject(new Error("blocked url"));
       return;
     }
@@ -536,7 +740,7 @@ function fetchWithTimeout(win, url, { method = "GET", headers = {}, body = null,
           return;
         }
         // das Ziel muss ebenfalls öffentlich sein – sonst gar nicht erst verbinden
-        if (!isPublicHttps(newChannel.URI.spec)) {
+        if (!isPublicHttps(newChannel.URI.spec, eigenesNetz)) {
           callback.onRedirectVerifyCallback(Cr.NS_ERROR_ABORT);
           fail(new Error("blocked redirect"));
           return;
@@ -550,6 +754,24 @@ function fetchWithTimeout(win, url, { method = "GET", headers = {}, body = null,
         QueryInterface: ChromeUtils.generateQI(["nsIStreamListener", "nsIRequestObserver"]),
         onStartRequest(request) {
           current = request;
+          // Gegenstelle ansehen: zeigt der Name auf eine private Adresse, abbrechen
+          // (über einen Proxy ist die Gegenstelle der Proxy, dann keine Prüfung)
+          let remote = "";
+          try {
+            if (!request.QueryInterface(Ci.nsIProxiedChannel).proxyInfo) {
+              remote = request.QueryInterface(Ci.nsIHttpChannelInternal).remoteAddress;
+            }
+          } catch {} // gewollt: Kanal ohne diese Angaben, dann keine Prüfung
+          const urteil = gegenstelleUrteil(remote, { eigenesNetz, nurErgebnis });
+          if (urteil == "abbruch") {
+            fail(new Error("blocked address"));
+          } else if (urteil == "ergebnis") {
+            // Verteiler im eigenen Netz: die Anfrage ist angekommen, nichts lesen
+            finish(request);
+            try {
+              request.cancel(Cr.NS_BINDING_ABORTED);
+            } catch {} // gewollt: Anfrage schon beendet
+          }
         },
         onDataAvailable(request, stream, offset, count) {
           const input = Cc["@mozilla.org/binaryinputstream;1"].createInstance(Ci.nsIBinaryInputStream);
@@ -750,7 +972,7 @@ function blockNativeSplitter(event) {
 
 // Fotos aus der macOS-Kontakte-App. iCloud liefert Kontaktfotos nur als Link,
 // der eine iCloud-Web-Anmeldung verlangt – die Kontakte-App hat sie aber lokal.
-// Ein Hilfsskript (eigener Prozess, nur lesend) legt stündlich Vorschaubilder
+// Ein Hilfsskript (eigener Prozess, nur lesend) legt beim Start und alle 6 Stunden Vorschaubilder
 // und eine Zuordnungsliste (E-Mail, Name) im Profilordner „mail-cards-photos“
 // ab. An den Kontakten selbst ändert sich nichts.
 // Ein Schalter für alle Kontaktbilder (CONTACT_PHOTOS_PREF): aus heißt auch keine Abfrage der Kontakte-App.
@@ -782,6 +1004,7 @@ function run(argv) {
     $.CNContactEmailAddressesKey, $.CNContactGivenNameKey, $.CNContactFamilyNameKey, $.CNContactOrganizationNameKey]);
   const req = $.CNContactFetchRequest.alloc.initWithKeysToFetch(keys);
   const out = [];
+  let geaendert = 0;
   store.enumerateContactsWithFetchRequestErrorUsingBlock(req, null, function (c, stop) {
     if (!c.imageDataAvailable) return;
     // Kontakte ohne Vorschaubild (z. B. Google/CardDAV) liefern ein nil-Objekt, das "!data" passiert:
@@ -796,7 +1019,12 @@ function run(argv) {
         data = klein(voll.imageData);
       }
       if (data.isNil() || Number(data.length) == 0) return;
-      if (!data.writeToFileAtomically(dir + "/" + file, true)) return;
+      // nur schreiben, wenn sich der Inhalt geändert hat (sonst bleibt die Datei und der Bilder-Speicher unberührt)
+      const alt = $.NSData.dataWithContentsOfFile(dir + "/" + file);
+      if (alt.isNil() || !alt.isEqualToData(data)) {
+        if (!data.writeToFileAtomically(dir + "/" + file, true)) return;
+        geaendert = 1;
+      }
     } catch (e) {
       return;
     }
@@ -808,8 +1036,14 @@ function run(argv) {
       n: (String(ObjC.unwrap(c.givenName) || "") + " " + String(ObjC.unwrap(c.familyName) || "")).trim(),
       o: String(ObjC.unwrap(c.organizationName) || "") });
   });
-  $(JSON.stringify(out)).writeToFileAtomicallyEncodingError(dir + "/index.json", true, $.NSUTF8StringEncoding, null);
-  return String(out.length);
+  const neu = JSON.stringify(out);
+  const altIndex = $.NSString.stringWithContentsOfFileEncodingError(dir + "/index.json", $.NSUTF8StringEncoding, null);
+  if (altIndex.isNil() || String(ObjC.unwrap(altIndex)) != neu) {
+    $(neu).writeToFileAtomicallyEncodingError(dir + "/index.json", true, $.NSUTF8StringEncoding, null);
+    geaendert = 1;
+  }
+  // erste Zahl: Fotos, zweite: 1 = Liste oder ein Foto hat sich geändert
+  return out.length + " " + geaendert;
 }`;
 
 const MacPhotos = {
@@ -889,8 +1123,9 @@ const MacPhotos = {
     this.running = true;
     const t0 = Date.now();
     const dir = this.folder();
-    const script = PathUtils.join(PathUtils.tempDir, "mail-cards-contact-photos.js");
+    let script = null;
     try {
+      script = await IOUtils.createUniqueFile(PathUtils.tempDir, "mail-cards-contact-photos.js", 0o600);
       await IOUtils.makeDirectory(dir, { ignoreExisting: true });
       await IOUtils.writeUTF8(script, MAC_PHOTOS_SCRIPT);
       const { Subprocess } = ChromeUtils.importESModule("resource://gre/modules/Subprocess.sys.mjs");
@@ -900,7 +1135,9 @@ const MacPhotos = {
       const { exitCode } = await proc.wait();
       clearTimeout(killer);
       log("mac photos sync", { ms: Date.now() - t0, exitCode, photos: out.trim(), err: err.trim().slice(0, 160) });
-      if (exitCode == 0) {
+      // unverändert: nichts neu laden und die Absenderbilder behalten
+      const geaendert = out.trim().split(" ")[1] != "0";
+      if (exitCode == 0 && (geaendert || this.version == 0)) {
         await this.load();
         // Dateien von Kontakten, die es nicht mehr gibt, entfernen
         const keep = new Set([...this.byEmail.values(), ...this.byName.values()]);
@@ -915,7 +1152,9 @@ const MacPhotos = {
       log("mac photos sync error", String(e).slice(0, 200));
     } finally {
       this.running = false;
-      await IOUtils.remove(script).catch(() => {});
+      if (script) {
+        await IOUtils.remove(script).catch(() => {});
+      }
     }
   },
 };
@@ -925,12 +1164,71 @@ const MacPhotos = {
 // und ohne Web-App-Manifest gesucht)
 const LOGO_MISS_V = 3;
 
+// Grenzen des Logo-Speichers: höchstens 500 Logos, je Logo höchstens 64 KB (Länge des Bildtexts); die am längsten
+// ungenutzten fallen heraus. Geschrieben wird höchstens einmal je Minute und beim Beenden.
+const LOGO_MAX_ANZAHL = 500;
+const LOGO_MAX_BYTES = 64 * 1024;
+const LOGO_SCHREIB_ABSTAND = 60 * 1000;
+
+// Eine Map auf höchstens `max` Einträge kürzen: die ältesten (zuerst eingefügten) fallen heraus
+function mapBegrenzen(map, max) {
+  while (map.size > max) {
+    map.delete(map.keys().next().value);
+  }
+}
+
 class LogoCache {
   constructor() {
     this.path = PathUtils.join(PathUtils.profileDir, CACHE_FILE);
     this.entries = {};
     this.loaded = this.load();
     this.saveTimer = null;
+    this.lastSave = 0;
+    this.dirty = false;
+    this.closed = false;
+    LogoCache.open.add(this);
+  }
+
+  // Beim Entfernen: Zeitgeber anhalten und nicht mehr speichern, damit die Datei nicht wieder entsteht
+  close() {
+    this.closed = true;
+    if (this.saveTimer) {
+      clearTimeout(this.saveTimer);
+      this.saveTimer = null;
+    }
+    LogoCache.open.delete(this);
+  }
+
+  jetzt() {
+    return Date.now();
+  }
+
+  plane(fn, ms) {
+    return setTimeout(fn, ms);
+  }
+
+  abgelaufen(e) {
+    return !e || !e.t || this.jetzt() - e.t > (e.src ? HIT_TTL : MISS_TTL) || (!e.src && e.v !== LOGO_MISS_V);
+  }
+
+  // Abgelaufenes entfernen und auf die Obergrenze kürzen (die am längsten ungenutzten zuerst); true, wenn etwas fiel
+  aufraeumen() {
+    let dropped = 0;
+    for (const [domain, e] of Object.entries(this.entries)) {
+      if (this.abgelaufen(e) || (e.src && String(e.src).length > LOGO_MAX_BYTES)) {
+        delete this.entries[domain];
+        dropped++;
+      }
+    }
+    const keys = Object.keys(this.entries);
+    if (keys.length > LOGO_MAX_ANZAHL) {
+      keys.sort((x, y) => (this.entries[x].u || this.entries[x].t) - (this.entries[y].u || this.entries[y].t));
+      for (const k of keys.slice(0, keys.length - LOGO_MAX_ANZAHL)) {
+        delete this.entries[k];
+        dropped++;
+      }
+    }
+    return dropped > 0;
   }
 
   async load() {
@@ -940,14 +1238,7 @@ class LogoCache {
       this.entries = {};
     }
     // Abgelaufenes entfernen – sonst wächst die Datei mit jedem Absender
-    let dropped = 0;
-    for (const [domain, e] of Object.entries(this.entries)) {
-      if (!e || !e.t || Date.now() - e.t > (e.src ? HIT_TTL : MISS_TTL) || (!e.src && e.v !== LOGO_MISS_V)) {
-        delete this.entries[domain];
-        dropped++;
-      }
-    }
-    if (dropped) {
+    if (this.aufraeumen()) {
       this.scheduleSave();
     }
   }
@@ -957,35 +1248,72 @@ class LogoCache {
     if (!e) {
       return undefined;
     }
-    // „kein Logo“ aus älteren Versionen verwerfen (LOGO_MISS_V)
-    if (!e.src && e.v !== LOGO_MISS_V) {
+    if (this.abgelaufen(e)) {
+      // abgelaufen (auch „kein Logo“ aus älteren Versionen, LOGO_MISS_V): auch im Betrieb entfernen
+      delete this.entries[domain];
+      this.scheduleSave();
       return undefined;
     }
-    const ttl = e.src ? HIT_TTL : MISS_TTL;
-    return Date.now() - e.t < ttl ? e : undefined;
+    e.u = this.jetzt(); // zuletzt genutzt; schreibt nicht von selbst
+    return e;
   }
 
   set(domain, value) {
-    this.entries[domain] = { ...value, t: Date.now() };
+    if (value?.src && String(value.src).length > LOGO_MAX_BYTES) {
+      return; // zu groß: nicht merken
+    }
+    this.entries[domain] = { ...value, t: this.jetzt(), u: this.jetzt() };
+    this.aufraeumen();
     this.scheduleSave();
   }
 
+  async schreiben() {
+    // nach dem Entfernen (close) nichts mehr schreiben, auch nicht aus flush() beim Beenden
+    if (this.closed) {
+      return;
+    }
+    this.dirty = false;
+    this.lastSave = this.jetzt();
+    try {
+      await IOUtils.writeJSON(this.path, this.entries, {
+        tmpPath: this.path + ".tmp",
+      });
+    } catch (e) {
+      log("cache save failed", e);
+    }
+  }
+
   scheduleSave() {
+    if (this.closed) {
+      return;
+    }
+    this.dirty = true;
     if (this.saveTimer) {
       return;
     }
-    this.saveTimer = setTimeout(async () => {
+    const warte = Math.max(2000, LOGO_SCHREIB_ABSTAND - (this.jetzt() - this.lastSave));
+    this.saveTimer = this.plane(async () => {
       this.saveTimer = null;
-      try {
-        await IOUtils.writeJSON(this.path, this.entries, {
-          tmpPath: this.path + ".tmp",
-        });
-      } catch (e) {
-        log("cache save failed", e);
+      if (this.closed) {
+        return;
       }
-    }, 2000);
+      await this.schreiben();
+    }, warte);
+  }
+
+  // Beim Beenden: Ausstehendes sofort schreiben
+  async flush() {
+    if (this.saveTimer) {
+      clearTimeout(this.saveTimer);
+      this.saveTimer = null;
+    }
+    if (this.dirty) {
+      await this.schreiben();
+    }
   }
 }
+
+LogoCache.open = new Set();
 
 // ---------------------------------------------------------------------------
 // Absenderbilder
@@ -1100,6 +1428,26 @@ class AvatarResolver {
     if (this.byEmail.has(email)) {
       return Promise.resolve(this.byEmail.get(email));
     }
+    if (hint.localOnly && !this.pending.has(email)) {
+      // Nur Adressbuch und Speicher, kein Netzabruf (Terminfenster): Treffer merken, ein leeres Ergebnis nicht,
+      // sonst bekäme dieselbe Adresse danach in der Mailliste kein Logo mehr
+      const generation = this.generation;
+      return this._resolve(email, hint)
+        .catch(e => {
+          log("avatar error", email, e);
+          return null;
+        })
+        .then(result => {
+          if (generation != this.generation) {
+            return null; // inzwischen umgeschaltet: nicht merken, nicht zeigen
+          }
+          if (result) {
+            this.byEmail.set(email, result);
+            mapBegrenzen(this.byEmail, LOGO_MAX_ANZAHL);
+          }
+          return result;
+        });
+    }
     if (!this.pending.has(email)) {
       const generation = this.generation;
       const p = this._resolve(email, hint)
@@ -1112,6 +1460,7 @@ class AvatarResolver {
             return null; // inzwischen umgeschaltet: nicht merken, nicht zeigen
           }
           this.byEmail.set(email, result);
+          mapBegrenzen(this.byEmail, LOGO_MAX_ANZAHL);
           this.pending.delete(email);
           return result;
         });
@@ -1135,14 +1484,14 @@ class AvatarResolver {
       debugLog("avatar", email, "Initialen (Freemail)");
       return null;
     }
-    let logo = await this.domainLogo(domain, org);
+    let logo = await this.domainLogo(domain, org, !!hint.localOnly);
     let used = org;
     // Versand über fremde Dienste (z. B. brave.discoursemail.com): Die Marke
     // steckt dann oft nur in der Message-ID (…@community.brave.app). Nur
     // nutzen, wenn ihr Name auch im Absender vorkommt – sonst kämen Logos von
     // Versanddiensten wie Amazon SES oder Mailchimp.
     const idHost = ((hint.messageId || "").split("@")[1] || "").replace(/[>\s]/g, "").toLowerCase();
-    if (!logo && idHost && idHost.includes(".")) {
+    if (!logo && !hint.localOnly && idHost && idHost.includes(".")) {
       // von der Basisdomain aufwärts: community.brave.app → brave.app
       // (brave.app steht selbst in der Liste der Domain-Endungen)
       const sender = `${hint.name || ""} ${domain}`.toLowerCase();
@@ -1334,7 +1683,7 @@ class AvatarResolver {
       return null;
     }
     try {
-      const res = await fetchWithTimeout(win, url);
+      const res = await fetchWithTimeout(win, url, { eigenesNetz: true });
       const type = (res.headers.get("content-type") || "").split(";")[0].trim();
       // Anmeldeseiten (iCloud: 401 mit HTML) sind kein Foto – dann Initialen
       if (!res.ok || !type.startsWith("image/")) {
@@ -1350,7 +1699,7 @@ class AvatarResolver {
     }
   }
 
-  async domainLogo(domain, org) {
+  async domainLogo(domain, org, localOnly = false) {
     // Kontaktbilder aus: keine Anfrage an Absender-Websites (Favicon, BIMI, Startseite), auch kein gemerktes Logo
     if (!Services.prefs.getBoolPref(CONTACT_PHOTOS_PREF, true)) {
       return null;
@@ -1382,6 +1731,9 @@ class AvatarResolver {
       }
       return { src: cached.src, small: false, source: cached.source };
     }
+    if (localOnly) {
+      return null;
+    }
     if (!this.domainPending.has(key)) {
       const p = (async () => {
         const win = this.getWindow();
@@ -1390,12 +1742,9 @@ class AvatarResolver {
         }
         let found = null;
         const timeoutsBefore = fetchTimeouts;
-        for (const d of new Set([domain, org])) {
-          found = await this.bimi(win, d);
-          if (found) {
-            break;
-          }
-        }
+        // Nur die Hauptdomain: eine vom Absender frei gewählte Unterdomain darf das Gerät nie verlassen
+        // (weder DNS-Frage noch Abruf), sonst verrät der Abruf, dass seine Mail gezeigt wurde
+        found = await this.bimi(win, org);
         if (!found) {
           found = await this.siteIcon(win, org);
         }
@@ -1579,13 +1928,82 @@ function setVar(el, name, value) {
 // Platz, den die Toolbar rechts der Mailliste braucht: alle Knöpfe in
 // natürlicher Breite, das Suchfeld mit 333 px, der kleinste Abstand nach
 // „Verfassen“ (12 px), der Rand rechts und 6 px Einzug an der Listenkante
+// Knopfkasten der Fensterknöpfe in der Toolbar-Zeile und ob er am Anfang der
+// Zeile steht (Linux mit Fensterknöpfen links; Thunderbird dreht die Zeile dann
+// um) – die einzige Stelle, die die Lage ermittelt (captionWidth, captionLead)
+function captionBox(doc) {
+  if (Services.appinfo.OS == "Darwin") {
+    return null; // auf dem Mac sitzen sie links (Ampel)
+  }
+  const row = rectOf(doc.getElementById("unifiedToolbarContainer"));
+  const box = rectOf(doc.querySelector("#unifiedToolbarContainer .titlebar-buttonbox-container"));
+  if (!row?.width || !box?.width) {
+    return null;
+  }
+  return { width: Math.round(box.width), lead: box.left + box.width / 2 <= row.left + row.width / 2 };
+}
+
 // Breite der Fensterknöpfe rechts in der Toolbar-Zeile (Windows/Linux:
 // Minimieren, Maximieren, Schließen; auf dem Mac 0)
 function captionWidth(doc) {
-  if (Services.appinfo.OS == "Darwin") {
-    return 0; // auf dem Mac sitzen sie links (Ampel)
+  const cap = captionBox(doc);
+  // Knöpfe am Anfang der Zeile (Linux, Fensterknöpfe links) nehmen am Ende keinen Platz weg
+  return cap && !cap.lead ? cap.width : 0;
+}
+
+// Rechte Kante der Fensterknöpfe ab Fensterrand (in Schreibrichtung), wenn sie
+// am Anfang der Zeile stehen, sonst 0 (GitHub #92). Gemeldet wird die Breite:
+// userChrome.css setzt den Kasten dann fest an den Fensterrand
+// (:root[mc-caption-start]), seine rechte Kante ist dort genau die Breite –
+// so hängt der Wert nicht davon ab, ob schon vor oder nach dem Festsetzen
+// gemessen wird
+function captionLead(doc) {
+  const cap = captionBox(doc);
+  return cap?.lead ? cap.width : 0;
+}
+
+// Platz links oben bei Fensterknöpfen links (Vorgabe designer 23.12.2026 am
+// Eintrag zu GitHub #92): ≡ bei L = max(96, B + 8) ab Fensterrand, der
+// Seitenleisten-Knopf nie links von L + 52 (12 px Luft nach ≡, 40 px breit),
+// Toolbar und Listenkopf rücken um dieselbe Breite mit. Werte ab Anfang der
+// Toolbar-Zeile, die mit Bereiche-Leiste erst bei 88 px beginnt. Dieselben
+// Zahlen stehen in userChrome.css unter :root[mc-caption-start]; ohne Knöpfe
+// links (B = 0) die festen Werte von dort (12/84 bzw. 0/84 px). Für das
+// Gleiten der Bereiche-Leiste (oberflaeche.js), das die Endwerte mitführt
+function topLeftReserve(capB) {
+  if (!(capB > 0)) {
+    return { reserveWith: 12, reserveWithout: 84, flowWith: 0, flowWithout: 84 };
   }
-  return Math.round(doc.querySelector("#unifiedToolbarContainer .titlebar-buttonbox-container")?.getBoundingClientRect().width || 0);
+  const reach = Math.max(96, capB + 8) + 52;
+  return { reserveWith: Math.max(12, reach - 88), reserveWithout: reach, flowWith: 0, flowWithout: reach };
+}
+
+// Merkmal mc-caption-start und --mc-cap-b (B) am Wurzelelement nachführen;
+// nur bei geändertem Wert schreiben (jede Änderung dort lässt Thunderbird das
+// ganze Fenster neu durchrechnen; der Wert wechselt nur mit der Einstellung
+// des Desktops)
+function syncCaptionStart(doc) {
+  const root = doc?.documentElement;
+  if (!root) {
+    return;
+  }
+  const b = captionLead(doc);
+  if (b > 0) {
+    setVar(root, "--mc-cap-b", `${b}px`);
+    if (!root.hasAttribute("mc-caption-start")) {
+      root.setAttribute("mc-caption-start", "true");
+    }
+  } else {
+    clearCaptionStart(doc);
+  }
+}
+
+function clearCaptionStart(doc) {
+  const root = doc?.documentElement;
+  if (root?.hasAttribute("mc-caption-start")) {
+    root.removeAttribute("mc-caption-start");
+  }
+  root?.style.removeProperty("--mc-cap-b");
 }
 
 // Platz rechts neben der Knopfleiste in der Toolbar-Zeile (Windows/Linux:
@@ -1603,6 +2021,24 @@ function rowTail(doc) {
   return Math.max(0, Math.round(row.right - content.right));
 }
 
+// Platz rechts der Knopfleiste für den Today-Pane-Knopf (12 + 40 + 8 px);
+// ist er abgeschaltet (mc-no-today-btn, GitHub #92), nur der Rand von 12 px,
+// dieselben Zahlen wie --mc-tp-btn-room in spaces.css
+function todayBtnRoom(doc) {
+  return doc?.documentElement?.hasAttribute("mc-no-today-btn") ? 12 : 60;
+}
+
+// Zustand der Knöpfe im Fenster „Customize Toolbar“ mit dem Häkchen „Show
+// Today Pane button“ (GitHub #92): Thunderbirds eigenes Urteil (ungesicherte
+// Änderungen an Knöpfen oder Knopfdarstellung, alle Leisten im Standard,
+// Änderungen in anderen Bereichen) plus das Häkchen. Es gilt für alle
+// Bereiche: geändert macht „Save“ bedienbar und zeigt den Hinweis auf
+// ungesicherte Änderungen, aus (Standard ist an) macht „Restore Default“ bedienbar
+function customizeButtons({ unsaved, isDefault, otherUnsaved, checked, saved }) {
+  const changed = checked != saved;
+  return { saveDisabled: !(unsaved || changed), resetDisabled: isDefault && checked, hintHidden: !(otherUnsaved || changed) };
+}
+
 // minimal: nur die Pillen, die bei Platzmangel nie weichen (KEEP_PILLS), der
 // Überlauf-Knopf und das Suchfeld in seiner kleinsten sinnvollen Breite – für
 // Ziehgrenzen
@@ -1616,7 +2052,7 @@ function toolbarNeed(doc, minimal = false, searchMin = 160) {
   // der Knopfleiste steht (≡-Menü, Fensterknöpfe – das Padding ist darum
   // kleiner, siehe --mc-row-tail)
   const pad = parseFloat(win.getComputedStyle(content).paddingInlineEnd) || 0;
-  let need = 10 + Math.max(pad, 60) + rowTail(doc) + 12 + (minimal ? OVERFLOW_W : 0);
+  let need = 10 + Math.max(pad, todayBtnRoom(doc)) + rowTail(doc) + 12 + (minimal ? OVERFLOW_W : 0);
   let afterFirst = false;
   for (const li of content.children) {
     const id = li.getAttribute("item-id");
@@ -1697,11 +2133,99 @@ function overflowPills(ids) {
   return [...foreign, ...SQUEEZE_PILLS.map(pill => pill.filter(id => ids.includes(id))).filter(pill => pill.length)];
 }
 
+// Thunderbirds Pfeiltasten in der Symbolleiste kennen weder mc-squeezed noch hidden: der Fokus lief auf unsichtbare
+// Knöpfe, der sichtbare verlor seinen Tab-Platz. Darum bekommen ausgeblendete Einträge skip-focus (Marke
+// mc-skip-focus, damit Thunderbirds eigenes skip-focus bei Abstandhalter und Suchfeld bleibt)
+function syncSkipFocus(content) {
+  const items = [...content.querySelectorAll('li[is="customizable-element"]')].filter(li => li.id != OVERFLOW_ID);
+  const gone = li => li.hidden || li.hasAttribute("mc-squeezed");
+  for (const li of items) {
+    if (gone(li)) {
+      if (!li.classList.contains("skip-focus")) {
+        li.classList.add("skip-focus");
+        li.setAttribute("mc-skip-focus", "");
+      }
+    } else if (li.hasAttribute("mc-skip-focus")) {
+      li.classList.remove("skip-focus");
+      li.removeAttribute("mc-skip-focus");
+    }
+  }
+  // (Thunderbird nimmt dem Eintrag tabindex sofort wieder weg und reicht es an den Knopf weiter: Tab-Platz am Knopf suchen)
+  const stop = li => !!li.querySelector('.live-content button[tabindex="0"]');
+  const lost = items.filter(li => gone(li) && stop(li));
+  for (const li of lost) {
+    li.tabIndex = -1;
+  }
+  tabStopEnsure(items.filter(li => !gone(li)), lost.length > 0);
+}
+
+// Hat kein sichtbarer Eintrag mehr einen Tab-Platz (nur nach Verlust nötig), bekommt ihn der erste sichtbare ohne
+// skip-focus mit bedienbarem Knopf
+function tabStopEnsure(visible, lostOne) {
+  const stop = li => !!li.querySelector('.live-content button[tabindex="0"]');
+  if (!lostOne || visible.some(stop)) {
+    return;
+  }
+  const target = visible.find(li => !li.classList.contains("skip-focus") && !li.hasAttribute("disabled") && li.querySelector(".live-content button"));
+  if (target) {
+    target.tabIndex = 0;
+  }
+}
+
+// Halo abgeschaltet: keine Marke und kein skip-focus von uns bleibt zurück, auch nicht am ausgeblendeten Eintrag
+function clearSkipFocus(content) {
+  const items = [...content.querySelectorAll('li[is="customizable-element"]')];
+  let had = false;
+  for (const li of items) {
+    if (li.hasAttribute("mc-skip-focus")) {
+      had = true;
+      li.classList.remove("skip-focus");
+      li.removeAttribute("mc-skip-focus");
+    }
+  }
+  tabStopEnsure(items.filter(li => !li.hidden && li.id != OVERFLOW_ID), had);
+}
+
 function squeezeToolbar(doc, fits) {
   const content = doc.getElementById("unifiedToolbarContent");
   if (!content) {
     return;
   }
+  try {
+    squeezeToolbarCore(doc, content, fits);
+  } finally {
+    syncSkipFocus(content);
+    watchTabStop(content);
+  }
+}
+
+// Thunderbird vergibt den Tab-Platz auch selbst neu, wenn ein Knopf frei oder gesperrt wird (buttonenabled/buttondisabled,
+// unified-toolbar.mjs): hat dann kein Eintrag ohne skip-focus einen Tab-Platz, bekommt ihn der auslösende Eintrag, auch
+// ein eingeklappter (skip-focus prüft Thunderbird dort nur bei der Suche nach einem vorhandenen Platz). Die Toolbar war
+// so per Tab nicht erreichbar bis zum nächsten Einklappen. Danach zieht syncSkipFocus den Platz auf einen sichtbaren
+// Knopf (Thunderbirds Lauscher hängt früher am selben Element und läuft zuerst)
+const TAB_STOP_EVENTS = ["buttonenabled", "buttondisabled"];
+function watchTabStop(content) {
+  if (!content || content.__mcTabStop) {
+    return;
+  }
+  content.__mcTabStop = () => syncSkipFocus(content);
+  for (const type of TAB_STOP_EVENTS) {
+    content.addEventListener(type, content.__mcTabStop, true);
+  }
+}
+
+function unwatchTabStop(content) {
+  if (!content?.__mcTabStop) {
+    return;
+  }
+  for (const type of TAB_STOP_EVENTS) {
+    content.removeEventListener(type, content.__mcTabStop, true);
+  }
+  delete content.__mcTabStop;
+}
+
+function squeezeToolbarCore(doc, content, fits) {
   for (const li of content.querySelectorAll(":scope > li[mc-squeezed]")) {
     li.removeAttribute("mc-squeezed");
   }
@@ -2081,6 +2605,11 @@ function openOverflowMenu(doc, button) {
 
 function removeOverflowButton(doc) {
   squeezeToolbar(doc, () => true);
+  const content = doc.getElementById("unifiedToolbarContent");
+  if (content) {
+    unwatchTabStop(content);
+    clearSkipFocus(content);
+  }
   doc.getElementById(OVERFLOW_ID)?.remove();
   doc.getElementById("mcToolbarOverflowMenu")?.remove();
 }
@@ -2099,9 +2628,7 @@ function calendarNote(calendar) {
   if (!/\u26A0\uFE0F?\s*$/.test(name) || !/(^|\.)icloud\.com$/i.test(host)) {
     return null;
   }
-  return Services.locale.appLocaleAsBCP47.startsWith("de")
-    ? "iCloud markiert diese Liste mit ⚠️: Sie wurde in der Erinnerungen-App aktualisiert und wird nicht mehr über CalDAV abgeglichen – neue Erinnerungen erscheinen hier nicht."
-    : "iCloud marks this list with ⚠️: it was upgraded in the Reminders app and no longer syncs over CalDAV – new reminders won't appear here.";
+  return tr("iCloud marks this list with ⚠️: it was upgraded in the Reminders app and no longer syncs over CalDAV – new reminders won't appear here.");
 }
 
 // Kanten für die Toolbar-Zeile nur dort setzen, wo sie gebraucht werden:
@@ -2540,10 +3067,13 @@ const ToolbarStart = {
   // wofür eine gemerkte Anordnung gilt: Fensterbreite, Bereiche-Leiste, Breite der Today-Pane
   key(top) {
     const pane = top.document.getElementById("today-pane-panel");
-    return { width: top.innerWidth, side: !top.gSpacesToolbar?.isHidden, today: Math.round(pane?.getBoundingClientRect().width || 0) };
+    // btn: Today-Pane-Knopf gezeigt (GitHub #92), ohne ihn rückt das letzte Element nach rechts
+    return { width: top.innerWidth, side: !top.gSpacesToolbar?.isHidden, today: Math.round(pane?.getBoundingClientRect().width || 0),
+      btn: !top.document.documentElement?.hasAttribute("mc-no-today-btn") };
   },
   sameKey(a, b) {
-    return a.width == b.width && a.side == b.side && Math.abs(a.today - b.today) <= 1;
+    // (gemerkte Stellen älterer Fassungen ohne btn galten mit Knopf)
+    return a.width == b.width && a.side == b.side && Math.abs(a.today - b.today) <= 1 && (a.btn ?? true) == (b.btn ?? true);
   },
 
   // Anordnung der Leiste lesen und setzen
@@ -2579,6 +3109,7 @@ const ToolbarStart = {
       }
     }
     overflowButton(top.document, content).toggleAttribute("mc-squeezed", !place.away.length);
+    syncSkipFocus(content);
     content.toggleAttribute("mc-no-lead", !!place.noLead);
     const search = this.searchOf(content);
     lockSearch(content, search, !!place.lupe);

@@ -90,3 +90,15 @@ test("Kurzes Datum: Reihenfolge und Trennzeichen aus dem Muster des Systems, Tag
   const name = fmt(opts => (opts.dateStyle ? { formatToParts: () => [{ type: "month", value: "Nov" }] } : new Intl.DateTimeFormat("de-AT", opts)));
   assert.equal(name.format(tag), "06.11.2026");
 });
+
+test("Uhrzeit: systemTime gleich der Kurzform der Mailliste (09:05 Uhr; de, fr, es, it, en-US)", () => {
+  const { systemTime } = lade();
+  const d = new Date(2026, 11, 24, 9, 5);
+  for (const loc of ["de", "fr", "es", "it", "en-US"]) {
+    const make = opts => new Intl.DateTimeFormat(loc, opts);
+    assert.equal(systemTime(d, make), make({ timeStyle: "short" }).format(d), loc);
+  }
+  // nicht „09:05“ mit zwei Stellen erzwingen: Spanisch und Englisch (USA) ohne führende Null
+  assert.ok(!/^0/.test(systemTime(d, opts => new Intl.DateTimeFormat("es", opts))));
+  assert.ok(!/^0/.test(systemTime(d, opts => new Intl.DateTimeFormat("en-US", opts))));
+});

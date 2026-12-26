@@ -1299,6 +1299,9 @@ function hookMultiweekBuffer(mv, restorers) {
   // Suche) zeigt seinen Monat mit der Woche des Ersten oben, der Tag bleibt
   // gewählt; „vergangene Wochen“ (calendar.previousweeks.inview) zählt nicht
   // mehr. Scrollen rückt weiter wochenweise (__mcWeekNav, shift)
+  // Bei zwei bis vier Wochen (GitHub #94) steht stattdessen die Woche des
+  // Tages oben (monthDayOnTop); die Pfeile geben den Ersten und zeigen so
+  // weiter die Woche des Ersten oben
   const prevWeeks = () => Services.prefs.getIntPref("calendar.previousweeks.inview", 0);
   proto.goToDay = function (date) {
     if (!date || this.__mcWeekNav) {
@@ -1306,7 +1309,9 @@ function hookMultiweekBuffer(mv, restorers) {
     }
     const day = this.timezone ? date.getInTimezone(this.timezone) : date.clone();
     const first = day.clone();
-    first.day = 1;
+    if (!monthDayOnTop(this.weeksInView || Services.prefs.getIntPref("calendar.weeks.inview", MONTH_WEEKS))) {
+      first.day = 1;
+    }
     // Thunderbird zieht die vergangenen Wochen ab – hier wieder dazu
     first.day += 7 * prevWeeks();
     orig.goToDay.call(this, first);
@@ -1618,6 +1623,23 @@ function hookMultiweekBuffer(mv, restorers) {
 // switchCalendarView). Sichtbar sechs Wochen wie Apple Kalender (nur die Vorgabe –
 // eine eigene Einstellung bleibt)
 const MONTH_WEEKS = 6;
+// Monat mit zwei bis vier sichtbaren Wochen (GitHub #94, ändert Variante A vom
+// 17.11.2026 nur dafür): ein Tag von außen zeigt seine Woche oben statt der
+// Woche des Monatsersten, sonst läge er oft außerhalb des Bildes; ab fünf
+// Wochen bleibt die Woche des Ersten oben
+function monthDayOnTop(weeks) {
+  return weeks >= 2 && weeks <= 4;
+}
+// Monatsansicht „+N more“: welche Einträge eines Tages gekürzt werden. bottoms
+// sind die Unterkanten der Einträge, limit die des sichtbaren Bereichs; ragt
+// einer hinaus, fallen alle weg, die in die letzten 18 px (Platz für die Zeile
+// „+N more“) reichen. Liefert die Nummern der gekürzten Einträge
+function monthMoreCut(bottoms, limit) {
+  if (!bottoms.some(b => b > limit + 1)) {
+    return [];
+  }
+  return bottoms.flatMap((b, i) => (b > limit - 18 ? [i] : []));
+}
 // Thunderbirds Vorgabe vor der ersten Änderung (mehrere Fenster)
 let monthWeeksDefault = null;
 function hookMonthIsMultiweek(win, restorers) {
@@ -1942,6 +1964,25 @@ function timeTypeDigit(seg, buf, digit, [h, m], h12 = false) {
   return timeTypeDigit(seg, "", digit, [h, m], h12);
 }
 
+// Name und Grenzen eines Teilfelds für Vorleser (Rolle spinbutton); Schlüssel
+// sind englisch, tr() übersetzt beim Setzen
+function segAria(kind, seg) {
+  const t = {
+    time: { h: ["Hour", 0, 23], m: ["Minute", 0, 59], ap: ["AM/PM", 0, 1] },
+    date: { d: ["Day", 1, 31], m: ["Month", 1, 12], y: ["Year", 1, 9999] },
+  }[kind][seg];
+  return t ? { label: t[0], min: t[1], max: t[2] } : null;
+}
+
+function ariaSeg(el, kind, seg) {
+  const a = segAria(kind, seg);
+  if (a) {
+    el.setAttribute("aria-label", tr(a.label));
+    el.setAttribute("aria-valuemin", a.min);
+    el.setAttribute("aria-valuemax", a.max);
+  }
+}
+
 // Pfeil hoch/runter: nur das gewählte Feld ändert sich (Minuten 59 → 00 ohne
 // die Stunde), AM/PM wechselt die Tageshälfte
 function timeStep(seg, [h, m], dir) {
@@ -1973,6 +2014,7 @@ function timeSegEdit(win, io) {
       el.dataset.seg = seg;
       el.tabIndex = 0;
       el.setAttribute("role", "spinbutton");
+      ariaSeg(el, "time", seg);
       segs.push(el);
     } else {
       el.className = "mc-time-sep";
@@ -2392,8 +2434,118 @@ const AlarmAlerts = {
   showBefore: null,
   // Namen der Kalender, in die gerade das eigene „erledigt“ geschrieben wird (Name → Anzahl)
   writing: new Map(),
+  // Thunderbirds dismissAlarm nimmt die Zeitgeber ALLER Erinnerungen des Termins weg und stellt die übrigen nur neu,
+  // wenn das Speichern gelingt (schreibgeschützter Kalender oder abgelehntes Speichern: die zweite Erinnerung käme
+  // nie; wann genau er sie wegnimmt, hängt von der Version ab). Deshalb stellt halo.spaces für die übrigen
+  // Erinnerungen eigene Zeitgeber, unabhängig von Thunderbirds Liste: own (Schlüssel → Zeitgeber), seen (Schlüssel →
+  // Zeit der letzten Mitteilung), damit keine Erinnerung doppelt kommt, wenn Thunderbird sie doch selbst meldet.
+  own: new Map(),
+  seen: new Map(),
+  // Zuschlag auf den eigenen Zeitgeber: Thunderbird meldet zuerst, wenn er die Erinnerung noch selbst gestellt hat
+  KEEP_LATE_MS: 1500,
+  // weiter voraus stellt halo.spaces keine eigenen Zeitgeber (Thunderbird lädt seine Erinnerungen regelmäßig neu)
+  KEEP_AHEAD_MS: 6 * 3600 * 1000,
+  key(item, alarm) {
+    return `${item.hashId}|${alarm.icalString}`;
+  },
+  // Zeitpunkt einer Erinnerung in ms seit 1970 (ganztägige und schwebende Zeiten in der Zeitzone des Nutzers,
+  // wie Thunderbirds addAlarmsForItem); null ohne Zeit
+  alarmMs(item, alarm) {
+    const { cal } = ChromeUtils.importESModule("resource:///modules/calendar/calUtils.sys.mjs");
+    let d = cal.alarms.calculateAlarmDate(item, alarm);
+    if (!d) {
+      return null;
+    }
+    if (d.isDate || d.timezone?.isFloating) {
+      d = d.getInTimezone(cal.dtz.defaultTimezone);
+      d.isDate = false;
+    }
+    return d.nativeTime / 1000;
+  },
+  // nach einer Mitteilung: für die übrigen, noch kommenden Erinnerungen desselben Termins eigene Zeitgeber stellen
+  keep(item, fired) {
+    let alarms = [];
+    try {
+      alarms = item.getAlarms();
+    } catch (e) {
+      log("alarm keep error", String(e).slice(0, 120));
+    }
+    const now = Date.now();
+    for (const alarm of alarms) {
+      if (alarm.action != "DISPLAY" || alarm.icalString == fired.icalString) {
+        continue;
+      }
+      const key = this.key(item, alarm);
+      let at = null;
+      try {
+        at = this.alarmMs(item, alarm);
+      } catch (e) {
+        log("alarm keep time error", String(e).slice(0, 120));
+      }
+      if (at == null || at <= now || at - now > this.KEEP_AHEAD_MS || this.own.has(key)) {
+        continue;
+      }
+      const timer = setTimeout(() => {
+        this.own.delete(key);
+        this.fire(key, item, alarm).catch(e => log("alarm keep fire error", String(e).slice(0, 120)));
+      }, at - now + this.KEEP_LATE_MS);
+      this.own.set(key, timer);
+    }
+  },
+  // eigener Zeitgeber abgelaufen: nur melden, wenn Thunderbird es nicht selbst getan hat und den Termin samt
+  // dieser Erinnerung noch gibt (gelöscht, abgesagt, Kalender aus oder Erinnerung geändert: nichts)
+  async fire(key, item, alarm) {
+    if (this.seen.has(key) || !this.observer) {
+      return;
+    }
+    const calendar = item.calendar;
+    if (!calendar || calendar.getProperty("disabled") || calendar.getProperty("suppressAlarms")) {
+      return;
+    }
+    let fresh = await calendar.getItem(item.id);
+    if (fresh && item.recurrenceId) {
+      const info = fresh.recurrenceInfo;
+      const rid = item.recurrenceId;
+      // getOccurrenceFor liefert auch für gelöschte Tage ein Vorkommen: nur melden, wenn es noch besteht
+      // (Ausnahme für diesen Tag oder Treffer im Bereich von einer Sekunde)
+      let besteht = false;
+      try {
+        if (info?.getExceptionFor?.(rid)) {
+          besteht = true;
+        } else if (info) {
+          // Bereich eine Sekunde (ganztägig: einen Tag) vor bis nach dem Vorkommen, ohne Höchstzahl: bei reinem Datum
+          // wirkt „second += 1“ nicht, bei Anfang = Ende und bei Höchstzahl 1 findet Thunderbird das Vorkommen nicht
+          const { cal } = ChromeUtils.importESModule("resource:///modules/calendar/calUtils.sys.mjs");
+          const von = rid.clone();
+          const bis = rid.clone();
+          von.addDuration(cal.createDuration(rid.isDate ? "-P1D" : "-PT1S"));
+          bis.addDuration(cal.createDuration(rid.isDate ? "P1D" : "PT1S"));
+          besteht = (info.getOccurrences(von, bis, 0) || []).some(o => o.recurrenceId && o.recurrenceId.compare(rid) == 0);
+        }
+      } catch (e) {
+        log("alarm occurrence check error", String(e).slice(0, 120));
+        besteht = true;
+      }
+      fresh = besteht ? info.getOccurrenceFor(rid) || null : null;
+    }
+    // erledigte Aufgaben melden nicht (wie Thunderbird)
+    if (!fresh || fresh.status == "CANCELLED" || fresh.isCompleted || this.seen.has(key)) {
+      return;
+    }
+    const same = fresh.getAlarms().find(a => a.action == "DISPLAY" && a.icalString == alarm.icalString);
+    const at = same ? this.alarmMs(fresh, same) : null;
+    if (at == null || Math.abs(Date.now() - at) > 60000 + this.KEEP_LATE_MS) {
+      return;
+    }
+    this.onAlarm(fresh, same);
+  },
   // wie „Dismiss“ im Erinnerungsfenster (wiederholte Termine: nur dieses Vorkommen)
   dismiss(item, alarm) {
+    try {
+      this.keep(item, alarm);
+    } catch (e) {
+      log("alarm keep error", String(e).slice(0, 120));
+    }
     const name = item.calendar?.name || "";
     const done = () => {
       const n = (this.writing.get(name) || 1) - 1;
@@ -2458,6 +2610,11 @@ const AlarmAlerts = {
       }
     }
     this.observer = null;
+    for (const timer of this.own.values()) {
+      clearTimeout(timer);
+    }
+    this.own.clear();
+    this.seen.clear();
     if (this.showBefore != null) {
       Services.prefs.getDefaultBranch("").setBoolPref(ALARM_SHOW_PREF, this.showBefore);
       this.showBefore = null;
@@ -2478,6 +2635,17 @@ const AlarmAlerts = {
     if (alarm.action != "DISPLAY" || Services.prefs.getBoolPref(ALARM_SHOW_PREF, false)) {
       return;
     }
+    // dieselbe Erinnerung nur einmal melden (Thunderbird und der eigene Zeitgeber, siehe keep())
+    const key = this.key(item, alarm), now = Date.now();
+    if (now - (this.seen.get(key) ?? -Infinity) < 60000) {
+      return;
+    }
+    for (const [k, t] of this.seen) {
+      if (now - t > 600000) {
+        this.seen.delete(k);
+      }
+    }
+    this.seen.set(key, now);
     // abgesagte Termine und abgelehnte Einladungen wie Thunderbird nicht melden
     if (item.status == "CANCELLED") {
       return;
@@ -2568,6 +2736,7 @@ function inlineDateEdit(win, io) {
       el.dataset.seg = seg;
       el.tabIndex = 0;
       el.setAttribute("role", "spinbutton");
+      ariaSeg(el, "date", seg);
       segs.push(el);
     } else {
       el.className = "mc-time-sep";
@@ -2594,6 +2763,10 @@ function inlineDateEdit(win, io) {
       }
       if (el.dataset.seg) {
         el.setAttribute("aria-valuetext", el.textContent);
+        const n = parseInt(el.textContent, 10);
+        if (Number.isInteger(n)) {
+          el.setAttribute("aria-valuenow", n);
+        }
       }
     });
   };
@@ -2947,54 +3120,54 @@ function hookDateTimePickers(win) {
 // ---------------------------------------------------------------------------
 const EMOJI_PREF = "extensions.mailcards.calendarEmoji";
 const EMOJI_RULES = [
-  ["🎂", { stems: ["geburtstag", "birthday", "rodjendan", "rođendan"], words: ["bday"] }],
+  ["🎂", { stems: ["geburtstag", "birthday", "rodjendan", "rođendan", "anniversaire", "cumpleaños", "cumpleanos", "compleanno"], words: ["bday"] }],
   ["🎃", { stems: ["halloween"] }],
-  ["🎄", { stems: ["weihnacht", "christmas", "xmas", "nikolaus", "advent"] }],
-  ["🎆", { stems: ["silvester", "new year"] }],
-  ["🐣", { stems: ["ostern", "easter"] }],
-  ["💍", { stems: ["hochzeit", "wedding"] }],
-  ["🐾", { stems: ["tierarzt", "tierärzt"], words: ["vet"] }],
-  ["🦷", { stems: ["zahnarzt", "zahnärzt", "kieferchirurg", "kieferorthop", "dentist", "zahnreinigung"] }],
-  ["💉", { stems: ["impfung", "vaccin", "blutabnahme"] }],
-  ["🏥", { stems: ["krankenhaus", "spital", "hospital"] }],
+  ["🎄", { stems: ["weihnacht", "christmas", "xmas", "nikolaus", "advent"], words: ["noël", "navidad", "natale"] }],
+  ["🎆", { stems: ["silvester", "new year", "nouvel an", "nochevieja", "año nuevo", "capodanno", "réveillon"] }],
+  ["🐣", { stems: ["ostern", "easter", "pâques"], words: ["pascua", "pasqua"] }],
+  ["💍", { stems: ["hochzeit", "wedding", "mariage", "matrimonio", "nozze"], words: ["boda", "bodas", "noces"] }],
+  ["🐾", { stems: ["tierarzt", "tierärzt", "vétérinaire", "veterinaire", "veterinario"], words: ["vet", "veterinaria"] }],
+  ["🦷", { stems: ["zahnarzt", "zahnärzt", "kieferchirurg", "kieferorthop", "dentist", "zahnreinigung", "dentaire", "dentale", "orthodont", "odontolog"] }],
+  ["💉", { stems: ["impfung", "vaccin", "blutabnahme", "vacuna", "prise de sang", "análisis de sangre", "analisi del sangue", "prélèvement sanguin"] }],
+  ["🏥", { stems: ["krankenhaus", "spital", "hospital", "hôpital", "hopital", "ospedale", "clinique", "clínica"] }],
   // „Ordination“ nur am Wortanfang (nicht in „Koordination“)
-  ["🩺", { stems: ["arzt", "ärztin", "doctor", "therapie", "physio", "untersuchung", "befund"], re: /(?<![\p{L}\p{N}])ordination/u }],
-  ["💇", { stems: ["friseur", "frisör", "haircut", "beauty", "kosmetik", "maniküre", "pediküre"] }],
-  ["✈️", { stems: ["flughafen", "airport", "abflug", "rückflug", "flight"], words: ["flug"] }],
-  ["🚆", { stems: ["bahnhof"], words: ["zug", "bahn", "train", "öbb"] }],
-  ["🏖️", { stems: ["urlaub", "ferien", "vacation", "holiday", "strand"] }],
-  ["🧘", { stems: ["yoga", "pilates", "meditation"] }],
-  ["🏃", { stems: ["joggen", "laufen", "marathon"], words: ["run", "lauf"] }],
-  ["🏊", { stems: ["schwimm"], words: ["swim"] }],
-  ["⚽", { stems: ["fußball", "fussball", "soccer"], words: ["match"] }],
+  ["🩺", { stems: ["arzt", "ärztin", "doctor", "therapie", "physio", "untersuchung", "befund", "médecin", "medecin", "docteur", "médico", "dottor", "fisioterap", "kinésith", "visite médicale", "visita medica"], re: /(?<![\p{L}\p{N}])ordination/u }],
+  ["💇", { stems: ["friseur", "frisör", "haircut", "beauty", "kosmetik", "maniküre", "pediküre", "coiffeur", "coiffure", "peluquer", "parrucchier", "manucure", "manicura", "estetista"] }],
+  ["✈️", { stems: ["flughafen", "airport", "abflug", "rückflug", "flight", "aéroport", "aeroport", "aeropuerto", "aeroporto", "vol retour", "vol aller", "vol pour"], words: ["flug", "vuelo", "volo", "avion", "avión"] }],
+  ["🚆", { stems: ["bahnhof", "stazione", "estación"], words: ["zug", "bahn", "train", "öbb", "gare", "tren", "treno", "sncf", "renfe", "trenitalia"] }],
+  ["🏖️", { stems: ["urlaub", "ferien", "vacation", "holiday", "strand", "vacances", "vacacion", "vacanz", "playa", "spiaggia", "congés"], words: ["ferie"] }],
+  ["🧘", { stems: ["yoga", "pilates", "meditation", "méditation", "meditaci", "meditazion"] }],
+  ["🏃", { stems: ["joggen", "laufen", "marathon"], words: ["run", "lauf", "correr", "corsa", "courir"] }],
+  ["🏊", { stems: ["schwimm", "natation", "piscine", "natación", "piscina", "nuoto"], words: ["swim", "nager", "nadar"] }],
+  ["⚽", { stems: ["fußball", "fussball", "soccer", "fútbol", "futbol"], words: ["match", "calcio", "partido", "partita"] }],
   ["🎾", { stems: ["tennis", "padel"] }],
   ["⛷️", { stems: ["skifahren", "skitag", "skiurlaub"], words: ["ski"] }],
-  ["🏋️", { stems: ["training", "fitness", "workout", "turnen"], words: ["gym", "sport"] }],
-  ["🎓", { stems: ["sponsion", "graduation", "matura", "abschlussfeier"] }],
-  ["📚", { stems: ["schule", "schul", "englisch", "mathe", "nachhilfe", "prüfung", "hausübung", "hausaufgabe", "vorlesung", "lernen", "exam"], words: ["uni", "kurs", "course"] }],
-  ["🏠", { stems: ["home office", "homeoffice"] }],
-  ["📞", { stems: ["telefon", "anruf"], words: ["call", "zoom", "teams", "webex", "facetime"] }],
-  ["👥", { stems: ["meeting", "besprechung", "jour fixe", "standup", "workshop"] }],
-  ["☕", { stems: ["kaffee", "coffee"] }],
-  ["🍽️", { stems: ["mittagessen", "abendessen", "frühstück", "breakfast", "brunch", "lunch", "dinner", "restaurant"], words: ["essen"] }],
-  ["🍻", { stems: ["stammtisch"], words: ["bier", "drinks", "beer"] }],
-  ["🎉", { stems: ["party", "feier", "fest "] }],
-  ["🎵", { stems: ["konzert", "concert", "klavier", "gitarre", "musikschule", "chorprobe"] }],
-  ["🎬", { stems: ["kino", "movie"] }],
-  ["🎭", { stems: ["theater", "musical"], words: ["oper"] }],
-  ["⚖️", { stems: ["gericht", "anwalt", "verhandlung", "notar"] }],
+  ["🏋️", { stems: ["training", "fitness", "workout", "turnen", "entraînement", "entrainement", "entrenamiento", "allenamento", "musculation", "gimnasio", "palestra", "salle de sport", "gimnasia", "ginnastica"], words: ["gym", "sport", "deporte"] }],
+  ["🎓", { stems: ["sponsion", "graduation", "matura", "abschlussfeier", "remise des diplômes", "graduación", "graduacion", "laurea"] }],
+  ["📚", { stems: ["schule", "schul", "englisch", "mathe", "nachhilfe", "prüfung", "hausübung", "hausaufgabe", "vorlesung", "lernen", "exam", "école", "ecole", "escuela", "scuola", "colegio", "esame", "université", "universidad", "università", "lezione", "devoirs", "deberes", "compiti"], words: ["uni", "kurs", "course", "cours", "clase"] }],
+  ["🏠", { stems: ["home office", "homeoffice", "télétravail", "teletrabajo", "telelavoro", "smart working"] }],
+  ["📞", { stems: ["telefon", "anruf", "téléphon", "teléfon"], words: ["call", "zoom", "teams", "webex", "facetime", "appel", "llamada", "chiamata", "visio", "videollamada", "videochiamata"] }],
+  ["👥", { stems: ["meeting", "besprechung", "jour fixe", "standup", "workshop", "réunion", "reunión", "riunione"] }],
+  ["☕", { stems: ["kaffee", "coffee", "caffè", "un café"] }],
+  ["🍽️", { stems: ["mittagessen", "abendessen", "frühstück", "breakfast", "brunch", "lunch", "dinner", "restaurant", "déjeuner", "dejeuner", "petit-déj", "dîner", "almuerzo", "desayuno", "pranzo", "colazione", "ristorante", "restaurante"], words: ["essen", "cena", "cenar", "comida", "souper"] }],
+  ["🍻", { stems: ["stammtisch"], words: ["bier", "drinks", "beer", "apéro", "apero", "aperitivo", "bière", "cerveza", "birra", "copas"] }],
+  ["🎉", { stems: ["party", "feier", "fest "], words: ["fête", "fiesta", "festa", "soirée"] }],
+  ["🎵", { stems: ["konzert", "concert", "klavier", "gitarre", "musikschule", "chorprobe", "concierto", "guitare", "guitarra", "chitarra"] }],
+  ["🎬", { stems: ["kino", "movie", "cinéma"], words: ["cine"] }],
+  ["🎭", { stems: ["theater", "musical", "théâtre", "teatro"], words: ["oper", "opéra", "ópera"] }],
+  ["⚖️", { stems: ["gericht", "anwalt", "verhandlung", "notar", "avocat", "abogado", "avvocato", "notaire", "notario", "notaio", "juzgado", "udienza"] }],
   // „Steuer“ auch in „Einkommensteuer“, aber nicht in Lenkungsgremien
   // („Steuerung(sgruppe)“, „Steuerkreis“, „Steuergruppe“)
-  ["💰", { stems: ["finanzamt", "steuerberat"], words: ["bank"], re: /steuer(?!ung|kreis|gruppe)/u }],
-  ["🛒", { stems: ["einkauf", "shopping", "supermarkt"] }],
-  ["📦", { stems: ["umzug", "paket", "lieferung"] }],
-  ["🚗", { stems: ["werkstatt", "pickerl", "reifenwechsel", "autoservice"], words: ["auto"] }],
-  ["🔧", { stems: ["handwerker", "installateur", "reparatur", "elektriker"] }],
-  ["🛁", { stems: ["badezimmer"], words: ["bad"] }],
-  ["💻", { stems: ["laptop", "computer"] }],
-  ["🧹", { stems: ["putzen", "reinigung", "putzfrau"] }],
-  ["👶", { stems: ["baby", "kindergarten", "kita"] }],
-  ["🐶", { stems: ["hund", "gassi"] }],
+  ["💰", { stems: ["finanzamt", "steuerberat", "impôt", "impuesto", "imposte", "comptable", "commercialista", "contable"], words: ["bank", "banque", "banco", "banca"], re: /steuer(?!ung|kreis|gruppe)/u }],
+  ["🛒", { stems: ["einkauf", "shopping", "supermarkt", "supermarché", "supermercado", "supermercato", "faire les courses"], words: ["compras", "spesa", "achats"] }],
+  ["📦", { stems: ["umzug", "paket", "lieferung", "déménagement", "mudanza", "trasloco", "paquet", "pacco", "livraison", "consegna"], words: ["colis", "entrega"] }],
+  ["🚗", { stems: ["werkstatt", "pickerl", "reifenwechsel", "autoservice", "contrôle technique", "revisione", "meccanico", "mecánico", "mécanicien"], words: ["auto", "voiture", "coche", "macchina", "itv"] }],
+  ["🔧", { stems: ["handwerker", "installateur", "reparatur", "elektriker", "plombier", "fontaner", "idraulico", "électricien", "electricista", "elettricista", "réparation", "reparación", "riparazione"] }],
+  ["🛁", { stems: ["badezimmer", "salle de bain", "cuarto de baño"], words: ["bad", "bagno", "baño"] }],
+  ["💻", { stems: ["laptop", "computer", "ordinateur", "ordenador", "portátil", "portatile"] }],
+  ["🧹", { stems: ["putzen", "reinigung", "putzfrau", "nettoyage", "limpieza", "pulizie", "ménage"] }],
+  ["👶", { stems: ["baby", "kindergarten", "kita", "bébé", "bebé", "bambin", "crèche", "creche", "guardería", "asilo nido", "maternelle"] }],
+  ["🐶", { stems: ["hund", "gassi", "passeggiata col cane", "passeggiata con il cane"], words: ["chien", "perro", "chiot", "cachorro"] }],
 ].map(([emoji, { stems = [], words = [], re = null }]) => ({
   emoji,
   stems,
@@ -3289,6 +3462,33 @@ function calSearchGroups(entries, today, tomorrow) {
   return groups;
 }
 
+// Greift der Pfeil nach unten im Suchfeld in die Kalender-Trefferliste? Nur mit Kalender-Tab vorn,
+// sonst gehört die Taste der Suche des jeweiligen Bereichs (Vorschläge der Mail-Suche)
+function calSearchKeyApplies(tabMode, key, panelHidden, inSearchBar) {
+  return key == "ArrowDown" && tabMode == "calendar" && !panelHidden && !!inSearchBar;
+}
+
+// Nächste Zeile der Trefferliste per Tastatur: Pfeil nach unten/oben, Pos1/Ende;
+// ohne gewählte Zeile (index < 0) beginnt Pfeil nach unten oben, Pfeil nach oben unten
+function calSearchStep(count, index, key) {
+  if (count <= 0) {
+    return -1;
+  }
+  if (key == "Home") {
+    return 0;
+  }
+  if (key == "End") {
+    return count - 1;
+  }
+  if (key == "ArrowDown") {
+    return index < 0 ? 0 : Math.min(index + 1, count - 1);
+  }
+  if (key == "ArrowUp") {
+    return index < 0 ? count - 1 : Math.max(index - 1, 0);
+  }
+  return index;
+}
+
 const CalSearch = {
   // Zustand je Fenster: Suchbegriff, geladene Termine, Beobachter
   state(w) {
@@ -3312,6 +3512,7 @@ const CalSearch = {
     const list = d.createElementNS(X, "div");
     list.className = "mc-cal-search-list";
     list.setAttribute("role", "listbox");
+    list.setAttribute("aria-label", tr("Search Calendar"));
     const empty = d.createElementNS(X, "div");
     empty.className = "mc-cal-search-empty";
     empty.textContent = tr("No Results");
@@ -3327,24 +3528,77 @@ const CalSearch = {
     });
     panel.addEventListener("dblclick", event => {
       const item = rowOf(event)?.__mcItem;
-      if (!item) {
-        return;
-      }
-      try {
-        if (Services.prefs.getBoolPref("calendar.events.defaultActionEdit", true)) {
-          w.modifyEventWithDialog(item, true);
-        } else {
-          w.openEventDialogForViewing(item);
-        }
-      } catch (e) {
-        log("cal search open error", e);
+      if (item) {
+        this.open(w, item);
       }
     });
+    // Tastatur: Pfeile wählen, Eingabetaste öffnet, Escape zurück ins Suchfeld
+    panel.addEventListener("keydown", event => {
+      const rows = [...panel.querySelectorAll(".mc-cal-search-row")];
+      const row = rowOf(event);
+      if (event.key == "Escape") {
+        event.preventDefault();
+        this.searchField(w)?.focus();
+      } else if (event.key == "Enter" && row?.__mcItem) {
+        event.preventDefault();
+        this.open(w, row.__mcItem);
+      } else if (["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) {
+        event.preventDefault();
+        const next = rows[calSearchStep(rows.length, rows.indexOf(row), event.key)];
+        if (next) {
+          this.focusRow(w, next);
+        }
+      }
+    });
+    // aus dem Suchfeld mit Pfeil nach unten in die Liste
+    if (!w.__mcCalSearchKey) {
+      w.__mcCalSearchKey = event => {
+        const tabMode = w.document.getElementById("tabmail")?.currentTabInfo?.mode?.name;
+        if (!calSearchKeyApplies(tabMode, event.key, panel.hidden, event.target?.closest?.("global-search-bar"))) {
+          return;
+        }
+        const row = panel.querySelector(".mc-cal-search-row[selected]") || panel.querySelector(".mc-cal-search-row");
+        if (row) {
+          event.preventDefault();
+          event.stopPropagation();
+          this.focusRow(w, row);
+        }
+      };
+      w.document.addEventListener("keydown", w.__mcCalSearchKey, true);
+    }
     return panel;
+  },
+
+  searchField(w) {
+    return w.document.querySelector("global-search-bar");
+  },
+
+  // Zeile fokussieren und wählen (Vorleser: aria-selected)
+  focusRow(w, row) {
+    row.focus();
+    row.scrollIntoView?.({ block: "nearest" });
+    this.select(w, row);
+  },
+
+  // Termin öffnen wie der Doppelklick
+  open(w, item) {
+    try {
+      if (Services.prefs.getBoolPref("calendar.events.defaultActionEdit", true)) {
+        w.modifyEventWithDialog(item, true);
+      } else {
+        w.openEventDialogForViewing(item);
+      }
+    } catch (e) {
+      log("cal search open error", e);
+    }
   },
 
   // Bereich samt Zustand entfernen (Erweiterung beendet)
   remove(w) {
+    if (w.__mcCalSearchKey) {
+      w.document.removeEventListener("keydown", w.__mcCalSearchKey, true);
+      delete w.__mcCalSearchKey;
+    }
     this.unwatch(w);
     w.document.getElementById("mc-cal-search")?.remove();
     w.document.documentElement.removeAttribute("mc-cal-searching");
@@ -3356,8 +3610,10 @@ const CalSearch = {
     const item = row.__mcItem;
     for (const other of w.document.querySelectorAll("#mc-cal-search .mc-cal-search-row[selected]")) {
       other.removeAttribute("selected");
+      other.setAttribute("aria-selected", "false");
     }
     row.setAttribute("selected", "");
+    row.setAttribute("aria-selected", "true");
     this.state(w).selected = item.hashId;
     try {
       const view = w.currentView();
@@ -3574,6 +3830,7 @@ const CalSearch = {
       for (const e of g.items) {
         const row = el("mc-cal-search-row");
         row.setAttribute("role", "option");
+        row.setAttribute("tabindex", "-1");
         row.__mcItem = e.item;
         const icon = el("mc-cal-search-icon");
         icon.style.setProperty("--mc-cal-color", e.item.calendar?.getProperty("color") || "#007AFF");
@@ -3585,8 +3842,11 @@ const CalSearch = {
             time = "";
           }
         }
+        row.setAttribute("aria-label", `${e.item.title || ""}, ${time}`);
         row.append(icon, el("mc-cal-search-title", e.item.title || ""), el("mc-cal-search-time", time));
-        row.toggleAttribute("selected", !!st.selected && e.item.hashId == st.selected);
+        const isSel = !!st.selected && e.item.hashId == st.selected;
+        row.toggleAttribute("selected", isSel);
+        row.setAttribute("aria-selected", String(isSel));
         group.append(row);
       }
       out.push(group);
@@ -3699,10 +3959,17 @@ function splitSeries(parent, rid) {
 
 // Serie parent so, wie sie jetzt im Kalender steht, und ihr Teil vor rid. Zwischen Rückfrage, Dialog und Speichern
 // kann sie sich geändert haben (eine gemeldete Erinnerung wird als erledigt in die Serie geschrieben); mit dem alten
-// Stand lehnt der Kalender das Kürzen ab, und die alte Serie liefe neben der neuen weiter
+// Stand lehnt der Kalender das Kürzen ab, und die alte Serie liefe neben der neuen weiter.
+// Scheitert das Nachlesen, wird mit dem bekannten Stand gekürzt (wie bei einer nicht mehr gefundenen Serie):
+// sonst wäre der neue Teil schon angelegt und die alte Serie liefe ungekürzt weiter
 async function currentHead(parent, rid, split) {
-  const now = await parent.calendar.getItem(parent.id);
-  const head = now && splitSeries(now, rid)?.head;
+  let head = null, now = null;
+  try {
+    now = await parent.calendar.getItem(parent.id);
+    head = now && splitSeries(now, rid)?.head;
+  } catch (e) {
+    log("series reread error", String(e).slice(0, 160));
+  }
   return head ? { head, old: now } : { head: split.head, old: parent };
 }
 
@@ -3913,6 +4180,18 @@ function hookOccurrencePrompt(win, restorers) {
   });
 }
 
+// „Diesen und folgende“ legt den neuen Teil und das Kürzen der alten Serie in einem Stapel an;
+// fehlt Thunderbirds Stapel (andere Version), würde nur angelegt und die alte Serie liefe weiter.
+// Schon vor dem Dialog prüfen, auch ob der Stapel von außen sichtbar ist (calendar-item-editing.js
+// legt ihn mit var an); sonst schlüge erst das Speichern fehl und die Eingabe ginge verloren
+function seriesBatchAvailable(win) {
+  return typeof win?.startBatchTransaction == "function" && typeof win?.endBatchTransaction == "function" &&
+    "gCalBatchTransaction" in win;
+}
+function seriesBatchStarted(win) {
+  return typeof win?.gCalBatchTransaction?.commit == "function";
+}
+
 function hookFollowingOccurrences(win, restorers) {
   const { cal } = ChromeUtils.importESModule("resource:///modules/calendar/calUtils.sys.mjs");
   const { CalModifyTransaction } = ChromeUtils.importESModule("resource:///modules/CalTransactionManager.sys.mjs");
@@ -3978,6 +4257,10 @@ function hookFollowingOccurrences(win, restorers) {
     }
     const parent = occ.parentItem;
     const split = answer == 2 ? splitSeries(parent, occ.recurrenceId) : null;
+    if (answer == 2 && split && !seriesBatchAvailable(win)) {
+      log("following: no batch transaction, opening whole series");
+      return origModify.call(this, parent, false, initialDate);
+    }
     if (answer == 3 || (answer == 2 && !split)) {
       return origModify.call(this, parent, false, initialDate);
     }
@@ -3993,9 +4276,14 @@ function hookFollowingOccurrences(win, restorers) {
       if (added) {
         return win.doTransaction("modify", newItem, calendar, originalItem, listener, extResponse);
       }
-      added = true;
       win.startBatchTransaction();
       const batch = win.gCalBatchTransaction;
+      if (!seriesBatchStarted(win)) {
+        win.endBatchTransaction();
+        log("following: no batch after start, nothing added");
+        throw new Error("no batch transaction");
+      }
+      added = true;
       let adding;
       try {
         adding = win.doTransaction("add", newItem, calendar, null, listener, extResponse);
@@ -4021,7 +4309,7 @@ function hookFollowingOccurrences(win, restorers) {
     win.openEventDialog(split.tail, parent.calendar, "modify", onSave, initialDate);
     return undefined;
   };
-  win.modifyEventWithDialog = modify;
+  const following = wrapFn(win, "modifyEventWithDialog", () => modify);
 
   const origDelete = ctrl.deleteOccurrences;
   ctrl.deleteOccurrences = function (items, useParent, noConfirm, ...rest) {
@@ -4049,9 +4337,7 @@ function hookFollowingOccurrences(win, restorers) {
     return undefined;
   };
   restorers.push(() => {
-    if (win.modifyEventWithDialog === modify) {
-      win.modifyEventWithDialog = origModify;
-    }
+    following.restore();
     ctrl.deleteOccurrences = origDelete;
     delete win.__mcFollowing;
   });

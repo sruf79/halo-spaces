@@ -72,3 +72,16 @@ test("Begrüßung hell: liegende Röhre quer, stehende Röhre waagrecht mit T7.2
   assert.ok(!WC.includes("rgba(52, 56, 70") && !WC.includes("#C6C8CF"), "T6-Werte in welcome.css");
   assert.doesNotMatch(WC, /max-resolution: 1\.49dppx\) \{\s*\.rq-rand/);
 });
+
+test("Begrüßung Fassung 48: Schein bis 29,8 px, weiter Schein entfällt, Hauch an den langen Seiten, dunkel Space-Farbe 72 % mit Weiß, 50 %", () => {
+  const lt = block(WC, ".lt");
+  assert.equal(wert(lt, "--hd"), "45%");
+  assert.ok(wert(lt, "--rundum").endsWith("calc(var(--st)*0),transparent) 29.8px)"), wert(lt, "--rundum"));
+  assert.ok(!/\) (30|31|32|33|34|35|36)px/.test(wert(lt, "--rundum")), "Licht reicht über 29,8 px");
+  assert.match(wert(lt, "background"), /5px 17px at 12px 50%.*5px 17px at 60px 50%.*var\(--rundum\)/);
+  assert.match(wert(block(WC, ".p5 .lt"), "background"), /17px 5px at 50% 12px.*17px 5px at 50% 60px.*var\(--rundum\)/);
+  assert.ok(!WC.includes("14px 5px") && !WC.includes("15px 4px"), "weiter Schein noch da");
+  const d = WC.slice(WC.indexOf("@media (prefers-color-scheme: dark)", WC.indexOf(".k3 {")));
+  assert.equal(wert(block(d, "  .lt"), "--hauch"), "color-mix(in srgb, var(--c) 72%, white)");
+  assert.equal(wert(block(d, "  .lt"), "--hd"), "50%");
+});

@@ -365,8 +365,19 @@ h2 {
   top: -12px;
   width: 72px;
   height: 72px;
-  background: radial-gradient(circle closest-side,color-mix(in srgb,var(--l) var(--in),transparent) 0px,color-mix(in srgb,var(--l) var(--in),transparent) 18px,color-mix(in srgb,var(--l) calc(var(--st)*1.0),transparent) 19px,color-mix(in srgb,var(--l) calc(var(--st)*.983),transparent) 20px,color-mix(in srgb,var(--l) calc(var(--st)*.936),transparent) 21px,color-mix(in srgb,var(--l) calc(var(--st)*.864),transparent) 22px,color-mix(in srgb,var(--l) calc(var(--st)*.774),transparent) 23px,color-mix(in srgb,var(--l) calc(var(--st)*.672),transparent) 24px,color-mix(in srgb,var(--l) calc(var(--st)*.564),transparent) 25px,color-mix(in srgb,var(--l) calc(var(--st)*.457),transparent) 26px,color-mix(in srgb,var(--l) calc(var(--st)*.355),transparent) 27px,color-mix(in srgb,var(--l) calc(var(--st)*.263),transparent) 28px,color-mix(in srgb,var(--l) calc(var(--st)*.184),transparent) 29px,color-mix(in srgb,var(--l) calc(var(--st)*.119),transparent) 30px,color-mix(in srgb,var(--l) calc(var(--st)*.07),transparent) 31px,color-mix(in srgb,var(--l) calc(var(--st)*.035),transparent) 32px,color-mix(in srgb,var(--l) calc(var(--st)*.014),transparent) 33px,color-mix(in srgb,var(--l) calc(var(--st)*.004),transparent) 34px,color-mix(in srgb,var(--l) calc(var(--st)*0),transparent) 35px,color-mix(in srgb,var(--l) calc(var(--st)*0),transparent) 36px);
+  --hauch: var(--c);
+  --hd: 45%;
+  --rundum: radial-gradient(circle closest-side,color-mix(in srgb,var(--l) var(--in),transparent) 0px,color-mix(in srgb,var(--l) var(--in),transparent) 18px,color-mix(in srgb,var(--l) calc(var(--st)*1.0),transparent) 19px,color-mix(in srgb,var(--l) calc(var(--st)*.975),transparent) 20px,color-mix(in srgb,var(--l) calc(var(--st)*.906),transparent) 21px,color-mix(in srgb,var(--l) calc(var(--st)*.803),transparent) 22px,color-mix(in srgb,var(--l) calc(var(--st)*.677),transparent) 23px,color-mix(in srgb,var(--l) calc(var(--st)*.539),transparent) 24px,color-mix(in srgb,var(--l) calc(var(--st)*.399),transparent) 25px,color-mix(in srgb,var(--l) calc(var(--st)*.267),transparent) 26px,color-mix(in srgb,var(--l) calc(var(--st)*.153),transparent) 27px,color-mix(in srgb,var(--l) calc(var(--st)*.065),transparent) 28px,color-mix(in srgb,var(--l) calc(var(--st)*.013),transparent) 29px,color-mix(in srgb,var(--l) calc(var(--st)*0),transparent) 29.8px);
+  /* Fassung 48 (26.12.2026, wie .mc-roehre-licht): Schein kreisrund von 19 bis 29,8 px, kein weiter Schein, dazu ein
+     Hauch an den beiden langen Seiten der Röhre auf Höhe der Kreismitte (5 px in die Röhre, 17 px entlang); stehende
+     Röhre: links und rechts */
+  background: radial-gradient(5px 17px at 12px 50%, color-mix(in srgb,var(--hauch) var(--hd),transparent) 0%,color-mix(in srgb,var(--hauch) calc(var(--hd)*0.62),transparent) 35%,color-mix(in srgb,var(--hauch) calc(var(--hd)*0.18),transparent) 70%,transparent 100%), radial-gradient(5px 17px at 60px 50%, color-mix(in srgb,var(--hauch) var(--hd),transparent) 0%,color-mix(in srgb,var(--hauch) calc(var(--hd)*0.62),transparent) 35%,color-mix(in srgb,var(--hauch) calc(var(--hd)*0.18),transparent) 70%,transparent 100%), var(--rundum);
   transition: opacity 0.2s ease;
+}
+
+/* liegende Röhre (fünfter Platz): Hauch oben und unten */
+.p5 .lt {
+  background: radial-gradient(17px 5px at 50% 12px, color-mix(in srgb,var(--hauch) var(--hd),transparent) 0%,color-mix(in srgb,var(--hauch) calc(var(--hd)*0.62),transparent) 35%,color-mix(in srgb,var(--hauch) calc(var(--hd)*0.18),transparent) 70%,transparent 100%), radial-gradient(17px 5px at 50% 60px, color-mix(in srgb,var(--hauch) var(--hd),transparent) 0%,color-mix(in srgb,var(--hauch) calc(var(--hd)*0.62),transparent) 35%,color-mix(in srgb,var(--hauch) calc(var(--hd)*0.18),transparent) 70%,transparent 100%), var(--rundum);
 }
 
 .kr {
@@ -386,7 +397,7 @@ h2 {
   position: absolute;
   inset: 0;
   border-radius: 50%;
-  box-shadow: 0 0 4px 2.5px color-mix(in srgb, var(--c) var(--na), transparent), 0 0 14px 5px color-mix(in srgb, var(--l) var(--we), transparent), inset 0 0 6px color-mix(in srgb, var(--l) 32%, transparent);
+  box-shadow: 0 0 4px 2.5px color-mix(in srgb, var(--c) var(--na), transparent), inset 0 0 6px color-mix(in srgb, var(--l) 32%, transparent);
   transition: opacity 0.2s ease;
 }
 
@@ -569,8 +580,13 @@ h2 {
     box-shadow: 0 0 0 1.5px var(--rg);
   }
 
+  .lt {
+    --hauch: color-mix(in srgb, var(--c) 72%, white);
+    --hd: 50%;
+  }
+
   .kr::before {
-    box-shadow: 0 0 5px 2px var(--l), 0 0 15px 4px color-mix(in srgb, var(--l) 55%, transparent), inset 0 0 7px color-mix(in srgb, var(--l) 60%, transparent);
+    box-shadow: 0 0 5px 2px var(--l), inset 0 0 7px color-mix(in srgb, var(--l) 60%, transparent);
   }
 
   .p5 .s-addon {

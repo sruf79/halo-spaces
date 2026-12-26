@@ -2027,6 +2027,31 @@ test("Später senden: über 7 Tage überfällig und Entwurfsordner beim Start un
   assert.deepEqual([w.hinweise, w.gesendet.length], [[NICHT_MEHR], 0]);
 });
 
+test("Später senden: über 7 Tage überfällig, Hinweis „nicht mehr geplant“ schon gegeben, Neustart, Entwurfsordner fehlt weiter – die Startrunde räumt den Auftrag samt fertiger Mail weg, kein zweiter Hinweis, auch wenn der Ordner später wieder auftaucht", async () => {
+  const w = await geplant({}, 8 * 24 * 60 * 60 * 1000);
+  const echt = w.context.MailServices.folderLookup.getFolderForURL;
+  w.context.MailServices.folderLookup.getFolderForURL = () => null; // Ordner gelöscht oder umbenannt, das Konto bleibt
+  w.SendLater.draftFolders = async () => [];
+  const vor = stellbar(w.context);
+  await w.SendLater.check(true);
+  vor(5 * 60 * 1000);
+  await w.SendLater.check();
+  assert.deepEqual([w.hinweise, w.SendLater.jobs.get("plan-1")?.told], [[NICHT_MEHR], true]);
+  w.neustart();
+  w.SendLater.absent.clear(); // nach dem Neustart ist der Ordner wieder nur vorgemerkt
+  await w.SendLater.check(true); // Startrunde
+  assert.equal(w.SendLater.jobs.has("plan-1"), false);
+  assert.equal(w.dateien.has("/p/halo-spaces/send-later/plan-1.eml"), false);
+  assert.deepEqual([w.hinweise, w.gesendet.length], [[NICHT_MEHR], 0]);
+  // Wochen später taucht der Ordner samt Entwurf wieder auf: es geht nichts hinaus
+  w.context.MailServices.folderLookup.getFolderForURL = echt;
+  w.SendLater.draftFolders = async () => [w.entwuerfe];
+  vor(14 * 24 * 60 * 60 * 1000);
+  await w.SendLater.check(true);
+  await w.SendLater.check(true);
+  assert.deepEqual([w.hinweise, w.gesendet.length, w.postausgang.mails.length], [[NICHT_MEHR], 0, 0]);
+});
+
 test("Später senden: geplanten Entwurf gelöscht (abgesagt), danach lokaler Entwurfsordner unlesbar – auch nach 15 Minuten kein Hinweis „wird danach gesendet“, kein Neuaufbau, nichts im Postausgang", async () => {
   const w = await geplant({ typ: "none" });
   w.entwuerfe.mails.length = 0; // Entwurf gelöscht: abgesagt

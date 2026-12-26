@@ -1810,12 +1810,15 @@ const SendLater = {
           }
         }
         // Entwurf gelöscht: abgesagt. Die Datei noch einige Tage aufheben. Nicht, solange sein Ordner nur vorgemerkt
-        // ist (weder gefunden noch als fehlend bestätigt): sonst ginge die Mail ohne Hinweis verloren
+        // ist (weder gefunden noch als fehlend bestätigt) und sein Hinweis noch aussteht: sonst ginge die Mail ohne
+        // Hinweis verloren. Ist er gegeben, wird aufgeräumt: nach jedem Neustart ist der Ordner wieder nur vorgemerkt,
+        // der Auftrag bliebe sonst ewig liegen und ginge hinaus, wenn der Ordner Wochen später wieder auftaucht
         for (const job of [...jobs.values()]) {
           if (stopped()) {
             break;
           }
-          const pendingAbsent = !!job.folder && this.absent.has(job.folder) && !missing.has(job.folder);
+          const pendingAbsent = !!job.folder && this.absent.has(job.folder) && !missing.has(job.folder)
+            && !job.told && (!job.gone || job.lost);
           if (!seen.has(job.id) && !job.copy && !pendingAbsent && job.at + SEND_LATER_KEEP_MS < Date.now()) {
             await this.dropJob(job);
           }

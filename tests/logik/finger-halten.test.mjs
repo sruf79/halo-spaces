@@ -71,7 +71,12 @@ function aufbau({ lift = true } = {}) {
       zeitgeber[id].aus = true;
     }
   };
-  win.windowUtils = { sendMouseEvent: (...a) => gesendet.push(a) };
+  // (nur, was es in jeder Fassung gibt: kein windowUtils.sendMouseEvent, das fehlt seit Thunderbird 162)
+  win.MouseEvent = class {
+    constructor(type, init) {
+      Object.assign(this, init, { type });
+    }
+  };
   const flaeche = ziel();
   const anderswo = ziel();
   const ruf = [];
@@ -198,15 +203,29 @@ test("Finger halten: abgebrochene Geste (pointercancel) legt nicht ab", () => {
   assert.deepEqual(ruf, ["pick", "lift", "move", "cancel"]);
 });
 
-test("Finger halten: gehalten und ohne Weg losgelassen holt das Kontextmenü an derselben Stelle nach", () => {
+test("Finger halten: gehalten und ohne Weg losgelassen holt das Kontextmenü als Rechtsklick am gedrückten Element nach", () => {
   const { win, uhr, flaeche, ruf, gesendet } = aufbau();
+  const zeile = { isConnected: true, dispatchEvent: e => gesendet.push(e) };
   win.fire(ev("pointerdown"));
   uhr.t = 500;
-  flaeche.fire(ev("contextmenu", { clientX: 101, clientY: 99 }));
+  flaeche.fire(ev("contextmenu", { clientX: 101, clientY: 99, screenX: 501, screenY: 399, target: zeile }));
   win.fire(ev("pointerup"));
   assert.deepEqual(ruf, ["pick", "lift", "cancel"]);
   assert.equal(gesendet.length, 1);
-  assert.deepEqual(gesendet[0].slice(0, 4), ["contextmenu", 101, 99, 2]);
+  const e = gesendet[0];
+  assert.deepEqual([e.type, e.button, e.clientX, e.clientY, e.screenX, e.screenY, e.bubbles, e.cancelable, e.view],
+    ["contextmenu", 2, 101, 99, 501, 399, true, true, win]);
+});
+
+test("Finger halten: ist das gedrückte Element inzwischen weg, kommt kein Menü nach", () => {
+  const { win, uhr, flaeche, gesendet } = aufbau();
+  const zeile = { isConnected: true, dispatchEvent: e => gesendet.push(e) };
+  win.fire(ev("pointerdown"));
+  uhr.t = 500;
+  flaeche.fire(ev("contextmenu", { target: zeile }));
+  zeile.isConnected = false;
+  win.fire(ev("pointerup"));
+  assert.equal(gesendet.length, 0);
 });
 
 test("Finger halten: lehnt der Verbraucher das Anheben ab, wird nichts verhindert", () => {

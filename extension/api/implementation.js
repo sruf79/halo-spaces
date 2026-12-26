@@ -10725,11 +10725,25 @@ function hookTouchHoldDrag(win, h, areas) {
       return;
     }
     h.cancel(old.ctx);
-    // gehalten und ohne Weg losgelassen: das unterdrückte Kontextmenü des Systems nachholen
-    if (!old.moved && old.menu && event.type == "pointerup") {
+    // gehalten und ohne Weg losgelassen: das unterdrückte Kontextmenü des Systems als Rechtsklick an derselben Stelle
+    // nachholen, wie hookTouchMenu es tut (ein eigenes Ereignis mit Taste 2 geht in jeder Fassung; windowUtils.
+    // sendMouseEvent gibt es seit Thunderbird 162 nicht mehr)
+    const menu = old.menu;
+    if (!old.moved && menu && event.type == "pointerup" && menu.target?.isConnected) {
       replay = true;
       try {
-        win.windowUtils.sendMouseEvent("contextmenu", old.menu.x, old.menu.y, 2, 1, 0, false, 0, TOUCH_SOURCE);
+        menu.target.dispatchEvent(new win.MouseEvent("contextmenu", {
+          bubbles: true,
+          cancelable: true,
+          composed: true,
+          view: win,
+          button: 2,
+          buttons: 2,
+          clientX: menu.x,
+          clientY: menu.y,
+          screenX: menu.screenX,
+          screenY: menu.screenY,
+        }));
       } catch (e) {
         log("touch menu replay error", String(e).slice(0, 160));
       } finally {
@@ -10755,7 +10769,7 @@ function hookTouchHoldDrag(win, h, areas) {
     if (s?.lifted) {
       event.preventDefault();
       event.stopPropagation();
-      s.menu = { x: event.clientX, y: event.clientY };
+      s.menu = { x: event.clientX, y: event.clientY, screenX: event.screenX, screenY: event.screenY, target: event.target };
     }
     record(event);
   };

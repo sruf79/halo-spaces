@@ -218,3 +218,17 @@ test("Statusbaustein: Quelle Mail umhüllt MsgStatusFeedback einmal, leerer Text
   assert.deepEqual(Object.keys(fb).filter(k => !["log", "_activeProcesses", "_statusFeedbackProgress", "_meteorsSpinning"].includes(k)), []);
   assert.equal(fb.showStatusString, proto.showStatusString);
 });
+
+test("Statusbaustein: in Ruhe fängt der unsichtbare Text keine Maus ab (Klick, Mausrad, Ablegen gehen an die Ordnerliste)", async () => {
+  const { readFileSync } = await import("node:fs");
+  const css = readFileSync(new URL("../../chrome/userChrome.css", import.meta.url), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+  const regeln = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map(([, sel, rumpf]) => ({ sel: sel.trim(), rumpf }));
+  const text = regeln.filter(r => r.sel.includes(".mc-status-text") && /pointer-events\s*:\s*auto/.test(r.rumpf));
+  assert.ok(text.length >= 1, "Text bekommt im laufenden Zustand die Maus (Tooltip)");
+  for (const r of text) {
+    assert.match(r.sel, /data-phase="laeuft"\]/, `nur bei laufendem oder fertigem Baustein: ${r.sel}`);
+    assert.match(r.sel, /data-phase="fertig"\]/, `nur bei laufendem oder fertigem Baustein: ${r.sel}`);
+  }
+  const stueck = regeln.find(r => r.sel == "#folderPane > .mc-status");
+  assert.match(stueck.rumpf, /pointer-events\s*:\s*none/);
+});

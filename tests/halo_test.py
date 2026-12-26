@@ -20576,7 +20576,10 @@ def server_checks(m, results):
                 out.fertig.fill = anteil();
                 await bis(() => phase() == "weg", "weg nach 3 s", 5000);
                 await ruhig(500); // Ausblenden (0,3 s)
-                out.weg = { opacity: a3.getComputedStyle(piece).opacity, mask: a3.getComputedStyle(tree).maskImage };
+                // in Ruhe fängt der unsichtbare Text keine Maus ab: an seiner Stelle liegt die Ordnerliste
+                const tr0 = R(tx), hit = ad.elementFromPoint((tr0.left + tr0.right) / 2, (tr0.top + tr0.bottom) / 2);
+                out.weg = { opacity: a3.getComputedStyle(piece).opacity, mask: a3.getComputedStyle(tree).maskImage,
+                            pe: a3.getComputedStyle(tx).pointerEvents, liste: !!hit && !piece.contains(hit) && (tree.contains(hit) || hit == pane) };
                 split.collapse();
                 await ruhig(300);
                 out.zurueck = { status: !!lh.querySelector(".mc-lh-status"), attr: lh.querySelector(".mc-lh-text").hasAttribute("mc-status"), zahl: R(count).height > 0 };
@@ -20619,7 +20622,8 @@ def server_checks(m, results):
                   and k.get("size") == k.get("countSize") == "11px"
                   and f.get("text") == "No new messages" and f.get("kopf") == "No new messages" and f.get("fill") == 100
                   and (res.get("weg") or {}).get("opacity") == "0" and (res.get("weg") or {}).get("mask") == "none"
-                  and z == {"status": False, "attr": False, "zahl": True}
+                  and (res.get("weg") or {}).get("pe") == "none" and (res.get("weg") or {}).get("liste") is True
+                  and z =={"status": False, "attr": False, "zahl": True}
                   and res.get("fehler") == "Unable to connect" and abs(res.get("undo", 0) - 72) <= 1)
             return ok, f"{res}"
         check("Mail: Balken und Text unten in der Seitenleiste (6 hoch, 28 vom Rand, 52 über der Kante, Akzentfarbe, Text 11 mittig, ohne Prozentwert gleitend), leerer Text beendet nichts, „No new messages“ bzw. „Unable to connect“ 3 s, Seitenleiste ausgeblendet im Listenkopf, „Undo Send“ 72 px über dem Rand", status_piece, results)

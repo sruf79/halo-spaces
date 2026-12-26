@@ -1700,6 +1700,11 @@ img:is(.twisty-icon, [src="chrome://messenger/skin/icons/new/nav-down-sm.svg"]) 
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+/* Tooltip des gekürzten Texts nur, solange der Baustein steht; in Ruhe gehen Klick, Mausrad und Ablegen an die
+   Ordnerliste darunter */
+#folderPane > .mc-status:is([data-phase="laeuft"], [data-phase="fertig"]) > .mc-status-text {
   pointer-events: auto;
 }
 

@@ -259,3 +259,16 @@ test("Texte: Import- und Archivtexte nennen den Namen aus localFoldersName() (�
     }
   }
 });
+
+test("Texte: localFoldersName() wirft nicht, wenn das Profil keine lokalen Ordner hat (FR/ES/IT „Local Folders“)", () => {
+  for (const loc of ["fr-FR", "es-ES", "it-IT"]) {
+    const x = lade({ locale: loc });
+    // Thunderbird wirft beim Lesen von localFoldersServer, solange es keine lokalen Ordner gibt
+    x.context.MailServices = { accounts: { get localFoldersServer() { throw new Error("NS_ERROR_UNEXPECTED"); } } };
+    assert.equal(x.localFoldersName(), "Local Folders", loc);
+  }
+  // Deutsch und Englisch fragen Thunderbird gar nicht
+  const de = lade({ locale: "de-DE", os: "Darwin" });
+  de.context.MailServices = { accounts: { get localFoldersServer() { throw new Error("NS_ERROR_UNEXPECTED"); } } };
+  assert.equal(de.localFoldersName(), "Auf meinem Mac");
+});

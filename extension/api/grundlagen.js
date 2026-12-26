@@ -834,7 +834,15 @@ function appleLabels() {
 // Computer“, in anderen Sprachen Thunderbirds eigener)
 function localFoldersName() {
   const L = appleLabels();
-  return L.native ? (MailServices.accounts.localFoldersServer?.prettyName || "Local Folders") : L.onMyMac;
+  if (!L.native) {
+    return L.onMyMac;
+  }
+  // ohne lokale Ordner wirft localFoldersServer (NS_ERROR_UNEXPECTED): dann „Local Folders“, bis es sie gibt
+  try {
+    return MailServices.accounts.localFoldersServer?.prettyName || "Local Folders";
+  } catch {
+    return "Local Folders";
+  }
 }
 // Posteingang immer zuerst (order 0), Gmails „Wichtig“ direkt danach (1)
 // Breite der Mailliste wie in Apple Mail fest; die Nachricht nimmt den Rest

@@ -224,6 +224,12 @@ Changes take effect right away unless noted.
 
 ---------------------------------------------------------------
 
+## What's new in 3.62.0
+
+- **Sidebar**: in light mode the glass behind the space icons is calmer and its edge is as thick as the toolbar buttons; the glow around the selected icon is shorter and tinted per space
+- **Sidebar**: switching spaces no longer draws a line; the old and the new circle move at the same time and finish together after half a second, the new one grows and springs slightly
+- **Sidebar**: pressing a space icon now looks like a pressed button with a soft glow outside the circle; the welcome pages show the same lighter glass
+
 ## What's new in 3.61.0
 
 - **Contact photos**: one switch in Settings › Mail, "Show contact photos in the message list", replaces "Logos from sender websites", "Photos from the Contacts app" and "Show Contact Photo" in the message list menu. When it is off, no pictures are shown and no sender website is asked for a logo. Your earlier choice is kept when you update

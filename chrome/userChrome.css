@@ -5805,13 +5805,13 @@ menupopup > .folderMenuItem:is([_moz-menuactive]:not([disabled]), [disabled]) {
 
   /* Gedrückt (Fassung 48): immer heller als Überfahren, der Kreis wird nicht kleiner; Fläche weiß, innen Rand 1 px
      Space-Farbe 46 % und Licht 6 px 12 %, außen 0 0 7px 1px Lichtfarbe 55 % (ohne „Color glow“ kein Schein außen) */
-  #spacesToolbar .spaces-toolbar-button:hover:active::before {
+  #spacesToolbar .spaces-toolbar-button:not(.current):hover:active::before {
     box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--c) 46%, transparent),
       inset 0 0 6px color-mix(in srgb, var(--mt-r-lf, var(--c)) 12%, transparent),
       0 0 7px 1px color-mix(in srgb, var(--mt-r-lf, var(--c)) 55%, transparent);
   }
 
-  #spacesToolbar[mc-glow-aus] .spaces-toolbar-button:hover:active::before {
+  #spacesToolbar[mc-glow-aus] .spaces-toolbar-button:not(.current):hover:active::before {
     box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--c) 46%, transparent),
       inset 0 0 6px color-mix(in srgb, var(--mt-r-lf, var(--c)) 12%, transparent);
   }
@@ -5840,13 +5840,13 @@ menupopup > .folderMenuItem:is([_moz-menuactive]:not([disabled]), [disabled]) {
   }
 
   /* Gedrückt (Fassung 48): Weiß 24 % über Space-Farbe 46 %, innen nichts, außen 0 0 7px 1px Space-Farbe 60 % */
-  #spacesToolbar .spaces-toolbar-button:hover:active::before {
+  #spacesToolbar .spaces-toolbar-button:not(.current):hover:active::before {
     background: linear-gradient(rgba(255, 255, 255, 0.24), rgba(255, 255, 255, 0.24)),
       color-mix(in srgb, var(--c) 46%, transparent);
     box-shadow: 0 0 7px 1px color-mix(in srgb, var(--c) 60%, transparent);
   }
 
-  #spacesToolbar[mc-glow-aus] .spaces-toolbar-button:hover:active::before {
+  #spacesToolbar[mc-glow-aus] .spaces-toolbar-button:not(.current):hover:active::before {
     box-shadow: none;
   }
 
@@ -5867,6 +5867,15 @@ menupopup > .folderMenuItem:is([_moz-menuactive]:not([disabled]), [disabled]) {
 
   #spacesToolbar .spaces-toolbar-button.current:hover:active::before {
     background: linear-gradient(rgba(255, 255, 255, 0.17), rgba(255, 255, 255, 0.17));
+    box-shadow: inset 0 0 7px color-mix(in srgb, var(--c) 45%, transparent);
+  }
+}
+
+/* Gedrückt auf dem aktiven Symbol: keine Änderung durch Fassung 48, Schatten wie bisher (nur Innenrand und Innenlicht) */
+@media not (prefers-color-scheme: dark) {
+  #spacesToolbar .spaces-toolbar-button.current:hover:active::before {
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--c) 46%, transparent),
+      inset 0 0 11px color-mix(in srgb, var(--c) 52%, transparent);
   }
 }
 

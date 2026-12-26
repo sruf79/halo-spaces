@@ -44214,7 +44214,13 @@ Neu
             IU.clearPseudoClassLocks(b); await ruhig(300);
             Services.prefs.setBoolPref(P, false); await ruhig(300);
             IU.addPseudoClassLock(b, ":hover"); IU.addPseudoClassLock(b, ":active"); await ruhig(300); o.aus = await snap();
-          } finally { IU.clearPseudoClassLocks(b); Services.prefs.clearUserPref(P); await ruhig(300); }
+            IU.clearPseudoClassLocks(b); Services.prefs.clearUserPref(P); await ruhig(300);
+            // aktives Symbol (Mail): Gedrückt unverändert wie vor Fassung 48, ohne Schein außen und Symbol gleich groß
+            const a = d.getElementById("mailButton");
+            IU.addPseudoClassLock(a, ":hover"); IU.addPseudoClassLock(a, ":active"); await ruhig(400);
+            o.aktiv = { cur: a.classList.contains("current"), schatten: getComputedStyle(a, "::before").boxShadow, sym: getComputedStyle(a.querySelector("img")).scale };
+            IU.clearPseudoClassLocks(a);
+          } finally { IU.clearPseudoClassLocks(b); IU.clearPseudoClassLocks(d.getElementById("mailButton")); Services.prefs.clearUserPref(P); await ruhig(300); }
           o.dark = w.matchMedia("(prefers-color-scheme: dark)").matches;
           return o;""")
         hell = lambda p: sum(p) / 3
@@ -44233,8 +44239,12 @@ Neu
             bad.append("Schein außen 0 0 7px 1px (mit „Color glow“ an, ohne aus)")
         if r.get("symKurz") not in ("none", "1") or r.get("symLang") != "0.86":
             bad.append("Symbol kurz gleich groß, nach 150 ms Halten 86 %")
+        ak = r.get("aktiv") or {}
+        ak_soll = "inset 0px 0px 7px" if r.get("dark") else "inset 0px 0px 11px"
+        if not ak.get("cur") or soll in ak.get("schatten", "") or ak_soll not in ak.get("schatten", "") or ak.get("sym") not in ("none", "1"):
+            bad.append("Gedrückt auf dem aktiven Symbol verändert (soll: bisherige Schatten, kein Schein außen, Symbol gleich groß)")
         return not bad, f"abweichend: {bad} {r}"
-    check("Seitenleiste: Überfahren ändert nur den Kreis (heller), Gedrückt heller als Überfahren mit Schein außen 7 px (ohne „Color glow“ ohne), Symbol erst nach 150 ms Halten 86 %",
+    check("Seitenleiste: Überfahren ändert nur den Kreis (heller), Gedrückt heller als Überfahren mit Schein außen 7 px (ohne „Color glow“ ohne), Symbol erst nach 150 ms Halten 86 %; aktives Symbol gedrückt unverändert",
           sidebar_roehre_hover, results)
 
     # gemeinsame Messung des Kreises der Glasröhre für die Prüfungen zu Teil 2 (Board …UV9Yc, …O6lJk, …UD8pw): Mitte von
@@ -44756,6 +44766,12 @@ Neu
             bad.append(f"neuer Klick mitten im Wechsel mit Sprung {u}")
         if not (zv and not zv.get("neu") and zn.get("neu") and nahe(zn.get("g"), zv.get("g"), 0.01) and not (u.get("kalDanach") or {}).get("neu")):
             bad.append(f"zurück auf den schrumpfenden mit Sprung {zv} → {zn}")
+        # (Nachbesserung 26.12.2026: auch Symbol und Licht ohne Sprung; zurück bleibt sein Licht am Ring zunächst stehen,
+        # umgeklickt wird der wachsende beim Schrumpfen nicht heller)
+        if not (nahe(zn.get("sym"), zv.get("sym"), 0.05) and nahe(zn.get("hell"), zv.get("hell"), 0.05) and zn.get("altlicht")):
+            bad.append(f"zurück: Symbol oder Licht springt {zv} → {zn}")
+        if not (nahe(nach.get("sym"), vor.get("sym"), 0.05) and (nach.get("hell") or 0) <= (vor.get("hell") or 0) + 0.05):
+            bad.append(f"umgeklickt: Symbol springt oder Licht heller {vor} → {nach}")
         if (a.get("umgelenkt") or {}).get("bereich") != "tasksButton":
             bad.append(f"nach dem Umlenken {(a.get('umgelenkt') or {}).get('bereich')}")
         o = out.get("aus") or {}

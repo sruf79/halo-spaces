@@ -1956,6 +1956,41 @@ function roehreNeuAb(e) {
 function roehreAltAb(e) {
   return ROEHRE_D * Math.acos(1 - 2 * roehreKl((1 - e) / 0.93)) / Math.PI;
 }
+// Stand eines Kreises zur Zeit t aus seinen Merkmalen k: G Größe, op Deckung, B Aufblitzen, dr gedrückte Fläche, fa Fläche
+// (dunkel), u Deckung des Lichts am Ring (Licht innen 1 − u), sym Symbol, hell Stärke des Lichts (0…1, für die Prüfungen).
+// Neu: k.s0, k.maus, k.off, k.bAb, k.zurueck (zurück auf einen schrumpfenden: {u0, sym0, fa0, lg} vom Umschalten; das Licht
+// am Ring bleibt stehen und geht in 160 ms weg, das Symbol geht in 80 ms von seiner Größe aus über, die gedrückte Fläche ohne
+// Maus kommt in 45 ms). Alt: k.off, k.g0, k.b0, k.dr0, k.sym0, k.fa0 (vom wachsenden, gehen in 150 ms weich zurück) und
+// k.l0 (Helligkeit beim Umschalten; ein gewöhnlicher alter Kreis 1)
+function roehreZustand(k, t) {
+  const kl = roehreKl, ss = roehreSs;
+  if (k.neu) {
+    const n = roehreNeu(t, k.s0 ?? 1, k.maus ?? true), tz = t - (k.off || 0), zu = k.zurueck;
+    // (zurück auf einen schrumpfenden Kreis: das Aufblitzen setzt weich ein)
+    const B = n.B * (k.bAb ? kl((t - k.bAb) / 80) : 1);
+    const u = zu ? zu.u0 * (1 - ss(tz / 160)) : 0;
+    return { neu: true, G: n.G, op: n.ein, B, dr: zu && !k.maus ? n.dr * kl(tz / 45) : n.dr,
+      fa: zu ? zu.fa0 + (n.fa - zu.fa0) * ss(tz / 80) : n.fa, u,
+      sym: zu ? zu.sym0 + (n.sym - zu.sym0) * ss(tz / 80) : n.sym,
+      L: n.L, f: n.f, w: n.w, hell: Math.max(n.L, B) * (1 - u) + u * (zu ? zu.lg : 0) };
+  }
+  const a = roehreAlt(t), weg = kl((t - (k.off || 0)) / 150), l0 = k.l0 ?? 1, u = ss((t - (k.off || 0)) / 80);
+  const G = a.e * (1 + ((k.g0 ?? 1) - 1) * (1 - weg));
+  return { neu: false, G, op: a.op, B: (k.b0 || 0) * (1 - weg), dr: (k.dr0 || 0) * (1 - weg), fa: (k.fa0 || 0) * (1 - weg), u,
+    sym: 1 + ((k.sym0 ?? 1) - 1) * (1 - weg), R: 19 * G, lw: a.lw, aop: a.op, g: a.g, l0, hell: (1 - u) * l0 + u * l0 * a.g };
+}
+// Umschalten ohne Sprung: ein wachsender Kreis wird alt (neuer Klick, während er wächst; er schrumpft von seiner jetzigen
+// Größe und Helligkeit aus) …
+function roehreNeuZuAlt(k, t) {
+  const z = roehreZustand(k, t);
+  return { neu: false, g0: Math.max(1, z.G), b0: z.B, dr0: z.dr, sym0: z.sym, fa0: z.fa, l0: roehreKl(z.hell),
+    off: roehreAltAb(Math.min(1, z.G)), bAb: 0, zurueck: null };
+}
+// … und ein schrumpfender wird wieder neu (zurück auf ihn; er wächst von seiner jetzigen Größe aus)
+function roehreAltZuNeu(k, t, s0, maus) {
+  const z = roehreZustand(k, t), off = roehreNeuAb(z.G);
+  return { neu: true, off, bAb: off, s0, maus, zurueck: { u0: z.u, sym0: z.sym, fa0: z.fa, lg: z.l0 * z.g } };
+}
 
 // Anteil der Bewegung, den ein Bild weiterrückt: die Zeit seit dem vorigen Bild, höchstens aber BILD_MAX_MS. Ein
 // einzelnes überlanges Bild (der Rechner hängt, Speicher wird aufgeräumt, die Ansicht baut sich nach dem Klick erst
@@ -16937,7 +16972,7 @@ class CardEnhancer {
       el.style.setProperty("--mt-r-i", `${i}`);
       box.querySelector(":scope > .mc-roehre-glas").append(el);
       const k = { id: tile.id, i, neu, el, tile, img: tile.querySelector("img"), start: jetzt, off: 0, s0: 1, maus: false,
-        bAb: 0, g0: 1, b0: 0, dr0: 0, sym0: 1 };
+        bAb: 0, g0: 1, b0: 0, dr0: 0, sym0: 1, fa0: 0, l0: 1, zurueck: null };
       kreisLagen(k, neu ? ["licht", "blitz", "flaeche", "ring", "druck"] : ["licht", "altlicht", "flaeche", "ring"]);
       return k;
     };
@@ -16948,50 +16983,45 @@ class CardEnhancer {
     const kreisZeit = (k, jetzt) => Math.min(ROEHRE_D, Math.max(k.off, k.off + jetzt - k.start));
     const kreisZeichne = (k, t, dunkel) => {
       const el = k.el, set = (n, v) => el.style.setProperty(n, v.toFixed(4));
-      const licht = el.querySelector(":scope > .mc-roehre-licht");
+      const licht = el.querySelector(":scope > .mc-roehre-licht"), al = el.querySelector(":scope > .mc-roehre-altlicht");
+      const z = roehreZustand(k, t);
+      k.hell = z.hell;
+      set("--mt-r-g", z.G);
+      set("--mt-r-op", z.op);
+      set("--mt-r-b", z.B);
+      set("--mt-r-dr", z.dr);
+      set("--mt-r-fa", z.fa);
+      set("--mt-r-u", z.u);
       if (k.neu) {
-        const n = roehreNeu(t, k.s0, k.maus);
-        // (zurück auf einen schrumpfenden Kreis: das Aufblitzen setzt weich ein)
-        const B = n.B * (k.bAb ? roehreKl((t - k.bAb) / 80) : 1);
-        set("--mt-r-g", n.G);
-        set("--mt-r-op", n.ein);
-        set("--mt-r-b", B);
-        set("--mt-r-dr", n.dr);
-        set("--mt-r-fa", n.fa);
-        set("--mt-r-u", 0);
         if (licht) {
-          licht.style.maskImage = n.L >= 0.9999 ? "none" : `radial-gradient(circle at 50% 50%, #000 ${Math.max(0, n.f - n.w).toFixed(2)}px, rgba(0, 0, 0, 0.82) ${(n.f - n.w * 0.72).toFixed(2)}px, rgba(0, 0, 0, 0.18) ${(n.f - n.w * 0.28).toFixed(2)}px, transparent ${n.f.toFixed(2)}px)`;
+          licht.style.maskImage = z.L >= 0.9999 ? "none" : `radial-gradient(circle at 50% 50%, #000 ${Math.max(0, z.f - z.w).toFixed(2)}px, rgba(0, 0, 0, 0.82) ${(z.f - z.w * 0.72).toFixed(2)}px, rgba(0, 0, 0, 0.18) ${(z.f - z.w * 0.28).toFixed(2)}px, transparent ${z.f.toFixed(2)}px)`;
+        }
+        // (zurück auf einen schrumpfenden: sein Licht am Ring bleibt, wie es war, und geht mit u weg)
+        if (al && z.u <= 0) {
+          al.remove();
         }
         if (k.img) {
-          k.img.style.scale = n.sym.toFixed(4);
+          k.img.style.scale = z.sym.toFixed(4);
         }
         if (dunkel && k.tile) {
           k.tile.setAttribute("mc-lauf-sym", "true");
-          k.tile.style.setProperty("--mt-r-symw", (0.5 * B).toFixed(4));
+          k.tile.style.setProperty("--mt-r-symw", (0.5 * z.B).toFixed(4));
         }
         return;
       }
-      const a = roehreAlt(t), weg = roehreKl((t - k.off) / 150);
       // (ein wachsender Kreis, der schrumpft: Überschwingen, Aufblitzen, gedrückte Fläche und Symbol gehen weich zurück)
-      const e = a.e * (1 + (k.g0 - 1) * (1 - weg)), R = 19 * e;
-      set("--mt-r-g", e);
-      set("--mt-r-op", a.op);
-      set("--mt-r-b", k.b0 * (1 - weg));
-      set("--mt-r-dr", k.dr0 * (1 - weg));
-      set("--mt-r-fa", 0.22 * k.b0 * (1 - weg));
-      set("--mt-r-u", roehreSs((t - k.off) / 80));
       if (k.img) {
-        if (k.sym0 != 1 && weg < 1) {
-          k.img.style.scale = (1 + (k.sym0 - 1) * (1 - weg)).toFixed(4);
+        if (Math.abs(z.sym - 1) > 0.0001) {
+          k.img.style.scale = z.sym.toFixed(4);
         } else {
           symbolZurueck(k);
         }
       }
-      const al = el.querySelector(":scope > .mc-roehre-altlicht");
       if (al) {
-        const rand = (ROEHRE_RAND_ALT[dunkel ? "dunkel" : "hell"][k.id] ?? ROEHRE_RAND_ALT[dunkel ? "dunkel" : "hell"].chatButton) * a.g;
-        al.style.background = `radial-gradient(circle closest-side, ${roehreAltLicht(R, a.lw, a.op).map(([r, f, ruhe]) =>
-          `color-mix(in srgb, var(--mt-r-licht) calc(${(f * rand).toFixed(2)}% + var(--mt-r-innen, var(--mt-r-s)) * ${(ruhe * a.g).toFixed(4)}), transparent) ${r.toFixed(2)}px`).join(", ")}, transparent 36px)`;
+        // (Licht am Ring mal der Helligkeit beim Umschalten: ein wachsender ohne Ruhelicht wird beim Schrumpfen nicht heller)
+        const g = z.g * z.l0, rand = (ROEHRE_RAND_ALT[dunkel ? "dunkel" : "hell"][k.id] ?? ROEHRE_RAND_ALT[dunkel ? "dunkel" : "hell"].chatButton) * g;
+        al.style.background = `radial-gradient(circle closest-side, ${roehreAltLicht(z.R, z.lw, z.aop).map(([r, f, ruhe]) =>
+          `color-mix(in srgb, var(--mt-r-licht) calc(${(f * rand).toFixed(2)}% + var(--mt-r-innen, var(--mt-r-s)) * ${(ruhe * g).toFixed(4)}), transparent) ${r.toFixed(2)}px`).join(", ")}, transparent 36px)`;
       }
     };
     const laufBild = box => {
@@ -17027,9 +17057,7 @@ class CardEnhancer {
         const t = kreisZeit(k, jetzt);
         if (k.neu) {
           // wachsender Kreis schrumpft von seiner jetzigen Größe und Helligkeit aus
-          const n = roehreNeu(t, k.s0, k.maus);
-          Object.assign(k, { neu: false, g0: Math.max(1, n.G), b0: n.B * (k.bAb ? roehreKl((t - k.bAb) / 80) : 1), dr0: n.dr, sym0: n.sym,
-            off: roehreAltAb(Math.min(1, n.G)), start: jetzt });
+          Object.assign(k, roehreNeuZuAlt(k, t), { start: jetzt });
           kreisLagen(k, ["altlicht"]);
           k.tile?.removeAttribute("mc-lauf-sym");
           k.tile?.style.removeProperty("--mt-r-symw");
@@ -17038,12 +17066,9 @@ class CardEnhancer {
         }
       }
       if (zurueck) {
-        // zurück auf den noch schrumpfenden: er wächst von seiner jetzigen Größe aus
-        const a = roehreAlt(kreisZeit(zurueck, jetzt)), off = roehreNeuAb(a.e);
-        Object.assign(zurueck, { neu: true, off, bAb: off, start: jetzt, s0, maus: dr != null, i: z });
-        zurueck.el.querySelector(":scope > .mc-roehre-altlicht")?.remove();
+        // zurück auf den noch schrumpfenden: er wächst von seiner jetzigen Größe, Helligkeit und Symbolgröße aus
+        Object.assign(zurueck, roehreAltZuNeu(zurueck, kreisZeit(zurueck, jetzt), s0, dr != null), { start: jetzt, i: z });
         kreisLagen(zurueck, ["blitz", "druck"]);
-        symbolZurueck(zurueck);
       } else {
         const k = kreisNeu(box, ziel, z, true, jetzt);
         Object.assign(k, { s0, maus: dr != null });
@@ -17088,7 +17113,7 @@ class CardEnhancer {
     w.__mcRoehreLauf = () => lauf.kreise.length ? { D: ROEHRE_D, t0: lauf.t0, kreise: lauf.kreise.map(k => ({ id: k.id, i: k.i, neu: k.neu,
       t: kreisZeit(k, laufUhr()),
       ...Object.fromEntries(["g", "op", "b", "dr", "u"].map(n => [n, parseFloat(k.el.style.getPropertyValue(`--mt-r-${n}`))])),
-      sym: parseFloat(k.img?.style.scale || "1") })) } : null;
+      sym: parseFloat(k.img?.style.scale || "1"), hell: k.hell, altlicht: !!k.el.querySelector(":scope > .mc-roehre-altlicht") })) } : null;
     const updateGlow = () => {
       const d = w.document;
       const bar = d.getElementById("spacesToolbar");

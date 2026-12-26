@@ -6,7 +6,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { lade } from "./lader.mjs";
 
-const { roehreNeu, roehreAlt, roehreAltLicht, roehreNeuAb, roehreAltAb, ROEHRE_D, ROEHRE_RAND_ALT } = lade();
+const { roehreNeu, roehreAlt, roehreAltLicht, roehreNeuAb, roehreAltAb, ROEHRE_D, ROEHRE_RAND_ALT, roehreZustand, roehreNeuZuAlt, roehreAltZuNeu } = lade();
 const nah = (x, y, d = 1e-6) => assert.ok(Math.abs(x - y) <= d, `${x} statt ${y}`);
 const rein = x => JSON.parse(JSON.stringify(x)); // (Werte aus dem Lader-Kontext)
 const co = x => 0.5 - 0.5 * Math.cos(Math.PI * Math.min(1, Math.max(0, x)));
@@ -146,4 +146,66 @@ test("Schalter heißt „Color glow“, übersetzt in allen Sprachen (interner S
   assert.equal(ES["Color glow"], "Brillo de color");
   assert.equal(IT["Color glow"], "Bagliore colorato");
   assert.equal(DE["Sidebar glow"], undefined);
+});
+
+// Umschalten ohne Sprung (Nachbesserung des directors 26.12.2026, Soll Punkt 5 „Kein Sprung“): zwischen dem Bild vor dem
+// Klick und dem Bild des Klicks ändern sich Größe, Symbol, Licht und gedrückte Fläche um höchstens 5 %, bis zum nächsten
+// Bild (16,7 ms) Symbol und Licht; die Größe folgt dort der Kurve des Wachsens bzw. Schrumpfens (bis 0,1 je Bild, so
+// schnell wächst ein neuer Kreis auch sonst am Anfang), die gedrückte Fläche geht in 45 bzw. 150 ms über
+const BILD = 1000 / 60;
+const sprung = (a, b, was, namen = ["G", "sym", "hell", "dr"]) => {
+  for (const n of namen) {
+    assert.ok(Math.abs(a[n] - b[n]) <= 0.05, `${was}: ${n} springt von ${a[n]} auf ${b[n]}`);
+  }
+};
+
+test("Zurück auf den noch schrumpfenden Kreis (nach 100 bis 250 ms): Größe, Symbol, Licht und Fläche ohne Sprung; Licht am Ring in 160 ms weg, Symbol in 80 ms, Fläche ohne Maus in 45 ms", () => {
+  for (const t of [100, 150, 200, 250]) {
+    const alt = { neu: false, off: 0, g0: 1, b0: 0, dr0: 0, sym0: 1, fa0: 0, l0: 1 };
+    const vor = rein(roehreZustand(alt, t));
+    const k = { ...alt, ...rein(roehreAltZuNeu(alt, t, 1, false)) };
+    assert.equal(k.neu, true);
+    const jetzt = rein(roehreZustand(k, k.off)), danach = rein(roehreZustand(k, k.off + BILD));
+    sprung(vor, jetzt, `${t} ms, Klick`);
+    sprung(jetzt, danach, `${t} ms, nächstes Bild`, ["sym", "hell"]);
+    nah(danach.G - jetzt.G, rein(roehreNeu(k.off + BILD)).G - rein(roehreNeu(k.off)).G, 1e-9);
+    assert.ok(jetzt.u > 0.9, `Licht am Ring bleibt beim Klick stehen (${jetzt.u})`);
+    nah(rein(roehreZustand(k, k.off + 160)).u, 0);
+    const n = rein(roehreNeu(k.off + 80, 1, false));
+    nah(rein(roehreZustand(k, k.off + 80)).sym, n.sym);
+    nah(rein(roehreZustand(k, k.off + 45)).dr, rein(roehreNeu(k.off + 45, 1, false)).dr);
+    assert.ok(jetzt.dr < 0.05, `gedrückte Fläche ohne Maus beim Klick schon ${jetzt.dr}`);
+  }
+});
+
+test("Umklicken, solange der neue Kreis noch wächst: er schrumpft von seiner jetzigen Helligkeit aus und wird dabei nie heller", () => {
+  for (const t of [40, 80, 120, 200, 300]) {
+    const neu = { neu: true, off: 0, s0: 1, maus: true, bAb: 0, zurueck: null };
+    const vor = rein(roehreZustand(neu, t));
+    const k = { ...neu, ...rein(roehreNeuZuAlt(neu, t)) };
+    assert.equal(k.neu, false);
+    const jetzt = rein(roehreZustand(k, k.off)), danach = rein(roehreZustand(k, k.off + BILD));
+    sprung(vor, jetzt, `${t} ms, Klick`);
+    sprung(jetzt, danach, `${t} ms, nächstes Bild`, ["sym", "hell"]);
+    assert.ok(Math.abs(danach.G - jetzt.G) <= 0.1, `${t} ms: Größe springt im nächsten Bild (${jetzt.G} → ${danach.G})`);
+    for (let s = k.off; s <= ROEHRE_D; s += 10) {
+      const h = rein(roehreZustand(k, s)).hell;
+      assert.ok(h <= vor.hell + 0.05, `${t} ms: beim Schrumpfen heller (${h} statt höchstens ${vor.hell})`);
+    }
+  }
+  // gewöhnlicher alter Kreis aus der Ruhe: volle Helligkeit
+  nah(rein(roehreZustand({ neu: false, off: 0 }, 0)).hell, 1);
+});
+
+test("Gedrückt auf dem aktiven Symbol: keine Änderung durch Fassung 48 (Schein außen nur bei passiven, aktive mit den bisherigen Schatten)", () => {
+  const css = readFileSync(fileURLToPath(new URL("../../chrome/userChrome.css", import.meta.url)), "utf8");
+  // jede Regel für Gedrückt ohne .current gilt nur für passive Knöpfe
+  for (const m of css.matchAll(/^\s*(#spacesToolbar[^{\n]*\.spaces-toolbar-button([^{\n]*):hover:active::before)\s*\{/gm)) {
+    assert.ok(/\.current|:not\(\.current\)/.test(m[1]), `Regel gilt auch für das aktive Symbol: ${m[1]}`);
+  }
+  const aktiv = [...css.matchAll(/#spacesToolbar \.spaces-toolbar-button\.current:hover:active::before \{([^}]*)\}/g)].map(m => m[1]);
+  assert.ok(aktiv.some(b => b.includes("inset 0 0 0 1px color-mix(in srgb, var(--c) 46%, transparent)") && b.includes("inset 0 0 11px color-mix(in srgb, var(--c) 52%, transparent)")),
+    "hell: bisheriger Schatten am aktiven fehlt");
+  assert.ok(aktiv.some(b => b.includes("box-shadow: inset 0 0 7px color-mix(in srgb, var(--c) 45%, transparent)")), "dunkel: bisheriger Schatten am aktiven fehlt");
+  assert.ok(!aktiv.some(b => b.includes("7px 1px")), "aktives Symbol mit Schein außen");
 });

@@ -29825,14 +29825,18 @@ def run_checks(m, version, profile, results):
         # 2 px stehen (vorher zählte ein Anteil der ganzen Karte samt Kopf, und waagrecht wuchs die Mail nur vom linken
         # Rand aus); keine senkrechte Scrollleiste in der Karte; der rechte Rand der vergrößerten Mail ist durch Scrollen
         # erreichbar. Die Wörter sind feste Kästchen: die Zeilenenden hängen dann nur an der Breite der Seite, nicht an
-        # der Schriftglättung je Stufe
+        # der Schriftglättung je Stufe. Ein zweiter Punkt liegt auf einem Zeichen in gewöhnlichem Fließtext (Weg über
+        # caretPositionFromPoint), gleiche Grenze 2 px
         res = m.js(READING_JS + r"""
           if (!root.containsChildNamed("ZoomHalt")) { root.createSubfolder("ZoomHalt", null); await bis(() => root.containsChildNamed("ZoomHalt"), "Ordner ZoomHalt", 4000); }
           const zh = root.getChildNamed("ZoomHalt");
           if (!zh.getTotalMessages(false)) {
             const wort = (a, i) => `<span class="w" style="display:inline-block;width:58px;height:16px;background:#ddd">${i}</span> `;
             const absatz = a => `<p id="${a}">${[...Array(28).keys()].map(i => wort(a, i)).join("")}</p>`;
-            const html = `<html><body>${[...Array(40).keys()].map(k => absatz(k == 20 ? "mitte" : "p" + k)).join("")}</body></html>`;
+            // Absatz „fliess“: gewöhnlicher Fließtext (die Kästchen nimmt halo als ganzes Element, der Weg über
+            // caretPositionFromPoint und das Rechteck eines Zeichens liefe sonst in keiner Prüfung)
+            const fliess = `<p id="fliess">${"Dies ist ein erfundener Absatz mit gewoehnlichem Text, damit der Zoom auch eine Stelle mitten in einem Satz festhaelt. ".repeat(12)}</p>`;
+            const html = `<html><body>${[...Array(40).keys()].map(k => (k == 30 ? fliess : absatz(k == 20 ? "mitte" : "p" + k))).join("")}</body></html>`;
             const lf = zh.QueryInterface(Ci.nsIMsgLocalMailFolder);
             lf.addMessage(raw({ id: "halo-zh-1", subject: "Zoomhalt", date: new Date(Date.now() - 86400000 * 3), type: "text/html; charset=UTF-8", body: html }));
             lf.addMessage("References: <halo-zh-1@example.invalid>\r\n" + raw({ id: "halo-zh-2", subject: "Re: Zoomhalt", body: "Kurze erfundene Antwort.\r\n" }));
@@ -29884,6 +29888,29 @@ def run_checks(m, version, profile, results):
               out.stufen.push({ soll, z: zoomOf(), zw: Math.round(wirksam(lang) * 1000) / 1000, x: waag, dx: Math.round((L.x - P.x) * 10) / 10, dy: Math.round((L.y - P.y) * 10) / 10, zeilen: zeilen(lang),
                 maxY: [Math.round(tw.scrollMaxY), Math.round(kw.scrollMaxY)], oy: tw.getComputedStyle(tw.document.documentElement).overflowY });
             }
+            // zweiter Messpunkt auf Fließtext (Stufe jetzt 100 %): Absatz „fliess“ in die Mitte, Zeiger auf ein Zeichen
+            // in der Mitte des Mailtexts, gleiche Grenze 2 px wie oben
+            box().scrollTop += lage(lang, mdoc().getElementById("fliess")).y - (br.top + br.height / 2); await ruhe();
+            {
+              const b1 = brow(lang).getBoundingClientRect(), p1 = pane(lang).getBoundingClientRect(), z1 = wirksam(lang);
+              const cp = mdoc().caretPositionFromPoint(p1.width * 0.5 / z1, (br.top + br.height / 2 - b1.top - p1.top) / z1);
+              const knoten = cp?.offsetNode;
+              out.textKnoten = knoten?.nodeType == 3 && !!knoten.parentNode?.closest?.("#fliess");
+              if (out.textKnoten) {
+                let o = Math.min(cp.offset, knoten.length - 1);
+                while (o < knoten.length - 1 && /\s/.test(knoten.data[o])) o++;
+                const zeichen = mdoc().createRange();
+                zeichen.setStart(knoten, o); zeichen.setEnd(knoten, o + 1);
+                const Q = lage(lang, zeichen);
+                out.Q = [Math.round(Q.x), Math.round(Q.y)];
+                out.text = [];
+                for (const [soll, waag] of [[1.25, 1], [2, 1], [1, 1], [0.8, 0], [1, 1]]) {
+                  await auf(Q, soll);
+                  const L = lage(lang, zeichen);
+                  out.text.push({ soll, z: zoomOf(), zw: Math.round(wirksam(lang) * 1000) / 1000, x: waag, dx: Math.round((L.x - Q.x) * 10) / 10, dy: Math.round((L.y - Q.y) * 10) / 10 });
+                }
+              }
+            }
             // vergrößert: der rechte Rand der Mail ist durch Scrollen erreichbar
             await auf(P, 2);
             const tw = pane(lang).contentWindow;
@@ -29914,6 +29941,7 @@ def run_checks(m, version, profile, results):
           }
           return out;""")
         st = res.get("stufen") or []
+        text = res.get("text") or []
         rechts = res.get("rechts") or {}
         taste = res.get("taste") or {}
         ok = (len(st) == 9 and bool(res.get("zeilen100"))
@@ -29921,6 +29949,10 @@ def run_checks(m, version, profile, results):
               and all(s.get("zeilen") == res["zeilen100"] for s in st)
               and all(abs(s.get("dy", 99)) <= 2 for s in st)
               and all(abs(s.get("dx", 99)) <= 2 for s in st if s.get("x"))
+              and res.get("textKnoten") is True and len(text) == 5
+              and all(abs(s.get("z", 0) - s["soll"]) <= 0.05 for s in text)
+              and all(abs(s.get("dy", 99)) <= 2 for s in text)
+              and all(abs(s.get("dx", 99)) <= 2 for s in text if s.get("x"))
               and all(max(s.get("maxY") or [99]) <= 1 and s.get("oy") == "hidden" for s in st)
               and rechts.get("max", 0) > 10 and rechts.get("rand", 99) <= 1
               and res.get("tasteGross", 0) > 2.05

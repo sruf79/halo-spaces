@@ -3195,10 +3195,35 @@ function zoomScrollKeep(scroll, at, z0, z1) {
 // Wirksame Zoomstufe eines Mailtexts: Thunderbird rundet die eingestellte Stufe auf ganze Teiler (nsDeviceContext:
 // Bildpunkte je CSS-Pixel = A / gerundet(A / Stufe), A = 60 / Bildschirmmaßstab dpr); unter Linux wirkt 1,24 wie 1,25,
 // auf Retina 1,94 wie 2. Lagen im gezoomten Text rechnen mit dieser Stufe in Pixel des Fensters um, nicht mit der
-// eingestellten (fullZoom und die Anzeige der Stufe bleiben bei der eingestellten)
-function wirksameStufe(z, dpr = 1) {
+// eingestellten (fullZoom und die Anzeige der Stufe bleiben bei der eingestellten). gemessen: die Stufe, die der
+// Mailtext wirklich zeigt (gemesseneStufe), sie gilt vor der Rechnung; gerechnet wird nur, wenn keine Messung möglich
+// ist. Die Rechnung teilt wie Thunderbird mit einfacher Genauigkeit (NS_lroundf): genau auf der Rundungsgrenze
+// (160 % bei Maßstab 1, 80 % und 240 % auf Retina) kam mit doppelter der Nachbarteiler heraus
+function wirksameStufe(z, dpr = 1, gemessen = null) {
+  if (gemessen > 0 && Number.isFinite(gemessen)) {
+    return gemessen;
+  }
   const a = Math.max(1, Math.round(60 / (dpr > 0 ? dpr : 1)));
-  return z > 0 ? a / Math.max(1, Math.round(a / z)) : 1;
+  const f = Math.fround;
+  return z > 0 ? a / Math.max(1, Math.floor(f(f(a / f(z)) + 0.5))) : 1;
+}
+
+// Wirksame Stufe eines Mailtexts (browser mp) gemessen: Bildpunkte je CSS-Pixel des Mailtexts geteilt durch die des
+// Dokuments darüber (enthält Rundung und Systemschrift, gilt gleich nach dem Setzen von fullZoom); z: nur messen, wenn
+// der Mailtext schon auf dieser Stufe steht. null, wenn nicht messbar
+function gemesseneStufe(mp, z = null) {
+  try {
+    const innen = mp?.contentWindow?.devicePixelRatio, aussen = mp?.ownerDocument?.defaultView?.devicePixelRatio;
+    if (!(innen > 0 && aussen > 0)) {
+      return null;
+    }
+    if (z != null && !(Math.abs((mp.browsingContext?.fullZoom ?? NaN) - z) < 1e-4)) {
+      return null;
+    }
+    return innen / aussen;
+  } catch {
+    return null; // gewollt: Mailtext inzwischen entladen, dann rechnen
+  }
 }
 
 // Zoomstufe als Text im Zahlenformat der Sprache, ganze Prozent („125 %“, englisch „125%“)

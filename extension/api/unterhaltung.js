@@ -164,6 +164,14 @@ function zoomAnkerZiel(lo, groesse, a) {
   return a.anteil != null ? lo + a.anteil * groesse : a.vor != null ? lo + a.vor : lo + Math.max(0, groesse) + a.nach;
 }
 
+// Gemerkte Textstelle des letzten Zoomschritts (alt) gilt noch, wenn dieselbe Karte, der Zeiger auf demselben Punkt
+// (1 px) und weder die Konversation (scroll) noch der Mailtext der Karte waagrecht (scrollX) gescrollt ist; ohne
+// scrollX zog der nächste Schritt nach waagrechtem Scrollen die alte Stelle zurück unter den Zeiger
+function zoomStelleGilt(alt, jetzt) {
+  return !!alt && alt.card == jetzt.card && Math.abs(alt.x - jetzt.x) <= 1 && Math.abs(alt.y - jetzt.y) <= 1 &&
+    Math.abs(alt.scroll - jetzt.scroll) <= 1 && Math.abs((alt.scrollX ?? NaN) - jetzt.scrollX) <= 1;
+}
+
 // Rechteck einer Textstelle im Mailtext (Zeichen eines Textknotens bzw. Element) in dessen CSS-Pixeln; null, wenn sie
 // nicht mehr im Dokument steht oder keine Größe hat
 function zoomStellenRect(node, offset) {
@@ -811,8 +819,10 @@ class ConversationCards {
       const r = paneOf(c)?.getBoundingClientRect();
       return b && r ? { left: b.left + r.left, top: b.top + r.top, width: r.width, height: r.height } : null;
     };
-    // wirksame Stufe des Mailtexts (Thunderbird rundet die eingestellte, wirksameStufe); stufe: eingestellte, sonst die jetzige
-    const zOf = (mp, stufe = mp?.browsingContext?.fullZoom || 1) => wirksameStufe(stufe, mp?.ownerDocument?.defaultView?.devicePixelRatio || 1);
+    // wirksame Stufe des Mailtexts: gemessen (gemesseneStufe), nur ohne Messung gerechnet (wirksameStufe); stufe:
+    // eingestellte, sonst die jetzige (die Endstufe erst nach dem Setzen lesen)
+    const zOf = (mp, stufe = mp?.browsingContext?.fullZoom || 1) => wirksameStufe(stufe, mp?.ownerDocument?.defaultView?.devicePixelRatio || 1,
+      gemesseneStufe(mp, stufe));
     // Zeiger in Pixeln des Fensters aus clientX/Y und der Lage des Dokuments, in dem das Ereignis liegt
     const docs = [{ doc: this.win.document, left: 0, top: 0, z: 1 }];
     for (const c of cards) {
@@ -842,8 +852,8 @@ class ConversationCards {
         // im Mailtext (er scrollt senkrecht nie selbst): die Textstelle unter dem Zeiger und die Lage des Zeigers zu ihr
         const px = (x - t.left) / z0, py = (y - t.top) / z0, doc = mp?.contentDocument;
         let stelle = null;
-        const node = alt?.card.deref() == anchor && Math.abs(alt.x - x) <= 1 && Math.abs(alt.y - y) <= 1 &&
-          Math.abs(alt.scroll - box.scrollTop) <= 1 ? alt.node.deref() : null;
+        const node = alt && zoomStelleGilt({ ...alt, card: alt.card.deref() },
+          { card: anchor, x, y, scroll: box.scrollTop, scrollX: mp?.contentWindow?.scrollX }) ? alt.node.deref() : null;
         if (node?.isConnected && node.ownerDocument == doc) {
           stelle = { node, offset: alt.offset, sx: alt.sx, sy: alt.sy };
         } else if (doc) {
@@ -898,8 +908,12 @@ class ConversationCards {
       }
       box.scrollTop += now - y;
       if (r) {
+        let scrollX = null;
+        try {
+          scrollX = mp.contentWindow.scrollX;
+        } catch {} // gewollt: Mail der Karte inzwischen gewechselt, dann gilt die Stelle beim nächsten Schritt nicht
         box.__mcZoomStelle = { card: new WeakRef(anchor), node: new WeakRef(st.node), offset: st.offset, sx: st.sx, sy: st.sy, x, y,
-          scroll: box.scrollTop };
+          scroll: box.scrollTop, scrollX };
       }
     }
     showMailZoom(box, z);
@@ -1530,9 +1544,10 @@ class ConversationCards {
         if (MAIL_ZOOM != 1) {
           applyMailZoom(cdoc);
         }
-        // wirksame Stufe: Thunderbird rundet die eingestellte (wirksameStufe); mit der eingestellten blieb auf Retina
-        // unten Leerraum bzw. galt das Maß in cardViewCurrent bei hohen Karten nie als angekommen
-        const zoom = wirksameStufe(mp.browsingContext?.fullZoom || 1, cdoc.defaultView?.devicePixelRatio || 1);
+        // wirksame Stufe: Thunderbird rundet die eingestellte; gemessen (gemesseneStufe), nur ohne Messung gerechnet
+        // (wirksameStufe); mit der eingestellten blieb auf Retina unten Leerraum bzw. galt das Maß in cardViewCurrent
+        // bei hohen Karten nie als angekommen
+        const zoom = wirksameStufe(mp.browsingContext?.fullZoom || 1, cdoc.defaultView?.devicePixelRatio || 1, gemesseneStufe(mp));
         // gemerkter Überstand (Nachprüfen unten) gleich in die Zielhöhe: sonst setzte jeder weitere Lauf erst die Höhe
         // ohne ihn und dann wieder mit ihm, und ganz unten in der Konversation rutschte die Ansicht dabei hoch
         // (doppelt gezählt wird er nicht, bei anderer Breite neu gemessen: cardFitHeight)

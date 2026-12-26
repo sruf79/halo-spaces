@@ -20,7 +20,9 @@
     margin-inline-start: -10px;
   }
 
-  :host .tag-icon:has(+ .tag-icon:not([hidden])) {
+  /* Klasse statt :has(+ .tag-icon:not([hidden])): Gecko ab 162 erneuert :has() hier nicht, wenn nur `hidden` am
+     Nachbarn wechselt; mc-tag-over setzt TagColors.watchGaps in mail.js (tagGapMarks) */
+  :host .tag-icon.mc-tag-over {
     mask: url("resource://mailcards/icons/tag-luecke.svg") 0 0 / 14px 14px no-repeat;
   }
 }

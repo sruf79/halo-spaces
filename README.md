@@ -23,7 +23,7 @@
 <p align="center">
   <a href="https://github.com/sruf79/halo-spaces/releases/latest"><b>Download the latest version</b></a>
   &nbsp;·&nbsp; <a href="#installation">Installation</a>
-  &nbsp;·&nbsp; <a href="#whats-new-in-3602">What's new</a>
+  &nbsp;·&nbsp; <a href="#whats-new-in-3610">What's new</a>
 </p>
 
 halo.spaces is **one package** for Thunderbird 153 or newer: the design, its own
@@ -223,6 +223,13 @@ in **Settings → halo.spaces** (including the glow of the active space under "C
 Changes take effect right away unless noted.
 
 ---------------------------------------------------------------
+
+## What's new in 3.61.0
+
+- **Contact photos**: one switch in Settings › Mail, "Show contact photos in the message list", replaces "Logos from sender websites", "Photos from the Contacts app" and "Show Contact Photo" in the message list menu. When it is off, no pictures are shown and no sender website is asked for a logo. Your earlier choice is kept when you update
+- **Compose**: the compose window has a minimum width; when it gets narrow, whole buttons move into the » menu instead of being squeezed, like in the main window
+- **Toolbar**: at startup the Filter and "…" buttons above the message list appear right in their final place instead of jumping across the toolbar
+- **Menu bar** (Mac): Activity is now in the Window menu; on Windows and Linux it stays under Help › Troubleshooting and is also called "Activity"
 
 ## What's new in 3.60.2
 

@@ -53,6 +53,12 @@ USER_PREFS = {
     "extensions.mailcards.senderLogos": False,
     "extensions.mailcards.hideCollectedAddresses": True,
 }
+# Einstellungen, die eine neue Version beim Start in eine andere übernimmt (alt → neu mit Wert): Logos von
+# Absender-Websites aus → Kontaktbilder aus (migrateContactPhotos in implementation.js, Maintainer 23.12.2026);
+# danach ist die alte gelöscht. Erwartet, wenn das neue Paket die Übernahme kennt; ohne lesbares Paket (--github)
+# gilt beides: alte Einstellung unverändert oder übernommen
+MIGRATED = {"extensions.mailcards.senderLogos": ("extensions.mailcards.contactPhotos", False)}
+EXPECT_MIGRATION = None
 # Einstellungen alter Versionen, deren Option es nicht mehr gibt: die neue Version löscht sie beim Start
 # (REMOVED_OPTION_PREFS in implementation.js); geprüft nur, wenn das neue Paket das Aufräumen schon kennt
 REMOVED_PREFS = {
@@ -530,9 +536,11 @@ def main():
         if not os.path.exists(new):
             sys.exit(f"{new} fehlt – zuerst ./build.sh")
         target = version_of(new)
-        global EXPECT_CLEANUP
+        global EXPECT_CLEANUP, EXPECT_MIGRATION
         with zipfile.ZipFile(new) as z:
-            EXPECT_CLEANUP = all(k in z.read("api/implementation.js").decode("utf-8", "replace") for k in REMOVED_PREFS)
+            impl = z.read("api/implementation.js").decode("utf-8", "replace")
+            EXPECT_CLEANUP = all(k in impl for k in REMOVED_PREFS)
+            EXPECT_MIGRATION = "migrateContactPhotos" in impl
         site = os.path.join(work, "site")
         os.makedirs(site)
         shutil.copy(new, os.path.join(site, "new.xpi"))
@@ -703,7 +711,14 @@ def main():
 
 
 def compare(results, when, before, after, target):
-    lost = {k: (v, after["prefs"].get(k)) for k, v in USER_PREFS.items() if after["prefs"].get(k) != v}
+    def kept(k, v):
+        if k not in MIGRATED:
+            return after["prefs"].get(k) == v
+        to, to_v = MIGRATED[k]
+        moved = k not in after["prefs"] and after["prefs"].get(to) == to_v
+        return moved if EXPECT_MIGRATION else (after["prefs"].get(k) == v or (EXPECT_MIGRATION is None and moved))
+    lost = {k: (v, after["prefs"].get(k), *([MIGRATED[k][0], after["prefs"].get(MIGRATED[k][0])] if k in MIGRATED else []))
+            for k, v in USER_PREFS.items() if not kept(k, v)}
     results.append((f"Version {target} aktiv ({when})", after.get("version") == target and after.get("active"),
                     f"{after.get('version')} aktiv={after.get('active')}"))
     results.append((f"Einstellungen erhalten ({when})", not lost, f"verändert: {lost}" if lost else f"{len(USER_PREFS)} gleich"))

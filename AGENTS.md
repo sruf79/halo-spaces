@@ -300,7 +300,8 @@ Apple-Vorlagen, Notweg, Archivsuche: `docs/board.md`.
      tagsüber Fensterende 20:30; nachts der größere Wert aus Nachtanteil (`docs/alltagsmodus.md`) und Soll um 07:30 − Verbrauch
      (das Skript nennt den Wert). Nach Rot, Vorzug und kritischen Fehlern sieht die Schleife vor jeder Runde alle Gruppen mit
      allen baubaren Einträgen an. Baubar ist ein Eintrag nicht, solange ihn eine Sitzung von Hand belegt hat oder sein Text
-     einen Commit nennt, der nur auf einem Nebenzweig liegt (Maintainer 25.12.2026, `tests/gruppe-waehlen.zsh`, Liste
+     in einem Satz mit „gebaut“, „committet“ oder „fertig“ einen Commit nennt, der nur auf einem Nebenzweig liegt (reine Erwähnungen
+     wie „Stand …“ oder Testläufe sperren nicht; Maintainer 25.12.2026, `tests/gruppe-waehlen.zsh`, Liste
      `~/halo-nacht/nicht-waehlbar.tsv`). Gruppen mit einem angefangenen Eintrag („In Progress“) gehen vor, danach Gruppen mit
      mindestens drei Einträgen. Dann gewinnt die Gruppe mit dem höchsten Gesamtaufwand (Summe der Aufwandszahlen), bei
      Gleichstand die mit mehr Einträgen, dann die im Alphabet erste. In der Gruppe kommen zuerst die angefangenen Einträge,

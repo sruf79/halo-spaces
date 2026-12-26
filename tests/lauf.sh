@@ -594,7 +594,7 @@ print(round(100 * h.get("utilization", 0)), int(h.get("resetsAt") or 0))' $NACHT
 
 # ======================= Schritte 5–7: Gruppe =======================
 gruppe_waehlen() {   # setzt AUSWAHL (Zeilen „<Item-ID>\t<Aufwand>\t<Modell>\t<Titel>“) und GRUPPE_NAME; 1 = nichts wählbar
-  local gw=$HIER/gruppe-waehlen.zsh aus
+  local gw=$HIER/gruppe-waehlen.zsh aus rc
   [[ -r $gw ]] || gw=$T/gruppe-waehlen.zsh
   AUSWAHL= GRUPPE_NAME=
   [[ -r $gw ]] || { log "Gruppe wählen: ${gw:t} fehlt (Schritt A)"; return 1 }
@@ -605,7 +605,9 @@ gruppe_waehlen() {   # setzt AUSWAHL (Zeilen „<Item-ID>\t<Aufwand>\t<Modell>\t
   sed -nE 's/^(zurück|zurueck) ([^ ]+).*$/\2/p' $PFX-gruppe-*.erg(N) /dev/null >> $PFX-ohne.txt
   # kein Eintrag am selben Tag zweimal gewählt (Maintainer 22.12.2026, Auswahlregel Satz 5; $PFX trägt das Datum)
   cat $PFX-gewaehlt.txt 2>/dev/null >> $PFX-ohne.txt
-  aus=$(HALO_LAUF_CONF=$KONF_DATEI HALO_LAUF_PHASE=$PHASE HALO_NICHT_WAEHLBAR=$NW HALO_SPACES_REPO=$SPACES zsh $gw --frei $FREI_ZAHL --phase $PHASE --bis $(hm $(uhr $K[MORGEN_GRUEN])) --ohne $PFX-ohne.txt ${SIM:+--jetzt} ${SIM:+$(date -r $(jetzt) '+%FT%H:%M%z')} 2>>$LOG) || return 1
+  aus=$(HALO_LAUF_CONF=$KONF_DATEI HALO_LAUF_PHASE=$PHASE HALO_NICHT_WAEHLBAR=$NW HALO_SPACES_REPO=$SPACES zsh $gw --frei $FREI_ZAHL --phase $PHASE --bis $(hm $(uhr $K[MORGEN_GRUEN])) --ohne $PFX-ohne.txt ${SIM:+--jetzt} ${SIM:+$(date -r $(jetzt) '+%FT%H:%M%z')} 2>>$LOG); rc=$?
+  (( rc >= 2 )) && log "Gruppe wählen: ${gw:t} endete mit Exitcode $rc (Aufruf oder Board nicht lesbar; Baubar-Prüfung lief nicht)"
+  (( rc == 0 )) || return 1
   GRUPPE_NAME=${${(f)aus}[1]#gruppe }
   AUSWAHL=${(F)${(f)aus}[2,-1]}
   [[ -n $AUSWAHL ]] || return 1

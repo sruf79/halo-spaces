@@ -23,7 +23,7 @@
 <p align="center">
   <a href="https://github.com/sruf79/halo-spaces/releases/latest"><b>Download the latest version</b></a>
   &nbsp;·&nbsp; <a href="#installation">Installation</a>
-  &nbsp;·&nbsp; <a href="#whats-new-in-3600">What's new</a>
+  &nbsp;·&nbsp; <a href="#whats-new-in-3610">What's new</a>
 </p>
 
 halo.spaces is **one package** for Thunderbird 153 or newer: the design, its own
@@ -45,10 +45,13 @@ All screenshots show made-up test data.
 Every message gets a round sender picture, **automatically**:
 
 - the **photo from your address book**,
-- or from the **Contacts app on your Mac** (optional),
+- or from the **Contacts app on your Mac** (macOS asks for access once),
 - the company's official **BIMI logo**,
 - the **icon of the sender's website**,
 - otherwise **coloured initials**.
+
+One switch turns them all off: **Settings → halo.spaces → Mail → Show contact photos in the message list**.
+Off means no pictures in the list and no requests to sender websites.
 
 The list shows calm message cards with a two-line preview, time, star and
 paperclip. Unread mail can get a light accent tint, replied and forwarded
@@ -214,12 +217,24 @@ No `userChrome.css` is needed. An older copy of this theme in your profile's
 ### Options
 
 Options that belong to a view are set right there: preview lines under
-**View → Preview Lines**, contact photos and the Collected Addresses book in
+**View → Preview Lines**, the Collected Addresses book in
 the contact list's **…** menu, and the Birthdays calendar with its checkbox in the calendar list. Everything else is
 in **Settings → halo.spaces** (including the glow of the active space under "Color glow"; also via **Help → halo.spaces → Settings…**).
 Changes take effect right away unless noted.
 
 ---------------------------------------------------------------
+
+## What's new in 3.61.0
+
+- **Contact photos**: one switch in Settings › Mail, "Show contact photos in the message list", replaces "Logos from sender websites", "Photos from the Contacts app" and "Show Contact Photo" in the message list menu. When it is off, no pictures are shown and no sender website is asked for a logo. Your earlier choice is kept when you update
+- **Compose**: the compose window has a minimum width; when it gets narrow, whole buttons move into the » menu instead of being squeezed, like in the main window
+- **Toolbar**: at startup the Filter and "…" buttons above the message list appear right in their final place instead of jumping across the toolbar
+- **Menu bar** (Mac): Activity is now in the Window menu; on Windows and Linux it stays under Help › Troubleshooting and is also called "Activity"
+
+## What's new in 3.60.2
+
+- **Sidebar**: in the light appearance the glass tube now looks like real curved glass, with a soft shadow outside; the dark appearance is unchanged. The welcome pages show the same glass
+- **Sidebar**: the line of light now also runs to the fifth space (a web page or add-on), also the first time you open it
 
 ## What's new in 3.60.0
 
@@ -861,7 +876,7 @@ See [Releases](https://github.com/sruf79/halo-spaces/releases) for all versions.
 
 halo.spaces has no server, no account, no analytics and no telemetry, and it
 never sends your messages, contacts or events anywhere. It only goes online
-for what you see: sender logos (the sender's domain only, can be turned off),
+for what you see: sender logos (the sender's domain only, off with the contact photos switch),
 contact photos stored as a web link in your address book, the weather if you
 turn it on, a website you chose as a space, one-click unsubscribe when you
 confirm it, and update checks on GitHub. Details in the [privacy policy](store/privacy-en.md).

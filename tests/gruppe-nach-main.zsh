@@ -103,7 +103,7 @@ RA=${HALO_RUHE_AB:-23:00} ST=${HALO_START:-01:30}
 RA=${RA/:/} ST=${ST/:/}
 if [[ -z $TROCKEN ]]; then
   (( 10#$U >= 10#$RA || 10#$U < 10#$ST )) && abgelehnt "Ruhezeit ${HALO_RUHE_AB:-23:00}–${HALO_START:-01:30} (kein Push mit Codeänderung)"
-  [[ $REPO == ${${HALO_SPACES_REPO:-$HOME/halo-spaces}:A} ]] && abgelehnt "nie in ~/halo-spaces (die Schleife arbeitet in ihrem eigenen Klon, Bauplan Punkt 4)"
+  _sp=${HALO_SPACES_REPO:-$HOME/halo-spaces}; [[ $REPO == ${_sp:A} ]] && abgelehnt "nie in ~/halo-spaces (die Schleife arbeitet in ihrem eigenen Klon, Bauplan Punkt 4)"
   [[ $(git -C $REPO symbolic-ref -q --short HEAD) == main ]] || abgelehnt "$REPO ist nicht auf main"
   [[ -z $(git -C $REPO status --porcelain -uno) ]] || abgelehnt "ungespeicherte Änderungen in $REPO"
 elif (( 10#$U >= 10#$RA || 10#$U < 10#$ST )); then

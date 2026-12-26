@@ -40,7 +40,7 @@ A beautiful, colourful design for Thunderbird. Clear order for mail, calendar an
 
 <b>Everywhere</b>
 <ul>
-<li>Coloured spaces for Mail, Contacts, Calendar, Tasks and Chat, all with the same toolbar and sidebar edges; drag them into your own order, ⌘1 to ⌘5 follow it</li>
+<li>Coloured spaces for Mail, Contacts, Calendar, Tasks and Chat in one slim glass tube, with a neon ring around the active one; drag them into your own order, ⌘1 to ⌘5 follow it</li>
 <li>Light and dark follow the system, the accent colour follows macOS</li>
 <li>No scrollbars – scrolling still works with wheel, trackpad and keyboard</li>
 <li>Unified address book: duplicates merged, account labels in the account colours, cards with name or company only; contact photos with a round crop and zoom slider</li>

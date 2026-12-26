@@ -114,6 +114,37 @@ for ln, nm, nach in aufrufe:
     if ziel is None or ziel not in zeile:
         falsch.append(f"Zeile {ln}: Anker {ziel!r} ist keine Prüfung")
 check("Quelltext: jeder Anker nach=… ist der Name einer Prüfung", not falsch and any(x[2] is not None for x in aufrufe), "; ".join(falsch))
+# Zur Laufzeit kennt check() nur Anker, die schon aufgerufen sind (TEIL_SCHLUESSEL); ein späterer Anker ließ die Prüfung
+# in jedem Teil laufen (CI-Job teile: „in mehreren Teilen“). Statisch: der Anker steht weiter oben im Quelltext.
+# Reihenfolge der Ausführung: Prüfungen in verschiedenen Funktionen (run_checks, server_checks, …) laufen in der
+# Reihenfolge, in der diese aufgerufen werden, nicht in der Reihenfolge im Quelltext. Position einer Zeile = Kette der
+# Aufrufzeilen bis zur äußersten Funktion, dann die Zeile selbst (lexikografisch vergleichbar).
+oben = {n.name: n for n in baum.body if isinstance(n, ast.FunctionDef)}
+def_von = {}  # Zeile → äußerste Funktion, in der sie steht
+for f in oben.values():
+    for ln in range(f.lineno, f.end_lineno + 1):
+        def_von[ln] = f.name
+gerufen = {}  # Funktion → erste Zeile, in der eine andere äußerste Funktion sie aufruft
+for n in ast.walk(baum):
+    if isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id in oben \
+            and def_von.get(n.lineno) not in (None, n.func.id):
+        gerufen[n.func.id] = min(n.lineno, gerufen.get(n.func.id, n.lineno))
+
+
+def position(ln, tiefe=0):
+    f = def_von.get(ln)
+    if f is None or f not in gerufen or tiefe > 20:
+        return (ln,)
+    return position(gerufen[f], tiefe + 1) + (ln,)
+
+
+erste = {}  # Name → früheste Position (ein Name kann mehrfach vorkommen, z. B. in Zweigen je Plattform)
+for ln, nm, _ in aufrufe:
+    if nm:
+        erste[nm] = min(position(ln), erste.get(nm, position(ln)))
+spaet = [f"Zeile {ln}: Anker {wert(nach)!r} läuft erst danach (Zeile {erste[wert(nach)][-1]})" for ln, nm, nach in aufrufe
+         if nach is not None and wert(nach) in erste and erste[wert(nach)] > position(ln)]
+check("Quelltext: jeder Anker nach=… steht vor seiner Prüfung (sonst läuft sie in jedem Teil)", not spaet, "; ".join(spaet))
 
 
 def schluessel(nm, nach):

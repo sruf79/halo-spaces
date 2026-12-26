@@ -337,6 +337,10 @@ Quelle: `~/halo-designer/soll-2026-12-22/glasroehre.md` Abschnitt B (Teil 1), We
 
 Nachtrag 25.12.2026 (T6, helle Röhre, nur Spalte „hell“ in Punkt 3, dunkel unverändert): Wortlaut des Maintainers (25.12.2026, direkt in neon): „Ändere die Designvorgaben zur hellen Glasröhre laut /Users/neosky.cat/halo-designer/soll-2026-12-25/roehre-hell-regel.md.“ Beleg für die Doppellinie: Maintainer 25.12.2026, Gesprächskanal designer, „das klare glas hat doppellinien am rand, sieht nicht gut aus. auch bei t2 sieht es nach doppellinien aus“. Werte vom designer aus der Zeichnung https://claude.ai/artifact/QDp8vwwsKtsNN1sjJnHdaq (Fassung 3, T6; nichts am Gerät geprüft); Quelle `~/halo-designer/soll-2026-12-25/roehre-hell-t6.md`. Gebaut wird erst nach dieser Änderung.
 
+Nachtrag 26.12.2026 (T7.2, helle Röhre leiser, Kante wie bei den Knöpfen; nur Spalte „hell“ in Punkt 3, dunkel unverändert): Wortlaut des Maintainers (26.12.2026, direkt in neon): „Ändere die Designvorgaben zur Glasröhre laut /Users/neosky.cat/halo-designer/soll-2026-12-26/klick-regel.md und /Users/neosky.cat/halo-designer/soll-2026-12-26/roehre-hell-t72-regel.md.“ Entscheidung des Maintainers im Gesprächskanal designer (26.12.2026), Zeichnung https://claude.ai/artifact/QDp8vwwsKtsNN1sjJnHdaq (Fassung 6, T7.2; nichts am Gerät geprüft); Werte `~/halo-designer/soll-2026-12-26/roehre-hell-t72.md`. Gebaut wird erst nach dieser Änderung. Die T6-Werte stehen unten als Vermerk „ersetzt (26.12.2026)“.
+
+Nachtrag 26.12.2026 (Fassung 48, Wechsel ohne Linie; Punkte 4, 5, 6, 7 und 10): gleicher Wortlaut des Maintainers wie oben (klick-regel.md). Entscheidung des Maintainers im Gesprächskanal designer (26.12.2026): „ja perfekt fassung 48“, Zeichnung https://claude.ai/artifact/CqxwhVmDPuoLv3A6hTTRtf, Fassung 48, linkes Fenster; Werte `~/halo-designer/soll-2026-12-26/klick-u-dx4.md` (Board-Eintrag U-Dx4; Zahlen vom designer aus der Zeichnung, nichts am Gerät geprüft). Bis zum Bau von U-Dx4 gilt das Gebaute; bisherige Texte sind als „ersetzt (26.12.2026)“ vermerkt.
+
 1. **Entfällt:** Fläche, Rand, Glas und Schatten der einzelnen Kacheln, Lichtschiene, Lichtkegel, Kantenschatten der Spalte. In der Ordnerliste liegt keine Farbe mehr.
 2. **Röhre:** 48 px breit, 20 px vom linken Fensterrand (Mitte 44 px), oben 55 px unter dem Fensterrand, unten 11 px Abstand, Rundung 24 px. Breite der Spalte bleibt 88 px. So viele gleich hohe Abschnitte wie sichtbare Bereiche, Symbol (24 px) je in der Mitte des Abschnitts. Auf großen Monitoren wachsen nur die Abstände.
 3. **Grund und Glas** (fertige Farben im Bild):
@@ -344,29 +348,32 @@ Nachtrag 25.12.2026 (T6, helle Röhre, nur Spalte „hell“ in Punkt 3, dunkel 
 | | hell | dunkel |
 |---|---|---|
 | Grund der Spalte | reines Grau #E3E3E3 am Fensterrand, weich in den Ton der Ordnerliste, zu Ende bei 240 px vom Fensterrand | #202020, gleicher Übergang in den Ton der Ordnerliste |
-| Glas waagrecht | 0 % #C6C8CF · 5 % #D1D3D9 · 12 % #DBDDE2 · 23 % #E4E6EA · 36 % #EBECF0 · 50 % #EEEFF2 · 64 % #EBECF0 · 77 % #E4E6EA · 88 % #DBDDE2 · 95 % #D1D3D9 · 100 % #C6C8CF (T6, 25.12.2026) | #272729 → #2D2D2F → Mitte #303032 → #2D2D2F → #272729 |
-| Haarlinie außen, 0,5 px | rgba(52,56,70,.15), oben am Ende 80 %, unten am Ende 90 % davon, nach 40 px voll; bei einfacher Auflösung (unter 1,5) rgba(52,56,70,.08) (T6, 25.12.2026) | #111112, ebenso |
-| Lichteinfall oben (Weiß, 54 px weich auf null) | 70 % (T6) | 10,5 % |
+| Glas waagrecht | 0 % #DCDCDE · 5 % #E2E2E4 · 12 % #E8E8EA · 23 % #EDEDEF · 36 % #F1F1F2 · 50 % #F3F3F4 · 64 % #F1F1F2 · 77 % #EDEDEF · 88 % #E8E8EA · 95 % #E2E2E4 · 100 % #DCDCDE (T7.2, 26.12.2026; ersetzt T6: #C6C8CF … #EEEFF2 … #C6C8CF) | #272729 → #2D2D2F → Mitte #303032 → #2D2D2F → #272729 |
+| Haarlinie (hell 1 px innen, dunkel 0,5 px außen) | 1 px innen am Rand (Außenmaß bleibt 48 px), rgba(142,142,147,.28), rundum gleich, bei jeder Auflösung (T7.2, 26.12.2026; ersetzt T6: 0,5 px außen, rgba(52,56,70,.15), oben am Ende 80 %, unten am Ende 90 % davon, nach 40 px voll; bei einfacher Auflösung (unter 1,5) rgba(52,56,70,.08)) | 0,5 px außen #111112, unverändert |
+| Lichteinfall oben (Weiß, 54 px weich auf null) | 70 % (T6, unverändert in T7.2) | 10,5 % |
 | Lichteinfall unten (Weiß, 54 px weich auf null) | 24 % (T6) | 3,2 % |
 | Lichtkante innen an beiden Enden, nach 26 px weg | entfällt (T6, 25.12.2026) | 0,75 px Weiß 46 %, unten 30 % |
 
-   Grundübergang (Ü3, 22.12. abends): Anteil des Spaltentons = 50 % + 50 % × cos(180° × x / 240), x = Abstand vom Fensterrand in px, alle 10 px eine Stufe (0 px 100 %, 60 px 85,4 %, 120 px 50 %, 180 px 14,6 %, 240 px 0). Liegt unter Röhre, Ordnernamen und Markierung. Stufen des Lichteinfalls (Anteil der Stärke, Abstand vom Ende): 0 px 1 · 8 px 0,85 · 18 px 0,57 · 30 px 0,27 · 42 px 0,09 · 54 px 0. Dunkel kein Schatten an der Röhre. Hell ein leiser Schatten: 0 1px 1.5px rgba(30,34,48,.07), 0 5px 12px rgba(30,34,48,.07). Hell liegt nie eine helle Linie direkt neben der dunklen Außenlinie der Röhre, das wirkt als Doppellinie. Die Rundung entsteht allein durch den Verlauf. Lichtrichtung wie bei den Kapseln der Symbolleiste: oben hell, unten leiser.
+   Grundübergang (Ü3, 22.12. abends): Anteil des Spaltentons = 50 % + 50 % × cos(180° × x / 240), x = Abstand vom Fensterrand in px, alle 10 px eine Stufe (0 px 100 %, 60 px 85,4 %, 120 px 50 %, 180 px 14,6 %, 240 px 0). Liegt unter Röhre, Ordnernamen und Markierung. Stufen des Lichteinfalls (Anteil der Stärke, Abstand vom Ende): 0 px 1 · 8 px 0,85 · 18 px 0,57 · 30 px 0,27 · 42 px 0,09 · 54 px 0. Dunkel kein Schatten an der Röhre. Hell ein leiser Schatten: 0 1px 0 rgba(0,0,0,.10), 0 7px 3px -5px rgba(0,0,0,.10) (T7.2, 26.12.2026; ersetzt T6: 0 1px 1.5px rgba(30,34,48,.07), 0 5px 12px rgba(30,34,48,.07)). Hell hat die Röhre dieselbe Kantendicke wie die Knöpfe der Symbolleiste. Ihre Deckung ist geringer, weil sie auf dunklerem Grund liegt; verglichen wird die sichtbare Helligkeit, nicht der Wert (Formulierung des designers, 26.12.2026). Hell liegt nie eine helle Linie direkt neben der dunklen Außenlinie der Röhre, das wirkt als Doppellinie. Die Rundung entsteht allein durch den Verlauf. Lichtrichtung wie bei den Kapseln der Symbolleiste: oben hell, unten leiser.
 4. **Farben je Bereich einzeln abstimmen, keine gemeinsame Prozentregel** (glasroehre.md: „Jeder Bereich ist einzeln abgestimmt. Bitte keine gemeinsame Rechenregel daraus machen.“):
 
-| Bereich | Ring hell | Licht hell | Stärke hell (23.12.2026) | Stärke dunkel (23.12.2026) |
+| Bereich | Ring hell | Licht hell | Stärke hell (26.12.2026) | Stärke dunkel (26.12.2026) |
 |---|---|---|---|---|
-| Mail | #2F96FF | #3DA5FF | 60 % | 64 % |
-| Contacts | #24BF52 | #3BE36F | 62 % | 60 % |
-| Calendar | #FF8D16 | #FFA84A | 66 % | 58 % |
-| Tasks | #FF509A | #FF7AB3 | 63 % | 61 % |
-| Chat | #BC6DF2 | #C684FA | 62 % | 62 % |
-| Settings | #9197A3 | #B4C1D6 | 74 % | 63 % |
+| Mail | #2F96FF | #3DA5FF | 71 % | 77 % |
+| Contacts | #24BF52 | #3BE36F | 73 % | 72 % |
+| Calendar | #FF8D16 | #FFA84A | 78 % | 70 % |
+| Tasks | #FF509A | #FF7AB3 | 74 % | 73 % |
+| Chat | #BC6DF2 | #C684FA | 73 % | 74 % |
+| Settings | #9197A3 | #B4C1D6 | 87 % | 76 % |
+
+   Vermerk, ersetzt (26.12.2026), Stärke hell / dunkel (Fassung 23, 23.12.2026): Mail 60 / 64 %, Contacts 62 / 60, Calendar 66 / 58, Tasks 63 / 61, Chat 62 / 62, Settings 74 / 63. Ring- und Lichtfarben unverändert.
 
    Vermerk: Stärke hell / dunkel bis 23.12.2026 (Fassung 25 vom 22.12.2026, zum langen Schein mit R = 168 px gehörig; ersetzt durch Fassung 23 (23.12.2026)): Mail 16,5 / 25 %, Contacts 17,8 / 21 %, Calendar 21,8 / 19 %, Tasks 18,5 / 22 %, Chat 17,8 / 23 %, Settings 30 / 24 %. Ringfarben und Lichtfarben unverändert.
 
    Dunkel ist die Lichtfarbe die heutige Space-Farbe. Settings bekommt keinen Regenbogen mehr. Im fünften Platz (Website oder Add-on) gelten die Werte von Chat.
 5. **Licht im Glas** (Fassung 23, 23.12.2026): ein kurzer, kreisrunder Schein um den aktiven Kreis. r = Abstand zur Mitte des Kreises, nach allen Seiten gleich.
-   - Von r = 19 px bis r = 36 px: Deckung = Stärke × (1 − x² × (3 − 2x))^1,7, x = (r − 19) / 17. Zur Kontrolle, Anteil der Stärke: 19 px 100 %, 21 px 94 %, 23 px 77 %, 26 px 46 %, 28 px 26 %, 30 px 12 %, 33 px 1 %, 36 px 0.
+   - Von r = 19 px bis r = 29,8 px (Fassung 48, 26.12.2026): Deckung = Stärke × (1 − x² × (3 − 2x))^1,05, x = (r − 19) / 10,8. Vermerk, ersetzt (26.12.2026), Fassung 23: von r = 19 px bis r = 36 px, Deckung = Stärke × (1 − x² × (3 − 2x))^1,7, x = (r − 19) / 17 (Anteil der Stärke: 19 px 100 %, 21 px 94 %, 23 px 77 %, 26 px 46 %, 28 px 26 %, 30 px 12 %, 33 px 1 %, 36 px 0).
+   - Neu (26.12.2026): ein Hauch der Space-Farbe an der Glaswand links und rechts neben dem Kreis, 5 px breit, 17 px nach oben und unten auslaufend, hell 45 %, dunkel 50 %.
    - Innerhalb von r = 18 px, gleichmäßig unter der Fläche des Kreises: dunkel Space-Farbe Mail 43, Contacts 41, Calendar 39, Tasks 41, Chat 42, Settings 43 %. Hell verdeckt die weiße Fläche es.
    - Der Schein liegt über dem Glas und unter Kreis und Symbol. Links und rechts endet er an der Glaswand, nichts tritt aus der Röhre. Kein zusätzliches Abblenden zur Glaswand hin, sonst wirkt er nicht rund.
    - Entfällt: der lange Schein nach oben und unten (R = 168 px), die Ebene mit 86 % und die Form, die den Abschnitt erkennen lässt (20 %).
@@ -379,7 +386,7 @@ Nachtrag 25.12.2026 (T6, helle Röhre, nur Spalte „hell“ in Punkt 3, dunkel 
 | Fläche | Weiß | Weiß 8 % |
 | Ring | Farbe aus der Tabelle | Space-Farbe 62 % mit Weiß |
 | Schein außen, nah | 0 0 4px 2,5px, Space-Farbe: Mail 50 %, Contacts 52 %, Calendar 52 %, Tasks 44 %, Chat 44 %, Settings 42 % | 0 0 5px 2px, Space-Farbe, voll |
-| Schein außen, weit | 0 0 14px 5px, Lichtfarbe: Mail 46 %, Contacts 46 %, Calendar 48 %, Tasks 44 %, Chat 44 %, Settings 50 % | 0 0 15px 4px, Space-Farbe 55 % |
+| Schein außen, weit | entfällt (26.12.2026, Fassung 48; bisher hell 0 0 14px 5px, Lichtfarbe: Mail 46 %, Contacts 46 %, Calendar 48 %, Tasks 44 %, Chat 44 %, Settings 50 %; dunkel 0 0 15px 4px, Space-Farbe 55 %) | entfällt |
 | Schein innen | 0 0 6px, Lichtfarbe 32 % | 0 0 7px, Space-Farbe 60 % |
 | Symbol | Umriss | gefüllt |
 
@@ -391,12 +398,15 @@ Nachtrag 25.12.2026 (T6, helle Röhre, nur Spalte „hell“ in Punkt 3, dunkel 
 | | hell | dunkel |
 |---|---|---|
 | Überfahren | Kreis weiß, innen Rand 0,75 px Space-Farbe 20 % und Licht 8 px 26 %; Symbol in der hellen Space-Farbe | Weiß 10 % über Space-Farbe 20 %; Symbol mit 14 % Weiß |
-| Gedrückt | innen Rand 1 px Space-Farbe 46 % und Licht 11 px 52 %; Symbol 84 % mit Weiß | Weiß 17 % über Space-Farbe 46 %, innen Licht 7 px 45 %; Symbol mit 34 % Weiß |
+| Gedrückt (26.12.2026, Fassung 48) | Fläche weiß, innen Rand 1 px Space-Farbe 46 % und Licht 6 px 12 %, außen 0 0 7px 1px Lichtfarbe 55 %; Symbol 84 % mit Weiß | Weiß 24 % über Space-Farbe 46 %, außen 0 0 7px 1px Space-Farbe 60 %; Symbol mit 34 % Weiß |
+
+   Vermerk, ersetzt (26.12.2026), Zeile „Gedrückt“ bisher: hell „innen Rand 1 px Space-Farbe 46 % und Licht 11 px 52 %“, dunkel „Weiß 17 % über Space-Farbe 46 %, innen Licht 7 px 45 %“. Der Kreis wird beim Drücken nicht kleiner. „Aktivität wird immer heller“ bleibt.
 
    Klickfläche ist unsichtbar der ganze Abschnitt über die volle Spaltenbreite (Festlegung des designers).
 8. **Festlegungen des designers, noch nicht gezeichnet:** „Sidebar glow“ aus: Ring bleibt, sein Schein und das Licht im Glas entfallen. Tastaturfokus: Fokusring um den Kreis, nicht um den Abschnitt. Roter Punkt für Updates: rechts oben am Kreis von Settings. Verschieben per Ziehen: Das Symbol wandert mit seinem Kreis, die Röhre bleibt stehen. Erzwungene Farben und „Kontrast erhöhen“: Ring 2 px in der Systemfarbe, kein Licht. Schwebende Seitenleiste: Spalte und Röhre unverändert, der Übergang nach rechts liegt unter der schwebenden Leiste (harte Kante dort: Bild an designer). Sehr niedriges Fenster: Kreis höchstens Abschnittshöhe − 4 px.
 9. **Prüfungen:** Die Prüfungen der alten Kacheln, der Lichtschiene und des Kegels gelten der alten Form; sie werden durch Prüfungen der neuen Form ersetzt, nicht gelockert. Abnahme durch den designer an echten Bildern: glasroehre.md Abschnitt B. Zusätzlich (23.12.2026, UDeEA-aenderung.md): Schein des aktiven Kreises in allen sechs Bereichen 8× vergrößert, hell und dunkel: rundum gleich, kein gerader Rand oben oder unten, keine Farbe außerhalb des Glases. Dunkel alle sechs Symbole gefüllt, hell alle als Umriss.
-10. **Bewegung beim Wechsel** (23.12.2026, Fassung 23; ersetzt den Lichttropfen): Kreis und Licht gehen gemeinsam zurück bis auf einen Punkt, eine Linie läuft zum neuen Symbol, dort wachsen Kreis und Licht gemeinsam. 0,685 s zum Nachbarn, je weiterem Bereich 0,025 s mehr. Werte im Board-Eintrag UD8pw. Bis zu dessen Bau wechselt der Kreis ohne Bewegung.
+10. **Bewegung beim Wechsel** (26.12.2026, Fassung 48): keine Linie. Alter und neuer Kreis laufen gleichzeitig und enden gemeinsam nach 0,5 s, unabhängig von Weg und Fensterhöhe. Der neue Kreis wächst hinter dem Symbol, federt einmal leicht über (38 auf 41 px) und leuchtet dabei samt Ring und Licht kurz stärker. Das Licht hängt immer am Ring und wächst und schrumpft mit ihm. Der alte Kreis schrumpft mit seinem Licht von außen nach innen in sein Symbol. Werte im Board-Eintrag U-Dx4. Bis zu dessen Bau gilt die Bewegung aus UD8pw.
+    Vermerk, ersetzt (26.12.2026), bisheriger Wortlaut (Fassung 23, 23.12.2026): „**Bewegung beim Wechsel** (23.12.2026, Fassung 23; ersetzt den Lichttropfen): Kreis und Licht gehen gemeinsam zurück bis auf einen Punkt, eine Linie läuft zum neuen Symbol, dort wachsen Kreis und Licht gemeinsam. 0,685 s zum Nachbarn, je weiterem Bereich 0,025 s mehr. Werte im Board-Eintrag UD8pw. Bis zu dessen Bau wechselt der Kreis ohne Bewegung.“
 
 ### Farben (Auswahl, hell / dunkel)
 | Was | Wert | Quelle |

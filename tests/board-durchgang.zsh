@@ -7,10 +7,21 @@
 # Einträge desselben Themas, damit „überholt durch einen neueren Eintrag“ erkennbar wird. Reihum kommt das Thema dran, das am
 # längsten nicht geprüft wurde (bei elf Themen das ganze Board in rund zwei Wochen). Geprüft wird: schon erledigt, doppelt, überholt
 # durch eine Entscheidung, hängt seit über 14 Tagen. Sonnet schreibt nur eine Ergebnisdatei (Gruppen SCHLIESSEN,
-# ZUSAMMENLEGEN, VERALTET, BEHALTEN), das Board liest es nur (HALO_BOARD_NUR_LESEN=1 sperrt in tests/board.sh jeden
+# ZUSAMMENLEGEN, VERALTET, BEHALTEN, WARTET); Sonnet liest nur (HALO_BOARD_NUR_LESEN=1 sperrt in tests/board.sh jeden
 # Schreibbefehl). Das Skript prüft den Beleg: belegt erledigt (jeder genannte Commit auf main und in einem Release-Tag) oder
 # klar doppelt → AUFTRAG an neon-board, mit Beleg zu schließen; alles andere → Vorschlag (Datei, der Morgenbrief meldet ihn
 # dem director). Ändert keinen Code, lockert keine Prüfung, setzt selbst keinen Status, zählt nicht zu den Sparmodus-Einträgen.
+# Den Zusatz „ · wartet auf …“ in der Aufwandszeile schreibt und löst das Skript selbst nach geprüftem Beleg (Fable 25.12.2026
+# ~/halo-director/2026-12-25-fable-baubar-dauerhaft.md Abschnitt 3, Maintainer 25.12.2026 direkt in neon):
+#   Freigabe ohne Claude (Teil B, „freigeben“, im Lauf vor Sonnet, auch wenn Sonnet scheitert): Todo/In Progress mit Zusatz,
+#     der nur aus Kennungen besteht (Komma oder „und“), von denen keine mehr offen ist und jede im Archivverzeichnis steht,
+#     oder der genau einen Commit nennt, der auf origin/main liegt (und keinen offenen Eintrag) → board.sh wartet <id> --frei
+#     und Notiz. Nie Klammern (ein Titel trägt „(Teil von <Kennung>)“), nie anderer Text. Höchstens BD_FREI_MAX (20) je Tag.
+#   Frage „jetzt baubar?“ (Teil C, Gruppe WARTET): bis BD_BAUBAR (25) wählbare Einträge (Todo/In Progress ohne Zusatz, kein
+#     „Ablauf“/„Betrieb“ am Titelanfang), neu oder mit geändertem Text seit der letzten Prüfung (~/halo-nacht/baubar-stand.tsv);
+#     gesperrt wird nur mit wörtlichem Zitat (mindestens 20 Zeichen) aus dem Eintrag, nie Vorzug (vorrang.txt) und nie
+#     „Kritisch: ja“ (dann Vorschlag), höchstens BD_SPERR_MAX (8) je Tag → board.sh wartet, Notiz, Zeile „wartet“ in
+#     ~/halo-nacht/nicht-waehlbar.tsv. Protokoll beider Wege: ~/halo-nacht/board-durchgang-wartet.tsv.
 #
 #   board-durchgang.zsh faellig <luecke|spaet|ende>   Exit 0 und „fällig …“, wenn heute ein Lauf ansteht: „luecke“ (Wartestelle
 #                       der Tagesroutine ohne belegten Mac, bevorzugt), „spaet“ (ab BD_SPAETESTENS, Standard 20:00, damit er
@@ -24,7 +35,10 @@
 #                       Tages: unter den Themen mit fälligen Einträgen das mit dem ältesten Datum in board-durchgang-themen.tsv
 #                       (nie geprüft zuerst, sonst Reihenfolge THEMEN). Nie: in den letzten 14 Tagen geprüft.
 #   board-durchgang.zsh thema <Thema>                 alle offenen Einträge des Themas (<id><TAB><Status><TAB><Titel>), Übersicht für Sonnet
-#   board-durchgang.zsh auswerten <Ergebnis> <Auswahl> Beleg prüfen, neon-board beauftragen, Vorschläge und Prüfstand schreiben
+#   board-durchgang.zsh auswerten <Ergebnis> <Auswahl> [<Baubar>]  Beleg prüfen, neon-board beauftragen, Vorschläge und Prüfstand
+#                       schreiben; Zeilen WARTET nur zu Kennungen aus <Baubar> (sperren nach geprüftem Zitat)
+#   board-durchgang.zsh freigeben                     Teil B: Zusatz „wartet auf“ ohne Claude lösen (Bericht in <Datum>-board-durchgang-frei.md)
+#   board-durchgang.zsh baubar                        Teil C: Auswahl für „jetzt baubar?“ (<id><TAB><Status><TAB><Titel><TAB><Prüfsumme>)
 #   board-durchgang.zsh lauf [<Repo>]                 alles: Auswahl, Sonnet (claude -p, höchstens BD_DAUER_MIN Min.), auswerten
 #   board-durchgang.zsh zugestellt                    der Morgenbrief hat die Vorschläge gemeldet: „neu“ wird „gemeldet“
 #
@@ -41,7 +55,9 @@
 # in der Aufwandszeile, nicht „Wartet auf OK“ oder „Pausiert“. Doppelt gilt nur, wenn ein Eintrag den anderen nennt oder
 # beide dasselbe „GitHub #n“ tragen (Fable-Bericht 8.12.2026 Vorschlag 4) und der Partner nicht selbst geschlossen wird.
 # Zum Proben: HALO_BD_NACHT, HALO_BD_HEUTE (JJJJ-MM-TT), HALO_BD_UHR (HH:MM), HALO_BD_BOARD (JSON wie „board.sh export“),
-# HALO_BD_REPO, HALO_BD_CLAUDE (statt „claude“), HALO_BD_AUFFAELLIG, HALO_BD_SPAETESTENS, HALO_PUSH_TROCKEN=1 (keine Nachricht).
+# HALO_BD_REPO, HALO_BD_CLAUDE (statt „claude“), HALO_BD_AUFFAELLIG, HALO_BD_SPAETESTENS, HALO_PUSH_TROCKEN=1 (keine Nachricht),
+# HALO_BD_BOARD_BEFEHL (statt „zsh tests/board.sh“ für Schreibbefehle; mit HALO_BD_BOARD und ohne ihn wird nichts geschrieben),
+# HALO_ARCHIV, HALO_VORRANG, HALO_NICHT_WAEHLBAR.
 # Test: zsh tests/board_durchgang_test.zsh
 emulate -L zsh
 setopt pipe_fail extendedglob
@@ -60,6 +76,12 @@ LAUFD=$NACHT/board-durchgang.lauf
 VORSCHL=$NACHT/board-durchgang-vorschlaege.txt
 SCHL=$NACHT/board-durchgang-schliessen.txt
 AUFF=${HALO_BD_AUFFAELLIG:-$NACHT/board-auffaellig.txt}
+WARTLOG=$NACHT/board-durchgang-wartet.tsv   # <Datum><TAB><id><TAB>frei|gesperrt<TAB><Grund>
+BAUBAR_STAND=$NACHT/baubar-stand.tsv        # <id><TAB><Prüfsumme><TAB><Datum>
+ARCHIV=${HALO_ARCHIV:-$HOME/halo-aufgaben/archiv.md}
+VORRANG=${HALO_VORRANG:-$NACHT/vorrang.txt}
+NW=${HALO_NICHT_WAEHLBAR:-$NACHT/nicht-waehlbar.tsv}
+FREI_MAX=${BD_FREI_MAX:-20} SPERR_MAX=${BD_SPERR_MAX:-8} BAUBAR_ANZAHL=${BD_BAUBAR:-25}
 AUFTRAG=$HIER/board-durchgang-auftrag.md
 [[ -r $AUFTRAG ]] || AUFTRAG=$REPO/tests/board-durchgang-auftrag.md
 LOG=${LOG:-$NACHT/board-durchgang.log}
@@ -72,6 +94,13 @@ export_json() {   # nur lesend (HALO_BOARD_NUR_LESEN sperrt Schreibbefehle in bo
   else HALO_BOARD_NUR_LESEN=1 zsh $HIER/board.sh export; fi
 }
 lauf_zeile() { print -r -- "$HEUTE"$'\t'"$UHR"$'\t'"$1"$'\t'"$2" >> $LAUFD }
+# Schreiben ins Board (nur Zusatz „wartet auf“ und Notiz, Teile B und C); Probe mit HALO_BD_BOARD ohne HALO_BD_BOARD_BEFEHL: nur Ausgabe
+board_schreiben() {
+  if [[ -n $HALO_BD_BOARD && -z $HALO_BD_BOARD_BEFEHL ]]; then print -r -- "TROCKEN: board.sh ${(j: :)${(q-)@}}"; return 0; fi
+  ${=${HALO_BD_BOARD_BEFEHL:-zsh $HIER/board.sh}} "$@"
+}
+heute_zahl() { [[ -r $WARTLOG ]] || { print 0; return }; awk -F'\t' -v h=$HEUTE -v a=$1 '$1 == h && $3 == a {n++} END {print n + 0}' $WARTLOG }
+datum_de() { print -r -- ${HEUTE[9,10]}.${HEUTE[6,7]}.${HEUTE[1,4]} }
 # Themen = die elf Titelanfänge (AGENTS.md „Titelanfang und Verweiszeile“, Fable-Bericht 10.12.2026 d) samt älteren Anfängen,
 # die dazugehören; erster Treffer gewinnt (Einstellungen-Kachel ist Seitenleiste). Ohne Treffer: „Sonstige“.
 THEMEN_JQ='def thema: (.title // "") as $t | first((
@@ -138,8 +167,8 @@ case $1 in
   export_json | jq -r --arg x "$2" "$THEMEN_JQ"'.items[] | select(.status != "Done") | select(thema == $x) | [.id, (.status // "-"), .title] | @tsv'
   ;;
 (auswerten)
-  ERG=$2 AUSW=$3
-  [[ -r $ERG && -r $AUSW ]] || { print -u2 "Aufruf: ${0:t} auswerten <Ergebnis> <Auswahl>"; exit 2 }
+  ERG=$2 AUSW=$3 BB=$4
+  [[ -r $ERG && -r $AUSW ]] || { print -u2 "Aufruf: ${0:t} auswerten <Ergebnis> <Auswahl> [<Baubar>]"; exit 2 }
   BJ=$(mktemp -t bd-board) || exit 1
   trap 'rm -f $BJ' EXIT
   if ! export_json > $BJ 2>/dev/null || ! jq -e '.items' $BJ >/dev/null 2>&1; then
@@ -148,6 +177,7 @@ case $1 in
   MAIN=main; git -C $REPO rev-parse -q --verify origin/main >/dev/null 2>&1 && MAIN=origin/main
   ausw=(${(f)"$(cut -f1 $AUSW)"})
   offen=(${(f)"$(jq -r '.items[].id' $BJ)"})
+  bbids=(); [[ -n $BB && -r $BB ]] && bbids=(${(f)"$(cut -f1 $BB)"})
   aufloesen() {   # <Kennung> <Liste…> → genau ein Treffer (ganz oder Ende ab 5 Zeichen)
     local k=$1 i t=(); shift
     for i in "$@"; do [[ $i == $k || ( ${#k} -ge 5 && $i == *$k ) ]] && t+=$i; done
@@ -185,10 +215,38 @@ case $1 in
     done
     GRUND="keiner nennt den anderen, kein gemeinsames GitHub-Issue"
   }
-  typeset -A GEPRUEFT ZAHL; ZAHL=(SCHLIESSEN 0 ZUSAMMENLEGEN 0 VERALTET 0 BEHALTEN 0)
-  schliessen=() vorschl=() fremd=0
+  # Teil C: Sperren nur mit wörtlichem Zitat (mindestens 20 Zeichen, Leerraum zählt einfach) aus Titel oder Text; nie Vorzug,
+  # nie „Kritisch: ja“, nur Todo/In Progress ohne Zusatz
+  wartet_pruefen() {   # <id> <worauf> <Zitat>
+    local id=$1 w=$2 q=$3 b st
+    GRUND=
+    q=${${q##[[:space:]„“\"»«]##}%%[[:space:]„“\"»«]##}; ZITAT=$q
+    if [[ -z $w || $w == - ]]; then GRUND="ohne „worauf“"; return; fi
+    if (( ${#q} < 20 )); then GRUND="Zitat kürzer als 20 Zeichen"; return; fi
+    b="$(feld $id .title)"$'\n'"$(feld $id '.body // ""')"
+    [[ ${(j: :)${=b}} == *"${(j: :)${=q}}"* ]] || { GRUND="Zitat steht nicht wörtlich im Eintrag"; return }
+    st=$(feld $id .status)
+    [[ $st == (Todo|In\ Progress) ]] || { GRUND="Status $st"; return }
+    print -r -- $b | grep -qE '^Aufwand: .* · wartet auf ' && { GRUND="trägt schon einen Zusatz"; return }
+    print -r -- $b | grep -qE '^Kritisch: ja[[:space:]]*$' && { GRUND="Kritisch: ja, nur Vorschlag an den director"; return }
+    if [[ -r $VORRANG ]] && grep -v '^#' $VORRANG | grep -qE -- "(^|[^A-Za-z0-9_-])(${id}|${id[-5,-1]})([^A-Za-z0-9_-]|\$)"; then
+      GRUND="Vorzug (vorrang.txt), nur Vorschlag an den director"; return
+    fi
+  }
+  typeset -A GEPRUEFT ZAHL WGEPRUEFT; ZAHL=(SCHLIESSEN 0 ZUSAMMENLEGEN 0 VERALTET 0 BEHALTEN 0)
+  schliessen=() vorschl=() sperren=() fremd=0
   while IFS=$'\t' read -r kenn gruppe beleg begr || [[ -n $kenn ]]; do
     [[ -z $kenn || $kenn == \#* ]] && continue
+    if [[ $gruppe == WARTET ]]; then
+      id=$(aufloesen $kenn $bbids)
+      if [[ -z $id ]]; then (( fremd++ )); blog "WARTET übergangen (Kennung nicht in der Baubar-Auswahl): ${kenn[1,40]}"; continue; fi
+      [[ -n $WGEPRUEFT[$id] ]] && continue; WGEPRUEFT[$id]=1
+      beleg=${${${beleg//$'\t'/ }#[Ww]artet auf }##[[:space:]]##}
+      wartet_pruefen $id "$beleg" "${begr//$'\t'/ }"
+      if [[ -z $GRUND ]]; then sperren+=("$id"$'\t'"$beleg"$'\t'"$ZITAT")
+      else vorschl+=("$HEUTE"$'\t'"$id"$'\t'"WARTET"$'\t'"wartet auf ${beleg:--}"$'\t'"nur Vorschlag ($GRUND): ${ZITAT:--}"$'\t'"neu"); fi
+      continue
+    fi
     id=$(aufloesen $kenn $ausw)
     if [[ -z $id || $gruppe != (SCHLIESSEN|ZUSAMMENLEGEN|VERALTET|BEHALTEN) ]]; then
       (( fremd++ )); blog "Zeile übergangen (Kennung nicht in der Auswahl oder Gruppe ungültig): ${kenn[1,40]} ${gruppe[1,20]}"; continue
@@ -226,9 +284,33 @@ case $1 in
       for i in ${(ko)TS}; do print -r -- "$i"$'\t'"$TS[$i]"; done > $THEMEN_STAND.neu && mv $THEMEN_STAND.neu $THEMEN_STAND
     fi
   fi
+  # Teil C: Tagesgrenze (BD_SPERR_MAX), dann schreiben: Zusatz, Notiz mit Zitat, Zeile „wartet“ in nicht-waehlbar.tsv
+  gesperrt=()
+  if (( $#sperren )); then
+    platz=$(( SPERR_MAX - $(heute_zahl gesperrt) ))
+    for z in $sperren; do
+      i=${z%%$'\t'*} r=${z#*$'\t'}; w=${r%%$'\t'*} q=${r#*$'\t'}
+      if (( platz <= 0 )); then
+        vorschl+=("$HEUTE"$'\t'"$i"$'\t'"WARTET"$'\t'"wartet auf $w"$'\t'"nur Vorschlag (über der Tagesgrenze von $SPERR_MAX Sperren): $q"$'\t'"neu"); continue
+      fi
+      if board_schreiben wartet $i "$w" && board_schreiben notiz $i "gesperrt $(datum_de) (Board-Durchgang): $q"; then
+        (( platz-- )); gesperrt+=("${i[-5,-1]}")
+        print -r -- "$HEUTE"$'\t'"$i"$'\t'gesperrt$'\t'"wartet auf $w" >> $WARTLOG
+        ti=$(feld $i .title); seit=$(date +%s) gem=-
+        alt=$(awk -F'\t' -v i=$i '$1 == i && $2 == "wartet"' $NW 2>/dev/null | head -1)
+        [[ -n $alt ]] && seit=$(cut -f3 <<< $alt) gem=$(cut -f6 <<< $alt)
+        { awk -F'\t' -v i=$i '!($1 == i && $2 == "wartet")' $NW 2>/dev/null
+          print -r -- "$i"$'\t'wartet$'\t'"$seit"$'\t'"wartet auf ${w//$'\t'/ }"$'\t'"${${ti//$'\t'/ }//$'\n'/ }"$'\t'"${gem:--}" } > $NW.neu && mv -f $NW.neu $NW
+      else
+        blog "Sperre $i gescheitert"
+        vorschl+=("$HEUTE"$'\t'"$i"$'\t'"WARTET"$'\t'"wartet auf $w"$'\t'"nur Vorschlag (Schreiben gescheitert): $q"$'\t'"neu")
+      fi
+    done
+  fi
   (( $#vorschl )) && print -rl -- $vorschl >> $VORSCHL
 
-  # Belegtes: ein AUFTRAG an neon-board (Schließen mit Beleg, Maintainer 8.12.2026); das Skript selbst schreibt nie ins Board
+  # Belegtes: ein AUFTRAG an neon-board (Schließen mit Beleg, Maintainer 8.12.2026); das Skript selbst schreibt nur den Zusatz
+  # „wartet auf“ und seine Notiz (oben, Teil C), nie einen Status
   zust=-
   if (( $#schliessen )); then
     LOG=$LOG REPO=$REPO source $HIER/lauf-hilfen.zsh 2>/dev/null || source $REPO/tests/lauf-hilfen.zsh
@@ -253,10 +335,132 @@ case $1 in
     print -r -- "- Geprüft: ${#GEPRUEFT} von ${#ausw} (SCHLIESSEN $ZAHL[SCHLIESSEN], ZUSAMMENLEGEN $ZAHL[ZUSAMMENLEGEN], VERALTET $ZAHL[VERALTET], BEHALTEN $ZAHL[BEHALTEN])"
     print -r -- "- An neon-board zum Schließen mit Beleg: ${#schliessen}$zk"
     print -r -- "- Vorschläge (Morgenbrief, director): ${#vorschl}"
+    (( $#bbids )) && print -r -- "- Frage „jetzt baubar?“: ${#bbids} Einträge, gesperrt (wartet auf, Zitat geprüft): ${#gesperrt}${gesperrt:+ (${(j:, :)gesperrt})}"
     (( $#fehlend )) && print -r -- "- Ohne Ergebnis (bleiben fällig): ${(j:, :)fehlend}"
     (( fremd )) && print -r -- "- Übergangene Zeilen (Kennung fremd oder Gruppe ungültig): $fremd"
   } >> $BER
-  print -r -- "PROTOKOLL: Board-Durchgang $HEUTE${thema:+ (Thema $thema)}: ${#GEPRUEFT}/${#ausw} geprüft, ${#schliessen} an neon-board$zk, ${#vorschl} Vorschläge${fehlend:+, ${#fehlend} ohne Ergebnis}"
+  print -r -- "PROTOKOLL: Board-Durchgang $HEUTE${thema:+ (Thema $thema)}: ${#GEPRUEFT}/${#ausw} geprüft, ${#schliessen} an neon-board$zk, ${#vorschl} Vorschläge${fehlend:+, ${#fehlend} ohne Ergebnis}${gesperrt:+, ${#gesperrt} gesperrt (wartet auf)}"
+  exit 0
+  ;;
+(baubar)
+  # Teil C: wählbare Einträge (Todo/In Progress ohne Zusatz, kein „Ablauf“/„Betrieb“ am Titelanfang), neu oder mit geändertem
+  # Text seit der letzten Prüfung; Prüfsumme über den Text ohne die Zeilen „Verwandt:“ und „Stand …:“ (fehlt die Merkdatei,
+  # kommt alles einmal dran); älteste zuerst, höchstens BD_BAUBAR (25)
+  n=${2:-$BAUBAR_ANZAHL}; [[ $n == <-> ]] || { print -u2 "Aufruf: ${0:t} baubar [<Anzahl>]"; exit 2 }
+  BJ=$(mktemp -t bd-baubar) || exit 1
+  trap 'rm -f $BJ' EXIT
+  export_json > $BJ && jq -e '.items' $BJ >/dev/null 2>&1 || exit 1
+  python3 -I - $BJ $BAUBAR_STAND $n <<'PY'
+import hashlib, json, re, sys
+bj, stand, n = sys.argv[1], sys.argv[2], int(sys.argv[3])
+alt = {}
+try:
+    for z in open(stand, encoding="utf-8", errors="replace"):
+        t = z.rstrip("\n").split("\t")
+        if len(t) >= 2: alt[t[0]] = t[1]
+except OSError:
+    pass
+ZUSATZ = re.compile(r"^Aufwand: ([1-9]|10) · Modell: (Sonnet|Opus) · wartet auf ", re.M)
+def summe(body):
+    z = [l for l in body.split("\n") if not re.match(r"^(Verwandt:|Stand [0-9])", l)]
+    return hashlib.sha1("\n".join(z).encode("utf-8")).hexdigest()[:16]
+aus = []
+for it in json.load(open(bj, encoding="utf-8"))["items"]:
+    body, t = it.get("body") or "", it.get("title") or ""
+    if (it.get("status") or "") not in ("Todo", "In Progress") or ZUSATZ.search(body) or re.match(r"^(Ablauf|Betrieb)\b", t): continue
+    s = summe(body)
+    if alt.get(it["id"]) == s: continue
+    aus.append((it.get("createdAt") or "9999", it["id"], it.get("status") or "-", " ".join(t.split()), s))
+for _, i, st, t, s in sorted(aus)[:n]:
+    print("%s\t%s\t%s\t%s" % (i, st, t, s))
+PY
+  ;;
+(freigeben)
+  # Teil B (Fable 25.12.2026 „baubar dauerhaft“): Zusatz „wartet auf“ ohne Claude lösen, nur mit lesbarer Voraussetzung.
+  # Fehler beim Lesen (Board, Archivverzeichnis, origin/main): der betroffene Weg gibt nichts frei.
+  BJ=$(mktemp -t bd-frei) || exit 1
+  trap 'rm -f $BJ' EXIT
+  if ! export_json > $BJ 2>/dev/null || ! jq -e '.items' $BJ >/dev/null 2>&1; then
+    print "PROTOKOLL: Board-Durchgang $HEUTE: Freigabe – Board nicht lesbar, nichts freigegeben"; exit 2
+  fi
+  git -C $REPO fetch -q origin main 2>/dev/null
+  MAIN=; git -C $REPO rev-parse -q --verify origin/main >/dev/null 2>&1 && MAIN=origin/main
+  platz=$(( FREI_MAX - $(heute_zahl frei) )); (( platz < 0 )) && platz=0
+  # Ausgabe: FREI<TAB><id><TAB><Grund für die Notiz><TAB><Titel> je Freigabe, dann STAND<TAB><Zeile für Bericht und Protokoll>
+  if ! erg=$(python3 -I - $BJ $ARCHIV $REPO "$MAIN" $platz <<'PY'
+import json, re, subprocess, sys, collections
+bj, archiv, repo, main, platz = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4], int(sys.argv[5])
+items = json.load(open(bj, encoding="utf-8"))["items"]
+ZEILE = re.compile(r"^Aufwand: ([1-9]|10) · Modell: (Sonnet|Opus) · wartet auf (.+)$", re.M)
+KENN = re.compile(r"^(PVTI_[A-Za-z0-9_-]+|[A-Za-z0-9_-]{5})$")
+offen = [it["id"] for it in items if (it.get("status") or "") != "Done"]
+titel = [it.get("title") or "" for it in items]
+arch_ids, arch_ok = [], True
+try:
+    for z in open(archiv, encoding="utf-8", errors="replace"):
+        t = [x.strip() for x in z.split(" | ")]
+        if len(t) >= 4 and t[1].startswith("PVTI_"):
+            arch_ids.append(t[1]); titel.append(t[3])
+except OSError:
+    arch_ok = False
+def passt(k, i): return i == k or (len(k) >= 5 and i.endswith(k))
+def ist_offen(k): return any(passt(k, i) for i in offen)
+def git_ok(*a): return subprocess.run(["git", "-C", repo] + list(a), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0
+def grund_art(w):
+    for muster, name in ((r"kette", "Ketten-Zweige"), (r"paket", "Pakete"), (r"maintainer", "Maintainer"), (r"designer", "designer"),
+                         (r"mess", "Messung"), (r"bild", "Bilder"), (r"entscheid", "Entscheidung"), (r"\d{1,2}\.\d{1,2}\.", "Datum")):
+        if re.search(muster, w, re.I): return name
+    if any(KENN.match(x) and ist_offen(x) for x in re.findall(r"[A-Za-z0-9_-]{5,}", w)): return "Kennung plus Text"
+    return "Sonstiges"
+warten, ohne, gruende, frei = 0, 0, collections.Counter(), []
+for it in items:
+    if (it.get("status") or "") not in ("Todo", "In Progress"): continue
+    m = ZEILE.search(it.get("body") or "")
+    if not m: continue
+    warten += 1
+    w = m.group(3).strip().rstrip(".")
+    k5 = it["id"][-5:]
+    klammer = any(re.search(r"\(Teil von [^)]*" + re.escape(k5), t) for t in titel)
+    if klammer: continue                                   # Klammer: schließt der Weg nach dem Release, nie hier
+    teile = [x.strip().rstrip(".;") for x in re.split(r"\s*,\s*|\s+und\s+", w) if x.strip()]
+    if teile and all(KENN.match(x) for x in teile):
+        if not arch_ok: continue                           # lesbar, aber Archivverzeichnis fehlt: nichts freigeben
+        if any(ist_offen(x) for x in teile): continue      # wartet zu Recht
+        if all(any(passt(x, a) for a in arch_ids) for x in teile):
+            frei.append((it["id"], "%s %s Done" % (", ".join(teile), "ist" if len(teile) == 1 else "sind"), it.get("title") or ""))
+        continue
+    hs = [h for h in re.findall(r"\b[0-9a-f]{7,40}\b", w) if re.search(r"\d", h)]
+    if len(hs) == 1 and git_ok("rev-parse", "-q", "--verify", hs[0] + "^{commit}"):
+        if any(KENN.match(x) and ist_offen(x) for x in re.findall(r"[A-Za-z0-9_-]{5,}", w)): ohne += 1; gruende["Kennung plus Text"] += 1; continue
+        if main and git_ok("merge-base", "--is-ancestor", hs[0], main):
+            frei.append((it["id"], "%s ist auf main" % hs[0], it.get("title") or ""))
+        continue
+    ohne += 1; gruende[grund_art(w)] += 1
+for i, g, t in frei[:platz]:
+    print("FREI\t%s\t%s\t%s" % (i, g, " ".join(t.split())))
+rest = len(frei) - min(len(frei), platz)
+top = ", ".join("%s %d" % (g, n) for g, n in gruende.most_common(3))
+print("STAND\twarten: %d, ohne lesbare Voraussetzung %d%s%s%s" % (warten, ohne, " (%s)" % top if top else "",
+      "; über der Tagesgrenze: %d" % rest if rest else "", "" if arch_ok else "; Archivverzeichnis nicht lesbar"))
+PY
+  ); then
+    print "PROTOKOLL: Board-Durchgang $HEUTE: Freigabe – Prüfung gescheitert, nichts freigegeben"; exit 2
+  fi
+  freig=() stand=
+  for z in ${(f)erg}; do
+    case ${z%%$'\t'*} in
+      (FREI)
+        i=${${z#FREI$'\t'}%%$'\t'*} r=${z#FREI$'\t'*$'\t'}; g=${r%%$'\t'*}
+        if board_schreiben wartet $i --frei && board_schreiben notiz $i "freigegeben $(datum_de): $g (Board-Durchgang)"; then
+          print -r -- "$HEUTE"$'\t'"$i"$'\t'frei$'\t'"$g" >> $WARTLOG; freig+=("${i[-5,-1]} ($g)")
+        else blog "Freigabe $i gescheitert"; fi ;;
+      (STAND) stand=${z#STAND$'\t'} ;;
+    esac
+  done
+  { print -r -- $'\n## Freigabe „wartet auf“ (Skript, '"$UHR)"$'\n'
+    print -r -- "- freigegeben: ${${(j:, :)freig}:-keine}"
+    print -r -- "- $stand" } >> $NACHT/$HEUTE-board-durchgang-frei.md
+  print -r -- "PROTOKOLL: Board-Durchgang $HEUTE: freigegeben ${#freig}${freig:+ (${(j:, :)freig})}; $stand"
   exit 0
   ;;
 (lauf)
@@ -266,13 +470,19 @@ case $1 in
     if [[ -n $(find $SPERRE -maxdepth 0 -mmin +90 2>/dev/null) ]]; then rm -rf $SPERRE && mkdir $SPERRE || exit 1
     else print "Board-Durchgang läuft schon"; exit 1; fi
   fi
-  trap 'rm -rf $SPERRE' EXIT
   AW=$NACHT/$HEUTE-board-durchgang-auswahl.tsv ERGD=$NACHT/$HEUTE-board-durchgang.erg BER=$NACHT/$HEUTE-board-durchgang.md
+  BB=$NACHT/$HEUTE-board-durchgang-baubar.tsv FREI_MD=$NACHT/$HEUTE-board-durchgang-frei.md
+  # Teil B zuerst und ohne Claude (gilt auch, wenn Sonnet danach scheitert); sein Abschnitt kommt am Ende hinter den Bericht
+  rm -f $FREI_MD
+  trap '[[ -s $FREI_MD ]] && cat $FREI_MD >> $BER; rm -f $FREI_MD; rm -rf $SPERRE' EXIT
+  fo=$(zsh ${0:A} freigeben 2>>$LOG)
+  [[ -n $fo ]] && print -rl -- ${(M)${(f)fo}:#PROTOKOLL:*}
   if ! zsh ${0:A} auswahl > $AW.neu 2>>$LOG; then
     rm -f $AW.neu; lauf_zeile fehler "Board nicht lesbar"; print "PROTOKOLL: Board-Durchgang $HEUTE: Board nicht lesbar"; exit 2
   fi
   mv $AW.neu $AW
-  if [[ ! -s $AW ]]; then lauf_zeile leer "nichts fällig"; print "PROTOKOLL: Board-Durchgang $HEUTE: kein Eintrag fällig"; exit 0; fi
+  zsh ${0:A} baubar > $BB 2>>$LOG || : > $BB   # (Teil C; nicht lesbar: heute ohne die Frage)
+  if [[ ! -s $AW && ! -s $BB ]]; then lauf_zeile leer "nichts fällig"; print "PROTOKOLL: Board-Durchgang $HEUTE: kein Eintrag fällig"; exit 0; fi
   rm -f $ERGD
   # Übersicht aller offenen Einträge des Themas (auch schon geprüfte), damit Sonnet Überholtes und Doppeltes im Thema sieht
   TH=$NACHT/$HEUTE-board-durchgang-thema.tsv; thema=$(awk -F'\t' '$2 ~ /^Thema / {sub(/^Thema /, "", $2); sub(/ \(Teil\)$/, "", $2); print $2; exit}' $AW)
@@ -282,9 +492,10 @@ case $1 in
 
 JETZT: Board-Durchgang $HEUTE mit $MODELL. Auswahl (verbindlich, $(grep -c . $AW) Einträge; Spalten Kennung, Grund, angelegt, Status seit, Status, Titel): $AW
 $tz
-Ergebnisdatei: $ERGD (je Eintrag der Auswahl genau eine Zeile, Form oben). Bericht: $BER. Repo (nur lesen): $REPO.
+Frage „jetzt baubar?“ (nur Zeilen WARTET, sonst keine Zeile; $(grep -c . $BB) Einträge; Spalten Kennung, Status, Titel, Prüfsumme): $BB
+Ergebnisdatei: $ERGD (je Eintrag der Auswahl genau eine Zeile, Form oben; dazu WARTET-Zeilen). Bericht: $BER. Repo (nur lesen): $REPO.
 Heute: $HEUTE. „Hängt“ heißt: Status seit vor $(grenze) oder letzte Notiz älter als $TAGE Tage."
-  blog "Lauf mit $MODELL, $(grep -c . $AW) Einträge"
+  blog "Lauf mit $MODELL, $(grep -c . $AW) Einträge, $(grep -c . $BB) für „jetzt baubar?“"
   CLAUDE_CMD=(${=${HALO_BD_CLAUDE:-claude}})
   ( cd $REPO && HALO_BOARD_NUR_LESEN=1 perl -e '$s = shift; $p = fork // exit 126; unless ($p) { setpgrp(0, 0); exec @ARGV or exit 127 }
       setpgrp($p, $p); $SIG{ALRM} = sub { kill "KILL", -$p; exit 142 }; alarm $s; waitpid($p, 0);
@@ -295,7 +506,13 @@ Heute: $HEUTE. „Hängt“ heißt: Status seit vor $(grenze) oder letzte Notiz 
   if [[ ! -s $ERGD ]]; then
     lauf_zeile fehler "ohne Ergebnis (Exitcode $rc)"; print "PROTOKOLL: Board-Durchgang $HEUTE: Sonnet ohne Ergebnis (Exitcode $rc), nichts geändert"; exit 1
   fi
-  out=$(zsh ${0:A} auswerten $ERGD $AW 2>>$LOG); rc=$?
+  # Merkdatei der Frage „jetzt baubar?“: jeder Eintrag der Baubar-Auswahl gilt mit seiner Prüfsumme als geprüft (ohne Zeile = baubar)
+  if [[ -s $BB ]]; then
+    typeset -A BS; [[ -r $BAUBAR_STAND ]] && while IFS=$'\t' read -r i h d; do [[ -n $i ]] && BS[$i]="$h"$'\t'"$d"; done < $BAUBAR_STAND
+    while IFS=$'\t' read -r i _ _ h; do [[ -n $i ]] && BS[$i]="$h"$'\t'"$HEUTE"; done < $BB
+    for i in ${(ko)BS}; do print -r -- "$i"$'\t'"$BS[$i]"; done > $BAUBAR_STAND.neu && mv $BAUBAR_STAND.neu $BAUBAR_STAND
+  fi
+  out=$(zsh ${0:A} auswerten $ERGD $AW $BB 2>>$LOG); rc=$?
   print -r -- $out
   if (( rc == 0 )); then lauf_zeile ok "${${(f)out}[-1]#PROTOKOLL: }"; else lauf_zeile fehler "Auswertung (Exitcode $rc)"; fi
   exit $rc

@@ -18,6 +18,8 @@
 #                                                der übrige Text bleibt unverändert (Board-Pflege, Beschluss 8.12.2026)
 #   tests/board.sh wartet <id|Muster> <Text>     setzt oder ersetzt den Zusatz „ · wartet auf <Text>“ in der Aufwandszeile, der
 #                                                übrige Text bleibt (solche Einträge wählt die Schleife nicht; Fable 25.12.2026)
+#   tests/board.sh wartet <id|Muster> --frei     entfernt den Zusatz wieder (alter Text ins Änderungsprotokoll; Freigabe im
+#                                                Board-Durchgang, Fable 25.12.2026 „baubar dauerhaft“ Teil A)
 #   tests/board.sh stand <id|Muster> --nach-oben die letzte Zeile „Stand <Datum>…: …“ weiter unten wandert unverändert nach oben
 #   tests/board.sh archiv <id> [<Commit-Hash>]   schreibt eine Zeile ins Archivverzeichnis, dann archiviert
 #   tests/board.sh wiederherstellen <id> [<Status>]   holt einen archivierten Eintrag zurück (Standard Todo), nimmt seine Zeile aus dem
@@ -256,14 +258,15 @@ stand_text() {   # <alter Text> <Text|--nach-oben> → neuer Text; Rückgabe 1: 
 }
 
 # Zusatz „ · wartet auf <Text>“ in der Aufwandszeile (Fable 25.12.2026 Abschnitt 5 Teil A): ersetzt einen vorhandenen Zusatz, der
-# übrige Text bleibt; ohne Aufwandszeile Rückgabe 1
+# übrige Text bleibt; „--frei“ entfernt ihn (ohne Zusatz bleibt der Text gleich); ohne Aufwandszeile Rückgabe 1
 AUFWAND_RE='^Aufwand: ([1-9]|10) · Modell: (Sonnet|Opus)'
-wartet_text() {   # <alter Text> <Text> → neuer Text
+wartet_text() {   # <alter Text> <Text|--frei> → neuer Text
   local i t=0
   local -a zl; zl=("${(@f)1}")
   for (( i = 1; i <= $#zl; i++ )); do [[ $zl[i] =~ $AUFWAND_RE ]] && { t=$i; break }; done
   (( t )) || return 1
-  zl[t]="${zl[t]%% · wartet auf *} · wartet auf $2"
+  if [[ $2 == --frei ]]; then zl[t]="${zl[t]%% · wartet auf *}"
+  else zl[t]="${zl[t]%% · wartet auf *} · wartet auf $2"; fi
   print -r -- "${(F)zl}"
 }
 
@@ -445,6 +448,7 @@ $2"
     fi
     if [[ "$alt" == "$neu" ]]; then print -r -- "$eid  $was unverändert (steht schon so): $(print -r -- $e | jq -r .title)"
     elif [[ $befehl == stand ]]; then print -r -- "$eid  Stand gesetzt: ${${(f)neu}[1]}"
+    elif [[ $befehl == wartet && $arg == --frei ]]; then print -r -- "$eid  Wartet-Zusatz entfernt: $(print -r -- $e | jq -r .title)"
     elif [[ $befehl == wartet ]]; then print -r -- "$eid  wartet auf $arg: $(print -r -- $e | jq -r .title)"
     else print -r -- "$eid  $was geändert: $([[ $befehl == titel ]] && print -r -- $neu || print -r -- $e | jq -r .title)"; fi
     ;;

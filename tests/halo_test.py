@@ -3362,9 +3362,18 @@ def scrollbar_checks(m, results):
         # Am Mac „Scrollbalken einblenden: Immer“ (Maintainer 19.12.2026): die Leiste steht ohne Scrollen, mit Spur, über
         # dem Inhalt (nichts verschiebt sich) und lässt sich ziehen; „Beim Scrollen“ wie bisher. Die Einstellung des Macs
         # bleibt unberührt: nur das Lesen in halo.spaces wird für die Prüfung ersetzt, dann wie nach der Rückkehr aus den
-        # Systemeinstellungen gemeldet. Andere Systeme: auch mit „Always“ unverändert
+        # Systemeinstellungen gemeldet. Unter Windows gilt dasselbe für „Bildlaufleisten immer anzeigen“ (ed23addd: gelesen
+        # aus DynamicScrollbars = 0); Linux: auch mit „Always“ unverändert
+        stehend = sys.platform in ("darwin", "win32")
         sysv = subprocess.run(["defaults", "read", "-g", "AppleShowScrollBars"], capture_output=True, text=True) if sys.platform == "darwin" else None
         erwartet_gelesen = sysv.stdout.strip() if sysv and sysv.returncode == 0 else None
+        if sys.platform == "win32":
+            import winreg
+            try:
+                with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Control Panel\Accessibility") as key:
+                    erwartet_gelesen = "Always" if winreg.QueryValueEx(key, "DynamicScrollbars")[0] == 0 else None
+            except OSError:
+                erwartet_gelesen = None  # gewollt: Wert fehlt, Windows ab Werk (Leisten blenden aus)
         setzen = r"""
           const { ExtensionParent } = ChromeUtils.importESModule("resource://gre/modules/ExtensionParent.sys.mjs");
           const g = ExtensionParent.GlobalManager.getExtension("%s").experimentAPIManager.global;
@@ -3400,8 +3409,9 @@ def scrollbar_checks(m, results):
               { const mw = () => mp().contentWindow, sbar = () => teile(mp().contentDocument.documentElement).find(n => n.localName == "scrollbar" && n.hasAttribute("vertical"));
                 // Ruhestand heißt am Mac ganz sichtbar, sonst ganz unsichtbar, und zwar 1 s lang ohne Unterbrechung: „nicht aktiv“
                 // gilt schon vor dem ersten Einblenden (Deckkraft 0) und 3 bis 33 ms lang zu Beginn des Ausblendens (noch Deckkraft
-                // 1; beides am Mac gemessen), das Bild zeigte dann den Griff (vermutlich so unter Windows, Lauf 51475174068)
-                const ruhe = Services.appinfo.OS == "Darwin" ? "1" : "0"; let seit = 0;
+                // 1; beides am Mac gemessen), das Bild zeigte dann den Griff (vermutlich so unter Windows, Lauf 51475174068).
+                // Unter Windows steht sie seit ed23addd wie am Mac
+                const ruhe = ["Darwin", "WINNT"].includes(Services.appinfo.OS) ? "1" : "0"; let seit = 0;
                 await bis(() => { const s = sbar(); if (!s || s.hasAttribute("active") || mw().getComputedStyle(s).opacity != ruhe) { seit = 0; return false; }
                   seit ||= Date.now(); return Date.now() - seit >= 1000; }, "Aufblitzen beim Laden vorbei", 8000); }
               // (ab 2 px unter der Oberkante: in der Beta liegt dort die Trennlinie unter dem Kopf, sie wäre sonst der Grund)
@@ -3426,11 +3436,11 @@ def scrollbar_checks(m, results):
             m.js(setzen + "stelle(null); return 1;")
         a, b, w = res["scrollen"], res["immer"], res["wieder"]
         aus = lambda z: z["deckkraft"] == 0 and z["zeiger"] == "none" and not z["spur"] and z["n"] == 0
-        if sys.platform != "darwin":
+        if not stehend:
             steht_text = res["mailtext"] == []
         else:
             steht_text = res["mailtext"] == [8, 7, 6, 5, 4, 3]
-        if sys.platform == "darwin":
+        if stehend:
             steht = (b["deckkraft"] == 1 and b["zeiger"] == "auto" and b["griff"] == "auto" and b["spur"] and not b["aktiv"]
                      and b["bis"] == 3 and b["von"] == 8 and b["zone"] == "0px" and res["gezogen"] > 100)
         else:
@@ -11352,25 +11362,55 @@ def folder_checks(m, results):
                 for (const ps of ["::before", "::after"]) { const c = win.getComputedStyle(el, ps); if (c.content == "none" || c.content == "normal") continue;
                   for (const p of ["background-image", "mask-image", "content"]) { const v = c.getPropertyValue(p); if (v.includes("url(")) ic.push(ps + p[0] + ":" + short(v)); } }
                 if (!ic.length || !el.checkVisibility({ opacityProperty: true, visibilityProperty: true })) continue;
-                map.set(keyOf(el), lab + " " + ic.join(" ") + " " + Math.round(r.width) + "x" + Math.round(r.height)); } }
+                const k = keyOf(el);
+                if (el.localName == "img" && el.parentElement?.matches?.("#spacesToolbar .spaces-toolbar-button")) sym.set(k, el.parentElement.id);
+                map.set(k, lab + " " + ic.join(" ") + " " + Math.round(r.width) + "x" + Math.round(r.height)); } }
             return map; };
+          // Symbol (img) eines Knopfs der Bereiche-Leiste: Schlüssel → id des Knopfs
+          const sym = new Map();
+          // Ausnahme Glasröhre (Fassung 48, Punkt 3, Maintainer „ja perfekt fassung 48“): das Symbol der zwei am Wechsel
+          // beteiligten Knöpfe (Ziel und zuvor aktiver) ändert bis zum Ende des Wechsels (500 ms ab dem Klick plus zwei
+          // Bilder) die Größe 24 → 27 → 23 → 24 px; erlaubt ist dann nur die Größe im Soll (0,96 bis 1,14 × 24 px, gerundet
+          // 23 bis 27 px, quadratisch), Bild und Maske bleiben gleich; danach und am Ende genau 24 px. Alles andere streng
+          const ohneGroesse = v => v.replace(/ \d+x\d+$/, "");
+          const imSoll = v => { const g = / (\d+)x(\d+)$/.exec(v); return !!g && g[1] == g[2] && +g[1] >= 23 && +g[1] <= 27; };
+          const auswerten = (frames, fin, beteiligt) => {
+            const finSet = new Set([...fin].map(([k, v]) => desc.get(k) + v)), seen = new Map();
+            const nach = frames.findIndex(([t]) => t > 500), bisBild = nach < 0 ? frames.length : nach + 2;
+            for (const [n, [t, mp]] of frames.entries()) for (const [k, v] of mp) { const f = fin.get(k); if (f === v || (!f && finSet.has(desc.get(k) + v))) continue;
+              if (n < bisBild && f && beteiligt.has(sym.get(k)) && ohneGroesse(v) == ohneGroesse(f) && imSoll(v)) continue;
+              const s = (f ? "anders " : "weg ") + desc.get(k) + " :: " + v + (f ? " → " + f : ""); if (!seen.has(s)) seen.set(s, t); }
+            for (const [k, v] of fin) if (beteiligt.has(sym.get(k)) && !v.endsWith(" 24x24")) seen.set("Ende nicht 24 px " + desc.get(k) + " :: " + v, "Ende");
+            return [...seen].slice(0, 6).map(([s, t]) => `${t} ms ${s}`); };
           w.__haloBlitzPaints = 0;
-          w.__haloBlitzStep = async act => { const frames = []; let stop = false; const t0 = performance.now();
+          w.__haloBlitzStep = async (act, ziel) => { const frames = []; let stop = false; const t0 = performance.now();
+            const beteiligt = new Set(ziel ? [ziel, d.querySelector("#spacesToolbar .spaces-toolbar-button.current")?.id] : []);
             const onPaint = () => { if (!stop) frames.push([Math.round(performance.now() - t0), snap()]); };
             w.addEventListener("MozAfterPaint", onPaint);
             try { act(); await wait(700); } finally { stop = true; w.removeEventListener("MozAfterPaint", onPaint); }
             await ruhig(1500); w.__haloBlitzPaints += frames.length;
-            const fin = snap(), finSet = new Set([...fin].map(([k, v]) => desc.get(k) + v)), seen = new Map();
-            for (const [t, mp] of frames) for (const [k, v] of mp) { const f = fin.get(k); if (f === v || (!f && finSet.has(desc.get(k) + v))) continue;
-              const s = (f ? "anders " : "weg ") + desc.get(k) + " :: " + v + (f ? " → " + f : ""); if (!seen.has(s)) seen.set(s, t); }
-            return [...seen].slice(0, 6).map(([s, t]) => `${t} ms ${s}`); };
+            return auswerten(frames, snap(), beteiligt); };
+          // Gegenproben der Auswertung mit gestellten Messwerten (ein Symbol der Bereiche-Leiste, Schlüssel -1, und ein
+          // anderes Symbol, Schlüssel -2): jede muss eine Meldung ergeben, nur der Wechsel im Soll keine
+          desc.set(-1, "div>button#calendarButton.spaces-toolbar-button>img"); sym.set(-1, "calendarButton"); desc.set(-2, "div>button#x>img");
+          const S = "main l:a m:b c:c ", fz = (...g) => g.map(([t, k, px]) => [t, new Map([[k, S + px + "x" + px]])]);
+          const B = new Set(["calendarButton", "mailButton"]), E = (k, px, s = S) => new Map([[k, s + px + "x" + px]]);
+          w.__haloBlitzProbe = {
+            soll: auswerten(fz([20, -1, 27], [200, -1, 23], [520, -1, 24]), E(-1, 24), B).length == 0,
+            gross: auswerten(fz([20, -1, 30], [520, -1, 24]), E(-1, 24), B).length > 0,
+            ende: auswerten(fz([20, -1, 27], [520, -1, 23]), E(-1, 23), B).length > 0,
+            nachher: auswerten(fz([20, -1, 27], [520, -1, 24], [540, -1, 24], [560, -1, 25]), E(-1, 24), B).length > 0,
+            bild: auswerten([[20, E(-1, 27, "main l:x m:b c:c ")]], E(-1, 24), B).length > 0,
+            fremd: auswerten(fz([20, -2, 27]), E(-2, 24), B).length > 0,
+            unbeteiligt: auswerten(fz([20, -1, 27]), E(-1, 24), new Set(["mailButton", "tasksButton"])).length > 0 };
           a3.displayFolder(f.URI); await until(() => a3.gFolder?.URI == f.URI && a3.gDBView?.rowCount, 6000);
           await d.getElementById("mailButton").click(); await ruhig(800);
           return Math.min(a3.gDBView.rowCount, 8);""")
         out = {}
         tiles = ["calendarButton", "mailButton", "tasksButton", "mailButton", "addressBookButton", "settingsButton", "calendarButton", "mailButton"]
+        probe = m.js("return w.__haloBlitzProbe;")
         for i, tid in enumerate(tiles):
-            r = m.js(f'return await w.__haloBlitzStep(() => d.getElementById("{tid}").click());')
+            r = m.js(f'return await w.__haloBlitzStep(() => d.getElementById("{tid}").click(), "{tid}");')
             if r:
                 out[f"{i} {tid}"] = r
         squeezed = m.js('return [...d.querySelectorAll("#unifiedToolbarContent > li[mc-squeezed][item-id]:not([hidden])")].map(li => li.getAttribute("item-id"));')
@@ -11388,7 +11428,7 @@ def folder_checks(m, results):
           for (const id of ["booksSplitter", "sharedSplitter"]) for (const a of ["width", "height"]) Services.xulStore.removeValue("about:addressbook", id, a);
           return 1;""")
         for i, tid in enumerate(["addressBookButton", "mailButton"]):
-            r = m.js(f'return await w.__haloBlitzStep(() => d.getElementById("{tid}").click());')
+            r = m.js(f'return await w.__haloBlitzStep(() => d.getElementById("{tid}").click(), "{tid}");')
             if r:
                 out[f"breit {i} {tid}"] = r
         # Ordnerwechsel: erst eine Mail eines Verteilers (Hinweis über dem Kopf), dann ein anderer Ordner ohne Auswahl und dort
@@ -11425,11 +11465,11 @@ def folder_checks(m, results):
           return { direkt, danach: bar.collapsed ? "zu" : "offen" };""")
         if (imip or {}).get("direkt") != "zu" or (imip or {}).get("danach") != "zu":
             out["Einladungsleiste beim Mailwechsel"] = imip
-        paints = m.js(r"""const n = w.__haloBlitzPaints; delete w.__haloBlitzStep; delete w.__haloBlitzPaints;
+        paints = m.js(r"""const n = w.__haloBlitzPaints; delete w.__haloBlitzStep; delete w.__haloBlitzPaints; delete w.__haloBlitzProbe;
           for (const t of [...tm.tabInfo].slice(1)) tm.closeTab(t);
           const [B0, H0] = w.__haloBlitzSize; delete w.__haloBlitzSize; await groesse(B0, H0); await toMail(); return n;""")
-        res = {"out": out, "paints": paints, "squeezed": squeezed, "rows": prep}
-        ok = bool(res) and res.get("paints", 0) > 0 and res.get("out") == {}
+        res = {"out": out, "paints": paints, "squeezed": squeezed, "rows": prep, "gegenproben": probe}
+        ok = bool(res) and res.get("paints", 0) > 0 and res.get("out") == {} and bool(probe) and all(v is True for v in probe.values())
         return ok, f"{res}"
     check("Bereichs- und Mailwechsel: ab dem ersten Bild die halo.spaces-Gestaltung, kein Thunderbird-Symbol, das danach weicht, sich dreht oder die Größe ändert (Kacheln, Einstellungen, Adressbuch, Mails)", first_frame_icons, results)
 
@@ -11992,7 +12032,9 @@ def menu_checks(m, results):
           // macOS: Bereiche im Fenster-Menü (der echte Eintrag „zoomWindow“, nicht der gleichnamige Befehl) – nur sichtbare
           // Einträge stehen im nativen Menü und damit in der Hilfe-Suche von macOS
           if (d.getElementById("windowPopup")) out.windowPopup = await show("windowPopup");
-          // „Activity“: am Mac im Fenster-Menü (mit Trennlinie davor), sonst unter Troubleshooting; ohne Tastenkürzel
+          // ohne Mac: eigenes Menü Window nur mit „Activity“
+          if (d.getElementById("mcWindowPopup")) out.mcWindowPopup = await show("mcWindowPopup");
+          // „Activity“ steht auf allen Systemen im Menü Window (am Mac mit Trennlinie davor), ohne Tastenkürzel
           const act = d.getElementById("activityManager");
           out.activity = [act?.parentNode?.id, act?.getAttribute("label"), act?.hasAttribute("key"), act?.previousElementSibling?.classList?.contains("mc-menu-sep")];
           out.calInMail = d.getElementById("calChangeViewWeek")?.getAttribute("disabled");
@@ -12013,7 +12055,7 @@ def menu_checks(m, results):
           return out;""")
         mac = sys.platform == "darwin"
         top = res.get("top", [])
-        want_top = ["File", "Edit", "View", "Mail"] + (["Window"] if mac else []) + ["Help"]
+        want_top = ["File", "Edit", "View", "Mail", "Window", "Help"]
         file_ = res.get("menu_FilePopup", [])
         mail = res.get("messageMenuPopup", [])
         ok = ([t for t in top if t in want_top + ["Go", "Events and Tasks", "Tools"]] == want_top
@@ -12025,10 +12067,10 @@ def menu_checks(m, results):
               # Thunderbird blendet beide beim Öffnen selbst wieder ein (InitMessageMenu, view_init) – sie bleiben ausgeblendet
               and "Open Message" not in mail and "Message Body As" not in res["menu_View_Popup"]
               and "Troubleshooting" in res.get("menu_HelpPopup", []) and "halo.spaces" in res["menu_HelpPopup"]
-              and "Error Console" in res.get("mcHelpTroublePopup", []) and len([x for x in res["mcHelpTroublePopup"] if x != "|"]) == (5 if mac else 6)
-              and ("Activity" in res.get("mcHelpTroublePopup", [])) != mac
-              and res.get("activity", [])[:3] == (["windowPopup", "Activity", False] if mac else ["mcHelpTroublePopup", "Activity", False])
-              and (not mac or (res["activity"][3] and res["windowPopup"][-2:] == ["|", "Activity"]))
+              and "Error Console" in res.get("mcHelpTroublePopup", []) and len([x for x in res["mcHelpTroublePopup"] if x != "|"]) == 5
+              and "Activity" not in res["mcHelpTroublePopup"]
+              and res.get("activity", [])[:3] == (["windowPopup", "Activity", False] if mac else ["mcWindowPopup", "Activity", False])
+              and (res["activity"][3] and res["windowPopup"][-2:] == ["|", "Activity"] if mac else res.get("mcWindowPopup") == ["Activity"])
               and res.get("mcViewMessagePopup", [])[:3] == ["Original HTML", "Simple HTML", "Plain Text"]
               and (not mac or all(x in res.get("windowPopup", []) for x in ["Mail", "Address Book", "Calendar", "Tasks", "Chat"]))
               and res.get("checkedMail") == ["Mail"] and res.get("checkedCal") == ["Calendar"]
@@ -12562,6 +12604,66 @@ def menu_checks(m, results):
               and len(res.get("xs", [])) == 1)
         return ok, f"{res}"
     check("Kontextmenü Mailliste: keine leeren Symbolplätze, alle Einträge an derselben Textkante (auch mit angehaktem Eintrag, „needsgutter“)", context_no_icons, results)
+
+    def menu_text_edge():
+        # Gleiche Textkante in allen Menüs, auch unter Windows und Linux: dort rückte Thunderbird in der Menüleiste und in
+        # den Menüs mit „gutter-popup“ (Ordnerliste) alle Einträge ohne Häkchen um 24 px + 0,5rem ein, „Favorite Folder“
+        # und „Work Offline“ standen außer der Reihe. Gemessen ab Popup-Rand: Text (bei eigenem Symbol das Symbol) bei 15 px
+        res = m.js(MENU_JS + r"""
+          const R = e => e.getBoundingClientRect(), round = x => Math.round(x * 10) / 10;
+          const measure = p => { const pr = R(p), rows = [];
+            for (const e of p.children) {
+              if (!/^(menu|menuitem)$/.test(e.localName) || !(R(e).height > 0)) continue;
+              const checkable = e.matches('[type="checkbox"], [type="radio"], [checked], [selected="true"]'), ic = e.querySelector(":scope > .menu-icon");
+              const own = !checkable && ic && R(ic).width > 0 ? R(ic) : null;
+              const tx = [...e.querySelectorAll(".menu-text, .menu-highlightable-text")].map(R).find(r => r.width > 0);
+              const x = own || tx; if (x) rows.push([e.getAttribute("label"), round(x.left - pr.left)]);
+            }
+            return rows; };
+          const check = item => { const ic = item.querySelector(":scope > .menu-icon"), s = item.ownerDocument.defaultView.getComputedStyle(ic);
+            return { checked: item.hasAttribute("checked"), display: s.display, visibility: s.visibility, w: round(R(ic).width), left: round(R(ic).left - R(item.parentNode).left) }; };
+          const out = { menus: {} };
+          const F = Ci.nsMsgFolderFlags.Favorite, fp = ad.getElementById("folderPaneContext");
+          const row = () => [...ad.querySelectorAll('#folderTree li[is="folder-tree-row"]')].find(li => li.uri == f.URI && R(li.querySelector(".container")).height > 0);
+          const had = f.flags & F;
+          try {
+            for (const fav of [true, false]) {
+              if (fav) f.setFlag(F); else f.clearFlag(F);
+              const el = (await bis(row, "Ordner Lesen in der Ordnerliste", 6000)).querySelector(".container"), r = R(el);
+              el.dispatchEvent(new a3.MouseEvent("contextmenu", { bubbles: true, cancelable: true, button: 2, clientX: r.left + 10, clientY: r.top + r.height / 2,
+                screenX: a3.mozInnerScreenX + r.left + 10, screenY: a3.mozInnerScreenY + r.top + r.height / 2 }));
+              await bis(() => fp.state == "open", "Kontextmenü der Ordnerliste", 4000); await ruhig(300);
+              const key = fav ? "favorit" : "ordner";
+              try { out.menus[key] = measure(fp); out[key] = check(ad.getElementById("folderPaneContext-favoriteFolder")); }
+              finally { fp.hidePopup(); await ruhig(400); }
+            }
+          } finally { if (had) f.setFlag(F); else f.clearFlag(F); }
+          await openContext();
+          const watch = ad.getElementById("mailContext-watchThread"), was = watch.getAttribute("checked");
+          try { watch.setAttribute("checked", "true"); await ruhig(200); out.menus.mail = measure(P); out.watch = check(watch); }
+          finally { if (was == null) watch.removeAttribute("checked"); else watch.setAttribute("checked", was); P.hidePopup(); await ruhig(400); }
+          // Menüleiste: am Mac zeichnet sie das System
+          if (Services.appinfo.OS != "Darwin") {
+            const tbm = d.getElementById("toolbar-menubar"), inactive = tbm.getAttribute("inactive");
+            for (const id of ["menu_FilePopup", "menu_EditPopup", "menu_View_Popup", "messageMenuPopup", "menu_HelpPopup"]) {
+              const p = d.getElementById(id);
+              p.openPopupAtScreen(w.screenX + 200, w.screenY + 100, false);
+              await bis(() => p.state == "open", "Menü " + id, 4000); await ruhig(400);
+              try { out.menus[id] = measure(p); } finally { p.hidePopup(); await ruhig(400); }
+            }
+            if (inactive != null) tbm.setAttribute("inactive", inactive); else tbm.removeAttribute("inactive");
+          }
+          return out;""")
+        menus = res.get("menus", {})
+        need = ["favorit", "ordner", "mail"] + ([] if sys.platform == "darwin" else ["menu_FilePopup", "menu_EditPopup", "menu_View_Popup", "messageMenuPopup", "menu_HelpPopup"])
+        bad = {k: [r for r in menus.get(k, []) if abs(r[1] - 15) > 1] for k in need}
+        bad = {k: v for k, v in bad.items() if v or len(menus.get(k, [])) < 3}
+        fav, plain, watch = res.get("favorit", {}), res.get("ordner", {}), res.get("watch", {})
+        ok = (not bad and fav.get("checked") is True and plain.get("checked") is False and watch.get("checked") is True
+              and all(c["display"] != "none" and c["visibility"] == "visible" and c["w"] >= 9 and c["left"] >= 0 for c in (fav, watch)))
+        kanten = {k: sorted({r[1] for r in v}) for k, v in menus.items()}
+        return ok, f"Textkanten {kanten}; Häkchen {fav}/{watch}; abweichend {bad}"
+    check("Menüs: Textanfang bei 15 px – Kontextmenü der Ordnerliste (Favorit und normal), Mailmenü mit Watch Thread, unter Windows/Linux auch die Menüleiste", menu_text_edge, results)
 
     def tag_menu():
         # Schlagwort-Menü wie die Schlagwort-Ordner (GitHub #50): Name in der normalen Textfarbe ohne „1 “ davor, davor ein
@@ -16553,9 +16655,13 @@ def calendar_checks(m, results):
     check("Kalender: „Month“ – Heute-Zahl weiß und halbfett auf dem roten Kreis, auch wenn oben ein anderer Monat steht (gewählt und nicht gewählt), Nachbarmonatstage bleiben grau", month_today_white, results)
 
     def multiweek_months():
-        # Mehrwochen-Ansicht scrollen 4/6: Monatsname im Band vor der Woche mit dem 1. (ab dessen Spalte),
-        # wandert mit; Überschrift = Monat der obersten Woche, wechselt schon beim Scrollen (nicht erst beim Einrasten),
-        # sobald die Woche mit dem 1. oben ankommt; Tage anderer Monate grau, danach nach dem neuen Monat
+        # Mehrwochen-Ansicht scrollen 4/6, seit TRcqo (designer 23./24.12.2026): Monatsname im Raster nur beim Scrollen,
+        # groß wie der Kopf (gleiche Schriftgröße, Monat fett, Jahr normal), linke Kante wie der Kopf, in der Zeile der
+        # Tageszahlen der Woche mit dem 1. (endet über dem ersten Termin), wandert mit; Tageszahlen darunter blenden
+        # gegengleich aus. Überschrift = Monat der obersten Woche, wechselt schon beim Scrollen, sobald die Woche mit dem 1.
+        # oben ankommt, und blendet dabei in 0,15 s über; der große Name desselben Monats blendet gleichzeitig aus
+        # (rückwärts wieder ein). 0,2 s nach dem Einrasten blendet der Name aus. Tage anderer Monate grau. „1. Okt.“ nur am
+        # 1., nicht am letzten Tag. Pfeile: nie ein Name
         res = m.js(CAL_CHECK_JS + r"""
           await toCalendar(); w.switchToView("multiweek"); await ruhig(800);
           const mv = d.getElementById("multiweek-view").wrappedJSObject || d.getElementById("multiweek-view");
@@ -16563,64 +16669,117 @@ def calendar_checks(m, results):
           const frame = () => new Promise(r => w.requestAnimationFrame(() => w.requestAnimationFrame(r)));
           try {
             const fmt = new Intl.DateTimeFormat(Services.locale.appLocalesAsBCP47[0], { month: "long", year: "numeric" });
-            const title = () => (d.getElementById("intervalDescription")?.textContent || "").replace(/\s+/g, " ").trim();
+            const head = d.getElementById("intervalDescription");
+            const title = () => (head?.textContent || "").replace(/\s+/g, " ").trim();
             const s = mv.rangeStartDate, base = new Date(s.year, s.month, s.day);
             const day = n => new Date(base.getFullYear(), base.getMonth(), base.getDate() + n);
             // erste Woche nach der obersten, die einen 1. enthält
             let k = 1; while (day(7 * k + 6).getMonth() == day(7 * k - 1).getMonth()) k++;
             const oldM = fmt.format(day(6)), newM = fmt.format(day(7 * k + 6));
             const first = day(7 * k + 6); first.setDate(1);
-            const cal1 = mv.rangeStartDate.clone(); cal1.isDate = true; cal1.year = first.getFullYear(); cal1.month = first.getMonth(); cal1.day = 1;
-            const box1 = () => mv.findDayBoxForDate(cal1);
-            const labelEl = () => [...mv.querySelectorAll(".mc-mw-monthlabel")].find(l => l.textContent.trim() == newM);
-            // Name sitzt über der Woche mit dem 1., beginnt in seiner Spalte
-            const place = () => { const l = labelEl(), b = box1(); if (!l || !b) return null; const lr = l.getBoundingClientRect(), br = b.getBoundingClientRect();
-              return { dy: Math.round(lr.bottom - br.top), dx: Math.round(lr.left - br.left), top: Math.round(br.top) }; };
-            const gray = (dt, on) => { const b = mv.findDayBoxForDate(dt); return b && b.hasAttribute("mc-other") == on; };
             const dt = js => { const c = mv.rangeStartDate.clone(); c.isDate = true; c.year = js.getFullYear(); c.month = js.getMonth(); c.day = js.getDate(); return c; };
+            const box1 = () => mv.findDayBoxForDate(dt(first));
+            const labelEl = () => [...mv.querySelectorAll(".mc-mw-monthlabel")].find(l => l.textContent.replace(/\s+/g, " ").trim() == newM);
+            const op = el => el ? Math.round(parseFloat(w.getComputedStyle(el).opacity) * 100) / 100 : null;
+            // Endzustand der laufenden Blenden (Ziel, nicht ein Zwischenbild)
+            const ziel = el => { for (const a of el?.getAnimations?.({ subtree: true }) || []) try { a.finish(); } catch {} return op(el); };
+            // Tageszahlen unter dem Namen (Woche mit dem 1.) und unter den Namen der übrigen Monate; frei: berührt der
+            // sichtbare Name eine sichtbare Tageszahl seiner Woche?
+            const nums = own => [...mv.querySelectorAll("calendar-month-day-box[mc-mw-under]")].filter(b => (b.closest("tr") == box1().closest("tr")) == own)
+              .map(b => b.querySelector(".calendar-month-day-label"));
+            const under = () => nums(true);
+            const clash = () => { const lr = labelEl().getBoundingClientRect(); return [...box1().closest("tr").querySelectorAll(".calendar-month-day-label")]
+              .filter(n => { const r = n.getBoundingClientRect(); return r.width && r.right > lr.left && r.left < lr.right && ziel(n) > 0; }).length; };
+            // Lage: linke Kante gegen den Kopf, unten gegen das Ende der Tageszahlen-Zeile der Woche mit dem 1.
+            const place = () => { const l = labelEl(), b = box1(); if (!l || !b) return null; const lr = l.getBoundingClientRect(), br = b.getBoundingClientRect();
+              const dr = b.querySelector(".calendar-month-day-box-dates").getBoundingClientRect(), hr = head.getBoundingClientRect();
+              const ls = w.getComputedStyle(l), hs = w.getComputedStyle(head), y = l.querySelector(".mc-year");
+              return { dx: Math.round(lr.left - hr.left), bottom: Math.round(dr.bottom - lr.bottom), inRow: lr.bottom > br.top && lr.bottom <= br.top + br.height / 2,
+                       size: ls.fontSize == hs.fontSize, fs: ls.fontSize, weight: ls.fontWeight, year: y ? w.getComputedStyle(y).fontWeight : null, top: Math.round(br.top) }; };
+            const gray = (js, on) => { const b = mv.findDayBoxForDate(dt(js)); return b && b.hasAttribute("mc-other") == on; };
             const colorOf = js => { const b = mv.findDayBoxForDate(dt(js)); const l = b?.querySelector(".calendar-month-day-label"); return l ? w.getComputedStyle(l).color : null; };
-            // Tag des alten Monats in der obersten Woche und Tag des neuen Monats (der 1.)
             const oldDay = day(6), newDay = new Date(first);
-            out.start = { title: title() == oldM, n: mv.querySelectorAll(".mc-mw-monthlabel").length, place: place(),
-                          gray: gray(dt(oldDay), false) && gray(dt(newDay), true), colors: colorOf(oldDay) != colorOf(newDay) };
+            // letzter Tag des alten Monats: nur die Zahl; der 1.: mit Monat
+            const last = new Date(first.getFullYear(), first.getMonth(), 0);
+            const val = js => mv.findDayBoxForDate(dt(js))?.getAttribute("value") || "";
+            out.start = { title: title() == oldM, n: mv.querySelectorAll(".mc-mw-monthlabel").length, moving: mv.hasAttribute("mc-mw-moving"), op: op(labelEl()),
+                          gray: gray(oldDay, false) && gray(newDay, true), colors: colorOf(oldDay) != colorOf(newDay),
+                          lastV: val(last), firstV: val(first), band: mv.querySelectorAll("[mc-mw-band]").length };
             const rowH = parseFloat(mv.style.getPropertyValue("--mc-mw-row"));
             const target = mv.monthbody.querySelector("calendar-month-day-box");
             const wheel = px => target.dispatchEvent(new w.WheelEvent("wheel", { bubbles: true, cancelable: true, deltaY: px, deltaMode: 0 }));
-            // bis kurz vor die Woche mit dem 1.: alter Monat; Name wandert mit dem Raster
+            const halt = async (el, dy) => { for (let i = 0; i < 8; i++) { await new Promise(r => w.setTimeout(r, 16));
+              el.dispatchEvent(new w.WheelEvent("wheel", { bubbles: true, cancelable: true, deltaY: dy, deltaMode: 0 })); } };
+            // bis kurz vor die Woche mit dem 1.: alter Monat; Name erscheint und wandert mit dem Raster
+            // Abbild des alten Titels: genau über dem neuen (gleiche Lage, Größe, Jahr dünn), der neue Titel nicht verschoben
+            // und nicht gekürzt
+            const head0 = head.getBoundingClientRect();
+            const ghostOk = () => { const g = d.querySelector(".mc-title-ghost"); if (!g) return false; const a = g.getBoundingClientRect(), b = head.getBoundingClientRect();
+              const y = g.querySelector(".mc-year"), gs = w.getComputedStyle(g), hs = w.getComputedStyle(head);
+              const near = (x, y) => Math.abs(x - y) <= 1;
+              return near(a.left, b.left) && near(a.top, b.top) && near(b.left, head0.left) && near(b.width, head0.width) && head.scrollWidth <= head.clientWidth
+                && g.textContent.replace(/\s+/g, " ").trim() == oldM && gs.fontSize == hs.fontSize && gs.fontWeight == hs.fontWeight && !!y && w.getComputedStyle(y).fontWeight == "400"
+                && y.getBoundingClientRect().left > a.left + 20 && y.getBoundingClientRect().right <= a.right && y.getBoundingClientRect().bottom <= a.bottom + 1
+                || `Abbild ${JSON.stringify([a, b, head0, g.textContent, y?.getBoundingClientRect()])}`; };
             const p0 = place();
             for (let i = 0; i < 3 * k - 1; i++) { wheel(rowH / 3); await new Promise(r => w.requestAnimationFrame(r)); }
             wheel(rowH / 3 - 4); await frame();
             const p1 = place();
-            out.before = { title: title() == oldM, moved: p0 && p1 ? p0.top - p1.top : null, place: p1 };
-            // ein paar Pixel weiter: Woche mit dem 1. oben → neuer Monat, sofort (vor dem Einrasten)
-            wheel(8); await frame();
-            out.after = { title: title() == newM, gray: gray(dt(newDay), false) && gray(dt(oldDay), true) };
+            out.before = { title: title() == oldM, moving: mv.hasAttribute("mc-mw-moving"), moved: p0 && p1 ? p0.top - p1.top : null, place: p1,
+                           op: ziel(labelEl()), under: under().length, underOp: under().map(ziel), clash: clash(),
+                           others: nums(false).filter(n => (ziel(n) == 1) != n.closest("calendar-month-day-box").hasAttribute("mc-mw-top")).length };
+            // ein paar Pixel weiter: Woche mit dem 1. oben → neuer Monat, sofort (vor dem Einrasten), mit Überblenden
+            wheel(8); await new Promise(r => w.requestAnimationFrame(r));
+            const reduced = w.matchMedia("(prefers-reduced-motion: reduce)").matches;
+            out.after = { title: title() == newM, gray: gray(newDay, false) && gray(oldDay, true), top: labelEl()?.hasAttribute("mc-mw-top"),
+                          dur: labelEl() ? w.getComputedStyle(labelEl()).transitionDuration : null,
+                          ghost: reduced || ghostOk(), headAnim: reduced || head.getAnimations().length > 0 };
+            out.after.op = ziel(labelEl()); out.after.underOp = under().map(ziel);
             // seit 6/6 läuft ein schneller Wischer mit Schwung aus: Finger vor dem Loslassen abbremsen – acht Zehntelpixel im
             // Abstand von 16 ms (feste Pausen wie ein Trackpad, länger als das Messfenster des Schwungs von 100 ms), so
             // rastet die Ansicht ohne Schwung ein
-            const halt = async el => { for (let i = 0; i < 8; i++) { await new Promise(r => w.setTimeout(r, 16));
-              el.dispatchEvent(new w.WheelEvent("wheel", { bubbles: true, cancelable: true, deltaY: 0.1, deltaMode: 0 })); } };
-            await halt(target);
+            await halt(target, 0.1);
             await ruhig(900);
-            out.snap = { title: title() == newM, place: place() };
+            out.snap = { title: title() == newM, moving: mv.hasAttribute("mc-mw-moving"), op: op(labelEl()), ghost: !!d.querySelector(".mc-title-ghost") };
+            // rückwärts über den Wechsel: alter Monat im Kopf, der große Name kommt wieder
+            wheel(-rowH * 0.6); await new Promise(r => w.requestAnimationFrame(r)); await frame();
+            out.back = { title: title() == oldM, top: labelEl()?.hasAttribute("mc-mw-top"), op: ziel(labelEl()) };
+            await halt(target, -0.1);
+            await ruhig(900);
+            out.backSnap = { title: title() == oldM, moving: mv.hasAttribute("mc-mw-moving"), op: op(labelEl()) };
+            // Pfeile: kein Name im Raster, der Kopf wechselt sofort
+            let seen = false;
+            const mo = new w.MutationObserver(() => { seen ||= mv.hasAttribute("mc-mw-moving"); });
+            mo.observe(mv, { attributes: true, attributeFilter: ["mc-mw-moving"] });
+            mv.moveView(1); await ruhig(600); mv.moveView(-1); await ruhig(600);
+            mo.disconnect();
+            out.arrows = { seen, ghost: !!d.querySelector(".mc-title-ghost") };
           } finally {
             w.switchToView("week"); await ruhig(400);
           }
           return out;""")
-        st, bf, af, sn = (res.get(k) or {} for k in ("start", "before", "after", "snap"))
-        sitzt = lambda p: bool(p) and abs(p.get("dy", 9)) <= 1 and abs(p.get("dx", 9)) <= 1
-        rh_ok = bf.get("moved") is not None and bf["moved"] > 0
-        ok = (st.get("title") and st.get("n", 0) >= 6 and sitzt(st.get("place")) and st.get("gray") and st.get("colors")
-              and bf.get("title") and rh_ok and sitzt(bf.get("place"))
-              and af.get("title") and af.get("gray") and sn.get("title") and sitzt(sn.get("place")))
+        st, bf, af, sn, bk, bs, ar = (res.get(k) or {} for k in ("start", "before", "after", "snap", "back", "backSnap", "arrows"))
+        sitzt = lambda p: (bool(p) and abs(p.get("dx", 9)) <= 1 and 0 <= p.get("bottom", -9) <= 3 and p.get("inRow") and p.get("size")
+                           and str(p.get("weight")) == "700" and str(p.get("year")) == "400")
+        ok = (st.get("title") and st.get("n", 0) >= 6 and not st.get("moving") and st.get("op") == 0 and st.get("gray") and st.get("colors")
+              and re.fullmatch(r"\d+\.?", st.get("lastV", "")) and not re.fullmatch(r"\d+\.?", st.get("firstV", "9")) and st.get("band") == 0
+              and bf.get("title") and bf.get("moving") and (bf.get("moved") or 0) > 0 and sitzt(bf.get("place")) and bf.get("op") == 1
+              and bf.get("under", 0) >= 1 and all(x == 0 for x in bf.get("underOp") or [1])
+              and bf.get("clash") == 0 and bf.get("others") == 0
+              and af.get("title") and af.get("gray") and af.get("top") and af.get("dur") == "0.15s" and af.get("ghost") is True and af.get("headAnim")
+              and af.get("op") == 0 and all(x == 1 for x in af.get("underOp") or [0])
+              and sn.get("title") and not sn.get("moving") and sn.get("op") == 0 and not sn.get("ghost")
+              and bk.get("title") and bk.get("top") is False and bk.get("op") == 1
+              and bs.get("title") and not bs.get("moving") and bs.get("op") == 0
+              and not ar.get("seen") and not ar.get("ghost"))
         return ok, f"{res}"
-    check("Kalender: Mehrwochen-Ansicht scrollen 4/6 – Monatsname im Band über der Woche mit dem 1., wandert mit, Überschrift wechselt beim Scrollen, andere Monate grau", multiweek_months, results)
+    check("Kalender: Mehrwochen-Ansicht scrollen 4/6 – Monatsname nur beim Scrollen, groß wie der Kopf an dessen linker Kante in der Woche mit dem 1., wandert mit, Kopf wechselt beim Scrollen mit Überblenden, andere Monate grau", multiweek_months, results)
 
     def multiweek_monthlabel_free():
-        # Monatsname im Band überdeckte unter Windows den letzten Termin eines vollen Tags in der Woche davor (z. B.
-        # „November 2026“ über dem 16:00-Termin des 25.10.). Gemessen wird plattformunabhängig: volle Tage direkt über
-        # dem Namen (Spalte des 1. und die nächste); kein sichtbarer Teil eines Termins darf den Namen berühren, die
-        # Tage zeigen weiter Termine, ein voller Tag ohne Namen darunter behält die ganze Höhe
+        # Früher (SkbPQ) überdeckte der kleine Monatsname im Band unter Windows den letzten Termin eines vollen Tags in der
+        # Woche davor; seit TRcqo gibt es in Ruhe keinen Namen und kein Band mehr. Gemessen plattformunabhängig mit vollen
+        # Tagen am 1., am Tag danach und in der Woche davor: in Ruhe kein Name sichtbar und alle vollen Tage nutzen die ganze
+        # Höhe; beim Scrollen berührt der große Name keinen sichtbaren Termin (er endet über dem ersten Termin)
         res = m.js(CAL_CHECK_JS + r"""
           await toCalendar(); w.switchToView("multiweek"); await ruhig(800);
           const mv = d.getElementById("multiweek-view").wrappedJSObject || d.getElementById("multiweek-view");
@@ -16633,57 +16792,66 @@ def calendar_checks(m, results):
             let k = 1; while (day(7 * k + 6).getMonth() == day(7 * k - 1).getMonth()) k++;
             const first = day(7 * k + 6); first.setDate(1);
             const dt = js => { const x = mv.rangeStartDate.clone(); x.isDate = true; x.year = js.getFullYear(); x.month = js.getMonth(); x.day = js.getDate(); return x; };
-            // über dem Namen: der Tag eine Woche vor dem 1. und der folgende (falls noch in der Woche); Gegenprobe:
-            // der 1. selbst (seine Woche hat keinen Namen darunter)
-            const above = [new Date(first.getFullYear(), first.getMonth(), first.getDate() - 7)];
-            const nxt = new Date(first.getFullYear(), first.getMonth(), first.getDate() - 6);
-            if (nxt.getMonth() != first.getMonth() && first < day(7 * k + 6)) above.push(nxt);
-            const free = new Date(first);
-            for (const js of [...above, free]) {
+            const fmt = new Intl.DateTimeFormat(Services.locale.appLocalesAsBCP47[0], { month: "long", year: "numeric" });
+            const newM = fmt.format(first);
+            const labelEl = () => [...mv.querySelectorAll(".mc-mw-monthlabel")].find(l => l.textContent.replace(/\s+/g, " ").trim() == newM);
+            // Tage in der Spalte des Namens: die Tage der Woche mit dem 1., die unter dem Namen liegen, und dieselben eine
+            // Woche davor; volle Tage (12 Termine)
+            await bis(() => labelEl(), "Name da", 8000);
+            const row = mv.findDayBoxForDate(dt(first)).closest("tr");
+            const lr0 = labelEl().getBoundingClientRect();
+            const inRow = [...row.querySelectorAll("calendar-month-day-box")].filter(b => { const r = b.getBoundingClientRect(); return r.width && r.right > lr0.left && r.left < lr0.right + 1; });
+            const days = inRow.map(b => new Date(b.date.year, b.date.month, b.date.day));
+            const full = [...days, ...days.map(js => new Date(js.getFullYear(), js.getMonth(), js.getDate() - 7))];
+            for (const js of full) {
               for (let h = 8; h < 20; h++) {
                 const e = new CalEvent(); e.title = `Halo Band ${h}`; e.calendar = c;
                 const st = dt(js); st.isDate = false; st.hour = h; st.minute = 0; st.timezone = cal.dtz.defaultTimezone;
                 const en = st.clone(); en.hour = h + 1; e.startDate = st; e.endDate = en; added.push(await c.addItem(e));
               }
             }
-            const fmt = new Intl.DateTimeFormat(Services.locale.appLocalesAsBCP47[0], { month: "long", year: "numeric" });
-            const newM = fmt.format(first);
-            const labelEl = () => [...mv.querySelectorAll(".mc-mw-monthlabel")].find(l => l.textContent.trim() == newM);
             const count = js => [...(mv.findDayBoxForDate(dt(js))?.querySelectorAll("calendar-month-day-box-item") || [])].length;
-            await bis(() => labelEl() && [...above, free].every(js => count(js) >= 12), "Name und Testtermine da", 8000); await ruhig(800);
-            const lr = labelEl().getBoundingClientRect();
-            out.label = { top: Math.round(lr.top), bottom: Math.round(lr.bottom), left: Math.round(lr.left), right: Math.round(lr.right) };
-            // sichtbarer Teil jedes Termins: geschnitten mit dem Rollbereich des Tags
-            const look = js => {
+            await bis(() => labelEl() && full.every(js => count(js) >= 12), "Name und Testtermine da", 8000); await ruhig(800);
+            const look = (js, lr) => {
               const box = mv.findDayBoxForDate(dt(js)); const sc = box.querySelector(".calendar-month-day-box-scroll") || box.querySelector(".calendar-month-day-box-list");
               const cr = sc.getBoundingClientRect(), br = box.getBoundingClientRect();
               const vis = [...box.querySelectorAll("calendar-month-day-box-item")].map(i => i.getBoundingClientRect())
                 .map(r => ({ top: Math.max(r.top, cr.top), bottom: Math.min(r.bottom, cr.bottom), left: Math.max(r.left, cr.left), right: Math.min(r.right, cr.right) }))
                 .filter(r => r.bottom - r.top > 0.5 && r.right - r.left > 0.5);
-              const hit = vis.filter(r => r.bottom > lr.top + 0.5 && r.top < lr.bottom - 0.5 && r.right > lr.left + 0.5 && r.left < lr.right - 0.5).length;
-              return { shown: vis.length, hit, gap: Math.round(br.bottom - cr.bottom), band: box.hasAttribute("mc-mw-band"),
-                       under: Math.round(lr.top - Math.max(...vis.map(r => r.bottom))) };
+              const hit = lr ? vis.filter(r => r.bottom > lr.top + 0.5 && r.top < lr.bottom - 0.5 && r.right > lr.left + 0.5 && r.left < lr.right - 0.5).length : 0;
+              return { shown: vis.length, hit, gap: Math.round(br.bottom - cr.bottom) };
             };
-            out.above = above.map(look);
-            out.free = look(free);
-            // das Band liegt auf dem Tag direkt über dem 1. (Name sitzt weiter auf der Woche davor)
-            const b1 = mv.findDayBoxForDate(dt(first)).getBoundingClientRect();
-            out.dy = Math.round(lr.bottom - b1.top);
+            // in Ruhe: kein Name sichtbar, volle Tage mit ganzer Höhe
+            out.rest = { op: parseFloat(w.getComputedStyle(labelEl()).opacity), moving: mv.hasAttribute("mc-mw-moving"), days: full.map(js => look(js)),
+                         band: mv.querySelectorAll("[mc-mw-band]").length };
+            // beim Scrollen (eine halbe Woche): Name sichtbar, berührt keinen Termin
+            const rowH = parseFloat(mv.style.getPropertyValue("--mc-mw-row"));
+            const target = mv.monthbody.querySelector("calendar-month-day-box");
+            target.dispatchEvent(new w.WheelEvent("wheel", { bubbles: true, cancelable: true, deltaY: rowH / 2, deltaMode: 0 }));
+            await new Promise(r => w.requestAnimationFrame(() => w.requestAnimationFrame(r)));
+            for (const a of labelEl().getAnimations()) try { a.finish(); } catch {}
+            const lr = labelEl().getBoundingClientRect();
+            out.label = { op: parseFloat(w.getComputedStyle(labelEl()).opacity), top: Math.round(lr.top), bottom: Math.round(lr.bottom), left: Math.round(lr.left), right: Math.round(lr.right) };
+            out.moving = full.map(js => look(js, lr));
             if (__SHOT__) { const bm = await w.browsingContext.currentWindowGlobal.drawSnapshot(new w.DOMRect(0, 0, w.innerWidth, w.innerHeight), 2, "white");
               const cv = d.createElementNS("http://www.w3.org/1999/xhtml", "canvas"); cv.width = bm.width; cv.height = bm.height;
               cv.getContext("2d").drawImage(bm, 0, 0); out.png = cv.toDataURL("image/png").split(",")[1]; }
             out.dark = w.matchMedia("(prefers-color-scheme: dark)").matches;
+            for (let i = 0; i < 8; i++) { await new Promise(r => w.setTimeout(r, 16));
+              target.dispatchEvent(new w.WheelEvent("wheel", { bubbles: true, cancelable: true, deltaY: 0.1, deltaMode: 0 })); }
+            await ruhig(900);
           } finally {
             for (const it of added) try { await c.deleteItem(it); } catch {}
             w.switchToView("week"); await ruhig(400);
           }
           return out;""".replace("__SHOT__", "true" if os.environ.get("HALO_SHOTS") else "false"))
-        save_shots({"monatsname-band": res.pop("png", None)}, "mw-band", res.get("dark"))
-        ab, fr = res.get("above") or [], res.get("free") or {}
-        ok = (bool(ab) and all(a.get("band") and a.get("hit") == 0 and a.get("shown", 0) >= 2 and a.get("under", -9) >= 0 for a in ab)
-              and not fr.get("band") and fr.get("gap", 99) <= 1 and abs(res.get("dy", 9)) <= 1)
+        save_shots({"monatsname-scrollen": res.pop("png", None)}, "mw-band", res.get("dark"))
+        rs, mvg = res.get("rest") or {}, res.get("moving") or []
+        ok = (rs.get("op") == 0 and not rs.get("moving") and rs.get("band") == 0 and len(rs.get("days") or []) >= 2
+              and all(x.get("gap", 99) <= 1 and x.get("shown", 0) >= 2 for x in rs["days"])
+              and (res.get("label") or {}).get("op") == 1 and bool(mvg) and all(x.get("hit") == 0 and x.get("shown", 0) >= 2 for x in mvg))
         return ok, f"{res}"
-    check("Kalender: Mehrwochen-Ansicht – Monatsname im Band überdeckt keinen Termin der vollen Tage darüber, Tage ohne Namen darunter behalten die ganze Höhe", multiweek_monthlabel_free, results)
+    check("Kalender: Mehrwochen-Ansicht – in Ruhe kein Monatsname und volle Tage mit ganzer Höhe, beim Scrollen überdeckt der große Name keinen Termin", multiweek_monthlabel_free, results)
 
     def folder_menu_filters_junk():
         # GitHub-Issue #34: das ausgeblendete Menü Tools hatte „Run Filters on Folder“ und „Delete Mail Marked as Junk“ –
@@ -19193,7 +19361,7 @@ def calendar_checks(m, results):
     check("Today-Pane: Zeiger über Wettersymbol bzw. „Today“ zeigt deren eigenen Tooltip (Wetter bzw. „Go to Today“), nicht die Termin-Quickinfo; die Kapsel hat Abstände, Fläche, Rand, Rundung und Schrift jedes anderen Tooltips", today_weather_tooltip, results)
 
     def window_fit_screen():
-        # Hauptfenster nie breiter als der Bildschirm (Doppelklick auf die Titelleiste dehnte es darüber hinaus)
+        # Hauptfenster am Mac nie breiter als der Bildschirm (Doppelklick auf die Titelleiste dehnte es darüber hinaus)
         res = m.js(r"""
           const pause = t => new Promise(r => w.setTimeout(r, t));
           const old = [w.screenX, w.screenY, w.outerWidth, w.outerHeight], sc = w.screen;
@@ -19201,7 +19369,7 @@ def calendar_checks(m, results):
             // feste Pause mit Absicht (nicht groesse()): Beobachtungsfenster, in dem die Erweiterung das zu große Fenster
             // selbst einpassen soll – eine Bedingung auf die Größe würde zu früh aufhören
             w.resizeTo(sc.availWidth + 500, w.outerHeight); await pause(1500);
-            const out = { w: w.outerWidth, avail: sc.availWidth, x: w.screenX, left: sc.availLeft };
+            const out = { w: w.outerWidth, avail: sc.availWidth, x: w.screenX, left: sc.availLeft, soll: sc.availWidth + 500 };
             await groesse(old[2], old[3], 800, { lage: [old[0], old[1]] });
             // Maximieren bleibt (unter Windows ist das maximierte Fenster breiter als availWidth);
             // ohne Fenstermanager (xvfb) bleibt der Zustand eben normal – Hauptsache gleich
@@ -19211,11 +19379,15 @@ def calendar_checks(m, results):
             return out;
           } finally { await groesse(old[2], old[3], 800, { lage: [old[0], old[1]] }); }""")
         ok = res.get("max", [0, 1])[0] == res["max"][1]
-        # unter Linux passt halo.spaces das Fenster nicht selbst ein (Wayland-Schatten, Tiling-Fenstermanager)
-        if not sys.platform.startswith("linux"):
+        # unter Linux passt halo.spaces das Fenster nicht selbst ein (Wayland-Schatten, Tiling-Fenstermanager); unter Windows
+        # seit 9f368d2c auch nicht: ein über zwei Bildschirme gezogenes Fenster behält seine Breite, es darf also nicht
+        # zurückspringen
+        if sys.platform == "darwin":
             ok = ok and res.get("w", 1e9) <= res.get("avail", 0) + 2 and res.get("x", -1e9) >= res.get("left", 0) - 2
+        elif sys.platform == "win32":
+            ok = ok and abs(res.get("w", 0) - res.get("soll", -1e9)) <= 2
         return ok, f"{res}"
-    check("Fenster: Hauptfenster passt nach dem Vergrößern über den Bildschirm hinaus wieder ganz auf den Bildschirm (nicht unter Linux), Maximieren bleibt maximiert", window_fit_screen, results)
+    check("Fenster: Hauptfenster passt nach dem Vergrößern über den Bildschirm hinaus am Mac wieder ganz auf den Bildschirm (unter Windows bleibt die Breite stehen, unter Linux nicht geprüft), Maximieren bleibt maximiert", window_fit_screen, results)
 
     def bars_stay():
         # Leisten nur über die Knöpfe (die frühere Automatik klappte sie bei angeblichem Platzmangel selbst ein, und ihr
@@ -21199,18 +21371,6 @@ def server_checks(m, results):
             return res.get("open") and res.get("started") and res.get("ended") and res.get("errors") == 0, f"{res}"
         check("Testkonto: Konto lokal archivieren – Assistent während des Archivierens schließen hält es an, ohne Fehler aus dem geschlossenen Fenster", archive_account_close, results)
 
-        def archive_account_error():
-            # Ein unerwarteter Fehler beim Archivieren (z. B. Lokale Ordner fehlen, eine Ausnahme mitten im Lauf) ließ den
-            # Lauf im Zustand „läuft“ hängen: Start gesperrt, „Stop“ ohne Wirkung, keine Meldung. Nachgestellt mit einem
-            # Konto, dessen Name beim Lesen einen Fehler wirft: der Lauf endet mit „Nicht kopiert“, ein neuer Start geht
-            res = m.js(r"""
-              const fake = { get prettyName() { throw new Error("halo-Test: Fehler beim Lesen"); }, get rootFolder() { throw new Error("halo-Test"); } };
-              const job = await Promise.race([w.__mcArchiveAccount(fake), wait(15000).then(() => "haengt")]);
-              const frei = !w.__mcArchiveRunning();
-              return { job: job == "haengt" ? job : !!job, failed: job?.failed?.length ?? null, error: job?.error?.slice(0, 80) ?? null, frei };""")
-            return res.get("job") is True and (res.get("failed") or 0) > 0 and res.get("frei") is True, f"{res}"
-        check("Testkonto: Konto lokal archivieren – ein unerwarteter Fehler endet mit „Nicht kopiert“ statt im Zustand „läuft“, ein neuer Start ist möglich", archive_account_error, results)
-
         def archive_account_new():
             # Konto lokal archivieren 3/3: ein weiterer Lauf nach neuen Mails am Server kopiert genau die neuen (Vergleich
             # über die Message-ID, keine Duplikate); CardDAV-Adressbuch (Benutzername = Adresse des Kontos) und Kalender mit
@@ -21296,6 +21456,21 @@ def server_checks(m, results):
                   and "address book and calendar" in (wiz.get("note") or ""))
             return ok, f"{res}"
         check("Testkonto: Konto lokal archivieren – weiterer Lauf kopiert nur neue Mails (Message-ID), Kontakte und Kalender des Kontos in lokales Adressbuch und lokalen Kalender, ohne Duplikate", archive_account_new, results)
+
+        def archive_account_error():
+            # Ein unerwarteter Fehler beim Archivieren (z. B. Lokale Ordner fehlen, eine Ausnahme mitten im Lauf) ließ den
+            # Lauf im Zustand „läuft“ hängen: Start gesperrt, „Stop“ ohne Wirkung, keine Meldung. Nachgestellt mit einem
+            # Konto, dessen Name beim Lesen einen Fehler wirft: der Lauf endet mit „Nicht kopiert“, ein neuer Start geht
+            res = m.js(r"""
+              const fake = { get prettyName() { throw new Error("halo-Test: Fehler beim Lesen"); }, get rootFolder() { throw new Error("halo-Test"); } };
+              const job = await Promise.race([w.__mcArchiveAccount(fake), wait(15000).then(() => "haengt")]);
+              const frei = !w.__mcArchiveRunning();
+              return { job: job == "haengt" ? job : !!job, failed: job?.failed?.length ?? null, error: job?.error?.slice(0, 80) ?? null, frei };""")
+            return res.get("job") is True and (res.get("failed") or 0) > 0 and res.get("frei") is True, f"{res}"
+        # nach=: nur für die Verteilung der vier Teile (die Prüfung braucht keinen Zustand; Teil 2 lag knapp unter −10 %);
+        # steht hinter ihrem Anker, denn ein Anker muss vorher aufgerufen sein (sonst lief sie in jedem Teil)
+        check("Testkonto: Konto lokal archivieren – ein unerwarteter Fehler endet mit „Nicht kopiert“ statt im Zustand „läuft“, ein neuer Start ist möglich", archive_account_error, results,
+              nach="Testkonto: Konto lokal archivieren – weiterer Lauf kopiert nur neue Mails (Message-ID), Kontakte und Kalender des Kontos in lokales Adressbuch und lokalen Kalender, ohne Duplikate")
 
         def archive_no_folder_loaded():
             # Konto lokal archivieren: Thunderbirds Meldung „Ordner geladen“ (FolderLoaded) blieb manchmal aus, etwa wenn
@@ -23092,6 +23267,11 @@ def run_checks(m, version, profile, results):
             const zustand = () => ({ sym: sichtbar("#picture-fifth .p5 svg, #picture-fifth .p5 .s-addon"),
                                      kreis: hw.getComputedStyle(hd.querySelector("#picture-fifth .p5 .kr")).opacity,
                                      licht: hw.getComputedStyle(hd.querySelector("#picture-fifth .p5 .lt")).opacity, pos: p5() });
+            // Licht Fassung 48: Schein bis 29,8 px, Hauch an den langen Seiten (liegend oben/unten, stehend links/rechts), kein weiter Schein
+            const licht = sel => { const l = hw.getComputedStyle(hd.querySelector(sel + " .lt")).backgroundImage, k = hw.getComputedStyle(hd.querySelector(sel + " .kr"), "::before").boxShadow;
+              return { enden: l.includes(" 29.8px"), ueber: /\) (30|31|32|36)px/.test(l), hauch: (l.match(/radial-gradient\(([0-9.]+px [0-9.]+px) at ([^,]+),/g) || []).map(x => x.replace(/radial-gradient\(|,$/g, "")),
+                       weit: /14px 5px|15px 4px/.test(k) }; };
+            out.licht3 = licht("#picture-fifth .p5");
             out.chat = zustand();
             zeile(hw, "fifth-group", "web").click(); await ruhig2(); out.web = zustand();
             zeile(hw, "fifth-group", "addon").click(); await ruhig2(); out.addon = zustand();
@@ -23103,7 +23283,7 @@ def run_checks(m, version, profile, results):
                                 ring: hw.getComputedStyle(hd.querySelector("#picture-glow .kr")).opacity,
                                 mail: (() => { const r = hd.querySelector("#picture-glow .kr").getBoundingClientRect(), p = $("picture-glow").getBoundingClientRect();
                                                return [Math.round(r.left - p.left + 19), Math.round(r.top - p.top + 19)]; })() });
-            await ruhig2(); out.yes = k4();
+            await ruhig2(); out.yes = k4(); out.licht4 = licht("#picture-glow");
             zeile(hw, "glow-group", "no").click(); await ruhig2(); out.no = k4();
             out.dark = dark;
             out.motion = hw.getComputedStyle(hd.querySelector("#picture-fifth .p5 svg")).transitionDuration;
@@ -23122,17 +23302,22 @@ def run_checks(m, version, profile, results):
             return False, f"{res}"
         p3, ch, wb, ad, no = (res.get(k) or {} for k in ("p3", "chat", "web", "addon", "none"))
         y, n = res.get("yes") or {}, res.get("no") or {}
+        l3, l4 = res.get("licht3") or {}, res.get("licht4") or {}
         art = "dunkel" if res.get("dark") else "hell"
         ok = (p3.get("rq") == [288, 48] and p3.get("places") == 6 and p3.get("centered")
               and ch.get("sym") == [f"{art} s-chat"] and ch.get("kreis") == "1" and ch.get("licht") == "1"
               and wb.get("sym") == ["s-web"] and ad.get("sym") == ["s-ersatz"]
               and no.get("sym") == [] and no.get("kreis") == "0" and no.get("licht") == "0"
               and all(x.get("pos") == p3.get("pos") for x in (ch, wb, ad, no)) and res.get("others") == 5
+              and l3.get("enden") and not l3.get("ueber") and not l3.get("weit") and len(l3.get("hauch") or []) == 2
+              and all(h.startswith("17px 5px at 50% ") for h in l3.get("hauch") or []) and [h[-4:] for h in l3.get("hauch") or []] == ["12px", "60px"]
+              and l4.get("enden") and not l4.get("ueber") and not l4.get("weit") and len(l4.get("hauch") or []) == 2
+              and all(h.startswith("5px 17px at ") and h.endswith(" 50%") for h in l4.get("hauch") or []) and [h.split(" at ")[1].split(" ")[0] for h in l4.get("hauch") or []] == ["12px", "60px"]
               and y.get("licht") == "1" and y.get("schein") == "1" and y.get("ring") == "1" and y.get("mail") == [44, 37]
               and n.get("licht") == "0" and n.get("schein") == "0" and n.get("ring") == "1" and n.get("mail") == y.get("mail")
               and res.get("motion") == "0.2s" and res.get("reduced") == "0s")
         return ok, f"{res}"
-    check("Begrüßung: Bilder Seite 3 und 4 mit der Glasröhre folgen der Auswahl (Symbol am fünften Platz, Nothing ohne Kreis, Licht an/aus), ohne Verschieben", welcome_pictures, results)
+    check("Begrüßung: Bilder Seite 3 und 4 mit der Glasröhre folgen der Auswahl (Symbol am fünften Platz, Nothing ohne Kreis, Licht an/aus; Schein bis 29,8 px mit Hauch an den langen Seiten, ohne weiten Schein), ohne Verschieben", welcome_pictures, results)
 
     def welcome_languages():
         # Begrüßung in allen Sprachen (en, de, fr, es, it) und mit größter Oberflächenschrift: nichts abgeschnitten,
@@ -39078,6 +39263,25 @@ Neu
           // Klick auf „Karte drei“: dieselbe Suche, genau diese Mail gewählt
           cw = await openCard();
           const third = [...cw.document.querySelectorAll("#mcRecentMail .mc-recent-row")].find(r => r.textContent.includes("Karte drei"));
+          // nur zur Auskunft (Flackern unter Windows, selected=None): Verlauf ab dem Klick, je Änderung eine Zeile
+          // ms|Ansichten|Ordner|Suchstufe|sucht|Zeilen|Zeile kk-3|gewählte Zeile|gewählte Mail; ändert weder Ablauf noch Ergebnis
+          const diag = { log: [] }; let diagOn = true, diagView = null, diagViews = 0, diagLast = "";
+          const diagT0 = w.performance.now();
+          const diagTick = () => {
+            try {
+              const a = tm.currentAbout3Pane, v = a?.gDBView;
+              if (v && v !== diagView) { diagView = v; diagViews++; }
+              let n = -1, k3 = -1, sel = "", si = "";
+              try { n = v ? v.rowCount : -1; for (let i = 0; i < n && i < 50; i++) { if (v.getMsgHdrAt(i)?.messageId == "kk-3@example.invalid") { k3 = i; break; } } } catch (e) { k3 = "x"; }
+              try { si = a?.threadTree?.selectedIndex; } catch (e) { si = "x"; }
+              try { sel = (v?.hdrForFirstSelectedMessage?.messageId || "").split("@")[0]; } catch (e) { sel = "x"; }
+              const z = [diagViews, String(a?.gFolder?.URI || "").split("/").pop(), a?.document?.documentElement?.getAttribute("mc-search-stage") || "",
+                a?.gViewWrapper?.searching ? 1 : 0, n, k3, si, sel].join("|");
+              if (z != diagLast && diag.log.length < 60) { diagLast = z; diag.log.push(Math.round(w.performance.now() - diagT0) + "|" + z); }
+            } catch (e) { if (diag.log.length < 60) diag.log.push("fehler " + e); }
+            if (diagOn && w.performance.now() - diagT0 < 30000) w.setTimeout(diagTick, 50); // höchstens 30 s, auch wenn die Prüfung vorher abbricht
+          };
+          diagTick();
           third.click();
           await bis(() => tm.currentTabInfo?.mode?.name == "mail3PaneTab", "Mail-Space nach Klick", 6000);
           a3 = tm.currentAbout3Pane;
@@ -39085,9 +39289,12 @@ Neu
           // das Produkt erst nach dem Start der neuen Suche (CI 49634534538 las sonst sofort die alte Auswahl)
           const selId = () => { try { return a3.gDBView?.hdrForFirstSelectedMessage?.messageId || null; } catch { return null; } };
           await bis(() => selId() == "kk-3@example.invalid", "Karte drei gewählt", 10000).catch(() => null);
+          diag.gewaehlt = Math.round(w.performance.now() - diagT0);
           // (bleibt gewählt, wenn die Suche fertig ist)
           await bis(() => !a3.document.documentElement.hasAttribute("mc-search-stage"), "Suche fertig", 10000); await ruhig(800);
           out.selected = selId(); out.capsClick = caps();
+          diagOn = false; diagTick(); diag.ende = Math.round(w.performance.now() - diagT0);
+          if (out.selected != "kk-3@example.invalid") out.diag = diag;
           bar.shadowRoot.getElementById("mc-caps-clear").click(); await ruhig(1000);
           bar.reset?.();
           book.deleteCards([card]);
@@ -41759,7 +41966,7 @@ Neu
               const list = doc?.getElementById("attachmentList");
               // „Activity“ steht wieder unter Help › Troubleshooting (Original), ohne eigene Beschriftung
               const act = d.getElementById("activityManager");
-              const actBack = [act?.parentNode?.parentNode?.parentNode?.id || act?.parentNode?.id, act?.getAttribute("label"), !!act?.closest("#windowPopup")];
+              const actBack = [act?.parentNode?.parentNode?.parentNode?.id || act?.parentNode?.id, act?.getAttribute("label"), !!act?.closest("#windowPopup, #mcWindowPopup"), !!d.getElementById("mcWindowMenu")];
               return { actBack, taskWin: !(!nw || Cu.isDeadWrapper(nw) || nw.closed),
                        star: star?.getAttribute("type"), tip: d.getElementById("settingsButton")?.getAttribute("title") || "",
                        hidden: ["markReadMenuItem", "markUnreadMenuItem", "menu_markAsJunk", "menu_markAsNotJunk", "viewMessagesMenu"].filter(id => d.getElementById(id)?.hidden),
@@ -41795,7 +42002,7 @@ Neu
         v, a, n = out.get("mail") or {}, out.get("aus") or {}, out.get("an") or {}
         ok = ((out.get("aufgabe") or {}).get("win") and v.get("star") is None and "77.0.0" in (v.get("tip") or "")
               and a.get("taskWin") is False and a.get("star") == "checkbox" and a.get("hidden") == [] and "77.0.0" not in a.get("tip", "")
-              and a.get("actBack", [0, 0, True])[2] is False and a.get("actBack")[1] != "Activity"
+              and a.get("actBack", [0, 0, True, True])[2] is False and a.get("actBack")[1] != "Activity" and a["actBack"][3] is False
               and a.get("saves") == 0 and a.get("names", 0) > 0 and a.get("height") == "" and n.get("state") == "open")
         return ok, f"{out}"
     check("Add-ons: Deaktivieren ohne Neustart stellt Menüleiste, Aufgabenfenster, Anhangs-Kacheln und Tooltip der Einstellungen zurück; "
@@ -46133,34 +46340,63 @@ Neu
           "gleich; Schalter „Color glow“ nimmt nur das Licht, Standard an, Suche findet ihn", sidebar_roehre, results)
 
     def sidebar_roehre_hover():
-        # Überfahren und Drücken (Board …UDeEA, Abschnitt 7): es ändert sich nur etwas im Kreis, und Aktivität wird immer
-        # heller; außerhalb des Kreises bleibt jeder Punkt gleich. Gemessen am Bild mit gesperrtem :hover / :active
+        # Überfahren und Drücken (Fassung 48, 26.12.2026; ersetzt Abschnitt 7 vom 22.12.): Überfahren ändert nur den Kreis
+        # und macht ihn heller; Gedrückt ist immer heller als Überfahren, der Kreis wird nicht kleiner (Rand 13 px neben der
+        # Mitte bleibt Fläche), dazu ein Schein außen 0 0 7px 1px (hell Lichtfarbe 55 %, dunkel Space-Farbe 60 %), der bei
+        # 30 px vom Kreis weg ist; „Color glow“ aus: gedrückt ohne Schein außen. Symbol: bei kurzem Klick gleich groß, erst
+        # nach 150 ms Halten in 80 ms auf 86 %. Gemessen am Bild mit gesperrtem :hover / :active
         r = m.js("""await toMail(); if (w.gSpacesToolbar.isHidden) { d.getElementById("spacesPinnedButton").click();
           await bis(() => !w.gSpacesToolbar.isHidden && !w.__mcSpacesAnimating, "Seitenleiste da", 3000); }
           await ruhig(500);
-          const b = d.getElementById("calendarButton"), rc = b.getBoundingClientRect(), cx = rc.left + rc.width / 2, cy = rc.top + rc.height / 2;
+          const P = "extensions.mailcards.sidebarGlow";
+          const b = d.getElementById("calendarButton"), img = b.querySelector("img"), rc = b.getBoundingClientRect(), cx = rc.left + rc.width / 2, cy = rc.top + rc.height / 2;
           const snap = async () => { await takt(2); const bm = await w.browsingContext.currentWindowGlobal.drawSnapshot(null, 1, "white");
             const cv = d.createElementNS("http://www.w3.org/1999/xhtml", "canvas"); cv.width = bm.width; cv.height = bm.height;
             const ctx = cv.getContext("2d"); ctx.drawImage(bm, 0, 0);
             const px = (x, y) => [...ctx.getImageData(Math.round(x), Math.round(y), 1, 1).data].slice(0, 3);
-            return { innen: px(cx, cy + 15), rand: px(cx + 13, cy), aussen: [px(cx, cy + 23), px(cx - 23, cy), px(cx + 23, cy), px(cx, cy - 23)] }; };
-          const IU = InspectorUtils;
-          const ruh = await snap();
-          IU.addPseudoClassLock(b, ":hover"); await ruhig(300); const hov = await snap();
-          IU.addPseudoClassLock(b, ":active"); await ruhig(300); const gedr = await snap();
-          IU.clearPseudoClassLocks(b); await ruhig(300);
-          return { ruh, hov, gedr };""")
+            return { innen: px(cx, cy + 15), rand: px(cx + 13, cy), aussen: [px(cx, cy + 23), px(cx - 23, cy), px(cx + 23, cy), px(cx, cy - 23)],
+              weit: [px(cx, cy + 30), px(cx, cy - 30)], schatten: getComputedStyle(b, "::before").boxShadow }; };
+          const IU = InspectorUtils, o = {};
+          try {
+            o.ruh = await snap();
+            IU.addPseudoClassLock(b, ":hover"); await ruhig(300); o.hov = await snap();
+            IU.addPseudoClassLock(b, ":active"); await takt(2); o.symKurz = getComputedStyle(img).scale;
+            await ruhig(400); o.gedr = await snap(); o.symLang = getComputedStyle(img).scale;
+            IU.clearPseudoClassLocks(b); await ruhig(300);
+            Services.prefs.setBoolPref(P, false); await ruhig(300);
+            IU.addPseudoClassLock(b, ":hover"); IU.addPseudoClassLock(b, ":active"); await ruhig(300); o.aus = await snap();
+            IU.clearPseudoClassLocks(b); Services.prefs.clearUserPref(P); await ruhig(300);
+            // aktives Symbol (Mail): Gedrückt unverändert wie vor Fassung 48, ohne Schein außen und Symbol gleich groß
+            const a = d.getElementById("mailButton");
+            IU.addPseudoClassLock(a, ":hover"); IU.addPseudoClassLock(a, ":active"); await ruhig(400);
+            o.aktiv = { cur: a.classList.contains("current"), schatten: getComputedStyle(a, "::before").boxShadow, sym: getComputedStyle(a.querySelector("img")).scale };
+            IU.clearPseudoClassLocks(a);
+          } finally { IU.clearPseudoClassLocks(b); IU.clearPseudoClassLocks(d.getElementById("mailButton")); Services.prefs.clearUserPref(P); await ruhig(300); }
+          o.dark = w.matchMedia("(prefers-color-scheme: dark)").matches;
+          return o;""")
         hell = lambda p: sum(p) / 3
+        gleich = lambda a, b: all(max(abs(u - v) for u, v in zip(p, q)) <= 2 for p, q in zip(a, b))
         bad = []
         if not (hell(r["hov"]["innen"]) >= hell(r["ruh"]["innen"]) and r["hov"]["innen"] != r["ruh"]["innen"]):
             bad.append("Überfahren innen")
-        if not (hell(r["gedr"]["rand"]) <= 255 and r["gedr"]["innen"] != r["hov"]["innen"] or r["gedr"]["rand"] != r["hov"]["rand"]):
-            bad.append("Drücken innen")
-        for k in ("hov", "gedr"):
-            if any(max(abs(u - v) for u, v in zip(p, q)) > 2 for p, q in zip(r[k]["aussen"], r["ruh"]["aussen"])):
-                bad.append(f"{k}: außerhalb des Kreises verändert")
+        if not gleich(r["hov"]["aussen"], r["ruh"]["aussen"]):
+            bad.append("Überfahren außerhalb des Kreises verändert")
+        if not (hell(r["gedr"]["innen"]) >= hell(r["hov"]["innen"]) and hell(r["gedr"]["rand"]) >= hell(r["hov"]["rand"]) - 1):
+            bad.append("Gedrückt nicht heller als Überfahren")
+        if gleich(r["gedr"]["aussen"], r["ruh"]["aussen"]) or not gleich(r["gedr"]["weit"], r["ruh"]["weit"]):
+            bad.append("Gedrückt: Schein außen fehlt oder reicht über 30 px")
+        soll = "0px 0px 7px 1px"
+        if soll not in r["gedr"]["schatten"] or soll in r["aus"]["schatten"]:
+            bad.append("Schein außen 0 0 7px 1px (mit „Color glow“ an, ohne aus)")
+        if r.get("symKurz") not in ("none", "1") or r.get("symLang") != "0.86":
+            bad.append("Symbol kurz gleich groß, nach 150 ms Halten 86 %")
+        ak = r.get("aktiv") or {}
+        # Gecko schreibt „inset“ in der berechneten Form ans Ende
+        ak_soll = "0px 0px 7px 0px inset" if r.get("dark") else "0px 0px 11px 0px inset"
+        if not ak.get("cur") or soll in ak.get("schatten", "") or ak_soll not in ak.get("schatten", "") or ak.get("sym") not in ("none", "1"):
+            bad.append("Gedrückt auf dem aktiven Symbol verändert (soll: bisherige Schatten, kein Schein außen, Symbol gleich groß)")
         return not bad, f"abweichend: {bad} {r}"
-    check("Seitenleiste: Überfahren und Drücken ändern nur den Kreis (innen heller), außerhalb bleibt jeder Punkt gleich",
+    check("Seitenleiste: Überfahren ändert nur den Kreis (heller), Gedrückt heller als Überfahren mit Schein außen 7 px (ohne „Color glow“ ohne), Symbol erst nach 150 ms Halten 86 %; aktives Symbol gedrückt unverändert",
           sidebar_roehre_hover, results)
 
     # gemeinsame Messung des Kreises der Glasröhre für die Prüfungen zu Teil 2 (Board …UV9Yc, …O6lJk, …UD8pw): Mitte von
@@ -46525,26 +46761,30 @@ Neu
           "Zurücksetzen stellen sie nach unten", spaces_settings_order, results)
 
     def sidebar_roehre_lauf():
-        # Glasröhre: Lauf zwischen zwei Bereichen (Board …UD8pw, Fassung 23): (a) der Inhalt rechts wechselt sofort, der
-        # Lauf hält über einen Haken bei festen Anteilen (sieben Einzelbilder wie in der Abnahme: aktiv, geht zurück, fast
-        # nur Punkt, Linie, Kreis halb, Kreis fast zu, fertig); die Linie läuft erst, wenn vom alten Kreis nur der Punkt
-        # da ist; angezeigt wird erst der alte, dann der neue Bereich; zwischen den Kreisen leuchtet unterwegs die Linie;
-        # danach Ring und Licht am Ziel; (b) Dauer 685 ms zum Nachbarn, 785 ms von Mail zu Settings, nach Umsortieren
-        # nach der sichtbaren Reihenfolge; (c) neues Ziel mitten im Lauf ohne Sprung; (d) kein Lauf beim Umsortieren, bei
-        # „Bewegung reduzieren“, „Kontrast erhöhen“ und mit Schalter „Color glow“ aus (wieder an: läuft ohne Neustart);
-        # (e) schwebend läuft er gleich. Mit HALO_SHOTS Bilder (roehre-teil2-lauf-<Zustand>-hell|dunkel.png)
+        # Glasröhre: Wechsel zwischen zwei Bereichen (Fassung 48, 26.12.2026; ersetzt die Lichtlinie mit 685 + 25 ms):
+        # (a) der Inhalt rechts wechselt sofort; alter und neuer Kreis laufen gleichzeitig und enden gemeinsam nach 500 ms,
+        # zum Nachbarn wie von Mail zu Settings; der Haken hält bei den Einzelbildern der Abnahme (0, 60, 100, 150, 230, 310,
+        # 390, 500 ms): neuer Kreis Größe 0,28 → 1,076 bei 261 ms (Ring 38 auf 41 px) → 1, Aufblitzen ab 102 ms, Symbol 1,14
+        # bei 148 ms, ohne Maus gedrückte Fläche in 45 ms ein, ab 364 ms weg; alter Kreis R = 19·(1 − 0,93·co(t/500)),
+        # Fläche und Ring bis R = 13 px voll, am Ende weg; keine Linie zwischen den Kreisen, kein SVG; danach nur Ring und
+        # Licht am Ziel; (b) neuer Klick mitten im Wechsel: der wachsende schrumpft von seiner Größe aus, zurück auf den
+        # schrumpfenden wächst er von seiner Größe aus (kein Sprung); (c) kein Wechsel beim Umsortieren, bei „Bewegung
+        # reduzieren“, „Kontrast erhöhen“ und mit Schalter „Color glow“ aus (wieder an: läuft ohne Neustart); danach Platz nach
+        # der sichtbaren Reihenfolge; (d) schwebend gleich. Mit HALO_SHOTS Bilder (roehre-wechsel-<ms>-hell|dunkel.png)
         bilder = "true" if os.environ.get("HALO_SHOTS") else "false"
         hilfen = r"""
           const bild = () => new Promise(r => w.requestAnimationFrame(() => w.requestAnimationFrame(r)));
           const L = () => w.__mcRoehreLauf?.();
+          const K = id => (L()?.kreise || []).find(k => k.id == id);
           const box = () => d.querySelector("#spacesToolbar > .mc-roehre"), glas = () => box().querySelector(".mc-roehre-glas");
           const wechsel = async id => { d.getElementById(id).click(); await null; await null; };
-          const fertig = async () => { w.__mcRoehreLaufHalt = undefined; await bis(() => !L(), "Lauf fertig", 3000); await ruhig(300); };
+          const fertig = async () => { w.__mcRoehreLaufHalt = undefined; await bis(() => !L(), "Wechsel fertig", 3000); await ruhig(300); };
           const idx = id => [...d.querySelectorAll("#spacesToolbar .spaces-toolbar-button")].filter(b => b.offsetHeight > 0)
             .sort((a, b) => a.offsetTop - b.offsetTop).map(b => b.id).indexOf(id);
-          // Bildpunkte auf der Mittellinie zwischen zwei Kreisen (x = Mitte der Röhre)
+          const ringH = id => { const e = box().querySelector(`.mc-roehre-k[mc-anzeige="${id}"] > .mc-roehre-ring`); return e ? Math.round(e.getBoundingClientRect().height * 10) / 10 : null; };
+          // Bildpunkte auf der Mittellinie zwischen zwei Kreisen (x = Mitte der Röhre), 32 px vor und nach den Mitten
           const linie = async (von, nach) => { const r = box().getBoundingClientRect(), n = +getComputedStyle(box()).getPropertyValue("--mt-r-n");
-            const a = r.height / n, y0 = r.top + (Math.min(von, nach) + 0.5) * a + 22, y1 = r.top + (Math.max(von, nach) + 0.5) * a - 22;
+            const a = r.height / n, y0 = r.top + (Math.min(von, nach) + 0.5) * a + 32, y1 = r.top + (Math.max(von, nach) + 0.5) * a - 32;
             const bm = await w.browsingContext.currentWindowGlobal.drawSnapshot(null, 1, "white");
             const cv = d.createElementNS("http://www.w3.org/1999/xhtml", "canvas"); cv.width = bm.width; cv.height = bm.height;
             const ctx = cv.getContext("2d"); ctx.drawImage(bm, 0, 0); const x = r.left + r.width / 2, out = [];
@@ -46554,34 +46794,37 @@ Neu
         try:
             out["a"] = m.js(roehre_kreis_js + roehre_ein_js + hilfen + r"""
               await groesse(1300, 800, 800); await ruhig(300);
-              // (feste Wartezeit mit Grund: in den ersten Sekunden nach dem Einhängen gibt es absichtlich keinen Lauf)
+              // (feste Wartezeit mit Grund: in den ersten Sekunden nach dem Einhängen gibt es absichtlich keinen Wechsel)
               const rest = 8000 - w.performance.now(); if (rest > 0) await wait(rest);
               const o = { bilder: {}, linieRuhe: await linie(0, 1) };
               w.__mcRoehreLaufHalt = 0;
               await wechsel("addressBookButton");
               o.sofort = [tm.currentTabInfo.mode.name, !!L(), box().getAttribute("mc-bereich")];
-              o.lauf = L() && { D: L().D, P0: L().P0 };
-              for (const p of [0, 0.17, 0.29, 0.44, 0.64, 0.77, 0.88]) {
-                w.__mcRoehreLaufHalt = p; await bild();
-                const s = L();
-                o.bilder[p] = { th: s?.th, anzeige: glas().getAttribute("mc-anzeige"), lauf: box().hasAttribute("mc-lauf"), punkte: p == 0.44 ? await linie(0, 1) : null,
-                  shot: BILDER ? (await kreis(true)).shot : null };
+              o.D = L()?.D;
+              for (const t of [0, 60, 100, 150, 230, 261, 310, 390, 500]) {
+                w.__mcRoehreLaufHalt = t; await bild();
+                o.bilder[t] = { neu: K("addressBookButton"), alt: K("mailButton"), ringNeu: ringH("addressBookButton"), lauf: box().hasAttribute("mc-lauf"),
+                  svg: !!box().querySelector("svg"), sym: getComputedStyle(d.querySelector("#addressBookButton > img")).scale,
+                  punkte: t == 60 || t == 100 ? await linie(0, 1) : null, shot: BILDER ? (await kreis(true)).shot : null };
               }
               await fertig();
               o.ziel = await kreis(BILDER);
-              o.ende = [box().hasAttribute("mc-lauf"), glas().hasAttribute("mc-anzeige")];
-              // Mail → Settings: 785 ms
-              await toMail(); await ruhig(500);
-              w.__mcRoehreLaufHalt = 0.5; await wechsel("settingsButton"); o.weit = L()?.D; await fertig();
+              o.ende = [box().hasAttribute("mc-lauf"), box().querySelectorAll(".mc-roehre-k").length, getComputedStyle(d.querySelector("#addressBookButton > img")).scale];
+              // Mail → Settings im hohen Fenster: ebenfalls 500 ms, beide Kreise enden gemeinsam (ohne Haken nach Uhr)
+              await toMail(); await fertig().catch(() => {}); await ruhig(500);
+              const t0 = w.performance.now(); await wechsel("settingsButton"); o.weit = L()?.D;
+              await bis(() => !L(), "Wechsel fertig", 3000); o.weitMs = w.performance.now() - t0; await ruhig(300);
               const pt = tm.tabInfo.find(t => t.mode.name == "preferencesTab"); if (pt) tm.closeTab(pt);
               await toMail(); await fertig().catch(() => {}); await ruhig(500);
-              // Umlenken: Lauf zu den Aufgaben bei 40 % anhalten, dann Kalender: erstes Bild gleich dem Stand
-              w.__mcRoehreLaufHalt = 0.4; await wechsel("tasksButton"); await bild(); await bild();
-              // (Stand vor dem Umlenken als Kopie; der Lauf ändert sein Stand-Objekt im Bild sonst unter den Füßen. Danach Haken auf 0
-              // und ein Bild warten: erst dann ist der NEUE Plan gerechnet, vorher steht noch der übernommene alte Stand.)
-              const kopie = s => s && { z: s.z, th: [...s.th], X: s.X.map(e => [...e]), Y: s.Y.map(e => [...e]) };
-              const vor = kopie(L()); await wechsel("calendarButton"); w.__mcRoehreLaufHalt = 0; await bild(); const nach = kopie(L());
-              o.umlenken = { vor: vor?.th, nach: nach?.th, z: nach?.z, soll: idx("calendarButton"), vorX: vor?.X, nachX: nach?.X, vorY: vor?.Y, nachY: nach?.Y };
+              // neuer Klick mitten im Wechsel: zu den Aufgaben bei 150 ms anhalten, dann Kalender, dann zurück zu den Aufgaben
+              w.__mcRoehreLaufHalt = 150; await wechsel("tasksButton"); await bild(); await bild();
+              const vor = K("tasksButton");
+              await wechsel("calendarButton"); w.__mcRoehreLaufHalt = 0; await bild();
+              const nach = K("tasksButton"), kal = K("calendarButton"), mail1 = K("mailButton");
+              w.__mcRoehreLaufHalt = 120; await bild();
+              const vorZurueck = K("tasksButton");
+              await wechsel("tasksButton"); w.__mcRoehreLaufHalt = 0; await bild();
+              o.umlenken = { vor, nach, kal, mail: mail1, vorZurueck, zurueck: K("tasksButton"), kalDanach: K("calendarButton"), soll: idx("calendarButton") };
               await fertig(); o.umgelenkt = await kreis(false);
               return o;""".replace("BILDER", bilder))
             out["aus"] = m.js(roehre_kreis_js + hilfen + r"""
@@ -46592,11 +46835,11 @@ Neu
               o.reduziert = await ohne(() => Services.prefs.setIntPref("ui.prefersReducedMotion", 1), () => Services.prefs.clearUserPref("ui.prefersReducedMotion"), "calendarButton");
               o.kontrast = await ohne(() => Services.prefs.setIntPref("ui.useAccessibilityTheme", 1), () => Services.prefs.clearUserPref("ui.useAccessibilityTheme"), "mailButton");
               o.schalter = await ohne(() => Services.prefs.setBoolPref("extensions.mailcards.sidebarGlow", false), () => Services.prefs.clearUserPref("extensions.mailcards.sidebarGlow"), "calendarButton");
-              await ruhig(300); w.__mcRoehreLaufHalt = 0.3; await wechsel("mailButton"); o.wiederAn = !!L(); await fertig();
-              // Umsortieren: kein Lauf; danach zählt der Lauf die sichtbare Reihenfolge (Kalender oben, Mail an zweiter Stelle)
+              await ruhig(300); w.__mcRoehreLaufHalt = 150; await wechsel("mailButton"); o.wiederAn = !!L(); await fertig();
+              // Umsortieren: kein Wechsel; danach steht der neue Kreis nach der sichtbaren Reihenfolge (Kalender oben)
               Services.prefs.setStringPref("extensions.mailcards.spacesOrder", "calendarButton,mailButton,addressBookButton,tasksButton,chatButton,settingsButton");
               await ruhig(50); o.umsortiert = !!L(); await ruhig(500);
-              w.__mcRoehreLaufHalt = 0.5; await wechsel("calendarButton"); o.nachUmsortieren = L() && { D: L().D, z: L().z }; await fertig();
+              w.__mcRoehreLaufHalt = 250; await wechsel("calendarButton"); o.nachUmsortieren = L() && { D: L().D, neu: K("calendarButton"), alt: K("mailButton") }; await fertig();
               o.nachUmsortierenKreis = await kreis(false);
               Services.prefs.clearUserPref("extensions.mailcards.spacesOrder"); await ruhig(500);
               await toMail(); await ruhig(400);
@@ -46609,9 +46852,10 @@ Neu
             out["schwebend"] = m.js(roehre_kreis_js + hilfen + r"""
               try { await bis(() => w.__mcSideFloatState?.() == "on", "schwebt", 2500); } catch {} await ruhig(300);
               const o = { an: w.__mcSideFloatState?.() };
-              w.__mcRoehreLaufHalt = 0.44; await wechsel("addressBookButton"); await bild();
+              w.__mcRoehreLaufHalt = 261; await wechsel("addressBookButton"); await bild();
               o.lauf = !!L(); o.state = w.__mcSideFloatState?.(); o.float = d.getElementById("spacesToolbar").hasAttribute("mc-float");
-              o.bild = await kreis(BILDER); o.punkte = await linie(0, 1);
+              o.neu = K("addressBookButton"); o.alt = K("mailButton"); o.ringNeu = ringH("addressBookButton");
+              o.bild = await kreis(BILDER);
               await fertig(); o.ziel = await kreis(false);
               return o;""".replace("BILDER", bilder))
             roehre_maus(700)
@@ -46622,141 +46866,140 @@ Neu
               const pt = tm.tabInfo.find(t => t.mode.name == "preferencesTab"); if (pt) tm.closeTab(pt);""" + roehre_ein_js + " return 1;")
         a = out.get("a") or {}
         shots = {}
-        for p, b in (a.get("bilder") or {}).items():
-            shots[f"{int(float(p) * 100):02d}"] = b.pop("shot", None)
+        for t, b in (a.get("bilder") or {}).items():
+            shots[f"{int(float(t)):03d}"] = b.pop("shot", None)
         if isinstance(a.get("ziel"), dict):
-            shots["100"] = a["ziel"].pop("shot", None)
+            shots["ziel"] = a["ziel"].pop("shot", None)
         sw = out.get("schwebend") or {}
         if isinstance(sw.get("bild"), dict):
-            shots["schwebend-44"] = sw["bild"].pop("shot", None)
-        save_shots(shots, "roehre-teil2-lauf", bool((a.get("ziel") or {}).get("dark")))
+            shots["schwebend-261"] = sw["bild"].pop("shot", None)
+        save_shots(shots, "roehre-wechsel", bool((a.get("ziel") or {}).get("dark")))
         import math
-        A0 = math.pi * 20
+        nahe = lambda x, y, d: x is not None and y is not None and abs(x - y) <= d
+        co = lambda x: 0.5 - 0.5 * math.cos(math.pi * min(1, max(0, x)))
         bad = []
         if a.get("sofort") != ["addressBookTab", True, "addressBookButton"]:
-            bad.append(f"Wechsel nicht sofort oder ohne Lauf: {a.get('sofort')}")
-        if abs(((a.get("lauf") or {}).get("D") or 0) - 685) > 0.5:
-            bad.append(f"Dauer zum Nachbarn {a.get('lauf')}")
-        P0 = (a.get("lauf") or {}).get("P0") or 0
-        anz = []
-        for p, b in sorted((a.get("bilder") or {}).items(), key=lambda kv: float(kv[0])):
-            th = b.get("th") or [0, 0]
-            anz.append(b.get("anzeige"))
-            if not b.get("lauf"):
-                bad.append(f"{p}: kein Lauf")
-            # Linie erst, wenn vom alten Kreis nur der Punkt da ist: solange das Ende vor dem unteren Punkt liegt, bleibt
-            # die Spitze dort
-            if th[0] < A0 - 0.01 and th[1] > A0 + 0.01:
-                bad.append(f"{p}: Linie läuft vor dem Ende des alten Kreises {th}")
-        if anz[:2] != ["mailButton", "mailButton"] or anz[-1] != "addressBookButton":
-            bad.append(f"angezeigter Bereich {anz}")
-        th44 = ((a.get("bilder") or {}).get("0.44") or {}).get("th") or [0, 0]
-        if not (A0 < th44[1] <= P0 + 0.01):
-            bad.append(f"bei 44 % keine Linie zwischen den Kreisen {th44}")
-        punkte = ((a.get("bilder") or {}).get("0.44") or {}).get("punkte") or []
+            bad.append(f"Wechsel nicht sofort oder ohne Kreise: {a.get('sofort')}")
+        if a.get("D") != 500 or a.get("weit") != 500:
+            bad.append(f"Dauer zum Nachbarn {a.get('D')}, Mail zu Settings {a.get('weit')} (soll 500)")
+        if not (480 <= (a.get("weitMs") or 0) <= 900):
+            bad.append(f"Mail zu Settings dauerte {a.get('weitMs')} ms")
+        bb = {int(float(k)): v for k, v in (a.get("bilder") or {}).items()}
+        def g(t, rolle, k):
+            return ((bb.get(t) or {}).get(rolle) or {}).get(k)
+        for t, v in bb.items():
+            if not v.get("lauf") or v.get("svg") or not v.get("neu") or not v.get("alt"):
+                bad.append(f"{t} ms: Wechsel {v.get('lauf')}, SVG {v.get('svg')}, neu {bool(v.get('neu'))}, alt {bool(v.get('alt'))}")
+        if not (nahe(g(0, "neu", "g"), 0.28, 0.005) and nahe(g(261, "neu", "g"), 1.076, 0.005) and nahe(g(500, "neu", "g"), 1, 0.005)):
+            bad.append(f"Größe neu {[g(t, 'neu', 'g') for t in (0, 261, 500)]} (soll 0,28 / 1,076 / 1)")
+        if not (nahe((bb.get(261) or {}).get("ringNeu"), 38 * 1.076, 0.6) and nahe((bb.get(500) or {}).get("ringNeu"), 38, 0.6)):
+            bad.append(f"Ring neu {(bb.get(261) or {}).get('ringNeu')} / {(bb.get(500) or {}).get('ringNeu')} px (soll 40,9 / 38)")
+        if not (nahe(g(100, "neu", "b"), 0, 0.005) and nahe(g(261, "neu", "b"), 1, 0.005) and nahe(g(500, "neu", "b"), 0, 0.005)):
+            bad.append(f"Aufblitzen {[g(t, 'neu', 'b') for t in (100, 261, 500)]}")
+        if not (nahe(g(0, "neu", "dr"), 0, 0.005) and nahe(g(60, "neu", "dr"), 1, 0.005) and nahe(g(390, "neu", "dr"), 0, 0.005)):
+            bad.append(f"gedrückte Fläche ohne Maus {[g(t, 'neu', 'dr') for t in (0, 60, 390)]}")
+        if not (nahe(float((bb.get(150) or {}).get("sym") or 0), 1.14 - 0.18 * co(2 / 165), 0.01) and (bb.get(500) or {}).get("sym") in ("none", "1")):
+            bad.append(f"Symbol {(bb.get(150) or {}).get('sym')} / {(bb.get(500) or {}).get('sym')}")
+        if not (nahe(g(150, "alt", "g"), 1 - 0.93 * co(0.3), 0.005) and nahe(g(150, "alt", "op"), 1, 0.005) and nahe(g(390, "alt", "op"), 0, 0.005)
+                and nahe(g(0, "alt", "g"), 1, 0.005)):
+            bad.append(f"alter Kreis Größe {[g(t, 'alt', 'g') for t in (0, 150)]}, Deckung {[g(t, 'alt', 'op') for t in (150, 390)]}")
         ruhe = a.get("linieRuhe") or []
-        if not punkte or max((math.dist(p, q) for p, q in zip(punkte, ruhe)), default=0) < 30:
-            bad.append("bei 44 % leuchtet zwischen den Kreisen nichts")
+        for t in (60, 100):
+            punkte = (bb.get(t) or {}).get("punkte") or []
+            if not punkte or max((math.dist(p, q) for p, q in zip(punkte, ruhe)), default=99) > 6:
+                bad.append(f"{t} ms: zwischen den Kreisen leuchtet etwas (Linie)")
         z = a.get("ziel") or {}
-        if z.get("bereich") != "addressBookButton" or not z.get("ring") or math.dist(z["ring"], z.get("sym") or [0, 0]) > 1 or a.get("ende") != [False, False]:
-            bad.append(f"nach dem Lauf {z.get('bereich')} {z.get('ring')} {z.get('sym')} {a.get('ende')}")
-        if abs((a.get("weit") or 0) - 785) > 0.5:
-            bad.append(f"Mail zu Settings {a.get('weit')} ms")
+        if z.get("bereich") != "addressBookButton" or not z.get("ring") or math.dist(z["ring"], z.get("sym") or [0, 0]) > 1 or a.get("ende") != [False, 0, "none"] and a.get("ende") != [False, 0, "1"]:
+            bad.append(f"nach dem Wechsel {z.get('bereich')} {z.get('ring')} {z.get('sym')} {a.get('ende')}")
         u = a.get("umlenken") or {}
-        def _licht_diff(v, n):
-            # Licht (X) bzw. Fläche (Y): Paare [Abschnitt, Wert]; fehlender Abschnitt zählt 0
-            dv, dn = {k: x for k, x in v or []}, {k: x for k, x in n or []}
-            return max([abs(dv.get(k, 0) - dn.get(k, 0)) for k in set(dv) | set(dn)] or [0])
-        if u.get("z") != u.get("soll") or not u.get("vor") or not u.get("nach") or max(abs(x - y) for x, y in zip(u["vor"], u["nach"])) > 0.5 \
-                or u.get("vorX") is None or u.get("nachX") is None or u.get("vorY") is None or u.get("nachY") is None \
-                or _licht_diff(u.get("vorX"), u.get("nachX")) > 0.05 or _licht_diff(u.get("vorY"), u.get("nachY")) > 0.05:
-            bad.append(f"Umlenken mit Sprung {u}")
-        if (a.get("umgelenkt") or {}).get("bereich") != "calendarButton":
+        vor, nach, zv, zn = u.get("vor") or {}, u.get("nach") or {}, u.get("vorZurueck") or {}, u.get("zurueck") or {}
+        if not (vor.get("neu") and nach and not nach.get("neu") and nahe(nach.get("g"), min(1, vor.get("g") or 0), 0.01) and nahe(nach.get("op"), 1, 0.01)
+                and (u.get("kal") or {}).get("neu") and (u.get("mail") or {}) and (u.get("kal") or {}).get("i") == u.get("soll")):
+            bad.append(f"neuer Klick mitten im Wechsel mit Sprung {u}")
+        if not (zv and not zv.get("neu") and zn.get("neu") and nahe(zn.get("g"), zv.get("g"), 0.01) and not (u.get("kalDanach") or {}).get("neu")):
+            bad.append(f"zurück auf den schrumpfenden mit Sprung {zv} → {zn}")
+        # (Nachbesserung 26.12.2026: auch Symbol und Licht ohne Sprung; zurück bleibt sein Licht am Ring zunächst stehen,
+        # umgeklickt wird der wachsende beim Schrumpfen nicht heller)
+        if not (nahe(zn.get("sym"), zv.get("sym"), 0.05) and nahe(zn.get("hell"), zv.get("hell"), 0.05) and zn.get("altlicht")):
+            bad.append(f"zurück: Symbol oder Licht springt {zv} → {zn}")
+        if not (nahe(nach.get("sym"), vor.get("sym"), 0.05) and (nach.get("hell") or 0) <= (vor.get("hell") or 0) + 0.05):
+            bad.append(f"umgeklickt: Symbol springt oder Licht heller {vor} → {nach}")
+        if (a.get("umgelenkt") or {}).get("bereich") != "tasksButton":
             bad.append(f"nach dem Umlenken {(a.get('umgelenkt') or {}).get('bereich')}")
         o = out.get("aus") or {}
         for k, ziel in (("reduziert", "calendarButton"), ("kontrast", "mailButton"), ("schalter", "calendarButton")):
             v = o.get(k) or {}
             kk = v.get("k") or {}
             if v.get("lauf") or kk.get("bereich") != ziel or not kk.get("ring") or math.dist(kk["ring"], kk.get("sym") or [0, 0]) > 1:
-                bad.append(f"{k}: Lauf {v.get('lauf')} Kreis {kk.get('bereich')} {kk.get('ring')} {kk.get('sym')}")
+                bad.append(f"{k}: Wechsel {v.get('lauf')} Kreis {kk.get('bereich')} {kk.get('ring')} {kk.get('sym')}")
         if not o.get("wiederAn"):
-            bad.append("Schalter wieder an: kein Lauf")
+            bad.append("Schalter wieder an: kein Wechsel")
         if o.get("umsortiert"):
-            bad.append("Lauf beim Umsortieren")
+            bad.append("Wechsel beim Umsortieren")
         nu = o.get("nachUmsortieren") or {}
-        if nu.get("z") != 0 or abs((nu.get("D") or 0) - 685) > 0.5 or (o.get("nachUmsortierenKreis") or {}).get("bereich") != "calendarButton":
+        if (nu.get("neu") or {}).get("i") != 0 or nu.get("D") != 500 or (o.get("nachUmsortierenKreis") or {}).get("bereich") != "calendarButton":
             bad.append(f"nach Umsortieren {nu} {(o.get('nachUmsortierenKreis') or {}).get('bereich')}")
         if sw.get("an") != "on" or not sw.get("float"):
             bad.append(f"schwebend nicht geöffnet {sw.get('an')} {sw.get('float')}")
-        elif sw.get("state") == "on" and not sw.get("lauf"):
-            bad.append("schwebend kein Lauf")
-        elif sw.get("lauf") and max((math.dist(p, q) for p, q in zip(sw.get("punkte") or [], ruhe)), default=0) < 30:
-            bad.append("schwebend bei 44 % keine Linie")
+        elif sw.get("state") == "on" and not (sw.get("lauf") and nahe((sw.get("neu") or {}).get("g"), 1.076, 0.005) and sw.get("alt")
+                                               and nahe(sw.get("ringNeu"), 38 * 1.076, 0.6)):
+            bad.append(f"schwebend kein gleicher Wechsel {sw.get('neu')} {sw.get('ringNeu')}")
         return not bad, f"abweichend: {bad} {out}"
-    check("Seitenleiste: Glasröhre läuft beim Wechsel als Lichtlinie zum neuen Bereich (Inhalt sofort, Linie erst nach dem alten "
-          "Kreis, 685 / 785 ms, Umlenken ohne Sprung, sichtbare Reihenfolge), kein Lauf beim Umsortieren, bei Bewegung reduzieren, "
-          "Kontrast erhöhen und mit „Color glow“ aus; schwebend gleich", sidebar_roehre_lauf, results)
+    check("Seitenleiste: Glasröhre wechselt ohne Linie – neuer Kreis wächst und federt (0,28 → 1,076 → 1), blitzt auf, alter schrumpft "
+          "in sein Symbol, beide enden nach 500 ms (Nachbar und Mail zu Settings), Inhalt sofort, neuer Klick ohne Sprung; kein Wechsel "
+          "beim Umsortieren, bei Bewegung reduzieren, Kontrast erhöhen und mit „Color glow“ aus; schwebend gleich", sidebar_roehre_lauf, results)
 
-    def sidebar_roehre_lauf_ringende():
-        # Glasröhre, Lauf (Board …UD8pw, designer 24.12.2026): um einen ganz stehenden Kreis (Anfang des Laufs am alten,
-        # gegen Ende am neuen Kreis) deckt sich die Lichtlinie mit dem ruhenden Ring; vorher stand bei einfacher Auflösung
-        # unten am Ring ein Punkt von 1 px über (Gecko misst Striche auf Bögen an einer gröberen Näherung, der Strich lief
-        # bis zu 1,5 px in die folgende Linie; jetzt Halbkreise als Vieleck mit genauer Länge, Mitten wie der Ring auf
-        # ganzen Bildpunkten). Gemessen am unteren Rand (Summe RGB): „punkt“ = wie viel die Mitte dunkler (dunkel: heller)
-        # ist als 2 bis 3 px daneben, höchstens 12 (dunkel 24) mehr als am ruhenden Ring (vorher hell 34 und 65, dunkel 28
-        # und 51 mehr; jetzt 0 bis 1, dunkel 17 bis 19); unter dem Ring die mittleren Bildpunkte wie am ruhenden Ring
-        # (≤ 30); die Linie ist dabei gezeichnet (linke Seite ohne Linie anders)
+    def sidebar_roehre_ruhelicht():
+        # Licht in Ruhe (Fassung 48, 26.12.2026; ersetzt die Lichtweite 36 px und die Prüfung zum Ende der Lichtlinie am
+        # Ring): kreisrund bis r = 29,8 px, der weite Schein des Rings entfällt; dazu ein Hauch an der Glaswand auf Höhe der
+        # Kreismitte, 17 px nach oben und unten. Gemessen gegen Schalter „Color glow“ aus (dort kein Licht): 24 px über und
+        # unter der Mitte und an der Glaswand ±10 px farbig, 31 px über und unter der Mitte, an der Glaswand ±22 px und 3 px
+        # außerhalb der Röhre gleich (≤ 3); Ring-Schatten ohne 14px/15px-Schein. Alle sechs Bereiche
         res = m.js(roehre_ein_js + r"""
           await groesse(1300, 800, 800); await ruhig(300);
-          // (feste Wartezeit mit Grund: in den ersten Sekunden nach dem Einhängen gibt es absichtlich keinen Lauf)
-          const rest = 8000 - w.performance.now(); if (rest > 0) await wait(rest);
-          const L = () => w.__mcRoehreLauf?.(), box = () => d.querySelector("#spacesToolbar > .mc-roehre");
-          const dunkel = w.matchMedia("(prefers-color-scheme: dark)").matches;
-          const lage = () => { const r = box().querySelector(".mc-roehre-ring").getBoundingClientRect();
-            return { cx: Math.round(r.left + r.width / 2), yb: Math.round(r.bottom) + 1, yl: Math.round(r.top + r.height / 2) }; };
-          const mess = async ({ cx, yb, yl }) => { const bm = await w.browsingContext.currentWindowGlobal.drawSnapshot(null, 1, "white");
+          const P = "extensions.mailcards.sidebarGlow", o = {};
+          const mess = async () => { await takt(2); const box = d.querySelector("#spacesToolbar > .mc-roehre"), ring = box.querySelector(".mc-roehre-glas > .mc-roehre-ring");
+            const rr = box.getBoundingClientRect(), ri = ring.getBoundingClientRect(), cx = ri.left + ri.width / 2, cy = ri.top + ri.height / 2;
+            const bm = await w.browsingContext.currentWindowGlobal.drawSnapshot(null, 1, "white");
             const cv = d.createElementNS("http://www.w3.org/1999/xhtml", "canvas"); cv.width = bm.width; cv.height = bm.height;
             const ctx = cv.getContext("2d"); ctx.drawImage(bm, 0, 0);
-            const lum = (x, y) => { const p = ctx.getImageData(x, y, 1, 1).data; return p[0] + p[1] + p[2]; };
-            let punkt = 0;
-            for (let y = yb - 3; y <= yb + 3; y++) {
-              const nb = (lum(cx - 3, y) + lum(cx + 2, y)) / 2, c = dunkel ? Math.max(lum(cx - 1, y), lum(cx, y)) : Math.min(lum(cx - 1, y), lum(cx, y));
-              punkt = Math.max(punkt, dunkel ? c - nb : nb - c);
-            }
-            const unten = [1, 2, 3].flatMap(k => [lum(cx - 1, yb + k), lum(cx, yb + k)]);
-            const seite = [...Array(5).keys()].map(k => lum(cx - 23 + k, yl));
-            return { punkt: Math.round(punkt), unten, seite }; };
-          const ruhe = async () => { w.__mcRoehreLaufHalt = undefined; await bis(() => !L(), "Lauf fertig", 3000).catch(() => {}); await ruhig(400); return mess(lage()); };
-          const o = { dpr: w.devicePixelRatio, dunkel };
+            const px = (x, y) => [...ctx.getImageData(Math.round(x), Math.round(y), 1, 1).data].slice(0, 3);
+            return { farbig: [px(cx, cy - 24), px(cx, cy + 24), px(rr.left + 1.5, cy - 10), px(rr.right - 1.5, cy + 10)],
+              leer: [px(cx, cy - 31), px(cx, cy + 31), px(rr.left + 1.5, cy - 22), px(rr.right - 1.5, cy + 22), px(rr.left - 3, cy), px(rr.right + 3, cy)],
+              schatten: getComputedStyle(ring).boxShadow }; };
           try {
-            await toMail(); const ruheMail = await ruhe();
-            for (const p of [0, 0.88]) {
-              await toMail(); await ruhe();
-              w.__mcRoehreLaufHalt = p; d.getElementById("addressBookButton").click(); await takt(3);
-              const lauf = !!L(), svg = box().querySelector(".mc-roehre-lauf"), pos = lage();
-              const mit = await mess(pos);
-              svg.style.visibility = "hidden"; await takt(2);
-              const ohne = await mess(pos); svg.style.visibility = "";
-              const r = p ? await ruhe() : ruheMail;
-              o[p] = { lauf, punkt: mit.punkt, ruhePunkt: r.punkt,
-                unten: Math.max(...mit.unten.map((v, i) => Math.abs(v - r.unten[i]))),
-                linie: Math.max(...mit.seite.map((v, i) => Math.abs(v - ohne.seite[i]))) };
+            for (const id of ["mailButton", "addressBookButton", "calendarButton", "tasksButton", "chatButton", "settingsButton"]) {
+              d.getElementById(id).click(); await bis(() => d.getElementById(id).classList.contains("current"), id, 5000);
+              await bis(() => !w.__mcRoehreLauf?.(), "Wechsel fertig", 3000).catch(() => {}); await ruhig(400);
+              const an = await mess();
+              Services.prefs.setBoolPref(P, false); await ruhig(300);
+              const aus = await mess();
+              Services.prefs.clearUserPref(P); await ruhig(300);
+              o[id] = { an, aus };
             }
-          } finally { w.__mcRoehreLaufHalt = undefined; await bis(() => !L(), "Lauf fertig", 3000).catch(() => {}); await toMail(); await ruhig(300); }
+          } finally { Services.prefs.clearUserPref(P); await toMail(); await ruhig(300); }
+          const pt = tm.tabInfo.find(t => t.mode.name == "preferencesTab"); if (pt) tm.closeTab(pt);
           return o;""")
-        dunkel = bool(res.get("dunkel"))
-        grenze = 24 if dunkel else 12
-        ok = all((lambda v: v.get("lauf") and v.get("punkt", 999) <= v.get("ruhePunkt", 0) + grenze and v.get("unten", 999) <= 30
-                  and v.get("linie", 0) >= 30)(res.get(k) or {}) for k in ("0", "0.88"))
-        return ok, f"Punkt ≤ ruhend + {grenze}, unter dem Ring gegen ruhenden Ring ≤ 30, Linie gezeichnet (≥ 30): {res}"
-    check("Seitenleiste: Lichtlinie der Glasröhre deckt sich um einen stehenden Kreis mit dem ruhenden Ring (kein Punkt unten am Ring)",
-          sidebar_roehre_lauf_ringende, results)
+        import math
+        bad = []
+        for id, v in res.items():
+            an, aus = v.get("an") or {}, v.get("aus") or {}
+            if min((math.dist(p, q) for p, q in zip(an.get("farbig") or [], aus.get("farbig") or [])), default=0) < 6:
+                bad.append(f"{id}: Licht oder Hauch fehlt")
+            if max((max(abs(x - y) for x, y in zip(p, q)) for p, q in zip(an.get("leer") or [], aus.get("leer") or [])), default=99) > 3:
+                bad.append(f"{id}: Licht reicht über 29,8 px, Hauch über 17 px oder aus der Röhre")
+            if "14px 5px" in an.get("schatten", "") or "15px 4px" in an.get("schatten", ""):
+                bad.append(f"{id}: weiter Schein des Rings noch da")
+        return not bad, f"abweichend: {bad} {res}"
+    check("Seitenleiste: Licht der Glasröhre in Ruhe kreisrund bis 29,8 px, Hauch an der Glaswand ±17 px, ohne weiten Schein des Rings, nichts außerhalb der Röhre (alle sechs Bereiche)",
+          sidebar_roehre_ruhelicht, results)
 
     def sidebar_roehre_lauf_webseite():
-        # Glasröhre, Lauf zum fünften Bereich Webseite: Thunderbird nimmt dem alten Knopf „current“ sofort weg, halo.spaces
-        # setzte es am fünften Knopf erst einen Moment später; dazwischen war kein Knopf aktiv, der Lauf entfiel und der
+        # Glasröhre, Wechsel zum fünften Bereich Webseite: Thunderbird nimmt dem alten Knopf „current“ sofort weg, halo.spaces
+        # setzte es am fünften Knopf erst einen Moment später; dazwischen war kein Knopf aktiv, der Wechsel entfiel und der
         # Kreis stand sofort am Ziel. Jetzt läuft er beim ersten Öffnen und bei schon offener Webseite, von der Webseite
-        # zurück nach Mail und zu Settings (Erweiterung als fünfter Bereich teilt den Weg, im leeren Profil keine da)
+        # zurück nach Mail und zu Settings (Erweiterung als fünfter Bereich teilt den Weg, im leeren Profil keine da);
+        # der Haken hält seit Fassung 48 in ms seit dem Loslassen (150 = Mitte des Wechsels von 500 ms)
         import http.server
         import threading
 
@@ -46790,15 +47033,21 @@ Neu
                 const sonde = { monitorName: "mcSondeFuenfter", onTabTitleChanged() {}, onTabOpened() {}, onTabPersist() {}, onTabRestored() {}, onTabClosing() {},
                   onTabSwitched() { if (tm.currentTabInfo?.mode?.name == "contentTab" && o.imWechsel === null) o.imWechsel = !!w.__mcFifthOpening?.size; } };
                 tm.registerTabMonitor(sonde);
-                w.__mcRoehreLaufHalt = 0.3; d.getElementById("chatButton").click();
-                await bis(() => tm.currentTabInfo.mode.name == "contentTab" && tm.currentTabInfo.browser?.currentURI?.spec.includes("127.0.0.1"), "Webseiten-Tab", 8000);
-                tm.unregisterTabMonitor(sonde);
-                await bild(); await bild(); o.erstes = !!L(); await fertig();
+                try {
+                  w.__mcRoehreLaufHalt = 150; d.getElementById("chatButton").click();
+                  // wie bei den anderen Fällen zwei Bilder nach dem Klick messen, nicht erst nach dem Laden der Seite (auf Linux 1,5–2 s;
+                  // in der Zeit kann ein Aufruf von updateGlow den gehaltenen Wechsel beenden)
+                  await bild(); await bild(); o.erstes = !!L();
+                  await bis(() => tm.currentTabInfo.mode.name == "contentTab" && tm.currentTabInfo.browser?.currentURI?.spec.includes("127.0.0.1"), "Webseiten-Tab", 8000);
+                } finally {
+                  tm.unregisterTabMonitor(sonde);
+                }
+                await fertig();
                 // Webseite → Mail, Webseite → Settings
-                w.__mcRoehreLaufHalt = 0.3; d.getElementById("mailButton").click(); await bild(); await bild(); o.zuMail = !!L(); await fertig();
+                w.__mcRoehreLaufHalt = 150; d.getElementById("mailButton").click(); await bild(); await bild(); o.zuMail = !!L(); await fertig();
                 // Mail → Webseite bei schon offener Webseite
-                w.__mcRoehreLaufHalt = 0.3; d.getElementById("chatButton").click(); await bild(); await bild(); o.offen = !!L(); await fertig();
-                w.__mcRoehreLaufHalt = 0.3; d.getElementById("settingsButton").click(); await bild(); await bild(); o.zuSettings = !!L(); await fertig();
+                w.__mcRoehreLaufHalt = 150; d.getElementById("chatButton").click(); await bild(); await bild(); o.offen = !!L(); await fertig();
+                w.__mcRoehreLaufHalt = 150; d.getElementById("settingsButton").click(); await bild(); await bild(); o.zuSettings = !!L(); await fertig();
               } finally {
                 w.__mcRoehreLaufHalt = undefined;
                 for (const t of [...tm.tabInfo].slice(1)) tm.closeTab(t);
@@ -46809,56 +47058,79 @@ Neu
         finally:
             web.shutdown()
         ok = all(res.get(k) is True for k in ("erstes", "zuMail", "offen", "zuSettings", "imWechsel"))
-        return ok, f"Lauf startet (erstes Öffnen, zu Mail, bei offener Webseite, zu Settings): {res}"
-    check("Seitenleiste: Lichtlinie der Glasröhre läuft auch zum fünften Bereich Webseite (erstes Öffnen und offene Webseite) und von ihm weg",
+        return ok, f"Wechsel startet (erstes Öffnen, zu Mail, bei offener Webseite, zu Settings; neuer Tab im Umschalten schon fünfter Bereich): {res}"
+    check("Seitenleiste: Wechsel der Glasröhre läuft auch zum fünften Bereich Webseite (erstes Öffnen und offene Webseite) und von ihm weg",
           sidebar_roehre_lauf_webseite, results)
 
     def sidebar_roehre_haarlinie():
-        # Haarlinie der Glasröhre (Board …UV9Yc, designer 24.12.2026): auf Bildschirmen mit einfacher Auflösung (unter 1,5
-        # Bildpunkte je Pixel) mit halber Deckung (hell 0,18 statt 0,34, dunkel #111112 mit halber Deckung), auf Retina wie
-        # gezeichnet. Die Auflösung wird über layout.css.devPixelsPerPx gestellt
+        # Kante der Glasröhre: hell T7.2 (26.12.2026, ersetzt T6 und die halbe Deckung bei einfacher Auflösung vom 24.12.):
+        # 1 px innen am Rand, rgba(142,142,147,.28), bei einfacher und doppelter Auflösung gleich (kein eigener Wert mehr);
+        # dunkel unverändert 0,5 px außen #111112, bei einfacher Auflösung mit halber Deckung (Gecko zeichnet 0,5 px dort als
+        # einen Bildpunkt, also 1 px). Die Auflösung wird über layout.css.devPixelsPerPx gestellt
         res = m.js(roehre_ein_js + r"""
           const P = "layout.css.devPixelsPerPx", alt = Services.prefs.prefHasUserValue(P) ? Services.prefs.getStringPref(P) : null, o = {};
-          const lies = () => { const box = d.querySelector("#spacesToolbar > .mc-roehre"); return { dpr: w.devicePixelRatio, rand: getComputedStyle(box, "::after").borderTopColor,
-            dark: w.matchMedia("(prefers-color-scheme: dark)").matches }; };
+          const lies = () => { const box = d.querySelector("#spacesToolbar > .mc-roehre"), h = getComputedStyle(box, "::after");
+            return { dpr: w.devicePixelRatio, rand: h.borderTopColor, breite: h.borderTopWidth, lage: h.top,
+              dark: w.matchMedia("(prefers-color-scheme: dark)").matches }; };
           try {
             for (const f of ["1.0", "2.0"]) { Services.prefs.setStringPref(P, f); await bis(() => w.devicePixelRatio == +f, "Auflösung " + f, 5000); await ruhig(500); o[f] = lies(); }
           } finally { if (alt == null) Services.prefs.clearUserPref(P); else Services.prefs.setStringPref(P, alt); await ruhig(800); }
           return o;""")
         dark = (res.get("1.0") or {}).get("dark")
-        soll = {"1.0": "rgba(17, 17, 18, 0.5)" if dark else "rgba(52, 56, 70, 0.08)", "2.0": "rgb(17, 17, 18)" if dark else "rgba(52, 56, 70, 0.15)"}
-        ok = all((res.get(k) or {}).get("rand") == v for k, v in soll.items())
+        if dark:
+            soll = {"1.0": ("rgba(17, 17, 18, 0.5)", "1px", "-0.5px"), "2.0": ("rgb(17, 17, 18)", "0.5px", "-0.5px")}
+        else:
+            soll = {"1.0": ("rgba(142, 142, 147, 0.28)", "1px", "0px"), "2.0": ("rgba(142, 142, 147, 0.28)", "1px", "0px")}
+        ok = all(tuple((res.get(k) or {}).get(x) for x in ("rand", "breite", "lage")) == v for k, v in soll.items())
         return ok, f"soll {soll}, ist {res}"
-    check("Seitenleiste: Haarlinie der Glasröhre auf Bildschirmen mit einfacher Auflösung mit halber Deckung, auf Retina wie gezeichnet",
+    check("Seitenleiste: Kante der Glasröhre hell 1 px innen rgba(142,142,147,.28) bei einfacher und doppelter Auflösung, dunkel unverändert 0,5 px außen (einfache Auflösung halbe Deckung)",
           sidebar_roehre_haarlinie, results)
 
-    def sidebar_roehre_hell_t6():
-        # Helle Glasröhre T6 (Board …U9lHY, designer 25.12.2026): hell gewölbtes Glas im Verlauf (Rand #C6C8CF, Mitte #EEEFF2), Haarlinie
-        # rgba(52,56,70,.15) an den Enden oben 80 % / unten 90 % und nach 40 px voll, leiser Schatten außen, Lichteinfall 70 % / 24 %,
-        # KEINE Lichtkante innen (sonst Doppellinie mit der Haarlinie); dunkel unverändert: Glas #272729 bis #303032, Lichtkante innen
-        # 0,75 px Weiß 46 % / 30 %, Haarlinie 40 % an den Enden nach 54 px, kein Schatten. Eingeblendet und schwebend gleich.
-        res = m.js(roehre_ein_js + r"""
-          const lies = () => { const box = d.querySelector("#spacesToolbar > .mc-roehre"), cs = getComputedStyle(box);
-            const kante = getComputedStyle(box, "::before").boxShadow, haar = getComputedStyle(box, "::after");
-            const alphas = [...kante.matchAll(/rgba?\(([^)]*)\)/g)].map(x => { const v = x[1].split(",").map(Number); return v.length > 3 ? v[3] : 1; });
-            return { dark: w.matchMedia("(prefers-color-scheme: dark)").matches, float: d.getElementById("spacesToolbar").hasAttribute("mc-float"),
-              glas: cs.backgroundImage, schatten: cs.boxShadow, kante, kanteSichtbar: alphas.some(a => a > 0), maske: haar.maskImage || haar.webkitMaskImage,
-              oben: cs.getPropertyValue("--mt-r-oben").trim(), unten: cs.getPropertyValue("--mt-r-unten").trim() }; };
-          const o = { ein: lies() };
-          return o;""")
-        r = res.get("ein") or {}
-        if r.get("dark"):
-            ok = (r.get("kanteSichtbar") and "rgba(255, 255, 255, 0.46)" in r.get("kante", "") and r.get("schatten") == "none"
-                  and "rgb(39, 39, 41)" in r.get("glas", "") and "rgb(48, 48, 50)" in r.get("glas", "")
-                  and "54px" in r.get("maske", "") and r.get("oben") == "0.105")
-        else:
-            ok = (not r.get("kanteSichtbar") and "rgb(198, 200, 207)" in r.get("glas", "") and "rgb(238, 239, 242)" in r.get("glas", "")
-                  and "rgba(30, 34, 48, 0.07) 0px 1px 1.5px 0px" in r.get("schatten", "") and "rgba(30, 34, 48, 0.07) 0px 5px 12px 0px" in r.get("schatten", "")
-                  and "0.8" in r.get("maske", "") and "0.9" in r.get("maske", "") and "40px" in r.get("maske", "")
-                  and r.get("oben") == "0.7" and r.get("unten") == "0.24")
+    def sidebar_roehre_hell_t72():
+        # Helle Glasröhre T7.2 (designer 26.12.2026, ersetzt T6): Glas waagrecht #DCDCDE am Rand bis #F3F3F4 in der Mitte, Kante
+        # 1 px innen rgba(142,142,147,.28) rundum gleich stark (alle vier Seiten, kein Auslaufen an den Enden), Schatten
+        # 0 1px 0 und 0 7px 3px -5px Schwarz 10 %, Lichteinfall 70 % / 24 % und keine Lichtkante innen (sonst Doppellinie);
+        # dunkel unverändert: Glas #272729 bis #303032, Lichtkante innen 0,75 px Weiß 46 %, Haarlinie 40 % an den Enden nach
+        # 54 px, kein Schatten. Eingeblendet und schwebend gleich
+        lies = r"""
+          const box = d.querySelector("#spacesToolbar > .mc-roehre"), cs = getComputedStyle(box);
+          const kante = getComputedStyle(box, "::before").boxShadow, haar = getComputedStyle(box, "::after");
+          const alpha = s => [...s.matchAll(/rgba?\(([^)]*)\)/g)].map(x => { const v = x[1].split(",").map(Number); return v.length > 3 ? v[3] : 1; });
+          const maske = haar.maskImage || haar.webkitMaskImage;
+          return { dark: w.matchMedia("(prefers-color-scheme: dark)").matches, float: d.getElementById("spacesToolbar").hasAttribute("mc-float"),
+            glas: cs.backgroundImage, schatten: cs.boxShadow, kante, kanteSichtbar: alpha(kante).some(a => a > 0), maske, maskeVoll: alpha(maske).every(a => a == 1),
+            raender: ["Top", "Right", "Bottom", "Left"].map(s => [haar["border" + s + "Width"], haar["border" + s + "Color"]]),
+            lage: [haar.top, haar.left, haar.right, haar.bottom], breite: box.getBoundingClientRect().width,
+            oben: cs.getPropertyValue("--mt-r-oben").trim(), unten: cs.getPropertyValue("--mt-r-unten").trim() };"""
+        res = {}
+        try:
+            res["ein"] = m.js(roehre_ein_js + lies)
+            m.js("""await toMail(); d.getElementById("spacesPinnedButton").click();
+              await bis(() => w.gSpacesToolbar.isHidden && !w.__mcSpacesAnimating && !tm.currentAbout3Pane.__mcAnimating, "Seitenleiste aus", 3000);
+              await ruhig(600); return 1;""")
+            roehre_maus(400); roehre_maus(1)
+            res["schwebend"] = m.js("""try { await bis(() => w.__mcSideFloatState?.() == "on", "schwebt", 2500); } catch {} await ruhig(300);""" + lies)
+            roehre_maus(700)
+            m.js('try { await bis(() => w.__mcSideFloatState?.() == "off", "weg", 2500); } catch {} return 1;')
+        finally:
+            m.js(roehre_ein_js + "return 1;")
+        def gut(r):
+            if r.get("dark"):
+                return bool(r.get("kanteSichtbar") and "rgba(255, 255, 255, 0.46)" in r.get("kante", "") and r.get("schatten") == "none"
+                            and "rgb(39, 39, 41)" in r.get("glas", "") and "rgb(48, 48, 50)" in r.get("glas", "")
+                            and "54px" in r.get("maske", "") and r.get("oben") == "0.105")
+            glas = r.get("glas", "")
+            return bool(not r.get("kanteSichtbar") and "rgb(220, 220, 222)" in glas and "rgb(243, 243, 244)" in glas and "rgb(226, 226, 228)" in glas
+                        and "rgb(198, 200, 207)" not in glas
+                        and r.get("schatten") == "rgba(0, 0, 0, 0.1) 0px 1px 0px 0px, rgba(0, 0, 0, 0.1) 0px 7px 3px -5px"
+                        and r.get("raender") == [["1px", "rgba(142, 142, 147, 0.28)"]] * 4 and r.get("lage") == ["0px"] * 4
+                        and r.get("maskeVoll") and abs((r.get("breite") or 0) - 48) <= 0.5
+                        and r.get("oben") == "0.7" and r.get("unten") == "0.24")
+        e, s = res.get("ein") or {}, res.get("schwebend") or {}
+        ok = gut(e) and gut(s) and s.get("float") and not e.get("float")
         return ok, f"{res}"
-    check("Seitenleiste: helle Glasröhre mit gewölbtem Glas (Verlauf), leisem Schatten, Haarlinie an den Enden schwächer und ohne Lichtkante innen, dunkel unverändert mit Lichtkante",
-          sidebar_roehre_hell_t6, results)
+    check("Seitenleiste: helle Glasröhre T7.2 (leiseres Glas, Kante 1 px innen rundum gleich, Schatten T7.2, ohne Lichtkante innen) eingeblendet und schwebend, dunkel unverändert mit Lichtkante",
+          sidebar_roehre_hell_t72, results)
 
     def sidebar_drag_button():
         # Seitenleiste durch Ziehen der Trennlinie nach links eingeklappt: der Seitenleisten-Knopf steht wie nach dem

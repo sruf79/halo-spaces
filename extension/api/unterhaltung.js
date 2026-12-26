@@ -148,6 +148,74 @@ function convZoomPoint(event, docs) {
   return { x: d.left + event.clientX * d.z, y: d.top + event.clientY * d.z };
 }
 
+// Lage des Zeigers p zur Textstelle unter ihm (lo, groesse: Kante und Größe der Stelle, alles in CSS-Pixeln des
+// Mailtexts, je Richtung): in der Stelle als Anteil ihrer Größe, daneben als Abstand zur nächsten Kante (ein Anteil
+// vervielfachte dort die Rundung). Nach dem Zoom gibt zoomAnkerZiel aus der neu gemessenen Stelle den Punkt zurück, der
+// wieder unter dem Zeiger stehen soll. Thunderbird rundet Zeilenhöhen je Stufe auf ganze Bildpunkte: eine Pixelzahl im
+// Text (Stelle × Stufe) wanderte darum um Zeilen, die Stelle selbst nicht
+function zoomAnkerTeil(lo, groesse, p) {
+  if (groesse > 0 && p >= lo && p <= lo + groesse) {
+    return { anteil: (p - lo) / groesse };
+  }
+  return p < lo ? { vor: p - lo } : { nach: p - lo - Math.max(0, groesse) };
+}
+
+function zoomAnkerZiel(lo, groesse, a) {
+  return a.anteil != null ? lo + a.anteil * groesse : a.vor != null ? lo + a.vor : lo + Math.max(0, groesse) + a.nach;
+}
+
+// Rechteck einer Textstelle im Mailtext (Zeichen eines Textknotens bzw. Element) in dessen CSS-Pixeln; null, wenn sie
+// nicht mehr im Dokument steht oder keine Größe hat
+function zoomStellenRect(node, offset) {
+  if (!node?.isConnected) {
+    return null;
+  }
+  let q = null;
+  if (node.nodeType == 3) {
+    const o = Math.min(offset, node.length - 1);
+    if (o < 0) {
+      return null;
+    }
+    const r = node.ownerDocument.createRange();
+    r.setStart(node, o);
+    r.setEnd(node, o + 1);
+    q = r.getClientRects()[0] || r.getBoundingClientRect();
+  } else {
+    q = node.getBoundingClientRect();
+  }
+  return q && (q.width || q.height) ? { left: q.left, top: q.top, width: q.width, height: q.height } : null;
+}
+
+// Textstelle unter dem Punkt (px, py in CSS-Pixeln des Mailtexts): ein Bild oder ein kleines Element ohne weitere
+// Elemente darin (Kästchen, einzeiliger Link) als Ganzes, sonst das Zeichen aus caretPositionFromPoint, zuletzt das
+// Element unter dem Punkt; null ohne Treffer
+function zoomTextStelle(doc, px, py) {
+  const el = doc.elementFromPoint?.(px, py);
+  const innen = r => r && px >= r.left && px <= r.left + r.width && py >= r.top && py <= r.top + r.height;
+  if (el && el != doc.documentElement && el != doc.body) {
+    const r = zoomStellenRect(el, 0);
+    if (innen(r) && (el.localName == "img" || (!el.firstElementChild && r.height <= 48))) {
+      return { node: el, offset: 0, r };
+    }
+  }
+  const cp = doc.caretPositionFromPoint?.(px, py);
+  const node = cp?.offsetNode;
+  if (node?.nodeType == 3 && node.length) {
+    const offset = Math.min(cp.offset, node.length - 1);
+    const r = zoomStellenRect(node, offset);
+    if (r && py >= r.top - 1 && py <= r.top + r.height + 1) {
+      return { node, offset, r };
+    }
+  }
+  if (el && el != doc.documentElement) {
+    const r = zoomStellenRect(el, 0);
+    if (r) {
+      return { node: el, offset: 0, r };
+    }
+  }
+  return null;
+}
+
 // Zielhöhe einer Konversationskarte: rest = Kopf, Anhänge … (alles außer dem Mailtext), scrollH/clientH = scrollHeight
 // und clientHeight des Mailtexts, content = Höhe seines Inhalts, ueberstand = gemerkter Rest, der unten über den Kasten
 // ragt (Nachprüfen in fit()), breite/breiteVorher = Breite des Mailtexts jetzt und bei der letzten Messung.
@@ -743,6 +811,8 @@ class ConversationCards {
       const r = paneOf(c)?.getBoundingClientRect();
       return b && r ? { left: b.left + r.left, top: b.top + r.top, width: r.width, height: r.height } : null;
     };
+    // wirksame Stufe des Mailtexts (Thunderbird rundet die eingestellte, wirksameStufe); stufe: eingestellte, sonst die jetzige
+    const zOf = (mp, stufe = mp?.browsingContext?.fullZoom || 1) => wirksameStufe(stufe, mp?.ownerDocument?.defaultView?.devicePixelRatio || 1);
     // Zeiger in Pixeln des Fensters aus clientX/Y und der Lage des Dokuments, in dem das Ereignis liegt
     const docs = [{ doc: this.win.document, left: 0, top: 0, z: 1 }];
     for (const c of cards) {
@@ -752,24 +822,44 @@ class ConversationCards {
         docs.push({ doc: b.contentDocument, left: r.left, top: r.top, z: 1 });
       }
       if (t && paneOf(c)?.contentDocument) {
-        docs.push({ doc: paneOf(c).contentDocument, left: t.left, top: t.top, z: paneOf(c).browsingContext?.fullZoom || 1 });
+        docs.push({ doc: paneOf(c).contentDocument, left: t.left, top: t.top, z: zOf(paneOf(c)) });
       }
     }
     const at = convZoomPoint(event, docs) || { x: event.screenX - this.win.mozInnerScreenX, y: event.screenY - this.win.mozInnerScreenY };
     const x = at.x;
     const y = Math.max(rect.top, Math.min(rect.bottom, at.y));
     const anchor = cards.find(c => c.getBoundingClientRect().bottom > y);
+    // Textstelle der letzten Bewegung weiterverwenden, solange der Zeiger auf demselben Punkt steht (1 px) und niemand
+    // gescrollt hat: sonst summierten sich die Rundungen über viele kleine Schritte (Knoten und Karte nur schwach
+    // gehalten, ein altes Dokument bleibt nicht im Speicher)
+    const alt = box.__mcZoomStelle;
+    box.__mcZoomStelle = null;
     let keep = null;
     if (anchor) {
-      const t = textRect(anchor);
-      const z0 = paneOf(anchor)?.browsingContext?.fullZoom || 1;
-      // im Mailtext: Stelle in dessen Pixeln (er scrollt senkrecht nie selbst); im Kopf: Abstand zur Oberkante
-      keep = t && y >= t.top ? { text: (y - t.top) / z0 } : { head: y - anchor.getBoundingClientRect().top };
+      const t = textRect(anchor), mp = paneOf(anchor);
+      const z0 = zOf(mp);
+      if (t && y >= t.top) {
+        // im Mailtext (er scrollt senkrecht nie selbst): die Textstelle unter dem Zeiger und die Lage des Zeigers zu ihr
+        const px = (x - t.left) / z0, py = (y - t.top) / z0, doc = mp?.contentDocument;
+        let stelle = null;
+        const node = alt?.card.deref() == anchor && Math.abs(alt.x - x) <= 1 && Math.abs(alt.y - y) <= 1 &&
+          Math.abs(alt.scroll - box.scrollTop) <= 1 ? alt.node.deref() : null;
+        if (node?.isConnected && node.ownerDocument == doc) {
+          stelle = { node, offset: alt.offset, sx: alt.sx, sy: alt.sy };
+        } else if (doc) {
+          const s = zoomTextStelle(doc, px, py);
+          stelle = s ? { node: s.node, offset: s.offset, sx: zoomAnkerTeil(s.r.left, s.r.width, px), sy: zoomAnkerTeil(s.r.top, s.r.height, py) } : null;
+        }
+        keep = { text: py, stelle };
+      } else {
+        // im Kopf: Abstand zur Oberkante
+        keep = { head: y - anchor.getBoundingClientRect().top };
+      }
     }
     const sideways = cards.map(c => {
       const mp = paneOf(c), t = textRect(c);
-      return mp?.contentWindow && t ? { w: mp.contentWindow, scroll: mp.contentWindow.scrollX, at: Math.max(0, Math.min(t.width, x - t.left)),
-        z0: mp.browsingContext?.fullZoom || 1 } : null;
+      return mp?.contentWindow && t ? { mp, w: mp.contentWindow, scroll: mp.contentWindow.scrollX, at: Math.max(0, Math.min(t.width, x - t.left)),
+        z0: zOf(mp) } : null;
     });
     MAIL_ZOOM = z;
     // auch die verdeckte Einzelansicht: ihre nächste Messung setzte die Stufe sonst zurück
@@ -784,13 +874,33 @@ class ConversationCards {
     cards.forEach(c => c.__mcFit?.());
     for (const s of sideways) {
       try {
-        s?.w.scrollTo({ left: zoomScrollKeep(s.scroll, s.at, s.z0, z), behavior: "instant" });
+        s?.w.scrollTo({ left: zoomScrollKeep(s.scroll, s.at, s.z0, zOf(s.mp, z)), behavior: "instant" });
       } catch {} // gewollt: Mail der Karte inzwischen gewechselt
     }
     if (keep) {
-      const t = textRect(anchor);
-      const now = keep.text != null && t ? t.top + keep.text * z : anchor.getBoundingClientRect().top + (keep.head ?? 0);
+      const t = textRect(anchor), mp = paneOf(anchor), z1 = zOf(mp, z);
+      let now = null;
+      const st = keep.stelle, r = st && t ? zoomStellenRect(st.node, st.offset) : null;
+      if (r) {
+        // Stelle neu gemessen (CSS-Pixel des Mailtexts × wirksame Stufe = Pixel des Fensters); waagrecht scrollt der
+        // Mailtext der Karte, senkrecht die Konversation
+        const nx = t.left + zoomAnkerZiel(r.left, r.width, st.sx) * z1;
+        if (Math.abs(nx - x) > 0.5) {
+          try {
+            mp.contentWindow.scrollBy({ left: (nx - x) / z1, behavior: "instant" });
+          } catch {} // gewollt: Mail der Karte inzwischen gewechselt
+        }
+        now = t.top + zoomAnkerZiel(r.top, r.height, st.sy) * z1;
+      } else if (keep.text != null && t) {
+        now = t.top + keep.text * z1;
+      } else {
+        now = anchor.getBoundingClientRect().top + (keep.head ?? 0);
+      }
       box.scrollTop += now - y;
+      if (r) {
+        box.__mcZoomStelle = { card: new WeakRef(anchor), node: new WeakRef(st.node), offset: st.offset, sx: st.sx, sy: st.sy, x, y,
+          scroll: box.scrollTop };
+      }
     }
     showMailZoom(box, z);
   }
@@ -1420,7 +1530,9 @@ class ConversationCards {
         if (MAIL_ZOOM != 1) {
           applyMailZoom(cdoc);
         }
-        const zoom = mp.browsingContext?.fullZoom || 1;
+        // wirksame Stufe: Thunderbird rundet die eingestellte (wirksameStufe); mit der eingestellten blieb auf Retina
+        // unten Leerraum bzw. galt das Maß in cardViewCurrent bei hohen Karten nie als angekommen
+        const zoom = wirksameStufe(mp.browsingContext?.fullZoom || 1, cdoc.defaultView?.devicePixelRatio || 1);
         // gemerkter Überstand (Nachprüfen unten) gleich in die Zielhöhe: sonst setzte jeder weitere Lauf erst die Höhe
         // ohne ihn und dann wieder mit ihm, und ganz unten in der Konversation rutschte die Ansicht dabei hoch
         // (doppelt gezählt wird er nicht, bei anderer Breite neu gemessen: cardFitHeight)

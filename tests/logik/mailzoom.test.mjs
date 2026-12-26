@@ -49,6 +49,42 @@ test("Zoom: der Punkt unter dem Zeiger bleibt beim Zoomen stehen", () => {
   assert.equal(zoomScrollKeep(40, 0, 1.25, 2), 40);
 });
 
+test("Zoom: wirksame Stufe – Thunderbird rundet die eingestellte auf ganze Teiler (60 / Bildschirmmaßstab)", () => {
+  const { wirksameStufe } = lade();
+  const nah = (a, b) => assert.ok(Math.abs(a - b) < 1e-9, `${a} statt ${b}`);
+  // Linux (Maßstab 1): 1,24 wirkt wie 60 / 48 = 1,25, 1,23 wie 60 / 49, 1,52 wie 60 / 39
+  nah(wirksameStufe(1.24, 1), 1.25);
+  nah(wirksameStufe(1.23, 1), 60 / 49);
+  nah(wirksameStufe(1.52, 1), 60 / 39);
+  nah(wirksameStufe(0.62, 1), 60 / 97);
+  nah(wirksameStufe(1, 1), 1);
+  // Retina (Maßstab 2, Teiler 30): 1,94 wirkt wie 2, 1,1 wie 30 / 27, 1,7 wie 30 / 18
+  nah(wirksameStufe(1.94, 2), 2);
+  nah(wirksameStufe(1.1, 2), 30 / 27);
+  nah(wirksameStufe(1.7, 2), 30 / 18);
+  // Windows 150 % (Teiler 40)
+  nah(wirksameStufe(1.24, 1.5), 40 / 32);
+});
+
+test("Zoom: der Punkt unter dem Zeiger hängt an der Textstelle, nicht an einer Pixelzahl im Text", () => {
+  const { zoomAnkerTeil, zoomAnkerZiel, wirksameStufe } = lade();
+  // Zeile 102 bei 100 %: 19 px hoch, Oberkante 1938, Zeiger 9,5 px darunter; bei 1,24 wirkt 1,25 und die Zeile ist
+  // 24 Bildpunkte hoch (19,2 CSS-Pixel), ihre Oberkante liegt bei 102 × 19,2 = 1958,4
+  const sy = zoomAnkerTeil(1938, 19, 1947.5);
+  const z1 = wirksameStufe(1.24, 1);
+  const soll = 1958.4 + 9.6; // Mitte der Zeile nach dem Zoom
+  assert.ok(Math.abs(zoomAnkerZiel(1958.4, 19.2, sy) * z1 - soll * z1) < 1e-9);
+  // die alte Rechnung (Pixelzahl × eingestellte Stufe) lag um 45 Bildschirmpixel daneben
+  assert.ok(Math.abs(1947.5 * 1.24 - soll * z1) > 40);
+  // außerhalb der Stelle (Zeiger rechts neben einem Zeichen) zählt der Abstand zur Kante, nicht ein vervielfachter Anteil
+  const sx = zoomAnkerTeil(100, 8, 130);
+  assert.equal(zoomAnkerZiel(102, 8.4, sx), 132.4);
+  const sv = zoomAnkerTeil(100, 8, 90);
+  assert.equal(zoomAnkerZiel(102, 8.4, sv), 92);
+  // Stelle ohne Größe: Abstand zur Kante
+  assert.equal(zoomAnkerZiel(50, 0, zoomAnkerTeil(40, 0, 45)), 55);
+});
+
 test("Zoom: die eingeblendete Stufe steht in ganzen Prozent im Zahlenformat der Sprache", () => {
   const { zoomPercentText } = lade();
   assert.equal(zoomPercentText(1.25, "en-US"), "125%");

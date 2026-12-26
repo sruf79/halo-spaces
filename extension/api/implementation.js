@@ -3192,6 +3192,15 @@ function zoomScrollKeep(scroll, at, z0, z1) {
   return scroll + at / z0 - at / z1;
 }
 
+// Wirksame Zoomstufe eines Mailtexts: Thunderbird rundet die eingestellte Stufe auf ganze Teiler (nsDeviceContext:
+// Bildpunkte je CSS-Pixel = A / gerundet(A / Stufe), A = 60 / Bildschirmmaßstab dpr); unter Linux wirkt 1,24 wie 1,25,
+// auf Retina 1,94 wie 2. Lagen im gezoomten Text rechnen mit dieser Stufe in Pixel des Fensters um, nicht mit der
+// eingestellten (fullZoom und die Anzeige der Stufe bleiben bei der eingestellten)
+function wirksameStufe(z, dpr = 1) {
+  const a = Math.max(1, Math.round(60 / (dpr > 0 ? dpr : 1)));
+  return z > 0 ? a / Math.max(1, Math.round(a / z)) : 1;
+}
+
 // Zoomstufe als Text im Zahlenformat der Sprache, ganze Prozent („125 %“, englisch „125%“)
 function zoomPercentText(z, locale) {
   return new Intl.NumberFormat(locale, { style: "percent", maximumFractionDigits: 0 }).format(z);

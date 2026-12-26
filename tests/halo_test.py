@@ -5945,16 +5945,18 @@ def reading_checks(m, results):
           lang.style.height = "16px";
           lang.textContent = "Langer Text, der je nach Breite anders umbricht. ".repeat(10);
           td.body.append(lang); await ruhe();
-          out.lang = schritt();
-          // schmaler um den Spielraum der Mailliste über ihren 300 px plus 120 px: erst die Liste gibt nach, die Mail steht
-          // bis dahin auf ihren 480 px (spaces.css --mt-msg-want); ein fester Abzug von 500 px ließ die Mail im breiten
-          // Fenster unter Linux unverändert (Breite 448 = 480 − 2 × Rand 16 vorher wie nachher)
+          // erst 400 px breiter, dann zurück, dann wieder breiter: schmaler als ihre 480 px (spaces.css --mt-msg-want)
+          // wird die Mail nicht, halos Mindestbreite des Fensters (hookMinWindowWidth: Breite minus freier Platz der
+          // Mail) hält das Fenster dort fest (Linux: 1517 blieb 1517, Breite 448 = 448); über 480 px wächst die Mail mit
+          // dem Fenster und gibt den Platz beim Verkleinern wieder her
           const ow = w.outerWidth, oh = w.outerHeight;
-          const spiel = Math.max(0, Math.round(a3.document.getElementById("threadPane")?.getBoundingClientRect().width || 0) - 300);
-          out.fenster = { ow, spiel };
-          try { await groesse(ow - spiel - 120, oh); await ruhe(); out.schmal = { ...schritt(), ow: w.outerWidth }; }
-          finally { await groesse(ow, oh); await ruhe(); }
-          out.breit = schritt();
+          const weit = Services.appinfo.OS == "Linux" ? ow + 400 : Math.min(ow + 400, w.screen.availWidth);
+          out.fenster = { ow, weit };
+          try {
+            await groesse(weit, oh); await ruhe(); out.lang = { ...schritt(), ow: w.outerWidth };
+            await groesse(ow, oh); await ruhe(); out.schmal = { ...schritt(), ow: w.outerWidth };
+            await groesse(weit, oh); await ruhe(); out.breit = { ...schritt(), ow: w.outerWidth };
+          } finally { await groesse(ow, oh); await ruhe(); }
           a3.threadTree.selectedIndex = -1; await ruhig(300);
           return out;""")
         nm = res.get("nachmessen") or {}
@@ -29843,8 +29845,10 @@ def run_checks(m, version, profile, results):
           const brow = c => c.querySelector("browser.mc-conv-browser");
           const pane = c => brow(c)?.contentDocument?.getElementById("messagepane");
           const zoomOf = () => Math.round((pane(cards()[0])?.browsingContext?.fullZoom || 0) * 100) / 100;
-          // Mitte eines Elements im Mailtext einer Karte in Pixeln von a3
-          const lage = (c, el) => { const b = brow(c).getBoundingClientRect(), p = pane(c).getBoundingClientRect(), z = pane(c).browsingContext.fullZoom || 1, r = el.getBoundingClientRect();
+          // wirksame Stufe des Mailtexts (Thunderbird rundet die eingestellte auf ganze Teiler: 1,24 wirkt wie 1,25), gemessen
+          const wirksam = c => pane(c).contentWindow.devicePixelRatio / pane(c).ownerDocument.defaultView.devicePixelRatio;
+          // Mitte eines Elements im Mailtext einer Karte in Pixeln von a3 (mit der wirksamen Stufe: die echte Lage am Bildschirm)
+          const lage = (c, el) => { const b = brow(c).getBoundingClientRect(), p = pane(c).getBoundingClientRect(), z = wirksam(c), r = el.getBoundingClientRect();
             return { x: b.left + p.left + (r.left + r.width / 2) * z, y: b.top + p.top + (r.top + r.height / 2) * z }; };
           const rad = async (P, dy) => { w.windowUtils.sendWheelEvent(a3.mozInnerScreenX - w.mozInnerScreenX + P.x, a3.mozInnerScreenY - w.mozInnerScreenY + P.y,
             0, dy, 0, 0, Ci.nsIDOMWindowUtils.MODIFIER_CONTROL, 0, 0, 0); await ruhig(80); };
@@ -29877,7 +29881,7 @@ def run_checks(m, version, profile, results):
             for (const [soll, waag] of [[1.25, 1], [2, 1], [1.5, 1], [1, 1], [0.8, 0], [0.6, 0], [1.25, 0], [0.8, 0], [1, 1]]) {
               await auf(P, soll);
               const L = lage(lang, wort), tw = pane(lang).contentWindow, kw = pane(kurz).contentWindow;
-              out.stufen.push({ soll, z: zoomOf(), x: waag, dx: Math.round((L.x - P.x) * 10) / 10, dy: Math.round((L.y - P.y) * 10) / 10, zeilen: zeilen(lang),
+              out.stufen.push({ soll, z: zoomOf(), zw: Math.round(wirksam(lang) * 1000) / 1000, x: waag, dx: Math.round((L.x - P.x) * 10) / 10, dy: Math.round((L.y - P.y) * 10) / 10, zeilen: zeilen(lang),
                 maxY: [Math.round(tw.scrollMaxY), Math.round(kw.scrollMaxY)], oy: tw.getComputedStyle(tw.document.documentElement).overflowY });
             }
             // vergrößert: der rechte Rand der Mail ist durch Scrollen erreichbar
@@ -31348,11 +31352,15 @@ def run_checks(m, version, profile, results):
           const out = {};
           tm.openTab("chat", {}); await ruhig(1500);
           const box = await bis(() => d.getElementById("conversationsBox"), "Unterhaltungen", 5000);
-          const lang = "data:text/html,<body style='margin:0;height:3000px'>x";
+          // Thunderbirds eigene Chat-Seite (conversation-browser.js): der Browser läuft ohne remote im Hauptprozess, dort
+          // verwirft Thunderbird data:-Adressen (nsDocShell::CanLoadInParentProcess), about:blank bliebe stehen
+          const seite = "chrome://chat/content/conv.html";
           const neu = async () => { const el = d.createXULElement("chat-conversation"); box.appendChild(el);
             const b = await bis(() => el.convBrowser && el.convTop && el, "Unterhaltung", 4000);
-            b.convBrowser.loadURI(Services.io.newURI(lang), { triggeringPrincipal: Services.scriptSecurityManager.getSystemPrincipal() });
+            b.convBrowser.loadURI(Services.io.newURI(seite), { triggeringPrincipal: Services.scriptSecurityManager.getSystemPrincipal() });
             try {
+              await bis(() => b.convBrowser.contentDocument?.URL == seite && b.convBrowser.contentDocument.readyState == "complete" && b.convBrowser.contentDocument.body, "Chat-Seite geladen", 6000);
+              const bd = b.convBrowser.contentDocument.body; bd.style.margin = "0"; bd.style.height = "3000px";
               await bis(() => b.convBrowser.contentWindow?.document.body && b.convBrowser.contentDocument.documentElement.scrollHeight > 2000, "langer Inhalt", 6000);
             } catch (e) {
               // Nur Diagnose (Linux rot ohne Ursache): Stand von Browser, Kästen und Tab beim Timeout in den Fehlertext

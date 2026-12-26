@@ -2527,6 +2527,7 @@ class EnhancerMailliste {
     safely("follow up", () => FollowUp.hook(win));
     safely("arrivals", () => this.hookArrivals(win));
     safely("close gap", () => hookNachruecken(win, { push: fn => this.addWinRestorer(win, fn) }));
+    safely("swipe actions", () => this.hookSwipe(win));
     safely("star button", () => {
       // Stern-Knopf der Symbolleiste folgt der Auswahl („select“ der
       // Mailliste steigt nicht auf – darum in der Capture-Phase)
@@ -2646,6 +2647,12 @@ class EnhancerMailliste {
         nachrueck?.nachFill(this);
       } catch (e) {
         log("nachrueck nachFill", e);
+      }
+      // Wischen: eine verschobene Karte, die jetzt eine andere Mail zeigt, kommt in Ruhe (mailwischen.js)
+      try {
+        this.ownerDocument?.defaultView?.__mcWischen?.gefuellt(this);
+      } catch (e) {
+        log("swipe fill", e);
       }
       try {
         enhancer.decorate(win, this);

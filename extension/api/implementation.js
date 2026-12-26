@@ -11200,6 +11200,9 @@ function nachrueckOeffnen(b, t, H) {
 // Zeitpunkt, Lage der Karte); fällt die Zeile weg, beginnt das Nachrücken erst nach der Restwartezeit. Scheitert das
 // Löschen, meldet das Wischen wieder ab. Anmeldungen älter als eine Minute verfallen
 const NACHRUECK_ANMELDUNG_MS = 60000;
+// Wischen: die Karte gleitet ab der Lage beim Loslassen in 185 ms nach links hinaus (beschleunigend, Vorschau des
+// designers Variante B); fällt die Zeile dabei weg, gleitet ihr Abbild weiter
+const NACHRUECK_RAUS_MS = 185;
 function nachrueckAnmelden(reg, keys, { warte = 100, seit = 0, x = 0 } = {}) {
   for (const k of keys) {
     if (k) {
@@ -11227,7 +11230,7 @@ function nachrueckWarte(reg, keys, jetzt) {
       reg.delete(k);
       const w = Math.max(0, a.warte - (jetzt - a.seit));
       if (!r || w > r.warte) {
-        r = { warte: w, x: a.x };
+        r = { warte: w, x: a.x, seit: a.seit };
       }
     }
   }
@@ -11487,7 +11490,8 @@ function hookNachruecken(a3, restorers) {
         // Karte schon neu belegt: Abbild aus dem Moment vor dem Neufüllen, sonst jetzt
         const tr = v.klone.get(e.key) ?? (schluessel(e.row.__mcPlatz?.hdr) == e.key ? abbildBauen(e.row) : null);
         if (tr) {
-          z.abbilder.push({ tr, b, alt: e.alt, x: angemeldet?.x ?? 0 });
+          // vom Wischen: das Abbild gleitet ab der Lage beim Loslassen weiter hinaus
+          z.abbilder.push({ tr, b, alt: e.alt, x: angemeldet?.x ?? 0, wisch: angemeldet?.x ? { x: angemeldet.x, seit: angemeldet.seit } : null });
         }
       }
       tree.setAttribute("data-mc-nachrueck", "true");
@@ -11569,7 +11573,19 @@ function hookNachruecken(a3, restorers) {
             }
             a.table.style.top = `${null0 + lage.top - oben}px`;
             a.table.style.clipPath = `inset(0 0 ${Math.max(0, z.H - lage.hoch)}px 0)`;
-            a.table.style.opacity = String(1 - Math.min(1, p * 2.6)); // weg nach rund 38 % der Zeit
+            if (a.wisch) {
+              // Wischen: gleitet weiter hinaus und blasst nur leicht ab, die Lücke schließt sich über die Höhe
+              const r = wischRaus(a.wisch.x, rr.width, t - a.wisch.seit);
+              const karte = a.tr.querySelector(".card-container");
+              if (karte) {
+                karte.style.transition = "none";
+                karte.style.transform = `translateX(${r.x}px)`;
+                karte.style.opacity = String(r.deckkraft);
+              }
+              a.table.style.removeProperty("opacity");
+            } else {
+              a.table.style.opacity = String(1 - Math.min(1, p * 2.6)); // weg nach rund 38 % der Zeit
+            }
           }
         }
       }
@@ -22954,11 +22970,13 @@ loadPart("halofenster.js");
 loadPart("mailliste.js");
 loadPart("mailkarten.js");
 loadPart("suchvorschlag.js");
+// Wischen auf Karten der Mailliste am Trackpad (Kapseln Archiv/Papierkorb und Gelesen)
+loadPart("mailwischen.js");
 // Verbindungszustand je Konto und Kalender für das Warndreieck (Dienst ohne Oberfläche)
 loadPart("kontostatus.js");
 // Balken und Text unten in der Seitenleiste statt in der Statusleiste (Zustand je Hauptfenster)
 loadPart("statusbaustein.js");
-for (const teil of [EnhancerOberflaeche, EnhancerKalender, EnhancerHaloFenster, EnhancerMailliste, EnhancerMailkarten, EnhancerSuchvorschlag]) {
+for (const teil of [EnhancerOberflaeche, EnhancerKalender, EnhancerHaloFenster, EnhancerMailliste, EnhancerMailkarten, EnhancerSuchvorschlag, EnhancerMailwischen]) {
   for (const [name, desc] of Object.entries(Object.getOwnPropertyDescriptors(teil.prototype))) {
     if (name == "constructor") {
       continue;

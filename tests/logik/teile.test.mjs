@@ -25,6 +25,7 @@ export const TEILE = {
   "suchvorschlag.js": ["EnhancerSuchvorschlag", "searchSuggestRows"],
   "kontostatus.js": ["KontoStatus", "kontoZustand"],
   "statusbaustein.js": ["StatusBaustein", "statusAnzeige"],
+  "mailwischen.js": ["EnhancerMailwischen", "wischZustand"],
 };
 
 // Teile von CardEnhancer: Klasse im Teil → einige ihrer Methoden
@@ -35,6 +36,7 @@ export const CARD_TEILE = {
   EnhancerMailliste: ["hookConversation", "hookViewChoice", "patch", "decorateFolders"],
   EnhancerMailkarten: ["cardStyle", "mailSearch", "decorateHeader", "refreshPreviewsNow"],
   EnhancerSuchvorschlag: ["hookSearchSuggest", "renderSearchCaps", "rememberSearch"],
+  EnhancerMailwischen: ["hookSwipe"],
 };
 
 const quelle = name => readFileSync(fileURLToPath(new URL(`../../extension/api/${name}`, import.meta.url)), "utf8");

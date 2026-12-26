@@ -198,6 +198,10 @@
   --mt-cust-panel-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.18), 0 12px 40px rgba(0, 0, 0, 0.18);
   /* Warnrot (überfällige Aufgaben, hohe Priorität) wie macOS systemRed */
   --mt-red: #FF3B30;
+  /* Kapseln beim Wischen auf Mailkarten (Werte des designers 22.12.2026), Symbol immer weiß */
+  --mt-wisch-archiv: #3F72A5;
+  --mt-wisch-gelesen: #007AFF;
+  --mt-wisch-papierkorb: #FF3B30;
   /* Statuspunkte im Chat wie macOS systemGreen / systemOrange */
   --mt-status-online: #34C759;
   --mt-status-away: #FF9500;
@@ -537,6 +541,10 @@
     --mt-cust-backdrop: #141415;
     --mt-cust-panel-shadow: 0 0 0 1px rgba(255, 255, 255, 0.2), 0 12px 40px rgba(0, 0, 0, 0.5);
     --mt-red: #FF6961;
+    --mt-wisch-archiv: #4A7DB0;
+    --mt-wisch-gelesen: #0A84FF;
+    /* nicht das dunkle --mt-red: weißes Symbol darauf wäre zu schwach */
+    --mt-wisch-papierkorb: #FF453A;
     --mt-status-online: #30D158;
     --mt-status-away: #FF9F0A;
     --mt-star: #FF9F0A;
@@ -2139,6 +2147,85 @@ hr[is="pane-splitter"]::after {
   width: 100%;
   border-collapse: collapse;
   table-layout: fixed;
+}
+
+/* Wischen auf Mailkarten (mailwischen.js): Rahmen über dem sichtbaren Teil der Liste schneidet am Listenkopf ab, der
+   Streifen liegt über dem freigelegten Stück neben der Karte; darin die Kapsel (82 × 30 px in Ruhe, 10 px Abstand zur
+   Karte und zur alten Kartenkante), das Symbol weiß und die Beschriftung klein und grau darunter. Ganz gewischt gleitet
+   das Symbol in 0,2 s zur Kartenkante (Mitte 23 px vom Rand), die Beschriftung blendet aus */
+#threadTree > .mc-wisch {
+  position: fixed;
+  overflow: clip;
+  pointer-events: none;
+  z-index: 1;
+}
+
+#threadTree > .mc-wisch > .mc-wisch-streifen {
+  position: absolute;
+  overflow: clip;
+}
+
+.mc-wisch-streifen[data-art="archive"] { --mc-wisch-farbe: var(--mt-wisch-archiv); --mc-wisch-maske: var(--mi-archive); }
+.mc-wisch-streifen[data-art="trash"] { --mc-wisch-farbe: var(--mt-wisch-papierkorb); --mc-wisch-maske: var(--mi-trash); }
+.mc-wisch-streifen:is([data-art="read"], [data-art="unread"]) { --mc-wisch-farbe: var(--mt-wisch-gelesen); --mc-wisch-maske: var(--mi-envelope); }
+
+.mc-wisch-gruppe {
+  position: absolute;
+  height: auto;
+}
+
+.mc-wisch-streifen[data-seite="left"] > .mc-wisch-gruppe { right: 10px; }
+.mc-wisch-streifen[data-seite="right"] > .mc-wisch-gruppe { left: 10px; }
+
+.mc-wisch-kapsel {
+  appearance: none;
+  position: relative;
+  display: block;
+  width: 100%;
+  height: 30px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: none;
+  border-radius: var(--mt-radius-capsule);
+  background: var(--mc-wisch-farbe);
+  pointer-events: auto;
+}
+
+.mc-wisch-symbol {
+  position: absolute;
+  top: 7px;
+  left: calc(50% - 8px);
+  width: 16px;
+  height: 16px;
+  background: #FFFFFF;
+  mask: var(--mc-wisch-maske) center / contain no-repeat;
+  transition: left 0.2s ease;
+}
+
+.mc-wisch-streifen[data-voll][data-seite="left"] .mc-wisch-symbol { left: 15px; }
+.mc-wisch-streifen[data-voll][data-seite="right"] .mc-wisch-symbol { left: calc(100% - 31px); }
+
+.mc-wisch-text {
+  position: absolute;
+  top: 35px;
+  left: 50%;
+  transform: translateX(-50%);
+  font-size: calc(11px * var(--mt-font-scale, 1));
+  line-height: 13px;
+  color: var(--mt-text-secondary);
+  white-space: nowrap;
+  transition: opacity 0.2s ease;
+}
+
+.mc-wisch-streifen[data-voll] .mc-wisch-text { opacity: 0; }
+.mc-wisch-streifen[data-ohne-text] .mc-wisch-text { visibility: hidden; }
+
+@media (prefers-reduced-motion: reduce) {
+  .mc-wisch-symbol,
+  .mc-wisch-text {
+    transition: none;
+  }
 }
 
 #threadTree tr[is="thread-card"].selected .card-container,

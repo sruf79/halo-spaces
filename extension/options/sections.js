@@ -35,6 +35,8 @@ var SECTIONS = (t, mac = false) => [
     { key: "undoSend", type: "select", options: [0, 10, 20, 30], labels: { 0: t("Off") }, unit: t("seconds"),
       label: t("Undo Send"), hint: t("Time to take a sent message back.") },
     { key: "followUp", label: t("Follow-Up Suggestions"), hint: t("Above the inbox: your messages that got no reply.") },
+    { key: "discardTo", type: "select", options: ["archive", "trash"], labels: { archive: t("Archive|folder"), trash: t("Trash") },
+      label: t("Move discarded messages into"), hint: t("When you swipe left on a message.") },
     // ein Schalter für alle Kontaktbilder (Fotos, Kontakte-App, Logos); keywords: weitere Suchbegriffe für die Suche
     // der Einstellungen (sie sieht nur Bereich, Name und Erklärzeile), damit auch die alten Namen treffen
     { key: "contactPhotos", label: t("Show contact photos in the message list"),

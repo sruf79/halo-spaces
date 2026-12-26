@@ -34608,6 +34608,117 @@ Neu
         return not bad, ("; ".join(bad) + " – " if bad else "") + f"{res}"
     check("Mailliste: weiches Nachrücken beim Löschen, schnellen Löschen, drei auf einmal und Verschieben – richtige Mail weg, Auswahl sofort, Karten gleiten ohne Sprung nach, Ruhezustand wie ohne Bewegung; Rückgängig öffnet die Lücke weich, Löschen außerhalb des sichtbaren Teils ohne Bewegung; „Bewegung reduzieren“ ohne Bewegung; scheitert das Nachrücken, wirkt das Löschen trotzdem", close_gap, results)
 
+    def swipe_cards():
+        # Wischen auf Mailkarten am Trackpad (nachgestellte Rad-Ereignisse mit deltaX, je Bild ein gleich großer Schritt, also
+        # ohne Nachlauf): halb nach links bleibt die Kapsel „Trash“ offen (Karte 102 px versetzt, Kapsel 82 × 30 px im
+        # sichtbaren Teil der Liste), Klick darauf löscht genau diese Mail; ganz nach rechts schaltet Gelesen um und die Karte
+        # gleitet zurück; senkrechtes Scrollen beginnt nichts und bleibt frei; trifft während der Geste eine neue Mail ein
+        # (alle Karten rücken eine Zeile), folgt die Verschiebung der gewischten Mail und genau sie wird gelöscht. Danach
+        # kein Rahmen und keine verschobene Karte
+        res = m.js(r"""
+          const { MailServices } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
+          const root = MailServices.accounts.localFoldersServer.rootFolder;
+          if (!root.containsChildNamed("Wischen")) { root.createSubfolder("Wischen", null); await bis(() => root.containsChildNamed("Wischen"), "Ordner Wischen", 4000); }
+          const f = root.getChildNamed("Wischen"), lf = f.QueryInterface(Ci.nsIMsgLocalMailFolder);
+          const trash = root.getFolderWithFlags(Ci.nsMsgFolderFlags.Trash);
+          const stamp = Date.now();
+          for (let i = f.getTotalMessages(false); i < 14; i++)
+            lf.addMessage(`From: Halo <h@example.invalid>\r\nSubject: Wischen ${String(i).padStart(2, "0")}\r\nDate: Sat, 17 Oct 2026 11:${String(i).padStart(2, "0")}:00 +0200\r\nMessage-ID: <halo-swipe-${i}-${stamp}@example.invalid>\r\n\r\nText ${i}\r\n`);
+          await bis(() => f.getTotalMessages(false) >= 14, "Testmails Wischen", 4000);
+          const viewBefore = Services.prefs.getIntPref("mail.threadpane.listview", 0);
+          Services.prefs.setIntPref("mail.threadpane.listview", 0);
+          Services.prefs.setStringPref("extensions.mailcards.discardTo", "trash");
+          const a3 = await toMail(); const ad = a3.document;
+          a3.displayFolder(f.URI); await bis(() => a3.gFolder?.URI == f.URI && a3.gDBView?.rowCount >= 14, "Ordner Wischen angezeigt", 5000);
+          a3.gViewWrapper.sort(Ci.nsMsgViewSortType.byDate, Ci.nsMsgViewSortOrder.descending); await ruhig(1000);
+          const tree = a3.threadTree;
+          const subj = i => a3.gDBView.getMsgHdrAt(i)?.mime2DecodedSubject;
+          const da = s => [...Array(a3.gDBView.rowCount).keys()].some(i => subj(i) == s);
+          const cards = () => [...ad.querySelectorAll('#threadTree tr[is="thread-card"]')].filter(r => r.getClientRects().length && Number.isInteger(r._index));
+          const rowAt = i => cards().find(r => r._index == i);
+          const versetzt = () => cards().filter(r => r.querySelector(".card-container")?.style.transform).map(r => r.querySelector(".subject")?.textContent);
+          const tx = r => { const t = a3.getComputedStyle(r.querySelector(".card-container")).transform; return t && t != "none" ? Math.round(new a3.DOMMatrix(t).m41) : 0; };
+          const bild = () => new Promise(r => a3.requestAnimationFrame(() => r()));
+          // ein Rad-Ereignis auf der Karte; Rückgabe: ob es abgefangen wurde (die Liste scrollt dann nicht)
+          const rad = (row, dx, dy = 0) => { const c = row.querySelector(".card-container"), b = c.getBoundingClientRect();
+            return !c.dispatchEvent(new a3.WheelEvent("wheel", { deltaX: dx, deltaY: dy, deltaMode: 0, clientX: b.left + b.width / 2, clientY: b.top + b.height / 2, bubbles: true, cancelable: true })); };
+          const wisch = async (row, gesamt, n = 8, mitte = null) => { let ab = 0;
+            for (let k = 0; k < n; k++) { if (k == n / 2 && mitte) row = await mitte() || row; ab += rad(row, gesamt / n) ? 1 : 0; await bild(); }
+            return ab; };
+          const out = {};
+          try {
+            const W = rowAt(2).querySelector(".card-container").getBoundingClientRect().width;
+            out.W = Math.round(W);
+            // senkrecht: nichts beginnt, nichts wird abgefangen
+            let ab = 0; for (let k = 0; k < 6; k++) { ab += rad(rowAt(3), 0, 12) ? 1 : 0; await bild(); }
+            await wait(300);
+            out.senkrecht = { ab, rahmen: ad.querySelectorAll("#threadTree > .mc-wisch").length, versetzt: versetzt().length };
+            // halb nach links (60 px): Kapsel offen
+            const s2 = subj(2), n0 = f.getTotalMessages(false), t0 = trash.getTotalMessages(false);
+            out.halbAb = await wisch(rowAt(2), 60);
+            await wait(600);
+            const kap = ad.querySelector("#threadTree > .mc-wisch .mc-wisch-kapsel"), kb = kap?.getBoundingClientRect(), tb = tree.getBoundingClientRect();
+            const streifen = ad.querySelector("#threadTree > .mc-wisch .mc-wisch-streifen");
+            out.halb = { tx: tx(rowAt(2)), art: streifen?.dataset.art, label: kap?.getAttribute("aria-label"),
+              text: ad.querySelector("#threadTree > .mc-wisch .mc-wisch-text")?.textContent,
+              kapsel: kb ? [Math.round(kb.width), Math.round(kb.height)] : null, drin: !!kb && kb.left >= tb.left && kb.right <= tb.right + 0.5 && kb.top >= tb.top,
+              farbe: kap ? a3.getComputedStyle(kap).backgroundColor : null, rund: kap ? parseFloat(a3.getComputedStyle(kap).borderTopLeftRadius) >= 15 : false,
+              rechtsVonKarte: !!kb && kb.left >= rowAt(2).querySelector(".card-container").getBoundingClientRect().right + 9 };
+            // Klick auf die Kapsel: genau diese Mail in den Papierkorb
+            kap?.click();
+            await bis(() => !da(s2), "gewischte Mail weg", 3000).catch(() => {});
+            await wait(900);
+            out.klick = { weg: n0 - f.getTotalMessages(false), papierkorb: trash.getTotalMessages(false) - t0, noch: da(s2),
+              rahmen: ad.querySelectorAll("#threadTree > .mc-wisch").length, versetzt: versetzt() };
+            // ganz nach rechts auf einer ungelesenen Mail: gelesen, Karte gleitet zurück
+            const h4 = a3.gDBView.getMsgHdrAt(4), war = h4.isRead;
+            out.rechtsAb = await wisch(rowAt(4), -Math.round(W * 0.75));
+            await wait(250);
+            out.rechtsVoll = ad.querySelector("#threadTree > .mc-wisch .mc-wisch-streifen")?.hasAttribute("data-voll") ?? null;
+            await wait(900);
+            out.rechts = { war, ist: h4.isRead, rahmen: ad.querySelectorAll("#threadTree > .mc-wisch").length, versetzt: versetzt(), tx: tx(rowAt(4)) };
+            // neue Mail während der Geste (Pflicht): ganz nach links, in der Mitte trifft oben eine neue Mail ein
+            const s3 = subj(3), n1 = f.getTotalMessages(false), t1 = trash.getTotalMessages(false);
+            let neu = null, folgt = null;
+            out.neuAb = await wisch(rowAt(3), Math.round(W * 0.88), 8, async () => {
+              neu = `Wischen neu ${stamp}`;
+              lf.addMessage(`From: Halo <h@example.invalid>\r\nSubject: ${neu}\r\nDate: Sun, 18 Oct 2026 12:00:00 +0200\r\nMessage-ID: <halo-swipe-neu-${stamp}@example.invalid>\r\n\r\nNeu\r\n`);
+              await bis(() => da(neu) && subj(4) == s3, "neue Mail oben einsortiert", 3000);
+              await bild(); await bild();
+              folgt = versetzt();
+              return rowAt(4);
+            });
+            await bis(() => !da(s3), "gewischte Mail nach neuer Mail weg", 3000).catch(() => {});
+            await wait(900);
+            out.neu = { s3, folgt, weg: n1 + 1 - f.getTotalMessages(false), papierkorb: trash.getTotalMessages(false) - t1, gewischtNoch: da(s3), neuDa: da(neu),
+              rahmen: ad.querySelectorAll("#threadTree > .mc-wisch").length, versetzt: versetzt() };
+          } finally {
+            Services.prefs.clearUserPref("extensions.mailcards.discardTo");
+            Services.prefs.setIntPref("mail.threadpane.listview", viewBefore);
+          }
+          out.dunkel = a3.matchMedia("(prefers-color-scheme: dark)").matches;
+          return out;""")
+        bad = []
+        if res.get("senkrecht") != {"ab": 0, "rahmen": 0, "versetzt": 0}:
+            bad.append(f"senkrecht: {res.get('senkrecht')}")
+        h = res.get("halb") or {}
+        rot = "rgb(255, 69, 58)" if res.get("dunkel") else "rgb(255, 59, 48)"
+        if not ((res.get("halbAb") or 0) >= 6 and h.get("tx") == -102 and h.get("art") == "trash" and h.get("label") == "Trash" and h.get("text") == "Trash"
+                and h.get("kapsel") == [82, 30] and h.get("drin") and h.get("farbe") == rot and h.get("rund") and h.get("rechtsVonKarte")):
+            bad.append(f"halb: {h} (abgefangen {res.get('halbAb')})")
+        k = res.get("klick") or {}
+        if not (k.get("weg") == 1 and k.get("papierkorb") == 1 and k.get("noch") is False and k.get("rahmen") == 0 and k.get("versetzt") == []):
+            bad.append(f"Klick auf die Kapsel: {k}")
+        r = res.get("rechts") or {}
+        if not (res.get("rechtsVoll") is True and r.get("war") is False and r.get("ist") is True and r.get("rahmen") == 0 and r.get("versetzt") == [] and r.get("tx") == 0):
+            bad.append(f"rechts ganz: {r} (voll {res.get('rechtsVoll')})")
+        n = res.get("neu") or {}
+        if not (n.get("folgt") == [n.get("s3")] and n.get("weg") == 1 and n.get("papierkorb") == 1 and n.get("gewischtNoch") is False and n.get("neuDa") is True
+                and n.get("rahmen") == 0 and n.get("versetzt") == []):
+            bad.append(f"neue Mail während der Geste: {n}")
+        return not bad, ("; ".join(bad) + " – " if bad else "") + f"{res}"
+    check("Mail: Wischen auf Mailkarten am Trackpad – halb offen mit Kapsel „Trash“ (Klick löscht genau diese Mail), ganz nach rechts Gelesen mit Zurückgleiten, senkrecht frei; trifft während der Geste eine neue Mail ein, wird trotzdem die gewischte gelöscht", swipe_cards, results)
+
     def rtl_and_contrast():
         # Rechts-nach-links (Pseudosprache „bidi“, neues Fenster): Listenkopf über der Mailliste, Seitenleisten-Knopf
         # neben der Bereiche-Leiste rechts, Knöpfe über der Leseansicht links – gespiegelt wie die Fenster selbst;

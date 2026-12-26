@@ -188,8 +188,9 @@ test("nachrueckAnmelden/nachrueckWarte/nachrueckAbmelden: Wischen meldet vorher 
   const reg = new Map();
   nachrueckAnmelden(reg, ["a", "b", null], { warte: 100, seit: 1000, x: -40 });
   assert.equal(reg.size, 2);
-  // 30 ms später fällt a weg: 70 ms Rest, Lage der Karte mitgeliefert, Anmeldung verbraucht
-  assert.deepEqual({ ...nachrueckWarte(reg, ["a"], 1030) }, { warte: 70, x: -40 });
+  // 30 ms später fällt a weg: 70 ms Rest, Lage der Karte und Zeit des Auslösens mitgeliefert (das Abbild gleitet
+  // von dort weiter hinaus), Anmeldung verbraucht
+  assert.deepEqual({ ...nachrueckWarte(reg, ["a"], 1030) }, { warte: 70, x: -40, seit: 1000 });
   assert.equal(reg.has("a"), false);
   // nicht angemeldet: kein Warten
   assert.equal(nachrueckWarte(reg, ["c"], 1030), null);

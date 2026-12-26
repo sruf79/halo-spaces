@@ -41943,7 +41943,7 @@ Neu
               and res.get("starred") and (
                 (res.get("starredCmd") is False and res["starred"][0] == "fehlt" and len(res["starred"][1]) == 1)
                 or (res["starred"][1] and res["starred"][2] == [1]
-                    and res["starred"][3] == "Downloading 1 starred messages from Halo Ordner."
+                    and res["starred"][3] == "Downloading 1 starred message from Halo Ordner."
                     and res["starred"][4:] == ["All starred messages in Halo Ordner are already available offline.", 1]))
               and res["p"] and res["p"][:2] == ["12px", True]
               and res["hr"] and res["hr"][:2] == [True, True] and res["hr"][2] == "none"

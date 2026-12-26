@@ -5129,7 +5129,8 @@ findbar .findbar-closebutton[data-mc-label] > .toolbarbutton-icon {
 
 /* Aktiver Kreis: Fläche 38 px (höchstens Abschnittshöhe − 4 px), mittig im Abschnitt; hell weiß mit Ring 2 px, dunkel
    Weiß 8 % mit Ring 1,5 px, der Ring außen um die Fläche (Außenmaß 42 / 41 px, Linienmitte 20 / 19,75 px; designer
-   24.12.2026, Board …UV9Yc); Scheine außen nah und weit, Schein innen (Abschnitt 6). Beim Ziehen wandert der Kreis
+   24.12.2026, Board …UV9Yc); Schein außen nah und Schein innen (Abschnitt 6; der weite Schein entfällt seit Fassung 48,
+   26.12.2026). Beim Ziehen wandert der Kreis
    samt Licht mit seinem Symbol (--mt-r-dy, gesetzt in implementation.js hookSpacesOrder) */
 #spacesToolbar > .mc-roehre .mc-roehre-ring {
   position: absolute;
@@ -5147,7 +5148,6 @@ findbar .findbar-closebutton[data-mc-label] > .toolbarbutton-icon {
   background: #FFFFFF;
   box-shadow: 0 0 0 var(--mt-r-ringw) var(--mt-r-ring),
     0 0 4px 2.5px color-mix(in srgb, var(--c) var(--mt-r-nah), transparent),
-    0 0 14px 5px color-mix(in srgb, var(--mt-r-licht) var(--mt-r-weit), transparent),
     inset 0 0 6px color-mix(in srgb, var(--mt-r-licht) 32%, transparent);
 }
 
@@ -5158,16 +5158,17 @@ findbar .findbar-closebutton[data-mc-label] > .toolbarbutton-icon {
     background: rgba(255, 255, 255, 0.08);
     box-shadow: 0 0 0 var(--mt-r-ringw) var(--mt-r-ring),
       0 0 5px 2px var(--c),
-      0 0 15px 4px color-mix(in srgb, var(--c) 55%, transparent),
       inset 0 0 7px color-mix(in srgb, var(--c) 60%, transparent);
   }
 }
 
 /* Licht im Glas – austauschbar. Ein kurzer, kreisrunder Schein um den aktiven Kreis, r = Abstand zur Kreismitte: von
-   19 bis 36 px Deckung = Stärke × (1 − x² × (3 − 2x))^1,7, x = (r − 19) / 17; innerhalb von 18 px gleichmäßig (hell
-   unter der weißen Fläche, dunkel Space-Farbe in eigener Stärke je Bereich). Über dem Glas, unter Kreis und Symbol,
-   links und rechts an der Glaswand abgeschnitten, ohne zusätzliches Abblenden (Board …UDeEA Abschnitt 5, Stand
-   23.12.2026). Eine spätere Lichtform ersetzt nur diesen Block */
+   19 bis 29,8 px Deckung = Rand × (1 − x² × (3 − 2x))^1,05, x = (r − 19) / 10,8 (Fassung 48, 26.12.2026; vorher bis
+   36 px); innerhalb von 18 px gleichmäßig (hell unter der weißen Fläche, dunkel Space-Farbe in eigener Stärke je
+   Bereich). Dazu ein Hauch am Glas: links und rechts genau an der Glaswand auf Höhe der Kreismitte je eine halbe
+   Ellipse, 5 px in die Röhre, 17 px nach oben und unten (hell Space-Farbe 45 %, dunkel Space-Farbe 72 % mit Weiß 50 %
+   in der Mitte, davon 62 % bei 35 %, 18 % bei 70 %, 0 am Ende). Über dem Glas, unter Kreis und Symbol, an der
+   Glaswand abgeschnitten (Board …UDeEA Abschnitt 5). Eine spätere Lichtform ersetzt nur diesen Block */
 #spacesToolbar > .mc-roehre .mc-roehre-licht {
   position: absolute;
   left: 50%;
@@ -5178,27 +5179,36 @@ findbar .findbar-closebutton[data-mc-label] > .toolbarbutton-icon {
   transform: translateY(var(--mt-r-dy, 0px));
   transition: transform var(--mt-r-dt, 0ms) ease;
   pointer-events: none;
-  background: radial-gradient(circle closest-side,
+  --mt-r-hauch: var(--c);
+  --mt-r-hd: 45%;
+  background: radial-gradient(5px 17px at 12px 50%, color-mix(in srgb, var(--mt-r-hauch) var(--mt-r-hd), transparent) 0%,
+      color-mix(in srgb, var(--mt-r-hauch) calc(var(--mt-r-hd) * 0.62), transparent) 35%,
+      color-mix(in srgb, var(--mt-r-hauch) calc(var(--mt-r-hd) * 0.18), transparent) 70%, transparent 100%),
+    radial-gradient(5px 17px at 60px 50%, color-mix(in srgb, var(--mt-r-hauch) var(--mt-r-hd), transparent) 0%,
+      color-mix(in srgb, var(--mt-r-hauch) calc(var(--mt-r-hd) * 0.62), transparent) 35%,
+      color-mix(in srgb, var(--mt-r-hauch) calc(var(--mt-r-hd) * 0.18), transparent) 70%, transparent 100%),
+    radial-gradient(circle closest-side,
       color-mix(in srgb, var(--mt-r-licht) var(--mt-r-innen, var(--mt-r-s)), transparent) 0px,
       color-mix(in srgb, var(--mt-r-licht) var(--mt-r-innen, var(--mt-r-s)), transparent) 18px,
       color-mix(in srgb, var(--mt-r-licht) calc(var(--mt-r-s) * 1.0), transparent) 19px,
-      color-mix(in srgb, var(--mt-r-licht) calc(var(--mt-r-s) * 0.983), transparent) 20px,
-      color-mix(in srgb, var(--mt-r-licht) calc(var(--mt-r-s) * 0.936), transparent) 21px,
-      color-mix(in srgb, var(--mt-r-licht) calc(var(--mt-r-s) * 0.864), transparent) 22px,
-      color-mix(in srgb, var(--mt-r-licht) calc(var(--mt-r-s) * 0.774), transparent) 23px,
-      color-mix(in srgb, var(--mt-r-licht) calc(var(--mt-r-s) * 0.672), transparent) 24px,
-      color-mix(in srgb, var(--mt-r-licht) calc(var(--mt-r-s) * 0.564), transparent) 25px,
-      color-mix(in srgb, var(--mt-r-licht) calc(var(--mt-r-s) * 0.457), transparent) 26px,
-      color-mix(in srgb, var(--mt-r-licht) calc(var(--mt-r-s) * 0.355), transparent) 27px,
-      color-mix(in srgb, var(--mt-r-licht) calc(var(--mt-r-s) * 0.263), transparent) 28px,
-      color-mix(in srgb, var(--mt-r-licht) calc(var(--mt-r-s) * 0.184), transparent) 29px,
-      color-mix(in srgb, var(--mt-r-licht) calc(var(--mt-r-s) * 0.119), transparent) 30px,
-      color-mix(in srgb, var(--mt-r-licht) calc(var(--mt-r-s) * 0.07), transparent) 31px,
-      color-mix(in srgb, var(--mt-r-licht) calc(var(--mt-r-s) * 0.035), transparent) 32px,
-      color-mix(in srgb, var(--mt-r-licht) calc(var(--mt-r-s) * 0.014), transparent) 33px,
-      color-mix(in srgb, var(--mt-r-licht) calc(var(--mt-r-s) * 0.004), transparent) 34px,
-      color-mix(in srgb, var(--mt-r-licht) calc(var(--mt-r-s) * 0.0), transparent) 35px,
-      color-mix(in srgb, var(--mt-r-licht) calc(var(--mt-r-s) * 0.0), transparent) 36px);
+      color-mix(in srgb, var(--mt-r-licht) calc(var(--mt-r-s) * 0.975), transparent) 20px,
+      color-mix(in srgb, var(--mt-r-licht) calc(var(--mt-r-s) * 0.906), transparent) 21px,
+      color-mix(in srgb, var(--mt-r-licht) calc(var(--mt-r-s) * 0.803), transparent) 22px,
+      color-mix(in srgb, var(--mt-r-licht) calc(var(--mt-r-s) * 0.677), transparent) 23px,
+      color-mix(in srgb, var(--mt-r-licht) calc(var(--mt-r-s) * 0.539), transparent) 24px,
+      color-mix(in srgb, var(--mt-r-licht) calc(var(--mt-r-s) * 0.399), transparent) 25px,
+      color-mix(in srgb, var(--mt-r-licht) calc(var(--mt-r-s) * 0.267), transparent) 26px,
+      color-mix(in srgb, var(--mt-r-licht) calc(var(--mt-r-s) * 0.153), transparent) 27px,
+      color-mix(in srgb, var(--mt-r-licht) calc(var(--mt-r-s) * 0.065), transparent) 28px,
+      color-mix(in srgb, var(--mt-r-licht) calc(var(--mt-r-s) * 0.013), transparent) 29px,
+      color-mix(in srgb, var(--mt-r-licht) calc(var(--mt-r-s) * 0), transparent) 29.8px);
+}
+
+@media (prefers-color-scheme: dark) {
+  #spacesToolbar > .mc-roehre .mc-roehre-licht {
+    --mt-r-hauch: color-mix(in srgb, var(--c) 72%, white);
+    --mt-r-hd: 50%;
+  }
 }
 
 /* „Color glow“ aus: der Ring bleibt, sein Schein und das Licht im Glas entfallen (und der Lauf, implementation.js) */
@@ -5211,10 +5221,11 @@ findbar .findbar-closebutton[data-mc-label] > .toolbarbutton-icon {
 }
 /* (Ende Licht im Glas) */
 
-/* Lauf zwischen zwei Bereichen (mc-lauf, Board …UD8pw, Fassung 23): Ring und Linie zeichnet das SVG
-   .mc-roehre-lauf als Komet; am Kreis bleiben die Scheine (wachsen mit --mt-r-w, ab 60 % stehendem Ring), die
-   Fläche (.mc-roehre-flaeche, --mt-r-fl) und das Licht mit seiner Front (Maske aus implementation.js). Außerhalb des
-   Laufs gibt es weder Fläche noch SVG */
+/* Wechsel zwischen zwei Bereichen (mc-lauf, Fassung 48, 26.12.2026): je Kreis eine Lage .mc-roehre-k (implementation.js)
+   mit eigenem Platz und Bereich; die ruhenden Lagen sind solange aus. implementation.js ändert nur Größe und Deckung:
+   --mt-r-g Größe von Fläche, Ring und Licht (der Strich des Rings wächst nicht mit), --mt-r-op Deckung von Fläche und
+   Ring, --mt-r-b Aufblitzen, --mt-r-dr gedrückte Fläche, --mt-r-fa Deckung der Fläche dunkel, --mt-r-u Überblenden des
+   alten Lichts aus der Ruheform. Außerhalb des Wechsels gibt es weder Lagen noch Fläche */
 #spacesToolbar > .mc-roehre .mc-roehre-flaeche {
   display: none;
   position: absolute;
@@ -5225,70 +5236,130 @@ findbar .findbar-closebutton[data-mc-label] > .toolbarbutton-icon {
   translate: -50% -50%;
   border-radius: 50%;
   background: #FFFFFF;
-  opacity: var(--mt-r-fl, 0);
 }
 
-#spacesToolbar > .mc-roehre[mc-lauf] .mc-roehre-flaeche {
-  display: block;
-}
-
-#spacesToolbar > .mc-roehre[mc-lauf] .mc-roehre-ring {
-  background: none;
-  opacity: var(--mt-r-op, 0);
-  box-shadow: 0 0 calc(4px * var(--mt-r-w, 0)) calc(2.5px * var(--mt-r-w, 0)) color-mix(in srgb, var(--c) var(--mt-r-nah), transparent),
-    0 0 calc(14px * var(--mt-r-w, 0)) calc(5px * var(--mt-r-w, 0)) color-mix(in srgb, var(--mt-r-licht) var(--mt-r-weit), transparent),
-    inset 0 0 calc(6px * var(--mt-r-w, 0)) color-mix(in srgb, var(--mt-r-licht) 32%, transparent);
-}
-
-#spacesToolbar > .mc-roehre .mc-roehre-lauf {
+#spacesToolbar > .mc-roehre[mc-lauf] > .mc-roehre-glas > :is(.mc-roehre-licht, .mc-roehre-ring) {
   display: none;
+}
+
+#spacesToolbar > .mc-roehre .mc-roehre-k {
   position: absolute;
-  left: 0;
-  top: 0;
-  overflow: visible;
+  inset: 0;
   pointer-events: none;
+  --mt-r-m: calc(100% * (var(--mt-r-i, 0) + 0.5) / var(--mt-r-n, 1));
 }
 
-#spacesToolbar > .mc-roehre[mc-lauf] .mc-roehre-lauf {
+#spacesToolbar > .mc-roehre .mc-roehre-k > .mc-roehre-licht {
+  scale: var(--mt-r-g, 1);
+  opacity: calc(1 - var(--mt-r-u, 0));
+}
+
+#spacesToolbar > .mc-roehre .mc-roehre-k > :is(.mc-roehre-flaeche, .mc-roehre-ring) {
   display: block;
+  height: calc(min(38px, calc(100% / var(--mt-r-n, 1) - 4px)) * var(--mt-r-g, 1));
+  opacity: var(--mt-r-op, 1);
 }
 
-#spacesToolbar > .mc-roehre .mc-roehre-lauf path {
-  fill: none;
-  stroke-linecap: round;
+/* Ring beim Aufblitzen B: Strich + 1,2 px × B, hell 80 % × B zur Space-Farbe (nie mit Weiß, Settings bleibt), eigener
+   Schein 5 px breit, 2 px weich, Space-Farbe hell 42 % × B; naher Schein und Schein innen wie in Ruhe */
+#spacesToolbar > .mc-roehre .mc-roehre-k > .mc-roehre-ring {
+  background: none;
+  --mt-r-rb: calc(var(--mt-r-ringw) + 1.2px * var(--mt-r-b, 0));
+  box-shadow: 0 0 0 var(--mt-r-rb) color-mix(in srgb, var(--mt-r-ring), var(--c) calc(var(--mt-r-b, 0) * var(--mt-r-bmix, 80%))),
+    0 0 2px calc(var(--mt-r-rb) + 5px) color-mix(in srgb, var(--c) calc(var(--mt-r-b, 0) * 42%), transparent),
+    0 0 4px 2.5px color-mix(in srgb, var(--c) var(--mt-r-nah), transparent),
+    inset 0 0 6px color-mix(in srgb, var(--mt-r-licht) 32%, transparent);
 }
 
-#spacesToolbar > .mc-roehre .mc-roehre-lauf .mc-rl-sch {
-  filter: blur(3.5px);
+/* Licht beim Aufblitzen hinter Kreis und Symbol, mit G: von r = 18 bis 46 px (1 − y²(3 − 2y))^1,4, y = (r − 18) / 28,
+   Deckung 83 % × B; dunkel innen bis 16 px 30 % davon (--mt-r-bi) */
+#spacesToolbar > .mc-roehre .mc-roehre-k > .mc-roehre-blitz {
+  position: absolute;
+  left: 50%;
+  top: var(--mt-r-m);
+  width: 92px;
+  height: 92px;
+  translate: -50% -50%;
+  scale: var(--mt-r-g, 1);
+  --mt-r-bk: calc(var(--mt-r-b, 0) * 83%);
+  background: radial-gradient(circle closest-side,
+    color-mix(in srgb, var(--mt-r-licht) calc(var(--mt-r-bk) * var(--mt-r-bi, 1)), transparent) 0px,
+    color-mix(in srgb, var(--mt-r-licht) calc(var(--mt-r-bk) * var(--mt-r-bi, 1)), transparent) 16px,
+    color-mix(in srgb, var(--mt-r-licht) calc(var(--mt-r-bk) * 1.0), transparent) 18px,
+    color-mix(in srgb, var(--mt-r-licht) calc(var(--mt-r-bk) * 0.98), transparent) 20px,
+    color-mix(in srgb, var(--mt-r-licht) calc(var(--mt-r-bk) * 0.923), transparent) 22px,
+    color-mix(in srgb, var(--mt-r-licht) calc(var(--mt-r-bk) * 0.839), transparent) 24px,
+    color-mix(in srgb, var(--mt-r-licht) calc(var(--mt-r-bk) * 0.734), transparent) 26px,
+    color-mix(in srgb, var(--mt-r-licht) calc(var(--mt-r-bk) * 0.617), transparent) 28px,
+    color-mix(in srgb, var(--mt-r-licht) calc(var(--mt-r-bk) * 0.496), transparent) 30px,
+    color-mix(in srgb, var(--mt-r-licht) calc(var(--mt-r-bk) * 0.379), transparent) 32px,
+    color-mix(in srgb, var(--mt-r-licht) calc(var(--mt-r-bk) * 0.271), transparent) 34px,
+    color-mix(in srgb, var(--mt-r-licht) calc(var(--mt-r-bk) * 0.178), transparent) 36px,
+    color-mix(in srgb, var(--mt-r-licht) calc(var(--mt-r-bk) * 0.104), transparent) 38px,
+    color-mix(in srgb, var(--mt-r-licht) calc(var(--mt-r-bk) * 0.05), transparent) 40px,
+    color-mix(in srgb, var(--mt-r-licht) calc(var(--mt-r-bk) * 0.017), transparent) 42px,
+    color-mix(in srgb, var(--mt-r-licht) calc(var(--mt-r-bk) * 0.003), transparent) 44px,
+    color-mix(in srgb, var(--mt-r-licht) calc(var(--mt-r-bk) * 0), transparent) 46px);
+}
+
+/* Licht des alten Kreises (Stufen aus implementation.js, hängt am Ring), aus der Ruheform in 80 ms übergeblendet */
+#spacesToolbar > .mc-roehre .mc-roehre-k > .mc-roehre-altlicht {
+  position: absolute;
+  left: 50%;
+  top: var(--mt-r-m);
+  width: 72px;
+  height: 72px;
+  translate: -50% -50%;
+  opacity: var(--mt-r-u, 0);
+}
+
+/* gedrückte Fläche über dem neuen Kreis (wie „Gedrückt“ am Knopf), geht von 193 bis 364 ms weg */
+#spacesToolbar > .mc-roehre .mc-roehre-k > .mc-roehre-druck {
+  position: absolute;
+  left: 50%;
+  top: var(--mt-r-m);
+  height: min(38px, calc(100% / var(--mt-r-n, 1) - 4px));
+  aspect-ratio: 1;
+  translate: -50% -50%;
+  border-radius: 50%;
+  opacity: var(--mt-r-dr, 0);
+  background: #FFFFFF;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--c) 46%, transparent),
+    inset 0 0 6px color-mix(in srgb, var(--mt-r-licht) 12%, transparent),
+    0 0 7px 1px color-mix(in srgb, var(--mt-r-licht) 55%, transparent);
 }
 
 @media (prefers-color-scheme: dark) {
-  #spacesToolbar > .mc-roehre .mc-roehre-flaeche {
-    background: rgba(255, 255, 255, 0.08);
+  /* Fläche dunkel: über Weiß 8 % die Space-Farbe mit 45 % × B Weiß, Deckung 30 % × (1 − co((t − 102) / 295)) + 22 % × B */
+  #spacesToolbar > .mc-roehre .mc-roehre-k > .mc-roehre-flaeche {
+    --mt-r-fx: color-mix(in srgb, color-mix(in srgb, var(--c), white calc(var(--mt-r-b, 0) * 45%)) calc(var(--mt-r-fa, 0) * 100%), transparent);
+    background: linear-gradient(var(--mt-r-fx), var(--mt-r-fx)), rgba(255, 255, 255, 0.08);
   }
 
-  #spacesToolbar > .mc-roehre[mc-lauf] .mc-roehre-ring {
-    box-shadow: 0 0 calc(5px * var(--mt-r-w, 0)) calc(2px * var(--mt-r-w, 0)) var(--c),
-      0 0 calc(15px * var(--mt-r-w, 0)) calc(4px * var(--mt-r-w, 0)) color-mix(in srgb, var(--c) 55%, transparent),
-      inset 0 0 calc(7px * var(--mt-r-w, 0)) color-mix(in srgb, var(--c) 60%, transparent);
+  #spacesToolbar > .mc-roehre .mc-roehre-k > .mc-roehre-ring {
+    box-shadow: 0 0 0 var(--mt-r-rb) color-mix(in srgb, var(--mt-r-ring), white calc(var(--mt-r-b, 0) * 60%)),
+      0 0 2px calc(var(--mt-r-rb) + 5px) color-mix(in srgb, var(--c) calc(var(--mt-r-b, 0) * 95%), transparent),
+      0 0 5px 2px var(--c),
+      inset 0 0 7px color-mix(in srgb, var(--c) 60%, transparent);
   }
-}
 
-/* (der Überfahr-Kreis am Ziel bleibt stehen, bis der neue Kreis ihn ablöst, und blendet aus, wie dieser wächst) */
-@media not (prefers-color-scheme: dark) {
-  #spacesToolbar[mc-lauf] .spaces-toolbar-button.current:hover::before {
-    background: #FFFFFF;
-    opacity: calc(1 - var(--mt-r-neu, 1));
+  #spacesToolbar > .mc-roehre .mc-roehre-k > .mc-roehre-blitz {
+    --mt-r-bi: 0.3;
+  }
+
+  #spacesToolbar > .mc-roehre .mc-roehre-k > .mc-roehre-druck {
+    background: linear-gradient(rgba(255, 255, 255, 0.24), rgba(255, 255, 255, 0.24)), color-mix(in srgb, var(--c) 46%, transparent);
+    box-shadow: 0 0 7px 1px color-mix(in srgb, var(--c) 60%, transparent);
   }
 }
 
 /* Farben je Bereich, einzeln abgestimmt (keine gemeinsame Rechenregel, Abschnitt 4 und 6): Ring und Licht hell,
-   Stärke des Lichts hell und dunkel, Scheine des Kreises hell (nah in der Space-Farbe, weit in der Lichtfarbe); dunkel
+   Rand des Lichts hell und dunkel (--mt-r-s, Fassung 48), naher Schein des Kreises hell in der Space-Farbe (der weite
+   entfällt), Settings hell ohne Farbwechsel des Rings beim Aufblitzen (--mt-r-bmix); dunkel
    ist die Lichtfarbe die Space-Farbe, dazu der Anteil im Kreis. Im fünften Platz (Webseite, Erweiterung) gelten die
    Werte des Chats */
-/* (Ring-, Licht- und Space-Farbe aller Bereiche zugleich an der Röhre: die Linie des Laufs braucht sie nebeneinander;
-   die Regeln je Bereich lesen nur daraus, Board …UD8pw. Während des Laufs zeigt .mc-roehre-glas mit mc-anzeige den
-   Bereich, an dem gerade etwas steht) */
+/* (Ring-, Licht- und Space-Farbe aller Bereiche zugleich an der Röhre: beim Wechsel stehen alter und neuer Kreis
+   nebeneinander; die Regeln je Bereich lesen nur daraus. Jede Lage .mc-roehre-k zeigt mit mc-anzeige ihren Bereich) */
 #spacesToolbar > .mc-roehre {
   --mt-r-c-mailButton: color(display-p3 0.039 0.518 1);
   --mt-r-ring-mailButton: #2F96FF;
@@ -5310,12 +5381,12 @@ findbar .findbar-closebutton[data-mc-label] > .toolbarbutton-icon {
   --mt-r-licht-settingsButton: #B4C1D6;
 }
 
-.mc-roehre[mc-bereich="mailButton"], .mc-roehre-glas[mc-anzeige="mailButton"] { --c: var(--mt-r-c-mailButton); --mt-r-ring: var(--mt-r-ring-mailButton); --mt-r-licht: var(--mt-r-licht-mailButton); --mt-r-s: 60%; --mt-r-nah: 50%; --mt-r-weit: 46%; }
-.mc-roehre[mc-bereich="addressBookButton"], .mc-roehre-glas[mc-anzeige="addressBookButton"] { --c: var(--mt-r-c-addressBookButton); --mt-r-ring: var(--mt-r-ring-addressBookButton); --mt-r-licht: var(--mt-r-licht-addressBookButton); --mt-r-s: 62%; --mt-r-nah: 52%; --mt-r-weit: 46%; }
-.mc-roehre[mc-bereich="calendarButton"], .mc-roehre-glas[mc-anzeige="calendarButton"] { --c: var(--mt-r-c-calendarButton); --mt-r-ring: var(--mt-r-ring-calendarButton); --mt-r-licht: var(--mt-r-licht-calendarButton); --mt-r-s: 66%; --mt-r-nah: 52%; --mt-r-weit: 48%; }
-.mc-roehre[mc-bereich="tasksButton"], .mc-roehre-glas[mc-anzeige="tasksButton"] { --c: var(--mt-r-c-tasksButton); --mt-r-ring: var(--mt-r-ring-tasksButton); --mt-r-licht: var(--mt-r-licht-tasksButton); --mt-r-s: 63%; --mt-r-nah: 44%; --mt-r-weit: 44%; }
-.mc-roehre[mc-bereich="chatButton"], .mc-roehre-glas[mc-anzeige="chatButton"] { --c: var(--mt-r-c-chatButton); --mt-r-ring: var(--mt-r-ring-chatButton); --mt-r-licht: var(--mt-r-licht-chatButton); --mt-r-s: 62%; --mt-r-nah: 44%; --mt-r-weit: 44%; }
-.mc-roehre[mc-bereich="settingsButton"], .mc-roehre-glas[mc-anzeige="settingsButton"] { --c: var(--mt-r-c-settingsButton); --mt-r-ring: var(--mt-r-ring-settingsButton); --mt-r-licht: var(--mt-r-licht-settingsButton); --mt-r-s: 74%; --mt-r-nah: 42%; --mt-r-weit: 50%; }
+.mc-roehre[mc-bereich="mailButton"], .mc-roehre-k[mc-anzeige="mailButton"] { --c: var(--mt-r-c-mailButton); --mt-r-ring: var(--mt-r-ring-mailButton); --mt-r-licht: var(--mt-r-licht-mailButton); --mt-r-s: 71%; --mt-r-nah: 50%; }
+.mc-roehre[mc-bereich="addressBookButton"], .mc-roehre-k[mc-anzeige="addressBookButton"] { --c: var(--mt-r-c-addressBookButton); --mt-r-ring: var(--mt-r-ring-addressBookButton); --mt-r-licht: var(--mt-r-licht-addressBookButton); --mt-r-s: 73%; --mt-r-nah: 52%; }
+.mc-roehre[mc-bereich="calendarButton"], .mc-roehre-k[mc-anzeige="calendarButton"] { --c: var(--mt-r-c-calendarButton); --mt-r-ring: var(--mt-r-ring-calendarButton); --mt-r-licht: var(--mt-r-licht-calendarButton); --mt-r-s: 78%; --mt-r-nah: 52%; }
+.mc-roehre[mc-bereich="tasksButton"], .mc-roehre-k[mc-anzeige="tasksButton"] { --c: var(--mt-r-c-tasksButton); --mt-r-ring: var(--mt-r-ring-tasksButton); --mt-r-licht: var(--mt-r-licht-tasksButton); --mt-r-s: 74%; --mt-r-nah: 44%; }
+.mc-roehre[mc-bereich="chatButton"], .mc-roehre-k[mc-anzeige="chatButton"] { --c: var(--mt-r-c-chatButton); --mt-r-ring: var(--mt-r-ring-chatButton); --mt-r-licht: var(--mt-r-licht-chatButton); --mt-r-s: 73%; --mt-r-nah: 44%; }
+.mc-roehre[mc-bereich="settingsButton"], .mc-roehre-k[mc-anzeige="settingsButton"] { --c: var(--mt-r-c-settingsButton); --mt-r-ring: var(--mt-r-ring-settingsButton); --mt-r-licht: var(--mt-r-licht-settingsButton); --mt-r-s: 87%; --mt-r-nah: 42%; --mt-r-bmix: 0%; }
 
 @media (prefers-color-scheme: dark) {
   #spacesToolbar > .mc-roehre {
@@ -5339,12 +5410,12 @@ findbar .findbar-closebutton[data-mc-label] > .toolbarbutton-icon {
     --mt-r-licht-settingsButton: var(--mt-r-c-settingsButton);
   }
 
-  .mc-roehre[mc-bereich="mailButton"], .mc-roehre-glas[mc-anzeige="mailButton"] { --mt-r-s: 64%; --mt-r-innen: 43%; }
-  .mc-roehre[mc-bereich="addressBookButton"], .mc-roehre-glas[mc-anzeige="addressBookButton"] { --mt-r-s: 60%; --mt-r-innen: 41%; }
-  .mc-roehre[mc-bereich="calendarButton"], .mc-roehre-glas[mc-anzeige="calendarButton"] { --mt-r-s: 58%; --mt-r-innen: 39%; }
-  .mc-roehre[mc-bereich="tasksButton"], .mc-roehre-glas[mc-anzeige="tasksButton"] { --mt-r-s: 61%; --mt-r-innen: 41%; }
-  .mc-roehre[mc-bereich="chatButton"], .mc-roehre-glas[mc-anzeige="chatButton"] { --mt-r-s: 62%; --mt-r-innen: 42%; }
-  .mc-roehre[mc-bereich="settingsButton"], .mc-roehre-glas[mc-anzeige="settingsButton"] { --mt-r-s: 63%; --mt-r-innen: 43%; }
+  .mc-roehre[mc-bereich="mailButton"], .mc-roehre-k[mc-anzeige="mailButton"] { --mt-r-s: 77%; --mt-r-innen: 43%; }
+  .mc-roehre[mc-bereich="addressBookButton"], .mc-roehre-k[mc-anzeige="addressBookButton"] { --mt-r-s: 72%; --mt-r-innen: 41%; }
+  .mc-roehre[mc-bereich="calendarButton"], .mc-roehre-k[mc-anzeige="calendarButton"] { --mt-r-s: 70%; --mt-r-innen: 39%; }
+  .mc-roehre[mc-bereich="tasksButton"], .mc-roehre-k[mc-anzeige="tasksButton"] { --mt-r-s: 73%; --mt-r-innen: 41%; }
+  .mc-roehre[mc-bereich="chatButton"], .mc-roehre-k[mc-anzeige="chatButton"] { --mt-r-s: 74%; --mt-r-innen: 42%; }
+  .mc-roehre[mc-bereich="settingsButton"], .mc-roehre-k[mc-anzeige="settingsButton"] { --mt-r-s: 76%; --mt-r-innen: 43%; }
 }
 
 /* „Kontrast erhöhen“: Ring 2 px in der Textfarbe, kein Licht; erzwungene Farben: Ring 2 px in Highlight, kein Licht,
@@ -5732,10 +5803,26 @@ menupopup > .folderMenuItem:is([_moz-menuactive]:not([disabled]), [disabled]) {
     color: var(--c) !important;
   }
 
+  /* Gedrückt (Fassung 48): immer heller als Überfahren, der Kreis wird nicht kleiner; Fläche weiß, innen Rand 1 px
+     Space-Farbe 46 % und Licht 6 px 12 %, außen 0 0 7px 1px Lichtfarbe 55 % (ohne „Color glow“ kein Schein außen) */
   #spacesToolbar .spaces-toolbar-button:hover:active::before {
     box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--c) 46%, transparent),
-      inset 0 0 11px color-mix(in srgb, var(--c) 52%, transparent);
+      inset 0 0 6px color-mix(in srgb, var(--mt-r-lf, var(--c)) 12%, transparent),
+      0 0 7px 1px color-mix(in srgb, var(--mt-r-lf, var(--c)) 55%, transparent);
   }
+
+  #spacesToolbar[mc-glow-aus] .spaces-toolbar-button:hover:active::before {
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--c) 46%, transparent),
+      inset 0 0 6px color-mix(in srgb, var(--mt-r-lf, var(--c)) 12%, transparent);
+  }
+
+  /* (Lichtfarbe hell je Bereich wie in der Röhre) */
+  #spacesToolbar #mailButton { --mt-r-lf: #3DA5FF; }
+  #spacesToolbar #addressBookButton { --mt-r-lf: #3BE36F; }
+  #spacesToolbar #calendarButton { --mt-r-lf: #FFA84A; }
+  #spacesToolbar #tasksButton { --mt-r-lf: #FF7AB3; }
+  #spacesToolbar #chatButton { --mt-r-lf: #C684FA; }
+  #spacesToolbar #settingsButton { --mt-r-lf: #B4C1D6; }
 
   #spacesToolbar .spaces-toolbar-button:hover:active {
     color: color-mix(in srgb, var(--c) 84%, white) !important;
@@ -5752,10 +5839,15 @@ menupopup > .folderMenuItem:is([_moz-menuactive]:not([disabled]), [disabled]) {
     color: color-mix(in srgb, color-mix(in srgb, var(--c) 75%, #f5f5f7) 86%, white) !important;
   }
 
+  /* Gedrückt (Fassung 48): Weiß 24 % über Space-Farbe 46 %, innen nichts, außen 0 0 7px 1px Space-Farbe 60 % */
   #spacesToolbar .spaces-toolbar-button:hover:active::before {
-    background: linear-gradient(rgba(255, 255, 255, 0.17), rgba(255, 255, 255, 0.17)),
+    background: linear-gradient(rgba(255, 255, 255, 0.24), rgba(255, 255, 255, 0.24)),
       color-mix(in srgb, var(--c) 46%, transparent);
-    box-shadow: inset 0 0 7px color-mix(in srgb, var(--c) 45%, transparent);
+    box-shadow: 0 0 7px 1px color-mix(in srgb, var(--c) 60%, transparent);
+  }
+
+  #spacesToolbar[mc-glow-aus] .spaces-toolbar-button:hover:active::before {
+    box-shadow: none;
   }
 
   #spacesToolbar .spaces-toolbar-button:hover:active {
@@ -5775,6 +5867,22 @@ menupopup > .folderMenuItem:is([_moz-menuactive]:not([disabled]), [disabled]) {
 
   #spacesToolbar .spaces-toolbar-button.current:hover:active::before {
     background: linear-gradient(rgba(255, 255, 255, 0.17), rgba(255, 255, 255, 0.17));
+  }
+}
+
+/* Symbol beim Drücken: bei kurzem Klick gleich groß, erst nach 150 ms Halten in 80 ms auf 86 % (Fassung 48); nicht bei
+   „Bewegung reduzieren“, „Kontrast erhöhen“, erzwungenen Farben und ohne „Color glow“ (dort gibt es keinen Wechsel).
+   Beim Wechsel setzt implementation.js die Größe des Symbols (scale) und dunkel den Anteil Weiß (--mt-r-symw) */
+@media (prefers-reduced-motion: no-preference) and (not (prefers-contrast: more)) and (not (forced-colors: active)) {
+  #spacesToolbar:not([mc-glow-aus]) .spaces-toolbar-button:not(.current):hover:active > img {
+    scale: 0.86;
+    transition: scale 80ms linear 150ms;
+  }
+}
+
+@media (prefers-color-scheme: dark) {
+  #spacesToolbar .spaces-toolbar-button[mc-lauf-sym] {
+    color: color-mix(in srgb, color-mix(in srgb, var(--c) 75%, #f5f5f7), white calc(var(--mt-r-symw, 0) * 100%)) !important;
   }
 }
 

@@ -44189,34 +44189,52 @@ Neu
           "gleich; Schalter „Color glow“ nimmt nur das Licht, Standard an, Suche findet ihn", sidebar_roehre, results)
 
     def sidebar_roehre_hover():
-        # Überfahren und Drücken (Board …UDeEA, Abschnitt 7): es ändert sich nur etwas im Kreis, und Aktivität wird immer
-        # heller; außerhalb des Kreises bleibt jeder Punkt gleich. Gemessen am Bild mit gesperrtem :hover / :active
+        # Überfahren und Drücken (Fassung 48, 26.12.2026; ersetzt Abschnitt 7 vom 22.12.): Überfahren ändert nur den Kreis
+        # und macht ihn heller; Gedrückt ist immer heller als Überfahren, der Kreis wird nicht kleiner (Rand 13 px neben der
+        # Mitte bleibt Fläche), dazu ein Schein außen 0 0 7px 1px (hell Lichtfarbe 55 %, dunkel Space-Farbe 60 %), der bei
+        # 30 px vom Kreis weg ist; „Color glow“ aus: gedrückt ohne Schein außen. Symbol: bei kurzem Klick gleich groß, erst
+        # nach 150 ms Halten in 80 ms auf 86 %. Gemessen am Bild mit gesperrtem :hover / :active
         r = m.js("""await toMail(); if (w.gSpacesToolbar.isHidden) { d.getElementById("spacesPinnedButton").click();
           await bis(() => !w.gSpacesToolbar.isHidden && !w.__mcSpacesAnimating, "Seitenleiste da", 3000); }
           await ruhig(500);
-          const b = d.getElementById("calendarButton"), rc = b.getBoundingClientRect(), cx = rc.left + rc.width / 2, cy = rc.top + rc.height / 2;
+          const P = "extensions.mailcards.sidebarGlow";
+          const b = d.getElementById("calendarButton"), img = b.querySelector("img"), rc = b.getBoundingClientRect(), cx = rc.left + rc.width / 2, cy = rc.top + rc.height / 2;
           const snap = async () => { await takt(2); const bm = await w.browsingContext.currentWindowGlobal.drawSnapshot(null, 1, "white");
             const cv = d.createElementNS("http://www.w3.org/1999/xhtml", "canvas"); cv.width = bm.width; cv.height = bm.height;
             const ctx = cv.getContext("2d"); ctx.drawImage(bm, 0, 0);
             const px = (x, y) => [...ctx.getImageData(Math.round(x), Math.round(y), 1, 1).data].slice(0, 3);
-            return { innen: px(cx, cy + 15), rand: px(cx + 13, cy), aussen: [px(cx, cy + 23), px(cx - 23, cy), px(cx + 23, cy), px(cx, cy - 23)] }; };
-          const IU = InspectorUtils;
-          const ruh = await snap();
-          IU.addPseudoClassLock(b, ":hover"); await ruhig(300); const hov = await snap();
-          IU.addPseudoClassLock(b, ":active"); await ruhig(300); const gedr = await snap();
-          IU.clearPseudoClassLocks(b); await ruhig(300);
-          return { ruh, hov, gedr };""")
+            return { innen: px(cx, cy + 15), rand: px(cx + 13, cy), aussen: [px(cx, cy + 23), px(cx - 23, cy), px(cx + 23, cy), px(cx, cy - 23)],
+              weit: [px(cx, cy + 30), px(cx, cy - 30)], schatten: getComputedStyle(b, "::before").boxShadow }; };
+          const IU = InspectorUtils, o = {};
+          try {
+            o.ruh = await snap();
+            IU.addPseudoClassLock(b, ":hover"); await ruhig(300); o.hov = await snap();
+            IU.addPseudoClassLock(b, ":active"); await takt(2); o.symKurz = getComputedStyle(img).scale;
+            await ruhig(400); o.gedr = await snap(); o.symLang = getComputedStyle(img).scale;
+            IU.clearPseudoClassLocks(b); await ruhig(300);
+            Services.prefs.setBoolPref(P, false); await ruhig(300);
+            IU.addPseudoClassLock(b, ":hover"); IU.addPseudoClassLock(b, ":active"); await ruhig(300); o.aus = await snap();
+          } finally { IU.clearPseudoClassLocks(b); Services.prefs.clearUserPref(P); await ruhig(300); }
+          o.dark = w.matchMedia("(prefers-color-scheme: dark)").matches;
+          return o;""")
         hell = lambda p: sum(p) / 3
+        gleich = lambda a, b: all(max(abs(u - v) for u, v in zip(p, q)) <= 2 for p, q in zip(a, b))
         bad = []
         if not (hell(r["hov"]["innen"]) >= hell(r["ruh"]["innen"]) and r["hov"]["innen"] != r["ruh"]["innen"]):
             bad.append("Überfahren innen")
-        if not (hell(r["gedr"]["rand"]) <= 255 and r["gedr"]["innen"] != r["hov"]["innen"] or r["gedr"]["rand"] != r["hov"]["rand"]):
-            bad.append("Drücken innen")
-        for k in ("hov", "gedr"):
-            if any(max(abs(u - v) for u, v in zip(p, q)) > 2 for p, q in zip(r[k]["aussen"], r["ruh"]["aussen"])):
-                bad.append(f"{k}: außerhalb des Kreises verändert")
+        if not gleich(r["hov"]["aussen"], r["ruh"]["aussen"]):
+            bad.append("Überfahren außerhalb des Kreises verändert")
+        if not (hell(r["gedr"]["innen"]) >= hell(r["hov"]["innen"]) and hell(r["gedr"]["rand"]) >= hell(r["hov"]["rand"]) - 1):
+            bad.append("Gedrückt nicht heller als Überfahren")
+        if gleich(r["gedr"]["aussen"], r["ruh"]["aussen"]) or not gleich(r["gedr"]["weit"], r["ruh"]["weit"]):
+            bad.append("Gedrückt: Schein außen fehlt oder reicht über 30 px")
+        soll = "0px 0px 7px 1px"
+        if soll not in r["gedr"]["schatten"] or soll in r["aus"]["schatten"]:
+            bad.append("Schein außen 0 0 7px 1px (mit „Color glow“ an, ohne aus)")
+        if r.get("symKurz") not in ("none", "1") or r.get("symLang") != "0.86":
+            bad.append("Symbol kurz gleich groß, nach 150 ms Halten 86 %")
         return not bad, f"abweichend: {bad} {r}"
-    check("Seitenleiste: Überfahren und Drücken ändern nur den Kreis (innen heller), außerhalb bleibt jeder Punkt gleich",
+    check("Seitenleiste: Überfahren ändert nur den Kreis (heller), Gedrückt heller als Überfahren mit Schein außen 7 px (ohne „Color glow“ ohne), Symbol erst nach 150 ms Halten 86 %",
           sidebar_roehre_hover, results)
 
     # gemeinsame Messung des Kreises der Glasröhre für die Prüfungen zu Teil 2 (Board …UV9Yc, …O6lJk, …UD8pw): Mitte von
@@ -44581,26 +44599,30 @@ Neu
           "Zurücksetzen stellen sie nach unten", spaces_settings_order, results)
 
     def sidebar_roehre_lauf():
-        # Glasröhre: Lauf zwischen zwei Bereichen (Board …UD8pw, Fassung 23): (a) der Inhalt rechts wechselt sofort, der
-        # Lauf hält über einen Haken bei festen Anteilen (sieben Einzelbilder wie in der Abnahme: aktiv, geht zurück, fast
-        # nur Punkt, Linie, Kreis halb, Kreis fast zu, fertig); die Linie läuft erst, wenn vom alten Kreis nur der Punkt
-        # da ist; angezeigt wird erst der alte, dann der neue Bereich; zwischen den Kreisen leuchtet unterwegs die Linie;
-        # danach Ring und Licht am Ziel; (b) Dauer 685 ms zum Nachbarn, 785 ms von Mail zu Settings, nach Umsortieren
-        # nach der sichtbaren Reihenfolge; (c) neues Ziel mitten im Lauf ohne Sprung; (d) kein Lauf beim Umsortieren, bei
-        # „Bewegung reduzieren“, „Kontrast erhöhen“ und mit Schalter „Color glow“ aus (wieder an: läuft ohne Neustart);
-        # (e) schwebend läuft er gleich. Mit HALO_SHOTS Bilder (roehre-teil2-lauf-<Zustand>-hell|dunkel.png)
+        # Glasröhre: Wechsel zwischen zwei Bereichen (Fassung 48, 26.12.2026; ersetzt die Lichtlinie mit 685 + 25 ms):
+        # (a) der Inhalt rechts wechselt sofort; alter und neuer Kreis laufen gleichzeitig und enden gemeinsam nach 500 ms,
+        # zum Nachbarn wie von Mail zu Settings; der Haken hält bei den Einzelbildern der Abnahme (0, 60, 100, 150, 230, 310,
+        # 390, 500 ms): neuer Kreis Größe 0,28 → 1,076 bei 261 ms (Ring 38 auf 41 px) → 1, Aufblitzen ab 102 ms, Symbol 1,14
+        # bei 148 ms, ohne Maus gedrückte Fläche in 45 ms ein, ab 364 ms weg; alter Kreis R = 19·(1 − 0,93·co(t/500)),
+        # Fläche und Ring bis R = 13 px voll, am Ende weg; keine Linie zwischen den Kreisen, kein SVG; danach nur Ring und
+        # Licht am Ziel; (b) neuer Klick mitten im Wechsel: der wachsende schrumpft von seiner Größe aus, zurück auf den
+        # schrumpfenden wächst er von seiner Größe aus (kein Sprung); (c) kein Wechsel beim Umsortieren, bei „Bewegung
+        # reduzieren“, „Kontrast erhöhen“ und mit Schalter „Color glow“ aus (wieder an: läuft ohne Neustart); danach Platz nach
+        # der sichtbaren Reihenfolge; (d) schwebend gleich. Mit HALO_SHOTS Bilder (roehre-wechsel-<ms>-hell|dunkel.png)
         bilder = "true" if os.environ.get("HALO_SHOTS") else "false"
         hilfen = r"""
           const bild = () => new Promise(r => w.requestAnimationFrame(() => w.requestAnimationFrame(r)));
           const L = () => w.__mcRoehreLauf?.();
+          const K = id => (L()?.kreise || []).find(k => k.id == id);
           const box = () => d.querySelector("#spacesToolbar > .mc-roehre"), glas = () => box().querySelector(".mc-roehre-glas");
           const wechsel = async id => { d.getElementById(id).click(); await null; await null; };
-          const fertig = async () => { w.__mcRoehreLaufHalt = undefined; await bis(() => !L(), "Lauf fertig", 3000); await ruhig(300); };
+          const fertig = async () => { w.__mcRoehreLaufHalt = undefined; await bis(() => !L(), "Wechsel fertig", 3000); await ruhig(300); };
           const idx = id => [...d.querySelectorAll("#spacesToolbar .spaces-toolbar-button")].filter(b => b.offsetHeight > 0)
             .sort((a, b) => a.offsetTop - b.offsetTop).map(b => b.id).indexOf(id);
-          // Bildpunkte auf der Mittellinie zwischen zwei Kreisen (x = Mitte der Röhre)
+          const ringH = id => { const e = box().querySelector(`.mc-roehre-k[mc-anzeige="${id}"] > .mc-roehre-ring`); return e ? Math.round(e.getBoundingClientRect().height * 10) / 10 : null; };
+          // Bildpunkte auf der Mittellinie zwischen zwei Kreisen (x = Mitte der Röhre), 32 px vor und nach den Mitten
           const linie = async (von, nach) => { const r = box().getBoundingClientRect(), n = +getComputedStyle(box()).getPropertyValue("--mt-r-n");
-            const a = r.height / n, y0 = r.top + (Math.min(von, nach) + 0.5) * a + 22, y1 = r.top + (Math.max(von, nach) + 0.5) * a - 22;
+            const a = r.height / n, y0 = r.top + (Math.min(von, nach) + 0.5) * a + 32, y1 = r.top + (Math.max(von, nach) + 0.5) * a - 32;
             const bm = await w.browsingContext.currentWindowGlobal.drawSnapshot(null, 1, "white");
             const cv = d.createElementNS("http://www.w3.org/1999/xhtml", "canvas"); cv.width = bm.width; cv.height = bm.height;
             const ctx = cv.getContext("2d"); ctx.drawImage(bm, 0, 0); const x = r.left + r.width / 2, out = [];
@@ -44610,34 +44632,37 @@ Neu
         try:
             out["a"] = m.js(roehre_kreis_js + roehre_ein_js + hilfen + r"""
               await groesse(1300, 800, 800); await ruhig(300);
-              // (feste Wartezeit mit Grund: in den ersten Sekunden nach dem Einhängen gibt es absichtlich keinen Lauf)
+              // (feste Wartezeit mit Grund: in den ersten Sekunden nach dem Einhängen gibt es absichtlich keinen Wechsel)
               const rest = 8000 - w.performance.now(); if (rest > 0) await wait(rest);
               const o = { bilder: {}, linieRuhe: await linie(0, 1) };
               w.__mcRoehreLaufHalt = 0;
               await wechsel("addressBookButton");
               o.sofort = [tm.currentTabInfo.mode.name, !!L(), box().getAttribute("mc-bereich")];
-              o.lauf = L() && { D: L().D, P0: L().P0 };
-              for (const p of [0, 0.17, 0.29, 0.44, 0.64, 0.77, 0.88]) {
-                w.__mcRoehreLaufHalt = p; await bild();
-                const s = L();
-                o.bilder[p] = { th: s?.th, anzeige: glas().getAttribute("mc-anzeige"), lauf: box().hasAttribute("mc-lauf"), punkte: p == 0.44 ? await linie(0, 1) : null,
-                  shot: BILDER ? (await kreis(true)).shot : null };
+              o.D = L()?.D;
+              for (const t of [0, 60, 100, 150, 230, 261, 310, 390, 500]) {
+                w.__mcRoehreLaufHalt = t; await bild();
+                o.bilder[t] = { neu: K("addressBookButton"), alt: K("mailButton"), ringNeu: ringH("addressBookButton"), lauf: box().hasAttribute("mc-lauf"),
+                  svg: !!box().querySelector("svg"), sym: getComputedStyle(d.querySelector("#addressBookButton > img")).scale,
+                  punkte: t == 60 || t == 100 ? await linie(0, 1) : null, shot: BILDER ? (await kreis(true)).shot : null };
               }
               await fertig();
               o.ziel = await kreis(BILDER);
-              o.ende = [box().hasAttribute("mc-lauf"), glas().hasAttribute("mc-anzeige")];
-              // Mail → Settings: 785 ms
-              await toMail(); await ruhig(500);
-              w.__mcRoehreLaufHalt = 0.5; await wechsel("settingsButton"); o.weit = L()?.D; await fertig();
+              o.ende = [box().hasAttribute("mc-lauf"), box().querySelectorAll(".mc-roehre-k").length, getComputedStyle(d.querySelector("#addressBookButton > img")).scale];
+              // Mail → Settings im hohen Fenster: ebenfalls 500 ms, beide Kreise enden gemeinsam (ohne Haken nach Uhr)
+              await toMail(); await fertig().catch(() => {}); await ruhig(500);
+              const t0 = w.performance.now(); await wechsel("settingsButton"); o.weit = L()?.D;
+              await bis(() => !L(), "Wechsel fertig", 3000); o.weitMs = w.performance.now() - t0; await ruhig(300);
               const pt = tm.tabInfo.find(t => t.mode.name == "preferencesTab"); if (pt) tm.closeTab(pt);
               await toMail(); await fertig().catch(() => {}); await ruhig(500);
-              // Umlenken: Lauf zu den Aufgaben bei 40 % anhalten, dann Kalender: erstes Bild gleich dem Stand
-              w.__mcRoehreLaufHalt = 0.4; await wechsel("tasksButton"); await bild(); await bild();
-              // (Stand vor dem Umlenken als Kopie; der Lauf ändert sein Stand-Objekt im Bild sonst unter den Füßen. Danach Haken auf 0
-              // und ein Bild warten: erst dann ist der NEUE Plan gerechnet, vorher steht noch der übernommene alte Stand.)
-              const kopie = s => s && { z: s.z, th: [...s.th], X: s.X.map(e => [...e]), Y: s.Y.map(e => [...e]) };
-              const vor = kopie(L()); await wechsel("calendarButton"); w.__mcRoehreLaufHalt = 0; await bild(); const nach = kopie(L());
-              o.umlenken = { vor: vor?.th, nach: nach?.th, z: nach?.z, soll: idx("calendarButton"), vorX: vor?.X, nachX: nach?.X, vorY: vor?.Y, nachY: nach?.Y };
+              // neuer Klick mitten im Wechsel: zu den Aufgaben bei 150 ms anhalten, dann Kalender, dann zurück zu den Aufgaben
+              w.__mcRoehreLaufHalt = 150; await wechsel("tasksButton"); await bild(); await bild();
+              const vor = K("tasksButton");
+              await wechsel("calendarButton"); w.__mcRoehreLaufHalt = 0; await bild();
+              const nach = K("tasksButton"), kal = K("calendarButton"), mail1 = K("mailButton");
+              w.__mcRoehreLaufHalt = 120; await bild();
+              const vorZurueck = K("tasksButton");
+              await wechsel("tasksButton"); w.__mcRoehreLaufHalt = 0; await bild();
+              o.umlenken = { vor, nach, kal, mail: mail1, vorZurueck, zurueck: K("tasksButton"), kalDanach: K("calendarButton"), soll: idx("calendarButton") };
               await fertig(); o.umgelenkt = await kreis(false);
               return o;""".replace("BILDER", bilder))
             out["aus"] = m.js(roehre_kreis_js + hilfen + r"""
@@ -44648,11 +44673,11 @@ Neu
               o.reduziert = await ohne(() => Services.prefs.setIntPref("ui.prefersReducedMotion", 1), () => Services.prefs.clearUserPref("ui.prefersReducedMotion"), "calendarButton");
               o.kontrast = await ohne(() => Services.prefs.setIntPref("ui.useAccessibilityTheme", 1), () => Services.prefs.clearUserPref("ui.useAccessibilityTheme"), "mailButton");
               o.schalter = await ohne(() => Services.prefs.setBoolPref("extensions.mailcards.sidebarGlow", false), () => Services.prefs.clearUserPref("extensions.mailcards.sidebarGlow"), "calendarButton");
-              await ruhig(300); w.__mcRoehreLaufHalt = 0.3; await wechsel("mailButton"); o.wiederAn = !!L(); await fertig();
-              // Umsortieren: kein Lauf; danach zählt der Lauf die sichtbare Reihenfolge (Kalender oben, Mail an zweiter Stelle)
+              await ruhig(300); w.__mcRoehreLaufHalt = 150; await wechsel("mailButton"); o.wiederAn = !!L(); await fertig();
+              // Umsortieren: kein Wechsel; danach steht der neue Kreis nach der sichtbaren Reihenfolge (Kalender oben)
               Services.prefs.setStringPref("extensions.mailcards.spacesOrder", "calendarButton,mailButton,addressBookButton,tasksButton,chatButton,settingsButton");
               await ruhig(50); o.umsortiert = !!L(); await ruhig(500);
-              w.__mcRoehreLaufHalt = 0.5; await wechsel("calendarButton"); o.nachUmsortieren = L() && { D: L().D, z: L().z }; await fertig();
+              w.__mcRoehreLaufHalt = 250; await wechsel("calendarButton"); o.nachUmsortieren = L() && { D: L().D, neu: K("calendarButton"), alt: K("mailButton") }; await fertig();
               o.nachUmsortierenKreis = await kreis(false);
               Services.prefs.clearUserPref("extensions.mailcards.spacesOrder"); await ruhig(500);
               await toMail(); await ruhig(400);
@@ -44665,9 +44690,10 @@ Neu
             out["schwebend"] = m.js(roehre_kreis_js + hilfen + r"""
               try { await bis(() => w.__mcSideFloatState?.() == "on", "schwebt", 2500); } catch {} await ruhig(300);
               const o = { an: w.__mcSideFloatState?.() };
-              w.__mcRoehreLaufHalt = 0.44; await wechsel("addressBookButton"); await bild();
+              w.__mcRoehreLaufHalt = 261; await wechsel("addressBookButton"); await bild();
               o.lauf = !!L(); o.state = w.__mcSideFloatState?.(); o.float = d.getElementById("spacesToolbar").hasAttribute("mc-float");
-              o.bild = await kreis(BILDER); o.punkte = await linie(0, 1);
+              o.neu = K("addressBookButton"); o.alt = K("mailButton"); o.ringNeu = ringH("addressBookButton");
+              o.bild = await kreis(BILDER);
               await fertig(); o.ziel = await kreis(false);
               return o;""".replace("BILDER", bilder))
             roehre_maus(700)
@@ -44678,141 +44704,134 @@ Neu
               const pt = tm.tabInfo.find(t => t.mode.name == "preferencesTab"); if (pt) tm.closeTab(pt);""" + roehre_ein_js + " return 1;")
         a = out.get("a") or {}
         shots = {}
-        for p, b in (a.get("bilder") or {}).items():
-            shots[f"{int(float(p) * 100):02d}"] = b.pop("shot", None)
+        for t, b in (a.get("bilder") or {}).items():
+            shots[f"{int(float(t)):03d}"] = b.pop("shot", None)
         if isinstance(a.get("ziel"), dict):
-            shots["100"] = a["ziel"].pop("shot", None)
+            shots["ziel"] = a["ziel"].pop("shot", None)
         sw = out.get("schwebend") or {}
         if isinstance(sw.get("bild"), dict):
-            shots["schwebend-44"] = sw["bild"].pop("shot", None)
-        save_shots(shots, "roehre-teil2-lauf", bool((a.get("ziel") or {}).get("dark")))
+            shots["schwebend-261"] = sw["bild"].pop("shot", None)
+        save_shots(shots, "roehre-wechsel", bool((a.get("ziel") or {}).get("dark")))
         import math
-        A0 = math.pi * 20
+        nahe = lambda x, y, d: x is not None and y is not None and abs(x - y) <= d
+        co = lambda x: 0.5 - 0.5 * math.cos(math.pi * min(1, max(0, x)))
         bad = []
         if a.get("sofort") != ["addressBookTab", True, "addressBookButton"]:
-            bad.append(f"Wechsel nicht sofort oder ohne Lauf: {a.get('sofort')}")
-        if abs(((a.get("lauf") or {}).get("D") or 0) - 685) > 0.5:
-            bad.append(f"Dauer zum Nachbarn {a.get('lauf')}")
-        P0 = (a.get("lauf") or {}).get("P0") or 0
-        anz = []
-        for p, b in sorted((a.get("bilder") or {}).items(), key=lambda kv: float(kv[0])):
-            th = b.get("th") or [0, 0]
-            anz.append(b.get("anzeige"))
-            if not b.get("lauf"):
-                bad.append(f"{p}: kein Lauf")
-            # Linie erst, wenn vom alten Kreis nur der Punkt da ist: solange das Ende vor dem unteren Punkt liegt, bleibt
-            # die Spitze dort
-            if th[0] < A0 - 0.01 and th[1] > A0 + 0.01:
-                bad.append(f"{p}: Linie läuft vor dem Ende des alten Kreises {th}")
-        if anz[:2] != ["mailButton", "mailButton"] or anz[-1] != "addressBookButton":
-            bad.append(f"angezeigter Bereich {anz}")
-        th44 = ((a.get("bilder") or {}).get("0.44") or {}).get("th") or [0, 0]
-        if not (A0 < th44[1] <= P0 + 0.01):
-            bad.append(f"bei 44 % keine Linie zwischen den Kreisen {th44}")
-        punkte = ((a.get("bilder") or {}).get("0.44") or {}).get("punkte") or []
+            bad.append(f"Wechsel nicht sofort oder ohne Kreise: {a.get('sofort')}")
+        if a.get("D") != 500 or a.get("weit") != 500:
+            bad.append(f"Dauer zum Nachbarn {a.get('D')}, Mail zu Settings {a.get('weit')} (soll 500)")
+        if not (480 <= (a.get("weitMs") or 0) <= 900):
+            bad.append(f"Mail zu Settings dauerte {a.get('weitMs')} ms")
+        bb = {int(float(k)): v for k, v in (a.get("bilder") or {}).items()}
+        def g(t, rolle, k):
+            return ((bb.get(t) or {}).get(rolle) or {}).get(k)
+        for t, v in bb.items():
+            if not v.get("lauf") or v.get("svg") or not v.get("neu") or not v.get("alt"):
+                bad.append(f"{t} ms: Wechsel {v.get('lauf')}, SVG {v.get('svg')}, neu {bool(v.get('neu'))}, alt {bool(v.get('alt'))}")
+        if not (nahe(g(0, "neu", "g"), 0.28, 0.005) and nahe(g(261, "neu", "g"), 1.076, 0.005) and nahe(g(500, "neu", "g"), 1, 0.005)):
+            bad.append(f"Größe neu {[g(t, 'neu', 'g') for t in (0, 261, 500)]} (soll 0,28 / 1,076 / 1)")
+        if not (nahe((bb.get(261) or {}).get("ringNeu"), 38 * 1.076, 0.6) and nahe((bb.get(500) or {}).get("ringNeu"), 38, 0.6)):
+            bad.append(f"Ring neu {(bb.get(261) or {}).get('ringNeu')} / {(bb.get(500) or {}).get('ringNeu')} px (soll 40,9 / 38)")
+        if not (nahe(g(100, "neu", "b"), 0, 0.005) and nahe(g(261, "neu", "b"), 1, 0.005) and nahe(g(500, "neu", "b"), 0, 0.005)):
+            bad.append(f"Aufblitzen {[g(t, 'neu', 'b') for t in (100, 261, 500)]}")
+        if not (nahe(g(0, "neu", "dr"), 0, 0.005) and nahe(g(60, "neu", "dr"), 1, 0.005) and nahe(g(390, "neu", "dr"), 0, 0.005)):
+            bad.append(f"gedrückte Fläche ohne Maus {[g(t, 'neu', 'dr') for t in (0, 60, 390)]}")
+        if not (nahe(float((bb.get(150) or {}).get("sym") or 0), 1.14 - 0.18 * co(2 / 165), 0.01) and (bb.get(500) or {}).get("sym") in ("none", "1")):
+            bad.append(f"Symbol {(bb.get(150) or {}).get('sym')} / {(bb.get(500) or {}).get('sym')}")
+        if not (nahe(g(150, "alt", "g"), 1 - 0.93 * co(0.3), 0.005) and nahe(g(150, "alt", "op"), 1, 0.005) and nahe(g(390, "alt", "op"), 0, 0.005)
+                and nahe(g(0, "alt", "g"), 1, 0.005)):
+            bad.append(f"alter Kreis Größe {[g(t, 'alt', 'g') for t in (0, 150)]}, Deckung {[g(t, 'alt', 'op') for t in (150, 390)]}")
         ruhe = a.get("linieRuhe") or []
-        if not punkte or max((math.dist(p, q) for p, q in zip(punkte, ruhe)), default=0) < 30:
-            bad.append("bei 44 % leuchtet zwischen den Kreisen nichts")
+        for t in (60, 100):
+            punkte = (bb.get(t) or {}).get("punkte") or []
+            if not punkte or max((math.dist(p, q) for p, q in zip(punkte, ruhe)), default=99) > 6:
+                bad.append(f"{t} ms: zwischen den Kreisen leuchtet etwas (Linie)")
         z = a.get("ziel") or {}
-        if z.get("bereich") != "addressBookButton" or not z.get("ring") or math.dist(z["ring"], z.get("sym") or [0, 0]) > 1 or a.get("ende") != [False, False]:
-            bad.append(f"nach dem Lauf {z.get('bereich')} {z.get('ring')} {z.get('sym')} {a.get('ende')}")
-        if abs((a.get("weit") or 0) - 785) > 0.5:
-            bad.append(f"Mail zu Settings {a.get('weit')} ms")
+        if z.get("bereich") != "addressBookButton" or not z.get("ring") or math.dist(z["ring"], z.get("sym") or [0, 0]) > 1 or a.get("ende") != [False, 0, "none"] and a.get("ende") != [False, 0, "1"]:
+            bad.append(f"nach dem Wechsel {z.get('bereich')} {z.get('ring')} {z.get('sym')} {a.get('ende')}")
         u = a.get("umlenken") or {}
-        def _licht_diff(v, n):
-            # Licht (X) bzw. Fläche (Y): Paare [Abschnitt, Wert]; fehlender Abschnitt zählt 0
-            dv, dn = {k: x for k, x in v or []}, {k: x for k, x in n or []}
-            return max([abs(dv.get(k, 0) - dn.get(k, 0)) for k in set(dv) | set(dn)] or [0])
-        if u.get("z") != u.get("soll") or not u.get("vor") or not u.get("nach") or max(abs(x - y) for x, y in zip(u["vor"], u["nach"])) > 0.5 \
-                or u.get("vorX") is None or u.get("nachX") is None or u.get("vorY") is None or u.get("nachY") is None \
-                or _licht_diff(u.get("vorX"), u.get("nachX")) > 0.05 or _licht_diff(u.get("vorY"), u.get("nachY")) > 0.05:
-            bad.append(f"Umlenken mit Sprung {u}")
-        if (a.get("umgelenkt") or {}).get("bereich") != "calendarButton":
+        vor, nach, zv, zn = u.get("vor") or {}, u.get("nach") or {}, u.get("vorZurueck") or {}, u.get("zurueck") or {}
+        if not (vor.get("neu") and nach and not nach.get("neu") and nahe(nach.get("g"), min(1, vor.get("g") or 0), 0.01) and nahe(nach.get("op"), 1, 0.01)
+                and (u.get("kal") or {}).get("neu") and (u.get("mail") or {}) and (u.get("kal") or {}).get("i") == u.get("soll")):
+            bad.append(f"neuer Klick mitten im Wechsel mit Sprung {u}")
+        if not (zv and not zv.get("neu") and zn.get("neu") and nahe(zn.get("g"), zv.get("g"), 0.01) and not (u.get("kalDanach") or {}).get("neu")):
+            bad.append(f"zurück auf den schrumpfenden mit Sprung {zv} → {zn}")
+        if (a.get("umgelenkt") or {}).get("bereich") != "tasksButton":
             bad.append(f"nach dem Umlenken {(a.get('umgelenkt') or {}).get('bereich')}")
         o = out.get("aus") or {}
         for k, ziel in (("reduziert", "calendarButton"), ("kontrast", "mailButton"), ("schalter", "calendarButton")):
             v = o.get(k) or {}
             kk = v.get("k") or {}
             if v.get("lauf") or kk.get("bereich") != ziel or not kk.get("ring") or math.dist(kk["ring"], kk.get("sym") or [0, 0]) > 1:
-                bad.append(f"{k}: Lauf {v.get('lauf')} Kreis {kk.get('bereich')} {kk.get('ring')} {kk.get('sym')}")
+                bad.append(f"{k}: Wechsel {v.get('lauf')} Kreis {kk.get('bereich')} {kk.get('ring')} {kk.get('sym')}")
         if not o.get("wiederAn"):
-            bad.append("Schalter wieder an: kein Lauf")
+            bad.append("Schalter wieder an: kein Wechsel")
         if o.get("umsortiert"):
-            bad.append("Lauf beim Umsortieren")
+            bad.append("Wechsel beim Umsortieren")
         nu = o.get("nachUmsortieren") or {}
-        if nu.get("z") != 0 or abs((nu.get("D") or 0) - 685) > 0.5 or (o.get("nachUmsortierenKreis") or {}).get("bereich") != "calendarButton":
+        if (nu.get("neu") or {}).get("i") != 0 or nu.get("D") != 500 or (o.get("nachUmsortierenKreis") or {}).get("bereich") != "calendarButton":
             bad.append(f"nach Umsortieren {nu} {(o.get('nachUmsortierenKreis') or {}).get('bereich')}")
         if sw.get("an") != "on" or not sw.get("float"):
             bad.append(f"schwebend nicht geöffnet {sw.get('an')} {sw.get('float')}")
-        elif sw.get("state") == "on" and not sw.get("lauf"):
-            bad.append("schwebend kein Lauf")
-        elif sw.get("lauf") and max((math.dist(p, q) for p, q in zip(sw.get("punkte") or [], ruhe)), default=0) < 30:
-            bad.append("schwebend bei 44 % keine Linie")
+        elif sw.get("state") == "on" and not (sw.get("lauf") and nahe((sw.get("neu") or {}).get("g"), 1.076, 0.005) and sw.get("alt")
+                                               and nahe(sw.get("ringNeu"), 38 * 1.076, 0.6)):
+            bad.append(f"schwebend kein gleicher Wechsel {sw.get('neu')} {sw.get('ringNeu')}")
         return not bad, f"abweichend: {bad} {out}"
-    check("Seitenleiste: Glasröhre läuft beim Wechsel als Lichtlinie zum neuen Bereich (Inhalt sofort, Linie erst nach dem alten "
-          "Kreis, 685 / 785 ms, Umlenken ohne Sprung, sichtbare Reihenfolge), kein Lauf beim Umsortieren, bei Bewegung reduzieren, "
-          "Kontrast erhöhen und mit „Color glow“ aus; schwebend gleich", sidebar_roehre_lauf, results)
+    check("Seitenleiste: Glasröhre wechselt ohne Linie – neuer Kreis wächst und federt (0,28 → 1,076 → 1), blitzt auf, alter schrumpft "
+          "in sein Symbol, beide enden nach 500 ms (Nachbar und Mail zu Settings), Inhalt sofort, neuer Klick ohne Sprung; kein Wechsel "
+          "beim Umsortieren, bei Bewegung reduzieren, Kontrast erhöhen und mit „Color glow“ aus; schwebend gleich", sidebar_roehre_lauf, results)
 
-    def sidebar_roehre_lauf_ringende():
-        # Glasröhre, Lauf (Board …UD8pw, designer 24.12.2026): um einen ganz stehenden Kreis (Anfang des Laufs am alten,
-        # gegen Ende am neuen Kreis) deckt sich die Lichtlinie mit dem ruhenden Ring; vorher stand bei einfacher Auflösung
-        # unten am Ring ein Punkt von 1 px über (Gecko misst Striche auf Bögen an einer gröberen Näherung, der Strich lief
-        # bis zu 1,5 px in die folgende Linie; jetzt Halbkreise als Vieleck mit genauer Länge, Mitten wie der Ring auf
-        # ganzen Bildpunkten). Gemessen am unteren Rand (Summe RGB): „punkt“ = wie viel die Mitte dunkler (dunkel: heller)
-        # ist als 2 bis 3 px daneben, höchstens 12 (dunkel 24) mehr als am ruhenden Ring (vorher hell 34 und 65, dunkel 28
-        # und 51 mehr; jetzt 0 bis 1, dunkel 17 bis 19); unter dem Ring die mittleren Bildpunkte wie am ruhenden Ring
-        # (≤ 30); die Linie ist dabei gezeichnet (linke Seite ohne Linie anders)
+    def sidebar_roehre_ruhelicht():
+        # Licht in Ruhe (Fassung 48, 26.12.2026; ersetzt die Lichtweite 36 px und die Prüfung zum Ende der Lichtlinie am
+        # Ring): kreisrund bis r = 29,8 px, der weite Schein des Rings entfällt; dazu ein Hauch an der Glaswand auf Höhe der
+        # Kreismitte, 17 px nach oben und unten. Gemessen gegen Schalter „Color glow“ aus (dort kein Licht): 24 px über und
+        # unter der Mitte und an der Glaswand ±10 px farbig, 31 px über und unter der Mitte, an der Glaswand ±22 px und 3 px
+        # außerhalb der Röhre gleich (≤ 3); Ring-Schatten ohne 14px/15px-Schein. Alle sechs Bereiche
         res = m.js(roehre_ein_js + r"""
           await groesse(1300, 800, 800); await ruhig(300);
-          // (feste Wartezeit mit Grund: in den ersten Sekunden nach dem Einhängen gibt es absichtlich keinen Lauf)
-          const rest = 8000 - w.performance.now(); if (rest > 0) await wait(rest);
-          const L = () => w.__mcRoehreLauf?.(), box = () => d.querySelector("#spacesToolbar > .mc-roehre");
-          const dunkel = w.matchMedia("(prefers-color-scheme: dark)").matches;
-          const lage = () => { const r = box().querySelector(".mc-roehre-ring").getBoundingClientRect();
-            return { cx: Math.round(r.left + r.width / 2), yb: Math.round(r.bottom) + 1, yl: Math.round(r.top + r.height / 2) }; };
-          const mess = async ({ cx, yb, yl }) => { const bm = await w.browsingContext.currentWindowGlobal.drawSnapshot(null, 1, "white");
+          const P = "extensions.mailcards.sidebarGlow", o = {};
+          const mess = async () => { await takt(2); const box = d.querySelector("#spacesToolbar > .mc-roehre"), ring = box.querySelector(".mc-roehre-glas > .mc-roehre-ring");
+            const rr = box.getBoundingClientRect(), ri = ring.getBoundingClientRect(), cx = ri.left + ri.width / 2, cy = ri.top + ri.height / 2;
+            const bm = await w.browsingContext.currentWindowGlobal.drawSnapshot(null, 1, "white");
             const cv = d.createElementNS("http://www.w3.org/1999/xhtml", "canvas"); cv.width = bm.width; cv.height = bm.height;
             const ctx = cv.getContext("2d"); ctx.drawImage(bm, 0, 0);
-            const lum = (x, y) => { const p = ctx.getImageData(x, y, 1, 1).data; return p[0] + p[1] + p[2]; };
-            let punkt = 0;
-            for (let y = yb - 3; y <= yb + 3; y++) {
-              const nb = (lum(cx - 3, y) + lum(cx + 2, y)) / 2, c = dunkel ? Math.max(lum(cx - 1, y), lum(cx, y)) : Math.min(lum(cx - 1, y), lum(cx, y));
-              punkt = Math.max(punkt, dunkel ? c - nb : nb - c);
-            }
-            const unten = [1, 2, 3].flatMap(k => [lum(cx - 1, yb + k), lum(cx, yb + k)]);
-            const seite = [...Array(5).keys()].map(k => lum(cx - 23 + k, yl));
-            return { punkt: Math.round(punkt), unten, seite }; };
-          const ruhe = async () => { w.__mcRoehreLaufHalt = undefined; await bis(() => !L(), "Lauf fertig", 3000).catch(() => {}); await ruhig(400); return mess(lage()); };
-          const o = { dpr: w.devicePixelRatio, dunkel };
+            const px = (x, y) => [...ctx.getImageData(Math.round(x), Math.round(y), 1, 1).data].slice(0, 3);
+            return { farbig: [px(cx, cy - 24), px(cx, cy + 24), px(rr.left + 1.5, cy - 10), px(rr.right - 1.5, cy + 10)],
+              leer: [px(cx, cy - 31), px(cx, cy + 31), px(rr.left + 1.5, cy - 22), px(rr.right - 1.5, cy + 22), px(rr.left - 3, cy), px(rr.right + 3, cy)],
+              schatten: getComputedStyle(ring).boxShadow }; };
           try {
-            await toMail(); const ruheMail = await ruhe();
-            for (const p of [0, 0.88]) {
-              await toMail(); await ruhe();
-              w.__mcRoehreLaufHalt = p; d.getElementById("addressBookButton").click(); await takt(3);
-              const lauf = !!L(), svg = box().querySelector(".mc-roehre-lauf"), pos = lage();
-              const mit = await mess(pos);
-              svg.style.visibility = "hidden"; await takt(2);
-              const ohne = await mess(pos); svg.style.visibility = "";
-              const r = p ? await ruhe() : ruheMail;
-              o[p] = { lauf, punkt: mit.punkt, ruhePunkt: r.punkt,
-                unten: Math.max(...mit.unten.map((v, i) => Math.abs(v - r.unten[i]))),
-                linie: Math.max(...mit.seite.map((v, i) => Math.abs(v - ohne.seite[i]))) };
+            for (const id of ["mailButton", "addressBookButton", "calendarButton", "tasksButton", "chatButton", "settingsButton"]) {
+              d.getElementById(id).click(); await bis(() => d.getElementById(id).classList.contains("current"), id, 5000);
+              await bis(() => !w.__mcRoehreLauf?.(), "Wechsel fertig", 3000).catch(() => {}); await ruhig(400);
+              const an = await mess();
+              Services.prefs.setBoolPref(P, false); await ruhig(300);
+              const aus = await mess();
+              Services.prefs.clearUserPref(P); await ruhig(300);
+              o[id] = { an, aus };
             }
-          } finally { w.__mcRoehreLaufHalt = undefined; await bis(() => !L(), "Lauf fertig", 3000).catch(() => {}); await toMail(); await ruhig(300); }
+          } finally { Services.prefs.clearUserPref(P); await toMail(); await ruhig(300); }
+          const pt = tm.tabInfo.find(t => t.mode.name == "preferencesTab"); if (pt) tm.closeTab(pt);
           return o;""")
-        dunkel = bool(res.get("dunkel"))
-        grenze = 24 if dunkel else 12
-        ok = all((lambda v: v.get("lauf") and v.get("punkt", 999) <= v.get("ruhePunkt", 0) + grenze and v.get("unten", 999) <= 30
-                  and v.get("linie", 0) >= 30)(res.get(k) or {}) for k in ("0", "0.88"))
-        return ok, f"Punkt ≤ ruhend + {grenze}, unter dem Ring gegen ruhenden Ring ≤ 30, Linie gezeichnet (≥ 30): {res}"
-    check("Seitenleiste: Lichtlinie der Glasröhre deckt sich um einen stehenden Kreis mit dem ruhenden Ring (kein Punkt unten am Ring)",
-          sidebar_roehre_lauf_ringende, results)
+        import math
+        bad = []
+        for id, v in res.items():
+            an, aus = v.get("an") or {}, v.get("aus") or {}
+            if min((math.dist(p, q) for p, q in zip(an.get("farbig") or [], aus.get("farbig") or [])), default=0) < 6:
+                bad.append(f"{id}: Licht oder Hauch fehlt")
+            if max((max(abs(x - y) for x, y in zip(p, q)) for p, q in zip(an.get("leer") or [], aus.get("leer") or [])), default=99) > 3:
+                bad.append(f"{id}: Licht reicht über 29,8 px, Hauch über 17 px oder aus der Röhre")
+            if "14px 5px" in an.get("schatten", "") or "15px 4px" in an.get("schatten", ""):
+                bad.append(f"{id}: weiter Schein des Rings noch da")
+        return not bad, f"abweichend: {bad} {res}"
+    check("Seitenleiste: Licht der Glasröhre in Ruhe kreisrund bis 29,8 px, Hauch an der Glaswand ±17 px, ohne weiten Schein des Rings, nichts außerhalb der Röhre (alle sechs Bereiche)",
+          sidebar_roehre_ruhelicht, results)
 
     def sidebar_roehre_lauf_webseite():
-        # Glasröhre, Lauf zum fünften Bereich Webseite: Thunderbird nimmt dem alten Knopf „current“ sofort weg, halo.spaces
-        # setzte es am fünften Knopf erst einen Moment später; dazwischen war kein Knopf aktiv, der Lauf entfiel und der
+        # Glasröhre, Wechsel zum fünften Bereich Webseite: Thunderbird nimmt dem alten Knopf „current“ sofort weg, halo.spaces
+        # setzte es am fünften Knopf erst einen Moment später; dazwischen war kein Knopf aktiv, der Wechsel entfiel und der
         # Kreis stand sofort am Ziel. Jetzt läuft er beim ersten Öffnen und bei schon offener Webseite, von der Webseite
-        # zurück nach Mail und zu Settings (Erweiterung als fünfter Bereich teilt den Weg, im leeren Profil keine da)
+        # zurück nach Mail und zu Settings (Erweiterung als fünfter Bereich teilt den Weg, im leeren Profil keine da);
+        # der Haken hält seit Fassung 48 in ms seit dem Loslassen (150 = Mitte des Wechsels von 500 ms)
         import http.server
         import threading
 
@@ -44840,14 +44859,14 @@ Neu
                 Services.prefs.setStringPref("extensions.mailcards.fifthSpaceUrl", "http://127.0.0.1:%d/");
                 Services.prefs.setStringPref("%s", "web"); await ruhig(500);
                 // Mail → Webseite, erstes Öffnen
-                w.__mcRoehreLaufHalt = 0.3; d.getElementById("chatButton").click();
+                w.__mcRoehreLaufHalt = 150; d.getElementById("chatButton").click();
                 await bis(() => tm.currentTabInfo.mode.name == "contentTab" && tm.currentTabInfo.browser?.currentURI?.spec.includes("127.0.0.1"), "Webseiten-Tab", 8000);
                 await bild(); await bild(); o.erstes = !!L(); await fertig();
                 // Webseite → Mail, Webseite → Settings
-                w.__mcRoehreLaufHalt = 0.3; d.getElementById("mailButton").click(); await bild(); await bild(); o.zuMail = !!L(); await fertig();
+                w.__mcRoehreLaufHalt = 150; d.getElementById("mailButton").click(); await bild(); await bild(); o.zuMail = !!L(); await fertig();
                 // Mail → Webseite bei schon offener Webseite
-                w.__mcRoehreLaufHalt = 0.3; d.getElementById("chatButton").click(); await bild(); await bild(); o.offen = !!L(); await fertig();
-                w.__mcRoehreLaufHalt = 0.3; d.getElementById("settingsButton").click(); await bild(); await bild(); o.zuSettings = !!L(); await fertig();
+                w.__mcRoehreLaufHalt = 150; d.getElementById("chatButton").click(); await bild(); await bild(); o.offen = !!L(); await fertig();
+                w.__mcRoehreLaufHalt = 150; d.getElementById("settingsButton").click(); await bild(); await bild(); o.zuSettings = !!L(); await fertig();
               } finally {
                 w.__mcRoehreLaufHalt = undefined;
                 for (const t of [...tm.tabInfo].slice(1)) tm.closeTab(t);
@@ -44858,8 +44877,8 @@ Neu
         finally:
             web.shutdown()
         ok = all(res.get(k) is True for k in ("erstes", "zuMail", "offen", "zuSettings"))
-        return ok, f"Lauf startet (erstes Öffnen, zu Mail, bei offener Webseite, zu Settings): {res}"
-    check("Seitenleiste: Lichtlinie der Glasröhre läuft auch zum fünften Bereich Webseite (erstes Öffnen und offene Webseite) und von ihm weg",
+        return ok, f"Wechsel startet (erstes Öffnen, zu Mail, bei offener Webseite, zu Settings): {res}"
+    check("Seitenleiste: Wechsel der Glasröhre läuft auch zum fünften Bereich Webseite (erstes Öffnen und offene Webseite) und von ihm weg",
           sidebar_roehre_lauf_webseite, results)
 
     def sidebar_roehre_haarlinie():

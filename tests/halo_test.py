@@ -20666,7 +20666,11 @@ def server_checks(m, results):
                 await bis(() => zeile(), "Zeile im Listenkopf", 3000);
                 const b = knopf(), cs = w.getComputedStyle(b);
                 out.verbindung = { zeile: zeile(), zahl: R(count).height > 0, knopf: !!b, size: cs.backgroundSize, w: Math.round(R(b).width),
-                  stroke: cs.stroke, soll: farbe("var(--mt-warn-icon)"), hStatus: Math.round(R(lh.querySelector(".mc-lh-status")).height) };
+                  stroke: cs.stroke, soll: farbe("var(--mt-warn-icon)"), hStatus: Math.round(R(lh.querySelector(".mc-lh-status")).height),
+                  h: Math.round(R(b).height), rand: [[2, 0.5], [-2, 0.5], [0.5, 2], [0.5, -2]].every(([dx, dy]) => {
+                    const r = R(b), x = dx > 1 || dx < -1 ? (dx > 0 ? r.left + dx : r.right + dx) : (r.left + r.right) / 2;
+                    const y = dy > 1 || dy < -1 ? (dy > 0 ? r.top + dy : r.bottom + dy) : (r.top + r.bottom) / 2;
+                    return hd.elementFromPoint(x, y) == b; }) };
                 // Klick: Popover wie in der Ordnerliste, Escape schließt
                 b.click();
                 await bis(() => panel()?.state == "open", "Popover offen", 3000);
@@ -20709,7 +20713,7 @@ def server_checks(m, results):
             v = res.get("verbindung") or {}
             ok = (res.get("ein") == {"zeile": None, "zahl": True}
                   and v.get("zeile") == f"No connection to {name}" and v.get("zahl") is False and v.get("knopf")
-                  and (v.get("size") or "").startswith("17.3") and v.get("w") == 18 and same_color(v.get("stroke"), v.get("soll"))
+                  and (v.get("size") or "").startswith("17.3") and v.get("w") == 28 and v.get("h") == 28 and v.get("rand") is True and same_color(v.get("stroke"), v.get("soll"))
                   and abs((v.get("hStatus") or 0) - 14) <= 1
                   and (res.get("pop") or {}).get("line") == f"Cannot connect to {name}." and (res.get("pop") or {}).get("buttons") == ["Try Again", "Account Settings…"]
                   and res.get("anmeldung") == f"Cannot sign in to {name}"

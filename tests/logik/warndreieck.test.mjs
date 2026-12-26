@@ -88,3 +88,16 @@ test("Warndreieck im Listenkopf: von mehreren Konten des offenen Ordners zählt 
   assert.equal(kontoKopfWahl([{ key: "a", zustand: null }, { key: "h", zustand: kontoZustand("imap", { voll: { stufe: "hinweis", prozent: 80 } }) }]), null);
   assert.equal(kontoKopfWahl([]), null);
 });
+
+test("Warndreieck im Listenkopf: Trefffläche 28 px wie in der Ordnerliste, die Zeile behält 18 px Platz", async () => {
+  const { readFileSync } = await import("node:fs");
+  const css = readFileSync(new URL("../../chrome/userChrome.css", import.meta.url), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+  const rumpf = css.match(/#mcListHeader \.mc-lh-status > \.mc-lh-warn \{([^}]*)\}/)[1];
+  const wert = name => rumpf.match(new RegExp(`(?:^|;|\\n)\\s*${name}\\s*:\\s*([^;!]+)`))?.[1].trim();
+  assert.equal(wert("width"), "28px");
+  assert.equal(wert("height"), "28px");
+  // negativer Rand: belegt in der Zeile weiter 18 px (Dreieck 2 px vor dem Rand wie bisher)
+  assert.equal(wert("margin-block"), "-5px");
+  const [anfang, ende] = wert("margin-inline").split(/\s+/).map(parseFloat);
+  assert.equal(28 + anfang + ende, 16);
+});

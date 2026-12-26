@@ -7377,7 +7377,8 @@ unified-toolbar {
 
 /* eine Zeile so hoch wie die der Zahl; Dauerzustand der Konten des offenen Ordners mit dem Dreieck davor (Kantenlänge
    14, Symbol von 18 mit Dreieck 14,5 entsprechend kleiner; ragt über die Zeile hinaus, ohne sie zu erhöhen), Klick
-   öffnet das Popover wie in der Ordnerliste */
+   öffnet das Popover wie in der Ordnerliste. Trefffläche 28 wie dort über einen größeren Knopf mit negativem Rand
+   (je Seite 5 px; Platz in der Zeile bleibt 18) */
 #mcListHeader .mc-lh-status {
   display: flex !important;
   align-items: center !important;
@@ -7394,12 +7395,12 @@ unified-toolbar {
   appearance: none !important;
   flex: none !important;
   box-sizing: border-box !important;
-  width: 18px !important;
-  height: 18px !important;
+  width: 28px !important;
+  height: 28px !important;
   min-width: 0 !important;
   min-height: 0 !important;
-  margin: 0 !important;
-  margin-inline-start: -2px !important;
+  margin-block: -5px !important;
+  margin-inline: -7px -5px !important;
   padding: 0 !important;
   border: none !important;
   border-radius: 0 !important;

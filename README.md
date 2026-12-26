@@ -6,7 +6,7 @@
 
 <p align="center">
   <b>A modern, colorful revamp of Thunderbird:</b><br>
-  dimensional glass surfaces, a neon glow on the active space, and clean design and powerful features for Mail, Calendar, Contacts, Tasks and Chat.
+  all your spaces in one glass tube, a neon ring around the active one, and clean design and powerful features for Mail, Calendar, Contacts, Tasks and Chat.
 </p>
 
 <p align="center">
@@ -23,7 +23,7 @@
 <p align="center">
   <a href="https://github.com/sruf79/halo-spaces/releases/latest"><b>Download the latest version</b></a>
   &nbsp;·&nbsp; <a href="#installation">Installation</a>
-  &nbsp;·&nbsp; <a href="#whats-new-in-3610">What's new</a>
+  &nbsp;·&nbsp; <a href="#whats-new-in-3620">What's new</a>
 </p>
 
 halo.spaces is **one package** for Thunderbird 153 or newer: the design, its own
@@ -176,11 +176,11 @@ The search field sits top right:
 
 ### Your spaces, your order
 
-<img src="screenshots/welcome.png" alt="Welcome window: weather, colours and what to show instead of Chat" width="38%" align="right">
+<img src="screenshots/welcome.png" alt="Welcome window: choosing what goes in the fifth space" width="38%" align="right">
 
-- **Drag** a space up or down in the spaces bar to reorder it, the others move out of the way; ⌘1 to ⌘5 follow your order
+- **Drag** a space up or down in the glass tube to reorder it, Settings included, the others move out of the way; ⌘1 to ⌘5 follow your order
 - Don't use Chat? Replace it with **the space of another add-on**, for example your favourite chat or notes add-on, or with **a website** you keep open all day, or with nothing at all
-- A short **welcome** after installing asks about weather, colours and Chat, everything else just works
+- A short **welcome** after installing asks three questions, one per page: weather, the fifth space and colours. Everything else just works
 - Options sit where they belong (preview lines in the View menu, birthdays in the calendar list); the rest is in **Settings → halo.spaces**, found by the settings search
 
 <br clear="right">
@@ -219,7 +219,7 @@ No `userChrome.css` is needed. An older copy of this theme in your profile's
 Options that belong to a view are set right there: preview lines under
 **View → Preview Lines**, the Collected Addresses book in
 the contact list's **…** menu, and the Birthdays calendar with its checkbox in the calendar list. Everything else is
-in **Settings → halo.spaces** (including the glow of the active space under "Color glow"; also via **Help → halo.spaces → Settings…**).
+in **Settings → halo.spaces** (including the light and motion in the glass tube under "Color glow"; also via **Help → halo.spaces → Settings…**).
 Changes take effect right away unless noted.
 
 ---------------------------------------------------------------

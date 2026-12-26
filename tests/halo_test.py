@@ -12019,6 +12019,66 @@ def menu_checks(m, results):
         return ok, f"{res}"
     check("Kontextmenü Mailliste: keine leeren Symbolplätze, alle Einträge an derselben Textkante (auch mit angehaktem Eintrag, „needsgutter“)", context_no_icons, results)
 
+    def menu_text_edge():
+        # Gleiche Textkante in allen Menüs, auch unter Windows und Linux: dort rückte Thunderbird in der Menüleiste und in
+        # den Menüs mit „gutter-popup“ (Ordnerliste) alle Einträge ohne Häkchen um 24 px + 0,5rem ein, „Favorite Folder“
+        # und „Work Offline“ standen außer der Reihe. Gemessen ab Popup-Rand: Text (bei eigenem Symbol das Symbol) bei 15 px
+        res = m.js(MENU_JS + r"""
+          const R = e => e.getBoundingClientRect(), round = x => Math.round(x * 10) / 10;
+          const measure = p => { const pr = R(p), rows = [];
+            for (const e of p.children) {
+              if (!/^(menu|menuitem)$/.test(e.localName) || !(R(e).height > 0)) continue;
+              const checkable = e.matches('[type="checkbox"], [type="radio"], [checked], [selected="true"]'), ic = e.querySelector(":scope > .menu-icon");
+              const own = !checkable && ic && R(ic).width > 0 ? R(ic) : null;
+              const tx = [...e.querySelectorAll(".menu-text, .menu-highlightable-text")].map(R).find(r => r.width > 0);
+              const x = own || tx; if (x) rows.push([e.getAttribute("label"), round(x.left - pr.left)]);
+            }
+            return rows; };
+          const check = item => { const ic = item.querySelector(":scope > .menu-icon"), s = item.ownerDocument.defaultView.getComputedStyle(ic);
+            return { checked: item.hasAttribute("checked"), display: s.display, visibility: s.visibility, w: round(R(ic).width), left: round(R(ic).left - R(item.parentNode).left) }; };
+          const out = { menus: {} };
+          const F = Ci.nsMsgFolderFlags.Favorite, fp = ad.getElementById("folderPaneContext");
+          const row = () => [...ad.querySelectorAll('#folderTree li[is="folder-tree-row"]')].find(li => li.uri == f.URI && R(li.querySelector(".container")).height > 0);
+          const had = f.flags & F;
+          try {
+            for (const fav of [true, false]) {
+              if (fav) f.setFlag(F); else f.clearFlag(F);
+              const el = (await bis(row, "Ordner Lesen in der Ordnerliste", 6000)).querySelector(".container"), r = R(el);
+              el.dispatchEvent(new a3.MouseEvent("contextmenu", { bubbles: true, cancelable: true, button: 2, clientX: r.left + 10, clientY: r.top + r.height / 2,
+                screenX: a3.mozInnerScreenX + r.left + 10, screenY: a3.mozInnerScreenY + r.top + r.height / 2 }));
+              await bis(() => fp.state == "open", "Kontextmenü der Ordnerliste", 4000); await ruhig(300);
+              const key = fav ? "favorit" : "ordner";
+              try { out.menus[key] = measure(fp); out[key] = check(ad.getElementById("folderPaneContext-favoriteFolder")); }
+              finally { fp.hidePopup(); await ruhig(400); }
+            }
+          } finally { if (had) f.setFlag(F); else f.clearFlag(F); }
+          await openContext();
+          const watch = ad.getElementById("mailContext-watchThread"), was = watch.getAttribute("checked");
+          try { watch.setAttribute("checked", "true"); await ruhig(200); out.menus.mail = measure(P); out.watch = check(watch); }
+          finally { if (was == null) watch.removeAttribute("checked"); else watch.setAttribute("checked", was); P.hidePopup(); await ruhig(400); }
+          // Menüleiste: am Mac zeichnet sie das System
+          if (Services.appinfo.OS != "Darwin") {
+            const tbm = d.getElementById("toolbar-menubar"), inactive = tbm.getAttribute("inactive");
+            for (const id of ["menu_FilePopup", "menu_EditPopup", "menu_View_Popup", "messageMenuPopup", "menu_HelpPopup"]) {
+              const p = d.getElementById(id);
+              p.openPopupAtScreen(w.screenX + 200, w.screenY + 100, false);
+              await bis(() => p.state == "open", "Menü " + id, 4000); await ruhig(400);
+              try { out.menus[id] = measure(p); } finally { p.hidePopup(); await ruhig(400); }
+            }
+            if (inactive != null) tbm.setAttribute("inactive", inactive); else tbm.removeAttribute("inactive");
+          }
+          return out;""")
+        menus = res.get("menus", {})
+        need = ["favorit", "ordner", "mail"] + ([] if sys.platform == "darwin" else ["menu_FilePopup", "menu_EditPopup", "menu_View_Popup", "messageMenuPopup", "menu_HelpPopup"])
+        bad = {k: [r for r in menus.get(k, []) if abs(r[1] - 15) > 1] for k in need}
+        bad = {k: v for k, v in bad.items() if v or len(menus.get(k, [])) < 3}
+        fav, plain, watch = res.get("favorit", {}), res.get("ordner", {}), res.get("watch", {})
+        ok = (not bad and fav.get("checked") is True and plain.get("checked") is False and watch.get("checked") is True
+              and all(c["display"] != "none" and c["visibility"] == "visible" and c["w"] >= 9 and c["left"] >= 0 for c in (fav, watch)))
+        kanten = {k: sorted({r[1] for r in v}) for k, v in menus.items()}
+        return ok, f"Textkanten {kanten}; Häkchen {fav}/{watch}; abweichend {bad}"
+    check("Menüs: Textanfang bei 15 px – Kontextmenü der Ordnerliste (Favorit und normal), Mailmenü mit Watch Thread, unter Windows/Linux auch die Menüleiste", menu_text_edge, results)
+
     def tag_menu():
         # Schlagwort-Menü wie die Schlagwort-Ordner (GitHub #50): Name in der normalen Textfarbe ohne „1 “ davor, davor ein
         # Ordnersymbol in der Schlagwortfarbe (Bild, gefüllt = gesetzt), kein Häkchen; markiert in der Schrift der Auswahl

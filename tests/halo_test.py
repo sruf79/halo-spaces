@@ -20014,7 +20014,9 @@ def server_checks(m, results):
               const frei = !w.__mcArchiveRunning();
               return { job: job == "haengt" ? job : !!job, failed: job?.failed?.length ?? null, error: job?.error?.slice(0, 80) ?? null, frei };""")
             return res.get("job") is True and (res.get("failed") or 0) > 0 and res.get("frei") is True, f"{res}"
-        check("Testkonto: Konto lokal archivieren – ein unerwarteter Fehler endet mit „Nicht kopiert“ statt im Zustand „läuft“, ein neuer Start ist möglich", archive_account_error, results)
+        check("Testkonto: Konto lokal archivieren – ein unerwarteter Fehler endet mit „Nicht kopiert“ statt im Zustand „läuft“, ein neuer Start ist möglich", archive_account_error, results,
+              # nach=: nur für die Verteilung der vier Teile (die Prüfung braucht keinen Zustand; Teil 2 lag knapp unter −10 %)
+              nach="Testkonto: Konto lokal archivieren – weiterer Lauf kopiert nur neue Mails (Message-ID), Kontakte und Kalender des Kontos in lokales Adressbuch und lokalen Kalender, ohne Duplikate")
 
         def archive_account_new():
             # Konto lokal archivieren 3/3: ein weiterer Lauf nach neuen Mails am Server kopiert genau die neuen (Vergleich

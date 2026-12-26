@@ -754,8 +754,10 @@ class ConversationCards {
       const r = paneOf(c)?.getBoundingClientRect();
       return b && r ? { left: b.left + r.left, top: b.top + r.top, width: r.width, height: r.height } : null;
     };
-    // wirksame Stufe des Mailtexts (Thunderbird rundet die eingestellte, wirksameStufe); stufe: eingestellte, sonst die jetzige
-    const zOf = (mp, stufe = mp?.browsingContext?.fullZoom || 1) => wirksameStufe(stufe, mp?.ownerDocument?.defaultView?.devicePixelRatio || 1);
+    // wirksame Stufe des Mailtexts: gemessen (gemesseneStufe), nur ohne Messung gerechnet (wirksameStufe); stufe:
+    // eingestellte, sonst die jetzige (die Endstufe erst nach dem Setzen lesen)
+    const zOf = (mp, stufe = mp?.browsingContext?.fullZoom || 1) => wirksameStufe(stufe, mp?.ownerDocument?.defaultView?.devicePixelRatio || 1,
+      gemesseneStufe(mp, stufe));
     // Zeiger in Pixeln des Fensters aus clientX/Y und der Lage des Dokuments, in dem das Ereignis liegt
     const docs = [{ doc: this.win.document, left: 0, top: 0, z: 1 }];
     for (const c of cards) {
@@ -1306,9 +1308,10 @@ class ConversationCards {
         if (MAIL_ZOOM != 1) {
           applyMailZoom(cdoc);
         }
-        // wirksame Stufe: Thunderbird rundet die eingestellte (wirksameStufe); mit der eingestellten blieb auf Retina
-        // unten Leerraum bzw. galt das Maß in cardViewCurrent bei hohen Karten nie als angekommen
-        const zoom = wirksameStufe(mp.browsingContext?.fullZoom || 1, cdoc.defaultView?.devicePixelRatio || 1);
+        // wirksame Stufe: Thunderbird rundet die eingestellte; gemessen (gemesseneStufe), nur ohne Messung gerechnet
+        // (wirksameStufe); mit der eingestellten blieb auf Retina unten Leerraum bzw. galt das Maß in cardViewCurrent
+        // bei hohen Karten nie als angekommen
+        const zoom = wirksameStufe(mp.browsingContext?.fullZoom || 1, cdoc.defaultView?.devicePixelRatio || 1, gemesseneStufe(mp));
         // gemerkter Überstand (Nachprüfen unten) gleich in die Zielhöhe: sonst setzte jeder weitere Lauf erst die Höhe
         // ohne ihn und dann wieder mit ihm, und ganz unten in der Konversation rutschte die Ansicht dabei hoch
         // (doppelt gezählt wird er nicht, bei anderer Breite neu gemessen: cardFitHeight)

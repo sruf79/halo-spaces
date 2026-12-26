@@ -15694,6 +15694,105 @@ def calendar_checks(m, results):
         return ok, f"{res}"
     check("Schnellfenster: gewähltes Segment heller als die Spur (auch dunkel)", quick_segment, results)
 
+    def quick_invitees():
+        # Neuer Termin – Teilnehmer ohne großes Fenster: „Add Invitees…“ öffnete Thunderbirds großes Termin-Fenster (und
+        # schloss das Schnellfenster). Jetzt nur Thunderbirds Fenster „Invite Attendees“ (hier Attrappe) über dem offenen
+        # Schnellfenster, das Feld zeigt die Namen, darunter die Einladungs-Einstellungen. Beim Schließen die eigene
+        # Rückfrage (Attrappe): „Cancel“ speichert und sendet nichts und öffnet mit allen Eingaben wieder, „Don’t Send“
+        # speichert ohne Versand, „Send“ sendet mit ausdrücklicher Versandart (AUTO, keine zweite Rückfrage von Thunderbird).
+        # Versand nur über eine Attrappe des Transports, nie echt. Ganztägig: Ende an das Fenster als Folgetag
+        res = m.js(CAL_CHECK_JS + r"""
+          const { ExtensionParent } = ChromeUtils.importESModule("resource://gre/modules/ExtensionParent.sys.mjs");
+          const g = ExtensionParent.GlobalManager.getExtension("%s").experimentAPIManager.global;
+          const { CalAttendee } = ChromeUtils.importESModule("resource:///modules/CalAttendee.sys.mjs");
+          const { MailServices: MS } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
+          const ident = (typeof acc != "undefined" && acc?.identities?.[0]) || MS.accounts.allIdentities[0];
+          if (!ident) return { ident: false };
+          const c = testCalendar();
+          const out = { ident: true, calls: [], asked: [], sent: [] };
+          const origDialog = g.quickAttendeesDialog, origAsk = g.confirmInvite, origTransport = cal.itip.getImipTransport;
+          const origKey = c.getProperty("imip.identity.key");
+          const all = async () => (await c.getItemsAsArray(Ci.calICalendar.ITEM_FILTER_ALL_ITEMS, 0, null, null)).filter(i => /^Halo Einladung/.test(i.title || ""));
+          // eigene Schleife: bis() wartet nicht auf async-Bedingungen
+          const saved = async (title, n = 1) => { for (let t = 0; t < 60; t++) { const a = (await all()).filter(i => i.title == title); if (a.length >= n) return a; await wait(100); } return (await all()).filter(i => i.title == title); };
+          const bigWin = () => [...Services.wm.getEnumerator(null)].some(x => /calendar-event-dialog\.xhtml/.test(x.location.href));
+          const person = (mail, name, o = {}) => { const x = new CalAttendee(); x.id = "mailto:" + mail; x.commonName = name; Object.assign(x, o); return x; };
+          const open = async () => { const li = [...d.querySelectorAll('#unifiedToolbarContent li[item-id="new-event"]')].find(vis);
+            li.querySelector("button").click();
+            const q = await till(() => { const p = d.getElementById("mcQuickPanel"); return p?.state == "open" && p.getBoundingClientRect().width > 0 && p; }, 4000);
+            await ruhig(300); return q; };
+          let answer = 1, qp = null;
+          try {
+            if (g.quickAttendeesDialog === undefined) out.noHook = true;
+            c.setProperty("imip.identity.key", ident.key);
+            cal.itip.getImipTransport = () => ({ type: "email", scheme: "mailto",
+              sendItems(to, itip) { out.sent.push({ to: to.map(a => a.id.toLowerCase()).sort(), mode: ["AUTO", "USER", "NONE"].find(k => itip.autoResponse === Ci.calIItipItem[k]) || itip.autoResponse, method: itip.responseMethod }); return true; } });
+            g.confirmInvite = async (win, question, text) => { out.asked.push([question, text]); return answer; };
+            g.quickAttendeesDialog = (win, args) => {
+              const p = d.getElementById("mcQuickPanel");
+              out.calls.push({ panel: p?.state, allDay: args.startTime.isDate, days: args.startTime.isDate ? args.endTime.subtractDate(args.startTime).days : null });
+              // wie Thunderbirds Fenster: ganztägig kommt das Ende als Folgetag hinein und als letzter Tag zurück
+              const end = args.endTime.clone(); if (end.isDate) end.day -= 1;
+              args.onOk([person(ident.email, "Halo Test", { role: "CHAIR" }), person("anna@example.invalid", "Anna Beispiel"), person("ben@example.invalid", "Ben Muster")],
+                person(ident.email, "Halo Test", { isOrganizer: true }), args.startTime, end);
+            };
+            await toWeek();
+            // 1) Teilnehmer wählen: Schnellfenster bleibt offen, kein großes Fenster
+            qp = await open(); if (!qp) return { ...out, open: false, visibility: d.visibilityState };
+            let f = qp.__mc;
+            f.title.value = "Halo Einladung Erste"; f.title.dispatchEvent(new w.Event("input", { bubbles: true }));
+            f.invitees.click(); await ruhig(400);
+            out.afterPick = { panel: qp.state, big: bigWin(), field: f.invitees.textContent, opts: vis(f.inviteOpts), notify: f.notify.checked, notifyOff: f.notify.disabled };
+            // 2) Cancel: nichts gespeichert, nichts gesendet, wieder offen mit allen Eingaben
+            answer = 1; qp.hidePopup();
+            qp = await till(() => out.asked.length == 1 && qp.state == "open" && qp.getBoundingClientRect().width > 0 && qp, 4000); await ruhig(300);
+            f = d.getElementById("mcQuickPanel").__mc;
+            out.cancel = { reopened: !!qp, saved: (await all()).length, sent: out.sent.length, title: f.title.value, field: f.invitees.textContent, notify: f.notify.checked };
+            // 3) Don’t Send: gespeichert mit Teilnehmern, nichts gesendet
+            answer = 2; if (qp) qp.hidePopup();
+            const a = await saved("Halo Einladung Erste");
+            out.dontSend = { saved: a.length, sent: out.sent.length, attendees: a[0]?.getAttendees().length, organizer: a[0]?.organizer?.id?.toLowerCase() == "mailto:" + ident.email.toLowerCase(),
+              notifyProp: a[0]?.getProperty("X-MOZ-SEND-INVITATIONS") };
+            // 4) ganztägig und Send: Fenster bekommt das Ende als Folgetag, Versand über die Attrappe mit AUTO
+            qp = await open(); if (!qp) return { ...out, open2: false };
+            f = qp.__mc;
+            f.title.value = "Halo Einladung Ganztag"; f.title.dispatchEvent(new w.Event("input", { bubbles: true }));
+            f.allDay.checked = true; f.allDay.dispatchEvent(new w.Event("change", { bubbles: true })); await ruhig(200);
+            f.invitees.click(); await ruhig(400);
+            answer = 0; qp.hidePopup();
+            const b = await saved("Halo Einladung Ganztag");
+            await till(() => out.sent.length, 3000);
+            const bi = b[0];
+            out.send = { saved: b.length, asked: out.asked.length, allDay: bi?.startDate.isDate, days: bi ? bi.endDate.subtractDate(bi.startDate).days : null, sent: out.sent, big: bigWin() };
+          } finally {
+            g.quickAttendeesDialog = origDialog; g.confirmInvite = origAsk; cal.itip.getImipTransport = origTransport;
+            const p = d.getElementById("mcQuickPanel"); if (p && p.state != "closed") { p.__mcDiscard?.(); await ruhig(300); }
+            for (const x of [...Services.wm.getEnumerator(null)]) if (/calendar-event-dialog\.xhtml/.test(x.location.href)) x.close();
+            await ruhig(300);
+            for (const x of await all()) { try { await c.deleteItem(x); } catch {} }
+            if (origKey) c.setProperty("imip.identity.key", origKey); else c.deleteProperty("imip.identity.key");
+          }
+          return out;""" % ADDON_ID)
+        if res.get("open") is False:
+            return res.get("visibility") == "hidden", f"Schnellfenster nicht offen {res}"
+        calls, pick, cn, ds, sd = res.get("calls") or [], res.get("afterPick") or {}, res.get("cancel") or {}, res.get("dontSend") or {}, res.get("send") or {}
+        asked = res.get("asked") or []
+        sent = sd.get("sent") or []
+        ok = (res.get("ident") and not res.get("noHook") and len(calls) == 2
+              and calls[0] == {"panel": "open", "allDay": False, "days": None}
+              and pick.get("panel") == "open" and pick.get("big") is False and pick.get("field") == "Anna Beispiel, Ben Muster"
+              and pick.get("opts") and pick.get("notify") is True and pick.get("notifyOff") is False
+              and len(asked) == 3 and asked[0] == ["Send invitation to 2 people?", "Anna Beispiel, Ben Muster"]
+              and cn.get("reopened") and cn.get("saved") == 0 and cn.get("sent") == 0 and cn.get("title") == "Halo Einladung Erste"
+              and cn.get("field") == "Anna Beispiel, Ben Muster" and cn.get("notify") is True
+              and ds.get("saved") == 1 and ds.get("sent") == 0 and ds.get("attendees") == 3 and ds.get("organizer") and ds.get("notifyProp") == "TRUE"
+              and calls[1].get("allDay") is True and calls[1].get("days") == 1
+              and sd.get("saved") == 1 and sd.get("allDay") is True and sd.get("days") == 1 and sd.get("big") is False
+              and len(sent) == 1 and sent[0].get("mode") == "AUTO" and sent[0].get("method") == "REQUEST"
+              and sent[0].get("to") == ["mailto:anna@example.invalid", "mailto:ben@example.invalid"])
+        return ok, f"{res}"
+    check("Schnellfenster: Teilnehmer ohne großes Fenster – „Invite Attendees“ über dem offenen Fenster, Namen im Feld, Rückfrage vor dem Versand (Cancel speichert nichts, Don’t Send ohne Versand, Send mit ausdrücklicher Versandart), ganztägig mit Folgetag", quick_invitees, results)
+
     def quick_allday_calrow():
         # Schnellfenster: „All Day“ als macOS-Kästchen (früher grau gefülltes Systemkästchen ohne Rand, wirkte deaktiviert);
         # Kalendername 8 px hinter dem Farbpunkt statt ca. 21 px (Innenabstand der Auswahl)

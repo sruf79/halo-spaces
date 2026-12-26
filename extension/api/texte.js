@@ -716,7 +716,14 @@ const DE = {
   "None available": "Keine vorhanden",
   "The active space glows softly in the sidebar.": "Der aktive Bereich leuchtet sanft in der Seitenleiste.",
   "Yes, let it glow": "Ja, gern mit Leuchten",
-  "No, keep it clean": "Nein, lieber schlicht"
+  "No, keep it clean": "Nein, lieber schlicht",
+  "Send invitation to {name}?": "Einladung an {name} senden?",
+  "Send invitation to {n} people?": "Einladung an {n} Personen senden?",
+  "Don’t Send": "Nicht senden",
+  "Notify attendees": "Teilnehmer benachrichtigen",
+  "Separate invitation per attendee": "Separate Einladung pro Teilnehmer",
+  "Disallow counter proposals": "Gegenvorschläge nicht zulassen",
+  "This calendar can’t send invitations.": "Dieser Kalender kann keine Einladungen senden."
 };
 const FR = {
   "“{s}” has not been sent yet because its drafts folder cannot be read. Open the folder so Thunderbird can repair it; the message will then be sent.": "« {s} » n’a pas encore été envoyé, car son dossier Brouillons est illisible. Ouvrez le dossier pour que Thunderbird le répare ; le message sera ensuite envoyé.",
@@ -1418,7 +1425,14 @@ const FR = {
   "None available": "Aucun disponible",
   "The active space glows softly in the sidebar.": "L’espace actif brille doucement dans la barre latérale.",
   "Yes, let it glow": "Oui, avec la lueur",
-  "No, keep it clean": "Non, en toute sobriété"
+  "No, keep it clean": "Non, en toute sobriété",
+  "Send invitation to {name}?": "Envoyer l’invitation à {name} ?",
+  "Send invitation to {n} people?": "Envoyer l’invitation à {n} personnes ?",
+  "Don’t Send": "Ne pas envoyer",
+  "Notify attendees": "Avertir les participants",
+  "Separate invitation per attendee": "Invitation séparée pour chaque participant",
+  "Disallow counter proposals": "Interdire les contre-propositions",
+  "This calendar can’t send invitations.": "Ce calendrier ne peut pas envoyer d’invitations."
 };
 const ES = {
   "“{s}” has not been sent yet because its drafts folder cannot be read. Open the folder so Thunderbird can repair it; the message will then be sent.": "«{s}» aún no se ha enviado porque no se puede leer su carpeta de borradores. Abre la carpeta para que Thunderbird la repare; después se enviará el mensaje.",
@@ -2120,7 +2134,14 @@ const ES = {
   "None available": "Ninguno disponible",
   "The active space glows softly in the sidebar.": "El espacio activo brilla suavemente en la barra lateral.",
   "Yes, let it glow": "Sí, que brille",
-  "No, keep it clean": "No, mejor sencillo"
+  "No, keep it clean": "No, mejor sencillo",
+  "Send invitation to {name}?": "¿Enviar invitación a {name}?",
+  "Send invitation to {n} people?": "¿Enviar invitación a {n} personas?",
+  "Don’t Send": "No enviar",
+  "Notify attendees": "Notificar a los asistentes",
+  "Separate invitation per attendee": "Invitación individual por asistente",
+  "Disallow counter proposals": "No permitir contrapropuestas",
+  "This calendar can’t send invitations.": "Este calendario no puede enviar invitaciones."
 };
 const IT = {
   "“{s}” has not been sent yet because its drafts folder cannot be read. Open the folder so Thunderbird can repair it; the message will then be sent.": "«{s}» non è ancora stato inviato perché la sua cartella Bozze non è leggibile. Apri la cartella perché Thunderbird la ripari; poi il messaggio verrà inviato.",
@@ -2822,6 +2843,13 @@ const IT = {
   "None available": "Nessuno disponibile",
   "The active space glows softly in the sidebar.": "Lo spazio attivo brilla delicatamente nella barra laterale.",
   "Yes, let it glow": "Sì, con il bagliore",
-  "No, keep it clean": "No, meglio semplice"
+  "No, keep it clean": "No, meglio semplice",
+  "Send invitation to {name}?": "Inviare l’invito a {name}?",
+  "Send invitation to {n} people?": "Inviare l’invito a {n} persone?",
+  "Don’t Send": "Non inviare",
+  "Notify attendees": "Avvisa i partecipanti",
+  "Separate invitation per attendee": "Invito separato per ogni partecipante",
+  "Disallow counter proposals": "Non consentire controproposte",
+  "This calendar can’t send invitations.": "Questo calendario non può inviare inviti."
 };
 const TRANSLATIONS = { de: DE, fr: FR, es: ES, it: IT };

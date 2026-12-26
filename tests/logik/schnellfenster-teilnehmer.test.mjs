@@ -1,0 +1,73 @@
+// Schnellfenster: Teilnehmer ohne Thunderbirds großes Fenster – wer gezählt wird, wann vor dem Versand gefragt wird,
+// was die Antworten bedeuten und wie die Zeiten aus „Invite Attendees“ zurück in die Felder kommen
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { lade } from "./lader.mjs";
+
+const { quickInvitees, quickPersonName, quickInviteStep, quickInviteQuestion, quickInviteAnswer, quickInviteTimes,
+  QUICK_FIELDS } = lade();
+const person = (id, commonName = "") => ({ id, commonName });
+// Objekte aus der Umgebung des Laders (anderer Realm) für deepEqual in eigene umwandeln
+const plain = x => JSON.parse(JSON.stringify(x));
+
+test("Schnellfenster Teilnehmer: der Organisator selbst zählt nicht mit, Groß-/Kleinschreibung und mailto egal", () => {
+  const org = person("mailto:Halo@Example.invalid", "Halo Test");
+  const list = [person("mailto:halo@example.invalid", "Halo Test"), person("mailto:anna@example.invalid", "Anna Beispiel"),
+    person("ben@example.invalid")];
+  assert.deepEqual([...quickInvitees(list, org).map(a => a.id)], ["mailto:anna@example.invalid", "ben@example.invalid"]);
+  assert.equal(quickInvitees(list, null).length, 3);
+  assert.equal(quickInvitees(null, org).length, 0);
+  assert.equal(quickInvitees([person("")], org).length, 0);
+});
+
+test("Schnellfenster Teilnehmer: Name, sonst Adresse ohne mailto", () => {
+  assert.equal(quickPersonName(person("mailto:anna@example.invalid", " Anna Beispiel ")), "Anna Beispiel");
+  assert.equal(quickPersonName(person("MAILTO:ben@example.invalid")), "ben@example.invalid");
+});
+
+test("Schnellfenster Teilnehmer: Rückfrage nur mit Personen, Organisator und „Notify attendees“, nie beim Beenden", () => {
+  const ja = { people: 2, organizer: {}, notify: true, quitting: false };
+  assert.equal(quickInviteStep(ja), "ask");
+  assert.equal(quickInviteStep({ ...ja, people: 0 }), "none");
+  assert.equal(quickInviteStep({ ...ja, organizer: null }), "none");
+  assert.equal(quickInviteStep({ ...ja, notify: false }), "none");
+  assert.equal(quickInviteStep({ ...ja, quitting: true }), "none");
+});
+
+test("Schnellfenster Teilnehmer: Einzahl mit Namen, Mehrzahl mit Zahl", () => {
+  assert.equal(quickInviteQuestion([person("mailto:anna@example.invalid", "Anna Beispiel")]), "Send invitation to Anna Beispiel?");
+  assert.equal(quickInviteQuestion([person("a@example.invalid"), person("b@example.invalid"), person("c@example.invalid")]),
+    "Send invitation to 3 people?");
+});
+
+test("Schnellfenster Teilnehmer: Send sendet, Don’t Send speichert still, Cancel speichert und sendet nichts", () => {
+  assert.deepEqual(plain(quickInviteAnswer(0)), { save: true, send: true });
+  assert.deepEqual(plain(quickInviteAnswer(2)), { save: true, send: false });
+  assert.deepEqual(plain(quickInviteAnswer(1)), { save: false, send: false });
+  // unbekannte Antwort (Fenster anders geschlossen): wie Cancel, nie senden
+  assert.deepEqual(plain(quickInviteAnswer(undefined)), { save: false, send: false });
+});
+
+test("Schnellfenster Teilnehmer: Zeiten aus „Invite Attendees“ – ganztägig ein und zwei Tage, mit Uhrzeit", () => {
+  const dt = (y, m, d, h = 0, min = 0, isDate = false) => ({ year: y, month: m, day: d, hour: h, minute: min, second: 0, isDate });
+  const iso = x => `${x.getFullYear()}-${x.getMonth() + 1}-${x.getDate()} ${x.getHours()}:${x.getMinutes()}`;
+  // eintägig: Thunderbirds Fenster liefert ganztägig den letzten Tag (es zieht den Folgetag beim Öffnen ab), das
+  // Feld zeigt denselben Tag; vorher hätte ein Tag mehr abgezogen ein Ende vor dem Beginn ergeben
+  let t = quickInviteTimes(dt(2026, 11, 28, 0, 0, true), dt(2026, 11, 28, 0, 0, true));
+  assert.deepEqual([t.allDay, iso(t.start), iso(t.end)], [true, "2026-12-28 0:0", "2026-12-28 0:0"]);
+  // zweitägig, über den Monatswechsel: letzter Tag bleibt der 1. Januar
+  t = quickInviteTimes(dt(2026, 11, 31, 0, 0, true), dt(2027, 0, 1, 0, 0, true));
+  assert.deepEqual([t.allDay, iso(t.start), iso(t.end)], [true, "2026-12-31 0:0", "2027-1-1 0:0"]);
+  // Ende vor dem Beginn (kaputte Angabe): ein Tag am Beginn
+  t = quickInviteTimes(dt(2026, 11, 28, 0, 0, true), dt(2026, 11, 27, 0, 0, true));
+  assert.equal(iso(t.end), "2026-12-28 0:0");
+  // mit Uhrzeit: Wanduhrzeit wie geliefert
+  t = quickInviteTimes(dt(2026, 11, 28, 14, 30), dt(2026, 11, 28, 15, 45));
+  assert.deepEqual([t.allDay, iso(t.start), iso(t.end)], [false, "2026-12-28 14:30", "2026-12-28 15:45"]);
+});
+
+test("Schnellfenster Teilnehmer: Einladungs-Einstellungen zählen als Eingabe und kommen nach Cancel zurück", () => {
+  for (const k of ["notify", "undisclose", "noCounter"]) {
+    assert.ok(QUICK_FIELDS.includes(k), k);
+  }
+});

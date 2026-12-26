@@ -8,7 +8,7 @@ const { quickFieldState, quickTitle, parseNatural, wallDate } = lade();
 const TEXT = ["title", "location", "notes", "startDate", "startTime", "endDate", "endTime", "dueDate", "dueTime",
   "repeat", "alert", "showAs", "privacy", "priority", "category", "timezone", "calendar"];
 const felder = () => Object.fromEntries([...TEXT.map(k => [k, { type: "text", value: "" }]),
-  ["allDay", { type: "checkbox", checked: false }], ["hasDue", { type: "checkbox", checked: false }]]);
+  ...["allDay", "hasDue", "notify", "undisclose", "noCounter"].map(k => [k, { type: "checkbox", checked: false }])]);
 
 test("Schnellfenster: jedes Feld zählt als Eingabe", () => {
   const start = quickFieldState(felder());
@@ -18,7 +18,7 @@ test("Schnellfenster: jedes Feld zählt als Eingabe", () => {
     f[k].value = "x";
     assert.notEqual(quickFieldState(f), start, k);
   }
-  for (const k of ["allDay", "hasDue"]) {
+  for (const k of ["allDay", "hasDue", "notify", "undisclose", "noCounter"]) {
     const f = felder();
     f[k].checked = true;
     assert.notEqual(quickFieldState(f), start, k);

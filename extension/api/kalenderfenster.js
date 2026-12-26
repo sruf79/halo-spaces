@@ -40,7 +40,8 @@ function windowProtocol() {
 // neues Feld im Schnellfenster gehört hierher, sonst ginge seine Eingabe
 // verloren (tests/logik/schnellfenster.test.mjs)
 const QUICK_FIELDS = ["title", "location", "notes", "allDay", "startDate", "startTime", "endDate", "endTime",
-  "hasDue", "dueDate", "dueTime", "repeat", "alert", "showAs", "privacy", "priority", "category", "timezone", "calendar"];
+  "hasDue", "dueDate", "dueTime", "repeat", "alert", "showAs", "privacy", "priority", "category", "timezone", "calendar",
+  "notify", "undisclose", "noCounter"];
 function quickFieldState(f) {
   return JSON.stringify(QUICK_FIELDS
     .map(k => (f[k].type == "checkbox" ? f[k].checked : String(f[k].value).trim())));
@@ -136,6 +137,62 @@ function quickCatPick(now, value, max) {
   }
   return now.length < max ? [...now, value] : null;
 }
+
+// Teilnehmer im Schnellfenster, ohne Thunderbirds großes Fenster (RSnwM Teil 5). Personen: Teilnehmer ohne den
+// Organisator selbst (Thunderbirds Fenster führt ihn als ersten Teilnehmer mit)
+const noMailto = id => String(id || "").replace(/^mailto:/i, "").toLowerCase();
+function quickInvitees(attendees, organizer) {
+  const own = noMailto(organizer?.id);
+  return (attendees || []).filter(a => a?.id && noMailto(a.id) != own);
+}
+// Name einer Person in Feld und Rückfrage: Name, sonst Adresse ohne „mailto:“
+function quickPersonName(a) {
+  return String(a?.commonName || "").trim() || String(a?.id || "").replace(/^mailto:/i, "");
+}
+// Versand beim Speichern (designer 22.12.2026, Antwort 1): Rückfrage nur mit Personen, Organisator und
+// „Notify attendees“; sonst speichern ohne Senden. Wird Thunderbird beendet, nie senden und nie fragen
+function quickInviteStep({ people, organizer, notify, quitting }) {
+  return people > 0 && !!organizer && !!notify && !quitting ? "ask" : "none";
+}
+// Rückfrage eines neuen Termins, Einzahl mit dem Namen, Mehrzahl mit der Zahl
+function quickInviteQuestion(people) {
+  return people.length == 1
+    ? tr("Send invitation to {name}?", { name: quickPersonName(people[0]) })
+    : tr("Send invitation to {n} people?", { n: people.length });
+}
+// Antwort der Rückfrage (Knopf wie confirmEx: 0 „Send“, 1 „Cancel“/Escape, 2 „Don’t Send“): „Cancel“ speichert nichts
+// und sendet nichts (zurück ins Schnellfenster mit allen Eingaben)
+function quickInviteAnswer(button) {
+  if (button === 0) {
+    return { save: true, send: true };
+  }
+  return button === 2 ? { save: true, send: false } : { save: false, send: false };
+}
+// Zeiten aus Thunderbirds Fenster „Invite Attendees“ zurück in die Felder (start/end mit year, month, day, hour,
+// minute, isDate, schon in der Zone der Felder). Ganztägig bekommt es das Ende als Folgetag, zieht beim Öffnen einen
+// Tag ab und liefert den letzten Tag zurück (calendar-event-dialog-attendees.js), so wie die Felder ihn zeigen
+// (eintägig: Ende = Beginn)
+function quickInviteTimes(start, end) {
+  if (start.isDate) {
+    const s = new Date(start.year, start.month, start.day);
+    const e = end ? new Date(end.year, end.month, end.day) : s;
+    return { allDay: true, start: s, end: e < s ? s : e };
+  }
+  return { allDay: false, start: wallDate(start), end: wallDate(end || start) };
+}
+// Thunderbirds Fenster „Invite Attendees“ (modal; eigene Funktion: der Test ersetzt sie, Marionette schlösse es selbst)
+var quickAttendeesDialog = (w, args) => w.openDialog("chrome://calendar/content/calendar-event-dialog-attendees.xhtml",
+  "_blank", "chrome,titlebar,modal,resizable,centerscreen", args);
+// Rückfrage vor dem Versand (Karte wie die übrigen Rückfragen); Ergebnis wie confirmEx: 0 „Send“, 1 „Cancel“,
+// 2 „Don’t Send“ (eigene Funktion: der Test ersetzt sie, Marionette schlösse den Dialog selbst)
+var confirmInvite = async (win, question, text) => {
+  const P = Services.prompt;
+  const flags = P.BUTTON_POS_0 * P.BUTTON_TITLE_IS_STRING + P.BUTTON_POS_1 * P.BUTTON_TITLE_CANCEL +
+    P.BUTTON_POS_2 * P.BUTTON_TITLE_IS_STRING + P.BUTTON_POS_0_DEFAULT;
+  const result = await P.asyncConfirmEx(win.browsingContext.top, P.MODAL_TYPE_WINDOW, question, text, flags,
+    tr("Send"), null, tr("Don’t Send"), null, false);
+  return result.getProperty("buttonNumClicked");
+};
 
 // Zeile „Time Zone“ im Schnellfenster (Einstellungen › Calendar „Time zone support“). Ohne eigene Wahl
 // gilt Thunderbirds gemerktes Häkchen „Show Time Zones“ aus dem großen Termin-Fenster, sonst aus
@@ -424,6 +481,15 @@ class EnhancerKalender {
       f.main = el("div", { class: "mc-qc-main" }, el("div", { class: "mc-qc-card mc-qc-titlecard" }, f.title), f.time);
       f.location = el("input", { class: "mc-qc-card mc-qc-field mc-ev-only", type: "text", placeholder: tr("Add Location") });
       f.invitees = el("button", { type: "button", class: "mc-qc-card mc-qc-field mc-qc-placeholder mc-ev-only" }, tr("Add Invitees…"));
+      // Einladungs-Einstellungen unter „Add Invitees…“, nur mit Teilnehmern (designer 20.12.2026, Punkt 1 c)
+      f.notify = el("input", { type: "checkbox" });
+      f.undisclose = el("input", { type: "checkbox" });
+      f.noCounter = el("input", { type: "checkbox" });
+      f.inviteNote = el("div", { class: "mc-qc-invnote" }, tr("This calendar can’t send invitations."));
+      const option = (input, label) => el("label", { class: "mc-qc-invopt" }, input, el("span", {}, label));
+      f.inviteOpts = el("div", { class: "mc-qc-card mc-qc-invopts mc-ev-only" },
+        option(f.notify, tr("Notify attendees")), option(f.undisclose, tr("Separate invitation per attendee")),
+        option(f.noCounter, tr("Disallow counter proposals")), f.inviteNote);
       f.calendar = el("select", { class: "mc-qc-calsel" });
       f.calCard = el("div", { class: "mc-qc-card mc-qc-field mc-qc-calcard" }, f.calendar);
       // Kategorien: Karte unter der Kalenderwahl, nur aufgeklappt. Der Wert liegt als Text in einem versteckten
@@ -438,7 +504,7 @@ class EnhancerKalender {
       f.del = el("button", { type: "button", class: "mc-qc-btn mc-qc-delete" }, tr("Delete"));
       const root = el("div", { class: "mc-qc" },
         el("div", { class: "mc-qc-seg" }, f.segEvent, f.segTask),
-        f.main, f.location, f.invitees, f.calCard, f.catCard, f.notes,
+        f.main, f.location, f.invitees, f.inviteOpts, f.calCard, f.catCard, f.notes,
         el("div", { class: "mc-qc-footer" }, f.del),
       );
       panel.append(root);
@@ -483,6 +549,7 @@ class EnhancerKalender {
         updateColor();
         updatePrivacy();
         updateCategory();
+        updateInvite();
       };
       const selectedCalendar = () => cal.manager.getCalendarById(f.calendar.value);
       // Zeitzone: eigene Zone, zuletzt benutzte, „Other…“ (Thunderbirds Auswahl). Die Felder Starts/Ends
@@ -526,6 +593,41 @@ class EnhancerKalender {
         f.catText.textContent = list.length ? list.join(", ") : tr("Add Category");
         f.catBtn.toggleAttribute("data-empty", !list.length);
       };
+      // Teilnehmer: das Feld zeigt die Namen, darunter die Einladungs-Einstellungen. Senden kann nur ein Kalender mit
+      // E-Mail-Identität (dann gibt es einen Organisator); sonst bleiben die Teilnehmer, und die Karte sagt es
+      const inviteOrganizer = () => {
+        const att = panel.__mcAtt;
+        if (!att?.organizer) {
+          return null;
+        }
+        // anderer Kalender gewählt: Organisator wie in Thunderbirds Fenster nachziehen
+        const c = selectedCalendar();
+        const id = c?.getProperty("organizerId");
+        if (!id || noMailto(id) == noMailto(att.organizer.id)) {
+          return att.organizer;
+        }
+        const o = att.organizer.clone();
+        o.id = cal.email.removeMailTo(id);
+        o.commonName = c.getProperty("organizerCN");
+        return o;
+      };
+      const updateInvite = () => {
+        const att = panel.__mcAtt;
+        const people = quickInvitees(att?.attendees, att?.organizer);
+        root.toggleAttribute("data-invitees", people.length > 0);
+        f.invitees.textContent = people.length ? people.map(quickPersonName).join(", ") : tr("Add Invitees…");
+        f.invitees.classList.toggle("mc-qc-placeholder", !people.length);
+        const can = !!(att?.organizer && selectedCalendar()?.getProperty("imip.identity"));
+        f.notify.disabled = !can;
+        f.notify.checked = can && !!panel.__mcNotifyWant;
+        f.undisclose.disabled = !f.notify.checked;
+        f.inviteNote.hidden = can || !people.length;
+      };
+      panel.__mcUpdateInvite = updateInvite;
+      f.notify.addEventListener("change", () => {
+        panel.__mcNotifyWant = f.notify.checked;
+        updateInvite();
+      });
       const updateColor = () => {
         root.style.setProperty("--mc-qc-color", color(selectedCalendar()));
         panel.__mcGhost?.style.setProperty("--mc-ghost-color", color(selectedCalendar()));
@@ -595,7 +697,8 @@ class EnhancerKalender {
         values: Object.fromEntries(QUICK_FIELDS.map(k => [k, f[k].type == "checkbox" ? f[k].checked : f[k].value])),
         exact: [f.startDate.__mcExact, f.endDate.__mcExact],
         custom: [f.repeat, f.alert].map(x => customOption(x).textContent),
-        state: Object.fromEntries(["__mcRecurrence", "__mcAlertSpec", "__mcParsed", "__mcManualTime", "__mcDefaults", "__mcKeep"].map(k => [k, panel[k]])),
+        state: Object.fromEntries(["__mcRecurrence", "__mcAlertSpec", "__mcParsed", "__mcManualTime", "__mcDefaults", "__mcKeep",
+          "__mcAtt", "__mcNotifyWant"].map(k => [k, panel[k]])),
         attributes: ["data-expanded", "data-allday", "data-due", "data-due-notime", "data-tz"].filter(a => root.hasAttribute(a)),
         opened: panel.__mcOpened,
         uid: panel.__mcUid || cal.getUUID(),
@@ -627,6 +730,7 @@ class EnhancerKalender {
           });
           from.attributes.forEach(a => root.toggleAttribute(a, true));
           panel.__mcSetLastStart(when(f.startDate, f.startTime));
+          updateInvite();
           updateSummary();
         } else if (from.literal) {
           // abgelehnte Aufgabe aus der Zeile „New Task“: Titel wie getippt, keine Zeiterkennung
@@ -1059,6 +1163,7 @@ class EnhancerKalender {
       f.calendar.addEventListener("change", updateColor);
       f.calendar.addEventListener("change", updatePrivacy);
       f.calendar.addEventListener("change", updateCategory);
+      f.calendar.addEventListener("change", updateInvite);
       for (const input of [f.showAs, f.privacy, f.priority]) {
         input.addEventListener("change", updateSummary);
       }
@@ -1403,6 +1508,26 @@ class EnhancerKalender {
             item.setProperty("LOCATION", loc);
           }
           item.setProperty("TRANSP", f.showAs.value);
+          // Teilnehmer und Einladungs-Einstellungen wie Thunderbirds saveItem (calendar-item-iframe.js)
+          const att = panel.__mcAtt;
+          if (att?.attendees?.length) {
+            const organizer = inviteOrganizer();
+            if (organizer) {
+              item.organizer = organizer;
+            }
+            for (const a of att.attendees) {
+              item.addAttendee(a.clone());
+            }
+            if (!f.notify.disabled) {
+              item.setProperty("X-MOZ-SEND-INVITATIONS", f.notify.checked ? "TRUE" : "FALSE");
+            }
+            if (!f.undisclose.disabled) {
+              item.setProperty("X-MOZ-SEND-INVITATIONS-UNDISCLOSED", f.undisclose.checked ? "TRUE" : "FALSE");
+            }
+            if (f.noCounter.checked) {
+              item.setProperty("X-MICROSOFT-DISALLOW-COUNTER", "TRUE");
+            }
+          }
           if (!plain && f.repeat.value == "CUSTOM" && panel.__mcRecurrence) {
             const info = panel.__mcRecurrence.clone();
             info.item = item;
@@ -1463,7 +1588,36 @@ class EnhancerKalender {
         const adding = new Promise(resolve => (added = resolve));
         panel.__mcAdding = adding;
         try {
-          await w.doTransaction("add", item, calendar, null, null);
+          // Einladungen nie still (designer 22.12.2026): mit Teilnehmern und „Notify attendees“ vorher fragen. Die Art
+          // des Versands geht immer ausdrücklich mit, sonst fragte Thunderbird zusätzlich selbst (Rückfall „USER“)
+          const people = state.mode == "event" ? quickInvitees(item.getAttendees(), item.organizer) : [];
+          const step = quickInviteStep({
+            people: people.length, organizer: item.organizer,
+            notify: item.getProperty("X-MOZ-SEND-INVITATIONS") == "TRUE",
+            quitting: Services.startup.shuttingDown || w.closed,
+          });
+          let send = false;
+          if (step == "ask") {
+            let button = 2;
+            try {
+              button = await confirmInvite(w, quickInviteQuestion(people), people.map(quickPersonName).join(", "));
+            } catch (e) {
+              // Rückfrage nicht möglich: speichern, aber nichts senden
+              log("quick create invite prompt error", String(e).slice(0, 160));
+            }
+            const answer = quickInviteAnswer(button);
+            if (!answer.save) {
+              // „Cancel“: nichts gespeichert, nichts gesendet, zurück ins Schnellfenster mit allen Eingaben
+              if (panel.isConnected && !w.closed && panel.state == "closed") {
+                reopenWith(input);
+              }
+              return;
+            }
+            send = answer.send;
+          }
+          cal.itip.adaptScheduleAgent?.(item); // (wie Thunderbirds onCommandSave; fehlt in ESR 153)
+          await w.doTransaction("add", item, calendar, null, null,
+            { responseMode: send ? Ci.calIItipItem.AUTO : Ci.calIItipItem.NONE });
         } catch (e) {
           log("quick create add error", String(e).slice(0, 160));
           failed = true;
@@ -1483,11 +1637,12 @@ class EnhancerKalender {
       // schon wieder benutztem Schnellfenster und bei Servern ohne
       // Zwischenspeicher (dort öffnet Thunderbird selbst ein Fehlerfenster, das
       // das Schnellfenster gleich wieder schlösse)
+      const reopenWith = input => {
+        const { anchor: at, preset: from } = input.opened;
+        this.openQuickCreate(w, input.mode, at?.isConnected ? at : null, from, input);
+      };
       const rejected = (title, calendar, input, retry, tab) => {
-        const reopen = () => {
-          const { anchor: at, preset: from } = input.opened;
-          this.openQuickCreate(w, input.mode, at?.isConnected ? at : null, from, input);
-        };
+        const reopen = () => reopenWith(input);
         const active = Services.focus.activeWindow;
         const here = (!active || active == w) && w.document.getElementById("tabmail")?.currentTabInfo == tab;
         const ownDialog = calendar.type == "caldav" && !calendar.getProperty("cache.enabled");
@@ -1498,26 +1653,59 @@ class EnhancerKalender {
         reopen();
         panel.__mcFailed = showSaveFailed(w, title, calendar);
       };
-      // Teilnehmer: vorerst Thunderbirds großes Fenster mit allem Eingegebenen
-      // (dort angelegt, hier nicht noch einmal)
-      const more = () => {
-        const { item, calendar } = buildItem();
+      // Teilnehmer: Thunderbirds Fenster „Invite Attendees“ (mit Verfügbarkeit) über dem Schnellfenster, das offen
+      // bleibt und nichts verliert (designer 22.12.2026, Antwort 6); das große Termin-Fenster öffnet nicht mehr
+      const openInvitees = () => {
+        const { item, calendar } = buildItem({ plain: true });
         if (!calendar) {
           return;
         }
-        panel.__mcDone = true;
-        panel.hidePopup();
+        const att = panel.__mcAtt;
+        panel.setAttribute("noautohide", "true");
         try {
-          if (state.mode == "task") {
-            w.createTodoWithDialog(calendar, null, null, item);
-          } else {
-            w.createEventWithDialog(calendar, null, null, null, item);
-          }
+          quickAttendeesDialog(w, {
+            // (ganztägig: Ende als Folgetag wie in Thunderbirds editAttendees, buildItem rechnet es schon so)
+            startTime: item.startDate.clone(), endTime: item.endDate.clone(),
+            displayTimezone: root.hasAttribute("data-tz"),
+            attendees: (att?.attendees || []).map(a => a.clone()),
+            organizer: att?.organizer?.clone() || null,
+            calendar, item,
+            onOk: (attendees, organizer, start, end) => {
+              const before = JSON.stringify((att?.attendees || []).map(a => a.id));
+              panel.__mcAtt = attendees?.length ? { attendees, organizer: organizer || null } : null;
+              panel.__mcTouched ||= JSON.stringify((attendees || []).map(a => a.id)) != before;
+              // im Fenster geänderte Zeit übernehmen (Felder in der Zone des Termins)
+              if (start && end) {
+                const zone = start.isDate ? null : eventZone();
+                const t = quickInviteTimes(zone ? start.getInTimezone(zone) : start, zone ? end.getInTimezone(zone) : end);
+                const was = quickFieldState(f);
+                f.allDay.checked = t.allDay;
+                root.toggleAttribute("data-allday", t.allDay);
+                if (t.allDay) {
+                  // (Uhrzeiten bleiben für das Zurückschalten stehen)
+                  f.startDate.value = dateValue(t.start);
+                  f.endDate.value = dateValue(t.end);
+                } else {
+                  setWhen(f.startDate, f.startTime, t.start);
+                  setWhen(f.endDate, f.endTime, t.end);
+                }
+                if (quickFieldState(f) != was) {
+                  // von Hand gewählte Zeit: die Erkennung im Titel ändert sie nicht mehr
+                  panel.__mcManualTime = true;
+                  panel.__mcSetLastStart(when(f.startDate, f.startTime));
+                }
+              }
+              updateInvite();
+              updateSummary();
+            },
+          });
         } catch (e) {
-          log("quick create dialog error", String(e).slice(0, 160));
+          log("quick create attendees error", String(e).slice(0, 160));
+        } finally {
+          panel.removeAttribute("noautohide");
         }
       };
-      f.invitees.addEventListener("click", more);
+      f.invitees.addEventListener("click", openInvitees);
       // „Delete“: verwerfen, nichts anlegen
       const discard = () => {
         panel.__mcDone = true;
@@ -1576,6 +1764,12 @@ class EnhancerKalender {
     f.privacy.value = "PUBLIC";
     f.priority.value = "0";
     f.category.value = "";
+    // Teilnehmer: keine; Einladungs-Einstellungen wie Thunderbirds Fenster vorbelegt
+    panel.__mcAtt = null;
+    panel.__mcNotifyWant = Services.prefs.getBoolPref("calendar.itip.notify", true);
+    f.undisclose.checked = Services.prefs.getBoolPref("calendar.itip.separateInvitationPerAttendee", false);
+    f.noCounter.checked = false;
+    panel.__mcUpdateInvite();
     root.toggleAttribute("data-tz", timezoneSupport());
     panel.__mcFillZones();
     // Tag: in der Today-Pane der dort gewählte Tag, sonst heute; Beginn zur

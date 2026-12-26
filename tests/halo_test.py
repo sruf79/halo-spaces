@@ -20654,6 +20654,10 @@ def server_checks(m, results):
               a3.displayFolder(inbox.URI);
               await bis(() => a3.gFolder == inbox, "Posteingang offen", 5000);
               const lh = hd.getElementById("mcListHeader"), count = lh.querySelector(".mc-lh-count");
+              // ein laufender oder eben beendeter Vorgang (Abruf beim Öffnen des Posteingangs; „Unable to connect“ der
+              // Prüfung davor steht noch 3 s) geht im Listenkopf dem Dauerzustand vor: erst warten, bis der Baustein weg ist
+              const vorgang = () => ad.getElementById("folderPane")?.querySelector(":scope > .mc-status")?.dataset.phase;
+              await bis(() => !w.MsgStatusFeedback._meteorsSpinning && ["weg", undefined].includes(vorgang()), "kein Vorgang im Statusbaustein", 15000);
               const R = el => el.getBoundingClientRect();
               const zeile = () => { const st = lh.querySelector(".mc-lh-status"); return st ? st.querySelector(".mc-lh-status-text")?.textContent : null; };
               const knopf = () => lh.querySelector(".mc-lh-status > .mc-lh-warn");

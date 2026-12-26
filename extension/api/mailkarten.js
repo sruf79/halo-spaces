@@ -1962,6 +1962,9 @@ class EnhancerMailkarten {
     }
     doc.__mcHdrAvatar = true;
     this.headerDocs.add(doc); // Kontaktbilder ein/aus: Bild im Mailkopf neu befüllen
+    // (beim Schließen wieder heraus: addWinRestorer verwirft seinen Aufräumer dann nur, und die Sammlung hielte
+    //  das Dokument samt Mailansicht des geschlossenen Tabs bis zum Beenden fest)
+    win.addEventListener("unload", () => this.headerDocs.delete(doc), { once: true });
     const run = () => {
       const box = doc.querySelector("#fromRecipient0 .recipient-avatar");
       const hdr = win.gMessage;

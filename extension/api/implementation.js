@@ -5834,6 +5834,13 @@ function hookMenubar(win, restorers) {
   const msgMenu = make("menu", "mcViewMessageMenu", "Message");
   const msgPopup = make("menupopup", "mcViewMessagePopup");
   msgMenu.append(msgPopup);
+  // Window: ohne Mac gibt es das Menü nicht; es steht vor Help und enthält nur „Activity“ (ohne Alt-Kürzel)
+  const helpMenu = $("helpMenu");
+  if (!$("windowMenu") && helpMenu?.parentNode == bar) {
+    const winMenu = make("menu", "mcWindowMenu", "Window");
+    winMenu.append(make("menupopup", "mcWindowPopup"));
+    helpMenu.before(winMenu);
+  }
   const trouble = make("menu", "mcHelpTroubleMenu", "Troubleshooting");
   const troublePopup = make("menupopup", "mcHelpTroublePopup");
   trouble.append(troublePopup);
@@ -6045,9 +6052,11 @@ function hookMenubar(win, restorers) {
     ]],
     ["mcHelpTroublePopup", [
       L("aboutsupport_open"), L("helpTroubleshootMode"), S,
-      // am Mac steht „Activity“ im Menü Window (unten), sonst hier
-      ...(MENUBAR_MAC ? [] : [L("activityManager", "Activity"), ]), L("javascriptConsole"), L("devtoolsToolbox"), L("addonDebugging"),
+      // „Activity“ steht auf allen Systemen im Menü Window (am Mac im vorhandenen, sonst im eigenen, s. u.)
+      L("javascriptConsole"), L("devtoolsToolbox"), L("addonDebugging"),
     ]],
+    // nur ohne Mac: eigenes Menü Window mit „Activity“ (Thunderbird hat es nur am Mac)
+    ["mcWindowPopup", [L("activityManager", "Activity")]],
     ["menu_HelpPopup", [
       L("menu_openHelp"), L("menu_keyboardShortcuts"), S, [trouble], S, L("mcHaloSpaces"), S,
       L("feedbackPage"), L("donationsPage"), S, L("aboutName"),

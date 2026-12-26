@@ -298,3 +298,29 @@ test("Finger halten: Protokoll schreibt pointermove höchstens alle 30 ms, beim 
   const zeiten = zeilen.filter(z => z[1] == "pointermove").map(z => z[2]);
   assert.deepEqual(zeiten, ["10", "45", "505"]);
 });
+
+test("Finger halten: ein zweiter Finger bricht das Ziehen ab, der erste legt danach nichts ab", () => {
+  const { win, uhr, flaeche, ruf } = aufbau();
+  win.fire(ev("pointerdown"));
+  uhr.t = 500;
+  flaeche.fire(ev("contextmenu"));
+  win.fire(ev("pointermove", { clientX: 160 }));
+  win.fire(ev("pointerdown", { isPrimary: false, pointerId: 4, clientX: 300 }));
+  assert.deepEqual(ruf, ["pick", "lift", "move", "cancel"]);
+  // (danach bleibt die Touch-Bewegung frei: zwei Finger dürfen scrollen und zoomen)
+  assert.equal(flaeche.fire(ev("touchmove", { clientX: 170 })).defaultPrevented, false);
+  win.fire(ev("pointermove", { clientX: 180 }));
+  win.fire(ev("pointerup", { clientX: 180 }));
+  assert.deepEqual(ruf, ["pick", "lift", "move", "cancel"]);
+});
+
+test("Finger halten: ein zweiter Finger vor dem Anheben beendet das Warten, es wird nicht mehr angehoben", () => {
+  const { win, uhr, flaeche, ruf, laufen } = aufbau();
+  win.fire(ev("pointerdown"));
+  uhr.t = 200;
+  win.fire(ev("pointerdown", { isPrimary: false, pointerId: 4, clientX: 300 }));
+  uhr.t = 600;
+  laufen();
+  assert.equal(flaeche.fire(ev("contextmenu")).defaultPrevented, false);
+  assert.deepEqual(ruf, ["pick"]);
+});

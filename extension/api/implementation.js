@@ -10678,12 +10678,11 @@ function hookTouchHoldDrag(win, h, areas) {
     s.lifted = true;
   };
   const onDown = event => {
-    if (event.pointerType != "touch" || !event.isPrimary) {
+    if (event.pointerType != "touch") {
       return;
     }
-    logT0 = now();
-    moveLogged = { t: -Infinity, lifted: null };
-    // (ein zweiter Finger oder ein verlorenes Loslassen: alles Laufende abbrechen, nichts ablegen)
+    // (ein zweiter Finger oder ein verlorenes Loslassen: alles Laufende abbrechen, nichts ablegen; der erste Finger
+    // zieht danach nicht weiter, und ein zweiter Finger beginnt selbst kein Ziehen)
     if (s) {
       const old = s;
       stop();
@@ -10691,6 +10690,12 @@ function hookTouchHoldDrag(win, h, areas) {
         h.cancel(old.ctx);
       }
     }
+    if (!event.isPrimary) {
+      record(event);
+      return;
+    }
+    logT0 = now();
+    moveLogged = { t: -Infinity, lifted: null };
     const ctx = h.pick(event);
     if (ctx) {
       s = { id: event.pointerId, x0: event.clientX, y0: event.clientY, t0: now(), ctx, lifted: false, moved: false, menu: null };

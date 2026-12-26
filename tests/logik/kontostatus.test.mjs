@@ -8,7 +8,7 @@ import { lade } from "./lader.mjs";
 // Namen aus kontostatus.js im geladenen Kontext
 function dienst(opts) {
   const { context } = lade(opts);
-  const namen = ["KontoStatus", "kontoOffline", "kontoFehlerArt", "kontoAlertServer", "kontoZertifikatGrund", "kontoKontingent", "kontoZustand", "kalenderLesefehler", "kalenderZustand", "kontoVorlagenLaden"];
+  const namen = ["KontoStatus", "kontoOffline", "kontoFehlerArt", "kontoAlertServer", "kontoZertifikatGrund", "kontoKontingent", "kontoZustand", "kalenderLesefehler", "kalenderZustand", "kontoVorlagenLaden", "kontoAbrufGeglueckt"];
   return Object.fromEntries(namen.map(n => [n, vm.runInContext(n, context)]));
 }
 
@@ -62,7 +62,7 @@ test("Kontostatus: beide Formen von onAlert (ESR 153 Adresse, ab 162 Schlüssel)
   }), null);
 });
 
-test("Kontostatus: Verbindungsfehler nur an diesem Konto, weg nach geglückter Verbindung", () => {
+test("Kontostatus: Verbindungsfehler nur an diesem Konto, weg nach geglücktem Abruf", () => {
   const { KontoStatus } = mitVorlagen();
   const gemeldet = [];
   KontoStatus.beobachten(k => gemeldet.push(k));
@@ -71,7 +71,7 @@ test("Kontostatus: Verbindungsfehler nur an diesem Konto, weg nach geglückter V
   assert.equal(KontoStatus.zustand("server1", "imap").dreieck, true);
   assert.match(KontoStatus.zustand("server1", "imap").text, /timed out/);
   assert.equal(KontoStatus.zustand("server2", "imap"), null);
-  KontoStatus.verbunden("server1");
+  KontoStatus.abrufFertig("server1", 0);
   assert.equal(KontoStatus.zustand("server1", "imap"), null);
   assert.deepEqual(gemeldet, ["server1", "server1"]);
   // Hinweise des Servers ohne Dreieck
@@ -79,11 +79,11 @@ test("Kontostatus: Verbindungsfehler nur an diesem Konto, weg nach geglückter V
   assert.equal(KontoStatus.zustand("server1", "imap"), null);
 });
 
-test("Kontostatus: Anmeldung gescheitert, weg nach der nächsten geglückten Anmeldung", () => {
+test("Kontostatus: Anmeldung gescheitert, weg nach dem nächsten geglückten Abruf", () => {
   const { KontoStatus } = mitVorlagen();
   KontoStatus.alert("Authentication failure while connecting to server imap.a.com.", "server1");
   assert.equal(KontoStatus.zustand("server1", "imap").art, "anmeldung");
-  KontoStatus.verbunden("server1");
+  KontoStatus.abrufFertig("server1", 0);
   assert.equal(KontoStatus.zustand("server1", "imap"), null);
 });
 
@@ -119,7 +119,7 @@ test("Kontostatus: Rangfolge Offline, Zertifikat, Anmeldung, Verbindung, Postfac
   assert.equal(KontoStatus.zustand("server1", "imap").grund, "netz");
   // zurück online und verbunden: nur noch das volle Postfach
   KontoStatus.setzeOffline(null);
-  KontoStatus.verbunden("server1");
+  KontoStatus.abrufFertig("server1", 0);
   assert.equal(KontoStatus.zustand("server1", "imap").art, "voll");
 });
 
@@ -215,4 +215,63 @@ test("Kontostatus: Kalender mit Lesefehler", () => {
   const kal = props => ({ getProperty: n => props[n] });
   assert.deepEqual({ ...kalenderZustand(kal({ currentStatus: 0x80004005 })) }, { art: "lesefehler", dreieck: true });
   assert.equal(kalenderZustand(kal({ currentStatus: 0 })), null);
+});
+
+// VE61k: Thunderbird meldet „server-connection-succeeded“ schon beim Verbindungsversuch (IMAP beim Anlegen der
+// Datenströme, POP und News vor der Anmeldung). Das Dreieck bleibt bis zum fehlerfreien Ende des Abrufs
+test("Kontostatus: Fehler gesetzt, Server nicht erreichbar, neuer Versuch – Dreieck bleibt bis zum geglückten Abruf", () => {
+  const { context } = lade();
+  const KontoStatus = vm.runInContext("KontoStatus", context);
+  KontoStatus.vorlagen = [...EN, ...DE];
+  KontoStatus.start();
+  KontoStatus.setzeOffline(null); // Attrappe von Services.io gilt sonst als offline
+  vm.runInContext("MailServices = { accounts: { findServerByURI: u => ({ key: u.server }) } }", context);
+  const adresse = server => {
+    const u = { server, hoerer: [], QueryInterface: () => u, RegisterListener: h => u.hoerer.push(h), UnRegisterListener: h => u.hoerer.splice(u.hoerer.indexOf(h), 1) };
+    u.ende = status => [...u.hoerer].forEach(h => h.OnStopRunningUrl(u, status));
+    return u;
+  };
+  const versuch = server => {
+    const u = adresse(server);
+    KontoStatus.beobachter.observe(u, "server-connection-succeeded");
+    return u;
+  };
+
+  // Verbindungsfehler: neuer Versuch, Server antwortet nicht (Zeitlimit) – Dreieck bleibt durchgehend
+  KontoStatus.alert("Connection to server imap.a.com timed out.", "server1");
+  const a = versuch("server1");
+  assert.equal(KontoStatus.zustand("server1", "imap")?.art, "verbindung");
+  KontoStatus.alert("Connection to server imap.a.com timed out.", "server1");
+  a.ende(0x804b000e); // NS_ERROR_NET_TIMEOUT
+  assert.equal(KontoStatus.zustand("server1", "imap")?.art, "verbindung");
+  assert.equal(a.hoerer.length, 0);
+
+  // Anmelde- und Zertifikatsfehler löscht die Meldung nie, auch ein gescheiterter Abruf nicht
+  KontoStatus.alert("Login to server imap.b.com with username anna failed.", "server2");
+  KontoStatus.setzeFehler("server3", "zertifikat", { l10n: { id: "cert-error-expired", args: {} } });
+  const b = versuch("server2");
+  const c = versuch("server3");
+  assert.equal(KontoStatus.zustand("server2", "imap")?.art, "anmeldung");
+  assert.equal(KontoStatus.zustand("server3", "imap")?.art, "zertifikat");
+  b.ende(0x80004005); // NS_ERROR_FAILURE
+  c.ende(0x805a1ff3);
+  assert.equal(KontoStatus.zustand("server2", "imap")?.art, "anmeldung");
+  assert.equal(KontoStatus.zustand("server3", "imap")?.art, "zertifikat");
+
+  // erst der fehlerfrei beendete Abruf löscht, nur an seinem Konto
+  versuch("server1").ende(0);
+  assert.equal(KontoStatus.zustand("server1", "imap"), null);
+  assert.equal(KontoStatus.zustand("server2", "imap")?.art, "anmeldung");
+  versuch("server2").ende(0);
+  assert.equal(KontoStatus.zustand("server2", "imap"), null);
+});
+
+test("Kontostatus: Ende eines Abrufs geglückt nur mit Erfolgscode", () => {
+  const { kontoAbrufGeglueckt } = dienst();
+  assert.equal(kontoAbrufGeglueckt(0), true);
+  assert.equal(kontoAbrufGeglueckt(0x80004005), false);
+  assert.equal(kontoAbrufGeglueckt(0x804b000d), false);
+  assert.equal(kontoAbrufGeglueckt(-2147467259), false);
+  assert.equal(kontoAbrufGeglueckt(null), false);
+  assert.equal(kontoAbrufGeglueckt(undefined), false);
 });

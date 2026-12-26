@@ -10,8 +10,8 @@
  *
  * Zustände eines Kontos in dieser Rangfolge: offline (gewählt oder ohne
  * Netz, an allen Netz-Konten samt News und RSS), zertifikat, anmeldung,
- * verbindung (nur dieses Konto, nicht RSS; weg nach der nächsten geglückten
- * Verbindung), voll (Postfach ab Thunderbirds Schwelle „critical“; zwischen
+ * verbindung (nur dieses Konto, nicht RSS; alle drei weg erst nach dem nächsten
+ * fehlerfrei beendeten Abruf), voll (Postfach ab Thunderbirds Schwelle „critical“; zwischen
  * „show“ und „critical“ nur ein Hinweis ohne Dreieck). Lokale Ordner nie.
  * Reine Hilfen oben (in tests/logik geprüft), Thunderbird nur in start(),
  * stop() und den Lesern darunter. Thunderbirds eigene Meldungen bleiben:
@@ -165,6 +165,12 @@ function kontoZustand(typ, { offline = null, fehler = null, voll = null } = {}) 
   return null;
 }
 
+// Statuscode am Ende eines Abrufs (nsresult): geglückt nur ohne gesetztes
+// oberstes Bit; ohne Angabe nicht
+function kontoAbrufGeglueckt(status) {
+  return status != null && Number(status) >>> 31 == 0;
+}
+
 // Lesefehler eines Kalenders wie Thunderbirds Kalenderliste: currentStatus
 // kein Erfolgscode (oberstes Bit gesetzt) oder force-disabled
 function kalenderLesefehler(status, forceDisabled) {
@@ -225,8 +231,22 @@ const KontoStatus = {
     }
     return art;
   },
-  // nach geglückter Verbindung (Anmeldung eingeschlossen): Fehler des Kontos weg
-  verbunden(serverKey) {
+  // Thunderbird meldet „server-connection-succeeded“ zu früh (IMAP schon beim
+  // Anlegen der Datenströme, POP und News vor der Anmeldung; Zertifikats- und
+  // Anmeldefehler kommen erst danach): die Meldung löscht nichts, erst das
+  // fehlerfreie Ende des Abrufs, der die Verbindung geöffnet hat
+  verbindungsVersuch(serverKey, url) {
+    if (serverKey) {
+      this.nachAbruf(url, status => this.abrufFertig(serverKey, status));
+    }
+  },
+  abrufFertig(serverKey, status) {
+    if (kontoAbrufGeglueckt(status)) {
+      this.geglueckt(serverKey);
+    }
+  },
+  // nach geglücktem Abruf (Anmeldung eingeschlossen): Fehler des Kontos weg
+  geglueckt(serverKey) {
     if (this.fehler.delete(serverKey)) {
       this.melden(serverKey);
     }
@@ -273,6 +293,29 @@ const KontoStatus = {
   },
   // Kontingent unabhängig von der Statusleiste (Thunderbird rechnet nur bei
   // eingeblendeter Leiste): beim Öffnen eines IMAP-Ordners und nach Abruf
+  // fn(Statuscode) beim Ende des Abrufs dieser Adresse (nsIMsgMailNewsUrl);
+  // IMAP, POP und News melden dort auch Anmelde- und Zertifikatsfehler
+  nachAbruf(url, fn) {
+    const u = url?.QueryInterface ? url.QueryInterface(Ci.nsIMsgMailNewsUrl) : null;
+    if (!u) {
+      return;
+    }
+    const hoerer = {
+      QueryInterface: ChromeUtils.generateQI(["nsIUrlListener"]),
+      OnStartRunningUrl() {},
+      OnStopRunningUrl: (_url, status) => {
+        try {
+          u.UnRegisterListener(hoerer);
+        } catch {}
+        try {
+          fn(status);
+        } catch (e) {
+          log("KontoStatus: Abruf", e);
+        }
+      },
+    };
+    u.RegisterListener(hoerer);
+  },
   kontingentLesen(folder) {
     try {
       if (!(folder instanceof Ci.nsIMsgImapMailFolder)) {
@@ -319,7 +362,7 @@ const KontoStatus = {
           this.offlineLesen();
         } else if (topic == "server-connection-succeeded") {
           try {
-            this.verbunden(MailServices.accounts.findServerByURI(subject)?.key);
+            this.verbindungsVersuch(MailServices.accounts.findServerByURI(subject)?.key, subject);
           } catch (e) {
             log("KontoStatus: Verbindung", e);
           }

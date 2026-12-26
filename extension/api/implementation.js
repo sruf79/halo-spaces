@@ -11007,9 +11007,10 @@ loadPart("import.js");
 // Mailkarte mit dem Finger auf einen Ordner ziehen (Touchscreen): Halten wie oben (hookTouchHoldDrag), dann folgt
 // der Finger bis zu einem Ordner der Ordnerliste; dieser ist markiert wie beim Ziehen mit der Maus (drop-target).
 // Gezogen wird, was die Maus auch zöge: die Auswahl, wenn die Karte dazugehört, sonst nur diese Karte (sie wird
-// gewählt). Abgelegt wird wie Thunderbirds Ablegen mit der Maus (copyMessages, verschieben; wo der Ordner nichts
-// löschen darf, kopieren), nur auf Ordner, die Mails aufnehmen und nicht der eigene sind, und nur, solange die
-// Auswahl noch genau die beim Anheben gemerkten Mails enthält – sonst bleibt alles, wo es ist.
+// gewählt, erst beim ersten Weg wie bei der Maus; Anheben allein wählt nicht). Abgelegt wird wie Thunderbirds Ablegen
+// mit der Maus (copyMessages, verschieben; wo der Ordner nichts löschen darf, kopieren), nur auf Ordner, die Mails
+// aufnehmen und nicht der eigene sind, und nur, solange die Auswahl noch genau die beim ersten Weg gemerkten Mails
+// enthält – sonst bleibt alles, wo es ist.
 function hookTouchMailDrag(a3, restorers) {
   const doc = a3.document;
   const tree = doc.getElementById("threadTree");
@@ -11032,25 +11033,45 @@ function hookTouchMailDrag(a3, restorers) {
     }
     return { row, folder };
   };
+  // Nummer der gehaltenen Zeile, solange sie eine Mail zeigt (-1: weg, Kopf einer Gruppe, keine Ansicht)
+  const rowIndex = ctx => {
+    const { row } = ctx;
+    const index = row.isConnected ? row.index : -1;
+    if (!(index >= 0) || !a3.gDBView || a3.gViewWrapper?.isExpandedGroupedByHeaderAtIndex?.(index)) {
+      return -1;
+    }
+    return index;
+  };
   const stop = hookTouchHoldDrag(a3, {
     pick(event) {
       const row = event.target?.closest?.('tr[is^="thread-"]');
       return row && tree.contains(row) && row.closest("tbody") ? { row } : null;
     },
+    // Anheben ändert die Auswahl nicht: Halten ohne Weg ist das Kontextmenü, und das wählt bei Thunderbird nicht (es
+    // merkt die Zeile nur fürs Menü); sonst öffnete langes Drücken die Mail und eine Mehrfachauswahl ginge verloren
     lift(ctx) {
-      const { row } = ctx;
-      const index = row.index;
-      if (!row.isConnected || !(index >= 0) || !a3.gDBView || a3.gViewWrapper?.isExpandedGroupedByHeaderAtIndex?.(index)) {
-        return false;
-      }
-      if (!tree.selectedIndices.includes(index)) {
-        tree.selectedIndex = index;
-      }
-      ctx.hdrs = a3.gDBView.getSelectedMsgHdrs();
-      ctx.keys = keys(ctx.hdrs);
-      return ctx.hdrs.length > 0;
+      return rowIndex(ctx) >= 0;
     },
     move(ctx, event) {
+      // erster Weg: jetzt wählen wie Thunderbird beim Ziehen mit der Maus (eine nicht gewählte Zeile allein, sonst
+      // bleibt die Auswahl) und die gezogenen Mails merken
+      if (!ctx.hdrs) {
+        const index = ctx.dead ? -1 : rowIndex(ctx);
+        if (index < 0) {
+          ctx.dead = true;
+          return;
+        }
+        if (!tree.selectedIndices.includes(index)) {
+          tree.selectedIndex = index;
+        }
+        const hdrs = a3.gDBView.getSelectedMsgHdrs();
+        if (!hdrs.length) {
+          ctx.dead = true;
+          return;
+        }
+        ctx.hdrs = hdrs;
+        ctx.keys = keys(hdrs);
+      }
       const hit = targetAt(ctx, event.clientX, event.clientY);
       if (hit?.row != marked()) {
         unmark();
@@ -11059,7 +11080,7 @@ function hookTouchMailDrag(a3, restorers) {
     },
     drop(ctx, event) {
       unmark();
-      const hit = targetAt(ctx, event.clientX, event.clientY);
+      const hit = ctx.hdrs && targetAt(ctx, event.clientX, event.clientY);
       // (inzwischen anders gewählt oder Mails verschwunden: lieber nichts tun als falsche Mails verschieben)
       if (!hit || !a3.gDBView || keys(a3.gDBView.getSelectedMsgHdrs()) != ctx.keys) {
         return;

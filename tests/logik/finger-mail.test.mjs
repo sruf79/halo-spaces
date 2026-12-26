@@ -1,0 +1,211 @@
+// Mailkarte mit dem Finger auf einen Ordner ziehen (hookTouchMailDrag): Anheben wählt nicht, gezogen wird erst beim
+// ersten Weg; abgelegt wird nur, solange Auswahl und Ziel noch die gemerkten sind
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { lade } from "./lader.mjs";
+
+function ziel(extra = {}) {
+  const hoerer = [];
+  return Object.assign({
+    hoerer,
+    addEventListener(type, fn, opt) {
+      hoerer.push({ type, fn, opt });
+    },
+    removeEventListener(type, fn) {
+      const i = hoerer.findIndex(x => x.type == type && x.fn == fn);
+      if (i >= 0) {
+        hoerer.splice(i, 1);
+      }
+    },
+    fire(e) {
+      for (const x of hoerer.filter(x => x.type == e.type)) {
+        x.fn(e);
+      }
+      return e;
+    },
+  }, extra);
+}
+
+const klassen = () => {
+  const set = new Set();
+  return { add: (...k) => k.forEach(x => set.add(x)), remove: (...k) => k.forEach(x => set.delete(x)), contains: k => set.has(k), set };
+};
+
+// Mailliste rechts (x ab 100, Zeilen je 20 px hoch), Ordnerliste links (x unter 100, Zeilen je 20 px)
+function aufbau({ mails = ["a", "b", "c", "d"], gewaehlt = [], ziele = ["Archiv", "Projekt"] } = {}) {
+  const { hookTouchMailDrag, context } = lade();
+  const quelle = { URI: "mailbox://q/Inbox", canDeleteMessages: true, flags: 0, canFileMessages: true };
+  const ansicht = { hdrs: mails.map(m => ({ folder: quelle, messageKey: m })), sel: [...gewaehlt], waehlen: [] };
+  const zeilen = mails.map((_, i) => ({
+    index: i, isConnected: true, classList: klassen(),
+    closest(sel) {
+      return /^tr/.test(sel) ? this : sel == "tbody" ? {} : null;
+    },
+  }));
+  const ordner = new Map([[quelle.URI, quelle]]);
+  const ordnerZeilen = [quelle.URI, ...ziele.map(n => `mailbox://q/${n}`)].map(uri => {
+    if (!ordner.has(uri)) {
+      ordner.set(uri, { URI: uri, canFileMessages: true, isServer: false });
+    }
+    return {
+      uri, isConnected: true, classList: klassen(),
+      closest() {
+        return this;
+      },
+    };
+  });
+  const flaeche = ziel();
+  const tree = {
+    parentElement: flaeche,
+    contains: () => true,
+    get selectedIndices() {
+      return [...ansicht.sel];
+    },
+    set selectedIndex(i) {
+      ansicht.sel = [i];
+      ansicht.waehlen.push(i);
+    },
+  };
+  const folders = {
+    contains: () => true,
+    querySelector: () => ordnerZeilen.find(z => z.classList.contains("drop-target") && z.classList.contains("mc-touch-drop")) ?? null,
+  };
+  const uhr = { t: 0 };
+  const zeitgeber = [];
+  const a3 = ziel({
+    performance: { now: () => uhr.t },
+    setTimeout: (fn, ms) => zeitgeber.push({ fn, ms, aus: false }) - 1,
+    clearTimeout: id => {
+      if (zeitgeber[id]) {
+        zeitgeber[id].aus = true;
+      }
+    },
+    MouseEvent: class {
+      constructor(type, init) {
+        Object.assign(this, init, { type });
+      }
+    },
+    document: {
+      getElementById: id => ({ threadTree: tree, folderTree: folders })[id] ?? null,
+      elementFromPoint: (x, y) => (x < 100 ? ordnerZeilen : zeilen)[Math.floor(y / 20)] ?? null,
+    },
+    gDBView: {
+      getMsgHdrAt: i => ansicht.hdrs[i],
+      getSelectedMsgHdrs: () => ansicht.sel.map(i => ansicht.hdrs[i]),
+    },
+    gViewWrapper: { isExpandedGroupedByHeaderAtIndex: () => false },
+    top: { msgWindow: null },
+  });
+  const kopien = [];
+  context.MailServices = {
+    folderLookup: { getFolderForURL: uri => ordner.get(uri) ?? null },
+    copy: { copyMessages: (src, hdrs, dest, isMove) => kopien.push({ von: src.URI, mails: Array.from(hdrs, h => h.messageKey), nach: dest.URI, isMove }) },
+  };
+  const restorers = [];
+  hookTouchMailDrag(a3, restorers);
+  const ev = (type, o = {}) => ({
+    type, pointerType: "touch", isPrimary: true, pointerId: 7, cancelable: true, defaultPrevented: false,
+    preventDefault() {
+      this.defaultPrevented = true;
+    },
+    stopPropagation() {},
+    stopImmediatePropagation() {},
+    ...o,
+  });
+  // Gesten: Finger auf Mail i setzen, halten (langes Drücken des Systems), ziehen nach (x, y), loslassen
+  const g = {
+    down(i) {
+      g.letzt = null;
+      g.lage = { x: 200, y: i * 20 + 10, target: zeilen[i] };
+      a3.fire(ev("pointerdown", { clientX: g.lage.x, clientY: g.lage.y, target: zeilen[i] }));
+    },
+    halten() {
+      uhr.t += 500;
+      flaeche.fire(ev("contextmenu", { clientX: g.lage.x, clientY: g.lage.y, target: g.lage.target }));
+    },
+    zieh(x, y) {
+      g.letzt = { x, y };
+      a3.fire(ev("pointermove", { clientX: x, clientY: y }));
+    },
+    // Ordnerzeile k der Ordnerliste (0 ist der eigene Ordner)
+    zuOrdner(k) {
+      g.zieh(150, g.lage.y);
+      g.zieh(50, k * 20 + 10);
+    },
+    los(x = g.letzt?.x ?? g.lage.x, y = g.letzt?.y ?? g.lage.y) {
+      a3.fire(ev("pointerup", { clientX: x, clientY: y }));
+    },
+  };
+  return { a3, ansicht, zeilen, ordnerZeilen, ordner, kopien, restorers, g, uhr, flaeche, ev };
+}
+
+test("Finger Mail: Anheben ändert die Auswahl nicht (keine Mail öffnen, nichts wählen)", () => {
+  const { ansicht, g } = aufbau({ gewaehlt: [2] });
+  g.down(0);
+  g.halten();
+  assert.deepEqual(ansicht.sel, [2]);
+  assert.deepEqual(ansicht.waehlen, []);
+});
+
+test("Finger Mail: gehalten und ohne Weg losgelassen bleibt die Auswahl, es wird nichts verschoben", () => {
+  const { ansicht, kopien, g } = aufbau({ gewaehlt: [0, 3] });
+  g.down(1);
+  g.halten();
+  g.los(200, 30);
+  assert.deepEqual(ansicht.sel, [0, 3]);
+  assert.deepEqual(ansicht.waehlen, []);
+  assert.deepEqual(kopien, []);
+});
+
+test("Finger Mail: nicht gewählte Mail wird erst beim ersten Weg gewählt und allein verschoben", () => {
+  const { ansicht, kopien, g } = aufbau({ gewaehlt: [0, 1] });
+  g.down(2);
+  g.halten();
+  assert.deepEqual(ansicht.sel, [0, 1]);
+  g.zuOrdner(1);
+  assert.deepEqual(ansicht.sel, [2]);
+  g.los();
+  assert.deepEqual(kopien, [{ von: "mailbox://q/Inbox", mails: ["c"], nach: "mailbox://q/Archiv", isMove: true }]);
+});
+
+test("Finger Mail: Mehrfachauswahl bleibt beim Anheben und Ziehen und wird ganz verschoben", () => {
+  const { ansicht, kopien, g } = aufbau({ gewaehlt: [0, 1, 3] });
+  g.down(1);
+  g.halten();
+  g.zuOrdner(2);
+  assert.deepEqual(ansicht.sel, [0, 1, 3]);
+  assert.deepEqual(ansicht.waehlen, []);
+  g.los();
+  assert.deepEqual(kopien, [{ von: "mailbox://q/Inbox", mails: ["a", "b", "d"], nach: "mailbox://q/Projekt", isMove: true }]);
+});
+
+test("Finger Mail: der eigene Ordner ist kein Ziel", () => {
+  const { kopien, ordnerZeilen, g } = aufbau({ gewaehlt: [] });
+  g.down(0);
+  g.halten();
+  g.zuOrdner(0);
+  assert.equal(ordnerZeilen[0].classList.contains("drop-target"), false);
+  g.los();
+  assert.deepEqual(kopien, []);
+});
+
+test("Finger Mail: wird die Auswahl während des Ziehens geändert, bleibt alles, wo es ist", () => {
+  const { ansicht, kopien, g } = aufbau({ gewaehlt: [0, 1] });
+  g.down(0);
+  g.halten();
+  g.zuOrdner(1);
+  ansicht.sel = [3];
+  g.los();
+  assert.deepEqual(kopien, []);
+});
+
+test("Finger Mail: Abbruch durch das System (pointercancel) legt nichts ab und hebt die Markierung auf", () => {
+  const { a3, kopien, ordnerZeilen, g, ev } = aufbau({ gewaehlt: [] });
+  g.down(0);
+  g.halten();
+  g.zuOrdner(1);
+  assert.equal(ordnerZeilen[1].classList.contains("mc-touch-drop"), true);
+  a3.fire(ev("pointercancel", { clientX: 50, clientY: 30 }));
+  assert.equal(ordnerZeilen[1].classList.contains("mc-touch-drop"), false);
+  assert.deepEqual(kopien, []);
+});

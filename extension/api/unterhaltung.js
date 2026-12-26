@@ -59,6 +59,63 @@ function conversationTarget(cards, isSelected = c => c.classList.contains("mc-se
   return list.find(isSelected) || newest(list.filter(c => !draft(c.__mcHdr))) || newest(list);
 }
 
+// Karte ohne Maus wählen (Vorgabe designer 25.12.2026): Alt+↓ bzw. Alt+↑ (Mac ⌥) wählen die nächste Mail nach unten
+// bzw. oben, Esc nimmt den Rahmen weg. Nur mit Fokus in der Mailliste oder in der Konversation, nie in Eingabefeldern,
+// offenen Menüs, der Ordnerliste (dort öffnet Alt+↓ das Warndreieck) und im Stapel der Mehrfachauswahl; ohne weitere
+// Zusatztaste und ohne AltGr. Eine offene Suche und ein Dialog haben bei Esc Vorrang.
+// ev: key, alt, ctrl, meta, shift, altGraph, composing, handled (schon von einem anderen Hörer genommen);
+// ctx: zone („list“, „conv“, „folders“, „field“, „other“), menu, dialog, search, stack, cards (Zahl der Karten),
+// selected (eine Karte ist umrandet). Ergebnis „next“, „prev“, „clear“ oder null (Taste bleibt, wie sie ist)
+function convCardKey(ev, ctx) {
+  if (!ev || !ctx || ev.handled || ev.composing || ctx.stack || ctx.menu || (ctx.zone != "list" && ctx.zone != "conv")) {
+    return null;
+  }
+  if (ev.ctrl || ev.meta || ev.shift || ev.altGraph) {
+    return null;
+  }
+  if (ev.key == "Escape") {
+    return !ev.alt && ctx.selected && !ctx.dialog && !ctx.search ? "clear" : null;
+  }
+  if (!ev.alt || (ev.key != "ArrowDown" && ev.key != "ArrowUp") || !(ctx.cards >= 2)) {
+    return null;
+  }
+  return ev.key == "ArrowDown" ? "next" : "prev";
+}
+
+// Karte, die Alt+↓ (dir 1) bzw. Alt+↑ (dir -1) wählt. cards in der Reihenfolge der Ansicht: top, head (Unterkante des
+// Mailkopfs), selected; view: top, bottom des Bildes. Ohne gewählte Karte die oberste, deren Kopf ganz im Bild ist (ohne
+// solche die, in der das Bild beginnt); am Anfang und am Ende bleibt die Wahl stehen. -1 = keine Karte
+function convCardStep(cards, dir, view) {
+  if (!cards?.length) {
+    return -1;
+  }
+  const i = cards.findIndex(c => c.selected);
+  if (i >= 0) {
+    return Math.max(0, Math.min(cards.length - 1, i + dir));
+  }
+  const seen = cards.findIndex(c => c.top >= view.top && c.head <= view.bottom);
+  if (seen >= 0) {
+    return seen;
+  }
+  let at = 0;
+  cards.forEach((c, n) => {
+    if (c.top <= view.top) {
+      at = n;
+    }
+  });
+  return at;
+}
+
+// Scrollstand, auf den die gewählte Karte rollt: nur, wenn ihr Kopf nicht ganz im Bild ist (force: ein weiches Rollen
+// zu einer früher gewählten Karte läuft noch, dann immer zur zuletzt gewählten); sie beginnt dann gap px unter dem
+// oberen Rand. null = nicht rollen
+function convCardScroll(card, view, scrollTop, force = false, gap = 12) {
+  if (!card || (!force && card.top >= view.top && card.head <= view.bottom)) {
+    return null;
+  }
+  return Math.max(0, Math.round(scrollTop + card.top - view.top - gap));
+}
+
 // Konversation fertig zum Zeigen: jede Karte, die im Blickfeld beginnt (oberer
 // Rand über dessen Unterkante), hat ihre Mail geladen und einmal vermessen –
 // sonst stünden leere Rahmen im Bild bzw. die Karten sprängen beim Wachsen
@@ -1134,6 +1191,173 @@ class ConversationCards {
     }
   }
 
+  // Esc: Rahmen weg, danach wirken die Befehle wieder wie beim Öffnen (Leseansicht: neueste Mail; eigenes Fenster:
+  // die Mailansicht darunter zeigt wieder die geöffnete Mail)
+  unselect() {
+    const sel = this.box?.isConnected ? [...this.box.querySelectorAll(".mc-conv-card.mc-selected")] : [];
+    if (!sel.length) {
+      return;
+    }
+    for (const c of sel) {
+      c.classList.remove("mc-selected");
+    }
+    this.refreshToolbar();
+    const hdr = this.selectedHdr, cw = this.browser?.contentWindow;
+    if (cw?.displayMessage && hdr?.folder && cw.gMessage != hdr) {
+      this.syncing = true;
+      try {
+        cw.displayMessage(hdr.folder.getUriForMsg(hdr));
+      } catch (e) {
+        log("conversation window unselect error", e);
+      } finally {
+        this.syncing = false;
+      }
+    }
+  }
+
+  // Hörer für die Tasten der Konversation (convCardKey) an einem Fenster bzw. Dokument, in der Einfangphase;
+  // inside: alles darin gehört zur Konversation (Mailansicht einer Karte, Mailansicht des eigenen Fensters)
+  keyHandler(inside = false) {
+    return event => {
+      try {
+        this.onCardKey(event, inside);
+      } catch (e) {
+        log("conversation key error", e);
+      }
+    };
+  }
+
+  // wo der Fokus steht (ctx.zone von convCardKey)
+  keyZone(target, inside) {
+    const el = target?.nodeType == 9 ? target.documentElement : target?.nodeType == 1 ? target : target?.parentElement;
+    if (!el?.closest) {
+      return inside ? "conv" : "other";
+    }
+    if (el.isContentEditable || el.ownerDocument?.designMode == "on" ||
+        el.closest("input, textarea, select, menulist, search-textbox, [contenteditable]:not([contenteditable='false'])")) {
+      return "field";
+    }
+    if (el.closest("#folderTree, #folderPane")) {
+      return "folders";
+    }
+    if (inside || this.pane?.contains(el)) {
+      return "conv";
+    }
+    return el.closest("#threadTree") ? "list" : "other";
+  }
+
+  // Dokumente, in denen ein offenes Menü oder ein Dialog vorgehen kann
+  keyDocs(target) {
+    return [...new Set([this.win.document, this.win.top?.document, target?.ownerDocument || target].filter(d => d?.querySelectorAll))];
+  }
+
+  menuOpen(target) {
+    if (target?.closest?.("menupopup, panel, menu")) {
+      return true;
+    }
+    return this.keyDocs(target).some(d => [...d.querySelectorAll("menupopup, panel")].some(p => p.state == "open" || p.state == "showing"));
+  }
+
+  dialogOpen(target) {
+    return this.keyDocs(target).some(d => !!d.querySelector("dialog[open]"));
+  }
+
+  // Schnellfilter der Liste sichtbar: sein Esc (Text leeren, Leiste schließen) geht vor
+  searchOpen() {
+    const bar = this.win.document.getElementById("quickFilterBar");
+    return !!bar && !bar.hidden && bar.getClientRects().length > 0;
+  }
+
+  // Lage einer Karte für convCardStep und convCardScroll: Oberkante und Unterkante ihres Mailkopfs (noch nicht geladen:
+  // 80 px)
+  cardBounds(card, selected) {
+    const r = card.getBoundingClientRect();
+    let head = r.top + 80;
+    try {
+      const b = card.querySelector("browser.mc-conv-browser");
+      const h = b?.contentDocument?.getElementById("messageHeader")?.getBoundingClientRect();
+      if (h?.height) {
+        head = b.getBoundingClientRect().top + h.bottom;
+      }
+    } catch {} // gewollt: Mailansicht noch nicht geladen
+    return { top: r.top, head: Math.min(head, r.bottom), selected };
+  }
+
+  onCardKey(event, inside) {
+    const key = event.key;
+    if (key != "Escape" && !(event.altKey && (key == "ArrowDown" || key == "ArrowUp"))) {
+      return;
+    }
+    const box = this.box;
+    if (!box?.isConnected) {
+      return;
+    }
+    const target = event.target;
+    const cards = [...box.querySelectorAll(".mc-conv-card")];
+    const selected = cards.find(c => c.classList.contains("mc-selected"));
+    const action = convCardKey({
+      key, alt: event.altKey, ctrl: event.ctrlKey, meta: event.metaKey, shift: event.shiftKey,
+      altGraph: !!event.getModifierState?.("AltGraph"), composing: event.isComposing, handled: event.defaultPrevented,
+    }, {
+      zone: this.keyZone(target, inside), menu: this.menuOpen(target), dialog: key == "Escape" && this.dialogOpen(target),
+      search: key == "Escape" && this.searchOpen(), stack: box.classList.contains("mc-stack"), cards: cards.length,
+      selected: !!selected,
+    });
+    // ohne Umleitung der Mailbefehle keine Kartenwahl (select): Taste bleibt bei Thunderbird
+    if (!action || (action != "clear" && this.cardsSelectable === false)) {
+      return;
+    }
+    event.preventDefault();
+    if (action == "clear") {
+      this.unselect();
+      return;
+    }
+    event.stopPropagation();
+    const view = box.getBoundingClientRect();
+    const rows = cards.map(c => this.cardBounds(c, c == selected));
+    const i = convCardStep(rows, action == "next" ? 1 : -1, view);
+    const card = cards[i];
+    if (!card) {
+      return;
+    }
+    if (card != selected) {
+      this.select(card);
+      this.announce(card);
+    }
+    // läuft noch ein weiches Rollen (Druck innerhalb einer Sekunde): immer zur zuletzt gewählten Karte
+    const now = Date.now();
+    const soft = this.keySoft && now - this.keySoft < 1000;
+    const top = convCardScroll(rows[i], view, box.scrollTop, soft);
+    if (top != null) {
+      const reduce = !!this.win.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+      this.keySoft = reduce ? 0 : now;
+      box.scrollTo({ top, behavior: reduce ? "instant" : "smooth" });
+    }
+  }
+
+  // Vorleseprogramme: Absender und Datum der gewählten Mail einmal melden (höflich, ohne den Fokus zu bewegen)
+  announce(card) {
+    const hdr = card.__mcHdr, box = this.box;
+    if (!hdr || !box) {
+      return;
+    }
+    let say = box.querySelector(":scope > .mc-conv-say");
+    if (!say) {
+      say = this.win.document.createElementNS("http://www.w3.org/1999/xhtml", "div");
+      say.className = "mc-conv-say";
+      say.setAttribute("role", "status");
+      say.setAttribute("aria-live", "polite");
+      // nur für Vorleseprogramme, nicht im Bild
+      say.style.cssText = "position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap;";
+      box.append(say);
+    }
+    let date = "";
+    try {
+      date = new Date(hdr.date / 1000).toLocaleString(Services.locale.appLocaleAsBCP47, { dateStyle: "medium", timeStyle: "short" });
+    } catch {} // gewollt: ohne Datum nur der Absender
+    say.textContent = [hdr.mime2DecodedAuthor || hdr.author, date].filter(Boolean).join(", ");
+  }
+
   // eigenes Fenster: Karten unter der Knopfzeile der Mailansicht beginnen
   // lassen (sie liegt oben in deren Mailkopf, mc-standalone)
   fitWindowTop() {
@@ -1256,6 +1480,8 @@ class ConversationCards {
       root.removeAttribute("mc-standalone");
       // Klick in Kopf oder Anhänge wählt die Karte
       browserEl.contentDocument.addEventListener("click", () => this.select(card));
+      // Alt+↓/↑ und Esc auch mit Fokus in der Karte (onCardKey)
+      browserEl.contentDocument.addEventListener("keydown", this.keyHandler(true), true);
       // Toolbar-Befehle bei Fokus in der Karte: auf die gewählte Karte (mailliste.js)
       this.onCardWindow?.(cw);
       // eigenes Fenster: ohne Tab bzw. Fenster bliebe die Karte inaktiv
@@ -1307,6 +1533,8 @@ class ConversationCards {
       if (body && !body.__mcSelect) {
         body.__mcSelect = true;
         body.addEventListener("click", () => this.select(card));
+        // im Mailtext wechselt Alt+↓/↑ die Karte (sonst am Mac seitenweise blättern), die Leertaste blättert weiter
+        body.addEventListener("keydown", this.keyHandler(true), true);
       }
       const fold = () => foldQuotedHistory(mp0?.contentDocument);
       fold();

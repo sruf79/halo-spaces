@@ -21163,6 +21163,212 @@ class CardEnhancer {
       });
     };
 
+    // Warndreieck an Kalendern mit Fehler (statt Thunderbirds Symbol, CSS in spaces.css): Klick auf das Dreieck oder
+    // „Show Problem“ ganz oben im Kontextmenü des Kalenders (nicht Alt+Pfeil: das verschiebt den Kalender in der Liste)
+    // öffnet ein Popover in der Bauart des Ordnerlisten-Dreiecks (#mcWarnPanel), Zustand aus kontostatus.js
+    const hookCalendarProblem = () => {
+      const list = w.document.getElementById("calendar-list");
+      const menu = w.document.getElementById("list-calendars-context-menu");
+      if (!list || list.__mcProblem) {
+        return;
+      }
+      list.__mcProblem = true;
+      const { cal } = ChromeUtils.importESModule("resource:///modules/calendar/calUtils.sys.mjs");
+      const d = w.document;
+      const mk = (tag, cls) => Object.assign(d.createElement(tag), { className: cls });
+      const codes = () => ({ lesen: Ci.calIErrors.READ_FAILED, speichern: Ci.calIErrors.MODIFICATION_FAILED });
+      const calOf = li => cal.manager.getCalendarById(li?.getAttribute("calendar-id"));
+      // Art des Fehlers; null, solange Thunderbird die Zeile nicht als fehlerhaft führt
+      const artOf = li => {
+        try {
+          const c = li.hasAttribute("calendar-readfailed") ? calOf(li) : null;
+          return c ? kalenderFehlerArt(c.getProperty("currentStatus"), c.getProperty("force-disabled"), codes()) : null;
+        } catch {
+          return null; // gewollt: Kalender inzwischen entfernt, dann ohne Dreieck
+        }
+      };
+      const inhaltOf = li => kalenderWarnInhalt(artOf(li), li.querySelector(".calendar-name")?.textContent || "");
+      const sync = () => {
+        for (const li of list.querySelectorAll(":scope > li[calendar-id]")) {
+          const img = li.querySelector("img.calendar-readstatus");
+          const inhalt = img && inhaltOf(li);
+          if (inhalt) {
+            if (img.title != inhalt.zeile) {
+              img.title = inhalt.zeile;
+              img.setAttribute("aria-label", inhalt.zeile);
+            }
+            li.setAttribute("mc-problem", "");
+          } else if (li.hasAttribute("mc-problem")) {
+            img?.removeAttribute("title");
+            img?.removeAttribute("aria-label");
+            li.removeAttribute("mc-problem");
+          }
+        }
+        const panel = d.getElementById("mcCalWarnPanel");
+        if (panel?.state == "open") {
+          if (panel.__mcLi?.isConnected && inhaltOf(panel.__mcLi)) {
+            fill(panel);
+          } else {
+            panel.hidePopup(); // Fehler behoben oder Kalender entfernt
+          }
+        }
+      };
+      const fill = panel => {
+        const inhalt = inhaltOf(panel.__mcLi);
+        const box = panel.querySelector(".mc-warn-box");
+        box.querySelector(".mc-warn-line").textContent = inhalt.zeile;
+        const row = box.querySelector(".mc-warn-buttons");
+        const want = inhalt.knoepfe.join(",");
+        if (row.dataset.knoepfe != want) {
+          row.replaceChildren(...inhalt.knoepfe.map(what => {
+            const b = d.createElement("button");
+            b.className = "mc-warn-button";
+            b.type = "button";
+            b.dataset.what = what;
+            b.textContent = tr(KONTO_WARN_KNOEPFE[what]);
+            return b;
+          }));
+          row.dataset.knoepfe = want;
+        }
+      };
+      const panelOf = () => {
+        let panel = d.getElementById("mcCalWarnPanel");
+        if (panel) {
+          return panel;
+        }
+        panel = d.createXULElement("panel");
+        panel.id = "mcCalWarnPanel";
+        panel.className = "mc-warn-panel";
+        panel.setAttribute("type", "arrow");
+        panel.setAttribute("role", "dialog");
+        const box = mk("div", "mc-warn-box");
+        box.tabIndex = -1;
+        const line = mk("div", "mc-warn-line");
+        line.id = "mcCalWarnLine";
+        const detail = mk("div", "mc-warn-detail");
+        detail.hidden = true;
+        box.append(line, detail, mk("div", "mc-warn-buttons"));
+        panel.append(box);
+        panel.setAttribute("aria-labelledby", "mcCalWarnLine");
+        (d.querySelector("popupset") || d.documentElement).append(panel);
+        box.addEventListener("click", event => {
+          if (event.target.closest?.(".mc-warn-button")) {
+            panel.hidePopup();
+            try {
+              calOf(panel.__mcLi)?.refresh(); // wie Thunderbirds Menüpunkt „Aktualisieren“
+            } catch (e) {
+              log("calendar problem refresh error", e);
+            }
+          }
+        });
+        panel.addEventListener("keydown", event => {
+          if (event.key == "Escape") {
+            event.preventDefault();
+            panel.hidePopup();
+          }
+        });
+        // danach wieder die Zeile: Fokus zurück auf die Liste
+        panel.addEventListener("popuphidden", () => {
+          if (panel.__mcByKey || panel.contains(d.activeElement)) {
+            list.focus();
+          }
+          panel.__mcByKey = false;
+        });
+        return panel;
+      };
+      const open = (li, byKey) => {
+        const img = li?.querySelector("img.calendar-readstatus");
+        if (!img || !inhaltOf(li)) {
+          return;
+        }
+        const panel = panelOf();
+        panel.__mcLi = li;
+        panel.__mcByKey = byKey;
+        fill(panel);
+        if (panel.state == "closed") {
+          if (byKey) {
+            // per Taste: Fokus auf den ersten Knopf, ohne Knopf auf das Popover selbst
+            panel.addEventListener("popupshown", () => (panel.querySelector(".mc-warn-button") || panel.querySelector(".mc-warn-box")).focus(), { once: true });
+          }
+          panel.openPopup(img, "after_end", 0, 0);
+        }
+      };
+      // Klick aufs Dreieck: nur das Popover, die Zeile wird dabei weder gewählt noch umgeschaltet
+      const onPointer = event => {
+        const img = event.target.closest?.("li[mc-problem] img.calendar-readstatus");
+        if (!img || !list.contains(img)) {
+          return;
+        }
+        event.stopPropagation();
+        if (event.type == "mousedown") {
+          event.preventDefault();
+        } else if (event.type == "click" && event.button == 0) {
+          open(img.closest("li"), false);
+        }
+      };
+      list.addEventListener("mousedown", onPointer, true);
+      list.addEventListener("click", onPointer, true);
+      // „Show Problem“ ganz oben im Kontextmenü, darunter eine Trennlinie, nur solange das Dreieck da ist
+      let item = null, sep = null;
+      const liOfMenu = () => {
+        const c = menu?.contextCalendar;
+        return c ? list.querySelector(`:scope > li[calendar-id="${w.CSS.escape(c.id)}"]`) : null;
+      };
+      const onShowing = () => {
+        if (!item) {
+          item = d.createXULElement("menuitem");
+          item.id = "mcCalProblemItem";
+          item.setAttribute("label", tr("Show Problem"));
+          item.addEventListener("command", () => open(liOfMenu(), true));
+          sep = d.createXULElement("menuseparator");
+          sep.id = "mcCalProblemSep";
+          menu.prepend(item, sep);
+        }
+        const da = !!inhaltOf(liOfMenu() || list);
+        item.hidden = sep.hidden = !da;
+      };
+      menu?.addEventListener("popupshowing", onShowing);
+      list.__mcProblemMenu = onShowing; // für die Prüfung
+      const mo = new w.MutationObserver(() => w.setTimeout(sync, 0));
+      mo.observe(list, { childList: true, subtree: true, attributes: true, attributeFilter: ["calendar-readfailed"] });
+      // Fehlerart wechselt (Lesen → Speichern), ohne dass sich das Merkmal ändert
+      const composite = cal.view.getCompositeCalendar(w);
+      const observer = {
+        QueryInterface: ChromeUtils.generateQI(["calIObserver"]),
+        onStartBatch() {},
+        onEndBatch() {},
+        onLoad() {},
+        onAddItem() {},
+        onModifyItem() {},
+        onDeleteItem() {},
+        onError: () => w.setTimeout(sync, 0),
+        onPropertyChanged: (_c, name) => name == "currentStatus" && w.setTimeout(sync, 0),
+        onPropertyDeleting() {},
+      };
+      composite.addObserver(observer);
+      sync();
+      this.restorers.push(() => {
+        mo.disconnect();
+        try {
+          composite.removeObserver(observer);
+        } catch {} // gewollt: Kalender-Dienst beim Beenden schon fort
+        list.removeEventListener("mousedown", onPointer, true);
+        list.removeEventListener("click", onPointer, true);
+        menu?.removeEventListener("popupshowing", onShowing);
+        item?.remove();
+        sep?.remove();
+        d.getElementById("mcCalWarnPanel")?.remove();
+        for (const li of list.querySelectorAll("li[mc-problem]")) {
+          const img = li.querySelector("img.calendar-readstatus");
+          img?.removeAttribute("title");
+          img?.removeAttribute("aria-label");
+          li.removeAttribute("mc-problem");
+        }
+        delete list.__mcProblem;
+        delete list.__mcProblemMenu;
+      });
+    };
+
     // Thunderbird schreibt „Hier klicken, um eine neue Aufgabe hinzuzufügen“
     // als Wert ins Feld (nicht als Platzhalter) – markieren, damit er grau
     // wie ein Platzhalter erscheint
@@ -21518,6 +21724,7 @@ class CardEnhancer {
       ["hookMultidayEdge", () => hookScrollEdge(w.document, MULTIDAY_EDGE_SELECTOR, { push: fn => this.restorers.push(fn) })],
       ["hookNewButton", hookNewButton],
       ["hookCalendarNotes", hookCalendarNotes],
+      ["hookCalendarProblem", hookCalendarProblem],
       ["hookCalendarEmoji", hookCalendarEmoji],
       ["hookItemTooltip", hookItemTooltip],
       ["hookTaskPlaceholders", hookTaskPlaceholders],

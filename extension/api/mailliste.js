@@ -3165,7 +3165,20 @@ class EnhancerMailliste {
           continue;
         }
         const key = warnKey(li);
-        const inhalt = key && kontoWarnInhalt(KontoStatus.zustand(key), warnName(key));
+        const istKopf = li.hasAttribute("data-server-type");
+        const zustand = key && KontoStatus.zustand(key);
+        const inhalt = key && kontoWarnInhalt(zustand, warnName(key), tr, istKopf);
+        // 75 bis 95 % voll: nur der Tooltip der Kontoüberschrift, kein Dreieck
+        const hinweis = istKopf && key && !inhalt ? kontoHinweisTitel(zustand) : null;
+        if (hinweis) {
+          if (box.title != hinweis) {
+            box.title = hinweis;
+          }
+          li.setAttribute("mc-quota-hint", "");
+        } else if (li.hasAttribute("mc-quota-hint")) {
+          box.removeAttribute("title");
+          li.removeAttribute("mc-quota-hint");
+        }
         let btn = box.querySelector(":scope > .mc-warn");
         if (!inhalt) {
           if (btn || li.hasAttribute("mc-warn")) {
@@ -3222,7 +3235,7 @@ class EnhancerMailliste {
     };
     const warnFill = (panel, btn) => {
       const key = btn.dataset.serverKey;
-      const inhalt = kontoWarnInhalt(KontoStatus.zustand(key), warnName(key));
+      const inhalt = kontoWarnInhalt(KontoStatus.zustand(key), warnName(key), tr, !!btn.closest("li")?.hasAttribute("data-server-type"));
       if (!inhalt) {
         panel.hidePopup();
         return;
@@ -3671,6 +3684,10 @@ class EnhancerMailliste {
         li.removeAttribute("aria-description");
       }
       tree.querySelectorAll(".mc-warn").forEach(btn => btn.remove());
+      for (const li of tree.querySelectorAll("li[mc-quota-hint]")) {
+        li.removeAttribute("mc-quota-hint");
+        li.querySelector(":scope > .container")?.removeAttribute("title");
+      }
       delete tree.rows;
       tree.querySelectorAll(':scope > li[data-mode="mc-search"]').forEach(li => li.remove());
       tree.querySelector(':scope > li[data-mode="mc-fav"]')?.remove();

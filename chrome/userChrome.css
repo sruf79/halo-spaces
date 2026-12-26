@@ -1564,17 +1564,17 @@ img:is(.twisty-icon, [src="chrome://messenger/skin/icons/new/nav-down-sm.svg"]) 
 /* Popover des Dreiecks in der Bauart der übrigen (Fläche, Haarlinie, Radius
    wie „Kontakt bearbeiten“): eine Zeile, darunter klein Thunderbirds Text,
    darunter höchstens zwei Kapseln */
-#mcWarnPanel {
+:is(#mcWarnPanel, #mcCalWarnPanel) {
   --panel-background-color: var(--mt-popover-bg) !important;
   --panel-border-color: var(--mt-popover-border) !important;
   --panel-border-radius: var(--mt-popover-radius) !important;
 }
 
-#mcWarnPanel::part(content) {
+:is(#mcWarnPanel, #mcCalWarnPanel)::part(content) {
   border-width: var(--mt-hairline) !important;
 }
 
-#mcWarnPanel .mc-warn-box {
+:is(#mcWarnPanel, #mcCalWarnPanel) .mc-warn-box {
   display: flex;
   flex-direction: column;
   gap: 4px;
@@ -1584,25 +1584,25 @@ img:is(.twisty-icon, [src="chrome://messenger/skin/icons/new/nav-down-sm.svg"]) 
   color: var(--mt-text);
 }
 
-#mcWarnPanel .mc-warn-detail {
+:is(#mcWarnPanel, #mcCalWarnPanel) .mc-warn-detail {
   font-size: calc(11px * var(--mt-font-scale, 1));
   color: var(--mt-text-secondary);
   white-space: normal;
   overflow-wrap: anywhere;
 }
 
-#mcWarnPanel .mc-warn-detail[hidden] {
+:is(#mcWarnPanel, #mcCalWarnPanel) .mc-warn-detail[hidden] {
   display: none;
 }
 
-#mcWarnPanel .mc-warn-buttons {
+:is(#mcWarnPanel, #mcCalWarnPanel) .mc-warn-buttons {
   display: flex;
   justify-content: flex-end;
   gap: 8px;
   margin-top: 6px;
 }
 
-#mcWarnPanel .mc-warn-button {
+:is(#mcWarnPanel, #mcCalWarnPanel) .mc-warn-button {
   appearance: none;
   margin: 0;
   padding: 3px 12px;
@@ -1614,7 +1614,7 @@ img:is(.twisty-icon, [src="chrome://messenger/skin/icons/new/nav-down-sm.svg"]) 
   font-size: calc(13px * var(--mt-font-scale, 1));
 }
 
-#mcWarnPanel .mc-warn-button:focus-visible {
+:is(#mcWarnPanel, #mcCalWarnPanel) .mc-warn-button:focus-visible {
   outline: 2px solid AccentColor;
   outline-offset: 1px;
 }
@@ -10423,10 +10423,27 @@ menuseparator[mc-tidy-hidden] {
   opacity: 0.6 !important;
 }
 
-/* Sync-Fehler und schreibgeschützte Kalender bleiben erkennbar (Thunderbirds
-   Symbol mit Tooltip) – nur im Normalfall ist es ausgeblendet */
-#calendar-list > li:is([calendar-readfailed], [calendar-readonly]) .calendar-readstatus {
+/* Schreibgeschützte Kalender bleiben erkennbar (Thunderbirds Schloss mit
+   Tooltip) – nur im Normalfall ist das Symbol ausgeblendet */
+#calendar-list > li[calendar-readonly] .calendar-readstatus {
   opacity: 0.75 !important;
+}
+
+/* Kalender mit Fehler: das Warndreieck der Ordnerliste (Umriss, graue Linie,
+   Bild per content, Thunderbird tauscht nur src) statt Thunderbirds Symbol;
+   Trefffläche 28 px über Innenabstand mit negativem Rand (die Zeile wächst
+   nicht). Klick und „Show Problem“ im Kontextmenü öffnen das Popover
+   (implementation.js, hookCalendarProblem) */
+#calendar-list > li[calendar-readfailed] .calendar-readstatus {
+  content: url("resource://mailcards/icons/warning-18.svg") !important;
+  -moz-context-properties: stroke !important;
+  stroke: var(--mt-warn-icon) !important;
+  box-sizing: content-box !important;
+  width: 18px !important;
+  height: 18px !important;
+  padding: 5px !important;
+  margin: -5px !important;
+  opacity: 1 !important;
 }
 
 /* Plakette „Aktivieren“ deaktivierter Kalender: graue Kapsel statt

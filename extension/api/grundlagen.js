@@ -1431,12 +1431,16 @@ class AvatarResolver {
     if (hint.localOnly && !this.pending.has(email)) {
       // Nur Adressbuch und Speicher, kein Netzabruf (Terminfenster): Treffer merken, ein leeres Ergebnis nicht,
       // sonst bekäme dieselbe Adresse danach in der Mailliste kein Logo mehr
+      const generation = this.generation;
       return this._resolve(email, hint)
         .catch(e => {
           log("avatar error", email, e);
           return null;
         })
         .then(result => {
+          if (generation != this.generation) {
+            return null; // inzwischen umgeschaltet: nicht merken, nicht zeigen
+          }
           if (result) {
             this.byEmail.set(email, result);
             mapBegrenzen(this.byEmail, LOGO_MAX_ANZAHL);

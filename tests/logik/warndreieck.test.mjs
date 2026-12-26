@@ -60,13 +60,13 @@ function kopf(opts) {
   return Object.fromEntries(["kontoKopfInhalt", "kontoKopfWahl", "kontoZustand"].map(n => [n, vm.runInContext(n, context)]));
 }
 
-test("Warndreieck im Listenkopf: Offline, keine Verbindung (auch ohne sichere), Anmeldung, Postfach voll; ohne Dreieck nichts", () => {
+test("Warndreieck im Listenkopf: Offline, keine Verbindung, keine sichere Verbindung, Anmeldung, Postfach voll; ohne Dreieck nichts", () => {
   const { kontoKopfInhalt, kontoZustand } = kopf();
   const fehler = art => kontoZustand("imap", { fehler: new Map([[art, { text: "x" }]]) });
   assert.equal(kontoKopfInhalt(kontoZustand("imap", { offline: "gewaehlt" }), "Google"), "Offline");
   assert.equal(kontoKopfInhalt(kontoZustand("rss", { offline: "netz" }), "Blogs"), "Offline");
   assert.equal(kontoKopfInhalt(fehler("verbindung"), "iCloud"), "No connection to iCloud");
-  assert.equal(kontoKopfInhalt(fehler("zertifikat"), "iCloud"), "No connection to iCloud");
+  assert.equal(kontoKopfInhalt(fehler("zertifikat"), "iCloud"), "No secure connection to iCloud");
   assert.equal(kontoKopfInhalt(fehler("anmeldung"), "iCloud"), "Cannot sign in to iCloud");
   assert.equal(kontoKopfInhalt(kontoZustand("imap", { voll: { stufe: "voll", prozent: 96, belegt: 1, gesamt: 2 } }), "Work"), "Work is 96% full");
   // nur Hinweis (ab 75 %), kein Dreieck: die Zahl bleibt
@@ -100,4 +100,20 @@ test("Warndreieck im Listenkopf: Trefffläche 28 px wie in der Ordnerliste, die 
   assert.equal(wert("margin-block"), "-5px");
   const [anfang, ende] = wert("margin-inline").split(/\s+/).map(parseFloat);
   assert.equal(28 + anfang + ende, 16);
+});
+
+test("Warndreieck im Listenkopf: Zertifikatsfehler mit eigenem Text in allen Sprachen, ohne Punkt, Rangfolge unverändert", () => {
+  const soll = { "en-US": "No secure connection to Work", "de-DE": "Keine sichere Verbindung zu Work", "fr-FR": "Aucune connexion sécurisée à Work",
+    "es-ES": "Sin conexión segura con Work", "it-IT": "Nessuna connessione sicura a Work" };
+  for (const [locale, text] of Object.entries(soll)) {
+    const k = kopf({ locale });
+    assert.equal(k.kontoKopfInhalt(k.kontoZustand("imap", { fehler: new Map([["zertifikat", { l10n: { id: "x" } }]]) }), "Work"), text, locale);
+  }
+  const { kontoKopfWahl, kontoZustand } = kopf();
+  const zert = kontoZustand("imap", { fehler: new Map([["zertifikat", {}]]) });
+  const verb = kontoZustand("imap", { fehler: new Map([["verbindung", {}]]) });
+  const voll = kontoZustand("imap", { voll: { stufe: "voll", prozent: 97 } });
+  assert.equal(zert.dreieck, true);
+  assert.equal(kontoKopfWahl([{ key: "v", zustand: voll }, { key: "z", zustand: zert }]).key, "z");
+  assert.equal(kontoKopfWahl([{ key: "c", zustand: verb }, { key: "z", zustand: zert }]).key, "z");
 });

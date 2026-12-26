@@ -205,7 +205,7 @@ function kontoWarnInhalt(z, konto, t = tr) {
 }
 
 // Zeile im Listenkopf bei ausgeblendeter Seitenleiste (statt der Zahl der Mails, davor das Dreieck): kurz,
-// „Offline“, „No connection to …“ (auch ohne sichere Verbindung), „Cannot sign in to …“, „… is 96% full“;
+// „Offline“, „No connection to …“, „No secure connection to …“, „Cannot sign in to …“, „… is 96% full“;
 // ohne Dreieck null
 function kontoKopfInhalt(z, konto, t = tr) {
   if (!z?.dreieck) {
@@ -216,8 +216,11 @@ function kontoKopfInhalt(z, konto, t = tr) {
     case "offline":
       return t("Offline");
     case "verbindung":
-    case "zertifikat":
       return t("No connection to {account}", { account });
+    // Zertifikatsfehler: der Server antwortet, nur nicht sicher (eigener Text des designers; Dreieck, Klick, Popover
+    // und Rangfolge wie bei „keine Verbindung“)
+    case "zertifikat":
+      return t("No secure connection to {account}", { account });
     case "anmeldung":
       return t("Cannot sign in to {account}", { account });
     case "voll":

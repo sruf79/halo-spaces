@@ -11686,6 +11686,15 @@ function hookNachruecken(a3, restorers) {
 // mit der Maus (copyMessages, verschieben; wo der Ordner nichts löschen darf, kopieren), nur auf Ordner, die Mails
 // aufnehmen und nicht der eigene sind, und nur, solange die Auswahl noch genau die beim ersten Weg gemerkten Mails
 // enthält – sonst bleibt alles, wo es ist.
+// Meldung, wenn das Verschieben einer mit dem Finger gezogenen Mail scheitert (asyncAlert: hält nichts an, erscheint am
+// Hauptfenster); eigene Funktion, damit die Prüfungen sie ersetzen können (eine offene Meldung bräche Marionette ab)
+function showTouchMoveError(win, folder, n) {
+  return Services.prompt.asyncAlert(win.browsingContext, Services.prompt.MODAL_TYPE_WINDOW, tr("Moving failed"),
+    trn("The message could not be moved to “{folder}”.", "The messages could not be moved to “{folder}”.", n,
+      { folder: folder.prettyName || folder.name }))
+    .catch(e => log("touch drop alert error", String(e).slice(0, 160)));
+}
+
 function hookTouchMailDrag(a3, restorers) {
   const doc = a3.document;
   const tree = doc.getElementById("threadTree");
@@ -11762,8 +11771,14 @@ function hookTouchMailDrag(a3, restorers) {
       // bleibt die Auswahl) und die gezogenen Mails merken
       if (!ctx.hdrs) {
         const index = ctx.dead ? -1 : rowIndex(ctx);
-        if (index < 0) {
+        const dead = why => {
+          if (!ctx.dead && Services.prefs.getBoolPref(TOUCH_LOG_PREF, false)) {
+            log("touch move ohne Ziehen", why);
+          }
           ctx.dead = true;
+        };
+        if (index < 0) {
+          dead("Zeile zeigt andere Mail");
           return;
         }
         if (!tree.selectedIndices.includes(index)) {
@@ -11771,7 +11786,7 @@ function hookTouchMailDrag(a3, restorers) {
         }
         const hdrs = a3.gDBView.getSelectedMsgHdrs();
         if (!hdrs.some(hdr => keyOf(hdr) == ctx.key)) {
-          ctx.dead = true;
+          dead("gehaltene Mail nicht in der Auswahl");
           return;
         }
         ctx.hdrs = hdrs;
@@ -11790,12 +11805,24 @@ function hookTouchMailDrag(a3, restorers) {
     drop(ctx) {
       liftLook(ctx, false);
       const hit = ctx.target;
-      const shown = !!hit && marked() == hit.row && hit.row.isConnected && hit.row.uri == hit.uri;
+      // Protokoll (Schalter TOUCH_LOG_PREF): je Abbruch eine Zeile mit dem Grund, sonst wie viele Mails wohin gehen
+      const logOn = Services.prefs.getBoolPref(TOUCH_LOG_PREF, false);
+      const noShow = !hit ? "kein Ziel" : marked() != hit.row ? `Ziel nicht markiert (markiert: ${marked() ? "andere Zeile" : "keine"})`
+        : !hit.row.isConnected ? "Zielzeile weg" : hit.row.uri != hit.uri ? "Zielzeile zeigt anderen Ordner" : "";
       unmark();
       // (inzwischen anders gewählt oder Mails verschwunden: lieber nichts tun als falsche Mails verschieben)
-      if (!shown || !ctx.hdrs || MailServices.folderLookup.getFolderForURL(hit.uri) != hit.folder ||
-          !hit.folder.canFileMessages || !a3.gDBView || keys(a3.gDBView.getSelectedMsgHdrs()) != ctx.keys) {
+      const now = !noShow && ctx.hdrs && a3.gDBView ? keys(a3.gDBView.getSelectedMsgHdrs()) : "";
+      const why = noShow || (!ctx.hdrs ? "keine gemerkten Mails" : MailServices.folderLookup.getFolderForURL(hit.uri) != hit.folder ? "Ordner ersetzt"
+        : !hit.folder.canFileMessages ? "Ordner nimmt keine Mails" : !a3.gDBView ? "keine Ansicht"
+        : now != ctx.keys ? `Auswahl geändert (gemerkt ${ctx.hdrs.length}, jetzt ${now ? now.split("\n").length : 0})` : "");
+      if (why) {
+        if (logOn) {
+          log("touch drop abgebrochen", why);
+        }
         return;
+      }
+      if (logOn) {
+        log("touch drop verschiebt", ctx.hdrs.length);
       }
       const byFolder = new Map();
       for (const hdr of ctx.hdrs) {
@@ -11809,7 +11836,37 @@ function hookTouchMailDrag(a3, restorers) {
           a3.dbViewWrapperListener?.threadPaneCommandUpdater?.updateNextMessageAfterDelete?.();
         }
         // (sechstes Argument: Thunderbird 153 und 161 erwarten dort ein nsIMsgWindow, neuere Fassungen ja/nein)
-        MailServices.copy.copyMessages(source, hdrs, hit.folder, isMove, null, a3.top.msgWindow || true, true /* allowUndo */);
+        // Ausgang: gescheitert steht immer im Protokoll und der Nutzer bekommt eine Meldung (sonst bliebe die Mail
+        // ohne jeden Hinweis liegen); gelungen nur mit dem Finger-Protokoll
+        const target = hit.folder;
+        const listener = {
+          QueryInterface: ChromeUtils.generateQI(["nsIMsgCopyServiceListener"]),
+          onStartCopy() {},
+          onProgress() {},
+          setMessageKey() {},
+          getMessageId() {
+            return null;
+          },
+          onStopCopy(status) {
+            if (Components.isSuccessCode(status)) {
+              if (logOn) {
+                log("touch drop fertig", hdrs.length, "ok");
+              }
+              return;
+            }
+            log("touch drop fertig", hdrs.length, `Fehler 0x${(status >>> 0).toString(16)}`);
+            // (vom Nutzer selbst abgebrochen: keine Meldung)
+            if (status == Cr.NS_BINDING_ABORTED) {
+              return;
+            }
+            try {
+              showTouchMoveError(a3.browsingContext?.topChromeWindow || a3, target, hdrs.length);
+            } catch (e) {
+              log("touch drop alert error", String(e).slice(0, 160));
+            }
+          },
+        };
+        MailServices.copy.copyMessages(source, hdrs, hit.folder, isMove, listener, a3.top.msgWindow || true, true /* allowUndo */);
       }
     },
     cancel(ctx) {
@@ -19836,13 +19893,13 @@ class CardEnhancer {
       };
       const onTouch = e => {
         if (e.type == "touchstart") {
-          if (e.touches.length == 1) {
+          if (e.touches?.length == 1) {
             touchStart(e.changedTouches[0], true);
           } else {
             trace = null;
           }
         } else if (e.type == "touchmove") {
-          if (e.touches.length == 1) {
+          if (e.touches?.length == 1) {
             touchMove(e.changedTouches[0]);
           }
         } else {

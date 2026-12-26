@@ -49913,7 +49913,10 @@ Neu
           const quelle = await ordner("Finger Quelle"), ziel = await ordner("Finger Ziel");
           const betreffe = f => { const l = []; for (const h of f.messages) l.push(h.subject); return l.sort(); };
           const gleich = (a, b) => JSON.stringify([...a].sort()) == JSON.stringify([...b].sort());
-          const ablegen = (f, betreff, zeit) => f.QueryInterface(Ci.nsIMsgLocalMailFolder).addMessage(unescape(encodeURIComponent("From - Sat Oct 17 " + zeit + " 2026\r\nFrom: Finger <finger@example.invalid>\r\nTo: Halo Test <halo@example.invalid>\r\nSubject: " + betreff + "\r\nDate: Sat, 17 Oct 2026 " + zeit + " +0200\r\nMessage-ID: <halo-" + betreff.replace(/\W/g, "") + "-" + lauf + "@example.invalid>\r\nContent-Type: text/plain; charset=UTF-8\r\n\r\n" + betreff + "\r\n")));
+          // (ohne eigene „From “-Trennzeile: addMessage schreibt sie selbst, MboxMsgOutputStream maskiert eine mitgegebene als
+          // „>From …“ im Kopf der Mail; mit ihr scheiterte das Verschieben in allen drei Fassungen, auch mit dem Aufruf der Maus,
+          // mit 0x80004005 – vermutete Ursache, mausWeg in der Prüfung zur Mehrfachauswahl zeigt es)
+          const ablegen = (f, betreff, zeit) => f.QueryInterface(Ci.nsIMsgLocalMailFolder).addMessage(unescape(encodeURIComponent("From: Finger <finger@example.invalid>\r\nTo: Halo Test <halo@example.invalid>\r\nSubject: " + betreff + "\r\nDate: Sat, 17 Oct 2026 " + zeit + " +0200\r\nMessage-ID: <halo-" + betreff.replace(/\W/g, "") + "-" + lauf + "@example.invalid>\r\nContent-Type: text/plain; charset=UTF-8\r\n\r\n" + betreff + "\r\n")));
           for (let n = 1; n <= 8; n++) ablegen(quelle, "Finger " + n, "10:0" + n + ":00");
           await bis(() => betreffe(quelle).length >= 8, "Testmails Finger", 6000);
           const a3 = await toMail(), ad = a3.document;
@@ -49927,7 +49930,11 @@ Neu
             await ruhig(200);
             return [...ad.querySelectorAll('#threadTree tbody tr[is^="thread-"]')].find(r => r.index == i) ?? null;
           };
-          const waehle = async (...betreffs) => { a3.threadTree.selectedIndices = betreffs.map(indexVon); await ruhig(300); };
+          // (nach dem Wechsel der Ordneransicht lädt Thunderbird den Ordner neu: solange hat die Mailliste keine Auswahl
+          // (threadTree._selection null) und selectedIndices würfe; erst wählen, wenn der Ordner wieder mit Ansicht steht)
+          const waehle = async (...betreffs) => {
+            await bis(() => a3.threadTree._selection && betreffs.every(b => indexVon(b) >= 0), "Mailliste bereit zum Wählen", 6000);
+            a3.threadTree.selectedIndices = betreffs.map(indexVon); await ruhig(300); };
           const auswahl = () => (v()?.getSelectedMsgHdrs() ?? []).map(h => h.subject).sort();
           const mitte = el => { const r = el.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; };
           const zeiger = (el, type, [x, y], art = "touch") => el.dispatchEvent(new a3.PointerEvent(type, { bubbles: true, cancelable: true, composed: true, pointerId: 11,
@@ -49947,7 +49954,14 @@ Neu
             await bis(() => a3.gFolder?.URI == quelle.URI && v()?.rowCount >= 8, "Ordner Finger angezeigt", 6000);
             await ruhig(500);
           };
+          // Meldung bei gescheitertem Verschieben (showTouchMoveError) festhalten statt anzeigen: eine offene Meldung bräche
+          // das Marionette-Skript ab; aufraeumen() stellt die echte wieder her
+          const { ExtensionParent } = ChromeUtils.importESModule("resource://gre/modules/ExtensionParent.sys.mjs");
+          const eg = ExtensionParent.GlobalManager.getExtension(__ADDON__)?.experimentAPIManager?.global;
+          if (eg) Cu.evalInSandbox("var __mcFingerMeldungen = []; if (!this.__mcFingerEcht) this.__mcFingerEcht = showTouchMoveError; showTouchMoveError = (w, f, n) => __mcFingerMeldungen.push(n + ' ' + f.name);", eg);
+          const meldungen = () => (eg ? Array.from(Cu.evalInSandbox("__mcFingerMeldungen.splice(0)", eg)) : ["keine Erweiterung"]);
           const aufraeumen = async () => {
+            try { if (eg) Cu.evalInSandbox("if (this.__mcFingerEcht) { showTouchMoveError = this.__mcFingerEcht; delete this.__mcFingerEcht; }", eg); } catch {}
             try { await menuZu(); } catch {}
             try { a3.folderPane.activeModes = modi; } catch {}
             try { a3.threadTree.selectedIndices = []; } catch {}
@@ -49967,7 +49981,7 @@ Neu
             if (dort !== zeile) return { fehler: "Punkt trifft die Zielzeile nicht", info, x, y, dort: dort?.uri ?? ad.elementFromPoint(x, y)?.localName };
             return { zeile, x, y, zeilen: alle.length };
           };
-    """
+    """.replace("__ADDON__", json.dumps(ADDON_ID))
 
     def finger_mail_ordner():
         # Mail mit dem Finger auf einen Ordner ziehen: Halten hebt die Karte an (Fläche und Schatten), ändert die Auswahl
@@ -49979,13 +49993,17 @@ Neu
         res = m.js(finger_hilfen + r"""
           const out = {};
           const faelle = [["all", ["all"], "Finger 1"], ["smartall", ["smart", "all"], "Finger 2"]];
-          const erwartet = [];
+          const verschobenSoll = [];
           try {
             await zeigen();
             for (const [name, modus, betreff] of faelle) {
               const o = out[name] = {};
               a3.folderPane.activeModes = modus;
               await ruhig(500);
+              // (der Wechsel der Ordneransicht kann den gezeigten Ordner abwählen, dann hat die Mailliste keine Ansicht:
+              // Quelle wieder zeigen wie in zeigen(), ohne Mindestzahl, weil der erste Fall schon eine Mail verschoben hat)
+              if (a3.gFolder?.URI != quelle.URI || !a3.threadTree._selection) a3.displayFolder(quelle.URI);
+              await bis(() => a3.gFolder?.URI == quelle.URI && a3.threadTree._selection && v()?.rowCount > 0, "Quelle nach Wechsel der Ansicht", 6000);
               await waehle("Finger 8");
               const mz = await zeileVon(betreff);
               if (!mz) { o.fehler = "Mailzeile fehlt"; continue; }
@@ -50007,15 +50025,17 @@ Neu
               o.markiert = zp.zeile.classList.contains("drop-target");
               o.auswahlGezogen = auswahl();
               zeiger(mz, "pointerup", [zp.x, zp.y]);
-              erwartet.push(betreff);
+              verschobenSoll.push(betreff);
               try { await bis(() => betreffe(ziel).includes(betreff) && !betreffe(quelle).includes(betreff), "Mail verschoben", 6000); o.verschoben = true; }
               catch { o.verschoben = false; o.ziel = betreffe(ziel); o.quelle = betreffe(quelle); }
               await ruhig(300);
-              o.nurDiese = gleich(betreffe(ziel), erwartet);
+              o.nurDiese = gleich(betreffe(ziel), verschobenSoll);
               o.aufgeraeumt = !markiert() && !ad.querySelector("#threadTree .mc-touch-lift, #threadTree .mc-touch-held");
             }
             a3.folderPane.activeModes = ["all"];
             await ruhig(500);
+            if (a3.gFolder?.URI != quelle.URI || !a3.threadTree._selection) a3.displayFolder(quelle.URI);
+            await bis(() => a3.gFolder?.URI == quelle.URI && a3.threadTree._selection && v()?.rowCount > 0, "Quelle nach Wechsel der Ansicht", 6000);
             const ohneWirkung = async (name, geste) => {
               const o = out[name] = {};
               await waehle("Finger 8");
@@ -50114,6 +50134,12 @@ Neu
               if (!mz || zp.fehler) { o.fehler = mz ? zp.fehler : "Mailzeile fehlt"; }
               else {
                 const vorher = betreffe(ziel), beide = ["Finger 4", "Finger 5"], p = mitte(mz);
+                // Befund im Ergebnis: Protokoll des Fingers (extensions.mailcards.touchLog) nur für diese Geste, neue Zeilen
+                // mit „touch“ aus mail-cards-debug.log (Abbruchgrund von drop(), Ausgang des Verschiebens)
+                const logPfad = PathUtils.join(PathUtils.profileDir, "mail-cards-debug.log");
+                const logLesen = async () => { try { return await IOUtils.readUTF8(logPfad); } catch { return ""; } };
+                const logVorher = (await logLesen()).length;
+                Services.prefs.setBoolPref("extensions.mailcards.touchLog", true);
                 zeiger(mz, "pointerdown", p);
                 await wait(700);
                 o.auswahlGehalten = auswahl();
@@ -50123,6 +50149,26 @@ Neu
                 zeiger(mz, "pointerup", [zp.x, zp.y]);
                 try { await bis(() => beide.every(b => betreffe(ziel).includes(b) && !betreffe(quelle).includes(b)), "beide verschoben", 6000); o.verschoben = true; }
                 catch { o.verschoben = false; }
+                Services.prefs.clearUserPref("extensions.mailcards.touchLog");
+                await ruhig(300);
+                if (!o.verschoben) {
+                  const neu = (await logLesen()).slice(logVorher); o.protokoll = neu.split("\n").filter(z => / touch /.test(z)).map(z => z.slice(24)).slice(-12);
+                  // Gegenprobe ohne Finger: dieselben Mails mit genau dem Aufruf, mit dem Thunderbird beim Ablegen mit der
+                  // Maus verschiebt (Listener nur für den Ausgang); scheitert auch das, liegt es nicht am Ziehen mit dem Finger
+                  o.meldung = meldungen();
+                  o.quelleIstZiel = quelle.URI == ziel.URI;
+                  const hs = []; for (const h of quelle.messages) if (beide.includes(h.subject)) hs.push(h);
+                  // (Köpfe der Testmails: Schlüssel, Größe, Ablage-Kennung, Merkmale; zeigt, ob addMessage sie vollständig ablegte)
+                  o.koepfe = hs.map(h => [h.messageKey, h.messageSize, h.storeToken, h.flags]);
+                  o.mausWeg = await new Promise(fertig => {
+                    a3.setTimeout(() => fertig("keine Antwort"), 5000);
+                    try {
+                      MailServices.copy.copyMessages(quelle, hs, ziel, true, { QueryInterface: ChromeUtils.generateQI(["nsIMsgCopyServiceListener"]),
+                        onStartCopy() {}, onProgress() {}, setMessageKey() {}, getMessageId() { return null; },
+                        onStopCopy: s => fertig(hs.length + " Mails: 0x" + (s >>> 0).toString(16)) }, null, typeof Ci.nsIMsgWindow == "undefined" ? true : null, true);
+                    } catch (e) { fertig("Ausnahme " + e); }
+                  });
+                }
                 o.nurDiese = gleich(betreffe(ziel), [...vorher, ...beide]);
                 await ruhig(300);
                 // Rückgängig wie über Bearbeiten › Rückgängig

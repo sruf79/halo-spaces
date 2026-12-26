@@ -253,6 +253,13 @@ function quickSwapOrganizer(attendees, before, after) {
   }
   return out;
 }
+// Zeiten aus „Invite Attendees“ zurück, in der Zone nach der neuen Art des Termins (zoneFor(allDay)): wird „All day“ erst
+// dort abgewählt, gilt schon die gewählte Zone, nicht die eigene des bisher ganztägigen Termins (sonst um den
+// Zonenunterschied verschoben)
+function quickInviteBack(start, end, zoneFor) {
+  const zone = start.isDate ? null : zoneFor(false);
+  return quickInviteTimes(zone ? start.getInTimezone(zone) : start, zone ? end.getInTimezone(zone) : end);
+}
 // Thunderbirds Fenster „Invite Attendees“ (modal; eigene Funktion: der Test ersetzt sie, Marionette schlösse es selbst)
 var quickAttendeesDialog = (w, args) => w.openDialog("chrome://calendar/content/calendar-event-dialog-attendees.xhtml",
   "_blank", "chrome,titlebar,modal,resizable,centerscreen", args);
@@ -635,7 +642,7 @@ class EnhancerKalender {
         }
         return z;
       };
-      const eventZone = () => (root.hasAttribute("data-tz") && !f.allDay.checked && zones.get(f.timezone.value)) || cal.dtz.defaultTimezone;
+      const eventZone = (allDay = f.allDay.checked) => (root.hasAttribute("data-tz") && !allDay && zones.get(f.timezone.value)) || cal.dtz.defaultTimezone;
       // Sichtbarkeit nur, soweit der Kalender sie kann (wie Thunderbirds Fenster)
       const updatePrivacy = () => {
         const c = selectedCalendar();
@@ -1758,8 +1765,7 @@ class EnhancerKalender {
               panel.__mcTouched ||= JSON.stringify((attendees || []).map(a => a.id)) != before;
               // im Fenster geänderte Zeit übernehmen (Felder in der Zone des Termins)
               if (start && end) {
-                const zone = start.isDate ? null : eventZone();
-                const t = quickInviteTimes(zone ? start.getInTimezone(zone) : start, zone ? end.getInTimezone(zone) : end);
+                const t = quickInviteBack(start, end, eventZone);
                 const was = quickFieldState(f);
                 f.allDay.checked = t.allDay;
                 root.toggleAttribute("data-allday", t.allDay);

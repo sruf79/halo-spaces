@@ -385,6 +385,9 @@ const SendLater = {
   rebuilt: new Map(),
   // Ordner von Aufträgen, die Thunderbird nicht kennt: Adresse → Zeit, seit der er fehlt
   absent: new Map(),
+  // Entwurfsordner mit unlesbarem Verzeichnis und fälliger Mail: Adresse → Zeit des ersten unlesbaren Stands (der
+  // Hinweis zählt ab hier, nicht ab der Sendezeit; der Eintrag fällt weg, sobald er lesbar ist)
+  unreadSince: new Map(),
   // Kennungen ohne Auftrag, deren Auftragsdatei in diesem Programmlauf schon einmal nachgelesen wurde
   reread: new Set(),
   // geplante Sendezeit (ms) einer Mail, sonst 0. IMAPDeleted: IMAP „nur als gelöscht markieren“
@@ -1622,9 +1625,14 @@ const SendLater = {
               log("send later rebuild error", e);
             }
           }
-          // bleibt er unlesbar, einmal Bescheid geben: die Mail ist nicht abgesagt und geht hinaus, sobald er lesbar ist
+          // bleibt er ab dem ersten unlesbaren Stand so lange unlesbar, einmal Bescheid geben: die Mail ist nicht
+          // abgesagt und geht hinaus, sobald er lesbar ist (gleich nach dem Start erst den Neuaufbau abwarten)
+          if (waiting.length && !this.unreadSince.has(folder.URI)) {
+            this.unreadSince.set(folder.URI, Date.now());
+          }
+          const since = this.unreadSince.get(folder.URI) ?? Date.now();
           for (const job of waiting) {
-            if (!job.unreadTold && job.at + SEND_UNREAD_NOTICE <= Date.now()) {
+            if (!job.unreadTold && job.at + SEND_UNREAD_NOTICE <= Date.now() && Date.now() - since >= SEND_UNREAD_NOTICE) {
               job.unreadTold = true;
               await this.saveJob(job);
               this.tell(tr("“{s}” has not been sent yet because its drafts folder cannot be read. Open the folder so Thunderbird can repair it; the message will then be sent.", { s: job.subject || tr("(no subject)") }), `${job.id} unread`);
@@ -1632,6 +1640,7 @@ const SendLater = {
           }
           continue;
         }
+        this.unreadSince.delete(folder.URI); // lesbar (oder fehlend): ein späteres Unlesbarwerden zählt neu
         for (const { hdr, job, copy } of changed) {
           // nur mit frischem Stand (lokal immer; IMAP nur nach geglücktem Abruf in dieser Runde)
           if (imap && !ask || stopped() || jobs.get(job.id) != job) {

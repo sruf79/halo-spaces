@@ -2043,3 +2043,30 @@ test("Später senden: geplanten Entwurf gelöscht (abgesagt), danach lokaler Ent
   await w.SendLater.check(true);
   assert.deepEqual([w.hinweise, w.gesendet.length, aufbau], [[NICHT_MEHR], 0, 0]);
 });
+
+test("Später senden: Start über 15 Minuten nach der Sendezeit mit unlesbarem Entwurfsordner – Bescheid erst, wenn er ab dem ersten unlesbaren Stand 15 Minuten unlesbar bleibt; gelöschter Ordner (ESR 153) bekommt nur „nicht mehr geplant“", async () => {
+  const w = await geplant({ typ: "none" }, 20 * 60 * 1000);
+  const vor = stellbar(w.context);
+  Object.defineProperty(w.entwuerfe, "msgDatabase", { configurable: true, get() { throw new Error("NS_MSG_ERROR_FOLDER_SUMMARY_OUT_OF_DATE"); } });
+  let aufbau = 0;
+  w.entwuerfe.updateFolder = () => { aufbau++; };
+  await w.SendLater.check(true); // Startrunde: Neuaufbau angestoßen, noch kein Bescheid
+  assert.deepEqual([aufbau, w.hinweise], [1, []]);
+  vor(14 * 60 * 1000);
+  await w.SendLater.check();
+  assert.deepEqual(w.hinweise, []);
+  vor(60 * 1000);
+  await w.SendLater.check();
+  await w.SendLater.check();
+  assert.deepEqual([w.hinweise, w.gesendet.length], [[UNLESBAR], 0]);
+  // Nebenfall: Ordner gelöscht, aber noch als Entwurfsordner eingetragen
+  const g = await geplant({ typ: "none" }, 20 * 60 * 1000);
+  g.context.MailServices.folderLookup.getFolderForURL = () => null;
+  Object.defineProperty(g.entwuerfe, "msgDatabase", { configurable: true, get() { throw new Error("NS_ERROR_FILE_NOT_FOUND"); } });
+  const vorG = stellbar(g.context);
+  await g.SendLater.check(true);
+  vorG(5 * 60 * 1000);
+  await g.SendLater.check();
+  await g.SendLater.check(true);
+  assert.deepEqual([g.hinweise, g.gesendet.length], [[NICHT_MEHR], 0]);
+});

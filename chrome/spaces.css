@@ -15164,6 +15164,49 @@ notification-message toolbarbutton.notification-button > .toolbarbutton-menubutt
   color: var(--mt-text-tertiary) !important;
 }
 
+/* Teilnehmer: Namen in einer Zeile, zu lange enden mit „…“ */
+#mcQuickPanel button.mc-qc-field {
+  overflow: hidden !important;
+  text-overflow: ellipsis !important;
+  white-space: nowrap !important;
+}
+
+/* Einladungs-Einstellungen unter „Add Invitees…“, nur mit Teilnehmern (designer 20.12.2026, Punkt 1 c) */
+#mcQuickPanel .mc-qc:not([data-invitees]) .mc-qc-invopts {
+  display: none !important;
+}
+
+#mcQuickPanel .mc-qc-invopts {
+  display: grid !important;
+  row-gap: 4px !important;
+  padding: 7px 14px !important;
+}
+
+#mcQuickPanel .mc-qc-invopt {
+  display: flex !important;
+  align-items: center !important;
+  gap: 8px !important;
+  min-height: 26px !important;
+}
+
+#mcQuickPanel .mc-qc-invopt > input[type="checkbox"] {
+  flex: none !important;
+  margin: 0 !important;
+}
+
+#mcQuickPanel .mc-qc-invopt:has(> input:disabled) {
+  color: var(--mt-text-tertiary) !important;
+}
+
+#mcQuickPanel .mc-qc-invnote {
+  color: var(--mt-text-secondary) !important;
+  font-size: calc(12px * var(--mt-font-scale, 1)) !important;
+}
+
+#mcQuickPanel .mc-qc-invnote[hidden] {
+  display: none !important;
+}
+
 #mcQuickPanel .mc-qc-field::placeholder,
 #mcQuickPanel .mc-qc-title::placeholder {
   color: var(--mt-text-tertiary) !important;

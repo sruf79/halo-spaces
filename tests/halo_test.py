@@ -19193,7 +19193,7 @@ def calendar_checks(m, results):
         elif sys.platform == "win32":
             ok = ok and abs(res.get("w", 0) - res.get("soll", -1e9)) <= 2
         return ok, f"{res}"
-    check("Fenster: Hauptfenster passt nach dem Vergrößern über den Bildschirm hinaus wieder ganz auf den Bildschirm (nicht unter Linux), Maximieren bleibt maximiert", window_fit_screen, results)
+    check("Fenster: Hauptfenster passt nach dem Vergrößern über den Bildschirm hinaus am Mac wieder ganz auf den Bildschirm (unter Windows bleibt die Breite stehen, unter Linux nicht geprüft), Maximieren bleibt maximiert", window_fit_screen, results)
 
     def bars_stay():
         # Leisten nur über die Knöpfe (die frühere Automatik klappte sie bei angeblichem Platzmangel selbst ein, und ihr

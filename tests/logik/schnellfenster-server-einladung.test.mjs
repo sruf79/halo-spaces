@@ -50,3 +50,16 @@ test("Schnellfenster Server-Einladung: mit Versand oder ohne Server-Einladungen 
   assert.equal(quickHoldServerInvites(termin(null, [anna]), { serverInvites: false, send: false }), 0);
   assert.equal(anna.getProperty("SCHEDULE-AGENT"), null);
 });
+
+test("Schnellfenster Server-Einladung: adaptScheduleAgent aus cal.itip, in ESR 153 aus dem Hauptfenster", () => {
+  const { quickScheduleAgentFn } = lade();
+  const calls = [];
+  const itip = { adaptScheduleAgent(item) { calls.push(["itip", item, this === itip]); } };
+  const win = { adaptScheduleAgent: item => calls.push(["win", item]) };
+  quickScheduleAgentFn(itip, win)("a");
+  // ESR 153: cal.itip ohne die Funktion, das Hauptfenster hat sie (calendar-dialog-utils.js)
+  quickScheduleAgentFn({}, win)("b");
+  assert.deepEqual(JSON.parse(JSON.stringify(calls)), [["itip", "a", true], ["win", "b"]]);
+  assert.equal(quickScheduleAgentFn({}, {}), null);
+  assert.equal(quickScheduleAgentFn(undefined, undefined), null);
+});

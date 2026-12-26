@@ -206,6 +206,15 @@ function quickHoldServerInvites(item, { serverInvites, send }) {
   }
   return n;
 }
+// adaptScheduleAgent steht in neueren Versionen unter cal.itip, in ESR 153 noch als Funktion im Hauptfenster
+// (calendar-dialog-utils.js); fehlt der Aufruf, erfährt der Server nicht, dass Thunderbird selbst sendet, und bei
+// „E-Mail-Einladungen bevorzugen“ käme die Einladung doppelt (Server und E-Mail)
+function quickScheduleAgentFn(itip, win) {
+  if (typeof itip?.adaptScheduleAgent == "function") {
+    return item => itip.adaptScheduleAgent(item);
+  }
+  return typeof win?.adaptScheduleAgent == "function" ? item => win.adaptScheduleAgent(item) : null;
+}
 // Thunderbirds Fenster „Invite Attendees“ (modal; eigene Funktion: der Test ersetzt sie, Marionette schlösse es selbst)
 var quickAttendeesDialog = (w, args) => w.openDialog("chrome://calendar/content/calendar-event-dialog-attendees.xhtml",
   "_blank", "chrome,titlebar,modal,resizable,centerscreen", args);
@@ -1641,7 +1650,7 @@ class EnhancerKalender {
             }
             send = answer.send;
           }
-          cal.itip.adaptScheduleAgent?.(item); // (wie Thunderbirds onCommandSave; fehlt in ESR 153)
+          quickScheduleAgentFn(cal.itip, w)?.(item); // (wie Thunderbirds onCommandSave; ESR 153: im Hauptfenster)
           // Server, die selbst einladen: ohne Versand auch dort keine Einladung (sonst ginge sie trotz „Don’t Send“,
           // ausgeschaltetem „Notify attendees“ oder fehlendem Absender hinaus)
           quickHoldServerInvites(item, { serverInvites: quickServerInvites(calendar), send });

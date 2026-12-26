@@ -71,3 +71,22 @@ test("Schnellfenster Teilnehmer: Einladungs-Einstellungen zählen als Eingabe un
     assert.ok(QUICK_FIELDS.includes(k), k);
   }
 });
+
+test("Schnellfenster Teilnehmer: „All day“ erst in „Invite Attendees“ abgewählt – Zeiten in der gewählten Zone", () => {
+  const { quickInviteBack } = lade();
+  // Attrappe: Zeitpunkt in UTC, getInTimezone verschiebt um den Abstand der Zone
+  const off = { "Europe/Vienna": 1, "America/New_York": -5 };
+  const at = (h, z = "UTC") => ({ year: 2026, month: 11, day: 28, hour: h, minute: 0, second: 0, isDate: false, zone: z,
+    getInTimezone: tz => at(h + off[tz.tzid], tz.tzid) });
+  const asked = [];
+  // eigene Zone Wien, gewählte Zone New York; bisher ganztägig (die Felder hätten dann die eigene Zone geliefert)
+  const zoneFor = allDay => (asked.push(allDay), { tzid: allDay ? "Europe/Vienna" : "America/New_York" });
+  const t = quickInviteBack(at(15), at(16), zoneFor);
+  assert.deepEqual([...asked], [false]);
+  assert.deepEqual([t.allDay, t.start.getHours(), t.end.getHours()], [false, 10, 11]);
+  // ganztägig zurück: keine Zone
+  const day = { year: 2026, month: 11, day: 28, isDate: true };
+  asked.length = 0;
+  assert.equal(quickInviteBack(day, day, zoneFor).allDay, true);
+  assert.equal(asked.length, 0);
+});

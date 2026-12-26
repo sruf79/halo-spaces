@@ -180,6 +180,86 @@ function quickInviteTimes(start, end) {
   }
   return { allDay: false, start: wallDate(start), end: wallDate(end || start) };
 }
+// Kalender auf einem Server, der selbst einlädt (RFC 6638; dieselbe Bedingung wie Thunderbirds adaptScheduleAgent)
+function quickServerInvites(calendar) {
+  return calendar?.type == "caldav" && !!calendar.getProperty?.("capabilities.autoschedule.supported");
+}
+// Wird nicht gesendet („Don’t Send“, „Notify attendees“ aus, kein Absender, Thunderbird wird beendet), darf auch der
+// Server nicht einladen: SCHEDULE-AGENT=CLIENT an jedem Teilnehmer außer dem Organisator, wie Thunderbirds
+// adaptScheduleAgent bei „E-Mail-Einladungen bevorzugen“ (überschreibt nur SERVER oder nichts, z. B. nie NONE).
+// Danach stimmt auch der Hinweis „This calendar can’t send invitations.“. Rückgabe: Zahl der gesetzten Teilnehmer
+function quickHoldServerInvites(item, { serverInvites, send }) {
+  if (!serverInvites || send || !item) {
+    return 0;
+  }
+  const own = noMailto(item.organizer?.id);
+  let n = 0;
+  for (const a of item.getAttendees()) {
+    const agent = a.getProperty("SCHEDULE-AGENT");
+    if ((own && noMailto(a.id) == own) || (agent && agent != "SERVER")) {
+      continue;
+    }
+    a.setProperty("SCHEDULE-AGENT", "CLIENT");
+    a.deleteProperty("SCHEDULE-STATUS");
+    a.deleteProperty("SCHEDULE-FORCE-SEND");
+    n++;
+  }
+  return n;
+}
+// adaptScheduleAgent steht in neueren Versionen unter cal.itip, in ESR 153 noch als Funktion im Hauptfenster
+// (calendar-dialog-utils.js); fehlt der Aufruf, erfährt der Server nicht, dass Thunderbird selbst sendet, und bei
+// „E-Mail-Einladungen bevorzugen“ käme die Einladung doppelt (Server und E-Mail)
+function quickScheduleAgentFn(itip, win) {
+  if (typeof itip?.adaptScheduleAgent == "function") {
+    return item => itip.adaptScheduleAgent(item);
+  }
+  return typeof win?.adaptScheduleAgent == "function" ? item => win.adaptScheduleAgent(item) : null;
+}
+// Organisator für den gewählten Kalender: der aus der Teilnehmerwahl; anderer Kalender gewählt, dessen Adresse und
+// Name (wie Thunderbirds Fenster); hatte der Kalender beim Wählen keinen Absender, einer aus dem jetzigen Kalender
+// (make: neuer Teilnehmer), sonst bliebe der Hinweis „can’t send“ stehen. Ohne Adresse beim Kalender: der bisherige
+function quickOrganizerFor(current, calId, calCN, make) {
+  if (!calId || (current && noMailto(calId) == noMailto(current.id))) {
+    return current || null;
+  }
+  const o = current ? current.clone() : make();
+  o.id = String(calId).replace(/^mailto:/i, "");
+  o.commonName = calCN || "";
+  if (!current) {
+    o.isOrganizer = true;
+  }
+  return o;
+}
+// Teilnehmer zum Organisator: stand der bisherige Organisator als Teilnehmer drin (Thunderbirds Fenster führt ihn als
+// ersten mit), steht dort jetzt der neue (gleiche Rolle und Zusage); steht der neue schon drin, fällt der alte weg.
+// Sonst bekäme nach einem Kalenderwechsel die eigene alte Adresse die Einladung
+function quickSwapOrganizer(attendees, before, after) {
+  const list = [...(attendees || [])];
+  const old = noMailto(before?.id), neu = noMailto(after?.id);
+  if (!old || !neu || old == neu) {
+    return list;
+  }
+  const hasNew = list.some(a => noMailto(a?.id) == neu);
+  const out = [];
+  for (const a of list) {
+    if (noMailto(a?.id) != old) {
+      out.push(a);
+    } else if (!hasNew) {
+      const c = a.clone();
+      c.id = after.id;
+      c.commonName = after.commonName || "";
+      out.push(c);
+    }
+  }
+  return out;
+}
+// Zeiten aus „Invite Attendees“ zurück, in der Zone nach der neuen Art des Termins (zoneFor(allDay)): wird „All day“ erst
+// dort abgewählt, gilt schon die gewählte Zone, nicht die eigene des bisher ganztägigen Termins (sonst um den
+// Zonenunterschied verschoben)
+function quickInviteBack(start, end, zoneFor) {
+  const zone = start.isDate ? null : zoneFor(false);
+  return quickInviteTimes(zone ? start.getInTimezone(zone) : start, zone ? end.getInTimezone(zone) : end);
+}
 // Thunderbirds Fenster „Invite Attendees“ (modal; eigene Funktion: der Test ersetzt sie, Marionette schlösse es selbst)
 var quickAttendeesDialog = (w, args) => w.openDialog("chrome://calendar/content/calendar-event-dialog-attendees.xhtml",
   "_blank", "chrome,titlebar,modal,resizable,centerscreen", args);
@@ -562,7 +642,7 @@ class EnhancerKalender {
         }
         return z;
       };
-      const eventZone = () => (root.hasAttribute("data-tz") && !f.allDay.checked && zones.get(f.timezone.value)) || cal.dtz.defaultTimezone;
+      const eventZone = (allDay = f.allDay.checked) => (root.hasAttribute("data-tz") && !allDay && zones.get(f.timezone.value)) || cal.dtz.defaultTimezone;
       // Sichtbarkeit nur, soweit der Kalender sie kann (wie Thunderbirds Fenster)
       const updatePrivacy = () => {
         const c = selectedCalendar();
@@ -597,27 +677,33 @@ class EnhancerKalender {
       // E-Mail-Identität (dann gibt es einen Organisator); sonst bleiben die Teilnehmer, und die Karte sagt es
       const inviteOrganizer = () => {
         const att = panel.__mcAtt;
-        if (!att?.organizer) {
+        if (!att?.attendees?.length) {
           return null;
         }
-        // anderer Kalender gewählt: Organisator wie in Thunderbirds Fenster nachziehen
+        // anderer Kalender gewählt: Organisator wie in Thunderbirds Fenster nachziehen; hatte der Kalender beim
+        // Wählen keinen Absender, aus dem jetzigen bilden
         const c = selectedCalendar();
-        const id = c?.getProperty("organizerId");
-        if (!id || noMailto(id) == noMailto(att.organizer.id)) {
-          return att.organizer;
+        const make = () => new (ChromeUtils.importESModule("resource:///modules/CalAttendee.sys.mjs").CalAttendee)();
+        try {
+          return quickOrganizerFor(att.organizer, c?.getProperty("organizerId"), c?.getProperty("organizerCN"), make);
+        } catch (e) {
+          log("quick create organizer error", String(e).slice(0, 160));
+          return att.organizer || null;
         }
-        const o = att.organizer.clone();
-        o.id = cal.email.removeMailTo(id);
-        o.commonName = c.getProperty("organizerCN");
-        return o;
+      };
+      // Teilnehmer zum jetzigen Kalender: eigene alte Adresse nach einem Kalenderwechsel durch die neue ersetzt
+      const inviteList = () => {
+        const att = panel.__mcAtt;
+        const organizer = inviteOrganizer();
+        return { organizer, attendees: quickSwapOrganizer(att?.attendees, att?.organizer, organizer) };
       };
       const updateInvite = () => {
-        const att = panel.__mcAtt;
-        const people = quickInvitees(att?.attendees, att?.organizer);
+        const att = inviteList();
+        const people = quickInvitees(att.attendees, att.organizer);
         root.toggleAttribute("data-invitees", people.length > 0);
         f.invitees.textContent = people.length ? people.map(quickPersonName).join(", ") : tr("Add Invitees…");
         f.invitees.classList.toggle("mc-qc-placeholder", !people.length);
-        const can = !!(att?.organizer && selectedCalendar()?.getProperty("imip.identity"));
+        const can = !!(att.organizer && selectedCalendar()?.getProperty("imip.identity"));
         f.notify.disabled = !can;
         f.notify.checked = can && !!panel.__mcNotifyWant;
         f.undisclose.disabled = !f.notify.checked;
@@ -1509,11 +1595,10 @@ class EnhancerKalender {
           }
           item.setProperty("TRANSP", f.showAs.value);
           // Teilnehmer und Einladungs-Einstellungen wie Thunderbirds saveItem (calendar-item-iframe.js)
-          const att = panel.__mcAtt;
-          if (att?.attendees?.length) {
-            const organizer = inviteOrganizer();
-            if (organizer) {
-              item.organizer = organizer;
+          const att = inviteList();
+          if (att.attendees.length) {
+            if (att.organizer) {
+              item.organizer = att.organizer;
             }
             for (const a of att.attendees) {
               item.addAttendee(a.clone());
@@ -1615,7 +1700,10 @@ class EnhancerKalender {
             }
             send = answer.send;
           }
-          cal.itip.adaptScheduleAgent?.(item); // (wie Thunderbirds onCommandSave; fehlt in ESR 153)
+          quickScheduleAgentFn(cal.itip, w)?.(item); // (wie Thunderbirds onCommandSave; ESR 153: im Hauptfenster)
+          // Server, die selbst einladen: ohne Versand auch dort keine Einladung (sonst ginge sie trotz „Don’t Send“,
+          // ausgeschaltetem „Notify attendees“ oder fehlendem Absender hinaus)
+          quickHoldServerInvites(item, { serverInvites: quickServerInvites(calendar), send });
           await w.doTransaction("add", item, calendar, null, null,
             { responseMode: send ? Ci.calIItipItem.AUTO : Ci.calIItipItem.NONE });
         } catch (e) {
@@ -1660,7 +1748,8 @@ class EnhancerKalender {
         if (!calendar) {
           return;
         }
-        const att = panel.__mcAtt;
+        // (zum jetzigen Kalender: Organisator und eigene Adresse nach einem Kalenderwechsel schon nachgezogen)
+        const att = panel.__mcAtt ? inviteList() : null;
         panel.setAttribute("noautohide", "true");
         try {
           quickAttendeesDialog(w, {
@@ -1676,8 +1765,7 @@ class EnhancerKalender {
               panel.__mcTouched ||= JSON.stringify((attendees || []).map(a => a.id)) != before;
               // im Fenster geänderte Zeit übernehmen (Felder in der Zone des Termins)
               if (start && end) {
-                const zone = start.isDate ? null : eventZone();
-                const t = quickInviteTimes(zone ? start.getInTimezone(zone) : start, zone ? end.getInTimezone(zone) : end);
+                const t = quickInviteBack(start, end, eventZone);
                 const was = quickFieldState(f);
                 f.allDay.checked = t.allDay;
                 root.toggleAttribute("data-allday", t.allDay);

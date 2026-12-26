@@ -180,6 +180,32 @@ function quickInviteTimes(start, end) {
   }
   return { allDay: false, start: wallDate(start), end: wallDate(end || start) };
 }
+// Kalender auf einem Server, der selbst einlädt (RFC 6638; dieselbe Bedingung wie Thunderbirds adaptScheduleAgent)
+function quickServerInvites(calendar) {
+  return calendar?.type == "caldav" && !!calendar.getProperty?.("capabilities.autoschedule.supported");
+}
+// Wird nicht gesendet („Don’t Send“, „Notify attendees“ aus, kein Absender, Thunderbird wird beendet), darf auch der
+// Server nicht einladen: SCHEDULE-AGENT=CLIENT an jedem Teilnehmer außer dem Organisator, wie Thunderbirds
+// adaptScheduleAgent bei „E-Mail-Einladungen bevorzugen“ (überschreibt nur SERVER oder nichts, z. B. nie NONE).
+// Danach stimmt auch der Hinweis „This calendar can’t send invitations.“. Rückgabe: Zahl der gesetzten Teilnehmer
+function quickHoldServerInvites(item, { serverInvites, send }) {
+  if (!serverInvites || send || !item) {
+    return 0;
+  }
+  const own = noMailto(item.organizer?.id);
+  let n = 0;
+  for (const a of item.getAttendees()) {
+    const agent = a.getProperty("SCHEDULE-AGENT");
+    if ((own && noMailto(a.id) == own) || (agent && agent != "SERVER")) {
+      continue;
+    }
+    a.setProperty("SCHEDULE-AGENT", "CLIENT");
+    a.deleteProperty("SCHEDULE-STATUS");
+    a.deleteProperty("SCHEDULE-FORCE-SEND");
+    n++;
+  }
+  return n;
+}
 // Thunderbirds Fenster „Invite Attendees“ (modal; eigene Funktion: der Test ersetzt sie, Marionette schlösse es selbst)
 var quickAttendeesDialog = (w, args) => w.openDialog("chrome://calendar/content/calendar-event-dialog-attendees.xhtml",
   "_blank", "chrome,titlebar,modal,resizable,centerscreen", args);
@@ -1616,6 +1642,9 @@ class EnhancerKalender {
             send = answer.send;
           }
           cal.itip.adaptScheduleAgent?.(item); // (wie Thunderbirds onCommandSave; fehlt in ESR 153)
+          // Server, die selbst einladen: ohne Versand auch dort keine Einladung (sonst ginge sie trotz „Don’t Send“,
+          // ausgeschaltetem „Notify attendees“ oder fehlendem Absender hinaus)
+          quickHoldServerInvites(item, { serverInvites: quickServerInvites(calendar), send });
           await w.doTransaction("add", item, calendar, null, null,
             { responseMode: send ? Ci.calIItipItem.AUTO : Ci.calIItipItem.NONE });
         } catch (e) {

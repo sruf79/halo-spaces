@@ -76,10 +76,18 @@ panel * {
      Scrollleiste. Eine Mail mit eigenem Hintergrund endet davor, Text und
      Bilder reichen nie darunter */
   @media screen {
+    /* border-box: Vorlagen mit „html { width: 100% }“ (verbreitete Newsletter)
+       blieben sonst um den Streifen breiter als die Ansicht; ragt der Inhalt
+       hinaus, setzt stripReach (implementation.js) die Mindestbreite */
     :root[data-mc-strip] {
       --mc-strip-w: calc(16px / var(--mc-mail-zoom, 1));
-      box-sizing: content-box !important;
+      box-sizing: border-box !important;
       padding-right: var(--mc-strip-w) !important;
+    }
+
+    /* Zoom: feste Breite der Seite (applyMailZoom), das Polster liegt daneben */
+    :root[data-mc-strip][style*="--mc-mail-base"] {
+      box-sizing: content-box !important;
     }
 
     :root[data-mc-strip]::after {

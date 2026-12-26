@@ -3088,14 +3088,62 @@ function mailStripColor(light, windowColor) {
 }
 
 // verfügbare und gebrauchte Breite der Mail in deren Pixeln (fitWideMessage). Der Streifen (strip, Pixel bei 100 %)
-// zählt nicht zur Mail: er geht von der sichtbaren Breite ab, und als Polster der Seite von deren Scrollbreite (bei
-// Zoom z in Pixeln der Mail strip / z); mit Zoom (base, Breite bei 100 % ohne Streifen, applyMailZoom) gilt base
-function mailFitWidths({ clientWidth, rootScrollWidth, bodyScrollWidth, base, z = 1, strip = 0 }) {
-  const pad = strip / (z || 1);
+// zählt nicht zur Mail: er geht von der sichtbaren Breite ab; mit Zoom (base, Breite bei 100 % ohne Streifen,
+// applyMailZoom) gilt base. Gebraucht wird die rechte Kante des Inhalts: linke Kante des Body in der Seite (sein Rand,
+// meist 8 px) plus seine Scrollbreite, ohne Abzug. Die Scrollbreite der Wurzel zählt nur, wo sie über deren Kasten
+// (Ansicht bzw. base plus Polster strip / z) hinausreicht: bis dahin enthält sie das Polster, darüber hinaus nicht
+function mailFitWidths({ clientWidth, rootScrollWidth = 0, bodyLeft = 0, bodyScrollWidth, base, z = 1, strip = 0 }) {
+  const box = base ? base + strip / (z || 1) : clientWidth;
   return {
     avail: base || clientWidth - strip,
-    need: Math.max(bodyScrollWidth, rootScrollWidth - pad),
+    need: Math.max(bodyLeft + bodyScrollWidth, rootScrollWidth > box + 0.5 ? rootScrollWidth : 0),
   };
+}
+
+// Mindestbreite der Wurzel, damit ihr Polster (pad, der Streifen) hinter dem Inhalt liegt: ragt der Inhalt (rechte
+// Kante right in der Seite) über die Inhaltsfläche der Wurzel (Kasten bis boxRight abzüglich pad), wird die Wurzel um
+// den Überstand breiter (width: ihre berechnete Breite, je nach box-sizing); null, wenn alles davor liegt. Das Polster
+// verlängert den Scrollbereich sonst nicht, die letzten Pixel blieben unter dem festen Streifen
+function mailStripReach({ right, boxRight, width, pad }) {
+  return right > boxRight - pad + 0.5 ? width + right + pad - boxRight : null;
+}
+
+// Mindestbreite aus mailStripReach zurücknehmen (vor jedem Messen): bei Zoom die feste Breite der Seite (applyMailZoom)
+function stripReachReset(mdoc) {
+  if (!mdoc?.__mcStripMin) {
+    return;
+  }
+  delete mdoc.__mcStripMin;
+  const root = mdoc.documentElement;
+  if (mdoc.__mcZoomBase) {
+    root.style.setProperty("min-width", `${mdoc.__mcZoomBase}px`, "important");
+  } else {
+    root.style.removeProperty("min-width");
+  }
+}
+
+// Überbreite neben dem Streifen (nach stripReachReset und dem Anpassen): rechte Kante des Inhalts right in Pixeln der
+// Seite, sonst gemessen (linke Kante des Body plus seine Scrollbreite)
+function stripReach(mdoc, right) {
+  try {
+    const root = mdoc?.documentElement;
+    const body = mdoc?.body;
+    const win = mdoc?.defaultView;
+    if (!root?.hasAttribute("data-mc-strip") || !body || !win) {
+      return;
+    }
+    const sx = win.scrollX || 0;
+    if (right == null) {
+      right = body.getBoundingClientRect().left + sx + body.scrollWidth;
+    }
+    const r = root.getBoundingClientRect();
+    const cs = win.getComputedStyle(root);
+    const min = mailStripReach({ right, boxRight: r.right + sx, width: parseFloat(cs.width) || 0, pad: parseFloat(cs.paddingRight) || 0 });
+    if (min != null) {
+      root.style.setProperty("min-width", `${Math.ceil(min)}px`, "important");
+      mdoc.__mcStripMin = true;
+    }
+  } catch {} // gewollt: Mail schon entladen
 }
 
 // Breite der Seite bei Zoom z (applyMailZoom): sichtbare Breite bei 100 % ohne den Streifen
@@ -3135,6 +3183,30 @@ function applyMailStrip(target) {
     };
     root.setAttribute("data-mc-strip", "");
     sync();
+    // Überbreite neben dem Streifen (stripReach) je Mail, auch im eigenen Fenster und bei Textmails, die fitWideMessage
+    // nicht anpasst; wo fitWideMessage misst, rechnet es nach dem Anpassen selbst nach (eigene Beobachter)
+    const mwin = mdoc.defaultView;
+    if (mwin && !mdoc.__mcStripReach) {
+      const reach = () => {
+        try {
+          if (mdoc.__mcFitHooked || !mdoc.body?.isConnected) {
+            return;
+          }
+          const sx = mwin.scrollX;
+          stripReachReset(mdoc);
+          stripReach(mdoc);
+          if (mwin.scrollX != sx) {
+            mwin.scrollTo(sx, mwin.scrollY);
+          }
+        } catch {} // gewollt: Mail schon entladen
+      };
+      mdoc.__mcStripReach = reach;
+      // (Breite der Ansicht und nachgeladene Bilder)
+      const schedule = coalesceFrame(cb => mwin.requestAnimationFrame(cb), reach);
+      new mwin.ResizeObserver(schedule).observe(root);
+      mdoc.addEventListener("load", schedule, true);
+      reach();
+    }
     if (!box.__mcStrip) {
       // Wechsel hell/dunkel des Fensters oder der Mail (hookDarkSwitch setzt data-mc-light)
       const mo = new win.MutationObserver(sync);
@@ -3148,6 +3220,7 @@ function applyMailStrip(target) {
         delete box.__mcStrip;
         mp.removeAttribute("mc-strip");
         try {
+          stripReachReset(mp.contentDocument);
           const r = mp.contentDocument?.documentElement;
           r?.removeAttribute("data-mc-strip");
           r?.style.removeProperty("--mc-strip-color");
@@ -3180,19 +3253,32 @@ function fitWideMessage(target) {
       busy = true;
       try {
         const root = mdoc.documentElement;
+        const sx = win.scrollX;
+        // gemessen wird ohne die Mindestbreite für den Streifen (der Body wüchse mit der Wurzel) und ohne Verkleinern
+        stripReachReset(mdoc);
         body.style.removeProperty("zoom");
         // vergrößerte Mailansicht (applyMailZoom): gerechnet wird mit der Breite bei 100 %, nicht mit der geschrumpften;
-        // ohne den Streifen rechts (applyMailStrip), der gehört nicht zur Breite der Mail
+        // ohne den Streifen rechts (applyMailStrip), der gehört nicht zur Breite der Mail; gebraucht wird die rechte
+        // Kante des Inhalts samt linkem Rand des Body
         const { avail, need } = mailFitWidths({
-          clientWidth: root.clientWidth, rootScrollWidth: root.scrollWidth, bodyScrollWidth: body.scrollWidth,
+          clientWidth: root.clientWidth, rootScrollWidth: root.scrollWidth,
+          bodyLeft: body.getBoundingClientRect().left + win.scrollX, bodyScrollWidth: body.scrollWidth,
           base: mdoc.__mcZoomBase, z: mp.browsingContext?.fullZoom || 1, strip: root.hasAttribute("data-mc-strip") ? MAIL_STRIP : 0,
         });
+        let f = 1;
         if (avail > 0 && need > avail + 2) {
           // nicht kleiner als die Hälfte – sonst wird die Schrift unlesbar
-          body.style.setProperty("zoom", String(Math.max(0.5, Math.floor((avail / need) * 1000) / 1000)));
+          f = Math.max(0.5, Math.floor((avail / need) * 1000) / 1000);
+          body.style.setProperty("zoom", String(f));
           body.dataset.mcFit = "1";
         } else {
           delete body.dataset.mcFit;
+        }
+        // reicht die Mail auch verkleinert über die Seite (unter 50 %, überlange Zeile), liegt der Streifen dahinter
+        // statt über ihren letzten Pixeln (Rand und Inhalt schrumpfen mit dem Body)
+        stripReach(mdoc, need * f);
+        if (win.scrollX != sx) {
+          win.scrollTo(sx, win.scrollY);
         }
       } finally {
         busy = false;

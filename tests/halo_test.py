@@ -4619,6 +4619,39 @@ def reading_checks(m, results):
         return ok, f"{res}"
     check("Mail: 16 px Rand links und fester Streifen rechts in Fensterfarbe, kein Mailtext unter der Scrollleiste (breit, schmal, Unterhaltung, ohne eigenen Rand, farbiger Hintergrund, helle Mail im dunklen Fenster)", mail_rand, results)
 
+    def mail_streifen_breite():
+        # Streifen rechts bei Vorlagen mit „html, body { width: 100% !important }“ (verbreitete Newsletter): die Seite
+        # bleibt so breit wie die Ansicht, kein waagrechtes Scrollen, der Body endet vor dem Streifen. Mail viel breiter
+        # als die Ansicht: ganz nach rechts gescrollt endet ihr Inhalt vor dem Streifen, die letzten Pixel liegen nicht
+        # darunter (nur im Testprofil nachgestellt; „load“ löst das Nachmessen aus wie ein nachgeladenes Bild)
+        res = m.js(READING_JS + r"""
+          const doc = await showMail("Halo Jetzt");
+          const mp = doc.getElementById("messagepane"), cd = mp.contentDocument, cw = cd.defaultView, root = cd.documentElement;
+          const r1 = n => Math.round(n * 10) / 10;
+          const nachmessen = async () => { cd.dispatchEvent(new cw.Event("load")); await ruhig(300); };
+          const out = { strip: root.hasAttribute("data-mc-strip") };
+          const st = cd.createElement("style");
+          st.textContent = "html, body { width: 100% !important; margin: 0 !important; }";
+          cd.head.append(st); await nachmessen();
+          out.voll = { scrollW: root.scrollWidth, clientW: root.clientWidth, bodyRechts: r1(cd.body.getBoundingClientRect().right) };
+          st.remove(); await nachmessen();
+          const breit = cd.createElement("div");
+          breit.style.cssText = `width: ${root.clientWidth * 3}px; height: 20px; background: rgb(0, 128, 0);`;
+          cd.body.append(breit); await nachmessen();
+          cw.scrollTo(1e6, cw.scrollY); await ruhig(100);
+          out.breit = { rechts: r1(breit.getBoundingClientRect().right), clientW: root.clientWidth, scrollX: cw.scrollX };
+          cw.scrollTo(0, cw.scrollY); breit.remove(); await nachmessen();
+          out.danach = { scrollW: root.scrollWidth, clientW: root.clientWidth };
+          return out;""")
+        v, b, d = res["voll"], res["breit"], res["danach"]
+        ok = (res["strip"]
+              and v["scrollW"] <= v["clientW"] and v["bodyRechts"] <= v["clientW"] - 16 + 0.5
+              and b["scrollX"] > 0 and b["rechts"] <= b["clientW"] - 16 + 1
+              and d["scrollW"] <= d["clientW"])
+        return ok, f"{res}"
+    check("Mail: Streifen rechts bei Newslettern mit voller Breite und bei Überbreite (Seite nicht breiter als die Ansicht, letzte Pixel nicht unter dem Streifen)", mail_streifen_breite, results,
+          nach="Mail: 16 px Rand links und fester Streifen rechts in Fensterfarbe, kein Mailtext unter der Scrollleiste (breit, schmal, Unterhaltung, ohne eigenen Rand, farbiger Hintergrund, helle Mail im dunklen Fenster)")
+
     def addon_buttons():
         # Knopf einer anderen Erweiterung (messageDisplayAction, hier nachgestellt): Zeile bleibt mit
         # nur diesem Knopf, die eigenen Knöpfe entfallen; ohne ihn und in Konversationskarten keine Zeile

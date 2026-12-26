@@ -232,3 +232,39 @@ test("Statusbaustein: in Ruhe fängt der unsichtbare Text keine Maus ab (Klick, 
   const stueck = regeln.find(r => r.sel == "#folderPane > .mc-status");
   assert.match(stueck.rumpf, /pointer-events\s*:\s*none/);
 });
+
+test("Statusbaustein: scheitert neben einem Import ein einzelner Abruf, endet der Import trotzdem mit seinem Text", () => {
+  const { statusNeu, statusMelden, statusAnzeige, statusZeile } = teil();
+  const z = statusNeu();
+  statusMelden(z, "import", { start: true, text: "Importing Inbox…" }, 0);
+  // erster Abruf scheitert
+  statusMelden(z, "mail", { start: true, warten: 0 }, 1000);
+  statusMelden(z, "mail", { fehler: true }, 1200);
+  statusMelden(z, "mail", { stopp: true }, 1500);
+  assert.equal(statusAnzeige(z, 1500).phase, "laeuft");
+  // späterer Abruf gelingt
+  statusMelden(z, "mail", { start: true, warten: 0 }, 5000);
+  statusMelden(z, "mail", { text: "No new messages", stopp: true }, 5600);
+  statusMelden(z, "import", { text: "Import finished.", stopp: true }, 9000);
+  let a = statusAnzeige(z, 9000);
+  assert.equal(a.phase, "fertig");
+  assert.equal(a.fehler, false);
+  assert.equal(statusZeile(a), "Import finished.");
+  // auch ohne späteren Abruf: das Ende des Imports zählt, nicht der gescheiterte Abruf dazwischen
+  const y = statusNeu();
+  statusMelden(y, "archiv", { start: true, text: "Archiving Sent…" }, 0);
+  statusMelden(y, "mail", { start: true, warten: 0 }, 1000);
+  statusMelden(y, "mail", { fehler: true, stopp: true }, 1500);
+  statusMelden(y, "archiv", { text: "Archived.", stopp: true }, 4000);
+  assert.equal(statusZeile(statusAnzeige(y, 4000)), "Archived.");
+  // scheitert der Abruf, der zuletzt endet, steht „Unable to connect“
+  const x = statusNeu();
+  statusMelden(x, "import", { start: true, text: "Importing Inbox…" }, 0);
+  statusMelden(x, "mail", { start: true, warten: 0 }, 1000);
+  statusMelden(x, "import", { text: "Import finished.", stopp: true }, 2000);
+  statusMelden(x, "mail", { fehler: true }, 2500);
+  statusMelden(x, "mail", { stopp: true }, 3000);
+  a = statusAnzeige(x, 3000);
+  assert.equal(a.fehler, true);
+  assert.equal(statusZeile(a), "Unable to connect");
+});

@@ -26,7 +26,7 @@ const STATUS_HALTEN = 3000;
 const STATUS_VORTEXT = 1000;
 
 function statusNeu() {
-  // quellen: Name → { aktiv, seit, warten, prozent, text, textZeit, standard }; lauf: { gezeigt, fehler } solange etwas
+  // quellen: Name → { aktiv, seit, warten, prozent, text, textZeit, standard, fehler }; lauf: { gezeigt } solange etwas
   // läuft; ende: { zeit, text, fehler, quelle } für die 3 s am Ende
   return { quellen: new Map(), lauf: null, ende: null };
 }
@@ -40,7 +40,7 @@ function statusMelden(z, quelle, aenderung = {}, jetzt = Date.now()) {
   const a = aenderung || {};
   let q = z.quellen.get(quelle);
   if (!q) {
-    q = { aktiv: false, seit: 0, warten: STATUS_WARTEN, prozent: null, text: "", textZeit: -Infinity, standard: "" };
+    q = { aktiv: false, seit: 0, warten: STATUS_WARTEN, prozent: null, text: "", textZeit: -Infinity, standard: "", fehler: false };
     z.quellen.set(quelle, q);
   }
   // ein leerer Text ändert nichts und beendet nichts
@@ -60,19 +60,23 @@ function statusMelden(z, quelle, aenderung = {}, jetzt = Date.now()) {
     // kommt Neues, solange der Balken noch steht, läuft er ohne Lücke weiter
     const weiter = statusAnzeige(z, jetzt).phase != "weg";
     if (!statusAktive(z).length) {
-      z.lauf = { gezeigt: weiter, fehler: false };
+      z.lauf = { gezeigt: weiter };
     }
     z.ende = null;
     q.aktiv = true;
     q.warten = Number.isFinite(a.warten) ? Math.max(0, a.warten) : STATUS_WARTEN;
     q.seit = weiter ? jetzt - q.warten : jetzt;
     q.standard = a.standard || "";
+    // jeder Start einer Quelle beginnt ohne Fehler
+    q.fehler = false;
     if (jetzt - q.textZeit > STATUS_VORTEXT) {
       q.text = "";
     }
   }
-  if (a.fehler && q.aktiv && z.lauf) {
-    z.lauf.fehler = true;
+  // Fehler gehören der Quelle, nicht dem gemeinsamen Lauf: ein gescheiterter Abruf neben einem Import macht aus
+  // dessen Ende kein „Unable to connect“
+  if (a.fehler && q.aktiv) {
+    q.fehler = true;
   }
   if (a.stopp && q.aktiv) {
     if (jetzt - q.seit >= q.warten) {
@@ -83,8 +87,8 @@ function statusMelden(z, quelle, aenderung = {}, jetzt = Date.now()) {
     if (!statusAktive(z).length) {
       const lauf = z.lauf;
       z.lauf = null;
-      // unter 0,5 s erscheint nichts, auch kein Ende
-      z.ende = lauf?.gezeigt ? { zeit: jetzt, text: lauf.fehler ? "" : q.text, fehler: !!lauf.fehler, quelle } : null;
+      // unter 0,5 s erscheint nichts, auch kein Ende; am Ende zählt nur die zuletzt beendete Quelle
+      z.ende = lauf?.gezeigt ? { zeit: jetzt, text: q.fehler ? "" : q.text, fehler: q.fehler, quelle } : null;
     }
   }
   return z;

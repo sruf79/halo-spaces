@@ -347,3 +347,25 @@ test("Texte: Sammel-Korrektur Spanisch (tú statt usted, correo no deseado, weib
   }
   assert.deepEqual(Object.values(x.ES).filter(v => v.includes(" …")), [], "ES: Leerzeichen vor „…“");
 });
+
+test("Texte: Sammel-Korrektur Italienisch („Di’ grazie“, tu statt Lei, indesiderata, weibliche Aufgabenlisten, «…»), kein Leerzeichen vor „…“", () => {
+  const x = lade();
+  for (const [k, soll] of [
+    ["Say Thanks", "Di’ grazie"],
+    ["Scheduled", "Programmate"],
+    ["Completed", "Completate"],
+    ["Show Address Book “{name}”", "Mostra la rubrica «{name}»"],
+    ["“{title}” couldn’t be saved to “{calendar}”.", "Impossibile salvare «{title}» in «{calendar}»."],
+    ["Messages in system font", "Messaggi nel carattere di sistema"],
+    ["Offline", "Offline"],
+    ["Schedule", "Programma"],
+    ["A scheduled message was not sent. It is in Drafts: open it and send it again.", "Un messaggio programmato non è stato inviato. Si trova nelle bozze: aprilo e invialo di nuovo."],
+    ["Mark as Spam", "Segna come indesiderata"],
+    ["Mark as Not Spam", "Segna come non indesiderata"],
+    ["The copy goes to {local}. Only subscribed folders are copied; Trash, Spam, Drafts, Templates and Outbox are left out.", "La copia va in «{local}». Vengono copiate solo le cartelle sottoscritte; cestino, posta indesiderata, bozze, modelli e posta in uscita sono esclusi."],
+    ["Open System Settings", "Apri Impostazioni di sistema"],
+  ]) {
+    assert.equal(x.IT[k], soll, k);
+  }
+  assert.deepEqual(Object.values(x.IT).filter(v => v.includes(" …")), [], "IT: Leerzeichen vor „…“");
+});

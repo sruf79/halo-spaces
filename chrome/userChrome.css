@@ -1946,8 +1946,35 @@ hr[is="pane-splitter"]::after {
   background: var(--mt-selection) !important;
 }
 
+/* Die gehaltene Zeile liegt für diese Zeit über den Nachbarn, damit die nächste Karte oder Antwort den Schatten nicht
+   abdeckt (mc-touch-held bleibt, bis der Schatten zurück ist) */
+#threadTree tr[is="thread-card"].mc-touch-held {
+  position: relative !important;
+  z-index: 1 !important;
+}
+
+/* Antworten einer aufgeklappten Konversation: .card-container ist dort die gemeinsame eckige Fläche, Überfahren und
+   Auswahl liegen als gerundetes ::after darauf. Darum Fläche und Schatten am ::after, kein Schatten an der eckigen
+   Fläche; eine gewählte Antwort behält ihre Fläche und bekommt nur den Schatten */
+#threadTree:not([data-show-grouped-by-sort="true"]) tr[is="thread-card"][data-properties~="thread-children"].mc-touch-held .card-container::after {
+  transition: background-color 120ms ease-out, box-shadow 120ms ease-out !important;
+}
+
+#threadTree:not([data-show-grouped-by-sort="true"]) tr[is="thread-card"][data-properties~="thread-children"].mc-touch-lift .card-container {
+  box-shadow: none !important;
+}
+
+#threadTree:not([data-show-grouped-by-sort="true"]) tr[is="thread-card"][data-properties~="thread-children"].mc-touch-lift .card-container::after {
+  box-shadow: var(--mt-touch-lift-shadow) !important;
+}
+
+#threadTree:not([data-show-grouped-by-sort="true"]) tr[is="thread-card"][data-properties~="thread-children"].mc-touch-lift:not(.selected, [aria-selected="true"]) .card-container::after {
+  background: var(--mt-hover) !important;
+}
+
 @media (prefers-reduced-motion: reduce) {
-  #threadTree tr[is="thread-card"].mc-touch-held .card-container {
+  #threadTree tr[is="thread-card"].mc-touch-held .card-container,
+  #threadTree:not([data-show-grouped-by-sort="true"]) tr[is="thread-card"][data-properties~="thread-children"].mc-touch-held .card-container::after {
     transition: none !important;
   }
 }

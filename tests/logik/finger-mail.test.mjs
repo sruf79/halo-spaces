@@ -458,8 +458,24 @@ function kaskade() {
     }
     return spez;
   };
+  // (Regeln unter @media gelten nur unter ihrer Bedingung, z. B. „Bewegung reduzieren“: hier nicht mitgerechnet)
+  let ohneMedia = "";
+  for (let i = 0; i < hand.length;) {
+    const at = hand.indexOf("@media", i);
+    if (at < 0) {
+      ohneMedia += hand.slice(i);
+      break;
+    }
+    ohneMedia += hand.slice(i, at);
+    let j = hand.indexOf("{", at) + 1, tiefe = 1;
+    while (tiefe && j < hand.length) {
+      tiefe += hand[j] == "{" ? 1 : hand[j] == "}" ? -1 : 0;
+      j++;
+    }
+    i = j;
+  }
   const regeln = [];
-  for (const m of hand.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+  for (const m of ohneMedia.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
     regeln.push({ selektoren: teilen(m[1], ","), rumpf: m[2] });
   }
   // Wert der Eigenschaft prop am Ziel ("container" oder "after") einer Zeile im Zustand z
@@ -514,4 +530,39 @@ test("Finger Mail: der Schatten beim Anheben gilt auch für gewählte Karten, Me
     assert.equal(wert("box-shadow", { klassen: ["mc-touch-held", "selected"], fokus }), "none");
     assert.equal(wert("box-shadow", { klassen: [], fokus }), "none");
   }
+});
+
+test("Finger Mail: angehobene Antwort einer Konversation – Fläche und Schatten gerundet am ::after, nicht an der eckigen gemeinsamen Fläche", () => {
+  const wert = kaskade();
+  const schatten = "var(--mt-touch-lift-shadow)";
+  const antwort = { props: "thread-children" };
+  for (const fokus of [false, true]) {
+    for (const naechste of [undefined, { tag: "tr", klassen: new Set(), attrs: { "data-properties": "thread-children" }, pseudo: {} }]) {
+      const z = extra => ({ ...antwort, fokus, naechste, ...extra });
+      const was = `Fokus ${fokus}, ${naechste ? "mittlere" : "letzte"} Antwort`;
+      // nicht gewählt: Fläche wie beim Überfahren und Schatten, beides am gerundeten ::after
+      assert.equal(wert("box-shadow", z({ klassen: ["mc-touch-held", "mc-touch-lift"] })), "none", was);
+      assert.equal(wert("box-shadow", z({ klassen: ["mc-touch-held", "mc-touch-lift"] }), "after"), schatten, was);
+      assert.equal(wert("background", z({ klassen: ["mc-touch-held", "mc-touch-lift"] }), "after"), "var(--mt-hover)", was);
+      // gewählt: Fläche der Auswahl bleibt, nur der Schatten kommt dazu
+      assert.equal(wert("box-shadow", z({ klassen: ["mc-touch-held", "mc-touch-lift", "selected"] })), "none", was);
+      assert.equal(wert("box-shadow", z({ klassen: ["mc-touch-held", "mc-touch-lift", "selected"] }), "after"), schatten, was);
+      assert.equal(wert("background", z({ klassen: ["mc-touch-held", "mc-touch-lift", "selected"] }), "after"),
+        fokus ? "var(--mt-selection)" : "var(--mt-selected-unfocused)", was);
+      // nicht angehoben: kein Schatten
+      assert.ok([null, "none"].includes(wert("box-shadow", z({ klassen: ["mc-touch-held"] }), "after")), was);
+      // 120 ms hin und zurück am ::after, solange mc-touch-held steht
+      assert.match(wert("transition", z({ klassen: ["mc-touch-held"] }), "after") ?? "", /background-color 120ms.*box-shadow 120ms/, was);
+    }
+  }
+  const uc = readFileSync(new URL("../../chrome/userChrome.css", import.meta.url), "utf8");
+  const hand = uc.slice(0, uc.indexOf("/* ==== Bereiche:"));
+  // bei „Bewegung reduzieren“ ohne Übergang, auch am ::after
+  const ruhig = hand.match(/@media \(prefers-reduced-motion: reduce\) \{\s*#threadTree tr\[is="thread-card"\]\.mc-touch-held[^{]*\{[^}]*\}\s*\}/)?.[0] ?? "";
+  assert.match(ruhig, /\.mc-touch-held \.card-container::after/);
+  assert.match(ruhig, /transition: none !important/);
+  // die gehaltene Zeile liegt über den Nachbarn, damit die nächste Antwort den Schatten nicht abdeckt
+  const oben = hand.match(/#threadTree tr\[is="thread-card"\]\.mc-touch-held \{([^}]*)\}/)?.[1] ?? "";
+  assert.match(oben, /position: relative !important/);
+  assert.match(oben, /z-index: [1-9]/);
 });

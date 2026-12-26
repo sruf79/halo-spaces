@@ -49177,6 +49177,92 @@ Neu
     check("Touch: Mail mit dem Finger – die angehobene Karte trägt den Schatten auch gewählt, in einer Mehrfachauswahl und nach dem ersten Weg (berechneter Stil)",
           finger_mail_schatten, results)
 
+    def finger_mail_antwort():
+        # Mail mit dem Finger, Rückmeldung an Antworten einer aufgeklappten Konversation (berechnete Werte): die Karte
+        # selbst bekommt Fläche wie beim Überfahren und Schatten an .card-container; eine mittlere und die letzte Antwort
+        # bekommen beides am gerundeten ::after, die eckige gemeinsame Fläche keinen Schatten; eine gewählte Antwort
+        # behält die Fläche der Auswahl und bekommt nur den Schatten. Die gehaltene Zeile liegt über den Nachbarn
+        # (z-index), damit die nächste Antwort den Schatten nicht abdeckt. Vergleich mit Kästen, die genau
+        # var(--mt-touch-lift-shadow) bzw. var(--mt-hover) tragen; gemessen nach dem Übergang (120 ms; feste Pause gewollt)
+        res = m.js(finger_hilfen + r"""
+          const out = {};
+          const H = "http://www.w3.org/1999/xhtml";
+          const refS = ad.createElementNS(H, "div");
+          try {
+            const gesp = await ordner("Finger Gespräch");
+            const mid = b => "<halo-gesp-" + b + "-" + lauf + "@example.invalid>";
+            const brief = (b, zeit, bezug) => gesp.QueryInterface(Ci.nsIMsgLocalMailFolder).addMessage(unescape(encodeURIComponent(
+              "From - Sat Oct 17 " + zeit + " 2026\r\nFrom: Finger <finger@example.invalid>\r\nTo: Halo Test <halo@example.invalid>\r\nSubject: " +
+              (bezug ? "Re: " : "") + "Gespräch\r\nDate: Sat, 17 Oct 2026 " + zeit + " +0200\r\nMessage-ID: " + mid(b) + "\r\n" +
+              (bezug ? "In-Reply-To: " + mid(bezug) + "\r\nReferences: " + mid(bezug) + "\r\n" : "") +
+              "Content-Type: text/plain; charset=UTF-8\r\n\r\nGespräch " + b + "\r\n")));
+            brief("a", "09:00:00", null);
+            for (const [b, z] of [["b", "09:10:00"], ["c", "09:20:00"], ["d", "09:30:00"]]) brief(b, z, "a");
+            await bis(() => [...gesp.messages].length >= 4, "Gespräch abgelegt", 6000);
+            a3.folderPane.activeModes = ["all"];
+            a3.displayFolder(gesp.URI);
+            await bis(() => a3.gFolder?.URI == gesp.URI && v()?.rowCount >= 1, "Gespräch angezeigt", 6000);
+            a3.gViewWrapper.showThreaded = true;
+            await ruhig(300);
+            v().doCommand(Ci.nsMsgViewCommandType.expandAll);
+            await bis(() => v().rowCount >= 4, "Gespräch aufgeklappt", 4000);
+            await ruhig(500);
+            refS.style.cssText = "box-shadow: var(--mt-touch-lift-shadow); background: var(--mt-hover); position: fixed; width: 1px; height: 1px";
+            a3.threadTree.parentElement.append(refS);
+            out.soll = a3.getComputedStyle(refS).boxShadow;
+            out.hover = a3.getComputedStyle(refS).backgroundColor;
+            const zeilen = () => [...ad.querySelectorAll('#threadTree tbody tr[is="thread-card"]')].filter(r => r.index >= 0).sort((x, y) => x.index - y.index);
+            const antwort = r => (r.dataset.properties || "").split(" ").includes("thread-children");
+            const zs = zeilen();
+            const karte = zs.find(r => !antwort(r) && antwort(zs[zs.indexOf(r) + 1] ?? r));
+            const mitteA = zs.find(r => antwort(r) && antwort(zs[zs.indexOf(r) + 1] ?? {dataset: {}}));
+            const letzte = zs.find(r => antwort(r) && !antwort(zs[zs.indexOf(r) + 1] ?? {dataset: {}}));
+            out.gefunden = { karte: !!karte, mitte: !!mitteA, letzte: !!letzte, zeilen: zs.length };
+            const messen = async (name, row) => {
+              const o = out[name] = {};
+              if (!row) { o.fehler = "Zeile fehlt"; return; }
+              const cc = row.querySelector(".card-container");
+              const p = mitte(row);
+              zeiger(row, "pointerdown", p);
+              await wait(700);
+              await wait(250);
+              const c = a3.getComputedStyle(cc), n = a3.getComputedStyle(cc, "::after"), t = a3.getComputedStyle(row);
+              Object.assign(o, { angehoben: angehoben(row), gewaehlt: row.classList.contains("selected") || row.getAttribute("aria-selected") == "true",
+                cSchatten: c.boxShadow, cFlaeche: c.backgroundColor, nSchatten: n.boxShadow, nFlaeche: n.backgroundColor,
+                nRadius: n.borderTopLeftRadius, z: t.zIndex, lage: t.position });
+              zeiger(row, "pointercancel", p);
+              await wait(400);
+              o.danach = a3.getComputedStyle(cc, "::after").boxShadow;
+            };
+            await waehle();
+            await messen("karte", karte);
+            await messen("mitte", mitteA);
+            await messen("letzte", letzte);
+            if (mitteA) {
+              a3.threadTree.selectedIndex = mitteA.index;
+              await ruhig(300);
+              out.auswahlFlaeche = a3.getComputedStyle(mitteA.querySelector(".card-container"), "::after").backgroundColor;
+            }
+            await messen("gewaehlt", mitteA);
+          } finally {
+            refS.remove();
+            await aufraeumen();
+          }
+          return out;""")
+        soll, hover = res.get("soll"), res.get("hover")
+        ka, mi, la, ge = (res.get(k) or {} for k in ("karte", "mitte", "letzte", "gewaehlt"))
+        gerundet = lambda o: o.get("nRadius") not in (None, "", "0px")
+        ok = (bool(soll) and soll != "none" and all("fehler" not in o and o.get("angehoben") is True and o.get("z") == "1"
+                                                      and o.get("lage") == "relative" for o in (ka, mi, la, ge))
+              and ka.get("cSchatten") == soll and ka.get("cFlaeche") == hover
+              and all(o.get("gewaehlt") is False and o.get("cSchatten") == "none" and o.get("nSchatten") == soll
+                      and o.get("nFlaeche") == hover and gerundet(o) and o.get("danach") == "none" for o in (mi, la))
+              and ge.get("gewaehlt") is True and ge.get("cSchatten") == "none" and ge.get("nSchatten") == soll and gerundet(ge)
+              and ge.get("nFlaeche") == res.get("auswahlFlaeche") and ge.get("nFlaeche") != hover)
+        return ok, f"{res}"
+    check("Touch: Mail mit dem Finger – angehobene Antworten einer Konversation zeigen Fläche und Schatten gerundet, gewählte nur den Schatten (berechneter Stil)",
+          finger_mail_antwort, results)
+
     server_checks(m, results)
 
     def update_live_code():

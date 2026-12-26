@@ -1394,7 +1394,7 @@ class EnhancerMailkarten {
     };
     tree.__mcSearchKeys = true;
     tree.addEventListener("keydown", onKey, true);
-    this.addWinRestorer(tree.ownerGlobal, () => {
+    this.addWinRestorer(tree.ownerDocument.defaultView, () => {
       tree.removeEventListener("keydown", onKey, true);
       delete tree.__mcSearchKeys;
     });

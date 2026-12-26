@@ -2218,7 +2218,7 @@ const TagMenus = {
       item.removeAttribute("type");
       item.setAttribute("label", tag.tag);
       item.classList.add("menuitem-iconic", "mc-tag-item");
-      const image = this.icon(tag.color, item.hasAttribute("checked"), popup.ownerGlobal);
+      const image = this.icon(tag.color, item.hasAttribute("checked"), popup.ownerDocument.defaultView);
       // image für die native Menüleiste von macOS; in unseren Menüs steht
       // dasselbe Bild als eigenes Element bündig mit dem Text (userChrome.css)
       item.setAttribute("image", image);

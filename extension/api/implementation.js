@@ -10307,7 +10307,7 @@ function hookTouchMenu(el, restorers) {
     return;
   }
   el.__mcTouchMenu = true;
-  const win = el.ownerGlobal;
+  const win = el.ownerDocument.defaultView;
   const onMenu = event => {
     if (event.button == 2 || (event.inputSource ?? event.mozInputSource) != TOUCH_SOURCE) {
       return;

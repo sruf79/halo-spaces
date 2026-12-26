@@ -20510,6 +20510,120 @@ def server_checks(m, results):
             return ok, f"{res}"
         check("Ordnerliste: Warndreieck an Konten bei Verbindungs-, Anmelde- und Zertifikatsfehler und offline (grau, bündig mit den Zählern, nie lokale Ordner), Popover per Klick und Alt+Pfeil runter, Escape zurück zur Zeile, weg nach Entwarnung", warn_triangle, results)
 
+        def status_piece():
+            # Balken und Text unten in der Seitenleiste statt in der Statusleiste (designer, Maße an der Vorlage): Balken 6
+            # hoch, je 28 vom Rand der Ordnerliste, Oberkante 52 über ihrer Unterkante (die alte Statusleiste steht noch,
+            # darum ab der Unterkante der Seitenleiste gemessen), Füllung in der Akzentfarbe; Text 11 waagrecht mittig in
+            # der Textfarbe, Zeile 22 über der Kante; kein Kasten, kein Schatten; ohne Prozentwert gleitet ein Stück von
+            # 35 %; die Liste hat unten 64 frei, die Maske gilt nur, solange der Baustein steht; ein leerer Text
+            # (Thunderbird, Import) beendet nichts; am Ende Thunderbirds Satz als „No new messages“ mit vollem Balken bzw.
+            # „Unable to connect“ nach einem neuen Verbindungsfehler, nach 3 s weg. Seitenleiste ausgeblendet: der Text
+            # steht statt der Zahl im Listenkopf (gleiche Höhe und Schrift), danach wieder die Zahl. „Undo Send“ immer
+            # 72 px über dem unteren Rand. Kein echtes Netz: Thunderbirds eigene Methoden am MsgStatusFeedback des
+            # Fensters, wie Thunderbird sie ruft
+            res = m.js(r"""
+              const { ExtensionParent } = ChromeUtils.importESModule("resource://gre/modules/ExtensionParent.sys.mjs");
+              const g = ExtensionParent.GlobalManager.getExtension("mail-cards@sebastian.local").experimentAPIManager.global;
+              const KS = Cu.evalInSandbox("KontoStatus", g);
+              const key = "__KEY__";
+              const a3 = await toMail(), ad = a3.document, pane = ad.getElementById("folderPane"), tree = ad.getElementById("folderTree");
+              const fb = w.MsgStatusFeedback, hd = w.document, split = ad.getElementById("folderPaneSplitter");
+              const piece = await bis(() => pane.querySelector(":scope > .mc-status"), "Baustein in der Seitenleiste", 5000);
+              const phase = () => piece.dataset.phase;
+              const R = el => el.getBoundingClientRect();
+              const farbe = wert => { const c = ad.createElement("div"); c.style.color = wert; pane.append(c); const f = a3.getComputedStyle(c).color; c.remove(); return f; };
+              const anteil = () => Math.round(R(piece.querySelector(".mc-status-fuellung")).width / R(piece.querySelector(".mc-status-spur")).width * 100);
+              const out = { role: piece.getAttribute("role"), live: piece.getAttribute("aria-live"), phase0: phase(), pad: a3.getComputedStyle(tree).paddingBottom,
+                            mask0: a3.getComputedStyle(tree).maskImage, umhuellt: !!fb.__mcStatus };
+              await bis(() => !fb._meteorsSpinning, "Thunderbird ohne laufenden Vorgang", 15000);
+              const lang = Services.strings.createBundle("chrome://messenger/locale/imapMsgs.properties").GetStringFromName("imapNoNewMessages");
+              const lh = hd.getElementById("mcListHeader"), count = lh.querySelector(".mc-lh-count");
+              try {
+                fb._startMeteors();
+                fb.showProgress(40);
+                fb.showStatusString("Probe: Nachricht 2 von 5");
+                await bis(() => phase() == "laeuft", "Baustein läuft", 3000);
+                await ruhig(400); // Einblenden (0,2 s) abwarten
+                const p = R(pane), sp = R(piece.querySelector(".mc-status-spur")), tx = piece.querySelector(".mc-status-text");
+                out.lauf = { l: Math.round(sp.left - p.left), r: Math.round(p.right - sp.right), h: Math.round(sp.height), top: Math.round(p.bottom - sp.top),
+                  fill: anteil(), fillBg: a3.getComputedStyle(piece.querySelector(".mc-status-fuellung")).backgroundColor, accent: farbe("AccentColor"),
+                  text: tx.textContent, size: a3.getComputedStyle(tx).fontSize, weight: a3.getComputedStyle(tx).fontWeight,
+                  mid: Math.round((R(tx).left + R(tx).right) / 2 - (p.left + p.right) / 2), unten: Math.round(p.bottom - R(tx).bottom),
+                  color: a3.getComputedStyle(tx).color, soll: farbe("var(--mt-text)"), opacity: a3.getComputedStyle(piece).opacity,
+                  mask: a3.getComputedStyle(tree).maskImage, shadow: a3.getComputedStyle(piece).boxShadow, bg: a3.getComputedStyle(piece).backgroundColor };
+                // ein leerer Text (Thunderbird leert so die Leiste, der Import ebenso) beendet nichts
+                fb._statusQueue.length = 0;
+                fb.showStatusString("");
+                await ruhig(300);
+                out.leer = { phase: phase(), text: tx.textContent };
+                // ohne Prozentwert: ein Stück von 35 % gleitet
+                fb.showProgress(0);
+                await bis(() => piece.hasAttribute("mc-unbestimmt"), "ohne Prozentwert", 2000);
+                out.unbestimmt = { w: anteil(), anim: piece.querySelector(".mc-status-fuellung").getAnimations().length };
+                // Seitenleiste ausgeblendet: der Text steht statt der Zahl im Listenkopf
+                const countH = Math.round(R(count).height), countSize = w.getComputedStyle(count).fontSize;
+                split.collapse();
+                await bis(() => lh.querySelector(".mc-lh-status"), "Text im Listenkopf", 3000);
+                const st = lh.querySelector(".mc-lh-status");
+                out.kopf = { text: st.textContent, h: Math.round(R(st).height), countH, size: w.getComputedStyle(st).fontSize, countSize, zahl: R(count).height > 0 };
+                // Ende: Thunderbirds Satz gekürzt, voller Balken, 3 s; danach wieder die Zahl
+                fb.showStatusString(lang);
+                fb._stopMeteors();
+                await bis(() => phase() == "fertig", "Ende", 2000);
+                out.fertig = { text: tx.textContent, kopf: lh.querySelector(".mc-lh-status")?.textContent || null };
+                split.expand();
+                await ruhig(300);
+                out.fertig.fill = anteil();
+                await bis(() => phase() == "weg", "weg nach 3 s", 5000);
+                await ruhig(500); // Ausblenden (0,3 s)
+                out.weg = { opacity: a3.getComputedStyle(piece).opacity, mask: a3.getComputedStyle(tree).maskImage };
+                split.collapse();
+                await ruhig(300);
+                out.zurueck = { status: !!lh.querySelector(".mc-lh-status"), attr: lh.querySelector(".mc-lh-text").hasAttribute("mc-status"), zahl: R(count).height > 0 };
+                split.expand();
+                await ruhig(300);
+                // gescheitert: neuer Verbindungsfehler am Konto während des Laufs
+                fb._startMeteors();
+                const vorlage = Cu.evalInSandbox("kontoVorlagenLaden()", g).find(v => v.art == "verbindung").vorlage.replace(/%(\d+\$)?S/g, "127.0.0.1");
+                KS.feedback.onAlert(vorlage, key);
+                fb.showStatusString(lang);
+                fb._stopMeteors();
+                await bis(() => phase() == "fertig", "Ende nach Fehler", 2000);
+                out.fehler = tx.textContent;
+                // „Undo Send“ wie mail.js ihn anlegt
+                const us = hd.createElementNS("http://www.w3.org/1999/xhtml", "div");
+                us.id = "mcUndoSend";
+                us.textContent = "Sending …";
+                hd.documentElement.append(us);
+                out.undo = Math.round(w.innerHeight - R(us).bottom);
+                us.remove();
+              } finally {
+                if (fb._meteorsSpinning) fb._stopMeteors();
+                if (split.isCollapsed) split.expand();
+                KS.geglueckt(key);
+              }
+              return out;""".replace("__KEY__", key))
+            la, f = res.get("lauf") or {}, res.get("fertig") or {}
+            k, z = res.get("kopf") or {}, res.get("zurueck") or {}
+            ok = (res.get("umhuellt") and res.get("role") == "status" and res.get("live") == "polite" and res.get("phase0") == "weg"
+                  and res.get("pad") == "64px" and res.get("mask0") == "none"
+                  and la.get("l") == 28 and la.get("r") == 28 and la.get("h") == 6 and abs(la.get("top", 0) - 52) <= 1
+                  and abs(la.get("fill", 0) - 40) <= 2 and same_color(la.get("fillBg"), la.get("accent"))
+                  and la.get("text") == "Probe: Nachricht 2 von 5" and la.get("size") == "11px" and la.get("weight") == "400"
+                  and abs(la.get("mid", 9)) <= 1 and abs(la.get("unten", 0) - 22) <= 1 and same_color(la.get("color"), la.get("soll"))
+                  and la.get("opacity") == "1" and "linear-gradient" in (la.get("mask") or "") and la.get("shadow") == "none"
+                  and la.get("bg") in ("rgba(0, 0, 0, 0)", "transparent")
+                  and res.get("leer") == {"phase": "laeuft", "text": "Probe: Nachricht 2 von 5"}
+                  and abs((res.get("unbestimmt") or {}).get("w", 0) - 35) <= 1 and (res.get("unbestimmt") or {}).get("anim", 0) >= 1
+                  and k.get("text") == "Probe: Nachricht 2 von 5" and k.get("zahl") is False and abs(k.get("h", 0) - k.get("countH", -9)) <= 1
+                  and k.get("size") == k.get("countSize") == "11px"
+                  and f.get("text") == "No new messages" and f.get("kopf") == "No new messages" and f.get("fill") == 100
+                  and (res.get("weg") or {}).get("opacity") == "0" and (res.get("weg") or {}).get("mask") == "none"
+                  and z == {"status": False, "attr": False, "zahl": True}
+                  and res.get("fehler") == "Unable to connect" and abs(res.get("undo", 0) - 72) <= 1)
+            return ok, f"{res}"
+        check("Mail: Balken und Text unten in der Seitenleiste (6 hoch, 28 vom Rand, 52 über der Kante, Akzentfarbe, Text 11 mittig, ohne Prozentwert gleitend), leerer Text beendet nichts, „No new messages“ bzw. „Unable to connect“ 3 s, Seitenleiste ausgeblendet im Listenkopf, „Undo Send“ 72 px über dem Rand", status_piece, results)
+
         def sidebar_fonts():
             # Seitenleisten aus einem Guss (Variante A, Maintainer 16.11.2026): Zeilen 13 px, die gewählte Zeile halbfett (600)
             # in Mail (Ordnerliste), Kalender (Kalenderliste), Aufgaben (Filter) und Adressbuch, die übrigen normal; ein

@@ -13797,6 +13797,12 @@ class CardEnhancer {
     this.hookMinWindowWidth(w);
     this.hookStrayDelete(w);
     this.hookChatBadge(w);
+    // Balken und Text unten in der Seitenleiste: Quelle Mail und Listenkopf (statusbaustein.js)
+    try {
+      statusAnmelden(w, fn => this.addWinRestorer(w, fn));
+    } catch (e) {
+      log("status piece error", e);
+    }
     // Leerer Chat: Thunderbird fokussiert den Standardknopf („Get started“)
     // per Skript, Gecko zeigt dann dauerhaft den Fokusring – Fokus behalten
     // (Return löst ihn aus), den Ring aber nur bei Tastaturbedienung zeigen
@@ -21683,6 +21689,8 @@ loadPart("mailkarten.js");
 loadPart("suchvorschlag.js");
 // Verbindungszustand je Konto und Kalender für das Warndreieck (Dienst ohne Oberfläche)
 loadPart("kontostatus.js");
+// Balken und Text unten in der Seitenleiste statt in der Statusleiste (Zustand je Hauptfenster)
+loadPart("statusbaustein.js");
 for (const teil of [EnhancerOberflaeche, EnhancerKalender, EnhancerHaloFenster, EnhancerMailliste, EnhancerMailkarten, EnhancerSuchvorschlag]) {
   for (const [name, desc] of Object.entries(Object.getOwnPropertyDescriptors(teil.prototype))) {
     if (name == "constructor") {

@@ -975,6 +975,13 @@ const PstImport = {
       lostAttachments: 0, lostFolders: Number(source.broken) || 0,
       contacts: { added: 0, skipped: 0, failed: 0 }, events: { added: 0, skipped: 0, failed: 0 } };
     this.running = job;
+    // jeder Text auch in den Baustein unten in der Seitenleiste (statusbaustein.js), mit klarem Ende
+    const dialog = status;
+    status = text => {
+      dialog(text);
+      StatusBaustein.melden("import", { text });
+    };
+    StatusBaustein.melden("import", { start: true });
     try {
       if (parts.mail && source.mail?.length) {
         await this.runMail(job, source, win, status, progress, parts.folders);
@@ -990,6 +997,7 @@ const PstImport = {
       return job;
     } finally {
       this.running = null;
+      StatusBaustein.melden("import", { text: tr(job.stop ? "Import stopped." : "Import finished."), stopp: true });
       this.flushStatus();
     }
   },
@@ -2326,6 +2334,13 @@ const ArchiveAccount = {
     }
     const job = { stop: false, folders: 0, copied: 0, skipped: 0, uncopyable: 0, contacts: 0, events: 0, failed: [], done: [], results: [] };
     this.running = job;
+    // jeder Text auch in den Baustein unten in der Seitenleiste (statusbaustein.js), mit klarem Ende
+    const dialog = status;
+    status = text => {
+      dialog(text);
+      StatusBaustein.melden("archiv", { text });
+    };
+    StatusBaustein.melden("archiv", { start: true });
     try {
       job.name = this.targetName(server);
       // Offline fragt Thunderbird den Server nicht; ein „✓“ hieße dann nichts – gar nicht erst beginnen
@@ -2460,6 +2475,7 @@ const ArchiveAccount = {
       return job;
     } finally {
       this.running = null;
+      StatusBaustein.melden("archiv", { stopp: true });
     }
   },
 };

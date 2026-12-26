@@ -2464,6 +2464,12 @@ class EnhancerMailliste {
       });
     });
     safely("account rows", () => colorAccountRows(doc, { push: fn => this.addWinRestorer(win, fn) }));
+    safely("status piece", () => {
+      // Balken und Text unten in der Seitenleiste (statusbaustein.js); Zustand am Hauptfenster
+      const top = win.browsingContext?.topChromeWindow;
+      const off = statusStueck(win, top && statusAnmelden(top, fn => this.addWinRestorer(top, fn)));
+      this.addWinRestorer(win, off);
+    });
     safely("search pause", () => this.hookSearchPause(win));
     safely("search stages", () => this.hookSearchStages(win));
     const mb = win.messageBrowser?.contentDocument;

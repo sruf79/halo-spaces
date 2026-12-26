@@ -81,6 +81,9 @@
   --mt-folder-count: rgba(60, 60, 67, 0.6);
   /* Warndreieck der Ordnerliste (statt Statusleiste): Grau der Vorlage, kein Gelb, kein Rot */
   --mt-warn-icon: rgba(0, 0, 0, 0.26);
+  /* Balken unten in der Seitenleiste (statt Statusleiste): Spur und ihr feiner Rand */
+  --mt-status-spur: rgba(0, 0, 0, 0.06);
+  --mt-status-rand: rgba(0, 0, 0, 0.12);
   --mt-separator: rgba(0, 0, 0, 0.08);
   --mt-hover: rgba(0, 0, 0, 0.05);
   --mt-selected-unfocused: rgba(0, 0, 0, 0.08);
@@ -484,6 +487,8 @@
     --mt-text-tertiary: #7C7C80;
     --mt-folder-count: rgba(235, 235, 245, 0.4);
     --mt-warn-icon: rgba(255, 255, 255, 0.27);
+    --mt-status-spur: rgba(255, 255, 255, 0.10);
+    --mt-status-rand: rgba(255, 255, 255, 0.16);
     --mt-separator: rgba(255, 255, 255, 0.08);
     --mt-hover: rgba(255, 255, 255, 0.06);
     --mt-selected-unfocused: rgba(255, 255, 255, 0.10);
@@ -1617,6 +1622,125 @@ img:is(.twisty-icon, [src="chrome://messenger/skin/icons/new/nav-down-sm.svg"]) 
 #mcWarnPanel .mc-warn-button:focus-visible {
   outline: 2px solid AccentColor;
   outline-offset: 1px;
+}
+
+/* Balken und Text unten in der Seitenleiste der Mail (ersetzt Balken und Text der Statusleiste; legt die
+   Erweiterung an, statusbaustein.js; Maße des designers an der Vorlage). Liegt über der Liste und verschiebt nichts,
+   kein Kasten, keine Linie, kein Schatten; schwebt die Leiste, wandert er mit. Balken 6 hoch mit runden Enden, je
+   28 vom Rand der Ordnerliste, Oberkante 52 über ihrer Unterkante; Text 11, waagrecht mittig, Grundlinie 25 über der
+   Unterkante (Zeile 14 hoch, 22 über der Kante), zu lang mit „…“ 12 vom Rand. Füllung flach in der Akzentfarbe des
+   Systems, ohne Prozentwert gleitet ein Stück von 35 % in 1,6 s durch. Ein in 0,2 s, aus in 0,3 s. Die Liste hat unten
+   immer 64 frei; solange er steht, blenden die Zeilen dahinter aus (Verlauf 16 über dem Balken) */
+#folderTree {
+  padding-block-end: 64px !important;
+}
+
+#folderPane > .mc-status {
+  position: absolute;
+  z-index: 1;
+  inset-inline: 0;
+  bottom: 0;
+  height: 58px;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.3s ease-in;
+}
+
+#folderPane > .mc-status:is([data-phase="laeuft"], [data-phase="fertig"]) {
+  opacity: 1;
+  transition: opacity 0.2s ease-out;
+}
+
+#folderPane:has(> .mc-status:is([data-phase="laeuft"], [data-phase="fertig"])) > #folderTree {
+  mask-image: linear-gradient(to top, transparent 52px, #000 68px);
+}
+
+#folderPane > .mc-status > .mc-status-spur {
+  position: absolute;
+  inset-inline: 28px;
+  bottom: 46px;
+  height: 6px;
+  border-radius: 3px;
+  overflow: hidden;
+  background: var(--mt-status-spur);
+  box-shadow: inset 0 0 0 0.5px var(--mt-status-rand);
+}
+
+#folderPane > .mc-status .mc-status-fuellung {
+  width: 0;
+  height: 100%;
+  border-radius: inherit;
+  background: AccentColor;
+}
+
+#folderPane > .mc-status[mc-unbestimmt] .mc-status-fuellung {
+  width: 35% !important;
+  animation: mc-status-gleiten 1.6s linear infinite;
+}
+
+@keyframes mc-status-gleiten {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(calc(100% / 0.35));
+  }
+}
+
+#folderPane > .mc-status > .mc-status-text {
+  position: absolute;
+  inset-inline: 12px;
+  bottom: 22px;
+  height: 14px;
+  line-height: 14px;
+  font-size: calc(11px * var(--mt-font-scale, 1));
+  font-weight: 400;
+  color: var(--mt-text);
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  pointer-events: auto;
+}
+
+/* nur für Vorleseprogramme (eine leise Ansage je Vorgang) */
+#folderPane > .mc-status > .mc-status-ansage {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #folderPane > .mc-status,
+  #folderPane > .mc-status:is([data-phase="laeuft"], [data-phase="fertig"]) {
+    transition: none;
+  }
+
+  /* ohne Bewegung: das Stück steht mittig still */
+  #folderPane > .mc-status[mc-unbestimmt] .mc-status-fuellung {
+    animation: none;
+    margin-inline-start: 32.5%;
+  }
+}
+
+@media (prefers-contrast: more) {
+  #folderPane > .mc-status > .mc-status-spur {
+    box-shadow: inset 0 0 0 1px var(--mt-text);
+  }
+}
+
+@media (forced-colors: active) {
+  #folderPane > .mc-status > .mc-status-spur {
+    background: Canvas;
+    box-shadow: inset 0 0 0 1px ButtonText;
+  }
+
+  #folderPane > .mc-status .mc-status-fuellung {
+    background: Highlight;
+  }
 }
 
 /* Senkrechte Linie zwischen Mailliste und geöffneter Mail wie in Apple Mail
@@ -7219,7 +7343,7 @@ unified-toolbar {
   line-height: 1.25 !important;
 }
 
-#mcListHeader :is(.mc-lh-title, .mc-lh-count) {
+#mcListHeader :is(.mc-lh-title, .mc-lh-count, .mc-lh-status) {
   overflow: hidden !important;
   white-space: nowrap !important;
   text-overflow: ellipsis !important;
@@ -7235,9 +7359,15 @@ unified-toolbar {
   color: var(--mt-text-secondary) !important;
 }
 
-#mcListHeader .mc-lh-count {
+#mcListHeader :is(.mc-lh-count, .mc-lh-status) {
   font-size: calc(11px * var(--mt-font-scale, 1)) !important;
   color: var(--mt-text-tertiary) !important;
+}
+
+/* Seitenleiste ausgeblendet: statt der Zahl der Mails steht hier der Text des Bausteins unten in der Seitenleiste
+   („Checking for Mail…“), gleiche Höhe und Schrift; danach wieder die Zahl (statusbaustein.js) */
+#mcListHeader .mc-lh-text[mc-status] > .mc-lh-count {
+  display: none !important;
 }
 
 /* Filter an: „Gefiltert nach: Ungelesen“ in Akzentfarbe, Klick öffnet die
@@ -7489,7 +7619,8 @@ unified-toolbar {
   position: fixed;
   z-index: 20;
   inset-inline-start: calc(var(--mc-spaces-w, 88px) + 12px);
-  bottom: 36px;
+  /* immer 72 px über dem unteren Rand, über dem Balken der Seitenleiste (designer 23.12.2026) */
+  bottom: 72px;
   display: flex;
   align-items: center;
   gap: 10px;

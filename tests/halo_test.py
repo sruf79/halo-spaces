@@ -8031,6 +8031,98 @@ def compose_checks(m, results):
         return ok, f"{res}"
     check("Verfassen: Ampel (Mac), Kapseln und Senden auf einer Linie 26 px unter der Oberkante, Ampel 26 px vom linken Rand, Senden-Gruppe 8 px vor dem rechten Rand, keine Kapsel unter der Ampel; Klick oben in die Kapsel trifft sie", compose_toolbar_line, results)
 
+    def compose_narrow():
+        # Schmales Verfassen-Fenster (Maintainer 19.12.2026: „es wurde keine mindestbreite für das verfassen-fenster
+        # definiert“, Überlauf wie im Hauptfenster): Mindestbreite (185, Windows mit eigenen Fensterknöpfen 310), bei ihr,
+        # 300, 450 und 600 nichts unter Ampel, Fensterknöpfen oder Senden, keine Kapsel und kein Element der Formatleiste
+        # halb, Senden und » sichtbar (sobald etwas fehlt), Formatleiste einzeilig; » löst Rechtschreibung, Speichern,
+        # Adressbuch und Anhang aus. Mit HALO_SHOTS Bilder des Fensters
+        shot = "true" if os.environ.get("HALO_SHOTS") else "false"
+        res = m.js(COMPOSE_CHECK_JS + r"""
+          const SHOT = %s, PREF = "extensions.mailcards.composeFormatBar", win = Services.appinfo.OS == "WINNT";
+          const out = { os: Services.appinfo.OS, dark, min: win ? 310 : 185, breiten: [], bilder: {} };
+          const r1 = x => Math.round(x * 10) / 10;
+          Services.prefs.setBoolPref(PREF, true);
+          try {
+            return await withCompose({ to: "Anna Beispiel <anna@example.invalid>", subject: "Besprechung der Planung für das nächste Quartal" }, async (cw, cd) => {
+              const tb = cd.getElementById("composeToolbar2"), fmt = cd.getElementById("FormatToolbar"), send = cd.getElementById("button-send");
+              const more = () => cd.getElementById("mcComposeOverflow");
+              cw.resizeTo(100, 700); await till(() => cw.innerWidth <= out.min, 3000); await ruhig(700);
+              out.kleinste = cw.innerWidth;
+              // natürliche Breite jeder Kapsel bei großem Fenster: bei keiner Breite darf eine sichtbare Kapsel schmaler werden
+              // (Abnahme 23.12.2026: bei 600 auf 61 statt 84 px gestaucht)
+              cw.resizeTo(1100 + cw.outerWidth - cw.innerWidth, 700); await till(() => cw.innerWidth == 1100, 3000); await ruhig(700);
+              const natuerlich = {};
+              for (const c of tb.querySelectorAll(":scope > :is(toolbarbutton, toolbaritem)")) if (vis(c) && c.id != "mcComposeOverflow") natuerlich[c.id] = c.getBoundingClientRect().width;
+              out.natuerlich = natuerlich;
+              for (const breite of [out.min, 300, 450, 600]) {
+                // resizeTo setzt die Außenbreite: unter Windows liegen 16 px Fensterrand dazwischen (Lauf 51322503227: 434 statt 450)
+                cw.resizeTo(breite + cw.outerWidth - cw.innerWidth, 700); await till(() => cw.innerWidth == breite, 3000); await ruhig(700);
+                const R = e => e.getBoundingClientRect(), o = { w: cw.innerWidth, bad: [] };
+                const bb = cd.querySelector("#titlebar .titlebar-buttonbox"), box = cd.getElementById("mcComposeWinButtons");
+                // Sperrflächen: Ampel, ≡, Fensterknöpfe, Senden-Gruppe
+                const fest = [];
+                if (out.os == "Darwin" && bb && vis(bb)) fest.push(["Ampel", { left: R(bb).left, right: R(bb).left + 54 }]);
+                for (const id of ["mcComposeMenu", "mcComposeWinButtons", "button-send", "mcSendLater"]) {
+                  const e = cd.getElementById(id); if (vis(e)) fest.push([id, R(e)]); }
+                const caps = [...tb.querySelectorAll(":scope > :is(toolbarbutton, toolbaritem)")].filter(b => vis(b) && !["button-send", "mcSendLater", "mcComposeMenu", "mcComposeWinButtons"].includes(b.id));
+                const alle = [...fest, ...caps.map(c => [c.id, R(c)])].sort((a, b) => a[1].left - b[1].left);
+                for (const c of caps) if (natuerlich[c.id] && c.getBoundingClientRect().width < natuerlich[c.id] - 1) o.bad.push(c.id + " gestaucht auf " + r1(c.getBoundingClientRect().width) + " statt " + r1(natuerlich[c.id]));
+                for (const [n, r] of alle) if (r.left < -0.5 || r.right > cw.innerWidth + 0.5) o.bad.push(n + " außerhalb");
+                alle.forEach(([n, r], i) => { if (i && r.left < alle[i - 1][1].right - 0.5) o.bad.push(n + " auf " + alle[i - 1][0]); });
+                o.sichtbar = caps.map(c => c.id); o.weg = [...tb.querySelectorAll(":scope > [mc-squeezed]")].map(b => b.id);
+                o.fmtWeg = [...fmt.querySelectorAll(":scope > [mc-squeezed]")].length;
+                o.send = vis(send); o.more = vis(more());
+                if (!o.send) o.bad.push("Senden fehlt");
+                if (o.more != (o.weg.length + o.fmtWeg > 0)) o.bad.push("» " + (o.more ? "ohne Ausgeblendetes" : "fehlt"));
+                // schmal ohne Kapsel: Senden, dann » direkt neben Ampel bzw. ≡
+                if (!caps.filter(c => c != more()).length && o.more) {
+                  const links = Math.max(0, ...fest.filter(([n]) => n == "Ampel" || n == "mcComposeMenu").map(([, r]) => r.right));
+                  if (!(R(send).left >= links && R(send).left - links <= 12 && R(more()).left > R(send).right && R(more()).left - R(send).right <= 24)) o.bad.push("Senden und » nicht neben der Ampel"); }
+                const items = [...fmt.children].filter(e => vis(e));
+                const mids = items.map(e => R(e).top + R(e).height / 2);
+                o.fmt = { n: items.length, h: r1(R(fmt).height), streu: items.length ? r1(Math.max(...mids) - Math.min(...mids)) : 0,
+                          rechts: items.length ? r1(Math.max(...items.map(e => R(e).right))) : 0 };
+                if (o.fmt.streu > 3 || o.fmt.h > 44 || o.fmt.rechts > cw.innerWidth + 0.5) o.bad.push("Formatleiste nicht einzeilig bzw. abgeschnitten");
+                // Kopfzeilen bleiben im Fenster, die Empfänger scrollen nicht waagrecht
+                const rc = cd.getElementById("recipientsContainer"); if (rc.scrollWidth > rc.clientWidth + 1) o.bad.push("Empfänger breiter als das Fenster");
+                for (const id of ["msgSubject", "msgIdentity", "toAddrInput"]) { const e = cd.getElementById(id); if (vis(e) && R(e).right > cw.innerWidth + 0.5) o.bad.push(id + " über den Rand"); }
+                if (SHOT) { const bm = await cw.browsingContext.currentWindowGlobal.drawSnapshot(new cw.DOMRect(0, 0, cw.innerWidth, 330), 2, "white");
+                  const cv = cd.createElementNS("http://www.w3.org/1999/xhtml", "canvas"); cv.width = bm.width; cv.height = bm.height;
+                  cv.getContext("2d").drawImage(bm, 0, 0); out.bilder[String(breite)] = cv.toDataURL("image/png").split(",")[1]; }
+                out.breiten.push(o);
+              }
+              // » bei Mindestbreite: die Befehle der ausgeblendeten Knöpfe laufen über den Knopf selbst
+              cw.resizeTo(out.min, 700); await till(() => cw.innerWidth == out.min, 3000); await ruhig(700);
+              const menue = async () => { more().doCommand(); return await till(() => { const p = cd.getElementById("mcComposeOverflowMenu"); return p?.state == "open" && p; }, 3000); };
+              let menu = await menue();
+              out.menue = menu ? [...menu.children].map(i => i.getAttribute("mc-item")).filter(Boolean) : [];
+              // Schrift und Größe: im Menü als Untermenü; unter Windows (Mindestbreite 310 wegen ≡ und Fensterknöpfen in der
+              // Kapselzeile) hat die Formatleiste darunter Platz für sie, dann stehen sie ganz sichtbar in der Leiste (-1)
+              out.unter = ["FontFaceSelect", "AbsoluteFontSizeButton"].map(id => { const sub = menu?.querySelector(`:scope > menu[mc-item="${id}"] > menupopup`), e = cd.getElementById(id);
+                return sub ? sub.children.length : e && vis(e) && !e.hasAttribute("mc-squeezed") && e.getBoundingClientRect().right <= cw.innerWidth + 0.5 ? -1 : 0; });
+              const hits = [];
+              for (const id of ["spellingButton", "button-save", "button-address", "button-attach"]) {
+                const b = cd.getElementById(id), i = menu?.querySelector(`:scope > [mc-item="${id}"]`);
+                if (!b || !i) continue;
+                b.doCommand = () => hits.push(id); try { i.doCommand(); } finally { delete b.doCommand; } }
+              out.hits = hits;
+              menu?.hidePopup(); await ruhig(300);
+              // echter Befehl als Stichprobe: „Contacts“ (Adressbuch) öffnet das Kontakte-Fenster
+              menu = await menue(); const k = menu?.querySelector(':scope > [mc-item="button-contacts"]'), feld = cd.getElementById("mcContactPicker");
+              if (k) { k.doCommand(); menu.hidePopup(); await till(() => feld?.state == "open", 3000); out.kontakte = feld?.state == "open"; feld?.hidePopup(); await ruhig(300); }
+              return out; });
+          } finally { Services.prefs.clearUserPref(PREF); }""" % shot)
+        bilder = res.pop("bilder", None) if isinstance(res, dict) else None
+        save_shots(bilder, "verfassen-schmal", res.get("dark"))
+        erwartet = [i for i in ("spellingButton", "button-save", "button-address", "button-attach") if i in res.get("menue", [])]
+        ok = (res.get("kleinste") == res.get("min") and len(res.get("breiten", [])) == 4 and len(res.get("natuerlich", {})) >= 4
+              and all(not o.get("bad") for o in res["breiten"]) and res["breiten"][0].get("more")
+              and {"spellingButton", "button-save"} <= set(res.get("menue", [])) and res.get("hits") == erwartet and len(erwartet) >= 3
+              and res.get("kontakte") is True and all(n > 3 or (n == -1 and res.get("os") == "WINNT") for n in res.get("unter", [0])))
+        return ok, f"{res}"
+    check("Verfassen schmal: Mindestbreite wie das Vorbild, bei ihr, 300, 450 und 600 keine Kapsel halb oder unter Ampel bzw. Fensterknöpfen, Formatleiste einzeilig, » löst die ausgeblendeten Funktionen aus", compose_narrow, results)
+
     def compose_no_title():
         # Kein Titeltext („Write: …“) im Verfassen-Fenster (Maintainer 19.11.2026: „das fenster hat eine überschrift
         # welche ausgeblendet werden muss“); der Fenstertitel selbst bleibt für Menü „Window“ und Fensterliste.

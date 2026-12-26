@@ -198,7 +198,9 @@ const SORT_CHOICES = [
   ["Unread", ["Unread First", "Unread Last"]],
   ["Tags", ["A to Z", "Z to A"]],
 ];
-// Kontaktfoto bzw. Initialen links in den Karten (Drei-Punkte-Menü über der Liste)
+// Kontaktbilder: ein Schalter in den Einstellungen („Show contact photos in the message list“) für Fotos aus dem
+// Adressbuch und der Kontakte-App und für Logos von Absender-Websites; aus: Initialen bzw. kein Bild in den Karten,
+// keine Anfragen nach außen
 const CONTACT_PHOTOS_PREF = "extensions.mailcards.contactPhotos";
 // Reihenfolge wie in der Apple-Mail-Toolbar: Abrufen, Verfassen | Abstand |
 // Antworten, Allen antworten, Weiterleiten | Archiv, Löschen, Spam |
@@ -1490,6 +1492,10 @@ function hookPrefCategories(cw, restorers = null) {
         const hint = doc.createElementNS(X, "div");
         hint.className = "mc-halo-found-hint";
         hint.textContent = row.hint || "";
+        // Thunderbirds Suche liest das Attribut searchkeywords an Elementen ohne Kinder mit (findInPage.js)
+        if (row.keywords?.length) {
+          hint.setAttribute("searchkeywords", row.keywords.join(" "));
+        }
         text.append(where, name, hint);
         const button = doc.createElementNS(X, "button");
         button.className = "mc-halo-found-show";
@@ -2207,11 +2213,29 @@ function holdUserPrefs(firstInstall = false) {
   }
 }
 
+// Kontaktbilder mit einem Schalter statt „Logos from sender websites“, „Photos from the Contacts app“ und „Show
+// Contact Photo“ im Menü der Mailliste: einmalige Übernahme beim Start, vor dem ersten Lesen des neuen Werts. War
+// „Show Contact Photo“ aus, bleibt der Schalter aus; waren die Logos von Absender-Websites ausgeschaltet, steht er
+// ebenfalls auf aus (Maintainer 23.12.2026 „einverstanden“: eine Datenschutz-Wahl kehrt kein Update um); sonst ein.
+// Der alte Schalter für die Kontakte-App zählt nicht. Danach sind die alten Werte gelöscht
+const OLD_CONTACT_PREFS = ["extensions.mailcards.senderLogos", "extensions.mailcards.macContactPhotos"];
+function migrateContactPhotos() {
+  const [logos] = OLD_CONTACT_PREFS;
+  if (Services.prefs.prefHasUserValue(logos) && !Services.prefs.getBoolPref(logos, true)) {
+    Services.prefs.setBoolPref(CONTACT_PHOTOS_PREF, false);
+  }
+  for (const pref of OLD_CONTACT_PREFS) {
+    Services.prefs.clearUserPref(pref);
+  }
+}
+
 // Optionen, die es nicht mehr gibt (17.11.2026): „On My Mac“ erscheint von
 // selbst, sobald darin etwas liegt; Menüs immer wie macOS (keine deckenden);
 // Rückfragen immer als Blatt im Fenster; Updates nach Thunderbirds eigener
 // Einstellung (Add-ons-Manager); Symbol des fünften Platzes immer einfarbig
 const REMOVED_OPTION_PREFS = [
+  // Kontaktbilder mit einem Schalter (Dezember 2026); vorher übernimmt migrateContactPhotos() die alten Werte
+  ...OLD_CONTACT_PREFS,
   "extensions.mailcards.fifthSpaceIcon",
   "extensions.mailcards.autoUpdate",
   "extensions.mailcards.showLocalFolders",
@@ -3982,9 +4006,7 @@ function hookComposeTitlebar(win, cleanups) {
     }
   });
   tb.append(box);
-  const undoOverflow = composeOverflow(win, tb);
   cleanups?.add(() => {
-    undoOverflow();
     box.remove();
     if (hadCustom == null) {
       root.removeAttribute("customtitlebar");
@@ -3995,32 +4017,45 @@ function hookComposeTitlebar(win, cleanups) {
   });
 }
 
-// Schmales Verfassen-Fenster unter Windows: neben ≡, Senden und den Fensterknöpfen reicht der Platz im schmalen
-// Fenster nicht mehr für alle Kapseln, auch nur mit Symbolen. Wie in den Symbolleisten der Spaces werden Kapseln dann
-// nie abgeschnitten, sondern von hinten ganz ausgeblendet; » (Kapsel) zeigt ihre Aktionen als Menü (Name des Knopfs,
-// Klick wie auf den Knopf). Gemessen wird nach der Umschaltung auf „nur Symbole“ (watchComposeToolbar)
+// Schmales Verfassen-Fenster: Wie in den Symbolleisten der Spaces (G10) wird nichts abgeschnitten oder umbrochen.
+// Kapseln werden von hinten ganz ausgeblendet, ebenso die Elemente der Formatleiste (sie bleibt einzeilig); » zeigt die
+// ausgeblendeten Funktionen als Menü. Passt keine Kapsel mehr, rücken Senden und » direkt neben die Ampel (bzw. ≡),
+// Attribut „mc-narrow“. Die Mindestbreite des Fensters steht in spaces.css. Gemessen wird nach der Umschaltung auf
+// „nur Symbole“ (watchComposeToolbar)
 function composeOverflow(win, tb) {
   const doc = win.document;
+  const root = doc.documentElement;
   const SQ = "mc-squeezed";
+  const fmt = doc.getElementById("FormatToolbar");
   const more = doc.createXULElement("toolbarbutton");
   more.id = "mcComposeOverflow";
   more.className = "toolbarbutton-1";
   more.setAttribute("tooltiptext", tr("More"));
   more.setAttribute("aria-label", tr("More"));
+  more.setAttribute("aria-haspopup", "menu");
   more.setAttribute("removable", "false");
   more.hidden = true;
   tb.append(more);
-  const send = () => doc.getElementById("button-send");
-  const caps = () => [...tb.querySelectorAll(":scope > toolbarbutton")].filter(b =>
+  const rendered = el => !el.hidden && el.getAttribute("collapsed") != "true" && win.getComputedStyle(el).display != "none";
+  const caps = () => [...tb.querySelectorAll(":scope > :is(toolbarbutton, toolbaritem)")].filter(b =>
     b != more && !["button-send", "mcSendLater", "mcComposeMenu"].includes(b.id) && !b.hidden && b.getAttribute("collapsed") != "true");
-  const fits = () => {
-    if (tb.scrollWidth > tb.clientWidth + 1) {
-      return false;
+  const unsqueeze = el => el?.querySelectorAll(`:scope > [${SQ}]`).forEach(x => x.removeAttribute(SQ));
+  // Kapseln und » liegen mittig zwischen den frei gehaltenen Rändern (Ampel links, Senden rechts)
+  const capsFit = () => {
+    const cs = win.getComputedStyle(tb);
+    const box = tb.getBoundingClientRect();
+    const rects = [...caps(), more].map(b => b.getBoundingClientRect()).filter(r => r.width);
+    return rects.every(r => r.left >= box.left + parseFloat(cs.paddingLeft) - 0.5 && r.right <= box.right - parseFloat(cs.paddingRight) + 0.5);
+  };
+  const squeezeFormat = () => {
+    if (!fmt?.clientWidth) {
+      return;
     }
-    const shown = caps().filter(b => !b.hasAttribute(SQ));
-    const s = send()?.getBoundingClientRect();
-    const right = Math.max(more.hidden ? 0 : more.getBoundingClientRect().right, ...shown.map(b => b.getBoundingClientRect().right));
-    return !s || !s.width || right <= s.left - 4;
+    const end = () => fmt.getBoundingClientRect().right - parseFloat(win.getComputedStyle(fmt).paddingRight) + 0.5;
+    const items = [...fmt.children].filter(rendered);
+    for (let i = items.length - 1; i >= 0 && items.some(el => !el.hasAttribute(SQ) && el.getBoundingClientRect().right > end()); i--) {
+      items[i].setAttribute(SQ, "true");
+    }
   };
   let busy = false;
   const update = () => {
@@ -4029,54 +4064,135 @@ function composeOverflow(win, tb) {
     }
     busy = true;
     try {
-      for (const b of caps()) {
-        b.removeAttribute(SQ);
-      }
-      more.hidden = true;
+      unsqueeze(tb);
+      unsqueeze(fmt);
+      tb.removeAttribute("mc-narrow");
+      squeezeFormat();
+      more.hidden = !fmt?.querySelector(`:scope > [${SQ}]`);
       const list = caps();
-      // (die erste Kapsel „Aa“ bleibt immer)
-      for (let i = list.length - 1; i > 0 && !fits(); i--) {
+      for (let i = list.length - 1; i >= 0 && !capsFit(); i--) {
         list[i].setAttribute(SQ, "true");
         more.hidden = false;
+      }
+      if (list.length && list.every(b => b.hasAttribute(SQ))) {
+        tb.setAttribute("mc-narrow", "true");
       }
     } finally {
       busy = false;
     }
   };
-  more.addEventListener("command", () => {
+  // Menüeintrag zu einem ausgeblendeten Knopf, Auswahlfeld oder Farbfeld; Knöpfe mit eigenem Menü und
+  // Auswahlfelder als Untermenü (der Befehl läuft über den Eintrag des Originals)
+  const entry = el => {
+    // („Aa“ heißt im Menü wie sein Tooltip, „Show/Hide Format Bar“)
+    const named = el.localName != "menulist" && el.id != "mcFormatToggle" && el.getAttribute("label");
+    const label = named || el.getAttribute("tooltiptext") || el.id;
+    const popup = el.querySelector(":scope > menupopup");
+    const pureMenu = popup && (el.localName == "menulist" || el.getAttribute("type") == "menu" && el.getAttribute("is") != "toolbarbutton-menu-button");
+    const item = doc.createXULElement(pureMenu ? "menu" : "menuitem");
+    item.setAttribute("label", label);
+    item.setAttribute("mc-item", el.id);
+    if (el.disabled || el.hasAttribute("disabled")) {
+      item.setAttribute("disabled", "true");
+    }
+    if (el.getAttribute("checked") == "true" && el.id != "mcFormatToggle") {
+      item.setAttribute("type", "checkbox");
+      item.setAttribute("checked", "true");
+    }
+    if (pureMenu) {
+      const sub = doc.createXULElement("menupopup");
+      for (const child of popup.children) {
+        if (child.localName == "menuseparator" && !child.hidden) {
+          sub.append(doc.createXULElement("menuseparator"));
+        } else if (child.localName == "menuitem" && !child.hidden) {
+          const copy = doc.createXULElement("menuitem");
+          copy.setAttribute("label", child.getAttribute("label"));
+          if (child.getAttribute("disabled") == "true") {
+            copy.setAttribute("disabled", "true");
+          }
+          copy.addEventListener("command", () => {
+            if (el.localName == "menulist") {
+              el.selectedItem = child;
+              el.doCommand();
+            } else {
+              child.doCommand();
+            }
+          });
+          sub.append(copy);
+        }
+      }
+      item.append(sub);
+    } else {
+      // (ausgeblendete Knöpfe haben keinen Rahmen: doCommand statt click; die Farbfelder hören nur auf click)
+      item.addEventListener("command", () => (el.classList.contains("color-button") ? el.click() : el.doCommand()));
+    }
+    return item;
+  };
+  more.addEventListener("command", event => {
+    // (Befehle der Menüeinträge nicht als Klick auf » werten)
+    if (event.target != more) {
+      return;
+    }
     doc.getElementById("mcComposeOverflowMenu")?.remove();
     const menu = doc.createXULElement("menupopup");
     menu.id = "mcComposeOverflowMenu";
-    for (const b of caps().filter(x => x.hasAttribute(SQ))) {
-      const item = doc.createXULElement("menuitem");
-      item.setAttribute("label", b.getAttribute("label") || b.getAttribute("tooltiptext") || b.id);
-      item.setAttribute("mc-item", b.id);
-      if (b.disabled || b.hasAttribute("disabled")) {
-        item.setAttribute("disabled", "true");
+    menu.append(...caps().filter(x => x.hasAttribute(SQ)).map(entry));
+    const format = [...(fmt?.querySelectorAll(`:scope > [${SQ}]`) || [])].flatMap(el =>
+      el.localName == "toolbaritem" ? [...el.querySelectorAll(".color-button, toolbarbutton")] : [el]).filter(el => el.localName != "toolbarseparator");
+    if (format.length) {
+      if (menu.children.length) {
+        menu.append(doc.createXULElement("menuseparator"));
       }
-      // (ausgeblendete Knöpfe haben keinen Rahmen: doCommand statt click)
-      item.addEventListener("command", () => b.doCommand());
-      menu.append(item);
+      menu.append(...format.map(entry));
     }
-    doc.documentElement.append(menu);
-    menu.addEventListener("popuphidden", event => event.target == menu && menu.remove());
+    (doc.querySelector("popupset") || root).append(menu);
+    more.setAttribute("open", "true");
+    menu.addEventListener("popuphidden", event => {
+      if (event.target == menu) {
+        more.removeAttribute("open");
+        menu.remove();
+      }
+    });
     menu.openPopup(more, "after_end", 0, 2, false, false);
   });
-  // nach Thunderbirds bzw. watchComposeToolbar Umschaltung im selben Bild messen
-  const later = () => win.requestAnimationFrame(update);
+  // nach Thunderbirds bzw. watchComposeToolbar Umschaltung im nächsten Bild messen
+  let frame = 0;
+  const later = () => {
+    frame ||= win.requestAnimationFrame(() => {
+      frame = 0;
+      update();
+    });
+  };
   const ro = new win.ResizeObserver(later);
   ro.observe(tb);
+  if (fmt) {
+    ro.observe(fmt);
+  }
   const mo = new win.MutationObserver(later);
   mo.observe(tb, { attributes: true, attributeFilter: ["mc-icons-only"] });
+  mo.observe(tb, { childList: true });
+  mo.observe(root, { attributes: true, attributeFilter: ["mc-format-hidden", "sizemode", "mc-compose-titlebar"] });
   later();
   return () => {
     ro.disconnect();
     mo.disconnect();
-    for (const b of caps()) {
-      b.removeAttribute(SQ);
+    if (frame) {
+      win.cancelAnimationFrame(frame);
     }
+    unsqueeze(tb);
+    unsqueeze(fmt);
+    tb.removeAttribute("mc-narrow");
+    doc.getElementById("mcComposeOverflowMenu")?.remove();
     more.remove();
   };
+}
+
+function hookComposeOverflow(win, cleanups) {
+  const tb = win.document.getElementById("composeToolbar2");
+  if (!tb || win.document.getElementById("mcComposeOverflow")) {
+    return;
+  }
+  cleanups?.add(composeOverflow(win, tb));
 }
 
 // Kopfzeilen beim Verfassen wie beim Mac (Variante B, Maintainer 21.11.2026:
@@ -6220,7 +6336,8 @@ function hookMenubar(win, restorers) {
     ]],
     ["mcHelpTroublePopup", [
       L("aboutsupport_open"), L("helpTroubleshootMode"), S,
-      L("activityManager"), L("javascriptConsole"), L("devtoolsToolbox"), L("addonDebugging"),
+      // am Mac steht „Activity“ im Menü Window (unten), sonst hier
+      ...(MENUBAR_MAC ? [] : [L("activityManager", "Activity"), ]), L("javascriptConsole"), L("devtoolsToolbox"), L("addonDebugging"),
     ]],
     ["menu_HelpPopup", [
       L("menu_openHelp"), L("menu_keyboardShortcuts"), S, [trouble], S, L("mcHaloSpaces"), S,
@@ -6270,6 +6387,16 @@ function hookMenubar(win, restorers) {
     sepA.classList.add("mc-menu-sep");
     zoom.after(sepA, ...spaces);
     spaces.forEach(x => keep.add(x));
+    // „Activity“ (Aktivitätsfenster) wie Apple-Apps unter Window, nach den Bereichen, ohne Kürzel
+    const activity = $("activityManager");
+    if (activity) {
+      const sepB = make("menuseparator");
+      sepB.classList.add("mc-menu-sep");
+      moved.push([activity, activity.parentNode, activity.nextSibling]);
+      relabel(activity, "Activity");
+      spaces.at(-1).after(sepB, activity);
+      keep.add(activity);
+    }
   }
   const menuLabel = $("messageMenu");
   relabel(menuLabel, "Mail");
@@ -12050,8 +12177,10 @@ class CardEnhancer {
     // (Standard 1 wie in Apple Mail, 0 = keine Vorschau).
     const lines = Services.prefs.getIntPref(PREVIEW_PREF, options.previewLines ?? 1);
     this.previewLines = Math.max(0, Math.min(4, lines));
+    migrateContactPhotos();
     this.contactPhotos = Services.prefs.getBoolPref(CONTACT_PHOTOS_PREF, true);
     this.windows = new Set();
+    this.headerDocs = new Set(); // Dokumente mit eigenem Bild im Mailkopf (hookHeaderAvatar)
     this.searchPausers = new Set(); // je Mailansicht: laufende Suche beim Scrollen anhalten (hookSearchPause)
     this.restorers = [];
     this.winRestorers = new WeakMap();
@@ -12241,7 +12370,7 @@ class CardEnhancer {
     const previewObs = { observe: () => this.applyPreviewLines() };
     Services.prefs.addObserver(PREVIEW_PREF, previewObs);
     this.restorers.push(() => Services.prefs.removeObserver(PREVIEW_PREF, previewObs));
-    // Kontaktfoto ein/aus (Drei-Punkte-Menü) ebenso
+    // Kontaktbilder ein/aus (Einstellungen) ebenso
     const photosObs = { observe: () => this.applyContactPhotos() };
     Services.prefs.addObserver(CONTACT_PHOTOS_PREF, photosObs);
     this.restorers.push(() => Services.prefs.removeObserver(CONTACT_PHOTOS_PREF, photosObs));
@@ -12887,6 +13016,11 @@ class CardEnhancer {
           hookComposeTitlebar(w, cleanups);
         } catch (e) {
           log("compose titlebar error", e);
+        }
+        try {
+          hookComposeOverflow(w, cleanups);
+        } catch (e) {
+          log("compose overflow error", e);
         }
         try {
           hookComposeContactPicker(w, cleanups);
@@ -21199,6 +21333,7 @@ class CardEnhancer {
       } catch {} // gewollt: Fenster schon geschlossen
     }
     this.windows.clear();
+    this.headerDocs.clear();
     for (const cleanup of [...DOC_CLEANUPS]) {
       try {
         cleanup();
@@ -21275,8 +21410,7 @@ const SETTINGS = {
   conversationNewestFirst: [CONVERSATION_NEWEST_PREF, "bool", true],
   calendarEmoji: [EMOJI_PREF, "bool", true],
   emojiCustom: [EMOJI_CUSTOM_PREF, "string", ""],
-  macContactPhotos: [MAC_PHOTOS_PREF, "bool", false],
-  senderLogos: [SENDER_LOGOS_PREF, "bool", true],
+  contactPhotos: [CONTACT_PHOTOS_PREF, "bool", true],
   plainTextSystemFont: [PLAIN_TEXT_PREF, "bool", true],
   calendarOffline: [CALENDAR_OFFLINE_PREF, "bool", false],
   debug: ["extensions.mailcards.debug", "bool", false],
@@ -21367,8 +21501,6 @@ this.mailCards = class extends ExtensionCommon.ExtensionAPI {
           // fünfter Bereich: Bereiche fremder Erweiterungen zur Auswahl
           out.fifthSpaceAddons = FifthSpace.addonSpaces(Services.wm.getMostRecentWindow("mail:3pane"))
             .map(a => ({ value: a.name, label: a.title }));
-          // wie im Hilfe-Fenster: eingerichtete Fotos gelten auch ohne Pref als an
-          out.macContactPhotos = await MacPhotos.enabled();
           // Wetter: Ort und Zustand für die Zeile unter dem Ortsfeld
           const wst = Weather.status();
           out.weatherStatus = wst.text;
@@ -21415,10 +21547,9 @@ this.mailCards = class extends ExtensionCommon.ExtensionAPI {
             if (url === null) throw new Error("not a web address");
             value = url;
           }
-          // Kontaktfotos immer ausdrücklich speichern: ohne Wert gälten sie als
-          // an, sobald es mail-cards-photos/index.json gibt (MacPhotos.enabled); ebenso die Zeitzone,
-          // sonst schaltete Thunderbirds altes Häkchen „Show Time Zones“ sie wieder ein (timezoneSupport)
-          if ((value === null || value === def) && key != "macContactPhotos" && key != "timezoneSupport") {
+          // die Zeitzone ausdrücklich speichern, sonst schaltete Thunderbirds altes Häkchen „Show Time Zones“
+          // sie wieder ein (timezoneSupport)
+          if ((value === null || value === def) && key != "timezoneSupport") {
             Services.prefs.clearUserPref(pref); // Standard: nichts im Profil speichern
           } else if (type == "bool") {
             Services.prefs.setBoolPref(pref, !!value);
@@ -21440,17 +21571,6 @@ this.mailCards = class extends ExtensionCommon.ExtensionAPI {
           // Offline-Kopie gleich anlegen, nicht erst beim nächsten Start
           if (key == "calendarOffline" && value) {
             enableCalendarOffline();
-          }
-          if (key == "macContactPhotos") {
-            if (value) {
-              MacPhotos.sync();
-            } else {
-              // sofort keine Fotos mehr zeigen
-              MacPhotos.byEmail.clear();
-              MacPhotos.byName.clear();
-              MacPhotos.version++;
-              MacPhotos.listeners.forEach(fn => fn());
-            }
           }
           return readSetting(spec);
         },

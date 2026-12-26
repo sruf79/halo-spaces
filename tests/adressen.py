@@ -29,7 +29,7 @@ ERLAUBT = {
     "paypal.me": "Link „Say Thanks“ → PayPal (Spendenseite, ohne Betrag)",
     "www.google.com": "Ort eines Termins nach Klick in Google Maps (Browser, Einstellung Calendar → Maps)",
     "www.openstreetmap.org": "Ort eines Termins nach Klick in OpenStreetMap (Browser, Einstellung Calendar → Maps)",
-    "${org}": "Absender-Logos: Domain des Absenders (Einstellung „Logos from sender websites“)",
+    "${org}": "Absender-Logos: Domain des Absenders (Einstellung „Show contact photos in the message list“)",
     "www.${org}": "Absender-Logos: dieselbe Domain mit www.",
     "${redirHost}": "Absender-Logos: Website, auf die die Absender-Domain weiterleitet (Logo dort suchen)",
 }

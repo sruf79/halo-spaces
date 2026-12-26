@@ -1524,50 +1524,33 @@ class EnhancerMailliste {
 
   // Drei-Punkte-Menü über der Mailliste: die Mailliste gibt es nur als Karten
   // (Tabellenansicht gestrichen, Maintainer 25.11.2026), Thunderbirds Wahl
-  // Tabelle/Karten ist ausgeblendet; an ihrer Stelle „Show Contact Photo“ zum
-  // Abhaken. „Hide Message List Header“ ohne Wirkung (eigener Listenkopf) – ausgeblendet
+  // Tabelle/Karten ist ausgeblendet. Kontaktbilder stellt man in den
+  // Einstellungen ein (Schalter „Show contact photos in the message list“),
+  // nicht mehr hier. „Hide Message List Header“ ohne Wirkung (eigener Listenkopf) – ausgeblendet
   hookViewChoice(doc) {
     const popup = doc.getElementById("threadPaneDisplayContext");
-    if (!popup || ownedElement(doc, "mcContactPhoto")) {
+    // (ownedElement räumt „Show Contact Photo“ einer älteren Fassung weg, falls sie es nicht selbst tat)
+    ownedElement(doc, "mcContactPhoto");
+    if (!popup || popup.__mcViewChoice === HOOK_OWNER) {
       return;
     }
     const restorers = { push: fn => this.addWinRestorer(doc.defaultView, fn) };
     const tb = [doc.getElementById("threadPaneTableView"), doc.getElementById("threadPaneCardsView")].filter(Boolean);
-    const anchor = tb[0];
-    if (!anchor) {
+    if (!tb.length) {
       return;
     }
-    const photo = doc.createXULElement("menuitem");
-    photo.id = "mcContactPhoto";
-    photo.__mcOwner = HOOK_OWNER;
-    photo.setAttribute("type", "checkbox");
-    photo.setAttribute("label", tr("Show Contact Photo"));
-    photo.addEventListener("command", () => {
-      if (Services.prefs.getBoolPref(CONTACT_PHOTOS_PREF, true)) {
-        Services.prefs.setBoolPref(CONTACT_PHOTOS_PREF, false);
-      } else {
-        Services.prefs.clearUserPref(CONTACT_PHOTOS_PREF); // Standard: nichts im Profil speichern
-      }
-    });
-    anchor.before(photo);
+    popup.__mcViewChoice = HOOK_OWNER;
     const hideItem = popup.querySelector('menuitem[data-l10n-id="thread-pane-header-context-hide"]');
-    const sep = doc.getElementById("separatorAfterSortOptions");
-    for (const el of [...tb, hideItem, sep]) {
+    // Trennlinien weg: das Menü beginnt mit „Sort by“
+    const seps = ["separatorBeforeHideThreadHeaderOption", "separatorAfterSortOptions"].map(id => doc.getElementById(id));
+    for (const el of [...tb, hideItem, ...seps]) {
       if (el) {
         el.hidden = true;
       }
     }
-    const onShowing = event => {
-      if (event.target != popup) {
-        return;
-      }
-      photo.toggleAttribute("checked", Services.prefs.getBoolPref(CONTACT_PHOTOS_PREF, true));
-    };
-    popup.addEventListener("popupshowing", onShowing);
     restorers.push(() => {
-      popup.removeEventListener("popupshowing", onShowing);
-      photo.remove();
-      for (const el of [...tb, hideItem, sep]) {
+      delete popup.__mcViewChoice;
+      for (const el of [...tb, hideItem, ...seps]) {
         if (el) {
           el.hidden = false;
         }

@@ -982,13 +982,14 @@ function blockNativeSplitter(event) {
 // Ein Hilfsskript (eigener Prozess, nur lesend) legt beim Start und alle 6 Stunden Vorschaubilder
 // und eine Zuordnungsliste (E-Mail, Name) im Profilordner „mail-cards-photos“
 // ab. An den Kontakten selbst ändert sich nichts.
-const MAC_PHOTOS_PREF = "extensions.mailcards.macContactPhotos";
+// Ein Schalter für alle Kontaktbilder (CONTACT_PHOTOS_PREF): aus heißt auch keine Abfrage der Kontakte-App.
+// Nur Testprofile setzen diese Einstellung auf false: die erste Abfrage öffnet den Zugriffsdialog von macOS,
+// der den Testrechner anhält (keine Option in der Oberfläche)
+const CONTACTS_APP_PREF = "extensions.mailcards.contactsAppQuery";
 // Updates beim Start suchen und installieren (höchstens alle 6 Stunden)
 const AUTO_UPDATE_LAST_PREF = "extensions.mailcards.autoUpdateLast";
 // reine Textmails in der Systemschrift (plaintext.css)
 const PLAIN_TEXT_PREF = "extensions.mailcards.plainTextSystemFont";
-// aus: keine Anfrage an Absender-Websites (Favicon, BIMI, Startseite)
-const SENDER_LOGOS_PREF = "extensions.mailcards.senderLogos";
 const MAC_PHOTOS_SCRIPT = `
 ObjC.import('Contacts');
 ObjC.import('Foundation');
@@ -1070,8 +1071,8 @@ const MacPhotos = {
   },
 
   async load() {
-    if (Services.prefs.prefHasUserValue(MAC_PHOTOS_PREF) && !Services.prefs.getBoolPref(MAC_PHOTOS_PREF)) {
-      return; // ausgeschaltet
+    if (!Services.prefs.getBoolPref(CONTACT_PHOTOS_PREF, true)) {
+      return; // Kontaktbilder ausgeschaltet
     }
     try {
       const list = await IOUtils.readJSON(PathUtils.join(this.folder(), "index.json"));
@@ -1109,13 +1110,17 @@ const MacPhotos = {
   },
 
   // Liest die macOS-Kontakte (dafür fragt macOS einmal nach Zugriff) – nur,
-  // wenn eingeschaltet (extensions.mailcards.macContactPhotos = true) oder
-  // schon einmal eingerichtet (Fotoverzeichnis vorhanden)
+  // solange die Kontaktbilder eingeschaltet sind (extensions.mailcards.contactPhotos)
   async enabled() {
-    if (Services.prefs.prefHasUserValue(MAC_PHOTOS_PREF)) {
-      return Services.prefs.getBoolPref(MAC_PHOTOS_PREF);
-    }
-    return IOUtils.exists(PathUtils.join(this.folder(), "index.json")).catch(() => false);
+    return Services.prefs.getBoolPref(CONTACT_PHOTOS_PREF, true) && Services.prefs.getBoolPref(CONTACTS_APP_PREF, true);
+  },
+
+  // Kontaktbilder ausgeschaltet: sofort keine Fotos aus der Kontakte-App mehr
+  forget() {
+    this.byEmail.clear();
+    this.byName.clear();
+    this.version++;
+    this.listeners.forEach(fn => fn());
   },
 
   async sync() {
@@ -1412,10 +1417,18 @@ class AvatarResolver {
     this.byEmail = new Map(); // email -> {src, small} | null
     this.pending = new Map(); // email -> Promise
     this.domainPending = new Map();
+    this.generation = 0;
   }
 
   peek(email) {
     return this.byEmail.get(email);
+  }
+
+  // Kontaktbilder ein/aus: alles Gemerkte vergessen; Ergebnisse noch laufender Suchen werden nicht mehr gemerkt
+  forget() {
+    this.generation++;
+    this.byEmail.clear();
+    this.pending.clear();
   }
 
   resolve(email, hint = {}) {
@@ -1439,12 +1452,16 @@ class AvatarResolver {
         });
     }
     if (!this.pending.has(email)) {
+      const generation = this.generation;
       const p = this._resolve(email, hint)
         .catch(e => {
           log("avatar error", email, e);
           return null;
         })
         .then(result => {
+          if (generation != this.generation) {
+            return null; // inzwischen umgeschaltet: nicht merken, nicht zeigen
+          }
           this.byEmail.set(email, result);
           mapBegrenzen(this.byEmail, LOGO_MAX_ANZAHL);
           this.pending.delete(email);
@@ -1648,6 +1665,10 @@ class AvatarResolver {
         } catch {} // gewollt: kein Bild in diesem Ordner, nächster Weg
       }
     }
+    // Kontaktbilder aus: keine Kontakte-App und keine Anfrage nach außen (Netzadresse des Fotos)
+    if (!Services.prefs.getBoolPref(CONTACT_PHOTOS_PREF, true)) {
+      return null;
+    }
     // Foto aus der macOS-Kontakte-App (iCloud-Fotos sind nur als Link hinterlegt)
     const local = MacPhotos.lookup([email, ...(card?.emailAddresses || [])], card?.displayName);
     if (local) {
@@ -1682,7 +1703,8 @@ class AvatarResolver {
   }
 
   async domainLogo(domain, org, localOnly = false) {
-    if (!Services.prefs.getBoolPref(SENDER_LOGOS_PREF, true)) {
+    // Kontaktbilder aus: keine Anfrage an Absender-Websites (Favicon, BIMI, Startseite), auch kein gemerktes Logo
+    if (!Services.prefs.getBoolPref(CONTACT_PHOTOS_PREF, true)) {
       return null;
     }
     await this.cache.loaded;
@@ -2834,6 +2856,9 @@ const ToolbarStart = {
   LIMIT_MS: 4000,
   YOUNG_MS: 10000, // nur frisch geöffnete Fenster (nicht beim Einschalten oder Update im laufenden Thunderbird)
   VARS: ["--mc-toolbar-offset", "--mc-write-gap", "--mc-row-tail"],
+  // Kanten der Kopfzeile über der Mailliste (Titel, Filter, „…“): erst setzen und zeigen (mc-lh-wait), wenn die
+  // Mailansicht fertig ist; sie gehören nicht zur Anordnung der Knöpfe (same/inPlace ignorieren sie)
+  LH_VARS: ["--mc-lh-right", "--mc-list-right", "--mc-sidebar-right"],
 
   content: top => top.document.getElementById("unifiedToolbarContent"),
   searchOf: content => content?.querySelector(':scope > li[item-id="search-bar"]'),
@@ -2851,6 +2876,7 @@ const ToolbarStart = {
     const s = { held: this.load(), shown: false, last: null, lastAt: 0, measure: null };
     top.__mcBarStart = s;
     top.document.documentElement.setAttribute("mc-bar-wait", "");
+    top.document.documentElement.setAttribute("mc-lh-wait", "");
     s.timer = top.setTimeout(() => this.finish(top), this.LIMIT_MS);
     const step = () => {
       if (top.__mcBarStart != s) {
@@ -2879,6 +2905,7 @@ const ToolbarStart = {
       if (s.shown && !fits) {
         // Fenster, Seitenleiste oder Today-Pane inzwischen anders: gemerkte Stelle gilt nicht mehr
         s.shown = false;
+        s.lhOn = false;
         s.held = null;
         top.document.documentElement.setAttribute("mc-bar-wait", "");
       } else if (!s.shown && !s.last && fits && this.present(top, s.held)) {
@@ -2888,6 +2915,12 @@ const ToolbarStart = {
           top.document.documentElement.removeAttribute("mc-bar-wait");
         }
       }
+    }
+    // gemerkte Kanten der Kopfzeile über der Mailliste erst bei fertiger Mailansicht (vorher sind die Breiten noch nicht da)
+    if (s.shown && !s.lhOn && s.held?.lh && this.ready(top) && this.sameKey(this.key(top), s.held.key)) {
+      s.lhOn = true;
+      this.apply(top, s.held, true);
+      top.document.documentElement.removeAttribute("mc-lh-wait");
     }
     // Die Mailansicht lädt noch (readyState nicht „complete“): Ordnerliste, Mailliste und Nachricht haben ihre Breiten
     // noch nicht, die Mailliste reicht bis zum rechten Rand. Diese Messung stand auf langsamen Rechnern länger als
@@ -2933,7 +2966,7 @@ const ToolbarStart = {
       throw e;
     }
     if (s.shown) {
-      this.apply(top, s.held); // noch vor dem Zeichnen zurück auf die gemerkte Anordnung
+      this.apply(top, s.held, s.lhOn); // noch vor dem Zeichnen zurück auf die gemerkte Anordnung
     }
     if (found) {
       s.measure = update;
@@ -2970,6 +3003,7 @@ const ToolbarStart = {
       log("toolbar start error", e);
     } finally {
       const root = top.document.documentElement;
+      root.removeAttribute("mc-lh-wait");
       if (fade) {
         root.setAttribute("mc-bar-wait", "in");
         top.__mcBarFade = top.setTimeout(() => root.removeAttribute("mc-bar-wait"), 400);
@@ -2992,6 +3026,7 @@ const ToolbarStart = {
     delete top.__mcBarSave;
     delete top.__mcBarFade;
     top.document.documentElement.removeAttribute("mc-bar-wait");
+    top.document.documentElement.removeAttribute("mc-lh-wait");
     for (const name of this.VARS) {
       barTarget(top.document).style.removeProperty(name);
     }
@@ -3059,14 +3094,20 @@ const ToolbarStart = {
     const row = barTarget(top.document).style;
     return {
       vars: Object.fromEntries(this.VARS.map(name => [name, row.getPropertyValue(name)])),
+      lh: Object.fromEntries(this.LH_VARS.map(name => [name, row.getPropertyValue(name)])),
       fit: this.searchOf(content)?.style.getPropertyValue("--mc-search-fit") || "",
       away: [...content.children].filter(li => li.id != OVERFLOW_ID && li.hasAttribute("mc-squeezed")).map(li => li.getAttribute("item-id")),
       lupe: content.hasAttribute("mc-search-lupe"),
       noLead: content.hasAttribute("mc-no-lead"),
     };
   },
-  apply(top, place) {
+  apply(top, place, lh = false) {
     const content = this.content(top);
+    for (const name of lh && place.lh ? this.LH_VARS : []) {
+      if (place.lh[name]) {
+        setBarVar(top.document, name, place.lh[name]);
+      }
+    }
     for (const name of this.VARS) {
       if (place.vars[name]) {
         setBarVar(top.document, name, place.vars[name]);

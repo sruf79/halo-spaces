@@ -49054,7 +49054,7 @@ Neu
         # (Auswahl und Reihenfolge unverändert, Escape schließt), „Show Problem“ steht ganz oben im Kontextmenü, solange das
         # Dreieck da ist. Fehler nachgestellt über currentStatus am Testkalender, im finally zurück auf Erfolg
         res = m.js(ENH_JS + r'''
-          const { cal } = ChromeUtils.importESModule("resource:///modules/calendar/calUtils.sys.mjs");
+          // (cal kommt aus PRELUDE; ein zweites „const { cal }“ bricht das Skript mit „redeclaration of const cal“ ab)
           d.getElementById("calendarButton")?.click();
           const list = d.getElementById("calendar-list");
           await bis(() => list && list.querySelector(":scope > li[calendar-id]") && list.getBoundingClientRect().height > 0, "Kalenderliste sichtbar", 8000);

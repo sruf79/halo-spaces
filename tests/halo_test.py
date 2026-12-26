@@ -10836,25 +10836,55 @@ def folder_checks(m, results):
                 for (const ps of ["::before", "::after"]) { const c = win.getComputedStyle(el, ps); if (c.content == "none" || c.content == "normal") continue;
                   for (const p of ["background-image", "mask-image", "content"]) { const v = c.getPropertyValue(p); if (v.includes("url(")) ic.push(ps + p[0] + ":" + short(v)); } }
                 if (!ic.length || !el.checkVisibility({ opacityProperty: true, visibilityProperty: true })) continue;
-                map.set(keyOf(el), lab + " " + ic.join(" ") + " " + Math.round(r.width) + "x" + Math.round(r.height)); } }
+                const k = keyOf(el);
+                if (el.localName == "img" && el.parentElement?.matches?.("#spacesToolbar .spaces-toolbar-button")) sym.set(k, el.parentElement.id);
+                map.set(k, lab + " " + ic.join(" ") + " " + Math.round(r.width) + "x" + Math.round(r.height)); } }
             return map; };
+          // Symbol (img) eines Knopfs der Bereiche-Leiste: Schlüssel → id des Knopfs
+          const sym = new Map();
+          // Ausnahme Glasröhre (Fassung 48, Punkt 3, Maintainer „ja perfekt fassung 48“): das Symbol der zwei am Wechsel
+          // beteiligten Knöpfe (Ziel und zuvor aktiver) ändert bis zum Ende des Wechsels (500 ms ab dem Klick plus zwei
+          // Bilder) die Größe 24 → 27 → 23 → 24 px; erlaubt ist dann nur die Größe im Soll (0,96 bis 1,14 × 24 px, gerundet
+          // 23 bis 27 px, quadratisch), Bild und Maske bleiben gleich; danach und am Ende genau 24 px. Alles andere streng
+          const ohneGroesse = v => v.replace(/ \d+x\d+$/, "");
+          const imSoll = v => { const g = / (\d+)x(\d+)$/.exec(v); return !!g && g[1] == g[2] && +g[1] >= 23 && +g[1] <= 27; };
+          const auswerten = (frames, fin, beteiligt) => {
+            const finSet = new Set([...fin].map(([k, v]) => desc.get(k) + v)), seen = new Map();
+            const nach = frames.findIndex(([t]) => t > 500), bisBild = nach < 0 ? frames.length : nach + 2;
+            for (const [n, [t, mp]] of frames.entries()) for (const [k, v] of mp) { const f = fin.get(k); if (f === v || (!f && finSet.has(desc.get(k) + v))) continue;
+              if (n < bisBild && f && beteiligt.has(sym.get(k)) && ohneGroesse(v) == ohneGroesse(f) && imSoll(v)) continue;
+              const s = (f ? "anders " : "weg ") + desc.get(k) + " :: " + v + (f ? " → " + f : ""); if (!seen.has(s)) seen.set(s, t); }
+            for (const [k, v] of fin) if (beteiligt.has(sym.get(k)) && !v.endsWith(" 24x24")) seen.set("Ende nicht 24 px " + desc.get(k) + " :: " + v, "Ende");
+            return [...seen].slice(0, 6).map(([s, t]) => `${t} ms ${s}`); };
           w.__haloBlitzPaints = 0;
-          w.__haloBlitzStep = async act => { const frames = []; let stop = false; const t0 = performance.now();
+          w.__haloBlitzStep = async (act, ziel) => { const frames = []; let stop = false; const t0 = performance.now();
+            const beteiligt = new Set(ziel ? [ziel, d.querySelector("#spacesToolbar .spaces-toolbar-button.current")?.id] : []);
             const onPaint = () => { if (!stop) frames.push([Math.round(performance.now() - t0), snap()]); };
             w.addEventListener("MozAfterPaint", onPaint);
             try { act(); await wait(700); } finally { stop = true; w.removeEventListener("MozAfterPaint", onPaint); }
             await ruhig(1500); w.__haloBlitzPaints += frames.length;
-            const fin = snap(), finSet = new Set([...fin].map(([k, v]) => desc.get(k) + v)), seen = new Map();
-            for (const [t, mp] of frames) for (const [k, v] of mp) { const f = fin.get(k); if (f === v || (!f && finSet.has(desc.get(k) + v))) continue;
-              const s = (f ? "anders " : "weg ") + desc.get(k) + " :: " + v + (f ? " → " + f : ""); if (!seen.has(s)) seen.set(s, t); }
-            return [...seen].slice(0, 6).map(([s, t]) => `${t} ms ${s}`); };
+            return auswerten(frames, snap(), beteiligt); };
+          // Gegenproben der Auswertung mit gestellten Messwerten (ein Symbol der Bereiche-Leiste, Schlüssel -1, und ein
+          // anderes Symbol, Schlüssel -2): jede muss eine Meldung ergeben, nur der Wechsel im Soll keine
+          desc.set(-1, "div>button#calendarButton.spaces-toolbar-button>img"); sym.set(-1, "calendarButton"); desc.set(-2, "div>button#x>img");
+          const S = "main l:a m:b c:c ", fz = (...g) => g.map(([t, k, px]) => [t, new Map([[k, S + px + "x" + px]])]);
+          const B = new Set(["calendarButton", "mailButton"]), E = (k, px, s = S) => new Map([[k, s + px + "x" + px]]);
+          w.__haloBlitzProbe = {
+            soll: auswerten(fz([20, -1, 27], [200, -1, 23], [520, -1, 24]), E(-1, 24), B).length == 0,
+            gross: auswerten(fz([20, -1, 30], [520, -1, 24]), E(-1, 24), B).length > 0,
+            ende: auswerten(fz([20, -1, 27], [520, -1, 23]), E(-1, 23), B).length > 0,
+            nachher: auswerten(fz([20, -1, 27], [520, -1, 24], [540, -1, 24], [560, -1, 25]), E(-1, 24), B).length > 0,
+            bild: auswerten([[20, E(-1, 27, "main l:x m:b c:c ")]], E(-1, 24), B).length > 0,
+            fremd: auswerten(fz([20, -2, 27]), E(-2, 24), B).length > 0,
+            unbeteiligt: auswerten(fz([20, -1, 27]), E(-1, 24), new Set(["mailButton", "tasksButton"])).length > 0 };
           a3.displayFolder(f.URI); await until(() => a3.gFolder?.URI == f.URI && a3.gDBView?.rowCount, 6000);
           await d.getElementById("mailButton").click(); await ruhig(800);
           return Math.min(a3.gDBView.rowCount, 8);""")
         out = {}
         tiles = ["calendarButton", "mailButton", "tasksButton", "mailButton", "addressBookButton", "settingsButton", "calendarButton", "mailButton"]
+        probe = m.js("return w.__haloBlitzProbe;")
         for i, tid in enumerate(tiles):
-            r = m.js(f'return await w.__haloBlitzStep(() => d.getElementById("{tid}").click());')
+            r = m.js(f'return await w.__haloBlitzStep(() => d.getElementById("{tid}").click(), "{tid}");')
             if r:
                 out[f"{i} {tid}"] = r
         squeezed = m.js('return [...d.querySelectorAll("#unifiedToolbarContent > li[mc-squeezed][item-id]:not([hidden])")].map(li => li.getAttribute("item-id"));')
@@ -10872,7 +10902,7 @@ def folder_checks(m, results):
           for (const id of ["booksSplitter", "sharedSplitter"]) for (const a of ["width", "height"]) Services.xulStore.removeValue("about:addressbook", id, a);
           return 1;""")
         for i, tid in enumerate(["addressBookButton", "mailButton"]):
-            r = m.js(f'return await w.__haloBlitzStep(() => d.getElementById("{tid}").click());')
+            r = m.js(f'return await w.__haloBlitzStep(() => d.getElementById("{tid}").click(), "{tid}");')
             if r:
                 out[f"breit {i} {tid}"] = r
         # Ordnerwechsel: erst eine Mail eines Verteilers (Hinweis über dem Kopf), dann ein anderer Ordner ohne Auswahl und dort
@@ -10909,11 +10939,11 @@ def folder_checks(m, results):
           return { direkt, danach: bar.collapsed ? "zu" : "offen" };""")
         if (imip or {}).get("direkt") != "zu" or (imip or {}).get("danach") != "zu":
             out["Einladungsleiste beim Mailwechsel"] = imip
-        paints = m.js(r"""const n = w.__haloBlitzPaints; delete w.__haloBlitzStep; delete w.__haloBlitzPaints;
+        paints = m.js(r"""const n = w.__haloBlitzPaints; delete w.__haloBlitzStep; delete w.__haloBlitzPaints; delete w.__haloBlitzProbe;
           for (const t of [...tm.tabInfo].slice(1)) tm.closeTab(t);
           const [B0, H0] = w.__haloBlitzSize; delete w.__haloBlitzSize; await groesse(B0, H0); await toMail(); return n;""")
-        res = {"out": out, "paints": paints, "squeezed": squeezed, "rows": prep}
-        ok = bool(res) and res.get("paints", 0) > 0 and res.get("out") == {}
+        res = {"out": out, "paints": paints, "squeezed": squeezed, "rows": prep, "gegenproben": probe}
+        ok = bool(res) and res.get("paints", 0) > 0 and res.get("out") == {} and bool(probe) and all(v is True for v in probe.values())
         return ok, f"{res}"
     check("Bereichs- und Mailwechsel: ab dem ersten Bild die halo.spaces-Gestaltung, kein Thunderbird-Symbol, das danach weicht, sich dreht oder die Größe ändert (Kacheln, Einstellungen, Adressbuch, Mails)", first_frame_icons, results)
 

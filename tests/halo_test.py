@@ -3348,9 +3348,18 @@ def scrollbar_checks(m, results):
         # Am Mac „Scrollbalken einblenden: Immer“ (Maintainer 19.12.2026): die Leiste steht ohne Scrollen, mit Spur, über
         # dem Inhalt (nichts verschiebt sich) und lässt sich ziehen; „Beim Scrollen“ wie bisher. Die Einstellung des Macs
         # bleibt unberührt: nur das Lesen in halo.spaces wird für die Prüfung ersetzt, dann wie nach der Rückkehr aus den
-        # Systemeinstellungen gemeldet. Andere Systeme: auch mit „Always“ unverändert
+        # Systemeinstellungen gemeldet. Unter Windows gilt dasselbe für „Bildlaufleisten immer anzeigen“ (ed23addd: gelesen
+        # aus DynamicScrollbars = 0); Linux: auch mit „Always“ unverändert
+        stehend = sys.platform in ("darwin", "win32")
         sysv = subprocess.run(["defaults", "read", "-g", "AppleShowScrollBars"], capture_output=True, text=True) if sys.platform == "darwin" else None
         erwartet_gelesen = sysv.stdout.strip() if sysv and sysv.returncode == 0 else None
+        if sys.platform == "win32":
+            import winreg
+            try:
+                with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Control Panel\Accessibility") as key:
+                    erwartet_gelesen = "Always" if winreg.QueryValueEx(key, "DynamicScrollbars")[0] == 0 else None
+            except OSError:
+                erwartet_gelesen = None  # gewollt: Wert fehlt, Windows ab Werk (Leisten blenden aus)
         setzen = r"""
           const { ExtensionParent } = ChromeUtils.importESModule("resource://gre/modules/ExtensionParent.sys.mjs");
           const g = ExtensionParent.GlobalManager.getExtension("%s").experimentAPIManager.global;
@@ -3386,8 +3395,9 @@ def scrollbar_checks(m, results):
               { const mw = () => mp().contentWindow, sbar = () => teile(mp().contentDocument.documentElement).find(n => n.localName == "scrollbar" && n.hasAttribute("vertical"));
                 // Ruhestand heißt am Mac ganz sichtbar, sonst ganz unsichtbar, und zwar 1 s lang ohne Unterbrechung: „nicht aktiv“
                 // gilt schon vor dem ersten Einblenden (Deckkraft 0) und 3 bis 33 ms lang zu Beginn des Ausblendens (noch Deckkraft
-                // 1; beides am Mac gemessen), das Bild zeigte dann den Griff (vermutlich so unter Windows, Lauf 51475174068)
-                const ruhe = Services.appinfo.OS == "Darwin" ? "1" : "0"; let seit = 0;
+                // 1; beides am Mac gemessen), das Bild zeigte dann den Griff (vermutlich so unter Windows, Lauf 51475174068).
+                // Unter Windows steht sie seit ed23addd wie am Mac
+                const ruhe = ["Darwin", "WINNT"].includes(Services.appinfo.OS) ? "1" : "0"; let seit = 0;
                 await bis(() => { const s = sbar(); if (!s || s.hasAttribute("active") || mw().getComputedStyle(s).opacity != ruhe) { seit = 0; return false; }
                   seit ||= Date.now(); return Date.now() - seit >= 1000; }, "Aufblitzen beim Laden vorbei", 8000); }
               // (ab 2 px unter der Oberkante: in der Beta liegt dort die Trennlinie unter dem Kopf, sie wäre sonst der Grund)
@@ -3412,11 +3422,11 @@ def scrollbar_checks(m, results):
             m.js(setzen + "stelle(null); return 1;")
         a, b, w = res["scrollen"], res["immer"], res["wieder"]
         aus = lambda z: z["deckkraft"] == 0 and z["zeiger"] == "none" and not z["spur"] and z["n"] == 0
-        if sys.platform != "darwin":
+        if not stehend:
             steht_text = res["mailtext"] == []
         else:
             steht_text = res["mailtext"] == [8, 7, 6, 5, 4, 3]
-        if sys.platform == "darwin":
+        if stehend:
             steht = (b["deckkraft"] == 1 and b["zeiger"] == "auto" and b["griff"] == "auto" and b["spur"] and not b["aktiv"]
                      and b["bis"] == 3 and b["von"] == 8 and b["zone"] == "0px" and res["gezogen"] > 100)
         else:

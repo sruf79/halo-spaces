@@ -1937,7 +1937,7 @@ const ArchiveAccount = {
       lines.push(trn("{n} message was already archived.", "{n} messages were already archived.", job.skipped));
     }
     if (job.uncopyable) {
-      lines.push(tr("{n} messages could not be copied.", { n: job.uncopyable }));
+      lines.push(trn("{n} message could not be copied.", "{n} messages could not be copied.", job.uncopyable));
     }
     if (bad.length) {
       const list = [...new Set(bad.map(b => `${b.name} (${this.reasonText(b.reason)})`))];

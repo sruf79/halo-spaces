@@ -203,6 +203,7 @@ test("Texte: bei der Zahl 1 Einzahl, bei 2 Mehrzahl (Import, Archiv, „+1 weite
     n => x.trn("{n} contact added to the address book {name}.", "{n} contacts added to the address book {name}.", n, { name: "X" }),
     n => x.trn("{n} event or task added to the calendar {name}.", "{n} events and tasks added to the calendar {name}.", n, { name: "X" }),
     n => x.trn("{n} message was already archived.", "{n} messages were already archived.", n),
+    n => x.trn("{n} message could not be copied.", "{n} messages could not be copied.", n),
     n => x.trn("Archiving {folder}… {n} message", "Archiving {folder}… {n} messages", n, { folder: "X" }),
     n => x.trn("Downloading {n} starred message from {folder}.", "Downloading {n} starred messages from {folder}.", n, { folder: "X" }),
     n => x.trn("+{n} more|one", "+{n} more", n),
@@ -212,8 +213,8 @@ test("Texte: bei der Zahl 1 Einzahl, bei 2 Mehrzahl (Import, Archiv, „+1 weite
     const x = lade({ locale: locale[lang] });
     faelle(x).forEach((f, i) => {
       const eins = f(1), zwei = f(2);
-      // Fall 14 (zwei Dinge zusammen) darf im Partizip Mehrzahl tragen
-      i === 14 || assert.ok(!mehrzahl[lang].test(eins), `${lang} Fall ${i}: Mehrzahl bei 1: „${eins}“`);
+      // Fall 15 (zwei Dinge zusammen) darf im Partizip Mehrzahl tragen
+      i === 15 || assert.ok(!mehrzahl[lang].test(eins), `${lang} Fall ${i}: Mehrzahl bei 1: „${eins}“`);
       assert.ok(!/\{\w+\}/.test(eins + zwei), `${lang} Fall ${i}: offener Platzhalter`);
       assert.notEqual(eins, zwei, `${lang} Fall ${i}: gleich bei 1 und 2`);
       assert.match(eins, /1/, `${lang} Fall ${i}: Zahl fehlt bei 1`);

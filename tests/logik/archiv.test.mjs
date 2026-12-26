@@ -356,6 +356,20 @@ test("Archiv: scheitert ein Päckchen, werden seine Mails einzeln versucht, nich
   assert.ok(s.lines.includes("2 messages could not be copied."), s.lines.join(" | "));
 });
 
+test("Archiv: Abschluss nennt eine nicht kopierbare Mail in Einzahl (DE/FR/ES/IT/EN)", () => {
+  for (const [locale, eins, zwei] of [["en-US", "1 message could not be copied.", "2 messages could not be copied."],
+    ["de-DE", "1 Nachricht ließ sich nicht kopieren.", "2 Nachrichten ließen sich nicht kopieren."],
+    ["fr-FR", "1 message n'a pas pu être copié.", "2 messages n'ont pas pu être copiés."],
+    ["es-ES", "1 mensaje no se pudo copiar.", "2 mensajes no se pudieron copiar."],
+    ["it-IT", "Non è stato possibile copiare 1 messaggio.", "Non è stato possibile copiare 2 messaggi."]]) {
+    const { ArchiveAccount: A } = lade({ locale });
+    const abschluss = uncopyable => A.summary({ stop: false, folders: 1, copied: 3, uncopyable, failed: ["INBOX"], name: "Halo (Archive)",
+      results: [{ name: "INBOX", URI: "imap://x/INBOX", ok: false, reason: "copy-failed" }] }).lines;
+    assert.ok(abschluss(1).includes(eins), `${locale}: ${abschluss(1).join(" | ")}`);
+    assert.ok(abschluss(2).includes(zwei), `${locale}: ${abschluss(2).join(" | ")}`);
+  }
+});
+
 test("Archiv: nach einem gescheiterten Päckchen wird das Ziel neu gelesen, schon Angekommenes nicht doppelt kopiert", async () => {
   const { ArchiveAccount: A } = lade();
   const mails = Array.from({ length: 100 }, (_, i) => i);

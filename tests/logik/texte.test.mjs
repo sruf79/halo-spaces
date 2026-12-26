@@ -329,3 +329,21 @@ test("Texte: Sammel-Korrektur Französisch (calendrier, volet Aujourd’hui, ré
   }
   assert.deepEqual(Object.values(x.FR).filter(v => v.includes(" …")), [], "FR: Leerzeichen vor „…“");
 });
+
+test("Texte: Sammel-Korrektur Spanisch (tú statt usted, correo no deseado, weibliche Aufgabenlisten, «…»), kein Leerzeichen vor „…“", () => {
+  const x = lade();
+  for (const [k, soll] of [
+    ["A scheduled message was not sent. It is in Drafts: open it and send it again.", "Un mensaje programado no se envió. Está en Borradores: ábrelo y envíalo de nuevo."],
+    ["The message was kept in the Outbox.", "El mensaje sigue en la bandeja de salida."],
+    ["Scheduled", "Programadas"],
+    ["Completed", "Completadas"],
+    ["Show Address Book “{name}”", "Mostrar la libreta de direcciones «{name}»"],
+    ["Mark as Spam", "Marcar como correo no deseado"],
+    ["Mark as Not Spam", "Marcar como correo deseado"],
+    ["The copy goes to {local}. Only subscribed folders are copied; Trash, Spam, Drafts, Templates and Outbox are left out.", "La copia va a «{local}». Solo se copian las carpetas suscritas; papelera, correo no deseado, borradores, plantillas y bandeja de salida no se incluyen."],
+    ["Open System Settings", "Abrir Ajustes del sistema"],
+  ]) {
+    assert.equal(x.ES[k], soll, k);
+  }
+  assert.deepEqual(Object.values(x.ES).filter(v => v.includes(" …")), [], "ES: Leerzeichen vor „…“");
+});

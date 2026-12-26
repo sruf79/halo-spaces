@@ -11506,7 +11506,9 @@ def menu_checks(m, results):
           // macOS: Bereiche im Fenster-Menü (der echte Eintrag „zoomWindow“, nicht der gleichnamige Befehl) – nur sichtbare
           // Einträge stehen im nativen Menü und damit in der Hilfe-Suche von macOS
           if (d.getElementById("windowPopup")) out.windowPopup = await show("windowPopup");
-          // „Activity“: am Mac im Fenster-Menü (mit Trennlinie davor), sonst unter Troubleshooting; ohne Tastenkürzel
+          // ohne Mac: eigenes Menü Window nur mit „Activity“
+          if (d.getElementById("mcWindowPopup")) out.mcWindowPopup = await show("mcWindowPopup");
+          // „Activity“ steht auf allen Systemen im Menü Window (am Mac mit Trennlinie davor), ohne Tastenkürzel
           const act = d.getElementById("activityManager");
           out.activity = [act?.parentNode?.id, act?.getAttribute("label"), act?.hasAttribute("key"), act?.previousElementSibling?.classList?.contains("mc-menu-sep")];
           out.calInMail = d.getElementById("calChangeViewWeek")?.getAttribute("disabled");
@@ -11527,7 +11529,7 @@ def menu_checks(m, results):
           return out;""")
         mac = sys.platform == "darwin"
         top = res.get("top", [])
-        want_top = ["File", "Edit", "View", "Mail"] + (["Window"] if mac else []) + ["Help"]
+        want_top = ["File", "Edit", "View", "Mail", "Window", "Help"]
         file_ = res.get("menu_FilePopup", [])
         mail = res.get("messageMenuPopup", [])
         ok = ([t for t in top if t in want_top + ["Go", "Events and Tasks", "Tools"]] == want_top
@@ -11539,10 +11541,10 @@ def menu_checks(m, results):
               # Thunderbird blendet beide beim Öffnen selbst wieder ein (InitMessageMenu, view_init) – sie bleiben ausgeblendet
               and "Open Message" not in mail and "Message Body As" not in res["menu_View_Popup"]
               and "Troubleshooting" in res.get("menu_HelpPopup", []) and "halo.spaces" in res["menu_HelpPopup"]
-              and "Error Console" in res.get("mcHelpTroublePopup", []) and len([x for x in res["mcHelpTroublePopup"] if x != "|"]) == (5 if mac else 6)
-              and ("Activity" in res.get("mcHelpTroublePopup", [])) != mac
-              and res.get("activity", [])[:3] == (["windowPopup", "Activity", False] if mac else ["mcHelpTroublePopup", "Activity", False])
-              and (not mac or (res["activity"][3] and res["windowPopup"][-2:] == ["|", "Activity"]))
+              and "Error Console" in res.get("mcHelpTroublePopup", []) and len([x for x in res["mcHelpTroublePopup"] if x != "|"]) == 5
+              and "Activity" not in res["mcHelpTroublePopup"]
+              and res.get("activity", [])[:3] == (["windowPopup", "Activity", False] if mac else ["mcWindowPopup", "Activity", False])
+              and (res["activity"][3] and res["windowPopup"][-2:] == ["|", "Activity"] if mac else res.get("mcWindowPopup") == ["Activity"])
               and res.get("mcViewMessagePopup", [])[:3] == ["Original HTML", "Simple HTML", "Plain Text"]
               and (not mac or all(x in res.get("windowPopup", []) for x in ["Mail", "Address Book", "Calendar", "Tasks", "Chat"]))
               and res.get("checkedMail") == ["Mail"] and res.get("checkedCal") == ["Calendar"]
@@ -39981,7 +39983,7 @@ Neu
               const list = doc?.getElementById("attachmentList");
               // „Activity“ steht wieder unter Help › Troubleshooting (Original), ohne eigene Beschriftung
               const act = d.getElementById("activityManager");
-              const actBack = [act?.parentNode?.parentNode?.parentNode?.id || act?.parentNode?.id, act?.getAttribute("label"), !!act?.closest("#windowPopup")];
+              const actBack = [act?.parentNode?.parentNode?.parentNode?.id || act?.parentNode?.id, act?.getAttribute("label"), !!act?.closest("#windowPopup, #mcWindowPopup"), !!d.getElementById("mcWindowMenu")];
               return { actBack, taskWin: !(!nw || Cu.isDeadWrapper(nw) || nw.closed),
                        star: star?.getAttribute("type"), tip: d.getElementById("settingsButton")?.getAttribute("title") || "",
                        hidden: ["markReadMenuItem", "markUnreadMenuItem", "menu_markAsJunk", "menu_markAsNotJunk", "viewMessagesMenu"].filter(id => d.getElementById(id)?.hidden),
@@ -40017,7 +40019,7 @@ Neu
         v, a, n = out.get("mail") or {}, out.get("aus") or {}, out.get("an") or {}
         ok = ((out.get("aufgabe") or {}).get("win") and v.get("star") is None and "77.0.0" in (v.get("tip") or "")
               and a.get("taskWin") is False and a.get("star") == "checkbox" and a.get("hidden") == [] and "77.0.0" not in a.get("tip", "")
-              and a.get("actBack", [0, 0, True])[2] is False and a.get("actBack")[1] != "Activity"
+              and a.get("actBack", [0, 0, True, True])[2] is False and a.get("actBack")[1] != "Activity" and a["actBack"][3] is False
               and a.get("saves") == 0 and a.get("names", 0) > 0 and a.get("height") == "" and n.get("state") == "open")
         return ok, f"{out}"
     check("Add-ons: Deaktivieren ohne Neustart stellt Menüleiste, Aufgabenfenster, Anhangs-Kacheln und Tooltip der Einstellungen zurück; "

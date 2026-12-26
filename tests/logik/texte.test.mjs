@@ -272,3 +272,36 @@ test("Texte: localFoldersName() wirft nicht, wenn das Profil keine lokalen Ordne
   de.context.MailServices = { accounts: { get localFoldersServer() { throw new Error("NS_ERROR_UNEXPECTED"); } } };
   assert.equal(de.localFoldersName(), "Auf meinem Mac");
 });
+
+test("Texte: Sammel-Korrektur Deutsch (Heute-Leiste, Website, E-Mails, Werbung, Abgebrochen, sichern …), toter Schlüssel „en“ entfernt", () => {
+  const x = lade();
+  for (const [k, soll] of [
+    ["Weather in the Today Pane", "Wetter in der Heute-Leiste"],
+    ["Weather in the Today Pane?", "Wetter in der Heute-Leiste?"],
+    ["halo.spaces Settings", "halo.spaces-Einstellungen"],
+    ["Cancelled", "Abgebrochen"],
+    ["You unsubscribed from this mailing list.", "Du hast dich von diesem Verteiler abgemeldet."],
+    ["Follow-Up Suggestions", "Vorschläge zum Nachfassen"],
+    ["on date", "am Datum"],
+    ["Website", "Website"],
+    ["Website …", "Website …"],
+    ["Only from the sender’s own website.", "Nur von der eigenen Website des Absenders."],
+    ["Move to List", "In Liste verschieben"],
+    ["Save Attachment", "Anhang sichern"],
+    ["The copy goes to {local}. Only subscribed folders are copied; Trash, Spam, Drafts, Templates and Outbox are left out.", "Die Kopie kommt nach „{local}“. Kopiert werden nur abonnierte Ordner; Papierkorb, Werbung, Entwürfe, Vorlagen und Postausgang werden ausgelassen."],
+    ["{n} message in {folders}", "{n} E-Mail in {folders}"],
+    ["{n} messages in {folders}", "{n} E-Mails in {folders}"],
+    ["Messages in system font", "E-Mails in Systemschrift"],
+    ["Tint unread messages", "Ungelesene E-Mails hinterlegen"],
+    ["Above the inbox: your messages that got no reply.", "Über dem Posteingang: eigene E-Mails ohne Antwort."],
+    ["Received and sent messages together.", "Empfangene und gesendete E-Mails zusammen."],
+    ["Light accent colour behind unread messages.", "Helle Akzentfarbe hinter ungelesenen E-Mails."],
+    ["Time to take a sent message back.", "Zeit, um eine gesendete E-Mail zurückzuholen."],
+    ["Thunderbird recolours HTML messages carefully. Images stay as they are.", "Thunderbird färbt HTML-E-Mails behutsam um. Bilder bleiben, wie sie sind."],
+    ["Messages with their own font keep it. Off: Thunderbird’s fonts.", "E-Mails mit eigener Schrift behalten sie. Aus: Schriften von Thunderbird."],
+    ["Only messages from this folder. Turn on Global Search to include your replies from Sent.", "Nur E-Mails aus diesem Ordner. Schalte die globale Suche ein, um auch deine Antworten aus „Gesendet“ zu sehen."],
+  ]) {
+    assert.equal(x.DE[k], soll, k);
+  }
+  assert.ok(!("en" in x.DE), "toter Schlüssel „en“");
+});

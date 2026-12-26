@@ -22351,7 +22351,12 @@ def server_checks(m, results):
                 }
                 InspectorUtils.addPseudoClassLock(b, ":hover"); await ruhig(150);
                 const a = cs(b, "::after"); Object.assign(one, { hOp: a.opacity, hSh: a.boxShadow, hW: parseFloat(a.width), bW: b.getBoundingClientRect().width, hImg: cs(b).backgroundImage.split("linear-gradient").length - 1 });
-                InspectorUtils.addPseudoClassLock(b, ":active"); await ruhig(150); one.pSh = cs(b, "::after").boxShadow;
+                // gedrückt (Kapseln heller beim Drücken, Chat-Block „T4dhE Teil C“ in spaces.css): Kreis (::after) blasser ohne
+                // Schatten, Schleier am Stück, Rand und Wachsen an der Kapsel (bei „Join Chat | Accounts“ an der Auflage ::before)
+                const rest = { sh: cs(b).boxShadow, rim: cs(b, "::before").boxShadow };
+                InspectorUtils.addPseudoClassLock(b, ":active"); await ruhig(150);
+                Object.assign(one, { pSh: cs(b, "::after").boxShadow, pBg: cs(b, "::after").backgroundColor, pBox: cs(b).boxShadow,
+                                     pRim: cs(b, "::before").boxShadow, rBox: rest.sh, rRim: rest.rim });
                 InspectorUtils.clearPseudoClassLocks(b); out.bar[id] = one;
               }
               const acc = IMServices.accounts.getAccountById(w.__mcChatAcc); delete w.__mcChatAcc;
@@ -22388,8 +22393,16 @@ def server_checks(m, results):
                               and visible_shadow(ov.get("accSh")) == "none" and ov.get("accImg") == 2)
                 else:
                     kapsel = whole(o["sh"])
+                # gedrückt (T4dhE Teil C, Maintainer 22.12.2026 „man sieht deutlich wie die farbe viel heller wird sobald der
+                # button angeklickt wird“): Schleier als innerer Schatten am Stück, Rand 1 px außen (Wachsen) an der Kapsel bzw.
+                # Auflage, anders als in Ruhe; der Kreis blasser ohne inneren Schatten (wie „Kapseln: gedrückt wird die ganze
+                # Kapsel hell …“)
+                p_box, p_rim = visible_shadow(o.get("pBox")), visible_shadow(o.get("pRim") if geteilt else o.get("pBox"))
+                p_rest = visible_shadow(o.get("rRim") if geteilt else o.get("rBox"))
+                hell = ("999px inset" in p_box and bool(re.search(r"0px 0px 0px 1px(?! inset)", p_rim)) and p_rim != p_rest)
+                kreis = o.get("pSh") == "none" and rgba_alpha(o.get("pBg")) > 0
                 return (not o["dis"] and o["img"] == 2 and o["hImg"] == o["img"] and kapsel and o["hOp"] == "1"
-                        and o["hSh"].startswith("rgba(255, 255, 255") and "inset" in o["pSh"] and not o["pSh"].startswith("rgba(255, 255, 255")
+                        and o["hSh"].startswith("rgba(255, 255, 255") and hell and kreis
                         and abs(o["hW"] - (wpx if wpx else o["bW"] - 6)) <= 0.5)
             ok = ok and plastic_btn(bar.get("button-add-buddy"), None) and plastic_btn(bar.get("button-join-chat"), 32, geteilt=True)
             return ok, f"{res} {res2} IRC: {servers.irc.log[:8]}"

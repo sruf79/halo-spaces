@@ -103,10 +103,23 @@ class EnhancerMailkarten {
     this.contactPhotos = on;
     this.avatars.forget();
     if (on) {
-      MacPhotos.load().then(() => MacPhotos.sync());
+      // Die Fotoliste kommt erst nach dem Neuzeichnen unten: das dabei gemerkte „kein Foto“ vergessen und neu zeichnen,
+      // sonst bliebe es, wenn der Abgleich danach „unverändert“ meldet
+      MacPhotos.load().then(() => {
+        if (this.contactPhotos) {
+          this.avatars.forget();
+          this.redrawContactPhotos();
+        }
+        return MacPhotos.sync();
+      }).catch(e => log("contact photos error", e));
     } else {
       MacPhotos.forget();
     }
+    this.redrawContactPhotos();
+  }
+
+  // Karten und Mailkopf aller Fenster mit dem aktuellen Stand der Kontaktbilder neu zeichnen
+  redrawContactPhotos() {
     for (const win of this.windows) {
       try {
         const style = win.document?.getElementById(STYLE_ID);

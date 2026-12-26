@@ -7,50 +7,50 @@
 
 // ==== Einstellungen der Bilder: Änderungswünsche nur hier ====================
 // Farben und Symbole je Bereich wie in der gebauten Röhre: hell als Umriss,
-// dunkel gefüllt; schein/innen in Prozent (Lichtformel der Röhre), nah/weit
+// dunkel gefüllt; schein/innen in Prozent (Lichtformel der Röhre), nah
 // der Schein um den Kreis. Die Texte der Seiten 3 und 4 stehen in
 // halofenster.js oben (WELCOME_TEXTS), die Übersetzungen in texte.js
 const WELCOME_BILDER = {
   bereiche: {
     mail: {
-      hell: { symbol: "#0A6FE8", licht: "#3DA5FF", ring: "#2F96FF", schein: 60, innen: 60 },
-      dunkel: { symbol: "#4DA3FF", licht: "#0A7CFF", ring: "#67AEFF", schein: 64, innen: 43 },
-      farbe: "#0A7CFF", nah: 50, weit: 46,
+      hell: { symbol: "#0A6FE8", licht: "#3DA5FF", ring: "#2F96FF", schein: 71, innen: 60 },
+      dunkel: { symbol: "#4DA3FF", licht: "#0A7CFF", ring: "#67AEFF", schein: 77, innen: 43 },
+      farbe: "#0A7CFF", nah: 50,
       umriss: "<rect x=\"3\" y=\"5.500\" width=\"18\" height=\"13\" rx=\"2.600\"/><path d=\"M3.900 7.400 12 13.200l8.100-5.800\"/>",
       gefuellt: "<rect x=\"3\" y=\"5.500\" width=\"18\" height=\"13\" rx=\"2.600\" fill=\"currentColor\"/><path d=\"M4.200 7.600 12 13.200l7.800-5.600\" stroke=\"color-mix(in srgb,#0A7CFF 26%,#444447)\"/>",
     },
     contacts: {
-      hell: { symbol: "#12963F", licht: "#3BE36F", ring: "#24BF52", schein: 62, innen: 62 },
-      dunkel: { symbol: "#4CCB6E", licht: "#23B84B", ring: "#77D38F", schein: 60, innen: 41 },
-      farbe: "#23B84B", nah: 52, weit: 46,
+      hell: { symbol: "#12963F", licht: "#3BE36F", ring: "#24BF52", schein: 73, innen: 62 },
+      dunkel: { symbol: "#4CCB6E", licht: "#23B84B", ring: "#77D38F", schein: 72, innen: 41 },
+      farbe: "#23B84B", nah: 52,
       umriss: "<circle cx=\"12\" cy=\"12\" r=\"8.800\"/><circle cx=\"12\" cy=\"9.600\" r=\"2.700\"/><path d=\"M6.300 18.400c.9-2.500 3-3.800 5.700-3.800s4.800 1.300 5.700 3.800\"/>",
       gefuellt: "<circle cx=\"12\" cy=\"12\" r=\"8.800\" fill=\"currentColor\"/><g fill=\"color-mix(in srgb,#23B84B 26%,#444447)\" stroke=\"none\"><circle cx=\"12\" cy=\"9.700\" r=\"3\"/><path d=\"M6 17.600c.9-2.800 3.100-3.800 6-3.800s5.100 1 6 3.800a8.300 8.300 0 0 1-12 0z\"/></g>",
     },
     calendar: {
-      hell: { symbol: "#DB7200", licht: "#FFA84A", ring: "#FF8D16", schein: 66, innen: 66 },
-      dunkel: { symbol: "#FFA03A", licht: "#FF8A0A", ring: "#FFB667", schein: 58, innen: 39 },
-      farbe: "#FF8A0A", nah: 52, weit: 48,
+      hell: { symbol: "#DB7200", licht: "#FFA84A", ring: "#FF8D16", schein: 78, innen: 66 },
+      dunkel: { symbol: "#FFA03A", licht: "#FF8A0A", ring: "#FFB667", schein: 70, innen: 39 },
+      farbe: "#FF8A0A", nah: 52,
       umriss: "<rect x=\"3.500\" y=\"5\" width=\"17\" height=\"15.500\" rx=\"2.600\"/><path d=\"M3.500 9.600h17M8 3.200v3.400M16 3.200v3.400\"/><g fill=\"currentColor\" stroke=\"none\"><circle cx=\"8\" cy=\"13.200\" r=\".9\"/><circle cx=\"12\" cy=\"13.200\" r=\".9\"/><circle cx=\"16\" cy=\"13.200\" r=\".9\"/><circle cx=\"8\" cy=\"16.800\" r=\".9\"/><circle cx=\"12\" cy=\"16.800\" r=\".9\"/></g>",
       gefuellt: "<rect x=\"3.500\" y=\"5\" width=\"17\" height=\"15.500\" rx=\"2.600\" fill=\"currentColor\"/><path d=\"M8 3.200v3.400M16 3.200v3.400\"/><path d=\"M5.800 9.600h12.400\" stroke=\"color-mix(in srgb,#FF8A0A 26%,#444447)\"/><g fill=\"color-mix(in srgb,#FF8A0A 26%,#444447)\" stroke=\"none\"><circle cx=\"8\" cy=\"13.200\" r=\"1\"/><circle cx=\"12\" cy=\"13.200\" r=\"1\"/><circle cx=\"16\" cy=\"13.200\" r=\"1\"/><circle cx=\"8\" cy=\"16.800\" r=\"1\"/><circle cx=\"12\" cy=\"16.800\" r=\"1\"/></g>",
     },
     tasks: {
-      hell: { symbol: "#E0186F", licht: "#FF7AB3", ring: "#FF509A", schein: 63, innen: 63 },
-      dunkel: { symbol: "#FF5C9F", licht: "#FF2D87", ring: "#FF7DB5", schein: 61, innen: 41 },
-      farbe: "#FF2D87", nah: 44, weit: 44,
+      hell: { symbol: "#E0186F", licht: "#FF7AB3", ring: "#FF509A", schein: 74, innen: 63 },
+      dunkel: { symbol: "#FF5C9F", licht: "#FF2D87", ring: "#FF7DB5", schein: 73, innen: 41 },
+      farbe: "#FF2D87", nah: 44,
       umriss: "<circle cx=\"12\" cy=\"12\" r=\"8.500\"/><path d=\"m8.200 12.200 2.600 2.600 5-5.400\"/>",
       gefuellt: "<circle cx=\"12\" cy=\"12\" r=\"8.500\" fill=\"currentColor\"/><path d=\"m8.200 12.200 2.600 2.600 5-5.400\" stroke=\"color-mix(in srgb,#FF2D87 26%,#444447)\"/>",
     },
     chat: {
-      hell: { symbol: "#9442C8", licht: "#C684FA", ring: "#BC6DF2", schein: 62, innen: 62 },
-      dunkel: { symbol: "#C77BF2", licht: "#B050E8", ring: "#CE92F1", schein: 62, innen: 42 },
-      farbe: "#B050E8", nah: 44, weit: 44,
+      hell: { symbol: "#9442C8", licht: "#C684FA", ring: "#BC6DF2", schein: 73, innen: 62 },
+      dunkel: { symbol: "#C77BF2", licht: "#B050E8", ring: "#CE92F1", schein: 74, innen: 42 },
+      farbe: "#B050E8", nah: 44,
       umriss: "<path d=\"M12 4.5c4.7 0 8.5 3 8.5 6.800s-3.800 6.800-8.500 6.800c-.9 0-1.800-.1-2.600-.3L5.300 19.600l1-3.400C4.600 14.900 3.500 13.200 3.500 11.300c0-3.800 3.800-6.800 8.500-6.800z\"/>",
       gefuellt: "<path d=\"M12 4.5c4.7 0 8.5 3 8.5 6.800s-3.800 6.800-8.500 6.800c-.9 0-1.800-.1-2.600-.3L5.300 19.600l1-3.400C4.600 14.900 3.500 13.200 3.500 11.300c0-3.800 3.800-6.800 8.500-6.800z\" fill=\"currentColor\"/>",
     },
     settings: {
-      hell: { symbol: "#6E6E73", licht: "#B4C1D6", ring: "#9197A3", schein: 74, innen: 74 },
-      dunkel: { symbol: "#A5A5AA", licht: "#8E8E93", ring: "#B9B9BC", schein: 63, innen: 43 },
-      farbe: "#8E8E93", nah: 42, weit: 50,
+      hell: { symbol: "#6E6E73", licht: "#B4C1D6", ring: "#9197A3", schein: 87, innen: 74 },
+      dunkel: { symbol: "#A5A5AA", licht: "#8E8E93", ring: "#B9B9BC", schein: 76, innen: 43 },
+      farbe: "#8E8E93", nah: 42,
       umriss: "<path d=\"M18.86 10.61 L21.13 10.90 L21.13 13.10 L18.86 13.39 L17.83 15.87 L19.24 17.68 L17.68 19.24 L15.87 17.83 L13.39 18.86 L13.10 21.13 L10.90 21.13 L10.61 18.86 L8.13 17.83 L6.32 19.24 L4.76 17.68 L6.17 15.87 L5.14 13.39 L2.87 13.10 L2.87 10.90 L5.14 10.61 L6.17 8.13 L4.76 6.32 L6.32 4.76 L8.13 6.17 L10.61 5.14 L10.90 2.87 L13.10 2.87 L13.39 5.14 L15.87 6.17 L17.68 4.76 L19.24 6.32 L17.83 8.13Z\"/><circle cx=\"12\" cy=\"12\" r=\"3\"/>",
       gefuellt: "<path d=\"M18.86 10.61 L21.13 10.90 L21.13 13.10 L18.86 13.39 L17.83 15.87 L19.24 17.68 L17.68 19.24 L15.87 17.83 L13.39 18.86 L13.10 21.13 L10.90 21.13 L10.61 18.86 L8.13 17.83 L6.32 19.24 L4.76 17.68 L6.17 15.87 L5.14 13.39 L2.87 13.10 L2.87 10.90 L5.14 10.61 L6.17 8.13 L4.76 6.32 L6.32 4.76 L8.13 6.17 L10.61 5.14 L10.90 2.87 L13.10 2.87 L13.39 5.14 L15.87 6.17 L17.68 4.76 L19.24 6.32 L17.83 8.13Z\" fill=\"currentColor\"/><circle cx=\"12\" cy=\"12\" r=\"3\" fill=\"color-mix(in srgb,#8E8E93 26%,#444447)\" stroke=\"color-mix(in srgb,#8E8E93 26%,#444447)\"/>",
     },
@@ -94,7 +94,7 @@ const WELCOME_BILDER = {
     const b = WELCOME_BILDER.bereiche[name == "fifth" ? "chat" : name];
     const pl = make("div", name == "fifth" ? "pl p5" : "pl");
     const vars = {
-      "--c": b.farbe, "--na": `${b.nah}%`, "--we": `${b.weit}%`,
+      "--c": b.farbe, "--na": `${b.nah}%`,
       "--s-hell": b.hell.symbol, "--l-hell": b.hell.licht, "--rg-hell": b.hell.ring, "--st-hell": `${b.hell.schein}%`, "--in-hell": `${b.hell.innen}%`,
       "--s-dunkel": b.dunkel.symbol, "--l-dunkel": b.dunkel.licht, "--rg-dunkel": b.dunkel.ring, "--st-dunkel": `${b.dunkel.schein}%`, "--in-dunkel": `${b.dunkel.innen}%`,
     };

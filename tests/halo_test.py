@@ -22550,6 +22550,11 @@ def run_checks(m, version, profile, results):
             const zustand = () => ({ sym: sichtbar("#picture-fifth .p5 svg, #picture-fifth .p5 .s-addon"),
                                      kreis: hw.getComputedStyle(hd.querySelector("#picture-fifth .p5 .kr")).opacity,
                                      licht: hw.getComputedStyle(hd.querySelector("#picture-fifth .p5 .lt")).opacity, pos: p5() });
+            // Licht Fassung 48: Schein bis 29,8 px, Hauch an den langen Seiten (liegend oben/unten, stehend links/rechts), kein weiter Schein
+            const licht = sel => { const l = hw.getComputedStyle(hd.querySelector(sel + " .lt")).backgroundImage, k = hw.getComputedStyle(hd.querySelector(sel + " .kr"), "::before").boxShadow;
+              return { enden: l.includes(" 29.8px"), ueber: /\) (30|31|32|36)px/.test(l), hauch: (l.match(/radial-gradient\(([0-9.]+px [0-9.]+px) at ([^,]+),/g) || []).map(x => x.replace(/radial-gradient\(|,$/g, "")),
+                       weit: /14px 5px|15px 4px/.test(k) }; };
+            out.licht3 = licht("#picture-fifth .p5");
             out.chat = zustand();
             zeile(hw, "fifth-group", "web").click(); await ruhig2(); out.web = zustand();
             zeile(hw, "fifth-group", "addon").click(); await ruhig2(); out.addon = zustand();
@@ -22561,7 +22566,7 @@ def run_checks(m, version, profile, results):
                                 ring: hw.getComputedStyle(hd.querySelector("#picture-glow .kr")).opacity,
                                 mail: (() => { const r = hd.querySelector("#picture-glow .kr").getBoundingClientRect(), p = $("picture-glow").getBoundingClientRect();
                                                return [Math.round(r.left - p.left + 19), Math.round(r.top - p.top + 19)]; })() });
-            await ruhig2(); out.yes = k4();
+            await ruhig2(); out.yes = k4(); out.licht4 = licht("#picture-glow");
             zeile(hw, "glow-group", "no").click(); await ruhig2(); out.no = k4();
             out.dark = dark;
             out.motion = hw.getComputedStyle(hd.querySelector("#picture-fifth .p5 svg")).transitionDuration;
@@ -22580,17 +22585,22 @@ def run_checks(m, version, profile, results):
             return False, f"{res}"
         p3, ch, wb, ad, no = (res.get(k) or {} for k in ("p3", "chat", "web", "addon", "none"))
         y, n = res.get("yes") or {}, res.get("no") or {}
+        l3, l4 = res.get("licht3") or {}, res.get("licht4") or {}
         art = "dunkel" if res.get("dark") else "hell"
         ok = (p3.get("rq") == [288, 48] and p3.get("places") == 6 and p3.get("centered")
               and ch.get("sym") == [f"{art} s-chat"] and ch.get("kreis") == "1" and ch.get("licht") == "1"
               and wb.get("sym") == ["s-web"] and ad.get("sym") == ["s-ersatz"]
               and no.get("sym") == [] and no.get("kreis") == "0" and no.get("licht") == "0"
               and all(x.get("pos") == p3.get("pos") for x in (ch, wb, ad, no)) and res.get("others") == 5
+              and l3.get("enden") and not l3.get("ueber") and not l3.get("weit") and len(l3.get("hauch") or []) == 2
+              and all(h.startswith("17px 5px at 50% ") for h in l3.get("hauch") or []) and [h[-4:] for h in l3.get("hauch") or []] == ["12px", "60px"]
+              and l4.get("enden") and not l4.get("ueber") and not l4.get("weit") and len(l4.get("hauch") or []) == 2
+              and all(h.startswith("5px 17px at ") and h.endswith(" 50%") for h in l4.get("hauch") or []) and [h.split(" at ")[1].split(" ")[0] for h in l4.get("hauch") or []] == ["12px", "60px"]
               and y.get("licht") == "1" and y.get("schein") == "1" and y.get("ring") == "1" and y.get("mail") == [44, 37]
               and n.get("licht") == "0" and n.get("schein") == "0" and n.get("ring") == "1" and n.get("mail") == y.get("mail")
               and res.get("motion") == "0.2s" and res.get("reduced") == "0s")
         return ok, f"{res}"
-    check("Begrüßung: Bilder Seite 3 und 4 mit der Glasröhre folgen der Auswahl (Symbol am fünften Platz, Nothing ohne Kreis, Licht an/aus), ohne Verschieben", welcome_pictures, results)
+    check("Begrüßung: Bilder Seite 3 und 4 mit der Glasröhre folgen der Auswahl (Symbol am fünften Platz, Nothing ohne Kreis, Licht an/aus; Schein bis 29,8 px mit Hauch an den langen Seiten, ohne weiten Schein), ohne Verschieben", welcome_pictures, results)
 
     def welcome_languages():
         # Begrüßung in allen Sprachen (en, de, fr, es, it) und mit größter Oberflächenschrift: nichts abgeschnitten,

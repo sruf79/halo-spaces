@@ -29390,8 +29390,10 @@ def run_checks(m, version, profile, results):
           const brow = c => c.querySelector("browser.mc-conv-browser");
           const pane = c => brow(c)?.contentDocument?.getElementById("messagepane");
           const zoomOf = () => Math.round((pane(cards()[0])?.browsingContext?.fullZoom || 0) * 100) / 100;
-          // Mitte eines Elements im Mailtext einer Karte in Pixeln von a3
-          const lage = (c, el) => { const b = brow(c).getBoundingClientRect(), p = pane(c).getBoundingClientRect(), z = pane(c).browsingContext.fullZoom || 1, r = el.getBoundingClientRect();
+          // wirksame Stufe des Mailtexts (Thunderbird rundet die eingestellte auf ganze Teiler: 1,24 wirkt wie 1,25), gemessen
+          const wirksam = c => pane(c).contentWindow.devicePixelRatio / pane(c).ownerDocument.defaultView.devicePixelRatio;
+          // Mitte eines Elements im Mailtext einer Karte in Pixeln von a3 (mit der wirksamen Stufe: die echte Lage am Bildschirm)
+          const lage = (c, el) => { const b = brow(c).getBoundingClientRect(), p = pane(c).getBoundingClientRect(), z = wirksam(c), r = el.getBoundingClientRect();
             return { x: b.left + p.left + (r.left + r.width / 2) * z, y: b.top + p.top + (r.top + r.height / 2) * z }; };
           const rad = async (P, dy) => { w.windowUtils.sendWheelEvent(a3.mozInnerScreenX - w.mozInnerScreenX + P.x, a3.mozInnerScreenY - w.mozInnerScreenY + P.y,
             0, dy, 0, 0, Ci.nsIDOMWindowUtils.MODIFIER_CONTROL, 0, 0, 0); await ruhig(80); };
@@ -29424,7 +29426,7 @@ def run_checks(m, version, profile, results):
             for (const [soll, waag] of [[1.25, 1], [2, 1], [1.5, 1], [1, 1], [0.8, 0], [0.6, 0], [1.25, 0], [0.8, 0], [1, 1]]) {
               await auf(P, soll);
               const L = lage(lang, wort), tw = pane(lang).contentWindow, kw = pane(kurz).contentWindow;
-              out.stufen.push({ soll, z: zoomOf(), x: waag, dx: Math.round((L.x - P.x) * 10) / 10, dy: Math.round((L.y - P.y) * 10) / 10, zeilen: zeilen(lang),
+              out.stufen.push({ soll, z: zoomOf(), zw: Math.round(wirksam(lang) * 1000) / 1000, x: waag, dx: Math.round((L.x - P.x) * 10) / 10, dy: Math.round((L.y - P.y) * 10) / 10, zeilen: zeilen(lang),
                 maxY: [Math.round(tw.scrollMaxY), Math.round(kw.scrollMaxY)], oy: tw.getComputedStyle(tw.document.documentElement).overflowY });
             }
             // vergrößert: der rechte Rand der Mail ist durch Scrollen erreichbar

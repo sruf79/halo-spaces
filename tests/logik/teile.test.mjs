@@ -23,6 +23,7 @@ export const TEILE = {
   "mailliste.js": ["EnhancerMailliste"],
   "mailkarten.js": ["EnhancerMailkarten"],
   "suchvorschlag.js": ["EnhancerSuchvorschlag", "searchSuggestRows"],
+  "kontostatus.js": ["KontoStatus", "kontoZustand"],
 };
 
 // Teile von CardEnhancer: Klasse im Teil → einige ihrer Methoden

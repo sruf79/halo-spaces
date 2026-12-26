@@ -268,9 +268,9 @@ const job = over => ({ stop: false, folders: 2, copied: 5, skipped: 0, contacts:
 
 for (const locale of ["en-US", "de"]) {
   test(`Archiv: Abschluss sagt nur bei allen Ordnern „✓“, dass das Archiv das Entfernen des Kontos übersteht (${locale})`, () => {
-    const { ArchiveAccount: A, tr } = lade({ locale });
+    const { ArchiveAccount: A, tr, localFoldersName } = lade({ locale });
     const uhr = "10:15";
-    const bleibt = tr("The archive is in Local Folders under {target}. As of {time}. It does not contain unsubscribed folders, Trash, Junk, Drafts, Templates, Outbox or mail that arrived after {time}. Folders without a check mark are incomplete. A check mark only confirms the messages Thunderbird had already downloaded on this device. Before you remove the account, open every important folder in the archive and compare.", { target: "Halo (Archive)", time: uhr });
+    const bleibt = tr("The archive is in {local} under {target}. As of {time}. It does not contain unsubscribed folders, Trash, Junk, Drafts, Templates, Outbox or mail that arrived after {time}. Folders without a check mark are incomplete. A check mark only confirms the messages Thunderbird had already downloaded on this device. Before you remove the account, open every important folder in the archive and compare.", { local: localFoldersName(), target: "Halo (Archive)", time: uhr });
     // der Erfolgssatz ist übersetzt (kein Rückfall auf Englisch, Falle aus dem Zusammenführen mit dem Hinweis)
     if (locale == "de") {
       assert.ok(bleibt.includes("10:15") && !bleibt.startsWith("The archive is"), bleibt);
@@ -312,7 +312,8 @@ for (const locale of ["en-US", "de"]) {
     assert.equal(s.ok, false);
     assert.ok(s.note.includes("10:15") && s.note.includes("Halo (Archive)"), s.note);
     if (locale == "de") {
-      assert.equal(s.note, "Die Kopie liegt in „Lokale Ordner“ unter Halo (Archive), Stand 10:15. Nicht dabei: Papierkorb, Spam, Entwürfe, Vorlagen, Postausgang und abbestellte Ordner. Entferne das Konto noch nicht.");
+      // Name der lokalen Ordner aus localFoldersName() (am Mac „Auf meinem Mac“), nicht fest „Lokale Ordner“
+      assert.equal(s.note, "Die Kopie liegt in „Auf meinem Mac“ unter Halo (Archive), Stand 10:15. Nicht dabei: Papierkorb, Spam, Entwürfe, Vorlagen, Postausgang und abbestellte Ordner. Entferne das Konto noch nicht.");
       assert.ok(!s.note.includes("Local Folders") && !s.note.includes("Don't remove"), s.note);
     } else {
       assert.ok(s.note.includes("Not included: Trash, Junk, Drafts, Templates, Outbox and unsubscribed folders. Don't remove the account yet."), s.note);
@@ -353,6 +354,20 @@ test("Archiv: scheitert ein Päckchen, werden seine Mails einzeln versucht, nich
     results: [{ name: "INBOX", URI: "imap://x/INBOX", ok: false, reason: "copy-failed" }] });
   assert.equal(s.ok, false);
   assert.ok(s.lines.includes("2 messages could not be copied."), s.lines.join(" | "));
+});
+
+test("Archiv: Abschluss nennt eine nicht kopierbare Mail in Einzahl (DE/FR/ES/IT/EN)", () => {
+  for (const [locale, eins, zwei] of [["en-US", "1 message could not be copied.", "2 messages could not be copied."],
+    ["de-DE", "1 Nachricht ließ sich nicht kopieren.", "2 Nachrichten ließen sich nicht kopieren."],
+    ["fr-FR", "1 message n'a pas pu être copié.", "2 messages n'ont pas pu être copiés."],
+    ["es-ES", "1 mensaje no se pudo copiar.", "2 mensajes no se pudieron copiar."],
+    ["it-IT", "Non è stato possibile copiare 1 messaggio.", "Non è stato possibile copiare 2 messaggi."]]) {
+    const { ArchiveAccount: A } = lade({ locale });
+    const abschluss = uncopyable => A.summary({ stop: false, folders: 1, copied: 3, uncopyable, failed: ["INBOX"], name: "Halo (Archive)",
+      results: [{ name: "INBOX", URI: "imap://x/INBOX", ok: false, reason: "copy-failed" }] }).lines;
+    assert.ok(abschluss(1).includes(eins), `${locale}: ${abschluss(1).join(" | ")}`);
+    assert.ok(abschluss(2).includes(zwei), `${locale}: ${abschluss(2).join(" | ")}`);
+  }
 });
 
 test("Archiv: nach einem gescheiterten Päckchen wird das Ziel neu gelesen, schon Angekommenes nicht doppelt kopiert", async () => {

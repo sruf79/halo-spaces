@@ -59,6 +59,63 @@ function conversationTarget(cards, isSelected = c => c.classList.contains("mc-se
   return list.find(isSelected) || newest(list.filter(c => !draft(c.__mcHdr))) || newest(list);
 }
 
+// Karte ohne Maus wählen (Vorgabe designer 25.12.2026): Alt+↓ bzw. Alt+↑ (Mac ⌥) wählen die nächste Mail nach unten
+// bzw. oben, Esc nimmt den Rahmen weg. Nur mit Fokus in der Mailliste oder in der Konversation, nie in Eingabefeldern,
+// offenen Menüs, der Ordnerliste (dort öffnet Alt+↓ das Warndreieck) und im Stapel der Mehrfachauswahl; ohne weitere
+// Zusatztaste und ohne AltGr. Eine offene Suche und ein Dialog haben bei Esc Vorrang.
+// ev: key, alt, ctrl, meta, shift, altGraph, composing, handled (schon von einem anderen Hörer genommen);
+// ctx: zone („list“, „conv“, „folders“, „field“, „other“), menu, dialog, search, stack, cards (Zahl der Karten),
+// selected (eine Karte ist umrandet). Ergebnis „next“, „prev“, „clear“ oder null (Taste bleibt, wie sie ist)
+function convCardKey(ev, ctx) {
+  if (!ev || !ctx || ev.handled || ev.composing || ctx.stack || ctx.menu || (ctx.zone != "list" && ctx.zone != "conv")) {
+    return null;
+  }
+  if (ev.ctrl || ev.meta || ev.shift || ev.altGraph) {
+    return null;
+  }
+  if (ev.key == "Escape") {
+    return !ev.alt && ctx.selected && !ctx.dialog && !ctx.search ? "clear" : null;
+  }
+  if (!ev.alt || (ev.key != "ArrowDown" && ev.key != "ArrowUp") || !(ctx.cards >= 2)) {
+    return null;
+  }
+  return ev.key == "ArrowDown" ? "next" : "prev";
+}
+
+// Karte, die Alt+↓ (dir 1) bzw. Alt+↑ (dir -1) wählt. cards in der Reihenfolge der Ansicht: top, head (Unterkante des
+// Mailkopfs), selected; view: top, bottom des Bildes. Ohne gewählte Karte die oberste, deren Kopf ganz im Bild ist (ohne
+// solche die, in der das Bild beginnt); am Anfang und am Ende bleibt die Wahl stehen. -1 = keine Karte
+function convCardStep(cards, dir, view) {
+  if (!cards?.length) {
+    return -1;
+  }
+  const i = cards.findIndex(c => c.selected);
+  if (i >= 0) {
+    return Math.max(0, Math.min(cards.length - 1, i + dir));
+  }
+  const seen = cards.findIndex(c => c.top >= view.top && c.head <= view.bottom);
+  if (seen >= 0) {
+    return seen;
+  }
+  let at = 0;
+  cards.forEach((c, n) => {
+    if (c.top <= view.top) {
+      at = n;
+    }
+  });
+  return at;
+}
+
+// Scrollstand, auf den die gewählte Karte rollt: nur, wenn ihr Kopf nicht ganz im Bild ist (force: ein weiches Rollen
+// zu einer früher gewählten Karte läuft noch, dann immer zur zuletzt gewählten); sie beginnt dann gap px unter dem
+// oberen Rand. null = nicht rollen
+function convCardScroll(card, view, scrollTop, force = false, gap = 12) {
+  if (!card || (!force && card.top >= view.top && card.head <= view.bottom)) {
+    return null;
+  }
+  return Math.max(0, Math.round(scrollTop + card.top - view.top - gap));
+}
+
 // Konversation fertig zum Zeigen: jede Karte, die im Blickfeld beginnt (oberer
 // Rand über dessen Unterkante), hat ihre Mail geladen und einmal vermessen –
 // sonst stünden leere Rahmen im Bild bzw. die Karten sprängen beim Wachsen
@@ -74,6 +131,44 @@ function cardSeen(top, bottom, viewTop, viewBottom) {
   const height = bottom - top;
   const overlap = Math.min(bottom, viewBottom) - Math.max(top, viewTop);
   return height > 0 && overlap > 0 && overlap >= Math.min(120, height / 2, (viewBottom - viewTop) / 2);
+}
+
+// Zeiger eines Rad-Ereignisses über den Karten in Pixeln des Fensters. clientX/Y liegen in Pixeln des Dokuments, in dem
+// das Ereignis liegt (im Mailtext einer Karte: bei dessen Stufe z); docs: je Dokument seine Lage im Fenster und Stufe.
+// Nicht screenX/Y: über einem gezoomten Mailtext rechnet Gecko sie in dessen Pixel um (durch z geteilt), abzüglich
+// mozInnerScreenX des Fensters lag der Punkt dann ab der ersten Stufe über 100 % links bzw. oberhalb, waagrecht meist vor
+// dem Mailtext, und der Scrollstand blieb stehen. Ereignis ohne passendes Dokument (⌘+ über die Mitte): clientX/Y
+// gelten im Fenster; ohne beides null
+function convZoomPoint(event, docs) {
+  const doc = event?.target?.ownerDocument;
+  const d = doc ? docs.find(e => e.doc == doc) : docs[0];
+  if (!d || typeof event.clientX != "number" || typeof event.clientY != "number") {
+    return null;
+  }
+  return { x: d.left + event.clientX * d.z, y: d.top + event.clientY * d.z };
+}
+
+// Zielhöhe einer Konversationskarte: rest = Kopf, Anhänge … (alles außer dem Mailtext), scrollH/clientH = scrollHeight
+// und clientHeight des Mailtexts, content = Höhe seines Inhalts, ueberstand = gemerkter Rest, der unten über den Kasten
+// ragt (Nachprüfen in fit()), breite/breiteVorher = Breite des Mailtexts jetzt und bei der letzten Messung.
+// Nur bei echtem Überlauf zählt scrollHeight (es ist nie kleiner als die sichtbare Fläche); darin steckt der Überstand
+// schon, er kommt dann nicht noch einmal dazu, sondern wird aus dem Überlauf neu gemerkt (sonst war die Karte nach einem
+// nachladenden Bild um ihn zu hoch). Bei anderer Breite gilt der alte Überstand nicht mehr (Zeilen brechen anders um;
+// sonst behielt die Karte nach einem breiteren Fenster Leerraum)
+function cardFitHeight({ rest, scrollH, clientH, content, zoom = 1, ueberstand = 0, breite, breiteVorher }) {
+  const ausScroll = scrollH > clientH + 1 && scrollH > content;
+  const ue = ausScroll ? Math.max(0, Math.ceil((scrollH - content) * zoom)) : breite == breiteVorher ? ueberstand || 0 : 0;
+  return { height: Math.ceil(rest + (ausScroll ? scrollH : content) * zoom) + 2 + (ausScroll ? 0 : ue), ueberstand: ue };
+}
+
+// Nachprüfen einer Karte (Rest, der im Mailtext noch zu scrollen bleibt) nur bei aktuellem Maß: eine eben gesetzte
+// Höhe der Karte kommt erst mit dem Umbruch der äußeren Dokumente bei about:message und beim Mailtext an. Vorher ist
+// dessen Ansicht noch so niedrig wie zuvor, scrollMaxY meldete den Unterschied als Überstand, die Karte wuchs um ihn und
+// behielt ihn bei gleicher Breite als Leerraum (erst eine andere Zoomstufe oder Breite gab ihn frei, die Karte wurde
+// dann beim Vergrößern kleiner). browserH: Höhe des Browsers der Karte, cardViewH: innerHeight von about:message darin,
+// paneH: Höhe des Mailtext-Browsers, textViewH: innerHeight des Mailtexts (in dessen Pixeln, Stufe zoom)
+function cardViewCurrent({ browserH, cardViewH, paneH, textViewH, zoom = 1 }) {
+  return Math.abs(cardViewH - browserH) <= 1 && Math.abs(textViewH * zoom - paneH) <= zoom + 1;
 }
 
 // Karten, die jetzt laden dürfen (cards in der Reihenfolge der Ansicht: top, bottom, wanted = in der Nähe und noch
@@ -634,19 +729,52 @@ class ConversationCards {
     // Konversation, das sichert fromGloda über die Message-ID
   }
 
-  // Pinch und ⌘ + Rad über den Karten: alle auf dieselbe Stufe; die Stelle der Karte unter dem Zeiger bleibt stehen
+  // Pinch und ⌘ + Rad über den Karten: alle auf dieselbe Stufe; der Punkt unter dem Zeiger bleibt waagrecht und
+  // senkrecht stehen. Kopf und Anhänge einer Karte wachsen nicht mit: senkrecht zählt darum die Stelle im Mailtext
+  // (vorher ein Anteil der ganzen Karte, der Punkt wanderte um Absätze); waagrecht scrollt der Mailtext jeder Karte
+  // (vorher wuchs die Mail nur vom linken Rand aus und war rechts abgeschnitten). Am Rand hält der Scrollstand an
   zoomCards(box, z, event) {
     const rect = box.getBoundingClientRect();
-    const at = Math.max(0, Math.min(rect.height, event.screenY - (this.win.mozInnerScreenY + rect.top)));
     const cards = [...box.querySelectorAll(".mc-conv-card")];
-    const anchor = cards.find(c => c.getBoundingClientRect().bottom > rect.top + at);
-    const share = () => (rect.top + at - anchor.getBoundingClientRect().top) / anchor.getBoundingClientRect().height;
-    const part = anchor ? share() : 0;
+    const paneOf = c => c.querySelector("browser.mc-conv-browser")?.contentDocument?.getElementById("messagepane");
+    // Fläche des Mailtexts einer Karte in Pixeln des Fensters
+    const textRect = c => {
+      const b = c.querySelector("browser.mc-conv-browser")?.getBoundingClientRect();
+      const r = paneOf(c)?.getBoundingClientRect();
+      return b && r ? { left: b.left + r.left, top: b.top + r.top, width: r.width, height: r.height } : null;
+    };
+    // Zeiger in Pixeln des Fensters aus clientX/Y und der Lage des Dokuments, in dem das Ereignis liegt
+    const docs = [{ doc: this.win.document, left: 0, top: 0, z: 1 }];
+    for (const c of cards) {
+      const b = c.querySelector("browser.mc-conv-browser"), t = textRect(c);
+      if (b?.contentDocument) {
+        const r = b.getBoundingClientRect();
+        docs.push({ doc: b.contentDocument, left: r.left, top: r.top, z: 1 });
+      }
+      if (t && paneOf(c)?.contentDocument) {
+        docs.push({ doc: paneOf(c).contentDocument, left: t.left, top: t.top, z: paneOf(c).browsingContext?.fullZoom || 1 });
+      }
+    }
+    const at = convZoomPoint(event, docs) || { x: event.screenX - this.win.mozInnerScreenX, y: event.screenY - this.win.mozInnerScreenY };
+    const x = at.x;
+    const y = Math.max(rect.top, Math.min(rect.bottom, at.y));
+    const anchor = cards.find(c => c.getBoundingClientRect().bottom > y);
+    let keep = null;
+    if (anchor) {
+      const t = textRect(anchor);
+      const z0 = paneOf(anchor)?.browsingContext?.fullZoom || 1;
+      // im Mailtext: Stelle in dessen Pixeln (er scrollt senkrecht nie selbst); im Kopf: Abstand zur Oberkante
+      keep = t && y >= t.top ? { text: (y - t.top) / z0 } : { head: y - anchor.getBoundingClientRect().top };
+    }
+    const sideways = cards.map(c => {
+      const mp = paneOf(c), t = textRect(c);
+      return mp?.contentWindow && t ? { w: mp.contentWindow, scroll: mp.contentWindow.scrollX, at: Math.max(0, Math.min(t.width, x - t.left)),
+        z0: mp.browsingContext?.fullZoom || 1 } : null;
+    });
     MAIL_ZOOM = z;
     // auch die verdeckte Einzelansicht: ihre nächste Messung setzte die Stufe sonst zurück
     const single = this.win.messageBrowser?.contentDocument?.getElementById("messagepane");
-    const docs = [single, ...cards.map(c => c.querySelector("browser.mc-conv-browser")?.contentDocument?.getElementById("messagepane"))];
-    for (const mp of docs) {
+    for (const mp of [single, ...cards.map(paneOf)]) {
       if (mp?.browsingContext) {
         mp.browsingContext.fullZoom = z;
         applyMailZoom(mp.ownerDocument);
@@ -654,10 +782,17 @@ class ConversationCards {
       }
     }
     cards.forEach(c => c.__mcFit?.());
-    if (anchor) {
-      const r = anchor.getBoundingClientRect();
-      box.scrollTop += r.top + part * r.height - (rect.top + at);
+    for (const s of sideways) {
+      try {
+        s?.w.scrollTo({ left: zoomScrollKeep(s.scroll, s.at, s.z0, z), behavior: "instant" });
+      } catch {} // gewollt: Mail der Karte inzwischen gewechselt
     }
+    if (keep) {
+      const t = textRect(anchor);
+      const now = keep.text != null && t ? t.top + keep.text * z : anchor.getBoundingClientRect().top + (keep.head ?? 0);
+      box.scrollTop += now - y;
+    }
+    showMailZoom(box, z);
   }
 
   // Karte einer Mail (noch leer, loadCard füllt sie); eigene Mail: in einem
@@ -1066,6 +1201,173 @@ class ConversationCards {
     }
   }
 
+  // Esc: Rahmen weg, danach wirken die Befehle wieder wie beim Öffnen (Leseansicht: neueste Mail; eigenes Fenster:
+  // die Mailansicht darunter zeigt wieder die geöffnete Mail)
+  unselect() {
+    const sel = this.box?.isConnected ? [...this.box.querySelectorAll(".mc-conv-card.mc-selected")] : [];
+    if (!sel.length) {
+      return;
+    }
+    for (const c of sel) {
+      c.classList.remove("mc-selected");
+    }
+    this.refreshToolbar();
+    const hdr = this.selectedHdr, cw = this.browser?.contentWindow;
+    if (cw?.displayMessage && hdr?.folder && cw.gMessage != hdr) {
+      this.syncing = true;
+      try {
+        cw.displayMessage(hdr.folder.getUriForMsg(hdr));
+      } catch (e) {
+        log("conversation window unselect error", e);
+      } finally {
+        this.syncing = false;
+      }
+    }
+  }
+
+  // Hörer für die Tasten der Konversation (convCardKey) an einem Fenster bzw. Dokument, in der Einfangphase;
+  // inside: alles darin gehört zur Konversation (Mailansicht einer Karte, Mailansicht des eigenen Fensters)
+  keyHandler(inside = false) {
+    return event => {
+      try {
+        this.onCardKey(event, inside);
+      } catch (e) {
+        log("conversation key error", e);
+      }
+    };
+  }
+
+  // wo der Fokus steht (ctx.zone von convCardKey)
+  keyZone(target, inside) {
+    const el = target?.nodeType == 9 ? target.documentElement : target?.nodeType == 1 ? target : target?.parentElement;
+    if (!el?.closest) {
+      return inside ? "conv" : "other";
+    }
+    if (el.isContentEditable || el.ownerDocument?.designMode == "on" ||
+        el.closest("input, textarea, select, menulist, search-textbox, [contenteditable]:not([contenteditable='false'])")) {
+      return "field";
+    }
+    if (el.closest("#folderTree, #folderPane")) {
+      return "folders";
+    }
+    if (inside || this.pane?.contains(el)) {
+      return "conv";
+    }
+    return el.closest("#threadTree") ? "list" : "other";
+  }
+
+  // Dokumente, in denen ein offenes Menü oder ein Dialog vorgehen kann
+  keyDocs(target) {
+    return [...new Set([this.win.document, this.win.top?.document, target?.ownerDocument || target].filter(d => d?.querySelectorAll))];
+  }
+
+  menuOpen(target) {
+    if (target?.closest?.("menupopup, panel, menu")) {
+      return true;
+    }
+    return this.keyDocs(target).some(d => [...d.querySelectorAll("menupopup, panel")].some(p => p.state == "open" || p.state == "showing"));
+  }
+
+  dialogOpen(target) {
+    return this.keyDocs(target).some(d => !!d.querySelector("dialog[open]"));
+  }
+
+  // Schnellfilter der Liste sichtbar: sein Esc (Text leeren, Leiste schließen) geht vor
+  searchOpen() {
+    const bar = this.win.document.getElementById("quickFilterBar");
+    return !!bar && !bar.hidden && bar.getClientRects().length > 0;
+  }
+
+  // Lage einer Karte für convCardStep und convCardScroll: Oberkante und Unterkante ihres Mailkopfs (noch nicht geladen:
+  // 80 px)
+  cardBounds(card, selected) {
+    const r = card.getBoundingClientRect();
+    let head = r.top + 80;
+    try {
+      const b = card.querySelector("browser.mc-conv-browser");
+      const h = b?.contentDocument?.getElementById("messageHeader")?.getBoundingClientRect();
+      if (h?.height) {
+        head = b.getBoundingClientRect().top + h.bottom;
+      }
+    } catch {} // gewollt: Mailansicht noch nicht geladen
+    return { top: r.top, head: Math.min(head, r.bottom), selected };
+  }
+
+  onCardKey(event, inside) {
+    const key = event.key;
+    if (key != "Escape" && !(event.altKey && (key == "ArrowDown" || key == "ArrowUp"))) {
+      return;
+    }
+    const box = this.box;
+    if (!box?.isConnected) {
+      return;
+    }
+    const target = event.target;
+    const cards = [...box.querySelectorAll(".mc-conv-card")];
+    const selected = cards.find(c => c.classList.contains("mc-selected"));
+    const action = convCardKey({
+      key, alt: event.altKey, ctrl: event.ctrlKey, meta: event.metaKey, shift: event.shiftKey,
+      altGraph: !!event.getModifierState?.("AltGraph"), composing: event.isComposing, handled: event.defaultPrevented,
+    }, {
+      zone: this.keyZone(target, inside), menu: this.menuOpen(target), dialog: key == "Escape" && this.dialogOpen(target),
+      search: key == "Escape" && this.searchOpen(), stack: box.classList.contains("mc-stack"), cards: cards.length,
+      selected: !!selected,
+    });
+    // ohne Umleitung der Mailbefehle keine Kartenwahl (select): Taste bleibt bei Thunderbird
+    if (!action || (action != "clear" && this.cardsSelectable === false)) {
+      return;
+    }
+    event.preventDefault();
+    if (action == "clear") {
+      this.unselect();
+      return;
+    }
+    event.stopPropagation();
+    const view = box.getBoundingClientRect();
+    const rows = cards.map(c => this.cardBounds(c, c == selected));
+    const i = convCardStep(rows, action == "next" ? 1 : -1, view);
+    const card = cards[i];
+    if (!card) {
+      return;
+    }
+    if (card != selected) {
+      this.select(card);
+      this.announce(card);
+    }
+    // läuft noch ein weiches Rollen (Druck innerhalb einer Sekunde): immer zur zuletzt gewählten Karte
+    const now = Date.now();
+    const soft = this.keySoft && now - this.keySoft < 1000;
+    const top = convCardScroll(rows[i], view, box.scrollTop, soft);
+    if (top != null) {
+      const reduce = !!this.win.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+      this.keySoft = reduce ? 0 : now;
+      box.scrollTo({ top, behavior: reduce ? "instant" : "smooth" });
+    }
+  }
+
+  // Vorleseprogramme: Absender und Datum der gewählten Mail einmal melden (höflich, ohne den Fokus zu bewegen)
+  announce(card) {
+    const hdr = card.__mcHdr, box = this.box;
+    if (!hdr || !box) {
+      return;
+    }
+    let say = box.querySelector(":scope > .mc-conv-say");
+    if (!say) {
+      say = this.win.document.createElementNS("http://www.w3.org/1999/xhtml", "div");
+      say.className = "mc-conv-say";
+      say.setAttribute("role", "status");
+      say.setAttribute("aria-live", "polite");
+      // nur für Vorleseprogramme, nicht im Bild
+      say.style.cssText = "position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap;";
+      box.append(say);
+    }
+    let date = "";
+    try {
+      date = new Date(hdr.date / 1000).toLocaleString(Services.locale.appLocaleAsBCP47, { dateStyle: "medium", timeStyle: "short" });
+    } catch {} // gewollt: ohne Datum nur der Absender
+    say.textContent = [hdr.mime2DecodedAuthor || hdr.author, date].filter(Boolean).join(", ");
+  }
+
   // eigenes Fenster: Karten unter der Knopfzeile der Mailansicht beginnen
   // lassen (sie liegt oben in deren Mailkopf, mc-standalone)
   fitWindowTop() {
@@ -1119,12 +1421,59 @@ class ConversationCards {
           applyMailZoom(cdoc);
         }
         const zoom = mp.browsingContext?.fullZoom || 1;
-        const body = (inner.scrollHeight > inner.clientHeight + 1 ? Math.max(inner.scrollHeight, content) : content) * zoom;
-        const height = Math.ceil(rest + body) + 2;
+        // gemerkter Überstand (Nachprüfen unten) gleich in die Zielhöhe: sonst setzte jeder weitere Lauf erst die Höhe
+        // ohne ihn und dann wieder mit ihm, und ganz unten in der Konversation rutschte die Ansicht dabei hoch
+        // (doppelt gezählt wird er nicht, bei anderer Breite neu gemessen: cardFitHeight)
+        const breite = inner.clientWidth;
+        const plan = cardFitHeight({ rest, scrollH: inner.scrollHeight, clientH: inner.clientHeight, content, zoom,
+          ueberstand: card.__mcUeberstand, breite, breiteVorher: card.__mcUeberstandBreite });
+        card.__mcUeberstand = plan.ueberstand;
+        card.__mcUeberstandBreite = breite;
+        const height = plan.height;
         if (Math.abs(parseFloat(browserEl.style.height || 0) - height) > 1) {
           const keep = this.keepBelow(card);
           browserEl.style.height = `${height}px`;
           keep?.();
+        }
+        // Nachprüfen: bleibt im Mailtext etwas zu scrollen (Inhalt ragt über den gemessenen
+        // Kasten hinaus, z. B. Outlook-Signatur), die Höhe um den Rest erhöhen – sonst gäbe es
+        // eine zweite Scrollleiste in der Karte. Der Mailtext scrollt senkrecht nie selbst
+        // (nur zusammen mit dem Nachprüfen: sonst wäre der Rest unerreichbar)
+        if (mw) {
+          inner.style.setProperty("overflow-y", "hidden", "important");
+          if (!mw.__mcNoScroll) {
+            mw.__mcNoScroll = true;
+            mw.addEventListener("scroll", () => {
+              if (mw.scrollY) {
+                mw.scrollTo(mw.scrollX, 0);
+                fit();
+              }
+            });
+          }
+          // (Maß noch nicht beim Mailtext angekommen: im nächsten Bild erneut, höchstens fünfmal, danach wie gemessen)
+          const current = cardViewCurrent({ browserH: browserEl.getBoundingClientRect().height, cardViewH: cdoc.defaultView?.innerHeight || 0,
+            paneH: mp.getBoundingClientRect().height, textViewH: mw.innerHeight, zoom });
+          const tries = card.__mcRefit || 0;
+          if (current) {
+            card.__mcRefit = 0;
+          } else if (tries < 5 && !card.__mcRefitPending) {
+            card.__mcRefit = tries + 1;
+            card.__mcRefitPending = true;
+            this.win.requestAnimationFrame(() => {
+              card.__mcRefitPending = false;
+              fit();
+            });
+          }
+          const rest2 = current || tries >= 5 ? Math.ceil((mw.scrollMaxY || 0) * zoom) : 0;
+          if (rest2 > 0) {
+            card.__mcUeberstand = (card.__mcUeberstand || 0) + rest2;
+            const keep = this.keepBelow(card);
+            browserEl.style.height = `${(parseFloat(browserEl.style.height) || height) + rest2}px`;
+            keep?.();
+          }
+          if (mw.scrollY) {
+            mw.scrollTo(mw.scrollX, 0);
+          }
         }
         // erste Vermessung nach dem Laden der Mail: Konversation darf erscheinen,
         // wenn alle Karten im Blickfeld so weit sind
@@ -1155,6 +1504,8 @@ class ConversationCards {
       root.removeAttribute("mc-standalone");
       // Klick in Kopf oder Anhänge wählt die Karte
       browserEl.contentDocument.addEventListener("click", () => this.select(card));
+      // Alt+↓/↑ und Esc auch mit Fokus in der Karte (onCardKey)
+      browserEl.contentDocument.addEventListener("keydown", this.keyHandler(true), true);
       // Toolbar-Befehle bei Fokus in der Karte: auf die gewählte Karte (mailliste.js)
       this.onCardWindow?.(cw);
       // eigenes Fenster: ohne Tab bzw. Fenster bliebe die Karte inaktiv
@@ -1206,6 +1557,8 @@ class ConversationCards {
       if (body && !body.__mcSelect) {
         body.__mcSelect = true;
         body.addEventListener("click", () => this.select(card));
+        // im Mailtext wechselt Alt+↓/↑ die Karte (sonst am Mac seitenweise blättern), die Leertaste blättert weiter
+        body.addEventListener("keydown", this.keyHandler(true), true);
       }
       const fold = () => foldQuotedHistory(mp0?.contentDocument);
       fold();
@@ -1304,14 +1657,41 @@ function foldQuotedHistory(doc) {
   // eigene Stile direkt am Knopf (das Mail-Dokument hat unsere Stilblätter nicht)
   button.setAttribute("style", "all: initial; display: block; margin: 10px 0 4px; font: 13px -apple-system, BlinkMacSystemFont, system-ui, sans-serif; " +
     "color: AccentColor; cursor: pointer;");
-  button.addEventListener("click", () => {
+  const expand = () => {
     for (const el of elements) {
       el.style.removeProperty("display");
     }
     for (const [n, data] of parked) {
       n.data = data;
     }
+  };
+  const refold = () => {
+    for (const el of elements) {
+      el.style.setProperty("display", "none", "important");
+    }
+    for (const n of texts) {
+      n.data = "";
+    }
+  };
+  let opened = false;
+  button.addEventListener("click", () => {
+    opened = true;
+    expand();
     button.remove();
+  });
+  // Drucken nimmt die ganze Mail ohne Knopf: vor dem Druck aufklappen, danach wieder einklappen
+  const win = doc.defaultView;
+  win?.addEventListener("beforeprint", () => {
+    if (!opened) {
+      expand();
+      button.style.setProperty("display", "none", "important");
+    }
+  });
+  win?.addEventListener("afterprint", () => {
+    if (!opened) {
+      refold();
+      button.style.removeProperty("display");
+    }
   });
   start.parentNode.insertBefore(button, start);
 }

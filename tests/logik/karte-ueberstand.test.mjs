@@ -4,7 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { lade } from "./lader.mjs";
 
-const { cardFitHeight, cardViewCurrent } = lade();
+const { cardFitHeight, cardViewCurrent, cardRestHeight } = lade();
 
 test("Karte: ohne Überlauf zählt der Inhalt plus gemerkter Überstand (gleiche Breite)", () => {
   const r = cardFitHeight({ rest: 100, scrollH: 214, clientH: 214, content: 200, ueberstand: 14, breite: 600, breiteVorher: 600 });
@@ -50,4 +50,30 @@ test("Karte: Maß gilt erst, wenn die neue Höhe bei about:message und beim Mail
   // bei Zoom: Ansicht des Mailtexts in dessen Pixeln, Rundung bis eine Stufe
   assert.equal(cardViewCurrent({ browserH: 330.4, cardViewH: 330, paneH: 230, textViewH: 153, zoom: 1.5 }), true);
   assert.equal(cardViewCurrent({ browserH: 330, cardViewH: 330, paneH: 230, textViewH: 120, zoom: 1.5 }), false);
+});
+
+// Nachprüfen nach einem breiteren Fenster: der gemerkte Überstand gilt bei der neuen Breite nicht, die Zielhöhe aus
+// cardFitHeight ist zu klein, und der Mailtext meldet beim aktuellen Maß noch rest2 zu scrollen. Die Karte wächst dann
+// auf dieselbe Höhe wie bei einem Überlauf (2 px Luft unter dem Inhalt), nicht nur um rest2 (gemessen unter Linux: Text
+// stieß bei breitem Fenster unten an die Kante, leer 0 statt 2), und bleibt bei der nächsten Messung so
+test("Karte: Nachprüfen nach breiterem Fenster behält die 2 px Luft und bleibt stabil", () => {
+  // Inhalt bis 200, Text ragt bis 260 aus seinem Kasten (Überstand 60); schmal war die Karte höher
+  const plan = cardFitHeight({ rest: 100, scrollH: 380, clientH: 380, content: 200, ueberstand: 120, breite: 848, breiteVorher: 448 });
+  assert.deepEqual({ ...plan }, { height: 302, ueberstand: 0 });
+  // Höhe 302 angekommen: sichtbar 202, Inhalt bis 260 → noch 58 zu scrollen
+  const nach = cardRestHeight({ height: plan.height, rest2: 58, rest: 100, scrollH: 260, content: 200, ueberstand: plan.ueberstand });
+  // wie ein Überlauf in cardFitHeight bei derselben Messung
+  const ueberlauf = cardFitHeight({ rest: 100, scrollH: 260, clientH: 202, content: 200, breite: 848, breiteVorher: 848 });
+  assert.equal(nach.height, ueberlauf.height);
+  assert.equal(nach.height - 100 - 260, 2);
+  // nächste Messung ohne Überlauf bei gleicher Breite: dieselbe Höhe
+  const weiter = cardFitHeight({ rest: 100, scrollH: 262, clientH: 262, content: 200, ueberstand: nach.ueberstand, breite: 848, breiteVorher: 848 });
+  assert.equal(weiter.height, nach.height);
+});
+
+test("Karte: Nachprüfen bei Zoom und nie kleiner als um rest2 gewachsen", () => {
+  const z = cardRestHeight({ height: 150, rest2: 15, rest: 10, scrollH: 110, content: 100, zoom: 1.5, ueberstand: 0 });
+  assert.deepEqual({ ...z }, { height: 177, ueberstand: 15 });
+  const g = cardRestHeight({ height: 400, rest2: 5, rest: 100, scrollH: 260, content: 200, ueberstand: 98 });
+  assert.deepEqual({ ...g }, { height: 405, ueberstand: 103 });
 });

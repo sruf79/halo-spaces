@@ -10635,13 +10635,25 @@ function hookTouchHoldDrag(win, h, areas) {
   // (nach einem Ziehen mit Weg: ein langes Drücken, das Windows erst beim Loslassen meldet, öffnet kein Menü mehr)
   let quietUntil = 0;
   const now = () => win.performance.now();
+  // Protokoll (Schalter TOUCH_LOG_PREF): Zeit seit dem letzten Aufsetzen eines Fingers, auch wenn kein Ziehen läuft
+  // (Wischen vor dem Halten, Abbruch durch das System danach); pointermove höchstens alle 30 ms und bei jedem
+  // Wechsel von „angehoben“, damit eine Messung nicht die Höchstzahl an Protokollzeilen aufbraucht
+  let logT0 = null;
+  let moveLogged = { t: -Infinity, lifted: null };
   const record = event => {
     if (!Services.prefs.getBoolPref(TOUCH_LOG_PREF, false)) {
       return;
     }
+    const lifted = !!s?.lifted;
+    if (event.type == "pointermove") {
+      if (now() - moveLogged.t < 30 && moveLogged.lifted === lifted) {
+        return;
+      }
+      moveLogged = { t: now(), lifted };
+    }
     const p = event.changedTouches?.[0] || event;
-    log("touch", event.type, s ? Math.round(now() - s.t0) : "-", Math.round(p.clientX), Math.round(p.clientY),
-      s?.lifted ? "angehoben" : "-", event.defaultPrevented ? "verhindert" : "-");
+    log("touch", event.type, logT0 == null ? "-" : Math.round(now() - logT0), Math.round(p.clientX), Math.round(p.clientY),
+      lifted ? "angehoben" : "-", event.defaultPrevented ? "verhindert" : "-");
   };
   const stop = () => {
     if (s) {
@@ -10669,6 +10681,8 @@ function hookTouchHoldDrag(win, h, areas) {
     if (event.pointerType != "touch" || !event.isPrimary) {
       return;
     }
+    logT0 = now();
+    moveLogged = { t: -Infinity, lifted: null };
     // (ein zweiter Finger oder ein verlorenes Loslassen: alles Laufende abbrechen, nichts ablegen)
     if (s) {
       const old = s;
@@ -10685,6 +10699,9 @@ function hookTouchHoldDrag(win, h, areas) {
     record(event);
   };
   const onMove = event => {
+    if (event.pointerType == "touch") {
+      record(event);
+    }
     if (!s || event.pointerId != s.id) {
       return;
     }
@@ -10707,10 +10724,12 @@ function hookTouchHoldDrag(win, h, areas) {
     }
   };
   const onUp = event => {
+    if (event.pointerType == "touch") {
+      record(event);
+    }
     if (!s || event.pointerId != s.id) {
       return;
     }
-    record(event);
     const old = s;
     stop();
     if (!old.lifted) {

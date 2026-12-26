@@ -59,7 +59,7 @@ function ziel() {
   };
 }
 
-function aufbau({ lift = true } = {}) {
+function aufbau({ lift = true, hook = hookTouchHoldDrag } = {}) {
   const win = ziel();
   const uhr = { t: 0 };
   const zeitgeber = [];
@@ -87,7 +87,7 @@ function aufbau({ lift = true } = {}) {
     drop: () => ruf.push("drop"),
     cancel: () => ruf.push("cancel"),
   };
-  const aus = hookTouchHoldDrag(win, h, [flaeche, null]);
+  const aus = hook(win, h, [flaeche, null]);
   // Zeitgeber, die bis jetzt fällig wären, laufen lassen
   const laufen = () => {
     for (const z of zeitgeber) {
@@ -242,4 +242,59 @@ test("Finger halten: Aushängen nimmt alle Hörer an Fenster und Fläche weg", (
   aus();
   assert.deepEqual(win.hoerer, []);
   assert.deepEqual(flaeche.hoerer, []);
+});
+
+// Protokoll für die Messung am Gerät: mit eigenem Lader, Schalter an, log() abgefangen
+function mitProtokoll() {
+  const geladen = lade({ prefs: { "extensions.mailcards.touchLog": true } });
+  const zeilen = [];
+  geladen.context.log = (...teile) => zeilen.push(teile.map(String));
+  return { ...aufbau({ hook: geladen.hookTouchHoldDrag }), zeilen };
+}
+
+test("Finger halten: Protokoll nennt touchstart, touchmove, contextmenu, pointermove, pointercancel und pointerup", () => {
+  const { win, uhr, flaeche, zeilen } = mitProtokoll();
+  win.fire(ev("pointerdown"));
+  flaeche.fire(ev("touchstart", { changedTouches: [{ clientX: 100, clientY: 100 }] }));
+  uhr.t = 100;
+  win.fire(ev("pointermove", { clientX: 102 }));
+  uhr.t = 500;
+  flaeche.fire(ev("contextmenu"));
+  uhr.t = 540;
+  flaeche.fire(ev("touchmove", { changedTouches: [{ clientX: 140, clientY: 100 }] }));
+  win.fire(ev("pointermove", { clientX: 140 }));
+  win.fire(ev("pointerup", { clientX: 140 }));
+  const arten = zeilen.map(z => z[1]);
+  for (const art of ["pointerdown", "touchstart", "pointermove", "contextmenu", "touchmove", "pointerup"]) {
+    assert.ok(arten.includes(art), `${art} in ${arten}`);
+  }
+  // (pointermove vor und nach dem Anheben, mit Zeit seit dem Aufsetzen und Zustand)
+  const zuege = zeilen.filter(z => z[1] == "pointermove");
+  assert.deepEqual(zuege.map(z => [z[2], z[5]]), [["100", "-"], ["540", "angehoben"]]);
+  assert.deepEqual(zeilen.find(z => z[1] == "touchmove").slice(5), ["angehoben", "verhindert"]);
+});
+
+test("Finger halten: Protokoll nennt auch den Abbruch nach Wischen vor dem Anheben (pointercancel)", () => {
+  const { win, uhr, zeilen } = mitProtokoll();
+  win.fire(ev("pointerdown"));
+  uhr.t = 60;
+  win.fire(ev("pointermove", { clientY: 140 }));
+  uhr.t = 120;
+  win.fire(ev("pointercancel", { clientY: 160 }));
+  assert.deepEqual(zeilen.map(z => [z[1], z[2]]), [["pointerdown", "0"], ["pointermove", "60"], ["pointercancel", "120"]]);
+});
+
+test("Finger halten: Protokoll schreibt pointermove höchstens alle 30 ms, beim Anheben sofort", () => {
+  const { win, uhr, flaeche, zeilen } = mitProtokoll();
+  win.fire(ev("pointerdown"));
+  for (const t of [10, 20, 30, 45, 70]) {
+    uhr.t = t;
+    win.fire(ev("pointermove", { clientX: 101 }));
+  }
+  uhr.t = 500;
+  flaeche.fire(ev("contextmenu"));
+  uhr.t = 505;
+  win.fire(ev("pointermove", { clientX: 101 }));
+  const zeiten = zeilen.filter(z => z[1] == "pointermove").map(z => z[2]);
+  assert.deepEqual(zeiten, ["10", "45", "505"]);
 });

@@ -44240,7 +44240,8 @@ Neu
         if r.get("symKurz") not in ("none", "1") or r.get("symLang") != "0.86":
             bad.append("Symbol kurz gleich groß, nach 150 ms Halten 86 %")
         ak = r.get("aktiv") or {}
-        ak_soll = "inset 0px 0px 7px" if r.get("dark") else "inset 0px 0px 11px"
+        # Gecko schreibt „inset“ in der berechneten Form ans Ende
+        ak_soll = "0px 0px 7px 0px inset" if r.get("dark") else "0px 0px 11px 0px inset"
         if not ak.get("cur") or soll in ak.get("schatten", "") or ak_soll not in ak.get("schatten", "") or ak.get("sym") not in ("none", "1"):
             bad.append("Gedrückt auf dem aktiven Symbol verändert (soll: bisherige Schatten, kein Schein außen, Symbol gleich groß)")
         return not bad, f"abweichend: {bad} {r}"

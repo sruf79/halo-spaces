@@ -5887,7 +5887,8 @@ menupopup > .folderMenuItem:is([_moz-menuactive]:not([disabled]), [disabled]) {
 @media (prefers-reduced-motion: no-preference) and (not (prefers-contrast: more)) and (not (forced-colors: active)) {
   #spacesToolbar:not([mc-glow-aus]) .spaces-toolbar-button:not(.current):hover:active > img {
     scale: 0.86;
-    transition: scale 80ms linear 150ms;
+    /* !important: spacesToolbar.css von Thunderbird (Autoren-Stilblatt) setzt transition am Symbol und gewänne sonst */
+    transition: scale 80ms linear 150ms !important;
   }
 }
 

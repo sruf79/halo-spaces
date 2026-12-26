@@ -6,7 +6,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { lade } from "./lader.mjs";
 
-const { roehreNeu, roehreAlt, roehreAltLicht, roehreNeuAb, roehreAltAb, ROEHRE_D, ROEHRE_RAND_ALT, roehreZustand, roehreNeuZuAlt, roehreAltZuNeu } = lade();
+const { roehreNeu, roehreAlt, roehreAltLicht, roehreNeuAb, roehreAltAb, ROEHRE_D, ROEHRE_RAND_ALT, roehreZustand, roehreNeuZuAlt, roehreAltZuNeu, ROEHRE_LAGEN, roehreLichtAn } = lade();
 const nah = (x, y, d = 1e-6) => assert.ok(Math.abs(x - y) <= d, `${x} statt ${y}`);
 const rein = x => JSON.parse(JSON.stringify(x)); // (Werte aus dem Lader-Kontext)
 const co = x => 0.5 - 0.5 * Math.cos(Math.PI * Math.min(1, Math.max(0, x)));
@@ -208,4 +208,26 @@ test("Gedrückt auf dem aktiven Symbol: keine Änderung durch Fassung 48 (Schein
     "hell: bisheriger Schatten am aktiven fehlt");
   assert.ok(aktiv.some(b => b.includes("box-shadow: inset 0 0 7px color-mix(in srgb, var(--c) 45%, transparent)")), "dunkel: bisheriger Schatten am aktiven fehlt");
   assert.ok(!aktiv.some(b => b.includes("7px 1px")), "aktives Symbol mit Schein außen");
+});
+
+test("Lagen im Wechsel: gedrückte Fläche ganz unten, Ruhelicht aus bis 136 ms, Schein beim Aufblitzen 5 px auf der Linienmitte", () => {
+  assert.deepEqual(rein(ROEHRE_LAGEN), ["druck", "licht", "blitz", "altlicht", "flaeche", "ring"]);
+  const js = readFileSync(fileURLToPath(new URL("../../extension/api/implementation.js", import.meta.url)), "utf8");
+  // (die Lagen eines neuen Kreises werden in dieser Reihenfolge angelegt, jede Lage nur einmal)
+  const m = js.match(/kreisLagen\(k, neu \? (\[[^\]]*\])/);
+  assert.ok(m, "kreisLagen für den neuen Kreis nicht gefunden");
+  const neu = JSON.parse(m[1]);
+  assert.deepEqual(neu, rein(ROEHRE_LAGEN.filter(n => neu.includes(n))));
+  assert.equal(new Set(neu).size, neu.length);
+  assert.equal(neu[0], "druck");
+  for (const t of [0, 60, 100, 136]) {
+    assert.equal(roehreLichtAn(roehreNeu(t).L), false, `Ruhelicht bei ${t} ms sichtbar`);
+  }
+  assert.equal(roehreLichtAn(roehreNeu(140).L), true);
+  const css = readFileSync(fileURLToPath(new URL("../../chrome/userChrome.css", import.meta.url)), "utf8");
+  const ringe = [...css.matchAll(/\.mc-roehre-k > \.mc-roehre-ring \{([^}]*)\}/g)].map(x => x[1]);
+  assert.equal(ringe.length, 2);
+  assert.ok(ringe[0].includes("0 0 4px 3.5px color-mix(in srgb, var(--c) calc(var(--mt-r-b, 0) * 42%)"), "Schein hell");
+  assert.ok(ringe[1].includes("0 0 4px 3.25px color-mix(in srgb, var(--c) calc(var(--mt-r-b, 0) * 95%)"), "Schein dunkel");
+  assert.ok(!/\+ 5px/.test(ringe.join("")), "Schein noch 5 px über den Strich hinaus");
 });

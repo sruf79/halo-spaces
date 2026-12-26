@@ -5261,12 +5261,13 @@ findbar .findbar-closebutton[data-mc-label] > .toolbarbutton-icon {
 }
 
 /* Ring beim Aufblitzen B: Strich + 1,2 px × B, hell 80 % × B zur Space-Farbe (nie mit Weiß, Settings bleibt), eigener
-   Schein 5 px breit, 2 px weich, Space-Farbe hell 42 % × B; naher Schein und Schein innen wie in Ruhe */
+   Schein als 5 px breiter Strich auf der Linienmitte des Rings (nicht 5 px darüber hinaus), weich, Space-Farbe hell
+   42 % × B; als Schatten am 38-px-Kreis 0 0 4px 3.5px; naher Schein und Schein innen wie in Ruhe */
 #spacesToolbar > .mc-roehre .mc-roehre-k > .mc-roehre-ring {
   background: none;
   --mt-r-rb: calc(var(--mt-r-ringw) + 1.2px * var(--mt-r-b, 0));
   box-shadow: 0 0 0 var(--mt-r-rb) color-mix(in srgb, var(--mt-r-ring), var(--c) calc(var(--mt-r-b, 0) * var(--mt-r-bmix, 80%))),
-    0 0 2px calc(var(--mt-r-rb) + 5px) color-mix(in srgb, var(--c) calc(var(--mt-r-b, 0) * 42%), transparent),
+    0 0 4px 3.5px color-mix(in srgb, var(--c) calc(var(--mt-r-b, 0) * 42%), transparent),
     0 0 4px 2.5px color-mix(in srgb, var(--c) var(--mt-r-nah), transparent),
     inset 0 0 6px color-mix(in srgb, var(--mt-r-licht) 32%, transparent);
 }
@@ -5313,7 +5314,8 @@ findbar .findbar-closebutton[data-mc-label] > .toolbarbutton-icon {
   opacity: var(--mt-r-u, 0);
 }
 
-/* gedrückte Fläche über dem neuen Kreis (wie „Gedrückt“ am Knopf), geht von 193 bis 364 ms weg */
+/* gedrückte Fläche ganz unten im neuen Kreis, unter Licht, Aufblitzen, Fläche und Ring (wie „Gedrückt“ am Knopf), geht
+   von 193 bis 364 ms weg; das Ruhelicht darüber ist aus, solange es nicht begonnen hat (bis 136 ms) */
 #spacesToolbar > .mc-roehre .mc-roehre-k > .mc-roehre-druck {
   position: absolute;
   left: 50%;
@@ -5338,7 +5340,7 @@ findbar .findbar-closebutton[data-mc-label] > .toolbarbutton-icon {
 
   #spacesToolbar > .mc-roehre .mc-roehre-k > .mc-roehre-ring {
     box-shadow: 0 0 0 var(--mt-r-rb) color-mix(in srgb, var(--mt-r-ring), white calc(var(--mt-r-b, 0) * 60%)),
-      0 0 2px calc(var(--mt-r-rb) + 5px) color-mix(in srgb, var(--c) calc(var(--mt-r-b, 0) * 95%), transparent),
+      0 0 4px 3.25px color-mix(in srgb, var(--c) calc(var(--mt-r-b, 0) * 95%), transparent),
       0 0 5px 2px var(--c),
       inset 0 0 7px color-mix(in srgb, var(--c) 60%, transparent);
   }

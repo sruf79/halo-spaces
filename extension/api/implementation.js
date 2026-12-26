@@ -1991,6 +1991,11 @@ function roehreAltZuNeu(k, t, s0, maus) {
   const z = roehreZustand(k, t), off = roehreNeuAb(z.G);
   return { neu: true, off, bAb: off, s0, maus, zurueck: { u0: z.u, sym0: z.sym, fa0: z.fa, lg: z.l0 * z.g } };
 }
+// Lagen eines Kreises im Wechsel von unten nach oben: die gedrückte Fläche liegt ganz unten, unter Licht, Aufblitzen,
+// Licht am Ring, Fläche und Ring (Abnahme des designers zu Fassung 48, 26.12.2026)
+const ROEHRE_LAGEN = ["druck", "licht", "blitz", "altlicht", "flaeche", "ring"];
+// Ruhelicht des neuen Kreises sichtbar erst, wenn es begonnen hat (L > 0, ab 136 ms)
+const roehreLichtAn = L => L > 0;
 
 // Anteil der Bewegung, den ein Bild weiterrückt: die Zeit seit dem vorigen Bild, höchstens aber BILD_MAX_MS. Ein
 // einzelnes überlanges Bild (der Rechner hängt, Speicher wird aufgeräumt, die Ansicht baut sich nach dem Klick erst
@@ -16952,14 +16957,15 @@ class CardEnhancer {
       box.removeAttribute("mc-lauf");
       box.parentNode?.removeAttribute("mc-lauf");
     };
-    // Lagen eines Kreises: neu mit Licht, Aufblitzen, Fläche, Ring und gedrückter Fläche; alt mit Licht (Ruheform),
-    // Licht am Ring, Fläche und Ring
+    // Lagen eines Kreises, von unten nach oben (ROEHRE_LAGEN): neu mit gedrückter Fläche ganz unten, Licht, Aufblitzen,
+    // Fläche und Ring; alt mit Licht (Ruheform), Licht am Ring, Fläche und Ring. Später ergänzte Lagen (Umklicken)
+    // kommen an ihren Platz in dieser Reihenfolge
     const kreisLagen = (k, namen) => {
       for (const n of namen) {
         if (!k.el.querySelector(`:scope > .mc-roehre-${n}`)) {
           const e = w.document.createElementNS(XHTML, "div");
           e.className = `mc-roehre-${n}`;
-          const vor = ["licht", "blitz", "altlicht", "flaeche", "ring", "druck"].slice(["licht", "blitz", "altlicht", "flaeche", "ring", "druck"].indexOf(n) + 1)
+          const vor = ROEHRE_LAGEN.slice(ROEHRE_LAGEN.indexOf(n) + 1)
             .map(x => k.el.querySelector(`:scope > .mc-roehre-${x}`)).find(Boolean);
           k.el.insertBefore(e, vor || null);
         }
@@ -16973,7 +16979,7 @@ class CardEnhancer {
       box.querySelector(":scope > .mc-roehre-glas").append(el);
       const k = { id: tile.id, i, neu, el, tile, img: tile.querySelector("img"), start: jetzt, off: 0, s0: 1, maus: false,
         bAb: 0, g0: 1, b0: 0, dr0: 0, sym0: 1, fa0: 0, l0: 1, zurueck: null };
-      kreisLagen(k, neu ? ["licht", "blitz", "flaeche", "ring", "druck"] : ["licht", "altlicht", "flaeche", "ring"]);
+      kreisLagen(k, neu ? ["druck", "licht", "blitz", "flaeche", "ring"] : ["licht", "altlicht", "flaeche", "ring"]);
       return k;
     };
     // (Uhr des Wechsels: performance.now wie beim Loslassen; mit dem Haken der Prüfungen steht sie halt ms nach dem
@@ -16994,6 +17000,9 @@ class CardEnhancer {
       set("--mt-r-u", z.u);
       if (k.neu) {
         if (licht) {
+          // (solange das Ruhelicht noch nicht begonnen hat, L = 0 bis 136 ms, ist es ganz aus: sonst läge sein Kern als
+          // Fleck auf der gedrückten Fläche)
+          licht.style.visibility = roehreLichtAn(z.L) ? "" : "hidden";
           licht.style.maskImage = z.L >= 0.9999 ? "none" : `radial-gradient(circle at 50% 50%, #000 ${Math.max(0, z.f - z.w).toFixed(2)}px, rgba(0, 0, 0, 0.82) ${(z.f - z.w * 0.72).toFixed(2)}px, rgba(0, 0, 0, 0.18) ${(z.f - z.w * 0.28).toFixed(2)}px, transparent ${z.f.toFixed(2)}px)`;
         }
         // (zurück auf einen schrumpfenden: sein Licht am Ring bleibt, wie es war, und geht mit u weg)

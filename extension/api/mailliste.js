@@ -2392,6 +2392,7 @@ class EnhancerMailliste {
       hookTouchMenu(win.threadTree, restorers);
       hookTouchMenu(win.folderTree, restorers);
     });
+    safely("touch mail drag", () => hookTouchMailDrag(doc.defaultView, { push: fn => this.addWinRestorer(doc.defaultView, fn) }));
     safely("archive account", () => hookArchiveAccount(doc.defaultView, { push: fn => this.addWinRestorer(doc.defaultView, fn) }));
     safely("dialog box", () => shareDialogBox(win, { push: fn => this.addWinRestorer(win, fn) }));
     safely("view choice", () => this.hookViewChoice(doc));

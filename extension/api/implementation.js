@@ -10990,6 +10990,93 @@ loadPart("import.js");
 
 // Kontextmenü der Ordnerliste: „Run Spam Controls“ und „Mark as Read by Date…“
 // – sie standen nur in der Menüleiste (Tools bzw. Message › Mark)
+// Mailkarte mit dem Finger auf einen Ordner ziehen (Touchscreen): Halten wie oben (hookTouchHoldDrag), dann folgt
+// der Finger bis zu einem Ordner der Ordnerliste; dieser ist markiert wie beim Ziehen mit der Maus (drop-target).
+// Gezogen wird, was die Maus auch zöge: die Auswahl, wenn die Karte dazugehört, sonst nur diese Karte (sie wird
+// gewählt). Abgelegt wird wie Thunderbirds Ablegen mit der Maus (copyMessages, verschieben; wo der Ordner nichts
+// löschen darf, kopieren), nur auf Ordner, die Mails aufnehmen und nicht der eigene sind, und nur, solange die
+// Auswahl noch genau die beim Anheben gemerkten Mails enthält – sonst bleibt alles, wo es ist.
+function hookTouchMailDrag(a3, restorers) {
+  const doc = a3.document;
+  const tree = doc.getElementById("threadTree");
+  const folders = doc.getElementById("folderTree");
+  if (!tree || !folders || a3.__mcTouchMail) {
+    return;
+  }
+  const keys = hdrs => hdrs.map(hdr => `${hdr.folder?.URI}#${hdr.messageKey}`).join("\n");
+  const marked = () => folders.querySelector(".drop-target.mc-touch-drop");
+  const unmark = () => marked()?.classList.remove("drop-target", "mc-touch-drop");
+  // Ordner unter dem Finger, nur wenn die gezogenen Mails dort hinein dürfen
+  const targetAt = (ctx, x, y) => {
+    const row = doc.elementFromPoint(x, y)?.closest?.('li[is="folder-tree-row"]');
+    if (!row || !folders.contains(row) || !row.uri) {
+      return null;
+    }
+    const folder = MailServices.folderLookup.getFolderForURL(row.uri);
+    if (!folder || folder.isServer || !folder.canFileMessages || ctx.hdrs.some(hdr => hdr.folder == folder)) {
+      return null;
+    }
+    return { row, folder };
+  };
+  const stop = hookTouchHoldDrag(a3, {
+    pick(event) {
+      const row = event.target?.closest?.('tr[is^="thread-"]');
+      return row && tree.contains(row) && row.closest("tbody") ? { row } : null;
+    },
+    lift(ctx) {
+      const { row } = ctx;
+      const index = row.index;
+      if (!row.isConnected || !(index >= 0) || !a3.gDBView || a3.gViewWrapper?.isExpandedGroupedByHeaderAtIndex?.(index)) {
+        return false;
+      }
+      if (!tree.selectedIndices.includes(index)) {
+        tree.selectedIndex = index;
+      }
+      ctx.hdrs = a3.gDBView.getSelectedMsgHdrs();
+      ctx.keys = keys(ctx.hdrs);
+      return ctx.hdrs.length > 0;
+    },
+    move(ctx, event) {
+      const hit = targetAt(ctx, event.clientX, event.clientY);
+      if (hit?.row != marked()) {
+        unmark();
+        hit?.row.classList.add("drop-target", "mc-touch-drop");
+      }
+    },
+    drop(ctx, event) {
+      unmark();
+      const hit = targetAt(ctx, event.clientX, event.clientY);
+      // (inzwischen anders gewählt oder Mails verschwunden: lieber nichts tun als falsche Mails verschieben)
+      if (!hit || !a3.gDBView || keys(a3.gDBView.getSelectedMsgHdrs()) != ctx.keys) {
+        return;
+      }
+      const byFolder = new Map();
+      for (const hdr of ctx.hdrs) {
+        byFolder.set(hdr.folder, [...(byFolder.get(hdr.folder) || []), hdr]);
+      }
+      Services.prefs.setStringPref("mail.last_msg_movecopy_target_uri", hit.folder.URI);
+      for (const [source, hdrs] of byFolder) {
+        const isMove = !!source.canDeleteMessages && !(source.flags & Ci.nsMsgFolderFlags.Newsgroup);
+        Services.prefs.setBoolPref("mail.last_msg_movecopy_was_move", isMove);
+        if (isMove) {
+          a3.dbViewWrapperListener?.threadPaneCommandUpdater?.updateNextMessageAfterDelete?.();
+        }
+        // (sechstes Argument: Thunderbird 153 und 161 erwarten dort ein nsIMsgWindow, neuere Fassungen ja/nein)
+        MailServices.copy.copyMessages(source, hdrs, hit.folder, isMove, null, a3.top.msgWindow || true, true /* allowUndo */);
+      }
+    },
+    cancel() {
+      unmark();
+    },
+  }, [tree.parentElement]);
+  a3.__mcTouchMail = true;
+  restorers?.push(() => {
+    stop();
+    unmark();
+    delete a3.__mcTouchMail;
+  });
+}
+
 function hookFolderContextExtras(a3, restorers) {
   const doc = a3.document;
   const popup = doc.getElementById("folderPaneContext");

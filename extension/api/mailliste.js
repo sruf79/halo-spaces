@@ -1052,8 +1052,12 @@ class EnhancerMailliste {
       }
     };
     tree?.addEventListener("click", unlock);
+    // Alt+↓/↑ wählt die nächste bzw. vorige Karte, Esc nimmt den Rahmen weg (Fokus in Liste oder Konversation)
+    const onCardKey = conv.keyHandler();
+    win.addEventListener("keydown", onCardKey, true);
     this.addWinRestorer(win, () => {
       tree?.removeEventListener("click", unlock);
+      win.removeEventListener("keydown", onCardKey, true);
       unhookArrivals();
       conv.hide();
       delete pane.displayMessage;
@@ -1182,8 +1186,14 @@ class EnhancerMailliste {
       browser.addEventListener("MsgLoaded", fit, true);
       top.addEventListener("resize", fit);
       const unhookArrivals = this.hookConversationArrivals(top, conv);
+      // Alt+↓/↑ und Esc wie in der Leseansicht (onCardKey): im Fenster und in seiner Mailansicht
+      const onCardKey = conv.keyHandler(), onViewKey = conv.keyHandler(true);
+      top.addEventListener("keydown", onCardKey, true);
+      mwin.addEventListener("keydown", onViewKey, true);
       this.addWinRestorer(top, () => {
         unhookArrivals();
+        top.removeEventListener("keydown", onCardKey, true);
+        mwin.removeEventListener("keydown", onViewKey, true);
         browser.removeEventListener("MsgLoaded", fit, true);
         top.removeEventListener("resize", fit);
         conv.hide();

@@ -20603,6 +20603,10 @@ def server_checks(m, results):
                 us.id = "mcUndoSend";
                 us.textContent = "Sending …";
                 hd.documentElement.append(us);
+                // in Ruhe gemessen: das Hereingleiten (mc-undo-in, 180 ms) beginnt 8 px tiefer, das Rechteck zählt es mit
+                const gleiten = us.getAnimations();
+                out.undoAnim = gleiten.map(a => a.animationName || "");
+                await Promise.all(gleiten.map(a => a.finished));
                 out.undo = Math.round(w.innerHeight - R(us).bottom);
                 us.remove();
               } finally {

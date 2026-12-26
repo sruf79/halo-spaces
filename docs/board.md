@@ -135,7 +135,8 @@ begonnenen Einträgen, Zitate erst nach Zustimmung) stehen weiter in `AGENTS.md`
   Werbung, Release), deren Zeile Sonnet ergibt. Ein Fehlversuch (rot im Gruppentest oder in der CI durch den Eintrag, Rücknahme,
   Ablehnung des designers) bekommt die Notiz „Fehlversuch n: <Grund>“ (`tests/spar-aufwand.zsh fehlversuch`), beim zweiten
   Status „Fehlgeschlagen“; „Aufwand + 2, nie wieder automatisch“ entfällt (20.12.2026). Hat der Eintrag eine offene Abhängigkeit, steht hinter der Zeile
-  ` · wartet auf <Kennung>` (z. B. `Aufwand: 3 · Modell: Sonnet · wartet auf I6FHI`); solche Einträge nimmt die Automatik nicht.
+  ` · wartet auf <Kennung>` (z. B. `Aufwand: 3 · Modell: Sonnet · wartet auf I6FHI`); solche Einträge nimmt die Automatik nicht. Setzen und lösen auch der tägliche Board-Durchgang
+  („Täglicher Board-Durchgang“ unten) und `board.sh wartet <id> <Text>` bzw. `--frei`.
 - **Mehrteilige Einträge teilen (Maintainer 12.12.2026 über director, nur Text, keine Sperre in `board.sh`):** Hat ein Eintrag mehrere unabhängig baubare Teile (eigene Abnahme, eigene Stelle, eigenes Modell), legt die anlegende Sitzung jeden Teil als eigenen Eintrag mit eigener Aufwandszeile an, Titel in der Form „<Titelanfang des Haupteintrags>: … (Teil von <Kennung>)“ (der Sparmodus erkennt App-Einträge nur am Titelanfang). Der Haupteintrag bleibt als Klammer, ohne Aufwandszeile für Bau („Aufwand: 1 · Modell: Sonnet · wartet auf <Teilkennungen>“), und geht auf Done, wenn der letzte Teil Done ist. Abnahmepunkte eines einzelnen Teils sind kein Grund zum Teilen.
 - Gilt für alle, die Einträge anlegen (neon-board, designer, Sitzungen, Skill „aufgabe“); der Skill liegt außerhalb des
   Repos (`~/.claude/skills/aufgabe/SKILL.md`, Eigentum neon-board).
@@ -347,13 +348,25 @@ Skript `tests/board-durchgang.zsh`, Auftrag `tests/board-durchgang-auftrag.md`, 
   gilt als geprüft, wenn es ganz in der Auswahl war und jeder Eintrag ein Ergebnis hat. Done und in den letzten 14 Tagen
   Geprüfte nie. Prüfstand je Eintrag: `~/halo-nacht/board-durchgang-stand.tsv` (nicht als Notiz).
 - **Sonnet** prüft erledigt, doppelt, überholt durch eine Entscheidung, hängt seit über 14 Tagen und schreibt nur eine
-  Ergebnisdatei (Gruppen SCHLIESSEN, ZUSAMMENLEGEN, VERALTET, BEHALTEN; ohne Beleg BEHALTEN). Das Board liest es nur:
-  `HALO_BOARD_NUR_LESEN=1` sperrt in `tests/board.sh` jeden Schreibbefehl. Kein Code, keine Prüfung wird gelockert.
+  Ergebnisdatei (Gruppen SCHLIESSEN, ZUSAMMENLEGEN, VERALTET, BEHALTEN, WARTET; ohne Beleg BEHALTEN). Sonnet liest nur
+  (`HALO_BOARD_NUR_LESEN=1` sperrt in `tests/board.sh` jeden Schreibbefehl); das Skript schreibt nach geprüftem Beleg den
+  Zusatz „wartet auf“ und löst ihn (unten). Kein Code, keine Prüfung wird gelockert.
+- **Zusatz „wartet auf“** (Fable 25.12.2026 `~/halo-director/2026-12-25-fable-baubar-dauerhaft.md` Abschnitt 3, Maintainer
+  25.12.2026 direkt in neon): *Freigabe ohne Claude* vor Sonnet (läuft auch, wenn Sonnet scheitert): Todo/In Progress, deren
+  Zusatz nur Kennungen nennt (Komma oder „und“), von denen keine mehr offen ist und jede im Archivverzeichnis steht, oder genau
+  einen Commit, der auf `origin/main` liegt → `board.sh wartet <id> --frei` und Notiz „freigegeben <Datum>: …“; nie Klammern
+  („(Teil von <Kennung>)“ in einem Titel), nie anderer Text, höchstens 20 je Tag; im Bericht „freigegeben: …“ und „warten: <Zahl>,
+  ohne lesbare Voraussetzung <Zahl> (häufigste Gründe)“. *Frage „jetzt baubar?“*: bis zu 25 wählbare Einträge (ohne Zusatz, kein
+  „Ablauf“/„Betrieb“ am Titelanfang), neu oder mit geändertem Text (`~/halo-nacht/baubar-stand.tsv`); gesperrt wird nur mit
+  wörtlichem Zitat (mindestens 20 Zeichen) aus dem Eintrag, nie Vorzug (`vorrang.txt`) oder „Kritisch: ja“ (dann Vorschlag),
+  höchstens 8 je Tag: `board.sh wartet`, Notiz „gesperrt <Datum> (Board-Durchgang): <Zitat>“, Zeile „wartet“ in
+  `~/halo-nacht/nicht-waehlbar.tsv`. Eine gewöhnliche Notiz am Eintrag („nicht baubar, erst nach …“) genügt, den Zusatz macht
+  der Durchgang daraus. Protokoll beider Wege: `~/halo-nacht/board-durchgang-wartet.tsv`.
 - **Beleg prüft das Skript:** erledigt nur, wenn jeder genannte Commit auf `main` und in einem Release-Tag liegt, ohne „Rest:“,
   ohne offene Abnahme, ohne Reihe n/m, ohne „wartet auf“ in der Aufwandszeile, nicht „Wartet auf OK“/„Pausiert“; doppelt nur,
   wenn einer den anderen nennt oder beide dasselbe „GitHub #n“ tragen. Belegtes geht als ein AUFTRAG an neon-board (Notiz mit
   Beleg, dann `board.sh status <id> done`), Liste `~/halo-nacht/board-durchgang-schliessen.txt`; das Skript setzt nie selbst
-  einen Status.
+  einen Status (nur den Zusatz „wartet auf“ oben).
 - **Alles andere ist ein Vorschlag** (schließen, zusammenlegen, veraltet, behalten) in `~/halo-nacht/board-durchgang-vorschlaege.txt`;
   der Morgenbrief zeigt die neuen im Bericht und meldet sie als INFO an den director (`board_durchgang_melden`), der dem
   Maintainer freitags höchstens 5 Ja/Nein-Fragen vorlegt; ohne Antwort bleibt ein Eintrag offen.

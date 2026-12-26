@@ -132,6 +132,9 @@ Schritt 0. Ein zweites Release in dieser Nacht gibt es nur als Morgen-Release am
    Status „Todo“ und „In Progress“; „Wartet auf OK“ nicht anfassen. Einträge mit
    Status „Pausiert“ (seit 22.11.2026, Umbau-Woche) werden nicht geplant, nicht
    bearbeitet und nicht geschlossen.
+   Einträge mit dem Zusatz „ · wartet auf …“ in der Aufwandszeile und Einträge
+   aus ~/halo-nacht/nicht-waehlbar.tsv werden nicht geplant (Fable 25.12.2026
+   „baubar dauerhaft“ Teil D).
    Belegt ist ein Eintrag nur laut Abschnitt „Belegung (Skript)“ in
    ~/halo-nacht/<datum>-haeufung.md (tests/haeufung.py, Schritt 1a b): „wartet
    auf Push/CI“ sperrt nur, solange der Hash der Notiz nicht auf origin/main

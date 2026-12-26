@@ -5812,16 +5812,18 @@ def reading_checks(m, results):
           lang.style.height = "16px";
           lang.textContent = "Langer Text, der je nach Breite anders umbricht. ".repeat(10);
           td.body.append(lang); await ruhe();
-          out.lang = schritt();
-          // schmaler um den Spielraum der Mailliste über ihren 300 px plus 120 px: erst die Liste gibt nach, die Mail steht
-          // bis dahin auf ihren 480 px (spaces.css --mt-msg-want); ein fester Abzug von 500 px ließ die Mail im breiten
-          // Fenster unter Linux unverändert (Breite 448 = 480 − 2 × Rand 16 vorher wie nachher)
+          // erst 400 px breiter, dann zurück, dann wieder breiter: schmaler als ihre 480 px (spaces.css --mt-msg-want)
+          // wird die Mail nicht, halos Mindestbreite des Fensters (hookMinWindowWidth: Breite minus freier Platz der
+          // Mail) hält das Fenster dort fest (Linux: 1517 blieb 1517, Breite 448 = 448); über 480 px wächst die Mail mit
+          // dem Fenster und gibt den Platz beim Verkleinern wieder her
           const ow = w.outerWidth, oh = w.outerHeight;
-          const spiel = Math.max(0, Math.round(a3.document.getElementById("threadPane")?.getBoundingClientRect().width || 0) - 300);
-          out.fenster = { ow, spiel };
-          try { await groesse(ow - spiel - 120, oh); await ruhe(); out.schmal = { ...schritt(), ow: w.outerWidth }; }
-          finally { await groesse(ow, oh); await ruhe(); }
-          out.breit = schritt();
+          const weit = Services.appinfo.OS == "Linux" ? ow + 400 : Math.min(ow + 400, w.screen.availWidth);
+          out.fenster = { ow, weit };
+          try {
+            await groesse(weit, oh); await ruhe(); out.lang = { ...schritt(), ow: w.outerWidth };
+            await groesse(ow, oh); await ruhe(); out.schmal = { ...schritt(), ow: w.outerWidth };
+            await groesse(weit, oh); await ruhe(); out.breit = { ...schritt(), ow: w.outerWidth };
+          } finally { await groesse(ow, oh); await ruhe(); }
           a3.threadTree.selectedIndex = -1; await ruhig(300);
           return out;""")
         nm = res.get("nachmessen") or {}

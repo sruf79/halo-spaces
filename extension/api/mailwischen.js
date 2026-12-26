@@ -57,6 +57,11 @@ const WISCH_LUECKE_WARTE = 100;
 // Archivieren: ist die Mail nach 2 s noch da, kommt die Karte zurück; ohne Rückmeldung nach 30 s Fehlermeldung
 const WISCH_ARCHIV_ZURUECK_MS = 2000;
 const WISCH_ARCHIV_FRIST_MS = 30000;
+// Papierkorb: ist die Mail nach 1,5 s noch da, kommt die Karte zurück; gesperrt bleibt sie, bis sie weg ist (so oft
+// nachgesehen), spätestens 30 s
+const WISCH_PAPIERKORB_ZURUECK_MS = 1500;
+const WISCH_PAPIERKORB_TAKT_MS = 500;
+const WISCH_PAPIERKORB_FRIST_MS = 30000;
 
 // Gehört ein Rad-Ereignis zu einem waagerechten Wischen? Beginn: aufsummierter Weg mindestens 8 px waagerecht und mehr
 // als doppelt so viel wie senkrecht (sonst scrollt die Liste wie immer); laufend: solange es nicht überwiegend senkrecht wird
@@ -569,7 +574,7 @@ class EnhancerMailwischen {
           for (const [folder, list] of nachOrdner()) {
             folder.deleteMessages(list, userAction(msgWindow), false, false, null, true);
           }
-          nachsehen(geste, 1500);
+          bisWeg(geste, jetzt());
           return;
         }
         // Archivieren mit Frist: kommt Thunderbirds Rückmeldung nie (Archivordner ließ sich nicht anlegen), nach der
@@ -675,6 +680,32 @@ class EnhancerMailwischen {
         }
       }
       zurueck(geste);
+    };
+    // Papierkorb: Thunderbird meldet das Ende des Löschens nicht. Ist die Mail weg, entschieden; liegt sie nach 1,5 s
+    // noch im Ordner, kommt die Karte zurück, die Sperre bleibt aber, bis sie weg ist oder 30 s um sind (sonst lädt
+    // die zurückgekehrte Karte zu einem zweiten Auftrag ein, während der Server noch arbeitet)
+    const bisWeg = (geste, t0) => {
+      win.setTimeout(() => {
+        if (geste.entschieden) {
+          return;
+        }
+        let da;
+        try {
+          da = geste.hdrs.some(h => msgStillInFolder(h));
+        } catch (e) {
+          log("swipe check error", e);
+          da = false;
+        }
+        const dauer = jetzt() - t0;
+        if (!da || dauer >= WISCH_PAPIERKORB_FRIST_MS) {
+          nachsehen(geste, 0);
+          return;
+        }
+        if (dauer >= WISCH_PAPIERKORB_ZURUECK_MS) {
+          zurueckHolen(geste);
+        }
+        bisWeg(geste, t0);
+      }, geste.zurueckGeholt ? WISCH_PAPIERKORB_TAKT_MS : WISCH_PAPIERKORB_ZURUECK_MS);
     };
     const nachsehen = (geste, ms) => {
       win.setTimeout(() => {

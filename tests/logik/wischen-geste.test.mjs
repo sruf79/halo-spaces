@@ -300,3 +300,35 @@ test("Wischen (Geste): zweiter Wisch auf dieselbe Zeile, bevor der Server die L�
   await a.wische(r0, a.ganz, 400);
   assert.deepEqual(a.geloescht, ["M"]);
 });
+
+test("Wischen (Geste): Papierkorb ohne Bestätigung – Karte nach 1,5 s zurück, gesperrt bis die Mail weg ist, spätestens 30 s", async () => {
+  const a = aufbau(["M", "K"]);
+  const r0 = a.zeilen[0];
+  await a.wische(r0, a.ganz, 400);
+  assert.deepEqual(a.geloescht, ["M"]);
+  assert.match(r0.karte.style.transform ?? "", /translateX/); // hinausgeschoben
+  await a.warte(1500);
+  assert.ok(!r0.karte.style.transform, "Karte nach 1,5 s zurück");
+  // der Server arbeitet noch: auch nach 1,5 s kein zweiter Auftrag
+  await a.wische(r0, a.ganz, 400);
+  await a.warte(5000);
+  await a.wische(r0, a.ganz, 400);
+  assert.deepEqual(a.geloescht, ["M"]);
+  // nach 30 s ohne Erfolg ist die Mail wieder frei
+  await a.warte(30000);
+  await a.wische(r0, a.ganz, 400);
+  assert.deepEqual(a.geloescht, ["M", "M"]);
+  // verschwindet die Mail nach dem Zurückholen der Karte, ist die Sperre gleich gelöst, nicht erst nach 30 s
+  const b = aufbau(["M", "K"]);
+  const s0 = b.zeilen[0];
+  await b.wische(s0, b.ganz, 400);
+  await b.warte(3000); // Karte ist zurück, Mail liegt noch im Ordner
+  await b.wische(s0, b.ganz, 400);
+  assert.deepEqual(b.geloescht, ["M"]);
+  // Server bestätigt: Mail ist weg; danach liegt sie (gleiche Kennung) wieder dort und ist frei für einen Wisch
+  b.imOrdner.delete(b.mail("M").messageKey);
+  await b.warte(1000);
+  b.imOrdner.add(b.mail("M").messageKey);
+  await b.wische(s0, b.ganz, 400);
+  assert.deepEqual(b.geloescht, ["M", "M"], "Sperre lange vor 30 s gelöst");
+});

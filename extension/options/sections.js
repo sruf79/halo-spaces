@@ -35,10 +35,12 @@ var SECTIONS = t => [
     { key: "undoSend", type: "select", options: [0, 10, 20, 30], labels: { 0: t("Off") }, unit: t("seconds"),
       label: t("Undo Send"), hint: t("Time to take a sent message back.") },
     { key: "followUp", label: t("Follow-Up Suggestions"), hint: t("Above the inbox: your messages that got no reply.") },
-    { key: "senderLogos", label: t("Logos from sender websites"),
-      hint: t("Only from the sender’s own website."), info: t("Favicon or BIMI logo of the sender’s domain. Off: no outside requests.") },
-    { key: "macContactPhotos", mac: true, label: t("Photos from the Contacts app"),
-      hint: t("macOS asks for access once.") },
+    // ein Schalter für alle Kontaktbilder (Fotos, Kontakte-App, Logos); keywords: weitere Suchbegriffe für die Suche
+    // der Einstellungen (sie sieht nur Bereich, Name und Erklärzeile), damit auch die alten Namen treffen
+    { key: "contactPhotos", label: t("Show contact photos in the message list"),
+      hint: t("Sender websites are asked for their logos."),
+      info: t("Photos from the address book and, on the Mac, from the Contacts app (macOS asks for access once), plus the logo of the sender’s website (BIMI or icon). Off: no outside requests."),
+      keywords: ["logo", "logos", "BIMI", "favicon", "avatar", "photo", "picture", "contact"] },
     { key: "darkMessages", needs: "darkReader", label: t("Dark backgrounds for messages"),
       hint: t("In dark mode."), info: t("Thunderbird recolours HTML messages carefully. Images stay as they are.") },
     { key: "plainTextSystemFont", label: t("Messages in system font"),

@@ -956,6 +956,9 @@ def create_profile(xpi, port, dark=False, prefix="halo-test-"):
             "dom.min_background_timeout_value": 4,
             # das macOS-Adressbuch (echte Kontakte) nicht einbinden
             "ldap_2.servers.osx.position": 0,
+            # Kontaktbilder sind von Haus aus an: die Kontakte-App trotzdem nie abfragen (der Zugriffsdialog von macOS
+            # hielte den Testrechner an); gilt auch für update_test.py und alle Profile über create_profile()
+            "extensions.mailcards.contactsAppQuery": False,
             # Marionette schaltet Add-on-Updates beim Start ab, sofern hier nichts steht; die Vorbereitung
             # schaltet sie erst danach wieder ein – unter Last (ESR in der CI) zu spät für die Prüfung
             # beim Start nach 20 s. Die Abfrage der updates.json blockt die Vorbereitung weiterhin.
@@ -2388,47 +2391,66 @@ def maillist_checks(m, results):
           out.kept = ["menu_showFolderPane", "menu_showMessage", "appmenu_showFolderPane", "appmenu_showMessage"].filter(id => el(id) && !el(id).hidden);
           return out;""")
         good = [0, 2, False, 0, True]
-        ok = (res["items"][:2] == ["Show Contact Photo", "|"]
+        # (Kontaktbilder stehen nur noch in den Einstellungen: das Menü beginnt ohne Trennlinie mit der Sortierung)
+        ok = (res["items"] and res["items"][0] != "|" and res["items"][-1] != "|" and "Show Contact Photo" not in res["items"]
               and not any(i in ("Table View", "Cards View", "Card View", "Table View: Classic", "Hide Message List Header") for i in res["items"])
               and all(res[k] == good for k in ("table", "cmdTable", "classic", "wide"))
               and res["hidden"] == [] and len(res["kept"]) == 4)
         return ok, f"{res}"
     check("Mailliste: nur Kartenansicht, keine Wahl Tabelle/Layout im Drei-Punkte-Menü und unter Ansicht → Layout, gespeicherte Tabelle und andere Layouts werden auf Karten umgestellt", view_choice_menu, results)
 
-    def contact_photo_menu():
-        # Drei-Punkte-Menü: „Show Contact Photo“ zum Abhaken; aus: kein Bild, Text rückt an die Punkt-Spalte (16 px);
-        # wirkt sofort und bleibt als Einstellung; oberster Eintrag des Menüs (die Wahl Tabelle/Karten ist gestrichen)
+    def contact_photos_switch():
+        # Ein Schalter „Show contact photos in the message list“ (Einstellungen, setSetting wie die Optionsseite) statt
+        # „Show Contact Photo“ im Drei-Punkte-Menü: aus wirkt sofort (kein Bild, Text rückt an die Punkt-Spalte, Punkt
+        # neben dem Absender), bleibt als Einstellung und fragt keine Absender-Website nach einem Logo (BIMI-Abfrage und
+        # Abruf mitgezählt, beide ohne Netz: Domain unter .invalid, Abruf ersetzt); wieder ein: Bilder sofort zurück,
+        # das gemerkte „kein Bild“ ist vergessen und das Logo wird wieder gesucht
         res = m.js(MAILLIST_JS + r"""
           await showFolder(); await asCards(); await ruhig(500);
-          const PREF = "extensions.mailcards.contactPhotos";
-          const popup = ad.getElementById("threadPaneDisplayContext"), item = ad.getElementById("mcContactPhoto");
-          const open = async () => { popup.openPopup(ad.getElementById("threadTree"), "after_end"); await until(() => popup.state == "open", 3000); await ruhig(300);
-                                     const r = { checked: item?.hasAttribute("checked") && item.getAttribute("checked") != "false", disabled: !!item?.disabled };
-                                     popup.hidePopup(); await ruhig(300); return r; };
+          const { ExtensionParent } = ChromeUtils.importESModule("resource://gre/modules/ExtensionParent.sys.mjs");
+          const g = ExtensionParent.GlobalManager.getExtension("%s").experimentAPIManager.global;
+          const api = Cu.evalInSandbox("mailCards.prototype.getAPI({})", g).mailCards, enh = Cu.waiveXrays(Cu.evalInSandbox("enhancer", g));
+          const PREF = "extensions.mailcards.contactPhotos", DOM = "halo-logo-" + Date.now() + ".invalid", who = "news@shop." + DOM;
           const look = () => { const r = cards().find(x => !props(x).includes("dummy")); if (!r) return null;
             const av = r.querySelector(".mc-avatar"), box = r.querySelector(".card-container"), main = r.querySelector(".card-container > .thread-card-column:not(.read-status-column, :has(> .read-status))");
             // senkrechte Mitte des Punkts (10 px) gegenüber der Absenderzeile
             const sr = r.querySelector(".sender")?.getBoundingClientRect(), bt = box.getBoundingClientRect().top;
             const dot = bt + parseFloat(cs(r.querySelector(".read-status")).top) + 5;
             return { avatar: av ? cs(av).display : null, indent: Math.round(main.getBoundingClientRect().left - box.getBoundingClientRect().left),
-                     dotInSender: !!sr && dot >= sr.top && dot <= sr.bottom, dot: Math.round(dot - bt), sender: sr && [Math.round(sr.top - bt), Math.round(sr.bottom - bt)] }; };
-          const shownItems = () => [...popup.children].filter(e => !e.hidden).map(e => e.id || e.localName);
-          const out = { label: item?.getAttribute("label"), order: shownItems().slice(0, 2) };
+                     dotInSender: !!sr && dot >= sr.top && dot <= sr.bottom }; };
+          // Anfragen nach außen mitzählen, ohne ins Netz zu gehen: der echte Abruf sperrt .invalid ohnehin vor jeder Anfrage
+          // (isPublicHttps), darum wird er ersetzt; die BIMI-Abfrage (DNS) an diesem Resolver ebenso
+          Cu.evalInSandbox(`globalThis.__mcRealFetch = fetchWithTimeout; globalThis.__mcSeen = [];
+            fetchWithTimeout = async (win, url) => { __mcSeen.push(url); throw new Error("Prüfung: kein Netz"); };
+            enhancer.avatars.bimi = async (win, d) => { __mcSeen.push("bimi:" + d); return null; };`, g);
+          const requests = () => Cu.evalInSandbox(`__mcSeen.filter(u => u.includes("${DOM}")).length`, g);
+          const out = { menuItem: !!ad.getElementById("mcContactPhoto") };
           try {
-            out.on = { ...(await open()), ...look() };
-            item.doCommand(); await ruhig(600);
-            out.off = { ...(await open()), ...look(), pref: Services.prefs.getBoolPref(PREF, true) };
-            item.doCommand(); await ruhig(600);
-            out.back = { ...look(), pref: Services.prefs.prefHasUserValue(PREF) };
-          } finally { Services.prefs.clearUserPref(PREF); await ruhig(300); }
-          return out;""")
-        on, off, back = res.get("on", {}), res.get("off", {}), res.get("back", {})
-        ok = (res["label"] == "Show Contact Photo" and res["order"][0] == "mcContactPhoto" and res["order"][1] == "separatorBeforeHideThreadHeaderOption"
-              and on.get("checked") and not on.get("disabled") and on.get("avatar") == "flex" and on.get("indent", 0) - off.get("indent", 0) >= 40
-              and not off.get("checked") and off.get("avatar") == "none" and off.get("indent", 99) <= 30 and off.get("pref") is False and off.get("dotInSender")
-              and back.get("avatar") == "flex" and back.get("pref") is False)
+            out.on = look();
+            await api.setSetting("contactPhotos", false);
+            await until(() => look()?.avatar == "none", 3000);
+            out.off = { ...look(), pref: Services.prefs.getBoolPref(PREF, true), stored: Services.prefs.prefHasUserValue(PREF) };
+            out.offLogo = await enh.avatars.resolve(who, { name: "Shop" });
+            await ruhig(1500); // (Zeit für eine Anfrage, die nicht kommen darf)
+            out.offRequests = requests();
+            await api.setSetting("contactPhotos", true);
+            await until(() => look()?.avatar == "flex", 3000);
+            out.back = { ...look(), stored: Services.prefs.prefHasUserValue(PREF), forgotten: enh.avatars.peek(who) === undefined };
+            enh.avatars.resolve(who, { name: "Shop" });
+            out.onRequests = (await until(() => requests() > 0, 10000)) ? requests() : 0;
+          } finally {
+            Cu.evalInSandbox("fetchWithTimeout = __mcRealFetch; delete enhancer.avatars.bimi; delete globalThis.__mcRealFetch; delete globalThis.__mcSeen;", g);
+            Services.prefs.clearUserPref(PREF); await ruhig(300);
+          }
+          return out;""" % ADDON_ID)
+        on, off, back = res.get("on") or {}, res.get("off") or {}, res.get("back") or {}
+        ok = (not res.get("menuItem") and on.get("avatar") == "flex" and on.get("indent", 0) - off.get("indent", 0) >= 40
+              and off.get("avatar") == "none" and off.get("indent", 99) <= 30 and off.get("dotInSender") and off.get("pref") is False
+              and off.get("stored") and res.get("offLogo") is None and res.get("offRequests") == 0
+              and back.get("avatar") == "flex" and back.get("stored") is False and back.get("forgotten") and res.get("onRequests", 0) > 0)
         return ok, f"{res}"
-    check("Mailliste: Kontaktfoto im Drei-Punkte-Menü ein-/ausschaltbar (sofort, als Einstellung gespeichert, oberster Eintrag, ohne Foto Punkt neben dem Absender)", contact_photo_menu, results)
+    check("Kontaktbilder: ein Schalter in den Einstellungen statt im Drei-Punkte-Menü; aus wirkt sofort (ohne Bild Punkt neben dem Absender) "
+          "und fragt keine Absender-Website nach einem Logo, wieder ein sucht das Logo neu", contact_photos_switch, results)
 
     def thread_sender():
         # zugeklappt: Name und Bild der neuesten Mail (Carla), aufgeklappt die Wurzel (Ben)
@@ -8390,6 +8412,98 @@ def compose_checks(m, results):
         return ok, f"{res}"
     check("Verfassen: Ampel (Mac), Kapseln und Senden auf einer Linie 26 px unter der Oberkante, Ampel 26 px vom linken Rand, Senden-Gruppe 8 px vor dem rechten Rand, keine Kapsel unter der Ampel; Klick oben in die Kapsel trifft sie", compose_toolbar_line, results)
 
+    def compose_narrow():
+        # Schmales Verfassen-Fenster (Maintainer 19.12.2026: „es wurde keine mindestbreite für das verfassen-fenster
+        # definiert“, Überlauf wie im Hauptfenster): Mindestbreite (185, Windows mit eigenen Fensterknöpfen 310), bei ihr,
+        # 300, 450 und 600 nichts unter Ampel, Fensterknöpfen oder Senden, keine Kapsel und kein Element der Formatleiste
+        # halb, Senden und » sichtbar (sobald etwas fehlt), Formatleiste einzeilig; » löst Rechtschreibung, Speichern,
+        # Adressbuch und Anhang aus. Mit HALO_SHOTS Bilder des Fensters
+        shot = "true" if os.environ.get("HALO_SHOTS") else "false"
+        res = m.js(COMPOSE_CHECK_JS + r"""
+          const SHOT = %s, PREF = "extensions.mailcards.composeFormatBar", win = Services.appinfo.OS == "WINNT";
+          const out = { os: Services.appinfo.OS, dark, min: win ? 310 : 185, breiten: [], bilder: {} };
+          const r1 = x => Math.round(x * 10) / 10;
+          Services.prefs.setBoolPref(PREF, true);
+          try {
+            return await withCompose({ to: "Anna Beispiel <anna@example.invalid>", subject: "Besprechung der Planung für das nächste Quartal" }, async (cw, cd) => {
+              const tb = cd.getElementById("composeToolbar2"), fmt = cd.getElementById("FormatToolbar"), send = cd.getElementById("button-send");
+              const more = () => cd.getElementById("mcComposeOverflow");
+              cw.resizeTo(100, 700); await till(() => cw.innerWidth <= out.min, 3000); await ruhig(700);
+              out.kleinste = cw.innerWidth;
+              // natürliche Breite jeder Kapsel bei großem Fenster: bei keiner Breite darf eine sichtbare Kapsel schmaler werden
+              // (Abnahme 23.12.2026: bei 600 auf 61 statt 84 px gestaucht)
+              cw.resizeTo(1100 + cw.outerWidth - cw.innerWidth, 700); await till(() => cw.innerWidth == 1100, 3000); await ruhig(700);
+              const natuerlich = {};
+              for (const c of tb.querySelectorAll(":scope > :is(toolbarbutton, toolbaritem)")) if (vis(c) && c.id != "mcComposeOverflow") natuerlich[c.id] = c.getBoundingClientRect().width;
+              out.natuerlich = natuerlich;
+              for (const breite of [out.min, 300, 450, 600]) {
+                // resizeTo setzt die Außenbreite: unter Windows liegen 16 px Fensterrand dazwischen (Lauf 51322503227: 434 statt 450)
+                cw.resizeTo(breite + cw.outerWidth - cw.innerWidth, 700); await till(() => cw.innerWidth == breite, 3000); await ruhig(700);
+                const R = e => e.getBoundingClientRect(), o = { w: cw.innerWidth, bad: [] };
+                const bb = cd.querySelector("#titlebar .titlebar-buttonbox"), box = cd.getElementById("mcComposeWinButtons");
+                // Sperrflächen: Ampel, ≡, Fensterknöpfe, Senden-Gruppe
+                const fest = [];
+                if (out.os == "Darwin" && bb && vis(bb)) fest.push(["Ampel", { left: R(bb).left, right: R(bb).left + 54 }]);
+                for (const id of ["mcComposeMenu", "mcComposeWinButtons", "button-send", "mcSendLater"]) {
+                  const e = cd.getElementById(id); if (vis(e)) fest.push([id, R(e)]); }
+                const caps = [...tb.querySelectorAll(":scope > :is(toolbarbutton, toolbaritem)")].filter(b => vis(b) && !["button-send", "mcSendLater", "mcComposeMenu", "mcComposeWinButtons"].includes(b.id));
+                const alle = [...fest, ...caps.map(c => [c.id, R(c)])].sort((a, b) => a[1].left - b[1].left);
+                for (const c of caps) if (natuerlich[c.id] && c.getBoundingClientRect().width < natuerlich[c.id] - 1) o.bad.push(c.id + " gestaucht auf " + r1(c.getBoundingClientRect().width) + " statt " + r1(natuerlich[c.id]));
+                for (const [n, r] of alle) if (r.left < -0.5 || r.right > cw.innerWidth + 0.5) o.bad.push(n + " außerhalb");
+                alle.forEach(([n, r], i) => { if (i && r.left < alle[i - 1][1].right - 0.5) o.bad.push(n + " auf " + alle[i - 1][0]); });
+                o.sichtbar = caps.map(c => c.id); o.weg = [...tb.querySelectorAll(":scope > [mc-squeezed]")].map(b => b.id);
+                o.fmtWeg = [...fmt.querySelectorAll(":scope > [mc-squeezed]")].length;
+                o.send = vis(send); o.more = vis(more());
+                if (!o.send) o.bad.push("Senden fehlt");
+                if (o.more != (o.weg.length + o.fmtWeg > 0)) o.bad.push("» " + (o.more ? "ohne Ausgeblendetes" : "fehlt"));
+                // schmal ohne Kapsel: Senden, dann » direkt neben Ampel bzw. ≡
+                if (!caps.filter(c => c != more()).length && o.more) {
+                  const links = Math.max(0, ...fest.filter(([n]) => n == "Ampel" || n == "mcComposeMenu").map(([, r]) => r.right));
+                  if (!(R(send).left >= links && R(send).left - links <= 12 && R(more()).left > R(send).right && R(more()).left - R(send).right <= 24)) o.bad.push("Senden und » nicht neben der Ampel"); }
+                const items = [...fmt.children].filter(e => vis(e));
+                const mids = items.map(e => R(e).top + R(e).height / 2);
+                o.fmt = { n: items.length, h: r1(R(fmt).height), streu: items.length ? r1(Math.max(...mids) - Math.min(...mids)) : 0,
+                          rechts: items.length ? r1(Math.max(...items.map(e => R(e).right))) : 0 };
+                if (o.fmt.streu > 3 || o.fmt.h > 44 || o.fmt.rechts > cw.innerWidth + 0.5) o.bad.push("Formatleiste nicht einzeilig bzw. abgeschnitten");
+                // Kopfzeilen bleiben im Fenster, die Empfänger scrollen nicht waagrecht
+                const rc = cd.getElementById("recipientsContainer"); if (rc.scrollWidth > rc.clientWidth + 1) o.bad.push("Empfänger breiter als das Fenster");
+                for (const id of ["msgSubject", "msgIdentity", "toAddrInput"]) { const e = cd.getElementById(id); if (vis(e) && R(e).right > cw.innerWidth + 0.5) o.bad.push(id + " über den Rand"); }
+                if (SHOT) { const bm = await cw.browsingContext.currentWindowGlobal.drawSnapshot(new cw.DOMRect(0, 0, cw.innerWidth, 330), 2, "white");
+                  const cv = cd.createElementNS("http://www.w3.org/1999/xhtml", "canvas"); cv.width = bm.width; cv.height = bm.height;
+                  cv.getContext("2d").drawImage(bm, 0, 0); out.bilder[String(breite)] = cv.toDataURL("image/png").split(",")[1]; }
+                out.breiten.push(o);
+              }
+              // » bei Mindestbreite: die Befehle der ausgeblendeten Knöpfe laufen über den Knopf selbst
+              cw.resizeTo(out.min, 700); await till(() => cw.innerWidth == out.min, 3000); await ruhig(700);
+              const menue = async () => { more().doCommand(); return await till(() => { const p = cd.getElementById("mcComposeOverflowMenu"); return p?.state == "open" && p; }, 3000); };
+              let menu = await menue();
+              out.menue = menu ? [...menu.children].map(i => i.getAttribute("mc-item")).filter(Boolean) : [];
+              // Schrift und Größe: im Menü als Untermenü; unter Windows (Mindestbreite 310 wegen ≡ und Fensterknöpfen in der
+              // Kapselzeile) hat die Formatleiste darunter Platz für sie, dann stehen sie ganz sichtbar in der Leiste (-1)
+              out.unter = ["FontFaceSelect", "AbsoluteFontSizeButton"].map(id => { const sub = menu?.querySelector(`:scope > menu[mc-item="${id}"] > menupopup`), e = cd.getElementById(id);
+                return sub ? sub.children.length : e && vis(e) && !e.hasAttribute("mc-squeezed") && e.getBoundingClientRect().right <= cw.innerWidth + 0.5 ? -1 : 0; });
+              const hits = [];
+              for (const id of ["spellingButton", "button-save", "button-address", "button-attach"]) {
+                const b = cd.getElementById(id), i = menu?.querySelector(`:scope > [mc-item="${id}"]`);
+                if (!b || !i) continue;
+                b.doCommand = () => hits.push(id); try { i.doCommand(); } finally { delete b.doCommand; } }
+              out.hits = hits;
+              menu?.hidePopup(); await ruhig(300);
+              // echter Befehl als Stichprobe: „Contacts“ (Adressbuch) öffnet das Kontakte-Fenster
+              menu = await menue(); const k = menu?.querySelector(':scope > [mc-item="button-contacts"]'), feld = cd.getElementById("mcContactPicker");
+              if (k) { k.doCommand(); menu.hidePopup(); await till(() => feld?.state == "open", 3000); out.kontakte = feld?.state == "open"; feld?.hidePopup(); await ruhig(300); }
+              return out; });
+          } finally { Services.prefs.clearUserPref(PREF); }""" % shot)
+        bilder = res.pop("bilder", None) if isinstance(res, dict) else None
+        save_shots(bilder, "verfassen-schmal", res.get("dark"))
+        erwartet = [i for i in ("spellingButton", "button-save", "button-address", "button-attach") if i in res.get("menue", [])]
+        ok = (res.get("kleinste") == res.get("min") and len(res.get("breiten", [])) == 4 and len(res.get("natuerlich", {})) >= 4
+              and all(not o.get("bad") for o in res["breiten"]) and res["breiten"][0].get("more")
+              and {"spellingButton", "button-save"} <= set(res.get("menue", [])) and res.get("hits") == erwartet and len(erwartet) >= 3
+              and res.get("kontakte") is True and all(n > 3 or (n == -1 and res.get("os") == "WINNT") for n in res.get("unter", [0])))
+        return ok, f"{res}"
+    check("Verfassen schmal: Mindestbreite wie das Vorbild, bei ihr, 300, 450 und 600 keine Kapsel halb oder unter Ampel bzw. Fensterknöpfen, Formatleiste einzeilig, » löst die ausgeblendeten Funktionen aus", compose_narrow, results)
+
     def compose_no_title():
         # Kein Titeltext („Write: …“) im Verfassen-Fenster (Maintainer 19.11.2026: „das fenster hat eine überschrift
         # welche ausgeblendet werden muss“); der Fenstertitel selbst bleibt für Menü „Window“ und Fensterliste.
@@ -11842,6 +11956,9 @@ def menu_checks(m, results):
           // macOS: Bereiche im Fenster-Menü (der echte Eintrag „zoomWindow“, nicht der gleichnamige Befehl) – nur sichtbare
           // Einträge stehen im nativen Menü und damit in der Hilfe-Suche von macOS
           if (d.getElementById("windowPopup")) out.windowPopup = await show("windowPopup");
+          // „Activity“: am Mac im Fenster-Menü (mit Trennlinie davor), sonst unter Troubleshooting; ohne Tastenkürzel
+          const act = d.getElementById("activityManager");
+          out.activity = [act?.parentNode?.id, act?.getAttribute("label"), act?.hasAttribute("key"), act?.previousElementSibling?.classList?.contains("mc-menu-sep")];
           out.calInMail = d.getElementById("calChangeViewWeek")?.getAttribute("disabled");
           out.sortInMail = d.getElementById("viewSortMenu")?.getAttribute("disabled");
           // Häkchen am aktiven Bereich (Fenster-Menü bzw. Ansicht), nur dort
@@ -11872,7 +11989,10 @@ def menu_checks(m, results):
               # Thunderbird blendet beide beim Öffnen selbst wieder ein (InitMessageMenu, view_init) – sie bleiben ausgeblendet
               and "Open Message" not in mail and "Message Body As" not in res["menu_View_Popup"]
               and "Troubleshooting" in res.get("menu_HelpPopup", []) and "halo.spaces" in res["menu_HelpPopup"]
-              and "Error Console" in res.get("mcHelpTroublePopup", []) and len([x for x in res["mcHelpTroublePopup"] if x != "|"]) == 6
+              and "Error Console" in res.get("mcHelpTroublePopup", []) and len([x for x in res["mcHelpTroublePopup"] if x != "|"]) == (5 if mac else 6)
+              and ("Activity" in res.get("mcHelpTroublePopup", [])) != mac
+              and res.get("activity", [])[:3] == (["windowPopup", "Activity", False] if mac else ["mcHelpTroublePopup", "Activity", False])
+              and (not mac or (res["activity"][3] and res["windowPopup"][-2:] == ["|", "Activity"]))
               and res.get("mcViewMessagePopup", [])[:3] == ["Original HTML", "Simple HTML", "Plain Text"]
               and (not mac or all(x in res.get("windowPopup", []) for x in ["Mail", "Address Book", "Calendar", "Tasks", "Chat"]))
               and res.get("checkedMail") == ["Mail"] and res.get("checkedCal") == ["Calendar"]
@@ -21778,6 +21898,72 @@ def run_checks(m, version, profile, results):
         return ok, f"{res}"
     check("Symbolleiste (Mail): Knöpfe stehen beim Öffnen des Fensters sofort richtig – ohne gemerkte Stelle erst eingeblendet, wenn sie "
           "feststeht, nie ein sichtbarer Sprung; ohne Messung erscheinen sie von selbst", toolbar_start_place, results)
+
+    def list_header_start_place():
+        # Kapsel Filter/„…“ der Mailliste (#mcListHeader .mc-lh-tools) beim Öffnen des Hauptfensters: in jedem Bild, in dem
+        # sie sichtbar ist, an ihrer Endlage und nie über den Knöpfen der Symbolleiste (früher rund 2 s an falscher Stelle,
+        # zeitweise über Archiv/Löschen/Junk). Mit und ohne gemerkte Stelle
+        res = m.js(r"""
+          const { ExtensionParent } = ChromeUtils.importESModule("resource://gre/modules/ExtensionParent.sys.mjs");
+          const g = ExtensionParent.GlobalManager.getExtension("%s").experimentAPIManager.global;
+          const T = Cu.evalInSandbox("ToolbarStart", g), PREF = "extensions.mailcards.toolbarPlace";
+          const vorher = Services.prefs.getStringPref(PREF, "");
+          const out = { starts: {} };
+          let nw = null;
+          const zu = async () => { if (nw) { nw.close(); await bis(() => nw.closed, "zweites Fenster zu", 5000); nw = null; } };
+          const auf = async (name, gemerkt) => {
+            await zu();
+            await ruhig(300); w.clearTimeout(w.__mcBarSave); w.__mcBarSave = null;
+            if (gemerkt) Services.prefs.setStringPref(PREF, JSON.stringify(gemerkt)); else Services.prefs.clearUserPref(PREF);
+            nw = w.openDialog("chrome://messenger/content/messenger.xhtml", "_blank", "chrome,all,dialog=no");
+            const x = nw;
+            await bis(() => x.__mcBarStart, "Fenster wartet auf seine Stelle", 15000);
+            const st = { gemerkt: !!x.__mcBarStart.held, mitLh: !!x.__mcBarStart.held?.lh, bilder: [] }, t0 = x.performance.now();
+            let ende = 0;
+            await new Promise(fertig => {
+              const bild = () => {
+                const jetzt = x.performance.now(), dd = x.document, box = dd.getElementById("mcListHeader");
+                const tools = box?.querySelector(".mc-lh-tools"), cs = box && x.getComputedStyle(box);
+                if (tools && cs.display != "none") {
+                  const r = tools.getBoundingClientRect();
+                  const knoepfe = [...dd.getElementById("unifiedToolbarContent").children].filter(li => li.getAttribute("item-id") != "spacer" && li.getBoundingClientRect().width)
+                    .map(li => li.getBoundingClientRect().left);
+                  const o = Math.round(100 * cs.opacity);
+                  st.bilder.push({ t: Math.round(jetzt - t0), o, links: Math.round(r.left * 2) / 2, rechts: Math.round(r.right * 2) / 2, breite: r.width,
+                    knopf: knoepfe.length ? Math.min(...knoepfe) : null, symbole: tools.querySelectorAll("button").length });
+                }
+                if (!x.__mcBarStart && !x.document.documentElement.hasAttribute("mc-lh-wait") && !x.document.documentElement.hasAttribute("mc-bar-wait")) ende ||= jetzt;
+                if ((ende && jetzt - ende > 1500) || jetzt - t0 > 15000) fertig(); else x.requestAnimationFrame(bild);
+              };
+              x.requestAnimationFrame(bild);
+            });
+            st.fertig = !!ende;
+            const sichtbar = st.bilder.filter(b => b.o > 2 && b.breite > 0);
+            const ziel = sichtbar.at(-1);
+            st.n = sichtbar.length; st.ziel = ziel;
+            st.falsch = ziel ? sichtbar.filter(b => Math.abs(b.links - ziel.links) > 1 || Math.abs(b.rechts - ziel.rechts) > 1).slice(0, 3) : [];
+            st.ueber = sichtbar.filter(b => b.knopf != null && b.rechts > b.knopf + 1).slice(0, 3);
+            st.leer = sichtbar.filter(b => b.symbole < 2).length;
+            st.bilder = null;
+            out.starts[name] = st;
+            return x;
+          };
+          try {
+            await toMail();
+            let x = await auf("ohne", null);
+            const place = { key: T.key(x), ...T.read(x), x: T.places(x) };
+            await auf("mit", place);
+          } finally {
+            await zu(); w.focus();
+            if (vorher) Services.prefs.setStringPref(PREF, vorher); else Services.prefs.clearUserPref(PREF);
+            await ruhig(400);
+          }
+          return out;""" % ADDON_ID)
+        ok = all(x["fertig"] and x["n"] > 0 and not x["falsch"] and not x["ueber"] and not x["leer"] for x in res["starts"].values()) \
+            and res["starts"]["mit"]["gemerkt"] and res["starts"]["mit"]["mitLh"]
+        return ok, f"{res}"
+    check("Symbolleiste (Mail): die Kapsel Filter/„…“ über der Mailliste erscheint beim Öffnen des Fensters erst an ihrer Endlage – "
+          "nie an falscher Stelle, nie über den Knöpfen, nie leer", list_header_start_place, results)
 
     # Begrüßung (Variante D): gemeinsame Hilfen – Fenster öffnen, auf eine Seite warten (Übergang zu Ende, nicht auf
     # Zeit: verdeckte Fenster drosseln Übergänge stark), Tasten, abgeschnittene Inhalte
@@ -33087,8 +33273,8 @@ Neu
                    "cv.getContext('2d').drawImage(bm, 0, 0); return cv.toDataURL('image/png').split(',')[1]; };\n") % ("true" if os.environ.get("HALO_SHOTS") else "false")
         res = m.js(shot_js + r"""
           const thanked = [];
-          const settings = { mac: true, darkReader: true, fullConversation: true, unreadTint: false, undoSend: 10, senderLogos: true,
-            macContactPhotos: false, darkMessages: true, plainTextSystemFont: true, calendarEmoji: true,
+          const settings = { mac: true, darkReader: true, fullConversation: true, unreadTint: false, undoSend: 10, contactPhotos: true,
+            darkMessages: true, plainTextSystemFont: true, calendarEmoji: true,
             emojiCustom: "", weather: false, weatherPlace: "", calendarOffline: false, fifthSpace: "chat", fifthSpaceAddon: "",
             fifthSpaceUrl: "", fifthSpaceAddons: [], earlyTheme: false, sidebarGlow: true, debug: false, thanksDue: true };
           const obs = { observe(doc) {
@@ -39663,8 +39849,8 @@ Neu
         # Die Seite läuft hier in einem Testfenster mit nachgebildeter Schnittstelle (die echte liegt im Erweiterungsprozess)
         res = m.js(SNAP_JS + r"""
           const saved = [];
-          const settings = { mac: true, darkReader: true, fullConversation: true, unreadTint: false, undoSend: 10, senderLogos: true,
-            macContactPhotos: false, darkMessages: true, plainTextSystemFont: true, calendarEmoji: true,
+          const settings = { mac: true, darkReader: true, fullConversation: true, unreadTint: false, undoSend: 10, contactPhotos: true,
+            darkMessages: true, plainTextSystemFont: true, calendarEmoji: true,
             emojiCustom: "", weather: false, weatherPlace: "", calendarOffline: false, fifthSpace: "chat", fifthSpaceAddon: "",
             fifthSpaceUrl: "", fifthSpaceAddons: [], earlyTheme: false, sidebarGlow: true, debug: false,
             weatherStatus: "Location access is off.", weatherTone: "warn", weatherLink: true, weatherRecent: [{ label: "Graz, Österreich", lat: 47.07, lon: 15.44 }] };
@@ -39867,8 +40053,8 @@ Neu
 
     def pref_halo_search():
         # Suche der Einstellungen findet die Optionen von halo.spaces („order“ → „Order of spaces“ mit dem Knopf „Reset“ in der
-        # eingeklappten Fehlerbehebung, „logos“ →
-        # „Logos from sender websites“), Treffer wie Thunderbirds eigene markiert; „Show“ öffnet halo.spaces bei der Option
+        # eingeklappten Fehlerbehebung, „logos“ (Suchbegriff) →
+        # „Show contact photos in the message list“), Treffer wie Thunderbirds eigene markiert; „Show“ öffnet halo.spaces bei der Option
         res = m.js(PREFS_OPEN_JS + r"""
           const input = pd.getElementById("searchInput");
           // (die erste Suche baut unter Linux in der CI den Suchindex auf – dort bis zu 10 s; mit der ESR verpuffte der erste
@@ -39892,10 +40078,31 @@ Neu
           tm.closeTab(tm.currentTabInfo); await ruhig(400);
           return out;""")
         ok = (res.get("normal") == 0 and "Order of spaces" in res.get("order", []) and res.get("marked")
-              and res.get("logos") == ["Logos from sender websites"] and "Follow-Up Suggestions" in res.get("follow", [])
-              and res.get("after", {}).get("cat") == "paneMcHalo" and res["after"].get("url", "").endswith("#s-senderLogos") and res["after"].get("search") == "")
+              and res.get("logos") == ["Show contact photos in the message list"] and "Follow-Up Suggestions" in res.get("follow", [])
+              and res.get("after", {}).get("cat") == "paneMcHalo" and res["after"].get("url", "").endswith("#s-contactPhotos") and res["after"].get("search") == "")
         return ok, f"{res}"
     check("Einstellungen: Suche findet die Optionen von halo.spaces, „Show“ zeigt die Option", pref_halo_search, results)
+
+    def pref_search_contact_photos():
+        # Der Schalter der Kontaktbilder ist unter seinen alten und neuen Begriffen findbar: „logo“, „BIMI“ (Suchbegriffe der
+        # Zeile, Thunderbirds Attribut searchkeywords), „photo“, „contact“ (im Namen)
+        res = m.js(PREFS_OPEN_JS + r"""
+          const input = pd.getElementById("searchInput");
+          const fire = q => { input.value = q; input.dispatchEvent(new pw.Event("command", { bubbles: true })); input.dispatchEvent(new pw.Event("input", { bubbles: true })); };
+          const search = async q => { fire(q); const done = () => pd.getElementById("sorry-message-query")?.textContent == q.trim().toLowerCase();
+            if (!await until(done, 6000)) { fire(""); await ruhig(300); fire(q); }
+            await bis(done, "Suche nach " + q + " fertig", 10000); await ruhig(600);
+            return [...pd.querySelectorAll("#paneDeck > .mc-halo-found")].filter(e => !e.hidden && !e.classList.contains("visually-hidden") && e.getBoundingClientRect().height > 0)
+              .map(e => e.querySelector(".mc-halo-found-name").textContent); };
+          const out = {};
+          try {
+            for (const q of ["logo", "BIMI", "photo", "contact"]) out[q] = await search(q);
+          } finally { fire(""); await ruhig(300); tm.closeTab(tm.currentTabInfo); await ruhig(400); }
+          return out;""")
+        name = "Show contact photos in the message list"
+        ok = all(name in (res.get(q) or []) for q in ("logo", "BIMI", "photo", "contact")) and res.get("BIMI") == [name]
+        return ok, f"{res}"
+    check("Einstellungen: Suche findet den Schalter der Kontaktbilder unter „logo“, „BIMI“, „photo“ und „contact“", pref_search_contact_photos, results)
 
     def pref_search_late_start():
         # Thunderbird wählt nach dem Laden des Einstellungs-Tabs die verlangte Kategorie (selectPrefPane, teils Sekunden
@@ -39918,8 +40125,8 @@ Neu
           const state = () => ({ cat: pw.gLastCategory.category, input: input.value, found: found(), marked: pw.gSearchResultsPane.getFindSelection(pw).rangeCount > 0 });
           const out = {};
           try {
-            fire("logos");
-            await bis(() => pd.getElementById("sorry-message-query")?.textContent == "logos", "Suche nach logos fertig", 15000);
+            fire("contact photos");
+            await bis(() => pd.getElementById("sorry-message-query")?.textContent == "contact photos", "Suche nach contact photos fertig", 15000);
             await until(() => found().length > 0, 3000);
             out.before = state();
             await pw.selectPrefPane("paneGeneral"); await ruhig(300);
@@ -39928,7 +40135,7 @@ Neu
             fire("");
             await until(() => pw.gLastCategory.category == "paneGeneral", 3000);
             out.cleared = pw.gLastCategory.category;
-            fire("logos");
+            fire("contact photos");
             await bis(() => pw.gLastCategory.category == "paneSearchResults" && found().length > 0, "zweite Suche", 10000);
             pd.getElementById("category-compose").click();
             await until(() => pw.gLastCategory.category == "paneCompose", 3000);
@@ -39937,7 +40144,7 @@ Neu
             tm.closeTab(tm.currentTabInfo); await ruhig(400);
           }
           return out;""")
-        good = lambda s: s and s["cat"] == "paneSearchResults" and s["input"] == "logos" and "Logos from sender websites" in s["found"] and s["marked"]
+        good = lambda s: s and s["cat"] == "paneSearchResults" and s["input"] == "contact photos" and "Show contact photos in the message list" in s["found"] and s["marked"]
         ok = good(res.get("before")) and good(res.get("after")) and res.get("cleared") == "paneGeneral" and res.get("clicked") == ["paneCompose", ""]
         return ok, f"{res}"
     check("Einstellungen: Suche bleibt stehen, wenn Thunderbirds verspätete Wahl der Startseite nach dem Tippen ankommt", pref_search_late_start, results)
@@ -39951,12 +40158,12 @@ Neu
           const fire = q => { input.value = q; input.dispatchEvent(new pw.Event("command", { bubbles: true })); input.dispatchEvent(new pw.Event("input", { bubbles: true })); };
           const showLogos = async () => {
             const hit = () => [...pd.querySelectorAll("#paneDeck > .mc-halo-found")].find(e => !e.hidden && !e.classList.contains("visually-hidden")
-              && e.getBoundingClientRect().height > 0 && e.querySelector(".mc-halo-found-name")?.textContent == "Logos from sender websites");
-            fire("logos");
-            if (!await until(hit, 6000)) { fire(""); await ruhig(300); fire("logos"); }
-            (await bis(hit, "Treffer „Logos from sender websites“", 10000)).querySelector(".mc-halo-found-show").click();
+              && e.getBoundingClientRect().height > 0 && e.querySelector(".mc-halo-found-name")?.textContent == "Show contact photos in the message list");
+            fire("contact photos");
+            if (!await until(hit, 6000)) { fire(""); await ruhig(300); fire("contact photos"); }
+            (await bis(hit, "Treffer „Show contact photos in the message list“", 10000)).querySelector(".mc-halo-found-show").click();
             const got = await until(() => { const x = pd.querySelector("#mcPane-paneMcHalo > browser"); return pd.getElementById("categories").selectedItem?.value == "paneMcHalo"
-              && x?.currentURI?.ref.startsWith("s-senderLogos") && x.messageManager && x; }, 6000);
+              && x?.currentURI?.ref.startsWith("s-contactPhotos") && x.messageManager && x; }, 6000);
             // (bei Zeitüberschreitung den Zustand mitgeben: Kategorie, Adresse der Seite)
             if (!got) { const x = pd.querySelector("#mcPane-paneMcHalo > browser");
               throw new Error("Zeitüberschreitung nach 6000 ms: halo.spaces bei der Option – " + JSON.stringify({ sel: pd.getElementById("categories").selectedItem?.value,
@@ -39968,7 +40175,7 @@ Neu
           const read = (b, reset) => new Promise(res => {
             const mm = b.messageManager, key = "mc:test-show-" + Math.random();
             mm.addMessageListener(key, msg => res(msg.data));
-            mm.loadFrameScript("data:," + encodeURIComponent(`(() => { let n = 0; const f = () => { const d = content.document, r = d.getElementById("row-senderLogos");
+            mm.loadFrameScript("data:," + encodeURIComponent(`(() => { let n = 0; const f = () => { const d = content.document, r = d.getElementById("row-contactPhotos");
               if (r && (r.classList.contains("found") || ++n > 15)) { const found = r.classList.contains("found");
                 // gemessen, wenn Höhe, Scrollstand und Zeile 300 ms gleich bleiben (Lage, die der Nutzer sieht; bis 3 s)
                 const lage = () => { const x = r.getBoundingClientRect(); return [Math.round(content.innerHeight), Math.round(content.scrollY), Math.round(x.top), Math.round(x.bottom), Math.round(x.height)]; };
@@ -40027,16 +40234,16 @@ Neu
           const input = pd.getElementById("searchInput");
           const fire = q => { input.value = q; input.dispatchEvent(new pw.Event("command", { bubbles: true })); input.dispatchEvent(new pw.Event("input", { bubbles: true })); };
           const hit = () => [...pd.querySelectorAll("#paneDeck > .mc-halo-found")].find(e => !e.hidden && !e.classList.contains("visually-hidden")
-            && e.getBoundingClientRect().height > 0 && e.querySelector(".mc-halo-found-name")?.textContent == "Logos from sender websites");
+            && e.getBoundingClientRect().height > 0 && e.querySelector(".mc-halo-found-name")?.textContent == "Show contact photos in the message list");
           // 1 px schon ab dem Anlegen des Browsers (Regel vor dem Klick): am Element gesetzt kam die Begrenzung in der
           // Linux-CI teils erst nach dem Sprung an (atJump.ih 826), dann prüfte die Prüfung nichts
           const klein = pd.createElementNS("http://www.w3.org/1999/xhtml", "style");
           klein.textContent = "#mcPane-paneMcHalo > browser { max-block-size: 1px !important; }";
           pd.documentElement.append(klein);
           try {
-            fire("logos");
-            if (!await until(hit, 6000)) { fire(""); await ruhig(300); fire("logos"); }
-            const show = (await bis(hit, "Treffer „Logos from sender websites“", 10000)).querySelector(".mc-halo-found-show");
+            fire("contact photos");
+            if (!await until(hit, 6000)) { fire(""); await ruhig(300); fire("contact photos"); }
+            const show = (await bis(hit, "Treffer „Show contact photos in the message list“", 10000)).querySelector(".mc-halo-found-show");
             out.fresh = !box.querySelector("browser");
             show.click();
             const b = await bis(() => box.querySelector("browser")?.messageManager && box.querySelector("browser"), "Browser der halo.spaces-Seite", 6000);
@@ -40045,7 +40252,7 @@ Neu
             const key = "mc:test-late-" + Math.random(), msgs = [];
             b.messageManager.addMessageListener(key, msg => msgs.push(msg.data));
             b.messageManager.loadFrameScript("data:," + encodeURIComponent(`(() => {
-              const pos = () => { const r = content.document.getElementById("row-senderLogos"), x = r?.getBoundingClientRect();
+              const pos = () => { const r = content.document.getElementById("row-contactPhotos"), x = r?.getBoundingClientRect();
                 return x && { ih: Math.round(content.innerHeight), sy: Math.round(content.scrollY), top: Math.round(x.top), bottom: Math.round(x.bottom), found: r.classList.contains("found") }; };
               let sent = false;
               const wait = () => { if (sent) return; const p = pos(); if (p?.found) { sent = true; sendAsyncMessage("${key}", Object.assign({ tag: "found" }, p)); } else content.setTimeout(wait, 10); };
@@ -40090,8 +40297,8 @@ Neu
             try {
               const pw = await bis(() => tm.currentTabInfo.browser?.contentWindow?.document.getElementById("paneDeck") && tm.currentTabInfo.browser.contentWindow, "Einstellungen", 8000);
               const pd = pw.document;
-              const btn = await bis(() => [...pd.querySelectorAll("#paneDeck > .mc-halo-found")].find(e => e.querySelector(".mc-halo-found-name")?.textContent == "Logos from sender websites")
-                ?.querySelector(".mc-halo-found-show"), "Trefferzeile „Logos from sender websites“", 8000);
+              const btn = await bis(() => [...pd.querySelectorAll("#paneDeck > .mc-halo-found")].find(e => e.querySelector(".mc-halo-found-name")?.textContent == "Show contact photos in the message list")
+                ?.querySelector(".mc-halo-found-show"), "Trefferzeile „Show contact photos in the message list“", 8000);
               const box = pd.getElementById("mcPane-paneMcHalo");
               const before = box.querySelector("browser")?.currentURI?.spec || "";
               if (before.includes("options.html")) { out.tries.push("schon geladen"); continue; }
@@ -40102,14 +40309,14 @@ Neu
               btn.click();
               out.tries.push(created ? "lädt gerade" : "eben angelegt");
               const x = await until(() => { const f = box.querySelector("browser"); return pd.getElementById("categories").selectedItem?.value == "paneMcHalo"
-                && f?.currentURI?.ref.startsWith("s-senderLogos") && f.messageManager && f; }, 6000);
+                && f?.currentURI?.ref.startsWith("s-contactPhotos") && f.messageManager && f; }, 6000);
               const f = box.querySelector("browser");
               out.state = { atClick, cat: pd.getElementById("categories").selectedItem?.value, url: (f?.currentURI?.spec || "").replace(/^.*\/options\//, "") };
               if (x) {
                 out.row = await new Promise(res => {
                   const mm = x.messageManager, key = "mc:test-early-" + Math.random();
                   mm.addMessageListener(key, msg => res(msg.data));
-                  mm.loadFrameScript("data:," + encodeURIComponent(`(() => { let n = 0; const f = () => { const d = content.document, r = d.getElementById("row-senderLogos");
+                  mm.loadFrameScript("data:," + encodeURIComponent(`(() => { let n = 0; const f = () => { const d = content.document, r = d.getElementById("row-contactPhotos");
                     if (r && (r.classList.contains("found") || ++n > 15)) { const box = r.getBoundingClientRect();
                       sendAsyncMessage("${key}", { found: r.classList.contains("found"), inView: box.height > 0 && box.top >= 0 && box.bottom <= content.innerHeight });
                     } else content.setTimeout(f, 200); }; f(); })()`), false);
@@ -40122,7 +40329,7 @@ Neu
           }
           return out;""")
         st, row = res.get("state") or {}, res.get("row") or {}
-        ok = st.get("cat") == "paneMcHalo" and st.get("url") == "options.html?in=prefs#s-senderLogos" and not (st.get("atClick") or "").endswith("options.html?in=prefs") \
+        ok = st.get("cat") == "paneMcHalo" and st.get("url") == "options.html?in=prefs#s-contactPhotos" and not (st.get("atClick") or "").endswith("options.html?in=prefs") \
             and isinstance(row, dict) and row.get("found") is True and row.get("inView") is True
         return ok, f"{res}"
     check("Einstellungen: „Show“ zeigt die Option auch, wenn die halo.spaces-Seite gerade erst angelegt und noch nicht geladen ist", pref_halo_show_early, results)
@@ -40384,7 +40591,7 @@ Neu
         titles = [title for title, _ in res["sections"]]
         ok = (titles == ["Appearance & Spaces", "Mail", "Calendar", "Fifth space", "Troubleshooting"]
               and res["sections"][0][1] == ["sidebarGlow", "earlyTheme"]
-              and not {"listWidth", "hideDuplicateContacts", "previewLines", "birthdays"} & set(keys) and "calendarEmoji" in keys and "macContactPhotos" in keys
+              and not {"listWidth", "hideDuplicateContacts", "previewLines", "birthdays"} & set(keys) and "calendarEmoji" in keys and "contactPhotos" in keys and not {"senderLogos", "macContactPhotos"} & set(keys)
               and last == ["calendarOffline", "spacesOrderReset", "debug"] and keys.count("calendarOffline") == 1
               and not {"bundledTheme", "appleIcons"} & set(keys) and res.get("removedInTable") == [] and res.get("escape") == [True, True, True]
               and not res["missing"] and not res["leftover"] and not res["unknown"] and not res["inTable"]
@@ -40760,7 +40967,10 @@ Neu
               await ruhig(800);
               const star = d.getElementById("markFlaggedMenuItem");
               const list = doc?.getElementById("attachmentList");
-              return { taskWin: !(!nw || Cu.isDeadWrapper(nw) || nw.closed),
+              // „Activity“ steht wieder unter Help › Troubleshooting (Original), ohne eigene Beschriftung
+              const act = d.getElementById("activityManager");
+              const actBack = [act?.parentNode?.parentNode?.parentNode?.id || act?.parentNode?.id, act?.getAttribute("label"), !!act?.closest("#windowPopup")];
+              return { actBack, taskWin: !(!nw || Cu.isDeadWrapper(nw) || nw.closed),
                        star: star?.getAttribute("type"), tip: d.getElementById("settingsButton")?.getAttribute("title") || "",
                        hidden: ["markReadMenuItem", "markUnreadMenuItem", "menu_markAsJunk", "menu_markAsNotJunk", "viewMessagesMenu"].filter(id => d.getElementById(id)?.hidden),
                        saves: list ? list.querySelectorAll(".mc-att-save, .mc-att-text").length : -1,
@@ -40795,6 +41005,7 @@ Neu
         v, a, n = out.get("mail") or {}, out.get("aus") or {}, out.get("an") or {}
         ok = ((out.get("aufgabe") or {}).get("win") and v.get("star") is None and "77.0.0" in (v.get("tip") or "")
               and a.get("taskWin") is False and a.get("star") == "checkbox" and a.get("hidden") == [] and "77.0.0" not in a.get("tip", "")
+              and a.get("actBack", [0, 0, True])[2] is False and a.get("actBack")[1] != "Activity"
               and a.get("saves") == 0 and a.get("names", 0) > 0 and a.get("height") == "" and n.get("state") == "open")
         return ok, f"{out}"
     check("Add-ons: Deaktivieren ohne Neustart stellt Menüleiste, Aufgabenfenster, Anhangs-Kacheln und Tooltip der Einstellungen zurück; "
@@ -43112,27 +43323,42 @@ Neu
           "1,8 px in der Kalenderfarbe, ausgeblendet ohne Häkchen, auch bei Gelb und blass (Kalender und Aufgaben)", calendar_list_light, results)
 
     def mac_photos_off():
-        # Einstellungsseite (setSetting) direkt über das Experiment-Modul; den
-        # Abgleich mit den macOS-Kontakten (osascript, echte Kontakte) dabei abklemmen
+        # Kontaktbilder aus (Einstellungsseite, setSetting): keine Abfrage der macOS-Kontakte, auch wenn die Fotoliste
+        # schon eingerichtet ist, und deren Fotos sofort vergessen; Kontaktbilder an, aber im Testprofil
+        # (extensions.mailcards.contactsAppQuery = false): ebenfalls keine Abfrage (der Zugriffsdialog hielte den Testrechner
+        # an). Den Abgleich selbst (osascript, echte Kontakte) dabei abklemmen
         res = m.js('''
           const { ExtensionParent } = ChromeUtils.importESModule("resource://gre/modules/ExtensionParent.sys.mjs");
           const g = ExtensionParent.GlobalManager.getExtension("%s").experimentAPIManager.global;
           const MP = Cu.evalInSandbox("MacPhotos", g); const api = Cu.evalInSandbox("mailCards.prototype.getAPI({})", g).mailCards;
-          const PREF = "extensions.mailcards.macContactPhotos"; const dir = PathUtils.join(PathUtils.profileDir, "mail-cards-photos");
-          const sync = MP.sync; MP.sync = async () => {};
+          const PREF = "extensions.mailcards.contactPhotos", APP = "extensions.mailcards.contactsAppQuery";
+          const dir = PathUtils.join(PathUtils.profileDir, "mail-cards-photos");
+          const sync = MP.sync; let syncs = 0; MP.sync = async () => { syncs++; };
           try {
-            // schon einmal eingerichtet: index.json vorhanden, Pref ohne Wert
-            await IOUtils.makeDirectory(dir, { ignoreExisting: true }); await IOUtils.writeUTF8(PathUtils.join(dir, "index.json"), "[]");
-            Services.prefs.clearUserPref(PREF);
-            const before = (await api.getSettings()).macContactPhotos;
-            await api.setSetting("macContactPhotos", false);
-            return { before, hasValue: Services.prefs.prefHasUserValue(PREF), enabled: await MP.enabled(), shown: (await api.getSettings()).macContactPhotos };
+            // schon einmal eingerichtet: index.json mit einem Foto vorhanden
+            await IOUtils.makeDirectory(dir, { ignoreExisting: true });
+            await IOUtils.writeUTF8(PathUtils.join(dir, "index.json"), JSON.stringify([{ f: "x.img", e: ["foto@example.com"], n: "Foto Test", o: "" }]));
+            const testProfile = { app: Services.prefs.getBoolPref(APP, true), enabled: await MP.enabled() };
+            Services.prefs.setBoolPref(APP, true);
+            await MP.load();
+            const before = { enabled: await MP.enabled(), found: !!MP.lookup(["foto@example.com"]), shown: (await api.getSettings()).contactPhotos };
+            await api.setSetting("contactPhotos", false);
+            const after = { stored: Services.prefs.prefHasUserValue(PREF), enabled: await MP.enabled(), found: !!MP.lookup(["foto@example.com"]),
+                            shown: (await api.getSettings()).contactPhotos, old: "macContactPhotos" in (await api.getSettings()) };
+            await MP.load();
+            after.reloaded = !!MP.lookup(["foto@example.com"]);
+            return { testProfile, before, after, syncs };
           } finally {
-            await IOUtils.remove(dir, { recursive: true }).catch(() => {}); Services.prefs.clearUserPref(PREF); MP.sync = sync;
+            await IOUtils.remove(dir, { recursive: true }).catch(() => {}); Services.prefs.clearUserPref(PREF); Services.prefs.setBoolPref(APP, false);
+            MP.sync = sync; MP.forget();
           }''' % ADDON_ID)
-        ok = res["before"] is True and res["hasValue"] and res["enabled"] is False and res["shown"] is False
+        tp, before, after = res.get("testProfile") or {}, res.get("before") or {}, res.get("after") or {}
+        ok = (tp.get("app") is False and tp.get("enabled") is False and before.get("enabled") is True and before.get("found") and before.get("shown") is True
+              and after.get("stored") and after.get("enabled") is False and not after.get("found") and after.get("shown") is False
+              and not after.get("old") and not after.get("reloaded") and res.get("syncs") == 0)
         return ok, f"{res}"
-    check("Kontaktfotos: Ausschalten auf der Einstellungsseite bleibt aus (trotz vorhandener Fotoliste)", mac_photos_off, results)
+    check("Kontaktfotos: Kontaktbilder aus fragt die Kontakte-App nicht ab und vergisst deren Fotos sofort (auch bei vorhandener Fotoliste), "
+          "das Testprofil fragt nie", mac_photos_off, results)
 
     def local_ab_photo():
         # Foto im lokalen Adressbuch liegt als Datei in <Profil>/Photos (file:-Adresse)

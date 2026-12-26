@@ -323,17 +323,40 @@ class EnhancerMailkarten {
 #threadTree { --mc-status-top: 7px; }`);
   }
 
-  // Kontaktfoto ein-/ausgeschaltet: Stil in allen Mailansichten sofort tauschen
+  // Kontaktbilder ein-/ausgeschaltet (Einstellungen): Stil in allen Mailansichten sofort tauschen, gemerkte Bilder
+  // vergessen (aus: auch Logos und Fotos aus der Kontakte-App), Karten und Mailkopf in allen Fenstern neu zeichnen
   applyContactPhotos() {
     const on = Services.prefs.getBoolPref(CONTACT_PHOTOS_PREF, true);
     if (on == this.contactPhotos) {
       return;
     }
     this.contactPhotos = on;
+    this.avatars.forget();
+    if (on) {
+      MacPhotos.load().then(() => MacPhotos.sync());
+    } else {
+      MacPhotos.forget();
+    }
     for (const win of this.windows) {
-      const style = win.document?.getElementById(STYLE_ID);
-      if (style) {
-        style.textContent = this.cardStyle();
+      try {
+        const style = win.document?.getElementById(STYLE_ID);
+        if (style) {
+          style.textContent = this.cardStyle();
+        }
+        win.threadTree?.invalidate();
+      } catch (e) {
+        log("contact photos error", e);
+      }
+    }
+    for (const doc of this.headerDocs) {
+      const box = doc.defaultView && !doc.defaultView.closed && doc.querySelector(".mc-hdr-avatar");
+      const hdr = box && doc.defaultView.gMessage;
+      if (hdr) {
+        try {
+          this.fillAvatar(box, hdr);
+        } catch (e) {
+          log("header avatar error", e);
+        }
       }
     }
   }
@@ -2202,6 +2225,10 @@ class EnhancerMailkarten {
       return;
     }
     doc.__mcHdrAvatar = true;
+    this.headerDocs.add(doc); // Kontaktbilder ein/aus: Bild im Mailkopf neu befüllen
+    // (beim Schließen wieder heraus: addWinRestorer verwirft seinen Aufräumer dann nur, und die Sammlung hielte
+    //  das Dokument samt Mailansicht des geschlossenen Tabs bis zum Beenden fest)
+    win.addEventListener("unload", () => this.headerDocs.delete(doc), { once: true });
     const run = () => {
       const box = doc.querySelector("#fromRecipient0 .recipient-avatar");
       const hdr = win.gMessage;
@@ -2294,6 +2321,7 @@ class EnhancerMailkarten {
       }
       unhookImip();
       delete doc.__mcHdrAvatar;
+      this.headerDocs.delete(doc);
       delete doc.__mcDateMoves;
       // Datum zurück an seinen Platz, eigene Elemente entfernen
       const meta = doc.getElementById("mcHdrMeta");

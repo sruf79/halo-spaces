@@ -18,7 +18,8 @@
 # gewählt wird ein Eintrag, wenn
 #   A von Hand belegt: in ~/halo-nacht/in-arbeit.tsv (HALO_IN_ARBEIT) steht eine Zeile mit „wer“ = hand, jünger als 3 Tage
 #     (Zeilen der Läufe sperren nie; der nächste Status räumt die Zeile, tests/board.sh);
-#   B auf einem Nebenzweig: der Text nennt (nach dem letzten Vermerk „Fehlversuch“/„zurückgenommen“) einen Commit, der im
+#   B auf einem Nebenzweig: der Text nennt (nach dem letzten Vermerk „Fehlversuch“/„zurückgenommen“, und nur in einem Satz mit
+#     „gebaut“, „committet“ oder „fertig“; Maintainer 25.12.2026) einen Commit, der im
 #     Checkout ~/halo-spaces (HALO_SPACES_REPO) höchstens 14 Tage alt ist, auf einem Zweig liegt und nicht auf main bzw.
 #     origin/main (auch nicht als gleicher Patch); oder ein höchstens 14 Tage alter Zweig trägt die Kurz-Kennung (letzte fünf
 #     Zeichen der Item-ID) im Namen und hat Commits, die nicht auf main sind.
@@ -169,7 +170,9 @@ JETZT_S = int(jetzt.timestamp())
 TAG3, TAG14 = 3 * 86400, 14 * 86400
 def von_hand():   # Frage A: {Item-ID: Grund}
     aus = {}
-    for z in lies(e.get("GW_IN_ARBEIT") or ""):
+    zeilen = lies(e.get("GW_IN_ARBEIT") or "")
+    if not zeilen: warum("Baubar-Prüfung A: %s fehlt oder ist leer – nichts von Hand belegt" % (e.get("GW_IN_ARBEIT") or "in-arbeit.tsv"))
+    for z in zeilen:
         t = z.split("\t")
         if len(t) >= 7 and t[0].isdigit() and t[6].strip() == "hand" and 0 <= JETZT_S - int(t[0]) < TAG3:
             aus[t[1]] = "von Hand belegt seit %s (in-arbeit.tsv, Zweig %s)" % (
@@ -181,14 +184,15 @@ class Repo:
         self.mains = [r for r in ("origin/main", "main") if self.git("rev-parse", "-q", "--verify", r + "^{commit}")[0] == 0]
         self.pids = None
         if not self.mains: raise RuntimeError("kein main")
-        refs = self.git("for-each-ref", "--format=%(refname)\t%(refname:short)\t%(committerdate:unix)", "refs/heads", "refs/remotes")[1]
+        refs = self.git("for-each-ref", "--format=%(refname)\t%(refname:short)\t%(committerdate:unix)", "refs/heads", "refs/remotes", streng=True)[1]
         self.zweige = []
         for z in refs.splitlines():
             t = z.split("\t")
             if len(t) == 3 and t[0] not in ("refs/heads/main", "refs/remotes/origin/main", "refs/remotes/origin/HEAD") and t[2].isdigit():
                 self.zweige.append((t[0], t[1], int(t[2])))
-    def git(self, *a, eingabe=None):
+    def git(self, *a, eingabe=None, streng=False):   # streng: Fehler von git ist ein Fehler der Prüfung (wird gemeldet, sperrt nichts)
         r = subprocess.run(["git", "-C", self.p, *a], capture_output=True, text=True, input=eingabe, timeout=60)
+        if streng and r.returncode != 0: raise RuntimeError("git %s: Exitcode %d %s" % (a[0], r.returncode, r.stderr.strip()[:120]))
         return r.returncode, r.stdout.strip()
     def auf_main(self, h):
         return any(self.git("merge-base", "--is-ancestor", h, m)[0] == 0 for m in self.mains)
@@ -204,33 +208,40 @@ class Repo:
         return bool(pid) and pid in self.pids
     def neben(self, h):   # Commit nur auf einem Nebenzweig → Name des Zweigs, sonst None
         if self.auf_main(h) or self.patch_auf_main(h): return None
-        z = self.git("for-each-ref", "--contains", h, "--format=%(refname:short)", "refs/heads", "refs/remotes")[1].split()
+        z = self.git("for-each-ref", "--contains", h, "--format=%(refname:short)", "refs/heads", "refs/remotes", streng=True)[1].split()
         z = [x for x in z if x not in ("main", "origin/main", "origin/HEAD", "origin")]
         return z[0] if z else None
 HEXW = re.compile(r"(?<![0-9A-Za-z#/])[0-9a-f]{7,40}(?![0-9A-Za-z])")
 LOESCHT = re.compile(r"Fehlversuch|zurückgenommen|Rücknahme", re.I)
+# Maintainer 25.12.2026 (direkt in neon): ein genannter Commit sperrt nur, wenn im selben Satz „gebaut“, „committet“ oder „fertig“
+# steht (Groß-/Kleinschreibung und Beugung egal, nur diese drei Wörter); Satzgrenze: Punkt vor Leerraum/Zeilenende oder Zeilenumbruch
+GEBAUT = re.compile(r"(?<![A-Za-zÄÖÜäöüß])(?:gebaut|committet|fertig)(?:e|en|er|es|em)?(?![A-Za-zÄÖÜäöüß])", re.I)
+SATZ = re.compile(r"\.(?:\s|$)|\n")
+def gebaute_hashes(absatz):
+    return [m for s_ in SATZ.split(absatz) if GEBAUT.search(s_) for m in HEXW.findall(s_) if not m.isdigit() and re.search(r"[a-f]", m)]
 def nebenzweig(kand_items):   # Frage B: {Item-ID: Grund}
     aus = {}
     sp = e.get("GW_SPACES") or ""
-    if not os.path.isdir(os.path.join(sp, ".git")) and not os.path.isfile(os.path.join(sp, ".git")): return aus
+    if not os.path.isdir(os.path.join(sp, ".git")) and not os.path.isfile(os.path.join(sp, ".git")):
+        warum("Baubar-Prüfung B übersprungen (Checkout %r ohne .git) – sperrt nichts" % sp); return aus
     r = Repo(sp)
     # Hashes je Eintrag: nur Absätze nach dem letzten Vermerk „Fehlversuch“/„zurückgenommen“ (der Commit gilt dann nicht mehr)
     je = {}
     for it in kand_items:
         abs_ = re.split(r"\n\s*\n", it.get("body") or "")
         letzte = max([i for i, a in enumerate(abs_) if LOESCHT.search(a)] or [-1])
-        hs = [m for a in abs_[letzte + 1:] for m in HEXW.findall(a) if not m.isdigit() and re.search(r"[a-f]", m)]
+        hs = [m for a in abs_[letzte + 1:] for m in gebaute_hashes(a)]
         if hs: je[it["id"]] = list(dict.fromkeys(hs))
     alle = sorted({h for hs in je.values() for h in hs})
     voll = {}
     if alle:
-        rc, out = r.git("cat-file", "--batch-check=%(objectname) %(objecttype)", eingabe="".join(h + "^{commit}\n" for h in alle))
+        rc, out = r.git("cat-file", "--batch-check=%(objectname) %(objecttype)", eingabe="".join(h + "^{commit}\n" for h in alle), streng=True)
         for h, z in zip(alle, out.splitlines()):
             t = z.split()
             if len(t) == 2 and t[1] == "commit": voll[h] = t[0]
     alter = {}
     if voll:
-        out = r.git("log", "--no-walk=unsorted", "--format=%H %ct", *sorted(set(voll.values())))[1]
+        out = r.git("log", "--no-walk=unsorted", "--format=%H %ct", *sorted(set(voll.values())), streng=True)[1]
         for z in out.splitlines():
             t = z.split()
             if len(t) == 2 and t[1].isdigit(): alter[t[0]] = int(t[1])
@@ -244,6 +255,8 @@ def nebenzweig(kand_items):   # Frage B: {Item-ID: Grund}
                 aus[i] = "Text nennt Commit %s, nur auf Nebenzweig %s" % (h[:8], geprueft[f]); break
     # Zweig mit Kurz-Kennung im Namen, höchstens 14 Tage alt, mit Commits nicht auf main
     junge = [z for z in r.zweige if JETZT_S - z[2] <= TAG14]
+    warum("Baubar-Prüfung B: %d Einträge geprüft, %d mit gebautem Commit im Satz (%d Hashes, %d im Checkout gefunden, %d jünger als 14 Tage), %d Zweige jünger als 14 Tage, %d vorerst gesperrt" % (
+        len(kand_items), len(je), len(alle), len(voll), sum(1 for f in voll.values() if JETZT_S - alter.get(f, 0) <= TAG14), len(junge), len(aus)))
     for it in kand_items:
         if it["id"] in aus: continue
         k = it["id"][-5:]
@@ -267,6 +280,7 @@ for art, f in (("A", lambda: von_hand()), ("B", lambda: nebenzweig(offen_items))
         for i, g in f().items(): gesperrt.setdefault(i, (art, g))
     except Exception as x:
         warum("Baubar-Prüfung %s übersprungen (%s) – sperrt nichts" % (art, x))
+warum("Baubar-Prüfung: %d Kandidaten geprüft, %d gesperrt" % (len(offen_items), len(gesperrt)))
 kand = []
 for it in items:
     st, t, body = it.get("status") or "", it.get("title") or "", it.get("body") or ""

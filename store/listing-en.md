@@ -8,7 +8,7 @@ A beautiful, colourful design for Thunderbird. Clear order for mail, calendar an
 
 <b>Mail</b>
 <ul>
-<li>Message cards with a two-line preview and sender pictures: from your address book, macOS Contacts (optional), the sender's BIMI logo or website icon, otherwise initials</li>
+<li>Message cards with a two-line preview and sender pictures: from your address book, macOS Contacts, the sender's BIMI logo or website icon, otherwise initials</li>
 <li>Delete, reply, reply all and forward in a small bar below the message header when you hover over the message</li>
 <li>Whole conversations: received mails and your own replies from Sent, newest first, each shown in full (can be turned off)</li>
 <li>A clear message header: sender picture, folder and time, a mailing-list note with Unsubscribe that disappears once you have unsubscribed</li>

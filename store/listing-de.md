@@ -8,7 +8,7 @@ Ein schönes, farbiges Design für Thunderbird. Klare Ordnung für Mail, Kalende
 
 <b>Mail</b>
 <ul>
-<li>Mailkarten mit zweizeiliger Vorschau und Absenderbildern: aus dem Adressbuch, der macOS-Kontakte-App (optional), dem BIMI-Logo oder Website-Symbol des Absenders, sonst Initialen</li>
+<li>Mailkarten mit zweizeiliger Vorschau und Absenderbildern: aus dem Adressbuch, der macOS-Kontakte-App, dem BIMI-Logo oder Website-Symbol des Absenders, sonst Initialen</li>
 <li>Löschen, Antworten, Allen antworten und Weiterleiten in einer kleinen Leiste unter dem Mailkopf, wenn man über die Mail fährt</li>
 <li>Ganze Konversationen: empfangene Mails und eigene Antworten aus „Gesendet“, neueste oben, jede vollständig (abschaltbar)</li>
 <li>Übersichtlicher Mailkopf: Absenderbild, Ordner und Uhrzeit, Verteiler-Hinweis mit Abmelden, der Knopf verschwindet nach der Abmeldung</li>

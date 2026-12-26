@@ -23966,6 +23966,75 @@ def run_checks(m, version, profile, results):
       };
     """ % ADDON_ID
 
+    def toolbar_start_sidebar():
+        # Start mit ausgeblendeter Seitenleiste: Thunderbird zeigt die Ordnerliste beim Laden der Mailansicht erst immer und
+        # klappt sie dann zu; die Bereiche-Leiste folgte diesem Zwischenstand kurz, die Knöpfe sprangen um 5 px und blendeten
+        # neu ein. Nachgestellt an der fertigen Mailansicht: Sie meldet „lädt noch“, die Ordnerliste klappt auf und wieder zu
+        res = m.js(r"""
+          const a = await toMail(), sp = a.paneLayout.folderPaneSplitter, leiste = () => !w.gSpacesToolbar.isHidden;
+          const links = () => Math.round(d.querySelector('#unifiedToolbarContent > li[item-id="write-message"]').getBoundingClientRect().left);
+          const warAn = leiste(), out = { gesehen: [] };
+          try {
+            if (warAn) { w.gSpacesToolbar.toggleToolbar(true); await bis(() => sp.isCollapsed, "Ordnerliste folgt", 3000); await ruhig(500); }
+            out.vorher = [leiste(), !sp.isCollapsed]; out.stelle = links();
+            Object.defineProperty(a.document, "readyState", { configurable: true, get: () => "interactive" });
+            out.laedt = a.document.readyState; sp.isCollapsed = false;
+            for (let i = 0; i < 8; i++) { await wait(20); out.gesehen.push(leiste()); } // feste Pause: Bildfolge des Zwischenstands
+            sp.isCollapsed = true; await wait(60); out.gesehen.push(leiste());
+            delete a.document.readyState; await ruhig(400);
+            out.nachher = [leiste(), !sp.isCollapsed]; out.stelleNachher = links();
+            // fertig geladen folgt die Leiste wieder jedem Weg von Thunderbird
+            sp.isCollapsed = false; out.folgt = !!(await until(leiste, 4000));
+          } finally {
+            delete a.document.readyState;
+            if (leiste() != warAn) w.gSpacesToolbar.toggleToolbar(!warAn);
+            await bis(() => sp.isCollapsed != warAn, "Ordnerliste wie vorher", 3000); await ruhig(500);
+          }
+          return out;""")
+        ok = (res["laedt"] == "interactive" and res["vorher"] == [False, False] and not any(res["gesehen"])
+              and res["nachher"] == [False, False] and abs(res["stelle"] - res["stelleNachher"]) <= 1 and res["folgt"])
+        return ok, f"{res}"
+    check("Start mit ausgeblendeter Seitenleiste: die Bereiche-Leiste blitzt nicht auf, während die Mailansicht lädt, und folgt danach "
+          "wieder der Ordnerliste", toolbar_start_sidebar, results)
+
+    def folder_width_after_start():
+        # Nach dem Start hat der Teiler vor der Mail noch keine Breite; mit Today-Pane teilte Thunderbirds Raster den Platz
+        # dann zwischen Ordnerliste und Mail auf (1280 px: Ordnerliste 183 statt 206 px, Knöpfe 23 px weiter links als vor
+        # dem Beenden). Und das Merken der Stelle nimmt keinen Zwischenstand einer Bewegung
+        res = m.js(r"""
+          const { ExtensionParent } = ChromeUtils.importESModule("resource://gre/modules/ExtensionParent.sys.mjs");
+          const g = ExtensionParent.GlobalManager.getExtension("%s").experimentAPIManager.global;
+          const T = Cu.evalInSandbox("ToolbarStart", g), PREF = "extensions.mailcards.toolbarPlace";
+          const fensterVorher = [w.outerWidth, w.outerHeight], paneAn = !!w.TodayPane?.isVisible;
+          const pane = async an => { if (!!w.TodayPane?.isVisible != an) { d.getElementById("calendar_toggle_todaypane_command").doCommand(); await ruhig(1200); } };
+          const a = await toMail(), ms = a.paneLayout.messagePaneSplitter, fs = a.paneLayout.folderPaneSplitter, msVorher = ms.width;
+          const breit = id => Math.round(a.document.getElementById(id).getBoundingClientRect().width);
+          const stand = () => ({ ordner: breit("folderPane"), liste: breit("threadPane"), mail: breit("messagePane"), stelle: T.places(w)["write-message"] });
+          const out = {};
+          try {
+            await pane(true); w.resizeTo(1280, fensterVorher[1]); await ruhig(1500);
+            out.innen = w.innerWidth; out.soll = fs.width; out.mailMin = Math.round(parseFloat(a.getComputedStyle(a.document.getElementById("messagePane")).minWidth));
+            ms.width = null; await ruhig(1200); // (wie nach dem Start)
+            out.start = stand(); out.gesetzt = ms.width;
+            a.__mcRelayout(); await ruhig(600); out.danach = stand();
+            // Merken während einer Bewegung wartet auf deren Ende
+            Services.prefs.clearUserPref(PREF); w.clearTimeout(w.__mcBarSave); w.__mcBarSave = null;
+            w.__mcSpacesAnimating = true; T.remember(w); await wait(1300); // feste Pause: länger als die Sekunde bis zum Merken
+            out.inBewegung = Services.prefs.getStringPref(PREF, "") != "";
+            w.__mcSpacesAnimating = false;
+            out.nachBewegung = !!(await until(() => Services.prefs.getStringPref(PREF, "") != "", 4000));
+          } finally {
+            w.__mcSpacesAnimating = false; ms.width = msVorher; await pane(paneAn); w.resizeTo(...fensterVorher); await ruhig(1200);
+          }
+          return out;""" % ADDON_ID)
+        s = res["start"]
+        # (die Ordnerliste bekommt ihre Breite, soweit die Mail dafür über ihrer Mindestbreite liegt)
+        ok = ((abs(s["ordner"] - res["soll"]) <= 1 or s["mail"] <= res["mailMin"] + 1) and s == res["danach"]
+              and not res["inBewegung"] and res["nachBewegung"])
+        return ok, f"{res}"
+    check("Mail mit Today-Pane nach dem Start: Ordnerliste behält ihre Breite, die Knöpfe stehen wie vor dem Beenden; die Stelle der "
+          "Knöpfe wird nie mitten in einer Bewegung gemerkt", folder_width_after_start, results)
+
     def welcome_steps():
         # Begrüßung Schritt für Schritt: vier Seiten gleich groß; Return = Continue, Pfeiltasten wählen in der Gruppe,
         # Fokus auf der neuen Seite; „Not now“ (Vorauswahl) löst keine Anfrage aus; „City …“ mit Eingabe in der Zeile und

@@ -16300,6 +16300,24 @@ class CardEnhancer {
       }
       toggleSpacesNow(hidden);
     };
+    // Mailansicht fertig geladen? Beim Start zeigt Thunderbird die Ordnerliste erst immer und klappt sie Millisekunden
+    // später zu, wenn sie zuletzt zu war. Folgte die Bereiche-Leiste diesem Zwischenstand, stand sie rund 30 ms lang
+    // da und schob die Knöpfe der Symbolleiste um 5 px. Erst nach dem Laden zählt die Ordnerliste; dann wird angeglichen
+    const sideSettled = ab => {
+      if (ab.document.readyState == "complete") {
+        return true;
+      }
+      if (!ab.__mcSideLoad) {
+        ab.__mcSideLoad = true;
+        ab.addEventListener("load", () => ab.setTimeout(() => {
+          delete ab.__mcSideLoad;
+          if (!ab.closed && !w.closed) {
+            applySideState();
+          }
+        }, 0), { once: true });
+      }
+      return false;
+    };
     // Ordnerliste: Thunderbirds eigene Wege (Ansicht → Layout → Ordnerliste,
     // F9, Teiler) melden sich am Teiler – die Bereiche-Leiste zieht mit
     const hookFolderSplitter = (ab, splitter) => {
@@ -16308,7 +16326,8 @@ class CardEnhancer {
       }
       splitter.__mcColumn = true;
       const follow = () => ab.setTimeout(() => {
-        if (!ab.closed && w.document.getElementById("tabmail")?.currentTabInfo?.chromeBrowser?.contentWindow == ab) {
+        // (Mailansicht lädt noch: dort klappt die Liste kurz auf und wieder zu, siehe sideSettled)
+        if (!ab.closed && sideSettled(ab) && w.document.getElementById("tabmail")?.currentTabInfo?.chromeBrowser?.contentWindow == ab) {
           spacesFollow(!!splitter.isCollapsed);
         }
       }, 0);
@@ -16330,8 +16349,8 @@ class CardEnhancer {
       const tabmail = w.document.getElementById("tabmail");
       const mail = tabmail?.tabInfo?.find(t => t.mode?.name == "mail3PaneTab");
       const splitter = mail?.chromeBrowser?.contentWindow?.paneLayout?.folderPaneSplitter;
-      if (mail && !splitter) {
-        return; // Ordnerliste noch nicht aufgebaut – beim nächsten Durchlauf
+      if (mail && (!splitter || !sideSettled(mail.chromeBrowser.contentWindow))) {
+        return; // Ordnerliste noch nicht aufgebaut – beim nächsten Durchlauf bzw. nach dem Laden
       }
       w.__mcColumnMigrated = true;
       const shown = !columnHidden() || (splitter ? !splitter.isCollapsed : false);
@@ -16398,7 +16417,8 @@ class CardEnhancer {
       if (tab?.mode?.name == "mail3PaneTab") {
         const ab = tab.chromeBrowser?.contentWindow;
         const splitter = ab?.paneLayout?.folderPaneSplitter;
-        if (!splitter || ab.__mcAnimating) {
+        // (vor der Übernahme nichts angleichen, sie braucht den Zustand beider Teile)
+        if (!splitter || ab.__mcAnimating || !w.__mcColumnMigrated) {
           return;
         }
         hookFolderSplitter(ab, splitter);

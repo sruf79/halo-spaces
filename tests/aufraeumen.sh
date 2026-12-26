@@ -64,7 +64,8 @@ STUNDEN=${HALO_AUFR_STUNDEN:-6}
 LOCK_MIN=${HALO_AUFR_LOCK_MIN:-60}
 WORKER_DIR=${HALO_WORKER_DIR:-$HOME/halo-worker}
 WORKER_DIR=${WORKER_DIR:A}
-LAUF_DIR=${${HALO_LAUF_DIR:-$HOME/halo-lauf}:A}
+LAUF_DIR=${HALO_LAUF_DIR:-$HOME/halo-lauf}
+LAUF_DIR=${LAUF_DIR:A}   # zweistufig (Byte 0x9b statt „-“ bei verschachtelter Form)
 JETZT=$(date +%s)
 
 WEG=() REST=()

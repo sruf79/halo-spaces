@@ -120,7 +120,9 @@ const SORT_CHOICES = [
   ["Unread", ["Unread First", "Unread Last"]],
   ["Tags", ["A to Z", "Z to A"]],
 ];
-// Kontaktfoto bzw. Initialen links in den Karten (Drei-Punkte-Menü über der Liste)
+// Kontaktbilder: ein Schalter in den Einstellungen („Show contact photos in the message list“) für Fotos aus dem
+// Adressbuch und der Kontakte-App und für Logos von Absender-Websites; aus: Initialen bzw. kein Bild in den Karten,
+// keine Anfragen nach außen
 const CONTACT_PHOTOS_PREF = "extensions.mailcards.contactPhotos";
 // Reihenfolge wie in der Apple-Mail-Toolbar: Abrufen, Verfassen | Abstand |
 // Antworten, Allen antworten, Weiterleiten | Archiv, Löschen, Spam |
@@ -1217,6 +1219,10 @@ function hookPrefCategories(cw, restorers = null) {
         const hint = doc.createElementNS(X, "div");
         hint.className = "mc-halo-found-hint";
         hint.textContent = row.hint || "";
+        // Thunderbirds Suche liest das Attribut searchkeywords an Elementen ohne Kinder mit (findInPage.js)
+        if (row.keywords?.length) {
+          hint.setAttribute("searchkeywords", row.keywords.join(" "));
+        }
         text.append(where, name, hint);
         const button = doc.createElementNS(X, "button");
         button.className = "mc-halo-found-show";
@@ -1848,11 +1854,29 @@ function syncCalendarDefaults() {
   }
 }
 
+// Kontaktbilder mit einem Schalter statt „Logos from sender websites“, „Photos from the Contacts app“ und „Show
+// Contact Photo“ im Menü der Mailliste: einmalige Übernahme beim Start, vor dem ersten Lesen des neuen Werts. War
+// „Show Contact Photo“ aus, bleibt der Schalter aus; waren die Logos von Absender-Websites ausgeschaltet, steht er
+// ebenfalls auf aus (Maintainer 23.12.2026 „einverstanden“: eine Datenschutz-Wahl kehrt kein Update um); sonst ein.
+// Der alte Schalter für die Kontakte-App zählt nicht. Danach sind die alten Werte gelöscht
+const OLD_CONTACT_PREFS = ["extensions.mailcards.senderLogos", "extensions.mailcards.macContactPhotos"];
+function migrateContactPhotos() {
+  const [logos] = OLD_CONTACT_PREFS;
+  if (Services.prefs.prefHasUserValue(logos) && !Services.prefs.getBoolPref(logos, true)) {
+    Services.prefs.setBoolPref(CONTACT_PHOTOS_PREF, false);
+  }
+  for (const pref of OLD_CONTACT_PREFS) {
+    Services.prefs.clearUserPref(pref);
+  }
+}
+
 // Optionen, die es nicht mehr gibt (17.11.2026): „On My Mac“ erscheint von
 // selbst, sobald darin etwas liegt; Menüs immer wie macOS (keine deckenden);
 // Rückfragen immer als Blatt im Fenster; Updates nach Thunderbirds eigener
 // Einstellung (Add-ons-Manager); Symbol des fünften Platzes immer einfarbig
 const REMOVED_OPTION_PREFS = [
+  // Kontaktbilder mit einem Schalter (Dezember 2026); vorher übernimmt migrateContactPhotos() die alten Werte
+  ...OLD_CONTACT_PREFS,
   "extensions.mailcards.fifthSpaceIcon",
   "extensions.mailcards.autoUpdate",
   "extensions.mailcards.showLocalFolders",
@@ -10625,8 +10649,10 @@ class CardEnhancer {
     // (Standard 1 wie in Apple Mail, 0 = keine Vorschau).
     const lines = Services.prefs.getIntPref(PREVIEW_PREF, options.previewLines ?? 1);
     this.previewLines = Math.max(0, Math.min(4, lines));
+    migrateContactPhotos();
     this.contactPhotos = Services.prefs.getBoolPref(CONTACT_PHOTOS_PREF, true);
     this.windows = new Set();
+    this.headerDocs = new Set(); // Dokumente mit eigenem Bild im Mailkopf (hookHeaderAvatar)
     this.searchPausers = new Set(); // je Mailansicht: laufende Suche beim Scrollen anhalten (hookSearchPause)
     this.restorers = [];
     this.winRestorers = new WeakMap();
@@ -10816,7 +10842,7 @@ class CardEnhancer {
     const previewObs = { observe: () => this.applyPreviewLines() };
     Services.prefs.addObserver(PREVIEW_PREF, previewObs);
     this.restorers.push(() => Services.prefs.removeObserver(PREVIEW_PREF, previewObs));
-    // Kontaktfoto ein/aus (Drei-Punkte-Menü) ebenso
+    // Kontaktbilder ein/aus (Einstellungen) ebenso
     const photosObs = { observe: () => this.applyContactPhotos() };
     Services.prefs.addObserver(CONTACT_PHOTOS_PREF, photosObs);
     this.restorers.push(() => Services.prefs.removeObserver(CONTACT_PHOTOS_PREF, photosObs));
@@ -19505,6 +19531,7 @@ class CardEnhancer {
       } catch {} // gewollt: Fenster schon geschlossen
     }
     this.windows.clear();
+    this.headerDocs.clear();
     for (const cleanup of [...DOC_CLEANUPS]) {
       try {
         cleanup();
@@ -19581,8 +19608,7 @@ const SETTINGS = {
   conversationNewestFirst: [CONVERSATION_NEWEST_PREF, "bool", true],
   calendarEmoji: [EMOJI_PREF, "bool", true],
   emojiCustom: [EMOJI_CUSTOM_PREF, "string", ""],
-  macContactPhotos: [MAC_PHOTOS_PREF, "bool", false],
-  senderLogos: [SENDER_LOGOS_PREF, "bool", true],
+  contactPhotos: [CONTACT_PHOTOS_PREF, "bool", true],
   plainTextSystemFont: [PLAIN_TEXT_PREF, "bool", true],
   calendarOffline: [CALENDAR_OFFLINE_PREF, "bool", false],
   debug: ["extensions.mailcards.debug", "bool", false],
@@ -19666,8 +19692,6 @@ this.mailCards = class extends ExtensionCommon.ExtensionAPI {
           // fünfter Bereich: Bereiche fremder Erweiterungen zur Auswahl
           out.fifthSpaceAddons = FifthSpace.addonSpaces(Services.wm.getMostRecentWindow("mail:3pane"))
             .map(a => ({ value: a.name, label: a.title }));
-          // wie im Hilfe-Fenster: eingerichtete Fotos gelten auch ohne Pref als an
-          out.macContactPhotos = await MacPhotos.enabled();
           // Wetter: Ort und Zustand für die Zeile unter dem Ortsfeld
           const wst = Weather.status();
           out.weatherStatus = wst.text;
@@ -19714,9 +19738,7 @@ this.mailCards = class extends ExtensionCommon.ExtensionAPI {
             if (url === null) throw new Error("not a web address");
             value = url;
           }
-          // Kontaktfotos immer ausdrücklich speichern: ohne Wert gälten sie als
-          // an, sobald es mail-cards-photos/index.json gibt (MacPhotos.enabled)
-          if ((value === null || value === def) && key != "macContactPhotos") {
+          if (value === null || value === def) {
             Services.prefs.clearUserPref(pref); // Standard: nichts im Profil speichern
           } else if (type == "bool") {
             Services.prefs.setBoolPref(pref, !!value);
@@ -19738,17 +19760,6 @@ this.mailCards = class extends ExtensionCommon.ExtensionAPI {
           // Offline-Kopie gleich anlegen, nicht erst beim nächsten Start
           if (key == "calendarOffline" && value) {
             enableCalendarOffline();
-          }
-          if (key == "macContactPhotos") {
-            if (value) {
-              MacPhotos.sync();
-            } else {
-              // sofort keine Fotos mehr zeigen
-              MacPhotos.byEmail.clear();
-              MacPhotos.byName.clear();
-              MacPhotos.version++;
-              MacPhotos.listeners.forEach(fn => fn());
-            }
           }
           return readSetting(spec);
         },

@@ -753,13 +753,14 @@ function blockNativeSplitter(event) {
 // Ein Hilfsskript (eigener Prozess, nur lesend) legt stündlich Vorschaubilder
 // und eine Zuordnungsliste (E-Mail, Name) im Profilordner „mail-cards-photos“
 // ab. An den Kontakten selbst ändert sich nichts.
-const MAC_PHOTOS_PREF = "extensions.mailcards.macContactPhotos";
+// Ein Schalter für alle Kontaktbilder (CONTACT_PHOTOS_PREF): aus heißt auch keine Abfrage der Kontakte-App.
+// Nur Testprofile setzen diese Einstellung auf false: die erste Abfrage öffnet den Zugriffsdialog von macOS,
+// der den Testrechner anhält (keine Option in der Oberfläche)
+const CONTACTS_APP_PREF = "extensions.mailcards.contactsAppQuery";
 // Updates beim Start suchen und installieren (höchstens alle 6 Stunden)
 const AUTO_UPDATE_LAST_PREF = "extensions.mailcards.autoUpdateLast";
 // reine Textmails in der Systemschrift (plaintext.css)
 const PLAIN_TEXT_PREF = "extensions.mailcards.plainTextSystemFont";
-// aus: keine Anfrage an Absender-Websites (Favicon, BIMI, Startseite)
-const SENDER_LOGOS_PREF = "extensions.mailcards.senderLogos";
 const MAC_PHOTOS_SCRIPT = `
 ObjC.import('Contacts');
 ObjC.import('Foundation');
@@ -829,8 +830,8 @@ const MacPhotos = {
   },
 
   async load() {
-    if (Services.prefs.prefHasUserValue(MAC_PHOTOS_PREF) && !Services.prefs.getBoolPref(MAC_PHOTOS_PREF)) {
-      return; // ausgeschaltet
+    if (!Services.prefs.getBoolPref(CONTACT_PHOTOS_PREF, true)) {
+      return; // Kontaktbilder ausgeschaltet
     }
     try {
       const list = await IOUtils.readJSON(PathUtils.join(this.folder(), "index.json"));
@@ -868,13 +869,17 @@ const MacPhotos = {
   },
 
   // Liest die macOS-Kontakte (dafür fragt macOS einmal nach Zugriff) – nur,
-  // wenn eingeschaltet (extensions.mailcards.macContactPhotos = true) oder
-  // schon einmal eingerichtet (Fotoverzeichnis vorhanden)
+  // solange die Kontaktbilder eingeschaltet sind (extensions.mailcards.contactPhotos)
   async enabled() {
-    if (Services.prefs.prefHasUserValue(MAC_PHOTOS_PREF)) {
-      return Services.prefs.getBoolPref(MAC_PHOTOS_PREF);
-    }
-    return IOUtils.exists(PathUtils.join(this.folder(), "index.json")).catch(() => false);
+    return Services.prefs.getBoolPref(CONTACT_PHOTOS_PREF, true) && Services.prefs.getBoolPref(CONTACTS_APP_PREF, true);
+  },
+
+  // Kontaktbilder ausgeschaltet: sofort keine Fotos aus der Kontakte-App mehr
+  forget() {
+    this.byEmail.clear();
+    this.byName.clear();
+    this.version++;
+    this.listeners.forEach(fn => fn());
   },
 
   async sync() {
@@ -1077,10 +1082,18 @@ class AvatarResolver {
     this.byEmail = new Map(); // email -> {src, small} | null
     this.pending = new Map(); // email -> Promise
     this.domainPending = new Map();
+    this.generation = 0;
   }
 
   peek(email) {
     return this.byEmail.get(email);
+  }
+
+  // Kontaktbilder ein/aus: alles Gemerkte vergessen; Ergebnisse noch laufender Suchen werden nicht mehr gemerkt
+  forget() {
+    this.generation++;
+    this.byEmail.clear();
+    this.pending.clear();
   }
 
   resolve(email, hint = {}) {
@@ -1088,12 +1101,16 @@ class AvatarResolver {
       return Promise.resolve(this.byEmail.get(email));
     }
     if (!this.pending.has(email)) {
+      const generation = this.generation;
       const p = this._resolve(email, hint)
         .catch(e => {
           log("avatar error", email, e);
           return null;
         })
         .then(result => {
+          if (generation != this.generation) {
+            return null; // inzwischen umgeschaltet: nicht merken, nicht zeigen
+          }
           this.byEmail.set(email, result);
           this.pending.delete(email);
           return result;
@@ -1296,6 +1313,10 @@ class AvatarResolver {
         } catch {} // gewollt: kein Bild in diesem Ordner, nächster Weg
       }
     }
+    // Kontaktbilder aus: keine Kontakte-App und keine Anfrage nach außen (Netzadresse des Fotos)
+    if (!Services.prefs.getBoolPref(CONTACT_PHOTOS_PREF, true)) {
+      return null;
+    }
     // Foto aus der macOS-Kontakte-App (iCloud-Fotos sind nur als Link hinterlegt)
     const local = MacPhotos.lookup([email, ...(card?.emailAddresses || [])], card?.displayName);
     if (local) {
@@ -1330,7 +1351,8 @@ class AvatarResolver {
   }
 
   async domainLogo(domain, org) {
-    if (!Services.prefs.getBoolPref(SENDER_LOGOS_PREF, true)) {
+    // Kontaktbilder aus: keine Anfrage an Absender-Websites (Favicon, BIMI, Startseite), auch kein gemerktes Logo
+    if (!Services.prefs.getBoolPref(CONTACT_PHOTOS_PREF, true)) {
       return null;
     }
     await this.cache.loaded;

@@ -3821,8 +3821,10 @@ function composeOverflow(win, tb) {
     // („Aa“ heißt im Menü wie sein Tooltip, „Show/Hide Format Bar“)
     const named = el.localName != "menulist" && el.id != "mcFormatToggle" && el.getAttribute("label");
     const label = named || el.getAttribute("tooltiptext") || el.id;
-    const popup = el.querySelector(":scope > menupopup");
-    const pureMenu = popup && (el.localName == "menulist" || el.getAttribute("type") == "menu" && el.getAttribute("is") != "toolbarbutton-menu-button");
+    // (Auswahlfeld, auch wenn es in einem toolbaritem liegt wie die Priorität; die Verschlüsselung hat nur ein Aufklappmenü)
+    const list = el.localName == "menulist" ? el : el.localName == "toolbaritem" ? el.querySelector(":scope > menulist") : null;
+    const popup = el.querySelector(":scope > menupopup") || list?.querySelector(":scope > menupopup");
+    const pureMenu = popup && (list || el.id == "button-encryption-options" || el.getAttribute("type") == "menu" && el.getAttribute("is") != "toolbarbutton-menu-button");
     const item = doc.createXULElement(pureMenu ? "menu" : "menuitem");
     item.setAttribute("label", label);
     item.setAttribute("mc-item", el.id);
@@ -3845,9 +3847,9 @@ function composeOverflow(win, tb) {
             copy.setAttribute("disabled", "true");
           }
           copy.addEventListener("command", () => {
-            if (el.localName == "menulist") {
-              el.selectedItem = child;
-              el.doCommand();
+            if (list) {
+              list.selectedItem = child;
+              list.doCommand();
             } else {
               child.doCommand();
             }
@@ -3872,7 +3874,7 @@ function composeOverflow(win, tb) {
     menu.id = "mcComposeOverflowMenu";
     menu.append(...caps().filter(x => x.hasAttribute(SQ)).map(entry));
     const format = [...(fmt?.querySelectorAll(`:scope > [${SQ}]`) || [])].flatMap(el =>
-      el.localName == "toolbaritem" ? [...el.querySelectorAll(".color-button, toolbarbutton")] : [el]).filter(el => el.localName != "toolbarseparator");
+      el.localName == "toolbaritem" ? [...el.querySelectorAll(".color-button, toolbarbutton")] : [el]).filter(el => !["toolbarseparator", "spacer"].includes(el.localName));
     if (format.length) {
       if (menu.children.length) {
         menu.append(doc.createXULElement("menuseparator"));
@@ -3903,8 +3905,8 @@ function composeOverflow(win, tb) {
     ro.observe(fmt);
   }
   const mo = new win.MutationObserver(later);
-  mo.observe(tb, { attributes: true, attributeFilter: ["mc-icons-only"] });
-  mo.observe(tb, { childList: true });
+  // (ein Aufruf: ein zweites observe() auf demselben Element ersetzt die Angaben des ersten)
+  mo.observe(tb, { attributes: true, attributeFilter: ["mc-icons-only"], childList: true });
   mo.observe(root, { attributes: true, attributeFilter: ["mc-format-hidden", "sizemode", "mc-compose-titlebar"] });
   later();
   return () => {

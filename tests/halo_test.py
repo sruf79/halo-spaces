@@ -8483,11 +8483,26 @@ def compose_checks(m, results):
                   cv.getContext("2d").drawImage(bm, 0, 0); out.bilder[String(breite)] = cv.toDataURL("image/png").split(",")[1]; }
                 out.breiten.push(o);
               }
+              // Beobachter für „nur Symbole“ (bei 600): eine Kapsel, die nach dem Umschalten nicht mehr passt, weicht ohne Ziehen am Fenster
+              const erste = [...tb.querySelectorAll(":scope > toolbarbutton")].find(b => vis(b) && !b.hasAttribute("mc-squeezed") && !["button-send", "mcSendLater", "mcComposeMenu", "mcComposeOverflow"].includes(b.id));
+              if (erste) { const alt = erste.getAttribute("style"); tb.removeAttribute("mc-icons-only"); erste.style.minWidth = "400px";
+                tb.setAttribute("mc-icons-only", "true"); out.symbole = !!await till(() => erste.hasAttribute("mc-squeezed"), 3000);
+                if (alt == null) erste.removeAttribute("style"); else erste.setAttribute("style", alt); tb.removeAttribute("mc-icons-only"); await ruhig(500); }
               // » bei Mindestbreite: die Befehle der ausgeblendeten Knöpfe laufen über den Knopf selbst
               cw.resizeTo(out.min, 700); await till(() => cw.innerWidth == out.min, 3000); await ruhig(700);
               const menue = async () => { more().doCommand(); return await till(() => { const p = cd.getElementById("mcComposeOverflowMenu"); return p?.state == "open" && p; }, 3000); };
+              // Knopf aus „Anpassen“ wie die Priorität: toolbaritem mit Auswahlfeld, im Menü ein Untermenü, dessen Einträge wirken
+              const probe = cd.createXULElement("toolbaritem"); probe.id = "mcProbeAuswahl"; probe.setAttribute("tooltiptext", "Probe");
+              const pl = cd.createXULElement("menulist"), pp = cd.createXULElement("menupopup");
+              for (const v of ["a", "b"]) { const mi = cd.createXULElement("menuitem"); mi.setAttribute("label", v); mi.setAttribute("value", v); pp.append(mi); }
+              pl.append(pp); probe.append(pl); tb.insertBefore(probe, more()); await ruhig(500);
               let menu = await menue();
               out.menue = menu ? [...menu.children].map(i => i.getAttribute("mc-item")).filter(Boolean) : [];
+              // kein leerer Eintrag (Thunderbirds Platzhalter der Formatleiste), jeder Eintrag mit Text
+              out.leer = menu ? [...menu.children].filter(i => i.localName != "menuseparator" && !i.getAttribute("label")).length : -1;
+              const ps = menu?.querySelector(':scope > menu[mc-item="mcProbeAuswahl"] > menupopup');
+              out.probe = ps ? ps.children.length : 0;
+              if (ps) { ps.children[1].doCommand(); out.probeWahl = pl.selectedItem?.getAttribute("value") ?? null; }
               // Schrift und Größe: im Menü als Untermenü; unter Windows (Mindestbreite 310 wegen ≡ und Fensterknöpfen in der
               // Kapselzeile) hat die Formatleiste darunter Platz für sie, dann stehen sie ganz sichtbar in der Leiste (-1)
               out.unter = ["FontFaceSelect", "AbsoluteFontSizeButton"].map(id => { const sub = menu?.querySelector(`:scope > menu[mc-item="${id}"] > menupopup`), e = cd.getElementById(id);
@@ -8510,6 +8525,7 @@ def compose_checks(m, results):
         ok = (res.get("kleinste") == res.get("min") and len(res.get("breiten", [])) == 4 and len(res.get("natuerlich", {})) >= 4
               and all(not o.get("bad") for o in res["breiten"]) and res["breiten"][0].get("more")
               and {"spellingButton", "button-save"} <= set(res.get("menue", [])) and res.get("hits") == erwartet and len(erwartet) >= 3
+              and res.get("leer") == 0 and res.get("probe") == 2 and res.get("probeWahl") == "b" and res.get("symbole") is True
               and res.get("kontakte") is True and all(n > 3 or (n == -1 and res.get("os") == "WINNT") for n in res.get("unter", [0])))
         return ok, f"{res}"
     check("Verfassen schmal: Mindestbreite wie das Vorbild, bei ihr, 300, 450 und 600 keine Kapsel halb oder unter Ampel bzw. Fensterknöpfen, Formatleiste einzeilig, » löst die ausgeblendeten Funktionen aus", compose_narrow, results)

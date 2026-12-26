@@ -48747,6 +48747,99 @@ Neu
         return ok, f"{res}"
     check("Ordnerliste: „Auf meinem Mac“ klappt trotz Suchordner mit Treffern zu, mit eigenen Mails nicht", local_collapse, results)
 
+    def warn_quota_header():
+        # Warndreieck „Postfach voll“ nur an der Kontoüberschrift; zwischen „show“ (75 %) und „critical“ (95 %) kein Dreieck,
+        # nur der Tooltip „82% full“ an der Überschrift; Kontingent nach Zahl der Mails nennt „messages“. Zustand nachgestellt
+        # (KontoStatus.voll), ein eigenes IMAP-Konto ohne Verbindung
+        res = m.js(ENH_JS + r'''
+          await toMail(); await ruhig(500);
+          const KS = Cu.evalInSandbox("KontoStatus", g);
+          const ad = tm.currentAbout3Pane.document;
+          const acc = MailServices.accounts.createAccount();
+          const srv = MailServices.accounts.createIncomingServer("quota.test", "quota.invalid", "imap");
+          srv.prettyName = "QuotaTest"; acc.incomingServer = srv;
+          const key = srv.key, out = {};
+          try {
+            const row = sel => ad.querySelector(`#folderTree ${sel}`);
+            const head = () => row(`> li[data-mode="all"] li[is="folder-tree-row"][data-server-type="imap"][data-server-key="${key}"]`);
+            const others = () => [...ad.querySelectorAll(`#folderTree > li:not([data-mode="all"]) li[is="folder-tree-row"]`)]
+              .filter(li => li.querySelector(":scope > .container > .mc-warn") && li.uri && !li.hasAttribute("data-server-type"));
+            await bis(() => !!head(), "Kontoüberschrift da", 6000);
+            const setze = async (prozent, stufe, speicher) => {
+              KS.voll.set(key, Cu.cloneInto({ prozent, belegt: prozent * 100, gesamt: 10000, speicher, stufe }, g));
+              KS.melden(key); await ruhig(400);
+            };
+            await setze(96, "voll", false);
+            out.voll = { btn: !!head().querySelector(":scope > .container > .mc-warn"), others: others().length, title: head().querySelector(":scope > .container > .mc-warn")?.title };
+            await setze(82, "hinweis", true);
+            out.hinweis = { btn: !!head().querySelector(":scope > .container > .mc-warn"), tip: head().querySelector(":scope > .container").title };
+            KS.voll.delete(key); KS.melden(key); await ruhig(400);
+            out.weg = { btn: !!head().querySelector(":scope > .container > .mc-warn"), tip: head().querySelector(":scope > .container").title, attr: head().hasAttribute("mc-quota-hint") };
+          } finally {
+            KS.voll.delete(key); KS.melden(key);
+            MailServices.accounts.removeAccount(acc);
+          }
+          return out;''')
+        ok = (res["voll"]["btn"] and res["voll"]["others"] == 0 and res["voll"]["title"] == "QuotaTest is 96% full (9,600 of 10,000 messages)."
+              and not res["hinweis"]["btn"] and res["hinweis"]["tip"] == "82% full"
+              and not res["weg"]["btn"] and res["weg"]["tip"] == "" and not res["weg"]["attr"])
+        return ok, f"{res}"
+    check("Warndreieck: Postfach voll nur an der Kontoüberschrift (Zahl der Mails mit „messages“), 75 bis 95 % nur als Tooltip „82% full“, nach dem Ende nichts mehr", warn_quota_header, results)
+
+    def warn_calendar_problem():
+        # Kalender mit Fehler: Warndreieck statt Thunderbirds Symbol (Lesen, Speichern), Schloss bleibt; Klick öffnet das Popover
+        # (Auswahl und Reihenfolge unverändert, Escape schließt), „Show Problem“ steht ganz oben im Kontextmenü, solange das
+        # Dreieck da ist. Fehler nachgestellt über currentStatus am Testkalender, im finally zurück auf Erfolg
+        res = m.js(ENH_JS + r'''
+          const { cal } = ChromeUtils.importESModule("resource:///modules/calendar/calUtils.sys.mjs");
+          d.getElementById("calendarButton")?.click();
+          const list = d.getElementById("calendar-list");
+          await bis(() => list && list.querySelector(":scope > li[calendar-id]") && list.getBoundingClientRect().height > 0, "Kalenderliste sichtbar", 8000);
+          const c = cal.manager.getCalendars()[0];
+          const li = () => list.querySelector(`:scope > li[calendar-id="${c.id}"]`);
+          const img = () => li().querySelector("img.calendar-readstatus");
+          const order = () => [...list.querySelectorAll(":scope > li[calendar-id]")].map(x => x.getAttribute("calendar-id")).join(",");
+          const out = { order0: order() }, menu = d.getElementById("list-calendars-context-menu");
+          const zeigen = async code => {
+            c.setProperty("currentStatus", code);
+            await bis(() => li().hasAttribute("mc-problem") == !Components.isSuccessCode(code), "Dreieck folgt dem Status", 4000);
+            await ruhig(200);
+            const cs = getComputedStyle(img());
+            return { problem: li().hasAttribute("mc-problem"), title: img().title, opacity: cs.opacity, content: cs.content, w: cs.width };
+          };
+          try {
+            out.lesen = await zeigen(Ci.calIErrors.READ_FAILED);
+            const sel0 = list.selectedItem?.getAttribute("calendar-id") ?? null;
+            img().dispatchEvent(new w.MouseEvent("mousedown", { bubbles: true, button: 0 }));
+            img().dispatchEvent(new w.MouseEvent("click", { bubbles: true, button: 0 }));
+            const panel = () => d.getElementById("mcCalWarnPanel");
+            await bis(() => panel()?.state == "open", "Popover offen", 4000);
+            out.popover = { line: panel().querySelector(".mc-warn-line").textContent, knoepfe: [...panel().querySelectorAll(".mc-warn-button")].map(b => b.dataset.what),
+                            sel: (list.selectedItem?.getAttribute("calendar-id") ?? null) == sel0 };
+            panel().dispatchEvent(new w.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+            await bis(() => panel().state == "closed", "Popover zu", 4000);
+            menu.contextCalendar = c; list.__mcProblemMenu();
+            out.menue = { erste: menu.firstElementChild?.id, hidden: menu.firstElementChild?.hidden, label: menu.firstElementChild?.getAttribute("label") };
+            out.speichern = await zeigen(Ci.calIErrors.MODIFICATION_FAILED);
+            out.fehlerAmEnde = c.getProperty("currentStatus");
+          } finally {
+            c.setProperty("currentStatus", Cr.NS_OK);
+            await bis(() => !li().hasAttribute("mc-problem"), "Dreieck weg", 4000);
+            d.getElementById("mcCalWarnPanel")?.hidePopup();
+          }
+          menu.contextCalendar = c; list.__mcProblemMenu();
+          out.menueWeg = menu.firstElementChild?.hidden;
+          out.titelWeg = img().title; out.order1 = order();
+          await toMail(); await ruhig(300);
+          return out;''')
+        ok = (res["lesen"]["problem"] and res["lesen"]["title"].startswith("Cannot read ") and res["lesen"]["opacity"] == "1" and "warning-18" in res["lesen"]["content"]
+              and res["speichern"]["title"].startswith("Cannot save to ")
+              and res["popover"]["line"] == res["lesen"]["title"] and res["popover"]["knoepfe"] == ["nochmal"] and res["popover"]["sel"]
+              and res["menue"]["erste"] == "mcCalProblemItem" and res["menue"]["hidden"] is False and res["menue"]["label"] == "Show Problem"
+              and res["menueWeg"] is True and res["titelWeg"] == "" and res["order1"] == res["order0"])
+        return ok, f"{res}"
+    check("Kalender: Fehler zeigt das Warndreieck (Lesen „Cannot read“, Speichern „Cannot save to“), Klick öffnet das Popover ohne die Auswahl zu ändern, „Show Problem“ oben im Kontextmenü nur solange das Dreieck da ist, Reihenfolge unverändert", warn_calendar_problem, results)
+
     server_checks(m, results)
 
     def update_live_code():

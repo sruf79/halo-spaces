@@ -516,10 +516,27 @@
   opacity: 0.6 !important;
 }
 
-/* Sync-Fehler und schreibgeschützte Kalender bleiben erkennbar (Thunderbirds
-   Symbol mit Tooltip) – nur im Normalfall ist es ausgeblendet */
-#calendar-list > li:is([calendar-readfailed], [calendar-readonly]) .calendar-readstatus {
+/* Schreibgeschützte Kalender bleiben erkennbar (Thunderbirds Schloss mit
+   Tooltip) – nur im Normalfall ist das Symbol ausgeblendet */
+#calendar-list > li[calendar-readonly] .calendar-readstatus {
   opacity: 0.75 !important;
+}
+
+/* Kalender mit Fehler: das Warndreieck der Ordnerliste (Umriss, graue Linie,
+   Bild per content, Thunderbird tauscht nur src) statt Thunderbirds Symbol;
+   Trefffläche 28 px über Innenabstand mit negativem Rand (die Zeile wächst
+   nicht). Klick und „Show Problem“ im Kontextmenü öffnen das Popover
+   (implementation.js, hookCalendarProblem) */
+#calendar-list > li[calendar-readfailed] .calendar-readstatus {
+  content: url("resource://mailcards/icons/warning-18.svg") !important;
+  -moz-context-properties: stroke !important;
+  stroke: var(--mt-warn-icon) !important;
+  box-sizing: content-box !important;
+  width: 18px !important;
+  height: 18px !important;
+  padding: 5px !important;
+  margin: -5px !important;
+  opacity: 1 !important;
 }
 
 /* Plakette „Aktivieren“ deaktivierter Kalender: graue Kapsel statt

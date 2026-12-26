@@ -847,13 +847,18 @@ function folderRole(folder) {
   return Object.keys(FOLDER_ORDER).find(k => folder?.getFlag(Ci.nsMsgFolderFlags[k]));
 }
 
+// Anzeigename eines Ordners: prettyName, sonst localizedName, sonst name. Frisch angelegte Ordner haben noch keinen
+// prettyName (null), ab Thunderbird 162 ist er leer – ohne die Rückfälle stünde „undefined“ in Texten
+function folderPlainName(folder) {
+  return folder?.prettyName || folder?.localizedName || folder?.name || "";
+}
+
 // Titel über der Mailliste wie Apple: „All Inboxes“ bzw. „Inbox – Google“
 // Ordnername wie in der Ordnerliste (ohne Konto) – z. B. „Sent“ im Platzhalter der Suche
 function appleFolderName(folder) {
   const L = appleLabels();
   const role = folderRole(folder);
-  // frisch angelegte Ordner haben noch keinen prettyName (null) – dann name
-  const plain = folder.prettyName || folder.localizedName || folder.name;
+  const plain = folderPlainName(folder);
   if (folder.name == STARRED_FOLDER_NAME && folder.getFlag(Ci.nsMsgFolderFlags.Virtual)) {
     return tr("Starred");
   }

@@ -2243,7 +2243,7 @@ const ArchiveAccount = {
           continue;
         }
         const p = [...path, sub.name];
-        out.push({ folder: sub, depth, path: p.join("/"), name: sub.prettyName || sub.localizedName || sub.name,
+        out.push({ folder: sub, depth, path: p.join("/"), name: folderPlainName(sub),
           count: sub.getTotalMessages(false), size: Number(sub.sizeOnDisk) || 0 });
         walk(sub, depth + 1, p);
       }
@@ -2359,14 +2359,14 @@ const ArchiveAccount = {
           if (!dest) {
             // Ordner und alle seine Unterordner (die ohne Ziel nicht besucht werden) als „nicht kopiert“ melden
             for (const f of [sub, ...this.below(sub)]) {
-              job.results.push({ name: f.prettyName, URI: f.URI, ok: false, reason: "not-copied" });
-              job.failed.push(f.prettyName);
+              job.results.push({ name: folderPlainName(f), URI: f.URI, ok: false, reason: "not-copied" });
+              job.failed.push(folderPlainName(f));
               progress(f, { state: "failed", copied: 0, total: 0, archived: 0, ok: false, reason: "not-copied" });
             }
             continue;
           }
           job.folders++;
-          status(tr("Archiving {folder}…", { folder: sub.prettyName }));
+          status(tr("Archiving {folder}…", { folder: folderPlainName(sub) }));
           progress(sub, { state: "busy", copied: 0 });
           const st = pop ? { refreshed: pop, server: null } : await this.update(sub);
           let hdrs = this.messages(sub);
@@ -2402,7 +2402,7 @@ const ArchiveAccount = {
               probe: job.copyBroken,
               done: n => {
                 mine = base + n;
-                status(tr("Archiving {folder}… {n} messages", { folder: sub.prettyName, n: job.copied + n }));
+                status(tr("Archiving {folder}… {n} messages", { folder: folderPlainName(sub), n: job.copied + n }));
                 progress(sub, { state: "busy", copied: skipped + mine, total: hdrs.length });
               },
             });
@@ -2434,8 +2434,8 @@ const ArchiveAccount = {
           const v = this.verdict({ readable, refreshed: st.refreshed, server: st.server, source: hdrs.length, archived,
             partial, short: this.shortCopies(hdrs, inDest, key),
             copyFailed, stopped: job.stop });
-          job.results.push({ name: sub.prettyName, URI: sub.URI, ok: v.ok, reason: v.reason });
-          v.ok || job.failed.push(sub.prettyName);
+          job.results.push({ name: folderPlainName(sub), URI: sub.URI, ok: v.ok, reason: v.reason });
+          v.ok || job.failed.push(folderPlainName(sub));
           job.done.push({ folder: sub, dest, source: hdrs.length });
           progress(sub, { state: v.ok ? "done" : job.stop ? "stopped" : "failed", copied: mine, total: hdrs.length, archived,
             server: st.server, ok: v.ok, reason: v.reason });

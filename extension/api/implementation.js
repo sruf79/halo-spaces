@@ -3091,9 +3091,11 @@ function mailStripColor(light, windowColor) {
 // zählt nicht zur Mail: er geht von der sichtbaren Breite ab; mit Zoom (base, Breite bei 100 % ohne Streifen,
 // applyMailZoom) gilt base. Gebraucht wird die rechte Kante des Inhalts: linke Kante des Body in der Seite (sein Rand,
 // meist 8 px) plus seine Scrollbreite, ohne Abzug. Die Scrollbreite der Wurzel zählt nur, wo sie über deren Kasten
-// (Ansicht bzw. base plus Polster strip / z) hinausreicht: bis dahin enthält sie das Polster, darüber hinaus nicht
+// (Ansicht bzw. base plus Polster strip / z) hinausreicht: bis dahin enthält sie das Polster, darüber hinaus nicht.
+// Unter 100 % ist die Seite schmaler als die Ansicht, die Scrollbreite der Wurzel aber nie kleiner als die Ansicht:
+// der Kasten reicht darum mindestens bis zur Ansicht, sonst würde jede Mail ein zweites Mal verkleinert
 function mailFitWidths({ clientWidth, rootScrollWidth = 0, bodyLeft = 0, bodyScrollWidth, base, z = 1, strip = 0 }) {
-  const box = base ? base + strip / (z || 1) : clientWidth;
+  const box = Math.max(base ? base + strip / (z || 1) : clientWidth, clientWidth);
   return {
     avail: base || clientWidth - strip,
     need: Math.max(bodyLeft + bodyScrollWidth, rootScrollWidth > box + 0.5 ? rootScrollWidth : 0),
@@ -3106,9 +3108,11 @@ function mailFitWidths({ clientWidth, rootScrollWidth = 0, bodyLeft = 0, bodyScr
 // nicht, die letzten Pixel blieben unter dem festen Streifen. Die Seite selbst wird nicht breiter (eine Mindestbreite
 // der Wurzel ließe in Textmails jeden Absatz so breit laufen wie die längste Zeile). Die Scrollbreite der Wurzel
 // (rootScrollWidth) zählt, wo sie über deren Kasten hinausreicht: gerechnete Kanten können zu klein sein (Body mit
-// 100 % Breite und Innenabstand, dessen Prozente beim Verkleinern nicht mitschrumpfen); bis dahin enthält sie das Polster
-function mailStripReach({ right, rootScrollWidth = 0, boxRight, pad }) {
-  const edge = Math.max(right, rootScrollWidth > boxRight + 0.5 ? rootScrollWidth : 0);
+// 100 % Breite und Innenabstand, dessen Prozente beim Verkleinern nicht mitschrumpfen); bis dahin enthält sie das Polster.
+// Unter 100 % Zoom ist die Seite schmaler als die Ansicht (clientWidth der Wurzel), ihre Scrollbreite aber mindestens so
+// breit wie die Ansicht: bis dahin ist sie kein Überstand, sonst ließe sich die Mail um den Streifen ins Leere scrollen
+function mailStripReach({ right, rootScrollWidth = 0, boxRight, pad, clientWidth = 0 }) {
+  const edge = Math.max(right, rootScrollWidth > Math.max(boxRight, clientWidth) + 0.5 ? rootScrollWidth : 0);
   return edge > boxRight - pad + 0.5 ? edge : null;
 }
 
@@ -3137,7 +3141,7 @@ function stripReach(mdoc, right) {
     }
     const r = root.getBoundingClientRect();
     const cs = win.getComputedStyle(root);
-    const mark = mailStripReach({ right, rootScrollWidth: root.scrollWidth, boxRight: r.right + sx, pad: parseFloat(cs.paddingRight) || 0 });
+    const mark = mailStripReach({ right, rootScrollWidth: root.scrollWidth, boxRight: r.right + sx, pad: parseFloat(cs.paddingRight) || 0, clientWidth: root.clientWidth });
     if (mark != null) {
       root.style.setProperty("--mc-strip-reach", `${Math.ceil(mark)}px`);
       mdoc.__mcStripMin = true;

@@ -141,3 +141,35 @@ test("Mailstreifen: ohne Zoom border-box (Vorlagen mit html { width: 100% } blei
   // feste Breite der Seite bei Zoom (applyMailZoom setzt width = --mc-mail-base): das Polster liegt daneben
   assert.match(regel(':root[data-mc-strip][style*="--mc-mail-base"]'), /box-sizing:\s*content-box\s*!important/);
 });
+
+test("Mailstreifen: unter 100 % (Stufe 50 %) wird eine passende HTML-Mail nicht ein zweites Mal verkleinert", () => {
+  const { mailFitWidths, mailZoomBase } = lade();
+  // Ansicht 600 px bei 100 %, Stufe 50 %: sichtbare Breite 1200 Mail-Pixel, Seite 584 breit plus Polster 16 / 0,5;
+  // die Scrollbreite der Wurzel ist nie kleiner als die Ansicht (1200), obwohl die Seite nur 616 breit ist
+  const base = mailZoomBase(1200, 0.5, 16);
+  assert.equal(base, 584);
+  let r = mailFitWidths({ clientWidth: 1200, rootScrollWidth: 1200, bodyLeft: 8, bodyScrollWidth: 568, base, z: 0.5, strip: 16 });
+  assert.equal(r.avail, 584);
+  assert.equal(r.need, 576, `gebraucht ${r.need}: die Breite der Ansicht zählte als Überstand`);
+  // Tabelle 700 px: verkleinert nur auf 584 / 708, nicht auf 584 / 1200
+  r = mailFitWidths({ clientWidth: 1200, rootScrollWidth: 1200, bodyLeft: 8, bodyScrollWidth: 700, base, z: 0.5, strip: 16 });
+  assert.equal(r.need, 708);
+  // was wirklich über die Ansicht hinausreicht, zählt weiter
+  assert.equal(mailFitWidths({ clientWidth: 1200, rootScrollWidth: 1300, bodyLeft: 8, bodyScrollWidth: 568, base, z: 0.5, strip: 16 }).need, 1300);
+});
+
+test("Mailstreifen: unter 100 % (Stufe 50 %) lässt sich eine passende Mail nicht um den Streifen ins Leere scrollen", () => {
+  const { mailStripReach, stripReach } = lade();
+  // Seite 584 plus Polster 32 (Kasten bis 616), Ansicht 1200, Scrollbreite der Wurzel 1200: kein Überstand
+  assert.equal(mailStripReach({ right: 576, rootScrollWidth: 1200, boxRight: 616, pad: 32, clientWidth: 1200 }), null);
+  // über die Ansicht hinaus: Marke an der gemessenen Kante
+  assert.equal(mailStripReach({ right: 576, rootScrollWidth: 1300, boxRight: 616, pad: 32, clientWidth: 1200 }), 1300);
+  // so misst stripReach (clientWidth der Wurzel = Ansicht)
+  const props = new Map();
+  const style = { setProperty: (k, v) => props.set(k, v), removeProperty: k => props.delete(k), getPropertyValue: k => props.get(k) ?? "" };
+  const root = { style, hasAttribute: n => n == "data-mc-strip", getBoundingClientRect: () => ({ left: 0, right: 616 }), scrollWidth: 1200, clientWidth: 1200 };
+  const body = { getBoundingClientRect: () => ({ left: 8, right: 576 }), scrollWidth: 568 };
+  const defaultView = { scrollX: 0, getComputedStyle: () => ({ width: "584px", paddingRight: "32px" }) };
+  stripReach({ documentElement: root, body, defaultView });
+  assert.ok(!props.has("--mc-strip-reach"), `Marke ${props.get("--mc-strip-reach")} bei passender Mail`);
+});

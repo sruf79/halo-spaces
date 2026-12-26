@@ -19167,7 +19167,7 @@ def calendar_checks(m, results):
     check("Today-Pane: Zeiger über Wettersymbol bzw. „Today“ zeigt deren eigenen Tooltip (Wetter bzw. „Go to Today“), nicht die Termin-Quickinfo; die Kapsel hat Abstände, Fläche, Rand, Rundung und Schrift jedes anderen Tooltips", today_weather_tooltip, results)
 
     def window_fit_screen():
-        # Hauptfenster nie breiter als der Bildschirm (Doppelklick auf die Titelleiste dehnte es darüber hinaus)
+        # Hauptfenster am Mac nie breiter als der Bildschirm (Doppelklick auf die Titelleiste dehnte es darüber hinaus)
         res = m.js(r"""
           const pause = t => new Promise(r => w.setTimeout(r, t));
           const old = [w.screenX, w.screenY, w.outerWidth, w.outerHeight], sc = w.screen;
@@ -19175,7 +19175,7 @@ def calendar_checks(m, results):
             // feste Pause mit Absicht (nicht groesse()): Beobachtungsfenster, in dem die Erweiterung das zu große Fenster
             // selbst einpassen soll – eine Bedingung auf die Größe würde zu früh aufhören
             w.resizeTo(sc.availWidth + 500, w.outerHeight); await pause(1500);
-            const out = { w: w.outerWidth, avail: sc.availWidth, x: w.screenX, left: sc.availLeft };
+            const out = { w: w.outerWidth, avail: sc.availWidth, x: w.screenX, left: sc.availLeft, soll: sc.availWidth + 500 };
             await groesse(old[2], old[3], 800, { lage: [old[0], old[1]] });
             // Maximieren bleibt (unter Windows ist das maximierte Fenster breiter als availWidth);
             // ohne Fenstermanager (xvfb) bleibt der Zustand eben normal – Hauptsache gleich
@@ -19185,9 +19185,13 @@ def calendar_checks(m, results):
             return out;
           } finally { await groesse(old[2], old[3], 800, { lage: [old[0], old[1]] }); }""")
         ok = res.get("max", [0, 1])[0] == res["max"][1]
-        # unter Linux passt halo.spaces das Fenster nicht selbst ein (Wayland-Schatten, Tiling-Fenstermanager)
-        if not sys.platform.startswith("linux"):
+        # unter Linux passt halo.spaces das Fenster nicht selbst ein (Wayland-Schatten, Tiling-Fenstermanager); unter Windows
+        # seit 9f368d2c auch nicht: ein über zwei Bildschirme gezogenes Fenster behält seine Breite, es darf also nicht
+        # zurückspringen
+        if sys.platform == "darwin":
             ok = ok and res.get("w", 1e9) <= res.get("avail", 0) + 2 and res.get("x", -1e9) >= res.get("left", 0) - 2
+        elif sys.platform == "win32":
+            ok = ok and abs(res.get("w", 0) - res.get("soll", -1e9)) <= 2
         return ok, f"{res}"
     check("Fenster: Hauptfenster passt nach dem Vergrößern über den Bildschirm hinaus wieder ganz auf den Bildschirm (nicht unter Linux), Maximieren bleibt maximiert", window_fit_screen, results)
 

@@ -5646,7 +5646,8 @@ function hookMenubar(win, restorers) {
     ]],
     ["mcHelpTroublePopup", [
       L("aboutsupport_open"), L("helpTroubleshootMode"), S,
-      L("activityManager"), L("javascriptConsole"), L("devtoolsToolbox"), L("addonDebugging"),
+      // am Mac steht „Activity“ im Menü Window (unten), sonst hier
+      ...(MENUBAR_MAC ? [] : [L("activityManager", "Activity"), ]), L("javascriptConsole"), L("devtoolsToolbox"), L("addonDebugging"),
     ]],
     ["menu_HelpPopup", [
       L("menu_openHelp"), L("menu_keyboardShortcuts"), S, [trouble], S, L("mcHaloSpaces"), S,
@@ -5696,6 +5697,16 @@ function hookMenubar(win, restorers) {
     sepA.classList.add("mc-menu-sep");
     zoom.after(sepA, ...spaces);
     spaces.forEach(x => keep.add(x));
+    // „Activity“ (Aktivitätsfenster) wie Apple-Apps unter Window, nach den Bereichen, ohne Kürzel
+    const activity = $("activityManager");
+    if (activity) {
+      const sepB = make("menuseparator");
+      sepB.classList.add("mc-menu-sep");
+      moved.push([activity, activity.parentNode, activity.nextSibling]);
+      relabel(activity, "Activity");
+      spaces.at(-1).after(sepB, activity);
+      keep.add(activity);
+    }
   }
   const menuLabel = $("messageMenu");
   relabel(menuLabel, "Mail");

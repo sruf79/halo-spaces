@@ -11476,6 +11476,9 @@ def menu_checks(m, results):
           // macOS: Bereiche im Fenster-Menü (der echte Eintrag „zoomWindow“, nicht der gleichnamige Befehl) – nur sichtbare
           // Einträge stehen im nativen Menü und damit in der Hilfe-Suche von macOS
           if (d.getElementById("windowPopup")) out.windowPopup = await show("windowPopup");
+          // „Activity“: am Mac im Fenster-Menü (mit Trennlinie davor), sonst unter Troubleshooting; ohne Tastenkürzel
+          const act = d.getElementById("activityManager");
+          out.activity = [act?.parentNode?.id, act?.getAttribute("label"), act?.hasAttribute("key"), act?.previousElementSibling?.classList?.contains("mc-menu-sep")];
           out.calInMail = d.getElementById("calChangeViewWeek")?.getAttribute("disabled");
           out.sortInMail = d.getElementById("viewSortMenu")?.getAttribute("disabled");
           // Häkchen am aktiven Bereich (Fenster-Menü bzw. Ansicht), nur dort
@@ -11506,7 +11509,10 @@ def menu_checks(m, results):
               # Thunderbird blendet beide beim Öffnen selbst wieder ein (InitMessageMenu, view_init) – sie bleiben ausgeblendet
               and "Open Message" not in mail and "Message Body As" not in res["menu_View_Popup"]
               and "Troubleshooting" in res.get("menu_HelpPopup", []) and "halo.spaces" in res["menu_HelpPopup"]
-              and "Error Console" in res.get("mcHelpTroublePopup", []) and len([x for x in res["mcHelpTroublePopup"] if x != "|"]) == 6
+              and "Error Console" in res.get("mcHelpTroublePopup", []) and len([x for x in res["mcHelpTroublePopup"] if x != "|"]) == (5 if mac else 6)
+              and ("Activity" in res.get("mcHelpTroublePopup", [])) != mac
+              and res.get("activity", [])[:3] == (["windowPopup", "Activity", False] if mac else ["mcHelpTroublePopup", "Activity", False])
+              and (not mac or (res["activity"][3] and res["windowPopup"][-2:] == ["|", "Activity"]))
               and res.get("mcViewMessagePopup", [])[:3] == ["Original HTML", "Simple HTML", "Plain Text"]
               and (not mac or all(x in res.get("windowPopup", []) for x in ["Mail", "Address Book", "Calendar", "Tasks", "Chat"]))
               and res.get("checkedMail") == ["Mail"] and res.get("checkedCal") == ["Calendar"]
@@ -39943,7 +39949,10 @@ Neu
               await ruhig(800);
               const star = d.getElementById("markFlaggedMenuItem");
               const list = doc?.getElementById("attachmentList");
-              return { taskWin: !(!nw || Cu.isDeadWrapper(nw) || nw.closed),
+              // „Activity“ steht wieder unter Help › Troubleshooting (Original), ohne eigene Beschriftung
+              const act = d.getElementById("activityManager");
+              const actBack = [act?.parentNode?.parentNode?.parentNode?.id || act?.parentNode?.id, act?.getAttribute("label"), !!act?.closest("#windowPopup")];
+              return { actBack, taskWin: !(!nw || Cu.isDeadWrapper(nw) || nw.closed),
                        star: star?.getAttribute("type"), tip: d.getElementById("settingsButton")?.getAttribute("title") || "",
                        hidden: ["markReadMenuItem", "markUnreadMenuItem", "menu_markAsJunk", "menu_markAsNotJunk", "viewMessagesMenu"].filter(id => d.getElementById(id)?.hidden),
                        saves: list ? list.querySelectorAll(".mc-att-save, .mc-att-text").length : -1,
@@ -39978,6 +39987,7 @@ Neu
         v, a, n = out.get("mail") or {}, out.get("aus") or {}, out.get("an") or {}
         ok = ((out.get("aufgabe") or {}).get("win") and v.get("star") is None and "77.0.0" in (v.get("tip") or "")
               and a.get("taskWin") is False and a.get("star") == "checkbox" and a.get("hidden") == [] and "77.0.0" not in a.get("tip", "")
+              and a.get("actBack", [0, 0, True])[2] is False and a.get("actBack")[1] != "Activity"
               and a.get("saves") == 0 and a.get("names", 0) > 0 and a.get("height") == "" and n.get("state") == "open")
         return ok, f"{out}"
     check("Add-ons: Deaktivieren ohne Neustart stellt Menüleiste, Aufgabenfenster, Anhangs-Kacheln und Tooltip der Einstellungen zurück; "

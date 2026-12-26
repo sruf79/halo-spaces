@@ -2026,3 +2026,20 @@ test("Später senden: über 7 Tage überfällig und Entwurfsordner beim Start un
   await w.SendLater.check(true);
   assert.deepEqual([w.hinweise, w.gesendet.length], [[NICHT_MEHR], 0]);
 });
+
+test("Später senden: geplanten Entwurf gelöscht (abgesagt), danach lokaler Entwurfsordner unlesbar – auch nach 15 Minuten kein Hinweis „wird danach gesendet“, kein Neuaufbau, nichts im Postausgang", async () => {
+  const w = await geplant({ typ: "none" });
+  w.entwuerfe.mails.length = 0; // Entwurf gelöscht: abgesagt
+  await w.SendLater.check();
+  assert.equal(!!w.SendLater.jobs.get("plan-1").gone, true);
+  assert.deepEqual([w.hinweise, w.gesendet.length], [[NICHT_MEHR], 0]);
+  const vor = stellbar(w.context);
+  Object.defineProperty(w.entwuerfe, "msgDatabase", { configurable: true, get() { throw new Error("NS_MSG_ERROR_FOLDER_SUMMARY_OUT_OF_DATE"); } });
+  let aufbau = 0;
+  w.entwuerfe.updateFolder = () => { aufbau++; };
+  await w.SendLater.check();
+  vor(20 * 60 * 1000);
+  await w.SendLater.check();
+  await w.SendLater.check(true);
+  assert.deepEqual([w.hinweise, w.gesendet.length, aufbau], [[NICHT_MEHR], 0, 0]);
+});

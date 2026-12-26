@@ -1609,7 +1609,8 @@ const SendLater = {
           unread.add(folder.URI);
           fresh.delete(folder.URI);
           complete = false;
-          const waiting = [...jobs.values()].filter(j => j.folder == folder.URI && j.at <= Date.now() && j.messageId && !j.stale);
+          // (abgesagt zählt nicht, außer sein Verbleib ist noch ungeklärt: lost)
+          const waiting = [...jobs.values()].filter(j => j.folder == folder.URI && j.at <= Date.now() && j.messageId && !j.stale && (!j.gone || j.lost));
           again ||= waiting.length > 0;
           // lokal baut Thunderbird das Verzeichnis erst neu auf, wenn jemand den Ordner öffnet; bloßes Lesen genügt
           // nicht. Also selbst anstoßen (IMAP legt ein ungültiges Verzeichnis selbst neu an)

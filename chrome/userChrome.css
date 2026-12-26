@@ -2594,6 +2594,17 @@ body:has(> #accountCentral),
   margin-inline: var(--mt-mail-rand) !important;
 }
 
+/* Streifen rechts (Vorgabe des designers 23.12.2026): in
+   Vorschau, Tab und eigenem Fenster reicht der Mailtext bis an den rechten
+   Rand, der Rand rechts liegt als fester Streifen in Fensterfarbe in der Mail
+   selbst (noscroll.css, data-mc-strip, gesetzt von applyMailStrip). Die
+   Scrollleiste liegt damit im Streifen statt über dem Text, der Text behält
+   Lage und Breite, der Streifen sieht mit und ohne Leiste gleich aus. Karten
+   der Unterhaltung behalten den Rand beidseitig (sie scrollen nicht selbst) */
+:root:not([mc-conv-card]) #messagepanebox #messagepane[mc-strip] {
+  margin-right: 0 !important;
+}
+
 /* Helle Mail im dunklen Fenster (Schalter im Mailkopf oder „Show with Light
    Background“, Merkmal data-mc-light setzt hookDarkSwitch im selben Bild wie den
    Farbwechsel): die ganze Fläche unter dem Mailkopf ist weiß; der Rand links und
@@ -2602,6 +2613,11 @@ body:has(> #accountCentral),
   #messagepanebox[data-mc-light] #messagepane {
     margin-inline: 0 !important;
     border-inline: var(--mt-mail-rand) solid #FFFFFF !important;
+  }
+
+  /* mit Streifen: rechts ist er die weiße Kante (Farbe aus applyMailStrip) */
+  :root:not([mc-conv-card]) #messagepanebox[data-mc-light] #messagepane[mc-strip] {
+    border-right-width: 0 !important;
   }
 }
 

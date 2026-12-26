@@ -3075,6 +3075,90 @@ function fitShortMessage(target) {
   } catch {} // gewollt: Mail schon entladen, keine Anpassung nötig
 }
 
+// Streifen rechts im Mailtext (Vorgabe des designers 23.12.2026): in Vorschau, Tab und eigenem Fenster reicht die
+// Mailansicht bis an den rechten Rand, der Rand rechts (--mt-mail-rand, 16 px) liegt als fester Streifen in
+// Fensterfarbe in der Mail selbst (noscroll.css, data-mc-strip). Die Scrollleiste liegt im Streifen statt über dem
+// Text, Text und Breite bleiben wie vorher, der Streifen sieht mit und ohne Leiste gleich aus; eine Mail mit eigenem
+// Hintergrund endet davor. Breite in Bildpunkten bei 100 % (bei Zoom teilt noscroll.css durch die Stufe)
+const MAIL_STRIP = 16;
+
+// Farbe des Streifens: helle Mail im dunklen Fenster (data-mc-light) weiß wie ihre Kante links, sonst Fensterfarbe
+function mailStripColor(light, windowColor) {
+  return light ? "#FFFFFF" : String(windowColor || "").trim() || "#FFFFFF";
+}
+
+// verfügbare und gebrauchte Breite der Mail in deren Pixeln (fitWideMessage). Der Streifen (strip, Pixel bei 100 %)
+// zählt nicht zur Mail: er geht von der sichtbaren Breite ab, und als Polster der Seite von deren Scrollbreite (bei
+// Zoom z in Pixeln der Mail strip / z); mit Zoom (base, Breite bei 100 % ohne Streifen, applyMailZoom) gilt base
+function mailFitWidths({ clientWidth, rootScrollWidth, bodyScrollWidth, base, z = 1, strip = 0 }) {
+  const pad = strip / (z || 1);
+  return {
+    avail: base || clientWidth - strip,
+    need: Math.max(bodyScrollWidth, rootScrollWidth - pad),
+  };
+}
+
+// Breite der Seite bei Zoom z (applyMailZoom): sichtbare Breite bei 100 % ohne den Streifen
+function mailZoomBase(clientWidth, z, strip = 0) {
+  return Math.round(clientWidth * z) - strip;
+}
+
+function applyMailStrip(target) {
+  try {
+    const doc = target?.document || target?.ownerDocument || target;
+    const mp = doc?.getElementById?.("messagepane");
+    const box = doc?.getElementById?.("messagepanebox");
+    const win = doc?.defaultView;
+    if (!mp || !box || !win) {
+      return;
+    }
+    const mdoc = mp.contentDocument;
+    const root = mdoc?.documentElement;
+    // Karten der Unterhaltung scrollen nicht selbst, sie behalten den Rand beidseitig
+    const on = !doc.documentElement.hasAttribute("mc-conv-card") && !!root &&
+      /^(imap|mailbox|news|nntp|ews|owl|file):/.test(mdoc.documentURI || "");
+    mp.toggleAttribute("mc-strip", on);
+    if (!on) {
+      return;
+    }
+    const sync = () => {
+      try {
+        const r = mp.contentDocument?.documentElement;
+        if (!r?.hasAttribute("data-mc-strip")) {
+          return;
+        }
+        const c = mailStripColor(box.hasAttribute("data-mc-light"), win.getComputedStyle(doc.documentElement).getPropertyValue("--mt-window"));
+        if (r.style.getPropertyValue("--mc-strip-color") != c) {
+          r.style.setProperty("--mc-strip-color", c);
+        }
+      } catch {} // gewollt: Mail schon entladen
+    };
+    root.setAttribute("data-mc-strip", "");
+    sync();
+    if (!box.__mcStrip) {
+      // Wechsel hell/dunkel des Fensters oder der Mail (hookDarkSwitch setzt data-mc-light)
+      const mo = new win.MutationObserver(sync);
+      mo.observe(box, { attributes: true, attributeFilter: ["data-mc-light"] });
+      const dark = win.matchMedia("(prefers-color-scheme: dark)");
+      dark.addEventListener("change", sync);
+      box.__mcStrip = sync;
+      onStop(win, () => {
+        mo.disconnect();
+        dark.removeEventListener("change", sync);
+        delete box.__mcStrip;
+        mp.removeAttribute("mc-strip");
+        try {
+          const r = mp.contentDocument?.documentElement;
+          r?.removeAttribute("data-mc-strip");
+          r?.style.removeProperty("--mc-strip-color");
+        } catch {} // gewollt: Mail schon entladen
+      });
+    }
+  } catch (e) {
+    log("mail strip error", String(e).slice(0, 120));
+  }
+}
+
 function fitWideMessage(target) {
   try {
     const doc = target?.document || target?.ownerDocument || target;
@@ -3097,9 +3181,12 @@ function fitWideMessage(target) {
       try {
         const root = mdoc.documentElement;
         body.style.removeProperty("zoom");
-        // vergrößerte Mailansicht (applyMailZoom): gerechnet wird mit der Breite bei 100 %, nicht mit der geschrumpften
-        const avail = mdoc.__mcZoomBase || root.clientWidth;
-        const need = Math.max(body.scrollWidth, root.scrollWidth);
+        // vergrößerte Mailansicht (applyMailZoom): gerechnet wird mit der Breite bei 100 %, nicht mit der geschrumpften;
+        // ohne den Streifen rechts (applyMailStrip), der gehört nicht zur Breite der Mail
+        const { avail, need } = mailFitWidths({
+          clientWidth: root.clientWidth, rootScrollWidth: root.scrollWidth, bodyScrollWidth: body.scrollWidth,
+          base: mdoc.__mcZoomBase, z: mp.browsingContext?.fullZoom || 1, strip: root.hasAttribute("data-mc-strip") ? MAIL_STRIP : 0,
+        });
         if (avail > 0 && need > avail + 2) {
           // nicht kleiner als die Hälfte – sonst wird die Schrift unlesbar
           body.style.setProperty("zoom", String(Math.max(0.5, Math.floor((avail / need) * 1000) / 1000)));
@@ -3381,6 +3468,8 @@ function applyMailZoom(target) {
     if (!mp || !cwin) {
       return;
     }
+    // Streifen rechts zuerst: die Breite der Seite bei Zoom rechnet ohne ihn
+    applyMailStrip(doc);
     // Tasten und Menü View › Zoom: Stufe einblenden (einmal je Fenster)
     hookZoomCommands(cwin.top);
     // Pinch und ⌘ + Rad: einmal je Mailansicht (die Ereignisse des Mailtexts steigen zum Browser-Element auf); in den
@@ -3455,7 +3544,9 @@ function applyMailZoom(target) {
           // (gleich breite Ansicht: Breite behalten – klassische Scrollleisten zoomen nicht mit und änderten sie sonst
           // je Stufe um ein paar Pixel)
           const pane = Math.round(mp.getBoundingClientRect().width);
-          const base = mdoc.__mcZoomBase && mdoc.__mcZoomPane == pane ? mdoc.__mcZoomBase : Math.round(sc.clientWidth * z);
+          // (ohne den Streifen rechts: er steht als Polster der Seite daneben, applyMailStrip)
+          const strip = root.hasAttribute("data-mc-strip") ? MAIL_STRIP : 0;
+          const base = mdoc.__mcZoomBase && mdoc.__mcZoomPane == pane ? mdoc.__mcZoomBase : mailZoomBase(sc.clientWidth, z, strip);
           mdoc.__mcZoomPane = pane;
           if (base > 0 && mdoc.__mcZoomBase != base) {
             mdoc.__mcZoomBase = base;

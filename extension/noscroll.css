@@ -70,6 +70,37 @@ panel * {
    (die Scrollleiste zoomt nicht mit) */
 @-moz-document url-prefix("imap:"), url-prefix("mailbox:"), url-prefix("news:"),
                url-prefix("nntp:"), url-prefix("ews:"), url-prefix("owl:"), url-prefix("file:") {
+  /* Streifen rechts (applyMailStrip, implementation.js; nur am Bildschirm, nicht
+     beim Drucken): die Seite hält rechts 16 Bildpunkte frei (bei Zoom durch die
+     Stufe geteilt), darüber liegt fest ein Streifen in Fensterfarbe, unter der
+     Scrollleiste. Eine Mail mit eigenem Hintergrund endet davor, Text und
+     Bilder reichen nie darunter */
+  @media screen {
+    :root[data-mc-strip] {
+      --mc-strip-w: calc(16px / var(--mc-mail-zoom, 1));
+      box-sizing: content-box !important;
+      padding-right: var(--mc-strip-w) !important;
+    }
+
+    :root[data-mc-strip]::after {
+      content: "" !important;
+      display: block !important;
+      position: fixed !important;
+      inset: 0 0 0 auto !important;
+      width: var(--mc-strip-w) !important;
+      margin: 0 !important;
+      padding: 0 !important;
+      border: 0 !important;
+      background: var(--mc-strip-color, Canvas) !important;
+      z-index: 2147483647 !important;
+      pointer-events: none !important;
+    }
+
+    :root[data-mc-strip] img[shrinktofit] {
+      max-inline-size: calc(100svi - 16px - env(scrollbar-inline-size) - var(--mc-strip-w)) !important;
+    }
+  }
+
   :root[style*="--mc-mail-base"] img[shrinktofit] {
     max-inline-size: calc(var(--mc-mail-base) - 16px - env(scrollbar-inline-size) * var(--mc-mail-zoom)) !important;
   }

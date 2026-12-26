@@ -21087,14 +21087,20 @@ def server_checks(m, results):
             servers.imap.add("INBOX", "From: Ben <ben@example.invalid>\nTo: Halo Test <halo@example.invalid>\nSubject: Nachzuegler\n"
                              "Date: Sat, 24 Oct 2026 10:00:00 +0200\nMessage-ID: <srv-2@example.invalid>\n\nZweite Mail.\n")
             res = m.js(r"""
+              const { MailServices } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
               const a3 = await toMail();
+              // Voraussetzung selbst herstellen: welcher Ordner nach den vorigen Prüfungen gewählt ist, hängt von deren Ablauf ab
+              // (CI-Lauf 51919989056: Konto-Wurzel gewählt, keine Liste, „Nachzuegler“ konnte nie erscheinen)
+              const inbox = await until(() => MailServices.accounts.getAccount("%s").incomingServer.rootFolder.getFolderWithFlags(Ci.nsMsgFolderFlags.Inbox), 10000);
+              a3.displayFolder(inbox.URI);
+              await bis(() => a3.gFolder?.URI == inbox.URI && a3.gDBView?.rowCount >= 1, "Posteingang des Testkontos", 15000);
               const li = [...d.querySelectorAll('#unifiedToolbarContent li[item-id="get-messages"]')].find(l => l.getBoundingClientRect().width);
               const btn = li?.querySelector("button");
               btn?.click();
               const found = await until(() => { for (let i = 0; i < (a3.gDBView?.rowCount || 0); i++) if (a3.gDBView.getMsgHdrAt(i).mime2DecodedSubject == "Nachzuegler") return true; return false; }, 15000);
               const { getState } = ChromeUtils.importESModule("resource:///modules/CustomizationState.mjs");
               return { button: !!btn, found, folder: a3.gFolder?.URI, rows: a3.gDBView?.rowCount, toolbar: btn ? null : getState().mail,
-                       items: btn ? null : [...d.querySelectorAll('#unifiedToolbarContent li')].map(l => l.getAttribute("item-id") + ":" + Math.round(l.getBoundingClientRect().width)) };""")
+                       items: btn ? null : [...d.querySelectorAll('#unifiedToolbarContent li')].map(l => l.getAttribute("item-id") + ":" + Math.round(l.getBoundingClientRect().width)) };""" % key)
             return res["button"] and res["found"], f"{res} IMAP: {servers.imap.log[-8:]}"
         check("Testkonto: „Abrufen“ holt neue Mail vom Server", get_new, results)
 

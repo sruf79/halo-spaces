@@ -15240,7 +15240,10 @@ def calendar_checks(m, results):
           // vier Tage hintereinander im Monat (die Liste reicht nur bis zum Monatsende): ab übermorgen, am Monatsende davor
           const t0 = today(); const last = new Date(t0.year, t0.month + 1, 0).getDate();
           const base = t0.day + 5 <= last ? 2 : -5;
-          const plan = [[base, "A", [8, 10, 12, 14, 16]], [base + 1, "B", [9]], [base + 2, "C", [8, 11, 15]], [base + 3, "D", [8, 10, 12, 14, 16]]];
+          // D füllt nur auf: unter dem ersten Termin von C muss noch mehr als eine Listenhöhe folgen, sonst rollt die
+          // Liste nicht bis C (Linux-CI 26.12.: Liste 481 px hoch, mit fünf Terminen an D scrollTopMax 25 bzw. 0, kein
+          // einziger Schritt); daher stündlich 0 bis 22 Uhr, unabhängig von Termingröße und Fensterhöhe des Systems
+          const plan = [[base, "A", [8, 10, 12, 14, 16]], [base + 1, "B", [9]], [base + 2, "C", [8, 11, 15]], [base + 3, "D", [...Array(23).keys()]]];
           try {
             for (const [dd, tag, hours] of plan) for (const h of hours) {
               const e = new CalEvent(); e.title = `Halo Kleben ${tag} ${h}`; e.calendar = c;
@@ -15249,7 +15252,7 @@ def calendar_checks(m, results):
             await toMail(); if (!w.TodayPane?.isVisible) d.getElementById("calendar_toggle_todaypane_command").doCommand();
             const agenda = d.getElementById("agenda");
             const rows = () => [...agenda.querySelectorAll(":scope > li.agenda-listitem")];
-            await bis(() => rows().some(li => vis(li) && /Halo Kleben D 16/.test(li.textContent)), "Agenda mit Testterminen", 6000); await ruhig(1500);
+            await bis(() => rows().some(li => vis(li) && /Halo Kleben D 22/.test(li.textContent)), "Agenda mit Testterminen", 6000); await ruhig(1500);
             const keyOf = tag => (rows().find(li => li.textContent.includes(`Halo Kleben ${tag} `))?.dateString || "").slice(0, 8);
             const days = ["A", "B", "C"].map(tag => { const k = keyOf(tag); return { tag, rows: rows().filter(li => (li.dateString || "").slice(0, 8) == k) }; });
             const hdr = x => x.rows[0]?.querySelector(":scope > .agenda-date-header");

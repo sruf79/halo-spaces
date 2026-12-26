@@ -20510,6 +20510,220 @@ def server_checks(m, results):
             return ok, f"{res}"
         check("Ordnerliste: Warndreieck an Konten bei Verbindungs-, Anmelde- und Zertifikatsfehler und offline (grau, bündig mit den Zählern, nie lokale Ordner), Popover per Klick und Alt+Pfeil runter, Escape zurück zur Zeile, weg nach Entwarnung", warn_triangle, results)
 
+        def status_piece():
+            # Balken und Text unten in der Seitenleiste statt in der Statusleiste (designer, Maße an der Vorlage): Balken 6
+            # hoch, je 28 vom Rand der Ordnerliste, Oberkante 52 über ihrer Unterkante (die alte Statusleiste steht noch,
+            # darum ab der Unterkante der Seitenleiste gemessen), Füllung in der Akzentfarbe; Text 11 waagrecht mittig in
+            # der Textfarbe, Zeile 22 über der Kante; kein Kasten, kein Schatten; ohne Prozentwert gleitet ein Stück von
+            # 35 %; die Liste hat unten 64 frei, die Maske gilt nur, solange der Baustein steht; ein leerer Text
+            # (Thunderbird, Import) beendet nichts; am Ende Thunderbirds Satz als „No new messages“ mit vollem Balken bzw.
+            # „Unable to connect“ nach einem neuen Verbindungsfehler, nach 3 s weg. Seitenleiste ausgeblendet: der Text
+            # steht statt der Zahl im Listenkopf (gleiche Höhe und Schrift), danach wieder die Zahl. „Undo Send“ immer
+            # 72 px über dem unteren Rand. Kein echtes Netz: Thunderbirds eigene Methoden am MsgStatusFeedback des
+            # Fensters, wie Thunderbird sie ruft
+            res = m.js(r"""
+              const { ExtensionParent } = ChromeUtils.importESModule("resource://gre/modules/ExtensionParent.sys.mjs");
+              const g = ExtensionParent.GlobalManager.getExtension("mail-cards@sebastian.local").experimentAPIManager.global;
+              const KS = Cu.evalInSandbox("KontoStatus", g);
+              const key = "__KEY__";
+              const a3 = await toMail(), ad = a3.document, pane = ad.getElementById("folderPane"), tree = ad.getElementById("folderTree");
+              const fb = w.MsgStatusFeedback, hd = w.document, split = ad.getElementById("folderPaneSplitter");
+              const piece = await bis(() => pane.querySelector(":scope > .mc-status"), "Baustein in der Seitenleiste", 5000);
+              const phase = () => piece.dataset.phase;
+              const R = el => el.getBoundingClientRect();
+              const farbe = wert => { const c = ad.createElement("div"); c.style.color = wert; pane.append(c); const f = a3.getComputedStyle(c).color; c.remove(); return f; };
+              const anteil = () => Math.round(R(piece.querySelector(".mc-status-fuellung")).width / R(piece.querySelector(".mc-status-spur")).width * 100);
+              const out = { role: piece.getAttribute("role"), live: piece.getAttribute("aria-live"), phase0: phase(), pad: a3.getComputedStyle(tree).paddingBottom,
+                            mask0: a3.getComputedStyle(tree).maskImage, umhuellt: !!fb.__mcStatus };
+              await bis(() => !fb._meteorsSpinning, "Thunderbird ohne laufenden Vorgang", 15000);
+              const lang = Services.strings.createBundle("chrome://messenger/locale/imapMsgs.properties").GetStringFromName("imapNoNewMessages");
+              const lh = hd.getElementById("mcListHeader"), count = lh.querySelector(".mc-lh-count");
+              try {
+                fb._startMeteors();
+                fb.showProgress(40);
+                fb.showStatusString("Probe: Nachricht 2 von 5");
+                await bis(() => phase() == "laeuft", "Baustein läuft", 3000);
+                await ruhig(400); // Einblenden (0,2 s) abwarten
+                const p = R(pane), sp = R(piece.querySelector(".mc-status-spur")), tx = piece.querySelector(".mc-status-text");
+                out.lauf = { l: Math.round(sp.left - p.left), r: Math.round(p.right - sp.right), h: Math.round(sp.height), top: Math.round(p.bottom - sp.top),
+                  fill: anteil(), fillBg: a3.getComputedStyle(piece.querySelector(".mc-status-fuellung")).backgroundColor, accent: farbe("AccentColor"),
+                  text: tx.textContent, size: a3.getComputedStyle(tx).fontSize, weight: a3.getComputedStyle(tx).fontWeight,
+                  mid: Math.round((R(tx).left + R(tx).right) / 2 - (p.left + p.right) / 2), unten: Math.round(p.bottom - R(tx).bottom),
+                  color: a3.getComputedStyle(tx).color, soll: farbe("var(--mt-text)"), opacity: a3.getComputedStyle(piece).opacity,
+                  mask: a3.getComputedStyle(tree).maskImage, shadow: a3.getComputedStyle(piece).boxShadow, bg: a3.getComputedStyle(piece).backgroundColor };
+                // ein leerer Text (Thunderbird leert so die Leiste, der Import ebenso) beendet nichts
+                fb._statusQueue.length = 0;
+                fb.showStatusString("");
+                await ruhig(300);
+                out.leer = { phase: phase(), text: tx.textContent };
+                // ohne Prozentwert: ein Stück von 35 % gleitet
+                fb.showProgress(0);
+                await bis(() => piece.hasAttribute("mc-unbestimmt"), "ohne Prozentwert", 2000);
+                out.unbestimmt = { w: anteil(), anim: piece.querySelector(".mc-status-fuellung").getAnimations().length };
+                // Seitenleiste ausgeblendet: der Text steht statt der Zahl im Listenkopf
+                const countH = Math.round(R(count).height), countSize = w.getComputedStyle(count).fontSize;
+                split.collapse();
+                await bis(() => lh.querySelector(".mc-lh-status"), "Text im Listenkopf", 3000);
+                const st = lh.querySelector(".mc-lh-status");
+                out.kopf = { text: st.textContent, h: Math.round(R(st).height), countH, size: w.getComputedStyle(st).fontSize, countSize, zahl: R(count).height > 0 };
+                // Ende: Thunderbirds Satz gekürzt, voller Balken, 3 s; danach wieder die Zahl
+                fb.showStatusString(lang);
+                fb._stopMeteors();
+                await bis(() => phase() == "fertig", "Ende", 2000);
+                out.fertig = { text: tx.textContent, kopf: lh.querySelector(".mc-lh-status")?.textContent || null };
+                split.expand();
+                await ruhig(300);
+                out.fertig.fill = anteil();
+                await bis(() => phase() == "weg", "weg nach 3 s", 5000);
+                await ruhig(500); // Ausblenden (0,3 s)
+                // in Ruhe fängt der unsichtbare Text keine Maus ab: an seiner Stelle liegt die Ordnerliste
+                const tr0 = R(tx), hit = ad.elementFromPoint((tr0.left + tr0.right) / 2, (tr0.top + tr0.bottom) / 2);
+                out.weg = { opacity: a3.getComputedStyle(piece).opacity, mask: a3.getComputedStyle(tree).maskImage,
+                            pe: a3.getComputedStyle(tx).pointerEvents, liste: !!hit && !piece.contains(hit) && (tree.contains(hit) || hit == pane) };
+                split.collapse();
+                await ruhig(300);
+                out.zurueck = { status: !!lh.querySelector(".mc-lh-status"), attr: lh.querySelector(".mc-lh-text").hasAttribute("mc-status"), zahl: R(count).height > 0 };
+                split.expand();
+                await ruhig(300);
+                // gescheitert: neuer Verbindungsfehler am Konto während des Laufs
+                fb._startMeteors();
+                const vorlage = Cu.evalInSandbox("kontoVorlagenLaden()", g).find(v => v.art == "verbindung").vorlage.replace(/%(\d+\$)?S/g, "127.0.0.1");
+                KS.feedback.onAlert(vorlage, key);
+                fb.showStatusString(lang);
+                fb._stopMeteors();
+                await bis(() => phase() == "fertig", "Ende nach Fehler", 2000);
+                out.fehler = tx.textContent;
+                // „Undo Send“ wie mail.js ihn anlegt
+                const us = hd.createElementNS("http://www.w3.org/1999/xhtml", "div");
+                us.id = "mcUndoSend";
+                us.textContent = "Sending …";
+                hd.documentElement.append(us);
+                out.undo = Math.round(w.innerHeight - R(us).bottom);
+                us.remove();
+              } finally {
+                if (fb._meteorsSpinning) fb._stopMeteors();
+                if (split.isCollapsed) split.expand();
+                KS.geglueckt(key);
+              }
+              return out;""".replace("__KEY__", key))
+            la, f = res.get("lauf") or {}, res.get("fertig") or {}
+            k, z = res.get("kopf") or {}, res.get("zurueck") or {}
+            ok = (res.get("umhuellt") and res.get("role") == "status" and res.get("live") == "polite" and res.get("phase0") == "weg"
+                  and res.get("pad") == "64px" and res.get("mask0") == "none"
+                  and la.get("l") == 28 and la.get("r") == 28 and la.get("h") == 6 and abs(la.get("top", 0) - 52) <= 1
+                  and abs(la.get("fill", 0) - 40) <= 2 and same_color(la.get("fillBg"), la.get("accent"))
+                  and la.get("text") == "Probe: Nachricht 2 von 5" and la.get("size") == "11px" and la.get("weight") == "400"
+                  and abs(la.get("mid", 9)) <= 1 and abs(la.get("unten", 0) - 22) <= 1 and same_color(la.get("color"), la.get("soll"))
+                  and la.get("opacity") == "1" and "linear-gradient" in (la.get("mask") or "") and la.get("shadow") == "none"
+                  and la.get("bg") in ("rgba(0, 0, 0, 0)", "transparent")
+                  and res.get("leer") == {"phase": "laeuft", "text": "Probe: Nachricht 2 von 5"}
+                  and abs((res.get("unbestimmt") or {}).get("w", 0) - 35) <= 1 and (res.get("unbestimmt") or {}).get("anim", 0) >= 1
+                  and k.get("text") == "Probe: Nachricht 2 von 5" and k.get("zahl") is False and abs(k.get("h", 0) - k.get("countH", -9)) <= 1
+                  and k.get("size") == k.get("countSize") == "11px"
+                  and f.get("text") == "No new messages" and f.get("kopf") == "No new messages" and f.get("fill") == 100
+                  and (res.get("weg") or {}).get("opacity") == "0" and (res.get("weg") or {}).get("mask") == "none"
+                  and (res.get("weg") or {}).get("pe") == "none" and (res.get("weg") or {}).get("liste") is True
+                  and z =={"status": False, "attr": False, "zahl": True}
+                  and res.get("fehler") == "Unable to connect" and abs(res.get("undo", 0) - 72) <= 1)
+            return ok, f"{res}"
+        check("Mail: Balken und Text unten in der Seitenleiste (6 hoch, 28 vom Rand, 52 über der Kante, Akzentfarbe, Text 11 mittig, ohne Prozentwert gleitend), leerer Text beendet nichts, „No new messages“ bzw. „Unable to connect“ 3 s, Seitenleiste ausgeblendet im Listenkopf, „Undo Send“ 72 px über dem Rand", status_piece, results)
+
+        def warn_header():
+            # Warndreieck im Listenkopf (designer): ist die ganze Seitenleiste ausgeblendet, steht statt der Zahl der Mails
+            # „Offline“, „No connection to <Konto>“, „Cannot sign in to <Konto>“ bzw. „<Konto> is 96% full“, nur für Konten
+            # des offenen Ordners, davor das Dreieck mit 14 Kantenlänge in der Farbe der Ordnerliste; Klick öffnet das
+            # Popover wie dort, Escape schließt; eingeblendete Seitenleiste oder ein Ordner ohne dieses Konto: die Zahl.
+            # Kein echtes Netz: Fehler über den Hörer des Dienstes, Kontingent über seinen Merker, offline über Services.io
+            res = m.js(r"""
+              const { MailServices } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
+              const { ExtensionParent } = ChromeUtils.importESModule("resource://gre/modules/ExtensionParent.sys.mjs");
+              const g = ExtensionParent.GlobalManager.getExtension("mail-cards@sebastian.local").experimentAPIManager.global;
+              const KS = Cu.evalInSandbox("KontoStatus", g);
+              const server = MailServices.accounts.getAccount("__KEY__").incomingServer, key = server.key;
+              const a3 = await toMail(), ad = a3.document, hd = w.document, split = ad.getElementById("folderPaneSplitter");
+              const inbox = await bis(() => server.rootFolder.getFolderWithFlags(Ci.nsMsgFolderFlags.Inbox), "Posteingang", 10000);
+              try { MailServices.accounts.localFoldersServer; } catch { MailServices.accounts.createLocalMailAccount(); }
+              const lroot = MailServices.accounts.localFoldersServer.rootFolder;
+              if (!lroot.containsChildNamed("Inbox")) { lroot.createSubfolder("Inbox", null); }
+              const lokal = await bis(() => lroot.getChildNamed("Inbox"), "lokaler Posteingang", 5000);
+              a3.displayFolder(inbox.URI);
+              await bis(() => a3.gFolder == inbox, "Posteingang offen", 5000);
+              const lh = hd.getElementById("mcListHeader"), count = lh.querySelector(".mc-lh-count");
+              const R = el => el.getBoundingClientRect();
+              const zeile = () => { const st = lh.querySelector(".mc-lh-status"); return st ? st.querySelector(".mc-lh-status-text")?.textContent : null; };
+              const knopf = () => lh.querySelector(".mc-lh-status > .mc-lh-warn");
+              const panel = () => hd.getElementById("mcWarnPanel");
+              const farbe = wert => { const c = hd.createElementNS("http://www.w3.org/1999/xhtml", "div"); c.style.color = wert; lh.append(c); const f = w.getComputedStyle(c).color; c.remove(); return f; };
+              const vorlage = art => Cu.evalInSandbox("kontoVorlagenLaden()", g).find(v => v.art == art).vorlage.replace(/%(\d+\$)?S/g, "127.0.0.1");
+              const manage = Services.io.manageOfflineStatus;
+              const out = {};
+              try {
+                // eingeblendet: auch bei Fehler die Zahl
+                KS.feedback.onAlert(vorlage("verbindung"), key);
+                await ruhig(300);
+                out.ein = { zeile: zeile(), zahl: R(count).height > 0 };
+                split.collapse();
+                await bis(() => zeile(), "Zeile im Listenkopf", 3000);
+                const b = knopf(), cs = w.getComputedStyle(b);
+                out.verbindung = { zeile: zeile(), zahl: R(count).height > 0, knopf: !!b, size: cs.backgroundSize, w: Math.round(R(b).width),
+                  stroke: cs.stroke, soll: farbe("var(--mt-warn-icon)"), hStatus: Math.round(R(lh.querySelector(".mc-lh-status")).height),
+                  h: Math.round(R(b).height), rand: [[2, 0.5], [-2, 0.5], [0.5, 2], [0.5, -2]].every(([dx, dy]) => {
+                    const r = R(b), x = dx > 1 || dx < -1 ? (dx > 0 ? r.left + dx : r.right + dx) : (r.left + r.right) / 2;
+                    const y = dy > 1 || dy < -1 ? (dy > 0 ? r.top + dy : r.bottom + dy) : (r.top + r.bottom) / 2;
+                    return hd.elementFromPoint(x, y) == b; }) };
+                // Klick: Popover wie in der Ordnerliste, Escape schließt
+                b.click();
+                await bis(() => panel()?.state == "open", "Popover offen", 3000);
+                out.pop = { line: panel().querySelector(".mc-warn-line")?.textContent, buttons: [...panel().querySelectorAll(".mc-warn-button")].map(x => x.textContent) };
+                panel().dispatchEvent(new w.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+                await bis(() => panel().state == "closed", "Popover zu", 3000);
+                // Anmeldung vor Verbindung
+                KS.feedback.onAlert(vorlage("anmeldung"), key);
+                await bis(() => zeile()?.startsWith("Cannot sign in"), "Anmeldung", 3000);
+                out.anmeldung = zeile();
+                // Ordner ohne dieses Konto: die Zahl
+                a3.displayFolder(lokal.URI);
+                await bis(() => !zeile(), "Zahl beim lokalen Ordner", 3000).catch(() => null);
+                out.lokal = { zeile: zeile(), zahl: R(count).height > 0 };
+                a3.displayFolder(inbox.URI);
+                await bis(() => zeile(), "Zeile wieder beim Posteingang", 3000);
+                // Postfach voll (ohne Fehler)
+                KS.geglueckt(key);
+                KS.kontingentMerken(key, [{ name: "STORAGE", usage: 96, limit: 100 }]);
+                await bis(() => zeile()?.includes("full"), "Postfach voll", 3000);
+                out.voll = zeile();
+                // offline gewählt
+                Services.io.manageOfflineStatus = false;
+                Services.io.offline = true;
+                await bis(() => zeile() == "Offline", "Offline", 3000);
+                out.offline = { zeile: zeile(), knopf: !!knopf() };
+              } finally {
+                panel()?.hidePopup();
+                Services.io.offline = false;
+                Services.io.manageOfflineStatus = manage;
+                KS.geglueckt(key);
+                KS.voll.delete(key);
+                KS.melden(key);
+                if (split.isCollapsed) split.expand();
+              }
+              await bis(() => !zeile(), "Zahl zurück", 3000).catch(() => null);
+              out.danach = { zeile: zeile(), zahl: R(count).height > 0, attr: lh.querySelector(".mc-lh-text").hasAttribute("mc-status") };
+              return out;""".replace("__KEY__", key))
+            name = "Halo Testkonto"
+            v = res.get("verbindung") or {}
+            ok = (res.get("ein") == {"zeile": None, "zahl": True}
+                  and v.get("zeile") == f"No connection to {name}" and v.get("zahl") is False and v.get("knopf")
+                  and (v.get("size") or "").startswith("17.3") and v.get("w") == 28 and v.get("h") == 28 and v.get("rand") is True and same_color(v.get("stroke"), v.get("soll"))
+                  and abs((v.get("hStatus") or 0) - 14) <= 1
+                  and (res.get("pop") or {}).get("line") == f"Cannot connect to {name}." and (res.get("pop") or {}).get("buttons") == ["Try Again", "Account Settings…"]
+                  and res.get("anmeldung") == f"Cannot sign in to {name}"
+                  and res.get("lokal") == {"zeile": None, "zahl": True}
+                  and res.get("voll") == f"{name} is 96% full"
+                  and res.get("offline") == {"zeile": "Offline", "knopf": True}
+                  and res.get("danach") == {"zeile": None, "zahl": True, "attr": False})
+            return ok, f"{res}"
+        check("Mail: Seitenleiste ausgeblendet – Warndreieck im Listenkopf statt der Zahl (Offline, keine Verbindung, Anmeldung, Postfach voll; nur Konten des offenen Ordners), Klick öffnet das Popover", warn_header, results)
+
         def sidebar_fonts():
             # Seitenleisten aus einem Guss (Variante A, Maintainer 16.11.2026): Zeilen 13 px, die gewählte Zeile halbfett (600)
             # in Mail (Ordnerliste), Kalender (Kalenderliste), Aufgaben (Filter) und Adressbuch, die übrigen normal; ein

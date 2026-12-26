@@ -195,6 +195,140 @@ function collapsedModesToggled(collapsed, mode, wasCollapsed) {
   return zu;
 }
 
+// Popover des Warndreiecks (Zustand aus KontoStatus, kontostatus.js), gemeinsam für die Ordnerliste (about:3pane) und
+// den Listenkopf bei ausgeblendeter Seitenleiste (Hauptfenster): je Dokument ein Popover, der Knopf trägt den
+// Schlüssel des Kontos (data-server-key)
+function kontoWarnName(key) {
+  try {
+    return MailServices.accounts.getIncomingServer(key)?.prettyName || "";
+  } catch {
+    return "";
+  }
+}
+
+function kontoWarnAktion(win, what, key) {
+  const top = win.browsingContext?.topChromeWindow || win;
+  let server = null;
+  try {
+    server = key ? MailServices.accounts.getIncomingServer(key) : null;
+  } catch {} // gewollt: Konto inzwischen gelöscht, dann nur die Knöpfe ohne Konto
+  if (what == "online") {
+    top?.MailOfflineMgr?.toggleOfflineStatus(); // Thunderbirds Weg: sendet dabei wartende Mails
+  } else if (what == "nochmal" && KontoStatus.offline) {
+    Services.io.offline = false;
+    KontoStatus.offlineLesen();
+  } else if (what == "nochmal" && server) {
+    top?.GetMessagesForInboxOnServer?.(server);
+  } else if (what == "einstellungen" && server) {
+    top?.MsgAccountManager?.("am-server.xhtml", server); // wie Thunderbirds Klick bei Zertifikatsfehlern
+  } else if (what == "details" && server) {
+    const inbox = server.rootFolder?.getFolderWithFlags(Ci.nsMsgFolderFlags.Inbox);
+    if (inbox) {
+      ChromeUtils.importESModule("chrome://messenger/content/FolderCommands.mjs").FolderCommands.editFolder(inbox, "QuotaTab");
+    }
+  }
+}
+
+function kontoWarnFuellen(panel, btn) {
+  const doc = panel.ownerDocument, win = doc.defaultView;
+  const key = btn.dataset.serverKey;
+  const inhalt = kontoWarnInhalt(KontoStatus.zustand(key), kontoWarnName(key));
+  if (!inhalt) {
+    panel.hidePopup();
+    return;
+  }
+  const box = panel.querySelector(".mc-warn-box");
+  const line = box.querySelector(".mc-warn-line"), detail = box.querySelector(".mc-warn-detail"), row = box.querySelector(".mc-warn-buttons");
+  line.textContent = inhalt.zeile;
+  detail.removeAttribute("data-l10n-id");
+  detail.removeAttribute("data-l10n-args");
+  detail.textContent = inhalt.text || "";
+  if (inhalt.l10n) {
+    win.MozXULElement?.insertFTLIfNeeded?.("messenger/certError.ftl");
+    doc.l10n?.setAttributes(detail, inhalt.l10n.id, inhalt.l10n.args);
+  }
+  detail.hidden = !inhalt.text && !inhalt.l10n;
+  const want = inhalt.knoepfe.join(",");
+  if (row.dataset.knoepfe != want) {
+    row.replaceChildren(...inhalt.knoepfe.map(what => {
+      const b = doc.createElement("button");
+      b.className = "mc-warn-button";
+      b.type = "button";
+      b.dataset.what = what;
+      b.textContent = tr(KONTO_WARN_KNOEPFE[what]);
+      return b;
+    }));
+    row.dataset.knoepfe = want;
+  }
+}
+
+function kontoWarnPanel(doc) {
+  let panel = doc.getElementById("mcWarnPanel");
+  if (panel) {
+    return panel;
+  }
+  panel = doc.createXULElement("panel");
+  panel.id = "mcWarnPanel";
+  panel.setAttribute("type", "arrow");
+  panel.setAttribute("role", "dialog");
+  const box = doc.createElement("div");
+  box.className = "mc-warn-box";
+  const line = doc.createElement("div");
+  line.className = "mc-warn-line";
+  line.id = "mcWarnLine";
+  const detail = doc.createElement("div");
+  detail.className = "mc-warn-detail";
+  const row = doc.createElement("div");
+  row.className = "mc-warn-buttons";
+  box.append(line, detail, row);
+  panel.append(box);
+  panel.setAttribute("aria-labelledby", "mcWarnLine");
+  (doc.querySelector("popupset") || doc.documentElement).append(panel);
+  row.addEventListener("click", event => {
+    const what = event.target.closest?.(".mc-warn-button")?.dataset.what;
+    if (what) {
+      const key = panel.__mcBtn?.dataset.serverKey;
+      panel.hidePopup();
+      try {
+        kontoWarnAktion(doc.defaultView, what, key);
+      } catch (e) {
+        log("warn action error", what, e);
+      }
+    }
+  });
+  panel.addEventListener("keydown", event => {
+    if (event.key == "Escape") {
+      event.preventDefault();
+      panel.hidePopup();
+    }
+  });
+  // danach wieder die Stelle, von der es kam (Ordnerliste), wenn der Fokus im Popover stand oder per Taste geöffnet war
+  panel.addEventListener("popuphidden", () => {
+    if (panel.__mcByKey || panel.contains(doc.activeElement)) {
+      panel.__mcZurueck?.();
+    }
+    panel.__mcByKey = false;
+  });
+  return panel;
+}
+
+// zurueck: Fokus danach (Ordnerliste) oder null (der Knopf behält ihn)
+function kontoWarnOeffnen(btn, byKey, zurueck = null) {
+  const panel = kontoWarnPanel(btn.ownerDocument);
+  panel.__mcBtn = btn;
+  panel.__mcByKey = byKey;
+  panel.__mcZurueck = zurueck;
+  kontoWarnFuellen(panel, btn);
+  if (panel.state == "closed") {
+    if (byKey) {
+      // per Taste: Fokus auf den ersten Knopf, Tab geht durch die Knöpfe
+      panel.addEventListener("popupshown", () => panel.querySelector(".mc-warn-button")?.focus(), { once: true });
+    }
+    panel.openPopup(btn, "after_end", 0, 0);
+  }
+  return panel;
+}
+
 class EnhancerMailliste {
   // Leertaste in der Mailliste wie Apple Mail (spaceAction, nextMailRow): ausgeblendete Leseansicht einblenden, je
   // Druck genau eine sichtbare Höhe blättern, am Ende die nächste Mail der Liste. In der Einfangphase vor Thunderbirds
@@ -2464,6 +2598,12 @@ class EnhancerMailliste {
       });
     });
     safely("account rows", () => colorAccountRows(doc, { push: fn => this.addWinRestorer(win, fn) }));
+    safely("status piece", () => {
+      // Balken und Text unten in der Seitenleiste (statusbaustein.js); Zustand am Hauptfenster
+      const top = win.browsingContext?.topChromeWindow;
+      const off = statusStueck(win, top && statusAnmelden(top, fn => this.addWinRestorer(top, fn)));
+      this.addWinRestorer(win, off);
+    });
     safely("search pause", () => this.hookSearchPause(win));
     safely("search stages", () => this.hookSearchStages(win));
     const mb = win.messageBrowser?.contentDocument;
@@ -3151,13 +3291,6 @@ class EnhancerMailliste {
         return null; // gewollt: Zeile ohne gültigen Ordner, dann ohne Dreieck
       }
     };
-    const warnName = key => {
-      try {
-        return MailServices.accounts.getIncomingServer(key)?.prettyName || "";
-      } catch {
-        return "";
-      }
-    };
     const warnRows = () => {
       for (const li of tree.querySelectorAll('li[is="folder-tree-row"]')) {
         const box = li.querySelector(":scope > .container");
@@ -3167,7 +3300,7 @@ class EnhancerMailliste {
         const key = warnKey(li);
         const istKopf = li.hasAttribute("data-server-type");
         const zustand = key && KontoStatus.zustand(key);
-        const inhalt = key && kontoWarnInhalt(zustand, warnName(key), tr, istKopf);
+        const inhalt = key && kontoWarnInhalt(zustand, kontoWarnName(key), tr, istKopf);
         // 75 bis 95 % voll: nur der Tooltip der Kontoüberschrift, kein Dreieck
         const hinweis = istKopf && key && !inhalt ? kontoHinweisTitel(zustand) : null;
         if (hinweis) {
@@ -3208,124 +3341,11 @@ class EnhancerMailliste {
       if (panel?.state == "open" && !panel.__mcBtn?.isConnected) {
         panel.hidePopup();
       } else if (panel?.state == "open") {
-        warnFill(panel, panel.__mcBtn);
+        kontoWarnFuellen(panel, panel.__mcBtn);
       }
     };
-    const warnAct = (what, key) => {
-      const top = win.browsingContext?.topChromeWindow;
-      let server = null;
-      try {
-        server = key ? MailServices.accounts.getIncomingServer(key) : null;
-      } catch {} // gewollt: Konto inzwischen gelöscht, dann nur die Knöpfe ohne Konto
-      if (what == "online") {
-        top?.MailOfflineMgr?.toggleOfflineStatus(); // Thunderbirds Weg: sendet dabei wartende Mails
-      } else if (what == "nochmal" && KontoStatus.offline) {
-        Services.io.offline = false;
-        KontoStatus.offlineLesen();
-      } else if (what == "nochmal" && server) {
-        top?.GetMessagesForInboxOnServer?.(server);
-      } else if (what == "einstellungen" && server) {
-        top?.MsgAccountManager?.("am-server.xhtml", server); // wie Thunderbirds Klick bei Zertifikatsfehlern
-      } else if (what == "details" && server) {
-        const inbox = server.rootFolder?.getFolderWithFlags(Ci.nsMsgFolderFlags.Inbox);
-        if (inbox) {
-          ChromeUtils.importESModule("chrome://messenger/content/FolderCommands.mjs").FolderCommands.editFolder(inbox, "QuotaTab");
-        }
-      }
-    };
-    const warnFill = (panel, btn) => {
-      const key = btn.dataset.serverKey;
-      const inhalt = kontoWarnInhalt(KontoStatus.zustand(key), warnName(key), tr, !!btn.closest("li")?.hasAttribute("data-server-type"));
-      if (!inhalt) {
-        panel.hidePopup();
-        return;
-      }
-      const box = panel.querySelector(".mc-warn-box");
-      const line = box.querySelector(".mc-warn-line"), detail = box.querySelector(".mc-warn-detail"), row = box.querySelector(".mc-warn-buttons");
-      line.textContent = inhalt.zeile;
-      detail.removeAttribute("data-l10n-id");
-      detail.removeAttribute("data-l10n-args");
-      detail.textContent = inhalt.text || "";
-      if (inhalt.l10n) {
-        win.MozXULElement?.insertFTLIfNeeded?.("messenger/certError.ftl");
-        doc.l10n?.setAttributes(detail, inhalt.l10n.id, inhalt.l10n.args);
-      }
-      detail.hidden = !inhalt.text && !inhalt.l10n;
-      const want = inhalt.knoepfe.join(",");
-      if (row.dataset.knoepfe != want) {
-        row.replaceChildren(...inhalt.knoepfe.map(what => {
-          const b = doc.createElement("button");
-          b.className = "mc-warn-button";
-          b.type = "button";
-          b.dataset.what = what;
-          b.textContent = tr(KONTO_WARN_KNOEPFE[what]);
-          return b;
-        }));
-        row.dataset.knoepfe = want;
-      }
-    };
-    const warnPanel = () => {
-      let panel = doc.getElementById("mcWarnPanel");
-      if (panel) {
-        return panel;
-      }
-      panel = doc.createXULElement("panel");
-      panel.id = "mcWarnPanel";
-      panel.setAttribute("type", "arrow");
-      panel.setAttribute("role", "dialog");
-      const box = doc.createElement("div");
-      box.className = "mc-warn-box";
-      const line = doc.createElement("div");
-      line.className = "mc-warn-line";
-      line.id = "mcWarnLine";
-      const detail = doc.createElement("div");
-      detail.className = "mc-warn-detail";
-      const row = doc.createElement("div");
-      row.className = "mc-warn-buttons";
-      box.append(line, detail, row);
-      panel.append(box);
-      panel.setAttribute("aria-labelledby", "mcWarnLine");
-      (doc.querySelector("popupset") || doc.documentElement).append(panel);
-      row.addEventListener("click", event => {
-        const what = event.target.closest?.(".mc-warn-button")?.dataset.what;
-        if (what) {
-          const key = panel.__mcBtn?.dataset.serverKey;
-          panel.hidePopup();
-          try {
-            warnAct(what, key);
-          } catch (e) {
-            log("warn action error", what, e);
-          }
-        }
-      });
-      panel.addEventListener("keydown", event => {
-        if (event.key == "Escape") {
-          event.preventDefault();
-          panel.hidePopup();
-        }
-      });
-      // danach wieder die Zeile: Fokus zurück auf die Ordnerliste, wenn er im Popover stand oder per Taste geöffnet war
-      panel.addEventListener("popuphidden", () => {
-        if (panel.__mcByKey || panel.contains(doc.activeElement)) {
-          tree.focus();
-        }
-        panel.__mcByKey = false;
-      });
-      return panel;
-    };
-    const warnOpen = (btn, byKey) => {
-      const panel = warnPanel();
-      panel.__mcBtn = btn;
-      panel.__mcByKey = byKey;
-      warnFill(panel, btn);
-      if (panel.state == "closed") {
-        if (byKey) {
-          // per Taste: Fokus auf den ersten Knopf, Tab geht durch die Knöpfe
-          panel.addEventListener("popupshown", () => panel.querySelector(".mc-warn-button")?.focus(), { once: true });
-        }
-        panel.openPopup(btn, "after_end", 0, 0);
-      }
-    };
+    // Popover (kontoWarnOeffnen, oben): danach wieder die Ordnerliste
+    const warnOpen = (btn, byKey) => kontoWarnOeffnen(btn, byKey, () => tree.focus());
     // Klick aufs Dreieck: nur das Popover, die Zeile wird dabei weder gewählt noch geöffnet (Einfangphase vor
     // Thunderbirds Liste)
     const onWarnPointer = event => {

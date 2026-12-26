@@ -8,7 +8,7 @@ function liste() {
   const gesendet = [];
   const win = { MouseEvent: class { constructor(art, opt) { this.type = art; Object.assign(this, opt); } } };
   const el = {
-    ownerGlobal: win,
+    ownerDocument: { defaultView: win },
     addEventListener: (art, fn, einfang) => hoerer.push({ art, fn, einfang }),
     removeEventListener: (art, fn) => hoerer.splice(hoerer.findIndex(h => h.art == art && h.fn == fn), 1),
   };

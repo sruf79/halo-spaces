@@ -49613,8 +49613,7 @@ Neu
           // (nach dem Wechsel der Ordneransicht lädt Thunderbird den Ordner neu: solange hat die Mailliste keine Auswahl
           // (threadTree._selection null) und selectedIndices würfe; erst wählen, wenn der Ordner wieder mit Ansicht steht)
           const waehle = async (...betreffs) => {
-            if (a3.gFolder?.URI != quelle.URI) a3.displayFolder(quelle.URI);
-            await bis(() => a3.gFolder?.URI == quelle.URI && a3.threadTree._selection && betreffs.every(b => indexVon(b) >= 0), "Mailliste bereit zum Wählen", 6000);
+            await bis(() => a3.threadTree._selection && betreffs.every(b => indexVon(b) >= 0), "Mailliste bereit zum Wählen", 6000);
             a3.threadTree.selectedIndices = betreffs.map(indexVon); await ruhig(300); };
           const auswahl = () => (v()?.getSelectedMsgHdrs() ?? []).map(h => h.subject).sort();
           const mitte = el => { const r = el.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; };
@@ -49635,21 +49634,14 @@ Neu
             await bis(() => a3.gFolder?.URI == quelle.URI && v()?.rowCount >= 8, "Ordner Finger angezeigt", 6000);
             await ruhig(500);
           };
-          // offene Meldungen (commonDialog als eigenes Fenster oder im Fenster) lesen und schließen, damit sie keine
-          // spätere Prüfung verdecken
-          const meldungen = () => {
-            const docs = [];
-            for (const win of Services.wm.getEnumerator(null)) {
-              if (String(win.document?.documentURI).includes("commonDialog")) docs.push(win.document);
-              for (const f of win.document?.querySelectorAll?.("#window-modal-dialog browser, #window-modal-dialog iframe, .dialogFrame") ?? []) {
-                if (String(f.contentDocument?.documentURI).includes("commonDialog")) docs.push(f.contentDocument);
-              }
-            }
-            return docs.map(doc => { const t = (doc.getElementById("infoTitle")?.textContent || doc.title || "") + " | " + (doc.getElementById("infoBody")?.textContent || "");
-              try { doc.querySelector("dialog")?.acceptDialog?.() || doc.defaultView.close(); } catch {} return t.trim(); });
-          };
+          // Meldung bei gescheitertem Verschieben (showTouchMoveError) festhalten statt anzeigen: eine offene Meldung bräche
+          // das Marionette-Skript ab; aufraeumen() stellt die echte wieder her
+          const { ExtensionParent } = ChromeUtils.importESModule("resource://gre/modules/ExtensionParent.sys.mjs");
+          const eg = ExtensionParent.GlobalManager.getExtension(__ADDON__)?.experimentAPIManager?.global;
+          if (eg) Cu.evalInSandbox("var __mcFingerMeldungen = []; if (!this.__mcFingerEcht) this.__mcFingerEcht = showTouchMoveError; showTouchMoveError = (w, f, n) => __mcFingerMeldungen.push(n + ' ' + f.name);", eg);
+          const meldungen = () => (eg ? Array.from(Cu.evalInSandbox("__mcFingerMeldungen.splice(0)", eg)) : ["keine Erweiterung"]);
           const aufraeumen = async () => {
-            try { meldungen(); } catch {}
+            try { if (eg) Cu.evalInSandbox("if (this.__mcFingerEcht) { showTouchMoveError = this.__mcFingerEcht; delete this.__mcFingerEcht; }", eg); } catch {}
             try { await menuZu(); } catch {}
             try { a3.folderPane.activeModes = modi; } catch {}
             try { a3.threadTree.selectedIndices = []; } catch {}
@@ -49669,7 +49661,7 @@ Neu
             if (dort !== zeile) return { fehler: "Punkt trifft die Zielzeile nicht", info, x, y, dort: dort?.uri ?? ad.elementFromPoint(x, y)?.localName };
             return { zeile, x, y, zeilen: alle.length };
           };
-    """
+    """.replace("__ADDON__", json.dumps(ADDON_ID))
 
     def finger_mail_ordner():
         # Mail mit dem Finger auf einen Ordner ziehen: Halten hebt die Karte an (Fläche und Schatten), ändert die Auswahl
@@ -49839,8 +49831,10 @@ Neu
                   // Maus verschiebt (Listener nur für den Ausgang); scheitert auch das, liegt es nicht am Ziehen mit dem Finger
                   o.meldung = meldungen();
                   o.quelleIstZiel = quelle.URI == ziel.URI;
+                  const hs = []; for (const h of quelle.messages) if (beide.includes(h.subject)) hs.push(h);
+                  // (Köpfe der Testmails: Schlüssel, Größe, Ablage-Kennung, Merkmale; zeigt, ob addMessage sie vollständig ablegte)
+                  o.koepfe = hs.map(h => [h.messageKey, h.messageSize, h.storeToken, h.flags]);
                   o.mausWeg = await new Promise(fertig => {
-                    const hs = []; for (const h of quelle.messages) if (beide.includes(h.subject)) hs.push(h);
                     a3.setTimeout(() => fertig("keine Antwort"), 5000);
                     try {
                       MailServices.copy.copyMessages(quelle, hs, ziel, true, { QueryInterface: ChromeUtils.generateQI(["nsIMsgCopyServiceListener"]),

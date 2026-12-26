@@ -209,3 +209,40 @@ test("Finger Mail: Abbruch durch das System (pointercancel) legt nichts ab und h
   assert.equal(ordnerZeilen[1].classList.contains("mc-touch-drop"), false);
   assert.deepEqual(kopien, []);
 });
+
+test("Finger Mail: kommt während des Haltens oben eine Mail dazu, wird nichts angehoben und nichts verschoben", () => {
+  const { ansicht, kopien, flaeche, g, ev } = aufbau({ gewaehlt: [] });
+  g.down(1);
+  // (Thunderbird behält Zeile und Nummer und füllt sie neu: Zeile 1 zeigt jetzt Mail a statt b)
+  ansicht.hdrs.unshift({ folder: ansicht.hdrs[0].folder, messageKey: "neu" });
+  const menu = flaeche.fire(ev("contextmenu", { clientX: g.lage.x, clientY: g.lage.y, target: g.lage.target }));
+  assert.equal(menu.defaultPrevented, false);
+  g.zuOrdner(1);
+  g.los();
+  assert.deepEqual(ansicht.waehlen, []);
+  assert.deepEqual(kopien, []);
+});
+
+test("Finger Mail: ändert sich die Liste zwischen Anheben und erstem Weg, wird nichts gewählt und nichts verschoben", () => {
+  const { ansicht, kopien, g } = aufbau({ gewaehlt: [] });
+  g.down(1);
+  g.halten();
+  ansicht.hdrs.unshift({ folder: ansicht.hdrs[0].folder, messageKey: "neu" });
+  g.zuOrdner(1);
+  g.los();
+  assert.deepEqual(ansicht.waehlen, []);
+  assert.deepEqual(kopien, []);
+});
+
+test("Finger Mail: gezogen wird die Mail vom Aufsetzen, auch wenn sie inzwischen in einer anderen Zeile steht", () => {
+  const { ansicht, kopien, zeilen, g } = aufbau({ gewaehlt: [] });
+  g.down(1);
+  g.halten();
+  // (dieselbe Mail b steht nach einer Änderung weiter unten, die Zeile zieht mit: Nummer 2)
+  ansicht.hdrs.unshift({ folder: ansicht.hdrs[0].folder, messageKey: "neu" });
+  zeilen[1].index = 2;
+  g.zuOrdner(1);
+  g.los();
+  assert.deepEqual(ansicht.waehlen, [2]);
+  assert.deepEqual(kopien.map(k => k.mails), [["b"]]);
+});

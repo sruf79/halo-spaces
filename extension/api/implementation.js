@@ -11018,7 +11018,16 @@ function hookTouchMailDrag(a3, restorers) {
   if (!tree || !folders || a3.__mcTouchMail) {
     return;
   }
-  const keys = hdrs => hdrs.map(hdr => `${hdr.folder?.URI}#${hdr.messageKey}`).join("\n");
+  const keyOf = hdr => (hdr ? `${hdr.folder?.URI}#${hdr.messageKey}` : "");
+  const keys = hdrs => hdrs.map(keyOf).join("\n");
+  // Mail einer Zeilennummer ("" ohne Mail, z. B. Kopf einer Gruppe)
+  const keyAt = index => {
+    try {
+      return keyOf(a3.gDBView?.getMsgHdrAt(index));
+    } catch (e) {
+      return "";
+    }
+  };
   const marked = () => folders.querySelector(".drop-target.mc-touch-drop");
   const unmark = () => marked()?.classList.remove("drop-target", "mc-touch-drop");
   // Ordner unter dem Finger, nur wenn die gezogenen Mails dort hinein dürfen
@@ -11033,19 +11042,22 @@ function hookTouchMailDrag(a3, restorers) {
     }
     return { row, folder };
   };
-  // Nummer der gehaltenen Zeile, solange sie eine Mail zeigt (-1: weg, Kopf einer Gruppe, keine Ansicht)
+  // Nummer der gehaltenen Zeile, solange sie noch die Mail vom Aufsetzen zeigt (-1: weg, Kopf einer Gruppe, keine
+  // Ansicht, andere Mail). Thunderbird behält Zeile und Nummer und füllt sie nur neu, wenn sich die Liste ändert (oben
+  // kommt eine Mail dazu); ohne den Vergleich würde die Nachbarmail angehoben und verschoben
   const rowIndex = ctx => {
     const { row } = ctx;
     const index = row.isConnected ? row.index : -1;
     if (!(index >= 0) || !a3.gDBView || a3.gViewWrapper?.isExpandedGroupedByHeaderAtIndex?.(index)) {
       return -1;
     }
-    return index;
+    return keyAt(index) == ctx.key ? index : -1;
   };
   const stop = hookTouchHoldDrag(a3, {
     pick(event) {
       const row = event.target?.closest?.('tr[is^="thread-"]');
-      return row && tree.contains(row) && row.closest("tbody") ? { row } : null;
+      const key = row && tree.contains(row) && row.closest("tbody") ? keyAt(row.index) : "";
+      return key ? { row, key } : null;
     },
     // Anheben ändert die Auswahl nicht: Halten ohne Weg ist das Kontextmenü, und das wählt bei Thunderbird nicht (es
     // merkt die Zeile nur fürs Menü); sonst öffnete langes Drücken die Mail und eine Mehrfachauswahl ginge verloren
@@ -11065,7 +11077,7 @@ function hookTouchMailDrag(a3, restorers) {
           tree.selectedIndex = index;
         }
         const hdrs = a3.gDBView.getSelectedMsgHdrs();
-        if (!hdrs.length) {
+        if (!hdrs.some(hdr => keyOf(hdr) == ctx.key)) {
           ctx.dead = true;
           return;
         }

@@ -5,7 +5,7 @@
  * Mail-Suche: Vorschlagsmenü unter dem Suchfeld oben zum Eingrenzen der Suche
  * (Personen, „Subject contains“, „Message contains“, „Attachment name
  * contains“, frühere Suchen) und die gewählten Eingrenzungen als graue Kapseln im Feld. Reine Hilfen stehen oben
- * (searchSuggestRows, searchMatchSplit, searchRecentAdd, searchFilterSpecs, searchGroupTerms,
+ * (searchSuggestRows, searchSuggestRetarget, searchMatchSplit, searchRecentAdd, searchFilterSpecs, searchGroupTerms,
  * searchContactFilter, searchCapText, searchCapKey, searchAttachMatch,
  * searchAttachLike), die
  * Oberfläche in der Klasse EnhancerSuchvorschlag; implementation.js übernimmt
@@ -100,6 +100,13 @@ function searchSuggestRows(text, persons = [], recent = [], max = SEARCH_SUGGEST
     }
   }
   return rows.slice(0, max);
+}
+
+// Zeilen „… enthält:“ tragen den getippten Text selbst: beim Weitertippen sofort mitziehen (Personen und frühere
+// Suchen bleiben, bis die Adressbuchsuche geantwortet hat)
+function searchSuggestRetarget(rows, text) {
+  const term = (text || "").trim();
+  return (rows || []).map(r => (SEARCH_FILTER_KINDS[r.kind] ? { ...r, value: term } : r));
 }
 
 // Getippter Teil in Personen- und Lupenzeilen: die erste Fundstelle am Anfang
@@ -690,9 +697,15 @@ class EnhancerSuchvorschlag {
       }
       const recent = this.searchRecentList();
       const attachment = this.glodaEnabled(); // nur der Suchindex kennt Anhangnamen
-      // sofort ohne Personen, die Adressbuchsuche ergänzt gleich
+      // sofort: ohne Zeilen die ohne Personen, sonst die vorhandenen mit dem neuen Text; die Adressbuchsuche ergänzt gleich
       if (!st.rows.length) {
         show(searchSuggestRows(text, [], recent, SEARCH_SUGGEST_MAX, attachment));
+      } else {
+        // vorhandene Zeilen sofort mit dem neuen Text; draw setzt die Auswahl zurück, darum danach select
+        const keep = st.index;
+        st.rows = searchSuggestRetarget(st.rows, text);
+        draw();
+        select(keep);
       }
       this.searchPersons(text.trim()).then(persons => {
         if (token == st.token) {

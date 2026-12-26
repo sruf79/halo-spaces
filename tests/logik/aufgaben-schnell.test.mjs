@@ -1,9 +1,10 @@
 // Aufgaben: zwei schnelle Änderungen bei langsamem Server – jede baut auf dem Stand der vorigen auf
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { lade } from "./lader.mjs";
 
-const { queueTaskSave, saveTaskChange, currentTaskState, TASK_SAVES, context } = lade();
+const { queueTaskSave, saveTaskChange, archiveTasks, currentTaskState, TASK_SAVES, context } = lade();
 // (der Lader ersetzt Thunderbirds Timer.sys.mjs durch eine Attrappe; die Frist braucht echte Zeitgeber)
 Object.assign(context, { setTimeout, clearTimeout });
 const pause = ms => new Promise(r => setTimeout(r, ms));
@@ -113,4 +114,54 @@ test("Aufgaben: aus der Serie wurde eine einzelne Aufgabe – die Änderung am V
     getOccurrenceFor: r => ({ r }) } });
   assert.equal((await currentTaskState(vorkommen, { getItem: async () => serie(false) })).r, rid);
   assert.equal(await currentTaskState(vorkommen, { getItem: async () => serie(true) }), null);
+});
+
+// Aufgabe mit Merkmalen, wie archiveTasks und reopenTasks sie brauchen
+const mitMerkmal = (werte, calendar) => {
+  const a = aufgabe({ hashId: werte.id, props: {}, isCompleted: false, ...werte }, calendar);
+  a.isTodo = () => true;
+  a.getProperty = k => a.props[k] ?? null;
+  a.setProperty = (k, v) => void (a.props = { ...a.props, [k]: v });
+  a.deleteProperty = k => void (a.props = { ...a.props, [k]: undefined });
+  a.clone = () => {
+    const k = mitMerkmal({ ...a, props: { ...a.props } }, a.calendar);
+    return k;
+  };
+  return a;
+};
+
+test("Aufgaben: Archivieren läuft über die Speicher-Reihe – eine Änderung davor geht nicht verloren, Fehler zählen nicht", async () => {
+  const { c, win } = kalender();
+  const a = c.lege("a", { title: "alt" }), b = c.lege("b", { title: "B" });
+  for (const x of [a, b]) {
+    Object.assign(x, mitMerkmal(x, c), { id: x.id });
+  }
+  c.daten.set("a", a);
+  c.daten.set("b", b);
+  const titel = saveTaskChange(win, a, setze({ title: "neu" }));
+  const n = await archiveTasks(win, [a, b], true);
+  await titel;
+  assert.equal(n, 2);
+  assert.equal(c.daten.get("a").title, "neu");
+  assert.equal(c.daten.get("a").getProperty("X-HALO-ARCHIVED"), "1");
+  assert.equal(c.daten.get("b").getProperty("X-HALO-ARCHIVED"), "1");
+  // eine abgelehnte Änderung zählt nicht
+  c.scheitern = 1;
+  assert.equal(await archiveTasks(win, [c.daten.get("a")], false), 0);
+});
+
+test("Aufgaben: Archivieren lässt die Erinnerung unberührt, Zurückholen bestätigt alles bis jetzt (U13bA)", async () => {
+  const { c, win } = kalender();
+  const a = c.lege("a", { title: "A" });
+  Object.assign(a, mitMerkmal(a, c), { id: a.id });
+  c.daten.set("a", a);
+  assert.equal(await archiveTasks(win, [a], true), 1);
+  assert.equal(c.daten.get("a").alarmLastAck, undefined, "Archivieren ändert die Erinnerung nicht");
+  assert.equal(await archiveTasks(win, [c.daten.get("a")], false), 1);
+  assert.ok(c.daten.get("a").alarmLastAck, "Zurückholen setzt alarmLastAck (Verpasstes wird nicht nachgeholt)");
+});
+
+test("Aufgaben: Zurückholen bestätigt den wirklichen Zeitpunkt, nicht die örtliche Uhrzeit als UTC (U13bA)", () => {
+  const q = readFileSync(new URL("../../extension/api/implementation.js", import.meta.url), "utf8");
+  assert.ok(q.includes("copy.alarmLastAck = cal.dtz.jsDateToDateTime(new Date());"));
 });

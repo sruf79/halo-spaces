@@ -6,6 +6,14 @@
  * Voraussetzung: In Thunderbird als Theme „System – automatisch“ wählen.
  */
 
+/* T4dhE: Zahl 0–1 je Kapsel für den Verlaufsanteil des Schleiers im Dunkeln (weich überblendbar,
+   wenn die Anmeldung im Nutzer-Stylesheet wirkt; sonst springt nur dieser Anteil) */
+@property --mt-press {
+  syntax: "<number>";
+  inherits: false;
+  initial-value: 0;
+}
+
 /* ---------- Farben & Maße ---------- */
 
 :root {
@@ -274,11 +282,9 @@
      aus und hat unter den Stößen keine Lücke), dazu der weiche Teil mit
      Streuung = −Unschärfe (2,5 px statt 4 px und leiser, sonst zeigte er
      unter jedem Stoß einer geteilten Kapsel eine breite helle Lücke) */
-  --mt-cap-fill: linear-gradient(#FCFCFC 0 1px, transparent 1px), linear-gradient(transparent calc(100% - 1px), #D2D2D5 calc(100% - 1px)), linear-gradient(color-mix(in srgb, #FFF 60%, #F5F5F7), #F5F5F7 45%, color-mix(in srgb, #8E8E93 8%, #F5F5F7));
   --mt-cap-shadow: 0 1px 0 rgba(0, 0, 0, 0.12), 0 4.5px 2.5px -2.5px rgba(0, 0, 0, 0.07);
   --mt-cap-edge: color-mix(in srgb, #8E8E93 28%, transparent);
   /* einzeln stehende Kapsel: feine Kante an beiden Enden */
-  --mt-cap-solo-shadow: inset 1px 0 0 var(--mt-cap-edge), inset -1px 0 0 var(--mt-cap-edge), var(--mt-cap-shadow);
   /* Kapseln C „Neu 2“ als ein Stück (Maintainer 8.12.2026 im Kanal designer:
      „variante neu 2 bitte inklusive dem durchgehendem schatten bei allen
      kapseln. das neue design gilt nicht nur für die toolbar buttons sondern
@@ -295,6 +301,23 @@
   --mt-cap-whole: inset 0 0 0 1px color-mix(in srgb, #8E8E93 40%, transparent), inset 0 2px 0 rgba(255, 255, 255, 0.9), 0 1px 0 rgba(0, 0, 0, 0.14), 0 7px 3px -5px rgba(0, 0, 0, 0.10);
   --mt-cap-hover: rgba(0, 0, 0, 0.045);
   --mt-cap-press: rgba(0, 0, 0, 0.08);
+  /* T4dhE (Maintainer 22.12.2026: „man sieht deutlich wie die farbe viel heller wird sobald der button
+     angeklickt wird“; designer 22.12.2026 Antworten 7–9): gedrückt wird die ganze Kapsel hell und
+     wächst gezeichnet um 1 px. Ruhe und gedrückt mit gleich vielen Schatten gleicher Art, damit sie
+     überblenden: Innenkante, Lichtlinie, Schleier | Kontakt bzw. Rand, weiße Zone, Kontakt gewachsen, weich */
+  --mt-cap-rest: inset 0 0 0 1px color-mix(in srgb, #8E8E93 40%, transparent), inset 0 2px 0 rgba(255, 255, 255, 0.9), inset 0 0 0 999px rgba(255, 255, 255, 0), 0 1px 0 rgba(0, 0, 0, 0.14), 0 0 0 0 rgba(255, 255, 255, 0), 0 0 0 0 rgba(0, 0, 0, 0), 0 7px 3px -5px rgba(0, 0, 0, 0.10);
+  --mt-cap-down: inset 0 0 0 1px rgba(142, 142, 147, 0), inset 0 2px 0 rgba(255, 255, 255, 0), inset 0 0 0 999px #FFF, 0 0 0 1px rgba(142, 142, 147, 0.26), 0 0 0 1px #FFF, 0 1px 0 1px rgba(0, 0, 0, 0.08), 0 7px 3px -5px rgba(0, 0, 0, 0.10);
+  /* dieselben ohne Schleier (Auflage über mehreren Stücken: der Schleier liegt je Stück darunter) */
+  --mt-cap-rest-rim: inset 0 0 0 1px color-mix(in srgb, #8E8E93 40%, transparent), inset 0 2px 0 rgba(255, 255, 255, 0.9), 0 1px 0 rgba(0, 0, 0, 0.14), 0 0 0 0 rgba(255, 255, 255, 0), 0 0 0 0 rgba(0, 0, 0, 0), 0 7px 3px -5px rgba(0, 0, 0, 0.10);
+  --mt-cap-down-rim: inset 0 0 0 1px rgba(142, 142, 147, 0), inset 0 2px 0 rgba(255, 255, 255, 0), 0 0 0 1px rgba(142, 142, 147, 0.26), 0 0 0 1px #FFF, 0 1px 0 1px rgba(0, 0, 0, 0.08), 0 7px 3px -5px rgba(0, 0, 0, 0.10);
+  --mt-cap-veil-rest: inset 0 0 0 999px rgba(255, 255, 255, 0);
+  --mt-cap-veil-down: inset 0 0 0 999px #FFF;
+  /* ohne Wachsen („Bewegung reduzieren“): Rand an der alten Kante */
+  --mt-cap-down-flat: inset 0 0 0 1px rgba(142, 142, 147, 0.26), inset 0 2px 0 rgba(255, 255, 255, 0), inset 0 0 0 999px #FFF, 0 1px 0 rgba(0, 0, 0, 0.08), 0 0 0 0 rgba(255, 255, 255, 0), 0 0 0 0 rgba(0, 0, 0, 0), 0 7px 3px -5px rgba(0, 0, 0, 0.10);
+  --mt-cap-down-rim-flat: inset 0 0 0 1px rgba(142, 142, 147, 0.26), inset 0 2px 0 rgba(255, 255, 255, 0), 0 1px 0 rgba(0, 0, 0, 0.08), 0 0 0 0 rgba(255, 255, 255, 0), 0 0 0 0 rgba(0, 0, 0, 0), 0 7px 3px -5px rgba(0, 0, 0, 0.10);
+  --mt-cap-down-dot: rgba(0, 0, 0, 0.018);
+  --mt-cap-dot-down: radial-gradient(circle 16px at 50% 50%, var(--mt-cap-down-dot) 15.5px, transparent 16px);
+  --mt-cap-dot-narrow-down: radial-gradient(14px 16px at 50% 50%, var(--mt-cap-down-dot) 13.5px, transparent 14px);
   /* Kreis unter der Maus etwas höher als gedrückt (Mangel des Maintainers
      9.12.2026: „der graue kreis ist um ein paar pixel zu weit nach unten
      versetzt“): hell liegt die Lichtkante oben unsichtbar auf der hellen
@@ -304,7 +327,9 @@
      als Verlauf des Knopfs (Kante darunter verdeckt) um --mt-cap-dot-lift,
      mit Fläche und Kante auf ::after um --mt-cap-dot-lift-a (dort liegt die
      Kante sichtbar über der Fläche, oben fehlt fürs Auge 1 px mehr). Gedrückt ohne
-     Licht und Schatten bleibt der Kreis in der Mitte */
+     Licht und Schatten bleibt der Kreis in der Mitte; in den Kapseln des Hauptfensters Mail
+     wird er dabei blasser (--mt-cap-dot-down) und die ganze Kapsel hell (T4dhE, Block am Ende
+     des handgeschriebenen Teils) */
   --mt-cap-dot-lift: 1px;
   --mt-cap-dot-lift-a: 1.25px;
   --mt-cap-dot: radial-gradient(circle 16px at 50% calc(50% - var(--mt-cap-dot-lift)), var(--mt-cap-hover) 15.5px, transparent 16px);
@@ -520,10 +545,8 @@
        = #919193), Unterkante (Kante über Fläche unten = #575759), Seitenkante
        1 px an den Enden, Schatten wie hell umgerechnet (Vorlage 0 1px 1.5px
        .4, 0 2px 4px .2: harte Kontaktlinie 35 %, weicher Teil 25 %) */
-    --mt-cap-fill: linear-gradient(#919193 0 1px, transparent 1px), linear-gradient(transparent calc(100% - 1px), #575759 calc(100% - 1px)), linear-gradient(color-mix(in srgb, #FFF 7%, color-mix(in srgb, #FFF 14%, #1E1E1E)), color-mix(in srgb, #FFF 14%, #1E1E1E) 45%, color-mix(in srgb, #000 6%, color-mix(in srgb, #FFF 14%, #1E1E1E)));
     --mt-cap-shadow: 0 1px 0 rgba(0, 0, 0, 0.35), 0 4.5px 2.5px -2.5px rgba(0, 0, 0, 0.25);
     --mt-cap-edge: color-mix(in srgb, #8E8E93 35%, transparent);
-    --mt-cap-solo-shadow: inset 1px 0 0 var(--mt-cap-edge), inset -1px 0 0 var(--mt-cap-edge), var(--mt-cap-shadow);
     /* Neu 2 dunkel als ein Stück (Maintainer 8.12.2026); A+ (Wunsch des
        Maintainers über designer, 9.12.2026): Innenkante rundum #707073 mit
        leiser Lichtzeile darunter statt des hellen Strichs oben */
@@ -531,6 +554,18 @@
     --mt-cap-whole: inset 0 0 0 1px #707073, inset 0 2px 0 rgba(255, 255, 255, 0.08), 0 1px 0 rgba(0, 0, 0, 0.4), 0 4px 3px -3px rgba(0, 0, 0, 0.25);
     --mt-cap-hover: rgba(255, 255, 255, 0.07);
     --mt-cap-press: rgba(255, 255, 255, 0.12);
+    /* T4dhE gedrückt dunkel: Schleier 15 % flach im Schatten, dazu der Verlaufsanteil am Knopf
+       (Block am Ende des handgeschriebenen Teils) = 22/17/15 %, Rand #88888B */
+    --mt-cap-rest: inset 0 0 0 1px #707073, inset 0 2px 0 rgba(255, 255, 255, 0.08), inset 0 0 0 999px rgba(255, 255, 255, 0), 0 1px 0 rgba(0, 0, 0, 0.4), 0 0 0 0 rgba(255, 255, 255, 0), 0 0 0 0 rgba(0, 0, 0, 0), 0 4px 3px -3px rgba(0, 0, 0, 0.25);
+    --mt-cap-down: inset 0 0 0 1px rgba(112, 112, 115, 0), inset 0 2px 0 rgba(255, 255, 255, 0.08), inset 0 0 0 999px rgba(255, 255, 255, 0.15), 0 0 0 1px #88888B, 0 0 0 0 rgba(255, 255, 255, 0), 0 1px 0 1px rgba(0, 0, 0, 0.4), 0 4px 3px -3px rgba(0, 0, 0, 0.25);
+    --mt-cap-rest-rim: inset 0 0 0 1px #707073, inset 0 2px 0 rgba(255, 255, 255, 0.08), 0 1px 0 rgba(0, 0, 0, 0.4), 0 0 0 0 rgba(255, 255, 255, 0), 0 0 0 0 rgba(0, 0, 0, 0), 0 4px 3px -3px rgba(0, 0, 0, 0.25);
+    --mt-cap-down-rim: inset 0 0 0 1px rgba(112, 112, 115, 0), inset 0 2px 0 rgba(255, 255, 255, 0.08), 0 0 0 1px #88888B, 0 0 0 0 rgba(255, 255, 255, 0), 0 1px 0 1px rgba(0, 0, 0, 0.4), 0 4px 3px -3px rgba(0, 0, 0, 0.25);
+    --mt-cap-veil-down: inset 0 0 0 999px rgba(255, 255, 255, 0.15);
+    --mt-cap-down-flat: inset 0 0 0 1px #88888B, inset 0 2px 0 rgba(255, 255, 255, 0.08), inset 0 0 0 999px rgba(255, 255, 255, 0.15), 0 1px 0 rgba(0, 0, 0, 0.4), 0 0 0 0 rgba(255, 255, 255, 0), 0 0 0 0 rgba(0, 0, 0, 0), 0 4px 3px -3px rgba(0, 0, 0, 0.25);
+    --mt-cap-down-rim-flat: inset 0 0 0 1px #88888B, inset 0 2px 0 rgba(255, 255, 255, 0.08), 0 1px 0 rgba(0, 0, 0, 0.4), 0 0 0 0 rgba(255, 255, 255, 0), 0 0 0 0 rgba(0, 0, 0, 0), 0 4px 3px -3px rgba(0, 0, 0, 0.25);
+    --mt-cap-down-dot: rgba(255, 255, 255, 0.16);
+    --mt-cap-dot-down: radial-gradient(circle 16px at 50% 50%, var(--mt-cap-down-dot) 15.5px, transparent 16px);
+    --mt-cap-dot-narrow-down: radial-gradient(14px 16px at 50% 50%, var(--mt-cap-down-dot) 13.5px, transparent 14px);
     /* dunkel ist die Lichtkante oben sichtbar, der Schatten unten knapper */
     --mt-cap-dot-lift: 0.5px;
     --mt-cap-dot-lift-a: 0.5px;
@@ -1297,7 +1332,7 @@ body.layout-wide {
    Maintainer 15.11.2026): All Inboxes/All Sent/Starred und die Schlagwörter
    stehen mit Symbol und Text bündig über den Ordnern der Konten; die Konten
    darunter je Stufe eine Textspalte tiefer */
-#folderTree > li:is([data-mode="smart"], [data-mode="tags"], [data-mode="mc-search"]) li > .container {
+#folderTree > li:is([data-mode="smart"], [data-mode="mc-fav"], [data-mode="tags"], [data-mode="mc-search"]) li > .container {
   padding-inline-start: calc(var(--mt-fav-row-start) + var(--depth, 0) * var(--mt-fav-level)) !important;
 }
 
@@ -1376,6 +1411,13 @@ body.layout-wide {
   inset-inline-end: 8px !important;
   display: flex !important;
   align-items: center !important;
+}
+
+/* Tastaturfokus auf dem Pfeil (Tab, Eingabe- oder Leertaste klappt): Fokusring in Akzentfarbe */
+#folderTree .mc-mode-twisty:focus-visible {
+  outline: 2px solid AccentColor !important;
+  outline-offset: -1px !important;
+  border-radius: 4px !important;
 }
 
 #folderTree > li[mc-collapsed] > .mode-container .twisty-icon {
@@ -2310,14 +2352,35 @@ body:has(> #accountCentral),
   margin-inline: var(--mt-mail-rand) !important;
 }
 
-/* Helle Mail im dunklen Fenster (Schalter im Mailkopf, Thunderbird zeigt die Mail
-   dann ohne Dunkelumfärbung): die weiße Fläche behält Lage und Breite, der Inhalt
-   bekommt innen --mt-mail-rand Abstand als weißer Rahmen (Rand liegt im Feld, die
-   Mail bleibt unverändert) */
+/* Helle Mail im dunklen Fenster (Schalter im Mailkopf oder „Show with Light
+   Background“, Merkmal data-mc-light setzt hookDarkSwitch im selben Bild wie den
+   Farbwechsel): die ganze Fläche unter dem Mailkopf ist weiß; der Rand links und
+   rechts wird zur weißen Kante gleicher Breite, der Text behält Lage und Breite.
+   Der Glasrand über der hellen Mail ist ebenfalls weiß */
 @media (prefers-color-scheme: dark) {
-  body:has(#disableDarkReader:checked) #messagepanebox #messagepane {
-    border: var(--mt-mail-rand) solid #FFFFFF !important;
+  #messagepanebox[data-mc-light] #messagepane {
+    margin-inline: 0 !important;
+    border-inline: var(--mt-mail-rand) solid #FFFFFF !important;
   }
+
+  #messagepanebox[data-mc-light] {
+    --mc-glass-bg: #FFFFFF;
+  }
+}
+
+/* Tippfläche des Schalters hell/dunkel im Mailkopf unsichtbar je Seite 6 px
+   größer (Fingerbedienung); an der Beschriftung, das Häkchen nutzt ::after
+   schon für sein Symbol */
+#darkReaderToggle .toggle-label {
+  position: relative !important;
+  z-index: 0;
+}
+
+#darkReaderToggle .toggle-label::after {
+  content: "";
+  position: absolute;
+  inset: -6px;
+  z-index: -1;
 }
 
 #messageHeader {
@@ -3628,7 +3691,7 @@ findbar .findbar-closebutton[data-mc-label] > .toolbarbutton-icon {
   background-image: var(--mt-cap-dot) !important;
 }
 
-#unifiedToolbarContent > li:is([item-id="get-messages"], [item-id="write-message"], [item-id="reply"], [item-id="reply-all"], [item-id="forward-inline"], [item-id="archive"], [item-id="delete"], [item-id="junk"]) button:active:not([disabled]) {
+#unifiedToolbarContent > li:is([item-id="get-messages"], [item-id="write-message"], [item-id="reply"], [item-id="reply-all"], [item-id="forward-inline"], [item-id="archive"], [item-id="delete"], [item-id="junk"]) button:is(:hover, :focus-visible):active:not([disabled]) {
   background-image: var(--mt-cap-dot-press) !important;
 }
 
@@ -4487,11 +4550,11 @@ findbar .findbar-closebutton[data-mc-label] > .toolbarbutton-icon {
   background-position: 41px 0 !important;
 }
 
-#unifiedToolbarContent > li[item-id="mark-as"] button:active:not([disabled]) {
+#unifiedToolbarContent > li[item-id="mark-as"] button:is(:hover, :focus-visible):active:not([disabled]) {
   background-image: var(--mt-cap-dot-press) !important;
 }
 
-#unifiedToolbarContent > li[item-id="mark-as"][mc-hot="menu"] button:active:not([disabled]) {
+#unifiedToolbarContent > li[item-id="mark-as"][mc-hot="menu"] button:is(:hover, :focus-visible):active:not([disabled]) {
   background-image: var(--mt-cap-dot-narrow-press) !important;
 }
 
@@ -4602,19 +4665,9 @@ findbar .findbar-closebutton[data-mc-label] > .toolbarbutton-icon {
   box-shadow: var(--mt-cap-whole) !important;
 }
 
-#unifiedToolbarContent:not(:has(> li:is([item-id="get-messages"], [item-id="write-message"]) button:not([disabled]))) > li:is([item-id="get-messages"], [item-id="write-message"]),
-#unifiedToolbarContent:not(:has(> li:is([item-id="reply"], [item-id="reply-all"], [item-id="forward-inline"]) button:not([disabled]))) > li:is([item-id="reply"], [item-id="reply-all"], [item-id="forward-inline"]),
-#unifiedToolbarContent:not(:has(> li:is([item-id="archive"], [item-id="delete"], [item-id="junk"]) button:not([disabled]))) > li:is([item-id="archive"], [item-id="delete"], [item-id="junk"]),
-#unifiedToolbarContent > li:is([item-id="move-to"], [item-id="mark-as"]):not(:has(button:not([disabled]))) {
-  background: var(--mt-control) !important;
-  box-shadow: none !important;
-}
-
-#unifiedToolbarContent:not(:has(> li:is([item-id="get-messages"], [item-id="write-message"]) button:not([disabled]))) > li:is([item-id="get-messages"], [item-id="write-message"])::before,
-#unifiedToolbarContent:not(:has(> li:is([item-id="reply"], [item-id="reply-all"], [item-id="forward-inline"]) button:not([disabled]))) > li:is([item-id="reply"], [item-id="reply-all"], [item-id="forward-inline"])::before,
-#unifiedToolbarContent:not(:has(> li:is([item-id="archive"], [item-id="delete"], [item-id="junk"]) button:not([disabled]))) > li:is([item-id="archive"], [item-id="delete"], [item-id="junk"])::before {
-  box-shadow: none !important;
-}
+/* (sind alle Knöpfe einer Kapsel gesperrt, ist sie flach: die Regeln dazu stehen hinter dem
+   Block „T4dhE Teil A“ am Ende des handgeschriebenen Teils, damit sie dessen Ruhe- und
+   Übergangsregeln schlagen) */
 
 /* Fläche unter der Maus mit feiner Lichtkante oben (A): Kreis 32 px mittig im
    Knopf, bei Verschieben eine Kapsel 3 px innen, beim Pfeil von Markieren ein
@@ -5768,6 +5821,12 @@ menupopup > .folderMenuItem:is([_moz-menuactive]:not([disabled]), [disabled]) {
   box-shadow: inset 1px 0 0 var(--mt-float-rim), var(--mt-tiles-shadow) !important;
 }
 
+/* U9sTY: neben der Leiste über der Webseite keine Kante – Leiste und Seitenleiste sind ein Grund */
+:root[mc-fifth-current][mc-fifth="web"] #spacesToolbar:not([mc-seite], [mc-float]) {
+  border-image: linear-gradient(to bottom, transparent var(--mc-web-band-b, 0px), var(--mt-sidebar-border) var(--mc-web-band-b, 0px)) 1;
+  clip-path: polygon(0 0, 100% 0, 100% var(--mc-web-band-b, 0px), calc(100% + 12px) var(--mc-web-band-b, 0px), calc(100% + 12px) 100%, 0 100%);
+}
+
 /* keine Kapsel – alle Knöpfe bekommen gleich viel Höhe (Container auflösen) */
 #spacesToolbar .spaces-toolbar-container {
   display: contents !important;
@@ -6019,6 +6078,51 @@ menupopup > .folderMenuItem:is([_moz-menuactive]:not([disabled]), [disabled]) {
     background: #FF453A;
     box-shadow: 0 0 0 2px #303032;
   }
+}
+
+/* UxPoQ (designer 25.12.2026): Zähler am Chat-Symbol an der Stelle des roten Punkts an Settings, Mitte 13 px rechts
+   und über der Symbolmitte, 16 px hoch, wächst nach links (rechtes Ende fest), ab 100 „99+“ (Merkmal mc-many) */
+#spacesToolbar #chatButton > .spaces-badge-container {
+  inset-inline: auto !important;
+  left: auto !important;
+  right: calc(50% - 21px) !important;
+  top: calc(50% - 21px) !important;
+  box-sizing: border-box;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4.5px;
+  border-radius: 8px;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 16px;
+  text-align: center;
+  color: #FFF;
+  background: #FF3B30;
+  box-shadow: 0 0 0 2px #F7F7F9;
+  z-index: 2;
+  pointer-events: none;
+}
+
+#spacesToolbar #chatButton[mc-many] > .spaces-badge-container {
+  font-size: 0;
+}
+
+#spacesToolbar #chatButton[mc-many] > .spaces-badge-container::after {
+  content: "99+";
+  font-size: 11px;
+}
+
+@media (prefers-color-scheme: dark) {
+  #spacesToolbar #chatButton > .spaces-badge-container {
+    background: #FF453A;
+    box-shadow: 0 0 0 2px #303032;
+  }
+}
+
+/* UxPoQ: Zähler samt Ring nur, wenn der fünfte Platz wirklich Chat ist; bei Webseite oder Erweiterung weg (Thunderbird
+   führt den Stand weiter, beim Zurückwechseln ist er sofort aktuell da) */
+:root:is([mc-fifth="addon"], [mc-fifth="web"]) #spacesToolbar #chatButton > .spaces-badge-container {
+  display: none !important;
 }
 
 /* Fünfter Bereich (Erweiterung: mc-fifth = chat | addon | web | none): ohne
@@ -6650,6 +6754,11 @@ treecol[sortDirection="descending"] > .treecol-sortdirection {
   font-weight: 600;
 }
 
+#mcContactPicker .mc-cp-book:focus-visible {
+  box-shadow: var(--mt-focus-ring);
+  outline: none;
+}
+
 #mcContactPicker :is(.mc-cp-group, .mc-cp-letter) {
   font-size: calc(11px * var(--mt-font-scale, 1));
   font-weight: 600;
@@ -7149,16 +7258,9 @@ unified-toolbar {
   box-shadow: var(--mt-cap-whole) !important;
 }
 
-/* A+ dunkel (Wunsch des Maintainers über designer, 9.12.2026): Filter | Mehr
-   im Listenkopf und der Seitenleisten-Knopf wie die übrigen Kapseln mit
-   Innenkante rundum und leiser Lichtzeile statt des hellen Strichs oben;
-   Fläche und äußerer Schatten wie bisher */
-@media (prefers-color-scheme: dark) {
-  :is(#mcListHeader .mc-lh-tools, #spacesPinnedButton) {
-    background-image: var(--mt-cap-face) !important;
-    box-shadow: inset 0 0 0 1px #707073, inset 0 2px 0 rgba(255, 255, 255, 0.08), var(--mt-cap-shadow) !important;
-  }
-}
+/* (A+ dunkel, Wunsch des Maintainers über designer 9.12.2026, Innenkante rundum und leise
+   Lichtzeile für Filter | Mehr und den Seitenleisten-Knopf: trägt jetzt --mt-cap-rest im Block
+   „T4dhE Teil A“; der äußere Schatten folgt dort --mt-cap-whole statt --mt-cap-shadow) */
 
 /* je Knopf ein Kreis 32 px, 4 px bzw. 3 px vom Rand (zusammen 40 × 38 wie
    bisher): unter der Maus mit Lichtkante, gedrückt dunkler ohne Licht */
@@ -7478,8 +7580,8 @@ html:root.customizingUnifiedToolbar unified-toolbar-customization {
   color: var(--mt-text) !important;
 }
 
-/* Ansichtswahl: graue Spur, Segmente 26 px, das gewählte hell mit leisem
-   Schatten wie ein Umschalter des Systems */
+/* Ansichtswahl wie der Kalender-Umschalter: plastische Spur, Segmente 26 px,
+   der gewählte Reiter grau mit innerem Schatten (Qy47g) */
 #customizationTabs {
   align-self: center !important;
   max-inline-size: calc(100% - 40px) !important;
@@ -7487,8 +7589,8 @@ html:root.customizingUnifiedToolbar unified-toolbar-customization {
   padding: 3px !important;
   gap: 2px !important;
   border-radius: var(--mt-radius-capsule, 999px) !important;
-  background: var(--mt-control) !important;
-  box-shadow: none !important;
+  background: var(--mt-cap-face) !important;
+  box-shadow: var(--mt-cap-whole) !important;
 }
 
 button[role="tab"][aria-controls^="unified-toolbar-customization-pane"] {
@@ -7508,13 +7610,14 @@ button[role="tab"][aria-controls^="unified-toolbar-customization-pane"]::before 
   display: none !important;
 }
 
-button[role="tab"][aria-controls^="unified-toolbar-customization-pane"]:not([aria-selected="true"]):hover {
+button[role="tab"][aria-controls^="unified-toolbar-customization-pane"]:not([aria-selected="true"]):hover:not(:focus-visible) {
   background: var(--mt-cap-hover) !important;
+  box-shadow: var(--mt-btn-ring) !important;
 }
 
 button[role="tab"][aria-controls^="unified-toolbar-customization-pane"][aria-selected="true"] {
-  background: var(--mt-segment-selected) !important;
-  box-shadow: 0 0 0 0.5px var(--mt-cap-edge), 0 1px 2px rgba(0, 0, 0, 0.12) !important;
+  background: color-mix(in srgb, var(--mt-text) 10%, transparent) !important;
+  box-shadow: var(--mt-btn-press-in) !important;
 }
 
 button[role="tab"][aria-controls^="unified-toolbar-customization-pane"]:focus-visible {
@@ -7580,42 +7683,57 @@ ul.toolbar-target:not(#unifiedToolbarContent) > li:not([item-id="search-bar"], [
   margin: 0 !important;
   padding: 0 !important;
   border-radius: var(--mt-radius-capsule, 999px) !important;
-  background: var(--mt-cap-fill) !important;
-  box-shadow: var(--mt-cap-solo-shadow) !important;
+  background: var(--mt-cap-face) !important;
+  box-shadow: none !important;
+  --mc-cap-s: 0px;
+  --mc-cap-e: 0px;
 }
 
 /* Kapseln aus mehreren Knöpfen: Stücke ohne Abstand, Rundung nur an den
    Enden, dazwischen der feine Trennstrich der Leiste */
-ul.toolbar-target:not(#unifiedToolbarContent) > li:is([item-id="get-messages"], [item-id="reply"], [item-id="reply-all"], [item-id="archive"], [item-id="delete"]) {
+ul.toolbar-target:not(#unifiedToolbarContent) > li:is([item-id="get-messages"], [item-id="reply"], [item-id="reply-all"], [item-id="archive"], [item-id="delete"]),
+ul.toolbar-target:not(#unifiedToolbarContent) > li[item-id="create-address-book"]:has(+ li[item-id="create-list"]) {
+  --mc-cap-e: 40px;
   margin-inline-end: -6px !important;
   border-start-end-radius: 0 !important;
   border-end-end-radius: 0 !important;
 }
 
-ul.toolbar-target:not(#unifiedToolbarContent) > li:is([item-id="write-message"], [item-id="reply-all"], [item-id="forward-inline"], [item-id="delete"], [item-id="junk"]) {
+ul.toolbar-target:not(#unifiedToolbarContent) > li:is([item-id="write-message"], [item-id="reply-all"], [item-id="forward-inline"], [item-id="delete"], [item-id="junk"]),
+ul.toolbar-target:not(#unifiedToolbarContent) > li[item-id="create-address-book"] + li[item-id="create-list"] {
+  --mc-cap-s: 40px;
   border-start-start-radius: 0 !important;
   border-end-start-radius: 0 !important;
 }
 
-ul.toolbar-target:not(#unifiedToolbarContent) > li:is([item-id="get-messages"], [item-id="reply"], [item-id="archive"]):dir(ltr),
-ul.toolbar-target:not(#unifiedToolbarContent) > li:is([item-id="write-message"], [item-id="forward-inline"], [item-id="junk"]):dir(rtl) {
-  box-shadow: inset 1px 0 0 var(--mt-cap-edge), var(--mt-cap-shadow) !important;
+/* Kante, Lichtlinie und Schatten als ein Stück (Kapseln C „Neu 2“, Qy47g):
+   Auflage je Stück wie im eigenen Mailfenster, an Seiten mit Nachbarn 40 px
+   über das Stück hinaus und genau an seiner Kante abgeschnitten; die Stücke
+   dürfen verschieden breit sein (Darstellung mit Text) */
+ul.toolbar-target:not(#unifiedToolbarContent) > li:not([item-id="search-bar"], [item-id="spacer"])::after {
+  content: "" !important;
+  position: absolute !important;
+  z-index: 1 !important;
+  top: 0 !important;
+  bottom: 0 !important;
+  inset-inline-start: calc(-1 * var(--mc-cap-s)) !important;
+  inset-inline-end: calc(-1 * var(--mc-cap-e)) !important;
+  border-radius: 999px !important;
+  background: none !important;
+  box-shadow: var(--mt-cap-whole) !important;
+  pointer-events: none !important;
 }
 
-ul.toolbar-target:not(#unifiedToolbarContent) > li:is([item-id="write-message"], [item-id="forward-inline"], [item-id="junk"]):dir(ltr),
-ul.toolbar-target:not(#unifiedToolbarContent) > li:is([item-id="get-messages"], [item-id="reply"], [item-id="archive"]):dir(rtl) {
-  box-shadow: inset -1px 0 0 var(--mt-cap-edge), var(--mt-cap-shadow) !important;
+ul.toolbar-target:not(#unifiedToolbarContent) > li:not([item-id="search-bar"], [item-id="spacer"]):dir(ltr)::after {
+  clip-path: inset(-12px calc(var(--mc-cap-e) * 1.3 - 12px) -12px calc(var(--mc-cap-s) * 1.3 - 12px)) !important;
 }
 
-ul.toolbar-target:not(#unifiedToolbarContent) > li[item-id="reply-all"] {
-  box-shadow: var(--mt-cap-shadow) !important;
+ul.toolbar-target:not(#unifiedToolbarContent) > li:not([item-id="search-bar"], [item-id="spacer"]):dir(rtl)::after {
+  clip-path: inset(-12px calc(var(--mc-cap-s) * 1.3 - 12px) -12px calc(var(--mc-cap-e) * 1.3 - 12px)) !important;
 }
 
-ul.toolbar-target:not(#unifiedToolbarContent) > li[item-id="delete"] {
-  box-shadow: var(--mt-cap-shadow) !important;
-}
-
-ul.toolbar-target:not(#unifiedToolbarContent) > li:is([item-id="write-message"], [item-id="reply-all"], [item-id="forward-inline"], [item-id="delete"], [item-id="junk"])::before {
+ul.toolbar-target:not(#unifiedToolbarContent) > li:is([item-id="write-message"], [item-id="reply-all"], [item-id="forward-inline"], [item-id="delete"], [item-id="junk"])::before,
+ul.toolbar-target:not(#unifiedToolbarContent) > li[item-id="create-address-book"] + li[item-id="create-list"]::before {
   content: "" !important;
   position: absolute !important;
   z-index: 1 !important;
@@ -9236,6 +9354,271 @@ menuseparator[mc-tidy-hidden] {
   display: none !important;
 }
 
+/* ---- T4dhE Teil A: Kapsel hell beim Drücken (Hauptfenster Mail) ---- */
+/* Drückt man einen Knopf einer neutralen Kapsel, wird die ganze Kapsel hell (hell Weiß mit feinem
+   Rand, dunkel Weiß-Schleier 22/17/15 % mit Rand #88888B), wächst gezeichnet um 1 px, der Kreis wird
+   blasser; an in 0,08 s, aus in 0,45 s. Der helle Schleier liegt als innerer Schatten (überblendbar),
+   Rand und Wachsen als äußere Schatten; Ruhe- und Druckwert haben dieselbe Zahl und Art von
+   Schatten. Gedrückt heißt Maus darüber oder Tastaturfokus (Leertaste); Herausziehen mit der Maus
+   blendet aus. Bei den Gruppen liegt der Schleier je Stück, Rand und Wachsen an der Auflage. */
+/* Ruhe: dieselben Schatten wie --mt-cap-whole, nur in der überblendbaren Form */
+#unifiedToolbarContent > li:is([item-id="get-messages"], [item-id="write-message"], [item-id="reply"], [item-id="reply-all"], [item-id="forward-inline"], [item-id="archive"], [item-id="delete"], [item-id="junk"]) {
+  box-shadow: var(--mt-cap-veil-rest) !important;
+}
+
+#unifiedToolbarContent > li:is(
+  [item-id="get-messages"], [item-id="write-message"]:not(li[item-id="get-messages"] + li),
+  [item-id="reply"], [item-id="reply-all"]:not(li[item-id="reply"] + li), [item-id="forward-inline"]:not(li:is([item-id="reply"], [item-id="reply-all"]) + li),
+  [item-id="archive"], [item-id="delete"]:not(li[item-id="archive"] + li), [item-id="junk"]:not(li:is([item-id="archive"], [item-id="delete"]) + li)
+)::before {
+  box-shadow: var(--mt-cap-rest-rim) !important;
+}
+
+#unifiedToolbarContent > li:is([item-id="move-to"], [item-id="mark-as"]) {
+  box-shadow: var(--mt-cap-rest) !important;
+}
+
+#mcToolbarOverflow,
+#spacesToolbar + #button-appmenu,
+:is(#spacesPinnedButton, #mcTodayToggle, #mcTodayNew, #mcListHeader > .mc-lh-plus),
+#mcListHeader .mc-lh-tools {
+  box-shadow: var(--mt-cap-rest) !important;
+  transition: box-shadow 0.45s cubic-bezier(.2, .6, .3, 1), --mt-press 0.45s cubic-bezier(.2, .6, .3, 1) !important;
+}
+
+/* H8 (designer 25.12.2026, Wunsch des Maintainers 9.12.): „Filter | Mehr“ und Seitenleisten-Knopf behalten im
+   Dunkeln in Ruhe den alten äußeren Schatten; gleiche Zahl und Art der Schatten wie --mt-cap-down (Übergang) */
+@media (prefers-color-scheme: dark) {
+  :is(#mcListHeader .mc-lh-tools, #spacesPinnedButton) {
+    --mt-cap-rest: inset 0 0 0 1px #707073, inset 0 2px 0 rgba(255, 255, 255, 0.08), inset 0 0 0 999px rgba(255, 255, 255, 0), 0 1px 0 rgba(0, 0, 0, 0.35), 0 0 0 0 rgba(255, 255, 255, 0), 0 0 0 0 rgba(0, 0, 0, 0), 0 4.5px 2.5px -2.5px rgba(0, 0, 0, 0.25);
+  }
+}
+
+/* geblendet wird an den Kapseln der Symbolleiste nur, solange Zeiger oder Fokus in ihr sind: das
+   Umschalten flach ↔ plastisch beim Wählen einer Mail springt wie bisher */
+#unifiedToolbarContent:is(:hover, :focus-within) > li:is([item-id="get-messages"], [item-id="write-message"], [item-id="reply"], [item-id="reply-all"], [item-id="forward-inline"], [item-id="archive"], [item-id="delete"], [item-id="junk"]),
+#unifiedToolbarContent:is(:hover, :focus-within) > li:is([item-id="move-to"], [item-id="mark-as"]) {
+  transition: box-shadow 0.45s cubic-bezier(.2, .6, .3, 1), --mt-press 0.45s cubic-bezier(.2, .6, .3, 1) !important;
+}
+
+#unifiedToolbarContent:is(:hover, :focus-within) > li:is(
+  [item-id="get-messages"], [item-id="write-message"]:not(li[item-id="get-messages"] + li),
+  [item-id="reply"], [item-id="reply-all"]:not(li[item-id="reply"] + li), [item-id="forward-inline"]:not(li:is([item-id="reply"], [item-id="reply-all"]) + li),
+  [item-id="archive"], [item-id="delete"]:not(li[item-id="archive"] + li), [item-id="junk"]:not(li:is([item-id="archive"], [item-id="delete"]) + li)
+)::before {
+  transition: box-shadow 0.45s cubic-bezier(.2, .6, .3, 1) !important;
+}
+
+/* gedrückt: die ganze Kapsel, auch wenn nur ein Stück gedrückt ist; nicht bei offenem Menü */
+#unifiedToolbarContent:has(> li:is([item-id="get-messages"], [item-id="write-message"]) button:is(:hover, :focus-visible):active:not([disabled], [open])) > li:is([item-id="get-messages"], [item-id="write-message"]),
+#unifiedToolbarContent:has(> li:is([item-id="reply"], [item-id="reply-all"], [item-id="forward-inline"]) button:is(:hover, :focus-visible):active:not([disabled], [open])) > li:is([item-id="reply"], [item-id="reply-all"], [item-id="forward-inline"]),
+#unifiedToolbarContent:has(> li:is([item-id="archive"], [item-id="delete"], [item-id="junk"]) button:is(:hover, :focus-visible):active:not([disabled], [open])) > li:is([item-id="archive"], [item-id="delete"], [item-id="junk"]) {
+  --mt-press: 1;
+  box-shadow: var(--mt-cap-veil-down) !important;
+  transition-duration: 0.08s !important;
+}
+
+#unifiedToolbarContent:has(> li:is([item-id="get-messages"], [item-id="write-message"]) button:is(:hover, :focus-visible):active:not([disabled], [open])) > li:is([item-id="get-messages"], [item-id="write-message"]):is(
+  [item-id="get-messages"], [item-id="write-message"]:not(li[item-id="get-messages"] + li),
+  [item-id="reply"], [item-id="reply-all"]:not(li[item-id="reply"] + li), [item-id="forward-inline"]:not(li:is([item-id="reply"], [item-id="reply-all"]) + li),
+  [item-id="archive"], [item-id="delete"]:not(li[item-id="archive"] + li), [item-id="junk"]:not(li:is([item-id="archive"], [item-id="delete"]) + li))::before,
+#unifiedToolbarContent:has(> li:is([item-id="reply"], [item-id="reply-all"], [item-id="forward-inline"]) button:is(:hover, :focus-visible):active:not([disabled], [open])) > li:is([item-id="reply"], [item-id="reply-all"], [item-id="forward-inline"]):is(
+  [item-id="get-messages"], [item-id="write-message"]:not(li[item-id="get-messages"] + li),
+  [item-id="reply"], [item-id="reply-all"]:not(li[item-id="reply"] + li), [item-id="forward-inline"]:not(li:is([item-id="reply"], [item-id="reply-all"]) + li),
+  [item-id="archive"], [item-id="delete"]:not(li[item-id="archive"] + li), [item-id="junk"]:not(li:is([item-id="archive"], [item-id="delete"]) + li))::before,
+#unifiedToolbarContent:has(> li:is([item-id="archive"], [item-id="delete"], [item-id="junk"]) button:is(:hover, :focus-visible):active:not([disabled], [open])) > li:is([item-id="archive"], [item-id="delete"], [item-id="junk"]):is(
+  [item-id="get-messages"], [item-id="write-message"]:not(li[item-id="get-messages"] + li),
+  [item-id="reply"], [item-id="reply-all"]:not(li[item-id="reply"] + li), [item-id="forward-inline"]:not(li:is([item-id="reply"], [item-id="reply-all"]) + li),
+  [item-id="archive"], [item-id="delete"]:not(li[item-id="archive"] + li), [item-id="junk"]:not(li:is([item-id="archive"], [item-id="delete"]) + li))::before {
+  box-shadow: var(--mt-cap-down-rim) !important;
+  transition-duration: 0.08s !important;
+}
+
+#unifiedToolbarContent > li:is([item-id="move-to"], [item-id="mark-as"]):has(button:is(:hover, :focus-visible):active:not([disabled], [open])),
+#mcToolbarOverflow:has(> button:is(:hover, :focus-visible):active:not([disabled], [open])),
+#spacesToolbar + #button-appmenu:is(:hover, :focus-visible):active:not([open]),
+:is(#spacesPinnedButton, #mcTodayToggle, #mcTodayNew, #mcListHeader > .mc-lh-plus):not([disabled], [open]):is(:hover, :focus-visible):active,
+#mcListHeader .mc-lh-tools:has(> button:is(:hover, :focus-visible):active) {
+  --mt-press: 1;
+  box-shadow: var(--mt-cap-down) !important;
+  transition-duration: 0.08s !important;
+}
+
+/* Verlaufsanteil des Schleiers im Dunkeln (oben 7 % mehr Weiß, auslaufend); der Ersatzwert 0 ist
+   Pflicht, sonst wäre die Zeile ohne wirksame Anmeldung ungültig und die Kapsel ohne Fläche */
+@media (prefers-color-scheme: dark) {
+  #unifiedToolbarContent > li:is([item-id="get-messages"], [item-id="write-message"], [item-id="reply"], [item-id="reply-all"], [item-id="forward-inline"], [item-id="archive"], [item-id="delete"], [item-id="junk"], [item-id="move-to"], [item-id="mark-as"]),
+  #mcToolbarOverflow {
+    background: linear-gradient(rgba(255, 255, 255, calc(0.07 * var(--mt-press, 0))), rgba(255, 255, 255, calc(0.02 * var(--mt-press, 0))) 45%, rgba(255, 255, 255, 0)), var(--mt-cap-face) !important;
+  }
+
+  #spacesToolbar + #button-appmenu,
+  :is(#spacesPinnedButton, #mcTodayToggle, #mcTodayNew, #mcListHeader > .mc-lh-plus),
+  #mcListHeader .mc-lh-tools {
+    background-image: linear-gradient(rgba(255, 255, 255, calc(0.07 * var(--mt-press, 0))), rgba(255, 255, 255, calc(0.02 * var(--mt-press, 0))) 45%, rgba(255, 255, 255, 0)), var(--mt-cap-face) !important;
+  }
+}
+
+/* Kreis gedrückt: blasser, ohne inneren Schatten (designer, Antwort 7) */
+#unifiedToolbarContent > li:is([item-id="get-messages"], [item-id="write-message"], [item-id="reply"], [item-id="reply-all"], [item-id="forward-inline"], [item-id="archive"], [item-id="delete"], [item-id="junk"]) button:is(:hover, :focus-visible):active:not([disabled]) {
+  background-image: var(--mt-cap-dot-down) !important;
+}
+
+#unifiedToolbarContent > li[item-id="mark-as"] button:is(:hover, :focus-visible):active:not([disabled], [open]) {
+  background-image: var(--mt-cap-dot-down) !important;
+}
+
+#unifiedToolbarContent > li[item-id="mark-as"][mc-hot="menu"] button:is(:hover, :focus-visible):active:not([disabled], [open]) {
+  background-image: var(--mt-cap-dot-narrow-down) !important;
+}
+
+#unifiedToolbarContent > li:is([item-id="get-messages"], [item-id="write-message"], [item-id="reply"], [item-id="reply-all"], [item-id="forward-inline"], [item-id="archive"], [item-id="delete"], [item-id="junk"], [item-id="move-to"], [item-id="mark-as"]):has(button:is(:hover, :focus-visible):active:not([disabled], [open]))::after {
+  box-shadow: none !important;
+  translate: none !important;
+}
+
+#unifiedToolbarContent > li[item-id="move-to"]:has(button:is(:hover, :focus-visible):active:not([disabled], [open]))::after,
+#spacesToolbar + #button-appmenu:is(:hover, :focus-visible):active:not([open])::after,
+:is(#spacesPinnedButton, #mcTodayToggle, #mcTodayNew, #mcListHeader > .mc-lh-plus):not([disabled], [open]):is(:hover, :focus-visible):active::after {
+  background-color: var(--mt-cap-down-dot) !important;
+  box-shadow: none !important;
+}
+
+/* Leertaste ohne Maus darüber: der Kreis auf ::after ist sonst unsichtbar (Ä17) */
+#unifiedToolbarContent > li[item-id="move-to"]:has(button:focus-visible:active:not([disabled], [open]))::after,
+#spacesToolbar + #button-appmenu:focus-visible:active:not([open])::after,
+:is(#spacesPinnedButton, #mcTodayToggle, #mcTodayNew, #mcListHeader > .mc-lh-plus):not([disabled], [open]):focus-visible:active::after {
+  opacity: 1 !important;
+}
+
+#mcToolbarOverflow > button:is(:hover, :focus-visible):active:not([disabled], [open]),
+#mcListHeader .mc-lh-tools > button:is(:hover, :focus-visible):active:not([aria-pressed="true"]) {
+  background-color: var(--mt-cap-down-dot) !important;
+  box-shadow: none !important;
+}
+
+/* Symbole der gedrückten Kapsel im Dunkeln reines Weiß; gesperrte bleiben, der gefüllte Stern
+   von „Markieren“ bleibt orange (er setzt background-color, nicht color) */
+@media (prefers-color-scheme: dark) {
+  #unifiedToolbarContent:has(> li:is([item-id="get-messages"], [item-id="write-message"]) button:is(:hover, :focus-visible):active:not([disabled], [open])) > li:is([item-id="get-messages"], [item-id="write-message"]) button:not([disabled]),
+  #unifiedToolbarContent:has(> li:is([item-id="reply"], [item-id="reply-all"], [item-id="forward-inline"]) button:is(:hover, :focus-visible):active:not([disabled], [open])) > li:is([item-id="reply"], [item-id="reply-all"], [item-id="forward-inline"]) button:not([disabled]),
+  #unifiedToolbarContent:has(> li:is([item-id="archive"], [item-id="delete"], [item-id="junk"]) button:is(:hover, :focus-visible):active:not([disabled], [open])) > li:is([item-id="archive"], [item-id="delete"], [item-id="junk"]) button:not([disabled]),
+  #unifiedToolbarContent > li:is([item-id="move-to"], [item-id="mark-as"]):has(button:is(:hover, :focus-visible):active:not([disabled], [open])) button,
+  #mcToolbarOverflow > button:is(:hover, :focus-visible):active:not([disabled], [open]),
+  #spacesToolbar + #button-appmenu:is(:hover, :focus-visible):active:not([open]),
+  :is(#spacesPinnedButton, #mcTodayToggle, #mcTodayNew, #mcListHeader > .mc-lh-plus):not([disabled], [open]):is(:hover, :focus-visible):active,
+  #mcListHeader .mc-lh-tools:has(> button:is(:hover, :focus-visible):active) > button:not([aria-pressed="true"]) {
+    color: #FFF !important;
+  }
+}
+
+/* „Bewegung reduzieren“: kein Übergang (die allgemeine Regel weiter unten ist schwächer) und
+   kein Wachsen, der Rand liegt an der alten Kante */
+@media (prefers-reduced-motion: reduce) {
+  #unifiedToolbarContent > li:is([item-id="get-messages"], [item-id="write-message"], [item-id="reply"], [item-id="reply-all"], [item-id="forward-inline"], [item-id="archive"], [item-id="delete"], [item-id="junk"]),
+  #unifiedToolbarContent > li:is(
+    [item-id="get-messages"], [item-id="write-message"]:not(li[item-id="get-messages"] + li),
+    [item-id="reply"], [item-id="reply-all"]:not(li[item-id="reply"] + li), [item-id="forward-inline"]:not(li:is([item-id="reply"], [item-id="reply-all"]) + li),
+    [item-id="archive"], [item-id="delete"]:not(li[item-id="archive"] + li), [item-id="junk"]:not(li:is([item-id="archive"], [item-id="delete"]) + li)
+  )::before,
+  #unifiedToolbarContent > li:is([item-id="move-to"], [item-id="mark-as"]),
+  #mcToolbarOverflow,
+  #spacesToolbar + #button-appmenu,
+  :is(#spacesPinnedButton, #mcTodayToggle, #mcTodayNew, #mcListHeader > .mc-lh-plus),
+  #mcListHeader .mc-lh-tools,
+  #unifiedToolbarContent:is(:hover, :focus-within) > li:is([item-id="get-messages"], [item-id="write-message"], [item-id="reply"], [item-id="reply-all"], [item-id="forward-inline"], [item-id="archive"], [item-id="delete"], [item-id="junk"]),
+  #unifiedToolbarContent:is(:hover, :focus-within) > li:is([item-id="move-to"], [item-id="mark-as"]),
+  #unifiedToolbarContent:is(:hover, :focus-within) > li:is(
+    [item-id="get-messages"], [item-id="write-message"]:not(li[item-id="get-messages"] + li),
+    [item-id="reply"], [item-id="reply-all"]:not(li[item-id="reply"] + li), [item-id="forward-inline"]:not(li:is([item-id="reply"], [item-id="reply-all"]) + li),
+    [item-id="archive"], [item-id="delete"]:not(li[item-id="archive"] + li), [item-id="junk"]:not(li:is([item-id="archive"], [item-id="delete"]) + li)
+  )::before,
+  #unifiedToolbarContent:has(> li:is([item-id="get-messages"], [item-id="write-message"]) button:is(:hover, :focus-visible):active:not([disabled], [open])) > li:is([item-id="get-messages"], [item-id="write-message"]),
+  #unifiedToolbarContent:has(> li:is([item-id="reply"], [item-id="reply-all"], [item-id="forward-inline"]) button:is(:hover, :focus-visible):active:not([disabled], [open])) > li:is([item-id="reply"], [item-id="reply-all"], [item-id="forward-inline"]),
+  #unifiedToolbarContent:has(> li:is([item-id="archive"], [item-id="delete"], [item-id="junk"]) button:is(:hover, :focus-visible):active:not([disabled], [open])) > li:is([item-id="archive"], [item-id="delete"], [item-id="junk"]),
+  #unifiedToolbarContent:has(> li:is([item-id="get-messages"], [item-id="write-message"]) button:is(:hover, :focus-visible):active:not([disabled], [open])) > li:is([item-id="get-messages"], [item-id="write-message"]):is(
+    [item-id="get-messages"], [item-id="write-message"]:not(li[item-id="get-messages"] + li),
+    [item-id="reply"], [item-id="reply-all"]:not(li[item-id="reply"] + li), [item-id="forward-inline"]:not(li:is([item-id="reply"], [item-id="reply-all"]) + li),
+    [item-id="archive"], [item-id="delete"]:not(li[item-id="archive"] + li), [item-id="junk"]:not(li:is([item-id="archive"], [item-id="delete"]) + li))::before,
+  #unifiedToolbarContent:has(> li:is([item-id="reply"], [item-id="reply-all"], [item-id="forward-inline"]) button:is(:hover, :focus-visible):active:not([disabled], [open])) > li:is([item-id="reply"], [item-id="reply-all"], [item-id="forward-inline"]):is(
+    [item-id="get-messages"], [item-id="write-message"]:not(li[item-id="get-messages"] + li),
+    [item-id="reply"], [item-id="reply-all"]:not(li[item-id="reply"] + li), [item-id="forward-inline"]:not(li:is([item-id="reply"], [item-id="reply-all"]) + li),
+    [item-id="archive"], [item-id="delete"]:not(li[item-id="archive"] + li), [item-id="junk"]:not(li:is([item-id="archive"], [item-id="delete"]) + li))::before,
+  #unifiedToolbarContent:has(> li:is([item-id="archive"], [item-id="delete"], [item-id="junk"]) button:is(:hover, :focus-visible):active:not([disabled], [open])) > li:is([item-id="archive"], [item-id="delete"], [item-id="junk"]):is(
+    [item-id="get-messages"], [item-id="write-message"]:not(li[item-id="get-messages"] + li),
+    [item-id="reply"], [item-id="reply-all"]:not(li[item-id="reply"] + li), [item-id="forward-inline"]:not(li:is([item-id="reply"], [item-id="reply-all"]) + li),
+    [item-id="archive"], [item-id="delete"]:not(li[item-id="archive"] + li), [item-id="junk"]:not(li:is([item-id="archive"], [item-id="delete"]) + li))::before,
+  #unifiedToolbarContent > li:is([item-id="move-to"], [item-id="mark-as"]):has(button:is(:hover, :focus-visible):active:not([disabled], [open])),
+  #mcToolbarOverflow:has(> button:is(:hover, :focus-visible):active:not([disabled], [open])),
+  #spacesToolbar + #button-appmenu:is(:hover, :focus-visible):active:not([open]),
+  :is(#spacesPinnedButton, #mcTodayToggle, #mcTodayNew, #mcListHeader > .mc-lh-plus):not([disabled], [open]):is(:hover, :focus-visible):active,
+  #mcListHeader .mc-lh-tools:has(> button:is(:hover, :focus-visible):active) {
+    transition: none !important;
+  }
+
+  #unifiedToolbarContent:has(> li:is([item-id="get-messages"], [item-id="write-message"]) button:is(:hover, :focus-visible):active:not([disabled], [open])) > li:is([item-id="get-messages"], [item-id="write-message"]):is(
+    [item-id="get-messages"], [item-id="write-message"]:not(li[item-id="get-messages"] + li),
+    [item-id="reply"], [item-id="reply-all"]:not(li[item-id="reply"] + li), [item-id="forward-inline"]:not(li:is([item-id="reply"], [item-id="reply-all"]) + li),
+    [item-id="archive"], [item-id="delete"]:not(li[item-id="archive"] + li), [item-id="junk"]:not(li:is([item-id="archive"], [item-id="delete"]) + li))::before,
+  #unifiedToolbarContent:has(> li:is([item-id="reply"], [item-id="reply-all"], [item-id="forward-inline"]) button:is(:hover, :focus-visible):active:not([disabled], [open])) > li:is([item-id="reply"], [item-id="reply-all"], [item-id="forward-inline"]):is(
+    [item-id="get-messages"], [item-id="write-message"]:not(li[item-id="get-messages"] + li),
+    [item-id="reply"], [item-id="reply-all"]:not(li[item-id="reply"] + li), [item-id="forward-inline"]:not(li:is([item-id="reply"], [item-id="reply-all"]) + li),
+    [item-id="archive"], [item-id="delete"]:not(li[item-id="archive"] + li), [item-id="junk"]:not(li:is([item-id="archive"], [item-id="delete"]) + li))::before,
+  #unifiedToolbarContent:has(> li:is([item-id="archive"], [item-id="delete"], [item-id="junk"]) button:is(:hover, :focus-visible):active:not([disabled], [open])) > li:is([item-id="archive"], [item-id="delete"], [item-id="junk"]):is(
+    [item-id="get-messages"], [item-id="write-message"]:not(li[item-id="get-messages"] + li),
+    [item-id="reply"], [item-id="reply-all"]:not(li[item-id="reply"] + li), [item-id="forward-inline"]:not(li:is([item-id="reply"], [item-id="reply-all"]) + li),
+    [item-id="archive"], [item-id="delete"]:not(li[item-id="archive"] + li), [item-id="junk"]:not(li:is([item-id="archive"], [item-id="delete"]) + li))::before {
+    box-shadow: var(--mt-cap-down-rim-flat) !important;
+  }
+
+  #unifiedToolbarContent > li:is([item-id="move-to"], [item-id="mark-as"]):has(button:is(:hover, :focus-visible):active:not([disabled], [open])),
+  #mcToolbarOverflow:has(> button:is(:hover, :focus-visible):active:not([disabled], [open])),
+  #spacesToolbar + #button-appmenu:is(:hover, :focus-visible):active:not([open]),
+  :is(#spacesPinnedButton, #mcTodayToggle, #mcTodayNew, #mcListHeader > .mc-lh-plus):not([disabled], [open]):is(:hover, :focus-visible):active,
+  #mcListHeader .mc-lh-tools:has(> button:is(:hover, :focus-visible):active) {
+    box-shadow: var(--mt-cap-down-flat) !important;
+  }
+}
+
+/* Sind alle Knöpfe einer Kapsel gesperrt (keine Mail gewählt), ist sie flach ohne Kante und
+   Schatten; ohne Übergang, damit Kante und Schatten beim Wählen und Abwählen springen (hinter dem
+   Block oben: die Auflage hat mit dem Vorsatz der Übergangsregel dasselbe Gewicht) */
+#unifiedToolbarContent:not(:has(> li:is([item-id="get-messages"], [item-id="write-message"]) button:not([disabled]))) > li:is([item-id="get-messages"], [item-id="write-message"]),
+#unifiedToolbarContent:not(:has(> li:is([item-id="reply"], [item-id="reply-all"], [item-id="forward-inline"]) button:not([disabled]))) > li:is([item-id="reply"], [item-id="reply-all"], [item-id="forward-inline"]),
+#unifiedToolbarContent:not(:has(> li:is([item-id="archive"], [item-id="delete"], [item-id="junk"]) button:not([disabled]))) > li:is([item-id="archive"], [item-id="delete"], [item-id="junk"]),
+#unifiedToolbarContent > li:is([item-id="move-to"], [item-id="mark-as"]):not(:has(button:not([disabled]))) {
+  background: var(--mt-control) !important;
+  box-shadow: none !important;
+  transition: none !important;
+}
+
+#unifiedToolbarContent:not(:has(> li:is([item-id="get-messages"], [item-id="write-message"]) button:not([disabled]))) > li:is([item-id="get-messages"], [item-id="write-message"])::before,
+#unifiedToolbarContent:not(:has(> li:is([item-id="reply"], [item-id="reply-all"], [item-id="forward-inline"]) button:not([disabled]))) > li:is([item-id="reply"], [item-id="reply-all"], [item-id="forward-inline"])::before,
+#unifiedToolbarContent:not(:has(> li:is([item-id="archive"], [item-id="delete"], [item-id="junk"]) button:not([disabled]))) > li:is([item-id="archive"], [item-id="delete"], [item-id="junk"])::before {
+  box-shadow: none !important;
+  transition: none !important;
+}
+
+/* „Kontrast erhöhen“: Rand gedrückt in voller Stärke, auch ohne Wachsen; Zahl und Reihenfolge
+   der Schatten wie in den Grundwerten */
+@media (prefers-contrast: more) {
+  :root {
+    --mt-cap-down: inset 0 0 0 1px rgba(142, 142, 147, 0), inset 0 2px 0 rgba(255, 255, 255, 0), inset 0 0 0 999px #FFF, 0 0 0 1px #8E8E93, 0 0 0 1px #FFF, 0 1px 0 1px rgba(0, 0, 0, 0.08), 0 7px 3px -5px rgba(0, 0, 0, 0.10);
+    --mt-cap-down-rim: inset 0 0 0 1px rgba(142, 142, 147, 0), inset 0 2px 0 rgba(255, 255, 255, 0), 0 0 0 1px #8E8E93, 0 0 0 1px #FFF, 0 1px 0 1px rgba(0, 0, 0, 0.08), 0 7px 3px -5px rgba(0, 0, 0, 0.10);
+    --mt-cap-down-flat: inset 0 0 0 1px #8E8E93, inset 0 2px 0 rgba(255, 255, 255, 0), inset 0 0 0 999px #FFF, 0 1px 0 rgba(0, 0, 0, 0.08), 0 0 0 0 rgba(255, 255, 255, 0), 0 0 0 0 rgba(0, 0, 0, 0), 0 7px 3px -5px rgba(0, 0, 0, 0.10);
+    --mt-cap-down-rim-flat: inset 0 0 0 1px #8E8E93, inset 0 2px 0 rgba(255, 255, 255, 0), 0 1px 0 rgba(0, 0, 0, 0.08), 0 0 0 0 rgba(255, 255, 255, 0), 0 0 0 0 rgba(0, 0, 0, 0), 0 7px 3px -5px rgba(0, 0, 0, 0.10);
+  }
+}
+
+@media (prefers-contrast: more) and (prefers-color-scheme: dark) {
+  :root {
+    --mt-cap-down: inset 0 0 0 1px rgba(112, 112, 115, 0), inset 0 2px 0 rgba(255, 255, 255, 0.08), inset 0 0 0 999px rgba(255, 255, 255, 0.15), 0 0 0 1px #FFF, 0 0 0 0 rgba(255, 255, 255, 0), 0 1px 0 1px rgba(0, 0, 0, 0.4), 0 4px 3px -3px rgba(0, 0, 0, 0.25);
+    --mt-cap-down-rim: inset 0 0 0 1px rgba(112, 112, 115, 0), inset 0 2px 0 rgba(255, 255, 255, 0.08), 0 0 0 1px #FFF, 0 0 0 0 rgba(255, 255, 255, 0), 0 1px 0 1px rgba(0, 0, 0, 0.4), 0 4px 3px -3px rgba(0, 0, 0, 0.25);
+    --mt-cap-down-flat: inset 0 0 0 1px #FFF, inset 0 2px 0 rgba(255, 255, 255, 0.08), inset 0 0 0 999px rgba(255, 255, 255, 0.15), 0 1px 0 rgba(0, 0, 0, 0.4), 0 0 0 0 rgba(255, 255, 255, 0), 0 0 0 0 rgba(0, 0, 0, 0), 0 4px 3px -3px rgba(0, 0, 0, 0.25);
+    --mt-cap-down-rim-flat: inset 0 0 0 1px #FFF, inset 0 2px 0 rgba(255, 255, 255, 0.08), 0 1px 0 rgba(0, 0, 0, 0.4), 0 0 0 0 rgba(255, 255, 255, 0), 0 0 0 0 rgba(0, 0, 0, 0), 0 4px 3px -3px rgba(0, 0, 0, 0.25);
+  }
+}
+
 /* ==== Bereiche: Kalender, Aufgaben, Adressbuch, Chat, Einstellungen ==== */
 
 /* Toolbar-Zeile über der Seitenleiste im Seitenleisten-Grau wie in Apples
@@ -10260,6 +10643,33 @@ calendar-minimonth:not(#calMinimonth, #today-minimonth, #from-minimonth, #to-min
 :root[mc-tab="chat"] #unifiedToolbarContent > li[item-id="search-bar"] {
   max-width: min(333px, var(--mc-chat-search-max, 333px), var(--mc-search-fit, 333px)) !important;
   min-width: 40px !important;
+}
+
+/* Urb0c (designer 25.12.2026): Das Suchfeld wächst per Klick bei festem rechtem
+   Ende nach links wie in der Mail. Reicht der Platz nicht (mc-search-wide misst
+   die Erweiterung), blenden die Knöpfe links daneben aus (erste Hälfte des
+   Öffnens) und kommen beim Schließen zurück (zweite Hälfte) – nichts verschiebt
+   sich, nichts wird überdeckt */
+:root[mc-tab="calendar"] #viewToggle,
+:root[mc-tab="chat"] #chat-view-toolbox {
+  transition: opacity 100ms ease 100ms, visibility 0s linear 100ms !important;
+}
+
+:root[mc-search-wide][mc-tab="calendar"] #viewToggle,
+:root[mc-search-wide][mc-tab="chat"] #chat-view-toolbox {
+  opacity: 0 !important;
+  visibility: hidden !important;
+  pointer-events: none !important;
+  transition: opacity 125ms ease, visibility 0s linear 125ms !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root[mc-tab="calendar"] #viewToggle,
+  :root[mc-tab="chat"] #chat-view-toolbox,
+  :root[mc-search-wide][mc-tab="calendar"] #viewToggle,
+  :root[mc-search-wide][mc-tab="chat"] #chat-view-toolbox {
+    transition: none !important;
+  }
 }
 
 /* Tag/Woche/Mehrere Wochen/Monat oben in der Toolbar-Zeile wie in Apple
@@ -21412,10 +21822,10 @@ menupopup menucaption {
   display: none !important;
 }
 
-/* Fläche der Leiste in der Farbe der Seite (misst und färbt die
-   Erweiterung: --mc-web-band-l/-w, --mc-web-bg), hinter dem Inhalt der
-   Toolbar-Zeile; weicher Übergang beim Seitenwechsel. Ohne eindeutige Farbe
-   durchsichtig: neutrale Leiste. Kein Lichtschein im Webseiten-Space */
+/* Fläche der Leiste über der Seite (Lage misst die Erweiterung:
+   --mc-web-band-l/-w), hinter dem Inhalt der Toolbar-Zeile, immer mit dem Grund
+   der Seitenleiste (Verlauf und Farbe), nie eine Farbe der Seite. Kein
+   Lichtschein im Webseiten-Space */
 #mcWebBand {
   position: absolute;
   z-index: -1;
@@ -21423,21 +21833,17 @@ menupopup menucaption {
   bottom: 0;
   inset-inline-start: var(--mc-web-band-l, 0px);
   width: var(--mc-web-band-w, 0px);
-  background-color: transparent;
+  background: var(--mt-side-verlauf) calc(0px - var(--spaces-total-width) - var(--mc-web-band-l, 0px)) 0 / clamp(0px, calc(var(--spaces-total-width) * 1000), 240px) 100% no-repeat, var(--mt-sidebar);
+  box-shadow: inset 0 -1px 0 var(--mt-separator);
   pointer-events: none;
-  transition: background-color 0.25s ease, box-shadow 0.25s ease;
 }
 
 :root:not([mc-fifth-current][mc-fifth="web"]) #mcWebBand {
   display: none;
 }
 
-:root[mc-fifth-current][mc-fifth="web"][mc-web-color] #mcWebBand {
-  background-color: var(--mc-web-bg);
-}
-
 /* Laden: feine Linie 2 px am unteren Rand der Leiste über der Breite der
-   Seite, Kontrastfarbe mit 40 % (ohne Farbe der Seite: Textfarbe), ohne
+   Seite, Textfarbe mit 40 %, ohne
    Fortschritt, weich ein- und ausgeblendet (Ersatz für den Kreisel) */
 #mcWebBand::after {
   content: "";
@@ -21445,7 +21851,7 @@ menupopup menucaption {
   inset-inline: 0;
   bottom: 0;
   height: 2px;
-  background-color: color-mix(in srgb, var(--mc-web-fg, var(--mt-text)) 40%, transparent);
+  background-color: color-mix(in srgb, var(--mt-text) 40%, transparent);
   opacity: 0;
   transition: opacity 0.25s ease;
 }
@@ -21454,38 +21860,9 @@ menupopup menucaption {
   opacity: 1;
 }
 
-/* fast weiße Leiste: Haarlinie zur Seite; farbig oder dunkel ohne Linie */
-:root[mc-fifth-current][mc-fifth="web"][mc-web-color][mc-web-white] #mcWebBand {
-  box-shadow: inset 0 -1px 0 var(--mt-separator);
-}
-
-/* Kontrast: Pfeile und Name dunkel auf heller, weiß auf dunkler Farbe;
-   ein gerade nicht möglicher Pfeil mit 35 % Deckkraft */
-:root[mc-fifth-current][mc-fifth="web"][mc-web-color] {
-  --mc-web-fg: #1D1D1F;
-}
-
-:root[mc-fifth-current][mc-fifth="web"][mc-web-color][mc-web-dark] {
-  --mc-web-fg: #FFFFFF;
-}
-
-:root[mc-fifth-current][mc-fifth="web"][mc-web-color] .contentTabInstance[mc-web-bar] :is(.nav-button, .contentTabUrlInput) {
-  color: var(--mc-web-fg) !important;
-  fill: var(--mc-web-fg) !important;
-  stroke: var(--mc-web-fg) !important;
-}
-
+/* ein gerade nicht möglicher Pfeil mit 35 % Deckkraft */
 .contentTabInstance[mc-web-bar] .nav-button[disabled] {
   opacity: 0.35 !important;
-}
-
-/* Today-Knopf auf der gefärbten Leiste im selben Kontrast (ohne die helle
-   plastische Fläche, die auf der Farbe weiß stünde) */
-:root[mc-fifth-current][mc-fifth="web"][mc-web-color] #unifiedToolbarContainer:not([data-mc-tp-open]) > #mcTodayToggle {
-  color: var(--mc-web-fg) !important;
-  background-image: none !important;
-  box-shadow: none !important;
-  background-color: color-mix(in srgb, var(--mc-web-fg) 12%, transparent) !important;
 }
 
 #chat-toolbar {
@@ -21592,27 +21969,50 @@ menupopup menucaption {
 
 #chat-toolbar > :is(#button-add-buddy, #button-join-chat, #button-chat-accounts, #chat-status-selector),
 #chat-toolbar > :is(#button-add-buddy, #button-join-chat, #button-chat-accounts):not([disabled]):is(:hover, :hover:active) {
-  background: var(--mt-cap-fill) !important;
+  background: var(--mt-cap-face) !important;
 }
 
 #chat-toolbar > :is(#button-add-buddy, #chat-status-selector) {
-  box-shadow: var(--mt-cap-solo-shadow) !important;
+  box-shadow: var(--mt-cap-whole) !important;
 }
 
-#chat-toolbar > #button-join-chat:dir(ltr),
-#chat-toolbar > #button-chat-accounts:dir(rtl) {
-  box-shadow: inset 1px 0 0 var(--mt-cap-edge), var(--mt-cap-shadow) !important;
+/* „Join Chat | Accounts“ als ein Stück (Kapseln C „Neu 2“, Qy47g): je Stück
+   nur die Fläche; Kante, Lichtlinie und Schatten zeichnet eine Auflage am
+   ersten Stück einmal über beide (gleich breit, je 44 px) wie bei „Neues
+   Adressbuch | Neue Liste“ */
+#chat-toolbar > :is(#button-join-chat, #button-chat-accounts) {
+  box-sizing: border-box !important;
+  width: 44px !important;
+  min-width: 44px !important;
+  box-shadow: none !important;
 }
 
-#chat-toolbar > #button-chat-accounts:dir(ltr),
-#chat-toolbar > #button-join-chat:dir(rtl) {
-  box-shadow: inset -1px 0 0 var(--mt-cap-edge), var(--mt-cap-shadow) !important;
+#chat-toolbar > #button-join-chat {
+  z-index: 1 !important;
+}
+
+#chat-toolbar > #button-join-chat::before {
+  content: "" !important;
+  display: block !important;
+  position: absolute !important;
+  top: 0 !important;
+  inset-inline-start: 0 !important;
+  width: 200% !important;
+  height: 100% !important;
+  border-radius: 999px !important;
+  background: none !important;
+  box-shadow: var(--mt-cap-whole) !important;
+  pointer-events: none !important;
 }
 
 #chat-toolbar > #button-add-buddy[disabled],
 #chat-toolbar:not(:has(> :is(#button-join-chat, #button-chat-accounts):not([disabled]))) > :is(#button-join-chat, #button-chat-accounts),
 #chat-toolbar > #chat-status-selector:has(> #statusTypeIcon[disabled]) {
   background: var(--mt-control) !important;
+  box-shadow: none !important;
+}
+
+#chat-toolbar:not(:has(> :is(#button-join-chat, #button-chat-accounts):not([disabled]))) > #button-join-chat::before {
   box-shadow: none !important;
 }
 
@@ -24229,8 +24629,36 @@ notification-message toolbarbutton.notification-button > .toolbarbutton-menubutt
   display: none !important;
 }
 
+/* Zeitzone: nur mit „Time zone support“ (Einstellungen › Calendar), nie bei ganztägigen Terminen */
+#mcQuickPanel .mc-qc:not([data-tz]) .mc-tz,
+#mcQuickPanel .mc-qc[data-allday] .mc-tz {
+  display: none !important;
+}
+
 #mcQuickPanel .mc-qc:not([data-due]) .mc-td :is(input[type="date"], input[type="time"], .mc-date-edit, .mc-time-edit) {
   visibility: hidden !important;
+}
+
+/* Fälligkeit ohne Uhrzeit (designer 25.12.2026): Zeitfeld weg, an seiner Stelle grau „Add Time“ */
+#mcQuickPanel .mc-qc[data-due-notime] .mc-td .mc-time-edit,
+#mcQuickPanel .mc-qc:not([data-due-notime]) .mc-qc-addtime,
+#mcQuickPanel .mc-qc:not([data-due]) .mc-qc-addtime {
+  display: none !important;
+}
+
+#mcQuickPanel .mc-qc .mc-qc-addtime {
+  appearance: none !important;
+  border: 0 !important;
+  padding: 0 4px !important;
+  background: none !important;
+  color: var(--mt-text-tertiary) !important;
+  font: inherit !important;
+  border-radius: 6px !important;
+}
+
+#mcQuickPanel .mc-qc .mc-qc-addtime:focus-visible {
+  outline: none !important;
+  box-shadow: var(--mt-focus-ring) !important;
 }
 
 #mcQuickPanel .mc-qc-field {
@@ -24251,11 +24679,11 @@ notification-message toolbarbutton.notification-button > .toolbarbutton-menubutt
 }
 
 /* Pfeil der Kalenderauswahl wie in Apple Kalender */
-#mcQuickPanel .mc-qc-calcard {
+#mcQuickPanel :is(.mc-qc-calcard, .mc-qc-catcard) {
   position: relative !important;
 }
 
-#mcQuickPanel .mc-qc-calcard::after {
+#mcQuickPanel :is(.mc-qc-calcard, .mc-qc-catcard)::after {
   content: "" !important;
   position: absolute !important;
   inset-inline-end: 14px !important;
@@ -24277,7 +24705,7 @@ notification-message toolbarbutton.notification-button > .toolbarbutton-menubutt
   color: var(--mt-text-tertiary) !important;
 }
 
-#mcQuickPanel .mc-qc-calcard {
+#mcQuickPanel :is(.mc-qc-calcard, .mc-qc-catcard) {
   display: flex !important;
   align-items: center !important;
   gap: 8px !important;
@@ -24305,6 +24733,38 @@ notification-message toolbarbutton.notification-button > .toolbarbutton-menubutt
   color: var(--mt-text) !important;
   font: inherit !important;
   outline: none !important;
+}
+
+/* Kategorien: Karte wie die Kalenderwahl, nur aufgeklappt und nur, wenn der Kalender Kategorien kann */
+#mcQuickPanel .mc-qc:not([data-expanded]) .mc-qc-catcard,
+#mcQuickPanel .mc-qc[data-nocat] .mc-qc-catcard {
+  display: none !important;
+}
+
+#mcQuickPanel .mc-qc-catsel {
+  appearance: none !important;
+  flex: 1 !important;
+  min-width: 0 !important;
+  height: 38px !important;
+  margin: 0 !important;
+  padding-inline: 0 24px !important;
+  border: none !important;
+  background: transparent !important;
+  color: var(--mt-text) !important;
+  font: inherit !important;
+  text-align: start !important;
+  outline: none !important;
+}
+
+#mcQuickPanel .mc-qc-cattext {
+  display: block !important;
+  overflow: hidden !important;
+  text-overflow: ellipsis !important;
+  white-space: nowrap !important;
+}
+
+#mcQuickPanel .mc-qc-catsel[data-empty] {
+  color: var(--mt-text-tertiary) !important;
 }
 
 /* Kalendermenü: Farbpunkt vor dem Namen, gewählter Kalender fett */
@@ -26144,10 +26604,12 @@ datepicker[mc-inline] > menulist {
 }
 
 /* Kapseln wie in den übrigen Bereichen, je mit eigener Fläche (plastisch
-   wie die Mail-Symbolleiste, 17.11.2026; gesperrt flach) */
+   wie die Mail-Symbolleiste, 17.11.2026; Kapseln C „Neu 2“, Maintainer
+   8.12.2026: Fläche je Kapsel, Kante, Lichtlinie und Schatten als ein Stück;
+   gesperrt flach) */
 :root[mc-tab="tasks"] #task-actions-toolbar > toolbarbutton {
-  background: var(--mt-cap-fill) !important;
-  box-shadow: var(--mt-cap-solo-shadow) !important;
+  background: var(--mt-cap-face) !important;
+  box-shadow: var(--mt-cap-whole) !important;
   border-radius: var(--mt-radius-capsule, 999px) !important;
 }
 
@@ -26180,7 +26642,7 @@ datepicker[mc-inline] > menulist {
 }
 
 :root[mc-tab="tasks"] #task-actions-toolbar > toolbarbutton:not([disabled]):hover {
-  background: var(--mt-cap-fill) !important;
+  background: var(--mt-cap-face) !important;
 }
 
 :root[mc-tab="tasks"] #task-actions-toolbar > toolbarbutton:not(#task-actions-markcompleted)::after {

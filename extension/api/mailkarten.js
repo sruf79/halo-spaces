@@ -724,7 +724,7 @@ class EnhancerMailkarten {
   // Sendezeit (ms), wenn diese Mail wirklich hinausginge – im Papierkorb oder in
   // anderen Ordnern trägt sie die Kopfzeile noch, SendLater sieht dort aber nicht nach
   scheduledTime(hdr) {
-    const at = SendLater.scheduledAt(hdr);
+    const at = SendLater.plannedAt(hdr);
     return at && this.scheduledScope?.some(f => f == hdr.folder) ? at : 0;
   }
 
@@ -734,7 +734,7 @@ class EnhancerMailkarten {
   // weg; nach einem Update bekommt der schon angemeldete die neue Funktion
   scheduledTerm() {
     const id = "halo.spaces@sendLater";
-    const match = hdr => !!hdr && SendLater.scheduledAt(hdr) > 0;
+    const match = hdr => !!hdr && SendLater.plannedAt(hdr) > 0;
     const known = MailServices.filters.getCustomTerm(id)?.wrappedJSObject;
     if (known) {
       known.mcMatch = match;
@@ -866,7 +866,7 @@ class EnhancerMailkarten {
         for (const folder of scope) {
           try {
             for (const hdr of folder.msgDatabase.enumerateMessages()) {
-              count += SendLater.scheduledAt(hdr) ? 1 : 0;
+              count += SendLater.plannedAt(hdr) ? 1 : 0;
             }
           } catch {} // gewollt: Ordner noch ohne Datenbank, die nächste Runde sieht wieder nach
         }
@@ -905,13 +905,13 @@ class EnhancerMailkarten {
   }
 
   // Suchbereich wie Apple Mail: Sammelordner (Alle Eingänge …) und ohne
-  // gewählten Ordner alle Postfächer aller Konten – ohne Papierkorb, Spam und
-  // Suchordner; ein Konto: dessen Ordner; sonst nur der gewählte Ordner (auch
+  // gewählten Ordner alle Postfächer aller Konten – ohne Papierkorb und Spam
+  // samt deren Unterordnern und ohne Suchordner; ein Konto: dessen Ordner; sonst nur der gewählte Ordner (auch
   // Papierkorb oder Spam, wenn genau der gewählt ist)
   searchScope(base = null) {
     const F = Ci.nsMsgFolderFlags;
     const all = MailServices.accounts.allFolders.filter(f =>
-      !f.isServer && !(f.flags & (F.Virtual | F.Trash | F.Junk | F.ImapNoselect)));
+      !f.isServer && !(f.flags & (F.Virtual | F.ImapNoselect)) && !f.isSpecialFolder(F.Trash | F.Junk, true));
     if (!base || this.isUnifiedFolder(base)) {
       return all;
     }
@@ -1424,7 +1424,7 @@ class EnhancerMailkarten {
     };
     tree.__mcSearchKeys = true;
     tree.addEventListener("keydown", onKey, true);
-    this.addWinRestorer(tree.ownerGlobal, () => {
+    this.addWinRestorer(tree.ownerDocument.defaultView, () => {
       tree.removeEventListener("keydown", onKey, true);
       delete tree.__mcSearchKeys;
     });
@@ -2135,6 +2135,11 @@ class EnhancerMailkarten {
     return isDuplicateAt(row.view, row._index, (this._rowMemo ??= new WeakMap()));
   }
 
+  // dieselbe Abfrage ohne Zeile, nur mit Zeilennummer (Auswahl und Tastatur der Mailliste, dupSelect)
+  isDuplicateIndex(view, index) {
+    return isDuplicateAt(view, index, (this._rowMemo ??= new WeakMap()));
+  }
+
   // Unterhaltung (Variante A2, Maintainer 1.12.2026): an der ersten Karte
   // die Zahl der Mails für den Knopf rechts (data-mc-count, CSS ::after);
   // jede Karte einer gewählten Unterhaltung bekommt data-mc-conv-sel (die
@@ -2504,7 +2509,7 @@ class EnhancerMailkarten {
     const uri = hdr.folder.getUriForMsg(hdr);
     const T = Ci.nsIMsgCompType;
     if (command == "cmd_deleteMessage") {
-      hdr.folder.deleteMessages([hdr], msgWindow, false, false, null, true);
+      hdr.folder.deleteMessages([hdr], userAction(msgWindow), false, false, null, true);
       const box = card.parentNode;
       // war die Karte umrandet, träfe ein folgendes Entf sonst die Mail der Liste: bis zur nächsten Wahl nichts
       const conv = box?.parentNode?.__mcConversation;
@@ -2537,7 +2542,7 @@ class EnhancerMailkarten {
       } catch (e) {
         debugLog("card action identity", String(e).slice(0, 120));
       }
-      MailServices.compose.OpenComposeWindow(null, hdr, uri, type, Ci.nsIMsgCompFormat.Default, identity || null, null, msgWindow);
+      MailServices.compose.OpenComposeWindow(null, hdr, uri, type, Ci.nsIMsgCompFormat.Default, identity || null, null, userAction(msgWindow));
     }
   }
 

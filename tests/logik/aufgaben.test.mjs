@@ -55,6 +55,14 @@ test("Aufgaben: Zustand setzen schreibt nur erlaubte Status, Prozent unter 100 b
   assert.deepEqual(stand(b), ["IN-PROCESS", 50, null]);
 });
 
+test("Aufgaben: frische Aufgabe in Arbeit setzen ergibt IN-PROCESS mit 50 % und Zustand 1", () => {
+  const { setTaskStage, taskStage } = lade();
+  const a = aufgabe();
+  setTaskStage(a, 1);
+  assert.deepEqual(stand(a), ["IN-PROCESS", 50, null]);
+  assert.equal(taskStage(a), 1);
+});
+
 test("Aufgaben: Absagen behält den Prozentwert unter 100", () => {
   const { setTaskCancelled } = lade();
   const a = aufgabe({ status: "IN-PROCESS", percentComplete: 30 });
@@ -78,4 +86,22 @@ test("Aufgaben: nur die sichtbare Erinnerung ersetzen, auch zweimal vom selben S
   assert.deepEqual(min(swapAlarm([X], shown, [null], al(30))), [30, 1440]);
   // Wahl gleich einer weiteren: nicht doppelt
   assert.deepEqual(min(swapAlarm([A, X], shown, [], al(1440))), [1440]);
+});
+
+test("Aufgaben: Prozentzahl gilt der Aufgabe, bei der das Feld geöffnet wurde, nicht der danach gewählten", () => {
+  const { pctPlan } = lade();
+  const A = { hashId: "a" };
+  const B = { hashId: "b" };
+  // Feld bei A geöffnet, inzwischen B gewählt: gespeichert wird A, gezeigt bleibt B
+  const wechsel = pctPlan(100, A, B);
+  assert.equal(wechsel.item, A);
+  assert.equal(wechsel.shown, false);
+  assert.equal(wechsel.p, 100);
+  // Feld bei A geöffnet, A noch gewählt
+  assert.equal(pctPlan(30, A, A).shown, true);
+  // ohne Ziel (Balken, Pfeiltasten, Menü): die gewählte Aufgabe
+  const ohne = pctPlan(150, null, B);
+  assert.equal(ohne.item, B);
+  assert.equal(ohne.shown, true);
+  assert.equal(ohne.p, 100);
 });

@@ -365,6 +365,9 @@ test("PST: Korrekturen an der gebündelten Bibliothek sind drin (tools/pst-bundl
   // 2. Tabellenkopf über den Verweis (TCINFO.hidRowIndex) statt fest an HID 0x20 – PST aus Microsoft 365
   assert.ok(src.includes("BTHHEADER über den Verweis suchen"));
   assert.ok(!src.includes("const headerNodeInfo = this.getNodeInfo(32);"));
+  // 3. angehängte Nachricht wird auch ohne eigenen Knoten geliefert
+  assert.ok(src.includes("angehängte Nachricht auch ohne eigenen Knoten liefern"));
+  assert.ok(!src.includes("if (this.localDescriptorItems && this.descriptorIndexNode) {"));
 });
 
 test("PST: zweite Datei nach „Zurück“ bleibt lesbar, wenn die erste geschlossen wird", () => {
@@ -457,6 +460,68 @@ test("PST: eingebettete Mail – leer oder zu tief zählt als verloren, Verluste
   assert.equal(beide.lost, 2);
   assert.equal(beide.attachments.length, 1);
   assert.equal(beide.attachments[0].message.attachments.length, 1);
+});
+
+test("PST: angehängter Kontakt, Termin und Aufgabe kommen als vCard bzw. iCalendar, Name ohne .msg", () => {
+  const start = new Date(Date.UTC(2026, 10, 17, 9));
+  const als = (name, mail) => ({ longFilename: name, attachMethod: 5, embeddedPSTMessage: mail });
+  const d = P.mailOf(pstMail({}, [
+    als("Dora.msg", { messageClass: "IPM.Contact", displayName: "Dora Müller", email1EmailAddress: "dora@example.invalid" }),
+    als("Treffen", { messageClass: "IPM.Appointment", subject: "Treffen", startTime: start, endTime: start }),
+    als("Tun", { messageClass: "IPM.Task", subject: "Tun" }),
+    als("Alt.msg", pstMail({ subject: "Alt" })),
+    als("Ohne Beginn", { messageClass: "IPM.Appointment", subject: "Ohne Beginn" }),
+  ]), "Archiv");
+  assert.equal(d.lost, 0);
+  assert.deepEqual(n(d.attachments.map(a => [a.name, a.type || "mail"])),
+    [["Dora.vcf", "text/vcard"], ["Treffen.ics", "text/calendar"], ["Tun.ics", "text/calendar"], ["Alt.eml", "mail"], ["Ohne Beginn.eml", "mail"]]);
+  const mail = P.mime(d);
+  assert.match(teil(mail, "text/vcard").daten.toString("utf8"), /^BEGIN:VCARD\r\n[^]*FN:Dora Müller\r\n[^]*END:VCARD\r\n$/);
+  assert.match(teil(mail, "text/calendar").daten.toString("utf8"), /^BEGIN:VCALENDAR\r\n[^]*BEGIN:VEVENT\r\n[^]*SUMMARY:Treffen\r\n[^]*END:VCALENDAR\r\n$/);
+});
+
+test("PST: echte Bibliothek liefert die angehängte Nachricht (künstliche Bytes, keine Datei)", async () => {
+  const { readFileSync } = await import("node:fs");
+  const vm = await import("node:vm");
+  let src = readFileSync(new URL("../../extension/vendor/pst/pst-extractor.js", import.meta.url), "utf8");
+  // nur für die Prüfung: den Buffer der Bibliothek herausreichen (sie prüft „instanceof“ gegen ihren eigenen)
+  const marke = "  return __toCommonJS(entry_exports);";
+  assert.equal(src.split(marke).length, 2, "Ende des Bündels nicht gefunden");
+  src = src.replace(marke, `  globalThis.__pstBuffer = import_buffer.Buffer;\n${marke}`);
+  const ctx = vm.createContext({ console, TextDecoder, TextEncoder, setTimeout, clearTimeout });
+  vm.runInContext(src, ctx);
+  const lib = ctx.HaloPST, B = ctx.__pstBuffer;
+  const le = (v, len) => Array.from({ length: len }, (_, i) => (v >>> (8 * i)) & 255);
+  const u16 = t => [...t].flatMap(ch => le(ch.charCodeAt(0), 2));
+  // Speicherblöcke der Tabelle: Kopf des Baums (HID 0x20), zwei Einträge (0x40), Klasse (0x60), Betreff (0x80)
+  const teile = [
+    [0xb5, 2, 6, 0, ...le(0x40, 4)],
+    [...le(0x001a, 2), ...le(0x001f, 2), ...le(0x60, 4), ...le(0x0037, 2), ...le(0x001f, 2), ...le(0x80, 4)],
+    u16("IPM.Note"),
+    u16("Innen"),
+  ];
+  const grenzen = [12];
+  for (const t of teile) {
+    grenzen.push(grenzen.at(-1) + t.length);
+  }
+  // Kopf (12 Bytes: Ort der Blockliste, 0xEC, 0xBC = Eigenschaftstabelle, Wurzel HID 0x20, 4 Füllbytes), Blöcke, Blockliste
+  const bytes = [...le(grenzen.at(-1), 2), 0xec, 0xbc, ...le(0x20, 4), 0, 0, 0, 0, ...teile.flat(),
+    ...le(teile.length, 2), 0, 0, ...grenzen.flatMap(g => le(g, 2))];
+  const echterAnhang = () => new lib.PSTAttachment({ encryptionType: 0 }, { getItems: () => new Map([
+    [0x3705, { entryValueReference: 5 }],
+    [0x3701, { entryValueType: 0x0102, isExternalValueReference: false, data: B.from(bytes) }],
+  ]) }, new Map());
+  const innere = echterAnhang().embeddedPSTMessage;
+  assert.ok(innere, "angehängte Nachricht fehlt (Korrektur 3 aus fix.py nicht im Bündel?)");
+  assert.equal(innere.messageClass, "IPM.Note");
+  assert.equal(innere.subject, "Innen");
+  assert.equal(innere.numberOfAttachments, 0);
+  // durch halo hindurch: Mail mit diesem Anhang
+  const d = P.mailOf(pstMail({}, [echterAnhang()]), "Archiv");
+  assert.equal(d.lost, 0);
+  assert.equal(d.attachments[0].name, "attachment.eml");
+  assert.equal(d.attachments[0].message.subject, "Innen");
+  assert.match(P.mime(d), /Content-Type: message\/rfc822\r\n[^]*Subject: Innen\r\n/);
 });
 
 test("PST: ohne Datenstrom kein Anhang mit 0 Byte, ein wirklich leerer Anhang bleibt", () => {

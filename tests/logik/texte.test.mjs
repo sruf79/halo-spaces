@@ -67,3 +67,78 @@ test("Texte: „New List…“ im Menü Ablage heißt auf Italienisch „Nuovo e
   assert.equal(lade({ locale: "fr-FR" }).tr("New List…"), "Nouvelle liste…");
   assert.equal(lade({ locale: "en-US" }).tr("New List…"), "New List…");
 });
+
+// Info-Fenster mit Knöpfen von 196 px (UOfiM): kurze Knopftexte, der volle Text bleibt als Tooltip
+const KNOPF_NEU = ["Check for Updates|button", "Checking …", "Up to date", "No connection", "Installed ✓", "Installation failed|short", "Link copied ✓"];
+
+test("Texte: die kurzen Knopftexte des Info-Fensters sind in allen vier Sprachen übersetzt, Englisch ohne Zusatz", () => {
+  const x = lade();
+  for (const lang of ["DE", "FR", "ES", "IT"]) {
+    const fehlt = KNOPF_NEU.filter(k => !(k in x[lang]));
+    assert.deepEqual(fehlt, [], `${lang}: fehlende Knopftexte`);
+  }
+  const en = lade({ locale: "en-US" });
+  assert.equal(en.tr("Check for Updates|button"), "Check for Updates");
+  assert.equal(en.tr("Installation failed|short"), "Installation failed");
+  assert.equal(lade({ locale: "de-DE" }).tr("Installation failed|short"), "Nicht installiert");
+});
+
+// grobe Wache: alles, was im Knopf des Info-Fensters stehen kann, höchstens 24 Zeichen
+// („Install version {v}“ bewusst nicht, das misst die Geräteprüfung)
+const KNOPF_ALLE = [...KNOPF_NEU, "Settings…", "Send Feedback", "Say Thanks", "Recommend", "Installing …", "Copying not possible"];
+
+test("Texte: Knopftexte des Info-Fensters sind in allen fünf Sprachen höchstens 24 Zeichen lang", () => {
+  for (const [loc, tab] of [["en-US", null], ["de-DE", "DE"], ["fr-FR", "FR"], ["es-ES", "ES"], ["it-IT", "IT"]]) {
+    const x = lade({ locale: loc });
+    for (const k of KNOPF_ALLE) {
+      // ohne Übersetzung zeigte tr() still den englischen Text: das zählt hier als Fehler
+      assert.ok(!tab || k in x[tab], `${loc}: „${k}“ fehlt`);
+      const text = x.tr(k);
+      assert.ok([...text].length <= 24, `${loc}: „${text}“ (${k}) ist länger als 24 Zeichen`);
+    }
+  }
+});
+
+// Zeile „Time Zone“ im Schnellfenster und Schalter in Einstellungen › Calendar (N19)
+test("Texte: Zeitzone im Schnellfenster und ihr Schalter sind in allen vier Sprachen übersetzt", () => {
+  const x = lade();
+  const NEU = ["Time Zone", "Other…", "Time zone support", "Choose a time zone for each event."];
+  for (const lang of ["DE", "FR", "ES", "IT"]) {
+    assert.deepEqual(NEU.filter(k => !(k in x[lang])), [], `${lang}: fehlende Texte`);
+  }
+});
+
+// Zeile „Priority“ und Karte „Category“ im Schnellfenster (N17, N18)
+test("Texte: Priorität und Kategorie im Schnellfenster sind in allen vier Sprachen übersetzt", () => {
+  const x = lade();
+  const NEU = ["None|priority", "High priority", "Medium priority", "Low priority", "Add Category", "None|category"];
+  for (const lang of ["DE", "FR", "ES", "IT"]) {
+    assert.deepEqual(NEU.filter(k => !(k in x[lang])), [], `${lang}: fehlende Texte`);
+  }
+  assert.equal(lade({ locale: "en-US" }).tr("None|category"), "None");
+  assert.equal(lade({ locale: "es-ES" }).tr("None|category"), "Ninguna");
+  assert.equal(lade({ locale: "it-IT" }).tr("None|category"), "Nessuna");
+  assert.equal(lade({ locale: "de-DE" }).tr("High priority"), "Hohe Priorität");
+});
+
+test("Texte: „Custom“ (Wiederholung, Erinnerung) heißt deutsch „Benutzerdefiniert“, nicht „Eigene“ (Board …U7A88)", () => {
+  assert.equal(lade({ locale: "de-DE" }).tr("Custom"), "Benutzerdefiniert");
+  assert.equal(lade({ locale: "de-DE" }).tr("Custom…"), "Benutzerdefiniert…");
+  assert.equal(lade({ locale: "en-US" }).tr("Custom"), "Custom");
+});
+
+test("UxmvM: „Reminder Not Set“ nach designer 25.12.2026", () => {
+  const x = lade();
+  assert.equal(x.DE["Reminder Not Set"], "Erinnerung nicht gesetzt");
+  assert.equal(x.FR["Reminder Not Set"], "Rappel non défini");
+  assert.equal(x.ES["Reminder Not Set"], "Recordatorio no establecido");
+  assert.equal(x.IT["Reminder Not Set"], "Promemoria non impostato");
+});
+
+test("UOfiM: Update-Knopf „Install version {v}“ nennt nur Version und Tätigkeitswort (designer 25.12.2026)", () => {
+  const x = lade();
+  assert.equal(x.DE["Install version {v}"], "{v} installieren");
+  assert.equal(x.FR["Install version {v}"], "Installer {v}");
+  assert.equal(x.ES["Install version {v}"], "Instalar {v}");
+  assert.equal(x.IT["Install version {v}"], "Installa {v}");
+});

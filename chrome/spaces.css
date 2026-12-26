@@ -1024,6 +1024,33 @@ calendar-minimonth:not(#calMinimonth, #today-minimonth, #from-minimonth, #to-min
   min-width: 40px !important;
 }
 
+/* Urb0c (designer 25.12.2026): Das Suchfeld wächst per Klick bei festem rechtem
+   Ende nach links wie in der Mail. Reicht der Platz nicht (mc-search-wide misst
+   die Erweiterung), blenden die Knöpfe links daneben aus (erste Hälfte des
+   Öffnens) und kommen beim Schließen zurück (zweite Hälfte) – nichts verschiebt
+   sich, nichts wird überdeckt */
+:root[mc-tab="calendar"] #viewToggle,
+:root[mc-tab="chat"] #chat-view-toolbox {
+  transition: opacity 100ms ease 100ms, visibility 0s linear 100ms !important;
+}
+
+:root[mc-search-wide][mc-tab="calendar"] #viewToggle,
+:root[mc-search-wide][mc-tab="chat"] #chat-view-toolbox {
+  opacity: 0 !important;
+  visibility: hidden !important;
+  pointer-events: none !important;
+  transition: opacity 125ms ease, visibility 0s linear 125ms !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root[mc-tab="calendar"] #viewToggle,
+  :root[mc-tab="chat"] #chat-view-toolbox,
+  :root[mc-search-wide][mc-tab="calendar"] #viewToggle,
+  :root[mc-search-wide][mc-tab="chat"] #chat-view-toolbox {
+    transition: none !important;
+  }
+}
+
 /* Tag/Woche/Mehrere Wochen/Monat oben in der Toolbar-Zeile wie in Apple
    Kalender – mittig über dem Kalender (--mc-tab-left, --mc-row-top/-h
    misst die Erweiterung) */
@@ -12174,10 +12201,10 @@ menupopup menucaption {
   display: none !important;
 }
 
-/* Fläche der Leiste in der Farbe der Seite (misst und färbt die
-   Erweiterung: --mc-web-band-l/-w, --mc-web-bg), hinter dem Inhalt der
-   Toolbar-Zeile; weicher Übergang beim Seitenwechsel. Ohne eindeutige Farbe
-   durchsichtig: neutrale Leiste. Kein Lichtschein im Webseiten-Space */
+/* Fläche der Leiste über der Seite (Lage misst die Erweiterung:
+   --mc-web-band-l/-w), hinter dem Inhalt der Toolbar-Zeile, immer mit dem Grund
+   der Seitenleiste (Verlauf und Farbe), nie eine Farbe der Seite. Kein
+   Lichtschein im Webseiten-Space */
 #mcWebBand {
   position: absolute;
   z-index: -1;
@@ -12185,21 +12212,17 @@ menupopup menucaption {
   bottom: 0;
   inset-inline-start: var(--mc-web-band-l, 0px);
   width: var(--mc-web-band-w, 0px);
-  background-color: transparent;
+  background: var(--mt-side-verlauf) calc(0px - var(--spaces-total-width) - var(--mc-web-band-l, 0px)) 0 / clamp(0px, calc(var(--spaces-total-width) * 1000), 240px) 100% no-repeat, var(--mt-sidebar);
+  box-shadow: inset 0 -1px 0 var(--mt-separator);
   pointer-events: none;
-  transition: background-color 0.25s ease, box-shadow 0.25s ease;
 }
 
 :root:not([mc-fifth-current][mc-fifth="web"]) #mcWebBand {
   display: none;
 }
 
-:root[mc-fifth-current][mc-fifth="web"][mc-web-color] #mcWebBand {
-  background-color: var(--mc-web-bg);
-}
-
 /* Laden: feine Linie 2 px am unteren Rand der Leiste über der Breite der
-   Seite, Kontrastfarbe mit 40 % (ohne Farbe der Seite: Textfarbe), ohne
+   Seite, Textfarbe mit 40 %, ohne
    Fortschritt, weich ein- und ausgeblendet (Ersatz für den Kreisel) */
 #mcWebBand::after {
   content: "";
@@ -12207,7 +12230,7 @@ menupopup menucaption {
   inset-inline: 0;
   bottom: 0;
   height: 2px;
-  background-color: color-mix(in srgb, var(--mc-web-fg, var(--mt-text)) 40%, transparent);
+  background-color: color-mix(in srgb, var(--mt-text) 40%, transparent);
   opacity: 0;
   transition: opacity 0.25s ease;
 }
@@ -12216,38 +12239,9 @@ menupopup menucaption {
   opacity: 1;
 }
 
-/* fast weiße Leiste: Haarlinie zur Seite; farbig oder dunkel ohne Linie */
-:root[mc-fifth-current][mc-fifth="web"][mc-web-color][mc-web-white] #mcWebBand {
-  box-shadow: inset 0 -1px 0 var(--mt-separator);
-}
-
-/* Kontrast: Pfeile und Name dunkel auf heller, weiß auf dunkler Farbe;
-   ein gerade nicht möglicher Pfeil mit 35 % Deckkraft */
-:root[mc-fifth-current][mc-fifth="web"][mc-web-color] {
-  --mc-web-fg: #1D1D1F;
-}
-
-:root[mc-fifth-current][mc-fifth="web"][mc-web-color][mc-web-dark] {
-  --mc-web-fg: #FFFFFF;
-}
-
-:root[mc-fifth-current][mc-fifth="web"][mc-web-color] .contentTabInstance[mc-web-bar] :is(.nav-button, .contentTabUrlInput) {
-  color: var(--mc-web-fg) !important;
-  fill: var(--mc-web-fg) !important;
-  stroke: var(--mc-web-fg) !important;
-}
-
+/* ein gerade nicht möglicher Pfeil mit 35 % Deckkraft */
 .contentTabInstance[mc-web-bar] .nav-button[disabled] {
   opacity: 0.35 !important;
-}
-
-/* Today-Knopf auf der gefärbten Leiste im selben Kontrast (ohne die helle
-   plastische Fläche, die auf der Farbe weiß stünde) */
-:root[mc-fifth-current][mc-fifth="web"][mc-web-color] #unifiedToolbarContainer:not([data-mc-tp-open]) > #mcTodayToggle {
-  color: var(--mc-web-fg) !important;
-  background-image: none !important;
-  box-shadow: none !important;
-  background-color: color-mix(in srgb, var(--mc-web-fg) 12%, transparent) !important;
 }
 
 #chat-toolbar {
@@ -12354,27 +12348,50 @@ menupopup menucaption {
 
 #chat-toolbar > :is(#button-add-buddy, #button-join-chat, #button-chat-accounts, #chat-status-selector),
 #chat-toolbar > :is(#button-add-buddy, #button-join-chat, #button-chat-accounts):not([disabled]):is(:hover, :hover:active) {
-  background: var(--mt-cap-fill) !important;
+  background: var(--mt-cap-face) !important;
 }
 
 #chat-toolbar > :is(#button-add-buddy, #chat-status-selector) {
-  box-shadow: var(--mt-cap-solo-shadow) !important;
+  box-shadow: var(--mt-cap-whole) !important;
 }
 
-#chat-toolbar > #button-join-chat:dir(ltr),
-#chat-toolbar > #button-chat-accounts:dir(rtl) {
-  box-shadow: inset 1px 0 0 var(--mt-cap-edge), var(--mt-cap-shadow) !important;
+/* „Join Chat | Accounts“ als ein Stück (Kapseln C „Neu 2“, Qy47g): je Stück
+   nur die Fläche; Kante, Lichtlinie und Schatten zeichnet eine Auflage am
+   ersten Stück einmal über beide (gleich breit, je 44 px) wie bei „Neues
+   Adressbuch | Neue Liste“ */
+#chat-toolbar > :is(#button-join-chat, #button-chat-accounts) {
+  box-sizing: border-box !important;
+  width: 44px !important;
+  min-width: 44px !important;
+  box-shadow: none !important;
 }
 
-#chat-toolbar > #button-chat-accounts:dir(ltr),
-#chat-toolbar > #button-join-chat:dir(rtl) {
-  box-shadow: inset -1px 0 0 var(--mt-cap-edge), var(--mt-cap-shadow) !important;
+#chat-toolbar > #button-join-chat {
+  z-index: 1 !important;
+}
+
+#chat-toolbar > #button-join-chat::before {
+  content: "" !important;
+  display: block !important;
+  position: absolute !important;
+  top: 0 !important;
+  inset-inline-start: 0 !important;
+  width: 200% !important;
+  height: 100% !important;
+  border-radius: 999px !important;
+  background: none !important;
+  box-shadow: var(--mt-cap-whole) !important;
+  pointer-events: none !important;
 }
 
 #chat-toolbar > #button-add-buddy[disabled],
 #chat-toolbar:not(:has(> :is(#button-join-chat, #button-chat-accounts):not([disabled]))) > :is(#button-join-chat, #button-chat-accounts),
 #chat-toolbar > #chat-status-selector:has(> #statusTypeIcon[disabled]) {
   background: var(--mt-control) !important;
+  box-shadow: none !important;
+}
+
+#chat-toolbar:not(:has(> :is(#button-join-chat, #button-chat-accounts):not([disabled]))) > #button-join-chat::before {
   box-shadow: none !important;
 }
 
@@ -14991,8 +15008,36 @@ notification-message toolbarbutton.notification-button > .toolbarbutton-menubutt
   display: none !important;
 }
 
+/* Zeitzone: nur mit „Time zone support“ (Einstellungen › Calendar), nie bei ganztägigen Terminen */
+#mcQuickPanel .mc-qc:not([data-tz]) .mc-tz,
+#mcQuickPanel .mc-qc[data-allday] .mc-tz {
+  display: none !important;
+}
+
 #mcQuickPanel .mc-qc:not([data-due]) .mc-td :is(input[type="date"], input[type="time"], .mc-date-edit, .mc-time-edit) {
   visibility: hidden !important;
+}
+
+/* Fälligkeit ohne Uhrzeit (designer 25.12.2026): Zeitfeld weg, an seiner Stelle grau „Add Time“ */
+#mcQuickPanel .mc-qc[data-due-notime] .mc-td .mc-time-edit,
+#mcQuickPanel .mc-qc:not([data-due-notime]) .mc-qc-addtime,
+#mcQuickPanel .mc-qc:not([data-due]) .mc-qc-addtime {
+  display: none !important;
+}
+
+#mcQuickPanel .mc-qc .mc-qc-addtime {
+  appearance: none !important;
+  border: 0 !important;
+  padding: 0 4px !important;
+  background: none !important;
+  color: var(--mt-text-tertiary) !important;
+  font: inherit !important;
+  border-radius: 6px !important;
+}
+
+#mcQuickPanel .mc-qc .mc-qc-addtime:focus-visible {
+  outline: none !important;
+  box-shadow: var(--mt-focus-ring) !important;
 }
 
 #mcQuickPanel .mc-qc-field {
@@ -15013,11 +15058,11 @@ notification-message toolbarbutton.notification-button > .toolbarbutton-menubutt
 }
 
 /* Pfeil der Kalenderauswahl wie in Apple Kalender */
-#mcQuickPanel .mc-qc-calcard {
+#mcQuickPanel :is(.mc-qc-calcard, .mc-qc-catcard) {
   position: relative !important;
 }
 
-#mcQuickPanel .mc-qc-calcard::after {
+#mcQuickPanel :is(.mc-qc-calcard, .mc-qc-catcard)::after {
   content: "" !important;
   position: absolute !important;
   inset-inline-end: 14px !important;
@@ -15039,7 +15084,7 @@ notification-message toolbarbutton.notification-button > .toolbarbutton-menubutt
   color: var(--mt-text-tertiary) !important;
 }
 
-#mcQuickPanel .mc-qc-calcard {
+#mcQuickPanel :is(.mc-qc-calcard, .mc-qc-catcard) {
   display: flex !important;
   align-items: center !important;
   gap: 8px !important;
@@ -15067,6 +15112,38 @@ notification-message toolbarbutton.notification-button > .toolbarbutton-menubutt
   color: var(--mt-text) !important;
   font: inherit !important;
   outline: none !important;
+}
+
+/* Kategorien: Karte wie die Kalenderwahl, nur aufgeklappt und nur, wenn der Kalender Kategorien kann */
+#mcQuickPanel .mc-qc:not([data-expanded]) .mc-qc-catcard,
+#mcQuickPanel .mc-qc[data-nocat] .mc-qc-catcard {
+  display: none !important;
+}
+
+#mcQuickPanel .mc-qc-catsel {
+  appearance: none !important;
+  flex: 1 !important;
+  min-width: 0 !important;
+  height: 38px !important;
+  margin: 0 !important;
+  padding-inline: 0 24px !important;
+  border: none !important;
+  background: transparent !important;
+  color: var(--mt-text) !important;
+  font: inherit !important;
+  text-align: start !important;
+  outline: none !important;
+}
+
+#mcQuickPanel .mc-qc-cattext {
+  display: block !important;
+  overflow: hidden !important;
+  text-overflow: ellipsis !important;
+  white-space: nowrap !important;
+}
+
+#mcQuickPanel .mc-qc-catsel[data-empty] {
+  color: var(--mt-text-tertiary) !important;
 }
 
 /* Kalendermenü: Farbpunkt vor dem Namen, gewählter Kalender fett */
@@ -16906,10 +16983,12 @@ datepicker[mc-inline] > menulist {
 }
 
 /* Kapseln wie in den übrigen Bereichen, je mit eigener Fläche (plastisch
-   wie die Mail-Symbolleiste, 17.11.2026; gesperrt flach) */
+   wie die Mail-Symbolleiste, 17.11.2026; Kapseln C „Neu 2“, Maintainer
+   8.12.2026: Fläche je Kapsel, Kante, Lichtlinie und Schatten als ein Stück;
+   gesperrt flach) */
 :root[mc-tab="tasks"] #task-actions-toolbar > toolbarbutton {
-  background: var(--mt-cap-fill) !important;
-  box-shadow: var(--mt-cap-solo-shadow) !important;
+  background: var(--mt-cap-face) !important;
+  box-shadow: var(--mt-cap-whole) !important;
   border-radius: var(--mt-radius-capsule, 999px) !important;
 }
 
@@ -16942,7 +17021,7 @@ datepicker[mc-inline] > menulist {
 }
 
 :root[mc-tab="tasks"] #task-actions-toolbar > toolbarbutton:not([disabled]):hover {
-  background: var(--mt-cap-fill) !important;
+  background: var(--mt-cap-face) !important;
 }
 
 :root[mc-tab="tasks"] #task-actions-toolbar > toolbarbutton:not(#task-actions-markcompleted)::after {

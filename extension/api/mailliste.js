@@ -47,6 +47,51 @@ function nextMailRow(rows, cur, isMail) {
   return -1;
 }
 
+// Ziel, wenn die Auswahl nur auf ausgeblendeten Kopien derselben Mail steht (dupSelect): ab cur in Laufrichtung step
+// (+1 oder -1) die nächste Zeile, für die isDup(k) false ist; am Rand ohne Treffer zurück zur nächsten sichtbaren Zeile
+// gegen die Laufrichtung; -1, wenn es keine gibt (nur Kopien)
+function dupStep(rows, cur, step, isDup) {
+  for (let k = cur; k >= 0 && k < rows; k += step) {
+    if (!isDup(k)) {
+      return k;
+    }
+  }
+  for (let k = cur; k >= 0 && k < rows; k -= step) {
+    if (!isDup(k)) {
+      return k;
+    }
+  }
+  return -1;
+}
+
+// Befehl auf zugeklappte Unterhaltungen: neue Auswahl. picked = gewählte Zeilen (aufsteigend); open(i) klappt
+// Zeile i auf, wenn nötig, und gibt die Zahl der neuen Zeilen zurück (0: nichts getan); dup(k): Zeile k ist eine
+// ausgeblendete Kopie. Von unten nach oben, damit die Zeilennummern darüber gültig bleiben
+function collapsedSelection(picked, open, dup) {
+  let out = [];
+  for (let n = picked.length - 1; n >= 0; n--) {
+    const i = picked[n];
+    const added = open(i);
+    if (!added) {
+      out.push(i);
+      continue;
+    }
+    out = out.map(k => k + added);
+    for (let k = i; k <= i + added; k++) {
+      if (!dup(k)) {
+        out.push(k);
+      }
+    }
+  }
+  return out.sort((a, b) => a - b);
+}
+
+// Thunderbirds Warnung „Unterhaltung ist zugeklappt“ käme nach dem Aufklappen nicht mehr. Vorher selbst fragen,
+// außer Thunderbird zeigt danach ohnehin eine Löschwarnung (Papierkorb bzw. endgültig löschen), sonst käme sie doppelt
+function collapsedDeleteAsk({ shift, trash, warnTrash, warnShift, warnCollapsed }) {
+  return !!warnCollapsed && !(trash && warnTrash) && !(shift && !trash && warnShift);
+}
+
 // Gmail-Ordner direkt unter dem Konto oder unter „[Gmail]“, die die Ordnerliste wie Apple Mail ausblendet: Gmails eigenes
 // „Markiert“ (liegt immer unter „[Gmail]“; ein gleichnamiges eigenes Label direkt unter dem Konto bleibt sichtbar) und
 // die Notizen-Ablage „Notes“/„Notizen“, aber nur, solange sie leer ist und keine Unterordner hat – ein eigenes Label
@@ -64,6 +109,90 @@ function gmailRowHide(li, params, setAttr) {
   const hidden = gmailFolderHidden(params);
   setAttr(li, "data-mc-hide", hidden);
   return hidden;
+}
+
+// Zeilen der Ordnerliste, die die Pfeiltasten erreichen: Zeilen in eingeklappten Abschnitten und ausgeblendete Zeilen
+// (data-mc-hide an der Zeile oder darüber, auch Unterordner eines ausgeblendeten Ordners) zählen für die Tastatur nicht;
+// die gewählte Zeile bleibt erreichbar (sonst fände selectedIndex sie nicht und die Taste spränge an den Anfang).
+// Gewählt heißt auch selected = Thunderbirds selectedRow ohne die Klasse: eine neu eingefügte Zeile, die im selben
+// Durchlauf gewählt wurde (Suchordner bei der ersten Suche), verliert die Klasse im Beobachter der Liste vor dessen
+// Prüfung; fehlte sie dann in rows (ausgeblendet), wählte der Beobachter die erste Zeile („Inbox“ der Sammelordner)
+// und die Suche lief dort weiter
+function folderKeyRows(rows, selected = null) {
+  // (der aufgelöste Gmail-Zwischenordner „[Gmail]“ ist selbst unsichtbar, seine Unterordner bleiben)
+  return rows.filter(r => r === selected || r.classList.contains("selected") ||
+    (!r.hasAttribute("data-mc-flatten") && !r.closest("li[mc-collapsed], li[data-mc-hide]")));
+}
+
+// Zeilen der Ordnerliste in der gezeichneten Reihenfolge: Geschwister nach style.order (Ordner unter einem Konto werden
+// nur per CSS umsortiert; bei den Konten steht nur „On My Mac“ per Stilregel vor den anderen), bei Gleichstand wie im
+// Dokument, Unterordner gleich unter ihrer Zeile. Thunderbirds rows
+// folgt sonst der Reihenfolge im Dokument, die Pfeiltasten sprängen dann gegen das Bild
+function folderDrawnOrder(root, rows) {
+  const keep = new Set(rows);
+  const out = [];
+  // „On My Mac“ steht per Stilregel vor den Konten (implementation.js: order: -1), solange die Konten nicht umsortiert wurden
+  const localFirst = !root.hasAttribute?.("mc-accounts-ordered");
+  const rank = li => parseInt(li.style.order, 10) ||
+    (localFirst && li.dataset?.serverType == "none" && li.parentElement?.parentElement?.dataset?.mode == "all" ? -1 : 0);
+  const walk = list => {
+    [...list.children]
+      .filter(c => c.localName == "li")
+      .map((li, i) => ({ li, i, o: rank(li) }))
+      .sort((a, b) => a.o - b.o || a.i - b.i)
+      .forEach(({ li }) => {
+        if (keep.delete(li)) {
+          out.push(li);
+        }
+        const sub = li.querySelector(":scope > ul, :scope > ol");
+        if (sub) {
+          walk(sub);
+        }
+      });
+  };
+  walk(root);
+  return out.concat([...keep]); // was der Gang nicht fand, hinten an (nichts geht verloren)
+}
+
+// Pfeil rechts/links in der Ordnerliste gehen in Thunderbird nicht über rows: „zum Kind“ wählt das erste Kind im
+// Dokument, „zur Zeile darüber“ die Elternzeile, auch wenn halo sie ausgeblendet hat (leerer Papierkorb unter
+// „On My Mac“, aufgelöstes „[Gmail]“). rows = erreichbare Zeilen in gezeichneter Folge (tree.rows).
+// Ergebnis: undefined = Thunderbird machen lassen; Zeile = diese wählen; null = nichts wählen (kein sichtbares Ziel)
+function folderSideTarget(rows, selected, toChild) {
+  const open = selected.classList.contains("children") && !selected.classList.contains("collapsed");
+  if (toChild) {
+    const first = open ? selected.querySelector("li") : null;
+    if (!first) {
+      return undefined;
+    }
+    // erste gezeichnete Unterzeile: rows folgt dem Bild, Unterzeilen stehen gleich unter ihrer Zeile
+    const drawn = rows.find(r => r != selected && selected.contains(r)) || null;
+    return drawn == first ? undefined : drawn;
+  }
+  const above = r => r.parentNode?.closest?.(".children:not(.unselectable)") || null;
+  let parent = above(selected);
+  if (open || !parent || rows.includes(parent)) {
+    return undefined;
+  }
+  while (parent && !rows.includes(parent)) {
+    parent = above(parent);
+  }
+  return parent;
+}
+
+// UxXrM: wo stehen „Send Later“ und „Starred“? Im Abschnitt „Favourites“ von Thunderbird, sind „Gruppierte Ordner“
+// aus im eigenen Abschnitt oben, gibt es keine der beiden gar nicht (designer 25.12.2026)
+function favouritePlace(hasSmart, anyScheduled, anyStarred) {
+  return hasSmart ? "smart" : anyScheduled || anyStarred ? "own" : "none";
+}
+
+// Liste der eingeklappten Abschnitte nach dem Umschalten von `mode`: war er eingeklappt, fällt er heraus, sonst kommt er dazu
+function collapsedModesToggled(collapsed, mode, wasCollapsed) {
+  const zu = collapsed.filter(m => m != mode);
+  if (!wasCollapsed) {
+    zu.push(mode);
+  }
+  return zu;
 }
 
 class EnhancerMailliste {
@@ -123,7 +252,8 @@ class EnhancerMailliste {
       } else if (action == "scroll") {
         smoothTo(pane, Math.min(maxY, baseY + height));
       } else {
-        const next = nextMailRow(view.rowCount, i, k => !(view.getFlagsAt(k) & 0x20000000));
+        // ausgeblendete Kopien derselben Mail (data-mc-dup) wie Gruppenköpfe überspringen
+        const next = nextMailRow(view.rowCount, i, k => !(view.getFlagsAt(k) & 0x20000000) && !this.isDuplicateIndex(view, k));
         if (next >= 0) {
           tree.selectedIndex = next;
           tree.scrollToIndex?.(next);
@@ -216,6 +346,10 @@ class EnhancerMailliste {
     // nach dem Löschen usw. der umrandeten Karte tun diese nichts bis zur nächsten Wahl
     const CARD_GONE = new Set(["cmd_deleteMessage", "cmd_shiftDeleteMessage", "cmd_archive", "cmd_moveMessage", "cmd_moveToFolderAgain",
       "cmd_markAsJunk", "cmd_markAsNotJunk"]);
+    // Rechtsklick-Menü galt einer Karte, die bei offenem Menü verschwunden ist
+    const menuGoneNow = () => !!(conv.menuOpen && conv.menuCard && !conv.menuCard.isConnected);
+    // Lesebefehle, die ohne Kartenziel an Thunderbird gehen (Liste, Faden, Ordner)
+    const READ_CMDS = new Set(["cmd_markAsRead", "cmd_toggleRead", "cmd_markThreadAsRead", "cmd_markReadByDate", "cmd_markAllRead"]);
     const cardTarget = command => {
       if (!CARD_DO.has(command) && !CARD_OFF.has(command)) {
         return null;
@@ -223,7 +357,7 @@ class EnhancerMailliste {
       const box = conv.box;
       // Rechtsklick-Menü galt einer Karte, die bei offenem Menü verschwunden ist: kein Befehl tut etwas
       // (auch wenn die ganze Konversation weg ist), sonst träfe er die Auswahl der Liste
-      const menuGone = !!(conv.menuOpen && conv.menuCard && !conv.menuCard.isConnected);
+      const menuGone = menuGoneNow();
       if (!box?.isConnected && !menuGone) {
         return null;
       }
@@ -282,7 +416,7 @@ class EnhancerMailliste {
       let dest = null;
       if (junk && !inJunk && settings?.manualMark && f.canDeleteMessages) {
         if (settings.manualMarkMode == Ci.nsISpamSettings.MANUAL_MARK_MODE_DELETE) {
-          f.deleteMessages([hdr], null, false, false, null, true);
+          f.deleteMessages([hdr], userAction(null), false, false, null, true);
           return true;
         }
         dest = settings.spamFolderURI ? mailUtils().getExistingFolder(settings.spamFolderURI) : null;
@@ -366,7 +500,7 @@ class EnhancerMailliste {
             if (!mailUtils().confirmDelete(shift, { numSelected: 1, selection: { count: 1 }, hdrForFirstSelectedMessage: hdr }, f)) {
               return;
             }
-            f.deleteMessages([hdr], msgWindow, shift, false, null, !shift);
+            f.deleteMessages([hdr], userAction(msgWindow), shift, false, null, !shift);
             gone = true;
             break;
           }
@@ -399,6 +533,8 @@ class EnhancerMailliste {
               if (!read) {
                 t.__mcSeen = true;
               }
+              // von Hand gesetzt gilt: das Sicherheitsnetz beim Laden (unterhaltung.js, MsgLoaded) nimmt es nicht zurück
+              t.__mcWasUnread = false;
               f.markMessagesRead([hdr], read);
             }
             break;
@@ -643,6 +779,10 @@ class EnhancerMailliste {
         if (t) {
           return cardEnabled(command, t);
         }
+        // Antworten und Weiterleiten: Karte des Menüs ist weg, also grau (sonst gälte die neueste Karte)
+        if (CONV_CMDS.has(command) && menuGoneNow()) {
+          return false;
+        }
         // Antworten und Weiterleiten nie auf einen Entwurf
         const card = CONV_CMDS.has(command) && answerCard(command);
         return card ? !(ANSWER_CMDS.has(command) && isDraft(card.__mcHdr)) : isOn.call(this, command, ...rest);
@@ -662,8 +802,14 @@ class EnhancerMailliste {
         if (t) {
           return cardRun(command, t, rest);
         }
+        if (CONV_CMDS.has(command) && menuGoneNow()) {
+          return undefined; // Karte des Menüs ist weg: nichts tun
+        }
         const card = CONV_CMDS.has(command) && answerCard(command);
-        return card ? self.cardAction({}, card, command) : doIt.call(this, command, ...rest);
+        if (card) {
+          return self.cardAction({}, card, command);
+        }
+        return READ_CMDS.has(command) && conv.userReads ? conv.userReads(() => doIt.call(this, command, ...rest)) : doIt.call(this, command, ...rest);
       };
       if (restore) {
         this.addWinRestorer(owner, () => {
@@ -925,6 +1071,11 @@ class EnhancerMailliste {
           conv.draftsGone([...hdrs]);
         } catch (e) {
           log("conversation draft error", e);
+        }
+        try {
+          conv.cardsGone([...hdrs]);
+        } catch (e) {
+          log("conversation replaced error", e);
         }
         const queued = [...hdrs].filter(h => h?.folder?.getFlag(Ci.nsMsgFolderFlags.Queue));
         if (!queued.length) {
@@ -1911,6 +2062,143 @@ class EnhancerMailliste {
     });
   }
 
+  // Befehl auf eine zugeklappte Unterhaltung (director 25.12.2026): er gilt allen ihren Mails, aber nicht den
+  // ausgeblendeten Kopien derselben Mail aus anderen Ordnern. Thunderbird nimmt alle Mails der Unterhaltung
+  // (MailUtils.confirmDelete: selection.count != numSelected) und lässt sich dabei nicht filtern. Deshalb für die
+  // Dauer des Befehls aufklappen, nur die sichtbaren Zeilen wählen, danach wieder zuklappen. Umhüllt werden die
+  // Einträge der Befehlstabelle (wie hookOpenThread), nicht cc.doCommand (das umhüllt schon die Karten-Hülle)
+  hookCollapsedCommands(win) {
+    const table = win.commandController?._callbackCommands;
+    if (!table || table.__mcCollapsed) {
+      return;
+    }
+    const self = this;
+    const NONE = 0xffffffff;
+    const DUMMY = 0x20000000; // Gruppenkopf („Grouped by Sort“), wie ROW_DUMMY in mailkarten.js
+    const names = ["cmd_deleteMessage", "cmd_shiftDeleteMessage", "cmd_archive", "cmd_moveMessage", "cmd_copyMessage",
+      "cmd_moveToFolderAgain", "cmd_markAsRead", "cmd_markAsUnread", "cmd_toggleRead", "cmd_markAsFlagged", "cmd_markAsJunk",
+      ...Array.from({ length: 9 }, (_, n) => `cmd_tag${n + 1}`), "cmd_addTag", "cmd_removeTags", "cmd_toggleTag"];
+    // dieselbe Message-ID mehrfach in der Unterhaltung an Zeile i?
+    const copies = (view, i) => {
+      const thread = view.getThreadContainingIndex(i);
+      const ids = new Set();
+      for (let n = 0; n < thread.numChildren; n++) {
+        const id = thread.getChildHdrAt(n)?.messageId;
+        if (id && ids.has(id)) {
+          return true;
+        }
+        id && ids.add(id);
+      }
+      return false;
+    };
+    // zugeklappte Unterhaltung (kein Gruppenkopf) mit Kopie an Zeile i
+    const collapsedWithCopies = (view, i) =>
+      view.isContainer(i) && !view.isContainerOpen(i) && !(view.getFlagsAt(i) & DUMMY) && copies(view, i);
+    const rowOf = (view, hdr) => {
+      const i = hdr ? view.findIndexOfMsgHdr(hdr, false) : NONE;
+      return i != NONE && i >= 0 && i < view.rowCount ? i : -1;
+    };
+    // aufklappen und Auswahl setzen; Rückgabe: erste Mails der aufgeklappten Unterhaltungen (leer: nichts getan)
+    const spread = (view, tree) => {
+      const roots = [];
+      const picked = tree.selectedIndices;
+      const out = collapsedSelection(picked, i => {
+        if (!collapsedWithCopies(view, i)) {
+          return 0;
+        }
+        const hdr = view.getMsgHdrAt(i), before = view.rowCount;
+        view.toggleOpenState(i);
+        const added = view.rowCount - before;
+        if (added > 0) {
+          roots.push(hdr);
+        }
+        return Math.max(added, 0);
+      }, k => self.isDuplicateIndex(view, k));
+      if (roots.length) {
+        tree.setSelectedIndices(out, true);
+      }
+      return roots;
+    };
+    const fold = (view, tree, roots, current) => {
+      for (const hdr of roots) {
+        const i = rowOf(view, hdr);
+        if (i >= 0 && view.isContainer(i) && view.isContainerOpen(i)) {
+          view.toggleOpenState(i);
+          tree.toggleSelectionAtIndex(i, true, true);
+        }
+      }
+      const c = rowOf(view, current);
+      if (c >= 0) {
+        tree.currentIndex = c;
+      }
+    };
+    let busy = false;
+    const restore = [];
+    for (const name of names) {
+      const orig = table[name];
+      if (typeof orig != "function") {
+        continue;
+      }
+      const wrapped = function (...args) {
+        const view = win.gDBView, tree = win.threadTree;
+        let roots = [], current = null;
+        try {
+          // (numSelected > count: mindestens eine zugeklappte Unterhaltung ist gewählt; erst ohne Aufklappen prüfen,
+          // ob eine davon eine Kopie enthält, sonst fragte beim Löschen danach Thunderbird noch einmal, Ä11)
+          if (!busy && view?.selection && tree && view.numSelected > view.selection.count &&
+              tree.selectedIndices.some(i => collapsedWithCopies(view, i))) {
+            if (name == "cmd_deleteMessage" || name == "cmd_shiftDeleteMessage") {
+              const { MailUtils } = ChromeUtils.importESModule("resource:///modules/MailUtils.sys.mjs");
+              const folder = win.gFolder || view.hdrForFirstSelectedMessage?.folder;
+              const shift = name == "cmd_shiftDeleteMessage";
+              const ask = collapsedDeleteAsk({
+                shift,
+                trash: !!folder?.isSpecialFolder(Ci.nsMsgFolderFlags.Trash, true),
+                warnTrash: Services.prefs.getBoolPref("mail.warn_on_delete_from_trash", true),
+                warnShift: Services.prefs.getBoolPref("mail.warn_on_shift_delete", true),
+                warnCollapsed: Services.prefs.getBoolPref("mail.warn_on_collapsed_thread_operation", true),
+              });
+              if (ask && !MailUtils.confirmDelete(shift, view, win.gFolder)) {
+                return undefined;
+              }
+            }
+            try {
+              current = tree.currentIndex >= 0 ? view.getMsgHdrAt(tree.currentIndex) : null;
+            } catch {} // gewollt: Gruppenkopf hat keine Mail
+            roots = spread(view, tree);
+          }
+        } catch (e) {
+          log("collapsed command error", String(e).slice(0, 160));
+        }
+        if (!roots.length) {
+          return orig.apply(this, args);
+        }
+        busy = true;
+        try {
+          return orig.apply(this, args);
+        } finally {
+          busy = false;
+          try {
+            fold(view, tree, roots, current);
+          } catch (e) {
+            log("collapsed command fold error", String(e).slice(0, 160));
+          }
+        }
+      };
+      table[name] = wrapped;
+      restore.push(() => {
+        if (table[name] === wrapped) {
+          table[name] = orig;
+        }
+      });
+    }
+    table.__mcCollapsed = true;
+    this.addWinRestorer(win, () => {
+      restore.forEach(fn => fn());
+      delete table.__mcCollapsed;
+    });
+  }
+
   // Ansicht „Send Later“: nach Sendezeit sortiert, die nächste oben; Öffnen bearbeitet
   // den Entwurf wie im Ordner „Entwürfe“ (Thunderbird erkennt Entwürfe am gezeigten Ordner)
   hookScheduledView(win) {
@@ -2032,12 +2320,18 @@ class EnhancerMailliste {
     };
     safely("mail context", () => this.hookMailContext(doc));
     safely("folder context", () => hookFolderContextExtras(doc.defaultView, { push: fn => this.addWinRestorer(doc.defaultView, fn) }));
+    safely("touch menu", () => {
+      const restorers = { push: fn => this.addWinRestorer(doc.defaultView, fn) };
+      hookTouchMenu(win.threadTree, restorers);
+      hookTouchMenu(win.folderTree, restorers);
+    });
     safely("archive account", () => hookArchiveAccount(doc.defaultView, { push: fn => this.addWinRestorer(doc.defaultView, fn) }));
     safely("dialog box", () => shareDialogBox(win, { push: fn => this.addWinRestorer(win, fn) }));
     safely("view choice", () => this.hookViewChoice(doc));
     safely("sort menu", () => this.hookSortMenu(doc));
     safely("unread filter", () => this.hookUnreadFilter(win));
     safely("open thread", () => this.hookOpenThread(win));
+    safely("collapsed commands", () => this.hookCollapsedCommands(win));
     safely("scheduled view", () => this.hookScheduledView(win));
     safely("remind menu", () => Remind.hookMenu(win.document));
     safely("follow up", () => FollowUp.hook(win));
@@ -2058,6 +2352,7 @@ class EnhancerMailliste {
     safely("conversation", () => this.hookConversation(win));
     safely("empty pane", () => this.hookEmptyPane(win));
     safely("space key", () => this.hookSpaceKey(win));
+    safely("stray delete", () => this.hookStrayDelete(win));
     safely("scroll watch", () => {
       const onScroll = () => (this.lastListScroll = Date.now());
       win.threadTree.addEventListener("scroll", onScroll, { passive: true, capture: true });
@@ -2110,6 +2405,7 @@ class EnhancerMailliste {
       safely("address search", () => this.hookAddressSearch(mb));
       safely("find bar", () => hookFindbarDone(mb));
       safely("message edge", () => hookMessageScrollEdge(mb));
+      safely("dark switch", () => hookDarkSwitch(mb.defaultView, { push: fn => this.addWinRestorer(mb.defaultView, fn) }));
       safely("message search pause", () => this.hookMessageSearchPause(mb));
     }
     safely("scroll edge", () => hookScrollEdge(doc, "#threadTree, #mcConversation"));
@@ -2180,13 +2476,110 @@ class EnhancerMailliste {
       }
     };
     win.threadTree?.addEventListener("select", convSelect);
+
+    // Ausgeblendete Kopien derselben Mail (data-mc-dup) zählen für Auswahl und Tastatur nicht (director 24.12.2026):
+    // aus der Auswahl nehmen; steht die Auswahl nur auf Kopien (Pfeiltaste, Auswahl nach dem Löschen), zur nächsten
+    // sichtbaren Zeile in Laufrichtung (dupStep). Gibt zurück, ob die Auswahl geändert wurde
+    let dupBusy = false;
+    let dupLast = -1;
+    const dupSelect = () => {
+      const tree = win.threadTree;
+      const view = tree?.view;
+      if (dupBusy || !view) {
+        return false;
+      }
+      let changed = false;
+      dupBusy = true;
+      try {
+        const isDup = k => enhancer.isDuplicateIndex(view, k);
+        const picked = tree.selectedIndices;
+        const dups = picked.filter(isDup);
+        if (dups.length) {
+          const cur = tree.currentIndex;
+          if (dups.length < picked.length) {
+            dups.forEach(i => tree.toggleSelectionAtIndex(i, false, true));
+            changed = true;
+            // toggleSelect verstellt den Tastatur-Platz auf die abgewählte Zeile (TB TreeSelection.mjs 209); zurückstellen
+            // wie Thunderbird selbst (about3Pane.js 4879–4883). Stand er auf einer Kopie (Umschalt+Pfeil), weiter zur
+            // nächsten sichtbaren Zeile in Laufrichtung und sie mitwählen, sonst bleibt Umschalt+Pfeil vor der Kopie hängen
+            let to = cur;
+            if (dups.includes(cur)) {
+              to = dupStep(view.rowCount, cur, cur < dupLast ? -1 : 1, isDup);
+              if (to >= 0 && !tree.selectedIndices.includes(to)) {
+                tree.toggleSelectionAtIndex(to, true, true);
+              }
+            }
+            if (to >= 0) {
+              tree.currentIndex = to;
+            }
+          } else {
+            const k = dupStep(view.rowCount, cur, cur < dupLast ? -1 : 1, isDup);
+            if (k >= 0) {
+              tree.selectedIndex = k;
+              tree.scrollToIndex?.(k);
+              changed = true;
+            }
+          }
+        }
+        dupLast = tree.currentIndex;
+      } catch (e) {
+        log("dup select error", e);
+      } finally {
+        dupBusy = false;
+      }
+      return changed;
+    };
+    // vor Thunderbirds eigenem „select“-Lauscher (lädt die Mail rechts) bereinigen: darum onSelectionChanged der Liste
+    // umhüllen, alle Auswahlwege laufen dort durch
+    const dupTree = win.threadTree;
+    const dupOwn = dupTree && Object.prototype.hasOwnProperty.call(dupTree, "onSelectionChanged");
+    const origChanged = dupTree?.onSelectionChanged;
+    if (typeof origChanged == "function") {
+      dupTree.onSelectionChanged = function (delaySelect = false, suppressEvent = false) {
+        if (dupBusy) {
+          return; // Änderungen der Bereinigung selbst: das äußere Ereignis folgt einmal, mit dem fertigen Stand
+        }
+        const changed = dupSelect();
+        // hat die Bereinigung die Auswahl geändert, muss Thunderbird es erfahren, auch wenn der Aufrufer kein Ereignis
+        // wollte (Wiederherstellen nach Sortieren, Ansichtswechsel, Rechtsklick), sonst träfe Entf die falsche Mail
+        return origChanged.call(this, delaySelect, changed ? false : suppressEvent);
+      };
+    }
     this.addWinRestorer(win, () => {
+      if (typeof origChanged == "function") {
+        if (dupOwn) {
+          dupTree.onSelectionChanged = origChanged;
+        } else {
+          delete dupTree.onSelectionChanged;
+        }
+      }
       win.threadTree?.removeEventListener("select", convSelect);
       delete win.__mcConvSel;
       for (const el of doc.querySelectorAll("#threadTree [data-mc-conv-sel], #threadTree [data-mc-count]")) {
         el.removeAttribute("data-mc-conv-sel");
         el.removeAttribute("data-mc-count");
       }
+    });
+
+    // Tageswechsel (Mitternacht, Aufwachen nach Mitternacht): „Heute“/„Gestern“ der sichtbaren Karten neu schreiben.
+    // Thunderbird zeichnet die Liste dann nur bei gruppierter Sortierung neu (refreshGroupedBySortView)
+    let metronome = null;
+    const dayTurn = () => {
+      try {
+        win.threadTree?.invalidate();
+      } catch (e) {
+        log("day change redraw error", e);
+      }
+    };
+    try {
+      metronome = ChromeUtils.importESModule("resource:///modules/CalMetronome.sys.mjs").CalMetronome;
+      metronome.on("day", dayTurn);
+    } catch {} // gewollt: Thunderbird ohne dieses Modul, dann wie bisher
+    const dayOff = () => metronome?.off("day", dayTurn);
+    win.addEventListener("unload", dayOff, { once: true });
+    this.addWinRestorer(win, () => {
+      dayOff();
+      win.removeEventListener("unload", dayOff);
     });
 
     // Die Tabellenansicht ist gestrichen (Maintainer 25.11.2026): Thunderbirds
@@ -2276,6 +2669,11 @@ class EnhancerMailliste {
     // anderen Ordner gewählt, während gesucht wurde: wie Apple Mail dort
     // weitersuchen (Sammelordner: wieder in allen Postfächern)
     const leave = () => {
+      // Befehl aus dem Ordnermenü läuft noch: erst danach weitersuchen
+      if (top.__mcHoldSearch) {
+        top.__mcSearchLeave = leave;
+        return;
+      }
       // Suchordner geöffnet: Klammern der Bedingungen wiederherstellen
       if (self.isSearchFolder(win.gFolder)) {
         self.searchGroupView(win);
@@ -2395,13 +2793,50 @@ class EnhancerMailliste {
       }
     };
     const retried = new Set();
+    // Abschnitt für „Send Later“ und „Starred“: Thunderbirds „Favourites“, sind „Gruppierte Ordner“ aus ein eigener
+    // Abschnitt oben (Aufbau wie der Abschnitt „Search“ in mailkarten.js), ohne beide keiner (UxXrM, designer 25.12.2026)
+    const favHost = () => {
+      const smart = tree.querySelector(':scope > li[data-mode="smart"]');
+      let own = tree.querySelector(':scope > li[data-mode="mc-fav"]');
+      // (steht die Auswahl noch darin, bleibt der Abschnitt, bis ein anderer Ordner gewählt ist: Thunderbird spränge sonst)
+      const held = !smart && !!own?.querySelector("li.selected");
+      if (!held && favouritePlace(!!smart, !!this.scheduledCount, !!this.starredAny) != "own") {
+        own?.remove();
+        return smart;
+      }
+      if (!own) {
+        own = doc.createElement("li");
+        own.className = "unselectable";
+        own.dataset.mode = "mc-fav";
+        const head = doc.createElement("div");
+        head.className = "mode-container";
+        const title = doc.createElement("div");
+        title.className = "mode-name";
+        if (L.native) {
+          doc.l10n?.setAttributes(title, "folder-pane-mode-header-smart");
+        } else {
+          title.textContent = L.favourites;
+        }
+        head.append(title);
+        own.append(head, doc.createElement("ul"));
+        const first = tree.querySelector(':scope > li[data-mode]:not([data-mode="mc-search"])');
+        first ? first.before(own) : tree.append(own);
+      }
+      return own;
+    };
     // eigene Zeile unter den Favoriten: attr = Merkmal der Zeile, any = zeigen?, folderFor(anlegen),
     // after = Zeile, hinter der sie steht
     const favouriteRow = (attr, any, folderFor, label, after) => {
       if (gone()) {
         return;
       }
-      const smart = tree.querySelector(':scope > li[data-mode="smart"]');
+      const smart = favHost();
+      // Abschnitt gewechselt („Gruppierte Ordner“ umgeschaltet): Zeile im anderen Abschnitt entfernen
+      for (const old of tree.querySelectorAll(`:scope > li[data-mode] > ul > li[${attr}]`)) {
+        if (old.parentNode.parentNode != smart) {
+          old.remove();
+        }
+      }
       const folder = folderFor(any);
       let row = smart?.querySelector(`:scope > ul > li[${attr}]`);
       if (!smart || !folder || !win.folderPane?._createFolderRow) {
@@ -2442,7 +2877,13 @@ class EnhancerMailliste {
         row.setAttribute(attr, "");
         const list = smart.querySelector(":scope > ul");
         const place = after(list);
-        place ? place.after(row) : list?.append(row);
+        if (place) {
+          place.after(row);
+        } else if (attr == "data-mc-scheduled" && smart.dataset.mode == "mc-fav") {
+          list?.prepend(row); // eigener Abschnitt: „Send Later“ immer vor „Starred“
+        } else {
+          list?.append(row);
+        }
       }
       setAttr(row, "data-mc-hide", !any);
       setText(row.querySelector(":scope > .container .name"), tr(label));
@@ -2473,8 +2914,20 @@ class EnhancerMailliste {
           tw.append(img);
           head.prepend(tw);
         }
-        setAttr(head.parentElement, "mc-collapsed", zu.includes(head.parentElement.dataset.mode));
+        const closed = zu.includes(head.parentElement.dataset.mode);
+        setAttr(head.parentElement, "mc-collapsed", closed);
+        // Tab-Station mit Namen und Zustand: Eingabe- oder Leertaste klappt den Abschnitt auf und zu
+        const tw = head.querySelector(":scope > .mc-mode-twisty");
+        const titel = head.querySelector(":scope > .mode-name")?.textContent?.trim();
+        const aktion = tr(closed ? "Expand Section" : "Collapse Section");
+        keyStation(tw, true, titel ? `${titel}: ${aktion}` : aktion);
+        tw.setAttribute("aria-expanded", closed ? "false" : "true");
       }
+    };
+    const toggleMode = li => {
+      Services.prefs.setStringPref(COLLAPSED_PREF,
+        collapsedModesToggled(collapsedModes(), li.dataset.mode, li.hasAttribute("mc-collapsed")).join(","));
+      modeTwisties();
     };
     const onModeClick = event => {
       const head = event.target.closest?.(".mode-container");
@@ -2482,16 +2935,46 @@ class EnhancerMailliste {
       if (!li || li.parentElement !== tree || event.button != 0 || event.target.closest(".mode-button")) {
         return;
       }
-      const zu = collapsedModes().filter(m => m != li.dataset.mode);
-      if (!li.hasAttribute("mc-collapsed")) {
-        zu.push(li.dataset.mode);
+      toggleMode(li);
+      // (Klick auf den Pfeil: Fokus wie bisher auf der Ordnerliste, nicht auf dem Pfeil)
+      if (doc.activeElement?.closest?.(".mc-mode-twisty")) {
+        tree.focus();
       }
-      Services.prefs.setStringPref(COLLAPSED_PREF, zu.join(","));
-      modeTwisties();
     };
     tree.addEventListener("click", onModeClick);
+    // Taste auf dem Pfeil selbst (vor Thunderbirds Listentasten, in der Einfangphase).
+    // Entf und Rücktaste bricht hookStrayDelete ab (implementation.js, STRAY_DELETE_ZONES)
+    const onModeKey = event => {
+      const tw = event.target.closest?.(".mc-mode-twisty");
+      const li = tw?.closest("li[data-mode]");
+      if (!li || li.parentElement !== tree) {
+        return;
+      }
+      keyStationPress(event, tw, () => toggleMode(li));
+    };
+    tree.addEventListener("keydown", onModeKey, true);
+    // Pfeil rechts/links: Thunderbirds Ziel kann eine ausgeblendete Zeile sein (folderSideTarget). Am Fenster in der
+    // Einfangphase: Thunderbirds eigener Hörer hängt an der Liste und wäre sonst vor uns dran. Auch bei Fokus auf einer
+    // Zeile des Suchabschnitts oder dem Pfeil eines Abschnitts (Thunderbird fragt nicht, wo in der Liste der Fokus steht)
+    const onSideKey = event => {
+      const sel = tree.contains(event.target) && !event.altKey && (event.key == "ArrowRight" || event.key == "ArrowLeft") &&
+        tree.selectedRow;
+      if (!sel) {
+        return;
+      }
+      const target = folderSideTarget(tree.rows, sel, (event.key == "ArrowRight") != tree.matches(":dir(rtl)"));
+      if (target === undefined) {
+        return;
+      }
+      event.preventDefault();
+      event.stopPropagation();
+      if (target) {
+        tree.updateSelection(target);
+      }
+    };
+    win.addEventListener("keydown", onSideKey, true);
     // Pfeiltasten überspringen die Zeilen eingeklappter Abschnitte wie bei
-    // eingeklappten Konten (die gewählte Zeile bleibt erreichbar)
+    // eingeklappten Konten und ausgeblendete Zeilen (die gewählte Zeile bleibt erreichbar)
     let rowsGetter = null;
     for (let p = Object.getPrototypeOf(tree); p && !rowsGetter; p = Object.getPrototypeOf(p)) {
       rowsGetter = Object.getOwnPropertyDescriptor(p, "rows")?.get || null;
@@ -2500,7 +2983,7 @@ class EnhancerMailliste {
       Object.defineProperty(tree, "rows", {
         configurable: true,
         get() {
-          return rowsGetter.call(this).filter(r => !r.closest("li[mc-collapsed]") || r.classList.contains("selected"));
+          return folderDrawnOrder(this, folderKeyRows(rowsGetter.call(this), this.selectedRow));
         },
       });
     }
@@ -2514,6 +2997,17 @@ class EnhancerMailliste {
     };
     if (modesDesc?.get && modesDesc.configurable) {
       Object.defineProperty(pane, "activeModes", { configurable: true, enumerable: modesDesc.enumerable, set: modesDesc.set, get: modesGet });
+    }
+    // Zeilen im eigenen Abschnitt „Favourites“ (UxXrM): Thunderbird sucht nur in seinen aktiven Abschnitten, die
+    // Auswahl nach dem Klick fände die Zeile sonst nicht
+    if (pane && !pane.__mcRowFor && typeof pane.getRowForFolder == "function") {
+      const orig = pane.__mcRowFor = pane.getRowForFolder;
+      pane.getRowForFolder = function (folderOrURI, modeName) {
+        const uri = typeof folderOrURI == "string" ? folderOrURI : folderOrURI?.URI;
+        const own = modeName ? null : [...tree.querySelectorAll(':scope > li[data-mode="mc-fav"] > ul > li')]
+          .find(r => r.uri == uri && !r.hasAttribute("data-mc-hide"));
+        return own || orig.call(this, folderOrURI, modeName);
+      };
     }
     const apply = () => {
       try {
@@ -2650,6 +3144,13 @@ class EnhancerMailliste {
     // Beobachter nicht wieder anmelden; sonst bauten nach Aus- und Einschalten zwei Beobachter bei jeder
     // geänderten Zahl je einmal neu auf (in der CI belegt)
     let pending = false, countTimer = 0, cause = "", stopped = false;
+    // eigener Abschnitt „Favourites“, der nur wegen der Auswahl stehen blieb (favHost): nach dem Verlassen wegnehmen
+    const onFavLeave = () => {
+      if (tree.querySelector(':scope > li[data-mode="mc-fav"]')) {
+        win.setTimeout(() => !stopped && apply(), 0);
+      }
+    };
+    tree.addEventListener("select", onFavLeave);
     // für die Prüfung „Ordnerliste: Zahlen …“: welcher Beobachter (je Einrichtung eine Nummer) auf welchem Weg
     // (gesammelte Zahl bzw. sonstige Änderung mit ihrem Auslöser) neu aufgebaut hat – die letzten 20
     const inst = tree.__mcApplyInst = (tree.__mcApplyInst || 0) + 1;
@@ -2822,8 +3323,16 @@ class EnhancerMailliste {
         }
       }
       tree.removeEventListener("click", onModeClick);
+      tree.removeEventListener("select", onFavLeave);
+      tree.removeEventListener("keydown", onModeKey, true);
+      win.removeEventListener("keydown", onSideKey, true);
       delete tree.rows;
       tree.querySelectorAll(':scope > li[data-mode="mc-search"]').forEach(li => li.remove());
+      tree.querySelector(':scope > li[data-mode="mc-fav"]')?.remove();
+      if (pane?.__mcRowFor) {
+        pane.getRowForFolder = pane.__mcRowFor;
+        delete pane.__mcRowFor;
+      }
       // (nur den eigenen Getter zurücknehmen – hat eine neuere Version schon übernommen, bleibt deren)
       if (Object.getOwnPropertyDescriptor(pane || {}, "activeModes")?.get === modesGet) {
         Object.defineProperty(pane, "activeModes", modesDesc);

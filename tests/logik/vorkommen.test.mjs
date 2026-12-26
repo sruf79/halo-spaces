@@ -4,7 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { lade } from "./lader.mjs";
 
-const { occurrenceScope, shiftSeriesTime } = lade();
+const { occurrenceScope, saveScope, shiftSeriesTime } = lade();
 const H = 3600000, D = 24 * H;
 
 test("Vorkommen: Antwort der Rückfrage – 1 nur dieses, 3 alle, Abbrechen und das ausgeblendete „folgende“ ändern nichts", () => {
@@ -159,6 +159,30 @@ test("Wiederholung einer Aufgabe nur mit Fälligkeit: Start wird auf die Fällig
   assert.equal(repeatStartFix(true, true), "ok");
   assert.equal(repeatStartFix(true, false), "ok");
   assert.equal(repeatStartFix(false, false), "ok");
+});
+
+test("Vorkommen: schließendes Fenster fragt nie, speichert nur dieses Vorkommen", () => {
+  assert.equal(saveScope(true, false, false, true), "series");
+  assert.equal(saveScope(true, false, true, true), "series");
+  assert.equal(saveScope(false, false, false, true), "ask");
+  assert.equal(saveScope(false, false, true, true), "occurrence");
+  assert.equal(saveScope(false, true, false, true), "occurrence");
+  assert.equal(saveScope(false, false, false, false), "occurrence");
+});
+
+test("Delete All Future Events: ein vor den Serienbeginn verschobenes erstes Vorkommen zählt als früheres Vorkommen", () => {
+  const { occurrenceBefore } = lade();
+  const zeit = t => ({ compare: o => t - o.t, t });
+  const at = zeit(10);
+  const info = (occ, ids) => ({ getOccurrenceDates: () => occ.map(zeit), getExceptionIds: () => ids.map(zeit) });
+  // unverschobenes früheres Vorkommen
+  assert.equal(occurrenceBefore(info([4, 10], []), null, at), true);
+  // keines im Zeitraum, aber ein geändertes mit Platz davor
+  assert.equal(occurrenceBefore(info([10], [4]), null, at), true);
+  // geändertes Vorkommen mit Platz am oder nach at
+  assert.equal(occurrenceBefore(info([10], [10, 17]), null, at), false);
+  // nichts
+  assert.equal(occurrenceBefore(info([10], []), null, at), false);
 });
 
 test("Serie ohne Datum vorher erkennen: nur Wiederholung ohne recurrenceStartDate", () => {

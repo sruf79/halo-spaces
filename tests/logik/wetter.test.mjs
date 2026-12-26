@@ -54,7 +54,7 @@ test("Wetter: kurze Temperatur für die Today-Pane – nur Zahl mit Gradzeichen,
 });
 
 // Ortungsfehler mit gespeichertem Standort: Wetter läuft mit den Koordinaten weiter
-async function lauf(zustand) {
+async function lauf(zustand, { alt = false } = {}) {
   const x = lade();
   const W = x.Weather;
   let gespeichert = zustand;
@@ -72,6 +72,9 @@ async function lauf(zustand) {
     text: async () => JSON.stringify({ current: { weather_code: 0, is_day: 1, temperature_2m: 5 }, timezone: "Europe/Vienna" }),
   });
   await W.refresh(true);
+  if (alt) {
+    gespeichert = { ...gespeichert, time: 1 }; // 30 Minuten später
+  }
   await W.refresh();
   return { st: gespeichert, ortungen };
 }
@@ -86,5 +89,45 @@ test("Wetter: Ortungsfehler mit gespeicherten Koordinaten, Abruf läuft weiter, 
 test("Wetter: Ortungsfehler ohne Koordinaten bleibt Fehler, kein Wiederholen", async () => {
   const r = await lauf({ for: "", status: "unavailable", time: 1 });
   assert.equal(r.st.status, "unavailable");
+  assert.equal(r.ortungen, 1);
+});
+
+test("Wetter: überholte Ortung sendet keinen Abruf mehr (neuere Wahl gilt)", async () => {
+  const x = lade();
+  const W = x.Weather;
+  let gespeichert = { for: "", status: "ok", time: 1 };
+  const abrufe = [];
+  x.context.Services.wm.getMostRecentWindow = () => ({});
+  x.context.Services.prefs.getBoolPref = () => true;
+  W.enabled = () => true;
+  W.state = () => gespeichert;
+  W.save = s => { gespeichert = s; };
+  W.show = () => {};
+  W.recent = () => [];
+  let frei;
+  let aufruf = 0;
+  W.locate = () => {
+    aufruf++;
+    if (aufruf == 1) {
+      return new Promise(r => { frei = r; });
+    }
+    return Promise.resolve({ lat: 1, lon: 2 });
+  };
+  x.context.fetchWithTimeout = async (win, url) => {
+    abrufe.push(url);
+    return { ok: true, status: 200, text: async () => JSON.stringify({ current: { weather_code: 0, is_day: 1, temperature_2m: 5 }, timezone: "Europe/Vienna" }) };
+  };
+  const alt = W.refresh(true);
+  await W.refresh(true);
+  frei({ lat: 40, lon: 40 });
+  await alt;
+  assert.equal(abrufe.length, 1);
+  assert.ok(abrufe[0].includes("latitude=1&"));
+});
+
+test("Wetter: Ortungsfehler nach Wechsel von einer Stadt, deren Koordinaten gelten nicht als Standort", async () => {
+  const r = await lauf({ for: "Wien", lat: 48.2, lon: 16.37, place: "Wien", status: "ok", time: 1 }, { alt: true });
+  assert.equal(r.st.status, "unavailable");
+  assert.equal(r.st.lat, null);
   assert.equal(r.ortungen, 1);
 });

@@ -32,6 +32,18 @@ scrollbar {
   }
 }
 
+/* Mail ohne Dunkelumfärbung im dunklen Fenster (Schalter im Mailkopf aus): die
+   Mail ist weiß, der Griff dunkel wie im hellen Fenster (sonst weiß auf weiß) */
+@-moz-document url-prefix("imap:"), url-prefix("mailbox:"), url-prefix("news:"),
+               url-prefix("nntp:"), url-prefix("ews:"), url-prefix("owl:") {
+  @media (prefers-color-scheme: dark) and (not -moz-pref("mail.dark-reader.enabled")) {
+    scrollbar {
+      --mt-scroll-thumb: rgba(0, 0, 0, 0.42);
+      --mt-scroll-track: rgba(0, 0, 0, 0.04);
+    }
+  }
+}
+
 /* Dicke und Abstand zum Rand; Radius halbe Dicke */
 scrollbar {
   --b: 6px;

@@ -646,6 +646,14 @@ Herkunft: Maintainer 14.12.2026 ca. 11:2x, über den director, Doku-Prüfung 14.
 
 - **Begrüßung Schritt für Schritt** (Maintainer 22.12.2026, Gesprächskanal designer; Board JFWEI, design-vorgaben.md E21 Nachtrag): „ich möchte bitte den welcome-screen optisch anpassen. der ist mir momentan zu chaotisch“; „entweder wir ändern die anordnung der buttons oder wir machen einzelne popups a la "onboarding"“; auf die Vorschau C/D: „ja variante d gefällt mir“; „und bitte statt "plain" das wort "clean" nutzen“; zum neuen Spruch: „ja der spruch passt“; zur Zeile Add-on mit drei Fällen und „None available“: „ja“.
 
+## 15.12.2026: Say Thanks grau, wachsende Kapsel (nachgetragen 25.12.2026 mit dem Bau, UOfiM)
+
+- **Say Thanks grau, wachsende Kapsel** (Maintainer 15.12.2026, Board UOfiM, Zeichnung `~/halo-designer/entwurf-info-fenster/` Variante E): „ja variante e ist gut.“ Dazu designer 23.12.2026 (Antworten am Eintrag) zu den kurzen Knopftexten und zum Hover-Ton. Löst für das Info-Fenster den goldenen Knopf vom 5.11.2026 und „Klappt unter dem Knopf auf“ vom 24.11.2026 ab; in den Einstellungen wird nur der Knopf grau. Zitat aus dem Bauplan `2026-12-25-fable-bauplaene-13.md` Nr. 3 übernommen, nicht selbst am Board nachgelesen.
+
+## 25.12.2026: Leiste über der Webseite (U9sTY)
+
+- **QzPNU zurückgenommen, U9sTY: Leiste über der Webseite immer Grund der Seitenleiste** (designer 25.12.2026, Baupläne 15 Punkt 13): „Leiste über der Webseite hat immer den Grund der Seitenleiste, nie die Randfarbe der Seite.“
+
 ## 25.12.2026: Nicht baubare Einträge aus der Wahl halten
 
 - **Wortlaut** (Maintainer 25.12.2026, direkt in neon): „Ausnahme zur Betriebs-Pause, Opus: Baue nach ~/halo-director/2026-12-25-fable-nicht-baubar.md Abschnitt 5 die Teile A bis D (Baubar-Prüfung vor der Wahl, Rückgabe wirkt am Board, nach leerer Runde sofort weiter), nur Syntaxprüfung und die vorhandenen Tests, dann Kopien erneuern und die Schleife zwischen zwei Runden neu starten. Trag in AGENTS.md Auswahlregel Punkt 5 ein: Baubar ist ein Eintrag nicht, solange ihn eine Sitzung von Hand belegt hat oder sein Text einen Commit nennt, der nur auf einem Nebenzweig liegt“

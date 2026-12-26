@@ -57,6 +57,16 @@ test("Follow Up: Absender-Adresse der Mail entscheidet (Alias, Gesendet in Lokal
   }
 });
 
+test("Follow Up: dieselbe Adresse in zwei Konten, das Konto des Ordners geht vor", () => {
+  const C = { key: "id4", email: "B2@Example.at" }; // anderes Konto, gleiche Adresse, andere Schreibweise
+  const { FollowUp, aufrufe, hinweise, hdr, context } = aufbau({ kopf: C, treffer: B2 });
+  context.MailServices.headerParser.parseDecodedHeader = () => [{ email: "b2@example.at" }];
+  FollowUp.reply(hdr, null);
+  assert.equal(aufrufe.length, 1);
+  assert.equal(aufrufe[0][5], C);
+  assert.equal(hinweise.length, 0);
+});
+
 test("Follow Up: ohne Treffer der Absender-Adresse gilt die Identität wie bei „Allen antworten“", () => {
   const { FollowUp, aufrufe, hdr } = aufbau({ kopf: B1 });
   FollowUp.reply(hdr, null);

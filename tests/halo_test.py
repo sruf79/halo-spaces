@@ -31,6 +31,7 @@ import time
 import traceback
 import zipfile
 import zlib
+from email.utils import parsedate_to_datetime
 
 ADDON_ID = "mail-cards@sebastian.local"
 PORT = 2839
@@ -1696,6 +1697,7 @@ KREIS_JS = r"""
   const kreisDiff = (a, b, x, y) => { const i = (y * a.w + x) * 4; return Math.abs(a.d[i] - b.d[i]) + Math.abs(a.d[i + 1] - b.d[i + 1]) + Math.abs(a.d[i + 2] - b.d[i + 2]); };
   const kreisCss = "data:text/css," + encodeURIComponent("#unifiedToolbarContent .button-icon, #composeToolbar2 .toolbarbutton-icon, #spacesPinnedButton .toolbarbutton-icon, "
     + "#mcListHeader .mc-lh-tools > button::before { opacity: 0 !important; } * { transition: none !important; }");
+  const kreisOhneDruckKreis = "data:text/css," + encodeURIComponent(":root { --mt-cap-down-dot: transparent !important; }");
   const kreis = async (win, kapsel, symbol, sperren) => {
     const wu = win.windowUtils, k = kapsel.getBoundingClientRect(), s = symbol.getBoundingClientRect();
     const R = { left: s.left - 4, top: k.top - 6, width: s.width + 8, height: k.height + 12 };
@@ -1712,12 +1714,22 @@ KREIS_JS = r"""
       const g0 = zeilen[0] / kreisK, g1 = (zeilen[zeilen.length - 1] + 1) / kreisK;
       const cx = Math.round((s.left + s.width / 2 - R.left) * kreisK);
       for (const [st, cls] of [["maus", [":hover"]], ["gedrueckt", [":hover", ":active"]]]) {
-        await lock(cls, true); const bild = await kreisBild(win, R); await lock(cls, false);
+        await lock(cls, true); const bild = await kreisBild(win, R);
+        // Kapseln, die gedrückt als Ganzes hell werden und wachsen (Maintainer 22.12.2026, designer Antwort 7: Kreis gedrückt
+        // blasser mit --mt-cap-down-dot): verglichen wird dann mit derselben gedrückten Kapsel ohne Kreis, sonst wäre der
+        // „Kreis“ die ganze Kapsel; wo --mt-cap-down-dot nicht malt (z. B. Verfassen), bleibt die Ruhe der Vergleich
+        let basis = leer, vergleich = "ruhe";
+        if (st == "gedrueckt") {
+          wu.loadSheetUsingURIString(kreisOhneDruckKreis, wu.AUTHOR_SHEET); await ruhig(250);
+          let ohne; try { ohne = await kreisBild(win, R); } finally { wu.removeSheetUsingURIString(kreisOhneDruckKreis, wu.AUTHOR_SHEET); await ruhig(250); }
+          for (let y = 0; y < bild.h; y++) if (kreisDiff(bild, ohne, cx, y) >= 12) { basis = ohne; vergleich = "gedrückt ohne Kreis"; break; }
+        }
+        await lock(cls, false);
         // Kreis: senkrecht durch die Mitte des Symbols, alles sichtbar Veränderte (auch der feine Schatten)
-        const ys = []; for (let y = 0; y < bild.h; y++) if (kreisDiff(bild, leer, cx, y) >= 12) ys.push(y);
-        if (!ys.length) { out[st] = { keinKreis: true }; continue; }
+        const ys = []; for (let y = 0; y < bild.h; y++) if (kreisDiff(bild, basis, cx, y) >= 12) ys.push(y);
+        if (!ys.length) { out[st] = { keinKreis: true, vergleich }; continue; }
         const k0 = ys[0] / kreisK, k1 = (ys[ys.length - 1] + 1) / kreisK, r2 = v => Math.round(v * 100) / 100;
-        out[st] = { oben: r2(g0 - k0), unten: r2(k1 - g1), mitte: r2((k0 + k1) / 2 - (g0 + g1) / 2), kreis: [r2(k0 - 6), r2(k1 - 6)], glyphe: [r2(g0 - 6), r2(g1 - 6)] };
+        out[st] = { oben: r2(g0 - k0), unten: r2(k1 - g1), mitte: r2((k0 + k1) / 2 - (g0 + g1) / 2), kreis: [r2(k0 - 6), r2(k1 - 6)], glyphe: [r2(g0 - 6), r2(g1 - 6)], vergleich };
       }
     } finally { wu.removeSheetUsingURIString(kreisCss, wu.AUTHOR_SHEET); await ruhig(250); }
     return out; };"""
@@ -3231,9 +3243,11 @@ PLANUNG_JS = r"""
           const row = () => tree.querySelector('li[data-mode="smart"] > ul > li[data-mc-scheduled]');
           const shown = () => !!row() && vis(row());
           const um = (tage, stunde) => { const t = new Date(); t.setDate(t.getDate() + tage); t.setHours(stunde, 0, 0, 0); return t.getTime(); };
+          // geplant wie von der heutigen Fassung (X-Halo-Scheduled „<Zeit> <Kennung>“); ein Entwurf nur mit X-Halo-Send-At
+          // stammt aus einer früheren Fassung und gilt ohne Nachweis nicht als geplant (eigene Prüfungen unter „Testkonto“)
           const entwurf = (o, subject, at, alter = 1) => o.QueryInterface(Ci.nsIMsgLocalMailFolder).addMessage(["From: Halo Test <halo@example.invalid>",
             "To: Anna Beispiel <anna@example.invalid>", `Subject: ${subject}`, `Date: ${rfc(new Date(Date.now() - alter * 86400000))}`,
-            `Message-ID: <${subject.replace(/\W/g, "")}@example.invalid>`, ...(at ? [`X-Halo-Send-At: ${at}`] : []), "MIME-Version: 1.0",
+            `Message-ID: <${subject.replace(/\W/g, "")}@example.invalid>`, ...(at ? [`X-Halo-Scheduled: ${at} halo-${subject.replace(/\W/g, "")}`] : []), "MIME-Version: 1.0",
             "Content-Type: text/plain; charset=UTF-8", "", "Erfundener Entwurf.", ""].join("\r\n"));
           const liste = () => [...Array(a3.gDBView?.rowCount || 0).keys()].map(i => a3.gDBView.getMsgHdrAt(i).mime2DecodedSubject);
           const karte = subject => [...a3.threadTree.querySelectorAll('tr[is="thread-card"]')].find(r => vis(r) && r.querySelector(".subject")?.textContent.includes(subject));
@@ -6728,6 +6742,10 @@ def reading_checks(m, results):
           const tree = a3.document.getElementById("folderTree");
           const row = () => tree.querySelector('li[data-mode="smart"] li[data-mc-starred]');
           const shown = () => !!row() && vis(row());
+          // Favoriten schaltet halo.spaces erst mit einem Posteingang ein (mit --only und in der Wiederholung gibt es hier
+          // noch keinen; ohne Favoriten stünde „Starred“ im eigenen Abschnitt), wie in der Prüfung zu „Send Later“
+          const modi = a3.folderPane.activeModes; if (!modi.includes("smart")) { a3.folderPane.activeModes = ["smart", ...modi]; await ruhig(500); }
+          try {
           for (const h of [...f.messages]) if (h.isFlagged) f.markMessagesFlagged([h], false);
           await ruhig(1500);
           const out = { before: shown() };
@@ -6746,7 +6764,10 @@ def reading_checks(m, results):
           // im Bereich „Alle Ordner“ taucht der Suchordner nie auf
           out.hiddenInAll = [...tree.querySelectorAll('li[data-mode="all"] li')].filter(li => /halo\.spaces starred/.test(li.uri || "") && vis(li)).length;
           a3.displayFolder(f.URI); await ruhig(800);
-          return out;""")
+          return out;
+          } finally {
+            if (!modi.includes("smart")) { a3.folderPane.activeModes = modi; await ruhig(300); }
+          }""")
         fl, v = res.get("flagged") or {}, res.get("view") or {}
         ok = (res.get("before") is False and fl.get("shown") and fl.get("name") in ("Starred", "Markiert")
               and v.get("rows") == 1 and v.get("subject") == "Halo Kontakt" and res.get("after") is False and res.get("hiddenInAll") == 0)
@@ -11030,12 +11051,15 @@ def folder_checks(m, results):
             out.panel = [csOf(form).backgroundColor, colorOf(d, "var(--mt-sheet)", "backgroundColor"), px(csOf(form).borderTopLeftRadius), csOf(form).boxShadow != "none"];
             const h = d.getElementById("customizationHeading");
             out.titel = [px(csOf(h).fontSize), csOf(h).fontWeight, Math.round(Math.abs((h.getBoundingClientRect().left + h.getBoundingClientRect().right) / 2 - (form.getBoundingClientRect().left + form.getBoundingClientRect().right) / 2))];
-            // Ansichtswahl: Spur grau, gewähltes Segment hell, übrige ohne Fläche, kein Strich (::before)
+            // Ansichtswahl wie der Kalender-Umschalter (Kapseln als ein Stück, Vorgaben des designers vom 25.12.2026):
+            // plastische Spur (Fläche je Stück, Kante, Lichtlinie und Schatten einmal rundum), gewähltes Segment grau
+            // mit innerem Schatten, übrige ohne Fläche, kein Strich (::before)
             const tabs = d.getElementById("customizationTabs");
-            out.spur = [csOf(tabs).backgroundColor, colorOf(d, "var(--mt-control)", "backgroundColor"), px(csOf(tabs).borderTopLeftRadius) >= box(tabs)[3] / 2 - 0.5];
+            out.spur = [csOf(tabs).backgroundImage, csOf(tabs).boxShadow, px(csOf(tabs).borderTopLeftRadius) >= box(tabs)[3] / 2 - 0.5];
             out.segmente = [...tabs.querySelectorAll("unified-toolbar-tab")].map(t => { const b = t.shadowRoot.querySelector("button");
-              return [b.getAttribute("aria-selected") == "true", csOf(b).backgroundColor, px(box(b)[3]), csOf(b, "::before").display]; });
-            out.hell = colorOf(d, "var(--mt-segment-selected)", "backgroundColor");
+              return [b.getAttribute("aria-selected") == "true", csOf(b).backgroundColor, px(box(b)[3]), csOf(b, "::before").display, csOf(b).boxShadow]; });
+            // (gewählt wie #viewToggle .calview-toggle-item[aria-selected="true"] in spaces.css)
+            out.hell = colorOf(d, "color-mix(in srgb, var(--mt-text) 10%, transparent)", "backgroundColor");
             // Vorschauleiste der Mail
             const pane = cust.querySelector('unified-toolbar-customization-pane[space="mail"]'), sr = pane.shadowRoot;
             const t = sr.querySelector(".toolbar-target");
@@ -11097,8 +11121,11 @@ def folder_checks(m, results):
         if not (same_color(p[0], p[1]) and p[2] == 18 and p[3]): bad.append("panel")
         if res.get("titel", [0])[0] != 13 or res["titel"][1] != "600" or res["titel"][2] > 2: bad.append("titel")
         sp = res.get("spur") or ["", "", False]
-        if not (same_color(sp[0], sp[1]) and sp[2]): bad.append("spur")
-        if len(segs) < 5 or len(sel) != 1 or not same_color(sel[0][1], res.get("hell")) or any(x[1] != "rgba(0, 0, 0, 0)" for x in segs if not x[0]) \
+        sp_sh = visible_shadow(sp[1])
+        if not (sp[0].count("linear-gradient") >= 2 and sp_sh.count("inset") == 2 and len(re.findall(r"rgba?\(|color\(", sp_sh)) == 4 and sp[2]):
+            bad.append("spur")
+        if len(segs) < 5 or len(sel) != 1 or not same_color(sel[0][1], res.get("hell")) or "inset" not in sel[0][4] \
+                or any(x[1] != "rgba(0, 0, 0, 0)" for x in segs if not x[0]) \
                 or any(x[2] != 26 or x[3] != "none" for x in segs): bad.append("segmente")
         le = res.get("leiste") or [1, "", ""]
         if le[0] != 0 or not same_color(le[1], le[2]): bad.append("leiste")
@@ -19419,6 +19446,28 @@ def rgba_alpha(c):
     return float(v[3]) if len(v) > 3 else 1.0
 
 
+def visible_shadow(sh):
+    """box-shadow ohne die ganz durchsichtigen Schatten (Farbe mit Deckkraft 0), „none“, wenn keiner bleibt.
+
+    Die Kapseln tragen in Ruhe zusätzlich durchsichtige Schatten, damit Ruhe und gedrückt gleich viele Schatten haben
+    und überblenden (Maintainer 22.12.2026, designer Antworten 7–9); sichtbar ist nur, was hier bleibt."""
+    import re
+    if not sh or sh == "none":
+        return "none"
+    teile, tiefe, start = [], 0, 0
+    for i, ch in enumerate(sh):
+        if ch == "(":
+            tiefe += 1
+        elif ch == ")":
+            tiefe -= 1
+        elif ch == "," and tiefe == 0:
+            teile.append(sh[start:i].strip()); start = i + 1
+    teile.append(sh[start:].strip())
+    farbe = lambda t: (re.findall(r"(?:rgba?|color)\([^()]*\)", t) or [None])[0]
+    bleibt = [t for t in teile if t and (farbe(t) is None or rgba_alpha(farbe(t)) > 0)]
+    return ", ".join(bleibt) if bleibt else "none"
+
+
 def luminance(c):
     """Relative Luminanz (WCAG) aus rgb()/rgba()/color(srgb …)."""
     import re
@@ -20171,9 +20220,119 @@ def server_checks(m, results):
             return ok, f"{res} nach Rückgängig gesendet: {after_undo} {res2} danach gesendet: {len(got)}"
         check("Testkonto: Senden rückgängig – Fenster weg, Hinweis unten, rückgängig holt es zurück, danach gesendet", undo_send, results)
 
+        def undo_send_fails():
+            # Senden scheitert nach der Wartezeit (Anhang inzwischen gelöscht; Thunderbird fängt das selbst ab und meldet
+            # es in einem Dialog): das Fenster ist schon beim Dialog wieder da, bleibt offen und speichert wieder
+            # automatisch, am Server kommt nichts an
+            before = len(servers.smtp.sent)
+            res = m.js(r"""
+              const { MailServices } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
+              const acc = MailServices.accounts.getAccount("%s");
+              Services.prefs.setIntPref("extensions.mailcards.undoSend", 3);
+              const datei = PathUtils.join(PathUtils.profileDir, "halo-anhang-probe.txt");
+              await IOUtils.writeUTF8(datei, "Anhang");
+              const params = Cc["@mozilla.org/messengercompose/composeparams;1"].createInstance(Ci.nsIMsgComposeParams);
+              const fields = Cc["@mozilla.org/messengercompose/composefields;1"].createInstance(Ci.nsIMsgCompFields);
+              fields.to = "ziel@example.invalid"; fields.subject = "Halo Fehlschlagprobe"; fields.body = "Mit Anhang.";
+              const anhang = Cc["@mozilla.org/messengercompose/attachment;1"].createInstance(Ci.nsIMsgAttachment);
+              const f = Cc["@mozilla.org/file/local;1"].createInstance(Ci.nsIFile);
+              f.initWithPath(datei);
+              anhang.url = Services.io.newFileURI(f).spec; anhang.name = "halo-anhang-probe.txt";
+              fields.addAttachment(anhang);
+              params.type = Ci.nsIMsgCompType.New; params.format = Ci.nsIMsgCompFormat.PlainText; params.composeFields = fields; params.identity = acc.defaultIdentity;
+              MailServices.compose.OpenComposeWindowWithParams(null, params);
+              const cw = await until(() => [...Services.wm.getEnumerator("msgcompose")].find(x => x.document.readyState == "complete" && x.gMsgCompose), 10000);
+              const out = {};
+              try {
+                await bis(() => cw.gLoadingComplete && cw.__mcUndoSend, "Verfassen-Fenster fertig geladen", 8000); await ruhig(1500);
+                // Meldung als Kasten im Verfassen-Fenster, sonst als eigenes Fenster
+                const dialoge = () => [...[...cw.document.querySelectorAll("browser")].map(b => b.contentDocument),
+                  ...[...Services.wm.getEnumerator(null)].filter(x => x.opener == cw).map(x => x.document)]
+                  .filter(x => x?.URL.includes("commonDialog") && x.readyState == "complete").map(x => x.querySelector("dialog"));
+                cw.goDoCommand("cmd_sendNow");
+                await until(() => d.getElementById("mcUndoSend"), 4000);
+                await until(() => cw.document.hidden, 1200);
+                out.versteckt = cw.document.hidden;
+                await IOUtils.remove(datei);
+                const dlg = await until(() => dialoge()[0], 15000);
+                out.dialog = !!dlg;
+                await until(() => !cw.document.hidden, 3000);
+                out.beimDialog = !cw.document.hidden;
+                for (const x of dialoge()) x.acceptDialog();
+                await until(() => !dialoge().length && !cw.gSendOperationInProgress && !cw.gWindowLocked, 5000);
+                await ruhig(500);
+                Object.assign(out, { offen: !cw.closed, sichtbar: !cw.document.hidden, betreff: cw.document.getElementById("msgSubject").value,
+                  speichert: !cw.gAutoSaveInterval || !!cw.gAutoSaveTimeout, leiste: !!d.getElementById("mcUndoSend") });
+              } finally {
+                Services.prefs.clearUserPref("extensions.mailcards.undoSend");
+                if (!cw.closed) cw.close();
+              }
+              return out;""" % key)
+            ok = (res.get("dialog") and res.get("beimDialog") and res.get("offen") and res.get("sichtbar") and res.get("speichert")
+                  and res.get("betreff") == "Halo Fehlschlagprobe" and not res.get("leiste") and len(servers.smtp.sent) == before)
+            return ok, f"{res} gesendet: {len(servers.smtp.sent) - before}"
+        check("Testkonto: Senden rückgängig – scheitert das Senden, ist das Verfassen-Fenster wieder da", undo_send_fails, results)
+
+        def undo_send_quit():
+            # Beenden in der Wartezeit: halo kommt vor Thunderbirds Frage „Speichern?“ dran, auch bei einem Fenster, das nach
+            # dem ersten „Senden rückgängig“ der Sitzung geöffnet wurde; die Mail geht hinaus, danach wird das Beenden neu
+            # angefragt. Nichts geht wirklich hinaus: Senden ist eine zählende Attrappe, und ein Beobachter der Prüfung lehnt
+            # jede Anfrage ab, bevor beendet würde
+            res = m.js(r"""
+              const { MailServices } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
+              const acc = MailServices.accounts.getAccount("%s");
+              const FRAGE = "quit-application-requested";
+              const out = { anfragen: [] };
+              const bremse = { observe: (s, t, data) => { out.anfragen.push([data || "", s.QueryInterface(Ci.nsISupportsPRBool).data]); s.data = true; } };
+              const offen = [];
+              const oeffnen = async name => {
+                const params = Cc["@mozilla.org/messengercompose/composeparams;1"].createInstance(Ci.nsIMsgComposeParams);
+                const fields = Cc["@mozilla.org/messengercompose/composefields;1"].createInstance(Ci.nsIMsgCompFields);
+                fields.to = "ziel@example.invalid"; fields.subject = name; fields.body = "Nie senden.";
+                params.type = Ci.nsIMsgCompType.New; params.format = Ci.nsIMsgCompFormat.PlainText; params.composeFields = fields; params.identity = acc.defaultIdentity;
+                MailServices.compose.OpenComposeWindowWithParams(null, params);
+                const cw = await until(() => [...Services.wm.getEnumerator("msgcompose")].find(x => !offen.includes(x) && x.document.readyState == "complete" && x.gMsgCompose), 10000);
+                offen.push(cw);
+                await bis(() => cw.gLoadingComplete && cw.__mcUndoSend, "Verfassen-Fenster fertig geladen", 8000);
+                const z = { gesendet: 0, gefragt: 0 };
+                cw.CompleteGenericSendMessage = async msgType => {
+                  const e = new cw.CustomEvent("compose-send-message", { cancelable: true, detail: { msgType } });
+                  cw.dispatchEvent(e);
+                  if (!e.defaultPrevented) { z.gesendet++; cw.close(); }
+                };
+                cw.ComposeCanClose = () => { z.gefragt++; return false; };
+                return { cw, z };
+              };
+              Services.prefs.setIntPref("extensions.mailcards.undoSend", 30);
+              // vor den Fenstern anmelden: der zuletzt angemeldete Beobachter kommt zuerst dran, die Bremse also nach ihnen und halo
+              Services.obs.addObserver(bremse, FRAGE);
+              try {
+                const a = await oeffnen("Halo Beendenprobe 1");
+                a.cw.CompleteGenericSendMessage(Ci.nsIMsgCompDeliverMode.Now);
+                (await until(() => d.getElementById("mcUndoSend"), 4000)).querySelector(".mc-us-undo").click();
+                const b = await oeffnen("Halo Beendenprobe 2");
+                b.cw.CompleteGenericSendMessage(Ci.nsIMsgCompDeliverMode.Now);
+                await until(() => d.getElementById("mcUndoSend"), 4000);
+                a.cw.ComposeCanClose = () => { a.z.gefragt++; return true; };
+                const frage = Cc["@mozilla.org/supports-PRBool;1"].createInstance(Ci.nsISupportsPRBool);
+                frage.data = false;
+                Services.obs.notifyObservers(frage, FRAGE, "restart");
+                await until(() => out.anfragen.length > 1, 3000);
+                Object.assign(out, { abgelehnt: frage.data, a: a.z, b: b.z, bZu: b.cw.closed });
+              } finally {
+                Services.obs.removeObserver(bremse, FRAGE);
+                Services.prefs.clearUserPref("extensions.mailcards.undoSend");
+                for (const cw of offen) { if (!cw.closed) cw.close(); }
+              }
+              return out;""" % key)
+            ok = (res.get("abgelehnt") and res.get("anfragen") == [["restart", True], ["restart", False]]
+                  and res.get("b") == {"gesendet": 1, "gefragt": 0} and res.get("bZu") and res.get("a") == {"gesendet": 0, "gefragt": 1})
+            return ok, f"{res}"
+        check("Testkonto: Beenden während „Senden rückgängig“ – Mail geht ohne „Speichern?“ für das unsichtbare Fenster hinaus, danach fragen die anderen offenen Fenster", undo_send_quit, results)
+
         def send_later():
             # Später senden: Pfeil neben „Senden“ mit „Morgen …“ und „Später senden …“; geplante Mail liegt als Entwurf mit
-            # X-Halo-Send-At, wird zur Zeit in den Postausgang geschoben und gesendet (Zeit hier: in 3 s)
+            # X-Halo-Scheduled, wird zur Zeit in den Postausgang geschoben und gesendet (Zeit hier: in 3 s)
             before = len(servers.smtp.sent)
             res = m.js(r"""
               const { MailServices } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
@@ -20205,10 +20364,11 @@ def server_checks(m, results):
               let found = null;
               for (let t = 0; t < 30 && !found; t++) { try { drafts.updateFolder(null); } catch {}; await wait(300);
                 found = [...drafts.msgDatabase.enumerateMessages()].find(h => h.mime2DecodedSubject == "Halo Spaeter"); }
-              out.draft = found ? { at: !!Number(found.getStringProperty("x-halo-send-at")) } : null;
+              out.draft = found ? { at: SL.scheduledAt(found) > 0 } : null;
               // Zeit soll vergehen: bis 500 ms nach dem geplanten Zeitpunkt (wie früher mindestens; die feste Pause von
               // 3,5 s lief erst nach dem Schließen und der Suche nach dem Entwurf an)
               await wait(Math.max(0, due + 500 - Date.now()));
+              await bis(() => !SL.busy, "keine Runde von Später senden läuft", 10000);
               await SL.check(true);
               Services.prefs.clearUserPref("extensions.mailcards.undoSend");
               return out;""" % (ADDON_ID, key))
@@ -20218,11 +20378,11 @@ def server_checks(m, results):
                 time.sleep(0.5)
             got = [g for g in servers.smtp.sent[before:] if "Halo Spaeter" in g[2]]
             # die interne Kopfzeile darf nicht an die Empfänger gehen (Thunderbirds Postausgang entfernt sie nicht)
-            leak = [g for g in got if "x-halo-send-at" in g[2].lower()]
+            leak = [g for g in got if "x-halo-" in g[2].lower()]
             ok = (res.get("button") and len(res.get("menu", [])) >= 3 and res["menu"][0] == "Send Now" and res["menu"][-1] == "Send Later …"
                   and res.get("closed") and res.get("draft") == {"at": True} and len(got) == 1 and not leak
                   and "Kommt gleich." in got[0][2])
-            return ok, f"{res} gesendet: {len(got)} mit X-Halo-Send-At: {len(leak)}"
+            return ok, f"{res} gesendet: {len(got)} mit interner Kopfzeile: {len(leak)}"
         check("Testkonto: Später senden – Menü am Senden-Knopf, geplante Mail als Entwurf, zur Zeit gesendet ohne interne Kopfzeile", send_later, results)
 
         later_compose = r"""
@@ -20278,8 +20438,9 @@ def server_checks(m, results):
                   SL.schedule(cw, new Date(Date.now() + 3000));
                   const out = { closed: !!(await until(() => cw.closed, 20000)) };
                   const found = await findDraft("Halo Mehrfach");
-                  out.draft = found ? { at: !!Number(found.getStringProperty("x-halo-send-at")) } : null;
-                  await bis(() => Date.now() >= Number(found?.getStringProperty("x-halo-send-at")), "Sendezeit erreicht", 6000);
+                  out.draft = found ? { at: SL.scheduledAt(found) > 0 } : null;
+                  const at = SL.scheduledAt(found); await bis(() => Date.now() >= at, "Sendezeit erreicht", 6000);
+                  await bis(() => !SL.busy, "keine Runde von Später senden läuft", 10000);
                   await SL.check(true);
                   return out;""")
                 for _ in range(40):
@@ -20293,7 +20454,7 @@ def server_checks(m, results):
                   await bis(() => !SL.busy, "keine Runde von Später senden läuft", 10000);
                   await SL.check(true);
                   const h = [...drafts.msgDatabase.enumerateMessages()].find(h => h.mime2DecodedSubject == "Halo Mehrfach");
-                  return h ? { imapDeleted: !!(h.flags & Ci.nsMsgMessageFlags.IMAPDeleted), at: h.getStringProperty("x-halo-send-at") } : null;""")
+                  return h ? { imapDeleted: !!(h.flags & Ci.nsMsgMessageFlags.IMAPDeleted), at: SL.scheduledAt(h) } : null;""")
                 time.sleep(6)
             finally:
                 m.js(later_compose % (ADDON_ID, key) + 'return await cleanup("Halo Mehrfach");')
@@ -20301,17 +20462,449 @@ def server_checks(m, results):
             return ok, f"{res} nach der ersten Runde gesendet: {first}, Entwurf danach {res2}, insgesamt gesendet: {len(sent())}"
         check("Testkonto: Später senden mit IMAP „nur als gelöscht markieren“ – die Mail geht genau einmal hinaus, nicht in jeder Runde erneut", send_later_imap_deleted, results)
 
+        def send_later_like_send():
+            # Geplante Mail geht hinaus wie mit „Senden“: Verteilerliste durch ihre Mitglieder ersetzt, fertig getippter, noch nicht
+            # übernommener Empfänger dabei, „nur Text“ und Lesebestätigung wie gewählt, Datum = geplante Zeit, nichts Internes
+            before = len(servers.smtp.sent)
+            sent = lambda: [g for g in servers.smtp.sent[before:] if "Halo Liste" in g[2]]
+            try:
+                res = m.js(later_compose % (ADDON_ID, key) + r"""
+                  const book = MailServices.ab.getDirectoryFromId(MailServices.ab.newAddressBook("Halo Planung", "", Ci.nsIAbManager.JS_DIRECTORY_TYPE));
+                  w.__mcPlanBook = book.URI;
+                  const list = Cc["@mozilla.org/addressbook/directoryproperty;1"].createInstance(Ci.nsIAbDirectory);
+                  list.isMailList = true; list.dirName = "Halo Verteiler"; const liste = book.addMailList(list);
+                  for (const n of ["eins", "zwei"]) { const c = Cc["@mozilla.org/addressbook/cardproperty;1"].createInstance(Ci.nsIAbCard);
+                    c.displayName = "Halo " + n; c.primaryEmail = n + "@example.invalid"; liste.addCard(c); }
+                  Services.prefs.setIntPref("extensions.mailcards.undoSend", 0);
+                  const params = Cc["@mozilla.org/messengercompose/composeparams;1"].createInstance(Ci.nsIMsgComposeParams);
+                  const fields = Cc["@mozilla.org/messengercompose/composefields;1"].createInstance(Ci.nsIMsgCompFields);
+                  fields.to = "Halo Verteiler <Halo Verteiler>"; fields.subject = "Halo Liste"; fields.body = "<p>Mit <b>fett</b>.</p>";
+                  params.type = Ci.nsIMsgCompType.New; params.format = Ci.nsIMsgCompFormat.HTML; params.composeFields = fields; params.identity = ident;
+                  MailServices.compose.OpenComposeWindowWithParams(null, params);
+                  const cw = await until(() => [...Services.wm.getEnumerator("msgcompose")].find(x => x.document.readyState == "complete" && x.gMsgCompose), 10000);
+                  await bis(() => cw.gLoadingComplete, "Verfassen-Fenster fertig geladen", 8000); await ruhig(1500);
+                  cw.gMsgCompose.compFields.returnReceipt = true; cw.gMsgCompose.compFields.receiptHeaderType = 0;
+                  cw.gMsgCompose.compFields.deliveryFormat = Ci.nsIMsgCompSendFormat.PlainText;
+                  cw.document.getElementById("toAddrInput").value = "getippt@example.invalid";
+                  const at = Math.floor(Date.now() / 1000) * 1000 + 6000;
+                  SL.schedule(cw, new Date(at));
+                  const out = { at, closed: !!(await until(() => cw.closed, 20000)) };
+                  const found = await findDraft("Halo Liste");
+                  out.draft = found ? { at: SL.scheduledAt(found) } : null;
+                  const outbox = SL.outbox(); out.wartend = [...outbox.msgDatabase.enumerateMessages()].length;
+                  await bis(() => Date.now() >= at, "Sendezeit erreicht", 8000);
+                  await bis(() => !SL.busy, "keine Runde von Später senden läuft", 10000);
+                  await SL.check(true);
+                  return out;""")
+                for _ in range(40):
+                    if sent():
+                        break
+                    time.sleep(0.5)
+            finally:
+                m.js(later_compose % (ADDON_ID, key) + r"""
+                  if (w.__mcPlanBook) { MailServices.ab.deleteAddressBook(w.__mcPlanBook); delete w.__mcPlanBook; }
+                  return await cleanup("Halo Liste");""")
+            got = sent()
+            raw = got[0][2] if got else ""
+            head = raw.split("\r\n\r\n", 1)[0].lower()
+            rcpt = sorted(re.sub(r"^.*<|>.*$", "", x) for x in got[0][1]) if got else []
+            datum = re.search(r"^date: (.*)$", head, re.M)
+            datum = parsedate_to_datetime(datum.group(1).strip()).timestamp() * 1000 if datum else 0
+            ok = (res.get("closed") and res.get("draft") == {"at": res.get("at")} and res.get("wartend") == 0 and len(got) == 1
+                  and rcpt == ["eins@example.invalid", "getippt@example.invalid", "zwei@example.invalid"]
+                  and "disposition-notification-to:" in head and "text/plain" in head and "x-halo" not in head and datum == res.get("at"))
+            return ok, f"{res} gesendet: {len(got)} an {rcpt}, Datum {datum}, Kopf: {head[:900]}"
+        check("Testkonto: Später senden – geplante Mail geht hinaus wie mit „Senden“ (Verteilerliste, getippter Empfänger, Format, Lesebestätigung), Datum ist die geplante Zeit", send_later_like_send, results)
+
+        def send_later_openpgp():
+            # Konto mit OpenPGP-Schlüssel: geplante Mails kommen an wie mit „Senden“, gewöhnliche wie verschlüsselte, unabhängig davon,
+            # wie der Entwurf abgelegt ist
+            m.cmd("WebDriver:SetTimeouts", {"script": 120000})
+            before = len(servers.smtp.sent)
+            sent = lambda n: [g for g in servers.smtp.sent[before:] if f"halo-pgp-{n}@example.invalid" in " ".join(g[1])]
+            res = {}
+            try:
+                for name in ("offen", "geheim"):
+                    res[name] = m.js(later_compose % (ADDON_ID, key) + r"""
+                      const { RNP } = ChromeUtils.importESModule("chrome://openpgp/content/modules/RNP.sys.mjs");
+                      const { EnigmailKeyRing } = ChromeUtils.importESModule("chrome://openpgp/content/modules/keyRing.sys.mjs");
+                      const { PgpSqliteDb2 } = ChromeUtils.importESModule("chrome://openpgp/content/modules/sqliteDb.sys.mjs");
+                      const name = "%s", geheim = name == "geheim", an = `halo-pgp-${name}@example.invalid`;
+                      w.__mcPgpAlt ??= { key: ident.getUnicharAttribute("openpgp_key_id"), policy: ident.getIntAttribute("encryptionpolicy"), drafts: ident.autoEncryptDrafts, sign: ident.signMail };
+                      await RNP.init();
+                      const eigen = await RNP.genKey(`Halo Test <${ident.email}>`, "ECC", 0, 30, ""), fremd = await RNP.genKey(`Halo Ziel <${an}>`, "ECC", 0, 30, "");
+                      EnigmailKeyRing.clearCache();
+                      for (const k of [eigen, fremd]) await PgpSqliteDb2.acceptAsPersonalKey(EnigmailKeyRing.getKeyById(k).fpr);
+                      ident.setUnicharAttribute("openpgp_key_id", EnigmailKeyRing.getKeyById(eigen).keyId);
+                      ident.setIntAttribute("encryptionpolicy", geheim ? 2 : 0); ident.signMail = geheim; ident.autoEncryptDrafts = !geheim;
+                      Services.prefs.setIntPref("extensions.mailcards.undoSend", 0);
+                      const params = Cc["@mozilla.org/messengercompose/composeparams;1"].createInstance(Ci.nsIMsgComposeParams);
+                      const fields = Cc["@mozilla.org/messengercompose/composefields;1"].createInstance(Ci.nsIMsgCompFields);
+                      fields.to = an; fields.subject = "Halo Schloss " + name; fields.body = "Plantext " + name + ".";
+                      params.type = Ci.nsIMsgCompType.New; params.format = Ci.nsIMsgCompFormat.PlainText; params.composeFields = fields; params.identity = ident;
+                      MailServices.compose.OpenComposeWindowWithParams(null, params);
+                      const cw = await until(() => [...Services.wm.getEnumerator("msgcompose")].find(x => x.document.readyState == "complete" && x.gMsgCompose), 10000);
+                      await bis(() => cw.gLoadingComplete && !!cw.gSendEncrypted == geheim && !!cw.gSendSigned == geheim, "Verfassen-Fenster fertig geladen", 10000); await ruhig(1500);
+                      const at = Date.now() + 5000;
+                      SL.schedule(cw, new Date(at));
+                      const out = { closed: !!(await until(() => cw.closed, 30000)) };
+                      const alle = () => [...drafts.msgDatabase.enumerateMessages()].filter(h => SL.scheduledAt(h));
+                      for (let t = 0; t < 30 && !alle().length; t++) { try { drafts.updateFolder(null); } catch {}; await wait(300); }
+                      const h = alle()[0];
+                      const text = h ? await SL.readRaw(h) : "";
+                      out.draft = { da: !!h, verschluesselt: /multipart\/encrypted/i.test(text), betreff: /^Subject: (.*)$/m.exec(text)?.[1].trim() };
+                      await bis(() => Date.now() >= at, "Sendezeit erreicht", 8000);
+                      await bis(() => !SL.busy, "keine Runde von Später senden läuft", 10000);
+                      await SL.check(true);
+                      return out;""" % name)
+                    for _ in range(40):
+                        if sent(name):
+                            break
+                        time.sleep(0.5)
+                raw = sent("geheim")[0][2] if sent("geheim") else ""
+                block = re.search(r"-----BEGIN PGP MESSAGE-----.*?-----END PGP MESSAGE-----", raw, re.S)
+                if block:
+                    res["inhalt"] = m.js(r"""
+                      const { RNP } = ChromeUtils.importESModule("chrome://openpgp/content/modules/RNP.sys.mjs");
+                      const datum = %s;
+                      const r = await RNP.decrypt(%s, { fromAddr: %s, maxOutputLength: 100000, noOutput: false, uiFlags: 0, msgDate: new Date(datum) });
+                      return { text: (r.decryptedData || "").includes("Plantext geheim."), betreff: (r.decryptedData || "").includes("Halo Schloss geheim"), signiert: !!(r.statusFlags & 1), flags: r.statusFlags };""" % (
+                        json.dumps((re.search(r"^Date: (.*)$", raw, re.M) or [0, ""])[1].strip()), json.dumps(block.group(0)), json.dumps("halo@example.invalid")))
+            finally:
+                m.js(later_compose % (ADDON_ID, key) + r"""
+                  const alt = w.__mcPgpAlt; delete w.__mcPgpAlt;
+                  if (alt) { ident.setUnicharAttribute("openpgp_key_id", alt.key); ident.setIntAttribute("encryptionpolicy", alt.policy); ident.autoEncryptDrafts = alt.drafts; ident.signMail = alt.sign; }
+                  const rest = [...drafts.msgDatabase.enumerateMessages()].filter(h => /^(Halo Schloss|\.\.\.)/.test(h.mime2DecodedSubject));
+                  if (rest.length) drafts.deleteMessages(rest, null, true, false, null, false);
+                  return await cleanup("Halo Schloss");""")
+                m.cmd("WebDriver:SetTimeouts", {"script": 30000})
+            offen = sent("offen")[0][2] if sent("offen") else ""
+            i_ = res.get("inhalt") or {}
+            ok = (all(res[n]["closed"] and res[n]["draft"]["da"] and len(sent(n)) == 1 for n in ("offen", "geheim"))
+                  and "Plantext offen." in offen and "multipart/encrypted" not in offen and "Subject: Halo Schloss offen" in offen
+                  and "multipart/encrypted" in raw and "Plantext" not in raw and i_.get("text") and i_.get("betreff") and i_.get("signiert")
+                  and res["offen"]["draft"]["verschluesselt"] and res["geheim"]["draft"]["betreff"] == "Halo Schloss geheim"
+                  and not re.search(r"^x-(halo|enigmail)", offen + raw, re.M | re.I))
+            return ok, f"{res} offen gesendet: {len(sent('offen'))} {offen[:700]!r} geheim gesendet: {len(sent('geheim'))} {raw[:700]!r}"
+        check("Testkonto: Später senden im Konto mit OpenPGP-Schlüssel – Mails kommen an wie mit „Senden“, Signatur gültig", send_later_openpgp, results)
+
+        def undo_send_openpgp():
+            # „Senden rückgängig“ mit OpenPGP: der angehaltene erste Durchgang leert den Betreff der fertigen Mail,
+            # nach der Wartezeit muss er trotzdem (verschlüsselt) mit hinaus
+            before = len(servers.smtp.sent)
+            an = "halo-pgp-warten@example.invalid"
+            got = lambda: [g for g in servers.smtp.sent[before:] if an in " ".join(g[1])]
+            res = {}
+            try:
+                res = m.js(later_compose % (ADDON_ID, key) + r"""
+                  const { RNP } = ChromeUtils.importESModule("chrome://openpgp/content/modules/RNP.sys.mjs");
+                  const { EnigmailKeyRing } = ChromeUtils.importESModule("chrome://openpgp/content/modules/keyRing.sys.mjs");
+                  const { PgpSqliteDb2 } = ChromeUtils.importESModule("chrome://openpgp/content/modules/sqliteDb.sys.mjs");
+                  w.__mcPgpAlt = { key: ident.getUnicharAttribute("openpgp_key_id"), policy: ident.getIntAttribute("encryptionpolicy"), sign: ident.signMail };
+                  await RNP.init();
+                  const eigen = await RNP.genKey(`Halo Test <${ident.email}>`, "ECC", 0, 30, ""), fremd = await RNP.genKey("Halo Ziel <%s>", "ECC", 0, 30, "");
+                  EnigmailKeyRing.clearCache();
+                  for (const k of [eigen, fremd]) await PgpSqliteDb2.acceptAsPersonalKey(EnigmailKeyRing.getKeyById(k).fpr);
+                  ident.setUnicharAttribute("openpgp_key_id", EnigmailKeyRing.getKeyById(eigen).keyId);
+                  ident.setIntAttribute("encryptionpolicy", 2); ident.signMail = true;
+                  Services.prefs.setIntPref("extensions.mailcards.undoSend", 3);
+                  const params = Cc["@mozilla.org/messengercompose/composeparams;1"].createInstance(Ci.nsIMsgComposeParams);
+                  const fields = Cc["@mozilla.org/messengercompose/composefields;1"].createInstance(Ci.nsIMsgCompFields);
+                  fields.to = "%s"; fields.subject = "Halo Schloss warten"; fields.body = "Plantext warten.";
+                  params.type = Ci.nsIMsgCompType.New; params.format = Ci.nsIMsgCompFormat.PlainText; params.composeFields = fields; params.identity = ident;
+                  MailServices.compose.OpenComposeWindowWithParams(null, params);
+                  const cw = await until(() => [...Services.wm.getEnumerator("msgcompose")].find(x => x.document.readyState == "complete" && x.gMsgCompose), 10000);
+                  await bis(() => cw.gLoadingComplete && cw.__mcUndoSend && !!cw.gSendEncrypted && !!cw.gSendSigned, "Verfassen-Fenster fertig geladen", 10000); await ruhig(1500);
+                  cw.goDoCommand("cmd_sendNow");
+                  const gehalten = !!(await until(() => d.getElementById("mcUndoSend"), 8000));
+                  return { gehalten, zu: !!(await until(() => cw.closed, 30000)) };""" % (an, an))
+                for _ in range(40):
+                    if got():
+                        break
+                    time.sleep(0.5)
+                raw = got()[0][2] if got() else ""
+                block = re.search(r"-----BEGIN PGP MESSAGE-----.*?-----END PGP MESSAGE-----", raw, re.S)
+                if block:
+                    res["inhalt"] = m.js(r"""
+                      const { RNP } = ChromeUtils.importESModule("chrome://openpgp/content/modules/RNP.sys.mjs");
+                      const r = await RNP.decrypt(%s, { fromAddr: "halo@example.invalid", maxOutputLength: 100000, noOutput: false, uiFlags: 0, msgDate: new Date() });
+                      return { text: (r.decryptedData || "").includes("Plantext warten."), betreff: (r.decryptedData || "").includes("Halo Schloss warten") };""" % json.dumps(block.group(0)))
+            finally:
+                m.js(later_compose % (ADDON_ID, key) + r"""
+                  Services.prefs.clearUserPref("extensions.mailcards.undoSend");
+                  for (const x of [...Services.wm.getEnumerator("msgcompose")]) x.close();
+                  const alt = w.__mcPgpAlt; delete w.__mcPgpAlt;
+                  if (alt) { ident.setUnicharAttribute("openpgp_key_id", alt.key); ident.setIntAttribute("encryptionpolicy", alt.policy); ident.signMail = alt.sign; }
+                  return await cleanup("Halo Schloss");""")
+            i_ = res.get("inhalt") or {}
+            ok = bool(res.get("gehalten") and res.get("zu") and len(got()) == 1 and i_.get("text") and i_.get("betreff"))
+            return ok, f"{res} gesendet: {len(got())}"
+        check("Testkonto: Senden rückgängig mit OpenPGP – nach der Wartezeit kommt die verschlüsselte Mail mit Betreff an", undo_send_openpgp, results)
+
+        def send_later_edit():
+            # Geplante Mail öffnen, ändern, sichern, schließen: sie bleibt mit derselben Zeit geplant und geht mit dem neuen Text hinaus,
+            # genau einmal. Ist die Zeit beim Schließen vorbei, fragt halo.spaces; „Senden“ schickt sie sofort und nur einmal
+            m.cmd("WebDriver:SetTimeouts", {"script": 90000})
+            before = len(servers.smtp.sent)
+            sent = lambda n: [g for g in servers.smtp.sent[before:] if f"Halo Umplanen {n}" in g[2]]
+            res = {}
+            try:
+                for fall in ("gleich", "vorbei"):
+                    res[fall] = m.js(later_compose % (ADDON_ID, key) + r"""
+                      const fall = "%s", titel = "Halo Umplanen " + fall, out = {};
+                      const neu = await openCompose(titel);
+                      const at = Date.now() + (fall == "gleich" ? 25000 : 12000);
+                      SL.schedule(neu, new Date(at)); await bis(() => neu.closed, "geplant", 20000);
+                      const hdr = await findDraft(titel); await bis(() => !SL.busy, "keine Runde läuft", 10000);
+                      out.geplant = SL.scheduledAt(hdr) == at;
+                      MailServices.compose.OpenComposeWindow(null, hdr, drafts.getUriForMsg(hdr), Ci.nsIMsgCompType.Draft, Ci.nsIMsgCompFormat.Default, ident, null, null);
+                      const cw = await until(() => [...Services.wm.getEnumerator("msgcompose")].find(x => x.document.readyState == "complete" && x.gMsgCompose), 10000);
+                      await bis(() => cw.gLoadingComplete, "Verfassen-Fenster fertig geladen", 8000);
+                      const leiste = await until(() => cw.document.querySelector('notification-message[value="mcSendLater"]'), 4000);
+                      out.leiste = leiste ? (leiste.shadowRoot?.textContent || "") + leiste.textContent + (leiste.message || "") : null;
+                      await ruhig(1000);
+                      const text = cw.document.getElementById("messageEditor").contentDocument.body;
+                      text.append("Neuer Text."); cw.gContentChanged = true;
+                      await cw.SaveAsDraft(); await bis(() => !cw.gSaveOperationInProgress && !cw.gWindowLocked, "gesichert", 10000);
+                      const gesichert = await bis(() => { try { drafts.updateFolder(null); } catch {}; return [...drafts.msgDatabase.enumerateMessages()].find(h => h.mime2DecodedSubject == titel && SL.scheduledAt(h) && !(h.flags & Ci.nsMsgMessageFlags.IMAPDeleted)); }, "gesicherter Entwurf mit Sendezeit", 8000).catch(() => null);
+                      out.gesichert = !!gesichert && SL.scheduledAt(gesichert) == at;
+                      if (fall == "vorbei") {
+                        const frage = SL.askPassed; out.fragen = 0; SL.askPassed = async () => { out.fragen++; return "send"; };
+                        await bis(() => Date.now() > at, "Sendezeit vorbei", 15000);
+                        try { cw.goDoCommand("cmd_close"); out.zu = !!(await until(() => cw.closed, 20000)); } finally { if (frage) SL.askPassed = frage; else delete SL.askPassed; }
+                      } else {
+                        cw.goDoCommand("cmd_close"); out.zu = !!(await until(() => cw.closed, 20000));
+                        out.rest = at - Date.now();
+                        await bis(() => Date.now() >= at, "Sendezeit erreicht", 26000);
+                      }
+                      await bis(() => !SL.busy, "keine Runde läuft", 10000); await SL.check(true);
+                      out.dateien = SL.jobs?.size;
+                      return out;""" % fall)
+                    for _ in range(40):
+                        if sent(fall):
+                            break
+                        time.sleep(0.5)
+                # 5 s ohne weitere Mail belegen, dass nichts ein zweites Mal hinausgeht (feste Wartezeit: es soll nichts geschehen)
+                m.js(later_compose % (ADDON_ID, key) + 'await bis(() => !SL.busy, "keine Runde läuft", 10000); await SL.check(true); return true;')
+                time.sleep(5)
+            finally:
+                m.js(later_compose % (ADDON_ID, key) + 'await cleanup("Halo Umplanen vorbei"); return true;')
+                m.js(later_compose % (ADDON_ID, key) + 'await cleanup("Halo Umplanen gleich"); return true;')
+                m.cmd("WebDriver:SetTimeouts", {"script": 30000})
+            ok = (all(r_.get("geplant") and r_.get("gesichert") and r_.get("zu") and "Send Later" in (r_.get("leiste") or "") and r_.get("dateien") == 0 for r_ in res.values())
+                  and res["vorbei"].get("fragen") == 1
+                  and all(len(sent(n)) == 1 and "Neuer Text." in sent(n)[0][2] and "x-halo-" not in sent(n)[0][2].lower() for n in ("gleich", "vorbei")))
+            return ok, f"{res} gesendet: { {n: [g[2][-200:] for g in sent(n)] for n in ('gleich', 'vorbei')} }"
+        check("Testkonto: Später senden – geplante Mail bearbeiten: Sendezeit steht im Fenster und bleibt nach Sichern und Schließen, hinaus geht einmal der neue Text; ist die Zeit vorbei, kommt eine Rückfrage", send_later_edit, results)
+
+        def send_later_stale():
+            # Maßgeblich ist der Server: am anderen Gerät gelöscht (Thunderbirds Stand kennt den Entwurf noch) heißt nicht senden,
+            # ohne erreichbaren Server wird gewartet. Beides in der gewöhnlichen 30-s-Runde, mit echtem Abruf
+            m.cmd("WebDriver:SetTimeouts", {"script": 150000})
+            before = len(servers.smtp.sent)
+            sent = lambda: [g for g in servers.smtp.sent[before:] if "Halo Fern" in g[2]]
+            res = {}
+            faellig = r"""
+              const h = [...drafts.msgDatabase.enumerateMessages()].find(h => h.mime2DecodedSubject == "Halo Fern");
+              const job = h && SL.jobFor(h);
+              const runde = async () => { await bis(() => !SL.busy, "keine Runde läuft", 90000); await SL.check(); };
+              const stand = () => ({ lokal: [...drafts.msgDatabase.enumerateMessages()].some(x => x.mime2DecodedSubject == "Halo Fern"), job: !!job && SL.jobs.has(job.id), post: SL.outbox().getTotalMessages(false) });
+            """
+            try:
+                res["plan"] = m.js(later_compose % (ADDON_ID, key) + r"""
+                  const cw = await openCompose("Halo Fern");
+                  SL.schedule(cw, new Date(Date.now() + 3600000));
+                  const zu = !!(await until(() => cw.closed, 20000));
+                  await findDraft("Halo Fern"); await bis(() => !SL.busy, "keine Runde läuft", 10000);
+                  return { zu };""")
+                servers.imap.down = True
+                res["ohne"] = m.js(later_compose % (ADDON_ID, key) + faellig + r"""
+                  job.at = Date.now() - 1000; h.setStringProperty("x-halo-scheduled", `${job.at} ${job.id}`);
+                  await runde(); return stand();""")
+                res["ohneGesendet"] = len(sent())
+                with servers.imap.lock:
+                    box = servers.imap.boxes["Drafts"]
+                    box.messages = [x for x in box.messages if b"Halo Fern" not in x.raw]
+                servers.imap.down = False
+                res["weg"] = m.js(later_compose % (ADDON_ID, key) + faellig + r"""
+                  await runde(); await runde(); return stand();""")
+                time.sleep(5)  # feste Wartezeit: es soll nichts geschehen
+            finally:
+                servers.imap.down = False
+                m.js(later_compose % (ADDON_ID, key) + r"""
+                  for (const j of [...(SL.jobs?.values() || [])]) await SL.dropJob(j);
+                  return await cleanup("Halo Fern");""")
+                m.cmd("WebDriver:SetTimeouts", {"script": 30000})
+            ok = (res["plan"]["zu"] and res["ohne"] == {"lokal": True, "job": True, "post": 0} and res["ohneGesendet"] == 0
+                  and res["weg"] == {"lokal": False, "job": True, "post": 0} and not sent())
+            return ok, f"{res} gesendet: {len(sent())}"
+        check("Testkonto: Später senden – am Server gelöschter Entwurf wird nicht gesendet, ohne erreichbaren Server wird gewartet", send_later_stale, results)
+
+        def send_later_fails():
+            # Lässt sich die Mail nicht planen (Anhang inzwischen gelöscht, kein Empfänger, Rückfrage zum fehlenden Betreff
+            # abgebrochen), bleibt das Fenster offen und nichts wird abgelegt. Thunderbirds eigene Meldungen schließt der Test
+            m.cmd("WebDriver:SetTimeouts", {"script": 150000})
+            before = len(servers.smtp.sent)
+            res = {}
+            try:
+                for fall in ("anhang", "empfaenger", "betreff"):
+                    res[fall] = m.js(later_compose % (ADDON_ID, key) + r"""
+                      const fall = "%s", titel = fall == "betreff" ? "" : "Halo Scheitern " + fall;
+                      const cw = await openCompose(titel);
+                      if (fall == "empfaenger") { for (const p of cw.document.querySelectorAll("mail-address-pill")) p.remove(); cw.onRecipientsChanged(true); }
+                      if (fall == "anhang") {
+                        const file = Services.dirsvc.get("TmpD", Ci.nsIFile); file.append("halo-anhang.txt"); file.createUnique(0, 0o600);
+                        const a = Cc["@mozilla.org/messengercompose/attachment;1"].createInstance(Ci.nsIMsgAttachment);
+                        a.url = Services.io.newFileURI(file).spec; a.name = "halo-anhang.txt";
+                        await cw.AddAttachments([a]); file.remove(false);
+                      }
+                      const dateien = SL.jobs?.size || 0, hinweise = [], notify = SL.notify, dialoge = [];
+                      SL.notify = t => hinweise.push(t);
+                      erwartet(/send later error/);
+                      const schliesse = sub => sub.addEventListener("load", () => { const dl = sub.document.getElementById("commonDialog");
+                        if (dl) sub.setTimeout(() => { dialoge.push(sub.document.getElementById("infoBody")?.textContent || ""); dl.cancelDialog(); }, 100); }, { once: true });
+                      const obs = (sub, topic) => topic == "domwindowopened" && schliesse(sub);
+                      Services.ww.registerNotification(obs);
+                      const out = {};
+                      try {
+                        let ergebnis;
+                        SL.schedule(cw, new Date(Date.now() + 3600000)).then(r => ergebnis = r);
+                        await bis(() => {
+                          for (const f of cw.document.querySelectorAll(".dialogFrame")) {
+                            const dl = f.contentDocument?.getElementById("commonDialog");
+                            // erst wenn der Dialog fertig geladen ist: vorher gibt es seine Knöpfe noch nicht
+                            if (dl?._buttons && f.contentDocument.readyState == "complete") { dialoge.push(f.contentDocument.getElementById("infoBody")?.textContent || ""); dl.cancelDialog(); }
+                          }
+                          return ergebnis !== undefined; }, "Planen beendet", 60000);
+                        Object.assign(out, { ergebnis, offen: !cw.closed, hinweise: hinweise.length, dialoge: dialoge.length, dateien: (SL.jobs?.size || 0) - dateien, post: SL.outbox().getTotalMessages(false) });
+                        await ruhig(1000); try { drafts.updateFolder(null); } catch {}; await wait(1000);
+                        out.entwurf = [...drafts.msgDatabase.enumerateMessages()].filter(h => SL.scheduledAt(h)).length;
+                      } finally {
+                        Services.ww.unregisterNotification(obs); SL.notify = notify;
+                        // auch nach einem Fehler schließen, sonst scheitern die Prüfungen danach am offenen Fenster
+                        cw.gContentChanged = false; cw.close();
+                      }
+                      return out;""" % fall)
+            finally:
+                m.js(later_compose % (ADDON_ID, key) + 'for (const f of ["anhang", "empfaenger"]) await cleanup("Halo Scheitern " + f); return true;')
+                m.cmd("WebDriver:SetTimeouts", {"script": 30000})
+            ok = (all(r_["ergebnis"] is False and r_["offen"] and r_["dateien"] == 0 and r_["post"] == 0 and r_["entwurf"] == 0 for r_ in res.values())
+                  and res["anhang"]["hinweise"] == 1 and res["empfaenger"]["hinweise"] == 1 and res["betreff"]["hinweise"] == 0
+                  and res["betreff"]["dialoge"] == 1 and len(servers.smtp.sent) == before)
+            return ok, f"{res}"
+        check("Testkonto: Später senden – lässt sich die Mail nicht planen, bleibt das Fenster offen und nichts wird abgelegt", send_later_fails, results)
+
+        def send_later_crash():
+            # Endet Thunderbird mitten im Planen: Während der Entwurf gespeichert wird, liegt keine Kopie mehr im Postausgang. Eine
+            # doch liegengebliebene verschwindet beim nächsten Start, eine selbst zurückgehaltene Mail des Nutzers bleibt; gibt es
+            # nur die abgelegte Mail und keinen Entwurf, liegt sie danach mit Hinweis in den lokalen Entwürfen. Gesendet wird nichts
+            m.cmd("WebDriver:SetTimeouts", {"script": 90000})
+            before = len(servers.smtp.sent)
+            try:
+                res = m.js(later_compose % (ADDON_ID, key) + r"""
+                  const out = {}, hinweise = [], notify = SL.notify, step = SL.step, box = SL.outbox();
+                  const eigener = !MailServices.accounts.localFoldersServer.rootFolder.getFolderWithFlags(Ci.nsMsgFolderFlags.Drafts);
+                  const post = () => [...box.msgDatabase.enumerateMessages()].map(h => h.mime2DecodedSubject);
+                  const lokal = () => MailServices.accounts.localFoldersServer.rootFolder.getFolderWithFlags(Ci.nsMsgFolderFlags.Drafts);
+                  const gerettet = () => lokal() ? [...lokal().msgDatabase.enumerateMessages()].filter(h => h.mime2DecodedSubject == "Halo Absturz") : [];
+                  const neustart = async () => { await bis(() => !SL.busy, "keine Runde läuft", 20000); SL.jobs = null; SL.copiesCleared = false; };
+                  SL.notify = t => hinweise.push(t);
+                  try {
+                    const cw = await openCompose("Halo Absturz");
+                    SL.step = function (win, art) { if (art == Ci.nsIMsgCompDeliverMode.SaveAsDraft) out.beimEntwurf = post(); return step.call(this, win, art); };
+                    SL.schedule(cw, new Date(Date.now() + 3600000)); out.zu = !!(await until(() => cw.closed, 20000)); SL.step = step;
+                    await findDraft("Halo Absturz"); await bis(() => !SL.busy, "keine Runde läuft", 20000);
+                    const job = [...SL.jobs.values()][0], raw = await SL.readJob(job);
+                    const zurueckhalten = async text => { await SL.queueRaw(text, box);
+                      (await SL.findById(box, /^message-id:\s*(<[^>]*>)/im.exec(text)[1])).orFlags(Ci.nsMsgMessageFlags.Queued); };
+                    await zurueckhalten(raw);
+                    await zurueckhalten(raw.replace(/^message-id:.*$/im, "Message-ID: <halo-selbst@example.invalid>").replace("Halo Absturz", "Halo Selbst"));
+                    out.vorher = post().sort();
+                    await neustart(); await SL.check(true);
+                    out.nachher = post(); out.geplant = SL.jobs.size; out.still = hinweise.length;
+                    await SL.dropJob([...SL.jobs.values()][0]);
+                    await SL.saveJob({ id: "halo-rest", at: Date.now() + 3600000, messageId: "", folder: "" }, raw);
+                    await neustart(); await SL.check(true); await SL.check(true);
+                    out.gerettet = gerettet().length; out.text = out.gerettet ? (await SL.readRaw(gerettet()[0])).includes("Probe.") : false;
+                    out.hinweise = hinweise.length; out.rest = SL.jobs.size;
+                  } finally {
+                    SL.step = step; SL.notify = notify;
+                    for (const j of [...(SL.jobs?.values() || [])]) await SL.dropJob(j);
+                    const weg = [...box.msgDatabase.enumerateMessages()]; if (weg.length) box.deleteMessages(weg, null, true, false, null, false);
+                    if (gerettet().length) lokal().deleteMessages(gerettet(), null, true, false, null, false);
+                    if (eigener && lokal()) lokal().parent.propagateDelete(lokal(), true); // erst hier angelegt
+                  }
+                  return out;""")
+            finally:
+                m.js(later_compose % (ADDON_ID, key) + 'return await cleanup("Halo Absturz");')
+                m.cmd("WebDriver:SetTimeouts", {"script": 30000})
+            ok = res == {"beimEntwurf": [], "zu": True, "vorher": ["Halo Absturz", "Halo Selbst"], "nachher": ["Halo Selbst"], "geplant": 1, "still": 0,
+                         "gerettet": 1, "text": True, "hinweise": 1, "rest": 0} and len(servers.smtp.sent) == before
+            return ok, f"{res} gesendet: {len(servers.smtp.sent) - before}"
+        check("Testkonto: Später senden – endet Thunderbird mitten im Planen, bleibt keine Kopie im Postausgang, eigene Mails dort bleiben, und ohne Entwurf liegt die Mail mit Hinweis in den Entwürfen", send_later_crash, results)
+
+        def send_later_account_gone():
+            # Konto samt Entwürfen entfernt: Zur Sendezeit liegt die geplante Mail mit einem Hinweis in den lokalen Entwürfen, statt
+            # still nie hinauszugehen; war ihr Entwurf vorher gelöscht (abgesagt), bleibt es still. Andere Konten laufen weiter
+            before = len(servers.smtp.sent)
+            res = m.js(r"""
+              const { MailServices } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
+              const { ExtensionParent } = ChromeUtils.importESModule("resource://gre/modules/ExtensionParent.sys.mjs");
+              const SL = Cu.evalInSandbox("SendLater", ExtensionParent.GlobalManager.getExtension("%s").experimentAPIManager.global);
+              const A = MailServices.accounts, wurzel = A.localFoldersServer.rootFolder, out = {}, hinweise = [], notify = SL.notify;
+              const lokal = () => wurzel.getFolderWithFlags(Ci.nsMsgFolderFlags.Drafts), eigener = !lokal();
+              const da = () => lokal() ? [...lokal().msgDatabase.enumerateMessages()].filter(h => /^Halo Konto/.test(h.mime2DecodedSubject)) : [];
+              const runde = async () => { await bis(() => !SL.busy, "keine Runde läuft", 20000); await SL.check(); };
+              const server = A.createIncomingServer("weg", "halo-weg.invalid", "pop3"), acc = A.createAccount();
+              server.QueryInterface(Ci.nsIPop3IncomingServer); server.loginAtStartUp = false; server.doBiff = false; acc.incomingServer = server;
+              SL.notify = t => hinweise.push(t);
+              try {
+                const root = server.rootFolder.QueryInterface(Ci.nsIMsgLocalMailFolder);
+                const box = root.containsChildNamed("Drafts") ? root.getChildNamed("Drafts") : root.createLocalSubfolder("Drafts");
+                box.setFlag(Ci.nsMsgFolderFlags.Drafts);
+                const at = Date.now() + 3600000, jobs = {};
+                for (const n of ["bleibt", "abgesagt"]) {
+                  const roh = ["From: Halo Weg <weg@example.invalid>", "To: ziel@example.invalid", "Subject: Halo Konto " + n, "Date: Thu, 24 Dec 2026 08:00:00 +0100",
+                    `Message-ID: <halo-konto-${n}@example.invalid>`, "MIME-Version: 1.0", "Content-Type: text/plain; charset=UTF-8"];
+                  jobs[n] = { id: "halo-" + n, at, messageId: `halo-konto-${n}@example.invalid`, folder: box.URI, origURIs: "", disposition: "" };
+                  await SL.saveJob(jobs[n], [...roh, "", "Probe.", ""].join("\r\n"));
+                  box.QueryInterface(Ci.nsIMsgLocalMailFolder).addMessage([...roh, `X-Halo-Scheduled: ${at} halo-${n}`, "", "Probe.", ""].join("\r\n"));
+                }
+                await runde();
+                box.deleteMessages([await SL.findById(box, jobs.abgesagt.messageId)], null, true, false, null, false);
+                await runde();
+                A.removeAccount(acc, true); await ruhig(500);
+                await runde(); out.vorher = [hinweise.length, da().length, SL.jobs.size];
+                for (const j of SL.jobs.values()) j.at = Date.now() - 1000;
+                await runde(); await runde();
+                out.danach = da().map(h => h.mime2DecodedSubject); out.hinweise = hinweise.length; out.jobs = [...SL.jobs.keys()];
+              } finally {
+                SL.notify = notify;
+                if (A.accounts.includes(acc)) A.removeAccount(acc, true);
+                for (const j of [...(SL.jobs?.values() || [])]) await SL.dropJob(j);
+                if (da().length) lokal().deleteMessages(da(), null, true, false, null, false);
+                if (eigener && lokal()) wurzel.propagateDelete(lokal(), true); // erst hier angelegt
+              }
+              return out;""" % ADDON_ID)
+            ok = res == {"vorher": [0, 0, 2], "danach": ["Halo Konto bleibt"], "hinweise": 1, "jobs": ["halo-abgesagt"]} and len(servers.smtp.sent) == before
+            return ok, f"{res} gesendet: {len(servers.smtp.sent) - before}"
+        check("Testkonto: Später senden – ist das Konto samt Entwurf entfernt, liegt die Mail zur Sendezeit mit Hinweis in den lokalen Entwürfen, eine abgesagte nicht", send_later_account_gone, results)
+
         def scheduled_open():
             # „Send Later“ in den Favoriten: Doppelklick öffnet den Entwurf zum Bearbeiten (nicht zum Lesen) mit der Identität seines Kontos;
             # solange er offen ist, geht er auch zur Sendezeit nicht hinaus (sonst käme er mit „Senden“ dort zweimal an), danach schon
             res = m.js(READING_JS + PLANUNG_JS + r"""
               const id = MailServices.accounts.getAccount("%s").defaultIdentity;
               const alt = SL.draftFolders, k1 = await ordner("Halo Planung 1"), k2 = await ordner("Halo Planung 2"), out = {}, raus = [], echt = SL.queueWithoutHeader;
+              const stand = Services.prefs.getStringPref("extensions.mailcards.sendLaterProof", "");
               SL.draftFolders = async () => [k1, k2]; SL.queueWithoutHeader = async h => { raus.push(h.mime2DecodedSubject); return false; };
               const fenster = () => [...Services.wm.getEnumerator("msgcompose")].find(x => x.document.readyState == "complete" && x.gMsgCompose);
               try {
                 k2.QueryInterface(Ci.nsIMsgLocalMailFolder).addMessage([`From: <${id.email}>`, `X-Identity-Key: ${id.key}`, "To: anna@example.invalid", "Subject: Halo Plan offen", `Date: ${rfc(new Date())}`,
                   "Message-ID: <halo-plan-offen@example.invalid>", `X-Halo-Send-At: ${um(1, 8)}`, "MIME-Version: 1.0", "Content-Type: text/plain; charset=UTF-8", "", "Erfundener Entwurf.", ""].join("\r\n"));
+                // Entwurf aus einer früheren Fassung, beim Update erfasst (Nachweis), sonst ginge er nie hinaus
+                const nachweis = SL.proof() || { ids: [], told: [], altPending: [] };
+                SL.saveProof({ ...nachweis, ids: [...nachweis.ids, "halo-plan-offen@example.invalid"] });
                 await bis(() => shown() && EN.scheduledCount == 1, "Zeile „Send Later“", 6000);
                 await zeige(row().uri); await bis(() => a3.gDBView.rowCount == 1, "geplante Mail in der Liste", 6000);
                 const hdr = a3.gDBView.getMsgHdrAt(0); a3.threadTree.selectedIndex = 0; await ruhig(500);
@@ -20325,11 +20918,47 @@ def server_checks(m, results):
               } finally {
                 for (const x of [...Services.wm.getEnumerator("msgcompose")]) { x.gContentChanged = false; x.close(); }
                 await aufraeumen(alt, k1, k2); SL.queueWithoutHeader = echt;
+                Services.prefs.setStringPref("extensions.mailcards.sendLaterProof", stand);
               }
               return out;""" % key)
             ok = res.get("offen") == {"entwurf": True, "selbe": True, "identitaet": True} and res.get("waehrend") == [] and res.get("danach") is True
             return ok, f"{res}"
         check("Testkonto: „Send Later“ öffnet die geplante Mail zum Bearbeiten, solange sie offen ist, wird sie nicht gesendet", scheduled_open, results)
+
+        def scheduled_without_proof():
+            # Sicherheit: früher ging jeder Entwurf mit X-Halo-Send-At und vergangener Zeit hinaus, auch ein von außen
+            # hineingelegter. Jetzt nur, was dieses Thunderbird geplant oder beim Update erfasst hat. Gegenprobe: ein beim
+            # Erfassen schon vorhandener Alt-Entwurf mit eigenem Absender geht hinaus; danach dazugekommen: bleibt liegen,
+            # nach 15 Minuten über der Sendezeit genau ein Hinweis, nichts im Postausgang
+            res = m.js(READING_JS + PLANUNG_JS + r"""
+              const id = MailServices.accounts.getAccount("%s").defaultIdentity;
+              const alt = SL.draftFolders, k1 = await ordner("Halo Planung 1"), out = {}, raus = [], hinweise = [];
+              const echt = SL.queueWithoutHeader, echtHinweis = SL.tellNotSent, stand = Services.prefs.getStringPref("extensions.mailcards.sendLaterProof", "");
+              SL.draftFolders = async () => [k1]; SL.queueWithoutHeader = async h => { raus.push(h.mime2DecodedSubject); return false; };
+              SL.tellNotSent = h => hinweise.push(h.mime2DecodedSubject);
+              const lege = (subject, at) => k1.QueryInterface(Ci.nsIMsgLocalMailFolder).addMessage([`From: <${id.email}>`, "To: anna@example.invalid", `Subject: ${subject}`,
+                `Date: ${rfc(new Date())}`, `Message-ID: <${subject.replace(/\W/g, "")}@example.invalid>`, `X-Halo-Send-At: ${at}`, "MIME-Version: 1.0",
+                "Content-Type: text/plain; charset=UTF-8", "", "Erfundener Entwurf.", ""].join("\r\n"));
+              const finde = subject => [...k1.msgDatabase.enumerateMessages()].find(h => h.mime2DecodedSubject == subject);
+              try {
+                lege("Halo Erfasst", Date.now() - 1000);
+                await bis(() => finde("Halo Erfasst"), "Alt-Entwurf im Ordner", 6000);
+                SL.saveProof({ ...(SL.proof() || { ids: [], told: [] }), altPending: [k1.URI] }); // erster Start nach dem Update
+                await bis(() => !SL.busy, "keine Runde läuft", 10000); await SL.check(true); out.erfasst = [...new Set(raus)]; // auch der 30-s-Zeitgeber kann sie schon genommen haben
+                lege("Halo Fremd", Date.now() - 16 * 60 * 1000);
+                await bis(() => finde("Halo Fremd"), "neuer Entwurf im Ordner", 6000);
+                await bis(() => !SL.busy, "keine Runde läuft", 10000); await SL.check(true);
+                await bis(() => !SL.busy, "keine Runde läuft", 10000); await SL.check(true);
+                out.raus = raus.filter(s => s == "Halo Fremd").length; out.hinweise = [...hinweise]; out.bleibt = !!finde("Halo Fremd");
+              } finally {
+                SL.queueWithoutHeader = echt; SL.tellNotSent = echtHinweis;
+                Services.prefs.setStringPref("extensions.mailcards.sendLaterProof", stand);
+                await aufraeumen(alt, k1);
+              }
+              return out;""" % key)
+            ok = res.get("erfasst") == ["Halo Erfasst"] and res.get("raus") == 0 and res.get("hinweise") == ["Halo Fremd"] and res.get("bleibt") is True
+            return ok, f"{res}"
+        check("Testkonto: Später senden – ein Entwurf mit Sendezeit ohne Nachweis geht nicht hinaus, ein Hinweis, er bleibt; erfasster Alt-Entwurf geht", scheduled_without_proof, results)
 
         def outbox_held():
             # Thunderbirds „Später senden“ (Datei-Menü, Postausgang) hält die Mail zurück; halo.spaces sendet im Hintergrund
@@ -20898,18 +21527,85 @@ def server_checks(m, results):
               const kal = { getItemsAsArray: async () => { throw new Error("halo-Test: Server nicht erreichbar"); } };
               out.kalStreng = await AA.events(kal, true).then(() => "leer", () => "fehler");
               // 3) ganzer Lauf, jeder Abruf scheitert
-              const orig = AA.update; AA.update = async () => false;
+              const orig = AA.update; AA.update = async () => ({ refreshed: "no", server: null });
               try {
                 const job = await Promise.race([w.__mcArchiveAccount(server), wait(60000).then(() => null)]);
-                const ordner = job ? job.done.map(x => x.folder.prettyName) : [];
-                out.lauf = { ende: !!job, ordner: ordner.length, nichtKopiert: ordner.filter(n => job.failed.includes(n)).length };
+                // Ordnername wie in der App (prettyName, sonst localizedName, sonst name): ab Thunderbird 162 ist prettyName
+                // leer, „Nicht kopiert“ nennt die Ordner trotzdem beim Namen; ein leerer Name zählt als Fehler
+                const name = f => f.prettyName || f.localizedName || f.name || "";
+                const ordner = job ? job.done.map(x => name(x.folder)) : [];
+                out.lauf = { ende: !!job, ordner: ordner.length, nichtKopiert: ordner.filter(n => job.failed.includes(n)).length,
+                  ohneName: ordner.filter(n => !n).length + (job ? job.failed.filter(n => !n).length : 0) };
               } finally { AA.update = orig; }
               return out;""" % (ADDON_ID, key))
             l = res.get("lauf") or {}
-            ok = (res.get("abruf") is False and res.get("heil") is True and res.get("kalStreng") == "fehler"
-                  and l.get("ende") and l.get("ordner", 0) > 0 and l.get("nichtKopiert") == l.get("ordner"))
+            ok = (res.get("abruf") == {"refreshed": "no", "server": None} and res.get("heil") == {"refreshed": "yes", "server": None}
+                  and res.get("kalStreng") == "fehler"
+                  and l.get("ende") and l.get("ordner", 0) > 0 and l.get("nichtKopiert") == l.get("ordner") and l.get("ohneName") == 0)
             return ok, f"{res}"
         check("Testkonto: Konto lokal archivieren – nicht vollständig gelesene Ordner (Abruf gescheitert) und nicht lesbare Kalender stehen unter „Nicht kopiert“ statt „✓“", archive_incomplete_source, results)
+
+        def archive_loaded_then_failed():
+            # Konto lokal archivieren: kam „FolderLoaded“ vor dem Fehler des Abrufs, galt der Ordner als vollständig und
+            # bekam „✓“, obwohl Mails fehlten. Attrappe: „FolderLoaded“, danach Ende des Abrufs mit Fehler (kein „✓“);
+            # Gegenprobe: „FolderLoaded“, danach Ende ohne Fehler (bleibt „yes“)
+            res = m.js(r"""
+              const { MailServices } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
+              const { ExtensionParent } = ChromeUtils.importESModule("resource://gre/modules/ExtensionParent.sys.mjs");
+              const g = ExtensionParent.GlobalManager.getExtension("%s").experimentAPIManager.global;
+              const AA = Cu.evalInSandbox("ArchiveAccount", g);
+              const echt = MailServices.mailSession, vorher = Object.getOwnPropertyDescriptor(MailServices, "mailSession");
+              let hoerer = null;
+              const ersatz = {};
+              for (const k in echt) { try { const v = echt[k]; ersatz[k] = typeof v == "function" ? v.bind(echt) : v; } catch {} }
+              ersatz.AddFolderListener = (l, f) => { hoerer = l; };
+              ersatz.RemoveFolderListener = () => {};
+              Object.defineProperty(MailServices, "mailSession", { value: ersatz, configurable: true, writable: true });
+              const out = {};
+              try {
+                for (const [name, code] of [["gescheitert", Cr.NS_ERROR_FAILURE], ["heil", Cr.NS_OK]]) {
+                  const ordner = { server: { type: "imap" }, getFlag: () => false, getTotalMessages: () => 3 };
+                  ordner.QueryInterface = () => ({ updateFolderWithListener: (win, l) => {
+                    hoerer.onFolderEvent(ordner, "FolderLoaded"); l.OnStopRunningUrl(null, code); } });
+                  out[name] = await Promise.race([AA.update(ordner, w), wait(10000).then(() => "haengt")]);
+                }
+              } finally { Object.defineProperty(MailServices, "mailSession", vorher); }
+              return out;""" % ADDON_ID)
+            ok = ((res.get("gescheitert") or {}).get("refreshed") == "no" and (res.get("heil") or {}).get("refreshed") == "yes")
+            return ok, f"{res}"
+        check("Testkonto: Konto lokal archivieren – meldet Thunderbird „Ordner geladen“ und scheitert der Abruf danach, gilt der Ordner nicht als vollständig (kein „✓“)", archive_loaded_then_failed, results)
+
+        def archive_fetch_running():
+            # Konto lokal archivieren: rief Thunderbird den Ordner gerade selbst ab, übergab es unsere Bitte ohne Meldung;
+            # es kam nur „FolderLoaded“ des eigenen Abrufs, nie das Ende unseres Abrufs, und nach 60 s galt der Ordner als
+            # „nicht kopiert“. Attrappe: die erste Bitte wird übergangen (nur „FolderLoaded“), erst die Wiederholung endet
+            # mit Erfolg; der Ordner muss in wenigen Sekunden „yes“ sein
+            res = m.js(r"""
+              const { MailServices } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
+              const { ExtensionParent } = ChromeUtils.importESModule("resource://gre/modules/ExtensionParent.sys.mjs");
+              const g = ExtensionParent.GlobalManager.getExtension("%s").experimentAPIManager.global;
+              const AA = Cu.evalInSandbox("ArchiveAccount", g);
+              const echt = MailServices.mailSession, vorher = Object.getOwnPropertyDescriptor(MailServices, "mailSession");
+              let hoerer = null;
+              const ersatz = {};
+              for (const k in echt) { try { const v = echt[k]; ersatz[k] = typeof v == "function" ? v.bind(echt) : v; } catch {} }
+              ersatz.AddFolderListener = (l, f) => { hoerer = l; };
+              ersatz.RemoveFolderListener = () => {};
+              Object.defineProperty(MailServices, "mailSession", { value: ersatz, configurable: true, writable: true });
+              let bitten = 0;
+              const t0 = Date.now();
+              try {
+                const ordner = { server: { type: "imap" }, getFlag: () => false, getTotalMessages: () => 3 };
+                ordner.QueryInterface = () => ({ updateFolderWithListener: (win, l) => {
+                  bitten++;
+                  hoerer.onFolderEvent(ordner, "FolderLoaded");
+                  if (bitten > 1) { l.OnStopRunningUrl(null, Cr.NS_OK); } } });
+                const ende = await Promise.race([AA.update(ordner, w), wait(10000).then(() => "haengt")]);
+                return { ende, bitten, ms: Date.now() - t0 };
+              } finally { Object.defineProperty(MailServices, "mailSession", vorher); }""" % ADDON_ID)
+            ok = ((res.get("ende") or {}).get("refreshed") == "yes" and res.get("bitten", 0) >= 2 and res.get("ms", 99999) < 10000) if isinstance(res.get("ende"), dict) else False
+            return ok, f"{res}"
+        check("Testkonto: Konto lokal archivieren – ruft Thunderbird einen IMAP-Ordner gerade selbst ab, wird die Bitte wiederholt und der Ordner ist mit dem Ende des eigenen Abrufs vollständig (nicht nach 60 s „nicht kopiert“)", archive_fetch_running, results)
 
         def archive_large_folder():
             # Konto lokal archivieren: bei großen, neuen Ordnern kommen die Kopfzeilen noch lange nach dem Ende des Abrufs,
@@ -20941,7 +21637,7 @@ def server_checks(m, results):
               const inbox = server.rootFolder.getFolderWithFlags(Ci.nsMsgFolderFlags.Inbox);
               const orig = { update: AA.update, messages: AA.messages, copy: AA.copy };
               const ablage = new Map();
-              AA.update = async () => true;
+              AA.update = async () => ({ refreshed: "yes", server: null });
               AA.messages = f => f == inbox ? [{ messageId: "zwei@example.invalid" }, { messageId: "zwei@example.invalid" }]
                 : f.parent && f.name == inbox.name ? ablage.get(f.URI) || [] : [];
               AA.copy = async (src, hdrs, dest) => { ablage.set(dest.URI, [...(ablage.get(dest.URI) || []), ...hdrs]); return true; };
@@ -20952,7 +21648,8 @@ def server_checks(m, results):
                 out.nochmal = zweit && { kopiert: zweit.copied, skipped: zweit.skipped };
               } finally { Object.assign(AA, orig); }
               return out;""" % (ADDON_ID, key))
-            ok = (res.get("gross") is True and res.get("zahl") == 40 and res.get("ohneFenster") is True and res.get("anlegen") == "da"
+            ok = (res.get("gross") == {"refreshed": "yes", "server": None} and res.get("zahl") == 40
+                  and res.get("ohneFenster") == {"refreshed": "yes", "server": None} and res.get("anlegen") == "da"
                   and res.get("doppelt") == {"kopiert": 2, "failed": []} and res.get("nochmal") == {"kopiert": 0, "skipped": 2})
             return ok, f"{res}"
         check("Testkonto: Konto lokal archivieren – große Ordner gelten erst als gelesen, wenn keine Kopfzeilen mehr kommen; ohne Hauptfenster hängt nichts; zwei Mails mit gleicher Message-ID kommen beide ins Archiv", archive_large_folder, results)
@@ -21111,11 +21808,18 @@ def server_checks(m, results):
                            circles: nicks.filter(i => i.dataset.mcInitial && parseFloat(cs(i, "::before").width) == 22 && cs(i, "::before").borderTopLeftRadius != "0px").length,
                            box: box && { radius: parseFloat(cs(box).borderTopLeftRadius), border: parseFloat(cs(box).borderTopWidth) } };
               // Chat-Leiste mit Konto plastisch wie die Kapseln der übrigen Spaces; unter der Maus Kreis bzw. Kapsel 3 px
-              // innen mit Lichtkante, gedrückt ohne Licht (18.11.2026)
+              // innen mit Lichtkante, gedrückt ohne Licht (18.11.2026). Kapseln C „Neu 2“ (Maintainer 8.12.2026, Vorgaben
+              // vom 25.12.2026 „regelpunkte-kapseln“): je Stück nur die Fläche, Kante, Lichtlinie und Schatten einmal über die
+              // ganze Kapsel; bei „Join Chat | Accounts“ zeichnet sie die Auflage ::before am ersten Stück über beide
               out.bar = {};
               for (const id of ["button-add-buddy", "button-join-chat"]) {
                 const b = d.getElementById(id); if (!b) continue;
                 const one = { dis: b.disabled, img: cs(b).backgroundImage.split("linear-gradient").length - 1, sh: cs(b).boxShadow };
+                if (id == "button-join-chat") {
+                  const acc2 = d.getElementById("button-chat-accounts"), bf = cs(b, "::before");
+                  one.over = { sh: bf.boxShadow, w: parseFloat(bf.width), want: Math.round((b.getBoundingClientRect().width + (acc2?.getBoundingClientRect().width || 0)) * 10) / 10,
+                               accSh: acc2 ? cs(acc2).boxShadow : "fehlt", accImg: acc2 ? cs(acc2).backgroundImage.split("linear-gradient").length - 1 : -1 };
+                }
                 InspectorUtils.addPseudoClassLock(b, ":hover"); await ruhig(150);
                 const a = cs(b, "::after"); Object.assign(one, { hOp: a.opacity, hSh: a.boxShadow, hW: parseFloat(a.width), bW: b.getBoundingClientRect().width, hImg: cs(b).backgroundImage.split("linear-gradient").length - 1 });
                 InspectorUtils.addPseudoClassLock(b, ":active"); await ruhig(150); one.pSh = cs(b, "::after").boxShadow;
@@ -21143,11 +21847,22 @@ def server_checks(m, results):
             ok = (ok and lk.get("side") and lk.get("nicks", 0) >= 1 and lk.get("circles") == lk.get("nicks")
                   and (lk.get("box") or {}).get("radius", 99) <= 8 and (lk.get("box") or {}).get("border", 0) > 0)
             bar = res2.get("bar") or {}
-            def plastic_btn(o, wpx):
-                return (bool(o) and not o["dis"] and o["img"] >= 3 and o["hImg"] == o["img"] and "inset" in o["sh"] and o["hOp"] == "1"
+            # Fläche je Stück: zwei Verläufe (--mt-cap-face, Glanz über Grundfarbe), unter der Maus dieselbe; ganze Kapsel
+            # (--mt-cap-whole): zwei innere, zwei äußere sichtbare Schatten, einmal je Kapsel (wie die Mail-Symbolleiste)
+            whole = lambda sh: (lambda v: v.count("inset") == 2 and len(re.findall(r"rgba?\(|color\(", v)) == 4)(visible_shadow(sh))
+            def plastic_btn(o, wpx, geteilt=False):
+                if not o:
+                    return False
+                if geteilt:
+                    ov = o.get("over") or {}
+                    kapsel = (visible_shadow(o["sh"]) == "none" and whole(ov.get("sh")) and abs((ov.get("w") or 0) - (ov.get("want") or -9)) <= 1
+                              and visible_shadow(ov.get("accSh")) == "none" and ov.get("accImg") == 2)
+                else:
+                    kapsel = whole(o["sh"])
+                return (not o["dis"] and o["img"] == 2 and o["hImg"] == o["img"] and kapsel and o["hOp"] == "1"
                         and o["hSh"].startswith("rgba(255, 255, 255") and "inset" in o["pSh"] and not o["pSh"].startswith("rgba(255, 255, 255")
                         and abs(o["hW"] - (wpx if wpx else o["bW"] - 6)) <= 0.5)
-            ok = ok and plastic_btn(bar.get("button-add-buddy"), None) and plastic_btn(bar.get("button-join-chat"), 32)
+            ok = ok and plastic_btn(bar.get("button-add-buddy"), None) and plastic_btn(bar.get("button-join-chat"), 32, geteilt=True)
             return ok, f"{res} {res2} IRC: {servers.irc.log[:8]}"
         check("Testkonto: Chat mit Testserver – anmelden, Raum betreten, Gespräch ausgewählt (grau wie die Ordnerliste mit und ohne Fokus, ohne blauen Strich; Name 13 px halbfett, Zeile 32 px; Titel an x = 16, Pfeil rechts leise sichtbar, Symbol 44 und Name 77 wie Mail und Adressbuch), Nachrichten hin und zurück; Seitenleiste, Teilnehmer-Kreise und Eingabefeld im halo-Stil; Chat-Leiste plastisch mit Kreis unter der Maus", chat_irc, results)
 
@@ -26281,8 +26996,8 @@ def run_checks(m, version, profile, results):
             out.kept = [await IOUtils.exists(logo), await IOUtils.exists(dir), await IOUtils.exists(logPath)];
           } finally {
             for (const [n, v] of Object.entries(saved)) write(n, v);
-            // (wie oben: das Aufräumen stellte die eigenen Werte zurück und ließ halo.spaces danach nichts mehr
-            // umstellen; die laufende Erweiterung stellt wieder um, sonst blieb das für alle folgenden Prüfungen so)
+            // (wie oben: das Aufräumen stellte die eigenen Werte zurück und gab die festen Einstellungen frei; ohne
+            // holdUserPrefs stellte halo.spaces bis zum Ende des Teils nichts mehr um, z. B. Kalender › Löschen mit Rückfrage)
             for (const f of ["holdUserPrefs", "syncCalendarDefaults", "syncListView", "syncTitlebar"]) Cu.evalInSandbox(f, g)();
             storeState(state);
             // (wie oben: Thunderbird die Kartenhöhe neu berechnen lassen)
@@ -27053,7 +27768,8 @@ def run_checks(m, version, profile, results):
             const rep = li("write-message"), mv = li("move-to");
             out.restDot = dot(rep);
             await lockH(rep, true); out.hover = dot(rep); out.hoverBtn = cs(rep.querySelector("button")).backgroundImage.slice(0, 16); await lockH(rep, false);
-            await lockH(rep, true, true); out.press = dot(rep); await lockH(rep, false, true);
+            await lockH(rep, true, true); out.press = dot(rep); out.pressBtn = cs(rep.querySelector("button")).backgroundImage.slice(0, 16);
+            out.pressLi = cs(rep).boxShadow; out.pressOver = cs(li("get-messages"), "::before").boxShadow; await lockH(rep, false, true);
             await lockH(mv, true); out.move = { ...dot(mv), liW: Math.round(mv.getBoundingClientRect().width), btn: cs(mv.querySelector("button")).backgroundColor }; await lockH(mv, false);
             // ohne gewählte Mail: Antworten-Kapsel gesperrt und flach, Verfassen bleibt plastisch
             const a3 = await toMail(); a3.threadTree.selectedIndex = -1;
@@ -27070,12 +27786,15 @@ def run_checks(m, version, profile, results):
         if res.get("missing"):
             return False, f"Toolbar-Knöpfe fehlen {res}"
         rest, off = res["rest"], res["off"]
-        # Fläche: zwei Verläufe (Glanz über Grundfarbe), am Stück kein Schatten; ganze Kapsel: zwei innere, zwei äußere
+        # Fläche: zwei Verläufe (Glanz über Grundfarbe), am Stück kein Schatten; ganze Kapsel: zwei innere, zwei äußere.
+        # Gezählt wird, was sichtbar ist: in Ruhe liegen zusätzlich durchsichtige Schatten, damit Ruhe und gedrückt
+        # überblenden (Maintainer 22.12.2026, designer Antworten 7–9)
         face = lambda o: o["img"].count("linear-gradient") == 2 and rgba_alpha(o["bg"]) == 0
-        whole = lambda sh: sh.count("inset") == 2 and len(re.findall(r"rgba?\(|color\(", sh)) == 4
+        whole = lambda sh: (lambda v: v.count("inset") == 2 and len(re.findall(r"rgba?\(|color\(", v)) == 4)(visible_shadow(sh))
         mid = res.get("mid")
-        ok_rest = (all(face(o) for o in rest.values()) and (mid is None or (face(mid) and mid["sh"] == "none")) and rest["get-messages"]["sh"] == "none"
-                   and rest["write-message"]["sh"] == "none" and whole(rest["move-to"]["sh"]))
+        ok_rest = (all(face(o) for o in rest.values()) and (mid is None or (face(mid) and visible_shadow(mid["sh"]) == "none"))
+                   and visible_shadow(rest["get-messages"]["sh"]) == "none" and visible_shadow(rest["write-message"]["sh"]) == "none"
+                   and whole(rest["move-to"]["sh"]))
         ov = res.get("over") or {}
         # (eine gesperrte Kapsel ist flach, ihre Auflage ohne Schatten; Abrufen | Verfassen ist immer bereit)
         ok_over = (set(ov) == {"get-messages", "reply", "archive"} and not ov["get-messages"]["off"]
@@ -27094,8 +27813,14 @@ def run_checks(m, version, profile, results):
         ok_top = bool(top) and ((aplus_px(top) and all(aplus_px(oth.get(k)) for k in ("pin", "tools"))) if top.get("dark")
                                 else top["lite"] - top["edge"] >= 20)
         h, pr, mv, rd = res["hover"], res["press"], res["move"], res["restDot"]
+        # gedrückt (Maintainer 22.12.2026 „ja passt“, designer Antwort 7, Eintrag in den Vorgaben vom 25.12.2026): Kreis ohne
+        # Licht und ohne inneren Schatten, blasser als Verlauf am Knopf; die ganze Kapsel hell (deckender Schleier je Stück)
+        # mit feinem Rand und 1 px gewachsen an der Auflage
+        ok_press = (pr["sh"] == "none" and str(res.get("pressBtn", "")).startswith("radial-gradient")
+                    and "999px inset" in visible_shadow(res.get("pressLi"))
+                    and bool(re.search(r"0px 0px 0px 1px(?! inset)", visible_shadow(res.get("pressOver")))))
         ok_hover = (rd["op"] == "0" and h["op"] == "1" and h["w"] == "32px" and h["h"] == "32px" and "inset" in h["sh"] and h["sh"].count("rgba") >= 2
-                    and res["hoverBtn"].startswith("radial-gradient") and "inset" in pr["sh"] and pr["sh"].count("rgba") == 1
+                    and res["hoverBtn"].startswith("radial-gradient") and ok_press
                     and mv["op"] == "1" and mv["w"] == f"{mv['liW'] - 6}px" and mv["h"] == "32px" and rgba_alpha(mv["bg"]) > 0 and rgba_alpha(mv["btn"]) == 0)
         ok_off = (off["reply"]["img"] == "none" and off["reply"]["sh"] == "none" and same_color(off["reply"]["bg"], res["control"])
                   and off["replyOver"] == "none" and face(off["write"]))
@@ -27228,7 +27953,7 @@ def run_checks(m, version, profile, results):
             on ? InspectorUtils.addPseudoClassLock(e, c) : InspectorUtils.removePseudoClassLock(e, c); await ruhig(150); };
           const states = async (els, read) => { const out = { rest: look(els[0]) };
             await lock(els, true); out.hover = read(); out.hoverBox = look(els[0]); await lock(els, false);
-            await lock(els, true, true); out.press = read(); await lock(els, false, true); return out; };
+            await lock(els, true, true); out.press = read(); out.pressBox = look(els[0]); await lock(els, false, true); return out; };
           const li = id => d.querySelector(`#unifiedToolbarContent > li[item-id="${id}"]`);
           const out = {};
           const oldW = w.outerWidth, oldH = w.outerHeight;
@@ -27286,18 +28011,27 @@ def run_checks(m, version, profile, results):
         plastic = lambda o: bool(o) and o["img"].count("linear-gradient") >= 2 and "inset" in o["sh"]
         lite = lambda sh: sh.startswith("rgba(255, 255, 255") and "inset" in sh
         aplus = lambda o: o["img"].count("linear-gradient") == 2 and o["sh"].startswith("rgb(112, 112, 115) 0px 0px 0px 1px inset")
-        def circle(st, wpx="32px", hpx="32px", rest_ok=None):
-            # Kapsel bleibt unter der Maus gleich, Kreis mit Lichtkante, gedrückt innerer Schatten ohne Licht
+        def circle(st, wpx="32px", hpx="32px", rest_ok=None, hell=False):
+            # Kapsel bleibt unter der Maus gleich, Kreis mit Lichtkante, gedrückt innerer Schatten ohne Licht. Seitenleisten-
+            # und Today-Knopf und „+“ im Listenkopf werden gedrückt als Ganzes hell (Maintainer 22.12.2026 „ja passt“,
+            # designer Antwort 7, Vorgaben vom 25.12.2026): Kreis dann blasser ohne Licht und ohne inneren Schatten, der
+            # Knopf mit deckendem Schleier und feinem Rand 1 px außen
             h, p = st["hover"], st["press"]
+            if hell:
+                box = visible_shadow((st.get("pressBox") or {}).get("sh"))
+                gedrueckt = (p["sh"] == "none" and rgba_alpha(p["bg"]) > 0 and "999px inset" in box
+                             and bool(re.search(r"0px 0px 0px 1px(?! inset)", box)))
+            else:
+                gedrueckt = "inset" in p["sh"] and not lite(p["sh"])
             return ((rest_ok or plastic)(st["rest"]) and st["hoverBox"] == st["rest"] and h["op"] == "1" and (wpx is None or h["w"] == wpx) and h["h"] == hpx
-                    and lite(h["sh"]) and "inset" in p["sh"] and not lite(p["sh"]))
+                    and lite(h["sh"]) and gedrueckt)
         r = res
         # dunkel A+ (Wunsch des Maintainers über designer, 9.12.2026): Seitenleisten-Knopf mit der Fläche der Kapseln
         # (zwei Verläufe) und Innenkante rundum #707073 statt des Verlaufs mit hellem Strich oben
         ok = {
-            "pin": circle(r["pin"], rest_ok=aplus if r.get("dark") else None),
-            "adressbuch": circle(r["abPlus"]),
-            "today": r["today"] is None or circle(r["today"]),
+            "pin": circle(r["pin"], rest_ok=aplus if r.get("dark") else None, hell=True),
+            "adressbuch": circle(r["abPlus"], hell=True),
+            "today": r["today"] is None or circle(r["today"], hell=True),
             "kalender": (plastic(r["cal"]["toggle"]) and plastic(r["cal"]["group"]) and "inset" in r["cal"]["sel"]["sh"]
                          and lite(r["cal"]["other"]["hover"]["sh"]) and "inset" in r["cal"]["other"]["press"]["sh"] and not lite(r["cal"]["other"]["press"]["sh"])
                          and lite(r["cal"]["next"]["hover"]["sh"]) and r["cal"]["next"]["hover"]["w"] == "32px"
@@ -27764,20 +28498,33 @@ def run_checks(m, version, profile, results):
             const vp = d.getElementById("menu_View_Popup"), li = d.getElementById("mcLightMessage");
             vp?.dispatchEvent(new w.Event("popupshowing"));
             out.lightItem = li ? [li.hidden, li.disabled, li.hasAttribute("checked")] : null;
+            // ohne Neuladen: dasselbe Dokument, die Farben der Mail kommen zurück
             const md = a3.messageBrowser.contentDocument, before = md.getElementById("messagepane")?.contentDocument;
             li?.doCommand();
-            const t2 = await until(() => { const doc = md.getElementById("messagepane")?.contentDocument; return doc != before && doc?.getElementById("t"); }, 5000); await ruhig(800);
             const lum = c => { const v = (c.match(/[\d.]+/g) || []).map(Number); return 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2]; };
+            const hellBody = () => { const doc = md.getElementById("messagepane")?.contentDocument; return doc?.body ? lum(doc.defaultView.getComputedStyle(doc.body).backgroundColor) : 0; };
+            await bis(() => hellBody() > 200, "Mail hell", 3000).catch(() => {}); await ruhig(300);
+            const t2 = md.getElementById("messagepane")?.contentDocument?.getElementById("t");
+            out.lightSame = !!before && md.getElementById("messagepane")?.contentDocument == before;
             out.light = t2 ? Math.round(lum(t2.ownerDocument.defaultView.getComputedStyle(t2.ownerDocument.body).backgroundColor)) : null;
             vp?.dispatchEvent(new w.Event("popupshowing")); out.lightChecked = li?.hasAttribute("checked");
             out.again = await show(); // andere Auswahl und zurück: wieder dunkel
           }
           await api.setSetting("darkMessages", false); out.off = await show();
-          // Schalter im Mailkopf auf hell: weiße Fläche behält Lage, innen 16 px Rahmen; Schalter aus: kein Rahmen
+          // Umfärbung aus (Schalter im Mailkopf auf hell): weiße Fläche unter dem Mailkopf, der Rand links und rechts
+          // wird zur weißen Kante gleicher Breite, oben und unten nichts; Wechsel hin und zurück ohne Neuladen
+          // (dasselbe Dokument), dunkel ohne Kante, hell wieder mit den Farben der Mail
           if (out.dark) {
-            const md = a3.messageBrowser.contentDocument, cb = md.getElementById("disableDarkReader"), pn = md.getElementById("messagepane");
-            const rahmen = () => { const c = md.defaultView.getComputedStyle(pn); return [c.borderTopWidth, c.borderLeftWidth, c.borderBottomWidth, c.borderRightWidth, c.borderLeftColor].join(" "); };
-            const r0 = rahmen(); cb.checked = true; await ruhig(300); out.rahmenAn = rahmen(); cb.checked = false; await ruhig(300); out.rahmenAus = rahmen(); out.rahmenVor = r0;
+            const md = a3.messageBrowser.contentDocument, pn = md.getElementById("messagepane");
+            const rahmen = () => { const c = md.defaultView.getComputedStyle(pn); return [c.borderTopWidth, c.borderLeftWidth, c.borderBottomWidth, c.borderRightWidth, c.borderLeftColor, c.marginLeft, c.marginRight].join(" "); };
+            const lum = c => { const v = (c.match(/[\d.]+/g) || []).map(Number); return 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2]; };
+            const grund = () => { const doc = pn.contentDocument, cs = doc.defaultView.getComputedStyle(doc.body);
+              return Math.round(cs.backgroundColor != "rgba(0, 0, 0, 0)" ? lum(cs.backgroundColor) : lum(doc.defaultView.getComputedStyle(doc.documentElement).backgroundColor)); };
+            out.rahmenAn = rahmen(); const d0 = pn.contentDocument;
+            await api.setSetting("darkMessages", true); await bis(() => grund() < 80, "Mail dunkel ohne Neuladen", 3000).catch(() => {}); await ruhig(300);
+            out.wechselDunkel = [pn.contentDocument == d0, grund()]; out.rahmenAus = rahmen();
+            await api.setSetting("darkMessages", false); await bis(() => grund() > 200, "Mail hell ohne Neuladen", 3000).catch(() => {}); await ruhig(300);
+            out.wechselHell = [pn.contentDocument == d0, grund()]; out.rahmenWieder = rahmen();
           }
           await api.setSetting("darkMessages", true); out.stored = Services.prefs.prefHasUserValue("mail.dark-reader.enabled");
           return out;""" % ADDON_ID)
@@ -27785,9 +28532,13 @@ def run_checks(m, version, profile, results):
             return True, f"Thunderbird ohne eigene Umfärbung – Option entfällt {res}"
         ok = (res["option"] is True and res["off"] > 200 and not res["stored"] and (res["on"] < 80 if res["dark"] else res["on"] > 200)
               and (not res["dark"] or (res.get("lightItem") == [False, False, False] and (res.get("light") or 0) > 200
-                                       and res.get("lightChecked") and res.get("again", 999) < 80
-                                       and res.get("rahmenAn") == "16px 16px 16px 16px rgb(255, 255, 255)"
-                                       and res.get("rahmenAus", "").startswith("0px 0px 0px 0px"))))
+                                       and res.get("lightSame") and res.get("lightChecked") and res.get("again", 999) < 80
+                                       and res.get("rahmenAn") == "0px 16px 0px 16px rgb(255, 255, 255) 0px 0px"
+                                       and res.get("rahmenAus", "").startswith("0px 0px 0px 0px")
+                                       and res.get("rahmenAus", "").endswith(" 16px 16px")
+                                       and res.get("rahmenWieder") == res.get("rahmenAn")
+                                       and (res.get("wechselDunkel") or [False])[0] and (res.get("wechselDunkel") or [0, 999])[1] < 80
+                                       and (res.get("wechselHell") or [False])[0] and (res.get("wechselHell") or [0, 0])[1] > 200)))
         return ok, f"{res}"
     check("Dunkelmodus: HTML-Mail mit hellem Hintergrund dunkel (Option „Dunkle Hintergründe für Nachrichten“), „Show with Light Background“ zeigt nur diese Nachricht hell, ausgeschaltet und hell bleibt sie hell", html_dark, results)
 
@@ -33208,10 +33959,13 @@ Neu
     check("Info-Fenster: „Install version …“ bleibt beim Darüberfahren blau, setzt das zurückgestellte Update gleich fort, meldet „Installed“ und schließt sich", info_install_now, results)
 
     def donate():
-        # „Say Thanks“ im Info-Fenster klappt darunter eine Fläche mit PayPal und Buy Me a Coffee auf (Maintainer 24.11.2026,
-        # Vorgaben im Board-Eintrag): Grund wie die Hinweise, Radius 14, Innenabstand 12, Satz 12 px mittig je Satz eine
-        # Zeile, zwei gleich breite Kapseln 38 px mit 10 px Abstand (links PayPal), Logos geladen; Fenster wächst mit und
-        # bleibt ohne Scrollen; ein Anbieter öffnet seine Seite (Aufruf abgefangen) und klappt zu, Escape klappt nur zu
+        # „Say Thanks“ im Info-Fenster wächst zur Fläche mit PayPal und Buy Me a Coffee (Maintainer 15.12.2026 „ja variante e
+        # ist gut.“, ENTSCHEIDUNGEN.md; löst „Klappt unter dem Knopf auf“ vom 24.11.2026 ab; Zeichnung
+        # ~/halo-designer/entwurf-info-fenster Variante E, designer 23.12.2026): Rahmen #donate-grow 196 px, Radius 19, Grund
+        # wie die übrigen Knöpfe, Kopf 38 px ohne eigenen Grund, die Fläche direkt darunter im Rahmen (Innenabstand 0/12/12),
+        # Satz 12 px mittig als ein Absatz, PayPal über Buy Me a Coffee, je 172 × 34 mit 6 px Abstand, Logos geladen; Fenster
+        # wächst um genau die Höhe der Fläche und bleibt ohne Scrollen; ein Anbieter öffnet seine Seite (Aufruf abgefangen) und
+        # klappt zu, Escape klappt nur zu
         # mit HALO_SHOTS Bilder des Fensters (zu und offen)
         shot_js = ("const SHOT = %s; const snap = async (win, el) => { if (!SHOT) return null; const b = el?.getBoundingClientRect(); "
                    "const rect = b ? new win.DOMRect(b.left - 20 + win.scrollX, b.top - 50 + win.scrollY, b.width + 40, b.height + 70) : new win.DOMRect(0, 0, win.innerWidth, win.innerHeight); "
@@ -33239,7 +33993,13 @@ Neu
             const [pp, bmc] = [fd.getElementById("pay-paypal"), fd.getElementById("pay-bmc")];
             const logo = b => { const i = b.querySelector("img"); return { ok: i.complete && i.naturalWidth > 0, h: Math.round(r(i).height), src: (i.currentSrc || "").split("/").pop() }; };
             const last = fd.querySelector("main").lastElementChild;
-            pay = { grew: hw.innerHeight - h0, overflow: fd.documentElement.scrollHeight - hw.innerHeight, room: Math.round(hw.innerHeight - r(last).bottom),
+            const grow = fd.getElementById("donate-grow"), feedback = fd.getElementById("feedback");
+            pay = { grew: hw.innerHeight - h0, foldH: Math.round(r(fold).height),
+              grow: grow ? { w: Math.round(r(grow).width), radius: cs(grow).borderTopLeftRadius, bgSame: cs(grow).backgroundColor == cs(feedback).backgroundColor,
+                             giveBg: cs(give).backgroundColor, giveH: Math.round(r(give).height), inside: [give.parentElement?.id, fold.parentElement?.id] } : null,
+              padB: cs(box).paddingBottom, padX: [cs(box).paddingLeft, cs(box).paddingRight],
+              ws: [r(pp).width, r(bmc).width].map(Math.round), vgap: Math.round(r(bmc).top - r(pp).bottom), above: r(pp).bottom <= r(bmc).top,
+              left: Math.abs(r(pp).left - r(bmc).left), overflow: fd.documentElement.scrollHeight - hw.innerHeight, room: Math.round(hw.innerHeight - r(last).bottom),
               below: Math.round(r(fold).top - r(give).bottom), radius: cs(box).borderTopLeftRadius, pad: cs(box).paddingTop, bg: cs(box).backgroundColor,
               say: { size: cs(say).fontSize, align: cs(say).textAlign, lines: say.children.length },
               h: [r(pp).height, r(bmc).height].map(Math.round), w: Math.abs(r(pp).width - r(bmc).width), gap: Math.round(r(bmc).left - r(pp).right),
@@ -33285,13 +34045,18 @@ Neu
         pay = res.get("pay") or {}
         dark = pay.get("dark")
         lg = pay.get("logos") or [{}, {}]
+        gr = pay.get("grow") or {}
         fold_ok = (res.get("foldStart") == {"open": False, "h": 0, "inert": True}
-                   and 100 <= (pay.get("grew") or 0) <= 135 and pay.get("overflow") is not None and pay["overflow"] <= 0
-                   and 16 <= (pay.get("room") or 0) <= 22 and 6 <= (pay.get("below") or 0) <= 10
-                   and pay.get("radius") == "14px" and pay.get("pad") == "12px"
-                   and pay.get("bg") == ("rgba(255, 255, 255, 0.05)" if dark else "rgba(0, 0, 0, 0.035)")
-                   and pay.get("say") == {"size": "12px", "align": "center", "lines": 2}
-                   and pay.get("h") == [38, 38] and pay.get("w", 9) <= 1 and pay.get("gap") == 10 and pay.get("order")
+                   and 120 <= (pay.get("grew") or 0) <= 180 and abs((pay.get("grew") or 0) - (pay.get("foldH") or -9)) <= 1
+                   and pay.get("overflow") is not None and pay["overflow"] <= 0
+                   and 16 <= (pay.get("room") or 0) <= 22 and abs(pay.get("below", 9)) <= 1
+                   and gr.get("w") == 196 and gr.get("radius") == "19px" and gr.get("bgSame") and rgba_alpha(gr.get("giveBg") or "rgb(0, 0, 0)") == 0
+                   and gr.get("giveH") == 38 and gr.get("inside") == ["donate-grow", "donate-grow"]
+                   and pay.get("pad") == "0px" and pay.get("padB") == "12px" and pay.get("padX") == ["12px", "12px"]
+                   and rgba_alpha(pay.get("bg") or "rgb(0, 0, 0)") == 0
+                   and pay.get("say") == {"size": "12px", "align": "center", "lines": 0}
+                   and pay.get("h") == [34, 34] and pay.get("ws") == [172, 172] and pay.get("w", 9) <= 1
+                   and pay.get("vgap") == 6 and pay.get("above") and pay.get("left", 9) <= 1
                    and pay.get("ppBg") == "rgb(255, 255, 255)" and pay.get("bmcBg") == ("rgb(33, 33, 33)" if dark else "rgb(255, 255, 255)")
                    and lg[0].get("ok") and lg[1].get("ok") and lg[0].get("h") == 19 and lg[1].get("h") == (22 if dark else 21)
                    and lg[0].get("src") == "paypal-color.svg" and lg[1].get("src") == ("bmc-logo-dunkel.png" if dark else "bmc-full-logo.svg")
@@ -33329,7 +34094,7 @@ Neu
             trans.init(null); trans.addDataFlavor("text/plain");
             Services.clipboard.getData(trans, Services.clipboard.kGlobalClipboard, null);
             const data = {}; trans.getTransferData("text/plain", data);
-            out.fallback = { label: label(), green: btn ? hw.getComputedStyle(btn).color : null, text: data.value?.QueryInterface(Ci.nsISupportsString).data || "",
+            out.fallback = { label: label(), title: btn?.title, green: btn ? hw.getComputedStyle(btn).color : null, text: data.value?.QueryInterface(Ci.nsISupportsString).data || "",
                              compose: open().length, back: !!(await until(() => label() == "Recommend" && !btn.classList.contains("copied"), 5000)) };
             try { if (hw && !Cu.isDeadWrapper(hw) && !hw.closed) hw.close(); } catch {}
             const acc = MailServices.accounts.findAccountForServer(MailServices.accounts.localFoldersServer);
@@ -33337,7 +34102,9 @@ Neu
           }
           const had = new Set(open());
           const hw = await haloWin(), btn = hw?.document.getElementById("recommend");
+          // (Variante E, Maintainer 15.12.2026: „Say Thanks“ und seine Fläche liegen im Rahmen #donate-grow direkt vor „Recommend“)
           Object.assign(out, { before: btn?.querySelector(".label")?.textContent, capsule: btn?.classList.contains("capsule"), afterDonate: [btn?.previousElementSibling?.id, btn?.previousElementSibling?.previousElementSibling?.id].join(" "),
+                               grown: ["donate", "thanks-fold"].map(id => hw?.document.getElementById(id)?.parentElement?.id),
                                overflow: hw ? hw.document.documentElement.scrollHeight - hw.innerHeight : null });
           btn?.click();
           const cw = await until(() => open().find(x => !had.has(x) && x.document.readyState == "complete" && x.gMsgCompose && x.GetCurrentEditor?.()), 12000);
@@ -33357,12 +34124,13 @@ Neu
         fb = res.get("fallback")
         if fb is not None:
             rgb = [int(x) for x in re.findall(r"\d+", fb.get("green") or "")[:3]]
-            fb_ok = (fb.get("label") == "Text with link copied ✓" and len(rgb) == 3 and rgb[1] > rgb[0] + 40 and rgb[1] > rgb[2] + 40
+            # kurzer Text im Knopf, der volle als Tooltip (designer 23.12.2026: Knöpfe 196 px, Texte kürzen, nie umbrechen)
+            fb_ok = (fb.get("label") == "Link copied ✓" and fb.get("title") == "Text with link copied ✓" and len(rgb) == 3 and rgb[1] > rgb[0] + 40 and rgb[1] > rgb[2] + 40
                      and fb.get("text", "").endswith(link) and "Apple" not in fb.get("text", "") and fb.get("compose") == 0 and fb.get("back"))
         else:
             fb_ok = True
         text = (res.get("text") or "").strip()
-        return (fb_ok and res.get("before") == "Recommend" and res.get("capsule") and res.get("afterDonate") == "thanks-fold donate"
+        return (fb_ok and res.get("before") == "Recommend" and res.get("capsule") and res.get("afterDonate") == "donate-grow feedback" and res.get("grown") == ["donate-grow", "donate-grow"]
                 and res.get("compose") and res.get("haloClosed") and res.get("subject") == "halo.spaces for Thunderbird" and res.get("to") == 0
                 and text.endswith(link) and "Apple" not in text
                 and res.get("overflow") is not None and res["overflow"] <= 0), f"{res}"
@@ -33411,8 +34179,10 @@ Neu
             const hw = await bis(() => { const x = halo(); return x?.document.getElementById("version")?.textContent && x; }, "Info-Fenster offen", 8000);
             await ruhig(300);
             const btn = hw.document.getElementById("donate");
-            // fällig: Dampf steigt von selbst aus der Tasse (Knopf wie im Comment Ranker)
-            out.ring = { due: btn.classList.contains("due"), shadow: hw.getComputedStyle(btn).boxShadow, coffee: btn.classList.contains("coffee-btn"),
+            // fällig: Dampf steigt von selbst aus der Tasse; der Knopf ist grau ohne goldenen Ring, Schatten wie die übrigen
+            // Knöpfe (Maintainer 15.12.2026, Variante E, löst den goldenen Ring vom 5.11.2026 ab)
+            out.ring = { due: btn.classList.contains("due"), shadow: hw.getComputedStyle(btn).boxShadow,
+                         ref: hw.getComputedStyle(hw.document.getElementById("feedback")).boxShadow, coffee: btn.classList.contains("coffee-btn"),
                          wisps: btn.querySelectorAll(".cb-steam .cb-wisp").length, steam: hw.getComputedStyle(btn.querySelector(".cb-steam") || btn).opacity };
             // fällig: das Fenster öffnet gleich mit aufgeklappter Fläche (PayPal, Buy Me a Coffee), ohne zu scrollen
             const fold = hw.document.getElementById("thanks-fold"), isOpen = () => fold.classList.contains("open");
@@ -33446,7 +34216,7 @@ Neu
               and res.get("plan") == [14, 35, 67, 114, 185, 291, 451, 690, 1049, 1414]
               and dm == {"due": True, "eintrag": [None, False, False]}
               and res.get("withUpdate") == {"due": False} and res.get("sameDay") is False
-              and ring.get("due") and ring.get("shadow") not in (None, "", "none") and ring.get("coffee") and ring.get("wisps") == 5 and float(ring.get("steam") or 0) >= 0.9
+              and ring.get("due") and ring.get("shadow") is not None and ring.get("shadow") == ring.get("ref") and "230, 170, 0" not in ring.get("shadow") and ring.get("coffee") and ring.get("wisps") == 5 and float(ring.get("steam") or 0) >= 0.9
               and after.get("count") == 1 and after.get("due") is False and after.get("ring") is False
               and after.get("opened") == 2
               and after.get("url", "").startswith("https://buymeacoffee.com/diversion?") and after.get("url2") == "https://paypal.me/neoskycat"
@@ -33496,7 +34266,13 @@ Neu
               // je Satz eine Zeile (sonst bricht der Text je nach Breite irgendwo um)
               lines: [...row.querySelectorAll(".hint > span")].map(e => [e.textContent, ow.getComputedStyle(e).display]), img: !!img && img.complete && img.naturalWidth > 0,
               due: btn.classList.contains("due"), shadow: ow.getComputedStyle(btn).boxShadow,
-              // Knopf wie im Comment Ranker: Kapsel mit goldenem Ring, Tasse mit Dampf (fällig: Dampf sichtbar)
+              // grauer Knopf wie jeder andere der Seite, ohne goldenen Ring, mit Tasse und Dampf (fällig: Dampf sichtbar;
+              // Maintainer 15.12.2026, Variante E: „in den Einstellungen wird nur der Knopf grau“, löst den goldenen Ring
+              // vom 5.11.2026 ab); Vergleich mit einem frischen Knopf an derselben Stelle
+              ref: (() => { const p = od.createElement("button"); p.type = "button"; p.textContent = "Say Thanks"; btn.parentElement.append(p);
+                            const c = ow.getComputedStyle(p), v = { sh: c.boxShadow, bg: c.backgroundColor, h: Math.round(p.getBoundingClientRect().height), radius: parseFloat(c.borderTopLeftRadius) };
+                            p.remove(); return v; })(),
+              bg: ow.getComputedStyle(btn).backgroundColor,
               coffee: { cls: btn.classList.contains("coffee-btn"), radius: parseFloat(ow.getComputedStyle(btn).borderTopLeftRadius), h: Math.round(btn.getBoundingClientRect().height),
                         gold: /230, 170, 0/.test(ow.getComputedStyle(btn).boxShadow), wisps: btn.querySelectorAll(".cb-wisp").length,
                         steam: ow.getComputedStyle(btn.querySelector(".cb-steam") || btn).opacity } };
@@ -33545,7 +34321,8 @@ Neu
         counts = {k: len(re.findall(r'^\s*"' + re.escape(k) + r'":', src, re.M)) for k in keys}
         ok = (res.get("last") and res.get("head") == "Support halo.spaces" and res.get("label") == "Do you like halo.spaces?"
               and res.get("text") == "Say Thanks" and res.get("img")
-              and res.get("lines") == [["halo.spaces is free and made in spare time.", "block"], ["A coffee helps keep it going.", "block"]] and res.get("due") and res.get("shadow") not in (None, "", "none")
+              and res.get("lines") == [["halo.spaces is free and made in spare time.", "block"], ["A coffee helps keep it going.", "block"]] and res.get("due")
+              and res.get("shadow") is not None and res.get("shadow") == (res.get("ref") or {}).get("sh") and res.get("bg") == (res.get("ref") or {}).get("bg")
               and res.get("after") == {"thanked": ["paypal"], "due": False, "open": False} and all(c == 4 for c in counts.values())
               and res.get("closed") == {"open": False, "vis": "hidden", "inert": True}
               and (lambda p: p.get("vis") == "visible" and p.get("opacity") == "1" and 8 <= p.get("gapTop", 0) <= 12 and abs(p.get("arrow", 9)) <= 2
@@ -33553,7 +34330,8 @@ Neu
                    and p.get("h") == [32, 32] and p.get("gap") == 10 and p.get("order") and p.get("inside") and not p.get("text")
                    and p.get("logos") and p.get("room", -1) >= 0 and p.get("thanked") == 0 and p.get("due"))(res.get("pop") or {})
               and res.get("esc") is False and res.get("outside") is False and res.get("again") is False
-              and res.get("coffee") == {"cls": True, "radius": 999, "h": 32, "gold": True, "wisps": 5, "steam": "1"} and res.get("afterSteam") == "0")
+              and res.get("coffee") == {"cls": True, "radius": 999, "h": (res.get("ref") or {}).get("h", -1), "gold": False, "wisps": 5, "steam": "1"}
+              and (res.get("ref") or {}).get("radius") == 999 and res.get("afterSteam") == "0")
         return ok, f"{res}, Übersetzungen {counts}"
     check("Einstellungen: ganz unten „Do you like halo.spaces?“ mit „Say Thanks“ wie im Comment Ranker (goldener Ring, Tasse mit Dampf – von selbst nur bei fälliger Erinnerung), je Satz eine Zeile, übersetzt; "
           "Klick öffnet eine Sprechblase mit PayPal und Buy Me a Coffee (Spitze zum Knopf), zu mit Escape, Klick daneben oder erneutem Klick", thanks_settings, results)
@@ -41465,7 +42243,12 @@ Neu
             // (erste Regel der Lokalen Ordner, nicht die erste Zeile: neue Konten stehen vor den Lokalen Ordnern, oben stünde
             // dann „Halo Reihe X“ als einzige Regel ihres Kontos mit beiden Pfeilen grau)
             const first = row("1");
+            // (Hauptfenster vorn: im Volllauf war die Prüfung mit allen drei Einträgen frei rot, in der Wiederholung im
+            // frischen Profil grün – vermutlich ging das Menü bei einem anderen Fenster vorn nicht auf und popupshowing lief
+            // nicht; ctxState hält fest, ob es offen war)
+            w.focus(); await until(() => Services.focus.activeWindow == w, 3000);
             first.dispatchEvent(new pw.MouseEvent("contextmenu", { bubbles: true, cancelable: true, button: 2, clientX: 50, clientY: 50, screenX: 60, screenY: 120 })); await ruhig(500);
+            out.ctxState = ctx.state;
             out.ctxFirst = ["mcRuleCtxEdit", "mcRuleCtxUp", "mcRuleCtxDown"].map(id => pd.getElementById(id).disabled);
             ctx.hidePopup(); await ruhig(200);
             out.ctxLabels = [...ctx.querySelectorAll("menuitem")].map(i => i.getAttribute("label"));
@@ -42080,9 +42863,9 @@ Neu
     check("Bereichsleiste: Webseite als fünfter Bereich – window.open und target=_blank gehen an den Standardbrowser, kein zusätzlicher Tab oder Fenster", fifth_space_web_popup, results)
 
     def fifth_space_web_color():
-        # Webseite als fünfter Bereich: die Leiste über der Seite nimmt die Farbe am oberen Rand der Seite an (blau → weiße
-        # Pfeile und Name, weiß → dunkle Schrift mit Haarlinie, dunkel → weiße Schrift), Name nur der Host, volle Adresse im
-        # Tooltip, kein Schloss; beim Laden statt des Kreisels eine feine Linie am unteren Rand, danach weg
+        # Webseite als fünfter Bereich: die Leiste über der Seite hat bei blauer, weißer und dunkler Seite immer den Grund der
+        # Seitenleiste (U9sTY), Name nur der Host, volle Adresse im Tooltip, kein Schloss; beim Laden statt des Kreisels eine
+        # feine Linie am unteren Rand, danach weg
         import http.server
         import threading
         import time as _t
@@ -42117,15 +42900,16 @@ Neu
               const root = d.documentElement, band = () => d.getElementById("mcWebBand");
               const rgb = c => (c.match(/[\d.]+/g) || []).slice(0, 3).map(Number);
               const look = () => ({ color: root.hasAttribute("mc-web-color"), bg: rgb(w.getComputedStyle(band()).backgroundColor),
+                side: rgb(w.getComputedStyle(d.getElementById("spacesToolbar")).backgroundColor),
                 fg: rgb(w.getComputedStyle(wt.urlbar).color), line: w.getComputedStyle(band()).boxShadow != "none",
+                fgRaw: w.getComputedStyle(wt.urlbar).color, bgRaw: w.getComputedStyle(band()).backgroundColor,
                 name: wt.urlbar.value, tip: wt.urlbar.closest(".contentTabAddress")?.getAttribute("tooltiptext") || "",
                 lock: w.getComputedStyle(wt.root.querySelector(".contentTabSecurity")).display });
               const go = async (path, title) => {
                 if (path) wt.browser.fixupAndLoadURIString("%s" + path, { triggeringPrincipal: Services.scriptSecurityManager.getSystemPrincipal() });
                 await bis(() => wt.browser.contentTitle == title, title, 8000);
-                const want = { "Halo blau": [30, 90, 160], "Halo weiss": [255, 255, 255], "Halo dunkel": [17, 17, 17] }[title];
-                await until(() => root.hasAttribute("mc-web-color") && rgb(w.getComputedStyle(band()).backgroundColor).every((v, i) => Math.abs(v - want[i]) <= 6), 4000);
-                await ruhig(400); return look(); };
+                await ruhig(900);  // (Zeit für eine Farbprobe der Seite, die es nicht mehr gibt: Leiste darf sich nicht ändern)
+                return look(); };
               const out = { blau: await go(null, "Halo blau"), weiss: await go("/weiss", "Halo weiss"), dunkel: await go("/dunkel", "Halo dunkel") };
               // Laden: Linie sichtbar, solange die Seite lädt, danach weg
               const after = () => +w.getComputedStyle(band(), "::after").opacity;
@@ -42144,12 +42928,17 @@ Neu
             web.shutdown()
         near = lambda a, b: len(a) == 3 and all(abs(x - y) <= 6 for x, y in zip(a, b))
         bad = []
-        for k, page, fg, line in (("blau", [30, 90, 160], [255, 255, 255], False), ("weiss", [255, 255, 255], [29, 29, 31], True),
-                                  ("dunkel", [17, 17, 17], [255, 255, 255], False)):
+        side = (res.get("blau") or {}).get("side", [])
+        for k in ("blau", "weiss", "dunkel"):
             v = res.get(k) or {}
-            if not (v.get("color") and near(v.get("bg", []), page) and near(v.get("fg", []), fg) and v.get("line") == line
-                    and v.get("name") == "127.0.0.1" and v.get("tip", "").startswith(base + "/") and v.get("lock") == "none"):
+            # Grund der Seitenleiste, nie eine Farbe der Seite: gleiche Farbe wie die Seitenleiste, kein Attribut, Haarlinie unten
+            if not (v.get("color") is False and near(v.get("bg", []), side) and near(v.get("fg", []), (res.get("blau") or {}).get("fg", []))
+                    and v.get("line") is True and v.get("name") == "127.0.0.1" and v.get("tip", "").startswith(base + "/")
+                    and v.get("lock") == "none"):
                 bad.append(k)
+            # Lesbarkeit: Schrift gegen den Grund der Leiste mindestens 4,5 (WCAG AA), nicht nur gleich wie bei den anderen Seiten
+            elif contrast(v.get("fgRaw"), v.get("bgRaw")) < 4.5:
+                bad.append(f"{k}: Schrift schlecht lesbar")
         ld, lf = res.get("loading") or {}, res.get("loaded") or {}
         if not (ld.get("attr") and ld.get("opacity", 0) > 0.9 and ld.get("h") == 2):
             bad.append("Ladelinie fehlt")
@@ -42159,11 +42948,11 @@ Neu
         if not ld.get("pad") or ld.get("pad") != lf.get("pad"):
             bad.append("Name rückt beim Laden")
         return not bad, f"{bad} {res}"
-    check("Bereichsleiste: Webseite als fünfter Bereich – Leiste in der Farbe der Seite mit Kontrast für Zurück/Vor und Name (blau, weiß mit Haarlinie, dunkel), Name nur der Host, volle Adresse im Tooltip, kein Schloss, beim Laden eine feine Linie statt Kreisel", fifth_space_web_color, results)
+    check("Bereichsleiste: Webseite als fünfter Bereich – Leiste über der Seite hat bei blauer, weißer und dunkler Seite immer den Grund der Seitenleiste, Name nur der Host, volle Adresse im Tooltip, kein Schloss, beim Laden eine feine Linie statt Kreisel", fifth_space_web_color, results)
 
     def fifth_space_web_theme_color():
-        # Webseite als fünfter Bereich: meta theme-color der Seite hat Vorrang vor der Bildprobe (weiße Seite mit
-        # theme-color rot → rote Leiste mit weißem Namen; zwei theme-color mit media → die zu prefers-color-scheme passende)
+        # Webseite als fünfter Bereich: ein meta theme-color der Seite ändert die Leiste nicht (U9sTY; rotes theme-color,
+        # auch zwei mit media: Leiste bleibt im Grund der Seitenleiste)
         import http.server
         import threading
 
@@ -42194,15 +42983,13 @@ Neu
               const wt = await bis(() => tm.currentTabInfo.mode.name == "contentTab" && tm.currentTabInfo.browser?.currentURI?.spec.includes("127.0.0.1") && tm.currentTabInfo, "Webseiten-Tab", 8000);
               const root = d.documentElement, band = () => d.getElementById("mcWebBand");
               const rgb = c => (c.match(/[\d.]+/g) || []).slice(0, 3).map(Number);
-              const go = async (path, title, want) => {
+              const go = async (path, title) => {
                 if (path) wt.browser.fixupAndLoadURIString("%s" + path, { triggeringPrincipal: Services.scriptSecurityManager.getSystemPrincipal() });
                 await bis(() => wt.browser.contentTitle == title, title, 8000);
-                await until(() => root.hasAttribute("mc-web-color") && rgb(w.getComputedStyle(band()).backgroundColor).every((v, i) => Math.abs(v - want[i]) <= 6), 4000);
-                await ruhig(400);
-                return { bg: rgb(w.getComputedStyle(band()).backgroundColor), fg: rgb(w.getComputedStyle(wt.urlbar).color), color: root.hasAttribute("mc-web-color") }; };
-              // bei mehreren theme-color gilt die zu prefers-color-scheme passende: hell rot, dunkel #112233
-              const dunkel = w.matchMedia("(prefers-color-scheme: dark)").matches, wantZwei = dunkel ? [17, 34, 51] : [192, 57, 43];
-              return { meta: await go(null, "Halo meta", [192, 57, 43]), zwei: await go("/zwei", "Halo zwei", wantZwei), wantZwei, dunkel };""" % (base, P, base))
+                await ruhig(900);  // (Zeit für eine Farbprobe der Seite, die es nicht mehr gibt: Leiste darf sich nicht ändern)
+                return { bg: rgb(w.getComputedStyle(band()).backgroundColor), side: rgb(w.getComputedStyle(d.getElementById("spacesToolbar")).backgroundColor),
+                  fg: rgb(w.getComputedStyle(wt.urlbar).color), color: root.hasAttribute("mc-web-color") }; };
+              return { meta: await go(null, "Halo meta"), zwei: await go("/zwei", "Halo zwei") };""" % (base, P, base))
         finally:
             m.js(r"""
               for (const t of [...tm.tabInfo].slice(1)) tm.closeTab(t);
@@ -42210,11 +42997,10 @@ Neu
               await toMail(); return true;""" % P)
             web.shutdown()
         near = lambda a, b: len(a) == 3 and all(abs(x - y) <= 6 for x, y in zip(a, b))
-        want = {"meta": [192, 57, 43], "zwei": res.get("wantZwei") or [192, 57, 43]}
-        bad = [k for k in ("meta", "zwei") if not (res.get(k) or {}).get("color") or not near(res[k].get("bg", []), want[k])
-               or not near(res[k].get("fg", []), [255, 255, 255])]
+        bad = [k for k in ("meta", "zwei") if (res.get(k) or {}).get("color") is not False
+               or not near(res[k].get("bg", []), res[k].get("side", [])) or near(res[k].get("bg", []), [192, 57, 43])]
         return not bad, f"{bad} {res}"
-    check("Bereichsleiste: Webseite als fünfter Bereich – meta theme-color der Seite hat Vorrang vor der Bildprobe (weiße Seite mit rotem theme-color → rote Leiste mit weißem Namen; bei mehreren die zu prefers-color-scheme passende)", fifth_space_web_theme_color, results)
+    check("Bereichsleiste: Webseite als fünfter Bereich – ein meta theme-color der Seite ändert die Leiste nicht (rotes theme-color, auch zwei mit media: Leiste bleibt im Grund der Seitenleiste)", fifth_space_web_theme_color, results)
 
     def fifth_space():
         # fünfter Bereich der Leiste: keiner (Chat weg, übrige Knöpfe gleich groß, Bereiche-Symbol mit fünf Feldern),

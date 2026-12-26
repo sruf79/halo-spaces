@@ -3317,6 +3317,217 @@ function hookMessageScrollEdge(doc) {
   pane.addEventListener("load", mark, true);
 }
 
+// Wechsel hell/dunkel einer Mail ohne Neuladen (Schalter im Mailkopf, Einstellung
+// mail.dark-reader.enabled, „Show with Light Background“). Thunderbirds
+// Umfärbung (adaptMessageForDarkMode) löscht Farben aus der Mail unwiderruflich
+// und lädt darum beim Zurückschalten neu: erst färbt messageBody.css die noch
+// stehende Mail um, dann ist die Fläche leer, dann kommt die neu geladene Mail
+// (Flackern). Hier merkt sich halo beim Umfärben, was gelöscht wurde, und gibt
+// es beim Zurückschalten wieder zurück.
+// k = { attrs: Map(Element → Map(Attribut → alter Wert)), rules: Map(Regel-style → alter cssText) }
+const DarkSwitch = {
+  // Eigenschaften im style eines Elements, die die Umfärbung entfernt
+  COLOR: /^(color|background|mix-blend-mode)/,
+  fresh() {
+    return { attrs: new Map(), rules: new Map() };
+  },
+  // vor dem Umfärben: Text jeder Regel der <style>-Blöcke (dort schreibt halo nie)
+  keepRules(k, doc) {
+    for (const s of doc.querySelectorAll("style")) {
+      const list = s.sheet?.cssRules;
+      for (let i = 0; i < (list?.length || 0); i++) {
+        const style = list[i].style;
+        if (style && !k.rules.has(style)) {
+          k.rules.set(style, style.cssText);
+        }
+      }
+    }
+  },
+  // nach dem Umfärben: geänderte Attribute aus den Meldungen eines MutationObserver;
+  // je Element und Attribut gilt der erste alte Wert, auch über mehrere Aufrufe
+  // (die Umfärbung läuft beim Wechsel zweimal, die zweite fände sonst schon
+  // umgefärbte Werte vor)
+  keepRecords(k, records) {
+    for (const m of records) {
+      if (m.type && m.type != "attributes") {
+        continue;
+      }
+      const a = k.attrs.get(m.target) || new Map();
+      if (!a.has(m.attributeName)) {
+        a.set(m.attributeName, m.oldValue);
+      }
+      k.attrs.set(m.target, a);
+    }
+  },
+  // zurückgeben: Regeln ganz; Attribute wie vorher; im style nur die Farben,
+  // alles andere bleibt, wie es jetzt ist (halo setzt dort zoom für breite Mails
+  // und display am eingeklappten Zitat). Nicht mehr eingehängte Elemente
+  // überspringen
+  restore(k, doc) {
+    for (const [style, text] of k.rules) {
+      try {
+        style.cssText = text;
+      } catch {} // gewollt: Stilblatt schon entfernt
+    }
+    let tmp = null;
+    for (const [el, attrs] of k.attrs) {
+      if (!el.isConnected) {
+        continue;
+      }
+      for (const [name, old] of attrs) {
+        if (name != "style") {
+          if (old == null) {
+            el.removeAttribute(name);
+          } else {
+            el.setAttribute(name, old);
+          }
+          continue;
+        }
+        if (!old) {
+          continue;
+        }
+        tmp ??= doc.createElement("span");
+        tmp.setAttribute("style", old);
+        const s = tmp.style;
+        for (let i = 0; i < s.length; i++) {
+          const prop = s.item(i);
+          if (DarkSwitch.COLOR.test(prop)) {
+            el.style.setProperty(prop, s.getPropertyValue(prop), s.getPropertyPriority(prop));
+          }
+        }
+      }
+    }
+  },
+};
+
+// mw = Fenster einer Mailansicht (about:message: Vorschau, Tab, eigenes Fenster,
+// Karte einer Unterhaltung); jede hat ihre eigene Umfärbung (DarkReader je
+// Fenster), darum je Fenster einhängen. Ältere Thunderbird-Fassungen ohne diese
+// Namen bleiben wie bisher (Neuladen)
+function hookDarkSwitch(mw, restorers) {
+  if (!mw || mw.__mcDarkSwitch || typeof mw.adaptMessageForDarkMode != "function" ||
+      typeof mw.preferenceObserver?.observe != "function" || typeof mw.getMessagePaneBrowser != "function" ||
+      !mw.document?.getElementById("darkReaderToggle")) {
+    return;
+  }
+  const PREF = "mail.dark-reader.enabled";
+  const origAdapt = mw.adaptMessageForDarkMode, observer = mw.preferenceObserver, origObserve = observer.observe;
+  const kept = new WeakMap();
+  const doc = mw.document;
+  const darkQuery = mw.matchMedia("(prefers-color-scheme: dark)");
+  // „Show with Light Background“ gilt für die angezeigte Mail
+  const light = () => !!mw.__mcLight && mw.__mcLight == mw.gMessageURI;
+  const enabled = () => Services.prefs.getBoolPref(PREF, true);
+  // weiße Fläche unter dem Mailkopf (userChrome.css, data-mc-light)
+  const syncLight = () => {
+    doc.getElementById("messagepanebox")?.toggleAttribute("data-mc-light", darkQuery.matches && (!enabled() || light()));
+  };
+  const adapt = browser => {
+    const mdoc = browser?.contentDocument;
+    if (!mdoc?.documentElement || light()) {
+      return;
+    }
+    const k = kept.get(mdoc) || DarkSwitch.fresh();
+    DarkSwitch.keepRules(k, mdoc);
+    const mo = new mw.MutationObserver(() => {});
+    mo.observe(mdoc, { subtree: true, attributes: true, attributeOldValue: true });
+    try {
+      origAdapt(browser);
+    } finally {
+      DarkSwitch.keepRecords(k, mo.takeRecords());
+      mo.disconnect();
+      kept.set(mdoc, k);
+    }
+  };
+  const restore = mdoc => {
+    const k = mdoc && kept.get(mdoc);
+    if (k) {
+      kept.delete(mdoc);
+      DarkSwitch.restore(k, mdoc);
+    }
+  };
+  // lädt Thunderbird beim Wechsel neu? Nur dann, wenn halo nichts gemerkt hat
+  // (Erweiterung bei offener Mail installiert oder aktualisiert)
+  const needsReload = on => darkQuery.matches && !!mw.gMessageURI && !light() && !on &&
+    !kept.has(mw.getMessagePaneBrowser()?.contentDocument);
+  Object.defineProperty(mw, "adaptMessageForDarkMode", { configurable: true, writable: true, value: adapt });
+  observer.observe = function (subject, topic, data) {
+    if (data != PREF) {
+      return origObserve.call(this, subject, topic, data);
+    }
+    const on = enabled();
+    const toggle = doc.getElementById("disableDarkReader");
+    if (toggle) {
+      toggle.checked = !on;
+    }
+    if (needsReload(on)) {
+      syncLight();
+      return origObserve.call(this, subject, topic, data);
+    }
+    // helles Fenster, keine Mail, helle Einzelmail: nichts neu laden
+    let fehler = false;
+    try {
+      if (darkQuery.matches && mw.gMessageURI && !light()) {
+        const browser = mw.getMessagePaneBrowser();
+        if (on) {
+          // sofort und noch einmal vor dem nächsten Bild: die Umfärbung liest die
+          // Einstellung über einen Zwischenspeicher, der erst mit seinem eigenen
+          // Beobachter verfällt (Reihenfolge der Beobachter liegt im Programmkern)
+          adapt(browser);
+          mw.requestAnimationFrame(() => {
+            try {
+              adapt(browser);
+            } catch (e) {
+              log("dark switch error", e);
+            }
+          });
+        } else {
+          restore(browser?.contentDocument);
+        }
+      }
+    } catch (e) {
+      log("dark switch error", e);
+      fehler = !on;
+    } finally {
+      syncLight();
+    }
+    // Fehler beim Zurückgeben (Wechsel auf hell): Thunderbirds eigener Weg
+    return fehler ? origObserve.call(this, subject, topic, data) : undefined;
+  };
+  // Klick auf den Schalter: Thunderbird merkt sich dabei die Scrollstelle und
+  // springt beim nächsten Laden dorthin; ohne Neuladen begänne sonst die nächste
+  // geöffnete Mail mitten im Text. Darum den Klick selbst ausführen (ohne die
+  // Scrollstelle), wenn nicht neu geladen wird; sonst Thunderbirds Weg. Der Klick
+  // auf die Beschriftung löst einen zweiten auf dem Häkchen aus, nur der zählt
+  const box = doc.getElementById("darkReaderToggle");
+  const onClick = event => {
+    const toggle = event.target;
+    if (toggle?.id != "disableDarkReader" || needsReload(!toggle.checked)) {
+      return;
+    }
+    event.stopPropagation();
+    Services.prefs.setBoolPref(PREF, !toggle.checked);
+    doc.l10n?.setAttributes(toggle, toggle.checked ? "dark-message-mode-toggle-disabled" : "dark-message-mode-toggle-enabled");
+    mw.getMessagePaneBrowser()?.focus();
+  };
+  box?.addEventListener("click", onClick, true);
+  mw.addEventListener("MsgLoaded", syncLight);
+  darkQuery.addEventListener("change", syncLight);
+  mw.__mcDarkSwitch = { adapt, restore, kept, syncLight };
+  syncLight();
+  restorers.push(() => {
+    try {
+      Object.defineProperty(mw, "adaptMessageForDarkMode", { configurable: true, writable: true, value: origAdapt });
+      observer.observe = origObserve;
+      box?.removeEventListener("click", onClick, true);
+      mw.removeEventListener("MsgLoaded", syncLight);
+      darkQuery.removeEventListener("change", syncLight);
+      doc.getElementById("messagepanebox")?.removeAttribute("data-mc-light");
+      delete mw.__mcDarkSwitch;
+    } catch {} // gewollt: Fenster schon geschlossen, Rückbau nicht mehr nötig
+  });
+}
+
 // Empfänger-Vorschläge (Verfassen, Einladungen, Listen-Dialoge): jede Zeile
 // „Name — Adresse“ statt „Name <adresse>“, die Adresse grau (Stilblatt,
 // --mt-ac-secondary); ohne Namen nur die Adresse; Verteilerlisten nur mit
@@ -4329,19 +4540,25 @@ function hookComposeContactPicker(win, cleanups) {
     const dir = MailServices.ab.getDirectory(uri);
     return dir ? (kind == "b" || kind == "l" ? cardsOf(dir) : []).map(contactPickerEntry) : [];
   };
+  // Adressbuch wählen; die gewählte Zeile ist die Tab-Station der Spalte (Pfeile wechseln, Eingabetaste zurück in die Suche)
+  const chooseBook = (it, toSearch) => {
+    state.source = it.dataset.key;
+    for (const b of books.querySelectorAll(".mc-cp-book")) {
+      b.toggleAttribute("selected", b == it);
+      b.setAttribute("aria-selected", String(b == it));
+      b.tabIndex = b == it ? 0 : -1;
+    }
+    render();
+    (toSearch ? search : it).focus();
+  };
   const bookItem = (key, label) => {
     const it = el("div", "mc-cp-book", label);
     it.dataset.key = key;
     it.setAttribute("role", "option");
     it.toggleAttribute("selected", key == state.source);
-    it.addEventListener("click", () => {
-      state.source = key;
-      for (const b of books.querySelectorAll(".mc-cp-book")) {
-        b.toggleAttribute("selected", b == it);
-      }
-      render();
-      search.focus();
-    });
+    it.setAttribute("aria-selected", String(key == state.source));
+    it.tabIndex = key == state.source ? 0 : -1;
+    it.addEventListener("click", () => chooseBook(it, true));
     return it;
   };
   const fillBooks = () => {
@@ -4362,6 +4579,8 @@ function hookComposeContactPicker(win, cleanups) {
     if (!out.some(b => b.dataset.key == state.source)) {
       state.source = "all";
       out[0].toggleAttribute("selected", true);
+      out[0].setAttribute("aria-selected", "true");
+      out[0].tabIndex = 0;
     }
     books.replaceChildren(...out);
   };
@@ -4471,6 +4690,17 @@ function hookComposeContactPicker(win, cleanups) {
       event.preventDefault();
       event.stopPropagation();
       close("esc");
+    } else if (event.target.closest?.(".mc-cp-book") && (event.key == "ArrowDown" || event.key == "ArrowUp")) {
+      // Fokus in der Adressbuch-Spalte: Pfeile wechseln das Adressbuch (nicht die Trefferliste)
+      event.preventDefault();
+      const all = [...books.querySelectorAll(".mc-cp-book")];
+      const to = all[all.indexOf(event.target.closest(".mc-cp-book")) + (event.key == "ArrowDown" ? 1 : -1)];
+      if (to) {
+        chooseBook(to, false);
+      }
+    } else if (event.target.closest?.(".mc-cp-book") && event.key == "Enter") {
+      event.preventDefault();
+      search.focus(); // zurück ins Suchfeld, die Treffer des Adressbuchs stehen schon da
     } else if (event.key == "ArrowDown" || event.key == "ArrowUp") {
       event.preventDefault();
       if (state.items.length) {
@@ -5361,6 +5591,12 @@ function hookTaskLists(win, restorers) {
   };
   const composite = cal.view.getCompositeCalendar(win);
   composite.addObserver(observer);
+  // Fenster zu: sofort abmelden (der Sammelkalender bleibt an den Kalendern angemeldet, siehe Kalendersuche)
+  win.addEventListener("unload", () => {
+    try {
+      composite.removeObserver(observer);
+    } catch {} // gewollt: Kalender-Dienst beim Beenden schon fort
+  }, { once: true });
 
   // Kalender ohne Aufgaben in „Task Lists“ ausblenden
   const calList = doc.getElementById("calendar-list");
@@ -6498,6 +6734,16 @@ function taskStage(task) {
 // Zustand setzen (auf einer Kopie): geschrieben werden nur erlaubte Werte.
 // „In Arbeit“ behält einen Prozentwert unter 100, sonst 50 % – Thunderbirds
 // Filter erkennt „in Arbeit“ nur an einem Wert über 0
+// Prozentzahl setzen: welche Aufgabe gemeint ist (die beim Öffnen des Felds gewählte, sonst die gewählte)
+// und ob sie noch die gezeigte ist (sonst zeichnet die Detailspalte den Wert der gezeigten Aufgabe neu)
+function pctPlan(v, target, cur) {
+  return {
+    p: Math.max(0, Math.min(100, Math.round(v))),
+    item: target || cur,
+    shown: !target || cur?.hashId == target.hashId,
+  };
+}
+
 function setTaskStage(item, k) {
   if (k == 2) {
     item.isCompleted = true;
@@ -6530,21 +6776,32 @@ async function reopenTasks(win, tasks) {
   if (!await confirmReopen(win, done.length)) {
     return true;
   }
-  for (const task of done) {
-    try {
-      const copy = task.clone();
-      copy.isCompleted = false;
-      copy.percentComplete = 0;
-      copy.completedDate = null;
-      if (typeof win.doTransaction == "function") {
-        win.doTransaction("modify", copy, copy.calendar, task, null);
-      } else {
+  if (typeof win.doTransaction != "function") {
+    // (Fenster ohne Thunderbirds Transaktion: wie bisher direkt)
+    for (const task of done) {
+      try {
+        const copy = task.clone();
+        copy.isCompleted = false;
+        copy.percentComplete = 0;
+        copy.completedDate = null;
         await task.calendar.modifyItem(copy, task);
+      } catch (e) {
+        log("reopen task error", e);
       }
-    } catch (e) {
-      log("reopen task error", e);
     }
+    return true;
   }
+  // (über die Speicher-Reihe, auf frischem Stand: eine Änderung davor geht nicht verloren)
+  await Promise.all(done.map(task => saveTaskChange(win, task, cur => {
+    if (!cur?.isCompleted) {
+      return null; // inzwischen gelöscht oder schon offen
+    }
+    const copy = cur.clone();
+    copy.isCompleted = false;
+    copy.percentComplete = 0;
+    copy.completedDate = null;
+    return { item: copy, old: cur, calendar: copy.calendar };
+  }).catch(e => log("reopen task error", e))));
   return true;
 }
 
@@ -6553,6 +6810,7 @@ async function reopenTasks(win, tasks) {
 // Schreibgeschützte Listen bleiben unverändert. Ergebnis: Anzahl geänderter Aufgaben
 async function archiveTasks(win, tasks, on) {
   const seen = new Set();
+  const jobs = [];
   let n = 0;
   win.startBatchTransaction?.();
   try {
@@ -6562,21 +6820,32 @@ async function archiveTasks(win, tasks, on) {
         continue;
       }
       seen.add(item.hashId);
-      try {
-        const copy = item.clone();
+      const change = cur => {
+        if (!cur || isTaskArchived(cur) == on || cur.calendar?.readOnly) {
+          return null;
+        }
+        const copy = cur.clone();
         if (on) {
           copy.setProperty(TASK_ARCHIVED_PROP, "1");
         } else {
           copy.deleteProperty(TASK_ARCHIVED_PROP);
+          // (U13bA) Verpasstes nicht nachholen: alles bis jetzt gilt als bestätigt, Künftiges meldet sich wieder
+          // (ohne Zone als zweiten Wert: sonst nähme Thunderbird die örtliche Uhrzeit wörtlich als UTC)
+          const { cal } = ChromeUtils.importESModule("resource:///modules/calendar/calUtils.sys.mjs");
+          copy.alarmLastAck = cal.dtz.jsDateToDateTime(new Date());
         }
-        if (typeof win.doTransaction == "function") {
-          win.doTransaction("modify", copy, copy.calendar, item, null);
-        } else {
-          await item.calendar.modifyItem(copy, item);
-        }
+        return { item: copy, old: cur, calendar: copy.calendar };
+      };
+      // (über die Speicher-Reihe: eine Änderung davor, z. B. Complete, geht nicht verloren, ein Fehler wird gezählt)
+      jobs.push(typeof win.doTransaction == "function"
+        ? saveTaskChange(win, item, change)
+        : Promise.resolve().then(() => item.calendar.modifyItem(change(item).item, item)));
+    }
+    for (const r of await Promise.allSettled(jobs)) {
+      if (r.status == "fulfilled") {
         n++;
-      } catch (e) {
-        log("archive task error", e);
+      } else {
+        log("archive task error", r.reason);
       }
     }
   } finally {
@@ -6685,6 +6954,15 @@ function occurrenceScope(answer) {
   return answer == 1 ? "occurrence" : answer == 3 ? "series" : null;
 }
 
+// Umfang einer Änderung in den Aufgaben-Details: "series", "occurrence" oder "ask" (Rückfrage).
+// closing: das Fenster schließt gerade – dann nie fragen, nur dieses Vorkommen speichern
+function saveScope(series, occurrence, closing, isOccurrence) {
+  if (series) {
+    return "series";
+  }
+  return occurrence || closing || !isOccurrence ? "occurrence" : "ask";
+}
+
 // Datum der Serie, wenn bei „Alle Vorkommen“ das Datum eines Vorkommens geändert
 // wurde (Wanduhrzeiten in ms): wie Apple um dieselbe Spanne verschoben statt auf
 // den Tag des Vorkommens gesetzt; entfernt bleibt entfernt, fehlte es (bei der
@@ -6697,6 +6975,25 @@ function shiftSeriesTime(series, occOld, occNew) {
     return occNew;
   }
   return series + (occNew - occOld);
+}
+
+// Thunderbird-Datum als Date mit denselben Feldern in Thunderbirds Zeitzone (Anzeige und
+// Eingabefelder der Aufgaben; nicht derselbe Zeitpunkt, siehe wallDate). cal wird übergeben,
+// es gibt es nur innerhalb der Funktionen
+function zoneDate(cal, dt) {
+  return wallDate(dt.isDate ? dt : dt.getInTimezone(cal.dtz.defaultTimezone));
+}
+// jetzt, nach der Uhr in Thunderbirds Zeitzone
+function zoneNow(cal) {
+  return wallDate(cal.dtz.now());
+}
+// zurück: die Felder eines solchen Date als Thunderbird-Datum in Thunderbirds Zeitzone
+function fromZoneDate(cal, js, isDate) {
+  const dt = cal.createDateTime();
+  dt.resetTo(js.getFullYear(), js.getMonth(), js.getDate(), isDate ? 0 : js.getHours(), isDate ? 0 : js.getMinutes(), 0,
+    isDate ? cal.dtz.floating : cal.dtz.defaultTimezone);
+  dt.isDate = isDate;
+  return dt;
 }
 
 // Wiederholung ohne Start und Fälligkeit bricht Thunderbirds Berechnung des nächsten
@@ -6717,6 +7014,57 @@ function datelessFix(recurring, isOccurrence, hasStart, hasDue) {
 // setzen (wie Thunderbirds Fenster), sonst "ok"
 function repeatStartFix(hasStart, hasDue) {
   return !hasStart && hasDue ? "copyDue" : "ok";
+}
+
+// Umschalter „Event | Task“ im großen Dialog, Aufgabe › Termin: Beginn ist der Start der Aufgabe, sonst ihre
+// Fälligkeit; die Fälligkeit wird nur dann das Ende, wenn sie nach dem Start liegt (sonst Thunderbirds Vorgabe)
+function eventSpanOfTask(entry, due) {
+  return { start: entry || due || null, end: entry && due && due.compare(entry) > 0 ? due : null };
+}
+
+// Die eine schlichte Regel einer Wiederholung (kein Zusatztermin daneben, je Angabe höchstens ein Wochentag,
+// Monatstag usw.), sonst null: nur sie zeigt „Repeat“ als „Every week“ usw., alles andere als „Custom“.
+// rules: Einträge der Wiederholung ohne die gestrichenen Vorkommen
+function repeatPlain(rules) {
+  const r = rules.length == 1 ? rules[0] : null;
+  if (!r || typeof r.interval != "number") {
+    return null; // (ein Zusatztermin hat keinen Abstand)
+  }
+  const many = ["BYDAY", "BYMONTHDAY", "BYMONTH", "BYYEARDAY", "BYWEEKNO", "BYSETPOS"].some(part => {
+    try {
+      return (r.getComponent?.(part) || []).length > 1;
+    } catch {
+      return false; // gewollt: Angabe passt nicht zur Art der Regel
+    }
+  });
+  return many ? null : r;
+}
+
+// Neue schlichte Regel in die vorhandene Wiederholung der Serie it: nur die Regel(n) werden getauscht; geänderte
+// (z. B. erledigte) und gestrichene Vorkommen sowie Zusatztermine bleiben (wie Thunderbirds Dialog). Das Ende der
+// bisherigen Regel (bis Datum bzw. Anzahl) geht mit. make(text): Regel aus iCalendar-Text; Info: Klasse CalRecurrenceInfo
+function swapRepeatRule(it, type, make, Info) {
+  const info = it.recurrenceInfo ? it.recurrenceInfo.clone() : new Info(it);
+  const rule = make(`RRULE:FREQ=${type}`);
+  // (getRecurrenceItems gibt Thunderbirds eigene Liste heraus: von hinten löschen)
+  const items = info.getRecurrenceItems();
+  let old = null;
+  for (let i = items.length - 1; i >= 0; i--) {
+    if (!items[i].isNegative && typeof items[i].interval == "number") {
+      old = items[i];
+      info.deleteRecurrenceItemAt(i);
+    }
+  }
+  if (old?.isFinite) {
+    if (old.isByCount) {
+      rule.count = old.count;
+    } else if (old.untilDate) {
+      rule.untilDate = old.untilDate.clone();
+    }
+  }
+  info.insertRecurrenceItemAt(rule, 0);
+  info.item = it;
+  it.recurrenceInfo = info;
 }
 
 // Aufgabe mit Wiederholung, aber ohne Start und Fälligkeit (recurrenceStartDate fehlt):
@@ -6954,6 +7302,39 @@ function keyStationPress(event, node, fn) {
   fn();
   return true;
 }
+// Entf und Rücktaste auf einem eigenen Bedienelement, das selbst keine Mail, kein Termin und keine Aufgabe ist:
+// Thunderbirds Löschtasten fragen nicht, wo der Fokus steht (cmd_delete nur „genau auf der Ordnerliste?“,
+// about3Pane.js; Termin und Aufgabe gar nicht, messenger.xhtml „calendar-delete-item-key“) und löschten die
+// zuletzt gewählte Mail, den gewählten Termin oder die gewählte Aufgabe, Termin und Aufgabe ohne Rückfrage.
+// Neue Stelle: hier eintragen. Nicht eintragen, wo die Taste das Gezeigte löschen soll (Karten, Suchtreffer)
+const STRAY_DELETE_ZONES = [
+  "li.mc-search-row", // Zeilen des Suchabschnitts in der Ordnerliste
+  ".mc-mode-twisty", // Pfeil der Abschnitte der Ordnerliste
+  "#mcQuickPanel", // Schnellfenster „Neuer Termin / Neue Aufgabe“
+  "#mcTaskLists", // Aufgabenlisten (Today, Scheduled …)
+  "#mcNewList", // „New List“
+  ".mc-time-seg", // Zeit- und Datumsfelder (löschen sonst selbst; gesperrt oder leer nicht)
+].join(", ");
+// UxPoQ: ab 100 ungelesenen zeigt der Zähler am Chat-Symbol „99+“ (designer 25.12.2026)
+function chatBadgeMany(count) {
+  return Number(count) >= 100;
+}
+
+// wahr: Taste abbrechen (preventDefault auf keydown, dann kommt kein keypress bei Thunderbirds Tasten an).
+// In Textfeldern tippt die Taste; mit Befehls-, Steuerungs- oder Wahltaste bleibt sie bei Thunderbird
+function strayDeleteKey(event) {
+  if ((event.key != "Delete" && event.key != "Backspace") || event.metaKey || event.ctrlKey || event.altKey ||
+    event.isComposing) {
+    return false;
+  }
+  const t = event.target;
+  if (!t?.closest?.(STRAY_DELETE_ZONES)) {
+    return false;
+  }
+  const text = t.isContentEditable || t.localName == "textarea" || (t.localName == "input" &&
+    !["checkbox", "radio", "button", "submit", "reset", "range", "color", "file", "image"].includes(t.type));
+  return !text;
+}
 // Fokus verloren: nach dem Entfernen eines Felds steht er auf dem Dokument selbst
 function focusLost(doc) {
   const a = doc.activeElement;
@@ -6999,15 +7380,16 @@ function hookTaskInfo(win, restorers, solo = null) {
     if (!dt?.isValid) {
       return null;
     }
-    const js = cal.dtz.dateTimeToJsDate(dt.isDate ? dt : dt.getInTimezone(cal.dtz.defaultTimezone));
-    const now = new Date();
+    const js = zoneDate(cal, dt);
+    const now = zoneNow(cal);
     const days = Math.round((dayStart(js) - dayStart(now)) / 86400000);
     let text = Math.abs(days) <= 1 ? rel.format(days, "day") : (js.getFullYear() == now.getFullYear() ? fmtDay : fmtDayYear).format(js);
     text = text.charAt(0).toLocaleUpperCase(locale) + text.slice(1);
     if (!dt.isDate) {
       text += ", " + fmtTime.format(js);
     }
-    return { text, past: dt.isDate ? days < 0 : js < now };
+    // „überfällig“ bleibt am wirklichen Zeitpunkt
+    return { text, past: dt.isDate ? days < 0 : cal.dtz.dateTimeToJsDate(dt.getInTimezone(cal.dtz.defaultTimezone)) < new Date() };
   };
   // Wiederholung kurz wie Apple („Every week“) statt Thunderbirds ganzem Satz
   const repeatText = item => {
@@ -7016,7 +7398,7 @@ function hookTaskInfo(win, restorers, solo = null) {
       return null;
     }
     const rules = info.getRecurrenceItems().filter(r => !r.isNegative);
-    const rule = rules.length == 1 && rules[0] instanceof Ci.calIRecurrenceRule ? rules[0] : null;
+    const rule = repeatPlain(rules);
     const unit = { DAILY: "day", WEEKLY: "week", MONTHLY: "month", YEARLY: "year" }[rule?.type];
     if (!unit) {
       return tr("Custom");
@@ -7117,22 +7499,24 @@ function hookTaskInfo(win, restorers, solo = null) {
     num.replaceChildren(String(p), el("small", null, "\u2009%"));
   };
   const curPct = item => (item.isCompleted ? 100 : item.percentComplete || 0);
-  const setPct = v => {
-    const p = Math.max(0, Math.min(100, Math.round(v)));
-    const item = tree.currentTask;
+  const setPct = (v, target = null) => {
+    const cur = tree.currentTask;
+    const { p, item, shown } = pctPlan(v, target, cur);
+    // (Feld bei einer anderen Aufgabe geöffnet: Balken und Zahl zeigen weiter die jetzt gewählte)
+    const paint = q => (shown ? showPct(q) : cur && showPct(curPct(cur)));
     if (!item || p == curPct(item)) {
       if (item) {
-        showPct(curPct(item));
+        paint(curPct(item));
       }
       return;
     }
-    showPct(p);
+    paint(p);
     save(it => {
       setTaskStage(it, p == 100 ? 2 : p ? 1 : 0);
       if (p > 0 && p < 100) {
         it.percentComplete = p;
       }
-    }).catch(() => {});
+    }, null, { target: item }).catch(() => {});
   };
   const head = (item, color) => {
     stripe.style.backgroundColor = color;
@@ -7220,7 +7604,7 @@ function hookTaskInfo(win, restorers, solo = null) {
     if (!item || num.hasAttribute("data-readonly") || num.querySelector("input")) {
       return;
     }
-    editText(num, String(curPct(item)), text => setPct(parseFloat(text) || 0), { type: "number", track: false });
+    editText(num, String(curPct(item)), text => setPct(parseFloat(text) || 0, item), { type: "number", track: false });
     const input = num.querySelector("input");
     if (input) {
       input.min = "0";
@@ -7337,6 +7721,7 @@ function hookTaskInfo(win, restorers, solo = null) {
   // offen ist, zeichnet ein Abgleich derselben Aufgabe nichts neu (pending), sonst wäre
   // das Getippte weg; nachgeholt wird nach dem Ende der Eingabe
   let editing = null;
+  let closing = false; // (das eigene Fenster schließt gerade: keine Rückfrage mehr, nur dieses Vorkommen)
   let pending = false;
   const editOpen = () => {
     if (editing && !editing.alive()) {
@@ -7388,8 +7773,9 @@ function hookTaskInfo(win, restorers, solo = null) {
   // Verlassen erst nach dem Klick, der schon eine andere Aufgabe gewählt haben kann
   const save = async (mutate, calendar = null, { series = false, occurrence = false, shift = null, target = null } = {}) => {
     const shown = target || tree.currentTask;
-    let scope = series ? "series" : "occurrence";
-    if (!series && !occurrence && shown && shown.parentItem && shown.parentItem != shown && writable(shown)) {
+    let scope = saveScope(series, occurrence, closing,
+      !!(shown && shown.parentItem && shown.parentItem != shown && writable(shown)));
+    if (scope == "ask") {
       scope = askOccurrence(shown, "edit");
       if (!scope) {
         reshow();
@@ -7402,6 +7788,9 @@ function hookTaskInfo(win, restorers, solo = null) {
     // (der gezeigte Stand bestimmt nur, welche Aufgabe gemeint ist; geändert wird der frische,
     // sonst nähme die Änderung eine fremde oder die eigene vorige zurück)
     let refused = false;
+    if (calendar) {
+      tree.__mcMovingTo = calendar; // das Aufgabenfenster zieht mit um statt zu schließen
+    }
     try {
       await saveTaskChange(win, shown, cur => {
         const old = scope == "series" ? cur?.parentItem : cur;
@@ -7429,9 +7818,11 @@ function hookTaskInfo(win, restorers, solo = null) {
       });
     } catch (e) {
       log("task info save error", e);
+      tree.__mcMovingTo = null;
       throw e;
     }
     if (refused) {
+      tree.__mcMovingTo = null;
       reshow();
     }
   };
@@ -7495,7 +7886,7 @@ function hookTaskInfo(win, restorers, solo = null) {
       // (erst nach dem Speichern: done ist gesetzt, ein weiteres blur speichert nicht noch einmal)
       refocus();
     };
-    // (Prozentzahl nicht: sie speichert in die gewählte Aufgabe, ein Wechsel darf sie nicht mitnehmen)
+    // (Prozentzahl nicht: ein Wechsel speichert sie nicht vorab; beim Verlassen gilt sie der Aufgabe, bei der das Feld geöffnet wurde, setPct mit target)
     if (track) {
       editing = { input, hashId: tree.currentTask?.hashId, alive: () => !done && input.isConnected, flush: () => finish(true) };
     }
@@ -7568,9 +7959,9 @@ function hookTaskInfo(win, restorers, solo = null) {
       const isDate = cur?.isValid ? cur.isDate : false;
       let value;
       if (cur?.isValid) {
-        value = cal.dtz.dateTimeToJsDate(cur.isDate ? cur : cur.getInTimezone(cal.dtz.defaultTimezone));
+        value = zoneDate(cal, cur);
       } else {
-        value = new Date();
+        value = zoneNow(cal);
         value.setHours(value.getHours() + 1, 0, 0, 0);
       }
       const before = cur?.isValid ? value.getTime() : null;
@@ -7613,8 +8004,7 @@ function hookTaskInfo(win, restorers, solo = null) {
         mini.panel.remove();
         let job = null;
         if (keep && value.getTime() !== before) {
-          const dt = cal.dtz.jsDateToDateTime(value, cal.dtz.defaultTimezone);
-          dt.isDate = isDate;
+          const dt = fromZoneDate(cal, value, isDate);
           job = save(it => (it[prop] = dt), null, { shift: prop, occurrence: prop == "completedDate", target: item });
         } else {
           v.replaceChildren(...old);
@@ -7665,7 +8055,7 @@ function hookTaskInfo(win, restorers, solo = null) {
     rowOf("sun")?.querySelector("input")?.addEventListener("change", event => {
       const wantAll = event.target.checked;
       save(it => {
-        const hour = new Date().getHours() + 1;
+        const hour = zoneNow(cal).getHours() + 1;
         const dates = ["entryDate", "dueDate"].filter(p => it[p]?.isValid);
         if (!dates.length) {
           if (wantAll) {
@@ -7683,14 +8073,14 @@ function hookTaskInfo(win, restorers, solo = null) {
             d.isDate = true;
             it[p] = d;
           } else if (cur.isDate) {
-            const js = cal.dtz.dateTimeToJsDate(cur);
+            const js = zoneDate(cal, cur);
             js.setHours(Math.min(23, hour), 0, 0, 0);
             // (Fälligkeit am selben Tag eine Stunde nach dem Start)
             if (prev && js <= prev) {
               js.setTime(prev.getTime() + 3600000);
             }
             prev = js;
-            it[p] = cal.dtz.jsDateToDateTime(js, cal.dtz.defaultTimezone);
+            it[p] = fromZoneDate(cal, js, false);
           }
         }
       }).catch(() => {});
@@ -7756,18 +8146,18 @@ function hookTaskInfo(win, restorers, solo = null) {
     on("repeat", r => {
       const info = (item.parentItem || item).recurrenceInfo;
       const rules = info ? info.getRecurrenceItems().filter(x => !x.isNegative) : [];
-      const curType = rules.length == 1 && rules[0] instanceof Ci.calIRecurrenceRule && rules[0].interval == 1 ? rules[0].type : info ? "custom" : "";
+      const plain = repeatPlain(rules);
+      const curType = plain && plain.interval == 1 ? plain.type : info ? "custom" : "";
       openMenu(r, [
-        { label: tr("Never"), type: "radio", checked: !curType, run: () => save(it => (it.recurrenceInfo = null), null, { series: true }) },
+        { label: tr("Never"), type: "radio", checked: !curType, run: () => curType && save(it => (it.recurrenceInfo = null), null, { series: true }) },
         ...Object.entries(RULES).map(([type, label]) => ({ label: tr(label), type: "radio", checked: curType == type, disabled: !base,
-          run: () => save(it => {
+          // der angehakte Eintrag ändert nichts (sonst würde die Serie ohne Anlass neu gespeichert)
+          run: () => curType != type && save(it => {
             if (repeatStartFix(!!it.entryDate?.isValid, !!it.dueDate?.isValid) == "copyDue") {
               it.entryDate = it.dueDate.clone();
             }
             const { CalRecurrenceInfo } = ChromeUtils.importESModule("resource:///modules/CalRecurrenceInfo.sys.mjs");
-            const ri = new CalRecurrenceInfo(it);
-            ri.appendRecurrenceItem(cal.createRecurrenceRule(`RRULE:FREQ=${type}`));
-            it.recurrenceInfo = ri;
+            swapRepeatRule(it, type, text => cal.createRecurrenceRule(text), CalRecurrenceInfo);
           }, null, { series: true }) })),
       ]);
     });
@@ -8253,6 +8643,7 @@ function hookTaskInfo(win, restorers, solo = null) {
     // Tippen und gleich schließen (⌘W, roter Knopf): offene Eingabe noch speichern – der
     // Zeitgeber nach dem Verlassen des Felds liefe im geschlossenen Fenster nicht mehr
     win.addEventListener("unload", () => {
+      closing = true;
       try {
         editOpen()?.flush();
       } catch (e) {
@@ -8449,7 +8840,7 @@ function openTaskLink(url) {
 }
 
 async function openTaskWindow(main, item) {
-  const key = `${item.calendar?.id}:${item.hashId}`;
+  let key = `${item.calendar?.id}:${item.hashId}`;
   const open = TASK_WINDOWS.get(key);
   if (open && !open.closed) {
     open.focus();
@@ -8625,12 +9016,39 @@ async function openTaskWindow(main, item) {
         }
       },
       onDeleteItem(gone) {
-        if (gone.id == solo.tree.currentTask.id) {
-          nw.close();
+        const cur = solo.tree.currentTask;
+        if (gone.id != cur.id) {
+          return;
         }
+        const target = solo.tree.__mcMovingTo;
+        solo.tree.__mcMovingTo = null;
+        if (!target || target.id == calendar.id) {
+          nw.close();
+          return;
+        }
+        // eigenes „Move to List“: Beobachter und Fensterschlüssel ziehen in die neue Liste um
+        currentTaskState(cur, target).then(moved => {
+          if (!moved || nw.closed) {
+            nw.close();
+            return;
+          }
+          calendar.removeObserver(observer);
+          calendar = target;
+          calendar.addObserver(observer);
+          TASK_WINDOWS.delete(key);
+          key = `${target.id}:${moved.hashId}`;
+          TASK_WINDOWS.set(key, nw);
+          solo.tree.currentTask = moved;
+          if (!solo.defer?.()) {
+            show();
+          }
+        }).catch(e => {
+          log("task window move error", e);
+          nw.close();
+        });
       },
     };
-    const calendar = item.calendar;
+    let calendar = item.calendar;
     calendar.addObserver(observer);
     const onKey = event => {
       if (event.key == "Escape" && !event.defaultPrevented && !doc.querySelector("input:focus, .mc-ti-input")) {
@@ -8698,8 +9116,8 @@ function hookTaskCards(win, restorers) {
     if (!date?.isValid) {
       return null;
     }
-    const js = cal.dtz.dateTimeToJsDate(date.isDate ? date : date.getInTimezone(cal.dtz.defaultTimezone));
-    const now = new Date();
+    const js = zoneDate(cal, date);
+    const now = zoneNow(cal);
     const days = Math.round((dayStart(js) - dayStart(now)) / 86400000);
     let text = Math.abs(days) <= 1 ? rel.format(days, "day") : (js.getFullYear() == now.getFullYear() ? fmtDay : fmtDayYear).format(js);
     text = text.charAt(0).toLocaleUpperCase(locale) + text.slice(1);
@@ -8714,10 +9132,8 @@ function hookTaskCards(win, restorers) {
     if (!text) {
       return null;
     }
-    const js = cal.dtz.dateTimeToJsDate(due.isDate ? due : due.getInTimezone(cal.dtz.defaultTimezone));
-    const now = new Date();
-    const days = Math.round((dayStart(js) - dayStart(now)) / 86400000);
-    return { text, overdue: !task.isCompleted && (due.isDate ? days < 0 : js < now) };
+    const days = Math.round((dayStart(zoneDate(cal, due)) - dayStart(zoneNow(cal))) / 86400000);
+    return { text, overdue: !task.isCompleted && (due.isDate ? days < 0 : cal.dtz.dateTimeToJsDate(due.getInTimezone(cal.dtz.defaultTimezone)) < new Date()) };
   };
   const color = calendar => {
     try {
@@ -8727,6 +9143,80 @@ function hookTaskCards(win, restorers) {
     }
   };
   let pending = false;
+  // Karten wiederverwenden: Thunderbird ersetzt nur geänderte Aufgaben durch neue
+  // Objekte, unveränderte bleiben dieselben. full: alles neu (Zeitgeber wegen
+  // „Today“/überfällig, Ansichtswechsel); sonst nur neue und geänderte Karten bauen
+  let full = true;
+  let lastTerm = null;
+  const cardKey = task => `${color(task.calendar)}|${task.calendar?.name || ""}|${cal.dtz.defaultTimezone?.tzid || ""}`;
+  // eine Karte für eine Aufgabe (ohne Index, Auswahl und „wird gezogen“, die setzt render je Aufbau)
+  const buildCard = (task, term) => {
+    const card = el("div", "mc-tc");
+    card.__mcTask = task;
+    card.toggleAttribute("data-completed", !!task.isCompleted);
+    // Aufbau nach Entwurf I (Entscheidung des Maintainers vom 6.11.2026):
+    // links der Farbstreifen der Liste (so hoch wie der Inhalt, mindestens
+    // 48 px), oben der Titel mit Priorität, rechts der Fortschrittsstrich –
+    // erledigter Teil füllt von unten in der Ampelfarbe der Stufe, der
+    // offene Teil ist fein rot gestrichelt –, unten rechts daneben die Zahl
+    // „n %“; darunter nur, was es gibt: Datum, Ort, Beschreibung,
+    // Kategorien. Kein Abhak-Kreis mehr (zu oft versehentlich erledigt)
+    card.style.setProperty("--mc-tc-color", color(task.calendar));
+    const pct = task.isCompleted ? 100 : Math.max(0, Math.min(100, task.percentComplete || 0));
+    card.dataset.step = String(pct >= 100 ? 100 : pct >= 75 ? 75 : pct >= 50 ? 50 : 25);
+    card.style.setProperty("--mc-tc-p", pct);
+    const title = el("div", "mc-tc-title");
+    // Priorität wie Apple: „!!!“ hoch, „!!“ mittel, „!“ niedrig vor dem Titel
+    const prio = task.priority;
+    if (prio >= 1 && prio <= 9) {
+      title.append(el("span", "mc-tc-prio", prio <= 4 ? "!!!" : prio == 5 ? "!!" : "!"));
+    }
+    title.append(task.title || "");
+    const bar = el("span", "mc-tc-bar");
+    bar.title = tr("{n} % done", { n: pct });
+    bar.append(el("i", "mc-tc-fill"));
+    const num = el("span", "mc-tc-pct", `${pct} %`);
+    card.append(el("span", "mc-tc-stripe"), title, num, bar);
+    const due = dueText(task);
+    const start = dateText(task.entryDate);
+    if (due || start) {
+      const row = el("div", "mc-tc-row mc-tc-due", start && due ? `${start} – ${due.text}` : due ? due.text : start);
+      row.dataset.icon = "calendar";
+      row.toggleAttribute("data-overdue", !!due?.overdue);
+      card.append(row);
+    }
+    const where = task.getProperty?.("LOCATION");
+    if (where) {
+      const row = el("div", "mc-tc-row mc-tc-where", where);
+      row.dataset.icon = "location";
+      card.append(row);
+    }
+    const note = (task.descriptionText || task.getProperty?.("DESCRIPTION") || "").trim();
+    if (note) {
+      card.append(el("div", "mc-tc-note", note));
+    }
+    // Kategorien als Kapseln; eine Liste mit ⚠️ im Namen (iCloud: nicht mehr
+    // abgeglichen) ebenso – die Liste selbst zeigt der Streifen
+    const chips = task.getCategories?.() || [];
+    if (/⚠/.test(task.calendar?.name || "")) {
+      chips.unshift(task.calendar.name);
+    }
+    if (chips.length) {
+      const cats = el("div", "mc-tc-cats");
+      cats.append(...chips.map(c => el("span", "mc-tc-chip", c)));
+      card.append(cats);
+    }
+    // Suchtreffer gelb hinterlegt wie in der Mail (Suchfeld oben filtert die Liste)
+    if (term) {
+      for (const part of card.querySelectorAll(".mc-tc-title, .mc-tc-where, .mc-tc-note, .mc-tc-chip")) {
+        markHits(part, term);
+      }
+    }
+    // (Streifen, Strich und Zahl reichen über alle Zeilen der Karte)
+    card.style.setProperty("--mc-tc-rows", card.children.length - 3);
+    card.__mcKey = cardKey(task);
+    return card;
+  };
   const render = () => {
     pending = false;
     if (!list.isConnected || !doc.documentElement.hasAttribute("mc-task-list")) {
@@ -8735,77 +9225,29 @@ function hookTaskCards(win, restorers) {
     const tasks = tree.mTaskArray || [];
     const sel = tree.view?.selection;
     const term = (doc.getElementById("task-text-filter-field")?.value || "").trim();
+    // vorhandene Karten nach ihrer Aufgabe (nicht bei vollem Aufbau oder geändertem Suchbegriff)
+    const old = !full && term === lastTerm
+      ? new Map([...list.querySelectorAll(".mc-tc[data-index]")].filter(c => c != drag && c.__mcTask).map(c => [c.__mcTask, c]))
+      : null;
+    full = false;
+    lastTerm = term;
+    let built = 0;
     const cards = tasks.map((task, i) => {
-      const card = el("div", "mc-tc");
+      let card = old?.get(task);
+      if (!card || card.__mcKey != cardKey(task)) {
+        card = buildCard(task, term);
+        built++;
+      }
       card.dataset.index = i;
-      card.__mcTask = task;
-      card.toggleAttribute("data-completed", !!task.isCompleted);
       card.toggleAttribute("data-dragging", !!drag && drag.__mcHash == task.hashId);
       if (sel?.isSelected(i)) {
         card.setAttribute("aria-selected", "true");
+      } else {
+        card.removeAttribute("aria-selected");
       }
-      // Aufbau nach Entwurf I (Entscheidung des Maintainers vom 6.11.2026):
-      // links der Farbstreifen der Liste (so hoch wie der Inhalt, mindestens
-      // 48 px), oben der Titel mit Priorität, rechts der Fortschrittsstrich –
-      // erledigter Teil füllt von unten in der Ampelfarbe der Stufe, der
-      // offene Teil ist fein rot gestrichelt –, unten rechts daneben die Zahl
-      // „n %“; darunter nur, was es gibt: Datum, Ort, Beschreibung,
-      // Kategorien. Kein Abhak-Kreis mehr (zu oft versehentlich erledigt)
-      card.style.setProperty("--mc-tc-color", color(task.calendar));
-      const pct = task.isCompleted ? 100 : Math.max(0, Math.min(100, task.percentComplete || 0));
-      card.dataset.step = String(pct >= 100 ? 100 : pct >= 75 ? 75 : pct >= 50 ? 50 : 25);
-      card.style.setProperty("--mc-tc-p", pct);
-      const title = el("div", "mc-tc-title");
-      // Priorität wie Apple: „!!!“ hoch, „!!“ mittel, „!“ niedrig vor dem Titel
-      const prio = task.priority;
-      if (prio >= 1 && prio <= 9) {
-        title.append(el("span", "mc-tc-prio", prio <= 4 ? "!!!" : prio == 5 ? "!!" : "!"));
-      }
-      title.append(task.title || "");
-      const bar = el("span", "mc-tc-bar");
-      bar.title = tr("{n} % done", { n: pct });
-      bar.append(el("i", "mc-tc-fill"));
-      const num = el("span", "mc-tc-pct", `${pct} %`);
-      card.append(el("span", "mc-tc-stripe"), title, num, bar);
-      const due = dueText(task);
-      const start = dateText(task.entryDate);
-      if (due || start) {
-        const row = el("div", "mc-tc-row mc-tc-due", start && due ? `${start} – ${due.text}` : due ? due.text : start);
-        row.dataset.icon = "calendar";
-        row.toggleAttribute("data-overdue", !!due?.overdue);
-        card.append(row);
-      }
-      const where = task.getProperty?.("LOCATION");
-      if (where) {
-        const row = el("div", "mc-tc-row mc-tc-where", where);
-        row.dataset.icon = "location";
-        card.append(row);
-      }
-      const note = (task.descriptionText || task.getProperty?.("DESCRIPTION") || "").trim();
-      if (note) {
-        card.append(el("div", "mc-tc-note", note));
-      }
-      // Kategorien als Kapseln; eine Liste mit ⚠️ im Namen (iCloud: nicht mehr
-      // abgeglichen) ebenso – die Liste selbst zeigt der Streifen
-      const chips = task.getCategories?.() || [];
-      if (/⚠/.test(task.calendar?.name || "")) {
-        chips.unshift(task.calendar.name);
-      }
-      if (chips.length) {
-        const cats = el("div", "mc-tc-cats");
-        cats.append(...chips.map(c => el("span", "mc-tc-chip", c)));
-        card.append(cats);
-      }
-      // Suchtreffer gelb hinterlegt wie in der Mail (Suchfeld oben filtert die Liste)
-      if (term) {
-        for (const part of card.querySelectorAll(".mc-tc-title, .mc-tc-where, .mc-tc-note, .mc-tc-chip")) {
-          markHits(part, term);
-        }
-      }
-      // (Streifen, Strich und Zahl reichen über alle Zeilen der Karte)
-      card.style.setProperty("--mc-tc-rows", card.children.length - 3);
       return card;
     });
+    list.__mcBuilt = built; // (Zahl neu gebauter Karten des letzten Aufbaus, für die Prüfung)
     // (eine Zeile in Bearbeitung nicht umhängen – sie verlöre den Fokus)
     if (doc.documentElement.hasAttribute("mc-task-board")) {
       renderBoard(tasks, cards);
@@ -8817,7 +9259,18 @@ function hookTaskCards(win, restorers) {
       }
       editing.before(...cards);
     } else {
-      list.replaceChildren(...cards, newTaskRow());
+      // (in „Completed“ ohne Zeile „New Task“: eine neue Aufgabe wäre dort sofort verschwunden)
+      const listKey = Services.prefs.getCharPref("extensions.mailcards.taskList", "all");
+      const withRow = listKey != "completed";
+      // (stimmt die Reihenfolge schon, nichts umhängen; eine Zeile „New Task“ nach
+      // beendeter Eingabe noch mit data-editing wird dagegen durch eine frische ersetzt)
+      const now = [...list.children];
+      const last = now[cards.length];
+      const same = now.length == cards.length + (withRow ? 1 : 0) && cards.every((c, i) => now[i] == c) &&
+        (!withRow || (last.classList.contains("mc-tc-new") && !last.hasAttribute("data-editing")));
+      if (!same) {
+        list.replaceChildren(...cards, ...(withRow ? [newTaskRow()] : []));
+      }
     }
     list.toggleAttribute("data-focused", doc.activeElement == tree);
     // Wechsel von gescrollten Karten zu Kanban (und zurück): die Liste steht
@@ -8828,14 +9281,12 @@ function hookTaskCards(win, restorers) {
     enhancer?.updateListHeader?.(win); // Anzahl im Listenkopf
   };
   // Kanban-Ansicht: drei Spalten nach Fortschritt – „Not Started“ (0 %),
-  // „In Progress“ (1–99 %), „Completed“ (100 % bzw. erledigt), je mit Anzahl im
+  // „In Progress“ (1–99 % oder Status in Arbeit), „Completed“ (100 % bzw. erledigt), je mit Anzahl im
   // Kopf; „New Task“ unter der ersten Spalte. Die Karten sind dieselben wie in
   // der Kartenansicht (Auswahl, Kreis, Kontextmenü, Doppelklick gleich)
   const BOARD_COLUMNS = [["todo", "Not Started"], ["doing", "In Progress"], ["done", "Completed"]];
-  const stageOf = task => {
-    const pct = task.percentComplete || 0;
-    return task.isCompleted || pct >= 100 ? 2 : pct > 0 ? 1 : 0;
-  };
+  // (eine Regel für Spalten und Details: Status „in Arbeit“ zählt auch ohne Prozentwert)
+  const stageOf = taskStage;
   const renderBoard = (tasks, cards) => {
     const groups = BOARD_COLUMNS.map(() => []);
     cards.forEach((card, i) => groups[stageOf(tasks[i])].push(card));
@@ -8979,7 +9430,15 @@ function hookTaskCards(win, restorers) {
       if (!enhancer) {
         return false;
       }
-      enhancer.openQuickCreate(win, "task", null, null, { values: { title: task.title, calendar: calendar.id }, uid: task.id });
+      // (Titel wörtlich, Merkmale der Liste mitgeben: das Schnellfenster hat dafür keine Felder)
+      const keep = {
+        due: task.dueDate?.isValid ? new Date(task.dueDate.year, task.dueDate.month, task.dueDate.day) : null,
+        priority: task.priority || 0,
+        archived: isTaskArchived(task),
+        inProgress: task.status == "IN-PROCESS",
+      };
+      enhancer.openQuickCreate(win, "task", null, null,
+        { values: { title: task.title, calendar: calendar.id }, uid: task.id, literal: true, keep });
       return true;
     });
   };
@@ -9032,7 +9491,7 @@ function hookTaskCards(win, restorers) {
         task.calendar = calendar;
         // (derselbe Titel noch einmal: dieselbe Kennung, siehe Schnellfenster)
         task.id = row.__mcRetry?.title == title ? row.__mcRetry.id : cal.getUUID();
-        // in „Today“ bzw. „Scheduled“ fällig heute – sonst verschwände sie gleich aus der Ansicht
+        // in „Today“ bzw. „Scheduled“ fällig heute, in „In Progress“ in Arbeit – sonst verschwände sie gleich aus der Ansicht
         const key = Services.prefs.getCharPref("extensions.mailcards.taskList", "all");
         if (key == "today" || key == "scheduled") {
           const due = cal.dtz.now();
@@ -9042,6 +9501,8 @@ function hookTaskCards(win, restorers) {
           task.priority = 1;
         } else if (key == "archived") {
           task.setProperty(TASK_ARCHIVED_PROP, "1");
+        } else if (key == "progress") {
+          setTaskStage(task, 1); // „in Arbeit“ mit 50 % (Thunderbirds Filter braucht den Prozentwert)
         }
         win.doTransaction("add", task, calendar, null, null).catch(e => {
           log("new task error", String(e).slice(0, 160));
@@ -9151,6 +9612,14 @@ function hookTaskCards(win, restorers) {
   });
   list.addEventListener("contextmenu", event => {
     event.preventDefault();
+    // SWI3w: langes Drücken schickt kein mousedown – die gedrückte Karte erst hier wählen (beim
+    // Rechtsklick ist sie es schon)
+    const at = indexOf(event);
+    const touchSel = tree.view?.selection;
+    if (touchSel && at >= 0 && !touchSel.isSelected(at)) {
+      touchSel.select(at);
+      tree.currentIndex = at;
+    }
     const menu = doc.getElementById(tree.getAttribute("context") || "taskitem-context-menu");
     // wie für Thunderbirds Aufgabenliste: die Varianten der Today-Pane aus
     // (seine Menülogik findet in den Karten keine Aufgabenliste und ließ
@@ -9169,7 +9638,10 @@ function hookTaskCards(win, restorers) {
     tree.dispatchEvent(trigger);
     menu?.openPopupAtScreen(event.screenX, event.screenY, true, trigger);
   });
-  const prefObs = () => schedule();
+  const prefObs = () => {
+    full = true;
+    schedule();
+  };
   Services.prefs.addObserver(TASK_VIEW_PREF, prefObs);
   win.addEventListener("unload", () => Services.prefs.removeObserver(TASK_VIEW_PREF, prefObs), { once: true });
   // Suchbegriff geändert: Markierungen neu (auch wenn die Treffer gleich bleiben)
@@ -9180,7 +9652,10 @@ function hookTaskCards(win, restorers) {
   const fieldMo = field ? new win.MutationObserver(() => enhancer?.updateListHeader?.(win)) : null;
   fieldMo?.observe(field, { attributes: true, attributeFilter: ["readonly", "aria-disabled", "value", "placeholder"] });
   // (Mitternacht: „Heute“/„Morgen“ und überfällig neu)
-  const timer = win.setInterval(schedule, 10 * 60 * 1000);
+  const timer = win.setInterval(() => {
+    full = true;
+    schedule();
+  }, 10 * 60 * 1000);
   const toggleCmd = doc.getElementById("calendar_toggle_completed_command");
   const onToggle = event => {
     const sel = tree.selectedTasks || [];
@@ -9775,6 +10250,44 @@ function hookAllContactsLabel(cw, restorers) {
   });
 }
 
+// Langes Drücken am Touchscreen (SWI3w): Gecko schickt dafür „contextmenu“ mit der linken Taste (unter Windows beim
+// Loslassen, unter Linux beim Halten). Thunderbird hält alles außer Taste 2 für die Tastatur und öffnet das Menü für
+// die ausgewählte Zeile statt für die gedrückte – „Löschen“ träfe die falsche Mail. Darum an der Liste abfangen und
+// an derselben Stelle als Rechtsklick weiterschicken; Maus, Trackpad und Tastatur bleiben unberührt. Gehört wird
+// an der Liste, nicht am Fenster (dort hört ggf. das Ziehen mit dem Finger zuerst)
+const TOUCH_SOURCE = 5; // MouseEvent.MOZ_SOURCE_TOUCH
+function hookTouchMenu(el, restorers) {
+  if (!el || el.__mcTouchMenu) {
+    return;
+  }
+  el.__mcTouchMenu = true;
+  const win = el.ownerDocument.defaultView;
+  const onMenu = event => {
+    if (event.button == 2 || (event.inputSource ?? event.mozInputSource) != TOUCH_SOURCE) {
+      return;
+    }
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    event.target.dispatchEvent(new win.MouseEvent("contextmenu", {
+      bubbles: true,
+      cancelable: true,
+      composed: true,
+      view: win,
+      button: 2,
+      buttons: 2,
+      clientX: event.clientX,
+      clientY: event.clientY,
+      screenX: event.screenX,
+      screenY: event.screenY,
+    }));
+  };
+  el.addEventListener("contextmenu", onMenu, true);
+  restorers.push(() => {
+    el.removeEventListener("contextmenu", onMenu, true);
+    delete el.__mcTouchMenu;
+  });
+}
+
 // Adressbuch wie Apple Kontakte: nie eine Kontaktliste ohne gewählten Kontakt.
 // Beim Öffnen und nach jedem Neuaufbau der Liste (Buchwechsel, Suche, Löschen)
 // den zuletzt gewählten Kontakt wieder wählen, sonst den ersten Kontakt aus
@@ -9988,10 +10501,41 @@ function hookFolderContextExtras(a3, restorers) {
     item.setAttribute("label", label || src?.getAttribute("label") || id);
     item.addEventListener("command", () => {
       const folder = a3.folderPaneContextMenu?.activeFolder;
-      if (folder && folder != a3.gFolder) {
-        a3.displayFolder(folder);
+      const run = () => {
+        // nie am falschen Ordner: nur, wenn der gezeigte Ordner der gemeinte ist
+        if (folder && a3.gFolder != folder) {
+          log("folder command skipped, folder not shown", command);
+          return;
+        }
+        a3.commandController?.doCommand(command);
+      };
+      if (!folder || folder == a3.gFolder) {
+        a3.setTimeout(run, 0);
+        return;
       }
-      a3.setTimeout(() => a3.commandController?.doCommand(command), 0);
+      // (läuft eine Suche, zöge sie sofort in den Ordner um und der Befehl träfe den Suchordner:
+      // mailliste.js „leave“ wartet, bis der Befehl am Ordner gelaufen ist)
+      mailWin.__mcHoldSearch = true;
+      const release = () => {
+        mailWin.__mcHoldSearch = false;
+        const later = mailWin.__mcSearchLeave;
+        mailWin.__mcSearchLeave = null;
+        later?.();
+      };
+      try {
+        a3.displayFolder(folder);
+      } catch (e) {
+        log("folder command displayFolder", e);
+        release();
+        return;
+      }
+      a3.setTimeout(() => {
+        try {
+          run();
+        } finally {
+          release();
+        }
+      }, 0);
     });
     return item;
   };
@@ -10213,6 +10757,14 @@ function addTypeSwitch(iw) {
       } catch (e) {
         log("type switch save error", String(e).slice(0, 120));
       }
+      // Datum, Uhrzeit und Wiederholung aus dem Stand des Dialogs (saved); null, wenn er sich nicht lesen ließ
+      const date = name => {
+        try {
+          return saved?.[name]?.clone() || null;
+        } catch {
+          return null;
+        }
+      };
       const location = saved?.getProperty?.("LOCATION") || "";
       const description = saved?.descriptionText ? saved : null;
       // dazu Teilnehmer (mit Organisator), Erinnerungen, Kategorien und Anhänge – auch sie wären sonst ohne Rückfrage weg
@@ -10227,10 +10779,9 @@ function addTypeSwitch(iw) {
       const alarms = list(x => x.getAlarms());
       const categories = list(x => x.getCategories());
       const attachments = list(x => x.getAttachments());
-      const more = attendees.length || alarms.length || categories.length || attachments.length;
-      // Vorlage für die andere Art wie Thunderbird sie ohne Vorlage anlegt, plus Ort, Notiz und das Übrige
+      // Vorlage für die andere Art wie Thunderbird sie ohne Vorlage anlegt, plus Datum, Wiederholung, Ort, Notiz und das Übrige
       const template = (Cls, ...dates) => {
-        if ((!location && !description && !more) || typeof main.setDefaultItemValues != "function") {
+        if (typeof main.setDefaultItemValues != "function") {
           return null;
         }
         const item = new Cls();
@@ -10249,7 +10800,17 @@ function addTypeSwitch(iw) {
           attendees.forEach(a => item.addAttendee(a.clone()));
           if (alarms.length) {
             item.clearAlarms();
-            alarms.forEach(a => item.addAlarm(a.clone()));
+            // Termin › Aufgabe: der Beginn ist jetzt die Fälligkeit; Aufgabe ohne Start › Termin: die Fälligkeit ist jetzt der Beginn
+            const R = Ci.calIAlarm;
+            const [from, to] = isEvent ? [R.ALARM_RELATED_START, R.ALARM_RELATED_END] : [R.ALARM_RELATED_END, R.ALARM_RELATED_START];
+            const turn = isEvent || !date("entryDate");
+            alarms.forEach(a => {
+              const c = a.clone();
+              if (turn && c.related == from) {
+                c.related = to;
+              }
+              item.addAlarm(c);
+            });
           }
           if (categories.length) {
             item.setCategories(categories);
@@ -10257,6 +10818,20 @@ function addTypeSwitch(iw) {
           attachments.forEach(a => item.addAttachment(a.clone()));
         } catch (e) {
           log("type switch copy error", String(e).slice(0, 120));
+        }
+        // Wiederholung: Kopie der gewählten; eine Aufgabe braucht dafür einen Start (repeatStartFix)
+        try {
+          const info = saved?.recurrenceInfo;
+          if (info && (item.isEvent() || item.dueDate)) {
+            if (item.isTodo() && repeatStartFix(!!item.entryDate, !!item.dueDate) == "copyDue") {
+              item.entryDate = item.dueDate.clone();
+            }
+            const copy = info.clone();
+            copy.item = item;
+            item.recurrenceInfo = copy;
+          }
+        } catch (e) {
+          log("type switch repeat error", String(e).slice(0, 120));
         }
         return item;
       };
@@ -10266,12 +10841,19 @@ function addTypeSwitch(iw) {
       main.setTimeout(() => {
         if (mode == "task") {
           const { CalTodo } = ChromeUtils.importESModule("resource:///modules/CalTodo.sys.mjs");
-          const todo = template(CalTodo, null, null, start);
-          (main.createTodoWithDialog.__mcOrig || main.createTodoWithDialog)(calendar, null, title, todo, start);
+          // Fälligkeit = Beginn des Termins (wie im Schnellfenster); ganztägig bleibt es ein Tag ohne Uhrzeit
+          const due = date("startDate") || start;
+          const todo = template(CalTodo, null, due, start);
+          // (Vorgabe „Erinnerung für Aufgaben: an“ setzt den Start auf die jetzige Uhrzeit: nie nach der Fälligkeit)
+          if (todo?.entryDate && todo.dueDate && todo.entryDate.compare(todo.dueDate) > 0) {
+            todo.entryDate = todo.dueDate.clone();
+          }
+          (main.createTodoWithDialog.__mcOrig || main.createTodoWithDialog)(calendar, due, title, todo, start);
         } else {
           const { CalEvent } = ChromeUtils.importESModule("resource:///modules/CalEvent.sys.mjs");
-          const event = template(CalEvent, start, end, main.currentView?.()?.selectedDay?.clone?.() || null);
-          main.createEventWithDialog(calendar, start, end, title, event);
+          const span = saved ? eventSpanOfTask(date("entryDate"), date("dueDate")) : { start, end };
+          const event = template(CalEvent, span.start, span.end, main.currentView?.()?.selectedDay?.clone?.() || null);
+          main.createEventWithDialog(calendar, span.start, span.end, title, event);
         }
       }, 0);
     });
@@ -10883,7 +11465,7 @@ function downloadStarredForOffline(w) {
       const hdrs = starred.filter(h => !(h.flags & Ci.nsMsgMessageFlags.Offline));
       result.already += starred.length - hdrs.length;
       if (hdrs.length) {
-        f.downloadMessagesForOffline(hdrs, w.msgWindow);
+        f.downloadMessagesForOffline(hdrs, userAction(null));
         result.queued += hdrs.length;
       }
     } catch (e) {
@@ -11214,7 +11796,7 @@ function haloSections() {
   try {
     const scope = {};
     Services.scriptloader.loadSubScript("resource://mailcards/options/sections.js", scope);
-    return scope.SECTIONS(english => tr(english));
+    return scope.SECTIONS(english => tr(english), IS_MAC);
   } catch (e) {
     log("halo sections error", String(e).slice(0, 120));
     return [];
@@ -12188,6 +12770,11 @@ class CardEnhancer {
                 this.hookAddressSearch(doc);
                 hookFindbarDone(doc);
                 hookMessageScrollEdge(doc);
+                try {
+                  hookDarkSwitch(win, { push: fn => this.addWinRestorer(win, fn) });
+                } catch (e) {
+                  log("dark switch error", e);
+                }
                 this.hookMessageSearchPause(doc);
               }
               // Nachricht im eigenen Fenster: Knöpfe im Mailkopf zeigen
@@ -12871,6 +13458,43 @@ class CardEnhancer {
     set.add(fn);
   }
 
+  // UxPoQ: ab 100 ungelesenen zeigt der Zähler „99+“ (Merkmal mc-many, Rest in userChrome.css)
+  hookChatBadge(w) {
+    const button = w.document.getElementById("chatButton");
+    const badge = button?.querySelector(".spaces-badge-container");
+    if (!badge) {
+      return;
+    }
+    const sync = () => {
+      let count = 0;
+      try {
+        count = JSON.parse(badge.getAttribute("data-l10n-args") || "{}").count ?? Number(badge.textContent);
+      } catch {
+        count = Number(badge.textContent);
+      }
+      button.toggleAttribute("mc-many", chatBadgeMany(count));
+    };
+    const observer = new w.MutationObserver(sync);
+    observer.observe(badge, { attributes: true, childList: true, characterData: true, subtree: true });
+    sync();
+    this.addWinRestorer(w, () => {
+      observer.disconnect();
+      button.removeAttribute("mc-many");
+    });
+  }
+
+  // Löschtaste auf eigenen Bedienelementen abbrechen (strayDeleteKey), je Dokument einmal: Hauptfenster
+  // und jeder Mail-Tab. Nur preventDefault, kein stopPropagation: eigene Hörer (Zeitfeld) bekommen die Taste weiter
+  hookStrayDelete(win) {
+    const onKey = event => {
+      if (strayDeleteKey(event)) {
+        event.preventDefault();
+      }
+    };
+    win.addEventListener("keydown", onKey, true);
+    this.addWinRestorer(win, () => win.removeEventListener("keydown", onKey, true));
+  }
+
   watchMainWindow(w) {
     if (this.mainWindows.has(w)) {
       return;
@@ -12887,6 +13511,8 @@ class CardEnhancer {
     let sidebarTip = null;
     let newPopup = null;
     this.hookMinWindowWidth(w);
+    this.hookStrayDelete(w);
+    this.hookChatBadge(w);
     // Leerer Chat: Thunderbird fokussiert den Standardknopf („Get started“)
     // per Skript, Gecko zeigt dann dauerhaft den Fokusring – Fokus behalten
     // (Return löst ihn aus), den Ring aber nur bei Tastaturbedienung zeigen
@@ -13115,8 +13741,11 @@ class CardEnhancer {
           const start = rectOf(first).left;
           setBarVar(d, "--mc-tab-offset", `${Math.max(0, Math.round(pinned.right + 12 - start))}px`);
         }
+        d.documentElement.removeAttribute("mc-search-wide");
         return;
       }
+      // blenden die Knöpfe links vom offenen Suchfeld aus (Kalender, Chat; Urb0c)?
+      let searchWide = false;
       const inContent = el.ownerDocument != d;
       const shift = inContent ? rectOf(tab.browser).left : 0;
       const r = rectOf(el);
@@ -13372,7 +14001,13 @@ class CardEnhancer {
           // (das Suchfeld ist höchstens so breit wie sein Text, oft unter 160 px)
           const sWant = Math.min(160, parseFloat(sLi.style.getPropertyValue("--mc-search-fit")) || 160);
           edge = Math.max(sideEdge, Math.min(edge, s.right - 12 - sWant - tb.width));
-          setBarVar(d, "--mc-chat-search-max", `${Math.max(40, Math.floor(s.right - (edge + tb.width) - 12))}px`);
+          // per Klick geöffnet (mc-search-open) wächst das Feld bei festem rechtem Ende auf seine offene Breite;
+          // reicht die Lücke nicht, blenden die Chat-Knöpfe aus, statt dass sie rücken oder überdeckt werden (Urb0c)
+          const room = Math.max(40, Math.floor(s.right - (edge + tb.width) - 12));
+          const need = sLi.hasAttribute("mc-search-open") ? searchOpenWidth(parseFloat(sLi.style.getPropertyValue("--mc-search-fit")),
+            !!sLi.querySelector("global-search-bar[mc-caps]")) : 0;
+          setBarVar(d, "--mc-chat-search-max", `${Math.max(room, need)}px`);
+          searchWide = room < need;
         }
       }
       setBarVar(d, "--mc-tab-offset", `${Math.max(0, Math.round(edge - start))}px`);
@@ -13417,12 +14052,21 @@ class CardEnhancer {
         setVar(toggle2, "--mc-toggle-half", `${Math.ceil(toggle2.offsetWidth / 2)}px`);
         // Suchfeld im Kalender nie unter der mittigen Umschaltung (Windows:
         // Fenstertasten und ≡-Menü nehmen rechts Platz weg)
-        const search = rectOf(d.querySelector('#unifiedToolbarContent > li[item-id="search-bar"]'));
+        const sLi = d.querySelector('#unifiedToolbarContent > li[item-id="search-bar"]');
+        const search = rectOf(sLi);
         if (search?.width) {
           const tr = rectOf(toggle2);
-          setBarVar(d, "--mc-cal-search-max", `${Math.max(40, Math.floor(search.right - tr.right - 12))}px`);
+          // per Klick geöffnet wächst das Feld bei festem rechtem Ende auf seine offene Breite; reicht die Lücke
+          // nicht, blendet die Umschaltung aus (sie bleibt messbar, visibility), nichts rückt (Urb0c)
+          const room = Math.max(40, Math.floor(search.right - tr.right - 12));
+          const need = sLi.hasAttribute("mc-search-open") ? searchOpenWidth(parseFloat(sLi.style.getPropertyValue("--mc-search-fit")),
+            !!sLi.querySelector("global-search-bar[mc-caps]")) : 0;
+          setBarVar(d, "--mc-cal-search-max", `${Math.max(room, need)}px`);
+          searchWide ||= tab.mode.name == "calendar" && room < need;
         }
       }
+      // in allen anderen Bereichen weicht nichts dem Suchfeld
+      d.documentElement.toggleAttribute("mc-search-wide", searchWide);
     };
     // Mindestbreite des Fensters in der Mail im eigenen Tab: so breit, dass rechts
     // vom Seitenleisten-Knopf die Pillen, die nie weichen (Abrufen + Verfassen),
@@ -13453,6 +14097,7 @@ class CardEnhancer {
       }
     };
     this.restorers.push(() => clearCaptionStart(w.document));
+    this.restorers.push(() => w.document.documentElement.removeAttribute("mc-search-wide"));
     this.restorers.push(() => {
       if (w.__mcMinWidth) {
         w.document.documentElement.style.removeProperty("min-width");
@@ -13527,10 +14172,14 @@ class CardEnhancer {
         before = now;
       }
     };
+    // Darf sich das Feld öffnen? In der Mail, wenn es wegen weichender Pillen die Lupe ist; in Kalender und Chat,
+    // wenn es schmaler ist als offen: dort blenden dafür die Knöpfe links daneben aus (mc-search-wide, Urb0c)
+    const searchMayOpen = li => searchOpens(w.document) ? !!li.parentNode?.hasAttribute("mc-search-lupe")
+      : searchLack(rectOf(li)?.width || 0, true, false, parseFloat(li.style.getPropertyValue("--mc-search-fit")),
+        !!li.querySelector("global-search-bar[mc-caps]")) > 0;
     const openSearch = e => {
       const li = searchLiOf(e);
-      // (nur, wenn es wegen weichender Pillen die Lupe ist)
-      if (!li || li.hasAttribute("mc-search-open") || !li.parentNode?.hasAttribute("mc-search-lupe") || !searchOpens(w.document)) {
+      if (!li || li.hasAttribute("mc-search-open") || !searchMayOpen(li)) {
         return;
       }
       // schwebt die Seitenleiste (⌘K, während sie offen ist), steht die Leiste oben still und das Feld bliebe 40 px
@@ -13568,7 +14217,7 @@ class CardEnhancer {
       const open = li.hasAttribute("mc-search-open"), busy = searchBusy(li) || afterFloat && li.matches(":focus-within");
       if (open && !busy && !li.matches(":focus-within")) {
         glideSearch(w, () => li.removeAttribute("mc-search-open"), relayoutToolbar, 200);
-      } else if (!open && busy && li.parentNode.hasAttribute("mc-search-lupe") && searchOpens(w.document)) {
+      } else if (!open && busy && searchMayOpen(li)) {
         glideSearch(w, () => li.setAttribute("mc-search-open", ""), relayoutToolbar, 250);
       }
     }, 0);
@@ -15102,6 +15751,12 @@ class CardEnhancer {
           } catch (e) {
             log("last contact error", e);
           }
+          try {
+            hookTouchMenu(cw.cardsPane?.cardsList, winRestorers);
+            hookTouchMenu(cw.booksList, winRestorers);
+          } catch (e) {
+            log("touch menu error", e);
+          }
         }
         if (!cw || !CONTENT_PAGES.test(url) || cw.__mcSheet == uri || cw.__mcTheme) {
           continue;
@@ -16146,6 +16801,10 @@ class CardEnhancer {
       },
     };
     this.restorers.push(() => CalSearch.remove(w));
+    // Fenster zu bei offener Suche: Beobachter sofort abmelden. Thunderbirds Sammelkalender des Fensters bleibt an
+    // den Kalendern angemeldet (beim Schließen meldet Thunderbird nur seinen Verwalter-Beobachter ab); der Beobachter
+    // liefe sonst auf dem geschlossenen Fenster weiter und hielte es fest
+    w.addEventListener("unload", () => w.__mcCalSearch && CalSearch.unwatch(w), { once: true });
     const currentTarget = () => {
       const tab = w.document.getElementById("tabmail")?.currentTabInfo;
       const target = SEARCH_TARGETS[tab?.mode?.name];
@@ -16206,6 +16865,8 @@ class CardEnhancer {
       // Kapseln der Mail-Suche nur im Mail-Space zeigen; beim Wechsel das
       // Vorschlagsmenü schließen (nicht im Sekundentakt von markTab ohne Wechsel)
       if (!sameTab) {
+        // getippter, noch nicht gestarteter Begriff gehört zum verlassenen Tab: nicht im neuen suchen
+        w.clearTimeout(w.__mcMailSearchTimer);
         this.closeSearchSuggest(w);
       }
       this.renderSearchCaps(w);
@@ -16356,7 +17017,8 @@ class CardEnhancer {
     // Nur in der Kartenansicht wirksam, in der Tabelle daher ausgegraut
     // Darstellung → „Show with Light Background“ wie Apple Mail: die gerade
     // angezeigte Nachricht im Dunkelmodus ohne Umfärbung hell zeigen; gilt nur
-    // für sie (die nächste Nachricht ist wieder dunkel)
+    // für sie (die nächste Nachricht ist wieder dunkel). Umfärben und
+    // Zurückgeben ohne Neuladen übernimmt hookDarkSwitch (liest mw.__mcLight)
     const hookLightMessage = () => {
       const d = w.document;
       const anchorItem = d.getElementById("viewBodyMenu");
@@ -16370,7 +17032,7 @@ class CardEnhancer {
           return;
         }
         mw.__mcLightPatched = true;
-        const origDisplay = mw.displayMessage, origAdapt = mw.adaptMessageForDarkMode;
+        const origDisplay = mw.displayMessage;
         const pane = () => mw.getMessagePaneBrowser?.();
         // andere Nachricht: wieder wie eingestellt (dunkel)
         mw.displayMessage = function (uri, ...rest) {
@@ -16379,12 +17041,11 @@ class CardEnhancer {
             try {
               pane().browsingContext.prefersColorSchemeOverride = "none";
             } catch {} // gewollt: Nachrichtenbereich schon weg
+            mw.__mcDarkSwitch?.syncLight();
           }
           return origDisplay.call(this, uri, ...rest);
         };
-        Object.defineProperty(mw, "adaptMessageForDarkMode", { configurable: true, writable: true,
-          value: browser => (mw.__mcLight && mw.__mcLight == mw.gMessageURI ? undefined : origAdapt(browser)) });
-        patched.add([mw, origDisplay, origAdapt]);
+        patched.add([mw, origDisplay]);
       };
       const current = () => tabmail?.currentAboutMessage || d.getElementById("messageBrowser")?.contentWindow || null;
       const item = d.createXULElement("menuitem");
@@ -16404,7 +17065,23 @@ class CardEnhancer {
         } catch (e) {
           log("light message error", e);
         }
-        mw.ReloadMessage?.();
+        // ohne Neuladen: auf hell das Gemerkte zurückgeben, auf dunkel neu umfärben;
+        // ohne Gemerktes (oder ältere Thunderbird-Fassung) wie bisher neu laden
+        const ds = mw.__mcDarkSwitch, browser = mw.getMessagePaneBrowser?.();
+        try {
+          if (ds && light && ds.kept.has(browser?.contentDocument)) {
+            ds.restore(browser.contentDocument);
+          } else if (ds && !light && browser?.contentDocument) {
+            ds.adapt(browser);
+          } else {
+            mw.ReloadMessage?.();
+          }
+        } catch (e) {
+          log("light message error", e);
+          mw.ReloadMessage?.();
+        } finally {
+          ds?.syncLight();
+        }
       });
       anchorItem.after(item);
       const viewPopup = d.getElementById("menu_View_Popup");
@@ -16422,14 +17099,14 @@ class CardEnhancer {
       this.restorers.push(() => {
         viewPopup?.removeEventListener("popupshowing", onView);
         item.remove();
-        for (const [mw, origDisplay, origAdapt] of patched) {
+        for (const [mw, origDisplay] of patched) {
           try {
             if (mw.__mcLight) {
               mw.getMessagePaneBrowser().browsingContext.prefersColorSchemeOverride = "none";
             }
             mw.displayMessage = origDisplay;
-            Object.defineProperty(mw, "adaptMessageForDarkMode", { configurable: true, writable: true, value: origAdapt });
             delete mw.__mcLight;
+            mw.__mcDarkSwitch?.syncLight();
             delete mw.__mcLightPatched;
           } catch {} // gewollt: Fenster schon geschlossen, Rückbau nicht mehr nötig
         }
@@ -18822,6 +19499,36 @@ class CardEnhancer {
           finish(true);
         }
       };
+      // Alt+Pfeil auf dem fokussierten Symbol verschiebt den Bereich um einen Platz (wie Ziehen, Board …U7Hbw)
+      const onOrderKey = event => {
+        const button = event.target.closest?.(".spaces-toolbar-button");
+        if (!event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && ["ArrowUp", "ArrowDown", "Home", "End"].includes(event.key) &&
+          button && d.documentElement.hasAttribute("mc-spaces-order") && w.gSpacesToolbar?.setFocusButton) {
+          // nach dem Umstellen folgt der Fokus der sichtbaren, nicht der Dokument-Reihenfolge: alle sichtbaren Knöpfe der
+          // Leiste, auch die anderer Add-ons und der Überlauf-Knopf (beide haben in Thunderbird immer eine id), gezeichnet
+          const drawn = [...bar.querySelectorAll(".spaces-toolbar-button:not([hidden])")]
+            .map(b => ({ b, r: b.getBoundingClientRect() })).filter(x => x.r.height > 0)
+            .sort((a, b) => a.r.top - b.r.top).map(x => x.b);
+          const target = d.getElementById(SpacesOrder.neighbor(drawn.map(b => b.id), button.id, event.key));
+          if (target) {
+            event.preventDefault();
+            event.stopPropagation();
+            w.gSpacesToolbar.setFocusButton(target, true);
+          }
+          return;
+        }
+        if (!event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || event.getModifierState?.("AltGraph") || (event.key != "ArrowUp" && event.key != "ArrowDown") || !button || !SpacesOrder.IDS.includes(button.id) || w.__mcSpacesAnimating) {
+          return;
+        }
+        event.preventDefault();
+        event.stopPropagation(); // sonst wandert Thunderbirds Fokus mit dem Pfeil weiter
+        const ids = SpacesOrder.step(visible().map(b => b.id), button.id, event.key);
+        if (ids) {
+          SpacesOrder.save(ids); // der Beobachter der Einstellung wendet an
+          button.focus();
+        }
+      };
+      bar.addEventListener("keydown", onOrderKey, true);
       bar.addEventListener("pointerdown", onDown);
       bar.addEventListener("pointermove", onMove);
       bar.addEventListener("pointerup", onUp);
@@ -18867,6 +19574,7 @@ class CardEnhancer {
       w.addEventListener("unload", unobserve, { once: true });
       this.restorers.push(() => {
         unobserve();
+        bar.removeEventListener("keydown", onOrderKey, true);
         bar.removeEventListener("pointerdown", onDown);
         bar.removeEventListener("pointermove", onMove);
         bar.removeEventListener("pointerup", onUp);
@@ -20676,6 +21384,7 @@ const SETTINGS = {
   discardTo: [DISCARD_PREF, "string", "archive"],
   weather: [WEATHER_PREF, "bool", false],
   weatherPlace: [WEATHER_PLACE_PREF, "string", ""],
+  timezoneSupport: [TIMEZONE_PREF, "bool", false],
   fifthSpace: [FIFTH_PREF, "string", "chat"],
   fifthSpaceAddon: [FIFTH_ADDON_PREF, "string", ""],
   fifthSpaceUrl: [FIFTH_URL_PREF, "string", ""],
@@ -20748,6 +21457,7 @@ this.mailCards = class extends ExtensionCommon.ExtensionAPI {
               if (Services.prefs.prefIsLocked(spec[0])) out.locked[key] = true;
             } catch {}
           }
+          out.timezoneSupport = timezoneSupport(); // (ohne eigene Wahl gilt Thunderbirds Häkchen)
           out.spacesOrderCustom = SpacesOrder.isCustom();
           out.thanksDue = Thanks.due();
           // fünfter Bereich: Bereiche fremder Erweiterungen zur Auswahl
@@ -20799,7 +21509,9 @@ this.mailCards = class extends ExtensionCommon.ExtensionAPI {
             if (url === null) throw new Error("not a web address");
             value = url;
           }
-          if (value === null || value === def) {
+          // die Zeitzone ausdrücklich speichern, sonst schaltete Thunderbirds altes Häkchen „Show Time Zones“
+          // sie wieder ein (timezoneSupport)
+          if ((value === null || value === def) && key != "timezoneSupport") {
             Services.prefs.clearUserPref(pref); // Standard: nichts im Profil speichern
           } else if (type == "bool") {
             Services.prefs.setBoolPref(pref, !!value);

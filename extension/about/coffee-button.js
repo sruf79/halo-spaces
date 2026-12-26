@@ -1,4 +1,4 @@
-// „Say Thanks“ wie im Comment Ranker (coffee-button.css): Tasse mit Dampf in
+// „Say Thanks“ (coffee-button.css): Tasse mit Dampf in
 // einen Knopf einsetzen; beim Darüberfahren steigt der Dampf von unten neu auf
 // und klingt nach dem Verlassen 7,5 s lang aus
 "use strict";

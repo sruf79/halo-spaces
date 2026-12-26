@@ -10,7 +10,7 @@
 <script src="thanks-pay.js" defer></script>
 <script src="halo.js" defer></script>
 </head>
-<body>
+<body class="info">
   <header>
     <img class="icon" src="icon.svg" alt="">
     <div>
@@ -32,13 +32,15 @@
     <button id="feedback" class="capsule">
       <span class="label" data-l10n-en="Send Feedback"></span>
     </button>
-    <button id="donate" class="capsule donate">
-      <span class="label" data-l10n-en="Say Thanks"></span>
-    </button>
-    <div id="thanks-fold" class="thanks-fold" inert>
-      <div class="thanks-inner">
-        <div class="thanks-box">
-          <p class="say" id="thanks-say"></p>
+    <div id="donate-grow" class="grow">
+      <button id="donate" class="capsule donate">
+        <span class="label" data-l10n-en="Say Thanks"></span>
+      </button>
+      <div id="thanks-fold" class="thanks-fold" inert>
+        <div class="thanks-inner">
+          <div class="thanks-box">
+            <p class="say" id="thanks-say"></p>
+          </div>
         </div>
       </div>
     </div>

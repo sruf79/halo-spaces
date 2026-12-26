@@ -1,83 +1,26 @@
-/* „Say Thanks“ wie der Danke-Knopf des Comment Ranker (Entscheidung des
-   Maintainers vom 5.11.2026, Variante A): Kapsel mit goldenem Ring, Tasse mit
-   Dampf, beim Überfahren ein kurzes goldenes Aufleuchten. Gemeinsam für die
-   Einstellungen (options.html) und das Info-Fenster (halo.html); den Dampf
-   startet coffee-button.js. Fällige Erinnerung (.due): Dampf läuft von selbst */
+/* „Say Thanks“: Tasse mit Dampf im Knopf. Grau wie jeder andere Knopf (Maintainer 15.12.2026,
+   Variante E; löst den goldenen Ring vom 5.11.2026 ab): Grund, Höhe und Innenabstand kommen von der
+   Seite (.capsule im Info-Fenster, button in den Einstellungen). Den Dampf startet coffee-button.js.
+   Fällige Erinnerung (.due): Dampf läuft von selbst */
 .coffee-btn {
-  --cb-gold: rgba(230, 170, 0, 0.95);
-  --cb-cream: #fff8e1;
-  --cb-flash: #FFE27A;
-  --cb-bg: var(--cb-cream);
-  --cb-fg: #333;
-  --cb-ring-in: inset 0 1.5px 0 rgba(255, 255, 255, 0.95);
   --cb-steam1: rgba(140, 140, 140, 0.5);
   --cb-steam2: rgba(160, 160, 160, 0.35);
   --cb-steam3: rgba(180, 180, 180, 0.2);
   --cb-steam-sh: rgba(120, 120, 120, 0.2);
-  display: inline-flex !important;
+  display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 6px;
-  height: 32px !important;
-  padding: 0 16px !important;
-  border: 0 !important;
-  border-radius: 999px !important;
-  font: inherit;
-  font-size: calc(13px * var(--mt-font-scale, 1));
-  font-weight: 600 !important;
-  color: var(--cb-fg) !important;
-  background: var(--cb-bg) !important;
-  box-shadow: var(--cb-ring-in), 0 0 0 2px var(--cb-gold), 0 2px 6px rgba(0, 0, 0, 0.12) !important;
   white-space: nowrap;
   cursor: default;
 }
 
 @media (prefers-color-scheme: dark) {
   .coffee-btn {
-    --cb-bg: color-mix(in srgb, #e6aa00 16%, #1e1e20);
-    --cb-fg: #f5e6c4;
-    --cb-ring-in: inset 0 1px 0 rgba(255, 255, 255, 0.08);
     --cb-steam1: rgba(220, 220, 220, 0.45);
     --cb-steam2: rgba(210, 210, 210, 0.3);
     --cb-steam3: rgba(200, 200, 200, 0.18);
     --cb-steam-sh: rgba(230, 230, 230, 0.15);
-  }
-}
-
-.coffee-btn:focus-visible {
-  outline: 2px solid AccentColor;
-  outline-offset: 3px;
-}
-
-.coffee-btn:hover {
-  animation: cb-flash 0.45s ease-out;
-}
-
-@keyframes cb-flash {
-  0% {
-    background-color: var(--cb-flash);
-    box-shadow: var(--cb-ring-in), 0 0 0 2px var(--cb-gold), 0 0 0 10px rgba(255, 200, 0, 0.45);
-  }
-  100% {
-    background-color: var(--cb-cream);
-    box-shadow: var(--cb-ring-in), 0 0 0 2px var(--cb-gold), 0 0 0 0 rgba(255, 200, 0, 0);
-  }
-}
-
-@media (prefers-color-scheme: dark) {
-  .coffee-btn:hover {
-    animation-name: cb-flash-dark;
-  }
-}
-
-@keyframes cb-flash-dark {
-  0% {
-    background-color: color-mix(in srgb, #ffc800 45%, #1e1e20);
-    box-shadow: var(--cb-ring-in), 0 0 0 2px var(--cb-gold), 0 0 0 10px rgba(255, 200, 0, 0.35);
-  }
-  100% {
-    background-color: var(--cb-bg);
-    box-shadow: var(--cb-ring-in), 0 0 0 2px var(--cb-gold), 0 0 0 0 rgba(255, 200, 0, 0);
   }
 }
 
@@ -150,7 +93,6 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .coffee-btn:hover,
   .coffee-btn .cb-wisp {
     animation: none;
   }

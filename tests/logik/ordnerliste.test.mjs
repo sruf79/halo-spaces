@@ -42,3 +42,199 @@ test("Gmail: einmal ausgeblendet erscheint die Zeile wieder, sobald Mails oder U
   gmailRowHide(li, { ...leer, hasSubFolders: true }, setAttr);
   assert.equal(li.hide, false);
 });
+
+// Zeilen-Attrappe für die Tastenwahl: zu = eingeklappt oder ausgeblendet an der Zeile selbst oder darüber
+const zeile = (name, { zu = false, gewaehlt = false, aufgeloest = false } = {}) => ({
+  name,
+  hasAttribute: a => a == "data-mc-flatten" && aufgeloest,
+  classList: { contains: k => k == "selected" && gewaehlt },
+  closest: () => (zu ? {} : null),
+});
+
+test("Ordnerliste Tasten: ausgeblendete und eingeklappte Zeilen werden übersprungen", () => {
+  const { folderKeyRows } = lade();
+  const a = zeile("Inbox"), b = zeile("Notizen", { zu: true }), c = zeile("Sent");
+  assert.deepEqual(folderKeyRows([a, b, c]).map(r => r.name), ["Inbox", "Sent"]);
+});
+
+test("Ordnerliste Tasten: eine gewählte, ausgeblendete Zeile bleibt erreichbar", () => {
+  const { folderKeyRows } = lade();
+  const a = zeile("Inbox"), b = zeile("Leer", { zu: true, gewaehlt: true });
+  assert.deepEqual(folderKeyRows([a, b]).map(r => r.name), ["Inbox", "Leer"]);
+});
+
+test("Ordnerliste Tasten: Thunderbirds gewählte Zeile ohne Klasse „selected“ (neu eingefügt, ausgeblendet) bleibt in rows", () => {
+  const { folderKeyRows } = lade();
+  const a = zeile("Inbox"), such = zeile("Suchordner", { zu: true });
+  assert.deepEqual(folderKeyRows([a, such], such).map(r => r.name), ["Inbox", "Suchordner"]);
+  assert.deepEqual(folderKeyRows([a, such], null).map(r => r.name), ["Inbox"]);
+});
+
+test("Ordnerliste Tasten: aufgelöste Zeile („[Gmail]“) fällt heraus, ihre Unterzeile bleibt, gewählt bleibt sie erreichbar", () => {
+  const { folderKeyRows } = lade();
+  const g = zeile("[Gmail]", { aufgeloest: true }), sub = zeile("Wichtig");
+  assert.deepEqual(folderKeyRows([g, sub]).map(r => r.name), ["Wichtig"]);
+  const gw = zeile("[Gmail]", { aufgeloest: true, gewaehlt: true });
+  assert.deepEqual(folderKeyRows([gw, sub]).map(r => r.name), ["[Gmail]", "Wichtig"]);
+});
+
+// Baum-Attrappe: Zeile mit style.order und optionalen Unterzeilen
+const baumZeile = (name, order, kinder) => {
+  const li = { name, localName: "li", style: { order }, children: [] };
+  li.querySelector = () => (kinder ? { children: kinder } : null);
+  return li;
+};
+
+test("Ordnerliste Tasten: Reihenfolge wie gezeichnet (order, bei Gleichstand wie im Dokument), Unterordner unter ihrer Zeile", () => {
+  const { folderDrawnOrder } = lade();
+  const sub1 = baumZeile("Sub1", ""), sub2 = baumZeile("Sub2", "");
+  const a = baumZeile("A", "10"), b = baumZeile("B", "1", [sub1, sub2]), c = baumZeile("C", ""), d = baumZeile("D", "");
+  const root = { children: [a, b, c, d] };
+  const alle = [a, sub1, b, c, d, sub2];
+  assert.deepEqual(Array.from(folderDrawnOrder(root, alle), r => r.name), ["C", "D", "B", "Sub1", "Sub2", "A"]);
+});
+
+test("Ordnerliste Tasten: „On My Mac“ kommt vor den Konten, solange diese nicht umsortiert sind", () => {
+  const { folderDrawnOrder } = lade();
+  const lokalSub = baumZeile("Papierkorb", "");
+  const kontoA = baumZeile("A", ""), lokal = baumZeile("Lokal", "", [lokalSub]);
+  const abschnitt = { dataset: { mode: "all" } };
+  const liste = { parentElement: abschnitt };
+  for (const k of [kontoA, lokal]) {
+    k.parentElement = liste;
+  }
+  lokal.dataset = { serverType: "none" };
+  kontoA.dataset = { serverType: "imap" };
+  const alle = [kontoA, lokal, lokalSub];
+  const frei = { children: [kontoA, lokal], hasAttribute: () => false };
+  assert.deepEqual(Array.from(folderDrawnOrder(frei, alle), r => r.name), ["Lokal", "Papierkorb", "A"]);
+  const gezogen = { children: [kontoA, lokal], hasAttribute: a => a == "mc-accounts-ordered" };
+  assert.deepEqual(Array.from(folderDrawnOrder(gezogen, alle), r => r.name), ["A", "Lokal", "Papierkorb"]);
+});
+
+test("Ordnerliste Tasten: Zeilen außerhalb des Gangs bleiben erhalten, nicht angefragte kommen nicht dazu", () => {
+  const { folderDrawnOrder } = lade();
+  const a = baumZeile("A", ""), b = baumZeile("B", ""), fremd = baumZeile("Fremd", "");
+  const root = { children: [a, b] };
+  assert.deepEqual(Array.from(folderDrawnOrder(root, [fremd, b]), r => r.name), ["B", "Fremd"]);
+});
+
+test("Ordnerliste Abschnitte: Taste klappt zu und wieder auf, Einstellung wird geändert", () => {
+  const { collapsedModesToggled } = lade();
+  assert.deepEqual(Array.from(collapsedModesToggled(["smart"], "tags", false)), ["smart", "tags"]);
+  assert.deepEqual(Array.from(collapsedModesToggled(["smart", "tags"], "smart", true)), ["tags"]);
+  assert.deepEqual(Array.from(collapsedModesToggled([], "smart", false)), ["smart"]);
+});
+
+test("Ordnerliste Abschnitte: Eingabe- und Leertaste auf dem Pfeil lösen aus, Pfeiltasten nicht", () => {
+  const { keyStation, keyStationPress } = lade();
+  const attrs = {};
+  const tw = { hasAttribute: a => a in attrs, setAttribute: (a, v) => (attrs[a] = v), removeAttribute: a => delete attrs[a] };
+  keyStation(tw, true, "Collapse Section");
+  let n = 0;
+  const taste = key => ({ key, target: tw, preventDefault() {}, stopPropagation() {} });
+  assert.equal(keyStationPress(taste("Enter"), tw, () => n++), true);
+  assert.equal(keyStationPress(taste(" "), tw, () => n++), true);
+  assert.equal(keyStationPress(taste("ArrowDown"), tw, () => n++), false);
+  assert.equal(n, 2);
+});
+
+// Pfeil rechts/links: Zeilen-Attrappe mit Eltern-Kette (classList, querySelector, contains, parentNode.closest)
+function seitenZeile(name, { eltern = null, offen = false, kinder = [] } = {}) {
+  const z = {
+    name, kinder, eltern,
+    classList: { contains: c => (c == "children" && kinder.length > 0) || (c == "collapsed" && kinder.length > 0 && !offen) },
+    querySelector: () => (kinder.length ? kinder[0] : null),
+    contains: r => kinder.some(k => k == r || k.contains(r)),
+    parentNode: { closest: () => eltern },
+  };
+  return z;
+}
+
+test("Ordnerliste Pfeil rechts: erstes Kind ausgeblendet, das zweite sichtbare wird gewählt", () => {
+  const { folderSideTarget } = lade();
+  const k1 = seitenZeile("k1"), k2 = seitenZeile("k2");
+  const lokal = seitenZeile("Lokal", { offen: true, kinder: [k1, k2] });
+  assert.equal(folderSideTarget([lokal, k2], lokal, true), k2);
+});
+
+test("Ordnerliste Pfeil rechts: erstes Kind sichtbar, zugeklappt oder ohne Kinder lässt Thunderbird machen", () => {
+  const { folderSideTarget } = lade();
+  const k1 = seitenZeile("k1"), k2 = seitenZeile("k2");
+  const offen = seitenZeile("Offen", { offen: true, kinder: [k1, k2] });
+  assert.equal(folderSideTarget([offen, k1, k2], offen, true), undefined);
+  const zu = seitenZeile("Zu", { offen: false, kinder: [k1, k2] });
+  assert.equal(folderSideTarget([zu], zu, true), undefined);
+  assert.equal(folderSideTarget([k1], k1, true), undefined);
+});
+
+test("Ordnerliste Pfeil rechts: erstes Kind sichtbar, aber ein anderes Kind steht gezeichnet davor, dieses wird gewählt", () => {
+  const { folderSideTarget } = lade();
+  const k1 = seitenZeile("k1"), k2 = seitenZeile("k2");
+  const lokal = seitenZeile("Lokal", { offen: true, kinder: [k1, k2] });
+  assert.equal(folderSideTarget([lokal, k2, k1], lokal, true), k2);
+});
+
+test("Ordnerliste Pfeil rechts: alle Kinder ausgeblendet, nichts wird gewählt", () => {
+  const { folderSideTarget } = lade();
+  const k1 = seitenZeile("k1"), k2 = seitenZeile("k2");
+  const lokal = seitenZeile("Lokal", { offen: true, kinder: [k1, k2] });
+  assert.equal(folderSideTarget([lokal], lokal, true), null);
+});
+
+test("Ordnerliste Pfeil links: ausgeblendete Elternzeile wird übersprungen, das Konto gewählt", () => {
+  const { folderSideTarget } = lade();
+  const konto = seitenZeile("Konto");
+  const gmail = seitenZeile("[Gmail]", { eltern: konto });
+  const wichtig = seitenZeile("Wichtig", { eltern: gmail });
+  assert.equal(folderSideTarget([konto, wichtig], wichtig, false), konto);
+});
+
+test("Ordnerliste Pfeil links: sichtbare Elternzeile, offene Zeile mit Kindern lässt Thunderbird machen", () => {
+  const { folderSideTarget } = lade();
+  const konto = seitenZeile("Konto");
+  const ordner = seitenZeile("Ordner", { eltern: konto });
+  assert.equal(folderSideTarget([konto, ordner], ordner, false), undefined);
+  const sub = seitenZeile("Sub");
+  const mitKind = seitenZeile("MitKind", { eltern: konto, offen: true, kinder: [sub] });
+  assert.equal(folderSideTarget([mitKind], mitKind, false), undefined);
+});
+
+test("Ordnerliste Pfeil links: keine sichtbare Zeile darüber, nichts wird gewählt", () => {
+  const { folderSideTarget } = lade();
+  const konto = seitenZeile("Konto");
+  const gmail = seitenZeile("[Gmail]", { eltern: konto });
+  const wichtig = seitenZeile("Wichtig", { eltern: gmail });
+  assert.equal(folderSideTarget([wichtig], wichtig, false), null);
+});
+
+// UxXrM: sind „Gruppierte Ordner“ aus, stehen „Send Later“ und „Starred“ in einem eigenen Abschnitt „Favourites“ oben;
+// gibt es keine der beiden, entfällt er (designer 25.12.2026)
+test("UxXrM: ohne Gruppierte Ordner eigener Abschnitt nur mit Send Later oder Starred", () => {
+  const { favouritePlace } = lade();
+  assert.equal(favouritePlace(true, false, false), "smart");
+  assert.equal(favouritePlace(true, true, true), "smart");
+  assert.equal(favouritePlace(false, true, false), "own");
+  assert.equal(favouritePlace(false, false, true), "own");
+  assert.equal(favouritePlace(false, false, false), "none");
+});
+
+test("UxXrM: eigener Abschnitt sieht aus wie „Favourites“ und verschwindet mit dem Add-on", async () => {
+  const { readFileSync } = await import("node:fs");
+  const css = readFileSync(new URL("../../chrome/userChrome.css", import.meta.url), "utf8");
+  const ml = readFileSync(new URL("../../extension/api/mailliste.js", import.meta.url), "utf8");
+  assert.match(css, /#folderTree > li:is\(\[data-mode="smart"\],[^)]*\[data-mode="mc-fav"\][^)]*\) li > \.container \{/);
+  assert.match(ml, /tree\.querySelector\(':scope > li\[data-mode="mc-fav"\]'\)\?\.remove\(\);/);
+  assert.match(ml, /pane\.getRowForFolder = pane\.__mcRowFor;/);
+});
+
+// UxXrM: beim letzten Stern (bzw. der letzten geplanten Mail) bleibt der eigene Abschnitt, solange seine Zeile gewählt ist –
+// Thunderbird wählte sonst von selbst einen anderen Ordner; „Send Later“ steht im eigenen Abschnitt immer vor „Starred“
+test("UxXrM: eigener Abschnitt bleibt bei gewählter Zeile, verschwindet nach dem Verlassen; Send Later vor Starred", async () => {
+  const { readFileSync } = await import("node:fs");
+  const ml = readFileSync(new URL("../../extension/api/mailliste.js", import.meta.url), "utf8");
+  assert.match(ml, /const held = !smart && !!own\?\.querySelector\("li\.selected"\);\n\s*if \(!held && favouritePlace\(/);
+  assert.match(ml, /tree\.addEventListener\("select", onFavLeave\);/);
+  assert.match(ml, /tree\.removeEventListener\("select", onFavLeave\);/);
+  assert.match(ml, /else if \(attr == "data-mc-scheduled" && smart\.dataset\.mode == "mc-fav"\) \{\n\s*list\?\.prepend\(row\);/);
+});

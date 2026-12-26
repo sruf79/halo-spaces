@@ -14,6 +14,11 @@
    Fehlerfall wirft sofort die eigentliche Meldung (vorher verdeckt durch einen
    Leseversuch über das Ende des Knotens hinaus, „unexpected EOF“).
 
+3. PSTAttachment.embeddedPSTMessage: gab die angehängte Nachricht nur mit
+   gesetztem Knoten zurück; der Knoten ist bei Anhängen immer leer
+   (Konstruktor), an eine Mail angehängte Mails, Kontakte und Termine fehlten
+   deshalb immer.
+
 Aufruf:  python3 tools/pst-bundle/fix.py extension/vendor/pst/pst-extractor.js
 """
 import sys
@@ -63,6 +68,12 @@ KORREKTUREN = [
             throw new Error("PSTTable::constructor Unable to parse table, can't find BTHHEADER header information (hid 0x" + hidBth.toString(16) + ")");
           }
           headerNodeInfo.pstNodeInputStream.seek(long_1.default.fromValue(headerNodeInfo.startOffset + 1));"""),
+    ("PSTAttachment.embeddedPSTMessage liefert die angehängte Nachricht (der Knoten ist bei Anhängen immer leer)",
+     """              if (this.localDescriptorItems && this.descriptorIndexNode) {
+                return PSTUtil_class_1.PSTUtil.createAppropriatePSTMessageObject(this.pstFile, this.descriptorIndexNode, attachmentTable, this.localDescriptorItems);
+              }""",
+     """              // halo.spaces (tools/pst-bundle/fix.py): angehängte Nachricht auch ohne eigenen Knoten liefern
+              return PSTUtil_class_1.PSTUtil.createAppropriatePSTMessageObject(this.pstFile, null, attachmentTable, this.localDescriptorItems || new Map());"""),
 ]
 
 path = sys.argv[1]

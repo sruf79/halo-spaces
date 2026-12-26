@@ -265,7 +265,7 @@ async function render() {
   if (pending) {
     main.append(updateRow(pending));
   }
-  for (const [title, rows, opts = {}] of SECTIONS(t)) {
+  for (const [title, rows, opts = {}] of SECTIONS(t, settings.mac)) {
     const section = el("section");
     for (const row of rows) {
       if ((row.mac && !settings.mac) || (row.notMac && settings.mac) || (row.needs && !settings[row.needs])) continue;
@@ -273,9 +273,10 @@ async function render() {
       const badge = savedBadge();
       const label = el("span", { class: "label", textContent: row.label });
       const text = el("label", { class: "text", htmlFor: id }, label, badge, el("span", { class: "hint", textContent: row.hint || "" }));
-      // Einzelheiten erst auf Nachfrage: ⓘ mit Tooltip
+      // Einzelheiten erst auf Nachfrage: ⓘ als Knopf mit Tooltip; bei Tastaturfokus steht der Text als zweite graue Zeile da
       if (row.info) {
-        label.after(el("span", { class: "info", title: row.info, "aria-label": row.info, role: "img", textContent: "ⓘ" }));
+        label.after(el("button", { type: "button", class: "info", title: row.info, "aria-label": row.info, textContent: "ⓘ" }));
+        text.append(el("span", { class: "hint info-text", textContent: row.info }));
       }
       let control;
       const save = saveRow(row, badge, () => control);
@@ -452,9 +453,8 @@ async function render() {
       main.append(el("h2", { textContent: title }), section);
     }
   }
-  // ganz unten: „Danke sagen“ (Ring, solange die Erinnerung fällig ist, siehe
-  // Thanks in implementation.js)
-  // Knopf wie im Comment Ranker: goldener Ring, Tasse mit Dampf (coffee-button.js)
+  // ganz unten: „Danke sagen“, grauer Knopf mit Tasse und Dampf (coffee-button.js);
+  // Erinnerung fällig: Dampf läuft (Thanks in implementation.js)
   const thanks = coffeeButton(el("button", { type: "button", id: "s-thanks", class: settings.thanksDue ? "thanks due" : "thanks" }),
     t("Say Thanks"), "../about/coffee.svg");
   // Klick öffnet unter dem Knopf eine Sprechblase mit PayPal und Buy Me a

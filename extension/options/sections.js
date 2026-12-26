@@ -19,7 +19,7 @@
 // „Appearance & Spaces“ (Name mit „&“ wie „Desktop & Dock“ der Systemeinstellungen), dann je Space eine
 // Gruppe in der Reihenfolge der Bereichsleiste (nur Spaces mit eigener Einstellung, keine leeren
 // Gruppen), Fehlerbehebung zuletzt
-var SECTIONS = t => [
+var SECTIONS = (t, mac = false) => [
   [t("Appearance & Spaces"), [
     // (Name ohne Erklärzeile, Maintainer 10.12.2026 über den Designer, Variante A)
     { key: "sidebarGlow", label: t("Color glow") },
@@ -57,6 +57,7 @@ var SECTIONS = t => [
       info: t("Asks open-meteo.com about every 30 minutes. Off: no symbol next to the title, no outside requests.") + " " + t("Weather data: Open-Meteo.com, CC BY 4.0") },
     { key: "weatherPlace", type: "place", showIf: ["weather", true], label: t("Place"),
       info: t("The system asks for permission once."), placeholder: t("City") },
+    { key: "timezoneSupport", label: t("Time zone support"), hint: t("Choose a time zone for each event.") },
   ]],
   // fünfter Platz der Bereichsleiste (Chat, Bereich einer Erweiterung, Webseite, nichts) in der Reihenfolge der
   // Spaces nach Kalender (Aufgaben und Adressbuch haben keine Einstellung; Maintainer 17.11.2026: „der punkt "Chat -
@@ -78,9 +79,9 @@ var SECTIONS = t => [
   [t("Troubleshooting"), [
     { key: "calendarOffline", label: t("Offline copy for online calendars"),
       hint: t("Faster loading."), info: t("Re-creates the calendars once.") },
-    // Knopf statt Schalter: die Reihenfolge ändert sich per Ziehen in der Leiste
+    // Knopf statt Schalter: die Reihenfolge ändert sich per Ziehen oder Alt+Pfeil in der Leiste
     { key: "spacesOrderReset", type: "action", label: t("Order of spaces"),
-      hint: t("Drag a space up or down in the bar."), button: t("Reset") },
+      hint: `${t("Drag a space up or down in the bar.")} ${mac ? t("With the keyboard: Alt+↑ or Alt+↓.").replaceAll("Alt+", "⌥") : t("With the keyboard: Alt+↑ or Alt+↓.")}`, button: t("Reset") },
     { key: "debug", label: t("Detailed log"),
       hint: t("mail-cards-debug.log in the profile."), info: t("Includes sender addresses.") },
   ], { collapsed: true }],

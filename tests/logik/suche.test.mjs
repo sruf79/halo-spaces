@@ -255,3 +255,13 @@ test("Suchvorschläge: Umschalt+Pfeil bleibt beim Feld, Pfeil ohne Umschalt wäh
   assert.equal(suggestArrowKey({ key: "ArrowDown", shiftKey: false }, false), null);
   assert.equal(suggestArrowKey({ key: "a", shiftKey: false }, true), null);
 });
+
+test("Suchvorschläge: beim Weitertippen tragen die Zeilen „… enthält:“ sofort den neuen Text", () => {
+  const { searchSuggestRows, searchSuggestRetarget } = lade();
+  const alt = searchSuggestRows("rech", [{ name: "Rechnungsstelle", address: "r@x.at" }], ["rechnung mai"], 8, true);
+  const neu = searchSuggestRetarget(alt, " rechn ");
+  assert.deepEqual(JSON.parse(JSON.stringify(neu.map(r => [r.kind, r.value]))), [["person", "r@x.at"], ["subject", "rechn"], ["body", "rechn"],
+    ["attachment", "rechn"], ["recent", "rechnung mai"]]);
+  assert.equal(alt[1].value, "rech"); // die alte Liste bleibt unverändert
+  assert.equal(searchSuggestRetarget(null, "x").length, 0);
+});

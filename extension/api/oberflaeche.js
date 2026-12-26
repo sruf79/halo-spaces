@@ -58,6 +58,19 @@ const toolbarMerker = (liste, bereiche) => {
 
 // Aufräumen des Haken am „Zurücksetzen“ (hookToolbarReset): merkt „abgebrochen“, nimmt den Haken
 // weg, falls schon eingehängt, und löscht den Merker am Fenster
+// „Send“ im Postausgang: ohne Netz wie Thunderbirds Befehl fragen, ob online gegangen und gesendet werden soll;
+// sonst direkt senden, ohne beides im Fenster der Hintergrundweg (bewusst nicht goDoCommand: der Befehl hängt am
+// gewählten Ordner der Ordnerliste und könnte aus dem Mailmenü still nichts tun)
+const sendOutboxNow = (top, hintergrund = () => sendOutboxInBackground()) => {
+  const offline = top?.MailOfflineMgr;
+  if (typeof offline?.isOnline == "function" && !offline.isOnline() && typeof offline.goOnlineToSendMessages == "function") {
+    offline.goOnlineToSendMessages();
+  } else if (typeof top?.SendUnsentMessages == "function") {
+    top.SendUnsentMessages();
+  } else {
+    hintergrund();
+  }
+};
 const toolbarHakenAb = (top, wegnehmen) => {
   wegnehmen.abgebrochen = true;
   wegnehmen.fn?.();
@@ -120,6 +133,22 @@ const Rollbalken = {
     }
   },
 };
+
+// Ausgeblendete Kopien derselben Mail (mailkarten.js isDuplicateAt) unter den ersten rows Zeilen der Ansicht; über
+// 5000 Zeilen nicht gezählt (dann bleibt die rohe Trefferzahl). Gruppenköpfe und Zeile 0 zählen nie als Kopie
+function hiddenCopyCount(view, rows) {
+  if (!view || rows > 5000) {
+    return 0;
+  }
+  let n = 0;
+  const memo = new WeakMap(); // rowMemoFor erwartet eine WeakMap je Ansicht
+  for (let i = 1; i < rows; i++) {
+    if (isDuplicateAt(view, i, memo)) {
+      n++;
+    }
+  }
+  return n;
+}
 
 class EnhancerOberflaeche {
   // Suchfeld wie Apple Mail: Lupe links, Platzhalter nur „Search“/„Suchen“
@@ -258,6 +287,10 @@ class EnhancerOberflaeche {
     // Leseansicht vor jeder Änderung messen (beim Einblenden klappt Thunderbird
     // die Ordnerliste gleich auf und nimmt ihr die Breite)
     const msgBefore = ab.document.getElementById("messagePane")?.getBoundingClientRect().width || 0;
+    // ebenso die Mailliste: nach dem Aufklappen hält die Leseansicht ihre volle Breite, die Liste stand dann auf
+    // ihrer Mindestbreite (300 statt 460 px), und das Mitführen (listAt) hielt sie die ersten Bilder dort fest
+    const threadPane = ab.document.getElementById("threadPane");
+    const listStart = threadPane?.getBoundingClientRect().width || 0;
     let full;
     if (collapsing) {
       full = pane.getBoundingClientRect().width;
@@ -382,6 +415,8 @@ class EnhancerOberflaeche {
     // Breite der Ansicht am Anfang (mit der Bereiche-Leiste ändert sie sich)
     const gridStart = column ? grid.getBoundingClientRect().width : 0;
     const grow = () => (column ? grid.getBoundingClientRect().width - gridStart : 0);
+    // Fortschritt der Animation (0 → 1); steht vor msgAt und listAt, die ihn lesen
+    let k = 0;
     // Leseansicht für den aktuellen Fortschritt k und die aktuelle Breite der
     // Ansicht setzen. Mit der Bereiche-Leiste ruft auch deren Animation das in
     // jedem ihrer Bilder auf: sie startet ein Bild früher und läuft im
@@ -391,6 +426,26 @@ class EnhancerOberflaeche {
       const from = msgStart - msgExtra;
       const to = parseFloat(endMsgProp);
       return (Number.isFinite(to) ? from + (to - from) * curve(k) : msgStart + (endMsg - msgStart) * curve(k) - msgExtra) + dazu;
+    };
+    // Liste begrenzt (spaces.css hält sie mit max-width auf dem Platz): Ihre Endbreite weicht von der
+    // Anfangsbreite ab. Dann je Bild mitführen wie die Today-Pane (--mt-list-hold), sonst sprang sie
+    // (421 → 460 px), während Ordnerliste und Mail gleiten. Die Variable teilen sich Seitenleiste und Today-Pane:
+    // Wer sie zuerst hält, führt und räumt sie weg (__mcListHold am Element)
+    const listGlide = vertical && threadPane && listStart > 0 && listEnd > 0 && Math.abs(listEnd - listStart) >= 1;
+    // nach dem Ende nicht mehr führen: follow() ruft die Bereiche-Leiste noch einmal nach ende()
+    let listDone = false;
+    const listAt = () => {
+      if (listDone || !listGlide || (threadPane.__mcListHold && threadPane.__mcListHold != "side")) {
+        return;
+      }
+      threadPane.__mcListHold = "side";
+      threadPane.style.setProperty("--mt-list-hold", `${(listStart + (listEnd - listStart) * curve(k)).toFixed(2)}px`);
+    };
+    const listFree = () => {
+      if (threadPane?.__mcListHold == "side") {
+        delete threadPane.__mcListHold;
+        threadPane.style.removeProperty("--mt-list-hold");
+      }
     };
     const top = column && vertical ? ab.browsingContext?.topChromeWindow : null;
     // spalte: Breite, die die Bereiche-Leiste gerade gesetzt hat. Was sie weniger braucht, wird die Ansicht breiter – das
@@ -416,6 +471,7 @@ class EnhancerOberflaeche {
         }
       }
       grid.style.setProperty(msgProp, `${Math.max(0, msgAt(dazu))}px`);
+      listAt();
     };
     if (top) {
       top.__mcColumnFollow = follow;
@@ -428,15 +484,11 @@ class EnhancerOberflaeche {
       }
     };
     let relocked = false;
-    // Breite der Mailliste vor dem Animieren: im vertikalen Layout bleibt sie stehen
-    const threadPane = ab.document.getElementById("threadPane");
-    const listStart = threadPane?.getBoundingClientRect().width || 0;
     ab.__mcAnimating = true;
     // Die Uhr läuft erst ab dem ersten gezeichneten Bild: beim Einblenden baut
     // Thunderbird die Ordnerliste zuerst neu auf, das würde sonst den Anfang
     // der Bewegung verschlucken und sie ruckartig starten lassen.
     // (Takt, Umkehr bei erneutem Klick und Bildablauf: der gemeinsame animiere())
-    let k = 0;
     let anim = null;
     ab.__mcReverse = () => anim?.umkehren();
     // Breite der Ordnerliste und der Leseansicht für den Fortschritt k setzen
@@ -453,6 +505,7 @@ class EnhancerOberflaeche {
         // Rastervariable, damit das letzte Bild genau dem Endwert entspricht (unter
         // Windows ändert sich unterwegs der Zuschlag für die Bildlaufleiste)
         grid.style.setProperty(msgProp, `${Math.max(0, msgAt())}px`);
+        listAt();
       }
     };
     // sichtbarer Fortschritt 0 → 1 vom Anfang zum Ende (für Werte der Toolbar, die mitgleiten)
@@ -485,6 +538,8 @@ class EnhancerOberflaeche {
       ab.__mcMidEnde?.();
       delete ab.__mcMidEnde;
       unfollow();
+      listDone = true;
+      listFree();
       inner.forEach(el => (el.style.minWidth = ""));
       pane.style.overflow = "";
       pane.style.minWidth = "";
@@ -621,7 +676,7 @@ class EnhancerOberflaeche {
     } catch {} // gewollt: Ansicht ohne Zähler, dann nur die Zeilen
     const rows = view?.rowCount || 0;
     if (rows <= n) {
-      return n;
+      return Math.max(n ? 1 : 0, n - this.hiddenCopies(view, rows));
     }
     let mails = rows;
     if (view.viewFlags & Ci.nsMsgViewFlagsType.kGroupBySort) {
@@ -632,7 +687,22 @@ class EnhancerOberflaeche {
         }
       }
     }
-    return Math.max(n, mails);
+    const total = Math.max(n, mails);
+    return Math.max(total ? 1 : 0, total - this.hiddenCopies(view, rows));
+  }
+
+  // hiddenCopyCount je Ansicht und Zeilenzahl nur einmal (während eine Suche Treffer nachliefert, ändert sich die
+  // Zeilenzahl oft); der Merker hält die Ansicht bis zur nächsten Suche bzw. bis die Suche geschlossen ist
+  hiddenCopies(view, rows) {
+    // (Sortierung im Schlüssel: nach dem Umsortieren stehen Kopien anders, die Zeilenzahl bleibt gleich)
+    const key = `${rows}|${view?.sortType}|${view?.sortOrder}|${view?.viewFlags}`;
+    const last = this._copyCount;
+    if (last?.view == view && last.key == key) {
+      return last.n;
+    }
+    const n = hiddenCopyCount(view, rows);
+    this._copyCount = { view, key, n };
+    return n;
   }
 
   updateListHeader(w) {
@@ -690,6 +760,7 @@ class EnhancerOberflaeche {
         count.textContent = tr(n == 1 ? "{n} result" : "{n} results", { n: n.toLocaleString(Services.locale.appLocaleAsBCP47) });
         return;
       }
+      this._copyCount = null; // Suche geschlossen: Ansicht nicht festhalten
       title.textContent = folder ? appleFolderTitle(folder) : ab.document.title || "";
       count.classList.toggle("mc-lh-filtered", this.unreadFilterOn(ab));
       if (this.unreadFilterOn(ab)) {
@@ -2167,12 +2238,7 @@ class EnhancerOberflaeche {
     sendOutbox.setAttribute("label", tr("Send"));
     sendOutbox.addEventListener("command", event => {
       event.stopPropagation();
-      const top = win.browsingContext?.topChromeWindow;
-      if (typeof top?.SendUnsentMessages == "function") {
-        top.SendUnsentMessages();
-      } else {
-        sendOutboxInBackground();
-      }
+      sendOutboxNow(win.browsingContext?.topChromeWindow);
     });
     const remindSep = doc.createXULElement("menuseparator");
     remindSep.id = "mcContextRemindSep";
@@ -2269,6 +2335,8 @@ class EnhancerOberflaeche {
       } catch {} // gewollt: Mail ohne lesbaren Ordner, dann kein „Send“
       sendOutbox.hidden = !messages || !queued;
       filters.hidden = !messages || !enabled("cmd_applyFiltersToSelection");
+      // Thunderbird erlaubt „Create Rule“ nur bei genau einer gewählten Mail; sonst wäre der Punkt ohne Wirkung
+      makeFilter.hidden = !messages || !enabled("cmd_createFilterFromMenu");
       // „Erinnern“ (Remind.hookMenu) hinter die Antworten
       const remind = $("mcRemindMenu");
       if (remind && remind.previousElementSibling != remindSep) {

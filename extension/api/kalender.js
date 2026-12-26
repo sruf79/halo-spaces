@@ -2281,6 +2281,8 @@ function endTimeMenu(win, edit, io, host = null) {
     if (event.button != 0 || !io.usable() || list.state == "open" || list.state == "showing") {
       return;
     }
+    aktiv = -1;
+    perTaste = false;
     fill();
     // knapp unter dem Feld, die Zeiten der Liste etwas links der Uhrzeit des
     // Feldes (Häkchen-Spalte davor)
@@ -2290,6 +2292,8 @@ function endTimeMenu(win, edit, io, host = null) {
   list.__mcRefill = () => {
     if (list.state == "open" && io.usable()) {
       fill();
+      aktiv = perTaste ? [...list.children].findIndex(m => m.hasAttribute("checked")) : -1;
+      zeigeAktiv();
     }
   };
   edit.box.addEventListener("focusout", event => {
@@ -2297,12 +2301,38 @@ function endTimeMenu(win, edit, io, host = null) {
       list.hidePopup();
     }
   });
+  // Tastenweg: Alt+↓ öffnet die Liste, ↑/↓ wählen, Eingabetaste übernimmt, Esc schließt; eigene Auswahl, weil die Liste
+  // keine Tasten nimmt (ignorekeys)
+  let aktiv = -1;
+  let perTaste = false; // Liste mit Alt+↓ geöffnet: nur dann gehören Pfeile und Eingabetaste der Liste
+  function zeigeAktiv() {
+    [...list.children].forEach((m, i) => (i == aktiv ? m.setAttribute("_moz-menuactive", "true") : m.removeAttribute("_moz-menuactive")));
+  }
   edit.box.addEventListener("keydown", event => {
-    if (event.key == "Escape" && list.state == "open") {
+    const offen = list.state == "open";
+    if (event.key == "ArrowDown" && event.altKey && !offen && list.state != "showing" && io.usable()) {
+      edit.pick(event.target.closest?.(".mc-time-seg")); // angefangene Ziffer zuerst übernehmen, sonst überschreibt sie später die Wahl aus der Liste
+      perTaste = true;
+      fill();
+      aktiv = [...list.children].findIndex(m => m.hasAttribute("checked"));
+      list.openPopup(edit.box, "after_start", -40, 0, false, false);
+      zeigeAktiv();
+    } else if (offen && perTaste && (event.key == "ArrowDown" || event.key == "ArrowUp")) {
+      aktiv = Math.max(0, Math.min(list.children.length - 1, aktiv + (event.key == "ArrowDown" ? 1 : -1)));
+      zeigeAktiv();
+    } else if (offen && perTaste && event.key == "Enter" && aktiv >= 0) {
+      // Wahl als Zeitpunkt merken: pick kann __mcRefill auslösen und aktiv neu setzen
+      const gewaehlt = new Date(io.start().getTime() + (aktiv + 1) * 30 * 60000);
+      edit.pick(event.target.closest?.(".mc-time-seg")); // angefangene Ziffer zuerst übernehmen
+      io.set(gewaehlt);
       list.hidePopup();
-      event.preventDefault();
-      event.stopPropagation();
+    } else if (event.key == "Escape" && offen) {
+      list.hidePopup();
+    } else {
+      return;
     }
+    event.preventDefault();
+    event.stopPropagation();
   }, true);
   return list;
 }
@@ -2329,29 +2359,35 @@ function clampDate([y, m, d]) {
 // Tippen einer Ziffer in Tag („d“), Monat („m“) oder Jahr („y“): neuer Wert,
 // Zwischenstand (Ziffern, auf deren Rest gewartet wird) und ob es zum
 // nächsten Feld weitergeht – wie bei macOS-Datumsfeldern. Ein angefangenes
-// Jahr (1–3 Ziffern) steht roh im Wert; dateFinish macht daraus ein Jahr
-function dateTypeDigit(seg, buf, digit, [y, m, d]) {
+// Jahr (1–3 Ziffern) steht roh im Wert; dateFinish macht daraus ein Jahr.
+// wish: der zuletzt getippte Tag (1–31), auch wenn ihn der Monat von eben nicht
+// hat („31“ im November: gezeigt 30, gewünscht 31) – Monat und Jahr danach
+// rechnen mit ihm, sonst würde aus „31122026“ der 30.12. bzw. 11.02.
+function dateTypeDigit(seg, buf, digit, [y, m, d], wish = 0) {
   const digits = buf + digit, n = Number(digits), k = Number(digit);
+  const day = wish || d;
   if (seg == "y") {
     if (digits.length >= 4) {
-      return { value: clampDate([Number(digits.slice(-4)), m, d]), buf: "", next: true };
+      return { value: clampDate([Number(digits.slice(-4)), m, day]), buf: "", next: true, wish };
     }
-    return { value: [n, m, d], buf: digits, next: false };
+    return { value: [n, m, day], buf: digits, next: false, wish };
   }
-  const max = seg == "d" ? daysInMonth(y, m) : 12;
-  const put = v => clampDate(seg == "d" ? [y, m, v] : [y, v - 1, d]);
+  // Tag: beim Tippen immer bis 31 (der Monat kommt bei „Tag vorn“ erst danach)
+  const max = seg == "d" ? 31 : 12;
+  const put = v => clampDate(seg == "d" ? [y, m, v] : [y, v - 1, day]);
+  const keep = v => (seg == "d" ? v : wish);
   if (digits.length == 1) {
     if (k * 10 > max) {
-      return { value: put(k), buf: "", next: true };
+      return { value: put(k), buf: "", next: true, wish: keep(k) };
     }
     // „0“ allein ist kein Tag/Monat: erst mit der zweiten Ziffer
-    return { value: k ? put(k) : [y, m, d], buf: digits, next: false };
+    return { value: k ? put(k) : [y, m, d], buf: digits, next: false, wish: k ? keep(k) : wish };
   }
   if (n >= 1 && n <= max) {
-    return { value: put(n), buf: "", next: true };
+    return { value: put(n), buf: "", next: true, wish: keep(n) };
   }
   // zweite Ziffer passt nicht (z. B. „35“): sie beginnt neu
-  return dateTypeDigit(seg, "", digit, [y, m, d]);
+  return dateTypeDigit(seg, "", digit, [y, m, d], wish);
 }
 
 // angefangenes Jahr übernehmen: zweistellig wie Thunderbird als 20xx
@@ -2596,6 +2632,26 @@ const AlarmAlerts = {
         onAlarmsLoaded() {},
       };
       this.service.addObserver(this.observer);
+      // (U13bA) Thunderbird stellt für archivierte Aufgaben gar keinen Wecker (sonst spielte es den Ton trotzdem)
+      const svc = this.service.wrappedJSObject;
+      if (svc?.addAlarmsForItem && !svc.__mcAddAlarms) {
+        const orig = svc.__mcAddAlarms = svc.addAlarmsForItem;
+        svc.addAlarmsForItem = function (item) {
+          try {
+            if (isTaskArchived(item?.parentItem || item)) {
+              return undefined;
+            }
+          } catch {
+            // gewollt: im Zweifel wie Thunderbird
+          }
+          return orig.call(this, item);
+        };
+        // (U13bA) auch Wecker, die Thunderbird schon vor halo.spaces gestellt hat: weder Ton noch Fenster
+        const fired = svc.__mcAlarmFired = svc.alarmFired;
+        svc.alarmFired = function (item, alarm) {
+          return isTaskArchived(item?.parentItem || item) ? undefined : fired.call(this, item, alarm);
+        };
+      }
     } catch (e) {
       log("alarm alerts start error", String(e).slice(0, 160));
       this.stop();
@@ -2608,6 +2664,17 @@ const AlarmAlerts = {
       } catch {
         // gewollt: der Dienst ist beim Beenden schon fort
       }
+    }
+    try {
+      const svc = this.service?.wrappedJSObject;
+      if (svc?.__mcAddAlarms) {
+        svc.addAlarmsForItem = svc.__mcAddAlarms;
+        delete svc.__mcAddAlarms;
+        svc.alarmFired = svc.__mcAlarmFired;
+        delete svc.__mcAlarmFired;
+      }
+    } catch {
+      // gewollt: der Dienst ist beim Beenden schon fort
     }
     this.observer = null;
     for (const timer of this.own.values()) {
@@ -2633,6 +2700,10 @@ const AlarmAlerts = {
   },
   onAlarm(item, alarm) {
     if (alarm.action != "DISPLAY" || Services.prefs.getBoolPref(ALARM_SHOW_PREF, false)) {
+      return;
+    }
+    // (U13bA, designer 25.12.2026) archivierte Aufgaben erinnern nicht – unterdrückt, nicht gelöscht
+    if (isTaskArchived(item.parentItem || item)) {
       return;
     }
     // dieselbe Erinnerung nur einmal melden (Thunderbird und der eigene Zeitgeber, siehe keep())
@@ -2749,6 +2820,10 @@ function inlineDateEdit(win, io) {
     return isDate(t) ? [t.getFullYear(), t.getMonth(), t.getDate()] : null;
   };
   let buf = "", pending = null, typing = null;
+  // gewünschter Tag (dateTypeDigit) und der Stand des Feldes, zu dem er gehört: ändert
+  // etwas anderes das Datum (Monatskalender, Pfeiltasten, Thunderbird), gilt er nicht mehr
+  let wish = 0, wishAt = "";
+  const stamp = () => (triple() || []).join("-");
   const render = (value = triple()) => {
     if (!value) {
       return;
@@ -2810,6 +2885,7 @@ function inlineDateEdit(win, io) {
   box.addEventListener("focusout", event => {
     if (!box.contains(event.relatedTarget)) {
       commit();
+      wish = 0;
       for (const el of segs) {
         el.removeAttribute("selected");
       }
@@ -2841,8 +2917,9 @@ function inlineDateEdit(win, io) {
     const seg = el.dataset.seg, i = segs.indexOf(el);
     let handled = true;
     if (/^[0-9]$/.test(event.key)) {
-      const r = dateTypeDigit(seg, buf, event.key, pending || value);
+      const r = dateTypeDigit(seg, buf, event.key, pending || value, wishAt == stamp() ? wish : 0);
       buf = r.buf;
+      wish = r.wish;
       if (r.buf) {
         pending = r.value;
         typing = { seg, buf };
@@ -2852,12 +2929,14 @@ function inlineDateEdit(win, io) {
         typing = null;
         write(r.value);
       }
+      wishAt = stamp();
       if (r.next && segs[i + 1]) {
         pick(segs[i + 1]);
       }
     } else if (event.key == "ArrowUp" || event.key == "ArrowDown") {
       commit();
       buf = "";
+      wish = 0;
       write(dateStep(seg, triple(), event.key == "ArrowUp" ? 1 : -1));
     } else if (event.key == "ArrowLeft" || event.key == "ArrowRight") {
       pick(segs[i + (event.key == "ArrowRight" ? 1 : -1)]);
@@ -2865,6 +2944,7 @@ function inlineDateEdit(win, io) {
       pending = null;
       typing = null;
       buf = "";
+      wish = 0;
       render();
     } else {
       // Eingabe, Tab o. ä.: Angefangenes übernehmen
@@ -3028,6 +3108,13 @@ function miniMonthPopover(win, edit, io, host = null) {
     }
   });
   edit.box.addEventListener("keydown", event => {
+    // Alt+↓ öffnet den Monatskalender (show steht darunter und läuft erst beim Tastendruck)
+    if (event.key == "ArrowDown" && event.altKey && !open() && !io.off() && isDate(io.get())) {
+      show();
+      event.preventDefault();
+      event.stopPropagation();
+      return;
+    }
     if ((event.key == "Escape" || event.key == "Enter") && open()) {
       edit.commit();
       panel.hidePopup();
@@ -3442,7 +3529,7 @@ function calSearchMatch(text, fields) {
 // zuerst, dann nach Beginn. „Today“ steht immer da (bei Apple auch leer), damit
 // die Liste dort beginnen kann; kind: "today", "tomorrow" oder "date"
 function calSearchGroups(entries, today, tomorrow) {
-  const sorted = [...entries].sort((a, b) => a.key - b.key || (b.allDay ? 1 : 0) - (a.allDay ? 1 : 0) || a.time - b.time);
+  const sorted = calSearchSort(entries);
   const groups = [];
   for (const e of sorted) {
     const last = groups[groups.length - 1];
@@ -3460,6 +3547,46 @@ function calSearchGroups(entries, today, tomorrow) {
     g.kind = g.key == today ? "today" : g.key == tomorrow ? "tomorrow" : "date";
   }
   return groups;
+}
+
+// Trefferliste begrenzen (U7Lc0) und beim Rollen nachladen (U7Hqk): gezeichnet wird ein
+// Fenster der sortierten Treffer um heute, am Rand wächst es um CAL_SEARCH_STEP
+const CAL_SEARCH_MAX = 400; // erste Zeichnung
+const CAL_SEARCH_STEP = 200; // Nachladen je Rand
+// dieselbe Folge wie die Tagesgruppen: Tag, ganztägige zuerst, dann nach Beginn
+function calSearchSort(entries) {
+  return [...entries].sort((a, b) => a.key - b.key || (b.allDay ? 1 : 0) - (a.allDay ? 1 : 0) || a.time - b.time);
+}
+// erster Treffer ab heute (ohne künftige: hinter dem letzten)
+function calSearchTodayIndex(sorted, today) {
+  const i = sorted.findIndex(e => e.key >= today);
+  return i < 0 ? sorted.length : i;
+}
+// ohne ext: bis max alles; darüber max um heute (ein Viertel davor, die andere Seite füllt auf);
+// mit ext { before, after }: genau dieses Fenster um heute
+function calSearchWindow(sorted, today, max, ext) {
+  const n = sorted.length, i = calSearchTodayIndex(sorted, today);
+  if (ext) {
+    return { from: Math.max(0, i - ext.before), to: Math.min(n, i + ext.after) };
+  }
+  if (n <= max) {
+    return { from: 0, to: n };
+  }
+  const from = Math.max(0, Math.min(i - Math.floor(max / 4), n - max));
+  return { from, to: from + max };
+}
+function calSearchGrow(win, total, dir, step) {
+  return dir < 0 ? { from: Math.max(0, win.from - step), to: win.to } : { from: win.from, to: Math.min(total, win.to + step) };
+}
+// -1 oben nachladen, 1 unten, 0 nichts (unten zuerst)
+function calSearchEdge(top, height, full, win, total, near) {
+  if (win.to < total && full - top - height < near) {
+    return 1;
+  }
+  if (win.from > 0 && top < near) {
+    return -1;
+  }
+  return 0;
 }
 
 // Greift der Pfeil nach unten im Suchfeld in die Kalender-Trefferliste? Nur mit Kalender-Tab vorn,
@@ -3493,7 +3620,7 @@ const CalSearch = {
   // Zustand je Fenster: Suchbegriff, geladene Termine, Beobachter
   state(w) {
     if (!w.__mcCalSearch) {
-      w.__mcCalSearch = { term: "", items: null, loading: null, observer: null, composite: null, selected: null };
+      w.__mcCalSearch = { term: "", items: null, loading: null, observer: null, composite: null, selected: null, sorted: null, sortedDay: 0, sortedTerm: "", ext: null, win: null };
     }
     return w.__mcCalSearch;
   },
@@ -3519,6 +3646,7 @@ const CalSearch = {
     empty.hidden = true;
     panel.append(list, empty);
     box.append(panel);
+    panel.addEventListener("scroll", () => this.grow(w), { passive: true });
     const rowOf = event => event.target.closest?.(".mc-cal-search-row");
     panel.addEventListener("click", event => {
       const row = rowOf(event);
@@ -3634,6 +3762,12 @@ const CalSearch = {
     const st = this.state(w);
     const was = st.term;
     st.term = text || "";
+    if (st.term != was) {
+      // neuer Begriff: wieder höchstens CAL_SEARCH_MAX um heute
+      st.sorted = null;
+      st.ext = null;
+      st.win = null;
+    }
     const panel = this.panel(w);
     if (!panel) {
       return;
@@ -3647,6 +3781,9 @@ const CalSearch = {
       st.gen = (st.gen || 0) + 1;
       st.items = null;
       st.selected = null;
+      st.sorted = null;
+      st.ext = null;
+      st.win = null;
       return;
     }
     panel.hidden = false;
@@ -3713,11 +3850,13 @@ const CalSearch = {
         }
         st.gen = (st.gen || 0) + 1;
         st.items = null;
+        // Treffer neu bauen; das nachgeladene Fenster (ext) bleibt
+        st.sorted = null;
         this.load(w).then(() => st.term == term && this.render(w, false));
       }, 200);
     };
     st.observer = {
-      QueryInterface: ChromeUtils.generateQI(["calIObserver"]),
+      QueryInterface: ChromeUtils.generateQI(["calIObserver", "calICompositeObserver"]),
       onStartBatch() {},
       onEndBatch: refresh,
       onLoad: refresh,
@@ -3726,7 +3865,11 @@ const CalSearch = {
       onDeleteItem: refresh,
       onError() {},
       onPropertyChanged: refresh,
-      onPropertyDeleting() {},
+      // Ausblenden löscht nur das Merkmal: ohne dies blieben die Termine des Kalenders in der Trefferliste
+      onPropertyDeleting: refresh,
+      onCalendarAdded: refresh,
+      onCalendarRemoved: refresh,
+      onDefaultCalendarChanged() {},
     };
     st.composite = cal.view.getCompositeCalendar(w);
     st.composite.addObserver(st.observer);
@@ -3753,53 +3896,62 @@ const CalSearch = {
     const { cal } = ChromeUtils.importESModule("resource:///modules/calendar/calUtils.sys.mjs");
     const tz = cal.dtz.defaultTimezone;
     const now = cal.dtz.now();
-    const from = now.clone(), to = now.clone();
-    from.isDate = to.isDate = true;
-    from.year -= 1;
-    to.year += 2;
-    const entries = [];
-    const add = item => {
-      const start = item.startDate;
-      if (!start) {
-        return;
-      }
-      const local = start.isDate ? start : start.getInTimezone(tz);
-      entries.push({ item, key: calDayKey(local.year, local.month, local.day), allDay: start.isDate, time: local.nativeTime, local });
-    };
-    const hit = item => calSearchMatch(st.term, ["SUMMARY", "DESCRIPTION", "LOCATION", "URL"].map(p => item.getProperty(p)));
-    for (const item of st.items || []) {
-      if (item.recurrenceInfo) {
-        // Serie: jedes Vorkommen für sich – ein geändertes Vorkommen (eigener
-        // Titel, Ort …) trifft auch ohne die Serie bzw. fehlt trotz der Serie
-        try {
-          const info = item.recurrenceInfo;
-          if (!hit(item) && !info.getExceptionIds().some(id => hit(info.getExceptionFor(id)))) {
-            continue;
-          }
-          for (const occ of info.getOccurrences(from, to, 0)) {
-            if (hit(occ)) {
-              add(occ);
-            }
-          }
-        } catch (e) {
-          log("cal search occurrences error", e);
-        }
-      } else if (hit(item)) {
-        add(item);
-      }
-    }
     const t = new Date(now.year, now.month, now.day), m = new Date(now.year, now.month, now.day + 1);
     const today = calDayKey(t.getFullYear(), t.getMonth(), t.getDate());
     const tomorrow = calDayKey(m.getFullYear(), m.getMonth(), m.getDate());
+    // Treffer nur neu bauen, wenn Termine, Begriff oder Tag sich geändert haben (nicht beim Nachladen)
+    if (!st.sorted || st.sortedDay != today || st.sortedTerm != st.term) {
+      const from = now.clone(), to = now.clone();
+      from.isDate = to.isDate = true;
+      from.year -= 1;
+      to.year += 2;
+      const entries = [];
+      const add = item => {
+        const start = item.startDate;
+        if (!start) {
+          return;
+        }
+        const local = start.isDate ? start : start.getInTimezone(tz);
+        entries.push({ item, key: calDayKey(local.year, local.month, local.day), allDay: start.isDate, time: local.nativeTime, local });
+      };
+      const hit = item => calSearchMatch(st.term, ["SUMMARY", "DESCRIPTION", "LOCATION", "URL"].map(p => item.getProperty(p)));
+      for (const item of st.items || []) {
+        if (item.recurrenceInfo) {
+          // Serie: jedes Vorkommen für sich – ein geändertes Vorkommen (eigener
+          // Titel, Ort …) trifft auch ohne die Serie bzw. fehlt trotz der Serie
+          try {
+            const info = item.recurrenceInfo;
+            if (!hit(item) && !info.getExceptionIds().some(id => hit(info.getExceptionFor(id)))) {
+              continue;
+            }
+            for (const occ of info.getOccurrences(from, to, 0)) {
+              if (hit(occ)) {
+                add(occ);
+              }
+            }
+          } catch (e) {
+            log("cal search occurrences error", e);
+          }
+        } else if (hit(item)) {
+          add(item);
+        }
+      }
+      st.sorted = calSearchSort(entries);
+      st.sortedDay = today;
+      st.sortedTerm = st.term;
+    }
+    const sorted = st.sorted;
     const list = panel.querySelector(".mc-cal-search-list");
     const empty = panel.querySelector(".mc-cal-search-empty");
-    empty.hidden = entries.length > 0;
-    list.hidden = !entries.length;
-    if (!entries.length) {
+    empty.hidden = sorted.length > 0;
+    list.hidden = !sorted.length;
+    if (!sorted.length) {
+      st.win = null;
       list.replaceChildren();
       return;
     }
-    const groups = calSearchGroups(entries, today, tomorrow);
+    const win = st.win = calSearchWindow(sorted, today, CAL_SEARCH_MAX, st.ext);
+    const groups = calSearchGroups(sorted.slice(win.from, win.to), today, tomorrow);
     const dayOptions = { weekday: "long", day: "numeric", month: "long", year: "numeric" };
     let dayFormat;
     try {
@@ -3852,8 +4004,41 @@ const CalSearch = {
       out.push(group);
     }
     const keep = panel.scrollTop;
+    // Fokus auf derselben Zeile halten (Vorkommen über hashId, auch über eine Nachladegrenze)
+    const focused = list.contains(d.activeElement) ? d.activeElement.closest?.(".mc-cal-search-row")?.__mcItem?.hashId : null;
     list.replaceChildren(...out);
     panel.scrollTop = scrollToToday && todayNode ? todayNode.offsetTop - list.offsetTop : keep;
+    if (focused) {
+      [...list.querySelectorAll(".mc-cal-search-row")].find(r => r.__mcItem?.hashId == focused)?.focus({ preventScroll: true });
+    }
+  },
+
+  // Nachladen beim Rollen (U7Hqk): am Rand das Fenster um CAL_SEARCH_STEP erweitern, Lage halten
+  grow(w) {
+    const st = this.state(w);
+    const panel = this.panel(w);
+    const list = panel?.querySelector(".mc-cal-search-list");
+    if (!panel || !list || panel.hidden || !st.sorted || !st.win || st.growing) {
+      return;
+    }
+    const total = st.sorted.length;
+    const dir = calSearchEdge(panel.scrollTop, panel.clientHeight, panel.scrollHeight, st.win, total, 300);
+    if (!dir) {
+      return;
+    }
+    const next = calSearchGrow(st.win, total, dir, CAL_SEARCH_STEP);
+    const i = calSearchTodayIndex(st.sorted, st.sortedDay);
+    st.ext = { before: i - next.from, after: next.to - i };
+    const height = list.scrollHeight, top = panel.scrollTop;
+    st.growing = true;
+    try {
+      this.render(w, false);
+      if (dir < 0) {
+        panel.scrollTop = top + (list.scrollHeight - height);
+      }
+    } finally {
+      st.growing = false;
+    }
   },
 };
 
@@ -3875,6 +4060,14 @@ function untilBefore(rid) {
   return u;
 }
 
+// Gibt es vor dem Vorkommen at ein früheres der Serie? Thunderbirds Abfrage sieht ein früheres Vorkommen nicht,
+// das vor den Serienbeginn oder hinter at verschoben wurde (es zählt dort mit seinem neuen Beginn). Geänderte
+// Vorkommen stehen aber mit ihrem ursprünglichen Platz in getExceptionIds; gelöschte stehen dort nicht
+function occurrenceBefore(info, start, at) {
+  return info.getOccurrenceDates(start, at, 0).some(d => d.compare(at) < 0)
+    || info.getExceptionIds().some(id => id.compare(at) < 0);
+}
+
 // Serie parent am Vorkommen rid teilen. Rückgabe { head, tail }: head = Kopie der
 // Serie, die vor rid endet (Regeln mit Zahl oder späterem Ende enden vor rid,
 // spätere Zusatztermine und geänderte Vorkommen fallen weg); tail = neue Serie ab
@@ -3890,7 +4083,7 @@ function splitSeries(parent, rid) {
   }
   const at = rid.getInTimezone(start.timezone);
   at.isDate = start.isDate;
-  if (!info.getOccurrenceDates(start, at, 0).some(d => d.compare(at) < 0)) {
+  if (!occurrenceBefore(info, start, at)) {
     return null;
   }
   const until = untilBefore(at);

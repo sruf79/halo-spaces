@@ -49114,6 +49114,69 @@ Neu
     check("Touch: Mail mit dem Finger – Halten ohne Weg öffnet das Menü und lässt die Auswahl, Mehrfachauswahl und Rückgängig, geänderte Mail- oder Ordnerliste trifft nie die falsche Mail oder den falschen Ordner",
           finger_mail_sicher, results)
 
+    def finger_mail_schatten():
+        # Mail mit dem Finger, Rückmeldung beim Anheben: der BERECHNETE Schatten der Karte (getComputedStyle) ist in jedem
+        # Zustand der Schatten var(--mt-touch-lift-shadow) (Vergleich mit einem Kasten, der genau ihn trägt): nicht
+        # gewählt, dieselbe Karte nach dem ersten Weg (jetzt gewählt), eine schon gewählte Karte und eine Karte aus einer
+        # Mehrfachauswahl; ohne Anheben kein Schatten. Abgebrochen wird mit pointercancel, es wird nichts verschoben.
+        # Gemessen wird nach Ablauf des Übergangs (120 ms; feste Pause gewollt)
+        res = m.js(finger_hilfen + r"""
+          const out = {};
+          const ref = ad.createElementNS("http://www.w3.org/1999/xhtml", "div");
+          try {
+            await zeigen();
+            a3.folderPane.activeModes = ["all"];
+            await ruhig(500);
+            ref.style.cssText = "box-shadow: var(--mt-touch-lift-shadow); position: fixed; width: 1px; height: 1px";
+            a3.threadTree.parentElement.append(ref);
+            out.soll = a3.getComputedStyle(ref).boxShadow;
+            const schatten = mz => a3.getComputedStyle(mz.querySelector(".card-container")).boxShadow;
+            const fall = async (name, gewaehlt, betreff, weg) => {
+              const o = out[name] = {};
+              await waehle(...gewaehlt);
+              const mz = await zeileVon(betreff);
+              if (!mz) { o.fehler = "Mailzeile fehlt"; return; }
+              o.ruhe = schatten(mz);
+              const p = mitte(mz);
+              zeiger(mz, "pointerdown", p);
+              await wait(700);
+              await wait(250);
+              o.angehoben = angehoben(mz);
+              o.gewaehlt = mz.classList.contains("selected") || mz.getAttribute("aria-selected") == "true";
+              o.schatten = schatten(mz);
+              if (weg) {
+                // erster Weg, innerhalb der Mailliste (kein Ordner unter dem Finger): die Mail wird jetzt gewählt
+                zeiger(mz, "pointermove", [p[0] - 40, p[1]]);
+                await wait(250);
+                o.gewaehltNachWeg = mz.classList.contains("selected") || mz.getAttribute("aria-selected") == "true";
+                o.angehobenNachWeg = angehoben(mz);
+                o.schattenNachWeg = schatten(mz);
+              }
+              zeiger(mz, "pointercancel", p);
+              await wait(400);
+              o.danach = schatten(mz);
+              o.bleibt = betreffe(quelle).includes(betreff);
+            };
+            await fall("frei", ["Finger 8"], "Finger 1", true);
+            await fall("gewaehlt", ["Finger 2"], "Finger 2", false);
+            await fall("mehrfach", ["Finger 3", "Finger 4", "Finger 5"], "Finger 4", false);
+          } finally {
+            ref.remove();
+            await aufraeumen();
+          }
+          return out;""")
+        soll = res.get("soll")
+        fr, ge, me = (res.get(k) or {} for k in ("frei", "gewaehlt", "mehrfach"))
+        ok = (bool(soll) and soll != "none"
+              and all(f.get("ruhe") == "none" and f.get("angehoben") is True and f.get("schatten") == soll and f.get("danach") == "none"
+                      and f.get("bleibt") is True and "fehler" not in f for f in (fr, ge, me))
+              and fr.get("gewaehlt") is False and fr.get("gewaehltNachWeg") is True and fr.get("angehobenNachWeg") is True
+              and fr.get("schattenNachWeg") == soll
+              and ge.get("gewaehlt") is True and me.get("gewaehlt") is True)
+        return ok, f"{res}"
+    check("Touch: Mail mit dem Finger – die angehobene Karte trägt den Schatten auch gewählt, in einer Mehrfachauswahl und nach dem ersten Weg (berechneter Stil)",
+          finger_mail_schatten, results)
+
     server_checks(m, results)
 
     def update_live_code():

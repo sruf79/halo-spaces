@@ -347,3 +347,171 @@ test("Finger Mail: Stil der Rückmeldung – Fläche wie überfahren, Schatten h
   assert.match(weg, /background-color 120ms/);
   assert.match(weg, /box-shadow 120ms/);
 });
+
+// Kleine Kaskade für die Regeln der Mailkarten im handgeschriebenen Teil von userChrome.css: welcher Wert einer
+// Eigenschaft gewinnt am .card-container (oder seinem ::after) einer Zeile in einem bestimmten Zustand (Klassen, Auswahl,
+// Fokus in der Liste, Antwort in einer Konversation). Wichtig vor normal, dann Spezifität, dann Reihenfolge. Nur
+// Selektoren der Form „#threadTree… tr… .card-container[::after]“; eine unbekannte Pseudoklasse bricht ab, statt still
+// nicht zu passen
+function kaskade() {
+  const uc = readFileSync(new URL("../../chrome/userChrome.css", import.meta.url), "utf8");
+  const hand = uc.slice(0, uc.indexOf("/* ==== Bereiche:")).replace(/\/\*[\s\S]*?\*\//g, "");
+  const teilen = (text, zeichen) => {
+    const teile = [];
+    let tiefe = 0, start = 0;
+    for (let i = 0; i < text.length; i++) {
+      const c = text[i];
+      if (c == "(" || c == "[") {
+        tiefe++;
+      } else if (c == ")" || c == "]") {
+        tiefe--;
+      } else if (c == zeichen && tiefe == 0) {
+        teile.push(text.slice(start, i));
+        start = i + 1;
+      }
+    }
+    teile.push(text.slice(start));
+    return teile.map(t => t.trim()).filter(Boolean);
+  };
+  // einfache Teile eines zusammengesetzten Selektors: #id, Typ, .klasse, [attr…], :name, :name(…), ::name
+  const stuecke = compound => {
+    const out = [];
+    let i = 0;
+    while (i < compound.length) {
+      const rest = compound.slice(i);
+      let m;
+      if ((m = rest.match(/^::[\w-]+/))) {
+        out.push({ art: "element", name: m[0].slice(2) });
+      } else if ((m = rest.match(/^:([\w-]+)\(/))) {
+        let tiefe = 1, j = m[0].length;
+        while (tiefe && j < rest.length) {
+          tiefe += rest[j] == "(" ? 1 : rest[j] == ")" ? -1 : 0;
+          j++;
+        }
+        out.push({ art: "funktion", name: m[1], arg: rest.slice(m[0].length, j - 1) });
+        m = [rest.slice(0, j)];
+      } else if ((m = rest.match(/^:[\w-]+/))) {
+        out.push({ art: "pseudo", name: m[0].slice(1) });
+      } else if ((m = rest.match(/^#[\w-]+/))) {
+        out.push({ art: "id", name: m[0].slice(1) });
+      } else if ((m = rest.match(/^\.[\w-]+/))) {
+        out.push({ art: "klasse", name: m[0].slice(1) });
+      } else if ((m = rest.match(/^\[([\w-]+)(?:(~?=)"([^"]*)")?\]/))) {
+        out.push({ art: "attr", name: m[1], op: m[2], wert: m[3] });
+      } else if ((m = rest.match(/^[\w-]+/))) {
+        out.push({ art: "typ", name: m[0] });
+      } else {
+        throw new Error(`unbekannter Selektor: ${compound}`);
+      }
+      i += m[0].length;
+    }
+    return out;
+  };
+  const plus = (a, b) => a.map((x, k) => x + b[k]);
+  const groesser = (a, b) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2];
+  const maxSpez = liste => liste.reduce((best, s) => (groesser(s, best) > 0 ? s : best), [0, 0, 0]);
+  // passt der zusammengesetzte Selektor auf el? Liefert die Spezifität oder null
+  const passt = (compound, el) => {
+    let spez = [0, 0, 0];
+    for (const t of stuecke(compound)) {
+      let ok;
+      if (t.art == "id") {
+        ok = el.id == t.name;
+        spez = plus(spez, [1, 0, 0]);
+      } else if (t.art == "typ") {
+        ok = el.tag == t.name;
+        spez = plus(spez, [0, 0, 1]);
+      } else if (t.art == "element") {
+        ok = el.element == t.name;
+        spez = plus(spez, [0, 0, 1]);
+      } else if (t.art == "klasse") {
+        ok = el.klassen.has(t.name);
+        spez = plus(spez, [0, 1, 0]);
+      } else if (t.art == "attr") {
+        const v = el.attrs[t.name];
+        ok = !t.op ? v != null : t.op == "=" ? v == t.wert : (v ?? "").split(" ").includes(t.wert);
+        spez = plus(spez, [0, 1, 0]);
+      } else if (t.art == "pseudo") {
+        if (!(t.name in el.pseudo)) {
+          throw new Error(`unbekannte Pseudoklasse :${t.name} in ${compound}`);
+        }
+        ok = el.pseudo[t.name];
+        spez = plus(spez, [0, 1, 0]);
+      } else if (t.name == "is" || t.name == "not") {
+        const args = teilen(t.arg, ",");
+        const treffer = args.map(a => passt(a, el));
+        ok = t.name == "is" ? treffer.some(Boolean) : treffer.every(x => !x);
+        spez = plus(spez, maxSpez(args.map(a => passt(a, { ...el, pseudo: new Proxy(el.pseudo, { has: () => true, get: () => true }) }) ?? [0, 1, 0])));
+      } else if (t.name == "has" && /^\+\s*/.test(t.arg)) {
+        const arg = t.arg.replace(/^\+\s*/, "");
+        ok = !!el.naechste && !!passt(arg, el.naechste);
+        spez = plus(spez, passt(arg, { tag: "tr", klassen: new Set(), attrs: new Proxy({}, { get: () => "thread-children" }), pseudo: {} }) ?? [0, 1, 1]);
+      } else if (t.name == "dir") {
+        ok = false;
+        spez = plus(spez, [0, 1, 0]);
+      } else {
+        throw new Error(`unbekannte Funktion :${t.name} in ${compound}`);
+      }
+      if (!ok) {
+        return null;
+      }
+    }
+    return spez;
+  };
+  const regeln = [];
+  for (const m of hand.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+    regeln.push({ selektoren: teilen(m[1], ","), rumpf: m[2] });
+  }
+  // Wert der Eigenschaft prop am Ziel ("container" oder "after") einer Zeile im Zustand z
+  return (prop, z, ziel = "container") => {
+    const baum = { tag: "tree", id: "threadTree", klassen: new Set(), attrs: z.baumAttrs ?? {}, pseudo: { "focus-within": !!z.fokus } };
+    const zeile = {
+      tag: "tr", klassen: new Set(z.klassen ?? []), naechste: z.naechste,
+      attrs: { is: "thread-card", "aria-selected": z.klassen?.includes("selected") ? "true" : undefined, "data-properties": z.props ?? "", ...(z.attrs ?? {}) },
+      pseudo: { hover: false },
+    };
+    const kasten = { tag: "div", klassen: new Set(["card-container"]), attrs: {}, pseudo: {}, element: ziel == "after" ? "after" : undefined };
+    let best = null;
+    regeln.forEach((r, nr) => {
+      const d = [...r.rumpf.matchAll(new RegExp(`(?:^|;)\\s*${prop}\\s*:\\s*([^;]+?)\\s*(!important)?\\s*(?=;|$)`, "g"))].pop();
+      if (!d) {
+        return;
+      }
+      for (const sel of r.selektoren) {
+        const teile = teilen(sel, " ");
+        if (teile.length != 3 || !/^#threadTree/.test(teile[0]) || !/^tr\[is="thread-card"\]/.test(teile[1]) ||
+            teile[2] != (ziel == "after" ? ".card-container::after" : ".card-container")) {
+          continue;
+        }
+        const s = [teile[0], teile[1], teile[2]].map((c, k) => passt(c, [baum, zeile, kasten][k]));
+        if (s.some(x => !x)) {
+          continue;
+        }
+        const kand = { wert: d[1], wichtig: !!d[2], spez: s.reduce(plus), nr };
+        const besser = !best || (kand.wichtig != best.wichtig ? kand.wichtig
+          : groesser(kand.spez, best.spez) != 0 ? groesser(kand.spez, best.spez) > 0 : kand.nr >= best.nr);
+        if (besser) {
+          best = kand;
+        }
+      }
+    });
+    return best?.wert ?? null;
+  };
+}
+
+test("Finger Mail: der Schatten beim Anheben gilt auch für gewählte Karten, Mehrfachauswahl und ab dem ersten Weg (berechnet aus der Kaskade)", () => {
+  const wert = kaskade();
+  const schatten = "var(--mt-touch-lift-shadow)";
+  for (const fokus of [false, true]) {
+    // nicht gewählt; gewählt (auch jede Karte einer Mehrfachauswahl und die gezogene nach dem ersten Weg)
+    assert.equal(wert("box-shadow", { klassen: ["mc-touch-held", "mc-touch-lift"], fokus }), schatten, `nicht gewählt, Fokus ${fokus}`);
+    assert.equal(wert("box-shadow", { klassen: ["mc-touch-held", "mc-touch-lift", "selected"], fokus }), schatten, `gewählt, Fokus ${fokus}`);
+    assert.equal(wert("box-shadow", { klassen: ["mc-touch-held", "mc-touch-lift"], attrs: { "aria-selected": "true" }, fokus }), schatten, `aria-selected, Fokus ${fokus}`);
+    // die Fläche bleibt bei gewählten Karten die der Auswahl
+    assert.equal(wert("background", { klassen: ["mc-touch-lift", "selected"], fokus }), fokus ? "var(--mt-selection)" : "var(--mt-selected-unfocused)");
+    assert.equal(wert("background", { klassen: ["mc-touch-lift"], fokus }), "var(--mt-hover)");
+    // nicht angehoben, auch im Übergang zurück (nur noch mc-touch-held): kein Schatten
+    assert.equal(wert("box-shadow", { klassen: ["mc-touch-held", "selected"], fokus }), "none");
+    assert.equal(wert("box-shadow", { klassen: [], fokus }), "none");
+  }
+});

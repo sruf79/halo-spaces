@@ -1935,8 +1935,11 @@ hr[is="pane-splitter"]::after {
   box-shadow: var(--mt-touch-lift-shadow) !important;
 }
 
+/* (gewählt und Mehrfachauswahl, auch ab dem ersten Weg, der die Mail wählt: den Schatten setzt diese Regel selbst,
+   sonst gewänne das spätere box-shadow: none der gewählten Karte) */
 #threadTree tr[is="thread-card"].mc-touch-lift:is(.selected, [aria-selected="true"]) .card-container {
   background: var(--mt-selected-unfocused) !important;
+  box-shadow: var(--mt-touch-lift-shadow) !important;
 }
 
 #threadTree:focus-within tr[is="thread-card"].mc-touch-lift:is(.selected, [aria-selected="true"]) .card-container {

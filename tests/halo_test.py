@@ -23654,11 +23654,11 @@ def run_checks(m, version, profile, results):
         rest = "The originals are still in the Outlook data file."
         want = {
             "many": f"Import finished. 4 messages imported in 2 folders. 3 attachments could not be read. 2 folders could not be read. {rest} Not copied: Defekt",
-            "one": f"Import finished. 1 messages imported in 1 folders. 1 attachment could not be read. 1 folder could not be read. {rest}",
-            "onlyFolder": f"Import finished. 1 messages imported in 1 folders. 1 folder could not be read. {rest}",
-            "onlyAtt": f"Import finished. 1 messages imported in 1 folders. 2 attachments could not be read. {rest}",
-            "again": "Import finished. 0 messages imported in 1 folders. 1 messages were already there.",
-            "none": "Import finished. 1 messages imported in 1 folders."}
+            "one": f"Import finished. 1 message imported in 1 folder. 1 attachment could not be read. 1 folder could not be read. {rest}",
+            "onlyFolder": f"Import finished. 1 message imported in 1 folder. 1 folder could not be read. {rest}",
+            "onlyAtt": f"Import finished. 1 message imported in 1 folder. 2 attachments could not be read. {rest}",
+            "again": "Import finished. 0 messages imported in 1 folder. 1 message was already there.",
+            "none": "Import finished. 1 message imported in 1 folder."}
         got = {k: (res.get(k) or {}).get("text") for k in want}
         ok = (got == want and all(res[k]["plain"] and res[k]["look"] == res["none"]["look"] for k in want) and res["none"]["result"] == res["again"]["result"] == "done"
               and res["one"]["result"] == "failed" and res.get("total") == 7

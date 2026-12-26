@@ -148,6 +148,62 @@ test("Wischen: Nachlauf trägt nie von halb nach voll, auch ein schneller Schubs
   assert.equal(w.phase, "voll");
 });
 
+// Fingerweg in gleichen Schritten, danach abklingender Schwung (je Ereignis um rate kleiner), auf ganze px gerundet:
+// gerundet bleiben Schritte oft gleich (…20, 20, 19, 19…), der alte Nachlauf verlangte streng kleinere
+function schwung(finger, schritt, rate) {
+  const r = [];
+  for (let weg = 0; weg < finger; weg += schritt) {
+    r.push(Math.min(schritt, finger - weg));
+  }
+  for (let v = schritt * (1 - rate); Math.round(v) >= 1; v *= 1 - rate) {
+    r.push(Math.round(v));
+  }
+  return r;
+}
+
+test("Wischen: abklingender Schwung mit gleich bleibenden Schritten löst nie aus, auch bei mehreren Abklingraten und schmaler Liste", () => {
+  const { wischZustand, wischNeu, wischSchwelle } = teil();
+  for (const breite of [400, 600, 200]) {
+    for (const rate of [0.03, 0.05, 0.07, 0.1, 0.15]) {
+      for (const [finger, schritt] of [[60, 20], [79, 20], [99, 20], [100, 25], [90, 30], [70, 10]]) {
+        for (const vz of [1, -1]) {
+          const reihe = schwung(finger, schritt, rate).map(d => d * vz);
+          const { z, t } = ziehe(wischZustand, wischNeu(), reihe, breite);
+          const fall = `Breite ${breite}, Rate ${rate}, Finger ${finger}/${schritt}, Richtung ${vz}, Lage ${z.x}`;
+          assert.notEqual(z.phase, "voll", fall);
+          assert.ok(Math.abs(z.x) < wischSchwelle(z.seite ?? "left", breite), fall);
+          assert.notEqual(wischZustand(z, { typ: "pause", t: t + 200 }).phase, "aus", fall);
+        }
+      }
+    }
+  }
+});
+
+test("Wischen: schwankende Schritte der Finger erreichen die volle Schwelle, ein deutlicher Anstieg nach erkanntem Nachlauf auch", () => {
+  const { wischZustand, wischNeu, wischNachlauf } = teil();
+  // Finger ziehen ungleichmäßig (steigt und fällt): kein Nachlauf, voll
+  const schwankend = [20, 25, 18, 22, 30, 19, 24, 21, 26, 23, 28, 20, 25, 22, 27];
+  let { z, t } = ziehe(wischZustand, wischNeu(), schwankend);
+  assert.equal(z.phase, "voll");
+  assert.equal(wischZustand(z, { typ: "pause", t: t + 200 }).phase, "aus");
+  // gleich bleibende Schritte sind kein Nachlauf (gleichmäßiges Ziehen)
+  assert.equal(wischNachlauf([20, 20, 20, 20, 20, 20]), false);
+  // gleich bleibend und fallend über das Fenster: Nachlauf
+  assert.equal(wischNachlauf([20, 20, 19, 19, 18, 18]), true);
+  assert.equal(wischNachlauf([20, 15, 15, 15, 15, 15]), true);
+  assert.equal(wischNachlauf([20, 15, 15, 16, 15, 14]), false);
+  // erst abklingend (Sperre), dann ziehen die Finger wieder deutlich: erreicht die Schwelle
+  ({ z, t } = ziehe(wischZustand, wischNeu(), [30, 30, 30, 28, 25, 22, 20, 18, 16]));
+  assert.equal(z.nachlauf, true);
+  ({ z } = ziehe(wischZustand, z, [30, 40, 40, 40, 40], 400, t));
+  assert.equal(z.phase, "voll");
+  // nach der Pause ist die Sperre aufgehoben
+  ({ z, t } = ziehe(wischZustand, wischNeu(), [30, 30, 28, 25, 22, 20]));
+  assert.equal(z.nachlauf, true);
+  const p = wischZustand(z, { typ: "pause", t: t + 200 });
+  assert.equal(p.nachlauf, false);
+});
+
 test("Wischen: Aktion je Seite – links das eingestellte Ziel, rechts Gelesen erst, wenn alles gelesen ist, sonst alles gelesen", () => {
   const { wischArt, WISCH_TEXT, tr } = teil();
   assert.equal(wischArt("left", "archive", []), "archive");

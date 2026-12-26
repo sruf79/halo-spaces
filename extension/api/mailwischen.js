@@ -37,8 +37,15 @@ const WISCH_MAX = 0.95;
 // Pause ohne Rad-Ereignis = Finger liegen still; so lange gleitet auch das Symbol an die Kartenkante
 const WISCH_PAUSE_MS = 200;
 const WISCH_SYMBOL_MS = 200;
-// Werden die Schritte so oft nacheinander kleiner, ist es Nachlauf (Schwung nach dem Heben der Finger)
+// Nachlauf (Schwung nach dem Heben der Finger): die Schritte werden so oft nacheinander streng kleiner, oder sie
+// steigen über ein Fenster von so vielen Schritten nie und der letzte ist kleiner als der erste (gerundete Schritte
+// des abklingenden Schwungs bleiben oft gleich: …20, 20, 15, 15…)
 const WISCH_NACHLAUF_SCHRITTE = 3;
+const WISCH_NACHLAUF_FENSTER = 6;
+// erkannter Nachlauf bleibt bis zur Pause gesperrt, außer ein Schritt steigt deutlich (Finger ziehen wieder):
+// mehr als das 1,5-Fache des vorigen und mindestens 4 px mehr
+const WISCH_ANSTIEG = 1.5;
+const WISCH_ANSTIEG_PX = 4;
 // Karte gleitet zurück (weich auslaufend), nach dem Auslösen höchstens so lange waagerechtes Rad schlucken
 const WISCH_ZURUECK_MS = 400;
 const WISCH_SCHLUCKEN_MS = 300;
@@ -47,6 +54,9 @@ const WISCH_RAUS_WEG = 1.05;
 const WISCH_RAUS_DECKKRAFT = 0.35;
 // die Lücke beginnt sich 0,1 s nach dem Auslösen zu schließen
 const WISCH_LUECKE_WARTE = 100;
+// Archivieren: ist die Mail nach 2 s noch da, kommt die Karte zurück; ohne Rückmeldung nach 30 s Fehlermeldung
+const WISCH_ARCHIV_ZURUECK_MS = 2000;
+const WISCH_ARCHIV_FRIST_MS = 30000;
 
 // Gehört ein Rad-Ereignis zu einem waagerechten Wischen? Beginn: aufsummierter Weg mindestens 8 px waagerecht und mehr
 // als doppelt so viel wie senkrecht (sonst scrollt die Liste wie immer); laufend: solange es nicht überwiegend senkrecht wird
@@ -98,46 +108,63 @@ function wischKapselBreite(x) {
   return Math.max(WISCH_KAPSEL_B, Math.abs(x) - 2 * WISCH_RAND);
 }
 
-// Nachlauf: die letzten Schritte werden mehrmals nacheinander kleiner (schritte: Beträge, jüngster zuletzt)
+// Nachlauf: die letzten Schritte werden mehrmals nacheinander streng kleiner, oder sie steigen im Fenster nie und der
+// letzte ist kleiner als der erste (schritte: Beträge, jüngster zuletzt)
 function wischNachlauf(schritte) {
+  const fallend = (s, streng) => s.every((v, i) => i == 0 || (streng ? v < s[i - 1] : v <= s[i - 1]));
   const n = WISCH_NACHLAUF_SCHRITTE;
-  if (schritte.length < n + 1) {
+  if (schritte.length >= n + 1 && fallend(schritte.slice(-(n + 1)), true)) {
+    return true;
+  }
+  const f = WISCH_NACHLAUF_FENSTER;
+  if (schritte.length < f) {
     return false;
   }
-  const s = schritte.slice(-(n + 1));
-  for (let i = 1; i < s.length; i++) {
-    if (!(s[i] < s[i - 1])) {
-      return false;
-    }
-  }
-  return true;
+  const s = schritte.slice(-f);
+  return fallend(s, false) && s[s.length - 1] < s[0];
 }
 
-// Zustand der Geste: { phase: zieht|offen|voll|aus|zurueck, x, seite, vollSeit, schritte }
+// Steigt der jüngste Schritt deutlich gegenüber dem vorigen? Dann ziehen die Finger wieder (hebt die Sperre auf)
+function wischAnstieg(schritte) {
+  if (schritte.length < 2) {
+    return false;
+  }
+  const a = schritte[schritte.length - 2], b = schritte[schritte.length - 1];
+  return b > a * WISCH_ANSTIEG && b - a >= WISCH_ANSTIEG_PX;
+}
+
+// Zustand der Geste: { phase: zieht|offen|voll|aus|zurueck, x, seite, vollSeit, schritte, nachlauf }
 function wischNeu() {
-  return { phase: "zieht", x: 0, seite: null, vollSeit: null, schritte: [] };
+  return { phase: "zieht", x: 0, seite: null, vollSeit: null, schritte: [], nachlauf: false };
 }
 
 // Nächster Zustand. Ereignisse: { typ: "bewegung", dx, breite, seiten, t } und { typ: "pause", t }.
-// Nachlauf trägt nie über die volle Schwelle (die Karte bleibt knapp davor); ganz gezogen löst die Pause nur aus,
-// wenn die Karte seit 0,2 s über der Schwelle liegt (Symbol an der Kartenkante), sonst kommt { warte: ms }
+// Nachlauf trägt nie über die volle Schwelle (die Karte bleibt knapp davor): einmal erkannt, bleibt er bis zur Pause
+// gesperrt (außer bei deutlichem Anstieg); ganz gezogen löst die Pause nur aus, wenn die Karte seit 0,2 s über der
+// Schwelle liegt (Symbol an der Kartenkante), sonst kommt { warte: ms }
 function wischZustand(z, e) {
   if (e.typ == "bewegung") {
-    const schritte = [...z.schritte, Math.abs(e.dx)].slice(-(WISCH_NACHLAUF_SCHRITTE + 1));
+    let schritte = [...z.schritte, Math.abs(e.dx)].slice(-Math.max(WISCH_NACHLAUF_FENSTER, WISCH_NACHLAUF_SCHRITTE + 1));
+    let nachlauf = !!z.nachlauf;
+    if (nachlauf && wischAnstieg(schritte)) {
+      nachlauf = false;
+      schritte = schritte.slice(-1);
+    }
+    nachlauf ||= wischNachlauf(schritte);
     let x = wischVersatz(z.x, e.dx, e.breite, e.seiten);
     const seite = wischSeite(x);
     let voll = false;
     if (seite) {
       const s = wischSchwelle(seite, e.breite);
       if (Math.abs(x) >= s) {
-        if (z.phase != "voll" && wischNachlauf(schritte)) {
+        if (z.phase != "voll" && nachlauf) {
           x = Math.sign(x) * (s - 1);
         } else {
           voll = true;
         }
       }
     }
-    return { ...z, x, seite, schritte, phase: voll ? "voll" : "zieht", vollSeit: voll ? (z.phase == "voll" ? z.vollSeit : e.t) : null, warte: 0 };
+    return { ...z, x, seite, schritte, nachlauf, phase: voll ? "voll" : "zieht", vollSeit: voll ? (z.phase == "voll" ? z.vollSeit : e.t) : null, warte: 0 };
   }
   if (e.typ == "pause") {
     if (z.phase == "voll") {
@@ -145,9 +172,9 @@ function wischZustand(z, e) {
       return rest > 0 ? { ...z, warte: rest } : { ...z, phase: "aus", warte: 0 };
     }
     if (z.seite && Math.abs(z.x) >= WISCH_HALB_PX) {
-      return { ...z, phase: "offen", x: Math.sign(z.x) * WISCH_RUHE_PX, schritte: [], warte: 0 };
+      return { ...z, phase: "offen", x: Math.sign(z.x) * WISCH_RUHE_PX, schritte: [], nachlauf: false, warte: 0 };
     }
-    return { ...z, phase: "zurueck", x: 0, seite: null, schritte: [], warte: 0 };
+    return { ...z, phase: "zurueck", x: 0, seite: null, schritte: [], nachlauf: false, warte: 0 };
   }
   return z;
 }
@@ -215,6 +242,11 @@ class EnhancerMailwischen {
     let schlucken = 0;
     // Karten, die hinausgleiten (Zeile → Lauf); Thunderbird füllt die Zeile danach mit einer anderen Mail
     const raus = new Set();
+    // Mails mit laufendem Auftrag (Schlüssel): ein zweiter Wisch darauf beginnt nicht, bis der Auftrag entschieden ist
+    const laufend = new Set();
+    // Welche Mail zeigt eine Zeile gerade? Gemerkt beim Füllen (gefuellt); die Ansicht kann schon weiter sein, weil
+    // Thunderbird die Zeile erst im nächsten Bild neu füllt (bzw. im Sammelblock gar nicht meldet)
+    const angezeigt = row => row?.__mcWischZeigt;
 
     const karteSetzen = (karte, x, op = 1) => {
       if (!karte) {
@@ -387,17 +419,27 @@ class EnhancerMailwischen {
         return false;
       }
     };
-    const beginnen = row => {
+    // key: die Mail, die die Zeile zeigte, als der Weg begann. Nur beginnen, wenn die Zeile sie noch zeigt und die
+    // Ansicht an dieser Stelle dieselbe Mail hat (sonst ist eine Mail angekommen oder weg und die Zeile noch nicht neu
+    // gefüllt: die Geste gälte einer anderen Mail als der sichtbaren)
+    const beginnen = (row, key) => {
+      if (!key || angezeigt(row) !== key || schluessel(zeileHdr(row)) !== key) {
+        return null;
+      }
+      const platz = row.__mcPlatz;
+      if (platz && (platz.index !== row._index || schluessel(platz.hdr) !== key)) {
+        return null;
+      }
+      const karte = row.querySelector(".card-container");
+      const hdrs = mailsAn(row);
+      if (!karte || !hdrs.length || hdrs.some(h => laufend.has(schluessel(h)))) {
+        return null;
+      }
       // gleitet die Karte von einer früheren Geste noch zurück: sofort in Ruhe, sonst stimmen die Maße nicht
       if (row.__mcWisch) {
         const alt = row.__mcWisch;
         karteRuhe(row);
         rahmenWeg(alt);
-      }
-      const karte = row.querySelector(".card-container");
-      const hdrs = mailsAn(row);
-      if (!karte || !hdrs.length) {
-        return null;
       }
       const ziel = discardTo(); // bei jeder Geste neu gelesen
       // links nur, wenn es geht: Archiv eingestellt und im Konto nicht möglich bzw. Löschen nicht erlaubt → keine
@@ -405,7 +447,7 @@ class EnhancerMailwischen {
       const links = ziel == "trash" ? hdrs.every(h => h.folder.canDeleteMessages) : kannArchivieren(hdrs);
       const r = row.getBoundingClientRect(), k = karte.getBoundingClientRect();
       const geste = {
-        row, karte, hdrs, key: schluessel(hdrs[0]), keys: hdrs.map(schluessel), z: wischNeu(), ziel,
+        row, karte, hdrs, key, keys: hdrs.map(schluessel), z: wischNeu(), ziel,
         seiten: { left: links, right: true },
         art: { left: wischArt("left", ziel, []), right: wischArt("right", ziel, hdrs.map(h => h.isRead)) },
         breite: k.width, hoehe: k.height, kartenOben: k.top - r.top, kartenLinks: k.left - r.left,
@@ -454,6 +496,11 @@ class EnhancerMailwischen {
       }
       schlucken = jetzt() + WISCH_SCHLUCKEN_MS;
       try {
+        // nichts auslösen, solange keine sichtbare Karte zur Geste gehört (Zeile neu gefüllt, Liste neu aufgebaut)
+        if (!geste.karte?.isConnected || geste.row?.__mcWisch !== geste) {
+          fertig(geste);
+          return;
+        }
         if (!nochDa(geste)) {
           zurueck(geste);
           return;
@@ -467,9 +514,20 @@ class EnhancerMailwischen {
           }
           return map;
         };
+        // ist die gewischte Mail gewählt (offen)? Nur dann gilt ihr der Lesezeitgeber
+        const gewaehlt = () => {
+          try {
+            return (win.threadTree?.selectedIndices ?? []).some(i => geste.keys.includes(schluessel(win.gDBView.getMsgHdrAt(i))));
+          } catch {
+            return false; // gewollt: ohne Auswahl keine
+          }
+        };
         if (art == "read" || art == "unread") {
-          // der Lesezeitgeber setzte die gerade offene Mail sonst gleich wieder auf gelesen
-          win.commandController?._clearReadTimer?.();
+          // der Lesezeitgeber setzte die gerade offene Mail sonst gleich wieder auf gelesen; der einer anderen offenen
+          // Mail läuft weiter
+          if (gewaehlt()) {
+            win.commandController?._clearReadTimer?.();
+          }
           for (const [folder, list] of nachOrdner()) {
             folder.markMessagesRead(list, art == "read");
           }
@@ -479,9 +537,17 @@ class EnhancerMailwischen {
         const top = win.browsingContext?.topChromeWindow;
         const msgWindow = top?.msgWindow || win.msgWindow || null;
         if (art == "trash") {
-          // Rückfrage wie Thunderbird (Papierkorb, zugeklappte Unterhaltung, Newsgruppe), aber für genau diese Karte
+          // Rückfrage wie Thunderbird (Papierkorb, zugeklappte Unterhaltung, Newsgruppe), aber für genau diese Karte;
+          // liegt irgendeine Mail der Unterhaltung im Papierkorb, fragt sie nach endgültigem Löschen
           const ansicht = { numSelected: hdrs.length, selection: { count: 1 }, hdrForFirstSelectedMessage: hdrs[0] };
-          if (!mailUtils().confirmDelete(false, ansicht, hdrs[0].folder) || !nochDa(geste)) {
+          const ordner = hdrs.find(h => {
+            try {
+              return h.folder.isSpecialFolder(Ci.nsMsgFolderFlags.Trash, true);
+            } catch {
+              return false; // gewollt: Ordner ohne Angabe gilt als kein Papierkorb
+            }
+          })?.folder ?? hdrs[0].folder;
+          if (!mailUtils().confirmDelete(false, ansicht, ordner) || !nochDa(geste)) {
             zurueck(geste);
             return;
           }
@@ -494,6 +560,10 @@ class EnhancerMailwischen {
             win.dbViewWrapperListener?.threadPaneCommandUpdater?.updateNextMessageAfterDelete?.();
           }
         } catch {} // gewollt: ohne Auswahl nichts zu tun
+        // bis der Auftrag entschieden ist, beginnt auf diesen Mails kein zweiter Wisch (sonst zweimal derselbe Auftrag)
+        for (const k of geste.keys) {
+          laufend.add(k);
+        }
         hinaus(geste, hdrs);
         if (art == "trash") {
           for (const [folder, list] of nachOrdner()) {
@@ -502,7 +572,14 @@ class EnhancerMailwischen {
           nachsehen(geste, 1500);
           return;
         }
-        schlange(() => archivieren(hdrs, msgWindow)).then(
+        // Archivieren mit Frist: kommt Thunderbirds Rückmeldung nie (Archivordner ließ sich nicht anlegen), nach der
+        // Frist Fehlermeldung; die Karte kommt schon nach 2 s zurück, wenn die Mail dann noch da ist
+        win.setTimeout(() => {
+          if (!geste.entschieden && geste.hdrs.some(h => msgStillInFolder(h))) {
+            zurueckHolen(geste);
+          }
+        }, WISCH_ARCHIV_ZURUECK_MS);
+        schlange(() => mitFrist(archivieren(hdrs, msgWindow), WISCH_ARCHIV_FRIST_MS)).then(
           () => nachsehen(geste, 300),
           e => {
             log("swipe archive error", e);
@@ -534,6 +611,17 @@ class EnhancerMailwischen {
       await ende;
       return undefined;
     };
+    // Versprechen mit Frist: nach ms als Fehler entschieden; eine spätere Rückmeldung ändert nichts mehr
+    const mitFrist = (p, ms) => new Promise((res, rej) => {
+      const t = win.setTimeout(() => rej(new Error("swipe archive timeout")), ms);
+      p.then(v => {
+        win.clearTimeout(t);
+        res(v);
+      }, e => {
+        win.clearTimeout(t);
+        rej(e);
+      });
+    });
     // Hinausgleiten ab der losgelassenen Lage; die Lücke schließt das Nachrücken 0,1 s nach dem Auslösen
     const hinaus = (geste, hdrs) => {
       const x0 = geste.z.x;
@@ -574,17 +662,32 @@ class EnhancerMailwischen {
       schritt();
     };
     // nach der Aktion: liegen die Mails noch im Ordner (Fehler, Server lehnte ab), Karte zurückholen und abmelden
+    // (je Geste nur einmal; danach ist der Auftrag entschieden und die Mails sind wieder frei für einen Wisch)
+    const zurueckHolen = geste => {
+      if (geste.zurueckGeholt) {
+        return;
+      }
+      geste.zurueckGeholt = true;
+      win.__mcNachrueck?.abmelden?.(geste.hdrs);
+      for (const l of raus) {
+        if (l.geste === geste) {
+          raus.delete(l);
+        }
+      }
+      zurueck(geste);
+    };
     const nachsehen = (geste, ms) => {
       win.setTimeout(() => {
+        if (geste.entschieden) {
+          return;
+        }
+        geste.entschieden = true;
+        for (const k of geste.keys) {
+          laufend.delete(k);
+        }
         try {
           if (geste.hdrs.some(h => msgStillInFolder(h))) {
-            win.__mcNachrueck?.abmelden?.(geste.hdrs);
-            for (const l of raus) {
-              if (l.geste === geste) {
-                raus.delete(l);
-              }
-            }
-            zurueck(geste);
+            zurueckHolen(geste);
           } else {
             fertig(geste);
           }
@@ -596,9 +699,31 @@ class EnhancerMailwischen {
     };
     // Thunderbird füllt eine Zeile neu (fillRow-Hülle in mailliste.js): zeigt sie eine andere Mail als die gewischte,
     // kommt die Verschiebung weg; die gewischte Mail an anderer Stelle übernimmt die laufende Geste (neue Mail oben)
+    // Thunderbird füllt von oben nach unten: rückt die Mail eine Zeile hinauf, zeigt die neue Zeile sie, bevor die alte
+    // eine andere bekommt; darum übernimmt jede Zeile, die die gewischte Mail zeigt, die Geste sofort. Gehört nach dem
+    // Füllen keine sichtbare Zeile mehr zur Geste (zwei Bilder später, falls Thunderbird die übrigen Zeilen erst im
+    // nächsten Bild füllt): Kapsel weg, Geste ab. Bis dahin löst nichts aus (ausloesen verlangt die sichtbare Karte)
+    let pruefenGeplant = false;
+    const zuordnungPruefen = () => {
+      if (pruefenGeplant) {
+        return;
+      }
+      pruefenGeplant = true;
+      win.requestAnimationFrame(() => win.requestAnimationFrame(() => {
+        pruefenGeplant = false;
+        const geste = g;
+        if (geste && (!geste.row?.isConnected || angezeigt(geste.row) !== geste.key || geste.row.__mcWisch !== geste)) {
+          fertig(geste);
+        }
+      }));
+    };
+    for (const row of tree.querySelectorAll?.('tr[is="thread-card"]') ?? []) {
+      row.__mcWischZeigt = schluessel(zeileHdr(row)); // schon gefüllte Zeilen beim Einhängen
+    }
     win.__mcWischen = {
       gefuellt(row) {
         const key = schluessel(zeileHdr(row));
+        row.__mcWischZeigt = key;
         const geste = row.__mcWisch;
         if (geste && key !== geste.key) {
           karteRuhe(row);
@@ -607,12 +732,18 @@ class EnhancerMailwischen {
             geste.karte = null;
           }
         }
-        if (g && !g.row && key === g.key) {
+        if (g && key && key === g.key && g.row !== row) {
+          if (g.row?.__mcWisch === g) {
+            karteRuhe(g.row);
+          }
           g.row = row;
           g.karte = row.querySelector(".card-container");
           row.__mcWisch = g;
           g.karte?.style.removeProperty("transition");
           zeichnen(g);
+        }
+        if (g) {
+          zuordnungPruefen();
         }
       },
       laeuft: () => !!g,
@@ -649,8 +780,9 @@ class EnhancerMailwischen {
             vor = null;
             return;
           }
-          if (!vor || vor.row !== row || t - vor.t > WISCH_PAUSE_MS) {
-            vor = { row, sx: 0, sy: 0, t, senkrecht: false };
+          // die angezeigte Mail gleich am Anfang merken: füllt Thunderbird die Zeile unterdessen neu, beginnt der Weg neu
+          if (!vor || vor.row !== row || vor.key !== angezeigt(row) || t - vor.t > WISCH_PAUSE_MS) {
+            vor = { row, key: angezeigt(row), sx: 0, sy: 0, t, senkrecht: false };
           }
           vor.t = t;
           vor.sx += event.deltaX;
@@ -665,7 +797,7 @@ class EnhancerMailwischen {
           if (!wischZaehlt(vor.sx, vor.sy, false)) {
             return;
           }
-          const geste = beginnen(row);
+          const geste = beginnen(row, vor.key);
           const dx = vor.sx;
           vor = null;
           if (!geste) {
@@ -710,12 +842,20 @@ class EnhancerMailwischen {
       }
       vor = null;
     };
+    // die Liste scrollt (Pfeil- und Bild-Tasten, Auswahl): die Karten wandern, die Kapsel stünde neben einer anderen
+    const onScroll = () => {
+      if (g?.z.phase == "offen") {
+        zurueck(g);
+      }
+    };
     tree.addEventListener("wheel", onWheel, { capture: true, passive: false });
+    tree.addEventListener("scroll", onScroll, { capture: true, passive: true });
     win.addEventListener("mousedown", onDown, true);
     win.addEventListener("keydown", onKey, true);
     win.addEventListener("folderURIChanged", onFolder);
     this.addWinRestorer(win, () => {
       tree.removeEventListener("wheel", onWheel, { capture: true });
+      tree.removeEventListener("scroll", onScroll, { capture: true });
       win.removeEventListener("mousedown", onDown, true);
       win.removeEventListener("keydown", onKey, true);
       win.removeEventListener("folderURIChanged", onFolder);

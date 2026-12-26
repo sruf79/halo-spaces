@@ -273,6 +273,40 @@ var confirmInvite = async (win, question, text) => {
     tr("Send"), null, tr("Don’t Send"), null, false);
   return result.getProperty("buttonNumClicked");
 };
+// Speichern des Schnellfensters samt Einladungen (eigene Funktion, damit die Logik-Tests es mit Attrappen prüfen).
+// Einladungen nie still (designer 22.12.2026): mit Teilnehmern und „Notify attendees“ vorher fragen. Die Art
+// des Versands geht immer ausdrücklich mit, sonst fragte Thunderbird zusätzlich selbst (Rückfall „USER“).
+// Rückgabe false bei „Cancel“ (nichts gespeichert, nichts gesendet), sonst true
+async function quickSaveItem(w, item, calendar, { event, itip }) {
+  const people = event ? quickInvitees(item.getAttendees(), item.organizer) : [];
+  const step = quickInviteStep({
+    people: people.length, organizer: item.organizer,
+    notify: item.getProperty("X-MOZ-SEND-INVITATIONS") == "TRUE",
+    quitting: Services.startup.shuttingDown || w.closed,
+  });
+  let send = false;
+  if (step == "ask") {
+    let button = 2;
+    try {
+      button = await confirmInvite(w, quickInviteQuestion(people), people.map(quickPersonName).join(", "));
+    } catch (e) {
+      // Rückfrage nicht möglich: speichern, aber nichts senden
+      log("quick create invite prompt error", String(e).slice(0, 160));
+    }
+    const answer = quickInviteAnswer(button);
+    if (!answer.save) {
+      return false;
+    }
+    send = answer.send;
+  }
+  quickScheduleAgentFn(itip, w)?.(item); // (wie Thunderbirds onCommandSave; ESR 153: im Hauptfenster)
+  // Server, die selbst einladen: ohne Versand auch dort keine Einladung (sonst ginge sie trotz „Don’t Send“,
+  // ausgeschaltetem „Notify attendees“ oder fehlendem Absender hinaus)
+  quickHoldServerInvites(item, { serverInvites: quickServerInvites(calendar), send });
+  await w.doTransaction("add", item, calendar, null, null,
+    { responseMode: send ? Ci.calIItipItem.AUTO : Ci.calIItipItem.NONE });
+  return true;
+}
 
 // Zeile „Time Zone“ im Schnellfenster (Einstellungen › Calendar „Time zone support“). Ohne eigene Wahl
 // gilt Thunderbirds gemerktes Häkchen „Show Time Zones“ aus dem großen Termin-Fenster, sonst aus
@@ -1673,39 +1707,13 @@ class EnhancerKalender {
         const adding = new Promise(resolve => (added = resolve));
         panel.__mcAdding = adding;
         try {
-          // Einladungen nie still (designer 22.12.2026): mit Teilnehmern und „Notify attendees“ vorher fragen. Die Art
-          // des Versands geht immer ausdrücklich mit, sonst fragte Thunderbird zusätzlich selbst (Rückfall „USER“)
-          const people = state.mode == "event" ? quickInvitees(item.getAttendees(), item.organizer) : [];
-          const step = quickInviteStep({
-            people: people.length, organizer: item.organizer,
-            notify: item.getProperty("X-MOZ-SEND-INVITATIONS") == "TRUE",
-            quitting: Services.startup.shuttingDown || w.closed,
-          });
-          let send = false;
-          if (step == "ask") {
-            let button = 2;
-            try {
-              button = await confirmInvite(w, quickInviteQuestion(people), people.map(quickPersonName).join(", "));
-            } catch (e) {
-              // Rückfrage nicht möglich: speichern, aber nichts senden
-              log("quick create invite prompt error", String(e).slice(0, 160));
+          if (!await quickSaveItem(w, item, calendar, { event: state.mode == "event", itip: cal.itip })) {
+            // „Cancel“: nichts gespeichert, nichts gesendet, zurück ins Schnellfenster mit allen Eingaben
+            if (panel.isConnected && !w.closed && panel.state == "closed") {
+              reopenWith(input);
             }
-            const answer = quickInviteAnswer(button);
-            if (!answer.save) {
-              // „Cancel“: nichts gespeichert, nichts gesendet, zurück ins Schnellfenster mit allen Eingaben
-              if (panel.isConnected && !w.closed && panel.state == "closed") {
-                reopenWith(input);
-              }
-              return;
-            }
-            send = answer.send;
+            return;
           }
-          quickScheduleAgentFn(cal.itip, w)?.(item); // (wie Thunderbirds onCommandSave; ESR 153: im Hauptfenster)
-          // Server, die selbst einladen: ohne Versand auch dort keine Einladung (sonst ginge sie trotz „Don’t Send“,
-          // ausgeschaltetem „Notify attendees“ oder fehlendem Absender hinaus)
-          quickHoldServerInvites(item, { serverInvites: quickServerInvites(calendar), send });
-          await w.doTransaction("add", item, calendar, null, null,
-            { responseMode: send ? Ci.calIItipItem.AUTO : Ci.calIItipItem.NONE });
         } catch (e) {
           log("quick create add error", String(e).slice(0, 160));
           failed = true;

@@ -90,3 +90,82 @@ test("Schnellfenster Teilnehmer: „All day“ erst in „Invite Attendees“ ab
   assert.equal(quickInviteBack(day, day, zoneFor).allDay, true);
   assert.equal(asked.length, 0);
 });
+
+// Speichern des Schnellfensters selbst (quickSaveItem) mit Attrappen: nie echter Versand
+{
+  const geladen = lade();
+  const { quickSaveItem, context } = geladen;
+  context.Ci = { calIItipItem: { AUTO: 1, NONE: 0 } };
+  context.Services.startup = { shuttingDown: false };
+  const AUTO = 1, NONE = 0;
+  const attendee = (id, agent) => {
+    const props = new Map(agent ? [["SCHEDULE-AGENT", agent]] : []);
+    return { id, getProperty: k => props.get(k), setProperty: (k, v) => props.set(k, v), deleteProperty: k => props.delete(k), props };
+  };
+  const aufbau = ({ server = false, notify = true } = {}) => {
+    const anna = attendee("mailto:anna@example.invalid");
+    const item = {
+      organizer: { id: "mailto:halo@example.invalid" },
+      getAttendees: () => [attendee("mailto:halo@example.invalid"), anna],
+      getProperty: k => (k == "X-MOZ-SEND-INVITATIONS" && notify ? "TRUE" : null),
+    };
+    const calendar = { type: server ? "caldav" : "ics", getProperty: k => (k == "capabilities.autoschedule.supported" ? server : null) };
+    const aufrufe = [];
+    const w = { closed: false, doTransaction: async (...a) => void aufrufe.push(a) };
+    const itip = { adaptScheduleAgent: () => aufrufe.push(["adapt"]) };
+    return { anna, item, calendar, aufrufe, w, itip };
+  };
+  const antwort = async (button, opts, event = true) => {
+    const t = aufbau(opts);
+    let gefragt = 0;
+    context.confirmInvite = async () => (gefragt++, button);
+    const ergebnis = await quickSaveItem(t.w, t.item, t.calendar, { event, itip: t.itip });
+    return { ...t, gefragt, ergebnis, trans: t.aufrufe.filter(a => a[0] == "add") };
+  };
+
+  test("Schnellfenster speichern: Send sendet mit AUTO, ausdrücklich", async () => {
+    const r = await antwort(0, { server: true });
+    assert.equal(r.ergebnis, true);
+    assert.equal(r.trans.length, 1);
+    assert.equal(r.trans[0][5].responseMode, AUTO);
+    assert.equal(r.anna.props.get("SCHEDULE-AGENT"), undefined);
+    assert.equal(r.aufrufe[0][0], "adapt");
+  });
+
+  test("Schnellfenster speichern: Don’t Send speichert ohne Versand (NONE), Server-Einlader bekommt SCHEDULE-AGENT=CLIENT", async () => {
+    const r = await antwort(2, { server: true });
+    assert.equal(r.ergebnis, true);
+    assert.equal(r.trans[0][5].responseMode, NONE);
+    assert.equal(r.anna.props.get("SCHEDULE-AGENT"), "CLIENT");
+    const o = await antwort(2, { server: false });
+    assert.equal(o.trans[0][5].responseMode, NONE);
+    assert.equal(o.anna.props.get("SCHEDULE-AGENT"), undefined);
+  });
+
+  test("Schnellfenster speichern: Cancel speichert nichts und sendet nichts", async () => {
+    const r = await antwort(1, { server: true });
+    assert.equal(r.ergebnis, false);
+    assert.equal(r.trans.length, 0);
+    assert.equal(r.anna.props.get("SCHEDULE-AGENT"), undefined);
+  });
+
+  test("Schnellfenster speichern: beim Beenden, ohne „Notify attendees“ und bei Aufgaben nie senden und nie fragen", async () => {
+    const beenden = aufbau({ server: true });
+    context.Services.startup.shuttingDown = true;
+    context.confirmInvite = async () => assert.fail("keine Rückfrage beim Beenden");
+    try {
+      assert.equal(await quickSaveItem(beenden.w, beenden.item, beenden.calendar, { event: true, itip: beenden.itip }), true);
+    } finally {
+      context.Services.startup.shuttingDown = false;
+    }
+    const t = beenden.aufrufe.find(a => a[0] == "add");
+    assert.equal(t[5].responseMode, NONE);
+    assert.equal(beenden.anna.props.get("SCHEDULE-AGENT"), "CLIENT");
+    const still = await antwort(0, { notify: false, server: true });
+    assert.equal(still.gefragt, 0);
+    assert.equal(still.trans[0][5].responseMode, NONE);
+    const aufgabe = await antwort(0, { server: true }, false);
+    assert.equal(aufgabe.gefragt, 0);
+    assert.equal(aufgabe.trans[0][5].responseMode, NONE);
+  });
+}

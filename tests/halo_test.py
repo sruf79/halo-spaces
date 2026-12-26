@@ -20692,6 +20692,13 @@ def server_checks(m, results):
                 KS.kontingentMerken(key, [{ name: "STORAGE", usage: 96, limit: 100 }]);
                 await bis(() => zeile()?.includes("full"), "Postfach voll", 3000);
                 out.voll = zeile();
+                // Klick auch bei „voll“: der Knopf steht in keiner Zeile der Ordnerliste, das Popover öffnet trotzdem
+                knopf().click();
+                await bis(() => panel()?.state == "open", "Popover bei voll offen", 3000).catch(() => null);
+                out.vollPop = { offen: panel()?.state == "open", line: panel()?.querySelector(".mc-warn-line")?.textContent,
+                                buttons: [...(panel()?.querySelectorAll(".mc-warn-button") || [])].map(x => x.textContent) };
+                panel()?.hidePopup();
+                await bis(() => panel().state == "closed", "Popover bei voll zu", 3000);
                 // offline gewählt
                 Services.io.manageOfflineStatus = false;
                 Services.io.offline = true;
@@ -20719,6 +20726,8 @@ def server_checks(m, results):
                   and res.get("anmeldung") == f"Cannot sign in to {name}"
                   and res.get("lokal") == {"zeile": None, "zahl": True}
                   and res.get("voll") == f"{name} is 96% full"
+                  and (res.get("vollPop") or {}).get("offen") is True and ((res.get("vollPop") or {}).get("line") or "").startswith(f"{name} is 96% full (")
+                  and (res.get("vollPop") or {}).get("buttons") == ["Show Details"]
                   and res.get("offline") == {"zeile": "Offline", "knopf": True}
                   and res.get("danach") == {"zeile": None, "zahl": True, "attr": False})
             return ok, f"{res}"

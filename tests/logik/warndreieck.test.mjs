@@ -171,3 +171,29 @@ test("Warndreieck im Listenkopf: Zertifikatsfehler mit eigenem Text in allen Spr
   assert.equal(kontoKopfWahl([{ key: "v", zustand: voll }, { key: "z", zustand: zert }]).key, "z");
   assert.equal(kontoKopfWahl([{ key: "c", zustand: verb }, { key: "z", zustand: zert }]).key, "z");
 });
+
+// Popover-Inhalt (api/mailliste.js, kontoWarnFuellen): gemeinsam für Ordnerliste und Listenkopf
+test("Warndreieck im Listenkopf: Klick bei „Postfach voll“ öffnet das Popover, obwohl der Knopf in keiner Zeile der Ordnerliste steht", () => {
+  const { context } = lade();
+  const kontoZustand = vm.runInContext("kontoZustand", context);
+  const KontoStatus = vm.runInContext("KontoStatus", context);
+  const kontoWarnFuellen = vm.runInContext("kontoWarnFuellen", context);
+  const alt = KontoStatus.zustand;
+  KontoStatus.zustand = () => kontoZustand("imap", { voll: { stufe: "voll", prozent: 96, belegt: 4.8 * 1024 * 1024, gesamt: 5 * 1024 * 1024, speicher: true } });
+  try {
+    const knoten = () => ({ textContent: "", hidden: false, dataset: {}, removeAttribute() {}, replaceChildren(...k) { this.kinder = k; } });
+    const teile = { ".mc-warn-line": knoten(), ".mc-warn-detail": knoten(), ".mc-warn-buttons": knoten() };
+    const box = { querySelector: sel => teile[sel] };
+    let zu = false;
+    const doc = { defaultView: {}, createElement: () => ({ dataset: {} }), l10n: null };
+    const panel = { ownerDocument: doc, querySelector: sel => (sel == ".mc-warn-box" ? box : null), hidePopup() { zu = true; } };
+    // Knopf im Listenkopf des Hauptfensters: kein li darüber
+    const btn = { dataset: { serverKey: "server1" }, closest: () => null };
+    kontoWarnFuellen(panel, btn);
+    assert.equal(zu, false, "Popover bleibt offen");
+    assert.match(teile[".mc-warn-line"].textContent, /is 96% full \(4\.8 GB of 5 GB\)\./);
+    assert.deepEqual(teile[".mc-warn-buttons"].kinder.map(b => b.dataset.what), ["details"]);
+  } finally {
+    KontoStatus.zustand = alt;
+  }
+});

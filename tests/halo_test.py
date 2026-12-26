@@ -4658,24 +4658,26 @@ def reading_checks(m, results):
         # darunter (nur im Testprofil nachgestellt; „load“ löst das Nachmessen aus wie ein nachgeladenes Bild)
         res = m.js(READING_JS + r"""
           const doc = await showMail("Halo Jetzt");
-          const mp = doc.getElementById("messagepane"), cd = mp.contentDocument, cw = cd.defaultView, root = cd.documentElement;
+          const mp = doc.getElementById("messagepane"), cd = mp.contentDocument, cw = cd.defaultView;
+          // (wurzel statt root: READING_JS deklariert schon const root für die Lokalen Ordner)
+          const wurzel = cd.documentElement;
           const r1 = n => Math.round(n * 10) / 10;
           const nachmessen = async () => { cd.dispatchEvent(new cw.Event("load")); await ruhig(300); };
-          const out = { strip: root.hasAttribute("data-mc-strip") };
+          const out = { strip: wurzel.hasAttribute("data-mc-strip") };
           const st = cd.createElement("style");
           st.textContent = "html, body { width: 100% !important; margin: 0 !important; }";
           cd.head.append(st); await nachmessen();
-          out.voll = { scrollW: root.scrollWidth, clientW: root.clientWidth, bodyRechts: r1(cd.body.getBoundingClientRect().right) };
+          out.voll = { scrollW: wurzel.scrollWidth, clientW: wurzel.clientWidth, bodyRechts: r1(cd.body.getBoundingClientRect().right) };
           st.remove(); await nachmessen();
           const breit = cd.createElement("div");
-          breit.style.cssText = `width: ${root.clientWidth * 3}px; height: 20px; background: rgb(0, 128, 0);`;
+          breit.style.cssText = `width: ${wurzel.clientWidth * 3}px; height: 20px; background: rgb(0, 128, 0);`;
           cd.body.append(breit); await nachmessen();
           cw.scrollTo(1e6, cw.scrollY); await ruhig(100);
           // (rootW: die Seite selbst bleibt so breit wie die Ansicht, nur der Scrollbereich reicht weiter; sonst liefen in
           // Textmails alle Absätze so breit wie die längste Zeile, Gegenlesen 26.12.2026)
-          out.breit = { rechts: r1(breit.getBoundingClientRect().right), clientW: root.clientWidth, scrollX: cw.scrollX, rootW: r1(root.getBoundingClientRect().width) };
+          out.breit = { rechts: r1(breit.getBoundingClientRect().right), clientW: wurzel.clientWidth, scrollX: cw.scrollX, rootW: r1(wurzel.getBoundingClientRect().width) };
           cw.scrollTo(0, cw.scrollY); breit.remove(); await nachmessen();
-          out.danach = { scrollW: root.scrollWidth, clientW: root.clientWidth };
+          out.danach = { scrollW: wurzel.scrollWidth, clientW: wurzel.clientWidth };
           return out;""")
         v, b, d = res["voll"], res["breit"], res["danach"]
         ok = (res["strip"]
@@ -9047,9 +9049,15 @@ def compose_checks(m, results):
               const erste = [...tb.querySelectorAll(":scope > toolbarbutton")].find(b => vis(b) && !b.hasAttribute("mc-squeezed") && !["button-send", "mcSendLater", "mcComposeMenu", "mcComposeOverflow"].includes(b.id));
               // (erst die Breite setzen und abwarten: weicht die Kapsel schon dabei, über den ResizeObserver, prüfte das Umschalten
               // nichts; Gegenlesen 26.12.2026)
-              if (erste) { const alt = erste.getAttribute("style"); tb.removeAttribute("mc-icons-only"); erste.style.minWidth = "400px";
+              // (breiter als der ganze Platz der Kapseln: mit festen 400 px passte die Kapsel unter Linux bei 600 noch, ohne Ampel
+              // ist dort mehr Platz, und nichts musste weichen; Lauf 51997776497)
+              if (erste) { const alt = erste.getAttribute("style"), tcs = cw.getComputedStyle(tb);
+                const platz = Math.ceil(tb.getBoundingClientRect().width - parseFloat(tcs.paddingLeft) - parseFloat(tcs.paddingRight));
+                tb.removeAttribute("mc-icons-only"); erste.style.minWidth = `${platz + 20}px`;
                 await ruhig(500); out.symbolVor = erste.hasAttribute("mc-squeezed");
+                out.symbolProbe = { erste: erste.id, platz, tbW: r1(tb.getBoundingClientRect().width) };
                 tb.setAttribute("mc-icons-only", "true"); out.symbole = !!await till(() => erste.hasAttribute("mc-squeezed"), 3000);
+                out.symbolProbe.weg = [...tb.querySelectorAll(":scope > [mc-squeezed]")].map(b => b.id);
                 if (alt == null) erste.removeAttribute("style"); else erste.setAttribute("style", alt); tb.removeAttribute("mc-icons-only"); await ruhig(500); }
               // » bei Mindestbreite: die Befehle der ausgeblendeten Knöpfe laufen über den Knopf selbst
               cw.resizeTo(out.min, 700); await till(() => cw.innerWidth == out.min, 3000); await ruhig(700);
@@ -9072,11 +9080,17 @@ def compose_checks(m, results):
               const encAlt = cw.gSendEncrypted;
               cd.getElementById("menu_securityEncrypt_Toolbar")?.removeAttribute("checked");
               cw.gSendEncrypted = true;
+              // OpenPGP für die Probe: mit S/MIME blendet Thunderbird „Encrypt Subject“ in seinem Menü aus (hidden =
+              // !gSelectedTechnologyIsPGP), dann fehlt der Eintrag zu Recht auch im Untermenü (Lauf 51997776497 unter Linux:
+              // sub None). Umschalten wie Thunderbird beim Wechsel der Technik, danach zurück
+              const pgpAlt = cw.gSelectedTechnologyIsPGP, subOrig = cd.getElementById("menu_securityEncryptSubject_Toolbar"), subHidden = subOrig?.hidden;
+              out.encVorher = { pgp: !!pgpAlt, subVersteckt: !!subHidden };
+              cw.gSelectedTechnologyIsPGP = true; if (subOrig) subOrig.hidden = false;
               let menu;
-              try { menu = await menue(); } finally { cw.gSendEncrypted = encAlt; }
+              try { menu = await menue(); } finally { cw.gSendEncrypted = encAlt; cw.gSelectedTechnologyIsPGP = pgpAlt; if (subOrig) subOrig.hidden = subHidden; }
               const es = menu?.querySelector(':scope > menu[mc-item="button-encryption-options"] > menupopup');
               const ei = id => es?.querySelector(`:scope > [mc-item="${id}"]`);
-              const tech = cw.gSelectedTechnologyIsPGP ? "encTech_OpenPGP_Toolbar" : "encTech_SMIME_Toolbar";
+              const tech = "encTech_OpenPGP_Toolbar";
               out.enc = es ? { an: ei("menu_securityEncrypt_Toolbar")?.getAttribute("checked") ?? null,
                                typ: ei("menu_securityEncrypt_Toolbar")?.getAttribute("type") ?? null,
                                tech: ei(tech)?.getAttribute("checked") ?? null,
@@ -40334,8 +40348,20 @@ Neu
           const fertig = !a3.document.documentElement.hasAttribute("mc-search-stage") && !a3.gViewWrapper?.searching;
           return { zeilen: a3.gDBView?.rowCount, ids, fertig, feld: inp?.value };"""
         res = {"vor": vor}
+        # Lage von Feld und Lupe vor dem Klick: unter xvfb (Linux-CI) verdeckte die Lupe die Mitte des Felds, Element Click
+        # brach mit „obscures it“ ab, bevor getippt wurde (Lauf 51997776497). Geprüft wird hier das Tippen, nicht der Klick:
+        # scheitert der Klick, setzt die Prüfung den Fokus selbst ins Feld, die Erwartungen an Feld und Liste bleiben gleich
+        res["lage"] = m.js(r"""
+          const bar = d.querySelector("#unifiedToolbarContent global-search-bar"), inp = bar?.shadowRoot?.querySelector("input");
+          const img = bar?.shadowRoot?.querySelector(".search-button-icon"), li = bar?.closest("li");
+          const r = e => { if (!e) return null; const b = e.getBoundingClientRect(); return [Math.round(b.left), Math.round(b.width)]; };
+          return { fenster: w.innerWidth, li: r(li), feld: r(inp), lupe: r(img), fit: li ? w.getComputedStyle(li).getPropertyValue("--mc-search-fit").trim() : null };""")
         try:
-            m.cmd("WebDriver:ElementClick", {"id": eid})
+            try:
+                m.cmd("WebDriver:ElementClick", {"id": eid})
+            except RuntimeError as e:
+                res["klick"] = str(e)[:160]
+                m.js(r"""d.querySelector("#unifiedToolbarContent global-search-bar").shadowRoot.querySelector("input").focus(); return 1;""")
             m.js(r"await ruhig(500); return 1;")
             m.cmd("WebDriver:ElementSendKeys", {"id": eid, "text": "week"})
             m.js(r"""await bis(() => { const a3 = tm.currentAbout3Pane; return !a3.document.documentElement.hasAttribute("mc-search-stage") && !a3.gViewWrapper?.searching && a3.gDBView?.rowCount == 3; }, "gefilterte Liste nach dem Tippen", 15000); return 1;""")

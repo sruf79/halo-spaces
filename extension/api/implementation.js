@@ -1996,6 +1996,29 @@ function roehreAltZuNeu(k, t, s0, maus) {
 const ROEHRE_LAGEN = ["druck", "licht", "blitz", "altlicht", "flaeche", "ring"];
 // Ruhelicht des neuen Kreises sichtbar erst, wenn es begonnen hat (L > 0, ab 136 ms)
 const roehreLichtAn = L => L > 0;
+// Nächster Schritt des Wechsels aus updateGlow: vor = gemerkter Stand, ids = sichtbare Knöpfe, i = Platz des aktiven
+// (−1: keiner), id = sein Bereich, t = Uhr in ms, laeuft = ein Wechsel läuft, erlaubt = laufErlaubt. Ergebnis: neuer
+// gemerkter Stand und Aktion „ende“, „start“ (von = voriger Platz) oder null. Ist kürzer als ROEHRE_LUECKE ms kein Knopf
+// aktiv, bleibt der zuletzt aktive gemerkt und ein laufender Wechsel läuft weiter: beim ersten Öffnen der Webseite nimmt
+// Thunderbird dem alten Knopf „current“, bevor der neue Tab als fünfter Bereich gilt; ein Aufruf von updateGlow in dieser
+// Lücke (z. B. über sideEdgeUpdaters beim Beenden der Bewegung des Suchfelds) merkte sich sonst „keiner“, und der Wechsel
+// zur Webseite begann nicht. erlaubt ist eine Funktion (nur bei Bedarf gefragt)
+const ROEHRE_LUECKE = 1000;
+function roehreWechsel(vor, ids, i, id, t, laeuft, erlaubt) {
+  const leerSeit = vor?.leerSeit ?? t;
+  if (i < 0 && vor?.i >= 0 && vor.ids == ids && t - leerSeit < ROEHRE_LUECKE) {
+    return { vor: { ...vor, leerSeit }, aktion: null };
+  }
+  const neu = { ids, i, id: i >= 0 ? id : null, leerSeit: null };
+  if (laeuft && (vor?.ids != ids || i < 0 || !erlaubt())) {
+    return { vor: neu, aktion: "ende" };
+  }
+  if (vor && vor.ids == ids && vor.i >= 0 && i >= 0 && vor.id != id
+      && (vor.leerSeit == null || t - vor.leerSeit < ROEHRE_LUECKE) && erlaubt()) {
+    return { vor: neu, aktion: "start", von: vor.i };
+  }
+  return { vor: neu, aktion: null };
+}
 
 // Anteil der Bewegung, den ein Bild weiterrückt: die Zeit seit dem vorigen Bild, höchstens aber BILD_MAX_MS. Ein
 // einzelnes überlanges Bild (der Rechner hängt, Speicher wird aufgeräumt, die Ansicht baut sich nach dem Klick erst
@@ -17109,14 +17132,15 @@ class CardEnhancer {
       lauf.raf = w.requestAnimationFrame(() => laufBild(box));
     };
     // aus updateGlow: Liste der sichtbaren Knöpfe und Platz des aktiven; startet, lenkt um oder beendet den Wechsel
+    // (eine kurze Lücke ohne aktiven Knopf überbrückt roehreWechsel)
     const laufWechsel = (box, tiles, i) => {
-      const ids = tiles.map(b => b.id).join();
-      const vor = lauf.vor;
-      lauf.vor = { ids, i, id: i >= 0 ? tiles[i].id : null };
-      if (lauf.kreise.length && (vor?.ids != ids || i < 0 || !laufErlaubt(box, tiles.length))) {
+      const r = roehreWechsel(lauf.vor, tiles.map(b => b.id).join(), i, i >= 0 ? tiles[i].id : null, w.performance.now(),
+        lauf.kreise.length > 0, () => laufErlaubt(box, tiles.length));
+      lauf.vor = r.vor;
+      if (r.aktion == "ende") {
         laufEnde(box);
-      } else if (vor && vor.ids == ids && vor.i >= 0 && i >= 0 && vor.id != tiles[i].id && laufErlaubt(box, tiles.length)) {
-        laufStart(box, tiles, vor.i, i);
+      } else if (r.aktion == "start") {
+        laufStart(box, tiles, r.von, i);
       }
     };
     w.__mcRoehreLauf = () => lauf.kreise.length ? { D: ROEHRE_D, t0: lauf.t0, kreise: lauf.kreise.map(k => ({ id: k.id, i: k.i, neu: k.neu,

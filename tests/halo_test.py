@@ -5638,6 +5638,139 @@ def reading_checks(m, results):
         return not falsch, f"falsch: {falsch}; {res}"
     check("Leseansicht: nach dem Löschen der umrandeten Karte über ihren Knopf trifft Entf nicht mehr die Mail der Liste", conversation_hover_delete_then_key, results)
 
+    def conversation_card_keys():
+        # Karte der Konversation ohne Maus wählen (Vorgabe designer 25.12.2026; Logik: tests/logik/konversation-tasten.test.mjs).
+        # Faden aus drei Mails im selben Ordner (ohne Suchindex), neueste oben, in der Liste die älteste gewählt, Fokus in
+        # der Mailliste. Erwartet: das erste Alt+↓ umrandet die oberste Karte, das zweite die zweite (Alt+↑ zurück, Alt+↓
+        # wieder), Vorleseprogramme hören ihren Absender; „Antworten“ der Symbolleiste zitiert genau sie; Esc nimmt den
+        # Rahmen weg (Antworten dann wieder auf die neueste); erneut gewählt trifft „Löschen“ nur sie; der Fokus bleibt in
+        # der Mailliste, ihre Auswahl bleibt. Ohne Wirkung (Taste von keinem Hörer genommen, keine Karte umrandet): in der
+        # Ordnerliste, in einem Eingabefeld und im Stapel der Mehrfachauswahl; Gegenprobe zurück in der Liste wirkt.
+        # Tasten als keydown auf dem fokussierten Element (die Einfangphase des Fensters sieht sie wie einen Druck);
+        # ComposeMessage ist eine Attrappe
+        m.cmd("WebDriver:SetTimeouts", {"script": 60000})
+        try:
+            res = m.js(r"""
+          const { MailServices } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
+          const root = MailServices.accounts.localFoldersServer.rootFolder;
+          if (!root.containsChildNamed("KonvTasten")) { root.createSubfolder("KonvTasten", null); await bis(() => root.containsChildNamed("KonvTasten"), "Ordner KonvTasten", 4000); }
+          const ordner = root.getChildNamed("KonvTasten");
+          const mail = (from, subject, id, refs, minutesAgo) => unescape(encodeURIComponent([`From: ${from}`, "To: Halo Test <halo@example.invalid>", `Subject: ${subject}`,
+            `Date: ${new Date(Date.now() - minutesAgo * 60000).toUTCString().replace("GMT", "+0000")}`, `Message-ID: <${id}@example.invalid>`,
+            ...(refs ? [`In-Reply-To: <${refs}@example.invalid>`, `References: <${refs}@example.invalid>`] : []),
+            "MIME-Version: 1.0", "Content-Type: text/plain; charset=UTF-8", "", `Text von ${from.split(" ")[0]}.\n`.repeat(3), ""].join("\r\n")));
+          const ids = () => [...ordner.messages].map(h => h.messageId.split("@")[0]).sort();
+          if (!ordner.getTotalMessages(false)) {
+            const lf = ordner.QueryInterface(Ci.nsIMsgLocalMailFolder);
+            lf.addMessage(mail("Ben Muster <ben@example.invalid>", "Halo Tasten", "halo-kt-1", null, 90));
+            lf.addMessage(mail("Carla Probe <carla@example.invalid>", "Re: Halo Tasten", "halo-kt-2", "halo-kt-1", 60));
+            lf.addMessage(mail("Dora Test <dora@example.invalid>", "Re: Halo Tasten", "halo-kt-3", "halo-kt-2", 30));
+            // eigene Konversation für den Stapel
+            lf.addMessage(mail("Emil Kurz <emil@example.invalid>", "Halo Anderes", "halo-kt-x", null, 20));
+            await bis(() => ordner.getTotalMessages(false) >= 4, "Testmails gespeichert", 5000);
+          }
+          const a3 = await toMail(); a3.displayFolder(ordner.URI);
+          await bis(() => a3.gFolder?.URI == ordner.URI && a3.gDBView?.rowCount >= 4, "Ordner KonvTasten", 6000); await ruhig(600);
+          const ad = a3.document, threaded = a3.gViewWrapper.showThreaded;
+          a3.gViewWrapper.showUnthreaded = true; await ruhig(400);
+          a3.threadTree.selectedIndex = -1; await ruhig(300);
+          const zeile = id => [...Array(a3.gDBView.rowCount).keys()].find(k => a3.gDBView.getMsgHdrAt(k)?.messageId == id + "@example.invalid");
+          const kurz = c => c?.dataset.messageId.split("@")[0];
+          const box = () => ad.getElementById("mcConversation");
+          const bereit = n => { const b = box(); return !!b && !b.classList.contains("mc-conv-loading") && !b.classList.contains("mc-stack") && karten().length == n; };
+          const karten = () => [...(box()?.querySelectorAll(".mc-conv-card") || [])];
+          const umrandet = () => karten().filter(c => c.classList.contains("mc-selected")).map(kurz);
+          const listeWahl = () => a3.gDBView.numSelected == 1 ? a3.gDBView.hdrForFirstSelectedMessage?.messageId.split("@")[0] : a3.gDBView.numSelected;
+          const fokus = () => { const e = ad.activeElement;
+            return e?.closest?.("#threadTree") ? "liste" : e?.closest?.("#folderTree") ? "ordner" : (e?.localName || "nichts") + (e?.id ? "#" + e.id : ""); };
+          // Taste auf dem fokussierten Element; Ergebnis: ein Hörer hat sie genommen (preventDefault)
+          const taste = (key, alt = true) => { const el = ad.activeElement || ad.documentElement;
+            const ev = new a3.KeyboardEvent("keydown", { key, code: key, altKey: alt, bubbles: true, cancelable: true, composed: true, view: a3 });
+            el.dispatchEvent(ev); return ev.defaultPrevented; };
+          // Antworten der Symbolleiste abfangen: welche Mail es zitiert (die Symbolleiste gehört zum Hauptfenster)
+          const wins = [...new Set([a3, w])];
+          const antworten = async () => {
+            const btn = d.querySelector('#unifiedToolbarContent li[item-id="reply"] button');
+            if (!btn || btn.disabled) return btn ? "Knopf aus" : "Knopf fehlt";
+            const saved = wins.map(x => x.ComposeMessage); let got = null;
+            for (const x of wins) x.ComposeMessage = (type, format, f, uris) => { got = [type, uris?.[0]]; };
+            try { btn.click(); await until(() => got, 5000); } finally { wins.forEach((x, i) => { x.ComposeMessage = saved[i]; }); }
+            if (!got) return null;
+            const id = MailServices.messageServiceFromURI(got[1]).messageURIToMsgHdr(got[1])?.messageId.split("@")[0];
+            return got[0] == Ci.nsIMsgCompType.ReplyToSender ? id : `Typ ${got[0]} ${id}`;
+          };
+          const qfb = ad.getElementById("quickFilterBar"), qfbHidden = qfb?.hidden;
+          const out = {};
+          let feld = null;
+          try {
+            // Schnellfilter zu: sein Esc ginge vor (searchOpen)
+            if (qfb) qfb.hidden = true;
+            a3.threadTree.selectedIndex = zeile("halo-kt-1");
+            await bis(() => bereit(3) && karten().every(c => c.__mcFitted), "Konversation aus drei Karten", 8000);
+            await stabil(() => karten().map(c => Math.round(c.getBoundingClientRect().top)).join());
+            out.karten = karten().map(kurz);
+            out.vorher = umrandet();
+            a3.threadTree.focus(); await bis(() => fokus() == "liste", "Fokus in der Mailliste", 3000);
+            // 1. erstes Alt+↓: oberste Karte, zweites: die zweite; Alt+↑ zurück, Alt+↓ wieder die zweite
+            out.genommen = [taste("ArrowDown")]; out.erste = umrandet();
+            out.genommen.push(taste("ArrowDown")); out.zweite = umrandet();
+            out.ansage = box()?.querySelector(".mc-conv-say")?.textContent || "";
+            out.genommen.push(taste("ArrowUp")); out.zurueck = umrandet();
+            out.genommen.push(taste("ArrowDown")); await ruhig(300);
+            out.wieder = umrandet(); out.fokus = fokus(); out.liste = listeWahl();
+            // 2. Antworten zitiert die gewählte Karte, der Fokus bleibt in der Liste
+            out.antwort = await antworten(); out.fokusAntwort = fokus();
+            // 3. Esc: Rahmen weg, Antworten wieder auf die neueste Mail
+            out.escGenommen = taste("Escape", false); await ruhig(300);
+            out.nachEsc = umrandet(); out.antwortNachEsc = await antworten(); out.fokusEsc = fokus();
+            // 4. wieder die zweite Karte, Löschen trifft nur sie
+            taste("ArrowDown"); taste("ArrowDown"); out.vorLoeschen = umrandet();
+            a3.commandController.doCommand("cmd_deleteMessage");
+            await bis(() => !ids().includes("halo-kt-2"), "zweite Mail gelöscht", 4000);
+            await bis(() => bereit(2), "Konversation aus zwei Karten", 6000); await ruhig(400);
+            out.ordner = ids(); out.nachLoeschen = karten().map(kurz); out.listeNachLoeschen = listeWahl(); out.umrandetNachLoeschen = umrandet();
+            // 5. ohne Wirkung: Ordnerliste und Eingabefeld
+            ad.getElementById("folderTree")?.focus(); await bis(() => fokus() == "ordner", "Fokus in der Ordnerliste", 3000);
+            out.ordnerliste = { genommen: taste("ArrowDown"), umrandet: umrandet(), ordner: a3.gFolder?.URI == ordner.URI };
+            feld = ad.createElementNS("http://www.w3.org/1999/xhtml", "input");
+            feld.style.cssText = "position: fixed; left: 0; top: 0; width: 80px;";
+            ad.body.append(feld); feld.focus(); await bis(() => ad.activeElement == feld, "Fokus im Eingabefeld", 3000);
+            out.feld = { genommen: taste("ArrowDown"), umrandet: umrandet() };
+            feld.remove(); feld = null;
+            // Gegenprobe: zurück in der Liste wirkt die Taste
+            a3.threadTree.focus(); await bis(() => fokus() == "liste", "Fokus wieder in der Mailliste", 3000);
+            out.gegenprobe = { genommen: taste("ArrowDown"), umrandet: umrandet() };
+            taste("Escape", false); await ruhig(300);
+            // 6. Stapel: zwei Mails gewählt
+            a3.threadTree.selectedIndices = [zeile("halo-kt-1"), zeile("halo-kt-x")];
+            await bis(() => box()?.classList.contains("mc-stack") && a3.gDBView.numSelected == 2, "Stapel aus zwei Mails", 6000); await ruhig(300);
+            a3.threadTree.focus(); await bis(() => fokus() == "liste", "Fokus in der Mailliste beim Stapel", 3000);
+            out.stapel = { genommen: taste("ArrowDown"), umrandet: ad.querySelectorAll("#mcConversation .mc-selected").length,
+              gewaehlt: a3.gDBView.numSelected, stapel: !!box()?.classList.contains("mc-stack") };
+          } finally {
+            feld?.remove();
+            if (qfb) qfb.hidden = qfbHidden;
+            a3.threadTree.selectedIndex = -1; await ruhig(300);
+            a3.gViewWrapper.showThreaded = threaded; await ruhig(300);
+          }
+          return out;""")
+        finally:
+            m.cmd("WebDriver:SetTimeouts", {"script": 30000})
+        r = res or {}
+        soll = {"karten": ["halo-kt-3", "halo-kt-2", "halo-kt-1"], "vorher": [], "genommen": [True] * 4,
+                "erste": ["halo-kt-3"], "zweite": ["halo-kt-2"], "zurueck": ["halo-kt-3"], "wieder": ["halo-kt-2"],
+                "fokus": "liste", "liste": "halo-kt-1", "antwort": "halo-kt-2", "fokusAntwort": "liste",
+                "escGenommen": True, "nachEsc": [], "antwortNachEsc": "halo-kt-3", "fokusEsc": "liste",
+                "vorLoeschen": ["halo-kt-2"], "ordner": ["halo-kt-1", "halo-kt-3", "halo-kt-x"], "nachLoeschen": ["halo-kt-3", "halo-kt-1"],
+                "listeNachLoeschen": "halo-kt-1", "umrandetNachLoeschen": [],
+                "ordnerliste": {"genommen": False, "umrandet": [], "ordner": True}, "feld": {"genommen": False, "umrandet": []},
+                "gegenprobe": {"genommen": True, "umrandet": ["halo-kt-3"]},
+                "stapel": {"genommen": False, "umrandet": 0, "gewaehlt": 2, "stapel": True}}
+        falsch = {k: r.get(k) for k, v in soll.items() if r.get(k) != v}
+        ok = not falsch and str(r.get("ansage", "")).startswith("Carla Probe")
+        return ok, f"falsch: {falsch}; {res}"
+    check("Leseansicht: Alt+↓ wählt in der Konversation ohne Maus die nächste Karte (Antworten zitiert sie, Löschen trifft nur sie, Fokus bleibt in der Mailliste), Esc nimmt den Rahmen weg; in Ordnerliste, Eingabefeld und Stapel ohne Wirkung", conversation_card_keys, results)
+
     def single_mail_no_frame():
         # Board Qywmk, Ergänzung Designer 13.12.2026 (Maintainer: „bei einzelnen emails ist es gar nicht möglich, da
         # erscheint nach einem klick auf den mail-content kein blauer rahmen“): eine einzelne Mail bekommt nie einen

@@ -3104,9 +3104,12 @@ function mailFitWidths({ clientWidth, rootScrollWidth = 0, bodyLeft = 0, bodyScr
 // right in der Seite) über die Inhaltsfläche der Wurzel (Kasten bis boxRight abzüglich pad), steht die Marke an seiner
 // rechten Kante (Wert: ihre linke Kante); null, wenn alles davor liegt. Das Polster verlängert den Scrollbereich sonst
 // nicht, die letzten Pixel blieben unter dem festen Streifen. Die Seite selbst wird nicht breiter (eine Mindestbreite
-// der Wurzel ließe in Textmails jeden Absatz so breit laufen wie die längste Zeile)
-function mailStripReach({ right, boxRight, pad }) {
-  return right > boxRight - pad + 0.5 ? right : null;
+// der Wurzel ließe in Textmails jeden Absatz so breit laufen wie die längste Zeile). Die Scrollbreite der Wurzel
+// (rootScrollWidth) zählt, wo sie über deren Kasten hinausreicht: gerechnete Kanten können zu klein sein (Body mit
+// 100 % Breite und Innenabstand, dessen Prozente beim Verkleinern nicht mitschrumpfen); bis dahin enthält sie das Polster
+function mailStripReach({ right, rootScrollWidth = 0, boxRight, pad }) {
+  const edge = Math.max(right, rootScrollWidth > boxRight + 0.5 ? rootScrollWidth : 0);
+  return edge > boxRight - pad + 0.5 ? edge : null;
 }
 
 // Marke aus mailStripReach zurücknehmen (vor jedem Messen; noscroll.css, --mc-strip-reach)
@@ -3134,7 +3137,7 @@ function stripReach(mdoc, right) {
     }
     const r = root.getBoundingClientRect();
     const cs = win.getComputedStyle(root);
-    const mark = mailStripReach({ right, boxRight: r.right + sx, pad: parseFloat(cs.paddingRight) || 0 });
+    const mark = mailStripReach({ right, rootScrollWidth: root.scrollWidth, boxRight: r.right + sx, pad: parseFloat(cs.paddingRight) || 0 });
     if (mark != null) {
       root.style.setProperty("--mc-strip-reach", `${Math.ceil(mark)}px`);
       mdoc.__mcStripMin = true;
@@ -3271,7 +3274,8 @@ function fitWideMessage(target) {
           delete body.dataset.mcFit;
         }
         // reicht die Mail auch verkleinert über die Seite (unter 50 %, überlange Zeile), liegt der Streifen dahinter
-        // statt über ihren letzten Pixeln (Rand und Inhalt schrumpfen mit dem Body)
+        // statt über ihren letzten Pixeln (Rand und Inhalt schrumpfen mit dem Body; was dabei nicht mitschrumpft, misst
+        // stripReach an der Scrollbreite der Wurzel nach)
         stripReach(mdoc, need * f);
         if (win.scrollX != sx) {
           win.scrollTo(sx, win.scrollY);

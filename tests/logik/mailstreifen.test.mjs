@@ -104,6 +104,20 @@ test("Mailstreifen: eine überlange Zeile verlängert nur den Scrollbereich, die
   assert.equal(passt.props.size, 0);
 });
 
+test("Mailstreifen: verkleinert zu klein gerechnet (Body 100 % breit mit Innenabstand), zählt die Scrollbreite der Wurzel", () => {
+  const { mailStripReach, stripReach } = lade();
+  // gerechnet 583,6 (need * f), tatsächlich reicht der Body bis 621: Marke an der gemessenen Kante
+  assert.equal(mailStripReach({ right: 583.6, rootScrollWidth: 621, boxRight: 600, pad: 16 }), 621);
+  // Scrollbreite im Kasten (600 enthält das Polster): zählt nicht, sonst scrollte jede passende Mail um den Streifen
+  assert.equal(mailStripReach({ right: 576, rootScrollWidth: 600, boxRight: 600, pad: 16 }), null);
+  // gerechnete Kante größer: sie gilt
+  assert.equal(mailStripReach({ right: 900, rootScrollWidth: 621, boxRight: 600, pad: 16 }), 900);
+  // so ruft fitWideMessage stripReach auf (rechte Kante gerechnet)
+  const { mdoc, props } = mailDoc({ rootScrollWidth: 621 });
+  stripReach(mdoc, 583.6);
+  assert.equal(props.get("--mc-strip-reach"), "621px");
+});
+
 test("Mailstreifen: die Marke ist unsichtbar, 1 px hoch, streifenbreit und liegt absolut an der rechten Kante des Inhalts", () => {
   const i = noscroll.indexOf(':root[data-mc-strip][style*="--mc-strip-reach"]::before {');
   assert.ok(i >= 0, "Regel der Marke fehlt");

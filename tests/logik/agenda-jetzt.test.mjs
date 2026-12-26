@@ -60,3 +60,15 @@ test("agendaDayRests: Tag mit nur einer Zeile, leere Liste, Zeilen vor dem erste
   assert.deepEqual(agendaDayRests([z(false, 30), z(true, 60), z(false, 90.333)]), [0, 30.33, 0]);
   assert.deepEqual(agendaDayRests([z(true, 50), z(false, 20)]), [0, 0]);
 });
+
+// Einblenden der Today-Pane: der graue Kreis wird einmal vor dem ersten Bild gesetzt; die Länge der Tage muss dafür
+// frisch sein (sonst reichte die erste Zeile eines Tages noch so weit wie in der zugeklappten Pane, Kreis auf dem Vortag)
+test("Einblenden: __mcFollow setzt erst die Länge der Tage neu, dann den Kreis", () => {
+  const q = readFileSync(new URL("../../extension/api/kalenderfenster.js", import.meta.url), "utf8");
+  const start = q.indexOf("agenda.__mcFollow =");
+  assert.ok(start > 0, "agenda.__mcFollow fehlt");
+  const body = q.slice(start, q.indexOf("};", start) + 2);
+  const rests = body.indexOf("dayRests()"), follow = body.indexOf("follow()");
+  assert.ok(rests > 0, "dayRests() fehlt vor dem Setzen des Kreises");
+  assert.ok(follow > rests, "follow() muss nach dayRests() kommen");
+});

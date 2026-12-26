@@ -2384,8 +2384,15 @@ class EnhancerKalender {
     };
     agenda.addEventListener("scroll", follow, { passive: true });
     // (auch für das Einblenden der Pane: das Scroll-Ereignis kommt dort erst
-    // am Ende, der Kreis stand bis dahin auf einem alten Tag und sprang dann)
-    agenda.__mcFollow = follow;
+    // am Ende, der Kreis stand bis dahin auf einem alten Tag und sprang dann).
+    // Vorher die Länge der Tage (dayRests) neu setzen: der ResizeObserver
+    // meldet erst nach dem ersten Bild, bis dahin galt noch die Länge aus der
+    // zugeklappten Pane, die erste Zeile eines Tages reichte zu weit nach unten
+    // und der Kreis landete auf dem Tag davor (Linux-CI 26.12.: Kreis 10., Liste 11.)
+    agenda.__mcFollow = () => {
+      dayRests();
+      follow();
+    };
     // Klick auf den noch gewählten Tag, während der Kreis woanders steht:
     // Thunderbird meldet keine Änderung – die Liste springt hier selbst zu
     // ihm zurück, der Mini-Kalender stellt den Kreis dabei selbst zurück

@@ -5923,9 +5923,14 @@ def reading_checks(m, results):
           // nachladendes Bild, längerer Text und schmaleres, dann wieder breiteres Fenster: der gemerkte Überstand zählt
           // nicht doppelt (Höhe aus scrollHeight enthält ihn schon) und bleibt nach dem breiteren Fenster nicht als
           // Leerraum stehen. leer = sichtbare Fläche unter dem untersten Element des Mailtexts, muss bei jedem Schritt so
-          // groß bleiben wie zu Beginn; der Mailtext hat nie etwas zu scrollen
+          // groß bleiben wie zu Beginn; der Mailtext hat nie etwas zu scrollen. Unterstes Element samt Textzeilen: Text, der
+          // aus seinem festen Kasten ragt (Schritt „lang“), ist Inhalt, kein Leerraum – ohne die Zeilen zählte die ganze
+          // Zeilenhöhe unter dem 16-px-Kasten als Leerraum (Linux: leer 296 statt 56 bei passender Karte)
           const td = tw.document;
-          const leer = () => Math.round(tw.innerHeight - Math.max(...[...td.body.querySelectorAll("*")].map(e => e.getBoundingClientRect().bottom)));
+          const zeilenUnten = () => { const r = td.createRange(), gang = td.createTreeWalker(td.body, 4 /* SHOW_TEXT */); let u = -Infinity;
+            for (let n = gang.nextNode(); n; n = gang.nextNode()) { if (!n.data.trim()) continue; r.selectNodeContents(n); for (const q of r.getClientRects()) u = Math.max(u, q.bottom); }
+            return u; };
+          const leer = () => Math.round(tw.innerHeight - Math.max(zeilenUnten(), ...[...td.body.querySelectorAll("*")].map(e => e.getBoundingClientRect().bottom)));
           const ruhe = async () => { await ruhig(300); await stabil(() => `${bu.style.height}|${Math.round(tw.scrollMaxY)}`); };
           const schritt = () => ({ leer: leer(), max: Math.round(tw.scrollMaxY), breite: td.documentElement.clientWidth, h: parseFloat(bu.style.height) });
           out.leer0 = leer();
@@ -5941,8 +5946,13 @@ def reading_checks(m, results):
           lang.textContent = "Langer Text, der je nach Breite anders umbricht. ".repeat(10);
           td.body.append(lang); await ruhe();
           out.lang = schritt();
+          // schmaler um den Spielraum der Mailliste über ihren 300 px plus 120 px: erst die Liste gibt nach, die Mail steht
+          // bis dahin auf ihren 480 px (spaces.css --mt-msg-want); ein fester Abzug von 500 px ließ die Mail im breiten
+          // Fenster unter Linux unverändert (Breite 448 = 480 − 2 × Rand 16 vorher wie nachher)
           const ow = w.outerWidth, oh = w.outerHeight;
-          try { await groesse(ow - 500, oh); await ruhe(); out.schmal = schritt(); }
+          const spiel = Math.max(0, Math.round(a3.document.getElementById("threadPane")?.getBoundingClientRect().width || 0) - 300);
+          out.fenster = { ow, spiel };
+          try { await groesse(ow - spiel - 120, oh); await ruhe(); out.schmal = { ...schritt(), ow: w.outerWidth }; }
           finally { await groesse(ow, oh); await ruhe(); }
           out.breit = schritt();
           a3.threadTree.selectedIndex = -1; await ruhig(300);
@@ -5952,8 +5962,13 @@ def reading_checks(m, results):
         ohne_leerraum = (res.get("leer0") is not None and (res.get("bild") or {}).get("geladen", 0) > 0
                          and all(s.get("max") == 0 and s.get("leer") is not None and abs(s["leer"] - res["leer0"]) <= 1 for s in schritte)
                          and schritte[2].get("breite", 0) < schritte[3].get("breite", 0))
+        # der Schritt „schmal“ darf nicht ins Leere laufen: die Mail ist dort wirklich schmaler als bei „lang“ und bei
+        # „breit“ wieder genau so breit wie vorher (sonst prüft er den Überstand bei anderer Breite gar nicht)
+        lang_b, schmal_b, breit_b = (schritte[k].get("breite") for k in (1, 2, 3))
+        breite_echt = bool(lang_b) and schmal_b is not None and schmal_b < lang_b and breit_b == lang_b
         ok = (res.get("found") and res.get("max") == 0 and res.get("oy") == "hidden" and res.get("scrollY") == 0 and res.get("stabil") is True
-              and nm.get("fit") == "function" and nm["min"] >= nm["vorher"] - 1 and abs(nm["nachher"] - nm["vorher"]) <= 1 and ohne_leerraum)
+              and nm.get("fit") == "function" and nm["min"] >= nm["vorher"] - 1 and abs(nm["nachher"] - nm["vorher"]) <= 1 and ohne_leerraum
+              and breite_echt)
         return ok, f"{res}"
     check("Leseansicht: ragt der Inhalt einer Karte unten über seinen Kasten hinaus, wächst die Karte, der Mailtext hat nichts zu scrollen und die Höhe bleibt stabil (keine zweite Scrollleiste), auch nach nachladendem Bild und breiterem Fenster ohne Leerraum", conversation_card_no_inner_scroll, results)
 
@@ -7754,13 +7769,21 @@ FIND_SHAPE_JS = r"""
               sh: fcs(close).boxShadow },
       options: [...fb.querySelectorAll(".findbar-container > checkbox")].filter(e => R(e).w > 0).length,
       replace: (() => { const b = fb.querySelector("#findbar-replaceButton"); return b ? { w: R(b).w, radius: parseFloat(fcs(b).borderTopLeftRadius), bg: fcs(b).backgroundColor, sh: fcs(b).boxShadow } : null; })() });
-    // Pfeil unter der Maus: Kreis 20 px mit Lichtkante (::after), gedrückt ohne Licht mit innerem Schatten
+    // Pfeil unter der Maus: Kreis 20 px mit Lichtkante (::after); gedrückt wird die ganze Kapsel hell (beide Hälften
+    // mit Schleier und Rand 1 px außen), der Kreis blasser ohne inneren Schatten, nach dem Loslassen wieder der Ruhewert
+    // (Ruhewert erst nach dem Überblenden lesen: mit dem ersten Treffer werden die Pfeile frei und blenden 0,45 s über)
+    await sleep(600);
+    const ruhe = [fcs(prev).boxShadow, fcs(next).boxShadow];
     InspectorUtils.addPseudoClassLock(prev, ":hover"); await sleep(200);
     const ha = fcs(prev, "::after");
     out.arrowHover = { op: ha.opacity, sh: ha.boxShadow, w: parseFloat(ha.width), h: parseFloat(ha.height), line: fcs(next).backgroundImage };
     InspectorUtils.addPseudoClassLock(prev, ":active"); await sleep(200);
-    out.arrowPress = { sh: fcs(prev, "::after").boxShadow, bg: fcs(prev, "::after").backgroundColor, hoverBg: ha.backgroundColor };
-    InspectorUtils.removePseudoClassLock(prev, ":active"); InspectorUtils.removePseudoClassLock(prev, ":hover"); await sleep(100);
+    out.arrowPress = { sh: fcs(prev, "::after").boxShadow, bg: fcs(prev, "::after").backgroundColor, hoverBg: ha.backgroundColor,
+                       box: [fcs(prev).boxShadow, fcs(next).boxShadow], ruhe };
+    InspectorUtils.removePseudoClassLock(prev, ":active"); InspectorUtils.removePseudoClassLock(prev, ":hover");
+    // (Ausblenden dauert 0,45 s)
+    await sleep(800);
+    out.arrowPress.nach = [fcs(prev).boxShadow, fcs(next).boxShadow];
     await type("Xyzzy Qwv");
     const st = fb.querySelector(".findbar-find-status"), s2 = R(st), t2 = R(tb);
     out.notfound = { status: tb.getAttribute("status"), bg: fcs(tb).backgroundColor, text: st.textContent,
@@ -7790,15 +7813,29 @@ def find_shape_ok(s, compose):
           and d.get("w", 0) >= 30 and d.get("icon") == "none" and d.get("right")
           and 23 <= d.get("h", 0) <= 25 and cap(d.get("radius")) and same_color(d.get("bg"), s["control"])
           and s.get("options") == 4
-          # Pfeil unter der Maus: Kreis 20 px mit Lichtkante, Trennstrich weg; gedrückt mit innerem Schatten
+          # Pfeil unter der Maus: Kreis 20 px mit Lichtkante, Trennstrich weg; gedrückt wird die ganze Kapsel hell (beide
+          # Hälften mit Schleier und Rand 1 px außen, anders als in Ruhe, danach wieder Ruhe), der Kreis blasser ohne
+          # inneren Schatten (designer 22.12.2026 Antwort 9 „Pfeile mitnehmen“, wie die Kapseln der Spaces)
           and (s.get("arrowHover") or {}).get("op") == "1" and s["arrowHover"].get("w") == 20 and s["arrowHover"].get("h") == 20
           and s["arrowHover"].get("sh", "").startswith("rgba(255, 255, 255") and "inset" in s["arrowHover"].get("sh", "")
           and s["arrowHover"].get("line") == "none"
-          and "inset" in (s.get("arrowPress") or {}).get("sh", "") and not (s.get("arrowPress") or {}).get("sh", "").startswith("rgba(255, 255, 255")
+          and find_arrow_press_ok(s.get("arrowPress"))
           and (not compose or (s.get("replace") and s["replace"]["w"] > 30 and cap(s["replace"]["radius"]) and same_color(s["replace"]["bg"], s["control"])))
           and nf.get("status") == "notfound" and nf.get("text") and nf.get("inField") and same_color(nf.get("bg"), s["control"])
           and same_color(nf.get("color"), s["tertiary"]))
     return ok, f"{s}"
+
+
+def find_arrow_press_ok(p):
+    """Gedrückter Pfeil der Suchleiste: Kreis (::after) blass ohne Schatten; beide Hälften der Pfeil-Kapsel tragen
+    gedrückt einen deckenden Schleier (999px inset) und einen Rand 1 px außen, sichtbar anders als in Ruhe, und kehren
+    nach dem Loslassen zum Ruhewert zurück."""
+    p = p or {}
+    box, nach, rest = p.get("box") or [], p.get("nach") or [], p.get("ruhe") or []
+    hell = lambda sh, r: ("999px inset" in visible_shadow(sh) and bool(re.search(r"0px 0px 0px 1px(?! inset)", visible_shadow(sh)))
+                          and visible_shadow(sh) != visible_shadow(r))
+    return (p.get("sh") == "none" and rgba_alpha(p.get("bg")) > 0
+            and len(box) == 2 and len(rest) == 2 and all(hell(b, r) for b, r in zip(box, rest)) and nach == rest)
 
 
 COMPOSE_CHECK_JS = r"""
@@ -15373,7 +15410,10 @@ def calendar_checks(m, results):
           // vier Tage hintereinander im Monat (die Liste reicht nur bis zum Monatsende): ab übermorgen, am Monatsende davor
           const t0 = today(); const last = new Date(t0.year, t0.month + 1, 0).getDate();
           const base = t0.day + 5 <= last ? 2 : -5;
-          const plan = [[base, "A", [8, 10, 12, 14, 16]], [base + 1, "B", [9]], [base + 2, "C", [8, 11, 15]], [base + 3, "D", [8, 10, 12, 14, 16]]];
+          // D füllt nur auf: unter dem ersten Termin von C muss noch mehr als eine Listenhöhe folgen, sonst rollt die
+          // Liste nicht bis C (Linux-CI 26.12.: Liste 481 px hoch, mit fünf Terminen an D scrollTopMax 25 bzw. 0, kein
+          // einziger Schritt); daher stündlich 0 bis 22 Uhr, unabhängig von Termingröße und Fensterhöhe des Systems
+          const plan = [[base, "A", [8, 10, 12, 14, 16]], [base + 1, "B", [9]], [base + 2, "C", [8, 11, 15]], [base + 3, "D", [...Array(23).keys()]]];
           try {
             for (const [dd, tag, hours] of plan) for (const h of hours) {
               const e = new CalEvent(); e.title = `Halo Kleben ${tag} ${h}`; e.calendar = c;
@@ -15382,7 +15422,7 @@ def calendar_checks(m, results):
             await toMail(); if (!w.TodayPane?.isVisible) d.getElementById("calendar_toggle_todaypane_command").doCommand();
             const agenda = d.getElementById("agenda");
             const rows = () => [...agenda.querySelectorAll(":scope > li.agenda-listitem")];
-            await bis(() => rows().some(li => vis(li) && /Halo Kleben D 16/.test(li.textContent)), "Agenda mit Testterminen", 6000); await ruhig(1500);
+            await bis(() => rows().some(li => vis(li) && /Halo Kleben D 22/.test(li.textContent)), "Agenda mit Testterminen", 6000); await ruhig(1500);
             const keyOf = tag => (rows().find(li => li.textContent.includes(`Halo Kleben ${tag} `))?.dateString || "").slice(0, 8);
             const days = ["A", "B", "C"].map(tag => { const k = keyOf(tag); return { tag, rows: rows().filter(li => (li.dateString || "").slice(0, 8) == k) }; });
             const hdr = x => x.rows[0]?.querySelector(":scope > .agenda-date-header");
@@ -20318,6 +20358,17 @@ def server_checks(m, results):
               const manage = Services.io.manageOfflineStatus, SUP = "mail.suppressAlertsForTests";
               const sup = Services.prefs.prefHasUserValue(SUP) ? Services.prefs.getBoolPref(SUP) : null;
               Services.prefs.setBoolPref(SUP, true);
+              // Das Konto spricht mit dem echten Testserver (127.0.0.1): jede neue IMAP-Verbindung, etwa noch aus den
+              // vorangehenden Prüfungen der Ordnerliste, meldet „server-connection-succeeded“ und nimmt die hier nur
+              // vorgespielten Fehler mitten in der Prüfung zurück (rot nur in Folge, allein grün). Bis zur eigenen
+              // Entwarnung zählen deshalb nur die Meldungen dieser Prüfung; die echten werden gezählt (out.echt)
+              const obsOrig = KS.beobachter.observe;
+              let eigen = false;
+              out.echt = 0;
+              KS.beobachter.observe = (s, topic, data) => {
+                if (topic == "server-connection-succeeded" && !eigen) { out.echt++; return; }
+                return obsOrig(s, topic, data);
+              };
               try {
                 // Verbindungsfehler: Thunderbirds eigene Meldung bleibt (onAlert gibt false zurück)
                 out.ret = KS.feedback.onAlert(vorlage("verbindung"), key);
@@ -20352,7 +20403,12 @@ def server_checks(m, results):
                 out.certPop = pop();
                 await zu();
                 // Entwarnung: Thunderbirds Meldung nach geglückter Verbindung
-                Services.obs.notifyObservers(Services.io.newURI(server.serverURI), "server-connection-succeeded");
+                eigen = true;
+                try {
+                  Services.obs.notifyObservers(Services.io.newURI(server.serverURI), "server-connection-succeeded");
+                } finally {
+                  eigen = false;
+                }
                 await bis(() => !warn(head) && !warn(kid), "Dreieck weg nach Entwarnung", 3000);
                 await ruhig(300);
                 const kCount2 = count(kid);
@@ -20376,6 +20432,7 @@ def server_checks(m, results):
                 await ruhig(200);
                 out.afterEsc = { same: tree.selectedRow == head, focus: ad.activeElement == tree || tree.contains(ad.activeElement) };
               } finally {
+                KS.beobachter.observe = obsOrig;
                 panel()?.hidePopup();
                 Services.io.offline = false;
                 Services.io.manageOfflineStatus = manage;
@@ -22583,7 +22640,12 @@ def server_checks(m, results):
                 }
                 InspectorUtils.addPseudoClassLock(b, ":hover"); await ruhig(150);
                 const a = cs(b, "::after"); Object.assign(one, { hOp: a.opacity, hSh: a.boxShadow, hW: parseFloat(a.width), bW: b.getBoundingClientRect().width, hImg: cs(b).backgroundImage.split("linear-gradient").length - 1 });
-                InspectorUtils.addPseudoClassLock(b, ":active"); await ruhig(150); one.pSh = cs(b, "::after").boxShadow;
+                // gedrückt (Kapseln heller beim Drücken, Chat-Block „T4dhE Teil C“ in spaces.css): Kreis (::after) blasser ohne
+                // Schatten, Schleier am Stück, Rand und Wachsen an der Kapsel (bei „Join Chat | Accounts“ an der Auflage ::before)
+                const rest = { sh: cs(b).boxShadow, rim: cs(b, "::before").boxShadow };
+                InspectorUtils.addPseudoClassLock(b, ":active"); await ruhig(150);
+                Object.assign(one, { pSh: cs(b, "::after").boxShadow, pBg: cs(b, "::after").backgroundColor, pBox: cs(b).boxShadow,
+                                     pRim: cs(b, "::before").boxShadow, rBox: rest.sh, rRim: rest.rim });
                 InspectorUtils.clearPseudoClassLocks(b); out.bar[id] = one;
               }
               const acc = IMServices.accounts.getAccountById(w.__mcChatAcc); delete w.__mcChatAcc;
@@ -22620,8 +22682,16 @@ def server_checks(m, results):
                               and visible_shadow(ov.get("accSh")) == "none" and ov.get("accImg") == 2)
                 else:
                     kapsel = whole(o["sh"])
+                # gedrückt (T4dhE Teil C, Maintainer 22.12.2026 „man sieht deutlich wie die farbe viel heller wird sobald der
+                # button angeklickt wird“): Schleier als innerer Schatten am Stück, Rand 1 px außen (Wachsen) an der Kapsel bzw.
+                # Auflage, anders als in Ruhe; der Kreis blasser ohne inneren Schatten (wie „Kapseln: gedrückt wird die ganze
+                # Kapsel hell …“)
+                p_box, p_rim = visible_shadow(o.get("pBox")), visible_shadow(o.get("pRim") if geteilt else o.get("pBox"))
+                p_rest = visible_shadow(o.get("rRim") if geteilt else o.get("rBox"))
+                hell = ("999px inset" in p_box and bool(re.search(r"0px 0px 0px 1px(?! inset)", p_rim)) and p_rim != p_rest)
+                kreis = o.get("pSh") == "none" and rgba_alpha(o.get("pBg")) > 0
                 return (not o["dis"] and o["img"] == 2 and o["hImg"] == o["img"] and kapsel and o["hOp"] == "1"
-                        and o["hSh"].startswith("rgba(255, 255, 255") and "inset" in o["pSh"] and not o["pSh"].startswith("rgba(255, 255, 255")
+                        and o["hSh"].startswith("rgba(255, 255, 255") and hell and kreis
                         and abs(o["hW"] - (wpx if wpx else o["bW"] - 6)) <= 0.5)
             ok = ok and plastic_btn(bar.get("button-add-buddy"), None) and plastic_btn(bar.get("button-join-chat"), 32, geteilt=True)
             return ok, f"{res} {res2} IRC: {servers.irc.log[:8]}"
@@ -31023,7 +31093,21 @@ def run_checks(m, version, profile, results):
           const neu = async () => { const el = d.createXULElement("chat-conversation"); box.appendChild(el);
             const b = await bis(() => el.convBrowser && el.convTop && el, "Unterhaltung", 4000);
             b.convBrowser.loadURI(Services.io.newURI(lang), { triggeringPrincipal: Services.scriptSecurityManager.getSystemPrincipal() });
-            await bis(() => b.convBrowser.contentWindow?.document.body && b.convBrowser.contentDocument.documentElement.scrollHeight > 2000, "langer Inhalt", 6000);
+            try {
+              await bis(() => b.convBrowser.contentWindow?.document.body && b.convBrowser.contentDocument.documentElement.scrollHeight > 2000, "langer Inhalt", 6000);
+            } catch (e) {
+              // Nur Diagnose (Linux rot ohne Ursache): Stand von Browser, Kästen und Tab beim Timeout in den Fehlertext
+              const cb = b.convBrowser, R = x => { const r = x?.getBoundingClientRect(); return r ? [Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)] : null; };
+              const dsp = id => { const x = d.getElementById(id); return x ? [w.getComputedStyle(x).display, x.hidden] : null; };
+              const t = f => { try { return f(); } catch (x) { return "Fehler: " + x.message; } };
+              const diag = { uri: t(() => cb.currentURI?.spec), docShell: t(() => !!cb.docShell), url: t(() => cb.contentDocument?.URL),
+                             ready: t(() => cb.contentDocument?.readyState), sh: t(() => cb.contentDocument?.documentElement?.scrollHeight),
+                             body: t(() => !!cb.contentWindow?.document.body), browser: R(cb), convTop: R(b.convTop), box: R(box),
+                             convDisplay: t(() => w.getComputedStyle(b).display), boxDisplay: dsp("conversationsBox"), tabPanel: dsp("chatTabPanel"),
+                             tab: t(() => tm.currentTabInfo?.mode?.name), geschwister: [...box.children].map(c => c.id || c.localName + (c.hidden ? "(hidden)" : "")) };
+              el.remove();
+              throw new Error(`${e.message} – ${JSON.stringify(diag)}`);
+            }
             await bis(() => b.convBrowser.__mcBrowserEdge, "Schatten angemeldet", 5000);
             return b; };
           const a = await neu(), b = await neu();

@@ -161,6 +161,16 @@ function cardFitHeight({ rest, scrollH, clientH, content, zoom = 1, ueberstand =
   return { height: Math.ceil(rest + (ausScroll ? scrollH : content) * zoom) + 2 + (ausScroll ? 0 : ue), ueberstand: ue };
 }
 
+// Nachprüfen einer Karte (Rest, der im Mailtext noch zu scrollen bleibt) nur bei aktuellem Maß: eine eben gesetzte
+// Höhe der Karte kommt erst mit dem Umbruch der äußeren Dokumente bei about:message und beim Mailtext an. Vorher ist
+// dessen Ansicht noch so niedrig wie zuvor, scrollMaxY meldete den Unterschied als Überstand, die Karte wuchs um ihn und
+// behielt ihn bei gleicher Breite als Leerraum (erst eine andere Zoomstufe oder Breite gab ihn frei, die Karte wurde
+// dann beim Vergrößern kleiner). browserH: Höhe des Browsers der Karte, cardViewH: innerHeight von about:message darin,
+// paneH: Höhe des Mailtext-Browsers, textViewH: innerHeight des Mailtexts (in dessen Pixeln, Stufe zoom)
+function cardViewCurrent({ browserH, cardViewH, paneH, textViewH, zoom = 1 }) {
+  return Math.abs(cardViewH - browserH) <= 1 && Math.abs(textViewH * zoom - paneH) <= zoom + 1;
+}
+
 // Karten, die jetzt laden dürfen (cards in der Reihenfolge der Ansicht: top, bottom, wanted = in der Nähe und noch
 // nicht geladen; free = freie Plätze): zuerst die im Blickfeld (view), die übrigen nur, wenn die Konversation schon
 // zu sehen ist (shown)
@@ -1440,7 +1450,21 @@ class ConversationCards {
               }
             });
           }
-          const rest2 = Math.ceil((mw.scrollMaxY || 0) * zoom);
+          // (Maß noch nicht beim Mailtext angekommen: im nächsten Bild erneut, höchstens fünfmal, danach wie gemessen)
+          const current = cardViewCurrent({ browserH: browserEl.getBoundingClientRect().height, cardViewH: cdoc.defaultView?.innerHeight || 0,
+            paneH: mp.getBoundingClientRect().height, textViewH: mw.innerHeight, zoom });
+          const tries = card.__mcRefit || 0;
+          if (current) {
+            card.__mcRefit = 0;
+          } else if (tries < 5 && !card.__mcRefitPending) {
+            card.__mcRefit = tries + 1;
+            card.__mcRefitPending = true;
+            this.win.requestAnimationFrame(() => {
+              card.__mcRefitPending = false;
+              fit();
+            });
+          }
+          const rest2 = current || tries >= 5 ? Math.ceil((mw.scrollMaxY || 0) * zoom) : 0;
           if (rest2 > 0) {
             card.__mcUeberstand = (card.__mcUeberstand || 0) + rest2;
             const keep = this.keepBelow(card);

@@ -1799,12 +1799,14 @@ const SendLater = {
             await this.rescue(job);
           }
         }
-        // Entwurf gelöscht: abgesagt. Die Datei noch einige Tage aufheben
+        // Entwurf gelöscht: abgesagt. Die Datei noch einige Tage aufheben. Nicht, solange sein Ordner nur vorgemerkt
+        // ist (weder gefunden noch als fehlend bestätigt): sonst ginge die Mail ohne Hinweis verloren
         for (const job of [...jobs.values()]) {
           if (stopped()) {
             break;
           }
-          if (!seen.has(job.id) && !job.copy && job.at + SEND_LATER_KEEP_MS < Date.now()) {
+          const pendingAbsent = !!job.folder && this.absent.has(job.folder) && !missing.has(job.folder);
+          if (!seen.has(job.id) && !job.copy && !pendingAbsent && job.at + SEND_LATER_KEEP_MS < Date.now()) {
             await this.dropJob(job);
           }
         }

@@ -2011,3 +2011,18 @@ test("Später senden: kennt Thunderbird den Entwurfsordner eines Auftrags in ein
   await e.SendLater.check();
   assert.deepEqual([e.hinweise, e.gesendet.length], [[], 1]);
 });
+
+test("Später senden: über 7 Tage überfällig und Entwurfsordner beim Start unbekannt – die Startrunde räumt den Auftrag nicht weg; nach 5 Minuten genau ein Hinweis „nicht mehr geplant“, nichts im Postausgang", async () => {
+  const w = await geplant({}, 8 * 24 * 60 * 60 * 1000);
+  w.context.MailServices.folderLookup.getFolderForURL = () => null; // Ordner (noch) nicht bekannt, das Konto bleibt
+  w.SendLater.draftFolders = async () => [];
+  const vor = stellbar(w.context);
+  await w.SendLater.check(true); // Startrunde: alle Ordner gelten als frisch gelesen
+  assert.equal(w.SendLater.jobs.has("plan-1"), true);
+  assert.equal(w.dateien.has("/p/halo-spaces/send-later/plan-1.eml"), true);
+  assert.deepEqual([w.hinweise, w.gesendet.length], [[], 0]);
+  vor(5 * 60 * 1000);
+  await w.SendLater.check();
+  await w.SendLater.check(true);
+  assert.deepEqual([w.hinweise, w.gesendet.length], [[NICHT_MEHR], 0]);
+});

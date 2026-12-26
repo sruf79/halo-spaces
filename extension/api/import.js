@@ -247,7 +247,7 @@ const PstImport = {
         try {
           leaf = f.filePath?.leafName || "";
         } catch {}
-        out.push({ names: [f.name, f.prettyName, leaf], special: !!f.getFlag(this.SPECIAL) });
+        out.push({ names: [f.name, folderPlainName(f), leaf], special: !!f.getFlag(this.SPECIAL) });
       }
     } catch {}
     return out;

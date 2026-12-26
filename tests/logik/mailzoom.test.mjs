@@ -65,7 +65,7 @@ function zoomAttrappen({ mitKonversation }) {
   const conv = { box, win: { mozInnerScreenX: 0, mozInnerScreenY: 0 }, zoomCards: (b, z) => aufrufe.push(["karten", z]) };
   // Browser mit about:message (Leseansicht: Kind von #messagePane, Fenster: Kind des Stapels)
   const aussen = { id: "messageBrowser", parentNode: mitKonversation ? { __mcConversation: conv } : {} };
-  const mp = { id: "messagepane", ownerGlobal: { frameElement: aussen, top: null }, isConnected: true, browsingContext: { fullZoom: 1 } };
+  const mp = { id: "messagepane", ownerDocument: { defaultView: { frameElement: aussen, top: null } }, isConnected: true, browsingContext: { fullZoom: 1 } };
   aussen.contentDocument = { getElementById: id => (id == "messagepane" ? mp : null) };
   const zm = { getZoomForBrowser: () => 1.1, useFullZoomForBrowser: () => true };
   return { aufrufe, mp, aussen, conv, zm };

@@ -20325,7 +20325,8 @@ def server_checks(m, results):
             # Zähler rückt 6 px davor), in der Kontoüberschrift links vom Pfeil; Trefffläche 28. Klick öffnet ein Popover mit
             # einer Zeile und den Knöpfen, ohne die Zeile zu wählen; Alt+Pfeil runter auf der gewählten Zeile öffnet es mit
             # Fokus auf dem ersten Knopf, Escape schließt, danach ist wieder die Zeile dran. Kein echtes Netz: Fehler über
-            # den Hörer des Dienstes (wie Thunderbird ihn aufruft), Entwarnung über Thunderbirds Meldung, offline über
+            # den Hörer des Dienstes (wie Thunderbird ihn aufruft), Entwarnung über Thunderbirds Meldung und erst mit dem
+            # fehlerfreien Ende des Abrufs (Meldung allein und Abruf mit Fehlercode lassen alle Fehler stehen), offline über
             # Services.io; nach der Entwarnung bzw. wieder online ist das Dreieck ohne Neustart weg
             res = m.js(r"""
               const { MailServices } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
@@ -20402,14 +20403,43 @@ def server_checks(m, results):
                 await bis(() => panel()?.state == "open" && pop().detail, "Popover mit Zertifikatsgrund", 3000);
                 out.certPop = pop();
                 await zu();
-                // Entwarnung: Thunderbirds Meldung nach geglückter Verbindung
-                eigen = true;
-                try {
-                  Services.obs.notifyObservers(Services.io.newURI(server.serverURI), "server-connection-succeeded");
-                } finally {
-                  eigen = false;
-                }
+                // Entwarnung erst nach geglücktem Abruf: Thunderbird meldet „server-connection-succeeded“ zu früh (vor
+                // Anmeldung und Zertifikat), die Meldung hängt nur einen Hörer an ihre Abruf-Adresse; gelöscht wird erst,
+                // wenn dieser Abruf mit Erfolgscode endet. Kein echtes Netz: echte Abruf-Adresse des Kontos (nsImapUrl),
+                // Start und Ende des Abrufs über SetUrlState wie Thunderbirds Protokolle (ruft OnStopRunningUrl der Hörer)
+                const arten = () => [...(KS.fehler.get(key)?.keys() || [])].sort();
+                const abruf = () => {
+                  const u = Services.io.newURI(server.serverURI).QueryInterface(Ci.nsIMsgMailNewsUrl);
+                  u.SetUrlState(true, Cr.NS_OK);
+                  return u;
+                };
+                const melde = u => {
+                  eigen = true;
+                  try {
+                    Services.obs.notifyObservers(u, "server-connection-succeeded");
+                  } finally {
+                    eigen = false;
+                  }
+                };
+                const titel = () => warn(head)?.title || null;
+                out.arten0 = arten();
+                // Meldung allein: alle Fehler bleiben, das Dreieck auch
+                const u1 = abruf();
+                melde(u1);
+                await ruhig(300);
+                out.nurMeldung = { ...state(), arten: arten(), title: titel() };
+                // derselbe Abruf endet mit Fehlercode: Anmelde- und Zertifikatsfehler (und alle übrigen) bleiben
+                u1.SetUrlState(false, Cr.NS_ERROR_FAILURE);
+                await ruhig(300);
+                out.abrufFehler = { ...state(), arten: arten(), title: titel() };
+                // neuer Versuch: Meldung ändert wieder nichts, erst das fehlerfreie Ende des Abrufs löscht
+                const u2 = abruf();
+                melde(u2);
+                await ruhig(200);
+                out.vorEnde = arten();
+                u2.SetUrlState(false, Cr.NS_OK);
                 await bis(() => !warn(head) && !warn(kid), "Dreieck weg nach Entwarnung", 3000);
+                out.nachEnde = arten();
                 await ruhig(300);
                 const kCount2 = count(kid);
                 out.ok = { ...state(), desc: head.getAttribute("aria-description"), countR: kCount2 ? R(kCount2).right : null };
@@ -20453,6 +20483,7 @@ def server_checks(m, results):
             # mit Zähler 6 px Abstand zu ihm, ohne Zähler 6 px zum Namen
             kante = o.get("countR") if o.get("countR") is not None else (c["contentEnd"] - 6 if c.get("contentEnd") is not None else None)
             name = "Halo Testkonto"
+            fehlerarten = ["anmeldung", "verbindung", "zertifikat"]
             ok = (nichts(b) and res.get("conn") and c.get("head") and c.get("kid") and c.get("all") is False and c.get("inner") is False
                   and c.get("local") in (None, False) and res.get("ret") is False
                   and c.get("title") == f"Cannot connect to {name}." and c.get("desc") == c.get("title") and c.get("kidTitle") == c.get("title")
@@ -20465,6 +20496,11 @@ def server_checks(m, results):
                   and "127.0.0.1" in ((res.get("clickPop") or {}).get("detail") or "")
                   and res.get("auth") == f"Cannot sign in to {name}." and res.get("cert") == f"Cannot connect securely to {name}."
                   and (res.get("certPop") or {}).get("line") == res.get("cert") and "Click to open" not in ((res.get("certPop") or {}).get("detail") or "x Click to open")
+                  # erst der fehlerfreie Abschluss des Abrufs löscht: Meldung allein und Abruf mit Fehlercode ändern nichts
+                  and res.get("arten0") == fehlerarten
+                  and all((res.get(s) or {}).get("arten") == fehlerarten and (res.get(s) or {}).get("head") and (res.get(s) or {}).get("kid")
+                          and (res.get(s) or {}).get("title") == res.get("cert") for s in ("nurMeldung", "abrufFehler"))
+                  and res.get("vorEnde") == fehlerarten and res.get("nachEnde") == []
                   and nichts(o) and o.get("desc") is None
                   and f.get("head") and f.get("kid") and f.get("local") in (None, False) and f.get("title") == "You are offline."
                   and (res.get("keyPop") or {}).get("line") == "You are offline." and (res.get("keyPop") or {}).get("buttons") == ["Go Online"]
@@ -29692,7 +29728,7 @@ def run_checks(m, version, profile, results):
                      h: Math.round(r.height), cx: Math.round(r.left + r.width / 2), top: Math.round(r.top) }; };
           // Mailtext in Pixeln des Hauptfensters
           const textLage = () => { const r = mp().getBoundingClientRect(); let x = r.left + r.width / 2, y = r.top;
-            for (let v = mp().ownerGlobal; v && v != w && v.frameElement; v = v.parent) { const f = v.frameElement.getBoundingClientRect(); x += f.left; y += f.top; }
+            for (let v = mp().ownerDocument.defaultView; v && v != w && v.frameElement; v = v.parent) { const f = v.frameElement.getBoundingClientRect(); x += f.left; y += f.top; }
             return { cx: Math.round(x), top: Math.round(y) }; };
           // Thunderbird (auch ESR 153) zoomt den Mailtext #messagepane selbst (visibleMessagePaneBrowser), nicht den
           // Browser mit about:message: die Stufe dort lesen

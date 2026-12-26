@@ -1385,7 +1385,9 @@ class ConversationCards {
     return [...new Set([this.win.document, this.win.top?.document, target?.ownerDocument || target].filter(d => d?.querySelectorAll))];
   }
 
-  menuOpen(target) {
+  // (nicht „menuOpen“: so heißt das Merkzeichen, das hookCardCommands für das offene Rechtsklick-Menü setzt; es
+  // überdeckte die Methode, jede Taste brach ab)
+  popupOpen(target) {
     if (target?.closest?.("menupopup, panel, menu")) {
       return true;
     }
@@ -1433,7 +1435,7 @@ class ConversationCards {
       key, alt: event.altKey, ctrl: event.ctrlKey, meta: event.metaKey, shift: event.shiftKey,
       altGraph: !!event.getModifierState?.("AltGraph"), composing: event.isComposing, handled: event.defaultPrevented,
     }, {
-      zone: this.keyZone(target, inside), menu: this.menuOpen(target), dialog: key == "Escape" && this.dialogOpen(target),
+      zone: this.keyZone(target, inside), menu: this.popupOpen(target), dialog: key == "Escape" && this.dialogOpen(target),
       search: key == "Escape" && this.searchOpen(), stack: box.classList.contains("mc-stack"), cards: cards.length,
       selected: !!selected,
     });

@@ -49662,7 +49662,7 @@ Neu
         res = m.js(finger_hilfen + r"""
           const out = {};
           const faelle = [["all", ["all"], "Finger 1"], ["smartall", ["smart", "all"], "Finger 2"]];
-          const erwartet = [];
+          const verschobenSoll = [];
           try {
             await zeigen();
             for (const [name, modus, betreff] of faelle) {
@@ -49690,11 +49690,11 @@ Neu
               o.markiert = zp.zeile.classList.contains("drop-target");
               o.auswahlGezogen = auswahl();
               zeiger(mz, "pointerup", [zp.x, zp.y]);
-              erwartet.push(betreff);
+              verschobenSoll.push(betreff);
               try { await bis(() => betreffe(ziel).includes(betreff) && !betreffe(quelle).includes(betreff), "Mail verschoben", 6000); o.verschoben = true; }
               catch { o.verschoben = false; o.ziel = betreffe(ziel); o.quelle = betreffe(quelle); }
               await ruhig(300);
-              o.nurDiese = gleich(betreffe(ziel), erwartet);
+              o.nurDiese = gleich(betreffe(ziel), verschobenSoll);
               o.aufgeraeumt = !markiert() && !ad.querySelector("#threadTree .mc-touch-lift, #threadTree .mc-touch-held");
             }
             a3.folderPane.activeModes = ["all"];
@@ -49797,6 +49797,12 @@ Neu
               if (!mz || zp.fehler) { o.fehler = mz ? zp.fehler : "Mailzeile fehlt"; }
               else {
                 const vorher = betreffe(ziel), beide = ["Finger 4", "Finger 5"], p = mitte(mz);
+                // Befund im Ergebnis: Protokoll des Fingers (extensions.mailcards.touchLog) nur für diese Geste, neue Zeilen
+                // mit „touch“ aus mail-cards-debug.log (Abbruchgrund von drop(), Ausgang des Verschiebens)
+                const logPfad = PathUtils.join(PathUtils.profileDir, "mail-cards-debug.log");
+                const logLesen = async () => { try { return await IOUtils.readUTF8(logPfad); } catch { return ""; } };
+                const logVorher = (await logLesen()).length;
+                Services.prefs.setBoolPref("extensions.mailcards.touchLog", true);
                 zeiger(mz, "pointerdown", p);
                 await wait(700);
                 o.auswahlGehalten = auswahl();
@@ -49806,6 +49812,9 @@ Neu
                 zeiger(mz, "pointerup", [zp.x, zp.y]);
                 try { await bis(() => beide.every(b => betreffe(ziel).includes(b) && !betreffe(quelle).includes(b)), "beide verschoben", 6000); o.verschoben = true; }
                 catch { o.verschoben = false; }
+                Services.prefs.clearUserPref("extensions.mailcards.touchLog");
+                await ruhig(300);
+                if (!o.verschoben) { const neu = (await logLesen()).slice(logVorher); o.protokoll = neu.split("\n").filter(z => / touch /.test(z)).map(z => z.slice(24)).slice(-12); }
                 o.nurDiese = gleich(betreffe(ziel), [...vorher, ...beide]);
                 await ruhig(300);
                 // Rückgängig wie über Bearbeiten › Rückgängig

@@ -5818,7 +5818,8 @@ def reading_checks(m, results):
           // Fenster unter Linux unverändert (Breite 448 = 480 − 2 × Rand 16 vorher wie nachher)
           const ow = w.outerWidth, oh = w.outerHeight;
           const spiel = Math.max(0, Math.round(a3.document.getElementById("threadPane")?.getBoundingClientRect().width || 0) - 300);
-          try { await groesse(ow - spiel - 120, oh); await ruhe(); out.schmal = schritt(); }
+          out.fenster = { ow, spiel };
+          try { await groesse(ow - spiel - 120, oh); await ruhe(); out.schmal = { ...schritt(), ow: w.outerWidth }; }
           finally { await groesse(ow, oh); await ruhe(); }
           out.breit = schritt();
           a3.threadTree.selectedIndex = -1; await ruhig(300);
@@ -5828,8 +5829,13 @@ def reading_checks(m, results):
         ohne_leerraum = (res.get("leer0") is not None and (res.get("bild") or {}).get("geladen", 0) > 0
                          and all(s.get("max") == 0 and s.get("leer") is not None and abs(s["leer"] - res["leer0"]) <= 1 for s in schritte)
                          and schritte[2].get("breite", 0) < schritte[3].get("breite", 0))
+        # der Schritt „schmal“ darf nicht ins Leere laufen: die Mail ist dort wirklich schmaler als bei „lang“ und bei
+        # „breit“ wieder genau so breit wie vorher (sonst prüft er den Überstand bei anderer Breite gar nicht)
+        lang_b, schmal_b, breit_b = (schritte[k].get("breite") for k in (1, 2, 3))
+        breite_echt = bool(lang_b) and schmal_b is not None and schmal_b < lang_b and breit_b == lang_b
         ok = (res.get("found") and res.get("max") == 0 and res.get("oy") == "hidden" and res.get("scrollY") == 0 and res.get("stabil") is True
-              and nm.get("fit") == "function" and nm["min"] >= nm["vorher"] - 1 and abs(nm["nachher"] - nm["vorher"]) <= 1 and ohne_leerraum)
+              and nm.get("fit") == "function" and nm["min"] >= nm["vorher"] - 1 and abs(nm["nachher"] - nm["vorher"]) <= 1 and ohne_leerraum
+              and breite_echt)
         return ok, f"{res}"
     check("Leseansicht: ragt der Inhalt einer Karte unten über seinen Kasten hinaus, wächst die Karte, der Mailtext hat nichts zu scrollen und die Höhe bleibt stabil (keine zweite Scrollleiste), auch nach nachladendem Bild und breiterem Fenster ohne Leerraum", conversation_card_no_inner_scroll, results)
 

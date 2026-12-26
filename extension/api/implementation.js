@@ -11247,7 +11247,10 @@ function hookTouchMailDrag(a3, restorers) {
           a3.dbViewWrapperListener?.threadPaneCommandUpdater?.updateNextMessageAfterDelete?.();
         }
         // (sechstes Argument: Thunderbird 153 und 161 erwarten dort ein nsIMsgWindow, neuere Fassungen ja/nein)
-        const listener = logOn ? {
+        // Ausgang: gescheitert steht immer im Protokoll und der Nutzer bekommt eine Meldung (sonst bliebe die Mail
+        // ohne jeden Hinweis liegen); gelungen nur mit dem Finger-Protokoll
+        const target = hit.folder;
+        const listener = {
           QueryInterface: ChromeUtils.generateQI(["nsIMsgCopyServiceListener"]),
           onStartCopy() {},
           onProgress() {},
@@ -11255,8 +11258,25 @@ function hookTouchMailDrag(a3, restorers) {
           getMessageId() {
             return null;
           },
-          onStopCopy: status => log("touch drop fertig", hdrs.length, Components.isSuccessCode(status) ? "ok" : `Fehler 0x${(status >>> 0).toString(16)}`),
-        } : null;
+          onStopCopy(status) {
+            if (Components.isSuccessCode(status)) {
+              if (logOn) {
+                log("touch drop fertig", hdrs.length, "ok");
+              }
+              return;
+            }
+            log("touch drop fertig", hdrs.length, `Fehler 0x${(status >>> 0).toString(16)}`);
+            try {
+              // (asyncAlert: hält nichts an, die Meldung erscheint am Hauptfenster)
+              const win = a3.browsingContext?.topChromeWindow || a3;
+              Services.prompt.asyncAlert(win.browsingContext, Services.prompt.MODAL_TYPE_WINDOW, tr("Moving failed"),
+                tr("The messages could not be moved to “{folder}”.", { folder: target.prettyName || target.name }))
+                .catch(e => log("touch drop alert error", String(e).slice(0, 160)));
+            } catch (e) {
+              log("touch drop alert error", String(e).slice(0, 160));
+            }
+          },
+        };
         MailServices.copy.copyMessages(source, hdrs, hit.folder, isMove, listener, a3.top.msgWindow || true, true /* allowUndo */);
       }
     },

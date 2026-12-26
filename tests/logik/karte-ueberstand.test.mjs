@@ -4,7 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { lade } from "./lader.mjs";
 
-const { cardFitHeight } = lade();
+const { cardFitHeight, cardViewCurrent } = lade();
 
 test("Karte: ohne Überlauf zählt der Inhalt plus gemerkter Überstand (gleiche Breite)", () => {
   const r = cardFitHeight({ rest: 100, scrollH: 214, clientH: 214, content: 200, ueberstand: 14, breite: 600, breiteVorher: 600 });
@@ -35,4 +35,19 @@ test("Karte: Überlauf bei Zoom – Überstand in Pixeln der Karte, nie negativ"
 test("Karte: erste Messung ohne gemerkte Werte", () => {
   const r = cardFitHeight({ rest: 40, scrollH: 80, clientH: 80, content: 60 });
   assert.deepEqual({ ...r }, { height: 102, ueberstand: 0 });
+});
+
+// Nachprüfen nur bei aktuellem Maß: unmittelbar nach dem Setzen einer neuen Höhe hat der Mailtext noch die alte, niedrige
+// Ansicht; deren scrollMaxY zählte sonst als Überstand und blieb als Leerraum (gemessen unter Linux: die Karte war um
+// genau den Zuwachs des Inhalts zu hoch, und beim Vergrößern wurde sie kleiner, weil die andere Breite ihn freigab)
+test("Karte: Maß gilt erst, wenn die neue Höhe bei about:message und beim Mailtext angekommen ist", () => {
+  // Höhe eben von 160 auf 330 gesetzt, about:message noch 160 hoch
+  assert.equal(cardViewCurrent({ browserH: 330, cardViewH: 160, paneH: 60, textViewH: 60 }), false);
+  // about:message schon 330, der Mailtext-Browser darin 230, die Ansicht des Mailtexts noch 60
+  assert.equal(cardViewCurrent({ browserH: 330, cardViewH: 330, paneH: 230, textViewH: 60 }), false);
+  // alles angekommen
+  assert.equal(cardViewCurrent({ browserH: 330, cardViewH: 330, paneH: 230, textViewH: 230 }), true);
+  // bei Zoom: Ansicht des Mailtexts in dessen Pixeln, Rundung bis eine Stufe
+  assert.equal(cardViewCurrent({ browserH: 330.4, cardViewH: 330, paneH: 230, textViewH: 153, zoom: 1.5 }), true);
+  assert.equal(cardViewCurrent({ browserH: 330, cardViewH: 330, paneH: 230, textViewH: 120, zoom: 1.5 }), false);
 });

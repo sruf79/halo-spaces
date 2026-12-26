@@ -62,6 +62,34 @@ const WISCH_ARCHIV_FRIST_MS = 30000;
 const WISCH_PAPIERKORB_ZURUECK_MS = 1500;
 const WISCH_PAPIERKORB_TAKT_MS = 500;
 const WISCH_PAPIERKORB_FRIST_MS = 30000;
+// Messung am Trackpad (Debug, keine Oberfläche): WISCH_LOG_PREF schreibt je Wisch eine Zeile ins Protokoll
+// (mail-cards-debug.log im Profilordner, log() in grundlagen.js): Zeiten in ms seit Beginn, je Rad-Ereignis deltaX,
+// deltaY, deltaMode und die Erkennung des Nachlaufs, Kartenbreite, Ausgang und ob Geckos Wisch-Ereignisse (WISCH_MOZ)
+// ankommen; nie Inhalte, Betreffs, Ordner, Adressen oder Kennungen von Mails. WISCH_MESSEN_PREF: Wischen bewegt nur die
+// Anzeige und löst nichts aus. Die Zeile kommt, wenn der Ausgang feststeht und WISCH_LOG_RUHE_MS kein Ereignis mehr kam
+// (der Schwung danach steht mit drin); höchstens WISCH_LOG_MAX Einträge je Liste
+const WISCH_LOG_PREF = "extensions.mailcards.wischLog";
+const WISCH_MESSEN_PREF = "extensions.mailcards.wischMessen";
+const WISCH_LOG_RUHE_MS = 300;
+const WISCH_LOG_MAX = 400;
+const WISCH_MOZ = ["MozSwipeGestureMayStart", "MozSwipeGestureStart", "MozSwipeGestureUpdate", "MozSwipeGestureEnd", "MozSwipeGesture"];
+const WISCH_AUSGAENGE = ["zurück", "offen", "ausgelöst", "abgebrochen"];
+
+// Zeile des Messprotokolls aus p = { breite, ausgang, nachlauf, rad: [[ms, dx, dy, mode, nachlauf]], moz: [[ms, typ, ort]] };
+// nimmt nur diese Felder, nur Zahlen und feste Wörter
+function wischLogZeile(p) {
+  const zahl = v => (Number.isFinite(v) ? Math.round(v * 100) / 100 : null);
+  const jaNein = v => (v == null ? null : v ? 1 : 0);
+  return JSON.stringify({
+    breite: zahl(p.breite),
+    ausgang: WISCH_AUSGAENGE.includes(p.ausgang) ? p.ausgang : "-",
+    nachlauf: !!p.nachlauf,
+    rad: (p.rad || []).slice(0, WISCH_LOG_MAX).map(r => [zahl(r[0]), zahl(r[1]), zahl(r[2]), zahl(r[3]), jaNein(r[4])]),
+    moz: (p.moz || []).slice(0, WISCH_LOG_MAX).map(m => [
+      zahl(m[0]), WISCH_MOZ.includes(m[1]) ? m[1].slice("MozSwipeGesture".length) || "Gesture" : "-", m[2] == "liste" ? "liste" : "haupt",
+    ]),
+  });
+}
 
 // Gehört ein Rad-Ereignis zu einem waagerechten Wischen? Beginn: aufsummierter Weg mindestens 8 px waagerecht und mehr
 // als doppelt so viel wie senkrecht (sonst scrollt die Liste wie immer); laufend: solange es nicht überwiegend senkrecht wird
@@ -252,6 +280,97 @@ class EnhancerMailwischen {
     // Welche Mail zeigt eine Zeile gerade? Gemerkt beim Füllen (gefuellt); die Ansicht kann schon weiter sein, weil
     // Thunderbird die Zeile erst im nächsten Bild neu füllt (bzw. im Sammelblock gar nicht meldet)
     const angezeigt = row => row?.__mcWischZeigt;
+    // Messprotokoll (WISCH_LOG_PREF): laufende Zeile { t0, rad, moz, g, breite, ausgang, nachlauf, timer }
+    let prot = null;
+    const logAn = () => Services.prefs.getBoolPref(WISCH_LOG_PREF, false);
+    const protSchreiben = () => {
+      const p = prot;
+      if (!p) {
+        return;
+      }
+      win.clearTimeout(p.timer);
+      // Geste noch nicht entschieden (Finger liegen bei voller Schwelle): später
+      if (p.g && !p.ausgang && g === p.g) {
+        p.timer = win.setTimeout(protSchreiben, WISCH_LOG_RUHE_MS);
+        return;
+      }
+      prot = null;
+      if (p.g || p.moz.length) {
+        log("swipe log", wischLogZeile(p));
+      }
+    };
+    const protRuhe = () => {
+      win.clearTimeout(prot.timer);
+      prot.timer = win.setTimeout(protSchreiben, WISCH_LOG_RUHE_MS);
+    };
+    const protNeu = () => (prot ??= { t0: jetzt(), rad: [], moz: [], g: null, breite: null, ausgang: null, nachlauf: false, timer: 0 });
+    // Rad-Ereignis der Geste: Erkennung des Nachlaufs nach dem Schritt (nur gelesen)
+    const protGeste = (geste, eintrag) => {
+      if (!prot) {
+        return;
+      }
+      if (prot.g && prot.g !== geste) {
+        // neue Geste im Nachlauf der vorigen: eigene Zeile
+        prot.rad = prot.rad.filter(r => r !== eintrag);
+        protSchreiben();
+        protNeu();
+        if (eintrag) {
+          eintrag[0] = 0;
+          prot.rad.push(eintrag);
+        }
+        protRuhe();
+      }
+      if (!prot.g) {
+        prot.g = geste;
+        prot.breite = geste.breite;
+      }
+      if (eintrag) {
+        eintrag[4] = !!geste.z.nachlauf;
+      }
+      prot.nachlauf ||= !!geste.z.nachlauf;
+    };
+    // erster Ausgang der Geste (danach ändert ein Zurückholen nach dem Auslösen nichts mehr)
+    const protAusgang = (geste, ausgang) => {
+      if (prot?.g === geste && !prot.ausgang) {
+        prot.ausgang = ausgang;
+        protRuhe();
+      }
+    };
+    // Geckos Wisch-Ereignisse nur mitzählen (passiv, nie angenommen), Hörer nur bei eingeschaltetem Protokoll
+    const haupt = win.browsingContext?.topChromeWindow;
+    const mozHoerer = ort => event => {
+      if (!logAn()) {
+        return;
+      }
+      const p = protNeu();
+      if (p.moz.length < WISCH_LOG_MAX) {
+        p.moz.push([jetzt() - p.t0, event.type, ort]);
+      }
+      protRuhe();
+    };
+    const mozZiele = [...new Set([haupt, win])]
+      .filter(z => typeof z?.addEventListener == "function")
+      .map(z => ({ z, f: mozHoerer(z === haupt ? "haupt" : "liste") }));
+    let mozDran = false;
+    const mozSchalten = () => {
+      const an = logAn();
+      if (an == mozDran) {
+        return;
+      }
+      mozDran = an;
+      for (const { z, f } of mozZiele) {
+        for (const typ of WISCH_MOZ) {
+          if (an) {
+            z.addEventListener(typ, f, { capture: true, passive: true });
+          } else {
+            z.removeEventListener(typ, f, { capture: true });
+          }
+        }
+      }
+    };
+    const mozBeobachter = { observe: () => mozSchalten() };
+    Services.prefs.addObserver(WISCH_LOG_PREF, mozBeobachter);
+    mozSchalten();
 
     const karteSetzen = (karte, x, op = 1) => {
       if (!karte) {
@@ -369,6 +488,7 @@ class EnhancerMailwischen {
     };
     // Karte gleitet zurück, Kapsel blendet aus; danach alles in Ruhe
     const zurueck = geste => {
+      protAusgang(geste, "zurück");
       timerAus(geste);
       if (g === geste) {
         g = null;
@@ -397,6 +517,7 @@ class EnhancerMailwischen {
       }
     };
     const fertig = geste => {
+      protAusgang(geste, "abgebrochen");
       timerAus(geste);
       if (g === geste) {
         g = null;
@@ -478,6 +599,7 @@ class EnhancerMailwischen {
         if (geste.z.phase == "aus") {
           ausloesen(geste);
         } else if (geste.z.phase == "offen") {
+          protAusgang(geste, "offen");
           // Karte gleitet in die Ruhelage, die Kapsel steht
           const ms = motionMs(WISCH_PAUSE_MS);
           if (ms > 1 && geste.karte) {
@@ -495,11 +617,17 @@ class EnhancerMailwischen {
     // Die Mails der Geste, noch alle im Ordner? Sonst nichts tun
     const nochDa = geste => geste.hdrs.every(h => msgStillInFolder(h));
     const ausloesen = geste => {
+      protAusgang(geste, "ausgelöst");
       timerAus(geste);
       if (g === geste) {
         g = null;
       }
       schlucken = jetzt() + WISCH_SCHLUCKEN_MS;
+      // Messen am Trackpad: nichts auslösen (kein Archivieren, Löschen, Gelesen, keine Rückfrage), Karte gleitet zurück
+      if (Services.prefs.getBoolPref(WISCH_MESSEN_PREF, false)) {
+        zurueck(geste);
+        return;
+      }
       try {
         // nichts auslösen, solange keine sichtbare Karte zur Geste gehört (Zeile neu gefüllt, Liste neu aufgebaut)
         if (!geste.karte?.isConnected || geste.row?.__mcWisch !== geste) {
@@ -781,7 +909,17 @@ class EnhancerMailwischen {
     };
 
     const onWheel = event => {
+      let eintrag = null;
       try {
+        // Messprotokoll: jedes Rad-Ereignis auf einer Karte und während einer Geste bzw. Zeile, vor allen Filtern
+        if (logAn() && (g || prot || event.target?.closest?.('tr[is="thread-card"]'))) {
+          const p = protNeu();
+          if (p.rad.length < WISCH_LOG_MAX) {
+            eintrag = [jetzt() - p.t0, event.deltaX, event.deltaY, event.deltaMode, null];
+            p.rad.push(eintrag);
+          }
+          protRuhe();
+        }
         // Pinch (ctrlKey), Umschalt und Mausrad mit Zeilen (deltaMode ≠ 0) gehören Thunderbird
         if (event.ctrlKey || event.shiftKey || event.deltaMode != 0) {
           return;
@@ -837,6 +975,7 @@ class EnhancerMailwischen {
           g = geste;
           event.preventDefault();
           g.z = wischZustand(g.z, { typ: "bewegung", dx, breite: g.breite, seiten: g.seiten, t });
+          protGeste(g, eintrag);
           zeichnen(g);
           timerAus(g);
           g.timer = win.setTimeout(() => pause(geste), WISCH_PAUSE_MS);
@@ -846,6 +985,7 @@ class EnhancerMailwischen {
         const geste = g;
         geste.karte?.style.removeProperty("transition");
         geste.z = wischZustand(geste.z, { typ: "bewegung", dx: event.deltaX, breite: geste.breite, seiten: geste.seiten, t });
+        protGeste(geste, eintrag);
         zeichnen(geste);
         timerAus(geste);
         geste.timer = win.setTimeout(() => pause(geste), WISCH_PAUSE_MS);
@@ -890,9 +1030,19 @@ class EnhancerMailwischen {
       win.removeEventListener("mousedown", onDown, true);
       win.removeEventListener("keydown", onKey, true);
       win.removeEventListener("folderURIChanged", onFolder);
+      Services.prefs.removeObserver(WISCH_LOG_PREF, mozBeobachter);
+      if (mozDran) {
+        for (const { z, f } of mozZiele) {
+          for (const typ of WISCH_MOZ) {
+            z.removeEventListener(typ, f, { capture: true });
+          }
+        }
+        mozDran = false;
+      }
       if (g) {
         fertig(g);
       }
+      protSchreiben();
       for (const l of raus) {
         win.cancelAnimationFrame(l.raf);
         rahmenWeg(l.geste);

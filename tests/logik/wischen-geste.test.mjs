@@ -65,10 +65,13 @@ function el(tag) {
 }
 
 // Aufbau: Mails (Namen) in der Ansicht, so viele Zeilen wie Mails, alle gefüllt
-function aufbau(namen, { ziel = "trash" } = {}) {
-  const prefs = { "extensions.mailcards.discardTo": ziel };
+function aufbau(namen, { ziel = "trash", prefs: mehr = {} } = {}) {
+  const prefs = { "extensions.mailcards.discardTo": ziel, ...mehr };
   const { context } = lade({ prefs });
-  const geloescht = [], gelesen = [], fehler = [], archivierer = [];
+  // Protokoll abgefangen
+  const protokoll = [];
+  context.log = (...teile) => protokoll.push(teile.map(String));
+  const geloescht = [], gelesen = [], fehler = [], archivierer = [], rueckfragen = [];
   const imOrdner = new Set();
   const folder = {
     URI: "imap://x/INBOX", canDeleteMessages: true,
@@ -131,14 +134,28 @@ function aufbau(namen, { ziel = "trash" } = {}) {
   };
   namen.forEach((_, i) => neueZeile(i));
   const doc = { createElementNS: (ns, tag) => el(tag), documentElement: {} };
+  // Hörer an Fenster (Liste) und Hauptfenster: Art → [Funktion, Optionen]
+  const hoerer = () => {
+    const l = {};
+    return {
+      l,
+      addEventListener(t, f, o) {
+        (l[t] ??= []).push([f, o]);
+      },
+      removeEventListener(t, f) {
+        l[t] = (l[t] ?? []).filter(([g]) => g !== f);
+      },
+    };
+  };
+  const haupt = { msgWindow: null, ...hoerer() };
   const win = {
     threadTree: tree, document: doc, gDBView: view,
     performance: { now: () => uhr },
     setTimeout, clearTimeout,
     requestAnimationFrame: fn => setTimeout(fn, 16), cancelAnimationFrame: clearTimeout,
     getComputedStyle: () => ({ getPropertyValue: () => "" }),
-    addEventListener() {}, removeEventListener() {},
-    browsingContext: { topChromeWindow: { msgWindow: null } },
+    ...hoerer(),
+    browsingContext: { topChromeWindow: haupt },
   };
   class Archiver {
     static canArchive() {
@@ -152,7 +169,7 @@ function aufbau(namen, { ziel = "trash" } = {}) {
       return Promise.resolve(); // oncomplete kommt nur, wenn der Test es ruft
     }
   }
-  context.ChromeUtils.importESModule = name => (/MailUtils/.test(name) ? { MailUtils: { confirmDelete: () => true } } : { MessageArchiver: Archiver });
+  context.ChromeUtils.importESModule = name => (/MailUtils/.test(name) ? { MailUtils: { confirmDelete: () => rueckfragen.push(1) > 0 } } : { MessageArchiver: Archiver });
   const enh = vm.runInContext("new EnhancerMailwischen()", context);
   enh.addWinRestorer = () => {};
   enh.showArchiveError = (top, e) => {
@@ -204,7 +221,7 @@ function aufbau(namen, { ziel = "trash" } = {}) {
   const ganz = Array(10).fill(40); // 400 px nach links, über die volle Schwelle
   const rahmen = () => tree.children.filter(c => c.className == "mc-wisch");
   const kapsel = () => rahmen()[0]?.children[0]?.children[0]?.children[0];
-  return { win, tree, zeilen, ansicht, mail, imOrdner, geloescht, gelesen, fehler, archivierer, fuellen, warte, wische, rad, ganz, rahmen, kapsel };
+  return { win, haupt, tree, zeilen, ansicht, mail, imOrdner, geloescht, gelesen, fehler, archivierer, rueckfragen, protokoll, fuellen, warte, wische, rad, ganz, rahmen, kapsel };
 }
 
 test("Wischen (Geste): ist die Ansicht der Zeile voraus (neue Mail, Zeile noch nicht neu gefüllt), trifft die Geste nie die unsichtbare Mail", async () => {
@@ -331,4 +348,87 @@ test("Wischen (Geste): Papierkorb ohne Bestätigung – Karte nach 1,5 s zurück
   b.imOrdner.add(b.mail("M").messageKey);
   await b.wische(s0, b.ganz, 400);
   assert.deepEqual(b.geloescht, ["M", "M"], "Sperre lange vor 30 s gelöst");
+});
+
+// Messprotokoll und Messen am Trackpad (extensions.mailcards.wischLog, extensions.mailcards.wischMessen)
+const MOZ = ["MozSwipeGestureMayStart", "MozSwipeGestureStart", "MozSwipeGestureUpdate", "MozSwipeGestureEnd", "MozSwipeGesture"];
+const wischZeilen = a => a.protokoll.filter(z => z[0] == "swipe log");
+const LOG = { "extensions.mailcards.wischLog": true };
+
+test("Wischen (Messprotokoll): Standard aus – kein Eintrag im Protokoll, keine Hörer für Geckos Wisch-Ereignisse", async () => {
+  const a = aufbau(["Geheimer Betreff", "K"]);
+  await a.wische(a.zeilen[0], a.ganz, 400);
+  await a.warte(1000);
+  assert.deepEqual(a.geloescht, ["Geheimer Betreff"]);
+  assert.deepEqual(wischZeilen(a), []);
+  for (const t of MOZ) {
+    assert.equal((a.haupt.l[t] ?? []).length, 0, t);
+    assert.equal((a.win.l[t] ?? []).length, 0, t);
+  }
+});
+
+test("Wischen (Messprotokoll): an – eine Zeile je Wisch nur mit Zeiten, Deltas, deltaMode, Breite, Ausgang, Nachlauf und Geckos Ereignissen", async () => {
+  const a = aufbau(["Geheimer Betreff", "K"], { prefs: LOG });
+  // Hörer passiv an Hauptfenster und Liste, nie angenommen
+  for (const t of MOZ) {
+    assert.equal(a.haupt.l[t]?.length, 1, t);
+    assert.equal(a.haupt.l[t][0][1].passive, true, t);
+    assert.equal(a.win.l[t]?.length, 1, t);
+  }
+  let verhindert = 0;
+  a.haupt.l.MozSwipeGestureMayStart[0][0]({ type: "MozSwipeGestureMayStart", preventDefault: () => verhindert++ });
+  a.win.l.MozSwipeGestureStart[0][0]({ type: "MozSwipeGestureStart", preventDefault: () => verhindert++ });
+  await a.wische(a.zeilen[0], a.ganz, 400);
+  await a.warte(1000);
+  assert.equal(verhindert, 0);
+  const zeilen = wischZeilen(a);
+  assert.equal(zeilen.length, 1, JSON.stringify(a.protokoll));
+  const text = zeilen[0].join(" ");
+  for (const verboten of ["Geheim", "Betreff", "imap", "INBOX", "#", "@"]) {
+    assert.ok(!text.includes(verboten), `${verboten} in ${text}`);
+  }
+  const p = JSON.parse(zeilen[0][1]);
+  assert.deepEqual(Object.keys(p), ["breite", "ausgang", "nachlauf", "rad", "moz"]);
+  assert.equal(p.breite, 384);
+  assert.equal(p.ausgang, "ausgelöst");
+  assert.equal(p.nachlauf, false);
+  assert.equal(p.rad.length, 10);
+  assert.deepEqual(p.rad.map(r => r.slice(1)), Array(10).fill([40, 0, 0, 0]));
+  assert.deepEqual(p.rad.map(r => r[0]), p.rad.map((_, i) => p.rad[0][0] + 16 * i), "ms seit Beginn, je 16 ms");
+  assert.deepEqual(p.moz, [[0, "MayStart", "haupt"], [0, "Start", "liste"]]);
+  // Ausgänge zurück und offen (abklingend weit gezogen bleibt sie vor der vollen Schwelle), Nachlauf aus dem bestehenden Code gelesen
+  const b = aufbau(["A", "B"], { prefs: LOG });
+  await b.wische(b.zeilen[0], [10, 10], 1000);
+  await b.wische(b.zeilen[1], [20, 20, 20], 1000);
+  await b.wische(b.zeilen[0], [40, 40, 30, 20, 10, 5], 1000);
+  const q = wischZeilen(b).map(z => JSON.parse(z[1]));
+  assert.deepEqual(q.map(x => x.ausgang), ["zurück", "offen", "offen"], JSON.stringify(q));
+  assert.equal(q[0].nachlauf, false);
+  assert.equal(q[2].nachlauf, true);
+  assert.deepEqual(q[2].rad.map(r => r[4]), [0, 0, 0, 0, 1, 1], "Nachlauf ab dem vierten fallenden Schritt");
+});
+
+test("Wischen (Messen): wischMessen an – ganz gewischt löst nichts aus (kein Löschen, Archivieren, Gelesen, keine Rückfrage), die Karte gleitet zurück", async () => {
+  const MESSEN = { "extensions.mailcards.wischMessen": true };
+  const a = aufbau(["M", "K"], { prefs: MESSEN });
+  const r0 = a.zeilen[0];
+  await a.wische(r0, a.ganz, 400);
+  assert.deepEqual(a.geloescht, []);
+  assert.deepEqual(a.rueckfragen, []);
+  await a.warte(1000);
+  assert.ok(!r0.karte.style.transform, "Karte zurück");
+  assert.equal(a.rahmen().length, 0, "Kapsel weg");
+  // halb gewischt und Klick auf die Kapsel: ebenfalls nichts
+  await a.wische(r0, [20, 20, 20], 250);
+  a.kapsel().l.click[0]({ preventDefault() {}, stopPropagation() {} });
+  await a.warte(1000);
+  assert.deepEqual(a.geloescht, []);
+  // Archivieren und Gelesen
+  const b = aufbau(["M", "K"], { ziel: "archive", prefs: MESSEN });
+  await b.wische(b.zeilen[0], b.ganz, 400);
+  await b.wische(b.zeilen[1], Array(10).fill(-40), 400);
+  await b.warte(3000);
+  assert.equal(b.archivierer.length, 0);
+  assert.deepEqual(b.gelesen, []);
+  assert.deepEqual(b.fehler, []);
 });

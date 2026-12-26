@@ -48784,124 +48784,335 @@ Neu
             zeiger("pointermove", 60); zeiger("pointerup", 60);
             out.ruf = ruf.slice();
             out.danach = beruehren(item);
+            // Halten ohne Weg: das unterdrückte Menü kommt beim Loslassen als Rechtsklick (Taste 2) am gedrückten Element
+            // nach (windowUtils.sendMouseEvent dafür gibt es seit Thunderbird 162 nicht mehr)
+            const nach = [];
+            const merke = e => nach.push({ button: e.button, x: e.clientX, y: e.clientY, amElement: e.target == item });
+            item.addEventListener("contextmenu", merke);
+            ruf.length = 0;
+            zeiger("pointerdown");
+            const menu2 = new a3.MouseEvent("contextmenu", { bubbles: true, cancelable: true, composed: true, clientX: x, clientY: y, button: 0 });
+            item.dispatchEvent(menu2);
+            out.menu2 = menu2.defaultPrevented;
+            zeiger("pointerup");
+            item.removeEventListener("contextmenu", merke);
+            out.ruf2 = ruf.slice();
+            out.nach = nach;
+            out.nachOk = nach.length == 1 && nach[0].button == 2 && nach[0].x == x && nach[0].y == y && nach[0].amElement;
           } finally { aus(); box.remove(); neben.remove(); }
           return out;""" % json.dumps(ADDON_ID))
         ok = (res.get("hook") and res.get("vorher") is False and res.get("menu") is True and res.get("nachher") is True
-              and res.get("neben") is False and res.get("fenster") is False and res.get("ruf") == ["lift", "move", "drop"] and res.get("danach") is False)
+              and res.get("neben") is False and res.get("fenster") is False and res.get("ruf") == ["lift", "move", "drop"] and res.get("danach") is False
+              and res.get("menu2") is True and res.get("ruf2") == ["lift", "cancel"] and res.get("nachOk") is True)
         return ok, f"{res}"
     check("Touch: Halten mit dem Finger – nach dem Anheben ist die Touch-Bewegung auf der ziehbaren Fläche verhindert, vorher nicht, daneben und am Fenster nie",
           finger_grundlage, results)
 
-    def finger_mail_ordner():
-        # Mail mit dem Finger auf einen Ordner ziehen (hookTouchMailDrag): Halten, Anheben, Ordner unter dem Finger bekommt
-        # drop-target, Loslassen verschiebt. Zwei feste Ordneransichten („all“ und „smart“+„all“: dort hat jeder lokale
-        # Ordner eine zweite, ausgeblendete Zeile); Zielzeile nur die sichtbare. Wischen vor dem Halten bleibt Scrollen.
-        res = m.js(r"""
+    # Gemeinsame Hilfen der Prüfungen „Mail mit dem Finger“ (hookTouchMailDrag): eigene Ordner je Lauf (ein zweiter Lauf
+    # im selben Profil fände sonst schon verschobene Mails), acht Testmails, Zeiger-Ereignisse mit pointerType touch,
+    # Zielpunkt nur auf der sichtbaren Ordnerzeile. Die Haltezeit wird mit fester Pause abgewartet (der eigene Zeitgeber
+    # hebt nach 550 ms an; künstliche Zeiger-Ereignisse lösen kein langes Drücken des Systems aus), gewollt
+    finger_hilfen = r"""
           const { MailServices } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
           try { MailServices.accounts.localFoldersServer; } catch { MailServices.accounts.createLocalMailAccount(); await ruhig(500); }
           const root = MailServices.accounts.localFoldersServer.rootFolder;
-          for (const n of ["Finger", "Finger Ziel"]) {
-            if (!root.containsChildNamed(n)) { root.createSubfolder(n, null); await bis(() => root.containsChildNamed(n), "Ordner " + n, 4000); }
-          }
-          const quelle = root.getChildNamed("Finger"), ziel = root.getChildNamed("Finger Ziel");
-          const betreffe = f => { const l = []; for (const h of f.messages) l.push(h.subject); return l; };
-          if (!betreffe(quelle).length) {
-            for (const n of [1, 2, 3]) {
-              quelle.QueryInterface(Ci.nsIMsgLocalMailFolder).addMessage(unescape(encodeURIComponent("From - Sat Oct 17 10:0" + n + ":00 2026\r\nFrom: Finger <finger@example.invalid>\r\nTo: Halo Test <halo@example.invalid>\r\nSubject: Finger " + n + "\r\nDate: Sat, 17 Oct 2026 10:0" + n + ":00 +0200\r\nMessage-ID: <halo-finger-" + n + "@example.invalid>\r\nContent-Type: text/plain; charset=UTF-8\r\n\r\nFinger " + n + "\r\n")));
-            }
-            await bis(() => betreffe(quelle).length >= 3, "Testmails Finger", 6000);
-          }
+          const lauf = Date.now().toString(36);
+          const ordner = async n => { const name = n + " " + lauf; root.createSubfolder(name, null); await bis(() => root.containsChildNamed(name), "Ordner " + name, 4000); return root.getChildNamed(name); };
+          const quelle = await ordner("Finger Quelle"), ziel = await ordner("Finger Ziel");
+          const betreffe = f => { const l = []; for (const h of f.messages) l.push(h.subject); return l.sort(); };
+          const gleich = (a, b) => JSON.stringify([...a].sort()) == JSON.stringify([...b].sort());
+          const ablegen = (f, betreff, zeit) => f.QueryInterface(Ci.nsIMsgLocalMailFolder).addMessage(unescape(encodeURIComponent("From - Sat Oct 17 " + zeit + " 2026\r\nFrom: Finger <finger@example.invalid>\r\nTo: Halo Test <halo@example.invalid>\r\nSubject: " + betreff + "\r\nDate: Sat, 17 Oct 2026 " + zeit + " +0200\r\nMessage-ID: <halo-" + betreff.replace(/\W/g, "") + "-" + lauf + "@example.invalid>\r\nContent-Type: text/plain; charset=UTF-8\r\n\r\n" + betreff + "\r\n")));
+          for (let n = 1; n <= 8; n++) ablegen(quelle, "Finger " + n, "10:0" + n + ":00");
+          await bis(() => betreffe(quelle).length >= 8, "Testmails Finger", 6000);
           const a3 = await toMail(), ad = a3.document;
           const modi = [...a3.folderPane.activeModes];
-          const out = {};
-          const zeilen = () => [...ad.querySelectorAll('#threadTree tr[is^="thread-"]')];
-          const zeileVon = betreff => zeilen().find(r => a3.gDBView?.getMsgHdrAt(r.index)?.subject == betreff);
-          const zeiger = (el, type, x, y) => el.dispatchEvent(new a3.PointerEvent(type, { bubbles: true, cancelable: true, composed: true, pointerId: 11,
-            pointerType: "touch", isPrimary: true, clientX: x, clientY: y, button: 0, buttons: type == "pointerup" ? 0 : 1 }));
+          const v = () => a3.gDBView;
+          const indexVon = betreff => { for (let k = 0; k < (v()?.rowCount ?? 0); k++) if (v().getMsgHdrAt(k)?.subject == betreff) return k; return -1; };
+          const zeileVon = async betreff => {
+            const i = indexVon(betreff);
+            if (i < 0) return null;
+            a3.threadTree.scrollToIndex(i);
+            await ruhig(200);
+            return [...ad.querySelectorAll('#threadTree tbody tr[is^="thread-"]')].find(r => r.index == i) ?? null;
+          };
+          const waehle = async (...betreffs) => { a3.threadTree.selectedIndices = betreffs.map(indexVon); await ruhig(300); };
+          const auswahl = () => (v()?.getSelectedMsgHdrs() ?? []).map(h => h.subject).sort();
+          const mitte = el => { const r = el.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; };
+          const zeiger = (el, type, [x, y], art = "touch") => el.dispatchEvent(new a3.PointerEvent(type, { bubbles: true, cancelable: true, composed: true, pointerId: 11,
+            pointerType: art, isPrimary: true, clientX: x, clientY: y, button: 0, buttons: type == "pointerup" ? 0 : 1 }));
+          // erster Weg über die Schwelle, dann auf den Zielpunkt (wie ein Finger, der zum Ordner zieht)
+          const ziehen = (el, [x, y], zp, art = "touch") => { zeiger(el, "pointermove", [x - 40, y], art); zeiger(el, "pointermove", [zp.x, zp.y], art); };
           const beruehren = el => { const e = new a3.Event("touchmove", { bubbles: true, cancelable: true }); el.dispatchEvent(e); return e.defaultPrevented; };
+          // langes Drücken des Systems (unter Linux während des Haltens): Kontextmenü mit Taste 0 an der Karte
+          const langDruck = (el, [x, y]) => { const e = new a3.MouseEvent("contextmenu", { bubbles: true, cancelable: true, composed: true, clientX: x, clientY: y,
+            screenX: a3.mozInnerScreenX + x, screenY: a3.mozInnerScreenY + y, button: 0 }); el.dispatchEvent(e); return e.defaultPrevented; };
+          const menuOffen = () => ["open", "showing"].includes(ad.getElementById("mailContext")?.state);
+          const menuZu = async () => { if (menuOffen()) { ad.getElementById("mailContext").hidePopup(); await bis(() => !menuOffen(), "Menü zu", 3000); } };
+          const markiert = () => !!ad.querySelector("#folderTree .drop-target");
+          const angehoben = el => el.classList.contains("mc-touch-lift");
+          const zeigen = async () => {
+            a3.displayFolder(quelle.URI);
+            await bis(() => a3.gFolder?.URI == quelle.URI && v()?.rowCount >= 8, "Ordner Finger angezeigt", 6000);
+            await ruhig(500);
+          };
+          const aufraeumen = async () => {
+            try { await menuZu(); } catch {}
+            try { a3.folderPane.activeModes = modi; } catch {}
+            try { a3.threadTree.selectedIndices = []; } catch {}
+            await ruhig(300);
+          };
           // Zielzeile streng: unter allen Zeilen mit der Adresse nur die sichtbare, Punkt in ihrer Mitte muss auf ihr landen
-          const zielPunkt = () => {
-            const alle = [...ad.querySelectorAll('#folderTree li[is="folder-tree-row"]')].filter(li => li.uri == ziel.URI);
+          const zielPunkt = f => {
+            const alle = [...ad.querySelectorAll('#folderTree li[is="folder-tree-row"]')].filter(li => li.uri == f.URI);
             const info = alle.map(li => { const c = li.querySelector(":scope > .container"), r = c?.getBoundingClientRect();
               return { w: Math.round(r?.width || 0), h: Math.round(r?.height || 0), sichtbar: !!(r && r.width > 0 && r.height > 0 && li.checkVisibility()) }; });
             const sicht = alle.filter((li, i) => info[i].sichtbar);
-            if (sicht.length != 1) return { fehler: "Zielzeilen: " + sicht.length + " sichtbar von " + alle.length, info };
+            if (sicht.length != 1) return { fehler: "Zielzeilen: " + sicht.length + " sichtbar von " + alle.length, info, zeilen: alle.length };
             const zeile = sicht[0];
             zeile.scrollIntoView({ block: "nearest" });
             const r = zeile.querySelector(":scope > .container").getBoundingClientRect();
             const x = r.left + r.width / 2, y = r.top + r.height / 2, dort = ad.elementFromPoint(x, y)?.closest('li[is="folder-tree-row"]');
             if (dort !== zeile) return { fehler: "Punkt trifft die Zielzeile nicht", info, x, y, dort: dort?.uri ?? ad.elementFromPoint(x, y)?.localName };
-            return { zeile, x, y };
+            return { zeile, x, y, zeilen: alle.length };
           };
+    """
+
+    def finger_mail_ordner():
+        # Mail mit dem Finger auf einen Ordner ziehen: Halten hebt die Karte an (Fläche und Schatten), ändert die Auswahl
+        # nicht und hält das Kontextmenü zu; der erste Weg wählt die gehaltene (vorher nicht gewählte) Mail wie die Maus,
+        # der Ordner unter dem Finger bekommt drop-target, Loslassen verschiebt genau diese Mail. Zwei feste
+        # Ordneransichten: „all“ und „smart“+„all“ (dort hat der lokale Ordner eine zweite, ausgeblendete Zeile; verlangt,
+        # sonst prüft der Fall nichts Neues). Ohne Wirkung, Auswahl unverändert, kein Ordner markiert: Wischen vor dem
+        # Halten (bleibt Scrollen), kurzes Tippen, dasselbe Halten und Ziehen mit der Maus
+        res = m.js(finger_hilfen + r"""
+          const out = {};
           const faelle = [["all", ["all"], "Finger 1"], ["smartall", ["smart", "all"], "Finger 2"]];
+          const erwartet = [];
           try {
-            a3.displayFolder(quelle.URI);
-            await bis(() => a3.gFolder?.URI == quelle.URI && a3.gDBView?.rowCount >= 3, "Ordner Finger angezeigt", 6000);
-            await ruhig(500);
+            await zeigen();
             for (const [name, modus, betreff] of faelle) {
               const o = out[name] = {};
               a3.folderPane.activeModes = modus;
               await ruhig(500);
-              const mz = zeileVon(betreff);
+              await waehle("Finger 8");
+              const mz = await zeileVon(betreff);
               if (!mz) { o.fehler = "Mailzeile fehlt"; continue; }
-              mz.scrollIntoView({ block: "nearest" });
-              await ruhig(200);
-              const zp = zielPunkt();
+              const zp = zielPunkt(ziel);
+              o.zeilen = zp.zeilen;
               if (zp.fehler) { Object.assign(o, zp); continue; }
-              const r = mz.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
-              zeiger(mz, "pointerdown", x, y);
+              const p = mitte(mz);
+              zeiger(mz, "pointerdown", p);
               o.vorher = beruehren(mz);
-              // feste Pause = Haltezeit (der Zeitgeber hebt nach 550 ms an), gewollt
               await wait(700);
               o.nachher = beruehren(mz);
-              zeiger(mz, "pointermove", zp.x, zp.y);
+              o.angehoben = angehoben(mz);
+              o.menuGesperrt = langDruck(mz, p);
+              await ruhig(200);
+              o.menuZu = !menuOffen();
+              o.auswahlGehalten = auswahl();
+              ziehen(mz, p, zp);
               await ruhig(100);
               o.markiert = zp.zeile.classList.contains("drop-target");
-              zeiger(mz, "pointerup", zp.x, zp.y);
+              o.auswahlGezogen = auswahl();
+              zeiger(mz, "pointerup", [zp.x, zp.y]);
+              erwartet.push(betreff);
               try { await bis(() => betreffe(ziel).includes(betreff) && !betreffe(quelle).includes(betreff), "Mail verschoben", 6000); o.verschoben = true; }
               catch { o.verschoben = false; o.ziel = betreffe(ziel); o.quelle = betreffe(quelle); }
               await ruhig(300);
-              o.aufgeraeumt = !ad.querySelector("#folderTree .drop-target");
+              o.nurDiese = gleich(betreffe(ziel), erwartet);
+              o.aufgeraeumt = !markiert() && !ad.querySelector("#threadTree .mc-touch-lift, #threadTree .mc-touch-held");
             }
-            // Wischen bleibt Scrollen: Bewegung vor der Haltezeit, danach kein Ziehen
-            const w = out.wischen = {};
             a3.folderPane.activeModes = ["all"];
             await ruhig(500);
-            const mz3 = zeileVon("Finger 3");
-            if (!mz3) { w.fehler = "Mailzeile fehlt"; }
-            else {
-              mz3.scrollIntoView({ block: "nearest" });
-              await ruhig(200);
-              const zp = zielPunkt();
-              if (zp.fehler) { Object.assign(w, zp); }
-              else {
-                const r = mz3.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
-                zeiger(mz3, "pointerdown", x, y);
-                zeiger(mz3, "pointermove", x, y + 30);
-                await wait(700);
-                w.touch = beruehren(mz3);
-                zeiger(mz3, "pointermove", zp.x, zp.y);
-                await ruhig(100);
-                w.markiert = zp.zeile.classList.contains("drop-target");
-                zeiger(mz3, "pointerup", zp.x, zp.y);
-                await ruhig(800);
-                w.bleibt = betreffe(quelle).includes("Finger 3") && !betreffe(ziel).includes("Finger 3");
-              }
-            }
+            const ohneWirkung = async (name, geste) => {
+              const o = out[name] = {};
+              await waehle("Finger 8");
+              const mz = await zeileVon("Finger 3");
+              const zp = zielPunkt(ziel);
+              if (!mz || zp.fehler) { o.fehler = mz ? zp.fehler : "Mailzeile fehlt"; return; }
+              const zielVorher = betreffe(ziel);
+              await geste(o, mz, mitte(mz), zp);
+              await ruhig(800);
+              o.bleibt = betreffe(quelle).includes("Finger 3") && gleich(betreffe(ziel), zielVorher);
+              o.auswahl = auswahl();
+              o.markiert = markiert();
+              o.angehoben = angehoben(mz);
+            };
+            // Wischen: Bewegung vor der Haltezeit, danach kein Ziehen, auch wenn der Finger lange liegt
+            await ohneWirkung("wischen", async (o, mz, p, zp) => {
+              zeiger(mz, "pointerdown", p);
+              zeiger(mz, "pointermove", [p[0], p[1] + 30]);
+              await wait(700);
+              o.touch = beruehren(mz);
+              zeiger(mz, "pointermove", [zp.x, zp.y]);
+              await ruhig(100);
+              o.markiertBeimZiehen = markiert();
+              zeiger(mz, "pointerup", [zp.x, zp.y]);
+            });
+            // kurzes Tippen (200 ms, unter der Haltezeit; feste Pause gewollt)
+            await ohneWirkung("tippen", async (o, mz, p) => {
+              zeiger(mz, "pointerdown", p);
+              await wait(200);
+              zeiger(mz, "pointerup", p);
+            });
+            // Maus: dasselbe Halten und Ziehen (die Maus zieht weiter über Thunderbirds Ziehen und Ablegen)
+            await ohneWirkung("maus", async (o, mz, p, zp) => {
+              zeiger(mz, "pointerdown", p, "mouse");
+              await wait(700);
+              o.angehobenBeimHalten = angehoben(mz);
+              ziehen(mz, p, zp, "mouse");
+              await ruhig(100);
+              o.markiertBeimZiehen = markiert();
+              zeiger(mz, "pointerup", [zp.x, zp.y], "mouse");
+            });
           } finally {
-            try { a3.folderPane.activeModes = modi; } catch {}
-            try { a3.threadTree.selectedIndices = []; } catch {}
-            await ruhig(300);
+            await aufraeumen();
           }
           return out;""")
         faelle = [res.get("all", {}), res.get("smartall", {})]
-        w = res.get("wischen", {})
-        ok = (all(f.get("vorher") is False and f.get("nachher") is True and f.get("markiert") is True and f.get("verschoben") is True
-                  and f.get("aufgeraeumt") is True and "fehler" not in f for f in faelle)
-              and w.get("touch") is False and w.get("markiert") is False and w.get("bleibt") is True and "fehler" not in w)
+        ohne = [res.get(k, {}) for k in ("wischen", "tippen", "maus")]
+        ok = (all(f.get("vorher") is False and f.get("nachher") is True and f.get("angehoben") is True and f.get("menuGesperrt") is True
+                  and f.get("menuZu") is True and f.get("auswahlGehalten") == ["Finger 8"] and f.get("markiert") is True
+                  and f.get("verschoben") is True and f.get("nurDiese") is True and f.get("aufgeraeumt") is True and "fehler" not in f
+                  for f in faelle)
+              and res.get("all", {}).get("auswahlGezogen") == ["Finger 1"] and res.get("smartall", {}).get("auswahlGezogen") == ["Finger 2"]
+              and res.get("smartall", {}).get("zeilen", 0) >= 2
+              and all(o.get("bleibt") is True and o.get("auswahl") == ["Finger 8"] and o.get("markiert") is False
+                      and o.get("markiertBeimZiehen", False) is False and o.get("angehoben") is False
+                      and o.get("angehobenBeimHalten", False) is False and "fehler" not in o for o in ohne)
+              and res.get("wischen", {}).get("touch") is False)
         return ok, f"{res}"
     check("Touch: Mail mit dem Finger auf einen Ordner ziehen – nach dem Halten markiert der Ordner unter dem Finger, Loslassen verschiebt (beide Ordneransichten), Wischen bleibt Scrollen",
           finger_mail_ordner, results)
+
+    def finger_mail_sicher():
+        # Mail mit dem Finger, Datensicherheit: (1) Halten ohne Weg öffnet beim Loslassen das Kontextmenü (Rechtsklick an
+        # der Karte), die Auswahl bleibt; (2) Mehrfachauswahl bleibt beim Halten und wird ganz verschoben, Rückgängig holt
+        # beide zurück; (3) kommt während des Haltens oben eine Mail dazu (Thunderbird füllt die Zeile neu), wird weder die
+        # gehaltene noch die Nachbarmail verschoben; (4) verschiebt sich die Ordnerliste unter dem ruhigen Finger (Ordner
+        # kommt darüber dazu), landet die Mail nie im Ordner, der jetzt darunter liegt, nur im markierten oder gar nicht
+        res = m.js(finger_hilfen + r"""
+          const out = {};
+          try {
+            await zeigen();
+            a3.folderPane.activeModes = ["all"];
+            await ruhig(500);
+            { const o = out.menu = {};
+              await waehle("Finger 8");
+              const mz = await zeileVon("Finger 3");
+              if (!mz) { o.fehler = "Mailzeile fehlt"; }
+              else {
+                const p = mitte(mz);
+                zeiger(mz, "pointerdown", p);
+                await wait(700);
+                o.gesperrt = langDruck(mz, p);
+                o.zuBeimHalten = !menuOffen();
+                zeiger(mz, "pointerup", p);
+                try { await bis(menuOffen, "Menü offen", 3000); o.offen = true; } catch { o.offen = false; }
+                o.auswahlOffen = auswahl();
+                o.angehoben = angehoben(mz);
+                await menuZu();
+                o.auswahl = auswahl();
+              }
+            }
+            { const o = out.mehrfach = {};
+              await waehle("Finger 4", "Finger 5");
+              const mz = await zeileVon("Finger 5");
+              const zp = zielPunkt(ziel);
+              if (!mz || zp.fehler) { o.fehler = mz ? zp.fehler : "Mailzeile fehlt"; }
+              else {
+                const vorher = betreffe(ziel), beide = ["Finger 4", "Finger 5"], p = mitte(mz);
+                zeiger(mz, "pointerdown", p);
+                await wait(700);
+                o.auswahlGehalten = auswahl();
+                ziehen(mz, p, zp);
+                await ruhig(100);
+                o.auswahlGezogen = auswahl();
+                zeiger(mz, "pointerup", [zp.x, zp.y]);
+                try { await bis(() => beide.every(b => betreffe(ziel).includes(b) && !betreffe(quelle).includes(b)), "beide verschoben", 6000); o.verschoben = true; }
+                catch { o.verschoben = false; }
+                o.nurDiese = gleich(betreffe(ziel), [...vorher, ...beide]);
+                await ruhig(300);
+                // Rückgängig wie über Bearbeiten › Rückgängig
+                a3.top.goDoCommand("cmd_undo");
+                try { await bis(() => beide.every(b => betreffe(quelle).includes(b) && !betreffe(ziel).includes(b)), "Rückgängig", 6000); o.rueckgaengig = true; }
+                catch { o.rueckgaengig = false; o.quelle = betreffe(quelle); o.ziel = betreffe(ziel); }
+              }
+            }
+            { const o = out.liste = {};
+              await waehle("Finger 8");
+              const mz = await zeileVon("Finger 6");
+              const zp = zielPunkt(ziel);
+              if (!mz || zp.fehler) { o.fehler = mz ? zp.fehler : "Mailzeile fehlt"; }
+              else {
+                const vorher = betreffe(ziel), zeilen = v().rowCount, p = mitte(mz);
+                // neue Mail, die vor allen anderen einsortiert wird (Datum je nach Sortierrichtung)
+                const auf = v().sortOrder == Ci.nsMsgViewSortOrder.ascending;
+                const t0 = Date.now();
+                zeiger(mz, "pointerdown", p);
+                ablegen(quelle, "Finger Neu", auf ? "09:00:00" : "11:00:00");
+                await bis(() => v().rowCount > zeilen, "neue Mail in der Liste", 3000);
+                o.verrutscht = !mz.isConnected || v().getMsgHdrAt(mz.index)?.subject != "Finger 6";
+                o.rechtzeitig = Date.now() - t0 < 500;
+                // bis über die Haltezeit, gewollt
+                await wait(Math.max(0, 700 - (Date.now() - t0)));
+                o.angehoben = mz.isConnected && angehoben(mz);
+                ziehen(mz, p, zp);
+                await ruhig(100);
+                o.markiert = markiert();
+                o.auswahl = auswahl();
+                zeiger(mz, "pointerup", [zp.x, zp.y]);
+                await ruhig(800);
+                o.bleibt = betreffe(quelle).includes("Finger 6") && gleich(betreffe(ziel), vorher);
+              }
+            }
+            { const o = out.ordner = {};
+              // ein Ordner direkt über dem Ziel (alphabetisch zwischen Quelle und Ziel): ohne die Abhilfe landete die Mail dort
+              const davor = await ordner("Finger Vorher");
+              await waehle("Finger 8");
+              const mz = await zeileVon("Finger 7");
+              await bis(() => [...ad.querySelectorAll('#folderTree li[is="folder-tree-row"]')].some(li => li.uri == davor.URI), "Ordner davor in der Liste", 4000);
+              await ruhig(300);
+              const zp = zielPunkt(ziel);
+              if (!mz || zp.fehler) { o.fehler = mz ? zp.fehler : "Mailzeile fehlt"; }
+              else {
+                const vorher = betreffe(ziel), p = mitte(mz);
+                zeiger(mz, "pointerdown", p);
+                await wait(700);
+                ziehen(mz, p, zp);
+                await ruhig(100);
+                o.markiert = zp.zeile.classList.contains("drop-target");
+                // Ordner kommt alphabetisch über allen dreien dazu: unter dem ruhigen Finger liegt jetzt ein anderer Ordner
+                const neu = await ordner("Finger Neu");
+                await bis(() => [...ad.querySelectorAll('#folderTree li[is="folder-tree-row"]')].some(li => li.uri == neu.URI), "neuer Ordner in der Liste", 4000);
+                await ruhig(300);
+                const dort = ad.elementFromPoint(zp.x, zp.y)?.closest('li[is="folder-tree-row"]');
+                o.verrutscht = !!dort && dort.uri != ziel.URI;
+                o.dort = dort?.uri?.split("/").pop() ?? null;
+                zeiger(mz, "pointerup", [zp.x, zp.y]);
+                await ruhig(800);
+                o.wo = betreffe(quelle).includes("Finger 7") ? "Quelle" : betreffe(ziel).includes("Finger 7") ? "Ziel" : "anderswo";
+                o.richtig = o.wo != "anderswo" && (o.wo == "Quelle" ? gleich(betreffe(ziel), vorher) : gleich(betreffe(ziel), [...vorher, "Finger 7"]));
+                o.andereLeer = !betreffe(davor).length && !betreffe(neu).length;
+                o.aufgeraeumt = !markiert();
+              }
+            }
+          } finally {
+            await aufraeumen();
+          }
+          return out;""")
+        me, mf, li, oc = (res.get(k) or {} for k in ("menu", "mehrfach", "liste", "ordner"))
+        ok = (me.get("gesperrt") is True and me.get("zuBeimHalten") is True and me.get("offen") is True and me.get("angehoben") is False
+              and me.get("auswahl") == ["Finger 8"] and "fehler" not in me
+              and mf.get("auswahlGehalten") == ["Finger 4", "Finger 5"] and mf.get("auswahlGezogen") == ["Finger 4", "Finger 5"]
+              and mf.get("verschoben") is True and mf.get("nurDiese") is True and mf.get("rueckgaengig") is True and "fehler" not in mf
+              and li.get("verrutscht") is True and li.get("markiert") is False and li.get("auswahl") == ["Finger 8"] and li.get("bleibt") is True
+              and (li.get("angehoben") is False or li.get("rechtzeitig") is False) and "fehler" not in li
+              and oc.get("markiert") is True and oc.get("verrutscht") is True and oc.get("richtig") is True and oc.get("andereLeer") is True
+              and oc.get("aufgeraeumt") is True and "fehler" not in oc)
+        return ok, f"{res}"
+    check("Touch: Mail mit dem Finger – Halten ohne Weg öffnet das Menü und lässt die Auswahl, Mehrfachauswahl und Rückgängig, geänderte Mail- oder Ordnerliste trifft nie die falsche Mail oder den falschen Ordner",
+          finger_mail_sicher, results)
 
     server_checks(m, results)
 

@@ -68,7 +68,7 @@ verification and sign-in codes appear above the message with a Copy button.
 </p>
 
 - **Light and dark** follow macOS, the **accent colour** follows your system
-- **Coloured spaces** on the left: Mail, Contacts, Calendar, Tasks and Chat, all with the same toolbar and sidebar edges; the tiles are tinted glass, and a light rail in the colour of the space marks the active one (can be turned off)
+- **Coloured spaces** on the left: Mail, Contacts, Calendar, Tasks and Chat sit in one slim glass tube, all with the same toolbar and sidebar edges. A neon ring in the colour of the space marks the active one; when you switch, the new ring grows with a small spring while the old one shrinks. "Color glow" in Settings turns off the light and the motion, the ring stays
 - Its **own icons** throughout: toolbar, folders, menus
 - **Scrollbars only while you scroll**, as a slim capsule that fades out
 - Sidebars **slide** in and out: hide the sidebar with its button or ⌃⌘S; when hidden, rest the pointer at the left edge and it floats in; drag a divider all the way to close it, double-click it to reset
@@ -226,8 +226,8 @@ Changes take effect right away unless noted.
 
 ## What's new in 3.62.0
 
-- **Sidebar**: in light mode the glass behind the space icons is calmer and its edge is as thick as the toolbar buttons; the glow around the selected icon is shorter and tinted per space
-- **Sidebar**: switching spaces no longer draws a line; the old and the new circle move at the same time and finish together after half a second, the new one grows and springs slightly
+- **Sidebar**: in light mode the glass behind the space icons is calmer, and its edge is as fine as the edge of the toolbar buttons; the glow around the selected icon is shorter
+- **Sidebar**: when you switch spaces, the circle around the new space grows and springs slightly while the old one shrinks together with its light; both finish after half a second. The line of light between them is gone
 - **Sidebar**: pressing a space icon now looks like a pressed button with a soft glow outside the circle; the welcome pages show the same lighter glass
 
 ## What's new in 3.61.0

@@ -15944,9 +15944,13 @@ def calendar_checks(m, results):
     check("Kalender: „Month“ – Heute-Zahl weiß und halbfett auf dem roten Kreis, auch wenn oben ein anderer Monat steht (gewählt und nicht gewählt), Nachbarmonatstage bleiben grau", month_today_white, results)
 
     def multiweek_months():
-        # Mehrwochen-Ansicht scrollen 4/6: Monatsname im Band vor der Woche mit dem 1. (ab dessen Spalte),
-        # wandert mit; Überschrift = Monat der obersten Woche, wechselt schon beim Scrollen (nicht erst beim Einrasten),
-        # sobald die Woche mit dem 1. oben ankommt; Tage anderer Monate grau, danach nach dem neuen Monat
+        # Mehrwochen-Ansicht scrollen 4/6, seit TRcqo (designer 23./24.12.2026): Monatsname im Raster nur beim Scrollen,
+        # groß wie der Kopf (gleiche Schriftgröße, Monat fett, Jahr normal), linke Kante wie der Kopf, in der Zeile der
+        # Tageszahlen der Woche mit dem 1. (endet über dem ersten Termin), wandert mit; Tageszahlen darunter blenden
+        # gegengleich aus. Überschrift = Monat der obersten Woche, wechselt schon beim Scrollen, sobald die Woche mit dem 1.
+        # oben ankommt, und blendet dabei in 0,15 s über; der große Name desselben Monats blendet gleichzeitig aus
+        # (rückwärts wieder ein). 0,2 s nach dem Einrasten blendet der Name aus. Tage anderer Monate grau. „1. Okt.“ nur am
+        # 1., nicht am letzten Tag. Pfeile: nie ein Name
         res = m.js(CAL_CHECK_JS + r"""
           await toCalendar(); w.switchToView("multiweek"); await ruhig(800);
           const mv = d.getElementById("multiweek-view").wrappedJSObject || d.getElementById("multiweek-view");
@@ -15954,64 +15958,117 @@ def calendar_checks(m, results):
           const frame = () => new Promise(r => w.requestAnimationFrame(() => w.requestAnimationFrame(r)));
           try {
             const fmt = new Intl.DateTimeFormat(Services.locale.appLocalesAsBCP47[0], { month: "long", year: "numeric" });
-            const title = () => (d.getElementById("intervalDescription")?.textContent || "").replace(/\s+/g, " ").trim();
+            const head = d.getElementById("intervalDescription");
+            const title = () => (head?.textContent || "").replace(/\s+/g, " ").trim();
             const s = mv.rangeStartDate, base = new Date(s.year, s.month, s.day);
             const day = n => new Date(base.getFullYear(), base.getMonth(), base.getDate() + n);
             // erste Woche nach der obersten, die einen 1. enthält
             let k = 1; while (day(7 * k + 6).getMonth() == day(7 * k - 1).getMonth()) k++;
             const oldM = fmt.format(day(6)), newM = fmt.format(day(7 * k + 6));
             const first = day(7 * k + 6); first.setDate(1);
-            const cal1 = mv.rangeStartDate.clone(); cal1.isDate = true; cal1.year = first.getFullYear(); cal1.month = first.getMonth(); cal1.day = 1;
-            const box1 = () => mv.findDayBoxForDate(cal1);
-            const labelEl = () => [...mv.querySelectorAll(".mc-mw-monthlabel")].find(l => l.textContent.trim() == newM);
-            // Name sitzt über der Woche mit dem 1., beginnt in seiner Spalte
-            const place = () => { const l = labelEl(), b = box1(); if (!l || !b) return null; const lr = l.getBoundingClientRect(), br = b.getBoundingClientRect();
-              return { dy: Math.round(lr.bottom - br.top), dx: Math.round(lr.left - br.left), top: Math.round(br.top) }; };
-            const gray = (dt, on) => { const b = mv.findDayBoxForDate(dt); return b && b.hasAttribute("mc-other") == on; };
             const dt = js => { const c = mv.rangeStartDate.clone(); c.isDate = true; c.year = js.getFullYear(); c.month = js.getMonth(); c.day = js.getDate(); return c; };
+            const box1 = () => mv.findDayBoxForDate(dt(first));
+            const labelEl = () => [...mv.querySelectorAll(".mc-mw-monthlabel")].find(l => l.textContent.replace(/\s+/g, " ").trim() == newM);
+            const op = el => el ? Math.round(parseFloat(w.getComputedStyle(el).opacity) * 100) / 100 : null;
+            // Endzustand der laufenden Blenden (Ziel, nicht ein Zwischenbild)
+            const ziel = el => { for (const a of el?.getAnimations?.({ subtree: true }) || []) try { a.finish(); } catch {} return op(el); };
+            // Tageszahlen unter dem Namen (Woche mit dem 1.) und unter den Namen der übrigen Monate; frei: berührt der
+            // sichtbare Name eine sichtbare Tageszahl seiner Woche?
+            const nums = own => [...mv.querySelectorAll("calendar-month-day-box[mc-mw-under]")].filter(b => (b.closest("tr") == box1().closest("tr")) == own)
+              .map(b => b.querySelector(".calendar-month-day-label"));
+            const under = () => nums(true);
+            const clash = () => { const lr = labelEl().getBoundingClientRect(); return [...box1().closest("tr").querySelectorAll(".calendar-month-day-label")]
+              .filter(n => { const r = n.getBoundingClientRect(); return r.width && r.right > lr.left && r.left < lr.right && ziel(n) > 0; }).length; };
+            // Lage: linke Kante gegen den Kopf, unten gegen das Ende der Tageszahlen-Zeile der Woche mit dem 1.
+            const place = () => { const l = labelEl(), b = box1(); if (!l || !b) return null; const lr = l.getBoundingClientRect(), br = b.getBoundingClientRect();
+              const dr = b.querySelector(".calendar-month-day-box-dates").getBoundingClientRect(), hr = head.getBoundingClientRect();
+              const ls = w.getComputedStyle(l), hs = w.getComputedStyle(head), y = l.querySelector(".mc-year");
+              return { dx: Math.round(lr.left - hr.left), bottom: Math.round(dr.bottom - lr.bottom), inRow: lr.bottom > br.top && lr.bottom <= br.top + br.height / 2,
+                       size: ls.fontSize == hs.fontSize, fs: ls.fontSize, weight: ls.fontWeight, year: y ? w.getComputedStyle(y).fontWeight : null, top: Math.round(br.top) }; };
+            const gray = (js, on) => { const b = mv.findDayBoxForDate(dt(js)); return b && b.hasAttribute("mc-other") == on; };
             const colorOf = js => { const b = mv.findDayBoxForDate(dt(js)); const l = b?.querySelector(".calendar-month-day-label"); return l ? w.getComputedStyle(l).color : null; };
-            // Tag des alten Monats in der obersten Woche und Tag des neuen Monats (der 1.)
             const oldDay = day(6), newDay = new Date(first);
-            out.start = { title: title() == oldM, n: mv.querySelectorAll(".mc-mw-monthlabel").length, place: place(),
-                          gray: gray(dt(oldDay), false) && gray(dt(newDay), true), colors: colorOf(oldDay) != colorOf(newDay) };
+            // letzter Tag des alten Monats: nur die Zahl; der 1.: mit Monat
+            const last = new Date(first.getFullYear(), first.getMonth(), 0);
+            const val = js => mv.findDayBoxForDate(dt(js))?.getAttribute("value") || "";
+            out.start = { title: title() == oldM, n: mv.querySelectorAll(".mc-mw-monthlabel").length, moving: mv.hasAttribute("mc-mw-moving"), op: op(labelEl()),
+                          gray: gray(oldDay, false) && gray(newDay, true), colors: colorOf(oldDay) != colorOf(newDay),
+                          lastV: val(last), firstV: val(first), band: mv.querySelectorAll("[mc-mw-band]").length };
             const rowH = parseFloat(mv.style.getPropertyValue("--mc-mw-row"));
             const target = mv.monthbody.querySelector("calendar-month-day-box");
             const wheel = px => target.dispatchEvent(new w.WheelEvent("wheel", { bubbles: true, cancelable: true, deltaY: px, deltaMode: 0 }));
-            // bis kurz vor die Woche mit dem 1.: alter Monat; Name wandert mit dem Raster
+            const halt = async (el, dy) => { for (let i = 0; i < 8; i++) { await new Promise(r => w.setTimeout(r, 16));
+              el.dispatchEvent(new w.WheelEvent("wheel", { bubbles: true, cancelable: true, deltaY: dy, deltaMode: 0 })); } };
+            // bis kurz vor die Woche mit dem 1.: alter Monat; Name erscheint und wandert mit dem Raster
+            // Abbild des alten Titels: genau über dem neuen (gleiche Lage, Größe, Jahr dünn), der neue Titel nicht verschoben
+            // und nicht gekürzt
+            const head0 = head.getBoundingClientRect();
+            const ghostOk = () => { const g = d.querySelector(".mc-title-ghost"); if (!g) return false; const a = g.getBoundingClientRect(), b = head.getBoundingClientRect();
+              const y = g.querySelector(".mc-year"), gs = w.getComputedStyle(g), hs = w.getComputedStyle(head);
+              const near = (x, y) => Math.abs(x - y) <= 1;
+              return near(a.left, b.left) && near(a.top, b.top) && near(b.left, head0.left) && near(b.width, head0.width) && head.scrollWidth <= head.clientWidth
+                && g.textContent.replace(/\s+/g, " ").trim() == oldM && gs.fontSize == hs.fontSize && gs.fontWeight == hs.fontWeight && !!y && w.getComputedStyle(y).fontWeight == "400"
+                && y.getBoundingClientRect().left > a.left + 20 && y.getBoundingClientRect().right <= a.right && y.getBoundingClientRect().bottom <= a.bottom + 1
+                || `Abbild ${JSON.stringify([a, b, head0, g.textContent, y?.getBoundingClientRect()])}`; };
             const p0 = place();
             for (let i = 0; i < 3 * k - 1; i++) { wheel(rowH / 3); await new Promise(r => w.requestAnimationFrame(r)); }
             wheel(rowH / 3 - 4); await frame();
             const p1 = place();
-            out.before = { title: title() == oldM, moved: p0 && p1 ? p0.top - p1.top : null, place: p1 };
-            // ein paar Pixel weiter: Woche mit dem 1. oben → neuer Monat, sofort (vor dem Einrasten)
-            wheel(8); await frame();
-            out.after = { title: title() == newM, gray: gray(dt(newDay), false) && gray(dt(oldDay), true) };
+            out.before = { title: title() == oldM, moving: mv.hasAttribute("mc-mw-moving"), moved: p0 && p1 ? p0.top - p1.top : null, place: p1,
+                           op: ziel(labelEl()), under: under().length, underOp: under().map(ziel), clash: clash(),
+                           others: nums(false).filter(n => (ziel(n) == 1) != n.closest("calendar-month-day-box").hasAttribute("mc-mw-top")).length };
+            // ein paar Pixel weiter: Woche mit dem 1. oben → neuer Monat, sofort (vor dem Einrasten), mit Überblenden
+            wheel(8); await new Promise(r => w.requestAnimationFrame(r));
+            const reduced = w.matchMedia("(prefers-reduced-motion: reduce)").matches;
+            out.after = { title: title() == newM, gray: gray(newDay, false) && gray(oldDay, true), top: labelEl()?.hasAttribute("mc-mw-top"),
+                          dur: labelEl() ? w.getComputedStyle(labelEl()).transitionDuration : null,
+                          ghost: reduced || ghostOk(), headAnim: reduced || head.getAnimations().length > 0 };
+            out.after.op = ziel(labelEl()); out.after.underOp = under().map(ziel);
             // seit 6/6 läuft ein schneller Wischer mit Schwung aus: Finger vor dem Loslassen abbremsen – acht Zehntelpixel im
             // Abstand von 16 ms (feste Pausen wie ein Trackpad, länger als das Messfenster des Schwungs von 100 ms), so
             // rastet die Ansicht ohne Schwung ein
-            const halt = async el => { for (let i = 0; i < 8; i++) { await new Promise(r => w.setTimeout(r, 16));
-              el.dispatchEvent(new w.WheelEvent("wheel", { bubbles: true, cancelable: true, deltaY: 0.1, deltaMode: 0 })); } };
-            await halt(target);
+            await halt(target, 0.1);
             await ruhig(900);
-            out.snap = { title: title() == newM, place: place() };
+            out.snap = { title: title() == newM, moving: mv.hasAttribute("mc-mw-moving"), op: op(labelEl()), ghost: !!d.querySelector(".mc-title-ghost") };
+            // rückwärts über den Wechsel: alter Monat im Kopf, der große Name kommt wieder
+            wheel(-rowH * 0.6); await new Promise(r => w.requestAnimationFrame(r)); await frame();
+            out.back = { title: title() == oldM, top: labelEl()?.hasAttribute("mc-mw-top"), op: ziel(labelEl()) };
+            await halt(target, -0.1);
+            await ruhig(900);
+            out.backSnap = { title: title() == oldM, moving: mv.hasAttribute("mc-mw-moving"), op: op(labelEl()) };
+            // Pfeile: kein Name im Raster, der Kopf wechselt sofort
+            let seen = false;
+            const mo = new w.MutationObserver(() => { seen ||= mv.hasAttribute("mc-mw-moving"); });
+            mo.observe(mv, { attributes: true, attributeFilter: ["mc-mw-moving"] });
+            mv.moveView(1); await ruhig(600); mv.moveView(-1); await ruhig(600);
+            mo.disconnect();
+            out.arrows = { seen, ghost: !!d.querySelector(".mc-title-ghost") };
           } finally {
             w.switchToView("week"); await ruhig(400);
           }
           return out;""")
-        st, bf, af, sn = (res.get(k) or {} for k in ("start", "before", "after", "snap"))
-        sitzt = lambda p: bool(p) and abs(p.get("dy", 9)) <= 1 and abs(p.get("dx", 9)) <= 1
-        rh_ok = bf.get("moved") is not None and bf["moved"] > 0
-        ok = (st.get("title") and st.get("n", 0) >= 6 and sitzt(st.get("place")) and st.get("gray") and st.get("colors")
-              and bf.get("title") and rh_ok and sitzt(bf.get("place"))
-              and af.get("title") and af.get("gray") and sn.get("title") and sitzt(sn.get("place")))
+        st, bf, af, sn, bk, bs, ar = (res.get(k) or {} for k in ("start", "before", "after", "snap", "back", "backSnap", "arrows"))
+        sitzt = lambda p: (bool(p) and abs(p.get("dx", 9)) <= 1 and 0 <= p.get("bottom", -9) <= 3 and p.get("inRow") and p.get("size")
+                           and str(p.get("weight")) == "700" and str(p.get("year")) == "400")
+        ok = (st.get("title") and st.get("n", 0) >= 6 and not st.get("moving") and st.get("op") == 0 and st.get("gray") and st.get("colors")
+              and re.fullmatch(r"\d+\.?", st.get("lastV", "")) and not re.fullmatch(r"\d+\.?", st.get("firstV", "9")) and st.get("band") == 0
+              and bf.get("title") and bf.get("moving") and (bf.get("moved") or 0) > 0 and sitzt(bf.get("place")) and bf.get("op") == 1
+              and bf.get("under", 0) >= 1 and all(x == 0 for x in bf.get("underOp") or [1])
+              and bf.get("clash") == 0 and bf.get("others") == 0
+              and af.get("title") and af.get("gray") and af.get("top") and af.get("dur") == "0.15s" and af.get("ghost") is True and af.get("headAnim")
+              and af.get("op") == 0 and all(x == 1 for x in af.get("underOp") or [0])
+              and sn.get("title") and not sn.get("moving") and sn.get("op") == 0 and not sn.get("ghost")
+              and bk.get("title") and bk.get("top") is False and bk.get("op") == 1
+              and bs.get("title") and not bs.get("moving") and bs.get("op") == 0
+              and not ar.get("seen") and not ar.get("ghost"))
         return ok, f"{res}"
-    check("Kalender: Mehrwochen-Ansicht scrollen 4/6 – Monatsname im Band über der Woche mit dem 1., wandert mit, Überschrift wechselt beim Scrollen, andere Monate grau", multiweek_months, results)
+    check("Kalender: Mehrwochen-Ansicht scrollen 4/6 – Monatsname nur beim Scrollen, groß wie der Kopf an dessen linker Kante in der Woche mit dem 1., wandert mit, Kopf wechselt beim Scrollen mit Überblenden, andere Monate grau", multiweek_months, results)
 
     def multiweek_monthlabel_free():
-        # Monatsname im Band überdeckte unter Windows den letzten Termin eines vollen Tags in der Woche davor (z. B.
-        # „November 2026“ über dem 16:00-Termin des 25.10.). Gemessen wird plattformunabhängig: volle Tage direkt über
-        # dem Namen (Spalte des 1. und die nächste); kein sichtbarer Teil eines Termins darf den Namen berühren, die
-        # Tage zeigen weiter Termine, ein voller Tag ohne Namen darunter behält die ganze Höhe
+        # Früher (SkbPQ) überdeckte der kleine Monatsname im Band unter Windows den letzten Termin eines vollen Tags in der
+        # Woche davor; seit TRcqo gibt es in Ruhe keinen Namen und kein Band mehr. Gemessen plattformunabhängig mit vollen
+        # Tagen am 1., am Tag danach und in der Woche davor: in Ruhe kein Name sichtbar und alle vollen Tage nutzen die ganze
+        # Höhe; beim Scrollen berührt der große Name keinen sichtbaren Termin (er endet über dem ersten Termin)
         res = m.js(CAL_CHECK_JS + r"""
           await toCalendar(); w.switchToView("multiweek"); await ruhig(800);
           const mv = d.getElementById("multiweek-view").wrappedJSObject || d.getElementById("multiweek-view");
@@ -16024,57 +16081,66 @@ def calendar_checks(m, results):
             let k = 1; while (day(7 * k + 6).getMonth() == day(7 * k - 1).getMonth()) k++;
             const first = day(7 * k + 6); first.setDate(1);
             const dt = js => { const x = mv.rangeStartDate.clone(); x.isDate = true; x.year = js.getFullYear(); x.month = js.getMonth(); x.day = js.getDate(); return x; };
-            // über dem Namen: der Tag eine Woche vor dem 1. und der folgende (falls noch in der Woche); Gegenprobe:
-            // der 1. selbst (seine Woche hat keinen Namen darunter)
-            const above = [new Date(first.getFullYear(), first.getMonth(), first.getDate() - 7)];
-            const nxt = new Date(first.getFullYear(), first.getMonth(), first.getDate() - 6);
-            if (nxt.getMonth() != first.getMonth() && first < day(7 * k + 6)) above.push(nxt);
-            const free = new Date(first);
-            for (const js of [...above, free]) {
+            const fmt = new Intl.DateTimeFormat(Services.locale.appLocalesAsBCP47[0], { month: "long", year: "numeric" });
+            const newM = fmt.format(first);
+            const labelEl = () => [...mv.querySelectorAll(".mc-mw-monthlabel")].find(l => l.textContent.replace(/\s+/g, " ").trim() == newM);
+            // Tage in der Spalte des Namens: die Tage der Woche mit dem 1., die unter dem Namen liegen, und dieselben eine
+            // Woche davor; volle Tage (12 Termine)
+            await bis(() => labelEl(), "Name da", 8000);
+            const row = mv.findDayBoxForDate(dt(first)).closest("tr");
+            const lr0 = labelEl().getBoundingClientRect();
+            const inRow = [...row.querySelectorAll("calendar-month-day-box")].filter(b => { const r = b.getBoundingClientRect(); return r.width && r.right > lr0.left && r.left < lr0.right + 1; });
+            const days = inRow.map(b => new Date(b.date.year, b.date.month, b.date.day));
+            const full = [...days, ...days.map(js => new Date(js.getFullYear(), js.getMonth(), js.getDate() - 7))];
+            for (const js of full) {
               for (let h = 8; h < 20; h++) {
                 const e = new CalEvent(); e.title = `Halo Band ${h}`; e.calendar = c;
                 const st = dt(js); st.isDate = false; st.hour = h; st.minute = 0; st.timezone = cal.dtz.defaultTimezone;
                 const en = st.clone(); en.hour = h + 1; e.startDate = st; e.endDate = en; added.push(await c.addItem(e));
               }
             }
-            const fmt = new Intl.DateTimeFormat(Services.locale.appLocalesAsBCP47[0], { month: "long", year: "numeric" });
-            const newM = fmt.format(first);
-            const labelEl = () => [...mv.querySelectorAll(".mc-mw-monthlabel")].find(l => l.textContent.trim() == newM);
             const count = js => [...(mv.findDayBoxForDate(dt(js))?.querySelectorAll("calendar-month-day-box-item") || [])].length;
-            await bis(() => labelEl() && [...above, free].every(js => count(js) >= 12), "Name und Testtermine da", 8000); await ruhig(800);
-            const lr = labelEl().getBoundingClientRect();
-            out.label = { top: Math.round(lr.top), bottom: Math.round(lr.bottom), left: Math.round(lr.left), right: Math.round(lr.right) };
-            // sichtbarer Teil jedes Termins: geschnitten mit dem Rollbereich des Tags
-            const look = js => {
+            await bis(() => labelEl() && full.every(js => count(js) >= 12), "Name und Testtermine da", 8000); await ruhig(800);
+            const look = (js, lr) => {
               const box = mv.findDayBoxForDate(dt(js)); const sc = box.querySelector(".calendar-month-day-box-scroll") || box.querySelector(".calendar-month-day-box-list");
               const cr = sc.getBoundingClientRect(), br = box.getBoundingClientRect();
               const vis = [...box.querySelectorAll("calendar-month-day-box-item")].map(i => i.getBoundingClientRect())
                 .map(r => ({ top: Math.max(r.top, cr.top), bottom: Math.min(r.bottom, cr.bottom), left: Math.max(r.left, cr.left), right: Math.min(r.right, cr.right) }))
                 .filter(r => r.bottom - r.top > 0.5 && r.right - r.left > 0.5);
-              const hit = vis.filter(r => r.bottom > lr.top + 0.5 && r.top < lr.bottom - 0.5 && r.right > lr.left + 0.5 && r.left < lr.right - 0.5).length;
-              return { shown: vis.length, hit, gap: Math.round(br.bottom - cr.bottom), band: box.hasAttribute("mc-mw-band"),
-                       under: Math.round(lr.top - Math.max(...vis.map(r => r.bottom))) };
+              const hit = lr ? vis.filter(r => r.bottom > lr.top + 0.5 && r.top < lr.bottom - 0.5 && r.right > lr.left + 0.5 && r.left < lr.right - 0.5).length : 0;
+              return { shown: vis.length, hit, gap: Math.round(br.bottom - cr.bottom) };
             };
-            out.above = above.map(look);
-            out.free = look(free);
-            // das Band liegt auf dem Tag direkt über dem 1. (Name sitzt weiter auf der Woche davor)
-            const b1 = mv.findDayBoxForDate(dt(first)).getBoundingClientRect();
-            out.dy = Math.round(lr.bottom - b1.top);
+            // in Ruhe: kein Name sichtbar, volle Tage mit ganzer Höhe
+            out.rest = { op: parseFloat(w.getComputedStyle(labelEl()).opacity), moving: mv.hasAttribute("mc-mw-moving"), days: full.map(js => look(js)),
+                         band: mv.querySelectorAll("[mc-mw-band]").length };
+            // beim Scrollen (eine halbe Woche): Name sichtbar, berührt keinen Termin
+            const rowH = parseFloat(mv.style.getPropertyValue("--mc-mw-row"));
+            const target = mv.monthbody.querySelector("calendar-month-day-box");
+            target.dispatchEvent(new w.WheelEvent("wheel", { bubbles: true, cancelable: true, deltaY: rowH / 2, deltaMode: 0 }));
+            await new Promise(r => w.requestAnimationFrame(() => w.requestAnimationFrame(r)));
+            for (const a of labelEl().getAnimations()) try { a.finish(); } catch {}
+            const lr = labelEl().getBoundingClientRect();
+            out.label = { op: parseFloat(w.getComputedStyle(labelEl()).opacity), top: Math.round(lr.top), bottom: Math.round(lr.bottom), left: Math.round(lr.left), right: Math.round(lr.right) };
+            out.moving = full.map(js => look(js, lr));
             if (__SHOT__) { const bm = await w.browsingContext.currentWindowGlobal.drawSnapshot(new w.DOMRect(0, 0, w.innerWidth, w.innerHeight), 2, "white");
               const cv = d.createElementNS("http://www.w3.org/1999/xhtml", "canvas"); cv.width = bm.width; cv.height = bm.height;
               cv.getContext("2d").drawImage(bm, 0, 0); out.png = cv.toDataURL("image/png").split(",")[1]; }
             out.dark = w.matchMedia("(prefers-color-scheme: dark)").matches;
+            for (let i = 0; i < 8; i++) { await new Promise(r => w.setTimeout(r, 16));
+              target.dispatchEvent(new w.WheelEvent("wheel", { bubbles: true, cancelable: true, deltaY: 0.1, deltaMode: 0 })); }
+            await ruhig(900);
           } finally {
             for (const it of added) try { await c.deleteItem(it); } catch {}
             w.switchToView("week"); await ruhig(400);
           }
           return out;""".replace("__SHOT__", "true" if os.environ.get("HALO_SHOTS") else "false"))
-        save_shots({"monatsname-band": res.pop("png", None)}, "mw-band", res.get("dark"))
-        ab, fr = res.get("above") or [], res.get("free") or {}
-        ok = (bool(ab) and all(a.get("band") and a.get("hit") == 0 and a.get("shown", 0) >= 2 and a.get("under", -9) >= 0 for a in ab)
-              and not fr.get("band") and fr.get("gap", 99) <= 1 and abs(res.get("dy", 9)) <= 1)
+        save_shots({"monatsname-scrollen": res.pop("png", None)}, "mw-band", res.get("dark"))
+        rs, mvg = res.get("rest") or {}, res.get("moving") or []
+        ok = (rs.get("op") == 0 and not rs.get("moving") and rs.get("band") == 0 and len(rs.get("days") or []) >= 2
+              and all(x.get("gap", 99) <= 1 and x.get("shown", 0) >= 2 for x in rs["days"])
+              and (res.get("label") or {}).get("op") == 1 and bool(mvg) and all(x.get("hit") == 0 and x.get("shown", 0) >= 2 for x in mvg))
         return ok, f"{res}"
-    check("Kalender: Mehrwochen-Ansicht – Monatsname im Band überdeckt keinen Termin der vollen Tage darüber, Tage ohne Namen darunter behalten die ganze Höhe", multiweek_monthlabel_free, results)
+    check("Kalender: Mehrwochen-Ansicht – in Ruhe kein Monatsname und volle Tage mit ganzer Höhe, beim Scrollen überdeckt der große Name keinen Termin", multiweek_monthlabel_free, results)
 
     def folder_menu_filters_junk():
         # GitHub-Issue #34: das ausgeblendete Menü Tools hatte „Run Filters on Folder“ und „Delete Mail Marked as Junk“ –

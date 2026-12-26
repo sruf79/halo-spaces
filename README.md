@@ -23,7 +23,7 @@
 <p align="center">
   <a href="https://github.com/sruf79/halo-spaces/releases/latest"><b>Download the latest version</b></a>
   &nbsp;·&nbsp; <a href="#installation">Installation</a>
-  &nbsp;·&nbsp; <a href="#whats-new-in-3600">What's new</a>
+  &nbsp;·&nbsp; <a href="#whats-new-in-3602">What's new</a>
 </p>
 
 halo.spaces is **one package** for Thunderbird 153 or newer: the design, its own
@@ -220,6 +220,11 @@ in **Settings → halo.spaces** (including the glow of the active space under "C
 Changes take effect right away unless noted.
 
 ---------------------------------------------------------------
+
+## What's new in 3.60.2
+
+- **Sidebar**: in the light appearance the glass tube now looks like real curved glass, with a soft shadow outside; the dark appearance is unchanged. The welcome pages show the same glass
+- **Sidebar**: the line of light now also runs to the fifth space (a web page or add-on), also the first time you open it
 
 ## What's new in 3.60.0
 

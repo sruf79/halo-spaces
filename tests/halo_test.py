@@ -49610,7 +49610,12 @@ Neu
             await ruhig(200);
             return [...ad.querySelectorAll('#threadTree tbody tr[is^="thread-"]')].find(r => r.index == i) ?? null;
           };
-          const waehle = async (...betreffs) => { a3.threadTree.selectedIndices = betreffs.map(indexVon); await ruhig(300); };
+          // (nach dem Wechsel der Ordneransicht lädt Thunderbird den Ordner neu: solange hat die Mailliste keine Auswahl
+          // (threadTree._selection null) und selectedIndices würfe; erst wählen, wenn der Ordner wieder mit Ansicht steht)
+          const waehle = async (...betreffs) => {
+            if (a3.gFolder?.URI != quelle.URI) a3.displayFolder(quelle.URI);
+            await bis(() => a3.gFolder?.URI == quelle.URI && a3.threadTree._selection && betreffs.every(b => indexVon(b) >= 0), "Mailliste bereit zum Wählen", 6000);
+            a3.threadTree.selectedIndices = betreffs.map(indexVon); await ruhig(300); };
           const auswahl = () => (v()?.getSelectedMsgHdrs() ?? []).map(h => h.subject).sort();
           const mitte = el => { const r = el.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; };
           const zeiger = (el, type, [x, y], art = "touch") => el.dispatchEvent(new a3.PointerEvent(type, { bubbles: true, cancelable: true, composed: true, pointerId: 11,
@@ -49630,7 +49635,21 @@ Neu
             await bis(() => a3.gFolder?.URI == quelle.URI && v()?.rowCount >= 8, "Ordner Finger angezeigt", 6000);
             await ruhig(500);
           };
+          // offene Meldungen (commonDialog als eigenes Fenster oder im Fenster) lesen und schließen, damit sie keine
+          // spätere Prüfung verdecken
+          const meldungen = () => {
+            const docs = [];
+            for (const win of Services.wm.getEnumerator(null)) {
+              if (String(win.document?.documentURI).includes("commonDialog")) docs.push(win.document);
+              for (const f of win.document?.querySelectorAll?.("#window-modal-dialog browser, #window-modal-dialog iframe, .dialogFrame") ?? []) {
+                if (String(f.contentDocument?.documentURI).includes("commonDialog")) docs.push(f.contentDocument);
+              }
+            }
+            return docs.map(doc => { const t = (doc.getElementById("infoTitle")?.textContent || doc.title || "") + " | " + (doc.getElementById("infoBody")?.textContent || "");
+              try { doc.querySelector("dialog")?.acceptDialog?.() || doc.defaultView.close(); } catch {} return t.trim(); });
+          };
           const aufraeumen = async () => {
+            try { meldungen(); } catch {}
             try { await menuZu(); } catch {}
             try { a3.folderPane.activeModes = modi; } catch {}
             try { a3.threadTree.selectedIndices = []; } catch {}
@@ -49814,7 +49833,22 @@ Neu
                 catch { o.verschoben = false; }
                 Services.prefs.clearUserPref("extensions.mailcards.touchLog");
                 await ruhig(300);
-                if (!o.verschoben) { const neu = (await logLesen()).slice(logVorher); o.protokoll = neu.split("\n").filter(z => / touch /.test(z)).map(z => z.slice(24)).slice(-12); }
+                if (!o.verschoben) {
+                  const neu = (await logLesen()).slice(logVorher); o.protokoll = neu.split("\n").filter(z => / touch /.test(z)).map(z => z.slice(24)).slice(-12);
+                  // Gegenprobe ohne Finger: dieselben Mails mit genau dem Aufruf, mit dem Thunderbird beim Ablegen mit der
+                  // Maus verschiebt (Listener nur für den Ausgang); scheitert auch das, liegt es nicht am Ziehen mit dem Finger
+                  o.meldung = meldungen();
+                  o.quelleIstZiel = quelle.URI == ziel.URI;
+                  o.mausWeg = await new Promise(fertig => {
+                    const hs = []; for (const h of quelle.messages) if (beide.includes(h.subject)) hs.push(h);
+                    a3.setTimeout(() => fertig("keine Antwort"), 5000);
+                    try {
+                      MailServices.copy.copyMessages(quelle, hs, ziel, true, { QueryInterface: ChromeUtils.generateQI(["nsIMsgCopyServiceListener"]),
+                        onStartCopy() {}, onProgress() {}, setMessageKey() {}, getMessageId() { return null; },
+                        onStopCopy: s => fertig(hs.length + " Mails: 0x" + (s >>> 0).toString(16)) }, null, typeof Ci.nsIMsgWindow == "undefined" ? true : null, true);
+                    } catch (e) { fertig("Ausnahme " + e); }
+                  });
+                }
                 o.nurDiese = gleich(betreffe(ziel), [...vorher, ...beide]);
                 await ruhig(300);
                 // Rückgängig wie über Bearbeiten › Rückgängig

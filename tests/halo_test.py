@@ -39760,6 +39760,53 @@ Neu
         return ok, f"{res}"
     check("Suche: Tabwechsel in den 250 ms nach dem Tippen verwirft die Suche nicht (läuft nicht im neuen Tab, wird bei der Rückkehr nachgeholt, Feld zeigt den Begriff)", mail_search_tabwechsel_tippen, results)
 
+    def mail_search_echtes_tippen():
+        # Alle anderen Suchprüfungen schicken das Ereignis „search“ selbst. Hier tippt Marionette (Element Send Keys) wie ein
+        # Nutzer ein Wort ins Suchfeld, ohne Eingabetaste: die Liste muss allein durch das Tippen gefiltert werden.
+        # 6 erfundene Mails, 3 davon mit „week“ (zwei im Betreff, eine im Text): vorher 6 Zeilen, nach dem Tippen genau diese 3
+        vor = m.js(r"""
+          const { MailServices } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
+          try { MailServices.accounts.localFoldersServer; } catch { MailServices.accounts.createLocalMailAccount(); await ruhig(500); }
+          const root = MailServices.accounts.localFoldersServer.rootFolder;
+          if (!root.containsChildNamed("TippSuche")) { root.createSubfolder("TippSuche", null); await bis(() => root.containsChildNamed("TippSuche"), "Ordner TippSuche", 4000); await ruhig(500); }
+          const F = root.getChildNamed("TippSuche"); const lf = F.QueryInterface(Ci.nsIMsgLocalMailFolder);
+          const mail = (id, s, b) => `From: Anna Beispiel <anna@example.invalid>\r\nTo: Halo Test <halo@example.invalid>\r\nSubject: ${s}\r\nDate: Tue, 20 Oct 2026 10:00:00 +0200\r\nMessage-ID: <tipp-${id}@example.invalid>\r\nContent-Type: text/plain; charset=UTF-8\r\n\r\n${b}\r\n`;
+          if (!F.getTotalMessages(false)) {
+            [["p1", "Five ideas for a calm week", "Short read."], ["p2", "Fresh this week: apples", "Market."], ["p3", "Running on Sunday", "Same time as last week?"],
+             ["p4", "Invoice October", "Thanks."], ["p5", "Lunch tomorrow", "Pizza?"], ["p6", "Photos from the trip", "Attached."]].forEach(([i, s, b]) => lf.addMessage(mail(i, s, b)));
+            await bis(() => F.getTotalMessages(false) >= 6, "Testmails in TippSuche", 6000); await ruhig(800);
+          }
+          const a3 = await toMail(); a3.displayFolder(F.URI); await bis(() => a3.gFolder?.URI == F.URI && a3.gDBView?.rowCount == 6, "Ordner TippSuche angezeigt", 8000); await ruhig(800);
+          const inp = d.querySelector("#unifiedToolbarContent global-search-bar")?.shadowRoot?.querySelector("input");
+          return { zeilen: a3.gDBView.rowCount, feld: inp?.value ?? null };""")
+        el = m.cmd("WebDriver:ExecuteScript", {"script": 'return document.querySelector("#unifiedToolbarContent global-search-bar").shadowRoot.querySelector("input");', "args": []})
+        el = el.get("value", el)
+        eid = list(el.values())[0]
+        STATE = r"""
+          const a3 = tm.currentAbout3Pane; const inp = d.querySelector("#unifiedToolbarContent global-search-bar")?.shadowRoot?.querySelector("input");
+          const ids = [...Array(a3.gDBView?.rowCount || 0).keys()].map(i => a3.gDBView.getMsgHdrAt(i)?.messageId?.split("@")[0]).sort();
+          const fertig = !a3.document.documentElement.hasAttribute("mc-search-stage") && !a3.gViewWrapper?.searching;
+          return { zeilen: a3.gDBView?.rowCount, ids, fertig, feld: inp?.value };"""
+        res = {"vor": vor}
+        try:
+            m.cmd("WebDriver:ElementClick", {"id": eid})
+            m.js(r"await ruhig(500); return 1;")
+            m.cmd("WebDriver:ElementSendKeys", {"id": eid, "text": "week"})
+            m.js(r"""await bis(() => { const a3 = tm.currentAbout3Pane; return !a3.document.documentElement.hasAttribute("mc-search-stage") && !a3.gViewWrapper?.searching && a3.gDBView?.rowCount == 3; }, "gefilterte Liste nach dem Tippen", 15000); return 1;""")
+            res["nach"] = m.js(STATE)
+        except RuntimeError as e:
+            res["fehler"] = str(e)[:200]
+            res["nach"] = m.js(STATE)
+        finally:
+            m.js(r"""const bar = d.querySelector("#unifiedToolbarContent global-search-bar"); bar.overrideSearchTerm?.("");
+              bar.dispatchEvent(new w.CustomEvent("search", { detail: "", cancelable: true })); await ruhig(800); return 1;""")
+        nach = res.get("nach") or {}
+        # Gegenprobe im Ablauf: vor dem Tippen 6 Zeilen und leeres Feld, erst das Tippen verkleinert die Liste auf genau p1 bis p3
+        ok = (vor.get("zeilen") == 6 and not vor.get("feld") and "fehler" not in res and nach.get("feld") == "week"
+              and nach.get("zeilen") == 3 and nach.get("ids") == ["tipp-p1", "tipp-p2", "tipp-p3"])
+        return ok, f"{res}"
+    check("Suche: Tippen allein ins Suchfeld (Element Send Keys, ohne Eingabetaste) filtert die Liste von 6 auf die 3 Mails mit „week“", mail_search_echtes_tippen, results)
+
     def mail_search_address():
         # Suche nach einer Adresse, die in der Karte nicht steht: wie Apple Mail ist der angezeigte Name des Absenders
         # ganz gelb, Wort für Wort (die Lücke bleibt frei); ein Wort aus dem Betreff markiert weiter nur das Wort

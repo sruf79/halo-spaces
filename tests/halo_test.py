@@ -5977,16 +5977,18 @@ def reading_checks(m, results):
           lang.style.height = "16px";
           lang.textContent = "Langer Text, der je nach Breite anders umbricht. ".repeat(10);
           td.body.append(lang); await ruhe();
-          out.lang = schritt();
-          // schmaler um den Spielraum der Mailliste über ihren 300 px plus 120 px: erst die Liste gibt nach, die Mail steht
-          // bis dahin auf ihren 480 px (spaces.css --mt-msg-want); ein fester Abzug von 500 px ließ die Mail im breiten
-          // Fenster unter Linux unverändert (Breite 448 = 480 − 2 × Rand 16 vorher wie nachher)
+          // erst 400 px breiter, dann zurück, dann wieder breiter: schmaler als ihre 480 px (spaces.css --mt-msg-want)
+          // wird die Mail nicht, halos Mindestbreite des Fensters (hookMinWindowWidth: Breite minus freier Platz der
+          // Mail) hält das Fenster dort fest (Linux: 1517 blieb 1517, Breite 448 = 448); über 480 px wächst die Mail mit
+          // dem Fenster und gibt den Platz beim Verkleinern wieder her
           const ow = w.outerWidth, oh = w.outerHeight;
-          const spiel = Math.max(0, Math.round(a3.document.getElementById("threadPane")?.getBoundingClientRect().width || 0) - 300);
-          out.fenster = { ow, spiel };
-          try { await groesse(ow - spiel - 120, oh); await ruhe(); out.schmal = { ...schritt(), ow: w.outerWidth }; }
-          finally { await groesse(ow, oh); await ruhe(); }
-          out.breit = schritt();
+          const weit = Services.appinfo.OS == "Linux" ? ow + 400 : Math.min(ow + 400, w.screen.availWidth);
+          out.fenster = { ow, weit };
+          try {
+            await groesse(weit, oh); await ruhe(); out.lang = { ...schritt(), ow: w.outerWidth };
+            await groesse(ow, oh); await ruhe(); out.schmal = { ...schritt(), ow: w.outerWidth };
+            await groesse(weit, oh); await ruhe(); out.breit = { ...schritt(), ow: w.outerWidth };
+          } finally { await groesse(ow, oh); await ruhe(); }
           a3.threadTree.selectedIndex = -1; await ruhig(300);
           return out;""")
         nm = res.get("nachmessen") or {}
@@ -20802,6 +20804,240 @@ def server_checks(m, results):
             return ok, f"{res}"
         check("Ordnerliste: Warndreieck an Konten bei Verbindungs-, Anmelde- und Zertifikatsfehler und offline (grau, bündig mit den Zählern, nie lokale Ordner), Popover per Klick und Alt+Pfeil runter, Escape zurück zur Zeile, weg nach Entwarnung", warn_triangle, results)
 
+        def status_piece():
+            # Balken und Text unten in der Seitenleiste statt in der Statusleiste (designer, Maße an der Vorlage): Balken 6
+            # hoch, je 28 vom Rand der Ordnerliste, Oberkante 52 über ihrer Unterkante (die alte Statusleiste steht noch,
+            # darum ab der Unterkante der Seitenleiste gemessen), Füllung in der Akzentfarbe; Text 11 waagrecht mittig in
+            # der Textfarbe, Zeile 22 über der Kante; kein Kasten, kein Schatten; ohne Prozentwert gleitet ein Stück von
+            # 35 %; die Liste hat unten 64 frei, die Maske gilt nur, solange der Baustein steht; ein leerer Text
+            # (Thunderbird, Import) beendet nichts; am Ende Thunderbirds Satz als „No new messages“ mit vollem Balken bzw.
+            # „Unable to connect“ nach einem neuen Verbindungsfehler, nach 3 s weg. Seitenleiste ausgeblendet: der Text
+            # steht statt der Zahl im Listenkopf (gleiche Höhe und Schrift), danach wieder die Zahl. „Undo Send“ immer
+            # 72 px über dem unteren Rand. Kein echtes Netz: Thunderbirds eigene Methoden am MsgStatusFeedback des
+            # Fensters, wie Thunderbird sie ruft
+            res = m.js(r"""
+              const { ExtensionParent } = ChromeUtils.importESModule("resource://gre/modules/ExtensionParent.sys.mjs");
+              const g = ExtensionParent.GlobalManager.getExtension("mail-cards@sebastian.local").experimentAPIManager.global;
+              const KS = Cu.evalInSandbox("KontoStatus", g);
+              const key = "__KEY__";
+              const a3 = await toMail(), ad = a3.document, pane = ad.getElementById("folderPane"), tree = ad.getElementById("folderTree");
+              const fb = w.MsgStatusFeedback, hd = w.document, split = ad.getElementById("folderPaneSplitter");
+              const piece = await bis(() => pane.querySelector(":scope > .mc-status"), "Baustein in der Seitenleiste", 5000);
+              const phase = () => piece.dataset.phase;
+              const R = el => el.getBoundingClientRect();
+              const farbe = wert => { const c = ad.createElement("div"); c.style.color = wert; pane.append(c); const f = a3.getComputedStyle(c).color; c.remove(); return f; };
+              const anteil = () => Math.round(R(piece.querySelector(".mc-status-fuellung")).width / R(piece.querySelector(".mc-status-spur")).width * 100);
+              const out = { role: piece.getAttribute("role"), live: piece.getAttribute("aria-live"), phase0: phase(), pad: a3.getComputedStyle(tree).paddingBottom,
+                            mask0: a3.getComputedStyle(tree).maskImage, umhuellt: !!fb.__mcStatus };
+              await bis(() => !fb._meteorsSpinning, "Thunderbird ohne laufenden Vorgang", 15000);
+              const lang = Services.strings.createBundle("chrome://messenger/locale/imapMsgs.properties").GetStringFromName("imapNoNewMessages");
+              const lh = hd.getElementById("mcListHeader"), count = lh.querySelector(".mc-lh-count");
+              try {
+                fb._startMeteors();
+                fb.showProgress(40);
+                fb.showStatusString("Probe: Nachricht 2 von 5");
+                await bis(() => phase() == "laeuft", "Baustein läuft", 3000);
+                await ruhig(400); // Einblenden (0,2 s) abwarten
+                // waagrecht ab der grauen Fläche gemessen: die Trennlinie zur Mailliste (border-inline-end 1 px von
+                // #folderPane) gehört nicht zum Rand der Ordnerliste, Balken und Text stehen in der Fläche davor
+                const b0 = R(pane), x0 = b0.left + pane.clientLeft, sp = R(piece.querySelector(".mc-status-spur")), tx = piece.querySelector(".mc-status-text");
+                const p = { left: x0, right: x0 + pane.clientWidth, bottom: b0.bottom };
+                out.lauf = { l: Math.round(sp.left - p.left), r: Math.round(p.right - sp.right), h: Math.round(sp.height), top: Math.round(p.bottom - sp.top),
+                  fill: anteil(), fillBg: a3.getComputedStyle(piece.querySelector(".mc-status-fuellung")).backgroundColor, accent: farbe("AccentColor"),
+                  text: tx.textContent, size: a3.getComputedStyle(tx).fontSize, weight: a3.getComputedStyle(tx).fontWeight,
+                  mid: Math.round((R(tx).left + R(tx).right) / 2 - (p.left + p.right) / 2), unten: Math.round(p.bottom - R(tx).bottom),
+                  color: a3.getComputedStyle(tx).color, soll: farbe("var(--mt-text)"), opacity: a3.getComputedStyle(piece).opacity,
+                  mask: a3.getComputedStyle(tree).maskImage, shadow: a3.getComputedStyle(piece).boxShadow, bg: a3.getComputedStyle(piece).backgroundColor };
+                // ein leerer Text (Thunderbird leert so die Leiste, der Import ebenso) beendet nichts
+                fb._statusQueue.length = 0;
+                fb.showStatusString("");
+                await ruhig(300);
+                out.leer = { phase: phase(), text: tx.textContent };
+                // ohne Prozentwert: ein Stück von 35 % gleitet
+                fb.showProgress(0);
+                await bis(() => piece.hasAttribute("mc-unbestimmt"), "ohne Prozentwert", 2000);
+                out.unbestimmt = { w: anteil(), anim: piece.querySelector(".mc-status-fuellung").getAnimations().length };
+                // Seitenleiste ausgeblendet: der Text steht statt der Zahl im Listenkopf
+                const countH = Math.round(R(count).height), countSize = w.getComputedStyle(count).fontSize;
+                split.collapse();
+                await bis(() => lh.querySelector(".mc-lh-status"), "Text im Listenkopf", 3000);
+                const st = lh.querySelector(".mc-lh-status");
+                out.kopf = { text: st.textContent, h: Math.round(R(st).height), countH, size: w.getComputedStyle(st).fontSize, countSize, zahl: R(count).height > 0 };
+                // Ende: Thunderbirds Satz gekürzt, voller Balken, 3 s; danach wieder die Zahl
+                fb.showStatusString(lang);
+                fb._stopMeteors();
+                await bis(() => phase() == "fertig", "Ende", 2000);
+                out.fertig = { text: tx.textContent, kopf: lh.querySelector(".mc-lh-status")?.textContent || null };
+                split.expand();
+                await ruhig(300);
+                out.fertig.fill = anteil();
+                await bis(() => phase() == "weg", "weg nach 3 s", 5000);
+                await ruhig(500); // Ausblenden (0,3 s)
+                // in Ruhe fängt der unsichtbare Text keine Maus ab: an seiner Stelle liegt die Ordnerliste
+                const tr0 = R(tx), hit = ad.elementFromPoint((tr0.left + tr0.right) / 2, (tr0.top + tr0.bottom) / 2);
+                out.weg = { opacity: a3.getComputedStyle(piece).opacity, mask: a3.getComputedStyle(tree).maskImage,
+                            pe: a3.getComputedStyle(tx).pointerEvents, liste: !!hit && !piece.contains(hit) && (tree.contains(hit) || hit == pane) };
+                split.collapse();
+                await ruhig(300);
+                out.zurueck = { status: !!lh.querySelector(".mc-lh-status"), attr: lh.querySelector(".mc-lh-text").hasAttribute("mc-status"), zahl: R(count).height > 0 };
+                split.expand();
+                await ruhig(300);
+                // gescheitert: neuer Verbindungsfehler am Konto während des Laufs
+                fb._startMeteors();
+                const vorlage = Cu.evalInSandbox("kontoVorlagenLaden()", g).find(v => v.art == "verbindung").vorlage.replace(/%(\d+\$)?S/g, "127.0.0.1");
+                KS.feedback.onAlert(vorlage, key);
+                fb.showStatusString(lang);
+                fb._stopMeteors();
+                await bis(() => phase() == "fertig", "Ende nach Fehler", 2000);
+                out.fehler = tx.textContent;
+                // „Undo Send“ wie mail.js ihn anlegt
+                const us = hd.createElementNS("http://www.w3.org/1999/xhtml", "div");
+                us.id = "mcUndoSend";
+                us.textContent = "Sending …";
+                hd.documentElement.append(us);
+                // in Ruhe gemessen: das Hereingleiten (mc-undo-in, 180 ms) beginnt 8 px tiefer, das Rechteck zählt es mit
+                const gleiten = us.getAnimations();
+                out.undoAnim = gleiten.map(a => a.animationName || "");
+                await Promise.all(gleiten.map(a => a.finished));
+                out.undo = Math.round(w.innerHeight - R(us).bottom);
+                us.remove();
+              } finally {
+                if (fb._meteorsSpinning) fb._stopMeteors();
+                if (split.isCollapsed) split.expand();
+                KS.geglueckt(key);
+              }
+              return out;""".replace("__KEY__", key))
+            la, f = res.get("lauf") or {}, res.get("fertig") or {}
+            k, z = res.get("kopf") or {}, res.get("zurueck") or {}
+            ok = (res.get("umhuellt") and res.get("role") == "status" and res.get("live") == "polite" and res.get("phase0") == "weg"
+                  and res.get("pad") == "64px" and res.get("mask0") == "none"
+                  and la.get("l") == 28 and la.get("r") == 28 and la.get("h") == 6 and abs(la.get("top", 0) - 52) <= 1
+                  and abs(la.get("fill", 0) - 40) <= 2 and same_color(la.get("fillBg"), la.get("accent"))
+                  and la.get("text") == "Probe: Nachricht 2 von 5" and la.get("size") == "11px" and la.get("weight") == "400"
+                  and abs(la.get("mid", 9)) <= 1 and abs(la.get("unten", 0) - 22) <= 1 and same_color(la.get("color"), la.get("soll"))
+                  and la.get("opacity") == "1" and "linear-gradient" in (la.get("mask") or "") and la.get("shadow") == "none"
+                  and la.get("bg") in ("rgba(0, 0, 0, 0)", "transparent")
+                  and res.get("leer") == {"phase": "laeuft", "text": "Probe: Nachricht 2 von 5"}
+                  and abs((res.get("unbestimmt") or {}).get("w", 0) - 35) <= 1 and (res.get("unbestimmt") or {}).get("anim", 0) >= 1
+                  and k.get("text") == "Probe: Nachricht 2 von 5" and k.get("zahl") is False and abs(k.get("h", 0) - k.get("countH", -9)) <= 1
+                  and k.get("size") == k.get("countSize") == "11px"
+                  and f.get("text") == "No new messages" and f.get("kopf") == "No new messages" and f.get("fill") == 100
+                  and (res.get("weg") or {}).get("opacity") == "0" and (res.get("weg") or {}).get("mask") == "none"
+                  and (res.get("weg") or {}).get("pe") == "none" and (res.get("weg") or {}).get("liste") is True
+                  and z =={"status": False, "attr": False, "zahl": True}
+                  and res.get("fehler") == "Unable to connect" and abs(res.get("undo", 0) - 72) <= 1)
+            return ok, f"{res}"
+        check("Mail: Balken und Text unten in der Seitenleiste (6 hoch, 28 vom Rand, 52 über der Kante, Akzentfarbe, Text 11 mittig, ohne Prozentwert gleitend), leerer Text beendet nichts, „No new messages“ bzw. „Unable to connect“ 3 s, Seitenleiste ausgeblendet im Listenkopf, „Undo Send“ 72 px über dem Rand", status_piece, results)
+
+        def warn_header():
+            # Warndreieck im Listenkopf (designer): ist die ganze Seitenleiste ausgeblendet, steht statt der Zahl der Mails
+            # „Offline“, „No connection to <Konto>“, „Cannot sign in to <Konto>“ bzw. „<Konto> is 96% full“, nur für Konten
+            # des offenen Ordners, davor das Dreieck mit 14 Kantenlänge in der Farbe der Ordnerliste; Klick öffnet das
+            # Popover wie dort, Escape schließt; eingeblendete Seitenleiste oder ein Ordner ohne dieses Konto: die Zahl.
+            # Kein echtes Netz: Fehler über den Hörer des Dienstes, Kontingent über seinen Merker, offline über Services.io
+            res = m.js(r"""
+              const { MailServices } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
+              const { ExtensionParent } = ChromeUtils.importESModule("resource://gre/modules/ExtensionParent.sys.mjs");
+              const g = ExtensionParent.GlobalManager.getExtension("mail-cards@sebastian.local").experimentAPIManager.global;
+              const KS = Cu.evalInSandbox("KontoStatus", g);
+              const server = MailServices.accounts.getAccount("__KEY__").incomingServer, key = server.key;
+              const a3 = await toMail(), ad = a3.document, hd = w.document, split = ad.getElementById("folderPaneSplitter");
+              const inbox = await bis(() => server.rootFolder.getFolderWithFlags(Ci.nsMsgFolderFlags.Inbox), "Posteingang", 10000);
+              try { MailServices.accounts.localFoldersServer; } catch { MailServices.accounts.createLocalMailAccount(); }
+              const lroot = MailServices.accounts.localFoldersServer.rootFolder;
+              if (!lroot.containsChildNamed("Inbox")) { lroot.createSubfolder("Inbox", null); }
+              const lokal = await bis(() => lroot.getChildNamed("Inbox"), "lokaler Posteingang", 5000);
+              a3.displayFolder(inbox.URI);
+              await bis(() => a3.gFolder == inbox, "Posteingang offen", 5000);
+              const lh = hd.getElementById("mcListHeader"), count = lh.querySelector(".mc-lh-count");
+              // ein laufender oder eben beendeter Vorgang (Abruf beim Öffnen des Posteingangs; „Unable to connect“ der
+              // Prüfung davor steht noch 3 s) geht im Listenkopf dem Dauerzustand vor: erst warten, bis der Baustein weg ist
+              const vorgang = () => ad.getElementById("folderPane")?.querySelector(":scope > .mc-status")?.dataset.phase;
+              await bis(() => !w.MsgStatusFeedback._meteorsSpinning && ["weg", undefined].includes(vorgang()), "kein Vorgang im Statusbaustein", 15000);
+              const R = el => el.getBoundingClientRect();
+              const zeile = () => { const st = lh.querySelector(".mc-lh-status"); return st ? st.querySelector(".mc-lh-status-text")?.textContent : null; };
+              const knopf = () => lh.querySelector(".mc-lh-status > .mc-lh-warn");
+              const panel = () => hd.getElementById("mcWarnPanel");
+              const farbe = wert => { const c = hd.createElementNS("http://www.w3.org/1999/xhtml", "div"); c.style.color = wert; lh.append(c); const f = w.getComputedStyle(c).color; c.remove(); return f; };
+              const vorlage = art => Cu.evalInSandbox("kontoVorlagenLaden()", g).find(v => v.art == art).vorlage.replace(/%(\d+\$)?S/g, "127.0.0.1");
+              const manage = Services.io.manageOfflineStatus;
+              const out = {};
+              try {
+                // eingeblendet: auch bei Fehler die Zahl
+                KS.feedback.onAlert(vorlage("verbindung"), key);
+                await ruhig(300);
+                out.ein = { zeile: zeile(), zahl: R(count).height > 0 };
+                split.collapse();
+                await bis(() => zeile(), "Zeile im Listenkopf", 3000);
+                const b = knopf(), cs = w.getComputedStyle(b);
+                out.verbindung = { zeile: zeile(), zahl: R(count).height > 0, knopf: !!b, size: cs.backgroundSize, w: Math.round(R(b).width),
+                  stroke: cs.stroke, soll: farbe("var(--mt-warn-icon)"), hStatus: Math.round(R(lh.querySelector(".mc-lh-status")).height),
+                  h: Math.round(R(b).height), rand: [[2, 0.5], [-2, 0.5], [0.5, 2], [0.5, -2]].every(([dx, dy]) => {
+                    const r = R(b), x = dx > 1 || dx < -1 ? (dx > 0 ? r.left + dx : r.right + dx) : (r.left + r.right) / 2;
+                    const y = dy > 1 || dy < -1 ? (dy > 0 ? r.top + dy : r.bottom + dy) : (r.top + r.bottom) / 2;
+                    return hd.elementFromPoint(x, y) == b; }) };
+                // Klick: Popover wie in der Ordnerliste, Escape schließt
+                b.click();
+                await bis(() => panel()?.state == "open", "Popover offen", 3000);
+                out.pop = { line: panel().querySelector(".mc-warn-line")?.textContent, buttons: [...panel().querySelectorAll(".mc-warn-button")].map(x => x.textContent) };
+                panel().dispatchEvent(new w.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+                await bis(() => panel().state == "closed", "Popover zu", 3000);
+                // Anmeldung vor Verbindung
+                KS.feedback.onAlert(vorlage("anmeldung"), key);
+                await bis(() => zeile()?.startsWith("Cannot sign in"), "Anmeldung", 3000);
+                out.anmeldung = zeile();
+                // Ordner ohne dieses Konto: die Zahl
+                a3.displayFolder(lokal.URI);
+                await bis(() => !zeile(), "Zahl beim lokalen Ordner", 3000).catch(() => null);
+                out.lokal = { zeile: zeile(), zahl: R(count).height > 0 };
+                a3.displayFolder(inbox.URI);
+                await bis(() => zeile(), "Zeile wieder beim Posteingang", 3000);
+                // Postfach voll (ohne Fehler)
+                KS.geglueckt(key);
+                KS.kontingentMerken(key, [{ name: "STORAGE", usage: 96, limit: 100 }]);
+                await bis(() => zeile()?.includes("full"), "Postfach voll", 3000);
+                out.voll = zeile();
+                // Klick auch bei „voll“: der Knopf steht in keiner Zeile der Ordnerliste, das Popover öffnet trotzdem
+                knopf().click();
+                await bis(() => panel()?.state == "open", "Popover bei voll offen", 3000).catch(() => null);
+                out.vollPop = { offen: panel()?.state == "open", line: panel()?.querySelector(".mc-warn-line")?.textContent,
+                                buttons: [...(panel()?.querySelectorAll(".mc-warn-button") || [])].map(x => x.textContent) };
+                panel()?.hidePopup();
+                await bis(() => panel().state == "closed", "Popover bei voll zu", 3000);
+                // offline gewählt
+                Services.io.manageOfflineStatus = false;
+                Services.io.offline = true;
+                await bis(() => zeile() == "Offline", "Offline", 3000);
+                out.offline = { zeile: zeile(), knopf: !!knopf() };
+              } finally {
+                panel()?.hidePopup();
+                Services.io.offline = false;
+                Services.io.manageOfflineStatus = manage;
+                KS.geglueckt(key);
+                KS.voll.delete(key);
+                KS.melden(key);
+                if (split.isCollapsed) split.expand();
+              }
+              await bis(() => !zeile(), "Zahl zurück", 3000).catch(() => null);
+              out.danach = { zeile: zeile(), zahl: R(count).height > 0, attr: lh.querySelector(".mc-lh-text").hasAttribute("mc-status") };
+              return out;""".replace("__KEY__", key))
+            name = "Halo Testkonto"
+            v = res.get("verbindung") or {}
+            ok = (res.get("ein") == {"zeile": None, "zahl": True}
+                  and v.get("zeile") == f"No connection to {name}" and v.get("zahl") is False and v.get("knopf")
+                  and (v.get("size") or "").startswith("17.3") and v.get("w") == 28 and v.get("h") == 28 and v.get("rand") is True and same_color(v.get("stroke"), v.get("soll"))
+                  and abs((v.get("hStatus") or 0) - 14) <= 1
+                  and (res.get("pop") or {}).get("line") == f"Cannot connect to {name}." and (res.get("pop") or {}).get("buttons") == ["Try Again", "Account Settings…"]
+                  and res.get("anmeldung") == f"Cannot sign in to {name}"
+                  and res.get("lokal") == {"zeile": None, "zahl": True}
+                  and res.get("voll") == f"{name} is 96% full"
+                  and (res.get("vollPop") or {}).get("offen") is True and ((res.get("vollPop") or {}).get("line") or "").startswith(f"{name} is 96% full (")
+                  and (res.get("vollPop") or {}).get("buttons") == ["Show Details"]
+                  and res.get("offline") == {"zeile": "Offline", "knopf": True}
+                  and res.get("danach") == {"zeile": None, "zahl": True, "attr": False})
+            return ok, f"{res}"
+        check("Mail: Seitenleiste ausgeblendet – Warndreieck im Listenkopf statt der Zahl (Offline, keine Verbindung, Anmeldung, Postfach voll; nur Konten des offenen Ordners), Klick öffnet das Popover", warn_header, results)
+
         def sidebar_fonts():
             # Seitenleisten aus einem Guss (Variante A, Maintainer 16.11.2026): Zeilen 13 px, die gewählte Zeile halbfett (600)
             # in Mail (Ordnerliste), Kalender (Kalenderliste), Aufgaben (Filter) und Adressbuch, die übrigen normal; ein
@@ -21147,14 +21383,20 @@ def server_checks(m, results):
             servers.imap.add("INBOX", "From: Ben <ben@example.invalid>\nTo: Halo Test <halo@example.invalid>\nSubject: Nachzuegler\n"
                              "Date: Sat, 24 Oct 2026 10:00:00 +0200\nMessage-ID: <srv-2@example.invalid>\n\nZweite Mail.\n")
             res = m.js(r"""
+              const { MailServices } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
               const a3 = await toMail();
+              // Voraussetzung selbst herstellen: welcher Ordner nach den vorigen Prüfungen gewählt ist, hängt von deren Ablauf ab
+              // (CI-Lauf 51919989056: Konto-Wurzel gewählt, keine Liste, „Nachzuegler“ konnte nie erscheinen)
+              const inbox = await until(() => MailServices.accounts.getAccount("%s").incomingServer.rootFolder.getFolderWithFlags(Ci.nsMsgFolderFlags.Inbox), 10000);
+              a3.displayFolder(inbox.URI);
+              await bis(() => a3.gFolder?.URI == inbox.URI && a3.gDBView?.rowCount >= 1, "Posteingang des Testkontos", 15000);
               const li = [...d.querySelectorAll('#unifiedToolbarContent li[item-id="get-messages"]')].find(l => l.getBoundingClientRect().width);
               const btn = li?.querySelector("button");
               btn?.click();
               const found = await until(() => { for (let i = 0; i < (a3.gDBView?.rowCount || 0); i++) if (a3.gDBView.getMsgHdrAt(i).mime2DecodedSubject == "Nachzuegler") return true; return false; }, 15000);
               const { getState } = ChromeUtils.importESModule("resource:///modules/CustomizationState.mjs");
               return { button: !!btn, found, folder: a3.gFolder?.URI, rows: a3.gDBView?.rowCount, toolbar: btn ? null : getState().mail,
-                       items: btn ? null : [...d.querySelectorAll('#unifiedToolbarContent li')].map(l => l.getAttribute("item-id") + ":" + Math.round(l.getBoundingClientRect().width)) };""")
+                       items: btn ? null : [...d.querySelectorAll('#unifiedToolbarContent li')].map(l => l.getAttribute("item-id") + ":" + Math.round(l.getBoundingClientRect().width)) };""" % key)
             return res["button"] and res["found"], f"{res} IMAP: {servers.imap.log[-8:]}"
         check("Testkonto: „Abrufen“ holt neue Mail vom Server", get_new, results)
 
@@ -23728,11 +23970,11 @@ def run_checks(m, version, profile, results):
         rest = "The originals are still in the Outlook data file."
         want = {
             "many": f"Import finished. 4 messages imported in 2 folders. 3 attachments could not be read. 2 folders could not be read. {rest} Not copied: Defekt",
-            "one": f"Import finished. 1 messages imported in 1 folders. 1 attachment could not be read. 1 folder could not be read. {rest}",
-            "onlyFolder": f"Import finished. 1 messages imported in 1 folders. 1 folder could not be read. {rest}",
-            "onlyAtt": f"Import finished. 1 messages imported in 1 folders. 2 attachments could not be read. {rest}",
-            "again": "Import finished. 0 messages imported in 1 folders. 1 messages were already there.",
-            "none": "Import finished. 1 messages imported in 1 folders."}
+            "one": f"Import finished. 1 message imported in 1 folder. 1 attachment could not be read. 1 folder could not be read. {rest}",
+            "onlyFolder": f"Import finished. 1 message imported in 1 folder. 1 folder could not be read. {rest}",
+            "onlyAtt": f"Import finished. 1 message imported in 1 folder. 2 attachments could not be read. {rest}",
+            "again": "Import finished. 0 messages imported in 1 folder. 1 message was already there.",
+            "none": "Import finished. 1 message imported in 1 folder."}
         got = {k: (res.get(k) or {}).get("text") for k in want}
         ok = (got == want and all(res[k]["plain"] and res[k]["look"] == res["none"]["look"] for k in want) and res["none"]["result"] == res["again"]["result"] == "done"
               and res["one"]["result"] == "failed" and res.get("total") == 7
@@ -24098,6 +24340,75 @@ def run_checks(m, version, profile, results):
         return out;
       };
     """ % ADDON_ID
+
+    def toolbar_start_sidebar():
+        # Start mit ausgeblendeter Seitenleiste: Thunderbird zeigt die Ordnerliste beim Laden der Mailansicht erst immer und
+        # klappt sie dann zu; die Bereiche-Leiste folgte diesem Zwischenstand kurz, die Knöpfe sprangen um 5 px und blendeten
+        # neu ein. Nachgestellt an der fertigen Mailansicht: Sie meldet „lädt noch“, die Ordnerliste klappt auf und wieder zu
+        res = m.js(r"""
+          const a = await toMail(), sp = a.paneLayout.folderPaneSplitter, leiste = () => !w.gSpacesToolbar.isHidden;
+          const links = () => Math.round(d.querySelector('#unifiedToolbarContent > li[item-id="write-message"]').getBoundingClientRect().left);
+          const warAn = leiste(), out = { gesehen: [] };
+          try {
+            if (warAn) { w.gSpacesToolbar.toggleToolbar(true); await bis(() => sp.isCollapsed, "Ordnerliste folgt", 3000); await ruhig(500); }
+            out.vorher = [leiste(), !sp.isCollapsed]; out.stelle = links();
+            Object.defineProperty(a.document, "readyState", { configurable: true, get: () => "interactive" });
+            out.laedt = a.document.readyState; sp.isCollapsed = false;
+            for (let i = 0; i < 8; i++) { await wait(20); out.gesehen.push(leiste()); } // feste Pause: Bildfolge des Zwischenstands
+            sp.isCollapsed = true; await wait(60); out.gesehen.push(leiste());
+            delete a.document.readyState; await ruhig(400);
+            out.nachher = [leiste(), !sp.isCollapsed]; out.stelleNachher = links();
+            // fertig geladen folgt die Leiste wieder jedem Weg von Thunderbird
+            sp.isCollapsed = false; out.folgt = !!(await until(leiste, 4000));
+          } finally {
+            delete a.document.readyState;
+            if (leiste() != warAn) w.gSpacesToolbar.toggleToolbar(!warAn);
+            await bis(() => sp.isCollapsed != warAn, "Ordnerliste wie vorher", 3000); await ruhig(500);
+          }
+          return out;""")
+        ok = (res["laedt"] == "interactive" and res["vorher"] == [False, False] and not any(res["gesehen"])
+              and res["nachher"] == [False, False] and abs(res["stelle"] - res["stelleNachher"]) <= 1 and res["folgt"])
+        return ok, f"{res}"
+    check("Start mit ausgeblendeter Seitenleiste: die Bereiche-Leiste blitzt nicht auf, während die Mailansicht lädt, und folgt danach "
+          "wieder der Ordnerliste", toolbar_start_sidebar, results)
+
+    def folder_width_after_start():
+        # Nach dem Start hat der Teiler vor der Mail noch keine Breite; mit Today-Pane teilte Thunderbirds Raster den Platz
+        # dann zwischen Ordnerliste und Mail auf (1280 px: Ordnerliste 183 statt 206 px, Knöpfe 23 px weiter links als vor
+        # dem Beenden). Und das Merken der Stelle nimmt keinen Zwischenstand einer Bewegung
+        res = m.js(r"""
+          const { ExtensionParent } = ChromeUtils.importESModule("resource://gre/modules/ExtensionParent.sys.mjs");
+          const g = ExtensionParent.GlobalManager.getExtension("%s").experimentAPIManager.global;
+          const T = Cu.evalInSandbox("ToolbarStart", g), PREF = "extensions.mailcards.toolbarPlace";
+          const fensterVorher = [w.outerWidth, w.outerHeight], paneAn = !!w.TodayPane?.isVisible;
+          const pane = async an => { if (!!w.TodayPane?.isVisible != an) { d.getElementById("calendar_toggle_todaypane_command").doCommand(); await ruhig(1200); } };
+          const a = await toMail(), ms = a.paneLayout.messagePaneSplitter, fs = a.paneLayout.folderPaneSplitter, msVorher = ms.width;
+          const breit = id => Math.round(a.document.getElementById(id).getBoundingClientRect().width);
+          const stand = () => ({ ordner: breit("folderPane"), liste: breit("threadPane"), mail: breit("messagePane"), stelle: T.places(w)["write-message"] });
+          const out = {};
+          try {
+            await pane(true); w.resizeTo(1280, fensterVorher[1]); await ruhig(1500);
+            out.innen = w.innerWidth; out.soll = fs.width; out.mailMin = Math.round(parseFloat(a.getComputedStyle(a.document.getElementById("messagePane")).minWidth));
+            ms.width = null; await ruhig(1200); // (wie nach dem Start)
+            out.start = stand(); out.gesetzt = ms.width;
+            a.__mcRelayout(); await ruhig(600); out.danach = stand();
+            // Merken während einer Bewegung wartet auf deren Ende
+            Services.prefs.clearUserPref(PREF); w.clearTimeout(w.__mcBarSave); w.__mcBarSave = null;
+            w.__mcSpacesAnimating = true; T.remember(w); await wait(1300); // feste Pause: länger als die Sekunde bis zum Merken
+            out.inBewegung = Services.prefs.getStringPref(PREF, "") != "";
+            w.__mcSpacesAnimating = false;
+            out.nachBewegung = !!(await until(() => Services.prefs.getStringPref(PREF, "") != "", 4000));
+          } finally {
+            w.__mcSpacesAnimating = false; ms.width = msVorher; await pane(paneAn); w.resizeTo(...fensterVorher); await ruhig(1200);
+          }
+          return out;""" % ADDON_ID)
+        s = res["start"]
+        # (die Ordnerliste bekommt ihre Breite, soweit die Mail dafür über ihrer Mindestbreite liegt)
+        ok = ((abs(s["ordner"] - res["soll"]) <= 1 or s["mail"] <= res["mailMin"] + 1) and s == res["danach"]
+              and not res["inBewegung"] and res["nachBewegung"])
+        return ok, f"{res}"
+    check("Mail mit Today-Pane nach dem Start: Ordnerliste behält ihre Breite, die Knöpfe stehen wie vor dem Beenden; die Stelle der "
+          "Knöpfe wird nie mitten in einer Bewegung gemerkt", folder_width_after_start, results)
 
     def welcome_steps():
         # Begrüßung Schritt für Schritt: vier Seiten gleich groß; Return = Continue, Pfeiltasten wählen in der Gruppe,
@@ -29968,14 +30279,10 @@ def run_checks(m, version, profile, results):
         return ok, str(res)
     check("Mailansicht: Pinch und ⌘ + Mausrad zoomen auch die Karten einer Konversation", conversation_zoom, results)
 
-    def conversation_zoom_keep():
-        # Pinch in den Karten einer Konversation (Soll des designers 24.12.2026): bei jeder Stufe unter, über und quer über
-        # 100 % dieselben Zeilenenden wie bei 100 % (vorher verkleinerte fitWideMessage unter 100 % ein zweites Mal, aus
-        # 80 % wurden 64 % mit neuem Umbruch); der Punkt unter dem Zeiger bleibt senkrecht und ab 100 % auch waagrecht auf
-        # 2 px stehen (vorher zählte ein Anteil der ganzen Karte samt Kopf, und waagrecht wuchs die Mail nur vom linken
-        # Rand aus); keine senkrechte Scrollleiste in der Karte; der rechte Rand der vergrößerten Mail ist durch Scrollen
-        # erreichbar. Die Wörter sind feste Kästchen: die Zeilenenden hängen dann nur an der Breite der Seite, nicht an
-        # der Schriftglättung je Stufe
+    def conversation_zoom_keys():
+        # ⌘+ und ⌘0 in den Karten einer Konversation (Zoomkapsel): bei zugeklapptem Faden zoomt ⌘+ von der Stufe der
+        # Karten aus weiter (vorher rechnete Thunderbird von seiner verdeckten Zusammenfassung auf 100 % aus, die Karten
+        # sprangen auf 110 %), ⌘0 setzt die Karten zurück, und die Kapsel zeigt die Stufe
         res = m.js(READING_JS + r"""
           if (!root.containsChildNamed("ZoomHalt")) { root.createSubfolder("ZoomHalt", null); await bis(() => root.containsChildNamed("ZoomHalt"), "Ordner ZoomHalt", 4000); }
           const zh = root.getChildNamed("ZoomHalt");
@@ -29995,50 +30302,20 @@ def run_checks(m, version, profile, results):
           const brow = c => c.querySelector("browser.mc-conv-browser");
           const pane = c => brow(c)?.contentDocument?.getElementById("messagepane");
           const zoomOf = () => Math.round((pane(cards()[0])?.browsingContext?.fullZoom || 0) * 100) / 100;
-          // Mitte eines Elements im Mailtext einer Karte in Pixeln von a3
-          const lage = (c, el) => { const b = brow(c).getBoundingClientRect(), p = pane(c).getBoundingClientRect(), z = pane(c).browsingContext.fullZoom || 1, r = el.getBoundingClientRect();
-            return { x: b.left + p.left + (r.left + r.width / 2) * z, y: b.top + p.top + (r.top + r.height / 2) * z }; };
           const rad = async (P, dy) => { w.windowUtils.sendWheelEvent(a3.mozInnerScreenX - w.mozInnerScreenX + P.x, a3.mozInnerScreenY - w.mozInnerScreenY + P.y,
             0, dy, 0, 0, Ci.nsIDOMWindowUtils.MODIFIER_CONTROL, 0, 0, 0); await ruhig(80); };
           const ruhe = async () => { await ruhig(500); await stabil(() => cards().map(c => Math.round(c.getBoundingClientRect().height)).join() + "|" + Math.round(box().scrollTop), 3000); };
           // Strg-Rad in Pixeln: Stufe × e^(−dy/100), je Ereignis höchstens 20 % weit
           const auf = async (P, ziel) => { for (let i = 0; i < 30 && Math.abs(zoomOf() - ziel) >= 0.03; i++) await rad(P, Math.max(-20, Math.min(20, Math.round(Math.log(zoomOf() / ziel) * 100)))); await ruhe(); };
-          // Zeilenanfänge des Absatzes „mitte“ (Nummern der Wörter, mit denen eine Zeile beginnt)
-          const zeilen = c => { let top = null; const anf = [];
-            [...pane(c).contentDocument.querySelectorAll("#mitte .w")].forEach((el, i) => { const t = el.getBoundingClientRect().top; if (top == null || t > top + 4) { anf.push(i); top = t; } });
-            return anf.join(","); };
-          const out = { stufen: [] };
+          const out = {};
           try {
             a3.threadTree.selectedIndex = -1; await ruhig(100); a3.threadTree.selectedIndex = 0;
             await bis(() => box() && !box().classList.contains("mc-conv-loading") && cards().length == 2 && cards().every(c => c.__mcFitted), "Konversation", 8000); await ruhig(500);
-            const lang = cards().find(c => pane(c)?.contentDocument?.getElementById("mitte"));
-            if (!lang) return { found: false };
-            const kurz = cards().find(c => c != lang), mdoc = () => pane(lang).contentDocument;
-            // Absatz „mitte“ in die Mitte der Konversation, Zeiger auf das Wort darin bei 60 % der Breite des Mailtexts
             const br = box().getBoundingClientRect();
-            box().scrollTop += lage(lang, mdoc().getElementById("mitte")).y - (br.top + br.height / 2); await ruhe();
-            const b0 = brow(lang).getBoundingClientRect(), p0 = pane(lang).getBoundingClientRect();
-            const ziel = { x: b0.left + p0.left + p0.width * 0.6, y: br.top + br.height / 2 };
-            const nah = el => { const q = lage(lang, el); return Math.hypot(q.x - ziel.x, q.y - ziel.y); };
-            const wort = [...mdoc().querySelectorAll("#mitte .w")].sort((a, b) => nah(a) - nah(b))[0];
-            const P = lage(lang, wort);
-            out.P = [Math.round(P.x), Math.round(P.y)];
-            out.zeilen100 = zeilen(lang);
-            // erst über 100 % (der Punkt bleibt auch waagrecht), dann darunter und quer über 100 % (bis 100 % beginnt der Text
-            // links, waagrecht zählt dort nur die Rückkehr auf 100 %)
-            for (const [soll, waag] of [[1.25, 1], [2, 1], [1.5, 1], [1, 1], [0.8, 0], [0.6, 0], [1.25, 0], [0.8, 0], [1, 1]]) {
-              await auf(P, soll);
-              const L = lage(lang, wort), tw = pane(lang).contentWindow, kw = pane(kurz).contentWindow;
-              out.stufen.push({ soll, z: zoomOf(), x: waag, dx: Math.round((L.x - P.x) * 10) / 10, dy: Math.round((L.y - P.y) * 10) / 10, zeilen: zeilen(lang),
-                maxY: [Math.round(tw.scrollMaxY), Math.round(kw.scrollMaxY)], oy: tw.getComputedStyle(tw.document.documentElement).overflowY });
-            }
-            // vergrößert: der rechte Rand der Mail ist durch Scrollen erreichbar
+            const P = { x: br.left + br.width / 2, y: br.top + Math.min(150, br.height / 2) };
             await auf(P, 2);
-            const tw = pane(lang).contentWindow;
-            tw.scrollTo({ left: tw.scrollMaxX, behavior: "instant" }); await ruhig(200);
-            out.rechts = { max: Math.round(tw.scrollMaxX), rand: Math.round(tw.document.documentElement.getBoundingClientRect().right - tw.innerWidth) };
-            // ⌘+ ohne ⌘0 vorab bei zugeklapptem Faden: von 200 % aus größer (vorher rechnete Thunderbird von seiner
-            // verdeckten Zusammenfassung auf 100 % aus, die Karten sprangen auf 110 %)
+            out.start = zoomOf();
+            // ⌘+ ohne ⌘0 vorab bei zugeklapptem Faden: von 200 % aus größer
             a3.commandController.doCommand("cmd_fullZoomEnlarge"); await ruhe();
             out.tasteGross = zoomOf();
             // ⌘0 und ⌘+ (Befehle der Tasten und des Menüs View › Zoom): Thunderbird zoomt den Browser unter den Karten
@@ -30061,22 +30338,14 @@ def run_checks(m, version, profile, results):
             a3.gViewWrapper.showUnthreaded = true;
           }
           return out;""")
-        st = res.get("stufen") or []
-        rechts = res.get("rechts") or {}
         taste = res.get("taste") or {}
-        ok = (len(st) == 9 and bool(res.get("zeilen100"))
-              and all(abs(s.get("z", 0) - s["soll"]) <= 0.05 for s in st)
-              and all(s.get("zeilen") == res["zeilen100"] for s in st)
-              and all(abs(s.get("dy", 99)) <= 2 for s in st)
-              and all(abs(s.get("dx", 99)) <= 2 for s in st if s.get("x"))
-              and all(max(s.get("maxY") or [99]) <= 1 and s.get("oy") == "hidden" for s in st)
-              and rechts.get("max", 0) > 10 and rechts.get("rand", 99) <= 1
+        ok = (abs(res.get("start", 0) - 2) <= 0.05
               and res.get("tasteGross", 0) > 2.05
               and res.get("tasteNull") == 1
               and taste.get("z", 1) > 1.05 and taste.get("an") is True and taste.get("text") == str(round(taste.get("z", 0) * 100))
               and res.get("ende") == [1, 1])
         return ok, str(res)
-    check("Mailansicht: Pinch in einer Konversation bricht bei keiner Stufe zwischen 60 und 200 % neu um, der Punkt unter dem Zeiger bleibt stehen, keine Scrollleiste in der Karte, rechter Rand erreichbar", conversation_zoom_keep, results)
+    check("Mailansicht: ⌘+ und ⌘0 zoomen in einer Konversation die Karten von ihrer Stufe aus, die Kapsel zeigt die Stufe", conversation_zoom_keys, results)
 
     def mail_zoom_info():
         # Zoomstufe kurz einblenden (Vorgabe des designers 23.12.2026): Strg + Mausrad und die Befehle von ⌘0 und ⌘+ (auch
@@ -31500,11 +31769,15 @@ def run_checks(m, version, profile, results):
           const out = {};
           tm.openTab("chat", {}); await ruhig(1500);
           const box = await bis(() => d.getElementById("conversationsBox"), "Unterhaltungen", 5000);
-          const lang = "data:text/html,<body style='margin:0;height:3000px'>x";
+          // Thunderbirds eigene Chat-Seite (conversation-browser.js): der Browser läuft ohne remote im Hauptprozess, dort
+          // verwirft Thunderbird data:-Adressen (nsDocShell::CanLoadInParentProcess), about:blank bliebe stehen
+          const seite = "chrome://chat/content/conv.html";
           const neu = async () => { const el = d.createXULElement("chat-conversation"); box.appendChild(el);
             const b = await bis(() => el.convBrowser && el.convTop && el, "Unterhaltung", 4000);
-            b.convBrowser.loadURI(Services.io.newURI(lang), { triggeringPrincipal: Services.scriptSecurityManager.getSystemPrincipal() });
+            b.convBrowser.loadURI(Services.io.newURI(seite), { triggeringPrincipal: Services.scriptSecurityManager.getSystemPrincipal() });
             try {
+              await bis(() => b.convBrowser.contentDocument?.URL == seite && b.convBrowser.contentDocument.readyState == "complete" && b.convBrowser.contentDocument.body, "Chat-Seite geladen", 6000);
+              const bd = b.convBrowser.contentDocument.body; bd.style.margin = "0"; bd.style.height = "3000px";
               await bis(() => b.convBrowser.contentWindow?.document.body && b.convBrowser.contentDocument.documentElement.scrollHeight > 2000, "langer Inhalt", 6000);
             } catch (e) {
               // Nur Diagnose (Linux rot ohne Ursache): Stand von Browser, Kästen und Tab beim Timeout in den Fehlertext
@@ -42077,7 +42350,7 @@ Neu
               and res.get("starred") and (
                 (res.get("starredCmd") is False and res["starred"][0] == "fehlt" and len(res["starred"][1]) == 1)
                 or (res["starred"][1] and res["starred"][2] == [1]
-                    and res["starred"][3] == "Downloading 1 starred messages from Halo Ordner."
+                    and res["starred"][3] == "Downloading 1 starred message from Halo Ordner."
                     and res["starred"][4:] == ["All starred messages in Halo Ordner are already available offline.", 1]))
               and res["p"] and res["p"][:2] == ["12px", True]
               and res["hr"] and res["hr"][:2] == [True, True] and res["hr"][2] == "none"
@@ -49831,6 +50104,99 @@ Neu
         return ok, f"{res}"
     check("Touch: Mail mit dem Finger – Menü nach Halten ohne Weg gilt in einer Mehrfachauswahl für alle, kommt oben eine Mail dazu, kein Menü für die Nachbarmail",
           finger_mail_menue, results)
+
+    def warn_quota_header():
+        # Warndreieck „Postfach voll“ nur an der Kontoüberschrift; zwischen „show“ (75 %) und „critical“ (95 %) kein Dreieck,
+        # nur der Tooltip „82% full“ an der Überschrift; Kontingent nach Zahl der Mails nennt „messages“. Zustand nachgestellt
+        # (KontoStatus.voll), ein eigenes IMAP-Konto ohne Verbindung
+        res = m.js(ENH_JS + r'''
+          await toMail(); await ruhig(500);
+          const KS = Cu.evalInSandbox("KontoStatus", g);
+          const ad = tm.currentAbout3Pane.document;
+          const acc = MailServices.accounts.createAccount();
+          const srv = MailServices.accounts.createIncomingServer("quota.test", "quota.invalid", "imap");
+          srv.prettyName = "QuotaTest"; acc.incomingServer = srv;
+          const key = srv.key, out = {};
+          try {
+            const row = sel => ad.querySelector(`#folderTree ${sel}`);
+            const head = () => row(`> li[data-mode="all"] li[is="folder-tree-row"][data-server-type="imap"][data-server-key="${key}"]`);
+            const others = () => [...ad.querySelectorAll(`#folderTree > li:not([data-mode="all"]) li[is="folder-tree-row"]`)]
+              .filter(li => li.querySelector(":scope > .container > .mc-warn") && li.uri && !li.hasAttribute("data-server-type"));
+            await bis(() => !!head(), "Kontoüberschrift da", 6000);
+            const setze = async (prozent, stufe, speicher) => {
+              KS.voll.set(key, Cu.cloneInto({ prozent, belegt: prozent * 100, gesamt: 10000, speicher, stufe }, g));
+              KS.melden(key); await ruhig(400);
+            };
+            await setze(96, "voll", false);
+            out.voll = { btn: !!head().querySelector(":scope > .container > .mc-warn"), others: others().length, title: head().querySelector(":scope > .container > .mc-warn")?.title };
+            await setze(82, "hinweis", true);
+            out.hinweis = { btn: !!head().querySelector(":scope > .container > .mc-warn"), tip: head().querySelector(":scope > .container").title };
+            KS.voll.delete(key); KS.melden(key); await ruhig(400);
+            out.weg = { btn: !!head().querySelector(":scope > .container > .mc-warn"), tip: head().querySelector(":scope > .container").title, attr: head().hasAttribute("mc-quota-hint") };
+          } finally {
+            KS.voll.delete(key); KS.melden(key);
+            MailServices.accounts.removeAccount(acc);
+          }
+          return out;''')
+        ok = (res["voll"]["btn"] and res["voll"]["others"] == 0 and res["voll"]["title"] == "QuotaTest is 96% full (9,600 of 10,000 messages)."
+              and not res["hinweis"]["btn"] and res["hinweis"]["tip"] == "82% full"
+              and not res["weg"]["btn"] and res["weg"]["tip"] == "" and not res["weg"]["attr"])
+        return ok, f"{res}"
+    check("Warndreieck: Postfach voll nur an der Kontoüberschrift (Zahl der Mails mit „messages“), 75 bis 95 % nur als Tooltip „82% full“, nach dem Ende nichts mehr", warn_quota_header, results)
+
+    def warn_calendar_problem():
+        # Kalender mit Fehler: Warndreieck statt Thunderbirds Symbol (Lesen, Speichern), Schloss bleibt; Klick öffnet das Popover
+        # (Auswahl und Reihenfolge unverändert, Escape schließt), „Show Problem“ steht ganz oben im Kontextmenü, solange das
+        # Dreieck da ist. Fehler nachgestellt über currentStatus am Testkalender, im finally zurück auf Erfolg
+        res = m.js(ENH_JS + r'''
+          // (cal kommt aus PRELUDE; ein zweites „const { cal }“ bricht das Skript mit „redeclaration of const cal“ ab)
+          d.getElementById("calendarButton")?.click();
+          const list = d.getElementById("calendar-list");
+          await bis(() => list && list.querySelector(":scope > li[calendar-id]") && list.getBoundingClientRect().height > 0, "Kalenderliste sichtbar", 8000);
+          const c = cal.manager.getCalendars()[0];
+          const li = () => list.querySelector(`:scope > li[calendar-id="${c.id}"]`);
+          const img = () => li().querySelector("img.calendar-readstatus");
+          const order = () => [...list.querySelectorAll(":scope > li[calendar-id]")].map(x => x.getAttribute("calendar-id")).join(",");
+          const out = { order0: order() }, menu = d.getElementById("list-calendars-context-menu");
+          const zeigen = async code => {
+            c.setProperty("currentStatus", code);
+            await bis(() => li().hasAttribute("mc-problem") == !Components.isSuccessCode(code), "Dreieck folgt dem Status", 4000);
+            await ruhig(200);
+            const cs = getComputedStyle(img());
+            return { problem: li().hasAttribute("mc-problem"), title: img().title, opacity: cs.opacity, content: cs.content, w: cs.width };
+          };
+          try {
+            out.lesen = await zeigen(Ci.calIErrors.READ_FAILED);
+            const sel0 = list.selectedItem?.getAttribute("calendar-id") ?? null;
+            img().dispatchEvent(new w.MouseEvent("mousedown", { bubbles: true, button: 0 }));
+            img().dispatchEvent(new w.MouseEvent("click", { bubbles: true, button: 0 }));
+            const panel = () => d.getElementById("mcCalWarnPanel");
+            await bis(() => panel()?.state == "open", "Popover offen", 4000);
+            out.popover = { line: panel().querySelector(".mc-warn-line").textContent, knoepfe: [...panel().querySelectorAll(".mc-warn-button")].map(b => b.dataset.what),
+                            sel: (list.selectedItem?.getAttribute("calendar-id") ?? null) == sel0 };
+            panel().dispatchEvent(new w.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+            await bis(() => panel().state == "closed", "Popover zu", 4000);
+            menu.contextCalendar = c; list.__mcProblemMenu();
+            out.menue = { erste: menu.firstElementChild?.id, hidden: menu.firstElementChild?.hidden, label: menu.firstElementChild?.getAttribute("label") };
+            out.speichern = await zeigen(Ci.calIErrors.MODIFICATION_FAILED);
+            out.fehlerAmEnde = c.getProperty("currentStatus");
+          } finally {
+            c.setProperty("currentStatus", Cr.NS_OK);
+            await bis(() => !li().hasAttribute("mc-problem"), "Dreieck weg", 4000);
+            d.getElementById("mcCalWarnPanel")?.hidePopup();
+          }
+          menu.contextCalendar = c; list.__mcProblemMenu();
+          out.menueWeg = menu.firstElementChild?.hidden;
+          out.titelWeg = img().title; out.order1 = order();
+          await toMail(); await ruhig(300);
+          return out;''')
+        ok = (res["lesen"]["problem"] and res["lesen"]["title"].startswith("Cannot read ") and res["lesen"]["opacity"] == "1" and "warning-18" in res["lesen"]["content"]
+              and res["speichern"]["title"].startswith("Cannot save to ")
+              and res["popover"]["line"] == res["lesen"]["title"] and res["popover"]["knoepfe"] == ["nochmal"] and res["popover"]["sel"]
+              and res["menue"]["erste"] == "mcCalProblemItem" and res["menue"]["hidden"] is False and res["menue"]["label"] == "Show Problem"
+              and res["menueWeg"] is True and res["titelWeg"] == "" and res["order1"] == res["order0"])
+        return ok, f"{res}"
+    check("Kalender: Fehler zeigt das Warndreieck (Lesen „Cannot read“, Speichern „Cannot save to“), Klick öffnet das Popover ohne die Auswahl zu ändern, „Show Problem“ oben im Kontextmenü nur solange das Dreieck da ist, Reihenfolge unverändert", warn_calendar_problem, results)
 
     server_checks(m, results)
 

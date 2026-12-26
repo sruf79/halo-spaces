@@ -27,28 +27,6 @@ test("Zoom: eine Raste am Mausrad zoomt gleich weit, auch wenn Windows die Zeile
   assert.equal(mailZoomStep(1, { deltaY: -6, deltaMode: 1 }), mailZoomStep(1, { deltaY: -3, deltaMode: 1 }));
 });
 
-test("Zoom: verkleinerte Mail wird nicht ein zweites Mal auf die Breite verkleinert", () => {
-  const { mailWidthNeed } = lade();
-  // 80 %: Seite fest auf 800 px, Ansicht 1000 px breit – das Maß der Seite meldet nur die Ansicht
-  assert.equal(mailWidthNeed(784, 1000, 1000, true), 784);
-  // ragt etwas über die Ansicht hinaus, zählt es weiter
-  assert.equal(mailWidthNeed(784, 1600, 1000, true), 1600);
-  // ohne festgehaltene Seite wie bisher
-  assert.equal(mailWidthNeed(784, 1000, 1000, false), 1000);
-  // vergrößert (Ansicht schmaler als die Seite): die Seite zählt
-  assert.equal(mailWidthNeed(784, 800, 400, true), 800);
-});
-
-test("Zoom: der Punkt unter dem Zeiger bleibt beim Zoomen stehen", () => {
-  const { zoomScrollKeep } = lade();
-  // 100 → 200 %: Zeiger 300 px vom Rand, Stelle im Text bei 300 px → neuer Scrollstand 150 (150 + 300 / 2 = 300)
-  assert.equal(zoomScrollKeep(0, 300, 1, 2), 150);
-  // zurück auf 100 %
-  assert.equal(zoomScrollKeep(150, 300, 2, 1), 0);
-  // am linken Rand bleibt der Stand
-  assert.equal(zoomScrollKeep(40, 0, 1.25, 2), 40);
-});
-
 test("Zoom: die eingeblendete Stufe steht in ganzen Prozent im Zahlenformat der Sprache", () => {
   const { zoomPercentText } = lade();
   assert.equal(zoomPercentText(1.25, "en-US"), "125%");
@@ -134,20 +112,4 @@ test("Zoom: ⌘+ bei zugeklapptem Faden rechnet von der Stufe der Karten (150 % 
   const web = { id: "webBrowser", fullZoom: 1, contentDocument: null };
   zoomCommandBase(zm, web, 1.5);
   assert.equal(web.fullZoom, 1);
-});
-
-test("Zoom: Zeiger über den Karten kommt aus clientX/Y und der Lage des Mailtexts, auch bei gezoomtem Mailtext", () => {
-  const lader = lade();
-  // Ergebnis aus dem Kontext des Laders als einfaches Objekt
-  const convZoomPoint = (e, d) => { const p = lader.convZoomPoint(e, d); return p && { x: p.x, y: p.y }; };
-  const fenster = {}, mail = {};
-  const docs = [{ doc: fenster, left: 0, top: 0, z: 1 }, { doc: mail, left: 551, top: 120, z: 1.5 }];
-  // im Mailtext bei 150 %: 100 Pixel des Mailtexts sind 150 Pixel des Fensters
-  assert.deepEqual(convZoomPoint({ target: { ownerDocument: mail }, clientX: 100, clientY: 40, screenX: 1, screenY: 1 }, docs), { x: 701, y: 180 });
-  // im Fenster selbst (Kopf der Karte) und ohne Ziel (⌘+ über die Mitte des Kastens)
-  assert.deepEqual(convZoomPoint({ target: { ownerDocument: fenster }, clientX: 30, clientY: 50 }, docs), { x: 30, y: 50 });
-  assert.deepEqual(convZoomPoint({ clientX: 200, clientY: 300 }, docs), { x: 200, y: 300 });
-  // unbekanntes Dokument oder nur Bildschirmlage: kein Punkt (zoomCards nimmt dann screenX/Y)
-  assert.equal(convZoomPoint({ target: { ownerDocument: {} }, clientX: 1, clientY: 1 }, docs), null);
-  assert.equal(convZoomPoint({ screenX: 1, screenY: 1 }, docs), null);
 });

@@ -175,9 +175,10 @@ function kontoGroesse(kb, locale = undefined) {
 // Inhalt von Popover und Tooltip des Dreiecks zu kontoZustand() (konto = angezeigter Name): erste Zeile (auch
 // Tooltip und Vorlesetext), darunter klein Thunderbirds Text (text) bzw. sein Zertifikatsgrund (l10n) und die
 // Knöpfe in ihrer Reihenfolge: online (Go Online), nochmal (Try Again), einstellungen (Account Settings…),
-// details (Show Details); ohne Dreieck null
-function kontoWarnInhalt(z, konto, t = tr) {
-  if (!z?.dreieck) {
+// details (Show Details); ohne Dreieck null. „Postfach voll“ nur an der Kontoüberschrift (istKopf), nie an den
+// Konten unter den Sammelzeilen
+function kontoWarnInhalt(z, konto, t = tr, istKopf = true) {
+  if (!z?.dreieck || (z.art == "voll" && !istKopf)) {
     return null;
   }
   const account = konto || "";
@@ -194,8 +195,10 @@ function kontoWarnInhalt(z, konto, t = tr) {
       return { zeile: t("Cannot sign in to {account}.", { account }), text: z.text || null, l10n: null, knoepfe: ["nochmal", "einstellungen"] };
     case "voll": {
       const menge = x => (z.speicher ? kontoGroesse(x) : new Intl.NumberFormat().format(Number(x) || 0));
+      // Kontingent nach Zahl der Mails hat keine Größe: „(9,600 of 10,000 messages)“
+      const satz = z.speicher ? "{account} is {percent}% full ({used} of {total})." : "{account} is {percent}% full ({used} of {total} messages).";
       return {
-        zeile: t("{account} is {percent}% full ({used} of {total}).", { account, percent: z.prozent, used: menge(z.belegt), total: menge(z.gesamt) }),
+        zeile: t(satz, { account, percent: z.prozent, used: menge(z.belegt), total: menge(z.gesamt) }),
         text: null, l10n: null, knoepfe: ["details"],
       };
     }
@@ -204,8 +207,53 @@ function kontoWarnInhalt(z, konto, t = tr) {
   }
 }
 
-// Beschriftung der Knöpfe aus kontoWarnInhalt()
-const KONTO_WARN_KNOEPFE = { online: "Go Online", nochmal: "Try Again", einstellungen: "Account Settings…", details: "Show Details" };
+// Tooltip der Kontoüberschrift zwischen Thunderbirds Schwellen „show“ und „critical“ („82% full“, kein Dreieck)
+// zu kontoZustand(); sonst null
+function kontoHinweisTitel(z, t = tr) {
+  return z?.art == "hinweis" ? t("{percent}% full", { percent: z.prozent }) : null;
+}
+
+// Zeile im Listenkopf bei ausgeblendeter Seitenleiste (statt der Zahl der Mails, davor das Dreieck): kurz,
+// „Offline“, „No connection to …“, „No secure connection to …“, „Cannot sign in to …“, „… is 96% full“;
+// ohne Dreieck null
+function kontoKopfInhalt(z, konto, t = tr) {
+  if (!z?.dreieck) {
+    return null;
+  }
+  const account = konto || "";
+  switch (z.art) {
+    case "offline":
+      return t("Offline");
+    case "verbindung":
+      return t("No connection to {account}", { account });
+    // Zertifikatsfehler: der Server antwortet, nur nicht sicher (eigener Text des designers; Dreieck, Klick, Popover
+    // und Rangfolge wie bei „keine Verbindung“)
+    case "zertifikat":
+      return t("No secure connection to {account}", { account });
+    case "anmeldung":
+      return t("Cannot sign in to {account}", { account });
+    case "voll":
+      return t("{account} is {percent}% full", { account, percent: z.prozent });
+    default:
+      return null;
+  }
+}
+
+// Konto für den Listenkopf aus [{ key, zustand }] (Konten des offenen Ordners): das mit dem schwersten Zustand in
+// der Rangfolge von KONTO_RANG, bei Gleichstand das erste; ohne Dreieck null
+function kontoKopfWahl(eintraege) {
+  let best = null;
+  for (const e of eintraege || []) {
+    const rang = e?.zustand?.dreieck ? KONTO_RANG.indexOf(e.zustand.art) : -1;
+    if (rang >= 0 && (!best || rang < best.rang)) {
+      best = { ...e, rang };
+    }
+  }
+  return best ? { key: best.key, zustand: best.zustand } : null;
+}
+
+// Beschriftung der Knöpfe aus kontoWarnInhalt() und kalenderWarnInhalt()
+const KONTO_WARN_KNOEPFE = { online: "Go Online", nochmal: "Try Again", einstellungen: "Account Settings…", details: "Show Details", aktualisieren: "Refresh" };
 
 // Statuscode am Ende eines Abrufs (nsresult): geglückt nur ohne gesetztes
 // oberstes Bit; ohne Angabe nicht
@@ -217,6 +265,39 @@ function kontoAbrufGeglueckt(status) {
 // kein Erfolgscode (oberstes Bit gesetzt) oder force-disabled
 function kalenderLesefehler(status, forceDisabled) {
   return !!forceDisabled || (status != null && Number(status) >>> 31 == 1);
+}
+
+// Art des Kalenderfehlers aus currentStatus: Thunderbird setzt zuletzt READ_FAILED (Lesen) bzw. MODIFICATION_FAILED
+// (Speichern), force-disabled heißt: die zuständige Erweiterung fehlt; codes = { lesen, speichern } aus Ci.calIErrors.
+// null = kein Fehler, „unbekannt“ = Fehler ohne erkennbare Art
+function kalenderFehlerArt(status, forceDisabled, codes = {}) {
+  if (forceDisabled) {
+    return "nichtda";
+  }
+  if (!kalenderLesefehler(status, false)) {
+    return null;
+  }
+  const n = Number(status) >>> 0;
+  return n == Number(codes.lesen) >>> 0 ? "lesen" : n == Number(codes.speichern) >>> 0 ? "speichern" : "unbekannt";
+}
+
+// Inhalt von Popover und Tooltip des Dreiecks an einem Kalender (name = Kalendername): erste Zeile und Knöpfe
+// (nochmal = Try Again, aktualisieren = Refresh; neu laden speichert eine Änderung nicht noch einmal, darum dort
+// nicht „Try Again“); fehlende Erweiterung ohne Knopf
+function kalenderWarnInhalt(art, name, t = tr) {
+  const calendar = name || "";
+  switch (art) {
+    case "lesen":
+      return { zeile: t("Cannot read {calendar}.", { calendar }), knoepfe: ["nochmal"] };
+    case "speichern":
+      return { zeile: t("Cannot save to {calendar}. Your last change may be missing.", { calendar }), knoepfe: ["aktualisieren"] };
+    case "nichtda":
+      return { zeile: t("{calendar} is not available.", { calendar }), knoepfe: [] };
+    case "unbekannt":
+      return { zeile: t("There is a problem with {calendar}.", { calendar }), knoepfe: ["aktualisieren"] };
+    default:
+      return null;
+  }
 }
 
 const KontoStatus = {

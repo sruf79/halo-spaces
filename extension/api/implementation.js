@@ -3044,14 +3044,6 @@ function fitShortMessage(target) {
   } catch {} // gewollt: Mail schon entladen, keine Anpassung nötig
 }
 
-// Breite, die eine HTML-Mail braucht (fitWideMessage): das Überlauf-Maß des Mailtexts und das der Seite. Hält
-// applyMailZoom die Seite fest (fixed) und ist die Ansicht verkleinert, ist die Ansicht breiter als die Seite, und das
-// Maß der Seite meldet nur die Breite der Ansicht: die Mail wurde dann ein zweites Mal verkleinert (aus 80 % wurden
-// 64 %) und brach bei jeder Stufe neu um. Die Seite zählt dann nur, wenn etwas über die Ansicht hinausragt
-function mailWidthNeed(bodyScroll, rootScroll, rootClient, fixed) {
-  return Math.max(bodyScroll, fixed && rootScroll <= rootClient + 1 ? 0 : rootScroll);
-}
-
 function fitWideMessage(target) {
   try {
     const doc = target?.document || target?.ownerDocument || target;
@@ -3076,7 +3068,7 @@ function fitWideMessage(target) {
         body.style.removeProperty("zoom");
         // vergrößerte Mailansicht (applyMailZoom): gerechnet wird mit der Breite bei 100 %, nicht mit der geschrumpften
         const avail = mdoc.__mcZoomBase || root.clientWidth;
-        const need = mailWidthNeed(body.scrollWidth, root.scrollWidth, root.clientWidth, !!mdoc.__mcZoomBase);
+        const need = Math.max(body.scrollWidth, root.scrollWidth);
         if (avail > 0 && need > avail + 2) {
           // nicht kleiner als die Hälfte – sonst wird die Schrift unlesbar
           body.style.setProperty("zoom", String(Math.max(0.5, Math.floor((avail / need) * 1000) / 1000)));
@@ -3153,12 +3145,6 @@ function hookZoomWheel(target, current, zoom) {
   const options = { capture: true, passive: false };
   target.addEventListener("wheel", onWheel, options);
   return () => target.removeEventListener("wheel", onWheel, options);
-}
-
-// Scrollstand nach einem Zoom von z0 auf z1, bei dem die Stelle at (Abstand vom Rand der Ansicht in Pixeln des
-// Fensters) stehen bleibt; scroll in Pixeln des Mailtexts bei z0, Ergebnis in denen bei z1
-function zoomScrollKeep(scroll, at, z0, z1) {
-  return scroll + at / z0 - at / z1;
 }
 
 // Zoomstufe als Text im Zahlenformat der Sprache, ganze Prozent („125 %“, englisch „125%“)
@@ -3316,8 +3302,8 @@ function mailZoomCommand(top, zm, browser) {
   const z = zm.getZoomForBrowser(browser);
   const box = conv?.box;
   if (cardsShown(box)) {
-    const r = box.getBoundingClientRect();
-    conv.zoomCards(box, z, { clientX: r.left + r.width / 2, clientY: r.top + r.height / 2 });
+    const r = box.getBoundingClientRect(), win = conv.win;
+    conv.zoomCards(box, z, { screenX: win.mozInnerScreenX + r.left + r.width / 2, screenY: win.mozInnerScreenY + r.top + r.height / 2 });
     return;
   }
   if (!mp) {
@@ -3424,7 +3410,6 @@ function applyMailZoom(target) {
         // Stufe gilt für die nächsten Mails: geänderte Stufe merken (⌘0 = 1 setzt zurück)
         MAIL_ZOOM = z;
         const sc = mdoc.scrollingElement || root;
-        const pane = Math.round(mp.getBoundingClientRect().width);
         if (Math.abs(z - 1) < 0.005) {
           delete mdoc.__mcZoomBase;
           delete mdoc.__mcZoomPane;
@@ -3433,16 +3418,13 @@ function applyMailZoom(target) {
           root.style.removeProperty("max-width");
           root.style.removeProperty("--mc-mail-base");
           root.style.removeProperty("--mc-mail-zoom");
-          // Breite bei 100 % merken: die nächste Stufe hält genau sie fest (sichtbare Breite × Zoom ist gerundet und
-          // wich um ein paar Pixel ab – über 100 % hinweg brachen Zeilen dann anders um)
-          mdoc.__mcZoom100 = { pane, width: sc.clientWidth };
         } else {
           // Breite bei 100 % = sichtbare Breite jetzt × Zoom; feste Breite der Seite statt Neuumbruch (die sichtbare
           // Breite des scrollenden Elements hängt nicht an der Breite der Seite)
           // (gleich breite Ansicht: Breite behalten – klassische Scrollleisten zoomen nicht mit und änderten sie sonst
           // je Stufe um ein paar Pixel)
-          const at100 = mdoc.__mcZoom100?.pane == pane ? mdoc.__mcZoom100.width : 0;
-          const base = mdoc.__mcZoomBase && mdoc.__mcZoomPane == pane ? mdoc.__mcZoomBase : at100 || Math.round(sc.clientWidth * z);
+          const pane = Math.round(mp.getBoundingClientRect().width);
+          const base = mdoc.__mcZoomBase && mdoc.__mcZoomPane == pane ? mdoc.__mcZoomBase : Math.round(sc.clientWidth * z);
           mdoc.__mcZoomPane = pane;
           if (base > 0 && mdoc.__mcZoomBase != base) {
             mdoc.__mcZoomBase = base;
@@ -3477,7 +3459,6 @@ function applyMailZoom(target) {
         root.style.removeProperty("--mc-mail-base");
         root.style.removeProperty("--mc-mail-zoom");
         delete mdoc.__mcZoomBase;
-        delete mdoc.__mcZoom100;
         delete mdoc.__mcZoomApply;
         delete mdoc.__mcZoomHooked;
       } catch {} // gewollt: Mail schon entladen
@@ -14308,6 +14289,12 @@ class CardEnhancer {
     this.hookMinWindowWidth(w);
     this.hookStrayDelete(w);
     this.hookChatBadge(w);
+    // Balken und Text unten in der Seitenleiste: Quelle Mail und Listenkopf (statusbaustein.js)
+    try {
+      statusAnmelden(w, fn => this.addWinRestorer(w, fn));
+    } catch (e) {
+      log("status piece error", e);
+    }
     // Leerer Chat: Thunderbird fokussiert den Standardknopf („Get started“)
     // per Skript, Gecko zeigt dann dauerhaft den Fokusring – Fokus behalten
     // (Return löst ihn aus), den Ring aber nur bei Tastaturbedienung zeigen
@@ -16824,6 +16811,24 @@ class CardEnhancer {
       }
       toggleSpacesNow(hidden);
     };
+    // Mailansicht fertig geladen? Beim Start zeigt Thunderbird die Ordnerliste erst immer und klappt sie Millisekunden
+    // später zu, wenn sie zuletzt zu war. Folgte die Bereiche-Leiste diesem Zwischenstand, stand sie rund 30 ms lang
+    // da und schob die Knöpfe der Symbolleiste um 5 px. Erst nach dem Laden zählt die Ordnerliste; dann wird angeglichen
+    const sideSettled = ab => {
+      if (ab.document.readyState == "complete") {
+        return true;
+      }
+      if (!ab.__mcSideLoad) {
+        ab.__mcSideLoad = true;
+        ab.addEventListener("load", () => ab.setTimeout(() => {
+          delete ab.__mcSideLoad;
+          if (!ab.closed && !w.closed) {
+            applySideState();
+          }
+        }, 0), { once: true });
+      }
+      return false;
+    };
     // Ordnerliste: Thunderbirds eigene Wege (Ansicht → Layout → Ordnerliste,
     // F9, Teiler) melden sich am Teiler – die Bereiche-Leiste zieht mit
     const hookFolderSplitter = (ab, splitter) => {
@@ -16832,7 +16837,8 @@ class CardEnhancer {
       }
       splitter.__mcColumn = true;
       const follow = () => ab.setTimeout(() => {
-        if (!ab.closed && w.document.getElementById("tabmail")?.currentTabInfo?.chromeBrowser?.contentWindow == ab) {
+        // (Mailansicht lädt noch: dort klappt die Liste kurz auf und wieder zu, siehe sideSettled)
+        if (!ab.closed && sideSettled(ab) && w.document.getElementById("tabmail")?.currentTabInfo?.chromeBrowser?.contentWindow == ab) {
           spacesFollow(!!splitter.isCollapsed);
         }
       }, 0);
@@ -16854,8 +16860,8 @@ class CardEnhancer {
       const tabmail = w.document.getElementById("tabmail");
       const mail = tabmail?.tabInfo?.find(t => t.mode?.name == "mail3PaneTab");
       const splitter = mail?.chromeBrowser?.contentWindow?.paneLayout?.folderPaneSplitter;
-      if (mail && !splitter) {
-        return; // Ordnerliste noch nicht aufgebaut – beim nächsten Durchlauf
+      if (mail && (!splitter || !sideSettled(mail.chromeBrowser.contentWindow))) {
+        return; // Ordnerliste noch nicht aufgebaut – beim nächsten Durchlauf bzw. nach dem Laden
       }
       w.__mcColumnMigrated = true;
       const shown = !columnHidden() || (splitter ? !splitter.isCollapsed : false);
@@ -16922,7 +16928,8 @@ class CardEnhancer {
       if (tab?.mode?.name == "mail3PaneTab") {
         const ab = tab.chromeBrowser?.contentWindow;
         const splitter = ab?.paneLayout?.folderPaneSplitter;
-        if (!splitter || ab.__mcAnimating) {
+        // (vor der Übernahme nichts angleichen, sie braucht den Zustand beider Teile)
+        if (!splitter || ab.__mcAnimating || !w.__mcColumnMigrated) {
           return;
         }
         hookFolderSplitter(ab, splitter);
@@ -21657,6 +21664,212 @@ class CardEnhancer {
       });
     };
 
+    // Warndreieck an Kalendern mit Fehler (statt Thunderbirds Symbol, CSS in spaces.css): Klick auf das Dreieck oder
+    // „Show Problem“ ganz oben im Kontextmenü des Kalenders (nicht Alt+Pfeil: das verschiebt den Kalender in der Liste)
+    // öffnet ein Popover in der Bauart des Ordnerlisten-Dreiecks (#mcWarnPanel), Zustand aus kontostatus.js
+    const hookCalendarProblem = () => {
+      const list = w.document.getElementById("calendar-list");
+      const menu = w.document.getElementById("list-calendars-context-menu");
+      if (!list || list.__mcProblem) {
+        return;
+      }
+      list.__mcProblem = true;
+      const { cal } = ChromeUtils.importESModule("resource:///modules/calendar/calUtils.sys.mjs");
+      const d = w.document;
+      const mk = (tag, cls) => Object.assign(d.createElement(tag), { className: cls });
+      const codes = () => ({ lesen: Ci.calIErrors.READ_FAILED, speichern: Ci.calIErrors.MODIFICATION_FAILED });
+      const calOf = li => cal.manager.getCalendarById(li?.getAttribute("calendar-id"));
+      // Art des Fehlers; null, solange Thunderbird die Zeile nicht als fehlerhaft führt
+      const artOf = li => {
+        try {
+          const c = li.hasAttribute("calendar-readfailed") ? calOf(li) : null;
+          return c ? kalenderFehlerArt(c.getProperty("currentStatus"), c.getProperty("force-disabled"), codes()) : null;
+        } catch {
+          return null; // gewollt: Kalender inzwischen entfernt, dann ohne Dreieck
+        }
+      };
+      const inhaltOf = li => kalenderWarnInhalt(artOf(li), li.querySelector(".calendar-name")?.textContent || "");
+      const sync = () => {
+        for (const li of list.querySelectorAll(":scope > li[calendar-id]")) {
+          const img = li.querySelector("img.calendar-readstatus");
+          const inhalt = img && inhaltOf(li);
+          if (inhalt) {
+            if (img.title != inhalt.zeile) {
+              img.title = inhalt.zeile;
+              img.setAttribute("aria-label", inhalt.zeile);
+            }
+            li.setAttribute("mc-problem", "");
+          } else if (li.hasAttribute("mc-problem")) {
+            img?.removeAttribute("title");
+            img?.removeAttribute("aria-label");
+            li.removeAttribute("mc-problem");
+          }
+        }
+        const panel = d.getElementById("mcCalWarnPanel");
+        if (panel?.state == "open") {
+          if (panel.__mcLi?.isConnected && inhaltOf(panel.__mcLi)) {
+            fill(panel);
+          } else {
+            panel.hidePopup(); // Fehler behoben oder Kalender entfernt
+          }
+        }
+      };
+      const fill = panel => {
+        const inhalt = inhaltOf(panel.__mcLi);
+        const box = panel.querySelector(".mc-warn-box");
+        box.querySelector(".mc-warn-line").textContent = inhalt.zeile;
+        const row = box.querySelector(".mc-warn-buttons");
+        const want = inhalt.knoepfe.join(",");
+        if (row.dataset.knoepfe != want) {
+          row.replaceChildren(...inhalt.knoepfe.map(what => {
+            const b = d.createElement("button");
+            b.className = "mc-warn-button";
+            b.type = "button";
+            b.dataset.what = what;
+            b.textContent = tr(KONTO_WARN_KNOEPFE[what]);
+            return b;
+          }));
+          row.dataset.knoepfe = want;
+        }
+      };
+      const panelOf = () => {
+        let panel = d.getElementById("mcCalWarnPanel");
+        if (panel) {
+          return panel;
+        }
+        panel = d.createXULElement("panel");
+        panel.id = "mcCalWarnPanel";
+        panel.className = "mc-warn-panel";
+        panel.setAttribute("type", "arrow");
+        panel.setAttribute("role", "dialog");
+        const box = mk("div", "mc-warn-box");
+        box.tabIndex = -1;
+        const line = mk("div", "mc-warn-line");
+        line.id = "mcCalWarnLine";
+        const detail = mk("div", "mc-warn-detail");
+        detail.hidden = true;
+        box.append(line, detail, mk("div", "mc-warn-buttons"));
+        panel.append(box);
+        panel.setAttribute("aria-labelledby", "mcCalWarnLine");
+        (d.querySelector("popupset") || d.documentElement).append(panel);
+        box.addEventListener("click", event => {
+          if (event.target.closest?.(".mc-warn-button")) {
+            panel.hidePopup();
+            try {
+              calOf(panel.__mcLi)?.refresh(); // wie Thunderbirds Menüpunkt „Aktualisieren“
+            } catch (e) {
+              log("calendar problem refresh error", e);
+            }
+          }
+        });
+        panel.addEventListener("keydown", event => {
+          if (event.key == "Escape") {
+            event.preventDefault();
+            panel.hidePopup();
+          }
+        });
+        // danach wieder die Zeile: Fokus zurück auf die Liste
+        panel.addEventListener("popuphidden", () => {
+          if (panel.__mcByKey || panel.contains(d.activeElement)) {
+            list.focus();
+          }
+          panel.__mcByKey = false;
+        });
+        return panel;
+      };
+      const open = (li, byKey) => {
+        const img = li?.querySelector("img.calendar-readstatus");
+        if (!img || !inhaltOf(li)) {
+          return;
+        }
+        const panel = panelOf();
+        panel.__mcLi = li;
+        panel.__mcByKey = byKey;
+        fill(panel);
+        if (panel.state == "closed") {
+          if (byKey) {
+            // per Taste: Fokus auf den ersten Knopf, ohne Knopf auf das Popover selbst
+            panel.addEventListener("popupshown", () => (panel.querySelector(".mc-warn-button") || panel.querySelector(".mc-warn-box")).focus(), { once: true });
+          }
+          panel.openPopup(img, "after_end", 0, 0);
+        }
+      };
+      // Klick aufs Dreieck: nur das Popover, die Zeile wird dabei weder gewählt noch umgeschaltet
+      const onPointer = event => {
+        const img = event.target.closest?.("li[mc-problem] img.calendar-readstatus");
+        if (!img || !list.contains(img)) {
+          return;
+        }
+        event.stopPropagation();
+        if (event.type == "mousedown") {
+          event.preventDefault();
+        } else if (event.type == "click" && event.button == 0) {
+          open(img.closest("li"), false);
+        }
+      };
+      list.addEventListener("mousedown", onPointer, true);
+      list.addEventListener("click", onPointer, true);
+      // „Show Problem“ ganz oben im Kontextmenü, darunter eine Trennlinie, nur solange das Dreieck da ist
+      let item = null, sep = null;
+      const liOfMenu = () => {
+        const c = menu?.contextCalendar;
+        return c ? list.querySelector(`:scope > li[calendar-id="${w.CSS.escape(c.id)}"]`) : null;
+      };
+      const onShowing = () => {
+        if (!item) {
+          item = d.createXULElement("menuitem");
+          item.id = "mcCalProblemItem";
+          item.setAttribute("label", tr("Show Problem"));
+          item.addEventListener("command", () => open(liOfMenu(), true));
+          sep = d.createXULElement("menuseparator");
+          sep.id = "mcCalProblemSep";
+          menu.prepend(item, sep);
+        }
+        const da = !!inhaltOf(liOfMenu() || list);
+        item.hidden = sep.hidden = !da;
+      };
+      menu?.addEventListener("popupshowing", onShowing);
+      list.__mcProblemMenu = onShowing; // für die Prüfung
+      const mo = new w.MutationObserver(() => w.setTimeout(sync, 0));
+      mo.observe(list, { childList: true, subtree: true, attributes: true, attributeFilter: ["calendar-readfailed"] });
+      // Fehlerart wechselt (Lesen → Speichern), ohne dass sich das Merkmal ändert
+      const composite = cal.view.getCompositeCalendar(w);
+      const observer = {
+        QueryInterface: ChromeUtils.generateQI(["calIObserver"]),
+        onStartBatch() {},
+        onEndBatch() {},
+        onLoad() {},
+        onAddItem() {},
+        onModifyItem() {},
+        onDeleteItem() {},
+        onError: () => w.setTimeout(sync, 0),
+        onPropertyChanged: (_c, name) => name == "currentStatus" && w.setTimeout(sync, 0),
+        onPropertyDeleting() {},
+      };
+      composite.addObserver(observer);
+      sync();
+      this.restorers.push(() => {
+        mo.disconnect();
+        try {
+          composite.removeObserver(observer);
+        } catch {} // gewollt: Kalender-Dienst beim Beenden schon fort
+        list.removeEventListener("mousedown", onPointer, true);
+        list.removeEventListener("click", onPointer, true);
+        menu?.removeEventListener("popupshowing", onShowing);
+        item?.remove();
+        sep?.remove();
+        d.getElementById("mcCalWarnPanel")?.remove();
+        for (const li of list.querySelectorAll("li[mc-problem]")) {
+          const img = li.querySelector("img.calendar-readstatus");
+          img?.removeAttribute("title");
+          img?.removeAttribute("aria-label");
+          li.removeAttribute("mc-problem");
+        }
+        delete list.__mcProblem;
+        delete list.__mcProblemMenu;
+      });
+    };
+
     // Thunderbird schreibt „Hier klicken, um eine neue Aufgabe hinzuzufügen“
     // als Wert ins Feld (nicht als Platzhalter) – markieren, damit er grau
     // wie ein Platzhalter erscheint
@@ -22012,6 +22225,7 @@ class CardEnhancer {
       ["hookMultidayEdge", () => hookScrollEdge(w.document, MULTIDAY_EDGE_SELECTOR, { push: fn => this.restorers.push(fn) })],
       ["hookNewButton", hookNewButton],
       ["hookCalendarNotes", hookCalendarNotes],
+      ["hookCalendarProblem", hookCalendarProblem],
       ["hookCalendarEmoji", hookCalendarEmoji],
       ["hookItemTooltip", hookItemTooltip],
       ["hookTaskPlaceholders", hookTaskPlaceholders],
@@ -22178,6 +22392,8 @@ loadPart("mailkarten.js");
 loadPart("suchvorschlag.js");
 // Verbindungszustand je Konto und Kalender für das Warndreieck (Dienst ohne Oberfläche)
 loadPart("kontostatus.js");
+// Balken und Text unten in der Seitenleiste statt in der Statusleiste (Zustand je Hauptfenster)
+loadPart("statusbaustein.js");
 for (const teil of [EnhancerOberflaeche, EnhancerKalender, EnhancerHaloFenster, EnhancerMailliste, EnhancerMailkarten, EnhancerSuchvorschlag]) {
   for (const [name, desc] of Object.entries(Object.getOwnPropertyDescriptors(teil.prototype))) {
     if (name == "constructor") {

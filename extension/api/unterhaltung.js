@@ -133,21 +133,6 @@ function cardSeen(top, bottom, viewTop, viewBottom) {
   return height > 0 && overlap > 0 && overlap >= Math.min(120, height / 2, (viewBottom - viewTop) / 2);
 }
 
-// Zeiger eines Rad-Ereignisses über den Karten in Pixeln des Fensters. clientX/Y liegen in Pixeln des Dokuments, in dem
-// das Ereignis liegt (im Mailtext einer Karte: bei dessen Stufe z); docs: je Dokument seine Lage im Fenster und Stufe.
-// Nicht screenX/Y: über einem gezoomten Mailtext rechnet Gecko sie in dessen Pixel um (durch z geteilt), abzüglich
-// mozInnerScreenX des Fensters lag der Punkt dann ab der ersten Stufe über 100 % links bzw. oberhalb, waagrecht meist vor
-// dem Mailtext, und der Scrollstand blieb stehen. Ereignis ohne passendes Dokument (⌘+ über die Mitte): clientX/Y
-// gelten im Fenster; ohne beides null
-function convZoomPoint(event, docs) {
-  const doc = event?.target?.ownerDocument;
-  const d = doc ? docs.find(e => e.doc == doc) : docs[0];
-  if (!d || typeof event.clientX != "number" || typeof event.clientY != "number") {
-    return null;
-  }
-  return { x: d.left + event.clientX * d.z, y: d.top + event.clientY * d.z };
-}
-
 // Zielhöhe einer Konversationskarte: rest = Kopf, Anhänge … (alles außer dem Mailtext), scrollH/clientH = scrollHeight
 // und clientHeight des Mailtexts, content = Höhe seines Inhalts, ueberstand = gemerkter Rest, der unten über den Kasten
 // ragt (Nachprüfen in fit()), breite/breiteVorher = Breite des Mailtexts jetzt und bei der letzten Messung.
@@ -159,6 +144,16 @@ function cardFitHeight({ rest, scrollH, clientH, content, zoom = 1, ueberstand =
   const ausScroll = scrollH > clientH + 1 && scrollH > content;
   const ue = ausScroll ? Math.max(0, Math.ceil((scrollH - content) * zoom)) : breite == breiteVorher ? ueberstand || 0 : 0;
   return { height: Math.ceil(rest + (ausScroll ? scrollH : content) * zoom) + 2 + (ausScroll ? 0 : ue), ueberstand: ue };
+}
+
+// Höhe nach dem Nachprüfen: bleibt im Mailtext rest2 (Pixel der Karte) zu scrollen, wächst die Karte auf dieselbe Höhe
+// wie bei einem Überlauf in cardFitHeight, also samt 2 px Luft unter dem Inhalt (height = jetzt gesetzte Höhe, übrige
+// Werte frisch gemessen wie dort). Nur um rest2 gewachsen fehlten die 2 px: nach einem breiteren Fenster (gemerkter
+// Überstand bei anderer Breite verworfen, die Zielhöhe zu klein) stieß der Text unten an die Kante der Karte, schmaler
+// wieder 2 px darunter. ueberstand so, dass die nächste Messung ohne Überlauf bei gleicher Breite dieselbe Höhe ergibt
+function cardRestHeight({ height, rest2, rest, scrollH, content, zoom = 1, ueberstand = 0 }) {
+  const ziel = Math.max(height + rest2, Math.ceil(rest + scrollH * zoom) + 2);
+  return { height: ziel, ueberstand: Math.max((ueberstand || 0) + rest2, ziel - Math.ceil(rest + content * zoom) - 2) };
 }
 
 // Nachprüfen einer Karte (Rest, der im Mailtext noch zu scrollen bleibt) nur bei aktuellem Maß: eine eben gesetzte
@@ -729,52 +724,19 @@ class ConversationCards {
     // Konversation, das sichert fromGloda über die Message-ID
   }
 
-  // Pinch und ⌘ + Rad über den Karten: alle auf dieselbe Stufe; der Punkt unter dem Zeiger bleibt waagrecht und
-  // senkrecht stehen. Kopf und Anhänge einer Karte wachsen nicht mit: senkrecht zählt darum die Stelle im Mailtext
-  // (vorher ein Anteil der ganzen Karte, der Punkt wanderte um Absätze); waagrecht scrollt der Mailtext jeder Karte
-  // (vorher wuchs die Mail nur vom linken Rand aus und war rechts abgeschnitten). Am Rand hält der Scrollstand an
+  // Pinch und ⌘ + Rad über den Karten: alle auf dieselbe Stufe; die Stelle der Karte unter dem Zeiger bleibt stehen
   zoomCards(box, z, event) {
     const rect = box.getBoundingClientRect();
+    const at = Math.max(0, Math.min(rect.height, event.screenY - (this.win.mozInnerScreenY + rect.top)));
     const cards = [...box.querySelectorAll(".mc-conv-card")];
-    const paneOf = c => c.querySelector("browser.mc-conv-browser")?.contentDocument?.getElementById("messagepane");
-    // Fläche des Mailtexts einer Karte in Pixeln des Fensters
-    const textRect = c => {
-      const b = c.querySelector("browser.mc-conv-browser")?.getBoundingClientRect();
-      const r = paneOf(c)?.getBoundingClientRect();
-      return b && r ? { left: b.left + r.left, top: b.top + r.top, width: r.width, height: r.height } : null;
-    };
-    // Zeiger in Pixeln des Fensters aus clientX/Y und der Lage des Dokuments, in dem das Ereignis liegt
-    const docs = [{ doc: this.win.document, left: 0, top: 0, z: 1 }];
-    for (const c of cards) {
-      const b = c.querySelector("browser.mc-conv-browser"), t = textRect(c);
-      if (b?.contentDocument) {
-        const r = b.getBoundingClientRect();
-        docs.push({ doc: b.contentDocument, left: r.left, top: r.top, z: 1 });
-      }
-      if (t && paneOf(c)?.contentDocument) {
-        docs.push({ doc: paneOf(c).contentDocument, left: t.left, top: t.top, z: paneOf(c).browsingContext?.fullZoom || 1 });
-      }
-    }
-    const at = convZoomPoint(event, docs) || { x: event.screenX - this.win.mozInnerScreenX, y: event.screenY - this.win.mozInnerScreenY };
-    const x = at.x;
-    const y = Math.max(rect.top, Math.min(rect.bottom, at.y));
-    const anchor = cards.find(c => c.getBoundingClientRect().bottom > y);
-    let keep = null;
-    if (anchor) {
-      const t = textRect(anchor);
-      const z0 = paneOf(anchor)?.browsingContext?.fullZoom || 1;
-      // im Mailtext: Stelle in dessen Pixeln (er scrollt senkrecht nie selbst); im Kopf: Abstand zur Oberkante
-      keep = t && y >= t.top ? { text: (y - t.top) / z0 } : { head: y - anchor.getBoundingClientRect().top };
-    }
-    const sideways = cards.map(c => {
-      const mp = paneOf(c), t = textRect(c);
-      return mp?.contentWindow && t ? { w: mp.contentWindow, scroll: mp.contentWindow.scrollX, at: Math.max(0, Math.min(t.width, x - t.left)),
-        z0: mp.browsingContext?.fullZoom || 1 } : null;
-    });
+    const anchor = cards.find(c => c.getBoundingClientRect().bottom > rect.top + at);
+    const share = () => (rect.top + at - anchor.getBoundingClientRect().top) / anchor.getBoundingClientRect().height;
+    const part = anchor ? share() : 0;
     MAIL_ZOOM = z;
     // auch die verdeckte Einzelansicht: ihre nächste Messung setzte die Stufe sonst zurück
     const single = this.win.messageBrowser?.contentDocument?.getElementById("messagepane");
-    for (const mp of [single, ...cards.map(paneOf)]) {
+    const docs = [single, ...cards.map(c => c.querySelector("browser.mc-conv-browser")?.contentDocument?.getElementById("messagepane"))];
+    for (const mp of docs) {
       if (mp?.browsingContext) {
         mp.browsingContext.fullZoom = z;
         applyMailZoom(mp.ownerDocument);
@@ -782,15 +744,9 @@ class ConversationCards {
       }
     }
     cards.forEach(c => c.__mcFit?.());
-    for (const s of sideways) {
-      try {
-        s?.w.scrollTo({ left: zoomScrollKeep(s.scroll, s.at, s.z0, z), behavior: "instant" });
-      } catch {} // gewollt: Mail der Karte inzwischen gewechselt
-    }
-    if (keep) {
-      const t = textRect(anchor);
-      const now = keep.text != null && t ? t.top + keep.text * z : anchor.getBoundingClientRect().top + (keep.head ?? 0);
-      box.scrollTop += now - y;
+    if (anchor) {
+      const r = anchor.getBoundingClientRect();
+      box.scrollTop += r.top + part * r.height - (rect.top + at);
     }
     showMailZoom(box, z);
   }
@@ -1261,7 +1217,9 @@ class ConversationCards {
     return [...new Set([this.win.document, this.win.top?.document, target?.ownerDocument || target].filter(d => d?.querySelectorAll))];
   }
 
-  menuOpen(target) {
+  // (nicht „menuOpen“: so heißt das Merkzeichen, das hookCardCommands für das offene Rechtsklick-Menü setzt; es
+  // überdeckte die Methode, jede Taste brach ab)
+  popupOpen(target) {
     if (target?.closest?.("menupopup, panel, menu")) {
       return true;
     }
@@ -1309,7 +1267,7 @@ class ConversationCards {
       key, alt: event.altKey, ctrl: event.ctrlKey, meta: event.metaKey, shift: event.shiftKey,
       altGraph: !!event.getModifierState?.("AltGraph"), composing: event.isComposing, handled: event.defaultPrevented,
     }, {
-      zone: this.keyZone(target, inside), menu: this.menuOpen(target), dialog: key == "Escape" && this.dialogOpen(target),
+      zone: this.keyZone(target, inside), menu: this.popupOpen(target), dialog: key == "Escape" && this.dialogOpen(target),
       search: key == "Escape" && this.searchOpen(), stack: box.classList.contains("mc-stack"), cards: cards.length,
       selected: !!selected,
     });
@@ -1445,7 +1403,7 @@ class ConversationCards {
             mw.__mcNoScroll = true;
             mw.addEventListener("scroll", () => {
               if (mw.scrollY) {
-                mw.scrollTo(mw.scrollX, 0);
+                mw.scrollTo(0, 0);
                 fit();
               }
             });
@@ -1466,13 +1424,15 @@ class ConversationCards {
           }
           const rest2 = current || tries >= 5 ? Math.ceil((mw.scrollMaxY || 0) * zoom) : 0;
           if (rest2 > 0) {
-            card.__mcUeberstand = (card.__mcUeberstand || 0) + rest2;
+            const nach = cardRestHeight({ height: parseFloat(browserEl.style.height) || height, rest2, rest, scrollH: inner.scrollHeight,
+              content, zoom, ueberstand: card.__mcUeberstand });
+            card.__mcUeberstand = nach.ueberstand;
             const keep = this.keepBelow(card);
-            browserEl.style.height = `${(parseFloat(browserEl.style.height) || height) + rest2}px`;
+            browserEl.style.height = `${nach.height}px`;
             keep?.();
           }
           if (mw.scrollY) {
-            mw.scrollTo(mw.scrollX, 0);
+            mw.scrollTo(0, 0);
           }
         }
         // erste Vermessung nach dem Laden der Mail: Konversation darf erscheinen,

@@ -48,6 +48,20 @@ function fenster({ gemerkt = null, mode = "mail3PaneTab", key = KEY, alter = 200
   const update = (moving = false) => T.run(top, measure, update, moving);
   return { T, top, vor, warten, messung, update, prefs: x.prefs };
 }
+
+test("Start mit ausgeblendeter Seitenleiste: beim Laden aufgeklappte Ordnerliste geht im selben Bild wieder zu, nach dem Laden nicht mehr", () => {
+  const T = lade({}).ToolbarStart;
+  const lauf = (rs, versteckt) => {
+    const splitter = { isCollapsed: false }, doc = { readyState: rs, URL: "about:3pane" };
+    T.keepSideClosed({ gSpacesToolbar: { isHidden: versteckt },
+      document: { getElementById: () => ({ currentAbout3Pane: { document: doc, paneLayout: { folderPaneSplitter: splitter } } }) } });
+    return splitter.isCollapsed;
+  };
+  assert.equal(lauf("interactive", true), true);
+  assert.equal(lauf("complete", true), false, "fertig geladen: Klicks des Nutzers gelten");
+  assert.equal(lauf("interactive", false), false, "Seitenleiste eingeblendet: nichts zu tun");
+});
+
 const gemerkt = offset => ({ key: KEY, ...platz(offset), x: { "write-message": offset + 163 } });
 
 test("Start ohne gemerkte Stelle: erst nach ruhiger Messung einblenden, falsche erste Werte bleiben unsichtbar", () => {

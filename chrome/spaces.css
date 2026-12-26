@@ -831,6 +831,12 @@ calendar-minimonth:not(#calMinimonth, #today-minimonth, #from-minimonth, #to-min
   background-color: var(--mt-control-hover) !important;
 }
 
+/* Größe des Monatstitels im Kopf, auch für den Monatsnamen beim Scrollen der
+   Monatsansicht (bis 1250 px Fensterbreite 22 px, unten) */
+:root {
+  --mt-cal-title-size: 28px;
+}
+
 /* Kalender-Kopfzeile: großer Monatstitel links, Umschalter und Navigation rechts */
 #calendarViewHeader {
   display: flex !important;
@@ -858,7 +864,7 @@ calendar-minimonth:not(#calMinimonth, #today-minimonth, #from-minimonth, #to-min
   overflow: hidden !important;
   text-overflow: ellipsis !important;
   white-space: nowrap !important;
-  font-size: calc(28px * var(--mt-font-scale, 1)) !important;
+  font-size: calc(var(--mt-cal-title-size) * var(--mt-font-scale, 1)) !important;
   font-weight: 700 !important;
   letter-spacing: -0.3px !important;
   color: var(--mt-text) !important;
@@ -1097,35 +1103,78 @@ calendar-multiweek-view[mc-mw-scroll] calendar-month-day-box[mc-mw-park] > * {
   display: none !important;
 }
 
-/* Schritt 4/6: Monatsname im Band vor der ersten Woche des Monats, ab der
-   Spalte des 1. (liegt frei im Raster auf dem unteren Rand der Woche davor,
-   wandert mit dem Raster); Tage anderer Monate als des oben stehenden grau */
-calendar-multiweek-view[mc-mw-scroll] {
-  --mt-mw-band-line: calc(18px * var(--mt-font-scale, 1));
-  --mt-mw-band: calc(var(--mt-mw-band-line) + 2px);
-}
-
+/* Schritt 4/6, seit TRcqo (Maintainer 20.12.2026 „ja“ zur Übernahme wie im
+   Vorbild; Maße designer 23./24.12.2026): Monatsname nur beim Scrollen
+   (mc-mw-moving, kalender.js), groß wie der Kopf (Monat fett, Jahr normal),
+   ganz links in der Zeile der Tageszahlen der Woche mit dem 1.; die Schrift
+   endet über dem ersten Termin, kein Grund, kein Schatten. Ein mit der
+   Bewegung in 0,3 s, aus 0,2 s nach dem Stillstand in 0,3 s; zeigt der Kopf
+   denselben Monat (mc-mw-top), aus in 0,15 s wie das Überblenden im Kopf
+   (mc-mw-fast). Tageszahlen unter dem Namen (mc-mw-under) gegengleich. Tage
+   anderer Monate als des oben stehenden grau */
 calendar-multiweek-view[mc-mw-scroll] .mc-mw-monthlabel {
   position: absolute;
-  top: 0;
-  left: 0;
+  top: calc(8px + 24px * max(1, var(--mt-font-scale, 1)));
+  inset-inline-start: 18px;
   transform: translateY(-100%);
   z-index: 2;
-  padding: 0 8px 2px;
-  font-size: calc(13px * var(--mt-font-scale, 1));
-  font-weight: 600;
-  line-height: var(--mt-mw-band-line);
+  width: max-content;
+  font-size: calc(var(--mt-cal-title-size) * var(--mt-font-scale, 1));
+  font-weight: 700;
+  letter-spacing: -0.3px;
+  line-height: 1.15;
   white-space: nowrap;
   color: var(--mt-text);
   pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.3s linear;
 }
 
-/* Tage der Woche davor ab der Spalte des 1. (kalender.js, mc-mw-band): die
-   Terminliste endet über dem Band, damit der Monatsname bei vollen Tagen
-   keinen Termin überdeckt (vorher lag er z. B. unter Windows über dem
-   letzten Termin) */
-calendar-multiweek-view[mc-mw-scroll] calendar-month-day-box[mc-mw-band] > :is(.calendar-month-day-box-scroll, .calendar-month-day-box-list) {
-  margin-bottom: var(--mt-mw-band) !important;
+calendar-multiweek-view[mc-mw-scroll] .mc-mw-monthlabel .mc-year {
+  font-weight: 400;
+}
+
+calendar-multiweek-view[mc-mw-scroll][mc-mw-moving] .mc-mw-monthlabel:not([mc-mw-top]) {
+  opacity: 1;
+}
+
+calendar-multiweek-view[mc-mw-scroll] calendar-month-day-box[mc-mw-under] .calendar-month-day-label {
+  transition: opacity 0.3s linear;
+}
+
+calendar-multiweek-view[mc-mw-scroll][mc-mw-moving] calendar-month-day-box[mc-mw-under]:not([mc-mw-top]) .calendar-month-day-label {
+  opacity: 0;
+}
+
+calendar-multiweek-view[mc-mw-scroll][mc-mw-fast] :is(.mc-mw-monthlabel, calendar-month-day-box[mc-mw-under] .calendar-month-day-label) {
+  transition-duration: 0.15s;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  calendar-multiweek-view[mc-mw-scroll] :is(.mc-mw-monthlabel, calendar-month-day-box[mc-mw-under] .calendar-month-day-label) {
+    transition: none !important;
+  }
+}
+
+/* Kopf beim Scrollen: der alte Titel blendet als Abbild über dem neuen aus
+   (kalender.js, fadeTitle; Schrift und Lage übernimmt die Erweiterung) */
+#calendarViewHeader {
+  position: relative !important;
+}
+
+#calendarViewHeader > .mc-title-ghost {
+  position: absolute;
+  margin: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+/* (Thunderbird macht jedes span unter einem div der Kopfzeile zum eigenen
+   Kasten, die Jahreszahl läge abgeschnitten unter dem Monat) */
+#calendarViewHeader > .mc-title-ghost > .mc-year {
+  display: inline !important;
+  font-weight: 400;
 }
 
 calendar-multiweek-view[mc-mw-scroll] calendar-month-day-box[mc-other] .calendar-month-day-label {
@@ -7840,8 +7889,12 @@ addon-card .addon-inline-options {
 }
 
 @media (max-width: 1250px) {
+  :root {
+    --mt-cal-title-size: 22px;
+  }
+
   #intervalDescription {
-    font-size: calc(22px * var(--mt-font-scale, 1)) !important;
+    font-size: calc(var(--mt-cal-title-size) * var(--mt-font-scale, 1)) !important;
   }
 
   #viewToggle .calview-toggle-item {

@@ -100,6 +100,8 @@ function hookMultiweekScroll(mv, win, B) {
   // Schritt 4/6: oberste sichtbare Woche (gegen den geladenen Bereich), ihr
   // Monat, erster geladener Tag und die Tage des Rasters
   let topRow = NaN, topKey = -1, rowBase = null, boxes = [];
+  // Monat, den der Kopf zuletzt zeigte (bleibt über einen Neuaufbau)
+  let shownKey = -1;
   // Zahl der Neuaufbauten durch das Scrollen (für die Prüfung)
   mv.__mcScrollShifts = 0;
   // Höhe einer Woche aus dem Platz, den die Ansicht hat (nicht aus ihrem
@@ -166,8 +168,8 @@ function hookMultiweekScroll(mv, win, B) {
     }
   };
   // Monat oben (Schritt 4/6): der Monat des letzten Tags der obersten
-  // sichtbaren Woche – die Woche mit dem 1. trägt den Monatsnamen über sich
-  // und löst den vorigen Monat ab, sobald sie oben ankommt. Überschrift und
+  // sichtbaren Woche – die Woche mit dem 1. löst den vorigen Monat ab,
+  // sobald sie oben ankommt. Überschrift und
   // Ausgrauen der Tage anderer Monate folgen (nur bei einem Wechsel)
   const track = () => {
     if (!rowBase) {
@@ -188,16 +190,167 @@ function hookMultiweekScroll(mv, win, B) {
     for (const box of boxes) {
       box.toggleAttribute("mc-other", box.__mcKey >= 0 && box.__mcKey != key);
     }
+    const changed = key != shownKey, before = shownKey;
+    shownKey = key;
+    // TRcqo (designer 24.12.2026): der große Name dieses Monats im Raster
+    // blendet aus, sobald der Kopf ihn zeigt (rückwärts wieder ein), samt den
+    // Tageszahlen darunter – beim Scrollen in 0,15 s wie der Kopf
+    if (changed && mv.hasAttribute("mc-mw-moving")) {
+      mv.setAttribute("mc-mw-fast", "");
+    }
+    for (const label of table()?.querySelectorAll(".mc-mw-monthlabel") || []) {
+      const top = label.__mcKey == key;
+      label.toggleAttribute("mc-mw-top", top);
+      for (const box of label.__mcUnder || []) {
+        box.toggleAttribute("mc-mw-top", top);
+      }
+    }
     if (mv.isVisible?.()) {
       const el = mv.ownerDocument.getElementById("intervalDescription");
       if (el) {
+        if (changed && mv.hasAttribute("mc-mw-moving")) {
+          fadeTitle(el, before);
+        }
         el.textContent = monthTitle(key);
       }
     }
   };
-  // Monatsnamen im Band (Schritt 4/6): vor jeder Woche mit einem
-  // Monatsersten, ab der Spalte des 1.; sie liegen im Raster und wandern mit
-  // ihm, ohne Arbeit je Bild. Nach jedem Aufbau neu, Einstellung aus: weg
+  // Kopf beim Scrollen in 0,15 s überblenden (designer 24.12.2026, Rückfall
+  // aus Antwort 5): der alte Titel liegt als Abbild darüber und blendet aus,
+  // der neue blendet ein. Pfeile, „Today“, Tastatur: sofort (Antwort 7);
+  // „Bewegung reduzieren“: ohne Blende (Antwort 8)
+  let ghost = null, titleAt = null;
+  // Name aus Monat und dünner Jahreszahl wie im Kopf (hookTitle)
+  const fillTitle = (el, key) => {
+    const title = monthTitle(key), m = title.match(/^(.*\S)(\s+)(\d{4})\s*$/s);
+    if (!m) {
+      el.textContent = title;
+      return;
+    }
+    const year = mv.ownerDocument.createElementNS("http://www.w3.org/1999/xhtml", "span");
+    year.className = "mc-year";
+    year.textContent = m[3];
+    el.append(m[1] + m[2], year);
+  };
+  // Lage und Schrift des Titels, einmal bei Beginn der Bewegung (beim Wechsel
+  // selbst nicht messen: er kann in das Bild eines Neuaufbaus fallen)
+  const measureTitle = () => {
+    titleAt = null;
+    const el = mv.ownerDocument.getElementById("intervalDescription");
+    const head = el?.closest("#calendarViewHeader");
+    const r = el?.getBoundingClientRect();
+    if (!head || !r.width) {
+      return;
+    }
+    const hr = head.getBoundingClientRect(), cs = win.getComputedStyle(el), style = {};
+    for (const k of ["fontFamily", "fontSize", "fontWeight", "letterSpacing", "lineHeight", "color", "paddingTop", "paddingInlineStart"]) {
+      style[k] = cs[k];
+    }
+    style.left = `${r.left - hr.left}px`;
+    style.top = `${r.top - hr.top}px`;
+    style.width = `${r.width}px`;
+    style.height = `${r.height}px`;
+    titleAt = { head, style };
+  };
+  const fadeTitle = (el, before) => {
+    ghost?.remove();
+    ghost = null;
+    const ms = motionMs(150);
+    if (ms <= 1 || !titleAt || !(before >= 0)) {
+      return;
+    }
+    try {
+      const g = mv.ownerDocument.createElementNS("http://www.w3.org/1999/xhtml", "div");
+      g.className = "mc-title-ghost";
+      g.setAttribute("aria-hidden", "true");
+      fillTitle(g, before);
+      Object.assign(g.style, titleAt.style);
+      // (nicht neben den Titel: dessen Elternteil hat keinen eigenen Kasten, display: contents)
+      titleAt.head.append(g);
+      ghost = g;
+      const opt = { duration: ms, easing: "linear" };
+      g.animate([{ opacity: 1 }, { opacity: 0 }], { ...opt, fill: "forwards" }).finished.then(() => {
+        g.remove();
+        if (ghost == g) {
+          ghost = null;
+        }
+      }, () => g.remove());
+      el.animate([{ opacity: 0 }, { opacity: 1 }], opt);
+    } catch (e) {
+      log("multiweek title fade error", String(e).slice(0, 120));
+    }
+  };
+  // Name im Raster nur beim Scrollen (TRcqo, Antworten 1 und 2 vom 23.12.2026):
+  // ein mit der Bewegung (0,3 s, spaces.css), aus 0,2 s nach dem Stillstand
+  // (auch das Einrasten ist fertig), dann 0,3 s; beginnt vorher eine neue
+  // Bewegung, bleibt er stehen. Ein Attribut an der Ansicht, nicht je Name.
+  // Neuaufbau im Leerlauf erst nach dem Ausblenden (sonst stünde der halb
+  // ausgeblendete Name im Standbild)
+  let hideTimer = 0, underFrame = 0;
+  // Tageszahlen unter dem Namen blenden gegengleich aus: bestimmt bei Beginn
+  // der Bewegung, nicht je Bild und nicht beim Aufbau (dort fehlen beim Öffnen
+  // noch mc-mw-scroll und damit Größe und Lage des Namens; auch eine geänderte
+  // Breite zählt so mit). Erst alles messen, dann schreiben
+  const markUnder = () => {
+    underFrame = 0;
+    const labels = [...(table()?.querySelectorAll(".mc-mw-monthlabel") || [])];
+    const hits = labels.map(label => {
+      const lr = label.getBoundingClientRect();
+      return !lr.width ? [] : [...(label.__mcRow?.querySelectorAll("calendar-month-day-box") || [])].filter(box => {
+        const r = box.querySelector(".calendar-month-day-label")?.getBoundingClientRect();
+        return r && r.width && r.right > lr.left && r.left < lr.right;
+      });
+    });
+    const all = new Set(hits.flat());
+    for (const box of boxes) {
+      if (!all.has(box)) {
+        box.removeAttribute("mc-mw-under");
+        box.removeAttribute("mc-mw-top");
+      }
+    }
+    labels.forEach((label, i) => {
+      label.__mcUnder = hits[i];
+      for (const box of hits[i]) {
+        box.setAttribute("mc-mw-under", "");
+        box.toggleAttribute("mc-mw-top", label.hasAttribute("mc-mw-top"));
+      }
+    });
+  };
+  const moving = () => {
+    win.clearTimeout(hideTimer);
+    hideTimer = 0;
+    if (!mv.hasAttribute("mc-mw-moving")) {
+      markUnder();
+      measureTitle();
+      mv.removeAttribute("mc-mw-fast");
+      mv.setAttribute("mc-mw-moving", "");
+    }
+  };
+  const calm = () => {
+    win.clearTimeout(hideTimer);
+    if (!mv.hasAttribute("mc-mw-moving")) {
+      hideTimer = 0;
+      refill();
+      return;
+    }
+    hideTimer = win.setTimeout(() => {
+      mv.removeAttribute("mc-mw-fast");
+      mv.removeAttribute("mc-mw-moving");
+      hideTimer = win.setTimeout(() => {
+        hideTimer = 0;
+        refill();
+      }, motionMs(300));
+    }, 200);
+  };
+  const still = () => {
+    win.clearTimeout(hideTimer);
+    hideTimer = 0;
+    mv.removeAttribute("mc-mw-fast");
+    mv.removeAttribute("mc-mw-moving");
+  };
+  // Monatsnamen (Schritt 4/6, seit TRcqo groß und nur beim Scrollen): in der
+  // Woche mit einem Monatsersten; sie liegen im Raster und wandern mit ihm,
+  // ohne Arbeit je Bild. Nach jedem Aufbau neu, Einstellung aus: weg
   const months = () => {
     const t = table();
     unpark();
@@ -214,33 +367,44 @@ function hookMultiweekScroll(mv, win, B) {
     const use = active() && !!mv.mStartDate;
     boxes = [...t.querySelectorAll("calendar-month-day-box")];
     for (const box of boxes) {
-      box.removeAttribute("mc-mw-band");
+      box.removeAttribute("mc-mw-under");
+      box.removeAttribute("mc-mw-top");
     }
+    const labels = [];
     for (const box of boxes) {
       const row = box.closest("tr");
       const d = use && row && !row.hasAttribute("hidden") ? box.date : null;
       box.__mcKey = d ? monthKey(d.year, d.month) : NaN;
+      // „1. Okt.“ nur am 1. (Thunderbird schreibt den Monat auch an den
+      // letzten Tag des Monats; im Vorbild steht er nur am 1.)
+      if (d && d.day != 1 && box.showMonthLabel) {
+        box.showMonthLabel = false;
+      }
       if (!use) {
         box.removeAttribute("mc-other");
       } else if (d?.day == 1) {
-        const cells = [...row.cells].filter(c => !c.hidden && !c.firstElementChild?.hidden);
+        // TRcqo (designer 23./24.12.2026): großer Name wie der Kopf (Monat fett,
+        // Jahr normal) ganz links in der Zeile der Tageszahlen der Woche mit
+        // dem 1., sichtbar nur beim Scrollen (mc-mw-moving, spaces.css)
         const label = mv.ownerDocument.createElementNS("http://www.w3.org/1999/xhtml", "div");
         label.className = "mc-mw-monthlabel";
-        label.textContent = monthTitle(box.__mcKey);
+        label.setAttribute("aria-hidden", "true");
+        fillTitle(label, box.__mcKey);
         label.style.gridRow = box.style.gridRow;
-        label.style.gridColumnStart = Math.max(1, cells.indexOf(box.parentNode) + 1);
+        label.style.gridColumn = "1 / -1";
+        label.__mcKey = box.__mcKey;
+        label.__mcRow = row;
+        // derselbe Monat steht schon im Kopf (Neuaufbau mitten im Scrollen):
+        // gleich ausgeblendet, ohne Aufblitzen
+        label.toggleAttribute("mc-mw-top", box.__mcKey == shownKey);
         t.append(label);
-        // der Name liegt auf dem unteren Rand der Woche davor: deren Tage ab
-        // der Spalte des 1. halten unten das Band frei (spaces.css), sonst
-        // überdeckt er bei vollen Tagen die letzten Termine
-        const prev = row.previousElementSibling;
-        if (prev && !prev.hasAttribute("hidden")) {
-          const above = [...prev.cells].filter(c => !c.hidden && !c.firstElementChild?.hidden);
-          for (const cell of above.slice(Math.max(0, cells.indexOf(box.parentNode)))) {
-            cell.querySelector("calendar-month-day-box")?.setAttribute("mc-mw-band", "");
-          }
-        }
+        labels.push(label);
       }
+    }
+    // Neuaufbau mitten im Scrollen: überdeckte Tageszahlen im nächsten Bild neu
+    // bestimmen (hier erzwänge das Messen einen zweiten Umbruch des Rasters)
+    if (labels.length && mv.hasAttribute("mc-mw-moving")) {
+      underFrame ||= win.requestAnimationFrame(markUnder);
     }
     if (use) {
       const s = mv.mStartDate;
@@ -545,7 +709,7 @@ function hookMultiweekScroll(mv, win, B) {
       pos = target;
       show(Math.round(pos / h));
       paint();
-      refill();
+      calm();
     };
     anim = win.requestAnimationFrame(step);
   };
@@ -556,7 +720,7 @@ function hookMultiweekScroll(mv, win, B) {
   let free = false;
   const rest = () => {
     show(Math.round(pos / rowH()));
-    refill();
+    calm();
   };
   // Geschwindigkeit (px/ms) aus den Bewegungen der letzten 100 ms vor dem
   // Ende; 0, wenn zu langsam oder von einem Mausrad
@@ -584,12 +748,15 @@ function hookMultiweekScroll(mv, win, B) {
       later = 0;
     }
     win.clearTimeout(idle);
+    win.clearTimeout(hideTimer);
+    hideTimer = 0;
   };
   // das Raster um dy Pixel weiter (Mausrad, Trackpad, Finger)
   const move = dy => {
     // Richtung für die Reihenfolge, in der Termine der Puffer-Wochen kommen
     mv.__mcDir = Math.sign(dy);
     pos += dy;
+    moving();
     // Vorrat fast aufgebraucht (eine Woche Rest): jetzt schon weiterrücken –
     // Standbild in diesem Bild, Neuaufbau im nächsten (beides in einem Bild
     // ließ es länger als zwei Bildwechsel stehen)
@@ -739,6 +906,8 @@ function hookMultiweekScroll(mv, win, B) {
   // genau an seiner Wochengrenze
   mv.__mcScrollReset = () => {
     if (!shifting) {
+      // (Pfeile, „Today“, Tastatur: kein Name im Raster, Antwort 7)
+      still();
       const off = pos || vis;
       pos = 0;
       vis = 0;
@@ -786,10 +955,14 @@ function hookMultiweekScroll(mv, win, B) {
     ro.disconnect();
     win.clearTimeout(idle);
     win.clearTimeout(startWarm);
+    win.clearTimeout(hideTimer);
+    ghost?.remove();
+    mv.removeAttribute("mc-mw-moving");
+    mv.removeAttribute("mc-mw-fast");
     if (later) {
       (win.cancelIdleCallback || win.clearTimeout).call(win, later);
     }
-    for (const id of [anim, frame, pending]) {
+    for (const id of [anim, frame, pending, underFrame]) {
       if (id) {
         win.cancelAnimationFrame(id);
       }
@@ -802,9 +975,17 @@ function hookMultiweekScroll(mv, win, B) {
       for (const el of t.querySelectorAll(".mc-mw-monthlabel")) {
         el.remove();
       }
-      for (const box of t.querySelectorAll("calendar-month-day-box:is([mc-other], [mc-mw-band])")) {
+      for (const box of t.querySelectorAll("calendar-month-day-box:is([mc-other], [mc-mw-under], [mc-mw-top])")) {
         box.removeAttribute("mc-other");
-        box.removeAttribute("mc-mw-band");
+        box.removeAttribute("mc-mw-under");
+        box.removeAttribute("mc-mw-top");
+      }
+      // „1. Okt.“ wieder auch am letzten Tag wie in Thunderbird
+      for (const box of t.querySelectorAll("calendar-month-day-box")) {
+        const d = box.date;
+        if (d && d.day != 1 && d.day == d.endOfMonth?.day) {
+          box.showMonthLabel = true;
+        }
       }
       t.style.removeProperty("transform");
       for (const label of t.querySelectorAll("calendar-day-label")) {

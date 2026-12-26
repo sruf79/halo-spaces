@@ -22391,7 +22391,12 @@ def server_checks(m, results):
                 }
                 InspectorUtils.addPseudoClassLock(b, ":hover"); await ruhig(150);
                 const a = cs(b, "::after"); Object.assign(one, { hOp: a.opacity, hSh: a.boxShadow, hW: parseFloat(a.width), bW: b.getBoundingClientRect().width, hImg: cs(b).backgroundImage.split("linear-gradient").length - 1 });
-                InspectorUtils.addPseudoClassLock(b, ":active"); await ruhig(150); one.pSh = cs(b, "::after").boxShadow;
+                // gedrückt (Kapseln heller beim Drücken, Chat-Block „T4dhE Teil C“ in spaces.css): Kreis (::after) blasser ohne
+                // Schatten, Schleier am Stück, Rand und Wachsen an der Kapsel (bei „Join Chat | Accounts“ an der Auflage ::before)
+                const rest = { sh: cs(b).boxShadow, rim: cs(b, "::before").boxShadow };
+                InspectorUtils.addPseudoClassLock(b, ":active"); await ruhig(150);
+                Object.assign(one, { pSh: cs(b, "::after").boxShadow, pBg: cs(b, "::after").backgroundColor, pBox: cs(b).boxShadow,
+                                     pRim: cs(b, "::before").boxShadow, rBox: rest.sh, rRim: rest.rim });
                 InspectorUtils.clearPseudoClassLocks(b); out.bar[id] = one;
               }
               const acc = IMServices.accounts.getAccountById(w.__mcChatAcc); delete w.__mcChatAcc;
@@ -22428,8 +22433,16 @@ def server_checks(m, results):
                               and visible_shadow(ov.get("accSh")) == "none" and ov.get("accImg") == 2)
                 else:
                     kapsel = whole(o["sh"])
+                # gedrückt (T4dhE Teil C, Maintainer 22.12.2026 „man sieht deutlich wie die farbe viel heller wird sobald der
+                # button angeklickt wird“): Schleier als innerer Schatten am Stück, Rand 1 px außen (Wachsen) an der Kapsel bzw.
+                # Auflage, anders als in Ruhe; der Kreis blasser ohne inneren Schatten (wie „Kapseln: gedrückt wird die ganze
+                # Kapsel hell …“)
+                p_box, p_rim = visible_shadow(o.get("pBox")), visible_shadow(o.get("pRim") if geteilt else o.get("pBox"))
+                p_rest = visible_shadow(o.get("rRim") if geteilt else o.get("rBox"))
+                hell = ("999px inset" in p_box and bool(re.search(r"0px 0px 0px 1px(?! inset)", p_rim)) and p_rim != p_rest)
+                kreis = o.get("pSh") == "none" and rgba_alpha(o.get("pBg")) > 0
                 return (not o["dis"] and o["img"] == 2 and o["hImg"] == o["img"] and kapsel and o["hOp"] == "1"
-                        and o["hSh"].startswith("rgba(255, 255, 255") and "inset" in o["pSh"] and not o["pSh"].startswith("rgba(255, 255, 255")
+                        and o["hSh"].startswith("rgba(255, 255, 255") and hell and kreis
                         and abs(o["hW"] - (wpx if wpx else o["bW"] - 6)) <= 0.5)
             ok = ok and plastic_btn(bar.get("button-add-buddy"), None) and plastic_btn(bar.get("button-join-chat"), 32, geteilt=True)
             return ok, f"{res} {res2} IRC: {servers.irc.log[:8]}"
@@ -30831,7 +30844,21 @@ def run_checks(m, version, profile, results):
           const neu = async () => { const el = d.createXULElement("chat-conversation"); box.appendChild(el);
             const b = await bis(() => el.convBrowser && el.convTop && el, "Unterhaltung", 4000);
             b.convBrowser.loadURI(Services.io.newURI(lang), { triggeringPrincipal: Services.scriptSecurityManager.getSystemPrincipal() });
-            await bis(() => b.convBrowser.contentWindow?.document.body && b.convBrowser.contentDocument.documentElement.scrollHeight > 2000, "langer Inhalt", 6000);
+            try {
+              await bis(() => b.convBrowser.contentWindow?.document.body && b.convBrowser.contentDocument.documentElement.scrollHeight > 2000, "langer Inhalt", 6000);
+            } catch (e) {
+              // Nur Diagnose (Linux rot ohne Ursache): Stand von Browser, Kästen und Tab beim Timeout in den Fehlertext
+              const cb = b.convBrowser, R = x => { const r = x?.getBoundingClientRect(); return r ? [Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)] : null; };
+              const dsp = id => { const x = d.getElementById(id); return x ? [w.getComputedStyle(x).display, x.hidden] : null; };
+              const t = f => { try { return f(); } catch (x) { return "Fehler: " + x.message; } };
+              const diag = { uri: t(() => cb.currentURI?.spec), docShell: t(() => !!cb.docShell), url: t(() => cb.contentDocument?.URL),
+                             ready: t(() => cb.contentDocument?.readyState), sh: t(() => cb.contentDocument?.documentElement?.scrollHeight),
+                             body: t(() => !!cb.contentWindow?.document.body), browser: R(cb), convTop: R(b.convTop), box: R(box),
+                             convDisplay: t(() => w.getComputedStyle(b).display), boxDisplay: dsp("conversationsBox"), tabPanel: dsp("chatTabPanel"),
+                             tab: t(() => tm.currentTabInfo?.mode?.name), geschwister: [...box.children].map(c => c.id || c.localName + (c.hidden ? "(hidden)" : "")) };
+              el.remove();
+              throw new Error(`${e.message} – ${JSON.stringify(diag)}`);
+            }
             await bis(() => b.convBrowser.__mcBrowserEdge, "Schatten angemeldet", 5000);
             return b; };
           const a = await neu(), b = await neu();

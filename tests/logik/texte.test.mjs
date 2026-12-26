@@ -305,3 +305,27 @@ test("Texte: Sammel-Korrektur Deutsch (Heute-Leiste, Website, E-Mails, Werbung, 
   }
   assert.ok(!("en" in x.DE), "toter Schlüssel „en“");
 });
+
+test("Texte: Sammel-Korrektur Französisch (calendrier, volet Aujourd’hui, réglages, transféré, Programmer, weibliche Aufgabenlisten), kein Leerzeichen vor „…“", () => {
+  const x = lade();
+  for (const [k, soll] of [
+    ["Import messages, contacts, and calendars from an Outlook data file (PST).", "Importer les messages, contacts et calendriers depuis un fichier de données Outlook (PST)."],
+    ["Re-creates the calendars once.", "Recrée les calendriers une fois."],
+    ["e.g. calendar.example.com", "p. ex. calendrier.example.com"],
+    ["Weather in the Today Pane", "Météo dans le volet Aujourd’hui"],
+    ["Weather in the Today Pane?", "Météo dans le volet Aujourd’hui ?"],
+    ["Open Settings", "Ouvrir les réglages"],
+    ["Open System Settings", "Ouvrir les Réglages système"],
+    ["Bcc Address Field", "Champ d’adresse Cci"],
+    ["Reply-To Address Field", "Champ d’adresse Répondre à"],
+    ["Begin forwarded message:", "Début du message transféré :"],
+    ["Schedule", "Programmer"],
+    ["One per line: keyword = emoji or symbol. They take precedence.", "Un par ligne : mot-clé = emoji ou symbole. Ils sont prioritaires."],
+    ["Scheduled", "Programmées"],
+    ["Completed", "Terminées"],
+    ["Important", "Importantes"],
+  ]) {
+    assert.equal(x.FR[k], soll, k);
+  }
+  assert.deepEqual(Object.values(x.FR).filter(v => v.includes(" …")), [], "FR: Leerzeichen vor „…“");
+});

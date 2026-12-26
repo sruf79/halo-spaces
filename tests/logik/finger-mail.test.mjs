@@ -246,3 +246,36 @@ test("Finger Mail: gezogen wird die Mail vom Aufsetzen, auch wenn sie inzwischen
   assert.deepEqual(ansicht.waehlen, [2]);
   assert.deepEqual(kopien.map(k => k.mails), [["b"]]);
 });
+
+test("Finger Mail: verschiebt sich die Ordnerliste unter dem ruhigen Finger, landet die Mail im markierten Ordner", () => {
+  const { kopien, ordnerZeilen, g } = aufbau({ gewaehlt: [] });
+  g.down(0);
+  g.halten();
+  g.zuOrdner(1);
+  // (ein Ordner kommt dazu: an der Stelle des Fingers liegt jetzt „Projekt“, „Archiv“ bleibt markiert)
+  [ordnerZeilen[1], ordnerZeilen[2]] = [ordnerZeilen[2], ordnerZeilen[1]];
+  g.los();
+  assert.deepEqual(kopien.map(k => k.nach), ["mailbox://q/Archiv"]);
+});
+
+test("Finger Mail: ist der markierte Ordner beim Loslassen weg, bleibt alles, wo es ist", () => {
+  const { kopien, ordnerZeilen, g } = aufbau({ gewaehlt: [] });
+  g.down(0);
+  g.halten();
+  g.zuOrdner(1);
+  // (Abschnitt klappt zu: die Zeile ist fort, an ihrer Stelle liegt der nächste Ordner)
+  const [weg] = ordnerZeilen.splice(1, 1);
+  weg.isConnected = false;
+  g.los();
+  assert.deepEqual(kopien, []);
+});
+
+test("Finger Mail: wird der markierte Ordner gelöscht, bleibt alles, wo es ist", () => {
+  const { kopien, ordner, g } = aufbau({ gewaehlt: [] });
+  g.down(0);
+  g.halten();
+  g.zuOrdner(1);
+  ordner.delete("mailbox://q/Archiv");
+  g.los();
+  assert.deepEqual(kopien, []);
+});

@@ -11040,7 +11040,7 @@ function hookTouchMailDrag(a3, restorers) {
     if (!folder || folder.isServer || !folder.canFileMessages || ctx.hdrs.some(hdr => hdr.folder == folder)) {
       return null;
     }
-    return { row, folder };
+    return { row, folder, uri: row.uri };
   };
   // Nummer der gehaltenen Zeile, solange sie noch die Mail vom Aufsetzen zeigt (-1: weg, Kopf einer Gruppe, keine
   // Ansicht, andere Mail). Thunderbird behält Zeile und Nummer und füllt sie nur neu, wenn sich die Liste ändert (oben
@@ -11085,16 +11085,22 @@ function hookTouchMailDrag(a3, restorers) {
         ctx.keys = keys(hdrs);
       }
       const hit = targetAt(ctx, event.clientX, event.clientY);
+      ctx.target = hit;
       if (hit?.row != marked()) {
         unmark();
         hit?.row.classList.add("drop-target", "mc-touch-drop");
       }
     },
-    drop(ctx, event) {
+    // Abgelegt wird genau in den zuletzt markierten Ordner; beim Loslassen wird nicht neu gesucht (verschiebt sich die
+    // Ordnerliste unter dem ruhigen Finger, weil ein Ordner dazukommt oder ein Abschnitt klappt, träfe es sonst den
+    // Ordner, der jetzt darunter liegt). Ist er weg oder nicht mehr markiert, bleibt alles, wo es ist
+    drop(ctx) {
+      const hit = ctx.target;
+      const shown = !!hit && marked() == hit.row && hit.row.isConnected && hit.row.uri == hit.uri;
       unmark();
-      const hit = ctx.hdrs && targetAt(ctx, event.clientX, event.clientY);
       // (inzwischen anders gewählt oder Mails verschwunden: lieber nichts tun als falsche Mails verschieben)
-      if (!hit || !a3.gDBView || keys(a3.gDBView.getSelectedMsgHdrs()) != ctx.keys) {
+      if (!shown || !ctx.hdrs || MailServices.folderLookup.getFolderForURL(hit.uri) != hit.folder ||
+          !hit.folder.canFileMessages || !a3.gDBView || keys(a3.gDBView.getSelectedMsgHdrs()) != ctx.keys) {
         return;
       }
       const byFolder = new Map();

@@ -8485,7 +8485,10 @@ def compose_checks(m, results):
               }
               // Beobachter für „nur Symbole“ (bei 600): eine Kapsel, die nach dem Umschalten nicht mehr passt, weicht ohne Ziehen am Fenster
               const erste = [...tb.querySelectorAll(":scope > toolbarbutton")].find(b => vis(b) && !b.hasAttribute("mc-squeezed") && !["button-send", "mcSendLater", "mcComposeMenu", "mcComposeOverflow"].includes(b.id));
+              // (erst die Breite setzen und abwarten: weicht die Kapsel schon dabei, über den ResizeObserver, prüfte das Umschalten
+              // nichts; Gegenlesen 26.12.2026)
               if (erste) { const alt = erste.getAttribute("style"); tb.removeAttribute("mc-icons-only"); erste.style.minWidth = "400px";
+                await ruhig(500); out.symbolVor = erste.hasAttribute("mc-squeezed");
                 tb.setAttribute("mc-icons-only", "true"); out.symbole = !!await till(() => erste.hasAttribute("mc-squeezed"), 3000);
                 if (alt == null) erste.removeAttribute("style"); else erste.setAttribute("style", alt); tb.removeAttribute("mc-icons-only"); await ruhig(500); }
               // » bei Mindestbreite: die Befehle der ausgeblendeten Knöpfe laufen über den Knopf selbst
@@ -8516,6 +8519,11 @@ def compose_checks(m, results):
                                // ohne eingerichtete Signatur gesperrt; den Betreff sperrt Thunderbird mit toggleAttribute (ohne Wert)
                                sig: ei("menu_securitySign_Toolbar")?.getAttribute("disabled") ?? null,
                                sub: ei("menu_securityEncryptSubject_Toolbar")?.getAttribute("disabled") ?? null } : null;
+              // der Eintrag wirkt über Thunderbirds Menü (oncommand → onEncryptionChoice); abgefangen, damit nichts umschaltet
+              const encWahl = cw.onEncryptionChoice, gewaehlt = [];
+              cw.onEncryptionChoice = v => gewaehlt.push(v);
+              try { ei("menu_securityEncrypt_Toolbar")?.doCommand(); } finally { cw.onEncryptionChoice = encWahl; }
+              if (out.enc) out.enc.wahl = gewaehlt.join(",");
               out.menue = menu ? [...menu.children].map(i => i.getAttribute("mc-item")).filter(Boolean) : [];
               // kein leerer Eintrag (Thunderbirds Platzhalter der Formatleiste), jeder Eintrag mit Text
               out.leer = menu ? [...menu.children].filter(i => i.localName != "menuseparator" && !i.getAttribute("label")).length : -1;
@@ -8546,8 +8554,8 @@ def compose_checks(m, results):
               and all(not o.get("bad") for o in res["breiten"]) and res["breiten"][0].get("more")
               and {"spellingButton", "button-save"} <= set(res.get("menue", [])) and res.get("hits") == erwartet and len(erwartet) >= 3
               and res.get("leer") == 0 and res.get("probe") == 2 and res.get("probeWahl") == "b" and res.get("symbole") is True
-              and res.get("probeHaken") == [True, False]
-              and res.get("enc") == {"an": "true", "typ": "checkbox", "tech": "true", "sig": "true", "sub": "true"}
+              and res.get("symbolVor") is False and res.get("probeHaken") == [True, False]
+              and res.get("enc") == {"an": "true", "typ": "checkbox", "tech": "true", "sig": "true", "sub": "true", "wahl": "enc"}
               and res.get("kontakte") is True and all(n > 3 or (n == -1 and res.get("os") == "WINNT") for n in res.get("unter", [0])))
         return ok, f"{res}"
     check("Verfassen schmal: Mindestbreite wie das Vorbild, bei ihr, 300, 450 und 600 keine Kapsel halb oder unter Ampel bzw. Fensterknöpfen, Formatleiste einzeilig, » löst die ausgeblendeten Funktionen aus", compose_narrow, results)

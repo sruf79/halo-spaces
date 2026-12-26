@@ -667,7 +667,16 @@ function statusCompose(win) {
   };
   const poll = win.setInterval(falle, 250);
   falle();
+  // „View › Toolbars › Status Bar“ wirkt nicht mehr (die Leiste bleibt immer aus): Eintrag ausblenden, beim Abschalten zurück
+  const leisteEintrag = doc.getElementById("menu_showTaskbar");
+  const eintragWar = leisteEintrag?.hidden;
+  if (leisteEintrag) {
+    leisteEintrag.hidden = true;
+  }
   return () => {
+    if (leisteEintrag && eintragWar === false) {
+      leisteEintrag.hidden = false;
+    }
     win.clearInterval(poll);
     win.removeEventListener("compose-send-message", onSend, true);
     mo.disconnect();

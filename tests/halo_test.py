@@ -9353,13 +9353,27 @@ def compose_checks(m, results):
             // F6
             await till(() => Array.isArray(cw.gFocusAreas), 3000);
             out.f6 = (cw.gFocusAreas || []).map(a => a.root?.id).filter(i => i == "status-bar").length;
-            out.nachher = edit(); return out; });""")
+            // „View › Toolbars › Status Bar“ wirkt nicht (Leiste immer aus): ausgeblendet; das Abschalten des Bausteins
+            // (wie beim Deaktivieren von halo.spaces) bringt ihn zurück (Gegenlesen 26.12.2026)
+            const eintrag = cd.getElementById("menu_showTaskbar");
+            out.eintrag = eintrag ? eintrag.hidden : null;
+            const { ExtensionParent } = ChromeUtils.importESModule("resource://gre/modules/ExtensionParent.sys.mjs");
+            const g = ExtensionParent.GlobalManager.getExtension("@ADDON@").experimentAPIManager.global;
+            const alt = el(); alt?.remove();
+            try {
+              if (eintrag) eintrag.hidden = false;
+              const ab = Cu.evalInSandbox("statusCompose", g)(cw);
+              out.eintragNeu = eintrag ? eintrag.hidden : null;
+              ab(); out.eintragAus = eintrag ? eintrag.hidden : null;
+            } finally { if (alt) area.append(alt); if (eintrag) eintrag.hidden = true; }
+            out.nachher = edit(); return out; });""".replace("@ADDON@", ADDON_ID))
         h = res.get("hand", {})
         ok = (res.get("fehlt") == "weg" and res.get("leiste") == "none" and res.get("kurz") == ["weg"] * 3 and res.get("auto") == "weg" and res.get("vor") == "weg"
               and abs(h.get("w", 0) - 260) <= 1 and abs(h.get("bar", 0) - 228) <= 1 and abs(h.get("unten", 0) - 12) <= 1 and abs(h.get("mitte", 9)) <= 1
               and h.get("op") == "1" and h.get("pe") == "none" and h.get("rad") == "14px" and h.get("bg") not in ("rgba(0, 0, 0, 0)", "transparent")
               and h.get("txt") == "Copying message to Drafts…" and res.get("prozent") == "40%" and res.get("ende") == "weg" and res.get("senden") == "laeuft"
-              and res.get("f6") == 0 and res.get("vorher") == res.get("nachher") == res.get("handMail"))
+              and res.get("f6") == 0 and res.get("vorher") == res.get("nachher") == res.get("handMail")
+              and res.get("eintrag") is True and res.get("eintragNeu") is True and res.get("eintragAus") is False)
         return ok, f"{res}"
     check("Verfassen: Baustein unten im Text (Kapsel 260 mit Balken 228 und Text, 12 über dem Rand, Klicks gehen durch): Senden sofort, Speichern von Hand "
           "erst nach 0,5 s, kurzes Speichern und automatisches Sichern nie, am Ende sofort weg, Mailtext verschiebt sich nicht, F6 ohne Statusleiste", compose_progress_baustein, results)

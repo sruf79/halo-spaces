@@ -20546,7 +20546,10 @@ def server_checks(m, results):
                 fb.showStatusString("Probe: Nachricht 2 von 5");
                 await bis(() => phase() == "laeuft", "Baustein läuft", 3000);
                 await ruhig(400); // Einblenden (0,2 s) abwarten
-                const p = R(pane), sp = R(piece.querySelector(".mc-status-spur")), tx = piece.querySelector(".mc-status-text");
+                // waagrecht ab der grauen Fläche gemessen: die Trennlinie zur Mailliste (border-inline-end 1 px von
+                // #folderPane) gehört nicht zum Rand der Ordnerliste, Balken und Text stehen in der Fläche davor
+                const b0 = R(pane), x0 = b0.left + pane.clientLeft, sp = R(piece.querySelector(".mc-status-spur")), tx = piece.querySelector(".mc-status-text");
+                const p = { left: x0, right: x0 + pane.clientWidth, bottom: b0.bottom };
                 out.lauf = { l: Math.round(sp.left - p.left), r: Math.round(p.right - sp.right), h: Math.round(sp.height), top: Math.round(p.bottom - sp.top),
                   fill: anteil(), fillBg: a3.getComputedStyle(piece.querySelector(".mc-status-fuellung")).backgroundColor, accent: farbe("AccentColor"),
                   text: tx.textContent, size: a3.getComputedStyle(tx).fontSize, weight: a3.getComputedStyle(tx).fontWeight,

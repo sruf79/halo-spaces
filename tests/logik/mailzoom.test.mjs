@@ -66,6 +66,31 @@ test("Zoom: wirksame Stufe – Thunderbird rundet die eingestellte auf ganze Tei
   nah(wirksameStufe(1.24, 1.5), 40 / 32);
 });
 
+test("Zoom: wirksame Stufe genau auf der Rundungsgrenze wie Thunderbird (einfache Genauigkeit), gemessene Stufe vor der Rechnung", () => {
+  const { wirksameStufe, gemesseneStufe } = lade();
+  const nah = (a, b) => assert.ok(Math.abs(a - b) < 1e-9, `${a} statt ${b}`);
+  // je Stufe die Zahl, wie sie eingestellt ist, und wie fullZoom sie liefert (einfache Genauigkeit, 1,600000024)
+  const beide = (z, dpr, soll) => [z, Math.fround(z)].forEach(s => nah(wirksameStufe(s, dpr), soll));
+  // 60 / 1,6 = 37,5: Thunderbird rundet auf 38 (vorher aus fullZoom 37, 1,622 statt 1,579, Leerraum unter der Karte)
+  beide(1.6, 1, 60 / 38);
+  // Retina: 80 % wirkt wie 30 / 38 (vorher aus fullZoom 30 / 37), 240 % wie 30 / 12 = 2,5 (vorher 30 / 13, Sprung
+  // in der Endlage)
+  beide(0.8, 2, 30 / 38);
+  beide(2.4, 2, 2.5);
+  // gemessen gilt vor der Rechnung (auch Systemschrift unter Windows und Linux), ohne Messung wird gerechnet
+  nah(wirksameStufe(1.6, 1, 1.5), 1.5);
+  nah(wirksameStufe(1.6, 1, null), 60 / 38);
+  nah(wirksameStufe(1.6, 1, 0), 60 / 38);
+  // Messung: Bildpunkte je CSS-Pixel des Mailtexts geteilt durch die des Dokuments darüber
+  const mp = { contentWindow: { devicePixelRatio: 2 * 30 / 38 }, ownerDocument: { defaultView: { devicePixelRatio: 2 } }, browsingContext: { fullZoom: Math.fround(0.8) } };
+  nah(gemesseneStufe(mp), 30 / 38);
+  nah(gemesseneStufe(mp, 0.8), 30 / 38);
+  // steht der Mailtext noch auf einer anderen Stufe oder ist er entladen: keine Messung
+  assert.equal(gemesseneStufe(mp, 1.25), null);
+  assert.equal(gemesseneStufe({ contentWindow: null, ownerDocument: mp.ownerDocument }), null);
+  assert.equal(gemesseneStufe(null), null);
+});
+
 test("Zoom: der Punkt unter dem Zeiger hängt an der Textstelle, nicht an einer Pixelzahl im Text", () => {
   const { zoomAnkerTeil, zoomAnkerZiel, wirksameStufe } = lade();
   // Zeile 102 bei 100 %: 19 px hoch, Oberkante 1938, Zeiger 9,5 px darunter; bei 1,24 wirkt 1,25 und die Zeile ist

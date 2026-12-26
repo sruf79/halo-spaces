@@ -111,6 +111,8 @@
   --mt-float-radius: 10px;
   --mt-float-shadow: 0 0 15px rgba(0, 0, 0, 0.18);
   --mt-float-rim: rgba(255, 255, 255, 0.5);
+  /* Mailkarte mit dem Finger angehoben: leiser Schatten ohne Größenänderung */
+  --mt-touch-lift-shadow: 0 4px 12px rgba(0, 0, 0, 0.16);
   --mt-radius-row: 10px;
   /* Radius-Stufen: Kapsel (Knöpfe, Suchfelder), Popup (Menüs, Tooltips),
      Eingabefeld; Verwendungen mit dem bisherigen Wert als Ersatz, weil nicht
@@ -479,6 +481,7 @@
     /* auf dunklem Grund trägt der Schatten mehr, die Kante weniger */
     --mt-float-shadow: 0 0 15px rgba(0, 0, 0, 0.5);
     --mt-float-rim: rgba(255, 255, 255, 0.1);
+    --mt-touch-lift-shadow: 0 4px 12px rgba(0, 0, 0, 0.40);
     --mt-text: #F5F5F7;
     --mt-text-secondary: #A1A1A6;
     --mt-text-tertiary: #7C7C80;
@@ -1918,6 +1921,32 @@ hr[is="pane-splitter"]::after {
 
 #threadTree tr[is="thread-card"]:hover .card-container {
   background: var(--mt-hover) !important;
+}
+
+/* Mit dem Finger angehoben (Halten, Ziehen auf einen Ordner): Fläche wie beim Überfahren und ein leiser Schatten,
+   in 120 ms hin und beim Loslassen in 120 ms zurück (mc-touch-held trägt den Übergang noch so lange); gewählte
+   Karten behalten ihre Fläche und bekommen nur den Schatten */
+#threadTree tr[is="thread-card"].mc-touch-held .card-container {
+  transition: background-color 120ms ease-out, box-shadow 120ms ease-out !important;
+}
+
+#threadTree tr[is="thread-card"].mc-touch-lift .card-container {
+  background: var(--mt-hover) !important;
+  box-shadow: var(--mt-touch-lift-shadow) !important;
+}
+
+#threadTree tr[is="thread-card"].mc-touch-lift:is(.selected, [aria-selected="true"]) .card-container {
+  background: var(--mt-selected-unfocused) !important;
+}
+
+#threadTree:focus-within tr[is="thread-card"].mc-touch-lift:is(.selected, [aria-selected="true"]) .card-container {
+  background: var(--mt-selection) !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #threadTree tr[is="thread-card"].mc-touch-held .card-container {
+    transition: none !important;
+  }
 }
 
 #threadTree tr[is="thread-card"].selected .card-container,

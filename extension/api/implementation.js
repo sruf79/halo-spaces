@@ -11029,6 +11029,20 @@ function hookTouchMailDrag(a3, restorers) {
     }
   };
   const marked = () => folders.querySelector(".drop-target.mc-touch-drop");
+  // Rückmeldung beim Anheben: die gehaltene Karte zeigt die Fläche wie beim Überfahren und einen leisen Schatten
+  // (mc-touch-lift); mc-touch-held trägt den Übergang von 120 ms und bleibt nach dem Loslassen so lange, bis die
+  // Karte zurück ist
+  const TOUCH_LIFT_BACK_MS = 120;
+  const liftLook = (ctx, on) => {
+    const { row } = ctx;
+    a3.clearTimeout(ctx.lookTimer);
+    if (on) {
+      row.classList.add("mc-touch-held", "mc-touch-lift");
+      return;
+    }
+    row.classList.remove("mc-touch-lift");
+    ctx.lookTimer = a3.setTimeout(() => row.classList.remove("mc-touch-held"), TOUCH_LIFT_BACK_MS + 30);
+  };
   const unmark = () => marked()?.classList.remove("drop-target", "mc-touch-drop");
   // Ordner unter dem Finger, nur wenn die gezogenen Mails dort hinein dürfen
   const targetAt = (ctx, x, y) => {
@@ -11062,7 +11076,11 @@ function hookTouchMailDrag(a3, restorers) {
     // Anheben ändert die Auswahl nicht: Halten ohne Weg ist das Kontextmenü, und das wählt bei Thunderbird nicht (es
     // merkt die Zeile nur fürs Menü); sonst öffnete langes Drücken die Mail und eine Mehrfachauswahl ginge verloren
     lift(ctx) {
-      return rowIndex(ctx) >= 0;
+      if (rowIndex(ctx) < 0) {
+        return false;
+      }
+      liftLook(ctx, true);
+      return true;
     },
     move(ctx, event) {
       // erster Weg: jetzt wählen wie Thunderbird beim Ziehen mit der Maus (eine nicht gewählte Zeile allein, sonst
@@ -11095,6 +11113,7 @@ function hookTouchMailDrag(a3, restorers) {
     // Ordnerliste unter dem ruhigen Finger, weil ein Ordner dazukommt oder ein Abschnitt klappt, träfe es sonst den
     // Ordner, der jetzt darunter liegt). Ist er weg oder nicht mehr markiert, bleibt alles, wo es ist
     drop(ctx) {
+      liftLook(ctx, false);
       const hit = ctx.target;
       const shown = !!hit && marked() == hit.row && hit.row.isConnected && hit.row.uri == hit.uri;
       unmark();
@@ -11118,7 +11137,8 @@ function hookTouchMailDrag(a3, restorers) {
         MailServices.copy.copyMessages(source, hdrs, hit.folder, isMove, null, a3.top.msgWindow || true, true /* allowUndo */);
       }
     },
-    cancel() {
+    cancel(ctx) {
+      liftLook(ctx, false);
       unmark();
     },
   }, [tree.parentElement]);

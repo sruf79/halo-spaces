@@ -2,6 +2,7 @@
 // ersten Weg; abgelegt wird nur, solange Auswahl und Ziel noch die gemerkten sind
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { lade } from "./lader.mjs";
 
 function ziel(extra = {}) {
@@ -136,7 +137,16 @@ function aufbau({ mails = ["a", "b", "c", "d"], gewaehlt = [], ziele = ["Archiv"
       a3.fire(ev("pointerup", { clientX: x, clientY: y }));
     },
   };
-  return { a3, ansicht, zeilen, ordnerZeilen, ordner, kopien, restorers, g, uhr, flaeche, ev };
+  // Zeitgeber, die bis jetzt fällig wären, laufen lassen
+  const laufen = () => {
+    for (const z of zeitgeber) {
+      if (!z.aus) {
+        z.aus = true;
+        z.fn();
+      }
+    }
+  };
+  return { a3, ansicht, zeilen, ordnerZeilen, ordner, kopien, restorers, g, uhr, flaeche, ev, laufen, zeitgeber };
 }
 
 test("Finger Mail: Anheben ändert die Auswahl nicht (keine Mail öffnen, nichts wählen)", () => {
@@ -278,4 +288,62 @@ test("Finger Mail: wird der markierte Ordner gelöscht, bleibt alles, wo es ist"
   ordner.delete("mailbox://q/Archiv");
   g.los();
   assert.deepEqual(kopien, []);
+});
+
+test("Finger Mail: Anheben zeigt die Karte wie überfahren mit Schatten, Loslassen nimmt es in 120 ms zurück", () => {
+  const { zeilen, zeitgeber, g, laufen } = aufbau({ gewaehlt: [] });
+  const k = () => [...zeilen[1].classList.set].sort();
+  g.down(1);
+  assert.deepEqual(k(), []);
+  g.halten();
+  assert.deepEqual(k(), ["mc-touch-held", "mc-touch-lift"]);
+  g.zuOrdner(1);
+  assert.deepEqual(k(), ["mc-touch-held", "mc-touch-lift"]);
+  g.los();
+  // (die Fläche geht sofort zurück, der Übergang bleibt, bis die Karte zurück ist)
+  assert.deepEqual(k(), ["mc-touch-held"]);
+  const zurueck = zeitgeber.filter(z => !z.aus).map(z => z.ms);
+  assert.ok(zurueck.length == 1 && zurueck[0] >= 120 && zurueck[0] < 200, String(zurueck));
+  laufen();
+  assert.deepEqual(k(), []);
+});
+
+test("Finger Mail: auch Halten ohne Weg und Abbruch durch das System nehmen die Rückmeldung zurück", () => {
+  for (const ende of ["pointerup", "pointercancel"]) {
+    const { a3, zeilen, g, ev, laufen } = aufbau({ gewaehlt: [] });
+    g.down(2);
+    g.halten();
+    assert.ok(zeilen[2].classList.contains("mc-touch-lift"), ende);
+    a3.fire(ev(ende, { clientX: g.lage.x, clientY: g.lage.y }));
+    laufen();
+    assert.deepEqual([...zeilen[2].classList.set], [], ende);
+  }
+});
+
+test("Finger Mail: Wischen vor dem Halten und eine andere Mail in der Zeile zeigen keine Rückmeldung", () => {
+  const a = aufbau({ gewaehlt: [] });
+  a.g.down(1);
+  a.g.zieh(200, 60);
+  a.g.halten();
+  assert.deepEqual([...a.zeilen[1].classList.set], []);
+  const b = aufbau({ gewaehlt: [] });
+  b.g.down(1);
+  b.ansicht.hdrs.unshift({ folder: b.ansicht.hdrs[0].folder, messageKey: "neu" });
+  b.g.halten();
+  assert.deepEqual([...b.zeilen[1].classList.set], []);
+});
+
+test("Finger Mail: Stil der Rückmeldung – Fläche wie überfahren, Schatten hell 16 %, dunkel 40 %, 120 ms, ohne Größenänderung", () => {
+  const uc = readFileSync(new URL("../../chrome/userChrome.css", import.meta.url), "utf8");
+  const hand = uc.slice(0, uc.indexOf("/* ==== Bereiche:"));
+  const schatten = [...hand.matchAll(/--mt-touch-lift-shadow:\s*([^;]+);/g)].map(m => m[1]);
+  assert.deepEqual(schatten, ["0 4px 12px rgba(0, 0, 0, 0.16)", "0 4px 12px rgba(0, 0, 0, 0.40)"]);
+  const regel = sel => hand.match(new RegExp(`${sel.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")} \\{([^}]*)\\}`))?.[1] ?? "";
+  const an = regel('#threadTree tr[is="thread-card"].mc-touch-lift .card-container');
+  assert.match(an, /background: var\(--mt-hover\) !important/);
+  assert.match(an, /box-shadow: var\(--mt-touch-lift-shadow\) !important/);
+  assert.doesNotMatch(an, /transform|scale|margin|padding|width|height/);
+  const weg = regel('#threadTree tr[is="thread-card"].mc-touch-held .card-container');
+  assert.match(weg, /background-color 120ms/);
+  assert.match(weg, /box-shadow 120ms/);
 });

@@ -26087,6 +26087,9 @@ def run_checks(m, version, profile, results):
             out.kept = [await IOUtils.exists(logo), await IOUtils.exists(dir), await IOUtils.exists(logPath)];
           } finally {
             for (const [n, v] of Object.entries(saved)) write(n, v);
+            // (wie oben: das Aufräumen stellte die eigenen Werte zurück und ließ halo.spaces danach nichts mehr
+            // umstellen; die laufende Erweiterung stellt wieder um, sonst blieb das für alle folgenden Prüfungen so)
+            for (const f of ["holdUserPrefs", "syncCalendarDefaults", "syncListView", "syncTitlebar"]) Cu.evalInSandbox(f, g)();
             storeState(state);
             // (wie oben: Thunderbird die Kartenhöhe neu berechnen lassen)
             const rows = P.getIntPref(TB[0], 3);

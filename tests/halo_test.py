@@ -38485,6 +38485,25 @@ Neu
           // Klick auf „Karte drei“: dieselbe Suche, genau diese Mail gewählt
           cw = await openCard();
           const third = [...cw.document.querySelectorAll("#mcRecentMail .mc-recent-row")].find(r => r.textContent.includes("Karte drei"));
+          // nur zur Auskunft (Flackern unter Windows, selected=None): Verlauf ab dem Klick, je Änderung eine Zeile
+          // ms|Ansichten|Ordner|Suchstufe|sucht|Zeilen|Zeile kk-3|gewählte Zeile|gewählte Mail; ändert weder Ablauf noch Ergebnis
+          const diag = { log: [] }; let diagOn = true, diagView = null, diagViews = 0, diagLast = "";
+          const diagT0 = w.performance.now();
+          const diagTick = () => {
+            try {
+              const a = tm.currentAbout3Pane, v = a?.gDBView;
+              if (v && v !== diagView) { diagView = v; diagViews++; }
+              let n = -1, k3 = -1, sel = "", si = "";
+              try { n = v ? v.rowCount : -1; for (let i = 0; i < n && i < 50; i++) { if (v.getMsgHdrAt(i)?.messageId == "kk-3@example.invalid") { k3 = i; break; } } } catch (e) { k3 = "x"; }
+              try { si = a?.threadTree?.selectedIndex; } catch (e) { si = "x"; }
+              try { sel = (v?.hdrForFirstSelectedMessage?.messageId || "").split("@")[0]; } catch (e) { sel = "x"; }
+              const z = [diagViews, String(a?.gFolder?.URI || "").split("/").pop(), a?.document?.documentElement?.getAttribute("mc-search-stage") || "",
+                a?.gViewWrapper?.searching ? 1 : 0, n, k3, si, sel].join("|");
+              if (z != diagLast && diag.log.length < 60) { diagLast = z; diag.log.push(Math.round(w.performance.now() - diagT0) + "|" + z); }
+            } catch (e) { if (diag.log.length < 60) diag.log.push("fehler " + e); }
+            if (diagOn && w.performance.now() - diagT0 < 30000) w.setTimeout(diagTick, 50); // höchstens 30 s, auch wenn die Prüfung vorher abbricht
+          };
+          diagTick();
           third.click();
           await bis(() => tm.currentTabInfo?.mode?.name == "mail3PaneTab", "Mail-Space nach Klick", 6000);
           a3 = tm.currentAbout3Pane;
@@ -38492,9 +38511,12 @@ Neu
           // das Produkt erst nach dem Start der neuen Suche (CI 49634534538 las sonst sofort die alte Auswahl)
           const selId = () => { try { return a3.gDBView?.hdrForFirstSelectedMessage?.messageId || null; } catch { return null; } };
           await bis(() => selId() == "kk-3@example.invalid", "Karte drei gewählt", 10000).catch(() => null);
+          diag.gewaehlt = Math.round(w.performance.now() - diagT0);
           // (bleibt gewählt, wenn die Suche fertig ist)
           await bis(() => !a3.document.documentElement.hasAttribute("mc-search-stage"), "Suche fertig", 10000); await ruhig(800);
           out.selected = selId(); out.capsClick = caps();
+          diagOn = false; diagTick(); diag.ende = Math.round(w.performance.now() - diagT0);
+          if (out.selected != "kk-3@example.invalid") out.diag = diag;
           bar.shadowRoot.getElementById("mc-caps-clear").click(); await ruhig(1000);
           bar.reset?.();
           book.deleteCards([card]);

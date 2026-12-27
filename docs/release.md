@@ -138,7 +138,8 @@ Einträge mit Abnahme-Urteil Rest oder Mangel (die nimmt der Bau; steht ein solc
 | Reihe n/m, Schritt im Release | Notiz „Schritt n in vX.Y.Z enthalten“, „Wartet auf OK“ (Titel „Tests: …“ sind nie Reihen) | Skript, dann Maintainer |
 | Alle Commits auf main (auch als gleicher Patch oder Betreff), noch kein Release | „wartet auf Release“ („In Progress“ wird „Wartet auf Prüfung“) | Skript |
 | Commit nur auf einem Zweig (oder „committet“ ohne Hash) | „wartet auf Zweig“, nach 7 Tagen (`BNR_ZWEIG_TAGE`, ab Statuswechsel) Entscheid | Skript, dann Lauf mit Claude |
-| Gleicher Betreff im Release, aber anderer Patch; bei „Wartet auf Prüfung“ Hash außerhalb „committet“ im Release | Entscheid-Schritt (Schritt 2) | Lauf mit Claude |
+| Gleicher Betreff im Release, aber anderer Patch | Entscheid-Schritt (Schritt 2) | Lauf mit Claude |
+| „Wartet auf Prüfung“ ohne „committet“-Absatz, nur andere Hashes: Commit auf main → „wartet auf Release“, sonst Commit nur auf einem Zweig → „wartet auf Zweig“, sonst nur ein Release-Stand → Entscheid | wie links | Skript, dann Lauf mit Claude |
 | Klammer, alle Teile archiviert | Notiz „alle Teile erledigt, automatisch geschlossen“, Done | Skript |
 | Rest, Teil-Fix, Todo trotz Commit, Revert ohne Vermerk, neuere Arbeit nicht auf main | Entscheid-Schritt (Schritt 2) | Lauf mit Claude |
 | „Wartet auf Prüfung“ ohne einen der Ausgänge oben (Auffangnetz, auch mit vermerkter Rücknahme) | Entscheid-Schritt (Schritt 2) | Lauf mit Claude |
@@ -179,8 +180,11 @@ Bericht, das Skript schreibt, nachdem es Board und Issues neu gelesen hat (nur O
   keine Sperre („ · wartet auf …“ in der Aufwandszeile) und keine Zeile „Offen:“ oder „Rest:“ hat (director 27.12.2026): Board Notiz „erledigt in vX.Y.Z (<Hash>), Aufräumen nach Release
   …“ und Done (nie Reihen n/m, erkannt wie in Schritt 1, Tabelle „Reihe n/m“: Titel „Tests: …“ und Maße sind keine Reihen); Issue `gh issue close --reason completed` mit festem Text „Fixed in <erstes Release mit
   allen Hashes>. Thunderbird installs the update automatically. Thanks for reporting!“ (kein Text von Claude nach außen);
-- **rest**: neuer Eintrag für den Rest, der alte Done; **abnahme**: „Wartet auf Prüfung“ (auch für „gebaut, nur die
-  Prüfung am Gerät fehlt“); **zurueck**: Todo mit Grund (nur dieses Urteil setzt Todo, nie das Skript in Schritt 1);
+- **rest**: neuer Eintrag für den Rest, der alte Done; **abnahme** (auch für „gebaut, nur die Prüfung am Gerät fehlt“):
+  mit Hash, geprüft wie bei „erledigt“, Notiz „committet (<Hash>), zur Abnahme: <was am Gerät zu prüfen ist>“ und „Wartet
+  auf Prüfung“, damit die Abnahme je Lauf ihn als Kandidaten nimmt und Schritt 1 ihn nach „abgenommen“ schließt;
+  **zurueck**: Todo mit Grund (nur dieses Urteil setzt Todo, nie das Skript in Schritt 1), aber nie, wenn im Text ein
+  Commit auf main oder nur auf einem Zweig steht (Release-Stände zählen nicht; dann abgelehnt, der Status bleibt);
 - **maintainer**: „Wartet auf OK“ und Ja/Nein-Frage nach `~/halo-aufgaben/aufraeumen-maintainer.md` (Morgenbrief,
   [handeln]), Notiz „Entscheidung fehlt seit <Datum>: <Frage>“;
 - **offen**/**ausgelassen**: nur für Issues, nur Bericht; bei Board-Einträgen zählen sie als „Board ohne Urteil“ (der
@@ -188,8 +192,8 @@ Bericht, das Skript schreibt, nachdem es Board und Issues neu gelesen hat (nur O
 
 **Ein Urteil je unverändertem Text** (director 27.12.2026): Nach jedem geschriebenen Urteil (maintainer, abnahme,
 zurueck) und nach jedem Auftrag an den director steht eine Zeile in `~/halo-nacht/aufraeumen-gefragt.txt`; ein Eintrag mit
-unverändertem Text (ohne die Notizen der Abläufe nach dem Release) kommt weder wieder in den Auftrag an Opus noch wieder
-zum director. **Portionen:** je 60 Board-Einträge (`AUF_PORTION`) eine Claude-Runde, alle zusammen höchstens 180 Minuten
+unverändertem Text (ohne die Notizen der Abläufe nach dem Release) und unveränderter Lage (Grund und Hash der
+Stand-Datei; ohne Datum) kommt weder wieder in den Auftrag an Opus noch wieder zum director. **Portionen:** je 60 Board-Einträge (`AUF_PORTION`) eine Claude-Runde, alle zusammen höchstens 180 Minuten
 (`AUF_DAUER`); was nicht passt, bleibt fürs nächste Release.
 Schließen wegen Inaktivität bleibt bei `tests/inaktivitaet.sh` und der GitHub-Routine. Board nicht lesbar: nichts tun,
 Meldung an neon; Issues nicht lesbar: nur das Board. Protokoll `~/halo-nacht/aufraeumen-nach-release.log` (geschlossene

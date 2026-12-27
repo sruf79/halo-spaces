@@ -32,8 +32,9 @@
 #   - Reihe n/m (nicht bei Titeln „Tests: …“): Notiz „Schritt n in vX.Y.Z enthalten“, dann „Wartet auf OK“
 #   - ohne Treffer, In Progress oder Wartet auf Prüfung: alle Commits auf main (auch als gleicher Patch oder Betreff) →
 #     „wartet auf Release“ (In Progress wird „Wartet auf Prüfung“); Commit nur auf einem Zweig oder „committet“ ohne Hash →
-#     „wartet auf Zweig“, nach BNR_ZWEIG_TAGE (Standard 7, ab statusSeit) Entscheid; gleicher Betreff im Release oder (nur
-#     Wartet auf Prüfung) Hash außerhalb „committet“ im Release → Entscheid
+#     „wartet auf Zweig“, nach BNR_ZWEIG_TAGE (Standard 7, ab statusSeit) Entscheid; gleicher Betreff im Release → Entscheid;
+#     Wartet auf Prüfung ohne „committet“-Absatz: Hashes der übrigen Absätze in der Reihenfolge Commit auf main („wartet auf
+#     Release“) vor Commit nur auf einem Zweig („wartet auf Zweig“) vor Release-Stand (Entscheid; director 27.12.2026)
 #   - Klammer („(Teil von <Kurz-ID>)“ in Titeln der Teile): kein offener Teil mehr, mindestens einer im Archivverzeichnis,
 #     keine offene Abnahme → Notiz „alle Teile erledigt, automatisch geschlossen“, Done
 #   - Zweifel (Teil-Fix, Revert ohne späteren Vermerk „Fehlversuch“/„zurückgenommen“, Todo mit letztem Vermerk
@@ -45,8 +46,9 @@
 #   - nie angefasst: Wartet auf OK, Pausiert (nur gezählt), Fehlgeschlagen (eigener Weg, tests/fehlversuch.zsh)
 # Stand-Datei ~/halo-aufgaben/board-offen.tsv (HALO_BNR_STAND), bei jedem echten Lauf neu: „<id>\t<abnahme|entscheid>\t<seit>\t
 # <Grund>\t<Hash>\t<Titel>“ (seit aus der alten Datei, sonst heute). Zeilen älter als die Frist: AUFTRAG an den director,
-# je Eintrag und unverändertem Text nur einmal (Zeile „director <id> <Schlüssel>“ in ~/halo-nacht/aufraeumen-gefragt.txt;
-# Schlüssel wie im Aufräumen, ohne die Notizen der Abläufe nach dem Release; director 27.12.2026 Punkt 4).
+# je Eintrag, unverändertem Text und unveränderter Lage nur einmal (Zeile „director <id> <Schlüssel>“ in
+# ~/halo-nacht/aufraeumen-gefragt.txt; Schlüssel aus Text ohne die Notizen der Abläufe nach dem Release, Grund und Hash der
+# Stand-Datei, ohne Datum, gleich wie im Aufräumen; director 27.12.2026 Punkt 4 und Nachbesserung 3).
 # Board nicht lesbar: nichts schließen, Meldung an neon (an_neon), Exitcode 1. Idempotent: geschlossene Einträge sind
 # archiviert, Notizen und Zweifel-Zeilen stehen je Version nur einmal da (zweiter Lauf tut nichts).
 # Zum Proben: HALO_REPO (Checkout), HALO_BNR_BOARD (Befehl statt „zsh tests/board.sh“), HALO_BNR_ZWEIFEL (Datei),
@@ -292,7 +294,7 @@ def hashes_in(a):   # Hashes eines Absatzes ohne „gepusht <Spitze>“ und ohne
         tok = m.group(0)
         if m.start() in push: continue
         art, sha, weg = aufloesen(tok)
-        if art == "fremd" and (tok.isdigit() or m.start() in pick): continue   # Zahlen (Lauf-Nummern) sind keine Hashes
+        if art == "fremd" and ((tok.isdigit() and not sha) or m.start() in pick): continue   # Zahlen ohne Commit (Lauf-Nummern) sind keine Hashes; ein Hash nur aus Ziffern schon
         loes.append((art, sha, weg))
     return loes
 
@@ -328,23 +330,30 @@ def eintrag(it, st, iid, titel, body):
         if st not in ("In Progress", "Wartet auf Prüfung"): return
         if im_rel:
             zweifel(im_rel[0][1][:7], "Commit nicht im Release, aber gleicher Betreff im Release als %s (Patch verändert)" % im_rel[0][1][:7]); return
-        # „committet“-Absätze vor den übrigen: andere Hashes nur, wenn kein „committet“-Absatz da ist (sonst wäre ein
-        # „main daa81dd“ als Stand der Fehlersuche stärker als der eigene Commit)
-        and_rel = [x for x in andere if x[0] in ("bereich", "frueher")] if not commit_abs else []
-        if and_rel:
-            zweifel(and_rel[0][1][:7], "Commit %s steckt im Release, steht aber in keinem „committet“-Absatz" % and_rel[0][1][:7]); return
-        basis = res if commit_abs else andere
-        if basis and all(x[0] == "main" for x in basis):
-            aus("pruefung", iid, basis[-1][1][:7], titel, "alle Commits auf main, wartet auf das Release", st, ""); return
-        fr = [x[1] for x in basis if x[0] == "fremd"]
-        if fr or commit_abs:           # Commit nur auf einem Zweig (oder „committet“ ohne Hash): wartet, nach ZWEIG_TAGE Entscheid
+        def zweig(fr):                 # Commit nur auf einem Zweig (oder „committet“ ohne Hash): wartet, nach ZWEIG_TAGE Entscheid
             seit = status_seit(it) or heute
             h = fr[0][:7] if fr else "-"
             if (heute - seit).days > zweig_tage:
                 zweifel(h, "Commit %s seit %s nicht auf main (über %d Tage nur auf einem Zweig)" % (h if fr else "(ohne Hash)", seit.isoformat(), zweig_tage))
             else:
                 aus("zweig", iid, h, titel, "Commit %s nicht auf main (Status seit %s, Entscheid nach %d Tagen)" % (h if fr else "(ohne Hash)", seit.isoformat(), zweig_tage), st, "")
-            return
+        # „committet“-Absätze vor den übrigen: andere Hashes nur, wenn kein „committet“-Absatz da ist (sonst wäre ein
+        # „main daa81dd“ als Stand der Fehlersuche stärker als der eigene Commit)
+        if commit_abs:
+            if res and all(x[0] == "main" for x in res):
+                aus("pruefung", iid, res[-1][1][:7], titel, "alle Commits auf main, wartet auf das Release", st, ""); return
+            zweig([x[1] for x in res if x[0] == "fremd"]); return
+        # nur Hashes anderer Absätze (nur „Wartet auf Prüfung“): ein Commit nur auf main geht vor einem nur auf einem Zweig,
+        # der vor einem Release-Stand („Stand 0212fe76“ der Fehlersuche); Patch und Betreff zählen als Lage des gefundenen
+        # Commits (director 27.12.2026, Nachbesserung 1)
+        am = [x for x in andere if x[0] == "main"]
+        if am:
+            aus("pruefung", iid, am[-1][1][:7], titel, "Commit auf main (außerhalb „committet“), wartet auf das Release", st, ""); return
+        af = [x[1] for x in andere if x[0] == "fremd"]
+        if af: zweig(af); return
+        ar = [x for x in andere if x[0] in ("bereich", "frueher")]
+        if ar:
+            zweifel(ar[0][1][:7], "Commit %s steckt im Release, steht aber in keinem „committet“-Absatz" % ar[0][1][:7]); return
         return                         # In Progress ohne Commit: der Bau arbeitet daran; Wartet auf Prüfung: Auffangnetz
     neu = min(treffer, key=lambda s: (im_bereich.get(s, len(im_bereich)), s))   # neuester Treffer (Release vor früher)
     kurz = neu[:7]
@@ -473,8 +482,14 @@ done < $T/plan
 typeset -i WAP=$(jq '[.items[] | select(.status == "Wartet auf Prüfung")] | length' $T/board.json 2>/dev/null)
 typeset -a WAP_OHNE
 WAP_OHNE=(${(f)"$(jq -r '.items[] | select(.status == "Wartet auf Prüfung") | .id' $T/board.json 2>/dev/null | grep -vxF -f <(cut -f2 $T/plan) )"})
+# Schlüssel eines Urteils (director 27.12.2026, Nachbesserung 3): Text des Eintrags (ohne die Notizen der Abläufe nach dem
+# Release), Grund und Hash der Stand-Datei, ohne Datum; gleich in tests/aufraeumen-nach-release.zsh (urteil_schluessel)
+urteil_schluessel() {   # <Textschlüssel> <Grund> <Hash>
+  print -rn -- "$1"$'\x1f'"$2"$'\x1f'"$3" | shasum -a 1 | cut -c1-12
+}
 # Stand-Datei: bei jedem echten Lauf ganz neu (abnahme | entscheid), überfällige Zeilen als AUFTRAG an den director,
-# je Eintrag und unverändertem Text nur einmal (director 27.12.2026 Punkt 4; Schlüssel „director <id> <Textschlüssel>“)
+# je Eintrag, unverändertem Text und unveränderter Lage nur einmal (director 27.12.2026 Punkt 4 und Nachbesserung 3;
+# Schlüssel „director <id> <urteil_schluessel>“)
 zmodload zsh/datetime
 typeset -a UEBER UEBER_NEU KEYS_NEU
 typeset -i h0
@@ -485,7 +500,7 @@ for z in $STANDZ; do
   (( (h0 - s0) / 86400 > FRIST )) || continue
   zid=${${(ps:\t:)z}[1]}
   UEBER+=("${${(ps:\t:)z}[6]} (${${(ps:\t:)z}[2]}, seit ${${(ps:\t:)z}[3]})")
-  k="director $zid ${SCHL[$zid]:--}"
+  k="director $zid $(urteil_schluessel "${SCHL[$zid]:--}" "${${(ps:\t:)z}[4]}" "${${(ps:\t:)z}[5]}")"
   grep -qxF -- "$k" $GEFRAGT 2>/dev/null && continue
   UEBER_NEU+=("${UEBER[-1]}") KEYS_NEU+=("$k")
 done

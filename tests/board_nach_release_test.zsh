@@ -245,11 +245,13 @@ git checkout -q -b pz $G~1; git cherry-pick $G >/dev/null 2>&1; git commit -q --
 git checkout -q -b bz v1.0.0; BZ=$(c z.txt 1 "Mail: Suche")   # (gleicher Betreff wie E im Release, anderer Patch)
 git checkout -q main; cd $HIER
 e7=${E[1,7]}
-jq --arg PZ ${PZ[1,7]} --arg BZ ${BZ[1,7]} --arg E $e7 '.items += [
+jq --arg PZ ${PZ[1,7]} --arg BZ ${BZ[1,7]} --arg E $e7 --arg G ${G[1,7]} --arg W $w '.items += [
  {id: "PVTI_p2_patch", status: "Wartet auf Prüfung", title: "Mail: Patch auf main", body: "committet auf pruef/pz (\($PZ))", statusSeit: "2026-11-01T08:00:00Z"},
  {id: "PVTI_p2_betreff", status: "Wartet auf Prüfung", title: "Mail: gleicher Betreff", body: "committet auf pruef/bz (\($BZ))", statusSeit: "2026-11-19T08:00:00Z"},
  {id: "PVTI_p2_andere", status: "Wartet auf Prüfung", title: "Mail: Hash ohne committet", body: "Zweig pruef/q, Commit \($E), gebaut"},
  {id: "PVTI_p2_vorrang", status: "Wartet auf Prüfung", title: "Mail: committet vor Stand", body: "Wo: mail.js (main \($E))\n\ncommittet auf pruef/pz (\($PZ))"},
+ {id: "PVTI_n1_main", status: "Wartet auf Prüfung", title: "Mail: Stand und Commit auf main", body: "Fehlersuche, Stand \($E)\n\nZweig pruef/g, Commit \($G), gebaut"},
+ {id: "PVTI_n1_zweig", status: "Wartet auf Prüfung", title: "Mail: Stand und Commit auf Zweig", body: "Fehlersuche, Stand \($E)\n\nZweig pruef/w, Commit \($W), gebaut", statusSeit: "2026-11-19T08:00:00Z"},
  {id: "PVTI_p2_todo", status: "Todo", title: "Mail: Stand in der Fehlersuche", body: "Fehlersuche, Stand \($E)"},
  {id: "PVTI_p3_ohne", status: "Wartet auf Prüfung", title: "Mail: ohne Commit", body: "gebaut am Laptop, nur die Prüfung am Gerät fehlt"}
 ]' $T/board.json > $T/x && mv $T/x $T/board.json
@@ -259,10 +261,21 @@ pruefe "Punkt 2: Zweig-Hash, gleicher Patch auf main (Tabelle bis origin/main): 
 pruefe "Punkt 2: gleicher Betreff im Release, Patch verändert: Entscheid, nie automatisch geschlossen" 'zeile "^Zweifel: PVTI_p2_betreff .*gleicher Betreff im Release als $e7" && ! grep -q PVTI_p2_betreff $T/folge.log'
 pruefe "Punkt 2: Wartet auf Prüfung, Hash nur außerhalb „committet“ im Release: Entscheid, nicht geschlossen" 'zeile "^Zweifel: PVTI_p2_andere .*Commit $e7 steckt im Release, steht aber in keinem" && ! grep -q PVTI_p2_andere $T/folge.log'
 pruefe "Punkt 2: „committet“-Hash geht vor einem Hash aus einem anderen Absatz („main <Hash>“ als Stand)" 'zeile "^wartet auf Release: PVTI_p2_vorrang " && ! zeile "^Zweifel: PVTI_p2_vorrang "'
+pruefe "Nachbesserung 1: außerhalb „committet“: Commit auf main geht vor Release-Stand → wartet auf Release" 'zeile "^wartet auf Release: PVTI_n1_main .*(${G[1,7]})" && ! zeile "^Zweifel: PVTI_n1_main "'
+pruefe "Nachbesserung 1: außerhalb „committet“: Commit nur auf einem Zweig geht vor Release-Stand → wartet auf Zweig" 'zeile "^wartet auf Zweig: PVTI_n1_zweig .*($w)" && ! zeile "^Zweifel: PVTI_n1_zweig "'
 pruefe "Punkt 2: Todo, Hash nur außerhalb „committet“ („Stand …“): unberührt" '! zeile PVTI_p2_todo && ! grep -q PVTI_p2_todo $T/folge.log $T/stand.tsv'
 pruefe "Punkt 3: Wartet auf Prüfung ohne jeden Commit: Auffangnetz, Entscheid in der Stand-Datei" 'zeile "^Zweifel: PVTI_p3_ohne .*Auffangnetz" && grep -q "^PVTI_p3_ohne[[:space:]]entscheid[[:space:]]" $T/stand.tsv'
 pruefe "Punkt 3: jeder Eintrag „Wartet auf Prüfung“ hat einen Ausgang" 'zeile "; Wartet auf Prüfung gesamt [0-9]*, davon ohne Ausgang 0$" && ! zeile "ohne Ausgang:"'
 jq '.items |= map(select(.id | test("^PVTI_p[23]_") | not))' $T/board.json > $T/x && mv $T/x $T/board.json
+
+# --- Nachbesserung 3: AUFTRAG an den director je Text UND Lage (Grund, Hash der Stand-Datei) einmal, ohne Datum ---
+aus=$(HALO_BNR_HEUTE=2027-01-10 lauf 1.1.0)
+pruefe "Nachbesserung 3: überfälliger Entscheid geht an den director" 'zeile "^TROCKEN: an_neon AUFTRAG: .*Mail: Liste Teil C (entscheid"'
+aus=$(HALO_BNR_HEUTE=2027-01-11 lauf 1.1.0)
+pruefe "Nachbesserung 3: gleicher Text, gleiche Lage, anderer Tag: kein zweiter Auftrag" '! zeile "AUFTRAG.*Mail: Liste Teil C"'
+jq '(.items[] | select(.id == "PVTI_todo") | .status) = "In Progress"' $T/board.json > $T/x && mv $T/x $T/board.json
+aus=$(HALO_BNR_HEUTE=2027-01-11 lauf 1.1.0)
+pruefe "Nachbesserung 3: Text gleich, Grund geändert (Status Todo → In Progress): neuer Auftrag" 'zeile "^TROCKEN: an_neon AUFTRAG: .*Mail: Liste Teil C (entscheid"'
 
 # --- Board nicht lesbar: nichts schließen, Meldung an neon, Exitcode 1 ---
 mv $T/board.json $T/board.weg; : > $T/folge.log

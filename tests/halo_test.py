@@ -34685,7 +34685,11 @@ Neu
           Services.prefs.setIntPref("mail.threadpane.listview", 0);
           const a3 = await toMail(); const ad = a3.document;
           a3.displayFolder(f.URI); await bis(() => a3.gFolder?.URI == f.URI && a3.gDBView?.rowCount >= 24, "Ordner Nachruecken angezeigt", 5000);
-          a3.gViewWrapper.sort(Ci.nsMsgViewSortType.byDate, Ci.nsMsgViewSortOrder.descending); await ruhig(1200);
+          // sort() nimmt die Spalten-id, nicht die Sortierart: mit der Zahl war die Ansicht ungültig sortiert, zurückgeholte
+          // Mails landeten am Ende statt an ihrem Platz
+          const { ThreadPaneColumns } = ChromeUtils.importESModule("chrome://messenger/content/ThreadPaneColumns.mjs");
+          a3.gViewWrapper.sort(ThreadPaneColumns.getDefaultColumns().find(c => c.sortKey == "byDate").id, Ci.nsMsgViewSortOrder.descending); await ruhig(1200);
+          if (a3.gDBView.sortType != Ci.nsMsgViewSortType.byDate) throw new Error("Ansicht nicht nach Datum sortiert: " + a3.gDBView.sortType);
           a3.__mcNachrueckSpaet = 1e6;
           const tree = a3.threadTree;
           const subj = i => a3.gDBView.getMsgHdrAt(i)?.mime2DecodedSubject;
@@ -34889,7 +34893,11 @@ Neu
           Services.prefs.setStringPref("extensions.mailcards.discardTo", "trash");
           const a3 = await toMail(); const ad = a3.document;
           a3.displayFolder(f.URI); await bis(() => a3.gFolder?.URI == f.URI && a3.gDBView?.rowCount >= 14, "Ordner Wischen angezeigt", 5000);
-          a3.gViewWrapper.sort(Ci.nsMsgViewSortType.byDate, Ci.nsMsgViewSortOrder.descending); await ruhig(1000);
+          // sort() nimmt die Spalten-id, nicht die Sortierart: mit der Zahl war die Ansicht ungültig sortiert, die neue Mail
+          // landete am Ende statt oben
+          const { ThreadPaneColumns } = ChromeUtils.importESModule("chrome://messenger/content/ThreadPaneColumns.mjs");
+          a3.gViewWrapper.sort(ThreadPaneColumns.getDefaultColumns().find(c => c.sortKey == "byDate").id, Ci.nsMsgViewSortOrder.descending); await ruhig(1000);
+          if (a3.gDBView.sortType != Ci.nsMsgViewSortType.byDate) throw new Error("Ansicht nicht nach Datum sortiert: " + a3.gDBView.sortType);
           const tree = a3.threadTree;
           const subj = i => a3.gDBView.getMsgHdrAt(i)?.mime2DecodedSubject;
           const da = s => [...Array(a3.gDBView.rowCount).keys()].some(i => subj(i) == s);

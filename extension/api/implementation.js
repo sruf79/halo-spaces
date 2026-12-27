@@ -3048,28 +3048,90 @@ function hookZoomWheel(target, current, zoom) {
   return () => target.removeEventListener("wheel", onWheel, options);
 }
 
-// Mailansicht auf Stufe z1; der Punkt unter dem Zeiger bzw. zwischen den Fingern bleibt stehen
+// Wirksame Stufe eines Mailtexts, gemessen: Thunderbird rundet die eingestellte (fullZoom) auf ganze Teiler, unter
+// Linux wirkt 1,24 wie 1,25. Lagen im gezoomten Text rechnen mit dieser Stufe in Pixel des Fensters um
+function mailZoomWirksam(mp) {
+  return (mp.contentWindow?.devicePixelRatio || 1) / (mp.ownerDocument.defaultView?.devicePixelRatio || 1);
+}
+
+// Textstelle unter dem Punkt (x, y in CSS-Pixeln des Mailtexts): das Zeichen dort, sonst das Element (Bild, Fläche),
+// dazu je Richtung die Lage des Punkts zu ihr als Anteil f ihrer Größe plus Abstand d daneben. Thunderbird rundet
+// Zeilenhöhen je Stufe auf ganze Bildpunkte, eine Pixelzahl im Text wandert darum, die Stelle selbst nicht; null ohne
+// Treffer
+function mailZoomStelle(doc, x, y) {
+  let ziel = doc.elementFromPoint(x, y);
+  const cp = ziel?.localName != "img" && doc.caretPositionFromPoint(x, y);
+  const node = cp?.offsetNode;
+  if (node?.nodeType == 3 && node.length) {
+    const range = doc.createRange();
+    const at = o => {
+      range.setStart(node, o);
+      range.setEnd(node, o + 1);
+      return range.getBoundingClientRect();
+    };
+    const o = Math.min(cp.offset, node.length - 1);
+    let q = at(o);
+    // (die Schreibmarke springt ab der halben Breite zum nächsten Zeichen)
+    if (o > 0 && x < q.left) {
+      q = at(o - 1);
+    }
+    if (q.height && y >= q.top - 1 && y <= q.bottom + 1) {
+      ziel = range;
+    }
+  }
+  if (!ziel || ziel == doc.documentElement || ziel == doc.body) {
+    return null;
+  }
+  const q = ziel.getBoundingClientRect();
+  const teil = (start, size, p) => {
+    const f = size > 0 ? Math.max(0, Math.min(1, (p - start) / size)) : 0;
+    return { f, d: p - start - f * size };
+  };
+  return { ziel, x: teil(q.left, q.width, x), y: teil(q.top, q.height, y) };
+}
+
+// Mailansicht auf Stufe z1; die Textstelle unter dem Zeiger bzw. zwischen den Fingern bleibt stehen
 function zoomMessagePane(mp, z1, event) {
   const bc = mp.browsingContext;
   if (!bc) {
     return;
   }
-  const z0 = bc.fullZoom || 1;
   const iw = mp.contentWindow;
-  // im Mailtext liegen clientX/Y in dessen Pixeln (bei Stufe z0); außerhalb um die Mitte der Ansicht
-  const inside = event.target?.ownerDocument == mp.contentDocument;
-  const cx = inside ? event.clientX : (iw?.innerWidth || 0) / 2;
-  const cy = inside ? event.clientY : (iw?.innerHeight || 0) / 2;
-  const px = (iw?.scrollX || 0) + cx;
-  const py = (iw?.scrollY || 0) + cy;
+  const doc = mp.contentDocument;
+  // Stelle der letzten Bewegung weiterverwenden, solange der Zeiger auf demselben Punkt steht und niemand gescrollt hat:
+  // sonst summierten sich die Rundungen über viele kleine Schritte (am Dokument gemerkt, geht mit der Mail)
+  let a = doc?.__mcZoomStelle;
+  if (!a || Math.abs(a.screenX - event.screenX) > 1 || Math.abs(a.screenY - event.screenY) > 1 ||
+      Math.abs(a.scrollX - iw.scrollX) > 1 || Math.abs(a.scrollY - iw.scrollY) > 1) {
+    // im Mailtext liegen clientX/Y in dessen Pixeln (bei der jetzigen Stufe); außerhalb um die Mitte der Ansicht
+    const inside = event.target?.ownerDocument == doc;
+    const cx = inside ? event.clientX : (iw?.innerWidth || 0) / 2;
+    const cy = inside ? event.clientY : (iw?.innerHeight || 0) / 2;
+    const e0 = mailZoomWirksam(mp);
+    // px/py: Punkt in Pixeln der Mailansicht, der stehen bleibt
+    a = { screenX: event.screenX, screenY: event.screenY, px: cx * e0, py: cy * e0, stelle: null };
+    try {
+      a.stelle = doc && mailZoomStelle(doc, cx, cy);
+    } catch {} // gewollt: Mail inzwischen gewechselt
+  }
+  const left = iw?.scrollX || 0, top = iw?.scrollY || 0, e0 = mailZoomWirksam(mp);
   bc.fullZoom = z1;
   MAIL_ZOOM = z1;
   try {
     // zuerst die Breite der Seite für die neue Stufe setzen (sonst erst nach „resize“): bei der ersten Bewegung war die
     // Seite noch so schmal wie die Ansicht, ließ sich waagrecht nicht scrollen, und der Pinch zoomte um den linken Rand.
     // Beides gleich hier, damit die nächste Bewegung von der richtigen Stelle aus rechnet
-    mp.contentDocument?.__mcZoomApply?.();
-    iw?.scrollTo({ left: px - (cx * z0) / z1, top: py - (cy * z0) / z1, behavior: "instant" });
+    doc?.__mcZoomApply?.();
+    const e1 = mailZoomWirksam(mp), s = a.stelle;
+    if (s) {
+      const q = s.ziel.getBoundingClientRect();
+      iw.scrollBy({ left: q.left + s.x.f * q.width + s.x.d - a.px / e1, top: q.top + s.y.f * q.height + s.y.d - a.py / e1, behavior: "instant" });
+    } else {
+      iw.scrollTo({ left: left + a.px / e0 - a.px / e1, top: top + a.py / e0 - a.py / e1, behavior: "instant" });
+    }
+    a.scrollX = iw.scrollX;
+    a.scrollY = iw.scrollY;
+    doc.__mcZoomStelle = a;
   } catch {} // gewollt: Mail inzwischen gewechselt
 }
 
@@ -3153,7 +3215,7 @@ function applyMailZoom(target) {
           // (gleich breite Ansicht: Breite behalten – klassische Scrollleisten zoomen nicht mit und änderten sie sonst
           // je Stufe um ein paar Pixel)
           const pane = Math.round(mp.getBoundingClientRect().width);
-          const base = mdoc.__mcZoomBase && mdoc.__mcZoomPane == pane ? mdoc.__mcZoomBase : Math.round(sc.clientWidth * z);
+          const base = mdoc.__mcZoomBase && mdoc.__mcZoomPane == pane ? mdoc.__mcZoomBase : Math.round(sc.clientWidth * mailZoomWirksam(mp));
           mdoc.__mcZoomPane = pane;
           if (base > 0 && mdoc.__mcZoomBase != base) {
             mdoc.__mcZoomBase = base;
@@ -3163,7 +3225,7 @@ function applyMailZoom(target) {
             root.style.setProperty("--mc-mail-base", `${base}px`);
           }
           // (Grenze der Bilder: noscroll.css)
-          root.style.setProperty("--mc-mail-zoom", String(z));
+          root.style.setProperty("--mc-mail-zoom", String(mailZoomWirksam(mp)));
         }
         mdoc.__mcFitApply?.();
       } catch {} // gewollt: Mail schon entladen
@@ -3188,6 +3250,7 @@ function applyMailZoom(target) {
         root.style.removeProperty("--mc-mail-base");
         root.style.removeProperty("--mc-mail-zoom");
         delete mdoc.__mcZoomBase;
+        delete mdoc.__mcZoomStelle;
         delete mdoc.__mcZoomApply;
         delete mdoc.__mcZoomHooked;
       } catch {} // gewollt: Mail schon entladen

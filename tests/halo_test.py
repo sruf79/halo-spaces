@@ -27985,6 +27985,65 @@ def run_checks(m, version, profile, results):
         return ok, f"{res}"
     check("Mailansicht: Zoom vergrößert Text und Grafiken im selben Verhältnis ohne Neuumbruch (waagrecht scrollbar, Kopf unverändert), Stufe gilt für die nächste Mail bis ⌘0, Pinch zoomt um seine Mitte, ⌘ + Mausrad zoomt", mail_zoom, results)
 
+    def mail_zoom_anker():
+        # Einzelmail: beim Zoomen bleibt die Textstelle unter dem Zeiger stehen. Thunderbird rundet die eingestellte
+        # Stufe auf ganze Teiler (1,24 wirkt wie 1,25) und Zeilen auf ganze Bildpunkte; eine Rechnung mit Pixelzahl × Stufe
+        # wanderte darum weit nach oben bzw. unten. Grenze 3 Pixel der Mailansicht: der Scrollstand rastet auf ganze
+        # Bildpunkte (bis 1 px), und clientX/Y des Ereignisses sind ganze CSS-Pixel des Mailtexts (bis 0,5 Pixel × Änderung
+        # der Stufe, hier höchstens 1,5, also unter 1 px); beides summiert sich nicht auf, weil die Stelle bei stehendem
+        # Zeiger dieselbe bleibt. Die Lage wird mit der gemessenen wirksamen Stufe (devicePixelRatio) gerechnet, das gilt
+        # auch unter Linux
+        res = m.js(r"""
+          const { MailServices } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
+          const root = MailServices.accounts.localFoldersServer.rootFolder;
+          if (!root.containsChildNamed("ZoomAnker")) { root.createSubfolder("ZoomAnker", null); await bis(() => root.containsChildNamed("ZoomAnker"), "Ordner ZoomAnker angelegt", 4000); }
+          const f = root.getChildNamed("ZoomAnker"); const lf = f.QueryInterface(Ci.nsIMsgLocalMailFolder);
+          const a3 = await toMail(); a3.displayFolder(f.URI); await bis(() => a3.gFolder?.URI == f.URI && (a3.gDBView?.rowCount > 0 || !f.getTotalMessages(false)), "Ordner ZoomAnker angezeigt", 5000); await ruhig(800);
+          const find = s => { for (let i = 0; i < a3.gDBView.rowCount; i++) if (a3.gDBView.getMsgHdrAt(i).subject == s) return i; return -1; };
+          const add = (n, type, body) => lf.addMessage(`From: Halo <h@example.invalid>\r\nSubject: ${n}\r\nDate: Sat, 17 Oct 2026 12:00:00 +0200\r\nMessage-ID: <halo-${n.replace(/ /g, "-")}@example.invalid>\r\nMIME-Version: 1.0\r\nContent-Type: ${type}; charset=UTF-8\r\n\r\n${body}\r\n\r\n`);
+          if (find("Anker lang") < 0) {
+            add("Anker lang", "text/plain", Array.from({ length: 200 }, (_, i) => `Zeile ${i} einer erfundenen langen Mail mit etwas Text`).join("\r\n"));
+            add("Anker breit", "text/html", "<html><body><table width='1100' style='width:1100px'>" +
+              Array.from({ length: 120 }, (_, i) => `<tr><td width='700'>Angebot ${i} eines erfundenen breiten Newsletters</td><td>Preis ${i} Euro</td></tr>`).join("") + "</table></body></html>");
+            await bis(() => [...f.messages].some(h => h.subject == "Anker breit"), "Testmails ZoomAnker", 4000); a3.displayFolder(f.URI);
+            await bis(() => find("Anker lang") >= 0 && find("Anker breit") >= 0, "Anker-Mails in der Liste", 5000); await ruhig(800);
+          }
+          const md = () => a3.messageBrowser.contentDocument, mp = () => md().getElementById("messagepane");
+          const zoomOf = () => Math.round((mp().browsingContext.fullZoom || 1) * 100) / 100;
+          const wirksam = () => mp().contentWindow.devicePixelRatio / md().defaultView.devicePixelRatio;
+          const textKnoten = s => { const d = mp()?.contentDocument; if (!d?.body) return null; const it = d.createNodeIterator(d.body, 4); let n; while ((n = it.nextNode())) if (n.data.includes(s)) return n; return null; };
+          // Mitte eines Zeichens in Pixeln der Mailansicht (a3)
+          const lage = z => { const p = mp().getBoundingClientRect(), b = a3.messageBrowser.getBoundingClientRect(), q = z.getBoundingClientRect(), s = wirksam();
+            return { x: b.left + p.left + (q.left + q.width / 2) * s, y: b.top + p.top + (q.top + q.height / 2) * s }; };
+          const rad = async (P, dy) => { w.windowUtils.sendWheelEvent(a3.mozInnerScreenX - w.mozInnerScreenX + P.x, a3.mozInnerScreenY - w.mozInnerScreenY + P.y,
+            0, dy, 0, 0, Ci.nsIDOMWindowUtils.MODIFIER_CONTROL, 0, 0, 0); await ruhig(80); };
+          const auf = async (P, soll) => { for (let i = 0; i < 14 && zoomOf() != soll; i++) await rad(P, -Math.round(Math.log(soll / zoomOf()) * 100)); await ruhig(400); };
+          const out = {};
+          // Mail, gesuchter Text, Zeichen darin, Höhe im Bild als Anteil der Ansicht
+          const faelle = [["Anker lang", "Zeile 90 ", 20, 0.5], ["Anker lang", "Zeile 120 ", 0, 0.92], ["Anker breit", "Angebot 60 ", 2, 0.5], ["Anker breit", "Preis 40 ", 2, 0.3]];
+          try {
+            for (const [mail, text, offset, hoehe] of faelle) {
+              a3.threadTree.selectedIndex = find(mail); await bis(() => a3.messageBrowser.contentWindow.gMessage?.subject == mail, "Mail " + mail + " geladen", 6000);
+              await until(() => textKnoten(text)); await ruhig(800);
+              const d = mp().contentDocument, cw = mp().contentWindow, node = textKnoten(text), zeichen = d.createRange();
+              const o = node.data.indexOf(text) + offset; zeichen.setStart(node, o); zeichen.setEnd(node, o + 1);
+              cw.scrollTo(0, 0); cw.scrollTo(0, zeichen.getBoundingClientRect().top - cw.innerHeight * hoehe); await ruhig(400);
+              const P = lage(zeichen), r = { mail, text, fit: d.body.style.zoom || "", stufen: [] };
+              for (const soll of [1.24, 1.52, 1.94, 2.5, 1.7, 1.23, 1]) {
+                await auf(P, soll);
+                const L = lage(zeichen);
+                r.stufen.push({ soll, z: zoomOf(), dx: Math.round((L.x - P.x) * 10) / 10, dy: Math.round((L.y - P.y) * 10) / 10 });
+              }
+              (out.faelle ||= []).push(r);
+            }
+          } finally { if (mp()?.browsingContext) mp().browsingContext.fullZoom = 1; await ruhig(300); }
+          return out;""")
+        faelle = res.get("faelle") or []
+        ok = (len(faelle) == 4 and all(f["fit"] not in ("", "1") for f in faelle if f["mail"] == "Anker breit")
+              and all(abs(s["z"] - s["soll"]) <= 0.015 and abs(s["dx"]) <= 3 and abs(s["dy"]) <= 3 for f in faelle for s in f["stufen"]))
+        return ok, f"{res}"
+    check("Mailansicht: Pinch und ⌘ + Mausrad halten in der Einzelmail die Textstelle unter dem Zeiger fest, auch am Rand und in breiten verkleinerten Mails", mail_zoom_anker, results)
+
     def conversation_zoom():
         # Pinch (Strg-Rad) und ⌘ + Mausrad über den Karten einer Konversation: beide Mails wachsen, die Karten mit
         res = m.js(READING_JS + r"""

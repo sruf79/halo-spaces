@@ -1881,6 +1881,71 @@ def maillist_checks(m, results):
         return ok, f"{res}"
     check("Mailliste: Gruppenköpfe (Heute, Gestern …) ganz lesbar, halbfett, ohne Absenderbild; erste Mail jeder Gruppe sichtbar", group_headers, results)
 
+    def list_placeholder():
+        # „No message found“ nur, wenn der Ordner fertig geladen und leer ist. Thunderbird zeigt den Hinweis in jeder
+        # neu aufgebauten Mailansicht, bevor es den Ordner geöffnet hat (wie beim Start): neuer Mail-Tab, jede Änderung
+        # und jedes Bild festhalten
+        res = m.js(MAILLIST_JS + r"""
+          await showFolder(); await asCards();
+          const sichtbar = doc => { const e = doc.getElementById("placeholderNoMessages");
+            return !!e && !e.hidden && e.getBoundingClientRect().height > 0 && doc.defaultView.getComputedStyle(e).visibility != "hidden"; };
+          const bilder = { gezeigt: 0, sichtbar: 0 };
+          let neu = null;
+          const obs = { observe: doc => { if (!doc.documentURI?.startsWith("about:3pane")) return;
+            const win = doc.defaultView;
+            win.addEventListener("DOMContentLoaded", () => {
+              neu = win;
+              const bild = () => { const slot = doc.querySelector('#threadTree slot[name="placeholders"]');
+                if (slot?.classList.contains("show")) { bilder.gezeigt++; if (sichtbar(doc)) bilder.sichtbar++; } };
+              new win.MutationObserver(bild).observe(doc.documentElement, { attributes: true, subtree: true });
+              const takt = () => { bild(); if (!win.closed) win.requestAnimationFrame(takt); }; takt();
+            }, { once: true }); } };
+          Services.obs.addObserver(obs, "document-element-inserted");
+          const vorher = new Set(tm.tabInfo);
+          let geladen = 0;
+          try {
+            tm.openTab("mail3PaneTab", { folderURI: list.URI, background: false });
+            await bis(() => neu?.wrappedJSObject.gDBView?.rowCount > 0 && neu.wrappedJSObject.dbViewWrapperListener.allMessagesLoaded, "neuer Mail-Tab geladen", 10000);
+            await ruhig(600);
+            geladen = neu.wrappedJSObject.gDBView.rowCount;
+          } finally {
+            Services.obs.removeObserver(obs, "document-element-inserted");
+            for (const tab of [...tm.tabInfo]) if (!vorher.has(tab)) tm.closeTab(tab);
+            await ruhig(600);
+          }
+          const leer = await folder("Leer-Liste", []);
+          const erscheint = async () => { await until(() => sichtbar(ad), 4000); return sichtbar(ad); };
+          a3.displayFolder(leer.URI);
+          const leerSichtbar = await erscheint();
+          // ohne Signal (Merkmal fehlt) bleibt er zunächst verborgen, erscheint aber von selbst
+          const hinweis = ad.getElementById("placeholderNoMessages"), tree = a3.threadTree;
+          tree.removeAttribute("data-mc-loaded");
+          const ohneSignal = !sichtbar(ad);
+          hinweis.getAnimations().forEach(x => x.finish());
+          const spaet = sichtbar(ad);
+          tree.setAttribute("data-mc-loaded", "");
+          // Schnellfilter ohne Treffer
+          await showFolder();
+          if (!ad.getElementById("quick-filter-bar").checkVisibility()) cmd("cmd_toggleQuickFilterBar");
+          const feld = ad.getElementById("qfb-qs-textbox");
+          feld.dispatchEvent(new a3.CustomEvent("autocomplete", { detail: "gibtesnichtxyz" }));
+          await until(() => a3.gDBView?.rowCount === 0, 6000);
+          const filterSichtbar = await erscheint();
+          a3.goDoCommand("cmd_resetQuickFilterBar"); await until(() => a3.gDBView?.rowCount > 0, 6000);
+          // letzte Mail gelöscht
+          const eine = await folder("Leer-Liste", [{ id: "halo-ml-weg", from: "Ben Muster <ben@example.invalid>", subject: "Halo Weg", date: ago(1, 9) }]);
+          a3.displayFolder(eine.URI); await bis(() => a3.gDBView?.rowCount === 1, "eine Mail in der Liste", 6000);
+          eine.deleteMessages([...eine.messages], null, true, false, null, false);
+          await until(() => a3.gDBView?.rowCount === 0, 6000);
+          const geloeschtSichtbar = await erscheint();
+          await showFolder();
+          return { bilder, geladen, leerSichtbar, ohneSignal, spaet, filterSichtbar, geloeschtSichtbar };""")
+        ok = (res.get("geladen", 0) > 0 and res.get("bilder", {}).get("gezeigt", 0) > 0 and res["bilder"]["sichtbar"] == 0
+              and all(res.get(k) is True for k in ("leerSichtbar", "ohneSignal", "spaet", "filterSichtbar", "geloeschtSichtbar")))
+        return ok, f"{res}"
+    check("Mailliste: Start mit gefülltem Ordner zeigt „No message found“ in keinem Bild; leerer Ordner, Schnellfilter ohne "
+          "Treffer und letzte gelöschte Mail zeigen den Hinweis", list_placeholder, results)
+
     def cards_two_rows():
         # Karten immer zweizeilig: wer in Thunderbird 3 Zeilen gewählt hatte, bekam Büroklammer
         # und Stern in einer eigenen Zeile unter dem Betreff (GitHub-Issue)

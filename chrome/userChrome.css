@@ -1698,6 +1698,18 @@ hr[is="pane-splitter"]::after {
 
 /* ---------- Mailliste ---------- */
 
+/* „No message found“ erst, wenn der Ordner geladen ist: Thunderbird zeigt den
+   Hinweis schon, solange die Liste beim Start oder beim Durchsuchen noch leer
+   ist. data-mc-loaded setzt die Erweiterung (hookListPlaceholder); bleibt das
+   Signal aus, erscheint der Hinweis nach 10 s trotzdem */
+@keyframes mc-list-wait {
+  from, to { visibility: hidden; }
+}
+
+#threadTree:not([data-mc-loaded]) #placeholderNoMessages {
+  animation: mc-list-wait 10s;
+}
+
 #threadPane,
 #threadTree,
 #threadTree table,

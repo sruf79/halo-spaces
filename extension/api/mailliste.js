@@ -2003,6 +2003,29 @@ class EnhancerMailliste {
     }
   }
 
+  // Thunderbird zeigt „No message found“, sobald die Liste keine Zeile hat –
+  // auch solange es den Ordner noch gar nicht geöffnet hat (beim Start) oder
+  // noch lädt bzw. durchsucht. data-mc-loaded an der Liste sagt „fertig
+  // geladen“; ohne das Merkmal hält userChrome.css den Hinweis zurück (höchstens
+  // 10 s, falls das Signal ausbleibt). Thunderbird meldet „showplaceholder“ bei
+  // jedem Neuzeichnen der leeren Liste, auch nach dem Laden
+  hookListPlaceholder(win) {
+    const tree = win.threadTree;
+    const mark = () => {
+      // (Xray-Hülle: Getter wie „searching“ nur am Objekt der Seite sichtbar)
+      const page = win.wrappedJSObject || win;
+      const view = page.gViewWrapper;
+      tree.toggleAttribute("data-mc-loaded",
+        !!view && !view.searching && !!page.dbViewWrapperListener?.allMessagesLoaded);
+    };
+    mark();
+    tree.addEventListener("showplaceholder", mark);
+    this.addWinRestorer(win, () => {
+      tree.removeEventListener("showplaceholder", mark);
+      tree.removeAttribute("data-mc-loaded");
+    });
+  }
+
   patch(win, attempt) {
     // Merkmal an der Seite selbst: lädt Thunderbird die Mailansicht neu, bleibt
     // das Fensterobjekt dasselbe, die Seite (und ihre Karten) aber ist neu
@@ -2057,6 +2080,7 @@ class EnhancerMailliste {
     });
     safely("conversation", () => this.hookConversation(win));
     safely("empty pane", () => this.hookEmptyPane(win));
+    safely("list placeholder", () => this.hookListPlaceholder(win));
     safely("space key", () => this.hookSpaceKey(win));
     safely("scroll watch", () => {
       const onScroll = () => (this.lastListScroll = Date.now());

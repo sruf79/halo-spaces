@@ -2272,6 +2272,34 @@ function holdUserPrefs(firstInstall = false) {
   }
 }
 
+// Senden wie Apple Mail (kein Fenster „Nachricht wird gesendet“, Mail geht im Hintergrund hinaus) nur als Vorgabe:
+// gilt, solange halo.spaces läuft, und ist nach einem Start ohne halo.spaces von selbst weg; wer einen Wert selbst
+// gesetzt hat, behält ihn (director 27.12.2026). Ältere Fassungen setzten Nutzerwerte und merkten sich den Wert davor
+// (…Saved): steht noch der Wert von halo.spaces da, kommt der gemerkte zurück, sonst bleibt die Wahl des Nutzers.
+// Gibt den Aufräumer zurück, der die vorherigen Vorgaben wiederherstellt
+const SEND_PREFS = [
+  ["mailnews.show_send_progress", "extensions.mailcards.sendProgressSaved", false, true],
+  ["mailnews.sendInBackground", "extensions.mailcards.sendBackgroundSaved", true, false],
+];
+function applySendDefaults(prefs, defaults) {
+  const before = [];
+  for (const [pref, saved, value, def] of SEND_PREFS) {
+    if (prefs.prefHasUserValue(saved)) {
+      const was = prefs.getBoolPref(saved, def);
+      prefs.clearUserPref(saved);
+      if (prefs.prefHasUserValue(pref) && prefs.getBoolPref(pref, def) === value) {
+        if (was === def) prefs.clearUserPref(pref);
+        else prefs.setBoolPref(pref, was);
+      }
+    }
+    before.push([pref, defaults.getBoolPref(pref, def)]);
+    defaults.setBoolPref(pref, value);
+  }
+  return () => {
+    for (const [pref, v] of before) defaults.setBoolPref(pref, v);
+  };
+}
+
 // Kontaktbilder mit einem Schalter statt „Logos from sender websites“, „Photos from the Contacts app“ und „Show
 // Contact Photo“ im Menü der Mailliste: einmalige Übernahme beim Start, vor dem ersten Lesen des neuen Werts. War
 // „Show Contact Photo“ aus, bleibt der Schalter aus; waren die Logos von Absender-Websites ausgeschaltet, steht er
@@ -12544,29 +12572,13 @@ class CardEnhancer {
     // Mail geht im Hintergrund über den Postausgang hinaus, ohne Fenster
     // „Nachricht wird gesendet“. Thunderbird meldet Fehler dabei nur in der
     // Aktivitätsanzeige – darum zeigt sendErrors() sie selbst als Dialog.
-    // Die vorherigen Werte werden gemerkt und beim Ausschalten wiederhergestellt.
-    runSteps([
-      ["mailnews.show_send_progress", "extensions.mailcards.sendProgressSaved", false, true],
-      ["mailnews.sendInBackground", "extensions.mailcards.sendBackgroundSaved", true, false],
-    ].map(([pref, saved, value, def]) => [pref, () => {
-      if (!Services.prefs.prefHasUserValue(saved)) {
-        Services.prefs.setBoolPref(saved, Services.prefs.getBoolPref(pref, def));
-      }
-      Services.prefs.setBoolPref(pref, value);
-      this.restorers.push(() => {
-        if (!Services.prefs.prefHasUserValue(saved)) {
-          return;
-        }
-        const was = Services.prefs.getBoolPref(saved, def);
-        Services.prefs.clearUserPref(saved);
-        if (was == def) {
-          Services.prefs.clearUserPref(pref);
-        } else {
-          Services.prefs.setBoolPref(pref, was);
-        }
-      });
-    }]), "start");
-    this.sendErrors();
+    // Beide Werte nur als Vorgabe (applySendDefaults) und erst, wenn der eigene
+    // Dialog angemeldet ist: sonst blieben Sendefehler ungemeldet
+    if (this.sendErrors()) {
+      runSteps([["sendDefaults", () => {
+        this.restorers.push(applySendDefaults(Services.prefs, Services.prefs.getDefaultBranch("")));
+      }]], "start");
+    }
     this.flushOutbox();
     SendLater.start();
     // Einmal nach der Erstinstallation begrüßen: was halo.spaces ändert und wo

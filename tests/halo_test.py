@@ -13036,7 +13036,8 @@ def calendar_checks(m, results):
             w.switchToView("day"); w.currentView().goToDay(cal.dtz.now()); await ruhig(1200);
             const db = await find("#day-view calendar-event-box"); out.day = db && stripe(db);
             // „Month“ auf dem Weg der Nutzer (switchCalendarView): die Mehrwochen-Ansicht
-            w.switchCalendarView("month"); await ruhig(1200);
+            w.switchCalendarView("month"); { const mv = w.currentView().wrappedJSObject || w.currentView(); await bis(() => !mv.__mcQueue && !mv.querySelector(".mc-mw-mask"), "Month ruhig", 6000); }
+            out.monthView = w.currentView().id;
             const mb = await find("#multiweek-view calendar-month-day-box-item"); out.month = mb && stripe(mb);
           } finally {
             try { await c.deleteItem(saved); } catch {}
@@ -13046,9 +13047,9 @@ def calendar_checks(m, results):
         def good(x):
             return (bool(x) and x["shadow"] == "none" and x["content"] != "none" and x["w"] == res["month"]["w"]
                     and x["radius"] == res["month"]["radius"] and x["h"] >= x["boxH"] - 8)
-        ok = bool(res.get("month")) and good(res.get("week")) and good(res.get("day")) and res.get("weekSel", "").startswith("rgba(255, 255, 255")
+        ok = res.get("monthView") == "multiweek-view" and bool(res.get("month")) and good(res.get("week")) and good(res.get("day")) and res.get("weekSel", "").startswith("rgba(255, 255, 255")
         return ok, f"{res}"
-    check("Woche/Tag: Termine mit frei stehendem, rundem Farbstrich wie in der Monatsansicht (keine Klammer), ausgewählt weiß", event_stripe, results)
+    check("Woche/Tag: Termine mit frei stehendem, rundem Farbstrich wie in „Month“ (keine Klammer), ausgewählt weiß", event_stripe, results)
 
     def event_tooltip():
         # Tooltip eines Termins wie die übrigen Popups (12 px, deckende Menüfläche, ohne Rand und Schatten);
@@ -13090,7 +13091,8 @@ def calendar_checks(m, results):
             tip.addEventListener("popupshowing", w.__noTip.fn); }
           w.__noTip.log.length = 0;
           // „Month“ auf dem Weg der Nutzer (switchCalendarView): die Mehrwochen-Ansicht
-          if (VIEW == "week") await toWeek(); else { w.switchCalendarView("month"); await ruhig(1200); }
+          if (VIEW == "week") await toWeek(); else { w.switchCalendarView("month"); { const mv = w.currentView().wrappedJSObject || w.currentView(); await bis(() => !mv.__mcQueue && !mv.querySelector(".mc-mw-mask"), "Month ruhig", 6000); } }
+          if (VIEW != "week" && w.currentView().id != "multiweek-view") return null;
           const box = await till(() => [...d.querySelectorAll(VIEW == "week" ? "#week-view calendar-event-box" : "#multiweek-view calendar-month-day-box-item")]
             .find(b => vis(b) && /Halo Hovertermin/.test(b.textContent)), 5000);
           if (!box) return null;
@@ -13123,7 +13125,7 @@ def calendar_checks(m, results):
         ok = all(out.get(v) and out[v]["state"] == "closed" and out[v]["log"] and all(a and p for a, p in out[v]["log"]) for v in ("week", "month"))
         return ok, f"{out}"
     # nach=: im vollen Lauf folgt sie auf die Tooltip-Prüfung (im selben Teil wie im vollen Lauf, das Fenster ist dort aktiv)
-    check("Kalender: Termine in Woche und Monat ohne Tooltip beim Überfahren", event_no_hover_tooltip, results,
+    check("Kalender: Termine in Woche und „Month“ ohne Tooltip beim Überfahren", event_no_hover_tooltip, results,
           nach="Kalender: Termin-Tooltip als Popup-Fläche ohne Rand und Schatten, Titel fett, Zeit und Ort ohne Feldnamen")
 
     def narrow_heads():
@@ -25944,6 +25946,7 @@ def run_checks(m, version, profile, results):
               await toCalendar(); w.switchCalendarView("month"); await Promise.race([w.currentView().ready, wait(4000)]);
               w.currentView().goToDay(cal.createDateTime(%s));
               { const mv = w.currentView().wrappedJSObject || w.currentView(); await bis(() => !mv.__mcQueue && !mv.querySelector(".mc-mw-mask"), "Month ruhig", 6000); } await ruhig(1200);
+              if (w.currentView().id != "multiweek-view") throw new Error("nicht in Month: " + w.currentView().id);
               const box = [...d.querySelectorAll("#multiweek-view calendar-month-day-box")].find(b => b.date
                 && b.date.year * 10000 + (b.date.month + 1) * 100 + b.date.day == Number(%s));
               const r = box.getBoundingClientRect();
@@ -25952,7 +25955,7 @@ def run_checks(m, version, profile, results):
             pointer(x, y, 0)
             r = read("Halo Zone")
             want = f"{day[:4]}-{day[4:6]}-{day[6:]}"
-            cases.append((f"{zone} Monat {day}", r.get("saved") == want and r.get("shown") == want, r))
+            cases.append((f"{zone} in „Month“ {day}", r.get("saved") == want and r.get("shown") == want, r))
         def plus(zone):
             want = m.js(r'''await toCalendar(); w.switchToView("week"); await ruhig(600);
               const now = cal.dtz.now().getInTimezone(cal.dtz.defaultTimezone);
@@ -35829,7 +35832,7 @@ Neu
             await size(600); await toEdge(); out.calBefore = state();
             // „Month“ auf dem Weg der Nutzer (switchCalendarView): die Mehrwochen-Ansicht
             w.switchCalendarView("month"); await after();
-            out.cal = { ...state(), box: Math.round(d.getElementById("calendarDisplayBox").getBoundingClientRect().right) };
+            out.cal = { ...state(), view: w.currentView().id, box: Math.round(d.getElementById("calendarDisplayBox").getBoundingClientRect().right) };
           } finally {
             Services.prefs.clearUserPref("extensions.mailcards.taskView");
             for (const t of [...tm.tabInfo].slice(1)) tm.closeTab(t);
@@ -35840,7 +35843,7 @@ Neu
         def gut(n, extra):
             return bool(n) and n["inner"] >= n["min"] - 1 and n["scroll"] <= n["inner"] + 1 and extra(n) and (linux or n["right"] <= res["end"] + 2)
         ok = (gut(res.get("task"), lambda n: n["cols"] == 3 and n["colsEnd"] <= min(n["inner"], n["end"]) + 1)
-              and gut(res.get("cal"), lambda n: n["box"] <= n["inner"] + 1))
+              and gut(res.get("cal"), lambda n: n["view"] == "multiweek-view" and n["box"] <= n["inner"] + 1))
         return ok, f"{res}"
     check("Spaces: Ansicht wechseln bei schmalem Fenster am rechten Bildschirmrand – Fenster wird breit genug für die neue Ansicht und bleibt im Bildschirm", view_switch_grows_window, results)
 

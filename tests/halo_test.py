@@ -23792,7 +23792,9 @@ def run_checks(m, version, profile, results):
                  "unterhaltung.js": ["ConversationCards", "foldQuotedHistory", "CONVERSATION_PREF"],
                  "oberflaeche.js": ["EnhancerOberflaeche"], "kalenderfenster.js": ["EnhancerKalender"],
                  "halofenster.js": ["EnhancerHaloFenster"], "mailliste.js": ["EnhancerMailliste"],
-                 "mailkarten.js": ["EnhancerMailkarten"], "suchvorschlag.js": ["EnhancerSuchvorschlag", "searchSuggestRows"]}
+                 "mailkarten.js": ["EnhancerMailkarten"], "suchvorschlag.js": ["EnhancerSuchvorschlag", "searchSuggestRows"],
+                 "einstellungen.js": ["hookPrefCategories", "RULES_PANE"],
+                 "einstellseiten.js": ["attachSubnav", "PREF_TOOLS"]}
         # Methoden aus den CardEnhancer-Teilen am laufenden enhancer
         methoden = ["styleSearch", "openQuickCreate", "openHaloWindow", "hookConversation", "decorateHeader", "refreshPreviewsNow",
                     "hookSearchSuggest"]

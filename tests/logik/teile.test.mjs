@@ -23,6 +23,8 @@ export const TEILE = {
   "mailliste.js": ["EnhancerMailliste"],
   "mailkarten.js": ["EnhancerMailkarten"],
   "suchvorschlag.js": ["EnhancerSuchvorschlag", "searchSuggestRows"],
+  "einstellungen.js": ["hookPrefCategories", "RULES_PANE"],
+  "einstellseiten.js": ["attachSubnav", "PREF_TOOLS"],
 };
 
 // Teile von CardEnhancer: Klasse im Teil → einige ihrer Methoden

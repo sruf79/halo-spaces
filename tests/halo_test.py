@@ -34967,6 +34967,10 @@ def run_checks(m, version, profile, results):
     def star_button():
         # Symbolleiste: Verschieben ohne Trennstrich; Markieren als geteilter Stern-Knopf – Stern
         # setzt/entfernt „Starred“ an der Testmail, der Pfeil öffnet das Menü, Hervorhebung je Hälfte
+        # Breite der Mailliste vom Anfang merken und am Ende wiederherstellen: die folgende Prüfung „Knöpfe: Kreis unter
+        # der Maus …“ fand sonst eine breitere Liste vor, und die Mindestbreite des Fensters ließ ihre alte Breite nicht zu
+        vorher = m.js("const p = tm.currentAbout3Pane?.document.getElementById('threadPane'); return { b: w.outerWidth, h: w.outerHeight, "
+                      "liste: p?.getBoundingClientRect().width || 0 };")
         res = m.js(MESSAGE_JS + '''
           await groesse(1500, 900, 1000);
           const hdr = a3.gDBView.hdrForFirstSelectedMessage; if (hdr.isFlagged) { hdr.folder.markMessagesFlagged([hdr], false); await ruhig(300); }
@@ -35011,6 +35015,11 @@ def run_checks(m, version, profile, results):
             hdr.folder.markMessagesFlagged([hdr], false); await ruhig(300);
           }
           return out;''')
+        res["liste"] = m.js(f"""const v = {json.dumps(vorher)}, p = tm.currentAbout3Pane?.document.getElementById("threadPane");
+          const breite = () => p?.getBoundingClientRect().width || 0, a = [w.outerWidth, breite()];
+          // (die Liste wächst und schrumpft mit dem Fenster: um den Unterschied verkleinern bzw. vergrößern)
+          if (v.liste && Math.abs(breite() - v.liste) >= 1) await groesse(Math.round(w.outerWidth - (breite() - v.liste)), w.outerHeight);
+          return {{ vorher: [v.b, v.liste], nachTest: a, jetzt: [w.outerWidth, breite()] }};""")
         tabs_ok = (res.get("tabOther", {}).get("starred") is False and res.get("tabBack", {}).get("starred") is True
                    and res.get("tabAgain", {}).get("starred") is False)
         ok = (tabs_ok and res["moveLine"] == "none" and res["markLine"] != "none" and not res["disabled"] and res["flagged"] and res["starred"]

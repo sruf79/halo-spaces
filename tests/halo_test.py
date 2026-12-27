@@ -11202,7 +11202,7 @@ def folder_checks(m, results):
     def toolbar_menu():
         # Rechtsklick auf die freie Fläche der Toolbar (Maintainer 27.12.2026): zwischen, über und unter den Knöpfen öffnet
         # Thunderbirds Menü der Toolbar mit genau einem Punkt „Customize Toolbar…“ (wie im Menü „View“); auf „Neue
-        # Nachricht“ derselbe Punkt, „Abrufen“ behält sein Menü mit Trennlinie und „Customize Toolbar…“ darunter. Echte,
+        # Nachricht“ derselbe Punkt („Abrufen“ ist ohne Konto gesperrt, sein Menü prüft get_menu im Teil „Testkonto“). Echte,
         # an der Stelle getroffene Rechtsklicks (Marionette-Zeiger), kein erzeugtes Ereignis an einem Element; danach öffnet
         # ein Linksklick auf dieselbe Stelle kein Menü (Ziehen und Doppelklick bleiben Sache der Zeile)
         pts = m.js(r"""
@@ -11214,7 +11214,7 @@ def folder_checks(m, results):
           const knopf = e => { const r = e.querySelector("button").getBoundingClientRect(); return [Math.round(r.left + r.width / 2), Math.round(r.top + r.height / 2)]; };
           return { frei: [[x, mitte], [x, Math.round(rr.top + 3)], [x, Math.round(a.bottom + (rr.bottom - a.bottom) / 2)]],
                    ziele: [[x, mitte], [x, Math.round(rr.top + 3)], [x, Math.round(a.bottom + (rr.bottom - a.bottom) / 2)]].map(([px, py]) => d.elementFromPoint(px, py)?.id || d.elementFromPoint(px, py)?.localName),
-                   neu: knopf(li("write-message")), abrufen: knopf(li("get-messages")) };""")
+                   neu: knopf(li("write-message")) };""")
         if not pts or not pts.get("frei"):
             return False, f"{pts}"
         lies = r"""
@@ -11232,18 +11232,15 @@ def folder_checks(m, results):
             out["frei"].append(m.js(lies % json.dumps("unifiedToolbarMenu")))
         rechts(*pts["neu"])
         out["neu"] = m.js(lies % json.dumps("unifiedToolbarMenu"))
-        rechts(*pts["abrufen"])
-        out["abrufen"] = m.js(lies % json.dumps("toolbarGetMessagesContext"))
         x, y = pts["frei"][0]
         m.pointer([{"type": "pointerMove", "x": x, "y": y, "origin": "viewport"}, {"type": "pointerDown", "button": 0}, {"type": "pointerUp", "button": 0}])
         out["links"] = m.js(r"""await ruhig(400); return [...d.querySelectorAll("menupopup")].filter(p => p.state == "open").map(p => p.id);""")
         label = "Customize Toolbar…"
         ok = (len(out["frei"]) == 3 and all(f.get("state") == "open" and f.get("items") == [label] for f in out["frei"])
               and out["neu"].get("items") == [label]
-              and out["abrufen"].get("state") == "open" and out["abrufen"].get("last") == ["menuseparator:", f"menuitem:{label}"]
               and out["links"] == [])
         return ok, f"{out}"
-    check("Toolbar: Rechtsklick auf die freie Fläche (zwischen, über und unter den Knöpfen) und auf „Neue Nachricht“ öffnet nur „Customize Toolbar…“, „Abrufen“ hat es unter einer Trennlinie, Linksklick öffnet kein Menü",
+    check("Toolbar: Rechtsklick auf die freie Fläche (zwischen, über und unter den Knöpfen) und auf „Neue Nachricht“ öffnet nur „Customize Toolbar…“, Linksklick öffnet kein Menü",
           toolbar_menu, results)
 
     def customize_design():
@@ -20289,6 +20286,29 @@ def server_checks(m, results):
                        items: btn ? null : [...d.querySelectorAll('#unifiedToolbarContent li')].map(l => l.getAttribute("item-id") + ":" + Math.round(l.getBoundingClientRect().width)) };""")
             return res["button"] and res["found"], f"{res} IMAP: {servers.imap.log[-8:]}"
         check("Testkonto: „Abrufen“ holt neue Mail vom Server", get_new, results)
+
+        def get_menu():
+            # Rechtsklick auf „Abrufen“ (Maintainer 27.12.2026, aus toolbar_menu hierher: ohne Konto ist der Knopf gesperrt):
+            # Thunderbirds Menü bleibt, darunter Trennlinie und „Customize Toolbar…“; echter Rechtsklick (Marionette-Zeiger)
+            pt = m.js(r"""
+              await toMail(); await ruhig(600);
+              const li = [...d.querySelectorAll('#unifiedToolbarContent > li[item-id="get-messages"]')].find(l => l.getBoundingClientRect().width);
+              const btn = li?.querySelector("button"), r = btn?.getBoundingClientRect();
+              return btn ? { disabled: btn.disabled, xy: [Math.round(r.left + r.width / 2), Math.round(r.top + r.height / 2)] } : null;""")
+            if not pt or pt.get("disabled") is not False:
+                return False, f"{pt}"
+            x, y = pt["xy"]
+            m.pointer([{"type": "pointerMove", "x": x, "y": y, "origin": "viewport"}, {"type": "pointerDown", "button": 2}, {"type": "pointerUp", "button": 2}])
+            res = m.js(r"""
+              const p = d.getElementById("toolbarGetMessagesContext");
+              await until(() => p.state == "open", 3000); await ruhig(200);
+              const out = { state: p.state, last: [...p.children].filter(c => !c.hidden).slice(-2).map(c => c.localName + ":" + (c.getAttribute("label") || "")) };
+              p.hidePopup(); await until(() => p.state == "closed", 2000); await ruhig(200);
+              return out;""")
+            res["disabled"] = pt["disabled"]
+            ok = res.get("state") == "open" and res.get("last") == ["menuseparator:", "menuitem:Customize Toolbar…"]
+            return ok, f"{res}"
+        check("Testkonto: Rechtsklick auf „Abrufen“ zeigt sein Menü, darunter Trennlinie und „Customize Toolbar…“", get_menu, results)
 
         def send_smtp():
             # Verfassen und Senden: Fenster schließt sofort, die Mail kommt beim SMTP-Server an

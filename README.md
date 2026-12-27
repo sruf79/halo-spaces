@@ -23,7 +23,7 @@
 <p align="center">
   <a href="https://github.com/sruf79/halo-spaces/releases/latest"><b>Download the latest version</b></a>
   &nbsp;·&nbsp; <a href="#installation">Installation</a>
-  &nbsp;·&nbsp; <a href="#whats-new-in-3620">What's new</a>
+  &nbsp;·&nbsp; <a href="#whats-new-in-3631">What's new</a>
 </p>
 
 halo.spaces is **one package** for Thunderbird 153 or newer: the design, its own
@@ -223,6 +223,33 @@ in **Settings → halo.spaces** (including the light and motion in the glass tub
 Changes take effect right away unless noted.
 
 ---------------------------------------------------------------
+
+## What's new in 3.63.1
+
+- **Conversation**: a click on a message counts while the message is still loading, so Delete no longer removes the message selected in the list instead
+- **Message list**: at startup the list stays empty while it loads; "No message found" appears only when the folder is really empty
+- **Zoom**: when you zoom a single message, the text under the pointer stays in place, also in wide newsletters
+- **Toolbar**: buttons with a single symbol are now true circles, all the same size as their neighbors
+
+## What's new in 3.63.0
+
+- **Conversation**: a message is marked as read only after its card was on screen or you clicked it, so new replies stay unread until you see them. Delete, archive, tag, star and the right-click menu always act on the card you selected and never fall back to another message
+- **Calendar**: in Month view the name of the month appears in the grid only while you scroll. Month with two to four weeks opens at the week of the selected day (#94). Search results can be reached with the arrow keys
+- **Calendar**: second reminders also arrive for all-day series and read-only calendars; editing "this and all following" no longer risks duplicate events
+- **Toolbar**: a new checkbox "Show Today Pane button" in Customize Toolbar hides or shows that button everywhere
+- **Linux**: with the window buttons on the left, they no longer overlap the ≡ button, the toolbar or the search field (#92)
+- **Windows and Linux**: Activity is now in the Window menu, and all menu entries start on the same edge
+- **Windows**: a window stretched over two screens keeps its width, and scroll bars stay visible when the system is set to always show them
+- **Settings › Rules**: change the order by dragging or with Alt and the arrow keys, and open the log with "Show Log"
+- **Settings**: locked settings are grayed out, and switches always show the value that is really saved
+- **Turning off or removing halo.spaces**: your own Thunderbird settings from before are restored more completely, and saved logos, contact photo copies and the log are deleted when you remove it
+- **Privacy**: sender logos are fetched only from the sender's main domain, the event window no longer contacts websites for pictures of attendees, and the log no longer contains message or folder addresses unless "Detailed log" is on
+- **Import from Outlook**: an import keeps running when you switch to another space; event series with several changed dates arrive complete
+- **Compose**: replies, drafts and templates keep quoted text unchanged, and Follow Up uses the address the original message was sent from
+- **Search**: a search no longer jumps to another mail tab, and the capsules in the search field can be used without a mouse
+- **Tasks**: details can be edited without a mouse, and repeating tasks with only a due date get the right due date each time
+- **Reliability**: an error in a single step at startup no longer turns off all of halo.spaces
+- **Speed**: the message list and Month view do less work while scrolling
 
 ## What's new in 3.62.0
 

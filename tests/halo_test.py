@@ -1893,6 +1893,71 @@ def maillist_checks(m, results):
         return ok, f"{res}"
     check("Mailliste: Gruppenköpfe (Heute, Gestern …) ganz lesbar, halbfett, ohne Absenderbild; erste Mail jeder Gruppe sichtbar", group_headers, results)
 
+    def list_placeholder():
+        # „No message found“ nur, wenn der Ordner fertig geladen und leer ist. Thunderbird zeigt den Hinweis in jeder
+        # neu aufgebauten Mailansicht, bevor es den Ordner geöffnet hat (wie beim Start): neuer Mail-Tab, jede Änderung
+        # und jedes Bild festhalten
+        res = m.js(MAILLIST_JS + r"""
+          await showFolder(); await asCards();
+          const sichtbar = doc => { const e = doc.getElementById("placeholderNoMessages");
+            return !!e && !e.hidden && e.getBoundingClientRect().height > 0 && doc.defaultView.getComputedStyle(e).visibility != "hidden"; };
+          const bilder = { gezeigt: 0, sichtbar: 0 };
+          let neu = null;
+          const obs = { observe: doc => { if (!doc.documentURI?.startsWith("about:3pane")) return;
+            const win = doc.defaultView;
+            win.addEventListener("DOMContentLoaded", () => {
+              neu = win;
+              const bild = () => { const slot = doc.querySelector('#threadTree slot[name="placeholders"]');
+                if (slot?.classList.contains("show")) { bilder.gezeigt++; if (sichtbar(doc)) bilder.sichtbar++; } };
+              new win.MutationObserver(bild).observe(doc.documentElement, { attributes: true, subtree: true });
+              const takt = () => { bild(); if (!win.closed) win.requestAnimationFrame(takt); }; takt();
+            }, { once: true }); } };
+          Services.obs.addObserver(obs, "document-element-inserted");
+          const vorher = new Set(tm.tabInfo);
+          let geladen = 0;
+          try {
+            tm.openTab("mail3PaneTab", { folderURI: list.URI, background: false });
+            await bis(() => neu?.wrappedJSObject.gDBView?.rowCount > 0 && neu.wrappedJSObject.dbViewWrapperListener.allMessagesLoaded, "neuer Mail-Tab geladen", 10000);
+            await ruhig(600);
+            geladen = neu.wrappedJSObject.gDBView.rowCount;
+          } finally {
+            Services.obs.removeObserver(obs, "document-element-inserted");
+            for (const tab of [...tm.tabInfo]) if (!vorher.has(tab)) tm.closeTab(tab);
+            await ruhig(600);
+          }
+          const leer = await folder("Leer-Liste", []);
+          const erscheint = async () => { await until(() => sichtbar(ad), 4000); return sichtbar(ad); };
+          a3.displayFolder(leer.URI);
+          const leerSichtbar = await erscheint();
+          // ohne Signal (Merkmal fehlt) bleibt er zunächst verborgen, erscheint aber von selbst
+          const hinweis = ad.getElementById("placeholderNoMessages"), tree = a3.threadTree;
+          tree.removeAttribute("data-mc-loaded");
+          const ohneSignal = !sichtbar(ad);
+          hinweis.getAnimations().forEach(x => x.finish());
+          const spaet = sichtbar(ad);
+          tree.setAttribute("data-mc-loaded", "");
+          // Schnellfilter ohne Treffer
+          await showFolder();
+          if (!ad.getElementById("quick-filter-bar").checkVisibility()) cmd("cmd_toggleQuickFilterBar");
+          const feld = ad.getElementById("qfb-qs-textbox");
+          feld.dispatchEvent(new a3.CustomEvent("autocomplete", { detail: "gibtesnichtxyz" }));
+          await until(() => a3.gDBView?.rowCount === 0, 6000);
+          const filterSichtbar = await erscheint();
+          a3.goDoCommand("cmd_resetQuickFilterBar"); await until(() => a3.gDBView?.rowCount > 0, 6000);
+          // letzte Mail gelöscht
+          const eine = await folder("Leer-Liste", [{ id: "halo-ml-weg", from: "Ben Muster <ben@example.invalid>", subject: "Halo Weg", date: ago(1, 9) }]);
+          a3.displayFolder(eine.URI); await bis(() => a3.gDBView?.rowCount === 1, "eine Mail in der Liste", 6000);
+          eine.deleteMessages([...eine.messages], null, true, false, null, false);
+          await until(() => a3.gDBView?.rowCount === 0, 6000);
+          const geloeschtSichtbar = await erscheint();
+          await showFolder();
+          return { bilder, geladen, leerSichtbar, ohneSignal, spaet, filterSichtbar, geloeschtSichtbar };""")
+        ok = (res.get("geladen", 0) > 0 and res.get("bilder", {}).get("gezeigt", 0) > 0 and res["bilder"]["sichtbar"] == 0
+              and all(res.get(k) is True for k in ("leerSichtbar", "ohneSignal", "spaet", "filterSichtbar", "geloeschtSichtbar")))
+        return ok, f"{res}"
+    check("Mailliste: Start mit gefülltem Ordner zeigt „No message found“ in keinem Bild; leerer Ordner, Schnellfilter ohne "
+          "Treffer und letzte gelöschte Mail zeigen den Hinweis", list_placeholder, results)
+
     def cards_two_rows():
         # Karten immer zweizeilig: wer in Thunderbird 3 Zeilen gewählt hatte, bekam Büroklammer
         # und Stern in einer eigenen Zeile unter dem Betreff (GitHub-Issue)
@@ -5463,6 +5528,106 @@ def reading_checks(m, results):
         falsch = {k: res.get(k) for k, v in soll.items() if res.get(k) != v}
         return not falsch, f"falsch: {falsch}; {res}"
     check("Nachrichtenfenster: Konversation – Rechtsklick auf eine nicht umrandete Karte wirkt auf diese Mail (Antworten, Löschen), nicht auf die gezeigte", conversation_window_card_commands, results)
+
+    def conversation_click_while_loading():
+        # Konversation: ein Klick auf eine sichtbare Karte zählt ab dem ersten Bild, auch solange ihre Mailansicht noch
+        # lädt (sichtbar nach der Höchstzeit, beim Blättern, bei neuer Antwort) – vorher verschluckte ihn deren noch
+        # leeres Dokument, die Karte blieb ohne Rahmen und Entf löschte die in der Liste gewählte Mail. Echte Klicks
+        # (Treffertest) Bild für Bild bis zum Laden, ebenso nach dem Neuladen des Mailtexts; dann Klick kurz nach dem
+        # Erscheinen, fertig laden lassen, Entf-Taste: nur die angeklickte Mail ist weg
+        m.cmd("WebDriver:SetTimeouts", {"script": 150000})
+        try:
+            res = m.js((KONV_JS + r"""
+          const eingang = folder("KwEingang"), gesendet = folder("KwGesendet", Ci.nsMsgFolderFlags.SentMail);
+          await ruhig(800);
+          const add = (f, ...a) => f.QueryInterface(Ci.nsIMsgLocalMailFolder).addMessage(mail(...a));
+          if (!eingang.getTotalMessages(false)) {
+            add(eingang, anna, ich, "Halo Kw", "halo-kw-1", null, 100);
+            add(gesendet, ich, anna, "Re: Halo Kw", "halo-kw-2", "halo-kw-1", 60);
+            add(gesendet, ich, anna, "Re: Halo Kw", "halo-kw-3", "halo-kw-1", 30);
+            await bis(() => eingang.getTotalMessages(false) >= 1 && gesendet.getTotalMessages(false) >= 2, "Testmails", 5000);
+          }
+          await index([eingang, gesendet], 3);
+          const a3 = await openFolder(eingang);
+          const top = a3.browsingContext.topChromeWindow;
+          const gewaehlt = () => [...(box(a3)?.querySelectorAll(".mc-conv-card.mc-selected") || [])].map(c => c.dataset.messageId.split("@")[0]).join();
+          const abwaehlen = () => box(a3)?.querySelectorAll(".mc-selected").forEach(c => c.classList.remove("mc-selected"));
+          // Klick mit Treffertest im Hauptfenster, nahe der linken oberen Ecke des Elements
+          const klick = el => {
+            const r = el.getBoundingClientRect(), w2 = el.ownerDocument.defaultView;
+            const x = w2.mozInnerScreenX + r.left + 40 - top.mozInnerScreenX, y = w2.mozInnerScreenY + r.top + 20 - top.mozInnerScreenY;
+            for (const t of ["mousedown", "mouseup"]) {
+              if (top.synthesizeMouseEvent) top.synthesizeMouseEvent(t, x, y, { button: 0, clickCount: 1 }, {});
+              else top.windowUtils.sendMouseEvent(t, x, y, 0, 1, 0);
+            }
+          };
+          const frame = () => new Promise(r => a3.requestAnimationFrame(r));
+          // Mail wählen und auf die eingehängte Ansicht der obersten Karte warten; Konversation gleich sichtbar
+          // (wie nach der Höchstzeit)
+          const oeffnen = async () => {
+            a3.threadTree.selectedIndex = -1; await ruhig(400);
+            a3.threadTree.selectedIndex = [...Array(a3.gDBView.rowCount).keys()].find(k => a3.gDBView.getMsgHdrAt(k)?.messageId.startsWith("halo-kw-1@")) ?? -1;
+            for (let n = 0; n < 600; n++) {
+              await frame();
+              const c = karte(a3, "halo-kw-3"), b = c?.querySelector("browser.mc-conv-browser");
+              if (b?.getBoundingClientRect().height > 40) {
+                box(a3).classList.remove("mc-conv-loading");
+                return [c, b];
+              }
+            }
+            throw new Error("Karte halo-kw-3 nicht erschienen");
+          };
+          const out = {};
+          try {
+            await choose(a3, "halo-kw-1", ["halo-kw-1", "halo-kw-2", "halo-kw-3"]);
+            const [c, b] = await oeffnen();
+            let klicks = 0, verschluckt = 0;
+            for (const t0 = Date.now(); Date.now() - t0 < 10000;) {
+              const fertig = !!c.__mcFitted;
+              abwaehlen(); klick(b); klicks++;
+              if (gewaehlt() != "halo-kw-3") { verschluckt++; }
+              if (fertig) break;
+              await frame();
+            }
+            out.geladen = !!c.__mcFitted; out.verschluckt = verschluckt; out.klicks = klicks;
+            // Mailtext neu laden: derselbe Klick direkt danach
+            const cw = b.contentWindow, mp = () => cw.document.getElementById("messagepane");
+            const alt = mp().contentDocument;
+            cw.ReloadMessage();
+            let nach = 0;
+            for (const t0 = Date.now(); Date.now() - t0 < 10000;) {
+              const neu = mp().contentDocument != alt && mp().contentDocument.readyState == "complete" && mp().contentDocument.documentURI != "about:blank";
+              abwaehlen(); klick(b);
+              if (gewaehlt() != "halo-kw-3") { nach++; }
+              if (neu) break;
+              await frame();
+            }
+            out.neuGeladen = mp().contentDocument != alt; out.verschlucktNeu = nach;
+            abwaehlen();
+            // Klick im zweiten Bild der Karte, laden lassen, Entf-Taste
+            const [c2, b2] = await oeffnen();
+            await frame();
+            out.vorLaden = !c2.__mcShown;
+            klick(b2);
+            await until(() => c2.__mcFitted, 10000); await ruhig(500);
+            out.umrandet = gewaehlt();
+            const tip = Cc["@mozilla.org/text-input-processor;1"].createInstance(Ci.nsITextInputProcessor);
+            tip.beginInputTransactionForTests(top);
+            const taste = new top.KeyboardEvent("", { key: "Delete", code: "Delete", keyCode: top.KeyboardEvent.DOM_VK_DELETE });
+            tip.keydown(taste); tip.keyup(taste);
+            await until(() => ids(eingang).length + ids(gesendet).length < 3, 4000); await ruhig(500);
+            out.eingang = ids(eingang); out.gesendet = ids(gesendet);
+          } finally {
+            await closeFolder(a3);
+          }
+          return out;""").replace("__BILDFOLGE__", "false"))
+        finally:
+            m.cmd("WebDriver:SetTimeouts", {"script": 30000})
+        soll = {"geladen": True, "verschluckt": 0, "neuGeladen": True, "verschlucktNeu": 0, "vorLaden": True,
+                "umrandet": "halo-kw-3", "eingang": ["halo-kw-1"], "gesendet": ["halo-kw-2"]}
+        falsch = {k: res.get(k) for k, v in soll.items() if res.get(k) != v}
+        return not falsch, f"falsch: {falsch}; {res}"
+    check("Leseansicht: Klick auf eine Karte der Konversation zählt schon während ihre Mailansicht lädt und nach dem Neuladen, Entf trifft nie still die Mail der Liste", conversation_click_while_loading, results)
 
     def conversation_hover_delete_then_key():
         # Konversation: nach dem Löschen der umrandeten Karte über ihren Knopf am Zeiger tut Entf nichts – vorher traf
@@ -23687,11 +23852,11 @@ def run_checks(m, version, profile, results):
             return False, "kein Add-on-Hinweis im Dokument"
         win = res.get("win", 0)
         def fits(x):
-            return (isinstance(x, dict) and x["box"][1] - x["box"][0] == 40 and x["box"][1] <= x["toggle"][0] - 4
+            return (isinstance(x, dict) and x["box"][1] - x["box"][0] == 38 and x["box"][1] <= x["toggle"][0] - 4
                     and x["last"][1] <= x["box"][0] + 1 and x["box"][1] <= win - 50)
         c = res.get("cal") or {}
         ok = (fits(res.get("one")) and fits(res.get("two")) and res["one"]["tp"] != res["two"]["tp"]
-              and bool(c) and c["box"][1] - c["box"][0] == 40 and c["box"][1] <= win - 8 and c["last"][1] <= c["box"][0] + 1)
+              and bool(c) and c["box"][1] - c["box"][0] == 38 and c["box"][1] <= win - 8 and c["last"][1] <= c["box"][0] + 1)
         return ok, f"{res}"
     check("Toolbar: Add-on-Hinweis (Puzzle) als runder Knopf links neben dem Today-Knopf, nicht am Fensterrand (GitHub #43)", toolbar_addon_hint, results)
 
@@ -23721,7 +23886,7 @@ def run_checks(m, version, profile, results):
         if res.get("box") is False:
             return False, "keine Hinweis-Box im Dokument"
         leer = lambda x: isinstance(x, dict) and (not x["shown"] or (x["w"] == 0 and x["bg"] in ("transparent", "rgba(0, 0, 0, 0)")))
-        ok = leer(res.get("mail")) and leer(res.get("mail2")) and leer(res.get("cal")) and (res.get("calIcon") or {}).get("w") == 40
+        ok = leer(res.get("mail")) and leer(res.get("mail2")) and leer(res.get("cal")) and (res.get("calIcon") or {}).get("w") == 38
         return ok, f"{res}"
     check("Toolbar: Hinweis-Box ohne Symbol zeigt keinen leeren grauen Kreis am Suchfeld (Mail, Kalender)", toolbar_hint_box_empty, results)
 
@@ -24375,7 +24540,7 @@ def run_checks(m, version, profile, results):
         last = sum(res.get("widths", {}).get(i, 0) for i in hid[-1]) if hid else 0
         room = n.get("search", 0) - 40 + (46 if len(hid) == 1 else 0)
         ok = (bool(n.get("hidden")) and not n.get("partial") and not n.get("clipped") and room < last + 6
-              and bool(n.get("ov")) and n["ov"]["w"] == 40 and n["ov"]["next"] and 0 <= n["ov"]["gap"] <= 8
+              and bool(n.get("ov")) and n["ov"]["w"] == 38 and n["ov"]["next"] and 0 <= n["ov"]["gap"] <= 8
               and bool(n.get("icon")) and n["icon"][0] and n["icon"][1] not in ("rgba(0, 0, 0, 0)", "transparent")
               and n.get("cap") == [True, True]  # plastische Kapsel (Fläche und Schatten) wie alle Kapseln
               and [i["id"] for i in menu] == n["hidden"] and [i["label"] for i in menu] == n["labels"] and all(i["icon"] and i["label"] for i in menu)
@@ -28636,6 +28801,69 @@ def run_checks(m, version, profile, results):
         return ok, f"{res}"
     check("Mailansicht: Zoom vergrößert Text und Grafiken im selben Verhältnis ohne Neuumbruch (waagrecht scrollbar, Kopf unverändert), Stufe gilt für die nächste Mail bis ⌘0, Pinch zoomt um seine Mitte, ⌘ + Mausrad zoomt", mail_zoom, results)
 
+    def mail_zoom_anker():
+        # Einzelmail: beim Zoomen bleibt die Textstelle unter dem Zeiger stehen. Thunderbird rundet die eingestellte
+        # Stufe auf ganze Teiler (1,24 wirkt wie 1,25) und Zeilen auf ganze Bildpunkte; eine Rechnung mit Pixelzahl × Stufe
+        # wanderte darum weit nach oben bzw. unten. Grenze 3 Pixel der Mailansicht: der Scrollstand rastet auf ganze
+        # Bildpunkte (bis 1 px), und clientX/Y des Ereignisses sind ganze CSS-Pixel des Mailtexts (bis 0,5 Pixel × Änderung
+        # der Stufe, hier höchstens 1,5, also unter 1 px); beides summiert sich nicht auf, weil die Stelle bei stehendem
+        # Zeiger dieselbe bleibt. Die Lage wird mit der gemessenen wirksamen Stufe (devicePixelRatio) gerechnet, das gilt
+        # auch unter Linux
+        # Ein Skriptaufruf je Fall: alle vier zusammen brauchten auf dem Mac rund 32 s, ein Aufruf darf höchstens 30 s dauern
+        # Mail, gesuchter Text, Zeichen darin, Höhe im Bild als Anteil der Ansicht
+        faelle = [["Anker lang", "Zeile 90 ", 20, 0.5], ["Anker lang", "Zeile 120 ", 0, 0.92], ["Anker breit", "Angebot 60 ", 2, 0.5], ["Anker breit", "Preis 40 ", 2, 0.3]]
+        js = r"""
+          const { MailServices } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
+          const root = MailServices.accounts.localFoldersServer.rootFolder;
+          if (!root.containsChildNamed("ZoomAnker")) { root.createSubfolder("ZoomAnker", null); await bis(() => root.containsChildNamed("ZoomAnker"), "Ordner ZoomAnker angelegt", 4000); }
+          const f = root.getChildNamed("ZoomAnker"); const lf = f.QueryInterface(Ci.nsIMsgLocalMailFolder);
+          const a3 = await toMail(); if (a3.gFolder?.URI != f.URI) { a3.displayFolder(f.URI); await bis(() => a3.gFolder?.URI == f.URI && (a3.gDBView?.rowCount > 0 || !f.getTotalMessages(false)), "Ordner ZoomAnker angezeigt", 5000); await ruhig(800); }
+          const find = s => { for (let i = 0; i < a3.gDBView.rowCount; i++) if (a3.gDBView.getMsgHdrAt(i).subject == s) return i; return -1; };
+          const add = (n, type, body) => lf.addMessage(`From: Halo <h@example.invalid>\r\nSubject: ${n}\r\nDate: Sat, 17 Oct 2026 12:00:00 +0200\r\nMessage-ID: <halo-${n.replace(/ /g, "-")}@example.invalid>\r\nMIME-Version: 1.0\r\nContent-Type: ${type}; charset=UTF-8\r\n\r\n${body}\r\n\r\n`);
+          if (find("Anker lang") < 0) {
+            add("Anker lang", "text/plain", Array.from({ length: 200 }, (_, i) => `Zeile ${i} einer erfundenen langen Mail mit etwas Text`).join("\r\n"));
+            add("Anker breit", "text/html", "<html><body><table width='1100' style='width:1100px'>" +
+              Array.from({ length: 120 }, (_, i) => `<tr><td width='700'>Angebot ${i} eines erfundenen breiten Newsletters</td><td>Preis ${i} Euro</td></tr>`).join("") + "</table></body></html>");
+            await bis(() => [...f.messages].some(h => h.subject == "Anker breit"), "Testmails ZoomAnker", 4000); a3.displayFolder(f.URI);
+            await bis(() => find("Anker lang") >= 0 && find("Anker breit") >= 0, "Anker-Mails in der Liste", 5000); await ruhig(800);
+          }
+          const md = () => a3.messageBrowser.contentDocument, mp = () => md().getElementById("messagepane");
+          const zoomOf = () => Math.round((mp().browsingContext.fullZoom || 1) * 100) / 100;
+          const wirksam = () => mp().contentWindow.devicePixelRatio / md().defaultView.devicePixelRatio;
+          const textKnoten = s => { const d = mp()?.contentDocument; if (!d?.body) return null; const it = d.createNodeIterator(d.body, 4); let n; while ((n = it.nextNode())) if (n.data.includes(s)) return n; return null; };
+          // Mitte eines Zeichens in Pixeln der Mailansicht (a3)
+          const lage = z => { const p = mp().getBoundingClientRect(), b = a3.messageBrowser.getBoundingClientRect(), q = z.getBoundingClientRect(), s = wirksam();
+            return { x: b.left + p.left + (q.left + q.width / 2) * s, y: b.top + p.top + (q.top + q.height / 2) * s }; };
+          const rad = async (P, dy) => { w.windowUtils.sendWheelEvent(a3.mozInnerScreenX - w.mozInnerScreenX + P.x, a3.mozInnerScreenY - w.mozInnerScreenY + P.y,
+            0, dy, 0, 0, Ci.nsIDOMWindowUtils.MODIFIER_CONTROL, 0, 0, 0); await ruhig(80); };
+          const auf = async (P, soll) => { for (let i = 0; i < 14 && zoomOf() != soll; i++) await rad(P, -Math.round(Math.log(soll / zoomOf()) * 100)); await ruhig(400); };
+          const out = {};
+          try {
+            for (const [mail, text, offset, hoehe] of faelle) {
+              a3.threadTree.selectedIndex = find(mail); await bis(() => a3.messageBrowser.contentWindow.gMessage?.subject == mail, "Mail " + mail + " geladen", 6000);
+              await until(() => textKnoten(text)); await ruhig(800);
+              const d = mp().contentDocument, cw = mp().contentWindow, node = textKnoten(text), zeichen = d.createRange();
+              const o = node.data.indexOf(text) + offset; zeichen.setStart(node, o); zeichen.setEnd(node, o + 1);
+              cw.scrollTo(0, 0); cw.scrollTo(0, zeichen.getBoundingClientRect().top - cw.innerHeight * hoehe); await ruhig(400);
+              const P = lage(zeichen), r = { mail, text, fit: d.body.style.zoom || "", stufen: [] };
+              for (const soll of [1.24, 1.52, 1.94, 2.5, 1.7, 1.23, 1]) {
+                await auf(P, soll);
+                const L = lage(zeichen);
+                r.stufen.push({ soll, z: zoomOf(), dx: Math.round((L.x - P.x) * 10) / 10, dy: Math.round((L.y - P.y) * 10) / 10 });
+              }
+              (out.faelle ||= []).push(r);
+            }
+          } finally { if (mp()?.browsingContext) mp().browsingContext.fullZoom = 1; await ruhig(300); }
+          return out;"""
+        res = {"faelle": []}
+        for fall in faelle:
+            res["faelle"] += (m.js(f"const faelle = [{json.dumps(fall)}];\n" + js) or {}).get("faelle") or []
+        faelle = res["faelle"]
+        ok = (len(faelle) == 4 and all(f["fit"] not in ("", "1") for f in faelle if f["mail"] == "Anker breit")
+              and all(abs(s["z"] - s["soll"]) <= 0.015 and abs(s["dx"]) <= 3 and abs(s["dy"]) <= 3 for f in faelle for s in f["stufen"]))
+        return ok, f"{res}"
+    check("Mailansicht: Pinch und ⌘ + Mausrad halten in der Einzelmail die Textstelle unter dem Zeiger fest, auch am Rand und in breiten verkleinerten Mails", mail_zoom_anker, results)
+
     def conversation_zoom():
         # Pinch (Strg-Rad) und ⌘ + Mausrad über den Karten einer Konversation: beide Mails wachsen, die Karten mit
         res = m.js(READING_JS + r"""
@@ -29887,7 +30115,7 @@ def run_checks(m, version, profile, results):
             return (v.get("inRow") == ["mcTodayToggle"] and v.get("toggle") is not None and 0 <= v["toggle"] <= 14
                     and t.get("text") == "Today" and abs(t.get("mid", 99)) <= 1 and t.get("hit")
                     and t.get("belowMini") is not None and 0 <= t["belowMini"] <= 12 and t.get("aboveCard") is not None and 4 <= t["aboveCard"] <= 12
-                    and abs(p.get("mid", 99)) <= 1 and p.get("size") == [40, 38] and p.get("inPane") and p.get("hit")
+                    and abs(p.get("mid", 99)) <= 1 and p.get("size") == [38, 38] and p.get("inPane") and p.get("hit")
                     and p.get("underCard") is not None and 8 <= p["underCard"] <= 16 and p.get("toBottom") is not None and 6 <= p["toBottom"] <= 14
                     and v.get("fade") and v["scroll"]["plusShift"] == 0
                     and c.get("seiten") == [0, 0] and c.get("radius") == "0px 0px" and c.get("oben") == 8 and p.get("underCard") == 12
@@ -38867,7 +39095,8 @@ Neu
     check("Mail-Suche: Vorschlagsmenü zum Eingrenzen (Personen, Betreff, Text, frühere Suchen), Wahl als Kapsel im Feld, Kapseln und Text treffen gemeinsam zu", search_suggest, results)
 
     def search_lupe_round():
-        # Weichen Pillen, ist das Suchfeld samt Fläche ein runder 40-px-Knopf wie „»“ daneben: Das Eingabefeld war durch seine
+        # Weichen Pillen, ist das Suchfeld samt Fläche ein runder 38-px-Knopf wie „»“ daneben, mitten in seinem 40er Platz (8 px
+        # zwischen den Kreisen, 7 px von „»“ zum breiten Feld; 26.12.2026): Das Eingabefeld war durch seine
         # Innenabstände breiter als sein Platz (42 px, mit Kapsel aus dem Vorschlagsmenü 82 px), die graue Fläche lief
         # rechts unter den Knopf der Today-Pane, die Lupe stand 3 px zu weit links. Echter Zustand: Today-Pane auf, Fenster
         # so breit, dass Pillen weichen; ohne Fokus, leer und mit Text. Mit Kapsel läuft eine Suche, dann bleibt das Feld auch
@@ -38934,14 +39163,14 @@ Neu
         z, o = res["zustand"], res["offen"]
         ok = (set(z) == {"kapsel", "leer", "text", "schmal"} and res["schmal"] <= 1240 and z["kapsel"]["caps"] and z["schmal"]["caps"] and z["text"]["text"]
               and all(not s["gesperrt"] and not s["fokus"] and (s["breit"] >= 180 or s["breit"] >= 100 and s["knoepfe"] == "get-messages,write-message") and abs(s["breit"] - s["platz"]) <= 0.5 and abs(s["versatz"]) <= 0.5
-                      and 36 <= s["hoch"] <= 40 and s["radius"] >= s["hoch"] / 2 and s["knopf"] and abs(s["abstand"] - 6) <= 0.5
+                      and 36 <= s["hoch"] <= 40 and s["radius"] >= s["hoch"] / 2 and s["knopf"] == 38 and abs(s["abstand"] - 7) <= 0.5
                       and (s["rechts"] is None or s["rechts"] >= 0) for s in (z["kapsel"], z["schmal"]))
-              and all(s["gesperrt"] and not s["fokus"] and abs(s["breit"] - 40) <= 0.5 and abs(s["platz"] - 40) <= 0.5 and abs(s["versatz"]) <= 0.5
-                      and abs(s["lupe"]) <= 0.6 and s["radius"] >= s["hoch"] / 2 and 36 <= s["hoch"] <= 40 and s["knopf"] and abs(s["abstand"] - 6) <= 0.5
+              and all(s["gesperrt"] and not s["fokus"] and abs(s["breit"] - 38) <= 0.5 and abs(s["platz"] - 40) <= 0.5 and abs(s["versatz"] - 1) <= 0.5
+                      and abs(s["lupe"]) <= 0.6 and s["radius"] >= s["hoch"] / 2 and abs(s["hoch"] - 38) <= 0.5 and s["knopf"] == 38 and abs(s["abstand"] - 8) <= 0.5
                       and (s["rechts"] is None or s["rechts"] >= 0) for s in (z["leer"], z["text"]))
               and res["daneben"] == [0, 0] and o["breit"] == o["platz"] > 80 and o["innen"] == ["30px", "10px"] and o["lupe"] == "4px")
         return ok, f"{res}"
-    check("Mail-Suche: weichen Pillen, ist das Suchfeld samt Fläche ein runder 40-px-Knopf mit mittiger Lupe, nichts liegt unter dem Knopf der "
+    check("Mail-Suche: weichen Pillen, ist das Suchfeld samt Fläche ein runder 38-px-Knopf mit mittiger Lupe, nichts liegt unter dem Knopf der "
           "Today-Pane (leer und mit Text); mit Kapsel und mit Fokus offen", search_lupe_round, results)
 
     def search_attachment():
@@ -44852,7 +45081,7 @@ Neu
 
     def menu_toggle_button():
         # ≡ unter Windows und Linux (Fassung 5, Maintainer 17.12.2026 „gut fassung 5 passt“, Notiz des designers am
-        # Eintrag): links oben über den Kacheln an der Stelle der Ampel, 40 px rund, Mitte 44 px vom linken Rand (Mitte
+        # Eintrag): links oben über den Kacheln an der Stelle der Ampel, 38 px rund (26.12.2026), Mitte 44 px vom linken Rand (Mitte
         # der Kacheln) und auf der Linie des Seitenleisten-Knopfs (±0,5 px); die Kacheln beginnen wie am Mac 52 px unter
         # der Oberkante der Leiste. Ein echter Klick blendet die Menüleiste dauerhaft ein (wie Thunderbirds „Menu Bar“:
         # autohide weg, über xulStore gemerkt), öffnet kein App-Menü, alles rückt um ihre Höhe, ≡ mit, Symbol in der
@@ -44986,8 +45215,8 @@ Neu
         bad = []
         def platz(x, name, dy=0.0):
             e, p, b, t = x.get("eq") or {}, x.get("pin") or {}, x.get("bar") or {}, x.get("tile") or {}
-            if not (e and abs(e["cx"] - 44) <= 0.5 and e["w"] == 40 and e["h"] == 40 and x.get("radius") in ("999px", "20px")):
-                bad.append(f"{name}: ≡ nicht 40 px rund mit Mitte 44 px vom Rand ({e}, {x.get('radius')})")
+            if not (e and abs(e["cx"] - 44) <= 0.5 and e["w"] == 38 and e["h"] == 38 and x.get("radius") in ("999px", "20px")):
+                bad.append(f"{name}: ≡ nicht 38 px rund mit Mitte 44 px vom Rand ({e}, {x.get('radius')})")
             if not (p and abs(e.get("cy", 0) - p["cy"]) <= 0.5):
                 bad.append(f"{name}: ≡ nicht auf der Linie des Seitenleisten-Knopfs ({e.get('cy')} / {p.get('cy')})")
             if b and t and not (t["t"] - b["t"] >= 52 - 0.5 and abs(t["cx"] - 44) <= 0.5):
@@ -45033,7 +45262,7 @@ Neu
         if not file_ok:
             bad.append(f"File › Open fehlt: {fl}")
         return not bad, ("; ".join(bad) + " – " if bad else "") + f"{out}"
-    check("Windows/Linux: ≡ links oben über den Kacheln (40 px rund, Mitte 44 px, Linie des Seitenleisten-Knopfs) blendet die Menüleiste "
+    check("Windows/Linux: ≡ links oben über den Kacheln (38 px rund, Mitte 44 px, Linie des Seitenleisten-Knopfs) blendet die Menüleiste "
           "ein und aus wie Thunderbirds „Menu Bar“ (gemerkt, eingeschaltet in Systemfarbe), steht fest beim Aus-/Einblenden und über der "
           "schwebenden Leiste; macOS ohne ≡; File › Open auf allen Systemen", menu_toggle_button, results)
 
@@ -45100,6 +45329,94 @@ Neu
         return ok, f"{res}"
     check("Seitenleiste wie Dia 1/4: Ampel oben in der Bereiche-Leiste, Kacheln darunter und in jedem Bereich ganz sichtbar; Leiste aus → Ampel über der Ordnerliste; "
           "Bereiche-Leiste 88 px mit Kachelrand 20 px links und rechts, Linie von ganz oben rechts der Ampel", sidebar_column_top, results)
+
+    def toolbar_round_buttons():
+        # Knöpfe mit nur einem Symbol in der Toolbar-Zeile und der Today-Spalte sind Kreise 38 × 38 px (26.12.2026), jeder
+        # mitten in seinem früheren Platz (40 bzw. 44 px): Mitte aus dem Platz gerechnet, nicht aus dem Knopf. Zustände:
+        # Mail (Seitenleiste ein, aus, schwebend; mit „»“ und Lupe), Kalender, Aufgaben, Adressbuch
+        MESS = r"""
+          const R = e => e.getBoundingClientRect(), cs = e => w.getComputedStyle(e);
+          const read = () => {
+            const box = d.getElementById("unifiedToolbarContainer"), row = R(box), out = {};
+            const put = (name, e, cx, cy = row.top + 26) => {
+              const r = e && R(e);
+              if (r && r.width && cs(e).visibility != "hidden") out[name] = [r.width, r.height, r.left + r.width / 2 - cx, r.top + r.height / 2 - cy];
+            };
+            const el = id => d.getElementById(id);
+            const pin = el("spacesPinnedButton");
+            put("seitenleiste", pin, row.left + parseFloat(cs(pin).left) + 20);
+            const tog = el("mcTodayToggle");
+            if (tog) put("today", tog, row.right - parseFloat(cs(tog).right) - 20);
+            const plus = el("mcTodayNew");
+            if (plus && R(plus).width) { const f = R(plus.parentElement), p = R(plus); put("today-plus", plus, f.left + f.width / 2, p.top + p.height / 2); }
+            const search = d.querySelector('#unifiedToolbarContent > li[item-id="search-bar"]'), s = search && R(search);
+            const ov = d.querySelector("#mcToolbarOverflow > button");
+            if (ov && s) put("ueberlauf", ov, s.left - 6 - 20);
+            if (s && s.width && s.width < 42) put("lupe", search.querySelector("global-search-bar, .search-bar"), s.left + s.width / 2);
+            const neu = d.querySelector('#unifiedToolbarContent > li[item-id="new-event"]');
+            if (neu && R(neu).width) put("neu", neu.querySelector("button"), R(neu).left - parseFloat(cs(neu).marginInlineStart) + 22);
+            const head = el("mcListHeader"), h = head && R(head);
+            if (h && h.width && tm.currentTabInfo.mode.name != "mail3PaneTab") {
+              const lhPlus = head.querySelector(".mc-lh-plus"), tools = head.querySelector(".mc-lh-tools");
+              const hasPlus = lhPlus && R(lhPlus).width;
+              const cy = h.top + h.height / 2;
+              if (hasPlus) put("kontakt-plus", lhPlus, h.right - 22, cy);
+              put("mehr", tools, h.right - (hasPlus ? 44 + 8 : 0) - 20, cy);
+            }
+            const ta = el("task-actions-toolbar");
+            if (tm.currentTabInfo.mode.name == "tasks" && ta && R(ta).width) {
+              put("aufgabe-fenster", el("mcTaskOpenWindow"), R(ta).right - 40 - 6 - 20);
+              put("aufgabe-mehr", el("mcTaskMore"), R(ta).right - 20);
+            }
+            const lh = head && R(head);
+            return { k: out, titel: lh && lh.width ? [lh.left - (R(pin).left + R(pin).width / 2), lh.left - R(pin).right] : null };
+          };
+"""
+        out = {}
+        def lese(name):
+            out[name] = m.js(MESS + "await ruhig(500); return read();")
+        def zeiger(x):
+            m.pointer([{"type": "pointerMove", "x": 400, "y": 420, "origin": "viewport", "duration": 30},
+                       {"type": "pointerMove", "x": x, "y": 420, "origin": "viewport", "duration": 30}])
+        try:
+            m.js("""await toMail(); await groesse(1400, 850, 600);
+              if (!w.TodayPane.isVisible) { d.getElementById("mcTodayToggle").click(); await ruhig(1200); } return 1;""")
+            lese("mail")
+            m.js("await groesse(1100, 800, 1200); return 1;")
+            lese("mail schmal")
+            m.js("""await groesse(1400, 850, 600); if (!w.gSpacesToolbar.isHidden) d.getElementById("spacesPinnedButton").click();
+              await bis(() => w.gSpacesToolbar.isHidden && !w.__mcSpacesAnimating && !tm.currentAbout3Pane.__mcAnimating, "Seitenleiste aus", 3000);
+              await ruhig(600); return 1;""")
+            lese("seitenleiste aus")
+            zeiger(900); zeiger(1)
+            m.js('try { await bis(() => w.__mcSideFloatState?.() == "on", "schwebt", 3000); } catch {} await ruhig(400); return 1;')
+            lese("schwebend")
+            out["schwebt"] = m.js('return w.__mcSideFloatState?.() == "on";')
+            zeiger(900)
+            m.js("""try { await bis(() => w.__mcSideFloatState?.() != "on", "weg", 2500); } catch {}
+              d.getElementById("spacesPinnedButton").click();
+              await bis(() => !w.gSpacesToolbar.isHidden && !w.__mcSpacesAnimating && !tm.currentAbout3Pane.__mcAnimating, "Seitenleiste wieder da", 3000);
+              await toCalendar(); return 1;""")
+            lese("kalender")
+            m.js('tm.openTab("tasks", {}); await ruhig(1500); return 1;')
+            lese("aufgaben")
+            m.js('tm.openTab("addressBookTab", {}); await ruhig(1500); return 1;')
+            lese("adressbuch")
+        finally:
+            m.js("""if (w.gSpacesToolbar.isHidden) { d.getElementById("spacesPinnedButton").click(); await ruhig(900); }
+              for (const t of [...tm.tabInfo].slice(1)) tm.closeTab(t); await toMail(); return 1;""")
+        noetig = {"mail": ["seitenleiste", "today", "today-plus"], "mail schmal": ["seitenleiste", "today", "ueberlauf", "lupe"],
+                  "seitenleiste aus": ["seitenleiste", "today"], "schwebend": ["seitenleiste", "today"], "kalender": ["seitenleiste", "neu"],
+                  "aufgaben": ["seitenleiste", "today", "neu", "mehr"], "adressbuch": ["seitenleiste", "today", "mehr", "kontakt-plus"]}
+        fehlt = [f"{z}: {k}" for z, ks in noetig.items() for k in ks if k not in out[z]["k"]]
+        falsch = {f"{z}: {k}": [round(x, 2) for x in v] for z in noetig for k, v in out[z]["k"].items()
+                  if abs(v[0] - 38) > 0.5 or abs(v[1] - 38) > 0.5 or abs(v[2]) > 0.6 or abs(v[3]) > 0.6}
+        # Titel über der Liste bei ausgeblendeter Seitenleiste: wie bisher 32 px rechts der Knopfmitte (136), nie darunter
+        titel = out["seitenleiste aus"].get("titel")
+        ok = not fehlt and not falsch and out["schwebt"] and bool(titel) and abs(titel[0] - 32) <= 0.6 and titel[1] >= 0
+        return ok, f"fehlt {fehlt}, abweichend {falsch}, schwebt {out['schwebt']}, Titel {titel}" + ("" if ok else f" – {out}")
+    check("Toolbar: Knöpfe mit nur einem Symbol sind Kreise 38 × 38 px mitten in ihrem Platz (Seitenleisten- und Today-Knopf, „+“, „…“, „»“, Lupe), "
+          "auch bei schwebender Seitenleiste", toolbar_round_buttons, results)
 
     def toolbar_row_center():
         # Toolbar-Zeile wie Apple Mail: immer 52 px hoch, alles darin senkrecht mittig auf der Linie der Ampel (Mitte

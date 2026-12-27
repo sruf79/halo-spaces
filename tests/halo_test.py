@@ -21856,6 +21856,55 @@ def server_checks(m, results):
             return ok, f"{res}"
         check("Testkonto: Konto lokal archivieren – große Ordner gelten erst als gelesen, wenn keine Kopfzeilen mehr kommen; ohne Hauptfenster hängt nichts; zwei Mails mit gleicher Message-ID kommen beide ins Archiv", archive_large_folder, results)
 
+        def archive_account_deleted():
+            # Konto lokal archivieren: eine Mail ist am Server nur als gelöscht markiert (\Deleted, nicht endgültig entfernt).
+            # Der Server zählt sie mit, Thunderbird führt sie lokal nicht; ob eine Mail fehlt oder nur gelöscht markiert ist,
+            # lässt sich nicht unterscheiden. Erwartet: die übrigen Mails sind kopiert, der Ordner hat kein „✓“, der Abschluss
+            # sagt „Archived incompletely“ und nennt den Grund „1 more on server, maybe marked deleted“
+            servers.imap.add("Archive", "From: Dora <dora@example.invalid>\nTo: Halo Test <halo@example.invalid>\nSubject: Bleibt im Archiv\n"
+                             "Date: Tue, 13 Oct 2026 10:00:00 +0200\nMessage-ID: <srv-del-rest@example.invalid>\n\nBleibt.\n")
+            servers.imap.add("Archive", "From: Dora <dora@example.invalid>\nTo: Halo Test <halo@example.invalid>\nSubject: Nur gelöscht markiert\n"
+                             "Date: Tue, 13 Oct 2026 11:00:00 +0200\nMessage-ID: <srv-del-marked@example.invalid>\n\nWeg.\n", flags=["\\Deleted"])
+            res = {}
+            try:
+                res = m.js(r"""
+                  const { MailServices } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
+                  const server = MailServices.accounts.getAccount("%s").incomingServer;
+                  const hw = w.__mcArchiveWizard(server);
+                  const doc = await until(() => hw.document?.querySelector("body.archive table tr") && hw.document, 8000);
+                  if (!doc) return { open: false };
+                  doc.querySelector(".buttons .primary").click();
+                  await until(() => /Done|Fertig/.test(doc.querySelector(".buttons .primary .label")?.textContent || ""), 60000);
+                  // (Zeilenname wie in der App: „Archive“ bzw. Thunderbirds Anzeigename des Archivordners)
+                  const row = [...doc.querySelectorAll("table tr")].find(r => /^Archiv/.test(r.cells[0].textContent.trim()));
+                  const out = { open: true, button: doc.querySelector(".buttons .primary .label")?.textContent,
+                                name: row?.cells[0].textContent.trim() || null, state: row?.dataset.state || null, num: row?.cells[1].textContent || null,
+                                summary: doc.querySelector(".summary")?.textContent || "" };
+                  hw.close();
+                  const local = MailServices.accounts.localFoldersServer.rootFolder;
+                  const target = local.subFolders.find(f => f.name.startsWith(server.prettyName) && f.name != server.prettyName);
+                  const arch = target?.subFolders.find(f => f.name == "Archive");
+                  out.archived = arch ? [...arch.msgDatabase.enumerateMessages()].map(h => h.messageId) : null;
+                  // Prüfaufbau aufräumen: die markierte Mail am Testserver endgültig entfernen (die App selbst tut das nie)
+                  const src = server.rootFolder.subFolders.find(f => f.name == "Archive");
+                  let expunged = false;
+                  try { src.expunge({ OnStartRunningUrl() {}, OnStopRunningUrl() { expunged = true; } }, null); } catch { expunged = true; }
+                  await until(() => expunged, 8000);
+                  return out;""" % key)
+            finally:
+                # falls das Entfernen über Thunderbird nicht durchkam: am Testserver selbst, spätere Prüfungen sehen keinen Rest
+                with servers.imap.lock:
+                    box = servers.imap.boxes["Archive"]
+                    box.messages = [x for x in box.messages if "\\Deleted" not in x.flags]
+            grund = "1 more on server, maybe marked deleted"
+            ok = (res.get("open") and res.get("button") == "Done" and res.get("state") == "failed"
+                  and not (res.get("num") or "").endswith("✓") and grund in (res.get("num") or "")
+                  and "Archived incompletely" in res.get("summary", "") and f"{res.get('name')} ({grund})" in res.get("summary", "")
+                  and "srv-del-rest@example.invalid" in (res.get("archived") or [])
+                  and "srv-del-marked@example.invalid" not in (res.get("archived") or []))
+            return ok, f"{res}"
+        check("Testkonto: Konto lokal archivieren – am Server nur als gelöscht markierte Mail: alle übrigen Mails kopiert, kein „✓“, Abschluss „Archived incompletely“ mit Grund „1 more on server, maybe marked deleted“", archive_account_deleted, results)
+
         def send_error():
             # Server lehnt ab → halo.spaces meldet den Fehler als Dialog mit „Postausgang zeigen“ (statt nur in der
             # Aktivitätsanzeige). Der Dialog selbst unterbräche Marionette – mitgeschnitten wird sein Aufruf. (Unter Windows

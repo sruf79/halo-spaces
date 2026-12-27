@@ -19664,6 +19664,52 @@ def visible_shadow(sh):
     return ", ".join(bleibt) if bleibt else "none"
 
 
+def visible_gradients(img):
+    """Anzahl der sichtbaren Verläufe (linear-gradient) in einem background-image.
+
+    Durchsichtig ist nur ein Verlauf, dessen Farbstufen ALLE Deckkraft 0 haben (rgba(…, 0), color(… / 0), transparent);
+    eine Stufe mit Deckkraft über 0, eine unbekannte Farbe oder ein Verlauf ohne erkennbare Farbe zählt als sichtbar.
+    Die Kapseln tragen in Ruhe im Dunkeln eine dritte, ganz durchsichtige Schicht (53e38ddd), damit Ruhe und gedrückt
+    gleich viele Schichten haben und überblenden; sichtbar ist nur, was hier gezählt wird (wie visible_shadow)."""
+    import re
+
+    def teilen(s):
+        teile, tiefe, start = [], 0, 0
+        for i, ch in enumerate(s):
+            if ch == "(":
+                tiefe += 1
+            elif ch == ")":
+                tiefe -= 1
+            elif ch == "," and tiefe == 0:
+                teile.append(s[start:i].strip()); start = i + 1
+        teile.append(s[start:].strip())
+        return [t for t in teile if t]
+
+    def deckkraft(arg):
+        # Farbstufe „<Farbe> [Lage …]“; ein reiner Übergangspunkt („45%“) ist keine Farbe (None)
+        if re.fullmatch(r"-?[\d.]+(?:%|px|em|rem)?", arg):
+            return None
+        farbe = re.sub(r"(?:\s+-?[\d.]+(?:%|px|em|rem)?)+$", "", arg).strip()
+        if farbe == "transparent":
+            return 0.0
+        if re.fullmatch(r"(?:rgba?|hsla?|color)\([^()]*\)", farbe):
+            return rgba_alpha(farbe)
+        return 1.0
+
+    n = 0
+    for schicht in teilen(img or ""):
+        m = re.fullmatch(r"(?:repeating-)?linear-gradient\((.*)\)", schicht, re.S)
+        if not m:
+            continue
+        args = teilen(m.group(1))
+        if args and re.match(r"to\s|-?[\d.]+(?:deg|grad|rad|turn)\b", args[0]):
+            args = args[1:]
+        stufen = [a for a in (deckkraft(x) for x in args) if a is not None]
+        if not stufen or any(a > 0 for a in stufen):
+            n += 1
+    return n
+
+
 def luminance(c):
     """Relative Luminanz (WCAG) aus rgb()/rgba()/color(srgb …)."""
     import re
@@ -28051,8 +28097,9 @@ def run_checks(m, version, profile, results):
         rest, off = res["rest"], res["off"]
         # Fläche: zwei Verläufe (Glanz über Grundfarbe), am Stück kein Schatten; ganze Kapsel: zwei innere, zwei äußere.
         # Gezählt wird, was sichtbar ist: in Ruhe liegen zusätzlich durchsichtige Schatten, damit Ruhe und gedrückt
-        # überblenden (Maintainer 22.12.2026, designer Antworten 7–9)
-        face = lambda o: o["img"].count("linear-gradient") == 2 and rgba_alpha(o["bg"]) == 0
+        # überblenden (Maintainer 22.12.2026, designer Antworten 7–9); ebenso im Dunkeln eine dritte, ganz durchsichtige
+        # Verlaufsschicht (53e38ddd): gezählt werden nur sichtbare Verläufe (visible_gradients, Freigabe director 27.12.2026)
+        face = lambda o: visible_gradients(o["img"]) == 2 and rgba_alpha(o["bg"]) == 0
         whole = lambda sh: (lambda v: v.count("inset") == 2 and len(re.findall(r"rgba?\(|color\(", v)) == 4)(visible_shadow(sh))
         mid = res.get("mid")
         ok_rest = (all(face(o) for o in rest.values()) and (mid is None or (face(mid) and visible_shadow(mid["sh"]) == "none"))
@@ -28273,7 +28320,8 @@ def run_checks(m, version, profile, results):
         save_shots(res.pop("shots", None), "kapseln-leiste", res.get("dark"))
         plastic = lambda o: bool(o) and o["img"].count("linear-gradient") >= 2 and "inset" in o["sh"]
         lite = lambda sh: sh.startswith("rgba(255, 255, 255") and "inset" in sh
-        aplus = lambda o: o["img"].count("linear-gradient") == 2 and o["sh"].startswith("rgb(112, 112, 115) 0px 0px 0px 1px inset")
+        # (nur sichtbare Verläufe: in Ruhe liegt im Dunkeln eine dritte, ganz durchsichtige Schicht, 53e38ddd)
+        aplus = lambda o: visible_gradients(o["img"]) == 2 and o["sh"].startswith("rgb(112, 112, 115) 0px 0px 0px 1px inset")
         def circle(st, wpx="32px", hpx="32px", rest_ok=None, hell=False):
             # Kapsel bleibt unter der Maus gleich, Kreis mit Lichtkante, gedrückt innerer Schatten ohne Licht. Seitenleisten-
             # und Today-Knopf und „+“ im Listenkopf werden gedrückt als Ganzes hell (Maintainer 22.12.2026 „ja passt“,

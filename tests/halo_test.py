@@ -40694,8 +40694,9 @@ Neu
           await ruhig(800);
           const out = {};
           try {
-            bar(w).overrideSearchTerm("wombatix");
-            bar(w).dispatchEvent(new w.CustomEvent("autocomplete", { detail: "wombatix", cancelable: true }));
+            // wirklich tippen: Text ins Feld und Eingabe-Ereignis, die Meldung „autocomplete“ schickt Thunderbird selbst
+            const inp = bar(w).shadowRoot.querySelector("input");
+            inp.focus(); inp.value = "wombatix"; inp.dispatchEvent(new w.InputEvent("input", { bubbles: true, composed: true, inputType: "insertText", data: "wombatix" }));
             tm.switchToTab(0);                       // sofort, vor Ablauf der 250 ms
             await ruhig(700);
             out.erster = a1.gFolder?.URI == F.URI;   // im anderen Tab keine Suche

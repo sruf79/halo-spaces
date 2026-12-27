@@ -38704,9 +38704,11 @@ Neu
             // Wechsel auf B mitten im Tippen: B zeigt seine Notiz, der Text landet in A samt fremder Änderung
             await tippe("Wechsel");
             await change(ida, n => (n.priority = 1)); await ruhig(400);
+            out.vorWechsel = [frame.contentDocument.designMode, text()];
             tree.view.selection.select(idx(idb));
             out.switchShown = !!(await until(() => tree.currentTask?.id == idb && text() == "Notiz B" && frame.contentDocument.designMode != "on", 3000));
             out.switchSaved = !!(await spaeter(async () => { const a = await c.getItem(ida); return a.descriptionText == "Wechsel" && a.priority == 1; }));
+            { const a = await c.getItem(ida); out.gespeichert = [a.descriptionText, a.priority]; }
             out.b = (await c.getItem(idb))?.descriptionText;
           } finally {
             try { frame.contentWindow.dispatchEvent(new frame.contentWindow.FocusEvent("blur")); } catch {}

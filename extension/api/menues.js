@@ -67,17 +67,36 @@ function menuAccessPick(label, used) {
 // ersten Stilllegen einmal je Fenster-Art, ob und wie Thunderbird „autohide“ der Leiste gespeichert hatte (xulStore;
 // „-moz-missing\n“ = eingeblendet), in extensions.mailcards.savedMenubar. restoreMenubars (goodbye beim Abschalten
 // und Entfernen, cleanupAfterUninstall) stellt es zurück, auch in offenen Fenstern; beim Beenden von Thunderbird nicht.
-// Steht inzwischen etwas anderes da als der Wert von halo.spaces („true“), bleibt es. Reine Teile: menubarRemember,
-// menubarRestorePlan (tests/logik/menueliste.test.mjs)
+// Steht inzwischen etwas anderes da als der Wert von halo.spaces („true“), bleibt es. In offenen Fenstern kommt das
+// Attribut so zurück, wie es vor dem Stilllegen am Fenster stand (je Fenster-Art gemerkt, fehlte es: entfernen); das
+// Hauptfenster hat von sich aus autohide, das Verfassen-Fenster nicht (Menüzeile immer da; director 27.12.2026).
+// Reine Teile: menubarRemember, menubarRestorePlan, menubarAttrPlan (tests/logik/menueliste.test.mjs)
 const SAVED_MENUBAR_PREF = "extensions.mailcards.savedMenubar";
 // nach dem Zurückstellen legt hookMenuList die Leiste nicht mehr still (die Beobachter laufen bis zum Abbau weiter)
 let menubarsReleased = false;
-// saved: { "<uri>#<id>": { had, value } }, now: gespeicherter Wert jetzt { had, value } → neue Sammlung
-function menubarRemember(saved, key, now) {
+// saved: { "<uri>#<id>": { had, value, attr? } }, now: gespeicherter Wert jetzt { had, value }, attr: Attribut
+// „autohide“ am Fenster vor dem Stilllegen { had, value } → neue Sammlung
+function menubarRemember(saved, key, now, attr) {
   if (saved && key in saved) {
     return saved;
   }
-  return { ...saved, [key]: now?.had ? { had: true, value: String(now.value) } : { had: false } };
+  const rec = now?.had ? { had: true, value: String(now.value) } : { had: false };
+  if (attr) {
+    rec.attr = attr.had ? { had: true, value: String(attr.value) } : { had: false };
+  }
+  return { ...saved, [key]: rec };
+}
+// Attribut in einem offenen Fenster nach dem Zurückstellen: rec gemerkt, plan aus menubarRestorePlan →
+// { remove: true } (Attribut entfernen) | { set: <Wert> }. Ohne gemerktes Attribut (gemerkt vor dem 27.12.2026) wie
+// der gespeicherte Wert, ohne ihn Thunderbirds Vorgabe des Hauptfensters („true“)
+function menubarAttrPlan(rec, plan) {
+  if (rec?.attr) {
+    return rec.attr.had ? { set: rec.attr.value } : { remove: true };
+  }
+  if (!plan || plan.set == "-moz-missing\n") {
+    return { remove: true };
+  }
+  return { set: plan.remove ? "true" : plan.set };
 }
 // rec: gemerkter Wert, now: Wert jetzt → null (nichts tun) | { remove: true } | { set: <Wert> }
 function menubarRestorePlan(rec, now) {
@@ -97,9 +116,10 @@ function menubarStored(uri, id) {
   const x = Services.xulStore;
   return x.hasValue(uri, id, "autohide") ? { had: true, value: x.getValue(uri, id, "autohide") } : { had: false, value: null };
 }
-function rememberMenubar(uri, id) {
+function rememberMenubar(uri, id, toolbar) {
   const saved = savedMenubars();
-  const next = menubarRemember(saved, `${uri}#${id}`, menubarStored(uri, id));
+  const attr = toolbar ? { had: toolbar.hasAttribute("autohide"), value: toolbar.getAttribute("autohide") } : undefined;
+  const next = menubarRemember(saved, `${uri}#${id}`, menubarStored(uri, id), attr);
   if (next != saved) {
     Services.prefs.setStringPref(SAVED_MENUBAR_PREF, JSON.stringify(next));
   }
@@ -119,16 +139,17 @@ function restoreMenubars() {
       } else {
         Services.xulStore.setValue(uri, id, "autohide", plan.set);
       }
-      // offene Fenster gleich mit (ohne gespeicherten Wert gilt Thunderbirds Vorgabe autohide="true")
+      // offene Fenster gleich mit: das Attribut wie vor dem Stilllegen (menubarAttrPlan)
+      const attr = menubarAttrPlan(rec, plan);
       for (const w of Services.wm.getEnumerator(null)) {
         const tb = w.document?.documentURI == uri ? w.document.getElementById(id) : null;
         if (!tb) {
           continue;
         }
-        if (plan.set == "-moz-missing\n") {
+        if (attr.remove) {
           tb.removeAttribute("autohide");
         } else {
-          tb.setAttribute("autohide", plan.remove ? "true" : plan.set);
+          tb.setAttribute("autohide", attr.set);
         }
         if (w.AutoHideMenubar?._node == tb) {
           w.AutoHideMenubar._updateState();
@@ -197,7 +218,7 @@ function hookMenuList(win, { bar, knopf, popupId, restorers, onOpen = null, lett
   // (vor dem ersten Stilllegen den Wert des Nutzers merken, siehe restoreMenubars)
   menubarsReleased = false;
   try {
-    rememberMenubar(doc.documentURI, toolbar.id);
+    rememberMenubar(doc.documentURI, toolbar.id, toolbar);
   } catch (e) {
     log("remember menubar error", e);
   }

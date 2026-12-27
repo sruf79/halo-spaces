@@ -8824,7 +8824,7 @@ def compose_checks(m, results):
               }
               // Alt+Buchstabe des Betreffs geht vor: Fokus im Betreff, keine Liste
               const subjKey = cd.querySelector("[control='msgSubject'][accesskey], label[for='msgSubject'][accesskey], #subjectLabel[accesskey], #subjectLabel-box [accesskey]")?.getAttribute("accesskey");
-              out.subjKey = subjKey || null;
+              out.subjKey = subjKey || null; out.lang = Services.locale.appLocaleAsBCP47;
               if (subjKey) { ed.focus(); await ruhig(200); await t.altMit(subjKey.toLowerCase()); await ruhig(300);
                 out.altFeld = { list: list.state, fokus: cd.activeElement?.id || null }; if (!zu()) { list.hidePopup(); await till(zu, 2000); } }
               // schmal: ≡ bleibt sichtbar und öffnet die Liste
@@ -8894,7 +8894,12 @@ def compose_checks(m, results):
         ab = res.get("altBuchstabe")
         if ab is not None and not (ab.get("list") == "open" and ab.get("sub") == "open"):
             bad.append(f"Alt+Buchstabe öffnet nicht die Liste mit dem Menü ({ab})")
-        af = res.get("altFeld")
+        af, info = res.get("altFeld"), []
+        englisch = str(res.get("lang") or "").startswith("en")
+        if englisch and str(res.get("subjKey") or "").lower() != "s":
+            bad.append(f"Englisch: Betreff ohne Zugriffstaste S ({res.get('subjKey')})")
+        elif not res.get("subjKey"):
+            info.append(f"INFO: kein Kürzel am Betreff gefunden (Sprache {res.get('lang')}), Alt+Buchstabe des Betreffs nicht geprüft")
         if res.get("subjKey") and not (af and af.get("list") == "closed" and af.get("fokus") == "msgSubject"):
             bad.append(f"Alt+{res.get('subjKey')} springt nicht in den Betreff bzw. öffnet die Liste ({af})")
         sm = res.get("schmal") or {}
@@ -8904,10 +8909,70 @@ def compose_checks(m, results):
         fehlt = [i for i in ids if i not in txt]
         if not (txt and len(fehlt) == 2 and all(re.search("insert|format", i, re.I) for i in fehlt) and [i for i in ids if i in txt] == txt):
             bad.append(f"reiner Text: Liste ohne genau Format und Insert in alter Reihenfolge erwartet ({ids} → {txt})")
-        return not bad, ("; ".join(bad) + " – " if bad else "") + f"{res}"
+        return not bad, ("; ".join(bad + info) + " – " if bad or info else "") + f"{res}"
     check("Verfassen (Windows/Linux): ≡ ganz links (20 px, bündig mit „To:“, auf der Linie der Kapseln, Textfarbe) öffnet die Menüs als "
           "Liste darunter (Klick, Alt, F10, Alt+Buchstabe; Alt+S bleibt beim Betreff), nichts verschiebt sich, Escape lässt Cursor und "
           "Markierung stehen, reiner Text ohne Format und Insert; macOS ohne ≡", compose_menu_toggle, results)
+
+    def compose_menubar_restore_on_disable():
+        # Windows/Linux (Tz9o8, director 27.12.2026): im Verfassen-Fenster hat Thunderbirds Menüleiste von sich aus kein
+        # autohide (Menüzeile immer da). Nach dem Abschalten von halo.spaces ist sie im offenen Verfassen-Fenster und in
+        # einem danach geöffneten wieder da, so wie ohne halo.spaces (restoreMenubars stellt das Attribut zurück, wie es vor
+        # dem Stilllegen stand, menubarAttrPlan). macOS: native Leiste
+        if m.js('return Services.appinfo.OS == "Darwin";'):
+            return True, "macOS: native Menüleiste, nicht im Fenster"
+        AM = 'const { AddonManager } = ChromeUtils.importESModule("resource://gre/modules/AddonManager.sys.mjs"); const a = await AddonManager.getAddonByID("%s");' % ADDON_ID
+        lies = r"""
+          const cw = w.__mcRestoreCw, cd = cw?.document;
+          if (!cw || cw.closed) return { fehlt: true };
+          const tb = cd.getElementById("compose-toolbar-menubar2");
+          return { autohide: tb.getAttribute("autohide"), inactive: tb.getAttribute("inactive"), h: Math.round(tb.getBoundingClientRect().height),
+                   file: cd.getElementById("menu_File")?.parentNode?.id || null, liste: !!cd.getElementById("mcComposeMenuList"),
+                   knopf: !!cd.getElementById("mcComposeMenu"), menus: cd.querySelectorAll("#mail-menubar > menu").length };"""
+        auf = COMPOSE_CHECK_JS + r"""w.__mcRestoreCw = await compose({}); await ruhig(400);""" + lies
+        zu = COMPOSE_CHECK_JS + r"""if (w.__mcRestoreCw && !w.__mcRestoreCw.closed) await closeCompose(w.__mcRestoreCw); delete w.__mcRestoreCw; return 1;"""
+        # Merker der Verfassen-Leiste und Thunderbirds gespeicherten Wert vergessen: Ausgangslage wie ein Nutzer ohne halo.spaces
+        frisch = r"""
+          const URI = "chrome://messenger/content/messengercompose/messengercompose.xhtml", P = "extensions.mailcards.savedMenubar";
+          let s = {}; try { s = JSON.parse(Services.prefs.getStringPref(P, "")) || {}; } catch {}
+          delete s[URI + "#compose-toolbar-menubar2"];
+          if (Object.keys(s).length) Services.prefs.setStringPref(P, JSON.stringify(s)); else Services.prefs.clearUserPref(P);
+          Services.xulStore.removeValue(URI, "compose-toolbar-menubar2", "autohide");"""
+        out = {}
+        try:
+            m.js(AM + r"""await toMail(); await a.disable();
+              await bis(() => !a.isActive && !d.getElementById("mcMenuList"), "halo.spaces entladen", 8000); await ruhig(800);""" + frisch + "return 1;")
+            out["ohne"] = m.js(auf)
+            m.js(zu)
+            m.js(AM + r"""await a.enable();
+              await bis(() => typeof w.__mcSideFloatState == "function" && d.getElementById("mcMenuList"), "halo.spaces geladen", 10000); await ruhig(1200); return 1;""")
+            out["an"] = m.js(auf)
+            out["aus"] = m.js(AM + r"""await a.disable();
+              await bis(() => !a.isActive && !d.getElementById("mcMenuList"), "halo.spaces entladen", 8000); await ruhig(1200);""" + lies)
+            m.js(zu)
+            out["neu"] = m.js(auf)
+        finally:
+            try:
+                m.js(zu)
+            except Exception:
+                pass
+            m.js(AM + r"""
+              if (!a.isActive) { await a.enable();
+                await bis(() => typeof w.__mcSideFloatState == "function" && d.getElementById("mcMenuList"), "halo.spaces geladen", 10000); await ruhig(1200); }
+              await toMail(); return 1;""")
+        o, an, au, nu = (out.get(k) or {} for k in ("ohne", "an", "aus", "neu"))
+        bad = []
+        if not (o.get("h", 0) >= 18 and o.get("file") == "mail-menubar" and not o.get("knopf")):
+            bad.append(f"ohne halo.spaces: Menüzeile nicht sichtbar ({o})")
+        if not (an.get("liste") and an.get("h") == 0 and an.get("menus") == 0):
+            bad.append(f"eingeschaltet: Menüzeile nicht weg bzw. Menüs nicht in der Liste ({an})")
+        for x, name in ((au, "offenes Fenster nach dem Abschalten"), (nu, "neues Fenster nach dem Abschalten")):
+            if not (not x.get("liste") and not x.get("knopf") and x.get("autohide") == o.get("autohide") and x.get("h") == o.get("h")
+                    and x.get("file") == "mail-menubar" and x.get("menus") == o.get("menus")):
+                bad.append(f"{name}: Menüzeile nicht wie ohne halo.spaces ({x})")
+        return not bad, ("; ".join(bad) + " – " if bad else "") + f"{out}"
+    check("Verfassen (Windows/Linux): nach dem Abschalten von halo.spaces ist die Menüzeile im offenen und in einem neuen "
+          "Verfassen-Fenster wieder da wie ohne halo.spaces", compose_menubar_restore_on_disable, results)
 
     def compose_win_titlebar():
         # Windows (Fassung 3, Notiz des designers 17.12.2026, Freigabe Maintainer „gut fassung 5 passt“; Wortlaut:

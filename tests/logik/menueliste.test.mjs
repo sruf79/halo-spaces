@@ -113,3 +113,27 @@ test("Menü-Liste: Menüleiste des Nutzers einmal merken und beim Abschalten nur
   assert.equal(menubarRestorePlan(s1[key], { had: false, value: null }), null);
   assert.equal(menubarRestorePlan(undefined, { had: true, value: "true" }), null);
 });
+
+test("Menü-Liste: offene Fenster bekommen das Attribut autohide so zurück, wie es vor dem Stilllegen stand (Verfassen: fehlte es, bleibt es weg)", () => {
+  const { menubarRemember, menubarRestorePlan, menubarAttrPlan } = lade();
+  const plain = x => JSON.parse(JSON.stringify(x));
+  // Verfassen-Fenster: kein gespeicherter Wert, Attribut fehlte → nach dem Abschalten entfernen (Menüzeile wieder da)
+  const kc = "chrome://messenger/content/messengercompose/messengercompose.xhtml#compose-toolbar-menubar2";
+  const sc = menubarRemember({}, kc, { had: false, value: null }, { had: false, value: null });
+  assert.deepEqual(plain(sc), { [kc]: { had: false, attr: { had: false } } });
+  const pc = menubarRestorePlan(sc[kc], { had: true, value: "true" });
+  assert.deepEqual(plain(pc), { remove: true });
+  assert.deepEqual(plain(menubarAttrPlan(sc[kc], pc)), { remove: true });
+  // Hauptfenster: kein gespeicherter Wert, Attribut „true“ aus Thunderbirds Vorgabe → wieder „true“
+  const km = "chrome://messenger/content/messenger.xhtml#toolbar-menubar";
+  const sm = menubarRemember({}, km, { had: false, value: null }, { had: true, value: "true" });
+  assert.deepEqual(plain(menubarAttrPlan(sm[km], menubarRestorePlan(sm[km], { had: true, value: "true" }))), { set: "true" });
+  // eingeblendet gespeichert, Attribut fehlte → entfernen
+  const se = menubarRemember({}, km, { had: true, value: "-moz-missing\n" }, { had: false, value: null });
+  assert.deepEqual(plain(menubarAttrPlan(se[km], menubarRestorePlan(se[km], { had: true, value: "true" }))), { remove: true });
+  // ohne gemerktes Attribut (älterer Stand) wie bisher: nach dem gespeicherten Wert, ohne ihn „true“
+  assert.deepEqual(plain(menubarAttrPlan({ had: false }, { remove: true })), { set: "true" });
+  assert.deepEqual(plain(menubarAttrPlan({ had: true, value: "-moz-missing\n" }, { set: "-moz-missing\n" })), { remove: true });
+  // das erste Merken bleibt, auch wenn später ein anderes Attribut steht
+  assert.equal(menubarRemember(sc, kc, { had: true, value: "true" }, { had: true, value: "true" }), sc);
+});

@@ -11616,6 +11616,32 @@ def folder_checks(m, results):
         return ok, f"{res}"
     check("Bereichs- und Mailwechsel: ab dem ersten Bild die halo.spaces-Gestaltung, kein Thunderbird-Symbol, das danach weicht, sich dreht oder die Größe ändert (Kacheln, Einstellungen, Adressbuch, Mails)", first_frame_icons, results)
 
+    def content_tab_bar_early():
+        # Thunderbird blendet die Leiste mit Zurück/Vor und Adresse in Add-ons und Kontoeinstellungen erst aus, wenn die
+        # Adresse feststeht (tabtoolbar="false"); bis dahin standen Pfeile und Ladekreisel für 20 bis 50 ms im Fenster.
+        # Ohne Zufall gemessen: Zustand direkt nach dem Öffnen, vor dem ersten Bild. Gegenstück: eine Webseite bekommt
+        # ihre Leiste weiterhin, sobald ihre Adresse feststeht
+        res = m.js(r"""const out = {};
+          const zu = () => { for (const t of [...tm.tabInfo].slice(1)) tm.closeTab(t); };
+          const leiste = t => w.getComputedStyle(t.root.querySelector(".contentTabToolbox")).display;
+          try {
+            for (const url of ["about:addons", "about:accountsettings", "data:text/html,<title>Halo</title>Seite"]) {
+              zu();
+              const t = tm.openTab("contentTab", { url, background: false });
+              const vorher = t.root.getAttribute("tabtoolbar"), direkt = leiste(t);
+              await bis(() => t.root.hasAttribute("tabtoolbar") && t.pageLoaded, "Seite geladen: " + url.slice(0, 20), 8000);
+              out[url.split(/[:,]/).slice(0, 2).join(":")] = { vorher, direkt, danach: leiste(t), attr: t.root.getAttribute("tabtoolbar") };
+            }
+          } finally { zu(); await toMail(); }
+          return out;""")
+        rows = res or {}
+        about = [rows.get("about:addons") or {}, rows.get("about:accountsettings") or {}]
+        web = rows.get("data:text/html") or {}
+        ok = all(r.get("direkt") == "none" and r.get("danach") == "none" for r in about) \
+            and web.get("direkt") == "none" and web.get("attr") == "true" and web.get("danach") not in (None, "none")
+        return ok, f"{res}"
+    check("Add-ons und Kontoeinstellungen: beim Öffnen vom ersten Bild an keine Leiste mit Zurück, Vor und Ladekreisel; eine Webseite behält ihre Leiste", content_tab_bar_early, results)
+
     def spaces_number_keys():
         # ⌘1 bis ⌘5 wählen den n-ten Bereich in der Reihenfolge der Leiste – auch mit eigener Reihenfolge und unabhängig
         # davon, in welcher Folge die Bereiche geöffnet wurden (Thunderbird wählt sonst den n-ten Tab)

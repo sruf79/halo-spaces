@@ -12147,6 +12147,14 @@ menupopup menucaption {
   display: none !important;
 }
 
+/* Leiste eines Inhalts-Tabs erst, wenn seine Adresse feststeht: Thunderbird
+   setzt tabtoolbar (true für Webseiten, false für Add-ons und
+   Kontoeinstellungen) erst nach dem ersten Bild, bis dahin standen Pfeile und
+   Ladekreisel kurz im Fenster */
+.contentTabInstance:not([tabtoolbar], [mc-web-bar]) > .contentTabToolbox {
+  display: none !important;
+}
+
 /* ---------- Webseite als fünfter Bereich: Zurück/Vor und Adresse oben ----------
    in der Toolbar-Zeile wie beim Chat (Lage misst die Erweiterung:
    --mc-web-top/-h/-left/-w; ebenso für die Add-on-Seite aus der

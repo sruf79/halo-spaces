@@ -13030,8 +13030,9 @@ def calendar_checks(m, results):
             if (wb) { w.currentView().setSelectedItems([saved]); await ruhig(300); out.weekSel = stripe(wb).bg; w.currentView().setSelectedItems([]); }
             w.switchToView("day"); w.currentView().goToDay(cal.dtz.now()); await ruhig(1200);
             const db = await find("#day-view calendar-event-box"); out.day = db && stripe(db);
-            w.switchToView("month"); await ruhig(1200);
-            const mb = await find("calendar-month-day-box-item"); out.month = mb && stripe(mb);
+            // „Month“ auf dem Weg der Nutzer (switchCalendarView): die Mehrwochen-Ansicht
+            w.switchCalendarView("month"); await ruhig(1200);
+            const mb = await find("#multiweek-view calendar-month-day-box-item"); out.month = mb && stripe(mb);
           } finally {
             try { await c.deleteItem(saved); } catch {}
             w.switchToView("week"); await ruhig(400);
@@ -13083,8 +13084,9 @@ def calendar_checks(m, results):
             w.__noTip.fn = ev => { if (ev.target == tip) w.__noTip.log.push([!!tip.triggerNode?.closest?.("#view-box"), ev.defaultPrevented]); };
             tip.addEventListener("popupshowing", w.__noTip.fn); }
           w.__noTip.log.length = 0;
-          if (VIEW == "week") await toWeek(); else { w.switchToView("month"); await ruhig(1200); }
-          const box = await till(() => [...d.querySelectorAll(VIEW == "week" ? "#week-view calendar-event-box" : "calendar-month-day-box-item")]
+          // „Month“ auf dem Weg der Nutzer (switchCalendarView): die Mehrwochen-Ansicht
+          if (VIEW == "week") await toWeek(); else { w.switchCalendarView("month"); await ruhig(1200); }
+          const box = await till(() => [...d.querySelectorAll(VIEW == "week" ? "#week-view calendar-event-box" : "#multiweek-view calendar-month-day-box-item")]
             .find(b => vis(b) && /Halo Hovertermin/.test(b.textContent)), 5000);
           if (!box) return null;
           // Gecko öffnet Tooltips nur im aktiven Fenster (nsXULTooltipListener::ShowTooltip bricht bei
@@ -25932,9 +25934,12 @@ def run_checks(m, version, profile, results):
         def month(zone, day):
             # (Ganztags-Weg: der angeklickte Tag, Doppelklick auf freie Fläche der Tageszelle)
             x, y = m.js(r'''
-              await toCalendar(); w.switchToView("month"); await Promise.race([w.currentView().ready, wait(4000)]);
-              w.currentView().goToDay(cal.createDateTime(%s)); await ruhig(1200);
-              const box = [...d.querySelectorAll("#month-view calendar-month-day-box")].find(b => b.date
+              // „Month“ auf dem Weg der Nutzer (switchCalendarView): die Mehrwochen-Ansicht; der Tag liegt im sichtbaren Teil
+              // (die Puffer-Wochen darüber und darunter tragen andere Tage)
+              await toCalendar(); w.switchCalendarView("month"); await Promise.race([w.currentView().ready, wait(4000)]);
+              w.currentView().goToDay(cal.createDateTime(%s));
+              { const mv = w.currentView().wrappedJSObject || w.currentView(); await bis(() => !mv.__mcQueue && !mv.querySelector(".mc-mw-mask"), "Month ruhig", 6000); } await ruhig(1200);
+              const box = [...d.querySelectorAll("#multiweek-view calendar-month-day-box")].find(b => b.date
                 && b.date.year * 10000 + (b.date.month + 1) * 100 + b.date.day == Number(%s));
               const r = box.getBoundingClientRect();
               return [Math.round(r.left + r.width / 2), Math.round(r.bottom - 8)];''' % (json.dumps(day), json.dumps(day)))
@@ -35817,7 +35822,8 @@ Neu
             await toMail(); w.moveTo(sc.availLeft, w.screenY); await size(1500);
             await toCalendar(); w.switchToView("day"); await ruhig(800);
             await size(600); await toEdge(); out.calBefore = state();
-            w.switchToView("month"); await after();
+            // „Month“ auf dem Weg der Nutzer (switchCalendarView): die Mehrwochen-Ansicht
+            w.switchCalendarView("month"); await after();
             out.cal = { ...state(), box: Math.round(d.getElementById("calendarDisplayBox").getBoundingClientRect().right) };
           } finally {
             Services.prefs.clearUserPref("extensions.mailcards.taskView");
@@ -37881,12 +37887,14 @@ Neu
             e.startDate = s; e.endDate = en; return await c.addItem(e); };
           // Mo 19. 08:00 bis Mi 21. 10:00 – Mo bis Mi liegen bei Wochenbeginn So wie Mo in einer Zeile
           const made = [await mk("Halo Mehrtagig Lernwoche Englisch", 19, 8, 21, 10), await mk("Qwrtz Einzeltermin", 19, 9, 19, 10)];
-          await toCalendar(); w.switchToView("month"); w.currentView().goToDay(cal.createDateTime("20261015"));
-          await bis(() => { const t = [...d.querySelectorAll("calendar-month-day-box-item")].map(e => e.occurrence?.title);
+          // „Month“ auf dem Weg der Nutzer (switchCalendarView, wie Umschalter und Menü); nur die offene Ansicht zählt (eine
+          // verborgene behält ihre Termine von vorher)
+          await toCalendar(); w.switchCalendarView("month"); w.currentView().goToDay(cal.createDateTime("20261015"));
+          await bis(() => { const t = [...w.currentView().querySelectorAll("calendar-month-day-box-item")].map(e => e.occurrence?.title);
             return t.filter(x => x == "Halo Mehrtagig Lernwoche Englisch").length == 3 && t.includes("Qwrtz Einzeltermin"); }, "Monatsansicht mit Testterminen", 6000);
-          await bis(() => [...d.querySelectorAll("calendar-month-day-box-item[data-mc-multi]")].length >= 3, "Stücke als mehrtägig markiert", 3000).catch(() => {});
-          await ruhig(1500);
-          const all = [...d.querySelectorAll("calendar-month-day-box-item")];
+          await bis(() => [...w.currentView().querySelectorAll("calendar-month-day-box-item[data-mc-multi]")].length >= 3, "Stücke als mehrtägig markiert", 3000).catch(() => {});
+          { const mv = w.currentView().wrappedJSObject || w.currentView(); await bis(() => !mv.__mcQueue && !mv.querySelector(".mc-mw-mask"), "Month ruhig", 6000); } await ruhig(1500);
+          const all = [...w.currentView().querySelectorAll("calendar-month-day-box-item")];
           const col = (e, pseudo) => w.getComputedStyle(e, pseudo);
           const parts = all.filter(e => e.occurrence?.title == "Halo Mehrtagig Lernwoche Englisch").map(e => { const b = e.getBoundingClientRect();
             // (ESR liefert content von ::after unaufgelöst als „attr(data-mc-time)“ – dann den Wert des Attributs, das angezeigt wird)
@@ -37900,8 +37908,10 @@ Neu
           const one = all.find(e => e.occurrence?.title == "Qwrtz Einzeltermin");
           const single = one ? { multi: one.hasAttribute("data-mc-multi"), time: one.querySelector(".item-time-label").textContent,
             timeDisplay: col(one.querySelector(".item-time-label")).display, after: col(one.querySelector(".event-name-label"), "::after").content } : null;
+          const view = w.currentView().id;
           for (const e of made) { try { await c.deleteItem(e); } catch {} }
-          return { parts, single };''')
+          w.switchToView("week"); await ruhig(400);
+          return { view, parts, single };''')
         p = sorted(res["parts"], key=lambda q: q["l"])
         joined = (len(p) == 3 and len({q["t"] for q in p}) == 1 and all(q["multi"] for q in p)
                   and not p[0]["jl"] and not p[-1]["jr"]
@@ -37914,8 +37924,8 @@ Neu
                            and all(q["ov"] == "clip" for q in p[:-1]))
         sg = res["single"] or {}
         single = sg and not sg["multi"] and sg["time"] and sg["timeDisplay"] != "none" and sg["after"] in ("none", "normal")
-        return bool(joined and look and flow and single), f"{res}"
-    check("Kalender: mehrtägige Termine mit Uhrzeit als ein Balken wie Apple Kalender, Startzeit gedämpft hinter dem Titel, Termin an einem Tag unverändert", month_spans_timed, results)
+        return bool(res.get("view") == "multiweek-view" and joined and look and flow and single), f"{res}"
+    check("Kalender: mehrtägige Termine mit Uhrzeit als ein Balken in „Month“ wie Apple Kalender, Startzeit gedämpft hinter dem Titel, Termin an einem Tag unverändert", month_spans_timed, results)
 
     def month_spans_lanes():
         # mehrtägige Termine stehen an allen Tagen in derselben Zeile, oben (Spuren wie Apple Kalender): früher stand ein
@@ -37935,20 +37945,23 @@ Neu
                         await mk("Qwrtz Spur Frueh", 19, 6, 19, 7), await mk("Qwrtz Spur Gleich", 19, 7, 19, 8),
                         await mk("Qwrtz Spur Morgen", 20, 6, 20, 7), await mk("Halo Spur Messe", 20, 0, 23, 0, true)];
           const names = made.map(e => e.title);
-          await toCalendar(); w.switchToView("month"); w.currentView().goToDay(cal.createDateTime("20261015"));
-          await bis(() => { const t = [...d.querySelectorAll("calendar-month-day-box-item")].map(e => e.occurrence?.title);
+          // „Month“ auf dem Weg der Nutzer (switchCalendarView); nur die offene Ansicht zählt
+          await toCalendar(); w.switchCalendarView("month"); w.currentView().goToDay(cal.createDateTime("20261015"));
+          await bis(() => { const t = [...w.currentView().querySelectorAll("calendar-month-day-box-item")].map(e => e.occurrence?.title);
             return t.filter(x => x == "Halo Spur Sommerferien buchen").length == 3 && t.filter(x => x == "Halo Spur Messe").length == 3 && t.includes("Qwrtz Spur Morgen"); }, "Monatsansicht mit Testterminen", 6000);
-          await bis(() => [...d.querySelectorAll("li[data-mc-lane]")].length >= 6, "Spuren gesetzt", 3000).catch(() => {});
-          await ruhig(1500);
-          const found = [...d.querySelectorAll("calendar-month-day-box-item")].filter(e => names.includes(e.occurrence?.title)).map(e => {
+          await bis(() => [...w.currentView().querySelectorAll("li[data-mc-lane]")].length >= 6, "Spuren gesetzt", 3000).catch(() => {});
+          { const mv = w.currentView().wrappedJSObject || w.currentView(); await bis(() => !mv.__mcQueue && !mv.querySelector(".mc-mw-mask"), "Month ruhig", 6000); } await ruhig(1500);
+          const found = [...w.currentView().querySelectorAll("calendar-month-day-box-item")].filter(e => names.includes(e.occurrence?.title)).map(e => {
             const b = e.getBoundingClientRect(); return { n: e.occurrence.title, l: Math.round(b.left), t: Math.round(b.top), h: Math.round(b.height),
               day: e.parentBox?.date?.day, jl: e.hasAttribute("data-mc-join-l"), jr: e.hasAttribute("data-mc-join-r") }; });
+          const view = w.currentView().id;
           for (const e of made) { try { await c.deleteItem(e); } catch {} }
-          return { items: found };''')
+          w.switchToView("week"); await ruhig(400);
+          return { view, items: found };''')
         it = res["items"]
         of = lambda n: sorted((q for q in it if q["n"] == n), key=lambda q: q["l"])
         ferien, messe = of("Halo Spur Sommerferien buchen"), of("Halo Spur Messe")
-        if len(ferien) != 3 or len(messe) != 3:
+        if res.get("view") != "multiweek-view" or len(ferien) != 3 or len(messe) != 3:
             return False, f"{res}"
         # je Balken eine Höhe über alle Tage, durchgehend verbunden
         same = lambda ps: len({q["t"] for q in ps}) == 1 and not ps[0]["jl"] and not ps[-1]["jr"] and all(q["jr"] for q in ps[:-1]) and all(q["jl"] for q in ps[1:])
@@ -37960,7 +37973,7 @@ Neu
         below = all(q["t"] > max(x["t"] for x in ferien + messe if x["day"] == q["day"]) for q in it
                     if q["n"].startswith("Qwrtz") and any(x["day"] == q["day"] for x in ferien + messe))
         return bool(same(ferien) and same(messe) and lanes and below), f"{res}"
-    check("Kalender: mehrtägige Termine mit und ohne Uhrzeit an allen Tagen in derselben Zeile oben, Einzeltermine darunter", month_spans_lanes, results)
+    check("Kalender: mehrtägige Termine mit und ohne Uhrzeit in „Month“ an allen Tagen in derselben Zeile oben, Einzeltermine darunter", month_spans_lanes, results)
 
     def month_spans_first_frame():
         # Maintainer 11.12.2026: „beim öffnen des kalenders in der multiweek/monats-ansicht werden alle einträge geladen und

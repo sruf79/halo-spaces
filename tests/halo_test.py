@@ -25161,12 +25161,19 @@ def server_checks(m, results):
         def geraet_a10():
             # A10 – U2pOc, Kontextmenü „Send“ im Postausgang (Menüpunkt selbst ausgelöst). (a) online, mit „Später senden“
             # zurückgehaltene Mail: geht hinaus. (b) offline, Mail im Postausgang (wie nach einem Netzfehler, ohne
-            # „zurückgehalten“): genau eine Rückfrage, „Nein“ → nichts, Mail bleibt, Thunderbird bleibt offline. (c) wie (b),
+            # „zurückgehalten“): dieselben Rückfragen wie Thunderbird allein, „Nein“ → nichts, Mail bleibt, Thunderbird bleibt offline. (c) wie (b),
             # „Ja“ → online, die Mail kommt genau einmal an. (d) online, große zurückgehaltene Mail, „Send“ zweimal schnell →
             # genau eine Zustellung. A11 nur festgehalten (ohne Einfluss auf OK, Ergebnis an den director): in (c) liegt
             # zusätzlich eine mit „Später senden“ zurückgehaltene Mail; ob sie mitgeht. Weitere Rückfragen Thunderbirds beim
             # Online-Gehen („ungesendete Nachrichten senden?“) beantwortet die Prüfung mit „später“ und zählt sie.
-            # Gegenprobe: ohne U2pOc riefe „Send“ offline direkt SendUnsentMessages – keine Rückfrage, (b) wäre rot
+            # Gegenprobe: ohne U2pOc riefe „Send“ offline direkt SendUnsentMessages – keine Rückfrage, (b) wäre rot.
+            # Maßstab für die Rückfragen (director 27.12.2026): vor (b) und (c) misst die Prüfung Thunderbirds eigenen Weg
+            # (offline, eine Mail im Postausgang, MailOfflineMgr.goOnlineToSendMessages wie cmd_sendUnsentMsgs, ohne unseren
+            # Menüpunkt) mit „Nein“ (refNein) und mit „Ja“ (refJa) und schreibt Texte und Reihenfolge mit; „Send“ muss genau
+            # dieselben Rückfragen in derselben Reihenfolge stellen. Die App fragt nicht selbst (sendOutboxNow ruft nur
+            # goOnlineToSendMessages); fragt „Send“ öfter als Thunderbird allein, ist das ein Fehler der App.
+            # Gelesen wird nach jedem Auslösen in einem eigenen kurzen Aufruf ohne await (lies): öffnet sich eine Rückfrage,
+            # während ein Aufruf wartet, beendet Marionette ihn ohne Wert (so lieferten b und c im Lauf 52096870097 None)
             m.cmd("WebDriver:SetTimeouts", {"script": 90000})
             before = len(servers.smtp.sent)
             sent = lambda n: [g for g in servers.smtp.sent[before:] if f"Halo Geraet A10 {n}" in g[2]]
@@ -25177,15 +25184,45 @@ def server_checks(m, results):
               if (!w.__mcDlgObs) {
                 // Rückfrage beantworten, sobald sie geladen ist (plan: true „Ja“, sonst „Nein“/„später“), noch im selben Aufruf
                 w.__mcDlgObs = { observe(sub) { sub.setTimeout(() => { const doc = sub.document, dl = doc?.getElementById("commonDialog"); if (!dl) return;
-                  w.__mcDlg.texte.push((doc.getElementById("infoBody")?.textContent || doc.title || "").slice(0, 100));
+                  w.__mcDlg.texte.push(((doc.title || "") + " | " + (doc.getElementById("infoBody")?.textContent || "")).slice(0, 140));
                   if (w.__mcDlg.plan.shift()) dl.acceptDialog(); else dl.cancelDialog(); }, 200); } };
                 Services.obs.addObserver(w.__mcDlgObs, "common-dialog-loaded");
               }
-              const senden = () => w.setTimeout(() => punkt().doCommand(), 0);
+              const senden = (ms = 0) => w.setTimeout(() => punkt().doCommand(), ms);
               const zurueck = async (titel, anhang = null) => { const cw = await verfassen(titel, TEXT, anhang); cw.goDoCommand("cmd_sendLater");
                 await bis(() => cw.closed, "Fenster zu", 15000); await bis(() => (post() || []).includes(titel), "im Postausgang", 10000); };
               const offline = an => { w.__mcManage ??= Services.io.manageOfflineStatus; Services.io.manageOfflineStatus = false; Services.io.offline = an; };
+              // für lies(): Zahl der Mails mit diesem Betreff im Postausgang, ohne await aufrufbar
+              w.__mcA10Post = t => { try { return [...SL.outbox().msgDatabase.enumerateMessages()].filter(h => h.mime2DecodedSubject == t).length; } catch { return null; } };
+              // Thunderbirds eigener Weg (wie cmd_sendUnsentMsgs offline), später ausgelöst wie senden()
+              const tbSenden = () => w.setTimeout(() => w.MailOfflineMgr.goOnlineToSendMessages(w.msgWindow), 300);
+              const ausloesen = async (titel, plan) => { dlg.texte.length = 0; dlg.plan = plan; offline(true);
+                await SL.queueRaw(roh(titel, TEXT), SL.outbox());
+                await bis(() => (post() || []).includes(titel), "im Postausgang", 8000); };
             """
+
+            def lies(titel):
+                # kurz und ohne await (nur Werte lesen): Rückfragen bisher, offline, Zahl im Postausgang
+                try:
+                    return m.js("const D = w.__mcDlg; return D && typeof w.__mcA10Post == \"function\" ? { rueckfragen: [...D.texte], offline: Services.io.offline, post: w.__mcA10Post(%s) } : null;" % json.dumps(f"Halo Geraet A10 {titel}"))
+                except RuntimeError:
+                    return None
+
+            def nach_rueckfragen(titel, fertig=lambda r: True, sek=15):
+                # wartet in Python statt mit bis() im selben Aufruf: fertig, sobald mindestens eine Rückfrage beantwortet ist,
+                # fertig(r) gilt und zwei Lesungen hintereinander gleich sind (eine weitere Rückfrage käme dazwischen);
+                # None, wenn keine Lesung einen Wert lieferte
+                vorher = letzt = None
+                for _ in range(int(sek / 1.5)):
+                    time.sleep(1.5)  # feste Pause mit Grund: Takt der Lesungen; die Rückfrage beantwortet die Prüfung selbst (200 ms)
+                    r = lies(titel)
+                    if r is not None:
+                        letzt = r
+                        if r == vorher and len(r["rueckfragen"]) >= 1 and fertig(r):
+                            break
+                    vorher = r
+                return letzt
+
             res = {}
             try:
                 res["a"] = m.js(js + r"""
@@ -25193,23 +25230,37 @@ def server_checks(m, results):
                   await zurueck(T("online")); senden();
                   return out;""")
                 warte_smtp(lambda: sent("online"))
-                res["b"] = m.js(js + r"""
-                  dlg.texte.length = 0; dlg.plan = [false];
-                  offline(true);
-                  await SL.queueRaw(roh(T("offline"), TEXT), SL.outbox());
-                  await bis(() => (post() || []).includes(T("offline")), "im Postausgang", 8000);
-                  senden();
-                  await bis(() => dlg.texte.length >= 1, "Rückfrage", 8000); await ruhig(1000);
-                  return { rueckfragen: dlg.texte.length, offline: Services.io.offline, post: (post() || []).filter(s => s == T("offline")).length };""")
+                # Maßstab „Nein“: Thunderbird allein, offline, eine Mail im Postausgang
+                m.js(js + r"""
+                  await ausloesen(T("refpost"), [false]); tbSenden();
+                  return 1;""")
+                res["refNein"] = nach_rueckfragen("refpost")
+                time.sleep(3)  # feste Wartezeit: nach „Nein“ darf nichts hinausgehen
+                res["refNeinGesendet"] = len(sent("refpost"))
+                # Maßstab „Ja“: wie in (c) zusätzlich eine zurückgehaltene Mail; weitere Rückfragen „später“
+                m.js(js + r"""
+                  await zurueck(T("refhalt"));
+                  dlg.texte.length = 0; dlg.plan = [true]; tbSenden();
+                  return 1;""")
+                res["refJa"] = nach_rueckfragen("refpost", lambda r: r["offline"] is False)
+                warte_smtp(lambda: sent("refpost"))
+                time.sleep(3)  # feste Wartezeit: Thunderbirds Versand der Vergleichsmails abklingen lassen
+                res["refJaGesendet"] = {k: len(sent(k)) for k in ("refpost", "refhalt")}
+                # (b) „Send“ offline, „Nein“; Reste der Vergleichsmails vorher aus dem Postausgang
+                m.js(js + r"""
+                  const box = SL.outbox(), rest = [...box.msgDatabase.enumerateMessages()].filter(h => /^Halo Geraet A10 ref/.test(h.mime2DecodedSubject));
+                  if (rest.length) box.deleteMessages(rest, null, true, false, null, false);
+                  await ausloesen(T("offline"), [false]); senden(300);
+                  return 1;""")
+                res["b"] = nach_rueckfragen("offline")
                 time.sleep(3)  # feste Wartezeit: nach „Nein“ darf nichts hinausgehen
                 res["bGesendet"] = len(sent("offline"))
-                res["c"] = m.js(js + r"""
+                m.js(js + r"""
                   await zurueck(T("A11 zurueckgehalten"));
                   dlg.texte.length = 0; dlg.plan = [true];
-                  senden();
-                  await bis(() => dlg.texte.length >= 1, "Rückfrage", 8000);
-                  await bis(() => !Services.io.offline, "online", 10000); await ruhig(1000);
-                  return { online: !Services.io.offline };""")
+                  senden(300);
+                  return 1;""")
+                res["c"] = nach_rueckfragen("offline", lambda r: r["offline"] is False)
                 warte_smtp(lambda: sent("offline"))
                 time.sleep(5)  # feste Wartezeit: keine zweite Zustellung; die zurückgehaltene Mail (A11) hat Zeit mitzugehen
                 res["cDanach"] = m.js(js + "return { rueckfragen: dlg.texte, post: post() };")
@@ -25227,21 +25278,44 @@ def server_checks(m, results):
                   if (rest.length) box.deleteMessages(rest, null, true, false, null, false);
                   Services.io.offline = false; if ("__mcManage" in w) { Services.io.manageOfflineStatus = w.__mcManage; delete w.__mcManage; }
                   await ruhig(1000);
-                  if (w.__mcDlgObs) { Services.obs.removeObserver(w.__mcDlgObs, "common-dialog-loaded"); delete w.__mcDlgObs; } delete w.__mcDlg;
+                  if (w.__mcDlgObs) { Services.obs.removeObserver(w.__mcDlgObs, "common-dialog-loaded"); delete w.__mcDlgObs; } delete w.__mcDlg; delete w.__mcA10Post;
                   for (const x of [...Services.wm.getEnumerator("msgcompose")]) { x.gContentChanged = false; x.close(); }
                   hinweiseAus();
                   await IOUtils.remove(PathUtils.join(PathUtils.profileDir, "halo-anhang-a9.txt"), { ignoreAbsent: true });
                   return await cleanup(T("online"));""")
                 m.cmd("WebDriver:SetTimeouts", {"script": 30000})
             n = {k: len(sent(k)) for k in ("online", "offline", "A11 zurueckgehalten", "gross")}
-            ok = (res.get("a") == {"punkt": True} and n["online"] == 1
-                  and res.get("b") == {"rueckfragen": 1, "offline": True, "post": 1} and res.get("bGesendet") == 0
-                  and res.get("c") == {"online": True} and n["offline"] == 1
+            befund = []
+
+            def rueckfragen(fall, ref):
+                # Vergleich mit Thunderbirds eigenem Weg; ohne Wert bleibt rot mit klarem Text
+                r, t = res.get(fall), res.get(ref)
+                if not r:
+                    befund.append(f"{fall}: kein Ergebnis")
+                    return False
+                if not t:
+                    befund.append(f"{ref}: kein Ergebnis (Maßstab Thunderbird fehlt)")
+                    return False
+                if not t["rueckfragen"]:
+                    befund.append(f"{ref}: Thunderbird allein fragt nicht, Maßstab unbrauchbar")
+                    return False
+                if r["rueckfragen"] == t["rueckfragen"]:
+                    return True
+                if len(r["rueckfragen"]) > len(t["rueckfragen"]):
+                    befund.append(f"App-Fehler: Thunderbird allein fragt {len(t['rueckfragen'])}×, „Send“ fragt {len(r['rueckfragen'])}× ({fall})")
+                else:
+                    befund.append(f"{fall}: Rückfragen weichen von Thunderbird ab (Texte oder Reihenfolge)")
+                return False
+
+            b, c = res.get("b") or {}, res.get("c") or {}
+            ok_b = rueckfragen("b", "refNein") and b.get("offline") is True and b.get("post") == 1 and res.get("bGesendet") == 0
+            ok_c = rueckfragen("c", "refJa") and c.get("offline") is False and n["offline"] == 1
+            ok = (res.get("a") == {"punkt": True} and n["online"] == 1 and ok_b and ok_c
                   and "Halo Geraet A10 offline" not in ((res.get("cDanach") or {}).get("post") or [])
                   and n["gross"] == 1)
             a11 = f"Beobachtung A11: zurückgehaltene Mail beim Online-Gehen mit „Ja“ {'mitgegangen' if n['A11 zurueckgehalten'] else 'nicht mitgegangen'} ({n['A11 zurueckgehalten']}×)"
-            return ok, f"{a11}; {res} gesendet: {n}"
-        check("Testkonto: Postausgang „Send“ im Kontextmenü – online sofort; offline genau eine Rückfrage, „Nein“ lässt alles liegen und offline, „Ja“ geht online und sendet genau einmal; zweimal schnell bei großer Mail nur eine Zustellung", geraet_a10, results)
+            return ok, "; ".join(befund + [a11]) + f"; {res} gesendet: {n}"
+        check("Testkonto: Postausgang „Send“ im Kontextmenü – online sofort; offline genau Thunderbirds eigene Rückfragen in derselben Reihenfolge, „Nein“ lässt alles liegen und offline, „Ja“ geht online und sendet genau einmal; zweimal schnell bei großer Mail nur eine Zustellung", geraet_a10, results)
 
         def geraet_a12_dock():
             # A12 (d) – U7JE8 (nur Mac: Verkleinern ins Dock): Hauptfenster verkleinert, senden mit Wartezeit → gehalten

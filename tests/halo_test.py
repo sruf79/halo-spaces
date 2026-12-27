@@ -3315,7 +3315,8 @@ def scrollbar_checks(m, results):
     def mailliste():
         # Mailliste mit 80 Mails: ohne Scrollen keine Leiste (durchsichtig, nimmt keine Klicks an); beim Scrollen der
         # Griff 6 px breit, 2 px vom Rand, flach in einem Grau (hell Schwarz 42 %, dunkel Weiß 42 %), in den 8 px Luft rechts
-        # der Karten; unter dem Zeiger 7 px, 1 px vom Rand, mit leiser Spur; etwa 1 s nach dem Scrollen wieder weg.
+        # der Karten; unter dem Zeiger 7 px, 1 px vom Rand, mit leiser Spur; höchstens 1 s nach dem Scrollen wieder weg
+        # (Vorgabe 450 ms; gemessen mit Reserve für langsame Rechner bis 1300 ms, mit den früheren 1000 ms waren es ab 1376).
         # Leisten über dem Inhalt auf jedem System (ui.useOverlayScrollbars)
         res = m.js(SCROLL_JS + r"""
           const out = { dunkel, ueber: a3.matchMedia("(-moz-overlay-scrollbars)").matches, breiteSoll: stil(sc).scrollbarWidth };
@@ -3325,10 +3326,14 @@ def scrollbar_checks(m, results):
           // Karte und Leiste: Abstand rechts der Karte zum Rand der Liste
           const karte = sc.querySelector("[is=thread-card] .card-container, .card-container");
           out.luft = karte ? Math.round(sc.getBoundingClientRect().right - karte.getBoundingClientRect().right) : null;
+          // zum Ausmessen der Form bleibt sie länger stehen (3 s), das Ausblenden danach gilt mit der echten Vorgabe
+          Services.prefs.setIntPref("ui.scrollbarFadeBeginDelay", 3000);
           // beim Scrollen: Leiste ganz eingeblendet (bis zu dreimal anstoßen, falls ein langsamer Rechner das Ausblenden schon erreicht)
           for (let i = 0; i < 3 && !out.beim; i++) { const t0 = Date.now(); sc.scrollBy(0, 300);
             if (await until(() => leiste().hasAttribute("active") && Number(stil(leiste()).opacity) == 1, 800)) { const l = lage(), s = await spalten(); if (Date.now() - t0 < 900) out.beim = { ...l, ...s }; } }
           // ausblenden: Zeit vom letzten Scrollen bis die Leiste nicht mehr aktiv ist
+          Services.prefs.clearUserPref("ui.scrollbarFadeBeginDelay"); out.vorgabe = Services.prefs.getIntPref("ui.scrollbarFadeBeginDelay");
+          await bis(() => !leiste().hasAttribute("active"), "Leiste aus vor dem Messen", 6000);
           const t1 = Date.now(); sc.scrollBy(0, 40); await bis(() => leiste().hasAttribute("active"), "Leiste wieder aktiv", 2000);
           await bis(() => !leiste().hasAttribute("active"), "Leiste blendet aus", 6000); out.aus = Date.now() - t1;
           await bis(() => Number(stil(leiste()).opacity) == 0, "Leiste unsichtbar", 2000); out.danach = lage();
@@ -3359,11 +3364,11 @@ def scrollbar_checks(m, results):
               and res["luft"] is not None and res["luft"] >= 8
               and b.get("aktiv") and b.get("griffBild") and b.get("dicke") == "6px" and not b.get("spur") and b.get("breite", 0) >= 10
               and b.get("bis") == 3 and b.get("von") == 8 and farbe_ok(b)
-              and 600 <= res["aus"] <= 3000 and n["deckkraft"] == 0 and n["zeiger"] == "none"
+              and 400 <= res["aus"] <= 1300 and n["deckkraft"] == 0 and n["zeiger"] == "none"
               and u["hover"] and u["dicke"] == "7px" and u["spur"] and u["bis"] == 2 and u["von"] == 8 and farbe_ok(u, True)
               and u["bleibt"] and res["weg"] is False)
         return ok, f"{res}"
-    check("Scrollleiste: Mailliste nur beim Scrollen, flach 6 px 2 px vom Rand, unter dem Zeiger 7 px mit Spur, nach etwa 1 s weg (GitHub #76)",
+    check("Scrollleiste: Mailliste nur beim Scrollen, flach 6 px 2 px vom Rand, unter dem Zeiger 7 px mit Spur, nach höchstens 1 s weg (GitHub #76)",
           mailliste, results)
 
     def griff_flach():

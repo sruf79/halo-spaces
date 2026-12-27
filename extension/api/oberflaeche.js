@@ -1978,14 +1978,14 @@ class EnhancerOberflaeche {
       });
     }
     // Leisten über dem Inhalt auf jedem System, nur beim Scrollen (am Mac mit
-    // „immer“ bleiben sie stehen, unten); ausblenden 1 s nach dem Scrollen (wie unter
-    // macOS). Als Vorgabe: eine eigene Einstellung in about:config bleibt.
+    // „immer“ bleiben sie stehen, unten); ausblenden 0,45 s nach dem Scrollen (wie
+    // unter macOS, dazu 0,2 s Ausblenden). Als Vorgabe: eine eigene Einstellung in about:config bleibt.
     // Eine Vorgabe, die es vorher nicht gab, bleibt beim Zurücknehmen bis zum
     // Neustart stehen (Vorgaben werden nicht gespeichert): nach deleteBranch
     // scheiterte unter Thunderbird 153 ESR das erneute setIntPref beim
     // Aus- und Einschalten mit NS_ERROR_UNEXPECTED, und halo.spaces lud nicht
     const scrollDefaults = Services.prefs.getDefaultBranch("");
-    for (const [pref, value] of [["ui.useOverlayScrollbars", 1], ["ui.scrollbarFadeBeginDelay", 1000]]) {
+    for (const [pref, value] of [["ui.useOverlayScrollbars", 1], ["ui.scrollbarFadeBeginDelay", 450]]) {
       try {
         const had = scrollDefaults.getPrefType(pref) == Ci.nsIPrefBranch.PREF_INT;
         const before = had ? scrollDefaults.getIntPref(pref) : null;

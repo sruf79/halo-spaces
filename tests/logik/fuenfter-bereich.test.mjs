@@ -71,3 +71,41 @@ test("Website-Tab wird nach dem Neustart wiedererkannt, auch wenn die Seite weit
   assert.equal(FifthSpace.restore({ mode: { name: "contentTab" } }, null), false);
   assert.equal(FifthSpace.restore({ mode: { name: "mail3PaneTab" } }, gemerkt), false);
 });
+
+test("Add-on-Seite aus der Add-ons-Verwaltung: Herkunft nur von dort, nur für den neuen Tab, Zurück verlässt die Seite erst ohne Verlauf", () => {
+  const { AddonWeb, FifthSpace } = lade();
+  const view = "addons://list/theme";
+  const manager = { contentWindow: { gViewController: { currentViewId: view } }, currentURI: { spec: "about:addons" } };
+  const prefs = embedded => ({ mode: { name: "preferencesTab" }, browser: { parentNode: { querySelector: () => embedded } } });
+  const web = (spec, canGoBack = false) => ({ mode: { name: "contentTab" }, browser: { currentURI: { spec, host: "addons.thunderbird.net" }, canGoBack } });
+  // Herkunft: eingebettet in den Einstellungen oder eigener Tab, sonst keine
+  const from = prefs(manager), own = { mode: { name: "contentTab" }, browser: manager };
+  assert.equal(AddonWeb.origin(from).tab, from);
+  assert.equal(AddonWeb.origin(from).view, view);
+  assert.equal(AddonWeb.origin(own).tab, own);
+  for (const tab of [prefs(null), web("https://example.org/"), { mode: { name: "mail3PaneTab" } }, null]) {
+    assert.equal(AddonWeb.origin(tab), null);
+  }
+  // während des Öffnens bekommt sie nur der neue Inhalts-Tab, danach keiner mehr
+  const home = AddonWeb.origin(from), old = web("https://example.org/"), tab = web("https://addons.thunderbird.net/"), later = web("https://addons.thunderbird.net/");
+  const w = { __mcAddonOpening: { home, known: new Set([from, old]) } };
+  assert.equal(AddonWeb.home(w, old), null);
+  assert.equal(AddonWeb.home(w, from), null);
+  assert.equal(AddonWeb.home(w, tab), home);
+  delete w.__mcAddonOpening;
+  assert.equal(AddonWeb.home(w, tab), home);
+  assert.equal(AddonWeb.home(w, later), null);
+  assert.equal(AddonWeb.home(null, null), null);
+  // aus der Seite geöffnete Add-on-Seite: dieselbe Herkunft
+  assert.equal(AddonWeb.origin(tab), home);
+  // Zurück: ohne Verlauf in die Verwaltung, mit Verlauf in der Seite; fremde Tabs nie
+  assert.equal(AddonWeb.leaves(w, tab), true);
+  tab.browser.canGoBack = true;
+  assert.equal(AddonWeb.leaves(w, tab), false);
+  assert.equal(AddonWeb.leaves(w, later), false);
+  // zeigt der fünfte Platz selbst addons.thunderbird.net, gehört nur dessen Seite dorthin
+  const target = { mode: "web", url: "https://addons.thunderbird.net/", title: "x" };
+  tab.__mcFifth = later.__mcFifth = target.url;
+  assert.equal(FifthSpace.isTarget(w, target, tab), false);
+  assert.equal(FifthSpace.isTarget(w, target, later), true);
+});

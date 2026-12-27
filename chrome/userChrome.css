@@ -21830,9 +21830,10 @@ menupopup menucaption {
 
 /* ---------- Webseite als fünfter Bereich: Zurück/Vor und Adresse oben ----------
    in der Toolbar-Zeile wie beim Chat (Lage misst die Erweiterung:
-   --mc-web-top/-h/-left/-w) statt einer eigenen Zeile unter einem leeren
+   --mc-web-top/-h/-left/-w; ebenso für die Add-on-Seite aus der
+   Add-ons-Verwaltung, mc-addon-web) statt einer eigenen Zeile unter einem leeren
    Streifen; die Adresse ist nur Anzeige (kein Klick, kein Fokus, kein Cursor) */
-:root[mc-fifth-current][mc-fifth="web"] .contentTabInstance[mc-web-bar] > .contentTabToolbox {
+:root:is([mc-fifth-current][mc-fifth="web"], [mc-addon-web]) .contentTabInstance[mc-web-bar] > .contentTabToolbox {
   position: fixed !important;
   top: calc(var(--mc-web-top, 0px) + (var(--mc-web-h, 50px) - 34px) / 2) !important;
   inset-inline-start: var(--mc-web-left, 100px) !important;
@@ -21846,7 +21847,7 @@ menupopup menucaption {
   margin: 0 !important;
 }
 
-:root[mc-fifth-current][mc-fifth="web"] .contentTabInstance[mc-web-bar] .contentTabToolbar {
+:root:is([mc-fifth-current][mc-fifth="web"], [mc-addon-web]) .contentTabInstance[mc-web-bar] .contentTabToolbar {
   min-height: 0 !important;
   height: 34px !important;
   padding: 0 !important;
@@ -21896,7 +21897,7 @@ menupopup menucaption {
   pointer-events: none;
 }
 
-:root:not([mc-fifth-current][mc-fifth="web"]) #mcWebBand {
+:root:not([mc-fifth-current][mc-fifth="web"], [mc-addon-web]) #mcWebBand {
   display: none;
 }
 
@@ -23688,14 +23689,15 @@ body:has(> #accountTreeBox.mc-side-hidden) {
   background-color: transparent !important;
 }
 
-/* Webseite statt Chat: kein Seitenleisten-Knopf (sie hat keine Seitenleiste)
+/* Webseite statt Chat, ebenso die Add-on-Seite aus der Add-ons-Verwaltung
+   (mc-addon-web): kein Seitenleisten-Knopf (sie hat keine Seitenleiste)
    und kein Suchfeld (es durchsucht nur Mails) – die Today-Pane mit ihrem
    Knopf an derselben Stelle wie in den übrigen Bereichen dagegen schon */
-:root[mc-fifth-current][mc-fifth="web"] #spacesPinnedButton {
+:root:is([mc-fifth-current][mc-fifth="web"], [mc-addon-web]) #spacesPinnedButton {
   visibility: hidden !important;
 }
 
-:root[mc-fifth-current][mc-fifth="web"] #unifiedToolbarContent > li[item-id="search-bar"] {
+:root:is([mc-fifth-current][mc-fifth="web"], [mc-addon-web]) #unifiedToolbarContent > li[item-id="search-bar"] {
   display: none !important;
 }
 

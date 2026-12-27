@@ -2001,7 +2001,23 @@ function hookLooseTabs(w, restorers = null) {
   }
   w.__mcLooseTabs = true;
   const openTab = wrapFn(tm, "openTab", original => function(mode, params, ...rest) {
-    const tab = original.call(this, mode, params, ...rest);
+    // Add-on-Seite aus der Add-ons-Verwaltung: Herkunft merken (AddonWeb); die Adresse steht vorerst nur in den Parametern
+    const home = mode == "contentTab" && !params?.duplicate && addonSite(params?.url) ? AddonWeb.origin(tm.currentTabInfo) : null;
+    if (home) {
+      hookSettings();
+      w.__mcAddonOpening = { home, known: new Set(tm.tabInfo) };
+    }
+    let tab;
+    try {
+      tab = original.call(this, mode, params, ...rest);
+      if (home && AddonWeb.home(w, tab)) {
+        AddonWeb.hook(w, tab);
+      }
+    } finally {
+      if (home) {
+        delete w.__mcAddonOpening;
+      }
+    }
     if (tab && mode == "contentTab" && params?.duplicate) {
       tab.__mcByAddon = true; // (nur tabs.create setzt duplicate)
     }
@@ -2029,8 +2045,26 @@ function hookLooseTabs(w, restorers = null) {
   // nur Inhalts-Tabs: Termin im Tab, Suchergebnisse usw. könnten
   // ungespeicherte Eingaben bzw. eine laufende Suche halten
   const loose = tab => tab?.mode?.name == "contentTab" && !tab.__mcFifth && !tab.__mcFifthChild && !tab.__mcByAddon && tm.tabInfo.includes(tab)
-    && !w.gSpacesToolbar.spaces.some(space => space.tabInSpace(tab))
-    && !FifthSpace.isTarget(w, FifthSpace.target(w), tab);
+    && (AddonWeb.home(w, tab) || !w.gSpacesToolbar.spaces.some(space => space.tabInSpace(tab))
+    && !FifthSpace.isTarget(w, FifthSpace.target(w), tab));
+  // Add-on-Seite aus der Verwaltung zählt zu den Einstellungen: Thunderbird lässt deren Kachel markiert. Ein Klick auf
+  // die markierte Kachel täte dann nichts, er führt deshalb zurück in die Verwaltung
+  // (die Bereiche legt Thunderbird erst nach dem Start an, deshalb erst beim ersten Öffnen einer solchen Seite)
+  let inSpace = null;
+  const hookSettings = () => {
+    const settings = w.gSpacesToolbar.spaces?.find(space => space.name == "settings");
+    inSpace ||= settings && wrapFn(settings, "tabInSpace", original => function(tab, ...rest) {
+      return AddonWeb.home(w, tab) ? 2 : original.call(this, tab, ...rest);
+    });
+  };
+  const openSpace = wrapFn(w.gSpacesToolbar, "openSpace", original => function(tabmail, space, ...rest) {
+    const tab = tm.currentTabInfo;
+    if (space?.name == "settings" && AddonWeb.home(w, tab)) {
+      AddonWeb.back(w, tab);
+      return tm.currentTabInfo;
+    }
+    return original.call(this, tabmail, space, ...rest);
+  });
   // Webseite ins eigene Fenster (lädt dort neu) und den Tab schließen; die
   // Adresse steht bei window.open erst nach einem Moment fest
   const toWindow = (tab, tries = 0) => {
@@ -2059,7 +2093,19 @@ function hookLooseTabs(w, restorers = null) {
     },
     onTabPersist() {},
     onTabRestored() {},
-    onTabClosing() {},
+    onTabClosing(tab) {
+      tab.__mcAddonOff?.();
+    },
+    // Tastatur (⌘←), Kontextmenü der Seite: Befehl „Browser:Back“ ohne Verlauf → zurück in die Verwaltung
+    // (null: Thunderbird entscheidet wie gewohnt)
+    isCommandEnabled: (command, tab) => (command == "Browser:Back" && AddonWeb.leaves(w, tab) ? true : null),
+    doCommand(command, tab) {
+      if (command != "Browser:Back" || !AddonWeb.leaves(w, tab)) {
+        return null;
+      }
+      AddonWeb.back(w, tab);
+      return true;
+    },
     onTabSwitched(newTab, oldTab) {
       if (!loose(oldTab) || loose(newTab) || KEEP.test(spec(oldTab)) || importBusy(oldTab)) {
         return;
@@ -2076,6 +2122,19 @@ function hookLooseTabs(w, restorers = null) {
   restorers?.push(() => {
     tm.unregisterTabMonitor(monitor);
     openTab.restore(); // (tote Hüllen ab, fremde bleiben; die Funktion des Elements gilt wieder)
+    openSpace.restore();
+    inSpace?.restore();
+    const front = !!tm.currentTabInfo?.__mcAddonHome;
+    for (const tab of tm.tabInfo) {
+      if (tab.__mcAddonHome) {
+        tab.__mcAddonOff?.();
+        delete tab.__mcAddonHome;
+        tab.backButton.disabled = !tab.browser?.canGoBack;
+      }
+    }
+    if (front) {
+      w.gSpacesToolbar.tabMonitor?.onTabSwitched(tm.currentTabInfo); // Markierung der Kachel wie in Thunderbird
+    }
     delete w.__mcLooseTabs;
   });
 }
@@ -16940,7 +16999,23 @@ class CardEnhancer {
       }
       this.renderSearchCaps(w);
       if (target && !sameTab) {
-        const term = target.input(currentTarget()?.cw)?.value || "";
+        let term = target.input(currentTarget()?.cw)?.value || "";
+        // in diesem Mail-Tab getippt und weggewechselt, bevor gesucht war: jetzt nachholen (Feld vorher leeren, sonst
+        // bliebe die Meldung aus, auf die die Suche wartet)
+        const pending = target.mail && w.__mcMailSearchPending;
+        if (pending && pending.view == currentView()) {
+          term = pending.text;
+          const input = this.searchFieldInput(w);
+          if (input) {
+            input.value = "";
+          }
+          // leeres Feld nach dem Leeren: overrideSearchTerm("") meldet nichts, also selbst
+          if (!term) {
+            w.clearTimeout(w.__mcMailSearchTimer);
+            w.__mcMailSearchPending = null;
+            this.mailSearch(w, "");
+          }
+        }
         bar.overrideSearchTerm?.(term);
       }
       // im anderen Bereich läuft keine Suche mehr: Feld nicht offen stehen lassen
@@ -16948,12 +17023,21 @@ class CardEnhancer {
         w.__mcSearchSettle?.();
       }
     };
+    // Kennung der vorderen Mail-Ansicht
+    const currentView = () => w.document.getElementById("tabmail")?.currentAbout3Pane?.browsingContext?.id;
     const hookSearchForwarding = () => {
       const content = w.document.getElementById("unifiedToolbarContent");
       if (!content || content.__mcSearchHook) {
         return;
       }
       content.__mcSearchHook = true;
+      // Getipptes mit seiner Mail-Ansicht merken, bis dort gesucht ist: Thunderbird meldet den Begriff erst 250 ms
+      // später und beim Tab-Wechsel gar nicht mehr oder schon im anderen Tab
+      const typed = event => {
+        if (w.__mcSearchMode && event.target.localName == "global-search-bar" && currentTarget()?.target.mail) {
+          w.__mcMailSearchPending = { view: currentView(), text: event.target.value };
+        }
+      };
       const forward = event => {
         if (!w.__mcSearchMode || event.target.localName != "global-search-bar") {
           return;
@@ -16963,6 +17047,12 @@ class CardEnhancer {
         const cur = currentTarget();
         if (cur?.target.mail) {
           const text = event.type == "search" ? event.detail ?? event.target.value : event.detail;
+          const pending = w.__mcMailSearchPending;
+          if (event.type == "search") {
+            w.__mcMailSearchPending = null;
+          } else if (pending && pending.view != currentView() && (text || "") == pending.text) {
+            return; // in einem anderen Tab getippt (das Feld behielt den Fokus): hier nicht suchen
+          }
           w.clearTimeout(w.__mcMailSearchTimer);
           // Mail-Ansicht, in der getippt wurde: wechselt der Tab, bevor die verzögerte Suche fällig ist, sucht sie nicht
           // in der neuen Ansicht (sonst übernahm diese die Suche und beendete die im Tab, in dem gesucht wurde)
@@ -16970,6 +17060,9 @@ class CardEnhancer {
           const a3 = tabmail?.currentAbout3Pane;
           const run = () => {
             if (tabmail?.currentAbout3Pane == a3) {
+              if (w.__mcMailSearchPending?.view == a3?.browsingContext?.id) {
+                w.__mcMailSearchPending = null;
+              }
               this.mailSearch(w, text || "");
             }
           };
@@ -16990,9 +17083,13 @@ class CardEnhancer {
           cur.target.set(input, event.detail || "");
         }
       };
+      content.addEventListener("input", typed, true);
       content.addEventListener("autocomplete", forward, true);
       content.addEventListener("search", forward, true);
       this.restorers.push(() => {
+        w.clearTimeout(w.__mcMailSearchTimer);
+        delete w.__mcMailSearchPending;
+        content.removeEventListener("input", typed, true);
         content.removeEventListener("autocomplete", forward, true);
         content.removeEventListener("search", forward, true);
         delete content.__mcSearchHook;

@@ -3329,7 +3329,8 @@ def scrollbar_checks(m, results):
     def mailliste():
         # Mailliste mit 80 Mails: ohne Scrollen keine Leiste (durchsichtig, nimmt keine Klicks an); beim Scrollen der
         # Griff 6 px breit, 2 px vom Rand, flach in einem Grau (hell Schwarz 42 %, dunkel Weiß 42 %), in den 8 px Luft rechts
-        # der Karten; unter dem Zeiger 7 px, 1 px vom Rand, mit leiser Spur; etwa 1 s nach dem Scrollen wieder weg.
+        # der Karten; unter dem Zeiger 7 px, 1 px vom Rand, mit leiser Spur; höchstens 1 s nach dem Scrollen wieder weg
+        # (Vorgabe 450 ms; gemessen mit Reserve für langsame Rechner bis 1300 ms, mit den früheren 1000 ms waren es ab 1376).
         # Leisten über dem Inhalt auf jedem System (ui.useOverlayScrollbars)
         res = m.js(SCROLL_JS + r"""
           const out = { dunkel, ueber: a3.matchMedia("(-moz-overlay-scrollbars)").matches, breiteSoll: stil(sc).scrollbarWidth };
@@ -3339,10 +3340,14 @@ def scrollbar_checks(m, results):
           // Karte und Leiste: Abstand rechts der Karte zum Rand der Liste
           const karte = sc.querySelector("[is=thread-card] .card-container, .card-container");
           out.luft = karte ? Math.round(sc.getBoundingClientRect().right - karte.getBoundingClientRect().right) : null;
+          // zum Ausmessen der Form bleibt sie länger stehen (3 s), das Ausblenden danach gilt mit der echten Vorgabe
+          Services.prefs.setIntPref("ui.scrollbarFadeBeginDelay", 3000);
           // beim Scrollen: Leiste ganz eingeblendet (bis zu dreimal anstoßen, falls ein langsamer Rechner das Ausblenden schon erreicht)
           for (let i = 0; i < 3 && !out.beim; i++) { const t0 = Date.now(); sc.scrollBy(0, 300);
             if (await until(() => leiste().hasAttribute("active") && Number(stil(leiste()).opacity) == 1, 800)) { const l = lage(), s = await spalten(); if (Date.now() - t0 < 900) out.beim = { ...l, ...s }; } }
           // ausblenden: Zeit vom letzten Scrollen bis die Leiste nicht mehr aktiv ist
+          Services.prefs.clearUserPref("ui.scrollbarFadeBeginDelay"); out.vorgabe = Services.prefs.getIntPref("ui.scrollbarFadeBeginDelay");
+          await bis(() => !leiste().hasAttribute("active"), "Leiste aus vor dem Messen", 6000);
           const t1 = Date.now(); sc.scrollBy(0, 40); await bis(() => leiste().hasAttribute("active"), "Leiste wieder aktiv", 2000);
           await bis(() => !leiste().hasAttribute("active"), "Leiste blendet aus", 6000); out.aus = Date.now() - t1;
           await bis(() => Number(stil(leiste()).opacity) == 0, "Leiste unsichtbar", 2000); out.danach = lage();
@@ -3373,11 +3378,11 @@ def scrollbar_checks(m, results):
               and res["luft"] is not None and res["luft"] >= 8
               and b.get("aktiv") and b.get("griffBild") and b.get("dicke") == "6px" and not b.get("spur") and b.get("breite", 0) >= 10
               and b.get("bis") == 3 and b.get("von") == 8 and farbe_ok(b)
-              and 600 <= res["aus"] <= 3000 and n["deckkraft"] == 0 and n["zeiger"] == "none"
+              and 400 <= res["aus"] <= 1300 and n["deckkraft"] == 0 and n["zeiger"] == "none"
               and u["hover"] and u["dicke"] == "7px" and u["spur"] and u["bis"] == 2 and u["von"] == 8 and farbe_ok(u, True)
               and u["bleibt"] and res["weg"] is False)
         return ok, f"{res}"
-    check("Scrollleiste: Mailliste nur beim Scrollen, flach 6 px 2 px vom Rand, unter dem Zeiger 7 px mit Spur, nach etwa 1 s weg (GitHub #76)",
+    check("Scrollleiste: Mailliste nur beim Scrollen, flach 6 px 2 px vom Rand, unter dem Zeiger 7 px mit Spur, nach höchstens 1 s weg (GitHub #76)",
           mailliste, results)
 
     def griff_flach():
@@ -38251,6 +38256,98 @@ Neu
         return ok, f"falsch: {falsch}; {res}"
     check("Suche: gilt nur in dem Tab und Fenster, in dem gesucht wurde (Ordnerwechsel nebenan zeigt den Ordner, die Treffer bleiben; eigene Suche nebenan beendet die erste)", mail_search_one_view, results)
 
+    def mail_search_tab_left():
+        # Gleich nach dem Tippen den Mail-Tab gewechselt, bevor gesucht war: vorher entfiel die Suche oder lief (das Feld
+        # behielt beim Wechsel den Fokus und den Text) im anderen Tab. Sie wird bei der Rückkehr genau einmal nachgeholt.
+        # „sofort“: gewechselt, bevor Thunderbird den Begriff meldet (250 ms nach dem Tippen); „gemeldet“: während
+        # halo.spaces noch auf weiteres Tippen wartet. Je mit Fokus im Suchfeld und in der Liste
+        res = {fall: m.js(r"""
+          const FALL = "%s";
+          const { MailServices } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
+          try { MailServices.accounts.localFoldersServer; } catch { MailServices.accounts.createLocalMailAccount(); await ruhig(500); }
+          const root = MailServices.accounts.localFoldersServer.rootFolder;
+          const mail = (n, subject) => `From: Shop <shop@example.invalid>\r\nTo: Halo <h@example.invalid>\r\nSubject: ${subject}\r\nDate: 1 Oct 2026 11:0${n}:00 +0200\r\nMessage-ID: <halo-weg-${n}@example.invalid>\r\nContent-Type: text/plain; charset=UTF-8\r\n\r\nText\r\n`;
+          const ordner = async (name, mails) => { if (!root.containsChildNamed(name)) { root.createSubfolder(name, null); await bis(() => root.containsChildNamed(name), "Ordner " + name, 4000); }
+            const f = root.getChildNamed(name); if (!f.getTotalMessages(false)) { const lf = f.QueryInterface(Ci.nsIMsgLocalMailFolder); mails.forEach(x => lf.addMessage(mail(...x)));
+              await bis(() => f.getTotalMessages(false) >= mails.length, "Mails in " + name, 5000); } return f; };
+          const A = await ordner("WegSucheA", [[1, "Tukanix eins"], [2, "Anderes"]]);
+          const B = await ordner("WegSucheB", [[3, "Okapix zwei"], [4, "Weiteres"]]);
+          const bar = () => d.querySelector("#unifiedToolbarContent global-search-bar");
+          const input = () => bar().shadowRoot.querySelector("input");
+          const fertig = a => !a.document.documentElement.hasAttribute("mc-search-stage") && !a.gViewWrapper?.searching;
+          const betreffe = a => [...Array(a.gDBView?.rowCount || 0).keys()].map(i => a.gDBView.getMsgHdrAt(i).mime2DecodedSubject).sort().join();
+          const inSuche = a => !!a.gFolder && ![A.URI, B.URI].includes(a.gFolder.URI);
+          const treffer = a => inSuche(a) && fertig(a) && betreffe(a);
+          const tippe = text => { input().value = text; input().dispatchEvent(new w.InputEvent("input", { bubbles: true, composed: true })); };
+          // Meldungen des Suchfelds mitzählen (am Dokument, halo.spaces hält sie an der Leiste auf)
+          let meldungen = [];
+          const zaehle = e => meldungen.push(e.detail);
+          d.addEventListener("autocomplete", zaehle, true);
+          const a0 = await toMail(); a0.displayFolder(A.URI); await ruhig(500);
+          const vor = new Set(tm.tabInfo);
+          tm.openTab("mail3PaneTab", { folderURI: B.URI, background: false });
+          const tab = await bis(() => tm.tabInfo.find(t => !vor.has(t) && t.mode.name == "mail3PaneTab"), "zweiter Mail-Tab", 8000);
+          const a1 = await bis(() => (c => c?.document.documentElement && c.document.__mcPatched && c.gFolder && c.gDBView ? c : null)(tab.chromeBrowser?.contentWindow), "Mail-Ansicht im Tab", 10000);
+          await ruhig(500);
+          const nach = async i => { tm.switchToTab(i ? tab : 0); await ruhig(400); };
+          const fokus = async (imFeld, a) => { if (imFeld) bar().focus(); else { input().blur(); a.focus(); a.document.getElementById("threadTree").focus(); } await ruhig(200); };
+          // länger als beide Wartezeiten (je 250 ms): dass nichts geschieht, hat kein eigenes Zeichen
+          const abwarten = () => wait(1000);
+          const beenden = async a => { bar().focus(); bar().reset(); await until(() => !inSuche(a), 3000); await ruhig(500); };
+          const out = {};
+          try {
+            if (FALL.includes(" ")) {
+              const imFeld = FALL.startsWith("Feld"), wann = FALL.split(" ")[1], r = out;
+              await nach(0); await fokus(imFeld, a0); await nach(1); await fokus(imFeld, a1);
+              meldungen = [];
+              tippe("tukanix");
+              if (wann == "gemeldet") await bis(() => meldungen.includes("tukanix"), "Meldung des Suchfelds", 3000);
+              tm.switchToTab(0); await abwarten();
+              r.anderer = [inSuche(a0), a0.gFolder?.name];
+              meldungen = [];
+              tm.switchToTab(tab); await until(() => treffer(a1), 6000); await abwarten();
+              r.zurueck = [treffer(a1), input().value, meldungen.filter(t => t == "tukanix").length];
+              r.andererDanach = [inSuche(a0), a0.gFolder?.name];
+              // nach dem Ende der Suche holt eine weitere Rückkehr nichts mehr nach
+              await beenden(a1); await nach(0); await nach(1); await abwarten();
+              r.nochmal = [inSuche(a1), inSuche(a0), input().value];
+            }
+            else if (FALL == "Text") {
+            // Text vor dem Wechsel geändert bzw. gelöscht: es gilt der letzte Stand
+            await nach(0); await nach(1); bar().focus(); tippe("tukanix"); tippe("okapix"); tm.switchToTab(0); await abwarten();
+            tm.switchToTab(tab); await until(() => treffer(a1), 6000); out.geaendert = [treffer(a1), inSuche(a0)];
+            await beenden(a1); tippe("tukanix"); tippe(""); tm.switchToTab(0); await abwarten();
+            tm.switchToTab(tab); await abwarten(); out.geloescht = [inSuche(a1), inSuche(a0), input().value];
+            } else {
+            // Suche im ersten Tab: sie bleibt, bis der zweite wieder vorne ist
+            await nach(0); bar().focus();
+            bar().overrideSearchTerm("okapix"); bar().dispatchEvent(new w.CustomEvent("search", { detail: "okapix", cancelable: true }));
+            await bis(() => treffer(a0), "Suche im ersten Tab", 8000);
+            await nach(1); bar().focus(); tippe("tukanix"); tm.switchToTab(0); await abwarten();
+            out.eigene = [treffer(a0), inSuche(a1)];
+            tm.switchToTab(tab); await until(() => treffer(a1) && !inSuche(a0), 8000); out.dann = [treffer(a1), inSuche(a0)];
+            await beenden(a1);
+            // Tab gleich nach dem Tippen geschlossen: nirgends wird gesucht
+            bar().focus(); tippe("tukanix"); tm.closeTab(tab); await abwarten(); out.zu = [inSuche(a0), a0.gFolder?.name];
+            }
+          } finally {
+            d.removeEventListener("autocomplete", zaehle, true);
+            if (tm.tabInfo.includes(tab)) tm.closeTab(tab);
+            tm.switchToTab(0); await ruhig(400);
+            if (inSuche(a0)) { bar().overrideSearchTerm("x"); bar().reset(); await until(() => !inSuche(a0), 3000); }
+            input().blur(); await ruhig(400);
+          }
+          return out;""" % fall) for fall in ("Feld sofort", "Feld gemeldet", "Liste sofort", "Liste gemeldet", "Text", "Tab")}
+        je = {"anderer": [False, "WegSucheA"], "zurueck": ["Tukanix eins", "tukanix", 1], "andererDanach": [False, "WegSucheA"],
+              "nochmal": [False, False, ""]}
+        soll = {**{f"{o} {t}": je for o in ("Feld", "Liste") for t in ("sofort", "gemeldet")},
+                "Text": {"geaendert": ["Okapix zwei", False], "geloescht": [False, False, ""]},
+                "Tab": {"eigene": ["Okapix zwei", False], "dann": ["Tukanix eins", False], "zu": [False, "WegSucheA"]}}
+        falsch = {k: {f: res[k].get(f) for f, v in werte.items() if res[k].get(f) != v} for k, werte in soll.items()}
+        falsch = {k: v for k, v in falsch.items() if v}
+        return not falsch, f"falsch: {falsch}"
+    check("Suche: gleich nach dem Tippen den Mail-Tab gewechselt: im anderen Tab sucht nichts, bei der Rückkehr wird genau einmal gesucht", mail_search_tab_left, results)
+
     def mail_search_address():
         # Suche nach einer Adresse, die in der Karte nicht steht: wie Apple Mail ist der angezeigte Name des Absenders
         # ganz gelb, Wort für Wort (die Lücke bleibt frei); ein Wort aus dem Betreff markiert weiter nur das Wort
@@ -42016,6 +42113,144 @@ Neu
         return ok, f"{res}"
     check("Einstellungen: „Add-ons and Themes“ öffnet bei offenem Einstellungs-Tab mit Add-ons die Seite im eigenen Tab (die eingebettete Seite bleibt, wie sie war)",
           pref_embedded_addons_mgr, results)
+
+    def addon_site_back():
+        # Suche „Find more add-ons“ in der eingebetteten Add-ons-Verwaltung: die Add-on-Seite öffnete in einem Tab ohne
+        # Verlauf, Zurück war grau. Der erste Schritt führt jetzt in die Verwaltung (Herkunftsbereich), innerhalb der Seite
+        # geht Zurück wie gewohnt; Suchfeld und Seitenleisten-Knopf weg wie bei der Webseite im fünften Bereich. Lokale
+        # Testseite mit Installationsrecht (gilt damit als Add-on-Seite), kein Netz
+        import http.server
+        import threading
+
+        class Seite(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                self.send_response(200)
+                self.send_header("Content-Type", "text/html; charset=utf-8")
+                self.end_headers()
+                self.wfile.write('<!doctype html><meta charset="utf-8"><title>Halo Fundstelle</title><body style="margin:0;font:16px sans-serif"><header style="background:#20123a;color:#fff;padding:24px">Testseite</header><p style="padding:24px"><a id="weiter" href="/detail">Weiter</a>'.encode())
+
+            def log_message(self, *a):
+                pass
+        srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Seite)
+        srv.daemon_threads = True
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        kopf = r"""
+          const ORIGIN = "http://127.0.0.1:%d", root = d.documentElement;
+          const principal = Services.scriptSecurityManager.createContentPrincipal(Services.io.newURI(ORIGIN), {});
+          const { AddonManager } = ChromeUtils.importESModule("resource://gre/modules/AddonManager.sys.mjs");
+          const spec = () => tm.currentTabInfo.browser?.currentURI?.spec || "";
+          const geladen = pfad => until(() => spec().startsWith(ORIGIN + pfad) && !tm.currentTabInfo.browser.webProgress?.isLoadingDocument && tm.currentTabInfo, 8000);
+          const suchen = async (page, view) => {
+            const aw = page.contentWindow;
+            await until(() => aw.gViewController?.currentViewId && !aw.gViewController.isLoading, 8000);
+            aw.gViewController.loadView(view);
+            await until(() => aw.gViewController.currentViewId == view && !aw.gViewController.isLoading, 8000);
+            await until(() => aw.__mcSheet || aw.__mcTheme, 5000); // (Design der Seite geladen; in einem verdeckten Tab geht das nicht)
+            const box = await until(() => page.contentDocument.querySelector("search-addons"), 8000);
+            box.searchAddons("halo");
+            const tab = await geladen("/suche");
+            await until(() => root.hasAttribute("mc-addon-web") && tab?.root.hasAttribute("mc-web-bar") && !tab.backButton.disabled, 3000);
+            return tab;
+          };
+          const lage = () => {
+            const tab = tm.currentTabInfo, row = d.getElementById("unifiedToolbarContainer").getBoundingClientRect(), b = tab.backButton?.getBoundingClientRect();
+            const such = d.querySelector('#unifiedToolbarContent > li[item-id="search-bar"]'), knopf = d.getElementById("spacesPinnedButton");
+            return { chat: d.getElementById("chatButton").classList.contains("current"), settings: d.getElementById("settingsButton").classList.contains("current"),
+                     suche: !!such?.getBoundingClientRect().width, knopf: w.getComputedStyle(knopf).visibility == "visible", merkmal: root.hasAttribute("mc-addon-web"),
+                     grau: tab.backButton ? tab.backButton.disabled : null, oben: b ? b.top >= row.top - 1 && b.bottom <= row.bottom + 1 && b.width > 0 : null };
+          };
+        """ % srv.server_port
+        try:
+            res = m.js(kopf + r"""
+              Services.perms.addFromPrincipal(principal, "install", Services.perms.ALLOW_ACTION);
+              Services.prefs.setStringPref("extensions.getAddons.search.browseURL", ORIGIN + "/suche?q=%TERMS%");
+              Services.prefs.setStringPref("extensions.ui.lastCategory", "addons://list/extension");
+              Services.prefs.setBoolPref("browser.navigation.requireUserInteraction", false); // (der Klick im Test ist keiner des Nutzers)
+              for (const t of [...tm.tabInfo].slice(1)) tm.closeTab(t); // (Tabs früherer Prüfungen, gezählt wird unten)
+              await toMail();""" + PREFS_OPEN_JS + r"""
+              const prefsTab = tm.currentTabInfo, out = {};
+              await pick("paneMcAddons", 0);
+              const ad = await until(() => page("about:addons")?.contentDocument?.querySelector("search-addons") && page("about:addons"), 8000);
+              await until(() => d.getElementById("settingsButton").classList.contains("current"), 3000);
+              out.vorher = lage();
+              const zurueck = async () => {
+                await until(() => tm.currentTabInfo == prefsTab && tm.tabInfo.length == 2 && !root.hasAttribute("mc-addon-web"), 5000);
+                return { tab: tm.currentTabInfo == prefsTab, tabs: tm.tabInfo.length, offen: !ad.hidden, view: ad.contentWindow.gViewController?.currentViewId, ...lage() };
+              };
+              // Extensions (Knopf), Themes (Befehl der Tastatur): Seite → Klick → zurück in der Seite → zurück zur Verwaltung
+              for (const [art, view] of [["knopf", "addons://list/extension"], ["befehl", "addons://list/theme"]]) {
+                const schritt = () => (art == "knopf" ? tm.currentTabInfo.backButton.doCommand() : w.goDoCommand("Browser:Back"));
+                const r = out[art] = {}, tab = await suchen(ad, view);
+                r.web = !!tab; r.seite = lage();
+                if (!tab) break;
+                tab.browser.messageManager.loadFrameScript("data:,content.document.getElementById('weiter').click()", false);
+                r.weiter = !!(await geladen("/detail")); r.verlauf = tab.browser.canGoBack;
+                schritt(); r.innen = !!(await geladen("/suche")) && tm.currentTabInfo == tab;
+                r.dort = lage(); schritt();
+                r.heim = await zurueck();
+                if (!r.heim.tab) break;
+              }
+              // markierte Kachel „Einstellungen“ führt ebenso zurück; andere Ansicht dazwischen: Herkunftsbereich wieder da
+              if (out.befehl?.heim.tab) {
+                await suchen(ad, "addons://list/extension");
+                ad.contentWindow.gViewController.loadView("addons://list/theme");
+                await until(() => ad.contentWindow.gViewController.currentViewId == "addons://list/theme", 5000);
+                d.getElementById("settingsButton").click();
+                await until(() => ad.contentWindow.gViewController.currentViewId == "addons://list/extension", 5000);
+                out.kachel = await zurueck();
+                // Wechsel in die Mail: Seite zu, Kachel frei
+                await suchen(ad, "addons://list/extension"); await toMail();
+                await until(() => tm.tabInfo.length == 2 && !root.hasAttribute("mc-addon-web"), 5000);
+                out.mail = { tabs: tm.tabInfo.length, ...lage() };
+              }
+              // Verwaltung im eigenen Tab
+              if (out.kachel?.tab) {
+                for (const t of [...tm.tabInfo].slice(1)) tm.closeTab(t);
+                w.openAddonsMgr("addons://list/theme");
+                const eigen = await until(() => spec() == "about:addons" && tm.currentTabInfo.browser.contentDocument.querySelector("search-addons") && tm.currentTabInfo, 8000);
+                const tab = await suchen(eigen.browser, "addons://list/theme");
+                out.eigen = { web: !!tab, seite: lage() };
+                tab?.backButton.doCommand();
+                await until(() => tm.currentTabInfo == eigen && !tm.tabInfo.includes(tab), 5000);
+                Object.assign(out.eigen, { heim: tm.currentTabInfo == eigen, zu: !tm.tabInfo.includes(tab), view: eigen.browser.contentWindow.gViewController.currentViewId });
+                // halo.spaces abschalten, während die Seite vorn ist
+                const offen = await suchen(eigen.browser, "addons://list/theme");
+                const a = await AddonManager.getAddonByID("%ID%"); await a.disable();
+                await until(() => !root.hasAttribute("mc-addon-web") && !offen.root.hasAttribute("mc-web-bar"), 8000);
+                await ruhig(300);
+                out.aus = { merkmal: root.hasAttribute("mc-addon-web"), leiste: offen.root.hasAttribute("mc-web-bar"), herkunft: "__mcAddonHome" in offen, abbau: "__mcAddonOff" in offen,
+                            grau: offen.backButton.disabled, band: !!d.getElementById("mcWebBand"), huellen: !!(w.gSpacesToolbar.openSpace.__mcWrapFn || tm.openTab.__mcWrapFn) };
+                offen.backButton.disabled = true; await ruhig(100); out.aus.beobachter = !offen.backButton.disabled;
+                offen.backButton.disabled = false; offen.backButton.doCommand(); w.goDoCommand("Browser:Back"); await ruhig(300);
+                out.aus.bleibt = tm.currentTabInfo == offen;
+              }
+              return out;""".replace("%ID%", ADDON_ID))
+        finally:
+            m.js(kopf + r"""
+              for (const t of [...tm.tabInfo].slice(1)) tm.closeTab(t);
+              const a = await AddonManager.getAddonByID("%s");
+              if (!a.isActive) { await a.enable(); await bis(() => typeof w.__mcSideFloatState == "function", "halo.spaces geladen", 10000); await ruhig(1200); }
+              for (const p of ["extensions.getAddons.search.browseURL", "browser.navigation.requireUserInteraction"]) Services.prefs.clearUserPref(p);
+              Services.prefs.setStringPref("extensions.ui.lastCategory", "addons://list/extension");
+              Services.perms.removeFromPrincipal(principal, "install");
+              await toMail(); return true;""" % ADDON_ID)
+            srv.shutdown()
+            srv.server_close()
+        seite = {"chat": False, "settings": True, "suche": False, "knopf": False, "merkmal": True, "grau": False, "oben": True}
+        normal = {"chat": False, "settings": True, "suche": True, "knopf": True, "merkmal": False, "grau": None, "oben": None}
+
+        def heim(r, view):
+            return r == {"tab": True, "tabs": 2, "offen": True, "view": view, **normal}
+        ok = res["vorher"] == normal and "aus" in res
+        for art, view in (("knopf", "addons://list/extension"), ("befehl", "addons://list/theme")):
+            r = res.get(art, {})
+            ok = ok and r.get("web") and r["seite"] == seite and r.get("weiter") and r["verlauf"] and r["innen"] and r["dort"] == seite and heim(r["heim"], view)
+        ok = ok and heim(res["kachel"], "addons://list/extension") and res["mail"]["tabs"] == 2 and not res["mail"]["settings"] and not res["mail"]["merkmal"] and res["mail"]["suche"] and res["mail"]["knopf"]
+        ok = ok and res["eigen"] == {"web": True, "seite": seite, "heim": True, "zu": True, "view": "addons://list/theme"}
+        ok = ok and res["aus"] == {"merkmal": False, "leiste": False, "herkunft": False, "abbau": False, "grau": True, "band": False, "huellen": False, "beobachter": False, "bleibt": True}
+        return bool(ok), f"{res}"
+    check("Einstellungen: Add-on-Seite aus „Find more add-ons“ führt mit Zurück in die Add-ons-Verwaltung (Extensions, Themes, eigener Tab), innerhalb der Seite "
+          "normal; ohne Suchfeld und Seitenleisten-Knopf, Kachel „Einstellungen“ bleibt markiert, Abschalten räumt ab", addon_site_back, results)
 
     def pref_embedded_float():
         # Seitenleiste ausgeblendet, Einstellungen → Add-ons: die schwebende Kategorienliste liegt sichtbar über der

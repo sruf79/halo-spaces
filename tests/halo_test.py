@@ -21576,6 +21576,62 @@ def server_checks(m, results):
         check("Testkonto: Nachfassen – Antwort in anderem Ordner (per Filter verschoben) zählt, Suche im Hintergrund, gelöschte Mail verschwindet sofort aus dem Hinweis; Ordnerliste: geänderte Ungelesen-Zahl baut die Liste höchstens einmal je Sekunde neu auf", follow_up_folders, results,
               nach="Testkonto: Nachfassen – Hinweis über dem Posteingang zu eigener Mail ohne Antwort als graue Karte wie die Hinweiskarte über der Mail, „Follow Up“ graue Textkapsel 24 px mit Lichtkante, Schließen grauer Kreis 24 px, 8 px Luft zur Mailliste, Schließen blendet aus, Schalter wirkt sofort")
 
+        def geraet_a14():
+            # A14 – U1C2I: zwei Konten mit derselben Absender-Adresse. Nachfassen (FollowUp.reply, wie „Follow Up“) auf einer
+            # Mail in „Gesendet“ von Konto 2 → Identität von Konto 2; Gegenprobe aus Konto 1 → Konto 1; Mail von einer
+            # Zweitadresse von Konto 1 → diese Adresse. Gemessen: Absender-Identität im Verfassen-Fenster (davon hängt der
+            # Ordner „Gesendet“ ab; gesendet wird nicht). Gegenprobe: der alte Weg (erste Identität mit dieser Adresse über alle
+            # Konten) nähme in Fall „zwei“ die Identität von Konto 1
+            run = hex(int(time.time()))[2:]
+            for n, von in (("eins", "halo@example.invalid"), ("alias", "halo-alias@example.invalid")):
+                servers.imap.add("Sent", f"From: Halo Test <{von}>\nTo: Anna Beispiel <anna@example.invalid>\nSubject: Halo Geraet A14 {n}\n"
+                                 f"Date: {time.strftime('%a, %d %b %Y %H:%M:%S +0000', time.gmtime(time.time() - 3600))}\nMessage-ID: <a14-{n}-{run}@example.invalid>\n\nNachfrage folgt.\n")
+            js = later_compose % (ADDON_ID, key) + r"""
+              const A = MailServices.accounts, FU = Cu.evalInSandbox("FollowUp", ExtensionParent.GlobalManager.getExtension("@ADDON@").experimentAPIManager.global);
+              const zweit = () => A.accounts.find(a => a.key == w.__mcA14);
+            """.replace("@ADDON@", ADDON_ID)
+            try:
+                res = m.js(js + r"""
+                  const out = {};
+                  const server = A.createIncomingServer("a14", "halo-a14.invalid", "pop3"), acc2 = A.createAccount();
+                  server.QueryInterface(Ci.nsIPop3IncomingServer); server.loginAtStartUp = false; server.doBiff = false; acc2.incomingServer = server;
+                  w.__mcA14 = acc2.key;
+                  const id2 = A.createIdentity(); id2.email = ident.email; id2.fullName = "Halo Test"; id2.smtpServerKey = ident.smtpServerKey; acc2.addIdentity(id2);
+                  const r2 = server.rootFolder.QueryInterface(Ci.nsIMsgLocalMailFolder);
+                  const s2 = r2.containsChildNamed("Sent") ? r2.getChildNamed("Sent") : r2.createLocalSubfolder("Sent");
+                  s2.setFlag(Ci.nsMsgFolderFlags.SentMail);
+                  s2.QueryInterface(Ci.nsIMsgLocalMailFolder).addMessage(["From: Halo Test <" + ident.email + ">", "To: Anna Beispiel <anna@example.invalid>", "Subject: Halo Geraet A14 zwei",
+                    `Date: ${new Date(Date.now() - 3600000).toUTCString().replace("GMT", "+0000")}`, `Message-ID: <a14-zwei-${Date.now()}@example.invalid>`, "", "Nachfrage folgt.", ""].join("\r\n"));
+                  const idA = A.createIdentity(); idA.email = "halo-alias@example.invalid"; idA.fullName = "Halo Alias"; idA.smtpServerKey = ident.smtpServerKey; acc.addIdentity(idA);
+                  w.__mcA14Alias = idA.key;
+                  if (!root.subFolders.some(f => f.name == "Sent")) acc.incomingServer.performExpand(null);
+                  const s1 = await bis(() => root.subFolders.find(f => f.name == "Sent"), "IMAP-Ordner Sent", 15000);
+                  const finde = (o, n) => [...o.msgDatabase.enumerateMessages()].find(h => h.mime2DecodedSubject == "Halo Geraet A14 " + n);
+                  for (const n of ["eins", "alias"]) await bis(() => { try { s1.updateFolder(null); } catch {}; return finde(s1, n); }, "gesendete Mail " + n, 15000);
+                  await bis(() => finde(s2, "zwei"), "gesendete Mail zwei", 6000);
+                  const soll = { zwei: id2.key, eins: ident.key, alias: idA.key };
+                  for (const [n, o] of [["zwei", s2], ["eins", s1], ["alias", s1]]) {
+                    const seen = new Set(Services.wm.getEnumerator("msgcompose"));
+                    FU.reply(finde(o, n), null);
+                    const cw = await bis(() => [...Services.wm.getEnumerator("msgcompose")].find(x => !seen.has(x) && x.document.readyState == "complete" && x.gMsgCompose), "Verfassen-Fenster " + n, 10000);
+                    await bis(() => cw.gLoadingComplete, "Verfassen-Fenster fertig geladen", 8000);
+                    out[n] = cw.gCurrentIdentity?.key == soll[n] ? true : (cw.gCurrentIdentity?.email + " " + cw.gCurrentIdentity?.key);
+                    cw.gContentChanged = false; cw.close(); await bis(() => cw.closed, "Verfassen-Fenster zu", 5000);
+                  }
+                  return out;""")
+            finally:
+                m.js(js + r"""
+                  for (const x of [...Services.wm.getEnumerator("msgcompose")]) { x.gContentChanged = false; x.close(); }
+                  if (zweit()) A.removeAccount(zweit(), true); delete w.__mcA14;
+                  const idA = [...acc.identities].find(i => i.key == w.__mcA14Alias); if (idA) acc.removeIdentity(idA); delete w.__mcA14Alias;
+                  return await cleanup("Halo Geraet A14");""")
+                with servers.imap.lock:
+                    box = servers.imap.boxes["Sent"]
+                    box.messages = [x for x in box.messages if b"Halo Geraet A14" not in x.raw]
+            ok = res == {"zwei": True, "eins": True, "alias": True}
+            return ok, f"{res}"
+        check("Testkonto: Nachfassen bei derselben Adresse in zwei Konten – Absender ist die Identität des Kontos, aus dem die Mail kam, bei einer Zweitadresse diese", geraet_a14, results)
+
         def subscribe_dialog():
             # Abonnieren-Dialog (nur mit IMAP-Konto): öffnet, zeigt den nicht abonnierten Ordner „Projekte“, ohne harte Rahmen
             res = m.js(r"""

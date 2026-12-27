@@ -23,7 +23,7 @@
 <p align="center">
   <a href="https://github.com/sruf79/halo-spaces/releases/latest"><b>Download the latest version</b></a>
   &nbsp;·&nbsp; <a href="#installation">Installation</a>
-  &nbsp;·&nbsp; <a href="#whats-new-in-3630">What's new</a>
+  &nbsp;·&nbsp; <a href="#whats-new-in-3631">What's new</a>
 </p>
 
 halo.spaces is **one package** for Thunderbird 153 or newer: the design, its own
@@ -223,6 +223,13 @@ in **Settings → halo.spaces** (including the light and motion in the glass tub
 Changes take effect right away unless noted.
 
 ---------------------------------------------------------------
+
+## What's new in 3.63.1
+
+- **Conversation**: a click on a message counts while the message is still loading, so Delete no longer removes the message selected in the list instead
+- **Message list**: at startup the list stays empty while it loads; "No message found" appears only when the folder is really empty
+- **Zoom**: when you zoom a single message, the text under the pointer stays in place, also in wide newsletters
+- **Toolbar**: buttons with a single symbol are now true circles, all the same size as their neighbors
 
 ## What's new in 3.63.0
 

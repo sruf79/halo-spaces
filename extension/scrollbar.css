@@ -1,7 +1,7 @@
 /* Scrollleiste nur beim Scrollen, Griff flach und voll (GitHub #76;
    Maintainer 25.11. und 19.12.2026). Thunderbird legt die Leisten über den
    Inhalt (ui.useOverlayScrollbars, gesetzt in oberflaeche.js) und blendet sie
-   etwa 1 s nach dem Scrollen weich aus; ohne Scrollen nehmen sie keine Klicks
+   etwa 0,5 s nach dem Scrollen weich aus; ohne Scrollen nehmen sie keine Klicks
    an. Ist am Mac „Scrollbalken einblenden: Immer“ gewählt, bleiben sie stehen
    (scrollbar-always.css). Wo der Scrollbereich begrenzt ist, bleibt die Leiste
    ganz aus (noscroll.css).

@@ -2100,7 +2100,23 @@ function hookLooseTabs(w, restorers = null) {
   }
   w.__mcLooseTabs = true;
   const openTab = wrapFn(tm, "openTab", original => function(mode, params, ...rest) {
-    const tab = original.call(this, mode, params, ...rest);
+    // Add-on-Seite aus der Add-ons-Verwaltung: Herkunft merken (AddonWeb); die Adresse steht vorerst nur in den Parametern
+    const home = mode == "contentTab" && !params?.duplicate && addonSite(params?.url) ? AddonWeb.origin(tm.currentTabInfo) : null;
+    if (home) {
+      hookSettings();
+      w.__mcAddonOpening = { home, known: new Set(tm.tabInfo) };
+    }
+    let tab;
+    try {
+      tab = original.call(this, mode, params, ...rest);
+      if (home && AddonWeb.home(w, tab)) {
+        AddonWeb.hook(w, tab);
+      }
+    } finally {
+      if (home) {
+        delete w.__mcAddonOpening;
+      }
+    }
     if (tab && mode == "contentTab" && params?.duplicate) {
       tab.__mcByAddon = true; // (nur tabs.create setzt duplicate)
     }
@@ -2128,8 +2144,26 @@ function hookLooseTabs(w, restorers = null) {
   // nur Inhalts-Tabs: Termin im Tab, Suchergebnisse usw. könnten
   // ungespeicherte Eingaben bzw. eine laufende Suche halten
   const loose = tab => tab?.mode?.name == "contentTab" && !tab.__mcFifth && !tab.__mcFifthChild && !tab.__mcByAddon && tm.tabInfo.includes(tab)
-    && !w.gSpacesToolbar.spaces.some(space => space.tabInSpace(tab))
-    && !FifthSpace.isTarget(w, FifthSpace.target(w), tab);
+    && (AddonWeb.home(w, tab) || !w.gSpacesToolbar.spaces.some(space => space.tabInSpace(tab))
+    && !FifthSpace.isTarget(w, FifthSpace.target(w), tab));
+  // Add-on-Seite aus der Verwaltung zählt zu den Einstellungen: Thunderbird lässt deren Kachel markiert. Ein Klick auf
+  // die markierte Kachel täte dann nichts, er führt deshalb zurück in die Verwaltung
+  // (die Bereiche legt Thunderbird erst nach dem Start an, deshalb erst beim ersten Öffnen einer solchen Seite)
+  let inSpace = null;
+  const hookSettings = () => {
+    const settings = w.gSpacesToolbar.spaces?.find(space => space.name == "settings");
+    inSpace ||= settings && wrapFn(settings, "tabInSpace", original => function(tab, ...rest) {
+      return AddonWeb.home(w, tab) ? 2 : original.call(this, tab, ...rest);
+    });
+  };
+  const openSpace = wrapFn(w.gSpacesToolbar, "openSpace", original => function(tabmail, space, ...rest) {
+    const tab = tm.currentTabInfo;
+    if (space?.name == "settings" && AddonWeb.home(w, tab)) {
+      AddonWeb.back(w, tab);
+      return tm.currentTabInfo;
+    }
+    return original.call(this, tabmail, space, ...rest);
+  });
   // Webseite ins eigene Fenster (lädt dort neu) und den Tab schließen; die
   // Adresse steht bei window.open erst nach einem Moment fest
   const toWindow = (tab, tries = 0) => {
@@ -2158,7 +2192,19 @@ function hookLooseTabs(w, restorers = null) {
     },
     onTabPersist() {},
     onTabRestored() {},
-    onTabClosing() {},
+    onTabClosing(tab) {
+      tab.__mcAddonOff?.();
+    },
+    // Tastatur (⌘←), Kontextmenü der Seite: Befehl „Browser:Back“ ohne Verlauf → zurück in die Verwaltung
+    // (null: Thunderbird entscheidet wie gewohnt)
+    isCommandEnabled: (command, tab) => (command == "Browser:Back" && AddonWeb.leaves(w, tab) ? true : null),
+    doCommand(command, tab) {
+      if (command != "Browser:Back" || !AddonWeb.leaves(w, tab)) {
+        return null;
+      }
+      AddonWeb.back(w, tab);
+      return true;
+    },
     onTabSwitched(newTab, oldTab) {
       if (!loose(oldTab) || loose(newTab) || KEEP.test(spec(oldTab)) || importBusy(oldTab)) {
         return;
@@ -2175,6 +2221,19 @@ function hookLooseTabs(w, restorers = null) {
   restorers?.push(() => {
     tm.unregisterTabMonitor(monitor);
     openTab.restore(); // (tote Hüllen ab, fremde bleiben; die Funktion des Elements gilt wieder)
+    openSpace.restore();
+    inSpace?.restore();
+    const front = !!tm.currentTabInfo?.__mcAddonHome;
+    for (const tab of tm.tabInfo) {
+      if (tab.__mcAddonHome) {
+        tab.__mcAddonOff?.();
+        delete tab.__mcAddonHome;
+        tab.backButton.disabled = !tab.browser?.canGoBack;
+      }
+    }
+    if (front) {
+      w.gSpacesToolbar.tabMonitor?.onTabSwitched(tm.currentTabInfo); // Markierung der Kachel wie in Thunderbird
+    }
     delete w.__mcLooseTabs;
   });
 }
@@ -3316,28 +3375,93 @@ function mailZoomCommand(top, zm, browser) {
   showMailZoom(mp, z);
 }
 
-// Mailansicht auf Stufe z1; der Punkt unter dem Zeiger bzw. zwischen den Fingern bleibt stehen
+// Wirksame Stufe eines Mailtexts, gemessen: Thunderbird rundet die eingestellte (fullZoom) auf ganze Teiler, unter
+// Linux wirkt 1,24 wie 1,25. Lagen im gezoomten Text rechnen mit dieser Stufe in Pixel des Fensters um
+function mailZoomWirksam(mp) {
+  return (mp.contentWindow?.devicePixelRatio || 1) / (mp.ownerDocument.defaultView?.devicePixelRatio || 1);
+}
+
+// Textstelle unter dem Punkt (x, y in CSS-Pixeln des Mailtexts): das Zeichen dort, sonst das Element (Bild, Fläche),
+// dazu je Richtung die Lage des Punkts zu ihr als Anteil f ihrer Größe plus Abstand d daneben. Thunderbird rundet
+// Zeilenhöhen je Stufe auf ganze Bildpunkte, eine Pixelzahl im Text wandert darum, die Stelle selbst nicht; null ohne
+// Treffer
+function mailZoomStelle(doc, x, y) {
+  let ziel = doc.elementFromPoint(x, y);
+  const cp = ziel?.localName != "img" && doc.caretPositionFromPoint(x, y);
+  const node = cp?.offsetNode;
+  if (node?.nodeType == 3 && node.length) {
+    const range = doc.createRange();
+    const at = o => {
+      range.setStart(node, o);
+      range.setEnd(node, o + 1);
+      return range.getBoundingClientRect();
+    };
+    const o = Math.min(cp.offset, node.length - 1);
+    let q = at(o);
+    // (die Schreibmarke springt ab der halben Breite zum nächsten Zeichen)
+    if (o > 0 && x < q.left) {
+      q = at(o - 1);
+    }
+    if (q.height && y >= q.top - 1 && y <= q.bottom + 1) {
+      ziel = range;
+    }
+  }
+  if (!ziel || ziel == doc.documentElement || ziel == doc.body) {
+    return null;
+  }
+  const q = ziel.getBoundingClientRect();
+  const teil = (start, size, p) => {
+    const f = size > 0 ? Math.max(0, Math.min(1, (p - start) / size)) : 0;
+    return { f, d: p - start - f * size };
+  };
+  return { ziel, x: teil(q.left, q.width, x), y: teil(q.top, q.height, y) };
+}
+
+// Mailansicht auf Stufe z1; die Textstelle unter dem Zeiger bzw. zwischen den Fingern bleibt stehen
 function zoomMessagePane(mp, z1, event) {
   const bc = mp.browsingContext;
   if (!bc) {
     return;
   }
-  const z0 = bc.fullZoom || 1;
   const iw = mp.contentWindow;
-  // im Mailtext liegen clientX/Y in dessen Pixeln (bei Stufe z0); außerhalb um die Mitte der Ansicht
-  const inside = event.target?.ownerDocument == mp.contentDocument;
+  const doc = mp.contentDocument;
+  // im Mailtext liegen clientX/Y in dessen Pixeln (bei der jetzigen Stufe); außerhalb um die Mitte der Ansicht
+  const inside = event.target?.ownerDocument == doc;
   const cx = inside ? event.clientX : (iw?.innerWidth || 0) / 2;
   const cy = inside ? event.clientY : (iw?.innerHeight || 0) / 2;
-  const px = (iw?.scrollX || 0) + cx;
-  const py = (iw?.scrollY || 0) + cy;
+  const e0 = mailZoomWirksam(mp);
+  // Stelle der letzten Bewegung weiterverwenden, solange der Zeiger auf demselben Punkt steht und niemand gescrollt hat:
+  // sonst summierten sich die Rundungen über viele kleine Schritte (am Dokument gemerkt, geht mit der Mail). Verglichen
+  // wird in Pixeln der Mailansicht: clientX/Y sind ganze Pixel des Mailtexts, also je Stufe bis zur halben Stufe daneben;
+  // screenX/Y schrumpfen in Thunderbird 153 (ESR) mit der Stufe (907 bei 1, 378 bei 2,4) und zeigten einen ruhenden Zeiger als bewegt
+  let a = doc?.__mcZoomStelle;
+  const nah = a ? (e0 + a.stufe) / 2 + 0.5 : 0;
+  if (!a || Math.abs(a.px - cx * e0) > nah || Math.abs(a.py - cy * e0) > nah ||
+      Math.abs(a.scrollX - iw.scrollX) > 1 || Math.abs(a.scrollY - iw.scrollY) > 1) {
+    // px/py: Punkt in Pixeln der Mailansicht, der stehen bleibt
+    a = { px: cx * e0, py: cy * e0, stufe: e0, stelle: null };
+    try {
+      a.stelle = doc && mailZoomStelle(doc, cx, cy);
+    } catch {} // gewollt: Mail inzwischen gewechselt
+  }
+  const left = iw?.scrollX || 0, top = iw?.scrollY || 0;
   bc.fullZoom = z1;
   MAIL_ZOOM = z1;
   try {
     // zuerst die Breite der Seite für die neue Stufe setzen (sonst erst nach „resize“): bei der ersten Bewegung war die
     // Seite noch so schmal wie die Ansicht, ließ sich waagrecht nicht scrollen, und der Pinch zoomte um den linken Rand.
     // Beides gleich hier, damit die nächste Bewegung von der richtigen Stelle aus rechnet
-    mp.contentDocument?.__mcZoomApply?.();
-    iw?.scrollTo({ left: px - (cx * z0) / z1, top: py - (cy * z0) / z1, behavior: "instant" });
+    doc?.__mcZoomApply?.();
+    const e1 = mailZoomWirksam(mp), s = a.stelle;
+    if (s) {
+      const q = s.ziel.getBoundingClientRect();
+      iw.scrollBy({ left: q.left + s.x.f * q.width + s.x.d - a.px / e1, top: q.top + s.y.f * q.height + s.y.d - a.py / e1, behavior: "instant" });
+    } else {
+      iw.scrollTo({ left: left + a.px / e0 - a.px / e1, top: top + a.py / e0 - a.py / e1, behavior: "instant" });
+    }
+    a.scrollX = iw.scrollX;
+    a.scrollY = iw.scrollY;
+    doc.__mcZoomStelle = a;
   } catch {} // gewollt: Mail inzwischen gewechselt
   showMailZoom(mp, z1);
 }
@@ -3424,7 +3548,7 @@ function applyMailZoom(target) {
           // (gleich breite Ansicht: Breite behalten – klassische Scrollleisten zoomen nicht mit und änderten sie sonst
           // je Stufe um ein paar Pixel)
           const pane = Math.round(mp.getBoundingClientRect().width);
-          const base = mdoc.__mcZoomBase && mdoc.__mcZoomPane == pane ? mdoc.__mcZoomBase : Math.round(sc.clientWidth * z);
+          const base = mdoc.__mcZoomBase && mdoc.__mcZoomPane == pane ? mdoc.__mcZoomBase : Math.round(sc.clientWidth * mailZoomWirksam(mp));
           mdoc.__mcZoomPane = pane;
           if (base > 0 && mdoc.__mcZoomBase != base) {
             mdoc.__mcZoomBase = base;
@@ -3434,7 +3558,7 @@ function applyMailZoom(target) {
             root.style.setProperty("--mc-mail-base", `${base}px`);
           }
           // (Grenze der Bilder: noscroll.css)
-          root.style.setProperty("--mc-mail-zoom", String(z));
+          root.style.setProperty("--mc-mail-zoom", String(mailZoomWirksam(mp)));
         }
         mdoc.__mcFitApply?.();
       } catch {} // gewollt: Mail schon entladen
@@ -3459,6 +3583,7 @@ function applyMailZoom(target) {
         root.style.removeProperty("--mc-mail-base");
         root.style.removeProperty("--mc-mail-zoom");
         delete mdoc.__mcZoomBase;
+        delete mdoc.__mcZoomStelle;
         delete mdoc.__mcZoomApply;
         delete mdoc.__mcZoomHooked;
       } catch {} // gewollt: Mail schon entladen
@@ -15337,6 +15462,8 @@ class CardEnhancer {
         const plus = [...d.querySelectorAll('#unifiedToolbarContent > li:is([item-id="new-task"], [item-id="new-event"])')]
           .find(li => rectOf(li).width);
         const pr = rectOf(plus?.querySelector("button"));
+        // (der Kreis steht mit Rand in seinem 44er Platz – Kopf und Aktionen richten sich nach dem Platz)
+        const plusPad = plus ? parseFloat(w.getComputedStyle(plus).marginInlineStart) || 0 : 0;
         let headRight;
         {
           if (side && lr?.width) {
@@ -15372,7 +15499,7 @@ class CardEnhancer {
               // Platz des Suchfelds → Lupe) und kam nicht zur Ruhe – die Vorberechnung beim Ausblenden der Today-Pane
               // endete auf einem anderen Maß als das Nachmessen danach, „+“, Aktionen und Suchfeld rückten am Ende nach
               // (Linux-CI, Aufgaben 1200 px: 7 bis 9 px)
-              const plRight = edge + pl.width;
+              const plRight = edge + plusPad + pl.width;
               // (mindestens 300 px wie beim Ziehen: Platz für die Knöpfe über der Aufgabe)
               const need = Math.max(300, Math.ceil(plRight + reserve - dr.left + 40 + tail + 6));
               if (Math.abs((parseFloat(d.documentElement.style.getPropertyValue("--mc-task-details-min")) || 0) - need) >= 1) {
@@ -15386,12 +15513,12 @@ class CardEnhancer {
           // rechts davon – auch wenn die Details bei schmalem Fenster unter die
           // Liste rutschen (dann galt sonst die alte, breitere Kante weiter)
           // (die Kapsel endet 8 px vor dieser Kante)
-          if (pr?.width && pr.left - 2 < headRight) {
-            headRight = pr.left - 2;
+          if (pr?.width && pr.left - plusPad - 2 < headRight) {
+            headRight = pr.left - plusPad - 2;
           }
           // Knöpfe der gewählten Aufgabe gleich rechts vom „+“ in der Toolbar-Zeile
           if (pr?.width) {
-            setVar(d.getElementById("task-actions-toolbar"), "--mc-ta-left", `${Math.round(pr.right + 8)}px`);
+            setVar(d.getElementById("task-actions-toolbar"), "--mc-ta-left", `${Math.round(pr.right + plusPad + 8)}px`);
           }
         }
         setBarVar(d, "--mc-task-list-right", `${Math.round(headRight - rowLeft)}px`);
@@ -15412,7 +15539,8 @@ class CardEnhancer {
       }
       const toggle = rectOf(d.getElementById("spacesPinnedButton"));
       if (toggle?.width) {
-        edge = Math.max(edge, toggle.right + 12);
+        // (1 px: der Kreis von 38 px steht mitten in seinem 40er Platz)
+        edge = Math.max(edge, toggle.right + 13);
       }
       // Chat: Knöpfe und Suche dürfen sich nie überlagern – erst die Suche bis
       // 160 px kürzen, dann die Knöpfe nach links rücken (höchstens bis neben
@@ -15423,7 +15551,7 @@ class CardEnhancer {
         const sLi = d.querySelector('#unifiedToolbarContent > li[item-id="search-bar"]');
         const s = rectOf(sLi);
         if (tb?.width && s?.width) {
-          const sideEdge = Math.max(shift + (r.width ? r.right : 0) + 12, toggle?.width ? toggle.right + 12 : 0);
+          const sideEdge = Math.max(shift + (r.width ? r.right : 0) + 12, toggle?.width ? toggle.right + 13 : 0);
           // (das Suchfeld ist höchstens so breit wie sein Text, oft unter 160 px)
           const sWant = Math.min(160, parseFloat(sLi.style.getPropertyValue("--mc-search-fit")) || 160);
           edge = Math.max(sideEdge, Math.min(edge, s.right - 12 - sWant - tb.width));
@@ -15511,7 +15639,7 @@ class CardEnhancer {
       }
       const content = w.document.getElementById("unifiedToolbarContent");
       const pinned = rectOf(w.document.getElementById("spacesPinnedButton"));
-      const left = pinned?.width ? pinned.right + 12 : rectOf(content)?.left || 0;
+      const left = pinned?.width ? pinned.right + 13 : rectOf(content)?.left || 0;
       const need = Math.ceil(left + toolbarNeed(w.document, true, 40));
       if (need > 200 && need != w.__mcMinWidth) {
         w.__mcMinWidth = need;
@@ -18311,41 +18439,51 @@ class CardEnhancer {
       // Kapseln der Mail-Suche nur im Mail-Space zeigen; beim Wechsel das
       // Vorschlagsmenü schließen (nicht im Sekundentakt von markTab ohne Wechsel)
       if (!sameTab) {
-        // getippter, noch nicht gestarteter Begriff gehört zum verlassenen Tab: nicht im neuen suchen, aber merken
-        // und bei der Rückkehr in den Tab nachholen (sonst blieb die Suche verworfen, das Feld ohne Treffer)
+        // getippter, noch nicht gestarteter Begriff gehört zum verlassenen Tab: nicht im neuen suchen
         w.clearTimeout(w.__mcMailSearchTimer);
-        if (w.__mcMailSearchDue && w.__mcMailSearchDue.a3 != w.document.getElementById("tabmail")?.currentAbout3Pane) {
-          w.__mcMailSearchPending = w.__mcMailSearchDue;
-        }
-        w.__mcMailSearchDue = null;
         this.closeSearchSuggest(w);
       }
       this.renderSearchCaps(w);
       if (target && !sameTab) {
-        const term = target.input(currentTarget()?.cw)?.value || "";
-        bar.overrideSearchTerm?.(term);
-      }
-      // zurück im Tab, in dem getippt wurde: die beim Wechsel noch wartende Suche jetzt ausführen
-      const pend = w.__mcMailSearchPending;
-      if (pend && target?.mail && !sameTab) {
-        const a3now = w.document.getElementById("tabmail")?.currentAbout3Pane;
-        if (a3now == pend.a3) {
-          w.__mcMailSearchPending = null;
-          bar.overrideSearchTerm?.(pend.text);
-          this.mailSearch(w, pend.text);
+        let term = target.input(currentTarget()?.cw)?.value || "";
+        // in diesem Mail-Tab getippt und weggewechselt, bevor gesucht war: jetzt nachholen (Feld vorher leeren, sonst
+        // bliebe die Meldung aus, auf die die Suche wartet)
+        const pending = target.mail && w.__mcMailSearchPending;
+        if (pending && pending.view == currentView()) {
+          term = pending.text;
+          const input = this.searchFieldInput(w);
+          if (input) {
+            input.value = "";
+          }
+          // leeres Feld nach dem Leeren: overrideSearchTerm("") meldet nichts, also selbst
+          if (!term) {
+            w.clearTimeout(w.__mcMailSearchTimer);
+            w.__mcMailSearchPending = null;
+            this.mailSearch(w, "");
+          }
         }
+        bar.overrideSearchTerm?.(term);
       }
       // im anderen Bereich läuft keine Suche mehr: Feld nicht offen stehen lassen
       if (!sameTab) {
         w.__mcSearchSettle?.();
       }
     };
+    // Kennung der vorderen Mail-Ansicht
+    const currentView = () => w.document.getElementById("tabmail")?.currentAbout3Pane?.browsingContext?.id;
     const hookSearchForwarding = () => {
       const content = w.document.getElementById("unifiedToolbarContent");
       if (!content || content.__mcSearchHook) {
         return;
       }
       content.__mcSearchHook = true;
+      // Getipptes mit seiner Mail-Ansicht merken, bis dort gesucht ist: Thunderbird meldet den Begriff erst 250 ms
+      // später und beim Tab-Wechsel gar nicht mehr oder schon im anderen Tab
+      const typed = event => {
+        if (w.__mcSearchMode && event.target.localName == "global-search-bar" && currentTarget()?.target.mail) {
+          w.__mcMailSearchPending = { view: currentView(), text: event.target.value };
+        }
+      };
       const forward = event => {
         if (!w.__mcSearchMode || event.target.localName != "global-search-bar") {
           return;
@@ -18355,20 +18493,22 @@ class CardEnhancer {
         const cur = currentTarget();
         if (cur?.target.mail) {
           const text = event.type == "search" ? event.detail ?? event.target.value : event.detail;
+          const pending = w.__mcMailSearchPending;
+          if (event.type == "search") {
+            w.__mcMailSearchPending = null;
+          } else if (pending && pending.view != currentView() && (text || "") == pending.text) {
+            return; // in einem anderen Tab getippt (das Feld behielt den Fokus): hier nicht suchen
+          }
           w.clearTimeout(w.__mcMailSearchTimer);
           // Mail-Ansicht, in der getippt wurde: wechselt der Tab, bevor die verzögerte Suche fällig ist, sucht sie nicht
           // in der neuen Ansicht (sonst übernahm diese die Suche und beendete die im Tab, in dem gesucht wurde)
           const tabmail = w.document.getElementById("tabmail");
           const a3 = tabmail?.currentAbout3Pane;
-          // die beim Tabwechsel gemerkte Suche verwirft nur ↩ oder neues Tippen in ihrer eigenen Ansicht: Thunderbirds
-          // overrideSearchTerm meldet den beim Wechsel ins Feld geschriebenen Begriff des neuen Tabs 250 ms später als
-          // „autocomplete“ zurück – das löschte die gemerkte Suche, bevor man in ihren Tab zurückkam
-          if (event.type == "search" || w.__mcMailSearchPending?.a3 == a3) {
-            w.__mcMailSearchPending = null;
-          }
           const run = () => {
-            w.__mcMailSearchDue = null;
             if (tabmail?.currentAbout3Pane == a3) {
+              if (w.__mcMailSearchPending?.view == a3?.browsingContext?.id) {
+                w.__mcMailSearchPending = null;
+              }
               this.mailSearch(w, text || "");
             }
           };
@@ -18380,7 +18520,6 @@ class CardEnhancer {
           if (event.type == "search" || !text) {
             run();
           } else {
-            w.__mcMailSearchDue = { a3, text };
             w.__mcMailSearchTimer = w.setTimeout(run, 250);
           }
           return;
@@ -18390,9 +18529,13 @@ class CardEnhancer {
           cur.target.set(input, event.detail || "");
         }
       };
+      content.addEventListener("input", typed, true);
       content.addEventListener("autocomplete", forward, true);
       content.addEventListener("search", forward, true);
       this.restorers.push(() => {
+        w.clearTimeout(w.__mcMailSearchTimer);
+        delete w.__mcMailSearchPending;
+        content.removeEventListener("input", typed, true);
         content.removeEventListener("autocomplete", forward, true);
         content.removeEventListener("search", forward, true);
         delete content.__mcSearchHook;

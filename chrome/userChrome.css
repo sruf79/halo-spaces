@@ -1987,6 +1987,18 @@ hr[is="pane-splitter"]::after {
 
 /* ---------- Mailliste ---------- */
 
+/* „No message found“ erst, wenn der Ordner geladen ist: Thunderbird zeigt den
+   Hinweis schon, solange die Liste beim Start oder beim Durchsuchen noch leer
+   ist. data-mc-loaded setzt die Erweiterung (hookListPlaceholder); bleibt das
+   Signal aus, erscheint der Hinweis nach 10 s trotzdem */
+@keyframes mc-list-wait {
+  from, to { visibility: hidden; }
+}
+
+#threadTree:not([data-mc-loaded]) #placeholderNoMessages {
+  animation: mc-list-wait 10s;
+}
+
 #threadPane,
 #threadTree,
 #threadTree table,
@@ -3984,7 +3996,8 @@ findbar .findbar-closebutton[data-mc-label] > .toolbarbutton-icon {
 #mcToolbarOverflow {
   --mt-overflow-icon: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 24 24%22 fill=%22none%22 stroke=%22%23000%22 stroke-width=%221.7%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22%3E%3Cpath d=%22m6 6.5 5.5 5.5L6 17.5%22/%3E%3Cpath d=%22m12.5 6.5 5.5 5.5-5.5 5.5%22/%3E%3C/svg%3E");
   flex: 0 0 auto !important;
-  margin: 0 6px 0 0 !important;
+  /* Kreis 38 px mitten im 40er Platz (je 1 px Rand, dazu 6 px zur Lupe) */
+  margin: 0 7px 0 1px !important;
   padding: 0 !important;
   border-radius: 999px !important;
   /* runde Einzelkapsel in der Bauart aller Kapseln (Fläche, Kante, Lichtlinie, Schatten) */
@@ -3992,9 +4005,11 @@ findbar .findbar-closebutton[data-mc-label] > .toolbarbutton-icon {
   box-shadow: var(--mt-cap-whole) !important;
 }
 
+/* (auch gegen die Mindestbreite 39 px der Toolbar-Knöpfe) */
+#unifiedToolbarContent > li#mcToolbarOverflow > button,
 #mcToolbarOverflow > button {
-  min-width: 40px !important;
-  width: 40px !important;
+  min-width: var(--mt-cap-h) !important;
+  width: var(--mt-cap-h) !important;
   padding: 0 !important;
   border-radius: 999px !important;
 }
@@ -4062,6 +4077,13 @@ findbar .findbar-closebutton[data-mc-label] > .toolbarbutton-icon {
   #unifiedToolbarContent > li[item-id="search-bar"] > .live-content {
     transition: none !important;
   }
+}
+
+/* Nur Lupe (Feld 40 px breit): ein Kreis 38 px mitten in diesem Platz – am Feld darin, damit der Platz selbst
+   (Messungen der Erweiterung) bleibt. Ab 42 px Feldbreite ohne Rand; 100 % ist hier die Breite des Platzes */
+#unifiedToolbarContent > li[item-id="search-bar"] :is(.search-bar, global-search-bar) {
+  height: var(--mt-cap-h) !important;
+  margin-inline: clamp(0px, calc((42px - 100%) * 999), 1px) !important;
 }
 
 /* Thunderbird gibt dem Suchfeld innen 5em Mindestbreite – sonst bliebe es
@@ -5280,8 +5302,9 @@ findbar .findbar-closebutton[data-mc-label] > .toolbarbutton-icon {
 }
 
 /* ≡ unter Windows und Linux an der Stelle der Ampel (Fassung 5, Notiz des
-   designers 17.12.2026 am Eintrag): 40 px rund in der Bauart des
-   Seitenleisten-Knopfs, Mitte 44 px vom linken Rand (Mitte der Kacheln) und
+   designers 17.12.2026 am Eintrag): 38 px rund (--mt-cap-h, 26.12.2026; der
+   1 px Rand rundum hält die Mitte des früheren 40er Platzes) in der Bauart
+   des Seitenleisten-Knopfs, Mitte 44 px vom linken Rand (Mitte der Kacheln) und
    auf der Linie des Seitenleisten-Knopfs (26 px unter der Oberkante der
    Toolbar-Zeile); steht fest, auch beim Ein-/Ausblenden und über der
    schwebenden Leiste (z-index über deren 30). Mit eingeblendeter Menüleiste
@@ -5303,11 +5326,11 @@ findbar .findbar-closebutton[data-mc-label] > .toolbarbutton-icon {
     z-index: 31 !important;
     top: calc(var(--mc-eq-y, 0px) + var(--mc-eq-rand, 0px) + 6px) !important;
     inset-inline-start: 24px !important;
-    width: 40px !important;
-    min-width: 40px !important;
-    height: 40px !important;
-    min-height: 40px !important;
-    margin: 0 !important;
+    width: var(--mt-cap-h) !important;
+    min-width: var(--mt-cap-h) !important;
+    height: var(--mt-cap-h) !important;
+    min-height: var(--mt-cap-h) !important;
+    margin: 1px !important;
     padding: 0 !important;
     border: none !important;
     border-radius: 999px !important;
@@ -6045,10 +6068,11 @@ findbar .findbar-closebutton[data-mc-label] > .toolbarbutton-icon {
   inset-inline-start: max(calc(var(--mc-sidebar-right, 220px) - 50px), var(--mc-tl-reserve)) !important;
   top: 50% !important;
   transform: translateY(-50%) !important;
-  /* gleiche Kapsel wie die Toolbar-Knöpfe: 40 × 38 px, grauer Hintergrund */
-  width: 40px !important;
-  height: 38px !important;
-  margin: 0 !important;
+  /* Kapsel wie die Toolbar-Knöpfe als Kreis 38 px, grauer Hintergrund; je 1 px Rand: Mitte und Platz (40 px)
+     wie zuvor */
+  width: var(--mt-cap-h) !important;
+  height: var(--mt-cap-h) !important;
+  margin: 0 1px !important;
   padding: 0 !important;
   border: none !important;
   border-radius: var(--mt-radius-capsule, 999px) !important;
@@ -7840,8 +7864,17 @@ unified-toolbar {
   opacity: 0 !important;
 }
 
+/* nur „…“ (Aufgaben, Adressbuch: ohne Filter): Kreis 38 px mitten im 40er Platz */
+:root:is([mc-tab="tasks"], [mc-tab="addressBookTab"]) #mcListHeader .mc-lh-tools {
+  margin-inline: 1px !important;
+}
+
+:root:is([mc-tab="tasks"], [mc-tab="addressBookTab"]) #mcListHeader .mc-lh-tools > button {
+  margin-inline: calc((var(--mt-cap-h) - var(--mt-cap-dot-d)) / 2) !important;
+}
+
 /* „+“ (nur Adressbuch): eigene Kapsel ganz rechts, wie Apple Kontakte – in
-   den Maßen des „+“ im Kalender und in den Aufgaben (Knopf 44 × 38 px,
+   den Maßen des „+“ im Kalender und in den Aufgaben (Kreis 38 px im 44er Platz,
    Symbol 22 px; Thunderbirds button-Regel gäbe sonst min-inline-size 5.5em
    = 60,5 px, die Kapsel wurde ein breites Oval) */
 #mcListHeader > .mc-lh-plus {
@@ -7854,10 +7887,10 @@ unified-toolbar {
   display: flex !important;
   align-items: center !important;
   justify-content: center !important;
-  width: 44px !important;
+  width: var(--mt-cap-h) !important;
   min-width: 0 !important;
-  height: 38px !important;
-  margin: 0 !important;
+  height: var(--mt-cap-h) !important;
+  margin: 0 3px !important;
   padding: 0 !important;
   border: none !important;
   border-radius: var(--mt-radius-capsule, 999px) !important;
@@ -22667,6 +22700,31 @@ menupopup menucaption {
   display: none !important;
 }
 
+/* Allein stehend (ein Symbol): Kreis 38 px mitten im 44er Platz (je 3 px
+   Rand); zu zweit bleiben die Stücke 44 px. Das „+“ in Kalender und Aufgaben
+   steht immer allein („New Task“ ist dort ausgeblendet, unten) */
+:root:is([mc-tab="calendar"], [mc-tab="tasks"]) #unifiedToolbarContent > li[item-id="new-event"],
+#unifiedToolbarContent > li[item-id="create-address-book"]:not(:has(+ li[item-id="create-list"]:not([hidden]))),
+#unifiedToolbarContent > li[item-id="create-list"]:not(li[item-id="create-address-book"]:not([hidden]) + li) {
+  margin-inline: 3px !important;
+}
+
+:root:is([mc-tab="calendar"], [mc-tab="tasks"]) #unifiedToolbarContent > li[item-id="new-event"],
+:root:is([mc-tab="calendar"], [mc-tab="tasks"]) #unifiedToolbarContent > li[item-id="new-event"] button,
+#unifiedToolbarContent > li[item-id="create-address-book"]:not(:has(+ li[item-id="create-list"]:not([hidden]))),
+#unifiedToolbarContent > li[item-id="create-address-book"]:not(:has(+ li[item-id="create-list"]:not([hidden]))) button,
+#unifiedToolbarContent > li[item-id="create-list"]:not(li[item-id="create-address-book"]:not([hidden]) + li),
+#unifiedToolbarContent > li[item-id="create-list"]:not(li[item-id="create-address-book"]:not([hidden]) + li) button {
+  width: var(--mt-cap-h) !important;
+  min-width: var(--mt-cap-h) !important;
+  padding-inline: 0 !important;
+}
+
+/* (vor dem Abstand zur nächsten Kapsel wie zuvor 6 px, dazu die 3 px) */
+:root:is([mc-tab="calendar"], [mc-tab="tasks"]) #unifiedToolbarContent > li[item-id="new-event"]:not([hidden]) {
+  margin-inline-end: 9px !important;
+}
+
 /* „Neuer Kontakt“ wird am häufigsten gebraucht: Symbol mit Text */
 #unifiedToolbarContent > li[item-id="create-contact"] button {
   padding-inline: 12px 16px !important;
@@ -22781,11 +22839,20 @@ menupopup menucaption {
   display: none !important;
 }
 
+/* Leiste eines Inhalts-Tabs erst, wenn seine Adresse feststeht: Thunderbird
+   setzt tabtoolbar (true für Webseiten, false für Add-ons und
+   Kontoeinstellungen) erst nach dem ersten Bild, bis dahin standen Pfeile und
+   Ladekreisel kurz im Fenster */
+.contentTabInstance:not([tabtoolbar], [mc-web-bar]) > .contentTabToolbox {
+  display: none !important;
+}
+
 /* ---------- Webseite als fünfter Bereich: Zurück/Vor und Adresse oben ----------
    in der Toolbar-Zeile wie beim Chat (Lage misst die Erweiterung:
-   --mc-web-top/-h/-left/-w) statt einer eigenen Zeile unter einem leeren
+   --mc-web-top/-h/-left/-w; ebenso für die Add-on-Seite aus der
+   Add-ons-Verwaltung, mc-addon-web) statt einer eigenen Zeile unter einem leeren
    Streifen; die Adresse ist nur Anzeige (kein Klick, kein Fokus, kein Cursor) */
-:root[mc-fifth-current][mc-fifth="web"] .contentTabInstance[mc-web-bar] > .contentTabToolbox {
+:root:is([mc-fifth-current][mc-fifth="web"], [mc-addon-web]) .contentTabInstance[mc-web-bar] > .contentTabToolbox {
   position: fixed !important;
   top: calc(var(--mc-web-top, 0px) + (var(--mc-web-h, 50px) - 34px) / 2) !important;
   inset-inline-start: var(--mc-web-left, 100px) !important;
@@ -22799,7 +22866,7 @@ menupopup menucaption {
   margin: 0 !important;
 }
 
-:root[mc-fifth-current][mc-fifth="web"] .contentTabInstance[mc-web-bar] .contentTabToolbar {
+:root:is([mc-fifth-current][mc-fifth="web"], [mc-addon-web]) .contentTabInstance[mc-web-bar] .contentTabToolbar {
   min-height: 0 !important;
   height: 34px !important;
   padding: 0 !important;
@@ -22849,7 +22916,7 @@ menupopup menucaption {
   pointer-events: none;
 }
 
-:root:not([mc-fifth-current][mc-fifth="web"]) #mcWebBand {
+:root:not([mc-fifth-current][mc-fifth="web"], [mc-addon-web]) #mcWebBand {
   display: none;
 }
 
@@ -24605,9 +24672,9 @@ body:has(> #accountTreeBox.mc-side-hidden) {
   translate: 0 -50% !important;
   /* rechts der Knopfleiste (ihr Innenabstand ohne den Zusatz oben), mit 2 px Luft */
   inset-inline-end: calc(max(calc(var(--mc-tp-btn-room, 60px) + var(--mc-row-tail, 0px)), calc(var(--mc-tp-room, var(--mc-tp-w, 0px)) + 12px)) + 2px) !important;
-  margin: 0 !important;
-  width: 40px !important;
-  height: 38px !important;
+  margin: 0 1px !important;
+  width: var(--mt-cap-h) !important;
+  height: var(--mt-cap-h) !important;
   justify-content: center !important;
   border-radius: var(--mt-radius-capsule, 999px) !important;
   background-color: var(--mt-control) !important;
@@ -24616,10 +24683,10 @@ body:has(> #accountTreeBox.mc-side-hidden) {
 /* übrige Bereiche (Kalender, fünfter Bereich als Tab): ohne Today-Knopf
    gleicher Knopf am Ende der Leiste, mit Abstand zum Fensterrand */
 #notification-popup-box {
-  width: 40px;
-  height: 38px;
+  width: var(--mt-cap-h);
+  height: var(--mt-cap-h);
   margin-block: auto;
-  margin-inline-end: 12px;
+  margin-inline: 1px 13px;
   justify-content: center;
   border-radius: var(--mt-radius-capsule, 999px);
   background-color: var(--mt-control);
@@ -24642,14 +24709,15 @@ body:has(> #accountTreeBox.mc-side-hidden) {
   background-color: transparent !important;
 }
 
-/* Webseite statt Chat: kein Seitenleisten-Knopf (sie hat keine Seitenleiste)
+/* Webseite statt Chat, ebenso die Add-on-Seite aus der Add-ons-Verwaltung
+   (mc-addon-web): kein Seitenleisten-Knopf (sie hat keine Seitenleiste)
    und kein Suchfeld (es durchsucht nur Mails) – die Today-Pane mit ihrem
    Knopf an derselben Stelle wie in den übrigen Bereichen dagegen schon */
-:root[mc-fifth-current][mc-fifth="web"] #spacesPinnedButton {
+:root:is([mc-fifth-current][mc-fifth="web"], [mc-addon-web]) #spacesPinnedButton {
   visibility: hidden !important;
 }
 
-:root[mc-fifth-current][mc-fifth="web"] #unifiedToolbarContent > li[item-id="search-bar"] {
+:root:is([mc-fifth-current][mc-fifth="web"], [mc-addon-web]) #unifiedToolbarContent > li[item-id="search-bar"] {
   display: none !important;
 }
 
@@ -24826,9 +24894,9 @@ body:has(> #accountTreeBox.mc-side-hidden) {
   top: 50% !important;
   transform: translateY(-50%) !important;
   inset-inline-end: max(calc(12px + max(var(--mc-caption-w, 0px), var(--mc-row-tail, 0px))), calc(var(--mc-tp-w, 0px) - 50px)) !important;
-  margin: 0 !important;
-  width: 40px !important;
-  height: 38px !important;
+  margin: 0 1px !important;
+  width: var(--mt-cap-h) !important;
+  height: var(--mt-cap-h) !important;
   padding: 0 !important;
   border: none !important;
   min-width: 0 !important;
@@ -24843,7 +24911,7 @@ body:has(> #accountTreeBox.mc-side-hidden) {
 
 /* „+“ fest mittig am unteren Rand der Today-Pane in eigenem Streifen: die
    Karte mit der Liste endet darüber (ihr Außenabstand 8 px + 4 px), die
-   Liste rollt in der Karte und läuft unten aus; wie der Today-Knopf 40 × 38 */
+   Liste rollt in der Karte und läuft unten aus; wie der Today-Knopf ein Kreis 38 px */
 #mcTodayFoot {
   flex: none;
   display: flex;
@@ -24853,8 +24921,8 @@ body:has(> #accountTreeBox.mc-side-hidden) {
 
 #mcTodayNew {
   margin: 0 !important;
-  width: 40px !important;
-  height: 38px !important;
+  width: var(--mt-cap-h) !important;
+  height: var(--mt-cap-h) !important;
   padding: 0 !important;
   border: none !important;
   min-width: 0 !important;
@@ -27612,7 +27680,7 @@ datepicker[mc-inline] > menulist {
 :root[mc-tab="tasks"][mc-task-side] #unifiedToolbarContent > li:is([item-id="new-task"], [item-id="new-event"]):not([hidden]) {
   /* (Details neben der Liste: Platz auch ohne Auswahl, wie die Mail-Knöpfe;
      68 + 6 + 40 + 6 + 40 und je 8 px Abstand) */
-  margin-inline-end: 176px !important;
+  margin-inline-end: 179px !important;
 }
 
 /* die Zeile, in der die Knöpfe vorher über der Aufgabe standen, entfällt */
@@ -27782,6 +27850,17 @@ datepicker[mc-inline] > menulist {
 }
 
 #task-actions-markcompleted { --mc-ta-icon: url("resource://mailcards/icons/task-done.svg"); }
+
+/* Knöpfe mit nur einem Symbol: Kreis 38 px mitten im 40er Platz */
+:root[mc-tab="tasks"] #task-actions-toolbar > :is(#mcTaskOpenWindow, #mcTaskMore) {
+  width: var(--mt-cap-h) !important;
+  min-width: var(--mt-cap-h) !important;
+  margin-inline-end: 1px !important;
+}
+
+:root[mc-tab="tasks"] #task-actions-toolbar > #mcTaskMore {
+  margin-inline-start: 1px !important;
+}
 
 /* Erledigt: geteilter Knopf wie „Markieren“ in der Mail – Haken | Pfeil */
 :root[mc-tab="tasks"] #task-actions-toolbar > #task-actions-markcompleted {

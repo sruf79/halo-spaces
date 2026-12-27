@@ -3098,23 +3098,26 @@ function zoomMessagePane(mp, z1, event) {
   }
   const iw = mp.contentWindow;
   const doc = mp.contentDocument;
+  // im Mailtext liegen clientX/Y in dessen Pixeln (bei der jetzigen Stufe); außerhalb um die Mitte der Ansicht
+  const inside = event.target?.ownerDocument == doc;
+  const cx = inside ? event.clientX : (iw?.innerWidth || 0) / 2;
+  const cy = inside ? event.clientY : (iw?.innerHeight || 0) / 2;
+  const e0 = mailZoomWirksam(mp);
   // Stelle der letzten Bewegung weiterverwenden, solange der Zeiger auf demselben Punkt steht und niemand gescrollt hat:
-  // sonst summierten sich die Rundungen über viele kleine Schritte (am Dokument gemerkt, geht mit der Mail)
+  // sonst summierten sich die Rundungen über viele kleine Schritte (am Dokument gemerkt, geht mit der Mail). Verglichen
+  // wird in Pixeln der Mailansicht: clientX/Y sind ganze Pixel des Mailtexts, also je Stufe bis zur halben Stufe daneben;
+  // screenX/Y schrumpfen in Thunderbird 153 (ESR) mit der Stufe (907 bei 1, 378 bei 2,4) und zeigten einen ruhenden Zeiger als bewegt
   let a = doc?.__mcZoomStelle;
-  if (!a || Math.abs(a.screenX - event.screenX) > 1 || Math.abs(a.screenY - event.screenY) > 1 ||
+  const nah = a ? (e0 + a.stufe) / 2 + 0.5 : 0;
+  if (!a || Math.abs(a.px - cx * e0) > nah || Math.abs(a.py - cy * e0) > nah ||
       Math.abs(a.scrollX - iw.scrollX) > 1 || Math.abs(a.scrollY - iw.scrollY) > 1) {
-    // im Mailtext liegen clientX/Y in dessen Pixeln (bei der jetzigen Stufe); außerhalb um die Mitte der Ansicht
-    const inside = event.target?.ownerDocument == doc;
-    const cx = inside ? event.clientX : (iw?.innerWidth || 0) / 2;
-    const cy = inside ? event.clientY : (iw?.innerHeight || 0) / 2;
-    const e0 = mailZoomWirksam(mp);
     // px/py: Punkt in Pixeln der Mailansicht, der stehen bleibt
-    a = { screenX: event.screenX, screenY: event.screenY, px: cx * e0, py: cy * e0, stelle: null };
+    a = { px: cx * e0, py: cy * e0, stufe: e0, stelle: null };
     try {
       a.stelle = doc && mailZoomStelle(doc, cx, cy);
     } catch {} // gewollt: Mail inzwischen gewechselt
   }
-  const left = iw?.scrollX || 0, top = iw?.scrollY || 0, e0 = mailZoomWirksam(mp);
+  const left = iw?.scrollX || 0, top = iw?.scrollY || 0;
   bc.fullZoom = z1;
   MAIL_ZOOM = z1;
   try {

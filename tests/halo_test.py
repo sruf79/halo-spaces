@@ -28058,12 +28058,15 @@ def run_checks(m, version, profile, results):
         # der Stufe, hier höchstens 1,5, also unter 1 px); beides summiert sich nicht auf, weil die Stelle bei stehendem
         # Zeiger dieselbe bleibt. Die Lage wird mit der gemessenen wirksamen Stufe (devicePixelRatio) gerechnet, das gilt
         # auch unter Linux
-        res = m.js(r"""
+        # Ein Skriptaufruf je Fall: alle vier zusammen brauchten auf dem Mac rund 32 s, ein Aufruf darf höchstens 30 s dauern
+        # Mail, gesuchter Text, Zeichen darin, Höhe im Bild als Anteil der Ansicht
+        faelle = [["Anker lang", "Zeile 90 ", 20, 0.5], ["Anker lang", "Zeile 120 ", 0, 0.92], ["Anker breit", "Angebot 60 ", 2, 0.5], ["Anker breit", "Preis 40 ", 2, 0.3]]
+        js = r"""
           const { MailServices } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
           const root = MailServices.accounts.localFoldersServer.rootFolder;
           if (!root.containsChildNamed("ZoomAnker")) { root.createSubfolder("ZoomAnker", null); await bis(() => root.containsChildNamed("ZoomAnker"), "Ordner ZoomAnker angelegt", 4000); }
           const f = root.getChildNamed("ZoomAnker"); const lf = f.QueryInterface(Ci.nsIMsgLocalMailFolder);
-          const a3 = await toMail(); a3.displayFolder(f.URI); await bis(() => a3.gFolder?.URI == f.URI && (a3.gDBView?.rowCount > 0 || !f.getTotalMessages(false)), "Ordner ZoomAnker angezeigt", 5000); await ruhig(800);
+          const a3 = await toMail(); if (a3.gFolder?.URI != f.URI) { a3.displayFolder(f.URI); await bis(() => a3.gFolder?.URI == f.URI && (a3.gDBView?.rowCount > 0 || !f.getTotalMessages(false)), "Ordner ZoomAnker angezeigt", 5000); await ruhig(800); }
           const find = s => { for (let i = 0; i < a3.gDBView.rowCount; i++) if (a3.gDBView.getMsgHdrAt(i).subject == s) return i; return -1; };
           const add = (n, type, body) => lf.addMessage(`From: Halo <h@example.invalid>\r\nSubject: ${n}\r\nDate: Sat, 17 Oct 2026 12:00:00 +0200\r\nMessage-ID: <halo-${n.replace(/ /g, "-")}@example.invalid>\r\nMIME-Version: 1.0\r\nContent-Type: ${type}; charset=UTF-8\r\n\r\n${body}\r\n\r\n`);
           if (find("Anker lang") < 0) {
@@ -28084,8 +28087,6 @@ def run_checks(m, version, profile, results):
             0, dy, 0, 0, Ci.nsIDOMWindowUtils.MODIFIER_CONTROL, 0, 0, 0); await ruhig(80); };
           const auf = async (P, soll) => { for (let i = 0; i < 14 && zoomOf() != soll; i++) await rad(P, -Math.round(Math.log(soll / zoomOf()) * 100)); await ruhig(400); };
           const out = {};
-          // Mail, gesuchter Text, Zeichen darin, Höhe im Bild als Anteil der Ansicht
-          const faelle = [["Anker lang", "Zeile 90 ", 20, 0.5], ["Anker lang", "Zeile 120 ", 0, 0.92], ["Anker breit", "Angebot 60 ", 2, 0.5], ["Anker breit", "Preis 40 ", 2, 0.3]];
           try {
             for (const [mail, text, offset, hoehe] of faelle) {
               a3.threadTree.selectedIndex = find(mail); await bis(() => a3.messageBrowser.contentWindow.gMessage?.subject == mail, "Mail " + mail + " geladen", 6000);
@@ -28102,8 +28103,11 @@ def run_checks(m, version, profile, results):
               (out.faelle ||= []).push(r);
             }
           } finally { if (mp()?.browsingContext) mp().browsingContext.fullZoom = 1; await ruhig(300); }
-          return out;""")
-        faelle = res.get("faelle") or []
+          return out;"""
+        res = {"faelle": []}
+        for fall in faelle:
+            res["faelle"] += (m.js(f"const faelle = [{json.dumps(fall)}];\n" + js) or {}).get("faelle") or []
+        faelle = res["faelle"]
         ok = (len(faelle) == 4 and all(f["fit"] not in ("", "1") for f in faelle if f["mail"] == "Anker breit")
               and all(abs(s["z"] - s["soll"]) <= 0.015 and abs(s["dx"]) <= 3 and abs(s["dy"]) <= 3 for f in faelle for s in f["stufen"]))
         return ok, f"{res}"

@@ -2632,6 +2632,7 @@ class EnhancerMailliste {
     this.trackToolbarOffset(win);
     this.hookToolbarReset(win.browsingContext?.topChromeWindow);
     this.hookTodayBtnCheck(win.browsingContext?.topChromeWindow);
+    this.hookToolbarMenu(win.browsingContext?.topChromeWindow);
     this.decorateFolders(win);
     this.hookFolderEvents(win);
 

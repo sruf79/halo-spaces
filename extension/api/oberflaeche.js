@@ -1315,6 +1315,100 @@ class EnhancerOberflaeche {
     });
   }
 
+  // Menü der Toolbar wie in anderen Apps (Maintainer 27.12.2026): Rechtsklick
+  // auf jede freie Fläche der Toolbar-Zeile öffnet am Zeiger Thunderbirds Menü
+  // der Toolbar mit genau einem Punkt „Customize Toolbar…“ (Name und
+  // Übersetzung wie im Menü „View“, statt „Customize…“), auch auf Knöpfen
+  // ohne eigenes Menü; „Get Messages“ bekommt ihn unter einer Trennlinie
+  // dazu. Ursache, warum auf der freien Fläche nichts kam: die Leiste reicht
+  // dort Klicks durch (pointer-events: none, damit die Zeile darunter das
+  // Fenster zieht), Thunderbird öffnet sein Menü aber nur für Ziele in
+  // #unifiedToolbarContent. Der Linksklick (Ziehen, Doppelklick) bleibt
+  // unberührt. „Menu Bar“ fällt unter Windows und Linux aus dem Menü, der
+  // Knopf ≡ schaltet die Menüleiste (hookMenuToggle)
+  hookToolbarMenu(top) {
+    const d = top?.document;
+    const row = d?.getElementById("unifiedToolbarContainer");
+    const popup = d?.getElementById("unifiedToolbarMenu");
+    const item = d?.getElementById("unifiedToolbarCustomize");
+    if (!row || !popup || !item || row.__mcToolbarMenu) {
+      return;
+    }
+    row.__mcToolbarMenu = true;
+    // Name wie im Menü „View“ (Fluent schriebe sonst „Customize…“ zurück)
+    const l10nId = item.getAttribute("data-l10n-id");
+    item.removeAttribute("data-l10n-id");
+    item.setAttribute("label", tr("Customize Toolbar…"));
+    // Windows und Linux: „Menu Bar“ samt Trennlinie aus (am Mac entfernt
+    // Thunderbird beides selbst beim ersten Öffnen)
+    const ohne = ["menuBarToggleVisible", "menuBarToggleMenuSeparator"].map(id => d.getElementById(id)).filter(el => el && !el.hidden);
+    ohne.forEach(el => (el.hidden = true));
+    const kette = ziel => {
+      const out = [];
+      for (let n = ziel; n && n != row && n.nodeType == 1; n = n.parentNode) {
+        out.push({
+          tag: n.localName,
+          id: n.id,
+          cls: [...(n.classList || [])],
+          role: n.getAttribute("role"),
+          editable: n.isContentEditable,
+          parentId: n.parentNode?.id,
+        });
+      }
+      return out;
+    };
+    // nach Thunderbirds eigenem Hörer an derselben Zeile: was er oder ein Knopf
+    // schon bedient hat, ist abgewiesen (defaultPrevented)
+    const onMenu = event => {
+      if (event.defaultPrevented || d.documentElement.classList.contains("customizingUnifiedToolbar")) {
+        return;
+      }
+      if (!toolbarFreiflaeche(kette(event.target))) {
+        return;
+      }
+      event.preventDefault();
+      event.stopPropagation();
+      popup.openPopupAtScreen(event.screenX, event.screenY, true, event);
+      item.toggleAttribute("disabled", !top.gSpacesToolbar?.isLoaded);
+      try {
+        top.ToolbarContextMenu?.updateExtension(popup);
+      } catch (e) {
+        log("toolbar menu error", e);
+      }
+    };
+    row.addEventListener("contextmenu", onMenu);
+    // „Get Messages“: Thunderbird baut das Menü bei jedem Öffnen neu auf
+    // (replaceChildren), darum Trennlinie und Punkt jedes Mal anhängen
+    const getMsg = d.getElementById("toolbarGetMessagesContext");
+    const XUL = (tag, id) => {
+      const el = d.createXULElement(tag);
+      el.id = id;
+      return el;
+    };
+    const onGetMsg = event => {
+      if (event.target != getMsg || getMsg.querySelector("#mcGetMsgCustomize")) {
+        return;
+      }
+      const mi = XUL("menuitem", "mcGetMsgCustomize");
+      mi.setAttribute("label", tr("Customize Toolbar…"));
+      mi.setAttribute("command", "cmd_CustomizeMailToolbar");
+      getMsg.append(XUL("menuseparator", "mcGetMsgCustomizeSep"), mi);
+    };
+    getMsg?.addEventListener("popupshowing", onGetMsg);
+    this.addWinRestorer(top, () => {
+      row.removeEventListener("contextmenu", onMenu);
+      delete row.__mcToolbarMenu;
+      getMsg?.removeEventListener("popupshowing", onGetMsg);
+      getMsg?.querySelectorAll("#mcGetMsgCustomize, #mcGetMsgCustomizeSep").forEach(el => el.remove());
+      ohne.forEach(el => (el.hidden = false));
+      item.removeAttribute("label");
+      if (l10nId) {
+        item.setAttribute("data-l10n-id", l10nId);
+        d.l10n?.translateElements([item]);
+      }
+    });
+  }
+
   attachTodayBtnCheck(top, cust) {
     const d = top.document;
     const form = cust.querySelector("form");

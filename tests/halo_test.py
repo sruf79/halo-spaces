@@ -11199,6 +11199,53 @@ def folder_checks(m, results):
     check("Toolbar anpassen: nur eigene Symbole in Vorschauzeile und Auswahl aller Spaces außer der Aktivitätsanzeige (Abrufen Briefumschlag, Verschieben Ordner, Markieren Stern, Komprimieren eigener Ordner, freier Platz)",
           customize_symbols, results)
 
+    def toolbar_menu():
+        # Rechtsklick auf die freie Fläche der Toolbar (Maintainer 27.12.2026): zwischen, über und unter den Knöpfen öffnet
+        # Thunderbirds Menü der Toolbar mit genau einem Punkt „Customize Toolbar…“ (wie im Menü „View“); auf „Neue
+        # Nachricht“ derselbe Punkt, „Abrufen“ behält sein Menü mit Trennlinie und „Customize Toolbar…“ darunter. Echte,
+        # an der Stelle getroffene Rechtsklicks (Marionette-Zeiger), kein erzeugtes Ereignis an einem Element; danach öffnet
+        # ein Linksklick auf dieselbe Stelle kein Menü (Ziehen und Doppelklick bleiben Sache der Zeile)
+        pts = m.js(r"""
+          await toMail(); await ruhig(600);
+          const row = d.getElementById("unifiedToolbarContainer"), rr = row.getBoundingClientRect();
+          const li = id => [...d.querySelectorAll(`#unifiedToolbarContent > li[item-id="${id}"]`)].find(l => l.getBoundingClientRect().width);
+          const a = li("write-message").getBoundingClientRect(), b = li("reply").getBoundingClientRect();
+          const x = Math.round((a.right + b.left) / 2), mitte = Math.round((a.top + a.bottom) / 2);
+          const knopf = e => { const r = e.querySelector("button").getBoundingClientRect(); return [Math.round(r.left + r.width / 2), Math.round(r.top + r.height / 2)]; };
+          return { frei: [[x, mitte], [x, Math.round(rr.top + 3)], [x, Math.round(a.bottom + (rr.bottom - a.bottom) / 2)]],
+                   ziele: [[x, mitte], [x, Math.round(rr.top + 3)], [x, Math.round(a.bottom + (rr.bottom - a.bottom) / 2)]].map(([px, py]) => d.elementFromPoint(px, py)?.id || d.elementFromPoint(px, py)?.localName),
+                   neu: knopf(li("write-message")), abrufen: knopf(li("get-messages")) };""")
+        if not pts or not pts.get("frei"):
+            return False, f"{pts}"
+        lies = r"""
+          const p = d.getElementById(%s);
+          await until(() => p.state == "open", 3000); await ruhig(200);
+          const out = { state: p.state, items: [...p.children].filter(c => !c.hidden && c.localName != "menuseparator").map(c => c.getAttribute("label")),
+                        last: [...p.children].filter(c => !c.hidden).slice(-2).map(c => c.localName + ":" + (c.getAttribute("label") || "")) };
+          p.hidePopup(); await until(() => p.state == "closed", 2000); await ruhig(200);
+          return out;"""
+        def rechts(x, y):
+            m.pointer([{"type": "pointerMove", "x": x, "y": y, "origin": "viewport"}, {"type": "pointerDown", "button": 2}, {"type": "pointerUp", "button": 2}])
+        out = {"ziele": pts.get("ziele"), "frei": []}
+        for x, y in pts["frei"]:
+            rechts(x, y)
+            out["frei"].append(m.js(lies % json.dumps("unifiedToolbarMenu")))
+        rechts(*pts["neu"])
+        out["neu"] = m.js(lies % json.dumps("unifiedToolbarMenu"))
+        rechts(*pts["abrufen"])
+        out["abrufen"] = m.js(lies % json.dumps("toolbarGetMessagesContext"))
+        x, y = pts["frei"][0]
+        m.pointer([{"type": "pointerMove", "x": x, "y": y, "origin": "viewport"}, {"type": "pointerDown", "button": 0}, {"type": "pointerUp", "button": 0}])
+        out["links"] = m.js(r"""await ruhig(400); return [...d.querySelectorAll("menupopup")].filter(p => p.state == "open").map(p => p.id);""")
+        label = "Customize Toolbar…"
+        ok = (len(out["frei"]) == 3 and all(f.get("state") == "open" and f.get("items") == [label] for f in out["frei"])
+              and out["neu"].get("items") == [label]
+              and out["abrufen"].get("state") == "open" and out["abrufen"].get("last") == ["menuseparator:", f"menuitem:{label}"]
+              and out["links"] == [])
+        return ok, f"{out}"
+    check("Toolbar: Rechtsklick auf die freie Fläche (zwischen, über und unter den Knöpfen) und auf „Neue Nachricht“ öffnet nur „Customize Toolbar…“, „Abrufen“ hat es unter einer Trennlinie, Linksklick öffnet kein Menü",
+          toolbar_menu, results)
+
     def customize_design():
         # Werkzeugleiste anpassen im halo-Design (Variante A des Designers, Freigabe 15.11.2026 „ich folge deinen empfehlungen“):
         # Panel in Sheet-Farbe (Radius 18) auf ruhigem Grund, Titel 13 px halbfett mittig; Spaces als Ansichtswahl (graue Spur,

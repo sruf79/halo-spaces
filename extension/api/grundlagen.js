@@ -2051,6 +2051,33 @@ function customizeButtons({ unsaved, isDefault, otherUnsaved, checked, saved }) 
   return { saveDisabled: !(unsaved || changed), resetDisabled: isDefault && checked, hintHidden: !(otherUnsaved || changed) };
 }
 
+// Rechtsklick in der Toolbar-Zeile: Liegt er auf freier Fläche (dann öffnet
+// halo.spaces das Menü der Toolbar)? kette = vom Ziel aufwärts bis vor
+// #unifiedToolbarContainer, je Knoten { tag, id, cls, role, editable, parentId }.
+// Nicht frei: Knöpfe der Toolbar (li in #unifiedToolbarContent; die bedient
+// Thunderbird selbst, mit eigenem Menü oder „Customize Toolbar…“), Bedienelemente
+// und Eingabefelder, Fensterknöpfe, Titel (#mcTodayTitle, Inhalt von
+// #mcListHeader und #mcWebBand); deren Fläche selbst gilt als frei
+const TOOLBAR_NICHT_FREI_TAGS = new Set(["button", "toolbarbutton", "input", "textarea", "select", "a", "menulist", "search-bar", "global-search-bar"]);
+const TOOLBAR_NICHT_FREI_ROLLEN = new Set(["button", "menu", "textbox", "searchbox", "combobox", "link"]);
+function toolbarFreiflaeche(kette) {
+  return (kette || []).every((n, i) => {
+    if (!n) {
+      return true;
+    }
+    if (TOOLBAR_NICHT_FREI_TAGS.has(n.tag) || TOOLBAR_NICHT_FREI_ROLLEN.has(n.role) || n.editable) {
+      return false;
+    }
+    if (n.tag == "li" && n.parentId == "unifiedToolbarContent") {
+      return false;
+    }
+    if (["mcTodayTitle", "notification-popup-box"].includes(n.id) || (n.cls || []).includes("titlebar-buttonbox-container")) {
+      return false;
+    }
+    return !(i > 0 && ["mcListHeader", "mcWebBand"].includes(n.id));
+  });
+}
+
 // minimal: nur die Pillen, die bei Platzmangel nie weichen (KEEP_PILLS), der
 // Überlauf-Knopf und das Suchfeld in seiner kleinsten sinnvollen Breite – für
 // Ziehgrenzen

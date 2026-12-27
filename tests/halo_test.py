@@ -21920,6 +21920,8 @@ def server_checks(m, results):
                     const cw = await bis(() => [...Services.wm.getEnumerator("msgcompose")].find(x => !seen.has(x) && x.document.readyState == "complete" && x.gMsgCompose), "Verfassen-Fenster " + n, 10000);
                     await bis(() => cw.gLoadingComplete, "Verfassen-Fenster fertig geladen", 8000);
                     out[n] = cw.gCurrentIdentity?.key == soll[n] ? true : (cw.gCurrentIdentity?.email + " " + cw.gCurrentIdentity?.key);
+                    // ohne Eingabe gilt das Fenster als unverändert (Schließen ohne Nachfrage), vor dem Zurücksetzen gemessen
+                    out[n + "_unveraendert"] = !cw.gContentChanged;
                     cw.gContentChanged = false; cw.close(); await bis(() => cw.closed, "Verfassen-Fenster zu", 5000);
                   }
                   return out;""")
@@ -21932,7 +21934,7 @@ def server_checks(m, results):
                 with servers.imap.lock:
                     box = servers.imap.boxes["Sent"]
                     box.messages = [x for x in box.messages if b"Halo Geraet A14" not in x.raw]
-            ok = res == {"zwei": True, "eins": True, "alias": True}
+            ok = res == {"zwei": True, "eins": True, "alias": True, "zwei_unveraendert": True, "eins_unveraendert": True, "alias_unveraendert": True}
             return ok, f"{res}"
         check("Testkonto: Nachfassen bei derselben Adresse in zwei Konten – Absender ist die Identität des Kontos, aus dem die Mail kam, bei einer Zweitadresse diese", geraet_a14, results)
 

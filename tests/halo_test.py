@@ -25679,8 +25679,7 @@ def geraete78_checks(m, results):
               and all(v["holdBilder"] == 0 and v["merkerBilder"] == 0 for v in klassisch)
               and any(abs(v["von"] - v["nach"]) >= 10 for v in senkrecht))
         return ok, f"{res}"
-    check("Mail: Breite der Mailliste ändert sich mit Today Pane und Bereiche-Leiste ohne Sprung von 8 px, am Ende bleibt kein Halte-Wert übrig (auch bei zweitem Klick nach 100 ms), in der klassischen Ansicht nie", liste_halt_ende, results,
-          nach="Kalender: „Month“ zeigt vom ersten Bild an Monatstitel, Wochen in endgültiger Höhe und Lage und alle Termine (Öffnen aus der Mail, Blättern, Kalender-Tab neu, Kalender geändert, Woche → Month)")
+    check("Mail: Breite der Mailliste ändert sich mit Today Pane und Bereiche-Leiste ohne Sprung von 8 px, am Ende bleibt kein Halte-Wert übrig (auch bei zweitem Klick nach 100 ms), in der klassischen Ansicht nie", liste_halt_ende, results)
 
     def info_fenster_knoepfe():
         # UOfiM / A48: Info-Fenster 280 px breit; Knöpfe 196 × 38 und mittig, die Spenden-Kapsel grau wie die anderen und ohne
@@ -25868,8 +25867,7 @@ def geraete78_checks(m, results):
               and res["weiter"]["anzeige"] == "none" and res["weiter"]["hoch"] == res["vorher"]["hoch"]
               and res["erreicht"] > 0 and res["gespeichertEnde"] == 0)
         return bool(ok), f"{res}"
-    check("Einstellungen: „ⓘ“ ist ein Knopf mit Tab-Platz und Ring, sein Text steht nur bei Tastaturfokus als zweite graue Zeile da (Zeile wächst), Maus und Klick zeigen ihn nicht und schalten nichts um", einstellungen_info_knopf, results,
-          nach="Kalender: „Month“ zeigt vom ersten Bild an Monatstitel, Wochen in endgültiger Höhe und Lage und alle Termine (Öffnen aus der Mail, Blättern, Kalender-Tab neu, Kalender geändert, Woche → Month)")
+    check("Einstellungen: „ⓘ“ ist ein Knopf mit Tab-Platz und Ring, sein Text steht nur bei Tastaturfokus als zweite graue Zeile da (Zeile wächst), Maus und Klick zeigen ihn nicht und schalten nichts um", einstellungen_info_knopf, results)
 
     def favourites_letzter_stern():
         # UxXrM / Kette 15 (F1): Ohne „Gruppierte Ordner“ steht „Starred“ in einem eigenen Abschnitt „Favourites“ oben. Nimmt man
@@ -25938,8 +25936,7 @@ def geraete78_checks(m, results):
               and n["zeit"] == n["soll"] and not n["merker"] and not n["knopf"] and n["zeitfeld"] and n["fokus"] and n["ort"]
               and nw.get("merker") is False and nw.get("knopf") is False and nw.get("zeitfeld") and nw.get("zeit"))
         return bool(ok), f"{res}"
-    check("Schnellfenster: Aufgabe mit Fälligkeit ohne Uhrzeit zeigt grau „Add Time“, ein Klick füllt die nächste volle Stunde und setzt den Fokus ins Zeitfeld, ein neues Fenster mit Fälligkeit zeigt das Zeitfeld", add_time_aufgabe, results,
-          nach="Kalender: „Month“ zeigt vom ersten Bild an Monatstitel, Wochen in endgültiger Höhe und Lage und alle Termine (Öffnen aus der Mail, Blättern, Kalender-Tab neu, Kalender geändert, Woche → Month)")
+    check("Schnellfenster: Aufgabe mit Fälligkeit ohne Uhrzeit zeigt grau „Add Time“, ein Klick füllt die nächste volle Stunde und setzt den Fokus ins Zeitfeld, ein neues Fenster mit Fälligkeit zeigt das Zeitfeld", add_time_aufgabe, results)
 
     def kalendersuche_nachladen():
         # U7Lc0 und U7Hqk / Kette 15: Die Kalendersuche zeichnet bei sehr vielen Treffern (tägliche Serie ohne Ende) zuerst höchstens

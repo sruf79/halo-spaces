@@ -31208,6 +31208,35 @@ def run_checks(m, version, profile, results):
         return ok, f"{res}"
     check("Mindestbreiten: Fenster wird nicht schmaler als die Bereiche", min_widths, results)
 
+    def min_width_roundtrip():
+        # VgoXU: Mail-Tab mit Leseansicht: nach dem Vergrößern lässt sich das Fenster wieder auf die frühere Breite
+        # verkleinern (die Mindestbreite zählte nur die Leseansicht, nicht die schrumpfbare Mailliste: 1500 → 1518)
+        res = m.js('''
+          const a3 = await toMail(); const ad = a3.document;
+          const pane = ad.getElementById("messagePane"), list = ad.getElementById("threadPane");
+          const size = async W => { const before = w.outerWidth; w.resizeTo(W, 900);
+            if (before != W) await until(() => w.outerWidth != before, 1500);
+            await stabil(() => [w.outerWidth, w.innerWidth, d.documentElement.style.minWidth, Math.round(list.getBoundingClientRect().width)], 3000); await ruhig(400); };
+          const snap = () => ({ window: w.outerWidth, min: parseFloat(d.documentElement.style.minWidth) || 0,
+            list: Math.round(list.getBoundingClientRect().width), msg: Math.round(pane.getBoundingClientRect().width),
+            msgMin: parseFloat(a3.getComputedStyle(pane).minWidth) || 0, listMin: parseFloat(w.getComputedStyle(d.body).getPropertyValue("--mt-list-min")) || 300,
+            shown: pane.getBoundingClientRect().width > 0 && !pane.collapsed });
+          const out = {};
+          await size(1500); out.a = snap();
+          await size(1920); out.b = snap();
+          await size(1500); out.c = snap();
+          await size(600); out.d = snap();
+          await groesse(1500, 900, 800);
+          return out;''')
+        a, b, c, e = res["a"], res["b"], res["c"], res["d"]
+        # Mindestbreite im großen Fenster nicht über der im kleinen (2 px: Schreibschwelle von hookMinWindowWidth); das Fenster
+        # ließ sich auf die frühere Breite verkleinern; Leseansicht und Liste nie unter ihrer Mindestbreite
+        ok = (a["shown"] and b["min"] <= a["min"] + 2 and b["min"] <= 1500 and c["window"] <= 1502
+              and e["window"] <= 1500 and all(x["msg"] >= x["msgMin"] - 1 and x["list"] >= x["listMin"] - 1 for x in (a, b, c, e)))
+        return ok, f"{res}"
+    check("Mindestbreiten: Mail mit Leseansicht 1500 → 1920 → 1500, Fenster lässt sich zurückziehen, Leseansicht und Liste über ihrer Mindestbreite",
+          min_width_roundtrip, results, nach="Mindestbreiten: Fenster wird nicht schmaler als die Bereiche")
+
     def ab_min_width_unselected():
         # Adressbuch ohne Auswahl: das Fenster lässt sich wieder schmaler ziehen
         # (früher sperrte der ausgeblendete Kalender die Breite auf die aktuelle);

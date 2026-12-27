@@ -3434,7 +3434,16 @@ class CardEnhancer {
           const el = doc.getElementById(id);
           if (shown(el)) {
             const min = parseFloat(el.ownerDocument.defaultView.getComputedStyle(el).minWidth) || 0;
-            return { width: el.getBoundingClientRect().width, min, watch: [el] };
+            let width = el.getBoundingClientRect().width;
+            const watch = [el];
+            // VgoXU: Mail-Tab mit Leseansicht: die Mailliste schrumpft mit (bis --mt-list-min, 300 px)
+            const list = id == "messagePane" && doc == d && d.body?.classList.contains("layout-vertical") ? d.getElementById("threadPane") : null;
+            if (shown(list)) {
+              const listMin = parseFloat(w.getComputedStyle(d.body).getPropertyValue("--mt-list-min")) || 300;
+              width = mailSlack(width, min, list.getBoundingClientRect().width, listMin) + min;
+              watch.push(list);
+            }
+            return { width, min, watch };
           }
         }
       }

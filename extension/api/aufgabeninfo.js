@@ -775,6 +775,14 @@ function chatBadgeMany(count) {
   return Number(count) >= 100;
 }
 
+// VgoXU: Spielraum der Mail beim Verkleinern des Fensters: die Leseansicht bis zu ihrer Mindestbreite und die Mailliste
+// (sie schrumpft mit, sobald die Leseansicht auf ihrer Mindestbreite steht) bis zu ihrer eigenen. Ohne die Liste
+// wuchs die Mindestbreite des Fensters mit der breiteren Liste (1500 px: 1500, nach 1920 px: 1518)
+function mailSlack(msgWidth, msgMin, listWidth, listMin) {
+  const ab = (a, b) => Math.max(0, (Number(a) || 0) - (Number(b) || 0));
+  return ab(msgWidth, msgMin) + (listWidth > 0 ? ab(listWidth, listMin) : 0);
+}
+
 // wahr: Taste abbrechen (preventDefault auf keydown, dann kommt kein keypress bei Thunderbirds Tasten an).
 // In Textfeldern tippt die Taste; mit Befehls-, Steuerungs- oder Wahltaste bleibt sie bei Thunderbird
 function strayDeleteKey(event) {

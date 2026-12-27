@@ -48034,7 +48034,9 @@ Neu
             if (q) out.rounds.push(shown());
           }
           tm.closeTab(tm.currentTabInfo); await ruhig(400);
-          for (const e of started) { try { e.stop(); } catch {} }
+          // in umgekehrter Startreihenfolge anhalten: jeder Enhancer stellt die Vorgabe wieder her, die er beim Start vorfand;
+          // vorwärts angehalten bliebe die Vorgabe des zweiten oder dritten Enhancers (false/true) als „Ursprung“ liegen
+          for (const e of [...started].reverse()) { try { e.stop(); } catch {} }
           Cu.evalInSandbox("enhancer = new CardEnhancer({}); enhancer.start();", g);
           out.restart = await until(() => d.querySelectorAll("#mcTopGrip").length == 1 && d.getElementById("mcTodayToggle")?.__mcOwner === owner, 8000);
           await toMail(); await ruhig(500);

@@ -21529,12 +21529,38 @@ def server_checks(m, results):
                 out.gone = !!(await until(() => { const b = a3.document.getElementById("mcFollowUp"); return !b || !b.textContent.includes(subj); }, 8000));
                 out.goneMs = Date.now() - t0;
                 out.after = a3.document.getElementById("mcFollowUp")?.textContent || null;
-                // Prüfaufbau: Thunderbird markiert die Mail am Testserver nur als gelöscht; endgültig entfernen, damit
-                // spätere Prüfungen (Konto lokal archivieren vergleicht mit der Zahl am Server) einen sauberen Ordner sehen.
-                // Den Fall „nur als gelöscht markiert“ prüft archive_account_deleted eigens
+              }
+              // zweiter Teil (nach dem Warten auf \Deleted am Testserver) braucht diese Objekte
+              w.__mcFuTeil = { a3, inbox, local, kunden, shown, out };
+              return out;""" % (ADDON_ID, key, three))
+            # Prüfaufbau: Thunderbird markiert die Mail am Testserver nur als gelöscht; endgültig entfernen, damit
+            # spätere Prüfungen (Konto lokal archivieren vergleicht mit der Zahl am Server) einen sauberen Ordner sehen.
+            # Den Fall „nur als gelöscht markiert“ prüft archive_account_deleted eigens. deleteMessages arbeitet
+            # asynchron: erst wenn der Server \Deleted gesetzt hat, hat ein EXPUNGE etwas zu entfernen
+            deleted_on_server = None
+            if res.get("shown"):
+                mid = f"Message-ID: <{res['shown']}>".encode()
+                ende = time.time() + 8
+                while time.time() < ende:
+                    with servers.imap.lock:
+                        treffer = [x for b in servers.imap.boxes.values() for x in b.messages if mid in x.raw]
+                    deleted_on_server = bool(treffer) and all("\\Deleted" in x.flags for x in treffer)
+                    if deleted_on_server:
+                        break
+                    time.sleep(0.1)  # Abfrage des Testservers (Python-Seite), kein Warten auf die Oberfläche
+            res = m.js(r"""
+              const { ExtensionParent } = ChromeUtils.importESModule("resource://gre/modules/ExtensionParent.sys.mjs");
+              const g = ExtensionParent.GlobalManager.getExtension("%s").experimentAPIManager.global;
+              const FU = Cu.evalInSandbox("FollowUp", g);
+              const { a3, inbox, local, kunden, shown, out } = w.__mcFuTeil; delete w.__mcFuTeil;
+              out.deletedOnServer = %s;
+              if (shown) {
                 let expunged = false;
-                try { shown.folder.expunge({ OnStartRunningUrl() {}, OnStopRunningUrl() { expunged = true; } }, null); } catch { expunged = true; }
-                await until(() => expunged, 8000);
+                try {
+                  shown.folder.QueryInterface(Ci.nsIMsgImapMailFolder).expunge({ OnStartRunningUrl() {},
+                    OnStopRunningUrl(url, status) { if (!Components.isSuccessCode(status)) out.expungeError = "Status 0x" + (status >>> 0).toString(16); expunged = true; } }, null);
+                  if (!(await until(() => expunged, 8000))) out.expungeError = "keine Rückmeldung binnen 8 s";
+                } catch (e) { out.expungeError = String(e); }
               }
               // Ordnerliste: zehnmal gelesen/ungelesen im Posteingang → Neuaufbau höchstens zweimal (gesammelt)
               const tree = a3.document.getElementById("folderTree");
@@ -21562,7 +21588,11 @@ def server_checks(m, results):
               try { local.propagateDelete(kunden, true); } catch (e) { out.cleanError = String(e); }
               const trash = local.getFolderWithFlags(Ci.nsMsgFolderFlags.Trash);
               out.cleaned = !local.containsChildNamed("Kunden Nachfassen") && !(trash && trash.containsChildNamed("Kunden Nachfassen"));
-              return out;""" % (ADDON_ID, key, three))
+              return out;""" % (ADDON_ID, "null" if deleted_on_server is None else str(deleted_on_server).lower()))
+            if res.get("shown") and not res.get("deletedOnServer"):
+                return False, f"Die gelöschte Mail ist am Testserver binnen 8 s nicht als gelöscht markiert (\\Deleted fehlt): {res}"
+            if res.get("expungeError"):
+                return False, f"Endgültiges Entfernen (Expunge) am Testserver gescheitert: {res['expungeError']}; {res}"
             ok = (res.get("reply") and res.get("background") and res.get("bar") and ("Angebot Fenster" in res["bar"] or "Angebot Tor" in res["bar"])
                   and "Angebot Tuer" not in res["bar"]
                   and res.get("shown") in ("srv-follow@example.invalid", "srv-follow-tor@example.invalid") and res.get("gone") and res.get("goneMs", 99999) < 5000
@@ -22000,15 +22030,21 @@ def server_checks(m, results):
                   out.archived = arch ? [...arch.msgDatabase.enumerateMessages()].map(h => h.messageId) : null;
                   // Prüfaufbau aufräumen: die markierte Mail am Testserver endgültig entfernen (die App selbst tut das nie)
                   const src = server.rootFolder.subFolders.find(f => f.name == "Archive");
+                  // (\Deleted ist hier schon beim Anlegen am Server gesetzt, kein Warten auf deleteMessages nötig)
                   let expunged = false;
-                  try { src.expunge({ OnStartRunningUrl() {}, OnStopRunningUrl() { expunged = true; } }, null); } catch { expunged = true; }
-                  await until(() => expunged, 8000);
+                  try {
+                    src.QueryInterface(Ci.nsIMsgImapMailFolder).expunge({ OnStartRunningUrl() {},
+                      OnStopRunningUrl(url, status) { if (!Components.isSuccessCode(status)) out.expungeError = "Status 0x" + (status >>> 0).toString(16); expunged = true; } }, null);
+                    if (!(await until(() => expunged, 8000))) out.expungeError = "keine Rückmeldung binnen 8 s";
+                  } catch (e) { out.expungeError = String(e); }
                   return out;""" % key)
             finally:
                 # falls das Entfernen über Thunderbird nicht durchkam: am Testserver selbst, spätere Prüfungen sehen keinen Rest
                 with servers.imap.lock:
                     box = servers.imap.boxes["Archive"]
                     box.messages = [x for x in box.messages if "\\Deleted" not in x.flags]
+            if res.get("expungeError"):
+                return False, f"Endgültiges Entfernen (Expunge) am Testserver gescheitert: {res['expungeError']}; {res}"
             grund = "1 more on server, maybe marked deleted"
             ok = (res.get("open") and res.get("button") == "Done" and res.get("state") == "failed"
                   and not (res.get("num") or "").endswith("✓") and grund in (res.get("num") or "")
@@ -48006,7 +48042,9 @@ Neu
             if (q) out.rounds.push(shown());
           }
           tm.closeTab(tm.currentTabInfo); await ruhig(400);
-          for (const e of started) { try { e.stop(); } catch {} }
+          // in umgekehrter Startreihenfolge anhalten: jeder Enhancer stellt die Vorgabe wieder her, die er beim Start vorfand;
+          // vorwärts angehalten bliebe die Vorgabe des zweiten oder dritten Enhancers (false/true) als „Ursprung“ liegen
+          for (const e of [...started].reverse()) { try { e.stop(); } catch {} }
           Cu.evalInSandbox("enhancer = new CardEnhancer({}); enhancer.start();", g);
           out.restart = await until(() => d.querySelectorAll("#mcTopGrip").length == 1 && d.getElementById("mcTodayToggle")?.__mcOwner === owner, 8000);
           await toMail(); await ruhig(500);

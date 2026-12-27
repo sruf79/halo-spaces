@@ -95,6 +95,22 @@ test("Archiv: Urteil je Ordner – weniger lokal als am Server gemeldet ist unvo
   assert.equal(A.verdict({ ...voll, server: null }).ok, true);
 });
 
+test("Archiv: Urteil je Ordner – am Server als gelöscht markierte Mails fehlen nicht, nur mit sicherer Zahl", () => {
+  const { ArchiveAccount: A } = lade();
+  // Gesendet: 16 am Server, eine davon als gelöscht markiert, lokal 15
+  const f = { ...voll, server: 16, source: 15, archived: 15 };
+  assert.equal(A.serverShort({ ...f, deleted: 1 }), false);
+  assert.equal(A.verdict({ ...f, deleted: 1 }).ok, true);
+  // eine nicht gelöschte fehlt lokal: kein „✓“
+  assert.equal(A.verdict({ ...f, source: 14, archived: 14, deleted: 0 }).reason, "count-mismatch");
+  // beides zugleich: eine gelöscht, eine echte fehlt
+  assert.equal(A.verdict({ ...f, source: 14, archived: 14, deleted: 1 }).reason, "count-mismatch");
+  // Zahl der gelöschten unbekannt oder unplausibel: wie bisher unvollständig
+  for (const deleted of [undefined, null, NaN, -1, 1.5, "1", 17]) {
+    assert.equal(A.verdict({ ...f, deleted }).reason, "count-mismatch", String(deleted));
+  }
+});
+
 test("Archiv: Urteil je Ordner – unvollständig geladene Mails, zu kleine Kopien, Kopierfehler, Fehlendes, Stopp", () => {
   const { ArchiveAccount: A } = lade();
   assert.equal(A.verdict({ ...voll, partial: 2 }).reason, "partial");

@@ -1887,10 +1887,22 @@ const ArchiveAccount = {
   // Urteil je Ordner: „✓“ (ok) nur, wenn alles bestätigt ist; sonst genau ein Grund, der erste in dieser Reihenfolge.
   // f: readable (Liste lesbar), refreshed ("yes" | "no" | "offline" | "unsupported" | "unconfirmed"), server (Zahl am Server oder null),
   // source (lokale Liste), archived (davon im Archiv), partial, short, copyFailed, stopped
+  // Fehlen lokal Mails, die am Server liegen? server: Zahl am Server (EXISTS, zählt als gelöscht markierte, noch nicht
+  // endgültig entfernte Mails mit), deleted: davon als gelöscht markiert und lokal nicht geführt (Zahl oder unbekannt).
+  // Gelöschte zählen nicht als fehlend, aber nur mit sicherer Zahl; unbekannt bleibt es bei „lokal < Server = es fehlt“.
+  // Thunderbird reicht seine eigene Zahl (nsIImapFlagAndUidState.numberOfDeletedMessages) nur intern über
+  // nsIMailboxSpec an den Ordner weiter, lesbar ist sie hier nicht; update() liefert daher keine (deleted fehlt)
+  serverShort(f) {
+    if (f.server == null) {
+      return false;
+    }
+    const deleted = Number.isInteger(f.deleted) && f.deleted >= 0 && f.deleted <= f.server ? f.deleted : 0;
+    return f.source < f.server - deleted;
+  },
   verdict(f) {
     const reason = !f.readable ? "unreadable"
       : f.refreshed != "yes" ? "not-refreshed"
-      : f.server != null && f.source < f.server ? "count-mismatch"
+      : this.serverShort(f) ? "count-mismatch"
       : f.copyFailed ? "copy-failed"
       : f.partial > 0 ? "partial"
       : f.archived < f.source ? "missing"
@@ -2526,7 +2538,7 @@ const ArchiveAccount = {
           readable &&= destNow != null;
           const inDest = destNow || [];
           const { archived, partial } = this.compare(hdrs, inDest, key, Ci.nsMsgMessageFlags.Partial);
-          const v = this.verdict({ readable, refreshed: st.refreshed, server: st.server, source: hdrs.length, archived,
+          const v = this.verdict({ readable, refreshed: st.refreshed, server: st.server, deleted: st.deleted, source: hdrs.length, archived,
             partial, short: this.shortCopies(hdrs, inDest, key),
             copyFailed, stopped: job.stop });
           job.results.push({ name: folderPlainName(sub), URI: sub.URI, ok: v.ok, reason: v.reason });

@@ -23788,7 +23788,7 @@ def run_checks(m, version, profile, results):
         # Reihe „implementation.js in Module zerlegen“: jeder Teil (api/…) ist in der Experiment-API geladen, seine
         # Namen sind dort da (gleiche Liste wie tests/logik/teile.test.mjs)
         teile = {"texte.js": ["TRANSLATIONS"], "mail.js": ["UndoSend"], "bereiche.js": ["Weather"], "import.js": ["PstImport"],
-                 "kalender.js": ["parseNatural"], "grundlagen.js": ["LogoCache"],
+                 "kalender.js": ["parseNatural"], "grundlagen.js": ["LogoCache", "FREEMAIL", "CSS"],
                  "unterhaltung.js": ["ConversationCards", "foldQuotedHistory", "CONVERSATION_PREF"],
                  "oberflaeche.js": ["EnhancerOberflaeche"], "kalenderfenster.js": ["EnhancerKalender"],
                  "halofenster.js": ["EnhancerHaloFenster"], "mailliste.js": ["EnhancerMailliste"],
@@ -23797,7 +23797,10 @@ def run_checks(m, version, profile, results):
                  "einstellseiten.js": ["attachSubnav", "PREF_TOOLS"],
                  "aufgaben.js": ["hookTaskLists", "TASK_LISTS"],
                  "aufgabeninfo.js": ["hookTaskInfo", "confirmReopen"],
-                 "aufgabenkarten.js": ["hookTaskCards"]}
+                 "aufgabenkarten.js": ["hookTaskCards"],
+                 "lesen.js": ["decorateAttachments", "hookComposeApple", "COMPOSE_FORMAT_PREF"],
+                 "menues.js": ["hookMenubar", "hookNewTabMenus"],
+                 "adressbuch.js": ["hookLastContact"]}
         # Methoden aus den CardEnhancer-Teilen am laufenden enhancer
         methoden = ["styleSearch", "openQuickCreate", "openHaloWindow", "hookConversation", "decorateHeader", "refreshPreviewsNow",
                     "hookSearchSuggest"]

@@ -12,6 +12,232 @@
 
 "use strict";
 
+// Schrift auf der Kontofarbe: weiß auf dunklen, dunkel auf hellen Farben
+function textOnColor(color) {
+  const m = /^#?([0-9a-f]{6})$/i.exec(String(color).trim());
+  if (!m) {
+    return "#fff";
+  }
+  const lin = c => (c /= 255) <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  const n = parseInt(m[1], 16);
+  const L = 0.2126 * lin(n >> 16) + 0.7152 * lin((n >> 8) & 255) + 0.0722 * lin(n & 255);
+  return L > 0.45 ? "rgba(0, 0, 0, 0.85)" : "#fff";
+}
+
+// Absender dieser Domains bekommen Initialen statt eines Firmenlogos.
+const FREEMAIL = new Set([
+  "gmail.com", "googlemail.com", "icloud.com", "me.com", "mac.com",
+  "outlook.com", "outlook.de", "outlook.at", "hotmail.com", "hotmail.de",
+  "live.com", "live.at", "msn.com", "yahoo.com", "yahoo.de", "ymail.com",
+  "gmx.at", "gmx.de", "gmx.net", "gmx.ch", "web.de", "aon.at", "chello.at",
+  "a1.net", "kabsi.at", "t-online.de", "freenet.de", "mail.com",
+  "proton.me", "protonmail.com", "pm.me", "posteo.de", "mailbox.org",
+  "aol.com", "zoho.com", "fastmail.com", "hey.com",
+]);
+
+// Zweistufige Endungen, bei denen die „Firmendomain“ drei Teile hat.
+const SECOND_LEVEL = new Set([
+  "co.uk", "org.uk", "ac.uk", "gov.uk", "co.at", "or.at", "ac.at", "gv.at",
+  "com.au", "net.au", "org.au", "co.nz", "co.jp", "ne.jp", "com.br",
+  "com.tr", "co.za", "com.mx", "com.cn", "com.hk", "co.in", "co.il",
+]);
+
+const CSS = `
+/* weitere Kopie derselben Mail (isDuplicateRow) */
+#threadTree tr[is="thread-card"][data-mc-dup] {
+  display: none !important;
+}
+/* Absenderbild so hoch wie der Textblock daneben (Absender, Betreff, Vorschau)
+   und genau senkrecht mittig in der Karte; wächst mit der Schriftgröße mit. Bild zu
+   Text bleibt 10 px. Die Zeichen links (Punkt, Pfeile) stehen auf der Bildmitte
+   (--mc-status-top in userChrome.css). */
+#threadTree {
+  --mc-avatar-size: calc(44px * var(--mt-font-scale, 1));
+}
+#threadTree tr[is="thread-card"] .card-container {
+  grid-template-columns: 16px calc(var(--mc-avatar-size) + 10px) minmax(0, 1fr) !important;
+  /* Inhalt senkrecht mittig: Thunderbird stapelt ihn sonst oben, und der
+     Rest der festen Zeilenhöhe landet unten (bei kompakter Dichte deutlich) */
+  align-content: center !important;
+}
+/* Gruppenköpfe („Heute“, „Gestern“ … bei „Gruppiert nach Sortierung“): nur
+   eine Spalte wie bei Thunderbird – sonst landet der Text in der 46-px-Spalte
+   des Absenderbilds und wird abgeschnitten („Yesterd“). Unten an der Zeile,
+   direkt über der ersten Mail der Gruppe, wie ein Abschnittstitel. */
+#threadTree tr[is="thread-card"]:is(.dummy, [data-properties~="dummy"]) .card-container {
+  grid-template-columns: minmax(0, 1fr) !important;
+  align-content: end !important;
+}
+/* ohne Thunderbirds Innenabstand (nur bei normaler Dichte): das Mitteln
+   übernimmt align-content, und das Bild sitzt bei jeder Dichte gleich zum Absender */
+#threadTree tr[is="thread-card"] .card-container > .thread-card-column:not(.read-status-column, :has(> .read-status)) {
+  align-self: start !important;
+  padding-block: 0 !important;
+}
+/* optisch gleiche Abstände oben/unten wie bei Apple: oben zählt das Auge ab
+   der Oberkante der Großbuchstaben, unten bis zur Grundlinie der Vorschau –
+   der Text sitzt daher 1 px höher als rechnerisch mittig. Das Absenderbild
+   nicht: ein Kreis wirkt nur genau mittig mittig (sein Schatten unten
+   verschwindet auf der Auswahl, 1 px höher wirkt dort zu hoch) */
+#threadTree tr[is="thread-card"] .card-container > .thread-card-column {
+  position: relative;
+  top: -1px;
+}
+#threadTree tr[is="thread-card"] .mc-avatar {
+  /* Bezug für die Auflage ::after */
+  position: relative;
+  width: var(--mc-avatar-size);
+  height: var(--mc-avatar-size);
+  align-self: center;
+  border-radius: 50%;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  /* wie Apple Mail: Verlauf Blaugrau → Lavendel, Initialen ~54 % des Kreises */
+  background: linear-gradient(180deg, #B4CAE4, #8A97C5);
+  color: #fff;
+  font: 600 calc(var(--mc-avatar-size) * 19 / 36) -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+  letter-spacing: 0;
+  user-select: none;
+  pointer-events: none;
+}
+#threadTree tr[is="thread-card"] .mc-avatar.mc-has-img {
+  background: #fff;
+  box-shadow: inset 0 0 0 0.5px rgba(0, 0, 0, 0.12);
+}
+/* Absenderkreis wie die aktive Kachel (Variante C, Maintainer 1.12.2026:
+   „ja deine variante c ist gut“): Körper, Auflage (::after, damit sie auch
+   über Foto und Logo liegt) und Schatten aus den Token --mt-av-* von
+   theme.css; der Schatten richtet sich nach dem Untergrund, auf der blauen
+   Auswahl in hell und dunkel gleich (--mt-av-shadow-sel) */
+#threadTree tr[is="thread-card"] .mc-avatar:not(.mc-has-img) {
+  background: var(--mt-av-fill);
+}
+#threadTree tr[is="thread-card"] .mc-avatar,
+#threadTree tr[is="thread-card"] .mc-avatar.mc-has-img {
+  box-shadow: var(--mt-av-shadow);
+}
+#threadTree:focus-within tr[is="thread-card"]:is(.selected, [aria-selected="true"]) .mc-avatar {
+  box-shadow: var(--mt-av-shadow-sel);
+}
+#threadTree tr[is="thread-card"] .mc-avatar::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  pointer-events: none;
+  box-shadow: var(--mt-av-rim);
+}
+#threadTree tr[is="thread-card"] .mc-avatar.mc-has-img::after {
+  box-shadow: var(--mt-av-rim-img);
+}
+#threadTree tr[is="thread-card"] .mc-avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+#threadTree tr[is="thread-card"] .mc-avatar.mc-small img {
+  width: 62%;
+  height: 62%;
+  object-fit: contain;
+}
+/* Suchtreffer gelb hinterlegt wie in Apple Mail (markHits): deckende Fläche,
+   eckig, über die volle Zeilenhöhe (die Fläche eines Inline-Elements deckt nur
+   die Schrifthöhe, etwa 1.2em; padding-block füllt bis zur Zeilenhöhe, ohne die
+   Zeile zu verschieben), 1 px seitlich, jedes Wort einzeln (markRanges); gleiche
+   Werte in den Aufgaben-Karten (spaces.css) */
+#threadTree tr[is="thread-card"] mark.mc-hit {
+  --mt-hit: #F4F0C1;
+  background: var(--mt-hit);
+  color: inherit;
+  border-radius: 0;
+  padding: max(0px, (1lh - 1.2em) / 2) 1px;
+  margin: 0 -1px;
+}
+@media (prefers-color-scheme: dark) {
+  #threadTree tr[is="thread-card"] mark.mc-hit {
+    --mt-hit: #686748;
+  }
+}
+#threadTree tr[is="thread-card"].selected mark.mc-hit {
+  --mt-hit: rgba(255, 255, 255, 0.3);
+}
+#threadTree tr[is="thread-card"] .mc-preview {
+  font-size: calc(12px * var(--mt-font-scale, 1));
+  font-weight: 400 !important;
+  line-height: calc(16px * var(--mt-font-scale, 1));
+  margin-top: 1px;
+  /* 3 px wie der Innenabstand des Absenders: bündig mit Absender und Betreff */
+  padding-inline-start: 3px;
+  color: color-mix(in srgb, currentColor 58%, transparent);
+  white-space: normal;
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  word-break: break-word;
+}
+/* Ordnerliste wie Apple Mail (Attribute setzt decorateFolders) */
+#folderTree li[data-mc-hide] {
+  display: none !important;
+}
+#folderTree li[data-mc-flatten],
+#folderTree li[data-mc-flatten] > ul {
+  display: contents !important;
+}
+#folderTree li[data-mc-flatten] > .container {
+  display: none !important;
+}
+#folderTree li[data-mode="all"] li[data-server-type] > ul {
+  display: flex !important;
+  flex-direction: column !important;
+}
+#folderTree > li[data-mode="all"] > .mode-container {
+  display: none !important;
+}
+/* „On My Mac“ (lokale Ordner) wie bei Apple vor den Konten – bis die
+   Konten einmal per Ziehen umsortiert wurden, dann gilt deren Reihenfolge */
+#folderTree > li[data-mode="all"] > ul {
+  display: flex !important;
+  flex-direction: column !important;
+}
+#folderTree:not([mc-accounts-ordered]) > li[data-mode="all"] > ul > li[data-server-type="none"] {
+  order: -1 !important;
+}
+/* Konto per Ziehen umsortieren: Einfügemarke als Linie in der Akzentfarbe */
+#folderTree > li[data-mode="all"] > ul > li[mc-drop] {
+  position: relative;
+}
+#folderTree > li[data-mode="all"] > ul > li[mc-drop]::after {
+  content: "";
+  position: absolute;
+  inset-inline: 8px;
+  height: 2px;
+  border-radius: 1px;
+  background: AccentColor;
+  pointer-events: none;
+}
+/* ganz innerhalb des Abschnitts: unter dem letzten Konto endet die Liste,
+   ein halb herausragender Strich wäre dort nur 1 px dick */
+#folderTree > li[data-mode="all"] > ul > li[mc-drop="before"]::after { top: 0; }
+#folderTree > li[data-mode="all"] > ul > li[mc-drop="after"]::after { bottom: 0; }
+#folderTree > li[data-mode="all"] > ul > li[data-server-type="none"] > .container .twisty {
+  visibility: hidden !important;
+}
+/* „On My Mac“ ist wie bei Apple nur eine Überschrift (nicht anklickbar) */
+#folderTree > li[data-mode="all"] > ul > li[data-server-type="none"] > .container {
+  pointer-events: none !important;
+  background: transparent !important;
+}
+#folderTree > li[data-mode] {
+  border: none !important;
+}
+/* Gruppenköpfe ohne Absenderbild und Vorschau (auch ohne deren Platz) */
+#threadTree tr[is="thread-card"]:is(.dummy, [data-properties~="dummy"]) :is(.mc-avatar, .mc-preview) {
+  display: none !important;
+}
+`;
+
 // ---------------------------------------------------------------------------
 // Protokoll (mail-cards-debug.log im Profilordner, max. ~200 KB)
 // ---------------------------------------------------------------------------

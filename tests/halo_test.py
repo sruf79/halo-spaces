@@ -20696,10 +20696,14 @@ def server_checks(m, results):
               const a3 = await toMail();
               const li = [...d.querySelectorAll('#unifiedToolbarContent li[item-id="get-messages"]')].find(l => l.getBoundingClientRect().width);
               const btn = li?.querySelector("button");
+              // wie in get_menu: der Befehl hinter dem Knopf wird beim per Skript angelegten Konto nicht von selbst
+              // aufgefrischt, ein gesperrter Knopf schluckte den Klick
+              const gesperrt = !!btn?.disabled;
+              if (btn) await until(() => { w.goUpdateCommand?.("cmd_getMsgsForAuthAccounts"); return !btn.disabled; }, 5000);
               btn?.click();
               const found = await until(() => { for (let i = 0; i < (a3.gDBView?.rowCount || 0); i++) if (a3.gDBView.getMsgHdrAt(i).mime2DecodedSubject == "Nachzuegler") return true; return false; }, 15000);
               const { getState } = ChromeUtils.importESModule("resource:///modules/CustomizationState.mjs");
-              return { button: !!btn, found, folder: a3.gFolder?.URI, rows: a3.gDBView?.rowCount, toolbar: btn ? null : getState().mail,
+              return { button: !!btn, gesperrt, disabled: btn?.disabled, found, folder: a3.gFolder?.URI, rows: a3.gDBView?.rowCount, toolbar: btn ? null : getState().mail,
                        items: btn ? null : [...d.querySelectorAll('#unifiedToolbarContent li')].map(l => l.getAttribute("item-id") + ":" + Math.round(l.getBoundingClientRect().width)) };""")
             return res["button"] and res["found"], f"{res} IMAP: {servers.imap.log[-8:]}"
         check("Testkonto: „Abrufen“ holt neue Mail vom Server", get_new, results)
@@ -20710,10 +20714,18 @@ def server_checks(m, results):
             pt = m.js(r"""
               await toMail(); await ruhig(600);
               const li = [...d.querySelectorAll('#unifiedToolbarContent > li[item-id="get-messages"]')].find(l => l.getBoundingClientRect().width);
-              const btn = li?.querySelector("button"), r = btn?.getBoundingClientRect();
-              return btn ? { disabled: btn.disabled, xy: [Math.round(r.left + r.width / 2), Math.round(r.top + r.height / 2)] } : null;""")
-            if not pt or pt.get("disabled") is not False:
-                return False, f"{pt}"
+              const btn = li?.querySelector("button");
+              if (!btn) return null;
+              // der Knopf folgt cmd_getMsgsForAuthAccounts; bei einem per Skript angelegten Konto frischt Thunderbird den
+              // Befehl nicht von selbst auf (IsGetNewMessagesEnabled), der Knopf bliebe gesperrt
+              const vorher = btn.disabled;
+              const frei = await until(() => { w.goUpdateCommand?.("cmd_getMsgsForAuthAccounts"); return !btn.disabled; }, 5000);
+              const r = btn.getBoundingClientRect();
+              return { disabled: btn.disabled, vorher, frei: !!frei, xy: [Math.round(r.left + r.width / 2), Math.round(r.top + r.height / 2)] };""")
+            if not pt:
+                return False, "kein sichtbarer Knopf „Abrufen“ in der Toolbar"
+            if pt.get("disabled") is not False:
+                return False, f"„Abrufen“ blieb nach goUpdateCommand(cmd_getMsgsForAuthAccounts) 5 s gesperrt: {pt}"
             x, y = pt["xy"]
             m.pointer([{"type": "pointerMove", "x": x, "y": y, "origin": "viewport"}, {"type": "pointerDown", "button": 2}, {"type": "pointerUp", "button": 2}])
             res = m.js(r"""

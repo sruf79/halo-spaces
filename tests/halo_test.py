@@ -19664,6 +19664,52 @@ def visible_shadow(sh):
     return ", ".join(bleibt) if bleibt else "none"
 
 
+def visible_gradients(img):
+    """Anzahl der sichtbaren Verläufe (linear-gradient) in einem background-image.
+
+    Durchsichtig ist nur ein Verlauf, dessen Farbstufen ALLE Deckkraft 0 haben (rgba(…, 0), color(… / 0), transparent);
+    eine Stufe mit Deckkraft über 0, eine unbekannte Farbe oder ein Verlauf ohne erkennbare Farbe zählt als sichtbar.
+    Die Kapseln tragen in Ruhe im Dunkeln eine dritte, ganz durchsichtige Schicht (53e38ddd), damit Ruhe und gedrückt
+    gleich viele Schichten haben und überblenden; sichtbar ist nur, was hier gezählt wird (wie visible_shadow)."""
+    import re
+
+    def teilen(s):
+        teile, tiefe, start = [], 0, 0
+        for i, ch in enumerate(s):
+            if ch == "(":
+                tiefe += 1
+            elif ch == ")":
+                tiefe -= 1
+            elif ch == "," and tiefe == 0:
+                teile.append(s[start:i].strip()); start = i + 1
+        teile.append(s[start:].strip())
+        return [t for t in teile if t]
+
+    def deckkraft(arg):
+        # Farbstufe „<Farbe> [Lage …]“; ein reiner Übergangspunkt („45%“) ist keine Farbe (None)
+        if re.fullmatch(r"-?[\d.]+(?:%|px|em|rem)?", arg):
+            return None
+        farbe = re.sub(r"(?:\s+-?[\d.]+(?:%|px|em|rem)?)+$", "", arg).strip()
+        if farbe == "transparent":
+            return 0.0
+        if re.fullmatch(r"(?:rgba?|hsla?|color)\([^()]*\)", farbe):
+            return rgba_alpha(farbe)
+        return 1.0
+
+    n = 0
+    for schicht in teilen(img or ""):
+        m = re.fullmatch(r"(?:repeating-)?linear-gradient\((.*)\)", schicht, re.S)
+        if not m:
+            continue
+        args = teilen(m.group(1))
+        if args and re.match(r"to\s|-?[\d.]+(?:deg|grad|rad|turn)\b", args[0]):
+            args = args[1:]
+        stufen = [a for a in (deckkraft(x) for x in args) if a is not None]
+        if not stufen or any(a > 0 for a in stufen):
+            n += 1
+    return n
+
+
 def luminance(c):
     """Relative Luminanz (WCAG) aus rgb()/rgba()/color(srgb …)."""
     import re
@@ -20034,13 +20080,23 @@ def server_checks(m, results):
               const look = e => { if (!e) return null; const s = e.ownerDocument.defaultView.getComputedStyle(e); return { bg: s.backgroundColor, color: s.color, ol: s.outlineStyle }; };
               const want = (doc, v) => { const p = doc.createElementNS("http://www.w3.org/1999/xhtml", "div"); p.style.backgroundColor = v; p.style.color = v; doc.documentElement.append(p);
                 const c = doc.defaultView.getComputedStyle(p).backgroundColor; p.remove(); return c; };
+              // Fokus mit einem echten Mausklick auf den Namen der gewählten Zeile (Treffertest im Hauptfenster): el.focus() ohne
+              // Maus löst :focus-visible aus und damit den Tastaturrahmen der Aufgabenliste (5cea87eb, spaces.css), den diese
+              // Prüfung nicht meint (Wiederholung rot mit on.ol = solid, Teil 4 am 27.12.2026)
+              const mausKlick = z => { const r = z.getBoundingClientRect(), w2 = z.ownerDocument.defaultView;
+                const x = w2.mozInnerScreenX + r.left + Math.min(20, r.width / 2) - w.mozInnerScreenX, y = w2.mozInnerScreenY + r.top + r.height / 2 - w.mozInnerScreenY;
+                for (const t of ["mousedown", "mouseup"]) w.synthesizeMouseEvent ? w.synthesizeMouseEvent(t, x, y, { button: 0, clickCount: 1 }, {}) : w.windowUtils.sendMouseEvent(t, x, y, 0, 1, 0); };
+              const ziel = s => s?.querySelector(".name, .calendar-name, .mc-tl-name, .bookRow-name, .category-name") || s;
               // Hauptfenster vorn, sonst greift :focus-within unter Linux (xvfb) nicht, obwohl activeElement die Liste ist
-              const fokus = async (el, br) => { for (let i = 0; i < 4 && !el.matches(":focus-within"); i++) { w.focus(); await until(() => Services.focus.activeWindow == w, 3000);
-                br?.focus(); el.focus(); await until(() => el.matches(":focus-within"), 2000); } await ruhig(300); return el.matches(":focus-within"); };
+              const fokus = async (el, br, sel) => { for (let i = 0; i < 4 && !el.matches(":focus-within"); i++) { w.focus(); await until(() => Services.focus.activeWindow == w, 3000);
+                const z = ziel(typeof sel == "function" ? sel() : sel); if (z?.getBoundingClientRect().height) { mausKlick(z); await until(() => el.matches(":focus-within"), 2000); } }
+                // Ausweg ohne Maus (zeigt in den Aufgaben den Tastaturrahmen, die Prüfung bleibt dann rot)
+                if (!el.matches(":focus-within")) { br?.focus(); el.focus(); await until(() => el.matches(":focus-within"), 2000); }
+                await ruhig(300); return el.matches(":focus-within"); };
               // (sel auch als Funktion: die Unterpunkte der Einstellungen werden neu aufgebaut, ein gemerktes Element wäre dann weg)
               const both = async (doc, list, sel, br) => { doc.activeElement?.blur?.(); d.activeElement?.blur?.(); await ruhig(300);
                 const jetzt = () => look(typeof sel == "function" ? sel() : sel);
-                const o = { off: jetzt(), offFocus: list.matches(":focus-within") }; o.on = (await fokus(list, br)) && jetzt(); list.blur(); await ruhig(200); return o; };
+                const o = { off: jetzt(), offFocus: list.matches(":focus-within") }; o.on = (await fokus(list, br, sel)) && jetzt(); list.blur(); await ruhig(200); return o; };
               const go = async id => { d.getElementById(id).click(); await until(() => d.getElementById(id).classList.contains("current"), 8000); await ruhig(800); };
               const a3 = await toMail(), ad = a3.document, fpT = ad.getElementById("folderPane").getBoundingClientRect().top;
               const tree = ad.getElementById("folderTree");
@@ -20099,6 +20155,13 @@ def server_checks(m, results):
                 // Ordnerliste ganz oben: nach vielen Ordnern früherer Prüfungen rollt sie sonst zur gewählten Zeile
                 const oben = async () => { for (let e = tree; e && e != ad.documentElement; e = e.parentElement) if (e.scrollTop) e.scrollTop = 0; await ruhig(300); };
                 try { fp.activeModes = ["all"]; await ruhig(1000);
+                  // „ohne Favourites“ heißt auch ohne den eigenen Abschnitt für „Send Later“ und „Starred“ (li[data-mode="mc-fav"],
+                  // favHost() in mailliste.js); den Zustand ohne beide stellt OHNE_FAV vorher her. Steht die Auswahl noch darin,
+                  // bliebe er stehen: dann zuerst einen Ordner unter den Konten wählen
+                  const fav = () => tree.querySelector(':scope > li[data-mode="mc-fav"]');
+                  if (fav()?.querySelector("li.selected")) { [...tree.querySelectorAll(':scope > li[data-mode="all"] li[is="folder-tree-row"]:not([data-server-type]) > .container')]
+                    .find(c => c.getBoundingClientRect().height)?.click(); await ruhig(500); }
+                  out.fav = !(await until(() => !fav(), 4000));
                   // das oberste Konto am Bild (Konten lassen sich umsortieren, die Reihenfolge im Dokument zählt nicht)
                   out.d = await dichten(() => mid([...tree.querySelectorAll('li[data-server-type] > .container')].filter(c => c.getBoundingClientRect().height)
                     .sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top)[0], pane), oben);
@@ -20122,9 +20185,52 @@ def server_checks(m, results):
             def maus(x):
                 m.pointer([{"type": "pointerMove", "x": 400, "y": 420, "origin": "viewport", "duration": 30},
                            {"type": "pointerMove", "x": x, "y": 420, "origin": "viewport", "duration": 30}])
+            # Zustand ohne geplante und ohne markierte Mails: im vollen Lauf hinterlassen frühere Prüfungen beides, dann steht
+            # über den Konten der Abschnitt „Favourites“ für „Send Later“ und „Starred“ und das oberste Konto rückt nach unten
+            # (Teil 4 am 27.12.2026: 75/88/99 statt 23). Geplante blendet die Prüfung aus (SendLater sieht in keinem
+            # Entwurfsordner nach), Sterne nimmt sie ab und setzt sie am Ende wieder; gelingt das nicht, ist die Prüfung rot
+            FAV_JS = r"""
+              const { ExtensionParent } = ChromeUtils.importESModule("resource://gre/modules/ExtensionParent.sys.mjs");
+              const g = ExtensionParent.GlobalManager.getExtension("%s").experimentAPIManager.global;
+              const SL = Cu.evalInSandbox("SendLater", g), EN = Cu.evalInSandbox("enhancer", g);
+              const zaehlen = async () => { await EN.countScheduled(); await new Promise(r => EN.countStarred(r)); await ruhig(500); };
+            """ % ADDON_ID
+            OHNE_FAV = FAV_JS + r"""
+              const alt = { draftFolders: SL.draftFolders, sterne: [] }; w.__mcOhneFav = alt;
+              SL.draftFolders = async () => [];
+              for (const fo of EN.starredScope()) { let keys = [];
+                try { keys = [...fo.msgDatabase.enumerateMessages()].filter(h => h.isFlagged).map(h => h.messageKey); } catch {} // gewollt: Ordner ohne Datenbank hat keine Sterne
+                if (keys.length) { alt.sterne.push([fo, keys]); fo.markMessagesFlagged(keys.map(k => fo.msgDatabase.getMsgHdrForKey(k)), false); } }
+              await zaehlen();
+              return { geplant: EN.scheduledCount, stern: !!EN.starredAny, abgenommen: alt.sterne.reduce((n, [, k]) => n + k.length, 0) };"""
+            MIT_FAV = FAV_JS + r"""
+              // einmal mit Abschnitt: eine Mail markieren, sein Kopf („Favourites“) hat die Mitte ebenfalls 23 px unter der Kante
+              const a3 = await toMail(), ad = a3.document, fp = a3.folderPane, modi = fp.activeModes, tree = ad.getElementById("folderTree"), pane = ad.getElementById("folderPane");
+              let fo = null, hdr = null; const out = {};
+              for (const o of EN.starredScope()) { try { hdr = [...o.msgDatabase.enumerateMessages()].find(h => !h.isFlagged); } catch {} if (hdr) { fo = o; break; } }
+              try { fp.activeModes = ["all"]; await ruhig(1000);
+                if (fo) { fo.markMessagesFlagged([hdr], true);
+                  const kopf = await until(() => tree.querySelector(':scope > li[data-mode="mc-fav"] > .mode-container'), 6000);
+                  for (let e = tree; e && e != ad.documentElement; e = e.parentElement) if (e.scrollTop) e.scrollTop = 0;
+                  await ruhig(600);
+                  const r = kopf?.getBoundingClientRect();
+                  out.mitte = r?.height ? Math.round((r.top + r.height / 2 - pane.getBoundingClientRect().top) * 10) / 10 : null;
+                  out.name = kopf?.textContent.trim(); }
+              } finally { if (fo) { fo.markMessagesFlagged([hdr], false); await zaehlen(); } fp.activeModes = modi; await ruhig(800); }
+              return out;"""
+            ZURUECK_FAV = FAV_JS + r"""
+              const alt = w.__mcOhneFav; if (!alt) return null; delete w.__mcOhneFav;
+              SL.draftFolders = alt.draftFolders;
+              for (const [fo, keys] of alt.sterne) { const hs = keys.map(k => { try { return fo.msgDatabase.getMsgHdrForKey(k); } catch { return null; } }).filter(Boolean);
+                if (hs.length) fo.markMessagesFlagged(hs, true); }
+              await zaehlen();
+              return { geplant: EN.scheduledCount, stern: !!EN.starredAny };"""
+            fav = {}
             try:
+                fav["ohne"] = m.js(OHNE_FAV)
                 for ort in ("mail", "ab"):
                     zum(ort); messen(ort, "fest")
+                zum("mail"); fav["mit"] = m.js(MIT_FAV)
                 m.js("""await toMail(); if (!w.gSpacesToolbar.isHidden) d.getElementById("spacesPinnedButton").click();
                   await bis(() => w.gSpacesToolbar.isHidden && !w.__mcSpacesAnimating && !tm.currentAbout3Pane.__mcAnimating, "Seitenleiste aus", 3000);
                   await ruhig(600); return 1;""")
@@ -20134,10 +20240,14 @@ def server_checks(m, results):
                     messen(ort, "schwebend"); maus(900)
                     m.js('try { await bis(() => w.__mcSideFloatState?.() != "on", "weg", 2500); } catch {} return 1;')
             finally:
-                m.js("""await toMail(); if (w.gSpacesToolbar.isHidden) { d.getElementById("spacesPinnedButton").click();
-                  await bis(() => !w.gSpacesToolbar.isHidden && !w.__mcSpacesAnimating && !tm.currentAbout3Pane.__mcAnimating, "Seitenleiste wieder da", 3000); }
-                  for (const t of [...tm.tabInfo].slice(1)) tm.closeTab(t); await ruhig(400); return 1;""")
+                try:
+                    fav["zurück"] = m.js(ZURUECK_FAV)
+                finally:
+                    m.js("""await toMail(); if (w.gSpacesToolbar.isHidden) { d.getElementById("spacesPinnedButton").click();
+                      await bis(() => !w.gSpacesToolbar.isHidden && !w.__mcSpacesAnimating && !tm.currentAbout3Pane.__mcAnimating, "Seitenleiste wieder da", 3000); }
+                      for (const t of [...tm.tabInfo].slice(1)) tm.closeTab(t); await ruhig(400); return 1;""")
             res["hoehe"] = hoehe
+            res["fav"] = fav
             mail = res.get("mail") or {}
             def nah(a, b, tol=1):
                 return a is not None and b is not None and abs(a - b) <= tol
@@ -20155,6 +20265,9 @@ def server_checks(m, results):
             ok = ok and nah((res.get("cal") or {}).get("mitte"), mail.get("text"))
             ok = ok and len(hoehe) == 4 and all(o.get("float") == k.endswith("schwebend") and all(nah(o["d"].get(n), 23, 0.5) for n in ("kompakt", "normal", "touch"))
                                                 for k, o in hoehe.items())
+            # Mail wirklich ohne den Abschnitt gemessen (sonst rot, nicht übersprungen); mit Abschnitt dessen Kopf ebenfalls bei 23
+            ok = ok and all((hoehe.get(f"mail {art}") or {}).get("fav") is False for art in ("fest", "schwebend"))
+            ok = ok and nah((fav.get("mit") or {}).get("mitte"), 23, 0.5)
             return ok, f"{res}"
         check("Seitenleisten: erste Zeile in Kalender, Aufgaben, Einstellungen, Adressbuch und Mail ohne Favourites mit der Mitte 23 px unter der Kante wie „Favourites“ in der Mail, "
               "Auswahl in allen Seitenleisten grau mit und ohne Fokus in der Liste, ohne Rahmen", sidebar_start_focus, results)
@@ -28039,8 +28152,9 @@ def run_checks(m, version, profile, results):
         rest, off = res["rest"], res["off"]
         # Fläche: zwei Verläufe (Glanz über Grundfarbe), am Stück kein Schatten; ganze Kapsel: zwei innere, zwei äußere.
         # Gezählt wird, was sichtbar ist: in Ruhe liegen zusätzlich durchsichtige Schatten, damit Ruhe und gedrückt
-        # überblenden (Maintainer 22.12.2026, designer Antworten 7–9)
-        face = lambda o: o["img"].count("linear-gradient") == 2 and rgba_alpha(o["bg"]) == 0
+        # überblenden (Maintainer 22.12.2026, designer Antworten 7–9); ebenso im Dunkeln eine dritte, ganz durchsichtige
+        # Verlaufsschicht (53e38ddd): gezählt werden nur sichtbare Verläufe (visible_gradients, Freigabe director 27.12.2026)
+        face = lambda o: visible_gradients(o["img"]) == 2 and rgba_alpha(o["bg"]) == 0
         whole = lambda sh: (lambda v: v.count("inset") == 2 and len(re.findall(r"rgba?\(|color\(", v)) == 4)(visible_shadow(sh))
         mid = res.get("mid")
         ok_rest = (all(face(o) for o in rest.values()) and (mid is None or (face(mid) and visible_shadow(mid["sh"]) == "none"))
@@ -28261,7 +28375,8 @@ def run_checks(m, version, profile, results):
         save_shots(res.pop("shots", None), "kapseln-leiste", res.get("dark"))
         plastic = lambda o: bool(o) and o["img"].count("linear-gradient") >= 2 and "inset" in o["sh"]
         lite = lambda sh: sh.startswith("rgba(255, 255, 255") and "inset" in sh
-        aplus = lambda o: o["img"].count("linear-gradient") == 2 and o["sh"].startswith("rgb(112, 112, 115) 0px 0px 0px 1px inset")
+        # (nur sichtbare Verläufe: in Ruhe liegt im Dunkeln eine dritte, ganz durchsichtige Schicht, 53e38ddd)
+        aplus = lambda o: visible_gradients(o["img"]) == 2 and o["sh"].startswith("rgb(112, 112, 115) 0px 0px 0px 1px inset")
         def circle(st, wpx="32px", hpx="32px", rest_ok=None, hell=False):
             # Kapsel bleibt unter der Maus gleich, Kreis mit Lichtkante, gedrückt innerer Schatten ohne Licht. Seitenleisten-
             # und Today-Knopf und „+“ im Listenkopf werden gedrückt als Ganzes hell (Maintainer 22.12.2026 „ja passt“,

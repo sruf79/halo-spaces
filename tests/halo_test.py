@@ -6024,7 +6024,12 @@ def reading_checks(m, results):
           const box = () => a3.document.getElementById("mcConversation");
           const karte = id => [...(box()?.querySelectorAll(".mc-conv-card") || [])].find(c => kurz(c) == id);
           const inhalt = c => c?.querySelector(".mc-conv-browser")?.contentDocument?.getElementById("messagepane")?.contentWindow;
-          const klick = async id => { const c = karte(id), cw = inhalt(c);
+          // vor dem Klick warten, bis die Karte fertig geladen ist (__mcFitted: MsgLoaded und Mailtext mit readyState
+          // „complete“ statt about:blank, unterhaltung.js); mcReady allein reicht nicht, es steht auch nach der
+          // Höchstzeit („zeit“), und ein Klick ins noch leere Dokument wählte die Karte nicht (CI linux, Lauf 51971443024).
+          // Läuft die Zeit ab, bricht bis() ab und die Prüfung wird rot; geklickt wird genau einmal
+          const klick = async id => { await bis(() => karte(id)?.__mcFitted, `Karte ${id} geladen`, 10000);
+            const c = karte(id), cw = inhalt(c);
             cw?.document?.body?.dispatchEvent(new cw.MouseEvent("click", { bubbles: true, button: 0 }));
             await until(() => c?.classList.contains("mc-selected"), 3000); await ruhig(300); return !!c?.classList.contains("mc-selected"); };
           const kartenCC = id => karte(id)?.querySelector(".mc-conv-browser")?.contentWindow?.commandController;

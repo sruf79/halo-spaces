@@ -25,6 +25,9 @@ export const TEILE = {
   "suchvorschlag.js": ["EnhancerSuchvorschlag", "searchSuggestRows"],
   "einstellungen.js": ["hookPrefCategories", "RULES_PANE"],
   "einstellseiten.js": ["attachSubnav", "PREF_TOOLS"],
+  "aufgaben.js": ["hookTaskLists", "TASK_LISTS"],
+  "aufgabeninfo.js": ["hookTaskInfo", "confirmReopen"],
+  "aufgabenkarten.js": ["hookTaskCards"],
 };
 
 // Teile von CardEnhancer: Klasse im Teil → einige ihrer Methoden

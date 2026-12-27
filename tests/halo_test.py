@@ -23794,7 +23794,10 @@ def run_checks(m, version, profile, results):
                  "halofenster.js": ["EnhancerHaloFenster"], "mailliste.js": ["EnhancerMailliste"],
                  "mailkarten.js": ["EnhancerMailkarten"], "suchvorschlag.js": ["EnhancerSuchvorschlag", "searchSuggestRows"],
                  "einstellungen.js": ["hookPrefCategories", "RULES_PANE"],
-                 "einstellseiten.js": ["attachSubnav", "PREF_TOOLS"]}
+                 "einstellseiten.js": ["attachSubnav", "PREF_TOOLS"],
+                 "aufgaben.js": ["hookTaskLists", "TASK_LISTS"],
+                 "aufgabeninfo.js": ["hookTaskInfo", "confirmReopen"],
+                 "aufgabenkarten.js": ["hookTaskCards"]}
         # Methoden aus den CardEnhancer-Teilen am laufenden enhancer
         methoden = ["styleSearch", "openQuickCreate", "openHaloWindow", "hookConversation", "decorateHeader", "refreshPreviewsNow",
                     "hookSearchSuggest"]

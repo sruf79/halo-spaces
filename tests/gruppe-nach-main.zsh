@@ -348,12 +348,18 @@ EOF
   return 0
 }
 
-if ! nachziehen; then
+konflikt_zurueck() {   # Karten zurück auf In Progress, immer mit Rückgabe-Vermerk („zurück ohne Fehlversuch“): ohne ihn bliebe
+                       # „committet“ der letzte Vermerk, lauf.sh setzte den Eintrag wieder auf Wartet auf Prüfung und die
+                       # Gruppenwahl sperrte ihn als „schon gebaut“ (director 27.12.2026)
+  local c
   for c in $ALT; do
     [[ -n ${KARTE_VON[$c]} ]] || continue
     board notiz ${KARTE_VON[$c]} "**$(stempel):** Gruppe $ZWEIG ließ sich nicht konfliktfrei auf main nachziehen: zurück ohne Fehlversuch (Bauplan Lücke 10), Zweig bleibt stehen."
     board status ${KARTE_VON[$c]} arbeit
   done
+}
+if ! nachziehen; then
+  konflikt_zurueck
   exit 3
 fi
 if [[ -n $TROCKEN ]]; then
@@ -371,7 +377,7 @@ else
     ALT_VORHER=($ALT); ALT=(${(f)"$(git -C $REPO rev-list --reverse origin/main..$SPITZE)"})
     typeset -A K2; for c in $ALT_VORHER; do K2[${NEU_VON[$c]}]=${KARTE_VON[$c]}; done
     KARTE_VON=(${(kv)K2}); unset K2; NEU_VON=()
-    nachziehen || { for c in $ALT; do [[ -n ${KARTE_VON[$c]} ]] && board status ${KARTE_VON[$c]} arbeit; done; exit 3 }
+    nachziehen || { konflikt_zurueck; exit 3 }
   done
   zeile "nach main gepusht: ${BASIS[1,7]}..${NEU[1,7]}"
 fi

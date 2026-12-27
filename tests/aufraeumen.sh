@@ -31,15 +31,17 @@
 #      ausgecheckt; in den letzten 24 Stunden bewegt (Reflog, sonst Commit-Zeit der Spitze); in der Warteschlange der
 #      Schleife (~/halo-nacht/lauf-gruppen-warten.tsv).
 #   d) Nie gelöscht: Zweige auf …-zurueck und Zweige, deren Commit auf main zurückgenommen ist (Revert, auch als
-#      patch-gleiche Kopie wie pruef/rot-…), solange ihr Board-Eintrag offen ist oder keiner zuzuordnen ist (Zeile
-#      „Board: PVTI_…“); Zweige, die eine Zeile „wartet auf …“ eines offenen Board-Eintrags oder eine offene Zeile von
+#      patch-gleiche Kopie wie pruef/rot-…), solange ihr Board-Eintrag offen ist (Zeile „Board: PVTI_…“; ohne
+#      zuzuordnenden Eintrag gilt die Frist e); Zweige, die eine Zeile „wartet auf …“ eines offenen Board-Eintrags oder eine offene Zeile von
 #      ~/halo-nacht/termine.txt nennt; die Liste NIE unten (sicherung/entscheidungen-2412 bis zur Erledigung, Termin 28.12.
 #      12:00; bau/h9kzs-20261120). Board nicht lesbar: in diesem Lauf kein Zweig gelöscht, eine Protokollzeile.
-#   e) Frist für nicht Übernommenes ohne Board-Zeile (keiner der fehlenden Commits trägt „Board: PVTI_…“): Spitze älter
-#      als 7 Tage, gezählt frühestens ab 28.12.2026 (erste Löschung also ab 4.1.2027) → Bündel ~/halo-sicherung/
+#   e) Frist (director 27.12.2026 abends ergänzt): für nicht Übernommenes ohne Board-Zeile (keiner der fehlenden Commits trägt
+#      „Board: PVTI_…“), für nicht Übernommenes, dessen Board-Zeilen keinen einzigen OFFENEN Eintrag mehr nennen (ein Eintrag,
+#      der weder offen noch im Archiv ~/halo-aufgaben/archiv.md steht, zählt als offen), und für Zurückgenommenes ohne
+#      zuzuordnenden Board-Eintrag (auch als Vorfahr von main; Board nicht lesbar: bleibt): Spitze älter als 7 Tage, gezählt frühestens ab 28.12.2026 (erste Löschung also ab 4.1.2027) → Bündel ~/halo-sicherung/
 #      zweige-frist-<Datum>[-<Ort>].bundle mit Spitzen-Liste (wie altzweige-2026-12-22), git bundle verify, erst dann
-#      löschen; eine Zeile für den Morgenbrief in ~/halo-nacht/aufraeumen-frist.txt (Datum, Namen, Bündel). Zweige mit
-#      Board-Zeile fallen nie unter die Frist, dort entscheidet der Eintrag.
+#      löschen; eine Zeile für den Morgenbrief in ~/halo-nacht/aufraeumen-frist.txt (Datum, Namen, Bündel). Nennt eine
+#      Board-Zeile mindestens einen offenen Eintrag, bleibt der Zweig. Die Bündel bleiben mindestens 90 Tage (orga.md S2-3).
 #   Dasselbe (a, c, d, e ohne GitHub) für den Klon der Schleife ~/halo-lauf/repo (HALO_AUFR_KLON, leer = aus).
 #   Nichts anderes: keine Berichte, Bilder, Sitzungen, Sicherungen, kein dist/, nichts im Arbeitsbaum von main.
 # Ausgabe: „Aufgeräumt: …“ und „Rest mit Risiko, nichts angefasst: …“ als Listen (Zweige mit eigenen Commits sind kein Rest);
@@ -47,7 +49,7 @@
 # Zum Proben: HALO_NACHT_DIR, HALO_CLAUDE_PROJEKTE, HALO_AUFR_STUNDEN (Standard 24), HALO_AUFR_LOCK_MIN (60), HALO_AUFR_PRS
 # (Datei mit Namen offener PR-Zweige statt gh), HALO_AUFR_BOARD (Datei im Format von board.sh export statt Board; fehlt sie:
 # Board nicht lesbar), HALO_AUFR_KLON, HALO_AUFR_TAGESROUTINE, HALO_AUFR_SICHERUNG, HALO_AUFR_FRIST_AB (Unix-Sekunden),
-# HALO_AUFR_FRIST_TAGE (7), HALO_TERMINE, HALO_JETZT.
+# HALO_AUFR_FRIST_TAGE (7), HALO_AUFR_ARCHIV (Archivverzeichnis der Aufgabenliste), HALO_TERMINE, HALO_JETZT.
 emulate -L zsh
 setopt extendedglob nullglob
 path=(~/.local/bin /opt/homebrew/bin /usr/local/bin $path)
@@ -115,6 +117,14 @@ if [[ -z $OHNE_ZWEIGE ]]; then
     done
   fi
 fi
+# Archiv der Aufgabenliste (board.sh: Datum | id | Typ | Titel | Hash): ein Eintrag, der weder offen noch im Archiv steht
+# (nicht zu finden), zählt als offen (director 27.12.2026)
+typeset -A ARCHIV_ID
+ARCHIV_DATEI=${HALO_AUFR_ARCHIV:-${HALO_ARCHIV:-$HOME/halo-aufgaben/archiv.md}}
+if [[ -r $ARCHIV_DATEI ]]; then
+  for i in ${(f)"$(grep -oE 'PVTI_[A-Za-z0-9_-]+' $ARCHIV_DATEI)"}; do ARCHIV_ID[$i]=1; done
+fi
+eintrag_offen() { (( ${+OFFEN_ID[$1]} )) || (( ! ${+ARCHIV_ID[$1]} )) }
 WARTEN=()
 [[ -r $NACHT/lauf-gruppen-warten.tsv ]] && WARTEN=(${(f)"$(cut -f1 $NACHT/lauf-gruppen-warten.tsv)"})
 
@@ -200,30 +210,45 @@ repo_lauf() {   # <Repo> <mit GitHub 0|1> <Ortsname>
   }
 
   # Entscheidung je Zweig (ohne „anderer Zweig“, der kommt im zweiten Durchgang): ENT weg|offen|frist|bleibt
+  frist_faellig() {   # <ref> → 0, wenn die Spitze älter als FRIST_TAGE ist (gezählt frühestens ab FRIST_AB)
+    local tz=$(g log -1 --format=%ct $1 2>/dev/null)
+    [[ $tz == <-> ]] || return 1
+    (( JETZT - (tz > FRIST_AB ? tz : FRIST_AB) > FRIST_TAGE * 86400 ))
+  }
   entscheide() {   # <Schlüssel> <ref> <Name> <reflog-ref>
-    local key=$1 ref=$2 nm=$3 rl=$4 ids i zt tipzeit basis
+    local key=$1 ref=$2 nm=$3 rl=$4 ids i zt rev_frist= offen_id=
     ENT[$key]=bleibt
     if (( ${NIE[(Ie)$nm]} )); then GRUND[$key]="nie löschen (Liste im Skript)"; return; fi
     if [[ $nm == *-zurueck ]] || zurueckgenommen $ref $nm; then
       ids=(${(f)"$(boardzeilen $ref $nm 1)"})
       if (( ! BOARD_OK )); then GRUND[$key]="zurückgenommen, Board nicht lesbar"; return; fi
-      if (( ! $#ids )); then GRUND[$key]="zurückgenommen, kein Board-Eintrag zuzuordnen"; return; fi
-      for i in $ids; do (( ${+OFFEN_ID[$i]} )) && { GRUND[$key]="zurückgenommen, Board-Eintrag $i offen"; return }; done
+      for i in $ids; do eintrag_offen $i && { GRUND[$key]="zurückgenommen, Board-Eintrag $i offen"; return }; done
+      (( $#ids )) || rev_frist=1    # kein Eintrag zuzuordnen: Frist nach e), auch als Vorfahr von main (director 27.12.2026)
     fi
     if [[ -n ${NENNT[$nm]} ]]; then GRUND[$key]="genannt: ${NENNT[$nm]}"; return; fi
     if (( ${WARTEN[(Ie)$nm]} )); then GRUND[$key]="Warteschlange der Schleife"; return; fi
     zt=$(reflog_zeit $rl) || zt=$(g log -1 --format=%ct $ref 2>/dev/null)
     if [[ $zt == <-> ]] && (( JETZT - zt < STUNDEN * 3600 )); then GRUND[$key]="in den letzten $STUNDEN Stunden bewegt"; return; fi
+    if [[ -n $rev_frist ]]; then
+      if frist_faellig $ref; then ENT[$key]=frist; GRUND[$key]="Frist: zurückgenommen ohne Board-Eintrag, älter als $FRIST_TAGE Tage"
+      else GRUND[$key]="zurückgenommen, kein Board-Eintrag zuzuordnen (Frist $FRIST_TAGE Tage läuft)"
+      fi
+      return
+    fi
     if g merge-base --is-ancestor $ref $HAUPT 2>/dev/null; then ENT[$key]=weg; GRUND[$key]="sicher: Vorfahr von main"; return; fi
     if [[ -z $(g rev-list -n1 --cherry-pick --right-only --no-merges $HAUPT...$ref 2>/dev/null) ]]; then
       ENT[$key]=weg; GRUND[$key]="sicher: patch-gleich in main"; return
     fi
-    BOARDZ[$key]=${(j:,:)${(f)"$(boardzeilen $ref $nm 0)"}}
+    ids=(${(f)"$(boardzeilen $ref $nm 0)"})
+    BOARDZ[$key]=${(j:,:)ids}
     ENT[$key]=offen; GRUND[$key]="eigene Commits${BOARDZ[$key]:+, Board-Zeile ${BOARDZ[$key]}}"
-    if [[ -z ${BOARDZ[$key]} ]]; then
-      tipzeit=$(g log -1 --format=%ct $ref 2>/dev/null)
-      basis=$(( tipzeit > FRIST_AB ? tipzeit : FRIST_AB ))
-      (( JETZT - basis > FRIST_TAGE * 86400 )) && { ENT[$key]=frist; GRUND[$key]="Frist: ohne Board-Zeile, älter als $FRIST_TAGE Tage" }
+    for i in $ids; do eintrag_offen $i && { offen_id=$i; break }; done
+    if [[ -n $offen_id ]]; then GRUND[$key]+=" ($offen_id offen)"; return; fi
+    (( $#ids && ! BOARD_OK )) && return    # Board nicht lesbar: keine Frist über Board-Zeilen
+    if frist_faellig $ref; then
+      ENT[$key]=frist
+      (( $#ids )) && GRUND[$key]="Frist: kein Board-Eintrag mehr offen (${BOARDZ[$key]}), älter als $FRIST_TAGE Tage" \
+                  || GRUND[$key]="Frist: ohne Board-Zeile, älter als $FRIST_TAGE Tage"
     fi
   }
 
@@ -421,8 +446,8 @@ frist_buendel() {   # <lokal|GitHub> <Ortsname> <Ref-Präfix> <Namen…>   (läu
   local datei=$SICHERUNG/zweige-frist-$HEUTE${ort:+-${ort//\//-}}${${art:#lokal}:+-github}.bundle n
   if [[ -n $TROCKEN ]]; then
     for n in $@; do
-      if [[ $art == lokal ]]; then loesche_lokal $n "Frist 7 Tage, Bündel $(kurz $datei)"
-      else loesche_fern $n "Frist 7 Tage, Bündel $(kurz $datei)"; fi
+      if [[ $art == lokal ]]; then loesche_lokal $n "${GRUND[L:$n]:-Frist}, Bündel $(kurz $datei)"
+      else loesche_fern $n "${GRUND[F:$n]:-Frist}, Bündel $(kurz $datei)"; fi
     done
     return 0
   fi
@@ -435,8 +460,8 @@ frist_buendel() {   # <lokal|GitHub> <Ortsname> <Ref-Präfix> <Namen…>   (läu
   fi
   for n in $@; do print -r -- "$pre$n"$'\t'"$(g rev-parse $pre$n)"; done > ${datei%.bundle}-spitzen.tsv
   for n in $@; do
-    if [[ $art == lokal ]]; then loesche_lokal $n "Frist 7 Tage, Bündel $(kurz $datei)"
-    else loesche_fern $n "Frist 7 Tage, Bündel $(kurz $datei)"; fi
+    if [[ $art == lokal ]]; then loesche_lokal $n "${GRUND[L:$n]:-Frist}, Bündel $(kurz $datei)"
+    else loesche_fern $n "${GRUND[F:$n]:-Frist}, Bündel $(kurz $datei)"; fi
   done
   mkdir -p $NACHT
   print -r -- "$HEUTE"$'\t'"Aufräumen, Frist 7 Tage ($art${ort:+ $ort}): ${(j:, :)@} gelöscht, Bündel $(kurz $datei)" >> $NACHT/aufraeumen-frist.txt

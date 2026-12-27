@@ -120,6 +120,19 @@ git branch bau/alt-mit main; git worktree add -q $T/tmp-am bau/alt-mit
 (cd $T/tmp-am && print am > am.txt && git add am.txt && GIT_COMMITTER_DATE=2026-01-01T00:00:00 git commit -qm "Mail: alt
 
 Board: PVTI_zu"); git worktree remove $T/tmp-am
+# Frist über Board-Zeilen (director 27.12.2026 abends): einer von zweien offen → bleibt; Kennung nicht zu finden → bleibt
+git branch bau/alt-zwei main; git worktree add -q $T/tmp-a2 bau/alt-zwei
+(cd $T/tmp-a2 && print z1 > z1.txt && git add z1.txt && GIT_COMMITTER_DATE=2026-01-01T00:00:00 git commit -qm "Mail: zwei a
+
+Board: PVTI_zu" && print z2 > z2.txt && git add z2.txt && GIT_COMMITTER_DATE=2026-01-01T00:00:00 git commit -qm "Mail: zwei b
+
+Board: PVTI_offen, teilweise"); git worktree remove $T/tmp-a2
+git branch bau/alt-fremd main; git worktree add -q $T/tmp-af bau/alt-fremd
+(cd $T/tmp-af && print af > af.txt && git add af.txt && GIT_COMMITTER_DATE=2026-01-01T00:00:00 git commit -qm "Mail: fremd
+
+Board: PVTI_unbekannt"); git worktree remove $T/tmp-af
+# zurückgenommen ohne Eintrag, Spitze alt (Vorfahr von main) → Frist mit Bündel
+print ra > ra.txt && git add ra.txt && GIT_COMMITTER_DATE=2026-01-01T00:00:00 git commit -qm "Mail: rot alt" && git branch pruef/rot-alt && git revert --no-edit HEAD >/dev/null && git push -q origin main 2>/dev/null
 git push -q origin bau/alt-ohne 2>/dev/null
 # Zweige: lokal und auf GitHub
 git branch pruef/fertig main
@@ -141,6 +154,8 @@ for f in $(find $R/.git/logs -type f); do sed -E -i '' 's/> [0-9]{9,10} ([+-][0-
 git branch pruef/jung main
 mkdir -p $T/sich
 export HALO_NACHT_DIR=$T/nacht HALO_CLAUDE_PROJEKTE=$T/proj HALO_AUFR_PRS=$T/prs LOG=$T/log HALO_AUFR_KLON= HALO_AUFR_TAGESROUTINE=$T/keine
+print -r -- "2026-12-01 | PVTI_zu | Bug | Mail: zu | -" > $T/archiv.md
+export HALO_AUFR_ARCHIV=$T/archiv.md
 export HALO_AUFR_BOARD=$T/board.json HALO_TERMINE=$T/termine.txt HALO_AUFR_SICHERUNG=$T/sich
 vorher=$(git -C $R worktree list | wc -l)
 TR=$(zsh $SKRIPT --trocken --liste $T/probe.tsv $R 2>&1)
@@ -187,7 +202,8 @@ pruefe "Blatt mit eigenem Commit → bleibt" 'ist bau/blatt'
 pruefe "…-zurueck → bleibt" 'ist pruef/gruppe-20261227-3-zurueck'
 pruefe "zurückgenommen, Board-Eintrag offen → bleibt" 'ist pruef/rot-1 && grep -q "pruef/rot-1.bleibt.zurückgenommen, Board-Eintrag PVTI_offen offen" $T/liste.tsv'
 pruefe "zurückgenommen, Vorfahr, Board-Eintrag zu → gelöscht" '! ist pruef/rot-2'
-pruefe "zurückgenommen, Vorfahr, kein Eintrag zuzuordnen → bleibt" 'ist pruef/rot-vorfahr'
+pruefe "zurückgenommen ohne Eintrag, vor der Frist → bleibt" 'ist pruef/rot-vorfahr && grep -q "pruef/rot-vorfahr.bleibt.zurückgenommen, kein Board-Eintrag zuzuordnen (Frist" $T/liste.tsv'
+pruefe "zurückgenommen ohne Eintrag, nach der Frist → Bündel, gelöscht (auch als Vorfahr)" '! ist pruef/rot-alt && grep -q "pruef/rot-alt.weg.Frist" $T/liste.tsv && grep -q "pruef/rot-alt" $T/sich/zweige-frist-*-repo-spitzen.tsv'
 pruefe "Sperrtext am Board („wartet auf …“) → bleibt" 'ist pruef/gesperrt && grep -q "pruef/gesperrt.bleibt.genannt: Board" $T/liste.tsv'
 pruefe "termine.txt nennt den Zweig → bleibt" 'ist pruef/termin'
 pruefe "Liste NIE (bau/h9kzs-20261120) → bleibt" 'ist bau/h9kzs-20261120'
@@ -197,7 +213,9 @@ b=($T/sich/zweige-frist-*-repo.bundle)
 pruefe "Frist: ohne Board-Zeile, alt → Bündel lesbar, dann lokal gelöscht" '(( $#b == 1 )) && git -C $R bundle verify $b[1] >/dev/null 2>&1 && ! ist bau/alt-ohne && grep -q "bau/alt-ohne" ${b[1]%.bundle}-spitzen.tsv'
 pruefe "Frist: auch auf GitHub mit eigenem Bündel" '! G bau/alt-ohne && [[ -n $(print $T/sich/zweige-frist-*-github.bundle) ]]'
 pruefe "Frist: Zeile für den Morgenbrief mit Namen und Bündel" 'grep -q "bau/alt-ohne gelöscht, Bündel .*zweige-frist" $T/nacht/aufraeumen-frist.txt'
-pruefe "Frist: mit Board-Zeile → bleibt" 'ist bau/alt-mit'
+pruefe "Frist: alle Einträge der Board-Zeilen Done (im Archiv) → Bündel, gelöscht" '! ist bau/alt-mit && grep -q "bau/alt-mit.weg.Frist: kein Board-Eintrag mehr offen" $T/liste.tsv'
+pruefe "Frist: einer von zwei Einträgen offen → bleibt" 'ist bau/alt-zwei && grep -q "bau/alt-zwei.bleibt.*PVTI_offen offen" $T/liste.tsv'
+pruefe "Frist: Kennung weder offen noch im Archiv → zählt als offen, bleibt" 'ist bau/alt-fremd'
 git -C $R branch pruef/board-weg main; f=$R/.git/logs/refs/heads/pruef/board-weg; sed -E -i '' 's/> [0-9]{9,10} ([+-][0-9]{4})/> 1767225600 \1/' $f
 AUS2=$(HALO_AUFR_BOARD=$T/fehlt.json zsh $SKRIPT $R 2>&1)
 pruefe "Board nicht lesbar → kein Zweig gelöscht, eine Protokollzeile" 'ist pruef/board-weg && (( $(grep -c "Board nicht lesbar" $LOG) == 1 )) && [[ $AUS2 == *"Board nicht lesbar"* ]]'

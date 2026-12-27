@@ -51,9 +51,9 @@ sobald der neue modus für die einträge fertig ist, nicht erst bis dienstag war
 `~/halo-lauf/repo` und laufender Release-Kopie (sauber, nicht gesperrt, kein Prozess, 24 Stunden unberührt, nie `--force`,
 Arbeit in `main` oder in einem bleibenden Zweig), jeder Zweig außer main lokal, auf GitHub und im Klon der Schleife, wenn er
 Vorfahr von `origin/main` ist, alle Commits dort patch-gleich stecken oder seine Spitze in einem anderen, bleibenden Zweig
-steckt (Ausnahmen: `…-zurueck` und zurückgenommene Zweige mit offenem oder fehlendem Board-Eintrag, in „wartet auf …“ oder
+steckt (Ausnahmen: `…-zurueck` und zurückgenommene Zweige mit offenem Board-Eintrag, in „wartet auf …“ oder
 `termine.txt` genannte Zweige, die Liste im Skript; offene Pull Requests; Board oder gh nicht lesbar: kein Zweig), Zweige ohne
-Board-Zeile nach 7 Tagen nur mit lesbarem Bündel in `~/halo-sicherung` und Zeile im Morgenbrief (für den Bestand vom 27.12. ab
+Board-Zeile, ohne noch offenen Board-Eintrag oder zurückgenommen ohne Eintrag (director 27.12.2026) nach 7 Tagen nur mit lesbarem Bündel in `~/halo-sicherung` und Zeile im Morgenbrief (für den Bestand vom 27.12. ab
 4.1.2027), dazu tote Sperrdateien in `~/halo-nacht` (früher: nur Arbeitskopien der Hilfsagenten und Worker und in `main`
 enthaltene Zweige `claude/…`, `rest/…`, `pruef/…`); alles andere bleibt und steht als „Rest mit Risiko“ im Bericht und im
 Morgenbrief. Sitzungen und Dauerprozesse berührt das nicht (bleibt Stufe C).

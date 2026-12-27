@@ -37473,6 +37473,98 @@ Neu
         return ok, f"falsch: {falsch}; {res}"
     check("Suche: gilt nur in dem Tab und Fenster, in dem gesucht wurde (Ordnerwechsel nebenan zeigt den Ordner, die Treffer bleiben; eigene Suche nebenan beendet die erste)", mail_search_one_view, results)
 
+    def mail_search_tab_left():
+        # Gleich nach dem Tippen den Mail-Tab gewechselt, bevor gesucht war: vorher entfiel die Suche oder lief (das Feld
+        # behielt beim Wechsel den Fokus und den Text) im anderen Tab. Sie wird bei der Rückkehr genau einmal nachgeholt.
+        # „sofort“: gewechselt, bevor Thunderbird den Begriff meldet (250 ms nach dem Tippen); „gemeldet“: während
+        # halo.spaces noch auf weiteres Tippen wartet. Je mit Fokus im Suchfeld und in der Liste
+        res = {fall: m.js(r"""
+          const FALL = "%s";
+          const { MailServices } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
+          try { MailServices.accounts.localFoldersServer; } catch { MailServices.accounts.createLocalMailAccount(); await ruhig(500); }
+          const root = MailServices.accounts.localFoldersServer.rootFolder;
+          const mail = (n, subject) => `From: Shop <shop@example.invalid>\r\nTo: Halo <h@example.invalid>\r\nSubject: ${subject}\r\nDate: 1 Oct 2026 11:0${n}:00 +0200\r\nMessage-ID: <halo-weg-${n}@example.invalid>\r\nContent-Type: text/plain; charset=UTF-8\r\n\r\nText\r\n`;
+          const ordner = async (name, mails) => { if (!root.containsChildNamed(name)) { root.createSubfolder(name, null); await bis(() => root.containsChildNamed(name), "Ordner " + name, 4000); }
+            const f = root.getChildNamed(name); if (!f.getTotalMessages(false)) { const lf = f.QueryInterface(Ci.nsIMsgLocalMailFolder); mails.forEach(x => lf.addMessage(mail(...x)));
+              await bis(() => f.getTotalMessages(false) >= mails.length, "Mails in " + name, 5000); } return f; };
+          const A = await ordner("WegSucheA", [[1, "Tukanix eins"], [2, "Anderes"]]);
+          const B = await ordner("WegSucheB", [[3, "Okapix zwei"], [4, "Weiteres"]]);
+          const bar = () => d.querySelector("#unifiedToolbarContent global-search-bar");
+          const input = () => bar().shadowRoot.querySelector("input");
+          const fertig = a => !a.document.documentElement.hasAttribute("mc-search-stage") && !a.gViewWrapper?.searching;
+          const betreffe = a => [...Array(a.gDBView?.rowCount || 0).keys()].map(i => a.gDBView.getMsgHdrAt(i).mime2DecodedSubject).sort().join();
+          const inSuche = a => !!a.gFolder && ![A.URI, B.URI].includes(a.gFolder.URI);
+          const treffer = a => inSuche(a) && fertig(a) && betreffe(a);
+          const tippe = text => { input().value = text; input().dispatchEvent(new w.InputEvent("input", { bubbles: true, composed: true })); };
+          // Meldungen des Suchfelds mitzählen (am Dokument, halo.spaces hält sie an der Leiste auf)
+          let meldungen = [];
+          const zaehle = e => meldungen.push(e.detail);
+          d.addEventListener("autocomplete", zaehle, true);
+          const a0 = await toMail(); a0.displayFolder(A.URI); await ruhig(500);
+          const vor = new Set(tm.tabInfo);
+          tm.openTab("mail3PaneTab", { folderURI: B.URI, background: false });
+          const tab = await bis(() => tm.tabInfo.find(t => !vor.has(t) && t.mode.name == "mail3PaneTab"), "zweiter Mail-Tab", 8000);
+          const a1 = await bis(() => (c => c?.document.documentElement && c.document.__mcPatched && c.gFolder && c.gDBView ? c : null)(tab.chromeBrowser?.contentWindow), "Mail-Ansicht im Tab", 10000);
+          await ruhig(500);
+          const nach = async i => { tm.switchToTab(i ? tab : 0); await ruhig(400); };
+          const fokus = async (imFeld, a) => { if (imFeld) bar().focus(); else { input().blur(); a.focus(); a.document.getElementById("threadTree").focus(); } await ruhig(200); };
+          // länger als beide Wartezeiten (je 250 ms): dass nichts geschieht, hat kein eigenes Zeichen
+          const abwarten = () => wait(1000);
+          const beenden = async a => { bar().focus(); bar().reset(); await until(() => !inSuche(a), 3000); await ruhig(500); };
+          const out = {};
+          try {
+            if (FALL.includes(" ")) {
+              const imFeld = FALL.startsWith("Feld"), wann = FALL.split(" ")[1], r = out;
+              await nach(0); await fokus(imFeld, a0); await nach(1); await fokus(imFeld, a1);
+              meldungen = [];
+              tippe("tukanix");
+              if (wann == "gemeldet") await bis(() => meldungen.includes("tukanix"), "Meldung des Suchfelds", 3000);
+              tm.switchToTab(0); await abwarten();
+              r.anderer = [inSuche(a0), a0.gFolder?.name];
+              meldungen = [];
+              tm.switchToTab(tab); await until(() => treffer(a1), 6000); await abwarten();
+              r.zurueck = [treffer(a1), input().value, meldungen.filter(t => t == "tukanix").length];
+              r.andererDanach = [inSuche(a0), a0.gFolder?.name];
+              // nach dem Ende der Suche holt eine weitere Rückkehr nichts mehr nach
+              await beenden(a1); await nach(0); await nach(1); await abwarten();
+              r.nochmal = [inSuche(a1), inSuche(a0), input().value];
+            }
+            else if (FALL == "Text") {
+            // Text vor dem Wechsel geändert bzw. gelöscht: es gilt der letzte Stand
+            await nach(0); await nach(1); bar().focus(); tippe("tukanix"); tippe("okapix"); tm.switchToTab(0); await abwarten();
+            tm.switchToTab(tab); await until(() => treffer(a1), 6000); out.geaendert = [treffer(a1), inSuche(a0)];
+            await beenden(a1); tippe("tukanix"); tippe(""); tm.switchToTab(0); await abwarten();
+            tm.switchToTab(tab); await abwarten(); out.geloescht = [inSuche(a1), inSuche(a0), input().value];
+            } else {
+            // Suche im ersten Tab: sie bleibt, bis der zweite wieder vorne ist
+            await nach(0); bar().focus();
+            bar().overrideSearchTerm("okapix"); bar().dispatchEvent(new w.CustomEvent("search", { detail: "okapix", cancelable: true }));
+            await bis(() => treffer(a0), "Suche im ersten Tab", 8000);
+            await nach(1); bar().focus(); tippe("tukanix"); tm.switchToTab(0); await abwarten();
+            out.eigene = [treffer(a0), inSuche(a1)];
+            tm.switchToTab(tab); await until(() => treffer(a1) && !inSuche(a0), 8000); out.dann = [treffer(a1), inSuche(a0)];
+            await beenden(a1);
+            // Tab gleich nach dem Tippen geschlossen: nirgends wird gesucht
+            bar().focus(); tippe("tukanix"); tm.closeTab(tab); await abwarten(); out.zu = [inSuche(a0), a0.gFolder?.name];
+            }
+          } finally {
+            d.removeEventListener("autocomplete", zaehle, true);
+            if (tm.tabInfo.includes(tab)) tm.closeTab(tab);
+            tm.switchToTab(0); await ruhig(400);
+            if (inSuche(a0)) { bar().overrideSearchTerm("x"); bar().reset(); await until(() => !inSuche(a0), 3000); }
+            input().blur(); await ruhig(400);
+          }
+          return out;""" % fall) for fall in ("Feld sofort", "Feld gemeldet", "Liste sofort", "Liste gemeldet", "Text", "Tab")}
+        je = {"anderer": [False, "WegSucheA"], "zurueck": ["Tukanix eins", "tukanix", 1], "andererDanach": [False, "WegSucheA"],
+              "nochmal": [False, False, ""]}
+        soll = {**{f"{o} {t}": je for o in ("Feld", "Liste") for t in ("sofort", "gemeldet")},
+                "Text": {"geaendert": ["Okapix zwei", False], "geloescht": [False, False, ""]},
+                "Tab": {"eigene": ["Okapix zwei", False], "dann": ["Tukanix eins", False], "zu": [False, "WegSucheA"]}}
+        falsch = {k: {f: res[k].get(f) for f, v in werte.items() if res[k].get(f) != v} for k, werte in soll.items()}
+        falsch = {k: v for k, v in falsch.items() if v}
+        return not falsch, f"falsch: {falsch}"
+    check("Suche: gleich nach dem Tippen den Mail-Tab gewechselt: im anderen Tab sucht nichts, bei der Rückkehr wird genau einmal gesucht", mail_search_tab_left, results)
+
     def mail_search_address():
         # Suche nach einer Adresse, die in der Karte nicht steht: wie Apple Mail ist der angezeigte Name des Absenders
         # ganz gelb, Wort für Wort (die Lücke bleibt frei); ein Wort aus dem Betreff markiert weiter nur das Wort

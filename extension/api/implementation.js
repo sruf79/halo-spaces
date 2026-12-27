@@ -16338,7 +16338,23 @@ class CardEnhancer {
       }
       this.renderSearchCaps(w);
       if (target && !sameTab) {
-        const term = target.input(currentTarget()?.cw)?.value || "";
+        let term = target.input(currentTarget()?.cw)?.value || "";
+        // in diesem Mail-Tab getippt und weggewechselt, bevor gesucht war: jetzt nachholen (Feld vorher leeren, sonst
+        // bliebe die Meldung aus, auf die die Suche wartet)
+        const pending = target.mail && w.__mcMailSearchPending;
+        if (pending && pending.view == currentView()) {
+          term = pending.text;
+          const input = this.searchFieldInput(w);
+          if (input) {
+            input.value = "";
+          }
+          // leeres Feld nach dem Leeren: overrideSearchTerm("") meldet nichts, also selbst
+          if (!term) {
+            w.clearTimeout(w.__mcMailSearchTimer);
+            w.__mcMailSearchPending = null;
+            this.mailSearch(w, "");
+          }
+        }
         bar.overrideSearchTerm?.(term);
       }
       // im anderen Bereich läuft keine Suche mehr: Feld nicht offen stehen lassen
@@ -16346,12 +16362,21 @@ class CardEnhancer {
         w.__mcSearchSettle?.();
       }
     };
+    // Kennung der vorderen Mail-Ansicht
+    const currentView = () => w.document.getElementById("tabmail")?.currentAbout3Pane?.browsingContext?.id;
     const hookSearchForwarding = () => {
       const content = w.document.getElementById("unifiedToolbarContent");
       if (!content || content.__mcSearchHook) {
         return;
       }
       content.__mcSearchHook = true;
+      // Getipptes mit seiner Mail-Ansicht merken, bis dort gesucht ist: Thunderbird meldet den Begriff erst 250 ms
+      // später und beim Tab-Wechsel gar nicht mehr oder schon im anderen Tab
+      const typed = event => {
+        if (w.__mcSearchMode && event.target.localName == "global-search-bar" && currentTarget()?.target.mail) {
+          w.__mcMailSearchPending = { view: currentView(), text: event.target.value };
+        }
+      };
       const forward = event => {
         if (!w.__mcSearchMode || event.target.localName != "global-search-bar") {
           return;
@@ -16361,6 +16386,12 @@ class CardEnhancer {
         const cur = currentTarget();
         if (cur?.target.mail) {
           const text = event.type == "search" ? event.detail ?? event.target.value : event.detail;
+          const pending = w.__mcMailSearchPending;
+          if (event.type == "search") {
+            w.__mcMailSearchPending = null;
+          } else if (pending && pending.view != currentView() && (text || "") == pending.text) {
+            return; // in einem anderen Tab getippt (das Feld behielt den Fokus): hier nicht suchen
+          }
           w.clearTimeout(w.__mcMailSearchTimer);
           // Mail-Ansicht, in der getippt wurde: wechselt der Tab, bevor die verzögerte Suche fällig ist, sucht sie nicht
           // in der neuen Ansicht (sonst übernahm diese die Suche und beendete die im Tab, in dem gesucht wurde)
@@ -16368,6 +16399,9 @@ class CardEnhancer {
           const a3 = tabmail?.currentAbout3Pane;
           const run = () => {
             if (tabmail?.currentAbout3Pane == a3) {
+              if (w.__mcMailSearchPending?.view == a3?.browsingContext?.id) {
+                w.__mcMailSearchPending = null;
+              }
               this.mailSearch(w, text || "");
             }
           };
@@ -16388,9 +16422,13 @@ class CardEnhancer {
           cur.target.set(input, event.detail || "");
         }
       };
+      content.addEventListener("input", typed, true);
       content.addEventListener("autocomplete", forward, true);
       content.addEventListener("search", forward, true);
       this.restorers.push(() => {
+        w.clearTimeout(w.__mcMailSearchTimer);
+        delete w.__mcMailSearchPending;
+        content.removeEventListener("input", typed, true);
         content.removeEventListener("autocomplete", forward, true);
         content.removeEventListener("search", forward, true);
         delete content.__mcSearchHook;

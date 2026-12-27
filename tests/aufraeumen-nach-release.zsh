@@ -31,8 +31,8 @@
 #                               (Board auch: derselbe Patch nach Rebase), mindestens einer:
 #                               Board: notiz „erledigt in vX.Y.Z (<Hash>), Aufräumen nach Release v<version>: <Begründung>“,
 #                                 dann board.sh status <id> done <Hash> (archiviert); nie bei Reihen n/m, offener Abnahme,
-#                                 Sperre „ · wartet auf …“ in der Aufwandszeile, Zeile „Offen:“/„Rest:“ oder ohne Satz als
-#                                 Beleg (director 27.12.2026 Punkt 5)
+#                                 Sperre „ · wartet auf …“ in der Aufwandszeile, Zeile „Offen:“/„Rest:“, „Abnahme designer
+#                                 offen“ ohne spätere „abgenommen“ oder ohne Satz als Beleg (director 27.12.2026 Punkt 5)
 #                               Issue: gh issue close --reason completed mit festem Text „Fixed in <erstes Release mit allen
 #                                 Hashes>. …“ (wie publish.sh; kein Text von Claude geht nach außen)
 #   maintainer <ref> <Frage> → Zeile in ~/halo-aufgaben/aufraeumen-maintainer.md (Morgenbrief, [handeln]); Board zusätzlich
@@ -170,7 +170,7 @@ melde_board() {   # Board nicht lesbar: nichts tun, an neon
   ende "Board nicht lesbar ($1), nichts getan" 1
 }
 # Board-Kandidaten: <id> \t <Status> \t <Titel> \t <Schlüssel = sha1(Text)[:12]> \t <Pflicht-Grund aus der Stand-Datei
-# oder -> \t <offene Abnahme 1|0> \t <Reihe 1|0> \t <Sperre 1|0: „ · wartet auf …“ in der Aufwandszeile oder Zeile „Offen:“/„Rest:“>
+# oder -> \t <offene Abnahme 1|0> \t <Reihe 1|0> \t <Sperre 1|0: „ · wartet auf …“ in der Aufwandszeile, Zeile „Offen:“/„Rest:“ oder „Abnahme designer offen“ ohne spätere „abgenommen“>
 # \t <Commit offen 1|0: ein Commit im Text liegt auf main oder nur auf einem Zweig, nicht im Release>; Schlüssel mit Grund und
 # Hash der Stand-Datei;
 # schon geurteilte Einträge mit unverändertem Text (Zeile „<id> <Schlüssel>“ in aufraeumen-gefragt.txt) nach <Ausgabe>.gefragt
@@ -199,6 +199,10 @@ except OSError: gefragt = set()
 SPERRE = re.compile(r"^Aufwand: .* · wartet auf |^\s*(?:Offen|Rest)\s*:", re.M)
 schon = open(sys.argv[4], "w", encoding="utf-8")
 HEX = re.compile(r"(?<![0-9A-Za-z#])[0-9a-f]{7,40}(?![0-9A-Za-z])")
+BILD = re.compile(r"Abnahme\s+(?:des\s+)?designers?\s+offen", re.I)
+def bild_offen(abs_):   # „Abnahme designer offen“ ohne spätere „abgenommen“ (director 27.12.2026: Bildabnahme steht aus)
+    zb = [i for i, a in enumerate(abs_) if BILD.search(a)]
+    return bool(zb) and not any(re.search(r"abgenommen", a, re.I) for a in abs_[zb[-1] + 1:])
 def commit_offen(body):   # ein Commit im Text, der nicht im Release steckt (auf main oder nur auf einem Zweig); Release-Stände zählen nicht
     for tok in set(HEX.findall(body)):
         r = subprocess.run(["git", "rev-parse", "-q", "--verify", tok + "^{commit}"], capture_output=True, text=True)
@@ -223,7 +227,7 @@ for it in json.load(open(sys.argv[1], encoding="utf-8"))["items"]:
     schl = hashlib.sha1(("%s\x1f%s\x1f%s" % (schl, pflicht.get(iid, "-"), lage.get(iid, "-"))).encode("utf-8")).hexdigest()[:12]
     # ein Urteil je unverändertem Text (director 27.12.2026 Punkt 4): schon geurteilt → nicht mehr im Auftrag
     if "%s %s" % (it.get("id", ""), schl) in gefragt: schon.write("%s\t%s\n" % (it.get("id", ""), re.sub(r"[\t\r\n]+", " ", it.get("title") or ""))); continue
-    print("\t".join(re.sub(r"[\t\r\n]+", " ", x) or "-" for x in (it.get("id", ""), st or "-", it.get("title") or "", schl, pflicht.get(it.get("id", ""), "-"), abn, "1" if reihe(it.get("title") or "") else "0", "1" if SPERRE.search(body) else "0", "1" if commit_offen(body) else "0")))
+    print("\t".join(re.sub(r"[\t\r\n]+", " ", x) or "-" for x in (it.get("id", ""), st or "-", it.get("title") or "", schl, pflicht.get(it.get("id", ""), "-"), abn, "1" if reihe(it.get("title") or "") else "0", "1" if SPERRE.search(body) or bild_offen(abs_) else "0", "1" if commit_offen(body) else "0")))
 PY
 }
 # Issue-Kandidaten: #<n> \t - \t <Titel> \t <updatedAt>; Rückgabe 1, wenn GitHub nicht lesbar

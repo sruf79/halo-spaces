@@ -198,6 +198,13 @@ def betreff_von(sha):   # Betreff, auch für Commits aus früheren Releases
     if sha not in betreff: betreff[sha] = git("log", "-1", "--format=%s", sha)[1]
     return betreff[sha]
 def teil(sha): return re.search(r"teilweise", betreff_von(sha), re.I) is not None
+rv_cache = {}
+def revert_auf_main(sha):   # → Hash des Revert-Commits bis origin/main, der <sha> zurücknimmt und selbst nicht zurückgenommen ist, sonst ""
+    if sha not in rv_cache:
+        r = git("log", "-1", "--format=%H", "-F", "--grep=This reverts commit " + sha, sha + ".." + main)[1]
+        if r and git("log", "-1", "--format=%H", "-F", "--grep=This reverts commit " + r, r + ".." + main)[1]: r = ""   # (Revert des Reverts)
+        rv_cache[sha] = r
+    return rv_cache[sha]
 def zurueck(sha):
     if betreff_von(sha).startswith("Revert ") or any(sha.startswith(r) or r.startswith(sha) for r in reverted): return True
     # früherer Commit: im Verlauf bis zum Release zurückgenommen?
@@ -339,7 +346,14 @@ def eintrag(it, st, iid, titel, body):
                 aus("zweig", iid, h, titel, "Commit %s nicht auf main (Status seit %s, Entscheid nach %d Tagen)" % (h if fr else "(ohne Hash)", seit.isoformat(), zweig_tage), st, "")
         # „committet“-Absätze vor den übrigen: andere Hashes nur, wenn kein „committet“-Absatz da ist (sonst wäre ein
         # „main daa81dd“ als Stand der Fehlersuche stärker als der eigene Commit)
+        def main_zurueck(xs):           # Commits auf main, die bis origin/main zurückgenommen sind (director 27.12.2026, Nachbesserung)
+            rv = [(x[1], r) for x in xs if x[0] == "main" for r in [revert_auf_main(x[1])] if r]
+            if not rv: return False
+            if st == "Wartet auf Prüfung":
+                zweifel(rv[-1][0][:7], "Commit %s auf main zurückgenommen (%s)" % (rv[-1][0][:7], rv[-1][1][:7]))
+            return True                # In Progress bleibt unverändert (ohne Zeile)
         if commit_abs:
+            if main_zurueck(res): return
             if res and all(x[0] == "main" for x in res):
                 aus("pruefung", iid, res[-1][1][:7], titel, "alle Commits auf main, wartet auf das Release", st, ""); return
             zweig([x[1] for x in res if x[0] == "fremd"]); return
@@ -347,13 +361,14 @@ def eintrag(it, st, iid, titel, body):
         # der vor einem Release-Stand („Stand 0212fe76“ der Fehlersuche); Patch und Betreff zählen als Lage des gefundenen
         # Commits (director 27.12.2026, Nachbesserung 1)
         am = [x for x in andere if x[0] == "main"]
+        if main_zurueck(am): return
         if am:
             aus("pruefung", iid, am[-1][1][:7], titel, "Commit auf main (außerhalb „committet“), wartet auf das Release", st, ""); return
         af = [x[1] for x in andere if x[0] == "fremd"]
         if af: zweig(af); return
         ar = [x for x in andere if x[0] in ("bereich", "frueher")]
         if ar:
-            zweifel(ar[0][1][:7], "Commit %s steckt im Release, steht aber in keinem „committet“-Absatz" % ar[0][1][:7]); return
+            zweifel(ar[-1][1][:7], "Commit %s steckt im Release, steht aber in keinem „committet“-Absatz" % ar[-1][1][:7]); return   # (der letzte: der Abgleich steht nach dem Stand)
         return                         # In Progress ohne Commit: der Bau arbeitet daran; Wartet auf Prüfung: Auffangnetz
     neu = min(treffer, key=lambda s: (im_bereich.get(s, len(im_bereich)), s))   # neuester Treffer (Release vor früher)
     kurz = neu[:7]

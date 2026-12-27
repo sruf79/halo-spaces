@@ -177,7 +177,7 @@ Stunden, nur neon belegt: läuft trotzdem. Dann Arbeitskopie am Release-Stand un
 Bericht, das Skript schreibt, nachdem es Board und Issues neu gelesen hat (nur Offenes, seit der Prüfung Unverändertes):
 - **erledigt** nur, wenn jeder genannte Hash ein Commit auf `origin/main` ist und im Tag `v<version>` steckt (Board
   auch: derselbe Patch), keine Abnahme offen ist, ein Satz belegt, dass kein Punkt des Eintrags offen ist, und der Text
-  keine Sperre („ · wartet auf …“ in der Aufwandszeile) und keine Zeile „Offen:“ oder „Rest:“ hat (director 27.12.2026): Board Notiz „erledigt in vX.Y.Z (<Hash>), Aufräumen nach Release
+  keine Sperre („ · wartet auf …“ in der Aufwandszeile), keine Zeile „Offen:“ oder „Rest:“ und kein „Abnahme designer offen“ ohne spätere „abgenommen“ hat (director 27.12.2026): Board Notiz „erledigt in vX.Y.Z (<Hash>), Aufräumen nach Release
   …“ und Done (nie Reihen n/m, erkannt wie in Schritt 1, Tabelle „Reihe n/m“: Titel „Tests: …“ und Maße sind keine Reihen); Issue `gh issue close --reason completed` mit festem Text „Fixed in <erstes Release mit
   allen Hashes>. Thunderbird installs the update automatically. Thanks for reporting!“ (kein Text von Claude nach außen);
 - **rest**: neuer Eintrag für den Rest, der alte Done; **abnahme** (auch für „gebaut, nur die Prüfung am Gerät fehlt“):

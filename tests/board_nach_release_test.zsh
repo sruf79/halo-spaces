@@ -243,15 +243,18 @@ jq '.items |= map(select(.id | test("^PVTI_(main|fremd_|ohnehash|teste|unbel_|fg
 cd $R
 git checkout -q -b pz $G~1; git cherry-pick $G >/dev/null 2>&1; git commit -q --amend -m "Mail: auf main, vom Prüfzweig"; PZ=$(git rev-parse HEAD)   # (gleicher Patch wie G, G liegt auf main, in keinem Release)
 git checkout -q -b bz v1.0.0; BZ=$(c z.txt 1 "Mail: Suche")   # (gleicher Betreff wie E im Release, anderer Patch)
-git checkout -q main; cd $HIER
+git checkout -q main; RV0=$(c r.txt 1 "Mail: kommt und wird zurückgenommen"); git revert --no-edit $RV0 >/dev/null 2>&1; cd $HIER   # (auf main zurückgenommen)
 e7=${E[1,7]}
-jq --arg PZ ${PZ[1,7]} --arg BZ ${BZ[1,7]} --arg E $e7 --arg G ${G[1,7]} --arg W $w '.items += [
+jq --arg PZ ${PZ[1,7]} --arg BZ ${BZ[1,7]} --arg E $e7 --arg G ${G[1,7]} --arg W $w --arg RV ${RV0[1,7]} --arg B ${B[1,7]} '.items += [
  {id: "PVTI_p2_patch", status: "Wartet auf Prüfung", title: "Mail: Patch auf main", body: "committet auf pruef/pz (\($PZ))", statusSeit: "2026-11-01T08:00:00Z"},
  {id: "PVTI_p2_betreff", status: "Wartet auf Prüfung", title: "Mail: gleicher Betreff", body: "committet auf pruef/bz (\($BZ))", statusSeit: "2026-11-19T08:00:00Z"},
  {id: "PVTI_p2_andere", status: "Wartet auf Prüfung", title: "Mail: Hash ohne committet", body: "Zweig pruef/q, Commit \($E), gebaut"},
  {id: "PVTI_p2_vorrang", status: "Wartet auf Prüfung", title: "Mail: committet vor Stand", body: "Wo: mail.js (main \($E))\n\ncommittet auf pruef/pz (\($PZ))"},
  {id: "PVTI_n1_main", status: "Wartet auf Prüfung", title: "Mail: Stand und Commit auf main", body: "Fehlersuche, Stand \($E)\n\nZweig pruef/g, Commit \($G), gebaut"},
  {id: "PVTI_n1_zweig", status: "Wartet auf Prüfung", title: "Mail: Stand und Commit auf Zweig", body: "Fehlersuche, Stand \($E)\n\nZweig pruef/w, Commit \($W), gebaut", statusSeit: "2026-11-19T08:00:00Z"},
+ {id: "PVTI_rv_ip", status: "In Progress", title: "Mail: zurückgenommen, in Arbeit", body: "committet auf main (\($RV))"},
+ {id: "PVTI_rv_wp", status: "Wartet auf Prüfung", title: "Mail: zurückgenommen, gebaut", body: "committet auf main (\($RV))"},
+ {id: "PVTI_n3_letzter", status: "Wartet auf Prüfung", title: "Mail: Stand, dann Abgleich", body: "Fehlersuche, Stand \($E)\n\nAbgleich 27.12.: Commit \($B) steckt im Release"},
  {id: "PVTI_p2_todo", status: "Todo", title: "Mail: Stand in der Fehlersuche", body: "Fehlersuche, Stand \($E)"},
  {id: "PVTI_p3_ohne", status: "Wartet auf Prüfung", title: "Mail: ohne Commit", body: "gebaut am Laptop, nur die Prüfung am Gerät fehlt"}
 ]' $T/board.json > $T/x && mv $T/x $T/board.json
@@ -263,6 +266,9 @@ pruefe "Punkt 2: Wartet auf Prüfung, Hash nur außerhalb „committet“ im Rel
 pruefe "Punkt 2: „committet“-Hash geht vor einem Hash aus einem anderen Absatz („main <Hash>“ als Stand)" 'zeile "^wartet auf Release: PVTI_p2_vorrang " && ! zeile "^Zweifel: PVTI_p2_vorrang "'
 pruefe "Nachbesserung 1: außerhalb „committet“: Commit auf main geht vor Release-Stand → wartet auf Release" 'zeile "^wartet auf Release: PVTI_n1_main .*(${G[1,7]})" && ! zeile "^Zweifel: PVTI_n1_main "'
 pruefe "Nachbesserung 1: außerhalb „committet“: Commit nur auf einem Zweig geht vor Release-Stand → wartet auf Zweig" 'zeile "^wartet auf Zweig: PVTI_n1_zweig .*($w)" && ! zeile "^Zweifel: PVTI_n1_zweig "'
+pruefe "Nachbesserung b1: Commit auf main zurückgenommen, In Progress: unverändert, nicht „wartet auf Release“" '! zeile PVTI_rv_ip && ! grep -q PVTI_rv_ip $T/folge.log'
+pruefe "Nachbesserung b1: Commit auf main zurückgenommen, Wartet auf Prüfung: Entscheid „auf main zurückgenommen“" 'zeile "^Zweifel: PVTI_rv_wp .*Commit ${RV0[1,7]} auf main zurückgenommen" && ! zeile "^wartet auf Release: PVTI_rv_wp "'
+pruefe "Nachbesserung b3: mehrere Release-Hashes außerhalb „committet“: der letzte (Abgleich) wird genannt" 'zeile "^Zweifel: PVTI_n3_letzter .*Commit ${B[1,7]} steckt im Release"'
 pruefe "Punkt 2: Todo, Hash nur außerhalb „committet“ („Stand …“): unberührt" '! zeile PVTI_p2_todo && ! grep -q PVTI_p2_todo $T/folge.log $T/stand.tsv'
 pruefe "Punkt 3: Wartet auf Prüfung ohne jeden Commit: Auffangnetz, Entscheid in der Stand-Datei" 'zeile "^Zweifel: PVTI_p3_ohne .*Auffangnetz" && grep -q "^PVTI_p3_ohne[[:space:]]entscheid[[:space:]]" $T/stand.tsv'
 pruefe "Punkt 3: jeder Eintrag „Wartet auf Prüfung“ hat einen Ausgang" 'zeile "; Wartet auf Prüfung gesamt [0-9]*, davon ohne Ausgang 0$" && ! zeile "ohne Ausgang:"'

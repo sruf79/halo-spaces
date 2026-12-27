@@ -61,7 +61,7 @@ Urteil (genau eines je Eintrag bzw. Issue)
 - ausgelassen (nur Issues): nicht prüfbar (Grund). Das nächste Release prüft erneut. Für Board-Einträge gibt es kein
   „ausgelassen“: ist ein Board-Eintrag nicht prüfbar, wähle „maintainer“ (Entscheidung nötig) oder „abnahme“ (nur die
   Prüfung am Gerät fehlt).
-Nie „erledigt“ bei: Sperre „wartet auf …“ (Aufwandszeile) oder einem offenen Punkt im Text (Rest, offene Frage, ungeprüfter
+Nie „erledigt“ bei: Sperre „wartet auf …“ (Aufwandszeile) oder einem offenen Punkt im Text (Rest, offene Frage, „Abnahme designer offen“ ohne spätere „abgenommen“, ungeprüfter
 Teil; dafür „rest“, „abnahme“ oder „maintainer“), Reihen n/m (Titel mit n/m; Titel „Tests: …“ und Maße wie „125/150 %“ oder „30/24 px“ sind keine Reihen), Status „Wartet auf OK“, offener Abnahme („zur Abnahme“ ohne spätere
 „abgenommen“; dafür „abnahme“), Teil-Fix („teilweise“; dafür „rest“), Commit nur auf einem Neben- oder Prüfzweig (dafür
 „maintainer“), nur „Verhalten wirkt richtig“ ohne Commit, Abgelehntem ohne Ablehnung des Maintainers. Im Zweifel nicht „erledigt“. Ein Board-Eintrag, der nur durch eine

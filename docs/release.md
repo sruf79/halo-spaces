@@ -121,10 +121,14 @@ automatisch schließen“; M1 bis M3 mit Wortlaut des Maintainers in `ENTSCHEIDU
 
 **Schritt 1, ohne Claude:** Als letzten Schritt ruft `publish.sh` `tests/board-nach-release.zsh <version>` auf (alle
 Release-Wege enden dort: Nachtlauf, Release unter Tage, Zwischen-Release). Es liest das Board einmal und prüft **alle**
-offenen Einträge mit „committet“-Notiz gegen **alle** Releases bis `v<version>`, nur über den Commit-Hash in einem
-„committet“-Absatz (auch derselbe Patch nach Rebase oder Cherry-Pick) und über „(GitHub #n)“ im Commit gegen
-„GitHub #n“ im Titel, nie über Textähnlichkeit. Unberührt bleiben „Wartet auf OK“, „Pausiert“, „Fehlgeschlagen“ und
-Einträge mit Abnahme-Urteil Rest oder Mangel (die nimmt der Bau).
+offenen Einträge gegen **alle** Releases bis `v<version>`, mit einer Zuordnung für alle Status (director 27.12.2026 nach
+der Fable-Prüfung, Maintainer 27.12.2026 „wir brauchen hier endlich eine lösung, das muss absolute priorität haben“ und
+„ja aber warum so lange warten?“): Commit-Hash in einem „committet“-Absatz, sonst derselbe Patch (Patch-Tabelle bis zum
+Release und bis `origin/main`), sonst genau derselbe Betreff; Hashes aus anderen Absätzen nur bei „Wartet auf Prüfung“,
+nie bei Todo; dazu „(GitHub #n)“ im Commit gegen „GitHub #n“ im Titel. **Automatisch geschlossen** wird nur über einen
+„committet“-Hash, denselben Patch oder „GitHub #n“, nie über den Betreff oder Hashes anderer Absätze (die gehen in den
+Entscheid). Das Skript setzt nie „zurück auf Todo“. Unberührt bleiben „Wartet auf OK“, „Pausiert“, „Fehlgeschlagen“ und
+Einträge mit Abnahme-Urteil Rest oder Mangel (die nimmt der Bau; steht ein solcher auf „Wartet auf Prüfung“, Entscheid).
 
 | Fall | Ausgang | Wer |
 |---|---|---|
@@ -132,11 +136,17 @@ Einträge mit Abnahme-Urteil Rest oder Mangel (die nimmt der Bau).
 | Design, „zur Abnahme“ ohne Urteil | „Wartet auf Prüfung“ (die Abnahme je Lauf nimmt ihn) | Skript, dann designer |
 | Abnahme-Urteil Rest oder Mangel | kein Zweifel; „In Progress“, für den Bau wählbar | Bau-Lauf |
 | Reihe n/m, Schritt im Release | Notiz „Schritt n in vX.Y.Z enthalten“, „Wartet auf OK“ (Titel „Tests: …“ sind nie Reihen) | Skript, dann Maintainer |
-| Alle Commits auf main, noch kein Release | „Wartet auf Prüfung“ (wartet auf das Release) | Skript |
-| Commit seit über 3 Tagen nicht auf main | Notiz „zurück auf Todo: …“, Todo, ohne Fehlversuch | Skript, dann Bau-Lauf |
+| Alle Commits auf main (auch als gleicher Patch oder Betreff), noch kein Release | „wartet auf Release“ („In Progress“ wird „Wartet auf Prüfung“) | Skript |
+| Commit nur auf einem Zweig (oder „committet“ ohne Hash) | „wartet auf Zweig“, nach 7 Tagen (`BNR_ZWEIG_TAGE`, ab Statuswechsel) Entscheid | Skript, dann Lauf mit Claude |
+| Gleicher Betreff im Release, aber anderer Patch; bei „Wartet auf Prüfung“ Hash außerhalb „committet“ im Release | Entscheid-Schritt (Schritt 2) | Lauf mit Claude |
 | Klammer, alle Teile archiviert | Notiz „alle Teile erledigt, automatisch geschlossen“, Done | Skript |
 | Rest, Teil-Fix, Todo trotz Commit, Revert ohne Vermerk, neuere Arbeit nicht auf main | Entscheid-Schritt (Schritt 2) | Lauf mit Claude |
-| Zweifel älter als 3 Tage | AUFTRAG an den director mit Liste | director |
+| „Wartet auf Prüfung“ ohne einen der Ausgänge oben (Auffangnetz, auch mit vermerkter Rücknahme) | Entscheid-Schritt (Schritt 2) | Lauf mit Claude |
+| Zweifel älter als 3 Tage | AUFTRAG an den director mit Liste, je Eintrag und unverändertem Text einmal | director |
+
+Die Summenzeile endet auf „Wartet auf Prüfung gesamt n, davon ohne Ausgang m“ (m aus dem Export gegengezählt; m > 0 ist
+ein Fehler des Skripts und geht als Meldung an neon). „wartet auf Release“ und „wartet auf Zweig“ sind eigene, gezählte
+Ausgänge.
 
 **Frist** 3 Tage (`BNR_FRIST_TAGE`; M3, Maintainer 20.12.2026), auch für die Abnahme. **Stand-Datei**
 `~/halo-aufgaben/board-offen.tsv` (`HALO_BNR_STAND`), bei jedem echten Lauf neu geschrieben, je Eintrag ohne Ausgang
@@ -165,13 +175,22 @@ Stunden, nur neon belegt: läuft trotzdem. Dann Arbeitskopie am Release-Stand un
 (höchstens 180 Minuten, Gedächtnis `~/halo-nacht/aufraeumen-gedaechtnis.md`); Claude schreibt nur Ergebnisdatei und
 Bericht, das Skript schreibt, nachdem es Board und Issues neu gelesen hat (nur Offenes, seit der Prüfung Unverändertes):
 - **erledigt** nur, wenn jeder genannte Hash ein Commit auf `origin/main` ist und im Tag `v<version>` steckt (Board
-  auch: derselbe Patch) und keine Abnahme offen ist: Board Notiz „erledigt in vX.Y.Z (<Hash>), Aufräumen nach Release
+  auch: derselbe Patch), keine Abnahme offen ist, ein Satz belegt, dass kein Punkt des Eintrags offen ist, und der Text
+  keine Sperre („ · wartet auf …“ in der Aufwandszeile) und keine Zeile „Offen:“ oder „Rest:“ hat (director 27.12.2026): Board Notiz „erledigt in vX.Y.Z (<Hash>), Aufräumen nach Release
   …“ und Done (nie Reihen n/m, erkannt wie in Schritt 1, Tabelle „Reihe n/m“: Titel „Tests: …“ und Maße sind keine Reihen); Issue `gh issue close --reason completed` mit festem Text „Fixed in <erstes Release mit
   allen Hashes>. Thunderbird installs the update automatically. Thanks for reporting!“ (kein Text von Claude nach außen);
-- **rest**: neuer Eintrag für den Rest, der alte Done; **abnahme**: „Wartet auf Prüfung“; **zurueck**: Todo mit Grund;
+- **rest**: neuer Eintrag für den Rest, der alte Done; **abnahme**: „Wartet auf Prüfung“ (auch für „gebaut, nur die
+  Prüfung am Gerät fehlt“); **zurueck**: Todo mit Grund (nur dieses Urteil setzt Todo, nie das Skript in Schritt 1);
 - **maintainer**: „Wartet auf OK“ und Ja/Nein-Frage nach `~/halo-aufgaben/aufraeumen-maintainer.md` (Morgenbrief,
   [handeln]), Notiz „Entscheidung fehlt seit <Datum>: <Frage>“;
-- **offen**/**ausgelassen**: nur Bericht; was danach über der Frist in der Stand-Datei steht, meldet Schritt 1 beim nächsten Release dem director.
+- **offen**/**ausgelassen**: nur für Issues, nur Bericht; bei Board-Einträgen zählen sie als „Board ohne Urteil“ (der
+  Eintrag kommt beim nächsten Release wieder); was danach über der Frist in der Stand-Datei steht, meldet Schritt 1 dem director.
+
+**Ein Urteil je unverändertem Text** (director 27.12.2026): Nach jedem geschriebenen Urteil (maintainer, abnahme,
+zurueck) und nach jedem Auftrag an den director steht eine Zeile in `~/halo-nacht/aufraeumen-gefragt.txt`; ein Eintrag mit
+unverändertem Text (ohne die Notizen der Abläufe nach dem Release) kommt weder wieder in den Auftrag an Opus noch wieder
+zum director. **Portionen:** je 60 Board-Einträge (`AUF_PORTION`) eine Claude-Runde, alle zusammen höchstens 180 Minuten
+(`AUF_DAUER`); was nicht passt, bleibt fürs nächste Release.
 Schließen wegen Inaktivität bleibt bei `tests/inaktivitaet.sh` und der GitHub-Routine. Board nicht lesbar: nichts tun,
 Meldung an neon; Issues nicht lesbar: nur das Board. Protokoll `~/halo-nacht/aufraeumen-nach-release.log` (geschlossene
 Issues zusätzlich `aufraeumen-issues.log`), Bericht `~/halo-berichte/<datum>-aufraeumen-v<version>.md`. Test:

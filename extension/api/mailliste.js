@@ -1764,14 +1764,15 @@ class EnhancerMailliste {
 
   // Senden im Hintergrund: scheitert eine Mail aus dem Postausgang, wie Apple
   // Mail einen Dialog zeigen (Thunderbird nennt den Fehler sonst nur in der
-  // Aktivitätsanzeige); „Postausgang zeigen“ öffnet den Ordner im Hauptfenster
+  // Aktivitätsanzeige); „Postausgang zeigen“ öffnet den Ordner im Hauptfenster.
+  // true, sobald der Dialog angemeldet ist (erst dann Senden im Hintergrund)
   sendErrors() {
     let sendLater;
     try {
       sendLater = Cc["@mozilla.org/messengercompose/sendlater;1"].getService(Ci.nsIMsgSendLater);
     } catch (e) {
       log("send errors error", e);
-      return;
+      return false;
     }
     const listener = {
       QueryInterface: ChromeUtils.generateQI(["nsIMsgSendLaterListener"]),
@@ -1786,6 +1787,7 @@ class EnhancerMailliste {
     sendLater.addListener(listener);
     this.sendErrorListener = listener;
     this.restorers.push(() => sendLater.removeListener(listener));
+    return true;
   }
 
   async showSendError(hdr, message) {

@@ -47817,7 +47817,8 @@ Neu
         res = m.js(ENH_JS + '''
           const P = "mailnews.show_send_progress", S = "extensions.mailcards.sendProgressSaved";
           const restart = () => Cu.evalInSandbox("enhancer = new CardEnhancer({}); enhancer.start();", g);
-          const out = { on: Services.prefs.getBoolPref(P) };
+          // nur als Vorgabe: wirksam, aber kein Nutzerwert im Profil (nach einem Start ohne halo.spaces von selbst weg)
+          const out = { on: Services.prefs.getBoolPref(P), onUser: Services.prefs.prefHasUserValue(P) };
           enh.stop();
           out.off = { value: Services.prefs.getBoolPref(P), user: Services.prefs.prefHasUserValue(P), saved: Services.prefs.prefHasUserValue(S) };
           // vom Nutzer abgeschaltet: bleibt nach dem Ausschalten aus
@@ -47833,6 +47834,7 @@ Neu
           const B = "mailnews.sendInBackground";
           const e3 = Cu.evalInSandbox("enhancer", g);
           out.bg = Services.prefs.getBoolPref(B);
+          out.bgUser = Services.prefs.prefHasUserValue(B);
           const seen = [];
           e3.showSendError = async (hdr, message) => seen.push(message);
           e3.sendErrorListener?.onMessageSendError(1, null, 0x80004005, "Testfehler");
@@ -47842,13 +47844,20 @@ Neu
           out.bgOff = { value: Services.prefs.getBoolPref(B), user: Services.prefs.prefHasUserValue(B) };
           restart();
           out.bg2 = Services.prefs.getBoolPref(B);
+          // alter Nutzerwert einer früheren Fassung (Merker vorhanden): einmalig entfernt, als Vorgabe weiter wirksam
+          Cu.evalInSandbox("enhancer", g).stop();
+          Services.prefs.setBoolPref(S, true);
+          Services.prefs.setBoolPref(P, false);
+          restart();
+          out.mig = { value: Services.prefs.getBoolPref(P), user: Services.prefs.prefHasUserValue(P), saved: Services.prefs.prefHasUserValue(S) };
           await toMail();
           return out;''')
-        ok = (res["on"] is False and res["off"] == {"value": True, "user": False, "saved": False}
+        ok = (res["on"] is False and res["onUser"] is False and res["off"] == {"value": True, "user": False, "saved": False}
               and res["on2"] is False and res["off2"] is False and res["on3"] is False
-              and res["bg"] is True and res["seen"] == ["Testfehler"] and res["bgOff"] == {"value": False, "user": False} and res["bg2"] is True)
+              and res["bg"] is True and res["seen"] == ["Testfehler"] and res["bgOff"] == {"value": False, "user": False} and res["bg2"] is True
+              and res["bgUser"] is False and res["mig"] == {"value": False, "user": False, "saved": False})
         return ok, f"{res}"
-    check("Verfassen: kein Fortschrittsfenster, Senden im Hintergrund mit eigener Fehlermeldung; Ausschalten stellt die vorherigen Werte wieder her", send_progress, results)
+    check("Verfassen: kein Fortschrittsfenster, Senden im Hintergrund mit eigener Fehlermeldung, beides nur als Vorgabe ohne Nutzerwert; Ausschalten stellt die vorherigen Werte wieder her", send_progress, results)
 
     def local_collapse():
         # „Auf meinem Mac“ klappt auch nach einer Suche zu: der eigene Suchordner

@@ -55,7 +55,7 @@ test("startBasics: wirft syncListView, laufen die folgenden Schritte (zwei Karte
   e.startBasics();
   assert.equal(prefs.get("mail.threadpane.cardsview.rowcount"), 2);
   assert.equal(prefs.get("extensions.mailcards.searchApplied"), true);
-  assert.equal(prefs.get("mailnews.sendInBackground"), true);
+  assert.equal(prefs.has("mailnews.sendInBackground"), false, "Senden im Hintergrund nur als Vorgabe, kein Nutzerwert");
   assert.deepEqual(zeilen.filter(z => z[0] == "start step error").map(z => z[1]), ["syncListView"]);
 });
 

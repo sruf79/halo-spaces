@@ -162,7 +162,7 @@ function werkstatt({ panne = "", fertig = FERTIG, typ = "imap" } = {}) {
     return true;
   };
   context.MailServices.folderLookup = { getFolderForURL: uri => (uri == "entwuerfe" ? entwuerfe : null) };
-  const horcher = new Map(), kopf = new Map();
+  const horcher = new Map(), kopf = new Map(), bauten = new Set();
   const fields = {
     draftId: "", messageId: "", forcePlainText: false, useMultipartAlternative: false,
     setHeader: (k, v) => kopf.set(k.toLowerCase(), v), deleteHeader: k => kopf.delete(k.toLowerCase()),
@@ -188,9 +188,16 @@ function werkstatt({ panne = "", fertig = FERTIG, typ = "imap" } = {}) {
         if (lage.panne == "senden") {
           return;
         }
-        fields.messageId = "<fertig@x>";
+        // wie Thunderbird: Message-ID des Fensters geleert, beim Bau neu erzeugt und ins Fenster zurückgeschrieben
+        // (erster Bau „fertig@x“, jeder weitere eine neue)
+        const id = fields.messageId == "<fertig@x>" || bauten.has("fertig@x") ? `fertig${bauten.size + 1}@x` : "fertig@x";
+        bauten.add(id);
+        fields.messageId = `<${id}>`;
         fields.forcePlainText = true;
-        postausgang.lege("fertig@x", "X-Mozilla-Status: 0800\r\n" + fertig, { origURIs: "mail#1", queuedDisposition: "replied" }).flags = 0x800;
+        if (lage.nachBau) {
+          lage.nachBau(id);
+        }
+        postausgang.lege(id, "X-Mozilla-Status: 0800\r\n" + fertig.replace("<fertig@x>", `<${id}>`), { origURIs: "mail#1", queuedDisposition: "replied" }).flags = 0x800;
         win.gContentChanged = false;
         win.close();
         return;
@@ -388,7 +395,8 @@ test("Später senden: liegt im Postausgang eine Kopie ohne Merker, wird trotzdem
   w.win.gMsgCompose.compFields.messageId = "<fertig@x>";
   assert.equal(await w.SendLater.schedule(w.win, new Date(Date.now() + 60000)), true);
   assert.equal(w.hinweise.includes(HINWEIS_KOPIE), false);
-  assert.equal(byteText(w.dateien.get("/p/halo-spaces/send-later/plan-1.eml")), FERTIG);
+  // Thunderbird baut mit neuer Message-ID: nur diese Kopie ist die eigene
+  assert.equal(byteText(w.dateien.get("/p/halo-spaces/send-later/plan-1.eml")), FERTIG.replace("fertig@x", "fertig1@x"));
   assert.deepEqual(w.postausgang.mails.map(m => m.raw.slice(24)), [alt]); // die vorhandene Mail wird nicht angefasst
 });
 
@@ -1087,20 +1095,17 @@ test("Später senden: verschlüsselter Alt-Entwurf mit Nachweis – nicht gesend
 
 test("Später senden: lässt sich der Postausgang vor dem Bau nicht lesen, wird trotzdem geplant", async () => {
   const w = werkstatt();
-  const lesen = w.postausgang.msgDatabase.enumerateMessages;
-  let erster = true;
-  w.postausgang.msgDatabase.enumerateMessages = () => {
-    if (erster) {
-      erster = false;
-      throw new Error("NS_ERROR_NOT_INITIALIZED");
-    }
-    return lesen();
-  };
+  w.context.setTimeout = f => setTimeout(f, 0);
+  w.SendLater.reindexLimit = 20;
+  const db = w.postausgang.msgDatabase;
+  let vorBau = true;
+  Object.defineProperty(w.postausgang, "msgDatabase", { get() { if (vorBau) throw new Error("NS_ERROR_NOT_INITIALIZED"); return db; } });
+  w.lage.nachBau = () => { vorBau = false; };
   assert.equal(await w.SendLater.schedule(w.win, new Date(Date.now() + 60000)), true);
   assert.deepEqual([w.postausgang.mails.length, w.SendLater.jobs.size, w.win.closed], [0, 1, true]);
 });
 
-test("Später senden: scheitert das Planen, und die Kopie ist nicht zu löschen, ohne dass ein Merker entsteht, heißt der Hinweis, sie selbst zu löschen", async () => {
+test("Später senden: ist die eben gebaute Kopie weder lesbar noch zu löschen, bleibt ein Merker ohne Datei (geht nie hinaus), der Hinweis nennt das automatische Entfernen", async () => {
   const w = werkstatt();
   w.context.setTimeout = f => setTimeout(f, 0);
   w.postausgang.deleteMessages = () => {}; // Kopie bleibt liegen
@@ -1108,10 +1113,11 @@ test("Später senden: scheitert das Planen, und die Kopie ist nicht zu löschen,
     throw new Error("message not readable"); // scheitert vor dem Merker
   };
   assert.equal(await w.SendLater.schedule(w.win, new Date(Date.now() + 60000)), false);
-  assert.deepEqual([w.postausgang.mails.length, (w.SendLater.jobs?.size ?? 0), w.dateien.size, w.hinweise, w.win.closed], [1, 0, 0, [HINWEIS_OHNE_MERKER], false]);
+  assert.deepEqual([w.postausgang.mails.length, (w.SendLater.jobs?.size ?? 0), w.dateien.size, w.hinweise, w.win.closed], [1, 1, 1, [HINWEIS_KOPIE], false]);
+  assert.deepEqual([...w.SendLater.jobs.values()].map(j => [j.stale, j.copy, j.messageId]), [[true, "fertig@x", ""]]);
 });
 
-test("Später senden: baut Thunderbird still nichts und liegt schon eine eigene Mail mit gleicher Message-ID im Postausgang, ist nichts geplant und seine Mail unberührt", async () => {
+test("Später senden: baut Thunderbird still nichts (Message-ID des Fensters unverändert) und liegt eine Mail mit dieser Message-ID im Postausgang, ist nichts geplant und die Mail unberührt", async () => {
   const w = werkstatt();
   const eigene = FERTIG.replace("Hallo", "Eigene");
   legeKopie(w, "fertig@x", eigene);
@@ -1360,4 +1366,167 @@ test("Später senden, Kopieren: hängt der Abschluss beim Retten, bleibt der Auf
     readJob: async () => MAIL, localFolder: () => k.entwuerfe, dropJob: async () => { throw new Error("Auftrag darf nicht fallen"); }, notify: () => { throw new Error("kein Hinweis"); },
   }), { id: "j" }), undefined);
   assert.equal(k.aufrufe.length, 1);
+});
+
+// Index des Postausgangs fehlt oder ist veraltet (NS_MSG_ERROR_FOLDER_SUMMARY_OUT_OF_DATE); die eigene Kopie erkennt
+// allein die Message-ID, die Thunderbird für diesen Bau erzeugt und ins Fenster zurückschreibt. Reine Funktionen
+test("Später senden: Message-ID der Kopie nur, wenn Thunderbird nach dem Bau eine neue ins Fenster geschrieben hat", () => {
+  const { sendLaterBuiltId } = lade();
+  assert.equal(sendLaterBuiltId("<entwurf1@x>", "<neu@x>"), "neu@x");
+  assert.equal(sendLaterBuiltId("", " <neu@x> "), "neu@x");
+  // leer oder wie vorher: nichts gebaut oder unklar
+  assert.deepEqual([sendLaterBuiltId("<a@x>", "<a@x>"), sendLaterBuiltId("a@x", "<a@x>"), sendLaterBuiltId("<a@x>", ""), sendLaterBuiltId("", null)], ["", "", "", ""]);
+});
+
+test("Später senden: Merker ohne Datei geht nie hinaus und trägt nur die Message-ID der Kopie; gelöscht wird allein nach ihr", () => {
+  const { sendLaterCopyMarker, sendLaterCopyHits } = lade();
+  assert.deepEqual({ ...sendLaterCopyMarker("p1", 5, "m@x") }, { id: "p1", at: 5, messageId: "", folder: "", stale: true, copy: "m@x" });
+  assert.equal(sendLaterCopyMarker("p1", 5, "").copy, true);
+  const mails = [{ messageId: "m@x" }, { messageId: "n@x" }, { messageId: "" }];
+  assert.deepEqual([...sendLaterCopyHits(mails, "m@x")], [mails[0]]);
+  assert.deepEqual([[...sendLaterCopyHits(mails, true)], [...sendLaterCopyHits(mails, "")]], [[], []]);
+});
+
+test("Später senden: neu planen gesperrt nur, solange ein Merker die Message-ID aus dem Vermerk am Fenster trägt", () => {
+  const { sendLaterLocked } = lade();
+  const jobs = [{ copy: "m@x" }, { copy: true }, {}];
+  assert.equal(sendLaterLocked(jobs, "m@x"), true);
+  assert.deepEqual([sendLaterLocked(jobs, "n@x"), sendLaterLocked(jobs, null), sendLaterLocked(jobs, ""), sendLaterLocked([], "m@x")], [false, false, false, false]);
+});
+
+// Ablauf: Postausgang nach dem Bau nicht lesbar (Index fehlt und lässt sich nicht neu aufbauen)
+async function ohneIndex({ vorher = true } = {}) {
+  const w = werkstatt();
+  w.context.setTimeout = f => setTimeout(f, 0);
+  w.SendLater.reindexLimit = 20;
+  const db = w.postausgang.msgDatabase;
+  w.lage.lesbar = vorher;
+  Object.defineProperty(w.postausgang, "msgDatabase", {
+    get() {
+      if (!w.lage.lesbar) {
+        throw new Error("NS_MSG_ERROR_FOLDER_SUMMARY_OUT_OF_DATE");
+      }
+      return db;
+    },
+  });
+  w.eigene = FERTIG.replace("fertig@x", "eigene@x");
+  legeKopie(w, "eigene@x", w.eigene); // vom Nutzer selbst abgelegt
+  w.lage.nachBau = () => {
+    w.lage.lesbar = false; // nach dem Bau wirft der Index
+  };
+  assert.equal(await w.SendLater.schedule(w.win, new Date(Date.now() + 60000)), false);
+  w.lage.nachBau = null;
+  return w;
+}
+
+for (const vorher of [true, false]) {
+  test(`Später senden ohne Index des Postausgangs: bleibt er nach dem Bau unlesbar, bleibt ein Merker mit der Message-ID der Kopie, Hinweis, Fenster offen; danach räumt er nur diese Kopie (Postausgang vor dem Bau ${vorher ? "lesbar" : "nicht lesbar"})`, async () => {
+    const w = await ohneIndex({ vorher });
+    assert.deepEqual([w.win.closed, w.hinweise, w.entwuerfe.mails.length, w.win.__mcCopyId], [false, [HINWEIS_KOPIE], 0, "fertig@x"]);
+    assert.deepEqual([...w.SendLater.jobs.values()].map(j => [j.stale, j.copy, j.messageId]), [[true, "fertig@x", ""]]);
+    assert.deepEqual([...w.dateien.keys()].filter(k => k.endsWith(".eml")), []); // nur der Merker, keine Datei, die hinausginge
+    // solange der Index unlesbar ist: nichts gelöscht, der Merker bleibt
+    await w.SendLater.check();
+    assert.deepEqual([w.postausgang.mails.length, w.SendLater.jobs.size], [2, 1]);
+    // wieder lesbar: clearCopies nimmt allein die Mail mit der Message-ID der Kopie heraus, danach den Merker
+    w.lage.lesbar = true;
+    await w.SendLater.check();
+    await w.SendLater.check();
+    assert.deepEqual([w.postausgang.mails.map(m => m.raw.slice(24)), w.SendLater.jobs.size, w.dateien.size, w.gesendet], [[w.eigene], 0, 0, []]);
+    // danach klappt das Planen im selben Fenster, mit neuer Message-ID
+    assert.equal(await w.SendLater.schedule(w.win, new Date(Date.now() + 60000)), true);
+    assert.deepEqual(w.postausgang.mails.map(m => m.raw.slice(24)), [w.eigene]);
+  });
+}
+
+test("Später senden ohne Index des Postausgangs: hat der Nutzer die Kopie selbst gelöscht, fällt der Merker erst, wenn der Postausgang lesbar war", async () => {
+  const w = await ohneIndex();
+  w.postausgang.mails.splice(w.postausgang.mails.findIndex(m => m.messageId == "fertig@x"), 1);
+  await w.SendLater.check();
+  assert.equal(w.SendLater.jobs.size, 1); // noch nicht lesbar: nicht sicher, dass keine Kopie mehr liegt
+  w.lage.lesbar = true;
+  await w.SendLater.check();
+  assert.deepEqual([w.postausgang.mails.map(m => m.raw.slice(24)), w.SendLater.jobs.size, w.gesendet], [[w.eigene], 0, []]);
+});
+
+test("Später senden ohne Index des Postausgangs: sendet der Nutzer danach aus demselben Fenster selbst später, bekommt seine Mail eine neue Message-ID, der Merker räumt sie nie", async () => {
+  const w = await ohneIndex();
+  // Thunderbirds eigenes „Später senden“ im selben Fenster (Merker liegt noch)
+  w.lage.lesbar = true;
+  await w.win.GenericSendMessage(1);
+  const neu = w.postausgang.mails.at(-1);
+  assert.notEqual(neu.messageId, "fertig@x");
+  assert.equal(neu.messageId, w.win.gMsgCompose.compFields.messageId.replace(/^<|>$/g, ""));
+  await w.SendLater.check();
+  await w.SendLater.check();
+  assert.deepEqual([w.postausgang.mails.map(m => m.messageId).sort(), w.SendLater.jobs.size], [["eigene@x", neu.messageId].sort(), 0]);
+});
+
+test("Später senden: sperrt der Merker, gilt das auch nach einem (automatischen) Speichern des Entwurfs mit neuer Message-ID", async () => {
+  const w = await ohneIndex();
+  await w.win.GenericSendMessage(4); // Entwurf gespeichert: Thunderbird erneuert die Message-ID des Fensters
+  assert.equal(w.win.gMsgCompose.compFields.messageId, "<entwurf1@x>");
+  const senden = w.ablauf.filter(a => a == "senden").length;
+  assert.equal(await w.SendLater.schedule(w.win, new Date(Date.now() + 60000)), false);
+  assert.deepEqual([w.ablauf.filter(a => a == "senden").length - senden, w.hinweise.at(-1), w.SendLater.jobs.size], [0, HINWEIS_KOPIE, 1]);
+});
+
+test("Später senden: schreibt Thunderbird keine neue Message-ID ins Fenster, wird keine Mail angefasst; ist der Postausgang nicht lesbar, soll der Nutzer sie selbst löschen", async () => {
+  const w = werkstatt();
+  w.context.setTimeout = f => setTimeout(f, 0);
+  w.SendLater.reindexLimit = 20;
+  w.win.gMsgCompose.compFields.messageId = "<alt@x>";
+  legeKopie(w, "alt@x", FERTIG.replace("fertig@x", "alt@x"));
+  const senden = w.win.GenericSendMessage;
+  w.win.GenericSendMessage = async modus => {
+    await senden(modus);
+    if (modus == 1) {
+      w.win.gMsgCompose.compFields.messageId = "<alt@x>"; // unklar: dieselbe wie vorher
+    }
+  };
+  assert.equal(await w.SendLater.schedule(w.win, new Date(Date.now() + 60000)), false);
+  assert.deepEqual([w.postausgang.mails.length, w.SendLater.jobs?.size ?? 0, w.hinweise, w.win.closed], [2, 0, ["This message could not be scheduled. It is still open and has not been sent."], false]);
+  // Postausgang danach nicht lesbar
+  const v = werkstatt();
+  v.context.setTimeout = f => setTimeout(f, 0);
+  v.SendLater.reindexLimit = 20;
+  const db = v.postausgang.msgDatabase;
+  let lesbar = true;
+  Object.defineProperty(v.postausgang, "msgDatabase", { get() { if (!lesbar) throw new Error("NS_MSG_ERROR_FOLDER_SUMMARY_OUT_OF_DATE"); return db; } });
+  const s2 = v.win.GenericSendMessage;
+  v.win.GenericSendMessage = async modus => {
+    await s2(modus);
+    if (modus == 1) {
+      v.win.gMsgCompose.compFields.messageId = "";
+      lesbar = false;
+    }
+  };
+  assert.equal(await v.SendLater.schedule(v.win, new Date(Date.now() + 60000)), false);
+  assert.deepEqual([v.postausgang.mails.length, v.SendLater.jobs?.size ?? 0, v.hinweise, v.win.__mcCopyId ?? null], [1, 0, [HINWEIS_OHNE_MERKER], null]);
+});
+
+test("Später senden: fehlt der Index des Postausgangs nur kurz (neu aufgebaut), klappt das Planen ohne Hinweis und ohne Merker", async () => {
+  const w = werkstatt();
+  w.context.setTimeout = f => setTimeout(f, 0);
+  const db = w.postausgang.msgDatabase;
+  let fehlt = 0;
+  Object.defineProperty(w.postausgang, "msgDatabase", {
+    get() {
+      if (fehlt > 0) {
+        fehlt--;
+        throw new Error("NS_MSG_ERROR_FOLDER_SUMMARY_OUT_OF_DATE");
+      }
+      return db;
+    },
+  });
+  w.postausgang.updateFolder = () => {}; // kein lokaler Ordner in der Attrappe: Thunderbird baut beim Lesen neu auf
+  const senden = w.win.GenericSendMessage;
+  w.win.GenericSendMessage = async modus => {
+    await senden(modus);
+    if (modus == 1) {
+      fehlt = 2;
+    }
+  };
+  assert.equal(await w.SendLater.schedule(w.win, new Date(Date.now() + 60000)), true);
+  assert.deepEqual([w.hinweise, w.postausgang.mails.length, [...w.SendLater.jobs.values()].map(j => !!j.copy)], [[], 0, [false]]);
 });

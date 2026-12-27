@@ -188,3 +188,36 @@ test("Absenderbild: localOnly-Suche merkt nach dem Umschalten des Schalters nich
   assert.equal(r.byEmail.has("x@firma-beispiel.at"), false);
   assert.equal(r.peek("x@firma-beispiel.at"), undefined);
 });
+
+test("Absenderbild: Hauptdomain unter einer Anbieter-Endung erkannt, übliche zweite Ebene nicht", () => {
+  const { anbieterName } = lade();
+  for (const d of ["kennung.github.io", "kennung.dyndns.org", "kennung.blogspot.com", "a.b.herokuapp.com", "kennung.netlify.app."]) {
+    assert.equal(anbieterName(d), true, d);
+  }
+  for (const d of ["firma-beispiel.at", "example.co.uk", "shop.com.au", "amt.gv.at", "github.io", "brave.app", "", undefined]) {
+    assert.equal(anbieterName(d), false, String(d));
+  }
+});
+
+test("Absenderbild: kein Abruf für Anbieter-Endungen, gewöhnliche Firmen-Domain wie bisher", async () => {
+  const { AvatarResolver } = lade();
+  const neu = () => {
+    const r = Object.create(AvatarResolver.prototype);
+    r.getWindow = () => ({});
+    r.domainPending = new Map();
+    r.abgerufen = [];
+    r.cache = { loaded: Promise.resolve(), get: () => undefined, set() {} };
+    r.normalize = async (s) => s;
+    r.bimi = async (win, org) => { r.abgerufen.push(`bimi ${org}`); return null; };
+    r.siteIcon = async (win, org) => { r.abgerufen.push(`seite ${org}`); return null; };
+    return r;
+  };
+  const a = neu();
+  assert.equal(await a.domainLogo("kennung.github.io", "kennung.github.io"), null);
+  assert.equal(await a.domainLogo("mail.kennung.dyndns.org", "kennung.dyndns.org"), null);
+  assert.deepEqual(a.abgerufen, []);
+  const b = neu();
+  await b.domainLogo("mail.firma-beispiel.at", "firma-beispiel.at");
+  await b.domainLogo("example.co.uk", "example.co.uk");
+  assert.deepEqual(b.abgerufen, ["bimi firma-beispiel.at", "seite firma-beispiel.at", "bimi example.co.uk", "seite example.co.uk"]);
+});

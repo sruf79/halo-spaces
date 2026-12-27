@@ -142,6 +142,23 @@ function orgDomain(domain) {
     : lastTwo;
 }
 
+// Hauptdomain unter einer Anbieter-Endung (DynDNS, Hosting, Blogdienste: kennung.github.io, kennung.dyndns.org):
+// Die Liste der Domain-Endungen führt solche Anbieter wie Länder-Endungen, jede Kennung gilt dort als eigene
+// Hauptdomain. Mehrteilige Endungen sind Anbieter, außer der üblichen zweiten Ebene unter einer Länder-Endung (co.uk).
+const LAND_ZWEITE_EBENE = new Set([
+  "co", "com", "net", "org", "or", "ac", "gv", "gov", "go", "gob", "gouv", "govt", "edu", "ed", "ne", "nom", "ltd",
+  "plc", "me", "sch", "mil", "info", "biz", "int", "nic", "gen", "ind", "firm", "nhs", "lg", "gr", "ad", "re", "tm",
+  "pro", "asso", "web", "art", "k12", "school", "police",
+]);
+function anbieterName(org) {
+  const labels = String(org || "").toLowerCase().replace(/\.$/, "").split(".").filter(Boolean);
+  if (labels.length < 3) {
+    return false;
+  }
+  const endung = labels.slice(1);
+  return !(endung.length == 2 && endung[1].length == 2 && LAND_ZWEITE_EBENE.has(endung[0]));
+}
+
 // Merkliste der Vorschau-Anfragen (mailkarten.js requestPreview): ein Eintrag steht nur, solange die Anfrage läuft.
 // Endet sie mit Text, verschwindet er; endet sie ohne Text, bleibt er für die Wartezeit (retryMs) stehen und gibt
 // die Mail danach wieder frei. Obergrenze: ältester Eintrag zuerst weg.
@@ -1743,7 +1760,8 @@ class AvatarResolver {
       }
       return { src: cached.src, small: false, source: cached.source };
     }
-    if (localOnly) {
+    // Anbieter-Endung: die Kennung vergibt der Absender selbst, daher kein Abruf (Initialen)
+    if (localOnly || anbieterName(org)) {
       return null;
     }
     if (!this.domainPending.has(key)) {

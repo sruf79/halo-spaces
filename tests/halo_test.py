@@ -40709,7 +40709,8 @@ Neu
             } else {
             // Suche im ersten Tab: sie bleibt, bis der zweite wieder vorne ist
             await nach(0); bar().focus();
-            bar().overrideSearchTerm("okapix"); bar().dispatchEvent(new w.CustomEvent("search", { detail: "okapix", cancelable: true }));
+            // wie die Eingabetaste über Thunderbirds Formular: kein liegengebliebener 250-ms-Zeitgeber, der nach dem Tab-Wechsel im anderen Tab meldet
+            input().value = "okapix"; input().form.requestSubmit();
             await bis(() => treffer(a0), "Suche im ersten Tab", 8000);
             await nach(1); bar().focus(); tippe("tukanix"); tm.switchToTab(0); await abwarten();
             out.eigene = [treffer(a0), inSuche(a1)];

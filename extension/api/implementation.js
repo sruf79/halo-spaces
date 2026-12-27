@@ -11145,6 +11145,13 @@ function nachrueckNeu(b, alt) {
   }
   return n;
 }
+// Flüchtige Zustandsklassen einer Zeile (Anheben und Halten beim Ziehen mit dem Finger, Ablageziel beim Ziehen): das
+// Abbild beim Nachrücken übernimmt sie nicht, sonst bliebe Fläche und Schatten der gehaltenen Karte im Abbild stehen.
+// Auswahl, Gelesen, Markierung und Aufbau (selected, current, unread, flagged, children, collapsed …) bleiben
+const NACHRUECK_FLUECHTIG = ["mc-touch-lift", "mc-touch-held", "mc-touch-drop", "drop-target"];
+function nachrueckKlassen(className) {
+  return String(className || "").split(/\s+/).filter(k => k && !NACHRUECK_FLUECHTIG.includes(k)).join(" ");
+}
 // Versatz der Karte auf Platz neu in px zur Zeit t; mehrere laufende Bewegungen addieren sich ohne Sprung
 function nachrueckVersatz(bs, neu, t, H) {
   let y = 0, i = neu;
@@ -11322,7 +11329,7 @@ function hookNachruecken(a3, restorers) {
   const abbildBauen = row => {
     const tr = doc.createElement("tr");
     tr.setAttribute("is", "thread-card"); // nachträglich gesetzt: kein eigenes Element, hängt keine Vorlage an
-    tr.className = row.className;
+    tr.className = nachrueckKlassen(row.className);
     for (const at of row.attributes) {
       if (at.name.startsWith("data-") || at.name == "aria-selected") {
         tr.setAttribute(at.name, at.value);

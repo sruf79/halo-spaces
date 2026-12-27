@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { lade } from "./lader.mjs";
 
 const { NACHRUECK_MS, nachrueckWeg, nachrueckVersatz, nachrueckAbbild, nachrueckVergleich, nachrueckOeffnen, nachrueckAnmelden,
-  nachrueckAbmelden, nachrueckWarte } = lade();
+  nachrueckAbmelden, nachrueckWarte, NACHRUECK_FLUECHTIG, nachrueckKlassen } = lade();
 
 test("nachrueckWeg: 0 am Anfang, 1 am Ende, streng steigend, sanfter Anlauf", () => {
   assert.equal(NACHRUECK_MS, 340);
@@ -207,4 +207,16 @@ test("nachrueckAnmelden/nachrueckWarte/nachrueckAbmelden: Wischen meldet vorher 
   const b = { t: 0, dauer: NACHRUECK_MS, warte: 100, weg: [1], dazu: [], klemm: 0 };
   assert.equal(nachrueckVersatz([b], 1, 100, H).y, H);
   assert.equal(nachrueckVersatz([b], 1, 100 + NACHRUECK_MS, H).y, 0);
+});
+
+test("nachrueckKlassen: Abbild ohne flüchtige Zustände (Finger, Ziehen), Auswahl und Gelesen bleiben", () => {
+  assert.equal(nachrueckKlassen("card-layout selected current unread mc-touch-held mc-touch-lift flagged"),
+    "card-layout selected current unread flagged");
+  assert.equal(nachrueckKlassen("children collapsed drop-target mc-touch-drop"), "children collapsed");
+  assert.equal(nachrueckKlassen("  read   new "), "read new");
+  assert.equal(nachrueckKlassen(""), "");
+  assert.equal(nachrueckKlassen(undefined), "");
+  for (const k of NACHRUECK_FLUECHTIG) {
+    assert.equal(nachrueckKlassen(`selected ${k}`), "selected", k);
+  }
 });

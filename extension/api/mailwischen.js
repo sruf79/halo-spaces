@@ -397,6 +397,29 @@ class EnhancerMailwischen {
     const mozBeobachter = { observe: () => mozSchalten() };
     Services.prefs.addObserver(WISCH_LOG_PREF, mozBeobachter);
     mozSchalten();
+    // Beobachter und Hörer an haupt abmelden; beim Schließen des Fensters (unload) und im Restorer, mehrfach harmlos.
+    // addWinRestorer führt beim unload nichts aus: ohne diesen Weg hielte der Beobachter win (und damit geschlossene
+    // Tabs) über die Closure fest
+    let mozAbgemeldet = false;
+    const mozAbmelden = () => {
+      if (!mozAbgemeldet) {
+        mozAbgemeldet = true;
+        try {
+          Services.prefs.removeObserver(WISCH_LOG_PREF, mozBeobachter);
+        } catch {} // gewollt: schon abgemeldet
+      }
+      if (mozDran) {
+        mozDran = false;
+        for (const { z, f } of mozZiele) {
+          for (const typ of WISCH_MOZ) {
+            try {
+              z.removeEventListener(typ, f, { capture: true });
+            } catch {} // gewollt: Fenster schon zerstört
+          }
+        }
+      }
+    };
+    win.addEventListener("unload", mozAbmelden, { once: true });
 
     const karteSetzen = (karte, x, op = 1) => {
       if (!karte) {
@@ -1061,15 +1084,8 @@ class EnhancerMailwischen {
       win.removeEventListener("mousedown", onDown, true);
       win.removeEventListener("keydown", onKey, true);
       win.removeEventListener("folderURIChanged", onFolder);
-      Services.prefs.removeObserver(WISCH_LOG_PREF, mozBeobachter);
-      if (mozDran) {
-        for (const { z, f } of mozZiele) {
-          for (const typ of WISCH_MOZ) {
-            z.removeEventListener(typ, f, { capture: true });
-          }
-        }
-        mozDran = false;
-      }
+      win.removeEventListener("unload", mozAbmelden);
+      mozAbmelden();
       if (g) {
         fertig(g);
       }

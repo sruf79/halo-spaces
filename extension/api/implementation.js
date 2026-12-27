@@ -183,6 +183,9 @@ const GLOW_PREF = "extensions.mailcards.sidebarGlow";
 // Today-Pane-Knopf oben rechts zeigen (Häkchen im Fenster „Customize Toolbar“,
 // GitHub #92), Standard an; aus setzt mc-no-today-btn am Wurzelelement
 const TODAY_BTN_PREF = "extensions.mailcards.todayButton";
+// Mail mit dem Finger auf einen Ordner ziehen (hookTouchMailDrag), Standard aus und ohne Schalter in der Oberfläche:
+// abgeschaltet statt ausgebaut, der Code bleibt; die Prüfungen schalten es für sich ein
+const TOUCH_DRAG_PREF = "extensions.mailcards.touchDrag";
 // Filter über der Mailliste wie Apple Mail: Klick schaltet ihn ein, Halten
 // oder Rechtsklick wählt die Bedingungen (alle müssen zutreffen); Schlüssel
 // sind Thunderbirds Schnellfilter, Standard „Ungelesen“

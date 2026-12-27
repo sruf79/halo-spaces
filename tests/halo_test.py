@@ -50223,8 +50223,16 @@ Neu
           const eg = ExtensionParent.GlobalManager.getExtension(__ADDON__)?.experimentAPIManager?.global;
           if (eg) Cu.evalInSandbox("var __mcFingerMeldungen = []; if (!this.__mcFingerEcht) this.__mcFingerEcht = showTouchMoveError; showTouchMoveError = (w, f, n) => __mcFingerMeldungen.push(n + ' ' + f.name);", eg);
           const meldungen = () => (eg ? Array.from(Cu.evalInSandbox("__mcFingerMeldungen.splice(0)", eg)) : ["keine Erweiterung"]);
+          // Finger-Ziehen ist abgeschaltet (extensions.mailcards.touchDrag, Vorgabe aus, eingehängt nur beim Öffnen des Fensters):
+          // fingerAn() schaltet es für die Prüfung ein und hängt es am offenen Hauptfenster ein wie beim Öffnen mit der
+          // Einstellung; aufraeumen() hängt es wieder aus und setzt die Einstellung zurück
+          const TOUCH_DRAG = "extensions.mailcards.touchDrag";
+          const fingerAn = () => { Services.prefs.setBoolPref(TOUCH_DRAG, true);
+            return !!(eg && Cu.evalInSandbox("(w => { this.__mcFingerAus = this.__mcFingerAus || []; hookTouchMailDrag(w, { push: fn => this.__mcFingerAus.push(fn) }); return !!w.__mcTouchMail; })", eg)(a3)); };
           const aufraeumen = async () => {
             try { if (eg) Cu.evalInSandbox("if (this.__mcFingerEcht) { showTouchMoveError = this.__mcFingerEcht; delete this.__mcFingerEcht; }", eg); } catch {}
+            try { if (eg) Cu.evalInSandbox("for (const f of (this.__mcFingerAus || []).splice(0).reverse()) f();", eg); } catch {}
+            Services.prefs.clearUserPref(TOUCH_DRAG);
             try { await menuZu(); } catch {}
             try { a3.folderPane.activeModes = modi; } catch {}
             try { a3.threadTree.selectedIndices = []; } catch {}
@@ -50245,6 +50253,73 @@ Neu
             return { zeile, x, y, zeilen: alle.length };
           };
     """.replace("__ADDON__", json.dumps(ADDON_ID))
+    finger_an = r"""
+          const fingerEin = fingerAn();
+    """
+
+    def finger_aus():
+        # Finger-Ziehen abgeschaltet statt ausgebaut: in der Vorgabe ist extensions.mailcards.touchDrag aus und am
+        # Hauptfenster nicht eingehängt; langes Drücken auf einer Mail öffnet nur das Kontextmenü (hebt nichts an, verhindert
+        # das Scrollen nicht, Auswahl bleibt), Halten und Ziehen auf einen Ordner markiert nichts und verschiebt nichts
+        res = m.js(finger_hilfen + r"""
+          const out = {};
+          try {
+            out.vorgabe = !Services.prefs.prefHasUserValue(TOUCH_DRAG) && Services.prefs.getBoolPref(TOUCH_DRAG, false) === false;
+            out.eingehaengt = !!(eg && Cu.evalInSandbox("(w => !!w.__mcTouchMail)", eg)(a3));
+            await zeigen();
+            a3.folderPane.activeModes = ["all"];
+            await ruhig(500);
+            { const o = out.menu = {};
+              await waehle("Finger 8");
+              const mz = await zeileVon("Finger 3");
+              if (!mz) { o.fehler = "Mailzeile fehlt"; }
+              else {
+                const p = mitte(mz);
+                zeiger(mz, "pointerdown", p);
+                await wait(700);
+                o.touch = beruehren(mz);
+                o.angehoben = angehoben(mz);
+                langDruck(mz, p);
+                try { await bis(menuOffen, "Menü offen", 3000); o.offen = true; } catch { o.offen = false; }
+                zeiger(mz, "pointerup", p);
+                await ruhig(300);
+                o.angehobenDanach = angehoben(mz);
+                o.auswahl = auswahl();
+                await menuZu();
+              }
+            }
+            { const o = out.ziehen = {};
+              await waehle("Finger 8");
+              const mz = await zeileVon("Finger 3");
+              const zp = zielPunkt(ziel);
+              if (!mz || zp.fehler) { o.fehler = mz ? zp.fehler : "Mailzeile fehlt"; }
+              else {
+                const p = mitte(mz), zielVorher = betreffe(ziel);
+                zeiger(mz, "pointerdown", p);
+                await wait(700);
+                o.angehoben = angehoben(mz);
+                ziehen(mz, p, zp);
+                await ruhig(100);
+                o.markiert = markiert();
+                zeiger(mz, "pointerup", [zp.x, zp.y]);
+                await ruhig(800);
+                o.bleibt = betreffe(quelle).includes("Finger 3") && gleich(betreffe(ziel), zielVorher);
+                o.auswahl = auswahl();
+              }
+            }
+          } finally {
+            await aufraeumen();
+          }
+          return out;""")
+        mn, zi = res.get("menu", {}), res.get("ziehen", {})
+        ok = (res.get("vorgabe") is True and res.get("eingehaengt") is False
+              and mn.get("touch") is False and mn.get("angehoben") is False and mn.get("offen") is True
+              and mn.get("angehobenDanach") is False and mn.get("auswahl") == ["Finger 8"] and "fehler" not in mn
+              and zi.get("angehoben") is False and zi.get("markiert") is False and zi.get("bleibt") is True
+              and zi.get("auswahl") == ["Finger 8"] and "fehler" not in zi)
+        return ok, f"{res}"
+    check("Touch: Finger-Ziehen in der Vorgabe aus – langes Drücken auf einer Mail öffnet nur das Kontextmenü, Halten und Ziehen verschiebt nichts",
+          finger_aus, results)
 
     def finger_mail_ordner():
         # Mail mit dem Finger auf einen Ordner ziehen: Halten hebt die Karte an (Fläche und Schatten), ändert die Auswahl
@@ -50253,7 +50328,7 @@ Neu
         # Ordneransichten: „all“ und „smart“+„all“ (dort hat der lokale Ordner eine zweite, ausgeblendete Zeile; verlangt,
         # sonst prüft der Fall nichts Neues). Ohne Wirkung, Auswahl unverändert, kein Ordner markiert: Wischen vor dem
         # Halten (bleibt Scrollen), kurzes Tippen, dasselbe Halten und Ziehen mit der Maus
-        res = m.js(finger_hilfen + r"""
+        res = m.js(finger_hilfen + finger_an + r"""
           const out = {};
           const faelle = [["all", ["all"], "Finger 1"], ["smartall", ["smart", "all"], "Finger 2"]];
           const verschobenSoll = [];
@@ -50366,7 +50441,7 @@ Neu
         # beide zurück; (3) kommt während des Haltens oben eine Mail dazu (Thunderbird füllt die Zeile neu), wird weder die
         # gehaltene noch die Nachbarmail verschoben; (4) verschiebt sich die Ordnerliste unter dem ruhigen Finger (Ordner
         # kommt darüber dazu), landet die Mail nie im Ordner, der jetzt darunter liegt, nur im markierten oder gar nicht
-        res = m.js(finger_hilfen + r"""
+        res = m.js(finger_hilfen + finger_an + r"""
           const out = {};
           try {
             await zeigen();
@@ -50521,7 +50596,7 @@ Neu
         # gewählt, dieselbe Karte nach dem ersten Weg (jetzt gewählt), eine schon gewählte Karte und eine Karte aus einer
         # Mehrfachauswahl; ohne Anheben kein Schatten. Abgebrochen wird mit pointercancel, es wird nichts verschoben.
         # Gemessen wird nach Ablauf des Übergangs (120 ms; feste Pause gewollt)
-        res = m.js(finger_hilfen + r"""
+        res = m.js(finger_hilfen + finger_an + r"""
           const out = {};
           const ref = ad.createElementNS("http://www.w3.org/1999/xhtml", "div");
           try {
@@ -50585,7 +50660,7 @@ Neu
         # behält die Fläche der Auswahl und bekommt nur den Schatten. Die gehaltene Zeile liegt über den Nachbarn
         # (z-index), damit die nächste Antwort den Schatten nicht abdeckt. Vergleich mit Kästen, die genau
         # var(--mt-touch-lift-shadow) bzw. var(--mt-hover) tragen; gemessen nach dem Übergang (120 ms; feste Pause gewollt)
-        res = m.js(finger_hilfen + r"""
+        res = m.js(finger_hilfen + finger_an + r"""
           const out = {};
           const H = "http://www.w3.org/1999/xhtml";
           const refS = ad.createElementNS(H, "div");
@@ -50669,7 +50744,7 @@ Neu
         # gehaltenen Mail und gilt für alle gewählten (Thunderbird ersetzt die Auswahl nicht: selectionIsOverridden
         # bleibt aus, die drei bleiben gewählt); (2) kommt zwischen Anheben und Loslassen oben eine Mail dazu (Thunderbird
         # füllt die gedrückte Zeile mit der Nachbarmail), kommt kein Menü, die Auswahl bleibt
-        res = m.js(finger_hilfen + r"""
+        res = m.js(finger_hilfen + finger_an + r"""
           const out = {};
           try {
             await zeigen();

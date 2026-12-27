@@ -12571,6 +12571,67 @@ def menu_checks(m, results):
     check("Menüleiste (Windows/Linux): erscheint im Hauptfenster nie, weder mit Alt noch über „Menu Bar“ oder gemerktes Einblenden; "
           "nichts rückt, die Menüs stehen in der Liste am Knopf ≡", menubar_hidden, results)
 
+    def menubar_restore_on_disable():
+        # Windows/Linux (UCQmo, director 27.12.2026): halo.spaces merkt sich vor dem ersten Stilllegen der Menüleiste
+        # einmal, wie Thunderbird sie gespeichert hatte, und stellt das beim Abschalten zurück (wie restoreUserPrefs).
+        # Nachgestellt wie ein Nutzer mit dauerhaft eingeblendeter Leiste: bei abgeschaltetem halo.spaces einblenden und
+        # speichern (Thunderbirds „Menu Bar“), einschalten → Leiste weg, gemerkt; abschalten → Leiste wieder da, mit ihren
+        # Menüs, gespeichert wie vorher. macOS: native Leiste
+        if m.js('return Services.appinfo.OS == "Darwin";'):
+            return True, "macOS: native Menüleiste, nicht im Fenster"
+        lies = r"""
+          const tbm = d.getElementById("toolbar-menubar"), P = "extensions.mailcards.savedMenubar";
+          const h = Math.round(tbm.getBoundingClientRect().height);
+          return { autohide: tbm.getAttribute("autohide"), inactive: tbm.getAttribute("inactive"), h,
+                   store: Services.xulStore.hasValue(d.documentURI, "toolbar-menubar", "autohide") ? Services.xulStore.getValue(d.documentURI, "toolbar-menubar", "autohide") : null,
+                   saved: Services.prefs.getStringPref(P, ""), file: d.getElementById("menu_File")?.parentNode?.id, liste: !!d.getElementById("mcMenuList") };"""
+        out = {}
+        try:
+            out["vorher"] = m.js(r"""
+              const { AddonManager } = ChromeUtils.importESModule("resource://gre/modules/AddonManager.sys.mjs");
+              await toMail();
+              const a = await AddonManager.getAddonByID("%s"); await a.disable();
+              await bis(() => !a.isActive && !d.getElementById("mcMenuList"), "halo.spaces entladen", 8000); await ruhig(800);
+              const tb0 = d.getElementById("toolbar-menubar");
+              tb0.removeAttribute("autohide"); w.AutoHideMenubar?._updateState?.();
+              Services.xulStore.persist(tb0, "autohide");
+              Services.prefs.clearUserPref("extensions.mailcards.savedMenubar");
+              await ruhig(300);""" % ADDON_ID + lies)
+            out["an"] = m.js(r"""
+              const { AddonManager } = ChromeUtils.importESModule("resource://gre/modules/AddonManager.sys.mjs");
+              const a = await AddonManager.getAddonByID("%s"); await a.enable();
+              await bis(() => typeof w.__mcSideFloatState == "function" && d.getElementById("mcMenuList"), "halo.spaces geladen", 10000); await ruhig(1200);""" % ADDON_ID + lies)
+            out["aus"] = m.js(r"""
+              const { AddonManager } = ChromeUtils.importESModule("resource://gre/modules/AddonManager.sys.mjs");
+              const a = await AddonManager.getAddonByID("%s"); await a.disable();
+              await bis(() => !a.isActive && !d.getElementById("mcMenuList"), "halo.spaces entladen", 8000); await ruhig(1200);""" % ADDON_ID + lies)
+        finally:
+            m.js(r"""
+              const { AddonManager } = ChromeUtils.importESModule("resource://gre/modules/AddonManager.sys.mjs");
+              const a = await AddonManager.getAddonByID("%s");
+              if (!a.isActive) {
+                const tbm = d.getElementById("toolbar-menubar");
+                tbm.setAttribute("autohide", "true"); w.AutoHideMenubar?._updateState?.();
+                Services.xulStore.removeValue(d.documentURI, "toolbar-menubar", "autohide");
+                Services.prefs.clearUserPref("extensions.mailcards.savedMenubar");
+                await a.enable();
+                await bis(() => typeof w.__mcSideFloatState == "function" && d.getElementById("mcMenuList"), "halo.spaces geladen", 10000); await ruhig(1200);
+              }
+              await toMail(); return 1;""" % ADDON_ID)
+        v, a, z = out.get("vorher") or {}, out.get("an") or {}, out.get("aus") or {}
+        miss = "-moz-missing\n"
+        bad = []
+        if not (v.get("autohide") is None and v.get("store") == miss and 18 <= v.get("h", 0) <= 40):
+            bad.append("Ausgangslage (eingeblendet und gespeichert) nicht hergestellt")
+        if not (a.get("liste") and a.get("h") == 0 and a.get("autohide") == "true" and a.get("store") == "true" and miss in a.get("saved", "")):
+            bad.append("eingeschaltet: Leiste nicht weg oder früherer Wert nicht gemerkt")
+        if not (not z.get("liste") and z.get("autohide") is None and z.get("inactive") is None and z.get("store") == miss
+                and z.get("h") == v.get("h") and z.get("file") == "mail-menubar" and z.get("saved") == ""):
+            bad.append("abgeschaltet: Leiste nicht wieder eingeblendet und gespeichert wie vorher")
+        return not bad, ("; ".join(bad) + " – " if bad else "") + f"{out}"
+    check("Menüleiste (Windows/Linux): eine vorher dauerhaft eingeblendete Leiste ist mit halo.spaces weg und nach dem Abschalten "
+          "wieder da, gespeichert wie vorher", menubar_restore_on_disable, results)
+
     def menubar_customize_toolbar():
         # Ansicht → „Customize Toolbar…“ in der Gruppe der Leisten (nach „Show Status Bar“): öffnet Thunderbirds
         # Anpassung der Symbolleiste (vorher nur über das Kontextmenü der Symbolleiste, das Untermenü „Toolbars“ fehlt);

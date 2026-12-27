@@ -347,31 +347,28 @@ function sendOutboxInBackground() {
   Cc["@mozilla.org/messengercompose/sendlater;1"].getService(Ci.nsIMsgSendLater)
     .QueryInterface(Ci.nsIFolderListener).onMessageAdded(outbox, null);
 }
-// Baukennung der fertigen Mail beim Planen (Kopfzeile X-Halo-Build, nur in der Kopie im Postausgang, nie in der Datei
-// und nie beim Empfänger): woran sich die eigene Kopie sicher von Mails des Nutzers mit derselben Message-ID unterscheidet
-const SEND_BUILD = "X-Halo-Build";
-// Baukennung aus dem Rohtext einer Mail, "" ohne
-function sendLaterBuildOf(raw) {
-  const gap = /\r?\n\r?\n/.exec(String(raw || ""));
-  const head = gap ? raw.slice(0, gap.index) : String(raw || "");
-  return /^x-halo-build:[ \t]*([^\r\n]*)/im.exec(head)?.[1].trim() || "";
+// Message-ID ohne spitze Klammern
+const bareMessageId = id => String(id || "").trim().replace(/^<|>$/g, "");
+// Message-ID der eben gebauten Kopie. Thunderbird leert beim Senden und „Später senden“ die Message-ID des Fensters
+// (nsMsgCompose::SendMsgToServer), erzeugt beim Bau eine neue und schreibt sie in die Felder des Fensters zurück
+// (MimeMessage._gatherMimeHeaders, auch signiert und verschlüsselt). Leer oder wie vorher: nichts gebaut oder unklar
+function sendLaterBuiltId(before, after) {
+  const id = bareMessageId(after);
+  return id && id != bareMessageId(before) ? id : "";
 }
-// eben gebaute Kopie im Postausgang: entries [{ key, messageId, raw }] (Mails mit dieser Message-ID, raw null: nicht
-// lesbar), known: Schlüssel vor dem Bau (null: Postausgang war nicht lesbar). Schlüssel der Kopie oder null. Ohne
-// Baukennung nur eine einzige neue Mail und nur bei bekanntem Stand vor dem Bau: sonst ist nichts sicher die eigene
-function sendLaterOwnCopy(entries, id, build, known) {
-  const same = entries.filter(e => e.messageId == id);
-  const own = build ? same.find(e => e.raw !== null && sendLaterBuildOf(e.raw) == build) : null;
-  if (own) {
-    return own.key;
-  }
-  const fresh = known ? same.filter(e => !known.has(e.key) && (e.raw === null || !sendLaterBuildOf(e.raw))) : [];
-  return fresh.length == 1 ? fresh[0].key : null;
+// Merker einer Kopie, die nicht sicher zu lesen oder nicht zu löschen war, ohne abgelegte Datei: geht nie hinaus
+// (stale, ohne Entwurf); clearCopies löscht allein nach dieser Message-ID und danach den Merker
+function sendLaterCopyMarker(id, at, messageId) {
+  return { id, at, messageId: "", folder: "", stale: true, copy: messageId || true };
 }
-// Merker einer Kopie, die nicht sicher gefunden oder nicht zu löschen war, ohne abgelegte Datei: geht nie hinaus
-// (stale, ohne Entwurf); clearCopies löscht nur die Kopie mit dieser Baukennung und danach den Merker
-function sendLaterCopyMarker(id, at, messageId, build) {
-  return { id, at, messageId: "", folder: "", stale: true, copy: messageId || true, build };
+// Mails im Postausgang, die ein Merker ohne Datei löschen darf: genau die mit seiner Message-ID (von Thunderbird
+// für diesen einen Bau erzeugt, jede spätere Mail aus demselben Fenster bekommt eine neue)
+function sendLaterCopyHits(hdrs, copy) {
+  return typeof copy == "string" && copy ? hdrs.filter(h => h.messageId == copy) : [];
+}
+// neu planen gesperrt: der Vermerk am Fenster (Message-ID seiner liegengebliebenen Kopie) gehört noch zu einem Merker
+function sendLaterLocked(jobs, note) {
+  return !!note && [...jobs].some(j => j.copy == note);
 }
 const SendLater = {
   timer: null,
@@ -918,7 +915,8 @@ const SendLater = {
   // Kopien aus dem Postausgang nehmen: nach dem Start (endete Thunderbird mitten im Planen, kann die Kopie noch dort
   // liegen) und in jeder Runde, solange ein Merker eines gescheiterten Planens liegt (job.copy). Weg darf nur, was
   // zurückgehalten ist und Byte für Byte einer abgelegten Mail gleicht, und nur genau diese Mail; alles andere hat der
-  // Nutzer selbst dorthin gelegt
+  // Nutzer selbst dorthin gelegt. Ausnahme Merker ohne Datei: die Mail mit der Message-ID, die Thunderbird für genau
+  // diesen Bau erzeugt hat
   copiesCleared: false,
   // Zielordner + Message-ID → "wait" (Abschluss des Kopierens steht aus) | Kennung des Auftrags bzw. true (verspätet
   // geglückt) | false (verspätet gescheitert)
@@ -941,15 +939,11 @@ const SendLater = {
       const raw = await this.readJob(job);
       const id = raw && /^message-id:\s*<([^>]*)>/im.exec(this.head(raw))?.[1];
       let gone = true;
-      if (raw === null && job.copy && job.build) {
-        // Merker ohne Datei: nur die Kopie mit seiner Baukennung, nie eine Mail des Nutzers mit gleicher Message-ID
-        for (const h of held.filter(h => typeof job.copy != "string" || h.messageId == job.copy)) {
-          const text = await this.readRaw(h).catch(() => null);
-          if (text === null) {
-            gone = false; // nicht lesbar: nächste Runde wieder
-          } else if (sendLaterBuildOf(text) == job.build) {
-            gone = await this.dropHdr(h) && gone;
-          }
+      if (raw === null && job.copy) {
+        // Merker ohne Datei: allein nach der Message-ID, ohne Inhalt zu lesen. Weg erst, wenn der Postausgang lesbar
+        // war (sonst oben schon zurück) und keine Mail mit ihr mehr darin liegt
+        for (const h of sendLaterCopyHits([...db.enumerateMessages()], job.copy)) {
+          gone = await this.dropHdr(h) && gone;
         }
       }
       for (const h of id ? held.filter(h => h.messageId == id) : []) {
@@ -1000,8 +994,8 @@ const SendLater = {
     const previous = win.__mcPlan?.job; // bisherige Fassung derselben Mail
     const wasValid = previous && !previous.stale;
     let job = null, queued = null, done = false, left = false, kept = false; // left: Kopie liegt noch im Postausgang, kept: dazu liegt ein Merker
-    // lost: nach dem Bau nicht sicher zu klären, ob und welche Kopie im Postausgang liegt; build: deren Baukennung
-    let lost = false, build = "", builtId = "";
+    // lost: nach dem Bau nicht sicher zu klären, ob und welche Kopie im Postausgang liegt; builtId: ihre Message-ID
+    let lost = false, builtId = "";
     try {
       this.ensureHeaderIndexed();
       // scheitert das neue Planen, geht die bisherige Fassung nicht mit altem Text oder zur alten Zeit hinaus
@@ -1017,10 +1011,10 @@ const SendLater = {
       const fields = win.gMsgCompose.compFields;
       const { forcePlainText, useMultipartAlternative, draftId } = fields;
       const before = draftId ? this.draftHdr(draftId) : null;
-      // liegt zu dieser Mail noch der Merker eines gescheiterten Planens (Thunderbird behält die Message-ID je Fenster),
-      // erst dessen Kopie weg; sonst gingen alte und neue Fassung mit „Senden“ im Postausgang hinaus
-      const mid = String(fields.messageId || "").trim().replace(/^<|>$/g, "");
-      const marked = async () => !!mid && [...(await this.loadJobs()).values()].some(j => j.copy == mid);
+      // liegt zu diesem Fenster noch der Merker eines gescheiterten Planens, erst dessen Kopie weg; sonst gingen alte und
+      // neue Fassung mit „Senden“ im Postausgang hinaus. Über den Vermerk am Fenster (__mcCopyId), nicht über seine
+      // Message-ID: die erneuert Thunderbird bei jedem Speichern des Entwurfs, auch beim automatischen
+      const marked = async () => sendLaterLocked((await this.loadJobs()).values(), win.__mcCopyId);
       if (await marked()) {
         this.copiesCleared = false;
         await this.clearCopies();
@@ -1029,52 +1023,42 @@ const SendLater = {
           throw new Error("earlier copy still in outbox");
         }
       }
+      win.__mcCopyId = null;
       fields.deleteHeader("X-Halo-Send-At");
       fields.deleteHeader("X-Halo-Scheduled");
       // 1. fertige Mail. Der bisherige Entwurf bleibt, bis der neue liegt (Thunderbird löschte ihn hier schon)
-      // Fehlt der Index des Postausgangs, wird er vorher neu aufgebaut. Bleibt er unlesbar, weiter ohne Stand
-      // (known null: dann zählt nur die Baukennung, eine Mail des Nutzers mit gleicher Message-ID bleibt unberührt)
-      let known = null;
-      try {
-        const db = await this.folderDb(this.laterFolder());
-        known = db ? new Set([...db.enumerateMessages()].map(h => h.messageKey)) : null;
-      } catch (e) {
-        log("send later outbox not readable before build", e);
-      }
-      build = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`; // (eindeutig genug: nur gegen Mails des Nutzers)
-      fields.setHeader(SEND_BUILD, build);
+      // Fehlt der Index des Postausgangs, wird er vorher neu aufgebaut (bleibt er unlesbar, trotzdem weiter: die Kopie
+      // erkennt allein ihre neue Message-ID)
+      await this.folderDb(this.laterFolder()).catch(e => log("send later outbox not readable before build", e));
+      const idBefore = fields.messageId;
       fields.draftId = "";
       try {
         await this.step(win, Later);
       } finally {
         fields.draftId = draftId;
-        fields.deleteHeader(SEND_BUILD);
       }
-      // eben gebaute Kopie: mit dieser Baukennung (sonst die einzige neue mit der Message-ID). Index des Postausgangs
-      // fehlt oder ist veraltet: neu aufbauen und abwarten; bleibt er unlesbar, Merker statt einer Kopie ohne Merker
-      builtId = String(fields.messageId || "").trim().replace(/^<|>$/g, "");
+      // eben gebaute Kopie: genau die Mail mit der Message-ID, die Thunderbird für diesen Bau erzeugt hat. Leer oder wie
+      // vorher: nichts gebaut oder unklar, keine Mail anfassen; ist der Postausgang dann nicht lesbar, selbst löschen
+      builtId = sendLaterBuiltId(idBefore, fields.messageId);
       const box = this.laterFolder();
-      let entries = null;
+      if (!builtId) {
+        left = !asked && !(await this.folderDb(box).catch(() => null));
+        throw new Error("message not built");
+      }
+      // Index des Postausgangs fehlt oder ist veraltet: neu aufbauen und abwarten; bleibt er unlesbar, Merker
+      let copies = null;
       try {
-        const db = builtId && await this.folderDb(box);
-        if (db) {
-          entries = [];
-          for (const h of [...db.enumerateMessages()].filter(h => h.messageId == builtId)) {
-            entries.push({ key: h.messageKey, messageId: h.messageId, raw: await this.readRaw(h).catch(() => null), hdr: h });
-          }
-        }
+        const db = await this.folderDb(box);
+        copies = db ? sendLaterCopyHits([...db.enumerateMessages()], builtId) : null;
       } catch (e) {
         log("send later outbox not readable after build", e);
-        entries = null;
       }
-      if (builtId && !entries) {
+      if (!copies || copies.length > 1) {
         lost = true;
         throw new Error("outbox not readable after build");
       }
-      const key = entries && sendLaterOwnCopy(entries, builtId, build, known);
-      queued = key === null || !entries ? null : entries.find(e => e.key === key).hdr;
+      queued = copies[0] || null;
       if (!queued) {
-        lost = !!entries?.some(e => e.raw === null); // eine Mail darunter nicht lesbar: nicht sicher, dass keine Kopie liegt
         throw new Error("message not built");
       }
       const raw = this.stripHeader(await this.readRaw(queued));
@@ -1130,18 +1114,16 @@ const SendLater = {
         // Kopie in den nächsten Runden und beim Start heraus und löscht ihn dann
         job.stale = true;
         this.copiesCleared = false;
-        try {
-          job.copy = queued.messageId || true;
-        } catch {
-          job.copy = true; // (dann sperrt neu planen nicht, geräumt wird trotzdem)
-        }
+        job.copy = builtId || true; // (true: sperrt neu planen nicht, geräumt wird trotzdem)
+        win.__mcCopyId = builtId || null;
         await this.saveJob(job);
         kept = true;
-      } else if ((left || lost) && !job && build) {
-        // Kopie nicht sicher gefunden oder nicht wegzubekommen, noch ohne Auftrag: Merker mit Message-ID und
-        // Baukennung (ohne Datei, geht nie hinaus); clearCopies nimmt nur die Kopie mit dieser Baukennung heraus
+      } else if ((left || lost) && !job && builtId) {
+        // Kopie nicht sicher zu lesen oder nicht wegzubekommen, noch ohne Auftrag: Merker nur mit ihrer Message-ID
+        // (ohne Datei, geht nie hinaus); clearCopies nimmt allein die Mail mit dieser Message-ID heraus
         this.copiesCleared = false;
-        await this.saveJob(sendLaterCopyMarker(Services.uuid.generateUUID().toString().slice(1, -1), when.getTime(), builtId, build));
+        await this.saveJob(sendLaterCopyMarker(Services.uuid.generateUUID().toString().slice(1, -1), when.getTime(), builtId));
+        win.__mcCopyId = builtId;
         left = kept = true;
       } else if (drop) {
         await this.dropJob(drop);
@@ -1578,7 +1560,7 @@ const SendLater = {
         }
         continue;
       }
-      drop = !out.length && line.startsWith("From ") || /^(x-halo-send-at|x-halo-scheduled|x-halo-build|x-enigmail-draft-status|x-mozilla-status2?)\s*:/i.test(line);
+      drop = !out.length && line.startsWith("From ") || /^(x-halo-send-at|x-halo-scheduled|x-enigmail-draft-status|x-mozilla-status2?)\s*:/i.test(line);
       if (!drop) {
         out.push(line);
       }

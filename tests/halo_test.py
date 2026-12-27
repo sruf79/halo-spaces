@@ -21416,6 +21416,12 @@ def server_checks(m, results):
                 out.gone = !!(await until(() => { const b = a3.document.getElementById("mcFollowUp"); return !b || !b.textContent.includes(subj); }, 8000));
                 out.goneMs = Date.now() - t0;
                 out.after = a3.document.getElementById("mcFollowUp")?.textContent || null;
+                // Prüfaufbau: Thunderbird markiert die Mail am Testserver nur als gelöscht; endgültig entfernen, damit
+                // spätere Prüfungen (Konto lokal archivieren vergleicht mit der Zahl am Server) einen sauberen Ordner sehen.
+                // Den Fall „nur als gelöscht markiert“ prüft archive_account_deleted eigens
+                let expunged = false;
+                try { shown.folder.expunge({ OnStartRunningUrl() {}, OnStopRunningUrl() { expunged = true; } }, null); } catch { expunged = true; }
+                await until(() => expunged, 8000);
               }
               // Ordnerliste: zehnmal gelesen/ungelesen im Posteingang → Neuaufbau höchstens zweimal (gesammelt)
               const tree = a3.document.getElementById("folderTree");

@@ -91,3 +91,79 @@ test("Kartenknöpfe ohne Hauptfenster: Verfassen öffnet mit der Identität der 
   assert.equal(aufrufe[0][3], 2);
   assert.equal(aufrufe[0][5], B2);
 });
+
+// Thunderbird stellt nach dem Zitieren einer eigenen Mail auf die erste Identität aller Konten mit der
+// Absender-Adresse um (nsMsgCompose, mailnews.reply_to_self_check_all_ident); Follow Up holt die gewählte zurück
+test("Follow Up: gewählte Identität zurückholen nur bei derselben Adresse und ohne Eingabe des Nutzers", () => {
+  const { FollowUp } = lade();
+  const K2 = { key: "id2", email: "halo@example.at" };
+  const K1 = { key: "id1", email: "Halo@Example.at" }; // anderes Konto, gleiche Adresse
+  assert.equal(FollowUp.mustRestore(K2, K1, false), true);
+  assert.equal(FollowUp.mustRestore(K2, K1, true), false); // Nutzer hat selbst gewählt
+  assert.equal(FollowUp.mustRestore(K2, K2, false), false); // schon richtig
+  assert.equal(FollowUp.mustRestore(K2, A, false), false); // andere Adresse: nicht Thunderbirds Umstellung
+  assert.equal(FollowUp.mustRestore(null, K1, false), false);
+  assert.equal(FollowUp.mustRestore(K2, null, false), false);
+  assert.equal(FollowUp.mustRestore({ key: "id9", email: "" }, { key: "id8", email: "" }, false), false);
+});
+
+// Attrappe eines Verfassen-Fensters: Ereignisse, Absenderliste, LoadIdentity wie Thunderbird
+function verfassen(start) {
+  const lauscher = new Map();
+  const items = [B1, A].map(i => ({ identitykey: i.key }));
+  const list = { selectedItem: null, getElementsByAttribute: (name, wert) => items.filter(x => x[name] == wert) };
+  const editor = { undo: true, reset: 0, enableUndo(an) { this.undo = an; }, resetModificationCount() { this.reset++; } };
+  const ids = { [B1.key]: B1, [A.key]: A };
+  const win = {
+    closed: false, gCurrentIdentity: start, Promise,
+    document: { getElementById: id => (id == "msgIdentity" ? list : null), documentElement: { getAttribute: () => "msgcompose" } },
+    addEventListener(typ, f) { lauscher.set(typ, [...(lauscher.get(typ) || []), f]); },
+    removeEventListener(typ, f) { lauscher.set(typ, (lauscher.get(typ) || []).filter(x => x != f)); },
+    feuer(typ) { for (const f of lauscher.get(typ) || []) f({}); },
+    GetCurrentEditor: () => editor,
+    LoadIdentity() { win.gCurrentIdentity = ids[list.selectedItem.identitykey]; },
+    lauscher, editor,
+  };
+  return win;
+}
+
+test("Follow Up: Thunderbirds Umstellung auf das andere Konto mit derselben Adresse wird zurückgenommen", async () => {
+  const { FollowUp, aufrufe, hdr, context } = aufbau({ kopf: B1 });
+  const win = verfassen(B1);
+  const beobachter = [];
+  context.Services.ww.registerNotification = o => beobachter.push(o);
+  context.Services.ww.unregisterNotification = o => beobachter.splice(beobachter.indexOf(o), 1);
+  // das Fenster meldet sich noch während OpenComposeWindow
+  context.MailServices.compose.OpenComposeWindow = (...args) => {
+    aufrufe.push(args);
+    for (const o of [...beobachter]) o.observe(win, "domwindowopened");
+  };
+  FollowUp.reply(hdr, null);
+  assert.equal(aufrufe[0][5], B1);
+  assert.equal(beobachter.length, 0, "Beobachter wieder abgemeldet");
+  win.feuer("load");
+  // Thunderbird stellt nach dem Zitieren auf die erste Identität mit derselben Adresse um
+  win.gCurrentIdentity = { key: "id7", email: "b1@example.at" };
+  win.feuer("compose-from-changed");
+  await Promise.resolve();
+  assert.equal(win.gCurrentIdentity, B1);
+  assert.equal(win.editor.undo, true);
+  assert.equal(win.editor.reset, 1);
+  // nur einmal: danach keine Lauscher mehr
+  assert.equal((win.lauscher.get("compose-from-changed") || []).length, 0);
+});
+
+test("Follow Up: nach einer Eingabe im Fenster bleibt die Wahl des Nutzers", async () => {
+  const { FollowUp, hdr, context } = aufbau({ kopf: B1 });
+  const win = verfassen(B1);
+  context.Services.ww.registerNotification = o => { context.MailServices.compose.OpenComposeWindow = () => o.observe(win, "domwindowopened"); };
+  context.Services.ww.unregisterNotification = () => {};
+  FollowUp.reply(hdr, null);
+  win.feuer("load");
+  win.feuer("mousedown");
+  const wahl = { key: "id7", email: "b1@example.at" };
+  win.gCurrentIdentity = wahl;
+  win.feuer("compose-from-changed");
+  await Promise.resolve();
+  assert.equal(win.gCurrentIdentity, wahl);
+});

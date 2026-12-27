@@ -2400,7 +2400,78 @@ const FollowUp = {
     } catch (e) {
       log("follow up identity", e);
     }
-    MailServices.compose.OpenComposeWindow(null, hdr, uri, Ci.nsIMsgCompType.ReplyAll, Ci.nsIMsgCompFormat.Default, identity || null, null, msgWindow);
+    // das Fenster öffnet Thunderbird noch in diesem Aufruf: es meldet sich hier, bevor der Mailtext kommt
+    let win = null;
+    const opened = { observe: (subject, topic) => topic == "domwindowopened" && !win && (win = subject) };
+    Services.ww.registerNotification(opened);
+    try {
+      MailServices.compose.OpenComposeWindow(null, hdr, uri, Ci.nsIMsgCompType.ReplyAll, Ci.nsIMsgCompFormat.Default, identity || null, null, msgWindow);
+    } finally {
+      Services.ww.unregisterNotification(opened);
+    }
+    if (win && identity) {
+      win.addEventListener("load", () => {
+        if (win.document?.documentElement?.getAttribute("windowtype") == "msgcompose") {
+          this.keepIdentity(win, identity);
+        }
+      }, { once: true });
+    }
+  },
+  // Thunderbird ersetzt die übergebene Identität beim Antworten auf eine eigene Mail: nach dem Zitieren nimmt
+  // nsMsgCompose (QuotingOutputStreamListener::OnStopRequest, „reply to self“ mit der Vorgabe
+  // mailnews.reply_to_self_check_all_ident = true) die erste Identität ALLER Konten mit der Absender-Adresse, und
+  // NotifyComposeBodyReady in MsgComposeCommands.js stellt das Absenderfeld darauf um. Bei derselben Adresse in zwei
+  // Konten ist das das erste Konto, nicht das des Ordners. Darum die gewählte Identität danach einmal wieder setzen
+  // (wie Thunderbird selbst: ohne Rückgängig-Schritt, Änderungszähler zurück), nur bei gleicher Adresse und solange
+  // im Fenster noch keine Maus- oder Tastatureingabe kam (dann wählt der Nutzer selbst)
+  keepIdentity(win, identity) {
+    let acted = false;
+    const stop = () => {
+      win.removeEventListener("compose-from-changed", changed);
+      win.removeEventListener("mousedown", user, true);
+      win.removeEventListener("keydown", user, true);
+    };
+    const user = () => {
+      acted = true;
+      stop();
+    };
+    const changed = () => {
+      if (!this.mustRestore(identity, win.gCurrentIdentity, acted)) {
+        return;
+      }
+      stop();
+      // erst nach Thunderbirds Umstellung (sie läuft gerade in LoadIdentity), nicht mitten darin
+      win.Promise.resolve().then(() => {
+        try {
+          const list = win.document.getElementById("msgIdentity");
+          const item = list?.getElementsByAttribute("identitykey", identity.key)[0];
+          if (win.closed || !item || !this.mustRestore(identity, win.gCurrentIdentity, acted)) {
+            return;
+          }
+          const editor = win.GetCurrentEditor?.();
+          editor?.enableUndo(false);
+          list.selectedItem = item;
+          win.LoadIdentity(false);
+          editor?.enableUndo(true);
+          editor?.resetModificationCount();
+        } catch (e) {
+          log("follow up identity keep", e);
+        }
+      });
+    };
+    win.addEventListener("compose-from-changed", changed);
+    win.addEventListener("mousedown", user, true);
+    win.addEventListener("keydown", user, true);
+    win.addEventListener("unload", stop, { once: true });
+  },
+  // gewählte Identität zurückholen? Nur wenn Thunderbird auf eine andere Identität mit derselben Adresse
+  // umgestellt hat und der Nutzer im Fenster noch nichts getan hat
+  mustRestore(wanted, current, acted) {
+    if (acted || !wanted?.key || !current?.key || wanted.key == current.key) {
+      return false;
+    }
+    const mail = i => String(i.email || "").toLowerCase();
+    return !!mail(wanted) && mail(wanted) == mail(current);
   },
   // Hinweis über der Mailliste, nur im Posteingang bzw. allen Posteingängen
   render(a3) {

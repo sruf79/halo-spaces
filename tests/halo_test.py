@@ -22410,10 +22410,13 @@ def server_checks(m, results):
             before = len(servers.smtp.sent)
             sent = lambda n: [g for g in servers.smtp.sent[before:] if f"Halo Geraet A9a {n}" in g[2]]
             res = {}
-            js = geraet_js + 'const T = n => "Halo Geraet A9a " + n;'
+            # Zähler erst lesen, wenn kein Durchgang mehr läuft (countScheduled kehrt während eines laufenden sofort zurück,
+            # scheduledCount wäre dann der alte Stand)
+            js = geraet_js + r'''const T = n => "Halo Geraet A9a " + n;
+              const zaehlerFertig = async () => { await EN.countScheduled(); await bis(() => !EN.scheduledCounting, "Zählung von „Send Later“ fertig", 10000); return EN.scheduledCount; };'''
             try:
                 res["plan"] = m.js(js + r"""
-                  hinweise.length = 0; const out = { c0: await zaehler() }, z = w.__mcA9a = { c0: out.c0, vorher: [...(await SL.loadJobs()).keys()] };
+                  hinweise.length = 0; const out = { c0: await zaehlerFertig() }, z = w.__mcA9a = { c0: out.c0, vorher: [...(await SL.loadJobs()).keys()] };
                   // Zeiten je vom Augenblick des Planens an (das Öffnen der Fenster dauert je einige Sekunden)
                   const plane = async (n, ms) => { const cw = await verfassen(T(n), TEXT, null), at = Date.now() + ms; SL.schedule(cw, new Date(at));
                     out[n] = !!(await until(() => cw.closed, 20000)) && !!(await until(() => geplant(drafts, T(n))[0], 10000)); return at; };
@@ -22428,7 +22431,7 @@ def server_checks(m, results):
                   drafts.deleteMessages(geplant(drafts, T("absagen")), null, false, false, null, false);
                   out.abgesagt = !!(await until(() => !geplant(drafts, T("absagen")).length, 10000));
                   await bis(() => !SL.busy, "keine Runde läuft", 20000);
-                  out.zaehler = await zaehler() - out.c0;
+                  out.zaehler = await zaehlerFertig() - out.c0;
                   // sofort: öffnen und „Senden“
                   cw = await oeffne(drafts, geplant(drafts, T("sofort"))[0]);
                   await until(() => cw.document.querySelector('notification-message[value="mcSendLater"]'), 4000); await ruhig(500);
@@ -22446,9 +22449,13 @@ def server_checks(m, results):
                 res["zurErsten"] = {n: len(sent(n)) for n in ("verschieben", "absagen", "sofort")}
                 res["ende"] = m.js(js + r"""
                   await wait(Math.max(0, w.__mcA9a.t2 + 500 - Date.now())); await runde();
-                  return { zaehler: await zaehler() - w.__mcA9a.c0, hinweise: [...hinweise] };""")
+                  return { zaehler: await zaehlerFertig() - w.__mcA9a.c0, hinweise: [...hinweise] };""")
                 warte_smtp(lambda: sent("verschieben"))
                 time.sleep(5)  # feste Wartezeit: es soll keine zweite Mail nachkommen
+                # noch eine Runde wie der Zeitgeber: nichts darf nachgesendet werden
+                res["vorNachlauf"] = {n: len(sent(n)) for n in ("verschieben", "absagen", "sofort")}
+                res["nachlauf"] = m.js(js + "await runde(); return 1;")
+                time.sleep(3)  # feste Wartezeit: eine nachgesendete Mail käme in dieser Zeit beim Testserver an
             finally:
                 m.js(js + r"""
                   for (const x of [...Services.wm.getEnumerator("msgcompose")]) { x.gContentChanged = false; x.close(); }
@@ -22463,6 +22470,7 @@ def server_checks(m, results):
             ok = (all(p.get(k) for k in ("verschieben", "absagen", "sofort", "verschoben", "neueZeit", "abgesagt", "gesendet")) and p.get("zaehler") == 2
                   and res.get("sofortVorZeit") and (res.get("mitte") or {}).get("zeit") and res.get("zurErsten") == {"verschieben": 0, "absagen": 0, "sofort": 1}
                   and res.get("ende") == {"zaehler": 0, "hinweise": []} and n == {"verschieben": 1, "absagen": 0, "sofort": 1}
+                  and res.get("nachlauf") == 1 and res.get("vorNachlauf") == n
                   and all(TEXT_A9 in mail_teile(g[2])[1] for k in ("verschieben", "sofort") for g in sent(k)))
             return ok, f"{res} gesendet: {n}"
         check("Testkonto: Später senden – verschieben, absagen, sofort senden: zur alten Zeit nichts, zur neuen genau eine; abgesagt nichts und Zähler zurück; sofort eine und zur Zeit keine zweite", geraet_a9a, results)

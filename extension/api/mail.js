@@ -2421,22 +2421,28 @@ const FollowUp = {
   // nsMsgCompose (QuotingOutputStreamListener::OnStopRequest, „reply to self“ mit der Vorgabe
   // mailnews.reply_to_self_check_all_ident = true) die erste Identität ALLER Konten mit der Absender-Adresse, und
   // NotifyComposeBodyReady in MsgComposeCommands.js stellt das Absenderfeld darauf um. Bei derselben Adresse in zwei
-  // Konten ist das das erste Konto, nicht das des Ordners. Darum die gewählte Identität danach einmal wieder setzen
-  // (wie Thunderbird selbst: ohne Rückgängig-Schritt, Änderungszähler zurück), nur bei gleicher Adresse und solange
-  // im Fenster noch keine Maus- oder Tastatureingabe kam (dann wählt der Nutzer selbst)
+  // Konten ist das das erste Konto, nicht das des Ordners. Darum die gewählte Identität danach einmal wieder setzen,
+  // außer der Nutzer hat das Absenderfeld schon selbst bedient (restoreMode)
   keepIdentity(win, identity) {
-    let acted = false;
+    const input = { picked: false, typed: false };
     const stop = () => {
       win.removeEventListener("compose-from-changed", changed);
-      win.removeEventListener("mousedown", user, true);
-      win.removeEventListener("keydown", user, true);
+      for (const typ of ["mousedown", "keydown", "command"]) {
+        win.removeEventListener(typ, user, true);
+      }
     };
-    const user = () => {
-      acted = true;
-      stop();
+    // nur eine Bedienung des Absenderfelds (samt seinem Menü) ist eine eigene Wahl; Tippen woanders nicht
+    const user = event => {
+      const list = win.document.getElementById("msgIdentity");
+      if (list && event.target && (event.target == list || list.contains(event.target))) {
+        input.picked = true;
+        stop();
+      } else {
+        input.typed = true;
+      }
     };
     const changed = () => {
-      if (!this.mustRestore(identity, win.gCurrentIdentity, acted)) {
+      if (!this.restoreMode(identity, win.gCurrentIdentity, input)) {
         return;
       }
       stop();
@@ -2445,33 +2451,50 @@ const FollowUp = {
         try {
           const list = win.document.getElementById("msgIdentity");
           const item = list?.getElementsByAttribute("identitykey", identity.key)[0];
-          if (win.closed || !item || !this.mustRestore(identity, win.gCurrentIdentity, acted)) {
+          const mode = this.restoreMode(identity, win.gCurrentIdentity, input);
+          if (win.closed || !item || !mode) {
             return;
           }
+          if (mode == "sichtbar") {
+            // schon getippt: Rückgängig und Änderungszähler bleiben, sonst ginge der Text beim Schließen ohne Nachfrage verloren
+            list.selectedItem = item;
+            win.LoadIdentity(false);
+            return;
+          }
+          // noch keine Eingabe: wie Thunderbird selbst ohne Rückgängig-Schritt, das Fenster gilt danach als unverändert
           const editor = win.GetCurrentEditor?.();
           editor?.enableUndo(false);
-          list.selectedItem = item;
-          win.LoadIdentity(false);
-          editor?.enableUndo(true);
+          try {
+            list.selectedItem = item;
+            win.LoadIdentity(false);
+          } finally {
+            editor?.enableUndo(true);
+          }
           editor?.resetModificationCount();
+          win.gContentChanged = false;
         } catch (e) {
           log("follow up identity keep", e);
         }
       });
     };
     win.addEventListener("compose-from-changed", changed);
-    win.addEventListener("mousedown", user, true);
-    win.addEventListener("keydown", user, true);
+    for (const typ of ["mousedown", "keydown", "command"]) {
+      win.addEventListener(typ, user, true);
+    }
     win.addEventListener("unload", stop, { once: true });
   },
-  // gewählte Identität zurückholen? Nur wenn Thunderbird auf eine andere Identität mit derselben Adresse
-  // umgestellt hat und der Nutzer im Fenster noch nichts getan hat
-  mustRestore(wanted, current, acted) {
-    if (acted || !wanted?.key || !current?.key || wanted.key == current.key) {
-      return false;
+  // gewählte Identität zurückholen? null: nein (keine Umstellung durch Thunderbird auf eine andere Identität mit
+  // derselben Adresse, oder der Nutzer hat das Absenderfeld bedient); "still": ohne Eingabe, ohne Rückgängig-Schritt
+  // und Änderungszähler zurück; "sichtbar": nach einer Eingabe anderswo, Rückgängig und Änderungszähler bleiben
+  restoreMode(wanted, current, { picked = false, typed = false } = {}) {
+    if (picked || !wanted?.key || !current?.key || wanted.key == current.key) {
+      return null;
     }
     const mail = i => String(i.email || "").toLowerCase();
-    return !!mail(wanted) && mail(wanted) == mail(current);
+    if (!mail(wanted) || mail(wanted) != mail(current)) {
+      return null;
+    }
+    return typed ? "sichtbar" : "still";
   },
   // Hinweis über der Mailliste, nur im Posteingang bzw. allen Posteingängen
   render(a3) {

@@ -95,20 +95,15 @@ test("Archiv: Urteil je Ordner – weniger lokal als am Server gemeldet ist unvo
   assert.equal(A.verdict({ ...voll, server: null }).ok, true);
 });
 
-test("Archiv: Urteil je Ordner – am Server als gelöscht markierte Mails fehlen nicht, nur mit sicherer Zahl", () => {
+test("Archiv: Urteil je Ordner – meldet der Server mehr Mails als lokal, kein „✓“, auch wenn sie dort nur als gelöscht markiert sein könnten", () => {
   const { ArchiveAccount: A } = lade();
-  // Gesendet: 16 am Server, eine davon als gelöscht markiert, lokal 15
-  const f = { ...voll, server: 16, source: 15, archived: 15 };
-  assert.equal(A.serverShort({ ...f, deleted: 1 }), false);
-  assert.equal(A.verdict({ ...f, deleted: 1 }).ok, true);
-  // eine nicht gelöschte fehlt lokal: kein „✓“
-  assert.equal(A.verdict({ ...f, source: 14, archived: 14, deleted: 0 }).reason, "count-mismatch");
-  // beides zugleich: eine gelöscht, eine echte fehlt
-  assert.equal(A.verdict({ ...f, source: 14, archived: 14, deleted: 1 }).reason, "count-mismatch");
-  // Zahl der gelöschten unbekannt oder unplausibel: wie bisher unvollständig
-  for (const deleted of [undefined, null, NaN, -1, 1.5, "1", 17]) {
-    assert.equal(A.verdict({ ...f, deleted }).reason, "count-mismatch", String(deleted));
-  }
+  // eine echte Mail fehlt lokal (16 am Server, 15 lokal, alle 15 im Archiv): kein „✓“
+  const fehlt = A.verdict({ ...voll, server: 16, source: 15, archived: 15 });
+  assert.equal(fehlt.ok, false);
+  assert.equal(fehlt.reason, "count-mismatch");
+  // am Server nur als gelöscht markiert (zählt dort mit, lokal nicht geführt): von außen dasselbe Bild, ebenso kein „✓“
+  // (Thunderbird gibt die Zahl der gelöschten der Erweiterung nicht heraus)
+  assert.equal(A.verdict({ ...voll, server: 16, source: 15, archived: 15, deleted: 1 }).ok, false);
 });
 
 test("Archiv: Urteil je Ordner – unvollständig geladene Mails, zu kleine Kopien, Kopierfehler, Fehlendes, Stopp", () => {

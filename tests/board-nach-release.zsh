@@ -452,6 +452,13 @@ def eintrag(it, st, iid, titel, body):
         return
     # Todo: nur ein Zweifel, wenn der letzte Vermerk „committet“ ist (sonst arbeitet der Bau daran)
     if st == "Todo" and not b_treffer and letzter_vermerk(abs_) != "committet": return
+    # Board-Zeile und Todo (director 27.12.2026, Nachbesserung 1): letzter Vermerk vorhanden und nicht „committet“ (Fehlversuch,
+    # zurück auf Todo, zurückgenommen, ohne Ergebnis, Rest …) → zurückgegeben, still offen; Commit nur in einem früheren Release →
+    # nie schließen, Entscheid (wieder geöffnet?); sonst (kein Vermerk oder „committet“, Commit in diesem Release) schließen
+    if st == "Todo" and b_treffer:
+        if letzter_vermerk(abs_) not in (None, "committet"): return
+        if b_aktiv[0][1] != "bereich":
+            zweifel(kurz, "Todo, aber Commit %s mit Board-Zeile seit einem früheren Release enthalten: wieder geöffnet?" % b_aktiv[0][0][:7]); return
     # Board-Zeile: Sperren wie im Aufräumen („Offen:“/„Rest:“, „ · wartet auf …“, „Abnahme designer offen“ ohne spätere
     # „abgenommen“), letzter Vermerk „Rest:“; Todo bleibt dann still (der Bau nimmt ihn), sonst Entscheid
     if b_treffer and (SPERRE.search(body) or bild_offen(abs_) or letzter_vermerk(abs_) in ("rest:", "abnahme: rest")):
@@ -475,7 +482,8 @@ def eintrag(it, st, iid, titel, body):
         grund = "Commit zurückgenommen (Revert)"
     elif UNBELEGT.search(titel) or any(UNBELEGT.search(a) for a in abs_): grund = "Ursache nicht belegt (bleibt offen, nur durch Wiederholung grün oder Ursache nur vermutet)"
     elif st not in ("In Progress", "Wartet auf Prüfung") and not (b_treffer and st == "Todo"): grund = "Status %s trotz Commit im Release" % (st or "leer")   # (Wartet auf Prüfung seit 20.12.2026: gebaut, schließt wie In Progress)
-    elif any(REST.search(a) for a in abs_[j:] if not re.match(r"\s*abgenommen", a, re.I)): grund = "offener Rest oder offene Frage in der Notiz"
+    # (Treffer nur über die Board-Zeile, kein „committet“-Absatz: Rest in allen Absätzen, director 27.12.2026, Nachbesserung 2)
+    elif any(REST.search(a) for a in abs_[0 if b_treffer and not commit_abs else j:] if not re.match(r"\s*abgenommen", a, re.I)): grund = "offener Rest oder offene Frage in der Notiz"
     else:
         for i, loes in commit_abs:
             if i <= j: continue

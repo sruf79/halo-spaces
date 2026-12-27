@@ -295,7 +295,7 @@ BZT=$(bc bz2.txt 1 "Mail: erster Teil" "Board: PVTI_bz_teil, teilweise")
 BZR=$(bc bz3.txt 1 "Mail: kommt und geht" "Board: PVTI_bz_rv"); git revert --no-edit $BZR >/dev/null 2>&1
 git commit -q --allow-empty -m "Board: Teile für PVTI_bz_betreff im Betreff"   # (alte Form: Thema „Board: …“, nie ein Treffer)
 BZM=$(bc bz4.txt 1 "Mail: zwei Einträge" "Board: PVTI_bz_m1, PVTI_bz_m2")
-BZS=$(bc bz5.txt 1 "Mail: Schutzfälle" "Board: PVTI_bz_ok, PVTI_bz_rest, PVTI_bz_bild")
+BZS=$(bc bz5.txt 1 "Mail: Schutzfälle" "Board: PVTI_bz_ok, PVTI_bz_rest, PVTI_bz_bild, PVTI_bz_rueck, PVTI_bz_frueh, PVTI_bz_obenrest")
 git tag v1.2.0
 BZN=$(bc bz6.txt 1 "Mail: nach dem Release" "Board: PVTI_bz_main")   # (auf main, in keinem Release)
 cd $HIER
@@ -309,7 +309,9 @@ jq '.items += [
  {id: "PVTI_bz_ok", status: "Wartet auf OK", title: "Mail: wartet auf OK", body: "Wo: Mail"},
  {id: "PVTI_bz_rest", status: "Todo", title: "Mail: mit Rest", body: "Wo: Mail\n\nRest: Dunkelmodus"},
  {id: "PVTI_bz_bild", status: "In Progress", title: "Mail: Bildabnahme", body: "Wo: Mail\n\nAbnahme designer offen, Bilder Mo"},
- {id: "PVTI_bz_main", status: "In Progress", title: "Mail: auf main", body: "Wo: Mail"}
+ {id: "PVTI_bz_main", status: "In Progress", title: "Mail: auf main", body: "Wo: Mail"},
+ {id: "PVTI_bz_rueck", status: "Todo", title: "Mail: zurückgegeben", body: "Wo: Mail\n\ncommittet auf pruef/g\n\nFehlversuch 1: rot im Gruppentest, zurück auf Todo"},
+ {id: "PVTI_bz_obenrest", status: "In Progress", title: "Mail: Rest weiter oben", body: "Wo: Mail\n\nDunkelmodus noch nicht angepasst\n\nGeprüft am Mac, hell"}
 ]' $T/board.json > $T/x && mv $T/x $T/board.json
 : > $T/folge.log
 aus=$(HALO_BNR_HEUTE=2026-11-20 lauf --probe 1.2.0)
@@ -324,6 +326,14 @@ pruefe "Board-Zeile: Wartet auf OK bleibt unberührt" '! grep -q PVTI_bz_ok $T/f
 pruefe "Board-Zeile: Todo mit „Rest:“ bleibt still offen" '! grep -q PVTI_bz_rest $T/folge.log $T/stand.tsv'
 pruefe "Board-Zeile: „Abnahme designer offen“ → Entscheid, nicht geschlossen" '! grep -q PVTI_bz_bild $T/folge.log && zeile "^Zweifel: PVTI_bz_bild .*Sperre"'
 pruefe "Board-Zeile: Commit nur auf main → Wartet auf Prüfung (wartet auf Release)" '[[ $(grep PVTI_bz_main $T/folge.log) == "status PVTI_bz_main pruefung " ]]'
+pruefe "Nachbesserung 1a: Todo, nach dem Commit zurückgegeben (Fehlversuch): still offen, nicht geschlossen" '! grep -q PVTI_bz_rueck $T/folge.log $T/stand.tsv && ! zeile PVTI_bz_rueck'
+pruefe "Nachbesserung 2: nur Board-Zeile, Rest im vorletzten Absatz: Entscheid statt Schließen" '! grep -q PVTI_bz_obenrest $T/folge.log && zeile "^Zweifel: PVTI_bz_obenrest .*offener Rest"'
+# Nachbesserung 1b: Todo, Commit mit Board-Zeile nur in einem früheren Release (v1.2.0), Lauf für v1.3.0: Entscheid, nie schließen
+git -C $R tag v1.3.0
+jq '.items += [{id: "PVTI_bz_frueh", status: "Todo", title: "Mail: wieder geöffnet", body: "Wo: Mail"}]' $T/board.json > $T/x && mv $T/x $T/board.json
+: > $T/folge.log
+aus=$(HALO_BNR_HEUTE=2026-11-20 lauf 1.3.0)
+pruefe "Nachbesserung 1b: Todo, Commit nur in einem früheren Release: nicht geschlossen, Entscheid „wieder geöffnet?“" '! grep -q PVTI_bz_frueh $T/folge.log && zeile "^Zweifel: PVTI_bz_frueh .*früheren Release enthalten: wieder geöffnet?"'
 jq '.items |= map(select(.id | startswith("PVTI_bz_") | not))' $T/board.json > $T/x && mv $T/x $T/board.json
 
 # --- Board nicht lesbar: nichts schließen, Meldung an neon, Exitcode 1 ---

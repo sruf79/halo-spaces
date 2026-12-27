@@ -24498,8 +24498,9 @@ def loesch_taste(m, taste, shift=False):
 # (eigenes Fenster oder Dialog im Fenster) mit einem Zeitgeber des Moduls ab, zählt sie, merkt den Text und bricht sie
 # ab bzw. bestätigt sie (w.__mcRueck.antwort); der Zeitgeber läuft auch, solange die modale Rückfrage das Fenster
 # anhält. tasten() merkt sich jede Lösch- und Rücktaste, die im Mail-Tab ankommt, mit ihrem Ziel (zeigt, dass die
-# echte Taste das gemeinte Element erreicht hat und die Prüfung nicht ins Leere läuft)
-LOESCH_JS = r"""
+# echte Taste das gemeinte Element erreicht hat und die Prüfung nicht ins Leere läuft). Eigener Name: LOESCH_JS
+# gehört den Geräteprüfungen „Mails löschen“ (Block 1) weiter unten
+LOESCH_GP_JS = r"""
   const { MailServices } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
   const { setInterval: siM, clearInterval: ciM } = ChromeUtils.importESModule("resource://gre/modules/Timer.sys.mjs");
   try { MailServices.accounts.localFoldersServer; } catch { MailServices.accounts.createLocalMailAccount(); await ruhig(500); }
@@ -43426,7 +43427,7 @@ Neu
     def stray_delete_search_row():
         warn = None
         try:
-            res = m.js(LOESCH_JS + r"""
+            res = m.js(LOESCH_GP_JS + r"""
               const a3 = await toMail(), ad = a3.document, tree = ad.getElementById("folderTree");
               const ids = await neueMails(2, "Kiebitzprobe");
               a3.displayFolder(probe.URI); await ruhig(800);
@@ -43444,11 +43445,11 @@ Neu
             ids, warn, schritte = res["ids"], res["warn"], []
             for taste, shift in (("Backspace", False), ("Delete", False), ("Delete", True)):
                 loesch_taste(m, taste, shift)
-                schritte.append(m.js(LOESCH_JS + r"""
+                schritte.append(m.js(LOESCH_GP_JS + r"""
                   const a3 = tm.currentAbout3Pane, ids = w.__mcLoeschIds;
                   await wait(1200);  // es soll nichts geschehen: Zeit für ein (falsches) Löschen über den Kopierdienst
                   return { wo: wo(ids[0]), gewaehlt: gewaehlt(a3), fokus: !!a3.document.activeElement?.closest?.("li.mc-search-row"), rueck: w.__mcRueck?.n };"""))
-            ende = m.js(LOESCH_JS + r"""
+            ende = m.js(LOESCH_GP_JS + r"""
               const a3 = tm.currentAbout3Pane;
               const out = { rueck: w.__mcRueck?.n, texte: w.__mcRueck?.texte, tasten: w.__mcTasten };
               d.querySelector("#unifiedToolbarContent global-search-bar").dispatchEvent(new w.CustomEvent("search", { detail: "", bubbles: true, composed: true }));
@@ -43470,7 +43471,7 @@ Neu
         # Ordnerliste: Rücktaste darf dann höchstens nach dem Ordner fragen (wird abgebrochen), die Mail bleibt.
         # Mutation: ohne „.mc-mode-twisty“ in den Zonen löscht Rücktaste/Entf die Mail (wo().probe falsch): rot
         try:
-            res = m.js(LOESCH_JS + r"""
+            res = m.js(LOESCH_GP_JS + r"""
               const a3 = await toMail(), ad = a3.document, tree = ad.getElementById("folderTree");
               const ids = await neueMails(1, "Pfeilprobe");
               w.__mcPfeilModes = [...a3.folderPane.activeModes];
@@ -43486,7 +43487,7 @@ Neu
             ids, schritte, klappen = res["ids"], [], []
             for taste in ("Backspace", "Delete"):
                 loesch_taste(m, taste)
-                schritte.append(m.js(LOESCH_JS + r"""
+                schritte.append(m.js(LOESCH_GP_JS + r"""
                   const a3 = tm.currentAbout3Pane, ids = w.__mcLoeschIds;
                   await wait(1200);  // es soll nichts geschehen: Zeit für ein (falsches) Löschen über den Kopierdienst
                   return { wo: wo(ids[0]), gewaehlt: gewaehlt(a3), fokus: !!a3.document.activeElement?.closest?.(".mc-mode-twisty"), rueck: w.__mcRueck?.n };"""))
@@ -43504,7 +43505,7 @@ Neu
               tw.focus(); tw.click(); await ruhig(400);
               return { fokusBaum: ad.activeElement == tree, ordner: tree.selectedRow?.uri };""")
             loesch_taste(m, "Backspace")
-            nachklick = m.js(LOESCH_JS + r"""
+            nachklick = m.js(LOESCH_GP_JS + r"""
               const a3 = tm.currentAbout3Pane, ids = w.__mcLoeschIds;
               await until(() => w.__mcRueck.n > 0, 3000);  // Ordner-Rückfrage kommt erst nach einer Übersetzung (async) oder gar nicht
               await ruhig(500);
@@ -43534,7 +43535,7 @@ Neu
         # Mutation: wäre die Mailliste (oder die ganze Ordnerliste) eine Zone, bliebe die Mail liegen bzw. käme keine
         # Ordner-Rückfrage: rot. (Schnellfilter nicht: halo.spaces zeigt die Schnellfilter-Leiste nie, hookUnreadFilter)
         try:
-            res = m.js(LOESCH_JS + r"""
+            res = m.js(LOESCH_GP_JS + r"""
               const a3 = await toMail(), ad = a3.document;
               const ids = await neueMails(3, "Listenprobe");
               a3.displayFolder(probe.URI); await ruhig(800);
@@ -43545,16 +43546,16 @@ Neu
               return { ids, warn: Services.prefs.getBoolPref("mail.warn_on_shift_delete", true), fokus: a3.threadTree.contains(ad.activeElement), wo: wo(ids[0]) };""")
             ids, warn = res["ids"], res["warn"]
             loesch_taste(m, "Backspace")
-            rueck = m.js(LOESCH_JS + r"""
+            rueck = m.js(LOESCH_GP_JS + r"""
               const ids = w.__mcLoeschIds;
               await until(() => !wo(ids[0]).probe && wo(ids[0]).trash, 6000); await ruhig(400);
               return { wo: wo(ids[0]), rueck: w.__mcRueck.n };""")
-            m.js(LOESCH_JS + r"""
+            m.js(LOESCH_GP_JS + r"""
               const a3 = tm.currentAbout3Pane, ids = w.__mcLoeschIds;
               await waehle(a3, ids[1]); w.focus(); a3.focus(); a3.threadTree.table.body.focus(); await ruhig(200);
               w.__mcRueck.antwort = "accept"; return 1;""")
             loesch_taste(m, "Delete", shift=True)
-            umschalt = m.js(LOESCH_JS + r"""
+            umschalt = m.js(LOESCH_GP_JS + r"""
               const ids = w.__mcLoeschIds;
               await until(() => !wo(ids[1]).probe, 6000); await ruhig(600);
               const out = { wo: wo(ids[1]), rueck: w.__mcRueck.n };
@@ -43564,7 +43565,7 @@ Neu
               out.baum = { fokus: ad.activeElement == tree, ordner: tree.selectedRow?.uri == probe.URI };
               return out;""")
             loesch_taste(m, "Delete")
-            ordner = m.js(LOESCH_JS + r"""
+            ordner = m.js(LOESCH_GP_JS + r"""
               const ids = w.__mcLoeschIds;
               await bis(() => w.__mcRueck.n > 0, "Ordner-Rückfrage", 5000); await ruhig(500);
               return { rueck: w.__mcRueck.n, texte: w.__mcRueck.texte, da: lroot.containsChildNamed("Loeschprobe"), wo: wo(ids[2]), tasten: w.__mcTasten };""")
@@ -43585,7 +43586,7 @@ Neu
         # Baum, auch wenn halo.spaces sie ausblendet oder anders reiht. Mutation: ohne onSideKey wählt Pfeil rechts die
         # erste Zeile im Baum – rot, wenn sie nicht die erste sichtbare ist („scharf“ im Ergebnis; sonst prüft die
         # Prüfung nur das Verhalten, nicht den Unterschied)
-        res = m.js(LOESCH_JS + r"""
+        res = m.js(LOESCH_GP_JS + r"""
           const a3 = await toMail(), ad = a3.document, tree = ad.getElementById("folderTree");
           const acc = await bis(() => tree.querySelector(':scope > li[data-mode="all"] > ul > li[data-server-type="none"]'), "Zeile „On My Mac“", 5000);
           if (acc.classList.contains("collapsed")) { tree.expandRow(acc); await ruhig(400); }

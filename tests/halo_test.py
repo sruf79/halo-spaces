@@ -22746,20 +22746,28 @@ def server_checks(m, results):
                   await zurueck(T("online")); senden();
                   return out;""")
                 warte_smtp(lambda: sent("online"))
-                res["b"] = m.js(js + r"""
+                m.js(js + r"""
                   dlg.texte.length = 0; dlg.plan = [false];
                   offline(true);
                   await SL.queueRaw(roh(T("offline"), TEXT), SL.outbox());
                   await bis(() => (post() || []).includes(T("offline")), "im Postausgang", 8000);
                   senden();
+                  return 1;""")
+                # feste Pause mit Grund: solange die Rückfrage offen ist, darf kein Marionette-Befehl laufen (er würde sie als
+                # Nutzerdialog schließen und den Befehl beenden); die Prüfung beantwortet sie selbst (common-dialog-loaded, 200 ms)
+                time.sleep(2.5)
+                res["b"] = m.js(js + r"""
                   await bis(() => dlg.texte.length >= 1, "Rückfrage", 8000); await ruhig(1000);
                   return { rueckfragen: dlg.texte.length, offline: Services.io.offline, post: (post() || []).filter(s => s == T("offline")).length };""")
                 time.sleep(3)  # feste Wartezeit: nach „Nein“ darf nichts hinausgehen
                 res["bGesendet"] = len(sent("offline"))
-                res["c"] = m.js(js + r"""
+                m.js(js + r"""
                   await zurueck(T("A11 zurueckgehalten"));
                   dlg.texte.length = 0; dlg.plan = [true];
                   senden();
+                  return 1;""")
+                time.sleep(4)  # feste Pause (wie oben): „Ja“, danach evtl. die zweite Rückfrage beim Online-Gehen; beide beantwortet die Prüfung selbst
+                res["c"] = m.js(js + r"""
                   await bis(() => dlg.texte.length >= 1, "Rückfrage", 8000);
                   await bis(() => !Services.io.offline, "online", 10000); await ruhig(1000);
                   return { online: !Services.io.offline };""")
@@ -23861,7 +23869,14 @@ def server_checks(m, results):
                   vorspulen(21); await lauf(); await lauf(); await lauf();
                   Object.assign(out, { nachZwanzig: [...mitteilungen], inPosteingang: !!kopf(inbox) });
                   return out;""", mid))
-                server = am_server(mid)
+                # das Löschen in „Remind Me“ macht die Prüfung selbst (deleteMessages) und Thunderbird schickt es im Hintergrund
+                # an den Server: die Kopfzeile ist lokal sofort markiert, am Testserver kommt es erst danach an. Gewartet wird auf
+                # genau diesen Zustand (Erwartung unverändert: „Remind Me“ ohne nicht gelöschte Kopie), nicht auf feste Zeit
+                for _ in range(40):
+                    server = am_server(mid)
+                    if "Remind Me" not in server:
+                        break
+                    time.sleep(0.25)
             finally:
                 erinnern_aufraeumen(mid)
             soll = ["Reminder: Halo Probe weg aus Remind Me"]
@@ -24608,7 +24623,9 @@ LOESCH_JS = MAILLIST_JS + r"""
     const vf = VirtualFolderHelper.createNewVirtualFolder(T + "-S", root, [f1, f2], `AND (subject,contains,${T})`, false).virtualFolder;
     const zeilen = eins.length + 1;
     a3.displayFolder(vf.URI);
-    await bis(() => a3.gFolder?.URI == vf.URI && V()?.rowCount == zeilen && !a3.gViewWrapper.searching, "Suchordner " + T, 10000);
+    // erst Ordner offen und Suche fertig, dann flach und nach Datum: die Zeilenzahl stimmt erst ohne Gruppen- und Unterhaltungszeilen
+    // (im zusammengeführten Aufbau kann ein früherer Test die Liste auf Unterhaltungen oder Gruppen gestellt haben)
+    await bis(() => a3.gFolder?.URI == vf.URI && V()?.rowCount > 0 && !a3.gViewWrapper.searching, "Suchordner " + T, 10000);
     await asCards(); a3.gViewWrapper.showUnthreaded = true;
     a3.gViewWrapper.sort(Ci.nsMsgViewSortType.byDate, Ci.nsMsgViewSortOrder.descending);
     await bis(() => V()?.rowCount == zeilen, "flache Liste " + T, 5000); await ruhig(800);
@@ -24950,11 +24967,15 @@ def loeschen_checks(m, results):
           const zahl = () => [...f.messages].length, gew = () => kurz(hAt(baum.selectedIndex));
           const vorher = { n: zahl(), sel: gew() };
           const tree = a3.document.getElementById("folderTree");
+          // Abschnitt „Favourites“ (smart) einschalten, wenn ein früherer Test ihn ausgeschaltet hat; am Ende wie vorher
+          const aktiv0 = [...a3.folderPane.activeModes];
+          if (!aktiv0.includes("smart")) { a3.folderPane.activeModes = [...aktiv0, "smart"];
+            await until(() => tree.querySelector(':scope > li[data-mode="smart"] .mc-mode-twisty')?.getBoundingClientRect().width, 6000); await ruhig(400); }
           const modes = [...tree.querySelectorAll(":scope > li[data-mode]")].filter(li => li.dataset.mode != "mc-search" && li.querySelector(".mc-mode-twisty")?.getBoundingClientRect().width);
           // möglichst ein Abschnitt ohne den Testordner (Zuklappen soll die gewählte Zeile nicht verstecken)
           const li = modes.find(x => ![...x.querySelectorAll("li")].some(y => y.uri == f.URI)) || modes[0];
           const tw = li?.querySelector(".mc-mode-twisty");
-          if (!tw) return { fehlt: "Pfeil" };
+          if (!tw) { a3.folderPane.activeModes = aktiv0; return { fehlt: "Pfeil" }; }
           const druck = tastatur(), out = { vorher };
           let rf = rueckfragen(false);
           try { tw.focus(); await ruhig(200); out.fokus = a3.document.activeElement == tw || !!a3.document.activeElement?.closest?.(".mc-mode-twisty");
@@ -24974,7 +24995,7 @@ def loeschen_checks(m, results):
           rf = rueckfragen(false);
           try { druck("Delete", "Delete", 46); await until(() => zahl() < vorher.n, 4000); await ruhig(600); } finally { rf.ende(); }
           out.gegenprobe = { n: zahl(), weg: ![...f.messages].some(h => kurz(h) == vorher.sel) };
-          baum.selectedIndex = -1; await ruhig(300);
+          baum.selectedIndex = -1; a3.folderPane.activeModes = aktiv0; await ruhig(300);
           return out;""")
         v, t, mo, g = res.get("vorher") or {}, res.get("taste") or {}, res.get("maus") or {}, res.get("gegenprobe") or {}
         ok = (res.get("fokus") is True and t.get("n") == v.get("n") == 3 and t.get("sel") == v.get("sel") and t.get("fragen") == 0
@@ -25092,7 +25113,8 @@ def loeschen_checks(m, results):
             const weg = hdr(f, `${T}-3`), wegKey = String(weg?.messageKey);
             f.deleteMessages([weg], null, true, false, null, false);
             out.kartWeg = !!await until(() => !karte(a3, `${T}-3`), 5000);
-            const it = a3.document.getElementById("navContext-reply");
+            // das Menü der Mail (mailContext) hat „Reply“ als mailContext-replySender; navContext-reply gehört zum Menü der Navigation und ist hier verborgen
+            const it = ["mailContext-replySender", "navContext-reply"].map(i => a3.document.getElementById(i)).find(el => el && ctx.contains(el) && !el.hidden && el.getBoundingClientRect().height);
             out.punkt = !it || it.hidden ? "fehlt" : it.disabled || it.getAttribute("disabled") == "true" ? "grau" : "an";
             if (ctx.state == "open" && out.punkt == "an") ctx.activateItem(it);
             await ruhig(800); out.ausMenue = sent.length;

@@ -241,6 +241,7 @@
      16 px, Text bei 49 px; mit Pfeilspalte (Mail, Adressbuch, Chat) Symbol bei
      44 px, Text bei 77 px */
   --mt-side-row: 32px;
+  --mt-books-title-pad: 4px;
   --mt-side-inset: 8px;
   --mt-side-icon: 22px;
   --mt-side-gap: 11px;
@@ -1181,7 +1182,7 @@ body.layout-wide {
 
 /* Ordnerzeilen */
 #folderTree li > .container {
-  min-height: 32px !important; /* Apple Mail: 32 px pro Zeile */
+  min-height: var(--mt-side-row) !important; /* Apple Mail: 32 px pro Zeile, Compact 24, Touch 38 */
   margin: 0 8px !important;
   padding-inline-end: 8px !important;
   border-radius: var(--mt-radius-row) !important;
@@ -1192,13 +1193,6 @@ body.layout-wide {
 /* Thunderbirds Dichte (Einstellungen → Files and Display → Density) wirkt
    auch hier: „Kompakt“ niedriger (wie Apple Mail mit kleinen Seitenleisten-
    Symbolen), „Touch“ höher */
-:root[uidensity="compact"] #folderTree li > .container {
-  min-height: 24px !important;
-}
-
-:root[uidensity="touch"] #folderTree li > .container {
-  min-height: 38px !important;
-}
 
 #folderTree li > .container:hover {
   background: var(--mt-hover) !important;
@@ -1272,12 +1266,14 @@ body.layout-wide {
    über jedem außer dem ersten mehr Luft als darunter */
 :root[uidensity="compact"] {
   --mt-side-row: 24px;
+  --mt-books-title-pad: 3px;
   --mt-section-h: 20px;
   --mt-section-gap: 8px;
 }
 
 :root[uidensity="touch"] {
   --mt-side-row: 38px;
+  --mt-books-title-pad: 6px;
   --mt-section-h: 26px;
   --mt-section-gap: 12px;
 }
@@ -1318,15 +1314,7 @@ body.layout-wide {
    Kontotitels wie die von „Favourites“ 23 px unter der Kante (halbe Zeilenhöhe
    der Dichte; die Luft über dem Konto ist hier schon abgezogen) */
 #folderTree > li[data-mode="all"]:first-child > ul {
-  margin-block-start: calc(23px - 32px / 2 - var(--mt-section-acc-gap)) !important;
-}
-
-:root[uidensity="compact"] #folderTree > li[data-mode="all"]:first-child > ul {
-  margin-block-start: calc(23px - 24px / 2 - var(--mt-section-acc-gap)) !important;
-}
-
-:root[uidensity="touch"] #folderTree > li[data-mode="all"]:first-child > ul {
-  margin-block-start: calc(23px - 38px / 2 - var(--mt-section-acc-gap)) !important;
+  margin-block-start: calc(23px - var(--mt-side-row) / 2 - var(--mt-section-acc-gap)) !important;
 }
 
 /* Favoriten und Schlagwörter in den Spalten der Konten (Variante A, Maintainer
@@ -12996,7 +12984,7 @@ menuitem.percent-100-menuitem > :is(.menu-text, .menu-iconic-text)::before {
    Maintainer 6.12.2026 „variante a find ich gut.“) */
 #mcBooksHeader {
   /* Mitte der Zeile 23 px unter der Kante (halbe Zeilenhöhe abgezogen) */
-  padding: calc(23px - 7px * var(--mt-font-scale, 1)) 16px 6px 16px !important;
+  padding: calc(23px - 7px * var(--mt-font-scale, 1)) 16px var(--mt-books-title-pad) 16px !important;
   font-size: calc(11px * var(--mt-font-scale, 1)) !important;
   line-height: calc(14px * var(--mt-font-scale, 1)) !important;
   font-weight: 600 !important;
@@ -27510,5 +27498,17 @@ tooltip#itemTooltip > .mc-title-tip {
 :root[uidensity="compact"] #calendar-list > li > button.calendar-enable-button {
   max-height: 18px !important;
   padding-block: 0 !important;
+}
+
+/* Zeilenhöhe der Dichte auch für die Zeilen unten in der Kategorienleiste der Einstellungen */
+#pref-category-box .sidebar-footer-link {
+  min-height: var(--mt-side-row) !important;
+}
+
+/* Compact: Namensfelder (New List, Umbenennen) 20 px, damit sie in die 24-px-Zeile passen */
+:root[uidensity="compact"] :is(#mcNewList .mc-nl-input, #calendar-list > li .mc-rename-input) {
+  box-sizing: border-box;
+  height: 20px;
+  padding-block: 0;
 }
 /* ==== Ende Bereiche ==== */

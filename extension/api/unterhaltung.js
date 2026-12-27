@@ -1353,6 +1353,9 @@ class ConversationCards {
     const browserEl = doc.createXULElement("browser");
     browserEl.setAttribute("src", "about:message");
     browserEl.className = "mc-conv-browser";
+    // Bis die Mailansicht ihren Klick-Hörer hat (unten beim „load“), geht der Zeiger durch sie auf die Karte: ihr
+    // noch leeres Dokument verschluckte den Klick, die Karte blieb ohne Rahmen und Entf traf die Mail der Liste
+    browserEl.style.pointerEvents = "none";
     const keep = this.keepBelow(card);
     card.append(browserEl);
     keep?.();
@@ -1466,6 +1469,7 @@ class ConversationCards {
       browserEl.contentDocument.addEventListener("click", () => this.select(card));
       // Alt+↓/↑ und Esc auch mit Fokus in der Karte (onCardKey)
       browserEl.contentDocument.addEventListener("keydown", this.keyHandler(true), true);
+      browserEl.style.pointerEvents = "";
       // Toolbar-Befehle bei Fokus in der Karte: auf die gewählte Karte (mailliste.js)
       this.onCardWindow?.(cw);
       // eigenes Fenster: ohne Tab bzw. Fenster bliebe die Karte inaktiv

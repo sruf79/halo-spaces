@@ -368,6 +368,7 @@ class EnhancerSuchvorschlag {
       this.renderSearchCaps(w);
     }
     w.clearTimeout(w.__mcMailSearchTimer);
+    w.__mcMailSearchPending = null; // eigene Wahl im Menü: nichts Getipptes mehr nachholen
     this.mailSearch(w, text ?? this.searchFieldInput(w)?.value ?? "");
     w.__mcSearchPlaceholder?.();
     // leer und ohne Fokus: zurück zur Lupe

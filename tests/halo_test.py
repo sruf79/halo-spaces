@@ -38655,9 +38655,6 @@ Neu
             await change(ida, n => (n.descriptionText = "Notiz frisch"));
             out.fresh = !!(await until(() => text() == "Notiz frisch", 3000));
             // Wechsel auf B mitten im Tippen: B zeigt seine Notiz, der Text landet in A samt fremder Änderung
-            // (erst ruhig: das Neuzeichnen nach „Notiz frisch“ kann das Notizdokument noch ersetzen, dann ginge der Text
-            // vor dem Wechsel verloren, ohne dass die Detailspalte etwas falsch zeigt)
-            await ruhig(600);
             await tippe("Wechsel");
             await change(ida, n => (n.priority = 1)); await ruhig(400);
             out.vorWechsel = [frame.contentDocument.designMode, text()];

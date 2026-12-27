@@ -750,59 +750,34 @@ unified-toolbar,
   -moz-window-dragging: no-drag !important;
 }
 
-/* Menüleiste unter Windows und Linux (mit Alt oder dauerhaft eingeblendet): eine
-   Zeile über die volle Fensterbreite ganz oben, wie man sie vom System kennt;
-   alles darunter (Bereiche-Leiste, Toolbar-Zeile, Inhalt) rückt gleichmäßig um
-   ihre Höhe nach unten. Thunderbird stellt sie unter die Toolbar-Zeile und
-   neben die Bereiche-Leiste: dort stand sie nur über der Ordnerliste, und die
-   Bereiche-Leiste rückte nicht mit. Die Höhe ist fest (--mt-menubar-h), damit
-   Bereiche-Leiste (fest positioniert) und Inhalt um genau denselben Wert rücken */
+/* Menüleiste im Hauptfenster unter Windows und Linux: erscheint nicht mehr, ihre
+   Menüs stehen in der Liste am Knopf ≡ (implementation.js hookMenuList, Eintrag
+   UCQmo, Maintainer 22.12.2026). Die leere Leiste bleibt im Dokument
+   (Thunderbird greift darauf zu), ohne Höhe, auch wenn Thunderbird sie mit Alt
+   oder „Menu Bar“ einblenden will; nichts im Fenster rückt. --mt-menubar-h
+   gilt weiter für die Menüleiste der übrigen Fenster (Verfassen) */
 @media not (-moz-platform: macos) {
   :root {
     --mt-menubar-h: 22px;
   }
 
-  #titlebar > #toolbar-menubar:not([autohide][inactive="true"]) {
-    order: -1 !important;
-    block-size: var(--mt-menubar-h) !important;
-    min-block-size: var(--mt-menubar-h) !important;
-    padding-block: 0 !important;
-    padding-inline: 4px !important;
-    align-items: center !important;
-    background: var(--mt-window) !important;
-  }
-
-  /* über die Bereiche-Leiste bis an den linken Fensterrand (die Toolbar-Zeile
-     beginnt rechts der Leiste, Thunderbird rückt #titlebar um ihre Breite ein) */
-  #spacesToolbar:not([hidden], [mc-float], [mc-ruht]) ~ #navigation-toolbox #titlebar > #toolbar-menubar:not([autohide][inactive="true"]) {
-    margin-inline-start: calc(-1 * var(--spaces-total-width)) !important;
-  }
-
-  /* (Unterkante der Menüleiste auf den ganzen Bildpunkt: Thunderbird setzt die
-     Leiste unter Windows 0,5 px tiefer, dann lag der Schein der Seitenleiste in
-     der Zeile unter der Toolbar doppelt, eine helle Linie) */
-  #spacesToolbar:has(~ #navigation-toolbox #toolbar-menubar:not([autohide][inactive="true"])) {
-    top: var(--mt-menubar-h) !important;
-    margin-block-start: 0 !important;
-  }
-
-  #spacesToolbar[mc-float]:has(~ #navigation-toolbox #toolbar-menubar:not([autohide][inactive="true"])) {
-    top: calc(var(--mt-float-inset) + var(--mt-menubar-h)) !important;
+  toolbar[mc-menu-list] {
+    visibility: collapse !important;
+    block-size: 0 !important;
+    min-block-size: 0 !important;
+    padding: 0 !important;
+    border: none !important;
+    overflow: hidden !important;
   }
 }
 
-/* Windows mit eigener Titelleiste im Fenstermodus: 1 px Fensterrand oben, die
-   Menüleiste beginnt darunter */
+/* Windows mit eigener Titelleiste im Fenstermodus: 1 px Fensterrand oben
+   (Thunderbird rückt die Leiste dort um 0,5 px nach unten; die feste Leiste wird als Ganzes auf 1 px gerundet, ihre
+   Kacheln mit ihrer Lage innerhalb der Leiste: Ränder von 1 und 2 px lagen dann je nach Fensterhöhe eine Bildzeile
+   neben der gemessenen Lage. 1 px wie gezeichnet, darum am Bild unverändert) */
 @media (-moz-platform: windows) {
-  /* (Thunderbird rückt die Leiste dort um 0,5 px nach unten; die feste Leiste wird als Ganzes auf 1 px gerundet, ihre
-     Kacheln mit ihrer Lage innerhalb der Leiste: Ränder von 1 und 2 px lagen dann je nach Fensterhöhe eine Bildzeile
-     neben der gemessenen Lage. 1 px wie gezeichnet, darum am Bild unverändert) */
-  :root[sizemode="normal"][customtitlebar] #spacesToolbar:not(:has(~ #navigation-toolbox #toolbar-menubar:not([autohide][inactive="true"]))) {
+  :root[sizemode="normal"][customtitlebar] #spacesToolbar {
     margin-block-start: 1px !important;
-  }
-
-  :root[sizemode="normal"][customtitlebar] #spacesToolbar:not([mc-float]):has(~ #navigation-toolbox #toolbar-menubar:not([autohide][inactive="true"])) {
-    top: calc(var(--mt-menubar-h) + 1px) !important;
   }
 }
 
@@ -4850,24 +4825,20 @@ findbar .findbar-closebutton[data-mc-label] > .toolbarbutton-icon {
    des Seitenleisten-Knopfs, Mitte 44 px vom linken Rand (Mitte der Kacheln) und
    auf der Linie des Seitenleisten-Knopfs (26 px unter der Oberkante der
    Toolbar-Zeile); steht fest, auch beim Ein-/Ausblenden und über der
-   schwebenden Leiste (z-index über deren 30). Mit eingeblendeter Menüleiste
-   rückt er wie alles andere um deren Höhe (--mc-eq-y).
+   schwebenden Leiste (z-index über deren 30).
    Die Erweiterung hängt ≡ dafür direkt hinter die Bereiche-Leiste
    (implementation.js hookMenuToggle): in der Toolbar-Zeile lag er unter deren
    Ebene, die Bereiche-Leiste fing die Klicks ab.
-   Ein Klick blendet die Menüleiste ein und aus wie Thunderbirds „Menu Bar“
-   (implementation.js hookMenuToggle); das Symbol ist ein Chevron (⌄ aus, ^ an),
-   in beiden Zuständen in der Textfarbe. macOS unverändert
-   (dort bleibt ≡ ausgeblendet, siehe oben) */
+   Ein Klick öffnet darunter die Liste mit den Menüs (hookMenuList, Eintrag
+   UCQmo); das Symbol ist ≡ (drei Striche 15 px breit, 1,5 px stark, 5 px
+   Abstand) in der Textfarbe, kein Blau; solange die Liste offen ist, wie jeder
+   Knopf mit offenem Menü ([open]). macOS unverändert (dort bleibt ≡
+   ausgeblendet, siehe oben) */
 @media not (-moz-platform: macos) {
-  #spacesToolbar + #button-appmenu:has(~ #navigation-toolbox #toolbar-menubar:not([autohide][inactive="true"])) {
-    --mc-eq-y: var(--mt-menubar-h);
-  }
-
   #spacesToolbar + #button-appmenu {
     position: fixed !important;
     z-index: 31 !important;
-    top: calc(var(--mc-eq-y, 0px) + var(--mc-eq-rand, 0px) + 6px) !important;
+    top: calc(var(--mc-eq-rand, 0px) + 6px) !important;
     inset-inline-start: 24px !important;
     width: var(--mt-cap-h) !important;
     min-width: var(--mt-cap-h) !important;
@@ -4886,8 +4857,7 @@ findbar .findbar-closebutton[data-mc-label] > .toolbarbutton-icon {
     -moz-window-dragging: no-drag !important;
   }
 
-  /* Symbol: Chevron ⌄ (Menüleiste aus, ein Klick klappt sie auf) bzw. ^ (an, ein Klick klappt sie ein),
-     Strich wie --mi-chevron; die Richtung wechselt ohne Drehung mit dem Ein-/Ausblenden der Leiste */
+  /* Symbol ≡: drei Striche 15 px breit (runde Enden), 1,5 px stark, 5 px von Mitte zu Mitte */
   #spacesToolbar + #button-appmenu .toolbarbutton-icon {
     width: 16px !important;
     height: 16px !important;
@@ -4895,11 +4865,7 @@ findbar .findbar-closebutton[data-mc-label] > .toolbarbutton-icon {
     padding: 0 !important;
     list-style-image: none !important;
     background-color: currentColor !important;
-    mask: var(--mi-chevron) center / 16px 16px no-repeat !important;
-  }
-
-  #spacesToolbar + #button-appmenu:has(~ #navigation-toolbox #toolbar-menubar:not([autohide])) .toolbarbutton-icon {
-    mask-image: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 24 24%22 fill=%22none%22 stroke=%22%23000%22 stroke-width=%221.7%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22%3E%3Cpath d=%22m6.5 14.5 5.5-5.5 5.5 5.5%22/%3E%3C/svg%3E") !important;
+    mask: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 16 16%22 fill=%22none%22 stroke=%22%23000%22 stroke-width=%221.5%22 stroke-linecap=%22round%22%3E%3Cpath d=%22M1.25 3h13.5M1.25 8h13.5M1.25 13h13.5%22/%3E%3C/svg%3E") center / 16px 16px no-repeat !important;
   }
 
   /* (die Meldung am Knopf, z. B. Neustart für ein Update, bleibt als Punkt sichtbar) */
@@ -4994,11 +4960,6 @@ findbar .findbar-closebutton[data-mc-label] > .toolbarbutton-icon {
     inset-inline-start: 0 !important;
     margin: 0 !important;
     transform: translateY(-50%) !important;
-  }
-
-  /* eingeblendete Menüleiste: rückt wie ≡ um ihre Höhe */
-  :root[mc-caption-start] #navigation-toolbox:has(#toolbar-menubar:not([autohide][inactive="true"])) #unifiedToolbarContainer .titlebar-buttonbox-container {
-    top: calc(var(--mt-menubar-h) + 26px) !important;
   }
 }
 

@@ -20,55 +20,174 @@
 // Einträge, die nicht passen, sind ausgegraut statt verschwunden. In der
 // nativen macOS-Leiste wirkt nur das hidden-Attribut, kein CSS.
 const MENUBAR_MAC = Services.appinfo.OS == "Darwin";
-// Knopf ≡ unter Windows und Linux (Fassung 5, Maintainer 17.12.2026: „wäre es nicht sinnvoller, wenn dieser
-// button stattdessen die selbe funktion wie die alt-taste hast und das menü am oberen rand ein- und ausblenden
-// würde?“, Freigabe „gut fassung 5 passt“): ein Klick blendet die Menüleiste dauerhaft ein bzw. aus, dieselbe
-// Wirkung wie Thunderbirds „Menu Bar“ im Kontextmenü der Symbolleiste (Attribut autohide, über xulStore gemerkt,
-// gilt nach dem Neustart weiter); Alt blendet sie weiter vorübergehend ein. Alles aus Thunderbirds App-Menü ist über
-// die Menüleiste bzw. die Einstellungen erreichbar (File › Open neu in hookMenubar). Meldet Thunderbird etwas am
-// Knopf (badge-status, z. B. Neustart für ein Update), öffnet er wie bisher das App-Menü mit dem Hinweis, sonst wäre
-// der Hinweis nicht erreichbar. Lage und Aussehen: userChrome.css „≡ unter Windows und Linux“. macOS: Knopf
-// ausgeblendet, native Menüleiste
-function hookMenuToggle(win, restorers) {
-  const doc = win.document;
-  const btn = doc.getElementById("button-appmenu");
-  const bar = doc.getElementById("toolbar-menubar");
-  if (MENUBAR_MAC || !btn || !bar || btn.__mcMenuToggle) {
-    return;
+// Tasten für die Menü-Liste (hookMenuList), reine Funktion, siehe tests/logik/menueliste.test.mjs. Wie Windows die
+// Menüleiste: Alt allein gedrückt und losgelassen öffnet die Liste, war sie beim Drücken offen, bleibt sie zu (Firefox
+// schließt sie schon beim Drücken); Alt mit einer anderen Taste öffnet nichts, Alt mit einem Buchstaben fragt nach dem
+// passenden Menü („letter“); AltGr (Strg+Alt), Umschalt, Meta, Mausklick und Fensterwechsel brechen ab. F10 ohne
+// Umschalttasten schaltet die Liste wie Alt. state: { down, combo, wasOpen }, ev: { type, key, altKey, ctrlKey,
+// shiftKey, metaKey, open } → { state, action: null | "open" | "close" | "toggle" | "letter", prevent }
+function menuListKeyStep(state, ev) {
+  const idle = { down: false, combo: false, wasOpen: false };
+  const s = { ...idle, ...state };
+  if (ev.type == "keydown") {
+    if (ev.key == "Alt") {
+      const plain = !ev.ctrlKey && !ev.shiftKey && !ev.metaKey;
+      return { state: plain ? { down: true, combo: false, wasOpen: !!ev.open } : idle, action: null, prevent: false };
+    }
+    if (ev.key == "F10" && !ev.altKey && !ev.ctrlKey && !ev.shiftKey && !ev.metaKey) {
+      return { state: idle, action: "toggle", prevent: true };
+    }
+    if (ev.altKey && !ev.ctrlKey && !ev.metaKey) {
+      const letter = typeof ev.key == "string" && [...ev.key].length == 1 && /[\p{L}\p{N}]/u.test(ev.key);
+      return { state: { ...s, combo: true }, action: letter && !ev.open ? "letter" : null, prevent: false };
+    }
+    return { state: s.down ? { ...s, combo: true } : s, action: null, prevent: false };
   }
-  btn.__mcMenuToggle = true;
-  const tip = btn.getAttribute("tooltiptext");
-  // fest links oben über den Kacheln: direkt hinter die Bereiche-Leiste, auf deren Ebene (in der Toolbar-Zeile lag
-  // er unter ihr, sie fing die Klicks ab); PanelUI hält den Knopf selbst fest und findet ihn auch dort
-  const home = [btn.parentNode, btn.nextSibling];
-  const spaces = doc.getElementById("spacesToolbar");
-  spaces?.after(btn);
-  const update = () => {
-    const on = !bar.hasAttribute("autohide");
-    btn.setAttribute("tooltiptext", tr(on ? "Hide Menu Bar" : "Show Menu Bar"));
-    btn.setAttribute("aria-pressed", String(on));
-  };
-  const toggle = () => {
-    if (bar.hasAttribute("autohide")) {
-      bar.removeAttribute("autohide");
-    } else {
-      bar.setAttribute("autohide", "");
+  if (ev.type == "keyup" && ev.key == "Alt") {
+    if (s.down && !s.combo) {
+      return { state: idle, action: s.wasOpen ? "close" : "open", prevent: true };
     }
-    Services.xulStore.persist(bar, "autohide");
-    // AutoHideMenubar (messenger-customization.js) passt „inactive“ und seine Ereignisse an; ohne Thunderbirds
-    // Handler direkt
-    if (win.AutoHideMenubar?._updateState) {
-      win.AutoHideMenubar._updateState();
-    } else if (bar.hasAttribute("autohide")) {
-      bar.setAttribute("inactive", "true");
-    } else {
-      bar.removeAttribute("inactive");
+    return { state: idle, action: null, prevent: false };
+  }
+  if (ev.type == "mousedown" || ev.type == "blur") {
+    return { state: idle, action: null, prevent: false };
+  }
+  return { state: s, action: null, prevent: false };
+}
+
+// Zugriffsbuchstabe für ein Menü der Liste ohne eigenen (umbenanntes „Mail“, eigenes „Window“): der erste Buchstabe
+// der Beschriftung, den kein anderes sichtbares Menü belegt; sonst keiner. used: Kleinbuchstaben der übrigen
+function menuAccessPick(label, used) {
+  for (const ch of String(label || "")) {
+    if (/\p{L}/u.test(ch) && !used.has(ch.toLowerCase())) {
+      return ch;
     }
-    update();
+  }
+  return "";
+}
+
+// Menüs der Menüleiste als Liste an einem Knopf (UCQmo, Maintainer 22.12.2026: „der vorteil ist, dass bei einem druck
+// auf diesen button nichts verschoben wird wie es aktuell beim einblenden unseren menüs der fall ist.“, „bei der claude
+// app öffnet sich mit der alt taste einfach nur das menü oben links“, Zustimmung „ja“). Die Menüs (File, Edit, View,
+// Mail, Window, Help samt ausgeblendeter) wandern dauerhaft aus der Menüleiste in ein eigenes menupopup, dieselben
+// Elemente, keine zweite Liste: Befehle, Kürzel, Ausgrauen und wechselnde Texte bleiben bei Thunderbird bzw.
+// hookMenubar. Klick auf den Knopf, Alt (drücken und loslassen) und F10 öffnen die Liste unter dem Knopf (gleiche linke
+// Kante, 6 px darunter), nochmals schließt sie; Alt+Buchstabe öffnet die Liste mit dem passenden Untermenü und
+// wählt dessen ersten Eintrag; Pfeil links ohne offenes Untermenü schließt die Liste, Escape wie in jedem Menü.
+// Die leere Menüleiste bleibt im Dokument (Thunderbird greift darauf zu), dauerhaft „autohide“ und „inactive“, Höhe 0
+// über toolbar[mc-menu-list] (userChrome.css); ein früher gemerktes Einblenden gilt nicht mehr. Nichts darin ist auf
+// das Hauptfenster festgelegt (Bauvorgabe director 23.12.2026, für Verfassen- und Lesefenster). opts: { bar (menubar),
+// knopf, popupId, restorers, onOpen(event) → false, wenn der Knopf selbst etwas anderes tut }
+function hookMenuList(win, { bar, knopf, popupId, restorers, onOpen = null }) {
+  const doc = win.document;
+  const toolbar = bar?.closest("toolbar");
+  if (MENUBAR_MAC || !bar || !knopf || !toolbar || bar.__mcMenuList) {
+    return null;
+  }
+  const list = doc.createXULElement("menupopup");
+  list.id = popupId;
+  list.classList.add("mc-menu-list");
+  (doc.getElementById("mainPopupSet") || doc.documentElement).append(list);
+  bar.__mcMenuList = list;
+  const moved = [];
+  const take = () => {
+    for (const el of [...bar.children]) {
+      moved.push(el);
+      list.append(el);
+    }
   };
-  // vor Thunderbirds PanelUI (mousedown und keypress am Knopf): bei einer Meldung am Knopf bleibt dessen Menü
-  const onEvent = event => {
-    if (btn.hasAttribute("badge-status")) {
+  take();
+  // Menüs, die ein Add-on später an die Menüleiste hängt, ebenfalls in die Liste
+  const kids = new win.MutationObserver(() => bar.firstElementChild && take());
+  kids.observe(bar, { childList: true });
+  // Menüleiste stilllegen: Thunderbird nimmt „inactive“ bei Alt und beim Öffnen eines ihrer Menüs weg, „autohide“
+  // mit „Menu Bar“; beides sofort zurück. Gemerkt wird „autohide“, damit sie auch nach dem Neustart aus ist
+  const quiet = () => {
+    if (toolbar.getAttribute("autohide") != "true") {
+      toolbar.setAttribute("autohide", "true");
+    }
+    if (toolbar.getAttribute("inactive") != "true") {
+      toolbar.setAttribute("inactive", "true");
+    }
+  };
+  quiet();
+  try {
+    Services.xulStore.persist(toolbar, "autohide");
+  } catch {} // gewollt: ohne xulStore gilt der Wert bis zum Neustart
+  toolbar.setAttribute("mc-menu-list", "true");
+  const attrs = new win.MutationObserver(quiet);
+  attrs.observe(toolbar, { attributes: true, attributeFilter: ["autohide", "inactive"] });
+  // „Menu Bar“ im Kontextmenü der Symbolleiste hätte keine Wirkung mehr
+  const toggles = ["menuBarToggleVisible", "menuBarToggleMenuSeparator"].map(id => doc.getElementById(id)).filter(Boolean);
+  const togglesHidden = toggles.map(el => el.hidden);
+  toggles.forEach(el => (el.hidden = true));
+
+  const isOpen = () => list.state == "open" || list.state == "showing";
+  const visibleMenus = () => [...list.children].filter(el => el.localName == "menu" && !el.hidden && !el.collapsed);
+  let pending = null;
+  let hiddenAt = 0;
+  const open = ({ menu = null } = {}) => {
+    if (isOpen()) {
+      if (menu) {
+        openSub(menu);
+      }
+      return;
+    }
+    pending = { menu };
+    list.openPopup(knopf, "after_start", 0, 6, false, false);
+  };
+  const close = () => {
+    if (list.state != "closed") {
+      list.hidePopup();
+    }
+  };
+  // Untermenü öffnen, sein erster Eintrag gewählt (wie Alt und danach der Buchstabe)
+  const openSub = menu => {
+    const sub = menu.menupopup || menu.querySelector(":scope > menupopup");
+    if (!sub) {
+      return;
+    }
+    const first = () => {
+      const item = [...sub.children].find(el => ["menu", "menuitem"].includes(el.localName) && !el.hidden && !el.collapsed && !el.disabled);
+      if (!item) {
+        return;
+      }
+      if ("activeChild" in menu) {
+        menu.activeChild = item;
+      } else {
+        // ohne activeChild (ältere Versionen) wählt Pfeil nach unten den ersten Eintrag
+        doc.dispatchEvent(new win.KeyboardEvent("keydown", { key: "ArrowDown", keyCode: 40, bubbles: true }));
+      }
+    };
+    sub.addEventListener("popupshown", first, { once: true });
+    menu.openMenu(true);
+  };
+  const onPopup = event => {
+    if (event.target != list) {
+      return;
+    }
+    if (event.type == "popupshowing") {
+      knopf.setAttribute("open", "true");
+      knopf.setAttribute("aria-expanded", "true");
+    } else if (event.type == "popupshown") {
+      const p = pending;
+      pending = null;
+      if (p?.menu) {
+        openSub(p.menu);
+      }
+    } else if (event.type == "popuphiding") {
+      hiddenAt = Date.now();
+    } else if (event.type == "popuphidden") {
+      knopf.removeAttribute("open");
+      knopf.setAttribute("aria-expanded", "false");
+    }
+  };
+  for (const type of ["popupshowing", "popupshown", "popuphiding", "popuphidden"]) {
+    list.addEventListener(type, onPopup);
+  }
+  // Knopf: Klick bzw. Leertaste und Eingabe öffnen und schließen, vor Thunderbirds eigenen Zuhörern (PanelUI)
+  const onKnopf = event => {
+    if (onOpen?.(event) === false) {
       return;
     }
     if (event.type == "mousedown" && event.button != 0) {
@@ -79,29 +198,137 @@ function hookMenuToggle(win, restorers) {
     }
     event.stopImmediatePropagation();
     event.preventDefault();
-    if (event.type != "click") {
-      toggle();
+    if (event.type == "click") {
+      return;
+    }
+    // (derselbe Klick hat die offene Liste eben geschlossen; Windows reicht ihn danach an den Knopf weiter)
+    if (isOpen() || Date.now() - hiddenAt < 300) {
+      close();
+    } else {
+      open();
     }
   };
   for (const type of ["mousedown", "keypress", "click"]) {
-    btn.addEventListener(type, onEvent, true);
+    knopf.addEventListener(type, onKnopf, true);
   }
-  win.__mcMenuToggle = toggle;
-  update();
-  restorers.push(() => {
-    for (const type of ["mousedown", "keypress", "click"]) {
-      btn.removeEventListener(type, onEvent, true);
+  knopf.setAttribute("aria-haspopup", "menu");
+  knopf.setAttribute("aria-expanded", "false");
+  // Tasten: Alt, F10, Alt+Buchstabe; in der Einfangphase am Fenster, vor Firefox (Menüleiste, offene Menüs)
+  let keys = { down: false, combo: false, wasOpen: false };
+  const byAccess = ev => {
+    const k = String(ev.key || "").toLowerCase();
+    const c = /^Key([A-Z])$/.exec(ev.code || "")?.[1].toLowerCase();
+    const menus = visibleMenus().filter(el => !el.disabled && el.getAttribute("accesskey"));
+    return menus.find(el => el.getAttribute("accesskey").toLowerCase() == k) || (c && menus.find(el => el.getAttribute("accesskey").toLowerCase() == c)) || null;
+  };
+  const onKey = ev => {
+    if (!ev.isTrusted) {
+      return;
     }
+    const type = ev.type == "deactivate" ? "blur" : ev.type;
+    const step = menuListKeyStep(keys, { type, key: ev.key, altKey: ev.altKey, ctrlKey: ev.ctrlKey, shiftKey: ev.shiftKey, metaKey: ev.metaKey, open: isOpen() });
+    keys = step.state;
+    if (type == "keydown" && ev.key == "ArrowLeft" && isOpen() && !visibleMenus().some(el => el.open)) {
+      ev.preventDefault();
+      ev.stopPropagation();
+      close();
+      return;
+    }
+    if (step.action == "letter") {
+      const menu = byAccess(ev);
+      if (menu) {
+        ev.preventDefault();
+        ev.stopPropagation();
+        open({ menu });
+      }
+      return;
+    }
+    if (step.prevent) {
+      ev.preventDefault();
+      ev.stopPropagation();
+    }
+    if (step.action == "open") {
+      open();
+    } else if (step.action == "close") {
+      close();
+    } else if (step.action == "toggle") {
+      if (isOpen()) {
+        close();
+      } else {
+        open();
+      }
+    }
+  };
+  for (const type of ["keydown", "keyup", "mousedown"]) {
+    win.addEventListener(type, onKey, true);
+  }
+  win.addEventListener("deactivate", onKey);
+  const api = { list, open, close, isOpen };
+  restorers.push(() => {
+    kids.disconnect();
+    attrs.disconnect();
+    for (const type of ["keydown", "keyup", "mousedown"]) {
+      win.removeEventListener(type, onKey, true);
+    }
+    win.removeEventListener("deactivate", onKey);
+    for (const type of ["mousedown", "keypress", "click"]) {
+      knopf.removeEventListener(type, onKnopf, true);
+    }
+    for (const attr of ["open", "aria-haspopup", "aria-expanded"]) {
+      knopf.removeAttribute(attr);
+    }
+    close();
+    // zurück in der alten Reihenfolge; nur, was noch im Dokument steht (eigene Menüs hat hookMenubar schon entfernt)
+    for (const el of moved) {
+      if (el.isConnected) {
+        bar.append(el);
+      }
+    }
+    list.remove();
+    toggles.forEach((el, i) => (el.hidden = togglesHidden[i]));
+    toolbar.removeAttribute("mc-menu-list");
+    delete bar.__mcMenuList;
+  });
+  return api;
+}
+
+// Knopf ≡ unter Windows und Linux (UCQmo, ersetzt das Ein- und Ausblenden der Menüleiste vom 17.12.2026 und den
+// Chevron): ein Klick öffnet darunter die Liste mit den Menüs (hookMenuList), Alt und F10 ebenso; nichts im Fenster
+// verschiebt sich, die Menüleiste erscheint im Hauptfenster nicht mehr. Meldet Thunderbird etwas am Knopf
+// (badge-status, z. B. Neustart für ein Update), öffnet er wie bisher das App-Menü mit dem Hinweis (Punkt 7, bis
+// RxQVM ihn an die Einstellungs-Kachel holt). Lage und Aussehen: userChrome.css „≡ unter Windows und Linux“.
+// macOS: Knopf ausgeblendet, native Menüleiste
+function hookMenuToggle(win, restorers) {
+  const doc = win.document;
+  const btn = doc.getElementById("button-appmenu");
+  const bar = doc.getElementById("mail-menubar");
+  if (MENUBAR_MAC || !btn || !bar || btn.__mcMenuToggle) {
+    return;
+  }
+  btn.__mcMenuToggle = true;
+  const tip = btn.getAttribute("tooltiptext");
+  // fest links oben über den Kacheln: direkt hinter die Bereiche-Leiste, auf deren Ebene (in der Toolbar-Zeile lag
+  // er unter ihr, sie fing die Klicks ab); PanelUI hält den Knopf selbst fest und findet ihn auch dort
+  const home = [btn.parentNode, btn.nextSibling];
+  const spaces = doc.getElementById("spacesToolbar");
+  spaces?.after(btn);
+  btn.setAttribute("tooltiptext", tr("Menu"));
+  const api = hookMenuList(win, {
+    bar, knopf: btn, popupId: "mcMenuList", restorers,
+    // bei einer Meldung am Knopf bleibt Thunderbirds App-Menü mit dem Hinweis
+    onOpen: () => !btn.hasAttribute("badge-status"),
+  });
+  win.__mcMenuList = api;
+  restorers.push(() => {
     if (tip == null) {
       btn.removeAttribute("tooltiptext");
     } else {
       btn.setAttribute("tooltiptext", tip);
     }
-    btn.removeAttribute("aria-pressed");
     if (spaces && home[0]?.isConnected) {
       home[0].insertBefore(btn, home[1]?.parentNode == home[0] ? home[1] : null);
     }
-    delete win.__mcMenuToggle;
+    delete win.__mcMenuList;
     btn.__mcMenuToggle = false;
   });
 }
@@ -463,7 +690,23 @@ function hookMenubar(win, restorers) {
   const menuLabel = $("messageMenu");
   relabel(menuLabel, "Mail");
   // ganze Menüs ohne Aufgabe
-  const offMenus = ["menu_Go", "menu_Event_Task", "tasksMenu"].map($).filter(Boolean);
+  const offIds = ["menu_Go", "menu_Event_Task", "tasksMenu"];
+  const offMenus = offIds.map($).filter(Boolean);
+  // Zugriffsbuchstaben für Menüs ohne eigenen (Mail nach dem Umbenennen, das eigene Window): ohne Mac öffnet
+  // Alt+Buchstabe sie in der Liste am Knopf ≡ (hookMenuList); Mail bekommt beim Abbau über relabel seinen alten zurück
+  if (!MENUBAR_MAC) {
+    const tops = [...bar.children].filter(el => el.localName == "menu" && !offIds.includes(el.id));
+    const used = new Set(tops.map(el => (el.getAttribute("accesskey") || "").toLowerCase()).filter(Boolean));
+    for (const el of tops) {
+      if (!el.getAttribute("accesskey")) {
+        const key = menuAccessPick(el.getAttribute("label"), used);
+        if (key) {
+          el.setAttribute("accesskey", key);
+          used.add(key.toLowerCase());
+        }
+      }
+    }
+  }
   const managed = ["menu_FilePopup", "menu_EditPopup", "menu_View_Popup", "messageMenuPopup", "menu_HelpPopup"].map($).filter(Boolean);
   // Ursprünglicher Zustand jedes Eintrags, den wir ein- oder ausblenden (auch beim Öffnen der Menüs), damit
   // Deaktivieren ihn zurückstellt
@@ -513,7 +756,9 @@ function hookMenubar(win, restorers) {
   };
   const onShowing = event => {
     const popup = event.target;
-    if (!bar.contains(popup) && popup != msgPopup && popup != troublePopup && popup != textPopup) {
+    // (ohne Mac stehen die Menüs in der Liste am Knopf ≡, hookMenuList)
+    const inBar = bar.contains(popup) || !!bar.__mcMenuList?.contains(popup);
+    if (!inBar && popup != msgPopup && popup != troublePopup && popup != textPopup) {
       return;
     }
     sweep();

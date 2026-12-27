@@ -240,6 +240,7 @@
      dahinter. Ohne Pfeilspalte (Kalender, Aufgaben, Einstellungen) Symbol bei
      16 px, Text bei 49 px; mit Pfeilspalte (Mail, Adressbuch, Chat) Symbol bei
      44 px, Text bei 77 px */
+  /* Zeilenhöhe aller Seitenleisten folgt Thunderbirds Dichte (Einstellungen → Files and Display → Density): Compact 24, Normal 32, Touch 38 (Werte bei den Abschnittstiteln) */
   --mt-side-row: 32px;
   --mt-books-title-pad: 4px;
   --mt-side-inset: 8px;
@@ -1189,10 +1190,6 @@ body.layout-wide {
   color: var(--mt-text) !important;
   font-size: var(--mt-sidebar-font) !important;
 }
-
-/* Thunderbirds Dichte (Einstellungen → Files and Display → Density) wirkt
-   auch hier: „Kompakt“ niedriger (wie Apple Mail mit kleinen Seitenleisten-
-   Symbolen), „Touch“ höher */
 
 #folderTree li > .container:hover {
   background: var(--mt-hover) !important;

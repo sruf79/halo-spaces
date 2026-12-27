@@ -10,6 +10,15 @@
 #   tests/board-nach-release.zsh [--probe] <version>
 #     prüft alle offenen Einträge gegen alle Releases bis v<version> (Tag noch nicht lokal: HEAD);
 #     --probe zeigt nur, was geschähe (schreibt weder Board noch Stand-Datei noch Protokoll, keine Meldung)
+#   tests/board-nach-release.zsh --lage
+#     nur lesen (OKoEM Schritt 2, Maintainer 27.12.2026): Lage jedes offenen Eintrags aus den Commits mit Board-Zeile, bezogen
+#     auf das letzte Release von origin/main; je Eintrag „<id>\t<Status>\t<Lage>\t<Hash>\t<Zweig>\t<teilweise>\t<Titel>\t<Rückgabe>“,
+#     Lage kein (kein Commit mit Zeile) | zweig (nur auf Zweig <Zweig>) | main (auf origin/main, in keinem Release) | release |
+#     zurueck (alle Commits mit Zeile zurückgenommen); maßgeblich ist der neueste nicht zurückgenommene Commit, „teilweise“ aus
+#     seiner Zeile (sonst „-“); achte Spalte „rueckgabe“, wenn der letzte Vermerk im Text eine Rückgabe ist (Fehlversuch, zurück
+#     auf Todo, zurückgenommen, ohne Ergebnis, „Abnahme: Rest“, „Abnahme: Mangel“, „Rest:“; director 27.12.2026), sonst „-“: dann
+#     bleibt der Eintrag wählbar und sein Status unverändert. Schreibt nichts, meldet nichts; Board oder git nicht lesbar: Exitcode 1. Fragen: gruppe-waehlen.zsh,
+#     lauf.sh (Status folgt der Lage, Zahlen im Bericht).
 #
 # Zuordnung, eine für alle Status (director 27.12.2026 nach Fable-Prüfung, Maintainer 27.12.2026: „wir brauchen hier endlich
 # eine lösung, das muss absolute priorität haben“):
@@ -80,19 +89,26 @@ GEFRAGT=${HALO_BNR_GEFRAGT:-$HOME/halo-nacht/aufraeumen-gefragt.txt}   # ein Auf
 LOG=${HALO_BNR_LOG:-$HOME/halo-nacht/board-nach-release.log}
 mkdir -p ${LOG:h} 2>/dev/null || LOG=/dev/null
 source $HIER/lauf-hilfen.zsh   # log, an_neon
-PROBE=
+PROBE= LAGE=
 while [[ $1 == --* ]]; do
   case $1 in
     --probe) PROBE=1 ;;
+    --lage) LAGE=1 PROBE=1 ;;
     *) print -u2 "Aufruf: ${0:t} [--probe] <version>"; exit 2 ;;
   esac
   shift
 done
 VERSION=$1
-[[ $VERSION == <->.<->.<-> ]] || { print -u2 "Aufruf: ${0:t} [--probe] <version>"; exit 2 }
 cd $REPO || { print "Board nach Release: kein Checkout unter $REPO, nichts geschlossen"; exit 1 }
+if [[ -n $LAGE ]]; then   # (Lage: letztes Release von origin/main, sonst HEAD)
+  VERSION=$(git describe --tags --abbrev=0 --match 'v[0-9]*' origin/main 2>/dev/null || git describe --tags --abbrev=0 --match 'v[0-9]*' HEAD 2>/dev/null)
+  VERSION=${VERSION#v}
+  [[ $VERSION == <->.<->.<-> ]] || { print -u2 "Lage: kein Release-Tag lesbar"; exit 1 }
+fi
+[[ $VERSION == <->.<->.<-> ]] || { print -u2 "Aufruf: ${0:t} [--probe] <version> | --lage"; exit 2 }
 
 melde() {   # <Grund> – nichts geschlossen; an neon (nicht im Probelauf)
+  [[ -n $LAGE ]] && { print -u2 "Lage nicht lesbar: $1"; exit 1 }
   print -r -- "Board nach Release: $1, nichts geschlossen"
   log "v$VERSION $1"
   [[ -n $PROBE ]] || an_neon "[board-nach-release] v$VERSION: $1. Nichts geschlossen; bitte nachholen mit: zsh tests/board-nach-release.zsh $VERSION (erst --probe)." board-nach-release \
@@ -101,7 +117,7 @@ melde() {   # <Grund> – nichts geschlossen; an neon (nicht im Probelauf)
 }
 
 # --- Bereich des Release ---
-git fetch -q --tags origin 2>/dev/null || true
+[[ -n $LAGE ]] || git fetch -q --tags origin 2>/dev/null || true   # (Lage: nur lesen, Stand der Refs wie vorgefunden)
 BIS=v$VERSION
 if git rev-parse -q --verify "$BIS^{commit}" >/dev/null; then
   VON=$(git tag -l 'v[0-9]*' --sort=-v:refname | grep -A1 -x "$BIS" | sed -n 2p)
@@ -140,7 +156,7 @@ jq -e '.items | type == "array"' $T/board.json >/dev/null 2>&1 || melde "Board n
 # Ausgabe je Eintrag: <Art> \t id \t Hash \t Titel \t Grund bzw. Schritt \t Status \t Seit; Art schliessen|reihe|zweifel|
 # abnahme|pruefung|zurueck|klammer|wartet|okwarten|pausiert
 HEUTE=${HALO_BNR_HEUTE:-$(TZ=Europe/Vienna date +%F)}
-FRIST=$FRIST ZWEIG_TAGE=$ZWEIG_TAGE HEUTE=$HEUTE MAIN=$MAIN STAND=$STAND ARCHIV=$ARCHIV python3 -I - $T/board.json $T/commits $T/patchids $BIS $VERSION $ZWEIFEL $T/betreffe $T/imrelease $T/schl $T/boardlog > $T/plan <<'PY' || melde "Auswertung gescheitert"
+LAGE=$LAGE FRIST=$FRIST ZWEIG_TAGE=$ZWEIG_TAGE HEUTE=$HEUTE MAIN=$MAIN STAND=$STAND ARCHIV=$ARCHIV python3 -I - $T/board.json $T/commits $T/patchids $BIS $VERSION $ZWEIFEL $T/betreffe $T/imrelease $T/schl $T/boardlog > $T/plan <<'PY' || melde "Auswertung gescheitert"
 import datetime as dt, hashlib, json, os, re, subprocess, sys
 board, commits_f, patch_f, bis, version, zweifel_f, betreff_f, rel_f, schl_f, boardlog_f = sys.argv[1:11]
 e = os.environ
@@ -285,7 +301,7 @@ ABN = re.compile(r"zur\s+Abnahme", re.I)
 ABG = re.compile(r"abgenommen", re.I)
 NACHB = re.compile(r"Abnahme:\s*(?:Rest|Mangel)", re.I)
 # letzter Vermerk wie tests/gruppe-waehlen.zsh (dort VERMERK), dazu „Rest:“
-VERMERK = re.compile(r"committet|Fehlversuch|zurückgenommen|zurück ohne|zurück auf|ganze Gruppe zurück|ohne Ergebnis|Abnahme:\s*Rest|\bRest:", re.I)
+VERMERK = re.compile(r"committet|Fehlversuch|zurückgenommen|zurück ohne|zurück auf|ganze Gruppe zurück|ohne Ergebnis|Abnahme:\s*(?:Rest|Mangel)|\bRest:", re.I)
 def letzter_vermerk(abs_):
     last = None
     for a in abs_:
@@ -504,6 +520,27 @@ def eintrag(it, st, iid, titel, body):
     da = ("erledigt %s v%s" % (frueher and "bis" or "in", version)) in body
     aus("schliessen", iid, kurz, titel, da and "notiz-da" or frueher and (abgen and "frueher-abg" or "frueher") or "", st, "")
 
+if e.get("LAGE"):   # Modus --lage: nur lesen, je offenem Eintrag eine Zeile
+    def zweig_von(sha):
+        z = [x for x in git("for-each-ref", "--contains", sha, "--format=%(refname:short)", "refs/heads", "refs/remotes")[1].split()
+             if x not in ("main", "origin/main", "origin/HEAD", "origin")]
+        return z[0] if z else "-"
+    for it in items:
+        st = it.get("status") or ""
+        if st in ("Done", ""): continue
+        iid, titel = it.get("id", ""), " ".join((it.get("title") or "").split())
+        bl = board_lage(iid) if iid in board_c else []
+        akt = [x for x in bl if not x[3]]
+        if not bl: z = ("kein", "-", "-", "-")
+        elif not akt: z = ("zurueck", bl[0][0][:8], "-", "-")
+        else:
+            sha, l, tw, _ = akt[0]
+            z = ({"bereich": "release", "frueher": "release", "main": "main"}.get(l, "zweig"), sha[:8],
+                 zweig_von(sha) if l == "fremd" else "-", "teilweise" if tw else "-")
+        abs_ = re.split(r"\n\s*\n", it.get("body") or "")
+        rg = "rueckgabe" if letzter_vermerk(abs_) not in (None, "committet") else "-"
+        print("\t".join([iid, st, *z, titel.replace("\t", " ") or "-", rg]))
+    sys.exit(0)
 with open(schl_f, "w", encoding="utf-8") as sf:
     for it in items:
         st = it.get("status") or ""
@@ -516,6 +553,7 @@ with open(schl_f, "w", encoding="utf-8") as sf:
             aus("zweifel", iid, "-", titel, "Wartet auf Prüfung ohne zuordenbaren Ausgang (Auffangnetz)", st, stand_alt.get(iid, heute.isoformat()))
 PY
 
+[[ -n $LAGE ]] && { cat $T/plan; exit 0 }
 # --- Ausführen bzw. zeigen ---
 typeset -i ZU=0 REI=0 ZW=0 ENT=0 OKW=0 PAU=0 FEHL=0 ABL=0 WREL=0 ZWG=0 KLA=0
 typeset -a FEHLTEXT STANDZ

@@ -754,13 +754,9 @@ unified-toolbar,
    Menüs stehen in der Liste am Knopf ≡ (implementation.js hookMenuList, Eintrag
    UCQmo, Maintainer 22.12.2026). Die leere Leiste bleibt im Dokument
    (Thunderbird greift darauf zu), ohne Höhe, auch wenn Thunderbird sie mit Alt
-   oder „Menu Bar“ einblenden will; nichts im Fenster rückt. --mt-menubar-h
-   gilt weiter für die Menüleiste der übrigen Fenster (Verfassen) */
+   oder „Menu Bar“ einblenden will; nichts im Fenster rückt. Ebenso im
+   Verfassen-Fenster (Tz9o8, lesen.js hookComposeMenuToggle) */
 @media not (-moz-platform: macos) {
-  :root {
-    --mt-menubar-h: 22px;
-  }
-
   toolbar[mc-menu-list] {
     visibility: collapse !important;
     block-size: 0 !important;
@@ -16084,26 +16080,13 @@ addon-card .addon-inline-options {
   border: none !important;
 }
 
-/* Menüleiste unter Windows und Linux so hoch wie im Hauptfenster: Thunderbird
-   macht sie unter Windows 20,5 px hoch, dann lagen Kapseln und Symbole auf
-   halben Bildpunkten, und der Kreis unter der Maus rastete bei Maßstab 1
-   anders ein als das Symbol (1 px zu tief; Prüfung „Knöpfe: Kreis unter der
-   Maus und gedrückt mittig“, Windows-Lauf 48402517514) */
+/* Menüleiste unter Windows und Linux: erscheint nicht mehr, ihre Menüs stehen in
+   der Liste am Knopf ≡ (Tz9o8; lesen.js hookComposeMenuToggle, Höhe 0 über
+   toolbar[mc-menu-list] in userChrome.css). Thunderbird setzt für diese Leiste
+   nur die Höhe 0, nicht den Innenabstand (unter Linux sonst 2 px über den
+   Kapseln, CI-Lauf 50252951795) */
 @media not (-moz-platform: macos) {
-  #compose-toolbar-menubar2:not([autohide="true"][inactive="true"]) {
-    block-size: var(--mt-menubar-h, 22px) !important;
-    min-block-size: var(--mt-menubar-h, 22px) !important;
-    padding-block: 0 !important;
-    align-items: center !important;
-  }
-
-  /* ausgeblendet (≡ aus, ohne Alt) ganz flach: Thunderbird setzt für die
-     Menüleiste im Verfassen-Fenster nur die Höhe 0 (messenger.css,
-     toolbar[type="menubar"][autohide][inactive]), nicht wie beim Hauptfenster
-     auch den Innenabstand; unter Linux behielt sie so den Innenabstand der
-     Menüleisten (toolbar.css, 1 px oben und unten) und blieb 2 px hoch über
-     den Kapseln (CI-Lauf 50252951795) */
-  #compose-toolbar-menubar2[autohide="true"][inactive="true"]:not([customizing="true"]) {
+  #compose-toolbar-menubar2 {
     padding-block: 0 !important;
   }
 }
@@ -16953,9 +16936,9 @@ addon-card .addon-inline-options {
    „To:“, „Cc:“, „Subject:“ und dem Mailtext (wie am Mac die linke Kante der
    roten Ampel), Mitte auf der Linie der Kapseln; rund in der Bauart der
    Kapseln daneben (Fläche, Kante und Kreis unter der Maus wie sie), so hoch
-   wie sie. Ein Klick blendet die Menüleiste ein und aus (implementation.js
-   hookComposeMenuToggle); eingeschaltet steht das Symbol in der Systemfarbe
-   wie ≡ im Hauptfenster. Die Kapseln halten links schon 74 px frei
+   wie sie. Ein Klick, Alt und F10 öffnen darunter die Liste mit den Menüs
+   (Tz9o8, lesen.js hookComposeMenuToggle); das Symbol bleibt in Textfarbe,
+   offen zeigt der Kreis den gedrückten Zustand. Die Kapseln halten links schon 74 px frei
    (--mt-compose-send-room-sys), ≡ endet bei 58 px. Auch im Modus „nur Text“
    nur das Symbol. macOS: kein Knopf */
 #mcComposeMenu {
@@ -16994,8 +16977,11 @@ addon-card .addon-inline-options {
     display: none !important;
   }
 
-  #compose-toolbox #composeToolbar2 > toolbarbutton#mcComposeMenu[mc-on] {
-    color: var(--mt-accent) !important;
+  #compose-toolbox #composeToolbar2 > toolbarbutton#mcComposeMenu[open]::after {
+    opacity: 1 !important;
+    background-color: var(--mt-cap-press) !important;
+    box-shadow: var(--mt-btn-press-in) !important;
+    translate: none !important;
   }
 }
 
@@ -17211,52 +17197,6 @@ addon-card .addon-inline-options {
 
   :root:-moz-window-inactive #mcComposeWinButtons > .mc-win-btn:not(:hover) {
     opacity: 0.6 !important;
-  }
-
-  /* Mit eingeblendeter Menüleiste (≡ an oder Alt; Notiz des designers
-     18.12.2026 zu Sqn_E): die Fensterknöpfe bleiben ganz oben rechts am
-     Fensterrand und stehen rechts in der Menüleistenzeile, so hoch wie sie
-     (46 px breit, Zeichen 10 px wie ohne Menüleiste), wie Fenster unter
-     Windows mit Menüleiste es zeigen. Die Kapselzeile darunter hat dann keine
-     Knöpfe: Kapseln mittig zwischen ≡ und Senden wie unter Linux, die
-     Senden-Gruppe endet 8 px vor dem rechten Rand wie am Mac. Beim Ein- und
-     Ausblenden rückt die Kapselzeile nur um die Höhe der Menüleiste. Die
-     Menüleistenzeile zieht das Fenster (Doppelklick maximiert bzw. stellt
-     wieder her, wie jede Ziehfläche unter Windows), die Menüs nicht */
-  :root[mc-compose-titlebar] #compose-toolbar-menubar2 {
-    -moz-window-dragging: drag !important;
-  }
-
-  :root[mc-compose-titlebar] #compose-toolbar-menubar2 :is(menubar > menu, toolbarbutton) {
-    -moz-window-dragging: no-drag !important;
-  }
-
-  :root[mc-compose-titlebar]:has(#compose-toolbar-menubar2:not([autohide="true"][inactive="true"])) #composeToolbar2 {
-    padding-inline: var(--mt-compose-send-room-sys, 74px) !important;
-  }
-
-  :root[mc-compose-titlebar]:has(#compose-toolbar-menubar2:not([autohide="true"][inactive="true"])) #composeToolbar2::before {
-    display: none !important;
-  }
-
-  :root[mc-compose-titlebar]:has(#compose-toolbar-menubar2:not([autohide="true"][inactive="true"])) #composeToolbar2 > #mcSendLater {
-    inset-inline-end: 8px !important;
-  }
-
-  :root[mc-compose-titlebar]:has(#compose-toolbar-menubar2:not([autohide="true"][inactive="true"])) #composeToolbar2:has(> #mcSendLater) > #button-send {
-    inset-inline-end: 26px !important;
-  }
-
-  :root[mc-compose-titlebar]:has(#compose-toolbar-menubar2:not([autohide="true"][inactive="true"])) #composeToolbar2:not(:has(> #mcSendLater)) > #button-send {
-    inset-inline-end: 8px !important;
-  }
-
-  :root[mc-compose-titlebar]:has(#compose-toolbar-menubar2:not([autohide="true"][inactive="true"])) #composeToolbar2 > #mcComposeWinButtons {
-    /* (fest am Fenster: die Kapselzeile schneidet ab, was über ihr liegt) */
-    position: fixed !important;
-    z-index: 5 !important;
-    inset-block: 0 auto !important;
-    height: var(--mt-menubar-h, 22px) !important;
   }
 }
 

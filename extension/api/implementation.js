@@ -966,6 +966,8 @@ const REMOVED_OPTION_PREFS = [
   "extensions.mailcards.showLocalFolders",
   "extensions.mailcards.solidMenus",
   "extensions.mailcards.inlinePrompts",
+  // Menüleiste im Verfassen-Fenster (Tz9o8, 27.12.2026): die Menüs stehen in der Liste am Knopf ≡
+  "extensions.mailcards.composeMenubar",
 ];
 // Unterhaltungsansicht in api/unterhaltung.js: die ganze Konversation als
 // Karten in der Leseansicht (ConversationCards) samt Einstellungen und das

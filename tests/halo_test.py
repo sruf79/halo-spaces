@@ -8721,79 +8721,132 @@ def compose_checks(m, results):
     check("Verfassen: kein Titeltext im Fenster, der Fenstertitel bleibt für Fensterliste und Menü „Window“", compose_no_title, results)
 
     def compose_menu_toggle():
-        # Windows/Linux (Fassung 3, Notiz des designers 17.12.2026, Freigabe Maintainer „gut fassung 5 passt“): im
-        # Verfassen-Fenster ist die Menüleiste anfangs aus; ≡ ganz links in der Kapselzeile (linke Kante 20 px vom Rand,
-        # bündig mit „To:“, rund, so hoch wie die Kapseln, Mitte auf ihrer Linie, nicht verdeckt) blendet sie mit einem
-        # Klick dauerhaft ein (≡ dann in der Systemfarbe, gilt auch für das nächste Verfassen-Fenster) und mit einem
-        # zweiten wieder aus; Alt (DOMMenuBarActive, wie Thunderbirds AutoHideMenubar) blendet sie vorübergehend ein.
-        # Vorher stand die Menüleiste dauerhaft über den Kapseln. macOS: kein ≡, native Menüleiste.
-        # Mit HALO_SHOTS Bilder der oberen Zeilen (aus, an)
+        # Windows/Linux (Tz9o8, Soll des designers 23.12.2026; ersetzt das Ein- und Ausblenden der Menüleiste vom
+        # 17.12.2026): ≡ ganz links in der Kapselzeile (linke Kante 20 px vom Rand, bündig mit „To:“, rund, so hoch wie
+        # die Kapseln, Mitte auf ihrer Linie, immer in Textfarbe, Tooltip „Menu“) öffnet die Menüs dieses Fensters als
+        # Liste, linksbündig 6 px darunter, dieselbe Bauweise wie im Hauptfenster (hookMenuList, UCQmo); Klick, Alt und
+        # F10 öffnen und schließen, Alt+Buchstabe öffnet das passende Menü, Alt+Buchstabe eines Felds (Alt+S → Betreff)
+        # geht vor; die Menüleiste erscheint nicht, nichts verschiebt sich; nach Escape stehen Cursor und Markierung wie
+        # vorher; bei reinem Text fehlen Format und Insert in der Liste; die alte Einstellung blendet nichts mehr ein.
+        # macOS: kein ≡, native Menüleiste. Mit HALO_SHOTS Bilder (zu, offen, Untermenü offen, Alt)
         shot = "true" if os.environ.get("HALO_SHOTS") else "false"
         res = m.js(COMPOSE_CHECK_JS + r"""
-          const SHOT = %s, PREF = "extensions.mailcards.composeMenubar";
+          const SHOT = %s, OLD = "extensions.mailcards.composeMenubar";
           const out = { mac: Services.appinfo.OS == "Darwin", dark, bilder: {} };
-          const had = Services.prefs.prefHasUserValue(PREF) ? Services.prefs.getBoolPref(PREF) : null;
-          Services.prefs.clearUserPref(PREF);
           const r1 = x => Math.round(x * 10) / 10;
-          const lage = (cw, cd) => { const btn = cd.getElementById("mcComposeMenu"), mb = cd.getElementById("compose-toolbar-menubar2");
+          const R = e => { const b = e?.getBoundingClientRect(); return b && b.width ? { l: r1(b.left), t: r1(b.top), w: r1(b.width), h: r1(b.height), b: r1(b.bottom) } : null; };
+          const bild = async (cw, name) => { if (!SHOT) return; const bm = await cw.browsingContext.currentWindowGlobal.drawSnapshot(new cw.DOMRect(0, 0, cw.innerWidth, 420), 1, "white");
+            const cv = cw.document.createElementNS("http://www.w3.org/1999/xhtml", "canvas"); cv.width = bm.width; cv.height = bm.height;
+            cv.getContext("2d").drawImage(bm, 0, 0); out.bilder[name] = cv.toDataURL("image/png").split(",")[1]; };
+          // echte Tasten im Verfassen-Fenster (vertrauenswürdige Ereignisse wie von der Tastatur)
+          const tasten = cw => { const tip = Cc["@mozilla.org/text-input-processor;1"].createInstance(Ci.nsITextInputProcessor);
+            tip.beginInputTransactionForTests(cw); const K = (key, code, keyCode) => new cw.KeyboardEvent("", { key, code, keyCode });
+            const ALT = K("Alt", "AltLeft", 18);
+            return { tipp: async (key, code, keyCode) => { const k = K(key, code, keyCode); tip.keydown(k); tip.keyup(k); await ruhig(250); },
+              alt: async () => { tip.keydown(ALT); tip.keyup(ALT); await ruhig(250); },
+              altMit: async ch => { tip.keydown(ALT); const k = K(ch, "Key" + ch.toUpperCase(), ch.toUpperCase().charCodeAt(0)); tip.keydown(k); tip.keyup(k); tip.keyup(ALT); await ruhig(300); } }; };
+          const menusOf = list => [...(list?.children || [])].filter(e => e.localName == "menu" && !e.hidden && !e.collapsed)
+            .map(e => ({ id: e.id, sub: !!e.querySelector(":scope > menupopup"), key: e.getAttribute("accesskey") || "" }));
+          const lage = (cw, cd) => { const btn = cd.getElementById("mcComposeMenu"), list = cd.getElementById("mcComposeMenuList");
             const send = cd.getElementById("button-send"), tb = cd.getElementById("composeToolbar2");
             const caps = [...tb.querySelectorAll(":scope > toolbarbutton")].filter(b => vis(b) && b != send && b != btn && b.id != "mcSendLater");
             const label = cd.querySelector("#addressRowTo .address-label-container label, #addressRowTo label");
-            const o = { autohide: mb.getAttribute("autohide"), inactive: mb.getAttribute("inactive"), mb: r1(mb.getBoundingClientRect().height), pref: Services.prefs.getBoolPref(PREF, false) };
+            const o = { mb: r1(cd.getElementById("compose-toolbar-menubar2").getBoundingClientRect().height), list: list?.state || "fehlt",
+              tb: R(tb), subj: R(cd.getElementById("msgSubject")), body: R(cd.getElementById("messageEditor") || cd.getElementById("contentFrame")),
+              fokus: cd.activeElement?.id || cd.activeElement?.localName || null };
             if (!btn || !vis(btn)) { o.btn = btn ? "unsichtbar" : null; return o; }
-            const b = btn.getBoundingClientRect(), sr = send.getBoundingClientRect(), hit = cd.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2);
-            const lr = label?.getBoundingClientRect();
-            Object.assign(o, { l: r1(b.left), w: r1(b.width), h: r1(b.height), mid: r1(b.top + b.height / 2), sendMid: r1(sr.top + sr.height / 2),
+            const b = btn.getBoundingClientRect(), hit = cd.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2), lr = label?.getBoundingClientRect();
+            Object.assign(o, { eq: R(btn), l: r1(b.left), w: r1(b.width), h: r1(b.height), right: r1(b.right), mid: r1(b.top + b.height / 2),
+              sendMid: r1(send.getBoundingClientRect().top + send.getBoundingClientRect().height / 2),
               capH: caps[0] ? r1(caps[0].getBoundingClientRect().height) : null, capMid: caps[0] ? r1(caps[0].getBoundingClientRect().top + caps[0].getBoundingClientRect().height / 2) : null,
-              firstCap: caps.length ? r1(Math.min(...caps.map(c => c.getBoundingClientRect().left))) : null, right: r1(b.right),
+              firstCap: caps.length ? r1(Math.min(...caps.map(c => c.getBoundingClientRect().left))) : null,
               toLabel: lr && lr.width ? r1(lr.left) : null, radius: csOf(btn).borderTopLeftRadius, farbe: csOf(btn).color,
-              hit: !!hit && (hit == btn || btn.contains(hit)), tip: btn.getAttribute("tooltiptext"), pressed: btn.getAttribute("aria-pressed"),
-              icon: btn.querySelector(".toolbarbutton-icon")?.getBoundingClientRect().width || 0 });
+              hit: !!hit && (hit == btn || btn.contains(hit)), tip: btn.getAttribute("tooltiptext"), open: btn.getAttribute("open"),
+              kreis: csOf(btn, "::after").opacity, icon: btn.querySelector(".toolbarbutton-icon")?.getBoundingClientRect().width || 0 });
             return o; };
-          const bild = async (cw, name) => { if (!SHOT) return; const bm = await cw.browsingContext.currentWindowGlobal.drawSnapshot(new cw.DOMRect(0, 0, cw.innerWidth, 200), 1, "white");
-            const cv = cw.document.createElementNS("http://www.w3.org/1999/xhtml", "canvas"); cv.width = bm.width; cv.height = bm.height;
-            cv.getContext("2d").drawImage(bm, 0, 0); out.bilder[name] = cv.toDataURL("image/png").split(",")[1]; };
-          // Klick auf das Element, das an der Mitte von ≡ liegt (trifft nur ≡, wenn nichts darüber liegt)
-          const klick = async (cw, cd) => { const b = cd.getElementById("mcComposeMenu").getBoundingClientRect();
-            const hit = cd.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2); (hit?.closest("toolbarbutton") || hit)?.click(); };
+          // Cursor und Markierung im Mailtext
+          const auswahl = cw => { try { const s = cw.GetCurrentEditorElement().contentWindow.getSelection();
+            return { a: s.anchorOffset, f: s.focusOffset, text: s.toString(), node: s.anchorNode?.textContent?.slice(0, 20) || null }; } catch (e) { return { err: e.message }; } };
+          const druck = (cw, btn) => btn.dispatchEvent(new cw.MouseEvent("mousedown", { button: 0, bubbles: true, cancelable: true }));
+          const hatte = Services.prefs.prefHasUserValue(OLD) ? Services.prefs.getBoolPref(OLD) : null;
           try {
             if (out.mac) {
               return await withCompose({}, async (cw, cd) => { const btn = cd.getElementById("mcComposeMenu");
-                return { mac: true, btn: btn ? csOf(btn).display : null }; });
+                return { mac: true, btn: btn ? csOf(btn).display : null, list: !!cd.getElementById("mcComposeMenuList") }; });
             }
-            out.text = colorOf(d, "var(--mt-text)"); out.accent = colorOf(d, "var(--mt-accent)");
+            out.text = colorOf(d, "var(--mt-text)");
+            // die alte Einstellung „Menüleiste eingeblendet“ wirkt nicht mehr
+            Services.prefs.setBoolPref(OLD, true);
             await withCompose({}, async (cw, cd) => {
-              const mb = cd.getElementById("compose-toolbar-menubar2");
+              const btn = cd.getElementById("mcComposeMenu"), list = cd.getElementById("mcComposeMenuList");
+              const zu = () => !list || list.state == "closed", offen = () => list?.state == "open";
+              const t = tasten(cw);
+              await cmdBereit(cw, "cmd_bold");
+              // Cursor in den Mailtext, ein Wort markiert
+              const ed = cw.GetCurrentEditorElement(); ed.focus();
+              const ew = ed.contentWindow, p = ew.document.body.querySelector("p")?.firstChild;
+              if (p) { const r = ew.document.createRange(); r.setStart(p, 6); r.setEnd(p, 10); const s = ew.getSelection(); s.removeAllRanges(); s.addRange(r); }
               await ruhig(300);
-              out.aus = lage(cw, cd); await bild(cw, "aus");
-              await klick(cw, cd);
-              await till(() => !mb.hasAttribute("autohide"), 3000); await ruhig(400);
-              out.an = lage(cw, cd); await bild(cw, "an");
+              out.vorher = lage(cw, cd); out.selVorher = auswahl(cw); await bild(cw, "zu");
+              druck(cw, btn);
+              await till(offen, 3000); await ruhig(300);
+              out.offen = lage(cw, cd); out.menus = menusOf(list);
+              const lb = list?.getBoundingClientRect(); out.listBox = lb ? { l: r1(lb.left), t: r1(lb.top) } : null;
+              await bild(cw, "offen");
+              // erstes Untermenü offen (Bild für die Abnahme)
+              const erstes = [...(list?.children || [])].find(e => e.localName == "menu" && !e.hidden && !e.collapsed);
+              erstes?.openMenu(true);
+              await till(() => erstes?.menupopup?.state == "open", 3000); await ruhig(300);
+              out.sub = erstes?.menupopup?.state || null; await bild(cw, "untermenue");
+              // Escape: zuerst das Untermenü, dann die Liste; Cursor und Markierung wie vorher
+              await t.tipp("Escape", "Escape", 27); await till(() => erstes?.menupopup?.state == "closed", 2000);
+              await t.tipp("Escape", "Escape", 27); await till(zu, 2000); await ruhig(300);
+              out.esc = lage(cw, cd); out.selEsc = auswahl(cw);
+              // zweiter Klick schließt
+              druck(cw, btn); await till(offen, 3000); await ruhig(200); druck(cw, btn); await till(zu, 2000); await ruhig(300);
+              out.zweiter = lage(cw, cd);
+              // Alt öffnet, nochmals Alt schließt; F10 ebenso
+              await t.alt(); await till(offen, 2000); out.alt = lage(cw, cd); await bild(cw, "alt");
+              await t.alt(); await till(zu, 2000); out.alt2 = lage(cw, cd);
+              await t.tipp("F10", "F10", 121); await till(offen, 2000); out.f10 = lage(cw, cd);
+              await t.tipp("F10", "F10", 121); await till(zu, 2000); out.f10b = lage(cw, cd);
+              out.selTasten = auswahl(cw);
+              // Alt+Buchstabe eines Menüs, das kein Feld belegt: Liste mit offenem Untermenü
+              const feldTasten = new Set([...cd.querySelectorAll("[accesskey]")].filter(e => !list?.contains(e) && !e.closest("menupopup, panel, toolbar[mc-menu-list]") && e.getClientRects().length)
+                .map(e => e.getAttribute("accesskey").toLowerCase()));
+              const frei = [...(list?.children || [])].find(e => e.localName == "menu" && !e.hidden && !e.collapsed && !e.disabled && e.getAttribute("accesskey")
+                && !feldTasten.has(e.getAttribute("accesskey").toLowerCase()));
+              if (frei) {
+                await t.altMit(frei.getAttribute("accesskey").toLowerCase());
+                await till(() => frei.menupopup?.state == "open", 2000);
+                out.altBuchstabe = { menu: frei.id, list: list.state, sub: frei.menupopup?.state || null };
+                list.hidePopup(); await till(zu, 2000); await ruhig(300);
+              }
+              // Alt+Buchstabe des Betreffs geht vor: Fokus im Betreff, keine Liste
+              const subjKey = cd.querySelector("[control='msgSubject'][accesskey], label[for='msgSubject'][accesskey], #subjectLabel[accesskey], #subjectLabel-box [accesskey]")?.getAttribute("accesskey");
+              out.subjKey = subjKey || null;
+              if (subjKey) { ed.focus(); await ruhig(200); await t.altMit(subjKey.toLowerCase()); await ruhig(300);
+                out.altFeld = { list: list.state, fokus: cd.activeElement?.id || null }; if (!zu()) { list.hidePopup(); await till(zu, 2000); } }
+              // schmal: ≡ bleibt sichtbar und öffnet die Liste
+              cw.resizeTo(560, 760); await till(() => cw.innerWidth == 560 || cw.outerWidth == 560, 3000); await ruhig(900);
+              druck(cw, btn); await till(offen, 3000); await ruhig(200);
+              out.schmal = lage(cw, cd); list.hidePopup(); await till(zu, 2000);
             });
-            // nächstes Verfassen-Fenster: gemerkt
-            await withCompose({}, async (cw, cd) => {
-              const mb = cd.getElementById("compose-toolbar-menubar2");
+            // reiner Text: Thunderbird blendet Format und Insert aus, sie fehlen auch in der Liste
+            await withCompose({ plain: true }, async (cw, cd) => {
               await ruhig(300);
-              out.zweites = lage(cw, cd);
-              await klick(cw, cd);
-              await till(() => mb.hasAttribute("autohide") && mb.getAttribute("inactive") == "true", 3000); await ruhig(400);
-              out.wieder = lage(cw, cd);
-              // Alt: Thunderbird nimmt bei DOMMenuBarActive „inactive“ weg und setzt es bei DOMMenuBarInactive wieder
-              mb.dispatchEvent(new cw.Event("DOMMenuBarActive")); await ruhig(300);
-              out.alt = lage(cw, cd);
-              mb.dispatchEvent(new cw.Event("DOMMenuBarInactive")); await till(() => mb.getAttribute("inactive") == "true", 2000); await ruhig(300);
-              out.altWeg = lage(cw, cd);
+              out.menusText = menusOf(cd.getElementById("mcComposeMenuList"));
             });
             return out;
           } finally {
-            if (had == null) Services.prefs.clearUserPref(PREF); else Services.prefs.setBoolPref(PREF, had);
+            if (hatte == null) Services.prefs.clearUserPref(OLD); else Services.prefs.setBoolPref(OLD, hatte);
           }""" % shot)
         bilder = res.pop("bilder", None) if isinstance(res, dict) else None
         save_shots(bilder, "verfassen-menueknopf", res.get("dark"))
         if res.get("mac"):
-            return res.get("btn") in (None, "none"), f"macOS: ≡ {res.get('btn')}"
+            return res.get("btn") in (None, "none") and not res.get("list"), f"macOS: ≡ {res.get('btn')}, Liste {res.get('list')}"
         bad = []
-        v, a, z, wd, al, aw = (res.get(k) or {} for k in ("aus", "an", "zweites", "wieder", "alt", "altWeg"))
+        v, o, z, e = (res.get(k) or {} for k in ("vorher", "offen", "zweiter", "esc"))
         def platz(x, name):
             if not (x.get("l") is not None and abs(x["l"] - 20) <= 0.5 and x.get("w") == x.get("h") == x.get("capH")
                     and x.get("radius") in ("999px", f"{x.get('h', 0) / 2:g}px") and x.get("icon", 0) >= 14):
@@ -8804,27 +8857,57 @@ def compose_checks(m, results):
                 bad.append(f"{name}: ≡ nicht bündig mit „To:“ ({x.get('toLabel')})")
             if not (x.get("hit") and (x.get("firstCap") or 0) >= x.get("right", 999) + 4):
                 bad.append(f"{name}: ≡ verdeckt oder auf der ersten Kapsel")
-        for x, n in ((v, "aus"), (a, "an"), (z, "zweites Fenster"), (wd, "wieder aus")):
+            if not same_color(x.get("farbe", ""), res.get("text", "")):
+                bad.append(f"{name}: ≡ nicht in Textfarbe ({x.get('farbe')})")
+            if x.get("mb", 9) > 0.5:
+                bad.append(f"{name}: Menüleiste sichtbar ({x.get('mb')} px, alte Einstellung eingeschaltet)")
+        for x, n in ((v, "zu"), (o, "offen"), (z, "wieder zu")):
             platz(x, n)
-        if not (v.get("autohide") == "true" and v.get("inactive") == "true" and v.get("mb", 9) <= 0.5 and not v.get("pref")):
-            bad.append("Menüleiste anfangs nicht aus")
-        if not (a.get("autohide") is None and 18 <= a.get("mb", 0) <= 26 and a.get("pref") and a.get("pressed") == "true"):
-            bad.append("Klick auf ≡ blendet die Menüleiste nicht dauerhaft ein")
-        if not (same_color(a.get("farbe", ""), res.get("accent", "")) and same_color(v.get("farbe", ""), res.get("text", ""))):
-            bad.append("≡ eingeschaltet nicht in der Systemfarbe bzw. ausgeschaltet nicht in Textfarbe")
-        if not (abs(a.get("mid", 0) - v.get("mid", 0) - a.get("mb", 0)) <= 0.5):
-            bad.append("≡ rückt nicht um die Höhe der Menüleiste")
-        if not (z.get("autohide") is None and z.get("mb") == a.get("mb") and same_color(z.get("farbe", ""), res.get("accent", ""))):
-            bad.append("nächstes Verfassen-Fenster: Menüleiste nicht gemerkt")
-        if not (wd.get("autohide") == "true" and wd.get("mb", 9) <= 0.5 and not wd.get("pref") and wd.get("mid") == v.get("mid")):
-            bad.append("zweiter Klick: Menüleiste nicht wieder aus")
-        if wd.get("tip") == a.get("tip"):
-            bad.append("Hinweistext wechselt nicht")
-        if not (18 <= al.get("mb", 0) <= 26 and aw.get("mb", 9) <= 0.5 and aw.get("autohide") == "true"):
-            bad.append("Alt blendet die Menüleiste nicht vorübergehend ein")
+        if v.get("tip") not in ("Menu", "Menü"):
+            bad.append(f"Tooltip nicht „Menu“: {v.get('tip')}")
+        menus = res.get("menus") or []
+        if not (o.get("list") == "open" and len(menus) >= 5 and menus[0]["id"] == "menu_File" and all(x["sub"] for x in menus)):
+            bad.append(f"Klick zeigt nicht die Menüs des Fensters mit Untermenüs ({o.get('list')}, {menus})")
+        lb, eq = res.get("listBox") or {}, o.get("eq") or {}
+        if not (lb and eq and abs(lb["t"] - eq["b"] - 6) <= 4 and abs(lb["l"] - eq["l"]) <= 6):
+            bad.append(f"Liste nicht linksbündig rund 6 px unter dem Knopf ({lb}, Knopf {eq})")
+        for k in ("tb", "subj", "body", "eq", "mb"):
+            if o.get(k) != v.get(k):
+                bad.append(f"mit offener Liste verschoben: {k} {v.get(k)} → {o.get(k)}")
+        if not (o.get("open") == "true" and o.get("kreis") == "1" and v.get("open") is None and v.get("kreis") == "0"):
+            bad.append(f"Knopf sieht mit offener Liste nicht offen aus bzw. zu nicht zu ({v.get('open')}/{v.get('kreis')} → {o.get('open')}/{o.get('kreis')})")
+        if res.get("sub") != "open":
+            bad.append("Untermenü in der Liste öffnet nicht")
+        if e.get("list") != "closed":
+            bad.append("Escape schließt nicht zuerst das Untermenü, dann die Liste")
+        sv = res.get("selVorher") or {}
+        if not (sv.get("text") and res.get("selEsc") == sv and res.get("selTasten") == sv and e.get("fokus") == v.get("fokus")):
+            bad.append(f"Cursor, Markierung oder Fokus nach Escape nicht wie vorher ({sv}, {res.get('selEsc')}, {res.get('selTasten')}, {v.get('fokus')} → {e.get('fokus')})")
+        if not (z.get("list") == "closed" and z.get("open") is None and z.get("eq") == v.get("eq")):
+            bad.append(f"zweiter Klick schließt die Liste nicht ({z.get('list')})")
+        for k, soll, name in (("alt", "open", "Alt öffnet"), ("alt2", "closed", "nochmals Alt schließt"), ("f10", "open", "F10 öffnet"), ("f10b", "closed", "nochmals F10 schließt")):
+            x = res.get(k) or {}
+            if x.get("list") != soll:
+                bad.append(f"{name} die Liste nicht ({x.get('list')})")
+            if x.get("mb", 9) > 0.5 or x.get("tb") != v.get("tb"):
+                bad.append(f"{name}: Menüleiste erscheint bzw. Kapselzeile rückt")
+        ab = res.get("altBuchstabe")
+        if ab is not None and not (ab.get("list") == "open" and ab.get("sub") == "open"):
+            bad.append(f"Alt+Buchstabe öffnet nicht die Liste mit dem Menü ({ab})")
+        af = res.get("altFeld")
+        if res.get("subjKey") and not (af and af.get("list") == "closed" and af.get("fokus") == "msgSubject"):
+            bad.append(f"Alt+{res.get('subjKey')} springt nicht in den Betreff bzw. öffnet die Liste ({af})")
+        sm = res.get("schmal") or {}
+        if not (sm.get("hit") and sm.get("list") == "open" and sm.get("l") == v.get("l")):
+            bad.append(f"schmal: ≡ verdeckt oder öffnet die Liste nicht ({sm.get('hit')}, {sm.get('list')})")
+        ids, txt = [x["id"] for x in menus], [x["id"] for x in res.get("menusText") or []]
+        fehlt = [i for i in ids if i not in txt]
+        if not (txt and len(fehlt) == 2 and all(re.search("insert|format", i, re.I) for i in fehlt) and [i for i in ids if i in txt] == txt):
+            bad.append(f"reiner Text: Liste ohne genau Format und Insert in alter Reihenfolge erwartet ({ids} → {txt})")
         return not bad, ("; ".join(bad) + " – " if bad else "") + f"{res}"
-    check("Verfassen (Windows/Linux): Menüleiste anfangs aus, ≡ ganz links (20 px, bündig mit „To:“, auf der Linie der Kapseln) blendet sie ein "
-          "und aus (eingeschaltet in Systemfarbe, gemerkt), Alt vorübergehend; macOS ohne ≡", compose_menu_toggle, results)
+    check("Verfassen (Windows/Linux): ≡ ganz links (20 px, bündig mit „To:“, auf der Linie der Kapseln, Textfarbe) öffnet die Menüs als "
+          "Liste darunter (Klick, Alt, F10, Alt+Buchstabe; Alt+S bleibt beim Betreff), nichts verschiebt sich, Escape lässt Cursor und "
+          "Markierung stehen, reiner Text ohne Format und Insert; macOS ohne ≡", compose_menu_toggle, results)
 
     def compose_win_titlebar():
         # Windows (Fassung 3, Notiz des designers 17.12.2026, Freigabe Maintainer „gut fassung 5 passt“; Wortlaut:
@@ -8883,24 +8966,6 @@ def compose_checks(m, results):
             const cd = cw.document;
             await ruhig(300);
             out.normal = lage(cw, cd); await bild(cw, "normal");
-            // mit Menüleiste (Notiz des designers 18.12.2026): Fensterknöpfe ganz oben rechts in der Menüleistenzeile, so hoch
-            // wie sie; die Kapselzeile darunter ohne Knöpfe, nur um die Höhe der Menüleiste gerückt, Senden 8 px vor dem Rand;
-            // die leere Stelle der Menüleistenzeile zieht das Fenster, die Menüs nicht
-            const mb = cd.getElementById("compose-toolbar-menubar2"), mbAn = () => !mb.hasAttribute("autohide") && mb.getBoundingClientRect().height > 10;
-            Services.prefs.setBoolPref("extensions.mailcards.composeMenubar", true);
-            try {
-              await till(mbAn, 3000); await ruhig(400);
-              const r = mb.getBoundingClientRect(), mbItems = cd.getElementById("menubar-items").getBoundingClientRect();
-              const box = cd.getElementById("mcComposeWinButtons").getBoundingClientRect(), x = (mbItems.right + box.left) / 2, leer = cd.elementFromPoint(x, r.top + r.height / 2);
-              const datei = cd.querySelector("#mail-menubar > menu");
-              out.menue = { ...lage(cw, cd), mbTop: r1(r.top), mbH: r1(r.height), leerMb: { x: r1(x), el: leer ? (leer.id || leer.localName) : null, drag: leer ? drag(leer) : null },
-                menuDrag: datei ? drag(datei) : null };
-              await bild(cw, "menueleiste");
-            } finally {
-              Services.prefs.clearUserPref("extensions.mailcards.composeMenubar");
-            }
-            await till(() => !mbAn(), 3000); await ruhig(400);
-            out.ohneWieder = lage(cw, cd);
             // schmal: Kapseln von hinten ganz ausgeblendet, » mit ihren Aktionen, nichts unter Senden oder abgeschnitten
             cw.resizeTo(560, 760); await till(() => cw.innerWidth == 560 || cw.outerWidth == 560, 3000); await ruhig(900);
             { const tb = cd.getElementById("composeToolbar2"), more = cd.getElementById("mcComposeOverflow"), sr = cd.getElementById("button-send").getBoundingClientRect();
@@ -8958,23 +9023,6 @@ def compose_checks(m, results):
                 bad.append(f"{name}: Kapselzeile keine Ziehfläche bzw. Kapseln ziehen")
         v, mx, z = (res.get(k) or {} for k in ("normal", "max", "zurueck"))
         zeile(v, "normal", ["min", "max", "close"])
-        mn, ow = res.get("menue") or {}, res.get("ohneWieder") or {}
-        ks = mn.get("knoepfe") or []
-        if [k.get("k") for k in ks] != ["min", "max", "close"]:
-            bad.append(f"mit Menüleiste: Knöpfe {[k.get('k') for k in ks]}")
-        elif not (mn.get("mbTop", 9) <= 0.5 and mn.get("mbH", 0) >= 18 and abs(ks[-1]["r"] - mn.get("w", 0)) <= 0.5
-                  and all(abs(k["top"] - mn["mbTop"]) <= 0.5 and abs(k["h"] - mn["mbH"]) <= 0.5 and k["w"] == 46 and k["icon"] == 10 and k["hit"]
-                          and k["drag"] == "no-drag" for k in ks)):
-            bad.append("mit Menüleiste: Fensterknöpfe nicht ganz oben rechts in der Menüleistenzeile (46 px, so hoch wie sie, anklickbar)")
-        if not (abs(mn.get("tbTop", 0) - mn.get("mbTop", 0) - mn.get("mbH", 0)) <= 0.5 and abs((mn.get("capMid") or 0) - (v.get("capMid") or 0) - mn.get("mbH", 0)) <= 0.5
-                and abs((mn.get("capL") or 0) - (v.get("capL") or -9)) <= 1 and mn.get("menuR") == v.get("menuR")):
-            bad.append("mit Menüleiste: Kapselzeile nicht nur um die Höhe der Menüleiste gerückt")
-        if not (abs(mn.get("w", 0) - mn.get("sendRight", 0) - 8) <= 0.5 and abs(mn.get("sendMid", 0) - (mn.get("capMid") or -9)) <= 0.5):
-            bad.append("mit Menüleiste: Senden-Gruppe nicht 8 px vor dem rechten Rand auf der Linie der Kapseln")
-        if not ((mn.get("leerMb") or {}).get("drag") == "drag" and mn.get("menuDrag") == "no-drag" and (mn.get("leer") or {}).get("drag") == "drag"):
-            bad.append("mit Menüleiste: leere Stelle der Menüleisten- bzw. Kapselzeile zieht nicht oder Menüs ziehen")
-        if not (ow.get("capMid") == v.get("capMid") and ow.get("sendRight") == v.get("sendRight") and [k.get("top") for k in ow.get("knoepfe") or []] == [k.get("top") for k in v.get("knoepfe") or []]):
-            bad.append("Menüleiste wieder aus: Kapselzeile und Fensterknöpfe nicht wie vorher")
         zeile(mx, "maximiert", ["min", "restore", "close"])
         zeile(z, "wiederhergestellt", ["min", "max", "close"])
         if not (v.get("rand", 99) <= 12):
@@ -8995,7 +9043,7 @@ def compose_checks(m, results):
             bad.append("Schließen wirkt nicht")
         return not bad, ("; ".join(bad) + " – " if bad else "") + f"{res}"
     check("Verfassen (Windows): keine Titelleiste des Systems, Kapselzeile oben als Ziehfläche, rechts Senden und eigene Fensterknöpfe "
-          "(minimieren, maximieren, wiederherstellen, schließen wirken), mit Menüleiste ganz oben rechts in deren Zeile; macOS und Linux ohne",
+          "(minimieren, maximieren, wiederherstellen, schließen wirken); macOS und Linux ohne",
           compose_win_titlebar, results)
 
     def compose_win_ziehen():
@@ -9037,22 +9085,14 @@ def compose_checks(m, results):
           const cw = w.__mcZiehCw, cd = cw?.document;
           if (!cw || cw.closed) return { fehlt: true };
           if (ART == "zu") { await closeCompose(cw); delete w.__mcZiehCw; return { zu: true }; }
-          if (ART == "menue-an" || ART == "menue-aus") {
-            if (ART == "menue-an") Services.prefs.setBoolPref("extensions.mailcards.composeMenubar", true); else Services.prefs.clearUserPref("extensions.mailcards.composeMenubar");
-            const mb = cd.getElementById("compose-toolbar-menubar2");
-            await till(() => (ART == "menue-an") == (!mb.hasAttribute("autohide") && mb.getBoundingClientRect().height > 10), 3000); }
           if (ART.startsWith("max")) await till(() => cd.documentElement.getAttribute("sizemode") == (ART == "max" ? "maximized" : "normal"), 3000);
           cw.focus(); await ruhig(400);
           const dpr = cw.devicePixelRatio, sx = x => Math.round((cw.mozInnerScreenX + x) * dpr), sy = y => Math.round((cw.mozInnerScreenY + y) * dpr);
-          const mb = cd.getElementById("compose-toolbar-menubar2");
           const menu = cd.getElementById("mcComposeMenu").getBoundingClientRect(), aa = cd.getElementById("mcFormatToggle").getBoundingClientRect();
-          const box = cd.getElementById("mcComposeWinButtons").getBoundingClientRect(), mr = mb.getBoundingClientRect(), mbItems = cd.getElementById("menubar-items").getBoundingClientRect();
           const cy = aa.top + aa.height / 2;
-          const mbAn = !mb.hasAttribute("autohide") && mr.height > 10;
-          return { x: cw.screenX, y: cw.screenY, w: cw.outerWidth, sizemode: cd.documentElement.getAttribute("sizemode"), dpr, mbAn,
+          return { x: cw.screenX, y: cw.screenY, w: cw.outerWidth, sizemode: cd.documentElement.getAttribute("sizemode"), dpr,
             fmt: cd.getElementById("FormatToolbar")?.checkVisibility() ?? null,
-            leer: [sx((menu.right + aa.left) / 2), sy(cy)], kapsel: [sx(aa.left + aa.width / 2), sy(cy)],
-            leerMb: mbAn ? [sx((mbItems.right + box.left) / 2), sy(mr.top + mr.height / 2)] : null };""" 
+            leer: [sx((menu.right + aa.left) / 2), sy(cy)], kapsel: [sx(aa.left + aa.width / 2), sy(cy)] };""" 
         lies = lambda art: m.js(js % json.dumps(art)) or {}
         out, bad = {}, []
         try:
@@ -9086,35 +9126,15 @@ def compose_checks(m, results):
             out["kapsel"] = {k: e.get(k) for k in ("x", "y", "fmt")}
             if not (e.get("x") == b.get("x") and e.get("y") == b.get("y") and e.get("fmt") == b.get("fmt")):
                 bad.append(f"Ziehen an einer Kapsel verschiebt das Fenster bzw. löst sie aus ({out['kapsel']})")
-            # mit Menüleiste: leere Stelle der Menüleistenzeile zieht, Doppelklick maximiert
-            f = lies("menue-an")
-            if not f.get("leerMb"):
-                bad.append("Menüleiste nicht eingeblendet")
-            else:
-                maus(f["leerMb"], (f["leerMb"][0] - dx, f["leerMb"][1] - dy))
-                g = lies("lage")
-                out["menue"] = {k: g.get(k) for k in ("x", "y")}
-                if not (abs(g.get("x", 0) - f["x"] + 150) <= 3 and abs(g.get("y", 0) - f["y"] + 90) <= 3):
-                    bad.append(f"Ziehen an der Menüleistenzeile verschiebt das Fenster nicht ({f['x']},{f['y']} → {g.get('x')},{g.get('y')})")
-                maus(g["leerMb"], doppelt=True)
-                h = lies("max")
-                out["menueDoppelklick"] = h.get("sizemode")
-                if h.get("sizemode") != "maximized":
-                    bad.append("Doppelklick auf die Menüleistenzeile maximiert nicht")
-                else:
-                    maus(h["leerMb"], doppelt=True)
-                    out["menueDoppelklick2"] = lies("max-zurueck").get("sizemode")
-                    if out["menueDoppelklick2"] != "normal":
-                        bad.append("zweiter Doppelklick auf die Menüleistenzeile stellt nicht wieder her")
         finally:
             try:
-                m.js(COMPOSE_CHECK_JS + r"""Services.prefs.clearUserPref("extensions.mailcards.composeMenubar"); const cw = w.__mcZiehCw;
+                m.js(COMPOSE_CHECK_JS + r"""const cw = w.__mcZiehCw;
                   if (cw && !cw.closed) await closeCompose(cw); delete w.__mcZiehCw; return true;""")
             except Exception:
                 pass
         return not bad, ("; ".join(bad) + " – " if bad else "") + f"{out}"
     check("Verfassen (Windows): Ziehen an einer leeren Stelle der obersten Zeile verschiebt das Fenster (gemessen), Doppelklick maximiert "
-          "und stellt wieder her, Ziehen an einer Kapsel verschiebt nichts; auch mit Menüleiste", compose_win_ziehen, results)
+          "und stellt wieder her, Ziehen an einer Kapsel verschiebt nichts", compose_win_ziehen, results)
 
     def compose_empty_statusbar():
         # Leere Statusleiste unten ohne Strich und Streifen (Maintainer 1.12.2026 im Gesprächskanal designer: Frage nach

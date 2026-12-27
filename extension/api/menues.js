@@ -156,8 +156,10 @@ function restoreMenubars() {
 // Die leere Menüleiste bleibt im Dokument (Thunderbird greift darauf zu), dauerhaft „autohide“ und „inactive“, Höhe 0
 // über toolbar[mc-menu-list] (userChrome.css); ein früher gemerktes Einblenden gilt nicht mehr. Nichts darin ist auf
 // das Hauptfenster festgelegt (Bauvorgabe director 23.12.2026, für Verfassen- und Lesefenster). opts: { bar (menubar),
-// knopf, popupId, restorers, onOpen(event) → false, wenn der Knopf selbst etwas anderes tut }
-function hookMenuList(win, { bar, knopf, popupId, restorers, onOpen = null }) {
+// knopf, popupId, restorers (push), onOpen(event) → false, wenn der Knopf selbst etwas anderes tut, letterTaken(event)
+// → true, wenn Alt+Buchstabe schon einem Feld des Fensters gehört (Verfassen: Alt+S → Betreff, Tz9o8) }; ein gesperrter
+// Knopf (disabled) öffnet die Liste nicht
+function hookMenuList(win, { bar, knopf, popupId, restorers, onOpen = null, letterTaken = null }) {
   const doc = win.document;
   const toolbar = bar?.closest("toolbar");
   if (MENUBAR_MAC || !bar || !knopf || !toolbar || bar.__mcMenuList) {
@@ -220,6 +222,9 @@ function hookMenuList(win, { bar, knopf, popupId, restorers, onOpen = null }) {
       if (menu) {
         openSub(menu);
       }
+      return;
+    }
+    if (knopf.disabled || knopf.getAttribute("disabled") == "true") {
       return;
     }
     pending = { menu };
@@ -324,6 +329,10 @@ function hookMenuList(win, { bar, knopf, popupId, restorers, onOpen = null }) {
       return;
     }
     if (step.action == "letter") {
+      // (Feld zuerst: Thunderbird bekommt das Ereignis unverändert)
+      if (letterTaken?.(ev)) {
+        return;
+      }
       const menu = byAccess(ev);
       if (menu) {
         ev.preventDefault();

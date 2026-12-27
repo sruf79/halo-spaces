@@ -771,11 +771,6 @@ SURFACES = [
       'const p = await qfbOpen(); p.document.getElementById("qfb-tags").click(); await wait(1200);'
       ' const ml = p.document.getElementById("qfb-tag-filter-mode"); if (!vis(ml)) throw new Error("Auswahl fehlt"); return await openBtnPop(ml.menupopup, ml);', cap="popup",
       close='cmd3("cmd_resetQuickFilterBar"); cmd3("cmd_toggleQuickFilterBar"); await wait(600);'),
-    S("mail-spaltenauswahl", "mailliste", "popup", "Tabelle: Spaltenauswahl (Listen-Spaltenmenü)",
-      'const p = await pick("Inbox", "Treffen am Donnerstag"); cmd3("cmd_threadPaneViewTable"); await wait(1500);'
-      ' const b = [...p.document.querySelectorAll("#threadTree .button-column-picker")].find(vis); if (!b) throw new Error("Spaltenknopf fehlt");'
-      ' return await pop(p.document.querySelector("#threadTree menupopup.menupopup-column-picker"), () => b.click());',
-      cap="popup", close='cmd3("cmd_threadPaneViewCards"); await wait(800);'),
     S("mail-ansichtsoptionen", "mailliste", "popup", "Listenkopf: Ansichtsoptionen (…)",
       'const p = await pick("Inbox", "Treffen am Donnerstag"); const b = p.document.getElementById("threadPaneDisplayButton");'
       ' return await pop(p.document.getElementById("threadPaneDisplayContext"), () => b.click());', cap="popup"),
@@ -1185,18 +1180,26 @@ SURFACES = [
     S("kal-einladung-doppelklick", "kalender", "fenster", "Kalender: Einladung per Doppelklick (Übersicht mit Teilnahme: Zusagen, Vielleicht, Absagen)",
       'const b = await inviteEvent(); later(() => dblClick(b));',
       cap="window", win="calendar-summary-dialog", close="await dropInviteEvent();", note="nur geöffnet, keine Antwort gewählt; Termin wird danach gelöscht"),
-    S("kal-einladung-zusagen-menue", "kalender", "popup", "Einladungsfenster: Menü am Knopf „Zusagen“",
-      'const dw = await openInvite(); const btn = dw.document.getElementById("acceptButton"); if (!vis(btn)) throw new Error("Knopf „Zusagen“ fehlt");'
-      ' return await pop(dw.document.getElementById("acceptDropdown"), p => p.openPopup(btn, "after_start"));', cap="popup",
-      close="await dropInviteEvent();", note="nur geöffnet, kein Eintrag gewählt; Termin wird danach gelöscht"),
-    S("kal-einladung-vielleicht-menue", "kalender", "popup", "Einladungsfenster: Menü am Knopf „Vielleicht“",
-      'const dw = await openInvite(); const btn = dw.document.getElementById("tentativeButton"); if (!vis(btn)) throw new Error("Knopf „Vielleicht“ fehlt");'
-      ' return await pop(dw.document.getElementById("tentativeDropdown"), p => p.openPopup(btn, "after_start"));', cap="popup",
-      close="await dropInviteEvent();", note="nur geöffnet, kein Eintrag gewählt; Termin wird danach gelöscht"),
-    S("kal-einladung-absagen-menue", "kalender", "popup", "Einladungsfenster: Menü am Knopf „Absagen“",
-      'const dw = await openInvite(); const btn = dw.document.getElementById("declineButton"); if (!vis(btn)) throw new Error("Knopf „Absagen“ fehlt");'
-      ' return await pop(dw.document.getElementById("declineDropdown"), p => p.openPopup(btn, "after_start"));', cap="popup",
-      close="await dropInviteEvent();", note="nur geöffnet, kein Eintrag gewählt; Termin wird danach gelöscht"),
+    # Die Antwort-Knöpfe haben kein Pfeilmenü mehr: die Menüs mit bzw. ohne Nachricht hängen am „…“ (#mc-inv-more, #mc-inv-menu),
+    # Reihenfolge der Untermenüs Zusagen, Vielleicht, Absagen (extension/api/kalenderfenster.js)
+    S("kal-einladung-zusagen-menue", "kalender", "popup", "Einladungsfenster: Menü „…“, Untermenü „Zusagen“ (mit bzw. ohne Nachricht)",
+      'const dw = await openInvite(); const more = dw.document.getElementById("mc-inv-more"); if (!vis(more)) throw new Error("Knopf „…“ fehlt");'
+      ' const mp = dw.document.getElementById("mc-inv-menu"); more.click(); await until(() => mp.state == "open", 3000);'
+      ' const sub = mp.querySelectorAll(":scope > menu")[0]; if (!sub) throw new Error("Untermenü „Zusagen“ fehlt");'
+      ' return await pop(sub.menupopup, () => sub.openMenu(true));', cap="popup",
+      close="await dropInviteEvent();", note="nur geöffnet, keine Antwort gewählt; Termin wird danach gelöscht"),
+    S("kal-einladung-vielleicht-menue", "kalender", "popup", "Einladungsfenster: Menü „…“, Untermenü „Vielleicht“ (mit bzw. ohne Nachricht)",
+      'const dw = await openInvite(); const more = dw.document.getElementById("mc-inv-more"); if (!vis(more)) throw new Error("Knopf „…“ fehlt");'
+      ' const mp = dw.document.getElementById("mc-inv-menu"); more.click(); await until(() => mp.state == "open", 3000);'
+      ' const sub = mp.querySelectorAll(":scope > menu")[1]; if (!sub) throw new Error("Untermenü „Vielleicht“ fehlt");'
+      ' return await pop(sub.menupopup, () => sub.openMenu(true));', cap="popup",
+      close="await dropInviteEvent();", note="nur geöffnet, keine Antwort gewählt; Termin wird danach gelöscht"),
+    S("kal-einladung-absagen-menue", "kalender", "popup", "Einladungsfenster: Menü „…“, Untermenü „Absagen“ (mit bzw. ohne Nachricht)",
+      'const dw = await openInvite(); const more = dw.document.getElementById("mc-inv-more"); if (!vis(more)) throw new Error("Knopf „…“ fehlt");'
+      ' const mp = dw.document.getElementById("mc-inv-menu"); more.click(); await until(() => mp.state == "open", 3000);'
+      ' const sub = mp.querySelectorAll(":scope > menu")[2]; if (!sub) throw new Error("Untermenü „Absagen“ fehlt");'
+      ' return await pop(sub.menupopup, () => sub.openMenu(true));', cap="popup",
+      close="await dropInviteEvent();", note="nur geöffnet, keine Antwort gewählt; Termin wird danach gelöscht"),
     S("kal-erinnerung", "kalender", "fenster", "Erinnerungsfenster (Alarm)",
       'await addAlarm();', cap="window", win="calendar-alarm-dialog", close='await dropAlarm();'),
     S("kal-erinnerung-spaeter", "kalender", "popup", "Erinnerungsfenster: Menü „Später erinnern“ (Schlummern für alle)",

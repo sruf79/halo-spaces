@@ -4668,8 +4668,12 @@ def reading_checks(m, results):
           const mass = () => {
             const b = box.getBoundingClientRect(), p = mp.getBoundingClientRect();
             const rg = cd.createRange(); rg.selectNodeContents(body); const t = rg.getBoundingClientRect();
+            const st = cd.defaultView.getComputedStyle(cd.documentElement, "::after");
             return { boxW: r1(b.width), links: r1(p.left - b.left), rechts: r1(b.right - p.right),
-                     textLinks: r1(p.left + t.left - b.left), textRechts: r1(b.right - (p.left + Math.min(t.right, cd.documentElement.clientWidth))) };
+                     textLinks: r1(p.left + t.left - b.left), textRechts: r1(b.right - (p.left + Math.min(t.right, cd.documentElement.clientWidth))),
+                     // Streifen rechts in der Mail (applyMailStrip, noscroll.css): Polster der Seite und feste Fläche darüber
+                     polster: parseFloat(cd.defaultView.getComputedStyle(cd.documentElement).paddingRight), streifenPos: st.position, streifenW: parseFloat(st.width),
+                     streifenRechts: st.right, streifenBg: st.backgroundColor };
           };
           const out = { rand: parseFloat(cs(box).getPropertyValue("--mt-mail-rand")), schatten: parseFloat(cs(box).getPropertyValue("--mt-area-shadow-w")) };
           out.breit = mass();
@@ -4681,20 +4685,78 @@ def reading_checks(m, results):
           out.fenster = cs(tmp).backgroundColor; tmp.remove();
           out.anhangLinie = cs(doc.getElementById("attachmentView")).backgroundPosition;
           body.style.margin = alt.m; body.style.background = alt.bg;
+          out.mcStrip = mp.hasAttribute("mc-strip");
+          // helle Mail im dunklen Fenster (hookDarkSwitch setzt data-mc-light): der Streifen ist die weiße Kante rechts,
+          // links bleibt die weiße Kante am Browser (nur dunkel)
+          out.dunkel = doc.defaultView.matchMedia("(prefers-color-scheme: dark)").matches;
+          const hatteHell = box.hasAttribute("data-mc-light");
+          box.setAttribute("data-mc-light", ""); await ruhig(200);
+          out.hell = { ...mass(), kanteL: parseFloat(cs(mp).borderLeftWidth), kanteR: parseFloat(cs(mp).borderRightWidth) };
+          if (!hatteHell) box.removeAttribute("data-mc-light");
+          await ruhig(200); out.zurueck = mass().streifenBg;
           await narrow(); await ruhig(300); out.schmal = mass();
           await restore();
           doc.documentElement.setAttribute("mc-conv-card", ""); await ruhig(200); out.karte = mass();
           doc.documentElement.removeAttribute("mc-conv-card");
           return out;""")
         rand = res["rand"]
-        ok = (rand == 16 and res["schatten"] < rand
-              and all(res[k]["links"] == rand and res[k]["rechts"] == rand and res[k]["textLinks"] >= rand and res[k]["textRechts"] >= rand
-                      for k in ("breit", "schmal", "karte", "ohneRand"))
+        # Vorschau: links der Rand am Browser, rechts reicht der Browser bis an den Rand und der Rand liegt als fester
+        # Streifen in Fensterfarbe in der Mail (die Scrollleiste liegt darin, nicht über dem Text); auch neben einer
+        # Mail mit eigenem Hintergrund (rot) in Fensterfarbe. Karte der Unterhaltung: Rand beidseitig am Browser
+        streifen = lambda r, farbe: (r["polster"] == rand and r["streifenPos"] == "fixed" and r["streifenW"] == rand
+                                     and r["streifenRechts"] == "0px" and r["streifenBg"] == farbe)
+        h = res["hell"]
+        ok = (rand == 16 and res["schatten"] < rand and res["mcStrip"]
+              and all(res[k]["links"] == rand and res[k]["rechts"] == 0 and res[k]["textLinks"] >= rand and res[k]["textRechts"] >= rand
+                      and streifen(res[k], res["fenster"])
+                      for k in ("breit", "schmal", "ohneRand"))
+              and res["karte"]["links"] == rand and res["karte"]["rechts"] == rand and res["karte"]["textLinks"] >= rand
+              and res["karte"]["textRechts"] >= rand
               and res["ohneRand"]["textLinks"] == rand
               and res["streifen"] == res["fenster"] and res["mailBg"] == "rgb(255, 0, 0)"
+              and streifen(h, "rgb(255, 255, 255)") and h["rechts"] == 0 and h["textRechts"] >= rand
+              and (not res["dunkel"] or (h["kanteL"] == rand and h["kanteR"] == 0 and h["links"] == 0))
+              and res["zurueck"] == res["fenster"]
               and res["anhangLinie"].startswith("16px"))
         return ok, f"{res}"
-    check("Mail: 16 px Rand links und rechts um den Mailtext (breit, schmal, Unterhaltung, ohne eigenen Rand, farbiger Hintergrund)", mail_rand, results)
+    check("Mail: 16 px Rand links und fester Streifen rechts in Fensterfarbe, kein Mailtext unter der Scrollleiste (breit, schmal, Unterhaltung, ohne eigenen Rand, farbiger Hintergrund, helle Mail im dunklen Fenster)", mail_rand, results)
+
+    def mail_streifen_breite():
+        # Streifen rechts bei Vorlagen mit „html, body { width: 100% !important }“ (verbreitete Newsletter): die Seite
+        # bleibt so breit wie die Ansicht, kein waagrechtes Scrollen, der Body endet vor dem Streifen. Mail viel breiter
+        # als die Ansicht: ganz nach rechts gescrollt endet ihr Inhalt vor dem Streifen, die letzten Pixel liegen nicht
+        # darunter (nur im Testprofil nachgestellt; „load“ löst das Nachmessen aus wie ein nachgeladenes Bild)
+        res = m.js(READING_JS + r"""
+          const doc = await showMail("Halo Jetzt");
+          const mp = doc.getElementById("messagepane"), cd = mp.contentDocument, cw = cd.defaultView;
+          // (wurzel statt root: READING_JS deklariert schon const root für die Lokalen Ordner)
+          const wurzel = cd.documentElement;
+          const r1 = n => Math.round(n * 10) / 10;
+          const nachmessen = async () => { cd.dispatchEvent(new cw.Event("load")); await ruhig(300); };
+          const out = { strip: wurzel.hasAttribute("data-mc-strip") };
+          const st = cd.createElement("style");
+          st.textContent = "html, body { width: 100% !important; margin: 0 !important; }";
+          cd.head.append(st); await nachmessen();
+          out.voll = { scrollW: wurzel.scrollWidth, clientW: wurzel.clientWidth, bodyRechts: r1(cd.body.getBoundingClientRect().right) };
+          st.remove(); await nachmessen();
+          const breit = cd.createElement("div");
+          breit.style.cssText = `width: ${wurzel.clientWidth * 3}px; height: 20px; background: rgb(0, 128, 0);`;
+          cd.body.append(breit); await nachmessen();
+          cw.scrollTo(1e6, cw.scrollY); await ruhig(100);
+          // (rootW: die Seite selbst bleibt so breit wie die Ansicht, nur der Scrollbereich reicht weiter; sonst liefen in
+          // Textmails alle Absätze so breit wie die längste Zeile, Gegenlesen 26.12.2026)
+          out.breit = { rechts: r1(breit.getBoundingClientRect().right), clientW: wurzel.clientWidth, scrollX: cw.scrollX, rootW: r1(wurzel.getBoundingClientRect().width) };
+          cw.scrollTo(0, cw.scrollY); breit.remove(); await nachmessen();
+          out.danach = { scrollW: wurzel.scrollWidth, clientW: wurzel.clientWidth };
+          return out;""")
+        v, b, d = res["voll"], res["breit"], res["danach"]
+        ok = (res["strip"]
+              and v["scrollW"] <= v["clientW"] and v["bodyRechts"] <= v["clientW"] - 16 + 0.5
+              and b["scrollX"] > 0 and b["rechts"] <= b["clientW"] - 16 + 1 and b["rootW"] <= b["clientW"] + 0.5
+              and d["scrollW"] <= d["clientW"])
+        return ok, f"{res}"
+    check("Mail: Streifen rechts bei Newslettern mit voller Breite und bei Überbreite (Seite nicht breiter als die Ansicht, letzte Pixel nicht unter dem Streifen)", mail_streifen_breite, results,
+          nach="Mail: 16 px Rand links und fester Streifen rechts in Fensterfarbe, kein Mailtext unter der Scrollleiste (breit, schmal, Unterhaltung, ohne eigenen Rand, farbiger Hintergrund, helle Mail im dunklen Fenster)")
 
     def addon_buttons():
         # Knopf einer anderen Erweiterung (messageDisplayAction, hier nachgestellt): Zeile bleibt mit
@@ -9153,11 +9215,78 @@ def compose_checks(m, results):
                   cv.getContext("2d").drawImage(bm, 0, 0); out.bilder[String(breite)] = cv.toDataURL("image/png").split(",")[1]; }
                 out.breiten.push(o);
               }
+              // Beobachter für „nur Symbole“ (bei 600): eine Kapsel, die nach dem Umschalten nicht mehr passt, weicht ohne Ziehen am Fenster
+              const erste = [...tb.querySelectorAll(":scope > toolbarbutton")].find(b => vis(b) && !b.hasAttribute("mc-squeezed") && !["button-send", "mcSendLater", "mcComposeMenu", "mcComposeOverflow"].includes(b.id));
+              // (erst die Breite setzen und abwarten: weicht die Kapsel schon dabei, über den ResizeObserver, prüfte das Umschalten
+              // nichts; Gegenlesen 26.12.2026)
+              // (breiter als der ganze Platz der Kapseln: mit festen 400 px passte die Kapsel unter Linux bei 600 noch, ohne Ampel
+              // ist dort mehr Platz, und nichts musste weichen; Lauf 51997776497)
+              if (erste) { const alt = erste.getAttribute("style"), tcs = cw.getComputedStyle(tb);
+                const platz = Math.ceil(tb.getBoundingClientRect().width - parseFloat(tcs.paddingLeft) - parseFloat(tcs.paddingRight));
+                // (Breite über „width“: spaces.css gibt den Kapseln „min-width: 63px !important“, das Stilblatt lädt als
+                // USER_SHEET und schlägt so jede Angabe am Element, auch mit !important; das frühere style.minWidth blieb
+                // wirkungslos, die Kapsel blieb 63 px breit und nichts musste weichen, Linux-Lauf 52002593532. Erst das
+                // Attribut entfernen und abwarten, dann verbreitern: das Entfernen löst selbst eine Neuverteilung aus)
+                tb.removeAttribute("mc-icons-only"); await ruhig(500);
+                erste.style.width = erste.style.minWidth = `${platz + 20}px`;
+                await ruhig(500); out.symbolVor = erste.hasAttribute("mc-squeezed");
+                out.symbolProbe = { erste: erste.id, platz, tbW: r1(tb.getBoundingClientRect().width), breite: r1(erste.getBoundingClientRect().width) };
+                tb.setAttribute("mc-icons-only", "true"); out.symbole = !!await till(() => erste.hasAttribute("mc-squeezed"), 3000);
+                out.symbolProbe.weg = [...tb.querySelectorAll(":scope > [mc-squeezed]")].map(b => b.id);
+                if (alt == null) erste.removeAttribute("style"); else erste.setAttribute("style", alt); tb.removeAttribute("mc-icons-only"); await ruhig(500); }
               // » bei Mindestbreite: die Befehle der ausgeblendeten Knöpfe laufen über den Knopf selbst
               cw.resizeTo(out.min, 700); await till(() => cw.innerWidth == out.min, 3000); await ruhig(700);
               const menue = async () => { more().doCommand(); return await till(() => { const p = cd.getElementById("mcComposeOverflowMenu"); return p?.state == "open" && p; }, 3000); };
-              let menu = await menue();
+              // Knopf aus „Anpassen“ wie die Priorität: toolbaritem mit Auswahlfeld, im Menü ein Untermenü, dessen Einträge wirken
+              const probe = cd.createXULElement("toolbaritem"); probe.id = "mcProbeAuswahl"; probe.setAttribute("tooltiptext", "Probe");
+              const pl = cd.createXULElement("menulist"), pp = cd.createXULElement("menupopup");
+              for (const v of ["a", "b"]) { const mi = cd.createXULElement("menuitem"); mi.setAttribute("label", v); mi.setAttribute("value", v); pp.append(mi); }
+              // Verschlüsselung: Thunderbird blendet den Knopf ohne eingerichtete Verschlüsselung aus (Testprofil), für die
+              // Probe einblenden (vor dem Einfügen der Probe, deren Einfügen die Leiste neu verteilt)
+              const encOpt = cd.getElementById("button-encryption-options"), encHidden = encOpt?.hidden;
+              if (encOpt) encOpt.hidden = false;
+              // „Encrypt“ (eigener Knopf): Thunderbird setzt „checked“ ohne Wert (toggleAttribute); der Eintrag im Menü braucht
+              // trotzdem das Häkchen, sonst schaltet ein Klick unbemerkt aus (Gegenlesen 26.12.2026)
+              const encBtn = cd.getElementById("button-encryption"), encBtnHidden = encBtn?.hidden, encBtnChecked = encBtn?.getAttribute("checked");
+              if (encBtn) { encBtn.hidden = false; encBtn.setAttribute("checked", ""); }
+              pl.append(pp); probe.append(pl); tb.insertBefore(probe, more()); pl.selectedIndex = 0; await ruhig(500);
+              // Verschlüsselung an, aber das Original-Menü nie geöffnet (Häkchen alt): das Untermenü muss den Zustand zeigen,
+              // sonst schaltet „Encrypt“ unbemerkt aus (Gegenlesen 26.12.2026: Häkchen und Sperren fehlten)
+              const encAlt = cw.gSendEncrypted;
+              cd.getElementById("menu_securityEncrypt_Toolbar")?.removeAttribute("checked");
+              cw.gSendEncrypted = true;
+              // OpenPGP für die Probe: mit S/MIME blendet Thunderbird „Encrypt Subject“ in seinem Menü aus (hidden =
+              // !gSelectedTechnologyIsPGP), dann fehlt der Eintrag zu Recht auch im Untermenü (Lauf 51997776497 unter Linux:
+              // sub None). Umschalten wie Thunderbird beim Wechsel der Technik, danach zurück
+              const pgpAlt = cw.gSelectedTechnologyIsPGP, subOrig = cd.getElementById("menu_securityEncryptSubject_Toolbar"), subHidden = subOrig?.hidden;
+              out.encVorher = { pgp: !!pgpAlt, subVersteckt: !!subHidden };
+              cw.gSelectedTechnologyIsPGP = true; if (subOrig) subOrig.hidden = false;
+              let menu;
+              try { menu = await menue(); } finally { cw.gSendEncrypted = encAlt; cw.gSelectedTechnologyIsPGP = pgpAlt; if (subOrig) subOrig.hidden = subHidden; }
+              const es = menu?.querySelector(':scope > menu[mc-item="button-encryption-options"] > menupopup');
+              const ei = id => es?.querySelector(`:scope > [mc-item="${id}"]`);
+              const tech = "encTech_OpenPGP_Toolbar";
+              out.enc = es ? { an: ei("menu_securityEncrypt_Toolbar")?.getAttribute("checked") ?? null,
+                               typ: ei("menu_securityEncrypt_Toolbar")?.getAttribute("type") ?? null,
+                               tech: ei(tech)?.getAttribute("checked") ?? null,
+                               // ohne eingerichtete Signatur gesperrt; den Betreff sperrt Thunderbird mit toggleAttribute (ohne Wert)
+                               sig: ei("menu_securitySign_Toolbar")?.getAttribute("disabled") ?? null,
+                               sub: ei("menu_securityEncryptSubject_Toolbar")?.getAttribute("disabled") ?? null } : null;
+              // der Eintrag wirkt über Thunderbirds Menü (oncommand → onEncryptionChoice); abgefangen, damit nichts umschaltet
+              const encWahl = cw.onEncryptionChoice, gewaehlt = [];
+              cw.onEncryptionChoice = v => gewaehlt.push(v);
+              try { ei("menu_securityEncrypt_Toolbar")?.doCommand(); } finally { cw.onEncryptionChoice = encWahl; }
+              if (out.enc) out.enc.wahl = gewaehlt.join(",");
+              // (bei Mindestbreite stehen schon Knöpfe vor „Encrypt“ im Menü, also auch er, sofern die Leiste ihn hat)
+              out.encDa = !!encBtn && tb.contains(encBtn);
+              out.encKnopf = menu?.querySelector(':scope > [mc-item="button-encryption"]')?.getAttribute("checked") ?? null;
               out.menue = menu ? [...menu.children].map(i => i.getAttribute("mc-item")).filter(Boolean) : [];
+              // kein leerer Eintrag (Thunderbirds Platzhalter der Formatleiste), jeder Eintrag mit Text
+              out.leer = menu ? [...menu.children].filter(i => i.localName != "menuseparator" && !i.getAttribute("label")).length : -1;
+              const ps = menu?.querySelector(':scope > menu[mc-item="mcProbeAuswahl"] > menupopup');
+              out.probe = ps ? ps.children.length : 0;
+              out.probeHaken = ps ? [...ps.children].map(i => i.getAttribute("checked") == "true") : [];
+              if (ps) { ps.children[1].doCommand(); out.probeWahl = pl.selectedItem?.getAttribute("value") ?? null; }
               // Schrift und Größe: im Menü als Untermenü; unter Windows (Mindestbreite 310 wegen ≡ und Fensterknöpfen in der
               // Kapselzeile) hat die Formatleiste darunter Platz für sie, dann stehen sie ganz sichtbar in der Leiste (-1)
               out.unter = ["FontFaceSelect", "AbsoluteFontSizeButton"].map(id => { const sub = menu?.querySelector(`:scope > menu[mc-item="${id}"] > menupopup`), e = cd.getElementById(id);
@@ -9168,7 +9297,9 @@ def compose_checks(m, results):
                 if (!b || !i) continue;
                 b.doCommand = () => hits.push(id); try { i.doCommand(); } finally { delete b.doCommand; } }
               out.hits = hits;
-              menu?.hidePopup(); await ruhig(300);
+              menu?.hidePopup(); if (encOpt) encOpt.hidden = encHidden;
+              if (encBtn) { encBtn.hidden = encBtnHidden; if (encBtnChecked == null) encBtn.removeAttribute("checked"); else encBtn.setAttribute("checked", encBtnChecked); }
+              await ruhig(300);
               // echter Befehl als Stichprobe: „Contacts“ (Adressbuch) öffnet das Kontakte-Fenster
               menu = await menue(); const k = menu?.querySelector(':scope > [mc-item="button-contacts"]'), feld = cd.getElementById("mcContactPicker");
               if (k) { k.doCommand(); menu.hidePopup(); await till(() => feld?.state == "open", 3000); out.kontakte = feld?.state == "open"; feld?.hidePopup(); await ruhig(300); }
@@ -9180,6 +9311,10 @@ def compose_checks(m, results):
         ok = (res.get("kleinste") == res.get("min") and len(res.get("breiten", [])) == 4 and len(res.get("natuerlich", {})) >= 4
               and all(not o.get("bad") for o in res["breiten"]) and res["breiten"][0].get("more")
               and {"spellingButton", "button-save"} <= set(res.get("menue", [])) and res.get("hits") == erwartet and len(erwartet) >= 3
+              and res.get("leer") == 0 and res.get("probe") == 2 and res.get("probeWahl") == "b" and res.get("symbole") is True
+              and res.get("symbolVor") is False and res.get("probeHaken") == [True, False]
+              and res.get("enc") == {"an": "true", "typ": "checkbox", "tech": "true", "sig": "true", "sub": "true", "wahl": "enc"}
+              and (res.get("encKnopf") == "true" or res.get("encDa") is False)
               and res.get("kontakte") is True and all(n > 3 or (n == -1 and res.get("os") == "WINNT") for n in res.get("unter", [0])))
         return ok, f"{res}"
     check("Verfassen schmal: Mindestbreite wie das Vorbild, bei ihr, 300, 450 und 600 keine Kapsel halb oder unter Ampel bzw. Fensterknöpfen, Formatleiste einzeilig, » löst die ausgeblendeten Funktionen aus", compose_narrow, results)
@@ -9611,11 +9746,66 @@ def compose_checks(m, results):
             prog.hidden = false; prog.value = 40; await ruhig(300); out.progress = meas();
             prog.hidden = true; sb.hidden = true; await ruhig(300); out.off = meas(); sb.hidden = false;
             return out; });""")
-        shown = lambda o: o.get("display") != "none" and abs(o.get("h", 0) - 22) <= 0.5 and o.get("gap", 9) <= 0.5 and o.get("line") and o.get("border", 9) == 0
-        ok = (all(res.get(k, {}).get("display") == "none" for k in ("empty", "cleared", "off"))
-              and shown(res.get("text", {})) and shown(res.get("progress", {})))
+        # Soll seit 26.12.2026 (designer 23.12.2026): die Statusleiste ist im Verfassen-Fenster nie mehr sichtbar, auch nicht mit
+        # Meldung, Fortschritt oder Sprachknopf (der Fortschritt steht im Baustein, nächste Prüfung)
+        ok = all(res.get(k, {}).get("display") == "none" for k in ("empty", "text", "cleared", "progress", "off"))
         return ok, f"{res}"
-    check("Verfassen: leere Statusleiste unsichtbar (kein Strich unten), mit Meldung oder Fortschritt 22 px mit Haarlinie oben", compose_empty_statusbar, results)
+    check("Verfassen: Statusleiste nie sichtbar (kein Strich unten), auch nicht mit Meldung oder Fortschritt", compose_empty_statusbar, results)
+
+    def compose_progress_baustein():
+        # Baustein unten mittig im Text (designer 23.12.2026): Senden sofort, Speichern von Hand erst nach 0,5 s, kurzes Speichern
+        # und automatisches Sichern nie; Kapsel 260 breit mit Balken 228 und Text, 12 über der Unterkante des Textbereichs,
+        # deckend, Klicks gehen durch, nichts verschiebt sich; am Ende sofort weg; F6 hat keinen Eintrag der Statusleiste
+        res = m.js(COMPOSE_CHECK_JS + r"""
+          return await withCompose({}, async (cw, cd) => {
+            const area = cd.getElementById("messageArea"), meter = cd.getElementById("compose-progressmeter"), text = cd.getElementById("statusText");
+            const el = () => area.querySelector(":scope > .mc-vstatus");
+            const phase = () => el()?.dataset.phase || "fehlt";
+            const edit = () => { const r = cd.getElementById("messageEditor").getBoundingClientRect(); return [r.top, r.height, r.width].map(Math.round).join(","); };
+            const lage = () => { const e = el(), r = e.getBoundingClientRect(), a = area.getBoundingClientRect(), cs = csOf(e), sp = e.querySelector(".mc-status-spur").getBoundingClientRect();
+              return { w: Math.round(r.width), bar: Math.round(sp.width), unten: Math.round(a.bottom - r.bottom), mitte: Math.round((r.left + r.right) / 2 - (a.left + a.right) / 2),
+                       op: cs.opacity, pe: cs.pointerEvents, bg: cs.backgroundColor, rad: cs.borderTopLeftRadius, txt: e.querySelector(".mc-status-text").textContent }; };
+            const stopp = async () => { cw.gSaveOperationInProgress = false; cw.gSendOperationInProgress = false; cw.gAutoSaving = false;
+              meter.hidden = true; text.textContent = ""; await till(() => phase() == "weg" && csOf(el()).opacity == "0", 3000); };
+            const start = (art, auto) => { cw.gAutoSaving = !!auto; cw[art] = true; meter.removeAttribute("value"); meter.hidden = false; text.textContent = "Copying message to Drafts…"; };
+            const out = { vorher: edit(), fehlt: phase(), leiste: csOf(cd.getElementById("status-bar")).display };
+            // kurz (unter 0,5 s): nichts
+            start("gSaveOperationInProgress"); const gesehen = []; for (let i = 0; i < 3; i++) { await ruhig(100); gesehen.push(phase()); } await stopp(); out.kurz = gesehen;
+            // automatisches Sichern: nie
+            start("gSaveOperationInProgress", true); await ruhig(900); out.auto = phase(); await stopp();
+            // von Hand, länger als 0,5 s: Balken und Text
+            start("gSaveOperationInProgress"); await ruhig(300); out.vor = phase(); await till(() => phase() == "laeuft", 2000); await till(() => csOf(el()).opacity == "1", 2000);
+            out.hand = lage(); out.handMail = edit(); meter.value = 40; await ruhig(200);
+            out.prozent = el().querySelector(".mc-status-fuellung").style.width; await stopp(); out.ende = phase();
+            // Senden: sofort
+            start("gSendOperationInProgress"); await till(() => phase() == "laeuft", 400); out.senden = phase(); await stopp();
+            // F6
+            await till(() => Array.isArray(cw.gFocusAreas), 3000);
+            out.f6 = (cw.gFocusAreas || []).map(a => a.root?.id).filter(i => i == "status-bar").length;
+            // „View › Toolbars › Status Bar“ wirkt nicht (Leiste immer aus): ausgeblendet; das Abschalten des Bausteins
+            // (wie beim Deaktivieren von halo.spaces) bringt ihn zurück (Gegenlesen 26.12.2026)
+            const eintrag = cd.getElementById("menu_showTaskbar");
+            out.eintrag = eintrag ? eintrag.hidden : null;
+            const { ExtensionParent } = ChromeUtils.importESModule("resource://gre/modules/ExtensionParent.sys.mjs");
+            const g = ExtensionParent.GlobalManager.getExtension("@ADDON@").experimentAPIManager.global;
+            const alt = el(); alt?.remove();
+            try {
+              if (eintrag) eintrag.hidden = false;
+              const ab = Cu.evalInSandbox("statusCompose", g)(cw);
+              out.eintragNeu = eintrag ? eintrag.hidden : null;
+              ab(); out.eintragAus = eintrag ? eintrag.hidden : null;
+            } finally { if (alt) area.append(alt); if (eintrag) eintrag.hidden = true; }
+            out.nachher = edit(); return out; });""".replace("@ADDON@", ADDON_ID))
+        h = res.get("hand", {})
+        ok = (res.get("fehlt") == "weg" and res.get("leiste") == "none" and res.get("kurz") == ["weg"] * 3 and res.get("auto") == "weg" and res.get("vor") == "weg"
+              and abs(h.get("w", 0) - 260) <= 1 and abs(h.get("bar", 0) - 228) <= 1 and abs(h.get("unten", 0) - 12) <= 1 and abs(h.get("mitte", 9)) <= 1
+              and h.get("op") == "1" and h.get("pe") == "none" and h.get("rad") == "14px" and h.get("bg") not in ("rgba(0, 0, 0, 0)", "transparent")
+              and h.get("txt") == "Copying message to Drafts…" and res.get("prozent") == "40%" and res.get("ende") == "weg" and res.get("senden") == "laeuft"
+              and res.get("f6") == 0 and res.get("vorher") == res.get("nachher") == res.get("handMail")
+              and res.get("eintrag") is True and res.get("eintragNeu") is True and res.get("eintragAus") is False)
+        return ok, f"{res}"
+    check("Verfassen: Baustein unten im Text (Kapsel 260 mit Balken 228 und Text, 12 über dem Rand, Klicks gehen durch): Senden sofort, Speichern von Hand "
+          "erst nach 0,5 s, kurzes Speichern und automatisches Sichern nie, am Ende sofort weg, Mailtext verschiebt sich nicht, F6 ohne Statusleiste", compose_progress_baustein, results)
 
     def compose_find_bar():
         res = m.js(COMPOSE_CHECK_JS + FIND_SHAPE_JS + r"""
@@ -40572,6 +40762,65 @@ Neu
         ok = res.get("erster") is True and res.get("suche") is True and res.get("zeilen") == 1 and res.get("feld") == "wombatix"
         return ok, f"{res}"
     check("Suche: Tabwechsel in den 250 ms nach dem Tippen verwirft die Suche nicht (läuft nicht im neuen Tab, wird bei der Rückkehr nachgeholt, Feld zeigt den Begriff)", mail_search_tabwechsel_tippen, results)
+
+    def mail_search_echtes_tippen():
+        # Alle anderen Suchprüfungen schicken das Ereignis „search“ selbst. Hier tippt Marionette (Element Send Keys) wie ein
+        # Nutzer ein Wort ins Suchfeld, ohne Eingabetaste: die Liste muss allein durch das Tippen gefiltert werden.
+        # 6 erfundene Mails, 3 davon mit „week“ (zwei im Betreff, eine im Text): vorher 6 Zeilen, nach dem Tippen genau diese 3
+        vor = m.js(r"""
+          const { MailServices } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
+          try { MailServices.accounts.localFoldersServer; } catch { MailServices.accounts.createLocalMailAccount(); await ruhig(500); }
+          const root = MailServices.accounts.localFoldersServer.rootFolder;
+          if (!root.containsChildNamed("TippSuche")) { root.createSubfolder("TippSuche", null); await bis(() => root.containsChildNamed("TippSuche"), "Ordner TippSuche", 4000); await ruhig(500); }
+          const F = root.getChildNamed("TippSuche"); const lf = F.QueryInterface(Ci.nsIMsgLocalMailFolder);
+          const mail = (id, s, b) => `From: Anna Beispiel <anna@example.invalid>\r\nTo: Halo Test <halo@example.invalid>\r\nSubject: ${s}\r\nDate: Tue, 20 Oct 2026 10:00:00 +0200\r\nMessage-ID: <tipp-${id}@example.invalid>\r\nContent-Type: text/plain; charset=UTF-8\r\n\r\n${b}\r\n`;
+          if (!F.getTotalMessages(false)) {
+            [["p1", "Five ideas for a calm week", "Short read."], ["p2", "Fresh this week: apples", "Market."], ["p3", "Running on Sunday", "Same time as last week?"],
+             ["p4", "Invoice October", "Thanks."], ["p5", "Lunch tomorrow", "Pizza?"], ["p6", "Photos from the trip", "Attached."]].forEach(([i, s, b]) => lf.addMessage(mail(i, s, b)));
+            await bis(() => F.getTotalMessages(false) >= 6, "Testmails in TippSuche", 6000); await ruhig(800);
+          }
+          const a3 = await toMail(); a3.displayFolder(F.URI); await bis(() => a3.gFolder?.URI == F.URI && a3.gDBView?.rowCount == 6, "Ordner TippSuche angezeigt", 8000); await ruhig(800);
+          const inp = d.querySelector("#unifiedToolbarContent global-search-bar")?.shadowRoot?.querySelector("input");
+          return { zeilen: a3.gDBView.rowCount, feld: inp?.value ?? null };""")
+        el = m.cmd("WebDriver:ExecuteScript", {"script": 'return document.querySelector("#unifiedToolbarContent global-search-bar").shadowRoot.querySelector("input");', "args": []})
+        el = el.get("value", el)
+        eid = list(el.values())[0]
+        STATE = r"""
+          const a3 = tm.currentAbout3Pane; const inp = d.querySelector("#unifiedToolbarContent global-search-bar")?.shadowRoot?.querySelector("input");
+          const ids = [...Array(a3.gDBView?.rowCount || 0).keys()].map(i => a3.gDBView.getMsgHdrAt(i)?.messageId?.split("@")[0]).sort();
+          const fertig = !a3.document.documentElement.hasAttribute("mc-search-stage") && !a3.gViewWrapper?.searching;
+          return { zeilen: a3.gDBView?.rowCount, ids, fertig, feld: inp?.value };"""
+        res = {"vor": vor}
+        # Lage von Feld und Lupe vor dem Klick: unter xvfb (Linux-CI) verdeckte die Lupe die Mitte des Felds, Element Click
+        # brach mit „obscures it“ ab, bevor getippt wurde (Lauf 51997776497). Geprüft wird hier das Tippen, nicht der Klick:
+        # scheitert der Klick, setzt die Prüfung den Fokus selbst ins Feld, die Erwartungen an Feld und Liste bleiben gleich
+        res["lage"] = m.js(r"""
+          const bar = d.querySelector("#unifiedToolbarContent global-search-bar"), inp = bar?.shadowRoot?.querySelector("input");
+          const img = bar?.shadowRoot?.querySelector(".search-button-icon"), li = bar?.closest("li");
+          const r = e => { if (!e) return null; const b = e.getBoundingClientRect(); return [Math.round(b.left), Math.round(b.width)]; };
+          return { fenster: w.innerWidth, li: r(li), feld: r(inp), lupe: r(img), fit: li ? w.getComputedStyle(li).getPropertyValue("--mc-search-fit").trim() : null };""")
+        try:
+            try:
+                m.cmd("WebDriver:ElementClick", {"id": eid})
+            except RuntimeError as e:
+                res["klick"] = str(e)[:160]
+                m.js(r"""d.querySelector("#unifiedToolbarContent global-search-bar").shadowRoot.querySelector("input").focus(); return 1;""")
+            m.js(r"await ruhig(500); return 1;")
+            m.cmd("WebDriver:ElementSendKeys", {"id": eid, "text": "week"})
+            m.js(r"""await bis(() => { const a3 = tm.currentAbout3Pane; return !a3.document.documentElement.hasAttribute("mc-search-stage") && !a3.gViewWrapper?.searching && a3.gDBView?.rowCount == 3; }, "gefilterte Liste nach dem Tippen", 15000); return 1;""")
+            res["nach"] = m.js(STATE)
+        except RuntimeError as e:
+            res["fehler"] = str(e)[:200]
+            res["nach"] = m.js(STATE)
+        finally:
+            m.js(r"""const bar = d.querySelector("#unifiedToolbarContent global-search-bar"); bar.overrideSearchTerm?.("");
+              bar.dispatchEvent(new w.CustomEvent("search", { detail: "", cancelable: true })); await ruhig(800); return 1;""")
+        nach = res.get("nach") or {}
+        # Gegenprobe im Ablauf: vor dem Tippen 6 Zeilen und leeres Feld, erst das Tippen verkleinert die Liste auf genau p1 bis p3
+        ok = (vor.get("zeilen") == 6 and not vor.get("feld") and "fehler" not in res and nach.get("feld") == "week"
+              and nach.get("zeilen") == 3 and nach.get("ids") == ["tipp-p1", "tipp-p2", "tipp-p3"])
+        return ok, f"{res}"
+    check("Suche: Tippen allein ins Suchfeld (Element Send Keys, ohne Eingabetaste) filtert die Liste von 6 auf die 3 Mails mit „week“", mail_search_echtes_tippen, results)
 
     def mail_search_tab_left():
         # Gleich nach dem Tippen den Mail-Tab gewechselt, bevor gesucht war: vorher entfiel die Suche oder lief (das Feld

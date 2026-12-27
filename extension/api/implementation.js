@@ -3163,6 +3163,11 @@ class CardEnhancer {
           log("compose find bar error", e);
         }
         try {
+          cleanups.add(statusCompose(w));
+        } catch (e) {
+          log("compose status error", e);
+        }
+        try {
           UndoSend.hook(w, cleanups);
           SendLater.hook(w, cleanups);
         } catch (e) {

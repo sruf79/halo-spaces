@@ -7,7 +7,7 @@ import { lade } from "./lader.mjs";
 function teil(opts) {
   const { context } = lade(opts);
   const namen = ["statusNeu", "statusMelden", "statusAnzeige", "statusZeile", "statusMailProzent", "statusKurz", "statusKurzLaden",
-    "statusSteuerung", "statusQuelleMail", "StatusBaustein", "KontoStatus", "STATUS_WARTEN", "STATUS_HALTEN"];
+    "statusSteuerung", "statusQuelleMail", "statusComposeLage", "statusFokusEntfernen", "StatusBaustein", "KontoStatus", "STATUS_WARTEN", "STATUS_HALTEN"];
   return Object.fromEntries(namen.map(n => [n, vm.runInContext(n, context)]));
 }
 
@@ -318,4 +318,48 @@ test("Statusbaustein: Fenster zu meldet die Hörer am Kontodienst und an der Ste
   w.feuern("unload");
   assert.equal(KontoStatus.hoerer.size, vorher, "kein Hörer mehr am Kontodienst");
   assert.equal(StatusBaustein.fuer(w), null);
+});
+
+test("Verfassen: automatisches Sichern zeigt nie etwas, Senden sofort, Speichern von Hand und Später senden erst nach 0,5 s", () => {
+  const { statusComposeLage } = teil();
+  const grund = { sichtbar: true, senden: false, speichern: false, auto: false, spaeter: false, wert: null, text: "" };
+  assert.equal(statusComposeLage({ ...grund, speichern: true, auto: true }), null);
+  assert.equal(statusComposeLage({ ...grund, senden: true, auto: true }), null);
+  assert.equal(statusComposeLage({ ...grund }), null); // nichts läuft
+  assert.equal(statusComposeLage({ ...grund, speichern: true, sichtbar: false }), null); // Thunderbirds Balken aus = Ende
+  assert.equal(statusComposeLage({ ...grund, senden: true }).warten, 0);
+  assert.equal(statusComposeLage({ ...grund, speichern: true }).warten, 500);
+  assert.equal(statusComposeLage({ ...grund, senden: true, spaeter: true }).warten, 500);
+  const l = statusComposeLage({ ...grund, speichern: true, wert: 40, text: "Copying message to Drafts…" });
+  assert.deepEqual({ ...l }, { warten: 500, prozent: 40, text: "Copying message to Drafts…" });
+  assert.equal(statusComposeLage({ ...grund, speichern: true, wert: 0 }).prozent, null); // 0 = unbekannt, gleitendes Stück
+});
+
+test("Verfassen: Speichern unter 0,5 s zeigt nichts, länger zeigt Balken und Text, am Ende sofort weg ohne die 3 s", () => {
+  const { statusNeu, statusMelden, statusAnzeige, statusComposeLage } = teil();
+  const z = statusNeu();
+  const l = statusComposeLage({ sichtbar: true, senden: false, speichern: true, auto: false, spaeter: false, wert: 20, text: "Saving…" });
+  statusMelden(z, "verfassen", { text: l.text, prozent: l.prozent, start: true, warten: l.warten }, 0);
+  assert.equal(statusAnzeige(z, 499).phase, "weg");
+  assert.equal(statusAnzeige(z, 500).phase, "laeuft");
+  assert.equal(statusAnzeige(z, 500).text, "Saving…");
+  statusMelden(z, "verfassen", { stopp: true }, 900);
+  z.ende = null; // der Baustein im Verfassen-Fenster hält das Ende nicht
+  assert.equal(statusAnzeige(z, 900).phase, "weg");
+  // vorher beendet: gar nicht gezeigt
+  const k = statusNeu();
+  statusMelden(k, "verfassen", { start: true, warten: 500 }, 0);
+  statusMelden(k, "verfassen", { stopp: true }, 300);
+  assert.equal(statusAnzeige(k, 300).phase, "weg");
+  assert.equal(statusAnzeige(k, 600).phase, "weg");
+});
+
+test("Verfassen: der Eintrag der Statusleiste verlässt den Fokusring (F6 läuft einmal rundherum)", () => {
+  const { statusFokusEntfernen } = teil();
+  const bereiche = [{ root: { id: "messageArea" } }, { root: { id: "attachmentArea" } }, { root: { id: "status-bar" } }];
+  const r = statusFokusEntfernen(bereiche);
+  assert.equal(r.index, 2);
+  assert.deepEqual(bereiche.map(a => a.root.id), ["messageArea", "attachmentArea"]);
+  assert.equal(statusFokusEntfernen(bereiche), null); // zweiter Aufruf findet nichts
+  assert.equal(statusFokusEntfernen(undefined), null);
 });

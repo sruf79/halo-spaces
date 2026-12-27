@@ -394,6 +394,166 @@ function fitShortMessage(target) {
   } catch {} // gewollt: Mail schon entladen, keine Anpassung nötig
 }
 
+// Streifen rechts im Mailtext (Vorgabe des designers 23.12.2026): in Vorschau, Tab und eigenem Fenster reicht die
+// Mailansicht bis an den rechten Rand, der Rand rechts (--mt-mail-rand, 16 px) liegt als fester Streifen in
+// Fensterfarbe in der Mail selbst (noscroll.css, data-mc-strip). Die Scrollleiste liegt im Streifen statt über dem
+// Text, Text und Breite bleiben wie vorher, der Streifen sieht mit und ohne Leiste gleich aus; eine Mail mit eigenem
+// Hintergrund endet davor. Breite in Bildpunkten bei 100 % (bei Zoom teilt noscroll.css durch die Stufe)
+const MAIL_STRIP = 16;
+
+// Farbe des Streifens: helle Mail im dunklen Fenster (data-mc-light) weiß wie ihre Kante links, sonst Fensterfarbe
+function mailStripColor(light, windowColor) {
+  return light ? "#FFFFFF" : String(windowColor || "").trim() || "#FFFFFF";
+}
+
+// verfügbare und gebrauchte Breite der Mail in deren Pixeln (fitWideMessage). Der Streifen (strip, Pixel bei 100 %)
+// zählt nicht zur Mail: er geht von der sichtbaren Breite ab; mit Zoom (base, Breite bei 100 % ohne Streifen,
+// applyMailZoom) gilt base. Gebraucht wird die rechte Kante des Inhalts: linke Kante des Body in der Seite (sein Rand,
+// meist 8 px) plus seine Scrollbreite, ohne Abzug. Die Scrollbreite der Wurzel zählt nur, wo sie über deren Kasten
+// (Ansicht bzw. base plus Polster strip / z) hinausreicht: bis dahin enthält sie das Polster, darüber hinaus nicht.
+// Unter 100 % ist die Seite schmaler als die Ansicht, die Scrollbreite der Wurzel aber nie kleiner als die Ansicht:
+// der Kasten reicht darum mindestens bis zur Ansicht, sonst würde jede Mail ein zweites Mal verkleinert
+function mailFitWidths({ clientWidth, rootScrollWidth = 0, bodyLeft = 0, bodyScrollWidth, base, z = 1, strip = 0 }) {
+  const box = Math.max(base ? base + strip / (z || 1) : clientWidth, clientWidth);
+  return {
+    avail: base || clientWidth - strip,
+    need: Math.max(bodyLeft + bodyScrollWidth, rootScrollWidth > box + 0.5 ? rootScrollWidth : 0),
+  };
+}
+
+// Marke hinter dem Inhalt, damit der Scrollbereich um den Streifen (pad) weiterreicht: ragt der Inhalt (rechte Kante
+// right in der Seite) über die Inhaltsfläche der Wurzel (Kasten bis boxRight abzüglich pad), steht die Marke an seiner
+// rechten Kante (Wert: ihre linke Kante); null, wenn alles davor liegt. Das Polster verlängert den Scrollbereich sonst
+// nicht, die letzten Pixel blieben unter dem festen Streifen. Die Seite selbst wird nicht breiter (eine Mindestbreite
+// der Wurzel ließe in Textmails jeden Absatz so breit laufen wie die längste Zeile). Die Scrollbreite der Wurzel
+// (rootScrollWidth) zählt, wo sie über deren Kasten hinausreicht: gerechnete Kanten können zu klein sein (Body mit
+// 100 % Breite und Innenabstand, dessen Prozente beim Verkleinern nicht mitschrumpfen); bis dahin enthält sie das Polster.
+// Unter 100 % Zoom ist die Seite schmaler als die Ansicht (clientWidth der Wurzel), ihre Scrollbreite aber mindestens so
+// breit wie die Ansicht: bis dahin ist sie kein Überstand, sonst ließe sich die Mail um den Streifen ins Leere scrollen
+function mailStripReach({ right, rootScrollWidth = 0, boxRight, pad, clientWidth = 0 }) {
+  const edge = Math.max(right, rootScrollWidth > Math.max(boxRight, clientWidth) + 0.5 ? rootScrollWidth : 0);
+  return edge > boxRight - pad + 0.5 ? edge : null;
+}
+
+// Marke aus mailStripReach zurücknehmen (vor jedem Messen; noscroll.css, --mc-strip-reach)
+function stripReachReset(mdoc) {
+  if (!mdoc?.__mcStripMin) {
+    return;
+  }
+  delete mdoc.__mcStripMin;
+  mdoc.documentElement.style.removeProperty("--mc-strip-reach");
+}
+
+// Überbreite neben dem Streifen (nach stripReachReset und dem Anpassen): rechte Kante des Inhalts right in Pixeln der
+// Seite, sonst gemessen (linke Kante des Body plus seine Scrollbreite)
+function stripReach(mdoc, right) {
+  try {
+    const root = mdoc?.documentElement;
+    const body = mdoc?.body;
+    const win = mdoc?.defaultView;
+    if (!root?.hasAttribute("data-mc-strip") || !body || !win) {
+      return;
+    }
+    const sx = win.scrollX || 0;
+    if (right == null) {
+      right = body.getBoundingClientRect().left + sx + body.scrollWidth;
+    }
+    const r = root.getBoundingClientRect();
+    const cs = win.getComputedStyle(root);
+    const mark = mailStripReach({ right, rootScrollWidth: root.scrollWidth, boxRight: r.right + sx, pad: parseFloat(cs.paddingRight) || 0, clientWidth: root.clientWidth });
+    if (mark != null) {
+      root.style.setProperty("--mc-strip-reach", `${Math.ceil(mark)}px`);
+      mdoc.__mcStripMin = true;
+    }
+  } catch {} // gewollt: Mail schon entladen
+}
+
+// Breite der Seite bei Zoom z (applyMailZoom): sichtbare Breite bei 100 % ohne den Streifen
+function mailZoomBase(clientWidth, z, strip = 0) {
+  return Math.round(clientWidth * z) - strip;
+}
+
+function applyMailStrip(target) {
+  try {
+    const doc = target?.document || target?.ownerDocument || target;
+    const mp = doc?.getElementById?.("messagepane");
+    const box = doc?.getElementById?.("messagepanebox");
+    const win = doc?.defaultView;
+    if (!mp || !box || !win) {
+      return;
+    }
+    const mdoc = mp.contentDocument;
+    const root = mdoc?.documentElement;
+    // Karten der Unterhaltung scrollen nicht selbst, sie behalten den Rand beidseitig
+    const on = !doc.documentElement.hasAttribute("mc-conv-card") && !!root &&
+      /^(imap|mailbox|news|nntp|ews|owl|file):/.test(mdoc.documentURI || "");
+    mp.toggleAttribute("mc-strip", on);
+    if (!on) {
+      return;
+    }
+    const sync = () => {
+      try {
+        const r = mp.contentDocument?.documentElement;
+        if (!r?.hasAttribute("data-mc-strip")) {
+          return;
+        }
+        const c = mailStripColor(box.hasAttribute("data-mc-light"), win.getComputedStyle(doc.documentElement).getPropertyValue("--mt-window"));
+        if (r.style.getPropertyValue("--mc-strip-color") != c) {
+          r.style.setProperty("--mc-strip-color", c);
+        }
+      } catch {} // gewollt: Mail schon entladen
+    };
+    root.setAttribute("data-mc-strip", "");
+    sync();
+    // Überbreite neben dem Streifen (stripReach) je Mail, auch im eigenen Fenster und bei Textmails, die fitWideMessage
+    // nicht anpasst; wo fitWideMessage misst, rechnet es nach dem Anpassen selbst nach (eigene Beobachter)
+    const mwin = mdoc.defaultView;
+    if (mwin && !mdoc.__mcStripReach) {
+      const reach = () => {
+        try {
+          if (mdoc.__mcFitHooked || !mdoc.body?.isConnected) {
+            return;
+          }
+          const sx = mwin.scrollX;
+          stripReachReset(mdoc);
+          stripReach(mdoc);
+          if (mwin.scrollX != sx) {
+            mwin.scrollTo(sx, mwin.scrollY);
+          }
+        } catch {} // gewollt: Mail schon entladen
+      };
+      mdoc.__mcStripReach = reach;
+      // (Breite der Ansicht und nachgeladene Bilder)
+      const schedule = coalesceFrame(cb => mwin.requestAnimationFrame(cb), reach);
+      new mwin.ResizeObserver(schedule).observe(root);
+      mdoc.addEventListener("load", schedule, true);
+      reach();
+    }
+    if (!box.__mcStrip) {
+      // Wechsel hell/dunkel des Fensters oder der Mail (hookDarkSwitch setzt data-mc-light)
+      const mo = new win.MutationObserver(sync);
+      mo.observe(box, { attributes: true, attributeFilter: ["data-mc-light"] });
+      const dark = win.matchMedia("(prefers-color-scheme: dark)");
+      dark.addEventListener("change", sync);
+      box.__mcStrip = sync;
+      onStop(win, () => {
+        mo.disconnect();
+        dark.removeEventListener("change", sync);
+        delete box.__mcStrip;
+        mp.removeAttribute("mc-strip");
+        try {
+          stripReachReset(mp.contentDocument);
+          const r = mp.contentDocument?.documentElement;
+          r?.removeAttribute("data-mc-strip");
+          r?.style.removeProperty("--mc-strip-color");
+        } catch {} // gewollt: Mail schon entladen
+      });
+    }
+  } catch (e) {
+    log("mail strip error", String(e).slice(0, 120));
+  }
+}
+
 function fitWideMessage(target) {
   try {
     const doc = target?.document || target?.ownerDocument || target;
@@ -415,16 +575,33 @@ function fitWideMessage(target) {
       busy = true;
       try {
         const root = mdoc.documentElement;
+        const sx = win.scrollX;
+        // gemessen wird ohne die Mindestbreite für den Streifen (der Body wüchse mit der Wurzel) und ohne Verkleinern
+        stripReachReset(mdoc);
         body.style.removeProperty("zoom");
-        // vergrößerte Mailansicht (applyMailZoom): gerechnet wird mit der Breite bei 100 %, nicht mit der geschrumpften
-        const avail = mdoc.__mcZoomBase || root.clientWidth;
-        const need = Math.max(body.scrollWidth, root.scrollWidth);
+        // vergrößerte Mailansicht (applyMailZoom): gerechnet wird mit der Breite bei 100 %, nicht mit der geschrumpften;
+        // ohne den Streifen rechts (applyMailStrip), der gehört nicht zur Breite der Mail; gebraucht wird die rechte
+        // Kante des Inhalts samt linkem Rand des Body
+        const { avail, need } = mailFitWidths({
+          clientWidth: root.clientWidth, rootScrollWidth: root.scrollWidth,
+          bodyLeft: body.getBoundingClientRect().left + win.scrollX, bodyScrollWidth: body.scrollWidth,
+          base: mdoc.__mcZoomBase, z: mp.browsingContext?.fullZoom || 1, strip: root.hasAttribute("data-mc-strip") ? MAIL_STRIP : 0,
+        });
+        let f = 1;
         if (avail > 0 && need > avail + 2) {
           // nicht kleiner als die Hälfte – sonst wird die Schrift unlesbar
-          body.style.setProperty("zoom", String(Math.max(0.5, Math.floor((avail / need) * 1000) / 1000)));
+          f = Math.max(0.5, Math.floor((avail / need) * 1000) / 1000);
+          body.style.setProperty("zoom", String(f));
           body.dataset.mcFit = "1";
         } else {
           delete body.dataset.mcFit;
+        }
+        // reicht die Mail auch verkleinert über die Seite (unter 50 %, überlange Zeile), liegt der Streifen dahinter
+        // statt über ihren letzten Pixeln (Rand und Inhalt schrumpfen mit dem Body; was dabei nicht mitschrumpft, misst
+        // stripReach an der Scrollbreite der Wurzel nach)
+        stripReach(mdoc, need * f);
+        if (win.scrollX != sx) {
+          win.scrollTo(sx, win.scrollY);
         }
       } finally {
         busy = false;
@@ -765,6 +942,8 @@ function applyMailZoom(target) {
     if (!mp || !cwin) {
       return;
     }
+    // Streifen rechts zuerst: die Breite der Seite bei Zoom rechnet ohne ihn
+    applyMailStrip(doc);
     // Tasten und Menü View › Zoom: Stufe einblenden (einmal je Fenster)
     hookZoomCommands(cwin.top);
     // Pinch und ⌘ + Rad: einmal je Mailansicht (die Ereignisse des Mailtexts steigen zum Browser-Element auf); in den
@@ -839,7 +1018,9 @@ function applyMailZoom(target) {
           // (gleich breite Ansicht: Breite behalten – klassische Scrollleisten zoomen nicht mit und änderten sie sonst
           // je Stufe um ein paar Pixel)
           const pane = Math.round(mp.getBoundingClientRect().width);
-          const base = mdoc.__mcZoomBase && mdoc.__mcZoomPane == pane ? mdoc.__mcZoomBase : Math.round(sc.clientWidth * mailZoomWirksam(mp));
+          // (ohne den Streifen rechts: er steht als Polster der Seite daneben, applyMailStrip; mit der wirksamen Stufe)
+          const strip = root.hasAttribute("data-mc-strip") ? MAIL_STRIP : 0;
+          const base = mdoc.__mcZoomBase && mdoc.__mcZoomPane == pane ? mdoc.__mcZoomBase : mailZoomBase(sc.clientWidth, mailZoomWirksam(mp), strip);
           mdoc.__mcZoomPane = pane;
           if (base > 0 && mdoc.__mcZoomBase != base) {
             mdoc.__mcZoomBase = base;
@@ -1735,6 +1916,12 @@ function hookComposeTitlebar(win, cleanups) {
   });
 }
 
+// Häkchen eines ausgeblendeten Knopfs für seinen Eintrag im Menü »: Thunderbird setzt „checked“ teils ohne Wert
+// (toggleAttribute, z. B. „Encrypt“), also zählt das Attribut selbst, nur „false“ nicht; „Aa“ zeigt keins
+function composeEntryChecked(el) {
+  return el.id != "mcFormatToggle" && el.hasAttribute("checked") && el.getAttribute("checked") != "false";
+}
+
 // Schmales Verfassen-Fenster: Wie in den Symbolleisten der Spaces (G10) wird nichts abgeschnitten oder umbrochen.
 // Kapseln werden von hinten ganz ausgeblendet, ebenso die Elemente der Formatleiste (sie bleibt einzeilig); » zeigt die
 // ausgeblendeten Funktionen als Menü. Passt keine Kapsel mehr, rücken Senden und » direkt neben die Ampel (bzw. ≡),
@@ -1805,33 +1992,55 @@ function composeOverflow(win, tb) {
     // („Aa“ heißt im Menü wie sein Tooltip, „Show/Hide Format Bar“)
     const named = el.localName != "menulist" && el.id != "mcFormatToggle" && el.getAttribute("label");
     const label = named || el.getAttribute("tooltiptext") || el.id;
-    const popup = el.querySelector(":scope > menupopup");
-    const pureMenu = popup && (el.localName == "menulist" || el.getAttribute("type") == "menu" && el.getAttribute("is") != "toolbarbutton-menu-button");
+    // (Auswahlfeld, auch wenn es in einem toolbaritem liegt wie die Priorität; die Verschlüsselung hat nur ein Aufklappmenü)
+    const list = el.localName == "menulist" ? el : el.localName == "toolbaritem" ? el.querySelector(":scope > menulist") : null;
+    const popup = el.querySelector(":scope > menupopup") || list?.querySelector(":scope > menupopup");
+    const pureMenu = popup && (list || el.id == "button-encryption-options" || el.getAttribute("type") == "menu" && el.getAttribute("is") != "toolbarbutton-menu-button");
     const item = doc.createXULElement(pureMenu ? "menu" : "menuitem");
     item.setAttribute("label", label);
     item.setAttribute("mc-item", el.id);
     if (el.disabled || el.hasAttribute("disabled")) {
       item.setAttribute("disabled", "true");
     }
-    if (el.getAttribute("checked") == "true" && el.id != "mcFormatToggle") {
+    if (composeEntryChecked(el)) {
       item.setAttribute("type", "checkbox");
       item.setAttribute("checked", "true");
     }
     if (pureMenu) {
       const sub = doc.createXULElement("menupopup");
+      // Häkchen, Sperren und Sichtbarkeit der Verschlüsselung setzt Thunderbird erst beim Öffnen seines Menüs
+      // (onpopupshowing); das Original öffnet hier nie, also vorher selbst – sonst schaltet ein Klick unbemerkt aus
+      if (el.id == "button-encryption-options") {
+        try {
+          win.setSecuritySettings?.("_Toolbar");
+        } catch (e) {
+          log("Verfassen »: setSecuritySettings", e);
+        }
+      }
       for (const child of popup.children) {
         if (child.localName == "menuseparator" && !child.hidden) {
           sub.append(doc.createXULElement("menuseparator"));
         } else if (child.localName == "menuitem" && !child.hidden) {
           const copy = doc.createXULElement("menuitem");
           copy.setAttribute("label", child.getAttribute("label"));
-          if (child.getAttribute("disabled") == "true") {
+          if (child.id) {
+            copy.setAttribute("mc-item", child.id);
+          }
+          // (Thunderbird setzt „disabled“ und „checked“ teils ohne Wert, toggleAttribute)
+          if (child.disabled || child.hasAttribute("disabled")) {
             copy.setAttribute("disabled", "true");
           }
+          const type = list ? "radio" : child.getAttribute("type");
+          if (type == "radio" || type == "checkbox") {
+            copy.setAttribute("type", type);
+            if (list ? list.selectedItem == child : child.hasAttribute("checked") && child.getAttribute("checked") != "false") {
+              copy.setAttribute("checked", "true");
+            }
+          }
           copy.addEventListener("command", () => {
-            if (el.localName == "menulist") {
-              el.selectedItem = child;
-              el.doCommand();
+            if (list) {
+              list.selectedItem = child;
+              list.doCommand();
             } else {
               child.doCommand();
             }
@@ -1856,7 +2065,7 @@ function composeOverflow(win, tb) {
     menu.id = "mcComposeOverflowMenu";
     menu.append(...caps().filter(x => x.hasAttribute(SQ)).map(entry));
     const format = [...(fmt?.querySelectorAll(`:scope > [${SQ}]`) || [])].flatMap(el =>
-      el.localName == "toolbaritem" ? [...el.querySelectorAll(".color-button, toolbarbutton")] : [el]).filter(el => el.localName != "toolbarseparator");
+      el.localName == "toolbaritem" ? [...el.querySelectorAll(".color-button, toolbarbutton")] : [el]).filter(el => !["toolbarseparator", "spacer"].includes(el.localName));
     if (format.length) {
       if (menu.children.length) {
         menu.append(doc.createXULElement("menuseparator"));
@@ -1887,8 +2096,8 @@ function composeOverflow(win, tb) {
     ro.observe(fmt);
   }
   const mo = new win.MutationObserver(later);
-  mo.observe(tb, { attributes: true, attributeFilter: ["mc-icons-only"] });
-  mo.observe(tb, { childList: true });
+  // (ein Aufruf: ein zweites observe() auf demselben Element ersetzt die Angaben des ersten)
+  mo.observe(tb, { attributes: true, attributeFilter: ["mc-icons-only"], childList: true });
   mo.observe(root, { attributes: true, attributeFilter: ["mc-format-hidden", "sizemode", "mc-compose-titlebar"] });
   later();
   return () => {

@@ -21886,6 +21886,8 @@ def server_checks(m, results):
                 await ruhig(1500); // die Leiste käme nach dem Laden der Aufträge; dass sie fehlt, lässt sich nur abwarten
                 out.leiste = !!cw.document.querySelector('notification-message[value="mcSendLater"]');
                 cw.gContentChanged = false; cw.close(); await bis(() => cw.closed, "Verfassen-Fenster zu", 5000);
+                // erst aus dem Verzeichnis der Verfassen-Fenster verschwunden zählt der Entwurf nicht mehr als offen (openDrafts)
+                await bis(() => ![...Services.wm.getEnumerator("msgcompose")].includes(cw), "Verfassen-Fenster abgebaut", 5000);
                 // 15 Minuten nach der Sendezeit (Zeit vorgestellt wie in „„Send Later“ öffnet …“)
                 h.setStringProperty("x-halo-send-at", String(Date.now() - 16 * 60000));
                 await bis(() => !SL.busy, "keine Runde läuft", 20000); await SL.check(true);

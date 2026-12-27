@@ -22127,10 +22127,21 @@ def server_checks(m, results):
             kopfteil = lambda raw: "\n" + raw.lower().replace("\r\n", "\n").split("\n\n", 1)[0]
             # zugestellt (SMTP und Gesendet auf dem IMAP-Server): keine Zeile X-Halo-…; die Entwürfe tragen X-Halo-Scheduled
             texte_zu = texte[:len(got)] + [t for t, (_, _, mid) in zip(texte[len(got):], imap) if mid == merker]
+            # SMTP-Mail zerlegt: Thunderbird kodiert den Text beim Signieren (quoted-printable/Base64), der Klartext steht
+            # daher nicht wörtlich im Rohtext; geprüft wird der dekodierte text/plain-Teil und der Typ des Containers
+            import email
+            from email import policy as _policy
+            smtp_msg = email.message_from_bytes(smtp_raw.encode("utf-8", "surrogateescape"), policy=_policy.default) if smtp_raw else None
+            smtp_text, smtp_teile = "", []
+            for p in (smtp_msg.walk() if smtp_msg else []):
+                smtp_teile.append(f"{p.get_content_type()} ({p.get('Content-Transfer-Encoding', '-')})")
+                if not p.is_multipart() and p.get_content_type() == "text/plain" and not p.get_filename():
+                    smtp_text += (p.get_payload(decode=True) or b"").decode(p.get_content_charset() or "utf-8", "replace")
+            smtp_typ = smtp_msg.get_content_type() if smtp_msg else ""
             ok_smtp = (len(got) == 1 and "\nx-halo-" not in kopfteil(smtp_raw) and len(texte) == len(got) + len(imap)
                        and all(t is not None and not t["kennung"] for t in texte) and all(not t["halo"] for t in texte_zu)
                        and {"gewoehnlich": "Kennungstext gewoehnlich." in smtp_raw and "multipart/" not in smtp_raw.lower().split("\r\n\r\n", 1)[0],
-                            "signiert": "multipart/signed" in smtp_raw.lower() and "Kennungstext signiert." in smtp_raw,
+                            "signiert": smtp_typ == "multipart/signed" and "Kennungstext signiert." in smtp_text,
                             "verschluesselt": "multipart/encrypted" in smtp_raw.lower() and "Kennungstext" not in smtp_raw and bool(texte) and texte[0]["bloecke"] >= 1 and texte[0]["text"]}[fall])
             ok_imap = all(("\nx-halo-" not in kopfteil(raw)) if mid == merker else ("x-halo-build" not in raw.lower()) for _, raw, mid in imap)
             ok_rest = nach.get("post") == [] and nach.get("dateienMitKennung") == [] and res.get("zu") and res.get("ergebnis") is True and res.get("hinweise") == []
@@ -22139,7 +22150,8 @@ def server_checks(m, results):
             return ok, (f"{teile} Index: {weg} | Kopie: Message-ID {res.get('kopieMid')}, im Fenster vor/nach dem Bau {res.get('vorBau')}/{merker}, X-Halo {res.get('kopieHalo')}, Lesungen {res.get('lesungen')}, innen {res.get('kopieInnen')} | "
                         f"Datei {d} innen {res.get('dateiInnen')} | Entwurf {e} | SMTP {len(got)}, entschlüsselt {texte} | IMAP {[(n, mid == merker) for n, _, mid in imap]} | "
                         f"nachher {dict((k, v) for k, v in nach.items() if k != 'texte')} | {dict((k, v) for k, v in res.items() if k in ('signiert', 'verschluesselt', 'zu', 'ergebnis', 'hinweise', 'msfFehler'))} | "
-                        f"Kopf der Kopie: {(res.get('kopieKopf') or '')[:700]!r} | Kopf SMTP: {smtp_raw.split(chr(13) + chr(10) + chr(13) + chr(10), 1)[0][:500]!r}")
+                        f"Kopf der Kopie: {(res.get('kopieKopf') or '')[:700]!r} | Kopf SMTP: {smtp_raw.split(chr(13) + chr(10) + chr(13) + chr(10), 1)[0][:500]!r} | "
+                        f"Teile SMTP (Typ, Kodierung): {smtp_teile} | Text SMTP dekodiert: {smtp_text[:300]!r}")
         for fall, text in (("gewoehnlich", "gewöhnliche Mail"), ("signiert", "mit OpenPGP signiert"), ("verschluesselt", "mit OpenPGP verschlüsselt")):
             check(f"Testkonto: Später senden ohne Index des Postausgangs, {text} – die Kopie, die Thunderbird in den Postausgang baut, trägt die neue Message-ID "
                   "aus dem Fenster (Merker-ID), der Entwurf eine eigene; keine Zeile X-Halo-… in Kopie, abgelegter Datei und zugestellter Mail (SMTP, IMAP)",

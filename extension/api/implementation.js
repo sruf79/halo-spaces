@@ -11404,6 +11404,29 @@ function hookNachruecken(a3, restorers) {
     const r = row.getBoundingClientRect();
     return r.height > 0 && r.bottom > s.oben + 0.5 && r.top < s.unten - 0.5;
   };
+  // Diagnose (nur Zweig pruef/wisch-diag-20261227): eine Zeile NACHRUECK-DIAG auf die Standardausgabe (dump, Marionette
+  // schaltet es ein; im CI-Lauf in shots/…/thunderbird.log), ohne Wirkung auf den Ablauf
+  const diag = (grund, v, mehr = {}) => {
+    try {
+      const view = a3.gDBView;
+      const rows = zeilen();
+      const gefuellt = view ? rows.filter(r => Number.isInteger(r._index) && r._index < view.rowCount
+        && r.__mcPlatz?.index === r._index && schluessel(r.__mcPlatz.hdr) == schluessel(view.getMsgHdrAt(r._index))).length : -1;
+      const jetzt = a3.performance.now();
+      const daten = {
+        zeit: new Date().toISOString(),
+        msSeitVor: v ? Math.round(jetzt - v.seit) : null,
+        msSeitNach: v ? Math.round(jetzt - v.gemeldet) : null,
+        gefuellt,
+        karten: rows.length,
+        zeilen: view?.rowCount ?? null,
+        kuerzlich: z.kuerzlich.length,
+        laeuft: z.bs.length,
+        ...mehr,
+      };
+      dump(`NACHRUECK-DIAG ${grund} ${JSON.stringify(daten)}\n`);
+    } catch {} // gewollt: Diagnose darf nie stören
+  };
   // alles sofort auf Ruhe: Versatz, Abbilder und Takt weg
   const ende = () => {
     if (z.raf) {
@@ -11474,6 +11497,7 @@ function hookNachruecken(a3, restorers) {
     try {
       // ein Merkstand, der nie zum Vergleich kam (Liste wurde nicht neu gefüllt), gilt nach 200 ms nicht mehr
       if (z.vorher && a3.performance.now() - z.vorher.seit > 200) {
+        diag("verworfen: alter Merkstand bei neuem vor", z.vorher);
         z.vorher = null;
       }
       if (z.vorher || motionMs(NACHRUECK_MS) <= 1 || doc.hidden || !a3.gDBView) {
@@ -11499,6 +11523,7 @@ function hookNachruecken(a3, restorers) {
       };
     } catch (e) {
       log("nachrueck vor", e);
+      diag("verworfen: Ausnahme in vor", z.vorher);
       z.vorher = null;
     }
   };
@@ -11521,9 +11546,14 @@ function hookNachruecken(a3, restorers) {
     if (!v) {
       return;
     }
+    if (!v.diagErst) {
+      v.diagErst = true;
+      diag("erster Pruefdurchgang", v, { ts: Math.round(ts) });
+    }
     try {
       const view = a3.gDBView;
       if (view !== v.view) {
+        diag("verworfen: andere Ansicht", v);
         ende();
         return;
       }
@@ -11537,6 +11567,7 @@ function hookNachruecken(a3, restorers) {
       });
       if (!bereit) {
         if (a3.performance.now() - v.seit > 200) {
+          diag("verworfen: zu spaet (Karten nicht neu gefuellt)", v);
           z.vorher = null;
         }
         return;
@@ -11562,6 +11593,7 @@ function hookNachruecken(a3, restorers) {
       });
       const unveraendert = eintraege.every(e => e.neu === e.alt);
       if (unveraendert) {
+        diag("verworfen: unveraendert", v);
         return; // z. B. invalidate nach dem Wählen der nächsten Mail: laufende Bewegung geht weiter
       }
       // entfernte Mails für Rückgängig merken, auch wenn sie sich nicht bewegen
@@ -11593,6 +11625,10 @@ function hookNachruecken(a3, restorers) {
       // Löschen von anderswo nur dann weich, Rückgängig außerhalb ohne Bewegung und ohne Hinscrollen)
       const imSicht = eintraege.some(e => e.neu === null && e.sicht) || dazuImBild;
       if (!vergleich || !imSicht || a3.performance.now() - v.gemeldet > spaet || doc.hidden || motionMs(NACHRUECK_MS) <= 1) {
+        diag("verworfen: " + [!vergleich && "kein Vergleich", !imSicht && "nicht im Sichtbereich",
+          a3.performance.now() - v.gemeldet > spaet && "zu spaet nach Meldung", doc.hidden && "verborgen",
+          motionMs(NACHRUECK_MS) <= 1 && "Bewegung reduziert"].filter(Boolean).join(", "), v,
+          { dazu: dazu.length, weg: eintraege.filter(e => e.neu === null).length, spaet });
         ende();
         return;
       }
@@ -11612,6 +11648,7 @@ function hookNachruecken(a3, restorers) {
       const d = tree.scrollTop - v.scrollTop;
       const klemm = d < 0 && Math.abs(tree.scrollTop - max) < 1 ? d : 0;
       if (Math.abs(d) > tree.clientHeight) {
+        diag("verworfen: zu weit gescrollt", v, { d: Math.round(d) });
         ende();
         return;
       }
@@ -11626,6 +11663,7 @@ function hookNachruecken(a3, restorers) {
           z.abbilder.push({ tr, b, alt: e.alt, x: angemeldet?.x ?? 0, wisch: angemeldet?.x ? { x: angemeldet.x, seit: angemeldet.seit } : null });
         }
       }
+      diag("Bewegung gestartet", v, { dazu: dazu.length, weg: eintraege.filter(e => e.neu === null).length });
       tree.setAttribute("data-mc-nachrueck", "true");
       if (z.raf) {
         a3.cancelAnimationFrame(z.raf);
@@ -11633,6 +11671,7 @@ function hookNachruecken(a3, restorers) {
       zeichnen(ts);
     } catch (e) {
       log("nachrueck pruefen", e);
+      diag("verworfen: Ausnahme in pruefen", v);
       ende();
     }
   };

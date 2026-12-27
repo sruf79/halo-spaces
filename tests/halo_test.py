@@ -5450,6 +5450,106 @@ def reading_checks(m, results):
         return not falsch, f"falsch: {falsch}; {res}"
     check("Nachrichtenfenster: Konversation – Rechtsklick auf eine nicht umrandete Karte wirkt auf diese Mail (Antworten, Löschen), nicht auf die gezeigte", conversation_window_card_commands, results)
 
+    def conversation_click_while_loading():
+        # Konversation: ein Klick auf eine sichtbare Karte zählt ab dem ersten Bild, auch solange ihre Mailansicht noch
+        # lädt (sichtbar nach der Höchstzeit, beim Blättern, bei neuer Antwort) – vorher verschluckte ihn deren noch
+        # leeres Dokument, die Karte blieb ohne Rahmen und Entf löschte die in der Liste gewählte Mail. Echte Klicks
+        # (Treffertest) Bild für Bild bis zum Laden, ebenso nach dem Neuladen des Mailtexts; dann Klick kurz nach dem
+        # Erscheinen, fertig laden lassen, Entf-Taste: nur die angeklickte Mail ist weg
+        m.cmd("WebDriver:SetTimeouts", {"script": 150000})
+        try:
+            res = m.js((KONV_JS + r"""
+          const eingang = folder("KwEingang"), gesendet = folder("KwGesendet", Ci.nsMsgFolderFlags.SentMail);
+          await ruhig(800);
+          const add = (f, ...a) => f.QueryInterface(Ci.nsIMsgLocalMailFolder).addMessage(mail(...a));
+          if (!eingang.getTotalMessages(false)) {
+            add(eingang, anna, ich, "Halo Kw", "halo-kw-1", null, 100);
+            add(gesendet, ich, anna, "Re: Halo Kw", "halo-kw-2", "halo-kw-1", 60);
+            add(gesendet, ich, anna, "Re: Halo Kw", "halo-kw-3", "halo-kw-1", 30);
+            await bis(() => eingang.getTotalMessages(false) >= 1 && gesendet.getTotalMessages(false) >= 2, "Testmails", 5000);
+          }
+          await index([eingang, gesendet], 3);
+          const a3 = await openFolder(eingang);
+          const top = a3.browsingContext.topChromeWindow;
+          const gewaehlt = () => [...(box(a3)?.querySelectorAll(".mc-conv-card.mc-selected") || [])].map(c => c.dataset.messageId.split("@")[0]).join();
+          const abwaehlen = () => box(a3)?.querySelectorAll(".mc-selected").forEach(c => c.classList.remove("mc-selected"));
+          // Klick mit Treffertest im Hauptfenster, nahe der linken oberen Ecke des Elements
+          const klick = el => {
+            const r = el.getBoundingClientRect(), w2 = el.ownerDocument.defaultView;
+            const x = w2.mozInnerScreenX + r.left + 40 - top.mozInnerScreenX, y = w2.mozInnerScreenY + r.top + 20 - top.mozInnerScreenY;
+            for (const t of ["mousedown", "mouseup"]) {
+              if (top.synthesizeMouseEvent) top.synthesizeMouseEvent(t, x, y, { button: 0, clickCount: 1 }, {});
+              else top.windowUtils.sendMouseEvent(t, x, y, 0, 1, 0);
+            }
+          };
+          const frame = () => new Promise(r => a3.requestAnimationFrame(r));
+          // Mail wählen und auf die eingehängte Ansicht der obersten Karte warten; Konversation gleich sichtbar
+          // (wie nach der Höchstzeit)
+          const oeffnen = async () => {
+            a3.threadTree.selectedIndex = -1; await ruhig(400);
+            a3.threadTree.selectedIndex = [...Array(a3.gDBView.rowCount).keys()].find(k => a3.gDBView.getMsgHdrAt(k)?.messageId.startsWith("halo-kw-1@")) ?? -1;
+            for (let n = 0; n < 600; n++) {
+              await frame();
+              const c = karte(a3, "halo-kw-3"), b = c?.querySelector("browser.mc-conv-browser");
+              if (b?.getBoundingClientRect().height > 40) {
+                box(a3).classList.remove("mc-conv-loading");
+                return [c, b];
+              }
+            }
+            throw new Error("Karte halo-kw-3 nicht erschienen");
+          };
+          const out = {};
+          try {
+            await choose(a3, "halo-kw-1", ["halo-kw-1", "halo-kw-2", "halo-kw-3"]);
+            const [c, b] = await oeffnen();
+            let klicks = 0, verschluckt = 0;
+            for (const t0 = Date.now(); Date.now() - t0 < 10000;) {
+              const fertig = !!c.__mcFitted;
+              abwaehlen(); klick(b); klicks++;
+              if (gewaehlt() != "halo-kw-3") { verschluckt++; }
+              if (fertig) break;
+              await frame();
+            }
+            out.geladen = !!c.__mcFitted; out.verschluckt = verschluckt; out.klicks = klicks;
+            // Mailtext neu laden: derselbe Klick direkt danach
+            const cw = b.contentWindow, mp = () => cw.document.getElementById("messagepane");
+            const alt = mp().contentDocument;
+            cw.ReloadMessage();
+            let nach = 0;
+            for (const t0 = Date.now(); Date.now() - t0 < 10000;) {
+              const neu = mp().contentDocument != alt && mp().contentDocument.readyState == "complete" && mp().contentDocument.documentURI != "about:blank";
+              abwaehlen(); klick(b);
+              if (gewaehlt() != "halo-kw-3") { nach++; }
+              if (neu) break;
+              await frame();
+            }
+            out.neuGeladen = mp().contentDocument != alt; out.verschlucktNeu = nach;
+            abwaehlen();
+            // Klick im zweiten Bild der Karte, laden lassen, Entf-Taste
+            const [c2, b2] = await oeffnen();
+            await frame();
+            out.vorLaden = !c2.__mcShown;
+            klick(b2);
+            await until(() => c2.__mcFitted, 10000); await ruhig(500);
+            out.umrandet = gewaehlt();
+            const tip = Cc["@mozilla.org/text-input-processor;1"].createInstance(Ci.nsITextInputProcessor);
+            tip.beginInputTransactionForTests(top);
+            const taste = new top.KeyboardEvent("", { key: "Delete", code: "Delete", keyCode: top.KeyboardEvent.DOM_VK_DELETE });
+            tip.keydown(taste); tip.keyup(taste);
+            await until(() => ids(eingang).length + ids(gesendet).length < 3, 4000); await ruhig(500);
+            out.eingang = ids(eingang); out.gesendet = ids(gesendet);
+          } finally {
+            await closeFolder(a3);
+          }
+          return out;""").replace("__BILDFOLGE__", "false"))
+        finally:
+            m.cmd("WebDriver:SetTimeouts", {"script": 30000})
+        soll = {"geladen": True, "verschluckt": 0, "neuGeladen": True, "verschlucktNeu": 0, "vorLaden": True,
+                "umrandet": "halo-kw-3", "eingang": ["halo-kw-1"], "gesendet": ["halo-kw-2"]}
+        falsch = {k: res.get(k) for k, v in soll.items() if res.get(k) != v}
+        return not falsch, f"falsch: {falsch}; {res}"
+    check("Leseansicht: Klick auf eine Karte der Konversation zählt schon während ihre Mailansicht lädt und nach dem Neuladen, Entf trifft nie still die Mail der Liste", conversation_click_while_loading, results)
+
     def conversation_hover_delete_then_key():
         # Konversation: nach dem Löschen der umrandeten Karte über ihren Knopf am Zeiger tut Entf nichts – vorher traf
         # es wieder die in der Liste gewählte Mail

@@ -1866,6 +1866,7 @@ class EnhancerMailkarten {
         this.removeSearchFolder();
         restorePersonalBookName();
         restoreUserPrefs();
+        restoreMenubars();
         EarlyTheme.remove().catch(e => log("early theme remove error", e));
         ToolbarStart.forget();
       }

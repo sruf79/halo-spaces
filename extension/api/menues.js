@@ -55,15 +55,94 @@ function menuListKeyStep(state, ev) {
   return { state: s, action: null, prevent: false };
 }
 
-// Zugriffsbuchstabe für ein Menü der Liste ohne eigenen (umbenanntes „Mail“, eigenes „Window“): der erste Buchstabe
-// der Beschriftung, den kein anderes sichtbares Menü belegt; sonst keiner. used: Kleinbuchstaben der übrigen
+// Zugriffsbuchstabe für ein Menü der Liste ohne eigenen (umbenanntes „Mail“, eigenes „Window“): der Anfangsbuchstabe
+// der Beschriftung (Mail M, Fenster F …), aber nur, wenn ihn kein anderes sichtbares Menü belegt; sonst keiner
+// (director 27.12.2026: keine doppelte Taste je Sprache). used: Kleinbuchstaben der übrigen
 function menuAccessPick(label, used) {
-  for (const ch of String(label || "")) {
-    if (/\p{L}/u.test(ch) && !used.has(ch.toLowerCase())) {
-      return ch;
+  const ch = [...String(label || "")].find(c => /\p{L}/u.test(c));
+  return ch && !used.has(ch.toLowerCase()) ? ch : "";
+}
+
+// Menüleiste des Nutzers zurück beim Abschalten und Entfernen (wie restoreUserPrefs): hookMenuList merkt sich vor dem
+// ersten Stilllegen einmal je Fenster-Art, ob und wie Thunderbird „autohide“ der Leiste gespeichert hatte (xulStore;
+// „-moz-missing\n“ = eingeblendet), in extensions.mailcards.savedMenubar. restoreMenubars (goodbye beim Abschalten
+// und Entfernen, cleanupAfterUninstall) stellt es zurück, auch in offenen Fenstern; beim Beenden von Thunderbird nicht.
+// Steht inzwischen etwas anderes da als der Wert von halo.spaces („true“), bleibt es. Reine Teile: menubarRemember,
+// menubarRestorePlan (tests/logik/menueliste.test.mjs)
+const SAVED_MENUBAR_PREF = "extensions.mailcards.savedMenubar";
+// nach dem Zurückstellen legt hookMenuList die Leiste nicht mehr still (die Beobachter laufen bis zum Abbau weiter)
+let menubarsReleased = false;
+// saved: { "<uri>#<id>": { had, value } }, now: gespeicherter Wert jetzt { had, value } → neue Sammlung
+function menubarRemember(saved, key, now) {
+  if (saved && key in saved) {
+    return saved;
+  }
+  return { ...saved, [key]: now?.had ? { had: true, value: String(now.value) } : { had: false } };
+}
+// rec: gemerkter Wert, now: Wert jetzt → null (nichts tun) | { remove: true } | { set: <Wert> }
+function menubarRestorePlan(rec, now) {
+  if (!rec || !now?.had || now.value != "true") {
+    return null;
+  }
+  return rec.had ? { set: rec.value } : { remove: true };
+}
+function savedMenubars() {
+  try {
+    return JSON.parse(Services.prefs.getStringPref(SAVED_MENUBAR_PREF, "")) || {};
+  } catch {
+    return {}; // gewollt: noch nichts gemerkt (oder unlesbar)
+  }
+}
+function menubarStored(uri, id) {
+  const x = Services.xulStore;
+  return x.hasValue(uri, id, "autohide") ? { had: true, value: x.getValue(uri, id, "autohide") } : { had: false, value: null };
+}
+function rememberMenubar(uri, id) {
+  const saved = savedMenubars();
+  const next = menubarRemember(saved, `${uri}#${id}`, menubarStored(uri, id));
+  if (next != saved) {
+    Services.prefs.setStringPref(SAVED_MENUBAR_PREF, JSON.stringify(next));
+  }
+}
+function restoreMenubars() {
+  menubarsReleased = true;
+  for (const [key, rec] of Object.entries(savedMenubars())) {
+    const cut = key.lastIndexOf("#");
+    const uri = key.slice(0, cut), id = key.slice(cut + 1);
+    try {
+      const plan = menubarRestorePlan(rec, menubarStored(uri, id));
+      if (!plan) {
+        continue;
+      }
+      if (plan.remove) {
+        Services.xulStore.removeValue(uri, id, "autohide");
+      } else {
+        Services.xulStore.setValue(uri, id, "autohide", plan.set);
+      }
+      // offene Fenster gleich mit (ohne gespeicherten Wert gilt Thunderbirds Vorgabe autohide="true")
+      for (const w of Services.wm.getEnumerator(null)) {
+        const tb = w.document?.documentURI == uri ? w.document.getElementById(id) : null;
+        if (!tb) {
+          continue;
+        }
+        if (plan.set == "-moz-missing\n") {
+          tb.removeAttribute("autohide");
+        } else {
+          tb.setAttribute("autohide", plan.remove ? "true" : plan.set);
+        }
+        if (w.AutoHideMenubar?._node == tb) {
+          w.AutoHideMenubar._updateState();
+        } else if (tb.hasAttribute("autohide")) {
+          tb.setAttribute("inactive", "true");
+        } else {
+          tb.removeAttribute("inactive");
+        }
+      }
+    } catch (e) {
+      log("restore menubar error", key, e);
     }
   }
-  return "";
+  Services.prefs.clearUserPref(SAVED_MENUBAR_PREF);
 }
 
 // Menüs der Menüleiste als Liste an einem Knopf (UCQmo, Maintainer 22.12.2026: „der vorteil ist, dass bei einem druck
@@ -103,6 +182,9 @@ function hookMenuList(win, { bar, knopf, popupId, restorers, onOpen = null }) {
   // Menüleiste stilllegen: Thunderbird nimmt „inactive“ bei Alt und beim Öffnen eines ihrer Menüs weg, „autohide“
   // mit „Menu Bar“; beides sofort zurück. Gemerkt wird „autohide“, damit sie auch nach dem Neustart aus ist
   const quiet = () => {
+    if (menubarsReleased) {
+      return;
+    }
     if (toolbar.getAttribute("autohide") != "true") {
       toolbar.setAttribute("autohide", "true");
     }
@@ -110,6 +192,13 @@ function hookMenuList(win, { bar, knopf, popupId, restorers, onOpen = null }) {
       toolbar.setAttribute("inactive", "true");
     }
   };
+  // (vor dem ersten Stilllegen den Wert des Nutzers merken, siehe restoreMenubars)
+  menubarsReleased = false;
+  try {
+    rememberMenubar(doc.documentURI, toolbar.id);
+  } catch (e) {
+    log("remember menubar error", e);
+  }
   quiet();
   try {
     Services.xulStore.persist(toolbar, "autohide");

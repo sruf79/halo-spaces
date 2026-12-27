@@ -112,6 +112,7 @@ function cleanupAfterUninstall() {
     }
   }
   restoreUserPrefs(); // (schon beim Entfernen geschehen; hier für den Fall ohne diese Meldung)
+  restoreMenubars(); // (ebenso)
   // Protokollzeile vor dem Löschen; danach schreibt nichts mehr ins Protokoll
   log("deinstalliert: Einstellungen aufgeräumt");
   logOff = true;

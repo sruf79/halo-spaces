@@ -58,13 +58,58 @@ test("Menü-Liste: F10 schaltet wie Alt, Umschalt+F10 (Kontextmenü) und Strg+F1
   assert.equal(menuListKeyStep({}, { ...f10, ctrlKey: true }).action, null);
 });
 
-test("Menü-Liste: Zugriffsbuchstabe für Menüs ohne eigenen – erster freier Buchstabe der Beschriftung", () => {
+test("Menü-Liste: Zugriffsbuchstabe für Menüs ohne eigenen – Anfangsbuchstabe, nur wenn frei, sonst keiner", () => {
   const { menuAccessPick } = lade();
   assert.equal(menuAccessPick("Mail", new Set(["f", "e", "v", "h"])), "M");
   assert.equal(menuAccessPick("Window", new Set(["f", "e", "v", "m", "h"])), "W");
-  // Deutsch: Datei, Bearbeiten, Ansicht, Mail, Hilfe – „Fenster“ bekommt F
   assert.equal(menuAccessPick("Fenster", new Set(["d", "b", "a", "m", "h"])), "F");
-  assert.equal(menuAccessPick("Mail", new Set(["m"])), "a");
+  assert.equal(menuAccessPick("Mail", new Set(["m"])), "");
   assert.equal(menuAccessPick("…", new Set()), "");
   assert.equal(menuAccessPick(null, new Set()), "");
+});
+
+// Zugriffstasten von Thunderbird für File, Edit, View, Help je Sprache (thunderbird-l10n, main, gelesen 27.12.2026:
+// mail/chrome/communicator/utilityOverlay.dtd und mail/messenger/menubar.ftl); Go, Events and Tasks und Tools sind
+// ausgeblendet und zählen nicht
+const TB_KEYS = { en: ["F", "E", "V", "H"], de: ["D", "B", "A", "H"], fr: ["F", "n", "A", "e"], es: ["a", "E", "V", "A"], it: ["F", "m", "V", "A"] };
+
+test("Menü-Liste: je Sprache aus texte.js keine doppelte Zugriffstaste durch Mail und Window (sonst bekommt das Menü keine)", () => {
+  const { menuAccessPick, TRANSLATIONS } = lade();
+  const picks = {};
+  for (const [lang, keys] of Object.entries(TB_KEYS)) {
+    const t = TRANSLATIONS[lang] || {};
+    const used = new Set(keys.map(k => k.toLowerCase()));
+    const ownKeys = [];
+    for (const label of ["Mail", "Window"]) {
+      const k = menuAccessPick(t[label] || label, used);
+      if (k) {
+        assert.ok(!used.has(k.toLowerCase()), `${lang}: ${label} doppelt`);
+        used.add(k.toLowerCase());
+      }
+      ownKeys.push(k);
+    }
+    picks[lang] = ownKeys;
+  }
+  // jede Sprache aus texte.js ist erfasst
+  for (const lang of Object.keys(TRANSLATIONS)) {
+    assert.ok(lang in TB_KEYS, `Sprache ${lang} fehlt in TB_KEYS`);
+  }
+  assert.deepEqual(picks, { en: ["M", "W"], de: ["M", "F"], fr: ["M", ""], es: ["C", ""], it: ["P", ""] });
+});
+
+test("Menü-Liste: Menüleiste des Nutzers einmal merken und beim Abschalten nur zurückstellen, wenn noch der Wert von halo.spaces steht", () => {
+  const { menubarRemember, menubarRestorePlan } = lade();
+  const key = "chrome://messenger/content/messenger.xhtml#toolbar-menubar";
+  // eingeblendet gespeichert (Thunderbird: „-moz-missing\n“), danach bleibt der erste Wert
+  const s1 = menubarRemember({}, key, { had: true, value: "-moz-missing\n" });
+  assert.deepEqual(JSON.parse(JSON.stringify(s1)), { [key]: { had: true, value: "-moz-missing\n" } });
+  assert.equal(menubarRemember(s1, key, { had: true, value: "true" }), s1);
+  // nichts gespeichert
+  assert.deepEqual(JSON.parse(JSON.stringify(menubarRemember({}, key, { had: false, value: null }))), { [key]: { had: false } });
+  // zurück: nur bei „true“ (Wert von halo.spaces)
+  assert.deepEqual(JSON.parse(JSON.stringify(menubarRestorePlan(s1[key], { had: true, value: "true" }))), { set: "-moz-missing\n" });
+  assert.deepEqual(JSON.parse(JSON.stringify(menubarRestorePlan({ had: false }, { had: true, value: "true" }))), { remove: true });
+  assert.equal(menubarRestorePlan(s1[key], { had: true, value: "-moz-missing\n" }), null);
+  assert.equal(menubarRestorePlan(s1[key], { had: false, value: null }), null);
+  assert.equal(menubarRestorePlan(undefined, { had: true, value: "true" }), null);
 });

@@ -8,38 +8,62 @@
 # nie auf (Aufruf mit || true, Zeile im Release-Bericht).
 #
 #   tests/board-nach-release.zsh [--probe] <version>
-#     prüft alle offenen Einträge mit „committet“-Notiz gegen alle Releases bis v<version> (Tag noch nicht lokal: HEAD);
+#     prüft alle offenen Einträge gegen alle Releases bis v<version> (Tag noch nicht lokal: HEAD);
 #     --probe zeigt nur, was geschähe (schreibt weder Board noch Stand-Datei noch Protokoll, keine Meldung)
 #
-# Zuordnung (nie über Textähnlichkeit):
-#   - Commit-Hash (7 bis 40 Zeichen) in einem Absatz des Eintrags mit „committet“; Lage: „bereich“ (in diesem Release),
-#     „frueher“ (früheres Release, auch als gleicher Patch nach Rebase oder Cherry-Pick, git patch-id über die letzten 2000
-#     Commits), „main“ (auf origin/main, noch in keinem Release), „fremd“ (nicht auf main)
+# Zuordnung, eine für alle Status (director 27.12.2026 nach Fable-Prüfung, Maintainer 27.12.2026: „wir brauchen hier endlich
+# eine lösung, das muss absolute priorität haben“):
+#   - Commit-Hash (7 bis 40 Zeichen) in einem Absatz des Eintrags mit „committet“; Hashes aus anderen Absätzen nur bei
+#     „Wartet auf Prüfung“, nie bei Todo („Stand <Hash>“ der Fehlersuche)
+#   - sonst derselbe Patch (git patch-id über die letzten 2000 Commits bis zum Release und bis origin/main), sonst genau
+#     derselbe Betreff (mindestens 10 Zeichen); Lage: „bereich“ (in diesem Release), „frueher“ (früheres Release), „main“
+#     (auf origin/main, noch in keinem Release), „fremd“ (nicht auf main)
 #   - „(GitHub #n)“ in der Commit-Nachricht und „GitHub #n“ bzw. „GitHub-Issue #n“ im Titel des Eintrags
+#   - Zeile „Board: PVTI_…[, PVTI_…][, teilweise]“ in der Commit-Nachricht (AGENTS.md „Commit-Nachrichten“, Board OKoEM, Maintainer
+#     27.12.2026: „ja asap umsetzen“): nur Zeilen mit PVTI_ zählen (ältere Betreffe „Board: …“ nie), gesucht in allen Commits
+#     aller Zweige; übersteht Rebase und Cherry-Pick. Treffer auch bei Status Todo und ohne „committet“ in der Notiz, wenn der
+#     neueste nicht zurückgenommene Commit mit der Zeile im Release steckt und kein „teilweise“ trägt („teilweise“ schließt nie);
+#     ein zurückgenommener Commit (Revert bis zum Release bzw. bis origin/main) zählt als zurückgenommen, eine Kopie auf einem
+#     Zweig mit gleichem Patch auf main oder im Release nicht. Ohne Treffer: Commit mit Zeile auf main → wie „alle Commits auf
+#     main“, nur auf einem Zweig → „wartet auf Zweig“, zurückgenommen → Entscheid (nur Wartet auf Prüfung). Schutzregeln bleiben
+#     (Wartet auf OK, Pausiert, offene Abnahme, Abnahme-Urteil Rest/Mangel, „Abnahme designer offen“, Zeile „Offen:“/„Rest:“,
+#     „ · wartet auf …“, offener Rest nach dem Treffer). Die Suche über Hash und Patch bleibt für den Altbestand.
+#   - automatisch geschlossen wird nur über einen Hash aus einem „committet“-Absatz, denselben Patch oder „GitHub #n“, nie
+#     über den Betreff und nie über Hashes anderer Absätze (die gehen in den Entscheid)
 # Schließweg (Fable-Plan 20.12.2026 „Fertige Einträge, die offen bleiben“; kein Zweifel bleibt ohne Status: das Skript
 # schließt nur Belegtes, Urteile fällt der Entscheid-Schritt tests/aufraeumen-nach-release.zsh, Überfälliges der director).
+# Das Skript setzt nie „zurück auf Todo“ (director 27.12.2026 Punkt 1; früher nach 3 Tagen ohne Commit auf main).
 # Ausgang je Fall:
 #   - Commit in einem Release, nichts offen: Notiz „erledigt in|bis vX.Y.Z (<Hash>), automatisch geschlossen“, Done
 #   - Design, „zur Abnahme“ ohne späteres „abgenommen“: Status „Wartet auf Prüfung“ (Abnahme je Lauf), Stand-Datei Art
 #     abnahme, Frist BNR_FRIST_TAGE (Standard 3) ab Datum in der Notiz, sonst Stand-Datei, sonst Zweifel-Protokoll, sonst heute
 #   - „Abnahme: Rest“ oder „Abnahme: Mangel“ nach „zur Abnahme“: kein Zweifel (der Eintrag ist für den Bau wählbar)
 #   - Reihe n/m (nicht bei Titeln „Tests: …“): Notiz „Schritt n in vX.Y.Z enthalten“, dann „Wartet auf OK“
-#   - ohne Treffer, In Progress oder Wartet auf Prüfung mit „committet“-Absatz: alle Commits auf main → „Wartet auf
-#     Prüfung“ (wartet auf das Release); sonst nach BNR_FRIST_TAGE (statusSeit) Notiz „zurück auf Todo: …“, Status Todo,
-#     ohne Fehlversuch
+#   - ohne Treffer, In Progress oder Wartet auf Prüfung: alle Commits auf main (auch als gleicher Patch oder Betreff) →
+#     „wartet auf Release“ (In Progress wird „Wartet auf Prüfung“); Commit nur auf einem Zweig oder „committet“ ohne Hash →
+#     „wartet auf Zweig“, nach BNR_ZWEIG_TAGE (Standard 7, ab statusSeit) Entscheid; gleicher Betreff im Release → Entscheid;
+#     Wartet auf Prüfung ohne „committet“-Absatz: Hashes der übrigen Absätze in der Reihenfolge Commit auf main („wartet auf
+#     Release“) vor Commit nur auf einem Zweig („wartet auf Zweig“) vor Release-Stand (Entscheid; director 27.12.2026)
 #   - Klammer („(Teil von <Kurz-ID>)“ in Titeln der Teile): kein offener Teil mehr, mindestens einer im Archivverzeichnis,
 #     keine offene Abnahme → Notiz „alle Teile erledigt, automatisch geschlossen“, Done
 #   - Zweifel (Teil-Fix, Revert ohne späteren Vermerk „Fehlversuch“/„zurückgenommen“, Todo mit letztem Vermerk
 #     „committet“, offener Rest oder offene Frage, neuere Arbeit nicht auf main): Stand-Datei Art entscheid
 #     (Entscheid-Schritt), Zeile im Zweifel-Protokoll (nur Protokoll, je Version einmal)
+#   - Auffangnetz (director 27.12.2026 Punkt 3): jeder Eintrag „Wartet auf Prüfung“ ohne Ausgang wird Entscheid (auch mit
+#     vermerkter Rücknahme); Summenzeile „Wartet auf Prüfung gesamt n, davon ohne Ausgang m“, gegengezählt aus dem Export;
+#     m > 0 → Meldung an neon
 #   - nie angefasst: Wartet auf OK, Pausiert (nur gezählt), Fehlgeschlagen (eigener Weg, tests/fehlversuch.zsh)
 # Stand-Datei ~/halo-aufgaben/board-offen.tsv (HALO_BNR_STAND), bei jedem echten Lauf neu: „<id>\t<abnahme|entscheid>\t<seit>\t
-# <Grund>\t<Hash>\t<Titel>“ (seit aus der alten Datei, sonst heute). Zeilen älter als die Frist: AUFTRAG an den director.
+# <Grund>\t<Hash>\t<Titel>“ (seit aus der alten Datei, sonst heute). Zeilen älter als die Frist: AUFTRAG an den director,
+# je Eintrag, unverändertem Text und unveränderter Lage nur einmal (Zeile „director <id> <Schlüssel>“ in
+# ~/halo-nacht/aufraeumen-gefragt.txt; Schlüssel aus Text ohne die Notizen der Abläufe nach dem Release, Grund und Hash der
+# Stand-Datei, ohne Datum, gleich wie im Aufräumen; director 27.12.2026 Punkt 4 und Nachbesserung 3).
 # Board nicht lesbar: nichts schließen, Meldung an neon (an_neon), Exitcode 1. Idempotent: geschlossene Einträge sind
 # archiviert, Notizen und Zweifel-Zeilen stehen je Version nur einmal da (zweiter Lauf tut nichts).
 # Zum Proben: HALO_REPO (Checkout), HALO_BNR_BOARD (Befehl statt „zsh tests/board.sh“), HALO_BNR_ZWEIFEL (Datei),
 # HALO_BNR_STAND (Stand-Datei), HALO_ARCHIV (Archivverzeichnis), HALO_BNR_LOG (Protokoll), HALO_BNR_HEUTE (Datum),
-# BNR_FRIST_TAGE, HALO_PUSH_TROCKEN=1 (an_neon nur ausgeben). Test: zsh tests/board_nach_release_test.zsh.
+# HALO_BNR_GEFRAGT (Liste der Aufträge an den director), BNR_FRIST_TAGE, BNR_ZWEIG_TAGE, HALO_PUSH_TROCKEN=1 (an_neon nur
+# ausgeben). Test: zsh tests/board_nach_release_test.zsh.
 emulate -L zsh
 setopt pipe_fail
 HIER=${0:A:h}
@@ -50,6 +74,9 @@ STAND=${HALO_BNR_STAND:-$HOME/halo-aufgaben/board-offen.tsv}
 ARCHIV=${HALO_ARCHIV:-$HOME/halo-aufgaben/archiv.md}
 FRIST=${BNR_FRIST_TAGE:-3}   # Tage (Maintainer 20.12.2026: „Ja ich bin mit m1, m2 und m3 einverstanden“, M3: 3 statt 7)
 [[ $FRIST == <-> ]] || FRIST=3
+ZWEIG_TAGE=${BNR_ZWEIG_TAGE:-7}   # Tage „wartet auf Zweig“, danach Entscheid (director 27.12.2026 Punkt 3)
+[[ $ZWEIG_TAGE == <-> ]] || ZWEIG_TAGE=7
+GEFRAGT=${HALO_BNR_GEFRAGT:-$HOME/halo-nacht/aufraeumen-gefragt.txt}   # ein Auftrag an den director je unverändertem Text
 LOG=${HALO_BNR_LOG:-$HOME/halo-nacht/board-nach-release.log}
 mkdir -p ${LOG:h} 2>/dev/null || LOG=/dev/null
 source $HIER/lauf-hilfen.zsh   # log, an_neon
@@ -95,10 +122,15 @@ for rec in open(sys.argv[1], encoding="utf-8", errors="replace").read().split("\
     rev = " ".join(re.findall(r"This reverts commit ([0-9a-f]{7,40})", f[2]))
     print("\x1f".join([f[0].strip(), f[1], rev]))
 ' $T/log > $T/commits || melde "Commits nicht lesbar"
-# Patch-ids der letzten 2000 Commits bis zum Release (gleicher Patch nach Rebase oder Cherry-Pick, auch aus früheren Releases)
-git log -p --no-merges -2000 $BIS | git patch-id --stable > $T/patchids 2>/dev/null || : > $T/patchids
 # Vergleichsstand „main“: origin/main, sonst HEAD
 MAIN=$(git rev-parse -q --verify origin/main 2>/dev/null || git rev-parse HEAD)
+# Patch-ids und Betreffe der letzten 2000 Commits bis zum Release UND bis origin/main (gleicher Patch nach Rebase oder
+# Cherry-Pick, auch aus früheren Releases oder noch in keinem Release; director 27.12.2026, Punkt 2), Commits bis zum Release
+git log -p --no-merges -2000 $BIS $MAIN | git patch-id --stable > $T/patchids 2>/dev/null || : > $T/patchids
+git log --no-merges -2000 --format='%H%x1f%s' $BIS $MAIN > $T/betreffe 2>/dev/null || : > $T/betreffe
+git rev-list -3000 $BIS > $T/imrelease 2>/dev/null || : > $T/imrelease
+# Commits mit Board-Zeile in allen Zweigen (OKoEM): <sha>\x1f<Nachricht ohne Betreff>\x1e
+git log --all --no-merges -E --grep='^Board:.*PVTI_' --format='%H%x1f%b%x1e' > $T/boardlog 2>/dev/null || : > $T/boardlog
 
 # --- Board einmal laden ---
 "${BOARD_CMD[@]}" export > $T/board.json 2>$T/board.err || melde "Board nicht lesbar ($(head -c 200 $T/board.err | tr '\n' ' ' | sed 's/FEHLER: *//g'))"   # (kein „FEHLER“ im Release-Bericht: der Morgenbrief hielte das Release für gescheitert)
@@ -108,12 +140,13 @@ jq -e '.items | type == "array"' $T/board.json >/dev/null 2>&1 || melde "Board n
 # Ausgabe je Eintrag: <Art> \t id \t Hash \t Titel \t Grund bzw. Schritt \t Status \t Seit; Art schliessen|reihe|zweifel|
 # abnahme|pruefung|zurueck|klammer|wartet|okwarten|pausiert
 HEUTE=${HALO_BNR_HEUTE:-$(TZ=Europe/Vienna date +%F)}
-FRIST=$FRIST HEUTE=$HEUTE MAIN=$MAIN STAND=$STAND ARCHIV=$ARCHIV python3 -I - $T/board.json $T/commits $T/patchids $BIS $VERSION $ZWEIFEL > $T/plan <<'PY' || melde "Auswertung gescheitert"
-import datetime as dt, json, os, re, subprocess, sys
-board, commits_f, patch_f, bis, version, zweifel_f = sys.argv[1:7]
+FRIST=$FRIST ZWEIG_TAGE=$ZWEIG_TAGE HEUTE=$HEUTE MAIN=$MAIN STAND=$STAND ARCHIV=$ARCHIV python3 -I - $T/board.json $T/commits $T/patchids $BIS $VERSION $ZWEIFEL $T/betreffe $T/imrelease $T/schl $T/boardlog > $T/plan <<'PY' || melde "Auswertung gescheitert"
+import datetime as dt, hashlib, json, os, re, subprocess, sys
+board, commits_f, patch_f, bis, version, zweifel_f, betreff_f, rel_f, schl_f, boardlog_f = sys.argv[1:11]
 e = os.environ
 heute = dt.date.fromisoformat(e["HEUTE"])
 frist = int(e["FRIST"])
+zweig_tage = int(e["ZWEIG_TAGE"])
 main = e["MAIN"]
 items = json.load(open(board, encoding="utf-8"))["items"]
 def lies(p):
@@ -126,34 +159,49 @@ for z in open(commits_f, encoding="utf-8", errors="replace").read().splitlines()
     reverted.update(rev.split())
 im_bereich = {sha: i for i, (sha, _) in enumerate(commits)}
 betreff = dict(commits)
-patch = {}                             # patch-id → Commit bis zum Release (Commit im Bereich vor früheren)
+rel = set(open(rel_f, encoding="utf-8", errors="replace").read().split())   # Commits bis zum Release
+patch, nach_betreff = {}, {}           # patch-id bzw. Betreff → Commits bis zum Release oder bis origin/main
 for z in open(patch_f, encoding="utf-8", errors="replace").read().splitlines():
     p, c = (z.split() + [""])[:2]
-    if p and c and (c in im_bereich or p not in patch): patch[p] = c
+    if p and c: patch.setdefault(p, []).append(c)
+for z in open(betreff_f, encoding="utf-8", errors="replace").read().splitlines():
+    c, s = (z.split("\x1f", 1) + [""])[:2]
+    if c and len(s.strip()) >= 10: nach_betreff.setdefault(s, []).append(c)
 
 def git(*a):
     r = subprocess.run(["git", *a], capture_output=True, text=True)
     return r.returncode, r.stdout.strip()
 def anc(a, b): return git("merge-base", "--is-ancestor", a, b)[0] == 0
+def bester(cs):   # Commit in diesem Release vor früheren Releases vor nur auf main (dort der neueste)
+    return min(cs, key=lambda c: (0 if c in im_bereich else 1 if c in rel else 2, im_bereich.get(c, 0)))
+def lage(c):
+    if c in im_bereich: return "bereich"
+    if c in rel or anc(c, bis): return "frueher"
+    return "main" if anc(c, main) else "fremd"
 
 cache = {}
 def aufloesen(tok):
-    """→ ("bereich", sha) | ("frueher", sha) | ("main", sha) | ("fremd", sha) | ("fremd", None) (kein Commit)"""
+    """→ (Lage, sha, Weg); Lage bereich|frueher|main|fremd, sha None ohne Commit; Weg hash|patch|betreff
+    (eine Zuordnung für alle Status, director 27.12.2026 Punkt 2: Hash, sonst gleicher Patch bis origin/main, sonst genau
+    gleicher Betreff; schließen darf nur Hash oder Patch, nie der Betreff)"""
     if tok in cache: return cache[tok]
-    erg = ("fremd", None)
+    erg = ("fremd", None, "hash")
     rc, sha = git("rev-parse", "-q", "--verify", tok + "^{commit}")
     if rc == 0 and sha:
-        if sha in im_bereich: erg = ("bereich", sha)
-        elif anc(sha, bis): erg = ("frueher", sha)
+        if sha in im_bereich: erg = ("bereich", sha, "hash")
+        elif sha in rel or anc(sha, bis): erg = ("frueher", sha, "hash")
         else:
-            c = None
+            cs = []
             rc, out = git("show", sha)
             if rc == 0:
                 p = subprocess.run(["git", "patch-id", "--stable"], input=out + "\n", capture_output=True, text=True).stdout.split()
-                if p: c = patch.get(p[0])
-            if c: erg = ("bereich" if c in im_bereich else "frueher", c)
-            elif anc(sha, main): erg = ("main", sha)
-            else: erg = ("fremd", sha)
+                if p: cs = [c for c in patch.get(p[0], []) if c != sha]
+            if cs: c = bester(cs); erg = (lage(c), c, "patch")
+            elif anc(sha, main): erg = ("main", sha, "hash")
+            else:
+                cs = [c for c in nach_betreff.get(git("log", "-1", "--format=%s", sha)[1], []) if c != sha]
+                if cs: c = bester(cs); erg = (lage(c), c, "betreff")
+                else: erg = ("fremd", sha, "hash")
     cache[tok] = erg
     return erg
 
@@ -161,10 +209,50 @@ def betreff_von(sha):   # Betreff, auch für Commits aus früheren Releases
     if sha not in betreff: betreff[sha] = git("log", "-1", "--format=%s", sha)[1]
     return betreff[sha]
 def teil(sha): return re.search(r"teilweise", betreff_von(sha), re.I) is not None
+rv_cache = {}
+def revert_auf_main(sha):   # → Hash des Revert-Commits bis origin/main, der <sha> zurücknimmt und selbst nicht zurückgenommen ist, sonst ""
+    if sha not in rv_cache:
+        r = git("log", "-1", "--format=%H", "-F", "--grep=This reverts commit " + sha, sha + ".." + main)[1]
+        if r and git("log", "-1", "--format=%H", "-F", "--grep=This reverts commit " + r, r + ".." + main)[1]: r = ""   # (Revert des Reverts)
+        rv_cache[sha] = r
+    return rv_cache[sha]
 def zurueck(sha):
     if betreff_von(sha).startswith("Revert ") or any(sha.startswith(r) or r.startswith(sha) for r in reverted): return True
     # früherer Commit: im Verlauf bis zum Release zurückgenommen?
     return sha not in im_bereich and git("log", "-1", "--format=%H", "-F", "--grep=This reverts commit " + sha, sha + ".." + bis)[1] != ""
+
+# Board-Zeilen (OKoEM): Kennung → [(sha, teilweise)], nur Zeilen „Board: …“ mit PVTI_ im Text nach dem Betreff
+BOARDZ = re.compile(r"^Board:[ \t]*(.*PVTI_.*?)[ \t]*$", re.M)
+board_c, board_teil = {}, set()
+for rec in open(boardlog_f, encoding="utf-8", errors="replace").read().split("\x1e"):
+    f = rec.strip("\n").split("\x1f")
+    if len(f) < 2 or not f[0].strip(): continue
+    sha = f[0].strip()
+    for m in BOARDZ.finditer(f[1]):
+        teile = [t.strip() for t in m.group(1).split(",")]
+        tw = any(t.lower() == "teilweise" for t in teile)
+        if tw: board_teil.add(sha)
+        for t in teile:
+            if re.fullmatch(r"PVTI_[A-Za-z0-9_-]+", t) and (sha, tw) not in board_c.get(t, []): board_c.setdefault(t, []).append((sha, tw))
+def pid_von(sha):
+    rc, out = git("show", sha)
+    p = subprocess.run(["git", "patch-id", "--stable"], input=out + "\n", capture_output=True, text=True).stdout.split() if rc == 0 else []
+    return p[0] if p else None
+def zeit(sha): return int(git("log", "-1", "--format=%ct", sha)[1] or 0)
+def board_lage(iid):
+    """Commits mit Board-Zeile für <iid>: [(sha, Lage bereich|frueher|main|fremd, teilweise, zurückgenommen)], neueste zuerst;
+    Kopien auf einem Zweig mit gleichem Patch auf main oder im Release fallen weg (dort zählt der übernommene Commit)"""
+    aus_ = []
+    for sha, tw in board_c.get(iid, []):
+        l = lage(sha)
+        if l in ("bereich", "frueher"): zr = zurueck(sha)
+        elif l == "main": zr = bool(revert_auf_main(sha))
+        else:
+            p = pid_von(sha)
+            if p and any(c != sha for c in patch.get(p, [])): continue
+            zr = False
+        aus_.append((sha, l, tw, zr))
+    return sorted(aus_, key=lambda x: -zeit(x[0]))
 
 # GitHub-Fixe im Release: n → [sha …] (Teil-Fixe mit Kennzeichen)
 gh = {}
@@ -205,6 +293,11 @@ def letzter_vermerk(abs_):
         if m: last = m.group(0).lower()
     return last
 RUECK = re.compile(r"Fehlversuch|zurückgenommen", re.I)
+SPERRE = re.compile(r"^Aufwand: .* · wartet auf |^\s*(?:Offen|Rest)\s*:", re.M)   # wie tests/aufraeumen-nach-release.zsh
+BILD = re.compile(r"Abnahme\s+(?:des\s+)?designers?\s+offen", re.I)
+def bild_offen(abs_):   # „Abnahme designer offen“ ohne spätere „abgenommen“ (wie tests/aufraeumen-nach-release.zsh)
+    zb = [i for i, a in enumerate(abs_) if BILD.search(a)]
+    return bool(zb) and not any(ABG.search(a) for a in abs_[zb[-1] + 1:])
 stand_alt = {}
 for z in lies(e["STAND"]):
     t = z.split("\t")
@@ -226,7 +319,19 @@ def abnahme_seit(iid, absatz):
             if m: d = tuple(m.group(1).split("-")); break
     try: return dt.date(*map(int, d)) if d else heute
     except ValueError: return heute
-def aus(*f): print("\t".join((str(x).replace("\t", " ").replace("\n", " ") or "-") for x in f))   # (nie leer: Tab in IFS fasst leere Felder zusammen)
+ausgegeben = set()
+def aus(*f):   # (nie leer: Tab in IFS fasst leere Felder zusammen)
+    ausgegeben.add(f[1])
+    print("\t".join((str(x).replace("\t", " ").replace("\n", " ") or "-") for x in f))
+# Schlüssel des Textes ohne die Notizen der Abläufe nach dem Release (wie tests/aufraeumen-nach-release.zsh): ein Auftrag an
+# den director je unverändertem Text (director 27.12.2026 Punkt 4, Liste ~/halo-nacht/aufraeumen-gefragt.txt)
+def schluessel(body):
+    eigen = "\n\n".join(a for a in re.split(r"\n\s*\n", body) if "(Aufräumen nach Release v" not in a and "Entscheid nach Release v" not in a)
+    return hashlib.sha1(eigen.encode("utf-8")).hexdigest()[:12]
+def status_seit(it):
+    s = it.get("statusSeit")
+    try: return dt.datetime.fromisoformat(s.replace("Z", "+00:00")).date() if s else None
+    except ValueError: return None
 
 # Klammern: Kurz-ID (letzte 5 Zeichen) → Teile offen bzw. archiviert
 TEIL = re.compile(r"\(Teil von ([A-Za-z0-9_-]{5})\)")
@@ -238,95 +343,184 @@ for z in lies(e["ARCHIV"]):
     if len(f) >= 4:
         for k in TEIL.findall(f[3]): teile_archiv.add(k)
 
-for it in items:
-    st = it.get("status") or ""
-    if st in ("Done", "Fehlgeschlagen"): continue   # (Fehlgeschlagen: eigener Weg, tests/fehlversuch.zsh)
-    iid, titel, body = it.get("id", ""), it.get("title") or "", it.get("body") or ""
+def hashes_in(a):   # Hashes eines Absatzes ohne „gepusht <Spitze>“ und ohne Lauf-Nummern bzw. Cherry-Pick-Ursprung außerhalb
+    push = {m.start(1) for m in PUSH_HASH.finditer(a)}; pick = {m.start(1) for m in PICK_HASH.finditer(a)}   # Stellen, nicht Werte
+    loes = []
+    for m in HEX.finditer(a):          # („committet auf main: X …, gepusht X“: X zählt an der ersten Stelle)
+        tok = m.group(0)
+        if m.start() in push: continue
+        art, sha, weg = aufloesen(tok)
+        if art == "fremd" and ((tok.isdigit() and not sha) or m.start() in pick): continue   # Zahlen ohne Commit (Lauf-Nummern) sind keine Hashes; ein Hash nur aus Ziffern schon
+        loes.append((art, sha, weg))
+    return loes
+
+def eintrag(it, st, iid, titel, body):
     abs_ = [a for a in re.split(r"\n\s*\n", body)]
     za = [i for i, a in enumerate(abs_) if ABN.search(a)]
     abgen = bool(za) and any(ABG.search(a) for a in abs_[za[-1] + 1:])   # abgenommen nach dem letzten „zur Abnahme“
     kurzid = iid[-5:]
+    zw_seit = stand_alt.get(iid, heute.isoformat())
+    def zweifel(h, grund): aus("zweifel", iid, h, titel, grund, st, zw_seit)
     if st not in ("Wartet auf OK", "Pausiert") and kurzid in teile_archiv and kurzid not in teile_offen and not (za and not abgen):
-        aus("klammer", iid, "-", titel, "", st, ""); continue
-    treffer = {}                       # sha → Absatz-Index (-1: nur über GitHub #n)
+        aus("klammer", iid, "-", titel, "", st, ""); return
+    treffer = {}                       # sha → Absatz-Index (-1: nur über GitHub #n); nur Hash oder Patch, nie Betreff
     commit_abs = []                    # (Index, [Auflösungen]) aller „committet“-Absätze
+    andere = []                        # Auflösungen aus anderen Absätzen (nur „Wartet auf Prüfung“, nie Todo: „Stand 0212fe76“)
     for i, a in enumerate(abs_):
-        if not re.search(r"committet", a, re.I): continue
-        loes = []
-        push = {m.start(1) for m in PUSH_HASH.finditer(a)}; pick = {m.start(1) for m in PICK_HASH.finditer(a)}   # Stellen, nicht Werte
-        for m in HEX.finditer(a):      # („committet auf main: X …, gepusht X“: X zählt an der ersten Stelle)
-            tok = m.group(0)
-            if m.start() in push: continue
-            art, sha = aufloesen(tok)
-            if art == "fremd" and (tok.isdigit() or m.start() in pick): continue   # Zahlen (Lauf-Nummern) sind keine Hashes
-            loes.append((art, sha))
-            if art in ("bereich", "frueher"): treffer[sha] = max(treffer.get(sha, -1), i)   # alle Releases zählen
+        if not re.search(r"committet", a, re.I):
+            if st == "Wartet auf Prüfung": andere += [x for x in hashes_in(a) if x[1]]
+            continue
+        loes = hashes_in(a)
+        for art, sha, weg in loes:
+            if art in ("bereich", "frueher") and weg != "betreff": treffer[sha] = max(treffer.get(sha, -1), i)   # alle Releases zählen
         commit_abs.append((i, loes))
     for n in set(re.findall(r"GitHub(?:-[A-Za-z]+)? #([0-9]+)(?![0-9])", titel, re.I)):
         for sha in gh.get(n, []): treffer.setdefault(sha, -1)
+    # Board-Zeile (OKoEM): Treffer, wenn der neueste nicht zurückgenommene Commit mit der Zeile im Release steckt und kein
+    # „teilweise“ trägt; nicht, solange ein neuerer auf main oder einem Zweig liegt
+    bl = board_lage(iid) if iid in board_c else []
+    b_aktiv = [x for x in bl if not x[3]]
+    b_treffer = bool(b_aktiv) and b_aktiv[0][1] in ("bereich", "frueher") and not b_aktiv[0][2]
+    if b_treffer:
+        for x in b_aktiv:
+            if x[1] in ("bereich", "frueher") and not x[2]: treffer.setdefault(x[0], -1)
+    if not treffer and bl and st in ("In Progress", "Wartet auf Prüfung"):
+        b_voll = [x for x in b_aktiv if not x[2]]
+        if b_voll and b_voll[0][1] == "main":
+            aus("pruefung", iid, b_voll[0][0][:7], titel, "Commit mit Board-Zeile auf main, wartet auf das Release", st, ""); return
+        if b_voll and b_voll[0][1] == "fremd":
+            seit = status_seit(it) or heute
+            h = b_voll[0][0][:7]
+            if (heute - seit).days > zweig_tage:
+                zweifel(h, "Commit %s mit Board-Zeile seit %s nicht auf main (über %d Tage nur auf einem Zweig)" % (h, seit.isoformat(), zweig_tage))
+            else:
+                aus("zweig", iid, h, titel, "Commit %s mit Board-Zeile nicht auf main (Status seit %s, Entscheid nach %d Tagen)" % (h, seit.isoformat(), zweig_tage), st, "")
+            return
+        if not b_aktiv:
+            if st == "Wartet auf Prüfung": zweifel(bl[0][0][:7], "Commit %s mit Board-Zeile zurückgenommen" % bl[0][0][:7])
+            return                     # In Progress bleibt unverändert
     if not treffer:
-        # ohne Treffer nicht mehr still: In Progress bzw. Wartet auf Prüfung mit „committet“-Absatz
-        if st not in ("In Progress", "Wartet auf Prüfung") or not commit_abs: continue
-        res = [(art, sha) for _, loes in commit_abs for art, sha in loes if sha]
-        if res and all(art == "main" for art, _ in res):
-            aus("pruefung", iid, res[-1][1][:7], titel, "alle Commits auf main, wartet auf das Release", st, ""); continue
-        seit = it.get("statusSeit")
-        try: seit = dt.datetime.fromisoformat(seit.replace("Z", "+00:00")).date() if seit else None
-        except ValueError: seit = None
-        if seit and (heute - seit).days > frist:
-            fr = [sha for art, sha in res if art == "fremd"]
+        res = [x for _, loes in commit_abs for x in loes if x[1]]
+        im_rel = [x for x in res if x[0] in ("bereich", "frueher")]   # hier nur über den Betreff (Hash und Patch wären Treffer)
+        if st == "Todo":               # Todo: nur ein Zweifel, wenn der letzte Vermerk „committet“ ist (sonst arbeitet der Bau daran)
+            if im_rel and letzter_vermerk(abs_) == "committet":
+                zweifel(im_rel[0][1][:7], "gleicher Betreff im Release als %s (Patch verändert), Status Todo" % im_rel[0][1][:7])
+            return
+        if st not in ("In Progress", "Wartet auf Prüfung"): return
+        if im_rel:
+            zweifel(im_rel[0][1][:7], "Commit nicht im Release, aber gleicher Betreff im Release als %s (Patch verändert)" % im_rel[0][1][:7]); return
+        def zweig(fr):                 # Commit nur auf einem Zweig (oder „committet“ ohne Hash): wartet, nach ZWEIG_TAGE Entscheid
+            seit = status_seit(it) or heute
             h = fr[0][:7] if fr else "-"
-            aus("zurueck", iid, h, titel, "Commit %s liegt seit %s nicht auf main" % (h if fr else "(ohne Hash)", seit.isoformat()), st, "")
-        continue
+            if (heute - seit).days > zweig_tage:
+                zweifel(h, "Commit %s seit %s nicht auf main (über %d Tage nur auf einem Zweig)" % (h if fr else "(ohne Hash)", seit.isoformat(), zweig_tage))
+            else:
+                aus("zweig", iid, h, titel, "Commit %s nicht auf main (Status seit %s, Entscheid nach %d Tagen)" % (h if fr else "(ohne Hash)", seit.isoformat(), zweig_tage), st, "")
+        # „committet“-Absätze vor den übrigen: andere Hashes nur, wenn kein „committet“-Absatz da ist (sonst wäre ein
+        # „main daa81dd“ als Stand der Fehlersuche stärker als der eigene Commit)
+        def main_zurueck(xs):           # Commits auf main, die bis origin/main zurückgenommen sind (director 27.12.2026, Nachbesserung)
+            rv = [(x[1], r) for x in xs if x[0] == "main" for r in [revert_auf_main(x[1])] if r]
+            if not rv: return False
+            if st == "Wartet auf Prüfung":
+                zweifel(rv[-1][0][:7], "Commit %s auf main zurückgenommen (%s)" % (rv[-1][0][:7], rv[-1][1][:7]))
+            return True                # In Progress bleibt unverändert (ohne Zeile)
+        if commit_abs:
+            if main_zurueck(res): return
+            if res and all(x[0] == "main" for x in res):
+                aus("pruefung", iid, res[-1][1][:7], titel, "alle Commits auf main, wartet auf das Release", st, ""); return
+            zweig([x[1] for x in res if x[0] == "fremd"]); return
+        # nur Hashes anderer Absätze (nur „Wartet auf Prüfung“): ein Commit nur auf main geht vor einem nur auf einem Zweig,
+        # der vor einem Release-Stand („Stand 0212fe76“ der Fehlersuche); Patch und Betreff zählen als Lage des gefundenen
+        # Commits (director 27.12.2026, Nachbesserung 1)
+        am = [x for x in andere if x[0] == "main"]
+        if main_zurueck(am): return
+        if am:
+            aus("pruefung", iid, am[-1][1][:7], titel, "Commit auf main (außerhalb „committet“), wartet auf das Release", st, ""); return
+        af = [x[1] for x in andere if x[0] == "fremd"]
+        if af: zweig(af); return
+        ar = [x for x in andere if x[0] in ("bereich", "frueher")]
+        if ar:
+            zweifel(ar[-1][1][:7], "Commit %s steckt im Release, steht aber in keinem „committet“-Absatz" % ar[-1][1][:7]); return   # (der letzte: der Abgleich steht nach dem Stand)
+        return                         # In Progress ohne Commit: der Bau arbeitet daran; Wartet auf Prüfung: Auffangnetz
     neu = min(treffer, key=lambda s: (im_bereich.get(s, len(im_bereich)), s))   # neuester Treffer (Release vor früher)
     kurz = neu[:7]
-    if st == "Wartet auf OK": aus("okwarten", iid, kurz, titel, "", st, ""); continue
-    if st == "Pausiert": aus("pausiert", iid, kurz, titel, "", st, ""); continue   # (22.11.2026: bewusst zurückgestellt, nie schließen)
+    if st == "Wartet auf OK": aus("okwarten", iid, kurz, titel, "", st, ""); return
+    if st == "Pausiert": aus("pausiert", iid, kurz, titel, "", st, ""); return   # (22.11.2026: bewusst zurückgestellt, nie schließen)
     # Abnahme-Urteil Rest oder Mangel nach dem letzten „zur Abnahme“: kein Zweifel, der Eintrag ist für den Bau wählbar
-    if za and not abgen and any(NACHB.search(a) for a in abs_[za[-1] + 1:]): continue
+    if za and not abgen and any(NACHB.search(a) for a in abs_[za[-1] + 1:]):
+        if st == "Wartet auf Prüfung": zweifel(kurz, "Abnahme-Urteil Rest oder Mangel, Status trotzdem Wartet auf Prüfung")
+        return
     # Todo: nur ein Zweifel, wenn der letzte Vermerk „committet“ ist (sonst arbeitet der Bau daran)
-    if st == "Todo" and letzter_vermerk(abs_) != "committet": continue
+    if st == "Todo" and not b_treffer and letzter_vermerk(abs_) != "committet": return
+    # Board-Zeile und Todo (director 27.12.2026, Nachbesserung 1): letzter Vermerk vorhanden und nicht „committet“ (Fehlversuch,
+    # zurück auf Todo, zurückgenommen, ohne Ergebnis, Rest …) → zurückgegeben, still offen; Commit nur in einem früheren Release →
+    # nie schließen, Entscheid (wieder geöffnet?); sonst (kein Vermerk oder „committet“, Commit in diesem Release) schließen
+    if st == "Todo" and b_treffer:
+        if letzter_vermerk(abs_) not in (None, "committet"): return
+        if b_aktiv[0][1] != "bereich":
+            zweifel(kurz, "Todo, aber Commit %s mit Board-Zeile seit einem früheren Release enthalten: wieder geöffnet?" % b_aktiv[0][0][:7]); return
+    # Board-Zeile: Sperren wie im Aufräumen („Offen:“/„Rest:“, „ · wartet auf …“, „Abnahme designer offen“ ohne spätere
+    # „abgenommen“), letzter Vermerk „Rest:“; Todo bleibt dann still (der Bau nimmt ihn), sonst Entscheid
+    if b_treffer and (SPERRE.search(body) or bild_offen(abs_) or letzter_vermerk(abs_) in ("rest:", "abnahme: rest")):
+        if st != "Todo": zweifel(kurz, "Commit mit Board-Zeile im Release, aber Sperre im Text (Offen/Rest, wartet auf oder Abnahme designer offen)")
+        return
     # Design-Einträge: „zur Abnahme“ ohne spätere „abgenommen“ → Wartet auf Prüfung (Abnahme je Lauf), Frist BNR_FRIST_TAGE
     if za and not abgen:
         seit = abnahme_seit(iid, abs_[za[-1]])
         if (heute - seit).days > frist: grund = "Abnahme überfällig, seit %s" % seit.isoformat()
         else: grund = "Abnahme steht aus (zur Abnahme seit %s, Frist bis %s)" % (seit.isoformat(), (seit + dt.timedelta(days=frist)).isoformat())
         aus("abnahme", iid, kurz, titel, grund, st, seit.isoformat())
-        continue
+        return
     j = max(treffer.values())
     if j < 0: j = max([i for i, _ in commit_abs] or [len(abs_) - 1])
     grund, wartet = None, False
-    if any(teil(s) for s in treffer): grund = "Teil-Fix („teilweise“ im Commit)"
+    if any(teil(s) or (s in board_teil and not b_treffer) for s in treffer): grund = "Teil-Fix („teilweise“ im Commit)"
     elif any(zurueck(s) for s in treffer):
-        if any(RUECK.search(a) for a in abs_[j + 1:]): continue   # Rücknahme schon vermerkt (Fehlversuch bzw. zurückgenommen)
+        if any(RUECK.search(a) for a in abs_[j + 1:]):   # Rücknahme schon vermerkt (Fehlversuch bzw. zurückgenommen)
+            if st == "Wartet auf Prüfung": zweifel(kurz, "Commit zurückgenommen (Rücknahme vermerkt), Status trotzdem Wartet auf Prüfung")
+            return
         grund = "Commit zurückgenommen (Revert)"
     elif UNBELEGT.search(titel) or any(UNBELEGT.search(a) for a in abs_): grund = "Ursache nicht belegt (bleibt offen, nur durch Wiederholung grün oder Ursache nur vermutet)"
-    elif st not in ("In Progress", "Wartet auf Prüfung"): grund = "Status %s trotz Commit im Release" % (st or "leer")   # (Wartet auf Prüfung seit 20.12.2026: gebaut, schließt wie In Progress)
-    elif any(REST.search(a) for a in abs_[j:] if not re.match(r"\s*abgenommen", a, re.I)): grund = "offener Rest oder offene Frage in der Notiz"
+    elif st not in ("In Progress", "Wartet auf Prüfung") and not (b_treffer and st == "Todo"): grund = "Status %s trotz Commit im Release" % (st or "leer")   # (Wartet auf Prüfung seit 20.12.2026: gebaut, schließt wie In Progress)
+    # (Treffer nur über die Board-Zeile, kein „committet“-Absatz: Rest in allen Absätzen, director 27.12.2026, Nachbesserung 2)
+    elif any(REST.search(a) for a in abs_[0 if b_treffer and not commit_abs else j:] if not re.match(r"\s*abgenommen", a, re.I)): grund = "offener Rest oder offene Frage in der Notiz"
     else:
         for i, loes in commit_abs:
             if i <= j: continue
-            if not loes or any(art == "fremd" for art, _ in loes):
+            if not loes or any(art == "fremd" for art, _, _ in loes):
                 grund = "neuere Arbeit nach dem Treffer (Commit nicht auf main)"; break
-            if any(art == "main" for art, _ in loes): wartet = True
+            if any(art == "main" for art, _, _ in loes): wartet = True
         if grund is None:
-            gleich = [art for i, loes in commit_abs if i == j for art, _ in loes]
+            gleich = [art for i, loes in commit_abs if i == j for art, _, _ in loes]
             if "fremd" in gleich: grund = "weiterer Commit im selben Absatz nicht auf main"
             elif "main" in gleich: wartet = True
-    if grund: aus("zweifel", iid, kurz, titel, grund, st, stand_alt.get(iid, heute.isoformat())); continue
-    if wartet: aus("wartet", iid, kurz, titel, "neuere Arbeit auf main, wartet auf das Release", st, ""); continue
+    if grund: zweifel(kurz, grund); return
+    if wartet: aus("wartet", iid, kurz, titel, "neuere Arbeit auf main, wartet auf das Release", st, ""); return
     n = reihe(titel)
     if n:
         if ("Schritt %s in v%s enthalten" % (n, version)) not in body: aus("reihe", iid, kurz, titel, n, st, "")
-        continue
+        return                         # (Notiz schon da: bei Wartet auf Prüfung greift das Auffangnetz)
     frueher = neu not in im_bereich
     da = ("erledigt %s v%s" % (frueher and "bis" or "in", version)) in body
     aus("schliessen", iid, kurz, titel, da and "notiz-da" or frueher and (abgen and "frueher-abg" or "frueher") or "", st, "")
+
+with open(schl_f, "w", encoding="utf-8") as sf:
+    for it in items:
+        st = it.get("status") or ""
+        if st in ("Done", "Fehlgeschlagen"): continue   # (Fehlgeschlagen: eigener Weg, tests/fehlversuch.zsh)
+        iid, titel, body = it.get("id", ""), it.get("title") or "", it.get("body") or ""
+        sf.write("%s\t%s\n" % (iid, schluessel(body)))
+        eintrag(it, st, iid, titel, body)
+        # Auffangnetz (director 27.12.2026 Punkt 3): jeder Eintrag „Wartet auf Prüfung“ ohne Zeile geht in den Entscheid
+        if st == "Wartet auf Prüfung" and iid not in ausgegeben:
+            aus("zweifel", iid, "-", titel, "Wartet auf Prüfung ohne zuordenbaren Ausgang (Auffangnetz)", st, stand_alt.get(iid, heute.isoformat()))
 PY
 
 # --- Ausführen bzw. zeigen ---
-typeset -i ZU=0 REI=0 ZW=0 OKW=0 PAU=0 FEHL=0 ABL=0 WREL=0 ZUR=0 KLA=0
+typeset -i ZU=0 REI=0 ZW=0 ENT=0 OKW=0 PAU=0 FEHL=0 ABL=0 WREL=0 ZWG=0 KLA=0
 typeset -a FEHLTEXT STANDZ
+typeset -A SCHL
+while IFS=$'\t' read -r i s; do SCHL[$i]=$s; done < $T/schl
 schreibe() {   # board.sh-Aufruf; Fehler zählen (Warteschlange: Warnung, board.sh trägt später nach)
   local err
   err=$("${BOARD_CMD[@]}" "$@" 2>&1 >/dev/null) || { FEHL+=1; FEHLTEXT+=("$1 $2: ${${err//$'\n'/ }[1,120]}"); return 1 }
@@ -343,7 +537,7 @@ while IFS=$'\t' read -r art id hash titel extra st seit; do
     okwarten) OKW+=1; print -r -- "unberührt (Wartet auf OK): $id $titel" ;;
     pausiert) PAU+=1; print -r -- "unberührt (Pausiert): $id $titel" ;;
     zweifel)
-      ZW+=1; print -r -- "Zweifel: $id $titel – $extra"
+      ZW+=1; ENT+=1; print -r -- "Zweifel: $id $titel – $extra"
       STANDZ+=("$id"$'\t'entscheid$'\t'$seit$'\t'$extra$'\t'$hash$'\t'$titel)
       protokoll ;;
     abnahme)
@@ -360,11 +554,7 @@ while IFS=$'\t' read -r art id hash titel extra st seit; do
         if [[ -n $PROBE ]]; then print -r -- "würde auf Wartet auf Prüfung setzen (wartet auf Release): $id $titel ($hash)"
         else schreibe status $id pruefung && print -r -- "Wartet auf Prüfung (wartet auf Release): $id $titel ($hash)"; fi
       else print -r -- "wartet auf Release: $id $titel ($hash) – $extra"; fi ;;
-    zurueck)
-      ZUR+=1
-      if [[ -n $PROBE ]]; then print -r -- "würde zurück auf Todo: $id $titel – $extra"
-      else schreibe notiz $id "zurück auf Todo: $extra (nach Release v$VERSION, automatisch, ohne Fehlversuch)" \
-        && schreibe status $id todo && print -r -- "zurück auf Todo: $id $titel – $extra"; fi ;;
+    zweig) ZWG+=1; print -r -- "wartet auf Zweig: $id $titel ($hash) – $extra" ;;   # (nie zurück auf Todo, director 27.12.2026 Punkt 1)
     klammer)
       KLA+=1
       if [[ -n $PROBE ]]; then print -r -- "würde Klammer schließen: $id $titel"
@@ -388,33 +578,55 @@ while IFS=$'\t' read -r art id hash titel extra st seit; do
       fi ;;
   esac
 done < $T/plan
-# Stand-Datei: bei jedem echten Lauf ganz neu (abnahme | entscheid), überfällige Zeilen als AUFTRAG an den director
+# Kontrolle des Auffangnetzes, unabhängig von der Auswertung: jeder Eintrag „Wartet auf Prüfung“ hat eine Zeile im Plan
+typeset -i WAP=$(jq '[.items[] | select(.status == "Wartet auf Prüfung")] | length' $T/board.json 2>/dev/null)
+typeset -a WAP_OHNE
+WAP_OHNE=(${(f)"$(jq -r '.items[] | select(.status == "Wartet auf Prüfung") | .id' $T/board.json 2>/dev/null | grep -vxF -f <(cut -f2 $T/plan) )"})
+# Schlüssel eines Urteils (director 27.12.2026, Nachbesserung 3): Text des Eintrags (ohne die Notizen der Abläufe nach dem
+# Release), Grund und Hash der Stand-Datei, ohne Datum; gleich in tests/aufraeumen-nach-release.zsh (urteil_schluessel)
+urteil_schluessel() {   # <Textschlüssel> <Grund> <Hash>
+  print -rn -- "$1"$'\x1f'"$2"$'\x1f'"$3" | shasum -a 1 | cut -c1-12
+}
+# Stand-Datei: bei jedem echten Lauf ganz neu (abnahme | entscheid), überfällige Zeilen als AUFTRAG an den director,
+# je Eintrag, unverändertem Text und unveränderter Lage nur einmal (director 27.12.2026 Punkt 4 und Nachbesserung 3;
+# Schlüssel „director <id> <urteil_schluessel>“)
 zmodload zsh/datetime
-typeset -a UEBER
+typeset -a UEBER UEBER_NEU KEYS_NEU
 typeset -i h0
 strftime -r -s h0 '%Y-%m-%d' $HEUTE 2>/dev/null || h0=$EPOCHSECONDS
 for z in $STANDZ; do
   typeset -i s0=0
   strftime -r -s s0 '%Y-%m-%d' ${${(ps:\t:)z}[3]} 2>/dev/null || continue
-  (( (h0 - s0) / 86400 > FRIST )) && UEBER+=("${${(ps:\t:)z}[6]} (${${(ps:\t:)z}[2]}, seit ${${(ps:\t:)z}[3]})")
+  (( (h0 - s0) / 86400 > FRIST )) || continue
+  zid=${${(ps:\t:)z}[1]}
+  UEBER+=("${${(ps:\t:)z}[6]} (${${(ps:\t:)z}[2]}, seit ${${(ps:\t:)z}[3]})")
+  k="director $zid $(urteil_schluessel "${SCHL[$zid]:--}" "${${(ps:\t:)z}[4]}" "${${(ps:\t:)z}[5]}")"
+  grep -qxF -- "$k" $GEFRAGT 2>/dev/null && continue
+  UEBER_NEU+=("${UEBER[-1]}") KEYS_NEU+=("$k")
 done
 if [[ -z $PROBE ]]; then
   { mkdir -p ${STAND:h} && print -rl -- $STANDZ > $STAND.neu && mv -f $STAND.neu $STAND } 2>/dev/null \
     || { FEHL+=1; FEHLTEXT+=("Stand-Datei $STAND nicht geschrieben") }
 fi
-SUMME="Board nach Release v$VERSION ($VON..$BIS): ${PROBE:+Probe, }geschlossen $ZU, Reihen vermerkt $REI, Zweifel $ZW, Wartet auf OK unberührt $OKW"
+SUMME="Board nach Release v$VERSION ($VON..$BIS): ${PROBE:+Probe, }geschlossen $ZU, Reihen vermerkt $REI, Zweifel $ZW (Entscheid $ENT, Abnahme $(( ZW - ENT ))), Wartet auf OK unberührt $OKW"
 (( PAU )) && SUMME+=", Pausiert unberührt $PAU"
 (( WREL )) && SUMME+=", wartet auf Release $WREL"
-(( ZUR )) && SUMME+=", zurück auf Todo $ZUR"
+(( ZWG )) && SUMME+=", wartet auf Zweig $ZWG"
 (( KLA )) && SUMME+=", Klammern $KLA"
-(( ${#UEBER} )) && SUMME+=", über der Frist $#UEBER"
+(( ${#UEBER} )) && SUMME+=", über der Frist $#UEBER (neu an den director $#UEBER_NEU)"
 (( ABL )) && SUMME+=", Ablauf ohne Zeile in ablauf-aenderungen.json $ABL"
 (( FEHL )) && SUMME+=", nicht geschrieben $FEHL"
+SUMME+="; Wartet auf Prüfung gesamt $WAP, davon ohne Ausgang $#WAP_OHNE"
 print -r -- $SUMME
 log $SUMME
-if (( ${#UEBER} )) && [[ -z $PROBE ]]; then
-  HALO_NEON_SITZUNG=director an_neon "AUFTRAG: Board nach Release v$VERSION: ${#UEBER} Einträge seit über $FRIST Tagen ohne Ausgang: ${(j:; :)UEBER[1,10]}${${UEBER[11]:+; …}:-}. Bitte entscheiden (schließen, Rest neu, Abnahme anstoßen); Liste: $STAND" board-nach-release \
+if (( ${#UEBER_NEU} )) && [[ -z $PROBE ]]; then
+  HALO_NEON_SITZUNG=director an_neon "AUFTRAG: Board nach Release v$VERSION: ${#UEBER_NEU} Einträge seit über $FRIST Tagen ohne Ausgang: ${(j:; :)UEBER_NEU[1,10]}${${UEBER_NEU[11]:+; …}:-}. Bitte entscheiden (schließen, Rest neu, Abnahme anstoßen); Liste: $STAND" board-nach-release \
+    && { mkdir -p ${GEFRAGT:h} && print -rl -- $KEYS_NEU >> $GEFRAGT } \
     || log "an den director nicht zugestellt"
+fi
+if (( ${#WAP_OHNE} )) && [[ -z $PROBE ]]; then
+  an_neon "[board-nach-release] v$VERSION: ${#WAP_OHNE} Einträge „Wartet auf Prüfung“ ohne Ausgang: ${(j:, :)WAP_OHNE[1,10]}. Bitte prüfen (Auffangnetz in tests/board-nach-release.zsh hat nicht gegriffen)." board-nach-release \
+    || log "an neon nicht zugestellt"
 fi
 if (( FEHL )); then
   an_neon "[board-nach-release] v$VERSION: $FEHL Schreibvorgänge im Board gescheitert: ${(j:; :)FEHLTEXT}. Bitte prüfen (zweiter Lauf mit zsh tests/board-nach-release.zsh $VERSION holt Fehlendes nach)." board-nach-release \

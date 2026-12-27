@@ -180,7 +180,8 @@ Tagesroutine veröffentlicht nur noch über „Release unter Tage“.
 
 Eintragsrunde („JETZT: genau einen Eintrag bearbeiten“):
 - Status In Progress (tests/board.sh status <id> arbeit), Ursache klären, beheben, Prüfung in
-  run_checks() ergänzen, betroffene Prüfungen grün (Regel 1), im Arbeitsordner committen. Danach Notiz in den
+  run_checks() ergänzen, betroffene Prüfungen grün (Regel 1), im Arbeitsordner committen (am Ende der Nachricht die Zeile
+  „Board: <Kennung>[, <Kennung>][, teilweise]“, volle Kennung PVTI_…, „teilweise“, wenn am Eintrag noch etwas zu bauen ist). Danach Notiz in den
   Eintrag „committet auf pruef/tagesroutine-<datum>, wartet auf Push/CI“ mit Hash und Status „Wartet auf Prüfung“
   (tests/board.sh status <id> pruefung; Done erst, wenn der Commit in einem Release steckt).
 - Nur diesen einen Eintrag. Kein weiterer, auch wenn Zeit bleibt – das Skript prüft vorher das

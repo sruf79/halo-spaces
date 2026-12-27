@@ -47,4 +47,28 @@ git -C $T/origin.git rev-parse -q --verify refs/heads/pruef/gruppe-test-1-zuruec
 grep -q 'Gruppe liegt auf pruef/gruppe-test-1-zurueck' $T/aus.txt \
   && ok "Zeile „Gruppe liegt auf …“" || fehler "keine Zeile „Gruppe liegt auf …“"
 [[ $(git -C $T/origin.git show main:a.txt) == a ]] && ok "Rücknahme auf origin/main" || fehler "Rücknahme fehlt auf origin/main"
+
+# --- Board-Zeile (OKoEM, Maintainer 27.12.2026): fehlt sie einem Commit mit Karte, ergänzt der Rebase sie; vorhandene bleibt,
+#     Commit ohne Karte bleibt ohne Zeile; ohne CI-Bedarf grün (ci-noetig.sh Exitcode 1) ---
+print 'exit 1' > $R/tests/ci-noetig.sh
+git -C $R add -A; git -C $R commit -qm "Tests: Attrappe ohne CI"; git -C $R push -q origin main 2>/dev/null
+git -C $R checkout -q -b pruef/gruppe-test-2
+print c > $R/c.txt; git -C $R add c.txt; git -C $R commit -q -m "Mail: ohne Zeile" -m "Co-Authored-By: X <x@y>"; C1=$(git -C $R rev-parse HEAD)
+print d > $R/d.txt; git -C $R add d.txt; git -C $R commit -q -m "Mail: schon mit Zeile" -m "Board: PVTI_hatschon, teilweise"; C2=$(git -C $R rev-parse HEAD)
+print e > $R/e.txt; git -C $R add e.txt; git -C $R commit -q -m "Mail: ohne Karte"
+git -C $R checkout -q main
+print x > $R/x.txt; git -C $R add x.txt; git -C $R commit -qm "Mail: anderer Commit auf main"; git -C $R push -q origin main 2>/dev/null   # (Rebase nötig)
+printf 'PVTI_karteA\t%s\nPVTI_karteB\t%s\nPVTI_andere\t%s\n' ${C1[1,7]} ${C1[1,7]} ${C2[1,7]} > $T/karten2.tsv
+HOME=$T/home HALO_NACHT_DIR=$T/nacht HALO_SPACES_REPO=$T/keins HALO_GNM_BOARD=true HALO_JETZT=2026-12-22T12:00+01:00 \
+  HALO_RUHE_AB=23:00 CI_MAX=2 LOG=$T/gnm2.log \
+  zsh $HIER/gruppe-nach-main.zsh --karten $T/karten2.tsv pruef/gruppe-test-2 $R > $T/aus2.txt 2>&1
+RC=$?
+[[ $RC == 0 ]] && ok "Board-Zeile: Gruppe grün auf main (Exitcode 0)" || { fehler "Board-Zeile: Exitcode $RC statt 0"; cat $T/aus2.txt }
+m() { git -C $T/origin.git log -1 --format=%B --grep="^$1\$" main }
+[[ $(m "Mail: ohne Zeile") == *$'\nBoard: PVTI_karteA, PVTI_karteB'* && $(m "Mail: ohne Zeile") == *"Co-Authored-By: X <x@y>"* ]] \
+  && ok "Board-Zeile: beim Rebase ergänzt (alle Karten des Commits, Trailer bleiben)" || fehler "Board-Zeile fehlt: $(m 'Mail: ohne Zeile')"
+[[ $(m "Mail: schon mit Zeile" | grep -c '^Board:') == 1 && $(m "Mail: schon mit Zeile") == *"Board: PVTI_hatschon, teilweise"* ]] \
+  && ok "Board-Zeile: vorhandene Zeile bleibt, keine zweite" || fehler "vorhandene Zeile verändert: $(m 'Mail: schon mit Zeile')"
+[[ $(m "Mail: ohne Karte") != *Board:* ]] && ok "Board-Zeile: Commit ohne Karte bleibt ohne Zeile" || fehler "Commit ohne Karte bekam eine Zeile"
+grep -q 'Board-Zeile in 1 Commit(s) ergänzt' $T/aus2.txt && ok "Board-Zeile: Zeile „nachgezogen … ergänzt“" || fehler "keine Zeile „Board-Zeile ergänzt“"
 exit $FEHLER

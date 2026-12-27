@@ -138,12 +138,12 @@ class EnhancerOberflaeche {
     const ellipsis = `::slotted([slot="placeholder"]) { display: block !important; overflow: hidden !important; white-space: nowrap !important;${own ? " text-overflow: ellipsis !important;" : ""} }`;
     const style = w.document.createElementNS("http://www.w3.org/1999/xhtml", "style");
     style.id = "mail-cards-search";
-    // Nur Lupe (40 px): Innenabstände samt Rand höchstens so breit wie das Feld, sonst bleibt es breiter als sein Platz
-    // (42 px, mit Kapseln 82 px) und läuft rechts unter den Knopf der Today-Pane; dazu die Lupe mittig (7 statt 4 px).
+    // Nur Lupe (Kreis 38 px): Innenabstände samt Rand höchstens so breit wie das Feld, sonst bleibt es breiter als sein Platz
+    // (42 px, mit Kapseln 82 px) und läuft rechts unter den Knopf der Today-Pane; dazu die Lupe mittig (6 statt 4 px).
     // Beides folgt stufenlos der Feldbreite, damit beim Gleiten nichts springt; ab 50 px gelten 30, 10 und 4 px
     style.textContent = `
-      .button { inset-inline-start: clamp(4px, calc(27px - 50%), 7px) !important; inset-inline-end: auto !important; }
-      input { padding-inline: clamp(30px, calc(78px - 100%), 38px) clamp(0px, calc(100% - 40px), 10px) !important; }
+      .button { inset-inline-start: clamp(4px, calc(25px - 50%), 6px) !important; inset-inline-end: auto !important; }
+      input { padding-inline: clamp(30px, calc(76px - 100%), 36px) clamp(0px, calc(100% - 38px), 10px) !important; }
       /* (als Lupe ohne ×, es stünde rechts neben dem Feld; --mc-search-lock siehe lockSearch) */
       input::-moz-search-clear-button { inline-size: clamp(0px, calc((var(--mc-search-lock, 999px) - 40px) * 999), 22px) !important; }
       /* (beim Gleiten blendet das × mit der Feldbreite ein, --mc-search-x siehe glideSearch) */
@@ -1612,7 +1612,8 @@ class EnhancerOberflaeche {
       const toggle = top.document.getElementById("spacesPinnedButton");
       const tb = rectOf(toggle);
       if (tb && tb.width) {
-        offset = Math.max(offset, Math.round(tb.right - start + 12));
+        // (1 px: der Kreis von 38 px steht mitten in seinem 40er Platz)
+        offset = Math.max(offset, Math.round(tb.right - start + 13));
       }
       // auch während die Today-Pane ein-/ausgleitet: sonst blendet das
       // Nachmessen mitten in der Animation Knöpfe um (ein 45-ms-Hänger)

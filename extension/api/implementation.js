@@ -13345,6 +13345,8 @@ class CardEnhancer {
         const plus = [...d.querySelectorAll('#unifiedToolbarContent > li:is([item-id="new-task"], [item-id="new-event"])')]
           .find(li => rectOf(li).width);
         const pr = rectOf(plus?.querySelector("button"));
+        // (der Kreis steht mit Rand in seinem 44er Platz – Kopf und Aktionen richten sich nach dem Platz)
+        const plusPad = plus ? parseFloat(w.getComputedStyle(plus).marginInlineStart) || 0 : 0;
         let headRight;
         {
           if (side && lr?.width) {
@@ -13380,7 +13382,7 @@ class CardEnhancer {
               // Platz des Suchfelds → Lupe) und kam nicht zur Ruhe – die Vorberechnung beim Ausblenden der Today-Pane
               // endete auf einem anderen Maß als das Nachmessen danach, „+“, Aktionen und Suchfeld rückten am Ende nach
               // (Linux-CI, Aufgaben 1200 px: 7 bis 9 px)
-              const plRight = edge + pl.width;
+              const plRight = edge + plusPad + pl.width;
               // (mindestens 300 px wie beim Ziehen: Platz für die Knöpfe über der Aufgabe)
               const need = Math.max(300, Math.ceil(plRight + reserve - dr.left + 40 + tail + 6));
               if (Math.abs((parseFloat(d.documentElement.style.getPropertyValue("--mc-task-details-min")) || 0) - need) >= 1) {
@@ -13394,12 +13396,12 @@ class CardEnhancer {
           // rechts davon – auch wenn die Details bei schmalem Fenster unter die
           // Liste rutschen (dann galt sonst die alte, breitere Kante weiter)
           // (die Kapsel endet 8 px vor dieser Kante)
-          if (pr?.width && pr.left - 2 < headRight) {
-            headRight = pr.left - 2;
+          if (pr?.width && pr.left - plusPad - 2 < headRight) {
+            headRight = pr.left - plusPad - 2;
           }
           // Knöpfe der gewählten Aufgabe gleich rechts vom „+“ in der Toolbar-Zeile
           if (pr?.width) {
-            setVar(d.getElementById("task-actions-toolbar"), "--mc-ta-left", `${Math.round(pr.right + 8)}px`);
+            setVar(d.getElementById("task-actions-toolbar"), "--mc-ta-left", `${Math.round(pr.right + plusPad + 8)}px`);
           }
         }
         setBarVar(d, "--mc-task-list-right", `${Math.round(headRight - rowLeft)}px`);
@@ -13420,7 +13422,8 @@ class CardEnhancer {
       }
       const toggle = rectOf(d.getElementById("spacesPinnedButton"));
       if (toggle?.width) {
-        edge = Math.max(edge, toggle.right + 12);
+        // (1 px: der Kreis von 38 px steht mitten in seinem 40er Platz)
+        edge = Math.max(edge, toggle.right + 13);
       }
       // Chat: Knöpfe und Suche dürfen sich nie überlagern – erst die Suche bis
       // 160 px kürzen, dann die Knöpfe nach links rücken (höchstens bis neben
@@ -13431,7 +13434,7 @@ class CardEnhancer {
         const sLi = d.querySelector('#unifiedToolbarContent > li[item-id="search-bar"]');
         const s = rectOf(sLi);
         if (tb?.width && s?.width) {
-          const sideEdge = Math.max(shift + (r.width ? r.right : 0) + 12, toggle?.width ? toggle.right + 12 : 0);
+          const sideEdge = Math.max(shift + (r.width ? r.right : 0) + 12, toggle?.width ? toggle.right + 13 : 0);
           // (das Suchfeld ist höchstens so breit wie sein Text, oft unter 160 px)
           const sWant = Math.min(160, parseFloat(sLi.style.getPropertyValue("--mc-search-fit")) || 160);
           edge = Math.max(sideEdge, Math.min(edge, s.right - 12 - sWant - tb.width));
@@ -13504,7 +13507,7 @@ class CardEnhancer {
       }
       const content = w.document.getElementById("unifiedToolbarContent");
       const pinned = rectOf(w.document.getElementById("spacesPinnedButton"));
-      const left = pinned?.width ? pinned.right + 12 : rectOf(content)?.left || 0;
+      const left = pinned?.width ? pinned.right + 13 : rectOf(content)?.left || 0;
       const need = Math.ceil(left + toolbarNeed(w.document, true, 40));
       if (need > 200 && need != w.__mcMinWidth) {
         w.__mcMinWidth = need;

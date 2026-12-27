@@ -23137,11 +23137,11 @@ def run_checks(m, version, profile, results):
             return False, "kein Add-on-Hinweis im Dokument"
         win = res.get("win", 0)
         def fits(x):
-            return (isinstance(x, dict) and x["box"][1] - x["box"][0] == 40 and x["box"][1] <= x["toggle"][0] - 4
+            return (isinstance(x, dict) and x["box"][1] - x["box"][0] == 38 and x["box"][1] <= x["toggle"][0] - 4
                     and x["last"][1] <= x["box"][0] + 1 and x["box"][1] <= win - 50)
         c = res.get("cal") or {}
         ok = (fits(res.get("one")) and fits(res.get("two")) and res["one"]["tp"] != res["two"]["tp"]
-              and bool(c) and c["box"][1] - c["box"][0] == 40 and c["box"][1] <= win - 8 and c["last"][1] <= c["box"][0] + 1)
+              and bool(c) and c["box"][1] - c["box"][0] == 38 and c["box"][1] <= win - 8 and c["last"][1] <= c["box"][0] + 1)
         return ok, f"{res}"
     check("Toolbar: Add-on-Hinweis (Puzzle) als runder Knopf links neben dem Today-Knopf, nicht am Fensterrand (GitHub #43)", toolbar_addon_hint, results)
 
@@ -23171,7 +23171,7 @@ def run_checks(m, version, profile, results):
         if res.get("box") is False:
             return False, "keine Hinweis-Box im Dokument"
         leer = lambda x: isinstance(x, dict) and (not x["shown"] or (x["w"] == 0 and x["bg"] in ("transparent", "rgba(0, 0, 0, 0)")))
-        ok = leer(res.get("mail")) and leer(res.get("mail2")) and leer(res.get("cal")) and (res.get("calIcon") or {}).get("w") == 40
+        ok = leer(res.get("mail")) and leer(res.get("mail2")) and leer(res.get("cal")) and (res.get("calIcon") or {}).get("w") == 38
         return ok, f"{res}"
     check("Toolbar: Hinweis-Box ohne Symbol zeigt keinen leeren grauen Kreis am Suchfeld (Mail, Kalender)", toolbar_hint_box_empty, results)
 
@@ -23825,7 +23825,7 @@ def run_checks(m, version, profile, results):
         last = sum(res.get("widths", {}).get(i, 0) for i in hid[-1]) if hid else 0
         room = n.get("search", 0) - 40 + (46 if len(hid) == 1 else 0)
         ok = (bool(n.get("hidden")) and not n.get("partial") and not n.get("clipped") and room < last + 6
-              and bool(n.get("ov")) and n["ov"]["w"] == 40 and n["ov"]["next"] and 0 <= n["ov"]["gap"] <= 8
+              and bool(n.get("ov")) and n["ov"]["w"] == 38 and n["ov"]["next"] and 0 <= n["ov"]["gap"] <= 8
               and bool(n.get("icon")) and n["icon"][0] and n["icon"][1] not in ("rgba(0, 0, 0, 0)", "transparent")
               and n.get("cap") == [True, True]  # plastische Kapsel (Fläche und Schatten) wie alle Kapseln
               and [i["id"] for i in menu] == n["hidden"] and [i["label"] for i in menu] == n["labels"] and all(i["icon"] and i["label"] for i in menu)
@@ -29360,7 +29360,7 @@ def run_checks(m, version, profile, results):
             return (v.get("inRow") == ["mcTodayToggle"] and v.get("toggle") is not None and 0 <= v["toggle"] <= 14
                     and t.get("text") == "Today" and abs(t.get("mid", 99)) <= 1 and t.get("hit")
                     and t.get("belowMini") is not None and 0 <= t["belowMini"] <= 12 and t.get("aboveCard") is not None and 4 <= t["aboveCard"] <= 12
-                    and abs(p.get("mid", 99)) <= 1 and p.get("size") == [40, 38] and p.get("inPane") and p.get("hit")
+                    and abs(p.get("mid", 99)) <= 1 and p.get("size") == [38, 38] and p.get("inPane") and p.get("hit")
                     and p.get("underCard") is not None and 8 <= p["underCard"] <= 16 and p.get("toBottom") is not None and 6 <= p["toBottom"] <= 14
                     and v.get("fade") and v["scroll"]["plusShift"] == 0
                     and c.get("seiten") == [0, 0] and c.get("radius") == "0px 0px" and c.get("oben") == 8 and p.get("underCard") == 12
@@ -38313,7 +38313,8 @@ Neu
     check("Mail-Suche: Vorschlagsmenü zum Eingrenzen (Personen, Betreff, Text, frühere Suchen), Wahl als Kapsel im Feld, Kapseln und Text treffen gemeinsam zu", search_suggest, results)
 
     def search_lupe_round():
-        # Weichen Pillen, ist das Suchfeld samt Fläche ein runder 40-px-Knopf wie „»“ daneben: Das Eingabefeld war durch seine
+        # Weichen Pillen, ist das Suchfeld samt Fläche ein runder 38-px-Knopf wie „»“ daneben, mitten in seinem 40er Platz (8 px
+        # zwischen den Kreisen, 7 px von „»“ zum breiten Feld; 26.12.2026): Das Eingabefeld war durch seine
         # Innenabstände breiter als sein Platz (42 px, mit Kapsel aus dem Vorschlagsmenü 82 px), die graue Fläche lief
         # rechts unter den Knopf der Today-Pane, die Lupe stand 3 px zu weit links. Echter Zustand: Today-Pane auf, Fenster
         # so breit, dass Pillen weichen; ohne Fokus, leer und mit Text. Mit Kapsel läuft eine Suche, dann bleibt das Feld auch
@@ -38380,14 +38381,14 @@ Neu
         z, o = res["zustand"], res["offen"]
         ok = (set(z) == {"kapsel", "leer", "text", "schmal"} and res["schmal"] <= 1240 and z["kapsel"]["caps"] and z["schmal"]["caps"] and z["text"]["text"]
               and all(not s["gesperrt"] and not s["fokus"] and (s["breit"] >= 180 or s["breit"] >= 100 and s["knoepfe"] == "get-messages,write-message") and abs(s["breit"] - s["platz"]) <= 0.5 and abs(s["versatz"]) <= 0.5
-                      and 36 <= s["hoch"] <= 40 and s["radius"] >= s["hoch"] / 2 and s["knopf"] and abs(s["abstand"] - 6) <= 0.5
+                      and 36 <= s["hoch"] <= 40 and s["radius"] >= s["hoch"] / 2 and s["knopf"] == 38 and abs(s["abstand"] - 7) <= 0.5
                       and (s["rechts"] is None or s["rechts"] >= 0) for s in (z["kapsel"], z["schmal"]))
-              and all(s["gesperrt"] and not s["fokus"] and abs(s["breit"] - 40) <= 0.5 and abs(s["platz"] - 40) <= 0.5 and abs(s["versatz"]) <= 0.5
-                      and abs(s["lupe"]) <= 0.6 and s["radius"] >= s["hoch"] / 2 and 36 <= s["hoch"] <= 40 and s["knopf"] and abs(s["abstand"] - 6) <= 0.5
+              and all(s["gesperrt"] and not s["fokus"] and abs(s["breit"] - 38) <= 0.5 and abs(s["platz"] - 40) <= 0.5 and abs(s["versatz"] - 1) <= 0.5
+                      and abs(s["lupe"]) <= 0.6 and s["radius"] >= s["hoch"] / 2 and abs(s["hoch"] - 38) <= 0.5 and s["knopf"] == 38 and abs(s["abstand"] - 8) <= 0.5
                       and (s["rechts"] is None or s["rechts"] >= 0) for s in (z["leer"], z["text"]))
               and res["daneben"] == [0, 0] and o["breit"] == o["platz"] > 80 and o["innen"] == ["30px", "10px"] and o["lupe"] == "4px")
         return ok, f"{res}"
-    check("Mail-Suche: weichen Pillen, ist das Suchfeld samt Fläche ein runder 40-px-Knopf mit mittiger Lupe, nichts liegt unter dem Knopf der "
+    check("Mail-Suche: weichen Pillen, ist das Suchfeld samt Fläche ein runder 38-px-Knopf mit mittiger Lupe, nichts liegt unter dem Knopf der "
           "Today-Pane (leer und mit Text); mit Kapsel und mit Fokus offen", search_lupe_round, results)
 
     def search_attachment():
@@ -44295,7 +44296,7 @@ Neu
 
     def menu_toggle_button():
         # ≡ unter Windows und Linux (Fassung 5, Maintainer 17.12.2026 „gut fassung 5 passt“, Notiz des designers am
-        # Eintrag): links oben über den Kacheln an der Stelle der Ampel, 40 px rund, Mitte 44 px vom linken Rand (Mitte
+        # Eintrag): links oben über den Kacheln an der Stelle der Ampel, 38 px rund (26.12.2026), Mitte 44 px vom linken Rand (Mitte
         # der Kacheln) und auf der Linie des Seitenleisten-Knopfs (±0,5 px); die Kacheln beginnen wie am Mac 52 px unter
         # der Oberkante der Leiste. Ein echter Klick blendet die Menüleiste dauerhaft ein (wie Thunderbirds „Menu Bar“:
         # autohide weg, über xulStore gemerkt), öffnet kein App-Menü, alles rückt um ihre Höhe, ≡ mit, Symbol in der
@@ -44429,8 +44430,8 @@ Neu
         bad = []
         def platz(x, name, dy=0.0):
             e, p, b, t = x.get("eq") or {}, x.get("pin") or {}, x.get("bar") or {}, x.get("tile") or {}
-            if not (e and abs(e["cx"] - 44) <= 0.5 and e["w"] == 40 and e["h"] == 40 and x.get("radius") in ("999px", "20px")):
-                bad.append(f"{name}: ≡ nicht 40 px rund mit Mitte 44 px vom Rand ({e}, {x.get('radius')})")
+            if not (e and abs(e["cx"] - 44) <= 0.5 and e["w"] == 38 and e["h"] == 38 and x.get("radius") in ("999px", "20px")):
+                bad.append(f"{name}: ≡ nicht 38 px rund mit Mitte 44 px vom Rand ({e}, {x.get('radius')})")
             if not (p and abs(e.get("cy", 0) - p["cy"]) <= 0.5):
                 bad.append(f"{name}: ≡ nicht auf der Linie des Seitenleisten-Knopfs ({e.get('cy')} / {p.get('cy')})")
             if b and t and not (t["t"] - b["t"] >= 52 - 0.5 and abs(t["cx"] - 44) <= 0.5):
@@ -44476,7 +44477,7 @@ Neu
         if not file_ok:
             bad.append(f"File › Open fehlt: {fl}")
         return not bad, ("; ".join(bad) + " – " if bad else "") + f"{out}"
-    check("Windows/Linux: ≡ links oben über den Kacheln (40 px rund, Mitte 44 px, Linie des Seitenleisten-Knopfs) blendet die Menüleiste "
+    check("Windows/Linux: ≡ links oben über den Kacheln (38 px rund, Mitte 44 px, Linie des Seitenleisten-Knopfs) blendet die Menüleiste "
           "ein und aus wie Thunderbirds „Menu Bar“ (gemerkt, eingeschaltet in Systemfarbe), steht fest beim Aus-/Einblenden und über der "
           "schwebenden Leiste; macOS ohne ≡; File › Open auf allen Systemen", menu_toggle_button, results)
 
@@ -44543,6 +44544,94 @@ Neu
         return ok, f"{res}"
     check("Seitenleiste wie Dia 1/4: Ampel oben in der Bereiche-Leiste, Kacheln darunter und in jedem Bereich ganz sichtbar; Leiste aus → Ampel über der Ordnerliste; "
           "Bereiche-Leiste 88 px mit Kachelrand 20 px links und rechts, Linie von ganz oben rechts der Ampel", sidebar_column_top, results)
+
+    def toolbar_round_buttons():
+        # Knöpfe mit nur einem Symbol in der Toolbar-Zeile und der Today-Spalte sind Kreise 38 × 38 px (26.12.2026), jeder
+        # mitten in seinem früheren Platz (40 bzw. 44 px): Mitte aus dem Platz gerechnet, nicht aus dem Knopf. Zustände:
+        # Mail (Seitenleiste ein, aus, schwebend; mit „»“ und Lupe), Kalender, Aufgaben, Adressbuch
+        MESS = r"""
+          const R = e => e.getBoundingClientRect(), cs = e => w.getComputedStyle(e);
+          const read = () => {
+            const box = d.getElementById("unifiedToolbarContainer"), row = R(box), out = {};
+            const put = (name, e, cx, cy = row.top + 26) => {
+              const r = e && R(e);
+              if (r && r.width && cs(e).visibility != "hidden") out[name] = [r.width, r.height, r.left + r.width / 2 - cx, r.top + r.height / 2 - cy];
+            };
+            const el = id => d.getElementById(id);
+            const pin = el("spacesPinnedButton");
+            put("seitenleiste", pin, row.left + parseFloat(cs(pin).left) + 20);
+            const tog = el("mcTodayToggle");
+            if (tog) put("today", tog, row.right - parseFloat(cs(tog).right) - 20);
+            const plus = el("mcTodayNew");
+            if (plus && R(plus).width) { const f = R(plus.parentElement), p = R(plus); put("today-plus", plus, f.left + f.width / 2, p.top + p.height / 2); }
+            const search = d.querySelector('#unifiedToolbarContent > li[item-id="search-bar"]'), s = search && R(search);
+            const ov = d.querySelector("#mcToolbarOverflow > button");
+            if (ov && s) put("ueberlauf", ov, s.left - 6 - 20);
+            if (s && s.width && s.width < 42) put("lupe", search.querySelector("global-search-bar, .search-bar"), s.left + s.width / 2);
+            const neu = d.querySelector('#unifiedToolbarContent > li[item-id="new-event"]');
+            if (neu && R(neu).width) put("neu", neu.querySelector("button"), R(neu).left - parseFloat(cs(neu).marginInlineStart) + 22);
+            const head = el("mcListHeader"), h = head && R(head);
+            if (h && h.width && tm.currentTabInfo.mode.name != "mail3PaneTab") {
+              const lhPlus = head.querySelector(".mc-lh-plus"), tools = head.querySelector(".mc-lh-tools");
+              const hasPlus = lhPlus && R(lhPlus).width;
+              const cy = h.top + h.height / 2;
+              if (hasPlus) put("kontakt-plus", lhPlus, h.right - 22, cy);
+              put("mehr", tools, h.right - (hasPlus ? 44 + 8 : 0) - 20, cy);
+            }
+            const ta = el("task-actions-toolbar");
+            if (tm.currentTabInfo.mode.name == "tasks" && ta && R(ta).width) {
+              put("aufgabe-fenster", el("mcTaskOpenWindow"), R(ta).right - 40 - 6 - 20);
+              put("aufgabe-mehr", el("mcTaskMore"), R(ta).right - 20);
+            }
+            const lh = head && R(head);
+            return { k: out, titel: lh && lh.width ? [lh.left - (R(pin).left + R(pin).width / 2), lh.left - R(pin).right] : null };
+          };
+"""
+        out = {}
+        def lese(name):
+            out[name] = m.js(MESS + "await ruhig(500); return read();")
+        def zeiger(x):
+            m.pointer([{"type": "pointerMove", "x": 400, "y": 420, "origin": "viewport", "duration": 30},
+                       {"type": "pointerMove", "x": x, "y": 420, "origin": "viewport", "duration": 30}])
+        try:
+            m.js("""await toMail(); await groesse(1400, 850, 600);
+              if (!w.TodayPane.isVisible) { d.getElementById("mcTodayToggle").click(); await ruhig(1200); } return 1;""")
+            lese("mail")
+            m.js("await groesse(1100, 800, 1200); return 1;")
+            lese("mail schmal")
+            m.js("""await groesse(1400, 850, 600); if (!w.gSpacesToolbar.isHidden) d.getElementById("spacesPinnedButton").click();
+              await bis(() => w.gSpacesToolbar.isHidden && !w.__mcSpacesAnimating && !tm.currentAbout3Pane.__mcAnimating, "Seitenleiste aus", 3000);
+              await ruhig(600); return 1;""")
+            lese("seitenleiste aus")
+            zeiger(900); zeiger(1)
+            m.js('try { await bis(() => w.__mcSideFloatState?.() == "on", "schwebt", 3000); } catch {} await ruhig(400); return 1;')
+            lese("schwebend")
+            out["schwebt"] = m.js('return w.__mcSideFloatState?.() == "on";')
+            zeiger(900)
+            m.js("""try { await bis(() => w.__mcSideFloatState?.() != "on", "weg", 2500); } catch {}
+              d.getElementById("spacesPinnedButton").click();
+              await bis(() => !w.gSpacesToolbar.isHidden && !w.__mcSpacesAnimating && !tm.currentAbout3Pane.__mcAnimating, "Seitenleiste wieder da", 3000);
+              await toCalendar(); return 1;""")
+            lese("kalender")
+            m.js('tm.openTab("tasks", {}); await ruhig(1500); return 1;')
+            lese("aufgaben")
+            m.js('tm.openTab("addressBookTab", {}); await ruhig(1500); return 1;')
+            lese("adressbuch")
+        finally:
+            m.js("""if (w.gSpacesToolbar.isHidden) { d.getElementById("spacesPinnedButton").click(); await ruhig(900); }
+              for (const t of [...tm.tabInfo].slice(1)) tm.closeTab(t); await toMail(); return 1;""")
+        noetig = {"mail": ["seitenleiste", "today", "today-plus"], "mail schmal": ["seitenleiste", "today", "ueberlauf", "lupe"],
+                  "seitenleiste aus": ["seitenleiste", "today"], "schwebend": ["seitenleiste", "today"], "kalender": ["seitenleiste", "neu"],
+                  "aufgaben": ["seitenleiste", "today", "neu", "mehr"], "adressbuch": ["seitenleiste", "today", "mehr", "kontakt-plus"]}
+        fehlt = [f"{z}: {k}" for z, ks in noetig.items() for k in ks if k not in out[z]["k"]]
+        falsch = {f"{z}: {k}": [round(x, 2) for x in v] for z in noetig for k, v in out[z]["k"].items()
+                  if abs(v[0] - 38) > 0.5 or abs(v[1] - 38) > 0.5 or abs(v[2]) > 0.6 or abs(v[3]) > 0.6}
+        # Titel über der Liste bei ausgeblendeter Seitenleiste: wie bisher 32 px rechts der Knopfmitte (136), nie darunter
+        titel = out["seitenleiste aus"].get("titel")
+        ok = not fehlt and not falsch and out["schwebt"] and bool(titel) and abs(titel[0] - 32) <= 0.6 and titel[1] >= 0
+        return ok, f"fehlt {fehlt}, abweichend {falsch}, schwebt {out['schwebt']}, Titel {titel}" + ("" if ok else f" – {out}")
+    check("Toolbar: Knöpfe mit nur einem Symbol sind Kreise 38 × 38 px mitten in ihrem Platz (Seitenleisten- und Today-Knopf, „+“, „…“, „»“, Lupe), "
+          "auch bei schwebender Seitenleiste", toolbar_round_buttons, results)
 
     def toolbar_row_center():
         # Toolbar-Zeile wie Apple Mail: immer 52 px hoch, alles darin senkrecht mittig auf der Linie der Ampel (Mitte

@@ -31,6 +31,8 @@ export const TEILE = {
   "lesen.js": ["decorateAttachments", "hookComposeApple", "COMPOSE_FORMAT_PREF"],
   "menues.js": ["hookMenubar", "hookNewTabMenus"],
   "adressbuch.js": ["hookLastContact"],
+  "kontostatus.js": ["KontoStatus", "kontoZustand"],
+  "statusbaustein.js": ["StatusBaustein", "statusAnzeige"],
 };
 
 // Teile von CardEnhancer: Klasse im Teil → einige ihrer Methoden

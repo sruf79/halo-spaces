@@ -26,3 +26,90 @@ test("Zoom: eine Raste am Mausrad zoomt gleich weit, auch wenn Windows die Zeile
   // Strg + Mausrad (Windows, Linux) ebenso
   assert.equal(mailZoomStep(1, { deltaY: -6, deltaMode: 1 }), mailZoomStep(1, { deltaY: -3, deltaMode: 1 }));
 });
+
+test("Zoom: die eingeblendete Stufe steht in ganzen Prozent im Zahlenformat der Sprache", () => {
+  const { zoomPercentText } = lade();
+  assert.equal(zoomPercentText(1.25, "en-US"), "125%");
+  assert.equal(zoomPercentText(1.254, "de-DE"), "125 %");
+  assert.equal(zoomPercentText(0.5, "fr-FR").replace(/\D/g, ""), "50");
+  assert.equal(zoomPercentText(1, "de-DE"), "100 %");
+});
+
+// ⌘+, ⌘−, ⌘0: Thunderbird (auch ESR 153) übergibt ZoomManager den Mailtext #messagepane selbst
+// (about3Pane.js cmd_fullZoom* über visibleMessagePaneBrowser, messageWindow.js getBrowser, mailTabs.js tab.browser)
+function zoomAttrappen({ mitKonversation }) {
+  const aufrufe = [];
+  const box = { isConnected: true, classList: { contains: () => false }, getClientRects: () => [{}], getBoundingClientRect: () => ({ left: 0, top: 0, width: 400, height: 300 }) };
+  const conv = { box, win: { mozInnerScreenX: 0, mozInnerScreenY: 0 }, zoomCards: (b, z) => aufrufe.push(["karten", z]) };
+  // Browser mit about:message (Leseansicht: Kind von #messagePane, Fenster: Kind des Stapels)
+  const aussen = { id: "messageBrowser", parentNode: mitKonversation ? { __mcConversation: conv } : {} };
+  const mp = { id: "messagepane", ownerDocument: { defaultView: { frameElement: aussen, top: null } }, isConnected: true, browsingContext: { fullZoom: 1 } };
+  aussen.contentDocument = { getElementById: id => (id == "messagepane" ? mp : null) };
+  const zm = { getZoomForBrowser: () => 1.1, useFullZoomForBrowser: () => true };
+  return { aufrufe, mp, aussen, conv, zm };
+}
+
+test("Zoom: ⌘+ mit dem Mailtext als Browser zoomt die Karten einer Konversation mit", () => {
+  const { mailZoomCommand } = lade();
+  const { aufrufe, mp, zm } = zoomAttrappen({ mitKonversation: true });
+  mailZoomCommand({}, zm, mp);
+  assert.deepEqual(aufrufe, [["karten", 1.1]]);
+});
+
+test("Zoom: ⌘+ mit dem Mailtext als Browser erreicht die Einzelmail (keine Rückkehr vorab, Stufe am Mailtext)", () => {
+  const { mailZoomCommand } = lade();
+  const { aufrufe, mp, zm } = zoomAttrappen({ mitKonversation: false });
+  mailZoomCommand({}, zm, mp);
+  assert.deepEqual(aufrufe, []);
+  assert.equal(mp.browsingContext.fullZoom, 1.1);
+});
+
+test("Zoom: Browser mit about:message findet weiter Mailtext und Konversation, Webseite und Sammelansicht nichts", () => {
+  const { zoomTargets } = lade();
+  const { mp, aussen, conv } = zoomAttrappen({ mitKonversation: true });
+  assert.equal(zoomTargets(mp).mp, mp);
+  assert.equal(zoomTargets(mp).conv, conv);
+  assert.equal(zoomTargets(aussen).mp, mp);
+  assert.equal(zoomTargets(aussen).conv, conv);
+  assert.equal(zoomTargets({ id: "webBrowser", contentDocument: null }).mp, null);
+  assert.equal(zoomTargets({ id: "multiMessageBrowser", contentDocument: { getElementById: () => null } }).mp, null);
+  assert.equal(zoomTargets(null).mp, null);
+});
+
+test("Zoom: ⌘+ bei zugeklapptem Faden (Thunderbird zoomt seine Zusammenfassung unter den Karten) zoomt die Karten", () => {
+  const { mailZoomCommand, zoomTargets } = lade();
+  const { aufrufe, aussen, conv, zm } = zoomAttrappen({ mitKonversation: true });
+  const sammel = { id: "multiMessageBrowser", parentNode: aussen.parentNode, contentDocument: { getElementById: () => null } };
+  assert.equal(zoomTargets(sammel).conv, conv);
+  mailZoomCommand({}, zm, sammel);
+  assert.deepEqual(aufrufe, [["karten", 1.1]]);
+  // ohne Karten bleibt die Zusammenfassung Thunderbirds Sache
+  conv.box.getClientRects = () => [];
+  mailZoomCommand({}, zm, sammel);
+  assert.equal(aufrufe.length, 1);
+});
+
+test("Zoom: ⌘+ bei zugeklapptem Faden rechnet von der Stufe der Karten (150 % wird größer, nicht 110 %)", () => {
+  const { mailZoomCommand, zoomCommandBase } = lade();
+  const { aufrufe, aussen } = zoomAttrappen({ mitKonversation: true });
+  // Thunderbirds Zusammenfassung unter den Karten: niemand gleicht ihre Stufe an, sie steht auf 100 %
+  const sammel = { id: "multiMessageBrowser", parentNode: aussen.parentNode, fullZoom: 1, contentDocument: { getElementById: () => null } };
+  // wie ZoomManager: enlarge nimmt die nächste Stufe nach der des übergebenen Browsers
+  const stufen = [1, 1.1, 1.2, 1.33, 1.5, 1.7, 2];
+  const zm = {
+    getZoomForBrowser: b => b.fullZoom, setZoomForBrowser: (b, z) => (b.fullZoom = z), useFullZoomForBrowser: () => true,
+    enlarge(b) {
+      const z = this.getZoomForBrowser(b);
+      this.setZoomForBrowser(b, stufen.find(s => s > z + 0.005) ?? z);
+    },
+  };
+  // Karten stehen auf 150 % (Mail auf 150 % gestellt oder Pinch)
+  zoomCommandBase(zm, sammel, 1.5);
+  zm.enlarge(sammel);
+  mailZoomCommand({}, zm, sammel);
+  assert.deepEqual(aufrufe, [["karten", 1.7]]);
+  // Einzelmail und Webseite bleiben unberührt
+  const web = { id: "webBrowser", fullZoom: 1, contentDocument: null };
+  zoomCommandBase(zm, web, 1.5);
+  assert.equal(web.fullZoom, 1);
+});

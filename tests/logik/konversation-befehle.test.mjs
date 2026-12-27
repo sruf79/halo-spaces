@@ -246,6 +246,31 @@ test("Konversation: von Hand auf ungelesen gesetzte Karte liest das Blättern ni
   assert.equal(k.__mcSeen, true);
 });
 
+// Alt+↓ in der Mailliste, nachdem hookCardCommands sein Merkzeichen conv.menuOpen (offenes Rechtsklick-Menü) gesetzt
+// hat: die Taste umrandet die oberste Karte. Vorher hieß die Prüfung „Menü offen?“ der Tasten ebenfalls menuOpen und
+// wurde vom Merkzeichen überdeckt, jede Taste brach mit „this.menuOpen is not a function“ ab und Löschen traf die Liste
+test("Konversation: Alt+↓ wählt die Karte auch mit dem Merkzeichen des Rechtsklick-Menüs", () => {
+  const cc = { doCommand() {}, isCommandEnabled: () => true };
+  const { conv, box } = leseansicht(cc);
+  assert.equal(conv.menuOpen, false);
+  conv.pane.contains = () => false;
+  box.getBoundingClientRect = () => ({ top: 0, bottom: 600, height: 600 });
+  box.scrollTop = 0;
+  box.scrollTo = () => {};
+  box.append = () => {};
+  box.cards.forEach((c, i) => {
+    c.getBoundingClientRect = () => ({ top: i * 200, bottom: i * 200 + 190 });
+    c.querySelector = () => null;
+  });
+  const liste = { nodeType: 1, closest: sel => (sel == "#threadTree" ? liste : null), ownerDocument: null };
+  const ev = { key: "ArrowDown", altKey: true, target: liste, defaultPrevented: false, preventDefault() {
+    this.defaultPrevented = true;
+  }, stopPropagation() {} };
+  conv.onCardKey(ev, false);
+  assert.equal(ev.defaultPrevented, true);
+  assert.deepEqual(box.cards.map(c => c.classList.contains("mc-selected")), [true, false, false]);
+});
+
 // „Als gelesen markieren“ während die Karten laden: das Sicherheitsnetz nimmt es nicht zurück (Nachtrag zu Uxqe4)
 test("Konversation: von Hand gelesen bleibt gelesen, auch wenn die Karte noch lädt (Karte und Liste)", () => {
   // Befehl auf der Karte

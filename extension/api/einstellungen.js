@@ -77,7 +77,7 @@ function hookAppearanceChoice(cw, restorers = null) {
   const list = doc.createXULElement("radiogroup");
   list.id = "mcAppearance";
   list.className = "indent appearance-options mc-appearance-tiles";
-  for (const [value, text, tip] of [["light", tr("Light")], ["dark", tr("Dark")], ["auto", tr("Auto"), tr(IS_MAC ? "Automatic (like macOS)" : "Automatic (like the system)")]]) {
+  for (const [value, text, tip] of [["light", tr("Light")], ["dark", tr("Dark")], ["auto", tr("System"), tr("Same as the system")]]) {
     const item = doc.createXULElement("radio");
     item.id = `mcAppearance-${value}`;
     item.setAttribute("value", value);
@@ -1144,6 +1144,9 @@ function hookPrefLabelColons(cw, restorers = null) {
 const FIELD_SEL = 'input:not([type="checkbox"], [type="radio"], [type="hidden"], [type="button"], [type="submit"], [type="reset"], [type="image"]), menulist, select:not([multiple], [size]), textarea, search-textbox';
 const colonDocs = new Set();
 function colonLabelText(el) {
+  if (el.localName == "moz-input-password" || el.localName == "moz-input-text") {
+    return ["label", el.getAttribute("label")];
+  }
   if (el.localName == "checkbox" || el.localName == "radio") {
     return ["label", el.getAttribute("label")];
   }
@@ -1156,6 +1159,9 @@ function colonLabelText(el) {
   return [null, null];
 }
 function isFieldLabel(el) {
+  if (el.localName == "moz-input-password" || el.localName == "moz-input-text") {
+    return true;
+  }
   const doc = el.ownerDocument;
   const isField = e => !!e && (e.matches(FIELD_SEL) || !!e.firstElementChild?.matches(FIELD_SEL));
   const shown = e => !e.hidden && !e.hasAttribute("hidden") && e.ownerDocument.defaultView?.getComputedStyle(e)?.display != "none";
@@ -1190,7 +1196,7 @@ function isFieldLabel(el) {
   return isField(next);
 }
 function fixFieldColons(doc, changed) {
-  for (const el of doc.querySelectorAll("label, th, checkbox, radio")) {
+  for (const el of doc.querySelectorAll("label, th, checkbox, radio, moz-input-password, moz-input-text")) {
     if (el.closest("menupopup, menulist, tree, richlistitem, #MsgHeadersToolbar") ||
         (el.localName == "label" && el.parentElement?.closest("checkbox, radio"))) {
       continue;
@@ -1213,6 +1219,88 @@ function fixFieldColons(doc, changed) {
     }
   }
 }
+// Aktivitätsfenster wie Apple Mail „Activity“: Titel, erste Größe 300 × 165 (nur ohne gemerkte Größe), Laufendes
+// über Beendetem, leerer Zustand, „Clear List“ nur mit Beendetem; dazu der Balken-Fehler von Thunderbird
+// (onProgressChanged nimmt den ersten Balken des Fensters statt den eigenen). Aussehen: userChrome.css „Aktivitäten“
+function hookActivityWindow(win) {
+  const url = "chrome://messenger/content/activity.xhtml";
+  const root = win.document.documentElement;
+  if (root && !Services.xulStore.hasValue(url, "activityManager", "width")) {
+    root.setAttribute("width", "300");
+    root.setAttribute("height", "165");
+  }
+  win.addEventListener("DOMContentLoaded", () => {
+    const doc = win.document;
+    doc.querySelector("title")?.removeAttribute("data-l10n-id");
+    doc.title = tr("Activity");
+    const view = doc.getElementById("activityView");
+    if (!view) {
+      return;
+    }
+    view.setAttribute("mc-empty", tr("No activity"));
+    const meterOf = li => li.querySelector(":scope > progress.progressmeter");
+    const running = li => !!(meterOf(li) && !meterOf(li).hidden);
+    const eigenerWert = li => li.activityListener.onProgressChanged(li.activity, li.activity.lastStatusText,
+      li.activity.workUnitComplete, li.activity.totalWorkUnits);
+    const tidy = () => {
+      const items = [...view.querySelectorAll("li[is='activity-process-item']")];
+      let neu = false;
+      for (const li of items) {
+        const meter = meterOf(li);
+        if (meter && !li.__mcFixed) {
+          li.__mcFixed = true;
+          neu = true;
+          li.activityListener.onProgressChanged = (act, statusText, done, total) => {
+            if (total == 0) {
+              meter.removeAttribute("value");
+            } else {
+              meter.value = (100.0 * done) / total;
+            }
+            li.statusText = statusText;
+          };
+        }
+        const text = li.querySelector(".displayText");
+        if (text) {
+          text.title = text.textContent;
+        }
+      }
+      // Beim Einfügen einer Zeile lief noch Thunderbirds alter Listener und schrieb ihren Wert in den ersten Balken
+      // des Fensters: dann alle korrigierten Zeilen einmal auf ihren eigenen Wert setzen, nicht nur die neue
+      if (neu) {
+        for (const li of items) {
+          if (li.__mcFixed) {
+            try {
+              eigenerWert(li);
+            } catch (e) {
+              debugLog("activity value", String(e).slice(0, 120));
+            }
+          }
+        }
+      }
+      for (const li of view.querySelectorAll("li.activityitem")) {
+        li.toggleAttribute("mc-run", running(li));
+      }
+      const cards = [];
+      for (const li of [...view.children].filter(c => c.localName == "li")) {
+        const run = li.classList.contains("activitygroup") ? [...li.querySelectorAll("li.activityitem")].some(running) : running(li);
+        li.toggleAttribute("mc-run", run);
+        li.toggleAttribute("mc-card", !run);
+        li.removeAttribute("mc-top");
+        li.removeAttribute("mc-bottom");
+        if (!run) {
+          cards.push(li);
+        }
+      }
+      cards[0]?.setAttribute("mc-top", "");
+      cards.at(-1)?.setAttribute("mc-bottom", "");
+      doc.getElementById("activityContainer")?.toggleAttribute("mc-clearable",
+        [...view.querySelectorAll("li.activityitem")].some(li => !running(li)));
+    };
+    new win.MutationObserver(tidy).observe(view, { childList: true, subtree: true, attributes: true, attributeFilter: ["hidden"] });
+    tidy();
+  }, { once: true });
+}
+
 function hookFieldColons(win) {
   const doc = win.document;
   if (!doc?.documentElement || doc.__mcFieldColons) {

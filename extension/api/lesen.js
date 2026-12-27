@@ -497,6 +497,175 @@ function hookZoomWheel(target, current, zoom) {
   return () => target.removeEventListener("wheel", onWheel, options);
 }
 
+// Zoomstufe als Text im Zahlenformat der Sprache, ganze Prozent („125 %“, englisch „125%“)
+function zoomPercentText(z, locale) {
+  return new Intl.NumberFormat(locale, { style: "percent", maximumFractionDigits: 0 }).format(z);
+}
+
+// Zoomstufe der Mailansicht kurz einblenden (Vorgabe des designers 23.12.2026): Kapsel mit nur der Zahl, waagrecht mittig
+// über dem Bereich, in dem der Mailtext scrollt (area: Mailtext bzw. Kasten der Konversation), 12 px unter seiner
+// Oberkante, im obersten Fenster. Weiterzoomen ändert nur die Zahl; 1 s nach der letzten Änderung blendet sie aus.
+// Vorleseprogramme bekommen nur den Endwert (unsichtbare Statuszeile, erst beim Ausblenden gefüllt)
+function showMailZoom(area, z) {
+  try {
+    const top = area?.ownerDocument?.defaultView?.top;
+    const d = top?.document;
+    if (!d?.documentElement || !area.isConnected) {
+      return;
+    }
+    const r = area.getBoundingClientRect();
+    let x = r.left + r.width / 2, y = r.top;
+    for (let v = area.ownerDocument.defaultView; v && v != top && v.frameElement; v = v.parent) {
+      const f = v.frameElement.getBoundingClientRect();
+      x += f.left;
+      y += f.top;
+    }
+    let el = d.getElementById("mcZoomInfo");
+    if (!el) {
+      el = d.createElementNS("http://www.w3.org/1999/xhtml", "div");
+      el.id = "mcZoomInfo";
+      const num = d.createElementNS("http://www.w3.org/1999/xhtml", "span");
+      num.className = "mc-zi-num";
+      num.setAttribute("aria-hidden", "true");
+      const live = d.createElementNS("http://www.w3.org/1999/xhtml", "span");
+      live.className = "mc-zi-live";
+      live.setAttribute("role", "status");
+      el.append(num, live);
+      d.documentElement.append(el);
+    }
+    const text = zoomPercentText(z, Services.locale.appLocaleAsBCP47);
+    el.querySelector(".mc-zi-num").textContent = text;
+    el.style.left = `${Math.round(x)}px`;
+    el.style.top = `${Math.round(y + 12)}px`;
+    el.setAttribute("mc-show", "");
+    top.clearTimeout(el.__mcTimer);
+    el.__mcTimer = top.setTimeout(() => {
+      el.removeAttribute("mc-show");
+      el.querySelector(".mc-zi-live").textContent = text;
+    }, 1000);
+  } catch (e) {
+    log("zoom info error", String(e).slice(0, 120));
+  }
+}
+
+// Kapsel der Zoomstufe sofort entfernen (Mail- oder Tabwechsel)
+function hideMailZoom(top) {
+  const el = top?.document?.getElementById("mcZoomInfo");
+  if (el) {
+    top.clearTimeout(el.__mcTimer);
+    el.remove();
+  }
+}
+
+// ⌘+, ⌘−, ⌘0 und Menü View › Zoom laufen über Thunderbirds ZoomManager des Fensters: nach dem Original die Stufe zeigen
+// (auch am Anschlag und bei ⌘0), nur wenn eine Mail zu sehen ist. Zeigt die Leseansicht (oder das Mailfenster) eine Konversation, zoomt die
+// Taste deren Karten (Thunderbird zoomte nur die verdeckte Einzelansicht darunter). Beim Abschalten gelten wieder
+// Thunderbirds Methoden
+function hookZoomCommands(top) {
+  const zm = top?.ZoomManager;
+  if (!zm || top.__mcZoomCmd) {
+    return;
+  }
+  top.__mcZoomCmd = true;
+  const saved = {};
+  for (const name of ["enlarge", "reduce", "reset"]) {
+    const orig = zm[name];
+    if (typeof orig != "function") {
+      continue;
+    }
+    saved[name] = Object.getOwnPropertyDescriptor(zm, name) || null;
+    zm[name] = function (browser, ...rest) {
+      try {
+        zoomCommandBase(zm, browser || top.getBrowser?.());
+      } catch (e) {
+        log("zoom command error", String(e).slice(0, 120));
+      }
+      const result = orig.call(this, browser, ...rest);
+      try {
+        mailZoomCommand(top, zm, browser || top.getBrowser?.());
+      } catch (e) {
+        log("zoom command error", String(e).slice(0, 120));
+      }
+      return result;
+    };
+  }
+  const hide = () => hideMailZoom(top);
+  const tabs = top.document.getElementById("tabmail")?.tabContainer;
+  tabs?.addEventListener("TabSelect", hide);
+  // neue Mail in der Leseansicht bzw. im Fenster (die Karten der Konversation halten ihr „MsgLoaded“ selbst an)
+  top.addEventListener("MsgLoaded", hide);
+  onStop(top, () => {
+    for (const [name, desc] of Object.entries(saved)) {
+      if (desc) {
+        Object.defineProperty(zm, name, desc);
+      } else {
+        delete zm[name];
+      }
+    }
+    tabs?.removeEventListener("TabSelect", hide);
+    top.removeEventListener("MsgLoaded", hide);
+    hideMailZoom(top);
+    delete top.__mcZoomCmd;
+  });
+}
+
+// Mailtext und Konversation zum Browser, den Thunderbird zoomt. Thunderbird (auch ESR 153) übergibt den Mailtext
+// #messagepane selbst (Leseansicht über visibleMessagePaneBrowser, Mail im Tab, eigenes Mailfenster); ältere Aufrufe
+// den Browser mit about:message. Die Konversation hängt am Elternelement des Browsers mit about:message (Leseansicht:
+// #messagePane, eigenes Fenster: dessen Stapel). Zugeklappter Faden: Thunderbird zoomt seine Zusammenfassung
+// (#multiMessageBrowser, auch Kind von #messagePane) unter den Karten
+function zoomTargets(browser) {
+  if (browser?.id == "multiMessageBrowser") {
+    return { mp: null, conv: browser.parentNode?.__mcConversation || null };
+  }
+  const mp = browser?.id == "messagepane" ? browser : browser?.contentDocument?.getElementById?.("messagepane");
+  if (!mp) {
+    return { mp: null, conv: null };
+  }
+  const outer = mp.ownerDocument.defaultView?.frameElement;
+  return { mp, conv: outer?.parentNode?.__mcConversation || null };
+}
+
+// Karten einer Konversation stehen sichtbar über der Mailansicht
+function cardsShown(box) {
+  return !!box?.isConnected && !box.classList.contains("mc-stack") && box.getClientRects().length > 0;
+}
+
+// Vor ⌘+ und ⌘− bei zugeklapptem Faden mit Karten: Thunderbird rechnet die nächste Stufe von der seiner verdeckten
+// Zusammenfassung, die nichts angleicht (stand auf 100 %, Karten auf 150 %: ⌘+ ergab 110 %, die Karten wurden
+// kleiner); darum zuerst die Stufe der Karten (z) übernehmen
+function zoomCommandBase(zm, browser, z = MAIL_ZOOM) {
+  if (browser?.id != "multiMessageBrowser" || !cardsShown(zoomTargets(browser).conv?.box)) {
+    return;
+  }
+  if (Math.abs(zm.getZoomForBrowser(browser) - z) >= 0.005) {
+    zm.setZoomForBrowser(browser, z);
+  }
+}
+
+function mailZoomCommand(top, zm, browser) {
+  const { mp, conv } = zoomTargets(browser);
+  if (!mp && !conv) {
+    return; // Webseite, Einstellungen, mehrere Mails
+  }
+  // „Zoom Text Only“: getZoomForBrowser liefert dann textZoom
+  const z = zm.getZoomForBrowser(browser);
+  const box = conv?.box;
+  if (cardsShown(box)) {
+    const r = box.getBoundingClientRect(), win = conv.win;
+    conv.zoomCards(box, z, { screenX: win.mozInnerScreenX + r.left + r.width / 2, screenY: win.mozInnerScreenY + r.top + r.height / 2 });
+    return;
+  }
+  if (!mp) {
+    return; // Zusammenfassung ohne Karten
+  }
+  // der Mailtext folgt der Stufe (nach Pinch stand er sonst auf einer anderen als die Ansicht, ⌘0 schien wirkungslos)
+  if (zm.useFullZoomForBrowser(browser) && mp.browsingContext && Math.abs((mp.browsingContext.fullZoom || 1) - z) >= 0.005) {
+    mp.browsingContext.fullZoom = z;
+  }
+  showMailZoom(mp, z);
+}
+
 // Wirksame Stufe eines Mailtexts, gemessen: Thunderbird rundet die eingestellte (fullZoom) auf ganze Teiler, unter
 // Linux wirkt 1,24 wie 1,25. Lagen im gezoomten Text rechnen mit dieser Stufe in Pixel des Fensters um
 function mailZoomWirksam(mp) {
@@ -585,6 +754,7 @@ function zoomMessagePane(mp, z1, event) {
     a.scrollY = iw.scrollY;
     doc.__mcZoomStelle = a;
   } catch {} // gewollt: Mail inzwischen gewechselt
+  showMailZoom(mp, z1);
 }
 
 function applyMailZoom(target) {
@@ -595,6 +765,8 @@ function applyMailZoom(target) {
     if (!mp || !cwin) {
       return;
     }
+    // Tasten und Menü View › Zoom: Stufe einblenden (einmal je Fenster)
+    hookZoomCommands(cwin.top);
     // Pinch und ⌘ + Rad: einmal je Mailansicht (die Ereignisse des Mailtexts steigen zum Browser-Element auf); in den
     // Karten hört der Kasten der Konversation
     if (!mp.__mcPinch && !doc.documentElement.hasAttribute("mc-conv-card")) {
@@ -776,23 +948,41 @@ function hookFindbarDone(doc) {
   }
 }
 
-// Glasrand mit Schattenkante (Maintainer 23.11.2026, Variante A und B): wo
-// Inhalt unter einer festen Kante weiterläuft (Symbolleiste, Mailkopf),
-// markiert data-mc-scrolled den gescrollten Zustand; Glasrand und Schatten
-// zeichnet das Stilblatt nur dann, ganz oben nichts. Scroll-Ereignisse von
-// Elementen steigen nicht auf, darum im Einfangen am Dokument; das Attribut
-// sitzt am gescrollten Element selbst (Liste, Unterhaltung, Kontaktliste).
-function hookScrollEdge(doc, selector) {
+// Stärke des leisen Schattens beim Scrollen (Maintainer 18.12.2026, alle
+// Bereiche): min(1, Weg / 12 px), auf zwei Stellen gerundet (gebrochene
+// Scrollwege unter Windows und Linux), unter 0 gleich 0. 1 px ergibt 0,08.
+function edgeStrength(px) {
+  const weg = Math.max(0, Number(px) || 0);
+  return Math.round(Math.min(1, weg / 12) * 100) / 100;
+}
+
+// Raster von Woche und Tag (nicht die gedrehte Tagesansicht): scrollt unter dem festen Kopf
+const MULTIDAY_EDGE_SELECTOR = ":is(#day-view, #week-view) .multiday-grid:not(.multiday-grid-rotated)";
+
+// Leiser Schatten beim Scrollen (Maintainer 18.12.2026: „ich möchte variante 1
+// mit dem leisen schatten für alle bereiche“): wo Inhalt unter einer festen
+// Kante weiterläuft (Symbolleiste, Kopf einer Liste), markiert data-mc-scrolled
+// den gescrollten Zustand, --mc-edge-k die Stärke (edgeStrength, nur bei
+// geändertem Wert geschrieben: nach 12 px kostet weiteres Scrollen nichts).
+// Den Schatten zeichnet das Stilblatt nur dann, ganz oben nichts. Scroll-
+// Ereignisse von Elementen steigen nicht auf, darum im Einfangen am Dokument;
+// Attribut und Stärke sitzen am gescrollten Element selbst (Liste,
+// Unterhaltung, Kontaktliste). Eigener Merkname (__mcEdgeK): ein Lauscher einer
+// älteren Fassung (Update ohne Neustart) setzt nur das Attribut und schadet
+// daneben nicht; restorers (mit push) baut den Lauscher wieder ab.
+function hookScrollEdge(doc, selector, restorers) {
   if (!doc) {
     return;
   }
   // mehrere Aufrufe (Mailliste, Aufgaben) sammeln ihre Auswahl an einem Lauscher
-  if (doc.__mcScrollEdge) {
-    doc.__mcScrollEdge.push(selector);
+  if (doc.__mcEdgeK) {
+    if (!doc.__mcEdgeK.includes(selector)) {
+      doc.__mcEdgeK.push(selector);
+    }
     return;
   }
-  const selectors = doc.__mcScrollEdge = [selector];
-  doc.addEventListener("scroll", event => {
+  const selectors = doc.__mcEdgeK = [selector];
+  const onScroll = event => {
     const el = event.target;
     if (el?.nodeType == 1 && selectors.some(sel => el.matches(sel))) {
       const on = el.scrollTop > 0;
@@ -801,35 +991,103 @@ function hookScrollEdge(doc, selector) {
         // (Listen 2 px): um ihn zurück an die Kante
         el.style.setProperty("--mc-edge-top", `-${el.ownerDocument.defaultView.getComputedStyle(el).paddingTop}`);
       }
+      const k = String(edgeStrength(el.scrollTop));
+      setVar(el, "--mc-edge-k", k);
+      // Kreuzung am Teiler Liste → Unterhaltung: der Teiler ist kein Elternteil
+      // der Unterhaltung, er bekommt die Stärke eigens
+      if (el.id == "mcConversation") {
+        setVar(doc.getElementById("messagePaneSplitter"), "--mc-edge-k", k);
+      }
       el.toggleAttribute("data-mc-scrolled", on);
     }
-  }, { capture: true, passive: true });
+  };
+  doc.addEventListener("scroll", onScroll, { capture: true, passive: true });
+  restorers?.push(() => {
+    doc.removeEventListener("scroll", onScroll, { capture: true });
+    if (doc.__mcEdgeK == selectors) {
+      delete doc.__mcEdgeK;
+    }
+  });
 }
 
-// Einzelne Mail: der Text scrollt im Inhaltsfenster unter dem festen Mailkopf.
-// Dessen Ereignisse kommen am Browser-Element an (Ereignis-Eltern des
-// Inhalts); das Attribut sitzt an #messagepanebox. Neue Mail: zurück auf oben.
-function hookMessageScrollEdge(doc) {
-  if (!doc || doc.__mcMessageEdge) {
+// Inhalt in einem Browser-Element unter einer festen Kante (einzelne Mail unter
+// dem Mailkopf, Chatverlauf unter der Symbolleiste): die Ereignisse kommen am
+// Browser-Element an (Ereignis-Eltern des Inhalts); Attribut und Stärke
+// (--mc-edge-k, edgeStrength) sitzen an box, die Oberkante des Inhalts in box
+// als --mc-pane-top (nur gescrollt gemessen). Neuer Inhalt (load): zurück auf
+// den Wert des Inhalts. resize: Größenänderung von Browser und box (eine
+// Hinweisleiste darüber schiebt die Oberkante ohne Scroll-Ereignis) misst neu.
+function hookBrowserScrollEdge(pane, box, restorers, { resize = false } = {}) {
+  if (!pane || !box || pane.__mcBrowserEdge) {
+    return;
+  }
+  pane.__mcBrowserEdge = true;
+  const mark = () => {
+    const y = pane.contentWindow?.scrollY || 0, on = y > 0;
+    if (on) {
+      // Oberkante des Inhalts in box (darüber liegt der Kopf)
+      const top = pane.getBoundingClientRect().top - box.getBoundingClientRect().top;
+      setVar(box, "--mc-pane-top", `${Math.round(top * 100) / 100}px`);
+    }
+    setVar(box, "--mc-edge-k", String(edgeStrength(y)));
+    box.toggleAttribute("data-mc-scrolled", on);
+  };
+  pane.addEventListener("scroll", mark, { capture: true, passive: true });
+  pane.addEventListener("DOMContentLoaded", mark, true);
+  pane.addEventListener("load", mark, true);
+  const ro = resize && pane.ownerDocument.defaultView?.ResizeObserver ? new pane.ownerDocument.defaultView.ResizeObserver(mark) : null;
+  ro?.observe(pane);
+  restorers?.push(() => {
+    pane.removeEventListener("scroll", mark, { capture: true });
+    pane.removeEventListener("DOMContentLoaded", mark, true);
+    pane.removeEventListener("load", mark, true);
+    ro?.disconnect();
+    delete pane.__mcBrowserEdge;
+  });
+}
+
+// Einzelne Mail: der Text scrollt im Inhaltsfenster unter dem festen Mailkopf;
+// Attribut und Stärke sitzen an #messagepanebox. Eigener Merkname wie bei hookScrollEdge.
+function hookMessageScrollEdge(doc, restorers) {
+  if (!doc || doc.__mcMessageEdgeK) {
     return;
   }
   const pane = doc.getElementById("messagepane"), box = doc.getElementById("messagepanebox");
   if (!pane || !box) {
     return;
   }
-  doc.__mcMessageEdge = true;
-  const mark = () => {
-    const on = (pane.contentWindow?.scrollY || 0) > 0;
-    if (on) {
-      // Oberkante des Textes in #messagepanebox (darüber liegt der Mailkopf)
-      const top = pane.getBoundingClientRect().top - box.getBoundingClientRect().top;
-      box.style.setProperty("--mc-pane-top", `${Math.round(top * 100) / 100}px`);
+  doc.__mcMessageEdgeK = true;
+  hookBrowserScrollEdge(pane, box, restorers);
+  restorers?.push(() => {
+    delete doc.__mcMessageEdgeK;
+  });
+}
+
+// Chat: der Verlauf der offenen Unterhaltung (Browser in .conv-top des
+// chat-conversation) und die früheren Unterhaltungen (#conv-log-browser) laufen
+// unter der Symbolleiste; derselbe leise Schatten wie bei der einzelnen Mail
+// (Variante R, Board R01cg). Jede Unterhaltung hat ihren eigenen Browser und
+// damit ihren Wert; neue Unterhaltungen holt der Beobachter nach.
+function hookChatScrollEdge(doc, restorers) {
+  const box = doc?.getElementById("conversationsBox");
+  if (!box || doc.__mcChatEdge) {
+    return;
+  }
+  doc.__mcChatEdge = true;
+  const hookAll = () => {
+    for (const conv of doc.querySelectorAll("chat-conversation")) {
+      hookBrowserScrollEdge(conv.convBrowser, conv.convTop, restorers, { resize: true });
     }
-    box.toggleAttribute("data-mc-scrolled", on);
+    const log = doc.getElementById("conv-log-browser");
+    hookBrowserScrollEdge(log, log?.parentNode, restorers, { resize: true });
   };
-  pane.addEventListener("scroll", mark, { capture: true, passive: true });
-  pane.addEventListener("DOMContentLoaded", mark, true);
-  pane.addEventListener("load", mark, true);
+  hookAll();
+  const mo = new doc.defaultView.MutationObserver(hookAll);
+  mo.observe(box, { childList: true, subtree: true });
+  restorers?.push(() => {
+    mo.disconnect();
+    delete doc.__mcChatEdge;
+  });
 }
 
 // Wechsel hell/dunkel einer Mail ohne Neuladen (Schalter im Mailkopf, Einstellung

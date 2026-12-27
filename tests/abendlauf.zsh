@@ -44,7 +44,7 @@ SHA=$(git -C $REPO rev-parse -q --verify "origin/$ZWEIG^{commit}" 2>/dev/null) |
 BASIS=$(git -C $REPO merge-base origin/main $SHA 2>/dev/null) || { zeile "entfällt (gemeinsamer Stand mit main unbekannt)"; exit 0 }
 $REPO/tests/ci-noetig.sh $BASIS $SHA || { zeile "entfällt (keine Thunderbird-Änderungen auf dem Zweig)"; exit 0 }
 
-# starten: Mac hell und Windows (je ein eigener Runner, sie laufen gleichzeitig)
+# starten: Mac hell und Windows (seit dem Rückweg in der CI auf demselben Runner halo-mac, sie laufen nacheinander)
 typeset -A LAUF
 for ZIEL in mac-hell windows; do
   VOR=$($GH run list -R $R -w test.yml -b $ZWEIG -e workflow_dispatch -L 20 --json databaseId --jq '[.[].databaseId] | max // 0' 2>/dev/null)

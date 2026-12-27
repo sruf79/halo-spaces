@@ -11255,10 +11255,14 @@ def folder_checks(m, results):
               it.querySelector(".preview-label").getBoundingClientRect().top >= ic.getBoundingClientRect().bottom];
             const h2 = sr.querySelector(".space-specific-title");
             out.ueberschrift = [px(csOf(h2).fontSize), csOf(h2).fontWeight, csOf(h2).color, colorOf(d, "var(--mt-text-secondary)")];
-            // Fußzeile: alles da (G2), Kapseln 30 px, „Change Appearance…“ grau statt Link, Save gesperrt grau und flach
+            // Fußzeile: alle Knöpfe da (G2), Kapseln 30 px, „Change Appearance…“ grau statt Link, Save gesperrt grau und flach;
+            // „Button style“ ausgeblendet, „Show Today Pane button“ ohne Lücke vorn an seiner Stelle (Maintainer 27.12.2026)
             const foot = d.getElementById("customizationFooter");
             const save = foot.querySelector('button[type="submit"]'), link = d.getElementById("customizationToSettingsButton");
-            out.fuss = [...foot.querySelectorAll("button, select")].map(b => [b.id || b.type, px(box(b)[3]), !gone(b)]);
+            out.fuss = [...foot.querySelectorAll("button")].map(b => [b.id || b.type, px(box(b)[3]), !gone(b)]);
+            const stilLabel = d.getElementById("buttonStyleLabel"), haken = d.getElementById("mcTodayBtnLabel");
+            out.stil = [gone(d.getElementById("buttonStyle")), !stilLabel || gone(stilLabel), !!haken && !gone(haken),
+              haken ? px(haken.getBoundingClientRect().left - haken.parentElement.getBoundingClientRect().left) : -1];
             out.link = [csOf(link).backgroundColor, colorOf(d, "var(--mt-control)", "backgroundColor"), csOf(link).textDecorationLine];
             out.saveAus = [save.disabled, csOf(save).backgroundColor, csOf(save).boxShadow];
             // erste Änderung: Save wird der Hauptknopf in der Systemfarbe
@@ -11309,16 +11313,18 @@ def folder_checks(m, results):
         u = res.get("ueberschrift") or [0, "", "", ""]
         if u[0] != 13 or u[1] != "600" or not same_color(u[2], u[3]): bad.append("ueberschrift")
         fu = res.get("fuss") or []
-        if len(fu) != 5 or any(x[1] != 30 or not x[2] for x in fu): bad.append("fuss")
+        if len(fu) != 4 or any(x[1] != 30 or not x[2] for x in fu): bad.append("fuss")
         li = res.get("link") or ["", "", ""]
         if not same_color(li[0], li[1]) or li[2] != "none": bad.append("link")
         sa = res.get("saveAus") or [False, "", ""]
         if not (sa[0] and same_color(sa[1], li[1]) and sa[2] == "none"): bad.append("saveAus")
         sn = res.get("saveAn") or [True, "", "", False]
         if sn[0] or not same_color(sn[1], sn[2]) or not sn[3]: bad.append("saveAn")
+        st = res.get("stil") or [False, False, False, -1]
+        if not (st[0] and st[1] and st[2] and abs(st[3]) <= 1): bad.append("stil")
         if res.get("schmal") != [] or (res.get("sucheSchmal") or 999) > 333: bad.append("schmal")
         return not bad, f"abweichend={bad} {res}"
-    check("Toolbar anpassen: Panel im halo-Design (Ansichtswahl, Vorschauleiste mit echten Kapseln und Platzhalter-Pillen, runde Symbolknöpfe ohne Kacheln, Fußzeile vollständig mit Save als Hauptknopf)",
+    check("Toolbar anpassen: Panel im halo-Design (Ansichtswahl, Vorschauleiste mit echten Kapseln und Platzhalter-Pillen, runde Symbolknöpfe ohne Kacheln, Fußzeile vollständig mit Save als Hauptknopf, ohne „Button style“)",
           customize_design, results)
 
     def toolbar_reset():

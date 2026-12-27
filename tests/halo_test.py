@@ -41239,6 +41239,144 @@ Neu
     check("Einstellungen: „Add-ons and Themes“ öffnet bei offenem Einstellungs-Tab mit Add-ons die Seite im eigenen Tab (die eingebettete Seite bleibt, wie sie war)",
           pref_embedded_addons_mgr, results)
 
+    def addon_site_back():
+        # Suche „Find more add-ons“ in der eingebetteten Add-ons-Verwaltung: die Add-on-Seite öffnete in einem Tab ohne
+        # Verlauf, Zurück war grau. Der erste Schritt führt jetzt in die Verwaltung (Herkunftsbereich), innerhalb der Seite
+        # geht Zurück wie gewohnt; Suchfeld und Seitenleisten-Knopf weg wie bei der Webseite im fünften Bereich. Lokale
+        # Testseite mit Installationsrecht (gilt damit als Add-on-Seite), kein Netz
+        import http.server
+        import threading
+
+        class Seite(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                self.send_response(200)
+                self.send_header("Content-Type", "text/html; charset=utf-8")
+                self.end_headers()
+                self.wfile.write('<!doctype html><meta charset="utf-8"><title>Halo Fundstelle</title><body style="margin:0;font:16px sans-serif"><header style="background:#20123a;color:#fff;padding:24px">Testseite</header><p style="padding:24px"><a id="weiter" href="/detail">Weiter</a>'.encode())
+
+            def log_message(self, *a):
+                pass
+        srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Seite)
+        srv.daemon_threads = True
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        kopf = r"""
+          const ORIGIN = "http://127.0.0.1:%d", root = d.documentElement;
+          const principal = Services.scriptSecurityManager.createContentPrincipal(Services.io.newURI(ORIGIN), {});
+          const { AddonManager } = ChromeUtils.importESModule("resource://gre/modules/AddonManager.sys.mjs");
+          const spec = () => tm.currentTabInfo.browser?.currentURI?.spec || "";
+          const geladen = pfad => until(() => spec().startsWith(ORIGIN + pfad) && !tm.currentTabInfo.browser.webProgress?.isLoadingDocument && tm.currentTabInfo, 8000);
+          const suchen = async (page, view) => {
+            const aw = page.contentWindow;
+            await until(() => aw.gViewController?.currentViewId && !aw.gViewController.isLoading, 8000);
+            aw.gViewController.loadView(view);
+            await until(() => aw.gViewController.currentViewId == view && !aw.gViewController.isLoading, 8000);
+            await until(() => aw.__mcSheet || aw.__mcTheme, 5000); // (Design der Seite geladen; in einem verdeckten Tab geht das nicht)
+            const box = await until(() => page.contentDocument.querySelector("search-addons"), 8000);
+            box.searchAddons("halo");
+            const tab = await geladen("/suche");
+            await until(() => root.hasAttribute("mc-addon-web") && tab?.root.hasAttribute("mc-web-bar") && !tab.backButton.disabled, 3000);
+            return tab;
+          };
+          const lage = () => {
+            const tab = tm.currentTabInfo, row = d.getElementById("unifiedToolbarContainer").getBoundingClientRect(), b = tab.backButton?.getBoundingClientRect();
+            const such = d.querySelector('#unifiedToolbarContent > li[item-id="search-bar"]'), knopf = d.getElementById("spacesPinnedButton");
+            return { chat: d.getElementById("chatButton").classList.contains("current"), settings: d.getElementById("settingsButton").classList.contains("current"),
+                     suche: !!such?.getBoundingClientRect().width, knopf: w.getComputedStyle(knopf).visibility == "visible", merkmal: root.hasAttribute("mc-addon-web"),
+                     grau: tab.backButton ? tab.backButton.disabled : null, oben: b ? b.top >= row.top - 1 && b.bottom <= row.bottom + 1 && b.width > 0 : null };
+          };
+        """ % srv.server_port
+        try:
+            res = m.js(kopf + r"""
+              Services.perms.addFromPrincipal(principal, "install", Services.perms.ALLOW_ACTION);
+              Services.prefs.setStringPref("extensions.getAddons.search.browseURL", ORIGIN + "/suche?q=%TERMS%");
+              Services.prefs.setStringPref("extensions.ui.lastCategory", "addons://list/extension");
+              Services.prefs.setBoolPref("browser.navigation.requireUserInteraction", false); // (der Klick im Test ist keiner des Nutzers)
+              for (const t of [...tm.tabInfo].slice(1)) tm.closeTab(t); // (Tabs früherer Prüfungen, gezählt wird unten)
+              await toMail();""" + PREFS_OPEN_JS + r"""
+              const prefsTab = tm.currentTabInfo, out = {};
+              await pick("paneMcAddons", 0);
+              const ad = await until(() => page("about:addons")?.contentDocument?.querySelector("search-addons") && page("about:addons"), 8000);
+              await until(() => d.getElementById("settingsButton").classList.contains("current"), 3000);
+              out.vorher = lage();
+              const zurueck = async () => {
+                await until(() => tm.currentTabInfo == prefsTab && tm.tabInfo.length == 2 && !root.hasAttribute("mc-addon-web"), 5000);
+                return { tab: tm.currentTabInfo == prefsTab, tabs: tm.tabInfo.length, offen: !ad.hidden, view: ad.contentWindow.gViewController?.currentViewId, ...lage() };
+              };
+              // Extensions (Knopf), Themes (Befehl der Tastatur): Seite → Klick → zurück in der Seite → zurück zur Verwaltung
+              for (const [art, view] of [["knopf", "addons://list/extension"], ["befehl", "addons://list/theme"]]) {
+                const schritt = () => (art == "knopf" ? tm.currentTabInfo.backButton.doCommand() : w.goDoCommand("Browser:Back"));
+                const r = out[art] = {}, tab = await suchen(ad, view);
+                r.web = !!tab; r.seite = lage();
+                if (!tab) break;
+                tab.browser.messageManager.loadFrameScript("data:,content.document.getElementById('weiter').click()", false);
+                r.weiter = !!(await geladen("/detail")); r.verlauf = tab.browser.canGoBack;
+                schritt(); r.innen = !!(await geladen("/suche")) && tm.currentTabInfo == tab;
+                r.dort = lage(); schritt();
+                r.heim = await zurueck();
+                if (!r.heim.tab) break;
+              }
+              // markierte Kachel „Einstellungen“ führt ebenso zurück; andere Ansicht dazwischen: Herkunftsbereich wieder da
+              if (out.befehl?.heim.tab) {
+                await suchen(ad, "addons://list/extension");
+                ad.contentWindow.gViewController.loadView("addons://list/theme");
+                await until(() => ad.contentWindow.gViewController.currentViewId == "addons://list/theme", 5000);
+                d.getElementById("settingsButton").click();
+                await until(() => ad.contentWindow.gViewController.currentViewId == "addons://list/extension", 5000);
+                out.kachel = await zurueck();
+                // Wechsel in die Mail: Seite zu, Kachel frei
+                await suchen(ad, "addons://list/extension"); await toMail();
+                await until(() => tm.tabInfo.length == 2 && !root.hasAttribute("mc-addon-web"), 5000);
+                out.mail = { tabs: tm.tabInfo.length, ...lage() };
+              }
+              // Verwaltung im eigenen Tab
+              if (out.kachel?.tab) {
+                for (const t of [...tm.tabInfo].slice(1)) tm.closeTab(t);
+                w.openAddonsMgr("addons://list/theme");
+                const eigen = await until(() => spec() == "about:addons" && tm.currentTabInfo.browser.contentDocument.querySelector("search-addons") && tm.currentTabInfo, 8000);
+                const tab = await suchen(eigen.browser, "addons://list/theme");
+                out.eigen = { web: !!tab, seite: lage() };
+                tab?.backButton.doCommand();
+                await until(() => tm.currentTabInfo == eigen && !tm.tabInfo.includes(tab), 5000);
+                Object.assign(out.eigen, { heim: tm.currentTabInfo == eigen, zu: !tm.tabInfo.includes(tab), view: eigen.browser.contentWindow.gViewController.currentViewId });
+                // halo.spaces abschalten, während die Seite vorn ist
+                const offen = await suchen(eigen.browser, "addons://list/theme");
+                const a = await AddonManager.getAddonByID("%ID%"); await a.disable();
+                await until(() => !root.hasAttribute("mc-addon-web") && !offen.root.hasAttribute("mc-web-bar"), 8000);
+                await ruhig(300);
+                out.aus = { merkmal: root.hasAttribute("mc-addon-web"), leiste: offen.root.hasAttribute("mc-web-bar"), herkunft: "__mcAddonHome" in offen, abbau: "__mcAddonOff" in offen,
+                            grau: offen.backButton.disabled, band: !!d.getElementById("mcWebBand"), huellen: !!(w.gSpacesToolbar.openSpace.__mcWrapFn || tm.openTab.__mcWrapFn) };
+                offen.backButton.disabled = true; await ruhig(100); out.aus.beobachter = !offen.backButton.disabled;
+                offen.backButton.disabled = false; offen.backButton.doCommand(); w.goDoCommand("Browser:Back"); await ruhig(300);
+                out.aus.bleibt = tm.currentTabInfo == offen;
+              }
+              return out;""".replace("%ID%", ADDON_ID))
+        finally:
+            m.js(kopf + r"""
+              for (const t of [...tm.tabInfo].slice(1)) tm.closeTab(t);
+              const a = await AddonManager.getAddonByID("%s");
+              if (!a.isActive) { await a.enable(); await bis(() => typeof w.__mcSideFloatState == "function", "halo.spaces geladen", 10000); await ruhig(1200); }
+              for (const p of ["extensions.getAddons.search.browseURL", "browser.navigation.requireUserInteraction"]) Services.prefs.clearUserPref(p);
+              Services.prefs.setStringPref("extensions.ui.lastCategory", "addons://list/extension");
+              Services.perms.removeFromPrincipal(principal, "install");
+              await toMail(); return true;""" % ADDON_ID)
+            srv.shutdown()
+            srv.server_close()
+        seite = {"chat": False, "settings": True, "suche": False, "knopf": False, "merkmal": True, "grau": False, "oben": True}
+        normal = {"chat": False, "settings": True, "suche": True, "knopf": True, "merkmal": False, "grau": None, "oben": None}
+
+        def heim(r, view):
+            return r == {"tab": True, "tabs": 2, "offen": True, "view": view, **normal}
+        ok = res["vorher"] == normal and "aus" in res
+        for art, view in (("knopf", "addons://list/extension"), ("befehl", "addons://list/theme")):
+            r = res.get(art, {})
+            ok = ok and r.get("web") and r["seite"] == seite and r.get("weiter") and r["verlauf"] and r["innen"] and r["dort"] == seite and heim(r["heim"], view)
+        ok = ok and heim(res["kachel"], "addons://list/extension") and res["mail"]["tabs"] == 2 and not res["mail"]["settings"] and not res["mail"]["merkmal"] and res["mail"]["suche"] and res["mail"]["knopf"]
+        ok = ok and res["eigen"] == {"web": True, "seite": seite, "heim": True, "zu": True, "view": "addons://list/theme"}
+        ok = ok and res["aus"] == {"merkmal": False, "leiste": False, "herkunft": False, "abbau": False, "grau": True, "band": False, "huellen": False, "beobachter": False, "bleibt": True}
+        return bool(ok), f"{res}"
+    check("Einstellungen: Add-on-Seite aus „Find more add-ons“ führt mit Zurück in die Add-ons-Verwaltung (Extensions, Themes, eigener Tab), innerhalb der Seite "
+          "normal; ohne Suchfeld und Seitenleisten-Knopf, Kachel „Einstellungen“ bleibt markiert, Abschalten räumt ab", addon_site_back, results)
+
     def pref_embedded_float():
         # Seitenleiste ausgeblendet, Einstellungen → Add-ons: die schwebende Kategorienliste liegt sichtbar über der
         # eingebetteten Add-on-Seite (deren Browser im Hauptfenster verdeckte sie, GitHub #64); weg → Seite wieder ganz

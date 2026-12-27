@@ -654,6 +654,107 @@ const FIFTH_URL_PREF = "extensions.mailcards.fifthSpaceUrl";
 // Webseite mit dem halo-Symbol (kein Favicon)
 const FIFTH_CHOICES = ["chat", "addon", "web", "none"];
 
+// Add-on-Seite von Mozilla, geöffnet aus der Add-ons-Verwaltung (Suche „Find more add-ons“, Karten unter
+// „Recommended“): Thunderbird öffnet sie in einem neuen Tab ohne Verlauf, sein Zurück-Knopf war grau, es gab keinen
+// Weg zurück. Der Tab merkt sich deshalb seine Herkunft (__mcAddonHome: Tab und Ansicht der Verwaltung); der erste
+// Schritt zurück führt dorthin, innerhalb der Seite geht Zurück wie gewohnt. Er zählt zu den Einstellungen
+// (Kachel bleibt markiert) und sieht aus wie eine Webseite im fünften Bereich (mc-addon-web, FifthSpace.attach)
+const ADDONS_PAGE = "about:addons";
+const AddonWeb = {
+  // gezeigte Add-ons-Verwaltung eines Tabs: eingebettet in den Einstellungen oder als eigener Tab
+  page(tab) {
+    if (tab?.mode?.name == "preferencesTab") {
+      return tab.browser?.parentNode?.querySelector(`:scope > .mc-embed-page[src="${ADDONS_PAGE}"]:not([hidden])`) || null;
+    }
+    return tab?.mode?.name == "contentTab" && tab.browser?.currentURI?.spec?.startsWith(ADDONS_PAGE) ? tab.browser : null;
+  },
+  // Herkunft für eine Add-on-Seite, die gerade aus diesem Tab geöffnet wird (aus einer solchen Seite: deren Herkunft)
+  origin(tab) {
+    if (tab?.__mcAddonHome) {
+      return tab.__mcAddonHome;
+    }
+    const page = this.page(tab);
+    return page ? { tab, view: page.contentWindow?.gViewController?.currentViewId || "" } : null;
+  },
+  // gemerkte Herkunft eines Tabs. Während tm.openTab (__mcAddonOpening) bekommt sie der neue Tab beim ersten Fragen:
+  // Thunderbirds Beobachter laufen schon vor der Rückkehr von openTab
+  home(w, tab) {
+    const opening = w?.__mcAddonOpening;
+    if (opening && tab && !tab.__mcAddonHome && tab.mode?.name == "contentTab" && !opening.known.has(tab)) {
+      tab.__mcAddonHome = opening.home;
+    }
+    return tab?.__mcAddonHome || null;
+  },
+  // führt Zurück in diesem Tab in die Verwaltung? (sonst eine Seite zurück, macht Thunderbird)
+  leaves(w, tab) {
+    return !!this.home(w, tab) && !tab.browser?.canGoBack;
+  },
+  // Zurück-Knopf: bleibt aktiv, Thunderbird schaltet ihn ohne Verlauf nach jedem Seitenwechsel ab
+  hook(w, tab) {
+    const btn = tab.backButton;
+    if (!btn || tab.__mcAddonOff) {
+      return;
+    }
+    const enable = () => {
+      if (btn.hasAttribute("disabled")) {
+        btn.disabled = false;
+      }
+    };
+    const onBack = event => {
+      if (event.target == btn && this.leaves(w, tab)) {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        this.back(w, tab);
+      }
+    };
+    const mo = new w.MutationObserver(enable);
+    mo.observe(btn, { attributes: true, attributeFilter: ["disabled"] });
+    tab.toolbar.addEventListener("command", onBack, true);
+    enable();
+    tab.__mcAddonOff = () => {
+      mo.disconnect();
+      tab.toolbar?.removeEventListener("command", onBack, true);
+      delete tab.__mcAddonOff;
+    };
+  },
+  // zurück in die Verwaltung, in die Ansicht, aus der die Seite geöffnet wurde
+  back(w, tab) {
+    const tm = w.document.getElementById("tabmail"), home = tab.__mcAddonHome;
+    const alive = tm.tabInfo.includes(home.tab);
+    if (alive) {
+      tm.switchToTab(home.tab);
+    }
+    const done = this.show(w, alive ? home.tab : null, home.view).catch(e => log("addon page back error", e));
+    // (auch weitere Tabs, die die Seite selbst geöffnet hat: die Tab-Leiste ist ausgeblendet)
+    w.setTimeout(() => {
+      for (const t of tm.tabInfo.filter(x => x.__mcAddonHome == home && x != tm.currentTabInfo)) {
+        tm.closeTab(t);
+      }
+    }, 0);
+    return done;
+  },
+  async show(w, tab, view) {
+    const tm = w.document.getElementById("tabmail");
+    if (!tab) {
+      await openHaloSettings(w, "paneMcAddons"); // Einstellungen inzwischen geschlossen
+      tab = tm.currentTabInfo;
+    } else if (tab.mode.name == "preferencesTab" && !this.page(tab)) {
+      tab.browser.contentWindow?.gotoPref?.("paneMcAddons");
+    }
+    let win = null;
+    for (let i = 0; i < 80 && !(win = this.page(tab)?.contentWindow)?.promiseInitialized; i++) {
+      await new Promise(resolve => w.setTimeout(resolve, 100));
+      if (w.closed || tm.currentTabInfo != tab) {
+        return;
+      }
+    }
+    await win?.promiseInitialized;
+    if (view && win?.gViewController && win.gViewController.currentViewId != view) {
+      win.gViewController.loadView(view);
+    }
+  },
+};
+
 const FifthSpace = {
   mode() {
     const m = Services.prefs.getStringPref(FIFTH_PREF, "chat");
@@ -711,7 +812,8 @@ const FifthSpace = {
     return { mode };
   },
   isTarget(w, target, tab) {
-    if (!tab) {
+    // (Add-on-Seite aus der Add-ons-Verwaltung gehört zu den Einstellungen, auch wenn der fünfte Platz denselben Rechner zeigt)
+    if (!tab || AddonWeb.home(w, tab)) {
       return false;
     }
     if (target.mode == "addon") {
@@ -802,6 +904,7 @@ const FifthSpace = {
     // Toolbar-Zeile, der Seite und dem Today-Knopf; neu bei jeder Größenänderung
     // der Seite (Fenster, Today-Pane)
     const webTabs = new Set();
+    const webOn = tab => target.mode == "web" || !!AddonWeb.home(w, tab);
     // Leiste in der Farbe der Seite wie Safari mit Website-Färbung: eine
     // Fläche hinter der Toolbar-Zeile über der Breite der Seite (#mcWebBand),
     // Farbe am oberen Rand der Seite (Bildprobe nach dem Laden), Pfeile und
@@ -911,7 +1014,7 @@ const FifthSpace = {
       // (nur fertig geladen und mit Größe: sonst scheitert die Bildprobe mit „Data conversion failed“; nach dem
       // Laden folgt ohnehin eine)
       const br = tab.browser.getBoundingClientRect();
-      if (!wg || tm.currentTabInfo != tab || target.mode != "web" || tab.browser.webProgress?.isLoadingDocument || !br.width || !br.height) {
+      if (!wg || tm.currentTabInfo != tab || !webOn(tab) || tab.browser.webProgress?.isLoadingDocument || !br.width || !br.height) {
         return;
       }
       // theme-color der Seite hat Vorrang vor der Bildprobe
@@ -1048,11 +1151,15 @@ const FifthSpace = {
       const on = (target.mode == "addon" || target.mode == "web") && this.isTarget(w, target, tm.currentTabInfo);
       chat.classList.toggle("current", on || (target.mode == "chat" && w.gSpacesToolbar.currentSpace?.button == chat));
       root.toggleAttribute("mc-fifth-current", on);
-      if (on && target.mode == "web") {
+      // Add-on-Seite aus der Add-ons-Verwaltung: gleiche Leiste, eigenes Merkmal (die Chat-Kachel bleibt unmarkiert)
+      const fromAddons = !!AddonWeb.home(w, tm.currentTabInfo);
+      root.toggleAttribute("mc-addon-web", fromAddons);
+      const web = fromAddons || (on && target.mode == "web");
+      if (web) {
         placeWeb(tm.currentTabInfo);
       }
       for (const t of [...webTabs]) {
-        if (!tm.tabInfo.includes(t) || target.mode != "web") {
+        if (!tm.tabInfo.includes(t) || !webOn(t)) {
           unplaceWeb(t);
         }
       }
@@ -1062,10 +1169,10 @@ const FifthSpace = {
         for (const v of ["--mc-web-bg", "--mc-web-band-l", "--mc-web-band-w"]) {
           root.style.removeProperty(v);
         }
-      } else if (on && target.mode == "web") {
+      } else if (web) {
         probeWeb(tm.currentTabInfo);
       }
-      if (on && target.mode == "web") {
+      if (web) {
         loadingWeb(tm.currentTabInfo);
       } else {
         root.removeAttribute("mc-web-loading");
@@ -1198,12 +1305,16 @@ const FifthSpace = {
           w.setTimeout(() => tm.tabInfo.includes(tab) && tm.closeTab(tab), 0);
         }
       },
-      onTabClosing() {},
+      onTabClosing(tab) {
+        if (webTabs.has(tab)) {
+          w.setTimeout(sync, 0); // Listener und Fläche der geschlossenen Seite gleich abräumen
+        }
+      },
       // (beim Wechsel ZUM fünften Bereich „current“ gleich im selben Schritt setzen, nicht erst später: Thunderbird nimmt dem
       // alten Knopf es sofort weg, sonst war kurz kein Knopf aktiv und die Lichtlinie der Glasröhre entfiel. Beim Wechsel
       // WEG nimmt erst der Zeitgeber es zurück, da Thunderbird „current“ am neuen Knopf erst nach den Beobachtern setzt)
       onTabSwitched: () => {
-        if ((target.mode == "addon" || target.mode == "web") && this.isTarget(w, target, tm.currentTabInfo)) {
+        if (AddonWeb.home(w, tm.currentTabInfo) || ((target.mode == "addon" || target.mode == "web") && this.isTarget(w, target, tm.currentTabInfo))) {
           sync();
         }
         w.setTimeout(sync, 0);
@@ -1283,6 +1394,7 @@ const FifthSpace = {
       }
       root.removeAttribute("mc-fifth");
       root.removeAttribute("mc-fifth-current");
+      root.removeAttribute("mc-addon-web");
       d.l10n?.translateElements([chat, item()].filter(Boolean));
       delete w.__mcFifth;
       delete w.__mcFifthSync;

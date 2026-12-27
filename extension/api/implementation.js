@@ -2001,7 +2001,23 @@ function hookLooseTabs(w, restorers = null) {
   }
   w.__mcLooseTabs = true;
   const openTab = wrapFn(tm, "openTab", original => function(mode, params, ...rest) {
-    const tab = original.call(this, mode, params, ...rest);
+    // Add-on-Seite aus der Add-ons-Verwaltung: Herkunft merken (AddonWeb); die Adresse steht vorerst nur in den Parametern
+    const home = mode == "contentTab" && !params?.duplicate && addonSite(params?.url) ? AddonWeb.origin(tm.currentTabInfo) : null;
+    if (home) {
+      hookSettings();
+      w.__mcAddonOpening = { home, known: new Set(tm.tabInfo) };
+    }
+    let tab;
+    try {
+      tab = original.call(this, mode, params, ...rest);
+      if (home && AddonWeb.home(w, tab)) {
+        AddonWeb.hook(w, tab);
+      }
+    } finally {
+      if (home) {
+        delete w.__mcAddonOpening;
+      }
+    }
     if (tab && mode == "contentTab" && params?.duplicate) {
       tab.__mcByAddon = true; // (nur tabs.create setzt duplicate)
     }
@@ -2029,8 +2045,26 @@ function hookLooseTabs(w, restorers = null) {
   // nur Inhalts-Tabs: Termin im Tab, Suchergebnisse usw. könnten
   // ungespeicherte Eingaben bzw. eine laufende Suche halten
   const loose = tab => tab?.mode?.name == "contentTab" && !tab.__mcFifth && !tab.__mcFifthChild && !tab.__mcByAddon && tm.tabInfo.includes(tab)
-    && !w.gSpacesToolbar.spaces.some(space => space.tabInSpace(tab))
-    && !FifthSpace.isTarget(w, FifthSpace.target(w), tab);
+    && (AddonWeb.home(w, tab) || !w.gSpacesToolbar.spaces.some(space => space.tabInSpace(tab))
+    && !FifthSpace.isTarget(w, FifthSpace.target(w), tab));
+  // Add-on-Seite aus der Verwaltung zählt zu den Einstellungen: Thunderbird lässt deren Kachel markiert. Ein Klick auf
+  // die markierte Kachel täte dann nichts, er führt deshalb zurück in die Verwaltung
+  // (die Bereiche legt Thunderbird erst nach dem Start an, deshalb erst beim ersten Öffnen einer solchen Seite)
+  let inSpace = null;
+  const hookSettings = () => {
+    const settings = w.gSpacesToolbar.spaces?.find(space => space.name == "settings");
+    inSpace ||= settings && wrapFn(settings, "tabInSpace", original => function(tab, ...rest) {
+      return AddonWeb.home(w, tab) ? 2 : original.call(this, tab, ...rest);
+    });
+  };
+  const openSpace = wrapFn(w.gSpacesToolbar, "openSpace", original => function(tabmail, space, ...rest) {
+    const tab = tm.currentTabInfo;
+    if (space?.name == "settings" && AddonWeb.home(w, tab)) {
+      AddonWeb.back(w, tab);
+      return tm.currentTabInfo;
+    }
+    return original.call(this, tabmail, space, ...rest);
+  });
   // Webseite ins eigene Fenster (lädt dort neu) und den Tab schließen; die
   // Adresse steht bei window.open erst nach einem Moment fest
   const toWindow = (tab, tries = 0) => {
@@ -2059,7 +2093,19 @@ function hookLooseTabs(w, restorers = null) {
     },
     onTabPersist() {},
     onTabRestored() {},
-    onTabClosing() {},
+    onTabClosing(tab) {
+      tab.__mcAddonOff?.();
+    },
+    // Tastatur (⌘←), Kontextmenü der Seite: Befehl „Browser:Back“ ohne Verlauf → zurück in die Verwaltung
+    // (null: Thunderbird entscheidet wie gewohnt)
+    isCommandEnabled: (command, tab) => (command == "Browser:Back" && AddonWeb.leaves(w, tab) ? true : null),
+    doCommand(command, tab) {
+      if (command != "Browser:Back" || !AddonWeb.leaves(w, tab)) {
+        return null;
+      }
+      AddonWeb.back(w, tab);
+      return true;
+    },
     onTabSwitched(newTab, oldTab) {
       if (!loose(oldTab) || loose(newTab) || KEEP.test(spec(oldTab)) || importBusy(oldTab)) {
         return;
@@ -2076,6 +2122,19 @@ function hookLooseTabs(w, restorers = null) {
   restorers?.push(() => {
     tm.unregisterTabMonitor(monitor);
     openTab.restore(); // (tote Hüllen ab, fremde bleiben; die Funktion des Elements gilt wieder)
+    openSpace.restore();
+    inSpace?.restore();
+    const front = !!tm.currentTabInfo?.__mcAddonHome;
+    for (const tab of tm.tabInfo) {
+      if (tab.__mcAddonHome) {
+        tab.__mcAddonOff?.();
+        delete tab.__mcAddonHome;
+        tab.backButton.disabled = !tab.browser?.canGoBack;
+      }
+    }
+    if (front) {
+      w.gSpacesToolbar.tabMonitor?.onTabSwitched(tm.currentTabInfo); // Markierung der Kachel wie in Thunderbird
+    }
     delete w.__mcLooseTabs;
   });
 }

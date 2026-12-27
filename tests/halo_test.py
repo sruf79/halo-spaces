@@ -20503,6 +20503,79 @@ def server_checks(m, results):
         check("Seitenleisten: erste Zeile in Kalender, Aufgaben, Einstellungen, Adressbuch und Mail ohne Favourites mit der Mitte 23 px unter der Kante wie „Favourites“ in der Mail, "
               "Auswahl in allen Seitenleisten grau mit und ohne Fokus in der Liste, ohne Rahmen", sidebar_start_focus, results)
 
+        def sidebar_row_density():
+            # Zeilenhöhe aller linken Leisten folgt der Dichte wie in der Mail: Compact 24, Default 32, Touch 38 (±0,5)
+            res = m.js(r"""
+              const out = {}, dens = Services.prefs.getIntPref("mail.uidensity", 1);
+              const hoch = e => { const r = e?.getBoundingClientRect(); return r?.height ? Math.round(r.height * 10) / 10 : null; };
+              const orte = {
+                kalender: [async () => { await toCalendar(); }, () => hoch(d.querySelector("#calendar-list > li"))],
+                aufgaben: [async () => { tm.openTab("tasks", {}); await bis(() => tm.currentTabInfo?.mode?.name == "tasks", "Aufgaben", 8000); }, () => hoch(d.querySelector("#mcTaskLists .mc-tl-row"))],
+                adressbuch: [async () => { tm.openTab("addressBookTab", {}); await bis(() => tm.currentTabInfo?.browser?.contentDocument?.querySelector("#books .bookRow-container"), "Adressbuch", 8000); },
+                             () => hoch(tm.currentTabInfo.browser.contentDocument.querySelector("#books .bookRow-container"))],
+                einstellungen: [async () => { w.openPreferencesTab(); await bis(() => tm.currentTabInfo?.mode?.name == "preferencesTab", "Einstellungen", 8000);
+                                 await bis(() => tm.currentTabInfo.browser.contentDocument?.querySelector("#categories > richlistitem.category"), "Kategorien", 8000); },
+                                () => hoch(tm.currentTabInfo.browser.contentDocument.querySelector("#categories > richlistitem.category"))],
+              };
+              try {
+                for (const [n, v] of [["kompakt", 0], ["normal", 1], ["touch", 2]]) {
+                  Services.prefs.setIntPref("mail.uidensity", v); await ruhig(600);
+                  for (const [ort, [oeffnen, messen]] of Object.entries(orte)) { await oeffnen(); await ruhig(800); out[n + "/" + ort] = messen(); }
+                }
+              } finally {
+                Services.prefs.setIntPref("mail.uidensity", dens);
+                for (const t of [...tm.tabInfo].slice(1)) tm.closeTab(t);
+                await toMail(); await ruhig(400);
+              }
+              return out;""")
+            soll = {"kompakt": 24, "normal": 32, "touch": 38}
+            bad = [f"{k}: {v}" for k, v in res.items() if v is None or abs(v - soll[k.split("/")[0]]) > 0.5]
+            return not bad and len(res) == 12, "; ".join(bad) or f"{res}"
+        check("Seitenleisten: Zeilenhöhe in Kalender, Aufgaben, Adressbuch und Einstellungen folgt der Dichte (Compact 24, Default 32, Touch 38)", sidebar_row_density, results)
+
+        def sidebar_density_rows():
+            # Zeilenhöhe aller linken Seitenleisten folgt Thunderbirds Dichte: Compact 24, Normal 32, Touch 38, wie die Ordnerliste
+            # der Mail (Eintrag T6SJU, Designer 22.12.2026); Chat in „Chat: IRC …“. Mitte der ersten Zeile bleibt 23 px unter der
+            # Kante, gefüllte Symbole in Compact 18 px mittig im 22er-Feld, „Enable“ höchstens 18 px, Umschalten ohne Neustart
+            res = m.js(r"""
+              const out = {}, dens = Services.prefs.getIntPref("mail.uidensity", 1);
+              const H = e => { const b = e?.getBoundingClientRect(); return b?.height ? Math.round(b.height * 10) / 10 : null; };
+              const go = async id => { d.getElementById(id).click(); await until(() => d.getElementById(id).classList.contains("current"), 8000); await ruhig(800); };
+              const stufen = [["kompakt", 0], ["touch", 2], ["normal", 1]];
+              const je = async f => { const o = {}; for (const [n, v] of stufen) { Services.prefs.setIntPref("mail.uidensity", v); await ruhig(600); o[n] = await f(); } return o; };
+              try {
+                const a3 = await toMail(), ad = a3.document;
+                out.mail = await je(() => H([...ad.querySelectorAll('#folderTree li[is="folder-tree-row"]:not([data-server-type]) > .container')].find(c => c.getBoundingClientRect().height)));
+                await go("tasksButton");
+                out.tasks = await je(() => { const r = d.querySelector("#mcTaskLists .mc-tl-row"), i = r?.querySelector(".mc-tl-icon"), T = d.getElementById("calSidebar").getBoundingClientRect().top;
+                  const rb = r?.getBoundingClientRect(); return { h: H(r), mitte: rb && Math.round((rb.top + rb.height / 2 - T) * 10) / 10, icon: H(i), feld: i && Math.round(i.getBoundingClientRect().width + parseFloat(getComputedStyle(i).marginLeft) * 2) }; });
+                out.neu = await je(() => H(d.getElementById("mcNewList")));
+                await toMail();
+                w.openPreferencesTab("paneGeneral");
+                const pd = await until(() => tm.currentTabInfo.browser?.contentDocument?.querySelector("#categories > richlistitem.category[selected]") && tm.currentTabInfo.browser.contentDocument, 8000);
+                await ruhig(800);
+                out.set = await je(() => { const r = pd.querySelector("#categories > richlistitem.category"), i = r?.querySelector(".category-icon"), T = pd.getElementById("pref-category-box").getBoundingClientRect().top;
+                  const rb = r?.getBoundingClientRect(); return { h: H(r), mitte: rb && Math.round((rb.top + rb.height / 2 - T) * 10) / 10, icon: H(i), feld: i && Math.round(i.getBoundingClientRect().width + parseFloat(pd.defaultView.getComputedStyle(i).marginLeft) * 2) }; });
+                await toMail();
+                for (const t of [...tm.tabInfo].slice(1)) tm.closeTab(t);
+              } finally { Services.prefs.setIntPref("mail.uidensity", dens); await ruhig(500); }
+              return out;""")
+            soll = {"kompakt": 24, "touch": 38, "normal": 32}
+            def nah(a, b, tol=0.5):
+                return a is not None and abs(a - b) <= tol
+            ok = True
+            for k in ("mail", "neu"):
+                ok = ok and all(nah((res.get(k) or {}).get(n), v) for n, v in soll.items())
+            for k in ("tasks", "set"):
+                o = res.get(k) or {}
+                ok = ok and all(nah((o.get(n) or {}).get("h"), v) and nah((o.get(n) or {}).get("mitte"), 23, 1) for n, v in soll.items())
+                # gefüllte Symbole: Compact 18 px, sonst 22 px, das Feld bleibt 22 px
+                ok = ok and nah((o.get("kompakt") or {}).get("icon"), 18) and nah((o.get("normal") or {}).get("icon"), 22)
+                ok = ok and all(nah((o.get(n) or {}).get("feld"), 22) for n in soll)
+            return ok, f"{res}"
+        check("Seitenleisten: Zeilenhöhe folgt in Mail und „New List“ der Dichte (Compact 24, Normal 32, Touch 38; Kalender, Aufgaben, Adressbuch, Einstellungen misst „Zeilenhöhe in Kalender …“), "
+              "erste Zeile bei Mitte 23, gefüllte Symbole in Compact 18 px im 22er-Feld", sidebar_density_rows, results)
+
         def local_hidden():
             # wie Apple Mail: „On My Mac“ ganz ausgeblendet, solange die lokalen Ordner leer sind (es gibt ein anderes Konto);
             # liegt dort etwas, ist es wieder da
@@ -22376,6 +22449,11 @@ def server_checks(m, results):
                 out.itemFocus = { ...look(), focus: listbox.matches(":focus"), active: Services.focus.activeWindow == w,
                                   wantBg: want("var(--mt-selected-unfocused)") };
                 listbox.blur(); await ruhig(200);
+                // Zeilenhöhe folgt der Dichte (Compact 24, Normal 32, Touch 38; Eintrag T6SJU), die Zeile samt Rand gemessen
+                const dichte = Services.prefs.getIntPref("mail.uidensity", 1); out.dichte = {};
+                try { for (const [n, v] of [["kompakt", 0], ["touch", 2], ["normal", 1]]) { Services.prefs.setIntPref("mail.uidensity", v); await ruhig(600);
+                  out.dichte[n] = Math.round(it.getBoundingClientRect().height * 10) / 10; } }
+                finally { Services.prefs.setIntPref("mail.uidensity", dichte); await ruhig(400); }
               }
               conv?.sendMsg("Hallo zurück");
               w.__mcChatAcc = acc.id;
@@ -22427,7 +22505,7 @@ def server_checks(m, results):
               return out;""")
             it, itf = res.get("item") or {}, res.get("itemFocus") or {}
             fo = res.get("font") or {}
-            ok = (res.get("connected") and it and not it.get("focus") and fo.get("name") == ["13px", "600"] and fo.get("h") == 32
+            ok = (res.get("connected") and it and not it.get("focus") and fo.get("name") == ["13px", "600"] and fo.get("h") == 32 and (res.get("dichte") or {}) == {"kompakt": 24, "touch": 38, "normal": 32}
                   and fo.get("twisty") == "1" and it.get("bg") == it.get("wantBg") and it.get("color") == it.get("wantColor")
                   and it.get("radius") == "10px" and it.get("borders") and it.get("line") in ("keine", "rgba(0, 0, 0, 0)")
                   and itf.get("focus") and itf.get("bg") == itf.get("wantBg") and itf.get("color") == it.get("wantColor")

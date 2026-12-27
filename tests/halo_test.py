@@ -21410,6 +21410,223 @@ def server_checks(m, results):
             return ok, f"{res} gesendet: {len(servers.smtp.sent) - before}"
         check("Testkonto: Später senden ohne Index des Postausgangs („Unsent Messages.msf“ gelöscht) – Planen klappt ohne Hinweis, Postausgang leer", geraet_a9_index, results)
 
+        def geraet_a9_kennung(fall):
+            # A9 Baukennung X-Halo-Build (Nachbesserung zu U2o04) je Fall gewöhnlich, mit OpenPGP signiert, mit OpenPGP
+            # verschlüsselt: die Kopie, die Thunderbird bei „Später senden“ wirklich in den Postausgang baut, trägt genau eine
+            # Kopfzeile X-Halo-Build; danach steht sie nirgends mehr: nicht in der abgelegten Datei (send-later/<Kennung>.eml,
+            # auf der Platte gelesen), nicht im Entwurf, nicht in der beim Testserver per SMTP angekommenen Mail und nicht in
+            # Mails mit derselben Message-ID auf dem IMAP-Server (Entwurf, Gesendet); verschlüsselte Teile werden dafür
+            # entschlüsselt. Vor dem Planen wird der Index des Postausgangs gelöscht (wie geraet_a9_index), der Weg des
+            # Neuaufbaus (getDatabaseWithReparse oder ersatzweise updateFolder) steht aus dem Protokoll als Zeile INFO da.
+            # Mitgeschnitten wird über Hüllen um SL.readRaw (Lesen aus dem Postausgang), SL.saveJob (abgelegte Datei) und
+            # SL.folderDb (Rückgabe für den Postausgang), nur während des Planens. Gegenprobe: setzte schedule() die Kopfzeile
+            # nicht oder verlöre Thunderbird sie beim Signieren/Verschlüsseln, fehlte sie in der Kopie; striche stripHeader
+            # sie nicht, stünde sie in Datei und Zustellung; die Kopie muss je Fall signiert bzw. verschlüsselt sein
+            m.cmd("WebDriver:SetTimeouts", {"script": 150000})
+            an = f"halo-kennung-{fall}@example.invalid"
+            before = len(servers.smtp.sent)
+            sent = lambda: [g for g in servers.smtp.sent[before:] if an in " ".join(g[1])]
+            js = geraet_js + r"""
+              const FALL = "@FALL@", TITEL = "Halo Kennung " + FALL, AN = "@AN@";
+              const signiert = FALL != "gewoehnlich", geheim = FALL == "verschluesselt";
+              const G = ExtensionParent.GlobalManager.getExtension("@ADDON@").experimentAPIManager.global;
+              const { RNP } = ChromeUtils.importESModule("chrome://openpgp/content/modules/RNP.sys.mjs");
+              const kopf = raw => { const g = /\r?\n\r?\n/.exec(raw || ""); return g ? raw.slice(0, g.index) : String(raw || ""); };
+              const kennungen = raw => (kopf(raw).match(/^x-halo-build:[ \t]*[^\r\n]*/gim) || []);
+              // alle PGP-Blöcke eines Rohtexts entschlüsseln; null: ein Block ließ sich nicht entschlüsseln
+              const entschluesseln = async raw => {
+                const bloecke = String(raw || "").match(/-----BEGIN PGP MESSAGE-----[\s\S]*?-----END PGP MESSAGE-----/g) || [];
+                let text = "";
+                for (const b of bloecke) {
+                  const r = await RNP.decrypt(b, { fromAddr: ident.email, maxOutputLength: 1000000, noOutput: false, uiFlags: 0, msgDate: new Date() });
+                  if (!r.decryptedData) return null;
+                  text += r.decryptedData;
+                }
+                return { bloecke: bloecke.length, text };
+              };
+              const huellenAus = () => { const k = w.__mcKennung; if (k?.orig) { Object.assign(SL, k.orig); delete k.orig; } };
+            """.replace("@FALL@", fall).replace("@AN@", an).replace("@ADDON@", ADDON_ID)
+            res, nach, imap, got = {}, {}, [], []
+            try:
+                res = m.js(js + r"""
+                  hinweise.length = 0;
+                  const { EnigmailKeyRing } = ChromeUtils.importESModule("chrome://openpgp/content/modules/keyRing.sys.mjs");
+                  const { PgpSqliteDb2 } = ChromeUtils.importESModule("chrome://openpgp/content/modules/sqliteDb.sys.mjs");
+                  w.__mcKennungAlt ??= { key: ident.getUnicharAttribute("openpgp_key_id"), policy: ident.getIntAttribute("encryptionpolicy"), drafts: ident.autoEncryptDrafts, sign: ident.signMail };
+                  if (signiert) {
+                    await RNP.init();
+                    const eigen = await RNP.genKey(`Halo Test <${ident.email}>`, "ECC", 0, 30, ""), fremd = await RNP.genKey(`Halo Ziel <${AN}>`, "ECC", 0, 30, "");
+                    EnigmailKeyRing.clearCache();
+                    for (const k of [eigen, fremd]) await PgpSqliteDb2.acceptAsPersonalKey(EnigmailKeyRing.getKeyById(k).fpr);
+                    ident.setUnicharAttribute("openpgp_key_id", EnigmailKeyRing.getKeyById(eigen).keyId);
+                  } else {
+                    ident.setUnicharAttribute("openpgp_key_id", "");
+                  }
+                  ident.setIntAttribute("encryptionpolicy", geheim ? 2 : 0); ident.signMail = signiert; ident.autoEncryptDrafts = geheim;
+                  Services.prefs.setIntPref("extensions.mailcards.undoSend", 0);
+                  const params = Cc["@mozilla.org/messengercompose/composeparams;1"].createInstance(Ci.nsIMsgComposeParams);
+                  const fields = Cc["@mozilla.org/messengercompose/composefields;1"].createInstance(Ci.nsIMsgCompFields);
+                  fields.to = AN; fields.subject = TITEL; fields.body = "Kennungstext " + FALL + ".";
+                  params.type = Ci.nsIMsgCompType.New; params.format = Ci.nsIMsgCompFormat.PlainText; params.composeFields = fields; params.identity = ident;
+                  const seen = new Set(Services.wm.getEnumerator("msgcompose"));
+                  MailServices.compose.OpenComposeWindowWithParams(null, params);
+                  const cw = await bis(() => fenster(seen), "Verfassen-Fenster", 10000);
+                  await bis(() => cw.gLoadingComplete && !!cw.gSendEncrypted == geheim && !!cw.gSendSigned == signiert, "Verfassen-Fenster fertig geladen, Signieren/Verschlüsseln wie verlangt", 10000);
+                  await ruhig(1500);
+                  const out = { signiert: !!cw.gSendSigned, verschluesselt: !!cw.gSendEncrypted };
+                  // Mitschnitt nur während des Planens
+                  const box = SL.laterFolder(), boxUri = box.URI;
+                  const rec = w.__mcKennung = { an: false, lesen: [], datei: [], db: [], auftrag: null,
+                    orig: { readRaw: SL.readRaw, saveJob: SL.saveJob, folderDb: SL.folderDb } };
+                  SL.readRaw = function (hdr) {
+                    const p = rec.orig.readRaw.call(this, hdr);
+                    let imPost = false;
+                    try { imPost = rec.an && hdr.folder.URI == boxUri; } catch {} // gewollt: Kopf ohne Ordner, nicht der Postausgang
+                    if (imPost) p.then(raw => rec.lesen.push({ mid: hdr.messageId, raw }), () => rec.lesen.push({ mid: hdr.messageId, raw: null }));
+                    return p; };
+                  SL.saveJob = async function (job, raw = null) {
+                    const r = await rec.orig.saveJob.call(this, job, raw);
+                    if (rec.an && raw !== null) rec.datei.push({ raw, platte: await this.readJob(job) });
+                    if (rec.an && job.messageId && job.folder) rec.auftrag = { messageId: job.messageId, folder: job.folder };
+                    return r; };
+                  SL.folderDb = async function (folder, wait = true) {
+                    const t = Date.now(), db = await rec.orig.folderDb.call(this, folder, wait);
+                    let uri = ""; try { uri = folder?.URI || ""; } catch {} // gewollt: ohne Ordner kein Eintrag
+                    if (rec.an && uri == boxUri) rec.db.push({ ok: !!db, ms: Date.now() - t, wait });
+                    return db; };
+                  try { Cu.evalInSandbox("logged = 0", G); } catch {} // gewollt: Zähler nicht erreichbar, Protokoll trotzdem lesen
+                  const start = new Date(Date.now() - 1000).toISOString();
+                  // Index des Postausgangs weg (wie geraet_a9_index), unmittelbar vor dem Planen
+                  const msf = box.summaryFile || (() => { const x = box.filePath.clone(); x.leafName += ".msf"; return x; })();
+                  box.ForceDBClosed();
+                  try { if (msf.exists()) msf.remove(false); } catch (e) { out.msfFehler = String(e).slice(0, 120); }
+                  out.msfWeg = !msf.exists();
+                  const at = Date.now() + 20000; // Zeit für Neuaufbau, Mitschnitt und Entwurf vor dem Senden
+                  rec.an = true;
+                  const lauf = SL.schedule(cw, new Date(at));
+                  out.zu = !!(await until(() => cw.closed, 60000));
+                  out.ergebnis = await Promise.race([lauf.catch(e => String(e)), wait(30000).then(() => "zeit")]);
+                  rec.an = false;
+                  huellenAus();
+                  // Protokollzeilen des Neuaufbaus aus diesem Planen
+                  try { await Cu.evalInSandbox("logChain", G); } catch {} // gewollt: dann ggf. ohne die letzte Zeile
+                  let prot = "";
+                  try { prot = await IOUtils.readUTF8(PathUtils.join(PathUtils.profileDir, "mail-cards-debug.log")); } catch {} // gewollt: Protokoll fehlt
+                  out.protokoll = prot.split("\n").filter(l => l.slice(0, 24) >= start && /send later (folder index rebuild|folder reparse|outbox not readable)/.test(l)).map(l => l.slice(25, 220));
+                  out.db = rec.db;
+                  // Kopie im Postausgang: Lesungen mit Baukennung (die letzte ist die, aus der die Datei wurde)
+                  out.lesungen = rec.lesen.length;
+                  const kopien = rec.lesen.filter(x => x.raw && kennungen(x.raw).length);
+                  const kopie = kopien.length ? kopien[kopien.length - 1].raw : "";
+                  out.kopieKennung = kennungen(kopie);
+                  out.kopieKopf = kopf(kopie).slice(0, 1500);
+                  out.kopieMid = (/^message-id:\s*<?([^>\r\n]*)>?/im.exec(kopf(kopie)) || [])[1] || "";
+                  if (geheim && kopie) { const e = await entschluesseln(kopie); out.kopieInnen = e ? { bloecke: e.bloecke, kennung: /x-halo-build/i.test(e.text) } : null; }
+                  // abgelegte Datei
+                  const abl = rec.datei[0] || null;
+                  out.dateien = rec.datei.length;
+                  out.datei = abl ? { gleichPlatte: abl.platte === abl.raw, kennung: /x-halo-build/i.test(abl.platte || ""), ausKopie: !!kopie && SL.stripHeader(kopie) === abl.raw,
+                                      bloecke: (abl.platte || "").split("-----BEGIN PGP MESSAGE-----").length - 1 } : null;
+                  if (abl && geheim) { const e = await entschluesseln(abl.platte); out.dateiInnen = e ? { bloecke: e.bloecke, kennung: /x-halo-build/i.test(e.text) } : null; }
+                  // Entwurf
+                  out.entwurf = null;
+                  if (rec.auftrag) {
+                    const ordner = MailServices.folderLookup.getFolderForURL(rec.auftrag.folder);
+                    const h = await until(() => { try { ordner.updateFolder(null); } catch {}; try { return ordner.msgDatabase.getMsgHdrForMessageID(rec.auftrag.messageId); } catch { return null; } }, 10000); // gewollt: Index gerade nicht lesbar, weiter warten
+                    const raw = h ? await SL.readRaw(h).catch(() => null) : null;
+                    out.entwurfMid = rec.auftrag.messageId;
+                    out.entwurf = raw === null ? null : { kennung: /x-halo-build/i.test(raw), geplant: /^x-halo-scheduled:/im.test(kopf(raw)) };
+                    const pgp = raw && /-----BEGIN PGP MESSAGE-----/.test(raw);
+                    if (pgp) { const e = await entschluesseln(raw); out.entwurf.innen = e ? { bloecke: e.bloecke, kennung: /x-halo-build/i.test(e.text) } : null; }
+                  }
+                  out.hinweise = [...hinweise];
+                  // Sendezeit abwarten, dann eine Runde wie der Zeitgeber
+                  await wait(Math.max(0, at + 500 - Date.now()));
+                  await runde();
+                  return out;""")
+                warte_smtp(sent)
+                # Mails mit derselben Message-ID auf dem IMAP-Server (Entwurf, Gesendet, Papierkorb)
+                mids = {x for x in (res.get("kopieMid"), res.get("entwurfMid")) if x}
+                with servers.imap.lock:
+                    for name, box in servers.imap.boxes.items():
+                        for msg in box.messages:
+                            kopf_ = msg.header().decode("latin-1")
+                            mid = re.search(r"^message-id:\s*<?([^>\r\n]*)>?", kopf_, re.M | re.I)
+                            if mid and mid.group(1).strip() in mids:
+                                imap.append((name, msg.raw.decode("latin-1")))
+                got = sent()
+                nach = m.js(js + (r"""
+                  await runde();
+                  const texte = %s, kennung = %s;
+                  const out = { post: await until(() => { const p = post(); return p && !p.length ? p : null; }, 10000) || post(), texte: [] };
+                  for (const t of texte) {
+                    const e = /-----BEGIN PGP MESSAGE-----/.test(t) ? await entschluesseln(t) : { bloecke: 0, text: "" };
+                    out.texte.push(e ? { bloecke: e.bloecke, kennung: /x-halo-build/i.test(e.text), text: e.text.includes("Kennungstext " + FALL + ".") } : null);
+                  }
+                  // nach dem Senden: keine Datei unter send-later mit dieser Baukennung; Postausgangsdatei (mbox) nur als Auskunft
+                  const dir = PathUtils.parent(SL.path("x", "eml"));
+                  out.dateienMitKennung = [];
+                  if (kennung && await IOUtils.exists(dir)) {
+                    for (const f of await IOUtils.getChildren(dir)) {
+                      const b = await IOUtils.read(f).catch(() => null);
+                      if (b && new TextDecoder("latin1").decode(b).includes(kennung)) out.dateienMitKennung.push(PathUtils.filename(f));
+                    }
+                  }
+                  try { const b = await IOUtils.read(SL.laterFolder().filePath.path); out.mbox = kennung ? new TextDecoder("latin1").decode(b).includes(kennung) : null; }
+                  catch (e) { out.mbox = "nicht lesbar: " + String(e).slice(0, 80); }
+                  return out;""" % (json.dumps([g[2] for g in got] + [raw for _, raw in imap]),
+                                    json.dumps((re.sub(r"(?i)^x-halo-build:[ \t]*", "", (res.get("kopieKennung") or [""])[0]).strip())))))
+            finally:
+                m.js(js + r"""
+                  huellenAus(); delete w.__mcKennung;
+                  for (const x of [...Services.wm.getEnumerator("msgcompose")]) { x.gContentChanged = false; x.close(); }
+                  for (const h of alle(drafts, TITEL)) { const j = SL.jobFor(h); if (j) await SL.dropJob(j); }
+                  const alt = w.__mcKennungAlt; delete w.__mcKennungAlt;
+                  if (alt) { ident.setUnicharAttribute("openpgp_key_id", alt.key); ident.setIntAttribute("encryptionpolicy", alt.policy); ident.autoEncryptDrafts = alt.drafts; ident.signMail = alt.sign; }
+                  const rest = [...drafts.msgDatabase.enumerateMessages()].filter(h => SL.scheduledAt(h) && (h.mime2DecodedSubject == TITEL || h.mime2DecodedSubject == "..."));
+                  for (const h of rest) { const j = SL.jobFor(h); if (j) await SL.dropJob(j); }
+                  if (rest.length) drafts.deleteMessages(rest, null, true, false, null, false);
+                  hinweiseAus();
+                  return await cleanup(TITEL);""")
+                m.cmd("WebDriver:SetTimeouts", {"script": 30000})
+            # Weg beim Neuaufbau des Index (Protokoll von SendLater.folderDb)
+            prot = res.get("protokoll") or []
+            if any("folder reparse" in z for z in prot):
+                weg = "getDatabaseWithReparse warf, ersatzweise updateFolder"
+            elif any("folder index rebuild" in z for z in prot):
+                weg = "getDatabaseWithReparse"
+            else:
+                weg = "kein Neuaufbau (Index war lesbar)"
+            weg = f"{weg}; .msf gelöscht: {res.get('msfWeg')}; folderDb Postausgang: {res.get('db')}; Protokoll: {prot}; Postausgangsdatei (mbox) enthält die Kennung noch (gelöschte Kopie bis zum Komprimieren): {nach.get('mbox')}"
+            print(f"INFO    Baukennung {fall}: Neuaufbau Index Postausgang – {weg}", flush=True)
+            kopf_k = (res.get("kopieKopf") or "").lower()
+            dichtung = {"gewoehnlich": "multipart/signed" not in kopf_k and "multipart/encrypted" not in kopf_k,
+                        "signiert": "multipart/signed" in kopf_k and "multipart/encrypted" not in kopf_k,
+                        "verschluesselt": "multipart/encrypted" in kopf_k}[fall]
+            d, e = res.get("datei") or {}, res.get("entwurf")
+            texte = nach.get("texte") or []
+            smtp_raw = got[0][2] if got else ""
+            ok_kopie = len(res.get("kopieKennung") or []) == 1 and bool(re.sub(r"(?i)^x-halo-build:[ \t]*", "", res["kopieKennung"][0]).strip()) and dichtung
+            ok_datei = (res.get("dateien") == 1 and d.get("gleichPlatte") and d.get("ausKopie") and d.get("kennung") is False
+                        and (fall != "verschluesselt" or ((res.get("dateiInnen") or {}).get("bloecke", 0) >= 1 and (res.get("dateiInnen") or {}).get("kennung") is False)))
+            ok_entwurf = bool(e) and e.get("kennung") is False and ("innen" not in e or (e["innen"] and e["innen"]["kennung"] is False))
+            ok_smtp = (len(got) == 1 and "x-halo-build" not in smtp_raw.lower() and len(texte) == len(got) + len(imap) and all(t is not None and not t["kennung"] for t in texte)
+                       and {"gewoehnlich": "Kennungstext gewoehnlich." in smtp_raw and "multipart/" not in smtp_raw.lower().split("\r\n\r\n", 1)[0],
+                            "signiert": "multipart/signed" in smtp_raw.lower() and "Kennungstext signiert." in smtp_raw,
+                            "verschluesselt": "multipart/encrypted" in smtp_raw.lower() and "Kennungstext" not in smtp_raw and bool(texte) and texte[0]["bloecke"] >= 1 and texte[0]["text"]}[fall])
+            ok_imap = all("x-halo-build" not in raw.lower() for _, raw in imap)
+            ok_rest = nach.get("post") == [] and nach.get("dateienMitKennung") == [] and res.get("zu") and res.get("ergebnis") is True and res.get("hinweise") == []
+            ok = bool(ok_kopie and ok_datei and ok_entwurf and ok_smtp and ok_imap and ok_rest and res.get("msfWeg"))
+            teile = {"kopie": ok_kopie, "datei": ok_datei, "entwurf": ok_entwurf, "smtp": ok_smtp, "imap": ok_imap, "rest": ok_rest}
+            return ok, (f"{teile} Index: {weg} | Kopie: Kennung {res.get('kopieKennung')}, Lesungen {res.get('lesungen')}, innen {res.get('kopieInnen')} | "
+                        f"Datei {d} innen {res.get('dateiInnen')} | Entwurf {e} | SMTP {len(got)}, entschlüsselt {texte} | IMAP {[n for n, _ in imap]} | "
+                        f"nachher {dict((k, v) for k, v in nach.items() if k != 'texte')} | {dict((k, v) for k, v in res.items() if k in ('signiert', 'verschluesselt', 'zu', 'ergebnis', 'hinweise', 'msfFehler'))} | "
+                        f"Kopf der Kopie: {(res.get('kopieKopf') or '')[:700]!r} | Kopf SMTP: {smtp_raw.split(chr(13) + chr(10) + chr(13) + chr(10), 1)[0][:500]!r}")
+        for fall, text in (("gewoehnlich", "gewöhnliche Mail"), ("signiert", "mit OpenPGP signiert"), ("verschluesselt", "mit OpenPGP verschlüsselt")):
+            check(f"Testkonto: Später senden ohne Index des Postausgangs, {text} – Baukennung X-Halo-Build steht in der Kopie, die Thunderbird in den Postausgang baut, "
+                  "und danach nirgends: nicht in der abgelegten Datei, nicht im Entwurf, nicht in der zugestellten Mail (SMTP, IMAP)",
+                  lambda fall=fall: geraet_a9_kennung(fall), results)
+
         def geraet_a9a():
             # A9a (b), (c), (d) – U2o04: Verschieben (geplante Mail öffnen, auf eine spätere Zeit planen): zur ersten Zeit nichts,
             # zur zweiten genau eine; Abbrechen (Entwurf löschen): Zähler zurück, nichts kommt an; Sofort senden (geplante Mail

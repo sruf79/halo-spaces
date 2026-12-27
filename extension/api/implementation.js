@@ -3434,16 +3434,18 @@ class CardEnhancer {
           const el = doc.getElementById(id);
           if (shown(el)) {
             const min = parseFloat(el.ownerDocument.defaultView.getComputedStyle(el).minWidth) || 0;
-            let width = el.getBoundingClientRect().width;
+            const width = el.getBoundingClientRect().width;
             const watch = [el];
-            // VgoXU: Mail-Tab mit Leseansicht: die Mailliste schrumpft mit (bis --mt-list-min, 300 px)
+            // VgoXU: Mail-Tab mit Leseansicht: die Mailliste schrumpft mit (bis --mt-list-min, 300 px). Nur die
+            // Mindestbreite des Fensters rechnet sie ein (give), das automatische Einklappen (__mcLayoutSlack) nicht
+            let give = 0;
             const list = id == "messagePane" && doc == d && d.body?.classList.contains("layout-vertical") ? d.getElementById("threadPane") : null;
             if (shown(list)) {
               const listMin = parseFloat(w.getComputedStyle(d.body).getPropertyValue("--mt-list-min")) || 300;
-              width = mailSlack(width, min, list.getBoundingClientRect().width, listMin) + min;
+              give = mailSlack(width, min, list.getBoundingClientRect().width, listMin) - Math.max(0, width - min);
               watch.push(list);
             }
-            return { width, min, watch };
+            return { width, min, watch, give };
           }
         }
       }
@@ -3465,7 +3467,7 @@ class CardEnhancer {
           later = w.setTimeout(update, 350);
           return;
         }
-        const { width, min, watch, overflow } = measure();
+        const { width, min, watch, overflow, give = 0 } = measure();
         const next = new Set(watch);
         for (const el of observed) {
           if (!next.has(el)) {
@@ -3484,7 +3486,7 @@ class CardEnhancer {
           return;
         }
         // (Kanban: der Platz kann kleiner als die Mindestbreite sein, dann wird das Fenster breiter)
-        const slack = overflow ? width - min : Math.max(0, width - min);
+        const slack = overflow ? width - min : Math.max(0, width - min) + give;
         // nie unter 800 px (dann wäre schon die Toolbar zu eng)
         let value = Math.max(800, Math.round(w.innerWidth - slack));
         // Chat: Kontaktspalte + Chat-Knöpfe + kleinstes Suchfeld (40 px) + was

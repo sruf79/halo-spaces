@@ -31220,19 +31220,37 @@ def run_checks(m, version, profile, results):
           const snap = () => ({ window: w.outerWidth, min: parseFloat(d.documentElement.style.minWidth) || 0,
             list: Math.round(list.getBoundingClientRect().width), msg: Math.round(pane.getBoundingClientRect().width),
             msgMin: parseFloat(a3.getComputedStyle(pane).minWidth) || 0, listMin: parseFloat(w.getComputedStyle(d.body).getPropertyValue("--mt-list-min")) || 300,
-            shown: pane.getBoundingClientRect().width > 0 && !pane.collapsed });
-          const out = {};
-          await size(1500); out.a = snap();
+            shown: pane.getBoundingClientRect().width > 0 && !pane.collapsed,
+            slack: w.__mcLayoutSlack?.(), side: w.__mcSideFloatState?.() });
+          // mit HALO_SHOTS je ein Bild des Fensters (hell, Testprofil)
+          const bild = async () => { const bm = await w.browsingContext.currentWindowGlobal.drawSnapshot(new w.DOMRect(0, 0, w.innerWidth, w.innerHeight), 1, "white");
+            const cv = d.createElementNS("http://www.w3.org/1999/xhtml", "canvas"); cv.width = bm.width; cv.height = bm.height;
+            cv.getContext("2d").drawImage(bm, 0, 0); return cv.toDataURL("image/png").split(",")[1]; };
+          const out = {}; const bilder = {};
+          const shots = SHOTS;
+          await size(1500); out.a = snap(); if (shots) bilder.a1500 = await bild();
           await size(1920); out.b = snap();
           await size(1500); out.c = snap();
-          await size(600); out.d = snap();
+          await size(600); out.d = snap(); if (shots) bilder.d = await bild();
           await groesse(1500, 900, 800);
-          return out;''')
+          out.bilder = bilder; return out;'''.replace("SHOTS", "true" if os.environ.get("HALO_SHOTS") else "false"))
+        bilder = res.pop("bilder", {})
+        if bilder and os.environ.get("HALO_SHOTS"):
+            import base64
+            os.makedirs(os.environ["HALO_SHOTS"], exist_ok=True)
+            for k, v in bilder.items():
+                pfad = os.path.join(os.environ["HALO_SHOTS"], f"mindestbreite-mail-{'1500' if k == 'a1500' else 'mindest'}-hell.png")
+                open(pfad, "wb").write(base64.b64decode(v))
+                print(f"Bild {pfad}", flush=True)
         a, b, c, e = res["a"], res["b"], res["c"], res["d"]
         # Mindestbreite im großen Fenster nicht über der im kleinen (2 px: Schreibschwelle von hookMinWindowWidth); das Fenster
         # ließ sich auf die frühere Breite verkleinern; Leseansicht und Liste nie unter ihrer Mindestbreite
         ok = (a["shown"] and b["min"] <= a["min"] + 2 and b["min"] <= 1500 and c["window"] <= 1502
-              and e["window"] <= 1500 and all(x["msg"] >= x["msgMin"] - 1 and x["list"] >= x["listMin"] - 1 for x in (a, b, c, e)))
+              and e["window"] <= 1500 and all(x["msg"] >= x["msgMin"] - 1 and x["list"] >= x["listMin"] - 1 for x in (a, b, c, e))
+              # automatisches Einklappen unverändert: __mcLayoutSlack ist weiter nur der Spielraum der Leseansicht (ohne Liste),
+              # und die Seitenleiste steht bei 1500 px vorher und nachher gleich (schwebend oder nicht)
+              and all(x["slack"] is None or abs(x["slack"] - (x["msg"] - x["msgMin"])) <= 1.5 for x in (a, b, c, e))
+              and a["side"] == c["side"])
         return ok, f"{res}"
     check("Mindestbreiten: Mail mit Leseansicht 1500 → 1920 → 1500, Fenster lässt sich zurückziehen, Leseansicht und Liste über ihrer Mindestbreite",
           min_width_roundtrip, results, nach="Mindestbreiten: Fenster wird nicht schmaler als die Bereiche")

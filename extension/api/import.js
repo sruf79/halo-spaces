@@ -1899,12 +1899,16 @@ const ArchiveAccount = {
       : null;
     return { ok: !reason, reason };
   },
-  // kurzer Grund für Zeile und Abschluss
-  reasonText(reason) {
+  // kurzer Grund für Zeile und Abschluss. more: wie viele Mails der Server mehr meldet als lokal (bei „count-mismatch“);
+  // ob sie fehlen oder dort nur als gelöscht markiert sind, lässt sich nicht unterscheiden, der Text behauptet keins davon
+  reasonText(reason, more) {
+    if (reason == "count-mismatch" && Number.isInteger(more) && more > 0) {
+      return more == 1 ? tr("1 more on server, maybe marked deleted") : tr("{n} more on server, maybe marked deleted", { n: more });
+    }
     return tr({
       "unreadable": "not readable",
       "not-refreshed": "server state not confirmed",
-      "count-mismatch": "not all loaded from the server",
+      "count-mismatch": "more on server, maybe marked deleted",
       "copy-failed": "copy failed",
       "missing": "not all in the archive",
       "partial": "incomplete messages",
@@ -1940,7 +1944,7 @@ const ArchiveAccount = {
       lines.push(tr("{n} messages could not be copied.", { n: job.uncopyable }));
     }
     if (bad.length) {
-      const list = [...new Set(bad.map(b => `${b.name} (${this.reasonText(b.reason)})`))];
+      const list = [...new Set(bad.map(b => `${b.name} (${this.reasonText(b.reason, b.more)})`))];
       lines.push(tr(list.length == 1 ? "Incomplete: {list}" : "{n} incomplete: {list}", { n: list.length, list: list.join(", ") }));
     }
     if (job.error) {
@@ -2529,7 +2533,8 @@ const ArchiveAccount = {
           const v = this.verdict({ readable, refreshed: st.refreshed, server: st.server, source: hdrs.length, archived,
             partial, short: this.shortCopies(hdrs, inDest, key),
             copyFailed, stopped: job.stop });
-          job.results.push({ name: folderPlainName(sub), URI: sub.URI, ok: v.ok, reason: v.reason });
+          job.results.push({ name: folderPlainName(sub), URI: sub.URI, ok: v.ok, reason: v.reason,
+            more: st.server != null ? st.server - hdrs.length : null });
           v.ok || job.failed.push(folderPlainName(sub));
           job.done.push({ folder: sub, dest, source: hdrs.length });
           progress(sub, { state: v.ok ? "done" : job.stop ? "stopped" : "failed", copied: mine, total: hdrs.length, archived,
@@ -2692,8 +2697,9 @@ ArchiveAccount.openWizard = function (mailWin, server) {
         // Abschluss: „✓“ nur mit bestätigtem Urteil (ArchiveAccount.verdict); sonst Archiv / Quelle (bzw. Zahl am Server,
         // wenn sie größer ist) und der Grund
         const of = Math.max(st.total || 0, st.server || 0);
-        r.num.textContent = st.ok ? `${st.total} ✓` : `${st.archived} / ${of} · ${ArchiveAccount.reasonText(st.reason)}`;
-        r.tr.title = st.ok ? "" : ArchiveAccount.reasonText(st.reason);
+        const why = ArchiveAccount.reasonText(st.reason, st.server != null ? st.server - (st.total || 0) : null);
+        r.num.textContent = st.ok ? `${st.total} ✓` : `${st.archived} / ${of} · ${why}`;
+        r.tr.title = st.ok ? "" : why;
         if (!st.ok && st.state == "done") {
           r.tr.dataset.state = "failed";
         }

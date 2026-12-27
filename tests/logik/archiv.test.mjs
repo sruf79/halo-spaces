@@ -315,6 +315,25 @@ for (const locale of ["en-US", "de"]) {
   });
 }
 
+test("Archiv: mehr Mails am Server als lokal – Grund nennt die Zahl in Ein- und Mehrzahl, ohne zu behaupten, was fehlt; Abschluss bleibt unvollständig", () => {
+  for (const [locale, eins, zwei] of [
+    ["en-US", "1 more on server, maybe marked deleted", "2 more on server, maybe marked deleted"],
+    ["de", "1 mehr am Server, evtl. als gelöscht markiert", "2 mehr am Server, evtl. als gelöscht markiert"],
+    ["fr", "1 de plus sur le serveur, peut-être marqué supprimé", "2 de plus sur le serveur, peut-être marqués supprimés"],
+    ["es", "1 más en el servidor, quizá marcado como eliminado", "2 más en el servidor, quizá marcados como eliminados"],
+    ["it", "1 in più sul server, forse segnato come eliminato", "2 in più sul server, forse segnati come eliminati"],
+  ]) {
+    const { ArchiveAccount: A, tr } = lade({ locale });
+    assert.equal(A.reasonText("count-mismatch", 1), eins, locale);
+    assert.equal(A.reasonText("count-mismatch", 2), zwei, locale);
+    const planned = [{ name: "INBOX", URI: "imap://x/INBOX" }, { name: "Sent", URI: "imap://x/Sent" }];
+    const s = A.summary(job({ results: [ordner("INBOX", true), { ...ordner("Sent", false, "count-mismatch"), more: 1 }] }), planned, "10:15");
+    assert.equal(s.ok, false, locale);
+    assert.ok(s.lines[0] == tr("Archived incompletely. Don't remove the account yet."), `${locale}: ${s.lines[0]}`);
+    assert.ok(s.lines.join(" ").includes(`Sent (${eins})`), `${locale}: ${s.lines.join(" ")}`);
+  }
+});
+
 for (const locale of ["en-US", "de"]) {
   test(`Archiv: unvollständiger Abschluss nennt Uhrzeit, Ziel, ausgelassene Ordner und „Konto noch nicht entfernen“ (${locale})`, () => {
     const { ArchiveAccount: A, tr } = lade({ locale });

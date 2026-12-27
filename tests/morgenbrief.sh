@@ -527,6 +527,14 @@ if [[ -r $ZWL ]]; then
   fi
   [[ -n $ZW_FEHLER ]] && INFO+=("$ZW_FEHLER")
 fi
+# Frist 7 Tage für Zweige ohne Board-Zeile (tests/aufraeumen.sh, Maintainer 27.12.2026 über director): je gelöschtem Bündel
+# eine Zeile mit Namen und Bündel aus ~/halo-nacht/aufraeumen-frist.txt (Datum heute oder gestern, Lauf der Nacht)
+if [[ -r $NACHT/aufraeumen-frist.txt ]]; then
+  GESTERN_AF=$(date -j -v-1d -f %F $HEUTE +%F 2>/dev/null)
+  while IFS=$'\t' read -r afd aft; do
+    [[ $afd == ($HEUTE|$GESTERN_AF) && -n $aft ]] && INFO+=("$aft")
+  done < $NACHT/aufraeumen-frist.txt
+fi
 
 # Stillstands-Wächter (tests/stillstand-waechter.sh, alle 15 Minuten): die Marke stillstand-waechter.lauf trägt die Epoche des
 # letzten Laufs; älter als 45 Minuten (der Brief läuft tagsüber) = Wächter ausgefallen, Meldung statt Schweigen. Fehlt die

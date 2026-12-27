@@ -45,9 +45,17 @@ wird es gemeldet, nicht umgangen).
 
 **Aufräumen unbenötigter Reste mit Risiko null** (Maintainer 14.11.2026, Wortlaut in `ENTSCHEIDUNGEN.md`):
 am Ende des Nachtlaufs (Auftrag Schritt 6a, Rückfall in `tests/nachtlauf.sh`), ohne Nachfrage. Was entfernt
-wird, legen allein die Kriterien in `tests/aufraeumen.sh` fest (Arbeitskopien der Hilfsagenten und, seit 19.11.2026,
-der Worker unter `~/halo-worker` ohne Ungespeichertes und ohne eigene Commits außerhalb von `main`, tote Sperrdateien in `~/halo-nacht`, in `main` enthaltene Zweige
-`claude/…`, `rest/…`, `pruef/…`); alles andere bleibt und steht als „Rest mit Risiko“ im Bericht und im
+wird, legen allein die Kriterien in `tests/aufraeumen.sh` fest: seit 27.12.2026 (Maintainer über director: „sofort einbauen
+sobald der neue modus für die einträge fertig ist, nicht erst bis dienstag warten“, Wortlaut und Frage in `ENTSCHEIDUNGEN.md`
+„Aufräumen: fertige Arbeitskopien und Zweige verschwinden wirklich“) jede Arbeitskopie außer Hauptkopie, `~/halo-tagesroutine`,
+`~/halo-lauf/repo` und laufender Release-Kopie (sauber, nicht gesperrt, kein Prozess, 24 Stunden unberührt, nie `--force`,
+Arbeit in `main` oder in einem bleibenden Zweig), jeder Zweig außer main lokal, auf GitHub und im Klon der Schleife, wenn er
+Vorfahr von `origin/main` ist, alle Commits dort patch-gleich stecken oder seine Spitze in einem anderen, bleibenden Zweig
+steckt (Ausnahmen: `…-zurueck` und zurückgenommene Zweige mit offenem oder fehlendem Board-Eintrag, in „wartet auf …“ oder
+`termine.txt` genannte Zweige, die Liste im Skript; offene Pull Requests; Board oder gh nicht lesbar: kein Zweig), Zweige ohne
+Board-Zeile nach 7 Tagen nur mit lesbarem Bündel in `~/halo-sicherung` und Zeile im Morgenbrief (für den Bestand vom 27.12. ab
+4.1.2027), dazu tote Sperrdateien in `~/halo-nacht` (früher: nur Arbeitskopien der Hilfsagenten und Worker und in `main`
+enthaltene Zweige `claude/…`, `rest/…`, `pruef/…`); alles andere bleibt und steht als „Rest mit Risiko“ im Bericht und im
 Morgenbrief. Sitzungen und Dauerprozesse berührt das nicht (bleibt Stufe C).
 
 **Inaktive GitHub-Issues schließen** (Maintainer 15.11.2026, „… automatisch geschieht ohne mich zu fragen“,

@@ -662,7 +662,7 @@ Schritt 0. Ein zweites Release in dieser Nacht gibt es nur als Morgen-Release am
    Ursache klären, beheben, Prüfung in run_checks() ergänzen, nur die
    betroffenen Prüfungen grün (python3 tests/halo_test.py --port 2850
    --only "…", bei Farben auch mit --dark), committen (nur eigene Hunks, Stil nach
-   AGENTS.md); Eintrag auf „Wartet auf Prüfung“ (tests/board.sh status <id> pruefung, Notiz mit Hash), Commit-Hash merken – Done erst
+   AGENTS.md, mit der Zeile „Board: <Kennung>[, <Kennung>][, teilweise]“ am Ende der Nachricht; „teilweise“, wenn am Eintrag noch etwas zu bauen ist); Eintrag auf „Wartet auf Prüfung“ (tests/board.sh status <id> pruefung, Notiz mit Hash), Commit-Hash merken – Done erst
    nach grüner CI (Schritt 4 b „Grün“; AGENTS.md „Aufgabenliste“) und nur, wenn der Commit im Release dieser Nacht steckt (Schritt 4 b; Wortlaut Maintainer 14.12.2026: „Ein Eintrag ist erst Done, wenn sein Commit in einem veröffentlichten Release steckt“ – „ja“, ENTSCHEIDUNGEN.md).
    Gelingt ein Eintrag nicht: Änderungen verwerfen (git checkout), Eintrag
    zurück auf Todo mit Notiz, was im Weg war; nächster Eintrag.

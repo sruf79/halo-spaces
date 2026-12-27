@@ -19,6 +19,15 @@
 #     derselbe Betreff (mindestens 10 Zeichen); Lage: „bereich“ (in diesem Release), „frueher“ (früheres Release), „main“
 #     (auf origin/main, noch in keinem Release), „fremd“ (nicht auf main)
 #   - „(GitHub #n)“ in der Commit-Nachricht und „GitHub #n“ bzw. „GitHub-Issue #n“ im Titel des Eintrags
+#   - Zeile „Board: PVTI_…[, PVTI_…][, teilweise]“ in der Commit-Nachricht (AGENTS.md „Commit-Nachrichten“, Board OKoEM, Maintainer
+#     27.12.2026: „ja asap umsetzen“): nur Zeilen mit PVTI_ zählen (ältere Betreffe „Board: …“ nie), gesucht in allen Commits
+#     aller Zweige; übersteht Rebase und Cherry-Pick. Treffer auch bei Status Todo und ohne „committet“ in der Notiz, wenn der
+#     neueste nicht zurückgenommene Commit mit der Zeile im Release steckt und kein „teilweise“ trägt („teilweise“ schließt nie);
+#     ein zurückgenommener Commit (Revert bis zum Release bzw. bis origin/main) zählt als zurückgenommen, eine Kopie auf einem
+#     Zweig mit gleichem Patch auf main oder im Release nicht. Ohne Treffer: Commit mit Zeile auf main → wie „alle Commits auf
+#     main“, nur auf einem Zweig → „wartet auf Zweig“, zurückgenommen → Entscheid (nur Wartet auf Prüfung). Schutzregeln bleiben
+#     (Wartet auf OK, Pausiert, offene Abnahme, Abnahme-Urteil Rest/Mangel, „Abnahme designer offen“, Zeile „Offen:“/„Rest:“,
+#     „ · wartet auf …“, offener Rest nach dem Treffer). Die Suche über Hash und Patch bleibt für den Altbestand.
 #   - automatisch geschlossen wird nur über einen Hash aus einem „committet“-Absatz, denselben Patch oder „GitHub #n“, nie
 #     über den Betreff und nie über Hashes anderer Absätze (die gehen in den Entscheid)
 # Schließweg (Fable-Plan 20.12.2026 „Fertige Einträge, die offen bleiben“; kein Zweifel bleibt ohne Status: das Skript
@@ -120,6 +129,8 @@ MAIN=$(git rev-parse -q --verify origin/main 2>/dev/null || git rev-parse HEAD)
 git log -p --no-merges -2000 $BIS $MAIN | git patch-id --stable > $T/patchids 2>/dev/null || : > $T/patchids
 git log --no-merges -2000 --format='%H%x1f%s' $BIS $MAIN > $T/betreffe 2>/dev/null || : > $T/betreffe
 git rev-list -3000 $BIS > $T/imrelease 2>/dev/null || : > $T/imrelease
+# Commits mit Board-Zeile in allen Zweigen (OKoEM): <sha>\x1f<Nachricht ohne Betreff>\x1e
+git log --all --no-merges -E --grep='^Board:.*PVTI_' --format='%H%x1f%b%x1e' > $T/boardlog 2>/dev/null || : > $T/boardlog
 
 # --- Board einmal laden ---
 "${BOARD_CMD[@]}" export > $T/board.json 2>$T/board.err || melde "Board nicht lesbar ($(head -c 200 $T/board.err | tr '\n' ' ' | sed 's/FEHLER: *//g'))"   # (kein „FEHLER“ im Release-Bericht: der Morgenbrief hielte das Release für gescheitert)
@@ -129,9 +140,9 @@ jq -e '.items | type == "array"' $T/board.json >/dev/null 2>&1 || melde "Board n
 # Ausgabe je Eintrag: <Art> \t id \t Hash \t Titel \t Grund bzw. Schritt \t Status \t Seit; Art schliessen|reihe|zweifel|
 # abnahme|pruefung|zurueck|klammer|wartet|okwarten|pausiert
 HEUTE=${HALO_BNR_HEUTE:-$(TZ=Europe/Vienna date +%F)}
-FRIST=$FRIST ZWEIG_TAGE=$ZWEIG_TAGE HEUTE=$HEUTE MAIN=$MAIN STAND=$STAND ARCHIV=$ARCHIV python3 -I - $T/board.json $T/commits $T/patchids $BIS $VERSION $ZWEIFEL $T/betreffe $T/imrelease $T/schl > $T/plan <<'PY' || melde "Auswertung gescheitert"
+FRIST=$FRIST ZWEIG_TAGE=$ZWEIG_TAGE HEUTE=$HEUTE MAIN=$MAIN STAND=$STAND ARCHIV=$ARCHIV python3 -I - $T/board.json $T/commits $T/patchids $BIS $VERSION $ZWEIFEL $T/betreffe $T/imrelease $T/schl $T/boardlog > $T/plan <<'PY' || melde "Auswertung gescheitert"
 import datetime as dt, hashlib, json, os, re, subprocess, sys
-board, commits_f, patch_f, bis, version, zweifel_f, betreff_f, rel_f, schl_f = sys.argv[1:10]
+board, commits_f, patch_f, bis, version, zweifel_f, betreff_f, rel_f, schl_f, boardlog_f = sys.argv[1:11]
 e = os.environ
 heute = dt.date.fromisoformat(e["HEUTE"])
 frist = int(e["FRIST"])
@@ -210,6 +221,39 @@ def zurueck(sha):
     # früherer Commit: im Verlauf bis zum Release zurückgenommen?
     return sha not in im_bereich and git("log", "-1", "--format=%H", "-F", "--grep=This reverts commit " + sha, sha + ".." + bis)[1] != ""
 
+# Board-Zeilen (OKoEM): Kennung → [(sha, teilweise)], nur Zeilen „Board: …“ mit PVTI_ im Text nach dem Betreff
+BOARDZ = re.compile(r"^Board:[ \t]*(.*PVTI_.*?)[ \t]*$", re.M)
+board_c, board_teil = {}, set()
+for rec in open(boardlog_f, encoding="utf-8", errors="replace").read().split("\x1e"):
+    f = rec.strip("\n").split("\x1f")
+    if len(f) < 2 or not f[0].strip(): continue
+    sha = f[0].strip()
+    for m in BOARDZ.finditer(f[1]):
+        teile = [t.strip() for t in m.group(1).split(",")]
+        tw = any(t.lower() == "teilweise" for t in teile)
+        if tw: board_teil.add(sha)
+        for t in teile:
+            if re.fullmatch(r"PVTI_[A-Za-z0-9_-]+", t) and (sha, tw) not in board_c.get(t, []): board_c.setdefault(t, []).append((sha, tw))
+def pid_von(sha):
+    rc, out = git("show", sha)
+    p = subprocess.run(["git", "patch-id", "--stable"], input=out + "\n", capture_output=True, text=True).stdout.split() if rc == 0 else []
+    return p[0] if p else None
+def zeit(sha): return int(git("log", "-1", "--format=%ct", sha)[1] or 0)
+def board_lage(iid):
+    """Commits mit Board-Zeile für <iid>: [(sha, Lage bereich|frueher|main|fremd, teilweise, zurückgenommen)], neueste zuerst;
+    Kopien auf einem Zweig mit gleichem Patch auf main oder im Release fallen weg (dort zählt der übernommene Commit)"""
+    aus_ = []
+    for sha, tw in board_c.get(iid, []):
+        l = lage(sha)
+        if l in ("bereich", "frueher"): zr = zurueck(sha)
+        elif l == "main": zr = bool(revert_auf_main(sha))
+        else:
+            p = pid_von(sha)
+            if p and any(c != sha for c in patch.get(p, [])): continue
+            zr = False
+        aus_.append((sha, l, tw, zr))
+    return sorted(aus_, key=lambda x: -zeit(x[0]))
+
 # GitHub-Fixe im Release: n → [sha …] (Teil-Fixe mit Kennzeichen)
 gh = {}
 for sha, subj in commits:
@@ -249,6 +293,11 @@ def letzter_vermerk(abs_):
         if m: last = m.group(0).lower()
     return last
 RUECK = re.compile(r"Fehlversuch|zurückgenommen", re.I)
+SPERRE = re.compile(r"^Aufwand: .* · wartet auf |^\s*(?:Offen|Rest)\s*:", re.M)   # wie tests/aufraeumen-nach-release.zsh
+BILD = re.compile(r"Abnahme\s+(?:des\s+)?designers?\s+offen", re.I)
+def bild_offen(abs_):   # „Abnahme designer offen“ ohne spätere „abgenommen“ (wie tests/aufraeumen-nach-release.zsh)
+    zb = [i for i, a in enumerate(abs_) if BILD.search(a)]
+    return bool(zb) and not any(ABG.search(a) for a in abs_[zb[-1] + 1:])
 stand_alt = {}
 for z in lies(e["STAND"]):
     t = z.split("\t")
@@ -327,6 +376,29 @@ def eintrag(it, st, iid, titel, body):
         commit_abs.append((i, loes))
     for n in set(re.findall(r"GitHub(?:-[A-Za-z]+)? #([0-9]+)(?![0-9])", titel, re.I)):
         for sha in gh.get(n, []): treffer.setdefault(sha, -1)
+    # Board-Zeile (OKoEM): Treffer, wenn der neueste nicht zurückgenommene Commit mit der Zeile im Release steckt und kein
+    # „teilweise“ trägt; nicht, solange ein neuerer auf main oder einem Zweig liegt
+    bl = board_lage(iid) if iid in board_c else []
+    b_aktiv = [x for x in bl if not x[3]]
+    b_treffer = bool(b_aktiv) and b_aktiv[0][1] in ("bereich", "frueher") and not b_aktiv[0][2]
+    if b_treffer:
+        for x in b_aktiv:
+            if x[1] in ("bereich", "frueher") and not x[2]: treffer.setdefault(x[0], -1)
+    if not treffer and bl and st in ("In Progress", "Wartet auf Prüfung"):
+        b_voll = [x for x in b_aktiv if not x[2]]
+        if b_voll and b_voll[0][1] == "main":
+            aus("pruefung", iid, b_voll[0][0][:7], titel, "Commit mit Board-Zeile auf main, wartet auf das Release", st, ""); return
+        if b_voll and b_voll[0][1] == "fremd":
+            seit = status_seit(it) or heute
+            h = b_voll[0][0][:7]
+            if (heute - seit).days > zweig_tage:
+                zweifel(h, "Commit %s mit Board-Zeile seit %s nicht auf main (über %d Tage nur auf einem Zweig)" % (h, seit.isoformat(), zweig_tage))
+            else:
+                aus("zweig", iid, h, titel, "Commit %s mit Board-Zeile nicht auf main (Status seit %s, Entscheid nach %d Tagen)" % (h, seit.isoformat(), zweig_tage), st, "")
+            return
+        if not b_aktiv:
+            if st == "Wartet auf Prüfung": zweifel(bl[0][0][:7], "Commit %s mit Board-Zeile zurückgenommen" % bl[0][0][:7])
+            return                     # In Progress bleibt unverändert
     if not treffer:
         res = [x for _, loes in commit_abs for x in loes if x[1]]
         im_rel = [x for x in res if x[0] in ("bereich", "frueher")]   # hier nur über den Betreff (Hash und Patch wären Treffer)
@@ -379,7 +451,12 @@ def eintrag(it, st, iid, titel, body):
         if st == "Wartet auf Prüfung": zweifel(kurz, "Abnahme-Urteil Rest oder Mangel, Status trotzdem Wartet auf Prüfung")
         return
     # Todo: nur ein Zweifel, wenn der letzte Vermerk „committet“ ist (sonst arbeitet der Bau daran)
-    if st == "Todo" and letzter_vermerk(abs_) != "committet": return
+    if st == "Todo" and not b_treffer and letzter_vermerk(abs_) != "committet": return
+    # Board-Zeile: Sperren wie im Aufräumen („Offen:“/„Rest:“, „ · wartet auf …“, „Abnahme designer offen“ ohne spätere
+    # „abgenommen“), letzter Vermerk „Rest:“; Todo bleibt dann still (der Bau nimmt ihn), sonst Entscheid
+    if b_treffer and (SPERRE.search(body) or bild_offen(abs_) or letzter_vermerk(abs_) in ("rest:", "abnahme: rest")):
+        if st != "Todo": zweifel(kurz, "Commit mit Board-Zeile im Release, aber Sperre im Text (Offen/Rest, wartet auf oder Abnahme designer offen)")
+        return
     # Design-Einträge: „zur Abnahme“ ohne spätere „abgenommen“ → Wartet auf Prüfung (Abnahme je Lauf), Frist BNR_FRIST_TAGE
     if za and not abgen:
         seit = abnahme_seit(iid, abs_[za[-1]])
@@ -390,14 +467,14 @@ def eintrag(it, st, iid, titel, body):
     j = max(treffer.values())
     if j < 0: j = max([i for i, _ in commit_abs] or [len(abs_) - 1])
     grund, wartet = None, False
-    if any(teil(s) for s in treffer): grund = "Teil-Fix („teilweise“ im Commit)"
+    if any(teil(s) or (s in board_teil and not b_treffer) for s in treffer): grund = "Teil-Fix („teilweise“ im Commit)"
     elif any(zurueck(s) for s in treffer):
         if any(RUECK.search(a) for a in abs_[j + 1:]):   # Rücknahme schon vermerkt (Fehlversuch bzw. zurückgenommen)
             if st == "Wartet auf Prüfung": zweifel(kurz, "Commit zurückgenommen (Rücknahme vermerkt), Status trotzdem Wartet auf Prüfung")
             return
         grund = "Commit zurückgenommen (Revert)"
     elif UNBELEGT.search(titel) or any(UNBELEGT.search(a) for a in abs_): grund = "Ursache nicht belegt (bleibt offen, nur durch Wiederholung grün oder Ursache nur vermutet)"
-    elif st not in ("In Progress", "Wartet auf Prüfung"): grund = "Status %s trotz Commit im Release" % (st or "leer")   # (Wartet auf Prüfung seit 20.12.2026: gebaut, schließt wie In Progress)
+    elif st not in ("In Progress", "Wartet auf Prüfung") and not (b_treffer and st == "Todo"): grund = "Status %s trotz Commit im Release" % (st or "leer")   # (Wartet auf Prüfung seit 20.12.2026: gebaut, schließt wie In Progress)
     elif any(REST.search(a) for a in abs_[j:] if not re.match(r"\s*abgenommen", a, re.I)): grund = "offener Rest oder offene Frage in der Notiz"
     else:
         for i, loes in commit_abs:

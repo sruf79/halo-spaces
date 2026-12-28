@@ -1641,12 +1641,6 @@ class EnhancerMailliste {
     popup.addEventListener("popupshowing", onShowing);
     this.addWinRestorer(doc.defaultView, () => {
       popup.removeEventListener("popupshowing", onShowing);
-      // gerade direkt geöffnet (openSortMenu): zurück ins Untermenü
-      const home = doc.getElementById("threadPaneSortMenu");
-      if (home && popup.parentNode != home) {
-        popup.hidePopup();
-        home.append(popup);
-      }
       popup.append(...original);
       for (const el of [...orderItems, orderSep]) {
         el?.remove();
@@ -1659,30 +1653,6 @@ class EnhancerMailliste {
       }
       delete popup.__mcSortMenu;
     });
-  }
-
-  // Knopf im Listenkopf: die Sortierliste direkt statt als Untermenü. Ein Untermenü
-  // lässt sich bei geschlossenem Elternmenü nicht öffnen, darum wandert das Popup für die
-  // Dauer des Öffnens neben das Kopfmenü (Thunderbirds Handler für Haken und cmd_sort
-  // hängen am Popup selbst und gehen mit) und beim Schließen zurück
-  openSortMenu(doc, x, y) {
-    const popup = doc?.getElementById("menu_threadPaneSortPopup");
-    const home = doc?.getElementById("threadPaneSortMenu");
-    const outer = doc?.getElementById("threadPaneDisplayContext");
-    if (!popup || !home || !outer) {
-      return;
-    }
-    if (popup.parentNode == home) {
-      outer.after(popup);
-      const back = event => {
-        if (event.target == popup) {
-          popup.removeEventListener("popuphidden", back);
-          home.append(popup);
-        }
-      };
-      popup.addEventListener("popuphidden", back);
-    }
-    popup.openPopupAtScreen(x, y, false);
   }
 
   // „Newest on Top/Bottom“: Standardrichtung setzen, in allen Ordnern speichern

@@ -742,7 +742,7 @@ class EnhancerOberflaeche {
     }
     const more = box.querySelector(".mc-lh-more");
     if (more) {
-      more.title = tr("Sort by"); // (Aufgaben und Adressbuch setzen einen eigenen Titel)
+      more.title = tr("Message List Display Options"); // (Aufgaben setzen einen eigenen Titel)
     }
     const title = box.querySelector(".mc-lh-title");
     const count = box.querySelector(".mc-lh-count");

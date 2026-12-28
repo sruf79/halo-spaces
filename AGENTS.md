@@ -333,6 +333,11 @@ Apple-Vorlagen, Notweg, Archivsuche: `docs/board.md`.
      Commit grün auf main ist (ein Opus-Unteragent für alle Treffer, nur bei Treffern und freiem Mac, nicht bei freiem Kontingent
      ≤ 0; ersetzt die Abnahme nach jedem Release vom 20.11.); einen ausgelassenen Eintrag prüft sie erst wieder, wenn sein Text
      am Board geändert ist oder am nächsten Tag, den Grund meldet sie einmal dem director (Maintainer 24.12.2026); ein Eintrag „Wartet auf Prüfung“ ohne Testlauf seit über 2 Tagen wird zuerst getestet.
+     Dazu täglich die Abnahme am Abend (Maintainer 27.12.2026, Regelwortlaut `~/halo-director/2026-12-27-fable-abnahme-regel.md`):
+     um 23:00 startet der Leitstand die Abnahme, bei belegtem Mac alle 5 Minuten bis 00:00, Ende spätestens 00:40; jeder nicht
+     geprüfte Eintrag, der eine Abnahme verlangt, wird mit Grund genannt; ist um 00:00 nichts abgenommen, steht das mit Grund im
+     Morgenbrief und beim director, und die erste Runde am Morgen holt es nach; kein Eintrag wartet länger als zwei Abende, danach
+     entscheidet der director am selben Tag. Die Sperre „ausgelassen“ vom 24.12. gilt nur für die Runden tagsüber.
   9. Arbeit ohne Claude (früher Sparmodus-Arbeit): Tests, Flacker-Wiederholung, Bildvergleich, Messungen, wann immer der Testrechner
      frei ist. Vorrang am Testrechner: Release und CI der Nacht, Gruppentest, Abnahme, dann Arbeit ohne Claude; Läufe ohne Claude über
      30 Minuten nur nachts und in den Randzeiten.

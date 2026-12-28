@@ -3,7 +3,8 @@
 # Tagesroutine, Kontingent, Betriebsschalter, An welchen tasks der Auftragsliste gearbeitet wird und was als nächstes
 # auf der Liste steht“, Takt „Alle 5 Minuten“): schreibt ~/halo-nacht/leitstand/status.json und legt sie als einzigen
 # Commit (force-push) in das PRIVATE Repo sruf79/halo-status (enthält Board-Inhalte, nie öffentlich). Kein Claude-Aufruf
-# außer tests/kontingent.sh (winziger Haiku-Aufruf), und den höchstens alle 15 Minuten. Im selben Commit verlauf.json
+# außer tests/kontingent.sh (winziger Haiku-Aufruf), und den höchstens alle 15 Minuten; einzige Ausnahme: der Start der
+# Abnahme am Abend (tests/abnahme-je-lauf.zsh --abend, 23:00 bis 00:00, eigene Prozessgruppe; Maintainer 27.12.2026). Im selben Commit verlauf.json
 # (Zahlen für Verlaufskurven, höchstens alle 30 Min. ein Punkt, 7 Tage), Historie lokal ~/halo-nacht/leitstand-verlauf.json.
 # LaunchAgent at.halo-spaces.leitstand alle 5 Minuten (tests/mac-mini-setup.sh), Protokoll ~/Library/Logs/halo-leitstand.log.
 #   zsh tests/leitstand-status.zsh [<Repo>]             sammeln, schreiben, pushen
@@ -1119,6 +1120,33 @@ if [[ -n $TROCKEN$OHNE_PUSH ]]; then cat $D/status.json; exit 0; fi
 # Wecker (Lauf B 4.12.2026, wecker_pruefen in lauf-hilfen.zsh): ein Prüfschritt je Lauf; Schalter ~/halo-nacht/wecker.txt (ohne Datei
 # „aus“: nichts), Protokoll ~/halo-nacht/wecker.log; nur im echten Lauf, nie mit --trocken/--ohne-push
 ( LOG=$N/wecker.log HALO_NACHT_DIR=$N; source $HIER/lauf-hilfen.zsh 2>/dev/null && wecker_pruefen $REPO ) 2>>$LOG || log "FEHLER Wecker-Prüfschritt"
+# Abnahme am Abend (Maintainer 27.12.2026 direkt in neon, Regelwortlaut und Abschnitt 4 in
+# ~/halo-director/2026-12-27-fable-abnahme-regel.md, Ergänzungen des directors 28.12.2026): von 23:00 bis 00:00 (letzter
+# Beginn) startet der Leitstand tests/abnahme-je-lauf.zsh --abend aus dem Checkout (wie die Schleife), solange für den Abend
+# kein Vermerk steht und kein Abendlauf lebt; den Vermerk schreibt das Skript erst nach einem echten Ergebnis, sonst neuer
+# Versuch im Takt von 5 Minuten. Ein Lauf nach 00:00 gehört zum Vortag. Danach bis 06:30 ohne Vermerk einmal --abend-ohne
+# (Zeile für Morgenbrief und director), ab 06:30 bis 23:00 stellt --abend-melden die wartende Meldung dem director zu.
+# Eigene Prozessgruppe (start_new_session), damit das Ende des Leitstand-Dienstes den Lauf nicht mitnimmt.
+abj=$REPO/tests/abnahme-je-lauf.zsh
+if [[ -r $abj ]]; then
+  abj_hm=$(TZ=Europe/Vienna date -r $JETZT +%H%M)
+  if [[ $abj_hm < 1200 ]]; then abj_tag=$(TZ=Europe/Vienna date -r $JETZT -v-1d +%F); else abj_tag=$(TZ=Europe/Vienna date -r $JETZT +%F); fi
+  abj_pid=$(<$N/abnahme-abend.pid 2>/dev/null) abj_lebt=
+  [[ $abj_pid == <-> ]] && kill -0 $abj_pid 2>/dev/null && abj_lebt=1
+  abj_start() {   # <Schalter> <Ausgabe> <w|a>
+    HALO_REPO=$REPO HALO_ABJ_NACHT=$N HALO_ABJ_ABEND_TAG=$abj_tag python3 -I -c '
+import subprocess, sys
+out = open(sys.argv[1], sys.argv[2])
+p = subprocess.Popen(sys.argv[4:], stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT, start_new_session=True)
+open(sys.argv[3], "w").write(str(p.pid))' $2 $3 $N/abnahme-abend.pid zsh $abj $1 || log "FEHLER Abnahme am Abend: $1 nicht gestartet"
+  }
+  if [[ -z $abj_lebt ]] && ! grep -q "^$abj_tag"$'\t' $N/abnahme-abend.txt 2>/dev/null; then
+    if [[ $abj_hm == (23??|0000) ]]; then abj_start --abend $N/abnahme-abend.out w
+    elif [[ $abj_hm < 0630 ]]; then abj_start --abend-ohne $N/abnahme-abend-zusatz.out a; abj_lebt=1
+    fi
+  fi
+  [[ -z $abj_lebt && $abj_hm > 0629 && $abj_hm < 2300 && -s $N/abnahme-abend-melden.txt ]] && abj_start --abend-melden $N/abnahme-abend-zusatz.out a
+fi
 # Stand-Abgleich nach jedem Push auf main (Board-Pflege, Maintainer 8.12.2026 Punkt 1): tests/board-stand.zsh --wenn-neu ist
 # still, solange origin/main unverändert ist; läuft im Hintergrund (Leitstand wartet nicht), Protokoll board-stand.log
 [[ -r $HIER/board-stand.zsh ]] && { HALO_NACHT_DIR=$N zsh $HIER/board-stand.zsh --wenn-neu $REPO >> $N/board-stand.log 2>&1 </dev/null &! }

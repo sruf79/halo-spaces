@@ -334,6 +334,79 @@ jq '.items += [{id: "PVTI_bz_frueh", status: "Todo", title: "Mail: wieder geöff
 : > $T/folge.log
 aus=$(HALO_BNR_HEUTE=2026-11-20 lauf 1.3.0)
 pruefe "Nachbesserung 1b: Todo, Commit nur in einem früheren Release: nicht geschlossen, Entscheid „wieder geöffnet?“" '! grep -q PVTI_bz_frueh $T/folge.log && zeile "^Zweifel: PVTI_bz_frueh .*früheren Release enthalten: wieder geöffnet?"'
+# --- OKoEM Schritt 2: Lage (--lage, nur lesen), Sperre in der Gruppenwahl, Status folgt der Lage in tests/lauf.sh, Zahlen ---
+cd $R
+git checkout -q -b neben-l2 main; bc lv.txt 1 "Adressbuch: gebaut, dann zurückgegeben" "Board: PVTI_lgGNMK1, PVTI_lgGNMG1, PVTI_lgLAUF1, PVTI_lgFVNEU, PVTI_lgFVURS, PVTI_lgABNHG, PVTI_lgABNRS, PVTI_lgAUFZT" >/dev/null; git checkout -q main
+git checkout -q -b neben-l1 main; LZ=$(bc lz.txt 1 "Adressbuch: gebaut, nur auf Zweig" "Board: PVTI_lgZW001, PVTI_lgRG001, PVTI_lgIA001"); git checkout -q main
+LM=$(bc lm.txt 1 "Adressbuch: auf main, dann Gruppe zurück" "Board: PVTI_lgRV001")
+git revert --no-commit $LM >/dev/null 2>&1; git commit -q -m "Gruppe: vorerst zurückgenommen, weil die CI rot war (tests/gruppe-nach-main.zsh)" -m "This reverts commit $LM."
+mkdir -p extension; print 1 > extension/p.js; git add extension; git commit -q -m "Mail: Produkt ohne Zeile"
+print 2 >> extension/p.js; git add extension; git commit -q -m "Mail: Produkt mit Zeile" -m "Board: PVTI_lgPR001"
+cd $HIER
+jq '.items += [
+ {id: "PVTI_lgZW001", status: "Todo", title: "Adressbuch: gebaut, Todo", body: "Wo: Adressbuch\n\nAufwand: 2 · Modell: Sonnet"},
+ {id: "PVTI_lgRG001", status: "Todo", title: "Adressbuch: abgelehnt", body: "Wo: Adressbuch\n\nAufwand: 2 · Modell: Sonnet\n\nAbnahme: Mangel – Rand 2 px zu breit"},
+ {id: "PVTI_lgIA001", status: "In Progress", title: "Adressbuch: gerade in Arbeit", body: "Wo: Adressbuch\n\nAufwand: 2 · Modell: Sonnet"},
+ {id: "PVTI_lgRV001", status: "Wartet auf Prüfung", title: "Adressbuch: zurückgenommen", body: "Wo: Adressbuch"},
+ {id: "PVTI_lgKN001", status: "Todo", title: "Adressbuch: ohne Commit", body: "Wo: Adressbuch\n\nAufwand: 2 · Modell: Sonnet"},
+# Rückgabe-Vermerke aller Stellen, die „arbeit“ oder „todo“ setzen (Wortlaut aus dem jeweiligen Skript; director 27.12.2026)
+ {id: "PVTI_lgGNMK1", status: "In Progress", title: "Adressbuch: Rückgabe GNMK1", body: "Wo: Adressbuch\n\nAufwand: 2 · Modell: Sonnet\n\ncommittet, wartet auf Push/CI (abcdef1)\n\n**27.12.2026 18:00:** Gruppe pruef/gruppe-20261227-1 ließ sich nicht konfliktfrei auf main nachziehen: zurück ohne Fehlversuch (Bauplan Lücke 10), Zweig bleibt stehen."},
+ {id: "PVTI_lgGNMG1", status: "In Progress", title: "Adressbuch: Rückgabe GNMG1", body: "Wo: Adressbuch\n\nAufwand: 2 · Modell: Sonnet\n\ncommittet, wartet auf Push/CI (abcdef1)\n\n**27.12.2026 18:00:** Gruppe pruef/gruppe-20261227-1 auf main rot, kein Verursacher: ganze Gruppe zurückgenommen (ohne Fehlversuch, Bauplan Lücke 10); die Änderung liegt auf pruef/gruppe-20261227-1-zurueck (Commit abcdef1)."},
+ {id: "PVTI_lgLAUF1", status: "In Progress", title: "Adressbuch: Rückgabe LAUF1", body: "Wo: Adressbuch\n\nAufwand: 2 · Modell: Sonnet\n\ncommittet, wartet auf Push/CI (abcdef1)\n\n**27.12.2026 18:00:** Bau-Runde der Schleife ohne Ergebnis: zurück ohne Fehlversuch."},
+ {id: "PVTI_lgFVNEU", status: "In Progress", title: "Adressbuch: Rückgabe FVNEU", body: "Wo: Adressbuch\n\nAufwand: 2 · Modell: Sonnet\n\ncommittet, wartet auf Push/CI (abcdef1)\n\nFehlversuch 1: Rücknahme, Release-CI rot (Lauf 1), Änderung auf pruef/rot-x (rot-nebenzweig, 27.12.2026 18:00)"},
+ {id: "PVTI_lgFVURS", status: "Todo", title: "Adressbuch: Rückgabe FVURS", body: "Wo: Adressbuch\n\nAufwand: 2 · Modell: Sonnet\n\ncommittet, wartet auf Push/CI (abcdef1)\n\nUrsache gefunden (27.12.2026 18:00): Prüfung wartete zu kurz. Fehlversuch-Zähler: 0"},
+ {id: "PVTI_lgABNHG", status: "In Progress", title: "Adressbuch: Rückgabe ABNHG", body: "Wo: Adressbuch\n\nAufwand: 2 · Modell: Sonnet\n\ncommittet, wartet auf Push/CI (abcdef1)\n\nzurück auf In Progress: Abnahme-Urteil offen (Urteil Mangel/Rest ohne Statuswechsel und ohne Nachbau; Abnahme je Lauf, 2026-12-27 18:00)"},
+ {id: "PVTI_lgABNRS", status: "In Progress", title: "Adressbuch: Rückgabe ABNRS", body: "Wo: Adressbuch\n\nAufwand: 2 · Modell: Sonnet\n\ncommittet, wartet auf Push/CI (abcdef1)\n\nAbnahme: Rest offen – Abstand unten (geprüft: Höhe; Abnahme je Lauf, abc1234, 2026-12-27)"},
+ {id: "PVTI_lgAUFZT", status: "Todo", title: "Adressbuch: Rückgabe AUFZT", body: "Wo: Adressbuch\n\nAufwand: 2 · Modell: Sonnet\n\ncommittet, wartet auf Push/CI (abcdef1)\n\nzurück auf Todo (Entscheid nach Release v1.2.0): Rest nicht gebaut"}
+]' $T/board.json > $T/x && mv $T/x $T/board.json
+cp $T/board.json $T/board.lage.json; : > $T/folge.log
+aus=$(lauf --lage); rc=$?
+lz() { print -r -- $aus | awk -F'\t' -v i=$1 '$1 == i { print $3 " " $5 " " $6 " " $8 }' }
+pruefe "Lage: Exitcode 0, schreibt nichts" '(( rc == 0 )) && [[ ! -s $T/folge.log ]] && cmp -s $T/board.json $T/board.lage.json'
+pruefe "Lage: Commit nur auf einem Zweig → zweig <Name>" '[[ $(lz PVTI_lgZW001) == "zweig neben-l1 - -" ]]'
+pruefe "Lage: Abnahme-Urteil Mangel nach dem Commit → Rückgabe vermerkt" '[[ $(lz PVTI_lgRG001) == "zweig neben-l1 - rueckgabe" ]]'
+pruefe "Lage: Commit auf main, danach Gruppen-Rücknahme → zurueck, nicht main (Fall 23.12.)" '[[ $(lz PVTI_lgRV001) == "zurueck - - -" ]]'
+pruefe "Lage: ohne Commit mit Zeile → kein" '[[ $(lz PVTI_lgKN001) == "kein - - -" ]]'
+pruefe "Lage: im Release mit „teilweise“ → release, teilweise" '[[ $(lz PVTI_bz_teil) == "release - teilweise -" ]]'
+pruefe "Lage: Betreff „Board: … PVTI_…“ zählt nicht → kein" '[[ $(lz PVTI_bz_betreff) == "kein - - -" ]]'
+# Gruppenwahl (tests/gruppe-waehlen.zsh): gebauter Todo-Eintrag nicht wählbar, mit Grund; zurückgegebener bleibt wählbar
+: > $T/in-arbeit.leer
+gw=$(HALO_GW_BOARD=$T/board.json HALO_SPACES_REPO=$R HALO_IN_ARBEIT=$T/in-arbeit.leer HALO_NICHT_WAEHLBAR=$T/nw.tsv HALO_VORRANG=$T/keine \
+  HALO_GW_VERBRAUCH=$T/keine HALO_LAUF_CONF=$HIER/lauf.conf HALO_BNR_BOARD=false zsh $HIER/gruppe-waehlen.zsh --frei 100 --phase tag --bis 20:30 2>&1)
+pruefe "Gruppenwahl: gebauter Todo-Eintrag (Commit mit Board-Zeile auf Zweig) nicht wählbar, Grund im Protokoll" 'print -r -- $gw | grep -q "^nicht wählbar ZW001 .*schon gebaut auf neben-l1 (Commit ${LZ[1,8]}, Board-Zeile)" && grep -q "^PVTI_lgZW001	L	" $T/nw.tsv'
+pruefe "Gruppenwahl: zurückgegebener Eintrag (Abnahme: Mangel) bleibt wählbar" '! print -r -- $gw | grep -q "RG001 .*schon gebaut" && ! grep -q "^PVTI_lgRG001	L" $T/nw.tsv'
+pruefe "Gruppenwahl: Commit auf main zurückgenommen → nicht gesperrt" '! grep -q "^PVTI_lgRV001	L" $T/nw.tsv'
+gw=$(HALO_GW_BOARD=$T/board.json HALO_SPACES_REPO=$T/keins HALO_IN_ARBEIT=$T/in-arbeit.leer HALO_NICHT_WAEHLBAR=$T/nw2.tsv HALO_VORRANG=$T/keine \
+  HALO_GW_VERBRAUCH=$T/keine HALO_LAUF_CONF=$HIER/lauf.conf zsh $HIER/gruppe-waehlen.zsh --frei 100 --phase tag --bis 20:30 2>&1); rc=$?
+pruefe "Gruppenwahl: Lage nicht lesbar → eine Zeile, nichts gesperrt, Wahl läuft" '(( rc == 0 )) && print -r -- $gw | grep -q "Baubar-Prüfung L übersprungen" && ! grep -q "	L	" $T/nw2.tsv'
+# Status folgt der Lage (Funktionen aus tests/lauf.sh mit Attrappen für board, log, jetzt)
+LOG=$T/lauf.log PFX=$T/lauf REPO=$R BNR_SKRIPT=$HIER/board-nach-release.zsh IN_ARBEIT=$T/in-arbeit.tsv BOARD_ZEILE_AB=2000-01-01
+printf '%s\tPVTI_lgIA001\tAdressbuch: gerade in Arbeit\t1\tneben-l1\t/x\tlauf\n' $(date +%s) > $IN_ARBEIT
+board() { print -r -- "board $*" >> $T/lf.log }; log() { print -r -- "$*" >> $LOG }; jetzt() { date +%s }
+eval "$(sed -n '/^lage_lesen() {/,/^}/p;/^lage_folgen() {/,/^}/p;/^lage_zahlen() {/,/^}/p' $HIER/lauf.sh)"
+: > $T/lf.log; lage_folgen
+pruefe "Schleife: Todo mit Commit auf Zweig → Wartet auf Prüfung (Notiz, Status)" 'grep -q "^board status PVTI_lgZW001 pruefung$" $T/lf.log && grep -q "^board notiz PVTI_lgZW001 .*Status folgt der Lage" $T/lf.log'
+cp $T/lf.log $T/lf.erst.log
+pruefe "Schleife: nie nach Rückgabe, nie bei teilweise, nie in Arbeit (in-arbeit.tsv), nie zurückgenommen" '! grep -qE "PVTI_(lgRG001|bz_teil|lgIA001|lgRV001)" $T/lf.log'
+: > $T/lf.log
+( HALO_BNR_BOARD=false; export HALO_BNR_BOARD; lage_folgen )
+pruefe "Rückgabe erkannt, wählbar, nicht auf Wartet auf Prüfung: gruppe-nach-main.zsh, Konflikt beim Nachziehen (auch nach abgelehntem Push)" '[[ $(lz PVTI_lgGNMK1) == "zweig neben-l2 - rueckgabe" ]] && ! grep -q "^PVTI_lgGNMK1	L" $T/nw.tsv && ! grep -q PVTI_lgGNMK1 $T/lf.erst.log'
+pruefe "Rückgabe erkannt, wählbar, nicht auf Wartet auf Prüfung: gruppe-nach-main.zsh, ganze Gruppe zurück" '[[ $(lz PVTI_lgGNMG1) == "zweig neben-l2 - rueckgabe" ]] && ! grep -q "^PVTI_lgGNMG1	L" $T/nw.tsv && ! grep -q PVTI_lgGNMG1 $T/lf.erst.log'
+pruefe "Rückgabe erkannt, wählbar, nicht auf Wartet auf Prüfung: lauf.sh, Bau-Runde ohne Ergebnis" '[[ $(lz PVTI_lgLAUF1) == "zweig neben-l2 - rueckgabe" ]] && ! grep -q "^PVTI_lgLAUF1	L" $T/nw.tsv && ! grep -q PVTI_lgLAUF1 $T/lf.erst.log'
+pruefe "Rückgabe erkannt, wählbar, nicht auf Wartet auf Prüfung: fehlversuch.zsh neu (auch über rot-nebenzweig.sh und spar-aufwand.zsh fehlversuch)" '[[ $(lz PVTI_lgFVNEU) == "zweig neben-l2 - rueckgabe" ]] && ! grep -q "^PVTI_lgFVNEU	L" $T/nw.tsv && ! grep -q PVTI_lgFVNEU $T/lf.erst.log'
+pruefe "Rückgabe erkannt, wählbar, nicht auf Wartet auf Prüfung: fehlversuch.zsh ursache gefunden (zurück auf Todo)" '[[ $(lz PVTI_lgFVURS) == "zweig neben-l2 - rueckgabe" ]] && ! grep -q "^PVTI_lgFVURS	L" $T/nw.tsv && ! grep -q PVTI_lgFVURS $T/lf.erst.log'
+pruefe "Rückgabe erkannt, wählbar, nicht auf Wartet auf Prüfung: abnahme-je-lauf.zsh, Hänger" '[[ $(lz PVTI_lgABNHG) == "zweig neben-l2 - rueckgabe" ]] && ! grep -q "^PVTI_lgABNHG	L" $T/nw.tsv && ! grep -q PVTI_lgABNHG $T/lf.erst.log'
+pruefe "Rückgabe erkannt, wählbar, nicht auf Wartet auf Prüfung: abnahme-je-lauf.zsh, Rest offen" '[[ $(lz PVTI_lgABNRS) == "zweig neben-l2 - rueckgabe" ]] && ! grep -q "^PVTI_lgABNRS	L" $T/nw.tsv && ! grep -q PVTI_lgABNRS $T/lf.erst.log'
+pruefe "Rückgabe erkannt, wählbar, nicht auf Wartet auf Prüfung: aufraeumen-nach-release.zsh, zurück auf Todo" '[[ $(lz PVTI_lgAUFZT) == "zweig neben-l2 - rueckgabe" ]] && ! grep -q "^PVTI_lgAUFZT	L" $T/nw.tsv && ! grep -q PVTI_lgAUFZT $T/lf.erst.log'
+pruefe "Schleife: Lage nicht lesbar → nichts gesetzt, eine Protokollzeile" '[[ ! -s $T/lf.log ]] && grep -q "^Lage nicht lesbar" $LOG'
+git -C $R update-ref refs/remotes/origin/main main   # (der Klon der Schleife hat origin/main)
+z=$(lage_zahlen)
+git -C $R update-ref -d refs/remotes/origin/main
+pruefe "Bericht: „Status passt nicht zur Lage: n“ (ZW001 Todo auf Zweig, RV001 und bz_rv Wartet auf Prüfung zurückgenommen; IA001 in Arbeit zählt nicht)" '[[ $z == *"Status passt nicht zur Lage: 3"* ]]'
+pruefe "Bericht: „Produkt-Commits ohne Board-Zeile: 1“ (extension/ ohne Zeile)" '[[ $z == *"Produkt-Commits ohne Board-Zeile: 1 (seit 2000-01-01)"* ]]'
+f=$(sed -n '/^if ! nachziehen; then/,/^fi/p;/nachziehen || {/p' $HIER/gruppe-nach-main.zsh)
+pruefe "gruppe-nach-main.zsh: beide Konfliktwege (erster Versuch und nach abgelehntem Push) schreiben den Rückgabe-Vermerk" '[[ $(grep -c konflikt_zurueck <<< $f) == 2 ]] && sed -n "/^konflikt_zurueck() {/,/^}/p" $HIER/gruppe-nach-main.zsh | grep -q "notiz .*zurück ohne Fehlversuch"'
+jq '.items |= map(select(.id | startswith("PVTI_lg") | not))' $T/board.json > $T/x && mv $T/x $T/board.json
 jq '.items |= map(select(.id | startswith("PVTI_bz_") | not))' $T/board.json > $T/x && mv $T/x $T/board.json
 
 # --- Board nicht lesbar: nichts schließen, Meldung an neon, Exitcode 1 ---

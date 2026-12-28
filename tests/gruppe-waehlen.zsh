@@ -23,6 +23,10 @@
 #     Checkout ~/halo-spaces (HALO_SPACES_REPO) höchstens 14 Tage alt ist, auf einem Zweig liegt und nicht auf main bzw.
 #     origin/main (auch nicht als gleicher Patch); oder ein höchstens 14 Tage alter Zweig trägt die Kurz-Kennung (letzte fünf
 #     Zeichen der Item-ID) im Namen und hat Commits, die nicht auf main sind.
+#   L schon gebaut laut Board-Zeile (OKoEM Schritt 2, Maintainer 27.12.2026): tests/board-nach-release.zsh --lage (Checkout wie B)
+#     meldet einen nicht zurückgenommenen Commit mit „Board: <Kennung>“ ohne „teilweise“ auf einem Zweig oder auf main; nicht,
+#     wenn der letzte Vermerk im Text eine Rückgabe ist (Fehlversuch, zurück auf Todo, „Abnahme: Rest“/„Mangel“; director
+#     27.12.2026: ein abgelehnter Eintrag muss nachbaubar bleiben). Lage nicht lesbar: eine Zeile, nichts gesperrt.
 # Jeder übersprungene Eintrag steht mit Grund und Beginn in ~/halo-nacht/nicht-waehlbar.tsv (HALO_NICHT_WAEHLBAR; Spalten
 # Item-ID, Art A|B|wartet, seit (Epoche), Grund, Titel, gemeldet (Epoche oder -)); Zeilen „wartet“ schreibt tests/lauf.sh, hier
 # bleiben sie, solange der Eintrag offen ist und den Zusatz trägt. Grund je Eintrag auf stderr. Fehlt in-arbeit.tsv, der Checkout
@@ -127,6 +131,13 @@ PY
   exit $?
 fi
 
+# Lage aus den Board-Zeilen (eine Stelle: tests/board-nach-release.zsh --lage), mit dem schon geladenen Board
+SPACES=${HALO_SPACES_REPO:-$HOME/halo-spaces}
+BNR=$HIER/board-nach-release.zsh; [[ -r $BNR ]] || BNR=$SPACES/tests/board-nach-release.zsh
+print -r -- "[[ \$1 == export ]] && cat $T/board.json" > $T/board-attrappe.zsh
+if [[ -r $BNR ]] && HALO_REPO=$SPACES HALO_BNR_BOARD="zsh $T/board-attrappe.zsh" zsh $BNR --lage > $T/lage.tsv 2>$T/lage.err; then :
+else print -u2 "Baubar-Prüfung L übersprungen (Lage nicht lesbar: $(head -c 160 $T/lage.err 2>/dev/null | tr '\n' ' ')) – sperrt nichts"; rm -f $T/lage.tsv; fi
+GW_LAGE=$T/lage.tsv \
 GW_IN_ARBEIT=${HALO_IN_ARBEIT:-$HOME/halo-nacht/in-arbeit.tsv} GW_SPACES=${HALO_SPACES_REPO:-$HOME/halo-spaces} \
 GW_NW=${HALO_NICHT_WAEHLBAR:-$HOME/halo-nacht/nicht-waehlbar.tsv} \
 GW_FREI=$FREI GW_PHASE=$PHASE GW_BIS=$BIS GW_JETZT=$JETZT GW_OHNE=$OHNE \
@@ -268,6 +279,15 @@ def nebenzweig(kand_items):   # Frage B: {Item-ID: Grund}
             if offen:
                 aus[it["id"]] = "Zweig %s mit %d Commit(s) nicht auf main" % (kurz, len(offen)); break
     return aus
+def schon_gebaut():   # Frage L: {Item-ID: Grund}
+    aus = {}
+    p = e.get("GW_LAGE") or ""
+    if not os.path.isfile(p): return aus
+    for z in lies(p):
+        t = z.split("\t")
+        if len(t) >= 8 and t[2] in ("zweig", "main") and t[5] == "-" and t[7] != "rueckgabe":
+            aus[t[0]] = "schon gebaut auf %s (Commit %s, Board-Zeile)" % (t[4] if t[2] == "zweig" else "main", t[3])
+    return aus
 gesperrt = {}
 def sonst_waehlbar(it):   # dieselben Bedingungen wie unten, ohne die Baubar-Prüfung (nur solche Einträge prüfen und auflisten)
     st, body = it.get("status") or "", it.get("body") or ""
@@ -275,7 +295,7 @@ def sonst_waehlbar(it):   # dieselben Bedingungen wie unten, ohne die Baubar-Pr�
     m = ZEILE.search(body)
     return not (m and m.group(3))
 offen_items = [it for it in items if sonst_waehlbar(it)]
-for art, f in (("A", lambda: von_hand()), ("B", lambda: nebenzweig(offen_items))):
+for art, f in (("L", lambda: schon_gebaut()), ("A", lambda: von_hand()), ("B", lambda: nebenzweig(offen_items))):
     try:
         for i, g in f().items(): gesperrt.setdefault(i, (art, g))
     except Exception as x:
@@ -288,7 +308,7 @@ for it in items:
     m = ZEILE.search(body)
     if m and m.group(3): continue
     if it["id"] in gesperrt:
-        warum("nicht baubar %s „%s“: %s" % (it["id"][-5:], " ".join(t.split())[:70], gesperrt[it["id"]][1])); continue
+        warum("nicht %s %s „%s“: %s" % ("wählbar" if gesperrt[it["id"]][0] == "L" else "baubar", it["id"][-5:], " ".join(t.split())[:70], gesperrt[it["id"]][1])); continue
     a, mod = (int(m.group(1)), m.group(2)) if m else (5, "Opus")
     modell = "sonnet" if a <= 4 else mod.lower()
     kosten = verbrauch.get(it["id"], a * float(e["GW_PS"] if modell == "sonnet" else e["GW_PO"]))

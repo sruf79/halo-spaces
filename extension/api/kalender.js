@@ -2249,6 +2249,8 @@ function endTimeList(win, dtp, edit) {
   return list;
 }
 
+let endListCount = 0;
+
 // Liste der Endzeit für ein Uhrzeitfeld (Termin-Dialog und Schnellfenster):
 // io.start()/io.end() liefern die Zeitpunkte, io.set(t) setzt das Ende,
 // io.usable() sagt, ob die Liste gerade passt (nicht ganztägig); host: das
@@ -2260,6 +2262,7 @@ function endTimeMenu(win, edit, io, host = null) {
   const list = doc.createXULElement("menupopup");
   list.className = "mc-end-list";
   list.setAttribute("ignorekeys", "true");
+  list.id = `mc-end-list-${++endListCount}`; // ids der Zeilen für Vorleser
   (host || doc.querySelector("popupset") || doc.documentElement).append(list);
   const fill = () => {
     const start = io.start(), end = io.end();
@@ -2268,6 +2271,7 @@ function endTimeMenu(win, edit, io, host = null) {
       // (io.plus/instant/label: Schnellfenster rechnet in seiner Zeitzone)
       const t = io.plus ? io.plus(start, k * 30) : new Date(start.getTime() + k * 30 * 60000);
       const item = doc.createXULElement("menuitem");
+      item.id = `${list.id}-${k}`;
       item.setAttribute("type", "checkbox");
       item.setAttribute("label", io.label ? io.label(t) : fmt.format(t));
       item.setAttribute("acceltext", durationText(k * 30));
@@ -2309,7 +2313,24 @@ function endTimeMenu(win, edit, io, host = null) {
   let perTaste = false; // Liste mit Alt+↓ geöffnet: nur dann gehören Pfeile und Eingabetaste der Liste
   function zeigeAktiv() {
     [...list.children].forEach((m, i) => (i == aktiv ? m.setAttribute("_moz-menuactive", "true") : m.removeAttribute("_moz-menuactive")));
+    // Vorleser: das Feld mit dem Fokus nennt die gewählte Zeile
+    nenne(list.children[aktiv]?.id);
   }
+  function nenne(id) {
+    for (const seg of edit.box.querySelectorAll(".mc-time-seg")) {
+      if (id && seg == doc.activeElement) {
+        seg.setAttribute("aria-activedescendant", id);
+      } else {
+        seg.removeAttribute("aria-activedescendant");
+      }
+    }
+  }
+  // zu (Wahl, Esc, Klick daneben, Fokus weg): keine Zeile mehr
+  list.addEventListener("popuphidden", event => {
+    if (event.target == list && list.state == "closed") {
+      nenne(null);
+    }
+  });
   edit.box.addEventListener("keydown", event => {
     const offen = list.state == "open";
     if (event.key == "ArrowDown" && event.altKey && !offen && list.state != "showing" && io.usable()) {

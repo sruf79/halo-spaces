@@ -23327,6 +23327,8 @@ def run_checks(m, version, profile, results):
             const size = () => sizes.add(hw.innerWidth + "x" + hw.innerHeight);
             const fetches = () => Cu.evalInSandbox("__mcFetches", g);
             size(); out.dashes = hd.body.textContent.includes(" – ");
+            out.gruppen = [...hd.querySelectorAll('[role="radiogroup"]')].map(g => {
+              const h = $(g.getAttribute("aria-labelledby")); return !!h && h == g.closest(".page").querySelector("h2") && !!h.textContent.trim(); });
             out.skipPos = (r => [Math.round(r.left + r.width / 2), Math.round(r.top), Math.round(r.height)])($("secondary").getBoundingClientRect());
             out.primary0 = (r => [Math.round(r.left + r.width / 2), Math.round(r.top), Math.round(r.height)])($("primary").getBoundingClientRect());
             // Seite 1 → 2 mit Return
@@ -23421,7 +23423,7 @@ def run_checks(m, version, profile, results):
               and res.get("p4") and gl.get("checked") == "yes" and gl.get("primary") == "Done" and gl.get("secondary") == "Back"
               and gl.get("rows") == ["Yes, let it glow", "No, keep it clean"] and gl.get("no") is False and gl.get("yes") is True
               and "0.36s" in (res.get("motion") or "") and res.get("reduced") == "0s"
-              and len(res.get("sizes") or []) == 1 and not res.get("dashes") and not res.get("endDashes") and res.get("escClosed"))
+              and len(res.get("sizes") or []) == 1 and res.get("gruppen") == [True] * 3 and not res.get("dashes") and not res.get("endDashes") and res.get("escClosed"))
         return ok, f"{res}"
     check("Begrüßung Schritt für Schritt: vier Seiten gleich groß, Tastatur, „Not now“ ohne Anfrage, Stadt mit Vorschlägen über dem Inhalt, "
           "ungültige Webseite hält die Seite (Hinweis statt Untertitel), Farben sofort, „Bewegung reduzieren“", welcome_steps, results)
@@ -25793,6 +25795,14 @@ def run_checks(m, version, profile, results):
             list.children[3].doCommand(); await ruhig(300);
             out.pick = [f.startDate.value, f.startTime.value, f.endDate.value, f.endTime.value, qp.state];
             await shutPop(list);
+            // Tastaturweg für Vorleser: das Feld mit dem Fokus nennt die gewählte Zeile (id), zu: keine
+            const feld = seg(et, "h"), nennt = () => feld.getAttribute("aria-activedescendant");
+            const taste = (key, altKey = false) => feld.dispatchEvent(new w.KeyboardEvent("keydown", { key, altKey, bubbles: true, cancelable: true }));
+            const zeile = () => [...list.children].findIndex(m => m.id && m.id == nennt());
+            feld.focus(); taste("ArrowDown", true); await bis(() => list.state == "open", "Liste per Alt+Pfeil offen", 3000);
+            const da = zeile(); taste("ArrowDown"); out.aria = [da >= 0, zeile() - da];
+            taste("Escape"); await bis(() => list.state == "closed", "Liste nach Escape zu", 3000); await ruhig(200);
+            out.aria.push(nennt());
             f.allDay.click(); await ruhig(300);
             down(seg(et, "h")); await ruhig(300);
             out.allDay = list.state;
@@ -25801,7 +25811,8 @@ def run_checks(m, version, profile, results):
         items = res.get("items") or []
         ok = (res.get("startList") == "closed" and len(items) == 6 and [x[1] for x in items] == [False, True, False, False, False, False]
               and all(x[0] for x in items) and items[0][0] != items[1][0] and -2 <= (res.get("below") if res.get("below") is not None else -9) <= 12
-              and res.get("pick") == ["2026-11-16", "22:00", "2026-11-17", "00:00", "open"] and res.get("allDay") == "closed")
+              and res.get("pick") == ["2026-11-16", "22:00", "2026-11-17", "00:00", "open"] and res.get("allDay") == "closed"
+              and res.get("aria") == [True, 1, None])
         return ok, f"{res}"
     check("Schnellfenster: Klick in die Uhrzeit des Endes zeigt sechs Halbstunden mit Dauer und Häkchen, Wahl setzt das Ende auch über Mitternacht", quick_end_list, results)
 
@@ -39386,12 +39397,18 @@ Neu
             out.escStop = key("Escape"); await bis(() => panel.state == "closed", "Menü nach Escape zu"); out.escText = input.value;
             // 3. ↓ wählt die erste Zeile, ↓↓↓↓ landet wieder ohne Wahl, ↑ auf der letzten; ↩ übernimmt als Kapsel
             type("kolibri"); await open(2, "Menü wieder offen"); await ruhig(500);
+            // Vorleser: das Feld (Shadow-DOM) nennt die gewählte Zeile als Element, ohne Wahl keine
+            const genannt = () => [...panel.querySelectorAll(".mc-sg-row")].indexOf(input.ariaActiveDescendantElement);
+            out.ariaOhne = input.ariaActiveDescendantElement;
             key("ArrowDown"); out.sel1 = [...panel.querySelectorAll(".mc-sg-row")].findIndex(r => r.hasAttribute("selected"));
+            out.aria1 = genannt();
             out.selColor = w.getComputedStyle(row).color == w.getComputedStyle(term).color;
             key("ArrowDown"); key("ArrowDown"); key("ArrowDown"); out.selNone = panel.querySelectorAll(".mc-sg-row[selected]").length;
+            out.ariaNone = input.ariaActiveDescendantElement;
             key("ArrowUp"); out.selLast = [...panel.querySelectorAll(".mc-sg-row")].findIndex(r => r.hasAttribute("selected"));
             key("ArrowUp"); key("ArrowUp"); out.enterStop = key("Enter");
             await bis(() => caps().length == 1, "Kapsel nach Enter"); await fertig("Betreff-Kapsel");
+            out.ariaZu = input.ariaActiveDescendantElement;
             out.cap1 = caps(); out.textAfter = input.value; out.closed = panel.state; out.subject = hits();
             const cap = bar.shadowRoot.querySelector("#mc-caps .mc-cap"), cr = cap.getBoundingClientRect(), b2 = bar.getBoundingClientRect(), cs = w.getComputedStyle(cap);
             out.capGeo = { h: Math.round(cr.height), radius: cs.borderTopLeftRadius, inside: cr.left >= b2.left + 24 && cr.right <= b2.right - 24, platz: Math.round(b2.right - 28 - cr.right),
@@ -39454,6 +39471,7 @@ Neu
               and 0 <= g.get("below", -1) <= 8 and g.get("rowH") == 22 and g.get("rowIn") == 5 and g.get("icon") == 15 and g.get("iconW") == 16 and g.get("text") == 39
               and res.get("grey") and res.get("escStop") and res.get("escText") == "kolibri"
               and res.get("sel1") == 0 and res.get("selColor") and res.get("selNone") == 0 and res.get("selLast") == 2 and res.get("enterStop")
+              and res.get("aria1") == 0 and all(k in res and res[k] is None for k in ("ariaOhne", "ariaNone", "ariaZu"))
               and res.get("cap1") == ["Subject|kolibri"] and res.get("textAfter") == "" and res.get("closed") == "closed" and res.get("subject") == "sv-1,sv-3,sv-8"
               and c.get("h") == 20 and c.get("radius") == "10px" and c.get("inside") and c.get("platz", 0) >= 80 and 0 <= c.get("pad", -1) <= 8 and c.get("ph") == "none"
               and res.get("both") == "sv-1" and res.get("capOnly") == "sv-1,sv-3,sv-8"

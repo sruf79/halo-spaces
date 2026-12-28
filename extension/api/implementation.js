@@ -9490,7 +9490,7 @@ class CardEnhancer {
       filter.title = tr("Enable Message Filter");
       filter.setAttribute("aria-pressed", "false");
       const more = el("button", "mc-lh-more");
-      more.title = tr("Message List Display Options");
+      more.title = tr("Sort by");
       tools.append(filter, more);
       // Adressbuch: „+“ ganz rechts über der Kontaktliste wie Apple Kontakte –
       // ein Menü nur zum Anlegen (statt dreier Knöpfe in der Toolbar)
@@ -9643,11 +9643,14 @@ class CardEnhancer {
           return;
         }
         const cw = abWindow();
-        const popup = cw
-          ? cw.document.getElementById("sortContext")
-          : ab()?.document.getElementById("threadPaneDisplayContext");
         const r = more.getBoundingClientRect();
-        popup?.openPopupAtScreen(w.mozInnerScreenX + r.left, w.mozInnerScreenY + r.bottom + 4, false);
+        const x = w.mozInnerScreenX + r.left;
+        const y = w.mozInnerScreenY + r.bottom + 4;
+        if (cw) {
+          cw.document.getElementById("sortContext")?.openPopupAtScreen(x, y, false);
+        } else {
+          this.openSortMenu(ab()?.document, x, y);
+        }
       });
       row.append(box);
       this.restorers.push(() => box.remove());

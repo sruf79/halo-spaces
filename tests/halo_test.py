@@ -2439,7 +2439,7 @@ def maillist_checks(m, results):
     check("Fingerfreundlich: Aufklapp-Pfeile in Ordnerliste, Adressbuchliste und Kalenderliste immer leise sichtbar im Grau der Ungelesen-Zahl, mit Maus und schwebend gleich; Trennlinien, Sichern am Anhang und Stern in der Mailliste mit größerer unsichtbarer Tippfläche", finger_friendly, results)
 
     def view_choice_menu():
-        # Tabellenansicht gestrichen (Maintainer 25.11.2026): im Drei-Punkte-Menü keine Wahl Tabelle/Karten, unter
+        # Tabellenansicht gestrichen (Maintainer 25.11.2026): im Kopfmenü der Mailliste keine Wahl Tabelle/Karten, unter
         # Ansicht → Layout (Menüleiste, App-Menü) kein Classic/Wide/Vertical und kein „Message List Header“, Ordner- und
         # Nachrichtenbereich bleiben; eine Tabelle (Einstellung oder Thunderbirds Befehl) und jedes andere Layout werden
         # sofort auf Karten/vertikal umgestellt, die Einstellung der Tabelle entfernt
@@ -2473,7 +2473,91 @@ def maillist_checks(m, results):
               and all(res[k] == good for k in ("table", "cmdTable", "classic", "wide"))
               and res["hidden"] == [] and len(res["kept"]) == 4)
         return ok, f"{res}"
-    check("Mailliste: nur Kartenansicht, keine Wahl Tabelle/Layout im Drei-Punkte-Menü und unter Ansicht → Layout, gespeicherte Tabelle und andere Layouts werden auf Karten umgestellt", view_choice_menu, results)
+    check("Mailliste: nur Kartenansicht, keine Wahl Tabelle/Layout im Kopfmenü und unter Ansicht → Layout, gespeicherte Tabelle und andere Layouts werden auf Karten umgestellt", view_choice_menu, results)
+
+    def sort_button():
+        # Knopf im Kopf der Mailliste: öffnet direkt die Sortierliste (ohne Untermenü), trägt das Sortiersymbol und den
+        # Titel „Sort by“; eine Wahl sortiert die Liste um und das Popup kehrt in Thunderbirds Untermenü zurück.
+        # Adressbuch und Aufgaben behalten „…“ und ihr Menü
+        res = m.js(READING_JS + r"""
+          const SHOTS = __SHOTS__, DARK = w.matchMedia("(prefers-color-scheme: dark)").matches;
+          await showMail("Halo Kontakt");
+          const ad = a3.document;
+          const popup = ad.getElementById("menu_threadPaneSortPopup"), home = ad.getElementById("threadPaneSortMenu");
+          const btn = () => d.querySelector("#mcListHeader .mc-lh-more");
+          const sichtbar = e => !e.hidden && e.getBoundingClientRect().height > 0;
+          const icon = () => decodeURIComponent(w.getComputedStyle(btn(), "::before").maskImage);
+          const look = () => ({ title: btn().title, sort: icon().includes("M7.5 5v14"), dots: icon().includes('cx="6"') });
+          const primary = () => a3.gViewWrapper.primarySortColumnId;
+          const subjects = () => [...Array(a3.gDBView.rowCount).keys()].map(i => a3.gDBView.getMsgHdrAt(i).mime2DecodedSubject);
+          const open = async () => {
+            w.focus(); await until(() => Services.focus.activeWindow == w, 2000);
+            btn().click(); await bis(() => popup.state == "open", "Sortierliste offen", 4000); await ruhig(300);
+          };
+          const closed = async () => { await bis(() => popup.state == "closed" && popup.parentNode == home, "Sortierliste zurück im Untermenü", 4000); await ruhig(200); };
+          const out = {};
+          a3.sortController.sortThreadPane("dateCol"); a3.sortController.sortDescending();
+          await bis(() => primary() == "dateCol", "nach Datum sortiert", 4000); await ruhig(300);
+          try {
+            out.mail = look();
+            await open();
+            const items = [...popup.children].filter(sichtbar);
+            out.ids = items.map(e => e.id);
+            out.submenus = items.filter(e => e.localName == "menu").length;
+            out.outer = ad.getElementById("threadPaneDisplayContext").state;
+            out.checked = items.filter(e => e.getAttribute("name") == "sortby" && e.hasAttribute("checked")).map(e => e.id);
+            if (SHOTS) { // (Bild von Knopf und offener Liste, Popups sind eigene Fenster)
+              const { Subprocess } = ChromeUtils.importESModule("resource://gre/modules/Subprocess.sys.mjs");
+              const r = btn().getBoundingClientRect(), p = popup.getOuterScreenRect();
+              const x0 = Math.min(w.mozInnerScreenX + r.left, p.left) - 40, y0 = Math.min(w.mozInnerScreenY + r.top, p.top) - 24;
+              const x1 = Math.max(w.mozInnerScreenX + r.right, p.left + p.width) + 40, y1 = p.top + p.height + 24;
+              const path = `${SHOTS}/sortiermenue-${DARK ? "dunkel" : "hell"}.png`;
+              await Subprocess.call({ command: "/usr/sbin/screencapture", arguments: ["-x", "-R", [x0, y0, x1 - x0, y1 - y0].map(Math.round).join(","), path] }).then(pr => pr.wait());
+              out.bild = path;
+            }
+            const before = subjects();
+            popup.activateItem(ad.getElementById("threadPaneSortBySubjectMenuitem"));
+            await bis(() => primary() == "subjectCol", "nach Betreff sortiert", 4000); await closed();
+            const after = subjects();
+            out.sorted = { changed: JSON.stringify(before) != JSON.stringify(after), count: after.length,
+                           same: JSON.stringify([...before].sort()) == JSON.stringify([...after].sort()) };
+            // zweites Öffnen: Haken beim neuen Feld
+            await open();
+            out.checked2 = [...popup.querySelectorAll('menuitem[name="sortby"][checked]')].map(e => e.id);
+            popup.hidePopup(); await closed();
+            out.back = popup.parentNode == home;
+          } finally {
+            popup.hidePopup(); a3.sortController.sortThreadPane("dateCol"); a3.sortController.sortDescending(); await ruhig(300);
+          }
+          const tasks = tm.openTab("tasks", {});
+          await bis(() => btn()?.getBoundingClientRect().width && btn().title != out.mail.title, "Kopf der Aufgaben", 8000); await ruhig(600);
+          out.tasks = look();
+          tm.closeTab(tasks); await toMail();
+          const book = tm.openTab("addressBookTab", {});
+          await bis(() => btn()?.getBoundingClientRect().width && btn().title != out.mail.title && book.browser?.contentDocument?.getElementById("sortContext"), "Kopf des Adressbuchs", 8000); await ruhig(600);
+          out.book = look();
+          const sortContext = book.browser.contentDocument.getElementById("sortContext");
+          w.focus(); await until(() => Services.focus.activeWindow == w, 2000);
+          btn().click(); out.bookMenu = !!(await until(() => sortContext.state == "open", 4000)); sortContext.hidePopup(); await ruhig(300);
+          tm.closeTab(book); await toMail(); await ruhig(600);
+          out.again = look();
+          return out;""".replace("__SHOTS__", json.dumps(os.environ.get("HALO_SHOTS") or "")))
+        ids = res.get("ids") or []
+        need = ["threadPaneSortByDateMenuitem", "threadPaneSortBySubjectMenuitem", "threadPaneSortByFlagMenuitem",
+                "threadPaneSortAscending", "threadPaneSortDescending", "mcSortNewestOnTop", "mcSortNewestOnBottom",
+                "threadPaneSortThreaded", "threadPaneSortUnthreaded", "threadPaneGroupBySort"]
+        mail, again, tasks, book, srt = (res.get(k) or {} for k in ("mail", "again", "tasks", "book", "sorted"))
+        ok = (all(i in ids for i in need) and res.get("submenus") == 0 and res.get("outer") == "closed"
+              and not any(i in ids for i in ("threadPaneTableView", "threadPaneCardsView", "threadPaneSortMenu"))
+              and res.get("checked") == ["threadPaneSortByDateMenuitem"] and res.get("checked2") == ["threadPaneSortBySubjectMenuitem"]
+              and srt.get("changed") is True and srt.get("same") is True and srt.get("count", 0) >= 2 and res.get("back") is True
+              and all(s.get("title") in ("Sort by", "Sortieren nach") and s.get("sort") is True and s.get("dots") is False for s in (mail, again))
+              and all(s.get("dots") is True and s.get("sort") is False for s in (tasks, book))
+              and tasks.get("title") in ("Task List Display Options", "Darstellung der Aufgabenliste")
+              and book.get("title") in ("Contact List Display Options", "Darstellung der Kontaktliste")
+              and res.get("bookMenu") is True)
+        return ok, f"{res}"
+    check("Mailliste: Knopf mit Sortiersymbol öffnet direkt die Sortierliste und sortiert um, Adressbuch und Aufgaben behalten „…“", sort_button, results)
 
     def contact_photos_switch():
         # Ein Schalter „Show contact photos in the message list“ (Einstellungen, setSetting wie die Optionsseite) statt

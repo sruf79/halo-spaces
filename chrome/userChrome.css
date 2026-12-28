@@ -4460,6 +4460,7 @@ findbar .findbar-closebutton[data-mc-label] > .toolbarbutton-icon {
   --mi-rss: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 24 24%22 fill=%22none%22 stroke=%22%23000%22 stroke-width=%221.7%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22%3E%3Cpath d=%22M5.5 11a7.5 7.5 0 0 1 7.5 7.5M5.5 5.5a13 13 0 0 1 13 13%22/%3E%3Ccircle cx=%226.5%22 cy=%2217.5%22 r=%221.4%22 fill=%22%23000%22 stroke=%22none%22/%3E%3C/svg%3E");
   --mi-filter: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 24 24%22 fill=%22none%22 stroke=%22%23000%22 stroke-width=%221.7%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22%3E%3Cpath d=%22M4.5 7h15M7.3 12h9.4M10 17h4%22/%3E%3C/svg%3E");
   --mi-ellipsis: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 24 24%22 fill=%22none%22 stroke=%22%23000%22 stroke-width=%221.7%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22%3E%3Ccircle cx=%226%22 cy=%2212%22 r=%221.5%22 fill=%22%23000%22 stroke=%22none%22/%3E%3Ccircle cx=%2212%22 cy=%2212%22 r=%221.5%22 fill=%22%23000%22 stroke=%22none%22/%3E%3Ccircle cx=%2218%22 cy=%2212%22 r=%221.5%22 fill=%22%23000%22 stroke=%22none%22/%3E%3C/svg%3E");
+  --mi-sort: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 24 24%22 fill=%22none%22 stroke=%22%23000%22 stroke-width=%221.7%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22%3E%3Cpath d=%22M7.5 5v14M4 15.5 7.5 19l3.5-3.5M16.5 19V5M13 8.5 16.5 5 20 8.5%22/%3E%3C/svg%3E");
   --mi-new-contact: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 24 24%22 fill=%22none%22 stroke=%22%23000%22 stroke-width=%221.7%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22%3E%3Ccircle cx=%2210%22 cy=%228.3%22 r=%223.6%22/%3E%3Cpath d=%22M3.5 19.8c.9-3.7 3.4-5.6 6.5-5.6 1.3 0 2.5.3 3.5 1%22/%3E%3Cpath d=%22M18.5 14v6M15.5 17h6%22/%3E%3C/svg%3E");
   --mi-new-address-book: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 24 24%22 fill=%22none%22 stroke=%22%23000%22 stroke-width=%221.7%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22%3E%3Crect x=%224.5%22 y=%223.5%22 width=%2215%22 height=%2217%22 rx=%222.4%22/%3E%3Cpath d=%22M12 8.5v7M8.5 12h7M4.5 7.5H3M4.5 12H3M4.5 16.5H3%22/%3E%3C/svg%3E");
   --mi-new-list: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 24 24%22 fill=%22none%22 stroke=%22%23000%22 stroke-width=%221.7%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22%3E%3Ccircle cx=%229.5%22 cy=%228.6%22 r=%223.3%22/%3E%3Cpath d=%22M3.5 19.5c.8-3.3 3-5 6-5 1.4 0 2.6.4 3.6 1.1M15.5 5.6a3.2 3.2 0 0 1 0 6.1%22/%3E%3Cpath d=%22M18.5 14v6M15.5 17h6%22/%3E%3C/svg%3E");
@@ -7348,6 +7349,11 @@ unified-toolbar {
 
 #mcListHeader .mc-lh-tools > .mc-lh-more::before {
   mask-image: var(--mi-ellipsis) !important;
+}
+
+/* Mail: der Knopf öffnet direkt die Sortierung und zeigt das Sortiersymbol (Aufgaben und Adressbuch behalten „…“) */
+:root:not([mc-tab="tasks"], [mc-tab="addressBookTab"]) #mcListHeader .mc-lh-tools > .mc-lh-more::before {
+  mask-image: var(--mi-sort) !important;
 }
 
 /* Trennstrich Filter | … wie in den übrigen Kapseln (1 px, --mt-cap-line-h,

@@ -78,6 +78,7 @@ ICONS = {
     # Kopfzeilen
     "filter": (24, '<path d="M4.5 7h15M7.3 12h9.4M10 17h4"/>'),
     "ellipsis": (24, '<circle cx="6" cy="12" r="1.5" fill="#000" stroke="none"/><circle cx="12" cy="12" r="1.5" fill="#000" stroke="none"/><circle cx="18" cy="12" r="1.5" fill="#000" stroke="none"/>'),
+    "sort": (24, '<path d="M7.5 5v14M4 15.5 7.5 19l3.5-3.5M16.5 19V5M13 8.5 16.5 5 20 8.5"/>'),
     # Neu-Knöpfe in Adressbuch, Kalender, Aufgaben
     "new-contact": (24, '<circle cx="10" cy="8.3" r="3.6"/><path d="M3.5 19.8c.9-3.7 3.4-5.6 6.5-5.6 1.3 0 2.5.3 3.5 1"/><path d="M18.5 14v6M15.5 17h6"/>'),
     "new-address-book": (24, '<rect x="4.5" y="3.5" width="15" height="17" rx="2.4"/><path d="M12 8.5v7M8.5 12h7M4.5 7.5H3M4.5 12H3M4.5 16.5H3"/>'),

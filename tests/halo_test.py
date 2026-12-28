@@ -17862,10 +17862,11 @@ def calendar_checks(m, results):
           const title = d.getElementById("mcTodayTitle"), agenda = d.getElementById("agenda");
           const n = new Date(), todayKey = `${n.getFullYear()}${String(n.getMonth() + 1).padStart(2, "0")}${String(n.getDate()).padStart(2, "0")}`;
           const rows = () => [...agenda.querySelectorAll(":scope > li.agenda-listitem")];
-          // heute oben: erste Zeile ab heute an der Oberkante – oder ganz hinuntergescrollt, wenn die Liste dafür zu kurz ist
+          // heute oben: erste Zeile ab heute 12 px unter der Oberkante (am Listenanfang höchstens so weit) – oder ganz hinuntergescrollt, wenn die Liste dafür zu kurz ist
           const atToday = () => { const row = rows().find(li => (li.dateString || "").slice(0, 8) >= todayKey);
             const end = agenda.scrollTop >= agenda.scrollHeight - agenda.clientHeight - 1;
-            return row ? Math.abs(row.getBoundingClientRect().top - agenda.getBoundingClientRect().top) <= 1 || end : end; };
+            const off = row ? row.getBoundingClientRect().top - agenda.getBoundingClientRect().top : 0;
+            return row ? Math.abs(off - 12) <= 1 || (agenda.scrollTop <= 1 && off >= -1 && off <= 12) || (end && off >= 11) : end; };
           const away = () => { const dt = cal.dtz.now(); dt.isDate = true; dt.month += 2; dt.day = 1; w.TodayPane.setDay(dt); };
           const isToday = () => { const s = w.TodayPane.start, n = new Date(); return s.year == n.getFullYear() && s.month == n.getMonth() && s.day == n.getDate(); };
           const out = { role: title?.getAttribute("role"), tip: title?.title, tab: title?.tabIndex };
@@ -18142,7 +18143,7 @@ def calendar_checks(m, results):
                   const rows = [...agenda.querySelectorAll(":scope > li.agenda-listitem")];
                   const row = rows.find(li => (li.dateString || "").slice(0, 8) >= key);
                   const ar = agenda.getBoundingClientRect(), rr = row?.getBoundingClientRect();
-                  return { t, start: w.TodayPane.start.day, row: row?.textContent.trim().slice(0, 40), off: rr ? Math.round(rr.top - ar.top) : null,
+                  return { t, start: w.TodayPane.start.day, row: row?.textContent.trim().slice(0, 40), off: rr ? Math.round(rr.top - ar.top) : null, st: Math.round(agenda.scrollTop),
                            atEnd: agenda.scrollTop >= agenda.scrollHeight - agenda.clientHeight - 1, h: agenda.clientHeight, rh: rr ? Math.round(rr.height) : 0 };""" % t)
                 res["clicks"].append(one)
         finally:
@@ -18150,11 +18151,86 @@ def calendar_checks(m, results):
             m.js(CAL_CHECK_JS + r"""
               const c = testCalendar(); for (const id of w.__mcSprungIds || []) { const it = await c.getItem(id); if (it) await c.deleteItem(it); }
               delete w.__mcSprungIds; return true;""")
-        # (steht die Liste am Ende, kann die Zeile nicht ganz nach oben – dann muss sie wenigstens sichtbar sein)
+        # (die Zeile steht 12 px unter dem Rand, der Schatten fällt in die Lücke zwischen zwei Tagen; ganz am Listenanfang
+        # kann sie nicht höher als 0 rücken, steht die Liste am Ende, kann sie nicht ganz nach oben – dann muss sie wenigstens sichtbar sein)
         ok = bool(prep.get("scrolls")) and len(res["clicks"]) == 3 and all(
-            c["start"] == c["t"] and c["off"] is not None and (abs(c["off"]) <= 2 or (c["atEnd"] and 0 <= c["off"] <= c["h"] - c["rh"])) for c in res["clicks"])
+            c["start"] == c["t"] and c["off"] is not None and (abs(c["off"] - 12) <= 2 or (c["st"] <= 1 and 0 <= c["off"] <= 12) or (c["atEnd"] and 11 <= c["off"] <= c["h"] - c["rh"])) for c in res["clicks"])
         return ok, f"{res}"
-    check("Today-Pane: Klick auf einen Tag im Mini-Kalender bringt die Liste zu diesem Tag (auch zum Monatsersten und zurück)", agenda_minimonth_click, results)
+    check("Today-Pane: Klick auf einen Tag im Mini-Kalender bringt die Liste zu diesem Tag, 12 px unter den Rand (auch zum Monatsersten und zurück)", agenda_minimonth_click, results)
+
+    def agenda_top_gap():
+        # „Today“ mit Terminen am Vortag und heute: Wochentag, Tageszahl und erster Termin stehen 12 px unter dem Rand, vom
+        # Vortag ist nichts zu sehen; läge der laufende Termin dann nicht in der oberen Hälfte, rückt er selbst dorthin; ein
+        # anderer gewählter Tag ebenfalls 12 px. Uhrzeitunabhängig: „vorbei“ sind Termine ohne Dauer um 00:00, der laufende
+        # geht von 00:01 bis Mitternacht. Am Monatsersten zeigt die Liste keinen Vortag (dann höchstens 12 px, Listenanfang)
+        jetzt = time.localtime()
+        if jetzt.tm_hour == 23 and jetzt.tm_min >= 58:  # feste Pause: über Mitternacht wechselte „heute“ mitten in der Prüfung
+            time.sleep(125 - jetzt.tm_sec - (jetzt.tm_min - 58) * 60)
+        res = m.js(CAL_CHECK_JS + r"""
+          const c = testCalendar(), added = [], out = {};
+          const day = n => { const t = today(); t.day += n; return t; };
+          const mk = async (title, n, minute, durMin) => { const e = new CalEvent(); e.title = title; e.calendar = c;
+            const s = day(n); s.isDate = false; s.hour = 0; s.minute = minute; s.timezone = cal.dtz.defaultTimezone;
+            const en = s.clone(); en.minute += durMin; e.startDate = s; e.endDate = en; const it = await c.addItem(e); added.push(it); return it; };
+          const key = t => `${t.year}${String(t.month + 1).padStart(2, "0")}${String(t.day).padStart(2, "0")}`;
+          try {
+            for (let i = 0; i < 5; i++) await mk("Halo Abstand Vortag " + i, -1, 600 + i, 30);
+            const early = [];
+            for (let i = 0; i < 14; i++) early.push(await mk("Halo Abstand vorbei " + (10 + i), 0, 0, 0));
+            await mk("Halo Abstand laeuft", 0, 1, 1439);
+            for (let i = 0; i < 14; i++) await mk("Halo Abstand danach " + (10 + i), 0, 2 + i, 1);
+            for (let i = 0; i < 30; i++) await mk("Halo Abstand morgen " + (10 + i), 1, 600 + i, 30);
+            await groesse(1500, 900, 900);
+            await toMail(); if (!w.TodayPane?.isVisible) d.getElementById("calendar_toggle_todaypane_command").doCommand();
+            const agenda = d.getElementById("agenda"), title = d.getElementById("mcTodayTitle");
+            const rows = () => [...agenda.querySelectorAll(":scope > li.agenda-listitem")];
+            const has = text => rows().some(li => li.textContent.includes(text));
+            const settle = async () => { await ruhig(500); await stabil(() => [agenda.scrollTop, agenda.scrollHeight], 3000); };
+            const look = k => { const a = agenda.getBoundingClientRect(), first = rows().find(li => (li.dateString || "").slice(0, 8) == k);
+              const run = rows().find(li => li.textContent.includes("Halo Abstand laeuft"));
+              const off = li => li ? Math.round((li.getBoundingClientRect().top - a.top) * 10) / 10 : null;
+              return { off: off(first), runOff: off(run), runBottom: run ? Math.round(run.getBoundingClientRect().bottom - a.top) : null,
+                       fromFirst: run && first ? Math.round(run.getBoundingClientRect().bottom - first.getBoundingClientRect().top) : null,
+                       st: Math.round(agenda.scrollTop), h: agenda.clientHeight, scrolls: agenda.scrollHeight > agenda.clientHeight + 40,
+                       prev: rows().filter(li => (li.dateString || "").slice(0, 8) < k).length,
+                       rest: rows().filter(li => (li.dateString || "").slice(0, 8) < k && li.getBoundingClientRect().bottom > a.top + 1).length }; };
+            const snap = async name => { if (!__SHOT__) return;
+              const r = d.getElementById("today-pane-panel").getBoundingClientRect();
+              const bm = await w.browsingContext.currentWindowGlobal.drawSnapshot(new w.DOMRect(r.left, r.top, r.width, r.height), 2, "white");
+              const cv = d.createElementNS("http://www.w3.org/1999/xhtml", "canvas"); cv.width = bm.width; cv.height = bm.height;
+              cv.getContext("2d").drawImage(bm, 0, 0); (out.png ||= {})[name] = cv.toDataURL("image/png").split(",")[1]; };
+            const clickToday = async () => { w.TodayPane.setDay(day(1)); await settle(); title.click();
+              await bis(() => w.TodayPane.start.day == today().day, "Today-Pane auf heute", 3000); await settle(); return look(key(today())); };
+            await bis(() => has("Halo Abstand laeuft") && has("Halo Abstand vorbei 23") && has("Halo Abstand danach 23"), "Testtermine in der Liste", 8000);
+            await settle();
+            // laufender Termin tief unter 14 vorbeigegangenen: er selbst rückt 12 px unter den Rand
+            out.low = await clickToday(); await snap("tief");
+            // nur noch ein vorbeigegangener davor: Wochentag, Tageszahl und erster Termin von heute stehen oben
+            for (const it of early.slice(1)) { await c.deleteItem(it); added.splice(added.indexOf(it), 1); }
+            await bis(() => !has("Halo Abstand vorbei 23") && has("Halo Abstand laeuft"), "Liste nach dem Löschen", 8000);
+            await settle();
+            out.first = await clickToday(); await snap("oben");
+            const next = day(1); w.TodayPane.setDay(next);
+            await bis(() => w.TodayPane.start.day == next.day && has("Halo Abstand morgen 39"), "Today-Pane auf morgen", 6000);
+            await settle();
+            out.other = look(key(next));
+          } finally {
+            for (const it of added) try { await c.deleteItem(it); } catch {}
+            try { w.TodayPane.setDay(today()); } catch {}
+          }
+          return out;""".replace("__SHOT__", "true" if os.environ.get("HALO_SHOTS") else "false"))
+        save_shots(res.pop("png", None), "today-abstand", "--dark" in sys.argv)
+        low, first, other = (res.get(k) or {} for k in ("low", "first", "other"))
+        # 12 px unter dem Rand (gebrochene Scrollwege: ±2); ganz am Listenanfang nicht höher als 0 verschiebbar
+        at = lambda x, off: off is not None and (abs(off - 12) <= 2 or (x.get("st", 9) <= 1 and 0 <= off <= 12))
+        ok = (bool(low.get("scrolls")) and bool(first.get("scrolls"))
+              and (low.get("fromFirst") or 0) + 12 > low.get("h", 0) / 2 and at(low, low.get("runOff")) and low.get("runBottom", 1e9) <= low.get("h", 0)
+              and low.get("rest") == 0
+              and (first.get("fromFirst") or 1e9) + 12 <= first.get("h", 0) / 2 and at(first, first.get("off")) and first.get("rest") == 0
+              and first.get("runBottom", 1e9) <= first.get("h", 0)
+              and at(other, other.get("off")))
+        return ok, f"{res}"
+    check("Today-Pane: nach „Today“ stehen Wochentag, Tageszahl und erster Termin 12 px unter dem Rand, ein tief liegender laufender Termin rückt selbst dorthin, ein anderer gewählter Tag ebenso", agenda_top_gap, results)
 
     def agenda_minimonth_follow():
         # Scrollen in der Terminliste der Today-Pane: der graue Kreis (gewählter Tag) im Mini-Kalender wandert zum obersten
@@ -18210,7 +18286,7 @@ def calendar_checks(m, results):
               // richtig am Tag stand)
               const row = [...agenda.querySelectorAll(":scope > li.agenda-listitem")].find(li => (li.dateString || "").slice(6, 8) == "01");
               return { sel: [...mm.querySelectorAll("td.minimonth-day[selected]")].map(td => td.textContent.trim()),
-                       off: Math.round(row.getBoundingClientRect().top - agenda.getBoundingClientRect().top), start: w.TodayPane.start.day };""")
+                       off: Math.round(row.getBoundingClientRect().top - agenda.getBoundingClientRect().top), st: Math.round(agenda.scrollTop), start: w.TodayPane.start.day };""")
         finally:
             m.pointer([{"type": "pointerMove", "duration": 0, "x": 5, "y": 5}])
             m.js(CAL_CHECK_JS + r"""
@@ -18219,7 +18295,9 @@ def calendar_checks(m, results):
         s, b = res.get("steps") or {}, res.get("back") or {}
         ok = (bool(prep.get("scrolls")) and s.get("before") == ["1"] and s.get("top5") == ["5"] and s.get("peek4") == ["4"]
               and s.get("startStill") == 1 and s.get("value") == 1 and s.get("reloads") == 0
-              and b.get("sel") == ["1"] and b.get("start") == 1 and b.get("off") is not None and abs(b["off"]) <= 2)
+              and b.get("sel") == ["1"] and b.get("start") == 1 and b.get("off") is not None
+              # 12 px unter dem Rand, ganz am Listenanfang höchstens so weit
+              and (abs(b["off"] - 12) <= 2 or (b["st"] <= 1 and 0 <= b["off"] <= 12)))
         return ok, f"{res}"
     check("Today-Pane: grauer Kreis im Mini-Kalender folgt beim Scrollen dem obersten sichtbaren Tag der Liste, Klick auf den gewählten Tag bringt die Liste zurück", agenda_minimonth_follow, results)
 

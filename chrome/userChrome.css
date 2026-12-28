@@ -2841,6 +2841,13 @@ body:has(> #accountCentral),
   padding-top: 6px !important;
 }
 
+/* eine Datei unter der Mail: Streifen 72 px von der Linie bis unten, Kachel
+   mittig (10/10) – gleich hoch wie der „+“-Streifen der Today-Pane
+   (#mcTodayFoot, spaces.css). Karten der Konversation wie bisher */
+:root:not([mc-conv-card]) #attachmentView[mc-single] > #attachmentList {
+  padding-block: 10px !important;
+}
+
 #attachmentCount,
 #attachmentSize {
   font-size: calc(12px * var(--mt-font-scale, 1)) !important;
@@ -23918,12 +23925,14 @@ body:has(> #accountTreeBox.mc-side-hidden) {
 
 /* „+“ fest mittig am unteren Rand der Today-Pane in eigenem Streifen: die
    Karte mit der Liste endet darüber (ihr Außenabstand 8 px + 4 px), die
-   Liste rollt in der Karte und läuft unten aus; wie der Today-Knopf ein Kreis 38 px */
+   Liste rollt in der Karte und läuft unten aus; wie der Today-Knopf ein Kreis 38 px.
+   Streifen ab der Linie unter der Liste (Außenabstand der Karte 8 px) 72 px, „+“
+   mittig (17/17): gleich hoch wie der Streifen eines Anhangs unter der Mail */
 #mcTodayFoot {
   flex: none;
   display: flex;
   justify-content: center;
-  padding: 4px 0 10px;
+  padding: 9px 0 17px;
 }
 
 #mcTodayNew {

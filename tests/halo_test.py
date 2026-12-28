@@ -3934,6 +3934,88 @@ def reading_checks(m, results):
         return ok, f"{res}"
     check("Anhänge: Kontextmenü mit „Quick Look“ unter „Öffnen“ (Thunderbirds Vorschau mit dem gewählten Anhang, ohne sie verborgen)", attachment_quicklook, results)
 
+    def attachment_strip_height():
+        # ein Anhang und offene Today-Pane: beide Streifen 72 hoch von der Linie bis zur Unterkante, Linien und Mitten von
+        # Kachel und „+“ auf gleicher Höhe, mit und ohne Statusleiste; der Plus-Streifen bleibt in allen Bereichen und beim
+        # Mailwechsel 72 hoch; in der Karte der Konversation gelten die bisherigen Abstände der Kachel
+        res = m.js(READING_JS + r"""
+          const tabs = d.getElementById("tabmail"), cmd = d.getElementById("calendar_toggle_todaypane_command");
+          // Lage im Hauptfenster (die Mail liegt in eigenen Rahmen)
+          const q = e => { const r = e.getBoundingClientRect(), dy = e.ownerDocument.defaultView.mozInnerScreenY - w.mozInnerScreenY;
+            return { top: r.top + dy, bottom: r.bottom + dy, height: r.height }; }, r1 = v => Math.round(v * 10) / 10;
+          const pane = () => {
+            const p = q(d.getElementById("today-pane-panel")), ag = q(d.getElementById("agenda")), plus = q(d.getElementById("mcTodayNew"));
+            return { line: r1(ag.bottom), h: r1(p.bottom - ag.bottom), bottom: r1(p.bottom), mid: r1(plus.top + plus.height / 2), plus: r1(plus.height) };
+          };
+          const strip = doc => {
+            const v = q(doc.getElementById("attachmentView")), t = q(doc.querySelector("#attachmentList .attachmentItem"));
+            return { line: r1(v.top), h: r1(v.height), bottom: r1(v.bottom), mid: r1(t.top + t.height / 2), tile: r1(t.height), over: r1(t.top - v.top), under: r1(v.bottom - t.bottom) };
+          };
+          const out = {};
+          // lange Mail mit einem Anhang: nur dann steht der Streifen am unteren Rand (bei kurzer direkt unter dem Text)
+          if (!root.containsChildNamed("Streifen")) { root.createSubfolder("Streifen", null); await bis(() => root.containsChildNamed("Streifen"), "Ordner Streifen", 4000); }
+          const sf = root.getChildNamed("Streifen");
+          if (!sf.getTotalMessages(false)) {
+            const b = "----=_halo_streifen";
+            sf.QueryInterface(Ci.nsIMsgLocalMailFolder).addMessage(raw({ id: "halo-streifen", subject: "Halo Streifen", type: `multipart/mixed; boundary="${b}"`,
+              body: `--${b}\r\nContent-Type: text/plain; charset=UTF-8\r\n\r\n${"Erfundene lange Testnachricht.\r\n".repeat(120)}`
+                + `--${b}\r\nContent-Type: text/plain; name="Plan.txt"\r\nContent-Disposition: attachment; filename="Plan.txt"\r\n\r\nPlan\r\n--${b}--` }));
+          }
+          const long = async () => {
+            a3.displayFolder(sf.URI); await until(() => a3.gFolder?.URI == sf.URI && a3.gDBView?.rowCount == 1, 6000); await ruhig(600);
+            a3.threadTree.selectedIndex = 0;
+            await until(() => md().getElementById("expandedsubjectBox")?.textContent.includes("Halo Streifen")
+              && md().querySelectorAll("#attachmentList .attachmentItem").length == 1 && md().getElementById("attachmentView").hasAttribute("mc-single"), 6000);
+            await ruhig(900); return md();
+          };
+          const opened = !w.TodayPane.isVisible;
+          await showMail("Halo Jetzt");
+          if (opened) { cmd.doCommand(); await ruhig(1500); }
+          const sb = d.getElementById("status-bar"), hidden = sb.hidden;
+          try {
+            for (const bar of ["an", "aus"]) {
+              if (sb.hidden != (bar == "aus")) { d.getElementById("menu_showTaskbar").doCommand(); await ruhig(800); }
+              const doc = await long();
+              out[bar] = { mail: strip(doc), today: pane() };
+              await showMail("Halo Jetzt");
+              out[bar].other = pane();
+            }
+            // Karte der Konversation: ihr Kennzeichen am Dokument lässt die bisherigen Abstände stehen
+            const doc = await long();
+            const list = doc.getElementById("attachmentList");
+            doc.documentElement.setAttribute("mc-conv-card", "true");
+            try { out.card = [cs(list).paddingTop, cs(list).paddingBottom]; } finally { doc.documentElement.removeAttribute("mc-conv-card"); }
+          } finally {
+            if (sb.hidden != hidden) { d.getElementById("menu_showTaskbar").doCommand(); await ruhig(500); }
+          }
+          out.areas = {};
+          const go = { tasks: () => d.getElementById("tasksButton"), addressBook: () => d.getElementById("addressBookButton"),
+                       chat: () => d.getElementById("chatButton"), settings: () => null };
+          try {
+            for (const [name, button] of Object.entries(go)) {
+              if (name == "settings") { w.openPreferencesTab(); } else { button().click(); }
+              await ruhig(1500);
+              const shown = !!d.getElementById("today-pane-panel")?.getClientRects().length && !!d.getElementById("agenda")?.getClientRects().length;
+              out.areas[name] = shown ? pane() : null;
+            }
+          } finally {
+            for (const t of [...tabs.tabInfo].slice(1)) tabs.closeTab(t);
+            await toMail(); await ruhig(600);
+            if (opened && w.TodayPane.isVisible) { cmd.doCommand(); await ruhig(800); }
+          }
+          return out;""")
+        nah = lambda a, b: abs(a - b) <= 0.5
+        def fine(v):
+            a, t = v["mail"], v["today"]
+            return (nah(a["h"], 72) and nah(t["h"], 72) and nah(v["other"]["h"], 72) and nah(v["other"]["line"], t["line"])
+                    and nah(a["line"], t["line"]) and nah(a["bottom"], t["bottom"]) and nah(a["mid"], t["mid"]) and a["tile"] == 52
+                    and nah(a["over"], 10) and nah(a["under"], 10) and t["plus"] == 38 and nah(t["mid"] - t["line"], 36))
+        areas = [v for v in res["areas"].values() if v]
+        ok = (fine(res["an"]) and fine(res["aus"]) and res["card"] == ["6px", "14px"] and len(areas) >= 2
+              and all(nah(v["h"], 72) and nah(v["mid"] - v["line"], 36) for v in areas))
+        return ok, f"{res}"
+    check("Anhänge: bei einem Anhang und offener Today-Pane beide Streifen 72 hoch, Linien und Mitten von Kachel und „+“ auf gleicher Höhe (mit und ohne Statusleiste), Plus-Streifen in allen Bereichen 72", attachment_strip_height, results)
+
     def message_pane_toggle():
         # F8 bzw. Ansicht > Layout > Nachrichtenvorschau: die Leseansicht klappt zu, die Mailliste nimmt die ganze Breite,
         # erneut F8 bringt sie in der alten Breite zurück (GitHub #81: mit halo.spaces blieb der Bereich stehen, nur leer)
@@ -30492,9 +30574,9 @@ def run_checks(m, version, profile, results):
                     and t.get("text") == "Today" and abs(t.get("mid", 99)) <= 1 and t.get("hit")
                     and t.get("belowMini") is not None and 0 <= t["belowMini"] <= 12 and t.get("aboveCard") is not None and 4 <= t["aboveCard"] <= 12
                     and abs(p.get("mid", 99)) <= 1 and p.get("size") == [38, 38] and p.get("inPane") and p.get("hit")
-                    and p.get("underCard") is not None and 8 <= p["underCard"] <= 16 and p.get("toBottom") is not None and 6 <= p["toBottom"] <= 14
+                    and p.get("toBottom") == 17
                     and v.get("fade") and v["scroll"]["plusShift"] == 0
-                    and c.get("seiten") == [0, 0] and c.get("radius") == "0px 0px" and c.get("oben") == 8 and p.get("underCard") == 12
+                    and c.get("seiten") == [0, 0] and c.get("radius") == "0px 0px" and c.get("oben") == 8 and p.get("underCard") == 17
                     and c.get("text") == [14, 18] and c.get("rand", 99) <= 2)
         ok = len(res) == 5 and all(gut(v) for v in res.values()) and any(v["scroll"]["more"] and v["scroll"]["moved"] > 0 for v in res.values())
         return ok, f"{res}"

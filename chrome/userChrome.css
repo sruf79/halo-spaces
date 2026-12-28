@@ -9538,7 +9538,8 @@ menuseparator[mc-tidy-hidden] {
 }
 
 /* Symbole der gedrückten Kapsel im Dunkeln reines Weiß; gesperrte bleiben, der gefüllte Stern
-   von „Markieren“ bleibt orange (er setzt background-color, nicht color) */
+   von „Markieren“ bleibt orange (er setzt background-color, nicht color). Today-Knopf mit doppelter
+   Kennung: schlägt die Farbe seiner Platzregel weiter unten */
 @media (prefers-color-scheme: dark) {
   #unifiedToolbarContent:has(> li:is([item-id="get-messages"], [item-id="write-message"]) button:is(:hover, :focus-visible):active:not([disabled], [open])) > li:is([item-id="get-messages"], [item-id="write-message"]) button:not([disabled]),
   #unifiedToolbarContent:has(> li:is([item-id="reply"], [item-id="reply-all"], [item-id="forward-inline"]) button:is(:hover, :focus-visible):active:not([disabled], [open])) > li:is([item-id="reply"], [item-id="reply-all"], [item-id="forward-inline"]) button:not([disabled]),
@@ -9547,6 +9548,7 @@ menuseparator[mc-tidy-hidden] {
   #mcToolbarOverflow > button:is(:hover, :focus-visible):active:not([disabled], [open]),
   #spacesToolbar + #button-appmenu:is(:hover, :focus-visible):active:not([open]),
   :is(#spacesPinnedButton, #mcTodayToggle, #mcTodayNew, #mcListHeader > .mc-lh-plus):not([disabled], [open]):is(:hover, :focus-visible):active,
+  #mcTodayToggle#mcTodayToggle:not([disabled], [open]):is(:hover, :focus-visible):active,
   #mcListHeader .mc-lh-tools:has(> button:is(:hover, :focus-visible):active) > button:not([aria-pressed="true"]) {
     color: #FFF !important;
   }

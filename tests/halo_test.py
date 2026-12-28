@@ -28747,6 +28747,61 @@ def run_checks(m, version, profile, results):
     check("Knöpfe: plastisch in allen Spaces (Seitenleisten- und Today-Knopf, Adressbuch, Kalender-Umschalter und ‹ Today ›, Aufgaben), "
           "Zustand am Kreis mit Lichtkante, gedrückt ohne Licht; Textknöpfe der Einstellungen mit Lichtkante, gesperrt flach; „Get started“ als Hauptknopf", buttons_plastic_spaces, results)
 
+    def round_buttons_press_white():
+        # Runde Einzelknöpfe gedrückt: Symbol im Dunkeln reines Weiß, im Hellen wie in Ruhe (Maintainer 22.12.2026 „ja passt“,
+        # Tabelle 4.1). Beim Today-Knopf gewann seine eigene Farbregel, er blieb bei 245/245/247 (Abnahme 28.12.2026); die
+        # Tageszahl gehört zum Symbol. Offenes Menü und gesperrt bleiben wie in Ruhe. Berechnete Farbe an jedem Knopf, am
+        # Today-Knopf dazu die hellste bzw. dunkelste Stelle im Bild (die Ringe des Kalenderblatts, 2-fach gezeichnet)
+        res = m.js(r"""
+          const cs = (e, p) => w.getComputedStyle(e, p), out = { dark: w.matchMedia("(prefers-color-scheme: dark)").matches, k: {} };
+          const rgb = c => (c.match(/[\d.]+/g) || []).slice(0, 3).map(Number);
+          const lock = async (e, on) => { for (const c of [":hover", ":active"]) on ? InspectorUtils.addPseudoClassLock(e, c) : InspectorUtils.removePseudoClassLock(e, c); await ruhig(250); };
+          const pixel = async e => { const r = e.getBoundingClientRect(), bm = await w.browsingContext.currentWindowGlobal.drawSnapshot(new w.DOMRect(r.left + 8, r.top + 8, r.width - 16, r.height - 16), 2, "white");
+            const cv = d.createElementNS("http://www.w3.org/1999/xhtml", "canvas"); cv.width = bm.width; cv.height = bm.height; const c = cv.getContext("2d"); c.drawImage(bm, 0, 0);
+            const v = c.getImageData(0, 0, cv.width, cv.height).data; let hell = 0, dunkel = 255;
+            for (let i = 0; i < v.length; i += 4) { hell = Math.max(hell, Math.min(v[i], v[i + 1], v[i + 2])); dunkel = Math.min(dunkel, Math.max(v[i], v[i + 1], v[i + 2])); }
+            const c2 = d.createElementNS("http://www.w3.org/1999/xhtml", "canvas"); c2.width = bm.width; c2.height = bm.height; c2.getContext("2d").drawImage(bm, 0, 0);
+            return { hell, dunkel, png: __SHOT__ ? c2.toDataURL("image/png").split(",")[1] : null }; };
+          const farben = e => { const t = e.querySelector(".mc-today-day"); return { knopf: rgb(cs(e).color), symbol: rgb(cs(e, "::before").backgroundColor), zahl: t ? rgb(cs(t).color) : null }; };
+          const messen = async (name, e) => { if (!e?.getBoundingClientRect().width) { out.k[name] = null; return; }
+            const o = out.k[name] = { ruhe: farben(e) };
+            await lock(e, true); o.druck = farben(e);
+            if (name == "today") { const p = await pixel(e); o.bild = [p.dunkel, p.hell]; out.shots = { gedrueckt: p.png }; }
+            for (const a of ["open", "disabled"]) { e.setAttribute(a, "true"); await ruhig(150); o[a] = farben(e); e.removeAttribute(a); }
+            await lock(e, false); };
+          const vorher = w.TodayPane.isVisible, oldW = w.outerWidth, oldH = w.outerHeight;
+          try {
+            w.resizeTo(1500, 900); await toMail(); await ruhig(500);
+            if (!w.TodayPane.isVisible) { d.getElementById("mcTodayToggle").click(); await bis(() => d.getElementById("mcTodayNew")?.getBoundingClientRect().width, "Today Pane offen", 5000); await ruhig(900); }
+            await messen("today", d.getElementById("mcTodayToggle"));
+            await messen("neu", d.getElementById("mcTodayNew"));
+            await messen("seitenleiste", d.getElementById("spacesPinnedButton"));
+            tm.openTab("addressBookTab", {});
+            const plus = await bis(() => { const x = d.querySelector("#mcListHeader > .mc-lh-plus"); return x?.getBoundingClientRect().width && x; }, "Adressbuch-Plus", 6000); await ruhig(500);
+            await messen("adressbuch", plus);
+          } finally { await toMail(); if (w.TodayPane.isVisible != vorher) { d.getElementById("mcTodayToggle").click(); await ruhig(900); } w.resizeTo(oldW, oldH); await ruhig(300); }
+          return out;""".replace("__SHOT__", "true" if os.environ.get("HALO_SHOTS") else "false"))
+        save_shots(res.pop("shots", None), "today-knopf", res.get("dark"))
+        k, bad = res["k"], []
+        for name in ("today", "neu", "seitenleiste", "adressbuch"):
+            o = k.get(name)
+            if not o:
+                bad.append(f"{name} fehlt")
+                continue
+            # (ohne eigene Maske am Knopf trägt ein Kind das Symbol, dann zählt nur die Farbe des Knopfs)
+            teile = [t for t in ("knopf", "symbol", "zahl") if o["ruhe"][t] and (t != "symbol" or o["ruhe"][t] == o["ruhe"]["knopf"])]
+            for t in teile:
+                soll = [255, 255, 255] if res["dark"] else o["ruhe"][t]
+                if o["druck"][t] != soll:
+                    bad.append(f"{name} {t} gedrückt {o['druck'][t]} statt {soll}")
+                for zustand in ("open", "disabled"):
+                    if o[zustand][t] != o["ruhe"][t]:
+                        bad.append(f"{name} {t} {zustand} {o[zustand][t]} statt {o['ruhe'][t]}")
+        if res["dark"] and (k.get("today") or {}).get("bild", [0, 0])[1] < 253:
+            bad.append(f"today im Bild {k['today']['bild'][1]} statt 255")
+        return not bad, f"{bad} {res}"
+    check("Kapseln: Symbol der runden Einzelknöpfe (Today-Knopf samt Tageszahl, „+“ der Today-Pane, Seitenleiste, Adressbuch) gedrückt im Dunkeln reines Weiß, im Hellen wie in Ruhe, offen und gesperrt unverändert", round_buttons_press_white, results)
+
     def header_account_dot():
         # Mailkopf: Farbpunkt des Kontos links vom Ordnersymbol; Lokale Ordner
         # ohne Punkt. Feed-Konto ohne Abos (kein Netzzugriff), danach entfernt

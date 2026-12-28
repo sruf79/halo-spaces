@@ -25246,6 +25246,51 @@ def loeschen_checks(m, results):
         return not bad, f"{bad} {res}"
     check("Mail löschen mit ausgeblendeter Kopie: nach umgedrehter Sortierung, nach dreimal Umschalt+↓ und nach ⌘A in der kleinen Suche löscht Entf nur sichtbar gewählte Karten, die Kopie bleibt", kopie_delete_two, results)
 
+    def diag_loeschen_umsortiert():
+        # DIAGNOSE (Wegwerfzweig, nicht für main): Mail K wählen, Sortierung umdrehen, 5 s warten, Entf – je Fall gewählte
+        # Zeile, angezeigte Mail und was Entf löscht; Fälle: mit/ohne ausgeblendete Kopie, halo.spaces an/aus
+        m.cmd("WebDriver:SetTimeouts", {"script": 280000})
+        try:
+            res = m.js(LOESCH_JS + r"""
+          const { AddonManager } = ChromeUtils.importESModule("resource://gre/modules/AddonManager.sys.mjs");
+          const addon = await AddonManager.getAddonByID("@ADDON@");
+          const out = {};
+          const fall = async (name, ohneKopie, aus) => {
+            const r = {};
+            try {
+              const L = await kopienLage(name, { ohneKopie });
+              r.vorher = L.stand();
+              if (aus) { await addon.disable(); await bis(() => !addon.isActive, "halo.spaces aus", 8000); await ruhig(1500);
+                         a3.displayFolder(L.vf.URI); await ruhig(1500); }
+              r.halo = addon.isActive;
+              const zeileK = [...Array(V().rowCount).keys()].find(k => L.key(hAt(k)) == "k" && hAt(k).folder == L.f1) ?? -1;
+              baum.selectedIndex = zeileK; await ruhig(1500);
+              r.vorSort = { gewaehlt: baum.selectedIndices.map(k => L.key(hAt(k)) + "@" + L.ort(hAt(k))), gezeigt: L.key(gezeigt()) + "@" + L.ort(gezeigt()) };
+              a3.gViewWrapper.sort(Ci.nsMsgViewSortType.byDate, Ci.nsMsgViewSortOrder.ascending);
+              await wait(5000);  // feste Pause laut Auftrag: 5 s nach dem Umsortieren
+              r.nachSort = { gewaehlt: baum.selectedIndices.map(k => L.key(hAt(k)) + "@" + L.ort(hAt(k)) + (kopieAt(k) ? "'" : "")),
+                             gezeigt: L.key(gezeigt()) + "@" + L.ort(gezeigt()),
+                             zeilen: [...Array(V().rowCount).keys()].map(k => L.key(hAt(k)) + "@" + L.ort(hAt(k))) };
+              const n0 = [...L.f1.messages].length + [...L.f2.messages].length;
+              cmd("cmd_deleteMessage");
+              await until(() => [...L.f1.messages].length + [...L.f2.messages].length < n0, 8000); await ruhig(900);
+              r.nachEntf = L.stand();
+            } catch (e) { r.fehler = String(e); }
+            finally {
+              if (!addon.isActive) { await addon.enable(); await bis(() => typeof w.__mcSideFloatState == "function", "halo.spaces geladen", 10000); await ruhig(1500); }
+              try { baum.selectedIndex = -1; } catch {}
+            }
+            out[name] = r; };
+          await fall("mitKopie", false, false);
+          await fall("ohneKopie", true, false);
+          await fall("mitKopieAus", false, true);
+          await fall("ohneKopieAus", true, true);
+          return out;""".replace("@ADDON@", ADDON_ID))
+        finally:
+            m.cmd("WebDriver:SetTimeouts", {"script": 30000})
+        return False, f"DIAGNOSE {res}"
+    check("DIAGNOSE Löschen nach Umsortieren", diag_loeschen_umsortiert, results)
+
     def kopie_keys():
         # A2, U1rmc (Schritte 1, 3, 4, 8, 11, 12 im Bericht): Pfeiltasten, Umschalt+Pfeil, Umschalt+Klick und Leertaste
         # wählen nur sichtbare Karten, nie die ausgeblendete Kopie K', und Umschalt+Pfeil kommt über sie hinweg.

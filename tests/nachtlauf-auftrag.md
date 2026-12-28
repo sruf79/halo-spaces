@@ -877,13 +877,16 @@ Schritt 0. Ein zweites Release in dieser Nacht gibt es nur als Morgen-Release am
    nach Push, CI und Release (Schritt 4 läuft nicht mehr, kein CI-Lauf wartet
    auf dich) und nach Schritt 5 –, und keine andere Sitzung arbeitet im Repo,
    `zsh tests/aufraeumen.sh` aufrufen (ohne Rückfrage, auch bei Volldampf). Es
-   entfernt nur Reste mit Risiko null nach seinen Kriterien (Arbeitskopien der
-   Hilfsagenten ohne Ungespeichertes und ohne eigene Commits, tote Sperrdateien,
-   in main enthaltene Zweige claude/…, rest/…, pruef/…) und lässt alles andere
-   stehen. Seine Ausgabe (Zeilen „Aufgeräumt: …“ und „Rest mit Risiko, nichts
+   entfernt nur nach seinen Kriterien (Kopf des Skripts, seit 27.12.2026: jede
+   saubere, 24 Stunden unberührte Arbeitskopie, deren Arbeit sicher ist; jeder
+   Zweig lokal, auf GitHub und im Klon der Schleife, der Vorfahr von main,
+   patch-gleich dort oder in einem bleibenden Zweig enthalten ist; Zweige ohne
+   offenen Board-Eintrag nach 7 Tagen mit Bündel; tote Sperrdateien) und lässt
+   alles andere stehen. Seine Ausgabe (Zeilen „Aufgeräumt: …“ und „Rest mit Risiko, nichts
    angefasst: …“ samt Listen) unverändert in den Bericht unter „## Aufgeräumt“.
    Die Zahl der Reste mit Risiko übernimmt der Morgenbrief als Hinweis. Nichts
-   davon von Hand nachholen oder erzwingen (kein --force, kein -D, kein rm).
+   davon von Hand nachholen oder erzwingen (kein --force, kein -D, kein rm; das
+   Skript löscht seine geprüften Zweige selbst mit git branch -D).
    Scheitert das Skript, nicht abbrechen: nur eine Zeile unter „## Aufgeräumt“
    (Fehlermeldung); nachtlauf.sh räumt am Ende selbst noch einmal auf.
 6. Bericht schreiben (Pfad oben), Deutsch, knapp, für einen Admin, der kein

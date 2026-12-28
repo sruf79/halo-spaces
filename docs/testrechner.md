@@ -521,19 +521,20 @@ Verlauf, kein geltender Ablauf: Der Zweig liegt nicht mehr auf `origin`; Lichtsc
 
 ## Aufräumen am Ende des Nachtlaufs (ab 14.11.2026)
 
-`tests/aufraeumen.sh` (Kopie in `~/.config/halo-spaces/`, SK_PAARE in `tests/mac-mini-setup.sh`) entfernt
-ohne Nachfrage nur Reste mit Risiko null (Maintainer 14.11.2026, Wortlaut und Kriterien in
-`ENTSCHEIDUNGEN.md`, Stufe B in `docs/dauerfreigaben.md`): Arbeitskopien von Hilfsagenten unter
-`.claude/worktrees/agent-*` (sauber, alle Commits in `main`, nicht gesperrt, niemand arbeitet darin, älter als
-6 Stunden; `git worktree remove` ohne `--force`), seit 19.11.2026 ebenso Arbeitskopien der Worker unter
-`~/halo-worker/worker-*` samt Zweig (Commits auch per cherry-pick/rebase in `main`, Patch-Vergleich mit `git cherry`;
-`repo.conf` zählt, wenn sie der des Repos gleicht; Maintainer 19.11.2026, „1. ja“ auf neons Vorschlag), tote Sperrdateien `~/halo-nacht/*.lock` (Prozess weg, älter
-als 1 Stunde) und in `main` enthaltene Zweige `claude/…`, `rest/…`, `pruef/…` (lokal und auf GitHub, ohne
-offenen Pull Request, nicht ausgecheckt; `pruef/worker-…` auch per Patch-Vergleich). Alles andere bleibt und steht als „Rest mit Risiko, nichts
+`tests/aufraeumen.sh` (Kopie in `~/.config/halo-spaces/`, SK_PAARE in `tests/sk-paare.zsh`) entfernt
+ohne Nachfrage nach den Kriterien in seinem Kopf (Maintainer 14.11.2026 und, für den Umbau, 27.12.2026 über director;
+Wortlaute in `ENTSCHEIDUNGEN.md`, Stufe B in `docs/dauerfreigaben.md`): jede saubere, 24 Stunden unberührte Arbeitskopie
+(nicht gesperrt, niemand arbeitet darin, ohne `--force`) außer Hauptkopie, `~/halo-tagesroutine`, `~/halo-lauf/repo` und
+laufender Release-Kopie, wenn ihre Arbeit in `main` oder in einem anderen Zweig steckt; jeden Zweig außer main lokal, auf
+GitHub und im Klon der Schleife, der Vorfahr von `origin/main` ist, dort patch-gleich steckt oder in einem bleibenden Zweig
+enthalten ist (Schutz für `…-zurueck`, Zurückgenommenes mit offenem Eintrag, in „wartet auf …“ und `termine.txt` Genanntes,
+offene Pull Requests; Board oder gh nicht lesbar: kein Zweig); nach 7 Tagen (ab 28.12.2026) Zweige ohne offenen
+Board-Eintrag mit Bündel `~/halo-sicherung/zweige-frist-*.bundle` und Zeile im Morgenbrief; tote Sperrdateien
+`~/halo-nacht/*.lock` (Prozess weg, älter als 1 Stunde). Alles andere bleibt und steht als „Rest mit Risiko, nichts
 angefasst“ im Bericht; der Morgenbrief nennt die Zahl. Aufruf: Claude in Schritt 6a des Auftrags, danach
 `aufraeumen_abschluss` in `tests/nachtlauf.sh` als Rückfall (hängt „## Aufgeräumt“ an, falls er fehlt, sonst
-nur eine Nachlese). Von Hand: `zsh tests/aufraeumen.sh --trocken` (nur auflisten), `--ohne-zweige` (ohne
-Netz). Prüfung: `zsh tests/aufraeumen_test.zsh` (temporäres Repo, kein Eingriff ins echte). Der Wächter für
+nur eine Nachlese). Von Hand: `zsh tests/aufraeumen.sh --trocken` (nur auflisten, `--liste <Datei>` jede Entscheidung mit Grund),
+`--ohne-zweige` (ohne Netz). Prüfung: `zsh tests/aufraeumen_test.zsh` (temporäres Repo, kein Eingriff ins echte). Der Wächter für
 Pausen (`tests/pausen_check.sh`) durchsucht `.claude/worktrees` und `dist/` nicht mehr.
 
 ## Automatische CI-Wiederholung (`tests/ci-wiederholen.sh`, 18.11.2026 – eingeschaltet über den CI-Wächter)

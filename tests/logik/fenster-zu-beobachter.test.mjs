@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
-const impl = readFileSync(new URL("../../extension/api/implementation.js", import.meta.url), "utf8");
+const impl = ["aufgaben.js", "implementation.js"].map(f => readFileSync(new URL("../../extension/api/" + f, import.meta.url), "utf8")).join("\n");
 const nach = (anker, zeilen) => impl.slice(impl.indexOf(anker)).split("\n").slice(0, zeilen + 1).join("\n");
 
 test("Kalendersuche: beim Schließen des Fensters wird der Beobachter abgemeldet", () => {

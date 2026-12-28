@@ -1,0 +1,717 @@
+/* halo.spaces – Adressbuch (Teil der Experiment-API mailCards).
+ *
+ * Lädt implementation.js an der alten Stelle in dieselbe Umgebung (gemeinsamer
+ * globaler Bereich der Experiment-API): Name des persönlichen Adressbuchs,
+ * gesammelte Adressen, „All Contacts“, letzter Kontakt und Foto-Dialog
+ * stehen danach dort direkt zur Verfügung. Zur Ladezeit nur Namen nutzen, die
+ * vorher schon da sind; Namen aus implementation.js (tr, log …) erst zur Laufzeit.
+ * Eintrag „implementation.js in kleinere Teile zerlegen“, Schritt 3.
+ */
+
+"use strict";
+
+// Adressbuch: Thunderbirds „Personal Address Book“ heißt wie in Apple Kontakte
+// „Contacts“ („Kontakte“) – einmalig und nur, solange der Name noch
+// Thunderbirds Vorgabe ist (ein selbst gewählter Name bleibt)
+const PAB_URI = "jsaddrbook://abook.sqlite";
+const PAB_NAME_PREF = "ldap_2.servers.pab.description";
+const PAB_RENAMED_PREF = "extensions.mailcards.pabRenamed";
+// gesetzter Name, damit Deaktivieren/Deinstallieren ihn wieder zurücknehmen kann
+const PAB_RENAMED_TO_PREF = "extensions.mailcards.pabRenamedTo";
+
+function renamePersonalBookOnce() {
+  if (Services.prefs.getBoolPref(PAB_RENAMED_PREF, false)) {
+    return;
+  }
+  try {
+    const book = MailServices.ab.getDirectory(PAB_URI);
+    if (!book) {
+      return;
+    }
+    let tbDefault = "";
+    try {
+      tbDefault = Services.strings
+        .createBundle("chrome://messenger/locale/addressbook/addressBook.properties")
+        .GetStringFromName(PAB_NAME_PREF);
+    } catch {} // gewollt: ohne Thunderbirds Namen nur der eigene Vergleich
+    if (!Services.prefs.prefHasUserValue(PAB_NAME_PREF) || (tbDefault && book.dirName == tbDefault)) {
+      book.dirName = tr("Contacts");
+      Services.prefs.setStringPref(PAB_RENAMED_TO_PREF, book.dirName);
+      log("adressbuch: persönliches Adressbuch umbenannt", book.dirName);
+    }
+    Services.prefs.setBoolPref(PAB_RENAMED_PREF, true);
+  } catch (e) {
+    log("pab rename error", e);
+  }
+}
+
+// Deaktivieren/Deinstallieren: trägt das Buch noch den von halo.spaces
+// gesetzten Namen, wieder Thunderbirds (lokalisierten) Standardnamen nehmen –
+// Thunderbird sperrt den Namen dieses Buchs im Dialog „Eigenschaften“
+function restorePersonalBookName() {
+  try {
+    const ours = Services.prefs.getStringPref(PAB_RENAMED_TO_PREF, "");
+    if (ours && Services.prefs.getStringPref(PAB_NAME_PREF, "") == ours) {
+      Services.prefs.clearUserPref(PAB_NAME_PREF);
+      log("adressbuch: Name des persönlichen Adressbuchs zurückgesetzt");
+    }
+    Services.prefs.clearUserPref(PAB_RENAMED_TO_PREF);
+    Services.prefs.clearUserPref(PAB_RENAMED_PREF);
+  } catch (e) {
+    log("pab rename restore error", e);
+  }
+}
+
+// Deinstallieren (nicht Deaktivieren oder Update): eigene Einstellungen
+// (extensions.mailcards.*) löschen und die einmalig gesetzten Thunderbird-
+// Einstellungen zurück auf Thunderbirds Standard, solange sie noch auf dem
+// Wert von halo.spaces stehen – eine spätere Neuinstallation verhält sich
+// dann wie die erste (vorher übersprangen alte Merker die Ersteinrichtung).
+// Liefert die Bereiche, deren Toolbar zurückgesetzt wurde (für den Test)
+function cleanupAfterUninstall() {
+  const reverted = [];
+  const applied = name => Services.prefs.getBoolPref(`extensions.mailcards.${name}`, false);
+  const reset = (pref, ours) => {
+    try {
+      const type = Services.prefs.getPrefType(pref);
+      const now = type == Services.prefs.PREF_INT ? Services.prefs.getIntPref(pref)
+        : type == Services.prefs.PREF_BOOL ? Services.prefs.getBoolPref(pref) : undefined;
+      if (Services.prefs.prefHasUserValue(pref) && now === ours) {
+        Services.prefs.clearUserPref(pref);
+      }
+    } catch (e) {
+      log("uninstall reset error", pref, e);
+    }
+  };
+  if (applied("rowcountApplied")) {
+    reset("mail.threadpane.cardsview.rowcount", 2);
+  }
+  if (applied("searchApplied")) {
+    reset("gloda.show_as_list_by_default", true);
+  }
+  if (applied("toolbarApplied")) {
+    reset("toolbar.unifiedtoolbar.buttonstyle", 2);
+    // Bereiche mit der unveränderten halo.spaces-Anordnung wieder auf
+    // Thunderbirds Standard; selbst angepasste bleiben
+    try {
+      const { getState, storeState } = ChromeUtils.importESModule("resource:///modules/CustomizationState.mjs");
+      const { EXTENSION_PREFIX } = ChromeUtils.importESModule("resource:///modules/CustomizableItems.sys.mjs");
+      const state = { ...getState() };
+      for (const [space, items] of [["mail", OLD_MAIL_TOOLBAR], ...Object.entries({ mail: APPLE_TOOLBAR, ...SPACE_TOOLBARS })]) {
+        if (state[space] && items.every((id, i) => state[space][i] == id)
+            && state[space].slice(items.length).every(id => id.startsWith(EXTENSION_PREFIX))) {
+          delete state[space];
+          reverted.push(space);
+        }
+      }
+      if (reverted.length) {
+        storeState(state);
+      }
+    } catch (e) {
+      log("uninstall toolbar error", e);
+    }
+  }
+  restoreUserPrefs(); // (schon beim Entfernen geschehen; hier für den Fall ohne diese Meldung)
+  // Protokollzeile vor dem Löschen; danach schreibt nichts mehr ins Protokoll
+  log("deinstalliert: Einstellungen aufgeräumt");
+  logOff = true;
+  Services.prefs.getBranch("extensions.mailcards.").deleteBranch("");
+  // (ein noch ausstehender Zeitgeber eines Fensters schrieb danach die
+  // gemerkte Breite der Seitenleiste neu – kurz darauf noch einmal aufräumen,
+  // aber nur, wenn halo.spaces dann nicht schon wieder installiert ist)
+  try {
+    const { setTimeout: later } = ChromeUtils.importESModule("resource://gre/modules/Timer.sys.mjs");
+    const { AddonManager } = ChromeUtils.importESModule("resource://gre/modules/AddonManager.sys.mjs");
+    later(async () => {
+      if (!(await AddonManager.getAddonByID("mail-cards@sebastian.local"))) {
+        Services.prefs.clearUserPref("extensions.mailcards.sidebarWidth");
+        // Dateien von halo.spaces im Profil entfernen: Logo-Speicher, Protokoll, Kopien der Kontaktfotos
+        for (const c of [...LogoCache.open]) {
+          c.close();
+        }
+        await logChain.catch(() => {});
+        for (const path of [LOG_PATH, PathUtils.join(PathUtils.profileDir, CACHE_FILE), PathUtils.join(PathUtils.profileDir, CACHE_FILE + ".tmp")]) {
+          await IOUtils.remove(path, { ignoreAbsent: true }).catch(() => {});
+        }
+        await IOUtils.remove(MacPhotos.folder(), { recursive: true, ignoreAbsent: true }).catch(() => {});
+      } else {
+        logOff = false; // wieder installiert: Protokoll läuft weiter
+      }
+    }, 2000);
+  } catch {} // gewollt: beim Entfernen nur Aufräumen, Fehler ändern nichts
+  return reverted;
+}
+
+// Beobachter für das Entfernen: bleibt nach dem Abschalten angemeldet (sonst bliebe nach „erst abschalten, dann
+// entfernen“ alles von halo.spaces zurück), räumt nach der Deinstallation auf und meldet sich dann selbst ab;
+// bricht der Nutzer ab oder schaltet wieder ein, wird er zurückgenommen
+function uninstallWatcher(AddonManager, id, cleanup) {
+  let listener = null;
+  const disarm = () => {
+    if (listener) AddonManager.removeAddonListener(listener);
+    listener = null;
+  };
+  return {
+    get armed() {
+      return !!listener;
+    },
+    arm(addon) {
+      if (addon.id != id || listener) return;
+      listener = {
+        onUninstalled: a => {
+          if (a.id == id) {
+            disarm();
+            cleanup();
+          }
+        },
+        onEnabled: a => {
+          if (a.id == id) disarm();
+        },
+        onOperationCancelled: a => {
+          // nur wenn das Add-on wieder aktiv ist; im abgeschalteten Zustand bleibt der Beobachter scharf
+          if (a.id == id && a.isActive && !(a.pendingOperations & AddonManager.PENDING_UNINSTALL)) disarm();
+        },
+      };
+      AddonManager.addAddonListener(listener);
+    },
+  };
+}
+
+// Adressbuch: „Collected Addresses“ (automatisch gesammelte Empfänger) nicht
+// in der Seitenleiste – Apple Kontakte kennt so etwas nicht (Apple Mail führt
+// sie getrennt als „Frühere Empfänger“). Das Adressbuch selbst bleibt, die
+// Ergänzung beim Schreiben funktioniert weiter. Einblenden über das „…“-Menü
+// der Kontaktliste (wie das persönliche Adressbuch), Standard: ausgeblendet.
+const HIDE_COLLECTED_PREF = "extensions.mailcards.hideCollectedAddresses";
+
+function collectedBook() {
+  try {
+    const { MailServices } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
+    return MailServices.ab.directories.find(d => d.dirPrefId == "ldap_2.servers.history") || null;
+  } catch {
+    return null; // gewollt: Adressbücher nicht lesbar, gesammelte nicht markiert
+  }
+}
+
+// Zeile des gesammelten Buchs markieren (mc-hide-collected/data-mc-collected, spaces.css blendet sie aus)
+function markCollectedRows(doc, books) {
+  const hide = Services.prefs.getBoolPref(HIDE_COLLECTED_PREF, true);
+  doc.documentElement.toggleAttribute("mc-hide-collected", hide);
+  const uid = collectedBook()?.UID || null;
+  for (const row of books.querySelectorAll(":scope > li")) {
+    row.toggleAttribute("data-mc-collected", !!uid && row.dataset.uid == uid);
+  }
+  return hide;
+}
+
+// Schon beim Aufbau der Seite markieren, sobald die Liste der Adressbücher steht, nicht erst mit
+// hookCollectedAddresses beim Nachlauf nach dem Laden – sonst stand die Zeile beim ersten Öffnen im ersten Bild mit
+// Thunderbirds Adressbuch-Symbol da und verschwand nach rund 80 ms (gemessen). Neue Zeilen bis dahin ebenso; danach
+// übernimmt der Beobachter von hookCollectedAddresses. Aufgerufen beim Einfügen des Dokuments (noch ohne Liste):
+// Thunderbird legt die Zeilen schon beim Einlesen an (ab-tree-listbox), DOMContentLoaded kommt erst nach den
+// Modul-Skripten der Seite – dazwischen kann ein Bild gezeichnet werden (CI Mac 9.12.2026 Lauf 48222439256: Zeile
+// „Collected Addresses“ 533 ms sichtbar)
+function markCollectedEarly(cw) {
+  const doc = cw.document;
+  const books = doc.getElementById("books");
+  if (!books) {
+    // Liste noch nicht eingelesen: warten, bis sie da ist (Beobachter-Rückruf vor dem nächsten Bild)
+    if (!doc.documentElement || doc.__mcCollectedWait) {
+      return;
+    }
+    doc.__mcCollectedWait = true;
+    const wait = new cw.MutationObserver(() => {
+      if (doc.getElementById("books")) {
+        wait.disconnect();
+        markCollectedEarly(cw);
+      }
+    });
+    wait.observe(doc, { childList: true, subtree: true });
+    cw.addEventListener("DOMContentLoaded", () => wait.disconnect(), { once: true });
+    return;
+  }
+  if (books.__mcCollected || books.__mcCollectedEarly) {
+    return;
+  }
+  books.__mcCollectedEarly = true;
+  // ebenso das ausgeblendete persönliche Adressbuch (hookPersonalBook markiert sonst erst im Nachlauf, die Zeile stand
+  // beim ersten Öffnen bis zu 700 ms mit Thunderbirds Symbol da, gemessen); Auswahl und Menü bleiben dort
+  const markEarly = () => {
+    markCollectedRows(doc, books);
+    if (!books.__mcPersonal) {
+      const { uid, hidden } = personalBookState();
+      for (const row of books.querySelectorAll(":scope > li")) {
+        row.toggleAttribute("data-mc-pab-hidden", hidden && !!uid && row.dataset.uid == uid);
+      }
+    }
+  };
+  markEarly();
+  const mo = new cw.MutationObserver(() => {
+    if (books.__mcCollected) {
+      mo.disconnect();
+      return;
+    }
+    markEarly();
+  });
+  mo.observe(books, { childList: true });
+  cw.addEventListener("unload", () => mo.disconnect(), { once: true });
+}
+
+function hookCollectedAddresses(cw, restorers) {
+  const doc = cw.document;
+  const books = cw.booksList;
+  if (!books || books.__mcCollected) {
+    return;
+  }
+  books.__mcCollected = true;
+  const collected = collectedBook;
+  // abhakbarer Eintrag im „…“-Menü der Kontaktliste, gleich unter dem für
+  // das persönliche Adressbuch (hookPersonalBook)
+  const menu = doc.getElementById("sortContext");
+  let item = null;
+  const updateItem = () => {
+    const dir = collected();
+    item.hidden = !dir;
+    item.setAttribute("label", tr("Show Address Book “{name}”", { name: dir?.dirName || "" }));
+    item.toggleAttribute("checked", !Services.prefs.getBoolPref(HIDE_COLLECTED_PREF, true));
+    const pab = doc.getElementById("mcShowPersonalBook");
+    if (pab && pab.nextElementSibling != item) {
+      pab.after(item);
+    }
+  };
+  if (menu && !doc.getElementById("mcShowCollected")) {
+    item = doc.createXULElement("menuitem");
+    item.id = "mcShowCollected";
+    item.setAttribute("type", "checkbox");
+    item.addEventListener("command", () => {
+      // Standard (ausgeblendet) nicht im Profil speichern
+      if (item.hasAttribute("checked")) {
+        Services.prefs.setBoolPref(HIDE_COLLECTED_PREF, false);
+      } else {
+        Services.prefs.clearUserPref(HIDE_COLLECTED_PREF);
+      }
+    });
+    menu.append(item);
+    menu.addEventListener("popupshowing", updateItem);
+    updateItem();
+  }
+  const mark = () => {
+    const hide = markCollectedRows(doc, books);
+    // war das gesammelte Buch gewählt: auf „Alle Adressbücher“ wechseln
+    if (hide && books.selectedRow?.hasAttribute("data-mc-collected")) {
+      books.selectedIndex = 0;
+    }
+  };
+  const mo = new cw.MutationObserver(mark);
+  mo.observe(books, { childList: true });
+  const prefObs = () => mark();
+  Services.prefs.addObserver(HIDE_COLLECTED_PREF, prefObs);
+  mark();
+  // Tab geschlossen: Beobachter sofort abmelden (Fenster-Restorer werden
+  // dann nur verworfen, nicht ausgeführt)
+  const detach = () => {
+    mo.disconnect();
+    Services.prefs.removeObserver(HIDE_COLLECTED_PREF, prefObs);
+  };
+  cw.addEventListener("unload", detach, { once: true });
+  restorers?.push(() => {
+    detach();
+    cw.removeEventListener("unload", detach);
+    menu?.removeEventListener("popupshowing", updateItem);
+    item?.remove();
+    doc.documentElement.removeAttribute("mc-hide-collected");
+    delete books.__mcCollected;
+  });
+}
+
+// Adressbuch: das persönliche Adressbuch (ldap_2.servers.pab, lässt sich in
+// Thunderbird nicht löschen) in der Seitenleiste ausblenden, solange es leer
+// ist – wer Konten (CardDAV) nutzt, braucht es nicht. Ein- und Ausblenden über
+// das „…“-Menü der Kontaktliste (Pref, ohne eigene Wahl gilt „leer = aus“).
+// Nie ausgeblendet, wenn es das einzige sichtbare Adressbuch ist. Kommt ein
+// Kontakt hinein (z. B. über den Stern im Mailkopf), wird es eingeblendet –
+// sonst entstünden Kontakte in einem unsichtbaren Buch.
+const SHOW_PAB_PREF = "extensions.mailcards.showPersonalAddressBook";
+
+function personalBookState() {
+  let pab = null;
+  let others = [];
+  try {
+    const hideCollected = Services.prefs.getBoolPref(HIDE_COLLECTED_PREF, true);
+    const dirs = MailServices.ab.directories;
+    pab = dirs.find(d => d.URI == PAB_URI) || null;
+    others = dirs.filter(d => d.URI != PAB_URI && !(hideCollected && d.dirPrefId == "ldap_2.servers.history"));
+  } catch (e) {
+    log("address books not readable", e);
+  }
+  if (!pab) {
+    return { pab: null, uid: null, canHide: false, hidden: false };
+  }
+  const canHide = others.length > 0;
+  let shown;
+  if (Services.prefs.prefHasUserValue(SHOW_PAB_PREF)) {
+    shown = Services.prefs.getBoolPref(SHOW_PAB_PREF, false);
+  } else {
+    try {
+      shown = pab.childCardCount > 0 || pab.childNodes.length > 0;
+    } catch {
+      shown = true;
+    }
+  }
+  return { pab, uid: pab.UID, canHide, hidden: canHide && !shown };
+}
+
+// global: neuer Kontakt oder neue Liste im persönlichen Adressbuch → einblenden
+// (als eigene Wahl gemerkt, damit es nicht wieder verschwindet, wenn es leer wird)
+function watchPersonalBook(restorers) {
+  const obs = {
+    observe(_subject, _topic, dirUID) {
+      try {
+        if (dirUID && dirUID == MailServices.ab.getDirectory(PAB_URI)?.UID && !Services.prefs.getBoolPref(SHOW_PAB_PREF, false)) {
+          Services.prefs.setBoolPref(SHOW_PAB_PREF, true);
+        }
+      } catch (e) {
+        log("pab watch error", e);
+      }
+    },
+  };
+  const TOPICS = ["addrbook-contact-created", "addrbook-list-created"];
+  for (const t of TOPICS) {
+    Services.obs.addObserver(obs, t);
+  }
+  restorers.push(() => {
+    for (const t of TOPICS) {
+      Services.obs.removeObserver(obs, t);
+    }
+  });
+}
+
+function hookPersonalBook(cw, restorers) {
+  const doc = cw.document;
+  const books = cw.booksList;
+  if (!books || books.__mcPersonal) {
+    return;
+  }
+  books.__mcPersonal = true;
+  const mark = () => {
+    const { uid, hidden } = personalBookState();
+    for (const row of books.querySelectorAll(":scope > li")) {
+      row.toggleAttribute("data-mc-pab-hidden", hidden && !!uid && row.dataset.uid == uid);
+    }
+    // war es (oder eine seiner Listen) gewählt: auf „Alle Adressbücher“ wechseln
+    if (hidden && books.selectedRow?.closest("li[data-mc-pab-hidden]")) {
+      books.selectedIndex = 0;
+    }
+    if (item) {
+      updateItem();
+    }
+  };
+  // abhakbarer Eintrag im „…“-Menü, Abschnitt „View“
+  const menu = doc.getElementById("sortContext");
+  let item = null;
+  const updateItem = () => {
+    const { pab, canHide, hidden } = personalBookState();
+    item.hidden = !pab;
+    item.setAttribute("label", tr("Show Address Book “{name}”", { name: pab?.dirName || "" }));
+    item.toggleAttribute("checked", !hidden);
+    item.toggleAttribute("disabled", !canHide);
+  };
+  if (menu && !doc.getElementById("mcShowPersonalBook")) {
+    item = doc.createXULElement("menuitem");
+    item.id = "mcShowPersonalBook";
+    item.setAttribute("type", "checkbox");
+    item.addEventListener("command", () => {
+      Services.prefs.setBoolPref(SHOW_PAB_PREF, item.hasAttribute("checked"));
+    });
+    const after = doc.getElementById("mcHideDuplicates");
+    if (after) {
+      after.after(item);
+    } else {
+      menu.append(item);
+    }
+    menu.addEventListener("popupshowing", updateItem);
+    updateItem();
+  }
+  const mo = new cw.MutationObserver(mark);
+  mo.observe(books, { childList: true });
+  const prefObs = () => mark();
+  Services.prefs.addObserver(SHOW_PAB_PREF, prefObs);
+  Services.prefs.addObserver(HIDE_COLLECTED_PREF, prefObs);
+  mark();
+  // Tab geschlossen: Beobachter sofort abmelden (siehe hookCollectedAddresses)
+  const detach = () => {
+    mo.disconnect();
+    Services.prefs.removeObserver(SHOW_PAB_PREF, prefObs);
+    Services.prefs.removeObserver(HIDE_COLLECTED_PREF, prefObs);
+  };
+  cw.addEventListener("unload", detach, { once: true });
+  restorers?.push(() => {
+    detach();
+    cw.removeEventListener("unload", detach);
+    menu?.removeEventListener("popupshowing", updateItem);
+    item?.remove();
+    for (const row of books.querySelectorAll("li[data-mc-pab-hidden]")) {
+      row.removeAttribute("data-mc-pab-hidden");
+    }
+    delete books.__mcPersonal;
+  });
+}
+
+// Adressbuch: „All Address Books“ heißt wie in Apple Kontakte „All Contacts“ („Alle Kontakte“);
+// Thunderbird setzt den Text über Fluent, deshalb wird er bei jeder Änderung neu gesetzt
+function hookAllContactsLabel(cw, restorers) {
+  const doc = cw.document;
+  const nameEl = doc.querySelector("#allAddressBooks .bookRow-name");
+  if (!nameEl || nameEl.__mcAllContacts) {
+    return;
+  }
+  nameEl.__mcAllContacts = { l10n: nameEl.getAttribute("data-l10n-id") };
+  const apply = () => {
+    nameEl.removeAttribute("data-l10n-id");
+    const text = tr("All Contacts");
+    if (nameEl.textContent != text) {
+      nameEl.textContent = text;
+    }
+  };
+  const mo = new cw.MutationObserver(apply);
+  mo.observe(nameEl, { childList: true, characterData: true, subtree: true, attributes: true, attributeFilter: ["data-l10n-id"] });
+  apply();
+  restorers?.push(() => {
+    mo.disconnect();
+    const { l10n } = nameEl.__mcAllContacts;
+    delete nameEl.__mcAllContacts;
+    if (l10n) {
+      nameEl.setAttribute("data-l10n-id", l10n);
+      doc.l10n?.translateElements([nameEl]);
+    }
+  });
+}
+
+// Langes Drücken am Touchscreen (SWI3w): Gecko schickt dafür „contextmenu“ mit der linken Taste (unter Windows beim
+// Loslassen, unter Linux beim Halten). Thunderbird hält alles außer Taste 2 für die Tastatur und öffnet das Menü für
+// die ausgewählte Zeile statt für die gedrückte – „Löschen“ träfe die falsche Mail. Darum an der Liste abfangen und
+// an derselben Stelle als Rechtsklick weiterschicken; Maus, Trackpad und Tastatur bleiben unberührt. Gehört wird
+// an der Liste, nicht am Fenster (dort hört ggf. das Ziehen mit dem Finger zuerst)
+const TOUCH_SOURCE = 5; // MouseEvent.MOZ_SOURCE_TOUCH
+function hookTouchMenu(el, restorers) {
+  if (!el || el.__mcTouchMenu) {
+    return;
+  }
+  el.__mcTouchMenu = true;
+  const win = el.ownerDocument.defaultView;
+  const onMenu = event => {
+    if (event.button == 2 || (event.inputSource ?? event.mozInputSource) != TOUCH_SOURCE) {
+      return;
+    }
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    event.target.dispatchEvent(new win.MouseEvent("contextmenu", {
+      bubbles: true,
+      cancelable: true,
+      composed: true,
+      view: win,
+      button: 2,
+      buttons: 2,
+      clientX: event.clientX,
+      clientY: event.clientY,
+      screenX: event.screenX,
+      screenY: event.screenY,
+    }));
+  };
+  el.addEventListener("contextmenu", onMenu, true);
+  restorers.push(() => {
+    el.removeEventListener("contextmenu", onMenu, true);
+    delete el.__mcTouchMenu;
+  });
+}
+
+// Adressbuch wie Apple Kontakte: nie eine Kontaktliste ohne gewählten Kontakt.
+// Beim Öffnen und nach jedem Neuaufbau der Liste (Buchwechsel, Suche, Löschen)
+// den zuletzt gewählten Kontakt wieder wählen, sonst den ersten Kontakt aus
+// einem sichtbaren Adressbuch. Gemerkt wird nur, was der Nutzer selbst wählt.
+const LAST_CONTACT_PREF = "extensions.mailcards.lastContact";
+
+function hookLastContact(cw, restorers) {
+  const pane = cw.detailsPane;
+  const books = cw.booksList;
+  const list = cw.cardsPane?.cardsList;
+  if (!pane || !books || !list || typeof pane.displayCards != "function" || pane.__mcLastContact) {
+    return;
+  }
+  pane.__mcLastContact = true;
+  let own = false;
+  let initial = true;
+  let timer = null;
+  const bookVisible = uid => {
+    const row = uid && books.querySelector(`:scope > li[data-uid="${uid}"]`);
+    return !row || cw.getComputedStyle(row).display != "none";
+  };
+  const remember = () => {
+    if (own) {
+      return;
+    }
+    try {
+      const idx = list.selectedIndices;
+      const card = idx.length == 1 ? list.view?.getCardFromRow(idx[0]) : null;
+      if (card?.UID) {
+        Services.prefs.setStringPref(LAST_CONTACT_PREF, `${card.directoryUID || ""} ${card.UID}`);
+      }
+    } catch (e) {
+      log("last contact save error", e);
+    }
+  };
+  const ensure = () => {
+    timer = null;
+    try {
+      const view = list.view;
+      if (pane.isEditing || !view || list.selectedIndices.length) {
+        initial = false;
+        return;
+      }
+      const n = view.rowCount || 0;
+      const [dirUID, cardUID] = Services.prefs.getStringPref(LAST_CONTACT_PREF, "").split(" ");
+      let index = -1;
+      for (let i = 0; cardUID && i < n; i++) {
+        if (view.getCardFromRow(i)?.UID == cardUID) {
+          index = i;
+          break;
+        }
+      }
+      // beim Öffnen: steht der Kontakt nicht im gewählten Buch, in sein Buch wechseln
+      if (index < 0 && initial && dirUID && books.selectedIndex != 0) {
+        initial = false;
+        const bi = books.getIndexForUID?.(dirUID) ?? -1;
+        if (bi > 0 && bi != books.selectedIndex && bookVisible(dirUID)) {
+          books.selectedIndex = bi;
+          return;
+        }
+      }
+      initial = false;
+      if (index < 0) {
+        // Rückfall: erster Kontakt aus einem sichtbaren Adressbuch
+        for (let i = 0; i < n; i++) {
+          if (bookVisible(view.getCardFromRow(i)?.directoryUID)) {
+            index = i;
+            break;
+          }
+        }
+      }
+      if (index < 0 && n) {
+        index = 0;
+      }
+      if (index >= 0) {
+        own = true;
+        try {
+          list.selectedIndex = index;
+        } finally {
+          own = false;
+        }
+      }
+    } catch (e) {
+      log("last contact error", e);
+    }
+  };
+  const schedule = () => {
+    if (!timer) {
+      timer = cw.setTimeout(ensure, 0);
+    }
+  };
+  const origDisplay = pane.displayCards;
+  pane.displayCards = function (cards = [], ...rest) {
+    const result = origDisplay.call(this, cards, ...rest);
+    if (!cards?.length) {
+      schedule();
+    }
+    return result;
+  };
+  list.addEventListener("select", remember);
+  schedule();
+  restorers?.push(() => {
+    pane.displayCards = origDisplay;
+    list.removeEventListener("select", remember);
+    if (timer) {
+      cw.clearTimeout(timer);
+    }
+    delete pane.__mcLastContact;
+  });
+}
+
+// Kontaktfoto wie Apple Kontakte: im Fotodialog jederzeit ein anderes Bild wählen
+// („Choose…“, öffnet Thunderbirds Dateifeld), Ausschnitt rund mit Zoom-Regler
+// darunter (vergrößert/verkleinert um die Mitte; verschieben per Ziehen wie bisher)
+function hookPhotoDialog(cw, restorers = null) {
+  const pd = cw.photoDialog;
+  const doc = cw.document;
+  const dialog = doc.getElementById("photoDialog");
+  if (!pd || !dialog || ownedElement(doc, "mcPhotoChoose")) {
+    return;
+  }
+  pd.init?.();
+  const X = "http://www.w3.org/1999/xhtml";
+  const choose = doc.createElementNS(X, "button");
+  choose.id = "mcPhotoChoose";
+  choose.__mcOwner = HOOK_OWNER;
+  choose.className = "button";
+  choose.type = "button";
+  choose.textContent = tr("Choose…");
+  // (ESR 153 hat noch keine Datei-Eingabe, dort öffnet _showFilePicker die Auswahl)
+  choose.addEventListener("click", () => (pd._inputTarget ? pd._inputTarget.click() : pd._showFilePicker?.()));
+  const menu = dialog.querySelector(".dialog-menu-container");
+  menu?.prepend(choose);
+  const zoom = doc.createElementNS(X, "input");
+  zoom.id = "mcPhotoZoom";
+  zoom.type = "range";
+  zoom.min = "0";
+  zoom.max = "100";
+  zoom.value = "0";
+  zoom.setAttribute("aria-label", tr("Zoom"));
+  const svg = dialog.querySelector("svg");
+  svg?.after(zoom);
+  const smallSide = () => Math.min(pd._previewRect?.width || 0, pd._previewRect?.height || 0);
+  // Regler 0 = größter Ausschnitt (ganzes Bild), 100 = 4-fach vergrößert
+  const sizeFor = v => smallSide() / (1 + 3 * (v / 100));
+  const valueFor = size => Math.round(Math.max(0, Math.min(100, ((smallSide() / size) - 1) / 3 * 100)));
+  zoom.addEventListener("input", () => {
+    const r = pd._cropRect;
+    if (!r || !pd._previewRect) {
+      return;
+    }
+    const size = sizeFor(Number(zoom.value));
+    const cx = r.x + r.width / 2, cy = r.y + r.height / 2;
+    r.width = r.height = size;
+    r.x = Math.max(0, Math.min(pd._previewRect.width - size, cx - size / 2));
+    r.y = Math.max(0, Math.min(pd._previewRect.height - size, cy - size / 2));
+    pd._redrawCropRect();
+  });
+  // runder Ausschnitt statt Quadrat, Regler folgt der Größe
+  const origRedraw = pd._redrawCropRect;
+  pd._redrawCropRect = function (...args) {
+    const result = origRedraw.apply(this, args);
+    try {
+      const { x, y, width } = this._cropRect;
+      const rad = width / 2, cx = x + rad, cy = y + rad;
+      this._cropMask.setAttribute("fill-rule", "evenodd");
+      this._cropMask.setAttribute("d",
+        `M0 0H${this._previewRect.width}V${this._previewRect.height}H0Z M${cx - rad} ${cy}a${rad} ${rad} 0 1 0 ${2 * rad} 0a${rad} ${rad} 0 1 0 ${-2 * rad} 0Z`);
+      this._dragRect.setAttribute("rx", rad);
+      this._dragRect.setAttribute("ry", rad);
+      if (doc.activeElement != zoom) {
+        zoom.value = String(valueFor(width));
+      }
+    } catch {} // gewollt: Zuschnitt-Dialog anders aufgebaut, Thunderbirds Darstellung bleibt
+    return result;
+  };
+  // Regler nur, wenn ein Bild zum Zuschneiden da ist
+  const sync = () => (zoom.hidden = !!svg?.hasAttribute("hidden"));
+  const mo = new cw.MutationObserver(sync);
+  if (svg) {
+    mo.observe(svg, { attributes: true, attributeFilter: ["hidden"] });
+  }
+  sync();
+  restorers?.push(() => {
+    mo.disconnect();
+    choose.remove();
+    zoom.remove();
+    pd._redrawCropRect = origRedraw;
+  });
+}

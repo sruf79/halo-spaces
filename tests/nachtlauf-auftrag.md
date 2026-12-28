@@ -662,7 +662,7 @@ Schritt 0. Ein zweites Release in dieser Nacht gibt es nur als Morgen-Release am
    Ursache klären, beheben, Prüfung in run_checks() ergänzen, nur die
    betroffenen Prüfungen grün (python3 tests/halo_test.py --port 2850
    --only "…", bei Farben auch mit --dark), committen (nur eigene Hunks, Stil nach
-   AGENTS.md); Eintrag auf „Wartet auf Prüfung“ (tests/board.sh status <id> pruefung, Notiz mit Hash), Commit-Hash merken – Done erst
+   AGENTS.md, mit der Zeile „Board: <Kennung>[, <Kennung>][, teilweise]“ am Ende der Nachricht; „teilweise“, wenn am Eintrag noch etwas zu bauen ist); Eintrag auf „Wartet auf Prüfung“ (tests/board.sh status <id> pruefung, Notiz mit Hash), Commit-Hash merken – Done erst
    nach grüner CI (Schritt 4 b „Grün“; AGENTS.md „Aufgabenliste“) und nur, wenn der Commit im Release dieser Nacht steckt (Schritt 4 b; Wortlaut Maintainer 14.12.2026: „Ein Eintrag ist erst Done, wenn sein Commit in einem veröffentlichten Release steckt“ – „ja“, ENTSCHEIDUNGEN.md).
    Gelingt ein Eintrag nicht: Änderungen verwerfen (git checkout), Eintrag
    zurück auf Todo mit Notiz, was im Weg war; nächster Eintrag.
@@ -688,16 +688,10 @@ Schritt 0. Ein zweites Release in dieser Nacht gibt es nur als Morgen-Release am
       Gleich nach dem git push den Windows-Lauf zum selben Stand starten:
       gh workflow run test.yml -f ziel=windows --ref main (Plan Prüfzeit
       Nr. 2, Entscheid Fable 4.12.2026). Er läuft auf neon, während Linux auf
-      GitHub prüft; der Job mac startet nach Linux gleichzeitig auf seinem
-      eigenen Runner (zwei Runner halo-mac und halo-win, Maintainer 12.12. und
-      19.12.2026). Ein Rot aus dem gleichzeitigen Lauf ist ein gewöhnliches
-      Rot; „Last als Ursache“ ist erst belegt, wenn der andere Job laut
-      Job-Zeiten gleichzeitig lief, die rote Prüfung eine Zeit- oder
-      Bewegungsprüfung ist bzw. die Fehlerzeile Zeit/Warten nennt und dieselbe
-      Prüfung zum selben Stand ohne anderen Job grün ist; dann nacheinander
-      wiederholen und dem director melden, beim ersten solchen Rot dauerhaft
-      zurück auf nacheinander (Rückweg tests/MAC-MINI.md Abschnitt 11, Zeile an
-      den director). Abwarten:
+      GitHub prüft; der Job mac wartet danach auf demselben Runner halo-mac
+      (Mac und Windows in der CI wieder nacheinander, Rückweg nach der
+      Rückfallregel, Maintainer 19.12.2026 „Frage 3 ja“, tests/MAC-MINI.md
+      Abschnitt 11). Abwarten:
       tests/ci-warten.sh --windows HEAD 9 und tests/ci-warten.sh HEAD 9, je
       erneut aufrufen, solange Exitcode 2. Erst wenn beide Läufe grün sind
       (je Exitcode 0), weiter mit b); release.sh verlangt den grünen
@@ -883,13 +877,16 @@ Schritt 0. Ein zweites Release in dieser Nacht gibt es nur als Morgen-Release am
    nach Push, CI und Release (Schritt 4 läuft nicht mehr, kein CI-Lauf wartet
    auf dich) und nach Schritt 5 –, und keine andere Sitzung arbeitet im Repo,
    `zsh tests/aufraeumen.sh` aufrufen (ohne Rückfrage, auch bei Volldampf). Es
-   entfernt nur Reste mit Risiko null nach seinen Kriterien (Arbeitskopien der
-   Hilfsagenten ohne Ungespeichertes und ohne eigene Commits, tote Sperrdateien,
-   in main enthaltene Zweige claude/…, rest/…, pruef/…) und lässt alles andere
-   stehen. Seine Ausgabe (Zeilen „Aufgeräumt: …“ und „Rest mit Risiko, nichts
+   entfernt nur nach seinen Kriterien (Kopf des Skripts, seit 27.12.2026: jede
+   saubere, 24 Stunden unberührte Arbeitskopie, deren Arbeit sicher ist; jeder
+   Zweig lokal, auf GitHub und im Klon der Schleife, der Vorfahr von main,
+   patch-gleich dort oder in einem bleibenden Zweig enthalten ist; Zweige ohne
+   offenen Board-Eintrag nach 7 Tagen mit Bündel; tote Sperrdateien) und lässt
+   alles andere stehen. Seine Ausgabe (Zeilen „Aufgeräumt: …“ und „Rest mit Risiko, nichts
    angefasst: …“ samt Listen) unverändert in den Bericht unter „## Aufgeräumt“.
    Die Zahl der Reste mit Risiko übernimmt der Morgenbrief als Hinweis. Nichts
-   davon von Hand nachholen oder erzwingen (kein --force, kein -D, kein rm).
+   davon von Hand nachholen oder erzwingen (kein --force, kein -D, kein rm; das
+   Skript löscht seine geprüften Zweige selbst mit git branch -D).
    Scheitert das Skript, nicht abbrechen: nur eine Zeile unter „## Aufgeräumt“
    (Fehlermeldung); nachtlauf.sh räumt am Ende selbst noch einmal auf.
 6. Bericht schreiben (Pfad oben), Deutsch, knapp, für einen Admin, der kein

@@ -15,7 +15,7 @@ export const TEILE = {
   "bereiche.js": ["Weather"],
   "import.js": ["PstImport"],
   "kalender.js": ["parseNatural"],
-  "grundlagen.js": ["LogoCache"],
+  "grundlagen.js": ["LogoCache", "FREEMAIL", "CSS"],
   "unterhaltung.js": ["CONVERSATION_PREF", "CONVERSATION_NEWEST_PREF", "QUICK_REPLY_PREF", "ConversationCards", "foldQuotedHistory"],
   "oberflaeche.js": ["EnhancerOberflaeche"],
   "kalenderfenster.js": ["EnhancerKalender"],
@@ -23,6 +23,14 @@ export const TEILE = {
   "mailliste.js": ["EnhancerMailliste"],
   "mailkarten.js": ["EnhancerMailkarten"],
   "suchvorschlag.js": ["EnhancerSuchvorschlag", "searchSuggestRows"],
+  "einstellungen.js": ["hookPrefCategories", "RULES_PANE"],
+  "einstellseiten.js": ["attachSubnav", "PREF_TOOLS"],
+  "aufgaben.js": ["hookTaskLists", "TASK_LISTS"],
+  "aufgabeninfo.js": ["hookTaskInfo", "confirmReopen"],
+  "aufgabenkarten.js": ["hookTaskCards"],
+  "lesen.js": ["decorateAttachments", "hookComposeApple", "COMPOSE_FORMAT_PREF"],
+  "menues.js": ["hookMenubar", "hookNewTabMenus"],
+  "adressbuch.js": ["hookLastContact"],
 };
 
 // Teile von CardEnhancer: Klasse im Teil → einige ihrer Methoden

@@ -262,6 +262,53 @@ nw_melden() {   # Einträge über 3 Tage in der Liste: einmal je Eintrag eine IN
   return 0
 }
 
+# --- Status folgt der Lage (OKoEM Schritt 2, Maintainer 27.12.2026: „der Status am Board folgt daraus automatisch“) ---
+# Lage aus den Board-Zeilen der Commits (eine Stelle: tests/board-nach-release.zsh --lage, im eigenen Klon). Je Runde: Todo oder
+# In Progress mit nicht zurückgenommenem Commit „Board: <Kennung>“ ohne „teilweise“ auf einem Zweig oder auf main → „Wartet auf
+# Prüfung“. Nie für Einträge mit Zeile in in-arbeit.tsv (gerade in Arbeit), nie bei „teilweise“, nie nach einer Rückgabe (letzter
+# Vermerk Fehlversuch, zurück auf Todo, „Abnahme: Rest“/„Mangel“; director 27.12.2026), nie Done. Lage nicht lesbar (git oder
+# Board): nichts setzen, eine Zeile im Protokoll, die Wahl läuft wie bisher.
+BNR_SKRIPT=$HIER/board-nach-release.zsh; [[ -r $BNR_SKRIPT ]] || BNR_SKRIPT=$T/board-nach-release.zsh
+IN_ARBEIT=${HALO_IN_ARBEIT:-$NACHT/in-arbeit.tsv}
+BOARD_ZEILE_AB=${HALO_BOARD_ZEILE_AB:-2026-12-28}   # Einführung der Board-Zeile (Zählung „Produkt-Commits ohne Board-Zeile“)
+lage_lesen() {   # → $PFX-lage.tsv; 1 = nicht lesbar
+  HALO_REPO=$REPO zsh $BNR_SKRIPT --lage > $PFX-lage.tsv.neu 2>>$LOG && mv -f $PFX-lage.tsv.neu $PFX-lage.tsv && return 0
+  rm -f $PFX-lage.tsv.neu; return 1
+}
+lage_folgen() {
+  local id st lage h zw tw titel rg n=0
+  [[ -r $BNR_SKRIPT ]] || { log "Lage: ${BNR_SKRIPT:t} fehlt – Status unverändert"; return 0 }
+  lage_lesen || { log "Lage nicht lesbar (git oder Board) – Status unverändert, Wahl wie bisher"; return 0 }
+  while IFS=$'\t' read -r id st lage h zw tw titel rg; do
+    [[ $st == (Todo|In\ Progress) && $lage == (zweig|main) && $tw == - && $rg != rueckgabe ]] || continue
+    [[ -s $IN_ARBEIT ]] && cut -f2 $IN_ARBEIT 2>/dev/null | grep -qxF -- $id && continue
+    board notiz $id "**$(date -r $(jetzt) '+%d.%m.%Y %H:%M'):** Status folgt der Lage: Commit $h mit Board-Zeile auf ${${zw:#-}:-main} (tests/lauf.sh), Wartet auf Prüfung."
+    board status $id pruefung
+    log "Lage: $id ($titel) $st → Wartet auf Prüfung (Commit $h auf ${${zw:#-}:-main})"
+    n=$(( n + 1 ))
+  done < $PFX-lage.tsv
+  (( n )) && log "Lage: $n Einträge auf Wartet auf Prüfung"
+  return 0
+}
+lage_zahlen() {   # zwei feste Zeilen für den Bericht an den director (täglich mit dem Tages- und Nachtbericht)
+  local n=? m=? c h
+  if [[ -r $BNR_SKRIPT ]] && lage_lesen; then
+    # Status passt nicht zur Lage: was lage_folgen setzen würde (Todo/In Progress mit Commit ohne „teilweise“ und ohne Rückgabe
+    # auf Zweig oder main, nicht in Arbeit) und Wartet auf Prüfung mit nur zurückgenommenen Commits; im Release entscheidet
+    # tests/board-nach-release.zsh
+    n=$(awk -F'\t' 'FILENAME != ARGV[ARGC-1] { ia[$2] = 1; next }
+                    ($2 == "Todo" || $2 == "In Progress") && ($3 == "zweig" || $3 == "main") && $6 == "-" && $8 != "rueckgabe" && !($1 in ia) { k++ }
+                    $2 == "Wartet auf Prüfung" && $3 == "zurueck" { k++ } END { print k + 0 }' ${IN_ARBEIT:A}(N) $PFX-lage.tsv)
+  fi
+  # Produkt-Commits ohne Board-Zeile: Commits auf origin/main seit der Einführung, die extension/ ändern, ohne Zeile „Board: PVTI_…“
+  if c=$(git -C $REPO log --no-merges --since="$BOARD_ZEILE_AB 00:00" --format='%H' origin/main -- extension 2>/dev/null); then
+    m=0
+    for h in ${(f)c}; do git -C $REPO log -1 --format=%b $h | grep -qE '^Board:.*PVTI_' || m=$(( m + 1 )); done
+  fi
+  print -r -- "Status passt nicht zur Lage: $n"
+  print -r -- "Produkt-Commits ohne Board-Zeile: $m (seit $BOARD_ZEILE_AB)"
+}
+
 # ======================= Schritt 1: Pflichten =======================
 letzte_version() { git -C $REPO describe --tags --abbrev=0 --match 'v[0-9]*' origin/main 2>/dev/null | sed 's/^v//' }
 produkt_commits() { git -C $REPO rev-list --count --no-merges v$1..origin/main -- extension chrome 2>/dev/null || print 0 }
@@ -415,6 +462,7 @@ bericht_schreiben() {   # nacht|tag
     # Selbstprüfung (Board O4e60): zwei feste Zeilen
     print; print "Nicht gepusht: $(nicht_gepusht)"
     print "Rot: $(rot_art)"
+    lage_zahlen
     print; print "## Runden"; print
     awk -F'\t' -v p="${(j:|:)phasen}" '$2 ~ "^(" p ")$" { print "- Runde " $1 " " $3 ", " $4 "–" $5 ", " $6 }' $RUNDEN 2>/dev/null
     for z in $PFX-*-abschnitt.md(N); do
@@ -890,6 +938,7 @@ while true; do
   board_durchgang_tag                        # täglich, einmal (nur Tagphase)
   puls runde - - "Phase $PHASE"
   nach_main                                  # Ergebnis der letzten Gruppe, nächste nach main
+  lage_folgen                                # Status folgt der Lage (Board-Zeile im Commit)
   nw_melden                                  # über 3 Tage nicht wählbar → einmal an den director
   pflichten                                  # 1
   rot && continue                            # 2

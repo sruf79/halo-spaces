@@ -515,7 +515,9 @@ class EnhancerSuchvorschlag {
   }
 
   // gewählte Kapsel (Tastatur, searchCapKey) zeigen und Vorlesern nennen; eine
-  // Wahl hinter der letzten Kapsel verfällt
+  // Wahl hinter der letzten Kapsel verfällt. Ohne gewählte Kapsel nennt das Feld
+  // die gewählte Vorschlagszeile: sie liegt außerhalb seines Shadow-DOM, eine id
+  // reichte dort nicht, darum als Element (ariaActiveDescendantElement)
   markSearchCap(w) {
     const st = w.__mcSearchSuggest;
     const root = this.searchFieldBar(w)?.shadowRoot;
@@ -528,8 +530,12 @@ class EnhancerSuchvorschlag {
     const input = this.searchFieldInput(w);
     if (sel >= 0 && caps[sel]) {
       input?.setAttribute("aria-activedescendant", caps[sel].id);
-    } else {
-      input?.removeAttribute("aria-activedescendant");
+    } else if (input) {
+      input.removeAttribute("aria-activedescendant");
+      const row = st?.index >= 0 ? st.panel.querySelectorAll(".mc-sg-row")[st.index] : null;
+      if (row) {
+        input.ariaActiveDescendantElement = row;
+      }
     }
   }
 
@@ -584,6 +590,7 @@ class EnhancerSuchvorschlag {
     if (st) {
       st.rows = [];
       st.index = -1;
+      this.markSearchCap(w);
       st.token++;
       st.reopen = false;
       if (st.panel.state != "closed") {
@@ -623,6 +630,7 @@ class EnhancerSuchvorschlag {
         row.toggleAttribute("selected", i == index);
         row.setAttribute("aria-selected", i == index ? "true" : "false");
       });
+      this.markSearchCap(w);
     };
     const draw = () => {
       list.replaceChildren(...st.rows.map((r, i) => {
@@ -843,6 +851,7 @@ class EnhancerSuchvorschlag {
       }
       st.rows = [];
       st.index = -1;
+      this.markSearchCap(w);
     };
     const onShown = e => {
       if (e.target == panel) {
@@ -860,6 +869,7 @@ class EnhancerSuchvorschlag {
       bar.removeEventListener("input", onInput);
       bar.removeEventListener("keydown", onKey, true);
       bar.removeEventListener("blur", onBlur);
+      input()?.removeAttribute("aria-activedescendant");
       panel.remove();
       delete w.__mcSearchSuggest;
     });

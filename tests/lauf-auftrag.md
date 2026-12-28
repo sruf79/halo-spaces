@@ -83,7 +83,8 @@ Klons) und den Gruppenzweig pruef/gruppe-<datum>-<n>, abgezweigt von origin/main
    Stilblätter oder Symbole betroffen sind (zsh tests/farben-betroffen.sh). Nie eine Prüfung abschwächen. Kein
    vollständiger Testlauf, keine CI starten, keine VM: die Testrunde nach main macht das Skript.
 5. Commit: je Eintrag genau ein Commit auf dem Gruppenzweig, linear (kein Merge-Commit), nur eigene Hunks, Stil nach
-   AGENTS.md „Commit-Nachrichten“. Sobald ein Eintrag fertig ist, sofort übernehmen: Commit per git cherry-pick auf den
+   AGENTS.md „Commit-Nachrichten“, mit der Zeile „Board: <Kennung>[, <Kennung>][, teilweise]“ am Ende (volle Kennung PVTI_…, „teilweise“, wenn
+   am Eintrag noch etwas zu bauen ist). Sobald ein Eintrag fertig ist, sofort übernehmen: Commit per git cherry-pick auf den
    Gruppenzweig, Notiz, Ergebniszeile. Nicht bis zum Schluss sammeln (beendet die Wache die Runde, zählt nur, was in der
    Ergebnisdatei steht). Wird ein Commit wieder entfernt, seine Zeile durch „zurück …“ ersetzen. Notiz:
    tests/board.sh notiz <id> „committet, wartet auf Push/CI (<Hash>)“ mit dem Hash auf dem Gruppenzweig (das Skript

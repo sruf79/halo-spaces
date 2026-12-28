@@ -170,7 +170,7 @@ for it in items:
         if not re.search(r"committet", a, re.I): continue
         weg = {m.start(1) for m in PUSH.finditer(a)} | {m.start(1) for m in PICK.finditer(a)}
         for m in HEX.finditer(a):
-            if m.start() in weg or m.group(0).isdigit(): continue
+            if m.start() in weg or (m.group(0).isdigit() and len(m.group(0)) >= 10): continue   # Lauf-Nummern (11 Ziffern) sind kein Hash, kurze Ziffernfolgen schon
             r = lage(m.group(0))
             if r is None: continue
             if r == "gruen": hashes.append(m.group(0))

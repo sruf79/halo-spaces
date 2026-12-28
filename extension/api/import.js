@@ -1933,6 +1933,10 @@ const ArchiveAccount = {
     const ok = !job.stop && !job.error && !bad.length;
     const lines = [ok ? tr("Archived completely.") : job.stop ? tr("Archiving stopped. The archive is incomplete.") :
       tr("Archived incompletely. Don't remove the account yet.")];
+    // nächster Schritt, solange ein aufgegebenes Kopieren aussteht
+    if (!ok && this.stuck(target)) {
+      lines.push(tr("Restart Thunderbird, then archive again."));
+    }
     lines.push(tr("{n} messages copied in {f} folders.", { n: job.copied || 0, f: job.folders || 0 }));
     if (job.contacts || job.events) {
       lines.push(tr("{n} contacts and {e} events copied.", { n: job.contacts || 0, e: job.events || 0 }));
@@ -2160,8 +2164,14 @@ const ArchiveAccount = {
   // (5 Minuten: eine große Mail über eine langsame Leitung meldet zwischendurch nichts; „Anhalten“ wirkt sofort)
   COPY_IDLE_MS: 300000,
   // Kopiervorgänge, deren Ende noch aussteht, auch aufgegebene (Stopp, Frist): { dest (URI), keys }. Thunderbird kopiert sie
-  // womöglich später doch noch; ein neuer Lauf kopiert diese Mails nicht ein zweites Mal (inFlightKeys)
+  // womöglich später doch noch; ein neuer Lauf kopiert diese Mails nicht ein zweites Mal (inFlightKeys). Dazu account
+  // (Name des Archivordners) und lost: nach der Frist aufgegeben (Server ausgefallen), siehe stuck()
   inFlight: new Set(),
+  // Steht für das Konto noch ein nach der Frist aufgegebenes Kopieren aus? Dann hilft nur ein Neustart von Thunderbird:
+  // weitere Kopien in denselben Ordner stellt Thunderbird dahinter an. Meldet es doch noch sein Ende, ist das vorbei
+  stuck(account) {
+    return [...this.inFlight].some(f => f.lost && f.account == account);
+  },
   // Schlüssel der Mails, die gerade noch unterwegs in den Archivordner dest sind
   inFlightKeys(dest) {
     const out = new Set();
@@ -2176,10 +2186,10 @@ const ArchiveAccount = {
   // Kopierens; null, wenn das Warten aufgegeben wurde: stop() wahr oder idleMs lang kein Fortschritt (Server ausgefallen).
   // Ein später doch noch gemeldetes Ende ändert dann nichts mehr am Ergebnis; was ankommt, liegt im Archiv und wird beim
   // nächsten Lauf als vorhanden erkannt
-  copy(src, hdrs, dest, win, { stop = () => false, idleMs = this.COPY_IDLE_MS } = {}) {
+  copy(src, hdrs, dest, win, { stop = () => false, idleMs = this.COPY_IDLE_MS, account = "" } = {}) {
     const { setTimeout, clearTimeout } = this.timers();
     return new Promise(resolve => {
-      const flight = { dest: dest?.URI, keys: hdrs.map(h => this.msgKey(h)) };
+      const flight = { dest: dest?.URI, keys: hdrs.map(h => this.msgKey(h)), account, lost: false };
       this.inFlight.add(flight);
       let settled = false, t = null, last = Date.now();
       const settle = v => {
@@ -2211,6 +2221,7 @@ const ArchiveAccount = {
           alive();
         }
         if (stop() || Date.now() - last >= idleMs) {
+          flight.lost = !stop();
           settle(null);
         } else {
           t = setTimeout(tick, 500);
@@ -2421,11 +2432,15 @@ const ArchiveAccount = {
     this.running = job;
     try {
       job.name = this.targetName(server);
+      // Hängt noch ein aufgegebenes Kopieren, sagt jede Statuszeile ab dem Start, was zu tun ist
+      const say = text => status([text, this.stuck(job.name) ? tr("Restart Thunderbird, then archive again.") : null]
+        .filter(Boolean).join(" "));
       // Offline fragt Thunderbird den Server nicht; ein „✓“ hieße dann nichts – gar nicht erst beginnen
       if (Services.io.offline) {
         job.offline = true;
         return job;
       }
+      this.stuck(job.name) && say("");
       // Lokale Ordner wie beim PST-Import (in einem Profil nur mit Konten legt Thunderbird sie erst bei Bedarf an)
       const local = PstImport.localRoot();
       const target = await this.child(local, job.name);
@@ -2436,7 +2451,7 @@ const ArchiveAccount = {
       // POP3: einmal je Konto neue Mails abholen; der Stand gilt für alle Ordner des Kontos
       let pop = null;
       if (server.type == "pop3") {
-        status(tr("Getting new messages…"));
+        say(tr("Getting new messages…"));
         pop = await this.fetchPop(server, win);
       }
       const key = h => this.msgKey(h);
@@ -2460,7 +2475,7 @@ const ArchiveAccount = {
             continue;
           }
           job.folders++;
-          status(tr("Archiving {folder}…", { folder: folderPlainName(sub) }));
+          say(tr("Archiving {folder}…", { folder: folderPlainName(sub) }));
           progress(sub, { state: "busy", copied: 0 });
           const st = pop ? { refreshed: pop, server: null } : await this.update(sub);
           let hdrs = this.messages(sub);
@@ -2483,9 +2498,11 @@ const ArchiveAccount = {
             // Mails, die ein aufgegebener Kopiervorgang (früherer Lauf, Server ausgefallen) noch bringen kann, nicht ein
             // zweites Mal kopieren: sie fehlen im Archiv, der Ordner bekommt kein „✓“, ein späterer Lauf holt sie nach
             const busy = this.inFlightKeys(dest);
-            const todo = busy.size ? fresh.filter(h => !busy.has(key(h))) : fresh;
+            // In einen Ordner mit aufgegebenem Kopieren gar nichts: es hinge dahinter und wartete noch einmal die Frist ab
+            const blocked = [...this.inFlight].some(f => f.lost && f.dest == dest.URI);
+            const todo = blocked ? [] : busy.size ? fresh.filter(h => !busy.has(key(h))) : fresh;
             const base = mine;
-            const r = await this.copyBatched(todo, part => this.copy(sub, part, dest, win, { stop: () => job.stop }), {
+            const r = await this.copyBatched(todo, part => this.copy(sub, part, dest, win, { stop: () => job.stop, account: job.name }), {
               stop: () => job.stop,
               // nach einem gescheiterten Päckchen: Ziel neu lesen, nur das noch Fehlende einzeln versuchen
               pending: part => {
@@ -2500,7 +2517,7 @@ const ArchiveAccount = {
               probe: job.copyBroken,
               done: n => {
                 mine = base + n;
-                status(tr("Archiving {folder}… {n} messages", { folder: folderPlainName(sub), n: job.copied + n }));
+                say(tr("Archiving {folder}… {n} messages", { folder: folderPlainName(sub), n: job.copied + n }));
                 progress(sub, { state: "busy", copied: skipped + mine, total: hdrs.length });
               },
             });
@@ -2733,6 +2750,20 @@ ArchiveAccount.openWizard = function (mailWin, server) {
       }
       const end = ArchiveAccount.summary(job, planned, startTime);
       summary.textContent = end.lines.join(" ");
+      // Kommt das alte Kopieren doch noch zu Ende, verschwindet der Hinweis auf den Neustart auch aus diesem Abschluss
+      if (!end.ok && ArchiveAccount.stuck(job.name)) {
+        const recheck = () => {
+          if (gone()) {
+            return;
+          }
+          if (ArchiveAccount.stuck(job.name)) {
+            mailWin.setTimeout(recheck, 1000);
+          } else {
+            summary.textContent = ArchiveAccount.summary(job, planned, startTime).lines.join(" ");
+          }
+        };
+        mailWin.setTimeout(recheck, 1000);
+      }
       if (job.offline) {
         // nichts begonnen: nach dem Wechsel auf „online“ erneut starten
         phase = "overview";

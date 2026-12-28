@@ -1884,7 +1884,7 @@ function appleEventLayout(win) {
     stripe.style.height = `${Math.max(0, last.getBoundingClientRect().bottom - first.getBoundingClientRect().top - 12)}px`;
     let color = "";
     try {
-      color = win.getCurrentCalendar?.()?.getProperty("color") || "";
+      color = calendarColor(win.getCurrentCalendar?.(), "");
     } catch {}
     stripe.style.backgroundColor = color || "var(--mt-accent)";
     // dieselbe Farbe für das gewählte Feld der Uhrzeit (.mc-time-seg)
@@ -2249,6 +2249,8 @@ function endTimeList(win, dtp, edit) {
   return list;
 }
 
+let endListCount = 0;
+
 // Liste der Endzeit für ein Uhrzeitfeld (Termin-Dialog und Schnellfenster):
 // io.start()/io.end() liefern die Zeitpunkte, io.set(t) setzt das Ende,
 // io.usable() sagt, ob die Liste gerade passt (nicht ganztägig); host: das
@@ -2260,17 +2262,21 @@ function endTimeMenu(win, edit, io, host = null) {
   const list = doc.createXULElement("menupopup");
   list.className = "mc-end-list";
   list.setAttribute("ignorekeys", "true");
+  list.id = `mc-end-list-${++endListCount}`; // ids der Zeilen für Vorleser
   (host || doc.querySelector("popupset") || doc.documentElement).append(list);
   const fill = () => {
     const start = io.start(), end = io.end();
     list.replaceChildren();
     for (let k = 1; k <= 6; k++) {
-      const t = new Date(start.getTime() + k * 30 * 60000);
+      // (io.plus/instant/label: Schnellfenster rechnet in seiner Zeitzone)
+      const t = io.plus ? io.plus(start, k * 30) : new Date(start.getTime() + k * 30 * 60000);
       const item = doc.createXULElement("menuitem");
+      item.id = `${list.id}-${k}`;
       item.setAttribute("type", "checkbox");
-      item.setAttribute("label", fmt.format(t));
+      item.setAttribute("label", io.label ? io.label(t) : fmt.format(t));
       item.setAttribute("acceltext", durationText(k * 30));
-      if (t.getTime() == end?.getTime()) {
+      const at = io.instant || (x => x.getTime());
+      if (end && at(t) == at(end)) {
         item.setAttribute("checked", "true");
       }
       item.addEventListener("command", () => io.set(t));
@@ -2307,7 +2313,24 @@ function endTimeMenu(win, edit, io, host = null) {
   let perTaste = false; // Liste mit Alt+↓ geöffnet: nur dann gehören Pfeile und Eingabetaste der Liste
   function zeigeAktiv() {
     [...list.children].forEach((m, i) => (i == aktiv ? m.setAttribute("_moz-menuactive", "true") : m.removeAttribute("_moz-menuactive")));
+    // Vorleser: das Feld mit dem Fokus nennt die gewählte Zeile
+    nenne(list.children[aktiv]?.id);
   }
+  function nenne(id) {
+    for (const seg of edit.box.querySelectorAll(".mc-time-seg")) {
+      if (id && seg == doc.activeElement) {
+        seg.setAttribute("aria-activedescendant", id);
+      } else {
+        seg.removeAttribute("aria-activedescendant");
+      }
+    }
+  }
+  // zu (Wahl, Esc, Klick daneben, Fokus weg): keine Zeile mehr
+  list.addEventListener("popuphidden", event => {
+    if (event.target == list && list.state == "closed") {
+      nenne(null);
+    }
+  });
   edit.box.addEventListener("keydown", event => {
     const offen = list.state == "open";
     if (event.key == "ArrowDown" && event.altKey && !offen && list.state != "showing" && io.usable()) {
@@ -2461,6 +2484,10 @@ function afterInputBoxValue(picker, fn) {
 // Speichern läuft, schließt quietWriteError() dieses Fenster für diesen Kalender gleich wieder; die Erinnerung
 // führt Thunderbird danach selbst als erledigt (Liste der ignorierten Erinnerungen). Fehler bei Änderungen des
 // Nutzers zeigt Thunderbird wie bisher.
+// Ist der Termin (oder seine Serie) gerade in einem Bearbeiten-Fenster offen, kommt die Mitteilung wie sonst, „erledigt“
+// wird aber erst nach dem Schließen in den dann aktuellen Termin geschrieben (hold, release): sonst fragt Thunderbird
+// im Fenster nach fremden Änderungen und verwirft auf Wunsch die Eingabe. Wird Thunderbird vorher beendet, meldet sich
+// die Erinnerung nach dem Neustart noch einmal.
 // alerts: Mitteilungsdienst (Tests setzen einen eigenen)
 const ALARM_SHOW_PREF = "calendar.alarms.show";
 const AlarmAlerts = {
@@ -2481,6 +2508,14 @@ const AlarmAlerts = {
   KEEP_LATE_MS: 1500,
   // weiter voraus stellt halo.spaces keine eigenen Zeitgeber (Thunderbird lädt seine Erinnerungen regelmäßig neu)
   KEEP_AHEAD_MS: 6 * 3600 * 1000,
+  // zurückgestelltes „erledigt“ (Bearbeiten-Fenster offen): Schlüssel → { item, alarm, snooze, zu }
+  pending: new Map(),
+  pendingTimer: null,
+  PENDING_MS: 1000,
+  // ohne Kalender: auch nach einem Wechsel des Kalenders im Fenster dieselbe Erinnerung
+  pendingKey(item, alarm) {
+    return `${item.id}|${item.recurrenceId?.nativeTime ?? ""}|${alarm.icalString}`;
+  },
   key(item, alarm) {
     return `${item.hashId}|${alarm.icalString}`;
   },
@@ -2528,6 +2563,36 @@ const AlarmAlerts = {
       this.own.set(key, timer);
     }
   },
+  // der Termin bzw. das Vorkommen, wie es jetzt im Kalender steht; null, wenn es das nicht mehr gibt
+  async current(calendar, item) {
+    const fresh = await calendar.getItem(item.id);
+    if (!fresh || !item.recurrenceId) {
+      return fresh || null;
+    }
+    const info = fresh.recurrenceInfo;
+    const rid = item.recurrenceId;
+    // getOccurrenceFor liefert auch für gelöschte Tage ein Vorkommen: nur, wenn es noch besteht
+    // (Ausnahme für diesen Tag oder Treffer im Bereich von einer Sekunde)
+    let besteht = false;
+    try {
+      if (info?.getExceptionFor?.(rid)) {
+        besteht = true;
+      } else if (info) {
+        // Bereich eine Sekunde (ganztägig: einen Tag) vor bis nach dem Vorkommen, ohne Höchstzahl: bei reinem Datum
+        // wirkt „second += 1“ nicht, bei Anfang = Ende und bei Höchstzahl 1 findet Thunderbird das Vorkommen nicht
+        const { cal } = ChromeUtils.importESModule("resource:///modules/calendar/calUtils.sys.mjs");
+        const von = rid.clone();
+        const bis = rid.clone();
+        von.addDuration(cal.createDuration(rid.isDate ? "-P1D" : "-PT1S"));
+        bis.addDuration(cal.createDuration(rid.isDate ? "P1D" : "PT1S"));
+        besteht = (info.getOccurrences(von, bis, 0) || []).some(o => o.recurrenceId && o.recurrenceId.compare(rid) == 0);
+      }
+    } catch (e) {
+      log("alarm occurrence check error", String(e).slice(0, 120));
+      besteht = true;
+    }
+    return besteht ? info.getOccurrenceFor(rid) || null : null;
+  },
   // eigener Zeitgeber abgelaufen: nur melden, wenn Thunderbird es nicht selbst getan hat und den Termin samt
   // dieser Erinnerung noch gibt (gelöscht, abgesagt, Kalender aus oder Erinnerung geändert: nichts)
   async fire(key, item, alarm) {
@@ -2538,32 +2603,7 @@ const AlarmAlerts = {
     if (!calendar || calendar.getProperty("disabled") || calendar.getProperty("suppressAlarms")) {
       return;
     }
-    let fresh = await calendar.getItem(item.id);
-    if (fresh && item.recurrenceId) {
-      const info = fresh.recurrenceInfo;
-      const rid = item.recurrenceId;
-      // getOccurrenceFor liefert auch für gelöschte Tage ein Vorkommen: nur melden, wenn es noch besteht
-      // (Ausnahme für diesen Tag oder Treffer im Bereich von einer Sekunde)
-      let besteht = false;
-      try {
-        if (info?.getExceptionFor?.(rid)) {
-          besteht = true;
-        } else if (info) {
-          // Bereich eine Sekunde (ganztägig: einen Tag) vor bis nach dem Vorkommen, ohne Höchstzahl: bei reinem Datum
-          // wirkt „second += 1“ nicht, bei Anfang = Ende und bei Höchstzahl 1 findet Thunderbird das Vorkommen nicht
-          const { cal } = ChromeUtils.importESModule("resource:///modules/calendar/calUtils.sys.mjs");
-          const von = rid.clone();
-          const bis = rid.clone();
-          von.addDuration(cal.createDuration(rid.isDate ? "-P1D" : "-PT1S"));
-          bis.addDuration(cal.createDuration(rid.isDate ? "P1D" : "PT1S"));
-          besteht = (info.getOccurrences(von, bis, 0) || []).some(o => o.recurrenceId && o.recurrenceId.compare(rid) == 0);
-        }
-      } catch (e) {
-        log("alarm occurrence check error", String(e).slice(0, 120));
-        besteht = true;
-      }
-      fresh = besteht ? info.getOccurrenceFor(rid) || null : null;
-    }
+    const fresh = await this.current(calendar, item);
     // erledigte Aufgaben melden nicht (wie Thunderbird)
     if (!fresh || fresh.status == "CANCELLED" || fresh.isCompleted || this.seen.has(key)) {
       return;
@@ -2575,8 +2615,75 @@ const AlarmAlerts = {
     }
     this.onAlarm(fresh, same);
   },
+  // steht der Termin oder seine Serie gerade in einem Bearbeiten-Fenster? (Termine öffnen sich nie im Tab, siehe
+  // CAL_FIXED_PREFS; die Zusammenfassung zum Ansehen speichert nichts und hat einen anderen Fenstertyp)
+  editing(item) {
+    try {
+      for (const win of Services.wm.getEnumerator("Calendar:EventDialog")) {
+        const shown = win.document.getElementById("calendar-item-panel-iframe")?.contentWindow?.calendarItem
+          || win.arguments?.[0]?.calendarEvent;
+        if (!win.closed && shown?.id == item.id) {
+          return true;
+        }
+      }
+    } catch (e) {
+      log("alarm editor check error", String(e).slice(0, 120));
+    }
+    return false;
+  },
+  // Wert des Aufschiebens („Snooze“) für diesen Termin bzw. dieses Vorkommen
+  snoozeOf(item) {
+    const name = item.recurrenceId ? `X-MOZ-SNOOZE-TIME-${item.recurrenceId.nativeTime}` : "X-MOZ-SNOOZE-TIME";
+    return String((item.parentItem || item).getProperty(name) ?? "");
+  },
+  hold(item, alarm) {
+    this.pending.set(this.pendingKey(item, alarm), { item, alarm, snooze: this.snoozeOf(item), zu: 0 });
+    this.pendingTimer ??= setTimeout(() => this.release(), this.PENDING_MS);
+  },
+  // zurückgestellte „erledigt“ schreiben, sobald das Fenster zu ist
+  async release() {
+    for (const [key, held] of [...this.pending]) {
+      try {
+        if (this.editing(held.item)) {
+          held.zu = 0;
+          continue;
+        }
+        // erst beim zweiten Mal: Thunderbird speichert noch, während das Fenster schon zu ist
+        if (++held.zu < 2) {
+          continue;
+        }
+        const own = held.item.calendar;
+        let fresh = await this.current(own, held.item);
+        if (!fresh) {
+          // im Fenster in einen anderen Kalender verschoben?
+          const { cal } = ChromeUtils.importESModule("resource:///modules/calendar/calUtils.sys.mjs");
+          for (const other of cal.manager.getCalendars()) {
+            if (other.id != own.id && !other.getProperty("disabled") && (fresh = await this.current(other, held.item))) {
+              break;
+            }
+          }
+        }
+        // inzwischen abgeschaltet oder wieder geöffnet: liegen lassen
+        if (this.pending.get(key) != held || (fresh && this.editing(fresh))) {
+          continue;
+        }
+        // gelöscht: nichts zu schreiben; inzwischen neu aufgeschoben: das Aufschieben nicht wieder entfernen
+        if (fresh && this.snoozeOf(fresh) == held.snooze) {
+          await this.dismiss(fresh, held.alarm);
+        }
+      } catch (e) {
+        log("alarm held dismiss error", String(e).slice(0, 120));
+      }
+      this.pending.delete(key);
+    }
+    this.pendingTimer = this.observer && this.pending.size ? setTimeout(() => this.release(), this.PENDING_MS) : null;
+  },
   // wie „Dismiss“ im Erinnerungsfenster (wiederholte Termine: nur dieses Vorkommen)
   dismiss(item, alarm) {
+    if (this.editing(item)) {
+      this.hold(item, alarm);
+      return Promise.resolve();
+    }
     try {
       this.keep(item, alarm);
     } catch (e) {
@@ -2595,7 +2702,9 @@ const AlarmAlerts = {
       log("alarm dismiss error", String(e).slice(0, 120));
     }
     // Kalender mit Offline-Kopie melden den Fehler erst nach der Antwort: zwei Sekunden Nachlauf
-    Promise.resolve(job).catch(e => log("alarm dismiss error", String(e).slice(0, 120))).finally(() => setTimeout(done, 2000));
+    const written = Promise.resolve(job).catch(e => log("alarm dismiss error", String(e).slice(0, 120)));
+    written.finally(() => setTimeout(done, 2000));
+    return written;
   },
   // Thunderbirds Fehlerfenster (calendar-error-prompt) zu einem Schreibfehler, den das eigene Speichern ausgelöst
   // hat: nach dem Laden schließen (erst dann vergisst Thunderbird die Meldung wieder und zeigt die nächste gleiche)
@@ -2648,8 +2757,10 @@ const AlarmAlerts = {
         };
         // (U13bA) auch Wecker, die Thunderbird schon vor halo.spaces gestellt hat: weder Ton noch Fenster
         const fired = svc.__mcAlarmFired = svc.alarmFired;
+        // Speichern im Fenster stellt die Wecker neu: eine schon gemeldete, noch nicht vermerkte Erinnerung bleibt still
         svc.alarmFired = function (item, alarm) {
-          return isTaskArchived(item?.parentItem || item) ? undefined : fired.call(this, item, alarm);
+          return isTaskArchived(item?.parentItem || item) || AlarmAlerts.pending.has(AlarmAlerts.pendingKey(item, alarm))
+            ? undefined : fired.call(this, item, alarm);
         };
       }
     } catch (e) {
@@ -2682,6 +2793,11 @@ const AlarmAlerts = {
     }
     this.own.clear();
     this.seen.clear();
+    // Zurückgestelltes verwerfen: beim Abschalten ist das Fenster meist noch offen (Schreiben brächte die Rückfrage) oder
+    // Thunderbird beendet sich; die Erinnerung bleibt dann wie ohne halo.spaces offen und kommt wieder
+    clearTimeout(this.pendingTimer);
+    this.pendingTimer = null;
+    this.pending.clear();
     if (this.showBefore != null) {
       Services.prefs.getDefaultBranch("").setBoolPref(ALARM_SHOW_PREF, this.showBefore);
       this.showBefore = null;
@@ -2704,6 +2820,10 @@ const AlarmAlerts = {
     }
     // (U13bA, designer 25.12.2026) archivierte Aufgaben erinnern nicht – unterdrückt, nicht gelöscht
     if (isTaskArchived(item.parentItem || item)) {
+      return;
+    }
+    // schon gemeldet, „erledigt“ wartet auf das Schließen des Fensters
+    if (this.pending.has(this.pendingKey(item, alarm))) {
       return;
     }
     // dieselbe Erinnerung nur einmal melden (Thunderbird und der eigene Zeitgeber, siehe keep())
@@ -3985,7 +4105,7 @@ const CalSearch = {
         row.setAttribute("tabindex", "-1");
         row.__mcItem = e.item;
         const icon = el("mc-cal-search-icon");
-        icon.style.setProperty("--mc-cal-color", e.item.calendar?.getProperty("color") || "#007AFF");
+        icon.style.setProperty("--mc-cal-color", calendarColor(e.item.calendar));
         let time = tr("all-day");
         if (!e.allDay) {
           try {

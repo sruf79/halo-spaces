@@ -162,6 +162,6 @@ test("Aufgaben: Archivieren lässt die Erinnerung unberührt, Zurückholen best�
 });
 
 test("Aufgaben: Zurückholen bestätigt den wirklichen Zeitpunkt, nicht die örtliche Uhrzeit als UTC (U13bA)", () => {
-  const q = readFileSync(new URL("../../extension/api/implementation.js", import.meta.url), "utf8");
+  const q = readFileSync(new URL("../../extension/api/aufgabeninfo.js", import.meta.url), "utf8");
   assert.ok(q.includes("copy.alarmLastAck = cal.dtz.jsDateToDateTime(new Date());"));
 });

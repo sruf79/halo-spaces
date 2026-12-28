@@ -208,3 +208,58 @@ test("Erinnerungen: schon gestellte Wecker archivierter Aufgaben feuern nicht, n
     context.Cc = alterCc;
   }
 });
+
+// (UrdJ0) Termin im Bearbeiten-Fenster: „erledigt“ erst nach dem Schließen, mit dem dann aktuellen Termin
+function zurueckstellen() {
+  const a = aufbau([0]);
+  let offen = true, stand = a.item;
+  a.item.calendar.getItem = async () => stand;
+  AA.editing = () => offen;
+  AA.PENDING_MS = 3600000;
+  return { ...a, zu: () => { offen = false; }, auf: () => { offen = true; }, neu: it => { stand = it; },
+    fertig() { delete AA.editing; delete AA.PENDING_MS; ende(); } };
+}
+
+test("Erinnerungen: Bearbeiten-Fenster offen: Mitteilung kommt, „erledigt“ erst nach dem Schließen und mit dem neuen Stand (UrdJ0)", async () => {
+  const t = zurueckstellen();
+  const geschrieben = [];
+  AA.service = { dismissAlarm: it => geschrieben.push(it.title), removeObserver() {} };
+  try {
+    AA.onAlarm(t.item, t.alarms[0]);
+    assert.equal(t.gezeigt.length, 1);
+    await AA.release();
+    await AA.release();
+    AA.seen.clear();
+    AA.onAlarm(t.item, t.alarms[0]);
+    assert.equal(t.gezeigt.length, 1, "während des Wartens nicht noch einmal gemeldet");
+    assert.deepEqual(geschrieben, []);
+    t.neu({ ...t.item, title: "Halo geändert" });
+    t.zu();
+    await AA.release();
+    assert.deepEqual(geschrieben, [], "erst nach einem Takt Ruhe");
+    await AA.release();
+    assert.deepEqual(geschrieben, ["Halo geändert"]);
+    assert.equal(AA.pending.size, 0);
+  } finally {
+    t.fertig();
+  }
+});
+
+test("Erinnerungen: beim Bearbeiten gelöscht, neu aufgeschoben oder abgeschaltet: nichts geschrieben (UrdJ0)", async () => {
+  for (const art of ["gelöscht", "aufgeschoben", "abgeschaltet"]) {
+    const t = zurueckstellen();
+    try {
+      AA.onAlarm(t.item, t.alarms[0]);
+      if (art == "gelöscht") { t.neu(null); }
+      if (art == "aufgeschoben") { t.neu({ ...t.item, getProperty: () => "20301231T000000Z" }); }
+      t.zu();
+      if (art == "abgeschaltet") { AA.stop(); }
+      await AA.release();
+      await AA.release();
+      assert.deepEqual([...t.erledigt], [], art);
+      assert.equal(AA.pending.size, 0, art);
+    } finally {
+      t.fertig();
+    }
+  }
+});

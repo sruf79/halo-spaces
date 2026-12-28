@@ -1,0 +1,2452 @@
+/* halo.spaces – Lesen und Verfassen (Teil der Experiment-API mailCards).
+ *
+ * Lädt implementation.js an der alten Stelle in dieselbe Umgebung (gemeinsamer
+ * globaler Bereich der Experiment-API): Leseansicht (Einladung, Anhänge,
+ * Lesebreite, Mail-Zoom, Scrollkante) und Verfassen-Fenster (Adressvorschläge, Menüleiste,
+ * Titelleiste, Zeilen, Kontaktauswahl, Absenderpunkte, Weiterleiten-Kopf)
+ * stehen danach dort direkt zur Verfügung. Zur Ladezeit nur Namen nutzen, die
+ * vorher schon da sind; Namen aus implementation.js (tr, log …) erst zur Laufzeit.
+ * Eintrag „implementation.js in kleinere Teile zerlegen“, Schritt 3.
+ */
+
+"use strict";
+
+// Breite Newsletter (feste 600–700 px) wie Apple Mail auf die Lesebreite
+// verkleinern statt sie rechts abzuschneiden: der Mailtext bekommt einen Zoom,
+// sobald er breiter ist als die Leseansicht. Nur HTML-Mails (Textmails brechen
+// selbst um), neu gerechnet bei Größenänderung und nachgeladenen Bildern
+// Kurze Mail mit Anhängen: Mailtext nur so hoch wie sein Inhalt, damit die
+// Anhangsliste direkt darunter steht wie bei Apple Mail – statt mit großer
+// Lücke am unteren Rand. Lange Mails bleiben wie bisher (Text scrollt, Liste
+// unten). Nicht in den Karten der Konversation (dort hat jede Karte ohnehin
+// Inhaltshöhe)
+// Anhänge unter der Mail (Einzelansicht und Karten der Konversation) als
+// Kacheln wie Apple Mail: Dateisymbol in 32 px, Name und Endung zusammen in
+// .mc-att-text (bis zwei Zeilen; die Größe steht nur im Tooltip hinter dem
+// vollen Namen, Eichfall E16),
+// je Kachel ein runder Sichern-Knopf (speichert genau diesen Anhang mit
+// Dialog); bei einem einzigen Anhang keine Kopfzeile, die Kachel steht immer
+// offen (mc-single, Gestaltung in userChrome.css). Ab zwei Anhängen endet die
+// Kopfzeile am rechten Rand der rechten Kachelspalte (--mt-att-cols-right).
+// Einladung in der Mail (Thunderbirds Einladungsdetails unter dem Text, Variante
+// A der Vorschau „Seltene Symbole“, 15.11.2026): wie im Einladungsfenster graue
+// Karte, Beschriftungen ohne Doppelpunkt, Personen mit Initialen im grauen Kreis,
+// Name und Adresse getrennt (die eigene Adresse als „You“), rechts das Zeichen
+// des Zusage-Stands (.mc-inv-st[data-st], Gestaltung in parts.css). Nur bei den
+// Teilnehmern: Beim Organisator kennt Thunderbird meist keinen Stand (ORGANIZER
+// ohne PARTSTAT gilt als NEEDS-ACTION), dort also kein Zeichen. Rolle und Stand
+// stehen weiter im Tooltip der Zeile. Die Leiste über der Mail ersetzt die
+// Personen bei einem Abgleich mit dem Kalender neu – daher ein Beobachter
+function decorateInvitation(target) {
+  try {
+    const doc = target?.document || target?.contentDocument || target?.ownerDocument || target;
+    const body = doc?.getElementById?.("messagepane")?.contentDocument;
+    const table = body?.querySelector?.(".invitation-table");
+    if (!table) {
+      return;
+    }
+    const run = () => {
+      for (const th of table.querySelectorAll("th.description")) {
+        const t = th.textContent, u = t.replace(/\s*:\s*$/, "");
+        if (u != t) {
+          th.textContent = u;
+        }
+      }
+      let own = null;
+      for (const label of table.querySelectorAll(".attendee-label:not([mc-inv])")) {
+        const nameEl = label.querySelector(":scope > .attendee-name");
+        if (!nameEl) {
+          continue;
+        }
+        label.setAttribute("mc-inv", "");
+        const text = nameEl.textContent.trim();
+        const m = text.match(/^(.*?)\s*<([^<>]+)>\s*(.*)$/);
+        const name = (m ? m[1] : "").replace(/^"(.*)"$/, "$1").trim();
+        const mail = (m ? m[2] : text).replace(/^mailto:/i, "").trim();
+        const rest = m ? m[3] : "";
+        own ||= new Set([...MailServices.accounts.allIdentities].map(i => (i.email || "").toLowerCase()).filter(Boolean));
+        const self = own.has(mail.toLowerCase());
+        const words = (name || mail.split("@")[0]).split(/[\s._-]+/).filter(Boolean);
+        const initials = ((words[0]?.[0] || "") + (words.length > 1 ? words.at(-1)[0] : "")).toUpperCase() || "?";
+        const av = body.createElement("span");
+        av.className = "mc-inv-av";
+        av.textContent = initials;
+        const nm = body.createElement("span");
+        nm.className = "mc-inv-name";
+        nm.textContent = name || mail;
+        const sub = body.createElement("span");
+        sub.className = "mc-inv-mail";
+        sub.textContent = self ? tr("You") : name ? mail : "";
+        nameEl.replaceChildren(nm, sub);
+        if (rest) {
+          nameEl.append(" " + rest);
+        }
+        label.insertBefore(av, label.firstChild);
+        const icon = label.querySelector(":scope > .itip-icon");
+        if (label.closest("#imipHtml-attendees-cell") && icon) {
+          const st = body.createElement("span");
+          st.className = "mc-inv-st";
+          st.dataset.st = icon.getAttribute("partstat") || "NEEDS-ACTION";
+          label.append(st);
+        }
+      }
+    };
+    run();
+    if (!table.__mcInvObserver) {
+      table.__mcInvObserver = new body.defaultView.MutationObserver(run);
+      table.__mcInvObserver.observe(table, { childList: true, subtree: true });
+    }
+  } catch (e) {
+    log("invitation decorate error", e);
+  }
+}
+
+// Aufräumer für Teile ohne eigene restorers-Liste (Anhangs-Kacheln, Höhe kurzer Mails): stop() ruft sie auf,
+// sonst liefen ihre Beobachter nach Deaktivieren oder Update ohne Neustart mit dem alten Code weiter. Ein
+// Eintrag je Dokument, er fällt beim Entladen des Dokuments wieder heraus
+const DOC_CLEANUPS = new Set();
+function onStop(win, fn) {
+  const drop = () => DOC_CLEANUPS.delete(entry);
+  const entry = () => {
+    win.removeEventListener("unload", drop);
+    fn();
+  };
+  DOC_CLEANUPS.add(entry);
+  win.addEventListener("unload", drop, { once: true });
+}
+
+// Anhang-Kachel: passt der Name nicht in zwei Zeilen, wird nur er gekürzt und die Endung steht dahinter
+// ([mc-long]), damit sie immer ganz zu sehen ist. Neu gemessen wird bei neuem Namen und sobald die Kachel
+// sichtbar wird bzw. sich ihre Größe ändert
+function attNameFitter(win) {
+  const measure = title => {
+    title.removeAttribute("mc-long");
+    const ext = title.querySelector(".attachmentcell-extension");
+    if (ext?.textContent && title.clientHeight && title.scrollHeight > title.clientHeight + 1) {
+      title.setAttribute("mc-long", "");
+    }
+  };
+  const sizes = new win.ResizeObserver(entries => entries.forEach(e => measure(e.target)));
+  return {
+    fit(title) {
+      if (title) {
+        sizes.observe(title);
+        measure(title);
+      }
+    },
+    stop: () => sizes.disconnect(),
+  };
+}
+
+// Die Liste baut Thunderbird erst nach „MsgLoaded“ fertig – daher über einen
+// Beobachter der Liste
+function decorateAttachments(target) {
+  try {
+    const doc = target?.document || target?.contentDocument || target?.ownerDocument || target;
+    const list = doc?.getElementById?.("attachmentList");
+    const view = doc?.getElementById?.("attachmentView");
+    const win = doc?.defaultView;
+    if (!list || !view || !win || list.__mcDecorated) {
+      return;
+    }
+    list.__mcDecorated = true;
+    const names = attNameFitter(win);
+    const update = () => {
+      const items = [...list.querySelectorAll(":scope > .attachmentItem")];
+      for (const item of items) {
+        if (item.querySelector(":scope > .mc-att-save")) {
+          continue;
+        }
+        const btn = doc.createElementNS("http://www.w3.org/1999/xhtml", "button");
+        btn.className = "mc-att-save";
+        btn.type = "button";
+        btn.title = tr("Save Attachment");
+        btn.setAttribute("aria-label", btn.title);
+        btn.tabIndex = -1;
+        // Klick speichert nur, ohne die Zeile zu wählen oder zu öffnen
+        for (const type of ["mousedown", "dblclick"]) {
+          btn.addEventListener(type, event => {
+            event.preventDefault();
+            event.stopPropagation();
+          });
+        }
+        btn.addEventListener("click", event => {
+          event.preventDefault();
+          event.stopPropagation();
+          item.attachment?.save(win.browsingContext).catch(e => log("attachment save error", e));
+        });
+        // Name und Endung in einem Block, damit der Name über zwei Zeilen
+        // umbrechen kann (Thunderbird findet beide weiter per querySelector)
+        const name = item.querySelector(":scope > .attachmentcell-name");
+        const ext = item.querySelector(":scope > .attachmentcell-extension");
+        const size = item.querySelector(":scope > .attachmentcell-size");
+        if (name && ext && size) {
+          const text = doc.createElementNS("http://www.w3.org/1999/xhtml", "div");
+          text.className = "mc-att-text";
+          const title = doc.createElementNS("http://www.w3.org/1999/xhtml", "div");
+          title.className = "mc-att-title";
+          item.insertBefore(text, name);
+          title.append(name, ext);
+          text.append(title, size);
+        }
+        const after = item.querySelector(":scope > .attach-drop-indicator.after");
+        item.insertBefore(btn, after);
+      }
+      tips();
+      bigIcons();
+      // (Breite der Zeilen neu, mit dem Symbol – sonst fehlte bei einem
+      // Anhang der Dateiname)
+
+      const single = items.length == 1;
+      view.toggleAttribute("mc-single", single);
+      // eine Datei: immer offen (die Kopfzeile zum Aufklappen fehlt dann)
+      if (single && list.collapsed) {
+        try {
+          win.toggleAttachmentList?.(true);
+        } catch {} // gewollt: Fenster ohne Anhangsliste
+      }
+      fitHeight();
+    };
+    // voller Name und Größe beim Überfahren (die Kachel kürzt den Namen nach
+    // zwei Zeilen und zeigt keine Größe); Thunderbird trägt die Größe teils
+    // erst später ein
+    const tips = () => {
+      for (const item of list.querySelectorAll(":scope > .attachmentItem")) {
+        const full = item.getAttribute("name") || item.attachment?.name || "";
+        const size = item.querySelector(".attachmentcell-size");
+        const bytes = size && !size.hidden ? size.textContent.trim() : "";
+        const tip = bytes ? `${full} (${bytes})` : full;
+        if (item.getAttribute("tooltiptext") != tip) {
+          item.setAttribute("tooltiptext", tip);
+        }
+        names.fit(item.querySelector(".mc-att-title"));
+      }
+    };
+    // Dateisymbol in 32 px statt 16 (scharf statt vergrößert); Thunderbird
+    // setzt es beim Laden neu
+    const bigIcons = () => {
+      for (const img of list.querySelectorAll(".attachmentItem > img.attachmentcell-icon[srcset*='size=16']")) {
+        img.setAttribute("srcset", img.getAttribute("srcset").replace(/size=16/g, "size=32"));
+      }
+    };
+    // rechter Rand der rechten Kachelspalte, gemessen ab dem Rand der Ansicht
+    const alignBar = () => {
+      if (list.collapsed) {
+        return;
+      }
+      const left = view.getBoundingClientRect().left;
+      let right = 0;
+      for (const item of list.querySelectorAll(":scope > .attachmentItem")) {
+        right = Math.max(right, item.getBoundingClientRect().right - left);
+      }
+      if (right > 0) {
+        const px = `${Math.round(right)}px`;
+        if (view.style.getPropertyValue("--mt-att-cols-right") != px) {
+          view.style.setProperty("--mt-att-cols-right", px);
+        }
+      }
+    };
+    // Höhe der aufgeklappten Liste: Thunderbird misst sie einmal beim
+    // Aufklappen (--preferred-height) – unsere Zeilen sind höher und bekommen
+    // den Speichern-Knopf erst danach, die letzte Datei war dann halb
+    // abgeschnitten. Neu messen, sobald sich Liste oder Zeilen ändern
+    const fitHeight = () => {
+      alignBar();
+      if (!view.classList.contains("list-expanded") || list.collapsed) {
+        return;
+      }
+      const bar = doc.getElementById("attachmentBar");
+      const h = Math.ceil(list.scrollHeight + (bar?.scrollHeight || 0) + 2);
+      if (Math.abs((parseFloat(view.style.getPropertyValue("--preferred-height")) || 0) - h) >= 1) {
+        view.style.setProperty("--preferred-height", `${h}px`);
+      }
+    };
+    // (für das Fenster einer geöffneten Mail: Höhe gleich beim Umschalten)
+    view.__mcFitHeight = fitHeight;
+    const watchers = [
+      [new win.MutationObserver(update), list, { childList: true }],
+      [new win.MutationObserver(bigIcons), list, { subtree: true, attributes: true, attributeFilter: ["srcset"] }],
+      [new win.MutationObserver(tips), list, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ["name", "hidden"] }],
+      [new win.MutationObserver(fitHeight), view, { attributeFilter: ["class"] }],
+      [new win.ResizeObserver(fitHeight), list],
+    ];
+    for (const [obs, node, opts] of watchers) {
+      obs.observe(node, opts);
+    }
+    onStop(win, () => {
+      watchers.forEach(([obs]) => obs.disconnect());
+      names.stop();
+      for (const item of list.querySelectorAll(":scope > .attachmentItem")) {
+        item.querySelector(":scope > .mc-att-save")?.remove();
+        const text = item.querySelector(":scope > .mc-att-text");
+        if (text) {
+          text.before(...text.querySelectorAll(".attachmentcell-name, .attachmentcell-extension, .attachmentcell-size"));
+          text.remove();
+        }
+      }
+      view.removeAttribute("mc-single");
+      view.style.removeProperty("--mt-att-cols-right");
+      delete view.__mcFitHeight;
+      delete list.__mcDecorated;
+    });
+    update();
+  } catch (e) {
+    log("attachments decorate error", e);
+  }
+}
+
+function fitShortMessage(target) {
+  try {
+    const doc = target?.document || target?.ownerDocument || target;
+    const mp = doc?.getElementById?.("messagepane");
+    const box = doc?.getElementById?.("messagepanebox");
+    const win = doc?.defaultView;
+    if (!mp || !box || !win || doc.documentElement.hasAttribute("mc-conv-card")) {
+      return;
+    }
+    const apply = () => {
+      try {
+        const inner = mp.contentDocument?.documentElement;
+        const view = doc.getElementById("attachmentView");
+        const shown = view && !view.hidden && !view.collapsed && view.getBoundingClientRect().height > 0;
+        if (!inner || !shown) {
+          if (mp.style.height) {
+            mp.style.removeProperty("flex");
+            mp.style.removeProperty("height");
+          }
+          return;
+        }
+        // Platz für den Text = Höhe des Bereichs minus alles andere darin
+        let others = 0;
+        for (const el of box.children) {
+          if (el != mp) {
+            others += el.getBoundingClientRect().height;
+          }
+        }
+        const avail = box.getBoundingClientRect().height - others;
+        const body = mp.contentDocument.body;
+        // (Höhe im Mailtext in dessen Pixeln; mit Zoom der Mailansicht sind die im Fenster um den Zoomfaktor größer)
+        const zoom = (mp.contentWindow?.devicePixelRatio || 1) / (win.devicePixelRatio || 1);
+        const need = Math.ceil(Math.max(body?.scrollHeight || 0, body?.getBoundingClientRect().bottom || 0) * zoom) + 16;
+        if (need > 0 && need < avail - 24) {
+          if (mp.style.height != `${need}px`) {
+            mp.style.setProperty("flex", "none");
+            mp.style.setProperty("height", `${need}px`);
+          }
+        } else if (mp.style.height) {
+          mp.style.removeProperty("flex");
+          mp.style.removeProperty("height");
+        }
+      } catch (e) {
+        // Dokument schon entladen ist gewollt, alles andere ins Protokoll (Mail bliebe ohne angepasste Höhe)
+        let gone = true;
+        try {
+          gone = Cu.isDeadWrapper(doc) || Cu.isDeadWrapper(mp) || !doc.defaultView || doc.defaultView.closed || !mp.contentDocument;
+        } catch {} // gewollt: Zugriff scheitert nur, wenn das Fenster schon weg ist
+        if (!gone) {
+          log("short message height error", e);
+        }
+      }
+    };
+    // (nach stop() nichts mehr anpassen: Zeitgeber und Beobachter der alten Version liefen sonst weiter)
+    const later = () => win.requestAnimationFrame(() => box.__mcShortFit && apply());
+    // neue Mail: erst ohne feste Höhe messen
+    mp.style.removeProperty("flex");
+    mp.style.removeProperty("height");
+    if (!box.__mcShortFit) {
+      const state = { ro: new win.ResizeObserver(later), inner: null };
+      box.__mcShortFit = state;
+      state.ro.observe(box);
+      const view = doc.getElementById("attachmentView");
+      if (view) {
+        state.ro.observe(view);
+      }
+      onStop(win, () => {
+        state.ro.disconnect();
+        state.inner?.();
+        delete box.__mcShortFit;
+        mp.style.removeProperty("flex");
+        mp.style.removeProperty("height");
+      });
+    }
+    later();
+    win.setTimeout(() => box.__mcShortFit && apply(), 300);
+    const iw = mp.contentWindow;
+    const mdoc = mp.contentDocument;
+    if (iw && mdoc && !mdoc.__mcShortFit) {
+      mdoc.__mcShortFit = true;
+      // nachgeladene Bilder, aufgeklappte Zitate (nur die gerade gezeigte Mail; ihr Dokument geht mit der nächsten)
+      const ro = new iw.ResizeObserver(later);
+      ro.observe(mdoc.body || mdoc.documentElement);
+      mdoc.addEventListener("load", later, true);
+      // Zoomstufe der Mailansicht: applyMailZoom hält die Breite der Seite fest, der Text ändert dann seine Größe in
+      // eigenen Pixeln nicht mehr (kein ResizeObserver-Aufruf) – „resize“ des Mailtexts kommt bei jeder Stufe
+      iw.addEventListener("resize", later);
+      box.__mcShortFit.inner = () => {
+        try {
+          ro.disconnect();
+          mdoc.removeEventListener("load", later, true);
+          iw.removeEventListener("resize", later);
+          delete mdoc.__mcShortFit;
+        } catch {} // gewollt: Dokument der Mail schon entladen
+      };
+    }
+  } catch {} // gewollt: Mail schon entladen, keine Anpassung nötig
+}
+
+function fitWideMessage(target) {
+  try {
+    const doc = target?.document || target?.ownerDocument || target;
+    const mp = doc?.getElementById?.("messagepane");
+    const win = mp?.contentWindow;
+    const mdoc = mp?.contentDocument;
+    if (!win || !mdoc?.body || !/^(imap|mailbox|news|nntp|ews|owl|file):/.test(mdoc.documentURI)) {
+      return;
+    }
+    const body = mdoc.body;
+    if (body.querySelector(":scope > :is(.moz-text-plain, .moz-text-flowed)")) {
+      return;
+    }
+    let busy = false;
+    const apply = () => {
+      if (busy || !body.isConnected) {
+        return;
+      }
+      busy = true;
+      try {
+        const root = mdoc.documentElement;
+        body.style.removeProperty("zoom");
+        // vergrößerte Mailansicht (applyMailZoom): gerechnet wird mit der Breite bei 100 %, nicht mit der geschrumpften
+        const avail = mdoc.__mcZoomBase || root.clientWidth;
+        const need = Math.max(body.scrollWidth, root.scrollWidth);
+        if (avail > 0 && need > avail + 2) {
+          // nicht kleiner als die Hälfte – sonst wird die Schrift unlesbar
+          body.style.setProperty("zoom", String(Math.max(0.5, Math.floor((avail / need) * 1000) / 1000)));
+          body.dataset.mcFit = "1";
+        } else {
+          delete body.dataset.mcFit;
+        }
+      } finally {
+        busy = false;
+      }
+    };
+    apply();
+    // (applyMailZoom rechnet nach jeder Zoomstufe neu, die Breite bei 100 % bleibt dabei gleich)
+    mdoc.__mcFitApply = apply;
+    if (!mdoc.__mcFitHooked) {
+      mdoc.__mcFitHooked = true;
+      // (Fensterbreite, Today-Pane, Seitenleiste – und nachgeladene Bilder)
+      const schedule = coalesceFrame(cb => win.requestAnimationFrame(cb), apply);
+      new win.ResizeObserver(schedule).observe(mdoc.documentElement);
+      mdoc.addEventListener("load", schedule, true);
+    }
+  } catch (e) {
+    log("fit message error", String(e).slice(0, 120));
+  }
+}
+
+// Zoom der Mailansicht wie Apple Mail (Board OXJXw): ⌘+ / ⌘− / ⌘0, Menü View › Zoom und Strg/⌘ + Mausrad bleiben
+// Thunderbirds Ganzseitenzoom des Mailtexts (browsingContext.fullZoom). Ohne Weiteres bricht eine Mail dabei neu
+// um (die Breite in CSS-Pixeln schrumpft mit jeder Stufe), Grafiken in Newslettern mit Breite 100 % bleiben dann
+// gleich groß und nur der Text wächst. Darum steht die Seite der Mail bei jeder Stufe auf der Breite, die sie bei
+// 100 % hätte: Text und Grafiken wachsen im selben Verhältnis, ist sie breiter als die Ansicht, scrollt sie
+// waagrecht. Pinch auf Trackpad oder Touch zoomt stufenlos (50–300 %), die Mitte des Pinchs bleibt stehen. Kopf und
+// Anhangsleiste liegen außerhalb des Mailtexts und bleiben unverändert. Die gewählte Stufe gilt auch für die
+// nächsten Mails und im eigenen Fenster, bis ⌘0 (Maintainer 15.12.2026); über einen Neustart hinaus nicht
+// gespeichert (Deutung des Designers). In den Karten der Konversation zoomen Pinch und ⌘ + Mausrad alle Karten
+// gemeinsam (ConversationCards, zoomWheel).
+// Ein echter Pinch am Mac ist kein MozMagnifyGesture: Gecko meldet ihn (apz.allow_zooming) als „wheel“ mit ctrlKey, und
+// ⌘ + Mausrad rollt in Thunderbird nur (mousewheel.with_meta.action = 1) – beides übernimmt darum mailZoomStep
+let MAIL_ZOOM = 1;
+const MAIL_ZOOM_MIN = 0.5;
+const MAIL_ZOOM_MAX = 3;
+// neue Zoomstufe aus einem Rad-Ereignis mit ⌘ oder Strg (Strg ohne Taste: Pinch, deltaY = −100 × Spreizung);
+// z ungerundet weiterreichen, sonst bleiben kleine Pinch-Schritte an der Rundung hängen
+function mailZoomStep(z, { deltaY = 0, deltaMode = 0, metaKey = false }) {
+  const step = metaKey ? deltaY * (deltaMode ? 0.05 : 0.005) : deltaY * (deltaMode ? 0.05 : 0.01);
+  // eine Raste am Mausrad zählt überall höchstens 3 Zeilen (rund 15 %): Windows meldet je Raste die doppelte Zahl
+  const most = deltaMode ? 0.15 : 0.25;
+  const log = Math.max(-most, Math.min(most, -step));
+  return Math.max(MAIL_ZOOM_MIN, Math.min(MAIL_ZOOM_MAX, z * Math.exp(log)));
+}
+
+// Rad-Ereignisse mit ⌘ oder Strg an target in Zoomstufen umsetzen; zoom(stufe, event) stellt sie ein. Gibt den
+// Abmelder zurück
+function hookZoomWheel(target, current, zoom) {
+  let state = null;
+  const onWheel = event => {
+    if (!event.ctrlKey && !event.metaKey) {
+      return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+    const now = Date.now();
+    const z0 = current();
+    if (!state || now - state.at > 500 || Math.abs(Math.round(state.z * 100) / 100 - z0) >= 0.005) {
+      state = { z: z0 };
+    }
+    state.at = now;
+    state.z = mailZoomStep(state.z, event);
+    const z1 = Math.round(state.z * 100) / 100;
+    if (Math.abs(z1 - z0) >= 0.005) {
+      zoom(z1, event);
+    }
+  };
+  const options = { capture: true, passive: false };
+  target.addEventListener("wheel", onWheel, options);
+  return () => target.removeEventListener("wheel", onWheel, options);
+}
+
+// Wirksame Stufe eines Mailtexts, gemessen: Thunderbird rundet die eingestellte (fullZoom) auf ganze Teiler, unter
+// Linux wirkt 1,24 wie 1,25. Lagen im gezoomten Text rechnen mit dieser Stufe in Pixel des Fensters um
+function mailZoomWirksam(mp) {
+  return (mp.contentWindow?.devicePixelRatio || 1) / (mp.ownerDocument.defaultView?.devicePixelRatio || 1);
+}
+
+// Textstelle unter dem Punkt (x, y in CSS-Pixeln des Mailtexts): das Zeichen dort, sonst das Element (Bild, Fläche),
+// dazu je Richtung die Lage des Punkts zu ihr als Anteil f ihrer Größe plus Abstand d daneben. Thunderbird rundet
+// Zeilenhöhen je Stufe auf ganze Bildpunkte, eine Pixelzahl im Text wandert darum, die Stelle selbst nicht; null ohne
+// Treffer
+function mailZoomStelle(doc, x, y) {
+  let ziel = doc.elementFromPoint(x, y);
+  const cp = ziel?.localName != "img" && doc.caretPositionFromPoint(x, y);
+  const node = cp?.offsetNode;
+  if (node?.nodeType == 3 && node.length) {
+    const range = doc.createRange();
+    const at = o => {
+      range.setStart(node, o);
+      range.setEnd(node, o + 1);
+      return range.getBoundingClientRect();
+    };
+    const o = Math.min(cp.offset, node.length - 1);
+    let q = at(o);
+    // (die Schreibmarke springt ab der halben Breite zum nächsten Zeichen)
+    if (o > 0 && x < q.left) {
+      q = at(o - 1);
+    }
+    if (q.height && y >= q.top - 1 && y <= q.bottom + 1) {
+      ziel = range;
+    }
+  }
+  if (!ziel || ziel == doc.documentElement || ziel == doc.body) {
+    return null;
+  }
+  const q = ziel.getBoundingClientRect();
+  const teil = (start, size, p) => {
+    const f = size > 0 ? Math.max(0, Math.min(1, (p - start) / size)) : 0;
+    return { f, d: p - start - f * size };
+  };
+  return { ziel, x: teil(q.left, q.width, x), y: teil(q.top, q.height, y) };
+}
+
+// Mailansicht auf Stufe z1; die Textstelle unter dem Zeiger bzw. zwischen den Fingern bleibt stehen
+function zoomMessagePane(mp, z1, event) {
+  const bc = mp.browsingContext;
+  if (!bc) {
+    return;
+  }
+  const iw = mp.contentWindow;
+  const doc = mp.contentDocument;
+  // im Mailtext liegen clientX/Y in dessen Pixeln (bei der jetzigen Stufe); außerhalb um die Mitte der Ansicht
+  const inside = event.target?.ownerDocument == doc;
+  const cx = inside ? event.clientX : (iw?.innerWidth || 0) / 2;
+  const cy = inside ? event.clientY : (iw?.innerHeight || 0) / 2;
+  const e0 = mailZoomWirksam(mp);
+  // Stelle der letzten Bewegung weiterverwenden, solange der Zeiger auf demselben Punkt steht und niemand gescrollt hat:
+  // sonst summierten sich die Rundungen über viele kleine Schritte (am Dokument gemerkt, geht mit der Mail). Verglichen
+  // wird in Pixeln der Mailansicht: clientX/Y sind ganze Pixel des Mailtexts, also je Stufe bis zur halben Stufe daneben;
+  // screenX/Y schrumpfen in Thunderbird 153 (ESR) mit der Stufe (907 bei 1, 378 bei 2,4) und zeigten einen ruhenden Zeiger als bewegt
+  let a = doc?.__mcZoomStelle;
+  const nah = a ? (e0 + a.stufe) / 2 + 0.5 : 0;
+  if (!a || Math.abs(a.px - cx * e0) > nah || Math.abs(a.py - cy * e0) > nah ||
+      Math.abs(a.scrollX - iw.scrollX) > 1 || Math.abs(a.scrollY - iw.scrollY) > 1) {
+    // px/py: Punkt in Pixeln der Mailansicht, der stehen bleibt
+    a = { px: cx * e0, py: cy * e0, stufe: e0, stelle: null };
+    try {
+      a.stelle = doc && mailZoomStelle(doc, cx, cy);
+    } catch {} // gewollt: Mail inzwischen gewechselt
+  }
+  const left = iw?.scrollX || 0, top = iw?.scrollY || 0;
+  bc.fullZoom = z1;
+  MAIL_ZOOM = z1;
+  try {
+    // zuerst die Breite der Seite für die neue Stufe setzen (sonst erst nach „resize“): bei der ersten Bewegung war die
+    // Seite noch so schmal wie die Ansicht, ließ sich waagrecht nicht scrollen, und der Pinch zoomte um den linken Rand.
+    // Beides gleich hier, damit die nächste Bewegung von der richtigen Stelle aus rechnet
+    doc?.__mcZoomApply?.();
+    const e1 = mailZoomWirksam(mp), s = a.stelle;
+    if (s) {
+      const q = s.ziel.getBoundingClientRect();
+      iw.scrollBy({ left: q.left + s.x.f * q.width + s.x.d - a.px / e1, top: q.top + s.y.f * q.height + s.y.d - a.py / e1, behavior: "instant" });
+    } else {
+      iw.scrollTo({ left: left + a.px / e0 - a.px / e1, top: top + a.py / e0 - a.py / e1, behavior: "instant" });
+    }
+    a.scrollX = iw.scrollX;
+    a.scrollY = iw.scrollY;
+    doc.__mcZoomStelle = a;
+  } catch {} // gewollt: Mail inzwischen gewechselt
+}
+
+function applyMailZoom(target) {
+  try {
+    const doc = target?.document || target?.ownerDocument || target;
+    const mp = doc?.getElementById?.("messagepane");
+    const cwin = doc?.defaultView;
+    if (!mp || !cwin) {
+      return;
+    }
+    // Pinch und ⌘ + Rad: einmal je Mailansicht (die Ereignisse des Mailtexts steigen zum Browser-Element auf); in den
+    // Karten hört der Kasten der Konversation
+    if (!mp.__mcPinch && !doc.documentElement.hasAttribute("mc-conv-card")) {
+      let start = null;
+      const onGesture = event => {
+        const bc = mp.browsingContext;
+        if (!bc) {
+          return;
+        }
+        event.preventDefault();
+        event.stopPropagation();
+        if (event.type == "MozMagnifyGestureStart" || !start) {
+          start = { z: bc.fullZoom || 1, acc: 0 };
+        }
+        if (event.type == "MozMagnifyGestureStart") {
+          return;
+        }
+        start.acc += event.delta || 0;
+        const z0 = bc.fullZoom || 1;
+        const z1 = Math.max(MAIL_ZOOM_MIN, Math.min(MAIL_ZOOM_MAX, Math.round(start.z * (1 + start.acc / 100) * 100) / 100));
+        if (Math.abs(z1 - z0) >= 0.005) {
+          zoomMessagePane(mp, z1, event);
+        }
+      };
+      const onEnd = () => {
+        start = null;
+      };
+      const types = ["MozMagnifyGestureStart", "MozMagnifyGestureUpdate"];
+      types.forEach(t => mp.addEventListener(t, onGesture, true));
+      mp.addEventListener("MozMagnifyGesture", onEnd, true);
+      const unhookWheel = hookZoomWheel(mp, () => mp.browsingContext?.fullZoom || 1, (z1, event) => zoomMessagePane(mp, z1, event));
+      mp.__mcPinch = true;
+      onStop(cwin, () => {
+        unhookWheel();
+        types.forEach(t => mp.removeEventListener(t, onGesture, true));
+        mp.removeEventListener("MozMagnifyGesture", onEnd, true);
+        mp.__mcZoomUndo?.();
+        delete mp.__mcZoomUndo;
+        delete mp.__mcPinch;
+      });
+    }
+    const iw = mp.contentWindow;
+    const mdoc = mp.contentDocument;
+    const bc = mp.browsingContext;
+    if (!iw || !mdoc?.documentElement || !bc || mdoc.__mcZoomHooked) {
+      return;
+    }
+    mdoc.__mcZoomHooked = true;
+    const root = mdoc.documentElement;
+    const apply = () => {
+      try {
+        if (!root.isConnected) {
+          return;
+        }
+        const z = bc.fullZoom || 1;
+        // Stufe gilt für die nächsten Mails: geänderte Stufe merken (⌘0 = 1 setzt zurück)
+        MAIL_ZOOM = z;
+        const sc = mdoc.scrollingElement || root;
+        if (Math.abs(z - 1) < 0.005) {
+          delete mdoc.__mcZoomBase;
+          delete mdoc.__mcZoomPane;
+          root.style.removeProperty("width");
+          root.style.removeProperty("min-width");
+          root.style.removeProperty("max-width");
+          root.style.removeProperty("--mc-mail-base");
+          root.style.removeProperty("--mc-mail-zoom");
+        } else {
+          // Breite bei 100 % = sichtbare Breite jetzt × Zoom; feste Breite der Seite statt Neuumbruch (die sichtbare
+          // Breite des scrollenden Elements hängt nicht an der Breite der Seite)
+          // (gleich breite Ansicht: Breite behalten – klassische Scrollleisten zoomen nicht mit und änderten sie sonst
+          // je Stufe um ein paar Pixel)
+          const pane = Math.round(mp.getBoundingClientRect().width);
+          const base = mdoc.__mcZoomBase && mdoc.__mcZoomPane == pane ? mdoc.__mcZoomBase : Math.round(sc.clientWidth * mailZoomWirksam(mp));
+          mdoc.__mcZoomPane = pane;
+          if (base > 0 && mdoc.__mcZoomBase != base) {
+            mdoc.__mcZoomBase = base;
+            root.style.setProperty("width", `${base}px`, "important");
+            root.style.setProperty("min-width", `${base}px`, "important");
+            root.style.setProperty("max-width", "none", "important");
+            root.style.setProperty("--mc-mail-base", `${base}px`);
+          }
+          // (Grenze der Bilder: noscroll.css)
+          root.style.setProperty("--mc-mail-zoom", String(mailZoomWirksam(mp)));
+        }
+        mdoc.__mcFitApply?.();
+      } catch {} // gewollt: Mail schon entladen
+    };
+    // neue Mail: die zuletzt gewählte Stufe übernehmen (setzt Thunderbird sie für das neue Dokument zurück oder ist es ein
+    // neues Fenster), danach misst „resize“ jede Änderung
+    if (Math.abs((bc.fullZoom || 1) - MAIL_ZOOM) >= 0.005) {
+      bc.fullZoom = MAIL_ZOOM;
+    }
+    mdoc.__mcZoomApply = apply;
+    apply();
+    // (Zoomstufe und Breite der Ansicht ändern die sichtbare Breite in Pixeln des Mailtexts – beides löst „resize“ aus)
+    const onResize = () => iw.requestAnimationFrame(apply);
+    iw.addEventListener("resize", onResize);
+    // Aufräumen: je Mailansicht nur das Dokument der gerade gezeigten Mail (das nächste ersetzt es)
+    mp.__mcZoomUndo = () => {
+      try {
+        iw.removeEventListener("resize", onResize);
+        root.style.removeProperty("width");
+        root.style.removeProperty("min-width");
+        root.style.removeProperty("max-width");
+        root.style.removeProperty("--mc-mail-base");
+        root.style.removeProperty("--mc-mail-zoom");
+        delete mdoc.__mcZoomBase;
+        delete mdoc.__mcZoomStelle;
+        delete mdoc.__mcZoomApply;
+        delete mdoc.__mcZoomHooked;
+      } catch {} // gewollt: Mail schon entladen
+    };
+  } catch (e) {
+    log("mail zoom error", String(e).slice(0, 120));
+  }
+}
+
+// Verteiler, bei denen die Ein-Klick-Abmeldung geklappt hat (List-ID, sonst
+// Absenderadresse), als Liste in einer Einstellung – höchstens die letzten 500
+const UNSUBSCRIBED_PREF = "extensions.mailcards.unsubscribedLists";
+function unsubscribedLists() {
+  try {
+    const list = JSON.parse(Services.prefs.getStringPref(UNSUBSCRIBED_PREF, "[]"));
+    return Array.isArray(list) ? list : [];
+  } catch {
+    return [];
+  }
+}
+function rememberUnsubscribed(key) {
+  if (!key) {
+    return;
+  }
+  const list = unsubscribedLists().filter(k => k != key);
+  list.push(key);
+  Services.prefs.setStringPref(UNSUBSCRIBED_PREF, JSON.stringify(list.slice(-500)));
+}
+function unsubscribeKey(data, hdr) {
+  const id = (data?.["list-id"]?.headerValue || "").match(/<([^>]+)>/)?.[1] || data?.["list-id"]?.headerValue || "";
+  if (id.trim()) {
+    return "list:" + id.trim().toLowerCase();
+  }
+  try {
+    const email = MailServices.headerParser.parseDecodedHeader(hdr.mime2DecodedAuthor || hdr.author)[0]?.email;
+    return email ? "from:" + email.toLowerCase() : "";
+  } catch {
+    return "";
+  }
+}
+
+// Termin/Aufgabe: Datum und Uhrzeit wie in Apple Kalender – Klick aufs Datum
+// öffnet nur die Datumsauswahl (Thunderbirds Minimonat), Klick auf die Uhrzeit
+// nur ein kleines Popover mit dem Uhrzeitfeld (Stunden/Minuten, Pfeiltasten,
+// Mausrad) statt Thunderbirds Stundenraster. Werte gehen in die vorhandenen
+// Felder zurück – Dauer, Zeitzone und „Ganztägig“ regelt weiter Thunderbird
+// Verfassen wie Apple Mail: Formatleiste nur bei Bedarf über „Aa“ (gemerkt),
+// Weiterleitungskopf wie bei Apple – „Begin forwarded message:“, Absender
+// zuerst, Datum in Ortszeit statt „+0000“ (Rahmen und Balken: compose-body.css)
+const COMPOSE_FORMAT_PREF = "extensions.mailcards.composeFormatBar";
+
+// Suchleiste (Verfassen, Leseansicht): Schließen heißt wie beim Mac „Done“
+// und steht als Textknopf rechts (userChrome.css zeigt data-mc-label nur
+// dann, ohne halo.spaces bleibt Thunderbirds ×). Thunderbird legt die Leiste
+// in der Leseansicht erst beim ersten Öffnen an, darum beim Öffnen
+// beschriften; kein „label“, das entfernt Fluent beim Übersetzen wieder
+function hookFindbarDone(doc) {
+  if (!doc || doc.__mcFindDone) {
+    return;
+  }
+  doc.__mcFindDone = true;
+  const label = bar => {
+    const close = bar?.querySelector?.(".findbar-closebutton");
+    if (close && close.dataset.mcLabel != tr("Done")) {
+      close.dataset.mcLabel = tr("Done");
+    }
+  };
+  doc.addEventListener("findbaropen", e => label(e.target), true);
+  for (const bar of doc.querySelectorAll("findbar")) {
+    label(bar);
+  }
+}
+
+// Glasrand mit Schattenkante (Maintainer 23.11.2026, Variante A und B): wo
+// Inhalt unter einer festen Kante weiterläuft (Symbolleiste, Mailkopf),
+// markiert data-mc-scrolled den gescrollten Zustand; Glasrand und Schatten
+// zeichnet das Stilblatt nur dann, ganz oben nichts. Scroll-Ereignisse von
+// Elementen steigen nicht auf, darum im Einfangen am Dokument; das Attribut
+// sitzt am gescrollten Element selbst (Liste, Unterhaltung, Kontaktliste).
+function hookScrollEdge(doc, selector) {
+  if (!doc) {
+    return;
+  }
+  // mehrere Aufrufe (Mailliste, Aufgaben) sammeln ihre Auswahl an einem Lauscher
+  if (doc.__mcScrollEdge) {
+    doc.__mcScrollEdge.push(selector);
+    return;
+  }
+  const selectors = doc.__mcScrollEdge = [selector];
+  doc.addEventListener("scroll", event => {
+    const el = event.target;
+    if (el?.nodeType == 1 && selectors.some(sel => el.matches(sel))) {
+      const on = el.scrollTop > 0;
+      if (on && !el.hasAttribute("data-mc-scrolled")) {
+        // ein Innenabstand oben schiebt den klebenden Rand von der Kante weg
+        // (Listen 2 px): um ihn zurück an die Kante
+        el.style.setProperty("--mc-edge-top", `-${el.ownerDocument.defaultView.getComputedStyle(el).paddingTop}`);
+      }
+      el.toggleAttribute("data-mc-scrolled", on);
+    }
+  }, { capture: true, passive: true });
+}
+
+// Einzelne Mail: der Text scrollt im Inhaltsfenster unter dem festen Mailkopf.
+// Dessen Ereignisse kommen am Browser-Element an (Ereignis-Eltern des
+// Inhalts); das Attribut sitzt an #messagepanebox. Neue Mail: zurück auf oben.
+function hookMessageScrollEdge(doc) {
+  if (!doc || doc.__mcMessageEdge) {
+    return;
+  }
+  const pane = doc.getElementById("messagepane"), box = doc.getElementById("messagepanebox");
+  if (!pane || !box) {
+    return;
+  }
+  doc.__mcMessageEdge = true;
+  const mark = () => {
+    const on = (pane.contentWindow?.scrollY || 0) > 0;
+    if (on) {
+      // Oberkante des Textes in #messagepanebox (darüber liegt der Mailkopf)
+      const top = pane.getBoundingClientRect().top - box.getBoundingClientRect().top;
+      box.style.setProperty("--mc-pane-top", `${Math.round(top * 100) / 100}px`);
+    }
+    box.toggleAttribute("data-mc-scrolled", on);
+  };
+  pane.addEventListener("scroll", mark, { capture: true, passive: true });
+  pane.addEventListener("DOMContentLoaded", mark, true);
+  pane.addEventListener("load", mark, true);
+}
+
+// Wechsel hell/dunkel einer Mail ohne Neuladen (Schalter im Mailkopf, Einstellung
+// mail.dark-reader.enabled, „Show with Light Background“). Thunderbirds
+// Umfärbung (adaptMessageForDarkMode) löscht Farben aus der Mail unwiderruflich
+// und lädt darum beim Zurückschalten neu: erst färbt messageBody.css die noch
+// stehende Mail um, dann ist die Fläche leer, dann kommt die neu geladene Mail
+// (Flackern). Hier merkt sich halo beim Umfärben, was gelöscht wurde, und gibt
+// es beim Zurückschalten wieder zurück.
+// k = { attrs: Map(Element → Map(Attribut → alter Wert)), rules: Map(Regel-style → alter cssText) }
+const DarkSwitch = {
+  // Eigenschaften im style eines Elements, die die Umfärbung entfernt
+  COLOR: /^(color|background|mix-blend-mode)/,
+  fresh() {
+    return { attrs: new Map(), rules: new Map() };
+  },
+  // vor dem Umfärben: Text jeder Regel der <style>-Blöcke (dort schreibt halo nie)
+  keepRules(k, doc) {
+    for (const s of doc.querySelectorAll("style")) {
+      const list = s.sheet?.cssRules;
+      for (let i = 0; i < (list?.length || 0); i++) {
+        const style = list[i].style;
+        if (style && !k.rules.has(style)) {
+          k.rules.set(style, style.cssText);
+        }
+      }
+    }
+  },
+  // nach dem Umfärben: geänderte Attribute aus den Meldungen eines MutationObserver;
+  // je Element und Attribut gilt der erste alte Wert, auch über mehrere Aufrufe
+  // (die Umfärbung läuft beim Wechsel zweimal, die zweite fände sonst schon
+  // umgefärbte Werte vor)
+  keepRecords(k, records) {
+    for (const m of records) {
+      if (m.type && m.type != "attributes") {
+        continue;
+      }
+      const a = k.attrs.get(m.target) || new Map();
+      if (!a.has(m.attributeName)) {
+        a.set(m.attributeName, m.oldValue);
+      }
+      k.attrs.set(m.target, a);
+    }
+  },
+  // zurückgeben: Regeln ganz; Attribute wie vorher; im style nur die Farben,
+  // alles andere bleibt, wie es jetzt ist (halo setzt dort zoom für breite Mails
+  // und display am eingeklappten Zitat). Nicht mehr eingehängte Elemente
+  // überspringen
+  restore(k, doc) {
+    for (const [style, text] of k.rules) {
+      try {
+        style.cssText = text;
+      } catch {} // gewollt: Stilblatt schon entfernt
+    }
+    let tmp = null;
+    for (const [el, attrs] of k.attrs) {
+      if (!el.isConnected) {
+        continue;
+      }
+      for (const [name, old] of attrs) {
+        if (name != "style") {
+          if (old == null) {
+            el.removeAttribute(name);
+          } else {
+            el.setAttribute(name, old);
+          }
+          continue;
+        }
+        if (!old) {
+          continue;
+        }
+        tmp ??= doc.createElement("span");
+        tmp.setAttribute("style", old);
+        const s = tmp.style;
+        for (let i = 0; i < s.length; i++) {
+          const prop = s.item(i);
+          if (DarkSwitch.COLOR.test(prop)) {
+            el.style.setProperty(prop, s.getPropertyValue(prop), s.getPropertyPriority(prop));
+          }
+        }
+      }
+    }
+  },
+};
+
+// mw = Fenster einer Mailansicht (about:message: Vorschau, Tab, eigenes Fenster,
+// Karte einer Unterhaltung); jede hat ihre eigene Umfärbung (DarkReader je
+// Fenster), darum je Fenster einhängen. Ältere Thunderbird-Fassungen ohne diese
+// Namen bleiben wie bisher (Neuladen)
+function hookDarkSwitch(mw, restorers) {
+  if (!mw || mw.__mcDarkSwitch || typeof mw.adaptMessageForDarkMode != "function" ||
+      typeof mw.preferenceObserver?.observe != "function" || typeof mw.getMessagePaneBrowser != "function" ||
+      !mw.document?.getElementById("darkReaderToggle")) {
+    return;
+  }
+  const PREF = "mail.dark-reader.enabled";
+  const origAdapt = mw.adaptMessageForDarkMode, observer = mw.preferenceObserver, origObserve = observer.observe;
+  const kept = new WeakMap();
+  const doc = mw.document;
+  const darkQuery = mw.matchMedia("(prefers-color-scheme: dark)");
+  // „Show with Light Background“ gilt für die angezeigte Mail
+  const light = () => !!mw.__mcLight && mw.__mcLight == mw.gMessageURI;
+  const enabled = () => Services.prefs.getBoolPref(PREF, true);
+  // weiße Fläche unter dem Mailkopf (userChrome.css, data-mc-light)
+  const syncLight = () => {
+    doc.getElementById("messagepanebox")?.toggleAttribute("data-mc-light", darkQuery.matches && (!enabled() || light()));
+  };
+  const adapt = browser => {
+    const mdoc = browser?.contentDocument;
+    if (!mdoc?.documentElement || light()) {
+      return;
+    }
+    const k = kept.get(mdoc) || DarkSwitch.fresh();
+    DarkSwitch.keepRules(k, mdoc);
+    const mo = new mw.MutationObserver(() => {});
+    mo.observe(mdoc, { subtree: true, attributes: true, attributeOldValue: true });
+    try {
+      origAdapt(browser);
+    } finally {
+      DarkSwitch.keepRecords(k, mo.takeRecords());
+      mo.disconnect();
+      kept.set(mdoc, k);
+    }
+  };
+  const restore = mdoc => {
+    const k = mdoc && kept.get(mdoc);
+    if (k) {
+      kept.delete(mdoc);
+      DarkSwitch.restore(k, mdoc);
+    }
+  };
+  // lädt Thunderbird beim Wechsel neu? Nur dann, wenn halo nichts gemerkt hat
+  // (Erweiterung bei offener Mail installiert oder aktualisiert)
+  const needsReload = on => darkQuery.matches && !!mw.gMessageURI && !light() && !on &&
+    !kept.has(mw.getMessagePaneBrowser()?.contentDocument);
+  Object.defineProperty(mw, "adaptMessageForDarkMode", { configurable: true, writable: true, value: adapt });
+  observer.observe = function (subject, topic, data) {
+    if (data != PREF) {
+      return origObserve.call(this, subject, topic, data);
+    }
+    const on = enabled();
+    const toggle = doc.getElementById("disableDarkReader");
+    if (toggle) {
+      toggle.checked = !on;
+    }
+    if (needsReload(on)) {
+      syncLight();
+      return origObserve.call(this, subject, topic, data);
+    }
+    // helles Fenster, keine Mail, helle Einzelmail: nichts neu laden
+    let fehler = false;
+    try {
+      if (darkQuery.matches && mw.gMessageURI && !light()) {
+        const browser = mw.getMessagePaneBrowser();
+        if (on) {
+          // sofort und noch einmal vor dem nächsten Bild: die Umfärbung liest die
+          // Einstellung über einen Zwischenspeicher, der erst mit seinem eigenen
+          // Beobachter verfällt (Reihenfolge der Beobachter liegt im Programmkern)
+          adapt(browser);
+          mw.requestAnimationFrame(() => {
+            try {
+              adapt(browser);
+            } catch (e) {
+              log("dark switch error", e);
+            }
+          });
+        } else {
+          restore(browser?.contentDocument);
+        }
+      }
+    } catch (e) {
+      log("dark switch error", e);
+      fehler = !on;
+    } finally {
+      syncLight();
+    }
+    // Fehler beim Zurückgeben (Wechsel auf hell): Thunderbirds eigener Weg
+    return fehler ? origObserve.call(this, subject, topic, data) : undefined;
+  };
+  // Klick auf den Schalter: Thunderbird merkt sich dabei die Scrollstelle und
+  // springt beim nächsten Laden dorthin; ohne Neuladen begänne sonst die nächste
+  // geöffnete Mail mitten im Text. Darum den Klick selbst ausführen (ohne die
+  // Scrollstelle), wenn nicht neu geladen wird; sonst Thunderbirds Weg. Der Klick
+  // auf die Beschriftung löst einen zweiten auf dem Häkchen aus, nur der zählt
+  const box = doc.getElementById("darkReaderToggle");
+  const onClick = event => {
+    const toggle = event.target;
+    if (toggle?.id != "disableDarkReader" || needsReload(!toggle.checked)) {
+      return;
+    }
+    event.stopPropagation();
+    Services.prefs.setBoolPref(PREF, !toggle.checked);
+    doc.l10n?.setAttributes(toggle, toggle.checked ? "dark-message-mode-toggle-disabled" : "dark-message-mode-toggle-enabled");
+    mw.getMessagePaneBrowser()?.focus();
+  };
+  box?.addEventListener("click", onClick, true);
+  mw.addEventListener("MsgLoaded", syncLight);
+  darkQuery.addEventListener("change", syncLight);
+  mw.__mcDarkSwitch = { adapt, restore, kept, syncLight };
+  syncLight();
+  restorers.push(() => {
+    try {
+      Object.defineProperty(mw, "adaptMessageForDarkMode", { configurable: true, writable: true, value: origAdapt });
+      observer.observe = origObserve;
+      box?.removeEventListener("click", onClick, true);
+      mw.removeEventListener("MsgLoaded", syncLight);
+      darkQuery.removeEventListener("change", syncLight);
+      doc.getElementById("messagepanebox")?.removeAttribute("data-mc-light");
+      delete mw.__mcDarkSwitch;
+    } catch {} // gewollt: Fenster schon geschlossen, Rückbau nicht mehr nötig
+  });
+}
+
+// Empfänger-Vorschläge (Verfassen, Einladungen, Listen-Dialoge): jede Zeile
+// „Name — Adresse“ statt „Name <adresse>“, die Adresse grau (Stilblatt,
+// --mt-ac-secondary); ohne Namen nur die Adresse; Verteilerlisten nur mit
+// Namen und Gruppen-Symbol (mc-ac-list). Ins Feld eingefügt wird weiter der
+// Wert der Zeile („Name <adresse>“), wir ändern nur die Anzeige. Thunderbird
+// schreibt Name und Beschreibung der Zeile bei jeder neuen Eingabe neu
+// (_appendAutocompleteResults, auch in Teilen nacheinander) – darum diese
+// Methode der Liste umhüllen. Die Zeile legt Name und Beschreibung im
+// Schattenbaum untereinander; ein eigenes Stilblatt dort stellt sie
+// nebeneinander. Ältere Zeilen ohne autocomplete-row-item bleiben, wie sie sind.
+const ADDRESS_SUGGEST_SHADOW_CSS = `
+.labels-container { flex: 1 1 auto; flex-direction: row; align-items: baseline; min-width: 0; overflow: hidden; }
+.labels-container > .label { flex: 0 1 auto; min-width: 0; }
+.labels-container > .description { flex: 0 1000 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis;
+  white-space: nowrap; color: var(--mt-ac-secondary, GrayText); }
+.labels-container > .description::before { content: " \\2014  "; white-space: pre; }
+`;
+
+function hookAddressSuggest(win, cleanups) {
+  const doc = win.document;
+  if (doc.__mcAddressSuggest) {
+    return;
+  }
+  doc.__mcAddressSuggest = true;
+  let sheet = null;
+  const adopt = row => {
+    const root = row.shadowRoot;
+    if (!root) {
+      win.customElements.whenDefined("autocomplete-row-item").then(() => row.shadowRoot && adopt(row), () => {});
+      return;
+    }
+    if (!sheet) {
+      sheet = new win.CSSStyleSheet();
+      sheet.replaceSync(ADDRESS_SUGGEST_SHADOW_CSS);
+    }
+    if (!root.adoptedStyleSheets.includes(sheet)) {
+      root.adoptedStyleSheets = [...root.adoptedStyleSheets, sheet];
+    }
+  };
+  const listNames = () => {
+    const names = new Set();
+    for (const dir of MailServices.ab.directories) {
+      for (const list of dir.childNodes || []) {
+        names.add(list.dirName);
+      }
+    }
+    return names;
+  };
+  const format = popup => {
+    const controller = popup.mInput?.controller;
+    const items = popup.richlistbox?.children;
+    if (!controller || !items) {
+      return;
+    }
+    let lists = null;
+    const count = Math.min(controller.matchCount, items.length);
+    for (let i = 0; i < count; i++) {
+      const item = items[i];
+      const row = item.querySelector(":scope > autocomplete-row-item");
+      if (!row || !/-abook$/.test(item.getAttribute("originaltype") || "")) {
+        item.removeAttribute("mc-ac-list");
+        continue;
+      }
+      const value = controller.getValueAt(i) || "";
+      const label = controller.getLabelAt(i) || value;
+      // Adressbuchname hinter dem Wert (mail.autoComplete.commentColumn) bleibt
+      const extra = label.startsWith(value) ? label.slice(value.length) : "";
+      const m = value.match(/^\s*(.*?)\s*<([^<>]*)>\s*$/);
+      const name = (m ? m[1] : "").replace(/^"(.*)"$/, "$1").replace(/\\(["\\])/g, "$1");
+      const address = m ? m[2] : value;
+      lists ??= listNames();
+      const isList = !address.includes("@") || (name && lists.has(name) && address == name);
+      item.toggleAttribute("mc-ac-list", isList);
+      if (isList) {
+        row.label = name || address;
+        row.description = extra.replace(/^\s*\u2014\s*/, "") || null;
+      } else {
+        row.label = (name || address) + (name ? "" : extra);
+        row.description = name ? address + extra : null;
+      }
+      adopt(row);
+    }
+  };
+  const onShowing = event => {
+    const popup = event.target;
+    if (popup.localName != "panel" || popup.getAttribute("type") != "autocomplete-richlistbox"
+        || popup.id == "PopupGlodaAutocomplete" || typeof popup._appendAutocompleteResults != "function") {
+      return;
+    }
+    if (!popup.__mcAddressSuggest) {
+      const original = popup._appendAutocompleteResults;
+      popup._appendAutocompleteResults = function (...args) {
+        const result = original.apply(this, args);
+        try {
+          format(this);
+        } catch (e) {
+          log("address suggest error", e);
+        }
+        return result;
+      };
+      popup.__mcAddressSuggest = () => {
+        popup._appendAutocompleteResults = original;
+        delete popup.__mcAddressSuggest;
+      };
+    }
+    // die erste Füllung lief schon vor dem Öffnen
+    try {
+      format(popup);
+    } catch (e) {
+      log("address suggest error", e);
+    }
+  };
+  doc.addEventListener("popupshowing", onShowing, true);
+  cleanups.add(() => {
+    doc.removeEventListener("popupshowing", onShowing, true);
+    for (const popup of doc.querySelectorAll('panel[type="autocomplete-richlistbox"]')) {
+      popup.__mcAddressSuggest?.();
+      for (const item of popup.richlistbox?.children || []) {
+        item.removeAttribute("mc-ac-list");
+        const root = item.querySelector(":scope > autocomplete-row-item")?.shadowRoot;
+        if (root && sheet) {
+          root.adoptedStyleSheets = root.adoptedStyleSheets.filter(s => s != sheet);
+        }
+      }
+    }
+    delete doc.__mcAddressSuggest;
+  });
+}
+
+// Doppelte Empfänger-Vorschläge: Thunderbird fasst nur Karten mit gleichem
+// „Name <adresse>“ zusammen. Liegt dieselbe Adresse auf einer Karte mit
+// Namen und einer ohne (etwa im persönlichen Adressbuch und in „Gesammelte
+// Adressen“), erscheint sie zweimal. Die Zeile ohne Namen fällt dann weg;
+// Karten mit verschiedenen Namen bleiben beide. Rückgabe: Aufräumen.
+function patchAddressDuplicates() {
+  let proto;
+  try {
+    proto = ChromeUtils.importESModule("resource:///modules/AbAutoCompleteSearch.sys.mjs").AbAutoCompleteSearch?.prototype;
+  } catch (e) {
+    log("address duplicates: module", e);
+  }
+  const original = proto?._addToResult;
+  if (typeof original != "function" || original.__mcOriginal) {
+    return () => {};
+  }
+  const named = card => !!(card?.displayName || "").trim();
+  const patched = function (commentColumn, directory, card, emailToUse, isPrimaryEmail, result) {
+    try {
+      const collected = result?._collectedValues;
+      if (collected && card && !card.isMailList && emailToUse) {
+        const key = emailToUse.toLowerCase();
+        for (const [k, entry] of collected) {
+          if (entry.card?.isMailList || (entry.emailToUse || "").toLowerCase() != key) {
+            continue;
+          }
+          if (!named(card) && named(entry.card)) {
+            return undefined;
+          }
+          if (named(card) && !named(entry.card)) {
+            collected.delete(k);
+          }
+        }
+      }
+    } catch (e) {
+      log("address duplicates", e);
+    }
+    return original.apply(this, arguments);
+  };
+  patched.__mcOriginal = original;
+  proto._addToResult = patched;
+  return () => {
+    if (proto._addToResult == patched) {
+      proto._addToResult = original;
+    }
+  };
+}
+
+function hookComposeApple(win, cleanups) {
+  const doc = win.document;
+  const bar = doc.getElementById("composeToolbar2");
+  if (!bar || bar.__mcApple) {
+    return;
+  }
+  bar.__mcApple = true;
+  const root = doc.documentElement;
+  // „Aa“: Formatleiste ein/aus
+  const toggle = doc.createXULElement("toolbarbutton");
+  toggle.id = "mcFormatToggle";
+  toggle.className = "toolbarbutton-1";
+  toggle.setAttribute("label", "Aa");
+  toggle.setAttribute("tooltiptext", tr("Show Format Bar"));
+  const apply = () => {
+    const shown = Services.prefs.getBoolPref(COMPOSE_FORMAT_PREF, false);
+    root.toggleAttribute("mc-format-hidden", !shown);
+    toggle.toggleAttribute("checked", shown);
+    toggle.setAttribute("tooltiptext", tr(shown ? "Hide Format Bar" : "Show Format Bar"));
+  };
+  toggle.addEventListener("command", () => {
+    Services.prefs.setBoolPref(COMPOSE_FORMAT_PREF, !Services.prefs.getBoolPref(COMPOSE_FORMAT_PREF, false));
+  });
+  const send = doc.getElementById("button-send");
+  (send?.nextElementSibling ? bar.insertBefore(toggle, send.nextElementSibling) : bar.append(toggle));
+  const prefObs = () => apply();
+  Services.prefs.addObserver(COMPOSE_FORMAT_PREF, prefObs);
+  apply();
+  // Tab im Betreff: gleich in den Mailtext wie Apple Mail (Thunderbird geht
+  // der Reihe nach über den Trenner der Kopfzeilen und die Formatleiste)
+  const subject = doc.getElementById("msgSubject");
+  const onSubjectTab = event => {
+    if (event.key != "Tab" || event.shiftKey || event.ctrlKey || event.altKey || event.metaKey ||
+      typeof win.focusMsgBody != "function") {
+      return;
+    }
+    event.preventDefault();
+    win.focusMsgBody();
+  };
+  subject?.addEventListener("keydown", onSubjectTab);
+  // Anhänge als Kacheln: Dateisymbol in 32 px statt 16 (scharf statt vergrößert)
+  const bucket = doc.getElementById("attachmentBucket");
+  const bigIcons = () => {
+    for (const img of bucket?.querySelectorAll(".attachmentItem > img.attachmentcell-icon[srcset*='size=16']") || []) {
+      img.setAttribute("srcset", img.getAttribute("srcset").replace(/size=16/g, "size=32"));
+    }
+  };
+  // Name und Endung in einen Block (Name bis zwei Zeilen) und die Größe nur im Tooltip „Name (Größe)“, wie die
+  // Anhang-Kachel der Leseansicht (E16)
+  const names = attNameFitter(win);
+  const tiles = () => {
+    for (const item of bucket?.querySelectorAll(":scope > .attachmentItem") || []) {
+      const name = item.querySelector(":scope > .attachmentcell-name");
+      const ext = item.querySelector(":scope > .attachmentcell-extension");
+      if (name && !name.parentElement.classList.contains("mc-att-title")) {
+        const title = doc.createElementNS("http://www.w3.org/1999/xhtml", "div");
+        title.className = "mc-att-title";
+        item.insertBefore(title, name);
+        title.append(...[name, ext].filter(Boolean));
+      }
+      const full = item.getAttribute("name") || item.attachment?.name || name?.textContent || "";
+      const size = item.querySelector(":scope > .attachmentcell-size")?.textContent.trim();
+      const tip = size ? `${full} (${size})` : full;
+      if (full && item.getAttribute("tooltiptext") != tip) {
+        item.setAttribute("tooltiptext", tip);
+      }
+      names.fit(item.querySelector(":scope > .mc-att-title"));
+    }
+  };
+  const tileObserver = bucket ? new win.MutationObserver(tiles) : null;
+  tileObserver?.observe(bucket, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ["name", "tooltiptext"] });
+  tiles();
+  const iconObserver = bucket ? new win.MutationObserver(bigIcons) : null;
+  iconObserver?.observe(bucket, { childList: true, subtree: true, attributes: true, attributeFilter: ["srcset"] });
+  bigIcons();
+  // Mailtext fertig (Antworten/Weiterleiten): Weiterleitungskopf umbauen
+  let listener = null;
+  const register = () => {
+    if (listener || !win.gMsgCompose) {
+      return;
+    }
+    listener = {
+      NotifyComposeFieldsReady() {},
+      ComposeProcessDone() {},
+      SaveInFolderDone() {},
+      NotifyComposeBodyReady() {
+        win.setTimeout(() => appleForwardHeader(win), 0);
+      },
+      QueryInterface: ChromeUtils.generateQI(["nsIMsgComposeStateListener"]),
+    };
+    win.gMsgCompose.RegisterStateListener(listener);
+  };
+  // der Mailtext kommt oft schon, bevor das Fenster hier eingerichtet ist –
+  // darum zusätzlich einige Sekunden lang nachsehen
+  let tries = 0;
+  const poll = win.setInterval(() => {
+    if (win.closed || ++tries > 40 || appleForwardHeader(win) !== false) {
+      win.clearInterval(poll);
+    }
+  }, 250);
+  win.addEventListener("compose-window-init", register, { once: true });
+  register();
+  cleanups?.add(() => {
+    iconObserver?.disconnect();
+    tileObserver?.disconnect();
+    names.stop();
+    subject?.removeEventListener("keydown", onSubjectTab);
+    Services.prefs.removeObserver(COMPOSE_FORMAT_PREF, prefObs);
+    toggle.remove();
+    root.removeAttribute("mc-format-hidden");
+    try {
+      if (listener) {
+        win.gMsgCompose?.UnregisterStateListener(listener);
+      }
+    } catch {} // gewollt: Verfassen-Fenster schon geschlossen
+    delete bar.__mcApple;
+  });
+}
+
+// Verfassen-Fenster unter Windows und Linux (Fassung 3, Notiz des designers 17.12.2026, Freigabe Maintainer „gut
+// fassung 5 passt“; Wortlaut: „Und was ist mit dem Menü oberhalb mit File, Edit, View? Sollten wir das auch per se
+// ausblenden und und via gedrückter ALT-taste oder zusätzlichem button einblenden lassen?“): die Menüleiste ist
+// anfangs aus; ≡ ganz links in der Kapselzeile blendet sie dauerhaft ein und aus, Alt vorübergehend (Thunderbirds
+// AutoHideMenubar, wie im Hauptfenster). Bauart und Wirkung wie ≡ im Hauptfenster (hookMenuToggle): eingeschaltet
+// steht das Symbol in der Systemfarbe; der Zustand gilt für alle Verfassen-Fenster und bleibt über den Neustart
+// (eigene Einstellung, Thunderbirds xulStore kennt für diese Leiste kein „autohide“). Lage: userChrome.css
+// „≡ im Verfassen-Fenster“. macOS: native Menüleiste, kein Knopf
+const COMPOSE_MENUBAR_PREF = "extensions.mailcards.composeMenubar";
+
+function hookComposeMenuToggle(win, cleanups) {
+  const doc = win.document;
+  const bar = doc.getElementById("compose-toolbar-menubar2");
+  const tb = doc.getElementById("composeToolbar2");
+  if (MENUBAR_MAC || !bar || !tb || bar.__mcMenuToggle) {
+    return;
+  }
+  bar.__mcMenuToggle = true;
+  const had = bar.getAttribute("autohide");
+  const btn = doc.createXULElement("toolbarbutton");
+  btn.id = "mcComposeMenu";
+  btn.className = "toolbarbutton-1";
+  btn.setAttribute("label", tr("Show Menu Bar"));
+  btn.setAttribute("removable", "false");
+  const sync = () => {
+    // AutoHideMenubar (messenger-customization.js) passt „inactive“ und seine Ereignisse an; vor dessen init direkt
+    if (win.AutoHideMenubar?._updateState) {
+      win.AutoHideMenubar._updateState();
+    } else if (bar.hasAttribute("autohide")) {
+      bar.setAttribute("inactive", "true");
+    } else {
+      bar.removeAttribute("inactive");
+    }
+  };
+  const update = () => {
+    const on = !bar.hasAttribute("autohide");
+    btn.setAttribute("tooltiptext", tr(on ? "Hide Menu Bar" : "Show Menu Bar"));
+    btn.setAttribute("aria-pressed", String(on));
+    btn.toggleAttribute("mc-on", on);
+  };
+  const apply = () => {
+    const on = Services.prefs.getBoolPref(COMPOSE_MENUBAR_PREF, false);
+    if (on == !bar.hasAttribute("autohide")) {
+      update();
+      return;
+    }
+    if (on) {
+      bar.removeAttribute("autohide");
+    } else {
+      bar.setAttribute("autohide", "true");
+    }
+    sync();
+    update();
+  };
+  btn.addEventListener("command", () => {
+    Services.prefs.setBoolPref(COMPOSE_MENUBAR_PREF, bar.hasAttribute("autohide"));
+  });
+  // auch Thunderbirds „Menu Bar“ im Kontextmenü der Symbolleiste schaltet über autohide: Zustand übernehmen
+  const observer = new win.MutationObserver(() => {
+    const on = !bar.hasAttribute("autohide");
+    if (on != Services.prefs.getBoolPref(COMPOSE_MENUBAR_PREF, false)) {
+      Services.prefs.setBoolPref(COMPOSE_MENUBAR_PREF, on);
+    }
+    update();
+  });
+  // (gilt für alle offenen Verfassen-Fenster)
+  const prefObs = () => apply();
+  Services.prefs.addObserver(COMPOSE_MENUBAR_PREF, prefObs);
+  tb.prepend(btn);
+  apply();
+  observer.observe(bar, { attributes: true, attributeFilter: ["autohide"] });
+  cleanups?.add(() => {
+    observer.disconnect();
+    Services.prefs.removeObserver(COMPOSE_MENUBAR_PREF, prefObs);
+    btn.remove();
+    if (had == null) {
+      bar.removeAttribute("autohide");
+    } else {
+      bar.setAttribute("autohide", had);
+    }
+    try {
+      sync();
+    } catch {} // gewollt: Verfassen-Fenster schon geschlossen
+    delete bar.__mcMenuToggle;
+  });
+}
+
+// Verfassen-Fenster unter Windows ohne Systemtitelleiste (Fassung 3, Notiz des designers 17.12.2026, Freigabe
+// Maintainer „gut fassung 5 passt“; Wortlaut: „warum hat das fenster einen namen? ("Write: Re: Anfrage.....") - sollten
+// wir das weglassen?“): Thunderbird zeichnet hier, anders als im Hauptfenster, die Titelleiste des Systems mit
+// „Write: …“. customtitlebar nimmt sie weg (der Name bleibt für Taskleiste und Alt+Tab); die Kapselzeile wird die
+// oberste Zeile und Ziehfläche, die Fensterknöpfe (minimieren, maximieren bzw. wiederherstellen, schließen) setzt halo
+// selbst rechts hinein, Senden rückt davor (Lage und Zeichnung: spaces.css „Fensterknöpfe im Verfassen-Fenster“).
+// Schließen geht über cmd_close wie das Kreuz des Systems (fragt bei Änderungen nach dem Speichern). Linux bleibt bei
+// der Titelleiste des Fenstermanagers, macOS hat seine Ampel
+function hookComposeTitlebar(win, cleanups) {
+  const doc = win.document;
+  const root = doc.documentElement;
+  const tb = doc.getElementById("composeToolbar2");
+  if (Services.appinfo.OS != "WINNT" || !tb || root.hasAttribute("mc-compose-titlebar")) {
+    return;
+  }
+  const hadCustom = root.getAttribute("customtitlebar");
+  root.setAttribute("customtitlebar", "true");
+  root.setAttribute("mc-compose-titlebar", "");
+  const box = doc.createXULElement("hbox");
+  box.id = "mcComposeWinButtons";
+  const knopf = (cls, label, fn) => {
+    const b = doc.createXULElement("toolbarbutton");
+    b.className = `mc-win-btn ${cls}`;
+    b.setAttribute("tooltiptext", tr(label));
+    b.setAttribute("aria-label", tr(label));
+    b.setAttribute("removable", "false");
+    b.addEventListener("command", fn);
+    box.append(b);
+  };
+  knopf("mc-win-min", "Minimize", () => win.minimize());
+  knopf("mc-win-max", "Maximize", () => win.maximize());
+  knopf("mc-win-restore", "Restore Down", () => win.restore());
+  knopf("mc-win-close", "Close", () => {
+    if (typeof win.goDoCommand == "function") {
+      win.goDoCommand("cmd_close");
+    } else {
+      win.close();
+    }
+  });
+  tb.append(box);
+  cleanups?.add(() => {
+    box.remove();
+    if (hadCustom == null) {
+      root.removeAttribute("customtitlebar");
+    } else {
+      root.setAttribute("customtitlebar", hadCustom);
+    }
+    root.removeAttribute("mc-compose-titlebar");
+  });
+}
+
+// Schmales Verfassen-Fenster: Wie in den Symbolleisten der Spaces (G10) wird nichts abgeschnitten oder umbrochen.
+// Kapseln werden von hinten ganz ausgeblendet, ebenso die Elemente der Formatleiste (sie bleibt einzeilig); » zeigt die
+// ausgeblendeten Funktionen als Menü. Passt keine Kapsel mehr, rücken Senden und » direkt neben die Ampel (bzw. ≡),
+// Attribut „mc-narrow“. Die Mindestbreite des Fensters steht in spaces.css. Gemessen wird nach der Umschaltung auf
+// „nur Symbole“ (watchComposeToolbar)
+function composeOverflow(win, tb) {
+  const doc = win.document;
+  const root = doc.documentElement;
+  const SQ = "mc-squeezed";
+  const fmt = doc.getElementById("FormatToolbar");
+  const more = doc.createXULElement("toolbarbutton");
+  more.id = "mcComposeOverflow";
+  more.className = "toolbarbutton-1";
+  more.setAttribute("tooltiptext", tr("More"));
+  more.setAttribute("aria-label", tr("More"));
+  more.setAttribute("aria-haspopup", "menu");
+  more.setAttribute("removable", "false");
+  more.hidden = true;
+  tb.append(more);
+  const rendered = el => !el.hidden && el.getAttribute("collapsed") != "true" && win.getComputedStyle(el).display != "none";
+  const caps = () => [...tb.querySelectorAll(":scope > :is(toolbarbutton, toolbaritem)")].filter(b =>
+    b != more && !["button-send", "mcSendLater", "mcComposeMenu"].includes(b.id) && !b.hidden && b.getAttribute("collapsed") != "true");
+  const unsqueeze = el => el?.querySelectorAll(`:scope > [${SQ}]`).forEach(x => x.removeAttribute(SQ));
+  // Kapseln und » liegen mittig zwischen den frei gehaltenen Rändern (Ampel links, Senden rechts)
+  const capsFit = () => {
+    const cs = win.getComputedStyle(tb);
+    const box = tb.getBoundingClientRect();
+    const rects = [...caps(), more].map(b => b.getBoundingClientRect()).filter(r => r.width);
+    return rects.every(r => r.left >= box.left + parseFloat(cs.paddingLeft) - 0.5 && r.right <= box.right - parseFloat(cs.paddingRight) + 0.5);
+  };
+  const squeezeFormat = () => {
+    if (!fmt?.clientWidth) {
+      return;
+    }
+    const end = () => fmt.getBoundingClientRect().right - parseFloat(win.getComputedStyle(fmt).paddingRight) + 0.5;
+    const items = [...fmt.children].filter(rendered);
+    for (let i = items.length - 1; i >= 0 && items.some(el => !el.hasAttribute(SQ) && el.getBoundingClientRect().right > end()); i--) {
+      items[i].setAttribute(SQ, "true");
+    }
+  };
+  let busy = false;
+  const update = () => {
+    if (busy || win.closed || !tb.isConnected) {
+      return;
+    }
+    busy = true;
+    try {
+      unsqueeze(tb);
+      unsqueeze(fmt);
+      tb.removeAttribute("mc-narrow");
+      squeezeFormat();
+      more.hidden = !fmt?.querySelector(`:scope > [${SQ}]`);
+      const list = caps();
+      for (let i = list.length - 1; i >= 0 && !capsFit(); i--) {
+        list[i].setAttribute(SQ, "true");
+        more.hidden = false;
+      }
+      if (list.length && list.every(b => b.hasAttribute(SQ))) {
+        tb.setAttribute("mc-narrow", "true");
+      }
+    } finally {
+      busy = false;
+    }
+  };
+  // Menüeintrag zu einem ausgeblendeten Knopf, Auswahlfeld oder Farbfeld; Knöpfe mit eigenem Menü und
+  // Auswahlfelder als Untermenü (der Befehl läuft über den Eintrag des Originals)
+  const entry = el => {
+    // („Aa“ heißt im Menü wie sein Tooltip, „Show/Hide Format Bar“)
+    const named = el.localName != "menulist" && el.id != "mcFormatToggle" && el.getAttribute("label");
+    const label = named || el.getAttribute("tooltiptext") || el.id;
+    const popup = el.querySelector(":scope > menupopup");
+    const pureMenu = popup && (el.localName == "menulist" || el.getAttribute("type") == "menu" && el.getAttribute("is") != "toolbarbutton-menu-button");
+    const item = doc.createXULElement(pureMenu ? "menu" : "menuitem");
+    item.setAttribute("label", label);
+    item.setAttribute("mc-item", el.id);
+    if (el.disabled || el.hasAttribute("disabled")) {
+      item.setAttribute("disabled", "true");
+    }
+    if (el.getAttribute("checked") == "true" && el.id != "mcFormatToggle") {
+      item.setAttribute("type", "checkbox");
+      item.setAttribute("checked", "true");
+    }
+    if (pureMenu) {
+      const sub = doc.createXULElement("menupopup");
+      for (const child of popup.children) {
+        if (child.localName == "menuseparator" && !child.hidden) {
+          sub.append(doc.createXULElement("menuseparator"));
+        } else if (child.localName == "menuitem" && !child.hidden) {
+          const copy = doc.createXULElement("menuitem");
+          copy.setAttribute("label", child.getAttribute("label"));
+          if (child.getAttribute("disabled") == "true") {
+            copy.setAttribute("disabled", "true");
+          }
+          copy.addEventListener("command", () => {
+            if (el.localName == "menulist") {
+              el.selectedItem = child;
+              el.doCommand();
+            } else {
+              child.doCommand();
+            }
+          });
+          sub.append(copy);
+        }
+      }
+      item.append(sub);
+    } else {
+      // (ausgeblendete Knöpfe haben keinen Rahmen: doCommand statt click; die Farbfelder hören nur auf click)
+      item.addEventListener("command", () => (el.classList.contains("color-button") ? el.click() : el.doCommand()));
+    }
+    return item;
+  };
+  more.addEventListener("command", event => {
+    // (Befehle der Menüeinträge nicht als Klick auf » werten)
+    if (event.target != more) {
+      return;
+    }
+    doc.getElementById("mcComposeOverflowMenu")?.remove();
+    const menu = doc.createXULElement("menupopup");
+    menu.id = "mcComposeOverflowMenu";
+    menu.append(...caps().filter(x => x.hasAttribute(SQ)).map(entry));
+    const format = [...(fmt?.querySelectorAll(`:scope > [${SQ}]`) || [])].flatMap(el =>
+      el.localName == "toolbaritem" ? [...el.querySelectorAll(".color-button, toolbarbutton")] : [el]).filter(el => el.localName != "toolbarseparator");
+    if (format.length) {
+      if (menu.children.length) {
+        menu.append(doc.createXULElement("menuseparator"));
+      }
+      menu.append(...format.map(entry));
+    }
+    (doc.querySelector("popupset") || root).append(menu);
+    more.setAttribute("open", "true");
+    menu.addEventListener("popuphidden", event => {
+      if (event.target == menu) {
+        more.removeAttribute("open");
+        menu.remove();
+      }
+    });
+    menu.openPopup(more, "after_end", 0, 2, false, false);
+  });
+  // nach Thunderbirds bzw. watchComposeToolbar Umschaltung im nächsten Bild messen
+  let frame = 0;
+  const later = () => {
+    frame ||= win.requestAnimationFrame(() => {
+      frame = 0;
+      update();
+    });
+  };
+  const ro = new win.ResizeObserver(later);
+  ro.observe(tb);
+  if (fmt) {
+    ro.observe(fmt);
+  }
+  const mo = new win.MutationObserver(later);
+  mo.observe(tb, { attributes: true, attributeFilter: ["mc-icons-only"] });
+  mo.observe(tb, { childList: true });
+  mo.observe(root, { attributes: true, attributeFilter: ["mc-format-hidden", "sizemode", "mc-compose-titlebar"] });
+  later();
+  return () => {
+    ro.disconnect();
+    mo.disconnect();
+    if (frame) {
+      win.cancelAnimationFrame(frame);
+    }
+    unsqueeze(tb);
+    unsqueeze(fmt);
+    tb.removeAttribute("mc-narrow");
+    doc.getElementById("mcComposeOverflowMenu")?.remove();
+    more.remove();
+  };
+}
+
+function hookComposeOverflow(win, cleanups) {
+  const tb = win.document.getElementById("composeToolbar2");
+  if (!tb || win.document.getElementById("mcComposeOverflow")) {
+    return;
+  }
+  cleanups?.add(composeOverflow(win, tb));
+}
+
+// Kopfzeilen beim Verfassen wie beim Mac (Variante B, Maintainer 21.11.2026:
+// „cc und bcc … hier bitte ebenfalls die formulare von apple mail übernehmen“,
+// „bei apple mail ist das bcc feld per default ausgeblendet und kann via menü
+// view -> BCC Address Field eingeblendet werden“, „variante B“): Cc steht immer
+// als eigene Zeile unter To; Bcc, Reply-To, Newsgroup und Followup-To schaltet
+// das Menü View als Häkchen-Punkte ein und aus (statt der Knöpfe Cc, Bcc und
+// „…“ rechts in der To-Zeile, die CSS ausblendet). Eine eingeschaltete Zeile
+// bleibt für die nächsten Mails eingeschaltet. Zeilen mit Empfängern (Antwort,
+// Entwurf, Vorlage) zeigt Thunderbird wie bisher von selbst
+const COMPOSE_ROW_PREF = "extensions.mailcards.composeRow.";
+const COMPOSE_ROWS = [
+  ["addressRowBcc", "bcc", "Bcc Address Field"],
+  ["addressRowReply", "replyTo", "Reply-To Address Field"],
+  ["addressRowNewsgroups", "newsgroups", "Newsgroup Address Field"],
+  ["addressRowFollowup", "followupTo", "Followup-To Address Field"],
+];
+
+function hookComposeRows(win, cleanups) {
+  const doc = win.document;
+  const cc = doc.getElementById("addressRowCc");
+  const popup = doc.getElementById("menu_View_Popup");
+  if (!cc || !popup || popup.__mcRows || typeof win.addressRowSetVisibility != "function") {
+    return;
+  }
+  popup.__mcRows = true;
+  const rows = COMPOSE_ROWS.map(([id, key, label]) => ({ row: doc.getElementById(id), pref: COMPOSE_ROW_PREF + key, label })).filter(r => r.row);
+  const wanted = r => Services.prefs.getBoolPref(r.pref, false);
+  // Cc und eingeschaltete Zeilen bleiben stehen, auch wenn Thunderbird sie
+  // leer ausblendet (letzter Empfänger entfernt, Rücktaste im leeren Feld);
+  // nur das Menü und das × blenden aus (closing). Während des Sendens sperrt
+  // Thunderbird das Einblenden, dann bleibt es beim Stand
+  const keep = [{ row: cc, always: true }, ...rows];
+  const restore = () => {
+    for (const r of keep) {
+      if (r.row.classList.contains("hidden") && !r.closing && (r.always || wanted(r))) {
+        win.addressRowSetVisibility(r.row, true);
+      }
+    }
+  };
+  const observer = new win.MutationObserver(restore);
+  for (const r of keep) {
+    observer.observe(r.row, { attributes: true, attributeFilter: ["class"] });
+  }
+  restore();
+  const closeRow = async r => {
+    r.closing = true;
+    try {
+      // wie Thunderbirds ×: bei eingetragenen Empfängern erst nachfragen
+      await win.hideAddressRowFromWithin(r.row);
+      if (r.row.classList.contains("hidden")) {
+        Services.prefs.setBoolPref(r.pref, false);
+      }
+    } finally {
+      r.closing = false;
+    }
+  };
+  // Menü View: Thunderbirds „To Field“, „Cc Field“, „Bcc Field“ (nur Einblenden
+  // und Fokus; die Tastenkürzel bleiben) weichen den Häkchen-Punkten
+  const before = doc.getElementById("viewMenuBeforeAddressSidebarSeparator");
+  const tbItems = ["menu_showToField", "menu_showCcField", "menu_showBccField"].map(id => doc.getElementById(id)).filter(Boolean);
+  for (const item of tbItems) {
+    item.hidden = true;
+  }
+  const items = rows.map(r => {
+    const item = doc.createXULElement("menuitem");
+    item.id = `mcShow-${r.row.id}`;
+    item.setAttribute("type", "checkbox");
+    item.setAttribute("label", tr(r.label));
+    item.addEventListener("command", () => {
+      if (!r.row.classList.contains("hidden")) {
+        closeRow(r);
+      } else {
+        win.showAndFocusAddressRow(r.row.id);
+        Services.prefs.setBoolPref(r.pref, !r.row.classList.contains("hidden"));
+      }
+    });
+    popup.insertBefore(item, before);
+    return { item, ...r };
+  });
+  const onShowing = event => {
+    if (event.target != popup) {
+      return;
+    }
+    for (const { item, row } of items) {
+      // (Attribut da = Häkchen, auch bei „false“ – darum aus ganz entfernen)
+      if (!row.classList.contains("hidden")) {
+        item.setAttribute("checked", "true");
+      } else {
+        item.removeAttribute("checked");
+      }
+      const tbItem = doc.getElementById(row.dataset.showSelfMenuitem);
+      item.disabled = !!tbItem?.hasAttribute("disabled");
+    }
+    const bccKey = doc.getElementById("menu_showBccField")?.getAttribute("acceltext");
+    if (bccKey) {
+      items[0]?.item.setAttribute("acceltext", bccKey);
+    }
+  };
+  popup.addEventListener("popupshowing", onShowing);
+  // × am Ende einer solchen Zeile: statt Thunderbirds Ausblenden dasselbe wie
+  // im Menü, die Zeile bleibt auch für die nächsten Mails aus. Am Cc gibt es
+  // kein × (CSS)
+  const onRemove = event => {
+    const r = rows.find(x => x.row.contains(event.target));
+    if (r && event.target.closest?.(".remove-field-button")) {
+      event.stopPropagation();
+      event.preventDefault();
+      closeRow(r);
+    }
+  };
+  doc.addEventListener("click", onRemove, true);
+  cleanups?.add(() => {
+    observer.disconnect();
+    popup.removeEventListener("popupshowing", onShowing);
+    doc.removeEventListener("click", onRemove, true);
+    for (const { item } of items) {
+      item.remove();
+    }
+    for (const item of tbItems) {
+      item.hidden = false;
+    }
+    delete popup.__mcRows;
+  });
+}
+
+// Adressbuch: Regel für doppelte Kontakte (Zusammenführen in der Liste und
+// Mitlöschen). Gleichnamige Kontakte sind nur dann derselbe Mensch, wenn sie
+// – beide mit E-Mail – dieselbe E-Mail haben, sonst nur bei einer gemeinsamen
+// Telefonnummer. Zwei verschiedene Personen gleichen Namens ohne E-Mail
+// (verschiedene Nummern) galten früher als einer: die zweite war unsichtbar und
+// wurde beim Löschen der ersten mitgelöscht.
+// Telefonnummer zum Vergleich: nur Ziffern; ab 8 Ziffern zählen die letzten 8
+// (+43 660 …, 0043 660 … und 0660 … sind gleich), kürzere nur ganz gleich
+function phoneKey(text) {
+  const digits = String(text || "").replace(/\D/g, "");
+  return digits.length < 3 ? "" : digits.length > 8 ? digits.slice(-8) : digits;
+}
+// a, b: { name, email, phones } (phones: Liste von phoneKey-Werten, darf ein
+// Getter sein – gelesen wird sie erst, wenn Name gleich und eine E-Mail fehlt)
+function sameContact(a, b) {
+  if (!a?.name || a.name != b?.name) {
+    return false;
+  }
+  if (a.email && b.email) {
+    return a.email == b.email;
+  }
+  const mine = new Set((a.phones || []).filter(Boolean));
+  return mine.size > 0 && (b.phones || []).some(p => p && mine.has(p));
+}
+// Teilt Kontakte in Gruppen desselben Menschen (Liste von Index-Listen in der
+// Reihenfolge der Eingabe; null-Einträge stehen allein). Zwei Durchgänge, damit
+// die Sortierung nicht entscheidet: erst nach E-Mail, dann Kontakte ohne E-Mail
+// über die Nummer. Passt ein Kontakt ohne E-Mail zu mehr als einer Gruppe, bleibt
+// er allein; Kontakte ohne E-Mail untereinander nur, wenn er mit jedem der Gruppe
+// eine Nummer teilt (keine Ketten über verschiedene Nummern)
+function contactClusters(entries) {
+  const clusters = [];
+  const byName = new Map();
+  entries.forEach((e, i) => {
+    if (!e?.name) {
+      clusters.push([i]);
+      return;
+    }
+    const list = byName.get(e.name) || [];
+    byName.set(e.name, list);
+    list.push(i);
+  });
+  for (const list of byName.values()) {
+    const groups = [];
+    const byMail = new Map();
+    const without = [];
+    for (const i of list) {
+      const mail = entries[i].email;
+      if (!mail) {
+        without.push(i);
+        continue;
+      }
+      if (!byMail.has(mail)) {
+        byMail.set(mail, []);
+        groups.push(byMail.get(mail));
+      }
+      byMail.get(mail).push(i);
+    }
+    const mailGroups = [...groups];
+    const loose = [];
+    for (const i of without) {
+      const e = entries[i];
+      const hits = mailGroups.filter(g => g.some(j => sameContact(e, entries[j])));
+      if (hits.length == 1) {
+        hits[0].push(i);
+      } else if (!hits.length) {
+        const fits = loose.filter(g => g.every(j => sameContact(e, entries[j])));
+        if (fits.length == 1) {
+          fits[0].push(i);
+        } else {
+          const g = [i];
+          loose.push(g);
+          groups.push(g);
+        }
+      } else {
+        groups.push([i]);
+      }
+    }
+    clusters.push(...groups);
+  }
+  return clusters.map(g => g.sort((x, y) => x - y)).sort((x, y) => x[0] - y[0]);
+}
+// Welche Fassung eines doppelten Kontakts stehen bleibt: Einträge { writable, score };
+// ein beschreibbarer hat Vorrang (nur er lässt sich bearbeiten und löschen), unter
+// gleichen entscheidet die höhere Feldzahl, bei Gleichstand der erste. Gibt den Index zurück
+function bestContact(items) {
+  let best = 0;
+  for (let i = 1; i < items.length; i++) {
+    const a = items[i], b = items[best];
+    if (!!a.writable != !!b.writable ? a.writable : a.score > b.score) {
+      best = i;
+    }
+  }
+  return best;
+}
+
+// Kontakte am ⊕ der Empfängerzeile (Board „Kontakte auswählen in einem
+// schwebenden Fenster“, Maintainer 3.12.2026 auf die Empfehlung A: „ja“): ein
+// schwebendes Fenster wie das des Mac statt der Tabelle in der Seitenleiste.
+// Reine Logik für die rechte Spalte: Suche über Name und Adressen, Sortierung
+// nach Namen, Gruppen nach dem Anfangsbuchstaben (Umlaute beim Grundbuchstaben,
+// Ziffern und Zeichen unter „#“ am Ende), derselbe Eintrag aus zwei
+// Adressbüchern nur einmal, ein namenloser Doppel weicht dem mit Namen; zwei Namen zur selben Adresse bleiben beide. Einträge:
+// { name, email, emails: [], … } – email leer heißt nicht wählbar
+function contactPickerGroups(entries, query = "", locale = undefined) {
+  const q = String(query || "").trim().toLowerCase();
+  const hit = e => !q || e.name.toLowerCase().includes(q) || (e.emails || [e.email]).some(a => a && a.toLowerCase().includes(q));
+  const seen = new Set();
+  let list = [];
+  for (const e of entries) {
+    if (!hit(e)) {
+      continue;
+    }
+    // zwei Kontakte mit verschiedenen Namen und derselben Adresse bleiben beide stehen
+    const key = e.email ? "@" + e.email.toLowerCase() + "|" + e.name.toLowerCase() : "#" + e.name.toLowerCase();
+    if (!seen.has(key)) {
+      seen.add(key);
+      list.push(e);
+    }
+  }
+  // ohne eigenen Namen (nur die Adresse) weicht jedem Eintrag mit Namen und derselben Adresse
+  const named = new Set(list.filter(e => e.email && e.name.toLowerCase() != e.email.toLowerCase()).map(e => e.email.toLowerCase()));
+  list = list.filter(e => !e.email || e.name.toLowerCase() != e.email.toLowerCase() || !named.has(e.email.toLowerCase()));
+  const letter = e => {
+    const c = e.name.normalize("NFD").replace(/[̀-ͯ]/g, "").charAt(0).toUpperCase();
+    return /\p{L}/u.test(c) ? c : "#";
+  };
+  list.sort((a, b) => {
+    const la = letter(a), lb = letter(b);
+    if ((la == "#") != (lb == "#")) {
+      return la == "#" ? 1 : -1;
+    }
+    return a.name.localeCompare(b.name, locale, { sensitivity: "base" }) || (a.email || "").localeCompare(b.email || "");
+  });
+  const groups = [];
+  for (const e of list) {
+    const l = letter(e);
+    if (groups.at(-1)?.letter != l) {
+      groups.push({ letter: l, items: [] });
+    }
+    groups.at(-1).items.push(e);
+  }
+  return groups;
+}
+
+// Karte des Adressbuchs als Eintrag der Kontaktauswahl
+function contactPickerEntry(card) {
+  let emails = [];
+  try {
+    emails = card.emailAddresses || [];
+  } catch {} // gewollt: ältere Karten ohne Liste, die Hauptadresse genügt
+  const email = card.primaryEmail || emails[0] || "";
+  const name = card.displayName || [card.firstName, card.lastName].filter(Boolean).join(" ").trim() || email ||
+    card.getProperty?.("Company", "") || "";
+  return { name, email, emails: emails.length ? emails : [email].filter(Boolean) };
+}
+
+// Text für die Empfängerzeile: „Name <Adresse>“, aber nur, wenn Thunderbird ihn beim Einsetzen und beim Senden wieder als
+// genau diese eine Adresse liest. Ein Name wie „alt@firma.at, Chef“ ergab sonst zwei Empfänger, „Team: A; B“ wird beim
+// Lesen zur Gruppe – dann nur die Adresse
+function contactPickerAddress(e, parser) {
+  if (!e.name || e.name == e.email) {
+    return e.email;
+  }
+  const only = list => list.length == 1 && list[0].email == e.email;
+  try {
+    const full = parser.makeMimeAddress(e.name, e.email);
+    const shown = parser.makeFromDisplayAddress(full);
+    return only(shown) && only(parser.parseDecodedHeader(shown[0].toString())) ? full : e.email;
+  } catch {
+    return e.email; // gewollt: Name nicht lesbar, die Adresse genügt
+  }
+}
+
+const CONTACT_PICKER_ROWS = ["addressRowTo", "addressRowCc", "addressRowBcc", "addressRowReply"];
+
+// ⊕ rechts in der Empfängerzeile mit dem Cursor (nur dort, nicht beim bloßen
+// Überfahren), öffnet das schwebende Fenster unter der Zeile; der Knopf
+// „Contacts“ der Symbolleiste öffnet dasselbe Fenster für die Zeile mit dem
+// Cursor bzw. To. Die alte Seitenleiste bleibt über View > Contacts Sidebar
+// und F9 erreichbar (G2). Esc, ein zweiter Klick auf ⊕ oder den Knopf und ein
+// Klick daneben schließen; ein Klick daneben löst sonst nichts aus (Senden
+// sendet nicht), nur ein Klick in den Mailtext oder ein anderes Feld setzt
+// dort den Cursor
+function hookComposeContactPicker(win, cleanups) {
+  const doc = win.document;
+  const HTML = "http://www.w3.org/1999/xhtml";
+  const rows = CONTACT_PICKER_ROWS.map(id => doc.getElementById(id)).filter(Boolean);
+  if (!rows.length || doc.getElementById("mcContactPicker") || typeof win.addressRowAddRecipientsArray != "function") {
+    return;
+  }
+  const el = (tag, cls, text) => {
+    const e = doc.createElementNS(HTML, tag);
+    if (cls) {
+      e.className = cls;
+    }
+    if (text) {
+      e.textContent = text;
+    }
+    return e;
+  };
+  // ⊕ je Zeile (nicht mit Tab erreichbar: To → Cc → Subject bleibt)
+  const pluses = rows.map(row => {
+    const plus = el("button", "mc-cp-plus");
+    plus.type = "button";
+    plus.tabIndex = -1;
+    plus.title = tr("Add from Contacts");
+    plus.setAttribute("aria-label", tr("Add from Contacts"));
+    plus.append(el("img"));
+    plus.firstChild.src = "resource://mailcards/icons/circle-add-20.svg";
+    plus.firstChild.alt = "";
+    const box = row.querySelector(":scope > .address-container");
+    (box?.nextSibling ? row.insertBefore(plus, box.nextSibling) : row.append(plus));
+    // Fokus bleibt im Feld, sonst wäre die Zeile beim Loslassen schon „ohne Cursor“
+    plus.addEventListener("mousedown", event => event.preventDefault());
+    plus.addEventListener("click", () => toggle(row));
+    return plus;
+  });
+
+  const panel = doc.createXULElement("panel");
+  panel.id = "mcContactPicker";
+  panel.setAttribute("type", "arrow");
+  panel.setAttribute("consumeoutsideclicks", "false");
+  panel.setAttribute("noautofocus", "true");
+  const root = el("div", "mc-cp");
+  const books = el("div", "mc-cp-books");
+  books.setAttribute("role", "listbox");
+  const main = el("div", "mc-cp-main");
+  const searchBox = el("div", "mc-cp-search");
+  const search = el("input");
+  search.type = "search";
+  search.placeholder = tr("Search");
+  searchBox.append(el("span", "mc-cp-lupe"), search);
+  const list = el("div", "mc-cp-list");
+  list.setAttribute("role", "listbox");
+  main.append(searchBox, list);
+  root.append(books, main);
+  panel.append(root);
+  (doc.getElementById("mainPopupSet") || doc.documentElement).append(panel);
+
+  // rolledAt: Zeitpunkt, zu dem ein Klick daneben das Fenster geschlossen hat
+  // (macOS schließt es, bevor der Klick ankommt); swallowedAt: letzter
+  // verschluckter Klick
+  const state = { row: null, source: "all", reason: "", rolledAt: -1e9, swallowedAt: -1e9, swallow: false, items: [], sel: -1 };
+  const now = () => win.performance.now();
+  const justRolled = () => now() - state.rolledAt < 300;
+  const locale = (() => {
+    try {
+      return Services.locale.appLocaleAsBCP47;
+    } catch {
+      return undefined; // gewollt: Sortierung der Umgebung
+    }
+  })();
+  const directories = () => {
+    try {
+      return MailServices.ab.directories.filter(d => !d.isRemote);
+    } catch {
+      return [];
+    }
+  };
+  const cardsOf = dir => {
+    try {
+      return dir.childCards.filter(c => !c.isMailList);
+    } catch {
+      return [];
+    }
+  };
+  const entriesFor = key => {
+    if (key == "all") {
+      return directories().flatMap(cardsOf).map(contactPickerEntry);
+    }
+    const [kind, uri] = [key.slice(0, 1), key.slice(2)];
+    const dir = MailServices.ab.getDirectory(uri);
+    return dir ? (kind == "b" || kind == "l" ? cardsOf(dir) : []).map(contactPickerEntry) : [];
+  };
+  // Adressbuch wählen; die gewählte Zeile ist die Tab-Station der Spalte (Pfeile wechseln, Eingabetaste zurück in die Suche)
+  const chooseBook = (it, toSearch) => {
+    state.source = it.dataset.key;
+    for (const b of books.querySelectorAll(".mc-cp-book")) {
+      b.toggleAttribute("selected", b == it);
+      b.setAttribute("aria-selected", String(b == it));
+      b.tabIndex = b == it ? 0 : -1;
+    }
+    render();
+    (toSearch ? search : it).focus();
+  };
+  const bookItem = (key, label) => {
+    const it = el("div", "mc-cp-book", label);
+    it.dataset.key = key;
+    it.setAttribute("role", "option");
+    it.toggleAttribute("selected", key == state.source);
+    it.setAttribute("aria-selected", String(key == state.source));
+    it.tabIndex = key == state.source ? 0 : -1;
+    it.addEventListener("click", () => chooseBook(it, true));
+    return it;
+  };
+  const fillBooks = () => {
+    const out = [bookItem("all", tr("All Contacts"))];
+    for (const dir of directories()) {
+      out.push(el("div", "mc-cp-group", dir.dirName));
+      // („All Contacts“ des Adressbuchs „Contacts“ hieße wie die oberste Zeile: dann nur sein Name)
+      const all = tr("All {name}", { name: dir.dirName });
+      out.push(bookItem("b:" + dir.URI, all.toLowerCase() == tr("All Contacts").toLowerCase() ? dir.dirName : all));
+      let lists = [];
+      try {
+        lists = dir.childNodes || [];
+      } catch {} // gewollt: Adressbuch ohne Listen
+      for (const l of [...lists].sort((a, b) => a.dirName.localeCompare(b.dirName, locale))) {
+        out.push(bookItem("l:" + l.URI, l.dirName));
+      }
+    }
+    if (!out.some(b => b.dataset.key == state.source)) {
+      state.source = "all";
+      out[0].toggleAttribute("selected", true);
+      out[0].setAttribute("aria-selected", "true");
+      out[0].tabIndex = 0;
+    }
+    books.replaceChildren(...out);
+  };
+  const select = i => {
+    state.sel = i;
+    state.items.forEach((it, k) => it.toggleAttribute("selected", k == i));
+    state.items[i]?.scrollIntoView({ block: "nearest" });
+  };
+  const render = () => {
+    const groups = contactPickerGroups(entriesFor(state.source), search.value, locale);
+    const out = [];
+    state.items = [];
+    for (const g of groups) {
+      out.push(el("div", "mc-cp-letter", g.letter));
+      for (const e of g.items) {
+        const it = el("div", "mc-cp-name", e.name);
+        it.setAttribute("role", "option");
+        if (e.email) {
+          it.title = e.email;
+          const k = state.items.length;
+          it.addEventListener("mousemove", () => state.sel != k && select(k));
+          it.addEventListener("click", () => pick(e));
+          it.__mcEntry = e;
+          state.items.push(it);
+        } else {
+          it.setAttribute("aria-disabled", "true");
+        }
+        out.push(it);
+      }
+    }
+    if (!groups.length) {
+      out.push(el("div", "mc-cp-empty", tr(search.value.trim() ? "No Results" : "No Contacts")));
+    }
+    list.replaceChildren(...out);
+    list.scrollTop = 0;
+    state.sel = -1;
+  };
+  const inputOf = row => row?.querySelector("input.address-row-input");
+  const close = reason => {
+    if (panel.state == "open" || panel.state == "showing") {
+      state.reason = reason;
+      panel.hidePopup();
+    }
+  };
+  const pick = e => {
+    const row = state.row;
+    // (ein Kontakt je Öffnen: der zweite Klick eines Doppelklicks setzte ihn sonst doppelt ein)
+    if (!row || !e?.email || state.reason || (panel.state != "open" && panel.state != "showing")) {
+      return;
+    }
+    const address = contactPickerAddress(e, MailServices.headerParser);
+    close("pick");
+    win.addressRowAddRecipientsArray(row, [address]);
+  };
+  const open = row => {
+    const plus = row.querySelector(":scope > .mc-cp-plus");
+    if (!plus || row.classList.contains("hidden")) {
+      return;
+    }
+    state.row = row;
+    state.reason = "";
+    search.value = "";
+    fillBooks();
+    render();
+    row.setAttribute("mc-cp-open", "true");
+    const gap = row.getBoundingClientRect().bottom - plus.getBoundingClientRect().bottom + 6;
+    panel.openPopup(plus, "after_end", 0, gap);
+  };
+  function toggle(row) {
+    // (gleich nach dem Schließen durch denselben Klick nicht wieder öffnen)
+    if (panel.state != "closed") {
+      close("toggle");
+    } else if (!justRolled()) {
+      open(row);
+    }
+  }
+  panel.addEventListener("popupshown", event => {
+    if (event.target == panel) {
+      search.focus();
+    }
+  });
+  panel.addEventListener("popuphiding", event => {
+    if (event.target == panel && !state.reason) {
+      state.rolledAt = now();
+    }
+  });
+  panel.addEventListener("popuphidden", event => {
+    if (event.target != panel) {
+      return;
+    }
+    const row = state.row;
+    row?.removeAttribute("mc-cp-open");
+    search.value = "";
+    // Cursor zurück in die Zeile (Esc, Auswahl, zweiter Klick, Klick auf einen
+    // Knopf); ein Klick in den Mailtext oder ein Feld behält seinen Cursor
+    if (state.reason && state.reason != "field") {
+      inputOf(row)?.focus();
+    }
+    state.reason = "";
+  });
+  const onKey = event => {
+    // (Eingabemethode offen, z. B. Japanisch: Enter und Esc gehören ihr)
+    if (event.isComposing) {
+      return;
+    }
+    if (event.key == "Escape") {
+      event.preventDefault();
+      event.stopPropagation();
+      close("esc");
+    } else if (event.target.closest?.(".mc-cp-book") && (event.key == "ArrowDown" || event.key == "ArrowUp")) {
+      // Fokus in der Adressbuch-Spalte: Pfeile wechseln das Adressbuch (nicht die Trefferliste)
+      event.preventDefault();
+      const all = [...books.querySelectorAll(".mc-cp-book")];
+      const to = all[all.indexOf(event.target.closest(".mc-cp-book")) + (event.key == "ArrowDown" ? 1 : -1)];
+      if (to) {
+        chooseBook(to, false);
+      }
+    } else if (event.target.closest?.(".mc-cp-book") && event.key == "Enter") {
+      event.preventDefault();
+      search.focus(); // zurück ins Suchfeld, die Treffer des Adressbuchs stehen schon da
+    } else if (event.key == "ArrowDown" || event.key == "ArrowUp") {
+      event.preventDefault();
+      if (state.items.length) {
+        const d = event.key == "ArrowDown" ? 1 : -1;
+        select(state.sel < 0 ? (d > 0 ? 0 : state.items.length - 1) : Math.max(0, Math.min(state.items.length - 1, state.sel + d)));
+      }
+    } else if (event.key == "Enter") {
+      event.preventDefault();
+      const i = state.sel >= 0 ? state.sel : (search.value.trim() && state.items.length ? 0 : -1);
+      if (i >= 0) {
+        pick(state.items[i].__mcEntry);
+      }
+    }
+  };
+  panel.addEventListener("keydown", onKey);
+  search.addEventListener("input", () => render());
+
+  // Klick neben das Fenster: schließt es; außer in einem Textfeld löst er
+  // nichts weiter aus (auch nicht der Klick, der ein schon geschlossenes
+  // Fenster eben zugemacht hat)
+  const textTarget = t => !!t?.closest?.("input:not([type=button], [type=checkbox], [type=radio]), textarea, #messageEditor, .address-container, #msgSubject");
+  const onDown = event => {
+    if (event.button != 0) {
+      return;
+    }
+    state.swallow = false;
+    const t = event.composedTarget || event.target;
+    if (panel.contains(t)) {
+      return;
+    }
+    if (panel.state != "open" && panel.state != "showing" && !justRolled()) {
+      return;
+    }
+    const field = textTarget(t) && !t.closest?.(".mc-cp-plus");
+    if (panel.state == "open" || panel.state == "showing") {
+      close(field ? "field" : "outside");
+    }
+    if (!field) {
+      event.preventDefault();
+      event.stopPropagation();
+      // (auch der folgende Klick auf ⊕ oder den Knopf schließt nur)
+      state.swallow = true;
+    }
+  };
+  const onUpClick = event => {
+    if (!state.swallow) {
+      return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+    if (event.type == "click") {
+      state.swallow = false;
+      state.swallowedAt = now();
+    }
+  };
+  // Knopf „Contacts“ der Symbolleiste: Fenster statt Seitenleiste
+  const onCommand = event => {
+    // (Befehl aus dem verschluckten Klick, z. B. Senden: nicht ausführen)
+    if (state.swallow || now() - state.swallowedAt < 300) {
+      event.preventDefault();
+      event.stopPropagation();
+      return;
+    }
+    if (event.target?.id != "button-contacts") {
+      return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+    if (panel.state != "closed" || justRolled()) {
+      close("toggle");
+      return;
+    }
+    const focused = doc.activeElement?.closest?.(".address-row");
+    const row = rows.find(r => r == focused && !r.classList.contains("hidden")) || rows[0];
+    open(row);
+  };
+  win.addEventListener("mousedown", onDown, true);
+  win.addEventListener("mouseup", onUpClick, true);
+  win.addEventListener("click", onUpClick, true);
+  win.addEventListener("command", onCommand, true);
+  cleanups?.add(() => {
+    win.removeEventListener("mousedown", onDown, true);
+    win.removeEventListener("mouseup", onUpClick, true);
+    win.removeEventListener("click", onUpClick, true);
+    win.removeEventListener("command", onCommand, true);
+    for (const plus of pluses) {
+      plus.remove();
+    }
+    for (const row of rows) {
+      row.removeAttribute("mc-cp-open");
+    }
+    panel.remove();
+  });
+}
+
+// Kontopunkt vor dem Absender (GitHub #74): derselbe Punkt wie in der
+// Ordnerliste (8 px, Kontofarbe accountColor) vor dem gewählten Absender und
+// vor jeder Adresse im Menü, bei jedem Konto, nicht nur bei einer in
+// Thunderbird gesetzten Farbe. --mc-acc an Eintrag und Feld, gezeichnet von
+// userChrome.css (Menü) und parts.css (Feld, ::part); Thunderbirds eigener
+// 6-px-Punkt weicht ihm. „Lokale Ordner“ bleiben wie in der Ordnerliste ohne
+// Punkt, halten aber den Platz frei, damit die Adressen untereinander stehen
+function hookComposeIdentityDots(win, cleanups) {
+  const doc = win.document;
+  const list = doc.getElementById("msgIdentity");
+  const popup = doc.getElementById("msgIdentityPopup");
+  if (!list || !popup || list.__mcAccDots) {
+    return;
+  }
+  list.__mcAccDots = true;
+  const colorFor = key => {
+    try {
+      const server = MailServices.accounts.getAccount(key)?.incomingServer;
+      return server && server.type != "none" ? accountColor(server.prettyName) : "";
+    } catch {
+      return ""; // gewollt: Konto inzwischen entfernt, Eintrag ohne Punkt
+    }
+  };
+  const set = (el, color) => {
+    if (color) {
+      if (el.style.getPropertyValue("--mc-acc") != color) {
+        el.style.setProperty("--mc-acc", color);
+      }
+    } else if (el.style.getPropertyValue("--mc-acc")) {
+      el.style.removeProperty("--mc-acc");
+    }
+  };
+  const paint = () => {
+    let any = false;
+    for (const item of popup.querySelectorAll(":scope > menuitem[accountkey]")) {
+      const color = colorFor(item.getAttribute("accountkey"));
+      set(item, color);
+      any ||= !!color;
+    }
+    list.toggleAttribute("mc-acc-dots", any);
+    set(list, colorFor(list.getAttribute("accountkey")));
+  };
+  // Thunderbird füllt das Menü erst nach dem Laden (und neu bei geänderter
+  // Kontofarbe), die Auswahl setzt accountkey am Feld
+  const mo = new win.MutationObserver(paint);
+  mo.observe(popup, { childList: true });
+  mo.observe(list, { attributes: true, attributeFilter: ["accountkey"] });
+  paint();
+  cleanups?.add(() => {
+    mo.disconnect();
+    for (const el of [list, ...popup.children]) {
+      el.style?.removeProperty("--mc-acc");
+    }
+    list.removeAttribute("mc-acc-dots");
+    delete list.__mcAccDots;
+  });
+}
+
+// false: noch kein Weiterleitungstext da (später erneut versuchen)
+const appleForwardDone = new WeakSet();
+
+// nsIMsgCompType.ForwardInline (New 0, Reply 1, ReplyAll 2, ForwardAsAttachment 3, ForwardInline 4)
+const COMPOSE_FORWARD_INLINE = 4;
+
+function appleForwardHeader(win) {
+  try {
+    // Art des Fensters noch nicht gesetzt: später erneut versuchen
+    if (win.gComposeType == null) {
+      return false;
+    }
+    // nur „Weiterleiten im Text“: in Antwort, Entwurf, Vorlage und „Als neu bearbeiten“ bleibt das Zitat unverändert
+    if (win.gComposeType != COMPOSE_FORWARD_INLINE) {
+      return true;
+    }
+    const body = win.GetCurrentEditorElement?.()?.contentDocument?.body;
+    const box = body?.querySelector(".moz-forward-container");
+    if (!box) {
+      return false;
+    }
+    if (box.closest?.("blockquote")) {
+      return true;
+    }
+    if (appleForwardDone.has(box)) {
+      return true;
+    }
+    appleForwardDone.add(box);
+    const compose = win.gMsgCompose;
+    const wasModified = compose?.bodyModified;
+    // Zeile „-------- Forwarded Message --------“: nur die erste Textzeile vor der Kopftabelle (davor stehen
+    // höchstens Zeilenumbrüche). Ein wieder geöffneter Entwurf hat sie schon ersetzt; eine spätere Zeile
+    // „-----Original Message-----“ im Zitat bleibt dann unverändert
+    for (const node of box.childNodes) {
+      if (node.nodeType == 1 && node.localName != "br") {
+        break;
+      }
+      if (node.nodeType != 3 || !node.data.trim()) {
+        continue;
+      }
+      if (/^\s*-{3,}.*-{3,}\s*$/.test(node.data)) {
+        node.data = tr("Begin forwarded message:");
+      }
+      break;
+    }
+    const table = box.querySelector(":scope > table.moz-email-headers-table");
+    if (table) {
+      const rows = [...table.querySelectorAll("tr")];
+      const label = row => row.querySelector("th")?.textContent.replace(/[:\s]+$/, "").trim();
+      // Datum in Ortszeit, lang wie Apple („23. October 2026 at 13:21:33 CEST“);
+      // die Zeile erkennt man am Inhalt (RFC-Datum), die Beschriftung ist übersetzt
+      for (const row of rows) {
+        const td = row.querySelector("td");
+        if (td && /\b\d{1,2} \w{3} \d{4} \d{1,2}:\d{2}(:\d{2})? [+-]\d{4}\b/.test(td.textContent)) {
+          const date = new Date(td.textContent.trim());
+          if (!isNaN(date)) {
+            td.textContent = new Intl.DateTimeFormat(regionLocale(), { dateStyle: "long", timeStyle: "long" }).format(date);
+          }
+        }
+      }
+      // Absender zuerst wie bei Apple (From, Subject, Date, To)
+      const FROM_LABELS = ["From", "Von", "De", "Da"];
+      const from = rows.find(r => FROM_LABELS.includes(label(r)));
+      if (from && from != rows[0]) {
+        rows[0].before(from);
+      }
+    }
+    // nur zurücksetzen, wenn vorher nichts geändert war: wer schon getippt hat,
+    // muss beim Schließen weiter „Änderungen speichern?“ bekommen
+    if (!wasModified) {
+      if (compose) {
+        compose.bodyModified = false;
+      }
+      win.GetCurrentEditor?.()?.resetModificationCount?.();
+    }
+    return true;
+  } catch (e) {
+    log("forward header error", String(e).slice(0, 120));
+    return true;
+  }
+}

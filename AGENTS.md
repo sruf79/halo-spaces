@@ -269,7 +269,13 @@ Tagesroutine, Wächtern und Routinen: `docs/testrechner.md` (vor Arbeit auf neon
   Ausnahme: rote Prüfungen („Rot bleibt rot“) (Fable 6.12.2026, Maintainer S16).
 - **Commit-Nachrichten:** ein Satz, Bereich vorneweg (`Mailkopf: …`, `Tests: …`), sichtbares
   Verhalten, mehrere Änderungen mit `;`. Behebt er ein GitHub-Issue, endet er auf „(GitHub #n)“,
-  ein Teil-Fix auf „(GitHub #n, teilweise)“.
+  ein Teil-Fix auf „(GitHub #n, teilweise)“. Gehört er zu einem Board-Eintrag, trägt er am Ende der Nachricht eine eigene
+  Zeile „Board: <Kennung>[, <Kennung>][, teilweise]“ mit voller Kennung (`PVTI_…`, im Schlussblock vor den Trailern); „teilweise“, wenn am
+  Eintrag danach noch etwas zu bauen ist; der Status am Board folgt daraus automatisch (`tests/board-nach-release.zsh`
+  leitet die Lage aus dieser Zeile ab). Gilt für jede Sitzung, Läufe, neon und Hilfsagenten (Maintainer 27.12.2026, direkt in
+  neon: „Nimm in AGENTS.md und ENTSCHEIDUNGEN.md auf: Jeder Commit für einen Board-Eintrag trägt am Ende die Zeile ‚Board:
+  <Kennung>‘, bei Teilarbeit mit ‚teilweise‘; der Status am Board folgt daraus automatisch. Übernahme nach main, sobald der
+  director gelesen hat, als Ausnahme von der Betriebs-Pause.“, `ENTSCHEIDUNGEN.md`; Board OKoEM).
 - **CSS:** Variablen mit Präfix `--mt-`, Werte für Hell und Dunkel, Akzent über `AccentColor`; Scrollleiste nur beim
   Scrollen, Griff flach und voll in einem Grau (hell Schwarz 42 %, dunkel Weiß 42 %); am Mac bei „Scrollbalken einblenden: Immer“ dauerhaft mit Spur sichtbar; ohne Leiste nur, wo der Scrollbereich begrenzt ist (Today Pane, Kalender Tag/Woche,
   Minikalender, kleine Aufklappfenster) – Maintainer 25.11. und 12.12.2026, Board Luzfk; Maße wie Apple Mail. Knöpfe und Suchfelder als Kapsel, übrige Felder mit

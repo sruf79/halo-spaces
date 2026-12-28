@@ -956,6 +956,7 @@ const SendLater = {
       asked ||= !!event.detail?.exception;
     };
     win.addEventListener("DOMWindowClose", keepOpen);
+    win.addEventListener("close", keepOpen); // Schließknopf des Systems
     win.addEventListener("compose-prepare-message-completed", onPrepared);
     const previous = win.__mcPlan?.job; // bisherige Fassung derselben Mail
     const wasValid = previous && !previous.stale;
@@ -972,6 +973,7 @@ const SendLater = {
       if (win.gWindowLocked || win.gSendLocked || win.gNumUploadingAttachments) {
         throw new Error("sending not possible now");
       }
+      win.ToggleWindowLock?.(true); // bis zum Ende: kein Senden, Tippen oder Schließen dazwischen (Thunderbird entsperrt nach jedem Schritt selbst)
       const fields = win.gMsgCompose.compFields;
       const { forcePlainText, useMultipartAlternative, draftId } = fields;
       const before = draftId ? this.draftHdr(draftId) : null;
@@ -1012,6 +1014,7 @@ const SendLater = {
       if (!queued) {
         throw new Error("message not built");
       }
+      win.ToggleWindowLock?.(true);
       const raw = this.stripHeader(await this.readRaw(queued));
       if (!/\n\r?\n/.test(raw)) {
         throw new Error("message not readable");
@@ -1072,6 +1075,10 @@ const SendLater = {
         }
         await this.saveJob(job);
         kept = true;
+      } else if (!done && job && win.closed) {
+        // Fenster trotz Sperre weg: die abgelegte fertige Mail nicht verwerfen, als Entwurf retten (gelingt das nicht,
+        // bleibt die Datei; die Runde „es gibt nur noch die Datei“ rettet sie später)
+        await this.rescue(job);
       } else if (drop) {
         await this.dropJob(drop);
       }
@@ -1079,7 +1086,11 @@ const SendLater = {
       log("send later cleanup error", e);
     }
     win.removeEventListener("DOMWindowClose", keepOpen);
+    win.removeEventListener("close", keepOpen);
     win.removeEventListener("compose-prepare-message-completed", onPrepared);
+    if (!win.closed) {
+      win.ToggleWindowLock?.(false); // geglückt oder gescheitert: Fenster wieder frei (bei Erfolg schließt es gleich)
+    }
     win.__mcScheduling = win.__mcPlanning = null;
     if (done) {
       win.__mcPlan = null;

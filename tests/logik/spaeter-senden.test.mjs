@@ -162,7 +162,7 @@ function werkstatt({ panne = "", fertig = FERTIG, typ = "imap" } = {}) {
     return true;
   };
   context.MailServices.folderLookup = { getFolderForURL: uri => (uri == "entwuerfe" ? entwuerfe : null) };
-  const horcher = new Map(), kopf = new Map();
+  const horcher = new Map(), kopf = new Map(), sperren = [], sperrenBeiSchritt = [];
   const fields = {
     draftId: "", messageId: "", forcePlainText: false, useMultipartAlternative: false,
     setHeader: (k, v) => kopf.set(k.toLowerCase(), v), deleteHeader: k => kopf.delete(k.toLowerCase()),
@@ -178,7 +178,27 @@ function werkstatt({ panne = "", fertig = FERTIG, typ = "imap" } = {}) {
       ablauf.push(gehalten ? "schliessen gehalten" : "zu");
       win.closed = !gehalten;
     },
+    // Sperre des Fensters wie Thunderbird: ToggleWindowLock setzt sie, nach jedem Schritt hebt Thunderbird sie selbst auf
+    ToggleWindowLock(an) {
+      win.gWindowLocked = an;
+      sperren.push(an);
+    },
     async GenericSendMessage(modus) {
+      sperrenBeiSchritt.push(win.gWindowLocked);
+      if (lage.zwischen) {
+        lage.zwischen(modus);
+      }
+      try {
+        return await win.schritt(modus);
+      } finally {
+        win.gWindowLocked = false;
+      }
+    },
+    async schritt(modus) {
+      if (modus == 4 && lage.panne == "weg") {
+        win.closed = true; // Fenster zwangsweise zu, Thunderbird wirft
+        throw new Error("window is gone");
+      }
       if (modus == 1) {
         ablauf.push("senden");
         if (lage.panne == "abbruch") {
@@ -222,7 +242,7 @@ function werkstatt({ panne = "", fertig = FERTIG, typ = "imap" } = {}) {
     context.Services.wm.getEnumerator = () => [];
     Object.assign(SendLater, { jobs: null, busy: false, copiesCleared: false });
   };
-  return { SendLater, context, win, kopf, horcher, ablauf, dateien, gesendet, hinweise, entwuerfe, postausgang, lokal, lage, neustart, kontoWeg };
+  return { SendLater, context, win, kopf, horcher, sperren, sperrenBeiSchritt, ablauf, dateien, gesendet, hinweise, entwuerfe, postausgang, lokal, lage, neustart, kontoWeg };
 }
 const byteText = b => String.fromCharCode(...b);
 
@@ -1407,4 +1427,32 @@ test("Später senden: Retten ohne Hauptfenster legt die Mail in die Entwürfe un
   rest.flush();
   rest.flush();
   assert.equal(gezeigt.length, 1);
+});
+
+test("Später senden: während des Planens ist das Fenster gesperrt (vor beiden Schritten) und der Schließknopf des Systems wird abgewiesen; danach ist es wieder frei", async () => {
+  const w = werkstatt();
+  let abgewiesen = null;
+  w.lage.zwischen = modus => {
+    if (modus == 4) { // zwischen fertiger Mail und Entwurf
+      abgewiesen = false;
+      w.horcher.get("close")?.({ target: w.win, preventDefault: () => { abgewiesen = true; } });
+    }
+  };
+  assert.equal(await w.SendLater.schedule(w.win, new Date(Date.now() + 3600000)), true);
+  assert.deepEqual([...w.sperrenBeiSchritt], [true, true]);
+  assert.equal(abgewiesen, true);
+  assert.equal(w.horcher.has("close"), false);
+});
+
+test("Später senden: scheitert das Planen, wird die Sperre des Fensters wieder gelöst", async () => {
+  const w = werkstatt({ panne: "entwurf" });
+  assert.equal(await w.SendLater.schedule(w.win, new Date(Date.now() + 3600000)), false);
+  assert.equal(w.win.gWindowLocked, false);
+  assert.equal(w.sperren.at(-1), false);
+});
+
+test("Später senden: ist das Fenster zwischen fertiger Mail und Entwurf trotzdem weg, liegt die fertige Mail mit Hinweis als Entwurf in den Lokalen Ordnern", async () => {
+  const w = werkstatt({ panne: "weg" });
+  assert.equal(await w.SendLater.schedule(w.win, new Date(Date.now() + 3600000)), false);
+  assert.deepEqual([w.lokal.mails.map(m => m.raw), w.hinweise.length, w.dateien.size, w.gesendet, w.postausgang.mails.length], [[FERTIG], 1, 0, [], 0]);
 });

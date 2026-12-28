@@ -1290,6 +1290,13 @@ function calendarCreationLayout(win) {
   if (doc.title) {
     dlg.setAttribute("mc-title", doc.title);
   }
+  // Farbfeld mit der ersten freien Farbe der Palette statt Thunderbirds blasser Standardfarbe (eine Wahl des
+  // Nutzers oder eine Farbe vom Server gilt)
+  const picker = doc.getElementById("local-calendar-color-picker");
+  if (picker && isDefaultCalendarColor(picker.value)) {
+    const { cal } = ChromeUtils.importESModule("resource:///modules/calendar/calUtils.sys.mjs");
+    picker.value = nextCalendarColor(cal.manager.getCalendars());
+  }
   for (const [type, order] of [["cancel", -1], ["extra2", 1], ["accept", 2]]) {
     const b = dlg.getButton?.(type);
     if (b) {

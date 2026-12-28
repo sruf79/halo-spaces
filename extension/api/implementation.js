@@ -2169,7 +2169,11 @@ class CardEnhancer {
       Services.prefs.removeObserver(PANE_PREF, viewObs);
     });
     // Kalender-Vorgaben fest (Termin 60 Minuten, Aufgaben ohne Datum, …)
-    runSteps([["syncCalendarDefaults", syncCalendarDefaults]], "start");
+    runSteps([
+      ["syncCalendarDefaults", syncCalendarDefaults],
+      ["calendarColors", () => CalendarColors.start()],
+    ], "start");
+    this.restorers.push(() => CalendarColors.stop());
     const calObs = { observe: () => syncCalendarDefaults() };
     for (const name of Object.keys(CAL_FIXED_PREFS)) Services.prefs.addObserver(name, calObs);
     this.restorers.push(() => {

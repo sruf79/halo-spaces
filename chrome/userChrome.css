@@ -9706,6 +9706,25 @@ menuseparator[mc-tidy-hidden] {
 
 /* ---------- Kalender wie Apple Kalender ---------- */
 
+/* Kalender in Thunderbirds blasser Standardfarbe (#A8C2E1) erscheinen im Blau der Palette
+   (nur die Anzeige, calendarColor() in api/grundlagen.js) */
+:root {
+  --mt-cal-default: #007AFF;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --mt-cal-default: #0A84FF;
+  }
+}
+
+/* Dialoge, die Thunderbird selbst einfärbt (Kalender auswählen, gefundene Kalender, Anbieter entfernen):
+   dieselbe Farbe; ohne Farbe bliebe das Kästchen dort leer */
+richlistitem > :is(box, .calendar-color)[style*="background-color: rgb(168, 194, 225)"],
+richlistitem > .calendar-color:not([style*="background-color"]) {
+  background-color: var(--mt-cal-default) !important;
+}
+
 /* Seitenleiste: grau, Kalenderliste oben, Minikalender unten */
 #calSidebar {
   background: var(--mt-sidebar) !important;

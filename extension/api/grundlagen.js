@@ -3512,3 +3512,82 @@ const ThemeSheet = {
     }
   },
 };
+
+// ---------------------------------------------------------------------------
+// Kalenderfarben: eine Stelle für alle Anzeigen
+// ---------------------------------------------------------------------------
+
+// Thunderbirds blasse Standardfarbe (gleich in ESR 153 und 162; Kalender ganz ohne Farbe zeigt Thunderbird ebenso)
+// erscheint im Blau der Palette, hell #007AFF, dunkel #0A84FF (--mt-cal-default in spaces.css). Nur die Anzeige:
+// die gespeicherte Farbe bleibt, jede andere Farbe auch. Wer eine Kalenderfarbe zeigt, nimmt calendarColor(),
+// für Bilder ohne CSS-Variablen calendarColorHex(), nie getProperty("color") direkt.
+const CAL_DEFAULT_COLOR = "#A8C2E1";
+const CAL_DEFAULT_SHOWN = { light: "#007AFF", dark: "#0A84FF" };
+// Farben für neue Kalender und Listen, in dieser Reihenfolge vergeben
+const CAL_PALETTE = ["#FF3B30", "#FF9500", "#FFCC00", "#34C759", "#007AFF", "#5856D6", "#AF52DE", "#A2845E"];
+function isDefaultCalendarColor(color) {
+  return !color || String(color).toUpperCase() == CAL_DEFAULT_COLOR;
+}
+// fallback: Farbe, wenn es keinen Kalender gibt
+function calendarColor(calendar, fallback = "#007AFF") {
+  if (!calendar) {
+    return fallback;
+  }
+  let color;
+  try {
+    color = calendar.getProperty("color");
+  } catch {
+    return fallback;
+  }
+  return isDefaultCalendarColor(color) ? `var(--mt-cal-default, ${CAL_DEFAULT_SHOWN.light})` : color;
+}
+function calendarColorHex(calendar, dark, fallback) {
+  const color = calendarColor(calendar, fallback);
+  return color.startsWith("var(") ? CAL_DEFAULT_SHOWN[dark ? "dark" : "light"] : color;
+}
+// erste noch freie Farbe der Palette (die Standardfarbe belegt das Blau, in dem sie erscheint)
+function nextCalendarColor(calendars) {
+  const used = new Set(calendars.map(c => calendarColorHex(c, false).toUpperCase()));
+  return CAL_PALETTE.find(c => !used.has(c)) || CAL_PALETTE[calendars.length % CAL_PALETTE.length];
+}
+// Thunderbird schreibt je Kalender --calendar-…-backcolor und -forecolor an seine Fenster (Kalenderliste, Termine,
+// Today Pane, Terminfenster, Druck); hinter dieser einen Stelle die Standardfarbe ersetzen, samt passender Schrift
+const CalendarColors = {
+  tracker: null,
+  original: null,
+  start() {
+    if (this.tracker) {
+      return;
+    }
+    const { cal } = ChromeUtils.importESModule("resource:///modules/calendar/calUtils.sys.mjs");
+    const tracker = cal.view.colorTracker;
+    const original = tracker._addCalendarToDocument;
+    tracker._addCalendarToDocument = function (doc, calendar) {
+      original.call(this, doc, calendar);
+      if (isDefaultCalendarColor(calendar.getProperty("color"))) {
+        const key = `--calendar-${cal.view.formatStringForCSSRule(calendar.id)}`;
+        doc.documentElement.style.setProperty(`${key}-backcolor`, calendarColor(calendar));
+        doc.documentElement.style.setProperty(`${key}-forecolor`, cal.view.getContrastingTextColor(CAL_DEFAULT_SHOWN.light));
+      }
+    };
+    this.tracker = tracker;
+    this.original = original;
+    this.repaint();
+  },
+  stop() {
+    if (!this.tracker) {
+      return;
+    }
+    this.tracker._addCalendarToDocument = this.original;
+    this.repaint();
+    this.tracker = this.original = null;
+  },
+  // schon offene Fenster neu einfärben (vor dem ersten Fenster gibt es nichts zu tun)
+  repaint() {
+    for (const win of this.tracker.windows) {
+      for (const calendar of this.tracker.calendars || []) {
+        this.tracker._addCalendarToDocument(win.document, calendar);
+      }
+    }
+  },
+};

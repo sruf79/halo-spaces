@@ -1884,7 +1884,7 @@ function appleEventLayout(win) {
     stripe.style.height = `${Math.max(0, last.getBoundingClientRect().bottom - first.getBoundingClientRect().top - 12)}px`;
     let color = "";
     try {
-      color = win.getCurrentCalendar?.()?.getProperty("color") || "";
+      color = calendarColor(win.getCurrentCalendar?.(), "");
     } catch {}
     stripe.style.backgroundColor = color || "var(--mt-accent)";
     // dieselbe Farbe für das gewählte Feld der Uhrzeit (.mc-time-seg)
@@ -3985,7 +3985,7 @@ const CalSearch = {
         row.setAttribute("tabindex", "-1");
         row.__mcItem = e.item;
         const icon = el("mc-cal-search-icon");
-        icon.style.setProperty("--mc-cal-color", e.item.calendar?.getProperty("color") || "#007AFF");
+        icon.style.setProperty("--mc-cal-color", calendarColor(e.item.calendar));
         let time = tr("all-day");
         if (!e.allDay) {
           try {

@@ -407,7 +407,7 @@ class EnhancerKalender {
         writable(c) && !c.getProperty("disabled") &&
         (state.mode == "task" ? c.getProperty("capabilities.tasks.supported") !== false
           : c.getProperty("capabilities.events.supported") !== false));
-      const color = c => c?.getProperty("color") || "#8E8E93";
+      const color = c => calendarColor(c, "#8E8E93");
       const fillCalendars = () => {
         const list = calendars();
         const current = f.calendar.value;
@@ -1193,7 +1193,7 @@ class EnhancerKalender {
       // Eigenes Menü statt der Auswahlliste von macOS: dort gibt es keine
       // Farben pro Eintrag – hier steht vor jedem Kalender sein Farbpunkt
       const dot = c => `data:image/svg+xml,${encodeURIComponent(
-        `<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><circle cx="8" cy="8" r="6" fill="${color(c)}"/></svg>`)}`;
+        `<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><circle cx="8" cy="8" r="6" fill="${calendarColorHex(c, w.matchMedia("(prefers-color-scheme: dark)").matches, "#8E8E93")}"/></svg>`)}`;
       const calMenu = d.createXULElement("menupopup");
       calMenu.id = "mcQuickCalMenu";
       panel.append(calMenu);
@@ -1591,7 +1591,7 @@ class EnhancerKalender {
           time.textContent = fmtTime.format(start);
           li.append(time);
         }
-        li.style.setProperty("--mc-ghost-color", f.calendar.value ? (cal.manager.getCalendarById(f.calendar.value)?.getProperty("color") || "#8E8E93") : "#8E8E93");
+        li.style.setProperty("--mc-ghost-color", calendarColor(f.calendar.value ? cal.manager.getCalendarById(f.calendar.value) : null, "#8E8E93"));
         // vorläufiger Termin ganztägig: hinter die schon vorhandenen Ganztagstermine des Tags (dorthin, wo Thunderbird
         // den echten Termin einsortiert), nicht an den Anfang der Liste – sonst stand er zuerst an der Stelle des
         // Ganztagstermins, der echte Termin danach darunter, und die Spitze des Dialogs zeigte auf die alte Stelle (Board Qe0ls)
@@ -3156,7 +3156,7 @@ class EnhancerKalender {
       // Fenster rund 300 px zu hoch (das Attribut schlägt die Regel in spaces.css)
       summary.removeAttribute("flex");
       summary.style.setProperty("flex", "none", "important");
-      root.style.setProperty("--mc-inv-cal", item.calendar?.getProperty("color") || "#A8C2E1");
+      root.style.setProperty("--mc-inv-cal", calendarColor(item.calendar));
       const partstat = () => dlg.attendee?.participationStatus || "NEEDS-ACTION";
 
       // graue Zeile oben: Kalendersymbol, nach einer Antwort deren Zeichen

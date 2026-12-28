@@ -45032,6 +45032,177 @@ Neu
     check("Kalenderliste: Kästchen K2 – Rahmen 1,7 px in der Kalenderfarbe, innen leise getönt (hell 16 %, dunkel 26 %), Häkchen "
           "1,8 px in der Kalenderfarbe, ausgeblendet ohne Häkchen, auch bei Gelb und blass (Kalender und Aufgaben)", calendar_list_light, results)
 
+    def calendar_default_color():
+        # Kalender in Thunderbirds Standardfarbe #A8C2E1 (auch ohne Farbe) erscheinen überall im Blau der Palette (hell #007AFF,
+        # dunkel #0A84FF, Schrift weiß), die gespeicherte Farbe und eigene Farben bleiben; neue Kalender beginnen mit der ersten
+        # freien Farbe der Palette; nach dem Abschalten ohne Neustart zeigt Thunderbird wieder seine Farbe (Maintainer 27.12.2026).
+        # Mit HALO_SHOTS Bilder von Monat, Woche, Aufgaben, Today Pane, Kalenderauswahl und „neuer Kalender“
+        res = m.js(CAL_CHECK_JS + r"""
+          const { CalTodo } = ChromeUtils.importESModule("resource:///modules/CalTodo.sys.mjs");
+          const { ExtensionParent } = ChromeUtils.importESModule("resource://gre/modules/ExtensionParent.sys.mjs");
+          const g = ExtensionParent.GlobalManager.getExtension("%s").experimentAPIManager.global;
+          const SHOT = %s, shots = {}, out = { orte: {}, dark: w.matchMedia("(prefers-color-scheme: dark)").matches };
+          const bild = async (win, name) => { if (!SHOT) return;
+            const bm = await win.browsingContext.currentWindowGlobal.drawSnapshot(new win.DOMRect(0, 0, win.innerWidth, win.innerHeight), 1, "white");
+            const c = d.createElementNS("http://www.w3.org/1999/xhtml", "canvas"); c.width = bm.width; c.height = bm.height;
+            c.getContext("2d").drawImage(bm, 0, 0); shots[name] = c.toDataURL("image/png").split(",")[1]; };
+          // Farbe eines CSS-Ausdrucks an seiner Stelle (el), wie Thunderbird sie auflöst
+          const farbe = (el, css) => { const p = el.ownerDocument.createElementNS("http://www.w3.org/1999/xhtml", "span"); p.style.setProperty("color", css, "important");
+            el.append(p); const c = el.ownerDocument.defaultView.getComputedStyle(p).color; p.remove(); return c; };
+          const cs = {}, made = [];
+          const neu = (n, name, f) => { const c = cal.manager.createCalendar("storage", Services.io.newURI("moz-storage-calendar://"));
+            c.name = name; if (f) c.setProperty("color", f); cal.manager.registerCalendar(c); cs[n] = c; };
+          neu("std", "Halo Standard", "#a8c2e1"); neu("ohne", "Halo Ohne Farbe", ""); neu("eigen", "Halo Eigen", "#34C759"); neu("aus", "Halo Ausgeblendet", "#A8C2E1");
+          const view0 = w.currentView?.()?.id?.replace("-view", "") || "week";
+          const fenster = url => [...Services.wm.getEnumerator(null)].find(x => !x.closed && x.location.href.includes(url) && x.document.readyState == "complete");
+          try {
+            for (const [n, c] of Object.entries(cs)) for (const ganz of [false, true]) {
+              const e = new CalEvent(); e.title = `Farbe ${n} ${ganz ? "ganz" : "Zeit"}`; e.calendar = c;
+              const s = cal.dtz.now(); s.hour = { std: 9, ohne: 11, eigen: 13, aus: 15 }[n]; s.minute = 0; s.second = 0;
+              const en = s.clone(); if (ganz) { s.isDate = true; en.isDate = true; en.day += 1; } else en.hour += 1;
+              e.startDate = s; e.endDate = en; made.push(await c.addItem(e)); }
+            for (const n of ["std", "ohne", "eigen"]) { const t = new CalTodo(); t.title = `Farbe ${n} Aufgabe`; t.calendar = cs[n]; made.push(await cs[n].addItem(t)); }
+            await toCalendar();
+            const zeile = c => d.querySelector(`#calendar-list li[calendar-id="${c.id}"]`);
+            await bis(() => Object.values(cs).every(c => zeile(c)?.querySelector(".calendar-color")?.style.getPropertyValue("--mc-cal-back")), "Kalenderliste");
+            zeile(cs.aus).querySelector("input.calendar-displayed").click();
+            const liste = () => Object.fromEntries(Object.entries(cs).map(([n, c]) => [n, w.getComputedStyle(zeile(c).querySelector(".calendar-color")).color]));
+            out.orte.Kalenderliste = liste();
+            out.schrift = {};
+            for (const v of ["month", "multiweek", "week", "day"]) {
+              w.switchToView(v); w.currentView().goToDay(cal.dtz.now());
+              const box = n => [...w.currentView().querySelectorAll("calendar-month-day-box-item, calendar-editable-item, calendar-event-box")]
+                .filter(b => b.getBoundingClientRect().width && b.occurrence?.title.startsWith(`Farbe ${n} `));
+              await bis(() => ["std", "ohne", "eigen"].every(n => box(n).length >= 2), `Termine in ${v}`, 8000); await ruhig(600);
+              for (const art of ["Zeit", "ganz"]) out.orte[`${v} ${art}`] = Object.fromEntries(["std", "ohne", "eigen"].map(n => {
+                const b = box(n).find(x => x.occurrence.title.endsWith(art)); out.schrift[n] = farbe(b, "var(--item-forecolor)"); return [n, farbe(b, "var(--item-backcolor)")]; }));
+              if (v == "month" || v == "week") await bild(w, v == "month" ? "monat" : "woche");
+            }
+            // Schnellfenster: Farbe der Auswahl und Punkte im Kalendermenü
+            w.switchToView("month"); await ruhig(600);
+            const cell = [...d.querySelectorAll("#month-view calendar-month-day-box")].filter(vis)[9], zr = cell.getBoundingClientRect();
+            g.__mcQuickArgs = { w, start: new Date(cell.date.year, cell.date.month, cell.date.day), at: { x: w.mozInnerScreenX + zr.left, y: w.mozInnerScreenY + zr.top, cell,
+              rect: { left: w.mozInnerScreenX + zr.left, top: w.mozInnerScreenY + zr.top, width: zr.width, height: zr.height } } };
+            Cu.evalInSandbox("enhancer.openQuickCreate(__mcQuickArgs.w, 'event', null, { start: __mcQuickArgs.start, allDay: true, at: __mcQuickArgs.at })", g); delete g.__mcQuickArgs;
+            const p = await until(() => { const q = d.getElementById("mcQuickPanel"); return q?.state == "open" && q; }, 5000);
+            if (p) { const f = p.__mc, o = {}; const root = p.querySelector(".mc-qc");
+              for (const n of ["std", "ohne", "eigen"]) { f.calendar.value = cs[n].id; f.calendar.dispatchEvent(new w.Event("change", { bubbles: true })); o[n] = farbe(root, "var(--mc-qc-color)"); }
+              out.orte.Schnellfenster = o;
+              f.calendar.value = cs.std.id; f.calendar.dispatchEvent(new w.Event("change", { bubbles: true }));
+              const geist = await until(() => d.querySelector("#month-view .mc-qc-ghost"), 3000);
+              out.orte["vorläufiger Termin"] = { std: geist && farbe(geist, "var(--mc-ghost-color)") };
+              f.calendar.dispatchEvent(new w.KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+              const menu = d.getElementById("mcQuickCalMenu"); await until(() => menu.childElementCount, 3000);
+              out.menue = Object.fromEntries(["std", "ohne", "eigen"].map(n => [n, decodeURIComponent([...menu.children].find(i => i.label == cs[n].name)?.getAttribute("image") || "").match(/fill="([^"]+)"/)?.[1]]));
+              menu.hidePopup(); f.title.value = ""; await shutPop(p); await ruhig(400);
+            } else out.orte.Schnellfenster = "nicht offen";
+            // Termin-Dialog: Streifen und Auswahlfeld des Kalenders
+            for (const n of ["std", "eigen"]) { w.createEventWithDialog(cs[n], null, null, "Farbe Dialog");
+              const dw = await bis(() => fenster("calendar-event-dialog"), "Termin-Dialog", 8000);
+              const id = await bis(() => dw.document.getElementById("calendar-item-panel-iframe")?.contentWindow?.document.getElementById("mc-calendar-stripe") && dw.document.getElementById("calendar-item-panel-iframe").contentDocument, "Streifen", 8000);
+              await until(() => id.getElementById("mc-calendar-stripe").style.backgroundColor, 3000); await ruhig(500);
+              (out.orte["Termin-Dialog Streifen"] ||= {})[n] = id.defaultView.getComputedStyle(id.getElementById("mc-calendar-stripe")).backgroundColor;
+              (out.orte["Termin-Dialog Kalender"] ||= {})[n] = farbe(id.getElementById("item-calendar").parentNode, id.getElementById("item-calendar").style.getPropertyValue("--item-color"));
+              dw.close(); await until(() => dw.closed, 4000); }
+            // Aufgaben: Karten und Details
+            tm.openTab("tasks", {}); await bis(() => tm.currentTabInfo?.mode?.name == "tasks", "Aufgaben-Tab");
+            const karte = n => [...d.querySelectorAll("#mcTaskCards .mc-tc")].find(k => k.textContent.includes(`Farbe ${n} Aufgabe`));
+            await bis(() => ["std", "ohne", "eigen"].every(karte), "Aufgabenkarten", 8000); await ruhig(600);
+            out.orte.Aufgabenkarten = Object.fromEntries(["std", "ohne", "eigen"].map(n => [n, farbe(karte(n), "var(--mc-tc-color)")]));
+            out.orte["Kalenderliste (Aufgaben)"] = liste();
+            const tree = d.getElementById("calendar-task-tree"), reihe = [...Array(tree.mTreeView.rowCount).keys()].find(i => tree.getTaskAtRow(i)?.title == "Farbe std Aufgabe");
+            tree.mTreeView.selection.select(reihe); await until(() => tree.currentTask?.title == "Farbe std Aufgabe", 4000);
+            const punkt = await until(() => d.querySelector("#mcTaskInfo .mc-ti-dot"), 4000);
+            await ruhig(500); out.orte.Aufgabendetails = { std: punkt ? w.getComputedStyle(punkt).backgroundColor : null };
+            await bild(w, "aufgaben");
+            // Today Pane neben der Mail
+            await toMail(); const agenda = d.getElementById("agenda");
+            const zeileHeute = n => [...agenda.querySelectorAll(".agenda-listitem")].find(l => l.textContent.includes(`Farbe ${n} Zeit`));
+            await bis(() => ["std", "ohne", "eigen"].every(zeileHeute), "Today Pane", 8000); await ruhig(500);
+            out.orte["Today Pane"] = Object.fromEntries(["std", "ohne", "eigen"].map(n => [n, w.getComputedStyle(zeileHeute(n).querySelector(".agenda-listitem-calendar")).backgroundColor]));
+            await bild(w, "today-pane");
+            // Kalender auswählen (Thunderbirds Dialog)
+            const cw = w.openDialog("chrome://calendar/content/chooseCalendarDialog.xhtml", "_blank", "chrome,titlebar,resizable,dialog=no", { calendars: ["std", "ohne", "eigen"].map(n => cs[n]), promptText: "Halo", onOk() {} });
+            await bis(() => cw.document.readyState == "complete" && cw.document.querySelectorAll("#calendar-list > richlistitem").length == 3, "Kalenderauswahl", 8000); await ruhig(500);
+            out.orte.Kalenderauswahl = Object.fromEntries([...cw.document.querySelectorAll("#calendar-list > richlistitem")].map((li, i) => [["std", "ohne", "eigen"][i], cw.getComputedStyle(li.firstElementChild).backgroundColor]));
+            await bild(cw, "kalenderauswahl"); cw.close();
+            // neuer Kalender: Farbfeld mit der ersten freien Farbe
+            const nw = w.openDialog("chrome://calendar/content/calendar-creation.xhtml", "_blank", "chrome,titlebar,resizable,centerscreen", null);
+            await bis(() => nw.document.readyState == "complete" && nw.document.querySelector("dialog")?.getButton, "neuer Kalender", 8000);
+            nw.selectPanel("panel-local-calendar-settings"); await ruhig(800);
+            const benutzt = cal.manager.getCalendars().map(c => String(c.getProperty("color") || "#A8C2E1").toUpperCase().replace("#A8C2E1", "#007AFF"));
+            out.feld = [nw.document.getElementById("local-calendar-color-picker").value.toUpperCase(),
+              ["#FF3B30", "#FF9500", "#FFCC00", "#34C759", "#007AFF", "#5856D6", "#AF52DE", "#A2845E"].find(f => !benutzt.includes(f))];
+            await bild(nw, "neuer-kalender"); nw.close();
+            out.gespeichert = Object.fromEntries(Object.entries(cs).map(([n, c]) => [n, c.getProperty("color") || ""]));
+            // Abschalten und Einschalten ohne Neustart
+            const { AddonManager } = ChromeUtils.importESModule("resource://gre/modules/AddonManager.sys.mjs");
+            const a = await AddonManager.getAddonByID("%s");
+            const wurzel = () => Object.fromEntries(["std", "ohne", "eigen"].flatMap(n => ["back", "fore"].map(t => [`${n} ${t}`,
+              d.documentElement.style.getPropertyValue(`--calendar-${cal.view.formatStringForCSSRule(cs[n].id)}-${t}color`).toLowerCase()])));
+            await a.disable(); try { await bis(() => !a.isActive, "halo.spaces entladen", 8000); await ruhig(500); out.aus = wurzel(); }
+            finally { await a.enable(); await bis(() => typeof w.__mcSideFloatState == "function", "halo.spaces geladen", 10000); await ruhig(1200); }
+            out.an = wurzel();
+          } finally {
+            for (const url of ["calendar-event-dialog", "chooseCalendarDialog", "calendar-creation"]) fenster(url)?.close();
+            for (const c of Object.values(cs)) { try { cal.manager.unregisterCalendar(c); cal.manager.removeCalendar?.(c); } catch {} }
+            await toCalendar(); w.switchToView(view0); await toMail();
+          }
+          out.shots = shots; return out;""" % (ADDON_ID, "true" if os.environ.get("HALO_SHOTS") else "false", ADDON_ID))
+        save_shots(res.pop("shots", None), "kalenderfarbe", res.get("dark"))
+        blau, gruen, bad = ("rgb(10, 132, 255)" if res.get("dark") else "rgb(0, 122, 255)"), "rgb(52, 199, 89)", []
+        for ort, werte in res["orte"].items():
+            if not isinstance(werte, dict):
+                bad.append(f"{ort}: {werte}"); continue
+            bad += [f"{ort}/{n}: {f}" for n, f in werte.items() if not (f and same_color(f, gruen if n == "eigen" else blau))]
+        if not all(same_color(res["schrift"][n], "rgb(255, 255, 255)") for n in ("std", "ohne")):
+            bad.append(f"Schrift {res['schrift']}")
+        hexblau = "#0A84FF" if res.get("dark") else "#007AFF"
+        if res.get("menue") != {"std": hexblau, "ohne": hexblau, "eigen": "#34C759"}:
+            bad.append(f"Kalendermenü {res.get('menue')}")
+        if res["feld"][0] != res["feld"][1]:
+            bad.append(f"Farbfeld neuer Kalender {res['feld']}")
+        if res["gespeichert"] != {"std": "#a8c2e1", "ohne": "", "eigen": "#34C759", "aus": "#A8C2E1"}:
+            bad.append(f"gespeicherte Farbe geändert {res['gespeichert']}")
+        if not all(res["aus"][f"{n} back"] == "#a8c2e1" and res["aus"][f"{n} fore"] == "#222" for n in ("std", "ohne")):
+            bad.append(f"nach dem Abschalten {res['aus']}")
+        if not all("#007aff" in res["an"][f"{n} back"] and res["an"][f"{n} fore"] == "white" for n in ("std", "ohne")) or res["an"]["eigen back"] != "#34c759":
+            bad.append(f"nach dem Einschalten {res['an']}")
+        return not bad, "; ".join(bad) or f"{res}"
+    check("Kalenderfarbe: Thunderbirds blasse Standardfarbe erscheint überall im Blau der Palette (Liste, Ansichten, Today Pane, Aufgaben, "
+          "Dialoge), gespeicherte und eigene Farben bleiben, neue Kalender mit der ersten freien Farbe, abgeschaltet wie in Thunderbird", calendar_default_color, results)
+
+    def calendar_default_color_floating():
+        # dieselbe Farbe im Kästchen der schwebenden Seitenleiste wie in der eingeblendeten (Kalender in Standardfarbe #A8C2E1)
+        def to(x, y=420):
+            m.cmd("WebDriver:PerformActions", {"actions": [{"type": "pointer", "id": "maus", "parameters": {"pointerType": "mouse"},
+                  "actions": [{"type": "pointerMove", "x": x, "y": y, "origin": "viewport", "duration": 30}]}]})
+            m.cmd("WebDriver:ReleaseActions", {})
+        MESS = r"""const c = cal.manager.getCalendars().find(c => c.name == "Halo Schwebend");
+          const box = await bis(() => { const b = d.querySelector(`#calendar-list li[calendar-id="${c.id}"] .calendar-color`); return b?.style.getPropertyValue("--mc-cal-back") && b; }, "Kästchen", 4000);
+          return { farbe: w.getComputedStyle(box).color, schwebt: w.__mcSideFloatState?.() == "on", dark: w.matchMedia("(prefers-color-scheme: dark)").matches };"""
+        SEITE = r"""const side = d.getElementById("calSidebar");
+          if (side.classList.contains("mc-side-hidden") != %s) { d.getElementById("spacesPinnedButton").click();
+            await bis(() => side.classList.contains("mc-side-hidden") == %s && !w.__mcSpacesAnimating, "Seitenleiste", 4000); }
+          await ruhig(900);"""
+        res = {}
+        try:
+            m.js(CAL_CHECK_JS + r"""const c = cal.manager.createCalendar("storage", Services.io.newURI("moz-storage-calendar://"));
+              c.name = "Halo Schwebend"; c.setProperty("color", "#A8C2E1"); cal.manager.registerCalendar(c); await toWeek(); return 1;""")
+            res["eingeblendet"] = m.js(SEITE % ("false", "false") + MESS)
+            m.js(SEITE % ("true", "true") + "return 1;")
+            to(400); to(1)
+            res["schwebend"] = m.js(r"""try { await bis(() => w.__mcSideFloatState?.() == "on", "schwebt", 3000); } catch {} await ruhig(500);""" + MESS)
+            to(900)
+            m.js(r"""try { await bis(() => w.__mcSideFloatState?.() == "off", "weg", 2500); } catch {} return 1;""")
+        finally:
+            m.js(SEITE % ("false", "false") + r"""for (const c of cal.manager.getCalendars().filter(c => c.name == "Halo Schwebend")) { cal.manager.unregisterCalendar(c); cal.manager.removeCalendar?.(c); }
+              await toMail(); return 1;""")
+        soll = "rgb(10, 132, 255)" if res["eingeblendet"]["dark"] else "rgb(0, 122, 255)"
+        ok = res["schwebend"]["schwebt"] and all(same_color(v["farbe"], soll) for v in res.values())
+        return ok, f"{res}"
+    check("Kalenderfarbe: Standardfarbe im Blau der Palette auch in der schwebenden Seitenleiste", calendar_default_color_floating, results)
+
     def mac_photos_off():
         # Kontaktbilder aus (Einstellungsseite, setSetting): keine Abfrage der macOS-Kontakte, auch wenn die Fotoliste
         # schon eingerichtet ist, und deren Fotos sofort vergessen; Kontaktbilder an, aber im Testprofil

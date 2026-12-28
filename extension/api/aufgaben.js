@@ -385,7 +385,6 @@ function hookTaskLists(win, restorers) {
   newRow.tabIndex = 0;
   const newIdle = [el("span", "mc-nl-plus"), el("span", "mc-nl-name", tr("New List|tasks"))];
   newRow.append(...newIdle);
-  const LIST_COLORS = ["#FF3B30", "#FF9500", "#FFCC00", "#34C759", "#007AFF", "#5856D6", "#AF52DE", "#A2845E"];
   const startNewList = () => {
     if (newRow.hasAttribute("data-editing")) {
       return;
@@ -394,9 +393,7 @@ function hookTaskLists(win, restorers) {
     if (inner && !inner.getBoundingClientRect().height) {
       doc.getElementById("calendarListHeader")?.click();
     }
-    const all = cal.manager.getCalendars();
-    const used = new Set(all.map(c => String(c.getProperty("color") || "").toUpperCase()));
-    const color = LIST_COLORS.find(c => !used.has(c)) || LIST_COLORS[all.length % LIST_COLORS.length];
+    const color = nextCalendarColor(cal.manager.getCalendars());
     const dot = el("span", "mc-nl-dot");
     dot.style.background = color;
     const input = el("input", "mc-nl-input");

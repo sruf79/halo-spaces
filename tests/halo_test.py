@@ -38802,6 +38802,65 @@ Neu
         return not falsch, f"falsch: {falsch}"
     check("Suche: gleich nach dem Tippen den Mail-Tab gewechselt: im anderen Tab sucht nichts, bei der Rückkehr wird genau einmal gesucht", mail_search_tab_left, results)
 
+    def mail_search_tab_twice():
+        # Gleich nach dem Tippen zweimal schnell den Mail-Tab gewechselt, das Feld behält Fokus und Text: hin und zurück
+        # oder weiter zum dritten Tab. Gesucht wird nur im Tab, in dem getippt wurde, und genau einmal
+        faelle = {"hin und zurück": [1, 0], "hin und zurück nach 120 ms": [1, 0], "über den dritten Tab": [1, 2, 0],
+                  "zum dritten Tab, später zurück": [1, 2]}
+        res = {fall: m.js(r"""
+          const PFAD = %s, ABSTAND = %d;
+          const { MailServices } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
+          try { MailServices.accounts.localFoldersServer; } catch { MailServices.accounts.createLocalMailAccount(); await ruhig(500); }
+          const root = MailServices.accounts.localFoldersServer.rootFolder;
+          const mail = (n, subject) => `From: Shop <shop@example.invalid>\r\nTo: Halo <h@example.invalid>\r\nSubject: ${subject}\r\nDate: 1 Oct 2026 12:0${n}:00 +0200\r\nMessage-ID: <halo-zweimal-${n}@example.invalid>\r\nContent-Type: text/plain; charset=UTF-8\r\n\r\nText\r\n`;
+          const ordner = async (name, mails) => { if (!root.containsChildNamed(name)) { root.createSubfolder(name, null); await bis(() => root.containsChildNamed(name), "Ordner " + name, 4000); }
+            const f = root.getChildNamed(name); if (!f.getTotalMessages(false)) { const lf = f.QueryInterface(Ci.nsIMsgLocalMailFolder); mails.forEach(x => lf.addMessage(mail(...x)));
+              await bis(() => f.getTotalMessages(false) >= mails.length, "Mails in " + name, 5000); } return f; };
+          const F = [await ordner("ZweimalA", [[1, "Zweimalix eins"]]), await ordner("ZweimalB", [[2, "Anderes"]]), await ordner("ZweimalC", [[3, "Weiteres"]])];
+          const bar = () => d.querySelector("#unifiedToolbarContent global-search-bar");
+          const input = () => bar().shadowRoot.querySelector("input");
+          const inSuche = a => !!a.gFolder && !F.some(f => f.URI == a.gFolder.URI);
+          const treffer = a => inSuche(a) && !a.document.documentElement.hasAttribute("mc-search-stage") && !a.gViewWrapper?.searching &&
+            [...Array(a.gDBView?.rowCount || 0).keys()].map(i => a.gDBView.getMsgHdrAt(i).mime2DecodedSubject).join();
+          const a0 = await toMail(); a0.displayFolder(F[0].URI); await ruhig(500);
+          const tabs = [tm.tabInfo[0]], a = [a0], obs = [];
+          const out = {};
+          try {
+            for (const i of [1, 2]) {
+              const vor = new Set(tm.tabInfo);
+              tm.openTab("mail3PaneTab", { folderURI: F[i].URI, background: false });
+              const tab = await bis(() => tm.tabInfo.find(t => !vor.has(t) && t.mode.name == "mail3PaneTab"), "weiterer Mail-Tab", 8000);
+              tabs.push(tab);
+              a.push(await bis(() => (c => c?.document.documentElement && c.document.__mcPatched && c.gFolder && c.gDBView ? c : null)(tab.chromeBrowser?.contentWindow), "Mail-Ansicht im Tab", 10000));
+              await ruhig(500);
+            }
+            tm.switchToTab(tabs[0]); await ruhig(400); bar().focus(); await ruhig(200);
+            // begonnene Suchen je Tab (die Stufe steht nur während einer Suche an der Ansicht)
+            const begonnen = [0, 0, 0];
+            a.forEach((x, i) => { const o = new x.MutationObserver(r => r.forEach(e => { if (e.oldValue === null) begonnen[i]++; }));
+              o.observe(x.document.documentElement, { attributeFilter: ["mc-search-stage"], attributeOldValue: true }); obs.push(o); });
+            input().value = "zweimalix"; input().dispatchEvent(new w.InputEvent("input", { bubbles: true, composed: true }));
+            for (const [k, i] of PFAD.entries()) { if (k && ABSTAND) await wait(ABSTAND); tm.switchToTab(tabs[i]); }
+            // länger als beide Wartezeiten (je 250 ms): dass nichts geschieht, hat kein eigenes Zeichen
+            await wait(1000);
+            if (PFAD.at(-1)) { out.weg = begonnen.join(); tm.switchToTab(tabs[0]); }
+            await until(() => treffer(a0), 6000); await wait(1000);
+            out.begonnen = begonnen.join(); out.treffer = treffer(a0); out.andere = [inSuche(a[1]), inSuche(a[2])]; out.feld = input().value;
+          } finally {
+            obs.forEach(o => o.disconnect());
+            tm.switchToTab(0); await ruhig(400);
+            if (inSuche(a0)) { bar().focus(); bar().reset(); await until(() => !inSuche(a0), 3000); }
+            tabs.slice(1).forEach(t => { if (tm.tabInfo.includes(t)) tm.closeTab(t); });
+            input().blur(); await ruhig(400);
+          }
+          return out;""" % (json.dumps(pfad), 120 if "120" in fall else 0)) for fall, pfad in faelle.items()}
+        je = {"begonnen": "1,0,0", "treffer": "Zweimalix eins", "andere": [False, False], "feld": "zweimalix"}
+        soll = {fall: {**je, **({"weg": "0,0,0"} if pfad[-1] else {})} for fall, pfad in faelle.items()}
+        falsch = {k: {f: res[k].get(f) for f, v in werte.items() if res[k].get(f) != v} for k, werte in soll.items()}
+        falsch = {k: v for k, v in falsch.items() if v}
+        return not falsch, f"falsch: {falsch}"
+    check("Suche: gleich nach dem Tippen zweimal schnell den Mail-Tab gewechselt: gesucht wird nur im Tab, in dem getippt wurde, und genau einmal", mail_search_tab_twice, results)
+
     def mail_search_address():
         # Suche nach einer Adresse, die in der Karte nicht steht: wie Apple Mail ist der angezeigte Name des Absenders
         # ganz gelb, Wort für Wort (die Lücke bleibt frei); ein Wort aus dem Betreff markiert weiter nur das Wort

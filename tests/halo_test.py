@@ -26195,6 +26195,48 @@ def run_checks(m, version, profile, results):
     check("Schnellfenster: mit eigener Zeitzone in Thunderbird zeigen und speichern Doppelklick, Rechtsklick › New Event, "
           "Monat und „+“ die Uhrzeit dieser Zone am angeklickten Tag (auch Tage mit Zeitumstellung); Vorgabe Systemzone unverändert", quick_zone, results)
 
+    def quick_zone_dst():
+        # Ausfallende Stunde (28.3.2027): die Dauer rechnet nach den Uhren der Zone in Thunderbird, nicht nach denen des
+        # Rechners. New York stellt an dem Tag nicht um (01:30–02:30), Wien schon (01:30–03:30, eine echte Stunde)
+        res = m.js('''
+          const { ExtensionParent } = ChromeUtils.importESModule("resource://gre/modules/ExtensionParent.sys.mjs");
+          const enh = Cu.evalInSandbox("enhancer", ExtensionParent.GlobalManager.getExtension("%s").experimentAPIManager.global);
+          const sys = Services.prefs.getBoolPref("calendar.timezone.useSystemTimezone");
+          const local = Services.prefs.prefHasUserValue("calendar.timezone.local") ? Services.prefs.getStringPref("calendar.timezone.local") : null;
+          const out = {};
+          await toCalendar();
+          try {
+            for (const zone of ["America/New_York", "Europe/Vienna"]) {
+              Services.prefs.setStringPref("calendar.timezone.local", zone);
+              Services.prefs.setBoolPref("calendar.timezone.useSystemTimezone", false);
+              await until(() => cal.dtz.defaultTimezone.tzid == zone, 4000); await ruhig(600);
+              enh.openQuickCreate(w, "event", null, { start: new Date(2027, 2, 28, 1, 30), allDay: false });
+              const p = d.getElementById("mcQuickPanel"); const f = p.__mc;
+              await until(() => p.state == "open", 5000);
+              f.calendar.value = testCalendar().id; f.calendar.dispatchEvent(new w.Event("change"));
+              f.title.value = "Halo Ausfallstunde"; f.title.dispatchEvent(new w.Event("input", { bubbles: true }));
+              const shown = `${f.startDate.value} ${f.startTime.value}-${f.endTime.value}`;
+              p.hidePopup();
+              let it = null;
+              for (let i = 0; i < 40 && !it; i++) { it = (await items("Halo Ausfallstunde"))[0]; if (!it) await wait(100); }
+              await until(() => p.state == "closed", 3000);
+              const hm = x => `${String(x.hour).padStart(2, "0")}:${String(x.minute).padStart(2, "0")}`;
+              out[zone] = [shown, it ? `${hm(it.startDate)}-${hm(it.endDate)}` : null,
+                           it ? (it.endDate.nativeTime - it.startDate.nativeTime) / 60e6 : null];
+              for (const x of await items("Halo Ausfallstunde")) { try { await x.calendar.deleteItem(x); } catch {} }
+            }
+          } finally {
+            Services.prefs.setBoolPref("calendar.timezone.useSystemTimezone", sys);
+            if (local === null) Services.prefs.clearUserPref("calendar.timezone.local");
+            else Services.prefs.setStringPref("calendar.timezone.local", local);
+          }
+          return out;''' % ADDON_ID)
+        ok = res == {"America/New_York": ["2027-03-28 01:30-02:30", "01:30-02:30", 60],
+                     "Europe/Vienna": ["2027-03-28 01:30-03:30", "01:30-03:30", 60]}
+        return ok, f"{res}"
+    check("Schnellfenster: Neuer Termin in der ausfallenden Stunde (28.3.2027 01:30) dauert eine Stunde nach der Uhr der "
+          "Zeitzone in Thunderbird, nicht nach der des Rechners", quick_zone_dst, results)
+
     # Schnellfenster öffnen (Auslöser), auf einem Weg schließen und zählen, was in den Kalendern dazukam
     quick_js = r"""
       const { ExtensionParent } = ChromeUtils.importESModule("resource://gre/modules/ExtensionParent.sys.mjs");

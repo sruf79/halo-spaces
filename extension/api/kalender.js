@@ -2265,12 +2265,14 @@ function endTimeMenu(win, edit, io, host = null) {
     const start = io.start(), end = io.end();
     list.replaceChildren();
     for (let k = 1; k <= 6; k++) {
-      const t = new Date(start.getTime() + k * 30 * 60000);
+      // (io.plus/instant/label: Schnellfenster rechnet in seiner Zeitzone)
+      const t = io.plus ? io.plus(start, k * 30) : new Date(start.getTime() + k * 30 * 60000);
       const item = doc.createXULElement("menuitem");
       item.setAttribute("type", "checkbox");
-      item.setAttribute("label", fmt.format(t));
+      item.setAttribute("label", io.label ? io.label(t) : fmt.format(t));
       item.setAttribute("acceltext", durationText(k * 30));
-      if (t.getTime() == end?.getTime()) {
+      const at = io.instant || (x => x.getTime());
+      if (end && at(t) == at(end)) {
         item.setAttribute("checked", "true");
       }
       item.addEventListener("command", () => io.set(t));

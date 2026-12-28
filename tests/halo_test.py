@@ -7490,6 +7490,8 @@ def reading_checks(m, results):
           const cw = await until(() => [...Services.wm.getEnumerator("msgcompose")].find(x => !known.has(x) && x.gMsgCompose), 8000);
           if (cw) {
             await bis(() => cw.document.getElementById("msgSubject")?.value, "Betreff im Verfassen-Fenster", 6000); await ruhig(1200);
+            // References setzt das Verfassen-Fenster erst nach dem Betreff (beim Aufbau der Antwort): auf den Wert warten, nicht auf eine feste Pause
+            await until(() => cw.gMsgCompose?.compFields?.references, 8000);
             out.compose = { subject: cw.document.getElementById("msgSubject")?.value, refs: cw.gMsgCompose?.compFields?.references || "" };
             cw.gMsgCompose?.compFields && (cw.gContentChanged = false);
             cw.close(); await ruhig(600);

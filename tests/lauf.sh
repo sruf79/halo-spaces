@@ -157,6 +157,7 @@ viertelstunde() { local q=$(( K[TAKT] * 60 )); print $(( ($(jetzt) / q + 1) * q 
 # --- Sperren ---
 SCHLEIFE_LOCK=$NACHT/schleife.lock; [[ -n $TROCKEN ]] && SCHLEIFE_LOCK=$NACHT/schleife-trocken.lock
 LAUF_LOCK=$NACHT/lauf.lock
+export HALO_SCHLEIFE_PID=$$   # K0: mac_belegt (auch in mac-frei.zsh) zählt die eigene lauf.lock nicht als „Nachtlauf“
 # Startzeit ohne doppelte und angehängte Leerzeichen (ps füllt den Tag auf und hängt Leerzeichen an; read kürzt sie)
 lstart() { local a; a=(${="$(ps -o lstart= -p $1 2>/dev/null)"}); print -r -- "${(j: :)a}" }
 sperre_lebt() { local p s; [[ -r $1 ]] || return 1; read -r p s < $1; [[ $p == <-> ]] && kill -0 $p 2>/dev/null && [[ $(lstart $p) == "${(j: :)${=s}}" ]] }

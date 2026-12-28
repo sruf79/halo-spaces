@@ -20524,7 +20524,8 @@ def geraete_block56_checks(m, results):
             const b3 = await bis(() => tm.currentTabInfo == tabB && tm.currentAbout3Pane?.document.readyState == "complete" && tm.currentAbout3Pane, "Tab B gewählt", 6000);
             // (feste Pause, Kommentar: über den Takt von 250 ms hinaus warten, damit eine nicht abgebrochene Suche sichtbar würde)
             await wait(900); await ruhig(400);
-            out.b = { term: enh.mailSearchTerm, ansicht: enh.searchViewId, suchordner: !!enh.isSearchFolder(b3.gFolder), ordner: b3.gFolder?.URI == f.URI };
+            // mailSearchTerm ist vor der ersten Suche der Sitzung undefined (null in Python), danach "": beides „kein Begriff“
+            out.b = { term: enh.mailSearchTerm ?? "", ansicht: enh.searchViewId, suchordner: !!enh.isSearchFolder(b3.gFolder), ordner: b3.gFolder?.URI == f.URI };
             // zurück zu A, weiterer Begriff sucht normal
             tm.switchToTab(0); const a3b = await bis(() => tm.currentTabInfo == tm.tabInfo[0] && tm.currentAbout3Pane, "Tab A wieder", 6000); await ruhig(700);
             tippe("tab");
@@ -20573,7 +20574,11 @@ def geraete_block56_checks(m, results):
             await bis(() => !a3.document.documentElement.hasAttribute("mc-search-stage"), "Suche fertig", 10000);
           } finally {
             try { panel.hidePopup(); } catch {}
+            // Kapsel „Subject|abc“ über ihr × beenden (wie die übrigen Kapsel-Prüfungen); ein leeres „search“ allein lässt sie
+            // stehen, dann zeigten die folgenden Prüfungen jeden Ordner gefiltert (rowCount 0, „Ordner offen“ lief ab)
+            if (caps().length) { bar.shadowRoot.getElementById("mc-caps-clear")?.click(); await until(() => !caps().length, 4000); }
             input.value = ""; bar.dispatchEvent(new w.CustomEvent("search", { detail: "", bubbles: true, composed: true })); await ruhig(800);
+            await until(() => !a3.document.querySelector('#folderTree > li[data-mode="mc-search"]'), 6000);
             await leeren(f);
           }
           return out;""")
@@ -25828,9 +25833,11 @@ def geraete78_checks(m, results):
           } finally { await groesse(1500, 900, 800); }
           return out;""")
         st = res.get("stufen") or []
-        ok = (len(st) >= 4 and st[0]["offen"] and not st[0]["weit"] and st[0]["sicht"]
+        # Im Kalender öffnet das Feld nur, wenn es schmaler ist als offen (searchMayOpen in implementation.js); bei breitem
+        # Fenster steht es schon in voller Breite da und bleibt ohne mc-search-open – dann Umschaltung sichtbar, nicht verdeckt
+        ok = (len(st) >= 4 and not st[0]["weit"] and st[0]["sicht"]
               and any(s["offen"] and s["weit"] and not s["sicht"] for s in st)
-              and all(s["offen"] and not s["ueberdeckt"] for s in st)
+              and all((s["offen"] or (not s["weit"] and s["sicht"])) and not s["ueberdeckt"] for s in st)
               and all(not s["nach"]["offen"] and not s["nach"]["weit"] and s["nach"]["sicht"] for s in st))
         return ok, f"{res}"
     check("Kalender: Suchfeld öffnen blendet die Umschaltung Tag/Woche/Monat nur aus, wenn der Platz nicht reicht, nichts überdeckt sie, nach dem Schließen ist sie wieder da (von breit bis schmal)", suche_kalender_umschalter, results)
@@ -26127,8 +26134,10 @@ def geraete78_checks(m, results):
           let qp = await oeffnen(); if (!qp) return { offen: false, sichtbar: d.visibilityState };
           const out = { offen: true };
           try {
+            // Datum und Zeit stehen nur im aufgeklappten Fenster (wie expand() in GN2_JS)
+            const auf = async (q, f) => { if (!q.querySelector(".mc-qc[data-expanded]")) { f.summary.click(); await ruhig(500); } };
             let f = qp.__mc, wurzel = qp.querySelector(".mc-qc");
-            f.segTask.click(); await ruhig(300);
+            f.segTask.click(); await ruhig(300); await auf(qp, f);
             if (!f.hasDue.checked) f.hasDue.click(); await ruhig(200);
             f.dueTime.value = ""; f.dueDate.dispatchEvent(new w.Event("change", { bubbles: true })); await ruhig(300);
             const edit = () => qp.querySelector(".mc-td .mc-time-edit");
@@ -26138,7 +26147,7 @@ def geraete78_checks(m, results):
               knopf: vis(f.addTime), zeitfeld: !!edit() && vis(edit()), fokus: !!d.activeElement?.classList?.contains("mc-time-seg"), ort: qp.contains(d.activeElement) };
             await shutPop(qp); await ruhig(400);
             qp = await oeffnen();
-            if (qp) { f = qp.__mc; wurzel = qp.querySelector(".mc-qc"); f.segTask.click(); await ruhig(300); if (!f.hasDue.checked) f.hasDue.click(); await ruhig(300);
+            if (qp) { f = qp.__mc; wurzel = qp.querySelector(".mc-qc"); f.segTask.click(); await ruhig(300); await auf(qp, f); if (!f.hasDue.checked) f.hasDue.click(); await ruhig(300);
               out.neu = { merker: wurzel.hasAttribute("data-due-notime"), knopf: vis(f.addTime), zeit: f.dueTime.value, zeitfeld: !!qp.querySelector(".mc-td .mc-time-edit") && vis(qp.querySelector(".mc-td .mc-time-edit")) }; }
           } finally { await shutPop(d.getElementById("mcQuickPanel")); }
           return out;""")
@@ -26277,9 +26286,11 @@ def geraete_nachtrag2_checks(m, results):
           const oeffnen = async f => { f.catBtn.click(); const mn = await bis(() => { const x = d.getElementById("mcQuickCatMenu"); return x.state == "open" && x; }, "Kategorien-Menü offen", 4000); await ruhig(200); return mn; };
           let q;
           try {
-            let f; [q, f] = await neu("event");
+            // zugeklappt vor dem Aufklappen messen: die Zusammenfassung klappt nur auf, nie zu (expand in kalenderfenster.js)
+            enh.openQuickCreate(w, "event"); q = await offen(); let f = q.__mc; set(f.calendar, testCalendar().id); await ruhig(300);
+            out.collapsed = sicht(f.catCard);
+            await expand(f);
             out.card = { expanded: sicht(f.catCard), text: f.catText.textContent };
-            f.summary.click(); await ruhig(400); out.collapsed = sicht(f.catCard); f.summary.click(); await ruhig(400);
             title(f, T[0]);
             let mn = await oeffnen(f);
             const it = menuItems().filter(x => x.localName == "menuitem");
@@ -26572,7 +26583,10 @@ def geraete_nachtrag2_checks(m, results):
             await bis(() => drawn().join() == o0.join(), "zurück", 4000); await still();
             out.zurueck = drawn().join() == o0.join(); out.prefLeer = Services.prefs.getStringPref(PREF, "") == "";
             // Rand: oben ↑ und unten ↓ ohne Wirkung
-            out.randOben = taste(erste, "ArrowUp") === true; out.randUnten = taste(letzte, "ArrowDown") === true; await still();
+            // (der Hörer nimmt Alt+Pfeil immer mit preventDefault, auch am Rand – sonst wanderte Thunderbirds Fokus weiter,
+            // implementation.js onOrderKey): „nichts“ heißt Fokus bleibt am Symbol, Reihenfolge und Einstellung unverändert
+            taste(erste, "ArrowUp"); await still(); out.randOben = d.activeElement?.id == erste.id;
+            taste(letzte, "ArrowDown"); await still(); out.randUnten = d.activeElement?.id == letzte.id;
             out.randUnveraendert = drawn().join() == o0.join() && Services.prefs.getStringPref(PREF, "") == "";
             // AltGr: weder AltGraph-Taste noch Strg+Alt verschieben
             out.altgrFrei = taste(erste, "ArrowDown", { modifierAltGraph: true }) === true;

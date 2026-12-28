@@ -15840,7 +15840,7 @@ def calendar_checks(m, results):
             if (l.length) return l; await wait(100); } return []; };
           const wall = dt => { if (!dt) return null; const x = dt.isDate ? dt : dt.getInTimezone(cal.dtz.defaultTimezone);
             return [x.year, x.month + 1, x.day, x.isDate ? null : x.hour, x.isDate ? null : x.minute]; };
-          const shut = async x => { if (x?.iw) x.iw.gConfirmCancel = false; if (x?.dw && !x.dw.closed) { x.dw.close(); await till(() => x.dw.closed, 4000); } };
+          const shutDlg = async x => { if (x?.iw) x.iw.gConfirmCancel = false; if (x?.dw && !x.dw.closed) { x.dw.close(); await till(() => x.dw.closed, 4000); } };
           const cmdOff = dw => ["cmd_save", "cmd_accept"].map(id => dw.document.getElementById(id)?.getAttribute("disabled") == "true");
           const Y = cal.dtz.now().year + 1;
           const at = (y, mo, dd, h, mi) => { const s = cal.dtz.now(); s.isDate = false; s.second = 0; s.day = 1; s.year = y; s.month = mo; s.day = dd; s.hour = h; s.minute = mi; return s; };
@@ -15860,7 +15860,7 @@ def calendar_checks(m, results):
                   const alm = td?.getAlarms()[0];
                   out.a = td ? { due: wall(td.dueDate), entry: wall(td.entryDate), rule: td.recurrenceInfo?.getRecurrenceItems().map(r => r.type || r.icalProperty?.icalString?.trim()),
                     alarm: alm ? [alm.related == Ci.calIAlarm.ALARM_RELATED_END ? "end" : alm.related == Ci.calIAlarm.ALARM_RELATED_START ? "start" : "abs", alm.offset?.inSeconds] : null } : null; } } }
-            for (const x of open.splice(0)) await shut(x);
+            for (const x of open.splice(0)) await shutDlg(x);
             // (b) ganztägiger Termin → Aufgabe am selben Tag ohne Uhrzeit
             { const s = at(Y, 0, 21, 0, 0); s.isDate = true; const en = s.clone(); en.day += 1;
               const ev = new CalEvent(); ev.title = "Halo Umschalten Ganztag"; ev.calendar = c; ev.startDate = s; ev.endDate = en;
@@ -15868,7 +15868,7 @@ def calendar_checks(m, results):
               if (e2.iw) { const t2 = await switchTo(e2.dw, 1); open.push(t2);
                 if (t2.iw) { t2.iw.onCommandSave(false); const td = (await stored("Halo Umschalten Ganztag", "isTodo"))[0];
                   out.b = td ? { due: wall(td.dueDate), isDate: !!td.dueDate?.isDate } : null; } } }
-            for (const x of open.splice(0)) await shut(x);
+            for (const x of open.splice(0)) await shutDlg(x);
             // (c) neue Aufgabe fällig morgen 9:00 → Termin 9:00 bis 10:00
             { const due = cal.dtz.now(); due.day += 1; due.hour = 9; due.minute = 0; due.second = 0;
               const todo = new CalTodo(); todo.title = "Halo Umschalten Aufgabe"; todo.calendar = c; todo.dueDate = due;
@@ -15877,7 +15877,7 @@ def calendar_checks(m, results):
               if (t3.iw) { const e3 = await switchTo(t3.dw, 0); open.push(e3);
                 if (e3.iw) { e3.iw.onCommandSave(false); const ev = (await stored("Halo Umschalten Aufgabe", "isEvent"))[0];
                   out.c = ev ? { start: wall(ev.startDate), end: wall(ev.endDate), want: wall(due) } : null; } } }
-            for (const x of open.splice(0)) await shut(x);
+            for (const x of open.splice(0)) await shutDlg(x);
             // (f) „Erinnerung für Aufgaben: an“, Termin heute 00:15 (liegt vorbei) → Aufgabe mit Start nicht nach der Fälligkeit
             const now = cal.dtz.now();
             out.f_skip = now.hour == 0 && now.minute < 30;
@@ -15892,7 +15892,7 @@ def calendar_checks(m, results):
                   t4.iw.onCommandSave(false); const td = (await stored("Halo Umschalten Wecker", "isTodo"))[0];
                   out.f = td ? { saved: true, order: !td.entryDate || !td.dueDate || td.entryDate.compare(td.dueDate) <= 0 } : { saved: false }; } } }
           } finally {
-            for (const x of open) await shut(x);
+            for (const x of open) await shutDlg(x);
             if (onBefore === null) P.clearUserPref(ON); else P.setIntPref(ON, onBefore);
             await ruhig(300);
             for (const it of await c.getItemsAsArray(Ci.calICalendar.ITEM_FILTER_ALL_ITEMS, 0, null, null))
@@ -23375,18 +23375,25 @@ def server_checks(m, results):
             mid = "srv-remind-einmal@example.invalid"
             servers.imap.add("INBOX", f"From: Clara <clara@example.invalid>\nTo: Halo Test <halo@example.invalid>\nSubject: Einmal zurück\n"
                              f"Date: Sat, 24 Oct 2026 11:30:00 +0200\nMessage-ID: <{mid}>\n\nErinnerungsprobe einmal.\n", flags=["\\Seen"])
-            res = m.js(remind_js(r"""
-              const a3 = await toMail(); a3.displayFolder(inbox.URI);
-              const hdr = await bis(() => hdrIn(inbox), "Mail im Posteingang", 15000);
-              await R.remind([hdr], new Date(Date.now() + 3600000));
-              const out = { weg: !!(await until(() => hdrIn(box()) && !hdrIn(inbox), 15000)), eintraegeWeg: eintraege().length };
-              out.zurueck = await zurueckholen();
-              await R.check(); await wait(1500);  // zweiter Durchlauf: es soll nichts mehr geschehen
-              await R.check(); await wait(1500);  // dritter Durchlauf ebenso
-              const h = hdrIn(inbox);
-              Object.assign(out, { ungelesen: h ? !h.isRead : null, inBox: !!hdrIn(box()), eintraegeDanach: eintraege().length });
-              return out;""", mid))
-            kopien = server_kopien(mid)
+            try:
+                res = m.js(remind_js(r"""
+                  const a3 = await toMail(); a3.displayFolder(inbox.URI);
+                  const hdr = await bis(() => hdrIn(inbox), "Mail im Posteingang", 15000);
+                  await R.remind([hdr], new Date(Date.now() + 3600000));
+                  const out = { weg: !!(await until(() => hdrIn(box()) && !hdrIn(inbox), 15000)), eintraegeWeg: eintraege().length };
+                  out.zurueck = await zurueckholen();
+                  await R.check(); await wait(1500);  // zweiter Durchlauf: es soll nichts mehr geschehen
+                  await R.check(); await wait(1500);  // dritter Durchlauf ebenso
+                  const h = hdrIn(inbox);
+                  Object.assign(out, { ungelesen: h ? !h.isRead : null, inBox: !!hdrIn(box()), eintraegeDanach: eintraege().length });
+                  return out;""", mid))
+                kopien = server_kopien(mid)
+            finally:
+                # aufräumen wie remind_twice_fast, auch im Fehlerfall: Mail zurück, Eintrag weg (spätere Prüfungen erwarten eine leere Liste)
+                m.js(remind_js(r"""
+                  if (eintraege().length) await zurueckholen();
+                  Services.prefs.setStringPref("extensions.mailcards.reminders", JSON.stringify(R.list().filter(e => e.id != ID)));
+                  return 1;""", mid))
             # (ob die Mail noch in „Remind Me“ liegt, entscheidet der Server, nicht die Übersicht des Ordners im Programm)
             ok = (res.get("weg") and res.get("eintraegeWeg") == 1 and res.get("zurueck") and res.get("ungelesen")
                   and res.get("eintraegeDanach") == 0 and list(kopien) == ["INBOX"] and len(kopien["INBOX"]) == 1)
@@ -25241,6 +25248,9 @@ def loeschen_checks(m, results):
         # verkleinerte den Bereich – die Listen werden genau verglichen
         res = m.js(LOESCH_JS + r"""
           const L = await kopienLage("LoT"); const out = {};
+          // Ausgangszustand auch im Fehlerfall: Leseansicht wie vorher, keine Auswahl
+          const leseVor = !!a3.paneLayout?.messagePaneVisible;
+          try {
           const nach = async () => [...L.gewaehlt(), (await stimmig()).ok];
           baum.selectedIndex = L.zeile("a"); await stimmig(); baum.table.body.focus();
           out.pfeile = [];
@@ -25255,7 +25265,11 @@ def loeschen_checks(m, results):
           const druck = tastatur();
           baum.selectedIndex = L.zeile("a"); await stimmig(); baum.focus(); await ruhig(300); out.leer = [];
           for (let n = 0; n < 2; n++) { const vor = baum.selectedIndex; druck(" ", "Space", 32); await until(() => baum.selectedIndex != vor, 3000); out.leer.push(await nach()); }
-          baum.selectedIndex = -1; await ruhig(300);
+          } finally {
+            baum.selectedIndex = -1;
+            if (!!a3.paneLayout?.messagePaneVisible != leseVor) w.goDoCommand("cmd_toggleMessagePane");
+            await ruhig(300);
+          }
           return out;""")
         soll = {"pfeile": [["K", True], ["B", True], ["K", True], ["A", True]],
                 "umschalt": [["A", "K"], ["A", "K", "B"], ["A", "K", "B", "C"], ["A", "K", "B"]],
@@ -25271,12 +25285,14 @@ def loeschen_checks(m, results):
         # schon bei Thunderbird allein, zählt nur der Sprung darüber hinaus
         res = m.js(LOESCH_JS + r"""
           const messen = async L => { const last = V().rowCount - 1;
+            try {
             baum.selectedIndex = L.zeile("a"); await stimmig();
             baum.scrollToIndex(last); await ruhig(400); await stabil(() => baum.scrollTop); const vor = baum.scrollTop;
             cmd("cmd_selectAll"); await ruhig(700); await stabil(() => baum.scrollTop);
             const r = { vor: Math.round(vor), nach: Math.round(baum.scrollTop), alle: baum.selectedIndices.length,
                         kopien: baum.selectedIndices.filter(kopieAt).length, zeilen: V().rowCount };
-            baum.selectedIndex = -1; await ruhig(300); return r; };
+            return r;
+            } finally { baum.selectedIndex = -1; await ruhig(300); } };  // keine Auswahl, auch im Fehlerfall
           return { mit: await messen(await kopienLage("LoS", { mehr: 40 })), ohne: await messen(await kopienLage("LoO", { mehr: 40, ohneKopie: true })) };""")
         mit, ohne_ = res.get("mit") or {}, res.get("ohne") or {}
         grund = abs(ohne_.get("nach", 0) - ohne_.get("vor", 0))
@@ -25294,7 +25310,11 @@ def loeschen_checks(m, results):
         m.cmd("WebDriver:SetTimeouts", {"script": 150000})
         warn = m.js('return [Services.prefs.getBoolPref("mail.warn_on_collapsed_thread_operation", true), Services.prefs.getBoolPref("mail.warn_on_delete_from_trash", true)];')
         try:
-            res = m.js(LOESCH_JS + r"""
+            # Rückfragen öffnen sich mitten im Skript; solange eine offen ist, antwortet Marionette nicht und gibt null
+            # zurück (wie prompt_title): Ablauf im Fenster per Zeitgeber starten, Ergebnis danach in w.__mcHg abholen
+            m.js(LOESCH_JS + r"""
+          w.__mcHg = null;
+          w.setTimeout(() => (async () => {
           Services.prefs.setBoolPref("mail.warn_on_collapsed_thread_operation", true);
           Services.prefs.setBoolPref("mail.warn_on_delete_from_trash", true);
           const T = "LoU" + lnr(), t0 = Date.now() - 7200000, um = n => new Date(t0 - n * 60000);
@@ -25346,7 +25366,21 @@ def loeschen_checks(m, results):
           const ip = wurzel("p1");
           out.d = { p: keys(muell).filter(x => x[0] == "p"), fragen: rf.zahl, zu: ip >= 0 && V().isContainer(ip) && !V().isContainerOpen(ip) };
           baum.selectedIndex = -1; await ruhig(300);
-          return out;""")
+          return out;
+          })().then(r => { w.__mcHg = r; }, e => { w.__mcHg = { fehler: String(e) }; }), 0);
+          return 1;""")
+            res, bis_t = None, time.time() + 150
+            while time.time() < bis_t:
+                try:
+                    res = m.js("return w.__mcHg;")
+                except Exception:
+                    res = None
+                if isinstance(res, dict):
+                    break
+                time.sleep(0.25)  # Abholen in festen Schritten wie prompt_title (Rückfrage kann Marionette kurz anhalten)
+            m.js("delete w.__mcHg; return 1;")
+            if not isinstance(res, dict):
+                return False, f"kein Ergebnis aus dem Fenster: {res!r}"
         finally:
             m.js('Services.prefs.setBoolPref("mail.warn_on_collapsed_thread_operation", %s); Services.prefs.setBoolPref("mail.warn_on_delete_from_trash", %s); return 1;'
                  % ("true" if (warn or [True, True])[0] else "false", "true" if (warn or [True, True])[1] else "false"))
@@ -25422,7 +25456,11 @@ def loeschen_checks(m, results):
         # löschen keine Mail und fragen nichts; nach einem Mausklick auf den Pfeil kommt höchstens die Ordner-Rückfrage
         # (abgebrochen), keine Mail verschwindet. Gegenprobe: dieselbe Taste in der Mailliste löscht die gewählte Mail –
         # die Taste erreicht also Thunderbirds Löschbefehl; ohne den Bau löschte sie auch vom Pfeil aus
-        res = m.js(LOESCH_JS + r"""
+        # Rückfragen öffnen sich mitten im Skript; solange eine offen ist, antwortet Marionette nicht und gibt null
+        # zurück (wie prompt_title): Ablauf im Fenster per Zeitgeber starten, Ergebnis danach in w.__mcHg abholen
+        m.js(LOESCH_JS + r"""
+          w.__mcHg = null;
+          w.setTimeout(() => (async () => {
           const T = "LoP" + lnr(), t0 = Date.now() - 3600000;
           const f = await folder(T, ["x", "y", "z"].map((k, i) => ({ id: `${T}-${k}`, from: "Lena Probe <lena@example.invalid>", subject: `${T} Pfeil ${k}`, date: new Date(t0 - i * 60000), read: true })));
           await showFolder(f); await asCards(); a3.gViewWrapper.showUnthreaded = true; await ruhig(400);
@@ -25434,11 +25472,12 @@ def loeschen_checks(m, results):
           const aktiv0 = [...a3.folderPane.activeModes];
           if (!aktiv0.includes("smart")) { a3.folderPane.activeModes = [...aktiv0, "smart"];
             await until(() => tree.querySelector(':scope > li[data-mode="smart"] .mc-mode-twisty')?.getBoundingClientRect().width, 6000); await ruhig(400); }
+          try {  // Abschnitte und Auswahl wie vorher, auch im Fehlerfall (finally am Ende)
           const modes = [...tree.querySelectorAll(":scope > li[data-mode]")].filter(li => li.dataset.mode != "mc-search" && li.querySelector(".mc-mode-twisty")?.getBoundingClientRect().width);
           // möglichst ein Abschnitt ohne den Testordner (Zuklappen soll die gewählte Zeile nicht verstecken)
           const li = modes.find(x => ![...x.querySelectorAll("li")].some(y => y.uri == f.URI)) || modes[0];
           const tw = li?.querySelector(".mc-mode-twisty");
-          if (!tw) { a3.folderPane.activeModes = aktiv0; return { fehlt: "Pfeil" }; }
+          if (!tw) return { fehlt: "Pfeil" };
           const druck = tastatur(), out = { vorher };
           let rf = rueckfragen(false);
           try { tw.focus(); await ruhig(200); out.fokus = a3.document.activeElement == tw || !!a3.document.activeElement?.closest?.(".mc-mode-twisty");
@@ -25458,8 +25497,22 @@ def loeschen_checks(m, results):
           rf = rueckfragen(false);
           try { druck("Delete", "Delete", 46); await until(() => zahl() < vorher.n, 4000); await ruhig(600); } finally { rf.ende(); }
           out.gegenprobe = { n: zahl(), weg: ![...f.messages].some(h => kurz(h) == vorher.sel) };
-          baum.selectedIndex = -1; a3.folderPane.activeModes = aktiv0; await ruhig(300);
-          return out;""")
+          return out;
+          } finally { baum.selectedIndex = -1; a3.folderPane.activeModes = aktiv0; await ruhig(300); }
+          })().then(r => { w.__mcHg = r; }, e => { w.__mcHg = { fehler: String(e) }; }), 0);
+          return 1;""")
+        res, bis_t = None, time.time() + 60
+        while time.time() < bis_t:
+            try:
+                res = m.js("return w.__mcHg;")
+            except Exception:
+                res = None
+            if isinstance(res, dict):
+                break
+            time.sleep(0.25)  # Abholen in festen Schritten wie prompt_title (Rückfrage kann Marionette kurz anhalten)
+        m.js("delete w.__mcHg; return 1;")
+        if not isinstance(res, dict):
+            return False, f"kein Ergebnis aus dem Fenster: {res!r}"
         v, t, mo, g = res.get("vorher") or {}, res.get("taste") or {}, res.get("maus") or {}, res.get("gegenprobe") or {}
         ok = (res.get("fokus") is True and t.get("n") == v.get("n") == 3 and t.get("sel") == v.get("sel") and t.get("fragen") == 0
               and mo.get("n") == 3 and mo.get("sel") == v.get("sel") and mo.get("fragen", 9) <= 1 and mo.get("ordner") is True
@@ -25609,6 +25662,9 @@ def loeschen_checks(m, results):
           await showFolder(f); await asCards(); a3.gViewWrapper.showUnthreaded = true;
           a3.gViewWrapper.sort(Ci.nsMsgViewSortType.byDate, Ci.nsMsgViewSortOrder.descending); await ruhig(600);
           const zeile = k => [...Array(V().rowCount).keys()].find(i => kurz(hAt(i)) == `${T}-${k}`) ?? -1;
+          const ctx = a3.document.getElementById("mailContext");
+          // Ausgangszustand auch im Fehlerfall: Menü zu, keine Auswahl
+          try {
           baum.selectedIndex = zeile("m1"); await stimmig();
           const row = await until(() => baum.getRowAtIndex(zeile("m2")), 3000);
           if (!row) return { fehlt: "Zeile M2" };
@@ -25617,7 +25673,7 @@ def loeschen_checks(m, results):
           if (typeof ev.initNSMouseEvent != "function") return { fehlt: "initNSMouseEvent" };
           ev.initNSMouseEvent("contextmenu", true, true, a3, 0, Math.round(a3.mozInnerScreenX + x), Math.round(a3.mozInnerScreenY + y), x, y,
             false, false, false, false, 0, null, 0, 5);
-          const ctx = a3.document.getElementById("mailContext"), out = { quelle: ev.mozInputSource, taste: ev.button };
+          const out = { quelle: ev.mozInputSource, taste: ev.button };
           (row.querySelector("td") || row).dispatchEvent(ev);
           await until(() => ctx.state == "open", 3000); out.menue = ctx.state;
           out.gewaehlt = baum.selectedIndices.map(i => kurz(hAt(i)).slice(T.length + 1));
@@ -25625,8 +25681,8 @@ def loeschen_checks(m, results):
           if (ctx.state == "open" && del && !del.hidden && !del.disabled) ctx.activateItem(del); else if (ctx.state == "open") ctx.hidePopup();
           await until(() => [...f.messages].length < 2, 5000); await ruhig(600);
           out.ordner = ids(f).map(x => x.slice(T.length + 1)); out.papierkorb = ids(muell).filter(x => x.startsWith(T + "-")).map(x => x.slice(T.length + 1));
-          baum.selectedIndex = -1; await ruhig(300);
-          return out;""")
+          return out;
+          } finally { if (ctx.state != "closed") ctx.hidePopup(); baum.selectedIndex = -1; await ruhig(300); }""")
         ok = (res.get("quelle") == 5 and res.get("taste") == 0 and res.get("menue") == "open" and res.get("gewaehlt") == ["m2"]
               and res.get("ordner") == ["m1"] and res.get("papierkorb") == ["m2"])
         return ok, f"{res}"
@@ -26279,7 +26335,7 @@ def geraete_nachtrag2_checks(m, results):
 
     def n18_escape():
         # N18 Schritt 2: Escape schließt nur das Kategorien-Menü, nicht das Schnellfenster (sonst legte das Schließen einen
-        # Termin an). Annahme: windowUtils.sendKeyEvent erreicht das offene Menü wie eine echte Taste (nur der Lauf klärt es)
+        # Termin an). Escape über nsITextInputProcessor wie eine echte Taste (windowUtils.sendKeyEvent gibt es nicht)
         res = m.js(GN2_JS + r"""
           const PREF = "calendar.categories.names", had = Services.prefs.prefHasUserValue(PREF), old = had ? Services.prefs.getStringPref(PREF) : null;
           Services.prefs.setStringPref(PREF, "Halo Eins,Halo Zwei");
@@ -26289,8 +26345,10 @@ def geraete_nachtrag2_checks(m, results):
             title(f, "Halo Kat Escape");
             f.catBtn.click();
             const mn = await bis(() => { const x = d.getElementById("mcQuickCatMenu"); return x.state == "open" && x; }, "Menü offen", 4000);
-            const key = t => w.windowUtils.sendKeyEvent(t, 27, 0, 0);
-            key("keydown"); key("keypress"); key("keyup");
+            const tip = Cc["@mozilla.org/text-input-processor;1"].createInstance(Ci.nsITextInputProcessor);
+            tip.beginInputTransactionForTests(w);
+            const ESC = new w.KeyboardEvent("", { key: "Escape", code: "Escape", keyCode: 27 });
+            tip.keydown(ESC); tip.keyup(ESC);
             await bis(() => mn.state == "closed", "Menü zu", 3000).catch(() => {});
             await ruhig(300);
             out.menu = mn.state; out.panel = q.state;
@@ -44287,13 +44345,15 @@ Neu
           w.__mcSeitenZiel = ziel?.uri;
           return { offen: !acc.classList.contains("collapsed"), gewaehlt: tree.selectedRow == acc, fokus: ad.activeElement == tree,
                    ziel: ziel?.uri, scharf: kinder[0] != ziel, erste: kinder[0]?.uri, sichtbar: kinder.filter(shown).length, alle: kinder.length };""")
-        loesch_taste(m, "ArrowRight")
-        nach = m.js(r"""
-          const a3 = tm.currentAbout3Pane, tree = a3.document.getElementById("folderTree");
-          await until(() => tree.selectedRow?.uri == w.__mcSeitenZiel && a3.gFolder?.URI == w.__mcSeitenZiel, 3000); await ruhig(600);
-          const r = tree.selectedRow?.querySelector(":scope > .container")?.getBoundingClientRect();
-          const out = { zeile: tree.selectedRow?.uri, ordner: a3.gFolder?.URI, sichtbar: !!r && r.width > 0 && r.height > 0 };
-          delete w.__mcSeitenZiel; return out;""")
+        try:
+            loesch_taste(m, "ArrowRight")
+            nach = m.js(r"""
+              const a3 = tm.currentAbout3Pane, tree = a3.document.getElementById("folderTree");
+              await until(() => tree.selectedRow?.uri == w.__mcSeitenZiel && a3.gFolder?.URI == w.__mcSeitenZiel, 3000); await ruhig(600);
+              const r = tree.selectedRow?.querySelector(":scope > .container")?.getBoundingClientRect();
+              return { zeile: tree.selectedRow?.uri, ordner: a3.gFolder?.URI, sichtbar: !!r && r.width > 0 && r.height > 0 };""")
+        finally:
+            m.js("delete w.__mcSeitenZiel; return 1;")  # Merker weg, auch im Fehlerfall
         ok = (res["offen"] and res["gewaehlt"] and res["fokus"] and res["ziel"]
               and nach["zeile"] == res["ziel"] and nach["ordner"] == res["ziel"] and nach["sichtbar"])
         return ok, f"vorher {res}; nach Pfeil rechts {nach}"

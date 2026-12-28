@@ -41557,6 +41557,73 @@ Neu
         return ok, f"{res}"
     check("Einstellungen minimalistisch: Abhängiges erst bei Bedarf, keine leere Überschrift (GitHub #58), ohne die am 17.11.2026 entfernten Optionen, Fehlerbehebung mit Offline-Kopie, Knopf „Reset“ für die Reihenfolge der Bereiche und Protokoll, Gruppen „Appearance & Spaces“ (Lichtschein, Design ohne Flackern), Mail, Calendar, Fifth space zuerst, Wahl des fünften Platzes mit Adresse erst bei Website, Ort fürs Wetter als Auswahlmenü mit Zustand, Einzelheiten im ⓘ, Fehlerbehebung eingeklappt", options_minimal, results)
 
+    def options_two_pages():
+        # Zwei offene Einstellungsseiten an der echten Schnittstelle (im Testfenster nachgereicht), eine Vorgabe gesperrt:
+        # ein Klick auf einer Seite gilt nach dem Fokus auch auf der anderen; der Schalter der Seite im Hintergrund, den der
+        # Klick trifft, der ihr den Fokus gibt, bleibt stehen (der beim Fokus gelesene Stand ist dann veraltet)
+        res = m.js(r'''
+          const { ExtensionParent } = ChromeUtils.importESModule("resource://gre/modules/ExtensionParent.sys.mjs");
+          const g = ExtensionParent.GlobalManager.getExtension("%s").experimentAPIManager.global;
+          const api = Cu.evalInSandbox("mailCards.prototype.getAPI({})", g).mailCards;
+          const P = "extensions.mailcards.", LOCK = "mail.dark-reader.enabled", GLOW = P + "sidebarGlow";
+          const halten = new WeakMap(); // Seite → zurückgehaltene Antworten von getSettings
+          const obs = { observe(doc) {
+            if (!doc.location?.href.startsWith("resource://mailcards/options/options.html")) return;
+            const win = doc.defaultView;
+            const antwort = fn => new win.Promise(Cu.exportFunction((ok, nein) => {
+              fn().then(v => ok(v === undefined ? v : Cu.cloneInto(v, win)), () => nein());
+            }, win));
+            win.wrappedJSObject.browser = Cu.cloneInto({ mailCards: {
+              getSettings: () => antwort(async () => {
+                const stand = await api.getSettings(), gate = halten.get(win);
+                if (gate) await new Promise(r => gate.push(r));
+                return stand;
+              }),
+              getTranslations: () => antwort(() => api.getTranslations()),
+              setSetting: (k, v) => antwort(() => api.setSetting(k, v)),
+              getPendingUpdate: () => antwort(async () => null) } }, win, { cloneFunctions: true });
+          } };
+          Services.obs.addObserver(obs, "document-element-inserted");
+          Services.prefs.lockPref(LOCK);
+          const seiten = [], out = {};
+          try {
+            for (let i = 0; i < 2; i++) {
+              const ow = w.openDialog("resource://mailcards/options/options.html", "", "chrome,dialog=no,width=700,height=900");
+              seiten.push(ow);
+              await bis(() => ow.document?.getElementById("s-sidebarGlow"), "Einstellungsseite " + i, 8000);
+            }
+            const [a, b] = seiten, el = (s, id) => s.document.getElementById("s-" + id);
+            const fokus = s => s.dispatchEvent(new s.FocusEvent("focus"));
+            await ruhig(400);
+            const vorgabe = Services.prefs.getDefaultBranch("").getBoolPref(LOCK);
+            out.gesperrt = seiten.map(s => [el(s, "darkMessages").disabled, el(s, "darkMessages").checked == vorgabe, el(s, "sidebarGlow").disabled]);
+            el(a, "sidebarGlow").click();
+            await bis(() => !Services.prefs.getBoolPref(GLOW, true), "Seite A gespeichert", 3000);
+            fokus(b);
+            await bis(() => !el(b, "sidebarGlow").checked, "Seite B liest beim Fokus neu", 3000);
+            out.folgt = el(b, "darkMessages").disabled;
+            // Fokus und Klick zugleich auf Seite B: Antwort zum Lesen erst nach dem Speichern
+            el(b, "sidebarGlow").blur();
+            const gate = []; halten.set(b, gate);
+            fokus(b);
+            await bis(() => gate.length >= 1, "Lesen läuft", 3000);
+            el(b, "sidebarGlow").click(); el(b, "sidebarGlow").blur();
+            await bis(() => Services.prefs.getBoolPref(GLOW, true), "Seite B gespeichert", 3000);
+            halten.delete(b); gate.splice(0).forEach(r => r());
+            await ruhig(500);
+            out.klick = [el(b, "sidebarGlow").checked, Services.prefs.getBoolPref(GLOW, true), el(b, "darkMessages").disabled];
+          } finally {
+            Services.obs.removeObserver(obs, "document-element-inserted");
+            for (const s of seiten) s.close();
+            Services.prefs.unlockPref(LOCK);
+            Services.prefs.clearUserPref(GLOW);
+            w.focus();
+          }
+          return out;''' % ADDON_ID)
+        ok = res == {"gesperrt": [[True, True, False]] * 2, "folgt": True, "klick": [True, True, True]}
+        return ok, f"{res}"
+    check("Einstellungen: zwei offene Seiten mit gesperrter Vorgabe – Gesperrtes ausgegraut, die andere Seite liest beim Fokus neu, ein Klick beim Zurückkehren wird nicht zurückgedreht", options_two_pages, results)
+
     def pref_discard_to():
         # Ziel beim Wischen: gespeichert und geprüft, aber noch ohne Zeile (kommt mit dem Wischen)
         res = m.js('''

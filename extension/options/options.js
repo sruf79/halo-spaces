@@ -78,9 +78,11 @@ function showValue(control, value) {
 // Vorgabe, Fehler). Textfelder (Adresse) fasst das Speichern nie an: die Erweiterung liefert den
 // bereinigten Wert, der nie gleich dem Getippten ist, und man tippt womöglich gerade weiter;
 // ohne Fehler gilt das als gespeichert, settings bekommt den gelieferten Wert
+let saveStarts = 0; // begonnene Speichervorgänge (syncFromStore)
 function saveRow(row, badge, getControl) {
   const textField = row.type == "url";
   return async value => {
+    saveStarts++;
     const res = await applySetting(settings, (k, v) => api.setSetting(k, v), row.key, value);
     const control = getControl();
     if (control && !res.ok && !textField) showValue(control, res.value);
@@ -119,14 +121,18 @@ function urlField(row, id, save) {
   return { input, status };
 }
 
-// Fokus kehrt zurück (z. B. von einer zweiten offenen Seite): Schalter und Auswahlen neu lesen
+// Fokus kehrt zurück (z. B. von einer zweiten offenen Seite): Schalter und Auswahlen neu lesen.
+// Beginnt währenddessen ein Speichern (Klick auf einen Schalter der Seite im Hintergrund), ist
+// der gelesene Stand veraltet und wird verworfen
 async function syncFromStore() {
+  const seen = saveStarts;
   let fresh;
   try {
     fresh = await api.getSettings();
   } catch {
     return;
   }
+  if (seen != saveStarts) return;
   for (const [key, control] of Object.entries(controls)) {
     if (!(key in fresh) || !control.isConnected || document.activeElement == control) continue;
     settings[key] = fresh[key];

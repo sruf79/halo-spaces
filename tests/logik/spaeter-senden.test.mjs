@@ -1456,3 +1456,62 @@ test("Später senden: ist das Fenster zwischen fertiger Mail und Entwurf trotzde
   assert.equal(await w.SendLater.schedule(w.win, new Date(Date.now() + 3600000)), false);
   assert.deepEqual([w.lokal.mails.map(m => m.raw), w.hinweise.length, w.dateien.size, w.gesendet, w.postausgang.mails.length], [[FERTIG], 1, 0, [], 0]);
 });
+
+// Beenden mit geänderter geplanter Mail: Thunderbirds Beobachter der Verfassen-Fenster (fragt ComposeCanClose),
+// Beenden und Neuplanen sind Attrappen. zuerst: das Fenster fragt vor dem Beobachter von halo (Reihenfolge ist offen)
+async function beendenAufbau({ zuerst = true, neuplanen = true } = {}) {
+  const { SendLater, context } = lade();
+  const { Services, Cc } = context;
+  const FRAGE = "quit-application-requested";
+  Object.assign(context.Ci.nsIAppStartup, { eAttemptQuit: 2, eRestart: 16 });
+  Services.tm.dispatchToMainThread = fn => setImmediate(fn);
+  Cc["@mozilla.org/supports-PRBool;1"].createInstance = () => ({ data: false, QueryInterface() { return this; } });
+  const beobachter = [], anfragen = [], beendet = [];
+  Services.obs.addObserver = (o, t) => t == FRAGE && beobachter.push(o);
+  Services.obs.removeObserver = (o, t) => t == FRAGE && beobachter.splice(beobachter.indexOf(o), 1);
+  Services.obs.notifyObservers = (subject, t, data) => {
+    anfragen.push(data);
+    (zuerst ? [...beobachter].reverse() : beobachter).forEach(o => o.observe(subject, t, data));
+  };
+  Services.startup.quit = mode => beendet.push(mode);
+  context.enhancer = { restorers: [] };
+  // geändert, gespeichert, nicht neu geplant (stale); Neuplanen glückt nach kurzer Zeit oder scheitert
+  const plan = { job: { stale: true } };
+  const win = { __mcPlan: plan, gContentChanged: false, gMsgCompose: {} };
+  SendLater.replan = async () => {
+    await new Promise(r => setTimeout(r, 5));
+    plan.job.stale = !neuplanen;
+    return neuplanen;
+  };
+  beobachter.push({ observe: subject => { // Thunderbird: ComposeCanClose des Fensters, „false“ bricht das Beenden ab
+    if (!SendLater.canClose(win, () => true)) {
+      subject.data = true;
+    }
+  } });
+  SendLater.observeQuit();
+  const beenden = async data => {
+    const subject = { data: false, QueryInterface() { return this; } };
+    context.Services.obs.notifyObservers(subject, FRAGE, data);
+    await new Promise(r => setTimeout(r, 60));
+    return subject.data;
+  };
+  return { SendLater, beenden, anfragen, beendet };
+}
+
+for (const zuerst of [true, false]) {
+  test(`Später senden: Beenden mit geänderter geplanter Mail wird nach dem Neuplanen fortgesetzt (Fenster fragt ${zuerst ? "vor" : "nach"} halo)`, async () => {
+    const b = await beendenAufbau({ zuerst });
+    assert.equal(await b.beenden("data"), true); // erste Anfrage abgelehnt
+    assert.deepEqual([...b.anfragen], ["data", "data"]); // nach dem Neuplanen kommt sie erneut
+    assert.deepEqual([...b.beendet], [2]); // und wird nicht abgelehnt
+  });
+}
+
+test("Später senden: scheitert das Neuplanen beim Beenden, bleibt Thunderbird offen; ein Neustart bleibt ein Neustart", async () => {
+  const b = await beendenAufbau({ neuplanen: false });
+  await b.beenden("data");
+  assert.deepEqual([[...b.anfragen], [...b.beendet]], [["data"], []]);
+  const c = await beendenAufbau();
+  await c.beenden("restart");
+  assert.deepEqual([...c.beendet], [18]);
+});

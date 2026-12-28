@@ -25247,8 +25247,8 @@ def loeschen_checks(m, results):
     check("Mail löschen mit ausgeblendeter Kopie: nach umgedrehter Sortierung, nach dreimal Umschalt+↓ und nach ⌘A in der kleinen Suche löscht Entf nur sichtbar gewählte Karten, die Kopie bleibt", kopie_delete_two, results)
 
     def diag_loeschen_umsortiert():
-        # DIAGNOSE (Wegwerfzweig, nicht für main): Mail K wählen, Sortierung umdrehen, 5 s warten, Entf – je Fall gewählte
-        # Zeile, angezeigte Mail und was Entf löscht; Fälle: mit/ohne ausgeblendete Kopie, halo.spaces an/aus
+        # DIAGNOSE 2 (Wegwerfzweig, nicht für main): sichtbare Zeile im Ordner zwei wählen (gleicher messageKey wie A im
+        # Ordner eins), Sortierung umdrehen wie Teil d (sort ascending), Drehung nachweisen, 5 s warten, Entf
         m.cmd("WebDriver:SetTimeouts", {"script": 280000})
         try:
             res = m.js(LOESCH_JS + r"""
@@ -25259,18 +25259,23 @@ def loeschen_checks(m, results):
             const r = {};
             try {
               const L = await kopienLage(name, { ohneKopie });
+              const zeilen = () => [...Array(V().rowCount).keys()].map(k => L.key(hAt(k)) + "@" + L.ort(hAt(k)) + "#" + hAt(k)?.messageKey + (kopieAt(k) ? "'" : ""));
               r.vorher = L.stand();
               if (aus) { await addon.disable(); await bis(() => !addon.isActive, "halo.spaces aus", 8000); await ruhig(1500);
-                         a3.displayFolder(L.vf.URI); await ruhig(1500); }
+                         a3.displayFolder(L.vf.URI); await ruhig(1500);
+                         a3.gViewWrapper.showUnthreaded = true; a3.gViewWrapper.sort(Ci.nsMsgViewSortType.byDate, Ci.nsMsgViewSortOrder.descending); await ruhig(1500); }
               r.halo = addon.isActive;
-              const zeileK = [...Array(V().rowCount).keys()].find(k => L.key(hAt(k)) == "k" && hAt(k).folder == L.f1) ?? -1;
-              baum.selectedIndex = zeileK; await ruhig(1500);
-              r.vorSort = { gewaehlt: baum.selectedIndices.map(k => L.key(hAt(k)) + "@" + L.ort(hAt(k))), gezeigt: L.key(gezeigt()) + "@" + L.ort(gezeigt()) };
+              // Teil d: L.zeile("k") = sichtbare K-Zeile; ohne Kopie die Mail „z“ in Ordner zwei
+              const ziel = ohneKopie ? "z" : "k";
+              const zk = [...Array(V().rowCount).keys()].find(k => L.key(hAt(k)) == ziel && !kopieAt(k)) ?? -1;
+              baum.selectedIndex = zk; await ruhig(1500);
+              const einzel = () => ({ gewaehlt: baum.selectedIndices.map(k => L.key(hAt(k)) + "@" + L.ort(hAt(k)) + "#" + hAt(k)?.messageKey + (kopieAt(k) ? "'" : "")),
+                                       gezeigt: L.key(gezeigt()) + "@" + L.ort(gezeigt()) + "#" + gezeigt()?.messageKey });
+              r.vor = { zeilen: zeilen(), ...einzel(), order: V().sortOrder };
               a3.gViewWrapper.sort(Ci.nsMsgViewSortType.byDate, Ci.nsMsgViewSortOrder.ascending);
               await wait(5000);  // feste Pause laut Auftrag: 5 s nach dem Umsortieren
-              r.nachSort = { gewaehlt: baum.selectedIndices.map(k => L.key(hAt(k)) + "@" + L.ort(hAt(k)) + (kopieAt(k) ? "'" : "")),
-                             gezeigt: L.key(gezeigt()) + "@" + L.ort(gezeigt()),
-                             zeilen: [...Array(V().rowCount).keys()].map(k => L.key(hAt(k)) + "@" + L.ort(hAt(k))) };
+              r.nach = { zeilen: zeilen(), ...einzel(), order: V().sortOrder };
+              r.gedreht = r.nach.zeilen.join() == [...r.vor.zeilen].reverse().join() || r.nach.zeilen[0] == r.vor.zeilen.at(-1);
               const n0 = [...L.f1.messages].length + [...L.f2.messages].length;
               cmd("cmd_deleteMessage");
               await until(() => [...L.f1.messages].length + [...L.f2.messages].length < n0, 8000); await ruhig(900);

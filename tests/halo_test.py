@@ -4678,6 +4678,79 @@ def reading_checks(m, results):
         return ok, f"{res}"
     check("Mailkopf: Schalter für dunkle Nachrichten im Dunkelmodus sichtbar und klickbar (hell von Thunderbird ausgeblendet)", dark_toggle, results)
 
+    def star_beside_dark_toggle():
+        # markierte Mail im Dunkelmodus: der Stern steht links neben dem Schalter hell/dunkel (Mitten gleich, 8 px), der
+        # Schalter bleibt mit und ohne Stern am selben Platz, Schloss links davon; hell wie bisher unter der Uhrzeit.
+        # Gleich in der Karte der Konversation und bei größerer Schrift
+        res = m.js(READING_JS + r"""
+          const { UIFontSize } = ChromeUtils.importESModule("resource:///modules/UIFontSize.sys.mjs");
+          Services.prefs.setBoolPref("mail.dark-reader.show-toggle", true);
+          const box = e => { if (!e?.getClientRects().length) return null; const r = e.getBoundingClientRect(); return r.width ? [r.left, r.top, r.right, r.bottom].map(v => Math.round(v * 10) / 10) : null; };
+          const measure = async (doc, hdr) => {
+            const tech = doc.getElementById("cryptoBox"), icon = doc.getElementById("encryptedHdrIcon");
+            const was = [tech.hidden, icon.hidden, icon.getAttribute("src")];
+            tech.hidden = false; icon.hidden = false; icon.setAttribute("src", "chrome://messenger/skin/icons/message-encrypted-ok.svg");
+            const out = {};
+            try {
+              for (const flagged of [true, false]) {
+                hdr.folder.markMessagesFlagged([hdr], flagged); await ruhig(500);
+                const st = doc.querySelector(".mc-hdr-star");
+                out[flagged ? "on" : "off"] = { star: box(st), toggle: box(doc.getElementById("darkReaderToggle")), lock: box(doc.getElementById("encryptionTechBtn")),
+                  date: box(doc.getElementById("dateLabel")), meta: !!st?.closest("#mcHdrMeta"), events: st && cs(st).pointerEvents };
+              }
+            } finally { tech.hidden = was[0]; icon.hidden = was[1]; was[2] === null ? icon.removeAttribute("src") : icon.setAttribute("src", was[2]); }
+            return out;
+          };
+          const out = {};
+          let doc = await showMail("Halo Jetzt");
+          const hdr = doc.defaultView.gMessage, flaggedBefore = hdr.isFlagged, size = Services.prefs.getIntPref("mail.uifontsize", 0);
+          try {
+            out.dark = doc.defaultView.matchMedia("(prefers-color-scheme: dark)").matches;
+            out.normal = await measure(doc, hdr);
+            Services.prefs.setIntPref("mail.uifontsize", UIFontSize.osValue + 5); await ruhig(1200);
+            out.big = await measure(md(), hdr);
+          } finally {
+            size ? Services.prefs.setIntPref("mail.uifontsize", size) : Services.prefs.clearUserPref("mail.uifontsize");
+            hdr.folder.markMessagesFlagged([hdr], flaggedBefore); await ruhig(800);
+          }
+          // Karte der Konversation (zwei Mails im selben Ordner)
+          if (!root.containsChildNamed("KonvStern")) { root.createSubfolder("KonvStern", null); await bis(() => root.containsChildNamed("KonvStern"), "Ordner KonvStern", 4000); }
+          const ks = root.getChildNamed("KonvStern");
+          if (!ks.getTotalMessages(false)) {
+            const mail = (id, ref, subject) => unescape(encodeURIComponent([`From: Ben Muster <ben@example.invalid>`, `To: Halo Test <halo@example.invalid>`, `Subject: ${subject}`,
+              `Date: ${rfc(new Date(Date.now() - (ref ? 3600000 : 7200000)))}`, `Message-ID: <${id}@example.invalid>`,
+              ...(ref ? [`In-Reply-To: <${ref}@example.invalid>`, `References: <${ref}@example.invalid>`] : []),
+              "Content-Type: text/plain; charset=UTF-8", "", "Erfundene Testnachricht.", ""].join("\r\n")));
+            ks.QueryInterface(Ci.nsIMsgLocalMailFolder).addMessage(mail("halo-stern-1", null, "Halo Sternfaden"));
+            ks.QueryInterface(Ci.nsIMsgLocalMailFolder).addMessage(mail("halo-stern-2", "halo-stern-1", "Re: Halo Sternfaden"));
+            await bis(() => ks.getTotalMessages(false) >= 2, "Testmails gespeichert", 5000);
+          }
+          a3.displayFolder(ks.URI); await bis(() => a3.gFolder?.URI == ks.URI && a3.gDBView?.rowCount >= 1, "Ordner KonvStern", 6000); await ruhig(900);
+          a3.gViewWrapper.showThreaded = true; await ruhig(500);
+          a3.threadTree.selectedIndex = 0;
+          const cards = () => [...(a3.document.getElementById("mcConversation")?.querySelectorAll(".mc-conv-browser") || [])];
+          await bis(() => cards().length >= 2 && cards().every(b => parseFloat(b.style.height) > 100 && b.contentDocument?.getElementById("mcHdrMeta")), "Karten der Konversation", 20000);
+          await ruhig(600);
+          out.cards = [];
+          for (const b of cards()) out.cards.push(await measure(b.contentDocument, b.contentWindow.gMessage));
+          for (const h of [...ks.messages]) if (h.isFlagged) ks.markMessagesFlagged([h], false);
+          return out;""")
+        def cross(a, b):
+            return bool(a and b) and a[0] < b[2] - 0.05 and b[0] < a[2] - 0.05 and a[1] < b[3] - 0.05 and b[1] < a[3] - 0.05
+        def fine(d):
+            on, off = d["on"], d["off"]
+            if off["star"] or not on["star"] or not on["lock"]:
+                return False
+            if not res["dark"]:
+                return not on["toggle"] and on["meta"] and on["star"][1] >= on["date"][3] - 1 and not cross(on["star"], on["lock"])
+            s, t, lk = on["star"], on["toggle"], on["lock"]
+            return bool(t and off["toggle"]) and all(abs(x - y) <= 0.5 for x, y in zip(t, off["toggle"])) \
+                and abs((s[1] + s[3]) / 2 - (t[1] + t[3]) / 2) <= 0.5 and abs(t[0] - s[2] - 8) <= 0.5 and on["events"] == "none" \
+                and not cross(s, t) and not cross(s, lk) and not cross(t, lk) and lk[2] <= s[0] + 0.5 \
+                and not cross(off["lock"], off["toggle"]) and off["lock"][2] <= off["toggle"][0] + 0.5
+        return fine(res["normal"]) and fine(res["big"]) and len(res["cards"]) == 2 and all(fine(c) for c in res["cards"]), f"{res}"
+    check("Mailkopf: Stern im Dunkelmodus links neben dem Schalter hell/dunkel (Mitten gleich, 8 px, Schalter bleibt am Platz, Schloss links davon), auch in der Konversation und bei größerer Schrift; hell unter der Uhrzeit", star_beside_dark_toggle, results)
+
     def recipients():
         # viele Empfänger: „Mehr“ als graue Kapsel in 11 px; Kommas in Cc wie in An
         res = m.js(READING_JS + r"""
@@ -6827,12 +6900,16 @@ def reading_checks(m, results):
           const doc = await showMail("Halo Jetzt");
           const hdr = doc.defaultView.gMessage;
           const out = { want: color(a3.document, "var(--mt-star)"), white: color(a3.document, "var(--mt-accent-text)") };
-          const star = () => doc.querySelector("#mcHdrMeta .mc-hdr-star");
+          // (im Dunkelmodus steht der Stern neben dem Schalter hell/dunkel statt unter der Uhrzeit)
+          const star = () => doc.querySelector(".mc-hdr-star");
+          out.toggle = !!doc.getElementById("darkReaderToggle")?.getClientRects().length;
           out.before = !!star() && vis(star());
           hdr.folder.markMessagesFlagged([hdr], true); await ruhig(500);
           out.header = { shown: vis(star()), bg: star() && cs(star()).backgroundColor,
                          under: !!star() && (() => { const a = star().getBoundingClientRect(), b = doc.getElementById("dateLabel").getBoundingClientRect();
                            return a.top >= b.bottom - 1 && Math.abs(a.right - b.right) <= 2; })(),
+                         beside: !!star() && out.toggle && (() => { const a = star().getBoundingClientRect(), b = doc.getElementById("darkReaderToggle").getBoundingClientRect();
+                           return b.left >= a.right && Math.abs((a.top + a.bottom) / 2 - (b.top + b.bottom) / 2) <= 0.5; })(),
                          rects: !!star() && [star().getBoundingClientRect(), doc.getElementById("dateLabel").getBoundingClientRect()].map(r => [r.top, r.right, r.bottom].map(Math.round)) };
           const row = () => a3.document.querySelector('#threadTree tr.selected[data-properties~="flagged"]');
           const img = () => row()?.querySelector(".tree-button-flag img") || row()?.querySelector(".button-star");
@@ -6847,7 +6924,7 @@ def reading_checks(m, results):
           out.after = !!star() && vis(star());
           return out;""")
         h = res.get("header") or {}
-        ok = (res.get("before") is False and h.get("shown") and same_color(h.get("bg") or "", res["want"]) and h.get("under")
+        ok = (res.get("before") is False and h.get("shown") and same_color(h.get("bg") or "", res["want"]) and h.get("beside" if res.get("toggle") else "under")
               and res.get("after") is False and res.get("unfocused") and all(same_color(c, res["want"]) for c in res["unfocused"]))
         if res.get("focusOk"):
             ok = ok and res.get("focused") and all(same_color(c, res["white"]) for c in res["focused"])
@@ -22406,7 +22483,8 @@ def server_checks(m, results):
                   out.crypto = { label: label ? mcs(label).display : null, lock: enc && !enc.hidden ? mcs(enc).content : null };
                   const hdr = a3.gDBView.getMsgHdrAt(idx - 1);
                   hdr.folder.markMessagesFlagged([hdr], true); await ruhig(800);
-                  const star = mb?.querySelector("#mcHdrMeta .mc-hdr-star");
+                  const star = mb?.querySelector(".mc-hdr-star"), toggle = mb?.getElementById("darkReaderToggle");
+                  out.crypto.toggle = !!toggle?.getClientRects().length;
                   if (star && tech) { const a = star.getBoundingClientRect(), b = tech.getBoundingClientRect();
                     out.crypto.overlap = !(a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top);
                     out.crypto.starRight = a.left >= b.right - 1; out.crypto.rects = [a, b].map(r => [r.left, r.top, r.right, r.bottom].map(Math.round));
@@ -22426,7 +22504,7 @@ def server_checks(m, results):
             yellow = lambda c: bool(c) and (lambda v: len(v) >= 3 and v[0] > 200 and v[1] > 180 and v[2] < 140)([float(x) for x in re.findall(r"[\d.]+", c)])
             sm = res.get("same") or {}
             ok = (ok and sm.get("aa") is True and sm.get("sign") is True and lk.get("bg") == lk.get("plain") and "lock" in (lk.get("lsi") or "") and "lock-disabled" not in (lk.get("lsi") or "") and lk.get("fill") not in (None, "none") and not yellow(res.get("warn"))
-                  and cr.get("label") == "none" and "mailcards/icons/lock.svg" in (cr.get("lock") or "") and cr.get("overlap") is False and cr.get("starRight") and cr.get("middle"))
+                  and cr.get("label") == "none" and "mailcards/icons/lock.svg" in (cr.get("lock") or "") and cr.get("overlap") is False and cr.get("starRight") and (cr.get("toggle") or cr.get("middle")))
             return ok, f"{res} verschlüsselt: {encrypted} {res2}"
         check("Testkonto: OpenPGP – Verfassen verschlüsselt (Schloss erkennbar eingeschaltet, „Aa“ und Signieren ein wie aus, Schlüssel-Hinweis grau), Mail kommt verschlüsselt an, Leseansicht entschlüsselt mit ruhigen Symbolen im Mailkopf", openpgp_roundtrip, results)
     finally:

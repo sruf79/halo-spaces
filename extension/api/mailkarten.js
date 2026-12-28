@@ -2349,6 +2349,9 @@ class EnhancerMailkarten {
       }
       meta?.__mcResize?.disconnect();
       meta?.remove();
+      doc.__mcStarPlace?.disconnect();
+      delete doc.__mcStarPlace;
+      doc.querySelector(".mc-hdr-star")?.remove();
       doc.getElementById("mcListBanner")?.remove();
       doc.getElementById("mcCodeBanner")?.remove();
       for (const box of doc.querySelectorAll(".mc-hdr-avatar")) {
@@ -2699,7 +2702,7 @@ class EnhancerMailkarten {
     }
     // markierte Mail: Stern unter der Uhrzeit wie Apples Fahne (nur Anzeige);
     // folgt Änderungen aus Liste, Symbolleiste oder Taste S
-    let star = meta.querySelector(".mc-hdr-star");
+    let star = doc.querySelector(".mc-hdr-star");
     if (!star) {
       star = doc.createElementNS(X, "span");
       star.className = "mc-hdr-star";
@@ -2710,12 +2713,37 @@ class EnhancerMailkarten {
     star.setAttribute("aria-label", tr("Starred"));
     star.hidden = !hdr.isFlagged;
     doc.__mcStarHdr = hdr;
+    // Schalter hell/dunkel sichtbar (nur dunkel): der Stern steht links neben
+    // ihm statt unter der Uhrzeit, dort läge er auf dem Schalter. Der
+    // Beobachter meldet auch Erscheinen und Verschwinden des Schalters
+    const toggle = doc.getElementById("darkReaderToggle");
+    const placeStar = () => {
+      const el = doc.querySelector(".mc-hdr-star");
+      const box = !doc.documentElement.hasAttribute("mc-standalone") && toggle?.getClientRects().length
+        ? toggle.getBoundingClientRect() : null;
+      if (!el) {
+        return;
+      }
+      if (box?.height) {
+        el.style.setProperty("--mc-toggle-h", `${box.height}px`);
+        if (el.nextSibling != toggle) {
+          toggle.before(el);
+        }
+      } else if (el.parentNode != meta) {
+        meta.insertBefore(el, date.parentNode == meta ? date : null);
+      }
+    };
+    placeStar();
+    if (toggle && !doc.__mcStarPlace) {
+      doc.__mcStarPlace = new win.ResizeObserver(placeStar);
+      doc.__mcStarPlace.observe(toggle);
+    }
     if (!doc.__mcStarListener) {
       const listener = {
         onFolderPropertyFlagChanged: (item, property) => {
           const cur = doc.__mcStarHdr;
           if (property == "Flagged" && cur && item.messageKey == cur.messageKey && item.folder == cur.folder) {
-            const el = doc.querySelector("#mcHdrMeta .mc-hdr-star");
+            const el = doc.querySelector(".mc-hdr-star");
             if (el) {
               el.hidden = !item.isFlagged;
             }

@@ -26789,7 +26789,9 @@ def geraete_nachtrag2_checks(m, results):
             await z.modifyItem(cp, moved); await ruhig(1000);
             out.alt = (await alle(a)).length; out.neu = (await alle(z)).map(x => x.title);
             out.fenster = fenster().length;
-          } catch (e) { out.fehlerImLauf = String(e).slice(0, 200); }
+          } catch (e) { out.fehlerImLauf = String(e).slice(0, 200);
+            // Beleg im Fehlerfall: wo die Aufgabe liegt (alte Liste, neue Liste)
+            try { out.altBeiFehler = (await alle(a)).length; out.neuBeiFehler = (await alle(z)).length; } catch {} }
           finally {
             Services.console.unregisterListener(hoerer);
             for (const x of fenster()) x.close();
@@ -40569,7 +40571,9 @@ Neu
             const s = await mk("Halo Archiv Serie", t => { const e = cal.dtz.now(); e.day += 1; e.hour = 9; e.minute = 0; e.second = 0;
               t.entryDate = e; t.dueDate = e.clone(); t.recurrenceInfo = new CalRecurrenceInfo(t);
               t.recurrenceInfo.appendRecurrenceItem(cal.createRecurrenceRule("RRULE:FREQ=DAILY;COUNT=5")); });
-            const occs = s.recurrenceInfo.getOccurrences(s.entryDate, null, 2);
+            // getOccurrences braucht ein Bereichsende (CalRecurrenceRule: aRangeEnd null wirft): ein Jahr nach dem Beginn
+            const bisR = s.entryDate.clone(); bisR.year += 1;
+            const occs = s.recurrenceInfo.getOccurrences(s.entryDate, bisR, 2);
             out.series_n = typeof w.__mcArchiveTasks == "function" ? await w.__mcArchiveTasks(occs, true) : null;
             out.series = [occs.length, await spaeter(async () => (await arch(s.id)) == "1") ? "1" : await arch(s.id)];
           } finally {

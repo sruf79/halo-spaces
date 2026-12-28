@@ -174,3 +174,71 @@ test("Archiv: Gegenprobe – ohne ausstehenden Auftrag setzt ein neuer Lauf nach
   assert.deepEqual(ids(ziele.get("INBOX").liste), ["a", "b", "c"]);
   assert.equal(A.summary(r2.job, planned, "12:00").ok, true);
 });
+
+const HINWEIS = "Restart Thunderbird, then archive again.";
+
+test("Archiv: hängendes Kopieren – Abschluss und neuer Start nennen den Neustart, ohne zweite Wartezeit", async t => {
+  const { A, server, aufrufe, ziele, planned } = umgebung(t);
+  // der Ordner hat mehr Mails als ein Päckchen: nach dem Ausfall fehlen auch solche, die nicht unterwegs sind
+  const inbox = server.rootFolder.subFolders[0];
+  for (let i = 0; i < 150; i++) {
+    inbox.liste.push({ messageId: `m${i}`, flags: 0 });
+  }
+  const r1 = starte(A, server);
+  await warte(t, A.COPY_IDLE_MS + 2000, () => r1.job);
+  assert.ok(A.summary(r1.job, planned, "12:00").lines.includes(HINWEIS), "Hinweis im Abschluss");
+
+  const stand = [];
+  const r2 = { job: null };
+  A.run(server, null, s => stand.push(s), () => {}).then(j => { r2.job = j; });
+  await ruhe();
+  assert.equal(stand[0], HINWEIS, "Hinweis gleich beim Start");
+  await warte(t, 5000, () => aufrufe.length > 1);
+  // in den blockierten Ordner nichts mehr kopieren (das Kopieren hinge hinter dem alten), die übrigen normal
+  assert.deepEqual(ids(aufrufe[1].hdrs), ["d"]);
+  aufrufe[1].fertig();
+  await warte(t, 5000, () => r2.job);
+  assert.ok(r2.job, "neuer Lauf endet ohne zweite Wartezeit");
+  assert.equal(aufrufe.length, 2);
+  assert.equal(r2.job.results.find(x => x.name == "INBOX").ok, false, "kein „✓“, solange Mails fehlen");
+  const end = A.summary(r2.job, planned, "12:00");
+  assert.equal(end.ok, false);
+  assert.ok(end.lines.includes(HINWEIS), "Hinweis im Abschluss des neuen Laufs");
+
+  // das alte Kopieren kommt doch noch an: Hinweis weg, der nächste Lauf geht normal
+  aufrufe[0].fertig();
+  assert.ok(!A.summary(r2.job, planned, "12:00").lines.includes(HINWEIS), "Hinweis verschwindet");
+  const stand3 = [];
+  const r3 = { job: null };
+  A.run(server, null, s => stand3.push(s), () => {}).then(j => { r3.job = j; });
+  await warte(t, 5000, () => aufrufe.length > 2);
+  aufrufe[2].fertig();
+  await warte(t, 5000, () => r3.job);
+  assert.ok(!stand3.includes(HINWEIS));
+  assert.equal(A.summary(r3.job, planned, "12:00").ok, true);
+  assert.equal(new Set(ids(ziele.get("INBOX").liste)).size, ziele.get("INBOX").liste.length, "keine Mail doppelt");
+  assert.equal(ziele.get("INBOX").liste.length, 153);
+});
+
+test("Archiv: Gegenprobe – ohne ausstehendes Kopieren kein Hinweis auf den Neustart", async t => {
+  const { A, server, aufrufe, planned } = umgebung(t);
+  // angehalten (nicht aufgegeben): kein Hinweis
+  const r1 = starte(A, server);
+  await warte(t, 2000);
+  A.running.stop = true;
+  await warte(t, 1500, () => r1.job);
+  assert.ok(!A.summary(r1.job, planned, "12:00").lines.includes(HINWEIS));
+  aufrufe[0].fertig(-1);
+  // gescheitertes Kopieren: kein Hinweis
+  const stand = [];
+  const r2 = { job: null };
+  A.run(server, null, s => stand.push(s), () => {}).then(j => { r2.job = j; });
+  for (let i = 1; i < 20 && !r2.job; i++) {
+    await warte(t, 1000, () => aufrufe.length > i);
+    aufrufe[i]?.fertig(-1);
+  }
+  await warte(t, 5000, () => r2.job);
+  assert.equal(A.summary(r2.job, planned, "12:00").ok, false);
+  assert.ok(!A.summary(r2.job, planned, "12:00").lines.includes(HINWEIS));
+  assert.ok(!stand.includes(HINWEIS));
+});

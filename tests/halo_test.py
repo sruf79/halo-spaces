@@ -39141,6 +39141,89 @@ Neu
         return ok, f"{res}"
     check("Kalender: verpasste Erinnerung beim Laden des Kalenders (wie beim Start von Thunderbird), Speichern abgelehnt: kein Fehlerfenster von selbst", calendar_alarm_write_error_missed, results)
 
+    def calendar_alarm_editing():
+        # Die Erinnerung kommt, während der Termin im Bearbeiten-Fenster offen ist (echter Wecker von Thunderbird, nichts von
+        # Hand vermerkt): früher schrieb halo.spaces „erledigt“ sofort in den Termin, Thunderbird fragte beim Speichern bzw.
+        # mitten im Tippen nach fremden Änderungen. Jetzt wird der Vermerk erst nach dem Schließen geschrieben; die
+        # Erinnerung kommt nicht ein zweites Mal. Je Fall ein eigener Lauf im Skript (Zeitgrenze)
+        script = r'''
+          const { ExtensionParent } = ChromeUtils.importESModule("resource://gre/modules/ExtensionParent.sys.mjs");
+          const g = ExtensionParent.GlobalManager.getExtension("%s").experimentAPIManager.global;
+          const AA = Cu.evalInSandbox("AlarmAlerts", g);
+          const { CalAlarm } = ChromeUtils.importESModule("resource:///modules/CalAlarm.sys.mjs");
+          const serie = %s, ende = "%s";
+          const c = cal.manager.createCalendar("storage", Services.io.newURI("moz-storage-calendar://"));
+          c.name = "Halo Bearbeiten"; cal.manager.registerCalendar(c);
+          const shown = [], rueckfragen = [];
+          const fake = { showAlertWithCallbacks: n => shown.push(n.title), showAlert: n => shown.push(n.title) };
+          const dialoge = () => [...Services.wm.getEnumerator("Calendar:EventDialog")].filter(x => !x.closed);
+          // Rückfrage „wurde seit dem Öffnen geändert“: festhalten und „Overwrite“ drücken, sonst hängt der Lauf
+          const ask = { observe(win) { rueckfragen.push((win.document.getElementById("infoBody")?.textContent || "?").slice(0, 80));
+            win.setTimeout(() => win.document.querySelector("dialog")?.getButton("accept")?.click(), 0); } };
+          Services.obs.addObserver(ask, "common-dialog-loaded");
+          const out = {};
+          let id = null;
+          try {
+            AA.alerts = fake;
+            const e = new CalEvent(); e.title = "Halo Bearbeiten"; e.calendar = c;
+            // Beginn in 5 Minuten und 8 Sekunden, Erinnerung 5 Minuten davor: der Wecker läuft nach 8 s
+            const s = cal.dtz.now(); s.second += 308; const en = s.clone(); en.hour += 1; e.startDate = s; e.endDate = en;
+            const al = new CalAlarm(); al.related = Ci.calIAlarm.ALARM_RELATED_START; al.offset = cal.createDuration("-PT5M"); al.action = "DISPLAY"; e.addAlarm(al);
+            if (serie) {
+              const info = cal.item.createRecurrenceInfo ? cal.item.createRecurrenceInfo(e) : null;
+              const { CalRecurrenceInfo } = ChromeUtils.importESModule("resource:///modules/CalRecurrenceInfo.sys.mjs");
+              const ri = info || new CalRecurrenceInfo(e);
+              ri.appendRecurrenceItem(cal.createRecurrenceRule("RRULE:FREQ=DAILY;COUNT=5")); e.recurrenceInfo = ri;
+            }
+            const alt = await c.addItem(e); id = alt.id;
+            const basis = serie == "eins" ? alt.recurrenceInfo.getOccurrenceFor(alt.startDate) : alt;
+            w.modifyEventWithDialog(basis, false);
+            const dlg = await bis(() => dialoge()[0], "Bearbeiten-Fenster", 6000);
+            const iw = await bis(() => { const x = dlg.document.getElementById("calendar-item-panel-iframe")?.contentWindow;
+              return x?.calendarItem && x.document.getElementById("item-title")?.value && x; }, "Felder", 6000);
+            const tit = iw.document.getElementById("item-title");
+            tit.value = "Halo geändert"; tit.dispatchEvent(new iw.Event("input", { bubbles: true }));
+            out.vorWecker = shown.length;
+            await bis(() => shown.length, "Erinnerung bei offenem Fenster", 15000);
+            // feste Pause: ein sofort geschriebener Vermerk (samt Rückfrage) wäre jetzt da, länger als der Takt von 1 s
+            await takt(2500);
+            out.offen = !dlg.closed; out.ackOffen = !!(await c.getItem(id))?.alarmLastAck;
+            if (ende == "speichern") { iw.onAccept(); }
+            else if (ende == "verwerfen") { iw.cancelItem(); }
+            else { await c.deleteItem(await c.getItem(id)); }
+            await bis(() => !dialoge().length, "Fenster zu", 6000);
+            if (ende != "löschen") { await until(async () => (await c.getItem(id))?.alarmLastAck, 6000); }
+            // feste Pause: eine zweite Meldung nach dem Speichern bzw. dem Vermerk abwarten (Takt 1 s, Ruhe 2 Takte)
+            await takt(3000);
+            const da = await c.getItem(id);
+            out.da = !!da; out.ack = !!da?.alarmLastAck; out.titel = da?.title;
+            if (serie == "eins" && da) { out.vorkommen = da.recurrenceInfo.getOccurrenceFor(alt.startDate).title; }
+            out.shown = shown.length; out.rueckfragen = rueckfragen; out.offeneVermerke = AA.pending?.size ?? 0;
+          } finally {
+            Services.obs.removeObserver(ask, "common-dialog-loaded");
+            for (const x of dialoge()) { try { x.document.getElementById("calendar-item-panel-iframe").contentWindow.cancelItem(); } catch { x.close(); } }
+            await until(() => !dialoge().length, 3000);
+            AA.alerts = null;
+            cal.manager.removeCalendar(c);
+          }
+          return out;'''
+        ok, seen = True, {}
+        for name, serie, ende in (("einzeln", "null", "speichern"), ("serie nur dieses", '"eins"', "speichern"),
+                                  ("serie alle", '"alle"', "speichern"), ("ohne Speichern", "null", "verwerfen"),
+                                  ("gelöscht", "null", "löschen")):
+            res = m.js(script % (ADDON_ID, serie, ende))
+            seen[name] = res
+            good = (res.get("vorWecker") == 0 and res.get("offen") and res.get("ackOffen") is False and res.get("shown") == 1
+                    and res.get("rueckfragen") == [] and res.get("offeneVermerke") == 0)
+            if ende == "löschen":
+                good = good and res.get("da") is False
+            else:
+                titel = res.get("vorkommen") if serie == '"eins"' else res.get("titel")
+                good = good and res.get("ack") and titel == ("Halo geändert" if ende == "speichern" else "Halo Bearbeiten")
+            ok = ok and bool(good)
+        return ok, f"{seen}"
+    check("Kalender: kommt die Erinnerung beim Bearbeiten (einzeln, Serie „nur dieses“ und „alle“), fragt Thunderbird nicht nach fremden Änderungen; Vermerk erst nach dem Schließen", calendar_alarm_editing, results)
+
     def search_placeholder():
         # Suchfeld oben: Platzhalter je Bereich steht im eigenen <span slot="placeholder">
         # (das placeholder-Attribut wäre unsichtbar) und in der Sprache der Oberfläche;

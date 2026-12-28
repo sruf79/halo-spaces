@@ -23,7 +23,7 @@
 <p align="center">
   <a href="https://github.com/sruf79/halo-spaces/releases/latest"><b>Download the latest version</b></a>
   &nbsp;·&nbsp; <a href="#installation">Installation</a>
-  &nbsp;·&nbsp; <a href="#whats-new-in-3631">What's new</a>
+  &nbsp;·&nbsp; <a href="#whats-new-in-3640">What's new</a>
 </p>
 
 halo.spaces is **one package** for Thunderbird 153 or newer: the design, its own
@@ -223,6 +223,28 @@ in **Settings → halo.spaces** (including the light and motion in the glass tub
 Changes take effect right away unless noted.
 
 ---------------------------------------------------------------
+
+## What's new in 3.64.0
+
+- **Send Later**: a scheduled message goes out with your latest text, exactly as if you had pressed Send, and waits while the server cannot be reached; if it cannot be sent, you get a notice. A message you reopen shows its scheduled time and keeps it
+- **Undo Send**: quitting Thunderbird during the waiting time no longer leaves the message unsent in Drafts, and if sending fails, the window comes back with the error message
+- **Remind Me**: messages also come back when Thunderbird was closed for days, when the original folder was renamed or deleted, and when the same message is in two accounts; if a reminder cannot be set, you are told
+- **Archive Account Locally**: a check mark appears only when every message is confirmed to be in the archive. One message that cannot be copied no longer stops the folder, Stop also works when the server fails, and the summary says what is missing and why
+- **Message list**: Delete, Archive, Move and tags on a collapsed conversation no longer touch hidden copies of the same message, and the arrow keys skip those copies
+- **Mail**: switching a message between light and dark no longer reloads it
+- **Folder list**: the arrow keys follow the order you see and skip hidden folders, sections open and close with the keyboard, and Send Later and Starred also appear when Unified Folders is off
+- **Search**: messages from subfolders of Trash and Junk no longer appear in All Mailboxes and Starred, and the number of results no longer counts hidden copies
+- **New Event window**: choose a category, a time zone (new switch "Time zone support" in Settings › Calendar) and, for tasks, a priority; a due date can stay without a time ("Add Time")
+- **Calendar**: "Delete All Future Events" no longer deletes the whole series when its first event was moved earlier; a date such as 31 December can be typed straight through; the date picker and the time list open with Alt + Down; old events of long series can be reached in the search results
+- **Tasks**: Repeat in the details keeps completed and deleted occurrences, start and due times are right when Thunderbird uses a different time zone than the computer, archived tasks no longer remind you, and "Move to List" keeps the task window open
+- **Toolbar**: a pressed button brightens its whole capsule; in Calendar and Chat the search field grows to the left like in Mail
+- **Sidebar**: move a space with Alt (Option on the Mac) and the arrow keys; unread chat messages are counted in a red badge; the message list glides along when the sidebar opens or closes
+- **Web page space**: the bar above the page always matches the sidebar
+- **Touch**: a long press opens the context menu in the message list, folder list, address book and tasks
+- **Scroll bars** fade out about twice as fast after scrolling
+- **Import from Outlook**: messages, contacts, events and tasks attached to a message are kept as attachments
+- **Contact photos**: senders at hosting providers such as github.io show initials instead of the provider's logo
+- **Settings**: Back from "Find more add-ons" returns to the part of the Add-ons Manager you came from, and the "ⓘ" hints can be read with the keyboard
 
 ## What's new in 3.63.1
 

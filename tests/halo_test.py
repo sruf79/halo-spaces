@@ -5309,6 +5309,80 @@ def reading_checks(m, results):
           return out;""")
     check("Leseansicht: Löschen, Umschalt+Entf, Verschieben und Rechtsklick-Menü in der Konversation wirken auf die umrandete Karte bzw. die Karte unter dem Zeiger, nicht auf die Mail der Liste; nach dem Löschen der umrandeten Karte wirkt ein zweites Entf auf nichts", conversation_card_commands, results)
 
+    def conversation_card_archive_undo():
+        # Konversation: die umrandete Karte archivieren und mit Rückgängig (wie ⌘Z) zurückholen. Die ESR kennt am
+        # MessageArchiver nur „msgWindow“ (ohne das gibt es dort kein Rückgängig), neuere Fassungen nur „interactive“:
+        # deshalb zusätzlich festhalten, was am Archivierer gesetzt ist – so wird die Prüfung auch dort rot
+        m.cmd("WebDriver:SetTimeouts", {"script": 150000})
+        try:
+            res = m.js((KONV_JS + r"""
+          const eingang = folder("AuEingang"), gesendet = folder("AuGesendet", Ci.nsMsgFolderFlags.SentMail);
+          await ruhig(800);
+          const add = (f, ...a) => f.QueryInterface(Ci.nsIMsgLocalMailFolder).addMessage(mail(...a));
+          if (!eingang.getTotalMessages(false)) {
+            add(eingang, anna, ich, "Halo Ablage", "halo-au-1", null, 100);
+            add(gesendet, ich, anna, "Re: Halo Ablage", "halo-au-2", "halo-au-1", 50);
+            await bis(() => eingang.getTotalMessages(false) >= 1 && gesendet.getTotalMessages(false) >= 1, "Testmails", 5000);
+          }
+          await index([eingang, gesendet], 2);
+          const a3 = await openFolder(eingang);
+          const { MailUtils } = ChromeUtils.importESModule("resource:///modules/MailUtils.sys.mjs");
+          const { MessageArchiver } = ChromeUtils.importESModule("resource:///modules/MessageArchiver.sys.mjs");
+          const original = MessageArchiver.prototype.archiveMessages;
+          const [identitaet] = MailUtils.getIdentityForHeader(hdr(gesendet, "halo-au-2"));
+          const archivAn = identitaet.archiveEnabled;
+          const ordnerVorher = new Set(root.descendants.map(f => f.URI));
+          // alle Ordner, in denen die Mail gerade liegt (Message-ID)
+          const liegt = id => MailServices.accounts.allFolders.filter(f => { try { return ids(f).includes(id); } catch { return false; } });
+          const nur = (id, f) => { const l = liegt(id); return l.length == 1 && l[0].URI == f.URI; };
+          const imArchiv = id => { const l = liegt(id); return l.length == 1 && l[0].isSpecialFolder(Ci.nsMsgFolderFlags.Archive, true); };
+          const out = {};
+          try {
+            identitaet.archiveEnabled = true;
+            MessageArchiver.prototype.archiveMessages = function (hdrs) {
+              // neuere Fassungen haben kein msgWindow mehr (dann null), gesetzt sein muss es trotzdem
+              out.msgWindow = Object.hasOwn(this, "msgWindow") && this.msgWindow === (w.msgWindow || null);
+              out.interactive = this.interactive;
+              return original.call(this, hdrs);
+            };
+            await choose(a3, "halo-au-1", ["halo-au-1", "halo-au-2"]);
+            const c = karte(a3, "halo-au-2");
+            c.dispatchEvent(new a3.MouseEvent("click", { bubbles: true }));
+            await until(() => c.classList.contains("mc-selected"), 3000); await ruhig(300);
+            const cc = a3.commandController;
+            out.umrandet = c.classList.contains("mc-selected");
+            out.frei = cc.isCommandEnabled("cmd_archive");
+            cc.doCommand("cmd_archive");
+            await until(() => imArchiv("halo-au-2"), 10000); await ruhig(600);
+            out.archiviert = imArchiv("halo-au-2") && !ids(gesendet).includes("halo-au-2");
+            out.andereDa = nur("halo-au-1", eingang);
+            // ⌘Z: derselbe Befehl des Hauptfensters wie die Taste
+            w.goDoCommand("cmd_undo");
+            await until(() => nur("halo-au-2", gesendet), 10000); await ruhig(600);
+            out.zurueck = nur("halo-au-2", gesendet);
+            out.ordner = liegt("halo-au-2").map(f => f.name);
+            out.andereBleibt = nur("halo-au-1", eingang);
+          } finally {
+            MessageArchiver.prototype.archiveMessages = original;
+            identitaet.archiveEnabled = archivAn;
+            await closeFolder(a3);
+            // Rückgängig-Stapel leeren (neuere Fassungen global, ältere am msgWindow) und angelegte Archivordner entfernen
+            MailServices.txns?.transactionManager?.clear();
+            w.msgWindow?.transactionManager?.clear();
+            for (const f of root.descendants.filter(f => !ordnerVorher.has(f.URI) && (f.parent == root || ordnerVorher.has(f.parent.URI)))) {
+              try { f.parent.propagateDelete(f, true); } catch { f.parent.propagateDelete(f, true, w.msgWindow); }
+            }
+          }
+          return out;""").replace("__BILDFOLGE__", "false"))
+        finally:
+            m.cmd("WebDriver:SetTimeouts", {"script": 30000})
+        res = res or {}
+        soll = {"msgWindow": True, "interactive": True, "umrandet": True, "frei": True, "archiviert": True, "andereDa": True,
+                "zurueck": True, "andereBleibt": True}
+        falsch = {k: res.get(k) for k, v in soll.items() if res.get(k) != v}
+        return not falsch, f"falsch: {falsch}; {res}"
+    check("Leseansicht: Archivieren der umrandeten Karte in der Konversation lässt sich mit Rückgängig zurückholen, die übrigen Mails bleiben", conversation_card_archive_undo, results)
+
     def conversation_drafts():
         # Konversation: ein gespeicherter Entwurf ist als „Draft“ gekennzeichnet (nur Löschen am Zeiger) und wird nie Ziel
         # einer Antwort, obwohl er die neueste Mail ist: ohne gewählte Karte gehen Antworten und Weiterleiten auf die

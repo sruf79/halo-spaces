@@ -5299,6 +5299,131 @@ def reading_checks(m, results):
         return not falsch, f"falsch: {falsch}; {res}"
     check("Leseansicht: Archivieren der umrandeten Karte in der Konversation lässt sich mit Rückgängig zurückholen, die übrigen Mails bleiben", conversation_card_archive_undo, results)
 
+    def conversation_card_archive_error():
+        # Konversation: scheitert das Archivieren (abgelehnt, „läuft schon“, Kopieren misslungen), bleibt die Karte
+        # und es kommt die Meldung wie bei Thunderbird; solange es läuft, löscht ein Entf nichts
+        # (ein Dialog bricht ein laufendes Skript von Marionette ab: die Schritte laufen für sich, hier nur abfragen)
+        m.js((KONV_JS + r"""
+          w.__mcArchivFehler = null;
+          (async () => {
+          const eingang = folder("AfEingang"), gesendet = folder("AfGesendet", Ci.nsMsgFolderFlags.SentMail);
+          await ruhig(800);
+          const add = (f, ...a) => f.QueryInterface(Ci.nsIMsgLocalMailFolder).addMessage(mail(...a));
+          if (!eingang.getTotalMessages(false)) {
+            add(eingang, anna, ich, "Halo Fehlschlag", "halo-af-1", null, 100);
+            add(gesendet, ich, anna, "Re: Halo Fehlschlag", "halo-af-2", "halo-af-1", 50);
+            await bis(() => eingang.getTotalMessages(false) >= 1 && gesendet.getTotalMessages(false) >= 1, "Testmails", 5000);
+          }
+          await index([eingang, gesendet], 2);
+          const a3 = await openFolder(eingang);
+          const { MailUtils } = ChromeUtils.importESModule("resource:///modules/MailUtils.sys.mjs");
+          const { MessageArchiver } = ChromeUtils.importESModule("resource:///modules/MessageArchiver.sys.mjs");
+          const original = MessageArchiver.prototype.archiveMessages;
+          const [identitaet] = MailUtils.getIdentityForHeader(hdr(gesendet, "halo-af-2"));
+          const archivAn = identitaet.archiveEnabled;
+          const ordnerVorher = new Set(root.descendants.map(f => f.URI));
+          const liegt = id => MailServices.accounts.allFolders.filter(f => { try { return ids(f).includes(id); } catch { return false; } });
+          // jede Meldung festhalten und sofort schließen
+          const meldungen = [];
+          const obs = (sub, topic) => {
+            if (topic != "domwindowopened") return;
+            sub.addEventListener("load", () => {
+              if (!/commonDialog/.test(sub.location.href)) return;
+              const d = sub.document, lies = () => {
+                const titel = d.getElementById("infoTitle")?.textContent || d.title;
+                const text = d.getElementById("infoBody")?.textContent;
+                if (!text) return sub.setTimeout(lies, 50);
+                meldungen.push({ titel, text });
+                d.getElementById("commonDialog").acceptDialog();
+              };
+              lies();
+            }, { once: true });
+          };
+          Services.ww.registerNotification(obs);
+          erwartet(/card command error|Halo Test|MessageArchiver/);
+          const titel = "Archive message error", allgemein = "The selected messages could not be archived.";
+          const ordnerFehlt = "The archives folder for this identity could not be found. Select a different folder and try again.";
+          const out = {};
+          try {
+            identitaet.archiveEnabled = true;
+            await choose(a3, "halo-af-1", ["halo-af-1", "halo-af-2"]);
+            const c = karte(a3, "halo-af-2"), cc = a3.commandController;
+            c.dispatchEvent(new a3.MouseEvent("click", { bubbles: true }));
+            await until(() => c.classList.contains("mc-selected"), 3000); await ruhig(300);
+            out.umrandet = c.classList.contains("mc-selected");
+            // alles wie vorher: Karte umrandet, Mail im Ordner, Befehle frei
+            const wieVorher = () => karte(a3, "halo-af-2") == c && c.classList.contains("mc-selected")
+              && ids(gesendet).includes("halo-af-2") && ids(eingang).includes("halo-af-1")
+              && cc.isCommandEnabled("cmd_archive") && cc.isCommandEnabled("cmd_deleteMessage");
+            const versuch = async (name, fassung, text) => {
+              const n = meldungen.length;
+              MessageArchiver.prototype.archiveMessages = fassung;
+              cc.doCommand("cmd_archive");
+              await until(() => meldungen.length > n, 8000); await ruhig(400);
+              const m = meldungen[n];
+              out[name] = !!m && meldungen.length == n + 1 && m.titel == titel && m.text == text && wieVorher();
+              if (!out[name]) out[name + "Stand"] = { m, karten: karten(a3), mail: liegt("halo-af-2").map(f => f.name) };
+            };
+            await versuch("abgelehnt", async () => { throw new Error("Halo Test: abgelehnt"); }, allgemein);
+            // „läuft schon“: bis 161 wirft Thunderbird sofort, ohne Promise
+            await versuch("laeuftSchon", () => { throw new Error("Can only have one MessageArchiver running at once"); }, allgemein);
+            if (Cr.NS_MSG_ERROR_FOLDER_MISSING !== undefined) {
+              await versuch("ordnerFehlt", async () => { throw Components.Exception("Halo Test", Cr.NS_MSG_ERROR_FOLDER_MISSING); }, ordnerFehlt);
+            } else out.ordnerFehlt = true;
+            // Kopieren misslungen: bis 162 meldet das nur onStopCopy, das Promise gelingt trotzdem
+            await versuch("kopieren", async function () {
+              if (!("oncomplete" in this)) throw Components.Exception("Halo Test", Cr.NS_ERROR_FAILURE);
+              this.onStopCopy(Cr.NS_ERROR_FAILURE);
+            }, allgemein);
+            // läuft noch: Karte bleibt, Entf und ein zweites Archivieren tun nichts
+            let ablehnen, aufrufe = 0;
+            MessageArchiver.prototype.archiveMessages = () => { aufrufe++; return new Promise((r, j) => { ablehnen = j; }); };
+            const n = meldungen.length;
+            cc.doCommand("cmd_archive");
+            out.wartetGrau = !cc.isCommandEnabled("cmd_archive") && !cc.isCommandEnabled("cmd_deleteMessage");
+            cc.doCommand("cmd_deleteMessage");
+            cc.doCommand("cmd_shiftDeleteMessage");
+            cc.doCommand("cmd_archive");
+            await ruhig(600);
+            out.wartet = aufrufe == 1 && karte(a3, "halo-af-2") == c && ids(gesendet).includes("halo-af-2")
+              && ids(eingang).includes("halo-af-1") && meldungen.length == n;
+            ablehnen?.(new Error("Halo Test: spät abgelehnt"));
+            await until(() => meldungen.length > n, 8000); await ruhig(400);
+            out.spaet = meldungen.length == n + 1 && wieVorher();
+            // danach geht das Archivieren wieder
+            MessageArchiver.prototype.archiveMessages = original;
+            cc.doCommand("cmd_archive");
+            const imArchiv = () => { const l = liegt("halo-af-2"); return l.length == 1 && l[0].isSpecialFolder(Ci.nsMsgFolderFlags.Archive, true); };
+            await until(() => imArchiv() && !karte(a3, "halo-af-2"), 10000); await ruhig(600);
+            out.danach = imArchiv() && !karte(a3, "halo-af-2") && ids(eingang).includes("halo-af-1") && meldungen.length == n + 1;
+          } finally {
+            MessageArchiver.prototype.archiveMessages = original;
+            Services.ww.unregisterNotification(obs);
+            identitaet.archiveEnabled = archivAn;
+            await closeFolder(a3);
+            MailServices.txns?.transactionManager?.clear();
+            w.msgWindow?.transactionManager?.clear();
+            for (const f of root.descendants.filter(f => !ordnerVorher.has(f.URI) && (f.parent == root || ordnerVorher.has(f.parent.URI)))) {
+              try { f.parent.propagateDelete(f, true); } catch { f.parent.propagateDelete(f, true, w.msgWindow); }
+            }
+          }
+          return out;
+          })().then(out => { w.__mcArchivFehler = out; }, e => { w.__mcArchivFehler = { fehler: String(e) }; });
+          return 1;""").replace("__BILDFOLGE__", "false"))
+        res = {}
+        ende = time.time() + 150
+        while time.time() < ende and not res:
+            time.sleep(0.5)  # Abfrage von außen, ein offener Dialog lässt sie scheitern
+            try:
+                res = m.js("return w.__mcArchivFehler;") or {}
+            except Exception:
+                res = {}
+        m.js("delete w.__mcArchivFehler; return 1;")
+        soll = ("umrandet", "abgelehnt", "laeuftSchon", "ordnerFehlt", "kopieren", "wartetGrau", "wartet", "spaet", "danach")
+        falsch = [k for k in soll if res.get(k) is not True]
+        return not falsch, f"falsch: {falsch}; {res}"
+    check("Leseansicht: scheitert das Archivieren der umrandeten Karte, bleibt sie mit Meldung stehen; solange es läuft, löscht Entf nichts, danach geht Archivieren wieder", conversation_card_archive_error, results)
+
     def conversation_drafts():
         # Konversation: ein gespeicherter Entwurf ist als „Draft“ gekennzeichnet (nur Löschen am Zeiger) und wird nie Ziel
         # einer Antwort, obwohl er die neueste Mail ist: ohne gewählte Karte gehen Antworten und Weiterleiten auf die

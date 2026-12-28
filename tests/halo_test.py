@@ -15942,6 +15942,9 @@ def calendar_checks(m, results):
             const iw = await till(() => { const f = dw.document.getElementById("calendar-item-panel-iframe")?.contentWindow;
               return f?.document.readyState == "complete" && f.document.getElementById("event-grid") && f.gStartTime && f; }, 8000);
             const id = iw.document; await ruhig(1200);
+            // Dialog nach vorn: in einem nicht aktiven Fenster kommen focus/focusout nicht an (das Verlassen eines Feldes übernimmt
+            // die Eingabe und löscht den Wunsch-Tag erst dort); unter xvfb wird das neue Fenster nicht von selbst aktiv
+            if (Services.focus.activeWindow != dw) { dw.focus(); await bis(() => Services.focus.activeWindow == dw, "Termin-Dialog aktiv", 4000); }
             const dp = id.querySelector("#event-starttime datepicker"), de = dp?.querySelector(".mc-date-edit");
             if (!de) return { edit: false };
             const seg = k => de.querySelector(`.mc-date-seg[data-seg="${k}"]`);
@@ -16049,6 +16052,9 @@ def calendar_checks(m, results):
             const iw = await till(() => { const f = dw.document.getElementById("calendar-item-panel-iframe")?.contentWindow;
               return f?.document.readyState == "complete" && f.document.getElementById("event-grid") && f.gStartTime && f; }, 8000);
             const id = iw.document; await ruhig(1200);
+            // Dialog nach vorn: in einem nicht aktiven Fenster kommen focus/focusout nicht an (das Verlassen eines Feldes übernimmt
+            // die Eingabe und löscht den Wunsch-Tag erst dort); unter xvfb wird das neue Fenster nicht von selbst aktiv
+            if (Services.focus.activeWindow != dw) { dw.focus(); await bis(() => Services.focus.activeWindow == dw, "Termin-Dialog aktiv", 4000); }
             const kd = (k, o = {}) => id.activeElement?.dispatchEvent(new iw.KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true, ...o }));
             const altDown = () => kd("ArrowDown", { altKey: true });
             const openPanel = () => [...id.querySelectorAll(".mc-date-panel")].find(p => p.state == "open") || null;
@@ -20920,10 +20926,15 @@ def geraete_block56_checks(m, results):
           a3.gViewWrapper.showUnthreaded = true; await ruhig(800);
           const P = ad.getElementById("mailContext"), FP = ad.getElementById("folderPaneContext");
           const zeile = i => a3.threadTree.getRowAtIndex(i);
-          // windowUtils.sendMouseEvent fehlt in neueren Fassungen: synthesizeMouseEvent wie an den übrigen Stellen der Datei
-          const senden = (win, el, quelle, taste) => { const r = el.getBoundingClientRect(), x = r.left + 24, y = r.top + r.height / 2;
-            if (win.synthesizeMouseEvent) win.synthesizeMouseEvent("contextmenu", x, y, { button: taste, clickCount: 1, inputSource: quelle }, {});
-            else win.windowUtils.sendMouseEvent("contextmenu", x, y, taste, 1, 0, false, 0, quelle); };
+          // windowUtils.sendMouseEvent fehlt in neueren Fassungen, ein synthesizeMouseEvent am Fenster gibt es nicht: das Ereignis mit
+          // Taste und Quelle über initNSMouseEvent bauen und an die Stelle unter dem Punkt schicken (wie „Mailliste: langes Drücken
+          // mit dem Finger …“, dort unter Linux grün)
+          const senden = (win, el, quelle, taste) => { const r = el.getBoundingClientRect(), x = Math.round(r.left + 24), y = Math.round(r.top + r.height / 2);
+            const ev = new win.MouseEvent("contextmenu");
+            ev.initNSMouseEvent("contextmenu", true, true, win, 0, Math.round(win.mozInnerScreenX + x), Math.round(win.mozInnerScreenY + y), x, y,
+              false, false, false, false, taste, null, 0, quelle);
+            const unter = win.document.elementFromPoint(x, y);
+            (unter && el.contains(unter) ? unter : el).dispatchEvent(ev); };
           const offen = async pop => !!(await until(() => pop.state == "open", 4000));
           const zu = async pop => { pop.hidePopup(); await until(() => pop.state == "closed", 3000); await ruhig(300); };
           const ziel = i => { const z = zeile(i); return { klasse: z?.classList.contains("context-menu-target"), ausloeser: P.triggerNode ? z?.contains(P.triggerNode) || P.triggerNode === z : null }; };
@@ -22956,8 +22967,15 @@ def server_checks(m, results):
                 await ruhig(1500); // die Leiste käme nach dem Laden der Aufträge; dass sie fehlt, lässt sich nur abwarten
                 out.leiste = !!cw.document.querySelector('notification-message[value="mcSendLater"]');
                 cw.gContentChanged = false; cw.close(); await bis(() => cw.closed, "Verfassen-Fenster zu", 5000);
-                // 15 Minuten nach der Sendezeit (Zeit vorgestellt wie in „„Send Later“ öffnet …“)
-                h.setStringProperty("x-halo-send-at", String(Date.now() - 16 * 60000));
+                // erst wenn das Fenster auch aus der Fensterliste ist: solange gilt der Entwurf als offen (openDrafts) und bekommt
+                // keinen Hinweis
+                await bis(() => ![...Services.wm.getEnumerator("msgcompose")].includes(cw), "Verfassen-Fenster aus der Fensterliste", 5000);
+                // 15 Minuten nach der Sendezeit (Zeit vorgestellt wie in „„Send Later“ öffnet …“); den Kopf frisch aus der Datenbank
+                // holen: nach dem Öffnen im Verfassen-Fenster kann die Datenbank des Ordners neu geöffnet sein, eine Änderung am
+                // alten Kopf käme dann nicht an
+                const h2 = await bis(finde, "Mail in den Entwürfen nach dem Schließen", 6000);
+                h2.setStringProperty("x-halo-send-at", String(Date.now() - 16 * 60000));
+                await bis(() => Number(finde()?.getStringProperty("x-halo-send-at")) < Date.now() - 15 * 60000, "Sendezeit vorgestellt", 3000);
                 await bis(() => !SL.busy, "keine Runde läuft", 20000); await SL.check(true);
                 await bis(() => !SL.busy, "keine Runde läuft", 20000); await SL.check(true);
                 Object.assign(out, { hinweise: hinweise.filter(t => t.includes(TITEL)).length, alle: hinweise.length, post: postA().filter(s => s == TITEL).length, bleibt: !!finde() });
@@ -25759,7 +25777,10 @@ def geraete78_checks(m, results):
               btn.classList.add("has-badge");
               await bis(() => btn.hasAttribute("mc-many") == (n >= 100), "99+ bei " + n, 3000); await ruhig(150);
               const b = badge.getBoundingClientRect(), r = btn.getBoundingClientRect(), cx = r.left + r.width / 2, cy = r.top + r.height / 2;
-              out.n[n] = { w: Math.round(b.width * 10) / 10, h: Math.round(b.height * 10) / 10, rechts: Math.round((b.right - cx) * 10) / 10,
+              // Sollbreite aus der Schrift dieses Systems: Textbreite der Ziffern + 4,5 px Innenabstand je Seite, mindestens
+              // 16 px (die Ziffer „1“ ist in Inter unter Linux breiter als in der Systemschrift am Mac)
+              const rg = d.createRange(); rg.selectNodeContents(badge); const tw = rg.getBoundingClientRect().width;
+              out.n[n] = { w: Math.round(b.width * 10) / 10, soll: Math.round(Math.max(16, tw + 9) * 10) / 10, h: Math.round(b.height * 10) / 10, rechts: Math.round((b.right - cx) * 10) / 10,
                 midX: Math.round(((b.left + b.right) / 2 - cx) * 10) / 10, midY: Math.round(((b.top + b.bottom) / 2 - cy) * 10) / 10,
                 many: btn.hasAttribute("mc-many"), after: getComputedStyle(badge, "::after").content, display: getComputedStyle(badge).display };
             }
@@ -25770,7 +25791,7 @@ def geraete78_checks(m, results):
           return out;""")
         n = res.get("n") or {}
         ok = (not res.get("kein") and res.get("fifth") in (None, "chat") and all(k in n for k in ("1", "12", "99", "100"))
-              and n["1"]["h"] == 16 and 15.5 <= n["1"]["w"] <= 17 and 11 <= n["1"]["midX"] <= 15 and -15 <= n["1"]["midY"] <= -11
+              and n["1"]["h"] == 16 and abs(n["1"]["w"] - n["1"]["soll"]) <= 0.5 and 11 <= n["1"]["midX"] <= 15 and -15 <= n["1"]["midY"] <= -11
               and n["12"]["w"] > n["1"]["w"] + 4 and abs(n["12"]["rechts"] - n["1"]["rechts"]) <= 0.6
               and not n["1"]["many"] and not n["99"]["many"] and n["100"]["many"] and n["100"]["after"] == '"99+"'
               and n["100"]["w"] >= 24 and abs(n["100"]["rechts"] - n["1"]["rechts"]) <= 0.6
@@ -25853,9 +25874,12 @@ def geraete78_checks(m, results):
         # Mutation: __mcListHold nach dem zweiten Klick nicht räumen oder den Sprung 421 → 460 wie an der Basis
         res = m.js(MAILLIST_JS + r"""
           const P = "mail.pane_config.dynamic", alt = Services.prefs.getIntPref(P, 0), out = { runs: {} };
-          const tp = d.getElementById("calendar_toggle_todaypane_command"), knopf = d.getElementById("spacesPinnedButton");
+          // Umschalten über den Today-Knopf (#mcTodayToggle): nur er lässt die Today Pane gleiten (animateTodayPane); der Befehl
+          // calendar_toggle_todaypane_command schaltet sofort um und die Liste springt ohne Animation (nur zum Einstellen)
+          const tp = d.getElementById("calendar_toggle_todaypane_command"), tt = d.getElementById("mcTodayToggle"), knopf = d.getElementById("spacesPinnedButton");
+          const tpPanel = () => d.getElementById("today-pane-panel");
           const tpAn = w.TodayPane.isVisible, barAn = !w.gSpacesToolbar.isHidden;
-          const still = () => !w.__mcSpacesAnimating && !tm.currentAbout3Pane.__mcAnimating;
+          const still = () => !w.__mcSpacesAnimating && !tm.currentAbout3Pane.__mcAnimating && !tpPanel()?.__mcAnimating;
           const tpane = () => tm.currentAbout3Pane.document.getElementById("threadPane");
           const breite = () => tpane().getBoundingClientRect().width;
           const setTp = async an => { if (w.TodayPane.isVisible != an) { tp.doCommand(); await ruhig(1200); } };
@@ -25868,7 +25892,7 @@ def geraete78_checks(m, results):
             out.runs[name] = { von: Math.round(t0), nach: Math.round(breite()), sprung: Math.round(sprung * 10) / 10, holdBilder: hold.filter(x => x).length, merkerBilder: merker.filter(x => x).length,
               holdEnde: p.style.getPropertyValue("--mt-list-hold"), merkerEnde: p.__mcListHold ?? null }; };
           try {
-            await toMail(); Services.prefs.setIntPref(P, 2);
+            await toMail(); if (!tt) return { runs: {}, fehlt: "mcTodayToggle" }; Services.prefs.setIntPref(P, 2);
             await bis(() => tm.currentAbout3Pane.document.body.classList.contains("layout-vertical"), "senkrechte Ansicht", 4000); await ruhig(900);
             await setBar(true);
             for (const b of [1700, 1500, 1300, 1150, 1000]) {
@@ -25877,18 +25901,18 @@ def geraete78_checks(m, results):
             }
             if (out.breite) {
               await setTp(false);
-              await lauf("Today Pane ein", () => tp.doCommand()); await bis(still, "ruhig", 4000);
-              await lauf("Today Pane aus", () => tp.doCommand()); await bis(still, "ruhig", 4000);
+              await lauf("Today Pane ein", () => tt.click()); await bis(still, "ruhig", 4000);
+              await lauf("Today Pane aus", () => tt.click()); await bis(still, "ruhig", 4000);
               await lauf("Leiste aus", () => knopf.click()); await bis(still, "ruhig", 4000);
               await lauf("Leiste ein", () => knopf.click()); await bis(still, "ruhig", 4000);
               // N1: Leiste zweimal kurz nacheinander (zweiter Klick nach rund 100 ms = Bild 6 bei 60 Hz), danach beide zusammen
               await lauf("Leiste doppelt", () => knopf.click(), i => { if (i == 6) knopf.click(); }); await bis(still, "ruhig", 4000);
-              await lauf("Leiste und Today Pane", () => { knopf.click(); tp.doCommand(); }); await bis(still, "ruhig", 4000);
-              await lauf("beide zurück", () => { knopf.click(); tp.doCommand(); }); await bis(still, "ruhig", 4000);
+              await lauf("Leiste und Today Pane", () => { knopf.click(); tt.click(); }); await bis(still, "ruhig", 4000);
+              await lauf("beide zurück", () => { knopf.click(); tt.click(); }); await bis(still, "ruhig", 4000);
               // klassische Ansicht: die Variable wird nie gesetzt
               Services.prefs.setIntPref(P, 0); await bis(() => !tm.currentAbout3Pane.document.body.classList.contains("layout-vertical"), "klassische Ansicht", 4000); await ruhig(900);
-              await lauf("klassisch Today Pane", () => tp.doCommand()); await bis(still, "ruhig", 4000);
-              await lauf("klassisch Today Pane zurück", () => tp.doCommand()); await bis(still, "ruhig", 4000);
+              await lauf("klassisch Today Pane", () => tt.click()); await bis(still, "ruhig", 4000);
+              await lauf("klassisch Today Pane zurück", () => tt.click()); await bis(still, "ruhig", 4000);
             }
           } finally {
             Services.prefs.setIntPref(P, alt); await ruhig(900); await setTp(tpAn); await setBar(barAn); await groesse(1500, 900, 800);
@@ -25930,10 +25954,16 @@ def geraete78_checks(m, results):
             const ma = e => [Math.round(r(e).width * 10) / 10, Math.round(r(e).height * 10) / 10];
             const out = { fenster: true, innen: hw.innerWidth };
             out.knoepfe = Object.fromEntries(["update", "settings", "feedback", "donate", "recommend"].map(id => [id, { m: ma($(id)), mitte: mitte($(id)) }]));
-            out.spende = { bg: cs(give).backgroundColor, bgAndere: cs($("feedback")).backgroundColor, schatten: cs(give).boxShadow };
+            // „Say Thanks“ wächst im Rahmen #donate-grow: der Rahmen trägt den grauen Grund, der Knopf darin ist durchsichtig
+            // (halo.css „.info .grow“); gemessen wird der sichtbare Grund, Schatten an Knopf und Rahmen
+            const durch = c => /^rgba\(.*,\s*0\)$|^transparent$/.test(c), rahmen = give.parentElement;
+            out.spende = { bg: durch(cs(give).backgroundColor) && rahmen?.id == "donate-grow" ? cs(rahmen).backgroundColor : cs(give).backgroundColor,
+              bgAndere: cs($("feedback")).backgroundColor, schatten: cs(give).boxShadow, schattenRahmen: rahmen?.id == "donate-grow" ? cs(rahmen).boxShadow : "none" };
             const unten = () => { const l = fd.querySelector("main").lastElementChild; return Math.round(hw.innerHeight - r(l).bottom); };
             const h0 = hw.innerHeight, u0 = unten(), scroll = () => fd.documentElement.scrollHeight - hw.innerHeight;
             out.zu = { scroll: scroll(), unten: u0 };
+            // Fenster nach vorn, sonst greift :focus-visible nicht (unter xvfb wird das neue Fenster nicht von selbst aktiv)
+            if (Services.focus.activeWindow != hw) { hw.focus(); await bis(() => Services.focus.activeWindow == hw, "Info-Fenster aktiv", 4000); }
             Services.focus.setFocus(give, Services.focus.FLAG_BYKEY); await ruhig(150);
             const ring = () => ({ stil: cs(give).outlineStyle, breite: cs(give).outlineWidth });
             out.ringZu = ring();
@@ -25964,7 +25994,7 @@ def geraete78_checks(m, results):
         kn, sp, of, zu = res["knoepfe"], res["spende"], res["offen"], res["zu"]
         ok = (270 <= res["innen"] <= 290
               and all(abs(v["m"][0] - 196) <= 1 and abs(v["m"][1] - 38) <= 1 and abs(v["mitte"]) <= 1 for v in kn.values())
-              and sp["bg"] == sp["bgAndere"] and sp["schatten"] == "none"
+              and sp["bg"] == sp["bgAndere"] and sp["schatten"] == "none" and sp.get("schattenRahmen") == "none"
               and abs(of["pp"][0] - 172) <= 1 and abs(of["pp"][1] - 34) <= 1 and abs(of["bmc"][0] - 172) <= 1 and abs(of["bmc"][1] - 34) <= 1
               and abs(of["ppMitte"]) <= 1 and abs(of["bmcMitte"]) <= 1 and of["ppUeber"] and of["gewachsen"] > 40
               and of["scroll"] <= 0 and zu["scroll"] <= 0 and abs(of["unten"] - zu["unten"]) <= 1
@@ -40820,26 +40850,33 @@ Neu
             const consistent = () => [...list.querySelectorAll(".mc-tc[data-index]")].every(k => (k.querySelector(".mc-tc-title")?.textContent || "").endsWith(tree.mTaskArray[+k.dataset.index]?.title ?? "\u0000"));
             const unique = () => { const t = mine().map(k => k.__mcTask.title); return [t.length, new Set(t).size]; };
             const sc = [list, list.parentElement].find(e => e && e.scrollHeight > e.clientHeight + 10) || list;
+            // __mcBuilt nennt nur den letzten Aufbau; folgt der Änderung ein zweiter Aufbau (Auswahl, Nachzeichnen), stünde dort 0.
+            // Jeden Aufbau mitschreiben und die neu gebauten Karten seit der Änderung zusammenzählen (null: kein Aufbau)
+            const baue = []; Object.defineProperty(list, "__mcBuilt", { configurable: true, get: () => baue.at(-1) ?? null, set: v => { baue.push(v); } });
+            const gebaut = () => (baue.length ? baue.reduce((x, y) => x + y, 0) : null);
             // a) Fortschritt einer gewählten Aufgabe ändert sich
             const i5 = tree.mTaskArray.findIndex(x => x.title == "Halo Zwanzig 05");
             tree.view.selection.select(i5); await ruhig(300);
             sc.scrollTop = Math.min(120, sc.scrollHeight - sc.clientHeight); await ruhig(300);
             const st0 = sc.scrollTop;
+            baue.length = 0;
             const t5 = await c.getItem(ids[4]); const n5 = t5.clone(); n5.status = "IN-PROCESS"; n5.percentComplete = 40; await c.modifyItem(n5, t5);
             await bis(() => cardOf("Halo Zwanzig 05")?.querySelector(".mc-tc-pct")?.textContent.startsWith("40"), "Karte 40 %", 5000).catch(() => {});
             await ruhig(300);
-            out.a = { built: list.__mcBuilt ?? null, sel: tree.currentTask?.title ?? null, selCard: list.querySelector('.mc-tc[aria-selected="true"]')?.__mcTask?.title ?? null,
+            out.a = { built: gebaut(), bauten: [...baue], sel: tree.currentTask?.title ?? null, selCard: list.querySelector('.mc-tc[aria-selected="true"]')?.__mcTask?.title ?? null,
               scroll: Math.round(sc.scrollTop - st0), pct: cardOf("Halo Zwanzig 05")?.querySelector(".mc-tc-pct")?.textContent ?? null };
             // f) Titel von außen ändern
+            baue.length = 0;
             const t7 = await c.getItem(ids[6]); const n7 = t7.clone(); n7.title = "Halo Zwanzig 07 neu"; await c.modifyItem(n7, t7);
             out.f_seen = !!(await until(() => cardOf("Halo Zwanzig 07 neu")?.querySelector(".mc-tc-title")?.textContent.endsWith("Halo Zwanzig 07 neu"), 5000));
             await ruhig(300);
-            out.f = { built: list.__mcBuilt ?? null, old: !!cardOf("Halo Zwanzig 07"), consistent: consistent(), unique: unique() };
+            out.f = { built: gebaut(), bauten: [...baue], old: !!cardOf("Halo Zwanzig 07"), consistent: consistent(), unique: unique() };
             // d) Liste wechseln und zurück
             await show("important"); await show("all");
             await bis(() => mine().length == 20, "20 Karten nach dem Wechsel", 6000).catch(() => {});
             out.d = { consistent: consistent(), unique: unique() };
           } finally {
+            const kl = d.getElementById("mcTaskCards"); if (kl && Object.getOwnPropertyDescriptor(kl, "__mcBuilt")?.set) delete kl.__mcBuilt;
             for (const id of ids) { try { const it = await c.getItem(id); if (it) await c.deleteItem(it); } catch {} }
             if (view0) Services.prefs.setCharPref("extensions.mailcards.taskView", view0); else Services.prefs.clearUserPref("extensions.mailcards.taskView");
             if (list0) Services.prefs.setCharPref("extensions.mailcards.taskList", list0); else Services.prefs.clearUserPref("extensions.mailcards.taskList");

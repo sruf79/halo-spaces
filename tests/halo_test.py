@@ -30914,6 +30914,92 @@ def run_checks(m, version, profile, results):
         return ok, f"{res}"
     check("Glasrand mit Schattenkante beim Scrollen unter Symbolleiste und festen Köpfen (Mailliste, einzelne Mail unter dem Mailkopf, Unterhaltung, Kontaktliste): gescrollt Kante, kurzer Schatten und weich ausgeblendeter Inhalt, ganz oben nichts, ohne Sprung", scroll_glass_edge, results)
 
+    def light_mail_scroll_edge():
+        # Helle Mail im dunklen Fenster (Schalter im Mailkopf auf hell): der obere Rand beim Scrollen nimmt Weiß und nur den
+        # leisen Schatten des hellen Fensters, nicht den dunklen (Abnahme 28.12.2026: 1 px unter dem Kopf Grau 81, erst bei
+        # 10 px 250). Gemessen in der weißen Kante links neben dem Text (kein Text in der Spalte), Punkt für Punkt gegen
+        # dieselbe Spalte ohne Rand (eine Linie des Mailkopfs steht in beiden Bildern gleich); ebenso je Mail in der
+        # Unterhaltung (dort lag der dunkle Schleier 26 px hoch auf der hellen Mail: 44, 12, 23 … 255). Dunkle Mail unverändert:
+        # nach dem Zurückschalten gelten wieder die dunklen Werte des Fensters. Helles Fenster: Merkmal nie gesetzt
+        res = m.js(r"""
+""" + GLASRAND_JS + r"""
+          const PREF = "mail.dark-reader.enabled", out = { dark: w.matchMedia("(prefers-color-scheme: dark)").matches };
+          if (Services.prefs.getPrefType(PREF) == Services.prefs.PREF_INVALID) return { ohne: true };
+          const vorW = w.outerWidth, vorH = w.outerHeight, a3 = await toMail(), vorOrdner = a3.gFolder?.URI;
+          const hatte = Services.prefs.prefHasUserValue(PREF), war = Services.prefs.getBoolPref(PREF);
+          const bilder = () => new Promise(r => w.requestAnimationFrame(() => w.requestAnimationFrame(r)));
+          try {
+            w.resizeTo(1500, 900); a3.displayFolder(f.URI); await bis(() => a3.gFolder?.URI == f.URI && a3.gDBView?.rowCount >= 26, "Ordner Glasrand", 6000); await ruhig(800);
+            const v = a3.gDBView; for (let k = 0; k < v.rowCount; k++) if (v.getMsgHdrAt(k).subject == "Glasrand lang") a3.threadTree.selectedIndex = k;
+            await bis(() => a3.messageBrowser?.contentDocument?.getElementById("messagepane")?.contentDocument?.body?.textContent?.includes("Zeile 80"), "lange Mail", 8000); await ruhig(1200);
+            const md = a3.messageBrowser.contentDocument, mp = md.getElementById("messagepane"), box = md.getElementById("messagepanebox"), cs = p => md.defaultView.getComputedStyle(box, p);
+            const spalte = async x => { const fr = a3.frameElement.getBoundingClientRect(), b = a3.messageBrowser.getBoundingClientRect(), r = mp.getBoundingClientRect();
+              const bm = await w.browsingContext.currentWindowGlobal.drawSnapshot(new w.DOMRect(Math.round(fr.left + b.left + r.left) + x, Math.ceil(fr.top + b.top + r.top - 0.01), 1, 26), 1, "white");
+              const cv = d.createElementNS("http://www.w3.org/1999/xhtml", "canvas"); cv.width = bm.width; cv.height = bm.height; const c = cv.getContext("2d"); c.drawImage(bm, 0, 0);
+              const z = c.getImageData(0, 0, 1, cv.height).data; return [...Array(cv.height).keys()].map(i => [z[i * 4], z[i * 4 + 1], z[i * 4 + 2]]); };
+            // (dunkel 7 px vom Rand: der Weichzeichner trägt die Schrift sonst bis in die Spalte)
+            const messen = async x => { mp.contentWindow.scrollTo(0, 0); await ruhig(200); mp.contentWindow.scrollTo(0, 200); await bis(() => box.hasAttribute("data-mc-scrolled"), "gescrollt", 3000); await ruhig(300);
+              const o = { hell: box.hasAttribute("data-mc-light"), sichtbar: cs("::before").visibility, y: mp.contentWindow.scrollY, mit: await spalte(x) };
+              const css = "data:text/css," + encodeURIComponent("#messagepanebox#messagepanebox::before{display:none !important}"), u = md.defaultView.windowUtils;
+              u.loadSheetUsingURIString(css, u.USER_SHEET);
+              try { await bilder(); o.ohne = await spalte(x); } finally { u.removeSheetUsingURIString(css, u.USER_SHEET); await bilder(); }
+              o.wert = [cs().getPropertyValue("--mt-scroll-edge").trim(), cs().getPropertyValue("--mt-scroll-shadow").trim(), cs().getPropertyValue("--mc-glass-bg").trim()]; return o; };
+            const wurzel = md.defaultView.getComputedStyle(md.documentElement);
+            out.wurzel = [wurzel.getPropertyValue("--mt-scroll-edge").trim(), wurzel.getPropertyValue("--mt-scroll-shadow").trim()];
+            Services.prefs.setBoolPref(PREF, false); await ruhig(600); out.hell = await messen(13);
+            if (__SHOT__) { const fr = a3.frameElement.getBoundingClientRect(), b = a3.messageBrowser.getBoundingClientRect(), r = mp.getBoundingClientRect();
+              const bm = await w.browsingContext.currentWindowGlobal.drawSnapshot(new w.DOMRect(fr.left + b.left, fr.top + b.top + r.top - 50, 420, 130), 2, "white");
+              const cv = d.createElementNS("http://www.w3.org/1999/xhtml", "canvas"); cv.width = bm.width; cv.height = bm.height; cv.getContext("2d").drawImage(bm, 0, 0); out.shots = { hell: cv.toDataURL("image/png").split(",")[1] }; }
+            Services.prefs.setBoolPref(PREF, true); await ruhig(600); out.dunkel = await messen(7);
+            // Unterhaltung: dort scrollt die Liste, dunkle Köpfe und helle Mails laufen unter dem Rand durch. Lagen: Kante
+            // mitten in der hellen Mail; Kopf der zweiten Mail endet 13 px unter der Kante; helle Mail endet 13 px darunter
+            Services.prefs.setBoolPref(PREF, false);
+            for (let k = 0; k < v.rowCount; k++) if (v.getMsgHdrAt(k).subject.endsWith("Glasrand Faden")) { a3.threadTree.selectedIndex = k; break; }
+            const conv = await bis(() => { const c = a3.document.getElementById("mcConversation"); return c?.querySelectorAll(".mc-conv-browser").length >= 2 && c; }, "Unterhaltung", 8000);
+            await bis(() => conv.scrollHeight > conv.clientHeight + 300, "Unterhaltung länger als die Fläche", 8000); await ruhig(1500);
+            const text = n => { const b = conv.querySelectorAll(".mc-conv-browser")[n], r = b.getBoundingClientRect(), t = b.contentDocument.getElementById("messagepane").getBoundingClientRect(), o = conv.getBoundingClientRect().top;
+              return { oben: r.top + t.top - o, unten: r.top + t.bottom - o }; };
+            const bild = async () => { const fr = a3.frameElement.getBoundingClientRect(), r = conv.getBoundingClientRect();
+              const bm = await w.browsingContext.currentWindowGlobal.drawSnapshot(new w.DOMRect(Math.round(fr.left + r.left), Math.ceil(fr.top + r.top - 0.01), 420, 80), 1, "white");
+              const cv = d.createElementNS("http://www.w3.org/1999/xhtml", "canvas"); cv.width = bm.width; cv.height = bm.height; const c = cv.getContext("2d"); c.drawImage(bm, 0, 0);
+              const z = c.getImageData(13, 0, 1, 40).data; return { spalte: [...Array(40).keys()].map(i => z[i * 4]), png: __SHOT__ ? cv.toDataURL("image/png").split(",")[1] : null }; };
+            out.faden = {}; out.shots = out.shots || {};
+            for (const [name, ziel] of [["mitte", () => text(0).oben + 60], ["kopf", () => text(1).oben - 13], ["ende", () => text(0).unten - 13]]) {
+              conv.scrollTo({ top: 0, behavior: "instant" }); await bilder(); conv.scrollTo({ top: ziel(), behavior: "instant" }); await ruhig(400);
+              const b = await bild(); out.shots["faden-" + name] = b.png;
+              out.faden[name] = { y: conv.scrollTop, text: [text(0), text(1)].map(t => [Math.round(t.oben), Math.round(t.unten)]), seite: conv.getAttribute("data-mc-edge-light"), spalte: b.spalte }; }
+            // zurück auf dunkel, ohne zu scrollen: der Rand folgt sofort
+            Services.prefs.setBoolPref(PREF, true); await ruhig(600); out.faden.dunkel = { y: conv.scrollTop, seite: conv.getAttribute("data-mc-edge-light"), spalte: (await bild()).spalte };
+          } finally {
+            hatte ? Services.prefs.setBoolPref(PREF, war) : Services.prefs.clearUserPref(PREF);
+            a3.threadTree.selectedIndices = []; if (vorOrdner) a3.displayFolder(vorOrdner);
+            w.resizeTo(vorW, vorH); await until(() => w.outerWidth == vorW, 3000); await ruhig(400);
+          }
+          return out;""".replace("__SHOT__", "true" if os.environ.get("HALO_SHOTS") else "false"))
+        if res.get("ohne"):
+            return True, "Thunderbird ohne eigene Umfärbung, kein Schalter"
+        save_shots(res.pop("shots", None), "helle-mail-rand", res["dark"])
+        h, k = res["hell"], res["dunkel"]
+        if not res["dark"]:
+            return (not h["hell"] and not k["hell"] and h["wert"][:2] == res["wurzel"]
+                    and all(x["seite"] is None for x in res["faden"].values())), f"{res}"
+        # heller Schatten: höchstens 4,5 % Schwarz (12 Stufen) unter der Kante, ab 10 px nichts, nach unten nie dunkler, ohne Farbstich
+        ab = [max(a - b for a, b in zip(o, m_)) for m_, o in zip(h["mit"], h["ohne"])]
+        ok_hell = (h["hell"] and h["sichtbar"] == "visible" and h["y"] > 0 and len(ab) == 26 and all(min(p) >= 250 for p in h["ohne"][2:])
+                   and all(-2 <= x <= 14 for x in ab) and all(abs(x) <= 2 for x in ab[10:]) and all(b <= a + 1 for a, b in zip(ab, ab[1:]))
+                   and all(max(p) - min(p) <= 2 for p in h["mit"][2:]))
+        ok_dunkel = not k["hell"] and k["sichtbar"] == "visible" and k["wert"][:2] == res["wurzel"] and max(max(p) for p in k["mit"]) < 90
+        # Unterhaltung: auf der hellen Mail weiß (Schatten höchstens 14 Stufen), der Kopf daneben bleibt dunkel; an der Grenze
+        # selbst 8 px frei (der Weichzeichner mischt dort beide Seiten)
+        fa = res["faden"]
+        mi, ko, en, du = fa["mitte"], fa["kopf"], fa["ende"], fa["dunkel"]
+        ok_faden = (mi["y"] > 0 and mi["seite"] == "oben" and min(mi["spalte"]) >= 240 and min(mi["spalte"][10:]) >= 252
+                    and ko["seite"] == "unten" and 11 <= ko["text"][1][0] <= 15 and max(ko["spalte"][:5]) < 90 and min(ko["spalte"][22:]) >= 225
+                    and en["seite"] == "oben" and 11 <= en["text"][0][1] <= 15 and min(en["spalte"][:5]) >= 225 and max(en["spalte"][22:26]) < 90
+                    and du["seite"] is None and max(du["spalte"][:26]) < 120)
+        return ok_hell and ok_dunkel and ok_faden, f"hell={ok_hell} dunkel={ok_dunkel} unterhaltung={ok_faden} abstand={ab} {res}"
+    check("Helle Mail im dunklen Fenster: oberer Rand beim Scrollen weiß mit leisem hellem Schatten statt des dunklen, auch je Mail in der Unterhaltung, dunkle Mail und helles Fenster unverändert", light_mail_scroll_edge, results)
+
     def contact_details_glass_edge():
         # Glasrand mit Schattenkante in den Kontaktdetails: der Scrollbereich ist .contact-details-scroll (nicht #detailsPane);
         # gescrollt 26 px weichgezeichnet, ganz oben nichts, Lage des Kopfs ohne Sprung

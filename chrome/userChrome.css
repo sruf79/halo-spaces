@@ -57,6 +57,9 @@
     rgba(0, 0, 0, 0.016) 3.5px, rgba(0, 0, 0, 0.0097) 4.5px, rgba(0, 0, 0, 0.0053) 5.5px, rgba(0, 0, 0, 0.0027) 6.5px, transparent 8.5px;
   --mt-scroll-shadow: rgba(0, 0, 0, 0.045) 0, rgba(0, 0, 0, 0.035) 1.5px, rgba(0, 0, 0, 0.025) 2.5px,
     rgba(0, 0, 0, 0.016) 3.5px, rgba(0, 0, 0, 0.0097) 4.5px, rgba(0, 0, 0, 0.0053) 5.5px, rgba(0, 0, 0, 0.0027) 6.5px, transparent 8.5px;
+  /* derselbe Schatten über einer hellen Mail, auch im dunklen Fenster (dunkel nicht überschrieben) */
+  --mt-mail-scroll-shadow: rgba(0, 0, 0, 0.045) 0, rgba(0, 0, 0, 0.035) 1.5px, rgba(0, 0, 0, 0.025) 2.5px,
+    rgba(0, 0, 0, 0.016) 3.5px, rgba(0, 0, 0, 0.0097) 4.5px, rgba(0, 0, 0, 0.0053) 5.5px, rgba(0, 0, 0, 0.0027) 6.5px, transparent 8.5px;
   /* Grund der Konversation: Karten (Fensterfarbe) heben sich davon ab wie in Apple Mail */
   --mt-conv-bg: #F5F5F7;
   /* Seitenleisten-Grund (Variante C, Maintainer 23.11.2026: „ja c ist am besten“; vorher #F2F2F4 / #282828):
@@ -2368,7 +2371,10 @@ body:has(> #accountCentral),
    Background“, Merkmal data-mc-light setzt hookDarkSwitch im selben Bild wie den
    Farbwechsel): die ganze Fläche unter dem Mailkopf ist weiß; der Rand links und
    rechts wird zur weißen Kante gleicher Breite, der Text behält Lage und Breite.
-   Der Glasrand über der hellen Mail ist ebenfalls weiß */
+   Der Glasrand über der hellen Mail ist ebenfalls weiß, darüber liegt nur der
+   leise Schatten des hellen Fensters ohne feste Linie: der dunkle wäre auf Weiß
+   ein grauer Balken. Beide Namen, weil die gemeinsame Regel des Glasrands
+   --mt-scroll-edge zeichnet */
 @media (prefers-color-scheme: dark) {
   #messagepanebox[data-mc-light] #messagepane {
     margin-inline: 0 !important;
@@ -2377,7 +2383,53 @@ body:has(> #accountCentral),
 
   #messagepanebox[data-mc-light] {
     --mc-glass-bg: #FFFFFF;
+    --mt-scroll-edge: var(--mt-mail-scroll-shadow);
+    --mt-scroll-shadow: var(--mt-mail-scroll-shadow);
   }
+
+  /* Unterhaltung: hier scrollt die Liste, unter ihrem Rand laufen dunkle Köpfe
+     und helle Mails durch. Die Grenze dazwischen steht in --mc-edge-cut (px unter
+     der Kante, setzt markLightEdge): darüber bzw. darunter je der weiße oder der
+     dunkle Rand, die Stufen wie --mc-glass-fill in px, unten um die Grenze versetzt.
+     data-mc-edge-light: "oben" = über der Grenze hell, "unten" = darunter hell.
+     Doppelte Kennung: schlägt die gemeinsame Regel des Glasrands */
+  #mcConversation#mcConversation[data-mc-edge-light]::before {
+    --mc-edge-cut: inherit;
+    --mc-edge-a: #FFFFFF;
+    --mc-edge-b: var(--mc-glass-bg);
+    --mc-edge-shadow: var(--mt-mail-scroll-shadow);
+    --mc-edge-fill-a: var(--mc-edge-a) 0px,
+      color-mix(in srgb, var(--mc-edge-a) 80%, transparent) 7.8px,
+      color-mix(in srgb, var(--mc-edge-a) 75%, transparent) 11.7px,
+      color-mix(in srgb, var(--mc-edge-a) 64.5%, transparent) 15.6px,
+      color-mix(in srgb, var(--mc-edge-a) 56.5%, transparent) 19.5px,
+      color-mix(in srgb, var(--mc-edge-a) 50.5%, transparent) 23.4px,
+      color-mix(in srgb, var(--mc-edge-a) 47%, transparent) 26px;
+    --mc-edge-fill-b: var(--mc-edge-b) calc(0px - var(--mc-edge-cut)),
+      color-mix(in srgb, var(--mc-edge-b) 80%, transparent) calc(7.8px - var(--mc-edge-cut)),
+      color-mix(in srgb, var(--mc-edge-b) 75%, transparent) calc(11.7px - var(--mc-edge-cut)),
+      color-mix(in srgb, var(--mc-edge-b) 64.5%, transparent) calc(15.6px - var(--mc-edge-cut)),
+      color-mix(in srgb, var(--mc-edge-b) 56.5%, transparent) calc(19.5px - var(--mc-edge-cut)),
+      color-mix(in srgb, var(--mc-edge-b) 50.5%, transparent) calc(23.4px - var(--mc-edge-cut)),
+      color-mix(in srgb, var(--mc-edge-b) 47%, transparent) calc(26px - var(--mc-edge-cut));
+    background:
+      linear-gradient(to bottom, var(--mc-edge-shadow)) 0 0 / 100% var(--mc-edge-cut) no-repeat,
+      linear-gradient(to bottom, var(--mc-edge-fill-a)) 0 0 / 100% var(--mc-edge-cut) no-repeat,
+      linear-gradient(to bottom, var(--mc-edge-fill-b)) 0 100% / 100% calc(var(--mt-glass-edge) - var(--mc-edge-cut)) no-repeat !important;
+  }
+
+  #mcConversation#mcConversation[data-mc-edge-light="unten"]::before {
+    --mc-edge-a: var(--mc-glass-bg);
+    --mc-edge-b: #FFFFFF;
+    --mc-edge-shadow: var(--mt-scroll-edge);
+  }
+}
+
+/* nur der Rand der Unterhaltung liest die Grenze: nicht vererben, sonst gestaltet
+   jeder Wert beim Scrollen alle Mails neu */
+@property --mc-edge-cut {
+  syntax: "*";
+  inherits: false;
 }
 
 /* Tippfläche des Schalters hell/dunkel im Mailkopf unsichtbar je Seite 6 px

@@ -20920,7 +20920,10 @@ def geraete_block56_checks(m, results):
           a3.gViewWrapper.showUnthreaded = true; await ruhig(800);
           const P = ad.getElementById("mailContext"), FP = ad.getElementById("folderPaneContext");
           const zeile = i => a3.threadTree.getRowAtIndex(i);
-          const senden = (win, el, quelle, taste) => { const r = el.getBoundingClientRect(); win.windowUtils.sendMouseEvent("contextmenu", r.left + 24, r.top + r.height / 2, taste, 1, 0, false, 0, quelle); };
+          // windowUtils.sendMouseEvent fehlt in neueren Fassungen: synthesizeMouseEvent wie an den übrigen Stellen der Datei
+          const senden = (win, el, quelle, taste) => { const r = el.getBoundingClientRect(), x = r.left + 24, y = r.top + r.height / 2;
+            if (win.synthesizeMouseEvent) win.synthesizeMouseEvent("contextmenu", x, y, { button: taste, clickCount: 1, inputSource: quelle }, {});
+            else win.windowUtils.sendMouseEvent("contextmenu", x, y, taste, 1, 0, false, 0, quelle); };
           const offen = async pop => !!(await until(() => pop.state == "open", 4000));
           const zu = async pop => { pop.hidePopup(); await until(() => pop.state == "closed", 3000); await ruhig(300); };
           const ziel = i => { const z = zeile(i); return { klasse: z?.classList.contains("context-menu-target"), ausloeser: P.triggerNode ? z?.contains(P.triggerNode) || P.triggerNode === z : null }; };
@@ -26783,7 +26786,9 @@ def geraete_nachtrag2_checks(m, results):
             eintrag.doCommand();
             nw.close();                                    // sofort schließen
             await bis(() => nw.closed, "Fenster zu", 4000);
-            await bis(async () => (await alle(z)).length == 1, "Aufgabe in der neuen Liste", 8000);
+            // bis() wartet nicht auf asynchrone Bedingungen (das Promise selbst ist wahr): selbst abfragen
+            for (let i = 0; i < 80 && (await alle(z)).length != 1; i++) await wait(100);
+            if ((await alle(z)).length != 1) throw new Error("Zeitüberschreitung nach 8000 ms: Aufgabe in der neuen Liste");
             await ruhig(800);
             const moved = (await alle(z))[0], cp = moved.clone(); cp.title = "Halo Verschiebe Aufgabe neu";
             await z.modifyItem(cp, moved); await ruhig(1000);

@@ -1275,7 +1275,7 @@ function kopierer(art = "sofort") {
   SendLater.findById = async () => null;
   const laeufe = [];
   SendLater.check = async () => laeufe.push("check");
-  return { SendLater, aufrufe, mails, dateien, abschluesse, postausgang, entwuerfe, laeufe };
+  return { SendLater, context, aufrufe, mails, dateien, abschluesse, postausgang, entwuerfe, laeufe };
 }
 const warte = ms => new Promise(r => setTimeout(r, ms));
 
@@ -1360,4 +1360,51 @@ test("Später senden, Kopieren: hängt der Abschluss beim Retten, bleibt der Auf
     readJob: async () => MAIL, localFolder: () => k.entwuerfe, dropJob: async () => { throw new Error("Auftrag darf nicht fallen"); }, notify: () => { throw new Error("kein Hinweis"); },
   }), { id: "j" }), undefined);
   assert.equal(k.aufrufe.length, 1);
+});
+
+test("Später senden: ein Hinweis ohne Hauptfenster bleibt im Profil stehen und kommt mit dem ersten Hauptfenster genau einmal, auch nach einem Neustart", () => {
+  const { SendLater, context } = lade();
+  const gezeigt = [];
+  context.Services.prompt = { MODAL_TYPE_WINDOW: 1, asyncAlert: (_b, _m, _t, text) => {
+    gezeigt.push(text);
+    return Promise.resolve();
+  } };
+  const fenster = { closed: false, browsingContext: { top: {} } };
+  let offen = null; // getMostRecentWindow: zuerst kein Hauptfenster
+  context.Services.wm.getMostRecentWindow = () => offen;
+  SendLater.tell("rescue-a", "Mail A nicht gesendet");
+  SendLater.tell("rescue-a", "Mail A nicht gesendet"); // je Kennung nur einmal
+  SendLater.flush();
+  assert.deepEqual(gezeigt, []);
+  assert.deepEqual([...SendLater.notices()].map(n => n.id), ["rescue-a"]);
+  // Neustart: neuer Prüfling, nur die Einstellungen bleiben
+  const { SendLater: neu, context: c2 } = lade({ prefs: { "extensions.mailcards.sendLaterNotices": context.Services.prefs.getStringPref("extensions.mailcards.sendLaterNotices") } });
+  c2.Services.prompt = context.Services.prompt;
+  c2.Services.wm.getMostRecentWindow = () => offen;
+  neu.flush();
+  assert.deepEqual(gezeigt, []);
+  offen = fenster;
+  neu.flush();
+  neu.flush();
+  assert.deepEqual(gezeigt, ["Mail A nicht gesendet"]);
+  assert.equal(neu.notices().length, 0);
+});
+
+test("Später senden: Retten ohne Hauptfenster legt die Mail in die Entwürfe und merkt sich den Hinweis, mit Hauptfenster kommt er einmal", async () => {
+  const k = kopierer("sofort");
+  const gezeigt = [];
+  k.context.Services.prompt = { MODAL_TYPE_WINDOW: 1, asyncAlert: (_b, _m, _t, text) => {
+    gezeigt.push(text);
+    return Promise.resolve();
+  } };
+  let offen = null;
+  k.context.Services.wm.getMostRecentWindow = () => offen;
+  const rest = Object.assign(Object.create(k.SendLater), { readJob: async () => MAIL, localFolder: () => k.entwuerfe, dropJob: async () => {} });
+  await rest.rescue({ id: "j" });
+  assert.deepEqual(gezeigt, []);
+  assert.equal(rest.notices().length, 1);
+  offen = { closed: false, browsingContext: { top: {} } };
+  rest.flush();
+  rest.flush();
+  assert.equal(gezeigt.length, 1);
 });

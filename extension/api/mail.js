@@ -326,6 +326,9 @@ const SCHEDULED = "x-halo-scheduled";
 const SEND_LATER_KEEP_MS = 7 * 24 * 60 * 60 * 1000;
 // Nachweis für Entwürfe aus früheren Fassungen (nur X-Halo-Send-At, kein Auftrag)
 const SEND_PROOF = "extensions.mailcards.sendLaterProof";
+// Hinweise, die noch nicht gezeigt werden konnten (kein Hauptfenster offen): bleiben bis zum Zeigen im Profil,
+// auch über einen Neustart
+const SEND_NOTICES = "extensions.mailcards.sendLaterNotices";
 // Entwurf ohne Nachweis: Hinweis erst 15 Minuten nach der Sendezeit (ein zweiter
 // Rechner mit einer früheren Fassung sendet ihn bis dahin selbst)
 const SEND_ALT_GRACE = 15 * 60 * 1000;
@@ -439,6 +442,45 @@ const SendLater = {
     const P = Services.prompt;
     P.asyncAlert(win.browsingContext.top, P.MODAL_TYPE_WINDOW, tr("Send Later"), text).catch(e => log("send later notice error", e));
     return true;
+  },
+  // Hinweis, der auch ohne Hauptfenster nicht verloren geht: zuerst im Profil festhalten (je id einmal), dann zeigen,
+  // sobald ein Hauptfenster offen ist (flush am Ende jeder Runde)
+  tell(id, text) {
+    const list = this.notices();
+    if (!list.some(n => n.id == id)) {
+      list.push({ id, text });
+      Services.prefs.setStringPref(SEND_NOTICES, JSON.stringify(list.slice(-50)));
+    }
+    this.flush();
+  },
+  notices() {
+    try {
+      const list = JSON.parse(Services.prefs.getStringPref(SEND_NOTICES, "[]"));
+      return Array.isArray(list) ? list.filter(n => n && typeof n.text == "string") : [];
+    } catch {
+      return []; // gewollt: kaputt, wie leer
+    }
+  },
+  // offene Hinweise zeigen und erst nach dem Zeigen streichen; ohne Hauptfenster bleiben sie stehen
+  flush() {
+    if (this.flushing) {
+      return;
+    }
+    this.flushing = true;
+    try {
+      const shown = new Set();
+      for (const n of this.notices()) {
+        if (!this.notify(n.text)) {
+          break;
+        }
+        shown.add(n.id);
+      }
+      if (shown.size) {
+        Services.prefs.setStringPref(SEND_NOTICES, JSON.stringify(this.notices().filter(n => !shown.has(n.id))));
+      }
+    } finally {
+      this.flushing = false;
+    }
   },
   // Entwürfe, die gerade in einem Verfassen-Fenster offen sind: ihre Adressen und die Kennungen geplanter Mails
   // (beim Speichern wechselt die Adresse, beim Planen fehlt sie kurz)
@@ -889,7 +931,7 @@ const SendLater = {
     const drafts = raw !== null && this.localFolder(Ci.nsMsgFolderFlags.Drafts, "Drafts");
     if (drafts && await this.queueRaw(raw, drafts)) {
       await this.dropJob(job);
-      this.notify(tr("A scheduled message was not sent. It is in Drafts: open it and send it again."));
+      this.tell(`rescue-${job.id}`, tr("A scheduled message was not sent. It is in Drafts: open it and send it again."));
     }
   },
   // Planen; true nur, wenn fertige Mail und Entwurf nachweislich abgelegt sind. Sonst bleibt das Fenster mit
@@ -1268,7 +1310,7 @@ const SendLater = {
             }
             if (result === null) {
               // nicht so zu senden, wie sie gedacht war: Entwurf bleibt, einmal Bescheid geben
-              this.notify(tr("A scheduled message was not sent. It is in Drafts: open it and send it again."));
+              this.tell(`stale-${job?.id || hdr.messageId}`, tr("A scheduled message was not sent. It is in Drafts: open it and send it again."));
             } else if (result) {
               done.push(hdr);
             }
@@ -1374,6 +1416,9 @@ const SendLater = {
         }
       }
       this.busy = false;
+      if (!this.ended) {
+        this.flush(); // liegen gebliebene Hinweise, sobald ein Hauptfenster offen ist
+      }
       enhancer?.countScheduled(); // Zeile „Send Later“ in den Favoriten
     }
   },

@@ -308,9 +308,13 @@ Apple-Vorlagen, Notweg, Archivsuche: `docs/board.md`.
      allen baubaren Einträgen an. Baubar ist ein Eintrag nicht, solange ihn eine Sitzung von Hand belegt hat oder sein Text
      in einem Satz mit „gebaut“, „committet“ oder „fertig“ einen Commit nennt, der nur auf einem Nebenzweig liegt (reine Erwähnungen
      wie „Stand …“ oder Testläufe sperren nicht; Maintainer 25.12.2026, `tests/gruppe-waehlen.zsh`, Liste
-     `~/halo-nacht/nicht-waehlbar.tsv`). Den Zusatz „wartet auf“ setzt und löst auch der tägliche Board-Durchgang selbst: Er gibt
-     einen Eintrag frei, sobald alle genannten Einträge Done sind oder der genannte Commit auf main liegt, und sperrt einen nicht
-     baubaren nur mit wörtlichem Zitat aus dem Eintrag; Vorzug und kritische Einträge sperrt er nie (Maintainer 25.12.2026,
+     `~/halo-nacht/nicht-waehlbar.tsv`). Den Zusatz „wartet auf“ löst der tägliche Board-Durchgang selbst: Er gibt
+     einen Eintrag frei, sobald alle genannten Einträge Done sind oder der genannte Commit auf main liegt (auch als gleiche Änderung
+     unter anderer Nummer); er sperrt keine Einträge mehr, ein verschwundener Zweig oder Commit löst nie eine Sperre (Regelsatz
+     Sperren, Maintainer 29.12.2026, `ENTSCHEIDUNGEN.md`: gebaute Einträge stehen auf „Wartet auf Prüfung“ bzw. „Wartet auf OK“ mit
+     Vermerk „committet (<Commit>) auf <Zweig>, noch nicht auf main“, nie auf einer Sperre; „wartet auf“ nur für noch nicht gebaute
+     Einträge und nur mit Kennungen oder genau einem Commit; das Aufräumen löscht keinen nicht in main stehenden Zweig, den ein
+     offener Eintrag nennt). Die Freigabe selbst: Maintainer 25.12.2026,
      `tests/board-durchgang.zsh`). Gruppen mit einem angefangenen Eintrag („In Progress“) gehen vor, danach Gruppen mit
      mindestens drei Einträgen. Dann gewinnt die Gruppe mit dem höchsten Gesamtaufwand (Summe der Aufwandszahlen), bei
      Gleichstand die mit mehr Einträgen, dann die im Alphabet erste. In der Gruppe kommen zuerst die angefangenen Einträge,

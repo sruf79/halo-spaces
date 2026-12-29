@@ -685,9 +685,19 @@ Herkunft: Maintainer 14.12.2026 ca. 11:2x, über den director, Doku-Prüfung 14.
   - **P2** Wechsel der Schleife in die Nacht So 3.1.2027 23:05 mit den Bedingungen B1–B7 (prüft der director So 18:00), mit K2; bis dahin `NUR_TAG=ja`.
   - **P3** Mac und Windows gleichzeitig messen: Mitschreiber in der Nacht 29./30.12., voller Messlauf Mi 30.12. 23:00 (Ersatz Fr 1.1.), die CI bleibt nacheinander.
   - **P4** ein Bau ohne `lauf.sh` auf eigenem Zweig (Entscheidungen 1, 2, 3a, 3d mit Opus, 5, 7, 8, 9a, 9b des Wochenplans), Rundgang So 08:30, Morgenbrief an den director.
-  - **P5** Sperren am Board: Sperren-Teil in Prüfung, Entscheid folgt (Fable-Prüfung der Sperrlogik läuft; bis dahin weder Sperren lösen noch umstellen).
+  - **P5** Sperren am Board: ersetzt am 29.12.2026 durch den Regelsatz mit fünf Sätzen unten (Maintainer 29.12.2026, direkt in neon: „P5 wird ersetzt: Es gilt der Regelsatz mit fünf Sätzen aus ~/halo-director/2026-12-29-fable-sperrlogik.md. Umsetzen wie dort beschrieben, die Bau-Schleife bleibt unverändert, Ergebnis an den director.“).
   - **P6** von Hand gebaute Sammelzweige: Konflikte lösen, Linux grün, der director liest den Unterschied, nach main erst nach seiner Freigabe.
   - **P7** zwei alte Zweige erst als Bündel sichern, dann löschen (vorerst ausgesetzt, Entscheid director).
   - **P8** Datums-Prüfung: Lauf von Hand auf main Mi 30.12. vormittags, keine Pflicht vor jedem Release.
   - **P9** drei Vorzüge U7Cms (volle Fassung), UxaNY (erneuter Versuch, höchstens zwei Fehlerfenster je Mail und Programmlauf), UxQxE (⌘Z/Strg+Z holt die Mail zurück); Platz in `vorrang.txt` unverändert.
   - **P10** ein Tagesplan als einzige Liste der wiederkehrenden Aufgaben; Volldampf ist derselbe Plan mit zwei anderen Werten.
+
+## 29.12.2026: Sperren „wartet auf“ (ersetzt P5)
+
+- **Regelsatz Sperren, fünf Sätze** (Maintainer 29.12.2026, direkt in neon, Wortlaut des Maintainers siehe P5 oben; Sätze aus dem Fable-Bericht `2026-12-29-fable-sperrlogik.md`):
+  1. Ein gebauter Eintrag steht auf „Wartet auf Prüfung“ mit dem Vermerk „committet (<eigener Commit>) auf <Zweig>, noch nicht auf main“. Hängt die Übernahme an einer Person, steht er auf „Wartet auf OK“. Eine Sperre „wartet auf“ bekommt er nie.
+  2. „wartet auf“ gibt es nur für Einträge, die noch nicht gebaut sind. Der Zusatz nennt nur Kennungen anderer Einträge oder genau einen Commit; ein Zweigname darf als Hinweis in Klammern dahinter stehen.
+  3. Die Sperre löst sich nur, wenn alle genannten Einträge Done sind oder der genannte Commit in main ist (auch als gleiche Änderung unter anderer Nummer). Dass ein Zweig oder Commit verschwunden ist, löst nie eine Sperre; solche Sperren nennt der Board-Durchgang mit Kennung in seinem Tagesbericht.
+  4. Das Aufräumen löscht keinen Zweig, dessen Arbeit nicht in main ist und den ein offener Eintrag irgendwo im Text nennt, mit Namen oder Commit. Ist die Arbeit eines Zweigs ganz in main, wird er gelöscht, auch wenn ein Eintrag ihn nennt.
+  5. Der Board-Durchgang sperrt keine Einträge mehr.
+  Umsetzung (Aufträge director 29.12.2026): Satz 1 einmalig am Board (neon-board, 12 Einträge), Sätze 2, 3, 5 im Board-Durchgang (Bau Mi 30.12. 18:00), Satz 4 im Aufräumen („3d“, vor dem 4.1.); `lauf.sh` bleibt unverändert; bis „3d“ gilt der Schutz der fünf Sammelzweige über einen offenen Termin.

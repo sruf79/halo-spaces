@@ -9961,8 +9961,9 @@ dialog separator.groove:not([orient="vertical"]) {
   height: var(--mt-field-h, 30px) !important;
 }
 
-/* Beschriftung der Felder grau wie im Konto-Assistenten (beide Formen) */
-:root#commonDialogWindow :is(#loginLabel, #password1Label) {
+/* Beschriftung der Felder grau wie im Konto-Assistenten (beide Formen), auch
+   der kurze Meldungstext der Eingabe-Rückfrage (fixPromptColon) */
+:root#commonDialogWindow :is(#loginLabel, #password1Label, #infoBody[mc-field-label]) {
   color: var(--mt-text-secondary) !important;
 }
 
@@ -15630,6 +15631,14 @@ notification-message toolbarbutton.notification-button > .toolbarbutton-menubutt
 
 :root:not([mc-standalone]) #messageHeader:has(#mcHdrMeta > .mc-hdr-star:not([hidden])) #encryptionTechBtn {
   margin-inline-end: 20px !important;
+}
+
+/* Schalter hell/dunkel sichtbar (der Stern steht dann in der Knopfzeile, auch
+   versteckt): Schloss und Siegel auf der Mitte von Schalter und Stern statt
+   unter der Uhrzeit (--mc-toggle-h misst die Erweiterung, Knopf 20 px) */
+#buttonsBox:has(> .mc-hdr-star) #encryptionTechBtn {
+  top: 0 !important;
+  margin-block-end: calc((var(--mc-toggle-h, 20px) - 20px) / 2) !important;
 }
 
 /* ohne Empfänger zeigt Thunderbird das Datum zusätzlich in der Betreffzeile */

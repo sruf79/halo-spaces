@@ -133,6 +133,8 @@ class ConversationCards {
     this.browser = browser;
     this.seq = 0;
     this.box = null;
+    // Mails, deren Archivieren noch läuft („Ordner#Schlüssel“): Löschen usw. warten so lange
+    this.archiving = new Set();
   }
 
   enabled() {

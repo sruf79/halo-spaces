@@ -742,7 +742,7 @@ class EnhancerOberflaeche {
     }
     const more = box.querySelector(".mc-lh-more");
     if (more) {
-      more.title = tr("Message List Display Options"); // (Aufgaben setzen einen eigenen Titel)
+      more.title = tr("Sort by"); // (Aufgaben und Adressbuch setzen einen eigenen Titel)
     }
     const title = box.querySelector(".mc-lh-title");
     const count = box.querySelector(".mc-lh-count");
@@ -2027,8 +2027,9 @@ class EnhancerOberflaeche {
     });
     // Textmails in der Systemschrift – schaltet sofort mit der Einstellung um
     const plain = Services.io.newURI(`resource://mailcards/plaintext.css?v=${extensionVersion}`);
+    const systemSchrift = () => Services.prefs.getBoolPref(PLAIN_TEXT_PREF, true) && Services.prefs.getBoolPref("extensions.mailcards.bundledTheme", true);
     const applyPlain = () => {
-      const on = Services.prefs.getBoolPref(PLAIN_TEXT_PREF, true) && Services.prefs.getBoolPref("extensions.mailcards.bundledTheme", true);
+      const on = systemSchrift();
       const has = sss.sheetRegistered(plain, sss.USER_SHEET);
       if (on && !has) {
         sss.loadAndRegisterSheet(plain, sss.USER_SHEET);
@@ -2044,6 +2045,32 @@ class EnhancerOberflaeche {
       if (sss.sheetRegistered(plain, sss.USER_SHEET)) {
         sss.unregisterSheet(plain, sss.USER_SHEET);
       }
+    });
+    // Verfassen-Fenster in derselben Schrift, nur Anzeige (Stilblatt des Nutzers, nie Teil der Mail); gilt wie
+    // plaintext.css schon beim Laden des Editor-Dokuments, eigene Schriftwahl in Thunderbird hat Vorrang
+    const fontSheets = ["compose-font", "compose-font-text"].map(n => Services.io.newURI(`resource://mailcards/${n}.css?v=${extensionVersion}`));
+    const setSheet = (uri, on) => {
+      const has = sss.sheetRegistered(uri, sss.USER_SHEET);
+      if (on && !has) {
+        sss.loadAndRegisterSheet(uri, sss.USER_SHEET);
+      } else if (!on && has) {
+        sss.unregisterSheet(uri, sss.USER_SHEET);
+      }
+    };
+    const applyComposeFont = () => {
+      const on = systemSchrift();
+      const use = verfassenSchrift(Services.prefs.getChildList("font.").filter(p => Services.prefs.prefHasUserValue(p)));
+      setSheet(fontSheets[0], on && use.html);
+      setSheet(fontSheets[1], on && use.text);
+    };
+    const composeFontObs = { observe: applyComposeFont };
+    Services.prefs.addObserver(PLAIN_TEXT_PREF, composeFontObs);
+    Services.prefs.addObserver("font.", composeFontObs);
+    applyComposeFont();
+    this.restorers.push(() => {
+      Services.prefs.removeObserver(PLAIN_TEXT_PREF, composeFontObs);
+      Services.prefs.removeObserver("font.", composeFontObs);
+      fontSheets.forEach(uri => setSheet(uri, false));
     });
     // Thunderbirds Schriftgröße auch für die festen Größen des Designs:
     // --mt-font-scale (fontScale) global für alle Seiten; bei Standardgröße

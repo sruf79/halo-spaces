@@ -266,6 +266,57 @@ function cardCommandTarget({ stack, menuOpen, menuCard, menuGone, overridden, se
   return gesperrt ? "gesperrt" : null;
 }
 
+// Ergebnis eines Archivierens (MessageArchiver). Ohne Promise (ESR) null: das Ergebnis ist nicht zu erfahren.
+// Bis Thunderbird 162 meldet das Promise nur den Aufbau; ob das Kopieren gelang, sagt erst onStopCopy, das Ende
+// „oncomplete“ (ab 163 lehnt das Promise selbst ab und beides fehlt)
+function archiveResult(archiver, hdrs, succeeded = status => Components.isSuccessCode(status)) {
+  let done = null, failed = null;
+  if ("oncomplete" in archiver) {
+    let fail;
+    done = new Promise((resolve, reject) => {
+      archiver.oncomplete = resolve;
+      fail = reject;
+    });
+    done.catch(() => {}); // gewollt: der Aufrufer bekommt die Ablehnung über die Kette unten
+    const { onStopCopy, continueBatch } = archiver;
+    if (typeof onStopCopy == "function") {
+      archiver.onStopCopy = function (status) {
+        if (!succeeded(status)) {
+          failed = status;
+        }
+        return onStopCopy.call(this, status);
+      };
+    }
+    // (Fehler beim Anlegen eines Jahres- oder Monatsordners: sonst käme nie ein Ende)
+    if (typeof continueBatch == "function") {
+      archiver.continueBatch = function (...args) {
+        const step = continueBatch.apply(this, args);
+        step?.catch?.(fail);
+        return step;
+      };
+    }
+  }
+  let result;
+  try {
+    result = archiver.archiveMessages(hdrs);
+  } catch (e) {
+    return Promise.reject(e); // z. B. „läuft schon“ in der ESR
+  }
+  if (typeof result?.then != "function") {
+    return null;
+  }
+  return result.then(() => done).then(() => {
+    if (failed !== null) {
+      throw Object.assign(new Error("Archive failed to copy"), { result: failed });
+    }
+  });
+}
+
+// Fluent-Schlüssel der Fehlermeldung wie Thunderbird (mailCommon.js, ab 163)
+function archiveErrorId(result, folderMissing) {
+  return folderMissing !== undefined && result === folderMissing ? "archive-folder-missing" : "archive-message-error";
+}
+
 // Steht die Umleitung der Mailbefehle auf Karten? Nur mit Thunderbirds
 // Befehlsverteiler der Mailansicht (commandController mit doCommand und
 // isCommandEnabled); sonst darf keine Karte Rahmen oder Kontextmenü-Ziel
@@ -2512,6 +2563,10 @@ class EnhancerMailkarten {
     const uri = hdr.folder.getUriForMsg(hdr);
     const T = Ci.nsIMsgCompType;
     if (command == "cmd_deleteMessage") {
+      // wird gerade archiviert: nicht zugleich in den Papierkorb
+      if (card.parentNode?.parentNode?.__mcConversation?.archiving.has(`${hdr.folder.URI}#${hdr.messageKey}`)) {
+        return;
+      }
       hdr.folder.deleteMessages([hdr], userAction(msgWindow), false, false, null, true);
       const box = card.parentNode;
       // war die Karte umrandet, träfe ein folgendes Entf sonst die Mail der Liste: bis zur nächsten Wahl nichts
@@ -2725,7 +2780,8 @@ class EnhancerMailkarten {
         return;
       }
       if (box?.height) {
-        el.style.setProperty("--mc-toggle-h", `${box.height}px`);
+        // an der Knopfzeile: Stern und Schloss richten sich danach
+        toggle.parentNode.style.setProperty("--mc-toggle-h", `${box.height}px`);
         if (el.nextSibling != toggle) {
           toggle.before(el);
         }

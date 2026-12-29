@@ -164,7 +164,7 @@ test("Absenderbild: localOnly holt nichts aus dem Netz und merkt kein leeres Erg
   await a.resolve("x@firma-beispiel.at");
   assert.ok(a.aufrufe > 0);
   // (b) mit Speicher-Treffer: Logo, kein Abruf
-  const b = neu({ src: "data:logo", n: 5, source: "Seite" });
+  const b = neu({ src: "data:logo", n: 6, source: "Seite" });
   const r = await b.resolve("x@firma-beispiel.at", { localOnly: true });
   assert.equal(r?.src, "data:logo");
   assert.equal(b.aufrufe, 0);
@@ -220,4 +220,68 @@ test("Absenderbild: kein Abruf für Anbieter-Endungen, gewöhnliche Firmen-Domai
   await b.domainLogo("mail.firma-beispiel.at", "firma-beispiel.at");
   await b.domainLogo("example.co.uk", "example.co.uk");
   assert.deepEqual(b.abgerufen, ["bimi firma-beispiel.at", "seite firma-beispiel.at", "bimi example.co.uk", "seite example.co.uk"]);
+});
+
+// normalize() ohne Thunderbird: die Zeichenfläche liefert die selbst gezeichneten Bildpunkte, die Ausgabe merkt sich
+// Grundfarbe und Lage des eingesetzten Motivs
+function zuschnitt(AvatarResolver, pixel) {
+  const N = 128, data = new Uint8ClampedArray(N * N * 4);
+  for (let y = 0; y < N; y++) {
+    for (let x = 0; x < N; x++) data.set(pixel(x, y) || [0, 0, 0, 0], (y * N + x) * 4);
+  }
+  const canvas = () => {
+    const aus = {};
+    const ctx = {
+      set fillStyle(v) { aus.grund = v; }, fillRect() {}, getImageData: () => ({ data }),
+      drawImage: (...a) => { if (a.length == 9) aus.seite = a[3]; },
+    };
+    return { getContext: () => ctx, toDataURL: () => JSON.stringify(aus) };
+  };
+  const r = Object.create(AvatarResolver.prototype);
+  r.getWindow = () => ({
+    Image: class { set src(v) { this.naturalWidth = this.naturalHeight = N; queueMicrotask(() => this.onload()); } },
+    document: { createElementNS: canvas },
+  });
+  return r.normalize("data:selbst-gezeichnet").then(JSON.parse);
+}
+
+test("Absenderbild: runde einfarbige Scheibe mit durchsichtiger Aussparung kommt auf Weiß, deckende füllt den Kreis", async () => {
+  const { AvatarResolver } = lade();
+  const gruen = [60, 140, 40, 255];
+  const scheibe = (x, y) => (x + 0.5 - 64) ** 2 + (y + 0.5 - 64) ** 2 <= 48 * 48;
+  const mitte = (x, y) => Math.abs(x - 64) < 18 && Math.abs(y - 64) < 10;
+  // Aussparung in der Mitte: weißer Grund, sie bleibt damit weiß; Motiv auf rund 69 %
+  const hohl = await zuschnitt(AvatarResolver, (x, y) => (scheibe(x, y) && !mitte(x, y) ? gruen : null));
+  assert.equal(hohl.grund, "#fff");
+  assert.ok(Math.abs(96 / hohl.seite - 0.69) < 0.01, `Seite ${hohl.seite}`);
+  // andersfarbiges Zeichen auf deckender Scheibe: wie bisher mit der Scheibenfarbe gefüllt, randlos
+  const voll = await zuschnitt(AvatarResolver, (x, y) => (scheibe(x, y) ? (mitte(x, y) ? [255, 255, 255, 255] : gruen) : null));
+  assert.equal(voll.grund, "rgb(60,140,40)");
+  assert.equal(voll.seite, 96);
+  // ein paar durchsichtige Bildpunkte (unter 2 %) zählen nicht als Aussparung
+  const punkt = await zuschnitt(AvatarResolver, (x, y) => (scheibe(x, y) && !(Math.abs(x - 64) < 4 && Math.abs(y - 64) < 4) ? gruen : null));
+  assert.equal(punkt.grund, "rgb(60,140,40)");
+});
+
+test("Absenderbild: gemerktes Website-Logo mit n: 5 wird einmal neu geholt, mit n: 6 und BIMI nicht", async () => {
+  const { AvatarResolver } = lade();
+  const gemerkt = new Map([
+    ["alt.example", { src: "data:alt", small: false, n: 5, source: "Seite" }],
+    ["neu.example", { src: "data:neu", small: false, n: 6, source: "Seite" }],
+    ["bimi.example", { src: "data:bimi", small: false, n: 3, source: "BIMI" }],
+  ]);
+  const geholt = [];
+  const r = Object.create(AvatarResolver.prototype);
+  r.getWindow = () => ({});
+  r.domainPending = new Map();
+  r.cache = { loaded: Promise.resolve(), get: k => gemerkt.get(k), set: (k, v) => gemerkt.set(k, v) };
+  r.normalize = async s => s;
+  r.bimi = async () => null;
+  r.siteIcon = async (win, org) => { geholt.push(org); return { src: "data:frisch", small: false, source: "Seite" }; };
+  for (let lauf = 0; lauf < 2; lauf++) {
+    for (const d of gemerkt.keys()) await r.domainLogo(d, d);
+  }
+  assert.deepEqual(geholt, ["alt.example"]);
+  assert.equal(gemerkt.get("alt.example").n, 6);
+  assert.equal(gemerkt.get("alt.example").src, "data:frisch");
 });

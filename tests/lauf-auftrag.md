@@ -150,7 +150,7 @@ Ist die Ursache eine rote oder flackernde Prüfung: im Berichtsabschnitt auf den
 verweisen oder mit tests/board.sh neu einen anlegen (Typ Bug, Todo, Aufwandszeile).
 
 Abnahme („Abnahme der Design-Einträge …“)
-Es gibt genau einen Weg: tests/abnahme-je-lauf.zsh (Teile 5–7). Das Skript startet die Abnahme selbst (Rolle designer,
+Es gibt genau einen Weg: tests/abnahme-je-lauf.zsh (Teile 5–7; abends 23:00 startet es der Leitstand mit --abend). Das Skript startet die Abnahme selbst (Rolle designer,
 Modell Opus, Maßstab tests/abnahme-auftrag.md und docs/design-vorgaben.md, Gedächtnis
 ~/halo-nacht/abnahme-gedaechtnis.md); was dort steht, gilt, und wird hier nicht wiederholt. Ruft die Schleife dich
 dennoch mit „Abnahme“ im Kopf, nichts abnehmen: Ergebniszeile „zurück abnahme falscher Weg“.

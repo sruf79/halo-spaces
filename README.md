@@ -23,7 +23,7 @@
 <p align="center">
   <a href="https://github.com/sruf79/halo-spaces/releases/latest"><b>Download the latest version</b></a>
   &nbsp;·&nbsp; <a href="#installation">Installation</a>
-  &nbsp;·&nbsp; <a href="#whats-new-in-3640">What's new</a>
+  &nbsp;·&nbsp; <a href="#whats-new-in-3650">What's new</a>
 </p>
 
 halo.spaces is **one package** for Thunderbird 153 or newer: the design, its own
@@ -223,6 +223,35 @@ in **Settings → halo.spaces** (including the light and motion in the glass tub
 Changes take effect right away unless noted.
 
 ---------------------------------------------------------------
+
+## What's new in 3.65.0
+
+- **Message list**: after you reverse the sort order in a list that spans several folders (such as All Mailboxes), the same message stays selected and shown on the right. Delete, Archive and Reply always act on the message you see
+- **Message list**: the button next to the filter now shows a sort symbol and opens the sort options directly
+- **Compose**: text without a chosen font appears in the system font, as in the reading pane. This changes only the display; the message is sent as before, and fonts you choose or set in Thunderbird keep priority
+- **Send Later**: the window stays locked until the message is scheduled, quitting with a changed scheduled message continues once it is rescheduled, and a notice that could not be shown without a main window appears as soon as one is open
+- **Conversation**: if archiving a message fails, it stays in place with the error message, and nothing else deletes or moves it in the meantime
+- **Mail**: scrolling a light message in the dark window no longer puts a dark shadow or gray veil over it
+- **Message header**: in dark mode the lock and seal of encrypted or signed messages line up with the star and the light/dark button
+- **Contact photos**: round single-color logos with cut-outs no longer appear as an empty colored circle
+- **Address book**: the same person in two address books appears only once if any email address or phone number matches, or if their other details do not conflict. Different people with the same name stay separate
+- **Address book**: the number at the bottom of the sidebar always counts the contacts of all address books, duplicates once
+- **Calendar**: in the month view the mouse wheel scrolls smoothly instead of jumping, and the mini calendar follows the visible weeks
+- **Today Pane**: the first line of a day always keeps a small distance from the upper edge, and an event in progress is no longer hidden
+- **Toolbar**: in dark mode the Today button turns pure white when pressed, like the other round buttons
+- **Archive Account Locally**: a folder gets its check mark when every message that is not deleted is in the archive, even if the server still counts messages marked as deleted
+- **Settings**: more dialogs without colons after their labels
+
+## What's new in 3.64.1
+
+- **Calendar**: calendars that still have Thunderbird's pale default color now appear in a clear blue everywhere (list, views, Today Pane, tasks, dialogs). Your own colors stay as they are, and new calendars start with the first free color
+- **Calendar**: when a reminder arrives while you are editing the event, Thunderbird no longer asks about changes made elsewhere when you save
+- **New Event**: length and next full hour are right on the days the clocks change, also when Thunderbird uses a different time zone than the computer
+- **Message header**: in dark mode the star of a starred message is next to the light/dark button instead of on top of it
+- **Attachments**: the strip below a message with one attachment and the "+" strip of the Today Pane have the same height and line up
+- **Archive Account Locally**: if copying got stuck after a server failure, the summary tells you to restart Thunderbird, and a new run no longer waits five minutes for the blocked folder
+- **Settings**: a switch on the halo.spaces page no longer jumps back when you click it while returning to the page
+- **Screen readers**: the selected search suggestion and end time are announced, and the choices on the welcome page have names
 
 ## What's new in 3.64.0
 

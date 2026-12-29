@@ -1104,6 +1104,9 @@ mac_belegt() {
   local l n=${1:-${HALO_NACHT_DIR:-$HOME/halo-nacht}} wt=${HALO_WOCHENTAG:-$(date +%u)}
   for l in lauf:Nachtlauf woche:Wochenprüfung doku:Doku-Prüfung rundgang:Design-Rundgang; do
     [[ $l == doku:* && $wt != 6 ]] && continue
+    # K0 (Maintainer 28.12.2026): die eigene Nacht-Sperre der Schleife (tests/lauf.sh exportiert HALO_SCHLEIFE_PID an sich
+    # und ihre Kinder, z. B. mac-frei.zsh in der Abnahme) zählt nicht; die des alten Nachtlaufs und alle anderen Leser bleiben
+    [[ $l == lauf:* && -n $HALO_SCHLEIFE_PID && -r $n/lauf.lock && $(<$n/lauf.lock) == $HALO_SCHLEIFE_PID ]] && continue
     [[ -e $n/${l%%:*}.lock ]] && kill -0 $(<$n/${l%%:*}.lock) 2>/dev/null && { print "${l#*:} läuft oder wartet"; return 0 }
   done
   BELEGT_OHNE_SITZUNG=1 BELEGT_OHNE_REPO=1 belegt

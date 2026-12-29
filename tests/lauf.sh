@@ -81,10 +81,10 @@ mkdir -p $NACHT $BERICHTE
 
 # --- Werte: Standard, dann lauf.conf (nur SCHLÜSSEL=Wert) ---
 typeset -A K
-K=(START 01:30 TAG_AB 06:30 REPARATUR_BIS 05:00 RUECKNAHME_BIS 06:30 MORGEN_GRUEN 07:30 MORGEN_RELEASE_BIS 08:15
+K=(START 01:30 TAG_AB 06:30 REPARATUR_BIS 03:30 MORGEN_GRUEN 07:30 MORGEN_RELEASE_BIS 08:15
    MORGEN_RELEASE_MIN 3 LETZTER_BEGINN 21:15 LETZTER_PUSH 21:30 RUHE_AB 23:00 NUR_TAG nein
    AGENTEN_NACHT 4 AGENTEN_TAG 2 LANG_NACHT ja LANG_TAG nein FUENF_STUNDEN_MAX_TAG 80 WOCHE_MAX 98
-   RUNDE_MAX 120 ABNAHME_MAX 60 CI_MAX 180 TESTRUNDE 90 TROCKEN_RUNDE 30 LIMIT_PAUSE 30 TAKT 15 MODELL_STARK opus MODELL_ROUTINE sonnet
+   RUNDE_MAX 120 RELEASE_MIN 45 ABNAHME_MAX 60 CI_MAX 180 TESTRUNDE 90 TROCKEN_RUNDE 30 LIMIT_PAUSE 30 TAKT 15 MODELL_STARK opus MODELL_ROUTINE sonnet
    ARBEIT_OHNE_CLAUDE aus BOARD_DURCHGANG an FREI_BIS_TAG 20:30 GRUPPE_MIN 3 GRUPPE_MAX_NACHT 6 GRUPPE_MAX_TAG 4
    PUNKTE_JE_AUFWAND_SONNET 0.3 PUNKTE_JE_AUFWAND_OPUS 0.8)
 KONF_DATEI=${HALO_LAUF_CONF:-$HOME/.config/halo-spaces/lauf.conf}
@@ -157,6 +157,7 @@ viertelstunde() { local q=$(( K[TAKT] * 60 )); print $(( ($(jetzt) / q + 1) * q 
 # --- Sperren ---
 SCHLEIFE_LOCK=$NACHT/schleife.lock; [[ -n $TROCKEN ]] && SCHLEIFE_LOCK=$NACHT/schleife-trocken.lock
 LAUF_LOCK=$NACHT/lauf.lock
+export HALO_SCHLEIFE_PID=$$   # K0: mac_belegt (auch in mac-frei.zsh) zählt die eigene lauf.lock nicht als „Nachtlauf“
 # Startzeit ohne doppelte und angehängte Leerzeichen (ps füllt den Tag auf und hängt Leerzeichen an; read kürzt sie)
 lstart() { local a; a=(${="$(ps -o lstart= -p $1 2>/dev/null)"}); print -r -- "${(j: :)a}" }
 sperre_lebt() { local p s; [[ -r $1 ]] || return 1; read -r p s < $1; [[ $p == <-> ]] && kill -0 $p 2>/dev/null && [[ $(lstart $p) == "${(j: :)${=s}}" ]] }
@@ -180,6 +181,15 @@ if [[ -z $TROCKEN ]] && ! sperre_lebt $NACHT/gruppe.lock; then
     [[ -e $b.rc || -e $b.rc.gelesen ]] && continue
     (( EPOCHSECONDS - $(stat -f %m $b.txt 2>/dev/null || print 0) > 60 )) || continue
     print 6 > $b.rc; log "${b:t}: Testrunde abgerissen (Neustart) – wird wieder eingereiht"
+  done
+fi
+# Release-Runde durch Neustart abgerissen (Merker .laeuft aus release_runde liegt noch): sofort an den director, ein halb
+# fertiges Release (Marke da, nicht veröffentlicht) ginge sonst still als „nichts zu veröffentlichen“ durch (Fable 27.12.2026 M4/A6)
+if [[ -z $TROCKEN ]]; then
+  for z in $NACHT/*-lauf-(release-nacht|morgen-release).laeuft(N); do
+    log "${z:t}: Release-Runde abgerissen (Neustart) – director gemeldet"
+    HALO_NEON_SITZUNG=director an_neon "INFO [lauf] Release-Runde ${${z:t}%.laeuft} durch Neustart der Schleife abgerissen (gestartet $(<$z)). Bitte prüfen, ob release.sh eine Marke ohne Veröffentlichung hinterließ." lauf >/dev/null 2>&1
+    rm -f $z
   done
 fi
 
@@ -311,7 +321,8 @@ lage_zahlen() {   # zwei feste Zeilen für den Bericht an den director (täglich
 
 # ======================= Schritt 1: Pflichten =======================
 letzte_version() { git -C $REPO describe --tags --abbrev=0 --match 'v[0-9]*' origin/main 2>/dev/null | sed 's/^v//' }
-produkt_commits() { git -C $REPO rev-list --count --no-merges v$1..origin/main -- extension chrome 2>/dev/null || print 0 }
+# Fehler: leer und Exit ≠ 0, nie „0“ – sonst setzte ein Netzaussetzer „entfällt: keine Produkt-Commits“ (Fable 27.12.2026 M5/A15)
+produkt_commits() { [[ -n $1 ]] && git -C $REPO rev-list --count --no-merges v$1..origin/main -- extension chrome 2>/dev/null }
 windows_gruen_stand() {   # → Commit des jüngsten grünen Windows-Laufs auf main (Lauf von Hand mit Job windows), sonst Exit 1
   local id sha j erg
   erg=$(gh run list -R $R -w test.yml -b main -e workflow_dispatch -L 20 --json databaseId,status,conclusion,headSha --jq '.[] | select(.status == "completed" and .conclusion == "success") | "\(.databaseId) \(.headSha)"' 2>/dev/null | while read -r id sha; do
@@ -358,30 +369,50 @@ main_ci() {   # → „gruen“, „rot <Lauf>“, „laeuft“ oder „unbekann
   esac
 }
 release_runde() {   # <Pflicht> <JETZT-Text>
-  local erg=$PFX-$1.erg abschnitt=$(abschnitt $1) e
+  local erg=$PFX-$1.erg abschnitt=$(abschnitt $1) e fr=$(frist $K[RUNDE_MAX]) laeuft=$PFX-$1.laeuft
+  # nicht mehr beginnen, wenn bis zur Frist (nachts MORGEN_GRUEN) weniger als RELEASE_MIN Minuten bleiben: die Wache beendete
+  # die Runde sonst mitten im Release (Fable 27.12.2026 M4/A6)
+  if (( fr - $(jetzt) < K[RELEASE_MIN] * 60 )); then
+    markieren $1 "entfällt: nur noch $(( (fr - $(jetzt)) / 60 )) Min. bis $(hm $fr) (mindestens $K[RELEASE_MIN])"; return 0
+  fi
   rm -f $erg
-  claude_runde $1 $K[MODELL_STARK] "$(kopf "$2" $erg $abschnitt)" $REPO $(frist $K[RUNDE_MAX])
+  [[ -z $TROCKEN ]] && print -r -- "$(hm) PID $$" > $laeuft
+  claude_runde $1 $K[MODELL_STARK] "$(kopf "$2" $erg $abschnitt)" $REPO $fr
+  rm -f $laeuft
   [[ -n $TROCKEN ]] && { markieren $1 "trocken: würde veröffentlichen"; return 0 }
   e=$(ergebnis_zeile $erg)
   if [[ $e == release\ * ]]; then markieren $1 "$e"
-  elif [[ -n $ABGEBROCHEN || -z $e ]]; then log "Pflicht $1: Runde ohne Ergebnis${ABGEBROCHEN:+ (Höchstdauer)} – nächste Runde prüft erneut"
+  elif [[ -n $ABGEBROCHEN || -z $e ]]; then log "Pflicht $1: Runde ohne Ergebnis${ABGEBROCHEN:+ (Höchstdauer)} – nächste Runde prüft erneut, director gemeldet"
+    HALO_NEON_SITZUNG=director an_neon "INFO [lauf] Release-Runde $1 ohne Ergebnis${ABGEBROCHEN:+ (von der Wache um $(hm $fr) beendet)}, Protokoll $RUNDE_OUT. Bitte prüfen, ob release.sh eine Marke ohne Veröffentlichung hinterließ; die nächste Runde prüft erneut." lauf >/dev/null 2>&1
   else markieren $1 "entfällt: ${e#kein_release }"; fi
 }
 pflichten() {
-  local t=$(jetzt) v n ci
+  local t=$(jetzt) v n ci g p gl=
   [[ $PHASE == ruhe ]] && return 0
-  # Nacht-Teil: lauf.lock (wie bisher „Nacht-Teil läuft“) von START bis zum Nachtbericht
+  # Pause „nachtlauf“ gilt für die drei Nacht-Pflichten bis zum Morgen, auch ab TAG_AB, wenn die Schleife schon nach
+  # „tagesroutine“ fragt (Fable 27.12.2026 M3/A5)
+  if [[ $K[NUR_TAG] != ja ]] && ! erledigt nachtbericht && g=$(pause_aktiv nachtlauf); then
+    for p in release-nacht morgen-release nachtbericht; do erledigt $p || markieren $p "entfällt: pausiert (${g[1,120]})"; done
+    lauf_lock_weg; return 0
+  fi
+  # Nacht-Teil: lauf.lock (wie bisher „Nacht-Teil läuft“) von START bis zum Nachtbericht; eine fremde lebende nie
+  # überschreiben (die Hauptschleife wartet dann und meldet, Fable 27.12.2026 M2/A16)
   if [[ $K[NUR_TAG] != ja && -z $TROCKEN ]] && ! erledigt nachtbericht && (( t < $(uhr $K[MORGEN_RELEASE_BIS]) + 3600 )); then
+    if [[ -r $LAUF_LOCK && $(<$LAUF_LOCK) != $$ ]] && kill -0 $(<$LAUF_LOCK) 2>/dev/null; then log "Pflichten: lauf.lock gehört Prozess $(<$LAUF_LOCK) – wartet"; return 0; fi
     [[ -r $LAUF_LOCK && $(<$LAUF_LOCK) == $$ ]] || print $$ > $LAUF_LOCK
   fi
+  # kein Release, solange eine Gruppe unterwegs ist (Release kommt zuerst, nach_main hält die nächste zurück; M1/A4)
+  sperre_lebt $NACHT/gruppe.lock && gl=1
   # Release der Nacht: von START bis MORGEN_GRUEN, sobald main grün ist und Produkt-Commits seit dem letzten Release liegen
   if [[ $K[NUR_TAG] != ja ]] && ! erledigt release-nacht; then
     if (( t >= $(uhr $K[MORGEN_GRUEN]) )); then markieren release-nacht "entfällt: bis $(hm $(uhr $K[MORGEN_GRUEN])) kein grüner Stand"
     else
       puls pflicht-release-nacht
-      git -C $REPO fetch -q origin 2>/dev/null; v=$(letzte_version); n=$(produkt_commits $v); ci=$(main_ci)
-      if (( n == 0 )); then markieren release-nacht "entfällt: keine Produkt-Commits seit v$v"
-      elif [[ $ci == gruen ]]; then release_runde release-nacht "Pflicht Release der Nacht (Abschnitt „Release“ des Auftrags; $n Produkt-Commits seit v$v, letzter Push-Lauf auf main grün)"
+      n=; git -C $REPO fetch -q origin 2>/dev/null && v=$(letzte_version) && n=$(produkt_commits $v)
+      if [[ $n != <-> ]]; then log "Release der Nacht: wartet (Abruf von GitHub oder Zählung gescheitert)"
+      elif (( n == 0 )); then markieren release-nacht "entfällt: keine Produkt-Commits seit v$v"
+      elif [[ -n $gl ]]; then log "Release der Nacht: wartet (Gruppe unterwegs nach main, gruppe.lock; $n Produkt-Commits seit v$v)"
+      elif ci=$(main_ci); [[ $ci == gruen ]]; then release_runde release-nacht "Pflicht Release der Nacht (Abschnitt „Release“ des Auftrags; $n Produkt-Commits seit v$v, letzter Push-Lauf auf main grün)"
       else log "Release der Nacht: wartet (main: $ci, $n Produkt-Commits seit v$v)"; fi
     fi
   fi
@@ -392,11 +423,12 @@ pflichten() {
     elif [[ $v != release\ * && $v != trocken:* ]]; then markieren morgen-release "entfällt: kein Release der Nacht (${v:-keine Marke})"
     else
       puls pflicht-morgen-release
-      git -C $REPO fetch -q origin 2>/dev/null
-      v=${${v#release }%% *}; [[ $v == <->.<->.<-> ]] || v=$(letzte_version)
-      n=$(produkt_commits $v); ci=$(main_ci)
-      if (( n < K[MORGEN_RELEASE_MIN] )); then markieren morgen-release "entfällt: $n Produkt-Commits seit v$v (mindestens $K[MORGEN_RELEASE_MIN])"
-      elif [[ $ci == gruen ]]; then release_runde morgen-release "Pflicht Morgen-Release (Abschnitt „Release“ des Auftrags; $n Produkt-Commits seit v$v)"
+      v=${${v#release }%% *} n=
+      git -C $REPO fetch -q origin 2>/dev/null && { [[ $v == <->.<->.<-> ]] || v=$(letzte_version) } && n=$(produkt_commits $v)
+      if [[ $n != <-> ]]; then log "Morgen-Release: wartet (Abruf von GitHub oder Zählung gescheitert)"
+      elif (( n < K[MORGEN_RELEASE_MIN] )); then markieren morgen-release "entfällt: $n Produkt-Commits seit v$v (mindestens $K[MORGEN_RELEASE_MIN])"
+      elif [[ -n $gl ]]; then log "Morgen-Release: wartet (Gruppe unterwegs nach main, gruppe.lock)"
+      elif ci=$(main_ci); [[ $ci == gruen ]]; then release_runde morgen-release "Pflicht Morgen-Release (Abschnitt „Release“ des Auftrags; $n Produkt-Commits seit v$v)"
       elif [[ $ci == rot* ]]; then markieren morgen-release "entfällt: main rot (${ci#rot })"
       else log "Morgen-Release: wartet (main: $ci)"; fi
     fi
@@ -477,9 +509,13 @@ bericht_schreiben() {   # nacht|tag
 abschluss_nacht() {   # Abschluss-Teile des Nachtlaufs (nachtlauf.sh ci_abschluss, aufraeumen_abschluss, kopien, werkzeug)
   local start=$(uhr $K[START]) z
   print; print "## Aufgeräumt (lauf.sh)"; print
-  if [[ -n $TROCKEN ]]; then zsh $T/aufraeumen.sh --trocken $REPO 2>&1 | head -40; else LOG=$LOG zsh $T/aufraeumen.sh $REPO 2>&1; fi
+  # Klon der Schleife und Hauptordner ~/halo-spaces (das tägliche Löschen lief für ihn sonst nur im alten Nachtlauf; Fable 27.12.2026 M8)
+  for z in $REPO ${SPACES:#$REPO}; do
+    if [[ -n $TROCKEN ]]; then zsh $T/aufraeumen.sh --trocken $z 2>&1 | head -40; else LOG=$LOG zsh $T/aufraeumen.sh $z 2>&1; fi
+  done
   print; print "## CI-Runde der Nacht (lauf.sh)"; print
-  ( source $T/ci-runde.zsh && { [[ -n $TROCKEN ]] && CI_TROCKEN=1; ci_nacht_abschluss $start $(( start + 9 * 3600 )) } ) 2>/dev/null
+  # nur zählen: nicht auf laufende Läufe warten, keine Vollrunde starten (hielt die Schleife bis zu 3 Stunden an; Fable 27.12.2026 M6/F21)
+  ( source $T/ci-runde.zsh && { [[ -n $TROCKEN ]] && CI_TROCKEN=1; CI_NUR_ZAEHLEN=1 ci_nacht_abschluss $start $(( start + 9 * 3600 )) } ) 2>/dev/null
   print; print "## Rote Nebenzweige (lauf.sh)"; print
   z=$(for b in $(git -C $REPO for-each-ref --format='%(refname:lstrip=3)' 'refs/remotes/origin/pruef/rot-*' 2>/dev/null); do
         git -C $REPO merge-base --is-ancestor origin/$b origin/main 2>/dev/null || print -r -- "- $b (Untersuchung in Schritt 2 der Schleife)"; done)
@@ -850,6 +886,13 @@ nach_main() {   # Ergebnis der letzten Gruppe abholen, nächste aus der Wartesch
     [[ -r $NACHT/$z.lock ]] && kill -0 $(<$NACHT/$z.lock) 2>/dev/null && { log "nach main: $z.lock lebt – Gruppe wartet"; return 0 }
   done
   IFS=$'\t' read -r zw kd nr tg < $WARTESCHLANGE
+  # Release kommt zuerst: solange das Release der Nacht (bis MORGEN_GRUEN) oder ab MORGEN_GRUEN das Morgen-Release offen ist,
+  # geht keine Gruppe und keine Testrunde nach main; nur eine Reparatur (…-r<Lauf>), die main für das Release grün macht
+  # (Fable 27.12.2026 M1/A4; pflichten beginnt kein Release, solange gruppe.lock lebt)
+  if [[ $K[NUR_TAG] != ja && $zw != *-r<-> ]] && { { ! erledigt release-nacht && (( t < $(uhr $K[MORGEN_GRUEN]) )) } \
+       || { ! erledigt morgen-release && (( t >= $(uhr $K[MORGEN_GRUEN]) )) } }; then
+    log "nach main: Release der Nacht bzw. Morgen-Release offen – Gruppe $zw wartet"; return 0
+  fi
   # main rot (letzte Zeile der Rot-Datei nicht „gruen“): keine Gruppe darauf schieben, sie erbte das Rot; Reparatur-Zweige
   # (…-r<Lauf>) und Testrunden (--pruefen) gehen weiter (Fable-Prüfung 22.12.2026 F15)
   if [[ $zw != (--pruefen\ *|*-r<->) && -s $ROT_DATEI && $(tail -1 $ROT_DATEI | cut -f3) != gruen ]]; then
@@ -926,11 +969,15 @@ while true; do
     continue
   fi
   # Stufe 1 (nur Tag): nachts arbeitet der alte Nachtlauf; erst nach seinem Ende und frühestens TAG_AB (Lücke 9)
-  if [[ $K[NUR_TAG] == ja ]]; then
-    if [[ $PHASE == nacht ]]; then warten_bis $(uhr $K[TAG_AB]) "nur Tag (NUR_TAG=ja)"; continue; fi
-    if [[ -r $LAUF_LOCK ]] && kill -0 $(<$LAUF_LOCK) 2>/dev/null && [[ $(<$LAUF_LOCK) != $$ ]]; then
-      warten_bis $(viertelstunde) "Nachtlauf läuft noch (lauf.lock)"; continue
+  if [[ $K[NUR_TAG] == ja && $PHASE == nacht ]]; then warten_bis $(uhr $K[TAG_AB]) "nur Tag (NUR_TAG=ja)"; continue; fi
+  # fremde lebende lauf.lock (alter Nachtlauf): warten, nie überschreiben; in Stufe 2 ist das ein Fehler beim Wechsel, dann
+  # einmal am Tag an den director (Fable 27.12.2026 M2/A16)
+  if [[ -r $LAUF_LOCK ]] && kill -0 $(<$LAUF_LOCK) 2>/dev/null && [[ $(<$LAUF_LOCK) != $$ ]]; then
+    if [[ $K[NUR_TAG] != ja && -z $TROCKEN && ! -e $NACHT/$TAG.lauf-lock-fremd-gemeldet ]]; then
+      : > $NACHT/$TAG.lauf-lock-fremd-gemeldet; log "lauf.lock gehört Prozess $(<$LAUF_LOCK) – Schleife wartet, director gemeldet"
+      HALO_NEON_SITZUNG=director an_neon "INFO [lauf] Stufe 2 (NUR_TAG=nein), aber lauf.lock gehört dem lebenden Prozess $(<$LAUF_LOCK) (alter Nachtlauf noch geladen?). Die Schleife überschreibt die Sperre nicht und wartet je Viertelstunde, auch mit dem Release." lauf >/dev/null 2>&1
     fi
+    warten_bis $(viertelstunde) "Nachtlauf läuft noch (lauf.lock)"; continue
   fi
   if HALO_PAUSE_EINMAL=1 pause_start $([[ $PHASE == nacht ]] && print nachtlauf || print tagesroutine); then
     warten_bis $(viertelstunde) "pausiert $PAUSE_GRUND"; continue
@@ -949,7 +996,9 @@ while true; do
   if [[ $PHASE == abend ]]; then
     ohne_claude "nach $K[LETZTER_BEGINN] keine neue Gruppe"
   elif [[ -n $FENSTER_BIS ]] && (( FENSTER_BIS > $(jetzt) )); then
-    f=$(( FENSTER_BIS < $(jetzt) + 3600 ? FENSTER_BIS : $(viertelstunde) + 2700 ))
+    # nur bis zum nächsten Takt (die Messung kommt jede Runde neu): am Stück bis 60 Min. verpasste sonst Morgen-Release 08:15,
+    # Rot und 21:30 (Fable 22.12.2026 A8, 27.12.2026 Paket 2)
+    f=$(( FENSTER_BIS < $(viertelstunde) ? FENSTER_BIS : $(viertelstunde) ))
     warten_bis $f "5-Stunden-Fenster"
   elif bau_wartet; then                      # vor der Wahl: sonst wären die Einträge für den Tag verbraucht
     ohne_claude "Bau wartet auf den Mac: $BAU_GRUND"

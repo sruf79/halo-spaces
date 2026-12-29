@@ -31,3 +31,13 @@ test("scrollToAnchor wählt den oberen Termin, bevor die Rolllage gestellt wird"
   assert.ok(wahl > 0, "agenda.selectedIndex = at fehlt");
   assert.ok(wahl < body.indexOf("agenda.scrollTop ="), "Wählen muss vor dem Stellen der Rolllage stehen");
 });
+
+// Nachbesserung UOovA (25.12.2026): auch die erste Zeile eines Tages steht AGENDA_GAP unter dem Rand
+test("anchorSpot: erste Zeile mit AGENDA_GAP, die Hälftenprüfung rechnet ihn mit", () => {
+  const q = readFileSync(new URL("../../extension/api/kalenderfenster.js", import.meta.url), "utf8");
+  const start = q.indexOf("const anchorSpot = fresh => {");
+  assert.ok(start > 0);
+  const body = q.slice(start, q.indexOf("const scrollToAnchor", start));
+  assert.ok(!/row: first, gap: 0/.test(body), "erste Zeile ohne Abstand");
+  assert.ok(/\+ AGENDA_GAP <= agenda\.clientHeight \/ 2/.test(body), "Hälftenprüfung ohne AGENDA_GAP");
+});

@@ -535,6 +535,13 @@ if [[ -r $NACHT/aufraeumen-frist.txt ]]; then
     [[ $afd == ($HEUTE|$GESTERN_AF) && -n $aft ]] && INFO+=("$aft")
   done < $NACHT/aufraeumen-frist.txt
 fi
+# Abnahme am Abend (tests/abnahme-je-lauf.zsh --abend/--abend-ohne, Maintainer 27.12.2026, Regel Sätze 3 und 4): je Abend eine
+# Zeile mit Ergebnis und Liste „nicht geprüft, Grund“ aus ~/halo-nacht/abnahme-abend-brief.txt (Datum = Tag des Briefs)
+if [[ -r $NACHT/abnahme-abend-brief.txt ]]; then
+  while IFS=$'\t' read -r aad aat; do
+    [[ $aad == $HEUTE && -n $aat ]] && INFO+=("$aat")
+  done < $NACHT/abnahme-abend-brief.txt
+fi
 
 # Stillstands-Wächter (tests/stillstand-waechter.sh, alle 15 Minuten): die Marke stillstand-waechter.lauf trägt die Epoche des
 # letzten Laufs; älter als 45 Minuten (der Brief läuft tagsüber) = Wächter ausgefallen, Meldung statt Schweigen. Fehlt die

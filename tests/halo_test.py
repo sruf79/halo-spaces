@@ -22438,58 +22438,109 @@ def server_checks(m, results):
 
         def archive_account_deleted():
             # Konto lokal archivieren: eine Mail ist am Server nur als gelöscht markiert (\Deleted, nicht endgültig entfernt).
-            # Der Server zählt sie mit, Thunderbird führt sie lokal nicht; ob eine Mail fehlt oder nur gelöscht markiert ist,
-            # lässt sich nicht unterscheiden. Erwartet: die übrigen Mails sind kopiert, der Ordner hat kein „✓“, der Abschluss
-            # sagt „Archived incompletely“ und nennt den Grund „1 more on server, maybe marked deleted“
-            servers.imap.add("Archive", "From: Dora <dora@example.invalid>\nTo: Halo Test <halo@example.invalid>\nSubject: Bleibt im Archiv\n"
-                             "Date: Tue, 13 Oct 2026 10:00:00 +0200\nMessage-ID: <srv-del-rest@example.invalid>\n\nBleibt.\n")
-            servers.imap.add("Archive", "From: Dora <dora@example.invalid>\nTo: Halo Test <halo@example.invalid>\nSubject: Nur gelöscht markiert\n"
-                             "Date: Tue, 13 Oct 2026 11:00:00 +0200\nMessage-ID: <srv-del-marked@example.invalid>\n\nWeg.\n", flags=["\\Deleted"])
-            res = {}
-            try:
-                res = m.js(r"""
+            # Der Server zählt sie mit, Thunderbird führt sie lokal nicht. Der Lauf fragt dann die UIDs am Server ab und
+            # vergleicht je Mail (UID). Drei Läufe:
+            # 1) dazu fehlt lokal eine nicht gelöschte Mail (Kopfzeile nach dem Abruf lokal entfernt): kein „✓“
+            # 2) dazu nennt der Server eine Mail nicht, die er mitzählt (Antwort unvollständig): kein „✓“
+            # 3) alle nicht gelöschten Mails sind da: „✓“
+            # Am Server bleibt alles, wie es war: kein EXPUNGE, kein CLOSE, die markierte Mail liegt weiter dort
+            def mail(mid, subject, hour, **kw):
+                servers.imap.add("Archive", f"From: Dora <dora@example.invalid>\nTo: Halo Test <halo@example.invalid>\nSubject: {subject}\n"
+                                 f"Date: Tue, 13 Oct 2026 {hour}:00:00 +0200\nMessage-ID: <{mid}@example.invalid>\n\nText.\n", **kw)
+            def run(lokal_weg=""):
+                return m.js(r"""
                   const { MailServices } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
+                  const { ExtensionParent } = ChromeUtils.importESModule("resource://gre/modules/ExtensionParent.sys.mjs");
+                  const g = ExtensionParent.GlobalManager.getExtension("%s").experimentAPIManager.global;
+                  const AA = Cu.evalInSandbox("ArchiveAccount", g);
                   const server = MailServices.accounts.getAccount("%s").incomingServer;
-                  const hw = w.__mcArchiveWizard(server);
-                  const doc = await until(() => hw.document?.querySelector("body.archive table tr") && hw.document, 8000);
-                  if (!doc) return { open: false };
-                  doc.querySelector(".buttons .primary").click();
-                  await until(() => /Done|Fertig/.test(doc.querySelector(".buttons .primary .label")?.textContent || ""), 60000);
-                  // (Zeilenname wie in der App: „Archive“ bzw. Thunderbirds Anzeigename des Archivordners)
-                  const row = [...doc.querySelectorAll("table tr")].find(r => /^Archiv/.test(r.cells[0].textContent.trim()));
-                  const out = { open: true, button: doc.querySelector(".buttons .primary .label")?.textContent,
-                                name: row?.cells[0].textContent.trim() || null, state: row?.dataset.state || null, num: row?.cells[1].textContent || null,
-                                summary: doc.querySelector(".summary")?.textContent || "" };
-                  hw.close();
-                  const local = MailServices.accounts.localFoldersServer.rootFolder;
-                  const target = local.subFolders.find(f => f.name.startsWith(server.prettyName) && f.name != server.prettyName);
-                  const arch = target?.subFolders.find(f => f.name == "Archive");
-                  out.archived = arch ? [...arch.msgDatabase.enumerateMessages()].map(h => h.messageId) : null;
-                  // Prüfaufbau aufräumen: die markierte Mail am Testserver endgültig entfernen (die App selbst tut das nie)
-                  const src = server.rootFolder.subFolders.find(f => f.name == "Archive");
-                  // (\Deleted ist hier schon beim Anlegen am Server gesetzt, kein Warten auf deleteMessages nötig)
-                  let expunged = false;
+                  const weg = "%s", orig = AA.update;
+                  let entfernt = 0;
+                  if (weg) {
+                    AA.update = async function (folder) {
+                      const st = await orig.call(AA, folder);
+                      const hdr = folder.name == "Archive" && [...folder.msgDatabase.enumerateMessages()].find(h => h.messageId == weg);
+                      if (hdr) { folder.msgDatabase.deleteHeader(hdr, null, true, false); entfernt++; }
+                      return st;
+                    };
+                  }
                   try {
-                    src.QueryInterface(Ci.nsIMsgImapMailFolder).expunge({ OnStartRunningUrl() {},
-                      OnStopRunningUrl(url, status) { if (!Components.isSuccessCode(status)) out.expungeError = "Status 0x" + (status >>> 0).toString(16); expunged = true; } }, null);
-                    if (!(await until(() => expunged, 8000))) out.expungeError = "keine Rückmeldung binnen 8 s";
-                  } catch (e) { out.expungeError = String(e); }
-                  return out;""" % key)
+                    const hw = w.__mcArchiveWizard(server);
+                    const doc = await until(() => hw.document?.querySelector("body.archive table tr") && hw.document, 8000);
+                    if (!doc) return { open: false };
+                    doc.querySelector(".buttons .primary").click();
+                    await until(() => /Done|Fertig/.test(doc.querySelector(".buttons .primary .label")?.textContent || ""), 60000);
+                    // (Zeilenname wie in der App: „Archive“ bzw. Thunderbirds Anzeigename des Archivordners)
+                    const row = [...doc.querySelectorAll("table tr")].find(r => /^Archiv/.test(r.cells[0].textContent.trim()));
+                    const out = { open: true, entfernt, button: doc.querySelector(".buttons .primary .label")?.textContent,
+                                  name: row?.cells[0].textContent.trim() || null, state: row?.dataset.state || null, num: row?.cells[1].textContent || null,
+                                  summary: doc.querySelector(".summary")?.textContent || "" };
+                    hw.close();
+                    const local = MailServices.accounts.localFoldersServer.rootFolder;
+                    const target = local.subFolders.find(f => f.name.startsWith(server.prettyName) && f.name != server.prettyName);
+                    const arch = target?.subFolders.find(f => f.name == "Archive");
+                    out.archived = arch ? [...arch.msgDatabase.enumerateMessages()].map(h => h.messageId) : [];
+                    return out;
+                  } finally { AA.update = orig; }""" % (ADDON_ID, key, lokal_weg))
+            # (allein gestartet kennt Thunderbird vom Konto erst den Posteingang: Ordner vom Server holen lassen)
+            m.js(r"""
+              const { MailServices } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
+              const root = MailServices.accounts.getAccount("%s").incomingServer.rootFolder;
+              const a3 = await toMail();
+              const inbox = await until(() => root.getFolderWithFlags(Ci.nsMsgFolderFlags.Inbox), 10000);
+              a3.displayFolder(inbox.URI);
+              await until(() => root.subFolders.some(f => f.name == "Archive"), 15000);""" % key)
+            box = servers.imap.boxes["Archive"]
+            log0 = len(servers.imap.log)
+            try:
+                mail("srv-del-rest", "Bleibt im Archiv", 10)
+                mail("srv-del-marked", "Nur gelöscht markiert", 11, flags=["\\Deleted"])
+                fehlt = run("srv-del-rest@example.invalid")
+                mail("srv-del-stumm", "Vom Server nicht genannt", 12)
+                box.messages[-1].hidden = True
+                stumm = run()
+                box.messages[-1].hidden = False
+                alles = run()
+                da = any("srv-del-marked" in x.header().decode() and "\\Deleted" in x.flags for x in box.messages)
+                # 4) die Abfrage selbst auf einer neuen Verbindung, mit mehr gelöschten Mails als Thunderbirds Schwelle zum
+                # Aufräumen (20): sie nennt alle, und keine wird entfernt (ohne „liteselect“ davor räumt Thunderbird auf)
+                for i in range(25):
+                    mail(f"srv-del-viele-{i}", f"Gelöscht {i}", 13, flags=["\\Deleted"])
+                abfrage = m.js(r"""
+                  const { MailServices } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
+                  const { ExtensionParent } = ChromeUtils.importESModule("resource://gre/modules/ExtensionParent.sys.mjs");
+                  const g = ExtensionParent.GlobalManager.getExtension("%s").experimentAPIManager.global;
+                  const server = MailServices.accounts.getAccount("%s").incomingServer;
+                  const folder = server.rootFolder.subFolders.find(f => f.name == "Archive");
+                  // (Thunderbirds eigenes Nachladen im Hintergrund öffnet Ordner von sich aus und räumte dabei auf)
+                  const pref = "mail.server.default.autosync_offline_stores";
+                  Services.prefs.setBoolPref(pref, false);
+                  try {
+                    server.closeCachedConnections();
+                    const r = await Cu.evalInSandbox("ArchiveAccount", g).serverUids(folder, 20000);
+                    return r && { live: r.live.size, deleted: r.deleted.size };
+                  } finally { Services.prefs.clearUserPref(pref); }""" % (ADDON_ID, key))
+                am_server = {"live": sum("\\Deleted" not in x.flags for x in box.messages), "deleted": sum("\\Deleted" in x.flags for x in box.messages)}
             finally:
-                # falls das Entfernen über Thunderbird nicht durchkam: am Testserver selbst, spätere Prüfungen sehen keinen Rest
+                # Rest am Testserver selbst entfernen, spätere Prüfungen sehen ihn nicht (die App tut das nie)
                 with servers.imap.lock:
-                    box = servers.imap.boxes["Archive"]
                     box.messages = [x for x in box.messages if "\\Deleted" not in x.flags]
-            if res.get("expungeError"):
-                return False, f"Endgültiges Entfernen (Expunge) am Testserver gescheitert: {res['expungeError']}; {res}"
-            grund = "1 more on server, maybe marked deleted"
-            ok = (res.get("open") and res.get("button") == "Done" and res.get("state") == "failed"
-                  and not (res.get("num") or "").endswith("✓") and grund in (res.get("num") or "")
-                  and "Archived incompletely" in res.get("summary", "") and f"{res.get('name')} ({grund})" in res.get("summary", "")
-                  and "srv-del-rest@example.invalid" in (res.get("archived") or [])
-                  and "srv-del-marked@example.invalid" not in (res.get("archived") or []))
-            return ok, f"{res}"
-        check("Testkonto: Konto lokal archivieren – am Server nur als gelöscht markierte Mail: alle übrigen Mails kopiert, kein „✓“, Abschluss „Archived incompletely“ mit Grund „1 more on server, maybe marked deleted“", archive_account_deleted, results)
+                    for x in box.messages:
+                        x.hidden = False
+            befehle = [x for x in servers.imap.log[log0:] if re.search(r"^\S+ (UID )?(EXPUNGE|CLOSE)\b", x, re.I)]
+            unklar = "2 more on server, maybe marked deleted"
+            offen = lambda r, grund: (r.get("open") and r.get("button") == "Done" and r.get("state") == "failed" and "✓" not in (r.get("num") or "")
+                                      and grund in (r.get("num") or "") and "Archived incompletely" in r.get("summary", "")
+                                      and f"{r.get('name')} ({grund})" in r.get("summary", ""))
+            ok = (fehlt.get("entfernt") == 1 and offen(fehlt, "not all in the archive") and "srv-del-rest@example.invalid" not in fehlt["archived"]
+                  and offen(stumm, unklar)
+                  and alles.get("open") and alles.get("state") == "done" and (alles.get("num") or "").endswith("✓")
+                  and "Archived completely" in alles.get("summary", "")
+                  and {"srv-del-rest@example.invalid", "srv-del-stumm@example.invalid"} <= set(alles["archived"])
+                  and "srv-del-marked@example.invalid" not in alles["archived"] and da and not befehle
+                  and abfrage == am_server and am_server["deleted"] == 26)
+            return ok, f"Abfrage: {abfrage} am Server: {am_server} fehlt: {fehlt} stumm: {stumm} alles: {alles} markierte Mail noch am Server: {da} Aufräumbefehle: {befehle}"
+        check("Testkonto: Konto lokal archivieren – am Server nur als gelöscht markierte Mail: „✓“, wenn alle nicht gelöschten im Archiv sind; kein „✓“, wenn eine nicht gelöschte fehlt oder der Server eine nicht nennt; am Server wird nichts endgültig entfernt", archive_account_deleted, results)
 
         def send_error():
             # Server lehnt ab → halo.spaces meldet den Fehler als Dialog mit „Postausgang zeigen“ (statt nur in der

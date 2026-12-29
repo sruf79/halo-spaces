@@ -21368,7 +21368,11 @@ def geraete_block56_checks(m, results):
           const kopf = r => r?.querySelector(":scope > .container, :scope > .mode-container");
           const gezeigt = r => { const c = kopf(r); return !!c && c.getClientRects().length > 0 && c.getBoundingClientRect().height > 0; };
           const taste = k => tree.dispatchEvent(new a3.KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true }));
-          const stand = () => { const r = tree.selectedRow; return { uri: r?.uri || r?.dataset?.uri || r?.id || null, y: kopf(r) ? Math.round(kopf(r).getBoundingClientRect().top) : null, sichtbar: gezeigt(r) }; };
+          // Lage in der Liste, nicht im Fenster: rollt die Ordnerliste beim Pfeil mit (Volllauf mit 46 Zeilen), fiele die
+          // Fensterlage; Zeile über ihre Stelle in tree.rows: derselbe Ordner steht in mehreren Abschnitten (Favoriten und
+          // Konto) als eigene Zeile (G12-Linux-Lauf 52479648359: steigend=False und einmal=False nur im Volllauf)
+          const lage = c => Math.round(c.getBoundingClientRect().top - tree.getBoundingClientRect().top + tree.scrollTop);
+          const stand = () => { const r = tree.selectedRow; return { zeile: r ? tree.rows.indexOf(r) : -1, uri: r?.uri || r?.dataset?.uri || r?.id || null, y: kopf(r) ? lage(kopf(r)) : null, sichtbar: gezeigt(r) }; };
           const out = {};
           try {
             tree.focus();
@@ -21385,8 +21389,8 @@ def geraete_block56_checks(m, results):
               const alt = JSON.stringify(stand()); taste("ArrowUp"); await wait(40);
               const neu = stand(); if (JSON.stringify(neu) == alt) break; hoch.push(neu); }
             out.runter = { n: runter.length, alleSichtbar: runter.every(x => x.sichtbar), steigend: runter.every((x, i) => !i || x.y > runter[i - 1].y),
-              einmal: new Set(runter.map(x => x.uri)).size == runter.length, enthaelt: ["Halo Tasten A", "Halo Tasten B", "Halo Tasten Unter"].filter(n => runter.some(x => (x.uri || "").includes(encodeURIComponent(n)))).length };
-            out.hoch = { n: hoch.length, gleicheFolge: JSON.stringify(hoch.map(x => x.uri)) == JSON.stringify(runter.map(x => x.uri).reverse()),
+              einmal: new Set(runter.map(x => x.zeile)).size == runter.length, enthaelt: ["Halo Tasten A", "Halo Tasten B", "Halo Tasten Unter"].filter(n => runter.some(x => (x.uri || "").includes(encodeURIComponent(n)))).length };
+            out.hoch = { n: hoch.length, gleicheFolge: JSON.stringify(hoch.map(x => [x.zeile, x.uri])) == JSON.stringify(runter.map(x => [x.zeile, x.uri]).reverse()),
               alleSichtbar: hoch.every(x => x.sichtbar) };
             out.sichtbareZeilen = tree.rows.filter(r => r.uri && gezeigt(r)).length;
           } finally {

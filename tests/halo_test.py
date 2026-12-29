@@ -1733,6 +1733,57 @@ def take_shots(m, folder, scheme):
     except Exception as e:
         fehlt("mail-1500", e)
 
+    # a) App-Menü ≡ offen (nur Windows und Linux, am Mac gibt es keins). Das Menü ist ein eigenes Fenster, TakeScreenshot
+    # zeigt es nicht: Bildschirmaufnahme des Systems (Windows: Bereich Fenster plus Menü; Linux: ganzer Bildschirm mit
+    # gnome-screenshot, unter X11 sonst ImageMagick import)
+    if sys.platform != "darwin":
+        name = "appmenu"
+        path = os.path.join(folder, f"{scheme}-{name}.png")
+        try:
+            r = zjs("""await groesse(1500, 900); await toMail();
+              const pop = await bis(() => d.getElementById("appMenu-popup"), "App-Menü vorhanden", 3000);
+              w.PanelUI.show(); await bis(() => pop.state == "open", "App-Menü offen", 5000); await ruhig(600);
+              const p = pop.getOuterScreenRect(), k = w.devicePixelRatio, ix = w.mozInnerScreenX, iy = w.mozInnerScreenY;
+              const x0 = Math.min(ix, p.left), y0 = Math.min(iy, p.top);
+              const x1 = Math.max(ix + w.innerWidth, p.left + p.width), y1 = Math.max(iy + w.innerHeight, p.top + p.height);
+              return { x: Math.round(x0 * k), y: Math.round(y0 * k), b: Math.round((x1 - x0) * k), h: Math.round((y1 - y0) * k) };""")
+            if os.path.exists(path):
+                os.remove(path)
+            if os.name == "nt":
+                ps = ("Add-Type -AssemblyName System.Drawing; "
+                      "Add-Type -Name Dpi -Namespace Halo -MemberDefinition '[DllImport(\"user32.dll\")] public static extern bool SetProcessDPIAware();'; "
+                      "[Halo.Dpi]::SetProcessDPIAware() | Out-Null; "
+                      f"$b = New-Object System.Drawing.Bitmap {r['b']}, {r['h']}; $g = [System.Drawing.Graphics]::FromImage($b); "
+                      f"$g.CopyFromScreen({r['x']}, {r['y']}, 0, 0, $b.Size); "
+                      "$b.Save('" + path.replace("'", "''") + "', [System.Drawing.Imaging.ImageFormat]::Png)")
+                wege = [["powershell", "-NoProfile", "-NonInteractive", "-EncodedCommand", base64.b64encode(ps.encode("utf-16-le")).decode()]]
+            else:
+                wege = []
+                if shutil.which("gnome-screenshot"):
+                    wege.append(["gnome-screenshot", "-f", path])
+                if os.environ.get("XDG_SESSION_TYPE") != "wayland" and shutil.which("import"):
+                    wege.append(["import", "-window", "root", "-crop", f"{r['b']}x{r['h']}+{r['x']}+{r['y']}", path])
+            if not wege:
+                raise RuntimeError("keine Bildschirmaufnahme auf diesem System (gnome-screenshot, unter X11 import fehlen)")
+            grund = ""
+            for weg in wege:
+                p = subprocess.run(weg, capture_output=True, text=True, timeout=60,
+                                   creationflags=0x08000000 if os.name == "nt" else 0)  # (Windows: ohne Konsolenfenster, das Menü bleibt offen)
+                if p.returncode == 0 and os.path.exists(path) and os.path.getsize(path) > 0:
+                    break
+                grund = f"{os.path.basename(weg[0])} Code {p.returncode}: {(p.stderr or p.stdout).strip()[:150]}"
+            else:
+                raise RuntimeError(grund)
+            print(f"Screenshot {path}", flush=True)
+        except Exception as e:
+            fehlt(name, e)
+        finally:
+            try:
+                zjs("""const pop = d.getElementById("appMenu-popup");
+                  if (pop && pop.state != "closed") { pop.hidePopup(); await bis(() => pop.state == "closed", "App-Menü zu", 3000); } return 1;""")
+            except Exception:
+                pass
+
 
 # Testkontakt (example.invalid) im persönlichen Adressbuch anlegen und bearbeiten
 ADDRESS_EDIT_JS = r"""

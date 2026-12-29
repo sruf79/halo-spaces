@@ -41935,9 +41935,13 @@ Neu
             const numText = () => (d.getElementById("mcTaskProgNum")?.textContent || "").trim().split(/\s/)[0];
             const a = await mk("Halo Prozent A", 30), b = await mk("Halo Prozent B", 0);
             await pick(a.id);
+            // Hauptfenster nach vorn und Fokus im Feld: blur() wirkt nur auf ein fokussiertes Feld, in einem nicht aktiven
+            // Fenster kommt der Fokus nicht an (G12-Linux-Lauf 52479648359, esr/beta click.a=False, Eingabetaste-Weg grün)
+            if (Services.focus.activeWindow != w) { w.focus(); await bis(() => Services.focus.activeWindow == w, "Hauptfenster aktiv", 4000); }
             const num = d.getElementById("mcTaskProgNum"); num.click(); await ruhig(200);
             const ni = num.querySelector("input"); out.input = !!ni;
-            if (ni) { ni.value = "100"; ni.blur(); tree.view.selection.select(idx(b.id)); }
+            if (ni) { if (d.activeElement != ni) ni.focus(); await bis(() => d.activeElement == ni, "Prozentfeld fokussiert", 3000);
+                      ni.value = "100"; ni.blur(); tree.view.selection.select(idx(b.id)); }
             await spaeter(async () => (await c.getItem(a.id))?.isCompleted);
             await bis(() => tree.currentTask?.id == b.id, "B gewählt", 3000).catch(() => {}); await ruhig(400);
             { const A = await c.getItem(a.id), B = await c.getItem(b.id);

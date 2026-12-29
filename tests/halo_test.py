@@ -7448,6 +7448,60 @@ def reading_checks(m, results):
         return ok, f"{res}"
     check("Ordnerliste: „Send Later“ unter Favoriten nach „All Sent“ mit allen geplanten Mails, nur solange etwas geplant ist, nächste Sendung oben, Sendezeit statt Datum, Löschen und Verschieben hebt die Planung auf", scheduled_mailbox, results)
 
+    def folder_arrow_walk():
+        # Pfeil runter in der Ordnerliste geht die sichtbaren Zeilen in der gezeichneten Reihenfolge durch: nach jedem Druck genau
+        # eine sichtbare Zeile gewählt, jede sichtbare Zeile genau einmal von oben nach unten, nie ein ausgeblendeter Ordner
+        # (Favoriten und Konten sichtbar; vorher sprang die Taste in die Dokumentreihenfolge und wählte ausgeblendete Sammelordner)
+        res = m.js(READING_JS + r"""
+          await showMail("Halo Kontakt");
+          const tree = a3.document.getElementById("folderTree");
+          const modi = a3.folderPane.activeModes;
+          // Favoriten gibt es erst mit einem Posteingang (dann auch die Sammelordner „All Inboxes“ usw.)
+          if (!root.containsChildNamed("Inbox")) { root.createSubfolder("Inbox", null); await bis(() => root.getFolderWithFlags(Ci.nsMsgFolderFlags.Inbox), "Posteingang angelegt", 10000); }
+          // Standardordner, deren Reihenfolge halo.spaces anders zeichnet als Thunderbird sie im Dokument führt
+          // (Entwürfe, Gesendet, Spam, Archiv, Vorlagen); vorher stand die Taste dann gegen das Bild
+          const mine = [];
+          for (const [n, flag] of [["Z-Vorlagen", "Templates"], ["A-Archiv", "Archive"], ["M-Gesendet", "SentMail"], ["B-Spam", "Junk"], ["C-Entwuerfe", "Drafts"]]) {
+            if (!root.containsChildNamed(n)) { root.createSubfolder(n, null); await bis(() => root.containsChildNamed(n), "Ordner " + n, 4000); mine.push(n); }
+            root.getChildNamed(n).setFlag(Ci.nsMsgFolderFlags[flag]);
+          }
+          const { SmartMailboxUtils } = ChromeUtils.importESModule("resource:///modules/SmartMailboxUtils.sys.mjs");
+          await until(() => SmartMailboxUtils.getSmartMailbox().rootFolder.descendants.find(f => f.getFlag(Ci.nsMsgFolderFlags.Inbox)), 10000);
+          a3.folderPane.activeModes = ["smart", "all"]; await until(() => tree.querySelector('li[data-mode="smart"]'), 4000); await ruhig(600);
+          try {
+            // sichtbar = gezeichnet und wählbar (Höhe > 0, nichts ausgeblendet oder eingeklappt darüber; Abschnittsköpfe sind nicht wählbar)
+            const shown = () => [...tree.querySelectorAll("li")].filter(li => !li.classList.contains("unselectable") && !li.closest("li[data-mc-hide]") && !li.parentElement.closest("li[mc-collapsed]") && li.getClientRects().length
+              && (li.querySelector(":scope > .container") || li).getBoundingClientRect().height > 0);
+            const top = li => Math.round((li.querySelector(":scope > .container") || li).getBoundingClientRect().top);
+            const drawn = () => shown().sort((a, b) => top(a) - top(b));
+            const name = li => li.dataset.mode + ":" + (li.uri || li.querySelector(".name")?.textContent) + "@" + li.style.order;
+            // Sammelordner „All Inboxes“ zugeklappt wie im Soll
+            const inboxes = drawn().find(li => li.dataset.mode == "smart" && /All Inboxes|Alle Eingang/.test(li.querySelector(".name")?.textContent || ""));
+            if (inboxes?.classList.contains("children") && !inboxes.classList.contains("collapsed")) { inboxes.querySelector(".twisty, .twisty-icon")?.click(); await ruhig(500); }
+            const order = drawn();
+            const chosen = () => [...tree.querySelectorAll("li.selected")];
+            tree.focus(); tree.selectedRow = order[0]; await until(() => chosen().includes(order[0]), 3000); await ruhig(500);
+            const out = { rows: order.map(name), walk: [], bad: [] };
+            // (Taste an den Baum, dort hört Thunderbird zu)
+            for (let i = 1; i < order.length; i++) {
+              const before = chosen()[0];
+              tree.dispatchEvent(new a3.KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, cancelable: true }));
+              await until(() => chosen()[0] && chosen()[0] != before, 3000); await ruhig(150);
+              const now = chosen();
+              if (now.length != 1 || !shown().includes(now[0])) out.bad.push([i, now.map(name)]);
+              out.walk.push(now.map(name).join("|"));
+            }
+            out.want = order.slice(1).map(name);
+            return out;
+          } finally {
+            a3.folderPane.activeModes = modi; await ruhig(300); a3.displayFolder(f.URI); await ruhig(500);
+            for (const n of mine) { try { root.propagateDelete(root.getChildNamed(n), true); } catch {} }
+          }""")
+        walk, want = res.get("walk") or [], res.get("want") or []
+        ok = len(want) >= 3 and walk == want and not res.get("bad")
+        return ok, f"{res}"
+    check("Ordnerliste: Pfeil runter geht jede sichtbare Zeile genau einmal von oben nach unten und wählt keinen ausgeblendeten Ordner", folder_arrow_walk, results)
+
     def sort_menu():
         # „Sort by“ wie Apple Mail: neun Sortierungen, Richtung je Sortierung benannt, Gruppierung mit Apples Begriffen;
         # „Starred First“ = Stern-Mails oben, darunter nach Datum

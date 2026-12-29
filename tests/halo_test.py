@@ -17747,6 +17747,85 @@ def calendar_checks(m, results):
         return ok, f"{res}"
     check("Ordnerliste: Kontextmenü mit „Apply Rules“ für den Ordner, beim Spam-Ordner zusätzlich „Erase Junk Mail“", folder_menu_filters_junk, results)
 
+    def folder_menu_commands_during_search():
+        # Board PVTI_lAHODEPpks4BoBQwzhU12rU: „Apply Rules“ und „Erase Junk Mail“ im Ordnermenü eines anderen Ordners tun während einer
+        # laufenden Suche etwas – der Befehl trifft den gewählten Ordner, nicht den Suchordner, und die Suche läuft danach weiter
+        res = m.js(r"""
+          const { MailServices } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
+          try { MailServices.accounts.localFoldersServer; } catch { MailServices.accounts.createLocalMailAccount(); await ruhig(500); }
+          const server = MailServices.accounts.localFoldersServer, root = server.rootFolder;
+          const folder = name => { if (!root.containsChildNamed(name)) root.createSubfolder(name, null); return root.getChildNamed(name); };
+          const S = folder("HaloSuchfeld"), Q = folder("HaloRegelQuelle"), Z = folder("HaloRegelZiel"), J = folder("HaloSpamSuche");
+          J.setFlag(Ci.nsMsgFolderFlags.Junk);
+          const mail = (subject, id) => unescape(encodeURIComponent(["From: Anna Beispiel <anna@example.invalid>", "To: Halo Test <halo@example.invalid>", `Subject: ${subject}`,
+            "Date: Mon, 19 Oct 2026 10:00:00 +0200", `Message-ID: <${id}@example.invalid>`, "MIME-Version: 1.0", "Content-Type: text/plain; charset=UTF-8", "", "Nichts Besonderes.", ""].join("\r\n")));
+          const put = (f, subject, id) => f.QueryInterface(Ci.nsIMsgLocalMailFolder).addMessage(mail(subject, id));
+          put(S, "Halo Pelikan im Suchfeld", "regelsuche-s1");
+          put(Q, "Halo Regelmail Wanderer", "regelsuche-q1"); put(Q, "Halo Regelmail Bleiber", "regelsuche-q2");
+          put(J, "Halo Spam Eins", "regelsuche-j1"); put(J, "Halo Spam Zwei", "regelsuche-j2");
+          await bis(() => S.getTotalMessages(false) >= 1 && Q.getTotalMessages(false) >= 2 && J.getTotalMessages(false) >= 2, "Testmails gespeichert", 4000);
+          for (const h of J.messages) { h.setStringProperty("junkscore", "100"); h.setStringProperty("junkscoreorigin", "user"); }
+          // Regel: Betreff mit „Wanderer“ nach HaloRegelZiel
+          const list = server.getFilterList(null);
+          const f = list.createFilter("Halo Wanderer"); f.enabled = true; f.filterType = Ci.nsMsgFilterType.InboxRule | Ci.nsMsgFilterType.Manual;
+          const t = f.createTerm(); t.attrib = Ci.nsMsgSearchAttrib.Subject; t.op = Ci.nsMsgSearchOp.Contains; t.booleanAnd = true;
+          const v = t.value; v.attrib = Ci.nsMsgSearchAttrib.Subject; v.str = "Wanderer"; t.value = v; f.appendTerm(t);
+          const act = f.createAction(); act.type = Ci.nsMsgFilterAction.MoveToFolder; act.targetFolderUri = Z.URI; f.appendAction(act);
+          list.insertFilterAt(0, f);
+          await ruhig(800);
+          const a3 = await toMail(); await ruhig(800);
+          const bar = d.querySelector("#unifiedToolbarContent global-search-bar");
+          const popup = a3.document.getElementById("folderPaneContext");
+          const names = f_ => [...f_.messages].map(h => h.messageId.split("@")[0]).sort();
+          const out = { calls: [] };
+          // (hält fest, an welchem Ordner der Befehl wirklich läuft)
+          const cc = a3.commandController, realDo = cc.doCommand;
+          cc.doCommand = function (c, ...r) { if (/applyFilters|deleteJunk/.test(c)) out.calls.push([c, a3.gFolder?.name]); return realDo.call(this, c, ...r); };
+          const search = async text => { bar.dispatchEvent(new w.CustomEvent("search", { detail: text, bubbles: true, composed: true })); await bis(() => !a3.document.documentElement.hasAttribute("mc-search-stage"), "Suche fertig: " + text, 8000); await ruhig(1500); };
+          // Menübefehl wie ein Klick: Kontextmenü des Ordners öffnen, Eintrag auslösen
+          const menu = async (f_, id) => {
+            const row = await until(() => [...a3.document.querySelectorAll("#folderTree li")].find(li => li.uri == f_.URI)?.querySelector(".container"), 6000);
+            if (!row) return false;
+            const shown = new Promise(r => popup.addEventListener("popupshown", r, { once: true }));
+            row.dispatchEvent(new a3.MouseEvent("contextmenu", { bubbles: true, button: 2, clientX: 20, clientY: 10 }));
+            await Promise.race([shown, wait(3000)]);
+            const item = a3.document.getElementById(id);
+            const there = !!item && !item.hidden;
+            // (der Befehl läuft nach dem Ordnerwechsel erst mit Verzug, wie bei langsamer Ordneransicht oder belastetem Rechner:
+            // die Suche zieht in der Zwischenzeit in den neuen Ordner um und träfe sonst den Suchordner)
+            const realSet = a3.setTimeout;
+            a3.setTimeout = function (fn, ms, ...r) { return realSet.call(this, fn, ms === 0 ? 800 : ms, ...r); };
+            try {
+              if (there) item.dispatchEvent(new a3.Event("command", { bubbles: true }));
+              popup.hidePopup();
+              await ruhig(1500);
+            } finally { a3.setTimeout = realSet; }
+            return there;
+          };
+          a3.displayFolder(S.URI); await ruhig(900);
+          await search("pelikan");
+          out.hitsBefore = [...Array(a3.gDBView?.rowCount || 0).keys()].map(i => a3.gDBView.getMsgHdrAt(i)?.messageId?.split("@")[0]).filter(Boolean);
+          out.rulesItem = await menu(Q, "mcFolderRunFilters");
+          out.moved = await bis(() => !names(Q).includes("regelsuche-q1") && names(Z).includes("regelsuche-q1"), "Regel verschoben", 8000).then(() => true, () => false);
+          out.quelle = names(Q); out.ziel = names(Z);
+          await ruhig(1500);
+          out.junkItem = await menu(J, "mcFolderEraseJunk");
+          out.erased = await bis(() => names(J).length == 0, "Spam geleert", 8000).then(() => true, () => false);
+          out.spam = names(J);
+          // Suche läuft danach weiter: wieder im Suchfeld-Ordner, Treffer da
+          await ruhig(2500);
+          out.hitsAfter = [...Array(a3.gDBView?.rowCount || 0).keys()].map(i => a3.gDBView.getMsgHdrAt(i)?.messageId?.split("@")[0]).filter(Boolean);
+          out.stillSearching = a3.document.documentElement.hasAttribute("mc-search") || !!a3.document.querySelector('#folderTree li[data-mode="mc-search"]');
+          out.folder = a3.gFolder?.name;
+          await search(""); await ruhig(500);
+          cc.doCommand = realDo; list.removeFilter(f);
+          return out;""")
+        ok = (res.get("rulesItem") and res.get("moved") and res.get("quelle") == ["regelsuche-q2"] and res.get("ziel") == ["regelsuche-q1"]
+              and res.get("junkItem") and res.get("erased") and res.get("stillSearching")
+              and json.dumps(res.get("calls")) == json.dumps([["cmd_applyFilters", "HaloRegelQuelle"], ["cmd_deleteJunk", "HaloSpamSuche"]]) and res.get("spam") == [])
+        return ok, f"{res}"
+    check("Ordnerliste: „Apply Rules“ und „Erase Junk Mail“ im Ordnermenü wirken während einer Suche auf den gewählten Ordner (Mail verschoben, Spam-Ordner geleert)", folder_menu_commands_during_search, results)
+
     def week_title():
         # Woche wie Apple Kalender: Titel nur Monat und Jahr (über einen Monatswechsel „Nov – Dec 2026“), ganzer Zeitraum
         # beim Überfahren; auch bei 860 px ganz lesbar; Tag und Monat unverändert

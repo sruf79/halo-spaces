@@ -256,7 +256,7 @@ Tagesroutine, Wächtern und Routinen: `docs/testrechner.md` (vor Arbeit auf neon
   „Thunderbird wie vorher“ werden abgelehnt.
 - **Sprache:** Kommentare, Commits und Skriptausgaben Deutsch. Mit dem Maintainer immer Deutsch, auch nach /clear,
   nach Nachrichten anderer Sitzungen und wenn Werkzeuge englisch ausgeben (Maintainer 5.12.2026,
-  `ENTSCHEIDUNGEN.md`). Englisch nur für GitHub, `README.md` und Store.
+  `ENTSCHEIDUNGEN.md`). Englisch nur für GitHub, `README.md` und Store. Englische Texte immer amerikanisch (en-US), wie Thunderbird; einzige Ausnahme: Der Papierkorb heißt „Bin“ (Maintainer 29.12.2026, direkt in neon, `ENTSCHEIDUNGEN.md`).
 - **Gespräch mit dem Maintainer:** Antworten an den Maintainer im Gespräch extrem kurz: Ergebnis zuerst, meist ein bis
   zwei Sätze, nichts wiederholen, Einzelheiten nur auf Nachfrage. Es bleiben: Ergebnis, Prüfstand, Board-ID, bei
   Ablehnung der Grund. Gilt nicht für Berichtsdateien, Morgenbrief, verlangte Belege, Zitate und Aufträge an andere

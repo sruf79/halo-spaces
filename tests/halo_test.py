@@ -4761,7 +4761,7 @@ def reading_checks(m, results):
 
     def star_beside_dark_toggle():
         # markierte Mail im Dunkelmodus: der Stern steht links neben dem Schalter hell/dunkel (Mitten gleich, 8 px), der
-        # Schalter bleibt mit und ohne Stern am selben Platz, Schloss links davon; hell wie bisher unter der Uhrzeit.
+        # Schalter bleibt mit und ohne Stern am selben Platz, Schloss links davon auf gleicher Mitte; hell wie bisher unter der Uhrzeit.
         # Gleich in der Karte der Konversation und bei größerer Schrift
         res = m.js(READING_JS + r"""
           const { UIFontSize } = ChromeUtils.importESModule("resource:///modules/UIFontSize.sys.mjs");
@@ -4769,8 +4769,10 @@ def reading_checks(m, results):
           const box = e => { if (!e?.getClientRects().length) return null; const r = e.getBoundingClientRect(); return r.width ? [r.left, r.top, r.right, r.bottom].map(v => Math.round(v * 10) / 10) : null; };
           const measure = async (doc, hdr) => {
             const tech = doc.getElementById("cryptoBox"), icon = doc.getElementById("encryptedHdrIcon");
-            const was = [tech.hidden, icon.hidden, icon.getAttribute("src")];
+            const seal = doc.getElementById("signedHdrIcon");
+            const was = [tech.hidden, icon.hidden, icon.getAttribute("src"), seal.hidden, seal.getAttribute("src")];
             tech.hidden = false; icon.hidden = false; icon.setAttribute("src", "chrome://messenger/skin/icons/message-encrypted-ok.svg");
+            seal.hidden = false; seal.setAttribute("src", "chrome://messenger/skin/icons/message-signed-ok.svg");
             const out = {};
             try {
               for (const flagged of [true, false]) {
@@ -4779,7 +4781,10 @@ def reading_checks(m, results):
                 out[flagged ? "on" : "off"] = { star: box(st), toggle: box(doc.getElementById("darkReaderToggle")), lock: box(doc.getElementById("encryptionTechBtn")),
                   date: box(doc.getElementById("dateLabel")), meta: !!st?.closest("#mcHdrMeta"), events: st && cs(st).pointerEvents };
               }
-            } finally { tech.hidden = was[0]; icon.hidden = was[1]; was[2] === null ? icon.removeAttribute("src") : icon.setAttribute("src", was[2]); }
+            } finally {
+              tech.hidden = was[0]; icon.hidden = was[1]; was[2] === null ? icon.removeAttribute("src") : icon.setAttribute("src", was[2]);
+              seal.hidden = was[3]; was[4] === null ? seal.removeAttribute("src") : seal.setAttribute("src", was[4]);
+            }
             return out;
           };
           const out = {};
@@ -4818,6 +4823,8 @@ def reading_checks(m, results):
           return out;""")
         def cross(a, b):
             return bool(a and b) and a[0] < b[2] - 0.05 and b[0] < a[2] - 0.05 and a[1] < b[3] - 0.05 and b[1] < a[3] - 0.05
+        def mid(r):
+            return (r[1] + r[3]) / 2
         def fine(d):
             on, off = d["on"], d["off"]
             if off["star"] or not on["star"] or not on["lock"]:
@@ -4828,9 +4835,12 @@ def reading_checks(m, results):
             return bool(t and off["toggle"]) and all(abs(x - y) <= 0.5 for x, y in zip(t, off["toggle"])) \
                 and abs((s[1] + s[3]) / 2 - (t[1] + t[3]) / 2) <= 0.5 and abs(t[0] - s[2] - 8) <= 0.5 and on["events"] == "none" \
                 and not cross(s, t) and not cross(s, lk) and not cross(t, lk) and lk[2] <= s[0] + 0.5 \
-                and not cross(off["lock"], off["toggle"]) and off["lock"][2] <= off["toggle"][0] + 0.5
-        return fine(res["normal"]) and fine(res["big"]) and len(res["cards"]) == 2 and all(fine(c) for c in res["cards"]), f"{res}"
-    check("Mailkopf: Stern im Dunkelmodus links neben dem Schalter hell/dunkel (Mitten gleich, 8 px, Schalter bleibt am Platz, Schloss links davon), auch in der Konversation und bei größerer Schrift; hell unter der Uhrzeit", star_beside_dark_toggle, results)
+                and not cross(off["lock"], off["toggle"]) and off["lock"][2] <= off["toggle"][0] + 0.5 \
+                and abs(mid(lk) - mid(t)) <= 1 and abs(mid(lk) - mid(s)) <= 1 and abs(mid(off["lock"]) - mid(off["toggle"])) <= 1
+        # hell (ohne Schalter) bleibt die Lage wie bisher: in normaler Schrift Schloss auf Höhe des Sterns
+        level = res["dark"] or abs(mid(res["normal"]["on"]["lock"]) - mid(res["normal"]["on"]["star"])) <= 3
+        return level and fine(res["normal"]) and fine(res["big"]) and len(res["cards"]) == 2 and all(fine(c) for c in res["cards"]), f"{res}"
+    check("Mailkopf: Stern im Dunkelmodus links neben dem Schalter hell/dunkel (Mitten gleich, 8 px, Schalter bleibt am Platz, Schloss links davon auf gleicher Mitte), auch in der Konversation und bei größerer Schrift; hell unter der Uhrzeit", star_beside_dark_toggle, results)
 
     def recipients():
         # viele Empfänger: „Mehr“ als graue Kapsel in 11 px; Kommas in Cc wie in An
@@ -22864,7 +22874,7 @@ def server_checks(m, results):
             yellow = lambda c: bool(c) and (lambda v: len(v) >= 3 and v[0] > 200 and v[1] > 180 and v[2] < 140)([float(x) for x in re.findall(r"[\d.]+", c)])
             sm = res.get("same") or {}
             ok = (ok and sm.get("aa") is True and sm.get("sign") is True and lk.get("bg") == lk.get("plain") and "lock" in (lk.get("lsi") or "") and "lock-disabled" not in (lk.get("lsi") or "") and lk.get("fill") not in (None, "none") and not yellow(res.get("warn"))
-                  and cr.get("label") == "none" and "mailcards/icons/lock.svg" in (cr.get("lock") or "") and cr.get("overlap") is False and cr.get("starRight") and (cr.get("toggle") or cr.get("middle")))
+                  and cr.get("label") == "none" and "mailcards/icons/lock.svg" in (cr.get("lock") or "") and cr.get("overlap") is False and cr.get("starRight") and cr.get("middle"))
             return ok, f"{res} verschlüsselt: {encrypted} {res2}"
         check("Testkonto: OpenPGP – Verfassen verschlüsselt (Schloss erkennbar eingeschaltet, „Aa“ und Signieren ein wie aus, Schlüssel-Hinweis grau), Mail kommt verschlüsselt an, Leseansicht entschlüsselt mit ruhigen Symbolen im Mailkopf", openpgp_roundtrip, results)
     finally:

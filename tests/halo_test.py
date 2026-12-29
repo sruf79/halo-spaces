@@ -34545,7 +34545,7 @@ Neu
     def ab_footer_left():
         # Fußzeile der Adressbuch-Seitenleiste („Total contacts …“): einzeilig, 11 px, Text links an x = 16
         # (Teil von IaEAU, Variante B der Seitenleisten aller Spaces); Kurzform „<Anzahl> contacts“ (Zahl vorn, Einzahl
-        # „1 contact“), voller Satz als Tooltip, Zahl ganz sichtbar bei Mindestbreite, eingeblendet und schwebend, mit 1
+        # „1 contact“, Tausendertrennung), Tooltip „All address books“, Zahl ganz sichtbar bei Mindestbreite, eingeblendet und schwebend, mit 1
         # und 4-stelliger Zahl; zu Enges endet mit „…“ (Abnahme designer 13.12.2026)
         res = m.js(r"""
           tm.openTab("addressBookTab", {});
@@ -34560,8 +34560,7 @@ Neu
             pane.classList.toggle("mc-float-pane", float);
             pane.style.width = "160px"; await wait(100);  // Mindestbreite der Seitenleiste (min-width 160 px)
             for (const n of ["1", "1234"]) {
-              el.textContent = `Total contacts in all address books: ${n}`;
-              await until(() => !/address books/.test(el.textContent), 3000);
+              el.__mcCount.show(Number(n));
               const parent = el.parentElement.getBoundingClientRect(); const r = el.getBoundingClientRect();
               const rg = doc.createRange(); rg.selectNodeContents(el); const t = rg.getBoundingClientRect();
               out.cases.push({ float, n, w: Math.round(pane.getBoundingClientRect().width), text: el.textContent, tip: el.title,
@@ -34573,15 +34572,84 @@ Neu
           pane.classList.toggle("mc-float-pane", wasFloat); pane.style.width = oldW;
           tm.closeTab(abTab);
           return out;""")
-        want = {"1": ("1 contact", "1 Kontakt"), "1234": ("1234 contacts", "1234 Kontakte", "1.234 Kontakte")}
+        want = {"1": ("1 contact", "1 Kontakt"), "1234": ("1,234 contacts", "1.234 Kontakte")}
         cases = res.get("cases") or []
         ok = (res.get("size") == "11px" and res.get("align") in ("start", "left") and res.get("padL") == "16px"
               and res.get("padR") == "16px" and res.get("ellipsis") == "ellipsis" and res.get("overflow") == "hidden"
               and len(cases) == 4
-              and all(c["text"] in want[c["n"]] and "all address books" in (c["tip"] or "") and c["textLeft"] == 16
+              and all(c["text"] in want[c["n"]] and c["tip"] in ("All address books", "Alle Adressbücher") and c["textLeft"] == 16
                       and c["lines"] == 1 and c["fits"] and c["right"] >= 16 for c in cases))
         return ok, f"{res}"
-    check("Adressbuch: Fußzeile der Seitenleiste einzeilig, 11 px, Text links an x = 16, Kurzform „<Anzahl> contacts“ (Einzahl „1 contact“) mit vollem Satz als Tooltip, Zahl ganz sichtbar bei Mindestbreite eingeblendet und schwebend", ab_footer_left, results)
+    check("Adressbuch: Fußzeile der Seitenleiste einzeilig, 11 px, Text links an x = 16, Kurzform „<Anzahl> contacts“ (Einzahl „1 contact“) mit Tooltip „All address books“, Zahl ganz sichtbar bei Mindestbreite eingeblendet und schwebend", ab_footer_left, results)
+
+    def ab_footer_total():
+        # Zahl unten in der Seitenleiste: Thunderbird schrieb sie, bevor Doppelte zusammengeführt waren (unten 501, oben
+        # 340), und je Buch nur dessen Zahl. Erwartet: immer alle Bücher zusammen nach der Regel der Liste, ohne Klick,
+        # bei „All Contacts“ gleich der Zahl oben; Thunderbirds Satz und ein alter gemerkter Text erscheinen nie
+        res = m.js(r"""
+          const { MailServices } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
+          const mkBook = n => MailServices.ab.getDirectoryFromId(MailServices.ab.newAddressBook(n, "", Ci.nsIAbManager.JS_DIRECTORY_TYPE));
+          const PREF = "extensions.mailcards.hideDuplicateContacts";
+          const all = () => MailServices.ab.directories.flatMap(b => b.childCards.filter(c => !c.isMailList));
+          const start = all().length;
+          const A = mkBook("Halo Summe Eins"), B = mkBook("Halo Summe Zwei");
+          const add = (dir, name) => { const c = Cc["@mozilla.org/addressbook/cardproperty;1"].createInstance(Ci.nsIAbCard);
+            c.displayName = name; c.primaryEmail = name.replace(/ /g, ".").toLowerCase() + "@example.invalid"; return dir.addCard(c); };
+          for (const n of ["Summe Anna", "Summe Ben", "Summe Cora"]) { add(A, n); add(B, n); }
+          const extra = add(B, "Summe Dora");
+          const l = Cc["@mozilla.org/addressbook/directoryproperty;1"].createInstance(Ci.nsIAbDirectory);
+          l.isMailList = true; l.dirName = "Halo Summenliste"; l.listNickName = "halosumme"; B.addMailList(l).addCard(extra);
+          Services.prefs.setStringPref("extensions.mailcards.cardCountText", "Total contacts in all address books: 999");
+          const seen = new Set();
+          const iv = w.setInterval(() => { const e = tm.currentTabInfo?.browser?.contentWindow?.document?.getElementById("cardCount"); e?.textContent && seen.add(e.textContent); }, 5);
+          const out = { start };
+          try {
+          """ + OPEN_BOOKS_JS + r"""
+          const num = t => Number(String(t || "").replace(/\D/g, "") || -1);
+          const low = () => num(cw.document.getElementById("cardCount").textContent);
+          const up = () => num(d.querySelector("#mcListHeader .mc-lh-count")?.textContent);
+          const list = cw.document.getElementById("cards");
+          const open = async (uid, rows) => { cw.booksList.selectedIndex = cw.booksList.getIndexForUID(uid);
+            await until(() => (list.view?.directory?.UID || null) == uid, 5000); await ruhig(600); return [low(), up()]; };
+          try {
+            await until(() => low() == up() && low() > 0, 5000); await ruhig(500);
+            w.clearInterval(iv);
+            out.first = [low(), up()]; out.seen = [...seen];
+            out.old = Services.prefs.prefHasUserValue("extensions.mailcards.cardCountText");
+            out.A = await open(A.UID); out.B = await open(B.UID); out.all = await open(null);
+            const si = cw.cardsPane.searchInput; const inner = si.shadowRoot.querySelector("input");
+            const suche = async t => { inner.value = t; si.dispatchEvent(new cw.CustomEvent("autocomplete", { detail: t }));
+              await until(() => list.view.searchString == t && !list.view._searchesInProgress, 5000); await ruhig(600); return [low(), up()]; };
+            out.search = await suche("Summe Anna"); await suche("");
+            await open(A.UID);
+            // im Hintergrund angelegt und gelöscht, ohne Klick, spätestens nach 1 s
+            const soon = async n => { const t = w.performance.now(); await until(() => low() == n, 3000); return [low(), w.performance.now() - t < 1000]; };
+            const total = out.first[0];
+            const neu = add(B, "Summe Emil"); out.added = await soon(total + 1);
+            B.deleteCards([neu]); out.deleted = await soon(total);
+            out.allAgain = await open(null);
+            Services.prefs.setBoolPref(PREF, false); cw.booksList.dispatchEvent(new cw.CustomEvent("select"));
+            out.off = [...await soon(all().length), all().length]; await ruhig(600); out.offUp = up();
+            Services.prefs.clearUserPref(PREF); cw.booksList.dispatchEvent(new cw.CustomEvent("select"));
+            out.on = await soon(total);
+          } finally {
+            Services.prefs.clearUserPref(PREF); tm.closeTab(abTab); await toMail();
+          }
+          } finally {
+            w.clearInterval(iv); Services.prefs.clearUserPref("extensions.mailcards.cardCountText");
+            for (const b of [A, B]) MailServices.ab.deleteAddressBook(b.URI);
+            await ruhig(300);
+          }
+          return out;""")
+        n = (res.get("first") or [None])[0]
+        ok = (isinstance(n, int) and n >= 4 and res.get("first") == [n, n] and res.get("old") is False
+              and not any("address books" in t or "999" in t for t in res.get("seen") or ["address books"])
+              and res.get("A") == [n, 3] and res.get("B") == [n, 4] and res.get("all") == [n, n] and res.get("search") == [n, 1]
+              and res.get("added") == [n + 1, True] and res.get("deleted") == [n, True] and res.get("allAgain") == [n, n]
+              and res.get("off") == [res["start"] + 7, True, res["start"] + 7] and res.get("offUp") == res["start"] + 7
+              and res.get("on") == [n, True])
+        return ok, f"{res}"
+    check("Adressbuch: Zahl unten in der Seitenleiste zählt immer alle Adressbücher (Doppelte einmal, keine Listen), stimmt ohne Klick und ist bei „All Contacts“ gleich der oben", ab_footer_total, results)
 
     def ab_avatar_recycle():
         # Kontaktzeilen werden beim Scrollen wiederverwendet: lädt das Foto des

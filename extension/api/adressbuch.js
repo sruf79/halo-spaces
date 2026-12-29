@@ -354,6 +354,18 @@ const ContactDups = {
     this._ensure();
     return this._names.get(this.entry(card).name)?.list.length || 0;
   },
+  // Kontakte aller Adressbücher zusammen, Doppelte einmal (Verteilerlisten zählen nicht)
+  count() {
+    this._ensure();
+    if (!Services.prefs.getBoolPref(DEDUPE_PREF, true)) {
+      return this._keys.size;
+    }
+    let n = 0;
+    for (const rec of this._names.values()) {
+      n += rec.list.length == 1 ? 1 : this._groups(rec).length;
+    }
+    return n;
+  },
   // Änderung nachführen; mehrfach für dasselbe Ereignis erlaubt (die Liste meldet es selbst, damit ihr Stand nicht
   // von der Reihenfolge der Beobachter abhängt)
   note(subject, topic) {
@@ -416,6 +428,83 @@ const ContactDups = {
     return release;
   },
 };
+
+// Adressbuch: Zeile unten in der Seitenleiste – Kontakte aller Adressbücher
+// zusammen, gleich welches Buch gewählt ist oder ob gesucht wird. Thunderbird
+// schreibt dort die Zahl der gerade gezeigten Liste hinein, und zwar bevor
+// Doppelte zusammengeführt sind. Kurzform „<Anzahl> contacts“ (Zahl vorn, damit
+// sie auch in der schmalsten Seitenleiste sichtbar bleibt). Bis alle Bücher
+// gelesen sind, steht die zuletzt gezeigte Zahl da.
+const CARD_COUNT_PREF = "extensions.mailcards.cardCount";
+// (früher der Text von Thunderbird, mit Doppelten gezählt)
+const OLD_CARD_COUNT_PREF = "extensions.mailcards.cardCountText";
+
+// schon beim Aufbau der Seite, damit Thunderbirds Satz nie gezeichnet wird
+function cardCountEarly(cw) {
+  const doc = cw.document;
+  if (doc.getElementById("cardCount")) {
+    hookCardCount(cw);
+  } else if (doc.documentElement && !doc.__mcCountWait) {
+    doc.__mcCountWait = true;
+    const wait = new cw.MutationObserver(() => {
+      if (doc.getElementById("cardCount")) {
+        wait.disconnect();
+        hookCardCount(cw);
+      }
+    });
+    wait.observe(doc, { childList: true, subtree: true });
+    cw.addEventListener("DOMContentLoaded", () => wait.disconnect(), { once: true });
+  }
+}
+
+// restorers: erst der Durchgang nach dem Laden zählt (und gibt sie mit), vorher nur die gemerkte Zahl
+function hookCardCount(cw, restorers = null) {
+  const el = cw.document.getElementById("cardCount");
+  if (!el) {
+    return;
+  }
+  if (!el.__mcCount) {
+    let text = "";
+    const write = () => {
+      if (el.textContent != text) {
+        el.textContent = text;
+      }
+    };
+    const show = n => {
+      text = tr(n == 1 ? "{n} contact" : "{n} contacts", { n: n.toLocaleString(Services.locale.appLocaleAsBCP47) });
+      el.title = tr("All address books");
+      write();
+    };
+    // Thunderbird setzt seinen Satz bei jeder Auswahl neu: vor dem nächsten Bild wieder unserer
+    const mo = new cw.MutationObserver(write);
+    mo.observe(el, { childList: true, characterData: true, subtree: true });
+    el.__mcCount = { show, stop: () => mo.disconnect() };
+    Services.prefs.clearUserPref(OLD_CARD_COUNT_PREF);
+    const last = Services.prefs.getIntPref(CARD_COUNT_PREF, -1);
+    last >= 0 ? show(last) : write();
+  }
+  if (!restorers || el.__mcCount.live) {
+    return;
+  }
+  el.__mcCount.live = true;
+  const update = () => {
+    const n = ContactDups.count();
+    el.__mcCount.show(n);
+    if (Services.prefs.getIntPref(CARD_COUNT_PREF, -1) != n) {
+      Services.prefs.setIntPref(CARD_COUNT_PREF, n);
+    }
+  };
+  const release = ContactDups.use(cw, update);
+  update();
+  restorers.push(() => {
+    release();
+    el.__mcCount?.stop();
+    delete el.__mcCount;
+    el.removeAttribute("title");
+    el.textContent = "";
+    cw.updateAddressBookCount?.();
+  });
+}
 
 // Adressbuch: „Collected Addresses“ (automatisch gesammelte Empfänger) nicht
 // in der Seitenleiste – Apple Kontakte kennt so etwas nicht (Apple Mail führt

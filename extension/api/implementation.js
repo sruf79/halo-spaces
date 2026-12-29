@@ -551,56 +551,6 @@ function isVeryDark(color) {
   return 0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255) < 70;
 }
 
-// Adressbuch: „Total contacts …“ unten erscheint erst, wenn alle Bücher
-// geladen sind – bis dahin bleibt die Zeile leer. Den zuletzt gezeigten Text
-// merken und sofort zeigen; Thunderbird ersetzt ihn mit dem aktuellen Wert.
-const CARD_COUNT_PREF = "extensions.mailcards.cardCountText";
-function cacheCardCount(doc, restorers = null) {
-  const el = doc?.getElementById("cardCount");
-  if (!el || el.__mcCached) {
-    return;
-  }
-  el.__mcCached = true;
-  // Kurzform „<Anzahl> contacts“ (Zahl vorn, damit sie auch in der schmalsten
-  // Seitenleiste sichtbar bleibt; Einzahl „1 contact“); der volle Satz bleibt
-  // als Tooltip, zu Enges endet per CSS mit „…“
-  const shorten = text => {
-    const n = /(\d[\d.,\u202f\u00a0 ]*\d|\d)/.exec(text)?.[1];
-    if (!n) {
-      return;
-    }
-    const short = tr(n == "1" ? "{n} contact" : "{n} contacts", { n });
-    el.title = text;
-    if (el.textContent != short) {
-      el.textContent = short;
-      el.__mcShort = short;
-    }
-  };
-  const full = Services.prefs.getStringPref(CARD_COUNT_PREF, "");
-  if (!el.textContent.trim() && full) {
-    shorten(full);
-  }
-  const remember = () => {
-    const text = el.textContent.trim();
-    if (!text || text == el.__mcShort) {
-      return;
-    }
-    // nur die Gesamtzahl „aller Adressbücher“ merken (so öffnet das Adressbuch)
-    if (el.hasAttribute("data-l10n-id") && doc.getElementById("books")?.selectedIndex == 0 &&
-        text != Services.prefs.getStringPref(CARD_COUNT_PREF, "")) {
-      Services.prefs.setStringPref(CARD_COUNT_PREF, text);
-    }
-    shorten(text);
-  };
-  remember();
-  const mo = new doc.defaultView.MutationObserver(remember);
-  mo.observe(el, { childList: true, characterData: true, subtree: true });
-  restorers?.push(() => {
-    mo.disconnect();
-    delete el.__mcCached;
-  });
-}
-
 // Einstellungen in api/einstellungen.js: Erscheinungsbild, Kategorien samt
 // Regeln-Seite, Beschriftungen ohne Doppelpunkt, Reihenfolge im Add-on-Menü
 // – hier geladen, damit die Reihenfolge bleibt
@@ -2540,6 +2490,7 @@ class CardEnhancer {
           if (url.startsWith("about:addressbook") && win) {
             try {
               markCollectedEarly(win);
+              cardCountEarly(win);
             } catch (e) {
               log("collected addresses error", e);
             }
@@ -5553,7 +5504,7 @@ class CardEnhancer {
           try {
             hookDedupe(cw);
             colorAccountRows(cw.document, winRestorers);
-            cacheCardCount(cw.document, winRestorers);
+            hookCardCount(cw, winRestorers);
           } catch (e) {
             log("dedupe error", e);
           }

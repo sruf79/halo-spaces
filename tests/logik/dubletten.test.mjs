@@ -130,3 +130,31 @@ test("Dubletten: beschreibbare Fassung hat Vorrang vor der mit mehr Feldern, ohn
   assert.equal(bestContact([{ writable: false, score: 5 }, { writable: false, score: 9 }]), 1);
   assert.equal(bestContact([{ writable: true, score: 5 }, { writable: true, score: 5 }]), 0);
 });
+
+test("Anzahl unten im Adressbuch: alle Bücher zusammen, Doppelte einmal, Listen nie; Änderungen ohne neues Einlesen", () => {
+  const { ContactDups: C, context, prefs } = lade();
+  let read = 0;
+  const card = (dir, uid, name, mail) => ({ directoryUID: dir, UID: uid, displayName: name, generateName: () => name, primaryEmail: mail || "",
+    emailAddresses: mail ? [mail] : [], getProperty: () => "", QueryInterface() { return this; } });
+  const book = (uid, ...cards) => ({ UID: uid, cards, get childCards() { read++; return this.cards; }, hasCard(c) { return this.cards.some(x => x.UID == c.UID); } });
+  const A = book("A", card("A", "1", "Anna", "anna@x.invalid"), card("A", "2", "Ben", "ben@x.invalid"), { isMailList: true, UID: "l" });
+  const B = book("B", card("B", "3", "anna", "ANNA@x.invalid"), card("B", "4", "", ""));
+  context.MailServices = { ab: { directories: [A, B], getDirectoryFromUID: u => ({ A, B })[u] } };
+  assert.equal(C.count(), 3);
+  // neue zweite Anna: eigene Person; dieselbe Meldung doppelt ändert nichts
+  const neu = card("B", "5", "Anna", "andere@x.invalid");
+  B.cards.push(neu);
+  C.note(neu, "addrbook-contact-created");
+  C.note(neu, "addrbook-contact-created");
+  assert.equal(C.count(), 4);
+  B.cards.shift();
+  C.note(card("B", "3", "Anna", "anna@x.invalid"), "addrbook-contact-deleted");
+  assert.equal(C.count(), 4);
+  assert.equal(read, 2, "nur einmal eingelesen");
+  prefs.set("extensions.mailcards.hideDuplicateContacts", false);
+  B.cards.push(card("B", "6", "Ben", "ben@x.invalid"));
+  C.note(null, "addrbook-contacts-created");
+  assert.equal(C.count(), 5);
+  prefs.set("extensions.mailcards.hideDuplicateContacts", true);
+  assert.equal(C.count(), 4);
+});

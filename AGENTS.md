@@ -314,7 +314,7 @@ Apple-Vorlagen, Notweg, Archivsuche: `docs/board.md`.
      Sperren, Maintainer 29.12.2026, `ENTSCHEIDUNGEN.md`: gebaute Einträge stehen auf „Wartet auf Prüfung“ bzw. „Wartet auf OK“ mit
      Vermerk „committet (<Commit>) auf <Zweig>, noch nicht auf main“, nie auf einer Sperre; „wartet auf“ nur für noch nicht gebaute
      Einträge und nur mit Kennungen oder genau einem Commit; das Aufräumen löscht keinen nicht in main stehenden Zweig, den ein
-     offener Eintrag nennt). Die Freigabe selbst: Maintainer 25.12.2026,
+     offener Eintrag nennt; Freigabe selbst: Maintainer 25.12.2026,
      `tests/board-durchgang.zsh`). Gruppen mit einem angefangenen Eintrag („In Progress“) gehen vor, danach Gruppen mit
      mindestens drei Einträgen. Dann gewinnt die Gruppe mit dem höchsten Gesamtaufwand (Summe der Aufwandszahlen), bei
      Gleichstand die mit mehr Einträgen, dann die im Alphabet erste. In der Gruppe kommen zuerst die angefangenen Einträge,

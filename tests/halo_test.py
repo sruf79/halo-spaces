@@ -21078,7 +21078,10 @@ def geraete_block56_checks(m, results):
             f.markMessagesRead([...f.messages], false);
             a3.displayFolder(f.URI); await bis(() => a3.gFolder?.URI == f.URI && a3.gDBView?.rowCount >= 1, "Ordner angezeigt", 6000); await ruhig(600);
             a3.gViewWrapper.showThreaded = true; a3.goDoCommand?.("cmd_expandAllThreads"); await ruhig(500);
-            w.focus();
+            // Hauptfenster sicher aktiv, bevor die Unterhaltung aufgeht: Karten werden nur bei aktivem Fenster gelesen
+            // (windowActive, unterhaltung.js); ohne Warten hing das Ergebnis davon ab, ob eine frühere Prüfung das Fenster
+            // schon aktiv hinterlassen hatte (G12-Linux-Lauf 52479648359: allein grün, nach zwei Konversations-Prüfungen rot)
+            w.focus(); await bis(() => Services.focus.activeWindow == w && !d.hidden, "Hauptfenster aktiv", 4000);
             const box = () => a3.document.getElementById("mcConversation");
             const card = n => box()?.querySelector(`.mc-conv-card[data-message-id="${id(n)}@example.invalid"]`);
             const read = () => Object.fromEntries(["g1", "g2", "g3"].map(n => [n, find(n) ? !!find(n).isRead : null]));

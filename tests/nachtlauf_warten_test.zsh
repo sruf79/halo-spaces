@@ -106,13 +106,21 @@ pruefe "Woche: release.sh 10 Minuten: Start" '(( RC == 0 && ENDE == 600 ))'
 wfall 0 - "999999 Lauf in der Windows-VM"
 pruefe "Woche: Windows-VM: sofort ausgelassen" '(( RC == 1 && ENDE == 0 ))'
 wfall 0 - "999999 Claude-Sitzung abcd1234 arbeitet gerade am Repo"
-pruefe "Woche: andere Sitzung: sofort ausgelassen" '(( RC == 1 && ENDE == 0 ))'
+pruefe "Woche: andere Sitzung hört nie auf: ausgelassen erst um 10:00 (Entscheidung 9b, vorher sofort)" '(( RC == 1 && ENDE == 7200 )) && [[ $AUS == "Claude-Sitzung abcd1234 arbeitet gerade am Repo (gewartet bis "* ]]'
+wfall 0 - "1800 Claude-Sitzung abcd1234 arbeitet gerade am Repo"
+pruefe "Woche: andere Sitzung endet nach 30 Minuten: Start" '(( RC == 0 && ENDE == 1800 ))'
+wfall 0 - "999999 ungespeicherte Änderungen in /x (eine andere Sitzung arbeitet)"
+pruefe "Woche: ungespeicherte Änderungen: wartet bis 10:00, dann ausgelassen" '(( RC == 1 && ENDE == 7200 ))'
 wfall 0 doku "999999 CI-Lauf auf dem GitHub-Runner"
 pruefe "Doku: CI stört nicht: sofort Start (unverändert)" '(( RC == 0 && ENDE == 0 ))'
 wfall 0 doku "999999 Lauf in der Windows-VM"
 pruefe "Doku: Windows-VM stört nicht: sofort Start (unverändert)" '(( RC == 0 && ENDE == 0 ))'
 wfall 0 doku "999999 release.sh/publish.sh läuft"
 pruefe "Doku: release.sh: sofort ausgelassen (unverändert)" '(( RC == 1 && ENDE == 0 ))'
+wfall 0 doku "999999 Claude-Sitzung abcd1234 arbeitet gerade am Repo"
+pruefe "Doku: andere Sitzung hört nie auf: wartet bis zum Ersatzplatz (hier 10:00), dann ausgelassen (Entscheidung 9b)" '(( RC == 1 && ENDE >= 7200 && ENDE < 7500 ))'
+wfall 0 doku "1800 Claude-Sitzung abcd1234 arbeitet gerade am Repo"
+pruefe "Doku: andere Sitzung endet nach 30 Minuten: Start" '(( RC == 0 && ENDE == 1800 ))'
 wfall 3000 doku "999999 CI-Lauf auf dem GitHub-Runner"
 pruefe "Doku: nach dem Nachtlauf CI: Start nach dem Nachtlauf" '(( RC == 0 && ENDE == 3000 ))'
 

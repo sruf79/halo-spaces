@@ -273,6 +273,9 @@ os.execvp("zsh", ["zsh"] + sys.argv[2:])' $nacht/$heute-doku-vorgezogen.out $skr
 #   release.sh/publish.sh           ab dem ersten Sehen höchstens 20 Minuten (dauert wenige Minuten)
 #   alles andere                    sofort auslassen: andere Claude-Sitzung (Maintainer 4.11.2026, sein
 #                                   Lauf geht immer vor), Windows-VM, ungespeicherte Änderungen
+#   NL_SITZUNG_BIS=<Epoch> (nur woche_warten): andere Sitzung und ungespeicherte Änderungen warten bis dahin
+#                                   (höchstens bis zur Grenze), statt sofort auszulassen (Maintainer-Anordnung
+#                                   29.12.2026 „P4“, Wochenplan Entscheidung 9b); der Nachtlauf setzt es nie
 # Keine Wartezeit reicht über die Grenze hinaus. Zeit über nl_jetzt(), Takt über sleep (Tests ersetzen beide).
 nl_jetzt() { date +%s }
 nachtlauf_warten() {
@@ -285,6 +288,7 @@ nachtlauf_warten() {
       CI-*) art=ci ;;
       Testlauf*|Thunderbird\ mit\ Marionette*|Marionette-Port*) art=test ;;
       release.sh/publish.sh*) art=release ;;
+      Claude-Sitzung*|ungespeicherte\ Änderungen*) [[ -n $NL_SITZUNG_BIS ]] && art=sitzung || { print -r -- $grund; return 1 } ;;
       *) print -r -- $grund; return 1 ;;
     esac
     [[ -z ${gesehen[$art]} ]] && gesehen[$art]=$jetzt
@@ -292,6 +296,7 @@ nachtlauf_warten() {
       ci) bis=$grenze ;;
       test) bis=$(( gesehen[test] + test_max )) ;;
       release) bis=$(( gesehen[release] + rel_max )) ;;
+      sitzung) bis=$NL_SITZUNG_BIS ;;
     esac
     (( bis > grenze )) && bis=$grenze
     if (( jetzt >= bis )); then
@@ -304,28 +309,38 @@ nachtlauf_warten() {
 }
 
 # Wochen- und Doku-Prüfung (So bzw. Sa 08:00): vor dem Start warten.
-#   woche_warten <Nachtlauf-bis-Epoch> <Grenze-Epoch> [doku]
+#   woche_warten <Nachtlauf-bis-Epoch> <Grenze-Epoch> [doku] [<Ersatzplatz-Epoch>]
 # Rückgabe 0 = starten; 1 = auslassen, Grund auf stdout. Zuerst auf einen noch laufenden Nachtlauf bis
 # <Nachtlauf-bis> (09:15, er wird um 09:00 hart beendet). Danach die Wochenprüfung wie der Nachtlauf
 # (nachtlauf_warten bis <Grenze>, Maintainer 18.11.2026: „ja die wochenprüfung ebenfalls“; vorher fest
 # 90 Minuten nur auf die CI). Die Doku-Prüfung (doku) ändert nur .md-Dateien und testet nichts: CI,
-# Testläufe und Windows-VM stören sie nicht, alles andere lässt sie sofort aus (unverändert).
+# Testläufe und Windows-VM stören sie nicht. Arbeitet eine andere Claude-Sitzung am Repo (oder liegen ungespeicherte
+# Änderungen), wartet sie darauf bis zum Ersatzplatz (4. Argument, Standard die Grenze), statt sofort auszufallen (Maintainer-
+# Anordnung 29.12.2026 „P4“, Wochenplan Entscheidung 9b); alles andere lässt sie sofort aus (unverändert). Die Wochenprüfung
+# wartet bei einer Sitzung bis zur Grenze.
 nachtlauf_aktiv() {
   local l=$HOME/halo-nacht/lauf.lock
   [[ -e $l ]] && kill -0 $(<$l) 2>/dev/null
 }
 woche_warten() {
-  local nacht_bis=$1 grenze=$2 doku=$3 grund
+  local nacht_bis=$1 grenze=$2 doku=$3 ersatz=${4:-$2} grund
   while nachtlauf_aktiv && (( $(nl_jetzt) < nacht_bis )); do
     [[ -n $LOG ]] && log "warte: Nachtlauf"
     sleep 300
   done
   nachtlauf_aktiv && { print Nachtlauf; return 1 }
   if [[ -n $doku ]]; then
-    grund=$(belegt) || return 0
-    [[ $grund == (CI-*|Testlauf*|Thunderbird\ mit\ Marionette|Marionette-Port*|Lauf\ in\ der\ Windows-VM) ]] && return 0
-    print -r -- $grund
-    return 1
+    while true; do
+      grund=$(belegt) || return 0
+      [[ $grund == (CI-*|Testlauf*|Thunderbird\ mit\ Marionette|Marionette-Port*|Lauf\ in\ der\ Windows-VM) ]] && return 0
+      if [[ $grund == (Claude-Sitzung*|ungespeicherte\ Änderungen*) ]] && (( $(nl_jetzt) < ersatz )); then
+        [[ -n $LOG ]] && log "warte: $grund"
+        sleep 300
+        continue
+      fi
+      print -r -- $grund
+      return 1
+    done
   fi
-  nachtlauf_warten $grenze
+  NL_SITZUNG_BIS=$grenze nachtlauf_warten $grenze
 }

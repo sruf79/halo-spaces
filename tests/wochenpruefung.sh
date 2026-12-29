@@ -242,8 +242,9 @@ fi
 # 09:15 warten. Danach wartet die Wochenprüfung wie der Nachtlauf (woche_warten und
 # nachtlauf_warten in vorpruefung.zsh; Maintainer 18.11.2026: „ja die wochenprüfung
 # ebenfalls“, vorher fest 90 Minuten nur auf die CI): CI bis zu ihrem Ende, längstens
-# 10:00; Testläufe 60, release.sh/publish.sh 20 Minuten; andere Sitzung, Windows-VM und
-# ungespeicherte Änderungen sofort auslassen. Grenze 10:00: eine CI, die mit dem Ende
+# 10:00; Testläufe 60, release.sh/publish.sh 20 Minuten; Windows-VM sofort auslassen, andere Sitzung und
+# ungespeicherte Änderungen warten bis zur Grenze bzw. (Doku) bis Sa 12:00 (Maintainer 29.12.2026 „P4“, Entscheidung 9b; vorher
+# sofort auslassen). Grenze 10:00: eine CI, die mit dem Ende
 # der Push-Sperre um 09:00 beginnt, ist auch dunkel (rund 50 Minuten) vorher fertig;
 # länger hielte die Tagesroutine auf, die nach dem Nachtlauf wartet, solange die Prüfung
 # läuft oder wartet. Nach 10:00 von Hand gestartet: CI höchstens 90 Minuten.
@@ -257,7 +258,10 @@ if [[ -z $TROCKEN ]]; then
   # vorher verwaiste Test-Thunderbird beenden (verwaiste_tb_beenden, lauf-hilfen.zsh; Umbau P2 K2, Satz P2 des
   # Maintainers 25.11.2026); tut nichts, solange ein Testlauf oder die CI läuft, Zeile ins Protokoll
   verwaiste_tb_beenden >/dev/null
-  if ! GRUND=$(woche_warten $NACHT_BIS $WARTE_GRENZE $DOKU); then
+  # Doku-Prüfung Sa 08:00: Ersatzplatz Sa 12:00 (Wochenplan; arbeitet eine Sitzung am Repo, wartet sie bis dahin)
+  DOKU_ERSATZ=$(date -j -v12H -v0M -v0S +%s)
+  (( $(date +%s) >= DOKU_ERSATZ )) && DOKU_ERSATZ=$WARTE_GRENZE
+  if ! GRUND=$(woche_warten $NACHT_BIS $WARTE_GRENZE $DOKU $DOKU_ERSATZ); then
     log "ausgelassen: $GRUND"
     notbericht "ausgelassen" "$GRUND"
     push "$NAME $TAG ausgelassen: $GRUND"

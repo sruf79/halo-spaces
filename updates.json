@@ -1001,6 +1001,26 @@
               "strict_min_version": "153.0"
             }
           }
+        },
+        {
+          "version": "3.64.1",
+          "update_link": "https://github.com/sruf79/halo-spaces/releases/download/v3.64.1/halo-spaces-3.64.1.xpi",
+          "update_hash": "sha256:b98a15344be6f07c5ca13d215929384352e57c2e7077f33493f0fe2c7ed7792e",
+          "applications": {
+            "gecko": {
+              "strict_min_version": "153.0"
+            }
+          }
+        },
+        {
+          "version": "3.65.0",
+          "update_link": "https://github.com/sruf79/halo-spaces/releases/download/v3.65.0/halo-spaces-3.65.0.xpi",
+          "update_hash": "sha256:57d1d352639c5263931419e570d64e641b3e635a296c9e2899d97ff1f9d5dc7a",
+          "applications": {
+            "gecko": {
+              "strict_min_version": "153.0"
+            }
+          }
         }
       ]
     }

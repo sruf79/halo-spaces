@@ -27654,7 +27654,9 @@ def geraete_nachtrag2_checks(m, results):
           try {
             tm.openTab("tasks", {}); await bis(() => d.querySelector("#mcTaskCards .mc-tc-title"), "Aufgabenkarte", 6000); await ruhig(1000);
             const tree = d.getElementById("calendar-task-tree");
-            tree.view.selection.clearSelection(); await ruhig(500); out.ohne = stil();
+            // Sperren der Knöpfe folgt der Auswahl über Thunderbirds Befehlsaktualisierung: darauf warten statt fester 500 ms
+            // (G12-Linux-Lauf 52479648359: im Volllauf nach 500 ms noch keine Kapsel gesperrt, im Vorlauf grün)
+            tree.view.selection.clearSelection(); await until(() => stil().some(b => b.off), 4000); await ruhig(300); out.ohne = stil();
             await bis(() => (tree.mTaskArray || []).some(x => x.title == "Halo Kapsel Aufgabe"), "Aufgabe in der Liste", 6000);
             tree.view.selection.select(tree.mTaskArray.findIndex(x => x.title == "Halo Kapsel Aufgabe"));
             await bis(() => d.getElementById("calendar-task-details-title")?.textContent.includes("Halo Kapsel Aufgabe"), "Details", 6000); await ruhig(600);

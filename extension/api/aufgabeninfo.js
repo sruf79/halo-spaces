@@ -1095,13 +1095,7 @@ function hookTaskInfo(win, restorers, solo = null) {
       return;
     }
     const start = when(item.entryDate), due = when(item.dueDate);
-    const calColor = (() => {
-      try {
-        return item.calendar.getProperty("color") || "#007AFF";
-      } catch {
-        return "#007AFF";
-      }
-    })();
+    const calColor = calendarColor(item.calendar);
     const listDot = el("span", "mc-ti-dot");
     listDot.style.backgroundColor = calColor;
     const prio = item.priority;

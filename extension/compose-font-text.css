@@ -1,0 +1,8 @@
+/* halo.spaces – reine Textmail im Verfassen-Fenster: Thunderbird schreibt
+   „font-family: -moz-fixed“ in den style des Editor-Textfelds, daher !important.
+   Nur die Anzeige; der Umbruch der gesendeten Mail zählt Zeichen und bleibt. */
+@-moz-document url("about:blank?compose") {
+  body[style*="-moz-fixed"] {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif !important;
+  }
+}

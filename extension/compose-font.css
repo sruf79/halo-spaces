@@ -1,0 +1,10 @@
+/* halo.spaces – Verfassen-Fenster (about:blank?compose): Text ohne gewählte Schrift
+   in derselben Schriftfolge wie beim Lesen (plaintext.css). Ohne !important: eine
+   gewählte Schrift, „Fixed Width“ und die Schrift eines Zitats haben Vorrang. Nur
+   die Anzeige, die Mail selbst bleibt unverändert. Geladen nur, solange in
+   Thunderbird keine eigene Schrift eingestellt ist (verfassenSchrift). */
+@-moz-document url("about:blank?compose") {
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  }
+}

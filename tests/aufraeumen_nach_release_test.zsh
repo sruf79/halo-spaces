@@ -35,7 +35,9 @@ case $1 in
   notiz) print -r -- "notiz $2 $3" >> ${0:h}/folge.log
          jq --arg i $2 --arg t $3 '(.items[] | select(.id == $i) | .body) += "\n\n" + $t' $B > $B.neu && mv $B.neu $B ;;
   status) print -r -- "status $2 $3 $4" >> ${0:h}/folge.log
-         if [[ $3 == done ]]; then jq --arg i $2 'del(.items[] | select(.id == $i))' $B > $B.neu && mv $B.neu $B; fi ;;
+         if [[ $3 == done ]]; then jq --arg i $2 'del(.items[] | select(.id == $i))' $B > $B.neu && mv $B.neu $B
+         else typeset -A S=(todo Todo arbeit "In Progress" pruefung "Wartet auf Prüfung" ok "Wartet auf OK")   # (wie board.sh)
+           jq --arg i $2 --arg s "$S[$3]" '(.items[] | select(.id == $i) | .status) = $s' $B > $B.neu && mv $B.neu $B; fi ;;
   neu) print -r -- "neu $2 $3 $4" >> ${0:h}/folge.log
        [[ $3 == *Fehlschlag* ]] && { print -u2 "FEHLER: Eintrag ließ sich nicht anlegen"; exit 1 }
        print -r -- "PVTI_neuabc12  neu: $3" ;;
@@ -58,6 +60,7 @@ ENDE
 cat > $T/claude.sh <<'ENDE'
 D=${0:h}
 print -r -- "$*" > $D/claude.args
+print -r -- x >> $D/claude.runden
 print -r -- "$PWD" > $D/claude.pwd
 p=${@[-1]}
 print -r -- $p > $D/claude.prompt
@@ -66,7 +69,7 @@ e=$(print -r -- $p | sed -n 's/^Ergebnisdatei: //p')
 [[ -r $D/claude-hook ]] && zsh $D/claude-hook
 print "fertig"
 ENDE
-jq -n --arg S $S --arg A $A '{items: [
+jq -n --arg S $S --arg A $A --arg X $X --arg Y $Y '{items: [
  {id: "PVTI_a", status: "Todo", title: "Mail: Fehler A", body: "Wo: Mail"},
  {id: "PVTI_s", status: "In Progress", title: "Mail: früher behoben", body: "committet (\($S))"},
  {id: "PVTI_x", status: "Todo", title: "Mail: nach dem Release", body: "x"},
@@ -85,8 +88,16 @@ jq -n --arg S $S --arg A $A '{items: [
  {id: "PVTI_rsf", status: "In Progress", title: "Mail: Rest Fehlschlag", body: "committet (\($A))"},
  {id: "PVTI_ab2", status: "In Progress", title: "Optik: Abnahme nötig", body: "committet (\($A))"},
  {id: "PVTI_zu", status: "In Progress", title: "Mail: zurück", body: "committet auf pruef/z"},
+ {id: "PVTI_zu2", status: "Wartet auf Prüfung", title: "Mail: auf Zweig gebaut", body: "committet auf pruef/neben (\($Y))"},
+ {id: "PVTI_zu3", status: "In Progress", title: "Mail: nur Release-Stand", body: "Fehlersuche, Stand \($S)"},
+ {id: "PVTI_ab3", status: "Wartet auf Prüfung", title: "Mail: Abnahme ohne Hash", body: "gebaut"},
+ {id: "PVTI_ab4", status: "Wartet auf Prüfung", title: "Mail: Abnahme nach dem Release", body: "committet (\($X))"},
  {id: "PVTI_t", status: "Todo", title: "Tests: flackert beta 1/4", body: "x"},
  {id: "PVTI_px", status: "Todo", title: "Optik: Maß 30/24 px", body: "x"},
+ {id: "PVTI_sp", status: "Wartet auf Prüfung", title: "Mail: gesperrt", body: "committet (\($A))\n\nAufwand: 2 · Modell: Sonnet · wartet auf UUxyz"},
+ {id: "PVTI_bild", status: "Wartet auf Prüfung", title: "Mail: Bildabnahme offen", body: "committet (\($A))\n\nAbnahme designer offen, Bilder kommen Mo 08:30"},
+ {id: "PVTI_bel", status: "Wartet auf Prüfung", title: "Mail: ohne Beleg", body: "committet (\($A))"},
+ {id: "PVTI_aus", status: "Wartet auf Prüfung", title: "Mail: ausgelassen", body: "committet (\($A))"},
  {id: "PVTI_kein", status: "Todo", title: "Mail: kein Zweifel", body: "nicht in der Stand-Datei"}
 ]}' > $T/board.json
 print -r -- "PVTI_rst12	entscheid	2026-11-20	offener Rest oder offene Frage in der Notiz	${A[1,7]}	Mail: mit Rest" > $T/stand.tsv
@@ -127,8 +138,16 @@ print -l -- \
   $'rest\tPVTI_rst12\t'$A$'\tAufwand: 3 · Modell: Sonnet\tDunkelmodus fehlt noch' \
   $'rest\tPVTI_rsx\t'$A$'\tAufwand: 99\tx' \
   $'rest\tPVTI_rsf\t'$A$'\tAufwand: 2 · Modell: Sonnet\tRest Fehlschlag' \
-  $'abnahme\tPVTI_ab2\tDesign-Änderung, Abnahme durch den designer' \
-  $'zurueck\tPVTI_zu\tCommit nur auf einem Prüfzweig' > $T/antwort
+  $'abnahme\tPVTI_ab2\t'$A$'\tAbstand der Liste am Mac im echten Profil prüfen' \
+  $'abnahme\tPVTI_ab3\t\tnur am Gerät prüfen' \
+  $'abnahme\tPVTI_ab4\t'$X$'\tnach dem Release' \
+  $'zurueck\tPVTI_zu2\tCommit nur auf einem Prüfzweig' \
+  $'zurueck\tPVTI_zu3\tnoch nicht gebaut' \
+  $'zurueck\tPVTI_zu\tCommit nur auf einem Prüfzweig' \
+  $'erledigt\tPVTI_sp\t'$A$'\tdarf nicht schließen, die Aufwandszeile sperrt mit wartet auf' \
+  $'erledigt\tPVTI_bel\t'$A$'\tok' \
+  $'erledigt\tPVTI_bild\t'$A$'\tdarf nicht schließen, die Bildabnahme des designers steht aus' \
+  $'ausgelassen\tPVTI_aus\tnicht prüfbar' > $T/antwort
 # während der Claude-Runde: neue Notiz bei PVTI_g, neuer Kommentar bei #15
 cat > $T/claude-hook <<ENDE
 jq '(.items[] | select(.id == "PVTI_g") | .body) += "\n\nneue Notiz"' $T/board.json > $T/b.neu && mv $T/b.neu $T/board.json
@@ -155,7 +174,7 @@ pruefe "Probe: offene Einträge und Issues" 'zeile "^würde prüfen: PVTI_a \[To
 pruefe "Probe: ohne Wartet auf OK, Pausiert, Wartet bewusst bis; offene Abnahme ist Kandidat (Urteil „abnahme“, nie „erledigt“)" '! zeile PVTI_ok && ! zeile PVTI_pau && ! zeile PVTI_bew && zeile "^würde prüfen: PVTI_abn "'
 pruefe "Probe: nur Einträge der Stand-Datei (Art entscheid), nicht alle offenen (M1)" '! zeile PVTI_kein'
 pruefe "Probe: Zweifel aus der Stand-Datei als Pflicht mit Grund" 'zeile "^würde prüfen: PVTI_rst12 \[In Progress\] Mail: mit Rest (Pflicht: offener Rest oder offene Frage in der Notiz)"'
-pruefe "Probe: Summe mit Release-Bereich" 'zeile "Probe gegen v1.0.0..v1.1.0, 17 Board-Einträge und 7 offene Issues würden geprüft"'
+pruefe "Probe: Summe mit Release-Bereich" 'zeile "Probe gegen v1.0.0..v1.1.0, 25 Board-Einträge und 7 offene Issues würden geprüft"'
 # „Abnahme: Rest offen“ nach „zur Abnahme“ beendet die Abnahme wie „Abnahme: Mangel“ (director 3.12.2026)
 cp $T/board.json $T/board.sic
 jq --arg A ${A[1,7]} '.items += [
@@ -184,10 +203,24 @@ pruefe "Board: nicht geschlossen (nach dem Release, Nebenzweig, Reihe, geändert
 pruefe "Board: nur sechs Done (fünf erledigt, einer mit Rest neu)" '[[ $(grep -c "^status .* done" $T/folge.log) == 6 ]]'
 pruefe "Reihe wie board-nach-release.zsh: „Tests: …“ und Maße (30/24 px) sind nie Reihen, schließen" 'grep -q "^status PVTI_t done $A" $T/folge.log && grep -q "^status PVTI_px done $A" $T/folge.log && ! grep -q "PVTI_t .*Reihe n/m\|PVTI_px .*Reihe n/m" $T/berichte/2026-11-21-aufraeumen-v1.1.0.md'
 pruefe "Board: offene Abnahme nie erledigt (vom Skript abgelehnt)" '! grep -q PVTI_abn $T/folge.log'
+pruefe "Punkt 5: Sperre „wartet auf …“ in der Aufwandszeile: nie erledigt (vom Skript abgelehnt)" '! grep -q PVTI_sp $T/folge.log && grep -q "PVTI_sp .*Sperre" $T/berichte/2026-11-21-aufraeumen-v1.1.0.md'
+pruefe "Nachbesserung b2: „Abnahme designer offen“ ohne spätere „abgenommen“: nie erledigt" '! grep -q PVTI_bild $T/folge.log && grep -q "PVTI_bild .*Sperre" $T/berichte/2026-11-21-aufraeumen-v1.1.0.md'
+pruefe "Punkt 5: „erledigt“ ohne Satz als Beleg: vom Skript abgelehnt" '! grep -q PVTI_bel $T/folge.log && grep -q "PVTI_bel .*ohne Satz als Beleg" $T/berichte/2026-11-21-aufraeumen-v1.1.0.md'
+pruefe "Punkt 5: „ausgelassen“ bei Board-Einträgen zählt als „Board ohne Urteil“" 'grep -q "Board ohne Urteil („ausgelassen“): PVTI_aus" $T/berichte/2026-11-21-aufraeumen-v1.1.0.md'
 pruefe "rest: neuer Eintrag „<Titel> (Rest)“ mit Rest-Text, Verweis und Aufwandszeile, alter Eintrag Notiz und Done" 'grep -q "^neu feature Mail: mit Rest (Rest) Dunkelmodus fehlt noch" $T/folge.log && grep -q "^Überholt durch / Ersetzt: rst12$" $T/folge.log && grep -q "^Aufwand: 3 · Modell: Sonnet$" $T/folge.log && grep -q "^notiz PVTI_rst12 erledigt in v1.1.0 ($A); Rest weitergeführt als abc12 " $T/folge.log && grep -q "^status PVTI_rst12 done $A" $T/folge.log'
 pruefe "rest: ungültige Aufwandszeile → nichts angelegt, nichts geschlossen" '! grep -q "PVTI_rsx\|Rest ohne Aufwand" $T/folge.log'
 pruefe "rest: „neu“ scheitert → alter Eintrag bleibt offen, nicht geschrieben gezählt" '! grep -q "PVTI_rsf" $T/folge.log && zeile "nicht geschrieben 1"'
-pruefe "abnahme: Notiz „zur Abnahme (Entscheid …)“ und Wartet auf Prüfung" 'grep -q "^notiz PVTI_ab2 zur Abnahme (Entscheid nach Release v1.1.0, $heute): Design-Änderung, Abnahme durch den designer" $T/folge.log && grep -q "^status PVTI_ab2 pruefung" $T/folge.log'
+pruefe "Nachbesserung 4: abnahme mit Hash: Notiz „committet (<Hash>), zur Abnahme: …“ und Wartet auf Prüfung" 'grep -q "^notiz PVTI_ab2 committet ($A), zur Abnahme: Abstand der Liste am Mac im echten Profil prüfen (Entscheid nach Release v1.1.0, $heute)" $T/folge.log && grep -q "^status PVTI_ab2 pruefung" $T/folge.log'
+pruefe "Nachbesserung 4: abnahme ohne Hash oder mit Hash nach dem Release: abgelehnt, nichts geschrieben" '! grep -q "PVTI_ab3\|PVTI_ab4" $T/folge.log && grep -q "PVTI_ab3 .*„abnahme“ ohne Commit" $T/berichte/2026-11-21-aufraeumen-v1.1.0.md && grep -q "PVTI_ab4 .*nicht auf .* (abnahme)" $T/berichte/2026-11-21-aufraeumen-v1.1.0.md'
+pruefe "Nachbesserung 2: zurueck bei Commit auf einem Zweig: abgelehnt, Status bleibt; nur Release-Stand im Text: zurück auf Todo" '! grep -q PVTI_zu2 $T/folge.log && grep -q "PVTI_zu2 .*„zurueck“ abgelehnt.*bleibt Wartet auf Prüfung" $T/berichte/2026-11-21-aufraeumen-v1.1.0.md && grep -q "^status PVTI_zu3 todo" $T/folge.log'
+# Beleg zu Nachbesserung 4: abnahme-je-lauf.zsh nimmt den Eintrag danach als Kandidaten, board-nach-release.zsh schließt ihn nach „abgenommen“
+mkdir -p $T/kette; cp $T/board.sh $T/kette/board.sh
+jq '{items: [.items[] | select(.id == "PVTI_ab2")]}' $T/board.json > $T/kette/board.json
+abj=$(HALO_REPO=$R HALO_ABJ_BOARD="zsh $T/kette/board.sh" HALO_ABJ_GRUEN= HALO_ABJ_NACHT=$T/kette/nacht HALO_ABJ_BERICHTE=$T/kette zsh $HIER/abnahme-je-lauf.zsh --probe 2>&1)
+pruefe "Nachbesserung 4: abnahme-je-lauf --probe erkennt den Eintrag als Kandidaten" 'print -r -- $abj | grep -q "^würde prüfen: PVTI_ab2 Optik: Abnahme nötig ($A)"'
+jq --arg h $heute '(.items[] | select(.id == "PVTI_ab2") | .body) += "\n\nabgenommen \($h) (Abnahme je Lauf, main abc1234): Abstand stimmt"' $T/kette/board.json > $T/kette/b && mv $T/kette/b $T/kette/board.json
+bnr=$(HALO_REPO=$R HALO_BNR_BOARD="zsh $T/kette/board.sh" HALO_BNR_ZWEIFEL=$T/kette/z.md HALO_BNR_LOG=$T/kette/bnr.log HALO_BNR_STAND=$T/kette/stand.tsv HALO_ARCHIV=$T/kette/archiv.md HALO_BNR_GEFRAGT=$T/kette/gefragt.txt zsh $HIER/board-nach-release.zsh 1.1.0 2>&1)
+pruefe "Nachbesserung 4: nach „abgenommen“ schließt board-nach-release den Eintrag" 'print -r -- $bnr | grep -q "^geschlossen: PVTI_ab2 " && grep -q "^status PVTI_ab2 done ${A[1,7]}" $T/kette/folge.log'
 pruefe "zurueck: Notiz „zurück auf Todo (Entscheid …)“ und Todo" 'grep -q "^notiz PVTI_zu zurück auf Todo (Entscheid nach Release v1.1.0): Commit nur auf einem Prüfzweig" $T/folge.log && grep -q "^status PVTI_zu todo" $T/folge.log'
 pruefe "Maintainer (Board): Zeile für den Morgenbrief und Notiz „Entscheidung fehlt seit“" 'grep -q "| v1.1.0 | PVTI_m | Optik: Frage | Soll das Grau bleiben?" $T/fragen.md && grep -q "^notiz PVTI_m Entscheidung fehlt seit $heute: Soll das Grau bleiben? (Aufräumen nach Release v1.1.0)" $T/folge.log && grep -q "^status PVTI_m ok" $T/folge.log'
 pruefe "Maintainer (Issue): Zeile für den Morgenbrief, nichts auf GitHub" 'grep -q "| v1.1.0 | #13 | Wunsch mit Tab | Soll der Wunsch" $T/fragen.md && ! grep -q "#13" $T/folge.log'
@@ -195,7 +228,7 @@ pruefe "Issue erledigt: fester Text mit Version des Release" 'grep -qx "close #1
 pruefe "Issue erledigt, früheres Release: Fixed in 1.0.0" 'grep -q "^close #11 completed Fixed in 1.0.0\." $T/folge.log'
 pruefe "Issue: nicht geschlossen (nach dem Release, Nebenzweig, neuer Kommentar, kein Commit)" '! grep -q "close #1[2456]" $T/folge.log'
 pruefe "nie unerwartete gh-Aufrufe (kein Kommentar ohne Schließen, keine PRs)" '! grep -q UNERWARTET $T/folge.log'
-pruefe "Summe („offen“ bei Board-Einträgen zählt als „Board ohne Urteil“)" 'zeile "Board geschlossen 5, Issues geschlossen 2, an den Maintainer 2, offen 0, ausgelassen 0, vom Skript abgelehnt 10, ohne Ergebnis 0, Rest neu 1, zur Abnahme 1, zurück auf Todo 1, Board ohne Urteil 1, nicht geschrieben 1"'
+pruefe "Summe („offen“ bei Board-Einträgen zählt als „Board ohne Urteil“)" 'zeile "Board geschlossen 5, Issues geschlossen 2, an den Maintainer 2, offen 0, ausgelassen 0, vom Skript abgelehnt 16, ohne Ergebnis 0, Rest neu 1, zur Abnahme 1, zurück auf Todo 2, Board ohne Urteil 2, nicht geschrieben 1"'
 B=$T/berichte/2026-11-21-aufraeumen-v1.1.0.md
 pruefe "Bericht mit Kopf, Ergebnis und Gründen der Ablehnung" 'grep -q "^# Aufräumen nach Release v1.1.0" $B && grep -q "^## Ergebnis (Skript)" $B && grep -q "PVTI_x .*nicht auf main und im Release" $B && grep -q "PVTI_r .*Reihe n/m" $B && grep -q "PVTI_g .*seit der Prüfung geändert" $B && grep -q "#15 .*seit der Prüfung geändert" $B'
 pruefe "Arbeitskopie und Sperre entfernt" '[[ $(git -C $R worktree list | wc -l) -eq 1 && ! -e $T/nacht/aufraeumen-release.lock.d ]]'
@@ -205,9 +238,24 @@ sed -i '' '/PVTI_rsf/d' $T/antwort   # (Rest-Fehlschlag nur im ersten Lauf)
 # --- zweiter Lauf: Geschlossenes kein Kandidat, Fragen nicht doppelt (auch nach der eigenen Notiz) ---
 rm -f $T/claude-hook
 aus=$(lauf 1.1.0); rc=$?
-pruefe "Zweitlauf: Geschlossenes nicht mehr im Prompt" '! grep -q "^- PVTI_a \|^- PVTI_s \|^- #10 \|^- #11 " $T/claude.prompt && grep -q "^- PVTI_m " $T/claude.prompt'
+pruefe "Zweitlauf: Geschlossenes nicht mehr im Prompt" '! grep -q "^- PVTI_a \|^- PVTI_s \|^- #10 \|^- #11 " $T/claude.prompt'
+pruefe "Punkt 4: geurteilte Einträge (maintainer, abnahme, zurueck) mit unverändertem Text nicht mehr im Prompt, gemerkt" '! grep -q "^- PVTI_m \|^- PVTI_ab2 \|^- PVTI_zu " $T/claude.prompt && grep -q "^PVTI_ab2 [0-9a-f]\{12\}$" $T/nacht/aufraeumen-gefragt.txt && grep -q "^PVTI_zu [0-9a-f]\{12\}$" $T/nacht/aufraeumen-gefragt.txt && grep -q "übergangen (schon geurteilt, Text unverändert): .*PVTI_ab2" $T/nacht/aufraeumen-nach-release.log'
+pruefe "Punkt 4: ohne Urteil („offen“, „ausgelassen“) und vom Skript abgelehnt: wieder im Prompt" 'grep -q "^- PVTI_o " $T/claude.prompt && grep -q "^- PVTI_aus " $T/claude.prompt && grep -q "^- PVTI_x " $T/claude.prompt'
 pruefe "Zweitlauf: Maintainer-Fragen nicht doppelt" '[[ $(grep -c PVTI_m $T/fragen.md) == 1 && $(grep -c "#13" $T/fragen.md) == 1 && $(grep -c "^notiz PVTI_m" $T/folge.log) == 1 ]]'
 pruefe "Zweitlauf: Exitcode 0, nichts doppelt geschlossen" '(( rc == 0 )) && [[ $(grep -c "^close #10" $T/folge.log) == 1 ]]'
+
+# --- Punkt 4: Text geändert → wieder Kandidat ---
+jq '(.items[] | select(.id == "PVTI_ab2") | .body) += "\n\nNachtrag: Abstand neu"' $T/board.json > $T/b.neu && mv $T/b.neu $T/board.json
+aus=$(lauf --probe 1.1.0)
+pruefe "Punkt 4: Text geändert: wieder geprüft; unverändert: übergangen" 'zeile "^würde prüfen: PVTI_ab2 " && zeile "^übergangen (schon geurteilt, Text unverändert): PVTI_zu " && zeile "schon geurteilt, Text unverändert)$"'
+sed -i '' 's/^\(PVTI_zu	entscheid	[^	]*	\)Zweifel	/\1Commit liegt jetzt anders	/' $T/stand.tsv
+aus=$(lauf --probe 1.1.0)
+pruefe "Nachbesserung 3: Grund in der Stand-Datei geändert (Text gleich): neues Urteil" 'zeile "^würde prüfen: PVTI_zu "'
+
+# --- Punkt 3: Portionen (AUF_PORTION), Issues nur in der ersten ---
+rm -f $T/claude.runden
+aus=$(AUF_PORTION=2 lauf 1.1.0)
+pruefe "Punkt 3: mehrere Claude-Runden in Portionen, Issues nur in Portion 1" '(( $(grep -c . $T/claude.runden) >= 2 )) && grep -q "^JETZT: .*Portion [0-9]* von [0-9]*\.$" $T/claude.prompt && grep -q "in Portion 1 geprüft" $T/claude.prompt && grep -q "Portion 2 von" $T/nacht/aufraeumen-nach-release.log'
 
 # --- Modell mindestens Opus ---
 aus=$(HALO_AUF_MODELL=sonnet lauf 1.1.0)

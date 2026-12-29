@@ -154,3 +154,72 @@ test("Schnellfenster: vorläufiger Termin steht vor dem ersten Termin mit Uhrzei
   assert.equal(ghostBefore([leiste, ganztag]), null);
   assert.equal(ghostBefore(null), null);
 });
+
+// Umstellungstage: Dauer und volle Stunde nach den Uhren der Zone in Thunderbird, nicht nach denen des Rechners.
+// Der Testprozess stellt dafür seine eigene Zone (TZ) um
+function mitRechnerZone(tz, fn) {
+  const vorher = process.env.TZ;
+  process.env.TZ = tz;
+  try {
+    return fn(lade());
+  } finally {
+    if (vorher === undefined) {
+      delete process.env.TZ;
+    } else {
+      process.env.TZ = vorher;
+    }
+  }
+}
+
+test("Schnellfenster: Dauer und volle Stunde an den Umstellungstagen gelten in Thunderbirds Zeitzone", () => {
+  const NY = "America/New_York", WIEN = "Europe/Vienna";
+  const RECHNER = [WIEN, NY, "UTC", "Asia/Tokyo"];
+  // [Zone in Thunderbird, Monat ab 0, Tag, Beginn, Minuten, Beginn danach, Ende]
+  const faelle = [
+    // März: Europa stellt am 28.3.2027 um, die USA am 14.3.
+    [NY, 2, 28, [1, 30], 60, "01:30", "02:30"],
+    [NY, 2, 28, [2, 0], 60, "02:00", "03:00"],
+    [NY, 2, 14, [1, 30], 60, "01:30", "03:30"],
+    [NY, 2, 14, [2, 0], 60, "03:00", "04:00"],
+    [WIEN, 2, 28, [1, 30], 60, "01:30", "03:30"],
+    [WIEN, 2, 28, [2, 0], 60, "03:00", "04:00"],
+    [WIEN, 2, 14, [1, 30], 60, "01:30", "02:30"],
+    // Oktober/November: Europa am 31.10.2027, die USA am 7.11.
+    [NY, 9, 31, [1, 30], 120, "01:30", "03:30"],
+    [NY, 10, 7, [0, 30], 120, "00:30", "01:30"],
+    [NY, 10, 7, [1, 30], 120, "01:30", "03:30"],
+    [WIEN, 9, 31, [2, 0], 60, "02:00", "03:00"],
+    [WIEN, 9, 31, [1, 30], 120, "01:30", "02:30"],
+    [WIEN, 10, 7, [1, 30], 120, "01:30", "03:30"],
+    // gewöhnlicher Tag
+    [NY, 4, 12, [23, 30], 60, "23:30", "00:30"],
+    [WIEN, 4, 12, [10, 0], 90, "10:00", "11:30"],
+  ];
+  for (const rechner of RECHNER) {
+    mitRechnerZone(rechner, ({ wallDateAt, wallHM, zoneShift }) => {
+      const uhr = d => [...wallHM(d)].map(n => String(n).padStart(2, "0")).join(":");
+      for (const [zone, monat, tag, [h, min], dauer, beginn, ende] of faelle) {
+        const s = zoneShift(zone, wallDateAt(2027, monat, tag, h, min));
+        assert.equal(`${uhr(s)}-${uhr(zoneShift(zone, s, dauer))}`, `${beginn}-${ende}`,
+          `Rechner ${rechner}, Thunderbird ${zone}, ${tag}.${monat + 1}. ${h}:${min} + ${dauer}`);
+      }
+    });
+  }
+});
+
+test("Schnellfenster: doppelte Stunde zählt als zweite, ein gerechnetes Ende behält seinen Zeitpunkt", () => {
+  for (const rechner of ["Europe/Vienna", "America/New_York"]) {
+    mitRechnerZone(rechner, ({ wallDateAt, zoneInstant, zoneShift }) => {
+      const wien = "Europe/Vienna";
+      assert.equal(zoneInstant(wien, wallDateAt(2027, 9, 31, 2, 0)), Date.UTC(2027, 9, 31, 1, 0));
+      const ende = zoneShift(wien, wallDateAt(2027, 9, 31, 1, 30), 60);
+      assert.equal(zoneInstant(wien, ende), Date.UTC(2027, 9, 31, 0, 30));
+    });
+  }
+});
+
+test("Schnellfenster: unbekannte Zone rechnet mit der Uhr des Rechners", () => {
+  mitRechnerZone("Europe/Vienna", ({ wallDateAt, wallHM, zoneShift }) => {
+    assert.deepEqual([...wallHM(zoneShift("floating", wallDateAt(2027, 2, 28, 1, 30), 60))], [3, 30]);
+  });
+});

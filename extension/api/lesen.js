@@ -802,8 +802,50 @@ function hookScrollEdge(doc, selector) {
         el.style.setProperty("--mc-edge-top", `-${el.ownerDocument.defaultView.getComputedStyle(el).paddingTop}`);
       }
       el.toggleAttribute("data-mc-scrolled", on);
+      if (el.id == "mcConversation") {
+        markLightEdge(el);
+      }
     }
   }, { capture: true, passive: true });
+}
+
+// Höhe des Glasrands (userChrome.css, --mt-glass-edge)
+const GLASS_EDGE = 26;
+
+// Grenze zwischen hell und dunkel im Glasrand über einer hellen Mail, die von
+// top bis bottom reicht (px unter der Kante): { cut, side } oder null, wenn sie
+// den Rand nicht berührt. side = welche Seite der Grenze hell ist
+function lightEdge(top, bottom) {
+  if (!(bottom > 0 && top < GLASS_EDGE && bottom > top)) {
+    return null;
+  }
+  const px = v => Math.round(v * 100) / 100;
+  return top > 0 ? { cut: px(top), side: "unten" } : { cut: px(Math.min(bottom, GLASS_EDGE)), side: "oben" };
+}
+
+// Unterhaltung im dunklen Fenster: wo helle Mails (data-mc-light, hookDarkSwitch)
+// unter dem Rand liegen, wird er weiß statt dunkel (userChrome.css)
+function markLightEdge(conv) {
+  const edge = conv.getBoundingClientRect().top;
+  let hit = null;
+  for (const browser of conv.scrollTop > 0 ? conv.querySelectorAll(".mc-conv-browser") : []) {
+    const r = browser.getBoundingClientRect();
+    if (r.bottom <= edge || r.top >= edge + GLASS_EDGE) {
+      continue;
+    }
+    const doc = browser.contentDocument;
+    if (doc?.getElementById("messagepanebox")?.hasAttribute("data-mc-light")) {
+      const p = doc.getElementById("messagepane").getBoundingClientRect();
+      hit = lightEdge(r.top + p.top - edge, r.top + p.bottom - edge) || hit;
+    }
+  }
+  if (hit) {
+    conv.style.setProperty("--mc-edge-cut", `${hit.cut}px`);
+    conv.setAttribute("data-mc-edge-light", hit.side);
+  } else if (conv.hasAttribute("data-mc-edge-light")) {
+    conv.removeAttribute("data-mc-edge-light");
+    conv.style.removeProperty("--mc-edge-cut");
+  }
 }
 
 // Einzelne Mail: der Text scrollt im Inhaltsfenster unter dem festen Mailkopf.
@@ -936,6 +978,11 @@ function hookDarkSwitch(mw, restorers) {
   // weiße Fläche unter dem Mailkopf (userChrome.css, data-mc-light)
   const syncLight = () => {
     doc.getElementById("messagepanebox")?.toggleAttribute("data-mc-light", darkQuery.matches && (!enabled() || light()));
+    // Karte einer Unterhaltung: der Rand der Liste folgt sofort, nicht erst beim Scrollen
+    const conv = mw.frameElement?.closest?.("#mcConversation");
+    if (conv) {
+      markLightEdge(conv);
+    }
   };
   const adapt = browser => {
     const mdoc = browser?.contentDocument;
@@ -1647,6 +1694,52 @@ function composeOverflow(win, tb) {
   };
 }
 
+// Schriftfolge der Systemschrift im Verfassen-Fenster (compose-font.css), so wie Thunderbird sie als Schrift an der
+// Schreibmarke meldet: ohne Anführungszeichen, Groß- und Kleinschreibung und Leerraum nach Kommas egal
+const COMPOSE_FONT_STACK = "-apple-system,blinkmacsystemfont,segoe ui,system-ui,sans-serif";
+function isComposeSystemFont(state) {
+  return String(state || "").replace(/"/g, "").toLowerCase().replace(/,\s+/g, ",").trim() == COMPOSE_FONT_STACK;
+}
+
+// Schriftmenü der Formatleiste: ab 162 meldet Thunderbird auch die Schrift aus dem Stilblatt. Ohne gewählte Schrift
+// bleibt dort „Variable Width“ stehen statt „-apple-system, … (not installed)“ (zu breit für schmale Fenster)
+function hookComposeFontMenu(win, cleanups) {
+  const doc = win.document;
+  const orig = win.onFontFaceChange;
+  if (typeof orig != "function") {
+    return;
+  }
+  const own = Object.getOwnPropertyDescriptor(win, "onFontFaceChange");
+  const update = function (...args) {
+    const menu = doc.getElementById("FontFaceSelect");
+    if (menu && isComposeSystemFont(doc.getElementById("cmd_fontFace")?.getAttribute("state"))) {
+      menu.selectedIndex = 0;
+      return undefined;
+    }
+    return orig.apply(this, args);
+  };
+  win.onFontFaceChange = update;
+  // vor dem Einhängen schon angelegter Eintrag
+  const menu = doc.getElementById("FontFaceSelect");
+  for (const item of [...(menu?.menupopup?.querySelectorAll('menuitem[used="true"]') || [])]) {
+    if (isComposeSystemFont(item.getAttribute("value"))) {
+      item.remove();
+    }
+  }
+  if (isComposeSystemFont(doc.getElementById("cmd_fontFace")?.getAttribute("state"))) {
+    update();
+  }
+  cleanups?.add(() => {
+    if (win.onFontFaceChange == update) {
+      if (own) {
+        Object.defineProperty(win, "onFontFaceChange", own);
+      } else {
+        delete win.onFontFaceChange;
+      }
+    }
+  });
+}
+
 function hookComposeOverflow(win, cleanups) {
   const tb = win.document.getElementById("composeToolbar2");
   if (!tb || win.document.getElementById("mcComposeOverflow")) {
@@ -1780,36 +1873,63 @@ function hookComposeRows(win, cleanups) {
   });
 }
 
-// Adressbuch: Regel für doppelte Kontakte (Zusammenführen in der Liste und
-// Mitlöschen). Gleichnamige Kontakte sind nur dann derselbe Mensch, wenn sie
-// – beide mit E-Mail – dieselbe E-Mail haben, sonst nur bei einer gemeinsamen
-// Telefonnummer. Zwei verschiedene Personen gleichen Namens ohne E-Mail
-// (verschiedene Nummern) galten früher als einer: die zweite war unsichtbar und
-// wurde beim Löschen der ersten mitgelöscht.
+// Adressbuch: Regel für doppelte Kontakte (Zusammenführen in der Liste, Anzahl
+// unten in der Seitenleiste und Mitlöschen). Immer nötig ist derselbe angezeigte
+// Name. Haben beide eine E-Mail oder Nummer, ist es derselbe Mensch nur mit
+// irgendeiner gemeinsamen E-Mail oder Nummer. Hat mindestens einer weder noch,
+// dürfen sich Firma, Geburtstag und Anschrift nicht widersprechen (fehlt eine
+// Angabe, ist das kein Widerspruch). Zwei verschiedene Personen gleichen Namens
+// dürfen nie zusammenfallen: die zweite wäre unsichtbar und würde beim Löschen
+// der ersten mitgelöscht.
 // Telefonnummer zum Vergleich: nur Ziffern; ab 8 Ziffern zählen die letzten 8
 // (+43 660 …, 0043 660 … und 0660 … sind gleich), kürzere nur ganz gleich
 function phoneKey(text) {
   const digits = String(text || "").replace(/\D/g, "");
   return digits.length < 3 ? "" : digits.length > 8 ? digits.slice(-8) : digits;
 }
-// a, b: { name, email, phones } (phones: Liste von phoneKey-Werten, darf ein
-// Getter sein – gelesen wird sie erst, wenn Name gleich und eine E-Mail fehlt)
+// Geburtstag zum Vergleich: „1980|0501“, ohne Jahr „--|0501“ (Apple speichert ihn
+// als 1604 bzw. nennt das Jahr in omit), Unlesbares als Text
+function birthdayKey(text, omit = "") {
+  const value = String(text || "").trim();
+  const m = /^(?:(\d{4})|--)-?(\d{2})-?(\d{2})/.exec(value);
+  if (!m) {
+    return value.toLowerCase();
+  }
+  return `${m[1] && m[1] != omit && Number(m[1]) > 1604 ? m[1] : "--"}|${m[2]}${m[3]}`;
+}
+// Einträge: { name, emails, phones, org, bday, addresses } (addresses: Listen
+// gleich geordneter Teile; alles außer name darf ein Getter sein und fehlen)
+function contactReachable(e) {
+  return !!(e.emails?.length || e.phones?.length);
+}
+function contactsShareReach(a, b) {
+  return (a.emails || []).some(x => b.emails?.includes(x)) || (a.phones || []).some(x => b.phones?.includes(x));
+}
+function contactFactsFit(a, b) {
+  if (a.org && b.org && a.org != b.org) {
+    return false;
+  }
+  if (a.bday && b.bday && a.bday != b.bday &&
+    !((a.bday.startsWith("--|") || b.bday.startsWith("--|")) && a.bday.slice(-5) == b.bday.slice(-5))) {
+    return false;
+  }
+  const mine = a.addresses || [], other = b.addresses || [];
+  return !mine.length || !other.length ||
+    mine.some(x => other.some(y => x.every((part, i) => !part || !y[i] || part == y[i])));
+}
 function sameContact(a, b) {
   if (!a?.name || a.name != b?.name) {
     return false;
   }
-  if (a.email && b.email) {
-    return a.email == b.email;
-  }
-  const mine = new Set((a.phones || []).filter(Boolean));
-  return mine.size > 0 && (b.phones || []).some(p => p && mine.has(p));
+  return contactReachable(a) && contactReachable(b) ? contactsShareReach(a, b) : contactFactsFit(a, b);
 }
 // Teilt Kontakte in Gruppen desselben Menschen (Liste von Index-Listen in der
-// Reihenfolge der Eingabe; null-Einträge stehen allein). Zwei Durchgänge, damit
-// die Sortierung nicht entscheidet: erst nach E-Mail, dann Kontakte ohne E-Mail
-// über die Nummer. Passt ein Kontakt ohne E-Mail zu mehr als einer Gruppe, bleibt
-// er allein; Kontakte ohne E-Mail untereinander nur, wenn er mit jedem der Gruppe
-// eine Nummer teilt (keine Ketten über verschiedene Nummern)
+// Reihenfolge der Eingabe; null-Einträge stehen allein). Das Ergebnis hängt nicht
+// von der Reihenfolge ab, und in einer Gruppe passt jeder zu jedem (keine Ketten:
+// Kontakte ohne gemeinsame E-Mail oder Nummer landen nie über einen dritten in
+// derselben Gruppe). Zusammen kommen deshalb nur Kontakte mit genau denselben
+// Nachbarn; ein Bindeglied zwischen zwei Personen bleibt allein. Kontakte ohne
+// E-Mail und Nummer kommen erst danach dazu, wenn sie zu höchstens einer Person passen.
 function contactClusters(entries) {
   const clusters = [];
   const byName = new Map();
@@ -1823,44 +1943,78 @@ function contactClusters(entries) {
     list.push(i);
   });
   for (const list of byName.values()) {
-    const groups = [];
-    const byMail = new Map();
-    const without = [];
-    for (const i of list) {
-      const mail = entries[i].email;
-      if (!mail) {
-        without.push(i);
-        continue;
-      }
-      if (!byMail.has(mail)) {
-        byMail.set(mail, []);
-        groups.push(byMail.get(mail));
-      }
-      byMail.get(mail).push(i);
-    }
-    const mailGroups = [...groups];
-    const loose = [];
-    for (const i of without) {
-      const e = entries[i];
-      const hits = mailGroups.filter(g => g.some(j => sameContact(e, entries[j])));
-      if (hits.length == 1) {
-        hits[0].push(i);
-      } else if (!hits.length) {
-        const fits = loose.filter(g => g.every(j => sameContact(e, entries[j])));
-        if (fits.length == 1) {
-          fits[0].push(i);
-        } else {
-          const g = [i];
-          loose.push(g);
-          groups.push(g);
-        }
-      } else {
-        groups.push([i]);
-      }
-    }
-    clusters.push(...groups);
+    clusters.push(...(list.length > 1 ? sameNameClusters(entries, list) : [list]));
   }
   return clusters.map(g => g.sort((x, y) => x - y)).sort((x, y) => x[0] - y[0]);
+}
+function sameNameClusters(entries, list) {
+  // gleiche Angaben zuerst zusammenfassen (hält viele Kontakte gleichen Namens schnell)
+  const collect = (items, keyOf) => {
+    const map = new Map();
+    for (const i of items) {
+      const key = keyOf(entries[i]);
+      map.has(key) ? map.get(key).push(i) : map.set(key, [i]);
+    }
+    return [...map.values()];
+  };
+  const joinBy = (nodes, keyOf) => {
+    const map = new Map();
+    nodes.forEach((node, n) => {
+      const key = keyOf(n);
+      map.has(key) ? map.get(key).push(...node) : map.set(key, [...node]);
+    });
+    return [...map.values()];
+  };
+  const sorted = set => [...set].sort((x, y) => x - y).join();
+  const reach = e => [...new Set([...(e.emails || []).map(x => "@" + x), ...(e.phones || []).map(x => "#" + x)])].sort();
+
+  // 1. Kontakte mit E-Mail oder Nummer
+  const nodes = collect(list.filter(i => contactReachable(entries[i])), e => JSON.stringify(reach(e)));
+  const byValue = new Map();
+  nodes.forEach((node, n) => {
+    for (const value of reach(entries[node[0]])) {
+      byValue.has(value) ? byValue.get(value).push(n) : byValue.set(value, [n]);
+    }
+  });
+  const persons = joinBy(nodes, n => {
+    const near = new Set([n]);
+    for (const value of reach(entries[nodes[n][0]])) {
+      byValue.get(value).forEach(m => near.add(m));
+    }
+    return sorted(near);
+  });
+
+  // 2. Kontakte mit keinem von beiden
+  const bare = collect(list.filter(i => !contactReachable(entries[i])),
+    e => JSON.stringify([e.org || "", e.bday || "", e.addresses || []]));
+  if (!bare.length) {
+    return persons;
+  }
+  const fits = (n, m) => n == m || contactFactsFit(entries[bare[n][0]], entries[bare[m][0]]);
+  const joined = new Map();
+  const alone = [];
+  bare.forEach((node, n) => {
+    const near = bare.map((_, m) => m).filter(m => fits(n, m));
+    const hits = persons.filter(p => p.every(i => contactFactsFit(entries[node[0]], entries[i])));
+    const clear = hits.length < 2 && near.every(m => near.every(o => m < o || fits(m, o)) &&
+      (!hits.length || hits[0].every(i => contactFactsFit(entries[bare[m][0]], entries[i]))));
+    if (!clear) {
+      alone.push(...node.map(i => [i]));
+      return;
+    }
+    // eindeutig: alle, die zueinander passen, sind einer; die Person kommt dazu, wenn auch zu ihr nur diese passen
+    const key = sorted(near);
+    if (!joined.has(key)) {
+      const person = hits[0];
+      const others = person && bare.some((other, m) => !near.includes(m) &&
+        person.every(i => contactFactsFit(entries[other[0]], entries[i])));
+      joined.set(key, { person: others ? null : person, items: [] });
+    }
+    joined.get(key).items.push(...node);
+  });
+  const extra = [...joined.values()];
+  return persons.map(p => [...p, ...extra.filter(x => x.person == p).flatMap(x => x.items)])
+    .concat(extra.filter(x => !x.person).map(x => x.items), alone);
 }
 // Welche Fassung eines doppelten Kontakts stehen bleibt: Einträge { writable, score };
 // ein beschreibbarer hat Vorrang (nur er lässt sich bearbeiten und löschen), unter

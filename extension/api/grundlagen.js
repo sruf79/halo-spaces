@@ -1238,6 +1238,14 @@ const CONTACTS_APP_PREF = "extensions.mailcards.contactsAppQuery";
 const AUTO_UPDATE_LAST_PREF = "extensions.mailcards.autoUpdateLast";
 // reine Textmails in der Systemschrift (plaintext.css)
 const PLAIN_TEXT_PREF = "extensions.mailcards.plainTextSystemFont";
+// Verfassen-Fenster in der Systemschrift (compose-font.css, compose-font-text.css): nur, solange in Thunderbirds
+// Schrifteinstellungen nichts geändert ist. geaendert = Namen der font.*-Einstellungen mit eigenem Wert; reine
+// Textmails stehen ab Werk in der Schreibmaschinenschrift, dort hat auch eine eigene solche Schrift Vorrang
+function verfassenSchrift(geaendert) {
+  const eigen = muster => geaendert.some(p => muster.test(p));
+  const html = !eigen(/^font\.(default(\.|$)|name(-list)?\.(serif|sans-serif)\.)/);
+  return { html, text: html && !eigen(/^font\.name(-list)?\.monospace\./) };
+}
 const MAC_PHOTOS_SCRIPT = `
 ObjC.import('Contacts');
 ObjC.import('Foundation');
@@ -1844,13 +1852,29 @@ class AvatarResolver {
       // Scheibe auf durchsichtigem Grund (z. B. Tasse auf farbigem Kreis oder
       // Rundquadrat mit Rand): Berührt die Fläche an allen vier Kantenmitten
       // einfarbig den Rand, ist sie selbst der Hintergrund – zuschneiden und
-      // den Kreis damit füllen statt sie verkleinert auf Weiß zu setzen
-      let disc = null;
+      // den Kreis damit füllen statt sie verkleinert auf Weiß zu setzen.
+      // Hat die Scheibe innen durchsichtige Aussparungen (mehr als 2 %), ist sie
+      // ein Zeichen: gefüllt verschwänden die Aussparungen in gleicher Farbe
+      let disc = null, hollow = false;
       if (!opaque) {
         const pts = [at(minX + 3, cy), at(maxX - 3, cy), at(cx, minY + 3), at(cx, maxY - 3)];
         const same = [0, 1, 2].every(k => Math.max(...pts.map(c => c[k])) - Math.min(...pts.map(c => c[k])) <= 16);
         if (same && pts.every(c => c[3] > 200)) {
           disc = [0, 1, 2].map(k => Math.round(pts.reduce((t, c) => t + c[k], 0) / 4));
+          const r = Math.min(bw, bh) / 2 - 2;
+          let inside = 0, holes = 0;
+          for (let y = minY; y <= maxY; y++) {
+            for (let x = minX; x <= maxX; x++) {
+              if ((x + 0.5 - cx) ** 2 + (y + 0.5 - cy) ** 2 <= r * r) {
+                inside++;
+                holes += data[(y * N + x) * 4 + 3] < 128 ? 1 : 0;
+              }
+            }
+          }
+          hollow = holes > inside * 0.02;
+          if (hollow) {
+            disc = null;
+          }
         }
       }
       // Kachel mit runden Ecken (Eckradius gemessen): so groß, dass die Ecken gerade den Kreisrand berühren (bei
@@ -1861,7 +1885,8 @@ class AvatarResolver {
           ? data[i + 3] > 24 && Math.abs(data[i] - bg[0]) + Math.abs(data[i + 1] - bg[1]) + Math.abs(data[i + 2] - bg[2]) > 48
           : data[i + 3] > 24;
       };
-      const tile = disc ? null : kachelMessen(mask, minX, minY, maxX, maxY);
+      // ein Zeichen mit Aussparungen kommt wie jedes Zeichen auf Weiß, auch wenn sein Umriss rund ist
+      const tile = disc || hollow ? null : kachelMessen(mask, minX, minY, maxX, maxY);
       // Scheibe mit Verlauf oder Bild (ρ 0,5) füllt den Kreis: 1 px je Seite enger zuschneiden, damit der
       // halbdurchsichtige Kantensaum nicht als weißer Ring stehen bleibt
       const side = Math.max(bw, bh) / (tile ? kachelAnteil(tile.rho) : disc ? 1 : 1 / 1.45) - (tile?.rho >= 0.5 ? 2 : 0);
@@ -1971,17 +1996,19 @@ class AvatarResolver {
     // Kachel-Logos mit runden Ecken größer in den Kreis kommen (n: 4)
     // Website-Logos bis 3.48 (n: 4): runde Logos (Scheibe mit Verlauf oder Bild) füllen jetzt den Kreis, also ebenso
     // einmal neu holen (n: 5)
-    if (cached && cached.source != "BIMI" && cached.src && (cached.n === 2 || cached.n === 4)) {
+    // Website-Logos bis 3.64 (n: 5): runde einfarbige Zeichen mit Aussparungen waren zur leeren Farbfläche gefüllt,
+    // also ebenso einmal neu holen (n: 6)
+    if (cached && cached.source != "BIMI" && cached.src && [2, 4, 5].includes(cached.n)) {
       cached = undefined;
     }
     if (cached) {
       if (!cached.src) {
         return null;
       }
-      if (cached.n !== 5 && cached.source != "BIMI") {
+      if (cached.n !== 6 && cached.source != "BIMI") {
         // Logo aus einer älteren Version: einmalig zuschneiden und merken
         const src = await this.normalize(cached.src);
-        this.cache.set(key, { src, small: false, n: 5, source: cached.source });
+        this.cache.set(key, { src, small: false, n: 6, source: cached.source });
         return { src, small: false, source: cached.source };
       }
       return { src: cached.src, small: false, source: cached.source };
@@ -2010,7 +2037,7 @@ class AvatarResolver {
         if (found?.source == "BIMI") {
           found = { src: found.src, small: false, n: 3, source: "BIMI" };
         } else if (found) {
-          found = { src: await this.normalize(found.src), small: false, n: 5, source: found.source };
+          found = { src: await this.normalize(found.src), small: false, n: 6, source: found.source };
         }
         if (found || fetchTimeouts == timeoutsBefore) {
           this.cache.set(key, found || { src: null, v: LOGO_MISS_V });
@@ -3535,6 +3562,85 @@ const ThemeSheet = {
           } catch {} // gewollt: Fassung schon entfernt
           delete win.__mcTheme;
         }
+      }
+    }
+  },
+};
+
+// ---------------------------------------------------------------------------
+// Kalenderfarben: eine Stelle für alle Anzeigen
+// ---------------------------------------------------------------------------
+
+// Thunderbirds blasse Standardfarbe (gleich in ESR 153 und 162; Kalender ganz ohne Farbe zeigt Thunderbird ebenso)
+// erscheint im Blau der Palette, hell #007AFF, dunkel #0A84FF (--mt-cal-default in spaces.css). Nur die Anzeige:
+// die gespeicherte Farbe bleibt, jede andere Farbe auch. Wer eine Kalenderfarbe zeigt, nimmt calendarColor(),
+// für Bilder ohne CSS-Variablen calendarColorHex(), nie getProperty("color") direkt.
+const CAL_DEFAULT_COLOR = "#A8C2E1";
+const CAL_DEFAULT_SHOWN = { light: "#007AFF", dark: "#0A84FF" };
+// Farben für neue Kalender und Listen, in dieser Reihenfolge vergeben
+const CAL_PALETTE = ["#FF3B30", "#FF9500", "#FFCC00", "#34C759", "#007AFF", "#5856D6", "#AF52DE", "#A2845E"];
+function isDefaultCalendarColor(color) {
+  return !color || String(color).toUpperCase() == CAL_DEFAULT_COLOR;
+}
+// fallback: Farbe, wenn es keinen Kalender gibt
+function calendarColor(calendar, fallback = "#007AFF") {
+  if (!calendar) {
+    return fallback;
+  }
+  let color;
+  try {
+    color = calendar.getProperty("color");
+  } catch {
+    return fallback;
+  }
+  return isDefaultCalendarColor(color) ? `var(--mt-cal-default, ${CAL_DEFAULT_SHOWN.light})` : color;
+}
+function calendarColorHex(calendar, dark, fallback) {
+  const color = calendarColor(calendar, fallback);
+  return color.startsWith("var(") ? CAL_DEFAULT_SHOWN[dark ? "dark" : "light"] : color;
+}
+// erste noch freie Farbe der Palette (die Standardfarbe belegt das Blau, in dem sie erscheint)
+function nextCalendarColor(calendars) {
+  const used = new Set(calendars.map(c => calendarColorHex(c, false).toUpperCase()));
+  return CAL_PALETTE.find(c => !used.has(c)) || CAL_PALETTE[calendars.length % CAL_PALETTE.length];
+}
+// Thunderbird schreibt je Kalender --calendar-…-backcolor und -forecolor an seine Fenster (Kalenderliste, Termine,
+// Today Pane, Terminfenster, Druck); hinter dieser einen Stelle die Standardfarbe ersetzen, samt passender Schrift
+const CalendarColors = {
+  tracker: null,
+  original: null,
+  start() {
+    if (this.tracker) {
+      return;
+    }
+    const { cal } = ChromeUtils.importESModule("resource:///modules/calendar/calUtils.sys.mjs");
+    const tracker = cal.view.colorTracker;
+    const original = tracker._addCalendarToDocument;
+    tracker._addCalendarToDocument = function (doc, calendar) {
+      original.call(this, doc, calendar);
+      if (isDefaultCalendarColor(calendar.getProperty("color"))) {
+        const key = `--calendar-${cal.view.formatStringForCSSRule(calendar.id)}`;
+        doc.documentElement.style.setProperty(`${key}-backcolor`, calendarColor(calendar));
+        doc.documentElement.style.setProperty(`${key}-forecolor`, cal.view.getContrastingTextColor(CAL_DEFAULT_SHOWN.light));
+      }
+    };
+    this.tracker = tracker;
+    this.original = original;
+    this.repaint();
+  },
+  stop() {
+    if (!this.tracker) {
+      return;
+    }
+    this.tracker._addCalendarToDocument = this.original;
+    this.repaint();
+    this.tracker = this.original = null;
+  },
+  // schon offene Fenster neu einfärben (vor dem ersten Fenster gibt es nichts zu tun)
+  repaint() {
+    for (const win of this.tracker.windows) {
+      for (const calendar of this.tracker.calendars || []) {
+        this.tracker._addCalendarToDocument(win.document, calendar);
       }
     }
   },

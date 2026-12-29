@@ -65,13 +65,7 @@ function hookTaskCards(win, restorers) {
     const days = Math.round((dayStart(zoneDate(cal, due)) - dayStart(zoneNow(cal))) / 86400000);
     return { text, overdue: !task.isCompleted && (due.isDate ? days < 0 : cal.dtz.dateTimeToJsDate(due.getInTimezone(cal.dtz.defaultTimezone)) < new Date()) };
   };
-  const color = calendar => {
-    try {
-      return calendar.getProperty("color") || "#007AFF";
-    } catch {
-      return "#007AFF";
-    }
-  };
+  const color = calendar => calendarColor(calendar);
   let pending = false;
   // Karten wiederverwenden: Thunderbird ersetzt nur geänderte Aufgaben durch neue
   // Objekte, unveränderte bleiben dieselben. full: alles neu (Zeitgeber wegen

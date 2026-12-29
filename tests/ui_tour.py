@@ -776,9 +776,6 @@ SURFACES = [
       ' const b = [...p.document.querySelectorAll("#threadTree .button-column-picker")].find(vis); if (!b) throw new Error("Spaltenknopf fehlt");'
       ' return await pop(p.document.querySelector("#threadTree menupopup.menupopup-column-picker"), () => b.click());',
       cap="popup", close='cmd3("cmd_threadPaneViewCards"); await wait(800);'),
-    S("mail-ansichtsoptionen", "mailliste", "popup", "Listenkopf: Ansichtsoptionen (…)",
-      'const p = await pick("Inbox", "Treffen am Donnerstag"); const b = p.document.getElementById("threadPaneDisplayButton");'
-      ' return await pop(p.document.getElementById("threadPaneDisplayContext"), () => b.click());', cap="popup"),
     S("mail-filtermenue", "mailliste", "popup", "Listenkopf: Filter-Bedingungen (Rechtsklick oder Halten auf den Filterknopf)",
       'await pick("Inbox", "Treffen am Donnerstag"); const b = d.querySelector("#mcListHeader .mc-lh-filter"); const r = b.getBoundingClientRect();'
       ' return await pop("mcMailFilterPopup", () => b.dispatchEvent(new w.MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: r.left + 5, clientY: r.top + 5 })));',
@@ -786,11 +783,10 @@ SURFACES = [
     S("mail-gefiltert", "mailliste", "zustand", "Filter an: „Filtered by: Unread“ unter dem Titel",
       'await pick("Inbox", "Treffen am Donnerstag"); d.querySelector("#mcListHeader .mc-lh-filter").click(); await wait(1200);',
       close='d.querySelector("#mcListHeader .mc-lh-filter").click(); await wait(800);'),
-    S("mail-ansichtsoptionen-sortieren", "mailliste", "popup", "Listenkopf: Ansichtsoptionen → Sortieren nach",
-      'const p = await pick("Inbox", "Treffen am Donnerstag"); const b = p.document.getElementById("threadPaneDisplayButton");'
-      ' await pop(p.document.getElementById("threadPaneDisplayContext"), () => b.click());'
-      ' const sub = p.document.getElementById("menu_threadPaneSortPopup"); return await pop(sub, () => { sub.parentNode.open = true; });', cap="popup"),
-    # Ansichtsoptionen → Sortieren nach → „Gruppiert nach Sortierung“: Gruppenköpfe (dummy-Zeilen) Heute, Gestern …
+    S("mail-ansichtsoptionen-sortieren", "mailliste", "popup", "Listenkopf: Sortierliste (Knopf mit dem Sortiersymbol)",
+      'const p = await pick("Inbox", "Treffen am Donnerstag"); const b = d.querySelector("#mcListHeader .mc-lh-more");'
+      ' return await pop(p.document.getElementById("menu_threadPaneSortPopup"), () => b.click());', cap="popup"),
+    # Sortierliste → „Gruppiert nach Sortierung“: Gruppenköpfe (dummy-Zeilen) Heute, Gestern …
     S("mail-gruppiert", "mailliste", "zustand", "Karten gruppiert nach Sortierung (Gruppenköpfe Heute, Gestern, Letzte 7 Tage …)",
       'const p = await pick("Inbox", "Treffen am Donnerstag"); w.__tourView = { threaded: p.gViewWrapper.showThreaded, grouped: p.gViewWrapper.showGroupedBySort };'
       ' p.gViewWrapper.showGroupedBySort = true; await wait(1000); cmd3("cmd_expandAllThreads"); await wait(1200);'

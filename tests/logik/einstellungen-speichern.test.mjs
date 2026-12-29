@@ -140,3 +140,27 @@ test("Seite: gesperrte Schalter, Auswahlen und Felder sind ausgegraut (halbe Dec
   }
   assert.match(regel[2], /opacity:\s*0\.5/);
 });
+
+test("Fokus: ein Stand, der vor einem begonnenen Speichern gelesen wurde, dreht den Schalter nicht zurück", async () => {
+  const sync = src.match(/^async function syncFromStore[\s\S]*?^}\n/m)[0];
+  const settings = { weather: false };
+  const control = { type: "checkbox", checked: false, isConnected: true };
+  const lesen = [];
+  const api = { getSettings: () => new Promise(r => lesen.push(r)), setSetting: async (k, v) => v };
+  const { saveRow, syncFromStore } = new Function("settings", "api", "controls", "document", "flash", "updateDependent",
+    `${teil}\n${zeige}\n${ablauf.replace(/^function urlField[\s\S]*/m, "")}\n${sync}\nreturn { saveRow, syncFromStore };`)(
+    settings, api, { weather: control }, { activeElement: null }, () => {}, () => {});
+  const veraltet = syncFromStore(); // Fokus kehrt zurück, Lesen läuft
+  control.checked = true; // derselbe Klick trifft den Schalter
+  await saveRow({ key: "weather" }, {}, () => control)(true);
+  lesen.shift()({ weather: false });
+  await veraltet;
+  assert.equal(control.checked, true, "Schalter vom veralteten Stand zurückgedreht");
+  assert.equal(settings.weather, true);
+  // ohne Speichern dazwischen gilt das Gelesene weiterhin
+  const frisch = syncFromStore();
+  lesen.shift()({ weather: false, locked: { weather: true } });
+  await frisch;
+  assert.equal(control.checked, false);
+  assert.equal(control.disabled, true);
+});

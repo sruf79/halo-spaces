@@ -23,7 +23,7 @@
 <p align="center">
   <a href="https://github.com/sruf79/halo-spaces/releases/latest"><b>Download the latest version</b></a>
   &nbsp;·&nbsp; <a href="#installation">Installation</a>
-  &nbsp;·&nbsp; <a href="#whats-new-in-3631">What's new</a>
+  &nbsp;·&nbsp; <a href="#whats-new-in-3650">What's new</a>
 </p>
 
 halo.spaces is **one package** for Thunderbird 153 or newer: the design, its own
@@ -223,6 +223,57 @@ in **Settings → halo.spaces** (including the light and motion in the glass tub
 Changes take effect right away unless noted.
 
 ---------------------------------------------------------------
+
+## What's new in 3.65.0
+
+- **Message list**: after you reverse the sort order in a list that spans several folders (such as All Mailboxes), the same message stays selected and shown on the right. Delete, Archive and Reply always act on the message you see
+- **Message list**: the button next to the filter now shows a sort symbol and opens the sort options directly
+- **Compose**: text without a chosen font appears in the system font, as in the reading pane. This changes only the display; the message is sent as before, and fonts you choose or set in Thunderbird keep priority
+- **Send Later**: the window stays locked until the message is scheduled, quitting with a changed scheduled message continues once it is rescheduled, and a notice that could not be shown without a main window appears as soon as one is open
+- **Conversation**: if archiving a message fails, it stays in place with the error message, and nothing else deletes or moves it in the meantime
+- **Mail**: scrolling a light message in the dark window no longer puts a dark shadow or gray veil over it
+- **Message header**: in dark mode the lock and seal of encrypted or signed messages line up with the star and the light/dark button
+- **Contact photos**: round single-color logos with cut-outs no longer appear as an empty colored circle
+- **Address book**: the same person in two address books appears only once if any email address or phone number matches, or if their other details do not conflict. Different people with the same name stay separate
+- **Address book**: the number at the bottom of the sidebar always counts the contacts of all address books, duplicates once
+- **Calendar**: in the month view the mouse wheel scrolls smoothly instead of jumping, and the mini calendar follows the visible weeks
+- **Today Pane**: the first line of a day always keeps a small distance from the upper edge, and an event in progress is no longer hidden
+- **Toolbar**: in dark mode the Today button turns pure white when pressed, like the other round buttons
+- **Archive Account Locally**: a folder gets its check mark when every message that is not deleted is in the archive, even if the server still counts messages marked as deleted
+- **Settings**: more dialogs without colons after their labels
+
+## What's new in 3.64.1
+
+- **Calendar**: calendars that still have Thunderbird's pale default color now appear in a clear blue everywhere (list, views, Today Pane, tasks, dialogs). Your own colors stay as they are, and new calendars start with the first free color
+- **Calendar**: when a reminder arrives while you are editing the event, Thunderbird no longer asks about changes made elsewhere when you save
+- **New Event**: length and next full hour are right on the days the clocks change, also when Thunderbird uses a different time zone than the computer
+- **Message header**: in dark mode the star of a starred message is next to the light/dark button instead of on top of it
+- **Attachments**: the strip below a message with one attachment and the "+" strip of the Today Pane have the same height and line up
+- **Archive Account Locally**: if copying got stuck after a server failure, the summary tells you to restart Thunderbird, and a new run no longer waits five minutes for the blocked folder
+- **Settings**: a switch on the halo.spaces page no longer jumps back when you click it while returning to the page
+- **Screen readers**: the selected search suggestion and end time are announced, and the choices on the welcome page have names
+
+## What's new in 3.64.0
+
+- **Send Later**: a scheduled message goes out with your latest text, exactly as if you had pressed Send, and waits while the server cannot be reached; if it cannot be sent, you get a notice. A message you reopen shows its scheduled time and keeps it
+- **Undo Send**: quitting Thunderbird during the waiting time no longer leaves the message unsent in Drafts, and if sending fails, the window comes back with the error message
+- **Remind Me**: messages also come back when Thunderbird was closed for days, when the original folder was renamed or deleted, and when the same message is in two accounts; if a reminder cannot be set, you are told
+- **Archive Account Locally**: a check mark appears only when every message is confirmed to be in the archive. One message that cannot be copied no longer stops the folder, Stop also works when the server fails, and the summary says what is missing and why
+- **Message list**: Delete, Archive, Move and tags on a collapsed conversation no longer touch hidden copies of the same message, and the arrow keys skip those copies
+- **Mail**: switching a message between light and dark no longer reloads it
+- **Folder list**: the arrow keys follow the order you see and skip hidden folders, sections open and close with the keyboard, and Send Later and Starred also appear when Unified Folders is off
+- **Search**: messages from subfolders of Trash and Junk no longer appear in All Mailboxes and Starred, and the number of results no longer counts hidden copies
+- **New Event window**: choose a category, a time zone (new switch "Time zone support" in Settings › Calendar) and, for tasks, a priority; a due date can stay without a time ("Add Time")
+- **Calendar**: "Delete All Future Events" no longer deletes the whole series when its first event was moved earlier; a date such as 31 December can be typed straight through; the date picker and the time list open with Alt + Down; old events of long series can be reached in the search results
+- **Tasks**: Repeat in the details keeps completed and deleted occurrences, start and due times are right when Thunderbird uses a different time zone than the computer, archived tasks no longer remind you, and "Move to List" keeps the task window open
+- **Toolbar**: a pressed button brightens its whole capsule; in Calendar and Chat the search field grows to the left like in Mail
+- **Sidebar**: move a space with Alt (Option on the Mac) and the arrow keys; unread chat messages are counted in a red badge; the message list glides along when the sidebar opens or closes
+- **Web page space**: the bar above the page always matches the sidebar
+- **Touch**: a long press opens the context menu in the message list, folder list, address book and tasks
+- **Scroll bars** fade out about twice as fast after scrolling
+- **Import from Outlook**: messages, contacts, events and tasks attached to a message are kept as attachments
+- **Contact photos**: senders at hosting providers such as github.io show initials instead of the provider's logo
+- **Settings**: Back from "Find more add-ons" returns to the part of the Add-ons Manager you came from, and the "ⓘ" hints can be read with the keyboard
 
 ## What's new in 3.63.1
 

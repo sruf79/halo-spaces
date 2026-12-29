@@ -467,6 +467,112 @@ const PstImport = {
   esc(v) {
     return String(v ?? "").replace(/\\/g, "\\\\").replace(/;/g, "\\;").replace(/,/g, "\\,").replace(/\r?\n/g, "\\n");
   },
+  // reiner Text aus RTF (Outlook speichert manchen Text nur so). Ohne Formatierung; Tabellen der Schriften, Farben
+  // und Vorlagen, Bilder und alle „\*“-Gruppen fallen weg. Wirft nie: Unlesbares ergibt ""
+  rtfText(rtf) {
+    rtf = String(rtf || "");
+    if (!rtf.startsWith("{\\rtf") || rtf.length > 5e6) {
+      return "";
+    }
+    const SKIP = new Set(["fonttbl", "colortbl", "stylesheet", "info", "pict", "object", "header", "footer", "headerl",
+      "headerr", "headerf", "footerl", "footerr", "footerf", "generator", "listtable", "listoverridetable", "rsidtbl",
+      "themedata", "colorschememapping", "datastore", "latentstyles", "xmlnstbl", "fldinst"]);
+    const SIGN = { par: "\n", line: "\n", sect: "\n", row: "\n", tab: "\t", cell: "\t", emdash: "—", endash: "–",
+      lquote: "‘", rquote: "’", ldblquote: "“", rdblquote: "”", bullet: "•" };
+    // Windows-1252 für 0x80–0x9F (Anführungszeichen, Gedankenstriche, Euro), sonst Latin-1
+    const W = "€\u0081‚ƒ„…†‡ˆ‰Š‹Œ\u008dŽ\u008f\u0090‘’“”•–—˜™š›œ\u009džŸ";
+    const out = [], stack = [];
+    let skip = false, off = false, uc = 1, drop = 0, cp = "windows-1252", bytes = [];
+    // gesammelte \'xx-Bytes im Zeichensatz der Datei (auch Mehrbyte-Zeichensätze)
+    const flush = () => {
+      if (!bytes.length) {
+        return;
+      }
+      let t;
+      try {
+        t = new TextDecoder(cp).decode(new Uint8Array(bytes));
+      } catch {
+        // gewollt: kein TextDecoder oder unbekannter Zeichensatz → Windows-1252 von Hand (0x80–0x9F), sonst Latin-1
+        t = bytes.map(b => (b >= 0x80 && b <= 0x9f ? W[b - 0x80] : String.fromCharCode(b))).join("");
+      }
+      out.push(t);
+      bytes = [];
+    };
+    const re = /\\([a-zA-Z]+)(-?\d+)? ?|\\'([0-9a-fA-F]{2})|\\([^a-zA-Z'])|([{}])|[\r\n]+|([^\\{}\r\n]+)/g;
+    for (let m; (m = re.exec(rtf));) {
+      const [, word, num, hex, sym, brace, text] = m;
+      if (brace == "{") {
+        flush();
+        stack.push([skip, off, uc]);
+      } else if (brace == "}") {
+        flush();
+        [skip, off, uc] = stack.pop() || [false, false, 1];
+      } else if (word) {
+        if (word == "bin") {
+          break; // Rohdaten: Klammern zählen danach nicht mehr – aufhören, das Bisherige gilt
+        }
+        if (SKIP.has(word)) {
+          skip = true;
+        } else if (word == "htmlrtf") {
+          off = num !== "0"; // in RTF verpacktes HTML: Teile nur für die RTF-Anzeige auslassen
+        } else if (word == "ansicpg" && num) {
+          cp = `windows-${num}`;
+        } else if (word == "uc" && num) {
+          uc = Math.max(0, +num);
+        } else if (word == "u" && num) {
+          flush();
+          if (!skip && !off) {
+            out.push(String.fromCharCode(+num < 0 ? +num + 65536 : +num));
+          }
+          drop = uc; // so viele Ersatzzeichen folgen
+        } else if (SIGN[word] && !skip && !off) {
+          flush();
+          out.push(SIGN[word]);
+        }
+      } else if (hex) {
+        if (drop) {
+          drop--;
+        } else if (!skip && !off) {
+          bytes.push(parseInt(hex, 16));
+        }
+      } else if (sym) {
+        if (sym == "*") {
+          skip = true;
+        } else if (!skip && !off) {
+          flush();
+          out.push(sym == "~" ? " " : sym == "\n" || sym == "\r" ? "\n" : "\\{}".includes(sym) ? sym : "");
+        }
+      } else if (text && !skip && !off) {
+        flush();
+        const cut = Math.min(drop, text.length);
+        drop -= cut;
+        out.push(text.slice(cut));
+      }
+    }
+    flush();
+    return out.join("").replace(/[ \t]+\n/g, "\n").replace(/\n{3,}/g, "\n\n").trim();
+  },
+  // Text eines Elements: der reine Text, sonst aus dem RTF
+  plain(msg) {
+    const text = msg.body == null ? "" : String(msg.body);
+    if (text.trim()) {
+      return text;
+    }
+    try {
+      const fromRtf = this.rtfText(msg.bodyRTF);
+      if (fromRtf) {
+        // nur zählen und selten schreiben (log: höchstens 2000 Zeilen je Sitzung)
+        const n = (this.rtfOnly = (this.rtfOnly || 0) + 1);
+        if ([1, 10, 100, 1000, 10000, 100000].includes(n)) {
+          log("pst items with text from rtf so far", n);
+        }
+        return fromRtf;
+      }
+    } catch (e) {
+      log("pst rtf error", String(e).slice(0, 160));
+    }
+    return text;
+  },
   // Kontakt als vCard 4.0 (wie Thunderbird sie speichert). c: { uid, display,
   // first, last, middle, prefix, suffix, nick, emails, org, dept, title,
   // phones: [[Art, Nummer]], adr: { work, home: { pobox, street, city, region,
@@ -834,23 +940,12 @@ const PstImport = {
     try {
       flagged = msg.getIntItem(0x1090) == 2; // PidTagFlagStatus: 2 = markiert
     } catch {}
-    // nur messen: Text und HTML leer, aber RTF vorhanden (Outlook-Text nur als RTF; wird noch nicht übernommen)
-    if (!s(msg.body).trim() && !s(msg.bodyHTML).trim()) {
-      try {
-        if (msg.bodyRTF) {
-          // nur zählen und selten schreiben: je Element eine Zeile bräuchte das Protokoll der Sitzung auf (log: höchstens 2000 Zeilen)
-          const n = (this.rtfOnly = (this.rtfOnly || 0) + 1);
-          if ([1, 10, 100, 1000, 10000, 100000].includes(n)) {
-            log("pst items with rtf only so far", n);
-          }
-        }
-      } catch {} // gewollt: nur Messung, ein nicht entpackbares RTF ändert nichts
-    }
+    const html = s(msg.bodyHTML);
     const subject = s(msg.subject);
     return {
       headers: s(msg.transportMessageHeaders), subject, date,
       from: { name: s(msg.senderName || msg.sentRepresentingName), email: this.email(msg.senderEmailAddress, msg.sentRepresentingEmailAddress) },
-      to, cc, bcc, text: s(msg.body), html: s(msg.bodyHTML), attachments, lost,
+      to, cc, bcc, text: html.trim() ? s(msg.body) : this.plain(msg), html, attachments, lost,
       messageId: this.bare(msg.internetMessageId) || `pst.${this.hash(`${store}|${s(msg.descriptorNodeId)}|${subject}|${date?.getTime?.()}`)}@halo.spaces`,
       inReplyTo: s(msg.inReplyToId), read: !!msg.isRead, flagged,
     };
@@ -876,7 +971,7 @@ const PstImport = {
         home: { pobox: s(c.homeAddressPostOfficeBox), street: s(c.homeAddressStreet), city: s(c.homeAddressCity),
           region: s(c.homeAddressStateOrProvince), zip: s(c.homeAddressPostalCode), country: s(c.homeAddressCountry) },
       },
-      birthday: c.birthday, anniversary: c.anniversary, url: s(c.businessHomePage || c.personalHomePage), note: s(c.body),
+      birthday: c.birthday, anniversary: c.anniversary, url: s(c.businessHomePage || c.personalHomePage), note: this.plain(c).trim(),
     };
   },
   eventOf(a, store) {
@@ -887,7 +982,7 @@ const PstImport = {
     return {
       uid: this.uuid(`${store}|event|${s(a.descriptorNodeId)}|${s(a.subject)}|${a.startTime?.getTime?.()}`),
       summary: s(a.subject), start: a.startTime, end: a.endTime, allDay: !!a.subType, location: s(a.location),
-      description: s(a.body), free: a.busyStatus == 0, recur: this.recurOf(a),
+      description: this.plain(a), free: a.busyStatus == 0, recur: this.recurOf(a),
     };
   },
   recurOf(a) {
@@ -906,7 +1001,7 @@ const PstImport = {
     return {
       uid: this.uuid(`${store}|task|${s(t.descriptorNodeId)}|${s(t.subject)}`), task: true,
       summary: s(t.subject), start: t.taskStartDate, due: t.taskDueDate, done: !!t.isTaskComplete,
-      completed: t.taskDateCompleted, percent: Number(t.percentComplete) || 0, description: s(t.body),
+      completed: t.taskDateCompleted, percent: Number(t.percentComplete) || 0, description: this.plain(t),
     };
   },
   // was der Assistent und der Import brauchen: { name, mail: [{ name, count,
@@ -1783,6 +1878,111 @@ const ArchiveAccount = {
       }
     });
   },
+  // Adresse eines IMAP-Befehls für einen Ordner, gebaut wie in nsImapService::Search (Name wie am Server, byteweise
+  // maskiert, davor das Trennzeichen der Hierarchie). null: Name nicht sicher abbildbar („>“ trennt in diesen Adressen
+  // die Teile)
+  imapSpec({ user, host, port, name, delimiter }, command, criteria = "") {
+    if (!name || name.includes(">") || !delimiter || delimiter == ">") {
+      return null;
+    }
+    const esc = x => x.replace(/[^A-Za-z0-9_.-]/g, c => `%${c.charCodeAt(0).toString(16).toUpperCase().padStart(2, "0")}`);
+    // (bei anderem Trennzeichen als „/“ schreibt Thunderbird „/“ im Namen als „^“, siehe nsImapUrl::EscapeSlashes)
+    const path = delimiter == "/" ? name : name.replace(/[%^]/g, c => (c == "%" ? "%25" : "%5E")).replace(/\//g, "^");
+    return `imap://${esc(user)}@${host}:${port}/${command}>${esc(delimiter)}${esc(path)}${criteria && `>${esc(criteria)}`}`;
+  },
+  // UIDs aus einer Antwortzeile „* SEARCH 2 5 9“ (ein Zusatz in Klammern wie „(MODSEQ 917)“ zählt nicht)
+  searchUids(line) {
+    const m = /\bSEARCH\b([^(]*)/i.exec(line || "");
+    return m ? (m[1].match(/\d+/g) || []).map(Number) : [];
+  },
+  // IMAP-Befehl über Thunderbirds eigene Verbindung ausführen; hits bekommt die Treffer einer Suche. Ergebnis: gelungen?
+  // Die Treffer reicht der Ordner nur für lokal bekannte Mails weiter: Bei einer Suche steht deshalb ein Empfänger davor,
+  // der die Antwortzeile selbst liest und alles andere unverändert an den Ordner gibt
+  runImap(folder, command, criteria, hits) {
+    return new Promise(resolve => {
+      const server = folder.server;
+      const imap = folder.QueryInterface(Ci.nsIMsgImapMailFolder);
+      const spec = this.imapSpec({ user: server.username, host: server.hostname, port: server.port > 0 ? server.port : 143,
+        name: imap.onlineName, delimiter: imap.hierarchyDelimiter }, command, criteria);
+      if (!spec) {
+        resolve(false);
+        return;
+      }
+      const real = folder.QueryInterface(Ci.nsIImapMailFolderSink);
+      const own = {
+        QueryInterface: ChromeUtils.generateQI(["nsIImapMailFolderSink", "nsISupportsWeakReference"]),
+        NotifySearchHit: (u, line) => this.searchUids(line).forEach(uid => hits.add(uid)),
+      };
+      const sink = !hits ? real : new Proxy(own, {
+        get: (o, k) => (k in o ? o[k] : typeof real[k] == "function" ? real[k].bind(real) : real[k]),
+        set: (o, k, v) => {
+          k in real ? (real[k] = v) : (o[k] = v);
+          return true;
+        },
+      });
+      const uri = Services.io.newURI(spec);
+      const url = uri.QueryInterface(Ci.nsIImapUrl);
+      url.imapServerSink = server.QueryInterface(Ci.nsIImapServerSink);
+      url.imapMessageSink = folder.QueryInterface(Ci.nsIImapMessageSink);
+      url.imapMailFolderSink = sink;
+      const mailUrl = uri.QueryInterface(Ci.nsIMsgMailNewsUrl);
+      mailUrl.folder = folder;
+      mailUrl.suppressErrorMsgs = true;
+      // (eine Adresse, die Thunderbird keinem Konto zuordnet, ließe seine Verbindung hängen: gar nicht erst abschicken)
+      if (mailUrl.server?.key != server.key) {
+        resolve(false);
+        return;
+      }
+      mailUrl.RegisterListener({
+        QueryInterface: ChromeUtils.generateQI(["nsIUrlListener"]),
+        OnStartRunningUrl() {},
+        // (sink: die Adresse hält den Empfänger nur schwach, er muss bis zum Ende leben)
+        OnStopRunningUrl: (u, status) => resolve(!!sink && Components.isSuccessCode(status)),
+      });
+      server.QueryInterface(Ci.nsIImapIncomingServer).GetImapConnectionAndLoadUrl(url, null);
+    });
+  },
+  // UIDs der Mails eines IMAP-Ordners am Server: { live: nicht gelöscht, deleted: als gelöscht markiert }; null, wenn die
+  // Abfrage scheitert oder ms lang dauert. Nur lesend: zwei Suchen, am Ordner ändert sich nichts.
+  // Davor „liteselect“, und erst wenn es gelang, sofort die Suchen: Müsste eine Suche den Ordner auf einer neuen Verbindung
+  // selbst öffnen, gliche Thunderbird ihn ab und räumte ab 20 gelöschten Mails am Server auf (EXPUNGE,
+  // ProcessMailboxUpdate); „liteselect“ ist davon ausgenommen, die Suchen nehmen dann dessen Verbindung
+  async serverUids(folder, ms = 60000) {
+    const { setTimeout, clearTimeout } = this.timers();
+    const live = new Set(), deleted = new Set();
+    let t = null;
+    try {
+      const all = this.runImap(folder, "liteselect").then(ok => ok && !this.running?.stop &&
+        Promise.all([this.runImap(folder, "search>UID", "SEARCH UNDELETED", live), this.runImap(folder, "search>UID", "SEARCH DELETED", deleted)]));
+      const end = Date.now() + ms;
+      const late = new Promise(resolve => {
+        const tick = () => (this.running?.stop || Date.now() >= end ? resolve(null) : (t = setTimeout(tick, 250)));
+        tick();
+      });
+      const done = await Promise.race([all, late]);
+      return done && done.every(Boolean) ? { live, deleted } : null;
+    } catch (e) {
+      log("archive server uids", e);
+      return null;
+    } finally {
+      clearTimeout(t);
+    }
+  },
+  // UID einer lokalen Mail, 0 = unbekannt. Die ESR 153 füllt uidOnServer noch nicht (immer 0), dort ist der Schlüssel die
+  // UID. In späteren Versionen gilt nur uidOnServer: Thunderbird trennt beide Nummern, der Schlüssel träfe dann eine
+  // fremde Mail
+  serverUid(h, version = Services.appinfo.version) {
+    return h.uidOnServer || (parseInt(version, 10) <= 153 ? h.messageKey : 0);
+  },
+  // Wie viele am Server nicht gelöschte Mails fehlen lokal? Je Mail über die UID, nicht über Summen. null (unbekannt):
+  // keine Antwort oder weniger Mails genannt, als der Server zählt (total) – dann bleibt es beim Vergleich der Zahlen
+  absentCount(state, uids, total) {
+    if (!state || !(new Set([...state.live, ...state.deleted]).size >= total)) {
+      return null;
+    }
+    const have = new Set(uids);
+    return [...state.live].filter(uid => !have.has(uid)).length;
+  },
   // Schlüssel einer Mail für den Vergleich Quelle/Archiv: Message-ID, ohne
   // sie Datum, Absender und Betreff
   msgKey(h) {
@@ -1886,11 +2086,13 @@ const ArchiveAccount = {
   },
   // Urteil je Ordner: „✓“ (ok) nur, wenn alles bestätigt ist; sonst genau ein Grund, der erste in dieser Reihenfolge.
   // f: readable (Liste lesbar), refreshed ("yes" | "no" | "offline" | "unsupported" | "unconfirmed"), server (Zahl am Server oder null),
-  // source (lokale Liste), archived (davon im Archiv), partial, short, copyFailed, stopped
+  // source (lokale Liste), archived (davon im Archiv), partial, short, copyFailed, stopped; absent: meldet der Server mehr
+  // Mails als lokal, die Zahl der dort nicht gelöschten, die lokal fehlen (absentCount). 0: alle übrigen sind am Server nur
+  // als gelöscht markiert; ohne sichere Zahl (null oder nicht angegeben) bleibt es bei „count-mismatch“
   verdict(f) {
     const reason = !f.readable ? "unreadable"
       : f.refreshed != "yes" ? "not-refreshed"
-      : f.server != null && f.source < f.server ? "count-mismatch"
+      : f.server != null && f.source < f.server && f.absent !== 0 ? (f.absent > 0 ? "missing" : "count-mismatch")
       : f.copyFailed ? "copy-failed"
       : f.partial > 0 ? "partial"
       : f.archived < f.source ? "missing"
@@ -1900,7 +2102,7 @@ const ArchiveAccount = {
     return { ok: !reason, reason };
   },
   // kurzer Grund für Zeile und Abschluss. more: wie viele Mails der Server mehr meldet als lokal (bei „count-mismatch“);
-  // ob sie fehlen oder dort nur als gelöscht markiert sind, lässt sich nicht unterscheiden, der Text behauptet keins davon
+  // ob sie fehlen oder dort nur als gelöscht markiert sind, ist dann nicht bekannt, der Text behauptet keins davon
   reasonText(reason, more) {
     if (reason == "count-mismatch" && Number.isInteger(more) && more > 0) {
       return more == 1 ? tr("1 more on server, maybe marked deleted") : tr("{n} more on server, maybe marked deleted", { n: more });
@@ -1933,6 +2135,10 @@ const ArchiveAccount = {
     const ok = !job.stop && !job.error && !bad.length;
     const lines = [ok ? tr("Archived completely.") : job.stop ? tr("Archiving stopped. The archive is incomplete.") :
       tr("Archived incompletely. Don't remove the account yet.")];
+    // nächster Schritt, solange ein aufgegebenes Kopieren aussteht
+    if (!ok && this.stuck(target)) {
+      lines.push(tr("Restart Thunderbird, then archive again."));
+    }
     lines.push(tr("{n} messages copied in {f} folders.", { n: job.copied || 0, f: job.folders || 0 }));
     if (job.contacts || job.events) {
       lines.push(tr("{n} contacts and {e} events copied.", { n: job.contacts || 0, e: job.events || 0 }));
@@ -2160,8 +2366,14 @@ const ArchiveAccount = {
   // (5 Minuten: eine große Mail über eine langsame Leitung meldet zwischendurch nichts; „Anhalten“ wirkt sofort)
   COPY_IDLE_MS: 300000,
   // Kopiervorgänge, deren Ende noch aussteht, auch aufgegebene (Stopp, Frist): { dest (URI), keys }. Thunderbird kopiert sie
-  // womöglich später doch noch; ein neuer Lauf kopiert diese Mails nicht ein zweites Mal (inFlightKeys)
+  // womöglich später doch noch; ein neuer Lauf kopiert diese Mails nicht ein zweites Mal (inFlightKeys). Dazu account
+  // (Name des Archivordners) und lost: nach der Frist aufgegeben (Server ausgefallen), siehe stuck()
   inFlight: new Set(),
+  // Steht für das Konto noch ein nach der Frist aufgegebenes Kopieren aus? Dann hilft nur ein Neustart von Thunderbird:
+  // weitere Kopien in denselben Ordner stellt Thunderbird dahinter an. Meldet es doch noch sein Ende, ist das vorbei
+  stuck(account) {
+    return [...this.inFlight].some(f => f.lost && f.account == account);
+  },
   // Schlüssel der Mails, die gerade noch unterwegs in den Archivordner dest sind
   inFlightKeys(dest) {
     const out = new Set();
@@ -2176,10 +2388,10 @@ const ArchiveAccount = {
   // Kopierens; null, wenn das Warten aufgegeben wurde: stop() wahr oder idleMs lang kein Fortschritt (Server ausgefallen).
   // Ein später doch noch gemeldetes Ende ändert dann nichts mehr am Ergebnis; was ankommt, liegt im Archiv und wird beim
   // nächsten Lauf als vorhanden erkannt
-  copy(src, hdrs, dest, win, { stop = () => false, idleMs = this.COPY_IDLE_MS } = {}) {
+  copy(src, hdrs, dest, win, { stop = () => false, idleMs = this.COPY_IDLE_MS, account = "" } = {}) {
     const { setTimeout, clearTimeout } = this.timers();
     return new Promise(resolve => {
-      const flight = { dest: dest?.URI, keys: hdrs.map(h => this.msgKey(h)) };
+      const flight = { dest: dest?.URI, keys: hdrs.map(h => this.msgKey(h)), account, lost: false };
       this.inFlight.add(flight);
       let settled = false, t = null, last = Date.now();
       const settle = v => {
@@ -2211,6 +2423,7 @@ const ArchiveAccount = {
           alive();
         }
         if (stop() || Date.now() - last >= idleMs) {
+          flight.lost = !stop();
           settle(null);
         } else {
           t = setTimeout(tick, 500);
@@ -2421,11 +2634,15 @@ const ArchiveAccount = {
     this.running = job;
     try {
       job.name = this.targetName(server);
+      // Hängt noch ein aufgegebenes Kopieren, sagt jede Statuszeile ab dem Start, was zu tun ist
+      const say = text => status([text, this.stuck(job.name) ? tr("Restart Thunderbird, then archive again.") : null]
+        .filter(Boolean).join(" "));
       // Offline fragt Thunderbird den Server nicht; ein „✓“ hieße dann nichts – gar nicht erst beginnen
       if (Services.io.offline) {
         job.offline = true;
         return job;
       }
+      this.stuck(job.name) && say("");
       // Lokale Ordner wie beim PST-Import (in einem Profil nur mit Konten legt Thunderbird sie erst bei Bedarf an)
       const local = PstImport.localRoot();
       const target = await this.child(local, job.name);
@@ -2436,7 +2653,7 @@ const ArchiveAccount = {
       // POP3: einmal je Konto neue Mails abholen; der Stand gilt für alle Ordner des Kontos
       let pop = null;
       if (server.type == "pop3") {
-        status(tr("Getting new messages…"));
+        say(tr("Getting new messages…"));
         pop = await this.fetchPop(server, win);
       }
       const key = h => this.msgKey(h);
@@ -2460,7 +2677,7 @@ const ArchiveAccount = {
             continue;
           }
           job.folders++;
-          status(tr("Archiving {folder}…", { folder: folderPlainName(sub) }));
+          say(tr("Archiving {folder}…", { folder: folderPlainName(sub) }));
           progress(sub, { state: "busy", copied: 0 });
           const st = pop ? { refreshed: pop, server: null } : await this.update(sub);
           let hdrs = this.messages(sub);
@@ -2483,9 +2700,11 @@ const ArchiveAccount = {
             // Mails, die ein aufgegebener Kopiervorgang (früherer Lauf, Server ausgefallen) noch bringen kann, nicht ein
             // zweites Mal kopieren: sie fehlen im Archiv, der Ordner bekommt kein „✓“, ein späterer Lauf holt sie nach
             const busy = this.inFlightKeys(dest);
-            const todo = busy.size ? fresh.filter(h => !busy.has(key(h))) : fresh;
+            // In einen Ordner mit aufgegebenem Kopieren gar nichts: es hinge dahinter und wartete noch einmal die Frist ab
+            const blocked = [...this.inFlight].some(f => f.lost && f.dest == dest.URI);
+            const todo = blocked ? [] : busy.size ? fresh.filter(h => !busy.has(key(h))) : fresh;
             const base = mine;
-            const r = await this.copyBatched(todo, part => this.copy(sub, part, dest, win, { stop: () => job.stop }), {
+            const r = await this.copyBatched(todo, part => this.copy(sub, part, dest, win, { stop: () => job.stop, account: job.name }), {
               stop: () => job.stop,
               // nach einem gescheiterten Päckchen: Ziel neu lesen, nur das noch Fehlende einzeln versuchen
               pending: part => {
@@ -2500,7 +2719,7 @@ const ArchiveAccount = {
               probe: job.copyBroken,
               done: n => {
                 mine = base + n;
-                status(tr("Archiving {folder}… {n} messages", { folder: folderPlainName(sub), n: job.copied + n }));
+                say(tr("Archiving {folder}… {n} messages", { folder: folderPlainName(sub), n: job.copied + n }));
                 progress(sub, { state: "busy", copied: skipped + mine, total: hdrs.length });
               },
             });
@@ -2530,15 +2749,22 @@ const ArchiveAccount = {
           readable &&= destNow != null;
           const inDest = destNow || [];
           const { archived, partial } = this.compare(hdrs, inDest, key, Ci.nsMsgMessageFlags.Partial);
-          const v = this.verdict({ readable, refreshed: st.refreshed, server: st.server, source: hdrs.length, archived,
+          // Meldet der Server mehr Mails als lokal: nachsehen, ob die übrigen dort nur als gelöscht markiert sind. Ist das
+          // je Mail geklärt, zählt als Zahl am Server nur noch, was dort nicht gelöscht ist
+          let onServer = st.server, absent = null;
+          if (readable && st.refreshed == "yes" && st.server != null && st.server > hdrs.length && !job.stop) {
+            absent = this.absentCount(await this.serverUids(sub), hdrs.map(h => this.serverUid(h)), st.server);
+            absent != null && (onServer = hdrs.length + absent);
+          }
+          const v = this.verdict({ readable, refreshed: st.refreshed, server: onServer, absent, source: hdrs.length, archived,
             partial, short: this.shortCopies(hdrs, inDest, key),
             copyFailed, stopped: job.stop });
           job.results.push({ name: folderPlainName(sub), URI: sub.URI, ok: v.ok, reason: v.reason,
-            more: st.server != null ? st.server - hdrs.length : null });
+            more: onServer != null ? onServer - hdrs.length : null });
           v.ok || job.failed.push(folderPlainName(sub));
           job.done.push({ folder: sub, dest, source: hdrs.length });
           progress(sub, { state: v.ok ? "done" : job.stop ? "stopped" : "failed", copied: mine, total: hdrs.length, archived,
-            server: st.server, ok: v.ok, reason: v.reason });
+            server: onServer, ok: v.ok, reason: v.reason });
           await walk(sub, dest);
         }
       };
@@ -2733,6 +2959,20 @@ ArchiveAccount.openWizard = function (mailWin, server) {
       }
       const end = ArchiveAccount.summary(job, planned, startTime);
       summary.textContent = end.lines.join(" ");
+      // Kommt das alte Kopieren doch noch zu Ende, verschwindet der Hinweis auf den Neustart auch aus diesem Abschluss
+      if (!end.ok && ArchiveAccount.stuck(job.name)) {
+        const recheck = () => {
+          if (gone()) {
+            return;
+          }
+          if (ArchiveAccount.stuck(job.name)) {
+            mailWin.setTimeout(recheck, 1000);
+          } else {
+            summary.textContent = ArchiveAccount.summary(job, planned, startTime).lines.join(" ");
+          }
+        };
+        mailWin.setTimeout(recheck, 1000);
+      }
       if (job.offline) {
         // nichts begonnen: nach dem Wechsel auf „online“ erneut starten
         phase = "overview";

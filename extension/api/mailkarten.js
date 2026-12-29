@@ -266,6 +266,57 @@ function cardCommandTarget({ stack, menuOpen, menuCard, menuGone, overridden, se
   return gesperrt ? "gesperrt" : null;
 }
 
+// Ergebnis eines Archivierens (MessageArchiver). Ohne Promise (ESR) null: das Ergebnis ist nicht zu erfahren.
+// Bis Thunderbird 162 meldet das Promise nur den Aufbau; ob das Kopieren gelang, sagt erst onStopCopy, das Ende
+// „oncomplete“ (ab 163 lehnt das Promise selbst ab und beides fehlt)
+function archiveResult(archiver, hdrs, succeeded = status => Components.isSuccessCode(status)) {
+  let done = null, failed = null;
+  if ("oncomplete" in archiver) {
+    let fail;
+    done = new Promise((resolve, reject) => {
+      archiver.oncomplete = resolve;
+      fail = reject;
+    });
+    done.catch(() => {}); // gewollt: der Aufrufer bekommt die Ablehnung über die Kette unten
+    const { onStopCopy, continueBatch } = archiver;
+    if (typeof onStopCopy == "function") {
+      archiver.onStopCopy = function (status) {
+        if (!succeeded(status)) {
+          failed = status;
+        }
+        return onStopCopy.call(this, status);
+      };
+    }
+    // (Fehler beim Anlegen eines Jahres- oder Monatsordners: sonst käme nie ein Ende)
+    if (typeof continueBatch == "function") {
+      archiver.continueBatch = function (...args) {
+        const step = continueBatch.apply(this, args);
+        step?.catch?.(fail);
+        return step;
+      };
+    }
+  }
+  let result;
+  try {
+    result = archiver.archiveMessages(hdrs);
+  } catch (e) {
+    return Promise.reject(e); // z. B. „läuft schon“ in der ESR
+  }
+  if (typeof result?.then != "function") {
+    return null;
+  }
+  return result.then(() => done).then(() => {
+    if (failed !== null) {
+      throw Object.assign(new Error("Archive failed to copy"), { result: failed });
+    }
+  });
+}
+
+// Fluent-Schlüssel der Fehlermeldung wie Thunderbird (mailCommon.js, ab 163)
+function archiveErrorId(result, folderMissing) {
+  return folderMissing !== undefined && result === folderMissing ? "archive-folder-missing" : "archive-message-error";
+}
+
 // Steht die Umleitung der Mailbefehle auf Karten? Nur mit Thunderbirds
 // Befehlsverteiler der Mailansicht (commandController mit doCommand und
 // isCommandEnabled); sonst darf keine Karte Rahmen oder Kontextmenü-Ziel
@@ -2349,6 +2400,9 @@ class EnhancerMailkarten {
       }
       meta?.__mcResize?.disconnect();
       meta?.remove();
+      doc.__mcStarPlace?.disconnect();
+      delete doc.__mcStarPlace;
+      doc.querySelector(".mc-hdr-star")?.remove();
       doc.getElementById("mcListBanner")?.remove();
       doc.getElementById("mcCodeBanner")?.remove();
       for (const box of doc.querySelectorAll(".mc-hdr-avatar")) {
@@ -2509,6 +2563,10 @@ class EnhancerMailkarten {
     const uri = hdr.folder.getUriForMsg(hdr);
     const T = Ci.nsIMsgCompType;
     if (command == "cmd_deleteMessage") {
+      // wird gerade archiviert: nicht zugleich in den Papierkorb
+      if (card.parentNode?.parentNode?.__mcConversation?.archiving.has(`${hdr.folder.URI}#${hdr.messageKey}`)) {
+        return;
+      }
       hdr.folder.deleteMessages([hdr], userAction(msgWindow), false, false, null, true);
       const box = card.parentNode;
       // war die Karte umrandet, träfe ein folgendes Entf sonst die Mail der Liste: bis zur nächsten Wahl nichts
@@ -2703,7 +2761,7 @@ class EnhancerMailkarten {
     }
     // markierte Mail: Stern unter der Uhrzeit wie Apples Fahne (nur Anzeige);
     // folgt Änderungen aus Liste, Symbolleiste oder Taste S
-    let star = meta.querySelector(".mc-hdr-star");
+    let star = doc.querySelector(".mc-hdr-star");
     if (!star) {
       star = doc.createElementNS(X, "span");
       star.className = "mc-hdr-star";
@@ -2714,12 +2772,38 @@ class EnhancerMailkarten {
     star.setAttribute("aria-label", tr("Starred"));
     star.hidden = !hdr.isFlagged;
     doc.__mcStarHdr = hdr;
+    // Schalter hell/dunkel sichtbar (nur dunkel): der Stern steht links neben
+    // ihm statt unter der Uhrzeit, dort läge er auf dem Schalter. Der
+    // Beobachter meldet auch Erscheinen und Verschwinden des Schalters
+    const toggle = doc.getElementById("darkReaderToggle");
+    const placeStar = () => {
+      const el = doc.querySelector(".mc-hdr-star");
+      const box = !doc.documentElement.hasAttribute("mc-standalone") && toggle?.getClientRects().length
+        ? toggle.getBoundingClientRect() : null;
+      if (!el) {
+        return;
+      }
+      if (box?.height) {
+        // an der Knopfzeile: Stern und Schloss richten sich danach
+        toggle.parentNode.style.setProperty("--mc-toggle-h", `${box.height}px`);
+        if (el.nextSibling != toggle) {
+          toggle.before(el);
+        }
+      } else if (el.parentNode != meta) {
+        meta.insertBefore(el, date.parentNode == meta ? date : null);
+      }
+    };
+    placeStar();
+    if (toggle && !doc.__mcStarPlace) {
+      doc.__mcStarPlace = new win.ResizeObserver(placeStar);
+      doc.__mcStarPlace.observe(toggle);
+    }
     if (!doc.__mcStarListener) {
       const listener = {
         onFolderPropertyFlagChanged: (item, property) => {
           const cur = doc.__mcStarHdr;
           if (property == "Flagged" && cur && item.messageKey == cur.messageKey && item.folder == cur.folder) {
-            const el = doc.querySelector("#mcHdrMeta .mc-hdr-star");
+            const el = doc.querySelector(".mc-hdr-star");
             if (el) {
               el.hidden = !item.isFlagged;
             }

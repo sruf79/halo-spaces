@@ -34,6 +34,7 @@ source $CI_HIER/gh-wdh.zsh 2>/dev/null || gh_wdh() { gh "$@" }
 CI_CACHE=${HALO_CI_CACHE:-$HOME/halo-nacht/ci-jobs}
 CI_GRENZE=${HALO_CI_GRENZE:-0430}          # nach 04:30 (Wiener Zeit) keine Vollrunde neu beginnen
 CI_TROCKEN=${CI_TROCKEN:-}
+CI_NUR_ZAEHLEN=${CI_NUR_ZAEHLEN:-}   # ci_nacht_abschluss: nur Fertiges zählen, nicht warten, keine Vollrunde (tests/lauf.sh, Fable 27.12.2026 M6)
 
 # Eingabe jedes Programms ist die Liste aller Läufe ($alle, für den Windows-Lauf zum selben Commit)
 CI_JQ='. as $alle |
@@ -309,8 +310,9 @@ ci_rot_eintragen() {   # <Lauf-ID …>
 
 # Abschluss des Nachtlaufs (nach Claudes lokaler Arbeit): Läufe der Nacht abwarten, Rotes eintragen, bei Bedarf
 # Vollrunde starten und abwarten, Zeilen für den Bericht auf stdout. Bricht nie ab (Rückgabe immer 0).
+# Mit CI_NUR_ZAEHLEN=1 (24-Stunden-Schleife): laufende Läufe nur nennen (der CI-Wächter wertet sie aus), keine Vollrunde starten.
 ci_nacht_abschluss() {   # <Start-Epoch> <spätestes Ende Epoch, z. B. 09:00>
-  local start=$1 hart=$2 d=${TMPDIR:-/tmp}/halo-ci-runde.$$ ent id sha t0 bis laufend rote
+  local start=$1 hart=$2 d=${TMPDIR:-/tmp}/halo-ci-runde.$$ ent vr id sha t0 bis laufend rote
   if ! ci_laeufe_holen $d.json; then
     ci_fehler VOLLRUNDE-FEHLER "gh run list/view nicht lesbar – keine Auswertung der Nacht"
     print -r -- "- CI-Abschluss: gh nicht lesbar (VOLLRUNDE-FEHLER)"
@@ -318,7 +320,9 @@ ci_nacht_abschluss() {   # <Start-Epoch> <spätestes Ende Epoch, z. B. 09:00>
   fi
   # noch laufende Läufe der Nacht abwarten (höchstens 90 Minuten, nicht über das Ende hinaus)
   laufend=(${(f)"$(ci_laufende $d.json $start)"})
-  if (( ${#laufend} )) && [[ -z $CI_TROCKEN ]]; then
+  if (( ${#laufend} )) && [[ -n $CI_NUR_ZAEHLEN ]]; then
+    print -r -- "- Läuft noch: ${(j:, :)laufend} (nicht abgewartet, der CI-Wächter wertet sie aus)"
+  elif (( ${#laufend} )) && [[ -z $CI_TROCKEN ]]; then
     bis=$(( $(ci_jetzt) + 5400 )); (( bis > hart )) && bis=$hart
     for id in $laufend; do ci_lauf_abwarten $id $bis; done
     ci_laeufe_holen $d.json || ci_fehler VOLLRUNDE-FEHLER "gh nach dem Warten nicht lesbar"
@@ -328,8 +332,10 @@ ci_nacht_abschluss() {   # <Start-Epoch> <spätestes Ende Epoch, z. B. 09:00>
   rote=(${(f)"$(ci_rote_laeufe $d.json $start)"})
   (( ${#rote} )) && ci_rot_eintragen $rote
   print -r -- "- Rote CI-Läufe der Nacht: ${${(j:, :)rote}:-keine}$( (( ${#rote} )) && print -n " (ins Board über ci-waechter.sh --lauf)")"
-  ent=$(vollrunde_entscheiden $d.json $start)
-  if [[ $? == 0 ]]; then
+  ent=$(vollrunde_entscheiden $d.json $start); vr=$?
+  if [[ $vr == 0 && -n $CI_NUR_ZAEHLEN ]]; then
+    print -r -- "- Vollrunde: ${ent#starten: } – nicht gestartet (nur zählen)"
+  elif [[ $vr == 0 ]]; then
     if [[ -n $CI_TROCKEN ]]; then
       print "(trocken) würde starten: gh workflow run test.yml -R $CI_R -f ziel=alle, dann abwarten (bis 90 Minuten, längstens $(ci_wien $hart %H:%M))"
       print -r -- "- Vollrunde: ${ent#starten: } – Probelauf, nicht gestartet"

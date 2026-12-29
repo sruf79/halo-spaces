@@ -83,7 +83,8 @@ Klons) und den Gruppenzweig pruef/gruppe-<datum>-<n>, abgezweigt von origin/main
    Stilblätter oder Symbole betroffen sind (zsh tests/farben-betroffen.sh). Nie eine Prüfung abschwächen. Kein
    vollständiger Testlauf, keine CI starten, keine VM: die Testrunde nach main macht das Skript.
 5. Commit: je Eintrag genau ein Commit auf dem Gruppenzweig, linear (kein Merge-Commit), nur eigene Hunks, Stil nach
-   AGENTS.md „Commit-Nachrichten“. Sobald ein Eintrag fertig ist, sofort übernehmen: Commit per git cherry-pick auf den
+   AGENTS.md „Commit-Nachrichten“, mit der Zeile „Board: <Kennung>[, <Kennung>][, teilweise]“ am Ende (volle Kennung PVTI_…, „teilweise“, wenn
+   am Eintrag noch etwas zu bauen ist). Sobald ein Eintrag fertig ist, sofort übernehmen: Commit per git cherry-pick auf den
    Gruppenzweig, Notiz, Ergebniszeile. Nicht bis zum Schluss sammeln (beendet die Wache die Runde, zählt nur, was in der
    Ergebnisdatei steht). Wird ein Commit wieder entfernt, seine Zeile durch „zurück …“ ersetzen. Notiz:
    tests/board.sh notiz <id> „committet, wartet auf Push/CI (<Hash>)“ mit dem Hash auf dem Gruppenzweig (das Skript
@@ -149,7 +150,7 @@ Ist die Ursache eine rote oder flackernde Prüfung: im Berichtsabschnitt auf den
 verweisen oder mit tests/board.sh neu einen anlegen (Typ Bug, Todo, Aufwandszeile).
 
 Abnahme („Abnahme der Design-Einträge …“)
-Es gibt genau einen Weg: tests/abnahme-je-lauf.zsh (Teile 5–7). Das Skript startet die Abnahme selbst (Rolle designer,
+Es gibt genau einen Weg: tests/abnahme-je-lauf.zsh (Teile 5–7; abends 23:00 startet es der Leitstand mit --abend). Das Skript startet die Abnahme selbst (Rolle designer,
 Modell Opus, Maßstab tests/abnahme-auftrag.md und docs/design-vorgaben.md, Gedächtnis
 ~/halo-nacht/abnahme-gedaechtnis.md); was dort steht, gilt, und wird hier nicht wiederholt. Ruft die Schleife dich
 dennoch mit „Abnahme“ im Kopf, nichts abnehmen: Ergebniszeile „zurück abnahme falscher Weg“.

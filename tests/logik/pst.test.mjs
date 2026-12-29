@@ -577,3 +577,38 @@ test("PST: Bcc bleibt in der Kopie, auch in eingebetteten Mails, und steht nie d
   // ohne Bcc keine Zeile
   assert.ok(!/^bcc:/im.test(P.mime(P.mailOf(pstMail(an([1, "Anna"])), "Archiv"))));
 });
+
+test("PST: Text nur als RTF – reiner Text mit Umlauten, Absätzen und Unicode; Tabellen und versteckte Gruppen fallen weg", () => {
+  const rtf = "{\\rtf1\\ansi\\ansicpg1252\\deff0{\\fonttbl{\\f0\\fswiss Arial;}}{\\colortbl;\\red0\\green0\\blue0;}" +
+    "{\\*\\generator Riched20;}\\pard\\f0\\fs20 Gr\\'fc\\'dfe aus \\{Wien\\}\\par Zeile 2\\tab Ende \\u8364?\\par}";
+  const erwartet = "Grüße aus {Wien}\nZeile 2\tEnde €";
+  assert.equal(P.rtfText(rtf), erwartet);
+  assert.equal(P.rtfText(""), "");
+  assert.equal(P.rtfText(undefined), "");
+  assert.equal(P.rtfText("kein rtf"), "");
+  assert.equal(P.rtfText("{\\rtf1 {\\pict\\bin5 }}}}}offen"), "");
+  // nur Gerüst (Mail ohne Text): leer
+  assert.equal(P.rtfText("{\\rtf1\\ansi{\\fonttbl{\\f0 Arial;}}\\pard\\par}"), "");
+  // Feldanweisungen (Verweise) erscheinen nicht im Text
+  assert.equal(P.rtfText("{\\rtf1\\ansi {\\field{\\fldinst HYPERLINK \"http://x.invalid\"}{\\fldrslt Seite}} Ende}"), "Seite Ende");
+  const mail = P.mailOf(pstMail({ body: "", bodyHTML: "", bodyRTF: rtf }), "Archiv");
+  assert.equal(mail.text, erwartet);
+  // mit HTML bleibt der reine Text, wie er ist (das RTF wird nicht gelesen); mit reinem Text ebenso
+  assert.equal(P.mailOf(pstMail({ body: "", bodyHTML: "<p>x</p>", bodyRTF: rtf }), "Archiv").text, "");
+  const werfend = extra => Object.defineProperty(pstMail(extra), "bodyRTF", { get() { throw new Error("nicht lesen"); } });
+  assert.equal(P.mailOf(werfend({ body: "da" }), "Archiv").text, "da");
+  assert.equal(P.mailOf(werfend({ body: "", bodyHTML: "<p>x</p>" }), "Archiv").text, "");
+  // nicht entpackbares RTF: leer wie bisher, kein Fehler
+  assert.equal(P.mailOf(werfend({ body: "" }), "Archiv").text, "");
+  assert.equal(P.eventOf({ messageClass: "IPM.Appointment", subject: "T", body: "", bodyRTF: rtf }, "Archiv").description, erwartet);
+  assert.equal(P.taskOf({ messageClass: "IPM.Task", subject: "T", body: "", bodyRTF: rtf }, "Archiv").description, erwartet);
+  assert.equal(P.contactOf({ messageClass: "IPM.Contact", displayName: "A", body: "", bodyRTF: rtf }, "Archiv").note, erwartet);
+});
+
+test("PST: RTF – Zeichen 0x80 bis 0x9F wie Windows-1252 (Anführungszeichen, Striche, Euro), auch ohne passenden Zeichensatz", () => {
+  assert.equal(P.rtfText("{\\rtf1\\ansi\\ansicpg1252 \\'93Hallo\\'94 \\'96 5 \\'80}"), "“Hallo” – 5 €");
+  // unbekannter Zeichensatz: der Ersatzweg von Hand greift
+  assert.equal(P.rtfText("{\\rtf1\\ansi\\ansicpg99999 \\'93Hallo\\'94 \\'96 5 \\'80 Gr\\'fc\\'dfe}"), "“Hallo” – 5 € Grüße");
+  // Sonderzeichen als Wort
+  assert.equal(P.rtfText("{\\rtf1\\ansi \\ldblquote A\\rdblquote \\emdash \\endash \\bullet }"), "“A”—–•");
+});

@@ -278,9 +278,9 @@ Abschnitt 12, Bedienung Abschnitt „Cloud-Sessions“ unten).
     Protokoll `~/halo-nacht/vm-frisch.log`; Logiktest ohne VM: `python3 tests/vm_neustart_test.py`.
   - Mac- und Windows-Läufe dürfen gleichzeitig laufen (Maintainer 12.12.2026, `ENTSCHEIDUNGEN.md`); das Skript
     wartet nur auf die Sperre `~/halo-vm/lauf.lock` (Wartung der Windows-VM, Linux-VM, anderer Lauf in der VM). In der
-    CI ebenso gleichzeitig: Job `windows` auf einem zweiten Runner (Label `halo-win`, Maintainer 19.12.2026 über
-    director). Rückweg von Hand `HALO_NACHEINANDER=1` (altes Warten auf die andere Plattform); in der CI ein Commit in
-    `test.yml` (Job `windows` wieder `needs: [changes, linux, mac]`, `halo-mac`) und den zweiten Runner anhalten.
+    CI wieder nacheinander: Job `windows` mit `needs: [changes, linux, mac]` auf `halo-mac`, der zweite Runner
+    (`halo-win`) ist angehalten (Rückweg auf nacheinander nach der Rückfallregel, Maintainer 19.12.2026 „Frage 3 ja“, Auftrag director 27.12.2026). Rückweg von Hand `HALO_NACHEINANDER=1` (altes Warten auf die
+    andere Plattform).
     Rückfallregel (Maintainer 12.12. und 19.12.2026): Ein Rot aus einem gleichzeitigen Lauf ist ein gewöhnliches Rot;
     „Last als Ursache“ ist erst belegt, wenn der andere Job laut Job-Zeiten gleichzeitig lief, die rote Prüfung eine
     Zeit-/Bewegungsprüfung ist bzw. die Fehlerzeile Zeit/Warten nennt und dieselbe Prüfung zum selben Stand ohne
@@ -345,10 +345,11 @@ was jede Sitzung beachten muss:
   nur bei Push auf `main` und von Hand – nie bei `pull_request`, weil das Repo
   öffentlich ist. Die `if:`-Bedingung nicht lockern; auf dem Mac weist zusätzlich
   `tests/mac-runner-hook.sh` alles andere ab.
-- Job `windows` läuft auf einem zweiten Runner auf neon (Label `halo-win`, Ordner `~/runner-win/actions-runner`)
-  gleichzeitig mit `mac`; beide Runner haben den Wächter in ihrer `.env` (`tests/MAC-MINI.md` Abschnitt 8).
+- Job `windows` läuft wieder auf dem Runner `halo-mac` nach `mac` (Rückweg auf nacheinander nach der Rückfallregel, Maintainer 19.12.2026 „Frage 3 ja“, Auftrag director 27.12.2026); der zweite Runner
+  (Label `halo-win`, Ordner `~/runner-win/actions-runner`) ist angehalten, bleibt eingerichtet und hat den Wächter in
+  seiner `.env` (`tests/MAC-MINI.md` Abschnitt 8).
 - Jeder Push auf `main` mit Thunderbird-Änderung belegt neon mit der CI (`mac`) rund 30 Minuten,
-  mit Dunkelmodus rund 60 (hell und dunkel je rund 30, gemessen an 200 Läufen bis 19.11.2026); der Windows-Lauf (~19 Minuten) läuft einmal je Nacht vor dem Release, gleichzeitig mit `mac` auf dem zweiten Runner. Solange sie läuft (Prozess `Runner.Worker`), keine eigenen Testläufe
+  mit Dunkelmodus rund 60 (hell und dunkel je rund 30, gemessen an 200 Läufen bis 19.11.2026); der Windows-Lauf (~19 Minuten) läuft einmal je Nacht vor dem Release, nacheinander mit `mac` auf demselben Runner. Solange sie läuft (Prozess `Runner.Worker`), keine eigenen Testläufe
   starten – zwei Testfenster nehmen sich gegenseitig den Fokus. Änderungen an `.md`, `.claude/`,
   Abläufen auf neon und Release-Skripten brauchen keinen CI-Lauf (Entscheidung vom 6.11.2026,
   `ENTSCHEIDUNGEN.md`; Liste in `tests/ci-noetig.sh`).
@@ -520,19 +521,20 @@ Verlauf, kein geltender Ablauf: Der Zweig liegt nicht mehr auf `origin`; Lichtsc
 
 ## Aufräumen am Ende des Nachtlaufs (ab 14.11.2026)
 
-`tests/aufraeumen.sh` (Kopie in `~/.config/halo-spaces/`, SK_PAARE in `tests/mac-mini-setup.sh`) entfernt
-ohne Nachfrage nur Reste mit Risiko null (Maintainer 14.11.2026, Wortlaut und Kriterien in
-`ENTSCHEIDUNGEN.md`, Stufe B in `docs/dauerfreigaben.md`): Arbeitskopien von Hilfsagenten unter
-`.claude/worktrees/agent-*` (sauber, alle Commits in `main`, nicht gesperrt, niemand arbeitet darin, älter als
-6 Stunden; `git worktree remove` ohne `--force`), seit 19.11.2026 ebenso Arbeitskopien der Worker unter
-`~/halo-worker/worker-*` samt Zweig (Commits auch per cherry-pick/rebase in `main`, Patch-Vergleich mit `git cherry`;
-`repo.conf` zählt, wenn sie der des Repos gleicht; Maintainer 19.11.2026, „1. ja“ auf neons Vorschlag), tote Sperrdateien `~/halo-nacht/*.lock` (Prozess weg, älter
-als 1 Stunde) und in `main` enthaltene Zweige `claude/…`, `rest/…`, `pruef/…` (lokal und auf GitHub, ohne
-offenen Pull Request, nicht ausgecheckt; `pruef/worker-…` auch per Patch-Vergleich). Alles andere bleibt und steht als „Rest mit Risiko, nichts
+`tests/aufraeumen.sh` (Kopie in `~/.config/halo-spaces/`, SK_PAARE in `tests/sk-paare.zsh`) entfernt
+ohne Nachfrage nach den Kriterien in seinem Kopf (Maintainer 14.11.2026 und, für den Umbau, 27.12.2026 über director;
+Wortlaute in `ENTSCHEIDUNGEN.md`, Stufe B in `docs/dauerfreigaben.md`): jede saubere, 24 Stunden unberührte Arbeitskopie
+(nicht gesperrt, niemand arbeitet darin, ohne `--force`) außer Hauptkopie, `~/halo-tagesroutine`, `~/halo-lauf/repo` und
+laufender Release-Kopie, wenn ihre Arbeit in `main` oder in einem anderen Zweig steckt; jeden Zweig außer main lokal, auf
+GitHub und im Klon der Schleife, der Vorfahr von `origin/main` ist, dort patch-gleich steckt oder in einem bleibenden Zweig
+enthalten ist (Schutz für `…-zurueck`, Zurückgenommenes mit offenem Eintrag, in „wartet auf …“ und `termine.txt` Genanntes,
+offene Pull Requests; Board oder gh nicht lesbar: kein Zweig); nach 7 Tagen (ab 28.12.2026) Zweige ohne offenen
+Board-Eintrag mit Bündel `~/halo-sicherung/zweige-frist-*.bundle` und Zeile im Morgenbrief; tote Sperrdateien
+`~/halo-nacht/*.lock` (Prozess weg, älter als 1 Stunde). Alles andere bleibt und steht als „Rest mit Risiko, nichts
 angefasst“ im Bericht; der Morgenbrief nennt die Zahl. Aufruf: Claude in Schritt 6a des Auftrags, danach
 `aufraeumen_abschluss` in `tests/nachtlauf.sh` als Rückfall (hängt „## Aufgeräumt“ an, falls er fehlt, sonst
-nur eine Nachlese). Von Hand: `zsh tests/aufraeumen.sh --trocken` (nur auflisten), `--ohne-zweige` (ohne
-Netz). Prüfung: `zsh tests/aufraeumen_test.zsh` (temporäres Repo, kein Eingriff ins echte). Der Wächter für
+nur eine Nachlese). Von Hand: `zsh tests/aufraeumen.sh --trocken` (nur auflisten, `--liste <Datei>` jede Entscheidung mit Grund),
+`--ohne-zweige` (ohne Netz). Prüfung: `zsh tests/aufraeumen_test.zsh` (temporäres Repo, kein Eingriff ins echte). Der Wächter für
 Pausen (`tests/pausen_check.sh`) durchsucht `.claude/worktrees` und `dist/` nicht mehr.
 
 ## Automatische CI-Wiederholung (`tests/ci-wiederholen.sh`, 18.11.2026 – eingeschaltet über den CI-Wächter)

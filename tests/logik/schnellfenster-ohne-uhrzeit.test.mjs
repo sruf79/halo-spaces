@@ -18,7 +18,7 @@ test("Schnellfenster: „Add Time“ steht in der Zeile Fällig, setzt die näch
   assert.match(kf, /row\(tr\("Due"\), "mc-td", f\.hasDue, f\.dueDate, f\.dueTime, f\.addTime\)/);
   assert.match(kf, /toggleAttribute\("data-due-notime", !f\.dueTime\.value\)/);
   assert.match(kf, /f\.addTime\.addEventListener\("click"/);
-  assert.match(kf, /Math\.min\(zoneNow\(\)\.getHours\(\) \+ 1, 23\)/);
+  assert.match(kf, /Math\.min\(wallHM\(zoneNow\(\)\)\[0\] \+ 1, 23\)/);
   assert.match(kf, /root\.removeAttribute\("data-due-notime"\)/);
   assert.match(kf, /attributes: \["data-expanded", "data-allday", "data-due", "data-due-notime", "data-tz"\]/);
 });

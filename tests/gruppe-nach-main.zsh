@@ -16,7 +16,10 @@ export HALO_LAUF=lauf
 #   1. Sperre, Uhrzeit (nicht 23:00–01:30), Klon auf main ohne Ungespeichertes und ohne eigene Commits, git fetch.
 #   2. Commits des Zweigs über origin/main (keine Merge-Commits); Karten zuordnen.
 #   3. Zweig auf origin/main nachziehen (Rebase in einer Wegwerf-Arbeitskopie; Konflikt → ganze Gruppe zurück, Exitcode 3,
-#      ohne Fehlversuch, Bauplan Lücke 10), dann main vorspulen und pushen (kein Merge-Commit, kein Force; abgelehnt →
+#      ohne Fehlversuch, Bauplan Lücke 10); fehlt einem Commit mit bekannter Karte die Zeile „Board: <Kennung>“ (AGENTS.md
+#      „Commit-Nachrichten“, Board OKoEM, Maintainer 27.12.2026), ergänzt der Rebase sie (git rebase --exec, auch wenn der
+#      Zweig schon auf origin/main liegt); ein Commit ohne Karte, aber mit Board-Zeile, bekommt die erste Kennung daraus als
+#      Karte. Dann main vorspulen und pushen (kein Merge-Commit, kein Force; abgelehnt →
 #      einmal neu nachziehen). Karten: Notiz „committet, auf main als <Hash> …“ (hält die Suche von rot-nebenzweig.sh
 #      gültig) und Status „Wartet auf Prüfung“ (board.sh status <id> pruefung).
 #   4. Braucht der Stand CI (tests/ci-noetig.sh): Windows-Lauf starten (gh workflow run test.yml -f ziel=windows --ref main)
@@ -118,6 +121,7 @@ BASIS=$(git -C $REPO rev-parse origin/main)
 
 # --- Karten (Zuordnung Commit → Item-ID) ---
 typeset -A KARTE_VON   # Hash (voll) → Item-ID
+typeset -A IDS_VON     # Hash (voll) → alle Item-IDs der Karten-Datei, „, “-getrennt (für die Board-Zeile)
 karten_laden() {   # <Hash>…
   local id h c
   if [[ -n $KARTEN_DATEI ]]; then
@@ -126,7 +130,9 @@ karten_laden() {   # <Hash>…
   if [[ -n $KARTEN_DATEI ]]; then
     while IFS=$'\t' read -r id h; do
       [[ $id == \#* || -z $h ]] && continue
-      c=$(git -C $REPO rev-parse -q --verify "$h^{commit}" 2>/dev/null) && KARTE_VON[$c]=$id
+      c=$(git -C $REPO rev-parse -q --verify "$h^{commit}" 2>/dev/null) || continue
+      KARTE_VON[$c]=$id
+      [[ ", ${IDS_VON[$c]}, " == *", $id, "* ]] || IDS_VON[$c]+="${IDS_VON[$c]:+, }$id"
     done < $KARTEN_DATEI
     return 0
   fi
@@ -147,6 +153,36 @@ PY
 )
     [[ -n $id ]] && KARTE_VON[$c]=$id
   done
+}
+board_zeile() {   # <Commit> → Kennungen aus der Zeile „Board: PVTI_…[, PVTI_…][, teilweise]“ der Nachricht (ohne „teilweise“), sonst leer
+  git -C $REPO log -1 --format=%b $1 2>/dev/null | sed -nE '/^Board:.*PVTI_/{s/^Board:[[:space:]]*//;s/,[[:space:]]*teilweise[[:space:]]*$//;p;q;}'
+}
+karten_aus_zeile() {   # Commits ohne Karte, aber mit Board-Zeile: erste Kennung als Karte
+  local c k
+  for c in "$@"; do
+    [[ -n ${KARTE_VON[$c]} ]] && continue
+    k=$(board_zeile $c); k=${${k%%,*}// /}
+    [[ $k == PVTI_[A-Za-z0-9_-]## ]] && KARTE_VON[$c]=$k IDS_VON[$c]=$k
+  done
+}
+typeset -i ZEILE_FEHLT=0
+zeilen_plan() {   # schreibt $TMP/board-zeilen („<patch-id>\t<Kennungen>“) für Commits mit Karte ohne Board-Zeile; setzt ZEILE_FEHLT
+  local c
+  : > $TMP/board-zeilen; ZEILE_FEHLT=0
+  for c in $ALT; do
+    [[ -n ${KARTE_VON[$c]} ]] || continue
+    [[ -n $(board_zeile $c) ]] && continue
+    print -r -- "$(patch_id $c)"$'\t'"${IDS_VON[$c]:-${KARTE_VON[$c]}}" >> $TMP/board-zeilen
+    ZEILE_FEHLT+=1
+  done
+  cat > $TMP/board-zeile.zsh <<'ZS'
+# (von git rebase --exec je Commit aufgerufen, im Ordner der Wegwerf-Arbeitskopie) <Plan-Datei>
+p=$(git show HEAD | git patch-id --stable | cut -d' ' -f1)
+ids=$(awk -F'\t' -v p="$p" '$1 == p { print $2; exit }' "$1")
+[[ -n $ids ]] || exit 0
+git log -1 --format=%b HEAD | grep -qE '^Board:.*PVTI_' && exit 0
+git log -1 --format=%B HEAD | git interpret-trailers --trailer "Board: $ids" | git commit -q --amend --no-verify --cleanup=whitespace -F -
+ZS
 }
 board() {   # notiz|status <id> <…> – im Trockenlauf nur zeigen; Fehler sind Warnungen
   if [[ -n $TROCKEN ]]; then wuerde "board.sh $1 $2 ${3[1,120]}"; return 0; fi
@@ -234,6 +270,7 @@ if (( ${#ALT} == 0 )); then
   exit 0
 fi
 karten_laden $ALT
+karten_aus_zeile $ALT
 zeile "Gruppe $ZWEIG: ${#ALT} Commits über origin/main ${BASIS[1,7]}"
 for c in $ALT; do zeile "  ${c[1,7]} ${KARTE_VON[$c]:-(keine Karte)} $(git -C $REPO log -1 --format=%s $c | cut -c1-90)"; done
 
@@ -244,12 +281,14 @@ WT=
 nachziehen() {   # setzt NEU (Spitze auf origin/main), NEU_VON; 1 = Konflikt
   local c n
   typeset -A pid_neu
-  if git -C $REPO merge-base --is-ancestor origin/main $SPITZE; then
+  zeilen_plan
+  if git -C $REPO merge-base --is-ancestor origin/main $SPITZE && (( ZEILE_FEHLT == 0 )); then
     NEU=$SPITZE; for c in $ALT; do NEU_VON[$c]=$c; done
     zeile "Zweig liegt schon auf origin/main – kein Nachziehen nötig"
     return 0
   fi
   if [[ -n $TROCKEN ]]; then
+    (( ZEILE_FEHLT )) && wuerde "beim Nachziehen die Zeile „Board: <Kennung>“ in $ZEILE_FEHLT Commit(s) ergänzen (git rebase --exec)"
     if git -C $REPO merge-tree --write-tree origin/main $SPITZE >/dev/null 2>&1; then
       wuerde "Zweig auf origin/main nachziehen (Rebase, Probe mit git merge-tree: ohne Konflikt); die Hashes ändern sich"
     else
@@ -260,7 +299,9 @@ nachziehen() {   # setzt NEU (Spitze auf origin/main), NEU_VON; 1 = Konflikt
   fi
   WT=$TMP/wt
   git -C $REPO worktree add -q --detach $WT $SPITZE 2>>$LOG || { zeile "FEHLER: Wegwerf-Arbeitskopie nicht angelegt"; return 1 }
-  if ! git -C $WT rebase -q origin/main >>$LOG 2>&1; then
+  local -a ex=()
+  (( ZEILE_FEHLT )) && ex=(--exec "zsh $TMP/board-zeile.zsh $TMP/board-zeilen")
+  if ! git -C $WT rebase -q $ex origin/main >>$LOG 2>&1; then
     git -C $WT rebase --abort >/dev/null 2>&1
     git -C $REPO worktree remove --force $WT 2>/dev/null; WT=
     zeile "KONFLIKT beim Nachziehen auf origin/main ${BASIS[1,7]}"
@@ -270,7 +311,7 @@ nachziehen() {   # setzt NEU (Spitze auf origin/main), NEU_VON; 1 = Konflikt
   git -C $REPO worktree remove --force $WT 2>/dev/null; WT=
   for n in $(git -C $REPO rev-list origin/main..$NEU); do pid_neu[$(patch_id $n)]=$n; done
   for c in $ALT; do NEU_VON[$c]=${pid_neu[$(patch_id $c)]}; done
-  zeile "nachgezogen: ${SPITZE[1,7]} → ${NEU[1,7]}"
+  zeile "nachgezogen: ${SPITZE[1,7]} → ${NEU[1,7]}${${ZEILE_FEHLT:#0}:+ (Board-Zeile in $ZEILE_FEHLT Commit(s) ergänzt)}"
   return 0
 }
 gruppe_zurueck() {   # <Grund> – alle noch nicht zurückgenommenen Commits der Gruppe in einem Commit zurück (nach dem Push)
@@ -307,12 +348,18 @@ EOF
   return 0
 }
 
-if ! nachziehen; then
+konflikt_zurueck() {   # Karten zurück auf In Progress, immer mit Rückgabe-Vermerk („zurück ohne Fehlversuch“): ohne ihn bliebe
+                       # „committet“ der letzte Vermerk, lauf.sh setzte den Eintrag wieder auf Wartet auf Prüfung und die
+                       # Gruppenwahl sperrte ihn als „schon gebaut“ (director 27.12.2026)
+  local c
   for c in $ALT; do
     [[ -n ${KARTE_VON[$c]} ]] || continue
     board notiz ${KARTE_VON[$c]} "**$(stempel):** Gruppe $ZWEIG ließ sich nicht konfliktfrei auf main nachziehen: zurück ohne Fehlversuch (Bauplan Lücke 10), Zweig bleibt stehen."
     board status ${KARTE_VON[$c]} arbeit
   done
+}
+if ! nachziehen; then
+  konflikt_zurueck
   exit 3
 fi
 if [[ -n $TROCKEN ]]; then
@@ -330,7 +377,7 @@ else
     ALT_VORHER=($ALT); ALT=(${(f)"$(git -C $REPO rev-list --reverse origin/main..$SPITZE)"})
     typeset -A K2; for c in $ALT_VORHER; do K2[${NEU_VON[$c]}]=${KARTE_VON[$c]}; done
     KARTE_VON=(${(kv)K2}); unset K2; NEU_VON=()
-    nachziehen || { for c in $ALT; do [[ -n ${KARTE_VON[$c]} ]] && board status ${KARTE_VON[$c]} arbeit; done; exit 3 }
+    nachziehen || { konflikt_zurueck; exit 3 }
   done
   zeile "nach main gepusht: ${BASIS[1,7]}..${NEU[1,7]}"
 fi

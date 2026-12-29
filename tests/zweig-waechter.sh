@@ -13,15 +13,16 @@
 # „verworfen“ (nur mit Grund, Produkt-Commits nur nach Rückfrage beim director) oder „geplant bis <JJJJ-MM-TT>“, wer,
 # Datum. Ändert sich die Spitze, gilt die Zeile nicht mehr; „geplant“ läuft am Datum ab.
 # Ergebnis (Ordner HALO_NACHT_DIR, Standard ~/halo-nacht):
-#   zweige-heute.txt     Zeilen „INFO<TAB>…“ (je Zweig, über 24 h), „NEON<TAB>…“ (ein Punkt: prüfen und übernehmen ODER
-#                        in zweige-entschieden.tsv als verworfen), „MAINTAINER<TAB>…“ (über 48 h unentschieden)
+#   zweige-heute.txt     Zeilen „INFO<TAB>…“ (je Zweig, über 24 h), „MAINTAINER<TAB>…“ (über 48 h unentschieden)
+# Je Name einmal gezählt (lokal, origin, Worktree, Klon zusammen; bei verschiedenen Spitzen zählt die mit den meisten
+# fehlenden Commits). Unterzweige (Spitze steckt in einem anderen Zweig) werden nicht gemeldet. Keine tägliche Sammelzeile
+# „NEON …“ mehr an neon: fertige Zweige räumt tests/aufraeumen.sh selbst ab (Maintainer 27.12.2026 über director, Auftrag
+# „Zweige wirklich beenden“, Fable-Datei ~/halo-director/2026-12-27-fable-grundursache-zweige.md Abschnitt 6 Punkt 4).
 #   zweig-waechter.lauf  Marke „<Datum> gestartet“ bzw. „<Datum> ok“; der Morgenbrief prüft sie (läuft der Wächter einen
 #                        Tag nicht oder bricht er ab, meldet der Morgenbrief das; Meldung statt Schweigen)
 # Erstlauf (keine Marke): ein einmaliges Verzeichnis ~/halo-berichte/<Datum>-zweige.md (Zweig, Anzahl, Alter, Betreff,
 # Quelle; HALO_BERICHTE_DIR), im Morgenbrief nur ein Verweis. Sonst entsteht die Liste nur, wenn mehr als 5 Zweige
 # gemeldet werden (der Morgenbrief zeigt höchstens 5 Zeilen).
-# Neon-Punkt: nur wenn HALO_ZW_NEON_STAND auf tests/neon-stand.sh zeigt (die Vorlage at.halo-spaces.zweig-waechter.plist
-# setzt es), einmal je Tag.
 # Proben: HALO_JETZT=<Unix-Sekunden>.
 emulate -L zsh
 setopt extendedglob
@@ -42,19 +43,29 @@ ENTSCHIEDEN=$NACHT/zweige-entschieden.tsv
 mkdir -p $NACHT $BERICHTE || { print -u2 "FEHLER: Ordner nicht anlegbar"; exit 1 }
 
 ERSTLAUF=; [[ -e $MARKE ]] || ERSTLAUF=1
-BEREITS_HEUTE=; [[ -r $MARKE ]] && [[ $(<$MARKE) == "$HEUTE ok" ]] && BEREITS_HEUTE=1
 print -r -- "$HEUTE gestartet" > $MARKE
 
-typeset -a KEYS; typeset -A K_REPO K_NAME K_TIP K_QUELLE
-vermerken() {   # <repo> <name> <spitze> <quelle>
-  local k="$1|$2|$3"
-  if [[ -z ${K_NAME[$k]} ]]; then KEYS+=($k); K_REPO[$k]=$1 K_NAME[$k]=$2 K_TIP[$k]=$3 K_QUELLE[$k]=$4
-  elif [[ ${K_QUELLE[$k]} != *"$4"* ]]; then K_QUELLE[$k]+=", $4"; fi
+typeset -a KEYS; typeset -A K_ORTE K_QUELLE
+vermerken() {   # <repo> <name> <spitze> <quelle> – Schlüssel ist der Name allein (je Name einmal zählen)
+  local k=$2
+  if [[ -z ${K_QUELLE[$k]} ]]; then KEYS+=($k); K_ORTE[$k]="$1|$3" K_QUELLE[$k]=$4
+  else
+    [[ $'\n'${K_ORTE[$k]}$'\n' == *$'\n'"$1|$3"$'\n'* ]] || K_ORTE[$k]+=$'\n'"$1|$3"
+    [[ ${K_QUELLE[$k]} != *"$4"* ]] && K_QUELLE[$k]+=", $4"
+  fi
+  return 0
 }
 
 typeset -a FETCH_FEHLER
+typeset -A GESEHEN   # gemeinsames Git-Verzeichnis → schon erfasst (verknüpfte Worktrees teilen Zweige und origin)
 for r in $REPOS; do
   [[ -d $r/.git || -f $r/.git ]] || continue
+  gd=$(git -C $r rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || gd=$r
+  gd=${gd:A}
+  # Ein Worktree desselben Repos (z. B. ~/halo-tagesroutine neben ~/halo-spaces) hat dieselben Zweige: nur einmal erfassen,
+  # sonst steht jeder Zweig doppelt (15.12.2026: 232 gemeldet, 113 verschiedene).
+  [[ -n ${GESEHEN[$gd]} ]] && continue
+  GESEHEN[$gd]=1
   git -C $r rev-parse -q --verify origin/main >/dev/null 2>&1 || continue
   if [[ -z $HALO_ZW_OHNE_FETCH ]]; then git -C $r fetch -q origin 2>/dev/null || FETCH_FEHLER+=(${r:t}); fi
   b=${r:t}
@@ -116,11 +127,28 @@ schleife_zweig() {   # <name> → 0, wenn die Schleife den Zweig gerade führt
 
 alter_text() { local h=$(( $1 / 3600 )); (( h >= 48 )) && print "$(( h / 24 )) Tage" || print "$h h" }
 
-typeset -a ALLE INFO_Z NAMEN_NEON NAMEN_MAINT
+# Unterzweig: die Spitze steckt in einem anderen Zweig (Sammelzweig); dort wird gemeldet
+unterzweig() {   # <repo> <spitze> <name> → 0, wenn ein anderer Zweig die Spitze enthält
+  local c
+  for c in ${(f)"$(git -C $1 for-each-ref --contains $2 --format='%(refname:short)' refs/heads/ refs/remotes/origin/ 2>/dev/null)"}; do
+    c=${c#origin/}
+    [[ -z $c || $c == origin || $c == HEAD || $c == $3 ]] && continue
+    [[ $c == main && $3 == main ]] && continue
+    return 0
+  done
+  return 1
+}
+
+typeset -a ALLE INFO_Z NAMEN_MAINT
+UNTER=0
 for k in $KEYS; do
-  r=$K_REPO[$k] name=$K_NAME[$k] tip=$K_TIP[$k]
-  zl=(${(f)"$(git -C $r log --cherry-pick --right-only --no-merges --format='%ct %s' origin/main...$tip 2>/dev/null)"})
+  name=$k zl=() r= tip=
+  for ort in ${(f)K_ORTE[$k]}; do
+    z2=(${(f)"$(git -C ${ort%%|*} log --cherry-pick --right-only --no-merges --format='%ct %s' origin/main...${ort##*|} 2>/dev/null)"})
+    (( $#z2 > $#zl )) && { zl=($z2); r=${ort%%|*}; tip=${ort##*|} }
+  done
   (( $#zl )) || continue
+  unterzweig $r $tip $name && { (( UNTER++ )); continue }
   anz=$#zl ts=${zl[1]%% *} erst=${zl[-1]#* }; (( ${#erst} > 140 )) && erst="${erst[1,139]}…"
   alter=$(( JETZT - ts ))
   ALLE+=("$name"$'\t'"$anz"$'\t'"$(alter_text $alter)"$'\t'"$erst"$'\t'"$K_QUELLE[$k]"$'\t'"$alter")
@@ -129,7 +157,6 @@ for k in $KEYS; do
   (( alter > GRENZE_INFO * 3600 )) || continue
   (( anz == 1 )) && wort="Commit fehlt" || wort="Commits fehlen"
   INFO_Z+=("Zweig $name: $anz $wort in main, $(alter_text $alter) alt, erster: $erst ($K_QUELLE[$k])")
-  NAMEN_NEON+=($name)
   (( alter > GRENZE_MAINT * 3600 )) && NAMEN_MAINT+=($name)
 done
 
@@ -139,9 +166,6 @@ if [[ -n $ERSTLAUF ]]; then
 else
   for z in $INFO_Z[1,5]; do print -r -- "INFO	$z" >> $AUSGABE.neu; done
   (( $#INFO_Z > 5 )) && print -r -- "INFO	… und $(( $#INFO_Z - 5 )) weitere Zweige, Liste $BERICHTE/$HEUTE-zweige.md" >> $AUSGABE.neu
-  if (( $#NAMEN_NEON )); then
-    print -r -- "NEON	Zweige prüfen und übernehmen ODER in ~/halo-nacht/zweige-entschieden.tsv als verworfen eintragen (nur mit Grund; Produkt-Commits nur nach Rückfrage beim director): ${(j:, :)NAMEN_NEON[1,8]}${NAMEN_NEON[9]:+ … (insgesamt $#NAMEN_NEON)}" >> $AUSGABE.neu
-  fi
   if (( $#NAMEN_MAINT )); then
     (( $#NAMEN_MAINT == 1 )) && wort="Zweig" || wort="Zweige"
     print -r -- "MAINTAINER	$#NAMEN_MAINT $wort seit über 48 h unentschieden: ${(j:, :)NAMEN_MAINT[1,5]}${NAMEN_MAINT[6]:+ …}" >> $AUSGABE.neu
@@ -165,11 +189,7 @@ if [[ -n $ERSTLAUF ]] || (( $#INFO_Z > 5 )); then
   } > $BERICHTE/$HEUTE-zweige.md
 fi
 
-# Punkt für neon (einmal je Tag)
-if [[ -n $HALO_ZW_NEON_STAND && -z $BEREITS_HEUTE && -z $ERSTLAUF ]] && (( $#NAMEN_NEON )); then
-  zsh $HALO_ZW_NEON_STAND neu zweig-waechter "$(grep '^NEON	' $AUSGABE | cut -f2-)" >/dev/null 2>&1
-fi
 (( $#FETCH_FEHLER )) && print -r -- "INFO	Zweig-Wächter: fetch scheiterte in ${(j:, :)FETCH_FEHLER}, Stand von origin evtl. alt" >> $AUSGABE
 
 print -r -- "$HEUTE ok" > $MARKE
-print "Zweig-Wächter $HEUTE: $#ALLE Zweige mit fehlenden Änderungen, $#INFO_Z gemeldet, $#NAMEN_MAINT für den Maintainer"
+print "Zweig-Wächter $HEUTE: $#ALLE Zweige mit fehlenden Änderungen, $#INFO_Z gemeldet, $#NAMEN_MAINT für den Maintainer, $UNTER Unterzweige nicht gemeldet"

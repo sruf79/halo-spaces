@@ -57,6 +57,9 @@
     rgba(0, 0, 0, 0.016) 3.5px, rgba(0, 0, 0, 0.0097) 4.5px, rgba(0, 0, 0, 0.0053) 5.5px, rgba(0, 0, 0, 0.0027) 6.5px, transparent 8.5px;
   --mt-scroll-shadow: rgba(0, 0, 0, 0.045) 0, rgba(0, 0, 0, 0.035) 1.5px, rgba(0, 0, 0, 0.025) 2.5px,
     rgba(0, 0, 0, 0.016) 3.5px, rgba(0, 0, 0, 0.0097) 4.5px, rgba(0, 0, 0, 0.0053) 5.5px, rgba(0, 0, 0, 0.0027) 6.5px, transparent 8.5px;
+  /* derselbe Schatten über einer hellen Mail, auch im dunklen Fenster (dunkel nicht überschrieben) */
+  --mt-mail-scroll-shadow: rgba(0, 0, 0, 0.045) 0, rgba(0, 0, 0, 0.035) 1.5px, rgba(0, 0, 0, 0.025) 2.5px,
+    rgba(0, 0, 0, 0.016) 3.5px, rgba(0, 0, 0, 0.0097) 4.5px, rgba(0, 0, 0, 0.0053) 5.5px, rgba(0, 0, 0, 0.0027) 6.5px, transparent 8.5px;
   /* Grund der Konversation: Karten (Fensterfarbe) heben sich davon ab wie in Apple Mail */
   --mt-conv-bg: #F5F5F7;
   /* Seitenleisten-Grund (Variante C, Maintainer 23.11.2026: „ja c ist am besten“; vorher #F2F2F4 / #282828):
@@ -2355,7 +2358,10 @@ body:has(> #accountCentral),
    Background“, Merkmal data-mc-light setzt hookDarkSwitch im selben Bild wie den
    Farbwechsel): die ganze Fläche unter dem Mailkopf ist weiß; der Rand links und
    rechts wird zur weißen Kante gleicher Breite, der Text behält Lage und Breite.
-   Der Glasrand über der hellen Mail ist ebenfalls weiß */
+   Der Glasrand über der hellen Mail ist ebenfalls weiß, darüber liegt nur der
+   leise Schatten des hellen Fensters ohne feste Linie: der dunkle wäre auf Weiß
+   ein grauer Balken. Beide Namen, weil die gemeinsame Regel des Glasrands
+   --mt-scroll-edge zeichnet */
 @media (prefers-color-scheme: dark) {
   #messagepanebox[data-mc-light] #messagepane {
     margin-inline: 0 !important;
@@ -2364,7 +2370,53 @@ body:has(> #accountCentral),
 
   #messagepanebox[data-mc-light] {
     --mc-glass-bg: #FFFFFF;
+    --mt-scroll-edge: var(--mt-mail-scroll-shadow);
+    --mt-scroll-shadow: var(--mt-mail-scroll-shadow);
   }
+
+  /* Unterhaltung: hier scrollt die Liste, unter ihrem Rand laufen dunkle Köpfe
+     und helle Mails durch. Die Grenze dazwischen steht in --mc-edge-cut (px unter
+     der Kante, setzt markLightEdge): darüber bzw. darunter je der weiße oder der
+     dunkle Rand, die Stufen wie --mc-glass-fill in px, unten um die Grenze versetzt.
+     data-mc-edge-light: "oben" = über der Grenze hell, "unten" = darunter hell.
+     Doppelte Kennung: schlägt die gemeinsame Regel des Glasrands */
+  #mcConversation#mcConversation[data-mc-edge-light]::before {
+    --mc-edge-cut: inherit;
+    --mc-edge-a: #FFFFFF;
+    --mc-edge-b: var(--mc-glass-bg);
+    --mc-edge-shadow: var(--mt-mail-scroll-shadow);
+    --mc-edge-fill-a: var(--mc-edge-a) 0px,
+      color-mix(in srgb, var(--mc-edge-a) 80%, transparent) 7.8px,
+      color-mix(in srgb, var(--mc-edge-a) 75%, transparent) 11.7px,
+      color-mix(in srgb, var(--mc-edge-a) 64.5%, transparent) 15.6px,
+      color-mix(in srgb, var(--mc-edge-a) 56.5%, transparent) 19.5px,
+      color-mix(in srgb, var(--mc-edge-a) 50.5%, transparent) 23.4px,
+      color-mix(in srgb, var(--mc-edge-a) 47%, transparent) 26px;
+    --mc-edge-fill-b: var(--mc-edge-b) calc(0px - var(--mc-edge-cut)),
+      color-mix(in srgb, var(--mc-edge-b) 80%, transparent) calc(7.8px - var(--mc-edge-cut)),
+      color-mix(in srgb, var(--mc-edge-b) 75%, transparent) calc(11.7px - var(--mc-edge-cut)),
+      color-mix(in srgb, var(--mc-edge-b) 64.5%, transparent) calc(15.6px - var(--mc-edge-cut)),
+      color-mix(in srgb, var(--mc-edge-b) 56.5%, transparent) calc(19.5px - var(--mc-edge-cut)),
+      color-mix(in srgb, var(--mc-edge-b) 50.5%, transparent) calc(23.4px - var(--mc-edge-cut)),
+      color-mix(in srgb, var(--mc-edge-b) 47%, transparent) calc(26px - var(--mc-edge-cut));
+    background:
+      linear-gradient(to bottom, var(--mc-edge-shadow)) 0 0 / 100% var(--mc-edge-cut) no-repeat,
+      linear-gradient(to bottom, var(--mc-edge-fill-a)) 0 0 / 100% var(--mc-edge-cut) no-repeat,
+      linear-gradient(to bottom, var(--mc-edge-fill-b)) 0 100% / 100% calc(var(--mt-glass-edge) - var(--mc-edge-cut)) no-repeat !important;
+  }
+
+  #mcConversation#mcConversation[data-mc-edge-light="unten"]::before {
+    --mc-edge-a: var(--mc-glass-bg);
+    --mc-edge-b: #FFFFFF;
+    --mc-edge-shadow: var(--mt-scroll-edge);
+  }
+}
+
+/* nur der Rand der Unterhaltung liest die Grenze: nicht vererben, sonst gestaltet
+   jeder Wert beim Scrollen alle Mails neu */
+@property --mc-edge-cut {
+  syntax: "*";
+  inherits: false;
 }
 
 /* Tippfläche des Schalters hell/dunkel im Mailkopf unsichtbar je Seite 6 px
@@ -2826,6 +2878,13 @@ body:has(> #accountCentral),
 #attachmentView[mc-single] > #attachmentList {
   visibility: visible !important;
   padding-top: 6px !important;
+}
+
+/* eine Datei unter der Mail: Streifen 72 px von der Linie bis unten, Kachel
+   mittig (10/10) – gleich hoch wie der „+“-Streifen der Today-Pane
+   (#mcTodayFoot, spaces.css). Karten der Konversation wie bisher */
+:root:not([mc-conv-card]) #attachmentView[mc-single] > #attachmentList {
+  padding-block: 10px !important;
 }
 
 #attachmentCount,
@@ -4443,6 +4502,7 @@ findbar .findbar-closebutton[data-mc-label] > .toolbarbutton-icon {
   --mi-rss: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 24 24%22 fill=%22none%22 stroke=%22%23000%22 stroke-width=%221.7%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22%3E%3Cpath d=%22M5.5 11a7.5 7.5 0 0 1 7.5 7.5M5.5 5.5a13 13 0 0 1 13 13%22/%3E%3Ccircle cx=%226.5%22 cy=%2217.5%22 r=%221.4%22 fill=%22%23000%22 stroke=%22none%22/%3E%3C/svg%3E");
   --mi-filter: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 24 24%22 fill=%22none%22 stroke=%22%23000%22 stroke-width=%221.7%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22%3E%3Cpath d=%22M4.5 7h15M7.3 12h9.4M10 17h4%22/%3E%3C/svg%3E");
   --mi-ellipsis: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 24 24%22 fill=%22none%22 stroke=%22%23000%22 stroke-width=%221.7%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22%3E%3Ccircle cx=%226%22 cy=%2212%22 r=%221.5%22 fill=%22%23000%22 stroke=%22none%22/%3E%3Ccircle cx=%2212%22 cy=%2212%22 r=%221.5%22 fill=%22%23000%22 stroke=%22none%22/%3E%3Ccircle cx=%2218%22 cy=%2212%22 r=%221.5%22 fill=%22%23000%22 stroke=%22none%22/%3E%3C/svg%3E");
+  --mi-sort: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 24 24%22 fill=%22none%22 stroke=%22%23000%22 stroke-width=%221.7%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22%3E%3Cpath d=%22M7.5 5v14M4 15.5 7.5 19l3.5-3.5M16.5 19V5M13 8.5 16.5 5 20 8.5%22/%3E%3C/svg%3E");
   --mi-new-contact: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 24 24%22 fill=%22none%22 stroke=%22%23000%22 stroke-width=%221.7%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22%3E%3Ccircle cx=%2210%22 cy=%228.3%22 r=%223.6%22/%3E%3Cpath d=%22M3.5 19.8c.9-3.7 3.4-5.6 6.5-5.6 1.3 0 2.5.3 3.5 1%22/%3E%3Cpath d=%22M18.5 14v6M15.5 17h6%22/%3E%3C/svg%3E");
   --mi-new-address-book: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 24 24%22 fill=%22none%22 stroke=%22%23000%22 stroke-width=%221.7%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22%3E%3Crect x=%224.5%22 y=%223.5%22 width=%2215%22 height=%2217%22 rx=%222.4%22/%3E%3Cpath d=%22M12 8.5v7M8.5 12h7M4.5 7.5H3M4.5 12H3M4.5 16.5H3%22/%3E%3C/svg%3E");
   --mi-new-list: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 24 24%22 fill=%22none%22 stroke=%22%23000%22 stroke-width=%221.7%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22%3E%3Ccircle cx=%229.5%22 cy=%228.6%22 r=%223.3%22/%3E%3Cpath d=%22M3.5 19.5c.8-3.3 3-5 6-5 1.4 0 2.6.4 3.6 1.1M15.5 5.6a3.2 3.2 0 0 1 0 6.1%22/%3E%3Cpath d=%22M18.5 14v6M15.5 17h6%22/%3E%3C/svg%3E");
@@ -7333,6 +7393,11 @@ unified-toolbar {
   mask-image: var(--mi-ellipsis) !important;
 }
 
+/* Mail: der Knopf öffnet direkt die Sortierung und zeigt das Sortiersymbol (Aufgaben und Adressbuch behalten „…“) */
+:root:not([mc-tab="tasks"], [mc-tab="addressBookTab"]) #mcListHeader .mc-lh-tools > .mc-lh-more::before {
+  mask-image: var(--mi-sort) !important;
+}
+
 /* Trennstrich Filter | … wie in den übrigen Kapseln (1 px, --mt-cap-line-h,
    mittig an der Grenze der beiden Knöpfe); hängt am Filterknopf, damit er mit
    ihm entfällt (Aufgaben, Adressbuch); beim Überfahren der Kapsel weg */
@@ -9644,7 +9709,8 @@ menuseparator[mc-tidy-hidden] {
 }
 
 /* Symbole der gedrückten Kapsel im Dunkeln reines Weiß; gesperrte bleiben, der gefüllte Stern
-   von „Markieren“ bleibt orange (er setzt background-color, nicht color) */
+   von „Markieren“ bleibt orange (er setzt background-color, nicht color). Today-Knopf mit doppelter
+   Kennung: schlägt die Farbe seiner Platzregel weiter unten */
 @media (prefers-color-scheme: dark) {
   #unifiedToolbarContent:has(> li:is([item-id="get-messages"], [item-id="write-message"]) button:is(:hover, :focus-visible):active:not([disabled], [open])) > li:is([item-id="get-messages"], [item-id="write-message"]) button:not([disabled]),
   #unifiedToolbarContent:has(> li:is([item-id="reply"], [item-id="reply-all"], [item-id="forward-inline"]) button:is(:hover, :focus-visible):active:not([disabled], [open])) > li:is([item-id="reply"], [item-id="reply-all"], [item-id="forward-inline"]) button:not([disabled]),
@@ -9653,6 +9719,7 @@ menuseparator[mc-tidy-hidden] {
   #mcToolbarOverflow > button:is(:hover, :focus-visible):active:not([disabled], [open]),
   #spacesToolbar + #button-appmenu:is(:hover, :focus-visible):active:not([open]),
   :is(#spacesPinnedButton, #mcTodayToggle, #mcTodayNew, #mcListHeader > .mc-lh-plus):not([disabled], [open]):is(:hover, :focus-visible):active,
+  #mcTodayToggle#mcTodayToggle:not([disabled], [open]):is(:hover, :focus-visible):active,
   #mcListHeader .mc-lh-tools:has(> button:is(:hover, :focus-visible):active) > button:not([aria-pressed="true"]) {
     color: #FFF !important;
   }
@@ -9818,6 +9885,25 @@ menuseparator[mc-tidy-hidden] {
 }
 
 /* ---------- Kalender wie Apple Kalender ---------- */
+
+/* Kalender in Thunderbirds blasser Standardfarbe (#A8C2E1) erscheinen im Blau der Palette
+   (nur die Anzeige, calendarColor() in api/grundlagen.js) */
+:root {
+  --mt-cal-default: #007AFF;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --mt-cal-default: #0A84FF;
+  }
+}
+
+/* Dialoge, die Thunderbird selbst einfärbt (Kalender auswählen, gefundene Kalender, Anbieter entfernen):
+   dieselbe Farbe; ohne Farbe bliebe das Kästchen dort leer */
+richlistitem > :is(box, .calendar-color)[style*="background-color: rgb(168, 194, 225)"],
+richlistitem > .calendar-color:not([style*="background-color"]) {
+  background-color: var(--mt-cal-default) !important;
+}
 
 /* Seitenleiste: grau, Kalenderliste oben, Minikalender unten */
 #calSidebar {
@@ -19651,8 +19737,9 @@ dialog separator.groove:not([orient="vertical"]) {
   height: var(--mt-field-h, 30px) !important;
 }
 
-/* Beschriftung der Felder grau wie im Konto-Assistenten (beide Formen) */
-:root#commonDialogWindow :is(#loginLabel, #password1Label) {
+/* Beschriftung der Felder grau wie im Konto-Assistenten (beide Formen), auch
+   der kurze Meldungstext der Eingabe-Rückfrage (fixPromptColon) */
+:root#commonDialogWindow :is(#loginLabel, #password1Label, #infoBody[mc-field-label]) {
   color: var(--mt-text-secondary) !important;
 }
 
@@ -23955,12 +24042,14 @@ body:has(> #accountTreeBox.mc-side-hidden) {
 
 /* „+“ fest mittig am unteren Rand der Today-Pane in eigenem Streifen: die
    Karte mit der Liste endet darüber (ihr Außenabstand 8 px + 4 px), die
-   Liste rollt in der Karte und läuft unten aus; wie der Today-Knopf ein Kreis 38 px */
+   Liste rollt in der Karte und läuft unten aus; wie der Today-Knopf ein Kreis 38 px.
+   Streifen ab der Linie unter der Liste (Außenabstand der Karte 8 px) 72 px, „+“
+   mittig (17/17): gleich hoch wie der Streifen eines Anhangs unter der Mail */
 #mcTodayFoot {
   flex: none;
   display: flex;
   justify-content: center;
-  padding: 4px 0 10px;
+  padding: 9px 0 17px;
 }
 
 #mcTodayNew {
@@ -25232,13 +25321,27 @@ notification-message toolbarbutton.notification-button > .toolbarbutton-menubutt
   top: calc(100% + 5px) !important;
   /* bündig mit der Uhrzeit (Thunderbird gibt ihr 6 px Rand) */
   inset-inline-end: 6px !important;
+}
+
+/* Größe und Form gelten auch neben dem Schalter hell/dunkel */
+.mc-hdr-star {
   width: 13px !important;
   height: 13px !important;
   background-color: var(--mt-star) !important;
   mask: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 24 24%22 fill=%22none%22 stroke=%22%23000%22 stroke-width=%221.7%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22%3E%3Cpath d=%22M12 3.8 9.71 9.24l-5.89.5 4.47 3.87-1.34 5.75L12 16.3l5.05 3.06-1.34-5.75 4.47-3.87-5.89-.5z%22 fill=%22%23000%22/%3E%3C/svg%3E") center / contain no-repeat !important;
 }
 
-#mcHdrMeta .mc-hdr-star[hidden] {
+/* Schalter hell/dunkel sichtbar (die Erweiterung setzt den Stern davor):
+   8 px links von ihm auf gleicher Mitte (die Zeile richtet unten aus,
+   --mc-toggle-h misst die Erweiterung); nur Anzeige, fängt keine Klicks */
+#buttonsBox > .mc-hdr-star {
+  flex: none !important;
+  margin-inline-end: 8px !important;
+  margin-block-end: calc((var(--mc-toggle-h, 13px) - 13px) / 2) !important;
+  pointer-events: none !important;
+}
+
+.mc-hdr-star[hidden] {
   display: none !important;
 }
 
@@ -25303,8 +25406,16 @@ notification-message toolbarbutton.notification-button > .toolbarbutton-menubutt
   top: -10px !important;
 }
 
-:root:not([mc-standalone]) #messageHeader:has(.mc-hdr-star:not([hidden])) #encryptionTechBtn {
+:root:not([mc-standalone]) #messageHeader:has(#mcHdrMeta > .mc-hdr-star:not([hidden])) #encryptionTechBtn {
   margin-inline-end: 20px !important;
+}
+
+/* Schalter hell/dunkel sichtbar (der Stern steht dann in der Knopfzeile, auch
+   versteckt): Schloss und Siegel auf der Mitte von Schalter und Stern statt
+   unter der Uhrzeit (--mc-toggle-h misst die Erweiterung, Knopf 20 px) */
+#buttonsBox:has(> .mc-hdr-star) #encryptionTechBtn {
+  top: 0 !important;
+  margin-block-end: calc((var(--mc-toggle-h, 20px) - 20px) / 2) !important;
 }
 
 /* ohne Empfänger zeigt Thunderbird das Datum zusätzlich in der Betreffzeile */

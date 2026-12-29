@@ -52,6 +52,25 @@
 
 /* ---------- Kalender wie Apple Kalender ---------- */
 
+/* Kalender in Thunderbirds blasser Standardfarbe (#A8C2E1) erscheinen im Blau der Palette
+   (nur die Anzeige, calendarColor() in api/grundlagen.js) */
+:root {
+  --mt-cal-default: #007AFF;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --mt-cal-default: #0A84FF;
+  }
+}
+
+/* Dialoge, die Thunderbird selbst einfärbt (Kalender auswählen, gefundene Kalender, Anbieter entfernen):
+   dieselbe Farbe; ohne Farbe bliebe das Kästchen dort leer */
+richlistitem > :is(box, .calendar-color)[style*="background-color: rgb(168, 194, 225)"],
+richlistitem > .calendar-color:not([style*="background-color"]) {
+  background-color: var(--mt-cal-default) !important;
+}
+
 /* Seitenleiste: grau, Kalenderliste oben, Minikalender unten */
 #calSidebar {
   background: var(--mt-sidebar) !important;
@@ -9884,8 +9903,9 @@ dialog separator.groove:not([orient="vertical"]) {
   height: var(--mt-field-h, 30px) !important;
 }
 
-/* Beschriftung der Felder grau wie im Konto-Assistenten (beide Formen) */
-:root#commonDialogWindow :is(#loginLabel, #password1Label) {
+/* Beschriftung der Felder grau wie im Konto-Assistenten (beide Formen), auch
+   der kurze Meldungstext der Eingabe-Rückfrage (fixPromptColon) */
+:root#commonDialogWindow :is(#loginLabel, #password1Label, #infoBody[mc-field-label]) {
   color: var(--mt-text-secondary) !important;
 }
 
@@ -14188,12 +14208,14 @@ body:has(> #accountTreeBox.mc-side-hidden) {
 
 /* „+“ fest mittig am unteren Rand der Today-Pane in eigenem Streifen: die
    Karte mit der Liste endet darüber (ihr Außenabstand 8 px + 4 px), die
-   Liste rollt in der Karte und läuft unten aus; wie der Today-Knopf ein Kreis 38 px */
+   Liste rollt in der Karte und läuft unten aus; wie der Today-Knopf ein Kreis 38 px.
+   Streifen ab der Linie unter der Liste (Außenabstand der Karte 8 px) 72 px, „+“
+   mittig (17/17): gleich hoch wie der Streifen eines Anhangs unter der Mail */
 #mcTodayFoot {
   flex: none;
   display: flex;
   justify-content: center;
-  padding: 4px 0 10px;
+  padding: 9px 0 17px;
 }
 
 #mcTodayNew {
@@ -15465,13 +15487,27 @@ notification-message toolbarbutton.notification-button > .toolbarbutton-menubutt
   top: calc(100% + 5px) !important;
   /* bündig mit der Uhrzeit (Thunderbird gibt ihr 6 px Rand) */
   inset-inline-end: 6px !important;
+}
+
+/* Größe und Form gelten auch neben dem Schalter hell/dunkel */
+.mc-hdr-star {
   width: 13px !important;
   height: 13px !important;
   background-color: var(--mt-star) !important;
   mask: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 24 24%22 fill=%22none%22 stroke=%22%23000%22 stroke-width=%221.7%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22%3E%3Cpath d=%22M12 3.8 9.71 9.24l-5.89.5 4.47 3.87-1.34 5.75L12 16.3l5.05 3.06-1.34-5.75 4.47-3.87-5.89-.5z%22 fill=%22%23000%22/%3E%3C/svg%3E") center / contain no-repeat !important;
 }
 
-#mcHdrMeta .mc-hdr-star[hidden] {
+/* Schalter hell/dunkel sichtbar (die Erweiterung setzt den Stern davor):
+   8 px links von ihm auf gleicher Mitte (die Zeile richtet unten aus,
+   --mc-toggle-h misst die Erweiterung); nur Anzeige, fängt keine Klicks */
+#buttonsBox > .mc-hdr-star {
+  flex: none !important;
+  margin-inline-end: 8px !important;
+  margin-block-end: calc((var(--mc-toggle-h, 13px) - 13px) / 2) !important;
+  pointer-events: none !important;
+}
+
+.mc-hdr-star[hidden] {
   display: none !important;
 }
 
@@ -15536,8 +15572,16 @@ notification-message toolbarbutton.notification-button > .toolbarbutton-menubutt
   top: -10px !important;
 }
 
-:root:not([mc-standalone]) #messageHeader:has(.mc-hdr-star:not([hidden])) #encryptionTechBtn {
+:root:not([mc-standalone]) #messageHeader:has(#mcHdrMeta > .mc-hdr-star:not([hidden])) #encryptionTechBtn {
   margin-inline-end: 20px !important;
+}
+
+/* Schalter hell/dunkel sichtbar (der Stern steht dann in der Knopfzeile, auch
+   versteckt): Schloss und Siegel auf der Mitte von Schalter und Stern statt
+   unter der Uhrzeit (--mc-toggle-h misst die Erweiterung, Knopf 20 px) */
+#buttonsBox:has(> .mc-hdr-star) #encryptionTechBtn {
+  top: 0 !important;
+  margin-block-end: calc((var(--mc-toggle-h, 20px) - 20px) / 2) !important;
 }
 
 /* ohne Empfänger zeigt Thunderbird das Datum zusätzlich in der Betreffzeile */

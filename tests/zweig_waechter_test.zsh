@@ -36,7 +36,7 @@ git -C $R branch -q -D pruef/alt pruef/jung   # nur die Fassungen auf origin ble
 lauf >/dev/null
 pruefe "über 24 h: Zweig auf origin wird gemeldet (Zweig, Anzahl, Betreff des ersten Commits)" 'H | grep -q "^INFO.Zweig pruef/alt: 1 Commit fehlt in main, 30 h alt, erster: Mail: alter Zweig (origin)"'
 pruefe "Gegenprobe: Zweig unter 24 h wird nicht gemeldet" '! H | grep -q "pruef/jung"'
-pruefe "über 24 h, unter 48 h: Punkt für neon, kein Punkt für den Maintainer" 'H | grep -q "^NEON.*pruef/alt" && ! H | grep -q "^MAINTAINER"'
+pruefe "über 24 h, unter 48 h: keine Sammelzeile NEON mehr (27.12.2026), kein Punkt für den Maintainer" '! H | grep -q "^NEON" && ! H | grep -q "^MAINTAINER"'
 pruefe "Marke nach dem Lauf: heute ok" '[[ $(<$T/n/zweig-waechter.lauf) == "$HEUTE ok" ]]'
 
 # --- schon in main per Patch-Gleichheit: nicht gemeldet ---
@@ -94,6 +94,26 @@ pruefe "losgelöster Worktree wird gefunden" 'H | grep -q "Zweig (losgelöst: wt
 pruefe "Gegenprobe: das Repo selbst taucht nicht als Worktree auf" '! H | grep "^INFO" | grep -q "Worktree $R"'
 git -C $R worktree remove --force $T/wt2 2>/dev/null; git -C $R worktree remove --force $T/wt 2>/dev/null
 
+# --- Doppelzählung (15.12.2026): zweite Arbeitskopie desselben Repos (Worktree) zählt nicht doppelt ---
+# Ursache: ~/halo-tagesroutine ist ein verknüpfter Worktree von ~/halo-spaces und teilt dessen Zweige; der Schlüssel enthielt den Repo-Pfad.
+neu; zweig pruef/doppel 30 dp.txt "Mail: doppelt"; git -C $R worktree add -q --detach $T/zwk main >/dev/null 2>&1
+HALO_JETZT=$JETZT HALO_ZW_OHNE_FETCH=1 HALO_ZW_REPOS=$T/zwk HALO_NACHT_DIR=$T/n HALO_BERICHTE_DIR=$T/b zsh $W $R >$T/aus.txt 2>&1
+pruefe "zweite Arbeitskopie desselben Repos: Zweig wird nur einmal gezählt" '[[ $(grep -c "^INFO.Zweig pruef/doppel:" $T/n/zweige-heute.txt) -eq 1 ]] && grep -q "1 Zweige mit fehlenden Änderungen" $T/aus.txt'
+git -C $R worktree remove --force $T/zwk 2>/dev/null
+git clone -q $T/o.git $T/r2 2>/dev/null; git -C $T/r2 checkout -q -b pruef/nur-r2 origin/main; c 30 r2.txt "Mail: nur im Klon" $T/r2
+HALO_JETZT=$JETZT HALO_ZW_OHNE_FETCH=1 HALO_ZW_REPOS=$T/r2 HALO_NACHT_DIR=$T/n HALO_BERICHTE_DIR=$T/b zsh $W $R >/dev/null 2>&1
+pruefe "Gegenprobe: ein unabhängiger Klon bleibt eigenes Repo (sein lokaler Zweig wird mitgezählt)" 'grep -q "^INFO.Zweig pruef/nur-r2:" $T/n/zweige-heute.txt'
+rm -rf $T/r2
+
+# --- je Name einmal, Unterzweige nicht melden (27.12.2026, Inhalt von 4321152b plus Fable-Datei Abschnitt 6 Punkt 4) ---
+neu; zweig pruef/name 30 nm.txt "Mail: Name"; git -C $R checkout -q pruef/name; c 29 nm2.txt "Mail: Name lokal weiter"; git -C $R checkout -q main
+lauf >$T/aus.txt
+pruefe "gleicher Name lokal und auf origin mit verschiedener Spitze: eine Zeile, die Spitze mit mehr fehlenden Commits" '[[ $(H | grep -c "^INFO.Zweig pruef/name:") -eq 1 ]] && H | grep -q "Zweig pruef/name: 2 Commits fehlen" && grep -q "1 Zweige mit fehlenden" $T/aus.txt'
+neu; zweig pruef/unter 40 un.txt "Mail: Unterzweig"; git -C $R checkout -q -b pruef/sammel pruef/unter; c 35 sa.txt "Mail: Sammel"; git -C $R push -q origin pruef/sammel; git -C $R checkout -q main
+lauf >$T/aus.txt
+pruefe "Unterzweig (Spitze im Sammelzweig) wird nicht gemeldet" '! H | grep -q "Zweig pruef/unter:" && grep -q "1 Unterzweige nicht gemeldet" $T/aus.txt'
+pruefe "Gegenprobe: der Sammelzweig wird gemeldet" 'H | grep -q "Zweig pruef/sammel: 2 Commits fehlen"'
+
 # --- Gegenprobe: sauberes Repo, nichts gemeldet ---
 neu; lauf >/dev/null
 pruefe "sauberes Repo: keine Zeilen, Marke ok" '[[ ! -s $T/n/zweige-heute.txt ]] && [[ $(<$T/n/zweig-waechter.lauf) == "$HEUTE ok" ]]'
@@ -121,6 +141,7 @@ mb() {   # mb <Marke> → Ausgabe von morgenbrief --trocken, Nacht-Ordner $T/mbn
   print '{"items":[]}' > $T/mbn/board.json; print '[]' > $T/mbn/r.json; print '[]' > $T/mbn/ci.json
   [[ -n $1 ]] && print -r -- "$1" > $T/mbn/zweig-waechter.lauf
   [[ -r $T/n/zweige-heute.txt ]] && cp $T/n/zweige-heute.txt $T/mbn/zweige-heute.txt
+  [[ -r $T/af.txt ]] && cp $T/af.txt $T/mbn/aufraeumen-frist.txt
   HOME=$T/mbh HALO_JETZT=2026-12-14T08:30:00+01:00 HALO_MB_BERICHTE=$T/mbb HALO_MB_NACHT=$T/mbn HALO_MB_HANDELN=$T/mbn/handeln.log \
   HALO_MB_HANDELN_SCHREIBEN=$T/mbh/h.log HALO_PAUSEN_DATEI=$T/mbn/p.txt HALO_VOLLDAMPF_DATEI=$T/mbn/v.txt HALO_TAGESROUTINE_CONF=$T/mbn/c.conf \
   HALO_MB_BOARD=$T/mbn/board.json HALO_MB_RELEASES=$T/mbn/r.json HALO_MB_CI=$T/mbn/ci.json HALO_MB_WINDOWS=keiner HALO_MB_UMBAU=nein \
@@ -140,6 +161,10 @@ pruefe "Selbstüberwachung: Marke von gestern → Meldung „lief heute nicht“
 pruefe "Selbstüberwachung: veraltete Marke bringt keine Zweigzeilen aus alter Datei" '! print -r -- $OUT_ALT | grep -q "Zweig pruef/mb:"'
 OUT_AB=$(mb "$HEUTE_MB gestartet" 2>&1)
 pruefe "Selbstüberwachung: Marke „gestartet“ → Meldung „abgebrochen“" 'print -r -- $OUT_AB | grep -q "Zweig-Wächter: heute abgebrochen"'
+printf '%s\tAufräumen, Frist 7 Tage (lokal halo-spaces): bau/alt gelöscht, Bündel ~/halo-sicherung/zweige-frist-x.bundle\n2026-12-01\tAufräumen, Frist 7 Tage: bau/uralt gelöscht\n' $HEUTE_MB > $T/af.txt
+OUT_AF=$(mb "$HEUTE_MB ok" 2>&1); rm -f $T/af.txt
+pruefe "Morgenbrief: Frist-Zeile von aufraeumen.sh (heute) mit Namen und Bündel" 'print -r -- $OUT_AF | grep -q "Frist 7 Tage (lokal halo-spaces): bau/alt gelöscht, Bündel"'
+pruefe "Gegenprobe: alte Frist-Zeile erscheint nicht mehr" '! print -r -- $OUT_AF | grep -q "bau/uralt"'
 OUT_KEINE=$(mb "" 2>&1)
 pruefe "Gegenprobe: Wächter nie eingerichtet (keine Marke) → keine Meldung" '! print -r -- $OUT_KEINE | grep -q "Zweig-Wächter"'
 

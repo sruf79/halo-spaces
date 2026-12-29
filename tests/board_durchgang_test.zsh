@@ -190,6 +190,54 @@ ok "auswerten: Board nicht lesbar → Exitcode 2, nichts geschrieben" \
   'print kaputt > $T/kaputt.json; cp $N/board-durchgang-stand.tsv $T/st.vor; HALO_BD_BOARD=$T/kaputt.json zsh $S auswerten $T/erg.txt $T/ausw.tsv >/dev/null 2>&1; (( $? == 2 )) && cmp -s $T/st.vor $N/board-durchgang-stand.tsv'
 ok "zugestellt: „neu“ wird „gemeldet“" 'zsh $S zugestellt && [[ $(awk -F"\t" "\$6 == \"neu\"" $N/board-durchgang-vorschlaege.txt | wc -l | tr -d " ") == 0 && $(grep -c "	gemeldet$" $N/board-durchgang-vorschlaege.txt) == 14 ]]'
 
+# ---------- Sperren: der Board-Durchgang setzt keine mehr, gibt nur frei (Regelsatz 29.12.2026, Sätze 2, 3, 5) ----------
+# (a) WARTET-Zeilen aus der Ergebnisdatei werden ignoriert: kein board.sh wartet, keine Notiz, kein Vorschlag, kein Protokoll „gesperrt“
+print -r -- "${P}E13	WARTET	wartet auf ${P}E08	Eintrag nennt: erst nach dem anderen Eintrag bauen, gehört dazu" > $T/erg-w.txt
+rm -f $N/board-durchgang-vorschlaege.txt $N/board-durchgang-wartet.tsv
+AW2=$(HALO_BD_BOARD=$T/b2.json zsh $S auswerten $T/erg-w.txt $T/ausw.tsv 2>/dev/null)
+ok "sperren (a): WARTET-Zeile sperrt nicht (kein wartet, keine Notiz, kein Vorschlag, kein Protokoll)" \
+  '[[ $AW2 != *"board.sh wartet"* && $AW2 != *"gesperrt"* && $AW2 != *"notiz"* && ! -s $N/board-durchgang-vorschlaege.txt && ! -e $N/board-durchgang-wartet.tsv ]]'
+ok "sperren (a): das Skript schreibt „wartet“ nur noch mit --frei" \
+  '[[ -z $(grep -n "board_schreiben wartet" $S | grep -v -- "--frei") ]]'
+# (b)/(c) Freigabe im eigenen Git-Repo mit origin/main
+G=$T/gitfrei; git init -q -b main $G && git -C $G config user.email t@t && git -C $G config user.name t
+print a > $G/a.txt; git -C $G add a.txt; git -C $G commit -q -m "Basis"
+git -C $G switch -q -c feat; print b > $G/f.txt; git -C $G add f.txt; git -C $G commit -q -m "Mail: Funktion f"; CF=$(git -C $G rev-parse --short=9 HEAD)
+print c > $G/g.txt; git -C $G add g.txt; git -C $G commit -q -m "Mail: Funktion g"; CG=$(git -C $G rev-parse --short=9 HEAD)
+git -C $G switch -q main; print x > $G/m.txt; git -C $G add m.txt; git -C $G commit -q -m "Mail: auf main"; CM=$(git -C $G rev-parse --short=9 HEAD)
+git -C $G cherry-pick $CF >/dev/null 2>&1; CF2=$(git -C $G rev-parse --short=9 HEAD)
+git -C $G update-ref refs/remotes/origin/main main
+FREIJ=$T/frei.json; ARCH=$T/frei-archiv.md
+print -r -- "x | PVTI_lAHODEPpks4BoBQwzDone5 | Done | Mail: erledigt" > $ARCH
+python3 -I - $FREIJ "$CF" "$CG" "$CM" <<'PY'
+import json, sys
+cf, cg, cm = sys.argv[2:5]
+def e(k, w, status="Todo"):
+    return {"id": "PVTI_lAHODEPpks4BoBQwz" + k, "typ": "Bug", "status": status, "title": "Mail: " + k,
+            "body": "Aufwand: 2 · Modell: Sonnet · wartet auf " + w, "createdAt": "2026-11-01T10:00:00Z", "statusSeit": "2026-12-01T10:00:00Z"}
+it = [e("Z01", cf), e("Z02", cg), e("Z03", "pruef/feat-zweig"), e("Z04", "deadbeefcafe1234"), e("Z05", cm), e("Z06", "Done5"),
+      e("Z07", "Qy5nk"), e("Z08", cg + " (pruef/feat-zweig)"), e("Z09", "Zweig pruef/weg-20261227", "In Progress"),
+      {"id": "PVTI_lAHODEPpks4BoBQwzQy5nk", "typ": "Bug", "status": "Todo", "title": "Mail: offen", "body": "x"}]
+json.dump({"items": it}, open(sys.argv[1], "w"))
+PY
+FR() { HALO_BD_BOARD=$FREIJ HALO_ARCHIV=$ARCH HALO_BD_REPO=$G zsh $S freigeben 2>/dev/null }
+rm -rf $N; mkdir -p $N
+FO=$(FR)
+FM=$(<$N/2026-12-15-board-durchgang-frei.md)
+fr() { [[ $FO == *"TROCKEN: board.sh wartet ${P}$1 --frei"* ]] }
+ok "sperren (b): gleiche Änderung unter anderer Nummer ($CF als $CF2 auf main) löst die Sperre" 'fr Z01 && [[ $FM == *"$CF ist als gleiche Änderung auf main"* ]]'
+ok "sperren (b): Commit ist Vorfahr von main → frei" 'fr Z05'
+ok "sperren (b): alle genannten Einträge Done (Archiv) → frei" 'fr Z06'
+ok "sperren (b): Gegenprobe Commit nur auf dem Zweig → bleibt, und nicht „nicht prüfbar“" '! fr Z02 && [[ $FM != *"Z02"* ]]'
+ok "sperren (b): Gegenprobe genannter Eintrag noch offen → bleibt" '! fr Z07'
+ok "sperren (b): Gegenprobe Zweigname allein löst nie (auch Text mit Zweig; Commit nur auf dem Zweig mit Zweig im Hinweis bleibt auch)" '! fr Z03 && ! fr Z08 && ! fr Z09'
+ok "sperren (b): Gegenprobe unbekannter oder verschwundener Commit löst nie" '! fr Z04'
+ok "sperren (b): nur Z01, Z05, Z06 freigegeben" '[[ $(grep -c "TROCKEN: board.sh wartet" <<< $FO) == 3 ]]'
+ok "sperren (c): Bericht nennt Zweig-, Text- und unbekannte-Commit-Sperren mit voller Kennung" \
+  '[[ $FM == *"hängende Sperren"*"${P}Z03 (kein Commit"*"${P}Z04 (Commit deadbeefcafe1234 im Klon unbekannt)"*"${P}Z09"* ]]'
+ok "sperren (c): Gegenprobe Freigegebene und Wartende mit prüfbarer Voraussetzung stehen nicht darin" \
+  '[[ ${FM##*hängende Sperren} != *"${P}Z01"* && ${FM##*hängende Sperren} != *"${P}Z02"* && ${FM##*hängende Sperren} != *"${P}Z05"* && ${FM##*hängende Sperren} != *"${P}Z07"* && ${FM##*hängende Sperren} != *"${P}Z08"* ]]'
+
 # ---------- lauf (Attrappe statt claude) ----------
 rm -rf $N; mkdir -p $N
 cat > $T/claude.zsh <<'E'
@@ -211,6 +259,8 @@ ok "lauf: Auswahldatei und Prüfstand (15 Einträge heute)" '[[ $(grep -c . $N/2
 ok "lauf: Auftrag (tests/board-durchgang-auftrag.md) im Prompt" '[[ $(<$T/args.txt) == *"Auftrag „Board-Durchgang“"*"JETZT: Board-Durchgang 2026-12-15 mit sonnet"* ]]'
 ok "lauf: Thema des Tages und Übersicht aller Einträge des Themas im Prompt" '[[ $(<$T/args.txt) == *"Thema des Tages: Mail. Übersicht ALLER offenen Einträge"*"2026-12-15-board-durchgang-thema.tsv"* ]] && (( $(grep -c . $N/2026-12-15-board-durchgang-thema.tsv) == 20 ))'
 ok "lauf: keine Nachricht an neon-board ohne belegtes Schließen" '[[ $OUT != *"AUFTRAG Board-Durchgang"* ]]'
+ok "sperren (a): lauf fragt nicht mehr „jetzt baubar?“ (keine Baubar-Datei, nicht im Prompt, keine Merkdatei)" \
+  '[[ ! -e $N/2026-12-15-board-durchgang-baubar.tsv && ! -e $N/baubar-stand.tsv && $(<$T/args.txt) != *"nur Zeilen WARTET"* ]]'
 rm -f $N/board-durchgang.lauf
 OUT=$(HALO_TEST_LEER=1 L); RC=$?
 ok "lauf: Sonnet ohne Ergebnis → Exitcode 1, „fehler“, noch fällig (ein Versuch)" '(( RC == 1 )) && [[ $(cut -f3 $N/board-durchgang.lauf) == fehler ]] && f luecke'

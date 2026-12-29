@@ -71,7 +71,70 @@ function quickTitle(text, last, parse) {
 // Thunderbird-Datum dt (schon in der gewünschten Zone) – nicht derselbe
 // Zeitpunkt, der zeigte bei abweichender Zone eine andere Uhrzeit
 function wallDate(dt) {
-  return new Date(dt.year, dt.month, dt.day, dt.hour || 0, dt.minute || 0, dt.second || 0);
+  return wallDateAt(dt.year, dt.month, dt.day, dt.hour || 0, dt.minute || 0, dt.second || 0);
+}
+
+// Date mit diesen Feldern (Stunde 24 = Folgetag). Gibt es die Uhrzeit am Rechner nicht (seine Umstellung auf
+// Sommerzeit), rückt das Date eine Stunde weiter und merkt sich die gemeinte Uhrzeit (wallHM): in der Zone
+// von Thunderbird kann es sie geben
+function wallDateAt(year, month, day, hour, minute, second = 0) {
+  const u = new Date(Date.UTC(year, month, day, hour, minute, second));
+  const x = new Date(u.getUTCFullYear(), u.getUTCMonth(), u.getUTCDate(), u.getUTCHours(), u.getUTCMinutes(), u.getUTCSeconds());
+  if (x.getHours() != u.getUTCHours() || x.getMinutes() != u.getUTCMinutes()) {
+    x.__mcHM = [u.getUTCHours(), u.getUTCMinutes()];
+  }
+  return x;
+}
+
+const wallHM = dt => dt.__mcHM || [dt.getHours(), dt.getMinutes()];
+
+// Uhr der Zone tzid; kennt Intl sie nicht (schwebend, eigene Definition), die des Rechners
+const ZONE_CLOCKS = new Map();
+function zoneClock(tzid) {
+  let clock = ZONE_CLOCKS.get(tzid);
+  if (!clock) {
+    const opts = { hourCycle: "h23", year: "numeric", month: "numeric", day: "numeric", hour: "numeric", minute: "numeric" };
+    try {
+      clock = new Intl.DateTimeFormat("en-US", { ...opts, timeZone: tzid });
+    } catch {
+      clock = new Intl.DateTimeFormat("en-US", opts);
+    }
+    ZONE_CLOCKS.set(tzid, clock);
+  }
+  return clock;
+}
+
+// Zeitpunkt (ms) der Wanduhrzeit von dt in der Zone tzid. Doppelte Stunde: die zweite (so speichert sie der
+// Kalender), ausfallende Stunde: eine Stunde weiter. Aus zoneShift() stammende Dates behalten ihren Zeitpunkt
+function zoneInstant(tzid, dt) {
+  if (dt.__mcZone?.tzid == tzid) {
+    return dt.__mcZone.ms;
+  }
+  const [h, min] = wallHM(dt);
+  const wall = Date.UTC(dt.getFullYear(), dt.getMonth(), dt.getDate(), h, min, dt.getSeconds());
+  const offset = ms => zoneFields(tzid, ms) - Math.floor(ms / 60000) * 60000;
+  const before = offset(wall - 86400000), after = offset(wall + 86400000);
+  const hits = [before, after].filter(o => offset(wall - o) == o).map(o => wall - o);
+  return hits.length ? Math.max(...hits) : wall - before;
+}
+
+// Uhr der Zone zum Zeitpunkt ms, die Felder als UTC-Zahl (auf Minuten)
+function zoneFields(tzid, ms) {
+  const p = {};
+  for (const x of zoneClock(tzid).formatToParts(ms)) {
+    p[x.type] = +x.value;
+  }
+  return Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute);
+}
+
+// dt um min echte Minuten weiter, gerechnet nach den Uhren der Zone tzid (nicht nach denen des Rechners);
+// mit min = 0 rückt eine Uhrzeit, die es in der Zone nicht gibt, auf die gültige
+function zoneShift(tzid, dt, min = 0) {
+  const ms = zoneInstant(tzid, dt) + min * 60000;
+  const u = new Date(zoneFields(tzid, ms));
+  const x = wallDateAt(u.getUTCFullYear(), u.getUTCMonth(), u.getUTCDate(), u.getUTCHours(), u.getUTCMinutes());
+  x.__mcZone = { tzid, ms };
+  return x;
 }
 
 // Schnellfenster, zweite Zeile der Aufgabe: Erinnerung und gewählte Priorität, sonst der Platzhalter (N17)
@@ -266,24 +329,20 @@ class EnhancerKalender {
     // viel größer, --mc-tip-x/-y zählen ab der Karte
     const rimOf = () => parseFloat(w.getComputedStyle(panel).getPropertyValue("--mc-rim")) || 0;
     const dateValue = dt => `${dt.getFullYear()}-${pad(dt.getMonth() + 1)}-${pad(dt.getDate())}`;
-    const timeValue = dt => `${pad(dt.getHours())}:${pad(dt.getMinutes())}`;
+    const timeValue = dt => wallHM(dt).map(pad).join(":");
     const parse = (dateStr, timeStr) => {
       const [y, m, day] = (dateStr || "").split("-").map(Number);
       const [hh, mm] = (timeStr || "00:00").split(":").map(Number);
-      return y ? laterHour(new Date(y, m - 1, day, hh || 0, mm || 0)) : null;
+      return y ? wallDateAt(y, m - 1, day, hh || 0, mm || 0) : null;
     };
-    // Uhrzeit in der doppelten Stunde (Ende der Sommerzeit): die zweite, wie der
-    // Kalender selbst sie speichert (Wanduhrzeit mit Zeitzone) – sonst wäre der
-    // angelegte Termin eine Stunde kürzer als im Schnellfenster angezeigt
-    function laterHour(dt) {
-      const next = new Date(dt.getTime() + 3600000);
-      return next.getHours() == dt.getHours() && next.getMinutes() == dt.getMinutes() ? next : dt;
-    }
     // Dauer als echte Dauer rechnen (wie Apple Kalender): „2 Stunden“ bleiben auch über
-    // die Zeitumstellung zwei echte Stunden. Weil die
+    // die Zeitumstellung zwei echte Stunden – nach den Uhren der Zone, in der die Felder
+    // gelten (Thunderbirds bzw. die gewählte), nicht nach denen des Rechners. Weil die
     // Felder nur Wanduhrzeit zeigen, merkt sich jedes Feldpaar den genauen Zeitpunkt
     // (die doppelte Stunde wäre sonst mehrdeutig) und nutzt ihn, solange die Felder passen
-    const plusMinutes = (dt, min) => new Date(dt.getTime() + min * 60000);
+    const fieldZone = () => (panel?.__mcZoneId || (() => cal.dtz.defaultTimezone.tzid))();
+    const instant = dt => zoneInstant(fieldZone(), dt);
+    const plusMinutes = (dt, min) => zoneShift(fieldZone(), dt, min);
     const setWhen = (di, ti, dt) => {
       di.value = dateValue(dt);
       ti.value = timeValue(dt);
@@ -299,8 +358,11 @@ class EnhancerKalender {
     // wie die Zeitfelder (timeSegEdit) nach dem Uhrzeitformat des Systems,
     // sonst zu „02:00 PM“ und aufgeklappt „14:00“
     const fmtTime = new Services.intl.DateTimeFormat(undefined, { timeStyle: "short" });
+    // Uhrzeit anzeigen (an einem Tag ohne Umstellung, sonst zeigte eine am Rechner ausfallende Uhrzeit verschoben)
+    const clockText = dt => fmtTime.format(new Date(2000, 0, 1, ...wallHM(dt)));
     const toCal = (js, dateOnly, zone = cal.dtz.defaultTimezone) => {
-      const dt = cal.dtz.jsDateToDateTime(js, zone);
+      // Stunde und Minute wörtlich: am Rechner kann es die Uhrzeit nicht geben (wallDateAt)
+      const dt = quickWallTime(cal.dtz.jsDateToDateTime(js, zone), timeValue(js), !dateOnly);
       if (dateOnly) {
         dt.isDate = true;
       }
@@ -407,7 +469,7 @@ class EnhancerKalender {
         writable(c) && !c.getProperty("disabled") &&
         (state.mode == "task" ? c.getProperty("capabilities.tasks.supported") !== false
           : c.getProperty("capabilities.events.supported") !== false));
-      const color = c => c?.getProperty("color") || "#8E8E93";
+      const color = c => calendarColor(c, "#8E8E93");
       const fillCalendars = () => {
         const list = calendars();
         const current = f.calendar.value;
@@ -438,6 +500,7 @@ class EnhancerKalender {
         return z;
       };
       const eventZone = () => (root.hasAttribute("data-tz") && !f.allDay.checked && zones.get(f.timezone.value)) || cal.dtz.defaultTimezone;
+      panel.__mcZoneId = () => eventZone().tzid;
       // Sichtbarkeit nur, soweit der Kalender sie kann (wie Thunderbirds Fenster)
       const updatePrivacy = () => {
         const c = selectedCalendar();
@@ -481,7 +544,7 @@ class EnhancerKalender {
             root.toggleAttribute("data-due", true);
           }
           const due = f.hasDue.checked ? parse(f.dueDate.value, f.dueTime.value) : null;
-          f.line1.textContent = due ? `${tr("Due")} ${fmtDate.format(due)}${f.dueTime.value ? ` ${fmtTime.format(due)}` : ""}` : tr("No Due Date");
+          f.line1.textContent = due ? `${tr("Due")} ${fmtDate.format(due)}${f.dueTime.value ? ` ${clockText(due)}` : ""}` : tr("No Due Date");
           f.line2.textContent = quickTaskLine(f.alert.value ? chosen(f.alert) : "", f.priority.disabled ? "0" : f.priority.value);
           return;
         }
@@ -495,8 +558,8 @@ class EnhancerKalender {
         } else {
           const sameDay = e && f.startDate.value == f.endDate.value;
           f.line1.textContent = sameDay
-            ? `${fmtDate.format(s)}  ${fmtTime.format(s)} – ${fmtTime.format(e)}`
-            : `${fmtDate.format(s)} ${fmtTime.format(s)} – ${e ? `${fmtDate.format(e)} ${fmtTime.format(e)}` : ""}`;
+            ? `${fmtDate.format(s)}  ${clockText(s)} – ${clockText(e)}`
+            : `${fmtDate.format(s)} ${clockText(s)} – ${e ? `${fmtDate.format(e)} ${clockText(e)}` : ""}`;
         }
         const set = [f.repeat, f.alert].filter(x => x.value).map(chosen);
         if (f.showAs.value != "OPAQUE") {
@@ -968,7 +1031,7 @@ class EnhancerKalender {
         const s = when(f.startDate, f.startTime);
         const e = when(f.endDate, f.endTime);
         if (s && e && lastStart) {
-          setWhen(f.endDate, f.endTime, new Date(e.getTime() + (s - lastStart)));
+          setWhen(f.endDate, f.endTime, plusMinutes(e, (instant(s) - instant(lastStart)) / 60000));
         }
         lastStart = s;
         updateSummary();
@@ -990,7 +1053,7 @@ class EnhancerKalender {
       // „Add Time“: Zeitfeld mit der nächsten vollen Stunde zeigen
       f.addTime.addEventListener("click", () => {
         const [y, m, d] = f.dueDate.value.split("-").map(Number);
-        f.dueTime.value = timeValue(new Date(y, m - 1, d, Math.min(zoneNow().getHours() + 1, 23), 0));
+        f.dueTime.value = timeValue(plusMinutes(wallDateAt(y, m - 1, d, Math.min(wallHM(zoneNow())[0] + 1, 23), 0), 0));
         panel.__mcManualTime = true;
         updateSummary();
         f.dueTime.nextElementSibling?.querySelector(".mc-time-seg")?.focus();
@@ -1086,6 +1149,9 @@ class EnhancerKalender {
             const list = endTimeMenu(w, edit, {
               start: () => when(f.startDate, f.startTime),
               end: () => when(f.endDate, f.endTime),
+              plus: plusMinutes,
+              instant,
+              label: clockText,
               set: t => {
                 const day = dateValue(t);
                 if (day != f.endDate.value) {
@@ -1130,11 +1196,12 @@ class EnhancerKalender {
         let start = r.start || def.start;
         let end = r.end || (r.allDay ? start : plusMinutes(start, 60));
         // nur Tag und Dauer erkannt: Uhrzeit wie vorbelegt, Ende nach der Dauer
+        // Uhrzeit von clock am Tag von day
+        const onDay = (day, clock) => wallDateAt(day.getFullYear(), day.getMonth(), day.getDate(), ...wallHM(clock));
         if (r.start && !r.allDay && !r.end && r.duration != null) {
-          start = laterHour(new Date(r.start.getFullYear(), r.start.getMonth(), r.start.getDate(), def.start.getHours(), def.start.getMinutes()));
+          start = onDay(r.start, def.start);
           end = plusMinutes(start, r.duration);
         } else if (r.start && !r.allDay && r.duration != null) {
-          start = laterHour(r.start);
           end = plusMinutes(start, r.duration);
         }
         const allDay = r.start ? !!r.allDay : def.allDay;
@@ -1149,8 +1216,8 @@ class EnhancerKalender {
           f.allDay.checked = allDay;
           root.toggleAttribute("data-allday", allDay);
           const timed = r.start && !r.allDay;
-          setWhen(f.startDate, f.startTime, timed || !r.start ? start : laterHour(new Date(start.getFullYear(), start.getMonth(), start.getDate(), def.start.getHours(), def.start.getMinutes())));
-          setWhen(f.endDate, f.endTime, timed ? end : allDay ? new Date(start.getFullYear(), start.getMonth(), start.getDate(), def.end.getHours(), def.end.getMinutes()) : def.end);
+          setWhen(f.startDate, f.startTime, timed || !r.start ? start : onDay(start, def.start));
+          setWhen(f.endDate, f.endTime, timed ? end : allDay ? onDay(start, def.end) : def.end);
           panel.__mcSetLastStart(when(f.startDate, f.startTime));
         }
         updateSummary();
@@ -1193,7 +1260,7 @@ class EnhancerKalender {
       // Eigenes Menü statt der Auswahlliste von macOS: dort gibt es keine
       // Farben pro Eintrag – hier steht vor jedem Kalender sein Farbpunkt
       const dot = c => `data:image/svg+xml,${encodeURIComponent(
-        `<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><circle cx="8" cy="8" r="6" fill="${color(c)}"/></svg>`)}`;
+        `<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><circle cx="8" cy="8" r="6" fill="${calendarColorHex(c, w.matchMedia("(prefers-color-scheme: dark)").matches, "#8E8E93")}"/></svg>`)}`;
       const calMenu = d.createXULElement("menupopup");
       calMenu.id = "mcQuickCalMenu";
       panel.append(calMenu);
@@ -1318,19 +1385,12 @@ class EnhancerKalender {
             // Ende vor dem Beginn: ein Tag am Beginn
             const last = e && e >= s ? e : s;
             e = new Date(last.getFullYear(), last.getMonth(), last.getDate() + 1);
-          } else if (!e || e <= s) {
+          } else if (!e || instant(e) <= instant(s)) {
             e = plusMinutes(s, 60);
           }
           const zone = f.allDay.checked ? undefined : eventZone();
-          // (N19) fremde Zone: Stunde und Minute wörtlich aus dem Feld – der Weg über das Date des
-          // Rechners verschiebt Uhrzeiten, die es dort wegen der Zeitumstellung nicht gibt
-          const foreign = zone && zone.tzid != cal.dtz.defaultTimezone.tzid;
-          const wall = (dt, ti, fromField) => quickWallTime(dt, ti.value, foreign && fromField);
-          // fremde Zone: Ende „nach“ dem Beginn nach den getippten Feldern, nicht nach dem Date des Rechners
-          const lit = (di, ti) => `${di.value} ${ti.value}`;
-          const endTyped = foreign ? lit(f.endDate, f.endTime) > lit(f.startDate, f.startTime) : when(f.endDate, f.endTime) > s;
-          item.startDate = wall(toCal(s, f.allDay.checked, zone), f.startTime, true);
-          item.endDate = wall(toCal(foreign && endTyped ? when(f.endDate, f.endTime) : e, f.allDay.checked, zone), f.endTime, endTyped);
+          item.startDate = toCal(s, f.allDay.checked, zone);
+          item.endDate = toCal(e, f.allDay.checked, zone);
           const loc = f.location.value.trim();
           if (loc) {
             item.setProperty("LOCATION", loc);
@@ -1518,23 +1578,26 @@ class EnhancerKalender {
     try {
       const ts = w.TodayPane?.start;
       if ((anchor?.id == "todaypane-new-event-button" || anchor?.id == "mcTodayNew") && ts) {
-        day = new Date(ts.year, ts.month, ts.day, now.getHours(), now.getMinutes());
+        day = wallDateAt(ts.year, ts.month, ts.day, ...wallHM(now));
       }
     } catch {} // gewollt: Beginn der Today-Pane nicht lesbar, es gilt heute
     // ein anderer Tag als heute bleibt auch nach 23 Uhr dieser Tag (23:00 statt
     // 0:00 am Folgetag); heute – auch per „+“ der Today-Pane – wie bisher 0:00 am
     // Folgetag statt eines Beginns in der Vergangenheit (Datum vergleichen, die
     // Today-Pane liefert ein eigenes Date-Objekt)
-    const nextHour = Math.min(now.getHours() + 1, 23);
+    const nowHour = wallHM(now)[0];
+    const nextHour = Math.min(nowHour + 1, 23);
     const isToday = day.getFullYear() == now.getFullYear() && day.getMonth() == now.getMonth() && day.getDate() == now.getDate();
-    let start = new Date(day.getFullYear(), day.getMonth(), day.getDate(), isToday ? now.getHours() + 1 : nextHour, 0);
+    let start = wallDateAt(day.getFullYear(), day.getMonth(), day.getDate(), isToday ? nowHour + 1 : nextHour, 0);
     if (preset?.start) {
       start = preset.allDay
-        ? new Date(preset.start.getFullYear(), preset.start.getMonth(), preset.start.getDate(), nextHour, 0)
-        : new Date(preset.start);
+        ? wallDateAt(preset.start.getFullYear(), preset.start.getMonth(), preset.start.getDate(), nextHour, 0)
+        : preset.start;
     }
-    start = laterHour(start);
-    const end = plusMinutes(start, 60);
+    // (die gewählte Zeitzone steht hier noch nicht fest, es gilt Thunderbirds)
+    const tzid = cal.dtz.defaultTimezone.tzid;
+    start = zoneShift(tzid, start);
+    const end = zoneShift(tzid, start, 60);
     if (preset?.allDay) {
       f.allDay.checked = true;
       root.toggleAttribute("data-allday", true);
@@ -1588,10 +1651,10 @@ class EnhancerKalender {
         if (start && !f.allDay.checked) {
           const time = gd.createElementNS(X, "span");
           time.className = "mc-ghost-time";
-          time.textContent = fmtTime.format(start);
+          time.textContent = clockText(start);
           li.append(time);
         }
-        li.style.setProperty("--mc-ghost-color", f.calendar.value ? (cal.manager.getCalendarById(f.calendar.value)?.getProperty("color") || "#8E8E93") : "#8E8E93");
+        li.style.setProperty("--mc-ghost-color", calendarColor(f.calendar.value ? cal.manager.getCalendarById(f.calendar.value) : null, "#8E8E93"));
         // vorläufiger Termin ganztägig: hinter die schon vorhandenen Ganztagstermine des Tags (dorthin, wo Thunderbird
         // den echten Termin einsortiert), nicht an den Anfang der Liste – sonst stand er zuerst an der Stelle des
         // Ganztagstermins, der echte Termin danach darunter, und die Spitze des Dialogs zeigte auf die alte Stelle (Board Qe0ls)
@@ -1603,7 +1666,8 @@ class EnhancerKalender {
           // in der Tagesspalte an der Uhrzeit, eine Stunde hoch
           const ppm = ghostCell.pixelsPerMinute || 0.8;
           li.classList.add("mc-qc-ghost-timed");
-          li.style.insetBlockStart = `${(start.getHours() * 60 + start.getMinutes()) * ppm}px`;
+          const [h, min] = wallHM(start);
+          li.style.insetBlockStart = `${(h * 60 + min) * ppm}px`;
           li.style.height = `${60 * ppm}px`;
           ghostCell.eventsListElement?.append(li);
         } else {
@@ -1831,6 +1895,9 @@ class EnhancerKalender {
     // AGENDA_GAP unter den Rand (dort blendet der Schatten ein). Welcher Termin das ist, wird nur neu bestimmt, wenn
     // seine Zeile fort ist (Nachladen) oder ausdrücklich neu gestellt wird („Heute“, Tageswahl): Die Liste springt
     // nicht von selbst weiter, nur weil ein Termin endet
+    // Auch die erste Zeile eines Tages (heute wie jeder gewählte Tag) steht AGENDA_GAP unter dem Rand: zwischen zwei
+    // Tagen sind 14 px frei, der Schatten fällt in die Lücke, vom Vortag bleibt nichts sichtbar (gleiche Lücke wie in
+    // der Monatsansicht des Kalenders); am Listenanfang nie unter 0, im vergangenen Monat bleibt es am Ende
     const AGENDA_GAP = 12;
     let nowRow = null;
     const anchorSpot = fresh => {
@@ -1839,7 +1906,7 @@ class EnhancerKalender {
       const today = dayKey(cal.dtz.now()); // Thunderbirds Zeitzone, wie die Zeilen
       if (!first || key != today || (first.dateString || "").slice(0, 8) != today) {
         nowRow = null;
-        return { row: first, gap: 0 };
+        return { row: first, gap: AGENDA_GAP };
       }
       if (fresh || !nowRow?.isConnected) {
         const rows = [...agenda.querySelectorAll(":scope > li.agenda-listitem")].filter(li => (li.dateString || "").slice(0, 8) == today && li.item);
@@ -1854,10 +1921,10 @@ class EnhancerKalender {
         nowRow = at < 0 ? null : rows[at];
       }
       if (!nowRow || nowRow == first) {
-        return { row: first, gap: 0 };
+        return { row: first, gap: AGENDA_GAP };
       }
-      const inHalf = nowRow.getBoundingClientRect().bottom - first.getBoundingClientRect().top <= agenda.clientHeight / 2;
-      return inHalf ? { row: first, gap: 0 } : { row: nowRow, gap: AGENDA_GAP };
+      const inHalf = nowRow.getBoundingClientRect().bottom - first.getBoundingClientRect().top + AGENDA_GAP <= agenda.clientHeight / 2;
+      return inHalf ? { row: first, gap: AGENDA_GAP } : { row: nowRow, gap: AGENDA_GAP };
     };
     // vergangener Monat (‹): ans Ende, die letzten Termine zuerst sichtbar,
     // Älteres darüber (Entscheidung des Maintainers vom 5.11.2026)
@@ -3159,7 +3226,7 @@ class EnhancerKalender {
       // Fenster rund 300 px zu hoch (das Attribut schlägt die Regel in spaces.css)
       summary.removeAttribute("flex");
       summary.style.setProperty("flex", "none", "important");
-      root.style.setProperty("--mc-inv-cal", item.calendar?.getProperty("color") || "#A8C2E1");
+      root.style.setProperty("--mc-inv-cal", calendarColor(item.calendar));
       const partstat = () => dlg.attendee?.participationStatus || "NEEDS-ACTION";
 
       // graue Zeile oben: Kalendersymbol, nach einer Antwort deren Zeichen

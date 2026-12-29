@@ -102,8 +102,50 @@ test("Archiv: Urteil je Ordner – meldet der Server mehr Mails als lokal, kein 
   assert.equal(fehlt.ok, false);
   assert.equal(fehlt.reason, "count-mismatch");
   // am Server nur als gelöscht markiert (zählt dort mit, lokal nicht geführt): von außen dasselbe Bild, ebenso kein „✓“
-  // (Thunderbird gibt die Zahl der gelöschten der Erweiterung nicht heraus)
-  assert.equal(A.verdict({ ...voll, server: 16, source: 15, archived: 15, deleted: 1 }).ok, false);
+  // (solange nicht je Mail geklärt ist, ob sie dort gelöscht ist: absent fehlt oder ist null)
+  assert.equal(A.verdict({ ...voll, server: 16, source: 15, archived: 15, absent: null }).reason, "count-mismatch");
+});
+
+test("Archiv: Urteil je Ordner – sind die übrigen Mails am Server nachweislich nur als gelöscht markiert, „✓“; fehlt eine nicht gelöschte, nie", () => {
+  const { ArchiveAccount: A } = lade();
+  const mehr = { ...voll, server: 5, source: 3, archived: 3 };
+  const urteil = (live, deleted, uids) => A.verdict({ ...mehr,
+    absent: A.absentCount(live && { live: new Set(live), deleted: new Set(deleted) }, uids, 5) });
+  assert.equal(urteil([1, 2, 3], [4, 5], [1, 2, 3]).ok, true);
+  // eine nicht gelöschte fehlt lokal, auch wenn die Summen aufgehen (lokal noch eine, die am Server gelöscht markiert ist)
+  assert.equal(urteil([1, 2, 3, 5], [4], [1, 2, 3]).reason, "missing");
+  assert.equal(urteil([1, 2, 5], [3, 4], [1, 2, 3]).reason, "missing");
+  // unvollständige oder gescheiterte Antwort, unbekannte UIDs, eine Mail in beiden Antworten: kein „✓“
+  assert.equal(urteil([1, 2, 3], [4], [1, 2, 3]).reason, "count-mismatch");
+  assert.equal(urteil([1, 2, 3], [3, 4], [1, 2, 3]).reason, "count-mismatch");
+  assert.equal(urteil(null, null, [1, 2, 3]).reason, "count-mismatch");
+  assert.equal(urteil([1, 2, 3], [4, 5], [undefined, 0, 0]).reason, "missing");
+  // die übrigen Gründe gelten weiter
+  assert.equal(A.verdict({ ...mehr, absent: 0, archived: 2 }).reason, "missing");
+  assert.equal(A.verdict({ ...mehr, absent: 0, partial: 1 }).reason, "partial");
+});
+
+test("Archiv: UID einer lokalen Mail – der Schlüssel zählt nur in der ESR 153, danach nur uidOnServer", () => {
+  const { ArchiveAccount: A } = lade();
+  assert.equal(A.serverUid({ uidOnServer: 0, messageKey: 7 }, "153.9.0"), 7);
+  assert.equal(A.serverUid({ uidOnServer: 0, messageKey: 7 }, "162.0.1"), 0);
+  assert.equal(A.serverUid({ uidOnServer: 9, messageKey: 7 }, "163.0"), 9);
+});
+
+test("Archiv: Adresse der Suche am Server – maskiert wie in Thunderbird, nie mit „>“ im Ordnernamen; Trefferzeile", () => {
+  const { ArchiveAccount: A } = lade();
+  const f = { user: "halo@example.invalid", host: "127.0.0.1", port: 143, name: "INBOX", delimiter: "/" };
+  assert.equal(A.imapSpec(f, "search>UID", "SEARCH UNDELETED"),
+    "imap://halo%40example.invalid@127.0.0.1:143/search>UID>%2FINBOX>SEARCH%20UNDELETED");
+  assert.equal(A.imapSpec(f, "liteselect"), "imap://halo%40example.invalid@127.0.0.1:143/liteselect>%2FINBOX");
+  assert.match(A.imapSpec({ ...f, name: "A/B C" }, "liteselect"), />%2FA%2FB%20C$/);
+  assert.match(A.imapSpec({ ...f, name: "A.B/C", delimiter: "." }, "liteselect"), />\.A\.B%5EC$/);
+  for (const x of [{ name: "A>B" }, { name: "" }, { delimiter: ">" }, { delimiter: "" }]) {
+    assert.equal(A.imapSpec({ ...f, ...x }, "liteselect"), null);
+  }
+  eq(A.searchUids("* SEARCH 2 5 19\r\n"), [2, 5, 19]);
+  eq(A.searchUids("* SEARCH 2 5 (MODSEQ 917)"), [2, 5]);
+  eq(A.searchUids("* SEARCH"), []);
 });
 
 test("Archiv: Urteil je Ordner – unvollständig geladene Mails, zu kleine Kopien, Kopierfehler, Fehlendes, Stopp", () => {

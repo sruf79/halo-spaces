@@ -72,6 +72,29 @@ function monthTitle(key) {
     return "";
   }
 }
+// Mausrad mit Rasten: jede Raste setzt ein Ziel, das Raster gleitet hin (designer 25.12.2026; vorher sprang es je Raste
+// in einem einzigen Bild). Kritisch gedämpfte Feder: sanfter Anlauf, kein Überschwingen, nach rund 0,2 s zu 95 % da
+const MULTIWEEK_WHEEL_LINE = 18; // eine Zeile in Pixeln: etwa eine Textzeile
+const MULTIWEEK_WHEEL_OMEGA = 25; // je Sekunde
+// Weg einer Raste in Pixeln. Windows meldet je Raste die doppelte Zeilenzahl (Vorgabe 6 statt 3): dort zählt eine Zeile
+// halb, die in Windows eingestellte Zeilenzahl wirkt weiter
+function wheelNotch(deltaY, page, rowH) {
+  const line = Services.appinfo.OS == "WINNT" ? MULTIWEEK_WHEEL_LINE / 2 : MULTIWEEK_WHEEL_LINE;
+  return deltaY * (page ? rowH : line);
+}
+// Feder nach dt Sekunden, genau gerechnet (60 und 120 Bilder je Sekunde ergeben dieselbe Bewegung): rest = Weg bis zum
+// Ziel, v = Geschwindigkeit in Pixeln je Sekunde
+function wheelSpring(rest, v, dt) {
+  const w = MULTIWEEK_WHEEL_OMEGA, c = w * rest - v, e = Math.exp(-w * dt);
+  return { rest: (rest + c * dt) * e, v: (v + w * c * dt) * e };
+}
+// Um so viele Tage muss der gewählte Tag weiter, damit er in einer der weeks sichtbaren Wochen ab first liegt: 0, wenn er
+// es schon tut, sonst derselbe Wochentag in der obersten
+function dayIntoView(day, first, weeks) {
+  const utc = d => Date.UTC(d.year, d.month, d.day);
+  const row = Math.floor((utc(day) - utc(first)) / 6048e5);
+  return row < 0 || row >= weeks ? -7 * row || 0 : 0;
+}
 // Schritt 3/6: pixelgenau scrollen wie Apple Kalender (Mausrad und Trackpad
 // gleich), nach dem Scrollen weich auf die nächstgelegene ganze Woche
 // einrasten. Schwung erst in 5/6. Nacharbeit nach Rückmeldung (5.11.2026,
@@ -90,7 +113,6 @@ function monthTitle(key) {
 // über die Hälfte des Vorrats verbraucht ist, im Leerlauf. Termine werden
 // schon kurz nach dem Start von Thunderbird für ein halbes Jahr vorab abgefragt
 function hookMultiweekScroll(mv, win, B) {
-  const LINE = 18; // eine Zeile am Mausrad mit Rasten in Pixeln: etwa eine Textzeile
   // pos: Verschiebung gegen den geladenen Bereich; moved: alles, was seit
   // dem Öffnen um ganze Wochen weitergerückt wurde (für das Standbild)
   let pos = 0, moved = 0, idle = 0, anim = 0, frame = 0, rowCache = 0, mask = null, wheelAt = -1e9;
@@ -552,22 +574,32 @@ function hookMultiweekScroll(mv, win, B) {
   // geladenen) setzen: Überschrift, Pfeile und gewählter Tag folgen
   const show = k => {
     const base = mv.__mcVisible;
-    if (k == vis || !base) {
+    if (!base) {
       return;
     }
     try {
       const s = base[0].clone(), e = base[1].clone();
       s.day += 7 * k;
       e.day += 7 * k;
-      mv.rangeStartDate = s;
-      mv.rangeEndDate = e;
-      if (mv.isVisible()) {
-        (win.wrappedJSObject || win).calendarNavigationBar?.setDateRange(s, e);
+      if (k != vis) {
+        mv.rangeStartDate = s;
+        mv.rangeEndDate = e;
+        if (mv.isVisible()) {
+          (win.wrappedJSObject || win).calendarNavigationBar?.setDateRange(s, e);
+        }
       }
+      // der gewählte Tag rückt mit und liegt in Ruhe immer in einer sichtbaren Woche. Vorher blieb sein Abstand zur
+      // obersten Woche für immer gleich: ein Klick in die oben angeschnittene Woche (möglich, seit das Mausrad mitten in
+      // einer Woche ruht) ließ ihn bei jedem weiteren Scrollen eine Woche über dem Bild
       const sel = mv.selectedDay;
       if (sel) {
-        sel.day += 7 * (k - vis);
-        mv.selectedDay = sel;
+        const by = 7 * (k - vis);
+        sel.day += by;
+        const into = dayIntoView(sel, s, mv.weeksInView || 4);
+        if (by || into) {
+          sel.day += into;
+          mv.selectedDay = sel;
+        }
       }
     } catch (e) {
       log("multiweek show error", String(e).slice(0, 120));
@@ -640,6 +672,7 @@ function hookMultiweekScroll(mv, win, B) {
     const weeks = Math.trunc(pos / h);
     if (weeks) {
       pos -= weeks * h;
+      goal -= weeks * h; // (gleitet das Raster gerade: Ziel mit versetzt, Geschwindigkeit bleibt)
       moved += weeks * h;
       shift(weeks);
     }
@@ -722,6 +755,65 @@ function hookMultiweekScroll(mv, win, B) {
     show(Math.round(pos / rowH()));
     calm();
   };
+  // Ziel des Mausrads (NaN: es gleitet nichts), Geschwindigkeit in px/s und Zeit des letzten Bildes
+  let goal = NaN, speed = 0, stepAt = 0;
+  // Lage auf ganze Gerätepixel, nie gegen die Richtung dir
+  const toPixel = (to, dir) => {
+    const dpr = win.devicePixelRatio || 1, base = B * rowH();
+    let p = Math.round((base + to) * dpr);
+    if (dir && (p / dpr - base - pos) * dir < 0) {
+      p += dir;
+    }
+    pos = p / dpr - base;
+  };
+  const wheelStep = now => {
+    // (Zeitstempel des Bildes kann vor dem der Raste liegen. Höchstens 50 ms je Bild: ein Neuaufbau hält ein Bild auf,
+    // danach soll das Raster weitergleiten statt zu springen)
+    const dt = Math.max(0, Math.min(50, now - stepAt)) / 1000;
+    stepAt = Math.max(stepAt, now);
+    const dir = Math.sign(goal - pos), next = wheelSpring(goal - pos, speed, dt);
+    if (Math.abs(next.rest) < 0.5) {
+      toPixel(goal, dir);
+      goal = NaN;
+      speed = 0;
+      anim = 0;
+      paint();
+      rest();
+      return;
+    }
+    speed = next.v;
+    // (nie über die geladenen Wochen hinaus, bis der Neuaufbau im nächsten Bild weiterrückt)
+    pos = Math.max(-B * rowH(), Math.min(B * rowH(), goal - next.rest));
+    reserve();
+    paint();
+    anim = win.requestAnimationFrame(wheelStep);
+  };
+  // eine Raste um dy: in dieselbe Richtung kommt der Weg zum Ziel dazu, die Bewegung läuft ohne Neustart weiter; in die
+  // Gegenrichtung verfällt der restliche Weg, es geht ab der gezeigten Lage zurück
+  const wheelTo = dy => {
+    const on = goal == goal;
+    if (!on || (goal - pos) * dy < 0) {
+      goal = pos;
+      speed = 0;
+    }
+    goal += dy;
+    mv.__mcDir = Math.sign(dy);
+    moving();
+    if (!on) {
+      stepAt = win.performance.now();
+      anim = win.requestAnimationFrame(wheelStep);
+    }
+  };
+  // Klick, Ziehen eines Termins oder ein Finger, während das Raster nach einer Raste gleitet: sofort an der gezeigten
+  // Lage anhalten
+  const wheelStop = () => {
+    if (goal == goal) {
+      halt();
+      toPixel(pos, 0);
+      paint();
+      rest();
+    }
+  };
   // Geschwindigkeit (px/ms) aus den Bewegungen der letzten 100 ms vor dem
   // Ende; 0, wenn zu langsam oder von einem Mausrad
   let samples = [];
@@ -736,12 +828,15 @@ function hookMultiweekScroll(mv, win, B) {
     return Math.abs(v) >= 0.4 ? v : 0;
   };
   // vor jeder Bewegung von Hand: laufendes Einrasten und geplanten Neuaufbau anhalten
-  const halt = () => {
+  // (glides: das Gleiten nach einer Raste läuft weiter, die nächste Raste kommt dazu)
+  const halt = (glides = false) => {
     wheelAt = win.performance.now();
     unpark();
-    if (anim) {
+    if (anim && !(glides && goal == goal)) {
       win.cancelAnimationFrame(anim);
       anim = 0;
+      goal = NaN;
+      speed = 0;
     }
     if (later) {
       (win.cancelIdleCallback || win.clearTimeout).call(win, later);
@@ -757,6 +852,10 @@ function hookMultiweekScroll(mv, win, B) {
     mv.__mcDir = Math.sign(dy);
     pos += dy;
     moving();
+    reserve();
+    schedule();
+  };
+  const reserve = () => {
     // Vorrat fast aufgebraucht (eine Woche Rest): jetzt schon weiterrücken –
     // Standbild in diesem Bild, Neuaufbau im nächsten (beides in einem Bild
     // ließ es länger als zwei Bildwechsel stehen)
@@ -767,7 +866,6 @@ function hookMultiweekScroll(mv, win, B) {
         settle();
       });
     }
-    schedule();
   };
   const onWheel = event => {
     if (!active() || event.ctrlKey || event.altKey || event.metaKey || !event.deltaY) {
@@ -779,16 +877,22 @@ function hookMultiweekScroll(mv, win, B) {
     if (touch) {
       return;
     }
-    halt();
-    const h = rowH();
-    // Mausrad mit Rasten (Zeilen bzw. Seiten): nur um den Weg der Raste weiter
+    // Mausrad mit Rasten (Zeilen bzw. Seiten): nur um den Weg der Raste weiter, gleitend; bei „Bewegung reduzieren“ sofort
     if (event.deltaMode != event.DOM_DELTA_PIXEL) {
+      halt(true);
       free = true;
       samples = [];
-      move(event.deltaY * (event.deltaMode == event.DOM_DELTA_PAGE ? h : LINE));
-      idle = win.setTimeout(rest, 160);
+      const dy = wheelNotch(event.deltaY, event.deltaMode == event.DOM_DELTA_PAGE, rowH());
+      if (motionMs(200) > 1) {
+        wheelTo(dy);
+      } else {
+        halt();
+        move(dy);
+        idle = win.setTimeout(rest, 160);
+      }
       return;
     }
+    halt();
     free = false;
     // nur Pixel-Bewegungen (Trackpad) tragen Schwung
     samples = [...samples.slice(-12), { t: event.timeStamp, dy: event.deltaY }];
@@ -808,6 +912,7 @@ function hookMultiweekScroll(mv, win, B) {
   const TOUCH_SLOP = 6;
   let touch = null;
   const onTouchDown = event => {
+    wheelStop();
     if (event.pointerType != "touch" || !event.isPrimary || touch || !active()) {
       return;
     }
@@ -919,6 +1024,8 @@ function hookMultiweekScroll(mv, win, B) {
       if (anim) {
         win.cancelAnimationFrame(anim);
         anim = 0;
+        goal = NaN;
+        speed = 0;
       }
       // gleicher geladener Bereich (z. B. „Today“ nach Scrollen innerhalb des
       // Vorrats): Thunderbird baut dann nicht neu auf, das Raster stünde ohne
@@ -1557,8 +1664,20 @@ function hookMultiweekBuffer(mv, restorers) {
   };
   mv.__mcPreload = preload;
   const stopScroll = hookMultiweekScroll(mv, win, B);
+  // Mini-Kalender: Monat des gewählten Tags. Thunderbird gibt ihm den Monat mit den meisten Tagen im Bereich der Ansicht
+  // mit – hier samt Puffer-Wochen, also den ersten langen Monat darin: der 5. November stand so im Oktober
+  const mini = win.document.getElementById("calMinimonth");
+  const selectDate = mini?.selectDate;
+  if (selectDate) {
+    mini.selectDate = function (date, main) {
+      return selectDate.call(this, date, win.currentView?.() == mv ? undefined : main);
+    };
+  }
   restorers?.push(() => {
     stopScroll();
+    if (selectDate) {
+      delete mini.selectDate;
+    }
     dropQueue(mv);
     delete mv.__mcFlush;
     delete mv.__mcPending;
@@ -1884,7 +2003,7 @@ function appleEventLayout(win) {
     stripe.style.height = `${Math.max(0, last.getBoundingClientRect().bottom - first.getBoundingClientRect().top - 12)}px`;
     let color = "";
     try {
-      color = win.getCurrentCalendar?.()?.getProperty("color") || "";
+      color = calendarColor(win.getCurrentCalendar?.(), "");
     } catch {}
     stripe.style.backgroundColor = color || "var(--mt-accent)";
     // dieselbe Farbe für das gewählte Feld der Uhrzeit (.mc-time-seg)
@@ -2249,6 +2368,8 @@ function endTimeList(win, dtp, edit) {
   return list;
 }
 
+let endListCount = 0;
+
 // Liste der Endzeit für ein Uhrzeitfeld (Termin-Dialog und Schnellfenster):
 // io.start()/io.end() liefern die Zeitpunkte, io.set(t) setzt das Ende,
 // io.usable() sagt, ob die Liste gerade passt (nicht ganztägig); host: das
@@ -2260,17 +2381,21 @@ function endTimeMenu(win, edit, io, host = null) {
   const list = doc.createXULElement("menupopup");
   list.className = "mc-end-list";
   list.setAttribute("ignorekeys", "true");
+  list.id = `mc-end-list-${++endListCount}`; // ids der Zeilen für Vorleser
   (host || doc.querySelector("popupset") || doc.documentElement).append(list);
   const fill = () => {
     const start = io.start(), end = io.end();
     list.replaceChildren();
     for (let k = 1; k <= 6; k++) {
-      const t = new Date(start.getTime() + k * 30 * 60000);
+      // (io.plus/instant/label: Schnellfenster rechnet in seiner Zeitzone)
+      const t = io.plus ? io.plus(start, k * 30) : new Date(start.getTime() + k * 30 * 60000);
       const item = doc.createXULElement("menuitem");
+      item.id = `${list.id}-${k}`;
       item.setAttribute("type", "checkbox");
-      item.setAttribute("label", fmt.format(t));
+      item.setAttribute("label", io.label ? io.label(t) : fmt.format(t));
       item.setAttribute("acceltext", durationText(k * 30));
-      if (t.getTime() == end?.getTime()) {
+      const at = io.instant || (x => x.getTime());
+      if (end && at(t) == at(end)) {
         item.setAttribute("checked", "true");
       }
       item.addEventListener("command", () => io.set(t));
@@ -2307,7 +2432,24 @@ function endTimeMenu(win, edit, io, host = null) {
   let perTaste = false; // Liste mit Alt+↓ geöffnet: nur dann gehören Pfeile und Eingabetaste der Liste
   function zeigeAktiv() {
     [...list.children].forEach((m, i) => (i == aktiv ? m.setAttribute("_moz-menuactive", "true") : m.removeAttribute("_moz-menuactive")));
+    // Vorleser: das Feld mit dem Fokus nennt die gewählte Zeile
+    nenne(list.children[aktiv]?.id);
   }
+  function nenne(id) {
+    for (const seg of edit.box.querySelectorAll(".mc-time-seg")) {
+      if (id && seg == doc.activeElement) {
+        seg.setAttribute("aria-activedescendant", id);
+      } else {
+        seg.removeAttribute("aria-activedescendant");
+      }
+    }
+  }
+  // zu (Wahl, Esc, Klick daneben, Fokus weg): keine Zeile mehr
+  list.addEventListener("popuphidden", event => {
+    if (event.target == list && list.state == "closed") {
+      nenne(null);
+    }
+  });
   edit.box.addEventListener("keydown", event => {
     const offen = list.state == "open";
     if (event.key == "ArrowDown" && event.altKey && !offen && list.state != "showing" && io.usable()) {
@@ -2461,6 +2603,10 @@ function afterInputBoxValue(picker, fn) {
 // Speichern läuft, schließt quietWriteError() dieses Fenster für diesen Kalender gleich wieder; die Erinnerung
 // führt Thunderbird danach selbst als erledigt (Liste der ignorierten Erinnerungen). Fehler bei Änderungen des
 // Nutzers zeigt Thunderbird wie bisher.
+// Ist der Termin (oder seine Serie) gerade in einem Bearbeiten-Fenster offen, kommt die Mitteilung wie sonst, „erledigt“
+// wird aber erst nach dem Schließen in den dann aktuellen Termin geschrieben (hold, release): sonst fragt Thunderbird
+// im Fenster nach fremden Änderungen und verwirft auf Wunsch die Eingabe. Wird Thunderbird vorher beendet, meldet sich
+// die Erinnerung nach dem Neustart noch einmal.
 // alerts: Mitteilungsdienst (Tests setzen einen eigenen)
 const ALARM_SHOW_PREF = "calendar.alarms.show";
 const AlarmAlerts = {
@@ -2481,6 +2627,14 @@ const AlarmAlerts = {
   KEEP_LATE_MS: 1500,
   // weiter voraus stellt halo.spaces keine eigenen Zeitgeber (Thunderbird lädt seine Erinnerungen regelmäßig neu)
   KEEP_AHEAD_MS: 6 * 3600 * 1000,
+  // zurückgestelltes „erledigt“ (Bearbeiten-Fenster offen): Schlüssel → { item, alarm, snooze, zu }
+  pending: new Map(),
+  pendingTimer: null,
+  PENDING_MS: 1000,
+  // ohne Kalender: auch nach einem Wechsel des Kalenders im Fenster dieselbe Erinnerung
+  pendingKey(item, alarm) {
+    return `${item.id}|${item.recurrenceId?.nativeTime ?? ""}|${alarm.icalString}`;
+  },
   key(item, alarm) {
     return `${item.hashId}|${alarm.icalString}`;
   },
@@ -2528,6 +2682,36 @@ const AlarmAlerts = {
       this.own.set(key, timer);
     }
   },
+  // der Termin bzw. das Vorkommen, wie es jetzt im Kalender steht; null, wenn es das nicht mehr gibt
+  async current(calendar, item) {
+    const fresh = await calendar.getItem(item.id);
+    if (!fresh || !item.recurrenceId) {
+      return fresh || null;
+    }
+    const info = fresh.recurrenceInfo;
+    const rid = item.recurrenceId;
+    // getOccurrenceFor liefert auch für gelöschte Tage ein Vorkommen: nur, wenn es noch besteht
+    // (Ausnahme für diesen Tag oder Treffer im Bereich von einer Sekunde)
+    let besteht = false;
+    try {
+      if (info?.getExceptionFor?.(rid)) {
+        besteht = true;
+      } else if (info) {
+        // Bereich eine Sekunde (ganztägig: einen Tag) vor bis nach dem Vorkommen, ohne Höchstzahl: bei reinem Datum
+        // wirkt „second += 1“ nicht, bei Anfang = Ende und bei Höchstzahl 1 findet Thunderbird das Vorkommen nicht
+        const { cal } = ChromeUtils.importESModule("resource:///modules/calendar/calUtils.sys.mjs");
+        const von = rid.clone();
+        const bis = rid.clone();
+        von.addDuration(cal.createDuration(rid.isDate ? "-P1D" : "-PT1S"));
+        bis.addDuration(cal.createDuration(rid.isDate ? "P1D" : "PT1S"));
+        besteht = (info.getOccurrences(von, bis, 0) || []).some(o => o.recurrenceId && o.recurrenceId.compare(rid) == 0);
+      }
+    } catch (e) {
+      log("alarm occurrence check error", String(e).slice(0, 120));
+      besteht = true;
+    }
+    return besteht ? info.getOccurrenceFor(rid) || null : null;
+  },
   // eigener Zeitgeber abgelaufen: nur melden, wenn Thunderbird es nicht selbst getan hat und den Termin samt
   // dieser Erinnerung noch gibt (gelöscht, abgesagt, Kalender aus oder Erinnerung geändert: nichts)
   async fire(key, item, alarm) {
@@ -2538,32 +2722,7 @@ const AlarmAlerts = {
     if (!calendar || calendar.getProperty("disabled") || calendar.getProperty("suppressAlarms")) {
       return;
     }
-    let fresh = await calendar.getItem(item.id);
-    if (fresh && item.recurrenceId) {
-      const info = fresh.recurrenceInfo;
-      const rid = item.recurrenceId;
-      // getOccurrenceFor liefert auch für gelöschte Tage ein Vorkommen: nur melden, wenn es noch besteht
-      // (Ausnahme für diesen Tag oder Treffer im Bereich von einer Sekunde)
-      let besteht = false;
-      try {
-        if (info?.getExceptionFor?.(rid)) {
-          besteht = true;
-        } else if (info) {
-          // Bereich eine Sekunde (ganztägig: einen Tag) vor bis nach dem Vorkommen, ohne Höchstzahl: bei reinem Datum
-          // wirkt „second += 1“ nicht, bei Anfang = Ende und bei Höchstzahl 1 findet Thunderbird das Vorkommen nicht
-          const { cal } = ChromeUtils.importESModule("resource:///modules/calendar/calUtils.sys.mjs");
-          const von = rid.clone();
-          const bis = rid.clone();
-          von.addDuration(cal.createDuration(rid.isDate ? "-P1D" : "-PT1S"));
-          bis.addDuration(cal.createDuration(rid.isDate ? "P1D" : "PT1S"));
-          besteht = (info.getOccurrences(von, bis, 0) || []).some(o => o.recurrenceId && o.recurrenceId.compare(rid) == 0);
-        }
-      } catch (e) {
-        log("alarm occurrence check error", String(e).slice(0, 120));
-        besteht = true;
-      }
-      fresh = besteht ? info.getOccurrenceFor(rid) || null : null;
-    }
+    const fresh = await this.current(calendar, item);
     // erledigte Aufgaben melden nicht (wie Thunderbird)
     if (!fresh || fresh.status == "CANCELLED" || fresh.isCompleted || this.seen.has(key)) {
       return;
@@ -2575,8 +2734,75 @@ const AlarmAlerts = {
     }
     this.onAlarm(fresh, same);
   },
+  // steht der Termin oder seine Serie gerade in einem Bearbeiten-Fenster? (Termine öffnen sich nie im Tab, siehe
+  // CAL_FIXED_PREFS; die Zusammenfassung zum Ansehen speichert nichts und hat einen anderen Fenstertyp)
+  editing(item) {
+    try {
+      for (const win of Services.wm.getEnumerator("Calendar:EventDialog")) {
+        const shown = win.document.getElementById("calendar-item-panel-iframe")?.contentWindow?.calendarItem
+          || win.arguments?.[0]?.calendarEvent;
+        if (!win.closed && shown?.id == item.id) {
+          return true;
+        }
+      }
+    } catch (e) {
+      log("alarm editor check error", String(e).slice(0, 120));
+    }
+    return false;
+  },
+  // Wert des Aufschiebens („Snooze“) für diesen Termin bzw. dieses Vorkommen
+  snoozeOf(item) {
+    const name = item.recurrenceId ? `X-MOZ-SNOOZE-TIME-${item.recurrenceId.nativeTime}` : "X-MOZ-SNOOZE-TIME";
+    return String((item.parentItem || item).getProperty(name) ?? "");
+  },
+  hold(item, alarm) {
+    this.pending.set(this.pendingKey(item, alarm), { item, alarm, snooze: this.snoozeOf(item), zu: 0 });
+    this.pendingTimer ??= setTimeout(() => this.release(), this.PENDING_MS);
+  },
+  // zurückgestellte „erledigt“ schreiben, sobald das Fenster zu ist
+  async release() {
+    for (const [key, held] of [...this.pending]) {
+      try {
+        if (this.editing(held.item)) {
+          held.zu = 0;
+          continue;
+        }
+        // erst beim zweiten Mal: Thunderbird speichert noch, während das Fenster schon zu ist
+        if (++held.zu < 2) {
+          continue;
+        }
+        const own = held.item.calendar;
+        let fresh = await this.current(own, held.item);
+        if (!fresh) {
+          // im Fenster in einen anderen Kalender verschoben?
+          const { cal } = ChromeUtils.importESModule("resource:///modules/calendar/calUtils.sys.mjs");
+          for (const other of cal.manager.getCalendars()) {
+            if (other.id != own.id && !other.getProperty("disabled") && (fresh = await this.current(other, held.item))) {
+              break;
+            }
+          }
+        }
+        // inzwischen abgeschaltet oder wieder geöffnet: liegen lassen
+        if (this.pending.get(key) != held || (fresh && this.editing(fresh))) {
+          continue;
+        }
+        // gelöscht: nichts zu schreiben; inzwischen neu aufgeschoben: das Aufschieben nicht wieder entfernen
+        if (fresh && this.snoozeOf(fresh) == held.snooze) {
+          await this.dismiss(fresh, held.alarm);
+        }
+      } catch (e) {
+        log("alarm held dismiss error", String(e).slice(0, 120));
+      }
+      this.pending.delete(key);
+    }
+    this.pendingTimer = this.observer && this.pending.size ? setTimeout(() => this.release(), this.PENDING_MS) : null;
+  },
   // wie „Dismiss“ im Erinnerungsfenster (wiederholte Termine: nur dieses Vorkommen)
   dismiss(item, alarm) {
+    if (this.editing(item)) {
+      this.hold(item, alarm);
+      return Promise.resolve();
+    }
     try {
       this.keep(item, alarm);
     } catch (e) {
@@ -2595,7 +2821,9 @@ const AlarmAlerts = {
       log("alarm dismiss error", String(e).slice(0, 120));
     }
     // Kalender mit Offline-Kopie melden den Fehler erst nach der Antwort: zwei Sekunden Nachlauf
-    Promise.resolve(job).catch(e => log("alarm dismiss error", String(e).slice(0, 120))).finally(() => setTimeout(done, 2000));
+    const written = Promise.resolve(job).catch(e => log("alarm dismiss error", String(e).slice(0, 120)));
+    written.finally(() => setTimeout(done, 2000));
+    return written;
   },
   // Thunderbirds Fehlerfenster (calendar-error-prompt) zu einem Schreibfehler, den das eigene Speichern ausgelöst
   // hat: nach dem Laden schließen (erst dann vergisst Thunderbird die Meldung wieder und zeigt die nächste gleiche)
@@ -2648,8 +2876,10 @@ const AlarmAlerts = {
         };
         // (U13bA) auch Wecker, die Thunderbird schon vor halo.spaces gestellt hat: weder Ton noch Fenster
         const fired = svc.__mcAlarmFired = svc.alarmFired;
+        // Speichern im Fenster stellt die Wecker neu: eine schon gemeldete, noch nicht vermerkte Erinnerung bleibt still
         svc.alarmFired = function (item, alarm) {
-          return isTaskArchived(item?.parentItem || item) ? undefined : fired.call(this, item, alarm);
+          return isTaskArchived(item?.parentItem || item) || AlarmAlerts.pending.has(AlarmAlerts.pendingKey(item, alarm))
+            ? undefined : fired.call(this, item, alarm);
         };
       }
     } catch (e) {
@@ -2682,6 +2912,11 @@ const AlarmAlerts = {
     }
     this.own.clear();
     this.seen.clear();
+    // Zurückgestelltes verwerfen: beim Abschalten ist das Fenster meist noch offen (Schreiben brächte die Rückfrage) oder
+    // Thunderbird beendet sich; die Erinnerung bleibt dann wie ohne halo.spaces offen und kommt wieder
+    clearTimeout(this.pendingTimer);
+    this.pendingTimer = null;
+    this.pending.clear();
     if (this.showBefore != null) {
       Services.prefs.getDefaultBranch("").setBoolPref(ALARM_SHOW_PREF, this.showBefore);
       this.showBefore = null;
@@ -2704,6 +2939,10 @@ const AlarmAlerts = {
     }
     // (U13bA, designer 25.12.2026) archivierte Aufgaben erinnern nicht – unterdrückt, nicht gelöscht
     if (isTaskArchived(item.parentItem || item)) {
+      return;
+    }
+    // schon gemeldet, „erledigt“ wartet auf das Schließen des Fensters
+    if (this.pending.has(this.pendingKey(item, alarm))) {
       return;
     }
     // dieselbe Erinnerung nur einmal melden (Thunderbird und der eigene Zeitgeber, siehe keep())
@@ -3985,7 +4224,7 @@ const CalSearch = {
         row.setAttribute("tabindex", "-1");
         row.__mcItem = e.item;
         const icon = el("mc-cal-search-icon");
-        icon.style.setProperty("--mc-cal-color", e.item.calendar?.getProperty("color") || "#007AFF");
+        icon.style.setProperty("--mc-cal-color", calendarColor(e.item.calendar));
         let time = tr("all-day");
         if (!e.allDay) {
           try {

@@ -16191,14 +16191,16 @@ def calendar_checks(m, results):
             const rowH = parseFloat(mv.style.getPropertyValue("--mc-mw-row"));
             const nextFrame = () => new Promise(r => w.requestAnimationFrame(() => w.requestAnimationFrame(r)));
             const moved = () => Math.round(t0 - top(first));
-            // eine Raste: ein Stück im nächsten Bild; auch nach der Ruhe (länger als die Wartezeit des Einrastens) weder
-            // weiter noch zurück, Bereich unverändert
-            wheel(1, 1); await nextFrame(); out.oneNotch = { moved: moved(), rowH: Math.round(rowH) };
+            // eine Raste: gleitet um ihren Weg (Lage nach dem Ende des Gleitens); auch nach der Ruhe (länger als die
+            // Wartezeit des Einrastens) weder weiter noch zurück, Bereich unverändert. Unter Windows zählt eine Zeile halb
+            const zeile = Services.appinfo.OS == "WINNT" ? 2 : 1;
+            const steht = async () => { await bis(() => !mv.__mcScrollBusy(), "Gleiten zu Ende", 5000); await nextFrame(); };
+            wheel(zeile, 1); await steht(); out.oneNotch = { moved: moved(), rowH: Math.round(rowH) };
             await ruhig(900); Object.assign(out.oneNotch, { later: moved(), range: iso(mv.rangeStartDate) == range0 });
             // zehn schnelle Rasten: alle kommen an (11 Rasten), kein Einrasten danach, Überschrift folgt der Woche,
             // die am meisten im Bild ist
-            for (let i = 0; i < 10; i++) wheel(1, 1);
-            await nextFrame();
+            for (let i = 0; i < 10; i++) wheel(zeile, 1);
+            await steht();
             out.fast = { rowH: Math.round(rowH), moved: moved() };
             await ruhig(900); out.fast.later = moved();
             out.fast.shown = Math.round((mv.rangeStartDate.nativeTime - first.nativeTime) / 6048e8);
@@ -16453,7 +16455,8 @@ def calendar_checks(m, results):
             out.on = await run(0, 40);
             out.late = await run(0, 40, 20);
             // zehn Mausrad-Rasten: genau ihr Weg (je 18 px), weder Schwung noch Einrasten (Maintainer 22.12.2026)
-            out.wheel = await run(1, 1);
+            // (unter Windows zählt eine Zeile halb)
+            out.wheel = await run(1, Services.appinfo.OS == "WINNT" ? 2 : 1);
           } finally {
             w.switchToView("week"); await ruhig(400);
           }
@@ -16466,6 +16469,118 @@ def calendar_checks(m, results):
               and lt.get("frames", 0) >= 12 and lt.get("lead", 0) < 0)
         return ok, f"{res}"
     check("Kalender: Mehrwochen-Ansicht scrollen 5/6 – Schwung nach dem Wischer (immer an), läuft ohne Zucken aus, Endlage auf einer Wochengrenze, Mausrad ohne Schwung und ohne Einrasten", multiweek_momentum, results)
+
+    def multiweek_wheel_glide():
+        # Mausrad mit Rasten gleitet (designer 25.12.2026; vorher je Raste ein Sprung in einem einzigen Bild). Lage je Bild
+        # mitgelesen, geprüft an Bildern und Wegen statt an Zeiten (halo.spaces rechnet höchstens 50 ms je Bild, eine
+        # Raste braucht also auch auf langsamen Rechnern mehrere Bilder). Lage = geladener Bereich in Wochen mal
+        # Wochenhöhe plus Verschiebung, damit sie über einen Neuaufbau weiterzählt.
+        # one: eine Raste; ten: zehn Rasten, jedes zweite Bild eine; turn: Gegenrichtung mitten im Gleiten; far: über das
+        # Ende des Vorrats (Neuaufbau); pad, click: Trackpad bzw. Maustaste mitten im Gleiten; still: „Bewegung reduzieren“
+        res = m.js(CAL_CHECK_JS + r"""
+          await toCalendar(); w.switchToView("multiweek"); await ruhig(800);
+          const mv = d.getElementById("multiweek-view").wrappedJSObject || d.getElementById("multiweek-view");
+          const out = {}, P = "ui.prefersReducedMotion";
+          try {
+            Services.prefs.setIntPref(P, 0); await bis(() => !w.matchMedia("(prefers-reduced-motion: reduce)").matches, "Bewegung normal");
+            const frame = () => new Promise(r => w.requestAnimationFrame(r));
+            const rowH = parseFloat(mv.style.getPropertyValue("--mc-mw-row")), s0 = mv.startDate.clone();
+            const lage = () => Math.round((mv.startDate.nativeTime - s0.nativeTime) / 6048e8) * rowH + mv.__mcScrollPos();
+            const box = () => mv.monthbody.querySelector("calendar-month-day-box");
+            const rad = (deltaY, deltaMode) => box().dispatchEvent(new w.WheelEvent("wheel", { bubbles: true, cancelable: true, deltaY, deltaMode }));
+            // eine Raste mit der Vorgabe des Systems: 54 px
+            const zeilen = Services.appinfo.OS == "WINNT" ? 6 : 3, raste = (dir = 1) => rad(dir * zeilen, 1);
+            const busy = () => mv.__mcScrollBusy();
+            // Lagen je Bild bis zur Ruhe; name: der Monatsname im Raster bleibt, solange es gleitet
+            const lauf = async (n = 0, dir = 1) => { const a = lage(), track = []; let name = true;
+              for (let i = 0; i < n; i++) { raste(dir); if (i < n - 1) for (let k = 0; k < 2; k++) { await frame(); track.push(lage() - a); } }
+              const letzte = track.length;
+              for (let i = 0; i < 600 && busy(); i++) { await frame(); track.push(lage() - a); name &&= mv.hasAttribute("mc-mw-moving"); }
+              // Weg je Bild in Richtung der Rasten; still: längste Folge von Bildern ohne Weg, ab der ersten Bewegung bis zur letzten Raste
+              const step = track.map((p, i) => dir * (p - (i ? track[i - 1] : 0))), los = step.findIndex(x => x > 0.01);
+              let still = 0, folge = 0; for (const x of step.slice(los, letzte)) { folge = x > 0.01 ? 0 : folge + 1; still = Math.max(still, folge); }
+              const ende = lage() - a; await ruhig(500);
+              return { ende: Math.round(ende * 10) / 10, spaeter: Math.round((lage() - a) * 10) / 10, dazwischen: track.filter(p => Math.abs(p) > 0.5 && Math.abs(p) < Math.abs(ende) - 0.5).length,
+                       zurueck: Math.round(Math.min(0, ...step) * 10) / 10, weitester: Math.round(Math.max(...step) * 10) / 10, still, name, busy: busy() }; };
+            out.one = await lauf(1);
+            out.ten = await lauf(10);
+            out.up = await lauf(3, -1);
+            // Gegenrichtung mitten im Gleiten: ab der gezeigten Lage, ohne erst noch weiterzulaufen
+            { for (let i = 0; i < 5; i++) raste(1); const a = lage(); for (let i = 0; i < 50 && lage() - a < 20; i++) await frame();
+              const da = lage(); raste(-1); const r = await lauf(0, -1);
+              out.turn = { rest: Math.round(a + 270 - da), weg: Math.round((lage() - da) * 10) / 10, zurueck: r.zurueck }; }
+            // Trackpad mitten im Gleiten: hält an der gezeigten Lage an und folgt sofort seinem Weg
+            { for (let i = 0; i < 5; i++) raste(1); const a = lage(); for (let i = 0; i < 50 && lage() - a < 20; i++) await frame();
+              const da = lage(); rad(1, 0); const gleich = lage() - da; await frame(); await frame();
+              out.pad = { rest: Math.round(a + 270 - da), gleich: Math.round(gleich * 10) / 10, dann: Math.round((lage() - da) * 10) / 10 }; await bis(() => !busy(), "eingerastet"); await ruhig(500); }
+            // Maustaste mitten im Gleiten: bleibt an der gezeigten Lage (auf ganze Gerätepixel) stehen
+            { for (let i = 0; i < 5; i++) raste(1); const a = lage(); for (let i = 0; i < 50 && lage() - a < 20; i++) await frame();
+              const da = lage(); box().dispatchEvent(new w.PointerEvent("pointerdown", { bubbles: true, pointerType: "mouse", isPrimary: true, buttons: 1 }));
+              const p = lage(); for (let i = 0; i < 4; i++) await frame();
+              out.click = { rest: Math.round(a + 270 - da), ab: Math.round((p - da) * 10) / 10, dann: Math.round((lage() - p) * 10) / 10 }; await ruhig(500); }
+            // weit über den Vorrat: der Neuaufbau rückt Lage und Ziel gemeinsam weiter
+            const shifts = mv.__mcScrollShifts, n = Math.ceil(14 * rowH / 54);
+            out.far = { ...await lauf(n), soll: n * 54, shifts: mv.__mcScrollShifts - shifts };
+            Services.prefs.setIntPref(P, 1); await bis(() => w.matchMedia("(prefers-reduced-motion: reduce)").matches, "Bewegung reduziert");
+            { const a = lage(); raste(-1); const sofort = lage() - a; await frame(); await frame(); await frame();
+              out.reduced = { sofort: Math.round(sofort * 10) / 10, dann: Math.round((lage() - a) * 10) / 10 }; await bis(() => !busy(), "Ruhe"); }
+          } finally {
+            Services.prefs.clearUserPref(P);
+            w.switchToView("week"); await ruhig(400);
+          }
+          return out;""")
+        one, ten, up, tu, pad, cl, far, red = (res.get(k) or {} for k in ("one", "ten", "up", "turn", "pad", "click", "far", "reduced"))
+        glatt = lambda x, weg: (abs(x.get("ende", 0) - weg) <= 1.5 and x.get("spaeter") == x.get("ende") and x.get("zurueck", -9) >= -0.1
+                                and x.get("name") and not x.get("busy"))
+        # (eine Raste: kein Bild trägt mehr als den halben Weg; still <= 1: zwei Bilder mit demselben Zeitstempel)
+        ok = (glatt(one, 54) and one.get("dazwischen", 0) >= 3 and one.get("weitester", 99) <= 27
+              and glatt(ten, 540) and ten.get("still", 9) <= 1 and glatt(up, -162)
+              and tu.get("rest", 0) > 20 and abs(tu.get("weg", 0) + 54) <= 1.5 and tu.get("zurueck", -9) >= -0.1
+              and pad.get("rest", 0) > 20 and pad.get("gleich") == 1 and pad.get("dann") == 1
+              and cl.get("rest", 0) > 20 and abs(cl.get("ab", 9)) <= 1 and cl.get("dann") == 0
+              and glatt(far, far.get("soll", 0)) and far.get("shifts", 0) >= 1 and far.get("still", 9) <= 2
+              and red.get("sofort") == -54 and red.get("dann") == -54)
+        return ok, f"{res}"
+    check("Kalender: Monatsansicht – Mausrad gleitet je Raste weich über mehrere Bilder, schnelle Rasten verschmelzen, Gegenrichtung ab der gezeigten Lage, über den Vorrat hinweg, Trackpad und Klick halten an, „Bewegung reduzieren“ sofort", multiweek_wheel_glide, results)
+
+    def multiweek_wheel_minimonth():
+        # In Ruhe liegt der gewählte Tag in einer sichtbaren Woche, der Mini-Kalender zeigt seinen Monat. Vorher: (1) der
+        # Tag behielt beim Scrollen seinen Abstand zur obersten Woche, auch wenn er über dem Bild lag (Klick in die
+        # oben angeschnittene Woche); (2) Thunderbird nahm für den Mini-Kalender den ersten langen Monat des geladenen
+        # Bereichs samt Puffer-Wochen – der 5. November stand im Oktober. Fester Monat, damit das Datum des Laufs nicht zählt
+        res = m.js(CAL_CHECK_JS + r"""
+          await toCalendar(); w.switchToView("multiweek"); await ruhig(800);
+          const mv = d.getElementById("multiweek-view").wrappedJSObject || d.getElementById("multiweek-view");
+          const el = d.getElementById("calMinimonth"), mini = el.wrappedJSObject || el, out = {};
+          try {
+            const tag = (year, month, day) => { const t = cal.dtz.now(); t.isDate = true; t.day = 1; t.year = year; t.month = month - 1; t.day = day; return t; };
+            const iso = t => `${t.year}-${t.month + 1}-${t.day}`;
+            const rad = dir => mv.monthbody.querySelector("calendar-month-day-box").dispatchEvent(new w.WheelEvent("wheel", { bubbles: true, cancelable: true,
+              deltaY: dir * (Services.appinfo.OS == "WINNT" ? 6 : 3), deltaMode: 1 }));
+            const ruhe = async () => { await bis(() => !mv.__mcScrollBusy(), "Gleiten zu Ende", 5000); await ruhig(300); };
+            // Zeile des gewählten Tags gegen die oberste Woche; Monat des Mini-Kalenders gleich dem des Tags, dort gewählt
+            const look = () => { const s = mv.selectedDay, e = mini.mEditorDate, f = mv.rangeStartDate, b = mini.querySelector("[selected]")?.date;
+              const row = Math.floor(Math.round((Date.UTC(s.year, s.month, s.day) - Date.UTC(f.year, f.month, f.day)) / 864e5) / 7);
+              return { day: iso(s), top: iso(f), mini: `${e.getFullYear()}-${e.getMonth() + 1}`, row, ok: row >= 0 && row < mv.weeksInView && e.getFullYear() == s.year && e.getMonth() == s.month && b?.getDate() == s.day }; };
+            mv.goToDay(tag(2026, 11, 5)); await ruhig(800); out.start = look();
+            const rowH = parseFloat(mv.style.getPropertyValue("--mc-mw-row"));
+            // gut eine Woche zurück und vor über den Monatswechsel, in Schritten von je zwei Rasten
+            const n = Math.ceil(5 * rowH / 108);
+            out.back = []; for (let i = 0; i < n; i++) { rad(-1); rad(-1); await ruhe(); out.back.push(look()); }
+            out.vor = []; for (let i = 0; i < 2 * n; i++) { rad(1); rad(1); await ruhe(); out.vor.push(look()); }
+            // Klick in die oben angeschnittene Woche: gewählter Tag eine Woche über der, die am meisten im Bild ist
+            const oben = mv.rangeStartDate.clone(); oben.isDate = true; oben.day -= 6; mv.selectedDay = oben; await ruhig(300); out.oben = look();
+            rad(1); await ruhe(); out.klick = look();
+          } finally {
+            mv.goToDay(cal.dtz.now()); await ruhig(400);
+            w.switchToView("week"); await ruhig(400);
+          }
+          return out;""")
+        alle = [res.get("start") or {}, *(res.get("back") or []), *(res.get("vor") or []), res.get("klick") or {}]
+        monate = {x.get("mini") for x in alle}
+        ok = len(alle) > 6 and all(x.get("ok") for x in alle) and (res.get("oben") or {}).get("row") == -1 and len(monate) >= 2
+        return ok, f"{[x for x in alle if not x.get('ok')]} {sorted(map(str, monate))} oben={res.get('oben')} klick={res.get('klick')}"
+    check("Kalender: Monatsansicht – nach dem Scrollen mit dem Mausrad liegt der gewählte Tag in einer sichtbaren Woche, der Mini-Kalender zeigt seinen Monat", multiweek_wheel_minimonth, results)
 
     def multiweek_touch():
         # Mehrwochen-Ansicht mit dem Finger (Touchscreen, gemeldet 22.11.2026 unter Windows: Wischen tat nichts – die

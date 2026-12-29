@@ -21119,6 +21119,13 @@ def server_checks(m, results):
                 out.eigen = await nach(() => Services.prefs.setStringPref("font.name.sans-serif.x-western", "Courier"), () => !system());
                 out.mono = await nach(() => { Services.prefs.clearUserPref("font.name.sans-serif.x-western"); Services.prefs.setStringPref("font.name.monospace.x-western", "Courier"); },
                                       () => system() && !schrift(text).includes("system-ui"));
+                // Schriftmenü der Formatleiste: ohne gewählte Schrift „Variable Width“, sonst die Schrift an der Schreibmarke
+                const menue = async sel => { const n = doc(html).querySelector(sel).firstChild; html.focusMsgBody?.();
+                  html.GetCurrentEditor().selection.collapse(n, 1);
+                  html.goUpdateCommandState?.("cmd_fontFace"); await ruhig(300);
+                  const x = html.document.getElementById("FontFaceSelect"); return [x.selectedIndex == 0, x.selectedItem?.value || "", x.label]; };
+                out.menue = [await menue("#p"), await menue("#face"), await menue("#p")];
+                out.fremd = [...html.document.getElementById("FontFaceSelect").menupopup.children].filter(i => /apple-system/i.test(i.getAttribute("value") || "")).length;
                 out.zurueck = await nach(() => Services.prefs.clearUserPref("font.name.monospace.x-western"), () => schrift(text).includes("system-ui"));
                 await zu(html); await zu(text);
                 // Standardschrift fürs Verfassen: neu Getipptes trägt sie
@@ -21154,6 +21161,7 @@ def server_checks(m, results):
                 "eigene Schrift": eigen.get("p") == "sans-serif" and "system-ui" not in (eigen.get("text") or "x system-ui"),
                 "eigene Schreibmaschinenschrift": system(mono.get("p")) and "system-ui" not in (mono.get("text") or "x system-ui"),
                 "zurück": res.get("zurueck") == an,
+                "Schriftmenü": [x[0] for x in res.get("menue") or []] == [True, False, True] and "Courier New" in res["menue"][1][1] and res.get("fremd") == 0,
                 "Vorgabe fürs Verfassen": res.get("vorgabe") == "Georgia",
                 "Zitat": "Georgia" in (z.get("eigen") or "") and system(z.get("ohne")) and system(z.get("body")),
             }
@@ -22174,6 +22182,8 @@ def server_checks(m, results):
                 const nachweis = SL.proof() || { ids: [], told: [], altPending: [] };
                 SL.saveProof({ ...nachweis, ids: [...nachweis.ids, "halo-plan-offen@example.invalid"] });
                 await bis(() => shown() && EN.scheduledCount == 1, "Zeile „Send Later“", 6000);
+                // (Zeile und Zahl 1 können noch von einer geplanten Mail der vorigen Prüfung stammen: erst anzeigen, wenn der Suchordner k2 durchsucht)
+                await bis(() => MailServices.folderLookup.getFolderForURL(row()?.uri)?.msgDatabase.dBFolderInfo.getCharProperty("searchFolderUri").split("|").includes(k2.URI), "Suchordner über die Testordner", 6000);
                 await zeige(row().uri); await bis(() => a3.gDBView.rowCount == 1, "geplante Mail in der Liste", 6000);
                 const hdr = a3.gDBView.getMsgHdrAt(0); a3.threadTree.selectedIndex = 0; await ruhig(500);
                 a3.commandController.doCommand("cmd_openMessage", new a3.MouseEvent("dblclick"));

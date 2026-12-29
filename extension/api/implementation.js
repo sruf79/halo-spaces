@@ -2752,6 +2752,11 @@ class CardEnhancer {
           log("compose titlebar error", e);
         }
         try {
+          hookComposeFontMenu(w, cleanups);
+        } catch (e) {
+          log("compose font menu error", e);
+        }
+        try {
           hookComposeOverflow(w, cleanups);
         } catch (e) {
           log("compose overflow error", e);

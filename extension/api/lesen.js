@@ -1694,6 +1694,52 @@ function composeOverflow(win, tb) {
   };
 }
 
+// Schriftfolge der Systemschrift im Verfassen-Fenster (compose-font.css), so wie Thunderbird sie als Schrift an der
+// Schreibmarke meldet: ohne Anführungszeichen, Groß- und Kleinschreibung und Leerraum nach Kommas egal
+const COMPOSE_FONT_STACK = "-apple-system,blinkmacsystemfont,segoe ui,system-ui,sans-serif";
+function isComposeSystemFont(state) {
+  return String(state || "").replace(/"/g, "").toLowerCase().replace(/,\s+/g, ",").trim() == COMPOSE_FONT_STACK;
+}
+
+// Schriftmenü der Formatleiste: ab 162 meldet Thunderbird auch die Schrift aus dem Stilblatt. Ohne gewählte Schrift
+// bleibt dort „Variable Width“ stehen statt „-apple-system, … (not installed)“ (zu breit für schmale Fenster)
+function hookComposeFontMenu(win, cleanups) {
+  const doc = win.document;
+  const orig = win.onFontFaceChange;
+  if (typeof orig != "function") {
+    return;
+  }
+  const own = Object.getOwnPropertyDescriptor(win, "onFontFaceChange");
+  const update = function (...args) {
+    const menu = doc.getElementById("FontFaceSelect");
+    if (menu && isComposeSystemFont(doc.getElementById("cmd_fontFace")?.getAttribute("state"))) {
+      menu.selectedIndex = 0;
+      return undefined;
+    }
+    return orig.apply(this, args);
+  };
+  win.onFontFaceChange = update;
+  // vor dem Einhängen schon angelegter Eintrag
+  const menu = doc.getElementById("FontFaceSelect");
+  for (const item of [...(menu?.menupopup?.querySelectorAll('menuitem[used="true"]') || [])]) {
+    if (isComposeSystemFont(item.getAttribute("value"))) {
+      item.remove();
+    }
+  }
+  if (isComposeSystemFont(doc.getElementById("cmd_fontFace")?.getAttribute("state"))) {
+    update();
+  }
+  cleanups?.add(() => {
+    if (win.onFontFaceChange == update) {
+      if (own) {
+        Object.defineProperty(win, "onFontFaceChange", own);
+      } else {
+        delete win.onFontFaceChange;
+      }
+    }
+  });
+}
+
 function hookComposeOverflow(win, cleanups) {
   const tb = win.document.getElementById("composeToolbar2");
   if (!tb || win.document.getElementById("mcComposeOverflow")) {

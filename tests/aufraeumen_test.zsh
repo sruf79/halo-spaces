@@ -111,8 +111,28 @@ git branch pruef/rot-1 main; git worktree add -q $T/tmp-r1 pruef/rot-1
 (cd $T/tmp-r1 && git cherry-pick -x $R1 >/dev/null); git worktree remove $T/tmp-r1
 # zurückgenommen, Zweig selbst Vorfahr von main (Spitze = zurückgenommener Commit), kein Board-Eintrag zuzuordnen → bleibt
 print r3 > r3.txt && git add r3.txt && git commit -qm "Mail: rot drei" && git branch pruef/rot-vorfahr && git revert --no-edit HEAD >/dev/null && git push -q origin main 2>/dev/null
-# Sperrtext am Board („wartet auf …“) und termine.txt nennen den Zweig; Liste NIE → bleiben, obwohl Vorfahr von main
+# Sperrtext am Board („wartet auf …“) nennt einen Zweig, der Vorfahr von main ist → gelöscht (Satz 4, 29.12.2026);
+# termine.txt nennt den Zweig, Liste NIE → bleiben, obwohl Vorfahr von main
 git branch pruef/gesperrt main; git branch pruef/termin main; git branch bau/h9kzs-20261120 main
+# Satz 4 (29.12.2026): Board nennt den Zweig irgendwo im Text (nicht in „wartet auf“) mit Namen oder Commit; eigene
+# Commits alt, ohne Board-Zeile (sonst Frist) → bleiben, lokal und auf GitHub
+alt_commit() {   # <Zweig> <Datei> <Betreff> [<Basis>]
+  git branch $1 ${4:-main}; git worktree add -q $T/tmp-n $1
+  (cd $T/tmp-n && print $2 > $2.txt && git add $2.txt && GIT_COMMITTER_DATE=2026-01-01T00:00:00 git commit -qm "$3"); git worktree remove $T/tmp-n
+}
+alt_commit pruef/sammel-name n1 "Diagnose n1"
+alt_commit pruef/sammel-commit n2 "Diagnose n2"; HC=$(git rev-parse --short=8 pruef/sammel-commit)
+# Kette: genannter Zweig steckt in einem anderen (nicht genannten) Zweig → bleibt; der andere bleibt (eigener Commit, Board-Zeile)
+alt_commit pruef/ketten-unter k1 "Diagnose k1"
+alt_commit bau/ketten-ober k2 "Mail: k2
+
+Board: PVTI_offen" pruef/ketten-unter
+# Gegenprobe (Bauhinweis a): Board nennt nur einen Commit, der auf main liegt → zählt nicht, Frist greift
+alt_commit bau/nennt-main-commit n3 "Diagnose n3"; HM=$(git rev-parse --short=9 main)
+# Gegenprobe: genannter Commit per cherry-pick in main (Arbeit ganz in main) → trotz Nennung gelöscht
+alt_commit bau/gepickt-genannt n4 "Diagnose n4"; HP=$(git rev-parse --short=10 bau/gepickt-genannt)
+git cherry-pick bau/gepickt-genannt >/dev/null && git push -q origin main 2>/dev/null
+git push -q origin pruef/sammel-name pruef/sammel-commit 2>/dev/null
 # Frist: ohne Board-Zeile, Spitze alt → Bündel, dann gelöscht; mit Board-Zeile → bleibt
 git branch bau/alt-ohne main; git worktree add -q $T/tmp-ao bau/alt-ohne
 (cd $T/tmp-ao && print ao > ao.txt && git add ao.txt && GIT_COMMITTER_DATE=2026-01-01T00:00:00 git commit -qm "Diagnose alt"); git worktree remove $T/tmp-ao
@@ -147,7 +167,8 @@ print $pid_tot > $T/nacht/tot-alt.lock; touch -t 202601010000 $T/nacht/tot-alt.l
 print $pid_tot > $T/nacht/tot-jung.lock
 print $$ > $T/nacht/lebt.lock; touch -t 202601010000 $T/nacht/lebt.lock
 
-print -r -- '{"items":[{"id":"PVTI_offen","status":"Todo","title":"Mail: offen","body":"Aufwand: 3 · Modell: Sonnet · wartet auf pruef/gesperrt."}]}' > $T/board.json
+print -r -- '{"items":[{"id":"PVTI_offen","status":"Todo","title":"Mail: offen","body":"Aufwand: 3 · Modell: Sonnet · wartet auf pruef/gesperrt."},
+ {"id":"PVTI_notiz","status":"In Progress","title":"Mail: Notiz","body":"Aufwand: 2 · Modell: Sonnet\nNotiz 28.12.: Stand liegt in (pruef/sammel-name), dazu pruef/ketten-unter.\nNotiz: committet '$HC', Basis '$HM'; gepickt '$HP'."}]}' > $T/board.json
 print -r -- "2026-12-30T10:00+01:00	neon	pruef/termin übernehmen	director		" > $T/termine.txt
 # Reflog altern (sonst gilt jeder Zweig als „in den letzten 24 Stunden bewegt“); danach ein frischer Zweig als Gegenprobe
 for f in $(find $R/.git/logs -type f); do sed -E -i '' 's/> [0-9]{9,10} ([+-][0-9]{4})/> 1767225600 \1/' $f; done
@@ -204,7 +225,14 @@ pruefe "zurückgenommen, Board-Eintrag offen → bleibt" 'ist pruef/rot-1 && gre
 pruefe "zurückgenommen, Vorfahr, Board-Eintrag zu → gelöscht" '! ist pruef/rot-2'
 pruefe "zurückgenommen ohne Eintrag, vor der Frist → bleibt" 'ist pruef/rot-vorfahr && grep -q "pruef/rot-vorfahr.bleibt.zurückgenommen, kein Board-Eintrag zuzuordnen (Frist" $T/liste.tsv'
 pruefe "zurückgenommen ohne Eintrag, nach der Frist → Bündel, gelöscht (auch als Vorfahr)" '! ist pruef/rot-alt && grep -q "pruef/rot-alt.weg.Frist" $T/liste.tsv && grep -q "pruef/rot-alt" $T/sich/zweige-frist-*-repo-spitzen.tsv'
-pruefe "Sperrtext am Board („wartet auf …“) → bleibt" 'ist pruef/gesperrt && grep -q "pruef/gesperrt.bleibt.genannt: Board" $T/liste.tsv'
+pruefe "Sperrtext am Board nennt Zweig, der Vorfahr von main ist → gelöscht (Satz 4, Erwartung umgedreht 29.12.2026)" '! ist pruef/gesperrt && grep -q "pruef/gesperrt.weg.sicher: Vorfahr von main (trotz Nennung)" $T/liste.tsv'
+pruefe "Satz 4: Name nur in einer Notiz (ohne „wartet auf“), Arbeit nicht in main, Frist fällig → bleibt" 'ist pruef/sammel-name && grep -q "pruef/sammel-name.bleibt.genannt: Board, Name in PVTI_notiz" $T/liste.tsv'
+pruefe "Satz 4: nur ein Commit des Zweigs genannt, nicht auf main → bleibt" 'ist pruef/sammel-commit && grep -q "pruef/sammel-commit.bleibt.genannt: Board, Commit $HC" $T/liste.tsv'
+pruefe "Satz 4: genannte Zweige auch auf GitHub → bleiben" 'G pruef/sammel-name && G pruef/sammel-commit'
+pruefe "Satz 4: genannter Zweig steckt in anderem Zweig → bleibt, der andere auch" 'ist pruef/ketten-unter && ist bau/ketten-ober && ! grep -q "pruef/ketten-unter.weg" $T/liste.tsv'
+pruefe "Gegenprobe: genannter Commit liegt auf main → zählt nicht, Frist greift" '! ist bau/nennt-main-commit && grep -q "bau/nennt-main-commit.weg.Frist: ohne Board-Zeile" $T/liste.tsv'
+pruefe "Gegenprobe: genannter Commit per cherry-pick in main → trotz Nennung gelöscht" '! ist bau/gepickt-genannt && grep -q "bau/gepickt-genannt.weg.sicher: patch-gleich in main (trotz Nennung)" $T/liste.tsv'
+pruefe "Probelauf: genannte Zweige nicht unter „weg“" '! grep -qE "(pruef/sammel-name|pruef/sammel-commit|pruef/ketten-unter).weg" $T/probe.tsv'
 pruefe "termine.txt nennt den Zweig → bleibt" 'ist pruef/termin'
 pruefe "Liste NIE (bau/h9kzs-20261120) → bleibt" 'ist bau/h9kzs-20261120'
 pruefe "in den letzten 24 Stunden bewegt → bleibt" 'ist pruef/jung'

@@ -32,8 +32,11 @@
 #      Schleife (~/halo-nacht/lauf-gruppen-warten.tsv).
 #   d) Nie gelöscht: Zweige auf …-zurueck und Zweige, deren Commit auf main zurückgenommen ist (Revert, auch als
 #      patch-gleiche Kopie wie pruef/rot-…), solange ihr Board-Eintrag offen ist (Zeile „Board: PVTI_…“; ohne
-#      zuzuordnenden Eintrag gilt die Frist e); Zweige, die eine Zeile „wartet auf …“ eines offenen Board-Eintrags oder eine offene Zeile von
-#      ~/halo-nacht/termine.txt nennt; die Liste NIE unten (sicherung/entscheidungen-2412 bis zur Erledigung, Termin 28.12.
+#      zuzuordnenden Eintrag gilt die Frist e); Zweige, die eine offene Zeile von ~/halo-nacht/termine.txt nennt; Zweige,
+#      deren Arbeit NICHT in main ist (weder Vorfahr noch patch-gleich, oder zurückgenommen) und die ein offener Board-Eintrag
+#      irgendwo in Titel oder Text nennt, mit Namen oder mit einem Commit, der nicht auf main ist und im Zweig steckt (Satz 4,
+#      ~/halo-director/2026-12-29-fable-sperrlogik.md); ist die Arbeit ganz in main, wird der Zweig trotz Nennung gelöscht.
+#      Ein genannter Zweig fällt weder unter die Frist e) noch unter „Spitze steckt in anderem Zweig“; die Liste NIE unten (sicherung/entscheidungen-2412 bis zur Erledigung, Termin 28.12.
 #      12:00; bau/h9kzs-20261120). Board nicht lesbar: in diesem Lauf kein Zweig gelöscht, eine Protokollzeile.
 #   e) Frist (director 27.12.2026 abends ergänzt): für nicht Übernommenes ohne Board-Zeile (keiner der fehlenden Commits trägt
 #      „Board: PVTI_…“), für nicht Übernommenes, dessen Board-Zeilen keinen einzigen OFFENEN Eintrag mehr nennen (ein Eintrag,
@@ -99,7 +102,7 @@ lebt() { [[ $1 == <-> ]] && ps -p $1 >/dev/null 2>&1 }
 
 # --- Board (nur lesend) und termine.txt: offene Einträge, genannte Zweige ---
 BOARD_OK=0
-typeset -A OFFEN_ID NENNT
+typeset -A OFFEN_ID NENNT BNAME BHASH
 if [[ -z $OHNE_ZWEIGE ]]; then
   if [[ -n ${HALO_AUFR_BOARD+x} ]]; then bj=$(cat -- $HALO_AUFR_BOARD 2>/dev/null)
   else bj=$(HALO_BOARD_NUR_LESEN=1 zsh ${0:A:h}/board.sh export 2>/dev/null)
@@ -107,8 +110,19 @@ if [[ -z $OHNE_ZWEIGE ]]; then
   if print -r -- $bj | jq -e '.items | type == "array"' >/dev/null 2>&1; then
     BOARD_OK=1
     for i in ${(f)"$(print -r -- $bj | jq -r '.items[].id')"}; do OFFEN_ID[$i]=1; done
-    for t in ${(f)"$(print -r -- $bj | jq -r '.items[].body // ""' | grep -i 'wartet auf' | grep -oE '[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)+' | sed 's/[.,;:-]*$//')"}; do
-      NENNT[$t]="Board, Zeile „wartet auf …“"
+    # ganzer Titel und Text jedes offenen Eintrags (Satz 4, 29.12.2026): jedes Wort aus Zweignamen-Zeichen → BNAME
+    # (Name → Kennung), jede Hex-Folge mit 7–40 Zeichen → BHASH (Hash → Kennung); ob ein Hash ein Commit ist, der nicht
+    # auf main liegt, und in welchem Zweig er steckt, prüft repo_lauf je Repo
+    typeset zl bid btx bt bp
+    for zl in ${(f)"$(print -r -- $bj | jq -r '.items[] | "\(.id)\t\(((.title // "") + " " + (.body // "")) | gsub("[\n\r\t]"; " "))"')"}; do
+      bid=${zl%%$'\t'*} btx=${zl#*$'\t'}
+      for bt in ${=${btx//[^A-Za-z0-9._\/-]/ }}; do
+        bt=${bt%%[.,;:-]##}
+        [[ -n $bt ]] || continue
+        BNAME[$bt]=${BNAME[$bt]:-$bid}
+        [[ $bt == (origin|refs/heads|refs/remotes/origin)/?* ]] && { bp=${${${bt#refs/remotes/}#refs/heads/}#origin/}; BNAME[$bp]=${BNAME[$bp]:-$bid} }
+        for bp in ${(s:.:)${bt//[\/-]/.}}; do [[ $bp == [0-9a-f](#c7,40) ]] && BHASH[$bp]=${BHASH[$bp]:-$bid}; done
+      done
     done
   fi
   if [[ -r $TERMINE ]]; then
@@ -154,7 +168,7 @@ pgrep -f 'release\.sh|publish\.sh|release-unter-tage\.sh' >/dev/null 2>&1 && REL
 repo_lauf() {   # <Repo> <mit GitHub 0|1> <Ortsname>
   local R=$1 GH=$2 ORT=$3
   local HAUPT GD z pfad zweig k grund st f kopf admin pid c prot neu name b t ent
-  local -A KOPIE_ZWEIG KOPIE_KOPF ENT GRUND ANDERER RV REVERTIERT RPID BOARDZ
+  local -A KOPIE_ZWEIG KOPIE_KOPF ENT GRUND ANDERER RV REVERTIERT RPID BOARDZ BCOMMIT
   local -a lokal fern kopien
   g() { git -C $R "$@" }
 
@@ -166,6 +180,16 @@ repo_lauf() {   # <Repo> <mit GitHub 0|1> <Ortsname>
   HAUPT=origin/main
   g rev-parse -q --verify $HAUPT >/dev/null || HAUPT=main
   GD=$(g rev-parse --path-format=absolute --git-common-dir 2>/dev/null)
+
+  # vom Board genannte Commits, die nicht auf main liegen (Bauhinweis a): jeder Zweig, der einen davon enthält → BCOMMIT
+  local h hc
+  for h in ${(k)BHASH}; do
+    hc=$(g rev-parse -q --verify "$h^{commit}" 2>/dev/null) || continue
+    g merge-base --is-ancestor $hc $HAUPT 2>/dev/null && continue
+    for z in ${(f)"$(g for-each-ref --contains $hc --format='%(refname)' refs/heads/ refs/remotes/origin/ 2>/dev/null)"}; do
+      [[ -n $z ]] && BCOMMIT[$z]=${BCOMMIT[$z]:-$h in $BHASH[$h]}
+    done
+  done
 
   # zurückgenommene Commits auf main (Revert; ein zurückgenommener Revert hebt auf) und ihre Patch-Kennungen
   local -a rz
@@ -216,7 +240,7 @@ repo_lauf() {   # <Repo> <mit GitHub 0|1> <Ortsname>
     (( JETZT - (tz > FRIST_AB ? tz : FRIST_AB) > FRIST_TAGE * 86400 ))
   }
   entscheide() {   # <Schlüssel> <ref> <Name> <reflog-ref>
-    local key=$1 ref=$2 nm=$3 rl=$4 ids i zt rev_frist= offen_id=
+    local key=$1 ref=$2 nm=$3 rl=$4 ids i zt rev_frist= offen_id= gen
     ENT[$key]=bleibt
     if (( ${NIE[(Ie)$nm]} )); then GRUND[$key]="nie löschen (Liste im Skript)"; return; fi
     if [[ $nm == *-zurueck ]] || zurueckgenommen $ref $nm; then
@@ -229,16 +253,23 @@ repo_lauf() {   # <Repo> <mit GitHub 0|1> <Ortsname>
     if (( ${WARTEN[(Ie)$nm]} )); then GRUND[$key]="Warteschlange der Schleife"; return; fi
     zt=$(reflog_zeit $rl) || zt=$(g log -1 --format=%ct $ref 2>/dev/null)
     if [[ $zt == <-> ]] && (( JETZT - zt < STUNDEN * 3600 )); then GRUND[$key]="in den letzten $STUNDEN Stunden bewegt"; return; fi
+    # Board nennt den Zweig (Name oder Commit nicht auf main); zählt erst, wenn die Arbeit nicht ganz in main ist (Satz 4)
+    gen=
+    if [[ -n ${BNAME[$nm]} ]]; then gen="genannt: Board, Name in ${BNAME[$nm]}"
+    elif [[ -n ${BCOMMIT[$ref]} ]]; then gen="genannt: Board, Commit ${BCOMMIT[$ref]}"
+    fi
     if [[ -n $rev_frist ]]; then
-      if frist_faellig $ref; then ENT[$key]=frist; GRUND[$key]="Frist: zurückgenommen ohne Board-Eintrag, älter als $FRIST_TAGE Tage"
+      if [[ -n $gen ]]; then GRUND[$key]="zurückgenommen, $gen"
+      elif frist_faellig $ref; then ENT[$key]=frist; GRUND[$key]="Frist: zurückgenommen ohne Board-Eintrag, älter als $FRIST_TAGE Tage"
       else GRUND[$key]="zurückgenommen, kein Board-Eintrag zuzuordnen (Frist $FRIST_TAGE Tage läuft)"
       fi
       return
     fi
-    if g merge-base --is-ancestor $ref $HAUPT 2>/dev/null; then ENT[$key]=weg; GRUND[$key]="sicher: Vorfahr von main"; return; fi
+    if g merge-base --is-ancestor $ref $HAUPT 2>/dev/null; then ENT[$key]=weg; GRUND[$key]="sicher: Vorfahr von main${gen:+ (trotz Nennung)}"; return; fi
     if [[ -z $(g rev-list -n1 --cherry-pick --right-only --no-merges $HAUPT...$ref 2>/dev/null) ]]; then
-      ENT[$key]=weg; GRUND[$key]="sicher: patch-gleich in main"; return
+      ENT[$key]=weg; GRUND[$key]="sicher: patch-gleich in main${gen:+ (trotz Nennung)}"; return
     fi
+    if [[ -n $gen ]]; then GRUND[$key]=$gen; return; fi   # bleibt: keine Frist, kein „anderer Zweig“
     ids=(${(f)"$(boardzeilen $ref $nm 0)"})
     BOARDZ[$key]=${(j:,:)ids}
     ENT[$key]=offen; GRUND[$key]="eigene Commits${BOARDZ[$key]:+, Board-Zeile ${BOARDZ[$key]}}"

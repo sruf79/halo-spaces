@@ -1142,7 +1142,7 @@ nicht bei lebender `doku.lock` oder laufendem `wochenpruefung.sh --doku`, höchs
 
 ## 17. Design-Rundgang
 
-Samstags um 22:15 nimmt der Mac alle Oberflächen auf, misst sie und vergleicht
+Sonntags um 08:30 (Ersatz montags 08:30, nur wenn der Sonntag ausfiel; letzter Beginn 10:30) nimmt der Mac alle Oberflächen auf, misst sie und vergleicht
 mit dem Rundgang der Vorwoche (Entscheidung des Maintainers vom 5.11.2026;
 LaunchAgent `at.halo-spaces.rundgang`, `tests/rundgang-woche.sh`, Auftrag
 `tests/rundgang-auftrag.md`). Ziel: Rückschritte und neue Ausreißer bei

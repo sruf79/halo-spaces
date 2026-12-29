@@ -34,7 +34,8 @@
 # (CI-Lauf, Testläufe), Zusatzbedingungen am Samstag und Sonntag, die alten Fenster am Vormittag.
 # Sicherungen je Sitzung (in dieser Reihenfolge, Fable 1.12.2026 B2–B6 und Bedingungen 1–11; jede nicht erfüllte heißt
 # überspringen, nächster Versuch in 30 Minuten, bis das Fenster zu ist):
-# - nicht im Volldampf, keine Testmarke ohne Veröffentlichung; Notfall-Stopp
+# - keine Testmarke ohne Veröffentlichung; Notfall-Stopp (auch im Volldampf wird geleert: Maintainer-Anordnung 29.12.2026
+#   „P4“, Wochenplan Entscheidung 9a; vorher „nicht im Volldampf“)
 #   (Pause „alle“) hält alles an;
 # - neon nur, wenn der SessionStart-Hook im Checkout steht (sonst kämen die
 #   offenen Aufträge nicht zurück);
@@ -152,13 +153,12 @@ befehl_laeuft() {
     }'
 }
 
-# Schalter (Fable 1.12.2026 Bedingung 2): nicht im Volldampf und nicht, solange eine Testmarke von release.sh ohne
+# Schalter (Fable 1.12.2026 Bedingung 2; Volldampf zählt seit 29.12.2026 nicht mehr, Entscheidung 9a): nicht, solange eine Testmarke von release.sh ohne
 # Veröffentlichung liegt (dist/release-<Version>.ok jünger als 24 h, Tag v<Version> fehlt im Checkout: zwischen release.sh
 # und publish.sh). Ein Notfall-Stopp pausiert „alle“ und damit auch diese Routine (pause_aktiv im Hauptlauf); ein
 # laufendes release.sh/publish.sh meldet belegt. Leer = frei.
 schalter_grund() {
   local m v
-  volldampf_aktiv >/dev/null 2>&1 && { print "Volldampf aktiv"; return }
   for m in $REPO/dist/release-*.ok(N.mh-24); do
     v=${${m:t:r}#release-}
     git -C $REPO rev-parse -q --verify refs/tags/v$v >/dev/null 2>&1 ||

@@ -18,11 +18,11 @@
 # haben (ein Urteil je unverändertem Text, director 27.12.2026 Punkt 4: Zeile „<id> <Schlüssel>“ in
 # ~/halo-nacht/aufraeumen-gefragt.txt nach jedem geschriebenen Urteil maintainer, abnahme, zurueck; Schlüssel ohne die Notizen
 # der Abläufe nach dem Release); ALLE offenen GitHub-Issues (gh issue list, Pull Requests nie).
-# Ablauf: Pause „release-aufraeumen“ (pausen.txt) beachten; warten, bis 09:00–23:00 ist,
-# neon frei ist (CI, Testlauf, Thunderbird mit Marionette, Release) und das Kontingent es erlaubt (
-# kontingent.sh höchstens stündlich; Woche ab VOLLDAMPF_WOCHE_ENDE → aufs nächste Release verschoben; 5-Stunden-Fenster
+# Ablauf: Pause „release-aufraeumen“ (pausen.txt) beachten; warten, bis 09:00–23:00 ist und das Kontingent es erlaubt
+# (auf den Mac mini wartet es nicht mehr: Claude startet keine Testläufe und fasst Thunderbird nie an; Maintainer 29.12.2026
+# „P4“, Wochenplan Entscheidung 3a; vorher auch: CI, Testlauf, Thunderbird mit Marionette, Release; kontingent.sh höchstens stündlich; Woche ab VOLLDAMPF_WOCHE_ENDE → aufs nächste Release verschoben; 5-Stunden-Fenster
 # ab FUENF_STUNDEN_MAX, im Volldampf Drosselstufe 3, sonst Woche mehr als SPAR_MAX über dem Soll → warten); höchstens
-# AUF_WARTEN_MAX Stunden; ist dann nur neon belegt, läuft das Aufräumen trotzdem (Claude startet keine Testläufe).
+# AUF_WARTEN_MAX Stunden.
 # Dann Arbeitskopie (git worktree, Stand v<version>) und claude -p --model opus mit tests/aufraeumen-auftrag.md, in Portionen
 # zu AUF_PORTION (Standard 60) Board-Einträgen je Runde (Issues nur in der ersten), alle Runden zusammen höchstens AUF_DAUER
 # (Standard 180) Minuten; was nicht mehr passt, bleibt fürs nächste Release. Claude schreibt nur die Ergebnisdatei und den Bericht; das Skript schreibt (Board und Issues vorher neu
@@ -55,7 +55,7 @@
 # ~/halo-berichte/<datum>-aufraeumen-v<version>.md, Gedächtnis ~/halo-nacht/aufraeumen-gedaechtnis.md.
 # Zum Proben: HALO_REPO, HALO_AUF_BOARD (statt „zsh tests/board.sh“), HALO_AUF_GH (statt „gh“), HALO_AUF_CLAUDE (statt
 # „claude“), HALO_AUF_NACHT, HALO_AUF_BERICHTE, HALO_AUF_FRAGEN, HALO_AUF_WT, HALO_AUF_KONTINGENT, HALO_AUF_SOLL,
-# HALO_AUF_FREI (1 frei, sonst Grund), HALO_BNR_STAND (Stand-Datei), HALO_AUF_UHR (HHMM),
+# HALO_BNR_STAND (Stand-Datei), HALO_AUF_UHR (HHMM), HALO_AUF_UHR_DATEI (Datei mit HHMM, Probe),
 # HALO_AUF_TAKT, AUF_WARTEN_MAX (Stunden), AUF_DAUER (Minuten), AUF_PORTION, HALO_AUF_HEUTE, HALO_PUSH_TROCKEN=1.
 # Test: zsh tests/aufraeumen_nach_release_test.zsh.
 emulate -L zsh
@@ -250,15 +250,7 @@ fi
 (( NB + NI )) || ende "keine offenen Einträge und Issues"
 log "v$VERSION $NB Board-Einträge, $ISSUE_TEXT"
 
-# --- Warten: Uhrzeit, neon frei, Kontingent ---
-neon_belegt() {   # gibt den Grund aus (Rückgabe 0 = belegt); ohne aktive_sitzung (Gesprächssitzungen laufen oft stundenlang)
-  if [[ -n ${HALO_AUF_FREI+x} ]]; then [[ $HALO_AUF_FREI == 1 ]] && return 1; print -r -- $HALO_AUF_FREI; return 0; fi
-  pgrep -f 'actions-runner/bin[^/ ]*/Runner\.Worker' >/dev/null && { print "CI-Lauf auf dem GitHub-Runner"; return 0 }
-  pgrep -f "$BELEGT_TEST_MUSTER" >/dev/null && { print "Testlauf (halo_test.py o. ä.)"; return 0 }
-  pgrep -f -- "$BELEGT_TB_MUSTER" >/dev/null && { print "Thunderbird mit Marionette"; return 0 }
-  pgrep -f "$BELEGT_RELEASE_MUSTER" >/dev/null && { print "release.sh/publish.sh läuft"; return 0 }
-  return 1
-}
+# --- Warten: Uhrzeit, Kontingent (neon-Belegung zählt nicht mehr, Maintainer 29.12.2026 „P4“, Entscheidung 3a) ---
 kontingent_pruefen() {   # Rückgabe 0 = los, 1 = warten (KGRUND), 2 = aufs nächste Release verschieben
   local z w h soll st
   z=${HALO_AUF_KONTINGENT:-$(zsh $HIER/kontingent.sh 2>/dev/null)}
@@ -277,7 +269,7 @@ kontingent_pruefen() {   # Rückgabe 0 = los, 1 = warten (KGRUND), 2 = aufs näc
 }
 TAKT=${HALO_AUF_TAKT:-300}
 BIS_WARTEN=$(( $(date +%s) + AUF_WARTEN_MAX * 3600 ))
-K_NEU=0 KFREI= KGRUND= NEON_BELEGT= GRUND= letzter=
+K_NEU=0 KFREI= KGRUND= GRUND= letzter=
 kontingent_runde() {   # liest das Kontingent höchstens einmal je Stunde; setzt KFREI; verschiebt bei Rückgabe 2
   (( $(date +%s) < K_NEU )) && return
   K_NEU=$(( $(date +%s) + 3600 ))
@@ -290,20 +282,14 @@ kontingent_runde() {   # liest das Kontingent höchstens einmal je Stunde; setzt
 }
 while true; do
   GRUND= uhr=${HALO_AUF_UHR:-$(date +%H%M)}
+  [[ -n $HALO_AUF_UHR_DATEI && -r $HALO_AUF_UHR_DATEI ]] && uhr=$(<$HALO_AUF_UHR_DATEI)   # Probe: Uhrzeit aus Datei, ändert sich während des Wartens
   if (( 10#$uhr < 900 || 10#$uhr >= 2300 )); then GRUND="außerhalb 09:00–23:00 (Nachtlauf hat Vorrang)"
   elif g=$(pause_aktiv release-aufraeumen); then ende "pausiert $g, nichts getan"
-  elif b=$(neon_belegt); then GRUND="neon belegt: $b"
   else kontingent_runde; [[ -n $KFREI ]] || GRUND="Kontingent: $KGRUND"
   fi
   [[ -z $GRUND ]] && break
   [[ $GRUND != $letzter ]] && log "v$VERSION wartet: $GRUND"; letzter=$GRUND
   if (( $(date +%s) >= BIS_WARTEN )); then
-    # nur neon belegt (Uhrzeit und Kontingent frei): trotzdem, Claude startet ohnehin keine Testläufe
-    if [[ $GRUND == neon\ belegt* ]]; then
-      K_NEU=0; kontingent_runde
-      [[ -n $KFREI ]] && { NEON_BELEGT=1; log "v$VERSION neon nach $AUF_WARTEN_MAX h noch belegt – Aufräumen trotzdem (ohne Testläufe)"; break }
-      GRUND="Kontingent: $KGRUND"
-    fi
     meldung "nach $AUF_WARTEN_MAX h Warten ohne Prüfung ($GRUND), nicht begonnen."
     ende "nach $AUF_WARTEN_MAX h Warten nicht begonnen ($GRUND), bleibt fürs nächste Release"
   fi

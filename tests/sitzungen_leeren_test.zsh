@@ -192,9 +192,8 @@ pruefe "Notfall-Stopp (Pause alle): nichts getan (Bedingung 2)" '! getippt && [[
 neu; sitz orga idle 3600
 print -r -- "volldampf 2000-01-01T00:00+01:00 2999-12-31T00:00+01:00 Probe" > $T/n/volldampf.txt
 lauf --scharf
-pruefe "Volldampf: wartet (Bedingung 2)" '! getippt'
-HALO_LEEREN_ZEIT="2026-12-01 09:00 2" lauf --scharf
-pruefe "Volldampf: Grund im Protokoll" 'zeile "übersprungen orga Volldampf aktiv"'
+pruefe "Volldampf: wird trotzdem geleert (Entscheidung 9a, Anordnung 29.12.2026)" 'getippt'
+pruefe "Volldampf: kein Grund „Volldampf aktiv“ im Protokoll" '! zeile "Volldampf aktiv"'
 neu; sitz orga idle 3600; mkdir -p $T/repo/dist; : > $T/repo/dist/release-9.9.9.ok
 git -C $T/repo init -q && git -C $T/repo -c user.name=t -c user.email=t@t commit -q --allow-empty -m probe
 lauf --scharf

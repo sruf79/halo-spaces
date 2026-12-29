@@ -264,8 +264,10 @@ pruefe "Modell: Sonnet wird zu Opus" 'grep -q -- "--model opus" $T/claude.args'
 # --- Neuestes Release (Maintainer 23.12.2026): nach dem Warten das neueste prüfen, am Ende nachsehen, ob eines hinzukam ---
 # (a) Während des Wartens erscheint v1.3.0: Prüfung gegen v1.3.0 statt v1.1.0; Zeitraum v1.2.0..v1.3.0
 git -C $R tag v1.2.0 main; rm -f $T/claude.args
-( sleep 1; git -C $R tag v1.3.0 main ) &
-aus=$(AUF_WARTEN_MAX=0.0005 HALO_AUF_FREI="CI-Lauf auf dem GitHub-Runner" lauf 1.1.0); rc=$?
+# (Warten über die Uhrzeit-Datei: nachts, dann 10:00; auf den Mac wartet das Skript nicht mehr, Entscheidung 3a 29.12.2026)
+print 0300 > $T/uhr.txt
+( sleep 1; git -C $R tag v1.3.0 main; print 1000 > $T/uhr.txt ) &
+aus=$(HALO_AUF_UHR_DATEI=$T/uhr.txt HALO_AUF_TAKT=0.2 lauf 1.1.0); rc=$?
 wait
 pruefe "Neuestes Release nach dem Warten: Prompt mit v1.2.0..v1.3.0 statt v1.1.0" 'grep -q "^Release-Bereich: v1.2.0..v1.3.0" $T/claude.prompt && grep -q "v1.3.0\b" $T/nacht/aufraeumen-nach-release.log && grep -q "neueres Release v1.3.0 erschienen" $T/nacht/aufraeumen-nach-release.log'
 pruefe "Neuestes Release: kein Folge-Lauf, wenn nichts Neueres erschienen ist" '! zeile "Durchgang dafür gestartet"'
@@ -295,8 +297,8 @@ rm -f $T/claude.args
 aus=$(AUF_WARTEN_MAX=0 HALO_AUF_SOLL=35 lauf 1.1.0)
 pruefe "Woche 5 Punkte über dem Soll (≤ SPAR_MAX): läuft, kein „nicht begonnen“" '! zeile "nicht begonnen" && [[ -e $T/claude.args ]]'
 rm -f $T/claude.args
-aus=$(AUF_WARTEN_MAX=0 HALO_AUF_FREI="CI-Lauf auf dem GitHub-Runner" lauf 1.1.0); rc=$?
-pruefe "neon dauerhaft belegt: läuft trotzdem (keine Testläufe)" '(( rc == 0 )) && [[ -e $T/claude.args ]]'
+aus=$(HALO_AUF_FREI="CI-Lauf auf dem GitHub-Runner" lauf 1.1.0); rc=$?
+pruefe "neon belegt (CI-Lauf): kein Warten, läuft sofort (Entscheidung 3a)" '(( rc == 0 )) && [[ -e $T/claude.args ]] && ! zeile "wartet: neon belegt"'
 
 # --- Pause, Sperre ---
 rm -f $T/claude.args

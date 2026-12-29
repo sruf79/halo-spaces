@@ -74,7 +74,7 @@ lauf() {
   HALO_KONTINGENT_JSON=$T/kein-kontingent.json HALO_TAGESROUTINE_CONF=$T/leer.conf \
   HALO_MB_RELEASES=$T/rel.json HALO_MB_CI=$T/ci.json HALO_MB_WINDOWS=${HALO_MB_WINDOWS:-failure} HALO_MB_BOARD=$T/board.json \
   HALO_KONTINGENT_WOCHE=${HALO_KONTINGENT_WOCHE:-40} HALO_KONTINGENT_5H=5 HALO_MB_AUSGABE=$2 \
-  HALO_MB_ZWEIGE_REPO=${HALO_MB_ZWEIGE_REPO:-$T/kein-repo} HALO_MB_UMBAU=${HALO_MB_UMBAU:-nein} \
+  HALO_MB_ZWEIGE_REPO=${HALO_MB_ZWEIGE_REPO:-$T/kein-repo} HALO_MB_UMBAU=${HALO_MB_UMBAU:-nein} HALO_MB_PLATTE=${HALO_MB_PLATTE:-$T} \
     zsh $SKRIPT --trocken 2>&1
 }
 MO=2026-11-16T08:30:00+01:00   # Montag; Reset Di 10.11. 00:00 UTC → Soll 90 %
@@ -99,7 +99,7 @@ pruefe "Vorschau ohne Wartet auf OK, Ablauf, wartet auf Push/CI, übernächsten 
 pruefe "Vorschau: Hinweis unverbindlich, rote Prüfung zuerst" 'print -r -- $V | grep -q "^Unverbindlich: die erste Plan-Runde der Tagesroutine um 09:00 entscheidet" && grep -q "zuerst die rote Prüfung der Nacht; Mail: Absturz beim Senden" $T/b.md'
 pruefe "iPhone: höchstens 3 Zeilen plus Hinweis auf /bericht" '(( $#MELDUNG <= 4 )) && [[ $MELDUNG[1] == "  Du musst heute: 2 Punkte" && $MELDUNG[-1] == "  Bericht in der Sitzung neon mit /bericht öffnen" ]]'
 pruefe "iPhone: keine Pfade, keine Hashes, keine Lauf-Nummern" '! print -rl -- $MELDUNG | grep -qE "~/|/Users/|halo-berichte|\.md\b|\b[0-9a-f]{7,}\b"'
-pruefe "Push als [handeln]" 'print -r -- $AUS | grep -q "^TROCKEN: push \[handeln\] Morgenbrief 16.11.: Du musst heute"'
+pruefe "Brief geht als INFO an den director (Grund Rückfrage), nicht aufs iPhone" 'print -r -- $AUS | grep -q "^TROCKEN: an_neon INFO Morgenbrief 16.11.: Du musst heute" && ! print -r -- $AUS | grep -q "^TROCKEN: push"'
 
 pruefe "ohne Zeile „Release unter Tage“ kein Satz zum Wunsch des Directors" '! grep -q "Director wünscht" $T/b.md'
 cp $T/berichte/2026-11-16-nachtlauf.md $T/nl-ohne.md
@@ -458,7 +458,7 @@ sed -E '/^## Rückfragen/,/^## Ende/{/^(- |2\.)/d;}' $T/nl.md | sed 's/, 2 Rück
 cp $T/berichte/2026-11-17-nachtlauf.md $T/nl-ruhig.md
 : > $T/nacht/handeln.log; rm -f $T/nacht/termine.txt $T/nacht/rot-zaehler.txt $T/nacht/werkzeug-stand.tsv
 vp() { HALO_MB_WINDOWS=success lauf $DI $T/vp.md }
-brief() { [[ -s $T/vp.md && ! -e $T/vp.md.neu ]] && print -r -- $A | grep -q "^Vorprüfung: Brief nötig: .*$1" && print -r -- $A | grep -q "^TROCKEN: push" }
+brief() { [[ -s $T/vp.md && ! -e $T/vp.md.neu ]] && print -r -- $A | grep -q "^Vorprüfung: Brief nötig: .*$1" && print -r -- $A | grep -q "^TROCKEN: an_neon INFO Morgenbrief" }
 keinbrief() { [[ ! -e $T/vp.md && ! -e $T/vp.md.neu ]] && print -r -- $A | grep -q "^Vorprüfung: kein Brief: ${1:-}" && ! print -r -- $A | grep -q "^TROCKEN: push" }
 rm -f $T/vp.md; A=$(vp)
 pruefe "Vorprüfung: ruhiger Tag – kein Bericht, keine Meldung, Grund im Protokoll" 'keinbrief "nichts für den Maintainer"'
@@ -466,7 +466,7 @@ pruefe "Vorprüfung: Werkzeug-Stand fehlt – ruhig, kein Fehlalarm, kein an_neo
 pruefe "Vorprüfung: Nachtbericht unverändert" 'cmp -s $T/berichte/2026-11-17-nachtlauf.md $T/nl-ruhig.md'
 # (a) Rückfrage im Nachtbericht; überfällige Entscheidung allein
 cp $T/nl.md $T/berichte/2026-11-17-nachtlauf.md; rm -f $T/vp.md; A=$(vp)
-pruefe "Vorprüfung a: Rückfrage im Nachtbericht – Brief [handeln]" 'brief "a rueckfragen" && print -r -- $A | grep -q "^TROCKEN: push \[handeln\]"'
+pruefe "Vorprüfung a: Rückfrage im Nachtbericht – Brief an den director, nicht aufs iPhone" 'brief "a rueckfragen" && ! print -r -- $A | grep -q "^TROCKEN: push"'
 cp $T/nl-ruhig.md $T/berichte/2026-11-17-nachtlauf.md
 cp $T/board.json $T/board-vp.json
 jq '.items += [{"id":"U1","typ":"Bug","status":"Todo","title":"Mail: alte Frage","body":"Entscheidung fehlt seit 01.11.2026: Soll das so bleiben?"}]' $T/board-vp.json > $T/board.json
@@ -477,7 +477,7 @@ pruefe "Vorprüfung a Montagsregel Gegenprobe: Dienstag, überfällig und Grund 
 MO2=2026-11-23T08:30:00+01:00   # Montag; letzter Brief Fr 20.11. 08:30
 cp $T/nl-ruhig.md $T/berichte/2026-11-23-nachtlauf.md
 rm -f $T/vp.md; A=$(HALO_MB_WINDOWS=success lauf $MO2 $T/vp.md)
-pruefe "Vorprüfung a Montagsregel: nur überfällige Entscheidung am Montag – Brief [info]" 'brief "a überfällige Entscheidungen [(]montags[)]" && print -r -- $A | grep -q "^TROCKEN: push \[info\]" && grep -q "seit über 7 Tagen offen" $T/vp.md'
+pruefe "Vorprüfung a Montagsregel: nur überfällige Entscheidung am Montag – Brief [info]" 'brief "a überfällige Entscheidungen [(]montags[)]" && ! print -r -- $A | grep -q "^TROCKEN: push" && grep -q "seit über 7 Tagen offen" $T/vp.md'
 jq '.items[-1].body += "\n\nMaintainer 16.11.2026: bleibt so"' $T/board.json > $T/x && mv $T/x $T/board.json
 rm -f $T/vp.md; A=$(vp)
 pruefe "Vorprüfung a Gegenprobe: überfällige Frage beantwortet – kein Brief" 'keinbrief'
@@ -501,7 +501,7 @@ rm -f $T/nacht/rot-zaehler.txt
 # (c) Meldung „handeln“ seit dem letzten Brief; eigene Zeilen „morgenbrief“ zählen nicht
 print -r -- "2026-11-16 23:16:07 auslastung Volldampf pausiert, Wochenlimit erreicht (98 %)" > $T/nacht/handeln.log
 rm -f $T/vp.md; A=$(vp)
-pruefe "Vorprüfung c: Meldung „handeln“ – Brief [handeln]" 'brief "c handeln.log [(]1[)]" && print -r -- $A | grep -q "^TROCKEN: push \[handeln\]"'
+pruefe "Vorprüfung c: Meldung „handeln“ – Brief an den director, nicht aufs iPhone" 'brief "c handeln.log [(]1[)]" && ! print -r -- $A | grep -q "^TROCKEN: push"'
 print -r -- "2026-11-16 08:30:13 morgenbrief Morgenbrief 16.11.: Du musst heute: 2 Punkte" > $T/nacht/handeln.log
 rm -f $T/vp.md; A=$(vp)
 pruefe "Vorprüfung c Gegenprobe: nur eigene Zeile „morgenbrief“ – kein Brief" 'keinbrief'
@@ -532,6 +532,7 @@ print -l -- "2026-11-16T03:10:00+01:00${TB}tmux${TB}3.5a${TB}abc123" \
   "2026-11-17T03:10:00+01:00${TB}tmux${TB}3.6${TB}def456${TB}Berechtigung neu freigeben: tmux 3.5a -> 3.6, Systemeinstellungen > Datenschutz & Sicherheit > Bedienungshilfen" > $T/nacht/werkzeug-stand.tsv
 rm -f $T/vp.md; A=$(vp)
 pruefe "Vorprüfung e: neue Zeile „Berechtigung neu freigeben“ – Brief mit Programm und Ort" 'brief "e werkzeug" && grep -q "Berechtigung neu freigeben: tmux 3.5a -> 3.6, Systemeinstellungen" $T/vp.md'
+pruefe "Empfänger: Grund Berechtigung geht aufs iPhone [handeln] und als Brief an den director" 'print -r -- $A | grep -q "^TROCKEN: push \[handeln\]" && print -r -- $A | grep -q "^TROCKEN: an_neon INFO Morgenbrief"'
 sed -i "" 's/^2026-11-17T03:10/2026-11-16T03:10/' $T/nacht/werkzeug-stand.tsv
 rm -f $T/vp.md; A=$(vp)
 pruefe "Vorprüfung e Gegenprobe: Zeile vor dem letzten Brief, Stand-Zeilen ohne Text – kein Brief" 'keinbrief && print -r -- $A | grep -q "Werkzeug-Stand ohne neue Freigabe"'
@@ -550,7 +551,7 @@ pruefe "Vorprüfung e Gegenprobe: echte werkzeug-stand.zsh-Zeilen ohne Änderung
 print -r -- '#!/bin/sh'$'\n''echo "wzprobe 2.0"' > $T/wz/wzprobe
 wzl 2026-11-17T03:10:00+01:00
 rm -f $T/vp.md; A=$(vp)
-pruefe "Vorprüfung e: echte werkzeug-stand.zsh-Zeile nach Update – Brief mit Programm, Versionen und Ort, ohne Prüfsumme" 'brief "e werkzeug" && ! print -r -- $A | grep -q "an_neon" && grep -q "Berechtigung neu freigeben: wzprobe 1.0 -> 2.0, Systemeinstellungen" $T/vp.md && ! grep -Eq "[0-9a-f]{40}" $T/vp.md'
+pruefe "Vorprüfung e: echte werkzeug-stand.zsh-Zeile nach Update – Brief mit Programm, Versionen und Ort, ohne Prüfsumme" 'brief "e werkzeug" && ! print -r -- $A | grep -q "^TROCKEN: an_neon [^I]" && grep -q "Berechtigung neu freigeben: wzprobe 1.0 -> 2.0, Systemeinstellungen" $T/vp.md && ! grep -Eq "[0-9a-f]{40}" $T/vp.md'
 rm -f $T/nacht/werkzeug-stand.tsv
 # Bekannte Doppelung (orga 9.12.2026): Das Fenster ist T[SEIT] (voriger Werktag 08:30, Sa/So gestern 08:30), nicht der
 # letzte gesendete Brief. Eine Zeile vom Sa 21.11. 05:00 löst Sa 21.11. 08:30 (seit Fr 08:30) und Mo 23.11. 08:30 (seit
@@ -563,6 +564,32 @@ pruefe "Vorprüfung e, bekannte Doppelung: Zeile vom Samstag 05:00 löst Sa und 
 rm -f $T/nacht/werkzeug-stand.tsv $T/berichte/2026-11-21-nachtlauf.md $T/berichte/2026-11-23-nachtlauf.md
 pruefe "Vorprüfung: Nachtbericht nach allen Proben unverändert" 'cmp -s $T/berichte/2026-11-17-nachtlauf.md $T/nl-ruhig.md'
 rm -f $T/berichte/2026-11-17-nachtlauf.md
+
+
+# --- Empfänger und „Gestern nicht gelaufen“ (Maintainer 29.12.2026 „P4“, Wochenplan Entscheidung 2) ---
+A=$(HALO_MB_PLATTE=$T/keine-platte lauf $MO $T/ng.md)
+pruefe "Gestern nicht gelaufen: Sicherungsplatte fehlt – Nachricht an den director, Zeile im Brief" 'print -r -- $A | grep -q "^Gestern nicht gelaufen: Sicherungsplatte fehlt" && grep -q "Gestern nicht gelaufen: Sicherungsplatte fehlt" $T/ng.md'
+A=$(lauf $MO $T/ng2.md)
+pruefe "Gegenprobe: Platte da, nichts ausgefallen – keine Zeile „Gestern nicht gelaufen“" '! print -r -- $A | grep -q "Gestern nicht gelaufen" && ! grep -q "Gestern nicht gelaufen" $T/ng2.md'
+print '[{"datum":"2026-11-15","status":"ausgelassen"}]' > $T/rk.json
+A=$(HALO_MB_RUNDGANG=$T/rk.json lauf $MO $T/ng3.md)
+pruefe "Gestern nicht gelaufen: Rundgang gestern ausgelassen" 'print -r -- $A | grep -q "^Gestern nicht gelaufen: Rundgang am 2026-11-15 ausgelassen"'
+print '[{"datum":"2026-11-15","status":"fertig"}]' > $T/rk2.json
+A=$(HALO_MB_RUNDGANG=$T/rk2.json lauf $MO $T/ng4.md)
+pruefe "Gegenprobe: Rundgang gestern gelaufen – keine Zeile" '! print -r -- $A | grep -q "Gestern nicht gelaufen"'
+print "2026-11-14 09:00:00 Board nach Release v3.26.0 (a..b): geschlossen 1" > $T/bnr.log
+A=$(HALO_MB_BNR_LOG=$T/bnr.log lauf $MO $T/ng5.md)
+pruefe "Gestern nicht gelaufen: Schließen nach v3.27.0 fehlt im Protokoll" 'print -r -- $A | grep -q "^Gestern nicht gelaufen: Schließen nach v3.27.0 nicht gelaufen"'
+print "2026-11-14 09:00:00 Board nach Release v3.27.0 (a..b): geschlossen 1" > $T/bnr.log
+A=$(HALO_MB_BNR_LOG=$T/bnr.log lauf $MO $T/ng6.md)
+pruefe "Gegenprobe: Schließen nach v3.27.0 steht im Protokoll – keine Zeile" '! print -r -- $A | grep -q "Gestern nicht gelaufen"'
+# Zustellung an den director scheitert (Sitzung nicht gefunden oder „nicht gesendet“): derselbe Text geht an neon, für den
+# Brief und für „Gestern nicht gelaufen“ (Anordnung director 29.12.2026 P4). Prüfhilfe HALO_MB_DIRECTOR_FEHLT, nur im Trockenlauf.
+A=$(HALO_MB_DIRECTOR_FEHLT=1 HALO_MB_PLATTE=$T/keine-platte lauf $MO $T/ng7.md)
+pruefe "Director nicht erreicht: „Gestern nicht gelaufen“ geht mit demselben Text an neon" 'print -r -- $A | grep -A1 "^TROCKEN: director nicht erreicht" | grep -q "^TROCKEN: an_neon INFO Gestern nicht gelaufen (2026-11-16): Sicherungsplatte fehlt"'
+pruefe "Director nicht erreicht: Brief geht mit demselben Text an neon" 'print -r -- $A | grep -A1 "^TROCKEN: director nicht erreicht" | grep -q "^TROCKEN: an_neon INFO Morgenbrief 16.11.: Du musst heute"'
+A=$(HALO_MB_PLATTE=$T/keine-platte lauf $MO $T/ng8.md)
+pruefe "Gegenprobe: director erreicht – beide Nachrichten einmal, kein Ersatzweg" '! print -r -- $A | grep -q "director nicht erreicht" && [[ $(print -r -- $A | grep -c "^TROCKEN: an_neon INFO Gestern nicht gelaufen") == 1 && $(print -r -- $A | grep -c "^TROCKEN: an_neon INFO Morgenbrief") == 1 ]]'
 
 # --- Vorprüfung ohne --trocken: kein Bedarf = kein Claude-Aufruf (kein Modell, keine Meldung), Protokollzeile mit Grund ---
 # Attrappen für claude und gh in $T/home/.local/bin (das Skript stellt ~/.local/bin vorn in den PATH); sie schreiben jeden
@@ -592,7 +619,7 @@ echt() {
   HALO_WOCHENANKER=$T/echt-anker.txt HALO_KONTINGENT_JSON=$T/kontingent-echt.json HALO_TAGESROUTINE_CONF=$T/leer.conf \
   HALO_MB_RELEASES=$T/rel.json HALO_MB_CI=$T/ci.json HALO_MB_WINDOWS=success HALO_MB_BOARD=$T/board.json \
   HALO_MB_ZWEIGE_REPO=$T/kein-repo HALO_MB_UMBAU=nein HALO_TERMINE=$T/echt-nacht/termine.txt \
-  HALO_MB_WERKZEUG=$T/echt-nacht/werkzeug-stand.tsv HALO_ROT_ZAEHLER=$T/echt-nacht/rot-zaehler.txt \
+  HALO_MB_WERKZEUG=$T/echt-nacht/werkzeug-stand.tsv HALO_ROT_ZAEHLER=$T/echt-nacht/rot-zaehler.txt HALO_MB_PLATTE=${HALO_MB_PLATTE:-$T} \
     zsh $SKRIPT 2>&1
 }
 elog() { cat $T/echt-nacht/*-morgenbrief.log 2>/dev/null }
@@ -605,7 +632,7 @@ pruefe "Vorprüfung ohne --trocken: Nachtbericht unverändert" 'cmp -s $T/echt-b
 # Gegenprobe Brief: Grund d (wartender Klasse-C-Satz) – Bericht, Meldung, Protokollzeile „Brief nötig“
 print -r -- "2026-11-16T12:00+01:00${TB}maintainer${TB}Satz zur Kopie sagen${TB}director 16.11.${TB}offen" > $T/termine-echt.txt
 A=$(echt $T/termine-echt.txt)
-pruefe "Vorprüfung ohne --trocken, Grund d: Bericht, Meldung [handeln], Protokollzeile „Brief nötig: d klasse-c“" '[[ -s $T/echt-berichte/2026-11-17-bericht.md ]] && print -r -- $A | grep -q "^TROCKEN: push \[handeln\]" && elog | grep -q "Vorprüfung: Brief nötig: d klasse-c"'
+pruefe "Vorprüfung ohne --trocken, Grund d (Klasse C): Bericht, Brief an den director (nicht aufs iPhone), Protokollzeile „Brief nötig: d klasse-c“" '[[ -s $T/echt-berichte/2026-11-17-bericht.md ]] && print -r -- $A | grep -q "^TROCKEN: an_neon INFO Morgenbrief" && ! print -r -- $A | grep -q "^TROCKEN: push" && elog | grep -q "Vorprüfung: Brief nötig: d klasse-c"'
 # kontingent.json älter als 25 Min.: wie bisher kontingent.sh (kurzer Haiku-Aufruf)
 kj 2026-11-17T07:50:00+0100
 A=$(echt)
@@ -623,7 +650,7 @@ elog | grep Abgleich >&2
 pruefe "Board-Abgleich: genau eine Protokollzeile (Board in der Probe nicht lesbar), nichts geändert" \
   '[[ $(elog | grep -c "Board-Abgleich") == 1 ]] && elog | grep -q "Board-Abgleich 2026-11-17: Board nicht lesbar, nichts geändert"'
 A=$(echt $T/termine-echt.txt); RC_BRIEF=$?; A_BRIEF=$A; L_BRIEF=$(ohne_pb); cp $T/echt-berichte/2026-11-17-bericht.md $T/pb-bericht-ok.md 2>/dev/null
-pruefe "Protokollblick, Tag mit Brief: genau eine Zeile, Brief wie sonst" '[[ $(pbzeilen) == 1 ]] && elog | grep -q "Vorprüfung: Brief nötig: d klasse-c" && print -r -- $A | grep -q "^TROCKEN: push \[handeln\]"'
+pruefe "Protokollblick, Tag mit Brief: genau eine Zeile, Brief wie sonst" '[[ $(pbzeilen) == 1 ]] && elog | grep -q "Vorprüfung: Brief nötig: d klasse-c" && print -r -- $A | grep -q "^TROCKEN: an_neon INFO Morgenbrief"'
 cp $T/nl-ruhig.md $T/echt-berichte/2026-11-15-nachtlauf.md
 A=$(ECHT_JETZT=2026-11-15T08:30:00+01:00 echt); RC_WE=$?
 pruefe "Protokollblick, Wochenende: genau eine Zeile, Datum Sonntag, Exitcode 0" '(( RC_WE == 0 )) && [[ $(pbzeilen) == 1 ]] && elog | grep -q "Protokollblick 15.11.2026: "'

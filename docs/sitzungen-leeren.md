@@ -53,7 +53,7 @@ Versuch in 30 Minuten:
 | Bedingung | Prüfung |
 |---|---|
 | Fenster | täglich 00:00 bis 01:15 und, falls dann nicht geleert, nach dem Ende des Nachtlaufs bis 09:00 (alle 30 Minuten); höchstens einmal je Tag geleert (seit 15.12.2026, siehe oben) |
-| Schalter (2) | nicht im Volldampf, nicht solange eine Testmarke von `release.sh` ohne Veröffentlichung liegt (Tag fehlt, Marke jünger als 24 h); der Notfall-Stopp hält über die Pause „alle“ alles an |
+| Schalter (2) | (auch im Volldampf wird geleert, Maintainer 29.12.2026 „P4“, Wochenplan Entscheidung 9a) nicht solange eine Testmarke von `release.sh` ohne Veröffentlichung liegt (Tag fehlt, Marke jünger als 24 h); der Notfall-Stopp hält über die Pause „alle“ alles an |
 | Ruhe | Status „idle“, 20 Minuten ohne Statusänderung, ohne Eintrag im Verlauf oder bei einem Unteragenten (gezählt nach dem jüngsten Eintrag mit Zeitstempel, nicht nach der Dateizeit; Zeilen ohne Zeit wie `file-history-snapshot` zählen nicht; Maintainer 16.12.2026), kein Befehl im ganzen Prozessbaum der Sitzung (B6) |
 | Abgekoppelte Arbeit (3, B6) | `kurz.sh` im Hintergrund (hält alle auf) und `ci-warten.sh` (hält nur die wartende Sitzung auf, seit 15.12.2026); die Belegt-Prüfung der Läufe (CI, Testläufe, Windows-VM) entfällt seit 12.12.2026 |
 | Arbeitsordner (4) | keine ungespeicherten Änderungen im Ordner der Sitzung |

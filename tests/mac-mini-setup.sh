@@ -810,7 +810,7 @@ EOF
 # Läufe als LaunchAgents (tests/MAC-MINI.md Abschnitte 13–18): Nachtlauf jede
 # Nacht 01:30, CI-Wächter und Bilder-Eingang alle 15 Minuten, Wochenprüfung dienstags 06:00,
 # Doku-Prüfung samstags 08:00 (wochenpruefung.sh --doku), Design-Rundgang
-# samstags 22:15 (rundgang-woche.sh). Die
+# sonntags 08:30, Ersatz montags 08:30 (rundgang-woche.sh). Die
 # Skripte werden mit lauf-hilfen.zsh nach ~/.config/halo-spaces/ kopiert
 # (außerhalb des Checkouts, die Läufe ändern ihn).
 AG_DIR=$HOME/.config/halo-spaces
@@ -955,35 +955,12 @@ pruefe_laeufe() {
     '<key>StartInterval</key><integer>300</integer>
   <key>RunAtLoad</key><true/>' \
     '' "alle 5 Minuten status.json nach sruf79/halo-status (privat), Protokoll ~/halo-nacht/leitstand/leitstand.log"
-  # Volldampf-Wächter nach einem Neustart (Maintainer 20.11.2026): LaunchAgent ruft „volldampf.sh sicher“ auf (Anmeldung und alle
-  # 10 Minuten); das Skript läuft direkt aus dem Checkout, weil es die Wächter-Skripte daneben braucht (keine Kopie in AG_DIR)
+  # Volldampf-Wächter: NICHT mehr eingerichtet (Maintainer-Anordnung 29.12.2026 „P4“, Wochenplan Entscheidung 5: „Altes
+  # abschalten“; vorher Maintainer 20.11.2026: LaunchAgent rief „volldampf.sh sicher“ auf, Anmeldung und alle 10 Minuten).
+  # Nur Hinweis, falls die Dienst-Datei noch liegt oder geladen ist; entfernt wird sie von Hand bzw. von neon.
   vd_label=at.halo-spaces.volldampf-waechter; vd_plist=$HOME/Library/LaunchAgents/$vd_label.plist
-  vd_soll() { cat <<VDEOF
-<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-<dict>
-  <key>Label</key><string>$vd_label</string>
-  <key>ProgramArguments</key>
-  <array><string>/bin/zsh</string><string>$ROOT/tests/volldampf.sh</string><string>sicher</string></array>
-  <key>StartInterval</key><integer>600</integer>
-  <key>RunAtLoad</key><true/>
-  <key>AbandonProcessGroup</key><true/>
-  <key>ProcessType</key><string>Interactive</string>
-  <key>StandardOutPath</key><string>$HOME/Library/Logs/halo-volldampf-waechter.log</string>
-  <key>StandardErrorPath</key><string>$HOME/Library/Logs/halo-volldampf-waechter.log</string>
-</dict>
-</plist>
-VDEOF
-  }
-  if [[ $(vd_soll | plutil -convert xml1 -o - - 2>/dev/null) == "$(plutil -convert xml1 -o - $vd_plist 2>/dev/null)" ]] && launchctl print gui/$(id -u)/$vd_label >/dev/null 2>&1; then
-    ok "Volldampf-Wächter" "nach einem Neustart startet volldampf.sh sicher fehlende Wächter (Anmeldung und alle 10 Minuten, Protokoll ~/Library/Logs/halo-volldampf-waechter.log)"
-  elif (( CHECK )); then
-    offen "Volldampf-Wächter" "LaunchAgent fehlt, ist veraltet oder nicht geladen"
-    tun "tests/mac-mini-setup.sh --ohne-probelauf ausführen"
-  elif mkdir -p ${vd_plist:h} && vd_soll > $vd_plist; then
-    launchctl bootout gui/$(id -u)/$vd_label 2>/dev/null
-    launchctl bootstrap gui/$(id -u) $vd_plist 2>/dev/null && ok "Volldampf-Wächter" "eingerichtet" || { offen "Volldampf-Wächter" "eingerichtet, ließ sich aber nicht laden"; tun "in der Bildschirmsitzung: launchctl bootstrap gui/$(id -u) $vd_plist" }
+  if [[ -e $vd_plist ]] || launchctl print gui/$(id -u)/$vd_label >/dev/null 2>&1; then
+    hinweis "Volldampf-Wächter" "$vd_label ist noch da, soll aber weg (launchctl bootout gui/$(id -u)/$vd_label; rm $vd_plist)"
   fi
   # täglicher Neustart von neon: NICHT eingerichtet (Entscheidung des Maintainers,
   # Cloud-Sitzung global.design.comparison, 6.11.2026, Wortlaut: „ja täglichen neustart nicht aktivieren. clear von hand.“
@@ -993,8 +970,11 @@ VDEOF
   fi
   pruefe_agent "Design-Rundgang" at.halo-spaces.rundgang rundgang-woche.sh $HOME/Library/Logs/halo-rundgang.log \
     '<key>StartCalendarInterval</key>
-  <dict><key>Weekday</key><integer>6</integer><key>Hour</key><integer>22</integer><key>Minute</key><integer>15</integer></dict>' \
-    rundgang "samstags 22:15, Ablage ~/halo-tour, Berichte in ~/halo-berichte"
+  <array>
+    <dict><key>Weekday</key><integer>0</integer><key>Hour</key><integer>8</integer><key>Minute</key><integer>30</integer></dict>
+    <dict><key>Weekday</key><integer>1</integer><key>Hour</key><integer>8</integer><key>Minute</key><integer>30</integer></dict>
+  </array>' \
+    rundgang "sonntags 08:30, Ersatz montags 08:30 (nur wenn der Sonntag ausfiel), Ablage ~/halo-tour, Berichte in ~/halo-berichte"
   # Bildschirmaufnahme im LaunchAgent: der Rundgang hält beim Start fest, ob er
   # aufnehmen darf (Popups per screencapture -l)
   local ba=$HOME/halo-tour/bildschirmaufnahme.txt

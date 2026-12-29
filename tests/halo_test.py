@@ -1656,6 +1656,43 @@ def take_shots(m, folder, scheme):
         print(f"Screenshot {path}", flush=True)
         m.cmd("WebDriver:ExecuteScript", {"script": "window.close(); return 1;", "args": []})
         m.cmd("WebDriver:SwitchToWindow", {"handle": main})
+    # Zusatzbilder für die Bildprüfung (designer, Mängel (5); Plan ~/halo-nacht/bildpruefung-aufrufe-2026-12-29.md), nach
+    # den übrigen Bildern, damit deren Zustand unverändert bleibt. Jedes für sich: scheitert eines, fehlt nur dieses Bild
+    # (genau eine Zeile „Bild <Name> fehlt: <Grund>“), die übrigen laufen weiter
+    def zjs(body):
+        # Fehler fängt das Skript selbst: mit --only verschluckt m.js sie außerhalb einer Prüfung (Ergebnis {})
+        res = m.js("try {" + body + "\n} catch (e) { return { fehler: String(e?.message || e) }; }")
+        if isinstance(res, dict) and res.get("fehler"):
+            raise RuntimeError(res["fehler"])
+        if res is None or res == {}:
+            raise RuntimeError("Skript ohne Ergebnis (Hinweis darüber)")
+        return res
+
+    def bild(name, zusatz=""):
+        data = m.cmd("WebDriver:TakeScreenshot", {})["value"]
+        path = os.path.join(folder, f"{scheme}-{name}.png")
+        open(path, "wb").write(base64.b64decode(data))
+        print(f"Screenshot {path}{zusatz}", flush=True)
+
+    def fehlt(name, e):
+        print(f"Bild {name} fehlt: {str(e).splitlines()[0][:200] if str(e) else type(e).__name__}", flush=True)
+
+    # b) Mail mit geschlossener Today Pane (danach wieder wie vorher)
+    try:
+        zjs("""await groesse(1500, 900); await toMail();
+          const war = !!w.TodayPane?.isVisible; w.__haloTodayWar = war;
+          if (war) { const t = d.getElementById("mcTodayToggle");
+            if (t?.getBoundingClientRect().width) t.click(); else d.getElementById("calendar_toggle_todaypane_command").doCommand(); }
+          await bis(() => !w.TodayPane?.isVisible, "Today Pane zu", 4000); await ruhig(900); return 1;""")
+        bild("mail-today-zu")
+    except Exception as e:
+        fehlt("mail-today-zu", e)
+    finally:
+        try:  # (scheitert das Zurückstellen, zeigen nur die folgenden Zusatzbilder die Today Pane zu)
+            zjs("""if (w.__haloTodayWar && !w.TodayPane?.isVisible) { d.getElementById("calendar_toggle_todaypane_command").doCommand(); await ruhig(900); }
+              delete w.__haloTodayWar; return 1;""")
+        except Exception:
+            pass
 
 
 # Testkontakt (example.invalid) im persönlichen Adressbuch anlegen und bearbeiten

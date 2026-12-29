@@ -360,9 +360,11 @@ function sendLaterBuiltId(before, after) {
   return id && id != bareMessageId(before) ? id : "";
 }
 // Merker einer Kopie, die nicht sicher zu lesen oder nicht zu löschen war, ohne abgelegte Datei: geht nie hinaus
-// (stale, ohne Entwurf); clearCopies löscht allein nach dieser Message-ID und danach den Merker
-function sendLaterCopyMarker(id, at, messageId) {
-  return { id, at, messageId: "", folder: "", stale: true, copy: messageId || true };
+// (stale, ohne Entwurf); clearCopies löscht allein nach dieser Message-ID und danach den Merker. rescue: das Fenster
+// war schon zu, die Kopie ist vielleicht die einzige Fassung der Mail; clearCopies rettet sie erst als Entwurf
+function sendLaterCopyMarker(id, at, messageId, rescue = false) {
+  const marker = { id, at, messageId: "", folder: "", stale: true, copy: messageId || true };
+  return rescue ? Object.assign(marker, { rescue: true }) : marker;
 }
 // Mails im Postausgang, die ein Merker ohne Datei löschen darf: genau die mit seiner Message-ID (von Thunderbird
 // für diesen einen Bau erzeugt, jede spätere Mail aus demselben Fenster bekommt eine neue)
@@ -1054,6 +1056,15 @@ const SendLater = {
         // Merker ohne Datei: allein nach der Message-ID, ohne Inhalt zu lesen. Weg erst, wenn der Postausgang lesbar
         // war (sonst oben schon zurück) und keine Mail mit ihr mehr darin liegt
         for (const h of sendLaterCopyHits([...db.enumerateMessages()], job.copy)) {
+          if (job.rescue) {
+            // Fenster war schon zu: erst als Entwurf retten, gelingt das nicht, bleiben Kopie und Merker
+            if (!(await this.rescueCopy(h, job.id))) {
+              gone = false;
+              continue;
+            }
+            job.rescue = false; // (gerettet: in späteren Runden nur noch löschen, kein zweiter Entwurf)
+            await this.saveJob(job);
+          }
           gone = await this.dropHdr(h) && gone;
         }
       }
@@ -1078,6 +1089,21 @@ const SendLater = {
       await this.dropJob(job);
       this.tell(`rescue-${job.id}`, tr("A scheduled message was not sent. It is in Drafts: open it and send it again."));
     }
+  },
+  // Kopie aus dem Postausgang als gewöhnlichen Entwurf in die Lokalen Ordner, mit Hinweis (löscht sie nicht)
+  async rescueCopy(hdr, id) {
+    let raw = null;
+    try {
+      raw = this.stripHeader(await this.readRaw(hdr));
+    } catch (e) {
+      log("send later copy not readable for rescue", e);
+    }
+    const drafts = raw && /\n\r?\n/.test(raw) && this.localFolder(Ci.nsMsgFolderFlags.Drafts, "Drafts");
+    if (!drafts || !(await this.queueRaw(raw, drafts))) {
+      return false;
+    }
+    this.tell(`rescue-${id}`, tr("A scheduled message was not sent. It is in Drafts: open it and send it again."));
+    return true;
   },
   // Planen; true nur, wenn fertige Mail und Entwurf nachweislich abgelegt sind. Sonst bleibt das Fenster mit
   // allem Geschriebenen offen
@@ -1126,7 +1152,7 @@ const SendLater = {
     const wasValid = previous && !previous.stale;
     let job = null, queued = null, done = false, left = false, kept = false; // left: Kopie liegt noch im Postausgang, kept: dazu liegt ein Merker
     // lost: nach dem Bau nicht sicher zu klären, ob und welche Kopie im Postausgang liegt; builtId: ihre Message-ID
-    let lost = false, builtId = "";
+    let lost = false, builtId = "", saved = false; // saved: Kopie schon als Entwurf gerettet (Fenster war weg)
     try {
       this.ensureHeaderIndexed();
       // scheitert das neue Planen, geht die bisherige Fassung nicht mit altem Text oder zur alten Zeit hinaus
@@ -1239,7 +1265,12 @@ const SendLater = {
       log("send later error", e);
     }
     try {
-      if (queued) {
+      if (queued && !job && win.closed) {
+        // Fenster weg und noch kein Auftrag: die Kopie ist vielleicht die einzige Fassung, erst als Entwurf retten;
+        // gelingt das nicht, bleibt sie mit Merker liegen (unten), der sie später rettet
+        saved = await this.rescueCopy(queued, builtId).catch(() => false);
+        left = !saved || !(await this.dropHdr(queued).catch(() => false));
+      } else if (queued) {
         left = !(await this.dropHdr(queued).catch(() => false));
       }
       if (wasValid && !done && asked) {
@@ -1260,7 +1291,7 @@ const SendLater = {
         // Kopie nicht sicher zu lesen oder nicht wegzubekommen, noch ohne Auftrag: Merker nur mit ihrer Message-ID
         // (ohne Datei, geht nie hinaus); clearCopies nimmt allein die Mail mit dieser Message-ID heraus
         this.copiesCleared = false;
-        await this.saveJob(sendLaterCopyMarker(Services.uuid.generateUUID().toString().slice(1, -1), when.getTime(), builtId));
+        await this.saveJob(sendLaterCopyMarker(Services.uuid.generateUUID().toString().slice(1, -1), when.getTime(), builtId, win.closed && !saved));
         win.__mcCopyId = builtId;
         left = kept = true;
       } else if (!done && job && win.closed) {

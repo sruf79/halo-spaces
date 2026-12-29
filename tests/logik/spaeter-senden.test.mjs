@@ -1415,7 +1415,7 @@ test("Später senden: neu planen gesperrt nur, solange ein Merker die Message-ID
 });
 
 // Ablauf: Postausgang nach dem Bau nicht lesbar (Index fehlt und lässt sich nicht neu aufbauen)
-async function ohneIndex({ vorher = true } = {}) {
+async function ohneIndex({ vorher = true, zu = false } = {}) {
   const w = werkstatt();
   w.context.setTimeout = f => setTimeout(f, 0);
   w.SendLater.reindexLimit = 20;
@@ -1433,6 +1433,9 @@ async function ohneIndex({ vorher = true } = {}) {
   legeKopie(w, "eigene@x", w.eigene); // vom Nutzer selbst abgelegt
   w.lage.nachBau = () => {
     w.lage.lesbar = false; // nach dem Bau wirft der Index
+    if (zu) {
+      w.win.close = () => { w.win.closed = true; }; // Fenster trotz Sperre weg (wie Panne „weg“), noch bevor es einen Auftrag gibt
+    }
   };
   assert.equal(await w.SendLater.schedule(w.win, new Date(Date.now() + 60000)), false);
   w.lage.nachBau = null;
@@ -1458,6 +1461,44 @@ for (const vorher of [true, false]) {
     assert.deepEqual(w.postausgang.mails.map(m => m.raw.slice(24)), [w.eigene]);
   });
 }
+
+test("Später senden ohne Index des Postausgangs: ist das Fenster nach dem Bau weg, wird die Kopie nicht gelöscht, sondern als Entwurf in die Lokalen Ordner gerettet, sobald der Postausgang lesbar ist", async () => {
+  const w = await ohneIndex({ zu: true });
+  assert.deepEqual([...w.SendLater.jobs.values()].map(j => [j.stale, j.copy, j.messageId]), [[true, "fertig@x", ""]]);
+  await w.SendLater.check(); // noch nicht lesbar: nichts angefasst
+  assert.deepEqual([w.postausgang.mails.length, w.lokal.mails.length, w.SendLater.jobs.size], [2, 0, 1]);
+  w.lage.lesbar = true;
+  await w.SendLater.check();
+  await w.SendLater.check();
+  assert.deepEqual([w.lokal.mails.map(m => m.raw), w.postausgang.mails.map(m => m.raw.slice(24)), w.SendLater.jobs.size, w.gesendet], [[FERTIG], [w.eigene], 0, []]);
+  assert.equal(w.hinweise.filter(h => h == "A scheduled message was not sent. It is in Drafts: open it and send it again.").length, 1); // Hinweis genau einmal
+});
+
+test("Später senden ohne Index des Postausgangs: scheitert das Retten der Kopie, bleiben Kopie und Merker, nichts wird gelöscht", async () => {
+  const w = await ohneIndex({ zu: true });
+  w.SendLater.queueRaw = async () => false;
+  w.lage.lesbar = true;
+  await w.SendLater.check();
+  await w.SendLater.check();
+  assert.deepEqual([w.postausgang.mails.length, w.SendLater.jobs.size, w.gesendet], [2, 1, []]);
+});
+
+test("Später senden: ist das Fenster nach dem Bau weg und die Kopie nicht lesbar, bleibt sie im Postausgang mit rettendem Merker statt gelöscht zu werden", async () => {
+  const w = werkstatt();
+  w.context.setTimeout = f => setTimeout(f, 0);
+  const lesen = w.SendLater.readRaw;
+  let kaputt = true;
+  w.SendLater.readRaw = async h => (kaputt && h.messageId == "fertig@x" ? "X-Mozilla-Status: 0800\r\nkaputt" : lesen(h));
+  w.lage.nachBau = () => {
+    w.win.close = () => { w.win.closed = true; }; // Fenster trotz Sperre weg
+  };
+  assert.equal(await w.SendLater.schedule(w.win, new Date(Date.now() + 60000)), false);
+  assert.deepEqual([w.postausgang.mails.map(m => m.messageId), [...w.SendLater.jobs.values()].map(j => [j.copy, j.rescue])], [["fertig@x"], [["fertig@x", true]]]);
+  kaputt = false; // später lesbar: gerettet, dann aus dem Postausgang
+  await w.SendLater.check();
+  await w.SendLater.check();
+  assert.deepEqual([w.lokal.mails.map(m => m.raw), w.postausgang.mails.length, w.SendLater.jobs.size, w.gesendet], [[FERTIG], 0, 0, []]);
+});
 
 test("Später senden ohne Index des Postausgangs: hat der Nutzer die Kopie selbst gelöscht, fällt der Merker erst, wenn der Postausgang lesbar war", async () => {
   const w = await ohneIndex();

@@ -72,6 +72,29 @@ function monthTitle(key) {
     return "";
   }
 }
+// Mausrad mit Rasten: jede Raste setzt ein Ziel, das Raster gleitet hin (designer 25.12.2026; vorher sprang es je Raste
+// in einem einzigen Bild). Kritisch gedämpfte Feder: sanfter Anlauf, kein Überschwingen, nach rund 0,2 s zu 95 % da
+const MULTIWEEK_WHEEL_LINE = 18; // eine Zeile in Pixeln: etwa eine Textzeile
+const MULTIWEEK_WHEEL_OMEGA = 25; // je Sekunde
+// Weg einer Raste in Pixeln. Windows meldet je Raste die doppelte Zeilenzahl (Vorgabe 6 statt 3): dort zählt eine Zeile
+// halb, die in Windows eingestellte Zeilenzahl wirkt weiter
+function wheelNotch(deltaY, page, rowH) {
+  const line = Services.appinfo.OS == "WINNT" ? MULTIWEEK_WHEEL_LINE / 2 : MULTIWEEK_WHEEL_LINE;
+  return deltaY * (page ? rowH : line);
+}
+// Feder nach dt Sekunden, genau gerechnet (60 und 120 Bilder je Sekunde ergeben dieselbe Bewegung): rest = Weg bis zum
+// Ziel, v = Geschwindigkeit in Pixeln je Sekunde
+function wheelSpring(rest, v, dt) {
+  const w = MULTIWEEK_WHEEL_OMEGA, c = w * rest - v, e = Math.exp(-w * dt);
+  return { rest: (rest + c * dt) * e, v: (v + w * c * dt) * e };
+}
+// Um so viele Tage muss der gewählte Tag weiter, damit er in einer der weeks sichtbaren Wochen ab first liegt: 0, wenn er
+// es schon tut, sonst derselbe Wochentag in der obersten
+function dayIntoView(day, first, weeks) {
+  const utc = d => Date.UTC(d.year, d.month, d.day);
+  const row = Math.floor((utc(day) - utc(first)) / 6048e5);
+  return row < 0 || row >= weeks ? -7 * row || 0 : 0;
+}
 // Schritt 3/6: pixelgenau scrollen wie Apple Kalender (Mausrad und Trackpad
 // gleich), nach dem Scrollen weich auf die nächstgelegene ganze Woche
 // einrasten. Schwung erst in 5/6. Nacharbeit nach Rückmeldung (5.11.2026,
@@ -90,7 +113,6 @@ function monthTitle(key) {
 // über die Hälfte des Vorrats verbraucht ist, im Leerlauf. Termine werden
 // schon kurz nach dem Start von Thunderbird für ein halbes Jahr vorab abgefragt
 function hookMultiweekScroll(mv, win, B) {
-  const LINE = 18; // eine Zeile am Mausrad mit Rasten in Pixeln: etwa eine Textzeile
   // pos: Verschiebung gegen den geladenen Bereich; moved: alles, was seit
   // dem Öffnen um ganze Wochen weitergerückt wurde (für das Standbild)
   let pos = 0, moved = 0, idle = 0, anim = 0, frame = 0, rowCache = 0, mask = null, wheelAt = -1e9;
@@ -552,22 +574,32 @@ function hookMultiweekScroll(mv, win, B) {
   // geladenen) setzen: Überschrift, Pfeile und gewählter Tag folgen
   const show = k => {
     const base = mv.__mcVisible;
-    if (k == vis || !base) {
+    if (!base) {
       return;
     }
     try {
       const s = base[0].clone(), e = base[1].clone();
       s.day += 7 * k;
       e.day += 7 * k;
-      mv.rangeStartDate = s;
-      mv.rangeEndDate = e;
-      if (mv.isVisible()) {
-        (win.wrappedJSObject || win).calendarNavigationBar?.setDateRange(s, e);
+      if (k != vis) {
+        mv.rangeStartDate = s;
+        mv.rangeEndDate = e;
+        if (mv.isVisible()) {
+          (win.wrappedJSObject || win).calendarNavigationBar?.setDateRange(s, e);
+        }
       }
+      // der gewählte Tag rückt mit und liegt in Ruhe immer in einer sichtbaren Woche. Vorher blieb sein Abstand zur
+      // obersten Woche für immer gleich: ein Klick in die oben angeschnittene Woche (möglich, seit das Mausrad mitten in
+      // einer Woche ruht) ließ ihn bei jedem weiteren Scrollen eine Woche über dem Bild
       const sel = mv.selectedDay;
       if (sel) {
-        sel.day += 7 * (k - vis);
-        mv.selectedDay = sel;
+        const by = 7 * (k - vis);
+        sel.day += by;
+        const into = dayIntoView(sel, s, mv.weeksInView || 4);
+        if (by || into) {
+          sel.day += into;
+          mv.selectedDay = sel;
+        }
       }
     } catch (e) {
       log("multiweek show error", String(e).slice(0, 120));
@@ -640,6 +672,7 @@ function hookMultiweekScroll(mv, win, B) {
     const weeks = Math.trunc(pos / h);
     if (weeks) {
       pos -= weeks * h;
+      goal -= weeks * h; // (gleitet das Raster gerade: Ziel mit versetzt, Geschwindigkeit bleibt)
       moved += weeks * h;
       shift(weeks);
     }
@@ -722,6 +755,65 @@ function hookMultiweekScroll(mv, win, B) {
     show(Math.round(pos / rowH()));
     calm();
   };
+  // Ziel des Mausrads (NaN: es gleitet nichts), Geschwindigkeit in px/s und Zeit des letzten Bildes
+  let goal = NaN, speed = 0, stepAt = 0;
+  // Lage auf ganze Gerätepixel, nie gegen die Richtung dir
+  const toPixel = (to, dir) => {
+    const dpr = win.devicePixelRatio || 1, base = B * rowH();
+    let p = Math.round((base + to) * dpr);
+    if (dir && (p / dpr - base - pos) * dir < 0) {
+      p += dir;
+    }
+    pos = p / dpr - base;
+  };
+  const wheelStep = now => {
+    // (Zeitstempel des Bildes kann vor dem der Raste liegen. Höchstens 50 ms je Bild: ein Neuaufbau hält ein Bild auf,
+    // danach soll das Raster weitergleiten statt zu springen)
+    const dt = Math.max(0, Math.min(50, now - stepAt)) / 1000;
+    stepAt = Math.max(stepAt, now);
+    const dir = Math.sign(goal - pos), next = wheelSpring(goal - pos, speed, dt);
+    if (Math.abs(next.rest) < 0.5) {
+      toPixel(goal, dir);
+      goal = NaN;
+      speed = 0;
+      anim = 0;
+      paint();
+      rest();
+      return;
+    }
+    speed = next.v;
+    // (nie über die geladenen Wochen hinaus, bis der Neuaufbau im nächsten Bild weiterrückt)
+    pos = Math.max(-B * rowH(), Math.min(B * rowH(), goal - next.rest));
+    reserve();
+    paint();
+    anim = win.requestAnimationFrame(wheelStep);
+  };
+  // eine Raste um dy: in dieselbe Richtung kommt der Weg zum Ziel dazu, die Bewegung läuft ohne Neustart weiter; in die
+  // Gegenrichtung verfällt der restliche Weg, es geht ab der gezeigten Lage zurück
+  const wheelTo = dy => {
+    const on = goal == goal;
+    if (!on || (goal - pos) * dy < 0) {
+      goal = pos;
+      speed = 0;
+    }
+    goal += dy;
+    mv.__mcDir = Math.sign(dy);
+    moving();
+    if (!on) {
+      stepAt = win.performance.now();
+      anim = win.requestAnimationFrame(wheelStep);
+    }
+  };
+  // Klick, Ziehen eines Termins oder ein Finger, während das Raster nach einer Raste gleitet: sofort an der gezeigten
+  // Lage anhalten
+  const wheelStop = () => {
+    if (goal == goal) {
+      halt();
+      toPixel(pos, 0);
+      paint();
+      rest();
+    }
+  };
   // Geschwindigkeit (px/ms) aus den Bewegungen der letzten 100 ms vor dem
   // Ende; 0, wenn zu langsam oder von einem Mausrad
   let samples = [];
@@ -736,12 +828,15 @@ function hookMultiweekScroll(mv, win, B) {
     return Math.abs(v) >= 0.4 ? v : 0;
   };
   // vor jeder Bewegung von Hand: laufendes Einrasten und geplanten Neuaufbau anhalten
-  const halt = () => {
+  // (glides: das Gleiten nach einer Raste läuft weiter, die nächste Raste kommt dazu)
+  const halt = (glides = false) => {
     wheelAt = win.performance.now();
     unpark();
-    if (anim) {
+    if (anim && !(glides && goal == goal)) {
       win.cancelAnimationFrame(anim);
       anim = 0;
+      goal = NaN;
+      speed = 0;
     }
     if (later) {
       (win.cancelIdleCallback || win.clearTimeout).call(win, later);
@@ -757,6 +852,10 @@ function hookMultiweekScroll(mv, win, B) {
     mv.__mcDir = Math.sign(dy);
     pos += dy;
     moving();
+    reserve();
+    schedule();
+  };
+  const reserve = () => {
     // Vorrat fast aufgebraucht (eine Woche Rest): jetzt schon weiterrücken –
     // Standbild in diesem Bild, Neuaufbau im nächsten (beides in einem Bild
     // ließ es länger als zwei Bildwechsel stehen)
@@ -767,7 +866,6 @@ function hookMultiweekScroll(mv, win, B) {
         settle();
       });
     }
-    schedule();
   };
   const onWheel = event => {
     if (!active() || event.ctrlKey || event.altKey || event.metaKey || !event.deltaY) {
@@ -779,16 +877,22 @@ function hookMultiweekScroll(mv, win, B) {
     if (touch) {
       return;
     }
-    halt();
-    const h = rowH();
-    // Mausrad mit Rasten (Zeilen bzw. Seiten): nur um den Weg der Raste weiter
+    // Mausrad mit Rasten (Zeilen bzw. Seiten): nur um den Weg der Raste weiter, gleitend; bei „Bewegung reduzieren“ sofort
     if (event.deltaMode != event.DOM_DELTA_PIXEL) {
+      halt(true);
       free = true;
       samples = [];
-      move(event.deltaY * (event.deltaMode == event.DOM_DELTA_PAGE ? h : LINE));
-      idle = win.setTimeout(rest, 160);
+      const dy = wheelNotch(event.deltaY, event.deltaMode == event.DOM_DELTA_PAGE, rowH());
+      if (motionMs(200) > 1) {
+        wheelTo(dy);
+      } else {
+        halt();
+        move(dy);
+        idle = win.setTimeout(rest, 160);
+      }
       return;
     }
+    halt();
     free = false;
     // nur Pixel-Bewegungen (Trackpad) tragen Schwung
     samples = [...samples.slice(-12), { t: event.timeStamp, dy: event.deltaY }];
@@ -808,6 +912,7 @@ function hookMultiweekScroll(mv, win, B) {
   const TOUCH_SLOP = 6;
   let touch = null;
   const onTouchDown = event => {
+    wheelStop();
     if (event.pointerType != "touch" || !event.isPrimary || touch || !active()) {
       return;
     }
@@ -919,6 +1024,8 @@ function hookMultiweekScroll(mv, win, B) {
       if (anim) {
         win.cancelAnimationFrame(anim);
         anim = 0;
+        goal = NaN;
+        speed = 0;
       }
       // gleicher geladener Bereich (z. B. „Today“ nach Scrollen innerhalb des
       // Vorrats): Thunderbird baut dann nicht neu auf, das Raster stünde ohne
@@ -1557,8 +1664,20 @@ function hookMultiweekBuffer(mv, restorers) {
   };
   mv.__mcPreload = preload;
   const stopScroll = hookMultiweekScroll(mv, win, B);
+  // Mini-Kalender: Monat des gewählten Tags. Thunderbird gibt ihm den Monat mit den meisten Tagen im Bereich der Ansicht
+  // mit – hier samt Puffer-Wochen, also den ersten langen Monat darin: der 5. November stand so im Oktober
+  const mini = win.document.getElementById("calMinimonth");
+  const selectDate = mini?.selectDate;
+  if (selectDate) {
+    mini.selectDate = function (date, main) {
+      return selectDate.call(this, date, win.currentView?.() == mv ? undefined : main);
+    };
+  }
   restorers?.push(() => {
     stopScroll();
+    if (selectDate) {
+      delete mini.selectDate;
+    }
     dropQueue(mv);
     delete mv.__mcFlush;
     delete mv.__mcPending;

@@ -47,6 +47,21 @@ function nextMailRow(rows, cur, isMail) {
   return -1;
 }
 
+// Nach dem Sortieren abgleichen (sortAbgleich): Thunderbird stellt die Auswahl beim Umdrehen der Sortierung direkt am
+// Auswahl-Objekt wieder her und meldet es der Leseansicht nicht; in Listen über mehrere Ordner trifft es dabei eine andere
+// Mail mit derselben Nummer (messageKey). Eingang: shown = Schlüssel der rechts gezeigten Mail (null: keine), picked =
+// Schlüssel der gewählten Zeilen, row = Zeile der gezeigten Mail in der Liste (-1: nicht in der Liste). Ausgang:
+// "keine" (stimmt), "waehlen" (gezeigte Mail wieder wählen) oder "ereignis" (Leseansicht der Auswahl nachführen)
+function sortAbgleich(shown, picked, row) {
+  if (shown == null) {
+    return "keine";
+  }
+  if (picked.length == 1 && picked[0] == shown) {
+    return "keine";
+  }
+  return row >= 0 && picked.length <= 1 ? "waehlen" : "ereignis";
+}
+
 // Ziel, wenn die Auswahl nur auf ausgeblendeten Kopien derselben Mail steht (dupSelect): ab cur in Laufrichtung step
 // (+1 oder -1) die nächste Zeile, für die isDup(k) false ist; am Rand ohne Treffer zurück zur nächsten sichtbaren Zeile
 // gegen die Laufrichtung; -1, wenn es keine gibt (nur Kopien)
@@ -2571,7 +2586,43 @@ class EnhancerMailliste {
         return origChanged.call(this, delaySelect, changed ? false : suppressEvent);
       };
     }
+    // nach jedem Sortieren gezeigte und gewählte Mail abgleichen (sortAbgleich); Thunderbird ruft onSortChanged danach
+    const sortListener = win.dbViewWrapperListener;
+    const sortOwn = !!sortListener && Object.prototype.hasOwnProperty.call(sortListener, "onSortChanged");
+    const origSorted = sortListener?.onSortChanged;
+    if (typeof origSorted == "function") {
+      sortListener.onSortChanged = function (...args) {
+        const result = origSorted.apply(this, args);
+        try {
+          const tree = win.threadTree;
+          const view = win.gDBView;
+          const shown = win.messageBrowser?.contentWindow?.gMessage;
+          if (tree && view && shown) {
+            const keyOf = hdr => (hdr ? `${hdr.folder?.URI}#${hdr.messageKey}` : null);
+            const picked = tree.selectedIndices.map(i => keyOf(view.getMsgHdrAt(i)));
+            const row = view.findIndexOfMsgHdr(shown, false);
+            const action = sortAbgleich(keyOf(shown), picked, row);
+            if (action == "waehlen") {
+              tree.selectedIndex = row;
+              tree.scrollToIndex?.(row);
+            } else if (action == "ereignis") {
+              tree.onSelectionChanged();
+            }
+          }
+        } catch (e) {
+          log("sort sync error", e);
+        }
+        return result;
+      };
+    }
     this.addWinRestorer(win, () => {
+      if (typeof origSorted == "function") {
+        if (sortOwn) {
+          sortListener.onSortChanged = origSorted;
+        } else {
+          delete sortListener.onSortChanged;
+        }
+      }
       if (typeof origChanged == "function") {
         if (dupOwn) {
           dupTree.onSelectionChanged = origChanged;

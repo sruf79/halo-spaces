@@ -26839,6 +26839,54 @@ def run_checks(m, version, profile, results):
         return ok, f"{res}"
     check("Suche über alle Postfächer: erneuert die Suche ihre Treffer, bleibt eine gewählte Mail aus Kopien stehen (kein Neuladen, Mailkopf flackert nicht)", copies_no_reload, results)
 
+    def sort_keeps_selection():
+        # Entf-Fehler (Datenverlust): Suchordner über zwei Ordner mit zwei verschiedenen Mails gleicher Nummer (messageKey 1:
+        # A in „eins“, K in „zwei“). K wählen und die Sortierung umdrehen (und wieder zurück): Thunderbird wählt dabei von
+        # sich aus die erste Zeile mit der Nummer (A), ohne die Leseansicht zu benachrichtigen; gewählt und rechts gezeigt
+        # müssen dieselbe Mail bleiben, sonst trifft Entf, Archivieren oder Antworten die falsche. Die Reihenfolge muss sich
+        # dabei nachweislich drehen
+        m.cmd("WebDriver:SetTimeouts", {"script": 60000})
+        try:
+            res = m.js(MAILLIST_JS + r"""
+          const { VirtualFolderHelper } = ChromeUtils.importESModule("resource:///modules/VirtualFolderWrapper.sys.mjs");
+          const T = "SortAb" + String(Date.now()).slice(-7), t0 = Date.now() - 3600000, um = n => new Date(t0 - n * 60000);
+          const brief = (key, n) => ({ id: `${T}-${key}`, from: "Lena Probe <lena@example.invalid>", subject: `${T} ${key}`, date: um(n), read: true });
+          // neueste oben: k, z, b, c, a; nach dem Umdrehen steht a (Nummer 1 in „eins“) vor k (Nummer 1 in „zwei“)
+          const f1 = await folder(T + "-1", [brief("a", 40), brief("b", 20), brief("c", 30)]);
+          const f2 = await folder(T + "-2", [brief("k", 0), brief("z", 10)]);
+          const vf = VirtualFolderHelper.createNewVirtualFolder(T + "-S", root, [f1, f2], `AND (subject,contains,${T})`, false).virtualFolder;
+          a3.displayFolder(vf.URI);
+          await bis(() => a3.gFolder?.URI == vf.URI && a3.gDBView?.rowCount > 0 && !a3.gViewWrapper.searching, "Suchordner " + T, 10000);
+          await asCards(); a3.gViewWrapper.showUnthreaded = true;
+          a3.gViewWrapper.sort("dateCol", Ci.nsMsgViewSortOrder.descending);
+          await bis(() => a3.gDBView.rowCount == 5, "flache Liste", 5000); await ruhig(800);
+          const V = () => a3.gDBView, baum = a3.threadTree, hAt = k => { try { return V().getMsgHdrAt(k); } catch { return null; } };
+          const kurz = h => h?.messageId?.split("@")[0]?.slice(T.length + 1) ?? null;
+          const reihe = () => [...Array(V().rowCount).keys()].map(k => kurz(hAt(k)));
+          const gezeigt = () => a3.messageBrowser?.contentWindow?.gMessage || null;
+          const lage = () => ({ gewaehlt: baum.selectedIndices.map(k => kurz(hAt(k))), gezeigt: kurz(gezeigt()), reihe: reihe() });
+          const out = { aufbau: { a: [f1.name, [...f1.messages].map(h => h.messageKey)], k: [f2.name, [...f2.messages].map(h => h.messageKey)] } };
+          const k0 = reihe().indexOf("k"); baum.selectedIndex = k0;
+          await bis(() => kurz(gezeigt()) == "k", "K rechts gezeigt", 5000); await ruhig(500);
+          out.vor = lage();
+          for (const [name, ord] of [["auf", Ci.nsMsgViewSortOrder.ascending], ["ab", Ci.nsMsgViewSortOrder.descending]]) {
+            const vorher = reihe();
+            a3.gViewWrapper.sort("dateCol", ord); await ruhig(1200);
+            await until(() => kurz(gezeigt()) == (baum.selectedIndices.length == 1 ? kurz(hAt(baum.selectedIndex)) : "?"), 3000);
+            out[name] = { vorher, ...lage() };
+          }
+          baum.selectedIndex = -1; await ruhig(300);
+          return out;""")
+        finally:
+            m.cmd("WebDriver:SetTimeouts", {"script": 30000})
+        ok = res.get("aufbau", {}).get("a", [0, []])[1] == [1, 2, 3] and res["aufbau"]["k"][1][:1] == [1]
+        for name in ("auf", "ab"):
+            r = res.get(name) or {}
+            ok = ok and r.get("gewaehlt") == ["k"] and r.get("gezeigt") == "k" and r.get("reihe") == (r.get("vorher") or [])[::-1]
+        return ok, f"{res}"
+    check("Mailliste: nach dem Umdrehen der Sortierung in einer Liste über mehrere Ordner ist dieselbe Mail gewählt und rechts gezeigt, auch bei zwei Mails mit gleicher Nummer (Entf trifft die gezeigte)", sort_keeps_selection, results)
+
+
     def hover_actions():
         # wie Apple Mail: beim Überfahren der geöffneten Mail eine Kapsel mittig auf der Linie unter
         # dem Kopf (Löschen | Antworten, Allen antworten, Weiterleiten); in der Mailliste keine mehr

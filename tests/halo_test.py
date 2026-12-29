@@ -2506,7 +2506,7 @@ def maillist_checks(m, results):
             out.submenus = items.filter(e => e.localName == "menu").length;
             out.outer = ad.getElementById("threadPaneDisplayContext").state;
             out.checked = items.filter(e => e.getAttribute("name") == "sortby" && e.hasAttribute("checked")).map(e => e.id);
-            if (SHOTS) { // (Bild von Knopf und offener Liste, Popups sind eigene Fenster)
+            if (SHOTS && Services.appinfo.OS == "Darwin") { // (Bild von Knopf und offener Liste, Popups sind eigene Fenster; screencapture gibt es nur am Mac)
               const { Subprocess } = ChromeUtils.importESModule("resource://gre/modules/Subprocess.sys.mjs");
               const r = btn().getBoundingClientRect(), p = popup.getOuterScreenRect();
               const x0 = Math.min(w.mozInnerScreenX + r.left, p.left) - 40, y0 = Math.min(w.mozInnerScreenY + r.top, p.top) - 24;

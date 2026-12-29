@@ -110,9 +110,14 @@ pruefe "Tagesroutine: belegt_tag fragt mac_belegt (ohne Sitzungsprüfung)" "$(se
 # gestrichen, 2ab3bcb0): abgekoppelt_grund ruft belegt/mac_belegt nicht mehr auf, prüft aber weiter kurz.sh und die CI-Wartenden (seit 15.12.2026 über ci_warten_besitzer, nur die wartende Sitzung; 0517b6fa)
 pruefe "Sitzungen leeren: abgekoppelt_grund ohne Mac-mini-Belegt-Prüfung, kurz.sh und CI-Wartende (ci_warten_besitzer) weiter" "$(sed -n '/^abgekoppelt_grund() {/,/^}/p' $HIER/sitzungen-leeren.sh)" \
   'kurz\\\.sh' 'ci_warten_besitzer' 'Warten auf die CI' 'HALO_LEEREN_BELEGT' '!BELEGT_OHNE_|Mac mini belegt|[( ]belegt[ )]'
-pruefe "Gegenprobe: Nachtlauf, Release unter Tage, Zwischen-Release, Rundgang, Vorprüfung ohne Schalter" \
+pruefe "Gegenprobe: Nachtlauf, Release unter Tage, Zwischen-Release, Vorprüfung, Wochenprüfung ohne Schalter" \
   "$(grep -l 'BELEGT_OHNE_SITZUNG' $HIER/nachtlauf.sh $HIER/vorpruefung.zsh $HIER/release-unter-tage.sh $HIER/zwischen-release.zsh \
-      $HIER/zwischen-schleife.zsh $HIER/rundgang-woche.sh $HIER/wochenpruefung.sh $HIER/neon-neustart.sh 2>/dev/null; print ende)" '^ende$' '!\.(sh|zsh)$'
+      $HIER/zwischen-schleife.zsh $HIER/wochenpruefung.sh $HIER/neon-neustart.sh 2>/dev/null; print ende)" '^ende$' '!\.(sh|zsh)$'
+# Rundgang (Maintainer 29.12.2026 P4, Entscheidung 1): eine Sitzung im Repo hält ihn nicht mehr auf, er nutzt den Schalter;
+# Nachtlauf, Wochen- und Doku-Prüfung (Sperrdateien) und die harten Signale aus belegt() halten ihn weiter auf
+pruefe "Rundgang: belegt_rundgang mit Schalter, Sperrdateien von Nachtlauf, Wochen- und Doku-Prüfung zählen weiter" \
+  "$(sed -n '/^belegt_rundgang() {/,/^}/p' $HIER/rundgang-woche.sh)" \
+  'lauf:Nachtlauf woche:Wochenprüfung doku:Doku-Prüfung' 'kill -0' 'BELEGT_OHNE_SITZUNG=1 BELEGT_OHNE_REPO=1 belegt$' '!aktive_sitzung|belegt --ohne'
 # Schritt 3: Sparmodus-Arbeit auch in der Belegt-Warteschleife, einmal zu Beginn jeder Wartezeit, vor der Zeile „warte:“
 TR=$(<$HIER/tagesroutine.sh)
 if [[ $TR == *'while GRUND=$(belegt_tag) &&'*'if (( w == 0 )); then'*'spar_arbeit $sa_bis belegt'*'log "warte: $GRUND"'*'sleep 300; w=$((w + 5))'* ]]; then

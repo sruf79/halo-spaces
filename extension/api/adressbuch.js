@@ -177,6 +177,246 @@ function uninstallWatcher(AddonManager, id, cleanup) {
   };
 }
 
+// Adressbuch: alle Kontakte aller Adressbücher nach Namen, dazu welche davon
+// derselbe Mensch sind (contactClusters). Immer über alle Bücher, auch wenn die
+// Liste nur ein Buch, eine Verteilerliste oder Suchtreffer zeigt: ob ein Kontakt
+// eindeutig zu einer Person gehört, hängt auch von denen ab, die gerade nicht in
+// der Liste stehen – sonst würde dort zusammengeführt und mitgelöscht, was nach
+// der Regel getrennt bleibt. Lebt, solange ein Adressbuch offen ist (use), und
+// führt einzelne Änderungen nach, statt alles neu zu lesen (Abgleich vieler Kontakte).
+const DEDUPE_PREF = "extensions.mailcards.hideDuplicateContacts";
+const NAME_FORMAT_PREF = "mail.addr_book.lastnamefirst";
+const ContactDups = {
+  _names: null, // Name → { list: Einträge, groups, byKey }; null: neu einlesen
+  _keys: null, // Buch und UID → Eintrag
+  _users: new Set(),
+  _timer: null,
+  TOPICS: ["addrbook-contact-created", "addrbook-contact-updated", "addrbook-contact-deleted", "addrbook-contacts-created",
+    "addrbook-directory-created", "addrbook-directory-deleted", "addrbook-reloaded"],
+
+  norm: t => String(t || "").normalize("NFC").replace(/\s+/g, " ").trim().toLowerCase(),
+  keyOf: card => `${card?.directoryUID}\n${card?.UID}`,
+
+  // Angaben einer Karte für die Regel; gelesen wird erst, wenn ein Name mehrfach vorkommt
+  entry(card) {
+    const norm = this.norm;
+    const lazy = {};
+    const once = (key, none, read) => {
+      if (!(key in lazy)) {
+        try {
+          lazy[key] = read();
+        } catch {
+          lazy[key] = none; // gewollt: Feld nicht lesbar
+        }
+      }
+      return lazy[key];
+    };
+    const prop = k => {
+      try {
+        return card.getProperty(k, "");
+      } catch {
+        return ""; // gewollt: Feld fehlt
+      }
+    };
+    const all = name => card.vCardProperties?.getAllValues?.(name) || [];
+    const flat = v => norm(Array.isArray(v) ? v.join(" ") : v);
+    // der Name, den die Liste anzeigt (auch Firma, wenn kein Name gesetzt ist)
+    let name = "";
+    try {
+      name = norm(card.generateName(Services.prefs.getIntPref(NAME_FORMAT_PREF, 0)));
+    } catch {} // gewollt: Name dann aus den Feldern
+    return {
+      key: this.keyOf(card),
+      name: name || norm(card.displayName) || norm(`${card.firstName || ""} ${card.lastName || ""}`),
+      get emails() {
+        return once("emails", [], () => [...new Set([...(card.emailAddresses || []), card.primaryEmail].map(norm).filter(Boolean))]);
+      },
+      get phones() {
+        return once("phones", [], () => {
+          let list = all("tel").map(v => String(v).replace(/^tel:/i, ""));
+          if (!list.length) {
+            list = ["HomePhone", "WorkPhone", "CellularNumber", "FaxNumber", "PagerNumber"].map(prop);
+          }
+          // zu kurz für den Vergleich nach Ziffern: der Text, damit der Kontakt nicht als „ohne Nummer“ gilt
+          return [...new Set(list.map(v => phoneKey(v) || norm(v)).filter(Boolean))];
+        });
+      },
+      get org() {
+        return once("org", "", () => {
+          const v = all("org")[0];
+          return norm(Array.isArray(v) ? v[0] : v) || norm(prop("Company"));
+        });
+      },
+      get bday() {
+        return once("bday", "", () => {
+          const e = card.vCardProperties?.getFirstEntry?.("bday");
+          if (e?.value) {
+            return birthdayKey(e.value, e.params?.["x-apple-omit-year"]);
+          }
+          const [y, m, d] = ["BirthYear", "BirthMonth", "BirthDay"].map(prop);
+          return m && d ? birthdayKey(`${y ? String(y).padStart(4, "0") : "-"}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}`) : "";
+        });
+      },
+      get addresses() {
+        return once("addresses", [], () => {
+          let list = all("adr").map(v => (Array.isArray(v) ? v : [v]).map(flat));
+          if (!list.length) {
+            list = ["Home", "Work"].map(p => ["Address", "Address2", "City", "State", "ZipCode", "Country"].map(f => norm(prop(p + f))));
+          }
+          return list.filter(a => a.some(Boolean));
+        });
+      },
+    };
+  },
+  _add(e) {
+    this._keys.set(e.key, e);
+    const rec = this._names.get(e.name);
+    if (rec) {
+      rec.list.push(e);
+      rec.groups = null;
+    } else {
+      this._names.set(e.name, { list: [e], groups: null });
+    }
+  },
+  _remove(key) {
+    const e = this._keys.get(key);
+    if (!e) {
+      return;
+    }
+    this._keys.delete(key);
+    const rec = this._names.get(e.name);
+    rec.list = rec.list.filter(x => x != e);
+    rec.groups = null;
+    if (!rec.list.length) {
+      this._names.delete(e.name);
+    }
+  },
+  _ensure() {
+    if (this._names) {
+      return;
+    }
+    this._names = new Map();
+    this._keys = new Map();
+    for (const dir of MailServices.ab.directories) {
+      let cards = [];
+      try {
+        cards = dir.childCards;
+      } catch {} // gewollt: Buch nicht lesbar (LDAP ohne Kopie), steht auch nicht in der Liste
+      for (const card of cards) {
+        if (!card.isMailList) {
+          this._add(this.entry(card));
+        }
+      }
+    }
+  },
+  _groups(rec) {
+    if (!rec.groups) {
+      rec.groups = contactClusters(rec.list).map(g => g.map(i => rec.list[i]));
+      rec.byKey = new Map(rec.groups.flatMap(g => g.map(e => [e.key, g])));
+    }
+    return rec.groups;
+  },
+  // Zu jeder Karte ihre Gruppe: gleiches Objekt = derselbe Mensch, null = Verteilerliste
+  groupsOf(cards) {
+    this._ensure();
+    // Karten, die in keinem Buch stehen (Suchtreffer aus LDAP), mit den gleichnamigen zusammen einteilen
+    const foreign = new Map();
+    const entries = cards.map(card => {
+      if (!card || card.isMailList) {
+        return null;
+      }
+      const known = this._keys.get(this.keyOf(card));
+      const e = known || this.entry(card);
+      if (!known) {
+        foreign.has(e.name) ? foreign.get(e.name).push(e) : foreign.set(e.name, [e]);
+      }
+      return e;
+    });
+    const mixed = new Map();
+    for (const [name, list] of foreign) {
+      const all = [...(this._names.get(name)?.list || []), ...list];
+      for (const g of contactClusters(all)) {
+        const group = g.map(i => all[i]);
+        group.forEach(e => mixed.set(e, group));
+      }
+    }
+    return entries.map(e => {
+      if (!e || mixed.has(e)) {
+        return e && mixed.get(e);
+      }
+      const rec = this._names.get(e.name);
+      this._groups(rec);
+      return rec.byKey.get(e.key);
+    });
+  },
+  // Kontakte mit dem Namen dieser Karte in allen Büchern
+  namesakes(card) {
+    this._ensure();
+    return this._names.get(this.entry(card).name)?.list.length || 0;
+  },
+  // Änderung nachführen; mehrfach für dasselbe Ereignis erlaubt (die Liste meldet es selbst, damit ihr Stand nicht
+  // von der Reihenfolge der Beobachter abhängt)
+  note(subject, topic) {
+    if (!this._names) {
+      return;
+    }
+    if (!/^addrbook-contact-(created|updated|deleted)$/.test(topic)) {
+      this._names = this._keys = null;
+      return;
+    }
+    try {
+      const card = subject.QueryInterface(Ci.nsIAbCard);
+      if (card.isMailList) {
+        return;
+      }
+      this._remove(this.keyOf(card));
+      if (topic != "addrbook-contact-deleted" && MailServices.ab.getDirectoryFromUID(card.directoryUID)?.hasCard(card)) {
+        this._add(this.entry(card));
+      }
+    } catch (e) {
+      log("contact duplicates error", e);
+      this._names = this._keys = null;
+    }
+  },
+  observe(subject, topic, data) {
+    if (topic != "nsPref:changed") {
+      this.note(subject, topic);
+    } else if (data == NAME_FORMAT_PREF) {
+      this._names = this._keys = null;
+    }
+    // gesammelt melden: beim Abgleich hunderter Kontakte höchstens viermal je Sekunde
+    this._timer ??= setTimeout(() => {
+      this._timer = null;
+      for (const fn of [...this._users]) {
+        try {
+          fn();
+        } catch (e) {
+          log("contact duplicates update error", e);
+        }
+      }
+    }, 250);
+  },
+  // Mitbenutzen, solange cw offen ist; onChange läuft kurz nach Änderungen. Gibt die Abmeldung zurück
+  use(cw, onChange) {
+    if (!this._users.size) {
+      this.TOPICS.forEach(t => Services.obs.addObserver(this, t));
+      [DEDUPE_PREF, NAME_FORMAT_PREF].forEach(p => Services.prefs.addObserver(p, this));
+    }
+    this._users.add(onChange);
+    const release = () => {
+      cw.removeEventListener("unload", release);
+      if (this._users.delete(onChange) && !this._users.size) {
+        this.TOPICS.forEach(t => Services.obs.removeObserver(this, t));
+        [DEDUPE_PREF, NAME_FORMAT_PREF].forEach(p => Services.prefs.removeObserver(p, this));
+        clearTimeout(this._timer);
+        this._timer = this._names = this._keys = null;
+      }
+    };
+    cw.addEventListener("unload", release, { once: true });
+    return release;
+  },
+};
+
 // Adressbuch: „Collected Addresses“ (automatisch gesammelte Empfänger) nicht
 // in der Seitenleiste – Apple Kontakte kennt so etwas nicht (Apple Mail führt
 // sie getrennt als „Frühere Empfänger“). Das Adressbuch selbst bleibt, die

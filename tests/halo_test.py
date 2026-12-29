@@ -34802,6 +34802,87 @@ Neu
         return ok, f"{res}"
     check("Adressbuch: gleichnamige Personen ohne gemeinsame E-Mail oder Nummer stehen beide in der Liste, Löschen nimmt nur die gewählte; die Rückfrage nennt mitgelöschte Dubletten", ab_dedupe_namesake, results)
 
+    def ab_dedupe_two_books():
+        # Dieselben Leute in zwei Büchern (Google und iCloud) blieben doppelt, wenn die erste E-Mail eine andere war
+        # oder einer nur den Namen hatte. Je Fall ein Name; Zahl der Zeilen in „All Contacts“. Verschiedene Personen
+        # gleichen Namens bleiben getrennt, auch in der Ansicht eines einzelnen Buchs (der Name allein passt dort nur
+        # scheinbar zu einer Person), und Löschen nimmt sie nicht mit; die Rückfrage nennt das Buch, wenn nur der Name
+        # verbindet
+        res = m.js(r"""
+          const { MailServices } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
+          const mkBook = n => MailServices.ab.getDirectoryFromId(MailServices.ab.newAddressBook(n, "", Ci.nsIAbManager.JS_DIRECTORY_TYPE));
+          const A = mkBook("Halo Eins"), B = mkBook("Halo Zwei");
+          const { VCardUtils } = ChromeUtils.importESModule("resource:///modules/VCardUtils.sys.mjs");
+          const add = (dir, name, ...lines) => dir.addCard(VCardUtils.vCardToAbCard(
+            ["BEGIN:VCARD", "VERSION:4.0", `FN:${name}`, ...lines, "END:VCARD", ""].join("\r\n")));
+          const mail = (...x) => x.map((a, i) => `EMAIL${i ? "" : ";PREF=1"}:${a}@example.invalid`);
+          add(A, "Fall Reihenfolge", ...mail("r1", "r2")); add(B, "Fall Reihenfolge", ...mail("r2", "r1"));
+          add(A, "Fall Nummer", ...mail("n1"), "TEL:+43 660 7770001"); add(B, "Fall Nummer", ...mail("n2"), "TEL:0660 777 00 01");
+          add(A, "Fall Name"); add(B, "Fall Name");
+          add(A, "Fall Firma"); add(B, "Fall Firma", "ORG:Muster AG");
+          add(A, "Fall Zwei", ...mail("z1")); add(B, "Fall Zwei", ...mail("z2"));
+          add(A, "Fall Drei", ...mail("d1")); add(B, "Fall Drei", ...mail("d2")); add(A, "Fall Drei");
+          add(A, "Fall Geburtstag", "BDAY:19800501"); add(B, "Fall Geburtstag", "BDAY:19810501");
+          """ + OPEN_BOOKS_JS + r"""
+          const { ExtensionParent } = ChromeUtils.importESModule("resource://gre/modules/ExtensionParent.sys.mjs");
+          const g = ExtensionParent.GlobalManager.getExtension("__ADDON__").experimentAPIManager.global;
+          const out = { tab: !!cw };
+          try {
+            const list = cw.document.getElementById("cards");
+            const cards = () => [...Array(list.view.rowCount).keys()].map(i => list.view.getCardFromRow(i));
+            const shown = n => cards().filter(c => c?.displayName == n).length;
+            const left = n => [A, B].map(b => b.childCards.filter(c => c.displayName == n).length).join("+");
+            const pick = async test => { list.selectedIndex = cards().findIndex(test); await ruhig(300); };
+            const names = ["Reihenfolge", "Nummer", "Name", "Firma", "Zwei", "Drei", "Geburtstag"].map(n => "Fall " + n);
+            cw.cardsPane.displayBook(null);
+            await until(() => names.every(n => shown(n) > 0), 5000); await ruhig(500);
+            out.rows = names.map(shown).join();
+            // sonst öffnete Löschen unten Thunderbirds eigene Rückfrage (ohne mitgelöschte), die den Test anhält
+            if (shown("Fall Name") != 1 || shown("Fall Nummer") != 1) return out;
+            // Suche: Doppelte auch unter den Treffern nur einmal
+            const suche = async text => { const si = cw.cardsPane.searchInput; const inner = si.shadowRoot.querySelector("input"); inner.value = text;
+              si.dispatchEvent(new cw.CustomEvent("autocomplete", { detail: text }));
+              await until(() => list.view.searchString == text && !list.view._searchesInProgress && list.view.rowCount, 5000); await ruhig(300); };
+            await suche("Fall Nummer"); out.search = cards().map(c => c.displayName).join();
+            await suche("");
+            // nur Buch A: der bloße Name bleibt neben „d1“ stehen (in B gibt es eine zweite Person)
+            cw.cardsPane.displayBook(A.UID); await until(() => list.view.directory?.UID == A.UID && shown("Fall Drei"), 5000); await ruhig(300);
+            out.single = shown("Fall Drei");
+            await pick(c => c.displayName == "Fall Drei" && c.primaryEmail);
+            list.view.deleteSelectedCards(); await ruhig(600);
+            out.drei = left("Fall Drei");
+            cw.cardsPane.displayBook(null); await until(() => shown("Fall Zwei") == 2, 5000); await ruhig(300);
+            for (const [n, key] of [["Fall Zwei", "zwei"], ["Fall Geburtstag", "bday"]]) {
+              await pick(c => c.displayName == n && c.directoryUID == A.UID);
+              list.view.deleteSelectedCards(); await ruhig(500);
+              out[key] = left(n);
+            }
+            // nach dem Anlegen einer zweiten Person gehört der bloße Name zu keiner mehr
+            out.before = shown("Fall Firma");
+            add(A, "Fall Firma", ...mail("f1"), "ORG:Andere AG"); await until(() => shown("Fall Firma") == 3, 3000);
+            out.split = shown("Fall Firma");
+            // Rückfrage nennt das Buch nur bei Zuordnung über den Namen
+            Cu.evalInSandbox("globalThis.__mcRealAsk = confirmDeleteContacts; globalThis.__mcAsked = []; confirmDeleteContacts = async (win, title, text) => { __mcAsked.push(text); return false; };", g);
+            try {
+              for (const n of ["Fall Name", "Fall Nummer"]) {
+                await pick(c => c.displayName == n);
+                await cw.cardsPane.deleteSelected(); await ruhig(300);
+              }
+              out.asked = JSON.parse(Cu.evalInSandbox("JSON.stringify(__mcAsked)", g)).map(t => /Halo (Eins|Zwei)/.test(t));
+            } finally { Cu.evalInSandbox("confirmDeleteContacts = globalThis.__mcRealAsk;", g); }
+            out.kept = left("Fall Name");
+          } finally {
+            tm.closeTab(abTab); await toMail();
+            for (const b of [A, B]) MailServices.ab.deleteAddressBook(b.URI);
+            await ruhig(300);
+          }
+          return out;""".replace("__ADDON__", ADDON_ID))
+        ok = (res.get("tab") and res.get("rows") == "1,1,1,1,2,3,2" and res.get("search") == "Fall Nummer" and res.get("single") == 2 and res.get("drei") == "1+1"
+              and res.get("zwei") == "0+1" and res.get("bday") == "0+1" and res.get("before") == 1 and res.get("split") == 3
+              and res.get("asked") == [True, False] and res.get("kept") == "1+1")
+        return ok, f"{res}"
+    check("Adressbuch: dieselben Leute aus zwei Büchern stehen einmal in der Liste (jede E-Mail und Nummer zählt, sonst widerspruchsfreie Angaben), Gleichnamige bleiben getrennt und beim Löschen erhalten", ab_dedupe_two_books, results)
+
     def ab_dedupe_new_contact():
         # Thunderbird fügt neue Kontakte ohne Sortieren in die Liste ein, die
         # Zusammenführung hing am Sortieren: eine neue Dublette (Sync, Import oder

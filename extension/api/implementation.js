@@ -4453,55 +4453,10 @@ class CardEnhancer {
     };
 
     // Adressbuch: doppelte Kontakte zusammenführen (nur in der Anzeige – an den
-    // Kontakten in Google/iCloud ändert sich nichts). Gleich ist, was denselben
-    // Namen hat und – beide mit E-Mail – dieselbe E-Mail, sonst eine gemeinsame
-    // Telefonnummer (Regel: sameContact, contactClusters).
+    // Kontakten in Google/iCloud ändert sich nichts). Regel: sameContact und
+    // contactClusters, eingeteilt über alle Adressbücher in ContactDups.
     // Von mehreren gleichen bleibt der vollständigste Eintrag stehen.
-    // Ein-/ausschalten im Darstellungsmenü der Kontaktliste.
-    const DEDUPE_PREF = "extensions.mailcards.hideDuplicateContacts";
-    // Telefonnummern einer Karte (vCard „tel“, sonst die alten Felder)
-    const cardPhones = card => {
-      let list = [];
-      try {
-        list = (card.vCardProperties?.getAllValues?.("tel") || []).map(v => String(v).replace(/^tel:/i, ""));
-      } catch {} // gewollt: Karte ohne vCard, dann die Felder
-      if (!list.length) {
-        for (const k of ["HomePhone", "WorkPhone", "CellularNumber", "FaxNumber", "PagerNumber"]) {
-          try {
-            list.push(card.getProperty(k, ""));
-          } catch {} // gewollt: Feld fehlt
-        }
-      }
-      return list.map(phoneKey).filter(Boolean);
-    };
-    // Name, E-Mail und (erst bei Bedarf gelesen) Nummern, nach denen zusammengeführt
-    // wird (null: Liste oder Zeile ohne Namen, bleibt stehen)
-    const dupKey = row => {
-      const norm = t => (t || "").normalize("NFC").replace(/\s+/g, " ").trim().toLowerCase();
-      const card = row?.card;
-      if (!card || card.isMailList) {
-        return null;
-      }
-      // der Name, den die Liste anzeigt (auch Firma, wenn kein Name gesetzt ist)
-      let shown = "";
-      try {
-        shown = row.getText?.("GeneratedName") || "";
-      } catch {} // gewollt: Zeile ohne Text, Name kommt aus der Karte
-      const name = norm(shown) || norm(card.displayName) ||
-        norm(`${card.firstName || ""} ${card.lastName || ""}`);
-      if (!name) {
-        return null;
-      }
-      let phones = null;
-      return {
-        name,
-        email: norm(card.primaryEmail),
-        get phones() {
-          return (phones ??= cardPhones(card));
-        },
-      };
-    };
-    const isDuplicate = (a, b) => sameContact(a, b);
+    // Ein-/ausschalten im Darstellungsmenü der Kontaktliste (DEDUPE_PREF).
     const dedupeRows = rows => {
       const score = card => {
         let n = 0;
@@ -4512,14 +4467,20 @@ class CardEnhancer {
         const photo = card.photoURL || "";
         return n + (/^(data|file|moz-icon):/.test(photo) ? 6 : photo ? 1 : 0);
       };
-      const keys = rows.map(dupKey);
+      const groups = ContactDups.groupsOf(rows.map(r => r.card));
+      const byGroup = new Map();
       const keep = new Set();
-      for (const idx of contactClusters(keys)) {
-        const c = idx.map(i => rows[i]);
-        if (!keys[idx[0]]) {
-          keep.add(c[0]);
-          continue;
+      rows.forEach((r, i) => {
+        const g = groups[i];
+        if (!g) {
+          keep.add(r); // Verteilerliste
+        } else if (byGroup.has(g)) {
+          byGroup.get(g).push(r);
+        } else {
+          byGroup.set(g, [r]);
         }
+      });
+      for (const c of byGroup.values()) {
         const best = c[bestContact(c.map(r => ({ writable: !r.directory?.readOnly, score: score(r.card) })))];
         keep.add(best);
         // welcher Eintrag stehen bleibt (Auswahl beim Zusammenführen übertragen);
@@ -4537,24 +4498,65 @@ class CardEnhancer {
       }
       return rows.filter(r => keep.has(r));
     };
+    // Stimmt die Zusammenführung der Liste noch? Ein neuer oder gelöschter Kontakt
+    // kann auch andere gleichen Namens trennen oder zusammenbringen (ein Kontakt nur
+    // mit Namen passt plötzlich zu zwei Personen), auch einer aus einem anderen Buch
+    const groupingStale = view => {
+      const rows = [...view._rowMap, ...(view.__mcHidden || [])];
+      const groups = ContactDups.groupsOf(rows.map(r => r.card));
+      const found = new Map();
+      rows.forEach((r, i) => {
+        const g = groups[i];
+        if (g) {
+          found.has(g) || found.set(g, { rows: [], shown: [] });
+          found.get(g).rows.push(r);
+          if (i < view._rowMap.length) {
+            found.get(g).shown.push(r);
+          }
+        }
+      });
+      for (const { rows: all, shown } of found.values()) {
+        const cluster = shown[0]?.mcCluster || shown;
+        if (shown.length != 1 || cluster.length != all.length || !all.every(r => cluster.includes(r))) {
+          return true;
+        }
+      }
+      return false;
+    };
+    const regroup = view => {
+      try {
+        if (view?._tree && view.sortColumn && !view._searchesInProgress && !view.__mcDeleting &&
+          Services.prefs.getBoolPref(DEDUPE_PREF, true) && groupingStale(view)) {
+          view.sortBy(view.sortColumn, view.sortDirection, true);
+        }
+      } catch (e) {
+        log("dedupe regroup error", e);
+      }
+    };
     // Karten, die das Löschen der gewählten Zeilen mitlöscht (ausgeblendete
     // Dubletten): nur aus beschreibbaren Büchern, in einer Verteilerliste nur
     // deren Mitglieder, Verteilerlisten selbst nie. Dieselbe Liste nennt die
-    // Rückfrage und löscht deleteSelectedCards
+    // Rückfrage und löscht deleteSelectedCards. Vor dem Löschen noch einmal nach
+    // der Regel geprüft: was inzwischen getrennt gehört, bleibt. Einträge
+    // { card, book }; book nur, wenn keine gemeinsame E-Mail oder Nummer sie
+    // verbindet (nur der Name, nichts widerspricht): die Rückfrage nennt es dann
     const dupExtras = (view, indices) => {
       const extra = new Map();
       const list = view?.directory?.isMailList ? view.directory : null;
       for (const i of indices || []) {
         const row = view?._rowMap?.[i];
-        for (const r of row?.mcCluster || []) {
+        const cluster = row?.mcCluster || [];
+        const groups = ContactDups.groupsOf([row?.card, ...cluster.map(r => r.card)]);
+        for (const [n, r] of cluster.entries()) {
           const card = r.card;
-          if (r == row || !card || card.isMailList) {
+          if (r == row || !card || card.isMailList || !groups[0] || groups[n + 1] != groups[0]) {
             continue;
           }
           try {
             const dir = list || MailServices.ab.getDirectoryFromUID(card.directoryUID);
             if (dir && !dir.readOnly && dir.hasCard(card)) {
-              extra.set(`${card.directoryUID}\n${card.UID}`, card);
+              const sure = contactsShareReach(ContactDups.entry(row.card), ContactDups.entry(card));
+              extra.set(ContactDups.keyOf(card), { card, book: sure ? "" : r.directory?.dirName || dir.dirName });
             }
           } catch (e) {
             log("dedupe delete collect error", e);
@@ -4579,12 +4581,14 @@ class CardEnhancer {
         // eines umbenannten Kontakts verborgen, bis die Liste neu aufgebaut wurde
         // (Buchwechsel, Suche), ebenso nach dem Ausschalten des Zusammenführens.
         // Zeilen, die Thunderbird inzwischen selbst wieder führt, nicht doppelt
-        const shown = new Set((this._rowMap || []).map(r => `${r.card?.directoryUID}\n${r.card?.UID}`));
-        const hidden = (this.__mcHidden || []).filter(r => !shown.has(`${r.card?.directoryUID}\n${r.card?.UID}`));
+        const shown = new Set((this._rowMap || []).map(r => ContactDups.keyOf(r.card)));
+        const hidden = (this.__mcHidden || []).filter(r => !shown.has(ContactDups.keyOf(r.card)));
         this.__mcHidden = [];
         if (!Services.prefs.getBoolPref(DEDUPE_PREF, true)) {
           if (hidden.length) {
             this._rowMap = this._rowMap.concat(hidden);
+            // jede steht für sich: Löschen nimmt keine andere mehr mit
+            this._rowMap.forEach(r => ["mcCluster", "mcSources", "mcBest"].forEach(k => delete r[k]));
             resort = true;
           }
         } else if (this._rowMap?.length || hidden.length) {
@@ -4665,9 +4669,9 @@ class CardEnhancer {
       // Neue Kontakte (angelegt, Import, CardDAV) fügt Thunderbird ohne Sortieren
       // in die Liste ein – die Zusammenführung oben hängt am Sortieren, eine neue
       // Dublette stand deshalb doppelt in der Liste, bis etwas anderes neu sortierte.
-      // Nur bei einer echten Dublette neu sortieren (sonst bleibt es beim Einfügen),
-      // nicht während einer laufenden Suche (deren Treffer kommen auf demselben Weg,
-      // Thunderbird sortiert am Ende der Suche ohnehin)
+      // Nur neu sortieren, wenn sich an der Einteilung etwas ändert (sonst bleibt es
+      // beim Einfügen bzw. Entfernen), nicht während einer laufenden Suche (deren
+      // Treffer kommen auf demselben Weg)
       const origObserve = Adapter.prototype.observe;
       if (typeof origObserve == "function") {
         Adapter.prototype.observe = function (subject, topic, data) {
@@ -4676,6 +4680,11 @@ class CardEnhancer {
           // Ändert sich eine ausgeblendete, neu sortieren (eine andere Schreibweise
           // trennt sie vom stehen gebliebenen Eintrag)
           let hiddenChanged = false;
+          const searching = !!this._searchesInProgress;
+          const contacts = /^addrbook-(contacts?|directory)-/.test(topic);
+          if (!searching && (contacts || topic == "nsPref:changed" && data == NAME_FORMAT_PREF)) {
+            ContactDups.note(subject, topic);
+          }
           if (this.__mcHidden?.length && (!this.directory || !data || this.directory.UID == data ||
             topic == "nsPref:changed")) {
             try {
@@ -4683,7 +4692,7 @@ class CardEnhancer {
                 subject.QueryInterface(Ci.nsIAbCard);
                 return r.card.equals(subject) && r.card.directoryUID == subject.directoryUID;
               };
-              if (topic == "nsPref:changed" && data == "mail.addr_book.lastnamefirst") {
+              if (topic == "nsPref:changed" && data == NAME_FORMAT_PREF) {
                 this.__mcHidden.forEach(r => r.forgetCachedName?.());
               } else if (topic == "addrbook-contact-updated") {
                 this.__mcHidden = this.__mcHidden.map(r => {
@@ -4707,18 +4716,11 @@ class CardEnhancer {
           if (hiddenChanged && this._tree && this.sortColumn) {
             this.sortBy(this.sortColumn, this.sortDirection, true);
           }
-          if (topic == "addrbook-contact-created" && this._tree && !this._searchesInProgress && this.sortColumn &&
-            Services.prefs.getBoolPref(DEDUPE_PREF, true)) {
-            try {
-              const uid = subject?.UID;
-              const added = this._rowMap.find(r => r.card?.UID == uid && r.card?.directoryUID == subject.directoryUID);
-              const key = dupKey(added);
-              if (key && this._rowMap.some(r => r != added && isDuplicate(key, dupKey(r) || {}))) {
-                this.sortBy(this.sortColumn, this.sortDirection, true);
-              }
-            } catch (e) {
-              log("dedupe new contact error", e);
-            }
+          // einzelner Kontakt: nur nachsehen, wenn es (noch) andere mit seinem Namen gibt
+          const others = topic == "addrbook-contact-created" ? 1 : topic == "addrbook-contact-deleted" ? 0 : -1;
+          if (!searching && !this.__mcDeleting && (others < 0 ? contacts || (this.directory && /^addrbook-list-member-/.test(topic))
+            : ContactDups.namesakes(subject) > others)) {
+            regroup(this);
           }
           return result;
         };
@@ -4742,20 +4744,27 @@ class CardEnhancer {
               log("dedupe delete collect error", e);
             }
           }
-          const result = origDelete.apply(this, args);
-          const list = this.directory?.isMailList ? this.directory : null;
-          for (const card of extra) {
-            try {
-              const dir = list || MailServices.ab.getDirectoryFromUID(card.directoryUID);
-              // schon anderswo gelöscht (Sync, zweites Fenster): nichts tun
-              if (dir && !dir.readOnly && dir.hasCard(card)) {
-                dir.deleteCards([card]);
+          // erst danach neu einteilen: dazwischen stünden die Dubletten kurz einzeln da
+          this.__mcDeleting = true;
+          try {
+            const result = origDelete.apply(this, args);
+            const list = this.directory?.isMailList ? this.directory : null;
+            for (const { card } of extra) {
+              try {
+                const dir = list || MailServices.ab.getDirectoryFromUID(card.directoryUID);
+                // schon anderswo gelöscht (Sync, zweites Fenster): nichts tun
+                if (dir && !dir.readOnly && dir.hasCard(card)) {
+                  dir.deleteCards([card]);
+                }
+              } catch (e) {
+                log("dedupe delete error", e);
               }
-            } catch (e) {
-              log("dedupe delete error", e);
             }
+            return result;
+          } finally {
+            this.__mcDeleting = false;
+            regroup(this);
           }
-          return result;
         };
       }
       // Rückfrage nennt die mitgelöschten Dubletten (Thunderbirds Rückfrage nannte
@@ -4808,7 +4817,10 @@ class CardEnhancer {
             ? tr(remove ? "One duplicate of this selection will also be removed from the list." : "One duplicate of this selection will also be deleted.")
             : tr(remove ? "{n} duplicates of this selection will also be removed from the list." : "{n} duplicates of this selection will also be deleted.",
               { n: n.toLocaleString(Services.locale.appLocaleAsBCP47) });
-          if (!(await confirmDeleteContacts(cw, title, `${message}\n\n${more}`))) {
+          // nur über den Namen zugeordnet: sagen, aus welchem Adressbuch
+          const books = [...new Set(extra.map(x => x.book).filter(Boolean))].join(", ");
+          const byName = books ? "\n\n" + tr("Matched by name only, in: {books}", { books }) : "";
+          if (!(await confirmDeleteContacts(cw, title, `${message}\n\n${more}${byName}`))) {
             return;
           }
           const indexAfterDelete = cardsList.currentIndex;
@@ -4827,6 +4839,12 @@ class CardEnhancer {
         });
       }
       Adapter.prototype.__mcDedupe = true;
+      const cardsList = cw.cardsPane.cardsList;
+      const regroupCurrent = () => regroup(cardsList.view);
+      restorers.push(ContactDups.use(cw, regroupCurrent));
+      // Suchtreffer kommen einzeln in die Liste, ohne dass Thunderbird am Ende sortiert: Doppelte standen dort zweimal
+      cardsList.addEventListener("searchstatechange", regroupCurrent);
+      restorers.push(() => cardsList.removeEventListener("searchstatechange", regroupCurrent));
       restorers.push(() => {
         Adapter.prototype.sortBy = orig;
         if (origDelete) {

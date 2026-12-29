@@ -162,7 +162,7 @@ function werkstatt({ panne = "", fertig = FERTIG, typ = "imap" } = {}) {
     return true;
   };
   context.MailServices.folderLookup = { getFolderForURL: uri => (uri == "entwuerfe" ? entwuerfe : null) };
-  const horcher = new Map(), kopf = new Map();
+  const horcher = new Map(), kopf = new Map(), sperren = [], sperrenBeiSchritt = [];
   const fields = {
     draftId: "", messageId: "", forcePlainText: false, useMultipartAlternative: false,
     setHeader: (k, v) => kopf.set(k.toLowerCase(), v), deleteHeader: k => kopf.delete(k.toLowerCase()),
@@ -178,7 +178,27 @@ function werkstatt({ panne = "", fertig = FERTIG, typ = "imap" } = {}) {
       ablauf.push(gehalten ? "schliessen gehalten" : "zu");
       win.closed = !gehalten;
     },
+    // Sperre des Fensters wie Thunderbird: ToggleWindowLock setzt sie, nach jedem Schritt hebt Thunderbird sie selbst auf
+    ToggleWindowLock(an) {
+      win.gWindowLocked = an;
+      sperren.push(an);
+    },
     async GenericSendMessage(modus) {
+      sperrenBeiSchritt.push(win.gWindowLocked);
+      if (lage.zwischen) {
+        lage.zwischen(modus);
+      }
+      try {
+        return await win.schritt(modus);
+      } finally {
+        win.gWindowLocked = false;
+      }
+    },
+    async schritt(modus) {
+      if (modus == 4 && lage.panne == "weg") {
+        win.closed = true; // Fenster zwangsweise zu, Thunderbird wirft
+        throw new Error("window is gone");
+      }
       if (modus == 1) {
         ablauf.push("senden");
         if (lage.panne == "abbruch") {
@@ -222,7 +242,7 @@ function werkstatt({ panne = "", fertig = FERTIG, typ = "imap" } = {}) {
     context.Services.wm.getEnumerator = () => [];
     Object.assign(SendLater, { jobs: null, busy: false, copiesCleared: false });
   };
-  return { SendLater, context, win, kopf, horcher, ablauf, dateien, gesendet, hinweise, entwuerfe, postausgang, lokal, lage, neustart, kontoWeg };
+  return { SendLater, context, win, kopf, horcher, sperren, sperrenBeiSchritt, ablauf, dateien, gesendet, hinweise, entwuerfe, postausgang, lokal, lage, neustart, kontoWeg };
 }
 const byteText = b => String.fromCharCode(...b);
 
@@ -1275,7 +1295,7 @@ function kopierer(art = "sofort") {
   SendLater.findById = async () => null;
   const laeufe = [];
   SendLater.check = async () => laeufe.push("check");
-  return { SendLater, aufrufe, mails, dateien, abschluesse, postausgang, entwuerfe, laeufe };
+  return { SendLater, context, aufrufe, mails, dateien, abschluesse, postausgang, entwuerfe, laeufe };
 }
 const warte = ms => new Promise(r => setTimeout(r, ms));
 
@@ -1360,4 +1380,160 @@ test("Später senden, Kopieren: hängt der Abschluss beim Retten, bleibt der Auf
     readJob: async () => MAIL, localFolder: () => k.entwuerfe, dropJob: async () => { throw new Error("Auftrag darf nicht fallen"); }, notify: () => { throw new Error("kein Hinweis"); },
   }), { id: "j" }), undefined);
   assert.equal(k.aufrufe.length, 1);
+});
+
+test("Später senden: ein Hinweis ohne Hauptfenster bleibt im Profil stehen und kommt mit dem ersten Hauptfenster genau einmal, auch nach einem Neustart", () => {
+  const { SendLater, context } = lade();
+  const gezeigt = [];
+  context.Services.prompt = { MODAL_TYPE_WINDOW: 1, asyncAlert: (_b, _m, _t, text) => {
+    gezeigt.push(text);
+    return Promise.resolve();
+  } };
+  const fenster = { closed: false, browsingContext: { top: {} } };
+  let offen = null; // getMostRecentWindow: zuerst kein Hauptfenster
+  context.Services.wm.getMostRecentWindow = () => offen;
+  SendLater.tell("rescue-a", "Mail A nicht gesendet");
+  SendLater.tell("rescue-a", "Mail A nicht gesendet"); // je Kennung nur einmal
+  SendLater.flush();
+  assert.deepEqual(gezeigt, []);
+  assert.deepEqual([...SendLater.notices()].map(n => n.id), ["rescue-a"]);
+  // Neustart: neuer Prüfling, nur die Einstellungen bleiben
+  const { SendLater: neu, context: c2 } = lade({ prefs: { "extensions.mailcards.sendLaterNotices": context.Services.prefs.getStringPref("extensions.mailcards.sendLaterNotices") } });
+  c2.Services.prompt = context.Services.prompt;
+  c2.Services.wm.getMostRecentWindow = () => offen;
+  neu.flush();
+  assert.deepEqual(gezeigt, []);
+  offen = fenster;
+  neu.flush();
+  neu.flush();
+  assert.deepEqual(gezeigt, ["Mail A nicht gesendet"]);
+  assert.equal(neu.notices().length, 0);
+});
+
+test("Später senden: Retten ohne Hauptfenster legt die Mail in die Entwürfe und merkt sich den Hinweis, mit Hauptfenster kommt er einmal", async () => {
+  const k = kopierer("sofort");
+  const gezeigt = [];
+  k.context.Services.prompt = { MODAL_TYPE_WINDOW: 1, asyncAlert: (_b, _m, _t, text) => {
+    gezeigt.push(text);
+    return Promise.resolve();
+  } };
+  let offen = null;
+  k.context.Services.wm.getMostRecentWindow = () => offen;
+  const rest = Object.assign(Object.create(k.SendLater), { readJob: async () => MAIL, localFolder: () => k.entwuerfe, dropJob: async () => {} });
+  await rest.rescue({ id: "j" });
+  assert.deepEqual(gezeigt, []);
+  assert.equal(rest.notices().length, 1);
+  offen = { closed: false, browsingContext: { top: {} } };
+  rest.flush();
+  rest.flush();
+  assert.equal(gezeigt.length, 1);
+});
+
+test("Später senden: während des Planens ist das Fenster gesperrt (Thunderbirds Sendeweg beginnt wie bei „Senden“ frei) und der Schließknopf des Systems wird abgewiesen; danach ist es wieder frei", async () => {
+  const w = werkstatt();
+  let abgewiesen = null;
+  w.lage.zwischen = modus => {
+    if (modus == 4) { // zwischen fertiger Mail und Entwurf
+      abgewiesen = false;
+      w.horcher.get("close")?.({ target: w.win, preventDefault: () => { abgewiesen = true; }, stopImmediatePropagation() {} });
+    }
+  };
+  assert.equal(await w.SendLater.schedule(w.win, new Date(Date.now() + 3600000)), true);
+  assert.deepEqual([...w.sperrenBeiSchritt], [false, true]);
+  assert.equal(abgewiesen, true);
+  assert.equal(w.horcher.has("close"), false);
+});
+
+test("Später senden: eine Sperre, die Thunderbird selbst gesetzt hat, bleibt beim abgewiesenen Planen stehen", async () => {
+  const w = werkstatt();
+  w.win.gWindowLocked = true;
+  assert.equal(await w.SendLater.schedule(w.win, new Date(Date.now() + 3600000)), false);
+  assert.deepEqual([w.win.gWindowLocked, w.sperren.length], [true, 0]);
+});
+
+test("Später senden: scheitert das Planen, wird die Sperre des Fensters wieder gelöst", async () => {
+  const w = werkstatt({ panne: "entwurf" });
+  assert.equal(await w.SendLater.schedule(w.win, new Date(Date.now() + 3600000)), false);
+  assert.equal(w.win.gWindowLocked, false);
+  assert.equal(w.sperren.at(-1), false);
+});
+
+test("Später senden: ist das Fenster zwischen fertiger Mail und Entwurf trotzdem weg, liegt die fertige Mail mit Hinweis als Entwurf in den Lokalen Ordnern", async () => {
+  const w = werkstatt({ panne: "weg" });
+  assert.equal(await w.SendLater.schedule(w.win, new Date(Date.now() + 3600000)), false);
+  assert.deepEqual([w.lokal.mails.map(m => m.raw), w.hinweise.length, w.dateien.size, w.gesendet, w.postausgang.mails.length], [[FERTIG], 1, 0, [], 0]);
+});
+
+// Beenden mit geänderter geplanter Mail: Thunderbirds Beobachter der Verfassen-Fenster (fragt ComposeCanClose),
+// Beenden und Neuplanen sind Attrappen. zuerst: das Fenster fragt vor dem Beobachter von halo (Reihenfolge ist offen)
+async function beendenAufbau({ zuerst = true, neuplanen = true, zweite = false } = {}) {
+  const { SendLater, context } = lade();
+  const { Services, Cc } = context;
+  const FRAGE = "quit-application-requested";
+  Object.assign(context.Ci.nsIAppStartup, { eAttemptQuit: 2, eRestart: 16 });
+  Services.tm.dispatchToMainThread = fn => setImmediate(fn);
+  Cc["@mozilla.org/supports-PRBool;1"].createInstance = () => ({ data: false, QueryInterface() { return this; } });
+  const beobachter = [], anfragen = [], beendet = [];
+  Services.obs.addObserver = (o, t) => t == FRAGE && beobachter.push(o);
+  Services.obs.removeObserver = (o, t) => t == FRAGE && beobachter.splice(beobachter.indexOf(o), 1);
+  Services.obs.notifyObservers = (subject, t, data) => {
+    anfragen.push(data);
+    (zuerst ? [...beobachter].reverse() : beobachter).forEach(o => o.observe(subject, t, data));
+  };
+  Services.startup.quit = mode => beendet.push(mode);
+  context.enhancer = { restorers: [] };
+  // geändert, gespeichert, nicht neu geplant (stale); Neuplanen glückt nach kurzer Zeit oder scheitert
+  const plan = { job: { stale: true } };
+  const win = { __mcPlan: plan, gContentChanged: false, gMsgCompose: {} };
+  SendLater.replan = async w => {
+    await new Promise(r => setTimeout(r, 5));
+    w.__mcPlan.job.stale = !neuplanen;
+    return neuplanen;
+  };
+  beobachter.push({ observe: subject => { // Thunderbird: ComposeCanClose des Fensters, „false“ bricht das Beenden ab
+    if (!SendLater.canClose(win, () => true)) {
+      subject.data = true;
+    }
+  } });
+  if (zweite) { // wie Thunderbird: nach einer Ablehnung fragt das nächste Fenster nicht mehr
+    const zwei = { __mcPlan: { job: { stale: true } }, gContentChanged: false, gMsgCompose: {} };
+    beobachter.push({ observe: subject => {
+      if (!subject.data && !SendLater.canClose(zwei, () => true)) {
+        subject.data = true;
+      }
+    } });
+    beobachter[0].observe = (o => subject => !subject.data && o(subject))(beobachter[0].observe);
+  }
+  SendLater.observeQuit();
+  const beenden = async data => {
+    const subject = { data: false, QueryInterface() { return this; } };
+    context.Services.obs.notifyObservers(subject, FRAGE, data);
+    await new Promise(r => setTimeout(r, 60));
+    return subject.data;
+  };
+  return { SendLater, beenden, anfragen, beendet };
+}
+
+for (const zuerst of [true, false]) {
+  test(`Später senden: Beenden mit geänderter geplanter Mail wird nach dem Neuplanen fortgesetzt (Fenster fragt ${zuerst ? "vor" : "nach"} halo)`, async () => {
+    const b = await beendenAufbau({ zuerst });
+    assert.equal(await b.beenden("data"), true); // erste Anfrage abgelehnt
+    assert.deepEqual([...b.anfragen], ["data", "data"]); // nach dem Neuplanen kommt sie erneut
+    assert.deepEqual([...b.beendet], [2]); // und wird nicht abgelehnt
+  });
+}
+
+test("Später senden: scheitert das Neuplanen beim Beenden, bleibt Thunderbird offen; ein Neustart bleibt ein Neustart", async () => {
+  const b = await beendenAufbau({ neuplanen: false });
+  await b.beenden("data");
+  assert.deepEqual([[...b.anfragen], [...b.beendet]], [["data"], []]);
+  const c = await beendenAufbau();
+  await c.beenden("restart");
+  assert.deepEqual([...c.beendet], [18]);
+});
+
+test("Später senden: zwei geänderte geplante Mails – das Beenden wird nach beiden fortgesetzt", async () => {
+  const b = await beendenAufbau({ zweite: true });
+  await b.beenden("data");
+  assert.deepEqual([[...b.anfragen], [...b.beendet]], [["data", "data", "data"], [2]]);
 });

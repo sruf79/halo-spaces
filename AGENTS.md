@@ -72,8 +72,9 @@ Für alle Stellen und Sitzungen gilt:
   dem stärksten Beteiligten, Streit mit dem inspector entscheidet der Maintainer.
 - Jede Stelle hat genau ein Gedächtnis und in jedem Auftrag einen Schritt „Dazulernen“; neue Regeln
   nur als Vorschlag im Bericht, bis der Maintainer sie bestätigt (Maintainer 14.11.2026).
-- Aufs iPhone melden nach der Umbau-Woche nur orga (Morgenbrief, „handeln“), comms (GitHub), inspector
-  (Wochenbericht) und NOTFALL; alle anderen melden an neon (Maintainer 24.11.2026).
+- Aufs iPhone melden nur Anmeldung, Berechtigung und NOTFALL sowie comms (GitHub-Meldungen) und inspector
+  (Wochenbericht); der Morgenbrief von orga geht als INFO an den director; alle anderen melden an neon (Maintainer 24.11.2026,
+  geändert mit P4 der Wochenrunde 29.12.2026, Anordnung des Maintainers in neon: P1 bis P10 umsetzen; `ENTSCHEIDUNGEN.md`).
 - **Stand frisch lesen:** Vor jeder Auskunft zum Stand an den Maintainer jede genannte Sache (Issue, PR,
   Board-Eintrag, CI-Lauf, Termin, Punkt aus offen.md) an ihrer Quelle neu lesen: gezielt, mit den eigenen Leserechten,
   nie die ganze Liste. Was nicht neu gelesen ist, weglassen oder mit dem Alter der Quelle nennen. Nichts aus dem

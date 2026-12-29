@@ -2780,7 +2780,8 @@ class EnhancerMailkarten {
         return;
       }
       if (box?.height) {
-        el.style.setProperty("--mc-toggle-h", `${box.height}px`);
+        // an der Knopfzeile: Stern und Schloss richten sich danach
+        toggle.parentNode.style.setProperty("--mc-toggle-h", `${box.height}px`);
         if (el.nextSibling != toggle) {
           toggle.before(el);
         }

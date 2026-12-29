@@ -4845,7 +4845,7 @@ def reading_checks(m, results):
 
     def star_beside_dark_toggle():
         # markierte Mail im Dunkelmodus: der Stern steht links neben dem Schalter hell/dunkel (Mitten gleich, 8 px), der
-        # Schalter bleibt mit und ohne Stern am selben Platz, Schloss links davon; hell wie bisher unter der Uhrzeit.
+        # Schalter bleibt mit und ohne Stern am selben Platz, Schloss links davon auf gleicher Mitte; hell wie bisher unter der Uhrzeit.
         # Gleich in der Karte der Konversation und bei größerer Schrift
         res = m.js(READING_JS + r"""
           const { UIFontSize } = ChromeUtils.importESModule("resource:///modules/UIFontSize.sys.mjs");
@@ -4853,8 +4853,10 @@ def reading_checks(m, results):
           const box = e => { if (!e?.getClientRects().length) return null; const r = e.getBoundingClientRect(); return r.width ? [r.left, r.top, r.right, r.bottom].map(v => Math.round(v * 10) / 10) : null; };
           const measure = async (doc, hdr) => {
             const tech = doc.getElementById("cryptoBox"), icon = doc.getElementById("encryptedHdrIcon");
-            const was = [tech.hidden, icon.hidden, icon.getAttribute("src")];
+            const seal = doc.getElementById("signedHdrIcon");
+            const was = [tech.hidden, icon.hidden, icon.getAttribute("src"), seal.hidden, seal.getAttribute("src")];
             tech.hidden = false; icon.hidden = false; icon.setAttribute("src", "chrome://messenger/skin/icons/message-encrypted-ok.svg");
+            seal.hidden = false; seal.setAttribute("src", "chrome://messenger/skin/icons/message-signed-ok.svg");
             const out = {};
             try {
               for (const flagged of [true, false]) {
@@ -4863,7 +4865,10 @@ def reading_checks(m, results):
                 out[flagged ? "on" : "off"] = { star: box(st), toggle: box(doc.getElementById("darkReaderToggle")), lock: box(doc.getElementById("encryptionTechBtn")),
                   date: box(doc.getElementById("dateLabel")), meta: !!st?.closest("#mcHdrMeta"), events: st && cs(st).pointerEvents };
               }
-            } finally { tech.hidden = was[0]; icon.hidden = was[1]; was[2] === null ? icon.removeAttribute("src") : icon.setAttribute("src", was[2]); }
+            } finally {
+              tech.hidden = was[0]; icon.hidden = was[1]; was[2] === null ? icon.removeAttribute("src") : icon.setAttribute("src", was[2]);
+              seal.hidden = was[3]; was[4] === null ? seal.removeAttribute("src") : seal.setAttribute("src", was[4]);
+            }
             return out;
           };
           const out = {};
@@ -4902,6 +4907,8 @@ def reading_checks(m, results):
           return out;""")
         def cross(a, b):
             return bool(a and b) and a[0] < b[2] - 0.05 and b[0] < a[2] - 0.05 and a[1] < b[3] - 0.05 and b[1] < a[3] - 0.05
+        def mid(r):
+            return (r[1] + r[3]) / 2
         def fine(d):
             on, off = d["on"], d["off"]
             if off["star"] or not on["star"] or not on["lock"]:
@@ -4912,9 +4919,12 @@ def reading_checks(m, results):
             return bool(t and off["toggle"]) and all(abs(x - y) <= 0.5 for x, y in zip(t, off["toggle"])) \
                 and abs((s[1] + s[3]) / 2 - (t[1] + t[3]) / 2) <= 0.5 and abs(t[0] - s[2] - 8) <= 0.5 and on["events"] == "none" \
                 and not cross(s, t) and not cross(s, lk) and not cross(t, lk) and lk[2] <= s[0] + 0.5 \
-                and not cross(off["lock"], off["toggle"]) and off["lock"][2] <= off["toggle"][0] + 0.5
-        return fine(res["normal"]) and fine(res["big"]) and len(res["cards"]) == 2 and all(fine(c) for c in res["cards"]), f"{res}"
-    check("Mailkopf: Stern im Dunkelmodus links neben dem Schalter hell/dunkel (Mitten gleich, 8 px, Schalter bleibt am Platz, Schloss links davon), auch in der Konversation und bei größerer Schrift; hell unter der Uhrzeit", star_beside_dark_toggle, results)
+                and not cross(off["lock"], off["toggle"]) and off["lock"][2] <= off["toggle"][0] + 0.5 \
+                and abs(mid(lk) - mid(t)) <= 1 and abs(mid(lk) - mid(s)) <= 1 and abs(mid(off["lock"]) - mid(off["toggle"])) <= 1
+        # hell (ohne Schalter) bleibt die Lage wie bisher: in normaler Schrift Schloss auf Höhe des Sterns
+        level = res["dark"] or abs(mid(res["normal"]["on"]["lock"]) - mid(res["normal"]["on"]["star"])) <= 3
+        return level and fine(res["normal"]) and fine(res["big"]) and len(res["cards"]) == 2 and all(fine(c) for c in res["cards"]), f"{res}"
+    check("Mailkopf: Stern im Dunkelmodus links neben dem Schalter hell/dunkel (Mitten gleich, 8 px, Schalter bleibt am Platz, Schloss links davon auf gleicher Mitte), auch in der Konversation und bei größerer Schrift; hell unter der Uhrzeit", star_beside_dark_toggle, results)
 
     def recipients():
         # viele Empfänger: „Mehr“ als graue Kapsel in 11 px; Kommas in Cc wie in An
@@ -23069,7 +23079,7 @@ def server_checks(m, results):
             yellow = lambda c: bool(c) and (lambda v: len(v) >= 3 and v[0] > 200 and v[1] > 180 and v[2] < 140)([float(x) for x in re.findall(r"[\d.]+", c)])
             sm = res.get("same") or {}
             ok = (ok and sm.get("aa") is True and sm.get("sign") is True and lk.get("bg") == lk.get("plain") and "lock" in (lk.get("lsi") or "") and "lock-disabled" not in (lk.get("lsi") or "") and lk.get("fill") not in (None, "none") and not yellow(res.get("warn"))
-                  and cr.get("label") == "none" and "mailcards/icons/lock.svg" in (cr.get("lock") or "") and cr.get("overlap") is False and cr.get("starRight") and (cr.get("toggle") or cr.get("middle")))
+                  and cr.get("label") == "none" and "mailcards/icons/lock.svg" in (cr.get("lock") or "") and cr.get("overlap") is False and cr.get("starRight") and cr.get("middle"))
             return ok, f"{res} verschlüsselt: {encrypted} {res2}"
         check("Testkonto: OpenPGP – Verfassen verschlüsselt (Schloss erkennbar eingeschaltet, „Aa“ und Signieren ein wie aus, Schlüssel-Hinweis grau), Mail kommt verschlüsselt an, Leseansicht entschlüsselt mit ruhigen Symbolen im Mailkopf", openpgp_roundtrip, results)
     finally:
@@ -46452,8 +46462,9 @@ Neu
         # statt 69 %, ohne breiten weißen Ring). Runde Logos, die selbst eine Scheibe mit Verlauf oder Bild sind (ρ 0,5),
         # füllen den Kreis randlos ohne weißen Ring (Maintainer 12.12.2026: „ich dachte wir würden jetzt mit dem neuesten
         # release die absenderbilder vergrössern sodass der weisse rand geringer ist?“). Alles andere bleibt wie bisher:
-        # eckige Kachel, Zeichen ohne Fläche (durchsichtig und auf Weiß, 69 %), einfarbige Scheibe, Foto. Neu
-        # zugeschnitten wird über n: 2 bzw. n: 4 → n: 5 (gespeicherte Logos).
+        # eckige Kachel, Zeichen ohne Fläche (durchsichtig und auf Weiß, 69 %), einfarbige Scheibe, Foto. Eine einfarbige
+        # runde Scheibe mit durchsichtigen Aussparungen ist ein Zeichen (auf Weiß, 69 %), sonst wäre sie eine leere
+        # Farbfläche. Neu zugeschnitten wird über n: 2, 4 bzw. 5 → n: 6 (gespeicherte Logos).
         res = m.js('''
           const { ExtensionParent } = ChromeUtils.importESModule("resource://gre/modules/ExtensionParent.sys.mjs");
           const g = ExtensionParent.GlobalManager.getExtension("%s").experimentAPIManager.global;
@@ -46468,6 +46479,7 @@ Neu
               scheibeBild: svg('<defs><clipPath id="c"><circle cx="50" cy="50" r="40"/></clipPath></defs><g clip-path="url(#c)"><rect x="10" y="10" width="80" height="80" fill="#1b1d22"/><rect x="10" y="68" width="80" height="22" fill="#2a6df4"/><circle cx="30" cy="30" r="2" fill="#fff"/><circle cx="66" cy="24" r="1.5" fill="#fff"/></g>'),
               scheibeBalken: svg('<circle cx="50" cy="50" r="20" fill="#e33"/><rect x="45" y="30" width="10" height="40" fill="#111"/>'),
               scheibeEinfarbig: svg('<circle cx="50" cy="50" r="38" fill="#fd0"/><rect x="40" y="40" width="20" height="24" fill="#111"/>'),
+              scheibeHohl: svg('<path fill="#3a7d22" fill-rule="evenodd" d="M50 10a40 40 0 1 1 0 80a40 40 0 1 1 0-80zM35 42h30v16h-30z"/>'),
               foto: svg('<rect width="50" height="50" fill="#d33"/><rect x="50" width="50" height="50" fill="#3d3"/><rect y="50" width="50" height="50" fill="#33d"/><rect x="50" y="50" width="50" height="50" fill="#dd3"/>'),
             };
             const win = Services.wm.getMostRecentWindow("mail:3pane");
@@ -46486,9 +46498,10 @@ Neu
                 rand.push(px(Math.floor(50 + 48.5 * Math.cos(w)), Math.floor(50 + 48.5 * Math.sin(w))));
               }
               // 12 %% unter dem oberen Rand: Kachel (ca. 9 %% Rand) schon da, Motiv auf 69 %% (15,5 %% Rand) noch nicht
-              out[name] = { oben12: px(50, 12), oben6: px(50, 6), randHell: Math.max(...rand.map(p => Math.min(...p))), unveraendert: neu == src };
+              out[name] = { oben12: px(50, 12), oben6: px(50, 6), randHell: Math.max(...rand.map(p => Math.min(...p))), unveraendert: neu == src,
+                            mitte: px(50, 50), ueber: px(50, 30) };
             }
-            // gespeichertes Logo aus 3.45 (n: 2) bzw. 3.48 (n: 4), zugeschnitten: einmal neu holen; mit n: 5 aus dem Speicher
+            // gespeichertes Logo aus 3.45 (n: 2), 3.48 (n: 4) bzw. 3.64 (n: 5): einmal neu holen; mit n: 6 aus dem Speicher
             const stored = {};
             ar.cache = { loaded: Promise.resolve(), get: k => stored[k], set: (k, v) => { stored[k] = v; } };
             let geholt = 0;
@@ -46496,18 +46509,18 @@ Neu
             ar.siteIcon = async () => { geholt++; return { src: FAELLE.kachel, small: false, source: "Website" }; };
             stored["halo-alt.example"] = { src: "data:image/png;base64,AAAA", small: false, n: 2, source: "Website", t: Date.now() };
             stored["halo-alt4.example"] = { src: "data:image/png;base64,AAAA", small: false, n: 4, source: "Website", t: Date.now() };
-            await ar.domainLogo("halo-alt.example", "halo-alt.example");
-            await ar.domainLogo("halo-alt4.example", "halo-alt4.example");
-            out.neuGeholt = geholt == 2 && stored["halo-alt.example"].n == 5 && stored["halo-alt4.example"].n == 5;
-            await ar.domainLogo("halo-alt.example", "halo-alt.example");
-            await ar.domainLogo("halo-alt4.example", "halo-alt4.example");
-            out.dannSpeicher = geholt == 2;
+            stored["halo-alt5.example"] = { src: "data:image/png;base64,AAAA", small: false, n: 5, source: "Website", t: Date.now() };
+            const ALT = ["halo-alt.example", "halo-alt4.example", "halo-alt5.example"];
+            for (const d of ALT) await ar.domainLogo(d, d);
+            out.neuGeholt = geholt == 3 && ALT.every(d => stored[d].n == 6);
+            for (const d of ALT) await ar.domainLogo(d, d);
+            out.dannSpeicher = geholt == 3;
             return JSON.stringify(out);
           })()`, g));''' % ADDON_ID)
         dunkel = lambda c: sum(c) < 250
         weiss = lambda c: min(c) > 235
         v = {n: res.get(n) or {} for n in ("kachel", "eckig", "zeichen", "zeichenWeiss", "scheibeVerlauf", "scheibeBild",
-                                          "scheibeBalken", "scheibeEinfarbig", "foto")}
+                                          "scheibeBalken", "scheibeEinfarbig", "scheibeHohl", "foto")}
         bad = []
         k = v["kachel"]
         if not (k and dunkel(k["oben12"]) and weiss(k["oben6"])):
@@ -46522,12 +46535,16 @@ Neu
             # randHell: hellster Kanal-Kleinstwert am Kreisrand; ein dünner weißer Saum lag bei 138
             if not (x and x["randHell"] <= 100 and not weiss(x["oben6"])):
                 bad.append(f"{name} füllt den Kreis nicht randlos (weißer Ring) {x}")
+        x = v["scheibeHohl"]
+        gruen = lambda c: bool(c) and c[1] > 90 and c[0] < 100 and c[2] < 80
+        if not (x and weiss(x["oben6"]) and weiss(x["oben12"]) and weiss(x["mitte"]) and gruen(x["ueber"])):
+            bad.append(f"runde Scheibe mit Aussparung nicht als Zeichen auf Weiß {x}")
         if not (v["foto"] and v["foto"]["unveraendert"]):
             bad.append(f"Foto verändert {v['foto']}")
         if not (res.get("neuGeholt") and res.get("dannSpeicher")):
-            bad.append("gespeicherte Logos (n: 2, n: 4) nicht einmal neu geholt")
+            bad.append("gespeicherte Logos (n: 2, 4, 5) nicht einmal neu geholt")
         return not bad, ("; ".join(bad) + " | " if bad else "") + f"{res}"
-    check("Absenderbilder: Logo, das selbst eine Kachel mit runden Ecken ist, kommt größer in den Kreis (Ecken berühren den Rand), runde Logos (Scheibe mit Verlauf oder Bild) füllen den Kreis randlos, alles andere unverändert, gespeicherte Logos werden neu zugeschnitten (Variante A)", tile_logo_bigger, results)
+    check("Absenderbilder: Logo, das selbst eine Kachel mit runden Ecken ist, kommt größer in den Kreis (Ecken berühren den Rand), runde Logos (Scheibe mit Verlauf oder Bild) füllen den Kreis randlos, mit durchsichtigen Aussparungen auf Weiß, alles andere unverändert, gespeicherte Logos werden neu zugeschnitten (Variante A)", tile_logo_bigger, results)
 
     def site_icon_manifest():
         # Absender-Domain mit Einwilligungsseite vor jeder Seite (wie bei manchen Zeitungen): Startseite, /favicon.ico und

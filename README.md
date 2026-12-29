@@ -23,7 +23,7 @@
 <p align="center">
   <a href="https://github.com/sruf79/halo-spaces/releases/latest"><b>Download the latest version</b></a>
   &nbsp;·&nbsp; <a href="#installation">Installation</a>
-  &nbsp;·&nbsp; <a href="#whats-new-in-3640">What's new</a>
+  &nbsp;·&nbsp; <a href="#whats-new-in-3641">What's new</a>
 </p>
 
 halo.spaces is **one package** for Thunderbird 153 or newer: the design, its own
@@ -223,6 +223,17 @@ in **Settings → halo.spaces** (including the light and motion in the glass tub
 Changes take effect right away unless noted.
 
 ---------------------------------------------------------------
+
+## What's new in 3.64.1
+
+- **Calendar**: calendars that still have Thunderbird's pale default color now appear in a clear blue everywhere (list, views, Today Pane, tasks, dialogs). Your own colors stay as they are, and new calendars start with the first free color
+- **Calendar**: when a reminder arrives while you are editing the event, Thunderbird no longer asks about changes made elsewhere when you save
+- **New Event**: length and next full hour are right on the days the clocks change, also when Thunderbird uses a different time zone than the computer
+- **Message header**: in dark mode the star of a starred message is next to the light/dark button instead of on top of it
+- **Attachments**: the strip below a message with one attachment and the "+" strip of the Today Pane have the same height and line up
+- **Archive Account Locally**: if copying got stuck after a server failure, the summary tells you to restart Thunderbird, and a new run no longer waits five minutes for the blocked folder
+- **Settings**: a switch on the halo.spaces page no longer jumps back when you click it while returning to the page
+- **Screen readers**: the selected search suggestion and end time are announced, and the choices on the welcome page have names
 
 ## What's new in 3.64.0
 

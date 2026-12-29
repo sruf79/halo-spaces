@@ -16,7 +16,8 @@ lauf() {
   local d=$T/$1
   mkdir -p $d/home/halo-nacht
   : > $d/home/halo-nacht/pausen.txt
-  print -r -- "Letzte Prüfung: $(date -u +%Y-%m-%dT%H:%MZ)" > $d/stand.md   # frischer Beleg: keine Meldung „lief nicht“
+  if [[ -n $ALTER_STAND ]]; then print -r -- "Letzte Prüfung: $(date -u -r $(( fenster - 5*3600 )) +%Y-%m-%dT%H:%MZ)" > $d/stand.md   # alter Beleg: nur der Ausgang kann „lief“ belegen
+  else print -r -- "Letzte Prüfung: $(date -u +%Y-%m-%dT%H:%MZ)" > $d/stand.md; fi   # frischer Beleg: keine Meldung „lief nicht“
   HOME=$d/home HALO_PUSH_TROCKEN=1 HALO_PAUSEN_DATEI=$d/home/halo-nacht/pausen.txt \
   HALO_BOARD_UEBERGABE=$d/keine-uebergabe.txt HALO_UEBERGABE_LOG=$d/uebergabe.log \
   HALO_WAECHTER_LOG=$d/waechter.log HALO_KOMM_STAND=$d/stand.md HALO_UEBERSPRUNGEN_LOG=$d/uebersprungen.log \
@@ -60,5 +61,16 @@ pruefe "Zeile kommt nie: Warten endet, weiter wie bisher" "$(cat $T/nie/waechter
   'noch keine Zeile für das Fenster' 'keine Zeile, weiter wie bisher' 'nachgeliefert: GitHub alt offen'
 pruefe "Zeile kommt nie: Beleg-Prüfung läuft danach" "$aus" '^OK: letzte Prüfung vor'
 (( dauer >= 2 && dauer < 15 )) && print "OK     Zeile kommt nie: wartete $dauer s" || { print "FEHLER Zeile kommt nie: dauerte $dauer s"; FEHLER=1 }
+
+# Fall 4 (Maintainer-Anordnung 29.12.2026 „P4“, Entscheidung 8): Stand-Datei alt, aber die Aufgabe schrieb ihre Zeile „nichts Neues“
+# in den Ausgang (falscher Alarm 21.12. und 27.12.) → gilt als erfolgt, keine Meldung
+mkdir -p $T/nurzeile; print -r -- "$fz	zugestellt	GitHub: nichts Neues" > $T/nurzeile/ausgang.txt
+ALTER_STAND=1 aus=$(lauf nurzeile 3)
+pruefe "Nur die Ausgang-Zeile des Fensters (Stand alt): gilt als erfolgt" "$aus" '^OK: letzte Prüfung vor'
+pruefe_nicht "Nur die Ausgang-Zeile des Fensters: keine Meldung" "$aus$(cat $T/nurzeile/waechter.log)" 'Stand nicht aktualisiert|gemeldet:'
+# Gegenprobe: Stand alt und nur eine Zeile eines früheren Fensters (5 Stunden alt) → Meldung wie bisher
+mkdir -p $T/zualt; print -r -- "$alt	zugestellt	GitHub alt" > $T/zualt/ausgang.txt
+ALTER_STAND=1 aus=$(lauf zualt 3)
+pruefe "Gegenprobe: Stand und Ausgang-Zeile 5 Stunden alt: Meldung „Stand nicht aktualisiert“" "$aus" 'Stand nicht aktualisiert'
 
 exit $FEHLER

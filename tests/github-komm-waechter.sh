@@ -6,7 +6,9 @@
 #   github-komm-waechter.sh [--trocken]     --trocken: nur ausgeben, nichts melden
 # Der Lauf gilt als erfolgt, wenn nach (jetzt − 30 Minuten) entweder die Aufgabe „Letzte Prüfung: <UTC>“ in
 # ~/halo-aufgaben/github-komm-stand.md aktualisiert hat oder die Vorprüfung „ÜBERSPRUNGEN github-kommunikation
-# nichts neu“ ins Protokoll (~/halo-nacht/uebersprungen.log) schrieb. Sonst eine Meldung aufs iPhone (push(),
+# nichts neu“ ins Protokoll (~/halo-nacht/uebersprungen.log) schrieb oder die Aufgabe eine Zeile in den Ausgang
+# (~/halo-aufgaben/github-push-ausgang.txt) schrieb, die sie bei jedem Lauf schreibt, auch bei „nichts Neues“ (Maintainer-Anordnung
+# 29.12.2026 „P4“, Wochenplan Entscheidung 8: zwei falsche Alarme 21.12. und 27.12., obwohl die Zeile da war). Sonst eine Meldung aufs iPhone (push(),
 # erste Zeile „PUSH: …“ an github.comm.routine), höchstens einmal je Zeitfenster. Pausen: Routine github-komm.
 # Fehlt um :15 noch die Zeile des Fensters im Ausgang, wartet er darauf längstens bis :27 (siehe unten). Logik-Test:
 # tests/github_komm_waechter_test.zsh.
@@ -70,7 +72,7 @@ if [[ -z $TROCKEN && -r $AUSGANG ]]; then
 fi
 
 # Zeitpunkt des letzten Belegs in Sekunden seit 1970 (0 = keiner)
-beleg=$(python3 - "$STAND" "$PROTO" <<'PY'
+beleg=$(python3 - "$STAND" "$PROTO" "$AUSGANG" <<'PY'
 import re, sys, datetime, os
 best = 0
 try:
@@ -86,6 +88,15 @@ try:
         m = re.match(r"(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d) ÜBERSPRUNGEN github-kommunikation nichts neu", z)
         if m:
             t = datetime.datetime.strptime(m.group(1), "%Y-%m-%d %H:%M:%S").timestamp()
+            best = max(best, t)
+except OSError:
+    pass
+# Zeile im Ausgang der Aufgabe: „<Zeit UTC>\t<offen|zugestellt>\t<Text>“, Zeit „2026-11-28T08:12Z“ (schreibt sie bei jedem Lauf)
+try:
+    for z in open(sys.argv[3], encoding="utf-8", errors="replace"):
+        m = re.match(r"(\d{4}-\d\d-\d\dT\d\d:\d\d)Z?\t", z)
+        if m:
+            t = datetime.datetime.strptime(m.group(1), "%Y-%m-%dT%H:%M").replace(tzinfo=datetime.timezone.utc).timestamp()
             best = max(best, t)
 except OSError:
     pass

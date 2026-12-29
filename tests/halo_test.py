@@ -13288,6 +13288,30 @@ def menu_checks(m, results):
         return ok, f"{res}"
     check("Kontextmenü Mailliste: flach wie Apple Mail (Antworten, Stern, Spam, Löschen direkt), Stern wechselt mit „Remove Star“, Filter aus der Mail anlegen", context_flat, results)
 
+    def context_create_filter_multi():
+        # „Create Rule from Message…“ gilt nur für genau eine Mail (Thunderbirds cmd_createFilterFromMenu): bei zwei gewählten
+        # Mails fehlt der Punkt im Kontextmenü (stand da und tat nichts), bei einer steht er da
+        res = m.js(MENU_JS + r"""
+          const item = ad.getElementById("mcContextCreateFilter"), tree = a3.threadTree;
+          if (a3.gDBView.rowCount < 2) {   // der Ordner hat nur die eine Testmail: eine zweite dazulegen
+            f.QueryInterface(Ci.nsIMsgLocalMailFolder).addMessage("From - Sat Oct 17 10:05:00 2026\r\nFrom: Ben Muster <ben@example.invalid>\r\nTo: Halo Test <halo@example.invalid>\r\nSubject: Zweite Mail\r\nDate: Sat, 17 Oct 2026 10:05:00 +0200\r\nMessage-ID: <halo-regel-2@example.invalid>\r\nContent-Type: text/plain; charset=UTF-8\r\n\r\nHallo\r\n");
+            await bis(() => a3.gDBView.rowCount >= 2, "zweite Testmail angezeigt", 6000); await ruhig(500);
+          }
+          const keep = [...tree.selectedIndices], out = { rows: a3.gDBView.rowCount };
+          try {
+            tree.selectedIndices = [0, 1]; await ruhig(500);
+            out.multiOpen = await openContext();
+            out.multiHidden = !!item && item.hidden; P.hidePopup(); await ruhig(400);
+            tree.selectedIndices = [0]; await ruhig(500);
+            out.oneOpen = await openContext();
+            out.oneHidden = !!item && item.hidden; P.hidePopup(); await ruhig(400);
+          } finally { P.hidePopup(); tree.selectedIndices = keep.length ? keep : [0]; await ruhig(400); }
+          return out;""")
+        ok = res.get("rows", 0) >= 2 and res.get("multiOpen") == "open" and res.get("multiHidden") is True \
+            and res.get("oneOpen") == "open" and res.get("oneHidden") is False
+        return ok, f"{res}"
+    check("Kontextmenü Mailliste: „Create Rule from Message…“ fehlt bei zwei gewählten Mails und steht bei einer", context_create_filter_multi, results)
+
     def context_send_outbox():
         # Postausgang: „Send“ ganz oben im Kontextmenü sendet die wartenden Mails (Thunderbirds „Send Unsent Messages“, sonst
         # nur im Menü File) – eine nach einer Netzunterbrechung steckengebliebene Mail lässt sich so von dort aus senden

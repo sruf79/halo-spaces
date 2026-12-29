@@ -26457,6 +26457,7 @@ def loeschen_checks(m, results):
           const aktiv0 = [...a3.folderPane.activeModes];
           if (!aktiv0.includes("smart")) { a3.folderPane.activeModes = [...aktiv0, "smart"];
             await until(() => tree.querySelector(':scope > li[data-mode="smart"] .mc-mode-twisty')?.getBoundingClientRect().width, 6000); await ruhig(400); }
+          let abschnittZurueck = null;
           try {  // Abschnitte und Auswahl wie vorher, auch im Fehlerfall (finally am Ende)
           const modes = [...tree.querySelectorAll(":scope > li[data-mode]")].filter(li => li.dataset.mode != "mc-search" && li.querySelector(".mc-mode-twisty")?.getBoundingClientRect().width);
           // möglichst ein Abschnitt ohne den Testordner (Zuklappen soll die gewählte Zeile nicht verstecken)
@@ -26469,7 +26470,12 @@ def loeschen_checks(m, results):
                 druck("Delete", "Delete", 46); await ruhig(800); druck("Backspace", "Backspace", 8); await ruhig(800); }
           finally { rf.ende(); }
           out.taste = { n: zahl(), sel: gew(), fragen: rf.zahl };
-          const zuVor = li.classList.contains("collapsed") || li.hasAttribute("collapsed");
+          // zugeklappt heißt hier „mc-collapsed“ (modeTwisties, mailliste.js); die Abfrage nur nach „collapsed“ sah nie eine
+          // Änderung, der Abschnitt (meist Favoriten) blieb zu und „Starred“/„Send Later“ danach unsichtbar (G12-Linux-Lauf
+          // 52479648359: Zeile vorhanden, shown=False bzw. Zeitüberschreitung „Zeile Send Later“)
+          const zu = () => li.hasAttribute("mc-collapsed") || li.classList.contains("collapsed") || li.hasAttribute("collapsed");
+          const zuVor = zu();
+          abschnittZurueck = async () => { if (zu() != zuVor) { tw.dispatchEvent(new a3.MouseEvent("click", { bubbles: true, cancelable: true, button: 0, detail: 1 })); await ruhig(600); } };
           rf = rueckfragen(false);
           // die Ordner-Rückfrage kommt erst nach einer Übersetzung (async) oder gar nicht: auf sie warten, statt den Abfang
           // nach fester Zeit zu beenden – unter release (TB 162) kam sie später, blieb offen und hielt Marionette an
@@ -26479,7 +26485,7 @@ def loeschen_checks(m, results):
           finally { rf.ende(); }
           out.maus = { n: zahl(), sel: gew(), fragen: rf.zahl, ordner: root.containsChildNamed(T) && f.parent == root };
           // Abschnitt wie vorher
-          if ((li.classList.contains("collapsed") || li.hasAttribute("collapsed")) != zuVor) { tw.dispatchEvent(new a3.MouseEvent("click", { bubbles: true, cancelable: true, button: 0, detail: 1 })); await ruhig(600); }
+          await abschnittZurueck();
           // Gegenprobe: in der Mailliste löscht Entf die gewählte Mail
           await showFolder(f); baum.selectedIndex = 1; await stimmig(); baum.table.body.focus(); await ruhig(300);
           rf = rueckfragen(false);
@@ -26489,6 +26495,7 @@ def loeschen_checks(m, results):
           } finally {
             // keine Rückfrage offen lassen (eine offene hielte die folgenden Prüfungen an); zählt nicht zum Ergebnis
             const rest = rueckfragen(false); await ruhig(400); rest.ende();
+            try { await abschnittZurueck?.(); } catch {}
             baum.selectedIndex = -1; a3.folderPane.activeModes = aktiv0; await ruhig(300); }
           })().then(r => { w.__mcHg = r; }, e => { w.__mcHg = { fehler: String(e) }; }), 0);
           return 1;""")

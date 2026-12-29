@@ -677,7 +677,7 @@ Limit), Feld `github_limit` = `{"rest":{"limit","verbraucht","rest","reset"},"gr
 alter Wert). Jeder neue Punkt in `verlauf.json` trägt zusätzlich `gh_rest` und `gh_graphql` (verbraucht in Prozent, eine
 Dezimale, sonst `null`); ältere Punkte ohne die beiden Felder bleiben gültig.
 
-- **Wächter nach einem Neustart** (Maintainer 20.11.2026: „Ich brauche einen automatismus für die beiden wächter damit diese automatisch nach einem reboot gestartet werden“): LaunchAgent `at.halo-spaces.volldampf-waechter` (`~/Library/LaunchAgents/`, `AbandonProcessGroup`, beim Anmelden und alle 10 Minuten) ruft `zsh tests/volldampf.sh sicher` auf: ist die Volldampf-Regelzeile aktiv, werden fehlende Auslastungs- und Zwischen-Release-Wächter gestartet (Protokoll `~/Library/Logs/halo-volldampf-waechter.log`), sonst geschieht nichts. Nach einem Mac-Neustart also nichts von Hand tun.
+- **Wächter nach einem Neustart** (seit 29.12.2026 entfernt: Dienst nicht mehr eingerichtet, Plist weg, P4; Verlauf) (Maintainer 20.11.2026: „Ich brauche einen automatismus für die beiden wächter damit diese automatisch nach einem reboot gestartet werden“): LaunchAgent `at.halo-spaces.volldampf-waechter` (`~/Library/LaunchAgents/`, `AbandonProcessGroup`, beim Anmelden und alle 10 Minuten) ruft `zsh tests/volldampf.sh sicher` auf: ist die Volldampf-Regelzeile aktiv, werden fehlende Auslastungs- und Zwischen-Release-Wächter gestartet (Protokoll `~/Library/Logs/halo-volldampf-waechter.log`), sonst geschieht nichts. Nach einem Mac-Neustart also nichts von Hand tun.
 
 ## Wecker (`wecker_pruefen` in `tests/lauf-hilfen.zsh`, Prüfschritt des Leitstands alle 5 Minuten)
 

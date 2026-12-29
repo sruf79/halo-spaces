@@ -29,7 +29,7 @@ Die einzige Liste der wiederkehrenden Aufgaben; die Stellenkarten (`docs/stellen
 | 23:00 minus T | letzter Stand geht in den Test; letzter Push mit Codeänderung `LETZTER_PUSH` 19:40 (P1, lokal seit 29.12.2026; Skript-Standard 21:30), letzter Baubeginn `LETZTER_BEGINN` 21:15; Werte der Testrunde nacheinander (real 138 bis 225 Min.): `TESTRUNDE` 200, `CI_MAX` 240 in `~/.config/halo-spaces/lauf-lokal.conf` | Schleife (`tests/lauf.sh`, LaunchAgent `at.halo-spaces.lauf`; Halter engineer, überwacht von orga) | ja | nächste Nacht | `tests/lauf.conf`, `lauf-lokal.conf`; P1 |
 | 23:00 | Bauschluss, Tagesbericht; `RUHE_AB` 23:00; kein Push mit Codeänderung von Hand mehr | Schleife, alle von Hand | nein | Nachricht 08:30 | AGENTS.md „Den Nachtlauf nicht behindern“ |
 | 23:00–00:40 | Abnahme des designers (`tests/abnahme-je-lauf.zsh --abend`, eigene Prozessgruppe): Versuch alle 5 Min. bis 00:00 (letzter Beginn), Ende spätestens 00:40; bei belegtem Mac, Kontingentgrenze oder ohne Ergebnis neuer Versuch; Vermerk `~/halo-nacht/abnahme-abend.txt` erst nach echtem Ergebnis; Liste „nicht geprüft, Grund“ einmal je Abend in Morgenbrief und an den director; um 00:00 ohne Abnahme eine Zeile mit Grund; Mo abends bei Woche ≥ 98 % verschoben | Leitstand, Halter designer | ja | erste Runde der Schleife am Morgen | Maintainer 27.12.2026, `ENTSCHEIDUNGEN.md`; `~/halo-director/2026-12-27-fable-abnahme-regel.md` |
-| 00:00–01:15 | Sitzungen leeren (`/clear`), höchstens einmal je Tag und Sitzung; endet das Fenster ohne Leeren, ist das kein Fehler; zweites Fenster nach dem Ende der Nacht bis 09:00 (WP 9a, in P4; (unklar: GP nennt für Volldampf „heute aus, mit 9a an“, der Stand dieser Datei „scharf seit 12.12.2026, täglich 00:00 bis 01:15“ ist nicht widerlegt)) | `tests/sitzungen-leeren.sh`, alle 30 Min. | nein | nächste Nacht | `docs/sitzungen-leeren.md`; Maintainer 12.12.2026 |
+| 00:00–01:15 | Sitzungen leeren (`/clear`), höchstens einmal je Tag und Sitzung; endet das Fenster ohne Leeren, ist das kein Fehler; täglich 00:00–01:15, auch im Volldampf (seit 29.12.2026, P4, Entscheidung 9a); zweites Fenster nach dem Ende der Nacht bis 09:00 (Maintainer 15.12.2026) | `tests/sitzungen-leeren.sh`, alle 30 Min. | nein | nächste Nacht | `docs/sitzungen-leeren.md`; Maintainer 12.12.2026 |
 | 00:45–01:14 | Windows-VM kalt starten, Kurztest, herunterfahren (bis zum ersten Erfolg je Tag); vorher verwaiste Test-Thunderbird beenden; nach dem Wechsel auch Thunderbird aktualisieren | Sekretariat neon (CI-Wächter, 15-Min.-Takt, `vm-frisch.sh --taeglich`) | ja | 15 Min. später, sonst nächste Nacht | Maintainer 18. und 19.11.2026; `tests/ci-waechter.sh`, `tests/vm-frisch.sh` |
 | 01:30 | Release der Nacht (kommt meist erst gegen 02:45, weil der Windows-Lauf dann erst startet), im selben Schritt Schließen. Bis Wechsel: Nachtlauf (nächste Tabelle) | Schleife | ja | Morgen-Release, sonst Urteil director | GP; AGENTS.md „Release“ |
 | 02:45–07:30 | eine Gruppe bauen und testen (höchstens 6 Einträge); Reparatur nur bis 03:30, danach Rücknahme. Bis Wechsel: Nachtlauf baut bis 06:30 | Schleife | ja | nächste Nacht | GP |
@@ -43,7 +43,6 @@ Die einzige Liste der wiederkehrenden Aufgaben; die Stellenkarten (`docs/stellen
 | 09:40, 14:00, 20:30 | director vergleicht Plan und Stand | Leitstand | nein | nächster Weckruf | GP |
 | tagsüber | bauen und testen nach der Auswahlregel (`AGENTS.md` „Aufgabenliste“); Arbeit ohne Claude, wenn der Mac frei ist (Vorrang am Testrechner: Release und CI der Nacht, Gruppentest, Abnahme, dann Arbeit ohne Claude; Läufe über 30 Min. nur nachts und in den Randzeiten) | Schleife | ja | – | Abschnitt „Wochenbudget und Endspurt“; `mac_frei_bis` in `tests/lauf-hilfen.zsh` |
 | alle 5 Min. | `status.json`, Kontingent höchstens alle 15 Min. | orga (`leitstand`) | nein | – | `tests/leitstand-status.zsh` |
-| alle 10 Min. | im Alltag ohne Wirkung (im Volldampf der Verbrauchs-Wächter laut GP; (unklar: der Stand dieser Datei sagt „Dienst entladen, kein Volldampf-Wächter“)) | orga (`volldampf-waechter`) | nein | – | `docs/volldampf-regelwerk.md` |
 | alle 15 Min. | Stillstand der Läufe erkennen, an neon melden | orga (`tests/stillstand-waechter.sh`, `at.halo-spaces.stillstand-waechter`) | nein | – | `docs/stellen/orga.md` |
 | alle 15 Min. | rote CI eintragen, VM 00:45; Bilder einsortieren | Sekretariat neon (`ci-waechter`), neon-board (`bilder-eingang`) | nein | – | `tests/ci-waechter.sh`, `tests/bilder-eingang.zsh` |
 | 01:30 bis Ende des Nachtlaufs (spätestens 09:00) | Push-Sperre für alle außer Nachtlauf, Wochen- und Doku-Prüfung | – | – | – | AGENTS.md „Push-Sperre“ |
@@ -62,7 +61,7 @@ Die einzige Liste der wiederkehrenden Aufgaben; die Stellenkarten (`docs/stellen
 
 ### Bis zum Wechsel in die Nacht: Nachtlauf
 
-Gilt bis So 3.1.2027 23:05 (P2) anstelle der Zeilen „01:30“ bis „07:30“ oben.
+Gilt bis zum Wechsel, frühestens So 3.1.2027 23:05 (P2, nur mit dem Wort des directors), anstelle der Zeilen „01:30“ bis „07:30“ oben.
 
 | Zeit | Was | Fundstelle |
 |---|---|---|
@@ -75,14 +74,14 @@ Gilt bis So 3.1.2027 23:05 (P2) anstelle der Zeilen „01:30“ bis „07:30“ 
 
 ### Volldampf: derselbe Plan mit zwei anderen Werten
 
-Volldampf (22.12. bis 4.1., Abschnitt oben) ändert am Tagesplan nur zwei Werte; die Tabellen oben gelten unverändert.
+Volldampf (22.12. bis 4.1., Abschnitt oben) ändert am Tagesplan nur zwei Werte; die Tabellen oben gelten unverändert, mit der Ausnahme unten.
 
 | Wert | Alltag | Volldampf |
 |---|---|---|
 | 5-Stunden-Grenze (nichts Neues bis zum Fensterende) | 80 % (`FUENF_STUNDEN_MAX`) | 90 % (`FUENF_STUNDEN_MAX_TAG`) |
 | Sollkurve | bremst: freies Kontingent = Soll am Fensterende − Verbrauch, ≤ 0 nur Stufen 1 bis 3 | bremst nicht (Wochengrenze 98 % bleibt) |
 
-(unklar: Der Abschnitt „Volldampf 22.12. bis 4.1.“ nennt weitere Werte, `AGENTEN_TAG=4`, `AGENTEN_NACHT=6` ab Stufe 2 und Nachtlauf bis 08:45; P10 spricht nur von zwei Werten. Sie stehen dort, nicht hier.)
+Nur für den laufenden Volldampf bis Mo 4.1.2027 gelten zusätzlich AGENTEN_TAG 4, AGENTEN_NACHT 6 und Nachtlauf bis 08:45 (Abschnitt „Volldampf 22.12. bis 4.1.“); danach entfallen sie.
 
 Verlauf, nicht mehr im Plan: Tagesroutine (ersetzt durch die Schleife, Dienst nicht geladen; Beschreibung im Abschnitt „Tagesroutine“ unten), Übernahme-Wächter (entfallen 20.12.2026), Tag-Release (ersetzt durch das Morgen-Release 16.12.2026).
 

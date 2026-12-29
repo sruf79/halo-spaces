@@ -1238,6 +1238,14 @@ const CONTACTS_APP_PREF = "extensions.mailcards.contactsAppQuery";
 const AUTO_UPDATE_LAST_PREF = "extensions.mailcards.autoUpdateLast";
 // reine Textmails in der Systemschrift (plaintext.css)
 const PLAIN_TEXT_PREF = "extensions.mailcards.plainTextSystemFont";
+// Verfassen-Fenster in der Systemschrift (compose-font.css, compose-font-text.css): nur, solange in Thunderbirds
+// Schrifteinstellungen nichts geändert ist. geaendert = Namen der font.*-Einstellungen mit eigenem Wert; reine
+// Textmails stehen ab Werk in der Schreibmaschinenschrift, dort hat auch eine eigene solche Schrift Vorrang
+function verfassenSchrift(geaendert) {
+  const eigen = muster => geaendert.some(p => muster.test(p));
+  const html = !eigen(/^font\.(default(\.|$)|name(-list)?\.(serif|sans-serif)\.)/);
+  return { html, text: html && !eigen(/^font\.name(-list)?\.monospace\./) };
+}
 const MAC_PHOTOS_SCRIPT = `
 ObjC.import('Contacts');
 ObjC.import('Foundation');

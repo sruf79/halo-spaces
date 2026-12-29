@@ -20813,6 +20813,151 @@ def server_checks(m, results):
             return ok, f"{res} gesendet: {[(g[0], g[1]) for g in got]}"
         check("Testkonto: Senden über SMTP – Fenster schließt, Mail kommt beim Server an", send_smtp, results)
 
+        # Verfassen in der Systemschrift: nur Anzeige. Hilfen im Fenster: öffnen, berechnete Schrift, speichern, senden
+        schrift_js = r"""
+          const { MailServices } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
+          const { NetUtil } = ChromeUtils.importESModule("resource://gre/modules/NetUtil.sys.mjs");
+          const acc = MailServices.accounts.getAccount("%s"), ident = acc.defaultIdentity;
+          Services.prefs.setIntPref("extensions.mailcards.undoSend", 0);
+          const PREF = "extensions.mailcards.plainTextSystemFont";
+          const fertig = async cw => { await bis(() => cw.gLoadingComplete, "Verfassen-Fenster fertig geladen", 10000); await ruhig(1200); return cw; };
+          const neu = async open => {
+            const before = new Set(Services.wm.getEnumerator("msgcompose"));
+            open();
+            return fertig(await bis(() => [...Services.wm.getEnumerator("msgcompose")].find(x => !before.has(x) && x.document.readyState == "complete" && x.gMsgCompose), "Verfassen-Fenster offen", 12000));
+          };
+          const verfassen = (fmt, body, subject) => neu(() => {
+            const params = Cc["@mozilla.org/messengercompose/composeparams;1"].createInstance(Ci.nsIMsgComposeParams);
+            const fields = Cc["@mozilla.org/messengercompose/composefields;1"].createInstance(Ci.nsIMsgCompFields);
+            fields.to = "ziel@example.invalid"; fields.subject = subject || "Halo Schriftprobe"; fields.body = body;
+            // gesendet in der gewählten Form, nicht von Thunderbird zu reinem Text vereinfacht
+            if (fmt == Ci.nsIMsgCompFormat.HTML) fields.deliveryFormat = Ci.nsIMsgCompSendFormat.HTML;
+            params.type = Ci.nsIMsgCompType.New; params.format = fmt; params.composeFields = fields; params.identity = ident;
+            MailServices.compose.OpenComposeWindowWithParams(null, params);
+          });
+          const HTML = Ci.nsIMsgCompFormat.HTML, TEXT = Ci.nsIMsgCompFormat.PlainText;
+          const doc = cw => cw.document.getElementById("messageEditor").contentDocument;
+          const schrift = (cw, sel) => { const dc = doc(cw), el = sel ? dc.querySelector(sel) : dc.body; return el ? dc.defaultView.getComputedStyle(el).fontFamily : null; };
+          const zu = async cw => { cw.gContentChanged = false; cw.gMsgCompose.bodyModified = false; cw.close(); await until(() => cw.closed, 5000); };
+        """ % key
+
+        def compose_font():
+            servers.imap.add("INBOX", "From: Anna Beispiel <anna@example.invalid>\nTo: Halo Test <halo@example.invalid>\nSubject: Halo Schriftzitat\n"
+                             "Date: Sat, 24 Oct 2026 11:00:00 +0200\nMessage-ID: <srv-font@example.invalid>\nMIME-Version: 1.0\nContent-Type: text/html; charset=utf-8\n\n"
+                             "<html><body><div id=\"eigen\" style=\"font-family: Georgia\">Text mit eigener Schrift</div><p id=\"ohne\">Text ohne Schrift</p></body></html>\n")
+            res = m.js(schrift_js + r"""
+              const out = {};
+              const alt = [ident.htmlSigFormat, ident.htmlSigText];
+              ident.htmlSigFormat = true; ident.htmlSigText = "<div id=\"sig\">Signatur</div>";
+              let html, text, zitat;
+              try {
+                html = await verfassen(HTML, '<p id="p">Ohne Schrift</p><p><font id="face" face="Courier New">gewählt</font> <span id="stil" style="font-family: Georgia">gewählt</span> <tt id="tt">Fixed Width</tt></p>');
+                text = await verfassen(TEXT, "Reine Textmail");
+                const lage = () => ({ p: schrift(html, "#p"), sig: schrift(html, ".moz-signature"), face: schrift(html, "#face"), stil: schrift(html, "#stil"),
+                                      tt: schrift(html, "#tt"), text: schrift(text) });
+                const nach = async (tun, wann) => { tun(); await until(wann, 3000); await ruhig(300); return lage(); };
+                const system = () => schrift(html).includes("system-ui");
+                out.an = lage();
+                out.aus = await nach(() => Services.prefs.setBoolPref(PREF, false), () => !system());
+                out.wieder = await nach(() => Services.prefs.clearUserPref(PREF), system);
+                out.eigen = await nach(() => Services.prefs.setStringPref("font.name.sans-serif.x-western", "Courier"), () => !system());
+                out.mono = await nach(() => { Services.prefs.clearUserPref("font.name.sans-serif.x-western"); Services.prefs.setStringPref("font.name.monospace.x-western", "Courier"); },
+                                      () => system() && !schrift(text).includes("system-ui"));
+                out.zurueck = await nach(() => Services.prefs.clearUserPref("font.name.monospace.x-western"), () => schrift(text).includes("system-ui"));
+                await zu(html); await zu(text);
+                // Standardschrift fürs Verfassen: neu Getipptes trägt sie
+                Services.prefs.setStringPref("msgcompose.font_face", "Georgia");
+                html = await verfassen(HTML, "");
+                html.GetCurrentEditor().beginningOfDocument(); html.GetCurrentEditor().insertText("Getippt"); await ruhig(500);
+                const w2 = doc(html).createTreeWalker(doc(html).body, 4);
+                let n; while ((n = w2.nextNode()) && !n.textContent.includes("Getippt"));
+                out.vorgabe = n ? doc(html).defaultView.getComputedStyle(n.parentElement).fontFamily : null;
+                await zu(html);
+                Services.prefs.clearUserPref("msgcompose.font_face");
+                // Antwort mit Zitat
+                const root = acc.incomingServer.rootFolder, inbox = root.getFolderWithFlags(Ci.nsMsgFolderFlags.Inbox);
+                const a3 = await toMail(); a3.displayFolder(inbox.URI);
+                inbox.updateFolder(a3.msgWindow);
+                const hdr = await bis(() => [...inbox.messages].find(h => h.subject == "Halo Schriftzitat"), "Zitat-Mail im Posteingang", 15000);
+                zitat = await neu(() => MailServices.compose.OpenComposeWindow(null, hdr, inbox.getUriForMsg(hdr), Ci.nsIMsgCompType.Reply, HTML, ident, null, a3.msgWindow));
+                await until(() => doc(zitat).querySelector("#eigen"), 6000);
+                out.zitat = { eigen: schrift(zitat, "#eigen"), ohne: schrift(zitat, "#ohne"), body: schrift(zitat) };
+                await zu(zitat);
+              } finally {
+                [ident.htmlSigFormat, ident.htmlSigText] = alt;
+                for (const p of [PREF, "font.name.sans-serif.x-western", "font.name.monospace.x-western", "msgcompose.font_face"]) Services.prefs.clearUserPref(p);
+              }
+              return out;""")
+            system = lambda v: bool(v) and "system-ui" in v and "Segoe UI" in v
+            an, aus, eigen, mono, z = (res.get(k) or {} for k in ("an", "aus", "eigen", "mono", "zitat"))
+            gewaehlt = lambda x: "Courier New" in (x.get("face") or "") and "Georgia" in (x.get("stil") or "") and x.get("tt") == "monospace"
+            flags = {
+                "an": all(system(an.get(k)) for k in ("p", "sig", "text")) and gewaehlt(an),
+                "aus wie bisher": aus.get("p") == "sans-serif" and aus.get("sig") == "sans-serif" and "system-ui" not in (aus.get("text") or "x system-ui") and gewaehlt(aus),
+                "wieder an": res.get("wieder") == an,
+                "eigene Schrift": eigen.get("p") == "sans-serif" and "system-ui" not in (eigen.get("text") or "x system-ui"),
+                "eigene Schreibmaschinenschrift": system(mono.get("p")) and "system-ui" not in (mono.get("text") or "x system-ui"),
+                "zurück": res.get("zurueck") == an,
+                "Vorgabe fürs Verfassen": res.get("vorgabe") == "Georgia",
+                "Zitat": "Georgia" in (z.get("eigen") or "") and system(z.get("ohne")) and system(z.get("body")),
+            }
+            return all(flags.values()), f"{flags} {res}"
+        check("Testkonto: Verfassen in der Systemschrift – gewählte Schrift, „Fixed Width“, Zitat und eigene Thunderbird-Schrift haben Vorrang, Schalter wirkt sofort",
+              compose_font, results)
+
+        def compose_font_source():
+            # Nur Anzeige: Quelltext der gesendeten und der als Entwurf gespeicherten Mail, mit und ohne Schalter
+            def quelle(fmt, an, subject):
+                before = len(servers.smtp.sent)
+                draft = m.js(schrift_js + r"""
+                  Services.prefs.setBoolPref(PREF, %s);
+                  const fmt = %s, subject = "%s";
+                  const lang = "Ein langer Absatz zum Umbrechen mit vielen Wörtern. ".repeat(6);
+                  const cw = await verfassen(fmt, fmt == HTML ? "<p>" + lang + "</p><p>Zweiter Absatz</p>" : lang + "\nZweite Zeile", subject);
+                  const out = { schrift: schrift(cw) };
+                  cw.goDoCommand("cmd_saveAsDraft");
+                  const suche = () => {
+                    for (const a of MailServices.accounts.accounts) for (const f of a.incomingServer.rootFolder.descendants) {
+                      if (!f.getFlag(Ci.nsMsgFolderFlags.Drafts)) continue;
+                      try { f.updateFolder(null); } catch {}
+                      const h = [...f.messages].find(h => h.subject == subject); if (h) return f.getUriForMsg(h);
+                    }
+                    return null;
+                  };
+                  const uri = await bis(suche, "Entwurf gespeichert", 20000);
+                  await bis(() => !cw.gSaveOperationInProgress, "Speichern fertig", 10000); await ruhig(800);
+                  const url = MailServices.messageServiceFromURI(uri).getUrlForUri(uri).spec;
+                  out.entwurf = await new Promise(done => NetUtil.asyncFetch({ uri: url, loadUsingSystemPrincipal: true },
+                    s => done(NetUtil.readInputStreamToString(s, s.available()))));
+                  cw.goDoCommand("cmd_sendNow");
+                  out.zu = !!(await until(() => cw.closed, 15000));
+                  Services.prefs.clearUserPref(PREF);
+                  return out;""" % ("true" if an else "false", fmt, subject))
+                for _ in range(40):
+                    if len(servers.smtp.sent) > before:
+                        break
+                    time.sleep(0.5)
+                got = [g[2] for g in servers.smtp.sent[before:] if subject in g[2]]
+                return draft, (got[0] if got else "")
+
+            def rumpf(raw):
+                teil = raw.replace("\r\n", "\n").partition("\n\n")[2]
+                return re.sub(r"-{4,}[\w-]+", "B", teil).strip()
+
+            flags, detail = {}, {}
+            verboten = re.compile(r"font-family|<font|<style[^>]*>\s*[^<\s]|BlinkMacSystemFont|system-ui|Segoe|compose-font|halo\.spaces|moz-extension|resource://", re.I)
+            for name, fmt in (("HTML", "HTML"), ("Text", "TEXT")):
+                (d_an, s_an), (d_aus, s_aus) = (quelle(fmt, an, f"Halo Schriftquelle {name} {'an' if an else 'aus'}") for an in (True, False))
+                texte = [d_an.get("entwurf") or "", s_an]
+                flags[f"{name}: angezeigt"] = "system-ui" in (d_an.get("schrift") or "") and "system-ui" not in (d_aus.get("schrift") or "system-ui")
+                flags[f"{name}: gesendet und gespeichert"] = all("Ein langer Absatz" in t for t in texte) and bool(d_an.get("zu")) and (fmt != "HTML" or "<body" in s_an)
+                flags[f"{name}: ohne Schriftangabe"] = not any(verboten.search(t) for t in texte)
+                flags[f"{name}: wie ohne Schalter"] = rumpf(s_an) == rumpf(s_aus) and rumpf(d_an.get("entwurf") or "") == rumpf(d_aus.get("entwurf") or "-")
+                detail[name] = [rumpf(t)[:400] for t in texte]
+            return all(flags.values()), f"{flags} {detail}"
+        check("Testkonto: Verfassen in der Systemschrift – gesendete Mail und Entwurf ohne Schriftangabe, Umbruch wie ohne Schalter",
+              compose_font_source, results)
+
         def forward_case(lokal):
             # Konversation offen, ihre neueste Mail weiterleiten, senden: die Weiterleitung soll danach oben als neueste
             # Mail stehen, als Kopie aus Gesendet. Thunderbird sendet über den Postausgang (Karte zuerst aus dessen

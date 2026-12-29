@@ -2523,6 +2523,10 @@ class CardEnhancer {
           if (url.startsWith("chrome://calendar/content/calendar-error-prompt.xhtml") && doc.defaultView && AlarmAlerts.quietWriteError(doc.defaultView)) {
             return;
           }
+          // Eingabe-Rückfrage (eigenes Fenster und Kachel): Meldungstext vor dem Feld ohne Doppelpunkt
+          if (url.endsWith("/commonDialog.xhtml") && doc.defaultView) {
+            doc.defaultView.addEventListener("DOMContentLoaded", () => hookFieldColons(doc.defaultView), { once: true });
+          }
           if (!/^(chrome:\/\/(messenger|calendar|messenger-newsblog|openpgp)\/|about:(addressbook|preferences|addons|accountsettings|accountsetup|message|3pane))/.test(url)) {
             return;
           }

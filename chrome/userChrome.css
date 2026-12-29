@@ -19676,8 +19676,9 @@ dialog separator.groove:not([orient="vertical"]) {
   height: var(--mt-field-h, 30px) !important;
 }
 
-/* Beschriftung der Felder grau wie im Konto-Assistenten (beide Formen) */
-:root#commonDialogWindow :is(#loginLabel, #password1Label) {
+/* Beschriftung der Felder grau wie im Konto-Assistenten (beide Formen), auch
+   der kurze Meldungstext der Eingabe-Rückfrage (fixPromptColon) */
+:root#commonDialogWindow :is(#loginLabel, #password1Label, #infoBody[mc-field-label]) {
   color: var(--mt-text-secondary) !important;
 }
 

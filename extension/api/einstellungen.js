@@ -1186,10 +1186,36 @@ function isFieldLabel(el) {
   if (labelled && labelled.matches(FIELD_SEL)) {
     return true;
   }
-  // Kästchen bzw. Option mit eigenem Text: zählt nur mit Feld dahinter
-  return isField(next);
+  // Kästchen bzw. Option mit eigenem Text: zählt nur mit Feld dahinter; auch die
+  // Beschriftung allein in ihrer hbox, deren Nachbar das Feld ist (Schriften: „Main font style:“)
+  const box = el.parentElement;
+  return isField(next) || (!next && box?.localName == "hbox" && box.childElementCount == 1 && !!nextOf(box)?.matches(FIELD_SEL));
+}
+// kurz genug für eine Beschriftung: kein Komma, höchstens acht Wörter
+const isShortLabel = core => !!core && !core.includes(",") && core.trim().split(/\s+/).length <= 8;
+// Eingabe-Rückfrage: Der Meldungstext ist die Beschriftung des Felds (Thunderbird leert dafür loginLabel).
+// Kurz wird er grau (mc-field-label) und verliert den Doppelpunkt, längere Sätze und Fragen bleiben
+function fixPromptColon(doc, changed) {
+  const body = doc.getElementById("infoBody"), field = doc.getElementById("loginContainer");
+  if (!body || !field || field.hidden || doc.getElementById("loginLabel")?.getAttribute("value") !== "") {
+    return;
+  }
+  const text = body.textContent, core = text.replace(/\s*:\s*$/, "");
+  if (core == text || !isShortLabel(core)) {
+    return;
+  }
+  if (!changed.has(body)) {
+    changed.set(body, ["text", text]);
+  }
+  body.textContent = core;
+  body.setAttribute("mc-field-label", "");
 }
 function fixFieldColons(doc, changed) {
+  // Rückfragen: nur der Meldungstext vor einem Eingabefeld
+  if (doc.documentElement.id == "commonDialogWindow") {
+    fixPromptColon(doc, changed);
+    return;
+  }
   for (const el of doc.querySelectorAll("label, th, checkbox, radio")) {
     if (el.closest("menupopup, menulist, tree, richlistitem, #MsgHeadersToolbar") ||
         (el.localName == "label" && el.parentElement?.closest("checkbox, radio"))) {
@@ -1200,7 +1226,7 @@ function fixFieldColons(doc, changed) {
       continue;
     }
     const core = text.replace(/\s*:\s*$/, "");
-    if (!core || core.includes(",") || core.trim().split(/\s+/).length > 8 || !isFieldLabel(el)) {
+    if (!isShortLabel(core) || !isFieldLabel(el)) {
       continue;
     }
     if (!changed.has(el)) {

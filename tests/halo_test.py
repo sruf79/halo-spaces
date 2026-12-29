@@ -10288,7 +10288,8 @@ def dialog_checks(m, results):
               field: fld(fd.getElementById("sizeVar")), label: csOf(grp.querySelector("label")).color,
               edges: [first.querySelector("label"), grp.querySelector("label"), min.querySelector("label")].map(l => Math.round(l.getBoundingClientRect().right)),
               checks: [...fd.querySelectorAll("dialog > fieldset ~ fieldset > hbox")].map(h => [bg(h), Math.round(h.getBoundingClientRect().height)]),
-              text: [...fd.querySelectorAll("label")].map(l => l.textContent.trim()).filter(Boolean) };
+              text: [...fd.querySelectorAll("label")].map(l => l.textContent.trim()).filter(Boolean),
+              names: [...fd.querySelectorAll("fieldset > hbox > label, fieldset > hbox > hbox > label, #font-chooser-group label")].filter(l => !l.closest("menulist")).map(l => (l.getAttribute("value") || l.textContent).trim()) };
             await zu();
             fr = await open("chrome://messenger/content/newTagDialog.xhtml", "name", { result: false, okCallback() {} }); fd = fr.contentDocument;
             const box = fd.getElementById("nameLabel").parentElement;
@@ -10309,8 +10310,54 @@ def dialog_checks(m, results):
         ok = ok and same_color(t["card"][0], f["control"]) and t["card"][1] == "12px" and same_color(t["field"][0], f["window"]) and t["field"][1] != "0px" \
             and same_color(t["label"], f["secondary"])
         ok = ok and same_color(c["card"][0], f["control"]) and c["card"][1] == "12px" and same_color(c["label"], f["secondary"])
+        # keine Beschriftung mit Doppelpunkt, auch „Main font style“ (allein in ihrer hbox, ohne control)
+        ok = ok and len(f["names"]) >= 7 and all(x and not x.endswith(":") for x in f["names"])
         return ok, f"{res}"
     check("Einstellungen: Unterdialoge Schriften, Schlagwort, Kategorie – Formularfelder auf grauen Karten (Zeichensatz allein, Schriftfelder samt Mindestgröße als eine Karte, zwei Häkchen als Zeilen mit 38 px), Felder hell mit Haarlinie, Beschriftungen grau an einer rechten Kante", pref_subdialog_fields, results)
+
+    def prompt_field_colon():
+        # Eingabe-Rückfrage: der Meldungstext ist die Beschriftung des Felds – kurz (kein Komma, höchstens acht Wörter)
+        # grau und ohne Doppelpunkt, ein langer Satz behält beides (designer 22.12.2026). Die Kachel im Hauptfenster
+        # misst und schließt sich selbst (sonst schlösse Marionette sie als Nutzerdialog)
+        def ask(text):
+            m.js(r"""
+              await toMail(); await wait(300);
+              const host = d.getElementById("mcDialogBox"), text = """ + json.dumps(text) + r""";
+              delete w.__mcPromptColon;
+              const onOpen = () => {
+                w.removeEventListener("dialogopen", onOpen, true);
+                w.setTimeout(() => {
+                  const sub = host.querySelector(".dialogFrame")?.contentWindow, dd = sub?.document;
+                  try {
+                    const body = dd.getElementById("infoBody"), probe = dd.createElement("div");
+                    const color = v => { probe.style.color = v; return sub.getComputedStyle(probe).color; };
+                    dd.body.append(probe);
+                    w.__mcPromptColon = { text: body.textContent, color: sub.getComputedStyle(body).color,
+                      secondary: color("var(--mt-text-secondary)") };
+                    probe.remove();
+                  } catch (e) { w.__mcPromptColon = { error: String(e) }; }
+                  try { dd.getElementById("commonDialog").cancelDialog(); } catch {}
+                }, 900);
+              };
+              w.addEventListener("dialogopen", onOpen, true);
+              w.setTimeout(() => Services.prompt.asyncPrompt(w.browsingContext, Ci.nsIPromptService.MODAL_TYPE_INTERNAL_WINDOW,
+                "Umbenennen", text, "Ordner", null, false).catch(() => {}), 100);
+              return 1;""")
+            time.sleep(1.5)
+            for _ in range(40):
+                res = m.js("return w.__mcPromptColon || null;")
+                if res:
+                    break
+                time.sleep(0.25)
+            # (Kachel ganz zu, bevor die nächste Rückfrage kommt)
+            m.js("await bis(() => !w.gDialogBox.isOpen, 'Rückfrage zu', 5000); delete w.__mcPromptColon; return 1;")
+            return res
+        long = "Bitte geben Sie, wenn möglich, einen Namen ein:"
+        short, full = ask("Neuer Name:"), ask(long)
+        ok = bool(short and full) and short["text"] == "Neuer Name" and same_color(short["color"], short["secondary"])
+        ok = ok and full["text"] == long and not same_color(full["color"], full["secondary"])
+        return ok, f"{short} {full}"
+    check("Rückfrage mit Eingabefeld: kurzer Text davor grau ohne Doppelpunkt, ein langer Satz bleibt wie er ist", prompt_field_colon, results)
 
     def expert_shot(out, name):
         # mit HALO_SHOTS Bilder der Expertenseiten (Testprofil, keine echten Daten)

@@ -21,6 +21,11 @@
 // Beendet man Thunderbird währenddessen, gehen wartende Mails vorher hinaus.
 const UNDO_SEND_PREF = "extensions.mailcards.undoSend";
 const UNDO_SEND_CHOICES = [0, 10, 20, 30];
+// Kürzel ⌘Z bzw. Strg+Z holt die wartende Mail zurück: nur bei wartender Mail, nur wenn das Senden die letzte
+// Aktion war (sonst bleibt es Thunderbirds „Löschen rückgängig“) und nie in Textfeldern
+function undoSendShortcutApplies({ waiting, lastWasSend, editable, key, accel, shift, alt }) {
+  return !!waiting && !!lastWasSend && !editable && !shift && !alt && !!accel && String(key).toLowerCase() == "z";
+}
 const UndoSend = {
   pending: new Map(), // Verfassen-Fenster → { msgType, timer, until }
   sending: new Map(), // Verfassen-Fenster → { msgType, run }, solange Thunderbird die Mail verschickt
@@ -55,6 +60,70 @@ const UndoSend = {
       delete win.__mcUndoSend;
     });
   },
+  // im Hauptfenster: Kürzel zum Zurückholen (⌘Z bzw. Strg+Z) und „letzte Aktion“ merken
+  attachMain(w) {
+    if (w.__mcUndoSendKeys) {
+      return;
+    }
+    const mac = Services.appinfo.OS == "Darwin";
+    const onKey = event => {
+      try {
+        const t = event.originalTarget || event.target;
+        const editable = !!(t?.isContentEditable || t?.closest?.("input, textarea, [contenteditable]")
+          || /^(input|textarea)$/i.test(t?.localName || ""));
+        if (event.key == "Delete" || event.key == "Backspace") {
+          this.lastWasSend = false;
+          return;
+        }
+        if (!undoSendShortcutApplies({
+          waiting: this.pending.size, lastWasSend: this.lastWasSend && !this.otherUndoable(w), editable,
+          key: event.key, accel: mac ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey,
+          shift: event.shiftKey, alt: event.altKey,
+        })) {
+          return;
+        }
+        event.preventDefault();
+        event.stopPropagation();
+        this.undoLatest();
+      } catch (e) {
+        log("undo send key error", e);
+      }
+    };
+    const onCommand = event => {
+      // Löschen, Verschieben, Archivieren … über Menü oder Knopf: danach ist das Senden nicht mehr die letzte Aktion
+      if (/delete|archive|move|junk/i.test(`${event.target?.id} ${event.target?.getAttribute?.("command")}`)) {
+        this.lastWasSend = false;
+      }
+    };
+    w.addEventListener("keydown", onKey, true);
+    w.addEventListener("command", onCommand, true);
+    w.__mcUndoSendKeys = () => {
+      w.removeEventListener("keydown", onKey, true);
+      w.removeEventListener("command", onCommand, true);
+    };
+  },
+  detachMain(w) {
+    w.__mcUndoSendKeys?.();
+    delete w.__mcUndoSendKeys;
+  },
+  // Thunderbirds eigene Rückgängig-Liste hat seit dem Senden einen neuen Eintrag (Löschen, Verschieben …)
+  otherUndoable(main) {
+    try {
+      return !this.canUndoAtHold && !!main.messenger?.canUndo();
+    } catch {
+      return false;
+    }
+  },
+  // wartet eine Mail: die zuletzt gesendete zurückholen (Kürzel, Menü „Edit“); true, wenn etwas zurückkam
+  undoLatest() {
+    const last = [...this.pending.keys()].pop();
+    if (!last) {
+      return false;
+    }
+    this.lastWasSend = false;
+    this.undo(last);
+    return true;
+  },
   setVisible(win, visible) {
     try {
       win.docShell.treeOwner.QueryInterface(Ci.nsIInterfaceRequestor).getInterface(Ci.nsIAppWindow)
@@ -69,6 +138,12 @@ const UndoSend = {
     // während der Wartezeit nichts automatisch speichern: sonst läge beim Senden ein Speichern dazwischen
     win.clearTimeout(win.gAutoSaveTimeout);
     const entry = { msgType, until: Date.now() + ms };
+    this.lastWasSend = true;
+    try {
+      this.canUndoAtHold = !!Services.wm.getMostRecentWindow("mail:3pane")?.messenger?.canUndo();
+    } catch {
+      this.canUndoAtHold = false;
+    }
     entry.timer = win.setTimeout(() => this.send(win), ms);
     this.pending.set(win, entry);
     this.observeQuit();

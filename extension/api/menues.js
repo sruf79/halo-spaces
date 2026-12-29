@@ -232,6 +232,9 @@ function hookMenubar(win, restorers) {
       Cc["@mozilla.org/widget/clipboardhelper;1"].getService(Ci.nsIClipboardHelper).copyString(`mid:${hdr.messageId}`);
     }
   });
+  // „Senden rückgängig“ im Menü „Edit“ (nur solange der Hinweis unten steht; Kürzel ⌘Z bzw. Strg+Z, UndoSend.attachMain)
+  const undoSend = own("mcEditUndoSend", "Undo Send", () => UndoSend.undoLatest());
+  undoSend.hidden = true;
   // Suchen-Gruppe im Menü „Edit“: „Search…“ führt wie Thunderbirds Kürzel (⌘K bzw. Strg+K) ins Suchfeld oben
   // und zeigt dieses Kürzel (Thunderbirds eigener Eintrag öffnete eine getrennte Suchansicht und hatte keines);
   // „Find Previous“ gibt es bei Thunderbird nur als Kürzel (⇧⌘G), hier steht es auch im Menü – Befehl und
@@ -365,7 +368,7 @@ function hookMenubar(win, restorers) {
       L("printMenuItem"), ...(MENUBAR_MAC ? [] : [S]), L("menu_FileQuitItem"),
     ]],
     ["menu_EditPopup", [
-      L("menu_undo"), L("menu_redo"), S, L("menu_cut"), L("menu_copy"), [copyLink], L("menu_paste"), L("menu_delete"),
+      [undoSend], L("menu_undo"), L("menu_redo"), S, L("menu_cut"), L("menu_copy"), [copyLink], L("menu_paste"), L("menu_delete"),
       L("menu_SelectAll", "Select All"), L("menu_selectThread", "Select Thread"), S, [searchItem],
       L("menu_findCmd", "Find…"), L("menu_findAgainCmd"), [findPrev],
       ...(MENUBAR_MAC ? [] : [S, L("menu_preferences")]),
@@ -569,6 +572,7 @@ function hookMenubar(win, restorers) {
     }
     if (popup.id == "menu_EditPopup") {
       copyLink.disabled = !selected()[0]?.messageId;
+      undoSend.hidden = !UndoSend.pending.size;
     }
     if (popup.id == "messageMenuPopup") {
       const onCard = cardHdr();

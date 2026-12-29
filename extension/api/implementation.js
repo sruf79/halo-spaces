@@ -2623,6 +2623,17 @@ class CardEnhancer {
       onLoadWindow: w => TagMenus.attach(w),
       onUnloadWindow: w => TagMenus.detach(w),
     });
+    ExtensionSupport.registerWindowListener("mail-cards-undosend", {
+      chromeURLs: ["chrome://messenger/content/messenger.xhtml"],
+      onLoadWindow: w => UndoSend.attachMain(w),
+      onUnloadWindow: w => UndoSend.detachMain(w),
+    });
+    this.restorers.push(() => {
+      ExtensionSupport.unregisterWindowListener("mail-cards-undosend");
+      for (const w of Services.wm.getEnumerator("mail:3pane")) {
+        UndoSend.detachMain(w);
+      }
+    });
     this.restorers.push(() => {
       ExtensionSupport.unregisterWindowListener("mail-cards-tags");
       for (const w of Services.wm.getEnumerator(null)) {

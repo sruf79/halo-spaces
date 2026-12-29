@@ -21429,6 +21429,55 @@ def server_checks(m, results):
             return ok, f"{res} nach Rückgängig gesendet: {after_undo} {res2} danach gesendet: {len(got)}"
         check("Testkonto: Senden rückgängig – Fenster weg, Hinweis unten, rückgängig holt es zurück, danach gesendet", undo_send, results)
 
+        def undo_send_key():
+            # Kürzel ⌘Z bzw. Strg+Z holt die wartende Mail zurück (Verfassen-Fenster wieder da, nichts gesendet); in einem
+            # Textfeld tut es nichts; das Menü „Edit“ zeigt „Undo Send“ nur, solange der Hinweis steht
+            before = len(servers.smtp.sent)
+            res = m.js(r"""
+              const { MailServices } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
+              const acc = MailServices.accounts.getAccount("%s");
+              Services.prefs.setIntPref("extensions.mailcards.undoSend", 4);
+              const params = Cc["@mozilla.org/messengercompose/composeparams;1"].createInstance(Ci.nsIMsgComposeParams);
+              const fields = Cc["@mozilla.org/messengercompose/composefields;1"].createInstance(Ci.nsIMsgCompFields);
+              fields.to = "ziel@example.invalid"; fields.subject = "Halo Kuerzelprobe"; fields.body = "Noch nicht senden.";
+              params.type = Ci.nsIMsgCompType.New; params.format = Ci.nsIMsgCompFormat.PlainText; params.composeFields = fields; params.identity = acc.defaultIdentity;
+              MailServices.compose.OpenComposeWindowWithParams(null, params);
+              const cw = await until(() => [...Services.wm.getEnumerator("msgcompose")].find(x => x.document.readyState == "complete" && x.gMsgCompose), 10000);
+              await bis(() => cw.gLoadingComplete && cw.__mcUndoSend, "Verfassen-Fenster fertig geladen", 8000); await ruhig(1500);
+              const mac = Services.appinfo.OS == "Darwin";
+              const a3 = d.getElementById("tabmail").currentAbout3Pane;
+              const key = (target, win, o = {}) => target.dispatchEvent(new win.KeyboardEvent("keydown", { key: "z", bubbles: true, cancelable: true, metaKey: mac, ctrlKey: !mac, ...o }));
+              const editItem = () => { const e = d.getElementById("mcEditUndoSend"); return e ? !e.hidden : null; };
+              const popupItem = async () => { const p = d.getElementById("menu_EditPopup"); p?.dispatchEvent(new w.Event("popupshowing", { bubbles: true })); return editItem(); };
+              const out = { vorher: await popupItem() };
+              cw.goDoCommand("cmd_sendNow");
+              await until(() => d.getElementById("mcUndoSend"), 4000);
+              await until(() => cw.document.hidden, 1200);
+              out.menue = await popupItem();
+              // Gegenprobe: Kürzel in einem Textfeld tut nichts
+              const input = d.createElementNS("http://www.w3.org/1999/xhtml", "input"); d.documentElement.append(input);
+              key(input, w); input.remove();
+              out.imFeld = { bar: !!d.getElementById("mcUndoSend"), sichtbar: !cw.document.hidden };
+              // Kürzel in der Mailliste
+              key(a3.threadTree, a3);
+              await until(() => !d.getElementById("mcUndoSend"), 2000);
+              await until(() => !cw.document.hidden, 2000);
+              out.danach = { bar: !!d.getElementById("mcUndoSend"), sichtbar: !cw.document.hidden, zu: cw.closed, menue: await popupItem() };
+              w.__mcUndoWin = cw;
+              return out;""" % key)
+            time.sleep(4 + 2.5)  # Wartezeit 4 s: nach dem Zurückholen darf nichts hinausgehen
+            after = len(servers.smtp.sent) - before
+            m.js(r"""
+              const cw = w.__mcUndoWin; delete w.__mcUndoWin;
+              Services.prefs.clearUserPref("extensions.mailcards.undoSend");
+              cw.close();
+              return true;""")
+            r, i, n = res, res.get("imFeld") or {}, res.get("danach") or {}
+            ok = (r.get("vorher") in (False, None) and r.get("menue") is True and i.get("bar") is True
+                  and n.get("bar") is False and not n.get("zu") and (n.get("sichtbar") or sys.platform != "darwin") and n.get("menue") is False and after == 0)
+            return ok, f"{res} gesendet: {after}"
+        check("Testkonto: Senden rückgängig – Kürzel ⌘Z/Strg+Z holt die Mail zurück (nichts gesendet), im Textfeld tut es nichts, Menü Edit zeigt den Eintrag nur beim Hinweis", undo_send_key, results)
+
         def undo_send_fails():
             # Senden scheitert nach der Wartezeit (Anhang inzwischen gelöscht; Thunderbird fängt das selbst ab und meldet
             # es in einem Dialog): das Fenster ist schon beim Dialog wieder da, bleibt offen und speichert wieder

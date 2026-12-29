@@ -21636,6 +21636,127 @@ def server_checks(m, results):
             return ok, f"{res} gesendet: {len(servers.smtp.sent) - before}"
         check("Testkonto: Später senden – ist das Konto samt Entwurf entfernt, liegt die Mail zur Sendezeit mit Hinweis in den lokalen Entwürfen, eine abgesagte nicht", send_later_account_gone, results)
 
+        def send_later_notice_window():
+            # Ohne Hauptfenster geht der Hinweis (hier: Mail gerettet) nicht verloren: er kommt genau einmal, sobald eines da
+            # ist. „Ohne Hauptfenster“ = Thunderbirds notify bekommt keines (das Hauptfenster selbst braucht der Test)
+            m.cmd("WebDriver:SetTimeouts", {"script": 90000})
+            before = len(servers.smtp.sent)
+            res = m.js(later_compose % (ADDON_ID, key) + r"""
+              const hinweise = [], notify = SL.notify, out = {};
+              const lokal = () => MailServices.accounts.localFoldersServer.rootFolder.getFolderWithFlags(Ci.nsMsgFolderFlags.Drafts);
+              const eigener = !lokal();
+              const da = () => lokal() ? [...lokal().msgDatabase.enumerateMessages()].filter(h => h.mime2DecodedSubject == "Halo Hinweis") : [];
+              const runde = async () => { await bis(() => !SL.busy, "keine Runde läuft", 20000); await SL.check(true); };
+              let offen = false;
+              Services.prefs.clearUserPref("extensions.mailcards.sendLaterNotices");
+              SL.notify = function (text) { return offen ? (hinweise.push(text), true) : notify.call(this, text, null); };
+              try {
+                const roh = ["From: Halo <ziel@example.invalid>", "To: ziel@example.invalid", "Subject: Halo Hinweis", "Date: Thu, 24 Dec 2026 08:00:00 +0100",
+                  "Message-ID: <halo-hinweis@example.invalid>", "MIME-Version: 1.0", "Content-Type: text/plain; charset=UTF-8", "", "Probe.", ""].join("\r\n");
+                await SL.saveJob({ id: "halo-hinweis", at: Date.now() + 3600000, messageId: "", folder: "" }, roh);
+                await runde(); out.ohne = [hinweise.length, da().length, SL.jobs.has("halo-hinweis")];
+                offen = true; await runde(); await runde(); out.mit = hinweise.length;
+              } finally {
+                SL.notify = notify; ident[draftProp] = w.__mcDraftOld; delete w.__mcDraftOld;
+                for (const j of [...(SL.jobs?.values() || [])]) await SL.dropJob(j);
+                if (da().length) lokal().deleteMessages(da(), null, true, false, null, false);
+                if (eigener && lokal()) lokal().parent.propagateDelete(lokal(), true); // erst hier angelegt
+              }
+              return out;""")
+            m.cmd("WebDriver:SetTimeouts", {"script": 30000})
+            return res == {"ohne": [0, 1, False], "mit": 1} and len(servers.smtp.sent) == before, f"{res}"
+        check("Testkonto: Später senden – ohne Hauptfenster bleibt der Hinweis stehen und kommt genau einmal, sobald eines offen ist", send_later_notice_window, results)
+
+        def send_later_locked():
+            # Während des Planens ist das Fenster gesperrt (auch bei der Suche nach dem Entwurf) und der Schließknopf des Systems
+            # wird abgewiesen, ohne „Speichern?“. Thunderbirds Sendeweg beginnt wie bei „Senden“ ohne Schreibschutz. Nach einem
+            # Fehler ist das Fenster wieder frei
+            m.cmd("WebDriver:SetTimeouts", {"script": 90000})
+            before = len(servers.smtp.sent)
+            res = m.js(later_compose % (ADDON_ID, key) + r"""
+              const out = {}, step = SL.step, findById = SL.findById, notify = SL.notify;
+              const { Later, SaveAsDraft } = Ci.nsIMsgCompDeliverMode;
+              try {
+                const cw = await openCompose("Halo Sperre");
+                const zustand = () => [!!cw.gWindowLocked, !!(cw.gMsgCompose.editor.flags & Ci.nsIEditor.eEditorReadonlyMask)];
+                cw.addEventListener("compose-prepare-message-start", e => { if (e.detail.msgType == Later) out.senden = zustand(); });
+                SL.step = function (win, art, ...rest) {
+                  if (art == SaveAsDraft) {
+                    const frage = win.ComposeCanClose; let gefragt = 0;
+                    win.ComposeCanClose = () => { gefragt++; return true; };
+                    const e = new win.Event("close", { cancelable: true }); win.dispatchEvent(e);
+                    win.ComposeCanClose = frage;
+                    out.schliessen = [e.defaultPrevented, gefragt];
+                  }
+                  return step.call(this, win, art, ...rest);
+                };
+                SL.findById = function (folder, id, tries) { if (tries > 1 && !cw.closed) out.suche = !!cw.gWindowLocked; return findById.call(this, folder, id, tries); };
+                SL.schedule(cw, new Date(Date.now() + 3600000));
+                out.zu = !!(await until(() => cw.closed, 20000));
+                SL.step = step; SL.findById = findById;
+                await findDraft("Halo Sperre"); await bis(() => !SL.busy, "keine Runde läuft", 20000);
+                // der Entwurf wird nicht gespeichert: das Fenster bleibt offen und bedienbar
+                const zwei = await openCompose("Halo Sperre");
+                SL.notify = () => true; erwartet(/send later error/);
+                SL.step = function (win, art, ...rest) { return art == SaveAsDraft ? Promise.resolve() : step.call(this, win, art, ...rest); };
+                out.scheitert = await SL.schedule(zwei, new Date(Date.now() + 3600000));
+                out.frei = [zwei.closed, !!zwei.gWindowLocked, !!(zwei.gMsgCompose.editor.flags & Ci.nsIEditor.eEditorReadonlyMask)];
+                zwei.gContentChanged = false;
+              } finally {
+                SL.step = step; SL.findById = findById; SL.notify = notify;
+                for (const j of [...(SL.jobs?.values() || [])]) await SL.dropJob(j);
+                await cleanup("Halo Sperre");
+              }
+              return out;""")
+            m.cmd("WebDriver:SetTimeouts", {"script": 30000})
+            ok = (res == {"senden": [False, False], "schliessen": [True, 0], "suche": True, "zu": True, "scheitert": False, "frei": [False, False, False]}
+                  and len(servers.smtp.sent) == before)
+            return ok, f"{res}"
+        check("Testkonto: Später senden – während des Planens ist das Fenster gesperrt und der Schließknopf abgewiesen, nach einem Fehler wieder frei", send_later_locked, results)
+
+        def send_later_quit():
+            # Beenden mit zwei Schritten: Thunderbird fragt, halo plant die geänderte Mail neu und fragt mit denselben Angaben
+            # erneut; diese Anfrage lehnt niemand ab. Beendet wird nie: SL.quit ist eine zählende Attrappe
+            m.cmd("WebDriver:SetTimeouts", {"script": 90000})
+            before = len(servers.smtp.sent)
+            res = m.js(later_compose % (ADDON_ID, key) + r"""
+              const titel = "Halo Beenden", out = {}, FRAGE = "quit-application-requested", anfragen = [], beendet = [];
+              const horcher = { observe: (s, t, data) => anfragen.push([data, s.QueryInterface(Ci.nsISupportsPRBool).data]) };
+              const quit = SL.quit;
+              SL.quit = mode => beendet.push(mode);
+              // vor dem Fenster angemeldet: kommt nach dessen Beobachter dran und sieht das Ergebnis
+              Services.obs.addObserver(horcher, FRAGE);
+              try {
+                const neu = await openCompose(titel);
+                const at = Date.now() + 3600000;
+                SL.schedule(neu, new Date(at)); await bis(() => neu.closed, "geplant", 20000);
+                const hdr = await findDraft(titel); await bis(() => !SL.busy, "keine Runde läuft", 10000);
+                MailServices.compose.OpenComposeWindow(null, hdr, drafts.getUriForMsg(hdr), Ci.nsIMsgCompType.Draft, Ci.nsIMsgCompFormat.Default, ident, null, null);
+                const cw = await until(() => [...Services.wm.getEnumerator("msgcompose")].find(x => x.document.readyState == "complete" && x.gMsgCompose), 10000);
+                await bis(() => cw.gLoadingComplete && cw.__mcPlan, "geplante Mail offen", 8000);
+                await ruhig(1000);
+                cw.document.getElementById("messageEditor").contentDocument.body.append("Neuer Text."); cw.gContentChanged = true;
+                await cw.SaveAsDraft(); await bis(() => !cw.gSaveOperationInProgress && !cw.gWindowLocked && cw.__mcPlan.job?.stale, "gesichert", 10000);
+                const frage = Cc["@mozilla.org/supports-PRBool;1"].createInstance(Ci.nsISupportsPRBool);
+                frage.data = false;
+                Services.obs.notifyObservers(frage, FRAGE, "restart");
+                await until(() => beendet.length, 20000);
+                Object.assign(out, { erste: frage.data, anfragen, neustart: beendet.map(x => x == (Ci.nsIAppStartup.eAttemptQuit | Ci.nsIAppStartup.eRestart)),
+                  zu: cw.closed, geplant: [...SL.jobs.values()].map(j => !j.stale && j.at == at) });
+              } finally {
+                Services.obs.removeObserver(horcher, FRAGE);
+                if (quit) SL.quit = quit; else delete SL.quit;
+                await bis(() => !SL.busy, "keine Runde läuft", 20000);
+                for (const j of [...(SL.jobs?.values() || [])]) await SL.dropJob(j);
+                await cleanup(titel);
+              }
+              return out;""")
+            m.cmd("WebDriver:SetTimeouts", {"script": 30000})
+            ok = (res == {"erste": True, "anfragen": [["restart", True], ["restart", False]], "neustart": [True], "zu": True, "geplant": [True]}
+                  and len(servers.smtp.sent) == before)
+            return ok, f"{res}"
+        check("Testkonto: Später senden – Beenden mit geänderter geplanter Mail läuft nach dem Neuplanen weiter", send_later_quit, results)
+
         def scheduled_open():
             # „Send Later“ in den Favoriten: Doppelklick öffnet den Entwurf zum Bearbeiten (nicht zum Lesen) mit der Identität seines Kontos;
             # solange er offen ist, geht er auch zur Sendezeit nicht hinaus (sonst käme er mit „Senden“ dort zweimal an), danach schon

@@ -713,12 +713,15 @@ const SendLater = {
       return false;
     }
     if (plan?.job?.stale && !unsaved) {
-      const replanned = this.replan(win).then(ok => ok === true, e => {
+      // (eine Beenden-Anfrage, die gerade läuft, setzt nach dem Neuplanen fort: observeQuit)
+      const entry = { t: Date.now(), done: false };
+      entry.p = this.replan(win).then(ok => ok === true, e => {
         log("send later replan error", e);
         return false;
+      }).finally(() => {
+        entry.done = true;
       });
-      // (eine Beenden-Anfrage, die gerade läuft, setzt nach dem Neuplanen fort: observeQuit)
-      this.recentReplans = [...this.recentReplans.filter(r => Date.now() - r.t < 5000), { p: replanned, t: Date.now() }];
+      this.recentReplans = [...this.recentReplans.filter(r => Date.now() - r.t < 5000), entry];
       return false;
     }
     return true;
@@ -727,7 +730,7 @@ const SendLater = {
   // Anfrage wartet dieser Beobachter auf das Neuplanen und stellt die Anfrage mit denselben Angaben neu, wenn alle
   // geglückt sind (sonst bliebe Thunderbird offen und erst das zweite Beenden wirkte). Scheitert ein Neuplanen oder
   // bricht jemand ab (auch die Rückfrage bei verstrichener Zeit), bleibt Thunderbird offen
-  recentReplans: [], // { p: Neuplanen (true: geglückt), t: Beginn } der letzten Sekunden
+  recentReplans: [], // { p: Neuplanen (true: geglückt), t: Beginn, done: beendet } der letzten Sekunden
   observeQuit() {
     if (this.quitObserver) {
       return;
@@ -739,28 +742,31 @@ const SendLater = {
         }
         // erst nach allen Beobachtern dieser Anfrage nachsehen: die Fenster fragen canClose je nach Reihenfolge davor
         // oder danach
-        Services.tm.dispatchToMainThread(async () => {
-          try {
-            const mine = this.recentReplans.filter(r => !r.used && Date.now() - r.t < 5000);
-            mine.forEach(r => {
-              r.used = true;
-            });
-            if (!mine.length || !subject.QueryInterface(Ci.nsISupportsPRBool).data) {
-              return;
-            }
-            if ((await Promise.all(mine.map(r => r.p))).every(Boolean) && !this.ended) {
-              await this.askQuitAgain(data);
-            }
-          } catch (e) {
-            log("send later quit error", e);
+        Services.tm.dispatchToMainThread(() => {
+          if (subject.QueryInterface(Ci.nsISupportsPRBool).data) {
+            this.resumeQuit(data).catch(e => log("send later quit error", e));
           }
         });
       },
     };
     Services.obs.addObserver(this.quitObserver, "quit-application-requested"); // (ab: im Abbau von start)
   },
+  // auf das laufende Neuplanen warten, dann die Anfrage neu stellen. Sind mehrere geplante Mails geändert offen, lehnt
+  // Thunderbird je Anfrage nur beim ersten Fenster ab: so lange wiederholen, wie dabei ein neues Neuplanen beginnt.
+  // Ein schon beendetes zählt nicht: sonst käme ein vom Nutzer abgebrochenes Beenden wieder
+  async resumeQuit(data) {
+    for (;;) {
+      const mine = this.recentReplans.filter(r => !r.used && !r.done && Date.now() - r.t < 5000);
+      mine.forEach(r => {
+        r.used = true;
+      });
+      if (!mine.length || !(await Promise.all(mine.map(r => r.p))).every(Boolean) || this.ended || !(await this.askQuitAgain(data))) {
+        return;
+      }
+    }
+  },
   // Beenden mit denselben Angaben neu anfragen (wie UndoSend.quitAfterSend): die Fenster fragen nach dem Speichern, und
-  // nur wenn niemand abbricht, wird beendet. Neustart (Update installieren) bleibt ein Neustart
+  // nur wenn niemand abbricht, wird beendet. Neustart (Update installieren) bleibt ein Neustart. true: abgelehnt
   async askQuitAgain(data) {
     await new Promise(r => Services.tm.dispatchToMainThread(r));
     const cancel = Cc["@mozilla.org/supports-PRBool;1"].createInstance(Ci.nsISupportsPRBool);
@@ -772,8 +778,13 @@ const SendLater = {
       this.quitAsking = false;
     }
     if (!cancel.data) {
-      Services.startup.quit(Ci.nsIAppStartup.eAttemptQuit | (data == "restart" ? Ci.nsIAppStartup.eRestart : 0));
+      this.quit(Ci.nsIAppStartup.eAttemptQuit | (data == "restart" ? Ci.nsIAppStartup.eRestart : 0));
     }
+    return cancel.data;
+  },
+  // (eigene Funktion: der Test ersetzt sie, er beendet Thunderbird nie)
+  quit(mode) {
+    Services.startup.quit(mode);
   },
   // geänderte Mail mit derselben Zeit neu planen; ist die Zeit vorbei, zuerst fragen
   async replan(win) {
@@ -851,13 +862,14 @@ const SendLater = {
   // ein Schritt auf Thunderbirds eigenem Weg (Senden bzw. Speichern). Thunderbird fängt Fehler selbst ab und
   // kehrt normal zurück; ob es geklappt hat, zeigt erst die Mail im Zielordner. Bewusst ohne Zeitgrenze
   // (langsamer Server): das Fenster bleibt währenddessen offen
-  async step(win, msgType) {
+  async step(win, msgType, begin = null) {
     const idle = async () => {
       while (!win.closed && (win.gSaveOperationInProgress || win.gSendOperationInProgress)) {
         await new Promise(r => setTimeout(r, 50));
       }
     };
     await idle(); // läuft gerade das automatische Speichern, zuerst dessen Ende
+    begin?.();
     await win.GenericSendMessage(msgType);
     await idle();
   },
@@ -1007,13 +1019,32 @@ const SendLater = {
         event.preventDefault();
       }
     };
+    // Schließknopf des Systems: vor Thunderbirds eigenem Beobachter (capture) und ganz an ihm vorbei, sonst fragte er
+    // „Speichern?“ mitten im Planen
+    const refuseClose = event => {
+      if (event.target == win || event.target == win.document) {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+      }
+    };
+    // Sperre des Fensters: kein Senden, Tippen oder Schließen dazwischen (Thunderbird entsperrt nach jedem Schritt selbst)
+    let locked = false;
+    const lock = on => {
+      try {
+        if (!win.closed) {
+          win.ToggleWindowLock?.(on);
+        }
+      } catch (e) {
+        log("send later lock error", e);
+      }
+    };
     // Rückfragen vor dem Senden (Adresse, Betreff, Anhang) hat Thunderbird schon selbst gezeigt
     let asked = false;
     const onPrepared = event => {
       asked ||= !!event.detail?.exception;
     };
     win.addEventListener("DOMWindowClose", keepOpen);
-    win.addEventListener("close", keepOpen); // Schließknopf des Systems
+    win.addEventListener("close", refuseClose, true);
     win.addEventListener("compose-prepare-message-completed", onPrepared);
     const previous = win.__mcPlan?.job; // bisherige Fassung derselben Mail
     const wasValid = previous && !previous.stale;
@@ -1030,7 +1061,8 @@ const SendLater = {
       if (win.gWindowLocked || win.gSendLocked || win.gNumUploadingAttachments) {
         throw new Error("sending not possible now");
       }
-      win.ToggleWindowLock?.(true); // bis zum Ende: kein Senden, Tippen oder Schließen dazwischen (Thunderbird entsperrt nach jedem Schritt selbst)
+      locked = true;
+      lock(true);
       const fields = win.gMsgCompose.compFields;
       const { forcePlainText, useMultipartAlternative, draftId } = fields;
       const before = draftId ? this.draftHdr(draftId) : null;
@@ -1058,9 +1090,13 @@ const SendLater = {
       }
       fields.draftId = "";
       try {
-        await this.step(win, Later);
+        // für Thunderbirds Sendeweg wieder frei, wie bei „Senden“: gesperrt wäre der Text schreibgeschützt, und die
+        // Rechtschreibprüfung vor dem Senden oder eine Erweiterung (onBeforeSend) könnte ihn nicht mehr ändern.
+        // Thunderbird sperrt selbst, bevor es die Mail baut
+        await this.step(win, Later, () => lock(false));
       } finally {
         fields.draftId = draftId;
+        lock(true);
       }
       queued = await this.findById(this.laterFolder(), fields.messageId);
       if (queued && known.has(queued.messageKey)) {
@@ -1071,7 +1107,6 @@ const SendLater = {
       if (!queued) {
         throw new Error("message not built");
       }
-      win.ToggleWindowLock?.(true);
       const raw = this.stripHeader(await this.readRaw(queued));
       if (!/\n\r?\n/.test(raw)) {
         throw new Error("message not readable");
@@ -1099,6 +1134,7 @@ const SendLater = {
       Object.assign(fields, { forcePlainText, useMultipartAlternative });
       fields.setHeader("X-Halo-Scheduled", `${job.at} ${job.id}`);
       await this.step(win, SaveAsDraft);
+      lock(true); // auch während der Suche nach dem Entwurf (IMAP: bis zum nächsten Abgleich)
       const draft = await this.findById(MailServices.folderLookup.getFolderForURL(win.gMsgCompose.savedFolderURI), fields.messageId, 4);
       if (!draft) {
         throw new Error("draft not saved");
@@ -1143,10 +1179,10 @@ const SendLater = {
       log("send later cleanup error", e);
     }
     win.removeEventListener("DOMWindowClose", keepOpen);
-    win.removeEventListener("close", keepOpen);
+    win.removeEventListener("close", refuseClose, true);
     win.removeEventListener("compose-prepare-message-completed", onPrepared);
-    if (!win.closed) {
-      win.ToggleWindowLock?.(false); // geglückt oder gescheitert: Fenster wieder frei (bei Erfolg schließt es gleich)
+    if (locked) {
+      lock(false); // geglückt oder gescheitert: Fenster wieder frei (bei Erfolg schließt es gleich)
     }
     win.__mcScheduling = win.__mcPlanning = null;
     if (done) {

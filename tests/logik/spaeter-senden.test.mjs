@@ -1429,19 +1429,26 @@ test("Später senden: Retten ohne Hauptfenster legt die Mail in die Entwürfe un
   assert.equal(gezeigt.length, 1);
 });
 
-test("Später senden: während des Planens ist das Fenster gesperrt (vor beiden Schritten) und der Schließknopf des Systems wird abgewiesen; danach ist es wieder frei", async () => {
+test("Später senden: während des Planens ist das Fenster gesperrt (Thunderbirds Sendeweg beginnt wie bei „Senden“ frei) und der Schließknopf des Systems wird abgewiesen; danach ist es wieder frei", async () => {
   const w = werkstatt();
   let abgewiesen = null;
   w.lage.zwischen = modus => {
     if (modus == 4) { // zwischen fertiger Mail und Entwurf
       abgewiesen = false;
-      w.horcher.get("close")?.({ target: w.win, preventDefault: () => { abgewiesen = true; } });
+      w.horcher.get("close")?.({ target: w.win, preventDefault: () => { abgewiesen = true; }, stopImmediatePropagation() {} });
     }
   };
   assert.equal(await w.SendLater.schedule(w.win, new Date(Date.now() + 3600000)), true);
-  assert.deepEqual([...w.sperrenBeiSchritt], [true, true]);
+  assert.deepEqual([...w.sperrenBeiSchritt], [false, true]);
   assert.equal(abgewiesen, true);
   assert.equal(w.horcher.has("close"), false);
+});
+
+test("Später senden: eine Sperre, die Thunderbird selbst gesetzt hat, bleibt beim abgewiesenen Planen stehen", async () => {
+  const w = werkstatt();
+  w.win.gWindowLocked = true;
+  assert.equal(await w.SendLater.schedule(w.win, new Date(Date.now() + 3600000)), false);
+  assert.deepEqual([w.win.gWindowLocked, w.sperren.length], [true, 0]);
 });
 
 test("Später senden: scheitert das Planen, wird die Sperre des Fensters wieder gelöst", async () => {
@@ -1459,7 +1466,7 @@ test("Später senden: ist das Fenster zwischen fertiger Mail und Entwurf trotzde
 
 // Beenden mit geänderter geplanter Mail: Thunderbirds Beobachter der Verfassen-Fenster (fragt ComposeCanClose),
 // Beenden und Neuplanen sind Attrappen. zuerst: das Fenster fragt vor dem Beobachter von halo (Reihenfolge ist offen)
-async function beendenAufbau({ zuerst = true, neuplanen = true } = {}) {
+async function beendenAufbau({ zuerst = true, neuplanen = true, zweite = false } = {}) {
   const { SendLater, context } = lade();
   const { Services, Cc } = context;
   const FRAGE = "quit-application-requested";
@@ -1478,9 +1485,9 @@ async function beendenAufbau({ zuerst = true, neuplanen = true } = {}) {
   // geändert, gespeichert, nicht neu geplant (stale); Neuplanen glückt nach kurzer Zeit oder scheitert
   const plan = { job: { stale: true } };
   const win = { __mcPlan: plan, gContentChanged: false, gMsgCompose: {} };
-  SendLater.replan = async () => {
+  SendLater.replan = async w => {
     await new Promise(r => setTimeout(r, 5));
-    plan.job.stale = !neuplanen;
+    w.__mcPlan.job.stale = !neuplanen;
     return neuplanen;
   };
   beobachter.push({ observe: subject => { // Thunderbird: ComposeCanClose des Fensters, „false“ bricht das Beenden ab
@@ -1488,6 +1495,15 @@ async function beendenAufbau({ zuerst = true, neuplanen = true } = {}) {
       subject.data = true;
     }
   } });
+  if (zweite) { // wie Thunderbird: nach einer Ablehnung fragt das nächste Fenster nicht mehr
+    const zwei = { __mcPlan: { job: { stale: true } }, gContentChanged: false, gMsgCompose: {} };
+    beobachter.push({ observe: subject => {
+      if (!subject.data && !SendLater.canClose(zwei, () => true)) {
+        subject.data = true;
+      }
+    } });
+    beobachter[0].observe = (o => subject => !subject.data && o(subject))(beobachter[0].observe);
+  }
   SendLater.observeQuit();
   const beenden = async data => {
     const subject = { data: false, QueryInterface() { return this; } };
@@ -1514,4 +1530,10 @@ test("Später senden: scheitert das Neuplanen beim Beenden, bleibt Thunderbird o
   const c = await beendenAufbau();
   await c.beenden("restart");
   assert.deepEqual([...c.beendet], [18]);
+});
+
+test("Später senden: zwei geänderte geplante Mails – das Beenden wird nach beiden fortgesetzt", async () => {
+  const b = await beendenAufbau({ zweite: true });
+  await b.beenden("data");
+  assert.deepEqual([[...b.anfragen], [...b.beendet]], [["data", "data", "data"], [2]]);
 });

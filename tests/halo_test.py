@@ -1703,6 +1703,18 @@ def take_shots(m, folder, scheme):
     except Exception as e:
         fehlt("mail-ohne-mail", e)
 
+    # e) Chat-Space mit eingeblendeter Seitenleiste (Liste #listPaneBox wie in „Seitenleiste: Ein-/Ausblenden …“)
+    try:
+        zjs("""await groesse(1500, 900); tm.openTab("chat", {});
+          await bis(() => tm.currentTabInfo?.mode?.name == "chat", "Chat-Tab", 6000); await ruhig(1500);
+          const pane = await bis(() => d.getElementById("listPaneBox"), "Chat-Seitenleiste", 3000);
+          if (pane.getBoundingClientRect().width < 100) { d.getElementById("spacesPinnedButton").click();
+            await bis(() => pane.getBoundingClientRect().width >= 100 && !pane.classList.contains("mc-side-anim"), "Seitenleiste eingeblendet", 4000); await ruhig(900); }
+          return 1;""")
+        bild("chat")
+    except Exception as e:
+        fehlt("chat", e)
+
 
 # Testkontakt (example.invalid) im persönlichen Adressbuch anlegen und bearbeiten
 ADDRESS_EDIT_JS = r"""

@@ -98,6 +98,7 @@ class Message:
         self.uid = uid
         self.raw = raw.replace("\r\n", "\n").replace("\n", "\r\n").encode()
         self.flags = set(flags)
+        self.hidden = False  # True: zählt in EXISTS mit, FETCH und SEARCH nennen sie aber nicht (unvollständige Antwort des Servers)
         self.date = time.strftime("%d-%b-%Y %H:%M:%S +0000", time.gmtime())
 
     def header(self):
@@ -376,6 +377,8 @@ def _imap_handler(store):
                 items = items[1:-1]
             items_up = items.upper()
             for seq, m in self.select_set(spec, uid):
+                if m.hidden:
+                    continue
                 parts = []
                 if uid or "UID" in items_up:
                     parts.append(f"UID {m.uid}".encode())
@@ -436,7 +439,11 @@ def _imap_handler(store):
             for seq, m in enumerate(self.box.messages, 1):
                 if "UNSEEN" in keys and "\\Seen" in m.flags:
                     continue
+                if m.hidden:
+                    continue
                 if "UNDELETED" in keys and "\\Deleted" in m.flags:
+                    continue
+                if re.search(r"\bDELETED\b", keys) and "\\Deleted" not in m.flags:
                     continue
                 hits.append(str(m.uid if uid else seq))
             self.out("* SEARCH " + " ".join(hits))

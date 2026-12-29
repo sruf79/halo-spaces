@@ -1783,6 +1783,111 @@ const ArchiveAccount = {
       }
     });
   },
+  // Adresse eines IMAP-Befehls für einen Ordner, gebaut wie in nsImapService::Search (Name wie am Server, byteweise
+  // maskiert, davor das Trennzeichen der Hierarchie). null: Name nicht sicher abbildbar („>“ trennt in diesen Adressen
+  // die Teile)
+  imapSpec({ user, host, port, name, delimiter }, command, criteria = "") {
+    if (!name || name.includes(">") || !delimiter || delimiter == ">") {
+      return null;
+    }
+    const esc = x => x.replace(/[^A-Za-z0-9_.-]/g, c => `%${c.charCodeAt(0).toString(16).toUpperCase().padStart(2, "0")}`);
+    // (bei anderem Trennzeichen als „/“ schreibt Thunderbird „/“ im Namen als „^“, siehe nsImapUrl::EscapeSlashes)
+    const path = delimiter == "/" ? name : name.replace(/[%^]/g, c => (c == "%" ? "%25" : "%5E")).replace(/\//g, "^");
+    return `imap://${esc(user)}@${host}:${port}/${command}>${esc(delimiter)}${esc(path)}${criteria && `>${esc(criteria)}`}`;
+  },
+  // UIDs aus einer Antwortzeile „* SEARCH 2 5 9“ (ein Zusatz in Klammern wie „(MODSEQ 917)“ zählt nicht)
+  searchUids(line) {
+    const m = /\bSEARCH\b([^(]*)/i.exec(line || "");
+    return m ? (m[1].match(/\d+/g) || []).map(Number) : [];
+  },
+  // IMAP-Befehl über Thunderbirds eigene Verbindung ausführen; hits bekommt die Treffer einer Suche. Ergebnis: gelungen?
+  // Die Treffer reicht der Ordner nur für lokal bekannte Mails weiter: Bei einer Suche steht deshalb ein Empfänger davor,
+  // der die Antwortzeile selbst liest und alles andere unverändert an den Ordner gibt
+  runImap(folder, command, criteria, hits) {
+    return new Promise(resolve => {
+      const server = folder.server;
+      const imap = folder.QueryInterface(Ci.nsIMsgImapMailFolder);
+      const spec = this.imapSpec({ user: server.username, host: server.hostname, port: server.port > 0 ? server.port : 143,
+        name: imap.onlineName, delimiter: imap.hierarchyDelimiter }, command, criteria);
+      if (!spec) {
+        resolve(false);
+        return;
+      }
+      const real = folder.QueryInterface(Ci.nsIImapMailFolderSink);
+      const own = {
+        QueryInterface: ChromeUtils.generateQI(["nsIImapMailFolderSink", "nsISupportsWeakReference"]),
+        NotifySearchHit: (u, line) => this.searchUids(line).forEach(uid => hits.add(uid)),
+      };
+      const sink = !hits ? real : new Proxy(own, {
+        get: (o, k) => (k in o ? o[k] : typeof real[k] == "function" ? real[k].bind(real) : real[k]),
+        set: (o, k, v) => {
+          k in real ? (real[k] = v) : (o[k] = v);
+          return true;
+        },
+      });
+      const uri = Services.io.newURI(spec);
+      const url = uri.QueryInterface(Ci.nsIImapUrl);
+      url.imapServerSink = server.QueryInterface(Ci.nsIImapServerSink);
+      url.imapMessageSink = folder.QueryInterface(Ci.nsIImapMessageSink);
+      url.imapMailFolderSink = sink;
+      const mailUrl = uri.QueryInterface(Ci.nsIMsgMailNewsUrl);
+      mailUrl.folder = folder;
+      mailUrl.suppressErrorMsgs = true;
+      // (eine Adresse, die Thunderbird keinem Konto zuordnet, ließe seine Verbindung hängen: gar nicht erst abschicken)
+      if (mailUrl.server?.key != server.key) {
+        resolve(false);
+        return;
+      }
+      mailUrl.RegisterListener({
+        QueryInterface: ChromeUtils.generateQI(["nsIUrlListener"]),
+        OnStartRunningUrl() {},
+        // (sink: die Adresse hält den Empfänger nur schwach, er muss bis zum Ende leben)
+        OnStopRunningUrl: (u, status) => resolve(!!sink && Components.isSuccessCode(status)),
+      });
+      server.QueryInterface(Ci.nsIImapIncomingServer).GetImapConnectionAndLoadUrl(url, null);
+    });
+  },
+  // UIDs der Mails eines IMAP-Ordners am Server: { live: nicht gelöscht, deleted: als gelöscht markiert }; null, wenn die
+  // Abfrage scheitert oder ms lang dauert. Nur lesend: zwei Suchen, am Ordner ändert sich nichts.
+  // Davor „liteselect“, und erst wenn es gelang, sofort die Suchen: Müsste eine Suche den Ordner auf einer neuen Verbindung
+  // selbst öffnen, gliche Thunderbird ihn ab und räumte ab 20 gelöschten Mails am Server auf (EXPUNGE,
+  // ProcessMailboxUpdate); „liteselect“ ist davon ausgenommen, die Suchen nehmen dann dessen Verbindung
+  async serverUids(folder, ms = 60000) {
+    const { setTimeout, clearTimeout } = this.timers();
+    const live = new Set(), deleted = new Set();
+    let t = null;
+    try {
+      const all = this.runImap(folder, "liteselect").then(ok => ok && !this.running?.stop &&
+        Promise.all([this.runImap(folder, "search>UID", "SEARCH UNDELETED", live), this.runImap(folder, "search>UID", "SEARCH DELETED", deleted)]));
+      const end = Date.now() + ms;
+      const late = new Promise(resolve => {
+        const tick = () => (this.running?.stop || Date.now() >= end ? resolve(null) : (t = setTimeout(tick, 250)));
+        tick();
+      });
+      const done = await Promise.race([all, late]);
+      return done && done.every(Boolean) ? { live, deleted } : null;
+    } catch (e) {
+      log("archive server uids", e);
+      return null;
+    } finally {
+      clearTimeout(t);
+    }
+  },
+  // UID einer lokalen Mail, 0 = unbekannt. Die ESR 153 füllt uidOnServer noch nicht (immer 0), dort ist der Schlüssel die
+  // UID. In späteren Versionen gilt nur uidOnServer: Thunderbird trennt beide Nummern, der Schlüssel träfe dann eine
+  // fremde Mail
+  serverUid(h, version = Services.appinfo.version) {
+    return h.uidOnServer || (parseInt(version, 10) <= 153 ? h.messageKey : 0);
+  },
+  // Wie viele am Server nicht gelöschte Mails fehlen lokal? Je Mail über die UID, nicht über Summen. null (unbekannt):
+  // keine Antwort oder weniger Mails genannt, als der Server zählt (total) – dann bleibt es beim Vergleich der Zahlen
+  absentCount(state, uids, total) {
+    if (!state || !(new Set([...state.live, ...state.deleted]).size >= total)) {
+      return null;
+    }
+    const have = new Set(uids);
+    return [...state.live].filter(uid => !have.has(uid)).length;
+  },
   // Schlüssel einer Mail für den Vergleich Quelle/Archiv: Message-ID, ohne
   // sie Datum, Absender und Betreff
   msgKey(h) {
@@ -1886,11 +1991,13 @@ const ArchiveAccount = {
   },
   // Urteil je Ordner: „✓“ (ok) nur, wenn alles bestätigt ist; sonst genau ein Grund, der erste in dieser Reihenfolge.
   // f: readable (Liste lesbar), refreshed ("yes" | "no" | "offline" | "unsupported" | "unconfirmed"), server (Zahl am Server oder null),
-  // source (lokale Liste), archived (davon im Archiv), partial, short, copyFailed, stopped
+  // source (lokale Liste), archived (davon im Archiv), partial, short, copyFailed, stopped; absent: meldet der Server mehr
+  // Mails als lokal, die Zahl der dort nicht gelöschten, die lokal fehlen (absentCount). 0: alle übrigen sind am Server nur
+  // als gelöscht markiert; ohne sichere Zahl (null oder nicht angegeben) bleibt es bei „count-mismatch“
   verdict(f) {
     const reason = !f.readable ? "unreadable"
       : f.refreshed != "yes" ? "not-refreshed"
-      : f.server != null && f.source < f.server ? "count-mismatch"
+      : f.server != null && f.source < f.server && f.absent !== 0 ? (f.absent > 0 ? "missing" : "count-mismatch")
       : f.copyFailed ? "copy-failed"
       : f.partial > 0 ? "partial"
       : f.archived < f.source ? "missing"
@@ -1900,7 +2007,7 @@ const ArchiveAccount = {
     return { ok: !reason, reason };
   },
   // kurzer Grund für Zeile und Abschluss. more: wie viele Mails der Server mehr meldet als lokal (bei „count-mismatch“);
-  // ob sie fehlen oder dort nur als gelöscht markiert sind, lässt sich nicht unterscheiden, der Text behauptet keins davon
+  // ob sie fehlen oder dort nur als gelöscht markiert sind, ist dann nicht bekannt, der Text behauptet keins davon
   reasonText(reason, more) {
     if (reason == "count-mismatch" && Number.isInteger(more) && more > 0) {
       return more == 1 ? tr("1 more on server, maybe marked deleted") : tr("{n} more on server, maybe marked deleted", { n: more });
@@ -2547,15 +2654,22 @@ const ArchiveAccount = {
           readable &&= destNow != null;
           const inDest = destNow || [];
           const { archived, partial } = this.compare(hdrs, inDest, key, Ci.nsMsgMessageFlags.Partial);
-          const v = this.verdict({ readable, refreshed: st.refreshed, server: st.server, source: hdrs.length, archived,
+          // Meldet der Server mehr Mails als lokal: nachsehen, ob die übrigen dort nur als gelöscht markiert sind. Ist das
+          // je Mail geklärt, zählt als Zahl am Server nur noch, was dort nicht gelöscht ist
+          let onServer = st.server, absent = null;
+          if (readable && st.refreshed == "yes" && st.server != null && st.server > hdrs.length && !job.stop) {
+            absent = this.absentCount(await this.serverUids(sub), hdrs.map(h => this.serverUid(h)), st.server);
+            absent != null && (onServer = hdrs.length + absent);
+          }
+          const v = this.verdict({ readable, refreshed: st.refreshed, server: onServer, absent, source: hdrs.length, archived,
             partial, short: this.shortCopies(hdrs, inDest, key),
             copyFailed, stopped: job.stop });
           job.results.push({ name: folderPlainName(sub), URI: sub.URI, ok: v.ok, reason: v.reason,
-            more: st.server != null ? st.server - hdrs.length : null });
+            more: onServer != null ? onServer - hdrs.length : null });
           v.ok || job.failed.push(folderPlainName(sub));
           job.done.push({ folder: sub, dest, source: hdrs.length });
           progress(sub, { state: v.ok ? "done" : job.stop ? "stopped" : "failed", copied: mine, total: hdrs.length, archived,
-            server: st.server, ok: v.ok, reason: v.reason });
+            server: onServer, ok: v.ok, reason: v.reason });
           await walk(sub, dest);
         }
       };

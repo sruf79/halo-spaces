@@ -33,7 +33,7 @@ Sekretariat (keine Stelle): neon (Tests, CI, Release), neon-board (Board, Bilder
 Modelle und Stärken je Stelle und Sitzung stehen nur in `docs/alltagsmodus.md` „Modelle je Stelle und Sitzung“ (eine
 Quelle, `2026-11-25-modelle.md` E5; vom Maintainer angenommen 25.11.2026: „ja alle empfehlungen von fable folgen ausser
 punkt 3, wir lassen einfach das modell sonnet low für neon-board.“), Zeiten der Dienste nur in `docs/alltagsmodus.md`
-„Zeitplan eines Tages“. Zahlen und Schwellen zum Kontingent stehen nur an ihrer Quelle:
+„Tagesplan“. Zahlen und Schwellen zum Kontingent stehen nur an ihrer Quelle:
 `docs/alltagsmodus.md` („Freies Kontingent und Modell“), `docs/regelwerk-kontingent.md`,
 `~/.config/halo-spaces/tagesroutine.conf`, `~/.config/halo-spaces/auslastung.conf`. Eine Sitzung steigt nie von selbst
 auf; Höheres läuft als Unteragent oder eigener Lauf (F).

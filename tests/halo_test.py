@@ -5299,6 +5299,131 @@ def reading_checks(m, results):
         return not falsch, f"falsch: {falsch}; {res}"
     check("Leseansicht: Archivieren der umrandeten Karte in der Konversation lässt sich mit Rückgängig zurückholen, die übrigen Mails bleiben", conversation_card_archive_undo, results)
 
+    def conversation_card_archive_error():
+        # Konversation: scheitert das Archivieren (abgelehnt, „läuft schon“, Kopieren misslungen), bleibt die Karte
+        # und es kommt die Meldung wie bei Thunderbird; solange es läuft, löscht ein Entf nichts
+        # (ein Dialog bricht ein laufendes Skript von Marionette ab: die Schritte laufen für sich, hier nur abfragen)
+        m.js((KONV_JS + r"""
+          w.__mcArchivFehler = null;
+          (async () => {
+          const eingang = folder("AfEingang"), gesendet = folder("AfGesendet", Ci.nsMsgFolderFlags.SentMail);
+          await ruhig(800);
+          const add = (f, ...a) => f.QueryInterface(Ci.nsIMsgLocalMailFolder).addMessage(mail(...a));
+          if (!eingang.getTotalMessages(false)) {
+            add(eingang, anna, ich, "Halo Fehlschlag", "halo-af-1", null, 100);
+            add(gesendet, ich, anna, "Re: Halo Fehlschlag", "halo-af-2", "halo-af-1", 50);
+            await bis(() => eingang.getTotalMessages(false) >= 1 && gesendet.getTotalMessages(false) >= 1, "Testmails", 5000);
+          }
+          await index([eingang, gesendet], 2);
+          const a3 = await openFolder(eingang);
+          const { MailUtils } = ChromeUtils.importESModule("resource:///modules/MailUtils.sys.mjs");
+          const { MessageArchiver } = ChromeUtils.importESModule("resource:///modules/MessageArchiver.sys.mjs");
+          const original = MessageArchiver.prototype.archiveMessages;
+          const [identitaet] = MailUtils.getIdentityForHeader(hdr(gesendet, "halo-af-2"));
+          const archivAn = identitaet.archiveEnabled;
+          const ordnerVorher = new Set(root.descendants.map(f => f.URI));
+          const liegt = id => MailServices.accounts.allFolders.filter(f => { try { return ids(f).includes(id); } catch { return false; } });
+          // jede Meldung festhalten und sofort schließen
+          const meldungen = [];
+          const obs = (sub, topic) => {
+            if (topic != "domwindowopened") return;
+            sub.addEventListener("load", () => {
+              if (!/commonDialog/.test(sub.location.href)) return;
+              const d = sub.document, lies = () => {
+                const titel = d.getElementById("infoTitle")?.textContent || d.title;
+                const text = d.getElementById("infoBody")?.textContent;
+                if (!text) return sub.setTimeout(lies, 50);
+                meldungen.push({ titel, text });
+                d.getElementById("commonDialog").acceptDialog();
+              };
+              lies();
+            }, { once: true });
+          };
+          Services.ww.registerNotification(obs);
+          erwartet(/card command error|Halo Test|MessageArchiver/);
+          const titel = "Archive message error", allgemein = "The selected messages could not be archived.";
+          const ordnerFehlt = "The archives folder for this identity could not be found. Select a different folder and try again.";
+          const out = {};
+          try {
+            identitaet.archiveEnabled = true;
+            await choose(a3, "halo-af-1", ["halo-af-1", "halo-af-2"]);
+            const c = karte(a3, "halo-af-2"), cc = a3.commandController;
+            c.dispatchEvent(new a3.MouseEvent("click", { bubbles: true }));
+            await until(() => c.classList.contains("mc-selected"), 3000); await ruhig(300);
+            out.umrandet = c.classList.contains("mc-selected");
+            // alles wie vorher: Karte umrandet, Mail im Ordner, Befehle frei
+            const wieVorher = () => karte(a3, "halo-af-2") == c && c.classList.contains("mc-selected")
+              && ids(gesendet).includes("halo-af-2") && ids(eingang).includes("halo-af-1")
+              && cc.isCommandEnabled("cmd_archive") && cc.isCommandEnabled("cmd_deleteMessage");
+            const versuch = async (name, fassung, text) => {
+              const n = meldungen.length;
+              MessageArchiver.prototype.archiveMessages = fassung;
+              cc.doCommand("cmd_archive");
+              await until(() => meldungen.length > n, 8000); await ruhig(400);
+              const m = meldungen[n];
+              out[name] = !!m && meldungen.length == n + 1 && m.titel == titel && m.text == text && wieVorher();
+              if (!out[name]) out[name + "Stand"] = { m, karten: karten(a3), mail: liegt("halo-af-2").map(f => f.name) };
+            };
+            await versuch("abgelehnt", async () => { throw new Error("Halo Test: abgelehnt"); }, allgemein);
+            // „läuft schon“: bis 161 wirft Thunderbird sofort, ohne Promise
+            await versuch("laeuftSchon", () => { throw new Error("Can only have one MessageArchiver running at once"); }, allgemein);
+            if (Cr.NS_MSG_ERROR_FOLDER_MISSING !== undefined) {
+              await versuch("ordnerFehlt", async () => { throw Components.Exception("Halo Test", Cr.NS_MSG_ERROR_FOLDER_MISSING); }, ordnerFehlt);
+            } else out.ordnerFehlt = true;
+            // Kopieren misslungen: bis 162 meldet das nur onStopCopy, das Promise gelingt trotzdem
+            await versuch("kopieren", async function () {
+              if (!("oncomplete" in this)) throw Components.Exception("Halo Test", Cr.NS_ERROR_FAILURE);
+              this.onStopCopy(Cr.NS_ERROR_FAILURE);
+            }, allgemein);
+            // läuft noch: Karte bleibt, Entf und ein zweites Archivieren tun nichts
+            let ablehnen, aufrufe = 0;
+            MessageArchiver.prototype.archiveMessages = () => { aufrufe++; return new Promise((r, j) => { ablehnen = j; }); };
+            const n = meldungen.length;
+            cc.doCommand("cmd_archive");
+            out.wartetGrau = !cc.isCommandEnabled("cmd_archive") && !cc.isCommandEnabled("cmd_deleteMessage");
+            cc.doCommand("cmd_deleteMessage");
+            cc.doCommand("cmd_shiftDeleteMessage");
+            cc.doCommand("cmd_archive");
+            await ruhig(600);
+            out.wartet = aufrufe == 1 && karte(a3, "halo-af-2") == c && ids(gesendet).includes("halo-af-2")
+              && ids(eingang).includes("halo-af-1") && meldungen.length == n;
+            ablehnen?.(new Error("Halo Test: spät abgelehnt"));
+            await until(() => meldungen.length > n, 8000); await ruhig(400);
+            out.spaet = meldungen.length == n + 1 && wieVorher();
+            // danach geht das Archivieren wieder
+            MessageArchiver.prototype.archiveMessages = original;
+            cc.doCommand("cmd_archive");
+            const imArchiv = () => { const l = liegt("halo-af-2"); return l.length == 1 && l[0].isSpecialFolder(Ci.nsMsgFolderFlags.Archive, true); };
+            await until(() => imArchiv() && !karte(a3, "halo-af-2"), 10000); await ruhig(600);
+            out.danach = imArchiv() && !karte(a3, "halo-af-2") && ids(eingang).includes("halo-af-1") && meldungen.length == n + 1;
+          } finally {
+            MessageArchiver.prototype.archiveMessages = original;
+            Services.ww.unregisterNotification(obs);
+            identitaet.archiveEnabled = archivAn;
+            await closeFolder(a3);
+            MailServices.txns?.transactionManager?.clear();
+            w.msgWindow?.transactionManager?.clear();
+            for (const f of root.descendants.filter(f => !ordnerVorher.has(f.URI) && (f.parent == root || ordnerVorher.has(f.parent.URI)))) {
+              try { f.parent.propagateDelete(f, true); } catch { f.parent.propagateDelete(f, true, w.msgWindow); }
+            }
+          }
+          return out;
+          })().then(out => { w.__mcArchivFehler = out; }, e => { w.__mcArchivFehler = { fehler: String(e) }; });
+          return 1;""").replace("__BILDFOLGE__", "false"))
+        res = {}
+        ende = time.time() + 150
+        while time.time() < ende and not res:
+            time.sleep(0.5)  # Abfrage von außen, ein offener Dialog lässt sie scheitern
+            try:
+                res = m.js("return w.__mcArchivFehler;") or {}
+            except Exception:
+                res = {}
+        m.js("delete w.__mcArchivFehler; return 1;")
+        soll = ("umrandet", "abgelehnt", "laeuftSchon", "ordnerFehlt", "kopieren", "wartetGrau", "wartet", "spaet", "danach")
+        falsch = [k for k in soll if res.get(k) is not True]
+        return not falsch, f"falsch: {falsch}; {res}"
+    check("Leseansicht: scheitert das Archivieren der umrandeten Karte, bleibt sie mit Meldung stehen; solange es läuft, löscht Entf nichts, danach geht Archivieren wieder", conversation_card_archive_error, results)
+
     def conversation_drafts():
         # Konversation: ein gespeicherter Entwurf ist als „Draft“ gekennzeichnet (nur Löschen am Zeiger) und wird nie Ziel
         # einer Antwort, obwohl er die neueste Mail ist: ohne gewählte Karte gehen Antworten und Weiterleiten auf die
@@ -17737,10 +17862,11 @@ def calendar_checks(m, results):
           const title = d.getElementById("mcTodayTitle"), agenda = d.getElementById("agenda");
           const n = new Date(), todayKey = `${n.getFullYear()}${String(n.getMonth() + 1).padStart(2, "0")}${String(n.getDate()).padStart(2, "0")}`;
           const rows = () => [...agenda.querySelectorAll(":scope > li.agenda-listitem")];
-          // heute oben: erste Zeile ab heute an der Oberkante – oder ganz hinuntergescrollt, wenn die Liste dafür zu kurz ist
+          // heute oben: erste Zeile ab heute 12 px unter der Oberkante (am Listenanfang höchstens so weit) – oder ganz hinuntergescrollt, wenn die Liste dafür zu kurz ist
           const atToday = () => { const row = rows().find(li => (li.dateString || "").slice(0, 8) >= todayKey);
             const end = agenda.scrollTop >= agenda.scrollHeight - agenda.clientHeight - 1;
-            return row ? Math.abs(row.getBoundingClientRect().top - agenda.getBoundingClientRect().top) <= 1 || end : end; };
+            const off = row ? row.getBoundingClientRect().top - agenda.getBoundingClientRect().top : 0;
+            return row ? Math.abs(off - 12) <= 1 || (agenda.scrollTop <= 1 && off >= -1 && off <= 12) || (end && off >= 11) : end; };
           const away = () => { const dt = cal.dtz.now(); dt.isDate = true; dt.month += 2; dt.day = 1; w.TodayPane.setDay(dt); };
           const isToday = () => { const s = w.TodayPane.start, n = new Date(); return s.year == n.getFullYear() && s.month == n.getMonth() && s.day == n.getDate(); };
           const out = { role: title?.getAttribute("role"), tip: title?.title, tab: title?.tabIndex };
@@ -18017,7 +18143,7 @@ def calendar_checks(m, results):
                   const rows = [...agenda.querySelectorAll(":scope > li.agenda-listitem")];
                   const row = rows.find(li => (li.dateString || "").slice(0, 8) >= key);
                   const ar = agenda.getBoundingClientRect(), rr = row?.getBoundingClientRect();
-                  return { t, start: w.TodayPane.start.day, row: row?.textContent.trim().slice(0, 40), off: rr ? Math.round(rr.top - ar.top) : null,
+                  return { t, start: w.TodayPane.start.day, row: row?.textContent.trim().slice(0, 40), off: rr ? Math.round(rr.top - ar.top) : null, st: Math.round(agenda.scrollTop),
                            atEnd: agenda.scrollTop >= agenda.scrollHeight - agenda.clientHeight - 1, h: agenda.clientHeight, rh: rr ? Math.round(rr.height) : 0 };""" % t)
                 res["clicks"].append(one)
         finally:
@@ -18025,11 +18151,86 @@ def calendar_checks(m, results):
             m.js(CAL_CHECK_JS + r"""
               const c = testCalendar(); for (const id of w.__mcSprungIds || []) { const it = await c.getItem(id); if (it) await c.deleteItem(it); }
               delete w.__mcSprungIds; return true;""")
-        # (steht die Liste am Ende, kann die Zeile nicht ganz nach oben – dann muss sie wenigstens sichtbar sein)
+        # (die Zeile steht 12 px unter dem Rand, der Schatten fällt in die Lücke zwischen zwei Tagen; ganz am Listenanfang
+        # kann sie nicht höher als 0 rücken, steht die Liste am Ende, kann sie nicht ganz nach oben – dann muss sie wenigstens sichtbar sein)
         ok = bool(prep.get("scrolls")) and len(res["clicks"]) == 3 and all(
-            c["start"] == c["t"] and c["off"] is not None and (abs(c["off"]) <= 2 or (c["atEnd"] and 0 <= c["off"] <= c["h"] - c["rh"])) for c in res["clicks"])
+            c["start"] == c["t"] and c["off"] is not None and (abs(c["off"] - 12) <= 2 or (c["st"] <= 1 and 0 <= c["off"] <= 12) or (c["atEnd"] and 11 <= c["off"] <= c["h"] - c["rh"])) for c in res["clicks"])
         return ok, f"{res}"
-    check("Today-Pane: Klick auf einen Tag im Mini-Kalender bringt die Liste zu diesem Tag (auch zum Monatsersten und zurück)", agenda_minimonth_click, results)
+    check("Today-Pane: Klick auf einen Tag im Mini-Kalender bringt die Liste zu diesem Tag, 12 px unter den Rand (auch zum Monatsersten und zurück)", agenda_minimonth_click, results)
+
+    def agenda_top_gap():
+        # „Today“ mit Terminen am Vortag und heute: Wochentag, Tageszahl und erster Termin stehen 12 px unter dem Rand, vom
+        # Vortag ist nichts zu sehen; läge der laufende Termin dann nicht in der oberen Hälfte, rückt er selbst dorthin; ein
+        # anderer gewählter Tag ebenfalls 12 px. Uhrzeitunabhängig: „vorbei“ sind Termine ohne Dauer um 00:00, der laufende
+        # geht von 00:01 bis Mitternacht. Am Monatsersten zeigt die Liste keinen Vortag (dann höchstens 12 px, Listenanfang)
+        jetzt = time.localtime()
+        if jetzt.tm_hour == 23 and jetzt.tm_min >= 58:  # feste Pause: über Mitternacht wechselte „heute“ mitten in der Prüfung
+            time.sleep(125 - jetzt.tm_sec - (jetzt.tm_min - 58) * 60)
+        res = m.js(CAL_CHECK_JS + r"""
+          const c = testCalendar(), added = [], out = {};
+          const day = n => { const t = today(); t.day += n; return t; };
+          const mk = async (title, n, minute, durMin) => { const e = new CalEvent(); e.title = title; e.calendar = c;
+            const s = day(n); s.isDate = false; s.hour = 0; s.minute = minute; s.timezone = cal.dtz.defaultTimezone;
+            const en = s.clone(); en.minute += durMin; e.startDate = s; e.endDate = en; const it = await c.addItem(e); added.push(it); return it; };
+          const key = t => `${t.year}${String(t.month + 1).padStart(2, "0")}${String(t.day).padStart(2, "0")}`;
+          try {
+            for (let i = 0; i < 5; i++) await mk("Halo Abstand Vortag " + i, -1, 600 + i, 30);
+            const early = [];
+            for (let i = 0; i < 14; i++) early.push(await mk("Halo Abstand vorbei " + (10 + i), 0, 0, 0));
+            await mk("Halo Abstand laeuft", 0, 1, 1439);
+            for (let i = 0; i < 14; i++) await mk("Halo Abstand danach " + (10 + i), 0, 2 + i, 1);
+            for (let i = 0; i < 30; i++) await mk("Halo Abstand morgen " + (10 + i), 1, 600 + i, 30);
+            await groesse(1500, 900, 900);
+            await toMail(); if (!w.TodayPane?.isVisible) d.getElementById("calendar_toggle_todaypane_command").doCommand();
+            const agenda = d.getElementById("agenda"), title = d.getElementById("mcTodayTitle");
+            const rows = () => [...agenda.querySelectorAll(":scope > li.agenda-listitem")];
+            const has = text => rows().some(li => li.textContent.includes(text));
+            const settle = async () => { await ruhig(500); await stabil(() => [agenda.scrollTop, agenda.scrollHeight], 3000); };
+            const look = k => { const a = agenda.getBoundingClientRect(), first = rows().find(li => (li.dateString || "").slice(0, 8) == k);
+              const run = rows().find(li => li.textContent.includes("Halo Abstand laeuft"));
+              const off = li => li ? Math.round((li.getBoundingClientRect().top - a.top) * 10) / 10 : null;
+              return { off: off(first), runOff: off(run), runBottom: run ? Math.round(run.getBoundingClientRect().bottom - a.top) : null,
+                       fromFirst: run && first ? Math.round(run.getBoundingClientRect().bottom - first.getBoundingClientRect().top) : null,
+                       st: Math.round(agenda.scrollTop), h: agenda.clientHeight, scrolls: agenda.scrollHeight > agenda.clientHeight + 40,
+                       prev: rows().filter(li => (li.dateString || "").slice(0, 8) < k).length,
+                       rest: rows().filter(li => (li.dateString || "").slice(0, 8) < k && li.getBoundingClientRect().bottom > a.top + 1).length }; };
+            const snap = async name => { if (!__SHOT__) return;
+              const r = d.getElementById("today-pane-panel").getBoundingClientRect();
+              const bm = await w.browsingContext.currentWindowGlobal.drawSnapshot(new w.DOMRect(r.left, r.top, r.width, r.height), 2, "white");
+              const cv = d.createElementNS("http://www.w3.org/1999/xhtml", "canvas"); cv.width = bm.width; cv.height = bm.height;
+              cv.getContext("2d").drawImage(bm, 0, 0); (out.png ||= {})[name] = cv.toDataURL("image/png").split(",")[1]; };
+            const clickToday = async () => { w.TodayPane.setDay(day(1)); await settle(); title.click();
+              await bis(() => w.TodayPane.start.day == today().day, "Today-Pane auf heute", 3000); await settle(); return look(key(today())); };
+            await bis(() => has("Halo Abstand laeuft") && has("Halo Abstand vorbei 23") && has("Halo Abstand danach 23"), "Testtermine in der Liste", 8000);
+            await settle();
+            // laufender Termin tief unter 14 vorbeigegangenen: er selbst rückt 12 px unter den Rand
+            out.low = await clickToday(); await snap("tief");
+            // nur noch ein vorbeigegangener davor: Wochentag, Tageszahl und erster Termin von heute stehen oben
+            for (const it of early.slice(1)) { await c.deleteItem(it); added.splice(added.indexOf(it), 1); }
+            await bis(() => !has("Halo Abstand vorbei 23") && has("Halo Abstand laeuft"), "Liste nach dem Löschen", 8000);
+            await settle();
+            out.first = await clickToday(); await snap("oben");
+            const next = day(1); w.TodayPane.setDay(next);
+            await bis(() => w.TodayPane.start.day == next.day && has("Halo Abstand morgen 39"), "Today-Pane auf morgen", 6000);
+            await settle();
+            out.other = look(key(next));
+          } finally {
+            for (const it of added) try { await c.deleteItem(it); } catch {}
+            try { w.TodayPane.setDay(today()); } catch {}
+          }
+          return out;""".replace("__SHOT__", "true" if os.environ.get("HALO_SHOTS") else "false"))
+        save_shots(res.pop("png", None), "today-abstand", "--dark" in sys.argv)
+        low, first, other = (res.get(k) or {} for k in ("low", "first", "other"))
+        # 12 px unter dem Rand (gebrochene Scrollwege: ±2); ganz am Listenanfang nicht höher als 0 verschiebbar
+        at = lambda x, off: off is not None and (abs(off - 12) <= 2 or (x.get("st", 9) <= 1 and 0 <= off <= 12))
+        ok = (bool(low.get("scrolls")) and bool(first.get("scrolls"))
+              and (low.get("fromFirst") or 0) + 12 > low.get("h", 0) / 2 and at(low, low.get("runOff")) and low.get("runBottom", 1e9) <= low.get("h", 0)
+              and low.get("rest") == 0
+              and (first.get("fromFirst") or 1e9) + 12 <= first.get("h", 0) / 2 and at(first, first.get("off")) and first.get("rest") == 0
+              and first.get("runBottom", 1e9) <= first.get("h", 0)
+              and at(other, other.get("off")))
+        return ok, f"{res}"
+    check("Today-Pane: nach „Today“ stehen Wochentag, Tageszahl und erster Termin 12 px unter dem Rand, ein tief liegender laufender Termin rückt selbst dorthin, ein anderer gewählter Tag ebenso", agenda_top_gap, results)
 
     def agenda_minimonth_follow():
         # Scrollen in der Terminliste der Today-Pane: der graue Kreis (gewählter Tag) im Mini-Kalender wandert zum obersten
@@ -18085,7 +18286,7 @@ def calendar_checks(m, results):
               // richtig am Tag stand)
               const row = [...agenda.querySelectorAll(":scope > li.agenda-listitem")].find(li => (li.dateString || "").slice(6, 8) == "01");
               return { sel: [...mm.querySelectorAll("td.minimonth-day[selected]")].map(td => td.textContent.trim()),
-                       off: Math.round(row.getBoundingClientRect().top - agenda.getBoundingClientRect().top), start: w.TodayPane.start.day };""")
+                       off: Math.round(row.getBoundingClientRect().top - agenda.getBoundingClientRect().top), st: Math.round(agenda.scrollTop), start: w.TodayPane.start.day };""")
         finally:
             m.pointer([{"type": "pointerMove", "duration": 0, "x": 5, "y": 5}])
             m.js(CAL_CHECK_JS + r"""
@@ -18094,7 +18295,9 @@ def calendar_checks(m, results):
         s, b = res.get("steps") or {}, res.get("back") or {}
         ok = (bool(prep.get("scrolls")) and s.get("before") == ["1"] and s.get("top5") == ["5"] and s.get("peek4") == ["4"]
               and s.get("startStill") == 1 and s.get("value") == 1 and s.get("reloads") == 0
-              and b.get("sel") == ["1"] and b.get("start") == 1 and b.get("off") is not None and abs(b["off"]) <= 2)
+              and b.get("sel") == ["1"] and b.get("start") == 1 and b.get("off") is not None
+              # 12 px unter dem Rand, ganz am Listenanfang höchstens so weit
+              and (abs(b["off"] - 12) <= 2 or (b["st"] <= 1 and 0 <= b["off"] <= 12)))
         return ok, f"{res}"
     check("Today-Pane: grauer Kreis im Mini-Kalender folgt beim Scrollen dem obersten sichtbaren Tag der Liste, Klick auf den gewählten Tag bringt die Liste zurück", agenda_minimonth_follow, results)
 
@@ -28795,6 +28998,61 @@ def run_checks(m, version, profile, results):
     check("Knöpfe: plastisch in allen Spaces (Seitenleisten- und Today-Knopf, Adressbuch, Kalender-Umschalter und ‹ Today ›, Aufgaben), "
           "Zustand am Kreis mit Lichtkante, gedrückt ohne Licht; Textknöpfe der Einstellungen mit Lichtkante, gesperrt flach; „Get started“ als Hauptknopf", buttons_plastic_spaces, results)
 
+    def round_buttons_press_white():
+        # Runde Einzelknöpfe gedrückt: Symbol im Dunkeln reines Weiß, im Hellen wie in Ruhe (Maintainer 22.12.2026 „ja passt“,
+        # Tabelle 4.1). Beim Today-Knopf gewann seine eigene Farbregel, er blieb bei 245/245/247 (Abnahme 28.12.2026); die
+        # Tageszahl gehört zum Symbol. Offenes Menü und gesperrt bleiben wie in Ruhe. Berechnete Farbe an jedem Knopf, am
+        # Today-Knopf dazu die hellste bzw. dunkelste Stelle im Bild (die Ringe des Kalenderblatts, 2-fach gezeichnet)
+        res = m.js(r"""
+          const cs = (e, p) => w.getComputedStyle(e, p), out = { dark: w.matchMedia("(prefers-color-scheme: dark)").matches, k: {} };
+          const rgb = c => (c.match(/[\d.]+/g) || []).slice(0, 3).map(Number);
+          const lock = async (e, on) => { for (const c of [":hover", ":active"]) on ? InspectorUtils.addPseudoClassLock(e, c) : InspectorUtils.removePseudoClassLock(e, c); await ruhig(250); };
+          const pixel = async e => { const r = e.getBoundingClientRect(), bm = await w.browsingContext.currentWindowGlobal.drawSnapshot(new w.DOMRect(r.left + 8, r.top + 8, r.width - 16, r.height - 16), 2, "white");
+            const cv = d.createElementNS("http://www.w3.org/1999/xhtml", "canvas"); cv.width = bm.width; cv.height = bm.height; const c = cv.getContext("2d"); c.drawImage(bm, 0, 0);
+            const v = c.getImageData(0, 0, cv.width, cv.height).data; let hell = 0, dunkel = 255;
+            for (let i = 0; i < v.length; i += 4) { hell = Math.max(hell, Math.min(v[i], v[i + 1], v[i + 2])); dunkel = Math.min(dunkel, Math.max(v[i], v[i + 1], v[i + 2])); }
+            const c2 = d.createElementNS("http://www.w3.org/1999/xhtml", "canvas"); c2.width = bm.width; c2.height = bm.height; c2.getContext("2d").drawImage(bm, 0, 0);
+            return { hell, dunkel, png: __SHOT__ ? c2.toDataURL("image/png").split(",")[1] : null }; };
+          const farben = e => { const t = e.querySelector(".mc-today-day"); return { knopf: rgb(cs(e).color), symbol: rgb(cs(e, "::before").backgroundColor), zahl: t ? rgb(cs(t).color) : null }; };
+          const messen = async (name, e) => { if (!e?.getBoundingClientRect().width) { out.k[name] = null; return; }
+            const o = out.k[name] = { ruhe: farben(e) };
+            await lock(e, true); o.druck = farben(e);
+            if (name == "today") { const p = await pixel(e); o.bild = [p.dunkel, p.hell]; out.shots = { gedrueckt: p.png }; }
+            for (const a of ["open", "disabled"]) { e.setAttribute(a, "true"); await ruhig(150); o[a] = farben(e); e.removeAttribute(a); }
+            await lock(e, false); };
+          const vorher = w.TodayPane.isVisible, oldW = w.outerWidth, oldH = w.outerHeight;
+          try {
+            w.resizeTo(1500, 900); await toMail(); await ruhig(500);
+            if (!w.TodayPane.isVisible) { d.getElementById("mcTodayToggle").click(); await bis(() => d.getElementById("mcTodayNew")?.getBoundingClientRect().width, "Today Pane offen", 5000); await ruhig(900); }
+            await messen("today", d.getElementById("mcTodayToggle"));
+            await messen("neu", d.getElementById("mcTodayNew"));
+            await messen("seitenleiste", d.getElementById("spacesPinnedButton"));
+            tm.openTab("addressBookTab", {});
+            const plus = await bis(() => { const x = d.querySelector("#mcListHeader > .mc-lh-plus"); return x?.getBoundingClientRect().width && x; }, "Adressbuch-Plus", 6000); await ruhig(500);
+            await messen("adressbuch", plus);
+          } finally { await toMail(); if (w.TodayPane.isVisible != vorher) { d.getElementById("mcTodayToggle").click(); await ruhig(900); } w.resizeTo(oldW, oldH); await ruhig(300); }
+          return out;""".replace("__SHOT__", "true" if os.environ.get("HALO_SHOTS") else "false"))
+        save_shots(res.pop("shots", None), "today-knopf", res.get("dark"))
+        k, bad = res["k"], []
+        for name in ("today", "neu", "seitenleiste", "adressbuch"):
+            o = k.get(name)
+            if not o:
+                bad.append(f"{name} fehlt")
+                continue
+            # (ohne eigene Maske am Knopf trägt ein Kind das Symbol, dann zählt nur die Farbe des Knopfs)
+            teile = [t for t in ("knopf", "symbol", "zahl") if o["ruhe"][t] and (t != "symbol" or o["ruhe"][t] == o["ruhe"]["knopf"])]
+            for t in teile:
+                soll = [255, 255, 255] if res["dark"] else o["ruhe"][t]
+                if o["druck"][t] != soll:
+                    bad.append(f"{name} {t} gedrückt {o['druck'][t]} statt {soll}")
+                for zustand in ("open", "disabled"):
+                    if o[zustand][t] != o["ruhe"][t]:
+                        bad.append(f"{name} {t} {zustand} {o[zustand][t]} statt {o['ruhe'][t]}")
+        if res["dark"] and (k.get("today") or {}).get("bild", [0, 0])[1] < 253:
+            bad.append(f"today im Bild {k['today']['bild'][1]} statt 255")
+        return not bad, f"{bad} {res}"
+    check("Kapseln: Symbol der runden Einzelknöpfe (Today-Knopf samt Tageszahl, „+“ der Today-Pane, Seitenleiste, Adressbuch) gedrückt im Dunkeln reines Weiß, im Hellen wie in Ruhe, offen und gesperrt unverändert", round_buttons_press_white, results)
+
     def header_account_dot():
         # Mailkopf: Farbpunkt des Kontos links vom Ordnersymbol; Lokale Ordner
         # ohne Punkt. Feed-Konto ohne Abos (kein Netzzugriff), danach entfernt
@@ -30906,6 +31164,92 @@ def run_checks(m, version, profile, results):
               and max(res["unterhaltung"]["kreuzung"]) <= res["unterhaltung"]["mit"]["spalte"][1] + 6)
         return ok, f"{res}"
     check("Glasrand mit Schattenkante beim Scrollen unter Symbolleiste und festen Köpfen (Mailliste, einzelne Mail unter dem Mailkopf, Unterhaltung, Kontaktliste): gescrollt Kante, kurzer Schatten und weich ausgeblendeter Inhalt, ganz oben nichts, ohne Sprung", scroll_glass_edge, results)
+
+    def light_mail_scroll_edge():
+        # Helle Mail im dunklen Fenster (Schalter im Mailkopf auf hell): der obere Rand beim Scrollen nimmt Weiß und nur den
+        # leisen Schatten des hellen Fensters, nicht den dunklen (Abnahme 28.12.2026: 1 px unter dem Kopf Grau 81, erst bei
+        # 10 px 250). Gemessen in der weißen Kante links neben dem Text (kein Text in der Spalte), Punkt für Punkt gegen
+        # dieselbe Spalte ohne Rand (eine Linie des Mailkopfs steht in beiden Bildern gleich); ebenso je Mail in der
+        # Unterhaltung (dort lag der dunkle Schleier 26 px hoch auf der hellen Mail: 44, 12, 23 … 255). Dunkle Mail unverändert:
+        # nach dem Zurückschalten gelten wieder die dunklen Werte des Fensters. Helles Fenster: Merkmal nie gesetzt
+        res = m.js(r"""
+""" + GLASRAND_JS + r"""
+          const PREF = "mail.dark-reader.enabled", out = { dark: w.matchMedia("(prefers-color-scheme: dark)").matches };
+          if (Services.prefs.getPrefType(PREF) == Services.prefs.PREF_INVALID) return { ohne: true };
+          const vorW = w.outerWidth, vorH = w.outerHeight, a3 = await toMail(), vorOrdner = a3.gFolder?.URI;
+          const hatte = Services.prefs.prefHasUserValue(PREF), war = Services.prefs.getBoolPref(PREF);
+          const bilder = () => new Promise(r => w.requestAnimationFrame(() => w.requestAnimationFrame(r)));
+          try {
+            w.resizeTo(1500, 900); a3.displayFolder(f.URI); await bis(() => a3.gFolder?.URI == f.URI && a3.gDBView?.rowCount >= 26, "Ordner Glasrand", 6000); await ruhig(800);
+            const v = a3.gDBView; for (let k = 0; k < v.rowCount; k++) if (v.getMsgHdrAt(k).subject == "Glasrand lang") a3.threadTree.selectedIndex = k;
+            await bis(() => a3.messageBrowser?.contentDocument?.getElementById("messagepane")?.contentDocument?.body?.textContent?.includes("Zeile 80"), "lange Mail", 8000); await ruhig(1200);
+            const md = a3.messageBrowser.contentDocument, mp = md.getElementById("messagepane"), box = md.getElementById("messagepanebox"), cs = p => md.defaultView.getComputedStyle(box, p);
+            const spalte = async x => { const fr = a3.frameElement.getBoundingClientRect(), b = a3.messageBrowser.getBoundingClientRect(), r = mp.getBoundingClientRect();
+              const bm = await w.browsingContext.currentWindowGlobal.drawSnapshot(new w.DOMRect(Math.round(fr.left + b.left + r.left) + x, Math.ceil(fr.top + b.top + r.top - 0.01), 1, 26), 1, "white");
+              const cv = d.createElementNS("http://www.w3.org/1999/xhtml", "canvas"); cv.width = bm.width; cv.height = bm.height; const c = cv.getContext("2d"); c.drawImage(bm, 0, 0);
+              const z = c.getImageData(0, 0, 1, cv.height).data; return [...Array(cv.height).keys()].map(i => [z[i * 4], z[i * 4 + 1], z[i * 4 + 2]]); };
+            // (dunkel 7 px vom Rand: der Weichzeichner trägt die Schrift sonst bis in die Spalte)
+            const messen = async x => { mp.contentWindow.scrollTo(0, 0); await ruhig(200); mp.contentWindow.scrollTo(0, 200); await bis(() => box.hasAttribute("data-mc-scrolled"), "gescrollt", 3000); await ruhig(300);
+              const o = { hell: box.hasAttribute("data-mc-light"), sichtbar: cs("::before").visibility, y: mp.contentWindow.scrollY, mit: await spalte(x) };
+              const css = "data:text/css," + encodeURIComponent("#messagepanebox#messagepanebox::before{display:none !important}"), u = md.defaultView.windowUtils;
+              u.loadSheetUsingURIString(css, u.USER_SHEET);
+              try { await bilder(); o.ohne = await spalte(x); } finally { u.removeSheetUsingURIString(css, u.USER_SHEET); await bilder(); }
+              o.wert = [cs().getPropertyValue("--mt-scroll-edge").trim(), cs().getPropertyValue("--mt-scroll-shadow").trim(), cs().getPropertyValue("--mc-glass-bg").trim()]; return o; };
+            const wurzel = md.defaultView.getComputedStyle(md.documentElement);
+            out.wurzel = [wurzel.getPropertyValue("--mt-scroll-edge").trim(), wurzel.getPropertyValue("--mt-scroll-shadow").trim()];
+            Services.prefs.setBoolPref(PREF, false); await ruhig(600); out.hell = await messen(13);
+            if (__SHOT__) { const fr = a3.frameElement.getBoundingClientRect(), b = a3.messageBrowser.getBoundingClientRect(), r = mp.getBoundingClientRect();
+              const bm = await w.browsingContext.currentWindowGlobal.drawSnapshot(new w.DOMRect(fr.left + b.left, fr.top + b.top + r.top - 50, 420, 130), 2, "white");
+              const cv = d.createElementNS("http://www.w3.org/1999/xhtml", "canvas"); cv.width = bm.width; cv.height = bm.height; cv.getContext("2d").drawImage(bm, 0, 0); out.shots = { hell: cv.toDataURL("image/png").split(",")[1] }; }
+            Services.prefs.setBoolPref(PREF, true); await ruhig(600); out.dunkel = await messen(7);
+            // Unterhaltung: dort scrollt die Liste, dunkle Köpfe und helle Mails laufen unter dem Rand durch. Lagen: Kante
+            // mitten in der hellen Mail; Kopf der zweiten Mail endet 13 px unter der Kante; helle Mail endet 13 px darunter
+            Services.prefs.setBoolPref(PREF, false);
+            for (let k = 0; k < v.rowCount; k++) if (v.getMsgHdrAt(k).subject.endsWith("Glasrand Faden")) { a3.threadTree.selectedIndex = k; break; }
+            const conv = await bis(() => { const c = a3.document.getElementById("mcConversation"); return c?.querySelectorAll(".mc-conv-browser").length >= 2 && c; }, "Unterhaltung", 8000);
+            await bis(() => conv.scrollHeight > conv.clientHeight + 300, "Unterhaltung länger als die Fläche", 8000); await ruhig(1500);
+            const text = n => { const b = conv.querySelectorAll(".mc-conv-browser")[n], r = b.getBoundingClientRect(), t = b.contentDocument.getElementById("messagepane").getBoundingClientRect(), o = conv.getBoundingClientRect().top;
+              return { oben: r.top + t.top - o, unten: r.top + t.bottom - o }; };
+            const bild = async () => { const fr = a3.frameElement.getBoundingClientRect(), r = conv.getBoundingClientRect();
+              const bm = await w.browsingContext.currentWindowGlobal.drawSnapshot(new w.DOMRect(Math.round(fr.left + r.left), Math.ceil(fr.top + r.top - 0.01), 420, 80), 1, "white");
+              const cv = d.createElementNS("http://www.w3.org/1999/xhtml", "canvas"); cv.width = bm.width; cv.height = bm.height; const c = cv.getContext("2d"); c.drawImage(bm, 0, 0);
+              const z = c.getImageData(13, 0, 1, 40).data; return { spalte: [...Array(40).keys()].map(i => z[i * 4]), png: __SHOT__ ? cv.toDataURL("image/png").split(",")[1] : null }; };
+            out.faden = {}; out.shots = out.shots || {};
+            for (const [name, ziel] of [["mitte", () => text(0).oben + 60], ["kopf", () => text(1).oben - 13], ["ende", () => text(0).unten - 13]]) {
+              conv.scrollTo({ top: 0, behavior: "instant" }); await bilder(); conv.scrollTo({ top: ziel(), behavior: "instant" }); await ruhig(400);
+              const b = await bild(); out.shots["faden-" + name] = b.png;
+              out.faden[name] = { y: conv.scrollTop, text: [text(0), text(1)].map(t => [Math.round(t.oben), Math.round(t.unten)]), seite: conv.getAttribute("data-mc-edge-light"), spalte: b.spalte }; }
+            // zurück auf dunkel, ohne zu scrollen: der Rand folgt sofort
+            Services.prefs.setBoolPref(PREF, true); await ruhig(600); out.faden.dunkel = { y: conv.scrollTop, seite: conv.getAttribute("data-mc-edge-light"), spalte: (await bild()).spalte };
+          } finally {
+            hatte ? Services.prefs.setBoolPref(PREF, war) : Services.prefs.clearUserPref(PREF);
+            a3.threadTree.selectedIndices = []; if (vorOrdner) a3.displayFolder(vorOrdner);
+            w.resizeTo(vorW, vorH); await until(() => w.outerWidth == vorW, 3000); await ruhig(400);
+          }
+          return out;""".replace("__SHOT__", "true" if os.environ.get("HALO_SHOTS") else "false"))
+        if res.get("ohne"):
+            return True, "Thunderbird ohne eigene Umfärbung, kein Schalter"
+        save_shots(res.pop("shots", None), "helle-mail-rand", res["dark"])
+        h, k = res["hell"], res["dunkel"]
+        if not res["dark"]:
+            return (not h["hell"] and not k["hell"] and h["wert"][:2] == res["wurzel"]
+                    and all(x["seite"] is None for x in res["faden"].values())), f"{res}"
+        # heller Schatten: höchstens 4,5 % Schwarz (12 Stufen) unter der Kante, ab 10 px nichts, nach unten nie dunkler, ohne Farbstich
+        ab = [max(a - b for a, b in zip(o, m_)) for m_, o in zip(h["mit"], h["ohne"])]
+        ok_hell = (h["hell"] and h["sichtbar"] == "visible" and h["y"] > 0 and len(ab) == 26 and all(min(p) >= 250 for p in h["ohne"][2:])
+                   and all(-2 <= x <= 14 for x in ab) and all(abs(x) <= 2 for x in ab[10:]) and all(b <= a + 1 for a, b in zip(ab, ab[1:]))
+                   and all(max(p) - min(p) <= 2 for p in h["mit"][2:]))
+        ok_dunkel = not k["hell"] and k["sichtbar"] == "visible" and k["wert"][:2] == res["wurzel"] and max(max(p) for p in k["mit"]) < 90
+        # Unterhaltung: auf der hellen Mail weiß (Schatten höchstens 14 Stufen), der Kopf daneben bleibt dunkel; an der Grenze
+        # selbst 8 px frei (der Weichzeichner mischt dort beide Seiten)
+        fa = res["faden"]
+        mi, ko, en, du = fa["mitte"], fa["kopf"], fa["ende"], fa["dunkel"]
+        ok_faden = (mi["y"] > 0 and mi["seite"] == "oben" and min(mi["spalte"]) >= 240 and min(mi["spalte"][10:]) >= 252
+                    and ko["seite"] == "unten" and 11 <= ko["text"][1][0] <= 15 and max(ko["spalte"][:5]) < 90 and min(ko["spalte"][22:]) >= 225
+                    and en["seite"] == "oben" and 11 <= en["text"][0][1] <= 15 and min(en["spalte"][:5]) >= 225 and max(en["spalte"][22:26]) < 90
+                    and du["seite"] is None and max(du["spalte"][:26]) < 120)
+        return ok_hell and ok_dunkel and ok_faden, f"hell={ok_hell} dunkel={ok_dunkel} unterhaltung={ok_faden} abstand={ab} {res}"
+    check("Helle Mail im dunklen Fenster: oberer Rand beim Scrollen weiß mit leisem hellem Schatten statt des dunklen, auch je Mail in der Unterhaltung, dunkle Mail und helles Fenster unverändert", light_mail_scroll_edge, results)
 
     def contact_details_glass_edge():
         # Glasrand mit Schattenkante in den Kontaktdetails: der Scrollbereich ist .contact-details-scroll (nicht #detailsPane);

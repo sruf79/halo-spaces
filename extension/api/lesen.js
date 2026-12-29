@@ -802,8 +802,50 @@ function hookScrollEdge(doc, selector) {
         el.style.setProperty("--mc-edge-top", `-${el.ownerDocument.defaultView.getComputedStyle(el).paddingTop}`);
       }
       el.toggleAttribute("data-mc-scrolled", on);
+      if (el.id == "mcConversation") {
+        markLightEdge(el);
+      }
     }
   }, { capture: true, passive: true });
+}
+
+// Höhe des Glasrands (userChrome.css, --mt-glass-edge)
+const GLASS_EDGE = 26;
+
+// Grenze zwischen hell und dunkel im Glasrand über einer hellen Mail, die von
+// top bis bottom reicht (px unter der Kante): { cut, side } oder null, wenn sie
+// den Rand nicht berührt. side = welche Seite der Grenze hell ist
+function lightEdge(top, bottom) {
+  if (!(bottom > 0 && top < GLASS_EDGE && bottom > top)) {
+    return null;
+  }
+  const px = v => Math.round(v * 100) / 100;
+  return top > 0 ? { cut: px(top), side: "unten" } : { cut: px(Math.min(bottom, GLASS_EDGE)), side: "oben" };
+}
+
+// Unterhaltung im dunklen Fenster: wo helle Mails (data-mc-light, hookDarkSwitch)
+// unter dem Rand liegen, wird er weiß statt dunkel (userChrome.css)
+function markLightEdge(conv) {
+  const edge = conv.getBoundingClientRect().top;
+  let hit = null;
+  for (const browser of conv.scrollTop > 0 ? conv.querySelectorAll(".mc-conv-browser") : []) {
+    const r = browser.getBoundingClientRect();
+    if (r.bottom <= edge || r.top >= edge + GLASS_EDGE) {
+      continue;
+    }
+    const doc = browser.contentDocument;
+    if (doc?.getElementById("messagepanebox")?.hasAttribute("data-mc-light")) {
+      const p = doc.getElementById("messagepane").getBoundingClientRect();
+      hit = lightEdge(r.top + p.top - edge, r.top + p.bottom - edge) || hit;
+    }
+  }
+  if (hit) {
+    conv.style.setProperty("--mc-edge-cut", `${hit.cut}px`);
+    conv.setAttribute("data-mc-edge-light", hit.side);
+  } else if (conv.hasAttribute("data-mc-edge-light")) {
+    conv.removeAttribute("data-mc-edge-light");
+    conv.style.removeProperty("--mc-edge-cut");
+  }
 }
 
 // Einzelne Mail: der Text scrollt im Inhaltsfenster unter dem festen Mailkopf.
@@ -936,6 +978,11 @@ function hookDarkSwitch(mw, restorers) {
   // weiße Fläche unter dem Mailkopf (userChrome.css, data-mc-light)
   const syncLight = () => {
     doc.getElementById("messagepanebox")?.toggleAttribute("data-mc-light", darkQuery.matches && (!enabled() || light()));
+    // Karte einer Unterhaltung: der Rand der Liste folgt sofort, nicht erst beim Scrollen
+    const conv = mw.frameElement?.closest?.("#mcConversation");
+    if (conv) {
+      markLightEdge(conv);
+    }
   };
   const adapt = browser => {
     const mdoc = browser?.contentDocument;

@@ -453,6 +453,9 @@ class EnhancerMailliste {
         return false;
       }
       const hdr = t.__mcHdr, f = hdr.folder;
+      if (CARD_GONE.has(command) && conv.archiving.has(mailKey(hdr))) {
+        return false;
+      }
       switch (command) {
         case "cmd_deleteMessage":
         case "cmd_shiftDeleteMessage":
@@ -484,6 +487,73 @@ class EnhancerMailliste {
           return !!cardWindow(t);
       }
       return true;
+    };
+    const mailKey = hdr => `${hdr.folder.URI}#${hdr.messageKey}`;
+    const refreshCommands = () => {
+      conv.refreshToolbar();
+      win.top?.goUpdateCommand?.("cmd_delete");
+    };
+    // Karte weg: Rahmen weg, kein Sprung auf die Nachbarkarte; bis zur nächsten Wahl wirken Löschen, Archivieren,
+    // Verschieben und Spam auf nichts (Vorgabe designer)
+    const dropCard = t => {
+      if (t.isConnected && t.classList.contains("mc-selected")) {
+        conv.gesperrt = true;
+      }
+      const box = t.parentNode;
+      t.remove();
+      if (box) {
+        updateConversationCount(box);
+      }
+    };
+    // Meldung wie Thunderbird; bis 162 fehlen dort die Fluent-Texte, dann eigene mit gleichem Wortlaut
+    const archiveError = async (error, fluent) => {
+      const id = archiveErrorId(error?.result, Cr.NS_MSG_ERROR_FOLDER_MISSING);
+      let title, text;
+      if (fluent) {
+        try {
+          [title, text] = await win.document.l10n.formatValues(["archive-message-error-title", id]);
+        } catch {} // gewollt: ohne die Texte gelten die eigenen
+      }
+      // (nicht blockierend: ein Dialog mitten in diesem Ablauf hielte ihn samt allem, was darauf wartet, an)
+      const owner = win.closed ? Services.wm.getMostRecentWindow("mail:3pane") : win;
+      Services.prompt.asyncAlert(owner.browsingContext.top, Services.prompt.MODAL_TYPE_WINDOW, title || tr("Archive message error"),
+        text || tr(id == "archive-folder-missing"
+          ? "The archives folder for this identity could not be found. Select a different folder and try again."
+          : "The selected messages could not be archived."));
+    };
+    // Die Karte geht erst, wenn das Archivieren gelungen ist. Solange sie steht, tun Löschen usw. auf ihr nichts;
+    // die Sperre fängt ein Entf ab, falls die Konversation inzwischen neu gebaut wurde (nie die Auswahl der Liste)
+    const awaitArchive = async (t, hdr, result, fluent) => {
+      const key = mailKey(hdr);
+      const locked = !conv.gesperrt && t.classList.contains("mc-selected");
+      conv.archiving.add(key);
+      if (locked) {
+        conv.gesperrt = true;
+      }
+      refreshCommands();
+      let error = null;
+      try {
+        await result;
+      } catch (e) {
+        error = e || new Error("Archive failed");
+        log("card command error", "cmd_archive", e);
+      }
+      conv.archiving.delete(key);
+      // die Konversation kann inzwischen neu gebaut sein: dann gilt die neue Karte derselben Mail
+      const card = t.isConnected ? t : [...(conv.box?.isConnected ? conv.box.querySelectorAll(".mc-conv-card") : [])]
+        .find(c => c.__mcHdr?.folder && mailKey(c.__mcHdr) == key);
+      if (!error) {
+        dropCard(card || t);
+      } else if (locked && card?.classList.contains("mc-selected")) {
+        conv.gesperrt = false;
+      }
+      // (Tab oder Fenster inzwischen zu: die Meldung kommt trotzdem)
+      if (!win.closed) {
+        refreshCommands();
+      }
+      if (error) {
+        await archiveError(error, fluent);
+      }
     };
     const cardRun = (command, t, args) => {
       if (!cardEnabled(command, t)) {
@@ -525,9 +595,14 @@ class EnhancerMailliste {
             // ältere Fassung (ESR): msgWindow, sonst gäbe es dort kein Rückgängig
             archiver.interactive = true;
             archiver.msgWindow = msgWindow;
-            archiver.archiveMessages([hdr]);
-            gone = true;
-            break;
+            const fluent = !("oncomplete" in archiver);
+            const result = archiveResult(archiver, [hdr]);
+            if (!result) {
+              gone = true;
+              break;
+            }
+            awaitArchive(t, hdr, result, fluent).catch(e => log("card command error", command, e));
+            return;
           }
           case "cmd_moveMessage":
           case "cmd_copyMessage":
@@ -623,17 +698,9 @@ class EnhancerMailliste {
         return;
       }
       if (gone) {
-        // Rahmen weg, kein Sprung auf die Nachbarkarte; bis zur nächsten Wahl wirken
-        // Löschen, Archivieren, Verschieben und Spam auf nichts (Vorgabe designer)
-        if (t.classList.contains("mc-selected")) {
-          conv.gesperrt = true;
-        }
-        const box = t.parentNode;
-        t.remove();
-        updateConversationCount(box);
+        dropCard(t);
       }
-      conv.refreshToolbar();
-      win.top?.goUpdateCommand?.("cmd_delete");
+      refreshCommands();
     };
     if (ctxPopup && !ctxPopup.__mcCardMenu) {
       ctxPopup.__mcCardMenu = true;

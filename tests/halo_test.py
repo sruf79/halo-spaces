@@ -13312,6 +13312,19 @@ def menu_checks(m, results):
             out.shown = !!item && !item.hidden; out.first = firstShown()?.id; out.label = item?.getAttribute("label");
             if (out.shown) item.click(); else P.hidePopup();
             await ruhig(400); out.called = called;
+            // ohne Netz: „Send“ fragt wie Thunderbird (goOnlineToSendMessages), sendet nicht direkt
+            const realMgr = Object.getOwnPropertyDescriptor(top, "MailOfflineMgr"), mgr = top.MailOfflineMgr;
+            let online = 0;
+            try {
+              top.MailOfflineMgr = { isOnline: () => false, goOnlineToSendMessages: () => { online++; } };
+              out.offlineOpen = await openContext();
+              const item2 = ad.getElementById("mcContextSendOutbox");
+              if (item2 && !item2.hidden) item2.click(); else P.hidePopup();
+              await ruhig(400); out.onlineAsked = online; out.calledOffline = called;
+            } finally {
+              if (realMgr) Object.defineProperty(top, "MailOfflineMgr", realMgr); else delete top.MailOfflineMgr;
+              if (mgr && top.MailOfflineMgr !== mgr) top.MailOfflineMgr = mgr;
+            }
           } finally {
             top.SendUnsentMessages = real;
             if (P.state == "open") P.hidePopup();
@@ -13321,9 +13334,10 @@ def menu_checks(m, results):
           out.made = made;   // (ein neu angelegter Postausgang bleibt wie Thunderbirds eigener)
           return out;""")
         ok = (res.get("normal") == "open" and res.get("normalShown") is False and res.get("outbox") == "open" and res.get("shown") is True
-              and res.get("first") == "mcContextSendOutbox" and res.get("label") == "Send" and res.get("called") == 1)
+              and res.get("first") == "mcContextSendOutbox" and res.get("label") == "Send" and res.get("called") == 1
+              and res.get("offlineOpen") == "open" and res.get("onlineAsked") == 1 and res.get("calledOffline") == 1)
         return ok, f"{res}"
-    check("Kontextmenü Mailliste: im Postausgang steht „Send“ ganz oben und sendet die wartenden Mails, in anderen Ordnern nicht", context_send_outbox, results)
+    check("Kontextmenü Mailliste: im Postausgang steht „Send“ ganz oben und sendet die wartenden Mails (ohne Netz fragt es „online gehen?“), in anderen Ordnern nicht", context_send_outbox, results)
 
     def context_no_icons():
         # Kontextmenü der Mailliste ohne Symbole und mit einer Textspalte: Steht ein angehakter Eintrag im Menü (Watch/Ignore

@@ -1715,6 +1715,24 @@ def take_shots(m, folder, scheme):
     except Exception as e:
         fehlt("chat", e)
 
+    # d) Mail mit Innenmaß 1500 × 900 (Bild „mail“ hat das Außenmaß 1500 × 900); hat das Fenster dabei schon dieses
+    # Innenmaß, ist „mail“ das Bild und es gibt kein eigenes
+    try:
+        r = zjs("""await groesse(1500, 900); await toMail();
+          const vor = [w.innerWidth, w.innerHeight];
+          if (vor[0] == 1500 && vor[1] == 900) return { gleich: true };
+          for (let i = 0; i < 3 && (w.innerWidth != 1500 || w.innerHeight != 900); i++)
+            await groesse(1500 + w.outerWidth - w.innerWidth, 900 + w.outerHeight - w.innerHeight);
+          if (w.innerWidth != 1500 || w.innerHeight != 900)
+            throw new Error(`Innenmaß ${w.innerWidth}x${w.innerHeight} statt 1500x900 (außen ${w.outerWidth}x${w.outerHeight}, Bildschirm ${w.screen.availWidth}x${w.screen.availHeight})`);
+          await toMail(); await ruhig(600); return { vor };""")
+        if r.get("gleich"):
+            print("Bild mail-1500: kein eigenes Bild, „mail“ hat schon das Innenmaß 1500x900", flush=True)
+        else:
+            bild("mail-1500", f" (Innenmaß 1500x900, Bild „mail“: {r['vor'][0]}x{r['vor'][1]})")
+    except Exception as e:
+        fehlt("mail-1500", e)
+
 
 # Testkontakt (example.invalid) im persönlichen Adressbuch anlegen und bearbeiten
 ADDRESS_EDIT_JS = r"""

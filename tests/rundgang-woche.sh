@@ -6,7 +6,8 @@ export HALO_LAUF=rundgang
 # tests/rundgang_vergleich.py gegen den häufigsten Wert und den vorigen
 # Rundgang und lässt Claude (Auftrag tests/rundgang-auftrag.md) Ausreißer ins
 # Board tragen, den Bericht schreiben und die Ergebnisseite aktualisieren.
-# Gestartet vom LaunchAgent at.halo-spaces.rundgang samstags 22:15; die Datei
+# Gestartet vom LaunchAgent at.halo-spaces.rundgang sonntags 08:30, Ersatzplatz montags 08:30 (Maintainer 29.12.2026
+# „P4“, Wochenplan Entscheidung 1: läuft am Montag nur, wenn der Sonntag nicht gelaufen ist); die Datei
 # wird wie die anderen Läufe nach ~/.config/halo-spaces/ kopiert.
 #   rundgang-woche.sh [--trocken] [--only <ids>] [<Repo-Ordner>]
 #   --trocken    Rundgang und Vergleich, aber kein Claude (kein Board, kein Bericht)
@@ -47,9 +48,9 @@ FERTIG=$DIR/$TAG-rundgang.fertig
 LOCK=$DIR/rundgang.lock
 KENNZAHLEN=$HOME/halo-aufgaben/rundgang-kennzahlen.json
 START=$(date +%s)
-SPAETESTENS=$(date -j -v23H -v30M -v0S +%s)  # nach 23:30 nicht mehr anfangen (Nachtlauf 01:30)
+SPAETESTENS=$(date -j -v10H -v30M -v0S +%s)  # nach 10:30 nicht mehr anfangen (letzter Beginn, Wochenplan Entscheidung 1)
 HART=$(( START + 9 * 3600 ))                  # claude spätestens nach 9 Stunden beenden (Probelauf)
-# abends gestartet: spätestens 01:15 beenden, damit um 01:30 nichts mehr läuft (Maintainer 15.11.2026, AGENTS.md)
+# morgens gestartet (08:30): die Abendregel unten (Ende 00:30) greift nur bei einem Start nach 12 Uhr
 [[ -n $ONLY ]] || (( $(date +%H) < 12 )) || HART=$(date -j -v+1d -v0H -v30M -v0S +%s)   # Ende spätestens 00:30 (Maintainer 26.11.2026 „1. ja“, Plan Z6; vorher 01:15)
 PORT_HELL=2853 PORT_DUNKEL=2854
 # zeit, log, push (Zeile aufs iPhone) und belegt: gemeinsam mit den anderen Läufen
@@ -87,6 +88,24 @@ json.dump(d[-60:], open(p, "w"), indent=1, ensure_ascii=False)
 EOF
 }
 
+# Ersatzplatz Montag 08:30 (Wochenplan Entscheidung 1): ist der Sonntag gelaufen (Zeile in den Kennzahlen mit einem anderen
+# Status als „ausgelassen“), tut der Montag nichts; fehlt die Zeile oder war er ausgelassen, läuft er. Probelauf nie betroffen.
+# rundgang_sonntag_gelaufen <Kennzahlen-Datei> <Tag des Sonntags>: Rückgabe 0 = gelaufen
+rundgang_sonntag_gelaufen() {
+  python3 -I - "$1" "$2" <<'PY'
+import json, sys
+try:
+    d = json.load(open(sys.argv[1]))
+except (OSError, ValueError):
+    sys.exit(1)
+sys.exit(0 if any(x.get("datum") == sys.argv[2] and x.get("status") != "ausgelassen" for x in d) else 1)
+PY
+}
+if [[ -z $ONLY && -z $TROCKEN && $(date +%u) == 1 ]] && rundgang_sonntag_gelaufen $KENNZAHLEN $(date -j -v-1d +%F); then
+  log "Rundgang: Sonntag ist gelaufen – Ersatzplatz Montag entfällt"
+  exit 0
+fi
+
 # Pause: eine Datei, ~/halo-nacht/pausen.txt (tests/lauf-hilfen.zsh)
 if pause_start rundgang; then
   notbericht "pausiert" "Pause $PAUSE_GRUND"
@@ -102,13 +121,14 @@ trap 'rm -f $LOCK' EXIT
 
 # Warten, bis neon frei ist: Nachtlauf, Wochen- und Doku-Prüfung, CI,
 # Testläufe, andere Sitzungen in einer Runde (belegt() aus lauf-hilfen.zsh).
-# Spätester Start 23:30, sonst auslassen.
+# Spätester Start 10:30, sonst auslassen. Eine Claude-Sitzung, die nur im Repo arbeitet, hält ihn nicht auf: er arbeitet in
+# eigenem Checkout (~/halo-tour/stand); harte Signale (CI, Testläufe, Thunderbird, Ports, VM, Release) zählen weiter.
 belegt_rundgang() {
   local l
   for l in lauf:Nachtlauf woche:Wochenprüfung doku:Doku-Prüfung; do
     [[ -e $DIR/${l%%:*}.lock ]] && kill -0 $(<$DIR/${l%%:*}.lock) 2>/dev/null && { print ${l#*:}; return 0 }
   done
-  belegt
+  BELEGT_OHNE_SITZUNG=1 BELEGT_OHNE_REPO=1 belegt
 }
 # Probelauf (--only) wird von Hand gestartet: nicht auf Sitzungen warten, nur
 # nicht neben CI oder anderen Testläufen
@@ -126,10 +146,10 @@ fi
 while GRUND=$(belegt_rundgang); do
   [[ -z $ONLY && $GRUND == (Thunderbird\ mit\ Marionette*|Marionette-Port*) ]] && verwaiste_tb_beenden >/dev/null
   if (( $(date +%s) >= SPAETESTENS )); then
-    log "Rundgang ausgelassen (23:30 erreicht): $GRUND"
-    notbericht "ausgelassen" "bis 23:30 belegt: $GRUND"
+    log "Rundgang ausgelassen (10:30 erreicht): $GRUND"
+    notbericht "ausgelassen" "bis 10:30 belegt: $GRUND"
     kennzahl ausgelassen "{\"grund\": $(print -r -- $GRUND | python3 -c 'import json,sys; print(json.dumps(sys.stdin.read().strip()))')}"
-    push "Design-Rundgang $TAG ausgelassen: bis 23:30 belegt ($GRUND)"
+    push "Design-Rundgang $TAG ausgelassen: bis 10:30 belegt ($GRUND)"
     exit 0
   fi
   log "Rundgang wartet: $GRUND"

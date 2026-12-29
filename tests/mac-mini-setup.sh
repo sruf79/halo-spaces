@@ -810,7 +810,7 @@ EOF
 # Läufe als LaunchAgents (tests/MAC-MINI.md Abschnitte 13–18): Nachtlauf jede
 # Nacht 01:30, CI-Wächter und Bilder-Eingang alle 15 Minuten, Wochenprüfung dienstags 06:00,
 # Doku-Prüfung samstags 08:00 (wochenpruefung.sh --doku), Design-Rundgang
-# samstags 22:15 (rundgang-woche.sh). Die
+# sonntags 08:30, Ersatz montags 08:30 (rundgang-woche.sh). Die
 # Skripte werden mit lauf-hilfen.zsh nach ~/.config/halo-spaces/ kopiert
 # (außerhalb des Checkouts, die Läufe ändern ihn).
 AG_DIR=$HOME/.config/halo-spaces
@@ -993,8 +993,11 @@ VDEOF
   fi
   pruefe_agent "Design-Rundgang" at.halo-spaces.rundgang rundgang-woche.sh $HOME/Library/Logs/halo-rundgang.log \
     '<key>StartCalendarInterval</key>
-  <dict><key>Weekday</key><integer>6</integer><key>Hour</key><integer>22</integer><key>Minute</key><integer>15</integer></dict>' \
-    rundgang "samstags 22:15, Ablage ~/halo-tour, Berichte in ~/halo-berichte"
+  <array>
+    <dict><key>Weekday</key><integer>0</integer><key>Hour</key><integer>8</integer><key>Minute</key><integer>30</integer></dict>
+    <dict><key>Weekday</key><integer>1</integer><key>Hour</key><integer>8</integer><key>Minute</key><integer>30</integer></dict>
+  </array>' \
+    rundgang "sonntags 08:30, Ersatz montags 08:30 (nur wenn der Sonntag ausfiel), Ablage ~/halo-tour, Berichte in ~/halo-berichte"
   # Bildschirmaufnahme im LaunchAgent: der Rundgang hält beim Start fest, ob er
   # aufnehmen darf (Popups per screencapture -l)
   local ba=$HOME/halo-tour/bildschirmaufnahme.txt

@@ -60,6 +60,8 @@ class Marionette:
         # nie endlos warten: ein Befehl darf höchstens 11 Minuten dauern (--perf)
         self.sock.settimeout(660)
         self.id = 0
+        # angefangene Antwort bleibt hier liegen, wenn das Warten abläuft (sonst wäre der Strom danach verschoben)
+        self._buf = b""
         self._read()
         self.cmd("WebDriver:NewSession", {"capabilities": capabilities or {}})
         self.cmd("Marionette:SetContext", {"value": "chrome"})
@@ -71,27 +73,39 @@ class Marionette:
         return chunk
 
     def _read(self):
-        buf = b""
-        while b":" not in buf:
-            buf += self._recv(1)
-        n, rest = buf.split(b":", 1)
-        n = int(n)
+        while b":" not in self._buf:
+            self._buf += self._recv(1)
+        kopf, rest = self._buf.split(b":", 1)
+        n = int(kopf)
         while len(rest) < n:
             rest += self._recv(n - len(rest))
-        return json.loads(rest)
+            self._buf = kopf + b":" + rest
+        self._buf = rest[n:]
+        return json.loads(rest[:n])
 
-    def cmd(self, name, params=None):
+    def cmd(self, name, params=None, frist=None):
+        # frist: höchstens so viele Sekunden auf diese Antwort warten (sonst socket.timeout); die verspätete Antwort
+        # verwirft der nächste Befehl an ihrer Nummer. Ohne diesen Abgleich bekam nach einem abgelaufenen Befehl jeder
+        # folgende die Antwort seines Vorgängers (G12-Linux-Lauf 52479648359, release 3/4: 79 Ergebnisse versetzt)
         self.id += 1
         data = json.dumps([0, self.id, name, params or {}]).encode()
         self.sock.sendall(str(len(data)).encode() + b":" + data)
-        reply = self._read()
+        if frist is not None:
+            self.sock.settimeout(frist)
+        try:
+            reply = self._read()
+            while reply[1] != self.id:  # verspätete Antwort eines abgelaufenen Befehls
+                reply = self._read()
+        finally:
+            if frist is not None:
+                self.sock.settimeout(660)
         if reply[2]:
             fehler = RuntimeError(reply[2].get("message", reply[2]))
             fehler.stapel = reply[2].get("stacktrace") or ""  # JS-Aufrufstapel (für Hinweise mit Fundstelle)
             raise fehler
         return reply[3]
 
-    def js(self, body):
+    def js(self, body, frist=None):
         # --only: Vorbereitungen außerhalb einer Prüfung kennzeichnen – ihre Meldungen in der Fehlerkonsole gehören zu
         # übersprungenen Prüfungen und zählen nicht (konsole_bewerten); späte Meldungen der gelaufenen bleiben „nach …“
         mark = konsole_setze_js("Vorbereitung (--only)") if ONLY and not IN_CHECK else ""
@@ -99,7 +113,7 @@ class Marionette:
         if FV0 != "99.0.0":  # Paket ab 99.0.0: erfundene Versionen darüber
             script = script.replace("99.0.0", FV0).replace("99.0.1", FV1)
         try:
-            return self.cmd("WebDriver:ExecuteScript", {"script": script, "args": []}).get("value")
+            return self.cmd("WebDriver:ExecuteScript", {"script": script, "args": []}, frist=frist).get("value")
         except RuntimeError as e:
             # mit --only fehlen Vorarbeiten übersprungener Prüfungen – Vorbereitungen außerhalb einer Prüfung dürfen dann scheitern
             if ONLY and not IN_CHECK:
@@ -25911,6 +25925,27 @@ LOESCH_TASTEN = {"Backspace": "", "Delete": "", "Enter": "", "Space": "
                  "ArrowRight": "", "ArrowLeft": ""}
 
 
+def fenster_ergebnis(m, frist, name="__mcHg"):
+    # Ergebnis eines im Fenster per Zeitgeber gestarteten Ablaufs abholen (Rückfragen öffnen sich dort, nicht in einem
+    # Marionette-Befehl). Jede Abfrage wartet höchstens 15 s: eine offene modale Rückfrage hielt eine Abfrage sonst bis
+    # zur Socket-Frist von 660 s an (G12-Linux-Lauf 52479648359, release 3/4: 11 Minuten in „Entf und Rücktaste auf dem
+    # Pfeil“); die verspätete Antwort verwirft Marionette.cmd an ihrer Nummer
+    res, bis_t = None, time.time() + frist
+    while time.time() < bis_t:
+        try:
+            res = m.js(f"return w.{name};", frist=15)
+        except Exception:
+            res = None
+        if isinstance(res, dict):
+            break
+        time.sleep(0.25)  # Abholen in festen Schritten wie prompt_title (Rückfrage kann Marionette kurz anhalten)
+    try:
+        m.js(f"delete w.{name}; return 1;", frist=15)
+    except Exception:
+        pass
+    return res
+
+
 def loesch_taste(m, taste, shift=False):
     k = LOESCH_TASTEN[taste]
     acts = [{"type": "keyDown", "value": k}, {"type": "keyUp", "value": k}]
@@ -25994,10 +26029,20 @@ LOESCH_JS = MAILLIST_JS + r"""
       if (annehmen) dl.acceptDialog(); else dl.cancelDialog(); return true; };
     const obs = (sub, topic) => { if (topic == "domwindowopened") sub.addEventListener("load", () => sub.setTimeout(() => fass(sub.document), 100), { once: true }); };
     Services.ww.registerNotification(obs);
+    // jede fertig geladene Rückfrage meldet sich so, egal wo sie steht (eigenes Fenster, im Fenster, im Tab)
+    const geladen = { observe: sub => { try { const doc = sub?.document || sub?.ownerDocument;
+      if (doc?.getElementById("commonDialog")?._buttons) fass(doc); } catch {} } };
+    for (const t of ["common-dialog-loaded", "tabmodal-dialog-loaded"]) Services.obs.addObserver(geladen, t);
     const { setInterval, clearInterval } = ChromeUtils.importESModule("resource://gre/modules/Timer.sys.mjs");
-    const iv = setInterval(() => { for (const doc of [d, a3.document]) { try { for (const fr of doc.querySelectorAll(".dialogFrame")) {
-      const fd = fr.contentDocument; if (fd?.getElementById("commonDialog")?._buttons) fass(fd); } } catch {} } }, 40);
-    st.ende = () => { Services.ww.unregisterNotification(obs); clearInterval(iv); };
+    // auch schon offene Rückfragen in allen Fenstern (eigene Fenster und Dialoge im Fenster, im Mail-Tab)
+    const iv = setInterval(() => { const docs = [d, a3.document];
+      for (const x of Services.wm.getEnumerator(null)) { try { docs.push(x.document); } catch {} }
+      for (const doc of new Set(docs)) { try {
+        if (doc.getElementById?.("commonDialog")?._buttons) fass(doc);
+        for (const fr of doc.querySelectorAll(".dialogFrame")) {
+          const fd = fr.contentDocument; if (fd?.getElementById("commonDialog")?._buttons) fass(fd); } } catch {} } }, 40);
+    st.ende = () => { Services.ww.unregisterNotification(obs); clearInterval(iv);
+      for (const t of ["common-dialog-loaded", "tabmodal-dialog-loaded"]) { try { Services.obs.removeObserver(geladen, t); } catch {} } };
     return st; };
   // echte Tasten (TextInputProcessor), wie die Tastatur: erreichen auch Thunderbirds Tastenkürzel (Entf → cmd_delete)
   const tastatur = () => { const tip = Cc["@mozilla.org/text-input-processor;1"].createInstance(Ci.nsITextInputProcessor);
@@ -26311,16 +26356,7 @@ def loeschen_checks(m, results):
           return out;
           })().then(r => { w.__mcHg = r; }, e => { w.__mcHg = { fehler: String(e) }; }), 0);
           return 1;""")
-            res, bis_t = None, time.time() + 150
-            while time.time() < bis_t:
-                try:
-                    res = m.js("return w.__mcHg;")
-                except Exception:
-                    res = None
-                if isinstance(res, dict):
-                    break
-                time.sleep(0.25)  # Abholen in festen Schritten wie prompt_title (Rückfrage kann Marionette kurz anhalten)
-            m.js("delete w.__mcHg; return 1;")
+            res = fenster_ergebnis(m, 150)
             if not isinstance(res, dict):
                 return False, f"kein Ergebnis aus dem Fenster: {res!r}"
         finally:
@@ -26428,8 +26464,11 @@ def loeschen_checks(m, results):
           out.taste = { n: zahl(), sel: gew(), fragen: rf.zahl };
           const zuVor = li.classList.contains("collapsed") || li.hasAttribute("collapsed");
           rf = rueckfragen(false);
+          // die Ordner-Rückfrage kommt erst nach einer Übersetzung (async) oder gar nicht: auf sie warten, statt den Abfang
+          // nach fester Zeit zu beenden – unter release (TB 162) kam sie später, blieb offen und hielt Marionette an
+          // (G12-Linux-Lauf 52479648359: 11 Minuten ohne Antwort, „Unexpected confirmEx dialog“ noch zwei Prüfungen später)
           try { tw.dispatchEvent(new a3.MouseEvent("click", { bubbles: true, cancelable: true, button: 0, detail: 1 })); await ruhig(600);
-                druck("Delete", "Delete", 46); await ruhig(1500); }
+                druck("Delete", "Delete", 46); await until(() => rf.zahl > 0, 5000); await ruhig(800); }
           finally { rf.ende(); }
           out.maus = { n: zahl(), sel: gew(), fragen: rf.zahl, ordner: root.containsChildNamed(T) && f.parent == root };
           // Abschnitt wie vorher
@@ -26440,19 +26479,13 @@ def loeschen_checks(m, results):
           try { druck("Delete", "Delete", 46); await until(() => zahl() < vorher.n, 4000); await ruhig(600); } finally { rf.ende(); }
           out.gegenprobe = { n: zahl(), weg: ![...f.messages].some(h => kurz(h) == vorher.sel) };
           return out;
-          } finally { baum.selectedIndex = -1; a3.folderPane.activeModes = aktiv0; await ruhig(300); }
+          } finally {
+            // keine Rückfrage offen lassen (eine offene hielte die folgenden Prüfungen an); zählt nicht zum Ergebnis
+            const rest = rueckfragen(false); await ruhig(400); rest.ende();
+            baum.selectedIndex = -1; a3.folderPane.activeModes = aktiv0; await ruhig(300); }
           })().then(r => { w.__mcHg = r; }, e => { w.__mcHg = { fehler: String(e) }; }), 0);
           return 1;""")
-        res, bis_t = None, time.time() + 60
-        while time.time() < bis_t:
-            try:
-                res = m.js("return w.__mcHg;")
-            except Exception:
-                res = None
-            if isinstance(res, dict):
-                break
-            time.sleep(0.25)  # Abholen in festen Schritten wie prompt_title (Rückfrage kann Marionette kurz anhalten)
-        m.js("delete w.__mcHg; return 1;")
+        res = fenster_ergebnis(m, 60)
         if not isinstance(res, dict):
             return False, f"kein Ergebnis aus dem Fenster: {res!r}"
         v, t, mo, g = res.get("vorher") or {}, res.get("taste") or {}, res.get("maus") or {}, res.get("gegenprobe") or {}

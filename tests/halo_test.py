@@ -1694,6 +1694,15 @@ def take_shots(m, folder, scheme):
         except Exception:
             pass
 
+    # c) Lesebereich ohne Mail: Ordner „Lesen“ mit Testmail, Auswahl leer
+    try:
+        zjs("await groesse(1500, 900);" + MESSAGE_JS + """
+          a3.threadTree.selectedIndex = -1;
+          await bis(() => !a3.threadTree.selectedIndices.length, "keine Mail gewählt", 4000); await ruhig(1500); return 1;""")
+        bild("mail-ohne-mail")
+    except Exception as e:
+        fehlt("mail-ohne-mail", e)
+
 
 # Testkontakt (example.invalid) im persönlichen Adressbuch anlegen und bearbeiten
 ADDRESS_EDIT_JS = r"""

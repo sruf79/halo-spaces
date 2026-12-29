@@ -450,6 +450,20 @@ function sendLaterCopyHits(hdrs, copy) {
 function sendLaterLocked(jobs, note) {
   return !!note && [...jobs].some(j => j.copy == note);
 }
+// liegen gebliebene Mails im Postausgang (Versand gescheitert): frühestens so oft erneut anstoßen
+const SEND_OUTBOX_RETRY = 5 * 60 * 1000;
+// Entscheidung, welche Mails ein erneuter Anstoß betrifft (reine Logik, Tests: tests/logik/postausgang-erneut.test.mjs).
+// mails: [{ id (Message-ID), queued (Thunderbirds zurückgehaltene Mail) }], kicks: Map Message-ID → bisherige
+// erneute Anstöße. Je Mail höchstens ein erneuter Anstoß je Programmlauf (der Fehlerdialog von Thunderbird kommt
+// bei jedem gescheiterten Versuch: erster Versuch plus ein Anstoß = höchstens zwei Fenster). Liefert die Message-IDs
+// der angestoßenen Mails, leer = nichts anstoßen
+function outboxRetryPick({ now, kicked, offline, sending, copying, mails, kicks }) {
+  if (offline || sending || copying || now - kicked < SEND_OUTBOX_RETRY) {
+    return [];
+  }
+  const waiting = mails.filter(m => !m.queued);
+  return waiting.some(m => !kicks.get(m.id)) ? waiting.map(m => m.id) : [];
+}
 const SendLater = {
   timer: null,
   // geplante Mails dieses Rechners: Kennung → { id, at, messageId (des Entwurfs), folder, origURIs, disposition,
@@ -1714,9 +1728,16 @@ const SendLater = {
       }
       if (moved) {
         sendOutboxInBackground();
+        this.kicked = Date.now(); // der erste Versuch zählt für den Abstand
+      } else if (!stopped()) {
+        this.retryOutbox();
       }
     } catch (e) {
       log("send later check error", e);
+      // (ein Fehler in den Blöcken davor überspringt den erneuten Anstoß nicht)
+      if (!stopped()) {
+        this.retryOutbox();
+      }
     } finally {
       // abgebaut: Nachweis nur noch für hier schon Abgelegtes schreiben, sonst gilt der Stand der neuen Fassung
       if (proof && (!stopped() || altSent)) {
@@ -1980,6 +2001,38 @@ const SendLater = {
   },
   outbox() {
     return this.localFolder(Ci.nsMsgFolderFlags.Queue, "Unsent Messages");
+  },
+  // Liegen gebliebene Mails im Postausgang (Versand gescheitert, Netz war weg): Thunderbirds automatischen Weg
+  // einmal erneut anstoßen, frühestens alle 5 Minuten, je Mail höchstens einmal je Programmlauf. Zurückgehaltene
+  // (Merkmal „Queued“: Thunderbirds „Später senden“, Kopien beim Planen) zählen nicht und bleiben liegen
+  kicked: 0,
+  kicks: new Map(), // Message-ID → Zahl der erneuten Anstöße in diesem Programmlauf
+  retryOutbox(now = Date.now()) {
+    try {
+      const outbox = MailServices.accounts.localFoldersServer?.rootFolder?.getFolderWithFlags(Ci.nsMsgFolderFlags.Queue);
+      if (!outbox?.getTotalMessages(false)) {
+        return false;
+      }
+      const ids = outboxRetryPick({
+        now, kicked: this.kicked, offline: Services.io.offline,
+        sending: Cc["@mozilla.org/messengercompose/sendlater;1"].getService(Ci.nsIMsgSendLater).sendingMessages,
+        // (ein Kopieren in den Postausgang läuft noch: die Mail ist noch nicht fertig abgelegt)
+        copying: [...this.hung].some(([k, v]) => v == "wait" && k.startsWith(`${outbox.URI} `)),
+        mails: [...(outbox.msgDatabase?.enumerateMessages() || [])]
+          .map(h => ({ id: h.messageId, queued: !!(h.flags & Ci.nsMsgMessageFlags.Queued) })),
+        kicks: this.kicks,
+      });
+      if (!ids.length) {
+        return false;
+      }
+      ids.forEach(id => this.kicks.set(id, (this.kicks.get(id) || 0) + 1));
+      this.kicked = now;
+      sendOutboxInBackground();
+      return true;
+    } catch (e) {
+      log("send later outbox retry error", e);
+      return false;
+    }
   },
   // Ordner der Lokalen Ordner mit diesem Merkmal, fehlt er, wird er angelegt
   localFolder(flag, name) {

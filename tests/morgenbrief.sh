@@ -32,8 +32,14 @@ export HALO_LAUF=morgenbrief
 #   jünger als 7 Tage, pruef/rot-* nur mit Fix-Commit; Umbau P2 K4)
 # Geschrieben (nur echter Lauf): ~/halo-berichte/<heute>-bericht.md, ~/halo-nacht/<heute>-morgenbrief.log,
 #   ~/halo-nacht/kontingent-tage.tsv (eine Zeile je Tag, Grundlage für vergleich-6-12.sh)
+# Empfänger (Maintainer-Anordnung 29.12.2026 „P4“, Wochenplan Entscheidung 2 und Nachtrag Abschnitt 3): der Brief geht als
+# INFO an den director; aufs iPhone gehen nur die Gründe Anmeldung, Berechtigung (Werkzeug) und Notfall; die Info-Zeilen der
+# Prüfungen fallen dort weg. Dazu täglich, auch ohne Brief: „Gestern nicht gelaufen: …“ als INFO an den director, nur wenn
+# etwas ausfiel (Sicherungsplatte fehlt, Zweig-Liste 08:15, Rundgang, Schließen nach einem Release); die Zeile steht auch im Brief.
+#   Proben: HALO_MB_PLATTE (Ordner der Sicherungsplatte, sonst /Volumes/neon.backup), HALO_MB_RUNDGANG (rundgang-kennzahlen.json),
+#   HALO_MB_BNR_LOG (board-nach-release.log).
 # Meldung: erste Zeile „Du musst heute: …“ oder „Nichts nötig“, danach höchstens 2 Zeilen und der Hinweis auf /bericht.
-# [handeln], wenn der Maintainer etwas tun muss, sonst [info]. push() macht aus Zeilenumbrüchen
+# [handeln], wenn der Maintainer etwas tun muss, sonst [info]. Beides nur noch für die Gründe oben bzw. an den director. push() macht aus Zeilenumbrüchen
 # Leerzeichen; die Zeilen werden darum mit „ / “ verbunden, der Bericht behält sie einzeln.
 # Vorprüfung (Maintainer 7.12.2026 „Variante a“, ENTSCHEIDUNGEN.md): Bericht und Meldung nur, wenn der Maintainer etwas
 # entscheiden oder tun muss (a offene Frage, b Eil-Release oder rote Prüfung nur für ihn, c Meldung „handeln“,
@@ -1060,6 +1066,44 @@ print(voll(einfach(aufgaben[0], 160)) if aufgaben else ("Tests: " + tests if rot
 print("Bericht in der Sitzung neon mit /bericht öffnen")
 '
 
+# --- „Gestern nicht gelaufen“ (Maintainer 29.12.2026 „P4“, Wochenplan Entscheidung 2): eine Nachricht an den director an jedem
+# Tag, an dem etwas ausfiel, auch wenn kein Brief entsteht; gibt es einen Brief, steht die Zeile dort zusätzlich. Belege je
+# Aufgabe: Platte unter /Volumes lesbar (Time Machine, stündlich; „Sicherungsplatte fehlt“), Marke des Zweig-Wächters (08:15),
+# Kennzahl „ausgelassen“ des Rundgangs für gestern, Zeile „Board nach Release <Tag>“ im Protokoll des Schließens für jedes
+# Release seit dem letzten Brief. Fehlt ein Beleg-Ordner oder eine Beleg-Datei ganz (Dienst nie eingerichtet), wird sie nicht
+# bewertet, wie bei der Marke des Zweig-Wächters. Ohne Netz im Trockenlauf; nur lesend, ändert Brief und Vorprüfung nie.
+typeset -a NICHT_GELAUFEN
+GESTERN_NG=$(date -j -v-1d -f %F $HEUTE +%F 2>/dev/null)
+NG_PLATTE=${HALO_MB_PLATTE:-/Volumes/neon.backup}
+[[ -d $NG_PLATTE && -r $NG_PLATTE ]] || NICHT_GELAUFEN+=("Sicherungsplatte fehlt (Time Machine, ${NG_PLATTE:t} nicht eingehängt oder nicht lesbar)")
+[[ -n $ZW_FEHLER ]] && NICHT_GELAUFEN+=("${ZW_FEHLER%%, Zweige heute*}")
+NG_RUNDGANG=${HALO_MB_RUNDGANG:-$HOME/halo-aufgaben/rundgang-kennzahlen.json}
+if [[ -r $NG_RUNDGANG && -n $GESTERN_NG ]] && python3 -X utf8 -I -c '
+import json, sys
+d = json.load(open(sys.argv[1]))
+sys.exit(0 if any(x.get("datum") == sys.argv[2] and x.get("status") == "ausgelassen" for x in d) else 1)' $NG_RUNDGANG $GESTERN_NG 2>/dev/null; then
+  NICHT_GELAUFEN+=("Rundgang am $GESTERN_NG ausgelassen (Ersatzplatz Montag 08:30)")
+fi
+NG_BNR=${HALO_MB_BNR_LOG:-$NACHT/board-nach-release.log}
+if [[ -n $REL_JSON && -r $NG_BNR ]]; then
+  for ngt in ${(f)"$(print -r -- $REL_JSON | SEIT=$T[SEIT] python3 -X utf8 -I -c '
+import os, sys, json, datetime as dt
+seit = dt.datetime.fromisoformat(os.environ["SEIT"])
+for x in json.load(sys.stdin):
+    if not x.get("isDraft") and dt.datetime.fromisoformat(x["publishedAt"].replace("Z", "+00:00")) > seit: print(x["tagName"])
+' 2>/dev/null)"}; do
+    grep -qF "Board nach Release $ngt " $NG_BNR || NICHT_GELAUFEN+=("Schließen nach $ngt nicht gelaufen (keine Zeile im Protokoll des Schließens)")
+  done
+fi
+(( $#NICHT_GELAUFEN )) && INFO+=("Gestern nicht gelaufen: ${(j:; :)NICHT_GELAUFEN}")
+if (( $#NICHT_GELAUFEN )); then
+  if [[ -n $TROCKEN ]]; then print -r -- "Gestern nicht gelaufen: ${(j:; :)NICHT_GELAUFEN}"
+  else
+    HALO_NEON_SITZUNG=director an_neon "INFO Gestern nicht gelaufen ($HEUTE): ${(j:; :)NICHT_GELAUFEN}" morgenbrief 2>/dev/null \
+      && log "Gestern nicht gelaufen: ${(j:; :)NICHT_GELAUFEN} (an den director)" || log "Gestern nicht gelaufen: Zustellung an den director gescheitert: ${(j:; :)NICHT_GELAUFEN}"
+  fi
+fi
+
 ART=info; (( $#HANDELN )) && ART=handeln
 AUSGABE=$BERICHTE/$HEUTE-bericht.md
 [[ -n $TROCKEN ]] && AUSGABE=${HALO_MB_AUSGABE:-}
@@ -1238,10 +1282,18 @@ if [[ -n $WOCHENENDE && $ART == info ]]; then
   else log "Wochenende – nichts Auffälliges, keine Meldung (Bericht geschrieben)"; fi
   exit 0
 fi
-# handeln.log nur um neue Gründe ergänzen: Gründe aus handeln.log sind dort schon gezählt (Pflichtzeit-Messung)
-if [[ $ART == handeln && $#HANDELN_NEU -eq 0 ]]; then
-  HALO_HANDELN_LOG=/dev/null push "$TEXT" morgenbrief handeln
-else
-  push "$TEXT" morgenbrief $ART
+# Empfänger (Maintainer 29.12.2026 „P4“): der Brief geht als INFO an den director; aufs iPhone nur die Gründe Anmeldung,
+# Berechtigung (Werkzeug) und Notfall, ohne die Info-Zeilen der Prüfungen. Gründe aus handeln.log sind dort schon gezählt
+# (Pflichtzeit-Messung): handeln.log nur um neue Gründe ergänzen.
+IPHONE=(${(M)HANDELN:#(Anmeldung:|Werkzeug:|Notfall-Pause|Möglicher Notfall)*})
+if (( $#IPHONE )); then
+  IPHONE_TEXT="Morgenbrief ${HEUTE[9,10]}.${HEUTE[6,7]}.: Du musst heute: ${(j: / :)IPHONE}"
+  if [[ $#HANDELN_NEU -eq 0 ]]; then
+    HALO_HANDELN_LOG=/dev/null push "$IPHONE_TEXT" morgenbrief handeln
+  else
+    push "$IPHONE_TEXT" morgenbrief handeln
+  fi
 fi
+HALO_NEON_SITZUNG=director an_neon "INFO $TEXT" morgenbrief 2>/dev/null \
+  || log "Morgenbrief: Zustellung an den director gescheitert"
 exit 0

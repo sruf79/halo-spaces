@@ -45627,43 +45627,56 @@ Neu
         # endgültig; Fokus auf der Ordnerliste: Entf fragt nach dem Ordner (abgebrochen), Ordner und Mails bleiben.
         # Mutation: wäre die Mailliste (oder die ganze Ordnerliste) eine Zone, bliebe die Mail liegen bzw. käme keine
         # Ordner-Rückfrage: rot. (Schnellfilter nicht: halo.spaces zeigt die Schnellfilter-Leiste nie, hookUnreadFilter)
+        # Ablauf im Fenster, Tasten über nsITextInputProcessor je in einem eigenen Zeitgeber-Schritt (wie „Entf und
+        # Rücktaste auf dem Pfeil“, 11be12b4): Umschalt+Entf öffnet Thunderbirds Rückfrage synchron. Kam die Taste über
+        # Marionette (PerformActions), stand die Rückfrage mitten in einem Marionette-Befehl und der Befehl antwortete bis
+        # zur Socket-Frist nicht (G12-Linux-Lauf 52479648359, esr und beta: „timed out“ nach 668 bzw. 669 s, davon 8 s
+        # eigene Wartezeit). Ergebnis danach in w.__mcHg abholen
         try:
-            res = m.js(LOESCH_GP_JS + r"""
+            m.js(LOESCH_GP_JS + r"""
+              w.__mcHg = null;
+              w.setTimeout(() => (async () => {
               const a3 = await toMail(), ad = a3.document;
               const ids = await neueMails(3, "Listenprobe");
               a3.displayFolder(probe.URI); await ruhig(800);
               await waehle(a3, ids[0]);
               const body = a3.threadTree.table.body;
               w.focus(); a3.focus(); body.focus(); await ruhig(200);
-              rueckfragen("cancel"); tasten(a3, "#threadTree"); w.__mcLoeschIds = ids;
-              return { ids, warn: Services.prefs.getBoolPref("mail.warn_on_shift_delete", true), fokus: a3.threadTree.contains(ad.activeElement), wo: wo(ids[0]) };""")
-            ids, warn = res["ids"], res["warn"]
-            loesch_taste(m, "Backspace")
-            rueck = m.js(LOESCH_GP_JS + r"""
-              const ids = w.__mcLoeschIds;
+              rueckfragen("cancel"); tasten(a3, "#threadTree");
+              const tip = Cc["@mozilla.org/text-input-processor;1"].createInstance(Ci.nsITextInputProcessor);
+              tip.beginInputTransactionForTests(w);
+              const ev = (key, code, keyCode) => new w.KeyboardEvent("", { key, code, keyCode });
+              // eigener Zeitgeber-Schritt: eine synchrone Rückfrage läuft dann nicht in einem Promise-Schritt
+              const taste = (key, code, keyCode, shift = false) => new Promise(fertig => w.setTimeout(() => {
+                try { const um = ev("Shift", "ShiftLeft", 16), e = ev(key, code, keyCode);
+                      if (shift) tip.keydown(um); tip.keydown(e); tip.keyup(e); if (shift) tip.keyup(um); }
+                finally { fertig(); } }, 0));
+              const res = { ids, warn: Services.prefs.getBoolPref("mail.warn_on_shift_delete", true), fokus: a3.threadTree.contains(ad.activeElement), wo: wo(ids[0]) };
+              await taste("Backspace", "Backspace", 8);
               await until(() => !wo(ids[0]).probe && wo(ids[0]).trash, 6000); await ruhig(400);
-              return { wo: wo(ids[0]), rueck: w.__mcRueck.n };""")
-            m.js(LOESCH_GP_JS + r"""
-              const a3 = tm.currentAbout3Pane, ids = w.__mcLoeschIds;
+              const rueck = { wo: wo(ids[0]), rueck: w.__mcRueck.n };
               await waehle(a3, ids[1]); w.focus(); a3.focus(); a3.threadTree.table.body.focus(); await ruhig(200);
-              w.__mcRueck.antwort = "accept"; return 1;""")
-            loesch_taste(m, "Delete", shift=True)
-            umschalt = m.js(LOESCH_GP_JS + r"""
-              const ids = w.__mcLoeschIds;
+              w.__mcRueck.antwort = "accept";
+              await taste("Delete", "Delete", 46, true);
               await until(() => !wo(ids[1]).probe, 6000); await ruhig(600);
-              const out = { wo: wo(ids[1]), rueck: w.__mcRueck.n };
+              const umschalt = { wo: wo(ids[1]), rueck: w.__mcRueck.n };
               w.__mcRueck.antwort = "cancel"; w.__mcRueck.n = 0; w.__mcRueck.texte = [];
-              const a3 = tm.currentAbout3Pane, ad = a3.document, tree = ad.getElementById("folderTree");
+              const tree = ad.getElementById("folderTree");
               w.focus(); a3.focus(); tree.focus(); await ruhig(200);
-              out.baum = { fokus: ad.activeElement == tree, ordner: tree.selectedRow?.uri == probe.URI };
-              return out;""")
-            loesch_taste(m, "Delete")
-            ordner = m.js(LOESCH_GP_JS + r"""
-              const ids = w.__mcLoeschIds;
+              umschalt.baum = { fokus: ad.activeElement == tree, ordner: tree.selectedRow?.uri == probe.URI };
+              await taste("Delete", "Delete", 46);
               await bis(() => w.__mcRueck.n > 0, "Ordner-Rückfrage", 5000); await ruhig(500);
-              return { rueck: w.__mcRueck.n, texte: w.__mcRueck.texte, da: lroot.containsChildNamed("Loeschprobe"), wo: wo(ids[2]), tasten: w.__mcTasten };""")
+              const ordner = { rueck: w.__mcRueck.n, texte: w.__mcRueck.texte, da: lroot.containsChildNamed("Loeschprobe"), wo: wo(ids[2]), tasten: w.__mcTasten };
+              return { res, rueck, umschalt, ordner };
+              })().then(r => { w.__mcHg = r; }, e => { w.__mcHg = { fehler: String(e) }; }), 0);
+              return 1;""")
+            alles = fenster_ergebnis(m, 90)
         finally:
             m.js(LOESCH_ENDE_JS)
+        if not isinstance(alles, dict) or "res" not in alles:
+            return False, f"kein Ergebnis aus dem Fenster: {alles!r}"
+        res, rueck, umschalt, ordner = alles["res"], alles["rueck"], alles["umschalt"], alles["ordner"]
+        warn = res["warn"]
         ok = (res["fokus"] and res["wo"] == {"probe": True, "trash": False}
               and rueck["wo"] == {"probe": False, "trash": True} and rueck["rueck"] == 0
               and umschalt["wo"] == {"probe": False, "trash": False} and umschalt["rueck"] == (1 if warn else 0)

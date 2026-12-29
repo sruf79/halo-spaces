@@ -1147,8 +1147,9 @@ open(sys.argv[3], "w").write(str(p.pid))' $2 $3 $N/abnahme-abend.pid zsh $abj $1
   fi
   [[ -z $abj_lebt && $abj_hm > 0629 && $abj_hm < 2300 && -s $N/abnahme-abend-melden.txt ]] && abj_start --abend-melden $N/abnahme-abend-zusatz.out a
 fi
-# Stand-Abgleich nach jedem Push (tests/board-stand.zsh --wenn-neu): entfällt (Maintainer-Anordnung 29.12.2026 „P4“, Wochenplan
-# Entscheidung 5; er lieferte seit spätestens 16.12. nichts, sein Nachfolger ist „Status folgt der Lage“ in der Schleife)
+# Stand-Abgleich nach jedem Push auf main (Board-Pflege, Maintainer 8.12.2026 Punkt 1): tests/board-stand.zsh --wenn-neu ist
+# still, solange origin/main unverändert ist; läuft im Hintergrund (Leitstand wartet nicht), Protokoll board-stand.log
+[[ -r $HIER/board-stand.zsh ]] && { HALO_NACHT_DIR=$N zsh $HIER/board-stand.zsh --wenn-neu $REPO >> $N/board-stand.log 2>&1 </dev/null &! }
 
 # --- nach sruf79/halo-status: immer genau ein Commit (force-push), nur solange das Repo privat ist ---
 privat() { [[ $(gh repo view $STATUS_REPO --json visibility --jq .visibility 2>/dev/null) == PRIVATE ]] }

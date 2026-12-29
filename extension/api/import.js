@@ -467,6 +467,112 @@ const PstImport = {
   esc(v) {
     return String(v ?? "").replace(/\\/g, "\\\\").replace(/;/g, "\\;").replace(/,/g, "\\,").replace(/\r?\n/g, "\\n");
   },
+  // reiner Text aus RTF (Outlook speichert manchen Text nur so). Ohne Formatierung; Tabellen der Schriften, Farben
+  // und Vorlagen, Bilder und alle „\*“-Gruppen fallen weg. Wirft nie: Unlesbares ergibt ""
+  rtfText(rtf) {
+    rtf = String(rtf || "");
+    if (!rtf.startsWith("{\\rtf") || rtf.length > 5e6) {
+      return "";
+    }
+    const SKIP = new Set(["fonttbl", "colortbl", "stylesheet", "info", "pict", "object", "header", "footer", "headerl",
+      "headerr", "headerf", "footerl", "footerr", "footerf", "generator", "listtable", "listoverridetable", "rsidtbl",
+      "themedata", "colorschememapping", "datastore", "latentstyles", "xmlnstbl", "fldinst"]);
+    const SIGN = { par: "\n", line: "\n", sect: "\n", row: "\n", tab: "\t", cell: "\t", emdash: "—", endash: "–",
+      lquote: "‘", rquote: "’", ldblquote: "“", rdblquote: "”", bullet: "•" };
+    // Windows-1252 für 0x80–0x9F (Anführungszeichen, Gedankenstriche, Euro), sonst Latin-1
+    const W = "€\u0081‚ƒ„…†‡ˆ‰Š‹Œ\u008dŽ\u008f\u0090‘’“”•–—˜™š›œ\u009džŸ";
+    const out = [], stack = [];
+    let skip = false, off = false, uc = 1, drop = 0, cp = "windows-1252", bytes = [];
+    // gesammelte \'xx-Bytes im Zeichensatz der Datei (auch Mehrbyte-Zeichensätze)
+    const flush = () => {
+      if (!bytes.length) {
+        return;
+      }
+      let t;
+      try {
+        t = new TextDecoder(cp).decode(new Uint8Array(bytes));
+      } catch {
+        // gewollt: kein TextDecoder oder unbekannter Zeichensatz → Windows-1252 von Hand (0x80–0x9F), sonst Latin-1
+        t = bytes.map(b => (b >= 0x80 && b <= 0x9f ? W[b - 0x80] : String.fromCharCode(b))).join("");
+      }
+      out.push(t);
+      bytes = [];
+    };
+    const re = /\\([a-zA-Z]+)(-?\d+)? ?|\\'([0-9a-fA-F]{2})|\\([^a-zA-Z'])|([{}])|[\r\n]+|([^\\{}\r\n]+)/g;
+    for (let m; (m = re.exec(rtf));) {
+      const [, word, num, hex, sym, brace, text] = m;
+      if (brace == "{") {
+        flush();
+        stack.push([skip, off, uc]);
+      } else if (brace == "}") {
+        flush();
+        [skip, off, uc] = stack.pop() || [false, false, 1];
+      } else if (word) {
+        if (word == "bin") {
+          break; // Rohdaten: Klammern zählen danach nicht mehr – aufhören, das Bisherige gilt
+        }
+        if (SKIP.has(word)) {
+          skip = true;
+        } else if (word == "htmlrtf") {
+          off = num !== "0"; // in RTF verpacktes HTML: Teile nur für die RTF-Anzeige auslassen
+        } else if (word == "ansicpg" && num) {
+          cp = `windows-${num}`;
+        } else if (word == "uc" && num) {
+          uc = Math.max(0, +num);
+        } else if (word == "u" && num) {
+          flush();
+          if (!skip && !off) {
+            out.push(String.fromCharCode(+num < 0 ? +num + 65536 : +num));
+          }
+          drop = uc; // so viele Ersatzzeichen folgen
+        } else if (SIGN[word] && !skip && !off) {
+          flush();
+          out.push(SIGN[word]);
+        }
+      } else if (hex) {
+        if (drop) {
+          drop--;
+        } else if (!skip && !off) {
+          bytes.push(parseInt(hex, 16));
+        }
+      } else if (sym) {
+        if (sym == "*") {
+          skip = true;
+        } else if (!skip && !off) {
+          flush();
+          out.push(sym == "~" ? " " : sym == "\n" || sym == "\r" ? "\n" : "\\{}".includes(sym) ? sym : "");
+        }
+      } else if (text && !skip && !off) {
+        flush();
+        const cut = Math.min(drop, text.length);
+        drop -= cut;
+        out.push(text.slice(cut));
+      }
+    }
+    flush();
+    return out.join("").replace(/[ \t]+\n/g, "\n").replace(/\n{3,}/g, "\n\n").trim();
+  },
+  // Text eines Elements: der reine Text, sonst aus dem RTF
+  plain(msg) {
+    const text = msg.body == null ? "" : String(msg.body);
+    if (text.trim()) {
+      return text;
+    }
+    try {
+      const fromRtf = this.rtfText(msg.bodyRTF);
+      if (fromRtf) {
+        // nur zählen und selten schreiben (log: höchstens 2000 Zeilen je Sitzung)
+        const n = (this.rtfOnly = (this.rtfOnly || 0) + 1);
+        if ([1, 10, 100, 1000, 10000, 100000].includes(n)) {
+          log("pst items with text from rtf so far", n);
+        }
+        return fromRtf;
+      }
+    } catch (e) {
+      log("pst rtf error", String(e).slice(0, 160));
+    }
+    return text;
+  },
   // Kontakt als vCard 4.0 (wie Thunderbird sie speichert). c: { uid, display,
   // first, last, middle, prefix, suffix, nick, emails, org, dept, title,
   // phones: [[Art, Nummer]], adr: { work, home: { pobox, street, city, region,
@@ -834,23 +940,12 @@ const PstImport = {
     try {
       flagged = msg.getIntItem(0x1090) == 2; // PidTagFlagStatus: 2 = markiert
     } catch {}
-    // nur messen: Text und HTML leer, aber RTF vorhanden (Outlook-Text nur als RTF; wird noch nicht übernommen)
-    if (!s(msg.body).trim() && !s(msg.bodyHTML).trim()) {
-      try {
-        if (msg.bodyRTF) {
-          // nur zählen und selten schreiben: je Element eine Zeile bräuchte das Protokoll der Sitzung auf (log: höchstens 2000 Zeilen)
-          const n = (this.rtfOnly = (this.rtfOnly || 0) + 1);
-          if ([1, 10, 100, 1000, 10000, 100000].includes(n)) {
-            log("pst items with rtf only so far", n);
-          }
-        }
-      } catch {} // gewollt: nur Messung, ein nicht entpackbares RTF ändert nichts
-    }
+    const html = s(msg.bodyHTML);
     const subject = s(msg.subject);
     return {
       headers: s(msg.transportMessageHeaders), subject, date,
       from: { name: s(msg.senderName || msg.sentRepresentingName), email: this.email(msg.senderEmailAddress, msg.sentRepresentingEmailAddress) },
-      to, cc, bcc, text: s(msg.body), html: s(msg.bodyHTML), attachments, lost,
+      to, cc, bcc, text: html.trim() ? s(msg.body) : this.plain(msg), html, attachments, lost,
       messageId: this.bare(msg.internetMessageId) || `pst.${this.hash(`${store}|${s(msg.descriptorNodeId)}|${subject}|${date?.getTime?.()}`)}@halo.spaces`,
       inReplyTo: s(msg.inReplyToId), read: !!msg.isRead, flagged,
     };
@@ -876,7 +971,7 @@ const PstImport = {
         home: { pobox: s(c.homeAddressPostOfficeBox), street: s(c.homeAddressStreet), city: s(c.homeAddressCity),
           region: s(c.homeAddressStateOrProvince), zip: s(c.homeAddressPostalCode), country: s(c.homeAddressCountry) },
       },
-      birthday: c.birthday, anniversary: c.anniversary, url: s(c.businessHomePage || c.personalHomePage), note: s(c.body),
+      birthday: c.birthday, anniversary: c.anniversary, url: s(c.businessHomePage || c.personalHomePage), note: this.plain(c).trim(),
     };
   },
   eventOf(a, store) {
@@ -887,7 +982,7 @@ const PstImport = {
     return {
       uid: this.uuid(`${store}|event|${s(a.descriptorNodeId)}|${s(a.subject)}|${a.startTime?.getTime?.()}`),
       summary: s(a.subject), start: a.startTime, end: a.endTime, allDay: !!a.subType, location: s(a.location),
-      description: s(a.body), free: a.busyStatus == 0, recur: this.recurOf(a),
+      description: this.plain(a), free: a.busyStatus == 0, recur: this.recurOf(a),
     };
   },
   recurOf(a) {
@@ -906,7 +1001,7 @@ const PstImport = {
     return {
       uid: this.uuid(`${store}|task|${s(t.descriptorNodeId)}|${s(t.subject)}`), task: true,
       summary: s(t.subject), start: t.taskStartDate, due: t.taskDueDate, done: !!t.isTaskComplete,
-      completed: t.taskDateCompleted, percent: Number(t.percentComplete) || 0, description: s(t.body),
+      completed: t.taskDateCompleted, percent: Number(t.percentComplete) || 0, description: this.plain(t),
     };
   },
   // was der Assistent und der Import brauchen: { name, mail: [{ name, count,

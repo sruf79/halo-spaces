@@ -34905,7 +34905,7 @@ Neu
     def ab_footer_left():
         # Fußzeile der Adressbuch-Seitenleiste („Total contacts …“): einzeilig, 11 px, Text links an x = 16
         # (Teil von IaEAU, Variante B der Seitenleisten aller Spaces); Kurzform „<Anzahl> contacts“ (Zahl vorn, Einzahl
-        # „1 contact“), voller Satz als Tooltip, Zahl ganz sichtbar bei Mindestbreite, eingeblendet und schwebend, mit 1
+        # „1 contact“, Tausendertrennung), Tooltip „All address books“, Zahl ganz sichtbar bei Mindestbreite, eingeblendet und schwebend, mit 1
         # und 4-stelliger Zahl; zu Enges endet mit „…“ (Abnahme designer 13.12.2026)
         res = m.js(r"""
           tm.openTab("addressBookTab", {});
@@ -34920,8 +34920,7 @@ Neu
             pane.classList.toggle("mc-float-pane", float);
             pane.style.width = "160px"; await wait(100);  // Mindestbreite der Seitenleiste (min-width 160 px)
             for (const n of ["1", "1234"]) {
-              el.textContent = `Total contacts in all address books: ${n}`;
-              await until(() => !/address books/.test(el.textContent), 3000);
+              el.__mcCount.show(Number(n));
               const parent = el.parentElement.getBoundingClientRect(); const r = el.getBoundingClientRect();
               const rg = doc.createRange(); rg.selectNodeContents(el); const t = rg.getBoundingClientRect();
               out.cases.push({ float, n, w: Math.round(pane.getBoundingClientRect().width), text: el.textContent, tip: el.title,
@@ -34933,15 +34932,84 @@ Neu
           pane.classList.toggle("mc-float-pane", wasFloat); pane.style.width = oldW;
           tm.closeTab(abTab);
           return out;""")
-        want = {"1": ("1 contact", "1 Kontakt"), "1234": ("1234 contacts", "1234 Kontakte", "1.234 Kontakte")}
+        want = {"1": ("1 contact", "1 Kontakt"), "1234": ("1,234 contacts", "1.234 Kontakte")}
         cases = res.get("cases") or []
         ok = (res.get("size") == "11px" and res.get("align") in ("start", "left") and res.get("padL") == "16px"
               and res.get("padR") == "16px" and res.get("ellipsis") == "ellipsis" and res.get("overflow") == "hidden"
               and len(cases) == 4
-              and all(c["text"] in want[c["n"]] and "all address books" in (c["tip"] or "") and c["textLeft"] == 16
+              and all(c["text"] in want[c["n"]] and c["tip"] in ("All address books", "Alle Adressbücher") and c["textLeft"] == 16
                       and c["lines"] == 1 and c["fits"] and c["right"] >= 16 for c in cases))
         return ok, f"{res}"
-    check("Adressbuch: Fußzeile der Seitenleiste einzeilig, 11 px, Text links an x = 16, Kurzform „<Anzahl> contacts“ (Einzahl „1 contact“) mit vollem Satz als Tooltip, Zahl ganz sichtbar bei Mindestbreite eingeblendet und schwebend", ab_footer_left, results)
+    check("Adressbuch: Fußzeile der Seitenleiste einzeilig, 11 px, Text links an x = 16, Kurzform „<Anzahl> contacts“ (Einzahl „1 contact“) mit Tooltip „All address books“, Zahl ganz sichtbar bei Mindestbreite eingeblendet und schwebend", ab_footer_left, results)
+
+    def ab_footer_total():
+        # Zahl unten in der Seitenleiste: Thunderbird schrieb sie, bevor Doppelte zusammengeführt waren (unten 501, oben
+        # 340), und je Buch nur dessen Zahl. Erwartet: immer alle Bücher zusammen nach der Regel der Liste, ohne Klick,
+        # bei „All Contacts“ gleich der Zahl oben; Thunderbirds Satz und ein alter gemerkter Text erscheinen nie
+        res = m.js(r"""
+          const { MailServices } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
+          const mkBook = n => MailServices.ab.getDirectoryFromId(MailServices.ab.newAddressBook(n, "", Ci.nsIAbManager.JS_DIRECTORY_TYPE));
+          const PREF = "extensions.mailcards.hideDuplicateContacts";
+          const all = () => MailServices.ab.directories.flatMap(b => b.childCards.filter(c => !c.isMailList));
+          const start = all().length;
+          const A = mkBook("Halo Summe Eins"), B = mkBook("Halo Summe Zwei");
+          const add = (dir, name) => { const c = Cc["@mozilla.org/addressbook/cardproperty;1"].createInstance(Ci.nsIAbCard);
+            c.displayName = name; c.primaryEmail = name.replace(/ /g, ".").toLowerCase() + "@example.invalid"; return dir.addCard(c); };
+          for (const n of ["Summe Anna", "Summe Ben", "Summe Cora"]) { add(A, n); add(B, n); }
+          const extra = add(B, "Summe Dora");
+          const l = Cc["@mozilla.org/addressbook/directoryproperty;1"].createInstance(Ci.nsIAbDirectory);
+          l.isMailList = true; l.dirName = "Halo Summenliste"; l.listNickName = "halosumme"; B.addMailList(l).addCard(extra);
+          Services.prefs.setStringPref("extensions.mailcards.cardCountText", "Total contacts in all address books: 999");
+          const seen = new Set();
+          const iv = w.setInterval(() => { const e = tm.currentTabInfo?.browser?.contentWindow?.document?.getElementById("cardCount"); e?.textContent && seen.add(e.textContent); }, 5);
+          const out = { start };
+          try {
+          """ + OPEN_BOOKS_JS + r"""
+          const num = t => Number(String(t || "").replace(/\D/g, "") || -1);
+          const low = () => num(cw.document.getElementById("cardCount").textContent);
+          const up = () => num(d.querySelector("#mcListHeader .mc-lh-count")?.textContent);
+          const list = cw.document.getElementById("cards");
+          const open = async (uid, rows) => { cw.booksList.selectedIndex = cw.booksList.getIndexForUID(uid);
+            await until(() => (list.view?.directory?.UID || null) == uid, 5000); await ruhig(600); return [low(), up()]; };
+          try {
+            await until(() => low() == up() && low() > 0, 5000); await ruhig(500);
+            w.clearInterval(iv);
+            out.first = [low(), up()]; out.seen = [...seen];
+            out.old = Services.prefs.prefHasUserValue("extensions.mailcards.cardCountText");
+            out.A = await open(A.UID); out.B = await open(B.UID); out.all = await open(null);
+            const si = cw.cardsPane.searchInput; const inner = si.shadowRoot.querySelector("input");
+            const suche = async t => { inner.value = t; si.dispatchEvent(new cw.CustomEvent("autocomplete", { detail: t }));
+              await until(() => list.view.searchString == t && !list.view._searchesInProgress, 5000); await ruhig(600); return [low(), up()]; };
+            out.search = await suche("Summe Anna"); await suche("");
+            await open(A.UID);
+            // im Hintergrund angelegt und gelöscht, ohne Klick, spätestens nach 1 s
+            const soon = async n => { const t = w.performance.now(); await until(() => low() == n, 3000); return [low(), w.performance.now() - t < 1000]; };
+            const total = out.first[0];
+            const neu = add(B, "Summe Emil"); out.added = await soon(total + 1);
+            B.deleteCards([neu]); out.deleted = await soon(total);
+            out.allAgain = await open(null);
+            Services.prefs.setBoolPref(PREF, false); cw.booksList.dispatchEvent(new cw.CustomEvent("select"));
+            out.off = [...await soon(all().length), all().length]; await ruhig(600); out.offUp = up();
+            Services.prefs.clearUserPref(PREF); cw.booksList.dispatchEvent(new cw.CustomEvent("select"));
+            out.on = await soon(total);
+          } finally {
+            Services.prefs.clearUserPref(PREF); tm.closeTab(abTab); await toMail();
+          }
+          } finally {
+            w.clearInterval(iv); Services.prefs.clearUserPref("extensions.mailcards.cardCountText");
+            for (const b of [A, B]) MailServices.ab.deleteAddressBook(b.URI);
+            await ruhig(300);
+          }
+          return out;""")
+        n = (res.get("first") or [None])[0]
+        ok = (isinstance(n, int) and n >= 4 and res.get("first") == [n, n] and res.get("old") is False
+              and not any("address books" in t or "999" in t for t in res.get("seen") or ["address books"])
+              and res.get("A") == [n, 3] and res.get("B") == [n, 4] and res.get("all") == [n, n] and res.get("search") == [n, 1]
+              and res.get("added") == [n + 1, True] and res.get("deleted") == [n, True] and res.get("allAgain") == [n, n]
+              and res.get("off") == [res["start"] + 7, True, res["start"] + 7] and res.get("offUp") == res["start"] + 7
+              and res.get("on") == [n, True])
+        return ok, f"{res}"
+    check("Adressbuch: Zahl unten in der Seitenleiste zählt immer alle Adressbücher (Doppelte einmal, keine Listen), stimmt ohne Klick und ist bei „All Contacts“ gleich der oben", ab_footer_total, results)
 
     def ab_avatar_recycle():
         # Kontaktzeilen werden beim Scrollen wiederverwendet: lädt das Foto des
@@ -35161,6 +35229,87 @@ Neu
               and all(a.get("one") and a["text"].endswith(a["one"]) and a.get("title") for a in asked))
         return ok, f"{res}"
     check("Adressbuch: gleichnamige Personen ohne gemeinsame E-Mail oder Nummer stehen beide in der Liste, Löschen nimmt nur die gewählte; die Rückfrage nennt mitgelöschte Dubletten", ab_dedupe_namesake, results)
+
+    def ab_dedupe_two_books():
+        # Dieselben Leute in zwei Büchern (Google und iCloud) blieben doppelt, wenn die erste E-Mail eine andere war
+        # oder einer nur den Namen hatte. Je Fall ein Name; Zahl der Zeilen in „All Contacts“. Verschiedene Personen
+        # gleichen Namens bleiben getrennt, auch in der Ansicht eines einzelnen Buchs (der Name allein passt dort nur
+        # scheinbar zu einer Person), und Löschen nimmt sie nicht mit; die Rückfrage nennt das Buch, wenn nur der Name
+        # verbindet
+        res = m.js(r"""
+          const { MailServices } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
+          const mkBook = n => MailServices.ab.getDirectoryFromId(MailServices.ab.newAddressBook(n, "", Ci.nsIAbManager.JS_DIRECTORY_TYPE));
+          const A = mkBook("Halo Eins"), B = mkBook("Halo Zwei");
+          const { VCardUtils } = ChromeUtils.importESModule("resource:///modules/VCardUtils.sys.mjs");
+          const add = (dir, name, ...lines) => dir.addCard(VCardUtils.vCardToAbCard(
+            ["BEGIN:VCARD", "VERSION:4.0", `FN:${name}`, ...lines, "END:VCARD", ""].join("\r\n")));
+          const mail = (...x) => x.map((a, i) => `EMAIL${i ? "" : ";PREF=1"}:${a}@example.invalid`);
+          add(A, "Fall Reihenfolge", ...mail("r1", "r2")); add(B, "Fall Reihenfolge", ...mail("r2", "r1"));
+          add(A, "Fall Nummer", ...mail("n1"), "TEL:+43 660 7770001"); add(B, "Fall Nummer", ...mail("n2"), "TEL:0660 777 00 01");
+          add(A, "Fall Name"); add(B, "Fall Name");
+          add(A, "Fall Firma"); add(B, "Fall Firma", "ORG:Muster AG");
+          add(A, "Fall Zwei", ...mail("z1")); add(B, "Fall Zwei", ...mail("z2"));
+          add(A, "Fall Drei", ...mail("d1")); add(B, "Fall Drei", ...mail("d2")); add(A, "Fall Drei");
+          add(A, "Fall Geburtstag", "BDAY:19800501"); add(B, "Fall Geburtstag", "BDAY:19810501");
+          """ + OPEN_BOOKS_JS + r"""
+          const { ExtensionParent } = ChromeUtils.importESModule("resource://gre/modules/ExtensionParent.sys.mjs");
+          const g = ExtensionParent.GlobalManager.getExtension("__ADDON__").experimentAPIManager.global;
+          const out = { tab: !!cw };
+          try {
+            const list = cw.document.getElementById("cards");
+            const cards = () => [...Array(list.view.rowCount).keys()].map(i => list.view.getCardFromRow(i));
+            const shown = n => cards().filter(c => c?.displayName == n).length;
+            const left = n => [A, B].map(b => b.childCards.filter(c => c.displayName == n).length).join("+");
+            const pick = async test => { list.selectedIndex = cards().findIndex(test); await ruhig(300); };
+            const names = ["Reihenfolge", "Nummer", "Name", "Firma", "Zwei", "Drei", "Geburtstag"].map(n => "Fall " + n);
+            cw.cardsPane.displayBook(null);
+            await until(() => names.every(n => shown(n) > 0), 5000); await ruhig(500);
+            out.rows = names.map(shown).join();
+            // sonst öffnete Löschen unten Thunderbirds eigene Rückfrage (ohne mitgelöschte), die den Test anhält
+            if (shown("Fall Name") != 1 || shown("Fall Nummer") != 1) return out;
+            // Suche: Doppelte auch unter den Treffern nur einmal
+            const suche = async text => { const si = cw.cardsPane.searchInput; const inner = si.shadowRoot.querySelector("input"); inner.value = text;
+              si.dispatchEvent(new cw.CustomEvent("autocomplete", { detail: text }));
+              await until(() => list.view.searchString == text && !list.view._searchesInProgress && list.view.rowCount, 5000); await ruhig(300); };
+            await suche("Fall Nummer"); out.search = cards().map(c => c.displayName).join();
+            await suche("");
+            // nur Buch A: der bloße Name bleibt neben „d1“ stehen (in B gibt es eine zweite Person)
+            cw.cardsPane.displayBook(A.UID); await until(() => list.view.directory?.UID == A.UID && shown("Fall Drei"), 5000); await ruhig(300);
+            out.single = shown("Fall Drei");
+            await pick(c => c.displayName == "Fall Drei" && c.primaryEmail);
+            list.view.deleteSelectedCards(); await ruhig(600);
+            out.drei = left("Fall Drei");
+            cw.cardsPane.displayBook(null); await until(() => shown("Fall Zwei") == 2, 5000); await ruhig(300);
+            for (const [n, key] of [["Fall Zwei", "zwei"], ["Fall Geburtstag", "bday"]]) {
+              await pick(c => c.displayName == n && c.directoryUID == A.UID);
+              list.view.deleteSelectedCards(); await ruhig(500);
+              out[key] = left(n);
+            }
+            // nach dem Anlegen einer zweiten Person gehört der bloße Name zu keiner mehr
+            out.before = shown("Fall Firma");
+            add(A, "Fall Firma", ...mail("f1"), "ORG:Andere AG"); await until(() => shown("Fall Firma") == 3, 3000);
+            out.split = shown("Fall Firma");
+            // Rückfrage nennt das Buch nur bei Zuordnung über den Namen
+            Cu.evalInSandbox("globalThis.__mcRealAsk = confirmDeleteContacts; globalThis.__mcAsked = []; confirmDeleteContacts = async (win, title, text) => { __mcAsked.push(text); return false; };", g);
+            try {
+              for (const n of ["Fall Name", "Fall Nummer"]) {
+                await pick(c => c.displayName == n);
+                await cw.cardsPane.deleteSelected(); await ruhig(300);
+              }
+              out.asked = JSON.parse(Cu.evalInSandbox("JSON.stringify(__mcAsked)", g)).map(t => /Halo (Eins|Zwei)/.test(t));
+            } finally { Cu.evalInSandbox("confirmDeleteContacts = globalThis.__mcRealAsk;", g); }
+            out.kept = left("Fall Name");
+          } finally {
+            tm.closeTab(abTab); await toMail();
+            for (const b of [A, B]) MailServices.ab.deleteAddressBook(b.URI);
+            await ruhig(300);
+          }
+          return out;""".replace("__ADDON__", ADDON_ID))
+        ok = (res.get("tab") and res.get("rows") == "1,1,1,1,2,3,2" and res.get("search") == "Fall Nummer" and res.get("single") == 2 and res.get("drei") == "1+1"
+              and res.get("zwei") == "0+1" and res.get("bday") == "0+1" and res.get("before") == 1 and res.get("split") == 3
+              and res.get("asked") == [True, False] and res.get("kept") == "1+1")
+        return ok, f"{res}"
+    check("Adressbuch: dieselben Leute aus zwei Büchern stehen einmal in der Liste (jede E-Mail und Nummer zählt, sonst widerspruchsfreie Angaben), Gleichnamige bleiben getrennt und beim Löschen erhalten", ab_dedupe_two_books, results)
 
     def ab_dedupe_new_contact():
         # Thunderbird fügt neue Kontakte ohne Sortieren in die Liste ein, die

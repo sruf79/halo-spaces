@@ -36,6 +36,8 @@ export HALO_LAUF=morgenbrief
 # INFO an den director; aufs iPhone gehen nur die Gründe Anmeldung, Berechtigung (Werkzeug) und Notfall; die Info-Zeilen der
 # Prüfungen fallen dort weg. Dazu täglich, auch ohne Brief: „Gestern nicht gelaufen: …“ als INFO an den director, nur wenn
 # etwas ausfiel (Sicherungsplatte fehlt, Zweig-Liste 08:15, Rundgang, Schließen nach einem Release); die Zeile steht auch im Brief.
+# Scheitert die Zustellung an den director (Sitzung nicht gefunden oder „nicht gesendet“), geht derselbe Text an neon, für
+# den Brief und für „Gestern nicht gelaufen“ (an_director, Anordnung director 29.12.2026 P4).
 #   Proben: HALO_MB_PLATTE (Ordner der Sicherungsplatte, sonst /Volumes/neon.backup), HALO_MB_RUNDGANG (rundgang-kennzahlen.json),
 #   HALO_MB_BNR_LOG (board-nach-release.log).
 # Meldung: erste Zeile „Du musst heute: …“ oder „Nichts nötig“, danach höchstens 2 Zeilen und der Hinweis auf /bericht.
@@ -1096,12 +1098,24 @@ for x in json.load(sys.stdin):
   done
 fi
 (( $#NICHT_GELAUFEN )) && INFO+=("Gestern nicht gelaufen: ${(j:; :)NICHT_GELAUFEN}")
+
+# an_director <Text> <Was>: Zustellung an den director; scheitert sie (Sitzung nicht gefunden oder „nicht gesendet“, an_neon
+# gibt 1 zurück), geht derselbe Text an neon (Anordnung director 29.12.2026 P4). AN_DIR_WEG nennt danach den Empfänger.
+# Prüfhilfe nur im Trockenlauf: HALO_MB_DIRECTOR_FEHLT=1 lässt die Zustellung an den director scheitern.
+an_director() {
+  AN_DIR_WEG=director
+  if [[ -n $TROCKEN && -n $HALO_MB_DIRECTOR_FEHLT ]]; then :
+  elif HALO_NEON_SITZUNG=director an_neon "$1" morgenbrief 2>/dev/null; then return 0; fi
+  AN_DIR_WEG=neon
+  log "$2: Zustellung an den director gescheitert, derselbe Text an neon"
+  [[ -n $TROCKEN ]] && print -r -- "TROCKEN: director nicht erreicht, derselbe Text an neon"
+  HALO_NEON_SITZUNG=neon an_neon "$1" morgenbrief 2>/dev/null
+}
 if (( $#NICHT_GELAUFEN )); then
-  if [[ -n $TROCKEN ]]; then print -r -- "Gestern nicht gelaufen: ${(j:; :)NICHT_GELAUFEN}"
-  else
-    HALO_NEON_SITZUNG=director an_neon "INFO Gestern nicht gelaufen ($HEUTE): ${(j:; :)NICHT_GELAUFEN}" morgenbrief 2>/dev/null \
-      && log "Gestern nicht gelaufen: ${(j:; :)NICHT_GELAUFEN} (an den director)" || log "Gestern nicht gelaufen: Zustellung an den director gescheitert: ${(j:; :)NICHT_GELAUFEN}"
-  fi
+  [[ -n $TROCKEN ]] && print -r -- "Gestern nicht gelaufen: ${(j:; :)NICHT_GELAUFEN}"
+  an_director "INFO Gestern nicht gelaufen ($HEUTE): ${(j:; :)NICHT_GELAUFEN}" "Gestern nicht gelaufen" \
+    && log "Gestern nicht gelaufen: ${(j:; :)NICHT_GELAUFEN} (an $AN_DIR_WEG)" \
+    || log "Gestern nicht gelaufen: Zustellung an den director und an neon gescheitert: ${(j:; :)NICHT_GELAUFEN}"
 fi
 
 ART=info; (( $#HANDELN )) && ART=handeln
@@ -1294,6 +1308,6 @@ if (( $#IPHONE )); then
     push "$IPHONE_TEXT" morgenbrief handeln
   fi
 fi
-HALO_NEON_SITZUNG=director an_neon "INFO $TEXT" morgenbrief 2>/dev/null \
-  || log "Morgenbrief: Zustellung an den director gescheitert"
+an_director "INFO $TEXT" Morgenbrief \
+  || log "Morgenbrief: Zustellung an den director und an neon gescheitert"
 exit 0

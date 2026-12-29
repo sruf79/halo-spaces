@@ -583,6 +583,13 @@ pruefe "Gestern nicht gelaufen: Schließen nach v3.27.0 fehlt im Protokoll" 'pri
 print "2026-11-14 09:00:00 Board nach Release v3.27.0 (a..b): geschlossen 1" > $T/bnr.log
 A=$(HALO_MB_BNR_LOG=$T/bnr.log lauf $MO $T/ng6.md)
 pruefe "Gegenprobe: Schließen nach v3.27.0 steht im Protokoll – keine Zeile" '! print -r -- $A | grep -q "Gestern nicht gelaufen"'
+# Zustellung an den director scheitert (Sitzung nicht gefunden oder „nicht gesendet“): derselbe Text geht an neon, für den
+# Brief und für „Gestern nicht gelaufen“ (Anordnung director 29.12.2026 P4). Prüfhilfe HALO_MB_DIRECTOR_FEHLT, nur im Trockenlauf.
+A=$(HALO_MB_DIRECTOR_FEHLT=1 HALO_MB_PLATTE=$T/keine-platte lauf $MO $T/ng7.md)
+pruefe "Director nicht erreicht: „Gestern nicht gelaufen“ geht mit demselben Text an neon" 'print -r -- $A | grep -A1 "^TROCKEN: director nicht erreicht" | grep -q "^TROCKEN: an_neon INFO Gestern nicht gelaufen (2026-11-16): Sicherungsplatte fehlt"'
+pruefe "Director nicht erreicht: Brief geht mit demselben Text an neon" 'print -r -- $A | grep -A1 "^TROCKEN: director nicht erreicht" | grep -q "^TROCKEN: an_neon INFO Morgenbrief 16.11.: Du musst heute"'
+A=$(HALO_MB_PLATTE=$T/keine-platte lauf $MO $T/ng8.md)
+pruefe "Gegenprobe: director erreicht – beide Nachrichten einmal, kein Ersatzweg" '! print -r -- $A | grep -q "director nicht erreicht" && [[ $(print -r -- $A | grep -c "^TROCKEN: an_neon INFO Gestern nicht gelaufen") == 1 && $(print -r -- $A | grep -c "^TROCKEN: an_neon INFO Morgenbrief") == 1 ]]'
 
 # --- Vorprüfung ohne --trocken: kein Bedarf = kein Claude-Aufruf (kein Modell, keine Meldung), Protokollzeile mit Grund ---
 # Attrappen für claude und gh in $T/home/.local/bin (das Skript stellt ~/.local/bin vorn in den PATH); sie schreiben jeden

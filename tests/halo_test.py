@@ -39584,7 +39584,10 @@ Neu
                               pct: lc.querySelector(".mc-tc-pct")?.textContent, step: lc.dataset.step, fillH: Math.round(lf?.getBoundingClientRect().height ?? -1), barH: Math.round(lb?.getBoundingClientRect().height ?? -1),
                               fillColor: lf && csOf(lf).backgroundColor, want: colorOf(d, "var(--mt-prog-50)"), stripe: R(lc.querySelector(".mc-tc-stripe")), bar: R(lb), pctBox: R(lc.querySelector(".mc-tc-pct")),
                               h: Math.round(lc.getBoundingClientRect().height), w: Math.round(lc.getBoundingClientRect().width) } : null;
-            // Klick auf die Karte: Thunderbirds Liste wählt die Aufgabe, Details zeigen sie; Auswahl als Rahmen, nicht als Fläche
+            // Klick auf die Karte: Thunderbirds Liste wählt die Aufgabe, Details zeigen sie; Auswahl als Rahmen, nicht als Fläche.
+            // Fokus der Liste gibt es nur im aktiven Fenster: eine frühere Prüfung (eigenes Aufgabenfenster, Erinnerung) kann
+            // ein anderes Fenster aktiv hinterlassen – mit --teil fehlt die Prüfung dazwischen, die das Hauptfenster aktiviert
+            if (Services.focus.activeWindow != w) { w.focus(); await bis(() => Services.focus.activeWindow == w, "Hauptfenster aktiv", 4000); }
             const rect = card.getBoundingClientRect();
             card.querySelector(".mc-tc-title").dispatchEvent(new w.MouseEvent("mousedown", { bubbles: true, button: 0, clientX: rect.left + 60, clientY: rect.top + 10 }));
             await ruhig(600);

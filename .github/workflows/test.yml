@@ -290,18 +290,67 @@ jobs:
           # eigener Marionette-Port, damit Testläufe von Hand daneben laufen können
           if python3 tests/halo_test.py --help | grep -- --port >/dev/null; then echo "PORT_OPT=--port 2845" >> "$GITHUB_ENV"; fi
 
-      - name: Test hell
+      # hell und dunkel in je drei Teilen (--teil k/3, Zuordnung nach dem Namen wie bei linux und windows): jeder Aufruf
+      # startet ein frisches Thunderbird mit neuem Profil und beendet es am Ende, so läuft keines länger als rund ein
+      # Drittel einer Farbe. Je Teil eigener Ordner shots/<farbe>-<k> mit Protokoll (thunderbird.log), Liste
+      # teil-<k>-von-3.json und Bildern (die Bereichsbilder nur in Teil 1); alles im Artefakt test-mac. Jeder Teil läuft
+      # auch nach Rot in einem früheren (nur nicht nach Abbruch); der Job ist grün nur, wenn alle Teile grün sind und
+      # „Jede Prüfung genau einmal“ grün ist. Zeitgrenze je Teil wie zuvor je Farbe (75 Minuten).
+      # Rückweg: je Farbe ein Schritt ohne --teil, Ordner shots/hell bzw. shots/dunkel
+      - name: Test hell (Teil 1/3)
+        id: hell1
+        if: ${{ !cancelled() && env.XPI != '' }}
         timeout-minutes: 75
         env:
           ONLY: ${{ inputs.only }}
-        run: mkdir -p shots/hell && python3 -u tests/halo_test.py --wiederholen --xpi "$XPI" $PORT_OPT --shots shots/hell --tb-log shots/hell/thunderbird.log ${ONLY:+--only "$ONLY"}
+        run: mkdir -p shots/hell-1 && python3 -u tests/halo_test.py --wiederholen --xpi "$XPI" $PORT_OPT --teil 1/3 --shots shots/hell-1 --tb-log shots/hell-1/thunderbird.log ${ONLY:+--only "$ONLY"}
 
-      - name: Test dunkel
-        if: ${{ !cancelled() && needs.changes.outputs.dark == 'true' }}
+      - name: Test hell (Teil 2/3)
+        id: hell2
+        if: ${{ !cancelled() && env.XPI != '' }}
         timeout-minutes: 75
         env:
           ONLY: ${{ inputs.only }}
-        run: mkdir -p shots/dunkel && python3 -u tests/halo_test.py --wiederholen --xpi "$XPI" $PORT_OPT --dark --shots shots/dunkel --tb-log shots/dunkel/thunderbird.log ${ONLY:+--only "$ONLY"}
+        run: mkdir -p shots/hell-2 && python3 -u tests/halo_test.py --wiederholen --xpi "$XPI" $PORT_OPT --teil 2/3 --shots shots/hell-2 --tb-log shots/hell-2/thunderbird.log ${ONLY:+--only "$ONLY"}
+
+      - name: Test hell (Teil 3/3)
+        id: hell3
+        if: ${{ !cancelled() && env.XPI != '' }}
+        timeout-minutes: 75
+        env:
+          ONLY: ${{ inputs.only }}
+        run: mkdir -p shots/hell-3 && python3 -u tests/halo_test.py --wiederholen --xpi "$XPI" $PORT_OPT --teil 3/3 --shots shots/hell-3 --tb-log shots/hell-3/thunderbird.log ${ONLY:+--only "$ONLY"}
+
+      - name: Test dunkel (Teil 1/3)
+        id: dunkel1
+        if: ${{ !cancelled() && env.XPI != '' && needs.changes.outputs.dark == 'true' }}
+        timeout-minutes: 75
+        env:
+          ONLY: ${{ inputs.only }}
+        run: mkdir -p shots/dunkel-1 && python3 -u tests/halo_test.py --wiederholen --xpi "$XPI" $PORT_OPT --dark --teil 1/3 --shots shots/dunkel-1 --tb-log shots/dunkel-1/thunderbird.log ${ONLY:+--only "$ONLY"}
+
+      - name: Test dunkel (Teil 2/3)
+        id: dunkel2
+        if: ${{ !cancelled() && env.XPI != '' && needs.changes.outputs.dark == 'true' }}
+        timeout-minutes: 75
+        env:
+          ONLY: ${{ inputs.only }}
+        run: mkdir -p shots/dunkel-2 && python3 -u tests/halo_test.py --wiederholen --xpi "$XPI" $PORT_OPT --dark --teil 2/3 --shots shots/dunkel-2 --tb-log shots/dunkel-2/thunderbird.log ${ONLY:+--only "$ONLY"}
+
+      - name: Test dunkel (Teil 3/3)
+        id: dunkel3
+        if: ${{ !cancelled() && env.XPI != '' && needs.changes.outputs.dark == 'true' }}
+        timeout-minutes: 75
+        env:
+          ONLY: ${{ inputs.only }}
+        run: mkdir -p shots/dunkel-3 && python3 -u tests/halo_test.py --wiederholen --xpi "$XPI" $PORT_OPT --dark --teil 3/3 --shots shots/dunkel-3 --tb-log shots/dunkel-3/thunderbird.log ${ONLY:+--only "$ONLY"}
+
+      # Je Farbe alle Teile zusammen = alle Prüfungen: die Listen shots/hell-<k>/teil-<k>-von-3.json bilden die Gruppe
+      # „hell“, shots/dunkel-<k>/… die Gruppe „dunkel“ (getrennt geprüft); rot, wenn eine Prüfung in keinem oder in zwei
+      # Teilen einer Farbe lief oder ein Teil fehlt. Bei gezielten Läufen (only) nicht
+      - name: Jede Prüfung genau einmal (je Farbe drei Teile)
+        if: ${{ !cancelled() && env.XPI != '' && (github.event_name != 'workflow_dispatch' || inputs.only == '') }}
+        run: python3 tests/halo_test.py --teile-pruefen shots
 
       - name: Screenshots
         if: always()

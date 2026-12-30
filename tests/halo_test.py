@@ -6451,6 +6451,68 @@ def reading_checks(m, results):
         return not falsch, f"falsch: {falsch}; {res}"
     check("Leseansicht: nach „Anhang löschen“ (neue Fassung derselben Mail im Ordner, alte gelöscht, beide Reihenfolgen) zeigt die Karte die neue Fassung, und Löschen auf der Karte nimmt die Mail aus dem Ordner", conversation_card_attachment_replaced, results)
 
+    def conversation_card_user_action():
+        # Karten-Aktionen (Löschen der Karte wie der Liste) übergeben an Thunderbird, was dieses als „vom Nutzer ausgelöst“ liest:
+        # ab Thunderbird 162 (kein Nachrichtenfenster mehr, Ci.nsIMsgWindow fehlt) true, davor das Nachrichtenfenster. Der
+        # Helfer userAction wird mitgezählt (Rückgabe unverändert): Karte und Listen-Mail rufen ihn auf und bekommen dasselbe.
+        # Ob die Meldung bei scheiterndem Löschen (schreibgeschützt, offline) gleich ist, lässt sich ohne Server nicht erzwingen
+        m.cmd("WebDriver:SetTimeouts", {"script": 150000})
+        try:
+            res = m.js((KONV_JS + r"""
+          const { ExtensionParent } = ChromeUtils.importESModule("resource://gre/modules/ExtensionParent.sys.mjs");
+          const g = ExtensionParent.GlobalManager.getExtension("__ADDON__").experimentAPIManager.global;
+          const add = (f, ...a) => f.QueryInterface(Ci.nsIMsgLocalMailFolder).addMessage(mail(...a));
+          const warnDel = Services.prefs.getBoolPref("mail.warn_on_delete", false);
+          const original = Cu.evalInSandbox("userAction", g), aufrufe = [];
+          const out = { neu: typeof Ci.nsIMsgWindow == "undefined" };
+          const f = folder("AktEingang");
+          await ruhig(500);
+          if (!f.getTotalMessages(false)) {
+            add(f, anna, ich, "Halo Aktion A", "halo-ak-1", null, 100);
+            add(f, ich, anna, "Re: Halo Aktion A", "halo-ak-2", "halo-ak-1", 90);
+            add(f, anna, ich, "Halo Aktion B", "halo-ak-3", null, 80);
+            await bis(() => f.getTotalMessages(false) >= 3, "Testmails AktEingang", 5000);
+          }
+          await index([f], 2);
+          const a3 = await openFolder(f);
+          try {
+            Services.prefs.setBoolPref("mail.warn_on_delete", false);
+            g.__mcUaOrig = original; g.__mcUaLog = aufrufe;
+            Cu.evalInSandbox("userAction = function (...a) { const r = __mcUaOrig(...a); __mcUaLog.push(r === true ? 'true' : (r ? 'fenster' : 'null')); return r; };", g);
+            // Karte: Löschen der umrandeten Karte
+            await choose(a3, "halo-ak-2", ["halo-ak-1", "halo-ak-2"]);
+            const card = karte(a3, "halo-ak-1");
+            await until(() => card.__mcFitted, 8000);
+            card.dispatchEvent(new a3.MouseEvent("click", { bubbles: true }));
+            await until(() => card.classList.contains("mc-selected"), 4000); await ruhig(300);
+            aufrufe.length = 0;
+            card.querySelector(".mc-conv-browser").contentWindow.commandController.doCommand("cmd_delete");
+            out.karteWeg = !!(await until(() => !ids(f).includes("halo-ak-1"), 5000));
+            out.karte = [...aufrufe];
+            // Liste: Löschen der gewählten Mail wie bisher
+            a3.threadTree.selectedIndex = -1; await ruhig(300);
+            a3.threadTree.selectedIndex = [...Array(a3.gDBView.rowCount).keys()].find(k => a3.gDBView.getMsgHdrAt(k)?.messageId.split("@")[0] == "halo-ak-3") ?? -1;
+            await until(() => a3.gDBView.numSelected == 1, 4000); await ruhig(500);
+            aufrufe.length = 0;
+            a3.commandController.doCommand("cmd_deleteMessage");
+            out.listeWeg = !!(await until(() => !ids(f).includes("halo-ak-3"), 5000));
+            out.liste = [...aufrufe];
+          } finally {
+            Cu.evalInSandbox("userAction = __mcUaOrig;", g);
+            delete g.__mcUaOrig; delete g.__mcUaLog;
+            Services.prefs.setBoolPref("mail.warn_on_delete", warnDel);
+            await closeFolder(a3);
+          }
+          return out;""").replace("__BILDFOLGE__", "false").replace("__ADDON__", ADDON_ID))
+        finally:
+            m.cmd("WebDriver:SetTimeouts", {"script": 30000})
+        # ab 162 immer true; davor das Nachrichtenfenster oder null, nie true
+        passt = (lambda x: x == "true") if res.get("neu") else (lambda x: x != "true")
+        aufr = (res.get("karte") or []) + (res.get("liste") or [])
+        ok = res.get("karteWeg") is True and res.get("listeWeg") is True and res.get("karte") and res.get("liste") and all(passt(x) for x in aufr)
+        return bool(ok), f"{res}"
+    check("Leseansicht: Löschen der Karte und der Listen-Mail übergeben an Thunderbird „vom Nutzer ausgelöst“ (ab 162 true, davor das Nachrichtenfenster) über denselben Helfer", conversation_card_user_action, results)
+
     def conversation_card_more_commands():
         # Konversation: auch Schlagwörter, Stern, Gelesen, Spam, Speichern, Drucken, Öffnen und Regel anlegen wirken auf die
         # umrandete Karte bzw. die Karte unter dem Zeiger, die in der Liste gewählte Mail bleibt unberührt; das

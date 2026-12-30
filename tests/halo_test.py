@@ -38040,7 +38040,11 @@ Neu
                       return ch.length >= 2 ? ch[ch.length - 1] - Math.max(ch[ch.length - 2], 3) : 0; })) : 0;
                     // Aufbauzeit je Bild während der Bewegung (nur zur Auskunft: xvfb in der CI 35–95 ms, Mac rund 7 ms)
                     const frameMs = Math.round(bildKosten(kosten, frames.map((f, i) => i && f.join() != frames[i - 1].join())));
-                    return { frames: frames.filter((f, i) => !i || f.join() != frames[i - 1].join()).map(f => f.join("|")).join(" "), steps: moving.length, frameMs, back, lastStep: Math.round(lastStep * 10) / 10, end, last: frames[frames.length - 1] };
+                    // Mailliste nie schneller als die Ordnerliste: je Bild ändert sich ihre Breite höchstens um so viel wie die der
+                    // Ordnerliste (0,1 px: Rundung von snap); [Bild, Schritt Liste, Schritt Ordnerliste]
+                    const listeVor = frames.map((f, i) => i ? [i, Math.round(Math.abs(f[1] - frames[i - 1][1]) * 10) / 10, Math.round(Math.abs(f[0] - frames[i - 1][0]) * 10) / 10] : null)
+                      .filter(x => x && x[1] > x[2] + 0.1);
+                    return { frames: frames.filter((f, i) => !i || f.join() != frames[i - 1].join()).map(f => f.join("|")).join(" "), steps: moving.length, frameMs, back, lastStep: Math.round(lastStep * 10) / 10, end, last: frames[frames.length - 1], listeVor };
                   };
                   for (const phase of ["aus", "ein"]) {
                     out[`${name}/${phase}`] = await measure();
@@ -38061,7 +38065,8 @@ Neu
         # gilt deshalb auf jedem System (vorher unter Linux/Windows 4, weil xvfb auf langsamen Läufern nur 3–5 Bilder
         # schaffte und die Prüfung dann vom Rechner abhing: 11× rot seit 9.11., bis zu drei Messungen je Phase)
         def ruck(v):
-            return any(v["back"]) or v["lastStep"] > last_max or any(abs(a - b) > 2 for a, b in zip(v["end"], v["last"]))
+            return (any(v["back"]) or v["lastStep"] > last_max or any(abs(a - b) > 2 for a, b in zip(v["end"], v["last"]))
+                    or bool(v.get("listeVor")))
         lage = {k: v for k, v in res.items() if k.endswith("/lage")}
         bad = [f"{k}: {v}" for k, v in res.items() if k != "visibility" and k not in lage and (v["steps"] < 6 or ruck(v))]
         return not bad, ("; ".join(bad) + f" – Lage {lage}" if bad else f"{res}")

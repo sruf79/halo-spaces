@@ -278,9 +278,9 @@ Abschnitt 12, Bedienung Abschnitt „Cloud-Sessions“ unten).
     Protokoll `~/halo-nacht/vm-frisch.log`; Logiktest ohne VM: `python3 tests/vm_neustart_test.py`.
   - Mac- und Windows-Läufe dürfen gleichzeitig laufen (Maintainer 12.12.2026, `ENTSCHEIDUNGEN.md`); das Skript
     wartet nur auf die Sperre `~/halo-vm/lauf.lock` (Wartung der Windows-VM, Linux-VM, anderer Lauf in der VM). In der
-    CI wieder nacheinander: Job `windows` mit `needs: [changes, linux, mac]` auf `halo-mac`, der zweite Runner
-    (`halo-win`) ist angehalten (Rückweg auf nacheinander nach der Rückfallregel, Maintainer 19.12.2026 „Frage 3 ja“, Auftrag director 27.12.2026). Rückweg von Hand `HALO_NACHEINANDER=1` (altes Warten auf die
-    andere Plattform).
+    CI ebenso gleichzeitig: Job `windows` auf einem zweiten Runner (Label `halo-win`, Maintainer 19.12.2026 über
+    director). Rückweg von Hand `HALO_NACHEINANDER=1` (altes Warten auf die andere Plattform); in der CI ein Commit in
+    `test.yml` (Job `windows` wieder `needs: [changes, linux, mac]`, `halo-mac`) und den zweiten Runner anhalten.
     Rückfallregel (Maintainer 12.12. und 19.12.2026): Ein Rot aus einem gleichzeitigen Lauf ist ein gewöhnliches Rot;
     „Last als Ursache“ ist erst belegt, wenn der andere Job laut Job-Zeiten gleichzeitig lief, die rote Prüfung eine
     Zeit-/Bewegungsprüfung ist bzw. die Fehlerzeile Zeit/Warten nennt und dieselbe Prüfung zum selben Stand ohne
@@ -311,9 +311,9 @@ Abschnitt 12, Bedienung Abschnitt „Cloud-Sessions“ unten).
     zusätzliche Auslagerung. Kein Passwort, kein Microsoft-Konto, keine
     echten Mails in der VM.
   - CI: Job `windows` in `test.yml` läuft nur bei `workflow_dispatch` (`ziel=alle|windows`,
-    der Nachtlauf startet ihn vor dem Release), nach `mac` (gleicher Runner und Wächter; ohne `concurrency`-Gruppe, damit GitHub keinen
-    wartenden Lauf abbricht – der eine Runner arbeitet die Jobs der Reihe
-    nach ab), vorerst nur hell, Port 2845,
+    der Nachtlauf startet ihn vor dem Release), gleichzeitig mit `mac` auf dem zweiten Runner `halo-win` (eigener Wächter;
+    ohne `concurrency`-Gruppe, damit GitHub keinen wartenden Lauf abbricht – jeder Runner arbeitet seine Jobs der Reihe
+    nach ab), vorerst nur hell, Port 2845 (Marionette nur in der VM, keine Kollision mit `mac`),
     Screenshots als Artefakt `test-windows`.
   - Zum Vergleich gibt es daneben Job `windows-github` auf einem Windows-Rechner
     von GitHub (belegt neon nicht, `continue-on-error`): Prüfungen am Bildtakt zählen dort nur als Warnung
@@ -345,11 +345,10 @@ was jede Sitzung beachten muss:
   nur bei Push auf `main` und von Hand – nie bei `pull_request`, weil das Repo
   öffentlich ist. Die `if:`-Bedingung nicht lockern; auf dem Mac weist zusätzlich
   `tests/mac-runner-hook.sh` alles andere ab.
-- Job `windows` läuft wieder auf dem Runner `halo-mac` nach `mac` (Rückweg auf nacheinander nach der Rückfallregel, Maintainer 19.12.2026 „Frage 3 ja“, Auftrag director 27.12.2026); der zweite Runner
-  (Label `halo-win`, Ordner `~/runner-win/actions-runner`) ist angehalten, bleibt eingerichtet und hat den Wächter in
-  seiner `.env` (`tests/MAC-MINI.md` Abschnitt 8).
+- Job `windows` läuft auf einem zweiten Runner auf neon (Label `halo-win`, Ordner `~/runner-win/actions-runner`)
+  gleichzeitig mit `mac`; beide Runner haben den Wächter in ihrer `.env` (`tests/MAC-MINI.md` Abschnitt 8).
 - Jeder Push auf `main` mit Thunderbird-Änderung belegt neon mit der CI (`mac`) rund 30 Minuten,
-  mit Dunkelmodus rund 60 (hell und dunkel je rund 30, gemessen an 200 Läufen bis 19.11.2026); der Windows-Lauf (~19 Minuten) läuft einmal je Nacht vor dem Release, nacheinander mit `mac` auf demselben Runner. Solange sie läuft (Prozess `Runner.Worker`), keine eigenen Testläufe
+  mit Dunkelmodus rund 60 (hell und dunkel je rund 30, gemessen an 200 Läufen bis 19.11.2026); der Windows-Lauf (~19 Minuten) läuft einmal je Nacht vor dem Release, gleichzeitig mit `mac` auf dem zweiten Runner. Solange sie läuft (Prozess `Runner.Worker`), keine eigenen Testläufe
   starten – zwei Testfenster nehmen sich gegenseitig den Fokus. Änderungen an `.md`, `.claude/`,
   Abläufen auf neon und Release-Skripten brauchen keinen CI-Lauf (Entscheidung vom 6.11.2026,
   `ENTSCHEIDUNGEN.md`; Liste in `tests/ci-noetig.sh`).

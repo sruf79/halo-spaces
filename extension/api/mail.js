@@ -425,6 +425,31 @@ function sendOutboxInBackground() {
   Cc["@mozilla.org/messengercompose/sendlater;1"].getService(Ci.nsIMsgSendLater)
     .QueryInterface(Ci.nsIFolderListener).onMessageAdded(outbox, null);
 }
+// Message-ID ohne spitze Klammern
+const bareMessageId = id => String(id || "").trim().replace(/^<|>$/g, "");
+// Message-ID der eben gebauten Kopie. Thunderbird leert beim Senden und „Später senden“ die Message-ID des Fensters
+// (nsMsgCompose::SendMsgToServer), erzeugt beim Bau eine neue und schreibt sie in die Felder des Fensters zurück
+// (MimeMessage._gatherMimeHeaders, auch signiert und verschlüsselt). Leer oder wie vorher: nichts gebaut oder unklar
+function sendLaterBuiltId(before, after) {
+  const id = bareMessageId(after);
+  return id && id != bareMessageId(before) ? id : "";
+}
+// Merker einer Kopie, die nicht sicher zu lesen oder nicht zu löschen war, ohne abgelegte Datei: geht nie hinaus
+// (stale, ohne Entwurf); clearCopies löscht allein nach dieser Message-ID und danach den Merker. rescue: das Fenster
+// war schon zu, die Kopie ist vielleicht die einzige Fassung der Mail; clearCopies rettet sie erst als Entwurf
+function sendLaterCopyMarker(id, at, messageId, rescue = false) {
+  const marker = { id, at, messageId: "", folder: "", stale: true, copy: messageId || true };
+  return rescue ? Object.assign(marker, { rescue: true }) : marker;
+}
+// Mails im Postausgang, die ein Merker ohne Datei löschen darf: genau die mit seiner Message-ID (von Thunderbird
+// für diesen einen Bau erzeugt, jede spätere Mail aus demselben Fenster bekommt eine neue)
+function sendLaterCopyHits(hdrs, copy) {
+  return typeof copy == "string" && copy ? hdrs.filter(h => h.messageId == copy) : [];
+}
+// neu planen gesperrt: der Vermerk am Fenster (Message-ID seiner liegengebliebenen Kopie) gehört noch zu einem Merker
+function sendLaterLocked(jobs, note) {
+  return !!note && [...jobs].some(j => j.copy == note);
+}
 const SendLater = {
   timer: null,
   // geplante Mails dieses Rechners: Kennung → { id, at, messageId (des Entwurfs), folder, origURIs, disposition,
@@ -955,12 +980,57 @@ const SendLater = {
       if (i) {
         await this.refresh(folder);
       }
-      const hdr = folder.msgDatabase?.getMsgHdrForMessageID(id);
+      let hdr = null;
+      try {
+        hdr = (await this.folderDb(folder))?.getMsgHdrForMessageID(id);
+      } catch (e) {
+        log("send later find error", e);
+      }
       if (hdr) {
         return hdr;
       }
     }
     return null;
+  },
+  // Datenbank eines Ordners. Fehlt oder veraltet der Index („.msf“ gelöscht, NS_MSG_ERROR_FOLDER_SUMMARY_OUT_OF_DATE),
+  // baut Thunderbird ihn aus der Ordnerdatei neu auf: anstoßen und abwarten (wait false: nur anstoßen, die nächste Runde
+  // liest ihn). null: auch danach nicht lesbar
+  reindexLimit: 30000,
+  async folderDb(folder, wait = true) {
+    const read = () => {
+      try {
+        return folder?.msgDatabase || null;
+      } catch {
+        return null; // gewollt: Index fehlt oder ist veraltet, unten neu aufbauen
+      }
+    };
+    let db = read();
+    if (db || !folder) {
+      return db;
+    }
+    log("send later folder index rebuild", folder.URI);
+    let ended = false;
+    try {
+      db = folder.QueryInterface(Ci.nsIMsgLocalMailFolder).getDatabaseWithReparse({
+        OnStartRunningUrl() {},
+        OnStopRunningUrl: () => { ended = true; },
+      }, null) || null;
+    } catch (e) {
+      // NS_ERROR_NOT_INITIALIZED heißt „wird gerade aufgebaut“ (Ende über den Listener); kein lokaler Ordner: abrufen
+      log("send later folder reparse", e);
+      try {
+        folder.updateFolder?.(null);
+      } catch {} // gewollt: dann bleibt nur das Nachsehen unten
+    }
+    for (const end = Date.now() + (wait ? this.reindexLimit : 0); !db && Date.now() < end;) {
+      await new Promise(r => setTimeout(r, ended ? 50 : 250));
+      const fertig = ended;
+      db = read();
+      if (fertig && !db) {
+        break;
+      }
+    }
+    return db;
   },
   // Ordner vom Server auffrischen und das Ende abwarten; false: kein frischer Stand (Server nicht erreichbar, Fehler).
   // Es zählt nur das Ergebnis des Abrufs: „FolderLoaded“ meldet Thunderbird auch, wenn der Abruf gerade scheitert
@@ -1033,7 +1103,8 @@ const SendLater = {
   // Kopien aus dem Postausgang nehmen: nach dem Start (endete Thunderbird mitten im Planen, kann die Kopie noch dort
   // liegen) und in jeder Runde, solange ein Merker eines gescheiterten Planens liegt (job.copy). Weg darf nur, was
   // zurückgehalten ist und Byte für Byte einer abgelegten Mail gleicht, und nur genau diese Mail; alles andere hat der
-  // Nutzer selbst dorthin gelegt
+  // Nutzer selbst dorthin gelegt. Ausnahme Merker ohne Datei: die Mail mit der Message-ID, die Thunderbird für genau
+  // diesen Bau erzeugt hat
   copiesCleared: false,
   // Zielordner + Message-ID → "wait" (Abschluss des Kopierens steht aus) | Kennung des Auftrags bzw. true (verspätet
   // geglückt) | false (verspätet gescheitert)
@@ -1041,7 +1112,7 @@ const SendLater = {
   // Kopieren in den Postausgang: danach gilt der Abschluss als offen
   copyLimit: SEND_COPY_LIMIT_MS,
   async clearCopies() {
-    const db = !this.copiesCleared && this.laterFolder()?.msgDatabase;
+    const db = !this.copiesCleared && await this.folderDb(this.laterFolder(), false);
     if (!db) {
       return;
     }
@@ -1056,6 +1127,22 @@ const SendLater = {
       const raw = await this.readJob(job);
       const id = raw && /^message-id:\s*<([^>]*)>/im.exec(this.head(raw))?.[1];
       let gone = true;
+      if (raw === null && job.copy) {
+        // Merker ohne Datei: allein nach der Message-ID, ohne Inhalt zu lesen. Weg erst, wenn der Postausgang lesbar
+        // war (sonst oben schon zurück) und keine Mail mit ihr mehr darin liegt
+        for (const h of sendLaterCopyHits([...db.enumerateMessages()], job.copy)) {
+          if (job.rescue) {
+            // Fenster war schon zu: erst als Entwurf retten, gelingt das nicht, bleiben Kopie und Merker
+            if (!(await this.rescueCopy(h, job.id))) {
+              gone = false;
+              continue;
+            }
+            job.rescue = false; // (gerettet: in späteren Runden nur noch löschen, kein zweiter Entwurf)
+            await this.saveJob(job);
+          }
+          gone = await this.dropHdr(h) && gone;
+        }
+      }
       for (const h of id ? held.filter(h => h.messageId == id) : []) {
         if (this.stripHeader(await this.readRaw(h)) == raw) {
           gone = await this.dropHdr(h) && gone;
@@ -1077,6 +1164,21 @@ const SendLater = {
       await this.dropJob(job);
       this.tell(`rescue-${job.id}`, tr("A scheduled message was not sent. It is in Drafts: open it and send it again."));
     }
+  },
+  // Kopie aus dem Postausgang als gewöhnlichen Entwurf in die Lokalen Ordner, mit Hinweis (löscht sie nicht)
+  async rescueCopy(hdr, id) {
+    let raw = null;
+    try {
+      raw = this.stripHeader(await this.readRaw(hdr));
+    } catch (e) {
+      log("send later copy not readable for rescue", e);
+    }
+    const drafts = raw && /\n\r?\n/.test(raw) && this.localFolder(Ci.nsMsgFolderFlags.Drafts, "Drafts");
+    if (!drafts || !(await this.queueRaw(raw, drafts))) {
+      return false;
+    }
+    this.tell(`rescue-${id}`, tr("A scheduled message was not sent. It is in Drafts: open it and send it again."));
+    return true;
   },
   // Planen; true nur, wenn fertige Mail und Entwurf nachweislich abgelegt sind. Sonst bleibt das Fenster mit
   // allem Geschriebenen offen
@@ -1124,6 +1226,8 @@ const SendLater = {
     const previous = win.__mcPlan?.job; // bisherige Fassung derselben Mail
     const wasValid = previous && !previous.stale;
     let job = null, queued = null, done = false, left = false, kept = false; // left: Kopie liegt noch im Postausgang, kept: dazu liegt ein Merker
+    // lost: nach dem Bau nicht sicher zu klären, ob und welche Kopie im Postausgang liegt; builtId: ihre Message-ID
+    let lost = false, builtId = "", saved = false; // saved: Kopie schon als Entwurf gerettet (Fenster war weg)
     try {
       this.ensureHeaderIndexed();
       // scheitert das neue Planen, geht die bisherige Fassung nicht mit altem Text oder zur alten Zeit hinaus
@@ -1141,10 +1245,10 @@ const SendLater = {
       const fields = win.gMsgCompose.compFields;
       const { forcePlainText, useMultipartAlternative, draftId } = fields;
       const before = draftId ? this.draftHdr(draftId) : null;
-      // liegt zu dieser Mail noch der Merker eines gescheiterten Planens (Thunderbird behält die Message-ID je Fenster),
-      // erst dessen Kopie weg; sonst gingen alte und neue Fassung mit „Senden“ im Postausgang hinaus
-      const mid = String(fields.messageId || "").trim().replace(/^<|>$/g, "");
-      const marked = async () => !!mid && [...(await this.loadJobs()).values()].some(j => j.copy == mid);
+      // liegt zu diesem Fenster noch der Merker eines gescheiterten Planens, erst dessen Kopie weg; sonst gingen alte und
+      // neue Fassung mit „Senden“ im Postausgang hinaus. Über den Vermerk am Fenster (__mcCopyId), nicht über seine
+      // Message-ID: die erneuert Thunderbird bei jedem Speichern des Entwurfs, auch beim automatischen
+      const marked = async () => sendLaterLocked((await this.loadJobs()).values(), win.__mcCopyId);
       if (await marked()) {
         this.copiesCleared = false;
         await this.clearCopies();
@@ -1153,16 +1257,14 @@ const SendLater = {
           throw new Error("earlier copy still in outbox");
         }
       }
+      win.__mcCopyId = null;
       fields.deleteHeader("X-Halo-Send-At");
       fields.deleteHeader("X-Halo-Scheduled");
       // 1. fertige Mail. Der bisherige Entwurf bleibt, bis der neue liegt (Thunderbird löschte ihn hier schon)
-      // (Postausgang vor dem Bau nicht lesbar: wie bisher weiter, Thunderbird öffnet ihn beim Bau selbst)
-      let known = new Set();
-      try {
-        known = new Set([...(this.laterFolder()?.msgDatabase?.enumerateMessages() || [])].map(h => h.messageKey));
-      } catch (e) {
-        log("send later outbox not readable before build", e);
-      }
+      // Fehlt der Index des Postausgangs, wird er vorher neu aufgebaut (bleibt er unlesbar, trotzdem weiter: die Kopie
+      // erkennt allein ihre neue Message-ID)
+      await this.folderDb(this.laterFolder()).catch(e => log("send later outbox not readable before build", e));
+      const idBefore = fields.messageId;
       fields.draftId = "";
       try {
         // für Thunderbirds Sendeweg wieder frei, wie bei „Senden“: gesperrt wäre der Text schreibgeschützt, und die
@@ -1173,12 +1275,27 @@ const SendLater = {
         fields.draftId = draftId;
         lock(true);
       }
-      queued = await this.findById(this.laterFolder(), fields.messageId);
-      if (queued && known.has(queued.messageKey)) {
-        // lag schon vorher dort (gleiche Message-ID, etwa vom Nutzer selbst abgelegt): die eben gebaute nehmen
-        const id = queued.messageId;
-        queued = [...this.laterFolder().msgDatabase.enumerateMessages()].find(h => h.messageId == id && !known.has(h.messageKey)) || null;
+      // eben gebaute Kopie: genau die Mail mit der Message-ID, die Thunderbird für diesen Bau erzeugt hat. Leer oder wie
+      // vorher: nichts gebaut oder unklar, keine Mail anfassen; ist der Postausgang dann nicht lesbar, selbst löschen
+      builtId = sendLaterBuiltId(idBefore, fields.messageId);
+      const box = this.laterFolder();
+      if (!builtId) {
+        left = !asked && !(await this.folderDb(box).catch(() => null));
+        throw new Error("message not built");
       }
+      // Index des Postausgangs fehlt oder ist veraltet: neu aufbauen und abwarten; bleibt er unlesbar, Merker
+      let copies = null;
+      try {
+        const db = await this.folderDb(box);
+        copies = db ? sendLaterCopyHits([...db.enumerateMessages()], builtId) : null;
+      } catch (e) {
+        log("send later outbox not readable after build", e);
+      }
+      if (!copies || copies.length > 1) {
+        lost = true;
+        throw new Error("outbox not readable after build");
+      }
+      queued = copies[0] || null;
       if (!queued) {
         throw new Error("message not built");
       }
@@ -1223,7 +1340,12 @@ const SendLater = {
       log("send later error", e);
     }
     try {
-      if (queued) {
+      if (queued && !job && win.closed) {
+        // Fenster weg und noch kein Auftrag: die Kopie ist vielleicht die einzige Fassung, erst als Entwurf retten;
+        // gelingt das nicht, bleibt sie mit Merker liegen (unten), der sie später rettet
+        saved = await this.rescueCopy(queued, builtId).catch(() => false);
+        left = !saved || !(await this.dropHdr(queued).catch(() => false));
+      } else if (queued) {
         left = !(await this.dropHdr(queued).catch(() => false));
       }
       if (wasValid && !done && asked) {
@@ -1236,13 +1358,17 @@ const SendLater = {
         // Kopie in den nächsten Runden und beim Start heraus und löscht ihn dann
         job.stale = true;
         this.copiesCleared = false;
-        try {
-          job.copy = queued.messageId || true;
-        } catch {
-          job.copy = true; // (dann sperrt neu planen nicht, geräumt wird trotzdem)
-        }
+        job.copy = builtId || true; // (true: sperrt neu planen nicht, geräumt wird trotzdem)
+        win.__mcCopyId = builtId || null;
         await this.saveJob(job);
         kept = true;
+      } else if ((left || lost) && !job && builtId) {
+        // Kopie nicht sicher zu lesen oder nicht wegzubekommen, noch ohne Auftrag: Merker nur mit ihrer Message-ID
+        // (ohne Datei, geht nie hinaus); clearCopies nimmt allein die Mail mit dieser Message-ID heraus
+        this.copiesCleared = false;
+        await this.saveJob(sendLaterCopyMarker(Services.uuid.generateUUID().toString().slice(1, -1), when.getTime(), builtId, win.closed && !saved));
+        win.__mcCopyId = builtId;
+        left = kept = true;
       } else if (!done && job && win.closed) {
         // Fenster trotz Sperre weg: die abgelegte fertige Mail nicht verwerfen, als Entwurf retten (gelingt das nicht,
         // bleibt die Datei; die Runde „es gibt nur noch die Datei“ rettet sie später)
@@ -2629,7 +2755,101 @@ const FollowUp = {
     } catch (e) {
       log("follow up identity", e);
     }
-    MailServices.compose.OpenComposeWindow(null, hdr, uri, Ci.nsIMsgCompType.ReplyAll, Ci.nsIMsgCompFormat.Default, identity || null, null, msgWindow);
+    // das Fenster öffnet Thunderbird noch in diesem Aufruf: es meldet sich hier, bevor der Mailtext kommt
+    let win = null;
+    const opened = { observe: (subject, topic) => topic == "domwindowopened" && !win && (win = subject) };
+    Services.ww.registerNotification(opened);
+    try {
+      MailServices.compose.OpenComposeWindow(null, hdr, uri, Ci.nsIMsgCompType.ReplyAll, Ci.nsIMsgCompFormat.Default, identity || null, null, msgWindow);
+    } finally {
+      Services.ww.unregisterNotification(opened);
+    }
+    if (win && identity) {
+      win.addEventListener("load", () => {
+        if (win.document?.documentElement?.getAttribute("windowtype") == "msgcompose") {
+          this.keepIdentity(win, identity);
+        }
+      }, { once: true });
+    }
+  },
+  // Thunderbird ersetzt die übergebene Identität beim Antworten auf eine eigene Mail: nach dem Zitieren nimmt
+  // nsMsgCompose (QuotingOutputStreamListener::OnStopRequest, „reply to self“ mit der Vorgabe
+  // mailnews.reply_to_self_check_all_ident = true) die erste Identität ALLER Konten mit der Absender-Adresse, und
+  // NotifyComposeBodyReady in MsgComposeCommands.js stellt das Absenderfeld darauf um. Bei derselben Adresse in zwei
+  // Konten ist das das erste Konto, nicht das des Ordners. Darum die gewählte Identität danach einmal wieder setzen,
+  // außer der Nutzer hat das Absenderfeld schon selbst bedient (restoreMode)
+  keepIdentity(win, identity) {
+    const input = { picked: false, typed: false };
+    const stop = () => {
+      win.removeEventListener("compose-from-changed", changed);
+      for (const typ of ["mousedown", "keydown", "command"]) {
+        win.removeEventListener(typ, user, true);
+      }
+    };
+    // nur eine Bedienung des Absenderfelds (samt seinem Menü) ist eine eigene Wahl; Tippen woanders nicht
+    const user = event => {
+      const list = win.document.getElementById("msgIdentity");
+      if (list && event.target && (event.target == list || list.contains(event.target))) {
+        input.picked = true;
+        stop();
+      } else {
+        input.typed = true;
+      }
+    };
+    const changed = () => {
+      if (!this.restoreMode(identity, win.gCurrentIdentity, input)) {
+        return;
+      }
+      stop();
+      // erst nach Thunderbirds Umstellung (sie läuft gerade in LoadIdentity), nicht mitten darin
+      win.Promise.resolve().then(() => {
+        try {
+          const list = win.document.getElementById("msgIdentity");
+          const item = list?.getElementsByAttribute("identitykey", identity.key)[0];
+          const mode = this.restoreMode(identity, win.gCurrentIdentity, input);
+          if (win.closed || !item || !mode) {
+            return;
+          }
+          if (mode == "sichtbar") {
+            // schon getippt: Rückgängig und Änderungszähler bleiben, sonst ginge der Text beim Schließen ohne Nachfrage verloren
+            list.selectedItem = item;
+            win.LoadIdentity(false);
+            return;
+          }
+          // noch keine Eingabe: wie Thunderbird selbst ohne Rückgängig-Schritt, das Fenster gilt danach als unverändert
+          const editor = win.GetCurrentEditor?.();
+          editor?.enableUndo(false);
+          try {
+            list.selectedItem = item;
+            win.LoadIdentity(false);
+          } finally {
+            editor?.enableUndo(true);
+          }
+          editor?.resetModificationCount();
+          win.gContentChanged = false;
+        } catch (e) {
+          log("follow up identity keep", e);
+        }
+      });
+    };
+    win.addEventListener("compose-from-changed", changed);
+    for (const typ of ["mousedown", "keydown", "command"]) {
+      win.addEventListener(typ, user, true);
+    }
+    win.addEventListener("unload", stop, { once: true });
+  },
+  // gewählte Identität zurückholen? null: nein (keine Umstellung durch Thunderbird auf eine andere Identität mit
+  // derselben Adresse, oder der Nutzer hat das Absenderfeld bedient); "still": ohne Eingabe, ohne Rückgängig-Schritt
+  // und Änderungszähler zurück; "sichtbar": nach einer Eingabe anderswo, Rückgängig und Änderungszähler bleiben
+  restoreMode(wanted, current, { picked = false, typed = false } = {}) {
+    if (picked || !wanted?.key || !current?.key || wanted.key == current.key) {
+      return null;
+    }
+    const mail = i => String(i.email || "").toLowerCase();
+    if (!mail(wanted) || mail(wanted) != mail(current)) {
+      return null;
+    }
+    return typed ? "sichtbar" : "still";
   },
   // Hinweis über der Mailliste, nur im Posteingang bzw. allen Posteingängen
   render(a3) {

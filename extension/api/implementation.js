@@ -2384,6 +2384,9 @@ class CardEnhancer {
               fw.document.title = tr(ruleTitle);
             }, { once: true });
           }
+          if (url.startsWith("chrome://messenger/content/activity.xhtml") && doc.defaultView) {
+            hookActivityWindow(doc.defaultView);
+          }
           // Eigenschaften eines Kalenders aus dem Bereich Aufgaben: „List Info“
           if (url.startsWith("chrome://calendar/content/calendar-properties-dialog.xhtml") && doc.defaultView) {
             const lw = doc.defaultView;
@@ -7117,7 +7120,7 @@ class CardEnhancer {
         }
         if (popup.dataset.kind == "view") {
           // „list“ bleibt der gespeicherte Wert (Kompatibilität), heißt aber wie in der Mail „Kartenansicht“
-          popup.replaceChildren(...[["list", "Card View"], ["table", "Table View"], ["board", "Kanban View"]].map(([key, label]) => {
+          popup.replaceChildren(...[["list", "Card View"], ["board", "Kanban View"]].map(([key, label]) => {
             const item = d.createXULElement("menuitem");
             item.setAttribute("type", "radio");
             item.setAttribute("name", "mctaskview");

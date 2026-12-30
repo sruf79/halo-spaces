@@ -6526,6 +6526,114 @@ def reading_checks(m, results):
         return ok, f"{res}"
     check("Leseansicht: einzelne Mail ohne Markierungsrahmen, auch nach Klick in den Inhalt; Gegenprobe: in einer Konversation aus zwei Mails umrandet der Klick die Karte", single_mail_no_frame, results)
 
+    def conversation_card_no_inner_scroll():
+        # Board Un9IU (Maintainer 24.12.2026: „zwei scrollbars, eine für die gesamte konversation und eine innerhalb einer
+        # einzelnen email“): ragt der Inhalt einer HTML-Mail 14 px unten über seinen Kasten hinaus (feste Höhe mit
+        # überstehendem Kind, wie in Outlook-Signaturen), wächst die Karte um den Rest, der Mailtext hat nichts mehr zu
+        # scrollen (scrollMaxY 0), scrollt senkrecht nie (overflow-y hidden, auch nicht per Programm) und die Höhe bleibt stabil
+        res = m.js(r"""
+          const { MailServices } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
+          const root = MailServices.accounts.localFoldersServer.rootFolder;
+          if (!root.containsChildNamed("KonvUeberstand")) root.createSubfolder("KonvUeberstand", null);
+          const ordner = root.getChildNamed("KonvUeberstand"); await ruhig(500);
+          const html = "<html><body><p>Text von Ben.</p><div style=\"height:20px\"><div style=\"height:34px\">Signatur Ende</div></div></body></html>";
+          const mail = (from, subject, id, refs, minutesAgo, typ, text) => unescape(encodeURIComponent([`From: ${from}`, "To: Halo Test <halo@example.invalid>", `Subject: ${subject}`,
+            `Date: ${new Date(Date.now() - minutesAgo * 60000).toUTCString().replace("GMT", "+0000")}`, `Message-ID: <${id}@example.invalid>`,
+            ...(refs ? [`In-Reply-To: <${refs}@example.invalid>`, `References: <${refs}@example.invalid>`] : []),
+            "MIME-Version: 1.0", `Content-Type: ${typ}; charset=UTF-8`, "", text, ""].join("\r\n")));
+          if (!ordner.getTotalMessages(false)) {
+            const lf = ordner.QueryInterface(Ci.nsIMsgLocalMailFolder);
+            lf.addMessage(mail("Ben Muster <ben@example.invalid>", "Halo Ueberstand", "halo-ue-1", null, 90, "text/html", html));
+            lf.addMessage(mail("Carla Probe <carla@example.invalid>", "Re: Halo Ueberstand", "halo-ue-2", "halo-ue-1", 30, "text/plain", "Text von Carla.\n"));
+            await bis(() => ordner.getTotalMessages(false) >= 2, "Testmails gespeichert", 5000);
+          }
+          const a3 = await toMail(); a3.displayFolder(ordner.URI);
+          await bis(() => a3.gFolder?.URI == ordner.URI && a3.gDBView?.rowCount >= 1, "Ordner KonvUeberstand", 6000); await ruhig(600);
+          a3.gViewWrapper.showThreaded = true; await ruhig(400); a3.goDoCommand?.("cmd_expandAllThreads"); await ruhig(400);
+          a3.threadTree.selectedIndex = -1; await ruhig(300);
+          const ad = a3.document;
+          const i = [...Array(a3.gDBView.rowCount).keys()].find(k => a3.gDBView.getMsgHdrAt(k)?.messageId == "halo-ue-1@example.invalid");
+          a3.threadTree.selectedIndex = i ?? -1;
+          const box = await until(() => { const b = ad.getElementById("mcConversation"); return b && !b.classList.contains("mc-conv-loading") && b.querySelectorAll(".mc-conv-card").length == 2 && b; }, 8000);
+          if (!box) return { found: false };
+          const cards = [...box.querySelectorAll(".mc-conv-card")];
+          const brow = c => c.querySelector(".mc-conv-browser");
+          const text = c => brow(c)?.contentDocument?.getElementById("messagepane")?.contentWindow;
+          await until(() => cards.every(c => (text(c)?.document?.body?.textContent || "").includes("Text von")), 8000);
+          await until(() => cards.every(c => parseFloat(brow(c)?.style.height) > 60), 8000);
+          await stabil(() => cards.map(c => Math.round(c.getBoundingClientRect().height)).join());
+          const mal = () => cards.map(c => parseFloat(brow(c).style.height));
+          const h0 = mal();
+          const ue = cards.find(c => (text(c)?.document?.body?.textContent || "").includes("Signatur Ende"));
+          const tw = text(ue);
+          const out = { found: true, max: Math.round(tw.scrollMaxY), oy: tw.getComputedStyle(tw.document.documentElement).overflowY };
+          tw.scrollTo(0, 100); await ruhig(400);
+          out.scrollY = Math.round(tw.scrollY);
+          await ruhig(600); await stabil(() => mal().join());
+          out.stabil = mal().every((v, k) => Math.abs(v - h0[k]) <= 1);
+          // weitere Vermessungen (Bild lädt nach, Nachmessung): die Karte mit Überstand wird dabei nie zwischendurch
+          // kleiner (sonst rutscht die Ansicht ganz unten in der Konversation hoch); jede gesetzte Höhe wird mitgeschrieben
+          const bu = brow(ue), hoehen = [];
+          const mo = new a3.MutationObserver(() => hoehen.push(parseFloat(bu.style.height)));
+          mo.observe(bu, { attributes: true, attributeFilter: ["style"] });
+          const hv = parseFloat(bu.style.height);
+          for (let k = 0; k < 3; k++) { ue.__mcFit?.(); await ruhig(200); }
+          mo.disconnect();
+          out.nachmessen = { vorher: hv, min: hoehen.length ? Math.min(...hoehen) : hv, nachher: parseFloat(bu.style.height), fit: typeof ue.__mcFit };
+          // nachladendes Bild, längerer Text und schmaleres, dann wieder breiteres Fenster: der gemerkte Überstand zählt
+          // nicht doppelt (Höhe aus scrollHeight enthält ihn schon) und bleibt nach dem breiteren Fenster nicht als
+          // Leerraum stehen. leer = sichtbare Fläche unter dem untersten Element des Mailtexts, muss bei jedem Schritt so
+          // groß bleiben wie zu Beginn; der Mailtext hat nie etwas zu scrollen. Unterstes Element samt Textzeilen: Text, der
+          // aus seinem festen Kasten ragt (Schritt „lang“), ist Inhalt, kein Leerraum – ohne die Zeilen zählte die ganze
+          // Zeilenhöhe unter dem 16-px-Kasten als Leerraum (Linux: leer 296 statt 56 bei passender Karte)
+          const td = tw.document;
+          const zeilenUnten = () => { const r = td.createRange(), gang = td.createTreeWalker(td.body, 4 /* SHOW_TEXT */); let u = -Infinity;
+            for (let n = gang.nextNode(); n; n = gang.nextNode()) { if (!n.data.trim()) continue; r.selectNodeContents(n); for (const q of r.getClientRects()) u = Math.max(u, q.bottom); }
+            return u; };
+          const leer = () => Math.round(tw.innerHeight - Math.max(zeilenUnten(), ...[...td.body.querySelectorAll("*")].map(e => e.getBoundingClientRect().bottom)));
+          const ruhe = async () => { await ruhig(300); await stabil(() => `${bu.style.height}|${Math.round(tw.scrollMaxY)}`); };
+          const schritt = () => ({ leer: leer(), max: Math.round(tw.scrollMaxY), breite: td.documentElement.clientWidth, h: parseFloat(bu.style.height) });
+          out.leer0 = leer();
+          const img = td.createElement("img");
+          img.style.display = "block";
+          img.src = "data:image/svg+xml," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="120" height="50"><rect width="120" height="50" fill="#888"/></svg>');
+          td.body.insertBefore(img, td.body.firstChild);
+          await until(() => img.complete && img.naturalHeight > 0, 4000); await ruhe();
+          out.bild = { ...schritt(), geladen: img.naturalHeight };
+          // fester Kasten mit umbrechendem Text: der Überstand hängt von der Breite ab
+          const lang = td.createElement("div");
+          lang.style.height = "16px";
+          lang.textContent = "Langer Text, der je nach Breite anders umbricht. ".repeat(10);
+          td.body.append(lang); await ruhe();
+          // erst 400 px breiter, dann zurück, dann wieder breiter: schmaler als ihre 480 px (spaces.css --mt-msg-want)
+          // wird die Mail nicht, halos Mindestbreite des Fensters (hookMinWindowWidth: Breite minus freier Platz der
+          // Mail) hält das Fenster dort fest (Linux: 1517 blieb 1517, Breite 448 = 448); über 480 px wächst die Mail mit
+          // dem Fenster und gibt den Platz beim Verkleinern wieder her
+          const ow = w.outerWidth, oh = w.outerHeight;
+          const weit = Services.appinfo.OS == "Linux" ? ow + 400 : Math.min(ow + 400, w.screen.availWidth);
+          out.fenster = { ow, weit };
+          try {
+            await groesse(weit, oh); await ruhe(); out.lang = { ...schritt(), ow: w.outerWidth };
+            await groesse(ow, oh); await ruhe(); out.schmal = { ...schritt(), ow: w.outerWidth };
+            await groesse(weit, oh); await ruhe(); out.breit = { ...schritt(), ow: w.outerWidth };
+          } finally { await groesse(ow, oh); await ruhe(); }
+          a3.threadTree.selectedIndex = -1; await ruhig(300);
+          return out;""")
+        nm = res.get("nachmessen") or {}
+        schritte = [res.get(k) or {} for k in ("bild", "lang", "schmal", "breit")]
+        ohne_leerraum = (res.get("leer0") is not None and (res.get("bild") or {}).get("geladen", 0) > 0
+                         and all(s.get("max") == 0 and s.get("leer") is not None and abs(s["leer"] - res["leer0"]) <= 1 for s in schritte)
+                         and schritte[2].get("breite", 0) < schritte[3].get("breite", 0))
+        # der Schritt „schmal“ darf nicht ins Leere laufen: die Mail ist dort wirklich schmaler als bei „lang“ und bei
+        # „breit“ wieder genau so breit wie vorher (sonst prüft er den Überstand bei anderer Breite gar nicht)
+        lang_b, schmal_b, breit_b = (schritte[k].get("breite") for k in (1, 2, 3))
+        breite_echt = bool(lang_b) and schmal_b is not None and schmal_b < lang_b and breit_b == lang_b
+        ok = (res.get("found") and res.get("max") == 0 and res.get("oy") == "hidden" and res.get("scrollY") == 0 and res.get("stabil") is True
+              and nm.get("fit") == "function" and nm["min"] >= nm["vorher"] - 1 and abs(nm["nachher"] - nm["vorher"]) <= 1 and ohne_leerraum
+              and breite_echt)
+        return ok, f"{res}"
+    check("Leseansicht: ragt der Inhalt einer Karte unten über seinen Kasten hinaus, wächst die Karte, der Mailtext hat nichts zu scrollen und die Höhe bleibt stabil (keine zweite Scrollleiste), auch nach nachladendem Bild und breiterem Fenster ohne Leerraum", conversation_card_no_inner_scroll, results)
+
     def conversation_without_cards():
         # Board RJAZU (Maintainer 13.12.2026: „ja und ich möchte variante a von deinem vorherigen vorschlag - wie apple“;
         # Kopf weg: „ja“): Konversation aus drei Mails ohne Karten – kein Abstand, keine Rundung, kein Rahmen, keine eigene
@@ -8148,6 +8256,53 @@ def reading_checks(m, results):
         return ok, f"{res}"
     check("Konversation: zitierter Verlauf am Ende einer Antwort hinter „Show More“ (Text und Outlook), Klick klappt auf, eingeschobene Antworten offen", conversation_quotes, results)
 
+    def conversation_print_unfold():
+        # Drucken einer Karte (beforeprint/afterprint im Mail-Dokument): ganzer zitierter Verlauf ohne „Show More“,
+        # danach wieder zugeklappt; hat der Nutzer selbst aufgeklappt, bleibt es offen
+        res = m.js(r"""
+          const { MailServices } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
+          const f = MailServices.accounts.localFoldersServer.rootFolder.getChildNamed("KonvZitat");
+          const a4 = await toMail(); a4.displayFolder(f.URI); await bis(() => a4.gFolder?.URI == f.URI && a4.gDBView?.rowCount >= 1, "Ordner KonvZitat", 6000); await ruhig(600);
+          a4.gViewWrapper.showThreaded = true; await ruhig(500);
+          const ik = [...Array(a4.gDBView.rowCount).keys()].find(k => a4.gDBView.getMsgHdrAt(k)?.messageId == "halo-zitat-4@example.invalid");
+          a4.threadTree.selectedIndex = -1; await ruhig(300); a4.threadTree.selectedIndex = ik ?? 0;
+          const boxk = await until(() => a4.document.getElementById("mcConversation"), 6000);
+          if (!boxk) return { box: false };
+          const mdk = id => boxk.querySelector(`.mc-conv-card[data-message-id="${id}@example.invalid"] .mc-conv-browser`)?.contentDocument?.getElementById("messagepane")?.contentDocument;
+          const ids = ["halo-zitat-2", "halo-zitat-3"];
+          await bis(() => ids.every(id => mdk(id)?.querySelector(".mc-show-more")), "Karten geladen und eingeklappt", 10000);
+          await ruhig(500);
+          const visk = (dk, text) => { const walker = dk.createTreeWalker(dk.body, 4); let n;
+            while ((n = walker.nextNode())) if (n.data.includes(text)) { const e = n.parentElement; return !!e && e.getClientRects().length > 0 && dk.defaultView.getComputedStyle(e).display != "none"; } return false; };
+          const btnVis = dk => { const b = dk.querySelector(".mc-show-more"); return !!b && b.getClientRects().length > 0 && dk.defaultView.getComputedStyle(b).display != "none"; };
+          const out = {};
+          for (const [id, quoted] of [["halo-zitat-2", "Freitag"], ["halo-zitat-3", "Sent:"]]) {
+            const dk = mdk(id), w = dk.defaultView;
+            const o = { vorher: { q: visk(dk, quoted), b: btnVis(dk) } };
+            w.dispatchEvent(new Event("beforeprint"));
+            await bis(() => visk(dk, quoted) && !btnVis(dk), "Druck: Verlauf offen, Knopf weg " + id, 3000).catch(() => {});
+            o.druck = { q: visk(dk, quoted), b: btnVis(dk) };
+            w.dispatchEvent(new Event("afterprint"));
+            await bis(() => !visk(dk, quoted) && btnVis(dk), "nach Druck: zugeklappt, Knopf da " + id, 3000).catch(() => {});
+            o.nach = { q: visk(dk, quoted), b: btnVis(dk) };
+            out[id] = o;
+          }
+          // Nutzer klickt selbst (Karte 2): nach afterprint bleibt der Verlauf offen
+          const dc = mdk("halo-zitat-2");
+          dc.querySelector(".mc-show-more")?.click(); await ruhig(300);
+          dc.defaultView.dispatchEvent(new Event("beforeprint")); await ruhig(200);
+          dc.defaultView.dispatchEvent(new Event("afterprint")); await ruhig(300);
+          out.geklickt = { q: visk(dc, "Freitag"), b: !!dc.querySelector(".mc-show-more") };
+          return out;""")
+        z2, z3, gk = res.get("halo-zitat-2") or {}, res.get("halo-zitat-3") or {}, res.get("geklickt") or {}
+        ok = all(z.get("vorher") == {"q": False, "b": True} and z.get("druck") == {"q": True, "b": False}
+                 and z.get("nach") == {"q": False, "b": True} for z in (z2, z3)) \
+            and gk.get("q") is True and gk.get("b") is False
+        return ok, f"{res}"
+    # nach=: liest die Mails im Ordner KonvZitat, den erst die Prüfung davor anlegt (ohne sie ist der Ordner null)
+    check("Konversation: Drucken einer Karte zeigt den ganzen zitierten Verlauf ohne Knopf „Show More“ und klappt danach wieder zu", conversation_print_unfold, results,
+          nach="Konversation: zitierter Verlauf am Ende einer Antwort hinter „Show More“ (Text und Outlook), Klick klappt auf, eingeschobene Antworten offen")
+
     def conversation_cards():
         # Konversation wie Apple Mail: jede Mail ganz (auch ältere gelesene), Karte mit einem
         # Anhang nicht abgeschnitten, keine Schnellantwort, Kapsel je Karte wirkt auf deren Mail,
@@ -8997,7 +9152,9 @@ def compose_checks(m, results):
         ok = (res["bottom"] == 0 and res["radius"] >= 12 and same_color(res["bg"], res["control"])
               and (res["after"][0] == "none" or res["after"][1] == "none") and res["tabsLine"] == 0 and rgba_alpha(res["other"]) == 0)
         return ok, f"{res}"
-    check("Dialoge: Reiter als Segment-Kapseln ohne Strich und Linie (Bild einfügen)", tabs, results)
+    # nach=: nur zum Ausgleich der vier Linux-Teile (±10 %, Plan Prüfzeit Nr. 7); läuft wie im vollen Lauf nach jener Prüfung
+    check("Dialoge: Reiter als Segment-Kapseln ohne Strich und Linie (Bild einfügen)", tabs, results,
+          nach="Dialoge: Knöpfe im Inhalt 30 px als Kapsel (Rechtschreibung, Suchen und Ersetzen, Junk-Protokoll), „Close“ im Junk-Protokoll in Akzentfarbe")
 
     def image_align_icons():
         # Ausrichtung im Bild-Dialog (Reiter „Appearance“): halo-Symbole statt der alten GIF-Bildchen, im Feld und in allen
@@ -9343,7 +9500,9 @@ def compose_checks(m, results):
               and 4 <= gb <= 20 and abs(gb - gs) <= 1.5)
         return ok, (f"{r['rows']} Zeilen, erste Pille links {r['first']}, umbrochene {r['wrapped']}; "
                     f"Abstand Bezeichnung–Text leeres Bcc {gb:.1f}, Betreff {gs:.1f}" + ("" if ok else f"; {r.get('diag')}"))
-    check("Verfassen: umbrochene Empfänger-Pillen beginnen bündig mit der ersten, leeres Feld so dicht hinter der Bezeichnung wie der Betreff", wrap, results)
+    # nach=: nur zum Ausgleich der vier Linux-Teile (±10 %, Plan Prüfzeit Nr. 7); läuft wie im vollen Lauf nach jener Prüfung
+    check("Verfassen: umbrochene Empfänger-Pillen beginnen bündig mit der ersten, leeres Feld so dicht hinter der Bezeichnung wie der Betreff", wrap, results,
+          nach="Verfassen: „An“, „Cc“ und „Bcc“ auf der Höhe der ersten Pille bzw. des leeren Eingabefelds")
 
     def pill_color():
         r = recipients()
@@ -9476,7 +9635,9 @@ def compose_checks(m, results):
         ok = (title_ok and rows_ok and order == sorted(order) and len(set(order)) == 5 and cf.get("shown") and abs(cf.get("below", 9)) <= 0.5
               and cf.get("buttons") == 0 and res.get("fmtLine") == 0)
         return ok, f"{res}"
-    check("Verfassen: kein Fenstertitel; Kopfzeilen To, Cc, Bcc, Subject, From je 37 px mit Haarlinie ab 20 px, Beschriftung und Wert mittig in der Zeile, Cc von Anfang an als eigene Zeile unter To ohne Knöpfe, ohne Formatleiste keine zweite Linie", compose_header_rows, results)
+    # nach=: nur zum Ausgleich der vier Linux-Teile (±10 %, Plan Prüfzeit Nr. 7); läuft wie im vollen Lauf nach jener Prüfung
+    check("Verfassen: kein Fenstertitel; Kopfzeilen To, Cc, Bcc, Subject, From je 37 px mit Haarlinie ab 20 px, Beschriftung und Wert mittig in der Zeile, Cc von Anfang an als eigene Zeile unter To ohne Knöpfe, ohne Formatleiste keine zweite Linie", compose_header_rows, results,
+          nach="Verfassen: keine Knöpfe in den Kopfzeilen, Cc immer als eigene Zeile ohne ×; Bcc, Reply-To, Newsgroup und Followup-To über das Menü View (gemerkt für die nächste Mail); Entfernen als grauer Kreis mit × rechts am Ende der Zeile (nur unter der Maus), Beschriftungen bündig")
 
     def compose_toolbar_line():
         # Ampel, Kapseln und Senden wie beim Mac (Maintainer 21.11.2026: „pixelgenau hier die positionierung von apple mail
@@ -10433,9 +10594,11 @@ def compose_checks(m, results):
                      and "lock-disabled" in lock["aus"]["lsi"] and "lock-disabled" not in lock["ein"]["lsi"])
         ok = send_ok and pill_ok and split_ok and toggle_ok and res.get("lit") == ["button-send"]
         return ok, f"schalter={toggle_ok} {res}"
+    # nach=: nur zum Ausgleich der vier Linux-Teile (±10 %, Plan Prüfzeit Nr. 7); läuft wie im vollen Lauf nach jener Prüfung
     check("Knöpfe im Verfassen-Fenster: Senden einziger leuchtender Knopf (Systemfarbe mit Licht, 38 × 38 rund, Maus ohne Änderung, gedrückt dunkler ohne Licht), "
           "Kapseln 38 px plastisch (einzeln 63 px, geteilt 85 px), unter der Maus Kreis 32 px mit Lichtkante, gedrückt ohne Kante; "
-          "„Aa“ und Signieren eingeschaltet unverändert, Schloss nur offen/zu in gleicher Farbe", compose_family, results)
+          "„Aa“ und Signieren eingeschaltet unverändert, Schloss nur offen/zu in gleicher Farbe", compose_family, results,
+          nach="Weiterleiten: vor dem Umbau des Weiterleitungskopfs Getipptes bleibt „geändert“ (Rückfrage beim Schließen)")
 
     def compose_icon_size():
         # Symbole der Verfassen-Leiste so groß wie in der Mail-Symbolleiste (Maintainer 3.12.2026: „im vergleich zu den
@@ -11420,7 +11583,9 @@ def dialog_checks(m, results):
               and float(res["disabled"][0]) == 1 and same_color(res["disabled"][1], res["control"]) and res["disabled"][2] == "none"
               and not same_color(res["disabled"][3], res["text"]))
         return ok, f"{res}"
-    check("„Öffnen von …“: Knöpfe als Kapseln wie in den Dialogen (Cancel grau, OK in Akzentfarbe), gesperrt grau und flach mit blasser Schrift statt Transparenz, statt nativem Knopf", open_with, results)
+    # nach=: nur zum Ausgleich der vier Linux-Teile (±10 %, Plan Prüfzeit Nr. 7); läuft wie im vollen Lauf nach jener Prüfung
+    check("„Öffnen von …“: Knöpfe als Kapseln wie in den Dialogen (Cancel grau, OK in Akzentfarbe), gesperrt grau und flach mit blasser Schrift statt Transparenz, statt nativem Knopf", open_with, results,
+          nach="Druckvorschau: Hauptknopf in der Systemakzentfarbe mit Licht statt Proton-Blau/-Türkis, gesperrt grau und flach, „Cancel“ mit Lichtkante, Panel neutral")
 
     def primary_button():
         # Hauptknopf der Dialoge (Neuer Ordner, Ordner-Eigenschaften): Systemfarbe mit Licht (Verlauf, innere Kanten),
@@ -11660,7 +11825,8 @@ def dialog_checks(m, results):
             await bis(() => ad.querySelectorAll("li.activityitem").length >= 2, "zwei Zeilen", 4000); await ruhig(600);
             const cs = e => aw.getComputedStyle(e), R = e => { const r = e.getBoundingClientRect(); return [Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)]; };
             const list = ad.getElementById("activityView"), rows = [...ad.querySelectorAll("li.activityitem")], btn = ad.getElementById("clearListButton");
-            out.list = { radius: cs(list).borderTopLeftRadius, bg: cs(list).backgroundColor, border: cs(list).borderBottomWidth, rect: R(list) };
+            // die graue Karte bilden seit „Activity“ die beendeten Zeilen (oberste mit Radius 12), die Liste selbst ist ohne Fläche
+            out.list = { radius: cs(rows[0]).borderTopLeftRadius, bg: cs(rows[0]).backgroundColor, border: cs(list).borderBottomWidth, rect: R(list), listBg: cs(list).backgroundColor };
             out.rows = rows.map(li => { const img = li.querySelector("img"), ic = cs(img);
               return { img: ic.content.includes("resource://mailcards/icons/") ? ic.content.split("/").pop().replace(/[")]/g, "") : ic.content, box: R(img).slice(2),
                        imgBg: ic.backgroundColor, status: cs(li.querySelector(".statusText")).color, time: cs(li.querySelector(".dateTime")).color,
@@ -11676,7 +11842,7 @@ def dialog_checks(m, results):
           return out;""")
         rows = res.get("rows") or []
         ok = (res["list"]["radius"] == "12px" and same_color(res["list"]["bg"], res["control"]) and res["list"]["border"] == "0px"
-              and len(rows) == 2 and sorted(r["img"] for r in rows) == ["cloud-download.svg", "trash.svg"]
+              and rgba_alpha(res["list"]["listBg"]) == 0 and len(rows) == 2 and sorted(r["img"] for r in rows) == ["cloud-download.svg", "trash.svg"]
               and all(r["box"] == [32, 32] and same_color(r["imgBg"], res["hover"]) and same_color(r["status"], res["secondary"])
                       and same_color(r["time"], res["secondary"]) for r in rows)
               and [r["line"] for r in rows] == [False, True] and res["list"]["rect"][0] == 20
@@ -11684,6 +11850,61 @@ def dialog_checks(m, results):
               and same_color(res["btn"]["bg"], res["control"]) and rgba_alpha(res["emptyBg"]) == 0)
         return ok, f"{res}"
     check("Aktivitäten: graue Liste (Radius 12) mit halo-Symbolen im grauen Quadrat, Zeit und Konto grau, feine Linie zwischen den Zeilen; „Clear List“ grauer Textknopf unten links mit 20 px Rand", activity_list, results)
+
+    def activity_running():
+        # Fenster „Activity“ wie Apple Mail: Titel, laufender Vorgang ohne Symbol (49 hoch, Balken 8 hoch, Text ab 12 in der Karte
+        # = 32 im Fenster), zwei Vorgänge zeigen je den eigenen Wert (Thunderbird setzte immer den Wert am ersten Balken),
+        # Laufendes steht über Beendetem, leer zeigt den Text ohne „Clear List“. Vorgänge ohne Netz angelegt
+        res = m.js(COMPOSE_CHECK_JS + r"""
+          const am = Cc["@mozilla.org/activity-manager;1"].getService(Ci.nsIActivityManager);
+          const leeren = () => { am.cleanUp(); for (const a of am.getActivities()) { try { am.removeActivity(a.id); } catch {} } };
+          leeren();
+          const ids = [], procs = [];
+          const mk = (text, done) => { const p = Cc["@mozilla.org/activity-process;1"].createInstance(Ci.nsIActivityProcess);
+            p.init(text, null); p.state = Ci.nsIActivityProcess.STATE_INPROGRESS; ids.push(am.addActivity(p)); p.setProgress("", done, 100); procs.push(p); };
+          const e = Cc["@mozilla.org/activity-event;1"].createInstance(Ci.nsIActivityEvent);
+          e.init("Deleted 6 messages from Inbox", null, "Local Folders", Date.now(), Date.now()); e.iconClass = "deleteMail"; ids.push(am.addActivity(e));
+          mk("Synchronizing folder A", 20); mk("Synchronizing folder B", 70);
+          later(() => w.openActivityMgr());
+          const aw = await winUrl("activity.xhtml"); if (!aw) throw new Error("Aktivitäten nicht offen");
+          const ad = aw.document, out = {};
+          try {
+            await bis(() => ad.querySelectorAll("li.activityitem[mc-run]").length >= 2, "zwei laufende Zeilen", 4000); await ruhig(600);
+            const cs = (x, p) => aw.getComputedStyle(x, p), R = x => { const r = x.getBoundingClientRect(); return [Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)]; };
+            const run = [...ad.querySelectorAll("li.activityitem[mc-run]")];
+            out.title = ad.title;
+            out.rows = run.map(li => ({ h: R(li)[3], img: cs(li.querySelector("img")).display, meterH: R(li.querySelector("progress"))[3],
+                                        textLeft: R(li.querySelector(".displayText"))[0] - R(li)[0], value: Math.round(li.querySelector("progress").value) }));
+            out.values = out.rows.map(r => r.value).sort((x, y) => x - y);
+            const done = ad.querySelector("li.activityitem:not([mc-run])");
+            out.runningFirst = !!done && R(run[0])[1] < R(done)[1] && R(run[1])[1] < R(done)[1];
+            out.clearShown = cs(ad.getElementById("clearListButton")).display != "none";
+            // kommt bei offenem Fenster ein Vorgang dazu, behalten die vorhandenen Balken ihren eigenen Wert
+            // (Thunderbirds alter Listener schrieb beim Einfügen den neuen Wert in den ersten Balken)
+            mk("Synchronizing folder C", 90);
+            await bis(() => ad.querySelectorAll("li.activityitem[mc-run]").length >= 3, "dritte laufende Zeile", 4000); await ruhig(400);
+            out.values3 = [...ad.querySelectorAll("li.activityitem[mc-run] progress")].map(p => Math.round(p.value)).sort((x, y) => x - y);
+            // removeActivity wirft bei einem laufenden Vorgang („Activity in progress“): erst beenden, dann entfernen
+            const beenden = () => { for (const p of procs) { try { p.state = Ci.nsIActivityProcess.STATE_COMPLETED; } catch {} } };
+            beenden();
+            for (const id of ids) { try { am.removeActivity(id); } catch {} }
+            leeren();
+            await bis(() => !ad.querySelector("li.activityitem"), "Liste leer", 3000); await ruhig(300);
+            // (manche Versionen geben content als „attr(mc-empty)“ zurück statt aufgelöst: dann der Wert des Attributs)
+            { const av = ad.getElementById("activityView"), c = cs(av, "::after").content;
+              out.emptyText = c == "attr(mc-empty)" ? `"${av.getAttribute("mc-empty") || ""}"` : c; out.emptyRaw = c; }
+            out.clearEmpty = cs(ad.getElementById("clearListButton")).display;
+          } finally { for (const p of procs) { try { p.state = Ci.nsIActivityProcess.STATE_COMPLETED; } catch {} }
+                      for (const id of ids) { try { am.removeActivity(id); } catch {} } await shut(aw); }
+          return out;""")
+        rows = res.get("rows") or []
+        ok = (res.get("title") in ("Activity", "Aktivität", "Activité", "Actividad", "Attività") and len(rows) == 2
+              and all(abs(r["h"] - 49) <= 1 and r["img"] == "none" and r["meterH"] == 8 and abs(r["textLeft"] - 12) <= 1 for r in rows)
+              and res["values"] == [20, 70] and res.get("values3") == [20, 70, 90] and res["runningFirst"] and res["clearShown"]
+              and any(t in res["emptyText"] for t in ("No activity", "Keine Aktivität", "Aucune activité", "Sin actividad", "Nessuna attività"))
+              and res["clearEmpty"] == "none")
+        return ok, f"{res}"
+    check("Aktivitäten: laufende Vorgänge ohne Symbol (49 hoch, Balken 8 hoch), je eigener Wert, über Beendetem; leer mit Text und ohne „Clear List“", activity_running, results)
 
 
 FOLDER_JS = r"""
@@ -12000,8 +12221,10 @@ def folder_checks(m, results):
         }
         detail = {"tb": tb, "lupe": res["lupe"], "text": res["text"], "tertiary": res["tertiary"]}
         return all(flags.values()), f"{flags} {detail}"
+    # nach=: nur zum Ausgleich der vier Linux-Teile (±10 %, Plan Prüfzeit Nr. 7); läuft wie im vollen Lauf nach jener Prüfung
     check("Symbole: hohle Antwortpfeile, Papierkorb mit drei Strichen, Leisten-Symbole in Textfarbe (gesperrt blass), Lupe grau ohne Fläche in allen Suchfeldern",
-          main_symbols, results)
+          main_symbols, results,
+          nach="Ordnermenüs (Verschieben): Umriss-Symbole in Akzentfarbe wie die Ordnerliste statt Thunderbirds gefüllter Ordner")
 
     def suggestions():
         res = m.js(FOLDER_JS + r"""
@@ -12103,7 +12326,9 @@ def folder_checks(m, results):
         ok = (res["on"] and res["off"] and not res["shown"] and not res["hits"] and r[0] == "none" and same_color(r[1], r[2])
               and r[3] == "none" and same_color(r[4], r[2]) and not res["back"])
         return ok, f"{res}"
-    check("Toolbar anpassen: Listenkopf und Today-Knöpfe ausgeblendet, Zeile einfarbig im Grund des Anpassen-Fensters; danach wieder da", customize_toolbar, results)
+    # nach=: nur zum Ausgleich der vier Linux-Teile (±10 %, Plan Prüfzeit Nr. 7); läuft wie im vollen Lauf nach jener Prüfung
+    check("Toolbar anpassen: Listenkopf und Today-Knöpfe ausgeblendet, Zeile einfarbig im Grund des Anpassen-Fensters; danach wieder da", customize_toolbar, results,
+          nach="Chat: Vorschlagsliste der Suche oben so breit wie das Suchfeld in voller Breite, rechts bündig mit dem Feld, nie über den Fensterrand, Einträge nicht abgeschnitten (auch bei schmalem Feld)")
 
     def customize_symbols():
         # E27 (Symbolsatz, 17.11.2026): „Symbolleiste anpassen“ zeigt in Vorschauzeile und Auswahl aller Spaces nur
@@ -12150,6 +12375,50 @@ def folder_checks(m, results):
         return not bad and not missing and not orig and len(zahl) >= 5 and min(zahl.values()) > 0, f"falsch={bad} fehlt={missing} original={orig} Symbole je Space={zahl}"
     check("Toolbar anpassen: nur eigene Symbole in Vorschauzeile und Auswahl aller Spaces außer der Aktivitätsanzeige (Abrufen Briefumschlag, Verschieben Ordner, Markieren Stern, Komprimieren eigener Ordner, freier Platz)",
           customize_symbols, results)
+
+    def toolbar_menu():
+        # Rechtsklick auf die freie Fläche der Toolbar (Maintainer 27.12.2026): zwischen, über und unter den Knöpfen öffnet
+        # Thunderbirds Menü der Toolbar mit genau einem Punkt „Customize Toolbar…“ (wie im Menü „View“); auf „Neue
+        # Nachricht“ derselbe Punkt („Abrufen“ ist ohne Konto gesperrt, sein Menü prüft get_menu im Teil „Testkonto“). Echte,
+        # an der Stelle getroffene Rechtsklicks (Marionette-Zeiger), kein erzeugtes Ereignis an einem Element; danach öffnet
+        # ein Linksklick auf dieselbe Stelle kein Menü (Ziehen und Doppelklick bleiben Sache der Zeile)
+        pts = m.js(r"""
+          await toMail(); await ruhig(600);
+          const row = d.getElementById("unifiedToolbarContainer"), rr = row.getBoundingClientRect();
+          const li = id => [...d.querySelectorAll(`#unifiedToolbarContent > li[item-id="${id}"]`)].find(l => l.getBoundingClientRect().width);
+          const a = li("write-message").getBoundingClientRect(), b = li("reply").getBoundingClientRect();
+          const x = Math.round((a.right + b.left) / 2), mitte = Math.round((a.top + a.bottom) / 2);
+          const knopf = e => { const r = e.querySelector("button").getBoundingClientRect(); return [Math.round(r.left + r.width / 2), Math.round(r.top + r.height / 2)]; };
+          return { frei: [[x, mitte], [x, Math.round(rr.top + 3)], [x, Math.round(a.bottom + (rr.bottom - a.bottom) / 2)]],
+                   ziele: [[x, mitte], [x, Math.round(rr.top + 3)], [x, Math.round(a.bottom + (rr.bottom - a.bottom) / 2)]].map(([px, py]) => d.elementFromPoint(px, py)?.id || d.elementFromPoint(px, py)?.localName),
+                   neu: knopf(li("write-message")) };""")
+        if not pts or not pts.get("frei"):
+            return False, f"{pts}"
+        lies = r"""
+          const p = d.getElementById(%s);
+          await until(() => p.state == "open", 3000); await ruhig(200);
+          const out = { state: p.state, items: [...p.children].filter(c => !c.hidden && c.localName != "menuseparator").map(c => c.getAttribute("label")),
+                        last: [...p.children].filter(c => !c.hidden).slice(-2).map(c => c.localName + ":" + (c.getAttribute("label") || "")) };
+          p.hidePopup(); await until(() => p.state == "closed", 2000); await ruhig(200);
+          return out;"""
+        def rechts(x, y):
+            m.pointer([{"type": "pointerMove", "x": x, "y": y, "origin": "viewport"}, {"type": "pointerDown", "button": 2}, {"type": "pointerUp", "button": 2}])
+        out = {"ziele": pts.get("ziele"), "frei": []}
+        for x, y in pts["frei"]:
+            rechts(x, y)
+            out["frei"].append(m.js(lies % json.dumps("unifiedToolbarMenu")))
+        rechts(*pts["neu"])
+        out["neu"] = m.js(lies % json.dumps("unifiedToolbarMenu"))
+        x, y = pts["frei"][0]
+        m.pointer([{"type": "pointerMove", "x": x, "y": y, "origin": "viewport"}, {"type": "pointerDown", "button": 0}, {"type": "pointerUp", "button": 0}])
+        out["links"] = m.js(r"""await ruhig(400); return [...d.querySelectorAll("menupopup")].filter(p => p.state == "open").map(p => p.id);""")
+        label = "Customize Toolbar…"
+        ok = (len(out["frei"]) == 3 and all(f.get("state") == "open" and f.get("items") == [label] for f in out["frei"])
+              and out["neu"].get("items") == [label]
+              and out["links"] == [])
+        return ok, f"{out}"
+    check("Toolbar: Rechtsklick auf die freie Fläche (zwischen, über und unter den Knöpfen) und auf „Neue Nachricht“ öffnet nur „Customize Toolbar…“, Linksklick öffnet kein Menü",
+          toolbar_menu, results)
 
     def customize_design():
         # Werkzeugleiste anpassen im halo-Design (Variante A des Designers, Freigabe 15.11.2026 „ich folge deinen empfehlungen“):
@@ -12207,10 +12476,14 @@ def folder_checks(m, results):
               it.querySelector(".preview-label").getBoundingClientRect().top >= ic.getBoundingClientRect().bottom];
             const h2 = sr.querySelector(".space-specific-title");
             out.ueberschrift = [px(csOf(h2).fontSize), csOf(h2).fontWeight, csOf(h2).color, colorOf(d, "var(--mt-text-secondary)")];
-            // Fußzeile: alles da (G2), Kapseln 30 px, „Change Appearance…“ grau statt Link, Save gesperrt grau und flach
+            // Fußzeile: alle Knöpfe da (G2), Kapseln 30 px, „Change Appearance…“ grau statt Link, Save gesperrt grau und flach;
+            // „Button style“ ausgeblendet, „Show Today Pane button“ ohne Lücke vorn an seiner Stelle (Maintainer 27.12.2026)
             const foot = d.getElementById("customizationFooter");
             const save = foot.querySelector('button[type="submit"]'), link = d.getElementById("customizationToSettingsButton");
-            out.fuss = [...foot.querySelectorAll("button, select")].map(b => [b.id || b.type, px(box(b)[3]), !gone(b)]);
+            out.fuss = [...foot.querySelectorAll("button")].map(b => [b.id || b.type, px(box(b)[3]), !gone(b)]);
+            const stilLabel = d.getElementById("buttonStyleLabel"), haken = d.getElementById("mcTodayBtnLabel");
+            out.stil = [gone(d.getElementById("buttonStyle")), !stilLabel || gone(stilLabel), !!haken && !gone(haken),
+              haken ? px(haken.getBoundingClientRect().left - haken.parentElement.getBoundingClientRect().left) : -1];
             out.link = [csOf(link).backgroundColor, colorOf(d, "var(--mt-control)", "backgroundColor"), csOf(link).textDecorationLine];
             out.saveAus = [save.disabled, csOf(save).backgroundColor, csOf(save).boxShadow];
             // erste Änderung: Save wird der Hauptknopf in der Systemfarbe
@@ -12261,16 +12534,18 @@ def folder_checks(m, results):
         u = res.get("ueberschrift") or [0, "", "", ""]
         if u[0] != 13 or u[1] != "600" or not same_color(u[2], u[3]): bad.append("ueberschrift")
         fu = res.get("fuss") or []
-        if len(fu) != 5 or any(x[1] != 30 or not x[2] for x in fu): bad.append("fuss")
+        if len(fu) != 4 or any(x[1] != 30 or not x[2] for x in fu): bad.append("fuss")
         li = res.get("link") or ["", "", ""]
         if not same_color(li[0], li[1]) or li[2] != "none": bad.append("link")
         sa = res.get("saveAus") or [False, "", ""]
         if not (sa[0] and same_color(sa[1], li[1]) and sa[2] == "none"): bad.append("saveAus")
         sn = res.get("saveAn") or [True, "", "", False]
         if sn[0] or not same_color(sn[1], sn[2]) or not sn[3]: bad.append("saveAn")
+        st = res.get("stil") or [False, False, False, -1]
+        if not (st[0] and st[1] and st[2] and abs(st[3]) <= 1): bad.append("stil")
         if res.get("schmal") != [] or (res.get("sucheSchmal") or 999) > 333: bad.append("schmal")
         return not bad, f"abweichend={bad} {res}"
-    check("Toolbar anpassen: Panel im halo-Design (Ansichtswahl, Vorschauleiste mit echten Kapseln und Platzhalter-Pillen, runde Symbolknöpfe ohne Kacheln, Fußzeile vollständig mit Save als Hauptknopf)",
+    check("Toolbar anpassen: Panel im halo-Design (Ansichtswahl, Vorschauleiste mit echten Kapseln und Platzhalter-Pillen, runde Symbolknöpfe ohne Kacheln, Fußzeile vollständig mit Save als Hauptknopf, ohne „Button style“)",
           customize_design, results)
 
     def toolbar_reset():
@@ -13792,7 +14067,9 @@ def menu_checks(m, results):
         ok = (res.get("state") == "open" and need <= set(res.get("ids", [])) and res.get("icons") == []
               and len(res.get("xs", [])) == 1)
         return ok, f"{res}"
-    check("Kontextmenü Mailliste: keine leeren Symbolplätze, alle Einträge an derselben Textkante (auch mit angehaktem Eintrag, „needsgutter“)", context_no_icons, results)
+    # nach=: nur zum Ausgleich der vier Linux-Teile (±10 %, Plan Prüfzeit Nr. 7); läuft wie im vollen Lauf nach jener Prüfung
+    check("Kontextmenü Mailliste: keine leeren Symbolplätze, alle Einträge an derselben Textkante (auch mit angehaktem Eintrag, „needsgutter“)", context_no_icons, results,
+          nach="Kontextmenü Mailliste: im Postausgang steht „Send“ ganz oben und sendet die wartenden Mails, in anderen Ordnern nicht")
 
     def menu_text_edge():
         # Gleiche Textkante in allen Menüs, auch unter Windows und Linux: dort rückte Thunderbird in der Menüleiste und in
@@ -14156,7 +14433,9 @@ def calendar_checks(m, results):
                    hourBox: hb ? csOf(hb).borderRightWidth : null, selHeader: shc ? csOf(shc).borderRightWidth : null };""")
         ok = res["selected"] and res["timebar"] == "0px" and res["header"] <= 1 and res["hourBox"] == "0px" and res["selHeader"] == "0px"
         return ok, f"{res}"
-    check("Woche: Rasterlinien als Haarlinie (Zeitleiste, Ganztags-Zeile, ausgewählte Spalte ohne doppelte Linie)", grid_lines, results)
+    # nach=: nur zum Ausgleich der vier Linux-Teile (±10 %, Plan Prüfzeit Nr. 7); läuft wie im vollen Lauf nach jener Prüfung
+    check("Woche: Rasterlinien als Haarlinie (Zeitleiste, Ganztags-Zeile, ausgewählte Spalte ohne doppelte Linie)", grid_lines, results,
+          nach="Woche: ganztägige Termine einzeilig (höchstens 26 px hoch)")
 
     def quick_panel_surfaces():
         # Schnellfenster in der deckenden Popover-Fläche (hell #F9F9F9, dunkel #1A1A1A) mit Haarlinie in der
@@ -15950,7 +16229,9 @@ def calendar_checks(m, results):
         al, hs = res.get("align"), res.get("heights") or [None, None]
         ok = ok and al is not None and abs(al) <= 1 and None not in hs and abs(hs[0] - 30) <= 1 and abs(hs[1] - 30) <= 1
         return ok, f"{res}"
-    check("Wiederholung: Vorschau-Monate mit Haarlinie und 10 px Radius, ohne Fläche, Belegt-Punkte bleiben; „Repeat“ mittig zur Liste, Zahlenfeld 30 px wie die Liste", recurrence_preview, results)
+    # nach=: nur zum Ausgleich der vier Linux-Teile (±10 %, Plan Prüfzeit Nr. 7); läuft wie im vollen Lauf nach jener Prüfung
+    check("Wiederholung: Vorschau-Monate mit Haarlinie und 10 px Radius, ohne Fläche, Belegt-Punkte bleiben; „Repeat“ mittig zur Liste, Zahlenfeld 30 px wie die Liste", recurrence_preview, results,
+          nach="Erinnerungen anpassen: Liste und Trenner als Haarlinie ohne native Rahmen")
 
     def today_weather():
         # Wetter in der Today-Pane (Option, aus): Stadt → Koordinaten (gerundet) → Symbol und Temperatur im Tooltip;
@@ -21611,6 +21892,79 @@ def server_checks(m, results):
         check("Seitenleisten: erste Zeile in Kalender, Aufgaben, Einstellungen, Adressbuch und Mail ohne Favourites mit der Mitte 23 px unter der Kante wie „Favourites“ in der Mail, "
               "Auswahl in allen Seitenleisten grau mit und ohne Fokus in der Liste, ohne Rahmen", sidebar_start_focus, results)
 
+        def sidebar_row_density():
+            # Zeilenhöhe aller linken Leisten folgt der Dichte wie in der Mail: Compact 24, Default 32, Touch 38 (±0,5)
+            res = m.js(r"""
+              const out = {}, dens = Services.prefs.getIntPref("mail.uidensity", 1);
+              const hoch = e => { const r = e?.getBoundingClientRect(); return r?.height ? Math.round(r.height * 10) / 10 : null; };
+              const orte = {
+                kalender: [async () => { await toCalendar(); }, () => hoch(d.querySelector("#calendar-list > li"))],
+                aufgaben: [async () => { tm.openTab("tasks", {}); await bis(() => tm.currentTabInfo?.mode?.name == "tasks", "Aufgaben", 8000); }, () => hoch(d.querySelector("#mcTaskLists .mc-tl-row"))],
+                adressbuch: [async () => { tm.openTab("addressBookTab", {}); await bis(() => tm.currentTabInfo?.browser?.contentDocument?.querySelector("#books .bookRow-container"), "Adressbuch", 8000); },
+                             () => hoch(tm.currentTabInfo.browser.contentDocument.querySelector("#books .bookRow-container"))],
+                einstellungen: [async () => { w.openPreferencesTab(); await bis(() => tm.currentTabInfo?.mode?.name == "preferencesTab", "Einstellungen", 8000);
+                                 await bis(() => tm.currentTabInfo.browser.contentDocument?.querySelector("#categories > richlistitem.category"), "Kategorien", 8000); },
+                                () => hoch(tm.currentTabInfo.browser.contentDocument.querySelector("#categories > richlistitem.category"))],
+              };
+              try {
+                for (const [n, v] of [["kompakt", 0], ["normal", 1], ["touch", 2]]) {
+                  Services.prefs.setIntPref("mail.uidensity", v); await ruhig(600);
+                  for (const [ort, [oeffnen, messen]] of Object.entries(orte)) { await oeffnen(); await ruhig(800); out[n + "/" + ort] = messen(); }
+                }
+              } finally {
+                Services.prefs.setIntPref("mail.uidensity", dens);
+                for (const t of [...tm.tabInfo].slice(1)) tm.closeTab(t);
+                await toMail(); await ruhig(400);
+              }
+              return out;""")
+            soll = {"kompakt": 24, "normal": 32, "touch": 38}
+            bad = [f"{k}: {v}" for k, v in res.items() if v is None or abs(v - soll[k.split("/")[0]]) > 0.5]
+            return not bad and len(res) == 12, "; ".join(bad) or f"{res}"
+        check("Seitenleisten: Zeilenhöhe in Kalender, Aufgaben, Adressbuch und Einstellungen folgt der Dichte (Compact 24, Default 32, Touch 38)", sidebar_row_density, results)
+
+        def sidebar_density_rows():
+            # Zeilenhöhe aller linken Seitenleisten folgt Thunderbirds Dichte: Compact 24, Normal 32, Touch 38, wie die Ordnerliste
+            # der Mail (Eintrag T6SJU, Designer 22.12.2026); Chat in „Chat: IRC …“. Mitte der ersten Zeile bleibt 23 px unter der
+            # Kante, gefüllte Symbole in Compact 18 px mittig im 22er-Feld, „Enable“ höchstens 18 px, Umschalten ohne Neustart
+            res = m.js(r"""
+              const out = {}, dens = Services.prefs.getIntPref("mail.uidensity", 1);
+              const H = e => { const b = e?.getBoundingClientRect(); return b?.height ? Math.round(b.height * 10) / 10 : null; };
+              const go = async id => { d.getElementById(id).click(); await until(() => d.getElementById(id).classList.contains("current"), 8000); await ruhig(800); };
+              const stufen = [["kompakt", 0], ["touch", 2], ["normal", 1]];
+              const je = async f => { const o = {}; for (const [n, v] of stufen) { Services.prefs.setIntPref("mail.uidensity", v); await ruhig(600); o[n] = await f(); } return o; };
+              try {
+                const a3 = await toMail(), ad = a3.document;
+                out.mail = await je(() => H([...ad.querySelectorAll('#folderTree li[is="folder-tree-row"]:not([data-server-type]) > .container')].find(c => c.getBoundingClientRect().height)));
+                await go("tasksButton");
+                out.tasks = await je(() => { const r = d.querySelector("#mcTaskLists .mc-tl-row"), i = r?.querySelector(".mc-tl-icon"), T = d.getElementById("calSidebar").getBoundingClientRect().top;
+                  const rb = r?.getBoundingClientRect(); return { h: H(r), mitte: rb && Math.round((rb.top + rb.height / 2 - T) * 10) / 10, icon: H(i), feld: i && Math.round(i.getBoundingClientRect().width + parseFloat(getComputedStyle(i).marginLeft) * 2) }; });
+                out.neu = await je(() => H(d.getElementById("mcNewList")));
+                await toMail();
+                w.openPreferencesTab("paneGeneral");
+                const pd = await until(() => tm.currentTabInfo.browser?.contentDocument?.querySelector("#categories > richlistitem.category[selected]") && tm.currentTabInfo.browser.contentDocument, 8000);
+                await ruhig(800);
+                out.set = await je(() => { const r = pd.querySelector("#categories > richlistitem.category"), i = r?.querySelector(".category-icon"), T = pd.getElementById("pref-category-box").getBoundingClientRect().top;
+                  const rb = r?.getBoundingClientRect(); return { h: H(r), mitte: rb && Math.round((rb.top + rb.height / 2 - T) * 10) / 10, icon: H(i), feld: i && Math.round(i.getBoundingClientRect().width + parseFloat(pd.defaultView.getComputedStyle(i).marginLeft) * 2) }; });
+                await toMail();
+                for (const t of [...tm.tabInfo].slice(1)) tm.closeTab(t);
+              } finally { Services.prefs.setIntPref("mail.uidensity", dens); await ruhig(500); }
+              return out;""")
+            soll = {"kompakt": 24, "touch": 38, "normal": 32}
+            def nah(a, b, tol=0.5):
+                return a is not None and abs(a - b) <= tol
+            ok = True
+            for k in ("mail", "neu"):
+                ok = ok and all(nah((res.get(k) or {}).get(n), v) for n, v in soll.items())
+            for k in ("tasks", "set"):
+                o = res.get(k) or {}
+                ok = ok and all(nah((o.get(n) or {}).get("h"), v) and nah((o.get(n) or {}).get("mitte"), 23, 1) for n, v in soll.items())
+                # gefüllte Symbole: Compact 18 px, sonst 22 px, das Feld bleibt 22 px
+                ok = ok and nah((o.get("kompakt") or {}).get("icon"), 18) and nah((o.get("normal") or {}).get("icon"), 22)
+                ok = ok and all(nah((o.get(n) or {}).get("feld"), 22) for n in soll)
+            return ok, f"{res}"
+        check("Seitenleisten: Zeilenhöhe folgt in Mail und „New List“ der Dichte (Compact 24, Normal 32, Touch 38; Kalender, Aufgaben, Adressbuch, Einstellungen misst „Zeilenhöhe in Kalender …“), "
+              "erste Zeile bei Mitte 23, gefüllte Symbole in Compact 18 px im 22er-Feld", sidebar_density_rows, results)
+
         def local_hidden():
             # wie Apple Mail: „On My Mac“ ganz ausgeblendet, solange die lokalen Ordner leer sind (es gibt ein anderes Konto);
             # liegt dort etwas, ist es wieder da
@@ -21681,13 +22035,48 @@ def server_checks(m, results):
               const a3 = await toMail();
               const li = [...d.querySelectorAll('#unifiedToolbarContent li[item-id="get-messages"]')].find(l => l.getBoundingClientRect().width);
               const btn = li?.querySelector("button");
+              // wie in get_menu: der Befehl hinter dem Knopf wird beim per Skript angelegten Konto nicht von selbst
+              // aufgefrischt, ein gesperrter Knopf schluckte den Klick
+              const gesperrt = !!btn?.disabled;
+              if (btn) await until(() => { w.goUpdateCommand?.("cmd_getMsgsForAuthAccounts"); return !btn.disabled; }, 5000);
               btn?.click();
               const found = await until(() => { for (let i = 0; i < (a3.gDBView?.rowCount || 0); i++) if (a3.gDBView.getMsgHdrAt(i).mime2DecodedSubject == "Nachzuegler") return true; return false; }, 15000);
               const { getState } = ChromeUtils.importESModule("resource:///modules/CustomizationState.mjs");
-              return { button: !!btn, found, folder: a3.gFolder?.URI, rows: a3.gDBView?.rowCount, toolbar: btn ? null : getState().mail,
+              return { button: !!btn, gesperrt, disabled: btn?.disabled, found, folder: a3.gFolder?.URI, rows: a3.gDBView?.rowCount, toolbar: btn ? null : getState().mail,
                        items: btn ? null : [...d.querySelectorAll('#unifiedToolbarContent li')].map(l => l.getAttribute("item-id") + ":" + Math.round(l.getBoundingClientRect().width)) };""")
             return res["button"] and res["found"], f"{res} IMAP: {servers.imap.log[-8:]}"
         check("Testkonto: „Abrufen“ holt neue Mail vom Server", get_new, results)
+
+        def get_menu():
+            # Rechtsklick auf „Abrufen“ (Maintainer 27.12.2026, aus toolbar_menu hierher: ohne Konto ist der Knopf gesperrt):
+            # Thunderbirds Menü bleibt, darunter Trennlinie und „Customize Toolbar…“; echter Rechtsklick (Marionette-Zeiger)
+            pt = m.js(r"""
+              await toMail(); await ruhig(600);
+              const li = [...d.querySelectorAll('#unifiedToolbarContent > li[item-id="get-messages"]')].find(l => l.getBoundingClientRect().width);
+              const btn = li?.querySelector("button");
+              if (!btn) return null;
+              // der Knopf folgt cmd_getMsgsForAuthAccounts; bei einem per Skript angelegten Konto frischt Thunderbird den
+              // Befehl nicht von selbst auf (IsGetNewMessagesEnabled), der Knopf bliebe gesperrt
+              const vorher = btn.disabled;
+              const frei = await until(() => { w.goUpdateCommand?.("cmd_getMsgsForAuthAccounts"); return !btn.disabled; }, 5000);
+              const r = btn.getBoundingClientRect();
+              return { disabled: btn.disabled, vorher, frei: !!frei, xy: [Math.round(r.left + r.width / 2), Math.round(r.top + r.height / 2)] };""")
+            if not pt:
+                return False, "kein sichtbarer Knopf „Abrufen“ in der Toolbar"
+            if pt.get("disabled") is not False:
+                return False, f"„Abrufen“ blieb nach goUpdateCommand(cmd_getMsgsForAuthAccounts) 5 s gesperrt: {pt}"
+            x, y = pt["xy"]
+            m.pointer([{"type": "pointerMove", "x": x, "y": y, "origin": "viewport"}, {"type": "pointerDown", "button": 2}, {"type": "pointerUp", "button": 2}])
+            res = m.js(r"""
+              const p = d.getElementById("toolbarGetMessagesContext");
+              await until(() => p.state == "open", 3000); await ruhig(200);
+              const out = { state: p.state, last: [...p.children].filter(c => !c.hidden).slice(-2).map(c => c.localName + ":" + (c.getAttribute("label") || "")) };
+              p.hidePopup(); await until(() => p.state == "closed", 2000); await ruhig(200);
+              return out;""")
+            res["disabled"] = pt["disabled"]
+            ok = res.get("state") == "open" and res.get("last") == ["menuseparator:", "menuitem:Customize Toolbar…"]
+            return ok, f"{res}"
+        check("Testkonto: Rechtsklick auf „Abrufen“ zeigt sein Menü, darunter Trennlinie und „Customize Toolbar…“", get_menu, results)
 
         def send_smtp():
             # Verfassen und Senden: Fenster schließt sofort, die Mail kommt beim SMTP-Server an
@@ -23270,6 +23659,64 @@ def server_checks(m, results):
         check("Testkonto: Nachfassen – Antwort in anderem Ordner (per Filter verschoben) zählt, Suche im Hintergrund, gelöschte Mail verschwindet sofort aus dem Hinweis; Ordnerliste: geänderte Ungelesen-Zahl baut die Liste höchstens einmal je Sekunde neu auf", follow_up_folders, results,
               nach="Testkonto: Nachfassen – Hinweis über dem Posteingang zu eigener Mail ohne Antwort als graue Karte wie die Hinweiskarte über der Mail, „Follow Up“ graue Textkapsel 24 px mit Lichtkante, Schließen grauer Kreis 24 px, 8 px Luft zur Mailliste, Schließen blendet aus, Schalter wirkt sofort")
 
+        def geraet_a14():
+            # A14 – U1C2I: zwei Konten mit derselben Absender-Adresse. Nachfassen (FollowUp.reply, wie „Follow Up“) auf einer
+            # Mail in „Gesendet“ von Konto 2 → Identität von Konto 2; Gegenprobe aus Konto 1 → Konto 1; Mail von einer
+            # Zweitadresse von Konto 1 → diese Adresse. Gemessen: Absender-Identität im Verfassen-Fenster (davon hängt der
+            # Ordner „Gesendet“ ab; gesendet wird nicht). Gegenprobe: der alte Weg (erste Identität mit dieser Adresse über alle
+            # Konten) nähme in Fall „zwei“ die Identität von Konto 1
+            run = hex(int(time.time()))[2:]
+            for n, von in (("eins", "halo@example.invalid"), ("alias", "halo-alias@example.invalid")):
+                servers.imap.add("Sent", f"From: Halo Test <{von}>\nTo: Anna Beispiel <anna@example.invalid>\nSubject: Halo Geraet A14 {n}\n"
+                                 f"Date: {time.strftime('%a, %d %b %Y %H:%M:%S +0000', time.gmtime(time.time() - 3600))}\nMessage-ID: <a14-{n}-{run}@example.invalid>\n\nNachfrage folgt.\n")
+            js = later_compose % (ADDON_ID, key) + r"""
+              const A = MailServices.accounts, FU = Cu.evalInSandbox("FollowUp", ExtensionParent.GlobalManager.getExtension("@ADDON@").experimentAPIManager.global);
+              const zweit = () => A.accounts.find(a => a.key == w.__mcA14);
+            """.replace("@ADDON@", ADDON_ID)
+            try:
+                res = m.js(js + r"""
+                  const out = {};
+                  const server = A.createIncomingServer("a14", "halo-a14.invalid", "pop3"), acc2 = A.createAccount();
+                  server.QueryInterface(Ci.nsIPop3IncomingServer); server.loginAtStartUp = false; server.doBiff = false; acc2.incomingServer = server;
+                  w.__mcA14 = acc2.key;
+                  const id2 = A.createIdentity(); id2.email = ident.email; id2.fullName = "Halo Test"; id2.smtpServerKey = ident.smtpServerKey; acc2.addIdentity(id2);
+                  const r2 = server.rootFolder.QueryInterface(Ci.nsIMsgLocalMailFolder);
+                  const s2 = r2.containsChildNamed("Sent") ? r2.getChildNamed("Sent") : r2.createLocalSubfolder("Sent");
+                  s2.setFlag(Ci.nsMsgFolderFlags.SentMail);
+                  s2.QueryInterface(Ci.nsIMsgLocalMailFolder).addMessage(["From: Halo Test <" + ident.email + ">", "To: Anna Beispiel <anna@example.invalid>", "Subject: Halo Geraet A14 zwei",
+                    `Date: ${new Date(Date.now() - 3600000).toUTCString().replace("GMT", "+0000")}`, `Message-ID: <a14-zwei-${Date.now()}@example.invalid>`, "", "Nachfrage folgt.", ""].join("\r\n"));
+                  const idA = A.createIdentity(); idA.email = "halo-alias@example.invalid"; idA.fullName = "Halo Alias"; idA.smtpServerKey = ident.smtpServerKey; acc.addIdentity(idA);
+                  w.__mcA14Alias = idA.key;
+                  if (!root.subFolders.some(f => f.name == "Sent")) acc.incomingServer.performExpand(null);
+                  const s1 = await bis(() => root.subFolders.find(f => f.name == "Sent"), "IMAP-Ordner Sent", 15000);
+                  const finde = (o, n) => [...o.msgDatabase.enumerateMessages()].find(h => h.mime2DecodedSubject == "Halo Geraet A14 " + n);
+                  for (const n of ["eins", "alias"]) await bis(() => { try { s1.updateFolder(null); } catch {}; return finde(s1, n); }, "gesendete Mail " + n, 15000);
+                  await bis(() => finde(s2, "zwei"), "gesendete Mail zwei", 6000);
+                  const soll = { zwei: id2.key, eins: ident.key, alias: idA.key };
+                  for (const [n, o] of [["zwei", s2], ["eins", s1], ["alias", s1]]) {
+                    const seen = new Set(Services.wm.getEnumerator("msgcompose"));
+                    FU.reply(finde(o, n), null);
+                    const cw = await bis(() => [...Services.wm.getEnumerator("msgcompose")].find(x => !seen.has(x) && x.document.readyState == "complete" && x.gMsgCompose), "Verfassen-Fenster " + n, 10000);
+                    await bis(() => cw.gLoadingComplete, "Verfassen-Fenster fertig geladen", 8000);
+                    out[n] = cw.gCurrentIdentity?.key == soll[n] ? true : (cw.gCurrentIdentity?.email + " " + cw.gCurrentIdentity?.key);
+                    // ohne Eingabe gilt das Fenster als unverändert (Schließen ohne Nachfrage), vor dem Zurücksetzen gemessen
+                    out[n + "_unveraendert"] = !cw.gContentChanged;
+                    cw.gContentChanged = false; cw.close(); await bis(() => cw.closed, "Verfassen-Fenster zu", 5000);
+                  }
+                  return out;""")
+            finally:
+                m.js(js + r"""
+                  for (const x of [...Services.wm.getEnumerator("msgcompose")]) { x.gContentChanged = false; x.close(); }
+                  if (zweit()) A.removeAccount(zweit(), true); delete w.__mcA14;
+                  const idA = [...acc.identities].find(i => i.key == w.__mcA14Alias); if (idA) acc.removeIdentity(idA); delete w.__mcA14Alias;
+                  return await cleanup("Halo Geraet A14");""")
+                with servers.imap.lock:
+                    box = servers.imap.boxes["Sent"]
+                    box.messages = [x for x in box.messages if b"Halo Geraet A14" not in x.raw]
+            ok = res == {"zwei": True, "eins": True, "alias": True, "zwei_unveraendert": True, "eins_unveraendert": True, "alias_unveraendert": True}
+            return ok, f"{res}"
+        check("Testkonto: Nachfassen bei derselben Adresse in zwei Konten – Absender ist die Identität des Kontos, aus dem die Mail kam, bei einer Zweitadresse diese", geraet_a14, results)
+
         def subscribe_dialog():
             # Abonnieren-Dialog (nur mit IMAP-Konto): öffnet, zeigt den nicht abonnierten Ordner „Projekte“, ohne harte Rahmen
             res = m.js(r"""
@@ -23997,6 +24444,11 @@ def server_checks(m, results):
                 out.itemFocus = { ...look(), focus: listbox.matches(":focus"), active: Services.focus.activeWindow == w,
                                   wantBg: want("var(--mt-selected-unfocused)") };
                 listbox.blur(); await ruhig(200);
+                // Zeilenhöhe folgt der Dichte (Compact 24, Normal 32, Touch 38; Eintrag T6SJU), die Zeile samt Rand gemessen
+                const dichte = Services.prefs.getIntPref("mail.uidensity", 1); out.dichte = {};
+                try { for (const [n, v] of [["kompakt", 0], ["touch", 2], ["normal", 1]]) { Services.prefs.setIntPref("mail.uidensity", v); await ruhig(600);
+                  out.dichte[n] = Math.round(it.getBoundingClientRect().height * 10) / 10; } }
+                finally { Services.prefs.setIntPref("mail.uidensity", dichte); await ruhig(400); }
               }
               conv?.sendMsg("Hallo zurück");
               w.__mcChatAcc = acc.id;
@@ -24048,7 +24500,7 @@ def server_checks(m, results):
               return out;""")
             it, itf = res.get("item") or {}, res.get("itemFocus") or {}
             fo = res.get("font") or {}
-            ok = (res.get("connected") and it and not it.get("focus") and fo.get("name") == ["13px", "600"] and fo.get("h") == 32
+            ok = (res.get("connected") and it and not it.get("focus") and fo.get("name") == ["13px", "600"] and fo.get("h") == 32 and (res.get("dichte") or {}) == {"kompakt": 24, "touch": 38, "normal": 32}
                   and fo.get("twisty") == "1" and it.get("bg") == it.get("wantBg") and it.get("color") == it.get("wantColor")
                   and it.get("radius") == "10px" and it.get("borders") and it.get("line") in ("keine", "rgba(0, 0, 0, 0)")
                   and itf.get("focus") and itf.get("bg") == itf.get("wantBg") and itf.get("color") == it.get("wantColor")
@@ -25921,6 +26373,43 @@ def run_checks(m, version, profile, results):
               and bool(c) and c["box"][1] - c["box"][0] == 38 and c["box"][1] <= win - 8 and c["last"][1] <= c["box"][0] + 1)
         return ok, f"{res}"
     check("Toolbar: Add-on-Hinweis (Puzzle) als runder Knopf links neben dem Today-Knopf, nicht am Fensterrand (GitHub #43)", toolbar_addon_hint, results)
+
+    def toolbar_addon_hint_glides():
+        # Bewegung je Bild: beim Ein- und Ausblenden der Today-Pane gleitet der Add-on-Hinweis wie die übrigen Knöpfe
+        # mit (stand früher im ersten Bild am Ziel); kein Schritt größer als der größte Schritt der Pane, mindestens zwei
+        # Bilder mit Bewegung, am Ende an seinem Platz
+        res = m.js(r"""
+          await toMail(); w.resizeTo(1400, 850); await ruhig(600);
+          const box = d.getElementById("notification-popup-box"), img = d.getElementById("addons-notification-icon");
+          const panel = d.getElementById("today-pane-panel"), btn = d.getElementById("mcTodayToggle");
+          if (!box || !img || !panel || !btn) return { box: false };
+          const L = () => Math.round(box.getBoundingClientRect().left * 10) / 10, P = () => Math.round(panel.getBoundingClientRect().width * 10) / 10;
+          const out = { visibility: d.visibilityState };
+          try {
+            box.hidden = false; img.setAttribute("showing", "true"); await ruhig(400);
+            for (const phase of ["eins", "zwei"]) {
+              const tp = !!w.TodayPane?.isVisible, bl = [L()], pw = [P()];
+              btn.click();
+              const t0 = performance.now();
+              while (performance.now() - t0 < 600) { await new Promise(r => w.requestAnimationFrame(r)); bl.push(L()); pw.push(P()); }
+              await bis(() => !!w.TodayPane?.isVisible != tp, "Today-Pane umgeschaltet", 3000); await ruhig(400);
+              const step = a => a.slice(1).map((v, i) => Math.abs(v - a[i]));
+              const bs = step(bl), ps = step(pw);
+              out[phase] = { tp: !tp, weg: Math.round(Math.abs(bl.at(-1) - bl[0])), boxMax: Math.max(...bs), paneMax: Math.max(...ps),
+                             bewegt: bs.filter(s => s > 0.5).length, ersterSchritt: bs[0], ende: Math.abs(L() - bl.at(-1)) };
+            }
+          } finally { box.hidden = true; img.removeAttribute("showing"); }
+          return out;""")
+        if res.get("box") is False:
+            return False, "kein Add-on-Hinweis oder keine Today-Pane im Dokument"
+        if res.get("visibility") == "hidden":
+            return True, "Testfenster verdeckt – übersprungen"
+        def gleitet(v):
+            return (isinstance(v, dict) and v["weg"] >= 20 and v["bewegt"] >= 2 and v["boxMax"] <= v["paneMax"] + 2
+                    and v["ersterSchritt"] < v["weg"] - 2 and v["ende"] <= 1)
+        ok = gleitet(res.get("eins")) and gleitet(res.get("zwei")) and res["eins"]["tp"] != res["zwei"]["tp"]
+        return ok, f"{res}"
+    check("Toolbar: Add-on-Hinweis gleitet beim Ein- und Ausblenden der Today-Pane Bild für Bild mit (kein Sprung im ersten Bild)", toolbar_addon_hint_glides, results)
 
     def toolbar_hint_box_empty():
         # Thunderbird blendet die Hinweis-Box auch ohne sichtbares Symbol ein (unter Windows beobachtet): dann kein leerer
@@ -37863,8 +38352,9 @@ Neu
     check("Dialogfenster ohne Titelleiste (macOS): Ampel bleibt – Platzhalter der Fensterknöpfe in Termin, Termin-Details, Aufgabenfenster und Ordner-Eigenschaften, links oben mittig im Streifen bzw. in der Zeile der Symbolleiste", card_window_buttons, results)
 
     def task_view_choice():
-        # Aufgaben wie die Mailliste: „Listenansicht“ (Details rechts, nur Erledigt/Titel/Fälligkeit) oder „Tabellenansicht“
-        # (alle Spalten, Details unten) im Filtermenü; im schmalen Fenster Details auch in der Liste unten
+        # Aufgaben wie die Mailliste: Kartenansicht (Details rechts, nur Erledigt/Titel/Fälligkeit) oder Kanban im Filtermenü;
+        # die Tabellenansicht ist gestrichen – ein gespeichertes „table“ zeigt die Kartenansicht und wird beim Aufbau des
+        # Menüs gelöscht; im schmalen Fenster Details auch in der Liste unten
         res = m.js(r"""
           await groesse(1500, 900, 400);
           const c = testCalendar();
@@ -37886,7 +38376,13 @@ Neu
           btn.click(); await until(() => popup.state == "open", 2000); await ruhig(200);
           out.menu = [...popup.children].map(i => i.localName == "menuseparator" ? "-" : i.dataset.view || i.getAttribute("label"));
           popup.hidePopup(); await ruhig(200);
-          await pick("table"); out.table = { cols: cols(), ...geo(), side: d.documentElement.hasAttribute("mc-task-side") };
+          // gespeichertes „table“ (früherer Stand): das Menü zeigt „Card View“ gewählt und löscht den Wert
+          Services.prefs.setCharPref("extensions.mailcards.taskView", "table");
+          btn.click(); await until(() => popup.state == "open", 2000); await ruhig(200);
+          // nur die Ansichten zählen, nicht die Häkchen im Untermenü „Sort By“
+          out.table = { checked: [...popup.querySelectorAll("menuitem[data-view][checked='true']")].map(i => i.dataset.view),
+                        pref: Services.prefs.getCharPref("extensions.mailcards.taskView", "gelöscht") };
+          popup.hidePopup(); await ruhig(200);
           await pick("list"); out.list = { cols: cols(), ...geo(), side: d.documentElement.hasAttribute("mc-task-side") };
           // schmal: eine offene Today-Pane hielte die Mindestbreite des Fensters über 820 px (gemessen 1319 px innen),
           // dann käme die schmale Lage nie zustande – Pane vorher zu, danach wieder wie vorher
@@ -37895,22 +38391,23 @@ Neu
           await tp(false);
           await groesse(820, 900, 900);
           const boxW = Math.round(tree.parentElement.getBoundingClientRect().width);
-          out.narrow = { boxW, side: d.documentElement.hasAttribute("mc-task-side"), ...geo(), iw: w.innerWidth, tp: tpWas };
+          // (Grenze wie im Code: Liste 280 + Knopfzeile der Details (--mc-task-details-min) + 10, höchstens 760 –
+          // unter Linux lag die Fläche bei 740 px, die Details blieben dort zu Recht daneben)
+          const dmin = parseFloat(d.documentElement.style.getPropertyValue("--mc-task-details-min")) || 360;
+          out.narrow = { boxW, side: d.documentElement.hasAttribute("mc-task-side"), limit: Math.min(760, 280 + dmin + 10), ...geo(), iw: w.innerWidth, tp: tpWas };
           await groesse(1500, 900, 900); out.wideAgain = d.documentElement.hasAttribute("mc-task-side");
           await tp(tpWas);
-          await pick("table"); out.tableAgain = cols();
-          await pick(out.start);
+          await pick(out.start == "table" ? "list" : out.start);
           try { await c.deleteItem(saved); } catch {}
           for (const t of [...tm.tabInfo].slice(1)) tm.closeTab(t);
           return out;""")
         t, l, n = res["table"], res["list"], res["narrow"]
-        ok = (res["menu"] == ["list", "table", "board", "-", "Sort By"]
-              and not t["side"] and t["below"] and "priority" in t["cols"]
+        ok = (res["menu"] == ["list", "board", "-", "Sort By"]
+              and t["checked"] == ["list"] and t["pref"] == "gelöscht"
               and l["side"] and l["right"] and l["cols"] == ["completed", "title", "dueDate"] and l["detW"] >= 300
-              and (n["side"] == (n["boxW"] >= 760)) and (n["side"] or n["below"]) and res["wideAgain"]
-              and res["tableAgain"] == t["cols"])
+              and (n["side"] == (n["boxW"] >= n["limit"])) and (n["side"] or n["below"]) and res["wideAgain"])
         return ok, f"{res}"
-    check("Aufgaben: Kartenansicht mit Details rechts, Tabellenansicht wie bisher, Wahl über „…“ im Listenkopf, schmal Details unten", task_view_choice, results)
+    check("Aufgaben: Kartenansicht mit Details rechts oder Kanban über „…“ im Listenkopf, keine Tabellenansicht mehr (gespeichertes „table“ zeigt Karten und wird gelöscht), schmal Details unten", task_view_choice, results)
 
     def task_board():
         # Kanban-Ansicht der Aufgaben (Entscheidung 9.11.2026): „Kanban View“ im „…“ neben Karten/Tabelle; drei Spalten
@@ -39347,14 +39844,14 @@ Neu
 
     def tasks_details():
         # Aufgaben: Beschreibung im Detailbereich in Systemschrift 13 px ohne Body-Rand, dunkel hell lesbar (früher schwarz
-        # auf #1E1E1E); Spaltenköpfe ohne zweiten Strich aus tree.css; Menüteil von „Erledigt“ als schmaler Pfeil;
-        # überfällige Aufgaben rot (--mt-red), Auswahl mit Fokus ohne eckiges Fokusrechteck
+        # auf #1E1E1E); Menüteil von „Erledigt“ als schmaler Pfeil; überfällige Aufgaben rot (--mt-red) auf der Karte.
+        # (Spaltenköpfe, Fokusrechteck und rote Zeile in Thunderbirds Tabelle entfallen mit der Tabellenansicht)
         res = m.js(CAL_CHECK_JS + r'''
           w.resizeTo(1500, 900);
           const c = testCalendar(); const leftover = await leftoverTodos();
-          // Thunderbirds Liste selbst ist nur in der Tabellenansicht zu sehen (Kartenansicht: eigene Karten)
+          // (Thunderbirds Baum bleibt in der Kartenansicht unsichtbar und trägt die Auswahl)
           const viewBefore = Services.prefs.getCharPref("extensions.mailcards.taskView", "");
-          Services.prefs.setCharPref("extensions.mailcards.taskView", "table");
+          Services.prefs.setCharPref("extensions.mailcards.taskView", "list");
           tm.openTab("tasks", {}); await ruhig(1500);
           const { CalTodo } = ChromeUtils.importESModule("resource:///modules/CalTodo.sys.mjs");
           const tree = d.getElementById("calendar-task-tree");
@@ -39362,26 +39859,18 @@ Neu
           const due = cal.dtz.now(); due.day -= 2; todo.dueDate = due;
           todo.setProperty("DESCRIPTION", "Halo Notiz"); const saved = await c.addItem(todo);
           const out = { dark };
-          // Bildpunkte aus dem Fenster (Bäume malen Zeilen als Pseudo-Elemente – nur so prüfbar)
-          const pixels = async r => { const cv = d.createElementNS("http://www.w3.org/1999/xhtml", "canvas");
-            cv.width = Math.round(r.width); cv.height = Math.round(r.height); const ctx = cv.getContext("2d");
-            try { const bm = await w.browsingContext.currentWindowGlobal.drawSnapshot(new w.DOMRect(r.left, r.top, r.width, r.height), 1, "white"); ctx.drawImage(bm, 0, 0); }
-            catch { ctx.drawWindow(w, r.left, r.top, r.width, r.height, "white"); }
-            const data = ctx.getImageData(0, 0, cv.width, cv.height).data;
-            return (x, y) => { const i = (Math.round(y) * cv.width + Math.round(x)) * 4; return [data[i], data[i + 1], data[i + 2]]; }; };
           try {
             const row = await till(() => { for (let i = 0; i < tree.mTreeView.rowCount; i++) if (tree.mTreeView.getItemAtIndex?.(i)?.title == "Halo Detailaufgabe" || tree.getTaskAtRow?.(i)?.title == "Halo Detailaufgabe") return i + 1; return 0; }, 6000) - 1;
             out.row = row;
             if (row < 0) return out;
+            // Fenster aktiv wie vor dem Streichen der Tabelle (dort fokussierte der Teil zum Fokusrechteck das Fenster):
+            // „Complete“ mit Pfeil und „Knöpfe der gewählten Aufgabe“ hängen per nach= an dieser Prüfung und klicken mit
+            // echter Maus; unter ESR blieb das Menü ohne aktives Fenster zu (CI 25.12.2026)
+            w.focus(); await till(() => Services.focus.activeWindow == w, 3000);
             tree.focus(); tree.mTreeView.selection.select(row); await ruhig(900);
             const frame = d.getElementById("calendar-task-details-description");
             const b = await till(() => { const x = frame.contentDocument?.body; return x && /Halo Notiz/.test(x.textContent) && x; }, 4000);
             if (b) { const cs = frame.contentWindow.getComputedStyle(b); out.desc = { font: cs.fontSize, margin: cs.marginTop, family: cs.fontFamily, color: cs.color }; }
-            // Spaltenköpfe
-            out.heads = [...d.querySelectorAll("#calendar-task-tree > treecols > treecol")].filter(vis).map(t => csOf(t).boxShadow);
-            const pick = d.querySelector("#calendar-task-tree .tree-columnpicker-button");
-            out.picker = pick ? csOf(pick).boxShadow : null;
-            out.headLine = [csOf(d.querySelector("#calendar-task-tree > treecols")).borderBottomColor, csOf(d.documentElement).getPropertyValue("--mt-pane-line").trim()];
             out.red = csOf(d.documentElement).getPropertyValue("--mt-red").trim();
             // „Erledigt“: Menüteil schmal, Pfeil als Maske
             const cap = d.getElementById("task-actions-markcompleted");
@@ -39390,25 +39879,11 @@ Neu
             if (dm && vis(dm)) { const a = cap.getBoundingClientRect(), r = dm.getBoundingClientRect();
               out.marker = { w: Math.round(r.width * 10) / 10, mask: csOf(dm, "::after").maskImage.slice(0, 12), gap: Math.round((a.right - r.right) * 10) / 10,
                             dy: Math.round(((r.top + r.bottom) - (a.top + a.bottom)) / 2 * 10) / 10, line: csOf(dm, "::before").width, lineH: csOf(dm, "::before").height }; }
-            // ausgewählt mit Fokus: Zeilenrand links wie die Zeilenfläche daneben (kein Fokusrechteck)
-            const tc = tree.querySelector("treechildren"), tr = tc.getBoundingClientRect(), rh = tree.rowHeight || 40;
-            const top = tr.top + (row - tree.getFirstVisibleRow()) * rh;
-            w.focus(); await till(() => Services.focus.activeWindow == w, 3000); tree.focus(); await ruhig(400);
-            out.focused = Services.focus.activeWindow == w && (d.activeElement == tree || tree.contains(d.activeElement));
-            out.rule = /treechildren::-moz-tree-row\(current, focus\)\s*\{\s*outline: none !important/.test(await (await fetch(`resource://mailcards/theme.css`)).text());
-            // ohne den Schatten der Seitenleiste auf der Liste (gewollt, E43; eigene Prüfung „Fenster: Kanten zwischen
-            // Bereichen …“): sein Verlauf über den linken 18 px sähe sonst wie ein Rand aus
-            const ohneSchatten = d.createElementNS("http://www.w3.org/1999/xhtml", "style");
-            ohneSchatten.textContent = "#calendarDisplayBox::before { display: none !important; }";
-            d.documentElement.append(ohneSchatten);
-            let px1;
-            try { await ruhig(150); px1 = await pixels({ left: tr.left, top, width: 12, height: rh }); } finally { ohneSchatten.remove(); }
-            out.edge = [px1(0, rh / 2), px1(4, rh / 2), px1(6, 0), px1(6, 3)];
-            // ohne Auswahl: Text der überfälligen Zeile rot
-            tree.mTreeView.selection.clearSelection(); await ruhig(600);
-            const px2 = await pixels({ left: tr.left, top, width: Math.min(tr.width, 700), height: rh });
-            let redPx = 0; for (let x = 0; x < Math.min(tr.width, 700); x++) for (let y = 4; y < rh - 4; y++) { const [r, g, bb] = px2(x, y); if (r > 200 && g < 120 && bb < 120) redPx++; }
-            out.redPx = redPx;
+            // überfällig: Fälligkeit auf der Karte in Rot
+            const due = await till(() => d.querySelector("#mcTaskCards .mc-tc-due[data-overdue]"), 4000);
+            out.dueColor = due ? csOf(due).color : null;
+            const probe = d.createElement("div"); probe.style.color = "var(--mt-red)"; d.documentElement.append(probe);
+            out.redColor = csOf(probe).color; probe.remove();
           } finally {
             try { await c.deleteItem(saved); } catch {}
             if (viewBefore) Services.prefs.setCharPref("extensions.mailcards.taskView", viewBefore); else Services.prefs.clearUserPref("extensions.mailcards.taskView");
@@ -39420,18 +39895,13 @@ Neu
         fam = desc.get("family", "")
         ok_desc = (desc.get("font") == "13px" and desc.get("margin") == "0px" and ("-apple-system" in fam or "system-ui" in fam)
                    and same_color(desc.get("color", ""), "rgb(245, 245, 247)" if res["dark"] else "rgb(29, 29, 31)"))
-        ok_head = (len(res["heads"]) >= 3 and all(s == "none" for s in res["heads"]) and res.get("picker") in (None, "none")
-                   and same_color(res["headLine"][0], res["headLine"][1]))
         # „Erledigt“ als geteilter Knopf wie „Markieren“ in der Mail: Haken | Trennstrich | 28 px Pfeil am rechten Rand
         ok_marker = bool(mk) and mk["w"] == 28 and mk["mask"].startswith("url(") and abs(mk["gap"]) <= 1 and abs(mk["dy"]) <= 1.5 and mk["line"] == "1px" and mk.get("lineH") == "20px"
-        e = res.get("edge") or []
-        diff = lambda a, b: max(abs(x - y) for x, y in zip(a, b))
-        # Rand nur mit fokussiertem Fenster sichtbar (parallele Läufe nehmen den Fokus) – sonst nur die Regel prüfen
-        ok_focus = res.get("rule") and (not res.get("focused") or (len(e) == 4 and diff(e[0], e[1]) <= 12 and diff(e[2], e[3]) <= 12))
-        ok_red = res.get("red", "").upper() == ("#FF6961" if res["dark"] else "#FF3B30") and res.get("redPx", 0) >= 10
-        ok = ok_desc and ok_head and ok_marker and ok_focus and ok_red
-        return ok, f"desc={ok_desc} kopf={ok_head} pfeil={ok_marker} fokus={ok_focus} rot={ok_red} {res}"
-    check("Aufgaben: Beschreibung 13 px ohne Rand und dunkel lesbar, Spaltenköpfe ohne zweiten Strich, „Erledigt“ als geteilter Knopf, überfällig rot, kein Fokusrechteck", tasks_details, results)
+        ok_red = (res.get("red", "").upper() == ("#FF6961" if res["dark"] else "#FF3B30")
+                  and bool(res.get("dueColor")) and same_color(res["dueColor"], res["redColor"]))
+        ok = ok_desc and ok_marker and ok_red
+        return ok, f"desc={ok_desc} pfeil={ok_marker} rot={ok_red} {res}"
+    check("Aufgaben: Beschreibung 13 px ohne Rand und dunkel lesbar, „Erledigt“ als geteilter Knopf, überfällig rot auf der Karte", tasks_details, results)
 
     def tasks_cap_hover():
         # „Complete“ ist ein geteilter Knopf (Haken | Pfeil): beim Überfahren des Pfeils bekommt nur der Pfeilteil eine
@@ -39440,7 +39910,7 @@ Neu
           w.resizeTo(1500, 900);
           const c = testCalendar();
           const viewBefore = Services.prefs.getCharPref("extensions.mailcards.taskView", "");
-          Services.prefs.setCharPref("extensions.mailcards.taskView", "table");
+          Services.prefs.setCharPref("extensions.mailcards.taskView", "list");
           tm.openTab("tasks", {}); await ruhig(1500);
           const { CalTodo } = ChromeUtils.importESModule("resource:///modules/CalTodo.sys.mjs");
           const tree = d.getElementById("calendar-task-tree");
@@ -39479,11 +39949,11 @@ Neu
               and bool(r) and r["main"].startswith("radial-gradient") and not r["dm"].startswith("radial-gradient")
               and out.get("menu") in ("open", "showing"))
         return ok, f"{res} {out}"
-    # nach=: im vollen Lauf folgt sie auf „Aufgaben: Beschreibung 13 px …“ (Tabellenansicht, Aufgabe gewählt, Fenster aktiv);
+    # nach=: im vollen Lauf folgt sie auf „Aufgaben: Beschreibung 13 px …“ (Kartenansicht, Aufgabe gewählt, Fenster aktiv);
     # im Teil 2/2 des geteilten Linux-Tests ohne sie war unter ESR der Pfeil von „Complete“ gesperrt (disabled, Menü blieb zu;
     # CI 29.11.2026, Läufe 46246707375 und 46249211367), im vollen Lauf nie – darum im Teil jener Prüfung
     check("Aufgaben: „Complete“ mit Pfeil – beim Überfahren bekommt nur der Teil unter der Maus eine Fläche", tasks_cap_hover, results,
-          nach="Aufgaben: Beschreibung 13 px ohne Rand und dunkel lesbar, Spaltenköpfe ohne zweiten Strich, „Erledigt“ als geteilter Knopf, überfällig rot, kein Fokusrechteck")
+          nach="Aufgaben: Beschreibung 13 px ohne Rand und dunkel lesbar, „Erledigt“ als geteilter Knopf, überfällig rot auf der Karte")
 
     def tasks_actions_in_row():
         # Kartenansicht, Aufgabe per Mausklick gewählt: die Knöpfe „Complete“, „In eigenem Fenster öffnen“ und „…“ stehen
@@ -39538,11 +40008,11 @@ Neu
         ok = (ids == ["task-actions-markcompleted", "mcTaskOpenWindow", "mcTaskMore"] and in_row and between
               and out.get("auf") == "open" and out.get("zu") in ("closed", "hiding"))
         return ok, f"zeile={in_row} zwischen={between} {out}"
-    # nach=: im vollen Lauf folgt sie auf „Aufgaben: Beschreibung 13 px …“ (Tabellenansicht, Aufgabe gewählt, Fenster aktiv);
+    # nach=: im vollen Lauf folgt sie auf „Aufgaben: Beschreibung 13 px …“ (Kartenansicht, Aufgabe gewählt, Fenster aktiv);
     # im Teil 2/2 des geteilten Linux-Tests ohne sie war unter ESR der Pfeil von „Complete“ gesperrt (disabled, Menü blieb zu;
     # CI 29.11.2026, Läufe 46246707375 und 46249211367), im vollen Lauf nie – darum im Teil jener Prüfung
     check("Aufgaben: Knöpfe der gewählten Aufgabe oben in der Toolbar-Zeile zwischen „+“ und Suchfeld, Pfeil von „Complete“ öffnet und schließt das Menü", tasks_actions_in_row, results,
-          nach="Aufgaben: Beschreibung 13 px ohne Rand und dunkel lesbar, Spaltenköpfe ohne zweiten Strich, „Erledigt“ als geteilter Knopf, überfällig rot, kein Fokusrechteck")
+          nach="Aufgaben: Beschreibung 13 px ohne Rand und dunkel lesbar, „Erledigt“ als geteilter Knopf, überfällig rot auf der Karte")
 
     def task_cards():
         # Kartenansicht der Aufgaben nach Entwurf I (Entscheidung 6.11.2026): Menü heißt „Card View“; je Karte links der
@@ -39633,8 +40103,14 @@ Neu
             if (popup) popup.dataset.kind = "view";
             popup?.dispatchEvent(new w.Event("popupshowing"));
             out.menu = popup ? [...popup.querySelectorAll("menuitem[data-view]")].map(i => i.getAttribute("label")) : null;
-            Services.prefs.setCharPref("extensions.mailcards.taskView", "table"); await ruhig(600);
-            out.table = { cards: list.getBoundingClientRect().height > 0, tree: tree.getBoundingClientRect().height > 50 };
+            // gespeichertes „table“ (früherer Stand): die Karten bleiben, das Menü zeigt „Card View“ gewählt, der Wert ist danach gelöscht
+            Services.prefs.setCharPref("extensions.mailcards.taskView", "table");
+            popup?.dispatchEvent(new w.Event("popupshowing")); await ruhig(600);
+            // Thunderbirds Baum behält in der Kartenansicht seine Höhe und ist nur unsichtbar (wie treeShown oben);
+            // gezählt werden nur die Ansichten, nicht die Häkchen im Untermenü „Sort By“
+            out.table = { cards: list.getBoundingClientRect().height > 0, tree: w.getComputedStyle(tree).opacity != "0" || w.getComputedStyle(tree).pointerEvents != "none",
+                          checked: popup ? [...popup.querySelectorAll("menuitem[data-view][checked='true']")].map(i => i.dataset.view) : null,
+                          pref: Services.prefs.getCharPref("extensions.mailcards.taskView", "gelöscht") };
           } finally {
             Services.prefs.clearUserPref("extensions.mailcards.taskView"); w.taskViewUpdate("throughcurrent");
             for (const it of [saved, savedLate]) { try { await c.deleteItem(await c.getItem(it.id) || it); } catch {} }
@@ -39660,10 +40136,10 @@ Neu
               and same_color(sl.get("titleColor", ""), sl.get("text", ""))
               and res.get("completed") and dn.get("step") == "100" and dn.get("pct") == "100 %" and dn.get("fillH") == dn.get("barH") and same_color(dn.get("fill", ""), dn.get("want", ""))
               and (res.get("menu") or [None])[0] == "Card View"
-              and res.get("table") == {"cards": False, "tree": True} and res.get("menuDup") == [] and res.get("menuN", 0) >= 4
+              and res.get("table") == {"cards": True, "tree": False, "checked": ["list"], "pref": "gelöscht"} and res.get("menuDup") == [] and res.get("menuN", 0) >= 4
               and res.get("menuFirst") == "Edit Task…" and not res.get("openTask") and res.get("edited") == "Halo Kartenaufgabe")
         return ok, f"{res}"
-    check("Aufgaben: Kartenansicht nach Entwurf I (Streifen der Liste links, Titel, Fortschrittsstrich rechts mit „n %“, Datum/Ort/Beschreibung/Kategorien darunter, kein Kreis, Auswahl als Rahmen), Kontextmenü mit „Edit Task…“ ganz oben, Tabelle zeigt Thunderbirds Liste", task_cards, results)
+    check("Aufgaben: Kartenansicht nach Entwurf I (Streifen der Liste links, Titel, Fortschrittsstrich rechts mit „n %“, Datum/Ort/Beschreibung/Kategorien darunter, kein Kreis, Auswahl als Rahmen), Kontextmenü mit „Edit Task…“ ganz oben, gespeichertes „table“ zeigt Karten und wird gelöscht", task_cards, results)
 
     def hit_look_ok(look, sel=True):
         # Treffer-Markierung wie die Vorlage (Mail- und Aufgaben-Karten gleich): deckend #F4F0C1, dunkel #686748, Radius 0,
@@ -39811,7 +40287,7 @@ Neu
               and not ly.get("trash") and bool(plus) and plus["l"] >= ly["listRight"] and ly["actRight"] <= ly["detRight"]
               and abs(ly.get("line", 0) - ly.get("split", -9)) <= 1 and ly.get("details", 0) >= ly.get("detMin", 9999) - 1
               and em.get("hidden") and em.get("text") == "No Task Selected" and em.get("content") and em.get("vis") == "visible"
-              and res.get("viewMenu") == ["Card View", "Table View", "Kanban View"]
+              and res.get("viewMenu") == ["Card View", "Kanban View"]
               and (not res.get("drag") or (res["drag"]["split"] <= -60 and abs(res["drag"]["plus"] - res["drag"]["split"]) <= 2
                                            and abs(res["drag"]["acts"] - res["drag"]["split"]) <= 2 and abs(res["drag"]["back"]) <= 2)))
         return ok, f"{res}"
@@ -39987,9 +40463,9 @@ Neu
     check("Aufgaben: „…“ über der Aufgabe mit Duplicate, Move to List, Open in New Window, Delete Task (rot); ⌘D dupliziert, ⌘O und Fenster-Knopf öffnen die Aufgabe", task_more_menu, results)
 
     def tables_like_mail():
-        # Tabellenansicht der Aufgaben nach den Tabellenmaßen (--mt-table-*: Schrift, Zeilen- und Kopfhöhe, jede zweite
-        # Zeile getönt), Kopf in leiser Schrift auf Fensterfarbe. Mail und Adressbuch haben keine Tabelle mehr
-        # (Maintainer 25.11.2026); die Maße sind die der früheren Mail-Tabelle (docs/design-vorgaben.md Abschnitt 4)
+        # Tabellenmaße (--mt-table-*: Schrift, Zeilen- und Kopfhöhe, Tönung) bleiben als Variablen definiert. Mail, Adressbuch
+        # (Maintainer 25.11.2026) und Aufgaben haben keine Tabelle mehr; die Maße sind die der früheren Mail-Tabelle
+        # (docs/design-vorgaben.md Abschnitt 4)
         res = m.js(MAILLIST_JS + r"""
           const out = {};
           const R = el => Math.round(el.getBoundingClientRect().height);
@@ -39997,61 +40473,18 @@ Neu
           out.vars = ["--mt-table-font", "--mt-table-row-h", "--mt-table-head-h", "--mt-table-stripe"].map(v => rootCs.getPropertyValue(v).trim());
           const probe = (v, prop) => { const e = d.createElement("div"); e.style[prop] = v; d.documentElement.append(e); const c = w.getComputedStyle(e)[prop]; e.remove(); return c; };
           out.mail = { headBg: probe("var(--mt-window)", "backgroundColor"), headColor: probe("var(--mt-text-tertiary)", "color") };
-          // Aufgaben (Tabellenansicht)
-          const { CalTodo } = ChromeUtils.importESModule("resource:///modules/CalTodo.sys.mjs");
-          const c = testCalendar(), saved = [];
-          for (const t of ["Halo Tabelle 1", "Halo Tabelle 2", "Halo Tabelle 3"]) { const x = new CalTodo(); x.title = t; x.calendar = c; saved.push(await c.addItem(x)); }
-          tm.openTab("tasks", {}); await ruhig(1500);
-          const tree = d.getElementById("calendar-task-tree");
-          const btn = d.querySelector("#mcListHeader .mc-lh-more"), popup = d.getElementById("mcTaskFilterPopup");
-          // (unter Linux/xvfb ohne Fenstermanager geht das Menü teils nicht ganz auf – dann über die Einstellung;
-          // activateItem auf einem nicht offenen Menü kehrte dort nie zurück)
-          const pick = async view => { btn.click(); const opened = await until(() => popup.state == "open", 2000); await ruhig(200);
-            const it = popup.querySelector(`menuitem[data-view="${view}"]`);
-            if (opened && it) it.doCommand(); else Services.prefs.setCharPref("extensions.mailcards.taskView", view);
-            await ruhig(600); popup.hidePopup(); await ruhig(200); };
-          const start = Services.prefs.getCharPref("extensions.mailcards.taskView", "list");
-          const pixels = async r => { const cv = d.createElementNS("http://www.w3.org/1999/xhtml", "canvas");
-            cv.width = Math.round(r.width); cv.height = Math.round(r.height); const ctx = cv.getContext("2d");
-            try { const bm = await w.browsingContext.currentWindowGlobal.drawSnapshot(new w.DOMRect(r.left, r.top, r.width, r.height), 1, "white"); ctx.drawImage(bm, 0, 0); }
-            catch { ctx.drawWindow(w, r.left, r.top, r.width, r.height, "white"); }
-            const data = ctx.getImageData(0, 0, cv.width, cv.height).data;
-            return (x, y) => { const i = (Math.round(y) * cv.width + Math.round(x)) * 4; return [data[i], data[i + 1], data[i + 2]]; }; };
-          try {
-            await pick("table");
-            await until(() => tree.mTreeView.rowCount >= 3, 4000);
-            tree.mTreeView.selection.clearSelection(); tree.scrollToRow?.(0); await ruhig(600);
-            const col = [...tree.querySelectorAll("treecol")].find(t => t.getClientRects().length && t.getAttribute("itemproperty") == "title");
-            const tc = tree.querySelector("treechildren").getBoundingClientRect(), rh = tree.rowHeight;
-            const first = tree.getFirstVisibleRow();
-            // Zeilenfarbe rechts in der Zeile (kein Text), je eine gerade und eine ungerade Zeile
-            const px = await pixels({ left: tc.right - 30, top: tc.top, width: 20, height: rh * 2 });
-            const at = row => px(10, (row - first) * rh + rh / 2);
-            out.tasks = { list: d.documentElement.hasAttribute("mc-task-list"), rowH: rh, headFont: csOf(col).fontSize, headH: R(col),
-              headColor: csOf(col).color, even: at(first % 2 ? first + 1 : first), odd: at(first % 2 ? first : first + 1), first };
-          } finally {
-            await pick(start);
-            for (const x of saved) { try { await c.deleteItem(x); } catch {} }
-            for (const t of [...tm.tabInfo].slice(1)) tm.closeTab(t);
-          }
+          // (die Tabelle der Aufgaben ist mit der Tabellenansicht gestrichen; die Maße bleiben als Variablen,
+          // --mt-table-stripe tönt noch die Zeilen der Kartenliste)
           return out;""".replace("csOf(", "w.getComputedStyle("))
-        mail, t = res.get("mail") or {}, res.get("tasks") or {}
+        mail = res.get("mail") or {}
         font, rowh, headh, stripe = (res.get("vars") or [""] * 4)
         # --mt-table-font ist „calc(13px * var(--mt-font-scale, 1))“ – bei Standardschrift gilt die Pixelzahl
         font = (re.search(r"[\d.]+px", font or "") or [""])[0]
-        if not (mail and t):
+        if not mail:
             return False, f"{res}"
-        rgb = lambda c: [float(x) for x in re.findall(r"[\d.]+", c)]
-        # erwartete Farbe der ungeraden Aufgabenzeile: Fensterfarbe mit der Tönung darüber
-        win, st = rgb(mail["headBg"]), rgb(stripe)
-        want = [st[i] * st[3] + win[i] * (1 - st[3]) for i in range(3)] if len(st) == 4 and len(win) >= 3 else None
-        ok_vars = font == "13px" and rowh == "28px" and headh == "30px"
-        ok_tasks = (not t["list"] and t["rowH"] == int(rowh.rstrip("px") or 0) and t["headFont"] == font and abs(t["headH"] - int(headh.rstrip("px") or 0)) <= 1
-                    and same_color(t["headColor"], mail["headColor"]) and want is not None
-                    and max(abs(a - b) for a, b in zip(t["odd"], want)) <= 3 and max(abs(a - b) for a, b in zip(t["even"], win)) <= 3)
-        ok = ok_vars and ok_tasks
-        return ok, f"maße={ok_vars} aufgaben={ok_tasks} erwartet={want} {res}"
-    check("Bereiche: Tabelle der Aufgaben nach den Tabellenmaßen (Schrift 13 px, Zeile 28 px, Kopf 30 px, getönte Zeilen, Kopf leise auf Fensterfarbe)", tables_like_mail, results)
+        ok_vars = font == "13px" and rowh == "28px" and headh == "30px" and bool(stripe)
+        return ok_vars, f"maße={ok_vars} {res}"
+    check("Bereiche: Maße der früheren Tabellen (Schrift 13 px, Zeile 28 px, Kopf 30 px, Tönung) bleiben als Variablen des Designs", tables_like_mail, results)
 
     def tasks_list_states():
         # erledigte Aufgaben aufrecht (Thunderbird: kursiv) mit Kreis in der Systemakzentfarbe statt fest #007AFF;
@@ -46574,6 +47007,8 @@ Neu
                           banner: (q => q?.height ? [r1(br.top + q.top), r1(br.top + q.bottom)] : null)(md.querySelector("#mcListBanner, #mcCodeBanner")?.getBoundingClientRect()),
                           clipped: caps.filter(c => { const q = c.getBoundingClientRect(); return q.left < b.left - 0.5 || q.right > b.right + 0.5 || q.right > mwin.innerWidth; }).map(c => c.id),
                           overflow: bar.scrollWidth - bar.clientWidth,
+                          ecken: [...new Set(["borderTopLeftRadius", "borderTopRightRadius", "borderBottomLeftRadius", "borderBottomRightRadius"].map(k => mwin.getComputedStyle(bar)[k]))].join(),
+                          ovf: mwin.getComputedStyle(bar).overflowX,
                           squeezed: [...bar.querySelectorAll(":scope > [mc-squeezed]")].filter(c => c != ov && !c.hidden).map(c => c.id),
                           ovShown: !!ov && ov.getBoundingClientRect().width > 0, width: mwin.innerWidth, barW: r1(b.width),
                           sumW: r1(caps.filter(c => c != ov).reduce((s, c) => s + c.getBoundingClientRect().width, 0)),
@@ -46618,6 +47053,11 @@ Neu
                         and o.get("first", 0) >= o.get("lightsEnd", 999) + 6 and o.get("strip", 9) <= 0.5
                         and head_ok(o) and o.get("drag") == ["drag", "no-drag"]):
                     bad.append(f"{k}: Mac {o}")
+        # Rundung der Zeile 0 (sonst schnitt ihre 23-px-Rundung den Rahmen der ersten und letzten Kapsel oben außen ab), overflow bleibt
+        for k in ("wide", "narrow"):
+            o = res.get(k) or {}
+            if o.get("ecken") != "0px" or o.get("ovf") != "hidden":
+                bad.append(f"{k}: Ecken der Knopfzeile {o.get('ecken')}, overflow {o.get('ovf')}")
         w, n = res.get("wide") or {}, res.get("narrow") or {}
         if w.get("squeezed") or w.get("ovShown"):
             bad.append(f"breit ausgeblendet: {w}")
@@ -49137,8 +49577,11 @@ Neu
             const frames = [lage()];
             click();
             let haenger = -1;
-            const t0 = performance.now();
-            while (performance.now() - t0 < 1500 && (frames.length < 4 || !still())) {
+            // gemessen wird nach Zustand (bis die Bewegung fertig ist, mindestens 4 Bilder), nicht nach der Uhr: auf einer
+            // langsamen VM kann nach dem langen Bild mehr als eine Sekunde bis zum nächsten Bild vergehen. Notgrenze nach
+            // Bildern; wird sie erreicht, endet die Bewegung nicht (rot).
+            const zeiten = []; let t1 = performance.now();
+            while (frames.length < 120 && (frames.length < 4 || !still())) {
               await new Promise(r => w.requestAnimationFrame(r));
               if (frames.length == 2) {
                 const t = performance.now();
@@ -49146,7 +49589,9 @@ Neu
                 haenger = frames.length;
               }
               frames.push(lage());
+              const t2 = performance.now(); zeiten.push(Math.round(t2 - t1)); t1 = t2;
             }
+            const endetNicht = frames.length >= 120 && !still();
             await bis(still, "Animation fertig", 3000); await ruhig(400);
             frames.push(lage());
             const v0 = frames[0], v1 = frames[frames.length - 1], weg = Math.abs(v1 - v0);
@@ -49154,6 +49599,7 @@ Neu
             // Lagen nach dem langen Bild, die sich unterscheiden (samt Endlage)
             const stufen = new Set(nach.map(v => Math.round(v))).size;
             out[name] = { weg: Math.round(weg), gleichDanach: weg ? Math.round(Math.abs(nach[0] - v0) / weg * 100) / 100 : null, stufen,
+              endetNicht, msJeBild: zeiten.join(" "),
               frames: frames.filter((v, i) => !i || v != frames[i - 1]).map(v => Math.round(v)).join(" ") };
           };
           const todayWar = !!w.TodayPane?.isVisible;
@@ -49190,7 +49636,9 @@ Neu
         bad = []
         laeufe = {k: v for k, v in res.items() if isinstance(v, dict)}
         for k, v in laeufe.items():
-            if v["weg"] < 50:
+            if v.get("endetNicht"):
+                bad.append(f"{k}: Bewegung endet nicht ({v})")
+            elif v["weg"] < 50:
                 bad.append(f"{k}: keine Bewegung gemessen ({v})")
             elif v["gleichDanach"] > 0.75 or v["stufen"] < 3:
                 bad.append(f"{k}: Bewegung nach einem langen Bild verschluckt ({v})")

@@ -76,6 +76,39 @@ function cardSeen(top, bottom, viewTop, viewBottom) {
   return height > 0 && overlap > 0 && overlap >= Math.min(120, height / 2, (viewBottom - viewTop) / 2);
 }
 
+// Zielhöhe einer Konversationskarte: rest = Kopf, Anhänge … (alles außer dem Mailtext), scrollH/clientH = scrollHeight
+// und clientHeight des Mailtexts, content = Höhe seines Inhalts, ueberstand = gemerkter Rest, der unten über den Kasten
+// ragt (Nachprüfen in fit()), breite/breiteVorher = Breite des Mailtexts jetzt und bei der letzten Messung.
+// Nur bei echtem Überlauf zählt scrollHeight (es ist nie kleiner als die sichtbare Fläche); darin steckt der Überstand
+// schon, er kommt dann nicht noch einmal dazu, sondern wird aus dem Überlauf neu gemerkt (sonst war die Karte nach einem
+// nachladenden Bild um ihn zu hoch). Bei anderer Breite gilt der alte Überstand nicht mehr (Zeilen brechen anders um;
+// sonst behielt die Karte nach einem breiteren Fenster Leerraum)
+function cardFitHeight({ rest, scrollH, clientH, content, zoom = 1, ueberstand = 0, breite, breiteVorher }) {
+  const ausScroll = scrollH > clientH + 1 && scrollH > content;
+  const ue = ausScroll ? Math.max(0, Math.ceil((scrollH - content) * zoom)) : breite == breiteVorher ? ueberstand || 0 : 0;
+  return { height: Math.ceil(rest + (ausScroll ? scrollH : content) * zoom) + 2 + (ausScroll ? 0 : ue), ueberstand: ue };
+}
+
+// Höhe nach dem Nachprüfen: bleibt im Mailtext rest2 (Pixel der Karte) zu scrollen, wächst die Karte auf dieselbe Höhe
+// wie bei einem Überlauf in cardFitHeight, also samt 2 px Luft unter dem Inhalt (height = jetzt gesetzte Höhe, übrige
+// Werte frisch gemessen wie dort). Nur um rest2 gewachsen fehlten die 2 px: nach einem breiteren Fenster (gemerkter
+// Überstand bei anderer Breite verworfen, die Zielhöhe zu klein) stieß der Text unten an die Kante der Karte, schmaler
+// wieder 2 px darunter. ueberstand so, dass die nächste Messung ohne Überlauf bei gleicher Breite dieselbe Höhe ergibt
+function cardRestHeight({ height, rest2, rest, scrollH, content, zoom = 1, ueberstand = 0 }) {
+  const ziel = Math.max(height + rest2, Math.ceil(rest + scrollH * zoom) + 2);
+  return { height: ziel, ueberstand: Math.max((ueberstand || 0) + rest2, ziel - Math.ceil(rest + content * zoom) - 2) };
+}
+
+// Nachprüfen einer Karte (Rest, der im Mailtext noch zu scrollen bleibt) nur bei aktuellem Maß: eine eben gesetzte
+// Höhe der Karte kommt erst mit dem Umbruch der äußeren Dokumente bei about:message und beim Mailtext an. Vorher ist
+// dessen Ansicht noch so niedrig wie zuvor, scrollMaxY meldete den Unterschied als Überstand, die Karte wuchs um ihn und
+// behielt ihn bei gleicher Breite als Leerraum (erst eine andere Zoomstufe oder Breite gab ihn frei, die Karte wurde
+// dann beim Vergrößern kleiner). browserH: Höhe des Browsers der Karte, cardViewH: innerHeight von about:message darin,
+// paneH: Höhe des Mailtext-Browsers, textViewH: innerHeight des Mailtexts (in dessen Pixeln, Stufe zoom)
+function cardViewCurrent({ browserH, cardViewH, paneH, textViewH, zoom = 1 }) {
+  return Math.abs(cardViewH - browserH) <= 1 && Math.abs(textViewH * zoom - paneH) <= zoom + 1;
+}
+
 // Karten, die jetzt laden dürfen (cards in der Reihenfolge der Ansicht: top, bottom, wanted = in der Nähe und noch
 // nicht geladen; free = freie Plätze): zuerst die im Blickfeld (view), die übrigen nur, wenn die Konversation schon
 // zu sehen ist (shown)
@@ -1124,12 +1157,61 @@ class ConversationCards {
           applyMailZoom(cdoc);
         }
         const zoom = mp.browsingContext?.fullZoom || 1;
-        const body = (inner.scrollHeight > inner.clientHeight + 1 ? Math.max(inner.scrollHeight, content) : content) * zoom;
-        const height = Math.ceil(rest + body) + 2;
+        // gemerkter Überstand (Nachprüfen unten) gleich in die Zielhöhe: sonst setzte jeder weitere Lauf erst die Höhe
+        // ohne ihn und dann wieder mit ihm, und ganz unten in der Konversation rutschte die Ansicht dabei hoch
+        // (doppelt gezählt wird er nicht, bei anderer Breite neu gemessen: cardFitHeight)
+        const breite = inner.clientWidth;
+        const plan = cardFitHeight({ rest, scrollH: inner.scrollHeight, clientH: inner.clientHeight, content, zoom,
+          ueberstand: card.__mcUeberstand, breite, breiteVorher: card.__mcUeberstandBreite });
+        card.__mcUeberstand = plan.ueberstand;
+        card.__mcUeberstandBreite = breite;
+        const height = plan.height;
         if (Math.abs(parseFloat(browserEl.style.height || 0) - height) > 1) {
           const keep = this.keepBelow(card);
           browserEl.style.height = `${height}px`;
           keep?.();
+        }
+        // Nachprüfen: bleibt im Mailtext etwas zu scrollen (Inhalt ragt über den gemessenen
+        // Kasten hinaus, z. B. Outlook-Signatur), die Höhe um den Rest erhöhen – sonst gäbe es
+        // eine zweite Scrollleiste in der Karte. Der Mailtext scrollt senkrecht nie selbst
+        // (nur zusammen mit dem Nachprüfen: sonst wäre der Rest unerreichbar)
+        if (mw) {
+          inner.style.setProperty("overflow-y", "hidden", "important");
+          if (!mw.__mcNoScroll) {
+            mw.__mcNoScroll = true;
+            mw.addEventListener("scroll", () => {
+              if (mw.scrollY) {
+                mw.scrollTo(0, 0);
+                fit();
+              }
+            });
+          }
+          // (Maß noch nicht beim Mailtext angekommen: im nächsten Bild erneut, höchstens fünfmal, danach wie gemessen)
+          const current = cardViewCurrent({ browserH: browserEl.getBoundingClientRect().height, cardViewH: cdoc.defaultView?.innerHeight || 0,
+            paneH: mp.getBoundingClientRect().height, textViewH: mw.innerHeight, zoom });
+          const tries = card.__mcRefit || 0;
+          if (current) {
+            card.__mcRefit = 0;
+          } else if (tries < 5 && !card.__mcRefitPending) {
+            card.__mcRefit = tries + 1;
+            card.__mcRefitPending = true;
+            this.win.requestAnimationFrame(() => {
+              card.__mcRefitPending = false;
+              fit();
+            });
+          }
+          const rest2 = current || tries >= 5 ? Math.ceil((mw.scrollMaxY || 0) * zoom) : 0;
+          if (rest2 > 0) {
+            const nach = cardRestHeight({ height: parseFloat(browserEl.style.height) || height, rest2, rest, scrollH: inner.scrollHeight,
+              content, zoom, ueberstand: card.__mcUeberstand });
+            card.__mcUeberstand = nach.ueberstand;
+            const keep = this.keepBelow(card);
+            browserEl.style.height = `${nach.height}px`;
+            keep?.();
+          }
+          if (mw.scrollY) {
+            mw.scrollTo(0, 0);
+          }
         }
         // erste Vermessung nach dem Laden der Mail: Konversation darf erscheinen,
         // wenn alle Karten im Blickfeld so weit sind
@@ -1310,14 +1392,41 @@ function foldQuotedHistory(doc) {
   // eigene Stile direkt am Knopf (das Mail-Dokument hat unsere Stilblätter nicht)
   button.setAttribute("style", "all: initial; display: block; margin: 10px 0 4px; font: 13px -apple-system, BlinkMacSystemFont, system-ui, sans-serif; " +
     "color: AccentColor; cursor: pointer;");
-  button.addEventListener("click", () => {
+  const expand = () => {
     for (const el of elements) {
       el.style.removeProperty("display");
     }
     for (const [n, data] of parked) {
       n.data = data;
     }
+  };
+  const refold = () => {
+    for (const el of elements) {
+      el.style.setProperty("display", "none", "important");
+    }
+    for (const n of texts) {
+      n.data = "";
+    }
+  };
+  let opened = false;
+  button.addEventListener("click", () => {
+    opened = true;
+    expand();
     button.remove();
+  });
+  // Drucken nimmt die ganze Mail ohne Knopf: vor dem Druck aufklappen, danach wieder einklappen
+  const win = doc.defaultView;
+  win?.addEventListener("beforeprint", () => {
+    if (!opened) {
+      expand();
+      button.style.setProperty("display", "none", "important");
+    }
+  });
+  win?.addEventListener("afterprint", () => {
+    if (!opened) {
+      refold();
+      button.style.removeProperty("display");
+    }
   });
   start.parentNode.insertBefore(button, start);
 }

@@ -793,6 +793,26 @@ also nicht. Deshalb:
 - Idee für später (Board „Ablauf: neon täglich frisch per Archivieren testen“,
   Wartet auf OK): Sitzung vor dem Neustart archivieren, damit Remote Control
   eine neue anlegt.
+- Davon zu unterscheiden ist der wöchentliche Neustart des Macs (Abschnitt „Wöchentlicher Neustart“ unten): Er leert keinen
+  Verlauf, die Sitzungen setzen ihr Gespräch fort, und er ist ausdrücklich gewollt (Maintainer 30.12.2026 „ja natürlich“,
+  über den director).
+
+### Wöchentlicher Neustart
+
+Der Mac mini startet einmal die Woche neu, weil sein Speicher über die Tage zuwächst (Messung und Begründung:
+`~/halo-director/2026-12-30-fable-neustart-takt.md`). Skript `tests/wochen-neustart.zsh`; ein Aufruf ist ein Versuch.
+- **Wann:** Do 01:16 Wiener Zeit (Fenster 01:15 bis 01:24; Dienst Do bis So, die Nacht danach ist der Ersatz). Das Skript
+  wartet nie: Ist etwas nicht erfüllt, steht eine Zeile in `~/halo-nacht/wochen-neustart.log`; nach dem Sonntag geht eine
+  Zeile an den director.
+- **Vorbedingungen (alle):** Uhrzeit; letzter Neustart mindestens 6 Tage her; `mac_belegt` frei (Runner-Job, Testlauf, VM,
+  Nachtlauf); kein Merker `.laeuft` der Release-Runde, kein `lauf.lock`, keine Bau-Runde; keine der sieben Sitzungen
+  `busy` (`sitzung_arbeitet`); kein Wechseltag; keine aktive Pause mit dem Wort „kein Neustart“ in `pausen.txt`.
+- **Vorher/Nachher:** Vorher-Liste nach `~/halo-nacht/neustart-vorher.txt`; nach dem Start (Argument `nachher`, fünf
+  Minuten nach dem Start) werden sieben Sitzungen ohne Startfrage, beide Runner, Schleife, Leitstand, Tailscale, Claude-App
+  und die macOS-Version geprüft, die Speicherwerte stehen neben der Vorher-Liste. Fehlt etwas: eine Zeile an neon und den director.
+- **Probe:** `zsh tests/wochen-neustart.zsh --probe` prüft alles ohne Uhrzeitfenster und löst nie aus.
+  `--ausloesen-jetzt` ist nur für den Maintainer am Gerät (Probe am Tag, startet einmal selbst neu).
+- **Dienst:** erst nach bestandener Probe und OK des Maintainers einrichten; bis dahin gibt es keinen LaunchAgent.
 
 ## 13. Nachtlauf
 

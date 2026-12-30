@@ -453,10 +453,12 @@ python3 tests/halo_test.py --vm --beta --port 2851                          # Th
   gleichzeitigen Lauf ist ein gewöhnliches Rot („Rot bleibt rot“, Eintrag des CI-Wächters wie immer); es wird nicht
   mit „Last“ weggeredet oder wegwiederholt. „Last als Ursache“ gilt erst als belegt, wenn (1) der andere Job laut
   Job-Zeiten gleichzeitig lief, (2) die rote Prüfung eine Zeit- oder Bewegungsprüfung ist bzw. die Fehlerzeile
-  Zeit/Warten nennt und (3) dieselbe Prüfung zum selben Stand ohne anderen Job grün ist; dann wird nacheinander
-  wiederholt und dem director gemeldet. Die Wiederholung im Job (`--wiederholen`) läuft unter derselben Last und
-  belegt nichts. Auch nach den ersten drei gleichzeitigen CI-Runden gilt: beim ersten Rot, das nachweislich nur vom
-  gleichzeitigen Laufen kommt, dauerhaft zurück auf nacheinander (Rückweg oben), Zeile an den director.
+  Zeit/Warten nennt und (3) dieselbe Prüfung zum selben Stand ohne anderen Job grün ist. Die Wiederholung im Job
+  (`--wiederholen`) läuft unter derselben Last und belegt nichts. Ist nur Windows rot und Last als Ursache möglich,
+  wird Windows für denselben Stand allein nachgetestet. Rot bleibt bis dahin rot; nach main und ins Release kommt nur
+  Grünes. Danach entscheidet der director, ob nachgebessert oder zurückgestellt wird. Nachts, wenn der director nicht
+  entscheidet: nachtesten, bei Grün allein geht die Nacht normal weiter, bei Rot wie bisher; Meldung in den
+  Nachtbericht (Maintainer 30.12.2026, ersetzt das dauerhafte Zurück auf nacheinander).
 - `prlctl exec` reicht keine Anführungszeichen weiter; deshalb gehen die
   Optionen als `args.json` über die Freigabe in die VM.
 - CI: Job `windows` in `.github/workflows/test.yml` läuft nur von Hand

@@ -284,8 +284,11 @@ Abschnitt 12, Bedienung Abschnitt „Cloud-Sessions“ unten).
     Rückfallregel (Maintainer 12.12. und 19.12.2026): Ein Rot aus einem gleichzeitigen Lauf ist ein gewöhnliches Rot;
     „Last als Ursache“ ist erst belegt, wenn der andere Job laut Job-Zeiten gleichzeitig lief, die rote Prüfung eine
     Zeit-/Bewegungsprüfung ist bzw. die Fehlerzeile Zeit/Warten nennt und dieselbe Prüfung zum selben Stand ohne
-    anderen Job grün ist; dann nacheinander wiederholen und dem director melden. Beim ersten solchen Rot, auch nach den
-    ersten drei Runden, dauerhaft zurück auf nacheinander, Zeile an den director (`tests/MAC-MINI.md` Abschnitt 11).
+    anderen Job grün ist. Ist nur Windows rot und Last als Ursache möglich, wird Windows für denselben Stand allein
+    nachgetestet. Rot bleibt bis dahin rot; nach main und ins Release kommt nur Grünes. Danach entscheidet der
+    director, ob nachgebessert oder zurückgestellt wird. Nachts, wenn der director nicht entscheidet: nachtesten, bei
+    Grün allein geht die Nacht normal weiter, bei Rot wie bisher; Meldung in den Nachtbericht (Maintainer 30.12.2026,
+    `tests/MAC-MINI.md` Abschnitt 11).
   - Windows-Abweichungen wie Linux behandeln (`sys.platform != "darwin"`, in
     der VM ist es `win32`).
 - **Linux-VM** (Anleitung `tests/MAC-MINI.md` Abschnitt 11a): VM `Ubuntu` (Ubuntu 26.04 ARM64 mit GNOME, Benutzer

@@ -694,10 +694,14 @@ Schritt 0. Ein zweites Release in dieser Nacht gibt es nur als Morgen-Release am
       Rot; „Last als Ursache“ ist erst belegt, wenn der andere Job laut
       Job-Zeiten gleichzeitig lief, die rote Prüfung eine Zeit- oder
       Bewegungsprüfung ist bzw. die Fehlerzeile Zeit/Warten nennt und dieselbe
-      Prüfung zum selben Stand ohne anderen Job grün ist; dann nacheinander
-      wiederholen und dem director melden, beim ersten solchen Rot dauerhaft
-      zurück auf nacheinander (Rückweg tests/MAC-MINI.md Abschnitt 11, Zeile an
-      den director). Abwarten:
+      Prüfung zum selben Stand ohne anderen Job grün ist. Ist nur Windows rot
+      und Last als Ursache möglich, wird Windows für denselben Stand allein
+      nachgetestet (gh workflow run test.yml -f ziel=windows --ref main, wenn
+      mac fertig ist). Rot bleibt bis dahin rot; nach main und ins Release
+      kommt nur Grünes. Nachts entscheidet der director nicht: bei Grün allein
+      geht die Nacht normal weiter, bei Rot wie bisher; Meldung in den
+      Nachtbericht (Maintainer 30.12.2026, tests/MAC-MINI.md Abschnitt 11).
+      Abwarten:
       tests/ci-warten.sh --windows HEAD 9 und tests/ci-warten.sh HEAD 9, je
       erneut aufrufen, solange Exitcode 2. Erst wenn beide Läufe grün sind
       (je Exitcode 0), weiter mit b); release.sh verlangt den grünen

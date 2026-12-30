@@ -375,8 +375,9 @@ jobs:
     if: ${{ !cancelled() && (needs.linux.result == 'success' || needs.linux.result == 'skipped') && needs.changes.outputs.test == 'true' && needs.changes.outputs.windows == 'true' && github.event_name == 'workflow_dispatch' }}
     runs-on: [self-hosted, macOS, halo-win]
     # ein Lauf gleichzeitig mit mac 77 bis 81 Minuten, Grenze in der VM 90 Minuten (halo_test.py run_in_vm),
-    # dazu Start der VM (bis 5 Minuten; Maintainer 30.12.2026)
-    timeout-minutes: 110
+    # dazu Start der VM (bis 5 Minuten; Maintainer 30.12.2026); die Job-Grenze ist wegen der drei Teile zu je
+    # 50 Minuten mit Start und Herunterfahren der VM je Teil auf 130 Minuten angehoben (Maintainer 30.12.2026)
+    timeout-minutes: 130
     # (ohne concurrency-Gruppe, siehe Job mac: ein Runner mit Label halo-win, die
     # windows-Jobs warten dort der Reihe nach, dazu die VM-Sperre in halo_test.py)
     steps:

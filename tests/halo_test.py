@@ -18984,6 +18984,76 @@ def calendar_checks(m, results):
         return ok, f"{res}"
     check("Today-Pane: nach „Today“ stehen Wochentag, Tageszahl und erster Termin 12 px unter dem Rand, ein tief liegender laufender Termin rückt selbst dorthin, ein anderer gewählter Tag ebenso", agenda_top_gap, results)
 
+    def agenda_top_lagen():
+        # Lagen der Today-Pane nach „Today“ (UOovA, Regeln des designers): heute alles vorbei, der letzte Termin von heute
+        # steht 12 px unter dem Rand (kein Sprung zum nächsten Tag); heute nur ganztägige Termine oder gar keine, die
+        # erste Zeile von heute steht dort; ein weiterer Termin morgen ändert die Lage nicht. Uhrzeitunabhängig: „vorbei“
+        # sind Termine ohne Dauer um 00:00 (die Auswahl des laufenden Termins deckt agenda_top_gap ab)
+        jetzt = time.localtime()
+        if jetzt.tm_hour == 23 and jetzt.tm_min >= 58:  # feste Pause: über Mitternacht wechselte „heute“ mitten in der Prüfung
+            time.sleep(125 - jetzt.tm_sec - (jetzt.tm_min - 58) * 60)
+        res = m.js(CAL_CHECK_JS + r"""
+          const c = testCalendar(), added = [], out = {};
+          const day = n => { const t = today(); t.day += n; return t; };
+          const mk = async (title, n, minute, durMin, allDay) => { const e = new CalEvent(); e.title = title; e.calendar = c;
+            const s = day(n); let en;
+            if (allDay) { en = day(n + 1); en.isDate = true; }
+            else { s.isDate = false; s.hour = 0; s.minute = minute; s.timezone = cal.dtz.defaultTimezone; en = s.clone(); en.minute += durMin; }
+            e.startDate = s; e.endDate = en; const it = await c.addItem(e); added.push(it); return it; };
+          const drop = async its => { for (const it of its) { await c.deleteItem(it); added.splice(added.indexOf(it), 1); } };
+          const key = t => `${t.year}${String(t.month + 1).padStart(2, "0")}${String(t.day).padStart(2, "0")}`;
+          try {
+            for (let i = 0; i < 5; i++) await mk("Halo Lage Vortag " + i, -1, 600 + i, 30);
+            const past = [];
+            for (let i = 0; i < 14; i++) past.push(await mk("Halo Lage vorbei " + (10 + i), 0, 0, 0));
+            for (let i = 0; i < 30; i++) await mk("Halo Lage morgen " + (10 + i), 1, 600 + i, 30);
+            await groesse(1500, 900, 900);
+            await toMail(); if (!w.TodayPane?.isVisible) d.getElementById("calendar_toggle_todaypane_command").doCommand();
+            const agenda = d.getElementById("agenda"), title = d.getElementById("mcTodayTitle");
+            const rows = () => [...agenda.querySelectorAll(":scope > li.agenda-listitem")];
+            const has = text => rows().some(li => li.textContent.includes(text));
+            const settle = async () => { await ruhig(500); await stabil(() => [agenda.scrollTop, agenda.scrollHeight], 3000); };
+            const clickToday = async () => { w.TodayPane.setDay(day(1)); await settle(); title.click();
+              await bis(() => w.TodayPane.start.day == today().day, "Today-Pane auf heute", 3000); await settle(); };
+            const look = () => { const k = key(today()), a = agenda.getBoundingClientRect(), all = rows();
+              const todays = all.filter(li => (li.dateString || "").slice(0, 8) == k);
+              const first = all.find(li => (li.dateString || "").slice(0, 8) >= k), last = todays[todays.length - 1];
+              const off = li => li ? Math.round((li.getBoundingClientRect().top - a.top) * 10) / 10 : null;
+              return { off: off(first), lastOff: off(last), last: last?.item?.title, first: first?.item?.title || first?.textContent.trim().slice(0, 30),
+                       nToday: todays.length, st: Math.round(agenda.scrollTop), h: agenda.clientHeight, scrolls: agenda.scrollHeight > agenda.clientHeight + 40,
+                       rest: all.filter(li => (li.dateString || "").slice(0, 8) < k && li.getBoundingClientRect().bottom > a.top + 1).length }; };
+            await bis(() => has("Halo Lage vorbei 23") && has("Halo Lage morgen 39"), "Testtermine in der Liste", 8000);
+            await settle();
+            // b) heute alles vorbei: der letzte Termin von heute steht oben
+            await clickToday(); out.vorbei = look();
+            // d) ein weiterer Termin morgen (vor allen anderen) ändert die Lage nicht
+            const extra = await mk("Halo Lage morgen früh", 1, 1, 5);
+            await bis(() => has("Halo Lage morgen früh"), "zusätzlicher Termin morgen", 6000); await settle();
+            await clickToday(); out.morgen = look();
+            await drop([extra]);
+            // c) heute nur ganztägige Termine: erste Zeile von heute oben
+            await drop(past);
+            await mk("Halo Lage ganztags 1", 0, 0, 0, true); await mk("Halo Lage ganztags 2", 0, 0, 0, true);
+            await bis(() => has("Halo Lage ganztags 2") && !has("Halo Lage vorbei 23"), "Liste mit ganztägigen Terminen", 8000); await settle();
+            await clickToday(); out.ganztags = look();
+            // c) heute gar keine Termine
+            await drop(added.filter(it => it.title.startsWith("Halo Lage ganztags")));
+            await bis(() => !has("Halo Lage ganztags"), "Liste ohne Termine von heute", 8000); await settle();
+            await clickToday(); out.keine = look();
+          } finally {
+            for (const it of added) try { await c.deleteItem(it); } catch {}
+            try { w.TodayPane.setDay(today()); } catch {}
+          }
+          return out;""")
+        at = lambda x, off: off is not None and (abs(off - 12) <= 2 or (x.get("st", 9) <= 1 and 0 <= off <= 12))
+        v, mo, g, k = (res.get(n) or {} for n in ("vorbei", "morgen", "ganztags", "keine"))
+        ok = (bool(v.get("scrolls")) and v.get("nToday") == 14 and "vorbei 23" in (v.get("last") or "") and at(v, v.get("lastOff")) and v.get("rest") == 0
+              and mo.get("last") == v.get("last") and at(mo, mo.get("lastOff")) and abs((mo.get("lastOff") or 0) - (v.get("lastOff") or 0)) <= 2
+              and bool(g.get("scrolls")) and g.get("nToday", 0) >= 1 and "ganztags" in (g.get("first") or "") and at(g, g.get("off")) and g.get("rest") == 0
+              and bool(k.get("scrolls")) and at(k, k.get("off")) and k.get("rest") == 0)
+        return ok, f"{res}"
+    check("Today-Pane: nach „Today“ steht bei heute alles vorbei der letzte Termin von heute oben, bei nur ganztägigen oder keinen Terminen die erste Zeile von heute, ein Termin morgen ändert die Lage nicht", agenda_top_lagen, results)
+
     def agenda_minimonth_follow():
         # Scrollen in der Terminliste der Today-Pane: der graue Kreis (gewählter Tag) im Mini-Kalender wandert zum obersten
         # sichtbaren Tag, schon wenn nur die untersten Zeilen des Vortags hereinragen; die Liste lädt dabei nicht neu; Klick

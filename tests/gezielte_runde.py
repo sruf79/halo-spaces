@@ -119,6 +119,28 @@ def schritt(job, name):
     return next((s.get("conclusion") for s in job.get("steps", []) if s.get("name") == name), None)
 
 
+def schritt_gruppe(job, praefix):
+    """Ergebnis aller Schritte, deren Name mit <praefix> beginnt (alt: „Test hell“, neu: „Test hell (Teil k/n)“):
+    success nur, wenn alle success; sonst das erste failure/cancelled/timed_out; sonst skipped, wenn alle übersprungen;
+    None, wenn es keinen solchen Schritt gibt."""
+    erg = [s.get("conclusion") for s in job.get("steps", []) if str(s.get("name", "")).startswith(praefix)]
+    if not erg:
+        return None
+    if all(e == "success" for e in erg):
+        return "success"
+    for e in erg:
+        if e in ("failure", "cancelled", "timed_out"):
+            return e
+    if all(e == "skipped" for e in erg):
+        return "skipped"
+    return next(e for e in erg if e != "success")
+
+
+def schritt_stamm(name):
+    """Schrittname ohne „ (Teil k/n)“."""
+    return re.sub(r" \(Teil \d+/\d+\)$", "", name)
+
+
 def gezielt_oder_teil(jobs):
     ch = next((j for j in jobs if j["name"] == "changes"), {})
     return schritt(ch, "Gezielter Lauf") == "success", schritt(ch, "Nur Teil der Prüfungen") == "success"
@@ -214,7 +236,7 @@ def main():
             jobs = g.jobs(l["databaseId"])
             gz, _ = gezielt_oder_teil(jobs)
             mac = next((j for j in jobs if j["name"] == "mac"), None)
-            if gz or not mac or schritt(mac, "Test hell") not in ("success", "failure") or not linux_voll(jobs)[0]:
+            if gz or not mac or schritt_gruppe(mac, "Test hell") not in ("success", "failure") or not linux_voll(jobs)[0]:
                 continue
             voll = (l, jobs, mac)
             break
@@ -277,7 +299,7 @@ def main():
             zm, zw = zeilen_lesen(g.log(mac["databaseId"])), zeilen_lesen(g.log(w["databaseId"]))
             for p in pruef:
                 for wo, zz, schr in (("Mac hell", zm, "Test hell"), ("Mac dunkel", zm, "Test dunkel"), ("Windows", zw, None)):
-                    if not any(k == "OK" and (schr is None or s == schr) and passt(p["ausdruck"], t) for s, k, t in zz):
+                    if not any(k == "OK" and (schr is None or schritt_stamm(s) == schr) and passt(p["ausdruck"], t) for s, k, t in zz):
                         gruende.append(f"{wo} ohne OK-Zeile: {p['name'][:80]}")
             if not gruende:
                 neon = l
@@ -302,7 +324,7 @@ def main():
     if fehlt:
         print(f"Gezielte Reparaturrunde nicht belegt (Punkt {', '.join(map(str, fehlt))}) – Vollrunde wie bisher")
         return 1
-    dunkel = "ja" if schritt(voll[2], "Test dunkel") in ("success", "failure") else "nein"
+    dunkel = "ja" if schritt_gruppe(voll[2], "Test dunkel") in ("success", "failure") else "nein"
     print(f"test=gezielte Reparaturrunde (docs/release.md): Vorstand {v[:7]} mit Vollrunde, Linux voll Lauf {lin['databaseId']}, "
           f"Mac hell und dunkel und Windows Lauf {neon['databaseId']}, Prüfungen: {' | '.join(n[:80] for n in namen)}")
     print(f"gezielt={v} {len(namen)} Prüfung(en)")

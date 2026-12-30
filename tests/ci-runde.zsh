@@ -231,17 +231,20 @@ ci_pruef_log() {   # <Lauf-ID>
   fi
   print -r -- $f
 }
+# Schrittname ohne „ (Teil k/n)“ (30.12.2026, Job mac und windows laufen in Teilen): „Test hell“ und „Test hell (Teil 2/3)“
+# sind dasselbe Paar; die Teilung ändert nur den Schritt, nicht die Prüfung. Hell und dunkel bleiben getrennt.
+ci_stamm() { print -r -- ${1%% \(Teil [0-9]##/[0-9]##\)} }
 # Ergebnis einer Prüfung in einem Lauf: OK, FEHLER oder leer (nicht gelaufen); Rückgabe 1, wenn nicht lesbar.
 # „Schritt „…“ abgebrochen“ (rot ohne FEHLER-Zeile): Job grün = OK, derselbe Schritt rot = FEHLER
 ci_pruef_ergebnis() {   # <Läufe-Datei> <Lauf-ID> <Job> <Schritt> <Prüfung>
-  local f
+  local f s=$(ci_stamm $4)
   if [[ $5 == "Schritt „"*"“ abgebrochen" ]]; then
-    jq -r --argjson y $2 --arg j $3 --arg s $4 '[.[] | select(.databaseId == $y) | .jobs[] | select(.name == $j)
-      | if .conclusion == "success" then "OK" elif any(.steps[]?; .name == $s and .conclusion == "failure") then "FEHLER" else "" end][0] // ""' $1
+    jq -r --argjson y $2 --arg j $3 --arg s $s '[.[] | select(.databaseId == $y) | .jobs[] | select(.name == $j)
+      | if .conclusion == "success" then "OK" elif any(.steps[]?; (.name | sub(" \\(Teil [0-9]+/[0-9]+\\)$"; "")) == $s and .conclusion == "failure") then "FEHLER" else "" end][0] // ""' $1
     return
   fi
   f=$(ci_pruef_log $2) || return 1
-  J=$3 S=$4 N=$5 awk -F'\t' '$1 == ENVIRON["J"] && $2 == ENVIRON["S"] && $4 == ENVIRON["N"] {
+  J=$3 S=$s N=$5 awk -F'\t' '{ sub(/ \(Teil [0-9]+\/[0-9]+\)$/, "", $2) } $1 == ENVIRON["J"] && $2 == ENVIRON["S"] && $4 == ENVIRON["N"] {
     if ($3 == "FEHLER") e = "FEHLER"; else if (e == "") e = "OK" } END { print e }' $f
 }
 # Zustand einer roten Prüfung am Ende der Nacht: „repariert <Lauf> <Commit>“, „flackert <Lauf> <Commit>“ oder „rot“.
@@ -255,7 +258,8 @@ ci_pruef_ergebnis() {   # <Läufe-Datei> <Lauf-ID> <Job> <Schritt> <Prüfung>
 ci_reparatur() {   # <Läufe-Datei> <Commit des roten Laufs> <Beginn-Epoch des roten Laufs> <bis-Epoch> <Prüfung> <Job|Schritt …>
   local datei=$1 rsha=$2 von=$3 bis=$4 name=$5 z y ysha p r f gid= gsha= fid= fsha= eid= esha=
   shift 5
-  local -a paare=($@) laeufe
+  local -a paare laeufe
+  paare=(${(u)${(@)@/(#b)(*) \(Teil [0-9]##\/[0-9]##\)/$match[1]}})   # alte und neue Schrittnamen: gleiches Paar (ci_stamm)
   local -A zst bezug flat
   (( ${#paare} )) || { print rot; return }
   for p in $paare; do zst[$p]=rot bezug[$p]=$rsha; done
@@ -279,7 +283,7 @@ ci_reparatur() {   # <Läufe-Datei> <Commit des roten Laufs> <Beginn-Epoch des r
         "") [[ ${zst[$p]} == rot && $name != "Schritt „"*"“ abgebrochen" ]] || continue
             [[ $(jq -r --argjson y $y --arg j "${p%%|*}" '[.[] | select(.databaseId == $y) | .jobs[] | select(.name == $j) | .conclusion][0] // ""' $datei) == success ]] || continue
             f=$(ci_pruef_log $y) || continue
-            J=${p%%|*} S=${p#*|} awk -F'\t' '$1 == ENVIRON["J"] && $2 == ENVIRON["S"] { n++ } END { exit !n }' $f || continue
+            J=${p%%|*} S=${p#*|} awk -F'\t' '{ sub(/ \(Teil [0-9]+\/[0-9]+\)$/, "", $2) } $1 == ENVIRON["J"] && $2 == ENVIRON["S"] { n++ } END { exit !n }' $f || continue
             zst[$p]=entfernt eid=$y esha=$ysha ;;
       esac
     done

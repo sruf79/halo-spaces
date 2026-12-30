@@ -237,6 +237,44 @@ pz 60 $ROT; pz 69 "mac${TAB}Test hell${TAB}OK${TAB}Mailkopf: Abstand"
 pruefe "ci-waechter.sh: Zustand „entfernt“ ohne Board-Eintrag (nur Zeile, continue)" '[[ $(sed -n "/zustand == entfernt/,/^    fi/p" $HIER/ci-waechter.sh | grep -cE "bericht_zeile|continue") == 2 ]]'
 pruefe "abgebrochener Schritt nie „entfernt“" '[[ $(rep x $JETZT sha60 "Schritt „Test hell“ abgebrochen") == "repariert 69 sha69" ]]'
 
+# --- Geteilte Schritte (30.12.2026): „Test hell“ → „Test hell (Teil k/3)“; altes und neues Schema gehen ---
+# Übergang: rot unter dem alten Schrittnamen, später grün in irgendeinem Teil des neuen Standes
+pz 60 $ROT
+{ lauf 60 80m macrot; lauf 61 40m gruen } | daten; pz 61 "mac${TAB}Test hell (Teil 2/3)${TAB}OK${TAB}$P"
+pruefe "Übergang: rot „Test hell“, grün in „Test hell (Teil 2/3)“: repariert" '[[ $(rep) == "repariert 61 sha61" ]]'
+pz 60 "mac${TAB}Test hell (Teil 3/3)${TAB}FEHLER${TAB}$P"; pz 61 $GRUEN
+pruefe "Übergang: rot in „(Teil 3/3)“, später alter Schrittname grün: repariert" '[[ $(rep x $JETZT sha60 "$P" "mac|Test hell (Teil 3/3)") == "repariert 61 sha61" ]]'
+pz 61 "mac${TAB}Test hell (Teil 1/3)${TAB}OK${TAB}$P"
+pruefe "Prüfung in anderem Teil grün: repariert" '[[ $(rep x $JETZT sha60 "$P" "mac|Test hell (Teil 3/3)") == "repariert 61 sha61" ]]'
+{ lauf 60 80m macrot; lauf 63 40m macrot } | daten; pz 63 "mac${TAB}Test hell (Teil 2/3)${TAB}FEHLER${TAB}$P"
+pruefe "Übergang: neuer Teilschritt wieder rot: rot" '[[ $(rep) == rot ]]'
+{ lauf 60 80m macrot; lauf 61 40m gruen } | daten; pz 61 "mac${TAB}Test dunkel (Teil 1/3)${TAB}OK${TAB}$P"
+pruefe "Übergang: rot hell, nur dunkel (Teil) grün: bleibt rot (hell und dunkel getrennt)" '[[ $(rep) == rot ]]'
+pz 61 "mac${TAB}Test hell (Teil 2/3)${TAB}OK${TAB}Mailkopf: Abstand"
+pruefe "Übergang: Prüfung fehlt, Job grün, Schritt (Teil) lief: entfernt" '[[ $(rep) == "entfernt 61 sha61" ]]'
+pruefe "Übergang: abgebrochener alter Schritt, Job später grün: repariert" '[[ $(rep x $JETZT sha60 "Schritt „Test hell“ abgebrochen") == "repariert 61 sha61" ]]'
+# abgebrochener Schritt: derselbe Schritt (Teil) rot = FEHLER, Stamm genügt
+jq -n '[{databaseId: 77, jobs: [{name: "mac", conclusion: "failure", steps: [{name: "Test hell (Teil 1/3)", conclusion: "success"}, {name: "Test hell (Teil 2/3)", conclusion: "failure"}]}]}]' > $T/st.json
+pruefe "abgebrochen: alter Name „Test hell“ findet roten „(Teil 2/3)“: FEHLER" '[[ $(ci_pruef_ergebnis $T/st.json 77 mac "Test hell" "Schritt „Test hell“ abgebrochen") == FEHLER ]]'
+pruefe "abgebrochen: „Test dunkel“ trifft „Test hell (Teil 2/3)“ nicht" '[[ -z $(ci_pruef_ergebnis $T/st.json 77 mac "Test dunkel" "Schritt „Test dunkel“ abgebrochen") ]]'
+# Schritte je Farbe in release.sh und ci-warten.sh (den jq-Ausdruck aus dem Skript selbst holen): alt ein Schritt, neu drei
+RJQ=$(grep -m1 'select(.name | startswith("Test dunkel"))' $HIER/../release.sh | sed -E "s/.*--jq '([^']*)'.*/\1/")
+WJQ=$(grep -m1 'startswith("Test dunkel")' $HIER/ci-warten.sh | sed -E "s/.*--jq '([^']*)'.*/\1/")
+dk() { local z=${1}; print -r -- "{\"jobs\":[{\"name\":\"mac\",\"steps\":[$z{\"name\":\"Paket\",\"conclusion\":\"success\"}]}]}"; }
+T1='{"name":"Test dunkel (Teil 1/3)","conclusion":"success"},{"name":"Test dunkel (Teil 2/3)","conclusion":"success"},{"name":"Test dunkel (Teil 3/3)","conclusion":"success"},'
+pruefe "jq-Ausdrücke aus release.sh und ci-warten.sh gefunden" '[[ -n $RJQ && -n $WJQ ]]'
+pruefe "release.sh: alt, ein Schritt „Test dunkel“ success: grün" '[[ $(dk "{\"name\":\"Test dunkel\",\"conclusion\":\"success\"}," | jq -r "$RJQ") == true ]]'
+pruefe "release.sh: neu, drei Teile success: grün" '[[ $(dk $T1 | jq -r "$RJQ") == true ]]'
+pruefe "release.sh: neu, ein Teil failure: rot" '[[ $(dk ${T1/Teil 2\/3)\",\"conclusion\":\"success/Teil 2\/3)\",\"conclusion\":\"failure} | jq -r "$RJQ") == false ]]'
+pruefe "release.sh: neu, alle übersprungen: nicht grün (entfiel)" '[[ $(dk ${T1//success/skipped} | jq -r "$RJQ") == false ]]'
+pruefe "release.sh: kein Schritt „Test dunkel“: nicht grün" '[[ $(dk "" | jq -r "$RJQ") == false ]]'
+pruefe "ci-warten.sh: alt ein Schritt success: success" '[[ $(dk "{\"name\":\"Test dunkel\",\"conclusion\":\"success\"}," | jq -r "$WJQ") == success ]]'
+pruefe "ci-warten.sh: neu drei Teile success: success" '[[ $(dk $T1 | jq -r "$WJQ") == success ]]'
+pruefe "ci-warten.sh: neu, ein Teil failure: failure" '[[ $(dk ${T1/Teil 2\/3)\",\"conclusion\":\"success/Teil 2\/3)\",\"conclusion\":\"failure} | jq -r "$WJQ") == failure ]]'
+pruefe "ci-warten.sh: neu, ein Teil cancelled, Rest skipped: cancelled" '[[ $(dk ${${T1//success/skipped}/Teil 3\/3)\",\"conclusion\":\"skipped/Teil 3\/3)\",\"conclusion\":\"cancelled} | jq -r "$WJQ") == cancelled ]]'
+pruefe "ci-warten.sh: neu, alle skipped: skipped" '[[ $(dk ${T1//success/skipped} | jq -r "$WJQ") == skipped ]]'
+pruefe "ci-warten.sh: kein Job mac: „kein Job mac“" '[[ $(print "{\"jobs\":[]}" | jq -r "$WJQ") == "kein Job mac" ]]'
+
 # --- Daten holen und Abschluss mit gh-Attrappe (Funktion überdeckt das Programm) ---
 FIX=$T/fix; mkdir -p $FIX
 { lauf 50 1 macrot; lauf 51 30 gruen } | jq -s . > $FIX/alle.json

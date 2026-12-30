@@ -52,3 +52,15 @@ test("Linux voll: vier Teile je Kanal und teile grün; ein Teil fehlt oder teile
   assert.equal(py(`print(json.dumps(g.linux_voll(${JSON.stringify(jobs(4, "linux (esr, 4/4)"))})))`)[0], false);
   assert.equal(py(`print(json.dumps(g.linux_voll(${JSON.stringify(jobs(4, "teile"))})))`)[0], false);
 });
+
+test("Schrittgruppe: alt ein Schritt, neu drei Teile; dunkel nur grün, wenn alle Teile grün", () => {
+  const g = (steps) => py(`print(json.dumps(g.schritt_gruppe({"steps": ${JSON.stringify(steps)}}, "Test dunkel")))`);
+  const s = (n, c) => ({ name: n, conclusion: c });
+  assert.equal(g([s("Test dunkel", "success")]), "success");
+  assert.equal(g([1, 2, 3].map((k) => s(`Test dunkel (Teil ${k}/3)`, "success"))), "success");
+  assert.equal(g([s("Test dunkel (Teil 1/3)", "success"), s("Test dunkel (Teil 2/3)", "failure"), s("Test dunkel (Teil 3/3)", "success")]), "failure");
+  assert.equal(g([1, 2, 3].map((k) => s(`Test dunkel (Teil ${k}/3)`, "skipped"))), "skipped");
+  assert.equal(g([s("Test hell (Teil 1/3)", "success")]), null);
+  assert.equal(py(`print(json.dumps(g.schritt_stamm("Test hell (Teil 2/3)")))`), "Test hell");
+  assert.equal(py(`print(json.dumps(g.schritt_stamm("Test hell")))`), "Test hell");
+});

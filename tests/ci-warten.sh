@@ -13,7 +13,7 @@
 #     (gh workflow run test.yml -f ziel=mac-windows -f only=<Ausdruck> --ref main); grün nur, wenn darin die Jobs mac
 #     und windows gelaufen und grün sind. Ob es die richtigen Prüfungen waren, prüft release.sh (tests/gezielte_runde.py)
 # Frühmeldung (Schalter, Standard aus: nur mit der Datei ~/halo-nacht/fruehmeldung-an; ohne sie wie früher Rot erst nach
-# Ende des Laufs): Rot schon, solange der Lauf noch läuft – sobald ein Job oder ein Schritt (z. B. „Test hell“)
+# Ende des Laufs): Rot schon, solange der Lauf noch läuft – sobald ein Job oder ein Schritt (z. B. „Test hell (Teil 2/3)“)
 # gescheitert ist oder halo_test.py auf neon eine FEHLER-Zeile in ~/halo-nacht/ci-laufend-<Lauf>-<Versuch>.log
 # geschrieben hat (die Datei wird alle 10 s gelesen, GitHub jede Minute). Einmal je Lauf und Versuch (Marke
 # ci-laufend-<Lauf>-<Versuch>.gemeldet): ein erneuter Aufruf wartet wie sonst aufs Ende (Exitcode 2, dann Ergebnis).
@@ -145,7 +145,7 @@ jobs_zeilen $RUN
 # Vollständig und eindeutig, weil der Nachtlauf daran „behoben“ prüft: je Meldung einmal mit allen Jobs, ausdrücklich
 # „keine Meldungen“ bzw. „nicht lesbar“, und ob mac dunkel lief
 if (( RC != 4 )); then
-  DUNKEL=$(gh run view $RUN -R $R --json jobs --jq '[.jobs[] | select(.name == "mac") | .steps[]? | select(.name == "Test dunkel") | .conclusion][0] // "kein Job mac"' 2>/dev/null)
+  DUNKEL=$(gh run view $RUN -R $R --json jobs --jq '[.jobs[] | select(.name == "mac") | [.steps[]? | select(.name | startswith("Test dunkel")) | .conclusion] | if length == 0 then null elif all(. == "success") then "success" elif any(. == "failure" or . == "cancelled" or . == "timed_out") then (map(select(. == "failure" or . == "cancelled" or . == "timed_out"))[0]) elif all(. == "skipped") then "skipped" else (map(select(. != "success"))[0] // "unbekannt") end][0] // "kein Job mac"' 2>/dev/null)
   if KLOG=$(gh run view $RUN -R $R --log 2>/dev/null); then
     # Schlüssel wie im CI-Wächter (konsole_zeilen, Board K2i5c): ohne „N× “, ohne „ – während …“, Konsole ohne „ (Datei:Zeile)“,
     # Protokoll ohne „ @ …“; je Schlüssel alle Jobs, alle Prüfungen und „dunkel“. Zeilen der Wiederholung („WDH   KONSOLE …“,

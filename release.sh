@@ -99,8 +99,9 @@ if [[ -z "$SKIP_TESTS" && -z "$FORCE_TESTS" && -z "$HOTFIX" ]] && command -v gh 
       SKIP_TESTS=1
       CI_OK=1
       WIN_TEXT="Windows: Lauf $WIN_RUN vom $WIN_DATUM für ${WIN_SHA:0:7}"
-      # dunkel nur, wenn Farben betroffen waren (Job changes, tests/farben-betroffen.sh)
-      if gh run view "$RUN" -R "$GITHUB_REPO" --json jobs --jq 'any(.jobs[]; .name == "mac" and any(.steps[]?; .name == "Test dunkel" and .conclusion == "success"))' | grep -q true; then
+      # dunkel nur, wenn Farben betroffen waren (Job changes, tests/farben-betroffen.sh); grün nur, wenn ALLE Schritte „Test dunkel…“
+      # (alt: ein Schritt „Test dunkel“, neu: „Test dunkel (Teil k/n)“) success sind
+      if gh run view "$RUN" -R "$GITHUB_REPO" --json jobs --jq 'any(.jobs[]; .name == "mac" and ([.steps[]? | select(.name | startswith("Test dunkel"))] | length > 0 and all(.conclusion == "success")))' | grep -q true; then
         DUNKEL=ja
         TESTS+=("CI-Lauf $RUN für ${SHA:0:7} grün: Linux (Release, Beta, ESR), Mac (hell, dunkel); $WIN_TEXT")
       else

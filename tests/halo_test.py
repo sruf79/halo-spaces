@@ -5922,6 +5922,71 @@ def reading_checks(m, results):
         return ok, f"falsch: {falsch}; {res}"
     check("Leseansicht: Entwurf in der Konversation ist als „Draft“ gekennzeichnet und nie Ziel einer Antwort (ohne Auswahl, gewählt, eigenes Fenster); neu gespeichert oder gelöscht folgt die Karte", conversation_drafts, results)
 
+    def conversation_card_attachment_replaced():
+        # Konversation: Thunderbird ersetzt eine Mail nach „Anhang löschen/abtrennen“ durch eine neue Fassung mit derselben
+        # Message-ID im selben Ordner (neue Mail hinzu, alte gelöscht). Die Karte der älteren Mail stellt auf die neue Fassung
+        # um, in beiden Reihenfolgen (neu vor gelöscht und gelöscht vor neu); danach löscht „Löschen“ auf der Karte die Mail
+        # im Ordner (vorher blieb die Mail stehen, nur die Karte verschwand). Lokaler Ordner; IMAP braucht einen Server
+        m.cmd("WebDriver:SetTimeouts", {"script": 150000})
+        try:
+            res = m.js((KONV_JS + r"""
+          const add = (f, ...a) => f.QueryInterface(Ci.nsIMsgLocalMailFolder).addMessage(mail(...a));
+          const warnDel = Services.prefs.getBoolPref("mail.warn_on_delete", false);
+          const out = {};
+          // neuFirst: die neue Fassung kommt vor der Löschung der alten (sonst danach)
+          const lauf = async (name, p, neuFirst) => {
+            const f = folder(name), id1 = p + "-1", id2 = p + "-2";
+            await ruhig(500);
+            if (!f.getTotalMessages(false)) {
+              add(f, anna, ich, "Halo Anhang " + p, id1, null, 100);
+              add(f, ich, anna, "Re: Halo Anhang " + p, id2, id1, 50);
+              await bis(() => f.getTotalMessages(false) >= 2, "Testmails " + name, 5000);
+            }
+            await index([f], 2);
+            const a3 = await openFolder(f);
+            try {
+              await choose(a3, id2, [id1, id2]);
+              const alt = hdr(f, id1), keyAlt = alt.messageKey;
+              await until(() => karte(a3, id1)?.__mcFitted, 8000);
+              const neuDazu = async () => { add(f, anna, ich, "Halo Anhang " + p, id1, null, 100); await bis(() => [...f.messages].filter(h => kurzId(h) == id1).length >= (neuFirst ? 2 : 1), "neue Fassung " + name, 5000); };
+              const altWeg = async () => { f.deleteMessages([alt], null, true, false, null, false); await bis(() => ![...f.messages].some(h => h.messageKey == keyAlt), "alte Fassung weg " + name, 5000); };
+              if (neuFirst) { await neuDazu(); await altWeg(); } else { await altWeg(); await ruhig(400); await neuDazu(); }
+              const umgestellt = await until(() => { const c = karte(a3, id1); return c && c.__mcHdr && c.__mcHdr.messageKey != keyAlt && c.__mcHdr.folder.URI == f.URI && c.__mcFitted; }, 8000);
+              await ruhig(400);
+              const r = { karten: karten(a3), umgestellt: !!umgestellt, imOrdner: ids(f) };
+              const card = karte(a3, id1);
+              card.dispatchEvent(new a3.MouseEvent("click", { bubbles: true }));
+              r.umrandet = !!(await until(() => card.classList.contains("mc-selected"), 4000)); await ruhig(300);
+              Services.prefs.setBoolPref("mail.warn_on_delete", false);
+              card.querySelector(".mc-conv-browser").contentWindow.commandController.doCommand("cmd_delete");
+              r.geloescht = !!(await until(() => !ids(f).includes(id1), 5000));
+              await ruhig(400);
+              r.danach = ids(f);
+              return r;
+            } finally {
+              await closeFolder(a3);
+            }
+          };
+          try {
+            out.neuZuerst = await lauf("AnhNeuZuerst", "halo-an-a", true);
+            out.altZuerst = await lauf("AnhAltZuerst", "halo-an-b", false);
+          } finally {
+            Services.prefs.setBoolPref("mail.warn_on_delete", warnDel);
+          }
+          return out;""").replace("__BILDFOLGE__", "false"))
+        finally:
+            m.cmd("WebDriver:SetTimeouts", {"script": 30000})
+        falsch = {}
+        for k, p in (("neuZuerst", "halo-an-a"), ("altZuerst", "halo-an-b")):
+            r = res.get(k) or {}
+            soll = {"karten": [p + "-1", p + "-2"], "umgestellt": True, "umrandet": True, "geloescht": True, "danach": [p + "-2"]}
+            for kk, v in soll.items():
+                ist = r.get(kk)
+                if (sorted(ist or []) if isinstance(v, list) else ist) != (sorted(v) if isinstance(v, list) else v):
+                    falsch[f"{k}.{kk}"] = ist
+        return not falsch, f"falsch: {falsch}; {res}"
+    check("Leseansicht: nach „Anhang löschen“ (neue Fassung derselben Mail im Ordner, alte gelöscht, beide Reihenfolgen) zeigt die Karte die neue Fassung, und Löschen auf der Karte nimmt die Mail aus dem Ordner", conversation_card_attachment_replaced, results)
+
     def conversation_card_more_commands():
         # Konversation: auch Schlagwörter, Stern, Gelesen, Spam, Speichern, Drucken, Öffnen und Regel anlegen wirken auf die
         # umrandete Karte bzw. die Karte unter dem Zeiger, die in der Liste gewählte Mail bleibt unberührt; das

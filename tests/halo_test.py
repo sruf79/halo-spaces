@@ -18711,12 +18711,15 @@ def calendar_checks(m, results):
         # Lagen der Today-Pane nach „Today“ (UOovA, Regeln des designers): heute alles vorbei, der letzte Termin von heute
         # steht 12 px unter dem Rand (kein Sprung zum nächsten Tag); heute nur ganztägige Termine oder gar keine, die
         # erste Zeile von heute steht dort; ein weiterer Termin morgen ändert die Lage nicht. Uhrzeitunabhängig: „vorbei“
-        # sind Termine ohne Dauer um 00:00 (die Auswahl des laufenden Termins deckt agenda_top_gap ab)
+        # sind Termine ohne Dauer um 00:00 (die Auswahl des laufenden Termins deckt agenda_top_gap ab). Fremde Termine von heute
+        # (andere Kalender, Reste früherer Prüfungen) verfälschen die Lage: eigener frischer Kalender, alle anderen währenddessen aus
         jetzt = time.localtime()
         if jetzt.tm_hour == 23 and jetzt.tm_min >= 58:  # feste Pause: über Mitternacht wechselte „heute“ mitten in der Prüfung
             time.sleep(125 - jetzt.tm_sec - (jetzt.tm_min - 58) * 60)
         res = m.js(CAL_CHECK_JS + r"""
-          const c = testCalendar(), added = [], out = {};
+          const others = cal.manager.getCalendars().map(x => [x, !!x.getProperty("disabled")]), added = [], out = {};
+          const c = cal.manager.createCalendar("storage", Services.io.newURI("moz-storage-calendar://")); c.name = "Halo Lage"; cal.manager.registerCalendar(c);
+          for (const [x] of others) x.setProperty("disabled", true);
           const day = n => { const t = today(); t.day += n; return t; };
           const mk = async (title, n, minute, durMin, allDay) => { const e = new CalEvent(); e.title = title; e.calendar = c;
             const s = day(n); let en;
@@ -18765,6 +18768,8 @@ def calendar_checks(m, results):
             await clickToday(); out.keine = look();
           } finally {
             for (const it of added) try { await c.deleteItem(it); } catch {}
+            try { cal.manager.removeCalendar(c); } catch {}
+            for (const [x, off] of others) try { x.setProperty("disabled", off); } catch {}
             try { w.TodayPane.setDay(today()); } catch {}
           }
           return out;""")

@@ -224,6 +224,11 @@ Changes take effect right away unless noted.
 
 ---------------------------------------------------------------
 
+## What's new in 3.66.0
+
+- **Undo Send**: while the notice for a message waiting to be sent is showing, ⌘Z (Ctrl+Z on Windows and Linux) in the main window brings the message back, and **Edit → Undo Send** appears in the menu. It never acts inside text fields; otherwise Undo works as before
+- **Import**: when importing from an Outlook PST file, text that Outlook saved only as RTF now arrives as plain text in messages, contact notes, events and tasks
+
 ## What's new in 3.65.0
 
 - **Message list**: after you reverse the sort order in a list that spans several folders (such as All Mailboxes), the same message stays selected and shown on the right. Delete, Archive and Reply always act on the message you see

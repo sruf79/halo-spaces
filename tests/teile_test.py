@@ -163,5 +163,32 @@ for ln, nm, nach in aufrufe:
 gesamt = sum(je.values())
 check(f"Quelltext: {N} Teile mit Ankern je bei ±10 % (ohne die f-String-Namen)",
       all(abs(x - gesamt / N) <= 0.1 * gesamt / N for x in je.values()), f"{je} von {gesamt}, {unbekannt} f-Strings")
-print("Verteilung statisch: " + ", ".join(f"Teil {k} {x}" for k, x in je.items()) + f" ({unbekannt} Namen erst zur Laufzeit)")
+# Eine Prüfung, die nur aufgerufen wird, wenn eine frühere Prüfung etwas gemessen hat (if … mw.get("res"): check(…)), muss
+# denselben Teil wie jene haben (nach=…): sonst ruft sie der Teil der früheren Prüfung auf (zählt als „andere“), im Teil
+# ihres eigenen Namens fehlt die Messung und sie läuft nirgends (CI 52773344518, „Jede Prüfung genau einmal“).
+# Bedingungen nur aus Plattform und Umgebung (sys, os) sind in jedem Teil gleich und brauchen keinen Anker.
+zustand = []
+
+
+def bedingt(knoten, bedingungen):
+    if isinstance(knoten, ast.If):
+        for k in knoten.body + knoten.orelse:
+            bedingt(k, bedingungen + [knoten.test])
+        return
+    if isinstance(knoten, ast.Expr) and isinstance(knoten.value, ast.Call) and isinstance(knoten.value.func, ast.Name) \
+            and knoten.value.func.id == "check":
+        kw = {k.arg for k in knoten.value.keywords}
+        for b in bedingungen:
+            namen = {x.id for x in ast.walk(b) if isinstance(x, ast.Name)}
+            if namen - {"sys", "os", "True", "False", "None"} and "nach" not in kw and "immer" not in kw:
+                zustand.append(f"Zeile {knoten.lineno}: {ast.unparse(b)[:70]}")
+        return
+    for k in ast.iter_child_nodes(knoten):
+        bedingt(k, bedingungen)
+
+
+bedingt(baum, [])
+check("Quelltext: Prüfung, deren Aufruf vom Ergebnis einer früheren abhängt, hat nach=… (sonst läuft sie in keinem Teil)",
+      not zustand, "; ".join(zustand))
+print("Verteilung statisch:" + ", ".join(f"Teil {k} {x}" for k, x in je.items()) + f" ({unbekannt} Namen erst zur Laufzeit)")
 sys.exit(1 if fehler else 0)

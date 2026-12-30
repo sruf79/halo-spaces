@@ -17658,8 +17658,12 @@ def calendar_checks(m, results):
     # Bildzeit nur unter macOS (unter xvfb ohne Grafikkarte schwankt sie mit der Last); früher dauerte ein Bild beim
     # Neuaufbau rund 160–290 ms („nach einiger Zeit ruckelt es“), auf dem Stand 8dc5777 höchstens 58 ms (CI hell und
     # dunkel, 17.11.2026; vermutlich durch be052bd, keine volle Auswertung aller Termine bei jeder Größenänderung)
+    # nach=: liest die Messung von multiweek_many und muss im selben Teil (--teil) laufen; ohne den Anker rief der Teil
+    # der ersten Prüfung sie auf (andere), im Teil ihres eigenen Namens fehlte die Messung und sie wurde nie aufgerufen
+    # („in keinem Teil gelaufen“, CI 52773344518)
     if sys.platform == "darwin" and mw_many.get("res"):
-        check("Kalender: Mehrwochen-Ansicht scrollen – viele Termine über 40 Wochen ohne Ruckeln (kein Bild über vier Bildwechsel)", multiweek_many_smooth, results)
+        check("Kalender: Mehrwochen-Ansicht scrollen – viele Termine über 40 Wochen ohne Ruckeln (kein Bild über vier Bildwechsel)", multiweek_many_smooth, results,
+              nach="Kalender: Mehrwochen-Ansicht scrollen – viele Termine über 40 Wochen, sichtbare Tage sofort voll, Puffer-Wochen in Häppchen nachgetragen, kein langes Eintragen in einem Stück")
 
     def multiweek_shift_work():
         # Flackern der Prüfung darüber (Board 24.12.2026): das Bild mit dem Neuaufbau beim Scrollen dauerte allein 3 bis 4

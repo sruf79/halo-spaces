@@ -35559,7 +35559,7 @@ def run_checks(m, version, profile, results):
         # Balkenanfang, durchgehend); Signatur im selben Grau statt halb durchsichtig; eine Kante: Absenderbild, Linie
         # unter dem Kopf und Text bei --mt-mail-rand (28 px seit Board WKHrw); Zeilen höchstens 680 px. Die Grauwerte folgen der Darstellung der Mail, nicht
         # dem Fenster (helle Mail im dunklen Fenster hell), der Text bleibt beim Umschalten stehen; der Schalter „Mails in
-        # Systemschrift“ steuert nur die Schrift. Gegenprobe: eine HTML-Mail bleibt mit ihrem Rand, das Absenderbild steht
+        # Systemschrift“ steuert nur die Schrift. Gegenprobe: eine HTML-Mail bleibt ohne grauen Balken, ihr Standardrand ist seit WKHrw 0 px, das Absenderbild steht
         # beim Mailwechsel an derselben Stelle
         res = m.js(r"""
           const { MailServices } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
@@ -35648,7 +35648,8 @@ def run_checks(m, version, profile, results):
               and dk["textX"] == hl["textX"] == j["textX"]
               # der Schalter hat nur die Schrift umgestellt
               and os_["schrift"] != j["schrift"]
-              and h.get("body") == "8px" and h.get("vor") == "none" and h.get("bild") is not None and abs(h["bild"] - j["bild"]) <= 0.5)
+              # HTML-Mail ohne Standardrand der Seite (0 px statt 8 px seit main afb1b37a, Board WKHrw), Zitat wie bisher
+              and h.get("body") == "0px" and h.get("vor") == "none" and h.get("bild") is not None and abs(h["bild"] - j["bild"]) <= 0.5)
         return ok, f"{res}"
     check("Mail: reine Textmails ruhiger – Zitate aller Ebenen grau, ein grauer Balken je Ebene (2 px, gerundet, Text 14 px daneben), Signatur grau, Text, Absenderbild und Linie bei 28 px, Zeilen höchstens 680 px; Grau nach der Darstellung der Mail, Text beim Umschalten an derselben Stelle, unabhängig vom Schalter „Mails in Systemschrift“; HTML-Mail unverändert", textmail_ruhig, results)
 

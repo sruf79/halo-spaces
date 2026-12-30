@@ -23618,6 +23618,107 @@ def server_checks(m, results):
             return ok, f"Abfrage: {abfrage} am Server: {am_server} fehlt: {fehlt} stumm: {stumm} alles: {alles} markierte Mail noch am Server: {da} Aufräumbefehle: {befehle}"
         check("Testkonto: Konto lokal archivieren – am Server nur als gelöscht markierte Mail: „✓“, wenn alle nicht gelöschten im Archiv sind; kein „✓“, wenn eine nicht gelöschte fehlt oder der Server eine nicht nennt; am Server wird nichts endgültig entfernt", archive_account_deleted, results)
 
+        def archive_uncopyable():
+            # Konto lokal archivieren (Eintrag Uxi9U): eine Mail, die sich nicht kopieren lässt, oder ein Zielordner, der sich
+            # nicht anlegen lässt, ließ den Rest still aus. Eigenes POP3-Konto ohne Server (Ordner lokal, Abruf als gelungen
+            # nachgestellt), Ordner „Abbruch“ mit 2 kopierbaren und 11 nicht kopierbaren Mails (das Kopieren eines Päckchens
+            # mit ihnen bringt erst die kopierbaren ins Archiv und scheitert dann, wie ein Server, der eine Mail nicht
+            # ausliefert), Ordner „Gesperrt“ mit Unterordnern „Unter“ und „Tief“, dessen Zielordner sich nicht anlegen lässt,
+            # und „Heil“ mit einer Mail. Verlangt im Assistenten: die zwei angekommenen Mails liegen genau einmal im Archiv
+            # und erscheinen sofort, wenn man den Archivordner öffnet; nach zehn gescheiterten Einzelversuchen bricht der
+            # Ordner ab (die elfte nicht kopierbare Mail wird nicht mehr versucht), „Abbruch“ steht mit „copy failed“ und der
+            # Zahl der nicht kopierbaren Mails unter den nicht kopierten, „Gesperrt“, „Unter“ und „Tief“ mit „not copied“,
+            # „Heil“ bekommt „✓“. Gegenprobe ohne die Behebung: der Ordner brach am ersten gescheiterten Päckchen ab (keine
+            # Zeile „could not be copied“), die Einzelversuche kopierten die angekommenen Mails ein zweites Mal, bzw. alle
+            # elf wurden versucht, und die Unterordner fehlten in der Liste des Laufs
+            res = m.js(r"""
+              const { MailServices } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
+              const { ExtensionParent } = ChromeUtils.importESModule("resource://gre/modules/ExtensionParent.sys.mjs");
+              const g = ExtensionParent.GlobalManager.getExtension("%s").experimentAPIManager.global;
+              const AA = Cu.evalInSandbox("ArchiveAccount", g);
+              const A = MailServices.accounts;
+              const T = "Halo Archivtest " + String(Date.now()).slice(-6);
+              const server = A.createIncomingServer("archivtest" + String(Date.now()).slice(-6), "halo-archiv.invalid", "pop3");
+              server.prettyName = T;
+              const acc = A.createAccount(); acc.incomingServer = server;
+              const root = server.rootFolder;
+              const neu = (parent, name) => { parent.createSubfolder(name, null); return parent.getChildNamed(name); };
+              const raw = (id, subject) => unescape(encodeURIComponent([`From: Dora <dora@example.invalid>`, `To: Halo Test <halo@example.invalid>`,
+                `Subject: ${subject}`, `Date: Tue, 13 Oct 2026 10:00:00 +0200`, `Message-ID: <${id}@example.invalid>`,
+                "Content-Type: text/plain; charset=UTF-8", "", "Erfundene Testnachricht.", ""].join("\r\n")));
+              const fuelle = async (f, mails) => { const lf = f.QueryInterface(Ci.nsIMsgLocalMailFolder);
+                for (const [id, s] of mails) lf.addMessage(raw(id, s));
+                await bis(() => f.getTotalMessages(false) >= mails.length, "Testmails in " + f.name, 5000); };
+              const abbruch = neu(root, "Abbruch"), gesperrt = neu(root, "Gesperrt"), heil = neu(root, "Heil");
+              const unter = neu(gesperrt, "Unter"), tief = neu(unter, "Tief");
+              await fuelle(abbruch, [["arch-gut-1", "Gut eins"], ["arch-gut-2", "Gut zwei"],
+                ...Array.from({ length: 11 }, (_, i) => [`arch-kaputt-${i}`, `Kaputt ${i}`])]);
+              for (const [f, id] of [[gesperrt, "arch-gesperrt"], [unter, "arch-unter"], [tief, "arch-tief"], [heil, "arch-heil"]]) await fuelle(f, [[id, id]]);
+              const kaputt = h => /^arch-kaputt-/.test(h?.messageId || "");
+              const orig = { fetchPop: AA.fetchPop, copy: AA.copy, child: AA.child, run: AA.run };
+              let einzeln = 0, job = null;
+              AA.fetchPop = async () => "yes";
+              AA.copy = async function (src, hdrs, dest, ...rest) {
+                if (!hdrs.some(kaputt)) return orig.copy.call(this, src, hdrs, dest, ...rest);
+                hdrs.length == 1 && einzeln++;
+                const gut = hdrs.filter(h => !kaputt(h));
+                gut.length && await orig.copy.call(this, src, gut, dest, ...rest);
+                return false; };
+              AA.child = async function (parent, name, ...rest) { return name == "Gesperrt" ? null : orig.child.call(this, parent, name, ...rest); };
+              AA.run = async function (...a) { job = await orig.run.apply(this, a); return job; };
+              const out = {};
+              let hw = null;
+              try {
+                hw = w.__mcArchiveWizard(server);
+                const doc = await until(() => hw.document?.querySelector("body.archive table tr") && hw.document, 8000);
+                if (!doc) return { open: false };
+                out.konto = doc.querySelector("select")?.selectedOptions[0]?.textContent;
+                doc.querySelector(".buttons .primary").click();
+                await bis(() => /Done|Fertig/.test(doc.querySelector(".buttons .primary .label")?.textContent || ""), "Assistent fertig", 60000);
+                out.zeilen = Object.fromEntries([...doc.querySelectorAll("table tr")].map(r => [r.cells[0].textContent.trim(), [r.dataset.state, r.cells[1].textContent.trim()]]));
+                out.summary = doc.querySelector(".summary")?.textContent || "";
+                out.einzeln = einzeln;
+                out.job = job && { uncopyable: job.uncopyable, copied: job.copied, failed: job.failed };
+                // Archivordner von „Abbruch“: die angekommenen Mails genau einmal, und sie stehen sofort in der Liste
+                const local = MailServices.accounts.localFoldersServer.rootFolder;
+                const ziel = local.getChildNamed(T + " (Archive)");
+                const arch = ziel?.getChildNamed("Abbruch");
+                out.archiv = arch ? [...arch.msgDatabase.enumerateMessages()].map(h => h.messageId.split("@")[0]).sort() : null;
+                out.zielGesperrt = !!ziel?.containsChildNamed("Gesperrt");
+                if (arch) {
+                  const a3 = await toMail();
+                  a3.displayFolder(arch.URI);
+                  // „sofort“: ohne Abruf oder Neuaufbau höchstens 3 s, bis Thunderbird den Ordner zeigt
+                  out.liste = await until(() => a3.gFolder?.URI == arch.URI && a3.gDBView?.rowCount == 2 &&
+                    [0, 1].map(i => a3.gDBView.getMsgHdrAt(i)?.messageId.split("@")[0]).sort().join(","), 3000) || (a3.gDBView?.rowCount ?? null);
+                  const inbox = MailServices.accounts.localFoldersServer.rootFolder.getFolderWithFlags(Ci.nsMsgFolderFlags.Inbox);
+                  inbox && a3.displayFolder(inbox.URI);
+                }
+                try { ziel && ziel.parent.propagateDelete(ziel, true); } catch (e) { out.aufraeumen = String(e); }
+              } finally {
+                Object.assign(AA, orig);
+                try { hw && !hw.closed && hw.close(); } catch {}
+                try { A.removeAccount(acc, true); } catch {}
+              }
+              return out;""" % ADDON_ID)
+            z = res.get("zeilen") or {}
+            s = res.get("summary", "")
+            st = lambda name: (z.get(name) or [None, ""])
+            ok = (
+                res.get("konto", "").startswith("Halo Archivtest") and st("Abbruch")[0] == "failed" and "copy failed" in st("Abbruch")[1] and st("Abbruch")[1].startswith("2 / 13")
+                and all(st(n)[0] == "failed" and "not copied" in st(n)[1] for n in ("Gesperrt", "Unter", "Tief"))
+                and st("Heil")[1] == "1 ✓"
+                and "10 messages could not be copied." in s and "Archived incompletely" in s
+                and all(f"{n} (not copied)" in s for n in ("Gesperrt", "Unter", "Tief")) and "Abbruch (copy failed)" in s
+                and res.get("einzeln") == 10
+                and (res.get("job") or {}).get("uncopyable") == 10
+                and {"Abbruch", "Gesperrt", "Unter", "Tief"} <= set((res.get("job") or {}).get("failed") or [])
+                and "Heil" not in ((res.get("job") or {}).get("failed") or [])
+                and res.get("archiv") == ["arch-gut-1", "arch-gut-2"] and res.get("liste") == "arch-gut-1,arch-gut-2"
+                and not res.get("zielGesperrt"))
+            return ok, f"{res}"
+        check("Testkonto: Konto lokal archivieren – nicht kopierbare Mails: die angekommenen stehen sofort und genau einmal im Archivordner, nach zehn gescheiterten Einzelversuchen bricht der Ordner ab und steht mit „copy failed“ und der Zahl unter den nicht kopierten, ein nicht anlegbarer Zielordner samt Unterordnern mit „not copied“, die übrigen Ordner werden weiter kopiert", archive_uncopyable, results)
+
         def send_error():
             # Server lehnt ab → halo.spaces meldet den Fehler als Dialog mit „Postausgang zeigen“ (statt nur in der
             # Aktivitätsanzeige). Der Dialog selbst unterbräche Marionette – mitgeschnitten wird sein Aufruf. (Unter Windows

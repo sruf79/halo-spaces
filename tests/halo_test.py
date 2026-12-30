@@ -3874,17 +3874,18 @@ def reading_checks(m, results):
                     and [t["tip"] for t in tiles] == [f"{n} ({t['size']['text']})" for n, t in zip(names, tiles)] and len({t["bg"] for t in tiles}) == 1)
         lg = res.get("long") or {}
         edge = res.get("edge") or []
-        ok = (res.get("open") and res["chevron"]["shown"] and abs(res["chevron"]["x"] - 16) <= 1 and abs(res["icon"] - 16) <= 1.5
-              and res["font"] == {"count": 12, "name": 11, "weight": 600} and res["line"]["border"] == 0 and res["line"]["image"] and res["line"]["pos"].startswith("16px")
+        # an der Kante der Mail (28 px, wie Absenderbild, Linie und Mailtext, Board WKHrw)
+        ok = (res.get("open") and res["chevron"]["shown"] and abs(res["chevron"]["x"] - 28) <= 1 and abs(res["icon"] - 28) <= 1.5
+              and res["font"] == {"count": 12, "name": 11, "weight": 600} and res["line"]["border"] == 0 and res["line"]["image"] and res["line"]["pos"].startswith("28px")
               and tiles_ok and 1.9 <= lg.get("lines", 0) <= 2.1 and lg.get("clipped") and lg.get("h") == 52
               and len(edge) == 3 and all(abs(e["d"]) <= 1 for e in edge)
               and all(res["saves"]) and res["closed"] is True and res.get("rot") and res["jump"] <= 1 and res["reopened"]
               and all(c <= 0.5 for c in res.get("cut", [99]))
               and res["calls"] == [["save", "Ausflug-02.txt"]]
-              and sg.get("attr") and not sg.get("bar") and sg.get("name") and sg.get("save") and abs(sg.get("icon", 0) - 16) <= 1.5
+              and sg.get("attr") and not sg.get("bar") and sg.get("name") and sg.get("save") and abs(sg.get("icon", 0) - 28) <= 1.5
               and sg.get("menu") == 4 and sg.get("ctx") == "attachmentItemContext")
         return ok, f"{res}"
-    check("Anhänge: Liste offen, alle Dateien ganz sichtbar (auch im niedrigen Fenster), Chevron klappt ruhig zu und auf, alles bündig 16 px vom Rand, Kacheln wie Apple Mail (Symbol, Name zweizeilig, Größe nur im Tooltip, runder Sichern-Knopf, Akzent beim Überfahren), „Save All“ bündig mit der rechten Kachelspalte, ein Anhang ohne Kopfzeile", attachments_layout, results)
+    check("Anhänge: Liste offen, alle Dateien ganz sichtbar (auch im niedrigen Fenster), Chevron klappt ruhig zu und auf, alles bündig 28 px vom Rand, Kacheln wie Apple Mail (Symbol, Name zweizeilig, Größe nur im Tooltip, runder Sichern-Knopf, Akzent beim Überfahren), „Save All“ bündig mit der rechten Kachelspalte, ein Anhang ohne Kopfzeile", attachments_layout, results)
 
     def attachments_ending():
         # Anhang-Kachel (Leseansicht und Verfassen): ein gekürzter Name zeigt seine Endung immer ganz, auch nach vielen
@@ -3950,7 +3951,9 @@ def reading_checks(m, results):
           const cv = d.createElementNS("http://www.w3.org/1999/xhtml", "canvas"), ctx = cv.getContext("2d", { willReadFrequently: true });
           const line = async doc => {
             const view = doc.getElementById("attachmentView"), q = view.getBoxQuadsFromWindowOrigin()[0].getBounds();
-            const x0 = q.left + 16, w1 = Math.floor(q.width - 32), h1 = 4;
+            // an der Kante der Mail (--mt-mail-rand, 28 px seit Board WKHrw, vorher 16)
+            const rand = parseFloat(doc.defaultView.getComputedStyle(view).getPropertyValue("--mt-mail-rand"));
+            const x0 = q.left + rand, w1 = Math.floor(q.width - 2 * rand), h1 = 4;
             cv.width = w1 * 2; cv.height = h1 * 2;
             ctx.drawImage(await w.browsingContext.currentWindowGlobal.drawSnapshot(new w.DOMRect(x0, q.top, w1, h1), 2, "white"), 0, 0);
             const img = ctx.getImageData(0, 0, cv.width, cv.height).data, px = (x, y) => img.slice((y * cv.width + x) * 4, (y * cv.width + x) * 4 + 3);
@@ -3961,7 +3964,7 @@ def reading_checks(m, results):
               let dmax = 0; for (let y = 0; y < 4; y++) { const p = px(x, y); dmax = Math.max(dmax, ...[0, 1, 2].map(k => Math.abs(p[k] - ref[k]))); }
               if (dmax < 6) { miss++; if (first < 0) first = x; last = x; }
             }
-            return { w: w1, miss: Math.round(miss / 2), from: first < 0 ? null : first / 2, to: last < 0 ? null : last / 2 };
+            return { rand, w: w1, miss: Math.round(miss / 2), from: first < 0 ? null : first / 2, to: last < 0 ? null : last / 2 };
           };
           const out = {};
           await showMail("Halo Jetzt");
@@ -3977,9 +3980,9 @@ def reading_checks(m, results):
           await until(() => doc.getElementById("attachmentList").querySelectorAll(".attachmentItem").length == 1, 3000); await ruhig(300);
           out.single = await line(doc);
           return out;""")
-        ok = all((res.get(k) or {}).get("w", 0) > 100 and res[k]["miss"] <= 1 for k in ("multiOpen", "multiClosed", "single"))
+        ok = all((res.get(k) or {}).get("w", 0) > 100 and res[k]["miss"] <= 1 and res[k]["rand"] == 28 for k in ("multiOpen", "multiClosed", "single"))
         return ok, f"{res}"
-    check("Anhänge: Haarlinie über den Anhängen durchgehend 16 px vor beiden Rändern, bei einem und mehreren Anhängen, auf- und zugeklappt", attachments_line, results)
+    check("Anhänge: Haarlinie über den Anhängen durchgehend 28 px vor beiden Rändern, bei einem und mehreren Anhängen, auf- und zugeklappt", attachments_line, results)
 
     def attachment_quicklook():
         # Kontextmenü eines Anhangs: „Quick Look“ direkt unter „Öffnen“; öffnet Thunderbirds eigene Vorschau (ab 158 unter
@@ -4662,7 +4665,7 @@ def reading_checks(m, results):
           // Linie als ::after im Kopf, links und rechts auf den Rand um die Mail eingerückt (Board RJAZU, Maintainer
           // 15.12.2026: „bei uns ist die linie aber durchgehend … als ob der kopfteil der mail nicht zur mail selbst gehört“)
           const li = doc.defaultView.getComputedStyle(header, "::after"), r1 = n => Math.round(n * 10) / 10;
-          const sep = doc.createElementNS("http://www.w3.org/1999/xhtml", "div"); sep.style.color = "var(--mt-separator)"; header.append(sep);
+          const sep = doc.createElementNS("http://www.w3.org/1999/xhtml", "div"); sep.style.color = "var(--mt-mail-linie)"; header.append(sep);
           const sepColor = cs(sep).color; sep.remove();
           const out = { top: parseFloat(cs(top).borderBottomWidth), header: parseFloat(cs(header).borderBottomWidth),
                    gap: r1(doc.getElementById("messagepane").getBoundingClientRect().top - header.getBoundingClientRect().bottom),
@@ -4673,14 +4676,17 @@ def reading_checks(m, results):
         l = res["linie"]
         ok = (res["top"] == 0 and res["header"] == 0 and res["gap"] <= 0.5
               and l["pos"] == "absolute" and l["h"] > 0 and l["bg"] == l["sep"]
-              and l["links"] == l["rand"] == 16 and l["rechts"] == l["rand"]
+              # Linie 1 px, hell #E6E6E6, dunkel #3A3A3A, an der Kante der Mail (28 px, Board WKHrw)
+              and l["bg"] in ("rgb(230, 230, 230)", "rgb(58, 58, 58)")
+              and l["links"] == l["rand"] == 28 and l["rechts"] == l["rand"]
               # Luft über und unter der Linie ungefähr gleich (über: Polster minus Lage der Linie; unter: Lage plus Rand der Mail)
               and 8 <= l["unten"] <= 16 and l["padUnten"] - l["unten"] >= 8)
         return ok, f"{res}"
     check("Mailkopf: eine Linie zum Mailtext, links und rechts eingerückt wie der Rand um die Mail (keine zweite darunter, keine von Rand zu Rand)", header_line, results)
 
     def mail_rand():
-        # 16 px Rand links und rechts um jede Mail (Maintainer 4.12.2026, Variante A): der Mailtext steht breit, schmal
+        # Rand links und rechts um jede Mail (Maintainer 4.12.2026, Variante A; seit 29.12.2026 28 px, eine Kante mit
+        # Absenderbild und Linie, ohne den Standardrand der Mail, Board WKHrw): der Mailtext steht breit, schmal
         # (Today Pane offen) und in einer Karte der Unterhaltung 16 px von beiden Kanten der Leseansicht, also außerhalb
         # der Schatten der Nachbarbereiche; eine Mail ohne eigenen Rand beginnt genau dort (bündig mit der Linie über den
         # Anhängen); farbiger Hintergrund der Mail bleibt im Mailtext, der Streifen hat die Fläche der Leseansicht
@@ -4711,14 +4717,56 @@ def reading_checks(m, results):
           doc.documentElement.removeAttribute("mc-conv-card");
           return out;""")
         rand = res["rand"]
-        ok = (rand == 16 and res["schatten"] < rand
+        ok = (rand == 28 and res["schatten"] < rand
               and all(res[k]["links"] == rand and res[k]["rechts"] == rand and res[k]["textLinks"] >= rand and res[k]["textRechts"] >= rand
                       for k in ("breit", "schmal", "karte", "ohneRand"))
-              and res["ohneRand"]["textLinks"] == rand
+              and res["ohneRand"]["textLinks"] == rand and res["breit"]["textLinks"] == rand
               and res["streifen"] == res["fenster"] and res["mailBg"] == "rgb(255, 0, 0)"
-              and res["anhangLinie"].startswith("16px"))
+              and res["anhangLinie"].startswith("28px"))
         return ok, f"{res}"
-    check("Mail: 16 px Rand links und rechts um den Mailtext (breit, schmal, Unterhaltung, ohne eigenen Rand, farbiger Hintergrund)", mail_rand, results)
+    check("Mail: 28 px Rand links und rechts um den Mailtext, ohne Standardrand der Mail an der Kante von Bild und Linie (breit, schmal, Unterhaltung, ohne eigenen Rand, farbiger Hintergrund)", mail_rand, results)
+
+    def header_one_edge():
+        # Mailkopf wie Apple Mail, gleich für einzelne Mail und Mail der Konversation (Maintainer 29.12.2026: „ich möchte
+        # aber eine exakte umsetzung der karten wie es aktuell bei apple mail passiert“, Board WKHrw): Bild 32 px 19 px unter
+        # der Oberkante an der Kante der Mail, Text 43 px rechts davon, Name 15 halbfett, Betreff und Empfänger 13,
+        # Grundlinien 31 / 50 / 69, „To:“ in Textfarbe und Adresse grau, Linie 88 px unter der Oberkante, Ordner und Uhrzeit
+        # enden mit der Linie, Mailtext an derselben Kante
+        res = m.js(READING_JS + r"""
+          const doc = await showMail("Halo Jetzt");
+          const H = doc.getElementById("messageHeader"), r1 = n => Math.round(n * 10) / 10;
+          const mass = () => {
+            const hr = H.getBoundingClientRect(), wcs = (e, p) => doc.defaultView.getComputedStyle(e, p);
+            const base = el => { const sp = doc.createElementNS("http://www.w3.org/1999/xhtml", "span"); sp.style.cssText = "display:inline-block;width:0;height:0;vertical-align:baseline"; el.append(sp); const b = sp.getBoundingClientRect().bottom; sp.remove(); return r1(b - hr.top); };
+            const av = doc.querySelector("#fromRecipient0 .mc-hdr-avatar"), ar = av.getBoundingClientRect();
+            const name = [...doc.querySelectorAll("#expandedfromBox :is(.recipient-single-line, .recipient-multi-line-name)")].find(e => e.getBoundingClientRect().width > 0);
+            const subj = doc.getElementById("expandedsubjectBox");
+            const to = [...doc.querySelectorAll("#expandedtoBox :is(.recipient-single-line, .recipient-multi-line-name)")].find(e => e.getBoundingClientRect().width > 0);
+            const head = doc.querySelector("#expandedtoRow .row-heading");
+            const li = wcs(H, "::after"), meta = doc.getElementById("mcHdrMeta").getBoundingClientRect();
+            const mp = doc.getElementById("messagepane"), cd = mp.contentDocument, rg = cd.createRange(); rg.selectNodeContents(cd.body);
+            return { av: [r1(ar.left - hr.left), r1(ar.top - hr.top), r1(ar.width), r1(ar.height)],
+              nameL: r1(name.getBoundingClientRect().left - hr.left), nameFont: [wcs(name).fontSize, wcs(name).fontWeight],
+              basis: [base(name), base(subj), base(to)], subjFont: wcs(subj).fontSize, toFont: wcs(to).fontSize,
+              toFarbe: wcs(to).color, kopfFarbe: wcs(head).color, doppelpunkt: wcs(head, "::after").content,
+              linie: r1(hr.height - parseFloat(li.bottom) - parseFloat(li.height)), linieL: parseFloat(li.left), linieR: parseFloat(li.right),
+              metaR: r1(hr.right - meta.right), textL: r1(mp.getBoundingClientRect().left + rg.getBoundingClientRect().left - hr.left) };
+          };
+          const farbe = v => { const t = doc.createElementNS("http://www.w3.org/1999/xhtml", "div"); t.style.color = v; H.append(t); const c = doc.defaultView.getComputedStyle(t).color; t.remove(); return c; };
+          const out = { einzeln: mass(), text: farbe("var(--mt-text)"), grau: farbe("var(--mt-text-secondary)"), rand: parseFloat(doc.defaultView.getComputedStyle(H).getPropertyValue("--mt-mail-rand")) };
+          doc.documentElement.setAttribute("mc-conv-card", ""); await ruhig(200); out.karte = mass();
+          doc.documentElement.removeAttribute("mc-conv-card"); await ruhig(100);
+          return out;""")
+        rand = res["rand"]
+        def gut(k):
+            x = res[k]
+            return (x["av"] == [rand, 19, 32, 32] and x["nameL"] == rand + 43 and x["nameFont"] == ["15px", "600"]
+                    and all(abs(a - b) <= 1.5 for a, b in zip(x["basis"], [31, 50, 69])) and x["subjFont"] == x["toFont"] == "13px"
+                    and x["toFarbe"] == res["grau"] and x["kopfFarbe"] == res["text"] and x["doppelpunkt"] == '":"'
+                    and abs(x["linie"] - 88) <= 1 and x["linieL"] == x["linieR"] == rand and x["metaR"] == rand and x["textL"] == rand)
+        ok = rand == 28 and gut("einzeln") and gut("karte") and res["einzeln"] == res["karte"]
+        return ok, f"{res}"
+    check("Mailkopf: eine linke Kante für Bild, Linie und Mailtext (Bild 32 px, Text 43 px daneben, Grundlinien 31/50/69, Linie bei 88 px, „To:“ in Textfarbe, Adresse grau), einzeln und in der Konversation gleich", header_one_edge, results)
 
     def addon_buttons():
         # Knopf einer anderen Erweiterung (messageDisplayAction, hier nachgestellt): Zeile bleibt mit
@@ -27941,6 +27989,9 @@ def run_checks(m, version, profile, results):
                         inHead: r.top >= h.top && r.bottom <= h.bottom + 0.5, hit, border: [s.borderTopStyle, parseFloat(s.borderTopWidth)], fill, shadows,
                         shadowOk: shadows.every(x => { const n = x.replace(/rgba?\\([^)]*\\)/, "").trim().split(/\\s+/).map(parseFloat);
                           return x.startsWith(fill) && n[1] == 0 && n[2] == 0 && n[3] == 0 && Math.abs(n[0]) <= 8; }),
+                        borderColor: s.borderTopColor, wantBorder: (() => { const t = md.createElementNS("http://www.w3.org/1999/xhtml", "div"); t.style.color = "var(--mt-mail-leiste-rand)"; header.append(t); const c = cs(t).color; t.remove(); return c; })(),
+                        // Abstand der Symbole 28 px (Mitten der vier Knöpfe, Board WKHrw)
+                        pitch: [...box.querySelectorAll(".mc-hover-action")].map(b => { const q = b.getBoundingClientRect(); return q.left + q.width / 2; }).map((x, i, a) => i ? Math.round((x - a[i - 1]) * 10) / 10 : 0).slice(1),
                         icon: cs(btn, "::before").maskImage.slice(0, 20), tabbable: [...box.querySelectorAll("button")].filter(b => b.tabIndex >= 0).length,
                         labeled: [...box.querySelectorAll("button")].every(b => b.getAttribute("aria-label")), enabledMatch };
           // Löschen per Knopf: Mail in den Papierkorb, Thunderbirds Rückgängig geht
@@ -27955,11 +28006,15 @@ def run_checks(m, version, profile, results):
             return False, f"keine Kapsel in der Leseansicht: {res}"
         ok = (res["listActions"] == 0 and res["order"] == ["mc-hover-delete", "mc-hover-sep", "mc-hover-reply", "mc-hover-replyall", "mc-hover-forward"]
               and res["shown"] == "auto" and res["opacity"] == "1" and abs(res["dx"]) <= 2 and res["inHead"] and abs(res["dy"]) <= 1
-              and 27 <= res["h"] <= 29 and res["hit"] == "box" and res["border"][0] == "solid" and 0 < res["border"][1] <= 1 and res["shadowOk"]
+              # 119 × 25 px, Symbole 28 px auseinander, Rand hell in der Farbe der Linie, kein Schatten, die Linie reicht bis an
+              # die Leiste (Maintainer 29.12.2026, Board WKHrw)
+              and res["h"] == 25 and res["w"] == 119 and res["pitch"] == [28, 28, 28]
+              and res["hit"] == "box" and res["border"][0] == "solid" and res["border"][1] == 1 and res["borderColor"] == res["wantBorder"] in ("rgb(230, 230, 230)", "rgba(0, 0, 0, 0)")
+              and res["shadows"] == []
               and res["icon"].startswith("url(") and res["tabbable"] == 0 and res["labeled"] and res["enabledMatch"]
               and res.get("inbox") == 1 and res["undoItems"] >= 1 and res.get("undone") == 2)
         return ok, f"{res}"
-    check("Mailansicht: Aktionen beim Überfahren als Kapsel ganz im Mailkopf, mittig auf der Linie, 28 px, Haarlinie, ohne Schatten (Löschen | Antworten, Allen antworten, Weiterleiten), keine in der Mailliste", hover_actions, results)
+    check("Mailansicht: Aktionen beim Überfahren als Kapsel ganz im Mailkopf, mittig auf der Linie, 119 × 25 px, Symbole 28 px auseinander, Rand in der Farbe der Linie, ohne Schatten (Löschen | Antworten, Allen antworten, Weiterleiten), keine in der Mailliste", hover_actions, results)
 
     def reply_forward_marks():
         # wie Apple Mail: links vom Absenderbild grauer Pfeil für beantwortet (nach links) bzw. weitergeleitet (nach rechts);
@@ -28960,7 +29015,7 @@ def run_checks(m, version, profile, results):
           return { avatar: box?.textContent.trim(), size: box ? Math.round(box.getBoundingClientRect().width) : 0, font, title, undefinedInHeader: /undefined|null/.test(head),
                    listIdRow: vis(md.getElementById("expandedlist-id")), banner: vis(banner), unsub: !!banner?.querySelector(".mc-lb-unsub"),
                    folder: md.querySelector("#mcHdrMeta .mc-hdr-folder")?.textContent, date: md.querySelector("#mcHdrMeta #dateLabel")?.textContent };''')
-        ok = (res["avatar"] == "AB" and res["size"] >= 36 and "monospace" not in res["font"].lower() and not res["undefinedInHeader"]
+        ok = (res["avatar"] == "AB" and res["size"] == 32 and "monospace" not in res["font"].lower() and not res["undefinedInHeader"]
               and not res["listIdRow"] and res["banner"] and res["unsub"] and "Lesen" in (res["folder"] or "") and res["date"])
         return ok, f"{res}"
     check("Leseansicht wie Apple: Absenderbild, Ordner, Verteiler-Hinweis statt List-ID", reading, results)
@@ -31992,7 +32047,8 @@ def run_checks(m, version, profile, results):
               const bm = await w.browsingContext.currentWindowGlobal.drawSnapshot(new w.DOMRect(Math.round(fr.left + b.left + r.left) + x, Math.ceil(fr.top + b.top + r.top - 0.01), 1, 26), 1, "white");
               const cv = d.createElementNS("http://www.w3.org/1999/xhtml", "canvas"); cv.width = bm.width; cv.height = bm.height; const c = cv.getContext("2d"); c.drawImage(bm, 0, 0);
               const z = c.getImageData(0, 0, 1, cv.height).data; return [...Array(cv.height).keys()].map(i => [z[i * 4], z[i * 4 + 1], z[i * 4 + 2]]); };
-            // (dunkel 7 px vom Rand: der Weichzeichner trägt die Schrift sonst bis in die Spalte)
+            // (dunkel mitten im freien Rand links neben dem Mailtext, 14 px vor seiner Kante: der Weichzeichner trägt die
+            // Schrift sonst bis in die Spalte; seit Board WKHrw beginnt der Text ohne Standardrand direkt an der Kante)
             const messen = async x => { mp.contentWindow.scrollTo(0, 0); await ruhig(200); mp.contentWindow.scrollTo(0, 200); await bis(() => box.hasAttribute("data-mc-scrolled"), "gescrollt", 3000); await ruhig(300);
               const o = { hell: box.hasAttribute("data-mc-light"), sichtbar: cs("::before").visibility, y: mp.contentWindow.scrollY, mit: await spalte(x) };
               const css = "data:text/css," + encodeURIComponent("#messagepanebox#messagepanebox::before{display:none !important}"), u = md.defaultView.windowUtils;
@@ -32005,7 +32061,7 @@ def run_checks(m, version, profile, results):
             if (__SHOT__) { const fr = a3.frameElement.getBoundingClientRect(), b = a3.messageBrowser.getBoundingClientRect(), r = mp.getBoundingClientRect();
               const bm = await w.browsingContext.currentWindowGlobal.drawSnapshot(new w.DOMRect(fr.left + b.left, fr.top + b.top + r.top - 50, 420, 130), 2, "white");
               const cv = d.createElementNS("http://www.w3.org/1999/xhtml", "canvas"); cv.width = bm.width; cv.height = bm.height; cv.getContext("2d").drawImage(bm, 0, 0); out.shots = { hell: cv.toDataURL("image/png").split(",")[1] }; }
-            Services.prefs.setBoolPref(PREF, true); await ruhig(600); out.dunkel = await messen(7);
+            Services.prefs.setBoolPref(PREF, true); await ruhig(600); out.dunkel = await messen(-14);
             // Unterhaltung: dort scrollt die Liste, dunkle Köpfe und helle Mails laufen unter dem Rand durch. Lagen: Kante
             // mitten in der hellen Mail; Kopf der zweiten Mail endet 13 px unter der Kante; helle Mail endet 13 px darunter
             Services.prefs.setBoolPref(PREF, false);
@@ -46006,11 +46062,12 @@ Neu
             return False, "Testmail fehlt"
         # Mailkopf direkt unter der Zeile (Absender 18 px unter den Kapseln); hat die Mail einen Hinweis (Verteiler, Code),
         # steht er zwischen Zeile und Mailkopf: er beginnt mit seinem Rand 10 px unter den Kapseln, der Absender darunter
+        # (Kopf oben 16 statt 12 px Polster wie in der Leseansicht, Grundlinie des Namens 31, Board WKHrw: daher + 4)
         def head_ok(o):
             bn, cb, snd = o.get("banner"), o.get("capsBottom", 999), o.get("sender", 999)
             if bn:
-                return cb + 8 <= bn[0] <= cb + 12 and bn[1] < snd <= bn[1] + 2 + 18 + 2
-            return snd <= 26 + 19 + 18 + 2
+                return cb + 8 <= bn[0] <= cb + 12 and bn[1] < snd <= bn[1] + 2 + 18 + 2 + 4
+            return snd <= 26 + 19 + 18 + 2 + 4
         bad = []
         for k in ("wide", "narrow"):
             o = res.get(k) or {}

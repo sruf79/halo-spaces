@@ -5801,8 +5801,9 @@ findbar .findbar-closebutton[data-mc-label] > .toolbarbutton-icon {
 /* „Send Later“ unter den Favoriten (setzt die Erweiterung): Uhr in der Farbe der Ordnersymbole, keine Zahl rechts */
 #folderTree li[data-mc-scheduled] > .container .icon { mask-image: var(--mi-clock) !important; }
 #folderTree li[data-mc-scheduled] > .container :is(.unread-count, .total-count, .folder-size) { display: none !important; }
-/* „Starred“ unter den Favoriten (setzt die Erweiterung) mit Stern in Sternfarbe wie der Stern in der Liste */
-#folderTree li[data-mc-starred] > .container .icon { mask-image: var(--mi-star) !important; color: var(--mt-star) !important; }
+/* „All Starred“ unter den Favoriten und „Starred“ je Konto (setzt die Erweiterung): Stern in der Farbe der übrigen
+   Ordnersymbole (Maintainer 29.12.2026: „fassung 3 mit sterne blau passt“); der Stern an den Mails bleibt --mt-star */
+#folderTree :is(li[data-mc-starred], li[data-mc-starred-account]) > .container .icon { mask-image: var(--mi-star) !important; }
 
 /* Ordnermenüs („Verschieben“, „Kopieren“, Kontextmenüs von Mail und
    Ordnerliste): dieselben Umriss-Symbole in Akzentfarbe wie Ordnerliste und

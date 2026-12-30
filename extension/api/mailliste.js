@@ -2956,7 +2956,8 @@ class EnhancerMailliste {
         return false;
       }
     };
-    // „All Starred“: eigene Zeile, erste der Favoriten, immer sichtbar (starredRow)
+    // „Markiert“ wie Apple Mail: eigene Zeile unter den Favoriten nach „Alle
+    // gesendeten“, nur solange es markierte Mails gibt
     // Tab geht gerade zu (sein Inhalt hängt nicht mehr im Fenster): nichts anlegen
     const gone = () => {
       try {
@@ -2972,14 +2973,8 @@ class EnhancerMailliste {
       const smart = tree.querySelector(':scope > li[data-mode="smart"]');
       let own = tree.querySelector(':scope > li[data-mode="mc-fav"]');
       // (steht die Auswahl noch darin, bleibt der Abschnitt, bis ein anderer Ordner gewählt ist: Thunderbird spränge sonst)
-      // („All Starred“ steht immer da, auch ohne markierte Mail: designer 29.12.2026, WHXO8; nur ohne „Lokale Ordner“
-      // nicht, dort kann sein Suchordner nicht liegen, starredFolder)
-      let starrable = false;
-      try {
-        starrable = !!MailServices.accounts.localFoldersServer;
-      } catch {} // gewollt: ohne „Lokale Ordner“ kein „All Starred“
       const held = !smart && !!own?.querySelector("li.selected");
-      if (!held && favouritePlace(!!smart, !!this.scheduledCount, starrable) != "own") {
+      if (!held && favouritePlace(!!smart, !!this.scheduledCount, !!this.starredAny) != "own") {
         own?.remove();
         return smart;
       }
@@ -3058,30 +3053,20 @@ class EnhancerMailliste {
         const place = after(list);
         if (place) {
           place.after(row);
-        } else if (attr == "data-mc-starred") {
-          list?.prepend(row); // „All Starred“ immer als erste Zeile der Favoriten (WHXO8)
+        } else if (attr == "data-mc-scheduled" && smart.dataset.mode == "mc-fav") {
+          list?.prepend(row); // eigener Abschnitt: „Send Later“ immer vor „Starred“
         } else {
           list?.append(row);
         }
       }
-      // „All Starred“ bleibt die erste Zeile, auch wenn Thunderbird seine Zeilen später davor einfügt (Abschnitt neu
-      // aufgebaut); verschoben wird nur, wenn sie nicht vorn steht, sonst änderte jeder Durchlauf die Liste
-      if (attr == "data-mc-starred" && row.parentNode?.firstElementChild != row) {
-        row.parentNode.prepend(row);
-      }
       setAttr(row, "data-mc-hide", !any);
-      // (auch in Sprachen mit Thunderbirds eigenen Namen: der Suchordner hat keinen, sonst stünde sein interner Name da)
-      const name = row.querySelector(":scope > .container .name");
-      if (name && name.textContent != tr(label)) {
-        name.textContent = tr(label);
-      }
+      setText(row.querySelector(":scope > .container .name"), tr(label));
     };
     const sentRow = list => list?.querySelector(':scope > li[data-folder-type="sent"]');
     // geplante Mails: gleich nach „Alle gesendeten“, nur solange etwas geplant ist
     const scheduledRow = () => favouriteRow("data-mc-scheduled", !!this.scheduledCount, any => this.scheduledFolder(any), "Send Later", sentRow);
-    // „All Starred“ immer sichtbar als erste Zeile der Favoriten, auch ohne markierte Mail (sonst schöben sich die Zeilen
-    // darunter beim ersten Stern nach unten; designer 29.12.2026 mit Entscheid des Maintainers, WHXO8)
-    const starredRow = () => favouriteRow("data-mc-starred", true, any => this.starredFolder(any), "All Starred", () => null);
+    const starredRow = () => favouriteRow("data-mc-starred", !!this.starredAny, any => this.starredFolder(any), "Starred",
+      list => list?.querySelector(":scope > li[data-mc-scheduled]") || sentRow(list));
     // Abschnittstitel („Favourites“, „Tags“, „Unread Folders“ …) lassen sich
     // einklappen wie die Konten (Maintainer 17.11.2026: „Bezüglich 1 und 2
     // folge ich deiner Empfehlung“): derselbe Pfeil links vom Titel, nur beim
@@ -3209,10 +3194,6 @@ class EnhancerMailliste {
       } catch (e) {
         log("starred row error", e);
       }
-      // „Starred“ je Konto: Suchordner anlegen bzw. abgleichen, die Zeile baut Thunderbird (unten benannt und nach oben)
-      if (!gone()) {
-        this.accountStarredFolders(true);
-      }
       // Favoriten nur straffen, wenn darunter auch „Alle Ordner“ angezeigt
       // wird – sonst wären die übrigen Ordner gar nicht erreichbar
       const allShown = !!tree.querySelector(':scope > li[data-mode="all"]');
@@ -3241,20 +3222,6 @@ class EnhancerMailliste {
         }
         if (this.isSearchFolder(folder) || this.isStarredFolder(folder) || this.isScheduledFolder(folder)) {
           setAttr(li, "data-mc-hide", true);
-          continue;
-        }
-        // „Starred“ eines Kontos: oberste Zeile im Konto, vor Inbox (WHXO8); in anderen Abschnitten („Unread Folders“
-        // u. a.) nie, dort zählt „All Starred“
-        if (this.isAccountStarredFolder(folder)) {
-          const show = mode == "all";
-          setAttr(li, "data-mc-hide", !show);
-          setAttr(li, "data-mc-starred-account", show);
-          if (show) {
-            if (label && label.textContent != tr("Starred")) {
-              label.textContent = tr("Starred");
-            }
-            li.style.order = "-1";
-          }
           continue;
         }
 
@@ -3546,10 +3513,9 @@ class EnhancerMailliste {
       }
       tree.querySelectorAll(".mc-mode-twisty").forEach(tw => tw.remove());
       tree.querySelectorAll(":scope > li[mc-collapsed]").forEach(li => li.removeAttribute("mc-collapsed"));
-      for (const li of tree.querySelectorAll("[data-mc-hide], [data-mc-flatten], [data-mc-starred-account]")) {
+      for (const li of tree.querySelectorAll("[data-mc-hide], [data-mc-flatten]")) {
         li.removeAttribute("data-mc-hide");
         li.removeAttribute("data-mc-flatten");
-        li.removeAttribute("data-mc-starred-account");
       }
       // Namen, Reihenfolge und Einrückung direkt zurücksetzen (activeModes neu
       // zuweisen baut nichts neu auf, solange die Modi gleich bleiben)

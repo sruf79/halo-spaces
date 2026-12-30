@@ -1096,24 +1096,14 @@ function folderPlainName(folder) {
   return folder?.prettyName || folder?.localizedName || folder?.name || "";
 }
 
-// „Starred“ eines Kontos (Suchordner in der Wurzel eines Kontos außer „On My Mac“) statt „All Starred“
-function starredOfAccount(folder) {
-  try {
-    return !!folder.parent?.isServer && folder.server != MailServices.accounts.localFoldersServer;
-  } catch {
-    return false;
-  }
-}
-
 // Titel über der Mailliste wie Apple: „All Inboxes“ bzw. „Inbox – Google“
 // Ordnername wie in der Ordnerliste (ohne Konto) – z. B. „Sent“ im Platzhalter der Suche
 function appleFolderName(folder) {
   const L = appleLabels();
   const role = folderRole(folder);
   const plain = folderPlainName(folder);
-  // „All Starred“ in den Favoriten (lokaler Suchordner), „Starred“ je Konto (in der Wurzel des Kontos, WHXO8)
   if (folder.name == STARRED_FOLDER_NAME && folder.getFlag(Ci.nsMsgFolderFlags.Virtual)) {
-    return tr(starredOfAccount(folder) ? "Starred" : "All Starred");
+    return tr("Starred");
   }
   if (folder.name == SCHEDULED_FOLDER_NAME && folder.getFlag(Ci.nsMsgFolderFlags.Virtual)) {
     return tr("Send Later");
@@ -1129,8 +1119,7 @@ function appleFolderName(folder) {
 function appleFolderTitle(folder) {
   const L = appleLabels();
   const name = appleFolderName(folder);
-  if (/^mailbox:\/\/[^/]*smart%20mailboxes\//i.test(folder.URI) || (folder.name == STARRED_FOLDER_NAME && !starredOfAccount(folder)) ||
-      folder.name == SCHEDULED_FOLDER_NAME) {
+  if (/^mailbox:\/\/[^/]*smart%20mailboxes\//i.test(folder.URI) || folder.name == STARRED_FOLDER_NAME || folder.name == SCHEDULED_FOLDER_NAME) {
     return name;
   }
   const account = folder.server?.type == "none" && !L.native ? L.onMyMac : folder.server?.prettyName;

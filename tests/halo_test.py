@@ -24393,6 +24393,101 @@ def server_checks(m, results):
             return ok, f"{res}"
         check("Testkonto: abgelehnte Mail → Fehler-Dialog (mit „Postausgang zeigen“), Mail bleibt im Postausgang", send_error, results)
 
+        def send_error_retry():
+            # Postausgang erneut anstoßen (Board UxaNY): Der Server lehnt den ersten Versand ab, die Mail bleibt im
+            # Postausgang liegen und geht dort nicht von allein weiter. Der Prüfer von „Später senden“ stößt den Versand
+            # einmal erneut an (der Abstand von 5 Minuten wird mit einer späteren Uhrzeit übersprungen), die zweite
+            # Sendung nimmt der Server an: genau einmal beim Server, Postausgang danach leer. Der Fehler-Dialog wird
+            # wie in „abgelehnte Mail“ abgefangen, Thunderbirds eigene Meldungen werden geschlossen
+            before = len(servers.smtp.sent)
+            sent = lambda: [g for g in servers.smtp.sent[before:] if "Halo Erneutprobe" in g[2]]
+            outbox_js = r"""
+              const { MailServices } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
+              const outbox = MailServices.accounts.localFoldersServer.rootFolder.getFolderWithFlags(Ci.nsMsgFolderFlags.Queue);
+              const subjects = () => outbox ? [...outbox.msgDatabase.enumerateMessages()].map(h => h.mime2DecodedSubject) : [];"""
+            def trotz_alarm(body):
+                for i in range(3):
+                    try:
+                        return m.js(body)
+                    except RuntimeError as e:
+                        if "Unexpected alert" not in str(e) or i == 2:
+                            raise
+            servers.smtp.fail_next = 1
+            first = retry = after = None
+            refused = False
+            try:
+                m.js(r"""
+                  const { MailServices } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
+                  const { ExtensionParent } = ChromeUtils.importESModule("resource://gre/modules/ExtensionParent.sys.mjs");
+                  const g = ExtensionParent.GlobalManager.getExtension("%s").experimentAPIManager.global;
+                  const enh = Cu.evalInSandbox("enhancer", g);
+                  w.__mcErrOrig = enh.showSendError;
+                  enh.showSendError = async () => {};
+                  const acc = MailServices.accounts.getAccount("%s");
+                  Services.prefs.setIntPref("extensions.mailcards.undoSend", 0);
+                  const params = Cc["@mozilla.org/messengercompose/composeparams;1"].createInstance(Ci.nsIMsgComposeParams);
+                  const fields = Cc["@mozilla.org/messengercompose/composefields;1"].createInstance(Ci.nsIMsgCompFields);
+                  fields.to = "ziel@example.invalid"; fields.subject = "Halo Erneutprobe"; fields.body = "Zweiter Versuch.";
+                  params.type = Ci.nsIMsgCompType.New; params.format = Ci.nsIMsgCompFormat.PlainText; params.composeFields = fields; params.identity = acc.defaultIdentity;
+                  MailServices.compose.OpenComposeWindowWithParams(null, params);
+                  const cw = await until(() => [...Services.wm.getEnumerator("msgcompose")].find(x => x.document.readyState == "complete" && x.gMsgCompose), 10000);
+                  await bis(() => cw.gLoadingComplete, "Verfassen-Fenster fertig geladen", 8000); await ruhig(1500); cw.goDoCommand("cmd_sendNow");
+                  return 1;""" % (ADDON_ID, key))
+                # erster Versuch: der Server lehnt ab (fail_next zählt auf 0), die Mail liegt im Postausgang
+                for _ in range(30):
+                    time.sleep(1)
+                    try:
+                        m.cmd("WebDriver:DismissAlert", {})
+                    except Exception:
+                        pass
+                    try:
+                        first = m.js(outbox_js + r"""
+                          return { post: subjects().filter(t => t == "Halo Erneutprobe").length };""")
+                    except Exception:
+                        first = None
+                    if servers.smtp.fail_next == 0 and first and first.get("post") == 1:
+                        break
+                refused = servers.smtp.fail_next == 0
+                # den Prüfer anstoßen: spätere Uhrzeit, damit der Abstand von 5 Minuten vorbei ist; läuft Thunderbirds
+                # Versand oder das Ablegen noch, sagt retryOutbox „nein“ – dann bis zu 20 s wiederholen
+                retry = trotz_alarm(r"""
+                  const { ExtensionParent } = ChromeUtils.importESModule("resource://gre/modules/ExtensionParent.sys.mjs");
+                  const SL = Cu.evalInSandbox("SendLater", ExtensionParent.GlobalManager.getExtension("%s").experimentAPIManager.global);
+                  const later = Date.now() + 10 * 60 * 1000;
+                  let kicked = false;
+                  await until(() => (kicked = kicked || SL.retryOutbox(later)), 20000);
+                  return { kicked, kicks: [...SL.kicks.values()].reduce((a, b) => a + b, 0) };""" % ADDON_ID)
+                for _ in range(40):
+                    if sent():
+                        break
+                    time.sleep(0.5)
+                    try:
+                        m.cmd("WebDriver:DismissAlert", {})
+                    except Exception:
+                        pass
+                time.sleep(2)  # kein dritter Versuch: der Server sieht die Mail genau einmal (feste Wartezeit, es soll nichts kommen)
+                after = trotz_alarm(outbox_js + r"""
+                  return { post: subjects().length };""")
+            finally:
+                servers.smtp.fail_next = 0
+                trotz_alarm(r"""
+                  const { ExtensionParent } = ChromeUtils.importESModule("resource://gre/modules/ExtensionParent.sys.mjs");
+                  const g = ExtensionParent.GlobalManager.getExtension("%s").experimentAPIManager.global;
+                  const enh = Cu.evalInSandbox("enhancer", g), SL = Cu.evalInSandbox("SendLater", g);
+                  if (w.__mcErrOrig) enh.showSendError = w.__mcErrOrig; delete w.__mcErrOrig;
+                  SL.kicked = 0; SL.kicks.clear();
+                  Services.prefs.clearUserPref("extensions.mailcards.undoSend");
+                  for (const x of [...Services.wm.getEnumerator(null)]) if (!x.location.href.includes("messenger.xhtml")) x.close();
+                  return 1;""" % ADDON_ID)
+                trotz_alarm(outbox_js + r"""
+                  const hdrs = outbox ? [...outbox.msgDatabase.enumerateMessages()] : [];
+                  if (hdrs.length) outbox.deleteMessages(hdrs, null, true, false, null, false);
+                  return 1;""")
+            ok = (refused and (first or {}).get("post") == 1 and (retry or {}).get("kicked") is True
+                  and (retry or {}).get("kicks") == 1 and len(sent()) == 1 and (after or {}).get("post") == 0)
+            return ok, f"abgelehnt: {refused}, Postausgang nach dem ersten Versuch {first}, Anstoß {retry}, beim Server {len(sent())}, Postausgang danach {after}"
+        check("Testkonto: Später senden – bleibt eine abgelehnte Mail im Postausgang liegen, stößt der Prüfer den Versand einmal erneut an: Server lehnt den ersten Versand ab, nimmt den zweiten an, Mail genau einmal dort, Postausgang leer", send_error_retry, results)
+
         def chat_irc():
             # Chat mit dem IRC-Testserver: anmelden, Raum betreten, Gespräch in der Liste ausgewählt (grau wie die Ordnerliste),
             # Nachricht einer erfundenen Person erscheint, eigene Nachricht kommt beim Server an

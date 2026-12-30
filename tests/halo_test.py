@@ -12872,6 +12872,9 @@ def folder_checks(m, results):
             m.cmd("WebDriver:ReleaseActions", {})
         res = m.js(r"""
           const { MailServices } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
+          // nur der Mail-Tab offen: sonst landet das Schließen des Adressbuchs im Nachbar-Tab statt in der Mail (z. B. stehen
+          // nach „Bereichsleiste: ⌘1 bis ⌘5 …“ Kalender und Aufgaben noch offen, mit --teil fehlt die Prüfung dazwischen)
+          for (const t of [...tm.tabInfo].slice(1)) tm.closeTab(t);
           await toMail(); await ruhig(300);
           const book = MailServices.ab.getDirectory("jsaddrbook://abook.sqlite");
           const c = Cc["@mozilla.org/addressbook/cardproperty;1"].createInstance(Ci.nsIAbCard);

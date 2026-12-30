@@ -1967,9 +1967,7 @@ class EnhancerOberflaeche {
     // Leiste) zeichnet Griff und Spur
     const noScroll = Services.io.newURI(`resource://mailcards/noscroll.css?v=${extensionVersion}`);
     const scrollbar = Services.io.newURI(`resource://mailcards/scrollbar.css?v=${extensionVersion}`);
-    // Mailtext ohne Standardrand an der linken Kante der Mail (mail-rand.css, Board WKHrw)
-    const mailRand = Services.io.newURI(`resource://mailcards/mail-rand.css?v=${extensionVersion}`);
-    for (const [uri, type] of [[noScroll, sss.USER_SHEET], [scrollbar, sss.AGENT_SHEET], [mailRand, sss.USER_SHEET]]) {
+    for (const [uri, type] of [[noScroll, sss.USER_SHEET], [scrollbar, sss.AGENT_SHEET]]) {
       if (!sss.sheetRegistered(uri, type)) {
         sss.loadAndRegisterSheet(uri, type);
       }

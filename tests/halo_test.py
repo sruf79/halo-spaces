@@ -22100,17 +22100,60 @@ def server_checks(m, results):
                 servers.imap.add("INBOX", f"From: Anna Beispiel <anna@example.invalid>\nTo: Halo Test <halo@example.invalid>\n"
                                  f"Subject: {'Re: ' if n == 2 else ''}Halo Anhang IMAP {run}\nDate: {d}\nMessage-ID: <{run}-{n}@example.invalid>\n{ref}\n{text}\n")
 
+            def zweite_verbindung(run, nur_alte):
+                # wie ein anderer Client: eigene IMAP-Verbindung, STORE +FLAGS \\Deleted und EXPUNGE; Thunderbirds Verbindung
+                # erfährt es beim nächsten Abgleich (NOOP/IDLE) durch „* n EXPUNGE“ (der Testserver meldet es je Verbindung)
+                import imaplib
+                c = imaplib.IMAP4("127.0.0.1", servers.imap_port)
+                try:
+                    c.login("halo", "halo-test")
+                    c.select("INBOX")
+                    typ, data = c.uid("SEARCH", None, "HEADER", "Message-ID", f'"<{run}-1@"' if nur_alte else f'"<{run}-"')
+                    uids = [int(x) for x in (data[0] or b"").split()]
+                    if nur_alte:
+                        uids = uids[:1]  # kleinste UID = alte Fassung
+                    for u in uids:
+                        c.uid("STORE", str(u), "+FLAGS.SILENT", "(\\Deleted)")
+                    if uids:
+                        c.expunge()
+                    return len(uids)
+                finally:
+                    try:
+                        c.logout()
+                    except Exception:
+                        pass
+
             def alte_weg(run):
-                # die alte Fassung (kleinste UID mit dieser Message-ID) vom Server entfernen: wie STORE \\Deleted und EXPUNGE
+                # die alte Fassung vom Server entfernen; Rückgabe: Fassungen vor dem Entfernen
                 with servers.imap.lock:
-                    box = servers.imap.boxes["INBOX"]
-                    alt = [x for x in box.messages if f"Message-ID: <{run}-1@".encode() in x.raw]
-                    if alt:
-                        box.messages.remove(min(alt, key=lambda x: x.uid))
-                    return len(alt)
+                    n = sum(1 for x in servers.imap.boxes["INBOX"].messages if f"Message-ID: <{run}-1@".encode() in x.raw)
+                zweite_verbindung(run, True)
+                return n
+
+            def aufraeumen(run):
+                # alle Mails dieses Laufs (-1, auch doppelte, und -2) am Server entfernen und von Thunderbird abgleichen lassen,
+                # damit nichts im Posteingang bleibt („Konto lokal archivieren“ zählt dort)
+                zweite_verbindung(run, False)
+                m.js(r"""
+                  const { MailServices } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
+                  const RUN = "%s", F = Ci.nsMsgFolderFlags;
+                  const root = MailServices.accounts.getAccount("%s").incomingServer.rootFolder;
+                  const inbox = await until(() => root.getFolderWithFlags(F.Inbox), 10000);
+                  const a3 = await toMail();
+                  await bis(() => { inbox.updateFolder(a3.msgWindow); return ![...inbox.msgDatabase.enumerateMessages()].some(h => h.messageId.startsWith(RUN)); }, "Mails des Laufs aus dem Posteingang", 12000);
+                  return true;""" % (run, key))
 
             def lauf(neu_zuerst):
                 run = ("an" if neu_zuerst else "aa") + hex(int(time.time()))[2:]
+                try:
+                    return lauf_inner(neu_zuerst, run)
+                finally:
+                    try:
+                        aufraeumen(run)
+                    except Exception as e:
+                        print(f"   Aufräumen (Anhang löschen IMAP) fehlgeschlagen: {e}", flush=True)
+
+            def lauf_inner(neu_zuerst, run):
                 d1 = time.strftime("%a, %d %b %Y %H:%M:%S +0000", time.gmtime(time.time() - 3 * 3600))
                 d2 = time.strftime("%a, %d %b %Y %H:%M:%S +0000", time.gmtime(time.time() - 2 * 3600))
                 fassung(run, 1, d1, "Mail mit Anhang.")

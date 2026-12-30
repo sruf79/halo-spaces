@@ -125,7 +125,7 @@ The search field sits top right:
 - **Filter menu**: hold or right-click the filter button for Unread, Starred, Only from Contacts or Only Mail with Attachments
 - **Quick Look** for attachments: press the space bar in the attachment list or choose Quick Look from its menu (macOS, Thunderbird 158 or newer)
 - **Mailing lists** show a quiet note with Unsubscribe, which disappears once you're out
-- **Unified inboxes**, Inbox always first
+- **Unified inboxes**, Inbox always first; **Starred** at the top of every account and **All Starred** for all accounts in Favourites
 - **Rules**: all rules of all accounts in one list in Settings, each with its own switch
 - **Import Outlook data files (PST)** from File > Import…: mail, contacts, events and tasks, without duplicates; **Archive Account Locally** keeps a local copy of an account, later runs copy only new mail
 - **Encryption** at a glance: a clear lock while writing, a quiet lock and seal on encrypted or signed mail

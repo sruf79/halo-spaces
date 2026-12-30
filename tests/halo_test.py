@@ -31222,7 +31222,10 @@ def run_checks(m, version, profile, results):
               and lk.get("broken") and not lk.get("placeholder") and lk.get("color") not in (None, "rgba(0, 0, 0, 0)", "transparent")
               and (lk.get("font") or 0) > 0 and min(lk.get("size") or [0]) > 0)
         return ok, f"{res}"
-    check("Blockierte Bilder: Platzhalter statt Ersatztext, Zählpixel unsichtbar, Bild in einem Link behält seinen Ersatztext", blocked_image, results)
+    # nach=: liest „Schrift 3“ (Bild, Zählpixel, Bild im Link) im Ordner Schrift, die nur „Mails in Systemschrift …“ anlegt;
+    # mit --teil 3 lief sie sonst in einem anderen Teil (Ordner fehlte oder war ohne „Schrift 3“, img/f is null)
+    check("Blockierte Bilder: Platzhalter statt Ersatztext, Zählpixel unsichtbar, Bild in einem Link behält seinen Ersatztext", blocked_image, results,
+          nach="Mails in Systemschrift, eigene Schrift bleibt, keine Kapsel im Kopf")
 
     reading_checks(m, results)
     compose_checks(m, results)

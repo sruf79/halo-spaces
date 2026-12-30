@@ -187,6 +187,7 @@ Tagesroutine, Wächtern und Routinen: `docs/testrechner.md` (vor Arbeit auf neon
   betroffenen Prüfungen (`--only`, hell; dunkel nur bei Farben). Thunderbird-Änderungen ohne Zugriff auf
   neon zuerst auf `pruef/<name>` (nur Linux und statisch auf GitHub, neon bleibt frei), bei Grün nach
   `main`, Zweig löschen (`docs/tests.md`).
+- **Nebenbau** (Bau eines Board-Eintrags neben der Schleife auf einem Zweig; Fable 30.12.2026 im Auftrag des Maintainers): Vor dem ersten Handgriff den Eintrag belegen (`tests/board.sh status <id> arbeit`), jeder Commit trägt die Board-Zeile, der Zweig wird nach dem ersten Commit gepusht; dann sperrt die Wahl den Eintrag von selbst und sein Status folgt. Kein freier Text „wartet auf …“ für Gebautes. Steht in `~/halo-nacht/zweig-bauten.tsv` ein Bau, der älter als 48 Stunden ist, gibt es keinen neuen Nebenbau: zuerst nach main bringen oder verwerfen.
 - **Nicht Eiliges nimmt der Nachtlauf mit:** Sitzungen auf neon committen Fertiges auf `main` und
   pushen nicht, außer etwas hängt davon ab. Ungespeicherte Änderungen anderer Sitzungen legt der
   Nachtlauf auf `rest/<datum>`, nie auf `main` und nie in ein Release – wer fertig ist, committet selbst.

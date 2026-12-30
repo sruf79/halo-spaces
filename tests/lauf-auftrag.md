@@ -60,7 +60,12 @@ Bau-Runde („Gruppe <n> … bauen“)
 Der Kopf nennt die Gruppe (je Eintrag Item-ID, Aufwand, Modell, Titel), den Arbeitsordner (eigene Arbeitskopie des
 Klons) und den Gruppenzweig pruef/gruppe-<datum>-<n>, abgezweigt von origin/main.
 1. Je Eintrag zuerst lesen: tests/board.sh zeige <id> (Soll, Zitate des Maintainers, Bilder, Notizen, frühere
-   Fehlversuche). Unklar → wie oben. Dann tests/board.sh status <id> arbeit.
+   Fehlversuche). Unklar → wie oben. Dann die Liste „Gebaut, noch nicht auf main“ im Kopf ansehen: Ändert dein
+   Eintrag dieselbe Stelle wie ein Bau der Liste (dieselbe Funktion, dieselbe Regel oder Variable im CSS, dasselbe
+   sichtbare Teil; gilt für Funktion und Design gleich), nicht bauen: „zurück <Item-ID> wartet <Kennung des Baus>“.
+   Im Zweifel nachsehen: git diff --stat origin/main...origin/<Zweig>. Bei Design-Einträgen außerdem in
+   docs/design-vorgaben.md die Zeile der Stelle suchen: Steht dort „gilt bis zum Bau, ersetzt durch …“, gilt das Neue;
+   widerspricht ihm das Soll des Eintrags, „zurück <Item-ID> Rückfrage“. Erst dann tests/board.sh status <id> arbeit.
 2. Modell je Eintrag: wie seine Aufwandszeile; Aufwand bis 4 immer Sonnet, nie Opus (Maintainer 16.12.2026); ab 5 gilt
    die Aufwandszeile. Bauen lässt du je Eintrag einen Unteragenten mit diesem Modell in seiner eigenen Arbeitskopie
    (Agent-Werkzeug mit eigener Arbeitskopie), unabhängige Einträge parallel bis zur Zahl „Agenten“. Abhängige Einträge

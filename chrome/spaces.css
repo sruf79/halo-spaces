@@ -15437,20 +15437,26 @@ notification-message toolbarbutton.notification-button > .toolbarbutton-menubutt
   outline-offset: 1px !important;
 }
 /* Mailkopf: Absenderbild wie in der Mailkarte (mc-hdr-avatar setzt die Erweiterung) */
-/* wie Apple Mail: Bild links, daneben Name, Betreff und Empfänger */
+/* wie Apple Mail: Bild links, daneben Name, Betreff und Empfänger. Bild 32 px,
+   19 px unter der Oberkante, an der linken Kante der Mail (--mt-mail-rand, wie
+   Linie, Mailtext und Anhänge); der Text beginnt 43 px rechts dieser Kante
+   (Maintainer 29.12.2026, Board WKHrw) */
 #messageHeader:has(.mc-hdr-avatar) {
   position: relative !important;
-  padding-inline-start: 58px !important;
-  min-height: 64px !important;
+  padding-inline-start: calc(var(--mt-mail-rand) + 43px) !important;
+  /* Höhe allein aus den Zeilen (sonst dehnte das Raster sie über 19 px) */
+  min-height: 0 !important;
+  align-content: start !important;
 }
 
 #messageHeader .recipient-avatar.mc-hdr-avatar {
   position: absolute !important;
-  inset-inline-start: 12px !important;
-  top: 12px !important;
-  width: 40px !important;
-  height: 40px !important;
-  min-width: 40px !important;
+  inset-inline-start: var(--mt-mail-rand) !important;
+  top: 19px !important;
+  width: 32px !important;
+  height: 32px !important;
+  min-width: 32px !important;
+  margin-block: 0 !important;
   margin-inline-end: 4px !important;
   border-radius: 50% !important;
   overflow: hidden !important;
@@ -15459,7 +15465,7 @@ notification-message toolbarbutton.notification-button > .toolbarbutton-menubutt
   justify-content: center !important;
   background: linear-gradient(180deg, #B4CAE4, #8A97C5) !important;
   color: #fff !important;
-  font: 600 calc(17px * var(--mt-font-scale, 1)) var(--mt-font, system-ui) !important;
+  font: 600 calc(14px * var(--mt-font-scale, 1)) var(--mt-font, system-ui) !important;
   letter-spacing: 0 !important;
 }
 
@@ -15524,7 +15530,8 @@ notification-message toolbarbutton.notification-button > .toolbarbutton-menubutt
 #mcHdrMeta {
   position: absolute !important;
   top: 14px !important;
-  inset-inline-end: 20px !important;
+  /* endet mit der Linie unter dem Kopf (Board WKHrw) */
+  inset-inline-end: var(--mt-mail-rand) !important;
   display: flex !important;
   align-items: center !important;
   gap: 14px !important;
@@ -15623,10 +15630,10 @@ notification-message toolbarbutton.notification-button > .toolbarbutton-menubutt
   stroke: currentColor !important;
 }
 
-/* auf Höhe des Sterns (rechts unter der Uhrzeit) */
+/* auf Höhe des Sterns (rechts unter der Uhrzeit; Betreffzeile 19 px, Board WKHrw) */
 #encryptionTechBtn {
   position: relative !important;
-  top: -10px !important;
+  top: -5px !important;
 }
 
 :root:not([mc-standalone]) #messageHeader:has(#mcHdrMeta > .mc-hdr-star:not([hidden])) #encryptionTechBtn {
@@ -15704,9 +15711,10 @@ notification-message toolbarbutton.notification-button > .toolbarbutton-menubutt
 /* Aktionen beim Überfahren wie Apple Mail (#mcHoverActions, setzt die
    Erweiterung): kleine Kapsel mit Löschen | Antworten, Allen antworten,
    Weiterleiten, mittig GENAU AUF der eingerückten Linie unter dem Kopf (Mitte
-   der Kapsel auf der Höhe der Linie, Maintainer 15.12.2026, Board RJAZU),
-   28 px hoch, Fläche der Mail, Haarlinie als Rand, kein Schatten; die Linie
-   endet 6 px vor ihr. Erscheint, solange die Maus über der Mail (Kopf oder
+   der Kapsel auf der Höhe der Linie, Maintainer 15.12.2026, Board RJAZU).
+   119 × 25 px, Symbole im Abstand von 28 px, Fläche der Mail, Rand hell in der
+   Farbe der Linie, dunkel unsichtbar, kein Schatten; die Linie reicht bis an
+   die Leiste (Maintainer 29.12.2026, Board WKHrw). Erscheint, solange die Maus über der Mail (Kopf oder
    Text) ist. Im eigenen Nachrichtenfenster stehen dieselben Knöpfe schon im
    Kopf. */
 :is(#msgHeaderView, #messageHeader):has(> #mcHoverActions) {
@@ -15721,24 +15729,22 @@ notification-message toolbarbutton.notification-button > .toolbarbutton-menubutt
   /* Mitte auf der Linie (--mc-hdr-linie über der Unterkante des Kopfs, halbe
      Haarlinie), und doch ganz im Kopf: ragt sie in den Mailtext, verdeckt ihn
      der Nachrichten-Browser bei manchen Add-ons zur Hälfte */
-  bottom: max(0px, calc(var(--mc-hdr-linie, 14px) + var(--mt-hairline) / 2 - 14px)) !important;
+  bottom: max(0px, calc(var(--mc-hdr-linie, 14px) + 0.5px - 12.5px)) !important;
   transform: translateX(-50%) !important;
   z-index: 5 !important;
   /* als Kind von Thunderbirds Kopf-Raster sonst auf 0 gestaucht */
   width: max-content !important;
-  height: 28px !important;
+  height: 25px !important;
   box-sizing: border-box !important;
   display: flex !important;
   align-items: center !important;
-  gap: 2px !important;
-  padding: 0 6px !important;
-  border: var(--mt-hairline) solid var(--mt-separator) !important;
+  gap: 0 !important;
+  /* 4 × 28 + 2 × 2,5 + 2 × 1 = 119 */
+  padding: 0 2.5px !important;
+  border: 1px solid var(--mt-mail-leiste-rand) !important;
   border-radius: var(--mt-radius-capsule, 999px) !important;
   background: var(--mt-window) !important;
-  /* kein Schatten; die Linie endet 6 px vor der Kapsel: links und rechts je
-     eine scharfe Kopie in der Fläche der Mail (ohne Unschärfe, nur waagrecht
-     versetzt, ragt also nicht in den Mailtext) */
-  box-shadow: -6px 0 0 0 var(--mt-window), 6px 0 0 0 var(--mt-window) !important;
+  box-shadow: none !important;
   opacity: 0 !important;
   pointer-events: none !important;
   /* ohne !important – so kann der Test die Überblendung abschalten */
@@ -15758,7 +15764,7 @@ notification-message toolbarbutton.notification-button > .toolbarbutton-menubutt
   appearance: none !important;
   flex: none !important;
   width: 28px !important;
-  height: 22px !important;
+  height: 21px !important;
   min-width: 0 !important;
   margin: 0 !important;
   padding: 0 !important;
@@ -15796,8 +15802,62 @@ notification-message toolbarbutton.notification-button > .toolbarbutton-menubutt
   flex: none !important;
   width: 1px !important;
   height: 14px !important;
-  margin: 0 4px !important;
+  /* nimmt keinen Platz: die Symbole stehen gleichmäßig 28 px auseinander */
+  margin: 0 -0.5px !important;
   background: var(--mt-separator) !important;
+}
+
+/* drei Kopfzeilen zu je 19 px (Board WKHrw): Name 15 halbfett, Betreff und
+   Empfänger 13; jede weitere Zeile (Cc, Antwort an) ebenfalls 19 px */
+#messageHeader:has(.mc-hdr-avatar) > :is(#headerSenderToolbarContainer, #headerSubjectSecurityContainer,
+    #expandedtoRow, #expandedccRow, #expandedbccRow, #expandedreply-toRow, #expandedorganizationRow,
+    #expandedsenderRow, #expandednewsgroupsRow, #expandedfollowup-toRow, #expandedtagsRow) {
+  min-height: 0 !important;
+  margin-block: 0 !important;
+  padding-block: 0 !important;
+  line-height: calc(19px * var(--mt-font-scale, 1)) !important;
+}
+
+#messageHeader:has(.mc-hdr-avatar) > :is(#headerSenderToolbarContainer, #headerSubjectSecurityContainer) {
+  height: calc(19px * var(--mt-font-scale, 1)) !important;
+}
+
+/* Empfänger und alle weiteren Kopfzeilen 13 px wie „To“ */
+#messageHeader:has(.mc-hdr-avatar) > :is(#expandedtoRow, #expandedccRow, #expandedbccRow, #expandedreply-toRow,
+    #expandedorganizationRow, #expandedsenderRow, #expandednewsgroupsRow, #expandedfollowup-toRow, #expandedtagsRow) {
+  font-size: calc(13px * var(--mt-font-scale, 1)) !important;
+}
+
+#messageHeader :is(#expandedccBox, #expandedbccBox, #expandedreply-toBox) {
+  font-size: calc(13px * var(--mt-font-scale, 1)) !important;
+}
+
+/* Empfängerzeilen 19 px: die Kapseln um die Namen (2 px Polster für den
+   Hover-Grund) ragen über die Zeile hinaus, statt sie auf 23 px zu dehnen;
+   ohne feste Höhe, aufgeklappte lange Listen brechen weiter um */
+#messageHeader:has(.mc-hdr-avatar) :is(#expandedtoBox, #expandedccBox, #expandedbccBox, #expandedreply-toBox) {
+  margin-block: -2px !important;
+}
+
+#messageHeader:has(.mc-hdr-avatar) {
+  row-gap: 0 !important;
+}
+
+/* Name auf der Grundlinie 31: die Kapsel um den Namen (2 px Polster für den
+   Hover-Grund) ragt nach oben über die Zeile hinaus, statt sie zu verschieben */
+#messageHeader:has(.mc-hdr-avatar) #expandedfromRow {
+  align-items: flex-start !important;
+  margin-block-start: -2px !important;
+}
+
+/* „To:“ mit Doppelpunkt in Textfarbe, die Adressen daneben grau; ebenso die
+   übrigen Kopfzeilen (Doppelpunkt je Sprache wie üblich) */
+#messageHeader .row-heading::after {
+  content: ":";
+}
+
+#messageHeader .row-heading:lang(fr)::after {
+  content: "\00A0:";
 }
 
 /* Name und Betreff laufen nicht unter Ordner und Uhrzeit */

@@ -149,7 +149,7 @@ while GRUND=$(belegt_rundgang); do
     log "Rundgang ausgelassen (10:30 erreicht): $GRUND"
     notbericht "ausgelassen" "bis 10:30 belegt: $GRUND"
     kennzahl ausgelassen "{\"grund\": $(print -r -- $GRUND | python3 -c 'import json,sys; print(json.dumps(sys.stdin.read().strip()))')}"
-    push "Design-Rundgang $TAG ausgelassen: bis 10:30 belegt ($GRUND)"
+    info_an_director "Design-Rundgang $TAG ausgelassen: bis 10:30 belegt ($GRUND)"
     exit 0
   fi
   log "Rundgang wartet: $GRUND"
@@ -171,9 +171,9 @@ fi
 # Probelauf: der lokale Stand von $REPO (noch nicht gepushte Commits), sonst origin/main
 if [[ -n $ONLY ]]; then QUELLE=($REPO HEAD); else QUELLE=(origin main); fi
 git -C $STAND fetch -q $QUELLE && git -C $STAND checkout -q --detach -f FETCH_HEAD && git -C $STAND clean -qfdx -e dist ||
-  { log "Stand nicht abrufbar"; notbericht "gescheitert" "git fetch origin main gescheitert"; kennzahl gescheitert; push "Design-Rundgang $TAG gescheitert: Stand nicht abrufbar"; exit 1 }
+  { log "Stand nicht abrufbar"; notbericht "gescheitert" "git fetch origin main gescheitert"; kennzahl gescheitert; info_an_director "Design-Rundgang $TAG gescheitert: Stand nicht abrufbar"; exit 1 }
 COMMIT=$(git -C $STAND rev-parse HEAD)
-( cd $STAND && ./build.sh ) >> $LOG 2>&1 || { log "build.sh gescheitert"; notbericht "gescheitert" "build.sh gescheitert"; kennzahl gescheitert; push "Design-Rundgang $TAG gescheitert: build.sh"; exit 1 }
+( cd $STAND && ./build.sh ) >> $LOG 2>&1 || { log "build.sh gescheitert"; notbericht "gescheitert" "build.sh gescheitert"; kennzahl gescheitert; info_an_director "Design-Rundgang $TAG gescheitert: build.sh"; exit 1 }
 XPI=$(ls -t $STAND/dist/halo-spaces-*.xpi(N) | grep -v -- '-atn\.xpi' | head -1)
 mkdir -p $OUT
 print $COMMIT > $OUT/commit.txt
@@ -277,5 +277,5 @@ fi
 kennzahl fertig "$ZAHLEN"
 KURZ=$(grep -m1 '^Kurz:' $BERICHT | sed 's/^Kurz: *//')
 log "Rundgang: Ende"
-push "Design-Rundgang $TAG: ${KURZ:-siehe Bericht} – Bericht ~/halo-berichte/$TAG-rundgang.md"
+info_an_director "Design-Rundgang $TAG: ${KURZ:-siehe Bericht} – Bericht ~/halo-berichte/$TAG-rundgang.md"
 exit 0

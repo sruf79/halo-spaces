@@ -903,6 +903,16 @@ Antworte danach nur mit „gesendet“ oder „nicht gesendet: <Grund>“." \
   return 1
 }
 
+# Info-Zeile der Läufe an die Sitzung director statt aufs iPhone (Maintainer 29.12.2026, P4 der Wochenrunde: „aufs iPhone nur
+# Anmeldung, Berechtigung, Notfall; die Info-Zeilen der Prüfungen fallen dort weg, die GitHub-Meldungen bleiben“; 30.12.2026
+# Rest von P4). Nur für Aufrufer mit Art info (Nachtlauf-Ausgelassen, CI-Wächter, Wochenprüfung, Rundgang, Tagesroutine);
+# handeln, GitHub-Meldungen, Volldampf und Notfall bleiben bei push(). Kein Ersatzweg aufs iPhone, Fehler stehen wie bei an_neon().
+#   info_an_director <Text> [<Routine>]   Rückgabe wie an_neon(); HALO_PUSH_TROCKEN=1: nur „TROCKEN: an_neon INFO …“
+info_an_director() {
+  local text=$1 routine=${2:-${ZSH_ARGZERO:t:r}}
+  HALO_NEON_SITZUNG=${HALO_INFO_SITZUNG:-director} an_neon "INFO ${text//$'\n'/ }" $routine
+}
+
 # Zähler roter Releases (Maintainer 18.11.2026, ENTSCHEIDUNGEN.md „Rote Änderung auf einen Nebenzweig“: „je öfter ein
 # commit rot wird und je öfter er deswegen auf einem nebenzweig landet, desto höher muss das untersuchende ki-modell
 # sein (inkl. systematic-debugging)“; Ablauf docs/release.md). ~/halo-nacht/rot-zaehler.txt (HALO_ROT_ZAEHLER), eine

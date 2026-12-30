@@ -610,7 +610,7 @@ Commit: $sha „$titel“
   melde "Fehlerkonsole/-protokoll ($quelle): $n Meldung(en), $neu neu, $erg ergänzt"
   # aufs iPhone nur, wenn ein neuer Eintrag entstand (Wiederholungen nur im Board)
   if [[ -z $TROCKEN ]] && (( neu )); then
-    push "Fehlerkonsole/-protokoll: $neu neue(r) Fehler im Board ($sha; kein Rot, Release nicht betroffen)"
+    info_an_director "Fehlerkonsole/-protokoll: $neu neue(r) Fehler im Board ($sha; kein Rot, Release nicht betroffen)"
   fi
   # Board (zeitweise) nicht erreichbar: Exitcode 2 – der Lauf wird im nächsten Durchgang erneut ausgewertet
   # (schon Eingetragenes findet er dann wieder)

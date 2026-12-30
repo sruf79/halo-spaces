@@ -264,7 +264,7 @@ if [[ -z $TROCKEN ]]; then
   if ! GRUND=$(woche_warten $NACHT_BIS $WARTE_GRENZE $DOKU $DOKU_ERSATZ); then
     log "ausgelassen: $GRUND"
     notbericht "ausgelassen" "$GRUND"
-    push "$NAME $TAG ausgelassen: $GRUND"
+    info_an_director "$NAME $TAG ausgelassen: $GRUND"
     exit 0
   fi
 fi
@@ -324,7 +324,7 @@ if [[ -n $DOKU && -z $TROCKEN ]] && (( (DIR_N = $(doku_director_punkte $BERICHT)
     log "Meldung an den director nicht zugestellt ($DIR_N Punkte)"
 fi
 log "Ende"
-push "$NAME $TAG${TROCKEN:+ (Probelauf)}: $(bericht_kurz) – Bericht ~/halo-berichte/$TAG-$BERICHT_NAME.md"
+info_an_director "$NAME $TAG${TROCKEN:+ (Probelauf)}: $(bericht_kurz) – Bericht ~/halo-berichte/$TAG-$BERICHT_NAME.md"
 # Vier-Wochen-Messung (docs/umbau.md, Messplan): am 6.12.2026 zusätzlich der Vergleichsbericht, ohne Sprachmodell
 if [[ $ART == woche && -z $TROCKEN && $TAG == 2026-12-06 ]]; then
   zsh $REPO/tests/vergleich-6-12.sh $REPO >> $LOG 2>&1 || log "FEHLER Vergleichsbericht (tests/vergleich-6-12.sh)"

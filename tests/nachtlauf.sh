@@ -276,7 +276,7 @@ WARTE_GRENZE=$(date -j -v3H -v30M -v0S +%s)
 if ! GRUND=$(nachtlauf_warten $WARTE_GRENZE); then
   log "ausgelassen: $GRUND"
   notbericht "ausgelassen" "$GRUND"
-  push "Nachtlauf $TAG ausgelassen: $GRUND"
+  info_an_director "Nachtlauf $TAG ausgelassen: $GRUND" nachtlauf
   exit 0
 fi
 
@@ -452,5 +452,6 @@ werkzeug_abschluss
 SL=$REPO/tests/sparmodus-luecke.zsh
 [[ -z $TROCKEN && -r $SL ]] && { nohup zsh $SL --schleife $REPO >/dev/null 2>&1 &! } && log "Sparmodus-Lücke: Schleife gestartet (bis 09:00)"
 log "Ende"
-push "Nachtlauf $TAG: $KURZ – Bericht ~/halo-berichte/$TAG-nachtlauf.md"
+# keine Zustellung mehr (Maintainer 30.12.2026, Rest von P4): der Bericht liegt in ~/halo-berichte, der Morgenbrief fasst ihn zusammen
+log "Zusammenfassung (nicht zugestellt): Nachtlauf $TAG: $KURZ"
 exit 0

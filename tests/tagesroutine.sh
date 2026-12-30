@@ -989,7 +989,7 @@ log "Doku-Prüfung: $( source $DOKU_VP; doku_vorziehen $DOKU_WP $REPO $DIR 2>>$L
 if ! arbeitskopie_bereit $WT $PRUEF; then
   log "Arbeitskopie nicht bereit: $AK_INFO – kein Lauf"
   ENDGRUND="Arbeitskopie nicht bereit ($AK_INFO)"; bericht_schreiben "nicht begonnen"
-  push "Tagesroutine $TAG: nicht begonnen, Arbeitskopie nicht bereit ($AK_INFO)" tagesroutine
+  info_an_director "Tagesroutine $TAG: nicht begonnen, Arbeitskopie nicht bereit ($AK_INFO)" tagesroutine
   exit 1
 fi
 log "Arbeitskopie: $AK_INFO"
@@ -1503,7 +1503,7 @@ Schreibe den Plan nach $PLAN und den Abschnitt „$UEB“ nach $PLANMD. Keinen E
     GEPLANT=1 ERLEDIGT_VOR_PLAN=$ERLEDIGT PLAN_STUFEN=$E[NUR_STUFEN]
     if (( PLANRUNDE == 1 )) && [[ -s $RUT_ERG ]]; then
       RUT_INFO=$(head -1 $RUT_ERG); log "Release unter Tage: $RUT_INFO"
-      [[ $RUT_INFO == release\ * ]] && push "Tagesroutine $TAG: Release unter Tage ${${RUT_INFO#release }%% *} veröffentlicht (Nachtlauf ohne Release) – Bericht ~/halo-berichte/$TAG-tagesroutine.md" tagesroutine
+      [[ $RUT_INFO == release\ * ]] && info_an_director "Tagesroutine $TAG: Release unter Tage ${${RUT_INFO#release }%% *} veröffentlicht (Nachtlauf ohne Release) – Bericht ~/halo-berichte/$TAG-tagesroutine.md" tagesroutine
     fi
     (( rc == 9 )) && { PLAN_RUNDEN+="${PLAN_RUNDEN:+
 }- Plan-Runde $PLANRUNDE ($T0, $E[M_KOMPLEX]): Limit erreicht"; ENDGRUND="Limit in der Plan-Runde"; break }
@@ -1660,7 +1660,7 @@ if (( ENTSCHEIDUNG_NOETIG )); then
   push_handeln "Tagesroutine $TAG: $ENTSCHEIDUNG_NOETIG Einträge brauchen eine Entscheidung${DESIGNFRAGEN:+ (dazu $DESIGNFRAGEN Designfragen, schon gemeldet)} – Bericht ~/halo-berichte/$TAG-tagesroutine.md" \
     "Tagesroutine $TAG: $ENTSCHEIDUNG_NOETIG Einträge brauchen eine Entscheidung$(entscheidung_kennungen $ENTSCHEIDUNG_NOETIG $ENTSCHEIDUNG_IDS)${DESIGNFRAGEN:+ (dazu $DESIGNFRAGEN Designfragen, schon gemeldet)} – Bericht ~/halo-berichte/$TAG-tagesroutine.md"
 else
-  push "Tagesroutine $TAG: $ERLEDIGT erledigt, $ZURUECK zurück${DESIGNFRAGEN:+, $DESIGNFRAGEN Designfragen (schon gemeldet)}, Ende: $ENDGRUND – Bericht ~/halo-berichte/$TAG-tagesroutine.md" tagesroutine
+  info_an_director "Tagesroutine $TAG: $ERLEDIGT erledigt, $ZURUECK zurück${DESIGNFRAGEN:+, $DESIGNFRAGEN Designfragen (schon gemeldet)}, Ende: $ENDGRUND – Bericht ~/halo-berichte/$TAG-tagesroutine.md" tagesroutine
 fi
 # Abendlauf des Tageszweigs (Plan Prüfzeit Nr. 4, Fable 4.12.2026 im Auftrag des Maintainers; docs/testrechner.md):
 # einmal nach dem Ende Mac hell und Windows zur Spitze des Tageszweigs, nur vor 22:30, ohne Runner.Worker und mit

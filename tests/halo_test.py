@@ -22308,6 +22308,50 @@ def server_checks(m, results):
             return ok, f"{res} nach der ersten Runde gesendet: {first}, Entwurf danach {res2}, insgesamt gesendet: {len(sent())}"
         check("Testkonto: Später senden mit IMAP „nur als gelöscht markieren“ – die Mail geht genau einmal hinaus, nicht in jeder Runde erneut", send_later_imap_deleted, results)
 
+        def send_later_update_without_restart():
+            # Update ohne Neustart während des Planens: die neue Fassung hat ihre Auftragsliste schon gelesen, die alte schreibt den
+            # Auftrag erst danach (Datei da, Eintrag in SL.jobs fehlt, der Entwurf trägt die Kennung). Gestellt: planen, den Eintrag
+            # aus SL.jobs nehmen, Datei und Entwurf bleiben. Erwartet: die Runde liest die Datei einmal nach, die Mail geht zur
+            # Sendezeit genau einmal hinaus, ohne Neustart (ohne den Fix bliebe sie bis zum Neustart liegen)
+            before = len(servers.smtp.sent)
+            sent = lambda: [g for g in servers.smtp.sent[before:] if "Halo Update" in g[2]]
+            try:
+                res = m.js(later_compose % (ADDON_ID, key) + r"""
+                  const cw = await openCompose("Halo Update");
+                  SL.schedule(cw, new Date(Date.now() + 4000));
+                  const out = { closed: !!(await until(() => cw.closed, 20000)) };
+                  const found = await findDraft("Halo Update");
+                  await bis(() => !SL.busy, "keine Runde von Später senden läuft", 10000);
+                  const job = [...SL.jobs.values()].find(j => j.messageId == found?.messageId) || [...SL.jobs.values()][0];
+                  out.auftrag = !!job;
+                  // Zustand nach dem Update: Auftrag fehlt in der Liste dieser Fassung, die Datei liegt auf der Platte
+                  const id = job?.id;
+                  out.datei = !!id && await IOUtils.exists(SL.path(id, "json"));
+                  SL.jobs.delete(id); SL.reread?.delete(id);
+                  out.gestellt = !SL.jobs.has(id);
+                  const at = SL.scheduledAt(found); await bis(() => Date.now() >= at, "Sendezeit erreicht", 8000);
+                  await bis(() => !SL.busy, "keine Runde von Später senden läuft", 10000);
+                  await SL.check(true);
+                  out.nachRunde1 = SL.jobs.has(id);
+                  return out;""")
+                for _ in range(40):
+                    if sent():
+                        break
+                    time.sleep(0.5)
+                    if sent():
+                        break
+                    # weitere Runden wie der 30-s-Zeitgeber, bis die Mail hinaus ist (nur wenn sie noch nicht draußen ist)
+                    m.js(later_compose % (ADDON_ID, key) + 'await bis(() => !SL.busy, "keine Runde von Später senden läuft", 10000); await SL.check(true); return 1;')
+                first = len(sent())
+                # weitere Runden: nichts darf nachkommen (feste Wartezeit: es soll nichts geschehen; Thunderbird sendet den Postausgang nach rund 1 s)
+                m.js(later_compose % (ADDON_ID, key) + 'await bis(() => !SL.busy, "keine Runde von Später senden läuft", 10000); await SL.check(true); return 1;')
+                time.sleep(6)
+            finally:
+                m.js(later_compose % (ADDON_ID, key) + 'for (const j of [...(SL.jobs?.values() || [])]) await SL.dropJob(j); return await cleanup("Halo Update");')
+            ok = (res.get("closed") and res.get("auftrag") and res.get("datei") and res.get("gestellt") and first == 1 and len(sent()) == 1)
+            return ok, f"{res} nach den Runden gesendet: {first}, insgesamt gesendet: {len(sent())}"
+        check("Testkonto: Später senden – Update ohne Neustart während des Planens (Auftrag nur als Datei, nicht in der Liste dieser Fassung): die Mail geht zur Sendezeit genau einmal hinaus", send_later_update_without_restart, results)
+
         def send_later_like_send():
             # Geplante Mail geht hinaus wie mit „Senden“: Verteilerliste durch ihre Mitglieder ersetzt, fertig getippter, noch nicht
             # übernommener Empfänger dabei, „nur Text“ und Lesebestätigung wie gewählt, Datum = geplante Zeit, nichts Internes

@@ -415,7 +415,7 @@ class EnhancerOberflaeche {
     // Breite der Ansicht am Anfang (mit der Bereiche-Leiste ändert sie sich)
     const gridStart = column ? grid.getBoundingClientRect().width : 0;
     const grow = () => (column ? grid.getBoundingClientRect().width - gridStart : 0);
-    // Fortschritt der Animation (0 → 1); steht vor msgAt und listAt, die ihn lesen
+    // Fortschritt der Animation (0 → 1); steht vor msgAt, das ihn liest
     let k = 0;
     // Leseansicht für den aktuellen Fortschritt k und die aktuelle Breite der
     // Ansicht setzen. Mit der Bereiche-Leiste ruft auch deren Animation das in
@@ -427,20 +427,11 @@ class EnhancerOberflaeche {
       const to = parseFloat(endMsgProp);
       return (Number.isFinite(to) ? from + (to - from) * curve(k) : msgStart + (endMsg - msgStart) * curve(k) - msgExtra) + dazu;
     };
-    // Liste begrenzt (spaces.css hält sie mit max-width auf dem Platz): Ihre Endbreite weicht von der
-    // Anfangsbreite ab. Dann je Bild mitführen wie die Today-Pane (--mt-list-hold), sonst sprang sie
-    // (421 → 460 px), während Ordnerliste und Mail gleiten. Die Variable teilen sich Seitenleiste und Today-Pane:
-    // Wer sie zuerst hält, führt und räumt sie weg (__mcListHold am Element)
-    const listGlide = vertical && threadPane && listStart > 0 && listEnd > 0 && Math.abs(listEnd - listStart) >= 1;
-    // nach dem Ende nicht mehr führen: follow() ruft die Bereiche-Leiste noch einmal nach ende()
-    let listDone = false;
-    const listAt = () => {
-      if (listDone || !listGlide || (threadPane.__mcListHold && threadPane.__mcListHold != "side")) {
-        return;
-      }
-      threadPane.__mcListHold = "side";
-      threadPane.style.setProperty("--mt-list-hold", `${(listStart + (listEnd - listStart) * curve(k)).toFixed(2)}px`);
-    };
+    // Liste begrenzt (spaces.css hält sie mit max-width auf dem Platz): Die Seitenleiste hält sie nicht mehr über
+    // --mt-list-hold fest. Ihre Rasterspalte bekommt in jedem Bild schon min(eigene Breite, max-width nach spaces.css);
+    // eine gleichmäßig geführte Breite blieb dahinter zurück und ließ zwischen Liste und Teiler eine Lücke (gemessen bis
+    // 16 px bei 443 → 460 px, Linux-CI 52844018097). Ohne Halten füllt die Liste ihre Spalte und folgt der Ordnerliste
+    // je Bild. (Die Today-Pane führt die Variable weiter selbst; was „side“ hielt, räumt listFree weg)
     const listFree = () => {
       if (threadPane?.__mcListHold == "side") {
         delete threadPane.__mcListHold;
@@ -471,7 +462,6 @@ class EnhancerOberflaeche {
         }
       }
       grid.style.setProperty(msgProp, `${Math.max(0, msgAt(dazu))}px`);
-      listAt();
     };
     if (top) {
       top.__mcColumnFollow = follow;
@@ -505,7 +495,6 @@ class EnhancerOberflaeche {
         // Rastervariable, damit das letzte Bild genau dem Endwert entspricht (unter
         // Windows ändert sich unterwegs der Zuschlag für die Bildlaufleiste)
         grid.style.setProperty(msgProp, `${Math.max(0, msgAt())}px`);
-        listAt();
       }
     };
     // sichtbarer Fortschritt 0 → 1 vom Anfang zum Ende (für Werte der Toolbar, die mitgleiten)
@@ -538,7 +527,6 @@ class EnhancerOberflaeche {
       ab.__mcMidEnde?.();
       delete ab.__mcMidEnde;
       unfollow();
-      listDone = true;
       listFree();
       inner.forEach(el => (el.style.minWidth = ""));
       pane.style.overflow = "";

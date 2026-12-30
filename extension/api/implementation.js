@@ -3414,9 +3414,11 @@ class CardEnhancer {
             // VgoXU: Mail-Tab mit Leseansicht: die Mailliste schrumpft mit (bis --mt-list-min, 300 px). Nur die
             // Mindestbreite des Fensters rechnet sie ein (give), das automatische Einklappen (__mcLayoutSlack) nicht
             let give = 0;
-            const list = id == "messagePane" && doc == d && d.body?.classList.contains("layout-vertical") ? d.getElementById("threadPane") : null;
+            // (Leseansicht und Liste liegen im Dokument des Mail-Tabs (about:3pane), nicht im Hauptfenster; dort
+            // stehen auch body.layout-vertical und --mt-list-min. Mit dem Hauptfenster gefragt griff das nie: 1500 → 1920 → 1517)
+            const list = id == "messagePane" && doc.body?.classList.contains("layout-vertical") ? doc.getElementById("threadPane") : null;
             if (shown(list)) {
-              const listMin = parseFloat(w.getComputedStyle(d.body).getPropertyValue("--mt-list-min")) || 300;
+              const listMin = parseFloat(doc.defaultView.getComputedStyle(doc.body).getPropertyValue("--mt-list-min")) || 300;
               give = mailSlack(width, min, list.getBoundingClientRect().width, listMin) - Math.max(0, width - min);
               watch.push(list);
             }

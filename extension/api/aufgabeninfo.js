@@ -186,19 +186,19 @@ function taskStage(task) {
   return task.status == "IN-PROCESS" || task.percentComplete > 0 ? 1 : 0;
 }
 
+// Die drei Zustände in der Oberfläche statt Prozent (Maintainer 11.11.2026,
+// Fortschrittsbalken „Durch drei Zustände ersetzen“): [Kennung, Text] je
+// Stufe von taskStage – Karte, Kanban-Spalten, Detailzeile und Menü „Status“
+const TASK_STAGES = [["open", "Open|tasks"], ["progress", "In Progress"], ["done", "Completed"]];
+// abgesagt (und nicht erledigt): steht grau unter Completed (designer
+// 22.12.2026, D5), die gespeicherten Werte bleiben unverändert
+const isTaskCancelled = task => task?.status == "CANCELLED" && !task.isCompleted;
+// Stufe für die Anzeige: Abgesagte zählen zu Completed (taskStage gäbe 0 oder 1)
+const taskShownStage = task => (isTaskCancelled(task) ? 2 : taskStage(task));
+
 // Zustand setzen (auf einer Kopie): geschrieben werden nur erlaubte Werte.
 // „In Arbeit“ behält einen Prozentwert unter 100, sonst 50 % – Thunderbirds
 // Filter erkennt „in Arbeit“ nur an einem Wert über 0
-// Prozentzahl setzen: welche Aufgabe gemeint ist (die beim Öffnen des Felds gewählte, sonst die gewählte)
-// und ob sie noch die gezeigte ist (sonst zeichnet die Detailspalte den Wert der gezeigten Aufgabe neu)
-function pctPlan(v, target, cur) {
-  return {
-    p: Math.max(0, Math.min(100, Math.round(v))),
-    item: target || cur,
-    shown: !target || cur?.hashId == target.hashId,
-  };
-}
-
 function setTaskStage(item, k) {
   if (k == 2) {
     item.isCompleted = true;
@@ -775,6 +775,14 @@ function chatBadgeMany(count) {
   return Number(count) >= 100;
 }
 
+// VgoXU: Spielraum der Mail beim Verkleinern des Fensters: die Leseansicht bis zu ihrer Mindestbreite und die Mailliste
+// (sie schrumpft mit, sobald die Leseansicht auf ihrer Mindestbreite steht) bis zu ihrer eigenen. Ohne die Liste
+// wuchs die Mindestbreite des Fensters mit der breiteren Liste (1500 px: 1500, nach 1920 px: 1518)
+function mailSlack(msgWidth, msgMin, listWidth, listMin) {
+  const ab = (a, b) => Math.max(0, (Number(a) || 0) - (Number(b) || 0));
+  return ab(msgWidth, msgMin) + (listWidth > 0 ? ab(listWidth, listMin) : 0);
+}
+
 // wahr: Taste abbrechen (preventDefault auf keydown, dann kommt kein keypress bei Thunderbirds Tasten an).
 // In Textfeldern tippt die Taste; mit Befehls-, Steuerungs- oder Wahltaste bleibt sie bei Thunderbird
 function strayDeleteKey(event) {
@@ -918,71 +926,24 @@ function hookTaskInfo(win, restorers, solo = null) {
     }
   };
   const isAllDay = item => !!(item.entryDate?.isValid && item.entryDate.isDate) || !!(item.dueDate?.isValid && item.dueDate.isDate);
-  const STATUS = { NONE: "Not Started", "IN-PROCESS": "In Progress", COMPLETED: "Completed", CANCELLED: "Cancelled" };
-  // („NONE“ ist nur der Schlüssel des Menüpunkts, geschrieben wird er nie)
-  const statusOf = item => (item.isCompleted ? "COMPLETED" : item.status == "CANCELLED" ? "CANCELLED" :
-    ["NONE", "IN-PROCESS", "COMPLETED"][taskStage(item)]);
+  // Zeile „Status“: Open / In Progress / Completed, dazu „Cancelled“
+  const statusOf = item => (isTaskCancelled(item) ? 3 : taskStage(item));
+  const STATUS_LABELS = [...TASK_STAGES.map(([, label]) => label), "Cancelled"];
   // Kopfkarte wie eine vergrößerte Karte (K2, Entscheidung des Maintainers
-  // vom 6.11.2026): links der Streifen in Listenfarbe, rechts der
-  // Fortschrittsstrich (farbig von unten, offener Teil fein rot gestrichelt)
-  // mit der Zahl unten links daneben. Der Fortschritt steht nur hier und ist
-  // direkt bedienbar: Strich ziehen bzw. anklicken (5-%-Schritte), Zahl
-  // anklicken zum Eintippen, Pfeiltasten; Rechtsklick auf den Strich: Stufen
-  // und „Cancelled“. Titel und Notiz bleiben Thunderbirds Elemente – Streifen
-  // und Strich liegen darüber und folgen der Höhe der Karte (place)
+  // vom 6.11.2026): links der Streifen in Listenfarbe. Titel und Notiz bleiben
+  // Thunderbirds Elemente – der Streifen liegt darüber und folgt der Höhe der
+  // Karte (place). Kein Fortschrittsstrich und keine Zahl mehr, der Zustand
+  // steht in der Zeile „Status“ (Maintainer 11.11.2026: Fortschrittsbalken
+  // „Durch drei Zustände ersetzen“)
   const detailsEl = doc.getElementById("calendar-task-details");
   const cardBox = doc.getElementById("calendar-task-details-box");
   const stripe = el("div");
   stripe.id = "mcTaskStripe";
-  const bar = el("div");
-  bar.id = "mcTaskProg";
-  bar.tabIndex = 0;
-  bar.setAttribute("role", "slider");
-  bar.setAttribute("aria-label", tr("Progress"));
-  bar.setAttribute("aria-valuemin", "0");
-  bar.setAttribute("aria-valuemax", "100");
-  const fill = el("i");
-  bar.append(fill);
-  const num = el("div");
-  num.id = "mcTaskProgNum";
-  detailsEl?.append(stripe, bar, num);
-  const stepOf = p => (p >= 100 ? "100" : String(Math.min(75, Math.round(p / 25) * 25)));
-  const showPct = p => {
-    fill.style.height = `${p}%`;
-    bar.dataset.step = stepOf(p);
-    bar.setAttribute("aria-valuenow", String(p));
-    num.replaceChildren(String(p), el("small", null, "\u2009%"));
-  };
-  const curPct = item => (item.isCompleted ? 100 : item.percentComplete || 0);
-  const setPct = (v, target = null) => {
-    const cur = tree.currentTask;
-    const { p, item, shown } = pctPlan(v, target, cur);
-    // (Feld bei einer anderen Aufgabe geöffnet: Balken und Zahl zeigen weiter die jetzt gewählte)
-    const paint = q => (shown ? showPct(q) : cur && showPct(curPct(cur)));
-    if (!item || p == curPct(item)) {
-      if (item) {
-        paint(curPct(item));
-      }
-      return;
-    }
-    paint(p);
-    save(it => {
-      setTaskStage(it, p == 100 ? 2 : p ? 1 : 0);
-      if (p > 0 && p < 100) {
-        it.percentComplete = p;
-      }
-    }, null, { target: item }).catch(() => {});
-  };
+  detailsEl?.append(stripe);
   const head = (item, color) => {
     stripe.style.backgroundColor = color;
-    showPct(curPct(item));
-    const canEdit = writable(item);
-    bar.toggleAttribute("data-readonly", !canEdit);
-    num.toggleAttribute("data-readonly", !canEdit);
-    // (Zahl zum Eintippen auch per Tastatur, Name wie der Strich)
-    keyStation(num, canEdit, tr("Progress"));
   };
-  // Streifen, Strich und Zahl an die Karte (Titel samt Notiz) legen
+  // Streifen an die Karte (Titel samt Notiz) legen
   const place = () => {
     if (!detailsEl || !cardBox) {
       return;
@@ -991,91 +952,16 @@ function hookTaskInfo(win, restorers, solo = null) {
     const top = cardBox.getBoundingClientRect();
     const note = doc.documentElement.hasAttribute("mc-task-note") ? frame.getBoundingClientRect() : null;
     const shown = !!tree.currentTask && top.height > 0;
-    for (const e of [stripe, bar, num]) {
-      e.hidden = !shown;
-    }
+    stripe.hidden = !shown;
     if (!shown) {
       return;
     }
     const y0 = top.top - base.top + detailsEl.scrollTop + 16;
     const y1 = Math.max(top.bottom, note?.height ? note.bottom : 0) - base.top + detailsEl.scrollTop - 16;
     const h = Math.max(20, y1 - y0);
-    const left = top.left - base.left + 14, right = base.right - top.right + 16;
+    const left = top.left - base.left + 14;
     Object.assign(stripe.style, { top: `${y0}px`, height: `${h}px`, insetInlineStart: `${left}px` });
-    // (der Strich ist zum Greifen 17 px breit, sichtbar die 5 px in der Mitte)
-    Object.assign(bar.style, { top: `${y0}px`, height: `${h}px`, insetInlineEnd: `${right - 6}px` });
-    Object.assign(num.style, { top: `${y0 + h - 17}px`, insetInlineEnd: `${right + 5 + 14}px` });
   };
-  const fromY = y => {
-    const r = bar.getBoundingClientRect();
-    return Math.round(Math.max(0, Math.min(1, (r.bottom - y) / r.height)) * 20) * 5;
-  };
-  const onBarDown = event => {
-    if (event.button != 0 || bar.hasAttribute("data-readonly")) {
-      return;
-    }
-    event.preventDefault();
-    bar.focus();
-    let p = fromY(event.clientY);
-    showPct(p);
-    const move = e => {
-      p = fromY(e.clientY);
-      showPct(p);
-    };
-    const up = () => {
-      win.removeEventListener("mousemove", move, true);
-      win.removeEventListener("mouseup", up, true);
-      setPct(p);
-    };
-    win.addEventListener("mousemove", move, true);
-    win.addEventListener("mouseup", up, true);
-  };
-  const onBarKey = event => {
-    const item = tree.currentTask;
-    const d = { ArrowUp: 5, ArrowRight: 5, ArrowDown: -5, ArrowLeft: -5 }[event.key];
-    if (!item || !d || bar.hasAttribute("data-readonly")) {
-      return;
-    }
-    event.preventDefault();
-    event.stopPropagation();
-    setPct(Math.round((curPct(item) + d) / 5) * 5);
-  };
-  // (Rechtsklick: Stufen wie bisher und „Cancelled“ – den Status gibt es sonst noch nirgends)
-  const onBarMenu = event => {
-    const item = tree.currentTask;
-    if (!item || bar.hasAttribute("data-readonly")) {
-      return;
-    }
-    event.preventDefault();
-    const pct = curPct(item);
-    openMenu(bar, [
-      ...[0, 25, 50, 75, 100].map(v => ({ label: `${v} %`, type: "radio", checked: pct == v && item.status != "CANCELLED", run: () => setPct(v) })),
-      null,
-      { label: tr("Cancelled"), type: "radio", checked: item.status == "CANCELLED", run: () => save(setTaskCancelled).catch(() => {}) },
-    ]);
-  };
-  const onNum = () => {
-    const item = tree.currentTask;
-    if (!item || num.hasAttribute("data-readonly") || num.querySelector("input")) {
-      return;
-    }
-    editText(num, String(curPct(item)), text => setPct(parseFloat(text) || 0, item), { type: "number", track: false });
-    const input = num.querySelector("input");
-    if (input) {
-      input.min = "0";
-      input.max = "100";
-      input.step = "5";
-    }
-  };
-  bar.addEventListener("mousedown", onBarDown);
-  bar.addEventListener("keydown", onBarKey);
-  bar.addEventListener("contextmenu", onBarMenu);
-  num.addEventListener("click", onNum);
-  const onNumKey = event => keyStationPress(event, num, () => {
-    focusAfter = "num";
-    onNum();
-  });
-  num.addEventListener("keydown", onNumKey);
   const headRO = new win.ResizeObserver(() => place());
   for (const e of [detailsEl, cardBox, frame]) {
     e && headRO.observe(e);
@@ -1083,8 +969,6 @@ function hookTaskInfo(win, restorers, solo = null) {
   restorers.push(() => {
     headRO.disconnect();
     stripe.remove();
-    bar.remove();
-    num.remove();
   });
   const render = () => {
     const item = tree.currentTask;
@@ -1113,7 +997,8 @@ function hookTaskInfo(win, restorers, solo = null) {
       ...group(null, [url ? row("link", "URL", url) : null]),
       ...group("Date & Time", [
         row("calendar", "Start", start?.text),
-        row("clock", "Due", due?.text, (r, v) => v.toggleAttribute("data-overdue", !!due?.past && !item.isCompleted)),
+        // (abgesagt: nie überfällig rot wie auf der Karte, D5)
+        row("clock", "Due", due?.text, (r, v) => v.toggleAttribute("data-overdue", !!due?.past && !item.isCompleted && !isTaskCancelled(item))),
         row("sun", "All Day", allDay),
       ]),
       ...group(null, [
@@ -1128,7 +1013,7 @@ function hookTaskInfo(win, restorers, solo = null) {
       ...group(null, [
         row("star", "Priority", prio >= 1 && prio <= 4 ? tr("High") : prio == 5 ? tr("Medium") : prio >= 6 && prio <= 9 ? tr("Low") : null),
         // Status wie im alten Dialog, erledigt mit Datum („Completed On …“, änderbar)
-        row("status", "Status", tr(STATUS[statusOf(item)])),
+        row("status", "Status", tr(STATUS_LABELS[statusOf(item)])),
         item.isCompleted ? row("done", "Completed On", done?.text) : null,
       ]),
       ...group("Place", [row("location", "Location", item.getProperty("LOCATION"))]),
@@ -1296,6 +1181,9 @@ function hookTaskInfo(win, restorers, solo = null) {
       if (e.disabled) {
         mi.setAttribute("disabled", "true");
       }
+      if (e.cls) {
+        mi.className = e.cls;
+      }
       mi.addEventListener("command", () => e.run());
       menu.append(mi);
     }
@@ -1335,7 +1223,6 @@ function hookTaskInfo(win, restorers, solo = null) {
       // (erst nach dem Speichern: done ist gesetzt, ein weiteres blur speichert nicht noch einmal)
       refocus();
     };
-    // (Prozentzahl nicht: ein Wechsel speichert sie nicht vorab; beim Verlassen gilt sie der Aufgabe, bei der das Feld geöffnet wurde, setPct mit target)
     if (track) {
       editing = { input, hashId: tree.currentTask?.hashId, alive: () => !done && input.isConnected, flush: () => finish(true) };
     }
@@ -1536,9 +1423,9 @@ function hookTaskInfo(win, restorers, solo = null) {
     });
     on("status", r => {
       const cur = statusOf(item);
-      openMenu(r, Object.entries(STATUS).map(([v, label]) => ({ label: tr(label), type: "radio", checked: cur == v,
-        run: () => v != cur && save(it => (v == "CANCELLED" ? setTaskCancelled(it) :
-          setTaskStage(it, ["NONE", "IN-PROCESS", "COMPLETED"].indexOf(v))), null, { occurrence: true }) })));
+      // (grauer Ring je Zustand wie im Menü „Status“ der Liste, designer 22.12.2026, D1)
+      openMenu(r, STATUS_LABELS.map((label, k) => ({ label: tr(label), type: "radio", checked: cur == k, cls: `mc-stage-${k}`,
+        run: () => k != cur && save(it => (k == 3 ? setTaskCancelled(it) : setTaskStage(it, k)), null, { occurrence: true }) })));
     });
     // Anhänge: Klick öffnet (Webseite im Browser, Datei mit ihrem Programm),
     // Rechtsklick bietet „Remove“; „Add Link…“ hängt eine Webseite an wie der Dialog
@@ -1685,7 +1572,7 @@ function hookTaskInfo(win, restorers, solo = null) {
   // Enter oder Esc im Feld, nach dem Menü und nach dem Neuzeichnen, nur wenn er sonst verloren
   // wäre; steht er inzwischen woanders, ist die Bedienung vorbei
   let focusAfter = null;
-  const stationOf = key => (key == "title" ? titleCell : key == "num" ? num :
+  const stationOf = key => (key == "title" ? titleCell :
     box.querySelector(`.mc-ti-row[data-edit][data-icon="${key}"]`));
   function refocus() {
     if (!focusAfter) {

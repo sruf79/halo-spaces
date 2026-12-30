@@ -77,7 +77,7 @@ function hookAppearanceChoice(cw, restorers = null) {
   const list = doc.createXULElement("radiogroup");
   list.id = "mcAppearance";
   list.className = "indent appearance-options mc-appearance-tiles";
-  for (const [value, text, tip] of [["light", tr("Light")], ["dark", tr("Dark")], ["auto", tr("Auto"), tr(IS_MAC ? "Automatic (like macOS)" : "Automatic (like the system)")]]) {
+  for (const [value, text, tip] of [["light", tr("Light")], ["dark", tr("Dark")], ["auto", tr("System"), tr("Same as the system")]]) {
     const item = doc.createXULElement("radio");
     item.id = `mcAppearance-${value}`;
     item.setAttribute("value", value);
@@ -1144,6 +1144,9 @@ function hookPrefLabelColons(cw, restorers = null) {
 const FIELD_SEL = 'input:not([type="checkbox"], [type="radio"], [type="hidden"], [type="button"], [type="submit"], [type="reset"], [type="image"]), menulist, select:not([multiple], [size]), textarea, search-textbox';
 const colonDocs = new Set();
 function colonLabelText(el) {
+  if (el.localName == "moz-input-password" || el.localName == "moz-input-text") {
+    return ["label", el.getAttribute("label")];
+  }
   if (el.localName == "checkbox" || el.localName == "radio") {
     return ["label", el.getAttribute("label")];
   }
@@ -1156,6 +1159,9 @@ function colonLabelText(el) {
   return [null, null];
 }
 function isFieldLabel(el) {
+  if (el.localName == "moz-input-password" || el.localName == "moz-input-text") {
+    return true;
+  }
   const doc = el.ownerDocument;
   const isField = e => !!e && (e.matches(FIELD_SEL) || !!e.firstElementChild?.matches(FIELD_SEL));
   const shown = e => !e.hidden && !e.hasAttribute("hidden") && e.ownerDocument.defaultView?.getComputedStyle(e)?.display != "none";
@@ -1216,7 +1222,7 @@ function fixFieldColons(doc, changed) {
     fixPromptColon(doc, changed);
     return;
   }
-  for (const el of doc.querySelectorAll("label, th, checkbox, radio")) {
+  for (const el of doc.querySelectorAll("label, th, checkbox, radio, moz-input-password, moz-input-text")) {
     if (el.closest("menupopup, menulist, tree, richlistitem, #MsgHeadersToolbar") ||
         (el.localName == "label" && el.parentElement?.closest("checkbox, radio"))) {
       continue;

@@ -40,7 +40,8 @@ function windowProtocol() {
 // neues Feld im Schnellfenster gehört hierher, sonst ginge seine Eingabe
 // verloren (tests/logik/schnellfenster.test.mjs)
 const QUICK_FIELDS = ["title", "location", "notes", "allDay", "startDate", "startTime", "endDate", "endTime",
-  "hasDue", "dueDate", "dueTime", "repeat", "alert", "showAs", "privacy", "priority", "category", "timezone", "calendar"];
+  "hasDue", "dueDate", "dueTime", "repeat", "alert", "showAs", "privacy", "priority", "category", "timezone", "calendar",
+  "notify", "undisclose", "noCounter"];
 function quickFieldState(f) {
   return JSON.stringify(QUICK_FIELDS
     .map(k => (f[k].type == "checkbox" ? f[k].checked : String(f[k].value).trim())));
@@ -200,6 +201,176 @@ function quickCatPick(now, value, max) {
   return now.length < max ? [...now, value] : null;
 }
 
+// Teilnehmer im Schnellfenster, ohne Thunderbirds großes Fenster (RSnwM Teil 5). Personen: Teilnehmer ohne den
+// Organisator selbst (Thunderbirds Fenster führt ihn als ersten Teilnehmer mit)
+const noMailto = id => String(id || "").replace(/^mailto:/i, "").toLowerCase();
+function quickInvitees(attendees, organizer) {
+  const own = noMailto(organizer?.id);
+  return (attendees || []).filter(a => a?.id && noMailto(a.id) != own);
+}
+// Name einer Person in Feld und Rückfrage: Name, sonst Adresse ohne „mailto:“
+function quickPersonName(a) {
+  return String(a?.commonName || "").trim() || String(a?.id || "").replace(/^mailto:/i, "");
+}
+// Versand beim Speichern (designer 22.12.2026, Antwort 1): Rückfrage nur mit Personen, Organisator und
+// „Notify attendees“; sonst speichern ohne Senden. Wird Thunderbird beendet, nie senden und nie fragen
+function quickInviteStep({ people, organizer, notify, quitting }) {
+  return people > 0 && !!organizer && !!notify && !quitting ? "ask" : "none";
+}
+// Rückfrage eines neuen Termins, Einzahl mit dem Namen, Mehrzahl mit der Zahl
+function quickInviteQuestion(people) {
+  return people.length == 1
+    ? tr("Send invitation to {name}?", { name: quickPersonName(people[0]) })
+    : tr("Send invitation to {n} people?", { n: people.length });
+}
+// Antwort der Rückfrage (Knopf wie confirmEx: 0 „Send“, 1 „Cancel“/Escape, 2 „Don’t Send“): „Cancel“ speichert nichts
+// und sendet nichts (zurück ins Schnellfenster mit allen Eingaben)
+function quickInviteAnswer(button) {
+  if (button === 0) {
+    return { save: true, send: true };
+  }
+  return button === 2 ? { save: true, send: false } : { save: false, send: false };
+}
+// Zeiten aus Thunderbirds Fenster „Invite Attendees“ zurück in die Felder (start/end mit year, month, day, hour,
+// minute, isDate, schon in der Zone der Felder). Ganztägig bekommt es das Ende als Folgetag, zieht beim Öffnen einen
+// Tag ab und liefert den letzten Tag zurück (calendar-event-dialog-attendees.js), so wie die Felder ihn zeigen
+// (eintägig: Ende = Beginn)
+function quickInviteTimes(start, end) {
+  if (start.isDate) {
+    const s = new Date(start.year, start.month, start.day);
+    const e = end ? new Date(end.year, end.month, end.day) : s;
+    return { allDay: true, start: s, end: e < s ? s : e };
+  }
+  return { allDay: false, start: wallDate(start), end: wallDate(end || start) };
+}
+// Kalender auf einem Server, der selbst einlädt (RFC 6638; dieselbe Bedingung wie Thunderbirds adaptScheduleAgent)
+function quickServerInvites(calendar) {
+  return calendar?.type == "caldav" && !!calendar.getProperty?.("capabilities.autoschedule.supported");
+}
+// Wird nicht gesendet („Don’t Send“, „Notify attendees“ aus, kein Absender, Thunderbird wird beendet), darf auch der
+// Server nicht einladen: SCHEDULE-AGENT=CLIENT an jedem Teilnehmer außer dem Organisator, wie Thunderbirds
+// adaptScheduleAgent bei „E-Mail-Einladungen bevorzugen“ (überschreibt nur SERVER oder nichts, z. B. nie NONE).
+// Danach stimmt auch der Hinweis „This calendar can’t send invitations.“. Rückgabe: Zahl der gesetzten Teilnehmer
+function quickHoldServerInvites(item, { serverInvites, send }) {
+  if (!serverInvites || send || !item) {
+    return 0;
+  }
+  const own = noMailto(item.organizer?.id);
+  let n = 0;
+  for (const a of item.getAttendees()) {
+    const agent = a.getProperty("SCHEDULE-AGENT");
+    if ((own && noMailto(a.id) == own) || (agent && agent != "SERVER")) {
+      continue;
+    }
+    a.setProperty("SCHEDULE-AGENT", "CLIENT");
+    a.deleteProperty("SCHEDULE-STATUS");
+    a.deleteProperty("SCHEDULE-FORCE-SEND");
+    n++;
+  }
+  return n;
+}
+// adaptScheduleAgent steht in neueren Versionen unter cal.itip, in ESR 153 noch als Funktion im Hauptfenster
+// (calendar-dialog-utils.js); fehlt der Aufruf, erfährt der Server nicht, dass Thunderbird selbst sendet, und bei
+// „E-Mail-Einladungen bevorzugen“ käme die Einladung doppelt (Server und E-Mail)
+function quickScheduleAgentFn(itip, win) {
+  if (typeof itip?.adaptScheduleAgent == "function") {
+    return item => itip.adaptScheduleAgent(item);
+  }
+  return typeof win?.adaptScheduleAgent == "function" ? item => win.adaptScheduleAgent(item) : null;
+}
+// Organisator für den gewählten Kalender: der aus der Teilnehmerwahl; anderer Kalender gewählt, dessen Adresse und
+// Name (wie Thunderbirds Fenster); hatte der Kalender beim Wählen keinen Absender, einer aus dem jetzigen Kalender
+// (make: neuer Teilnehmer), sonst bliebe der Hinweis „can’t send“ stehen. Ohne Adresse beim Kalender: der bisherige
+function quickOrganizerFor(current, calId, calCN, make) {
+  if (!calId || (current && noMailto(calId) == noMailto(current.id))) {
+    return current || null;
+  }
+  const o = current ? current.clone() : make();
+  o.id = String(calId).replace(/^mailto:/i, "");
+  o.commonName = calCN || "";
+  if (!current) {
+    o.isOrganizer = true;
+  }
+  return o;
+}
+// Teilnehmer zum Organisator: stand der bisherige Organisator als Teilnehmer drin (Thunderbirds Fenster führt ihn als
+// ersten mit), steht dort jetzt der neue (gleiche Rolle und Zusage); steht der neue schon drin, fällt der alte weg.
+// Sonst bekäme nach einem Kalenderwechsel die eigene alte Adresse die Einladung
+function quickSwapOrganizer(attendees, before, after) {
+  const list = [...(attendees || [])];
+  const old = noMailto(before?.id), neu = noMailto(after?.id);
+  if (!old || !neu || old == neu) {
+    return list;
+  }
+  const hasNew = list.some(a => noMailto(a?.id) == neu);
+  const out = [];
+  for (const a of list) {
+    if (noMailto(a?.id) != old) {
+      out.push(a);
+    } else if (!hasNew) {
+      const c = a.clone();
+      c.id = after.id;
+      c.commonName = after.commonName || "";
+      out.push(c);
+    }
+  }
+  return out;
+}
+// Zeiten aus „Invite Attendees“ zurück, in der Zone nach der neuen Art des Termins (zoneFor(allDay)): wird „All day“ erst
+// dort abgewählt, gilt schon die gewählte Zone, nicht die eigene des bisher ganztägigen Termins (sonst um den
+// Zonenunterschied verschoben)
+function quickInviteBack(start, end, zoneFor) {
+  const zone = start.isDate ? null : zoneFor(false);
+  return quickInviteTimes(zone ? start.getInTimezone(zone) : start, zone ? end.getInTimezone(zone) : end);
+}
+// Thunderbirds Fenster „Invite Attendees“ (modal; eigene Funktion: der Test ersetzt sie, Marionette schlösse es selbst)
+var quickAttendeesDialog = (w, args) => w.openDialog("chrome://calendar/content/calendar-event-dialog-attendees.xhtml",
+  "_blank", "chrome,titlebar,modal,resizable,centerscreen", args);
+// Rückfrage vor dem Versand (Karte wie die übrigen Rückfragen); Ergebnis wie confirmEx: 0 „Send“, 1 „Cancel“,
+// 2 „Don’t Send“ (eigene Funktion: der Test ersetzt sie, Marionette schlösse den Dialog selbst)
+var confirmInvite = async (win, question, text) => {
+  const P = Services.prompt;
+  const flags = P.BUTTON_POS_0 * P.BUTTON_TITLE_IS_STRING + P.BUTTON_POS_1 * P.BUTTON_TITLE_CANCEL +
+    P.BUTTON_POS_2 * P.BUTTON_TITLE_IS_STRING + P.BUTTON_POS_0_DEFAULT;
+  const result = await P.asyncConfirmEx(win.browsingContext.top, P.MODAL_TYPE_WINDOW, question, text, flags,
+    tr("Send"), null, tr("Don’t Send"), null, false);
+  return result.getProperty("buttonNumClicked");
+};
+// Speichern des Schnellfensters samt Einladungen (eigene Funktion, damit die Logik-Tests es mit Attrappen prüfen).
+// Einladungen nie still (designer 22.12.2026): mit Teilnehmern und „Notify attendees“ vorher fragen. Die Art
+// des Versands geht immer ausdrücklich mit, sonst fragte Thunderbird zusätzlich selbst (Rückfall „USER“).
+// Rückgabe false bei „Cancel“ (nichts gespeichert, nichts gesendet), sonst true
+async function quickSaveItem(w, item, calendar, { event, itip }) {
+  const people = event ? quickInvitees(item.getAttendees(), item.organizer) : [];
+  const step = quickInviteStep({
+    people: people.length, organizer: item.organizer,
+    notify: item.getProperty("X-MOZ-SEND-INVITATIONS") == "TRUE",
+    quitting: Services.startup.shuttingDown || w.closed,
+  });
+  let send = false;
+  if (step == "ask") {
+    let button = 2;
+    try {
+      button = await confirmInvite(w, quickInviteQuestion(people), people.map(quickPersonName).join(", "));
+    } catch (e) {
+      // Rückfrage nicht möglich: speichern, aber nichts senden
+      log("quick create invite prompt error", String(e).slice(0, 160));
+    }
+    const answer = quickInviteAnswer(button);
+    if (!answer.save) {
+      return false;
+    }
+    send = answer.send;
+  }
+  quickScheduleAgentFn(itip, w)?.(item); // (wie Thunderbirds onCommandSave; ESR 153: im Hauptfenster)
+  // Server, die selbst einladen: ohne Versand auch dort keine Einladung (sonst ginge sie trotz „Don’t Send“,
+  // ausgeschaltetem „Notify attendees“ oder fehlendem Absender hinaus)
+  quickHoldServerInvites(item, { serverInvites: quickServerInvites(calendar), send });
+  await w.doTransaction("add", item, calendar, null, null,
+    { responseMode: send ? Ci.calIItipItem.AUTO : Ci.calIItipItem.NONE });
+  return true;
+}
+
 // Zeile „Time Zone“ im Schnellfenster (Einstellungen › Calendar „Time zone support“). Ohne eigene Wahl
 // gilt Thunderbirds gemerktes Häkchen „Show Time Zones“ aus dem großen Termin-Fenster, sonst aus
 const TIMEZONE_PREF = "extensions.mailcards.timezoneSupport";
@@ -234,6 +405,30 @@ function agendaNowIndex(list, now) {
   return last;
 }
 
+// Today-Pane: Datum bleibt oben stehen, der nächste Tag schiebt es hinaus (legt die Schiebelogik fest, auch für den
+// Monatsnamen der Monatsansicht). Das Datum klebt per position: sticky in der ersten Zeile des Tages; damit es bis zum
+// Ende des Tages mitgeht, reicht diese Zeile unsichtbar bis zur Unterkante der letzten Zeile des Tages (CSS
+// --mc-day-rest, mit gleich großem negativem Rand: nichts verschiebt sich). Hier nur, wie weit: je Zeile (in
+// Reihenfolge) { head: Zeile zeigt das Datum, bottom: Unterkante, rest: jetziger Wert } → neuer Wert je Zeile, 0 für
+// alle ohne Datum und für Tage mit nur einer Zeile
+function agendaDayRests(rows) {
+  const out = rows.map(() => 0);
+  for (let i = 0; i < rows.length; i++) {
+    if (!rows[i].head) {
+      continue;
+    }
+    let j = i;
+    while (j + 1 < rows.length && !rows[j + 1].head) {
+      j++;
+    }
+    if (j > i) {
+      const own = rows[i].bottom - (rows[i].rest || 0);
+      out[i] = Math.max(0, Math.round((rows[j].bottom - own) * 100) / 100);
+    }
+  }
+  return out;
+}
+
 // Vor welchem Eintrag einer Tagesliste der vorläufige Termin steht: vor dem ersten mit Uhrzeit,
 // der nicht als Leiste in einer Spur liegt (mehrtägige stehen oben, auch mit Uhrzeit)
 function ghostBefore(items) {
@@ -244,6 +439,40 @@ function ghostBefore(items) {
     const occ = x.firstElementChild?.occurrence;
     return occ && !(occ.startDate || occ.entryDate)?.isDate;
   }) || null;
+}
+
+// Senkrechte Lage des Schnellfensters neben dem vorläufigen Termin (Bildschirmpunkte): wie Apple Kalender
+// sitzt die Spitze auf der Mitte der Titelzeile, der obere Fensterrand also bei Mitte des Termins − Rand (--mc-rim)
+// − Mitte der Titelzeile (ab Oberkante der Karte); ohne bekannte Titelmitte senkrecht mittig wie zuvor
+// (geschätzte Titelmitte bis zum ersten Messen: Innenabstand 12 + Umschalter 30 + Abstand 8 + halbe Titelzeile 23)
+const QUICK_TITLE_MID = 73;
+function quickSideY(cellMid, height, rim, titleMid) {
+  return titleMid > 0 ? cellMid - rim - titleMid : cellMid - height / 2;
+}
+
+// Nach dem Aufklappen: wächst nach unten; passt das größere Fenster unten nicht mehr, rückt es um das Fehlende
+// nach oben, höchstens bis zur Oberkante
+function quickGrowY(y, height, top, bottom) {
+  return y + height > bottom ? Math.max(top, bottom - height) : y;
+}
+
+// Senkrechte Lage beim Öffnen, wenn unten Platz für eine größere Höhe (room, Linux: aufgeklappt) frei bleiben soll:
+// zuerst mit room in den Rahmen (spanY(size) → [oben, unten]); hebt das Freihalten das Fenster so weit, dass die
+// Spitze (am Rand edge vor den Ecken begrenzt) den Termin (cellMid) nicht mehr erreicht, nur so weit oben, dass sie
+// ihn noch erreicht, und dann mit der eigenen Höhe in den Rahmen (Aufklappen rückt danach nach, quickGrowY)
+function quickRoomY(y, height, room, spanY, cellMid, rim, edge) {
+  const fit = (v, size, lo, hi) => (hi - lo >= size ? Math.max(lo, Math.min(v, hi - size)) : lo);
+  const held = fit(y, room, ...spanY(room));
+  if (room <= height) {
+    return held;
+  }
+  return fit(Math.max(held, cellMid - height + rim + edge), height, ...spanY(height));
+}
+
+// Voller Tag: so weit muss die Liste des Tages rollen, damit der vorläufige Termin ganz zu sehen ist
+// (0: schon sichtbar; höher als die Liste: bis zu seiner Oberkante)
+function ghostScrollBy(ghost, box) {
+  return ghost.bottom > box.bottom + 0.5 ? Math.ceil(Math.min(ghost.bottom - box.bottom, ghost.top - box.top)) : 0;
 }
 
 // Neuer Termin bzw. neue Aufgabe vom Kalender abgelehnt (z. B. Schreibrecht auf
@@ -428,6 +657,15 @@ class EnhancerKalender {
       f.main = el("div", { class: "mc-qc-main" }, el("div", { class: "mc-qc-card mc-qc-titlecard" }, f.title), f.time);
       f.location = el("input", { class: "mc-qc-card mc-qc-field mc-ev-only", type: "text", placeholder: tr("Add Location") });
       f.invitees = el("button", { type: "button", class: "mc-qc-card mc-qc-field mc-qc-placeholder mc-ev-only" }, tr("Add Invitees…"));
+      // Einladungs-Einstellungen unter „Add Invitees…“, nur mit Teilnehmern (designer 20.12.2026, Punkt 1 c)
+      f.notify = el("input", { type: "checkbox" });
+      f.undisclose = el("input", { type: "checkbox" });
+      f.noCounter = el("input", { type: "checkbox" });
+      f.inviteNote = el("div", { class: "mc-qc-invnote" }, tr("This calendar can’t send invitations."));
+      const option = (input, label) => el("label", { class: "mc-qc-invopt" }, input, el("span", {}, label));
+      f.inviteOpts = el("div", { class: "mc-qc-card mc-qc-invopts mc-ev-only" },
+        option(f.notify, tr("Notify attendees")), option(f.undisclose, tr("Separate invitation per attendee")),
+        option(f.noCounter, tr("Disallow counter proposals")), f.inviteNote);
       f.calendar = el("select", { class: "mc-qc-calsel" });
       f.calCard = el("div", { class: "mc-qc-card mc-qc-field mc-qc-calcard" }, f.calendar);
       // Kategorien: Karte unter der Kalenderwahl, nur aufgeklappt. Der Wert liegt als Text in einem versteckten
@@ -442,7 +680,7 @@ class EnhancerKalender {
       f.del = el("button", { type: "button", class: "mc-qc-btn mc-qc-delete" }, tr("Delete"));
       const root = el("div", { class: "mc-qc" },
         el("div", { class: "mc-qc-seg" }, f.segEvent, f.segTask),
-        f.main, f.location, f.invitees, f.calCard, f.catCard, f.notes,
+        f.main, f.location, f.invitees, f.inviteOpts, f.calCard, f.catCard, f.notes,
         el("div", { class: "mc-qc-footer" }, f.del),
       );
       panel.append(root);
@@ -487,6 +725,7 @@ class EnhancerKalender {
         updateColor();
         updatePrivacy();
         updateCategory();
+        updateInvite();
       };
       const selectedCalendar = () => cal.manager.getCalendarById(f.calendar.value);
       // Zeitzone: eigene Zone, zuletzt benutzte, „Other…“ (Thunderbirds Auswahl). Die Felder Starts/Ends
@@ -499,7 +738,7 @@ class EnhancerKalender {
         }
         return z;
       };
-      const eventZone = () => (root.hasAttribute("data-tz") && !f.allDay.checked && zones.get(f.timezone.value)) || cal.dtz.defaultTimezone;
+      const eventZone = (allDay = f.allDay.checked) => (root.hasAttribute("data-tz") && !allDay && zones.get(f.timezone.value)) || cal.dtz.defaultTimezone;
       panel.__mcZoneId = () => eventZone().tzid;
       // Sichtbarkeit nur, soweit der Kalender sie kann (wie Thunderbirds Fenster)
       const updatePrivacy = () => {
@@ -531,6 +770,47 @@ class EnhancerKalender {
         f.catText.textContent = list.length ? list.join(", ") : tr("Add Category");
         f.catBtn.toggleAttribute("data-empty", !list.length);
       };
+      // Teilnehmer: das Feld zeigt die Namen, darunter die Einladungs-Einstellungen. Senden kann nur ein Kalender mit
+      // E-Mail-Identität (dann gibt es einen Organisator); sonst bleiben die Teilnehmer, und die Karte sagt es
+      const inviteOrganizer = () => {
+        const att = panel.__mcAtt;
+        if (!att?.attendees?.length) {
+          return null;
+        }
+        // anderer Kalender gewählt: Organisator wie in Thunderbirds Fenster nachziehen; hatte der Kalender beim
+        // Wählen keinen Absender, aus dem jetzigen bilden
+        const c = selectedCalendar();
+        const make = () => new (ChromeUtils.importESModule("resource:///modules/CalAttendee.sys.mjs").CalAttendee)();
+        try {
+          return quickOrganizerFor(att.organizer, c?.getProperty("organizerId"), c?.getProperty("organizerCN"), make);
+        } catch (e) {
+          log("quick create organizer error", String(e).slice(0, 160));
+          return att.organizer || null;
+        }
+      };
+      // Teilnehmer zum jetzigen Kalender: eigene alte Adresse nach einem Kalenderwechsel durch die neue ersetzt
+      const inviteList = () => {
+        const att = panel.__mcAtt;
+        const organizer = inviteOrganizer();
+        return { organizer, attendees: quickSwapOrganizer(att?.attendees, att?.organizer, organizer) };
+      };
+      const updateInvite = () => {
+        const att = inviteList();
+        const people = quickInvitees(att.attendees, att.organizer);
+        root.toggleAttribute("data-invitees", people.length > 0);
+        f.invitees.textContent = people.length ? people.map(quickPersonName).join(", ") : tr("Add Invitees…");
+        f.invitees.classList.toggle("mc-qc-placeholder", !people.length);
+        const can = !!(att.organizer && selectedCalendar()?.getProperty("imip.identity"));
+        f.notify.disabled = !can;
+        f.notify.checked = can && !!panel.__mcNotifyWant;
+        f.undisclose.disabled = !f.notify.checked;
+        f.inviteNote.hidden = can || !people.length;
+      };
+      panel.__mcUpdateInvite = updateInvite;
+      f.notify.addEventListener("change", () => {
+        panel.__mcNotifyWant = f.notify.checked;
+        updateInvite();
+      });
       const updateColor = () => {
         root.style.setProperty("--mc-qc-color", color(selectedCalendar()));
         panel.__mcGhost?.style.setProperty("--mc-ghost-color", color(selectedCalendar()));
@@ -600,7 +880,8 @@ class EnhancerKalender {
         values: Object.fromEntries(QUICK_FIELDS.map(k => [k, f[k].type == "checkbox" ? f[k].checked : f[k].value])),
         exact: [f.startDate.__mcExact, f.endDate.__mcExact],
         custom: [f.repeat, f.alert].map(x => customOption(x).textContent),
-        state: Object.fromEntries(["__mcRecurrence", "__mcAlertSpec", "__mcParsed", "__mcManualTime", "__mcDefaults", "__mcKeep"].map(k => [k, panel[k]])),
+        state: Object.fromEntries(["__mcRecurrence", "__mcAlertSpec", "__mcParsed", "__mcManualTime", "__mcDefaults", "__mcKeep",
+          "__mcAtt", "__mcNotifyWant"].map(k => [k, panel[k]])),
         attributes: ["data-expanded", "data-allday", "data-due", "data-due-notime", "data-tz"].filter(a => root.hasAttribute(a)),
         opened: panel.__mcOpened,
         uid: panel.__mcUid || cal.getUUID(),
@@ -632,6 +913,7 @@ class EnhancerKalender {
           });
           from.attributes.forEach(a => root.toggleAttribute(a, true));
           panel.__mcSetLastStart(when(f.startDate, f.startTime));
+          updateInvite();
           updateSummary();
         } else if (from.literal) {
           // abgelehnte Aufgabe aus der Zeile „New Task“: Titel wie getippt, keine Zeiterkennung
@@ -1005,6 +1287,7 @@ class EnhancerKalender {
       for (const seg of [f.segEvent, f.segTask]) {
         seg.addEventListener("click", () => {
           if (state.mode == "task" && panel.__mcGhost) {
+            panel.__mcUnscroll?.();
             panel.__mcGhost.remove();
             panel.__mcGhost = null;
             panel.removeAttribute("mc-tip");
@@ -1018,6 +1301,8 @@ class EnhancerKalender {
       const expand = () => {
         root.toggleAttribute("data-expanded", true);
         f.summary.setAttribute("aria-expanded", "true");
+        // neben dem vorläufigen Termin: Lage und Spitze für die neue Höhe (openQuickCreate)
+        panel.__mcReflow?.();
       };
       f.summary.addEventListener("click", expand);
       f.summary.addEventListener("keydown", e => (e.key == "Enter" || e.key == " ") && expand());
@@ -1061,6 +1346,7 @@ class EnhancerKalender {
       f.calendar.addEventListener("change", updateColor);
       f.calendar.addEventListener("change", updatePrivacy);
       f.calendar.addEventListener("change", updateCategory);
+      f.calendar.addEventListener("change", updateInvite);
       for (const input of [f.showAs, f.privacy, f.priority]) {
         input.addEventListener("change", updateSummary);
       }
@@ -1245,9 +1531,15 @@ class EnhancerKalender {
         // (Hinweis zur wieder geöffneten Eingabe: mit ihr weg, ein neuer Versuch meldet sich selbst)
         panel.__mcFailed?.();
         panel.__mcFailed = null;
-        if (!panel.__mcDone && !untouched) {
+        const saving = !panel.__mcDone && !untouched;
+        if (saving) {
           save();
+        } else {
+          // verworfen: die für den vorläufigen Termin gerollte Liste des Tages zurück
+          panel.__mcUnscroll?.();
         }
+        panel.__mcUnscroll = null;
+        panel.__mcReflow = null;
         panel.__mcDone = true;
         panel.removeAttribute("mc-tip");
         const ghost = panel.__mcGhost;
@@ -1396,6 +1688,25 @@ class EnhancerKalender {
             item.setProperty("LOCATION", loc);
           }
           item.setProperty("TRANSP", f.showAs.value);
+          // Teilnehmer und Einladungs-Einstellungen wie Thunderbirds saveItem (calendar-item-iframe.js)
+          const att = inviteList();
+          if (att.attendees.length) {
+            if (att.organizer) {
+              item.organizer = att.organizer;
+            }
+            for (const a of att.attendees) {
+              item.addAttendee(a.clone());
+            }
+            if (!f.notify.disabled) {
+              item.setProperty("X-MOZ-SEND-INVITATIONS", f.notify.checked ? "TRUE" : "FALSE");
+            }
+            if (!f.undisclose.disabled) {
+              item.setProperty("X-MOZ-SEND-INVITATIONS-UNDISCLOSED", f.undisclose.checked ? "TRUE" : "FALSE");
+            }
+            if (f.noCounter.checked) {
+              item.setProperty("X-MICROSOFT-DISALLOW-COUNTER", "TRUE");
+            }
+          }
           if (!plain && f.repeat.value == "CUSTOM" && panel.__mcRecurrence) {
             const info = panel.__mcRecurrence.clone();
             info.item = item;
@@ -1456,7 +1767,13 @@ class EnhancerKalender {
         const adding = new Promise(resolve => (added = resolve));
         panel.__mcAdding = adding;
         try {
-          await w.doTransaction("add", item, calendar, null, null);
+          if (!await quickSaveItem(w, item, calendar, { event: state.mode == "event", itip: cal.itip })) {
+            // „Cancel“: nichts gespeichert, nichts gesendet, zurück ins Schnellfenster mit allen Eingaben
+            if (panel.isConnected && !w.closed && panel.state == "closed") {
+              reopenWith(input);
+            }
+            return;
+          }
         } catch (e) {
           log("quick create add error", String(e).slice(0, 160));
           failed = true;
@@ -1476,11 +1793,12 @@ class EnhancerKalender {
       // schon wieder benutztem Schnellfenster und bei Servern ohne
       // Zwischenspeicher (dort öffnet Thunderbird selbst ein Fehlerfenster, das
       // das Schnellfenster gleich wieder schlösse)
+      const reopenWith = input => {
+        const { anchor: at, preset: from } = input.opened;
+        this.openQuickCreate(w, input.mode, at?.isConnected ? at : null, from, input);
+      };
       const rejected = (title, calendar, input, retry, tab) => {
-        const reopen = () => {
-          const { anchor: at, preset: from } = input.opened;
-          this.openQuickCreate(w, input.mode, at?.isConnected ? at : null, from, input);
-        };
+        const reopen = () => reopenWith(input);
         const active = Services.focus.activeWindow;
         const here = (!active || active == w) && w.document.getElementById("tabmail")?.currentTabInfo == tab;
         const ownDialog = calendar.type == "caldav" && !calendar.getProperty("cache.enabled");
@@ -1491,26 +1809,59 @@ class EnhancerKalender {
         reopen();
         panel.__mcFailed = showSaveFailed(w, title, calendar);
       };
-      // Teilnehmer: vorerst Thunderbirds großes Fenster mit allem Eingegebenen
-      // (dort angelegt, hier nicht noch einmal)
-      const more = () => {
-        const { item, calendar } = buildItem();
+      // Teilnehmer: Thunderbirds Fenster „Invite Attendees“ (mit Verfügbarkeit) über dem Schnellfenster, das offen
+      // bleibt und nichts verliert (designer 22.12.2026, Antwort 6); das große Termin-Fenster öffnet nicht mehr
+      const openInvitees = () => {
+        const { item, calendar } = buildItem({ plain: true });
         if (!calendar) {
           return;
         }
-        panel.__mcDone = true;
-        panel.hidePopup();
+        // (zum jetzigen Kalender: Organisator und eigene Adresse nach einem Kalenderwechsel schon nachgezogen)
+        const att = panel.__mcAtt ? inviteList() : null;
+        panel.setAttribute("noautohide", "true");
         try {
-          if (state.mode == "task") {
-            w.createTodoWithDialog(calendar, null, null, item);
-          } else {
-            w.createEventWithDialog(calendar, null, null, null, item);
-          }
+          quickAttendeesDialog(w, {
+            // (ganztägig: Ende als Folgetag wie in Thunderbirds editAttendees, buildItem rechnet es schon so)
+            startTime: item.startDate.clone(), endTime: item.endDate.clone(),
+            displayTimezone: root.hasAttribute("data-tz"),
+            attendees: (att?.attendees || []).map(a => a.clone()),
+            organizer: att?.organizer?.clone() || null,
+            calendar, item,
+            onOk: (attendees, organizer, start, end) => {
+              const before = JSON.stringify((att?.attendees || []).map(a => a.id));
+              panel.__mcAtt = attendees?.length ? { attendees, organizer: organizer || null } : null;
+              panel.__mcTouched ||= JSON.stringify((attendees || []).map(a => a.id)) != before;
+              // im Fenster geänderte Zeit übernehmen (Felder in der Zone des Termins)
+              if (start && end) {
+                const t = quickInviteBack(start, end, eventZone);
+                const was = quickFieldState(f);
+                f.allDay.checked = t.allDay;
+                root.toggleAttribute("data-allday", t.allDay);
+                if (t.allDay) {
+                  // (Uhrzeiten bleiben für das Zurückschalten stehen)
+                  f.startDate.value = dateValue(t.start);
+                  f.endDate.value = dateValue(t.end);
+                } else {
+                  setWhen(f.startDate, f.startTime, t.start);
+                  setWhen(f.endDate, f.endTime, t.end);
+                }
+                if (quickFieldState(f) != was) {
+                  // von Hand gewählte Zeit: die Erkennung im Titel ändert sie nicht mehr
+                  panel.__mcManualTime = true;
+                  panel.__mcSetLastStart(when(f.startDate, f.startTime));
+                }
+              }
+              updateInvite();
+              updateSummary();
+            },
+          });
         } catch (e) {
-          log("quick create dialog error", String(e).slice(0, 160));
+          log("quick create attendees error", String(e).slice(0, 160));
+        } finally {
+          panel.removeAttribute("noautohide");
         }
       };
-      f.invitees.addEventListener("click", more);
+      f.invitees.addEventListener("click", openInvitees);
       // „Delete“: verwerfen, nichts anlegen
       const discard = () => {
         panel.__mcDone = true;
@@ -1569,6 +1920,12 @@ class EnhancerKalender {
     f.privacy.value = "PUBLIC";
     f.priority.value = "0";
     f.category.value = "";
+    // Teilnehmer: keine; Einladungs-Einstellungen wie Thunderbirds Fenster vorbelegt
+    panel.__mcAtt = null;
+    panel.__mcNotifyWant = Services.prefs.getBoolPref("calendar.itip.notify", true);
+    f.undisclose.checked = Services.prefs.getBoolPref("calendar.itip.separateInvitationPerAttendee", false);
+    f.noCounter.checked = false;
+    panel.__mcUpdateInvite();
     root.toggleAttribute("data-tz", timezoneSupport());
     panel.__mcFillZones();
     // Tag: in der Today-Pane der dort gewählte Tag, sonst heute; Beginn zur
@@ -1632,9 +1989,11 @@ class EnhancerKalender {
     const bounds = quickBounds(w, Services.appinfo.OS, Services.appinfo.OS == "Linux" ? windowProtocol() : "");
     const screenRight = bounds.left + bounds.width;
     panel.__mcPlaced = null;
+    panel.__mcReflow = null;
     // wie Apple Kalender: Doppelklick legt sofort sichtbar einen vorläufigen
     // Termin „New Event“ im Tag an (in der Farbe des Kalenders, kein echter
     // Termin bis „Add“); der Dialog zeigt mit einer Spitze darauf
+    panel.__mcUnscroll?.();
     panel.__mcGhost?.remove();
     panel.__mcGhost = null;
     const ghostCell = mode == "event" && preset?.at?.rect && preset.at.cell?.isConnected ? preset.at.cell : null;
@@ -1675,6 +2034,23 @@ class EnhancerKalender {
         }
         if (li.isConnected) {
           panel.__mcGhost = li;
+          // voller Tag: liegt der vorläufige Termin unter dem sichtbaren Teil der Liste, nur die Liste dieses Tages
+          // so weit rollen, dass er ganz zu sehen ist (kein scrollIntoView: das rollte auch die Ansicht); der Stand
+          // kommt beim Verwerfen zurück
+          const box = ghostCell.localName == "calendar-month-day-box" ? li.closest(".calendar-month-day-box-scroll") : null;
+          if (box) {
+            const need = ghostScrollBy(li.getBoundingClientRect(), box.getBoundingClientRect());
+            if (need > 0) {
+              const was = box.scrollTop;
+              box.scrollTop = was + need;
+              panel.__mcUnscroll = () => {
+                panel.__mcUnscroll = null;
+                if (box.isConnected) {
+                  box.scrollTop = was;
+                }
+              };
+            }
+          }
         }
       } catch (e) {
         log("quick ghost error", e);
@@ -1708,33 +2084,46 @@ class EnhancerKalender {
       };
       const toRightOfCell = clickCell.left + clickCell.width / 2 < w.mozInnerScreenX + w.innerWidth / 2;
       const fit = (v, size, lo, hi) => (hi - lo >= size ? Math.max(lo, Math.min(v, hi - size)) : lo);
+      // senkrechter Rahmen: im Fenster und auf dem Bildschirm, passt das Fenster dort nicht, nur auf dem Bildschirm
+      const spanY = size => {
+        const top = Math.max(w.mozInnerScreenY, bounds.top) + 8;
+        const bottom = Math.min(w.mozInnerScreenY + w.innerHeight, bounds.top + bounds.height) - 8;
+        return bottom - top >= size ? [top, bottom] : [bounds.top + 8, bounds.top + bounds.height - 8];
+      };
+      // Spitze genau auf der senkrechten Mitte des Termins (am Rand begrenzt: die
+      // 24 px breite Spitze samt weichem Ansatz bleibt neben den runden Ecken)
+      const tipFor = (cell, y, height, rim) => Math.round(Math.max(TIP_EDGE, Math.min(height - 2 * rim - TIP_EDGE, cell.top + cell.height / 2 - y - rim)));
+      // Linux: moveTo kommt dort sichtbar verspätet an (siehe unten), darum schon beim Öffnen unten Platz für
+      // das aufgeklappte Fenster frei halten (Höhe vom letzten Aufklappen); sonst nur die zugeklappte Höhe
+      const roomFor = height => Math.max(height, ghost && Services.appinfo.OS == "Linux" ? panel.__mcHeightOpen || 0 : 0);
       const place = height => {
         // (die Spurenlogik kann den vorläufigen Termin nach dem ersten Messen verschieben: jedes Mal neu lesen)
         const cell = ghostRect() || clickCell;
         const winL = w.mozInnerScreenX;
-        const winT = w.mozInnerScreenY;
         const scrL = bounds.left;
-        const scrT = bounds.top;
         const left = Math.max(winL, scrL) + 8;
         const right = Math.min(winL + w.innerWidth, scrL + bounds.width) - 8;
-        const top = Math.max(winT, scrT) + 8;
-        const bottom = Math.min(winT + w.innerHeight, scrT + bounds.height) - 8;
         const toRight = ghost ? toRightOfCell : cell.left + cell.width / 2 < winL + w.innerWidth / 2;
         // (mit Spitze: das Panel ist um sie breiter und berührt den Termin fast)
         const rim = ghost ? rimOf() : 0;
         const pw = ghost ? PANEL_W + TIP + rim : PANEL_W;
         const gap = ghost ? 2 : 6;
         const x = toRight ? cell.left + cell.width + gap : cell.left - gap - pw;
-        const y = cell.top + cell.height / 2 - height / 2;
+        // mit Spitze: Spitze auf Höhe der Titelzeile (gemessen beim letzten Öffnen, sonst geschätzt), ohne mittig
+        const y = quickSideY(cell.top + cell.height / 2, height, rim, ghost ? panel.__mcTitleMid || QUICK_TITLE_MID : 0);
+        const room = roomFor(height);
         const placed = {
           x: Math.round(right - left >= pw ? fit(x, pw, left, right) : fit(x, pw, scrL + 8, scrL + bounds.width - 8)),
-          y: Math.round(bottom - top >= height ? fit(y, height, top, bottom) : fit(y, height, scrT + 8, scrT + bounds.height - 8)),
+          y: Math.round(quickRoomY(y, height, room, spanY, cell.top + cell.height / 2, rim, TIP_EDGE)),
           side: toRight ? "right" : "left",
         };
-        // Spitze genau auf der senkrechten Mitte des Termins (am Rand begrenzt: die
-        // 24 px breite Spitze samt weichem Ansatz bleibt neben den runden Ecken)
-        placed.tip = Math.round(Math.max(TIP_EDGE, Math.min(height - 2 * rim - TIP_EDGE, cell.top + cell.height / 2 - placed.y - rim)));
+        placed.tip = tipFor(cell, placed.y, height, rim);
         return placed;
+      };
+      // Mitte der Titelzeile ab Oberkante der Karte (nur messbar, solange das Fenster offen ist)
+      const titleMid = () => {
+        const t = f.title.getBoundingClientRect(), c = root.getBoundingClientRect();
+        return t.height && c.height ? t.top + t.height / 2 - c.top : 0;
       };
       // Höhe erst nach dem Öffnen bekannt: mit der Höhe vom letzten Mal öffnen
       // (meist dieselbe), unsichtbar, bis die echte gemessen und das Fenster
@@ -1776,6 +2165,10 @@ class EnhancerKalender {
         if (height) {
           panel.__mcHeight = height;
         }
+        if (ghost) {
+          // wie die Höhe für das nächste Öffnen merken (dann sitzt das Fenster gleich richtig)
+          panel.__mcTitleMid = titleMid() || panel.__mcTitleMid;
+        }
         const again = height ? place(height) : at;
         if ((again.x != at.x || again.y != at.y) && !reopened && Services.appinfo.OS != "Darwin") {
           // beim ersten Öffnen (noch keine Höhe vom letzten Mal) nicht nachrücken: unter Linux kam moveTo sichtbar
@@ -1809,6 +2202,31 @@ class EnhancerKalender {
         tipAt(again);
         w.requestAnimationFrame(() => w.requestAnimationFrame(reveal));
         w.setTimeout(reveal, 200); // (verdecktes Fenster: ohne Bilder)
+      };
+      // Aufklappen (Zeile mit Datum und Uhrzeit): das Fenster wächst nach unten; fehlt unten Platz, rückt es um das
+      // Fehlende nach oben und die Spitze um denselben Betrag nach unten, im selben Bild (Höhe aus der Karte gelesen,
+      // nicht aus dem Fenster: dessen Größe folgt erst später) – die Spitze bleibt auf dem Termin
+      panel.__mcReflow = () => {
+        if (!ghost || panel.__mcGhost != ghost || panel.state != "open" || panel.__mcReopen) {
+          return;
+        }
+        const rim = rimOf();
+        const card = root.getBoundingClientRect().height;
+        if (!card) {
+          return;
+        }
+        const height = Math.round(card + 2 * rim);
+        if (root.hasAttribute("data-expanded")) {
+          panel.__mcHeightOpen = height;
+        }
+        const y = Math.round(quickGrowY(at.y, height, ...spanY(height)));
+        if (y != at.y) {
+          at = { ...at, y };
+          panel.__mcPlaced = at;
+          panel.moveTo(at.x, at.y);
+        }
+        at.tip = tipFor(ghostRect() || clickCell, at.y, height, rim);
+        tipAt(at);
       };
       panel.addEventListener("popupshown", panel.__mcReplace);
       panel.openPopupAtScreen(at.x, at.y, false);
@@ -1953,8 +2371,37 @@ class EnhancerKalender {
     // umbrechen, Zusatz „in 2 hr“ kommt dazu): dann rutschte der Tag um eine
     // Zeile nach unten bzw. die Liste stand nicht mehr am Ende – nach jeder
     // Größenänderung einer Zeile neu ausrichten, solange niemand gescrollt hat
-    const pinRo = w.ResizeObserver ? new w.ResizeObserver(() => pinned && scrollToAnchor()) : null;
+    // Datum bleibt oben stehen (agendaDayRests): nach jedem Einfügen und jeder Größenänderung einer Zeile die Länge des
+    // Tages neu setzen. Nur bei Änderung schreiben, sonst meldete der ResizeObserver endlos; versteckte Liste: nichts
+    const dayRests = () => {
+      const lis = [...agenda.querySelectorAll(":scope > li.agenda-listitem")];
+      if (!lis.length || !agenda.clientHeight) {
+        return;
+      }
+      const cur = li => parseFloat(li.style.getPropertyValue("--mc-day-rest")) || 0;
+      const rests = agendaDayRests(lis.map(li => ({
+        head: !!li.querySelector(":scope > .agenda-date-header:not([hidden])"),
+        bottom: li.getBoundingClientRect().bottom,
+        rest: cur(li),
+      })));
+      lis.forEach((li, i) => {
+        if (Math.abs(rests[i] - cur(li)) >= 0.01) {
+          if (rests[i] > 0) {
+            li.style.setProperty("--mc-day-rest", `${rests[i]}px`);
+          } else {
+            li.style.removeProperty("--mc-day-rest");
+          }
+        }
+      });
+    };
+    const pinRo = w.ResizeObserver ? new w.ResizeObserver(() => {
+      dayRests();
+      if (pinned) {
+        scrollToAnchor();
+      }
+    }) : null;
     const pinMo = new w.MutationObserver(records => {
+      dayRests();
       if (pinRo) {
         for (const r of records) {
           r.removedNodes.forEach(n => n.nodeType == 1 && pinRo.unobserve(n));
@@ -1971,6 +2418,7 @@ class EnhancerKalender {
         pinRo.observe(li);
       }
     }
+    dayRests();
     // grauer Kreis im Mini-Kalender folgt beim Scrollen dem obersten
     // sichtbaren Tag der Liste. Nur die Markierung wandert: der gewählte Tag
     // des Mini-Kalenders bleibt, sonst lüde Thunderbird die Liste neu und
@@ -2000,8 +2448,15 @@ class EnhancerKalender {
     };
     agenda.addEventListener("scroll", follow, { passive: true });
     // (auch für das Einblenden der Pane: das Scroll-Ereignis kommt dort erst
-    // am Ende, der Kreis stand bis dahin auf einem alten Tag und sprang dann)
-    agenda.__mcFollow = follow;
+    // am Ende, der Kreis stand bis dahin auf einem alten Tag und sprang dann).
+    // Vorher die Länge der Tage (dayRests) neu setzen: der ResizeObserver
+    // meldet erst nach dem ersten Bild, bis dahin galt noch die Länge aus der
+    // zugeklappten Pane, die erste Zeile eines Tages reichte zu weit nach unten
+    // und der Kreis landete auf dem Tag davor (Linux-CI 26.12.: Kreis 10., Liste 11.)
+    agenda.__mcFollow = () => {
+      dayRests();
+      follow();
+    };
     // Klick auf den noch gewählten Tag, während der Kreis woanders steht:
     // Thunderbird meldet keine Änderung – die Liste springt hier selbst zu
     // ihm zurück, der Mini-Kalender stellt den Kreis dabei selbst zurück
@@ -2093,6 +2548,9 @@ class EnhancerKalender {
       mm?.removeEventListener("monthchange", onMmMonth);
       pinMo.disconnect();
       pinRo?.disconnect();
+      for (const li of agenda.querySelectorAll(":scope > li.agenda-listitem")) {
+        li.style.removeProperty("--mc-day-rest");
+      }
       Object.defineProperty(agenda, "numberOfDays", {
         configurable: true,
         get: () => Services.prefs.getIntPref("calendar.agenda.days", 14),

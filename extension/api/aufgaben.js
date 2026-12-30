@@ -139,8 +139,11 @@ const TASK_LISTS = [
   ["today", "Today", "open", "upToToday"],
   ["scheduled", "Scheduled", "open", "dated"],
   ["all", "Open|tasks", "open", "any"],
-  ["progress", "In Progress", "progress", "any"],
-  ["completed", "Completed", "done", "any"],
+  // (In Arbeit nach Zustand: auch IN-PROCESS ohne Prozentwert – Thunderbirds
+  // eigener Filter kennt nur „mehr als 0 %“)
+  ["progress", "In Progress", "open", "any", item => taskStage(item) == 1],
+  // (Erledigte samt Abgesagten: Thunderbirds Filter kennt dafür keine Stufe)
+  ["completed", "Completed", "closed", "any", item => taskShownStage(item) == 2],
   ["important", "Important", "open", "any", item => item.priority >= 1 && item.priority <= 4],
   // archivierte Aufgaben (offen wie erledigt) – nur hier, in keiner anderen Ansicht
   ["archived", "Archived", "any", "any"],
@@ -217,9 +220,13 @@ function defineTaskLists(win) {
       open: props.FILTER_STATUS_INCOMPLETE | props.FILTER_STATUS_IN_PROGRESS,
       progress: props.FILTER_STATUS_IN_PROGRESS,
       done: props.FILTER_STATUS_COMPLETED_TODAY | props.FILTER_STATUS_COMPLETED_BEFORE,
+      // (alle Stufen samt Abgesagten; die Zusatzbedingung wählt aus)
+      closed: props.FILTER_STATUS_INCOMPLETE | props.FILTER_STATUS_IN_PROGRESS | props.FILTER_STATUS_COMPLETED_TODAY |
+        props.FILTER_STATUS_COMPLETED_BEFORE | props.FILTER_STATUS_CANCELLED,
     }[status] ?? null;
-    if (board && status == "open") {
-      props.status |= props.FILTER_STATUS_COMPLETED_TODAY | props.FILTER_STATUS_COMPLETED_BEFORE;
+    // (Kanban: Erledigte und Abgesagte für die Spalte „Completed“; nicht in „In Progress“)
+    if (board && status == "open" && key != "progress") {
+      props.status |= props.FILTER_STATUS_COMPLETED_TODAY | props.FILTER_STATUS_COMPLETED_BEFORE | props.FILTER_STATUS_CANCELLED;
     }
     props.due = {
       upToToday: props.FILTER_DUE_PAST | props.FILTER_DUE_TODAY,

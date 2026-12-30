@@ -164,6 +164,17 @@ function reminderOffsetText(seconds) {
   return n == 1 ? tr(`1 ${unit} ${dir}`) : tr(`{n} ${unit}s ${dir}`, { n });
 }
 
+// Einzahl bei der Zahl 1, sonst Mehrzahl: trn("{n} contact", "{n} contacts", 1)
+function trn(one, many, n, vars = null) {
+  return tr(Number(n) == 1 ? one : many, { n, ...vars });
+}
+
+// „1 Ordner“ / „3 Ordnern“: eigener Text, damit Sätze mit zwei Zahlen nicht vier Fassungen brauchen;
+// kind: „in“ (Übersicht, kopiert) oder „into“ (importiert)
+function foldersText(f, kind = "in") {
+  return trn(`{f} folder|${kind}`, `{f} folders|${kind}`, f, { f });
+}
+
 const STYLE_ID = "mail-cards-style";
 const TOOLBAR_PREF = "extensions.mailcards.toolbarApplied";
 const PREVIEW_PREF = "extensions.mailcards.previewLines";
@@ -172,6 +183,9 @@ const GLOW_PREF = "extensions.mailcards.sidebarGlow";
 // Today-Pane-Knopf oben rechts zeigen (Häkchen im Fenster „Customize Toolbar“,
 // GitHub #92), Standard an; aus setzt mc-no-today-btn am Wurzelelement
 const TODAY_BTN_PREF = "extensions.mailcards.todayButton";
+// Mail mit dem Finger auf einen Ordner ziehen (hookTouchMailDrag), Standard aus und ohne Schalter in der Oberfläche:
+// abgeschaltet statt ausgebaut, der Code bleibt; die Prüfungen schalten es für sich ein
+const TOUCH_DRAG_PREF = "extensions.mailcards.touchDrag";
 // Filter über der Mailliste wie Apple Mail: Klick schaltet ihn ein, Halten
 // oder Rechtsklick wählt die Bedingungen (alle müssen zutreffen); Schlüssel
 // sind Thunderbirds Schnellfilter, Standard „Ungelesen“
@@ -308,7 +322,7 @@ function accessCuesStep(state, ev) {
 // Menüs bleiben gleich breit; nur fehlt ohne Alt das angehängte „(X)“, wo der Buchstabe nicht im Text vorkommt).
 // Die value-Regel darf nur Thunderbirds Grundregel (label[value]::before, UA-Stilblatt) ersetzen: ohne !important und
 // mit :where() (Spezifität 0) gewinnt jede eigene ::before-Regel des Designs (Benutzer-Stilblatt, z. B. der
-// Fortschrittsring vor „50% Completed“ im Aufgabenmenü); mit !important überschrieb sie diese (rote CI 23.11.2026,
+// Zustandsring vor „In Progress“ im Menü „Status“); mit !important überschrieb sie diese (rote CI 23.11.2026,
 // „Aufgaben: ohne Schnelleingabe …“: Ring-Inhalt war der Text statt "")
 // Tasten fängt je Fenster ein Zuhörer in der Einfangphase: Ereignisse aus Inhalts-Tabs im selben Prozess
 // (about:preferences …) laufen durch das Fenster, in dem ihr Browser steht
@@ -1562,6 +1576,120 @@ loadPart("aufgaben.js");
 // Menüs für neue Tabs – hier geladen, damit die Reihenfolge bleibt
 loadPart("menues.js");
 
+// Thunderbirds Menüs „Progress“ (Kontextmenü der Aufgabenliste, Menü Tasks,
+// Pfeil am Erledigt-Knopf) heißen „Status“ und zeigen statt der Prozentstufen
+// die Zustände wie Liste und Kanban, dazu „Cancelled“ (designer 22.12.2026,
+// D1). Mehrere gewählte Aufgaben ändern sich in einem Rückgängig-Schritt. Nur
+// in einer als Tab geöffneten Aufgabe bleibt Thunderbirds Menü, es gilt dort dem Tab
+function hookTaskStageMenus(win, restorers) {
+  const doc = win.document;
+  const root = doc.documentElement;
+  const popups = [...doc.querySelectorAll('menupopup[is="calendar-task-progress-menupopup"]')];
+  if (root.__mcStageMenus || !popups.length) {
+    return;
+  }
+  root.__mcStageMenus = true;
+  const { cal } = ChromeUtils.importESModule("resource:///modules/calendar/calUtils.sys.mjs");
+  const selected = () => {
+    try {
+      return win.getSelectedTasks?.() || [];
+    } catch {
+      return [];
+    }
+  };
+  const writable = task => {
+    try {
+      return cal.acl.isCalendarWritable(task.calendar) && cal.acl.userCanModifyItem(task);
+    } catch {
+      return false;
+    }
+  };
+  // k: 0–2 Stufe, 3 abgesagt
+  const stageOf = t => (isTaskCancelled(t) ? 3 : taskStage(t));
+  const setStage = async k => {
+    const tasks = selected().filter(t => writable(t) && stageOf(t) != k);
+    if (!tasks.length) {
+      return;
+    }
+    // (wie archiveTasks: Batch bis alle gespeichert sind, über die Speicher-Reihe)
+    win.startBatchTransaction?.();
+    try {
+      const results = await Promise.allSettled(tasks.map(task => saveTaskChange(win, task, cur => {
+        if (!cur || stageOf(cur) == k) {
+          return null;
+        }
+        const item = cur.clone();
+        if (k == 3) {
+          setTaskCancelled(item);
+        } else {
+          setTaskStage(item, k);
+        }
+        return { item, old: cur, calendar: item.calendar };
+      })));
+      for (const r of results) {
+        if (r.status == "rejected") {
+          log("task stage menu error", r.reason);
+        }
+      }
+    } finally {
+      win.endBatchTransaction?.();
+    }
+  };
+  const inTaskTab = () => win.gTabmail?.currentTabInfo?.mode?.type == "calendarTask";
+  const labels = [...TASK_STAGES.map(([, label]) => label), "Cancelled"];
+  const onShowing = event => {
+    const popup = event.currentTarget;
+    if (event.target != popup) {
+      return;
+    }
+    let items = [...popup.querySelectorAll(":scope > menuitem.mc-stage")];
+    if (!items.length) {
+      items = labels.map((label, k) => {
+        const m = doc.createXULElement("menuitem");
+        m.className = `mc-stage mc-stage-${k}`;
+        m.setAttribute("type", "checkbox");
+        m.setAttribute("label", tr(label));
+        m.addEventListener("command", () => setStage(k));
+        return m;
+      });
+      popup.prepend(...items);
+    }
+    const tab = inTaskTab();
+    for (const m of popup.querySelectorAll(':scope > menuitem[command^="calendar_percentComplete-"]')) {
+      m.hidden = !tab;
+    }
+    const tasks = selected();
+    const k0 = tasks.length ? stageOf(tasks[0]) : -1;
+    const same = tasks.every(t => stageOf(t) == k0);
+    items.forEach((m, k) => {
+      m.hidden = tab;
+      m.toggleAttribute("checked", same && k == k0);
+    });
+  };
+  const menus = [];
+  for (const popup of popups) {
+    popup.addEventListener("popupshowing", onShowing);
+    const menu = popup.parentElement;
+    if (menu?.localName == "menu" && menu.hasAttribute("data-l10n-id")) {
+      menus.push([menu, menu.getAttribute("data-l10n-id")]);
+      menu.removeAttribute("data-l10n-id");
+      menu.removeAttribute("accesskey");
+      menu.setAttribute("label", tr("Status"));
+    }
+  }
+  restorers?.push(() => {
+    delete root.__mcStageMenus;
+    for (const popup of popups) {
+      popup.removeEventListener("popupshowing", onShowing);
+      popup.querySelectorAll(":scope > menuitem.mc-stage").forEach(m => m.remove());
+      popup.querySelectorAll(":scope > menuitem[command]").forEach(m => (m.hidden = false));
+    }
+    for (const [menu, id] of menus) {
+      menu.setAttribute("data-l10n-id", id); // (Fluent setzt Text und Kürzel wieder)
+    }
+  });
+}
+
 // Aufgaben-Details in api/aufgabeninfo.js: Detailspalte, Rückfragen,
 // Archivieren, eigenes Aufgabenfenster – hier geladen, damit die Reihenfolge bleibt
 loadPart("aufgabeninfo.js");
@@ -1578,6 +1706,216 @@ loadPart("adressbuch.js");
 // PstImport) und Konto lokal archivieren (ArchiveAccount, hookArchiveAccount)
 // – hier geladen, damit die Reihenfolge bleibt
 loadPart("import.js");
+
+// Kontextmenü der Ordnerliste: „Run Spam Controls“ und „Mark as Read by Date…“
+// – sie standen nur in der Menüleiste (Tools bzw. Message › Mark)
+// Mailkarte mit dem Finger auf einen Ordner ziehen (Touchscreen): Halten wie oben (hookTouchHoldDrag), dann folgt
+// der Finger bis zu einem Ordner der Ordnerliste; dieser ist markiert wie beim Ziehen mit der Maus (drop-target).
+// Gezogen wird, was die Maus auch zöge: die Auswahl, wenn die Karte dazugehört, sonst nur diese Karte (sie wird
+// gewählt, erst beim ersten Weg wie bei der Maus; Anheben allein wählt nicht). Abgelegt wird wie Thunderbirds Ablegen
+// mit der Maus (copyMessages, verschieben; wo der Ordner nichts löschen darf, kopieren), nur auf Ordner, die Mails
+// aufnehmen und nicht der eigene sind, und nur, solange die Auswahl noch genau die beim ersten Weg gemerkten Mails
+// enthält – sonst bleibt alles, wo es ist.
+// Meldung, wenn das Verschieben einer mit dem Finger gezogenen Mail scheitert (asyncAlert: hält nichts an, erscheint am
+// Hauptfenster); eigene Funktion, damit die Prüfungen sie ersetzen können (eine offene Meldung bräche Marionette ab)
+function showTouchMoveError(win, folder, n) {
+  return Services.prompt.asyncAlert(win.browsingContext, Services.prompt.MODAL_TYPE_WINDOW, tr("Moving failed"),
+    trn("The message could not be moved to “{folder}”.", "The messages could not be moved to “{folder}”.", n,
+      { folder: folder.prettyName || folder.name }))
+    .catch(e => log("touch drop alert error", String(e).slice(0, 160)));
+}
+
+function hookTouchMailDrag(a3, restorers) {
+  const doc = a3.document;
+  const tree = doc.getElementById("threadTree");
+  const folders = doc.getElementById("folderTree");
+  if (!tree || !folders || a3.__mcTouchMail) {
+    return;
+  }
+  const keyOf = hdr => (hdr ? `${hdr.folder?.URI}#${hdr.messageKey}` : "");
+  const keys = hdrs => hdrs.map(keyOf).join("\n");
+  // Mail einer Zeilennummer ("" ohne Mail, z. B. Kopf einer Gruppe)
+  const keyAt = index => {
+    try {
+      return keyOf(a3.gDBView?.getMsgHdrAt(index));
+    } catch (e) {
+      return "";
+    }
+  };
+  const marked = () => folders.querySelector(".drop-target.mc-touch-drop");
+  // Rückmeldung beim Anheben: die gehaltene Karte zeigt die Fläche wie beim Überfahren und einen leisen Schatten
+  // (mc-touch-lift); mc-touch-held trägt den Übergang von 120 ms und bleibt nach dem Loslassen so lange, bis die
+  // Karte zurück ist
+  const TOUCH_LIFT_BACK_MS = 120;
+  const liftLook = (ctx, on) => {
+    const { row } = ctx;
+    a3.clearTimeout(ctx.lookTimer);
+    if (on) {
+      row.classList.add("mc-touch-held", "mc-touch-lift");
+      return;
+    }
+    row.classList.remove("mc-touch-lift");
+    ctx.lookTimer = a3.setTimeout(() => row.classList.remove("mc-touch-held"), TOUCH_LIFT_BACK_MS + 30);
+  };
+  const unmark = () => marked()?.classList.remove("drop-target", "mc-touch-drop");
+  // Ordner unter dem Finger, nur wenn die gezogenen Mails dort hinein dürfen
+  const targetAt = (ctx, x, y) => {
+    const row = doc.elementFromPoint(x, y)?.closest?.('li[is="folder-tree-row"]');
+    if (!row || !folders.contains(row) || !row.uri) {
+      return null;
+    }
+    const folder = MailServices.folderLookup.getFolderForURL(row.uri);
+    if (!folder || folder.isServer || !folder.canFileMessages || ctx.hdrs.some(hdr => hdr.folder == folder)) {
+      return null;
+    }
+    return { row, folder, uri: row.uri };
+  };
+  // Nummer der gehaltenen Zeile, solange sie noch die Mail vom Aufsetzen zeigt (-1: weg, Kopf einer Gruppe, keine
+  // Ansicht, andere Mail). Thunderbird behält Zeile und Nummer und füllt sie nur neu, wenn sich die Liste ändert (oben
+  // kommt eine Mail dazu); ohne den Vergleich würde die Nachbarmail angehoben und verschoben
+  const rowIndex = ctx => {
+    const { row } = ctx;
+    const index = row.isConnected ? row.index : -1;
+    if (!(index >= 0) || !a3.gDBView || a3.gViewWrapper?.isExpandedGroupedByHeaderAtIndex?.(index)) {
+      return -1;
+    }
+    return keyAt(index) == ctx.key ? index : -1;
+  };
+  const stop = hookTouchHoldDrag(a3, {
+    pick(event) {
+      const row = event.target?.closest?.('tr[is^="thread-"]');
+      const key = row && tree.contains(row) && row.closest("tbody") ? keyAt(row.index) : "";
+      return key ? { row, key } : null;
+    },
+    // Anheben ändert die Auswahl nicht: Halten ohne Weg ist das Kontextmenü, und das wählt bei Thunderbird nicht (es
+    // merkt die Zeile nur fürs Menü); sonst öffnete langes Drücken die Mail und eine Mehrfachauswahl ginge verloren
+    lift(ctx) {
+      if (rowIndex(ctx) < 0) {
+        return false;
+      }
+      liftLook(ctx, true);
+      return true;
+    },
+    move(ctx, event) {
+      // erster Weg: jetzt wählen wie Thunderbird beim Ziehen mit der Maus (eine nicht gewählte Zeile allein, sonst
+      // bleibt die Auswahl) und die gezogenen Mails merken
+      if (!ctx.hdrs) {
+        const index = ctx.dead ? -1 : rowIndex(ctx);
+        const dead = why => {
+          if (!ctx.dead && Services.prefs.getBoolPref(TOUCH_LOG_PREF, false)) {
+            log("touch move ohne Ziehen", why);
+          }
+          ctx.dead = true;
+        };
+        if (index < 0) {
+          dead("Zeile zeigt andere Mail");
+          return;
+        }
+        if (!tree.selectedIndices.includes(index)) {
+          tree.selectedIndex = index;
+        }
+        const hdrs = a3.gDBView.getSelectedMsgHdrs();
+        if (!hdrs.some(hdr => keyOf(hdr) == ctx.key)) {
+          dead("gehaltene Mail nicht in der Auswahl");
+          return;
+        }
+        ctx.hdrs = hdrs;
+        ctx.keys = keys(hdrs);
+      }
+      const hit = targetAt(ctx, event.clientX, event.clientY);
+      ctx.target = hit;
+      if (hit?.row != marked()) {
+        unmark();
+        hit?.row.classList.add("drop-target", "mc-touch-drop");
+      }
+    },
+    // Abgelegt wird genau in den zuletzt markierten Ordner; beim Loslassen wird nicht neu gesucht (verschiebt sich die
+    // Ordnerliste unter dem ruhigen Finger, weil ein Ordner dazukommt oder ein Abschnitt klappt, träfe es sonst den
+    // Ordner, der jetzt darunter liegt). Ist er weg oder nicht mehr markiert, bleibt alles, wo es ist
+    drop(ctx) {
+      liftLook(ctx, false);
+      const hit = ctx.target;
+      // Protokoll (Schalter TOUCH_LOG_PREF): je Abbruch eine Zeile mit dem Grund, sonst wie viele Mails wohin gehen
+      const logOn = Services.prefs.getBoolPref(TOUCH_LOG_PREF, false);
+      const noShow = !hit ? "kein Ziel" : marked() != hit.row ? `Ziel nicht markiert (markiert: ${marked() ? "andere Zeile" : "keine"})`
+        : !hit.row.isConnected ? "Zielzeile weg" : hit.row.uri != hit.uri ? "Zielzeile zeigt anderen Ordner" : "";
+      unmark();
+      // (inzwischen anders gewählt oder Mails verschwunden: lieber nichts tun als falsche Mails verschieben)
+      const now = !noShow && ctx.hdrs && a3.gDBView ? keys(a3.gDBView.getSelectedMsgHdrs()) : "";
+      const why = noShow || (!ctx.hdrs ? "keine gemerkten Mails" : MailServices.folderLookup.getFolderForURL(hit.uri) != hit.folder ? "Ordner ersetzt"
+        : !hit.folder.canFileMessages ? "Ordner nimmt keine Mails" : !a3.gDBView ? "keine Ansicht"
+        : now != ctx.keys ? `Auswahl geändert (gemerkt ${ctx.hdrs.length}, jetzt ${now ? now.split("\n").length : 0})` : "");
+      if (why) {
+        if (logOn) {
+          log("touch drop abgebrochen", why);
+        }
+        return;
+      }
+      if (logOn) {
+        log("touch drop verschiebt", ctx.hdrs.length);
+      }
+      const byFolder = new Map();
+      for (const hdr of ctx.hdrs) {
+        byFolder.set(hdr.folder, [...(byFolder.get(hdr.folder) || []), hdr]);
+      }
+      Services.prefs.setStringPref("mail.last_msg_movecopy_target_uri", hit.folder.URI);
+      for (const [source, hdrs] of byFolder) {
+        const isMove = !!source.canDeleteMessages && !(source.flags & Ci.nsMsgFolderFlags.Newsgroup);
+        Services.prefs.setBoolPref("mail.last_msg_movecopy_was_move", isMove);
+        if (isMove) {
+          a3.dbViewWrapperListener?.threadPaneCommandUpdater?.updateNextMessageAfterDelete?.();
+        }
+        // (sechstes Argument: Thunderbird 153 und 161 erwarten dort ein nsIMsgWindow, neuere Fassungen ja/nein)
+        // Ausgang: gescheitert steht immer im Protokoll und der Nutzer bekommt eine Meldung (sonst bliebe die Mail
+        // ohne jeden Hinweis liegen); gelungen nur mit dem Finger-Protokoll
+        const target = hit.folder;
+        const listener = {
+          QueryInterface: ChromeUtils.generateQI(["nsIMsgCopyServiceListener"]),
+          onStartCopy() {},
+          onProgress() {},
+          setMessageKey() {},
+          getMessageId() {
+            return null;
+          },
+          onStopCopy(status) {
+            if (Components.isSuccessCode(status)) {
+              if (logOn) {
+                log("touch drop fertig", hdrs.length, "ok");
+              }
+              return;
+            }
+            log("touch drop fertig", hdrs.length, `Fehler 0x${(status >>> 0).toString(16)}`);
+            // (vom Nutzer selbst abgebrochen: keine Meldung)
+            if (status == Cr.NS_BINDING_ABORTED) {
+              return;
+            }
+            try {
+              showTouchMoveError(a3.browsingContext?.topChromeWindow || a3, target, hdrs.length);
+            } catch (e) {
+              log("touch drop alert error", String(e).slice(0, 160));
+            }
+          },
+        };
+        MailServices.copy.copyMessages(source, hdrs, hit.folder, isMove, listener, a3.top.msgWindow || true, true /* allowUndo */);
+      }
+    },
+    cancel(ctx) {
+      liftLook(ctx, false);
+      unmark();
+    },
+    // Menü nach dem Halten ohne Weg nur, solange die gedrückte Zeile noch die Mail vom Aufsetzen zeigt (kam oben eine
+    // Mail dazu, gälte es sonst für die Nachbarmail)
+    menuOk(ctx) {
+      return rowIndex(ctx) >= 0;
+    },
+  }, [tree.parentElement]);
+  a3.__mcTouchMail = true;
+  restorers?.push(() => {
+    stop();
+    unmark();
+    delete a3.__mcTouchMail;
+  });
+}
 
 // Termin-Fenster wie Apple Kalender: Karten untereinander – Titel; Ganztägig,
 // Beginn, Ende, Wiederholung, Erinnerung (mit Beschriftung rechtsbündig); Ort;
@@ -2194,6 +2532,10 @@ class CardEnhancer {
     }
     this.flushOutbox();
     SendLater.start();
+    // Verbindungszustand je Konto für das Warndreieck der Ordnerliste (ersetzt die Statusleiste): ein Dienst je
+    // Programm, beim Abschalten wieder abgemeldet (kontostatus.js)
+    KontoStatus.start();
+    this.restorers.push(() => KontoStatus.stop());
     // Einmal nach der Erstinstallation begrüßen: was halo.spaces ändert und wo
     // die Einstellungen liegen. Windows/Linux: im selben Fenster der Hinweis,
     // dass halo.spaces für macOS gemacht ist (früher ein eigenes Fenster)
@@ -2480,7 +2822,7 @@ class CardEnhancer {
           if (url.endsWith("/commonDialog.xhtml") && doc.defaultView) {
             doc.defaultView.addEventListener("DOMContentLoaded", () => hookFieldColons(doc.defaultView), { once: true });
           }
-          if (!/^(chrome:\/\/(messenger|calendar|messenger-newsblog|openpgp)\/|about:(addressbook|preferences|addons|accountsettings|accountsetup|message|3pane))/.test(url)) {
+          if (!/^(chrome:\/\/(messenger|calendar|messenger-newsblog|openpgp)\/|chrome:\/\/mozapps\/content\/preferences\/changemp\.xhtml|about:(addressbook|preferences|addons|accountsettings|accountsetup|message|3pane))/.test(url)) {
             return;
           }
           const win = doc.defaultView;
@@ -2489,7 +2831,7 @@ class CardEnhancer {
           }
           // Beschriftungen ohne Doppelpunkt in Fenstern, Dialogen und Einstellungen
           // (nicht Hauptfenster, Mailansicht, Adressbuch und Verfassen-Fenster)
-          if (win && /^(chrome:\/\/(messenger|calendar|messenger-newsblog|openpgp)\/|about:(preferences|accountsettings))/.test(url) &&
+          if (win && /^(chrome:\/\/(messenger|calendar|messenger-newsblog|openpgp)\/|chrome:\/\/mozapps\/content\/preferences\/changemp\.xhtml|about:(preferences|accountsettings))/.test(url) &&
               !/^chrome:\/\/messenger\/content\/(messenger|messageWindow|messengercompose\/messengercompose)\.xhtml/.test(url)) {
             win.addEventListener("DOMContentLoaded", () => hookFieldColons(win), { once: true });
           }
@@ -2521,13 +2863,18 @@ class CardEnhancer {
               // neu geladene Mailansicht gleich einrichten (Karten, Bilder, …)
               if (url.startsWith("about:3pane")) {
                 this.patch(win, 0);
-                hookScrollEdge(doc, "#threadTree, #mcConversation");
+                hookScrollEdge(doc, "#threadTree, #mcConversation", { push: fn => this.addWinRestorer(win, fn) });
               }
               if (url.startsWith("about:message")) {
                 this.hookHeaderAvatar(doc);
+                try {
+                  TagColors.attachHeader(win, fn => this.addWinRestorer(win, fn));
+                } catch (e) {
+                  log("tag shield", e);
+                }
                 this.hookAddressSearch(doc);
                 hookFindbarDone(doc);
-                hookMessageScrollEdge(doc);
+                hookMessageScrollEdge(doc, { push: fn => this.addWinRestorer(win, fn) });
                 try {
                   hookDarkSwitch(win, { push: fn => this.addWinRestorer(win, fn) });
                 } catch (e) {
@@ -2789,6 +3136,11 @@ class CardEnhancer {
           hookFindbarDone(w.document);
         } catch (e) {
           log("compose find bar error", e);
+        }
+        try {
+          cleanups.add(statusCompose(w));
+        } catch (e) {
+          log("compose status error", e);
         }
         try {
           UndoSend.hook(w, cleanups);
@@ -3057,7 +3409,18 @@ class CardEnhancer {
           const el = doc.getElementById(id);
           if (shown(el)) {
             const min = parseFloat(el.ownerDocument.defaultView.getComputedStyle(el).minWidth) || 0;
-            return { width: el.getBoundingClientRect().width, min, watch: [el] };
+            const width = el.getBoundingClientRect().width;
+            const watch = [el];
+            // VgoXU: Mail-Tab mit Leseansicht: die Mailliste schrumpft mit (bis --mt-list-min, 300 px). Nur die
+            // Mindestbreite des Fensters rechnet sie ein (give), das automatische Einklappen (__mcLayoutSlack) nicht
+            let give = 0;
+            const list = id == "messagePane" && doc == d && d.body?.classList.contains("layout-vertical") ? d.getElementById("threadPane") : null;
+            if (shown(list)) {
+              const listMin = parseFloat(w.getComputedStyle(d.body).getPropertyValue("--mt-list-min")) || 300;
+              give = mailSlack(width, min, list.getBoundingClientRect().width, listMin) - Math.max(0, width - min);
+              watch.push(list);
+            }
+            return { width, min, watch, give };
           }
         }
       }
@@ -3079,7 +3442,7 @@ class CardEnhancer {
           later = w.setTimeout(update, 350);
           return;
         }
-        const { width, min, watch, overflow } = measure();
+        const { width, min, watch, overflow, give = 0 } = measure();
         const next = new Set(watch);
         for (const el of observed) {
           if (!next.has(el)) {
@@ -3098,7 +3461,7 @@ class CardEnhancer {
           return;
         }
         // (Kanban: der Platz kann kleiner als die Mindestbreite sein, dann wird das Fenster breiter)
-        const slack = overflow ? width - min : Math.max(0, width - min);
+        const slack = overflow ? width - min : Math.max(0, width - min) + give;
         // nie unter 800 px (dann wäre schon die Toolbar zu eng)
         let value = Math.max(800, Math.round(w.innerWidth - slack));
         // Chat: Kontaktspalte + Chat-Knöpfe + kleinstes Suchfeld (40 px) + was
@@ -3287,6 +3650,12 @@ class CardEnhancer {
     this.hookMinWindowWidth(w);
     this.hookStrayDelete(w);
     this.hookChatBadge(w);
+    // Balken und Text unten in der Seitenleiste: Quelle Mail und Listenkopf (statusbaustein.js)
+    try {
+      statusAnmelden(w, fn => this.addWinRestorer(w, fn));
+    } catch (e) {
+      log("status piece error", e);
+    }
     // Leerer Chat: Thunderbird fokussiert den Standardknopf („Get started“)
     // per Skript, Gecko zeigt dann dauerhaft den Fokusring – Fokus behalten
     // (Return löst ihn aus), den Ring aber nur bei Tastaturbedienung zeigen
@@ -5500,7 +5869,7 @@ class CardEnhancer {
             hookEditLayout(cw);
             hookBooksHeader(cw, winRestorers);
             hookSplitterReset(cw.document);
-            hookScrollEdge(cw.document, "#cards, .contact-details-scroll");
+            hookScrollEdge(cw.document, "#cards, .contact-details-scroll", winRestorers);
           } catch (e) {
             log("avatar fix error", e);
           }
@@ -5824,6 +6193,24 @@ class CardEnhancer {
       }
       toggleSpacesNow(hidden);
     };
+    // Mailansicht fertig geladen? Beim Start zeigt Thunderbird die Ordnerliste erst immer und klappt sie Millisekunden
+    // später zu, wenn sie zuletzt zu war. Folgte die Bereiche-Leiste diesem Zwischenstand, stand sie rund 30 ms lang
+    // da und schob die Knöpfe der Symbolleiste um 5 px. Erst nach dem Laden zählt die Ordnerliste; dann wird angeglichen
+    const sideSettled = ab => {
+      if (ab.document.readyState == "complete") {
+        return true;
+      }
+      if (!ab.__mcSideLoad) {
+        ab.__mcSideLoad = true;
+        ab.addEventListener("load", () => ab.setTimeout(() => {
+          delete ab.__mcSideLoad;
+          if (!ab.closed && !w.closed) {
+            applySideState();
+          }
+        }, 0), { once: true });
+      }
+      return false;
+    };
     // Ordnerliste: Thunderbirds eigene Wege (Ansicht → Layout → Ordnerliste,
     // F9, Teiler) melden sich am Teiler – die Bereiche-Leiste zieht mit
     const hookFolderSplitter = (ab, splitter) => {
@@ -5832,7 +6219,8 @@ class CardEnhancer {
       }
       splitter.__mcColumn = true;
       const follow = () => ab.setTimeout(() => {
-        if (!ab.closed && w.document.getElementById("tabmail")?.currentTabInfo?.chromeBrowser?.contentWindow == ab) {
+        // (Mailansicht lädt noch: dort klappt die Liste kurz auf und wieder zu, siehe sideSettled)
+        if (!ab.closed && sideSettled(ab) && w.document.getElementById("tabmail")?.currentTabInfo?.chromeBrowser?.contentWindow == ab) {
           spacesFollow(!!splitter.isCollapsed);
         }
       }, 0);
@@ -5854,8 +6242,8 @@ class CardEnhancer {
       const tabmail = w.document.getElementById("tabmail");
       const mail = tabmail?.tabInfo?.find(t => t.mode?.name == "mail3PaneTab");
       const splitter = mail?.chromeBrowser?.contentWindow?.paneLayout?.folderPaneSplitter;
-      if (mail && !splitter) {
-        return; // Ordnerliste noch nicht aufgebaut – beim nächsten Durchlauf
+      if (mail && (!splitter || !sideSettled(mail.chromeBrowser.contentWindow))) {
+        return; // Ordnerliste noch nicht aufgebaut – beim nächsten Durchlauf bzw. nach dem Laden
       }
       w.__mcColumnMigrated = true;
       const shown = !columnHidden() || (splitter ? !splitter.isCollapsed : false);
@@ -5922,7 +6310,8 @@ class CardEnhancer {
       if (tab?.mode?.name == "mail3PaneTab") {
         const ab = tab.chromeBrowser?.contentWindow;
         const splitter = ab?.paneLayout?.folderPaneSplitter;
-        if (!splitter || ab.__mcAnimating) {
+        // (vor der Übernahme nichts angleichen, sie braucht den Zustand beider Teile)
+        if (!splitter || ab.__mcAnimating || !w.__mcColumnMigrated) {
           return;
         }
         hookFolderSplitter(ab, splitter);
@@ -7253,6 +7642,7 @@ class CardEnhancer {
           hookTaskSeriesGuard(w, this.restorers);
           relinkTaskTree(w, this.restorers);
           hookTaskView(w, this.restorers);
+          hookTaskStageMenus(w, this.restorers);
           hookTaskCards(w, this.restorers);
           hookTaskInfo(w, this.restorers);
           hookFollowingOccurrences(w, this.restorers);
@@ -8263,13 +8653,13 @@ class CardEnhancer {
       };
       const onTouch = e => {
         if (e.type == "touchstart") {
-          if (e.touches.length == 1) {
+          if (e.touches?.length == 1) {
             touchStart(e.changedTouches[0], true);
           } else {
             trace = null;
           }
         } else if (e.type == "touchmove") {
-          if (e.touches.length == 1) {
+          if (e.touches?.length == 1) {
             touchMove(e.changedTouches[0]);
           }
         } else {
@@ -8957,16 +9347,23 @@ class CardEnhancer {
         row?.style.removeProperty("--mc-tp-full");
         row?.removeAttribute("data-mc-tp-none");
       });
-      // Glasrand am Kartenboden nur, solange unten noch Termine verborgen sind,
-      // oben nur, solange gescrollt ist
+      // leiser Schatten am Kartenboden nur, solange unten noch Termine verborgen
+      // sind, oben nur, solange gescrollt ist; Stärke oben aus dem Scrollweg,
+      // unten aus dem Restweg bis zum Ende (je edgeStrength, nur bei geändertem Wert)
       const agenda = d.getElementById("agenda");
       if (agenda) {
         const fade = () => {
           if (panel?.__mcAnimating) {
             return; // nach der Animation misst sync() ohnehin neu
           }
-          agenda.toggleAttribute("data-mc-more", agenda.scrollTop + agenda.clientHeight < agenda.scrollHeight - 2);
-          // Glasrand oben nur, wenn gescrollt ist (ganz oben nichts)
+          // Restweg genau (scrollTopMax statt gerundeter Höhen; unter einem
+          // halben Bildpunkt gilt die Liste als ganz unten)
+          const max = agenda.scrollTopMax ?? agenda.scrollHeight - agenda.clientHeight;
+          const rest = Math.max(0, max - agenda.scrollTop);
+          setVar(agenda, "--mc-edge-k", String(edgeStrength(agenda.scrollTop)));
+          setVar(agenda, "--mc-edge-kb", String(edgeStrength(rest)));
+          agenda.toggleAttribute("data-mc-more", rest >= 0.5);
+          // oben nur, wenn gescrollt ist (ganz oben nichts)
           agenda.toggleAttribute("data-mc-scrolled", agenda.scrollTop > 0);
         };
         const fadeRo = new w.ResizeObserver(fade);
@@ -8981,6 +9378,8 @@ class CardEnhancer {
           fadeMo.disconnect();
           agenda.removeAttribute("data-mc-more");
           agenda.removeAttribute("data-mc-scrolled");
+          agenda.style.removeProperty("--mc-edge-k");
+          agenda.style.removeProperty("--mc-edge-kb");
         });
       }
       // Breite der Today-Pane (0, wenn aus) an die Toolbar-Zeile – Suchfeld,
@@ -9754,7 +10153,7 @@ class CardEnhancer {
           box.setAttribute("mc-has-more", "true");
           // nur bei neuem Text setzen – sonst ersetzt Gecko den Textknoten, der
           // Beobachter unten meldet das, und update() liefe in jedem Bild erneut
-          const label = tr("+{n} more", { n: hidden });
+          const label = trn("+{n} more|one", "+{n} more", hidden);
           if (more.textContent != label) {
             more.textContent = label;
           }
@@ -10665,6 +11064,212 @@ class CardEnhancer {
       });
     };
 
+    // Warndreieck an Kalendern mit Fehler (statt Thunderbirds Symbol, CSS in spaces.css): Klick auf das Dreieck oder
+    // „Show Problem“ ganz oben im Kontextmenü des Kalenders (nicht Alt+Pfeil: das verschiebt den Kalender in der Liste)
+    // öffnet ein Popover in der Bauart des Ordnerlisten-Dreiecks (#mcWarnPanel), Zustand aus kontostatus.js
+    const hookCalendarProblem = () => {
+      const list = w.document.getElementById("calendar-list");
+      const menu = w.document.getElementById("list-calendars-context-menu");
+      if (!list || list.__mcProblem) {
+        return;
+      }
+      list.__mcProblem = true;
+      const { cal } = ChromeUtils.importESModule("resource:///modules/calendar/calUtils.sys.mjs");
+      const d = w.document;
+      const mk = (tag, cls) => Object.assign(d.createElement(tag), { className: cls });
+      const codes = () => ({ lesen: Ci.calIErrors.READ_FAILED, speichern: Ci.calIErrors.MODIFICATION_FAILED });
+      const calOf = li => cal.manager.getCalendarById(li?.getAttribute("calendar-id"));
+      // Art des Fehlers; null, solange Thunderbird die Zeile nicht als fehlerhaft führt
+      const artOf = li => {
+        try {
+          const c = li.hasAttribute("calendar-readfailed") ? calOf(li) : null;
+          return c ? kalenderFehlerArt(c.getProperty("currentStatus"), c.getProperty("force-disabled"), codes()) : null;
+        } catch {
+          return null; // gewollt: Kalender inzwischen entfernt, dann ohne Dreieck
+        }
+      };
+      const inhaltOf = li => kalenderWarnInhalt(artOf(li), li.querySelector(".calendar-name")?.textContent || "");
+      const sync = () => {
+        for (const li of list.querySelectorAll(":scope > li[calendar-id]")) {
+          const img = li.querySelector("img.calendar-readstatus");
+          const inhalt = img && inhaltOf(li);
+          if (inhalt) {
+            if (img.title != inhalt.zeile) {
+              img.title = inhalt.zeile;
+              img.setAttribute("aria-label", inhalt.zeile);
+            }
+            li.setAttribute("mc-problem", "");
+          } else if (li.hasAttribute("mc-problem")) {
+            img?.removeAttribute("title");
+            img?.removeAttribute("aria-label");
+            li.removeAttribute("mc-problem");
+          }
+        }
+        const panel = d.getElementById("mcCalWarnPanel");
+        if (panel?.state == "open") {
+          if (panel.__mcLi?.isConnected && inhaltOf(panel.__mcLi)) {
+            fill(panel);
+          } else {
+            panel.hidePopup(); // Fehler behoben oder Kalender entfernt
+          }
+        }
+      };
+      const fill = panel => {
+        const inhalt = inhaltOf(panel.__mcLi);
+        const box = panel.querySelector(".mc-warn-box");
+        box.querySelector(".mc-warn-line").textContent = inhalt.zeile;
+        const row = box.querySelector(".mc-warn-buttons");
+        const want = inhalt.knoepfe.join(",");
+        if (row.dataset.knoepfe != want) {
+          row.replaceChildren(...inhalt.knoepfe.map(what => {
+            const b = d.createElement("button");
+            b.className = "mc-warn-button";
+            b.type = "button";
+            b.dataset.what = what;
+            b.textContent = tr(KONTO_WARN_KNOEPFE[what]);
+            return b;
+          }));
+          row.dataset.knoepfe = want;
+        }
+      };
+      const panelOf = () => {
+        let panel = d.getElementById("mcCalWarnPanel");
+        if (panel) {
+          return panel;
+        }
+        panel = d.createXULElement("panel");
+        panel.id = "mcCalWarnPanel";
+        panel.className = "mc-warn-panel";
+        panel.setAttribute("type", "arrow");
+        panel.setAttribute("role", "dialog");
+        const box = mk("div", "mc-warn-box");
+        box.tabIndex = -1;
+        const line = mk("div", "mc-warn-line");
+        line.id = "mcCalWarnLine";
+        const detail = mk("div", "mc-warn-detail");
+        detail.hidden = true;
+        box.append(line, detail, mk("div", "mc-warn-buttons"));
+        panel.append(box);
+        panel.setAttribute("aria-labelledby", "mcCalWarnLine");
+        (d.querySelector("popupset") || d.documentElement).append(panel);
+        box.addEventListener("click", event => {
+          if (event.target.closest?.(".mc-warn-button")) {
+            panel.hidePopup();
+            try {
+              calOf(panel.__mcLi)?.refresh(); // wie Thunderbirds Menüpunkt „Aktualisieren“
+            } catch (e) {
+              log("calendar problem refresh error", e);
+            }
+          }
+        });
+        panel.addEventListener("keydown", event => {
+          if (event.key == "Escape") {
+            event.preventDefault();
+            panel.hidePopup();
+          }
+        });
+        // danach wieder die Zeile: Fokus zurück auf die Liste
+        panel.addEventListener("popuphidden", () => {
+          if (panel.__mcByKey || panel.contains(d.activeElement)) {
+            list.focus();
+          }
+          panel.__mcByKey = false;
+        });
+        return panel;
+      };
+      const open = (li, byKey) => {
+        const img = li?.querySelector("img.calendar-readstatus");
+        if (!img || !inhaltOf(li)) {
+          return;
+        }
+        const panel = panelOf();
+        panel.__mcLi = li;
+        panel.__mcByKey = byKey;
+        fill(panel);
+        if (panel.state == "closed") {
+          if (byKey) {
+            // per Taste: Fokus auf den ersten Knopf, ohne Knopf auf das Popover selbst
+            panel.addEventListener("popupshown", () => (panel.querySelector(".mc-warn-button") || panel.querySelector(".mc-warn-box")).focus(), { once: true });
+          }
+          panel.openPopup(img, "after_end", 0, 0);
+        }
+      };
+      // Klick aufs Dreieck: nur das Popover, die Zeile wird dabei weder gewählt noch umgeschaltet
+      const onPointer = event => {
+        const img = event.target.closest?.("li[mc-problem] img.calendar-readstatus");
+        if (!img || !list.contains(img)) {
+          return;
+        }
+        event.stopPropagation();
+        if (event.type == "mousedown") {
+          event.preventDefault();
+        } else if (event.type == "click" && event.button == 0) {
+          open(img.closest("li"), false);
+        }
+      };
+      list.addEventListener("mousedown", onPointer, true);
+      list.addEventListener("click", onPointer, true);
+      // „Show Problem“ ganz oben im Kontextmenü, darunter eine Trennlinie, nur solange das Dreieck da ist
+      let item = null, sep = null;
+      const liOfMenu = () => {
+        const c = menu?.contextCalendar;
+        return c ? list.querySelector(`:scope > li[calendar-id="${w.CSS.escape(c.id)}"]`) : null;
+      };
+      const onShowing = () => {
+        if (!item) {
+          item = d.createXULElement("menuitem");
+          item.id = "mcCalProblemItem";
+          item.setAttribute("label", tr("Show Problem"));
+          item.addEventListener("command", () => open(liOfMenu(), true));
+          sep = d.createXULElement("menuseparator");
+          sep.id = "mcCalProblemSep";
+          menu.prepend(item, sep);
+        }
+        const da = !!inhaltOf(liOfMenu() || list);
+        item.hidden = sep.hidden = !da;
+      };
+      menu?.addEventListener("popupshowing", onShowing);
+      list.__mcProblemMenu = onShowing; // für die Prüfung
+      const mo = new w.MutationObserver(() => w.setTimeout(sync, 0));
+      mo.observe(list, { childList: true, subtree: true, attributes: true, attributeFilter: ["calendar-readfailed"] });
+      // Fehlerart wechselt (Lesen → Speichern), ohne dass sich das Merkmal ändert
+      const composite = cal.view.getCompositeCalendar(w);
+      const observer = {
+        QueryInterface: ChromeUtils.generateQI(["calIObserver"]),
+        onStartBatch() {},
+        onEndBatch() {},
+        onLoad() {},
+        onAddItem() {},
+        onModifyItem() {},
+        onDeleteItem() {},
+        onError: () => w.setTimeout(sync, 0),
+        onPropertyChanged: (_c, name) => name == "currentStatus" && w.setTimeout(sync, 0),
+        onPropertyDeleting() {},
+      };
+      composite.addObserver(observer);
+      sync();
+      this.restorers.push(() => {
+        mo.disconnect();
+        try {
+          composite.removeObserver(observer);
+        } catch {} // gewollt: Kalender-Dienst beim Beenden schon fort
+        list.removeEventListener("mousedown", onPointer, true);
+        list.removeEventListener("click", onPointer, true);
+        menu?.removeEventListener("popupshowing", onShowing);
+        item?.remove();
+        sep?.remove();
+        d.getElementById("mcCalWarnPanel")?.remove();
+        for (const li of list.querySelectorAll("li[mc-problem]")) {
+          const img = li.querySelector("img.calendar-readstatus");
+          img?.removeAttribute("title");
+          img?.removeAttribute("aria-label");
+          li.removeAttribute("mc-problem");
+        }
+        delete list.__mcProblem;
+        delete list.__mcProblemMenu;
+      });
+    };
+
     // Thunderbird schreibt „Hier klicken, um eine neue Aufgabe hinzuzufügen“
     // als Wert ins Feld (nicht als Platzhalter) – markieren, damit er grau
     // wie ein Platzhalter erscheint
@@ -11015,8 +11620,12 @@ class CardEnhancer {
       ["hookMultiweekBuffer", () => hookMultiweekBuffer(w.document.getElementById("multiweek-view"), this.restorers)],
       ["hookMonthIsMultiweek", () => hookMonthIsMultiweek(w, this.restorers)],
       ["hookMultidayZoom", hookMultidayZoom],
+      // leiser Schatten unter dem festen Kopf von Woche und Tag (mehrfacher Aufruf sammelt nur die Auswahl)
+      ["hookChatEdge", () => hookChatScrollEdge(w.document, { push: fn => this.restorers.push(fn) })],
+      ["hookMultidayEdge", () => hookScrollEdge(w.document, MULTIDAY_EDGE_SELECTOR, { push: fn => this.restorers.push(fn) })],
       ["hookNewButton", hookNewButton],
       ["hookCalendarNotes", hookCalendarNotes],
+      ["hookCalendarProblem", hookCalendarProblem],
       ["hookCalendarEmoji", hookCalendarEmoji],
       ["hookItemTooltip", hookItemTooltip],
       ["hookTaskPlaceholders", hookTaskPlaceholders],
@@ -11181,6 +11790,10 @@ loadPart("halofenster.js");
 loadPart("mailliste.js");
 loadPart("mailkarten.js");
 loadPart("suchvorschlag.js");
+// Verbindungszustand je Konto und Kalender für das Warndreieck (Dienst ohne Oberfläche)
+loadPart("kontostatus.js");
+// Balken und Text unten in der Seitenleiste statt in der Statusleiste (Zustand je Hauptfenster)
+loadPart("statusbaustein.js");
 for (const teil of [EnhancerOberflaeche, EnhancerKalender, EnhancerHaloFenster, EnhancerMailliste, EnhancerMailkarten, EnhancerSuchvorschlag]) {
   for (const [name, desc] of Object.entries(Object.getOwnPropertyDescriptors(teil.prototype))) {
     if (name == "constructor") {

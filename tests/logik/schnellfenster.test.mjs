@@ -8,7 +8,7 @@ const { quickFieldState, quickTitle, parseNatural, wallDate } = lade();
 const TEXT = ["title", "location", "notes", "startDate", "startTime", "endDate", "endTime", "dueDate", "dueTime",
   "repeat", "alert", "showAs", "privacy", "priority", "category", "timezone", "calendar"];
 const felder = () => Object.fromEntries([...TEXT.map(k => [k, { type: "text", value: "" }]),
-  ["allDay", { type: "checkbox", checked: false }], ["hasDue", { type: "checkbox", checked: false }]]);
+  ...["allDay", "hasDue", "notify", "undisclose", "noCounter"].map(k => [k, { type: "checkbox", checked: false }])]);
 
 test("Schnellfenster: jedes Feld zählt als Eingabe", () => {
   const start = quickFieldState(felder());
@@ -18,7 +18,7 @@ test("Schnellfenster: jedes Feld zählt als Eingabe", () => {
     f[k].value = "x";
     assert.notEqual(quickFieldState(f), start, k);
   }
-  for (const k of ["allDay", "hasDue"]) {
+  for (const k of ["allDay", "hasDue", "notify", "undisclose", "noCounter"]) {
     const f = felder();
     f[k].checked = true;
     assert.notEqual(quickFieldState(f), start, k);
@@ -222,4 +222,45 @@ test("Schnellfenster: unbekannte Zone rechnet mit der Uhr des Rechners", () => {
   mitRechnerZone("Europe/Vienna", ({ wallDateAt, wallHM, zoneShift }) => {
     assert.deepEqual([...wallHM(zoneShift("floating", wallDateAt(2027, 2, 28, 1, 30), 60))], [3, 30]);
   });
+});
+
+// Neuer Termin neben dem vorläufigen Termin: Spitze auf Titelhöhe, Aufklappen, voller Tag
+test("Schnellfenster: Spitze auf der Mitte der Titelzeile, Aufklappen rückt nur um das Fehlende nach oben", () => {
+  const { quickSideY, quickGrowY, ghostScrollBy, QUICK_TITLE_MID } = lade();
+  // Termin bei 500, Rand 8, Titelmitte 73: Karte beginnt bei 500 − 73, das Fenster 8 darüber
+  assert.equal(quickSideY(500, 420, 8, 73), 419);
+  assert.equal(500 - (quickSideY(500, 420, 8, 73) + 8), 73);
+  // ohne Titelmitte (Fenster ohne vorläufigen Termin): mittig wie bisher
+  assert.equal(quickSideY(500, 420, 8, 0), 290);
+  assert.ok(QUICK_TITLE_MID > 32 && QUICK_TITLE_MID < 120);
+  // Aufklappen: passt es unten, bleibt die Lage; sonst nach oben um das Fehlende, höchstens bis oben
+  assert.equal(quickGrowY(100, 500, 20, 900), 100);
+  assert.equal(quickGrowY(600, 500, 20, 900), 400);
+  assert.equal(quickGrowY(600, 1000, 20, 900), 20);
+  // voller Tag: so weit rollen, dass der vorläufige Termin ganz sichtbar ist
+  assert.equal(ghostScrollBy({ top: 100, bottom: 118 }, { top: 50, bottom: 150 }), 0);
+  assert.equal(ghostScrollBy({ top: 160, bottom: 178 }, { top: 50, bottom: 150 }), 28);
+  assert.equal(ghostScrollBy({ top: 60, bottom: 260 }, { top: 50, bottom: 150 }), 10);
+});
+
+// Linux hält beim Öffnen Platz für das aufgeklappte Fenster frei; in der untersten Woche darf das die Spitze
+// nicht vom Termin wegheben (zugeklappt stand sie 163 px darüber, an ihrer unteren Grenze)
+test("Schnellfenster: freigehaltener Platz unten hebt die Spitze nicht vom Termin", () => {
+  const { quickRoomY } = lade();
+  const fit = (v, size, lo, hi) => (hi - lo >= size ? Math.max(lo, Math.min(v, hi - size)) : lo);
+  const spanY = () => [8, 892];
+  const RIM = 8, EDGE = 32, H = 438, OFFEN = 679, MITTE = 774;
+  const tip = y => Math.max(EDGE, Math.min(H - 2 * RIM - EDGE, MITTE - y - RIM));
+  // unterste Woche: Termin bei 774, die Titelmitte will das Fenster bei 774 − 8 − 73
+  const y = quickRoomY(MITTE - RIM - 73, H, OFFEN, spanY, MITTE, RIM, EDGE);
+  assert.equal(y, 376);
+  assert.equal(y + RIM + tip(y), MITTE);
+  assert.ok(y + H <= 892);
+  // weiter oben passt das aufgeklappte Fenster: freihalten ändert nichts
+  assert.equal(quickRoomY(300, H, OFFEN, spanY, 381, RIM, EDGE), 213);
+  assert.equal(quickRoomY(100, H, OFFEN, spanY, 181, RIM, EDGE), 100);
+  // ohne Freihalten (macOS, Windows, ohne vorläufigen Termin) wie bisher fit()
+  for (const v of [0, 100, 453, 600, 900]) {
+    assert.equal(quickRoomY(v, H, H, spanY, MITTE, RIM, EDGE), fit(v, H, ...spanY()));
+  }
 });

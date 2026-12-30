@@ -813,7 +813,7 @@ function addPrefTools(doc, restorers) {
           }
           const r = downloadStarredForOffline(pane());
           note.textContent = r.queued
-            ? tr("Downloading {n} starred messages from {folder}.", { n: r.queued, folder: r.folder })
+            ? trn("Downloading {n} starred message from {folder}.", "Downloading {n} starred messages from {folder}.", r.queued, { folder: r.folder })
             : r.already
               ? tr("All starred messages in {folder} are already available offline.", { folder: r.folder })
               : tr("No starred messages in {folder}.", { folder: r.folder });

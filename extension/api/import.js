@@ -1070,6 +1070,13 @@ const PstImport = {
       lostAttachments: 0, lostFolders: Number(source.broken) || 0,
       contacts: { added: 0, skipped: 0, failed: 0 }, events: { added: 0, skipped: 0, failed: 0 } };
     this.running = job;
+    // jeder Text auch in den Baustein unten in der Seitenleiste (statusbaustein.js), mit klarem Ende
+    const dialog = status;
+    status = text => {
+      dialog(text);
+      StatusBaustein.melden("import", { text });
+    };
+    StatusBaustein.melden("import", { start: true });
     try {
       if (parts.mail && source.mail?.length) {
         await this.runMail(job, source, win, status, progress, parts.folders);
@@ -1085,6 +1092,7 @@ const PstImport = {
       return job;
     } finally {
       this.running = null;
+      StatusBaustein.melden("import", { text: tr(job.stop ? "Import stopped." : "Import finished."), stopp: true });
       this.flushStatus();
     }
   },
@@ -1521,17 +1529,17 @@ PstImport.hookWizard = function (cw) {
     let local = "Local Folders";
     try {
       const server = MailServices.accounts.localFoldersServer;
-      local = server?.prettyName || local;
+      local = localFoldersName();
       target = PstImport.targetName(state.source.name, PstImport.topFolders(server?.rootFolder));
     } catch {}
     dest.textContent = `${local}/${target}`;
     const picked = state.source.mail.filter(f => w.folders.includes(f.path.join("\u0000")));
     const c = counts();
     sumList.replaceChildren(...[
-      w.mail ? tr("{n} messages in {f} folders", { n: picked.reduce((a, f) => a + (f.count || 0), 0), f: picked.length }) : null,
-      w.contacts ? tr("{n} contacts", { n: c.contacts }) : null,
-      w.calendar ? tr("{n} events and tasks", { n: c.calendar }) : null].filter(Boolean).map(t => el("li", null, t)));
-    note.textContent = [w.mail ? tr("The messages are copied to Local Folders under {target}. The Outlook data file stays unchanged.", { target }) : null,
+      w.mail ? trn("{n} message in {folders}", "{n} messages in {folders}", picked.reduce((a, f) => a + (f.count || 0), 0), { folders: foldersText(picked.length) }) : null,
+      w.contacts ? trn("{n} contact", "{n} contacts", c.contacts) : null,
+      w.calendar ? trn("{n} event or task", "{n} events and tasks", c.calendar) : null].filter(Boolean).map(t => el("li", null, t)));
+    note.textContent = [w.mail ? tr("The messages are copied to {local} under {target}. The Outlook data file stays unchanged.", { local, target }) : null,
       w.contacts || w.calendar ? tr("Contacts go to a new address book, events and tasks to a new calendar, both named {name}.", { name: state.source.name }) : null]
       .filter(Boolean).join(" ");
     report.textContent = "";
@@ -1592,17 +1600,17 @@ PstImport.hookWizard = function (cw) {
     stopBtn.hidden = true;
     const lines = [tr(job?.stop ? "Import stopped." : "Import finished.")];
     if (job && w.mail) {
-      lines.push(tr("{n} messages imported in {f} folders.", { n: job.copied, f: job.folders }));
-      job.skipped && lines.push(tr("{n} messages were already there.", { n: job.skipped }));
+      lines.push(trn("{n} message imported in {folders}.", "{n} messages imported in {folders}.", job.copied, { folders: foldersText(job.folders, "into") }));
+      job.skipped && lines.push(trn("{n} message was already there.", "{n} messages were already there.", job.skipped));
     }
     if (job && w.contacts && job.book) {
-      lines.push(tr("{n} contacts added to the address book {name}.", { n: job.contacts.added, name: state.source.name }));
-      job.contacts.skipped && lines.push(tr("{n} contacts were already there.", { n: job.contacts.skipped }));
+      lines.push(trn("{n} contact added to the address book {name}.", "{n} contacts added to the address book {name}.", job.contacts.added, { name: state.source.name }));
+      job.contacts.skipped && lines.push(trn("{n} contact was already there.", "{n} contacts were already there.", job.contacts.skipped));
       job.contacts.failed && job.failed.push(tr("Contacts"));
     }
     if (job && w.calendar && job.calendar) {
-      lines.push(tr("{n} events and tasks added to the calendar {name}.", { n: job.events.added, name: state.source.name }));
-      job.events.skipped && lines.push(tr("{n} events and tasks were already there.", { n: job.events.skipped }));
+      lines.push(trn("{n} event or task added to the calendar {name}.", "{n} events and tasks added to the calendar {name}.", job.events.added, { name: state.source.name }));
+      job.events.skipped && lines.push(trn("{n} event or task was already there.", "{n} events and tasks were already there.", job.events.skipped));
       job.events.failed && job.failed.push(tr("Calendar"));
     }
     // was in der Kopie fehlt, weil es in der Datei nicht lesbar war
@@ -2139,15 +2147,15 @@ const ArchiveAccount = {
     if (!ok && this.stuck(target)) {
       lines.push(tr("Restart Thunderbird, then archive again."));
     }
-    lines.push(tr("{n} messages copied in {f} folders.", { n: job.copied || 0, f: job.folders || 0 }));
+    lines.push(trn("{n} message copied in {folders}.", "{n} messages copied in {folders}.", job.copied || 0, { folders: foldersText(job.folders || 0) }));
     if (job.contacts || job.events) {
-      lines.push(tr("{n} contacts and {e} events copied.", { n: job.contacts || 0, e: job.events || 0 }));
+      lines.push(tr("{a} and {b} copied.", { a: trn("{n} contact", "{n} contacts", job.contacts || 0), b: trn("{n} event", "{n} events", job.events || 0) }));
     }
     if (job.skipped) {
-      lines.push(tr("{n} messages were already archived.", { n: job.skipped }));
+      lines.push(trn("{n} message was already archived.", "{n} messages were already archived.", job.skipped));
     }
     if (job.uncopyable) {
-      lines.push(tr("{n} messages could not be copied.", { n: job.uncopyable }));
+      lines.push(trn("{n} message could not be copied.", "{n} messages could not be copied.", job.uncopyable));
     }
     if (bad.length) {
       const list = [...new Set(bad.map(b => `${b.name} (${this.reasonText(b.reason, b.more)})`))];
@@ -2156,8 +2164,8 @@ const ArchiveAccount = {
     if (job.error) {
       lines.push(tr("Error: {message}", { message: job.error }));
     }
-    const note = ok ? tr("The archive is in Local Folders under {target}. As of {time}. It does not contain unsubscribed folders, Trash, Junk, Drafts, Templates, Outbox or mail that arrived after {time}. Folders without a check mark are incomplete. A check mark only confirms the messages Thunderbird had already downloaded on this device. Before you remove the account, open every important folder in the archive and compare.", { target, time }) :
-      tr("The copy is in Local Folders under {target}, as of {time}. Not included: Trash, Junk, Drafts, Templates, Outbox and unsubscribed folders. Don't remove the account yet.", { target, time });
+    const note = ok ? tr("The archive is in {local} under {target}. As of {time}. It does not contain unsubscribed folders, Trash, Junk, Drafts, Templates, Outbox or mail that arrived after {time}. Folders without a check mark are incomplete. A check mark only confirms the messages Thunderbird had already downloaded on this device. Before you remove the account, open every important folder in the archive and compare.", { local: localFoldersName(), target, time }) :
+      tr("The copy is in {local} under {target}, as of {time}. Not included: Trash, Junk, Drafts, Templates, Outbox and unsubscribed folders. Don't remove the account yet.", { local: localFoldersName(), target, time });
     return { ok, lines, note };
   },
   // POP3: vor dem Lauf „Nachrichten abrufen“ für das Konto und auf das Ende warten (noch nicht abgeholte Mails lagen sonst
@@ -2632,6 +2640,13 @@ const ArchiveAccount = {
     }
     const job = { stop: false, hung: false, folders: 0, copied: 0, skipped: 0, uncopyable: 0, contacts: 0, events: 0, failed: [], done: [], results: [] };
     this.running = job;
+    // jeder Text auch in den Baustein unten in der Seitenleiste (statusbaustein.js), mit klarem Ende
+    const dialog = status;
+    status = text => {
+      dialog(text);
+      StatusBaustein.melden("archiv", { text });
+    };
+    StatusBaustein.melden("archiv", { start: true });
     try {
       job.name = this.targetName(server);
       // Hängt noch ein aufgegebenes Kopieren, sagt jede Statuszeile ab dem Start, was zu tun ist
@@ -2719,7 +2734,7 @@ const ArchiveAccount = {
               probe: job.copyBroken,
               done: n => {
                 mine = base + n;
-                say(tr("Archiving {folder}… {n} messages", { folder: folderPlainName(sub), n: job.copied + n }));
+                say(trn("Archiving {folder}… {n} message", "Archiving {folder}… {n} messages", job.copied + n, { folder: folderPlainName(sub) }));
                 progress(sub, { state: "busy", copied: skipped + mine, total: hdrs.length });
               },
             });
@@ -2786,6 +2801,7 @@ const ArchiveAccount = {
       return job;
     } finally {
       this.running = null;
+      StatusBaustein.melden("archiv", { stopp: true });
     }
   },
 };
@@ -2844,7 +2860,7 @@ ArchiveAccount.openWizard = function (mailWin, server) {
     const list = el("div", "folders");
     const table = el("table");
     list.append(table);
-    const note = el("p", "note", tr("The copy goes to Local Folders. Only subscribed folders are copied; Trash, Spam, Drafts, Templates and Outbox are left out."));
+    const note = el("p", "note", tr("The copy goes to {local}. Only subscribed folders are copied; Trash, Spam, Drafts, Templates and Outbox are left out.", { local: localFoldersName() }));
     const cancel = el("button", "capsule");
     const start = el("button", "capsule primary");
     cancel.append(el("span", "label", tr("Cancel")));
@@ -2885,7 +2901,7 @@ ArchiveAccount.openWizard = function (mailWin, server) {
           });
         }
       }
-      note.textContent = tr("The copy goes to Local Folders. Only subscribed folders are copied; Trash, Spam, Drafts, Templates and Outbox are left out.") +
+      note.textContent = tr("The copy goes to {local}. Only subscribed folders are copied; Trash, Spam, Drafts, Templates and Outbox are left out.", { local: localFoldersName() }) +
         (extras.length ? ` ${tr("Contacts and calendars of the account go to a local address book and calendar.")}` : "");
       const total = plan.reduce((a, p) => a + p.count, 0);
       const need = plan.reduce((a, p) => a + ArchiveAccount.needBytes(p.count, p.size, current.type), 0);
@@ -2895,7 +2911,7 @@ ArchiveAccount.openWizard = function (mailWin, server) {
         ArchiveAccount.archiveCount(current), need > known);
       const free = ArchiveAccount.freeSpace();
       const roomy = ArchiveAccount.enoughSpace(size, free);
-      summary.textContent = [tr("{n} messages in {f} folders", { n: total, f: plan.length }),
+      summary.textContent = [trn("{n} message in {folders}", "{n} messages in {folders}", total, { folders: foldersText(plan.length) }),
         size ? tr("about {size}", { size: mb(size) }) : null,
         free != null ? tr("{size} free", { size: mb(free) }) : null,
         roomy ? null : tr("Not enough free space for the copy.")].filter(Boolean).join(" · ");

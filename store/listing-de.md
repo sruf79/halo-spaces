@@ -26,7 +26,7 @@ Ein schönes, farbiges Design für Thunderbird. Klare Ordnung für Mail, Kalende
 <li>Umschalter für Tag, Woche, Mehrere Wochen und Monat in der Titelleiste, Monatsansicht ohne Scrollbalken</li>
 <li>Schnellfenster für Termine: einfach schreiben – „morgen 12:30 für 90 min“, „Fr 9–11“. Auch ein Doppelklick im Kalender öffnet es; Wiederholung und Erinnerung auch mit eigenen Regeln</li>
 <li>Übersichtliches Terminfenster: Titel oben, Karten für Zeit, Ort, Teilnehmer und Kalender, Notizen unten, ein Streifen in der Kalenderfarbe; getrennte Popover für Datum und Uhrzeit, Stunden und Minuten mit dem Mausrad, die Dauer bleibt erhalten</li>
-<li>Aufgaben als Liste mit Details rechts, dargestellt wie ein Info-Fenster (Datum und Uhrzeit, Liste, Priorität, Fortschritt, Ort), oder als Tabelle; Filter in einem Menü neben dem Suchfeld; „Aufgabe bearbeiten …“ ganz oben im Kontextmenü</li>
+<li>Aufgaben als Liste mit Details rechts, dargestellt wie ein Info-Fenster (Datum und Uhrzeit, Liste, Priorität, Status, Ort), oder als Kanban-Board mit den Spalten Offen, In Arbeit und Erledigt; „Heute“, „Geplant“ und „Wichtig“ mit einem Klick in der Seitenleiste; „Aufgabe bearbeiten …“ ganz oben im Kontextmenü</li>
 <li>Erinnerungen wie eine Mitteilung: Datumskachel, Kalendername, Uhrzeit und Ort, „Später erinnern“ und „Ausblenden“; der Pfeil öffnet den Termin im Kalender</li>
 <li>Passende Emojis vor Termintiteln (Geburtstag, Zahnarzt, Training …), mit eigenen Stichwörtern</li>
 <li>Geburtstage aus den Adressbüchern als eigener, schreibgeschützter Kalender</li>

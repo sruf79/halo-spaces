@@ -668,8 +668,6 @@ function hookMenubar(win, restorers) {
   });
 }
 
-// Kontextmenü der Ordnerliste: „Run Spam Controls“ und „Mark as Read by Date…“
-// – sie standen nur in der Menüleiste (Tools bzw. Message › Mark)
 function hookFolderContextExtras(a3, restorers) {
   const doc = a3.document;
   const popup = doc.getElementById("folderPaneContext");

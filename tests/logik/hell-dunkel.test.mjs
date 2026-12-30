@@ -4,7 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { lade } from "./lader.mjs";
 
-const { DarkSwitch, hookDarkSwitch, lightEdge } = lade();
+const { DarkSwitch, hookDarkSwitch } = lade();
 
 // kleines style wie CSSStyleDeclaration: Eigenschaften mit Wert und Vorrang, Text als cssText
 function stil(text = "") {
@@ -194,15 +194,4 @@ test("Hell/dunkel: wirft das Zurückgeben beim Wechsel auf hell, läuft syncLigh
   mw.preferenceObserver.observe({}, "nsPref:changed", "mail.dark-reader.enabled");
   assert.notEqual(box.licht, "unberührt");
   assert.equal(aufrufe.length, 1);
-});
-
-test("Hell/dunkel: Rand der Unterhaltung kennt die Grenze zwischen dunklem Kopf und heller Mail", () => {
-  const l = (a, b) => { const r = lightEdge(a, b); return r && [r.cut, r.side]; };
-  assert.deepEqual(l(-200, 400), [26, "oben"]); // ganz über der hellen Mail: ganzer Rand weiß
-  assert.deepEqual(l(0, 26), [26, "oben"]);
-  assert.deepEqual(l(10.126, 400), [10.13, "unten"]); // Kopf noch 10 px unter der Kante, darunter die helle Mail
-  assert.deepEqual(l(-200, 12), [12, "oben"]); // Ende der hellen Mail, darunter der nächste Kopf
-  assert.equal(l(26, 400), null);
-  assert.equal(l(-200, 0), null);
-  assert.equal(l(5, 5), null); // leere Mail
 });

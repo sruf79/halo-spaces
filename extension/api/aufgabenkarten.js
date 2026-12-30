@@ -17,8 +17,8 @@ function hookTaskCards(win, restorers) {
   if (!tree || !box || doc.getElementById("mcTaskCards")) {
     return;
   }
-  // Glasrand der Kanban-Spalten: gescrollt markieren (Aufgaben liegen im Hauptfenster)
-  hookScrollEdge(doc, ".mc-tb-cards, #mcTaskCards");
+  // leiser Schatten der Kanban-Spalten: gescrollt markieren (Aufgaben liegen im Hauptfenster)
+  hookScrollEdge(doc, ".mc-tb-cards, #mcTaskCards", restorers);
   const { cal } = ChromeUtils.importESModule("resource:///modules/calendar/calUtils.sys.mjs");
   const X = "http://www.w3.org/1999/xhtml";
   const el = (tag, cls, text) => {
@@ -63,7 +63,8 @@ function hookTaskCards(win, restorers) {
       return null;
     }
     const days = Math.round((dayStart(zoneDate(cal, due)) - dayStart(zoneNow(cal))) / 86400000);
-    return { text, overdue: !task.isCompleted && (due.isDate ? days < 0 : cal.dtz.dateTimeToJsDate(due.getInTimezone(cal.dtz.defaultTimezone)) < new Date()) };
+    // (abgesagt: nie überfällig rot, D5)
+    return { text, overdue: !task.isCompleted && !isTaskCancelled(task) && (due.isDate ? days < 0 : cal.dtz.dateTimeToJsDate(due.getInTimezone(cal.dtz.defaultTimezone)) < new Date()) };
   };
   const color = calendar => calendarColor(calendar);
   let pending = false;
@@ -78,17 +79,19 @@ function hookTaskCards(win, restorers) {
     const card = el("div", "mc-tc");
     card.__mcTask = task;
     card.toggleAttribute("data-completed", !!task.isCompleted);
+    const cancelled = isTaskCancelled(task);
+    card.toggleAttribute("data-cancelled", cancelled);
     // Aufbau nach Entwurf I (Entscheidung des Maintainers vom 6.11.2026):
     // links der Farbstreifen der Liste (so hoch wie der Inhalt, mindestens
-    // 48 px), oben der Titel mit Priorität, rechts der Fortschrittsstrich –
-    // erledigter Teil füllt von unten in der Ampelfarbe der Stufe, der
-    // offene Teil ist fein rot gestrichelt –, unten rechts daneben die Zahl
-    // „n %“; darunter nur, was es gibt: Datum, Ort, Beschreibung,
-    // Kategorien. Kein Abhak-Kreis mehr (zu oft versehentlich erledigt)
+    // 48 px), oben der Titel mit Priorität; darunter nur, was es gibt: Datum,
+    // Ort, Beschreibung, Kategorien. Statt Fortschrittsstrich und „n %“ steht
+    // unten rechts der Zustand mit grauem Ring wie im Menü „Status“, eine
+    // offene Aufgabe zeigt nichts (Maintainer 11.11.2026: Fortschrittsbalken
+    // „Durch drei Zustände ersetzen“; designer 22.12.2026, D1); Abgesagte grau
+    // mit „Cancelled“ (D5). Kein Abhak-Kreis mehr (zu oft versehentlich erledigt)
     card.style.setProperty("--mc-tc-color", color(task.calendar));
-    const pct = task.isCompleted ? 100 : Math.max(0, Math.min(100, task.percentComplete || 0));
-    card.dataset.step = String(pct >= 100 ? 100 : pct >= 75 ? 75 : pct >= 50 ? 50 : 25);
-    card.style.setProperty("--mc-tc-p", pct);
+    const stage = taskShownStage(task);
+    card.dataset.stage = cancelled ? "cancelled" : TASK_STAGES[stage][0];
     const title = el("div", "mc-tc-title");
     // Priorität wie Apple: „!!!“ hoch, „!!“ mittel, „!“ niedrig vor dem Titel
     const prio = task.priority;
@@ -96,11 +99,10 @@ function hookTaskCards(win, restorers) {
       title.append(el("span", "mc-tc-prio", prio <= 4 ? "!!!" : prio == 5 ? "!!" : "!"));
     }
     title.append(task.title || "");
-    const bar = el("span", "mc-tc-bar");
-    bar.title = tr("{n} % done", { n: pct });
-    bar.append(el("i", "mc-tc-fill"));
-    const num = el("span", "mc-tc-pct", `${pct} %`);
-    card.append(el("span", "mc-tc-stripe"), title, num, bar);
+    card.append(el("span", "mc-tc-stripe"), title);
+    if (stage) {
+      card.append(el("span", "mc-tc-state", tr(cancelled ? "Cancelled" : TASK_STAGES[stage][1])));
+    }
     const due = dueText(task);
     const start = dateText(task.entryDate);
     if (due || start) {
@@ -136,8 +138,8 @@ function hookTaskCards(win, restorers) {
         markHits(part, term);
       }
     }
-    // (Streifen, Strich und Zahl reichen über alle Zeilen der Karte)
-    card.style.setProperty("--mc-tc-rows", card.children.length - 3);
+    // (Streifen und Zustand reichen über alle Zeilen der Karte)
+    card.style.setProperty("--mc-tc-rows", card.children.length - (stage ? 2 : 1));
     card.__mcKey = cardKey(task);
     return card;
   };
@@ -198,19 +200,20 @@ function hookTaskCards(win, restorers) {
     }
     list.toggleAttribute("data-focused", doc.activeElement == tree);
     // Wechsel von gescrollten Karten zu Kanban (und zurück): die Liste steht
-    // danach ohne Scroll-Ereignis wieder ganz oben, der Glasrand blieb stehen
+    // danach ohne Scroll-Ereignis wieder ganz oben, der Schatten blieb stehen
+    // (Attribut und Stärke zurück)
     if (list.hasAttribute("data-mc-scrolled") && !list.scrollTop) {
+      setVar(list, "--mc-edge-k", "0");
       list.removeAttribute("data-mc-scrolled");
     }
     enhancer?.updateListHeader?.(win); // Anzahl im Listenkopf
   };
-  // Kanban-Ansicht: drei Spalten nach Fortschritt – „Not Started“ (0 %),
-  // „In Progress“ (1–99 % oder Status in Arbeit), „Completed“ (100 % bzw. erledigt), je mit Anzahl im
-  // Kopf; „New Task“ unter der ersten Spalte. Die Karten sind dieselben wie in
-  // der Kartenansicht (Auswahl, Kreis, Kontextmenü, Doppelklick gleich)
-  const BOARD_COLUMNS = [["todo", "Not Started"], ["doing", "In Progress"], ["done", "Completed"]];
-  // (eine Regel für Spalten und Details: Status „in Arbeit“ zählt auch ohne Prozentwert)
-  const stageOf = taskStage;
+  // Kanban-Ansicht: drei Spalten nach Zustand – „Open“, „In Progress“ (auch
+  // Status in Arbeit ohne Prozentwert), „Completed“ (samt Abgesagten, D5), je
+  // mit Anzahl im Kopf; „New Task“ unter der ersten Spalte. Die Karten sind
+  // dieselben wie in der Kartenansicht (Auswahl, Kontextmenü, Doppelklick gleich)
+  const BOARD_COLUMNS = TASK_STAGES;
+  const stageOf = taskShownStage;
   const renderBoard = (tasks, cards) => {
     const groups = BOARD_COLUMNS.map(() => []);
     cards.forEach((card, i) => groups[stageOf(tasks[i])].push(card));
@@ -242,9 +245,9 @@ function hookTaskCards(win, restorers) {
       }
     });
   };
-  // Karte in eine andere Spalte ziehen setzt den Fortschritt: Not Started 0 %,
-  // In Progress 50 %, Completed erledigt (Entscheidung des Maintainers vom
-  // 9.11.2026), über Thunderbirds Transaktion (mit Rückgängig). Beim Ziehen
+  // Karte in eine andere Spalte ziehen setzt den Zustand (setTaskStage; eine
+  // abgesagte nach Open oder In Progress gilt wieder als offen bzw. in Arbeit,
+  // D5; Entscheidung des Maintainers vom 9.11.2026), über Thunderbirds Transaktion (mit Rückgängig). Beim Ziehen
   // folgt eine Kopie der Karte der Maus, die Zielspalte ist umrandet
   const setStage = async (task, k) => {
     if (!task || stageOf(task) == k) {

@@ -2001,6 +2001,283 @@ const SendLater = {
   },
 };
 
+// ---------- Anzeigefarben der Schlagwörter ----------
+// Die fünf Grundfarben von Thunderbird passen nicht zur Palette von halo.spaces
+// (Maintainer 25.12.2026, Fassung 3 mit „ja“ bestätigt): angezeigt werden sie in
+// den Systemfarben hell bzw. dunkel; die gespeicherte Farbe bleibt unverändert,
+// jede selbst gewählte Farbe bleibt, wie sie ist. Einzige Stelle der Zuordnung:
+// Mailliste, Schlagwort-Ordner (tagColorRules), Menüs (TagMenus.icon); die
+// Schlagwortliste der Einstellungen wiederholt sie in spaces.css,
+// tests/logik/schlagwort-farben.test.mjs hält beide gleich. Hoher Kontrast:
+// Thunderbirds Farben bleiben.
+const TAG_DISPLAY_COLORS = {
+  "#ff0000": ["#FF3B30", "#FF453A"],
+  "#ff9900": ["#E07F00", "#FF9F0A"],
+  "#009900": ["#28A046", "#30D158"],
+  "#3333ff": ["#5856D6", "#7D7AFF"],
+  "#993399": ["#AF52DE", "#BF5AF2"],
+};
+
+function tagDisplayColor(color, dark) {
+  const pair = TAG_DISPLAY_COLORS[String(color || "").trim().toLowerCase()];
+  return pair ? pair[dark ? 1 : 0] : color;
+}
+
+// Schlagwort-Schild im Mailkopf (Soll des designers 25.12.2026, tag-schild-mailkopf.md): zarte Fläche in der
+// Anzeigefarbe (hell 14 % auf #FFFFFF, dunkel 24 % auf #1E1E1E), Schrift im selben Ton (Anzeigefarbe in Schritten
+// von 1 % mit Schwarz bzw. Weiß gemischt, bis der Kontrast zur Fläche mindestens 5 ist; bei „Kontrast erhöhen“
+// mindestens 7, dann auch Rand in der Schriftfarbe). Grautöne, die im Grund verschwinden (Kanalspanne höchstens 24,
+// Kontrast zum Grund unter 1,3): Fläche --mt-control, Schrift --mt-text.
+// color: Farbe des Schlagworts (#rrggbb); Ergebnis { hell, dunkel } mit { fl, tx, hc } als CSS-Werte, oder null
+function tagShield(color) {
+  const parse = s => {
+    let t = String(s || "").trim().replace(/^#/, "");
+    if (t.length == 3) {
+      t = [...t].map(c => c + c).join("");
+    }
+    return /^[0-9a-f]{6}$/i.test(t) ? [0, 2, 4].map(i => parseInt(t.slice(i, i + 2), 16)) : null;
+  };
+  const hex = c => "#" + c.map(v => v.toString(16).padStart(2, "0")).join("").toUpperCase();
+  const lum = c => {
+    const [r, g, b] = c.map(v => {
+      v /= 255;
+      return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+    });
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  };
+  const contrast = (a, b) => {
+    const x = lum(a), y = lum(b);
+    return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05);
+  };
+  const mix = (a, b, p) => a.map((v, i) => Math.round(v * (1 - p) + b[i] * p));
+  if (!parse(color)) {
+    return null;
+  }
+  const make = dark => {
+    const c = parse(tagDisplayColor(String(color).trim(), dark));
+    const ground = dark ? [30, 30, 30] : [255, 255, 255];
+    if (Math.max(...c) - Math.min(...c) <= 24 && contrast(c, ground) < 1.3) {
+      return { fl: "var(--mt-control)", tx: "var(--mt-text)", hc: "var(--mt-text)" };
+    }
+    const fl = mix(ground, c, dark ? 0.24 : 0.14);
+    const text = target => {
+      const end = dark ? [255, 255, 255] : [0, 0, 0];
+      for (let p = 0; p <= 100; p++) {
+        const m = mix(c, end, p / 100);
+        if (contrast(m, fl) >= target || p == 100) {
+          return hex(m);
+        }
+      }
+    };
+    return { fl: hex(fl), tx: text(5), hc: text(7) };
+  };
+  return { hell: make(false), dunkel: make(true) };
+}
+
+// Mailkopf (about:message): Thunderbird setzt Farbe und Fläche als style am li.tag (buildTags in header-fields.js);
+// das Schild bekommt seine Werte als Eigenschaften am Eintrag, die Regeln dazu stehen in spaces.css
+// (hell/dunkel und „Kontrast erhöhen“ wechseln dort per Medienbedingung, auch bei offener Mail)
+function tagShieldApply(row) {
+  for (const li of row.querySelectorAll("li.tag")) {
+    const bg = /rgba?\((\d+),\s*(\d+),\s*(\d+)/.exec(li.style.backgroundColor || "");
+    const shield = bg && tagShield("#" + [bg[1], bg[2], bg[3]].map(v => (+v).toString(16).padStart(2, "0")).join(""));
+    if (!shield) {
+      continue;
+    }
+    for (const [mode, key] of [["l", "hell"], ["d", "dunkel"]]) {
+      li.style.setProperty(`--mc-tag-fl-${mode}`, shield[key].fl);
+      li.style.setProperty(`--mc-tag-tx-${mode}`, shield[key].tx);
+      li.style.setProperty(`--mc-tag-hc-${mode}`, shield[key].hc);
+    }
+    li.setAttribute("data-mc-tag-schild", "");
+  }
+}
+
+// Stilregeln für about:3pane: Thunderbird setzt --tag-<key>-backcolor am body
+// (Symbole der Mailliste) und --icon-color an den Schlagwort-Ordnern, beides
+// inline – die Regeln gewinnen mit !important. tags: [{ key, color }],
+// esc: CSS.escape. Leer, wenn kein Schlagwort eine Grundfarbe hat
+function tagColorRules(tags, esc) {
+  const block = dark => {
+    const out = [];
+    for (const { key, color } of tags) {
+      const shown = tagDisplayColor(color, dark);
+      if (!color || shown == color) {
+        continue;
+      }
+      const k = esc(key);
+      out.push(`body { --tag-${k}-backcolor: ${shown} !important; }`);
+      out.push(`#folderTree li[data-tag-key="${k}"] > .container .icon { --icon-color: ${shown} !important; }`);
+    }
+    return out.join("\n");
+  };
+  const light = block(false);
+  if (!light) {
+    return "";
+  }
+  return `@media not (forced-colors: active) {\n${light}\n}\n` +
+    `@media (not (forced-colors: active)) and (prefers-color-scheme: dark) {\n${block(true)}\n}\n`;
+}
+
+// Schlagwort-Symbole der Mailliste: Klasse mc-tag-over an jedem Symbol, auf das ein sichtbares Symbol folgt (es wird
+// überlappt und bekommt in tagsymbole.css die Maske mit dem Spalt). Ersetzt :has(+ .tag-icon:not([hidden])): Gecko ab
+// 162 erneuert diesen Selektor im Schattenbaum nicht, wenn Thunderbird nur `hidden` am Nachbarn umschaltet (die drei
+// Symbole stehen fest im Baum, thread-card-tags.mjs blendet sie nur ein und aus); mit ESR griff er
+function tagGapMarks(root) {
+  for (const img of root.querySelectorAll("img.tag-icon")) {
+    const next = img.nextElementSibling;
+    img.classList.toggle("mc-tag-over", !!next && next.classList.contains("tag-icon") && !next.hidden);
+  }
+}
+
+const TagColors = {
+  // Form der Symbole in der Mailliste (Schattenbaum von thread-card-tags)
+  sheet: () => `resource://mailcards/tagsymbole.css?v=${extensionVersion}`,
+  // Überlappte Symbole markieren und bei jedem Ein- und Ausblenden neu (MutationObserver läuft vor dem Zeichnen)
+  watchGaps(el) {
+    const root = el.shadowRoot;
+    if (!root || el.__mcTagGaps) {
+      return;
+    }
+    tagGapMarks(root);
+    const observer = new el.ownerDocument.defaultView.MutationObserver(() => {
+      try {
+        tagGapMarks(root);
+      } catch (e) {
+        log("tag gaps", e);
+      }
+    });
+    observer.observe(root, { attributes: true, attributeFilter: ["hidden"], childList: true, subtree: true });
+    el.__mcTagGaps = observer;
+  },
+  unwatchGaps(el) {
+    el.__mcTagGaps?.disconnect();
+    delete el.__mcTagGaps;
+    for (const img of el.shadowRoot?.querySelectorAll("img.mc-tag-over") || []) {
+      img.classList.remove("mc-tag-over");
+    }
+  },
+  apply(doc) {
+    let style = doc.getElementById("mc-tag-colors");
+    if (!style) {
+      style = doc.createElement("style");
+      style.id = "mc-tag-colors";
+      doc.head.appendChild(style);
+    }
+    style.textContent = tagColorRules(MailServices.tags.getAllTags(), doc.defaultView.CSS.escape);
+  },
+  addSheet(el) {
+    const root = el.shadowRoot;
+    if (root && !root.querySelector("link.mc-tag-sheet")) {
+      const link = el.ownerDocument.createElement("link");
+      link.rel = "stylesheet";
+      link.className = "mc-tag-sheet";
+      link.href = this.sheet();
+      root.append(link);
+    }
+    this.watchGaps(el);
+  },
+  // about:message: das Schild der Schlagwörter im Mailkopf (tagShieldApply) nach jedem buildTags von Thunderbird
+  attachHeader(win, push) {
+    const hook = Row => {
+      if (!Row || Row.prototype.__mcBuildTags) {
+        return;
+      }
+      const original = Row.prototype.buildTags;
+      Row.prototype.__mcBuildTags = original;
+      Row.prototype.buildTags = function (...args) {
+        const result = original.apply(this, args);
+        try {
+          tagShieldApply(this);
+        } catch (e) {
+          log("tag shield", e);
+        }
+        return result;
+      };
+      for (const row of win.document.querySelectorAll("[is='header-tags-row']")) {
+        tagShieldApply(row);
+      }
+      push(() => {
+        Row.prototype.buildTags = original;
+        delete Row.prototype.__mcBuildTags;
+      });
+    };
+    const Row = win.customElements.get("header-tags-row");
+    if (Row) {
+      hook(Row);
+    } else {
+      win.customElements.whenDefined("header-tags-row").then(hook, () => {});
+    }
+  },
+  // about:3pane: Farben einsetzen und bei jeder Änderung der Schlagwörter
+  // (Thunderbirds setUpTagStyles) erneuern; jedes Symbolfeld bekommt beim
+  // Einhängen das eigene Stilblatt in seinen Schattenbaum
+  attach(win, push) {
+    const doc = win.document;
+    this.apply(doc);
+    const pane = win.threadPane;
+    if (pane && typeof pane.setUpTagStyles == "function" && !pane.__mcTagStyles) {
+      const original = pane.setUpTagStyles;
+      pane.__mcTagStyles = original;
+      pane.setUpTagStyles = function (...args) {
+        const result = original.apply(this, args);
+        try {
+          TagColors.apply(doc);
+        } catch (e) {
+          log("tag colors", e);
+        }
+        return result;
+      };
+      push(() => {
+        pane.setUpTagStyles = original;
+        delete pane.__mcTagStyles;
+      });
+    }
+    // Neue Symbolfelder beobachten statt connectedCallback am Prototyp zu ersetzen: der Browser liest die
+    // Lebenszyklus-Rückrufe eines Custom Elements nur einmal bei customElements.define, ein späterer
+    // Austausch am Prototyp wird nie aufgerufen. Den Schattenbaum legt Thunderbird beim Einhängen synchron
+    // an, der Beobachter läuft danach und findet ihn also schon vor.
+    if (!win.__mcTagObserver) {
+      const scan = node => {
+        if (node.nodeType != 1) {
+          return;
+        }
+        if (node.localName == "thread-card-tags") {
+          this.addSheet(node);
+        }
+        for (const el of node.getElementsByTagName("thread-card-tags")) {
+          this.addSheet(el);
+        }
+      };
+      const observer = new win.MutationObserver(records => {
+        try {
+          for (const r of records) {
+            for (const n of r.addedNodes) {
+              scan(n);
+            }
+          }
+        } catch (e) {
+          log("tag sheet", e);
+        }
+      });
+      // (die Karten liegen in der Mailliste; nur ohne sie das ganze Dokument)
+      const scope = doc.getElementById("threadTree") || doc.documentElement;
+      observer.observe(scope, { childList: true, subtree: true });
+      win.__mcTagObserver = observer;
+      scan(scope);
+      push(() => {
+        observer.disconnect();
+        delete win.__mcTagObserver;
+        for (const el of doc.querySelectorAll("thread-card-tags")) {
+          el.shadowRoot?.querySelector("link.mc-tag-sheet")?.remove();
+          this.unwatchGaps(el);
+        }
+      });
+    }
+    push(() => doc.getElementById("mc-tag-colors")?.remove());
+  },
+};
+
 // ---------- Schlagwörter in Menüs (wie die Schlagwort-Ordner) ----------
 // Thunderbird füllt jedes Schlagwort-Menü mit InitMessageTags: „Markieren“
 // in der Toolbar, Mail → Schlagwort in der Menüleiste, Weitere Aktionen →
@@ -2016,8 +2293,12 @@ const SendLater = {
 const TAG_FOLDER_PATH = "M3 7.8A2.3 2.3 0 0 1 5.3 5.5h3.9l2.1 2.1h7.4A2.3 2.3 0 0 1 21 9.9v7.8a2.3 2.3 0 0 1-2.3 2.3H5.3A2.3 2.3 0 0 1 3 17.7z";
 const TagMenus = {
   // (gleicher Ordner wie --mi-folder in userChrome.css)
-  icon(color, filled) {
-    const c = color || "#8E8E93";
+  // win: Fenster des Menüs – dort entscheidet sich hell oder dunkel
+  // (Anzeigefarben oben; bei hohem Kontrast Thunderbirds Farbe)
+  icon(color, filled, win) {
+    const dark = !!win?.matchMedia?.("(prefers-color-scheme: dark)").matches;
+    const forced = !!win?.matchMedia?.("(forced-colors: active)").matches;
+    const c = (forced ? color : tagDisplayColor(color, dark)) || "#8E8E93";
     const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="${filled ? c : "none"}" stroke="${c}" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="${TAG_FOLDER_PATH}"/>${filled ? "" : '<path d="M3 10.3h18"/>'}</svg>`;
     return "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg);
   },
@@ -2047,7 +2328,7 @@ const TagMenus = {
       item.removeAttribute("type");
       item.setAttribute("label", tag.tag);
       item.classList.add("menuitem-iconic", "mc-tag-item");
-      const image = this.icon(tag.color, item.hasAttribute("checked"));
+      const image = this.icon(tag.color, item.hasAttribute("checked"), popup.ownerDocument.defaultView);
       // image für die native Menüleiste von macOS; in unseren Menüs steht
       // dasselbe Bild als eigenes Element bündig mit dem Text (userChrome.css)
       item.setAttribute("image", image);

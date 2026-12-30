@@ -38,6 +38,8 @@ class SMTPStore:
     def __init__(self):
         self.sent = []          # [(mail_from, [rcpt], data)]
         self.fail_next = 0      # die nächsten n Mails mit 554 ablehnen (Fehlerzustand)
+        self.verbindungen = 0   # angenommene Verbindungen (nur zur Fehlersuche in Prüfungen)
+        self.datenversuche = 0  # Mails bis zum Ende von DATA, auch abgelehnte
         self.lock = threading.Lock()
 
 
@@ -47,6 +49,8 @@ def _smtp_handler(store):
             self.wfile.write((line + "\r\n").encode())
 
         def handle(self):
+            with store.lock:
+                store.verbindungen += 1
             self.send("220 halo.test ESMTP Testserver")
             mail_from, rcpts = None, []
             while True:
@@ -72,6 +76,7 @@ def _smtp_handler(store):
                             break
                         data.append(part[1:] if part.startswith(b"..") else part)
                     with store.lock:
+                        store.datenversuche += 1
                         if store.fail_next > 0:
                             store.fail_next -= 1
                             self.send("554 Abgelehnt (Testserver)")

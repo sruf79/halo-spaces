@@ -123,9 +123,9 @@ für Nachtlauf und andere Läufe; `neon-board` arbeitet ebenso, nur mit
        etwas anderes misst als ihr Name verlangt.
     3. **Bis zu 3 Hypothesen gleichzeitig**, je eigener Zweig `pruef/<name>-<n>`
        mit einem gezielten Lauf, geführt von einem Agenten (nicht drei).
-       Linux läuft parallel auf GitHub; Mac und Windows warten in der CI
-       nacheinander auf neons Runner (von Hand dürfen sie gleichzeitig,
-       Maintainer 12.12.2026; Rückfallregel `tests/MAC-MINI.md` Abschnitt 11). Eine Gegenprobe ohne Fix (Stand `main`) läuft mit.
+       Linux läuft parallel auf GitHub; Mac und Windows laufen in der CI
+       gleichzeitig auf neons zwei Runnern `halo-mac` und `halo-win` (von Hand
+       ebenso, Maintainer 12.12. und 19.12.2026; Rückfallregel `tests/MAC-MINI.md` Abschnitt 11). Eine Gegenprobe ohne Fix (Stand `main`) läuft mit.
        GitHub höchstens alle 60 s abfragen.
     4. **Ein belegter Fix, nie die Prüfung abschwächen:** keine Toleranz
        anheben, keine Plattform ausnehmen, kein `bekannt=True`, keinen Zustand

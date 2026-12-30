@@ -21,8 +21,7 @@ ME=$(id -un)
 MOZILLA_TEAM=43AQ936H96                              # Signatur von Mozilla (wie tests/beta.sh)
 TB_APP=/Applications/Thunderbird.app
 RUNNER="${HALO_RUNNER_DIR:-$HOME/actions-runner}"
-# zweiter Runner nur für Job windows (Label halo-win, Maintainer 19.12.2026 über director; seit dem Rückweg auf
-# nacheinander angehalten, bleibt eingerichtet); der Ordner muss auf
+# zweiter Runner nur für Job windows (Label halo-win, Maintainer 19.12.2026 über director); der Ordner muss auf
 # /actions-runner enden, sonst erkennen tests/lauf-hilfen.zsh und andere Abläufe seinen Runner.Worker nicht
 RUNNER_WIN="${HALO_RUNNER_WIN_DIR:-$HOME/runner-win/actions-runner}"
 HOOK_ZIEL="$HOME/.config/halo-spaces/runner-hook.sh"  # außerhalb des Checkouts, den Jobs überschreiben

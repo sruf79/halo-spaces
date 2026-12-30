@@ -284,9 +284,7 @@ möglichen Schaden.
    `ACTIONS_RUNNER_HOOK_JOB_STARTED=…/runner-hook.sh` steht **vor dem ersten
    Start** in seiner `.env` (`tests/mac-mini-setup.sh` ohne `--check`). Danach
    meldet `tests/mac-mini-setup.sh --check` beide Wächter mit OK; fehlt einer,
-   steht er als OFFEN da. Seit dem Rückweg auf nacheinander nach der Rückfallregel, Maintainer 19.12.2026 „Frage 3 ja“, Auftrag director 27.12.2026 bekommt er keine Jobs mehr
-   (Job `windows` läuft wieder auf `halo-mac` nach `mac`) und ist angehalten
-   (`cd ~/runner-win/actions-runner && ./svc.sh stop`); eingerichtet bleibt er.
+   steht er als OFFEN da.
 5. Probe: GitHub → Actions → **Test** → **Run workflow**. Ergebnis: Artefakt
    `test-mac` mit den Ordnern `hell/` und `dunkel/` (Screenshots und
    Thunderbird-Protokoll). Bei einem Push läuft `dunkel/` nur, wenn Farben
@@ -443,14 +441,13 @@ python3 tests/halo_test.py --vm --beta --port 2851                          # Th
   Prüfzeit Nr. 11, Bericht `~/halo-berichte/2026-12-12-doppel-probe-ergebnis.md`): ein von Hand gestarteter Lauf
   wartet nicht auf die andere Plattform (`wait_turn` in `tests/halo_test.py`). Die Sperre `~/halo-vm/lauf.lock` gegen
   die Wartung der Windows-VM und gegen die Linux-VM bleibt (höchstens eine Stunde Warten); zwei Läufe in der
-  Windows-VM nie gleichzeitig. In der CI laufen die Jobs `mac` und `windows` wieder nacheinander auf dem Runner
-  `halo-mac` (Job `windows` mit `needs: [changes, linux, mac]`; Rückweg auf nacheinander nach der Rückfallregel, Maintainer 19.12.2026 „Frage 3 ja“, Auftrag director 27.12.2026); vom 19.12. bis zum Rückweg
-  liefen sie gleichzeitig auf zwei Runnern (`halo-mac`, `halo-win`, Abschnitt 8). In der CI wartet `wait_turn` wieder
-  auf die andere Plattform.
+  Windows-VM nie gleichzeitig. Auch in der CI laufen die Jobs `mac` und `windows` gleichzeitig, jeder auf seinem
+  eigenen Runner (`halo-mac`, `halo-win`, Abschnitt 8; Maintainer 19.12.2026 über director).
   Rückweg von Hand `HALO_NACHEINANDER=1`: ein Lauf mit `--vm` wartet, bis kein Test-Thunderbird mehr auf dem Mac
-  läuft, ein Mac-Lauf auf jede VM-Sperre (wie vor dem 12.12.2026). Der Rückweg in der CI ist vollzogen: Commit in
-  `.github/workflows/test.yml` (Job `windows` wieder `needs: [changes, linux, mac]` und
-  `runs-on: [self-hosted, macOS, halo-mac]`), danach den zweiten Runner anhalten
+  läuft, ein Mac-Lauf auf jede VM-Sperre (wie vor dem 12.12.2026). In der CI mit zwei Runnern ist das kein Rückweg
+  (der Windows-Job würde im Schritt warten und an die 60-Minuten-Grenze stoßen); dort ist der Rückweg ein Commit in
+  `.github/workflows/test.yml`, der beim Job `windows` wieder `needs: [changes, linux, mac]` und
+  `runs-on: [self-hosted, macOS, halo-mac]` setzt, danach den zweiten Runner anhalten
   (`cd ~/runner-win/actions-runner && ./svc.sh stop`).
   **Rückfallregel** (Maintainer 12.12.2026, Lesart Maintainer 19.12.2026 über director): Ein Rot aus einem
   gleichzeitigen Lauf ist ein gewöhnliches Rot („Rot bleibt rot“, Eintrag des CI-Wächters wie immer); es wird nicht
@@ -459,13 +456,12 @@ python3 tests/halo_test.py --vm --beta --port 2851                          # Th
   Zeit/Warten nennt und (3) dieselbe Prüfung zum selben Stand ohne anderen Job grün ist; dann wird nacheinander
   wiederholt und dem director gemeldet. Die Wiederholung im Job (`--wiederholen`) läuft unter derselben Last und
   belegt nichts. Auch nach den ersten drei gleichzeitigen CI-Runden gilt: beim ersten Rot, das nachweislich nur vom
-  gleichzeitigen Laufen kommt, dauerhaft zurück auf nacheinander (Rückweg oben), Zeile an den director. Für Läufe
-  von Hand gilt die Regel weiter; in der CI ist sie mit dem Rückweg erledigt.
+  gleichzeitigen Laufen kommt, dauerhaft zurück auf nacheinander (Rückweg oben), Zeile an den director.
 - `prlctl exec` reicht keine Anführungszeichen weiter; deshalb gehen die
   Optionen als `args.json` über die Freigabe in die VM.
 - CI: Job `windows` in `.github/workflows/test.yml` läuft nur von Hand
-  (`workflow_dispatch`, `ziel=alle|windows`), nach `mac` auf demselben Runner
-  `halo-mac` (Rückweg oben), vorerst nur hell
+  (`workflow_dispatch`, `ziel=alle|windows`), gleichzeitig mit `mac` auf dem
+  zweiten Runner (`halo-win`, eigener Wächter), vorerst nur hell
   (`--vm --port 2845`), Screenshots als Artefakt `test-windows`.
 - Windows-Abweichungen werden wie die Linux-Abweichungen behandelt: in der VM
   ist `sys.platform` `win32`, Prüfungen mit `sys.platform != "darwin"` gelten

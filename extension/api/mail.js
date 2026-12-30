@@ -2009,7 +2009,13 @@ const SendLater = {
   kicks: new Map(), // Message-ID → Zahl der erneuten Anstöße in diesem Programmlauf
   retryOutbox(now = Date.now()) {
     try {
-      const outbox = MailServices.accounts.localFoldersServer?.rootFolder?.getFolderWithFlags(Ci.nsMsgFolderFlags.Queue);
+      let server;
+      try {
+        server = MailServices.accounts.localFoldersServer; // (wirft, solange es keine Lokalen Ordner gibt)
+      } catch {
+        return false;
+      }
+      const outbox = server?.rootFolder?.getFolderWithFlags(Ci.nsMsgFolderFlags.Queue);
       if (!outbox?.getTotalMessages(false)) {
         return false;
       }

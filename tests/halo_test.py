@@ -24467,7 +24467,10 @@ def server_checks(m, results):
                         pass
                 time.sleep(2)  # kein dritter Versuch: der Server sieht die Mail genau einmal (feste Wartezeit, es soll nichts kommen)
                 after = trotz_alarm(outbox_js + r"""
-                  return { post: subjects().length };""")
+                  const sl = Cc["@mozilla.org/messengercompose/sendlater;1"].getService(Ci.nsIMsgSendLater);
+                  return { post: subjects().length, flags: outbox ? [...outbox.msgDatabase.enumerateMessages()].map(h => h.flags) : [],
+                           sending: sl.sendingMessages, offline: Services.io.offline,
+                           fenster: [...Services.wm.getEnumerator("msgcompose")].length };""")
             finally:
                 servers.smtp.fail_next = 0
                 trotz_alarm(r"""

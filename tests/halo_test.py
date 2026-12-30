@@ -7662,44 +7662,135 @@ def reading_checks(m, results):
     check("Mailliste: Büroklammer und Stern bündig mit der Uhrzeit am rechten Rand (Stern außen, Büroklammer daneben)", list_icons_edge, results)
 
     def starred_mailbox():
-        # Favoriten: „Starred“ über alle Konten wie Apples „Markiert“ – nur, solange es markierte Mails gibt
+        # Favoriten: „All Starred“ über alle Konten, immer sichtbar als erste Zeile der Favoriten, auch ohne markierte Mail
+        # (sonst schöben sich die Zeilen darunter beim ersten Stern nach unten); Stern in der Farbe der übrigen Ordnersymbole
+        # (designer 29.12.2026 mit Entscheid des Maintainers „fassung 3 mit sterne blau passt“, WHXO8)
         res = m.js(READING_JS + r"""
           const doc = await showMail("Halo Kontakt");
           const hdr = doc.defaultView.gMessage;
           const tree = a3.document.getElementById("folderTree");
           const row = () => tree.querySelector('li[data-mode="smart"] li[data-mc-starred]');
           const shown = () => !!row() && vis(row());
+          const top = e => e ? Math.round(e.getBoundingClientRect().top) : null;
+          const first = () => { const r = row(); if (!r) return false;
+            const rows = [...r.parentElement.children].filter(li => vis(li)); return rows.sort((a, b) => top(a) - top(b))[0] == r; };
+          const inbox = () => tree.querySelector(':scope > li[data-mode="smart"] > ul > li[data-folder-type="inbox"]');
+          const farbe = e => e ? a3.getComputedStyle(e.querySelector(":scope > .container .icon")).color : null;
           // Favoriten schaltet halo.spaces erst mit einem Posteingang ein (mit --only und in der Wiederholung gibt es hier
-          // noch keinen; ohne Favoriten stünde „Starred“ im eigenen Abschnitt), wie in der Prüfung zu „Send Later“
+          // noch keinen; ohne Favoriten stünde „All Starred“ im eigenen Abschnitt), wie in der Prüfung zu „Send Later“
           const modi = a3.folderPane.activeModes; if (!modi.includes("smart")) { a3.folderPane.activeModes = ["smart", ...modi]; await ruhig(500); }
           try {
           for (const h of [...f.messages]) if (h.isFlagged) f.markMessagesFlagged([h], false);
           await ruhig(1500);
-          const out = { before: shown() };
+          const out = { before: shown(), first: first(), name: row()?.querySelector(".name")?.textContent, inboxTop: top(inbox()),
+                        icon: farbe(row()), inboxIcon: farbe(inbox()), star: a3.getComputedStyle(a3.document.documentElement).getPropertyValue("--mt-star").trim() };
           f.markMessagesFlagged([hdr], true);
-          await until(shown, 4000);
-          out.flagged = { shown: shown(), name: row()?.querySelector(".name")?.textContent,
-                          afterSent: row()?.previousElementSibling?.dataset.folderType };
+          await ruhig(1200);
+          out.flagged = { shown: shown(), first: first(), inboxTop: top(inbox()) };
           if (row()) {
             a3.displayFolder(row().uri); await until(() => a3.gDBView?.rowCount >= 1, 6000); await ruhig(800);
             out.view = { rows: a3.gDBView?.rowCount, subject: a3.gDBView?.getMsgHdrAt(0)?.mime2DecodedSubject,
                          title: w.document.querySelector("#mcListHeader .mc-lh-title")?.textContent };
           }
           f.markMessagesFlagged([hdr], false);
-          await until(() => !shown(), 4000);
+          await ruhig(1200);
           out.after = shown();
-          // im Bereich „Alle Ordner“ taucht der Suchordner nie auf
-          out.hiddenInAll = [...tree.querySelectorAll('li[data-mode="all"] li')].filter(li => /halo\.spaces starred/.test(li.uri || "") && vis(li)).length;
+          // im Bereich „Alle Ordner“ taucht der Suchordner von „All Starred“ (in „On My Mac“) nie auf
+          const lokal = MailServices.accounts.localFoldersServer.rootFolder.URI;
+          out.hiddenInAll = [...tree.querySelectorAll('li[data-mode="all"] li')].filter(li => (li.uri || "").startsWith(lokal + "/") && /halo\.spaces%20starred/.test(li.uri) && vis(li)).length;
           a3.displayFolder(f.URI); await ruhig(800);
           return out;
           } finally {
             if (!modi.includes("smart")) { a3.folderPane.activeModes = modi; await ruhig(300); }
           }""")
         fl, v = res.get("flagged") or {}, res.get("view") or {}
-        ok = (res.get("before") is False and fl.get("shown") and fl.get("name") in ("Starred", "Markiert")
-              and v.get("rows") == 1 and v.get("subject") == "Halo Kontakt" and res.get("after") is False and res.get("hiddenInAll") == 0)
+        names = ("All Starred", "Alle markierten")
+        ok = (res.get("before") is True and res.get("first") is True and res.get("name") in names
+              and fl.get("shown") and fl.get("first") and fl.get("inboxTop") == res.get("inboxTop") is not None
+              and v.get("rows") == 1 and v.get("subject") == "Halo Kontakt" and v.get("title") in names
+              and res.get("after") is True and res.get("hiddenInAll") == 0
+              and res.get("icon") and res.get("icon") == res.get("inboxIcon"))
         return ok, f"{res}"
-    check("Ordnerliste: „Starred“ unter Favoriten über alle Konten, nur solange es markierte Mails gibt, zeigt die markierten Mails", starred_mailbox, results)
+    check("Ordnerliste: „All Starred“ als erste Zeile der Favoriten über alle Konten, immer sichtbar (auch ohne markierte Mail, nichts rückt), Stern in der Farbe der Ordnersymbole, zeigt die markierten Mails", starred_mailbox, results)
+
+    def starred_accounts():
+        # „Starred“ in jedem Mail-Konto als oberste Zeile vor Inbox, nur mit den markierten Mails dieses Kontos, immer sichtbar
+        # (Stern weg: Zeile bleibt, Mail weg, nichts rückt), Titel „Starred – <Konto>“, Stern in der Farbe der Ordnersymbole;
+        # nicht in „On My Mac“ und nicht in anderen Abschnitten; „All Starred“ zeigt beide (designer 29.12.2026, WHXO8)
+        res = m.js(r"""
+          const { MailServices } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
+          const A = MailServices.accounts, a3 = await toMail(), ad = a3.document, tree = ad.getElementById("folderTree"), fp = a3.folderPane;
+          const modi = fp.activeModes;
+          const vis = e => !!e && e.getClientRects().length > 0 && e.getBoundingClientRect().height > 0;
+          const top = e => e ? Math.round(e.getBoundingClientRect().top) : null;
+          const farbe = e => e ? a3.getComputedStyle(e.querySelector(":scope > .container .icon")).color : null;
+          const maske = e => e ? a3.getComputedStyle(e.querySelector(":scope > .container .icon")).maskImage : null;
+          const konten = [], out = {};
+          const mk = n => {
+            const server = A.createIncomingServer("stern", `halo-stern-${n}.invalid`, "pop3"), acc = A.createAccount();
+            server.QueryInterface(Ci.nsIPop3IncomingServer); server.loginAtStartUp = false; server.doBiff = false;
+            server.prettyName = "Stern " + n.toUpperCase(); acc.incomingServer = server; konten.push(acc);
+            const root = server.rootFolder.QueryInterface(Ci.nsIMsgLocalMailFolder);
+            const inbox = root.containsChildNamed("Inbox") ? root.getChildNamed("Inbox") : root.createLocalSubfolder("Inbox");
+            inbox.setFlag(Ci.nsMsgFolderFlags.Inbox);
+            inbox.QueryInterface(Ci.nsIMsgLocalMailFolder).addMessage(["From: Anna Beispiel <anna@example.invalid>", "To: stern@example.invalid",
+              `Subject: Halo Stern ${n.toUpperCase()}`, "Date: Mon, 28 Dec 2026 08:00:00 +0100", `Message-ID: <halo-stern-${n}@example.invalid>`,
+              "MIME-Version: 1.0", "Content-Type: text/plain; charset=UTF-8", "", "Erfundene Testnachricht.", ""].join("\r\n"));
+            return { server, inbox, n };
+          };
+          const teil = k => tree.querySelector(`:scope > li[data-mode="all"] li[data-server-key="${k.server.key}"]`);
+          const stern = k => teil(k)?.querySelector(":scope > ul > li[data-mc-starred-account]");
+          const eingang = k => teil(k)?.querySelector(':scope > ul > li[data-folder-type="inbox"]');
+          const oberste = k => [...(teil(k)?.querySelector(":scope > ul")?.children || [])].filter(vis).sort((a, b) => top(a) - top(b))[0];
+          const zeigen = async (uri, n) => { a3.displayFolder(uri); await until(() => a3.gFolder?.URI == uri && a3.gDBView?.rowCount == n, 6000); await ruhig(600);
+            const v = a3.gDBView, s = []; for (let i = 0; i < (v?.rowCount || 0); i++) s.push(v.getMsgHdrAt(i)?.mime2DecodedSubject);
+            return { subjects: s, title: w.document.querySelector("#mcListHeader .mc-lh-title")?.textContent }; };
+          try {
+            if (!fp.activeModes.includes("all")) { fp.activeModes = [...fp.activeModes, "all"]; await ruhig(500); }
+            const t0 = Date.now();
+            const ka = mk("a"), kb = mk("b");
+            await until(() => vis(stern(ka)) && vis(stern(kb)) && vis(eingang(ka)) && vis(eingang(kb)), 8000); await ruhig(800);
+            out.ms = Date.now() - t0;
+            const hdr = k => [...k.inbox.msgDatabase.enumerateMessages()][0];
+            out.leer = [ka, kb].map(k => ({ shown: vis(stern(k)), name: stern(k)?.querySelector(".name")?.textContent, first: oberste(k) == stern(k),
+                                          over: top(stern(k)) < top(eingang(k)), icon: farbe(stern(k)) == farbe(eingang(k)), mask: maske(stern(k)) != maske(eingang(k)) }));
+            // Lage im Konto (Inbox unter dem Kontotitel): darüber dürfen die Favoriten wachsen (Thunderbird hängt die Posteingänge
+            // neuer Konten unter „All Inboxes“ verzögert an), im Konto rückt beim Stern nichts
+            const lage = () => [ka, kb].map(k => top(eingang(k)) - top(teil(k)));
+            out.lageVor = lage();
+            ka.inbox.markMessagesFlagged([hdr(ka)], true); kb.inbox.markMessagesFlagged([hdr(kb)], true); await ruhig(1200);
+            out.lageMit = lage();
+            out.a = await zeigen(stern(ka).uri, 1);
+            out.b = await zeigen(stern(kb).uri, 1);
+            const alle = tree.querySelector('li[data-mc-starred]');
+            if (alle) { a3.displayFolder(alle.uri); await until(() => a3.gDBView?.rowCount >= 2, 6000); await ruhig(600);
+              const v = a3.gDBView, s = []; for (let i = 0; i < v.rowCount; i++) s.push(v.getMsgHdrAt(i)?.mime2DecodedSubject); out.alle = s; }
+            ka.inbox.markMessagesFlagged([hdr(ka)], false); await ruhig(1200);
+            out.ohne = { shown: vis(stern(ka)), lage: lage() };
+            out.aLeer = await zeigen(stern(ka).uri, 0);
+            // nicht in „On My Mac“, nicht in anderen Abschnitten („Unread Folders“ u. a.)
+            out.lokal = tree.querySelectorAll('li[data-server-type="none"] li[data-mc-starred-account]').length;
+            fp.activeModes = [...new Set([...fp.activeModes, "unread"])]; await ruhig(800);
+            out.andere = [...tree.querySelectorAll(':scope > li[data-mode]:not([data-mode="all"]) li')].filter(li => /halo\.spaces%20starred/.test(li.uri || "") &&
+              !li.hasAttribute("data-mc-starred") && vis(li)).length;
+          } finally {
+            fp.activeModes = modi; await ruhig(500);
+            a3.displayFolder(A.localFoldersServer.rootFolder.getChildNamed("Kopf")?.URI || A.localFoldersServer.rootFolder.URI); await ruhig(500);
+            for (const acc of konten) { try { A.removeAccount(acc, true); } catch {} }
+            await ruhig(800);
+          }
+          return out;""")
+        leer, a, b, ohne = res.get("leer") or [], res.get("a") or {}, res.get("b") or {}, res.get("ohne") or {}
+        names = ("Starred", "Markiert")
+        ok = (len(leer) == 2 and all(k.get("shown") and k.get("name") in names and k.get("first") and k.get("over") and k.get("icon") and k.get("mask") for k in leer)
+              and res.get("lageVor") == res.get("lageMit") == ohne.get("lage")
+              and a.get("subjects") == ["Halo Stern A"] and b.get("subjects") == ["Halo Stern B"]
+              and a.get("title") in ("Starred – Stern A", "Markiert – Stern A") and b.get("title") in ("Starred – Stern B", "Markiert – Stern B")
+              and {"Halo Stern A", "Halo Stern B"} <= set(res.get("alle") or [])
+              and ohne.get("shown") is True and (res.get("aLeer") or {}).get("subjects") == []
+              and res.get("lokal") == 0 and res.get("andere") == 0)
+        return ok, f"{res}"
+    check("Ordnerliste: „Starred“ in jedem Mail-Konto als oberste Zeile vor Inbox, nur mit den markierten Mails des Kontos, immer sichtbar (nichts rückt), Titel mit Konto, nicht in On My Mac", starred_accounts, results)
 
     def scheduled_mailbox():
         # Favoriten: „Send Later“ (GitHub #70) nach „All Sent“ mit den geplanten Mails aller Konten, nur solange etwas geplant ist; nach
@@ -21400,15 +21491,14 @@ def server_checks(m, results):
                 // Ordnerliste ganz oben: nach vielen Ordnern früherer Prüfungen rollt sie sonst zur gewählten Zeile
                 const oben = async () => { for (let e = tree; e && e != ad.documentElement; e = e.parentElement) if (e.scrollTop) e.scrollTop = 0; await ruhig(300); };
                 try { fp.activeModes = ["all"]; await ruhig(1000);
-                  // „ohne Favourites“ heißt auch ohne den eigenen Abschnitt für „Send Later“ und „Starred“ (li[data-mode="mc-fav"],
-                  // favHost() in mailliste.js); den Zustand ohne beide stellt OHNE_FAV vorher her. Steht die Auswahl noch darin,
-                  // bliebe er stehen: dann zuerst einen Ordner unter den Konten wählen
+                  // ohne Thunderbirds „Favourites“ steht seit WHXO8 (designer 29.12.2026: „All Starred“ immer sichtbar) immer der
+                  // eigene Abschnitt mit „All Starred“ oben (li[data-mode="mc-fav"], favHost() in mailliste.js); gemessen wird die
+                  // oberste Zeile am Bild: sein Kopf bzw. das oberste Konto (Konten lassen sich umsortieren, die Reihenfolge im
+                  // Dokument zählt nicht)
                   const fav = () => tree.querySelector(':scope > li[data-mode="mc-fav"]');
-                  if (fav()?.querySelector("li.selected")) { [...tree.querySelectorAll(':scope > li[data-mode="all"] li[is="folder-tree-row"]:not([data-server-type]) > .container')]
-                    .find(c => c.getBoundingClientRect().height)?.click(); await ruhig(500); }
-                  out.fav = !(await until(() => !fav(), 4000));
-                  // das oberste Konto am Bild (Konten lassen sich umsortieren, die Reihenfolge im Dokument zählt nicht)
-                  out.d = await dichten(() => mid([...tree.querySelectorAll('li[data-server-type] > .container')].filter(c => c.getBoundingClientRect().height)
+                  out.fav = !!(await until(() => fav(), 4000));
+                  out.d = await dichten(() => mid([...tree.querySelectorAll(':scope > li[data-mode="mc-fav"] > .mode-container, li[data-server-type] > .container')]
+                    .filter(c => c.getBoundingClientRect().height)
                     .sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top)[0], pane), oben);
                 } finally { fp.activeModes = modi; await ruhig(800); }
                 out.float = pane.classList.contains("mc-float-pane");
@@ -21510,8 +21600,8 @@ def server_checks(m, results):
             ok = ok and nah((res.get("cal") or {}).get("mitte"), mail.get("text"))
             ok = ok and len(hoehe) == 4 and all(o.get("float") == k.endswith("schwebend") and all(nah(o["d"].get(n), 23, 0.5) for n in ("kompakt", "normal", "touch"))
                                                 for k, o in hoehe.items())
-            # Mail wirklich ohne den Abschnitt gemessen (sonst rot, nicht übersprungen); mit Abschnitt dessen Kopf ebenfalls bei 23
-            ok = ok and all((hoehe.get(f"mail {art}") or {}).get("fav") is False for art in ("fest", "schwebend"))
+            # Mail nur mit „All Folders“: der eigene Abschnitt mit „All Starred“ steht immer oben (WHXO8), sein Kopf bei 23
+            ok = ok and all((hoehe.get(f"mail {art}") or {}).get("fav") is True for art in ("fest", "schwebend"))
             ok = ok and nah((fav.get("mit") or {}).get("mitte"), 23, 0.5)
             return ok, f"{res}"
         check("Seitenleisten: erste Zeile in Kalender, Aufgaben, Einstellungen, Adressbuch und Mail ohne Favourites mit der Mitte 23 px unter der Kante wie „Favourites“ in der Mail, "

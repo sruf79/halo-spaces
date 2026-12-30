@@ -336,19 +336,47 @@ jobs:
       - name: Paket
         run: echo "XPI=$(./build.sh | tail -n 1)" >> "$GITHUB_ENV"
 
-      # vorerst nur hell; startet die VM (sie steht nach jedem Test, Maintainer 21.11.2026), danach wird sie im
-      # Hintergrund heruntergefahren (gibt den Speicher frei)
-      - name: Test Windows hell
-        id: windows
-        timeout-minutes: 100
+      # vorerst nur hell; in drei Teilen (--teil k/3, Zuordnung nach dem Namen wie bei linux), damit kein Thunderbird
+      # länger als rund ein Drittel des Laufs läuft (Speicher der VM, Plan Fable 30.12.2026 Weg 3). Jeder Aufruf startet
+      # die VM (sie steht nach jedem Test, Maintainer 21.11.2026) mit einem frischen Thunderbird und eigenem Protokoll und
+      # fährt sie danach im Hintergrund herunter; der nächste Teil wartet an der VM-Sperre und startet sie neu. Jeder Teil
+      # läuft auch nach Rot in einem früheren (nur nicht nach Abbruch); der Job ist grün nur, wenn alle drei grün sind und
+      # „Jede Prüfung genau einmal“ grün ist (wie Job teile). Rückweg: ein Schritt ohne --teil, Ordner shots/windows
+      - name: Test Windows hell (Teil 1/3)
+        id: windows1
+        if: ${{ !cancelled() && env.XPI != '' }}
+        timeout-minutes: 50
         env:
           ONLY: ${{ inputs.only }}
-        run: mkdir -p shots/windows && python3 -u tests/halo_test.py --wiederholen --xpi "$XPI" --vm --port 2845 --shots shots/windows --tb-log shots/windows/thunderbird.log ${ONLY:+--only "$ONLY"}
+        run: mkdir -p shots/windows-1 && python3 -u tests/halo_test.py --wiederholen --xpi "$XPI" --vm --port 2845 --teil 1/3 --shots shots/windows-1 --tb-log shots/windows-1/thunderbird.log ${ONLY:+--only "$ONLY"}
+
+      - name: Test Windows hell (Teil 2/3)
+        id: windows2
+        if: ${{ !cancelled() && env.XPI != '' }}
+        timeout-minutes: 50
+        env:
+          ONLY: ${{ inputs.only }}
+        run: mkdir -p shots/windows-2 && python3 -u tests/halo_test.py --wiederholen --xpi "$XPI" --vm --port 2845 --teil 2/3 --shots shots/windows-2 --tb-log shots/windows-2/thunderbird.log ${ONLY:+--only "$ONLY"}
+
+      - name: Test Windows hell (Teil 3/3)
+        id: windows3
+        if: ${{ !cancelled() && env.XPI != '' }}
+        timeout-minutes: 50
+        env:
+          ONLY: ${{ inputs.only }}
+        run: mkdir -p shots/windows-3 && python3 -u tests/halo_test.py --wiederholen --xpi "$XPI" --vm --port 2845 --teil 3/3 --shots shots/windows-3 --tb-log shots/windows-3/thunderbird.log ${ONLY:+--only "$ONLY"}
+
+      # Alle drei Teile zusammen = alle Prüfungen: die Listen shots/windows-<k>/teil-<k>-von-3.json bilden eine Gruppe
+      # „windows“; rot, wenn eine Prüfung in keinem oder in zwei Teilen lief oder ein Teil fehlt (auch nach Rot oder
+      # Zeitüberschreitung eines Teils: dann fehlt dessen Liste, der Job ist ohnehin rot)
+      - name: Jede Prüfung genau einmal (drei Teile)
+        if: ${{ !cancelled() && env.XPI != '' && (github.event_name != 'workflow_dispatch' || inputs.only == '') }}
+        run: python3 tests/halo_test.py --teile-pruefen shots
 
       # VM herunterfahren auch nach Zeitüberschreitung oder Abbruch (sonst tut es schon halo_test.py; dann tut dieser
       # Schritt nichts), gelöst vom Job im Hintergrund
       - name: VM frisch
-        if: ${{ always() && steps.windows.outcome != 'skipped' }}
+        if: ${{ always() && (steps.windows1.outcome != 'skipped' || steps.windows2.outcome != 'skipped' || steps.windows3.outcome != 'skipped') }}
         run: zsh tests/vm-frisch.sh --nach-lauf
 
       - name: Screenshots

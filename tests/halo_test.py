@@ -3695,7 +3695,9 @@ LOESCH_JS = MAILLIST_JS + r"""
     // (im zusammengeführten Aufbau kann ein früherer Test die Liste auf Unterhaltungen oder Gruppen gestellt haben)
     await bis(() => a3.gFolder?.URI == vf.URI && V()?.rowCount > 0 && !a3.gViewWrapper.searching, "Suchordner " + T, 10000);
     await asCards(); a3.gViewWrapper.showUnthreaded = true;
-    a3.gViewWrapper.sort(Ci.nsMsgViewSortType.byDate, Ci.nsMsgViewSortOrder.descending);
+    // über die Spalten-id (seit den Spalten-ids stellte sort(byDate, …) den Suchordner auf „ohne Sortierung“ (0) und machte
+    // „Mailliste: frisches Profil sortiert nach Datum …“ rot, wie 2dd172e3)
+    a3.gViewWrapper.sort("dateCol", Ci.nsMsgViewSortOrder.descending);
     await bis(() => V()?.rowCount == zeilen, "flache Liste " + T, 5000); await ruhig(800);
     const L = { T, f1, f2, vf };
     L.key = h => { const id = kurz(h) || "?"; return id.startsWith(T + "-") ? id.slice(T.length + 1) : id; };
@@ -3794,7 +3796,7 @@ def loeschen_checks(m, results):
           { // (d) K wählen, Sortierung umdrehen, Entf
             const L = await kopienLage("LoD"); out.d = { vorher: L.stand() };
             baum.selectedIndex = L.zeile("k"); await stimmig();
-            a3.gViewWrapper.sort(Ci.nsMsgViewSortType.byDate, Ci.nsMsgViewSortOrder.ascending); await ruhig(900);
+            a3.gViewWrapper.sort("dateCol", Ci.nsMsgViewSortOrder.ascending); await ruhig(900);
             out.d.nachSort = await stimmig(); out.d.gewaehlt = L.gewaehlt();
             out.d.weg = [L.key(gezeigt()), L.ort(gezeigt())];
             await L.entf(1); out.d.stand = L.stand(); out.d.nach = await stimmig();

@@ -27580,6 +27580,7 @@ def server_checks(m, results):
                             raise
             servers.smtp.fail_next = 1
             first = retry = after = None
+            verlauf = []
             refused = False
             try:
                 m.js(r"""
@@ -27623,14 +27624,27 @@ def server_checks(m, results):
                   let kicked = false;
                   await until(() => (kicked = kicked || SL.retryOutbox(later)), 20000);
                   return { kicked, kicks: [...SL.kicks.values()].reduce((a, b) => a + b, 0) };""" % ADDON_ID)
-                for _ in range(40):
+                # Verlauf: (Sekunde, [Versand läuft, Mails im Postausgang], Verbindungen, Mails bis DATA) zur Fehlersuche
+                for i in range(60):
                     if sent():
                         break
-                    time.sleep(0.5)
+                    time.sleep(1)
                     try:
                         m.cmd("WebDriver:DismissAlert", {})
                     except Exception:
                         pass
+                    if i % 3 == 0:
+                        try:
+                            # Thunderbirds eigene Fehlermeldung zum ersten Versuch hielte den Versand an: Fenster außer dem
+                            # Hauptfenster schließen (wie beim Aufräumen von „abgelehnte Mail“) und im Verlauf nennen
+                            z = m.js(outbox_js + r"""
+                              const offen = [...Services.wm.getEnumerator(null)].filter(x => !x.location.href.includes("messenger.xhtml"));
+                              const namen = offen.map(x => x.location.href.split("/").pop());
+                              for (const x of offen) x.close();
+                              return [Cc["@mozilla.org/messengercompose/sendlater;1"].getService(Ci.nsIMsgSendLater).sendingMessages, subjects().length, namen];""")
+                        except Exception:
+                            z = None
+                        verlauf.append((i, z, servers.smtp.verbindungen, servers.smtp.datenversuche))
                 time.sleep(2)  # kein dritter Versuch: der Server sieht die Mail genau einmal (feste Wartezeit, es soll nichts kommen)
                 after = trotz_alarm(outbox_js + r"""
                   const sl = Cc["@mozilla.org/messengercompose/sendlater;1"].getService(Ci.nsIMsgSendLater);
@@ -27654,7 +27668,7 @@ def server_checks(m, results):
                   return 1;""")
             ok = (refused and (first or {}).get("post") == 1 and (retry or {}).get("kicked") is True
                   and (retry or {}).get("kicks") == 1 and len(sent()) == 1 and (after or {}).get("post") == 0)
-            return ok, f"abgelehnt: {refused}, Postausgang nach dem ersten Versuch {first}, Anstoß {retry}, beim Server {len(sent())}, Postausgang danach {after}"
+            return ok, f"abgelehnt: {refused}, Postausgang nach dem ersten Versuch {first}, Anstoß {retry}, beim Server {len(sent())}, Postausgang danach {after}, Verlauf {verlauf}, Verbindungen {servers.smtp.verbindungen}, Mails bis DATA {servers.smtp.datenversuche}"
         check("Testkonto: Später senden – bleibt eine abgelehnte Mail im Postausgang liegen, stößt der Prüfer den Versand einmal erneut an: Server lehnt den ersten Versand ab, nimmt den zweiten an, Mail genau einmal dort, Postausgang leer", send_error_retry, results)
 
         def chat_irc():

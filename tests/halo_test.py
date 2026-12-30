@@ -14069,7 +14069,7 @@ def menu_checks(m, results):
         return ok, f"{res}"
     # nach=: nur zum Ausgleich der vier Linux-Teile (±10 %, Plan Prüfzeit Nr. 7); läuft wie im vollen Lauf nach jener Prüfung
     check("Kontextmenü Mailliste: keine leeren Symbolplätze, alle Einträge an derselben Textkante (auch mit angehaktem Eintrag, „needsgutter“)", context_no_icons, results,
-          nach="Kontextmenü Mailliste: im Postausgang steht „Send“ ganz oben und sendet die wartenden Mails, in anderen Ordnern nicht")
+          nach="Kontextmenü Mailliste: im Postausgang steht „Send“ ganz oben und sendet die wartenden Mails (ohne Netz fragt es „online gehen?“), in anderen Ordnern nicht")
 
     def menu_text_edge():
         # Gleiche Textkante in allen Menüs, auch unter Windows und Linux: dort rückte Thunderbird in der Menüleiste und in

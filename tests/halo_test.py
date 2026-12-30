@@ -5990,7 +5990,8 @@ def reading_checks(m, results):
     def conversation_card_user_action():
         # Karten-Aktionen (Löschen der Karte wie der Liste) übergeben an Thunderbird, was dieses als „vom Nutzer ausgelöst“ liest:
         # ab Thunderbird 162 (kein Nachrichtenfenster mehr, Ci.nsIMsgWindow fehlt) true, davor das Nachrichtenfenster. Der
-        # Helfer userAction wird mitgezählt (Rückgabe unverändert): Karte und Listen-Mail rufen ihn auf und bekommen dasselbe.
+        # Helfer userAction wird mitgezählt (Rückgabe unverändert): nur die Karte ruft ihn auf; das Löschen in der Liste läuft über
+        # Thunderbirds eigenen Weg (cmd_deleteMessage), dort wird nur geprüft, dass die Mail danach weg ist.
         # Ob die Meldung bei scheiterndem Löschen (schreibgeschützt, offline) gleich ist, lässt sich ohne Server nicht erzwingen
         m.cmd("WebDriver:SetTimeouts", {"script": 150000})
         try:
@@ -6044,10 +6045,9 @@ def reading_checks(m, results):
             m.cmd("WebDriver:SetTimeouts", {"script": 30000})
         # ab 162 immer true; davor das Nachrichtenfenster oder null, nie true
         passt = (lambda x: x == "true") if res.get("neu") else (lambda x: x != "true")
-        aufr = (res.get("karte") or []) + (res.get("liste") or [])
-        ok = res.get("karteWeg") is True and res.get("listeWeg") is True and res.get("karte") and res.get("liste") and all(passt(x) for x in aufr)
+        ok = res.get("karteWeg") is True and res.get("listeWeg") is True and bool(res.get("karte")) and all(passt(x) for x in res.get("karte") or [])
         return bool(ok), f"{res}"
-    check("Leseansicht: Löschen der Karte und der Listen-Mail übergeben an Thunderbird „vom Nutzer ausgelöst“ (ab 162 true, davor das Nachrichtenfenster) über denselben Helfer", conversation_card_user_action, results)
+    check("Leseansicht: Löschen der Karte übergeben an Thunderbird „vom Nutzer ausgelöst“ über den Helfer userAction (ab 162 true, davor das Nachrichtenfenster); die Listen-Mail ist danach weg", conversation_card_user_action, results)
 
     def conversation_card_more_commands():
         # Konversation: auch Schlagwörter, Stern, Gelesen, Spam, Speichern, Drucken, Öffnen und Regel anlegen wirken auf die

@@ -25088,6 +25088,8 @@ def server_checks(m, results):
                 await ruhig(1500); // die Leiste käme nach dem Laden der Aufträge; dass sie fehlt, lässt sich nur abwarten
                 out.leiste = !!cw.document.querySelector('notification-message[value="mcSendLater"]');
                 cw.gContentChanged = false; cw.close(); await bis(() => cw.closed, "Verfassen-Fenster zu", 5000);
+                // erst aus dem Verzeichnis der Verfassen-Fenster verschwunden zählt der Entwurf nicht mehr als offen (openDrafts)
+                await bis(() => ![...Services.wm.getEnumerator("msgcompose")].includes(cw), "Verfassen-Fenster abgebaut", 5000);
                 // 15 Minuten nach der Sendezeit (Zeit vorgestellt wie in „„Send Later“ öffnet …“)
                 h.setStringProperty("x-halo-send-at", String(Date.now() - 16 * 60000));
                 await bis(() => !SL.busy, "keine Runde läuft", 20000); await SL.check(true);
@@ -35555,7 +35557,7 @@ def run_checks(m, version, profile, results):
         # (hell #6E6E73, dunkel #A1A1A6), die eigene Antwort und „Am … schrieb …“ in Textfarbe, Links im Zitat bleiben
         # Links; ein Balken je Ebene (2 px, Enden gerundet, hell #C7C7CC, dunkel #55555A, Text 14 px rechts vom
         # Balkenanfang, durchgehend); Signatur im selben Grau statt halb durchsichtig; eine Kante: Absenderbild, Linie
-        # unter dem Kopf und Text bei 16 px; Zeilen höchstens 680 px. Die Grauwerte folgen der Darstellung der Mail, nicht
+        # unter dem Kopf und Text bei --mt-mail-rand (28 px seit Board WKHrw); Zeilen höchstens 680 px. Die Grauwerte folgen der Darstellung der Mail, nicht
         # dem Fenster (helle Mail im dunklen Fenster hell), der Text bleibt beim Umschalten stehen; der Schalter „Mails in
         # Systemschrift“ steuert nur die Schrift. Gegenprobe: eine HTML-Mail bleibt mit ihrem Rand, das Absenderbild steht
         # beim Mailwechsel an derselben Stelle
@@ -35639,7 +35641,7 @@ def run_checks(m, version, profile, results):
                     and z["link"] and z["link"] != grau and z["sig"] and z["sig"] == [grau, "1"]
                     and balken_ok(z["b1"]) and balken_ok(z["b2"]) and z["rand"] == "none" and z["einzug"] == "14px" and abs(z["stufe"] - 14) <= 0.5
                     and z["body"] == "0px" and z["max"] == "680px" and z["breite"] <= 680.5
-                    and abs(z["textX"] - 16) <= 0.5 and z["bild"] is not None and abs(z["bild"] - 16) <= 0.5 and z["linie"] == "16px")
+                    and abs(z["textX"] - 28) <= 0.5 and z["bild"] is not None and abs(z["bild"] - 28) <= 0.5 and z["linie"] == "28px")
         j, dk, hl, os_, h = res.get("jetzt"), res.get("dark"), res.get("light"), res.get("ohneSchrift"), res.get("html") or {}
         ok = (zustand_ok(j) and zustand_ok(dk, True) and zustand_ok(hl, False) and zustand_ok(os_, j.get("dunkel") if j else None)
               # Text beim Umschalten hell/dunkel auf ±0 px an derselben Stelle
@@ -35648,7 +35650,7 @@ def run_checks(m, version, profile, results):
               and os_["schrift"] != j["schrift"]
               and h.get("body") == "8px" and h.get("vor") == "none" and h.get("bild") is not None and abs(h["bild"] - j["bild"]) <= 0.5)
         return ok, f"{res}"
-    check("Mail: reine Textmails ruhiger – Zitate aller Ebenen grau, ein grauer Balken je Ebene (2 px, gerundet, Text 14 px daneben), Signatur grau, Text, Absenderbild und Linie bei 16 px, Zeilen höchstens 680 px; Grau nach der Darstellung der Mail, Text beim Umschalten an derselben Stelle, unabhängig vom Schalter „Mails in Systemschrift“; HTML-Mail unverändert", textmail_ruhig, results)
+    check("Mail: reine Textmails ruhiger – Zitate aller Ebenen grau, ein grauer Balken je Ebene (2 px, gerundet, Text 14 px daneben), Signatur grau, Text, Absenderbild und Linie bei 28 px, Zeilen höchstens 680 px; Grau nach der Darstellung der Mail, Text beim Umschalten an derselben Stelle, unabhängig vom Schalter „Mails in Systemschrift“; HTML-Mail unverändert", textmail_ruhig, results)
 
     def minimonth_heading():
         # Monat und Jahr über dem Mini-Kalender so groß wie die Überschrift „Today“ der Today-Pane (gemeinsamer Wert

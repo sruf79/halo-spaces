@@ -32,7 +32,7 @@
     }
 
     /* Eine Kante: der Text beginnt wie Absenderbild und Linie unter dem
-       Mailkopf beim Rand um die Mail (--mt-mail-rand, 16 px); der zusätzliche
+       Mailkopf beim Rand um die Mail (--mt-mail-rand, 28 px); der zusätzliche
        Standardrand der Seite links und rechts entfällt, in heller und dunkler
        Darstellung gleich (der Text bleibt beim Umschalten stehen) */
     body:has(> div:is(.moz-text-plain, .moz-text-flowed)):not(:has(.moz-text-html)) {

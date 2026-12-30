@@ -22090,6 +22090,113 @@ def server_checks(m, results):
             return a[0] and b[0], f"{a[1]} | {b[1]}"
         check("Testkonto: Konversation weiterleiten – nach dem Senden steht die Weiterleitung oben in der offenen Konversation, als Kopie aus Gesendet (IMAP und lokal) statt aus dem Postausgang, auch nach erneutem Öffnen", forward_in_conversation, results)
 
+        def attachment_replaced_imap():
+            # Wie die Prüfung „Leseansicht: nach „Anhang löschen“ …“ (lokale Ordner), nur im IMAP-Ordner: Thunderbird legt die Mail
+            # ohne Anhang als neue Mail mit derselben Message-ID im Ordner ab (APPEND, neue UID) und löscht die alte (am Server
+            # entfernt, Thunderbird gleicht beim Abruf ab). Die Karte der alten Mail stellt auf die neue Fassung um, in beiden
+            # Reihenfolgen (neu vor gelöscht, gelöscht vor neu); danach löscht „Löschen“ auf der Karte die Mail aus dem Ordner
+            def fassung(run, n, d, text):
+                ref = f"In-Reply-To: <{run}-1@example.invalid>\nReferences: <{run}-1@example.invalid>\n" if n == 2 else ""
+                servers.imap.add("INBOX", f"From: Anna Beispiel <anna@example.invalid>\nTo: Halo Test <halo@example.invalid>\n"
+                                 f"Subject: {'Re: ' if n == 2 else ''}Halo Anhang IMAP {run}\nDate: {d}\nMessage-ID: <{run}-{n}@example.invalid>\n{ref}\n{text}\n")
+
+            def alte_weg(run):
+                # die alte Fassung (kleinste UID mit dieser Message-ID) vom Server entfernen: wie STORE \\Deleted und EXPUNGE
+                with servers.imap.lock:
+                    box = servers.imap.boxes["INBOX"]
+                    alt = [x for x in box.messages if f"Message-ID: <{run}-1@".encode() in x.raw]
+                    if alt:
+                        box.messages.remove(min(alt, key=lambda x: x.uid))
+                    return len(alt)
+
+            def lauf(neu_zuerst):
+                run = ("an" if neu_zuerst else "aa") + hex(int(time.time()))[2:]
+                d1 = time.strftime("%a, %d %b %Y %H:%M:%S +0000", time.gmtime(time.time() - 3 * 3600))
+                d2 = time.strftime("%a, %d %b %Y %H:%M:%S +0000", time.gmtime(time.time() - 2 * 3600))
+                fassung(run, 1, d1, "Mail mit Anhang.")
+                fassung(run, 2, d2, "Antwort.")
+                helfer = r"""
+                  const { MailServices } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
+                  const RUN = "%s", F = Ci.nsMsgFolderFlags;
+                  const acc = MailServices.accounts.getAccount("%s"), root = acc.incomingServer.rootFolder;
+                  const a3 = await toMail();
+                  const inbox = await until(() => root.getFolderWithFlags(F.Inbox), 10000);
+                  const box = () => a3.document.getElementById("mcConversation");
+                  const cards = () => [...(box()?.querySelectorAll(".mc-conv-card") || [])];
+                  const ids = () => cards().map(c => c.dataset.messageId.split("@")[0].replace(RUN, "R")).sort();
+                  const card1 = () => cards().find(c => c.dataset.messageId == RUN + "-1@example.invalid");
+                  // Mails des Ordners ohne die zum Löschen markierten
+                  const imOrdner = () => [...inbox.msgDatabase.enumerateMessages()].filter(h => !(h.flags & Ci.nsMsgMessageFlags.IMAPDeleted) && h.messageId.startsWith(RUN))
+                    .map(h => h.messageId.split("@")[0].replace(RUN, "R")).sort();
+                  const fassungen = () => [...inbox.msgDatabase.enumerateMessages()].filter(h => h.messageId == RUN + "-1@example.invalid");
+                  const abgleich = (was, bed) => bis(() => { inbox.updateFolder(a3.msgWindow); return bed(); }, was, 12000);
+                """ % (run, key)
+                res = {"run": run}
+                res["start"] = m.js(helfer + r"""
+                  a3.displayFolder(inbox.URI);
+                  await abgleich("Testmails im Posteingang", () => inbox.msgDatabase.getMsgHdrForMessageID(RUN + "-2@example.invalid") && inbox.msgDatabase.getMsgHdrForMessageID(RUN + "-1@example.invalid"));
+                  await bis(() => a3.gFolder?.URI == inbox.URI && a3.gDBView?.rowCount >= 2, "Posteingang angezeigt", 6000);
+                  a3.gViewWrapper.showThreaded = false; await ruhig(500);
+                  const row = () => [...Array(a3.gDBView.rowCount).keys()].find(k => a3.gDBView.getMsgHdrAt(k)?.messageId == RUN + "-2@example.invalid") ?? -1;
+                  for (let n = 0; n < 4 && ids().length < 2; n++) { a3.threadTree.selectedIndex = -1; await ruhig(300); a3.threadTree.selectedIndex = row(); await until(() => ids().length == 2, 6000); }
+                  await until(() => card1()?.__mcFitted, 8000); await ruhig(500);
+                  w.__mcAnAlt = fassungen()[0].messageKey;
+                  return { karten: ids() };""")
+                if neu_zuerst:
+                    fassung(run, 1, d1, "Mail ohne Anhang.")
+                    res["neuDa"] = m.js(helfer + r"""
+                      await abgleich("neue Fassung im Ordner", () => fassungen().length >= 2); await ruhig(500);
+                      return { karten: ids(), fassungen: fassungen().length };""")
+                    res["alteAmServer"] = alte_weg(run)  # erwartet 2: alte und neue Fassung liegen da
+                else:
+                    res["alteAmServer"] = alte_weg(run)  # erwartet 1: nur die alte
+                    res["altWeg"] = m.js(helfer + r"""
+                      await abgleich("alte Fassung weg", () => fassungen().length == 0); await ruhig(500);
+                      return { karten: ids() };""")
+                    fassung(run, 1, d1, "Mail ohne Anhang.")
+                res["danach"] = m.js(helfer + r"""
+                  await abgleich("neue Fassung allein im Ordner", () => fassungen().length == 1 && fassungen()[0].messageKey != w.__mcAnAlt);
+                  const umgestellt = await until(() => { const c = card1(); return c && c.__mcHdr && c.__mcHdr.messageKey != w.__mcAnAlt && c.__mcHdr.folder.URI == inbox.URI && c.__mcFitted; }, 10000);
+                  await ruhig(500);
+                  const out = { karten: ids(), umgestellt: !!umgestellt, imOrdner: imOrdner() };
+                  const card = card1();
+                  card.dispatchEvent(new a3.MouseEvent("click", { bubbles: true }));
+                  out.umrandet = !!(await until(() => card.classList.contains("mc-selected"), 4000)); await ruhig(300);
+                  const warn = Services.prefs.getBoolPref("mail.warn_on_delete", false);
+                  Services.prefs.setBoolPref("mail.warn_on_delete", false);
+                  try {
+                    card.querySelector(".mc-conv-browser").contentWindow.commandController.doCommand("cmd_delete");
+                    out.geloescht = !!(await until(() => !imOrdner().includes("R-1"), 15000));
+                    await ruhig(500);
+                    out.danach = imOrdner();
+                  } finally { Services.prefs.setBoolPref("mail.warn_on_delete", warn); }
+                  a3.threadTree.selectedIndex = -1;
+                  return out;""")
+                with servers.imap.lock:
+                    # Thunderbird löscht je nach Einstellung per Verschieben in den Papierkorb (COPY, dann \\Deleted): im Posteingang
+                    # darf keine nicht gelöschte Fassung der Mail bleiben
+                    res["serverRest"] = sorted(x.uid for x in servers.imap.boxes["INBOX"].messages
+                                               if f"Message-ID: <{run}-1@".encode() in x.raw and "\\Deleted" not in x.flags)
+                return res
+
+            ergebnis, falsch = {}, {}
+            for name, neu_zuerst in (("neuZuerst", True), ("altZuerst", False)):
+                res = lauf(neu_zuerst)
+                ergebnis[name] = res
+                d = res.get("danach") or {}
+                soll = {"karten": ["R-1", "R-2"], "umgestellt": True, "umrandet": True, "geloescht": True, "danach": ["R-2"]}
+                for k, v in soll.items():
+                    if d.get(k) != v:
+                        falsch[f"{name}.{k}"] = d.get(k)
+                if (res.get("start") or {}).get("karten") != ["R-1", "R-2"]:
+                    falsch[f"{name}.start"] = res.get("start")
+                if res.get("alteAmServer") != (2 if neu_zuerst else 1):
+                    falsch[f"{name}.alteAmServer"] = res.get("alteAmServer")
+                if res.get("serverRest"):
+                    falsch[f"{name}.serverRest"] = res.get("serverRest")
+            return not falsch, f"falsch: {falsch}; {ergebnis}"
+        check("Testkonto: Leseansicht: nach „Anhang löschen“ im IMAP-Ordner (neue Fassung derselben Mail am Server, alte entfernt, beide Reihenfolgen) zeigt die Karte die neue Fassung, und Löschen auf der Karte nimmt die Mail aus dem Ordner", attachment_replaced_imap, results)
+
         def undo_send():
             # Senden rückgängig: Fenster verschwindet sofort, unten „Senden rückgängig“, nichts geht hinaus; rückgängig →
             # Fenster wieder da; erneut senden → nach der Wartezeit beim Server, Fenster zu (Wartezeit hier 3 s)

@@ -325,8 +325,9 @@ jobs:
     needs: [changes, linux]
     if: ${{ !cancelled() && (needs.linux.result == 'success' || needs.linux.result == 'skipped') && needs.changes.outputs.test == 'true' && needs.changes.outputs.windows == 'true' && github.event_name == 'workflow_dispatch' }}
     runs-on: [self-hosted, macOS, halo-win]
-    # ein Lauf zuletzt bis über 60 Minuten (22.12.2026), dazu Start der VM (bis 5 Minuten)
-    timeout-minutes: 100
+    # ein Lauf gleichzeitig mit mac 77 bis 81 Minuten, Grenze in der VM 90 Minuten (halo_test.py run_in_vm),
+    # dazu Start der VM (bis 5 Minuten; Maintainer 30.12.2026)
+    timeout-minutes: 110
     # (ohne concurrency-Gruppe, siehe Job mac: ein Runner mit Label halo-win, die
     # windows-Jobs warten dort der Reihe nach, dazu die VM-Sperre in halo_test.py)
     steps:
@@ -339,7 +340,7 @@ jobs:
       # Hintergrund heruntergefahren (gibt den Speicher frei)
       - name: Test Windows hell
         id: windows
-        timeout-minutes: 90
+        timeout-minutes: 100
         env:
           ONLY: ${{ inputs.only }}
         run: mkdir -p shots/windows && python3 -u tests/halo_test.py --wiederholen --xpi "$XPI" --vm --port 2845 --shots shots/windows --tb-log shots/windows/thunderbird.log ${ONLY:+--only "$ONLY"}

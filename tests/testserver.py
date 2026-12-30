@@ -219,8 +219,7 @@ def _imap_handler(store):
                 ok()
             elif cmd == "NOOP" or cmd == "CHECK":
                 if self.box:
-                    self.known = len(self.box.messages)
-                    self.out(f"* {self.known} EXISTS")
+                    self.sync()
                 ok()
             elif cmd == "LOGIN":
                 lit = lambda x: self.literals[int(x[7:])].decode() if x.startswith("LITERAL") else self.strip(x)
@@ -281,6 +280,7 @@ def _imap_handler(store):
                     return
                 self.box = mb
                 self.known = len(mb.messages)
+                self.view = [m.uid for m in mb.messages]
                 self.out(r"* FLAGS (\Answered \Flagged \Deleted \Seen \Draft $Forwarded $Junk $NotJunk)")
                 self.out(r"* OK [PERMANENTFLAGS (\Answered \Flagged \Deleted \Seen \Draft $Forwarded $Junk $NotJunk \*)] ok")
                 self.out(f"* {len(mb.messages)} EXISTS")
@@ -331,9 +331,9 @@ def _imap_handler(store):
                         line = self.rfile.readline()
                         if not line or line.strip().upper() == b"DONE":
                             break
-                    elif self.box and len(self.box.messages) != seen:
-                        seen = self.known = len(self.box.messages)
-                        self.out(f"* {seen} EXISTS")
+                    elif self.box and [m.uid for m in self.box.messages] != getattr(self, "view", []):
+                        self.sync()
+                        seen = self.known
                         self.wfile.flush()
                 self.out(f"{tag} OK IDLE beendet")
             elif cmd in ("FETCH", "STORE", "SEARCH", "COPY", "MOVE"):
@@ -344,6 +344,23 @@ def _imap_handler(store):
             else:
                 self.out(f"{tag} BAD unbekannter Befehl {cmd}")
 
+        def sync(self):
+            # Zustand dieser Verbindung mit dem Ordner abgleichen wie ein echter Server: was eine andere Verbindung entfernt
+            # hat, kommt als „* n EXPUNGE“ (Folgenummer im jeweils schon angepassten Stand), danach „* n EXISTS“
+            with store.lock:
+                cur = [m.uid for m in self.box.messages]
+            alt = list(getattr(self, "view", []))
+            i = 0
+            while i < len(alt):
+                if alt[i] in cur:
+                    i += 1
+                else:
+                    alt.pop(i)
+                    self.out(f"* {i + 1} EXPUNGE")
+            self.view = cur
+            self.known = len(cur)
+            self.out(f"* {self.known} EXISTS")
+
         def expunge(self, silent=False):
             if not self.box:
                 return
@@ -351,7 +368,9 @@ def _imap_handler(store):
                 i = 0
                 while i < len(self.box.messages):
                     if "\\Deleted" in self.box.messages[i].flags:
-                        self.box.messages.pop(i)
+                        gone = self.box.messages.pop(i)
+                        if getattr(self, "view", None) and gone.uid in self.view:
+                            self.view.remove(gone.uid)
                         if not silent:
                             self.out(f"* {i + 1} EXPUNGE")
                     else:
@@ -437,11 +456,15 @@ def _imap_handler(store):
 
         def search(self, tag, args, uid):
             keys = args.upper()
+            # HEADER <Feld> <Text>: Teilzeichenkette im Kopffeld (wie RFC 3501)
+            hm = re.search(r'HEADER\s+"?([\w-]+)"?\s+"([^"]*)"', args, re.I)
             hits = []
             for seq, m in enumerate(self.box.messages, 1):
                 if "UNSEEN" in keys and "\\Seen" in m.flags:
                     continue
                 if m.hidden:
+                    continue
+                if hm and not re.search(rf"(?im)^{re.escape(hm.group(1))}:.*{re.escape(hm.group(2))}", m.header().decode(errors="replace")):
                     continue
                 if "UNDELETED" in keys and "\\Deleted" in m.flags:
                     continue

@@ -35119,7 +35119,9 @@ Neu
             for (const [k, v] of Object.entries(props)) c.setProperty(k, v);
             c.displayName = props.DisplayName || ""; c.primaryEmail = props.PrimaryEmail; return book.addCard(c); };
           const has = mail => book.childCards.some(c => c.primaryEmail == mail);
-          if (!has("anna@example.invalid")) add({ FirstName: "Anna", LastName: "Beispiel", DisplayName: "Anna Beispiel", PrimaryEmail: "anna@example.invalid", Company: "Beispiel GmbH" });
+          // Anna wie überall (ADDRESS_EDIT_JS): mit Telefon und Funktion – ohne beides fand „Kontakt bearbeiten …“ danach
+          // kein Telefonfeld, weil ADDRESS_EDIT_JS eine vorhandene Anna nicht neu anlegt
+          if (!has("anna@example.invalid")) add({ FirstName: "Anna", LastName: "Beispiel", DisplayName: "Anna Beispiel", PrimaryEmail: "anna@example.invalid", Company: "Beispiel GmbH", JobTitle: "Leitung", WorkPhone: "+43 1 234" });
           if (!has("nur.firma@example.invalid")) add({ Company: "Nurfirma KG", PrimaryEmail: "nur.firma@example.invalid" });
           if (!has("ohne.alles@example.invalid")) add({ PrimaryEmail: "ohne.alles@example.invalid" });
           if (!has("ben.ohne@example.invalid")) add({ FirstName: "Ben", LastName: "Ohnefirma", DisplayName: "Ben Ohnefirma", PrimaryEmail: "ben.ohne@example.invalid" });

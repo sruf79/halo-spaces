@@ -30924,9 +30924,10 @@ def run_checks(m, version, profile, results):
         ok = (res["option"] is True and res["off"] > 200 and not res["stored"] and (res["on"] < 80 if res["dark"] else res["on"] > 200)
               and (not res["dark"] or (res.get("lightItem") == [False, False, False] and (res.get("light") or 0) > 200
                                        and res.get("lightSame") and res.get("lightChecked") and res.get("again", 999) < 80
-                                       and res.get("rahmenAn") == "0px 16px 0px 16px rgb(255, 255, 255) 0px 0px"
+                                       # weiße Kante und Rand = --mt-mail-rand, seit 30.12.2026 28 px (Board WKHrw)
+                                       and res.get("rahmenAn") == "0px 28px 0px 28px rgb(255, 255, 255) 0px 0px"
                                        and res.get("rahmenAus", "").startswith("0px 0px 0px 0px")
-                                       and res.get("rahmenAus", "").endswith(" 16px 16px")
+                                       and res.get("rahmenAus", "").endswith(" 28px 28px")
                                        and res.get("rahmenWieder") == res.get("rahmenAn")
                                        and (res.get("wechselDunkel") or [False])[0] and (res.get("wechselDunkel") or [0, 999])[1] < 80
                                        and (res.get("wechselHell") or [False])[0] and (res.get("wechselHell") or [0, 0])[1] > 200)))

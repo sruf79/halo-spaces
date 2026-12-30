@@ -1236,6 +1236,9 @@ PY
     [[ $4 == idle ]] && RC_AKTION=neustart || RC_AKTION=melden
   }
   args=(--remote-control $NAME ${MODUS:+--permission-mode} ${MODUS})
+  # Jeder --add-dir-Ordner muss einmal als vertraut freigegeben sein (tests/MAC-MINI.md), sonst fragt Claude Code bei jedem
+  # Start „Adding a new directory“ und die Sitzung wartet. `additionalDirectories` allein gibt kein Schreibrecht
+  # (blockWritesOutsideWorkingDirectories), deshalb --add-dir (WjMig, 30.12.2026).
   # inspector: ~/halo-berichte als Arbeitsordner (nur die Datei <Datum>-inspector-wochenrunde.md ist per Erlaubnis schreibbar; Maintainer 20.12.2026)
   [[ $NAME == inspector ]] && args+=(--add-dir $HOME/halo-berichte)
   # comms: ~/halo-aufgaben als Arbeitsordner (Erlaubnis nur für github-komm-stand.md und issue-abgleich.txt; Maintainer 20.12.2026)
@@ -1259,7 +1262,15 @@ PY
     fi
     schirm=$($tmux -L $TS capture-pane -p -t "=$TS:" 2>/dev/null | grep -v '^[[:space:]]*$' | tail -5 | tr '\n' '|')
     # nach 2 Minuten ohne Verbindung einmal zeigen, was auf dem Schirm steht (z. B. ein Dialog)
-    (( ++runde == 4 )) && [[ -z $k[2] ]] && print "$(zeit) $NAME: nach 2 min keine Remote-Control-Verbindung, Schirm: $schirm"
+    if (( ++runde == 4 )) && [[ -z $k[2] ]]; then
+      print "$(zeit) $NAME: nach 2 min keine Remote-Control-Verbindung, Schirm: $schirm"
+      # Startfrage: die Sitzung wartet auf eine Antwort am Gerät; einmal je Start melden (WjMig, 30.12.2026)
+      if [[ ${schirm:l} == *(enter\ to\ confirm|yes,\ add\ it|yes,\ trust|trust\ this\ folder|adding\ a\ new\ directory)* ]]; then
+        print -r -- "$(zeit) remote-control $NAME wartet seit dem Start auf eine Antwort am Gerät (Startfrage), Protokoll ${HALO_RC_LOG:-~/Library/Logs/halo-remote-control.log}" >> $HOME/halo-nacht/handeln.log
+        if [[ $NAME == director ]]; then ziel=neon; else ziel=director; fi
+        zsh -c "source $HOME/.config/halo-spaces/lauf-hilfen.zsh && HALO_NEON_SITZUNG=$ziel an_neon 'INFO [remote-control] Sitzung $NAME wartet seit dem Start in einer Startfrage und arbeitet nicht. Nur der Maintainer antwortet am Gerät, nicht per Tastendruck. Protokoll ${HALO_RC_LOG:-~/Library/Logs/halo-remote-control.log}' remote-control" 2>/dev/null &!
+      fi
+    fi
     jetzt_s=$(date +%s)
     rc_abbruch $jetzt_s "$k[2]" "$schirm" "$k[3]"
     case $RC_AKTION in

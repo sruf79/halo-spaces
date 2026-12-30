@@ -682,6 +682,14 @@ Protokoll nennt Modell und Effort. `mac-remote-control.sh` setzt für sie kein `
 `tests/notfall.sh` hält sie im Notfall an (nicht in `BLEIBEN`).
 Neu starten, abschalten: wie neon-board mit dem Label `at.halo-spaces.github-comm`.
 
+Die `--add-dir`-Ordner von `comms` müssen einmal als vertraut freigegeben werden, sonst wartet die Sitzung bei jedem
+Start in der Frage „Adding a new directory“:
+
+```bash
+cd ~/halo-aufgaben && claude   # „Trust this folder“, dann /exit
+cd ~/halo-nacht && claude      # „Trust this folder“, dann /exit
+```
+
 ### Vierte Sitzung `designer` (Gesprächskanal zum Designer)
 
 Auftrag des Maintainers vom 15.11.2026, Wortlaut: „bitte erstelle mir eine eigene remote session welche
@@ -756,6 +764,7 @@ vom Maintainer (`docs/dauerfreigaben.md`). Test: `zsh tests/neon_hook_test.zsh` 
 cd ~/halo-spaces && tests/mac-mini-setup.sh          # Skripte nach ~/.config/halo-spaces/
 HALO_RC_NAME=inspector zsh ~/.config/halo-spaces/remote-control.sh ~/halo-inspector --nur-ordner
 cd ~/halo-inspector && claude                         # „Trust this folder“, dann /exit
+cd ~/halo-berichte && claude                          # „Trust this folder“, dann /exit (für --add-dir)
 cp ~/halo-spaces/tests/at.halo-spaces.inspector.plist ~/Library/LaunchAgents/ &&
   launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/at.halo-spaces.inspector.plist
 ```

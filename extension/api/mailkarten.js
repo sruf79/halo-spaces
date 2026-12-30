@@ -702,6 +702,68 @@ class EnhancerMailkarten {
     return VirtualFolderHelper.createNewVirtualFolder(STARRED_FOLDER_NAME, root, this.starredScope(), [this.starredTerm()], false).virtualFolder;
   }
 
+  // „Starred“ je Konto (designer 29.12.2026, Board WHXO8): in jedem Mail-Konto (IMAP, POP, Exchange) ein Suchordner
+  // mit demselben Namen und denselben Regeln wie „All Starred“, nur über die Ordner dieses Kontos. Er liegt in der
+  // Wurzel des Kontos (Suchordner sind immer nur lokal, auch unter IMAP; nichts geht an den Server), so baut
+  // Thunderbird die Zeile, ihren Titel, die Auswahl und die Pfeiltasten selbst. Nicht bei „On My Mac“, Newsgruppen,
+  // Feeds und POP-Konten mit globalem Posteingang (deren Mails liegen in „On My Mac“, das Konto hat keine Zeile)
+  isAccountStarredFolder(folder) {
+    try {
+      return !!folder && folder.name == STARRED_FOLDER_NAME && folder.getFlag(Ci.nsMsgFolderFlags.Virtual) &&
+        folder.parent?.isServer && folder.server != MailServices.accounts.localFoldersServer;
+    } catch {
+      return false;
+    }
+  }
+
+  starredAccountServers() {
+    const out = [];
+    for (const account of MailServices.accounts.accounts) {
+      const server = account.incomingServer;
+      if (!server || !["imap", "pop3", "ews"].includes(server.type)) {
+        continue;
+      }
+      try {
+        if (server.type == "pop3" && server.QueryInterface(Ci.nsIPop3IncomingServer).deferredToAccount) {
+          continue;
+        }
+      } catch {} // gewollt: ohne Angabe gilt das Konto als eigenständig
+      out.push(server);
+    }
+    return out;
+  }
+
+  // legt fehlende Ordner an (create) und gleicht ihre Ordnerauswahl ab, nur wenn sie sich geändert hat (neue Ordner,
+  // Gmail „Alle Nachrichten“ erst nach dem Abruf). Eine Suche über alle Ordner, dann je Konto aufgeteilt
+  accountStarredFolders(create = false) {
+    const servers = this.starredAccountServers();
+    if (!servers.length) {
+      return [];
+    }
+    const { VirtualFolderHelper } = ChromeUtils.importESModule("resource:///modules/VirtualFolderWrapper.sys.mjs");
+    const scope = this.starredScope();
+    const out = [];
+    for (const server of servers) {
+      try {
+        const root = server.rootFolder;
+        const own = scope.filter(f => f.server == server);
+        const existing = root.subFolders.find(f => this.isAccountStarredFolder(f));
+        if (existing) {
+          const wrapped = VirtualFolderHelper.wrapVirtualFolder(existing);
+          if (wrapped.searchFolderURIs != own.map(f => f.URI).join("|")) {
+            wrapped.searchFolders = own;
+          }
+          out.push(existing);
+        } else if (create) {
+          out.push(VirtualFolderHelper.createNewVirtualFolder(STARRED_FOLDER_NAME, root, own, [this.starredTerm()], false).virtualFolder);
+        }
+      } catch (e) {
+        log("account starred error", server.key, e);
+      }
+    }
+    return out;
+  }
+
   starredTerm(session = null) {
     session ??= Cc["@mozilla.org/messenger/searchSession;1"].createInstance(Ci.nsIMsgSearchSession);
     const term = session.createTerm();
@@ -1950,7 +2012,7 @@ class EnhancerMailkarten {
       // laufende Index-Abfrage: ihre Antwort startet keine Suche mehr
       this.searchRun = null;
       this.cancelAttachmentQuery?.();
-      for (const folder of [this.searchFolder(false), this.starredFolder(false), this.scheduledFolder(false)]) {
+      for (const folder of [this.searchFolder(false), this.starredFolder(false), this.scheduledFolder(false), ...this.accountStarredFolders(false)]) {
         folder?.parent?.propagateDelete(folder, true);
       }
       MailServices.accounts.saveVirtualFolders();

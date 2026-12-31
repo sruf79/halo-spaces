@@ -1546,3 +1546,123 @@ test("Knopfzeile: nur im Mailfenster selbst und nur einmal; Aufräumen entfernt 
   assert.equal(z.el("mcHdrOverflowButton"), null);
   assert.ok(z.bar.children.every(c => !c.hasAttribute("mc-squeezed") && !c.hasAttribute("mc-lead")));
 });
+
+// ---- patch: Kartenliste einrichten; ausgeblendete Kopien in Auswahl und Sortieren ----
+
+function liste({ kopien = [], zeilen = 6, wiederherstellen = false } = {}) {
+  const x = lade();
+  const ruf = [], aufraeumen = [];
+  const fill = function () { ruf.push(["fill"]); };
+  const Card = function () {};
+  Card.prototype.fillRow = fill;
+  Card.ROW_HEIGHT = 70;
+  const density = async () => {};
+  const threadPane = { densityChange: density, updateThreadItemSize: () => ruf.push(["höhe"]), _selectionIsBeingRestored: wiederherstellen };
+  const kopie = new Set(kopien);
+  const hdrs = Array.from({ length: zeilen }, (_, i) => ({ folder: { URI: "o" }, messageKey: i, messageId: "m" + i }));
+  const view = { rowCount: zeilen, getFlagsAt: () => 0, getMsgHdrAt: i => hdrs[i], findIndexOfMsgHdr: h => hdrs.indexOf(h) };
+  let gewaehlt = [];
+  const tree = {
+    view, currentIndex: -1,
+    addEventListener() {}, removeEventListener() {},
+    get selectedIndices() { return [...gewaehlt]; },
+    setSelectedIndices(l) { gewaehlt = [...l]; },
+    set selectedIndex(i) { gewaehlt = [i]; this.currentIndex = i; },
+    toggleSelectionAtIndex(i) {
+      gewaehlt = gewaehlt.includes(i) ? gewaehlt.filter(k => k != i) : [...gewaehlt, i];
+      this.currentIndex = i;
+    },
+    scrollToIndex: i => ruf.push(["zeigen", i]),
+  };
+  tree.onSelectionChanged = (delay, suppress) => ruf.push(["auswahl", suppress]);
+  const eigen = tree.onSelectionChanged;
+  const sortListener = { onSortChanged: () => "sortiert" };
+  const sortiert = sortListener.onSortChanged;
+  const doc = { getElementById: () => null, createElement: () => ({ remove: () => ruf.push(["stil weg"]) }),
+    head: { appendChild() {} }, querySelectorAll: () => [] };
+  const win = {
+    document: doc, customElements: { get: n => (n == "thread-card" ? Card : null) }, threadPane, threadTree: tree, gDBView: view,
+    dbViewWrapperListener: sortListener, addEventListener() {}, removeEventListener() {},
+    messageBrowser: { contentWindow: { gMessage: null } },
+  };
+  const ich = Object.create(x.CardEnhancer.prototype);
+  for (const n of Object.getOwnPropertyNames(x.CardEnhancer.prototype)) {
+    if (/^hook|^trackToolbarOffset$|^decorateFolders$|^updateStarButton$/.test(n)) ich[n] = () => {};
+  }
+  Object.assign(ich, { windows: new Set(), previewLines: 0, cardStyle: () => "", isDuplicateIndex: (_v, i) => kopie.has(i),
+    addWinRestorer: (_w, fn) => aufraeumen.push(fn), decorate() {} });
+  ich.patch(win, 0);
+  const waehle = (indizes, current, unterdruecken = false) => {
+    gewaehlt = [...indizes];
+    tree.currentIndex = current;
+    ruf.length = 0;
+    tree.onSelectionChanged(false, unterdruecken);
+    return { gewaehlt: [...gewaehlt], current: tree.currentIndex };
+  };
+  return { x, ich, win, tree, view, hdrs, ruf, aufraeumen, waehle, Card, fill, density, threadPane, eigen, sortiert, sortListener, kopie,
+    setze: l => (gewaehlt = [...l]), gewaehlt: () => [...gewaehlt] };
+}
+
+test("Liste einrichten: nur einmal je Seite; ohne Thunderbirds Karten höchstens 100 neue Versuche", () => {
+  const l = liste();
+  const huelle = l.Card.prototype.fillRow;
+  l.ich.patch(l.win, 0);
+  assert.equal(l.Card.prototype.fillRow, huelle);
+  const ich = Object.assign(Object.create(l.x.CardEnhancer.prototype), { windows: new Set() });
+  const uhr = [];
+  const leer = { customElements: { get: () => null }, setTimeout: (_fn, ms) => uhr.push(ms) };
+  ich.patch(leer, 99);
+  ich.patch(leer, 100);
+  ich.patch({ closed: true }, 0);
+  assert.deepEqual(uhr, [200]);
+});
+
+test("Kopien in der Auswahl: mitgewählte Kopie fällt heraus, der Tastaturplatz bleibt", () => {
+  const l = liste({ kopien: [2] });
+  assert.deepEqual(l.waehle([1, 2, 3], 3), { gewaehlt: [1, 3], current: 3 });
+});
+
+test("Kopien in der Auswahl: Umschalt+Pfeil auf einer Kopie nimmt die nächste sichtbare Zeile in Laufrichtung mit", () => {
+  const l = liste({ kopien: [2] });
+  l.waehle([1], 1);
+  assert.deepEqual(l.waehle([1, 2], 2), { gewaehlt: [1, 3], current: 3 });
+  l.waehle([4], 4);
+  assert.deepEqual(l.waehle([4, 2], 2), { gewaehlt: [4, 1], current: 1 });
+});
+
+test("Kopien in der Auswahl: steht sie nur auf einer Kopie, zur nächsten sichtbaren Zeile – Thunderbird erfährt es", () => {
+  const l = liste({ kopien: [2] });
+  l.waehle([1], 1);
+  assert.deepEqual(l.waehle([2], 2, true), { gewaehlt: [3], current: 3 });
+  assert.deepEqual(l.ruf.filter(r => r[0] == "auswahl"), [["auswahl", false]]);
+  l.waehle([1], 1, true);
+  assert.deepEqual(l.ruf, [["auswahl", true]]);
+});
+
+test("Kopien beim Wiederherstellen: sichtbare Fassung derselben Mail statt der Kopie; ohne eine solche abwählen", () => {
+  const l = liste({ kopien: [4], wiederherstellen: true });
+  l.hdrs[1].messageId = l.hdrs[4].messageId = "gleich";
+  assert.deepEqual(l.waehle([4], 4), { gewaehlt: [1], current: 1 });
+  const ohne = liste({ kopien: [1], wiederherstellen: true });
+  assert.deepEqual(ohne.waehle([1, 3], 3).gewaehlt, [3]);
+});
+
+test("Nach dem Sortieren: gezeigte Mail wieder wählen; Thunderbirds Ergebnis bleibt", () => {
+  const l = liste();
+  l.win.messageBrowser.contentWindow.gMessage = l.hdrs[4];
+  l.setze([0]);
+  l.ruf.length = 0;
+  assert.equal(l.sortListener.onSortChanged(), "sortiert");
+  assert.deepEqual(l.gewaehlt(), [4]);
+  assert.deepEqual(l.ruf, [["zeigen", 4]]);
+});
+
+test("Liste abschalten: Karten, Höhe, Auswahl- und Sortierhülle zurück", () => {
+  const l = liste();
+  l.aufraeumen.forEach(fn => fn());
+  assert.equal(l.Card.prototype.fillRow, l.fill);
+  assert.equal(l.threadPane.densityChange, l.density);
+  assert.equal(l.tree.onSelectionChanged, l.eigen);
+  assert.equal(l.sortListener.onSortChanged, l.sortiert);
+  assert.equal(l.win.__mailCards, undefined);
+});

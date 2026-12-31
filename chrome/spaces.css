@@ -16053,6 +16053,13 @@ body.layout-vertical:has(#messagePane.collapsed-by-splitter) #threadPane {
   mask-image: url("chrome://messenger/skin/icons/remote-blocked.svg") !important;
 }
 
+/* immer eine Zeile, auch im schmalen Lesefenster (dort brach der Satz um) */
+#mcRemoteBanner .mc-lb-text {
+  overflow: hidden !important;
+  white-space: nowrap !important;
+  text-overflow: ellipsis !important;
+}
+
 #mcRemoteBanner .mc-remote-split {
   display: flex !important;
   flex: none !important;

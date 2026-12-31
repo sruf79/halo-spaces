@@ -14310,6 +14310,7 @@ def folder_checks(m, results):
                   o.moved = subs(root) != uris;
                   pane.clearUserSortOrder(root); await ruhig(400);
                   o.reset = names(root).join() == o.before.join();
+                  if (!o.reset) o.nachReset = names(root);
                   return o;
                 };
                 // Liste neu aufbauen: Zeilen, die früheren Prüfungen Kennzeichen wie „Posteingang“ verdankten, stehen sonst noch an
@@ -54966,7 +54967,8 @@ Neu
           // (nach dem Wechsel der Ordneransicht lädt Thunderbird den Ordner neu: solange hat die Mailliste keine Auswahl
           // (threadTree._selection null) und selectedIndices würfe; erst wählen, wenn der Ordner wieder mit Ansicht steht)
           const waehle = async (...betreffs) => {
-            await bis(() => a3.threadTree._selection && betreffs.every(b => indexVon(b) >= 0), "Mailliste bereit zum Wählen", 6000);
+            try { await bis(() => a3.threadTree._selection && betreffs.every(b => indexVon(b) >= 0), "Mailliste bereit zum Wählen", 6000); }
+            catch (e) { throw new Error(`${e.message} (Ordner ${a3.gFolder?.URI ?? "keiner"} statt ${quelle.URI}, Zeilen ${v()?.rowCount ?? "keine Ansicht"}, Auswahl ${!!a3.threadTree._selection}, Fehlen: ${betreffs.filter(b => indexVon(b) < 0).join(", ") || "keine"}, Ordneransichten vorher ${modi.join()}, jetzt ${[...a3.folderPane.activeModes].join()}, gewählte Zeile ${ad.querySelector("#folderTree li.selected")?.uri ?? "keine"})`); }
             a3.threadTree.selectedIndices = betreffs.map(indexVon); await ruhig(300); };
           const auswahl = () => (v()?.getSelectedMsgHdrs() ?? []).map(h => h.subject).sort();
           const mitte = el => { const r = el.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; };
@@ -55036,9 +55038,10 @@ Neu
           try {
             out.vorgabe = !Services.prefs.prefHasUserValue(TOUCH_DRAG) && Services.prefs.getBoolPref(TOUCH_DRAG, false) === false;
             out.eingehaengt = !!(eg && Cu.evalInSandbox("(w => !!w.__mcTouchMail)", eg)(a3));
-            await zeigen();
+            // (erst die Ordneransicht, dann der Ordner: der Wechsel von „smart“+„all“ wählt sonst „Local Folders“ statt der Quelle)
             a3.folderPane.activeModes = ["all"];
             await ruhig(500);
+            await zeigen();
             { const o = out.menu = {};
               await waehle("Finger 8");
               const mz = await zeileVon("Finger 3");
@@ -55214,9 +55217,10 @@ Neu
         res = m.js(finger_hilfen + finger_an + r"""
           const out = {};
           try {
-            await zeigen();
+            // (erst die Ordneransicht, dann der Ordner: der Wechsel von „smart“+„all“ wählt sonst „Local Folders“ statt der Quelle)
             a3.folderPane.activeModes = ["all"];
             await ruhig(500);
+            await zeigen();
             { const o = out.menu = {};
               await waehle("Finger 8");
               const mz = await zeileVon("Finger 3");
@@ -55370,9 +55374,10 @@ Neu
           const out = {};
           const ref = ad.createElementNS("http://www.w3.org/1999/xhtml", "div");
           try {
-            await zeigen();
+            // (erst die Ordneransicht, dann der Ordner: der Wechsel von „smart“+„all“ wählt sonst „Local Folders“ statt der Quelle)
             a3.folderPane.activeModes = ["all"];
             await ruhig(500);
+            await zeigen();
             ref.style.cssText = "box-shadow: var(--mt-touch-lift-shadow); position: fixed; width: 1px; height: 1px";
             a3.threadTree.parentElement.append(ref);
             out.soll = a3.getComputedStyle(ref).boxShadow;
@@ -55517,9 +55522,10 @@ Neu
         res = m.js(finger_hilfen + finger_an + r"""
           const out = {};
           try {
-            await zeigen();
+            // (erst die Ordneransicht, dann der Ordner: der Wechsel von „smart“+„all“ wählt sonst „Local Folders“ statt der Quelle)
             a3.folderPane.activeModes = ["all"];
             await ruhig(500);
+            await zeigen();
             { const o = out.mehrfach = {};
               const drei = ["Finger 3", "Finger 4", "Finger 5"];
               await waehle(...drei);

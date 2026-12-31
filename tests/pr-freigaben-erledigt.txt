@@ -1,3 +1,4 @@
 # Erledigte Freigaben aus tests/pr-freigaben.txt: tests/pr-schliessen.sh verschiebt die Zeile nach dem
 # Schließen hierher und hängt „| erledigt <Datum> in <Version>“ an. Nicht von Hand bearbeiten.
 49 | abgelehnt | 11.11.2026 | „Ja schliessen“ (Maintainer, 11.11.2026, im Gespräch mit der Sitzung halo-github, Antwort auf „Soll ich neon mit dem Schließen von #49 beauftragen?“); Kommentartext freigegeben mit „Ja passt“ (11.11.2026) | erledigt 2026-11-12 in 3.25.1
+90 | 89 | 23.12.2026 | „PR #88 und #90 dürfen nach dem Release geschlossen werden, sobald alle freigegebenen Teile veröffentlicht sind.“, Maintainer 22.12.2026 direkt in neon (ENTSCHEIDUNGEN.md); Teil TLMzA 4337d4da liegt in v3.58.0 | erledigt 2026-12-31 in 3.58.0

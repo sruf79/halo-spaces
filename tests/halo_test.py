@@ -3843,6 +3843,28 @@ def loeschen_checks(m, results):
         return not bad, f"{bad} {res}"
     check("Mail löschen mit ausgeblendeter Kopie: nach umgedrehter Sortierung, nach dreimal Umschalt+↓ und nach ⌘A in der kleinen Suche löscht Entf nur sichtbar gewählte Karten, die Kopie bleibt", kopie_delete_two, results)
 
+    def kopie_select_all_scroll():
+        # A2 (⌘A in einer langen Liste, weit weggerollt), N-7a: das Abwählen der Kopie stellt den Tastatur-Platz zurück
+        # und darf die Liste dabei nicht zur gewählten Karte rollen. Gegenprobe: dieselbe Liste ohne Kopie – springt sie
+        # schon bei Thunderbird allein, zählt nur der Sprung darüber hinaus
+        res = m.js(LOESCH_JS + r"""
+          const messen = async L => { const last = V().rowCount - 1;
+            try {
+            baum.selectedIndex = L.zeile("a"); await stimmig();
+            baum.scrollToIndex(last); await ruhig(400); await stabil(() => baum.scrollTop); const vor = baum.scrollTop;
+            cmd("cmd_selectAll"); await ruhig(700); await stabil(() => baum.scrollTop);
+            const r = { vor: Math.round(vor), nach: Math.round(baum.scrollTop), alle: baum.selectedIndices.length,
+                        kopien: baum.selectedIndices.filter(kopieAt).length, zeilen: V().rowCount };
+            return r;
+            } finally { baum.selectedIndex = -1; await ruhig(300); } };  // keine Auswahl, auch im Fehlerfall
+          return { mit: await messen(await kopienLage("LoS", { mehr: 40 })), ohne: await messen(await kopienLage("LoO", { mehr: 40, ohneKopie: true })) };""")
+        mit, ohne_ = res.get("mit") or {}, res.get("ohne") or {}
+        grund = abs(ohne_.get("nach", 0) - ohne_.get("vor", 0))
+        ok = (mit.get("vor", 0) > 200 and mit.get("kopien") == 0 and mit.get("alle") == mit.get("zeilen", 0) - 1
+              and abs(mit.get("nach", -999) - mit.get("vor", 0)) <= max(2, grund))
+        return ok, f"{res}"
+    check("Mailliste mit ausgeblendeter Kopie: ⌘A weit weggerollt wählt alle sichtbaren Karten ohne die Kopie, die Liste springt nicht", kopie_select_all_scroll, results)
+
     def menu_card_vanished_reply():
         # A8, U1CMU: Rechtsklick auf eine Karte der Konversation, bei offenem Menü wird ihre Mail von außen gelöscht (Karte
         # verschwindet), dann „Reply“ im Menü: kein Verfassen-Fenster (ComposeMessage ist eine Attrappe und zählt).

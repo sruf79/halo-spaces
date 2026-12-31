@@ -29076,7 +29076,9 @@ tooltip#itemTooltip > .mc-title-tip {
   #calendarControls .button-group,
   #unifiedToolbarContent > li:is([item-id="create-contact"], [item-id="create-address-book"], [item-id="create-list"], [item-id="new-event"], [item-id="new-task"]):has(button:not([disabled])),
   #chat-toolbar > :is(#button-add-buddy:not([disabled]), #chat-status-selector:not(:has(> #statusTypeIcon[disabled])), #button-join-chat, #button-chat-accounts),
-  :root[mc-tab="tasks"] #task-actions-toolbar > toolbarbutton:not([disabled]) {
+  :root[mc-tab="tasks"] #task-actions-toolbar > toolbarbutton:not([disabled]),
+  /* (:hover eigens: sonst gewinnt die Hover-Regel der Leiste und der Verlaufsanteil fehlt unter der Maus und gedrückt) */
+  :root[mc-tab="tasks"] #task-actions-toolbar > toolbarbutton:not([disabled]):hover {
     background: linear-gradient(rgba(255, 255, 255, calc(0.07 * var(--mt-press, 0))), rgba(255, 255, 255, calc(0.02 * var(--mt-press, 0))) 45%, rgba(255, 255, 255, 0)), var(--mt-cap-face) !important;
   }
 

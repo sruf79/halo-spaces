@@ -155,13 +155,14 @@ vorher_liste() {
 }
 
 # ---- Neustart: die einzige Stelle, die den Mac neu startet; die Probe erreicht sie nie ----
-# Weg: Beenden-Ereignis an loginwindow (wie Apfel-Menü „Neu starten“ ohne Rückfrage, braucht keine Rechte für System Events
-# und kein sudo). UNGEPRÜFT: ob macOS das aus einem LaunchAgent ohne Rückfrage zulässt (Bericht Abschnitt 7); verweigert es,
-# passiert nichts und der nächste Versuch ist die nächste Nacht.
+# Weg: Neustart-Ereignis kAERestart ('rest') an loginwindow, ohne Rückfragefenster; braucht weder System Events noch sudo.
+# 'rrst' ist laut AERegistry.h kAEShowRestartDialog und öffnet das Fenster „Neu starten?“ (nie verwenden). Offene Apps
+# können den Neustart trotzdem abbrechen (Apple QA1134). UNGEPRÜFT: ob macOS das Ereignis aus einem LaunchAgent zulässt;
+# verweigert es, passiert nichts und der nächste Versuch ist die nächste Nacht.
 neustart_ausloesen() {
   [[ -n $PROBE ]] && return 3      # Sperre: --probe kommt hier nie vorbei
   [[ -n $HALO_WN_TROCKEN ]] && { log "TROCKEN: würde neu starten"; return 0 }
-  osascript -e 'tell application "loginwindow" to «event aevtrrst»'
+  osascript -e 'tell application "loginwindow" to «event aevtrest»'
 }
 
 versuch() {
@@ -207,7 +208,8 @@ nachher() {
     n=mac; [[ $s == *runner-win* ]] && n=Windows
     pgrep -f -- "$s/bin/Runner.Listener" >/dev/null && pr ok "Runner $n" "da" || pr nein "Runner $n" "nicht da"
   done
-  pgrep -f -- 'tests/lauf\.sh' >/dev/null && pr ok Schleife "läuft" || pr nein Schleife "kein lauf.sh-Prozess"
+  # nur der Aufruf selbst (zsh oder halo-zsh, ohne Argumente), nicht grep oder Editor auf lauf.sh
+  pgrep -f -- '^([^ ]*/)?(halo-)?zsh ([^ ]*/)?(\.config/halo-spaces|tests)/lauf\.sh$' >/dev/null && pr ok Schleife "läuft" || pr nein Schleife "kein lauf.sh-Prozess"
   # Leitstand hat geschrieben: status.json nicht älter als 15 Minuten (Takt 5 Minuten)
   local st=$DIR/leitstand/status.json
   if [[ -f $st ]] && (( $(jetzt) - $(stat -f %m $st) < 900 )); then pr ok Leitstand "status.json vor $(( ($(jetzt) - $(stat -f %m $st)) / 60 )) Min. geschrieben"

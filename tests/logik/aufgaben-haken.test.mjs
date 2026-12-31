@@ -158,3 +158,20 @@ test("openTaskLink: Webseiten im Standardbrowser, alles andere über den Protoko
   assert.deepEqual(browser, ["HTTPS://example.invalid/a"]);
   assert.deepEqual(protokoll, ["uri:mailto:a@example.invalid", "uri:http://example.invalid/b"]);
 });
+
+test("Aufgabenfenster: ein offenes kommt nach vorn; lädt die Seite nicht, gibt es keines und auch keinen Merker", async () => {
+  const { context } = lade();
+  const fenster = vm.runInContext("TASK_WINDOWS", context);
+  const item = { calendar: { id: "k" }, hashId: "h" };
+  let vorn = 0, offen = 0;
+  const alt = { closed: false, focus: () => vorn++ };
+  fenster.set("k:h", alt);
+  assert.equal(await context.openTaskWindow({}, item), alt);
+  assert.equal(vorn, 1);
+  fenster.set("k:h", { closed: true });
+  const nw = { closed: true, document: {} };
+  const main = { openDialog: () => (offen++, nw), setTimeout: fn => fn() };
+  assert.equal(await context.openTaskWindow(main, item), null);
+  assert.equal(offen, 1);
+  assert.equal(fenster.has("k:h"), false);
+});

@@ -193,3 +193,32 @@ test("Schlüsselassistent: Rahmen auf 1 px und neu messen, auch nach einem Wechs
   win.fire("unload");
   assert.equal(getrennt, 1);
 });
+
+test("Kachel im Fenster: wird der Inhalt breiter oder höher, wachsen Rahmen und Kachel mit", () => {
+  const { context } = lade();
+  context.ChromeUtils.importESModule = () => ({ SubDialogManager: class {} });
+  const doc = dokument();
+  doc.body = el("body");
+  const win = el("window", { document: doc });
+  context.installDialogBox(win, []);
+  const host = doc.body.children[0];
+  const root = el("html", { scrollWidth: 500, scrollHeight: 300 });
+  const overlay = el("vbox");
+  let sichtbar = 500, messen;
+  const frame = el("browser", {
+    isConnected: true, clientWidth: 400, clientHeight: 250, getBoundingClientRect: () => ({ width: sichtbar }),
+    contentWindow: { ResizeObserver: class { constructor(f) { messen = f; } observe() {} } },
+    contentDocument: { documentElement: root },
+  });
+  frame.style.width = "400px";
+  host.fire("dialogopen", { detail: { dialog: { _frame: frame, _overlay: overlay } } });
+  assert.equal(frame.style.width, "500px");
+  assert.equal(root.hasAttribute("mc-narrow"), false);
+  assert.equal(overlay.style.getPropertyValue("--subdialog-inner-height"), "300px");
+  sichtbar = 320; // schmales Fenster: Text bricht um
+  messen();
+  assert.equal(root.hasAttribute("mc-narrow"), true);
+  frame.isConnected = false;
+  win.fire("resize");
+  assert.equal(win.listeners.length, 0);
+});

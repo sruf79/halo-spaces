@@ -2,8 +2,8 @@
 # Wöchentlicher Neustart des Mac minis (neon), Donnerstag 01:16 Wiener Zeit. Beschrieben in
 # ~/halo-director/2026-12-30-fable-neustart-takt.md Abschnitt 5 (Empfehlung) und 7 (Grenzen); Freigabe des Maintainers
 # 30.12.2026 über den director („ja natürlich“); Abschnitt „Wöchentlicher Neustart“ in tests/MAC-MINI.md, Zeile im
-# Tagesplan in docs/alltagsmodus.md. Der Dienst (LaunchAgent) wird erst nach bestandener Probe und OK des Maintainers
-# eingerichtet; dieses Skript legt keinen an. Ersetzt NICHT die Entscheidung vom 6.11.2026 („täglichen neustart nicht
+# Tagesplan in docs/alltagsmodus.md. Dienste (Probe bestanden und OK des Maintainers
+# 31.12.2026): tests/at.halo-spaces.wochen-neustart.plist und -nachher.plist; dieses Skript legt keine an. Ersetzt NICHT die Entscheidung vom 6.11.2026 („täglichen neustart nicht
 # aktivieren“, tests/neon-neustart.sh): dort ging es um den Neustart der Sitzung neon, hier um den Mac, einmal die Woche.
 #   wochen-neustart.zsh                        ein Versuch (Dienst: Do bis So 01:16): prüft alle Vorbedingungen, startet
 #                                              neu oder schreibt eine Protokollzeile und endet; wartet nie
@@ -157,8 +157,8 @@ vorher_liste() {
 # ---- Neustart: die einzige Stelle, die den Mac neu startet; die Probe erreicht sie nie ----
 # Weg: Neustart-Ereignis kAERestart ('rest') an loginwindow, ohne Rückfragefenster; braucht weder System Events noch sudo.
 # 'rrst' ist laut AERegistry.h kAEShowRestartDialog und öffnet das Fenster „Neu starten?“ (nie verwenden). Offene Apps
-# können den Neustart trotzdem abbrechen (Apple QA1134). UNGEPRÜFT: ob macOS das Ereignis aus einem LaunchAgent zulässt;
-# verweigert es, passiert nichts und der nächste Versuch ist die nächste Nacht.
+# können den Neustart trotzdem abbrechen (Apple QA1134). Aus einem LaunchAgent zugelassen
+# (geprüft 31.12.2026, 12:55); verweigert macOS es künftig, passiert nichts und der nächste Versuch ist die nächste Nacht.
 neustart_ausloesen() {
   [[ -n $PROBE ]] && return 3      # Sperre: --probe kommt hier nie vorbei
   [[ -n $HALO_WN_TROCKEN ]] && { log "TROCKEN: würde neu starten"; return 0 }

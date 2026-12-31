@@ -732,3 +732,7 @@ Herkunft: Maintainer 14.12.2026 ca. 11:2x, über den director, Doku-Prüfung 14.
 - **Job-Grenze Windows 130 Minuten** (Maintainer 30.12.2026 gegen 12:54 im Fenster des directors, Wortlaut vom director übermittelt; Frage des directors: „Darf ich die Gesamtgrenze für Windows von 110 auf 130 Minuten anheben?“, zuletzt „… für die nächsten Runden auf 130 anheben?“): „ja 130 minuten ist ok“. Umgesetzt: `timeout-minutes` des Jobs `windows` in `.github/workflows/test.yml` 110 → 130, die 50 Minuten je Teil bleiben; nach main zusammen mit dem nächsten Push nach der Runde (nicht während der laufenden Runde).
 - 30.12.2026, Maintainer über director: „lass fable das entscheiden“ (Doppelbauten vermeiden) und „für uns sind design-doppeln ebenso vergeudete zeit“. Entscheidung Fable: Regel Nebenbau (AGENTS.md), Liste „Gebaut, noch nicht auf main“ im Bauauftrag der Schleife, Design-Entscheide am selben Tag an der ersetzten Zeile der Designvorgaben. Bericht: ~/halo-director/2026-12-30-fable-doppelbau-vermeiden.md.
 - **Kopie von tests/lauf.sh (Doppelbau)** (Maintainer 30.12.2026 direkt in neon, Kopie-Satz): „Ich erlaube die Kopie von tests/lauf.sh aus b60954f9 nach ~/.config, sobald b60954f9 auf main ist, nach der Regel vom 7.12.“
+
+## 31.12.2026: Wöchentlicher Neustart eingeschaltet
+
+- (Maintainer 31.12.2026 direkt in neon): „Der wöchentliche Neustart wird eingeschaltet: Dienst wochen-neustart einrichten, sobald e1c3a484 im Hauptstand ist, erster Lauf Do 7.1.2027 um 01:16.“ Eingerichtet von neon am selben Tag.

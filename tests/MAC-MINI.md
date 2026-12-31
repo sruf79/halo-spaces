@@ -812,7 +812,9 @@ Der Mac mini startet einmal die Woche neu, weil sein Speicher über die Tage zuw
   und die macOS-Version geprüft, die Speicherwerte stehen neben der Vorher-Liste. Fehlt etwas: eine Zeile an neon und den director.
 - **Probe:** `zsh tests/wochen-neustart.zsh --probe` prüft alles ohne Uhrzeitfenster und löst nie aus.
   `--ausloesen-jetzt` ist nur für den Maintainer am Gerät (Probe am Tag, startet einmal selbst neu).
-- **Dienst:** erst nach bestandener Probe und OK des Maintainers einrichten; bis dahin gibt es keinen LaunchAgent.
+- **Dienst:** eingerichtet am 31.12.2026 (Probe bestanden, OK des Maintainers): `tests/at.halo-spaces.wochen-neustart.plist`
+  (Do bis So 01:16) und `tests/at.halo-spaces.wochen-neustart-nachher.plist` (bei jedem Anmelden), Skript als Kopie in
+  `~/.config/halo-spaces/`; erster Neustart Do 7.1.2027 01:16. Abschalten: `launchctl bootout gui/$(id -u)/at.halo-spaces.wochen-neustart`.
 
 ## 13. Nachtlauf
 

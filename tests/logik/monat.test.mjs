@@ -17,6 +17,18 @@ test("eine sowie ab fünf Wochen (auch Vorgabe sechs): Woche des Monatsersten ob
   }
 });
 
+test("Pfeile: bei zwei bis vier Wochen um die gezeigten Wochen, sonst je Monat (GitHub #96)", () => {
+  const { monthArrowWeeks } = lade();
+  for (const w of [2, 3, 4]) {
+    assert.equal(monthArrowWeeks(w, 1), w);
+    assert.equal(monthArrowWeeks(w, -1), -w);
+  }
+  for (const w of [1, 5, 6]) {
+    assert.equal(monthArrowWeeks(w, 1), 0);
+    assert.equal(monthArrowWeeks(w, -1), 0);
+  }
+});
+
 const { monthMoreCut } = lade();
 const n = x => JSON.parse(JSON.stringify(x));
 

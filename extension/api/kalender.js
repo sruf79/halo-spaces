@@ -1407,8 +1407,7 @@ function hookMultiweekBuffer(mv, restorers) {
   // gewählt; „vergangene Wochen“ (calendar.previousweeks.inview) zählt nicht
   // mehr. Scrollen rückt weiter wochenweise (__mcWeekNav, shift)
   // Bei zwei bis vier Wochen (GitHub #94) steht stattdessen die Woche des
-  // Tages oben (monthDayOnTop); die Pfeile geben den Ersten und zeigen so
-  // weiter die Woche des Ersten oben
+  // Tages oben (monthDayOnTop)
   const prevWeeks = () => Services.prefs.getIntPref("calendar.previousweeks.inview", 0);
   proto.goToDay = function (date) {
     if (!date || this.__mcWeekNav) {
@@ -1428,12 +1427,27 @@ function hookMultiweekBuffer(mv, restorers) {
   // Pfeile: um einen Monat (Variante A), vom Monat der obersten sichtbaren
   // Woche aus (Monat ihres letzten Tags wie die Überschrift); der gewählte
   // Tag behält seinen Tag im Monat (am Monatsende der letzte). Ohne Zahl
-  // („Today“) wie Thunderbird: heute
+  // („Today“) wie Thunderbird: heute. Bei zwei bis vier Wochen (GitHub #96)
+  // stattdessen um genau die gezeigten Wochen ab der obersten sichtbaren, der
+  // gewählte Tag um dieselbe Zahl
   proto.moveView = function (monthsToMove) {
     if (!monthsToMove || !this.rangeStartDate) {
       return orig.moveView.call(this, monthsToMove);
     }
     const s = this.rangeStartDate;
+    const weeks = monthArrowWeeks(this.weeksInView || Services.prefs.getIntPref("calendar.weeks.inview", MONTH_WEEKS), monthsToMove);
+    if (weeks) {
+      const next = s.clone();
+      next.isDate = true;
+      next.day += 7 * weeks;
+      const chosen = this.selectedDay?.clone();
+      this.goToDay(next);
+      if (chosen) {
+        chosen.day += 7 * weeks;
+        this.selectedDay = chosen;
+      }
+      return undefined;
+    }
     const top = new Date(s.year, s.month, s.day + 6);
     const js = new Date(top.getFullYear(), top.getMonth() + monthsToMove, 1);
     const first = s.clone();
@@ -1748,6 +1762,11 @@ const MONTH_WEEKS = 6;
 // Wochen bleibt die Woche des Ersten oben
 function monthDayOnTop(weeks) {
   return weeks >= 2 && weeks <= 4;
+}
+// Pfeile bei zwei bis vier sichtbaren Wochen (GitHub #96): um wie viele Wochen
+// sie bei months Schritten weitergehen; 0 = wie bisher je Monat
+function monthArrowWeeks(weeks, months) {
+  return monthDayOnTop(weeks) ? weeks * months : 0;
 }
 // Monatsansicht „+N more“: welche Einträge eines Tages gekürzt werden. bottoms
 // sind die Unterkanten der Einträge, limit die des sichtbaren Bereichs; ragt

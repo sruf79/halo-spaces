@@ -18420,8 +18420,8 @@ def calendar_checks(m, results):
     def month_few_weeks_day_on_top():
         # GitHub #94 (Board Uvuaw, ändert Variante A vom 17.11.2026 nur für zwei bis vier Wochen): ein Tag von außen
         # (Minikalender/goToDate, goToDay wie Suche und Öffnen, „Today“) zeigt bei 2–4 Wochen seine Woche oben und ist
-        # gewählt; ab fünf Wochen (auch Vorgabe sechs) bleibt die Woche des Monatsersten oben; Pfeile springen um einen
-        # Monat mit der Woche des Ersten oben; „vergangene Wochen“ zählt nicht; Wochenbeginn Sonntag und Montag
+        # gewählt; ab fünf Wochen (auch Vorgabe sechs) bleibt die Woche des Monatsersten oben; Pfeile gehen bei 2–4 Wochen
+        # um die gezeigten Wochen (GitHub #96), ab fünf um einen Monat mit der Woche des Ersten oben; „vergangene Wochen“ zählt nicht; Wochenbeginn Sonntag und Montag
         res = m.js(CAL_CHECK_JS + r"""
           await toCalendar();
           const mv = d.getElementById("multiweek-view").wrappedJSObject || d.getElementById("multiweek-view");
@@ -18448,10 +18448,12 @@ def calendar_checks(m, results):
                 r.mini = [iso(mv.rangeStartDate) == oben(n, tag("20270128")), iso(mv.selectedDay) == "2027-1-28"];
                 mv.goToDay(tag("20270130")); await ruhig(700);
                 r.go = [iso(mv.rangeStartDate) == oben(n, tag("20270130")), iso(mv.selectedDay) == "2027-1-30"];
+                // bis vier Wochen: von der Woche des 30.1. um n Wochen weiter und zurück; sonst Februar bzw. Januar
+                const um = k => { const t = tag("20270130"); t.day += 7 * k; return wk(t); };
                 d.getElementById("nextViewButton").click(); await ruhig(700);
-                r.next = iso(mv.rangeStartDate) == wk(tag("20270201"));
+                r.next = iso(mv.rangeStartDate) == (n <= 4 ? um(n) : wk(tag("20270201")));
                 d.getElementById("previousViewButton").click(); await ruhig(700);
-                r.prev = iso(mv.rangeStartDate) == wk(tag("20270101"));
+                r.prev = iso(mv.rangeStartDate) == (n <= 4 ? um(0) : wk(tag("20270101")));
                 d.getElementById("calendar_view_today_command").doCommand(); await ruhig(700);
                 const heute = cal.dtz.now(); heute.isDate = true;
                 r.today = [iso(mv.rangeStartDate) == oben(n, heute), iso(mv.selectedDay) == iso(heute)];
@@ -18468,7 +18470,57 @@ def calendar_checks(m, results):
                          and r.get("next") is True and r.get("prev") is True and r.get("today") == [True, True])
         ok = len(res) == 10 and all(gut(r) for r in res.values())
         return ok, f"{res}"
-    check("Kalender: Month mit zwei bis vier Wochen zeigt die Woche des gewählten Tages oben (Minikalender, goToDay, Today), ab fünf Wochen die Woche des Ersten; Pfeile je Monat; Wochenbeginn Sonntag und Montag (GitHub #94)", month_few_weeks_day_on_top, results)
+    check("Kalender: Month mit zwei bis vier Wochen zeigt die Woche des gewählten Tages oben (Minikalender, goToDay, Today), ab fünf Wochen die Woche des Ersten und Pfeile je Monat; Wochenbeginn Sonntag und Montag (GitHub #94)", month_few_weeks_day_on_top, results)
+
+    def month_few_weeks_arrows():
+        # GitHub #96: bei 2–4 gezeigten Wochen gehen die Pfeile um genau diese Wochen ab der obersten sichtbaren, der
+        # gewählte Tag um dieselbe Zahl mit – vor und zurück über den Jahreswechsel und nach „Today“ (keine Woche wird
+        # übersprungen); bei sechs Wochen weiter je Monat
+        res = m.js(CAL_CHECK_JS + r"""
+          await toCalendar();
+          const mv = d.getElementById("multiweek-view").wrappedJSObject || d.getElementById("multiweek-view");
+          const iso = dt => dt ? `${dt.year}-${dt.month + 1}-${dt.day}` : null;
+          const P = Services.prefs;
+          const merk = k => P.prefHasUserValue(k) ? P.getIntPref(k) : null;
+          const zurueck = (k, v) => v === null ? P.clearUserPref(k) : P.setIntPref(k, v);
+          const was = { weeks: merk("calendar.weeks.inview"), start: merk("calendar.week.start") };
+          const tag = s => { const t = cal.createDateTime(s); t.isDate = true; return t; };
+          const plus = (dt, k) => { const t = dt.clone(); t.isDate = true; t.day += 7 * k; return t; };
+          const lage = () => [iso(mv.rangeStartDate), iso(mv.selectedDay)];
+          const klick = async id => { d.getElementById(id).click(); await ruhig(700); return lage(); };
+          const out = {};
+          try {
+            d.getElementById("calTabMonth").click(); await ruhig(800);
+            P.setIntPref("calendar.week.start", 1); await ruhig(400);
+            for (const n of [2, 3, 4]) {
+              P.setIntPref("calendar.weeks.inview", n);
+              await bis(() => mv.weeksInView == n, n + " Wochen", 4000); await ruhig(500);
+              const r = {};
+              mv.goToDay(tag("20261230")); await ruhig(700);
+              const top = mv.rangeStartDate.clone(), sel = tag("20261230");
+              r.next = [await klick("nextViewButton"), [iso(plus(top, n)), iso(plus(sel, n))]];
+              r.back = [await klick("previousViewButton"), [iso(top), iso(sel)]];
+              r.back2 = [await klick("previousViewButton"), [iso(plus(top, -n)), iso(plus(sel, -n))]];
+              d.getElementById("calendar_view_today_command").doCommand(); await ruhig(700);
+              const h = mv.rangeStartDate.clone(), hs = mv.selectedDay.clone();
+              r.today = [await klick("previousViewButton"), [iso(plus(h, -n)), iso(plus(hs, -n))]];
+              out[n] = r;
+            }
+            P.setIntPref("calendar.weeks.inview", 6);
+            await bis(() => mv.weeksInView == 6, "6 Wochen", 4000); await ruhig(500);
+            mv.goToDay(tag("20261215")); await ruhig(700);
+            const erster = s => iso(cal.weekInfoService.getStartOfWeek(tag(s)));
+            out[6] = { next: [await klick("nextViewButton"), [erster("20270101"), "2027-1-15"]],
+                       back: [await klick("previousViewButton"), [erster("20261201"), "2026-12-15"]] };
+          } finally {
+            zurueck("calendar.weeks.inview", was.weeks); zurueck("calendar.week.start", was.start);
+            await ruhig(500);
+            d.getElementById("calendar_week-view_command").doCommand(); await ruhig(400);
+          }
+          return out;""")
+        ok = len(res) == 4 and all(r and all(ist == soll for ist, soll in r.values()) for r in res.values())
+        return ok, f"{res}"
+    check("Kalender: Pfeile bei zwei bis vier Wochen gehen um die gezeigten Wochen, auch über den Jahreswechsel und nach Today, bei sechs Wochen je Monat (GitHub #96)", month_few_weeks_arrows, results)
 
     def cal_prefs_fixed():
         # Einstellungen › Kalender: „Events and Tasks“ und „New Calendar Event Dialog (EXPERIMENTAL)“ entfallen

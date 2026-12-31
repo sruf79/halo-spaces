@@ -32549,6 +32549,10 @@ def run_checks(m, version, profile, results):
             out.empty = { inner: cs(d.getElementById("noAccountInnerBox")).opacity, dim, descSize: cs(desc).fontSize,
               descOk: cs(desc).color == colorOf("var(--mt-text-secondary)"), btnOk: cs(btn).backgroundColor == colorOf("var(--mt-accent)", "backgroundColor"),
               icon: cs(box).backgroundImage.includes("mailcards/icons/info.svg"), stroke: cs(box).stroke == colorOf("var(--mt-text-tertiary)") };
+            // Knopf 16 px unter dem Erklärtext, linke Kante wie der Text
+            const dr = desc.getBoundingClientRect(), br = btn.getBoundingClientRect(), tr_ = d.createRange();
+            tr_.selectNodeContents(desc);
+            out.empty.gap = br.top - dr.bottom; out.empty.left = br.left - tr_.getBoundingClientRect().left;
             // Standardknopf: nach dem Öffnen fokussiert, aber ohne Ring; per Tastatur mit Ring
             out.focus = { active: d.activeElement === btn, fv: btn.matches(":focus-visible"), outline: cs(btn).outlineStyle };
             // (Fenster nach vorn, sonst greift :focus-visible nicht)
@@ -32605,7 +32609,7 @@ def run_checks(m, version, profile, results):
           return out;""")
         e, f, st, wd = res["empty"], res["focus"], res["status"], res["widths"]
         empty_ok = (e["inner"] == "1" and not e["dim"] and e["descSize"] == "13px" and e["descOk"] and e["btnOk"]
-                    and e["icon"] and e["stroke"])
+                    and e["icon"] and e["stroke"] and abs(e["gap"] - 16) <= 0.5 and abs(e["left"]) <= 0.5)
         focus_ok = f["active"] and not f["fv"] and f["outline"] == "none" and f["kbOutline"] != "none" and f["kbWidth"] >= 2
         status_ok = (st["size"] == "13px" == st["addSize"] and st["img"] == "none" and abs(st["w"] - 10) <= 0.5
                      and abs(st["h"] - 10) <= 0.5 and st["mid"] <= 1 and st["online"] and st["away"]
@@ -32620,7 +32624,7 @@ def run_checks(m, version, profile, results):
                    or (wd["1500"]["tbl"] < res["edge1500"] and wd["1500"]["sl"] - wd["1500"]["tbr"] <= 13))
         ok = empty_ok and focus_ok and status_ok and hover_ok and long_ok and widths_ok and edge_ok
         return ok, f"{res}"
-    check("Chat: leerer Zustand ruhig ohne Dauer-Fokusring, Statuskapsel 13 px mit flachem Punkt und beidseitig gleichem Innenabstand wie „Add Contact“, kein Hover auf deaktivierten Knöpfen, langer Statustext mit „…“, Knöpfe und Suche überlappen bei keiner Fensterbreite", chat_toolbar, results)
+    check("Chat: leerer Zustand ruhig ohne Dauer-Fokusring, „Get started“ 16 px unter dem Text und linksbündig, Statuskapsel 13 px mit flachem Punkt und beidseitig gleichem Innenabstand wie „Add Contact“, kein Hover auf deaktivierten Knöpfen, langer Statustext mit „…“, Knöpfe und Suche überlappen bei keiner Fensterbreite", chat_toolbar, results)
 
     def side_line():
         # Trennlinie der Seitenleiste läuft in der Toolbar-Zeile ohne Versatz und

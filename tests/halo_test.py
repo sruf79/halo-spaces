@@ -31665,10 +31665,18 @@ def run_checks(m, version, profile, results):
           am.openLinkExternally = url => { opened = String(url); };
           btn?.click(); await ruhig(300);
           am.openLinkExternally = orig;
+          const gone = !md.querySelector("#mcListBanner .mc-lb-unsub");
+          // die Mail neu zeigen: der Knopf kommt nicht zurück, der Hinweis schon
+          const i = a3.threadTree.selectedIndex; const alt = md.getElementById("mcListBanner");
+          a3.threadTree.selectedIndex = -1; await ruhig(500); a3.threadTree.selectedIndex = i;
+          await until(() => { const b = md.getElementById("mcListBanner"); return b && b != alt; }, 6000); await ruhig(300);
+          const again = { banner: !!md.getElementById("mcListBanner"), button: !!md.querySelector("#mcListBanner .mc-lb-unsub") };
           const log = await IOUtils.readUTF8(PathUtils.join(PathUtils.profileDir, "mail-cards-debug.log")).catch(() => "");
-          return { button: !!btn, opened, error: /unsubscribe error/.test(log) };''')
-        return res["button"] and res["opened"] == "https://example.invalid/abmelden?id=1" and not res["error"], f"{res}"
-    check("Verteiler-Hinweis: Abmelden öffnet den Link", unsubscribe, results)
+          return { button: !!btn, opened, gone, again, error: /unsubscribe error/.test(log) };''')
+        ok = (res["button"] and res["opened"] == "https://example.invalid/abmelden?id=1" and not res["error"]
+              and res["gone"] and res["again"] == {"banner": True, "button": False})
+        return ok, f"{res}"
+    check("Verteiler-Hinweis: Abmelden öffnet den Link, danach ist der Knopf bei dieser Mail weg", unsubscribe, results)
 
     def header_long_name():
         # eigene Adresse bei mehreren Identitäten: Thunderbird schreibt „Name <Adresse>“

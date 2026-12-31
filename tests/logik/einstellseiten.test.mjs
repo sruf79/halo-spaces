@@ -89,6 +89,7 @@ function konten(order, local = "L") {
   const zeile = key => ({ key, attrs: {}, setAttribute(k, v) { this.attrs[k] = v; }, removeAttribute(k) { delete this.attrs[k]; },
     getBoundingClientRect: () => ({ top: 0, height: 20 }) });
   const rows = Object.fromEntries(order.map(k => [k, zeile(k)]));
+  container.contains = x => x == "innen";
   const ab = context.accountReorder(container, t => t, r => r.key);
   const ereignis = (type, key, clientY = 0) => lauscher[type]({ target: rows[key], clientY, stopPropagation() {}, preventDefault() {} });
   return { lauscher, rows, neu, ab, ereignis };
@@ -123,6 +124,42 @@ test("accountReorder: auf sich selbst oder ohne Ziehen passiert nichts; der Abba
   assert.equal(k.neu.length, 0);
   k.ab();
   assert.deepEqual(Object.keys(k.lauscher), []);
+});
+
+test("accountReorder: beim Ziehen bleiben die Ereignisse hier, die Marke folgt dem Ziel; Verlassen nimmt sie weg", () => {
+  prefs.clear();
+  const k = konten(["a", "b", "c"]);
+  let fest = [];
+  const e = (key, extra = {}) => ({ target: k.rows[key], clientY: 5, stopPropagation: () => fest.push("halt"),
+    preventDefault: () => fest.push("nein"), dataTransfer: { setData: (t, v) => fest.push(`${t}=${v}`) }, ...extra });
+  const tu = (type, ev) => {
+    fest = [];
+    k.lauscher[type](ev);
+    return fest;
+  };
+  const start = e("a");
+  assert.deepEqual(tu("dragstart", start), ["halt", "text/x-mc-account=a"]);
+  assert.equal(start.dataTransfer.effectAllowed, "move");
+  const ueber = e("b");
+  assert.deepEqual(tu("dragover", ueber), ["halt", "nein"]);
+  assert.equal(ueber.dataTransfer.dropEffect, "move");
+  assert.equal(k.rows.b.attrs["mc-drop"], "before");
+  k.lauscher.dragover(e("c"));
+  assert.deepEqual(["mc-drop" in k.rows.b.attrs, k.rows.c.attrs["mc-drop"]], [false, "before"]);
+  // über sich selbst keine Marke
+  k.lauscher.dragover(e("a"));
+  assert.deepEqual(["mc-drop" in k.rows.a.attrs, "mc-drop" in k.rows.c.attrs], [false, false]);
+  k.lauscher.dragover(e("b"));
+  k.lauscher.dragleave({ relatedTarget: "innen" });
+  assert.equal("mc-drop" in k.rows.b.attrs, true);
+  k.lauscher.dragleave({ relatedTarget: null });
+  assert.equal("mc-drop" in k.rows.b.attrs, false);
+  assert.deepEqual(tu("dragend", e("a")), ["halt"]);
+  assert.deepEqual(tu("dragend", e("a")), []);
+  assert.deepEqual(tu("dragover", e("b")), []);
+  k.lauscher.dragstart(e("a"));
+  assert.deepEqual(tu("drop", e("a")), ["halt", "nein"]);
+  assert.deepEqual(tu("drop", e("b")), []);
 });
 
 test("watchAccountPage: merkt fremde Änderungen (nicht das eigene Speichern), schließt Thunderbirds zweite Seite, Abbau", () => {

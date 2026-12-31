@@ -110,6 +110,64 @@ test("createTaskDirect: eine mitgegebene Vorlage wird kopiert, nicht verändert"
   assert.equal(vorlage.id, undefined);
 });
 
+test("createTaskDirect: die neue Aufgabe bekommt die Vorgaben des Fensters und die Fälligkeit", async () => {
+  kalender = [liste("erste")];
+  const vorgaben = [];
+  const win = hauptfenster();
+  win.setDefaultItemValues = (item, ...rest) => vorgaben.push(rest);
+  await context.createTaskDirect(win, null, "faellig", "Milch", null, "tag");
+  assert.deepEqual([...vorgaben[0]], [null, null, "faellig", "tag"]);
+});
+
+test("createTaskDirect: der Titel öffnet sich erst, wenn die Ansicht die Aufgabe zeigt", async () => {
+  kalender = [liste("erste")];
+  const win = hauptfenster({ tab: "tasks" });
+  const tree = win.document.getElementById("calendar-task-tree");
+  const zelle = { textContent: "alt" };
+  win.document.getElementById = id => (id == "calendar-task-tree" ? tree : zelle);
+  let gewartet = 0, offen = null;
+  win.setTimeout = f => {
+    if (++gewartet == 3) {
+      zelle.textContent = "New Task";
+    }
+    setImmediate(f);
+  };
+  win.__mcEditTaskTitle = () => (offen = gewartet);
+  await context.createTaskDirect(win);
+  assert.equal(offen, 3);
+});
+
+test("createTaskDirect: erscheint die Aufgabe nicht in der Liste, öffnet das Aufgabenfenster und dort der Titel", async () => {
+  kalender = [liste("erste")];
+  const win = hauptfenster({ tab: "tasks" });
+  const tree = { view: { selection: { select: i => win.auswahl.push(i) } }, mTaskArray: [] };
+  win.document.getElementById = () => tree;
+  let offen = 0;
+  const nw = { __mcEditTaskTitle: () => offen++, document: { getElementById: () => ({ textContent: "New Task" }) } };
+  const vorher = context.openTaskWindow;
+  context.openTaskWindow = async () => nw;
+  try {
+    assert.equal(await context.createTaskDirect(win), true);
+    assert.deepEqual([win.auswahl.length, offen], [0, 1]);
+  } finally {
+    context.openTaskWindow = vorher;
+  }
+});
+
+test("hookTaskOpen: ein fremder Gegenstand bleibt beim Dialog; scheitert das Anlegen, öffnet der bisherige Dialog", async () => {
+  context.Ci = {};
+  const dialoge = [], neu = [];
+  const win = { modifyEventWithDialog: () => dialoge.push(1), createTodoWithDialog: (...a) => neu.push(a) };
+  context.hookTaskOpen(win, []);
+  fensterAufrufe.length = 0;
+  win.modifyEventWithDialog({});
+  assert.deepEqual([dialoge.length, fensterAufrufe.length], [1, 0]);
+  kalender = [liste("erste")];
+  win.createTodoWithDialog("K", 2); // ohne Dokument scheitert das Anlegen
+  await tick();
+  assert.deepEqual(neu.map(a => [...a]), [["K", 2]]);
+});
+
 test("hookTaskOpen: Aufgaben öffnen im eigenen Fenster, Termine und der Umschalter bleiben beim Dialog; Abbau", async () => {
   class ITodo {}
   context.Ci = { calITodo: ITodo };

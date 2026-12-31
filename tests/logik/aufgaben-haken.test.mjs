@@ -144,6 +144,37 @@ test("hookTaskArchive: Taste A archiviert die Auswahl, sonst bleibt die Taste fr
   assert.equal("__mcArchiveTasks" in win, false);
 });
 
+test("hookTaskArchive: Eintrag steht hinter „Als erledigt“, sein Befehl archiviert; ohne Menü oder ohne Filter nichts", async () => {
+  const geaendert = [];
+  const t = aufgabe(false, { calendar: { modifyItem: async () => geaendert.push(1) }, clone: () => ({ setProperty() {} }) });
+  const { win, menu, tree, proto, propertyFilter } = aufgabenFenster([t]);
+  const hinter = [];
+  const anker = { parentNode: menu, after: x => hinter.push(x) };
+  const get = win.document.getElementById;
+  win.document.getElementById = id => (id == "calendar-context-markcompleted" ? anker : get(id));
+  context.hookTaskArchive(win, []);
+  assert.deepEqual([hinter.length, menu.eintraege.length], [1, 0]);
+  assert.equal(hinter[0].id, "mcTaskContextArchive");
+  hinter[0].lauscher.command();
+  await tick();
+  assert.equal(geaendert.length, 1);
+  await win.__mcArchiveTasks([t], true);
+  assert.equal(geaendert.length, 2);
+  let gestoppt = 0;
+  tree.lauscher.keydown({ key: "a", preventDefault() {}, stopPropagation: () => gestoppt++ });
+  assert.equal(gestoppt, 1);
+  await tick();
+  // schon gehängt: kein zweiter Filter darüber
+  const einmal = proto.propertyFilter;
+  context.hookTaskArchive(win, []);
+  assert.equal(proto.propertyFilter, einmal);
+  assert.notEqual(einmal, propertyFilter);
+  const ohne = aufgabenFenster([]);
+  ohne.win.document.getElementById = () => null;
+  context.hookTaskArchive(ohne.win, []);
+  assert.equal(ohne.proto.propertyFilter, ohne.propertyFilter);
+});
+
 test("openTaskLink: Webseiten im Standardbrowser, alles andere über den Protokolldienst ohne Herkunft", () => {
   const browser = [], protokoll = [];
   let main = { openLinkExternally: u => browser.push(u) };

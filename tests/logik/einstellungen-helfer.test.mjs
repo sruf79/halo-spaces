@@ -197,3 +197,98 @@ test("fixFieldColons: kurze Beschriftungen vor Feldern, Menüs und lange Sätze 
   context.fixFieldColons(doc, changed);
   assert.equal(changed.size, 2);
 });
+
+test("isFieldLabel: die Eingabefelder mit eigener Beschriftung und ein Feld, das sich auf sie bezieht", () => {
+  const { doc, el } = seite();
+  assert.equal(context.isFieldLabel(el("moz-input-text")), true);
+  assert.equal(context.isFieldLabel(el("moz-input-password")), true);
+  let gefragt, bezogen = null;
+  doc.querySelector = s => ((gefragt = s), bezogen);
+  const name = el("label", { id: "alt" });
+  assert.equal(context.isFieldLabel(name), false);
+  bezogen = el("input", { feld: true });
+  assert.equal(context.isFieldLabel(name), true);
+  assert.equal(gefragt, '[aria-labelledby~="alt"]');
+});
+
+test("fixFieldColons: ein übersprungenes Element beendet den Durchgang nicht; Abbau setzt auch Attribute zurück", () => {
+  const { doc, el } = seite();
+  const feld = () => el("input", { feld: true });
+  const imMenue = el("label", { textContent: "A:", nextElementSibling: feld(), closest: () => ({}) });
+  const ohneDoppelpunkt = el("label", { textContent: "B", nextElementSibling: feld() });
+  const ohneFeld = el("label", { textContent: "C:" });
+  const gut = el("label", { attrs: { value: "D:" }, nextElementSibling: feld() });
+  doc.querySelectorAll = () => [imMenue, ohneDoppelpunkt, ohneFeld, gut];
+  doc.documentElement = { id: "" };
+  const win = { document: doc, addEventListener() {}, MutationObserver: class { observe() {} disconnect() {} } };
+  context.hookFieldColons(win);
+  assert.equal(gut.attrs.value, "D");
+  context.restoreFieldColons();
+  assert.equal(gut.attrs.value, "D:");
+});
+
+test("hookFieldColons: viele Änderungen ergeben einen Lauf, danach wieder; Fensterschluss vergisst das Fenster", () => {
+  const x = rueckfrage("Name:");
+  const zeitgeber = [], lauscher = {};
+  let melde, optionen, getrennt = 0;
+  const win = {
+    document: x.doc, addEventListener: (t, f) => (lauscher[t] = f), setTimeout: f => zeitgeber.push(f),
+    MutationObserver: class {
+      constructor(f) { melde = f; }
+      observe(el, o) { optionen = o; }
+      disconnect() { getrennt++; }
+    },
+  };
+  context.hookFieldColons(win);
+  assert.deepEqual([optionen.subtree, optionen.childList, optionen.characterData, optionen.attributes], [true, true, true, true]);
+  melde();
+  melde();
+  assert.equal(zeitgeber.length, 1);
+  x.body.textContent = "Neu:";
+  zeitgeber.pop()();
+  assert.equal(x.body.textContent, "Neu");
+  melde();
+  assert.equal(zeitgeber.length, 1);
+  lauscher.unload();
+  assert.equal(getrennt, 1);
+  context.restoreFieldColons();
+  assert.equal(x.body.textContent, "Neu");
+  delete x.doc.__mcFieldColons;
+});
+
+test("hookPrefKeyboardScroll: ein vorhandenes tabindex bleibt, der Fokus verschiebt nichts", () => {
+  const lauscher = {};
+  let entfernt = 0, optionen;
+  const box = { hasAttribute: () => true, setAttribute() {}, removeAttribute: () => entfernt++, contains: () => true, focus: o => (optionen = o) };
+  const doc = { getElementById: () => box, addEventListener: (t, f) => (lauscher[t] = f), removeEventListener() {} };
+  const restorers = [];
+  context.hookPrefKeyboardScroll({ document: doc }, restorers);
+  lauscher.mousedown({ button: 0, target: {} });
+  assert.equal(optionen.preventScroll, true);
+  restorers[0]();
+  assert.equal(entfernt, 0);
+});
+
+test("hookPrefLabelColons: neu gesetzte Werte werden wieder gekürzt, nur einmal gehängt; Abbau übersetzt neu", () => {
+  let wert = "Default Threading:";
+  const label = { getAttribute: () => wert, setAttribute: (k, v) => (wert = v) };
+  const beobachtet = [], restorers = [];
+  let melde, getrennt = 0, uebersetzt = null;
+  const doc = { querySelectorAll: () => [label], l10n: { translateElements: async e => (uebersetzt = [...e]) } };
+  const cw = { document: doc, MutationObserver: class {
+    constructor(f) { melde = f; }
+    observe(el, o) { beobachtet.push([el, o.attributes]); }
+    disconnect() { getrennt++; }
+  } };
+  context.hookPrefLabelColons(cw, restorers);
+  context.hookPrefLabelColons(cw, restorers);
+  assert.equal(restorers.length, 1);
+  assert.deepEqual(beobachtet, [[label, true]]);
+  wert = "Again :";
+  melde();
+  assert.equal(wert, "Again");
+  restorers[0]();
+  assert.equal(getrennt, 1);
+  assert.equal(uebersetzt[0], label);
+  assert.equal("__mcLabelColons" in doc, false);
+});

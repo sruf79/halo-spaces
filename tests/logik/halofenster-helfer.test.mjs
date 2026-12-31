@@ -82,6 +82,40 @@ test("findNetworkUpdate: aktuell, Fehler oder neue Version samt Installieren jet
   await assert.rejects(r.install(true), /download failed/);
 });
 
+// Installationen, wie der Add-on-Verwalter sie führt: eine wartende zählt nur mit passender Kennung und Stand
+async function wartend(installs, netz = {}) {
+  const AM = { STATE_POSTPONED: 1, STATE_DOWNLOADING: 2, STATE_DOWNLOADED: 3,
+    getAddonByID: async () => ({ id: "halo" }), getAllInstalls: async () => installs };
+  context.ChromeUtils.importESModule = () => ({ AddonManager: AM });
+  return P.findUpdate.call({ findNetworkUpdate: async () => netz });
+}
+
+test("findUpdate: eine wartende Installation gilt, fremde oder fertige nicht; eine neuere im Netz geht vor", async () => {
+  const inst = (extra = {}) => ({ version: "5.0", state: 1, existingAddon: { id: "halo" }, ...extra });
+  assert.equal((await wartend([inst()])).version, "5.0");
+  assert.equal((await wartend([inst({ existingAddon: undefined, addon: { id: "halo" }, state: 3 })])).available, true);
+  assert.equal((await wartend([inst({ state: 2 })])).available, true);
+  assert.deepEqual({ ...await wartend([inst({ existingAddon: { id: "anderes" } })]) }, {});
+  assert.deepEqual({ ...await wartend([inst({ state: 9 })]) }, {});
+  assert.equal((await wartend([inst()], { available: true, version: "6.0" })).version, "6.0");
+  context.ChromeUtils.importESModule = () => ({ AddonManager: { getAddonByID: async () => null } });
+  assert.deepEqual({ ...await P.findUpdate() }, { error: true });
+});
+
+test("findUpdate: erst auf Wunsch wird die wartende Installation fortgesetzt", async () => {
+  for (const state of [1, 3]) {
+    let fort = 0, hoerer;
+    const r = await wartend([{ version: "5.0", state, existingAddon: { id: "halo" },
+      addListener: l => (hoerer = l), continuePostponedInstall: () => fort++ }]);
+    await r.install();
+    assert.equal(hoerer, undefined);
+    const fertig = r.install(true);
+    assert.equal(fort, state == 1 ? 1 : 0);
+    hoerer.onInstallEnded();
+    await fertig;
+  }
+});
+
 // Verfassen-Fenster: nur festhalten, was übergeben wird
 function verfassen({ identity = { key: "i" } } = {}) {
   const offen = [];

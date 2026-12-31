@@ -14,9 +14,11 @@ function el(localName = "x", attrs = {}) {
     setAttribute(k, v) { this.attrs[k] = String(v); },
     removeAttribute(k) { delete this.attrs[k]; },
     toggleAttribute(k, on) { if (on) this.attrs[k] = ""; else delete this.attrs[k]; },
-    addEventListener(t, f) { lauscher.set(t, [...(lauscher.get(t) || []), f]); },
-    removeEventListener(t, f) { lauscher.set(t, (lauscher.get(t) || []).filter(x => x != f)); },
-    feuere(t, e) { for (const f of lauscher.get(t) || []) f(e); },
+    // Lauscher in der Fangphase stehen unter „Art!“: an- und abgemeldet werden sie in derselben Phase
+    addEventListener(t, f, c) { const k = c === true ? `${t}!` : t; lauscher.set(k, [...(lauscher.get(k) || []), f]); },
+    removeEventListener(t, f, c) { const k = c === true ? `${t}!` : t; lauscher.set(k, (lauscher.get(k) || []).filter(x => x != f)); },
+    feuere(t, e) { for (const f of [...(lauscher.get(`${t}!`) || []), ...(lauscher.get(t) || [])]) f(e); },
+    fang(t) { return (lauscher.get(`${t}!`) || []).length; },
     zahl() { return [...lauscher.values()].flat().length; },
     remove() { this.weg = true; },
   };
@@ -85,6 +87,44 @@ test("hookMenuToggle: nur einmal; Abbau stellt Platz und Tooltip her; auf dem Ma
   const leer = [];
   mac.hookMenuToggle({ document: { getElementById: () => el() } }, leer);
   assert.equal(leer.length, 0);
+});
+
+test("hookMenuToggle: Lauscher in der Fangphase vor Thunderbird, das Ereignis wird ganz geschluckt", () => {
+  const { btn, ereignis } = knopfFenster();
+  for (const t of ["mousedown", "keypress", "click"]) {
+    assert.equal(btn.fang(t), 1, t);
+  }
+  let verhindert = 0;
+  ereignis("mousedown", { preventDefault: () => verhindert++ });
+  assert.equal(verhindert, 1);
+});
+
+test("hookMenuToggle: Thunderbirds AutoHideMenubar passt die Leiste selbst an", () => {
+  const { win, bar, ereignis } = knopfFenster();
+  let rufe = 0;
+  win.AutoHideMenubar = { _updateState: () => rufe++ };
+  ereignis("mousedown");
+  ereignis("mousedown");
+  assert.equal(rufe, 2);
+  assert.equal(bar.hasAttribute("inactive"), false);
+});
+
+test("hookMenuToggle: Abbau ohne früheren Tooltip und mit altem Platz vor dem Nachbarn; ein abgehängter Platz bleibt leer", () => {
+  for (const verbunden of [true, false]) {
+    const { context } = lade({ os: "Linux" });
+    context.Services.xulStore.persist = () => {};
+    const eingefuegt = [];
+    const home = { isConnected: verbunden, insertBefore: (b, vor) => eingefuegt.push(vor) };
+    const nachbar = { parentNode: home };
+    const btn = Object.assign(el(), { parentNode: home, nextSibling: nachbar });
+    const byId = { "button-appmenu": btn, "toolbar-menubar": el(), spacesToolbar: { after() {} } };
+    const restorers = [];
+    context.hookMenuToggle({ document: { getElementById: id => byId[id] || null } }, restorers);
+    restorers[0]();
+    assert.equal(btn.hasAttribute("tooltiptext"), false);
+    assert.equal(btn.__mcMenuToggle, false);
+    assert.deepEqual(eingefuegt, verbunden ? [nachbar] : []);
+  }
 });
 
 const sep = () => el("menuseparator");
@@ -176,6 +216,30 @@ test("hookFolderContextExtras: welche Einträge der Ordner zeigt", () => {
   assert.deepEqual(sichtbar(null), [false, false, false, false]);
 });
 
+test("hookFolderContextExtras: Beschriftung von Thunderbirds Eintrag, sonst die Kennung; nur einmal, nur mit Hauptfenster", () => {
+  const { context } = lade();
+  context.Ci = { nsMsgFolderFlags: {} };
+  const bauen = ({ fehlt, schon } = {}) => {
+    const neu = [];
+    const byId = { folderPaneContext: el("menupopup"), "folderPaneContext-markMailFolderAllRead": { after: (...x) => neu.push(...x) } };
+    if (schon) {
+      byId.mcFolderJunk = el();
+    }
+    delete byId[fehlt];
+    const src = el("menuitem", { label: "Nach Datum" });
+    const mailWin = { document: { getElementById: id => (id == "menu_markReadByDate" ? src : null) } };
+    context.hookFolderContextExtras({
+      document: { getElementById: id => byId[id] || null, createXULElement: () => el("menuitem") },
+      browsingContext: { topChromeWindow: fehlt == "fenster" ? null : mailWin },
+    }, []);
+    return neu.map(x => x.attrs.label);
+  };
+  assert.deepEqual(bauen(), ["Nach Datum", "mcFolderJunk", "Apply Rules", "Erase Junk Mail"]);
+  for (const opt of [{ fehlt: "folderPaneContext" }, { fehlt: "folderPaneContext-markMailFolderAllRead" }, { fehlt: "fenster" }, { schon: true }]) {
+    assert.deepEqual(bauen(opt), [], JSON.stringify(opt));
+  }
+});
+
 test("hookFolderContextExtras: Befehl erst am gezeigten Ordner, die Suche wartet solange", () => {
   const { a3, mailWin, neu, befehle, gezeigt, restorers, laufe } = ordnerMenue();
   const junk = neu[1];
@@ -190,6 +254,7 @@ test("hookFolderContextExtras: Befehl erst am gezeigten Ordner, die Suche wartet
   assert.deepEqual(befehle, ["cmd_runJunkControls"]);
   assert.equal(mailWin.__mcHoldSearch, false);
   assert.equal(verlassen, 1);
+  assert.equal(mailWin.__mcSearchLeave, null);
   // schon gezeigt: ohne Wechsel; inzwischen woanders: gar nicht
   junk.feuere("command");
   laufe();

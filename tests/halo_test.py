@@ -26971,7 +26971,9 @@ def server_checks(m, results):
                   // verschieben: öffnen und auf eine spätere Zeit planen
                   let cw = await oeffne(drafts, geplant(drafts, T("verschieben"))[0]);
                   await until(() => cw.document.querySelector('notification-message[value="mcSendLater"]'), 4000); await ruhig(500);
-                  z.t2 = Date.now() + 60000;
+                  // zweite Zeit 20 s nach der spätesten ersten („sofort“): so bleibt die Runde dazwischen sicher davor, ohne dass
+                  // am Ende eine halbe Minute nur auf die Uhr gewartet wird (vorher fest 60 s ab hier)
+                  z.t2 = z.so + 20000;
                   SL.schedule(cw, new Date(z.t2)); out.verschoben = !!(await until(() => cw.closed, 20000));
                   out.neueZeit = !!(await until(() => { const g = geplant(drafts, T("verschieben")); return g.length == 1 && SL.scheduledAt(g[0]) == w.__mcA9a.t2; }, 10000));
                   // absagen: Entwurf löschen wie der Nutzer (in den Papierkorb)

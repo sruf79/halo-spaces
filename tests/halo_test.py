@@ -3893,7 +3893,8 @@ def loeschen_checks(m, results):
             // die Mail der Karte von außen löschen
             const weg = hdr(f, `${T}-3`), wegKey = String(weg?.messageKey);
             f.deleteMessages([weg], null, true, false, null, false);
-            out.kartWeg = !!await until(() => !karte(a3, `${T}-3`), 5000);
+            // cardsGone() lässt die Karte bis zum nächsten Aufbau stehen und merkt nur, dass ihre Mail weg ist (__mcGone)
+            out.kartWeg = !!await until(() => { const k = karte(a3, `${T}-3`); return !k || k.__mcGone === true; }, 5000);
             // das Menü der Mail (mailContext) hat „Reply“ als mailContext-replySender; navContext-reply gehört zum Menü der Navigation und ist hier verborgen
             const it = ["mailContext-replySender", "navContext-reply"].map(i => a3.document.getElementById(i)).find(el => el && ctx.contains(el) && !el.hidden && el.getBoundingClientRect().height);
             out.punkt = !it || it.hidden ? "fehlt" : it.disabled || it.getAttribute("disabled") == "true" ? "grau" : "an";
@@ -32350,7 +32351,7 @@ def run_checks(m, version, profile, results):
           const q = s => card?.querySelector(s), load = q(".mc-remote-load"), more = q(".mc-remote-more"), x = q(".mc-lb-close"), tx = q(".mc-lb-text");
           const stack = n?.closest(".notificationbox-stack");
           const out = { card: R(card), header: R(md.getElementById("msgHeaderView")), pane: md.documentElement.clientWidth,
-            text: tx?.textContent, font: tx && cs(tx).fontSize, load: R(load), label: load?.textContent, more: R(more), close: R(x), icon: R(q(".mc-lb-icon")),
+            text: tx?.textContent, font: tx && cs(tx).fontSize, textBreite: tx && [tx.clientWidth, tx.scrollWidth], load: R(load), label: load?.textContent, more: R(more), close: R(x), icon: R(q(".mc-lb-icon")),
             alt: n && cs(n).visibility, altH: n && n.getBoundingClientRect().height, streifen: stack && cs(stack).backgroundColor };
           const popup = md.getElementById("remoteContentOptions");
           more?.click(); await until(() => popup.state == "open", 3000); out.menu = popup.state; popup.hidePopup(); await ruhig(300);

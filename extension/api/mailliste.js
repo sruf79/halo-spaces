@@ -2855,7 +2855,12 @@ class EnhancerMailliste {
                 tree.toggleSelectionAtIndex(to, true, true);
               }
             }
-            if (to >= 0) {
+            if (to >= 0 && to == cur) {
+              // nur zurückstellen, ohne zu rollen: der Setter der Liste rollt immer zur Zeile, nach ⌘A weit weggerollt
+              // spränge die Liste sonst zur gewählten Karte
+              tree._selection.currentIndex = to;
+              tree._updateCurrentIndexClasses();
+            } else if (to >= 0) {
               tree.currentIndex = to;
             }
           } else {

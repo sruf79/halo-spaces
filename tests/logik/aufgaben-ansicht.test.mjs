@@ -29,6 +29,11 @@ test("Aufgaben: je Ansicht ein Filter samt Kanban-Fassung, nur „Archived“ ze
     "FILTER_DUE_TODAY", "FILTER_DUE_FUTURE", "FILTER_DUE_ALL"].forEach((k, i) => (P[k] = 1 << i));
   assert.equal(defineTaskLists(win), true);
   assert.equal(filter.size, 14);
+  for (const props of filter.values()) {
+    assert.deepEqual([props.start, props.end, props.occurrences],
+      [P.FILTER_DATE_ALL, P.FILTER_DATE_ALL, P.FILTER_OCCURRENCES_PAST_AND_NEXT]);
+  }
+  assert.equal(defineTaskLists({ calFilter: win.calFilter }), false);
   const offen = P.FILTER_STATUS_INCOMPLETE | P.FILTER_STATUS_IN_PROGRESS;
   const zu = P.FILTER_STATUS_COMPLETED_TODAY | P.FILTER_STATUS_COMPLETED_BEFORE | P.FILTER_STATUS_CANCELLED;
   assert.equal(filter.get("mcTasks-all").status, offen);

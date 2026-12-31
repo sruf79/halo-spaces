@@ -55,6 +55,26 @@ test("Fotodialog: Regler 100 vergrößert vierfach um die Mitte, der Ausschnitt 
   assert.deepEqual([knopf.weg, regler.weg], [true, true]);
 });
 
+test("Fotodialog: „Choose…“ öffnet die Dateiwahl, Regler von 0 bis 100 beschriftet; nur einmal", () => {
+  const { hookPhotoDialog } = lade();
+  const { cw, pd, teile } = dialog();
+  let init = 0, klick = 0, wahl = 0;
+  pd.init = () => init++;
+  hookPhotoDialog(cw, []);
+  const [knopf, regler] = teile;
+  assert.deepEqual([init, knopf.id, knopf.type, knopf.textContent], [1, "mcPhotoChoose", "button", "Choose…"]);
+  assert.deepEqual([regler.type, regler.min, regler.max, regler.getAttribute("aria-label")], ["range", "0", "100", "Zoom"]);
+  pd._showFilePicker = () => wahl++;
+  knopf.hoerer.click();
+  pd._inputTarget = { click: () => klick++ };
+  knopf.hoerer.click();
+  assert.deepEqual([wahl, klick], [1, 1]);
+  const get = cw.document.getElementById;
+  cw.document.getElementById = id => (id == "mcPhotoChoose" ? knopf : get(id));
+  hookPhotoDialog(cw, []);
+  assert.equal(teile.length, 2);
+});
+
 test("Fotodialog: nach dem Neuzeichnen folgt der Regler der Größe, ohne Bild ist er ausgeblendet", () => {
   const { hookPhotoDialog } = lade();
   const { cw, pd, teile } = dialog();

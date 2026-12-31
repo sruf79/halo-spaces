@@ -2,6 +2,7 @@
 // Aufräumen nach dem Deinstallieren (extension/api/adressbuch.js), nur mit erfundenen Daten
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import vm from "node:vm";
 import { lade } from "./lader.mjs";
 
 const card = (dir, uid, name, mail) => ({ directoryUID: dir, UID: uid, displayName: name, generateName: () => name, primaryEmail: mail,
@@ -92,4 +93,68 @@ test("Deinstallieren: nur die selbst gesetzten Thunderbird-Werte gehen zurück, 
   assert.equal(h.prefs.get("mail.threadpane.cardsview.rowcount"), 3);
   assert.equal(h.prefs.has("gloda.show_as_list_by_default"), false);
   assert.equal([...h.prefs.keys()].some(k => k.startsWith("extensions.mailcards.")), false);
+});
+
+// Deinstallieren mit erfundener Toolbar; `installiert`: beim zweiten Aufräumen wieder da
+function deinstallieren({ prefs = {}, state = {}, installiert = false } = {}) {
+  const h = lade({ prefs });
+  const s = h.context.Services.prefs;
+  s.PREF_INT = 64;
+  s.PREF_BOOL = 128;
+  s.getPrefType = k => (typeof h.prefs.get(k) == "number" ? 64 : typeof h.prefs.get(k) == "boolean" ? 128 : 0);
+  s.getBranch = prefix => ({ deleteBranch: () => [...h.prefs.keys()].filter(k => k.startsWith(prefix)).forEach(k => h.prefs.delete(k)) });
+  const r = { h, gespeichert: null, spaeter: [], geloescht: [], zu: 0 };
+  h.context.ChromeUtils.importESModule = url => {
+    if (url.includes("CustomizationState")) {
+      return { getState: () => state, storeState: x => (r.gespeichert = x) };
+    }
+    if (url.includes("CustomizableItems")) {
+      return { EXTENSION_PREFIX: "ext-" };
+    }
+    if (url.includes("Timer")) {
+      return { setTimeout: (f, ms) => r.spaeter.push([f, ms]) };
+    }
+    return { AddonManager: { getAddonByID: async () => (installiert ? {} : null) } };
+  };
+  h.context.PathUtils = { profileDir: "/p", join: (...x) => x.join("/") };
+  h.context.IOUtils = { remove: async (p, o) => r.geloescht.push([p, { ...o }]) };
+  vm.runInContext("MacPhotos.folder = () => \"/p/fotos\"", h.context);
+  vm.runInContext("LogoCache.open", h.context).add({ close: () => r.zu++ });
+  r.ergebnis = h.cleanupAfterUninstall();
+  return r;
+}
+
+test("Deinstallieren: nur die unveränderte Anordnung geht auf Thunderbirds Standard, mit Knöpfen von Erweiterungen dahinter", () => {
+  const werte = lade().context;
+  const alt = vm.runInContext("OLD_MAIL_TOOLBAR", werte), neu = vm.runInContext("APPLE_TOOLBAR", werte);
+  const an = { "extensions.mailcards.toolbarApplied": true, "toolbar.unifiedtoolbar.buttonstyle": 2 };
+  for (const [mail, soll] of [[[...alt], true], [[...neu, "ext-x"], true], [[...neu, "eigen"], false], [["eigen", ...neu], false]]) {
+    const r = deinstallieren({ prefs: an, state: { mail } });
+    assert.deepEqual([...r.ergebnis], soll ? ["mail"] : [], String(mail));
+    assert.equal(!!r.gespeichert, soll);
+    assert.equal(soll ? "mail" in r.gespeichert : false, false);
+    assert.equal(r.h.prefs.has("toolbar.unifiedtoolbar.buttonstyle"), false);
+  }
+  const r = deinstallieren({ state: { mail: [...neu] } });
+  assert.deepEqual([...r.ergebnis], []);
+});
+
+test("Deinstallieren: kurz darauf werden Breite, Speicher, Protokoll und Fotokopien entfernt, nicht nach einer Neuinstallation", async () => {
+  for (const installiert of [false, true]) {
+    const r = deinstallieren({ installiert });
+    assert.equal(vm.runInContext("logOff", r.h.context), true);
+    const [[spaeter, ms]] = r.spaeter;
+    assert.equal(ms, 2000);
+    r.h.prefs.set("extensions.mailcards.sidebarWidth", 200);
+    await spaeter();
+    assert.equal(r.h.prefs.has("extensions.mailcards.sidebarWidth"), installiert);
+    assert.equal(r.zu, installiert ? 0 : 1);
+    const weg = r.geloescht.filter(([, o]) => o.ignoreAbsent); // ohne die Aufrufe des Protokolls selbst
+    assert.equal(weg.length, installiert ? 0 : 4);
+    if (!installiert) {
+      assert.deepEqual(weg.at(-1), ["/p/fotos", { recursive: true, ignoreAbsent: true }]);
+    } else {
+      assert.equal(vm.runInContext("logOff", r.h.context), false);
+    }
+  }
 });

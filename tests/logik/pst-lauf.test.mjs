@@ -40,6 +40,15 @@ test("PST-Import: vorhandene und doppelte Mails werden übersprungen, Fehler zä
   assert.deepEqual(u.meldungen.at(-1), ["Eingang", "failed", 1]);
 });
 
+test("PST-Import: je Ordner erst „busy“, dann „done“ mit Zahl; scheitert das Anlegen, sofort „failed“", async () => {
+  let u = umgebung();
+  await u.lauf({ name: "Probe", mail: [ordner(["A"], [mail("1"), mail("2")])] });
+  assert.deepEqual(u.meldungen, [["A", "busy", 0], ["A", "busy", 1], ["A", "busy", 2], ["A", "done", 2]]);
+  u = umgebung({ ohneOrdner: ["A"] });
+  await u.lauf({ name: "Probe", mail: [ordner(["A"], [mail("1")])] });
+  assert.deepEqual(u.meldungen[0], ["A", "failed", 0]);
+});
+
 test("PST-Import: nicht gewählte Ordner über einem gewählten entstehen leer, andere gar nicht", async () => {
   const u = umgebung();
   const quelle = { name: "Probe", mail: [ordner(["A"], [mail("1")]), ordner(["A", "B"], [mail("2")]), ordner(["C"], [mail("3")])] };
@@ -73,8 +82,9 @@ test("PST-Import: Kontakte nur neu, doppelte übersprungen, nicht anlegbare gez�
   const { PstImport: P, context } = h;
   const karten = [];
   const buch = { dirName: "Probe", dirType: 101, childCards: [{ UID: "alt" }], addCard: c => karten.push(c) };
+  const gleichnamig = { dirName: "Probe", dirType: 102, childCards: [], addCard: () => assert.fail("CardDAV-Buch") };
   context.Ci = { nsIAbManager: { JS_DIRECTORY_TYPE: 101 } };
-  context.MailServices = { ab: { directories: [buch] } };
+  context.MailServices = { ab: { directories: [gleichnamig, buch] } };
   context.ChromeUtils.importESModule = () => ({ VCardUtils: { vCardToAbCard: v => {
     if (v === "kaputt") {
       throw new Error("vCard");

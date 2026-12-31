@@ -2,6 +2,7 @@
 // (extension/api/import.js), nur mit erfundenen Daten
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import vm from "node:vm";
 import { lade } from "./lader.mjs";
 
 const n = x => JSON.parse(JSON.stringify(x));
@@ -112,4 +113,79 @@ test("Archiv: POP3-Abruf gilt nur mit erfolgreichem Ende, ohne Posteingang oder 
   assert.equal(await A.fetchPop(server(5), null), "no");
   assert.equal(await A.fetchPop(server(0, null), null), "no");
   assert.equal(await A.fetchPop({ rootFolder: { getFolderWithFlags: () => { throw new Error("x"); } } }, null), "no");
+});
+
+test("PST-Import: ein gleichnamiger lokaler Kalender wird wiederverwendet; die Zeitzone geht nur mit, wenn sie bekannt ist", async () => {
+  const h = lade();
+  const { PstImport: P } = h;
+  const vorhanden = { type: "storage", name: "Probe", getItem: async () => null, addItem: async () => {} };
+  const fern = { type: "caldav", name: "Probe", id: "f" };
+  const liste = kalender(h, [fern, vorhanden]);
+  P.pause = async () => {};
+  const zonen = [];
+  P.vevent = x => (zonen.push(x.tzid), "UID:x");
+  const lauf = async job => P.runCalendar(job, { name: "Probe", calendar: [{ items: [{ uid: "1" }] }] });
+  const job = { stop: false, events: { added: 0, skipped: 0, failed: 0 } };
+  await lauf(job);
+  assert.equal(job.calendar, vorhanden);
+  assert.equal(liste.length, 2);
+  assert.deepEqual(zonen, ["Europe/Vienna"]);
+  const { cal } = h.context.ChromeUtils.importESModule("");
+  cal.timezoneService.getTimezone = () => null;
+  cal.dtz.defaultTimezone = { tzid: "Etc/UTC" };
+  await lauf(job);
+  assert.equal(zonen[1], undefined);
+  const halt = { stop: true, events: { added: 0, skipped: 0, failed: 0 } };
+  await lauf(halt);
+  assert.deepEqual(n(halt.events), { added: 0, skipped: 0, failed: 0 });
+});
+
+test("Archiv: Kontakte eines Kontos nur Neues, Anhalten beendet den Lauf", async () => {
+  const { ArchiveAccount: A } = lade();
+  const karten = [{ UID: "a" }];
+  const buch = { childCards: karten, addCard: c => karten.push(c) };
+  const quelle = { childCards: [{ UID: "a" }, { UID: "b" }] };
+  A.extras = () => [{ kind: "contacts", source: quelle, URI: "ab:1", name: "Buch" }];
+  A.targetBook = () => buch;
+  const job = { stop: false, contacts: 0, events: 0, results: [], failed: [] };
+  const stand = [];
+  await A.runExtras({}, job, (x, s) => stand.push(s));
+  assert.deepEqual(karten.map(c => c.UID), ["a", "b"]);
+  assert.equal(job.contacts, 1);
+  assert.deepEqual([stand.at(-1).state, stand.at(-1).copied, stand.at(-1).total, stand.at(-1).archived], ["done", 1, 2, 2]);
+  // ein nicht lesbares Buch ist ein Fehler
+  A.cards = () => null;
+  await A.runExtras({}, job, () => {});
+  assert.equal(job.results.at(-1).ok, false);
+  const halt = { stop: true, contacts: 0, events: 0, results: [], failed: [] };
+  await A.runExtras({}, halt, () => assert.fail("nach dem Anhalten"));
+  assert.equal(halt.results.length, 0);
+});
+
+test("Archiv: POP3-Abruf ohne Antwort endet durch „Stopp“ oder nach zehn Minuten", async () => {
+  for (const anlass of ["stopp", "zeit"]) {
+    const h = lade();
+    const { ArchiveAccount: A, context } = h;
+    const zeit = [];
+    let verworfen = 0;
+    A.timers = () => ({ setTimeout: f => zeit.push(f), clearTimeout: () => verworfen++ });
+    context.ChromeUtils.generateQI = () => null;
+    let jetzt = 1000;
+    vm.runInContext("Date", context).now = () => jetzt;
+    A.running = { stop: false };
+    let ergebnis = null;
+    const lauf = A.fetchPop({ rootFolder: { getFolderWithFlags: () => ({}) }, getNewMessages() {} }, null).then(r => (ergebnis = r));
+    zeit.shift()();
+    jetzt += 600000;
+    zeit.shift()();
+    assert.equal(zeit.length, 1); // genau an der Grenze wird weiter gewartet
+    if (anlass == "stopp") {
+      A.running.stop = true;
+    } else {
+      jetzt += 1;
+    }
+    zeit.shift()();
+    await lauf;
+    assert.deepEqual([ergebnis, zeit.length, verworfen], ["no", 0, 1], anlass);
+  }
 });

@@ -195,3 +195,119 @@ test("Adressbuch: liegt der letzte Kontakt in einem anderen Buch, wird beim Öff
   assert.equal(f.books.selectedIndex, 2);
   assert.deepEqual(f.gewaehlt(), []);
 });
+
+test("Adressbuch: ohne Kartenliste oder beim zweiten Mal wird nichts gehängt; Bearbeiten und eigene Wahl bleiben", () => {
+  const h = lade({ prefs: { [LAST]: "a u2" } });
+  for (const weg of [cw => (cw.detailsPane = null), cw => (cw.booksList = null), cw => (cw.cardsPane = null),
+    cw => (cw.detailsPane.displayCards = null)]) {
+    const f = fenster({ karten: [["a", "u1"]] });
+    weg(f.cw);
+    const zurueck = [];
+    h.hookLastContact(f.cw, zurueck);
+    assert.equal(zurueck.length, 0);
+    assert.equal(f.hoerer.select, undefined);
+  }
+  const f = fenster({ karten: [["a", "u1"], ["a", "u2"]] });
+  const zurueck = [];
+  h.hookLastContact(f.cw, zurueck);
+  h.hookLastContact(f.cw, zurueck);
+  assert.equal(zurueck.length, 1);
+  f.pane.isEditing = true;
+  f.lauf();
+  assert.deepEqual(f.gewaehlt(), []);
+  f.pane.isEditing = false;
+  f.wahl(0);
+  f.pane.displayCards([]);
+  f.lauf();
+  assert.deepEqual(f.gewaehlt(), [0]);
+});
+
+test("Adressbuch: leert Thunderbird die Anzeige, wird wieder gewählt; mit Karten nicht; der Abbau hebt das Vorgemerkte auf", () => {
+  const h = lade();
+  const f = fenster({ karten: [["a", "u1"]] });
+  let geplant = 0, verworfen = 0;
+  const spaeter = f.cw.setTimeout;
+  f.cw.setTimeout = fn => (geplant++, spaeter(fn), 7);
+  f.cw.clearTimeout = id => (verworfen = id);
+  const zurueck = [];
+  h.hookLastContact(f.cw, zurueck);
+  f.pane.displayCards();
+  assert.equal(geplant, 1); // schon vorgemerkt
+  f.lauf();
+  f.pane.displayCards([{}]);
+  assert.equal(geplant, 1);
+  f.pane.displayCards([]);
+  assert.equal(geplant, 2);
+  zurueck[0]();
+  assert.equal(verworfen, 7);
+  assert.equal("__mcLastContact" in f.pane, false);
+});
+
+test("Adressbuch: ins Buch des letzten Kontakts wird nur beim Öffnen und nur in ein sichtbares, anderes Buch gewechselt", () => {
+  for (const [start, ziel, versteckt, soll] of [[1, 2, [], 2], [0, 2, [], 0], [1, 0, [], 1], [1, 2, ["b"], 1]]) {
+    const h = lade({ prefs: { [LAST]: "b u5" } });
+    const f = fenster({ karten: [["a", "u1"]], buchZeile: () => ziel, versteckt });
+    f.books.selectedIndex = start;
+    h.hookLastContact(f.cw, []);
+    f.lauf();
+    assert.equal(f.books.selectedIndex, soll, `${start} ${ziel} ${versteckt}`);
+  }
+  const h = lade({ prefs: { [LAST]: "b u5" } });
+  const f = fenster({ karten: [["a", "u1"]], buchZeile: () => 2 });
+  h.hookLastContact(f.cw, []);
+  f.lauf(); // erstes Mal: „All Contacts“ gewählt, kein Wechsel
+  f.books.selectedIndex = 1;
+  f.liste.selectedIndex = 0;
+  Object.defineProperty(f.liste, "selectedIndices", { get: () => [] });
+  f.pane.displayCards([]);
+  f.lauf();
+  assert.equal(f.books.selectedIndex, 1);
+});
+
+test("Adressbuch: sind alle Bücher versteckt, gilt die erste Karte; ohne Karten bleibt die Wahl leer", () => {
+  for (const [karten, soll] of [[[["v", "u1"]], [0]], [[], []]]) {
+    const h = lade();
+    const f = fenster({ karten, versteckt: ["v"] });
+    h.hookLastContact(f.cw, []);
+    f.lauf();
+    assert.deepEqual(f.gewaehlt(), soll);
+    assert.equal(h.prefs.has(LAST), false);
+  }
+});
+
+test("Adressbuch: die Zahl zählt Personen, wird gemerkt, hält sich gegen Thunderbirds Satz; Abbau leert sie", () => {
+  const h = lade();
+  h.ContactDups.count = () => 5;
+  let frei = 0, melde, update, optionen, getrennt = 0;
+  h.ContactDups.use = (cw, f) => ((update = f), () => frei++);
+  const el = Object.assign(element(), { textContent: "3 contacts in list" });
+  let thunderbird = 0;
+  const cw = { document: { getElementById: () => el }, updateAddressBookCount: () => thunderbird++, MutationObserver: class {
+    constructor(f) { melde = f; }
+    observe(e, o) { optionen = o; }
+    disconnect() { getrennt++; }
+  } };
+  const zurueck = [];
+  h.hookCardCount(cw, zurueck);
+  h.hookCardCount(cw, zurueck);
+  assert.equal(zurueck.length, 1);
+  assert.deepEqual([optionen.childList, optionen.characterData, optionen.subtree], [true, true, true]);
+  assert.equal(el.textContent, "5 contacts");
+  assert.equal(el.title, "All address books");
+  assert.equal(h.prefs.get("extensions.mailcards.cardCount"), 5);
+  el.textContent = "1 contact in list";
+  melde();
+  assert.equal(el.textContent, "5 contacts");
+  h.ContactDups.count = () => 6;
+  update();
+  assert.equal(el.textContent, "6 contacts");
+  assert.equal(h.prefs.get("extensions.mailcards.cardCount"), 6);
+  zurueck[0]();
+  assert.deepEqual([frei, getrennt, thunderbird, el.textContent, "__mcCount" in el], [1, 1, 1, "", false]);
+});
+
+test("Adressbuch: eine selbst gesetzte Anzeige-Wahl für das persönliche Buch zählt auch als „anzeigen“", () => {
+  const h = lade({ prefs: { [SHOW]: true } });
+  buecher(h, { weitere: [{ URI: "carddav://x" }] });
+  assert.deepEqual(zustand(h), ["pab", true, false]);
+});

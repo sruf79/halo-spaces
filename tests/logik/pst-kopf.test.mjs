@@ -114,3 +114,9 @@ test("PST: Dateikopf „!BDN“ erkennt eine Outlook-Datendatei, Lesefehler hei�
     Object.assign(PstFs, { openSync, readSync, closeSync });
   }
 });
+
+test("PST: ein kodiertes Wort fasst genau 45 Bytes; Ortszeit in der Stunde vor der Umstellung", () => {
+  assert.equal(P.word("ä".repeat(22) + "a").split("\r\n ").length, 1);
+  assert.equal(P.word("ä".repeat(22) + "ab").split("\r\n ").length, 2);
+  assert.equal(P.wallUtc("20260329", 90, "Europe/Vienna").toISOString(), "2026-03-29T00:30:00.000Z");
+});

@@ -20318,6 +20318,8 @@ def calendar_checks(m, results):
               and f.get("icon") == [18, True] and f.get("note", [False])[0] and 24 <= f["note"][1] <= 80
               and f.get("tbRows") == [False, False, False] and f.get("card") == "12px"
               and not e.get("note", [True])[0] and all(r[3] for r in e.get("rows", []) if r[0] in ("calendar", "clock", "repeat", "bell", "star", "location"))
+              # Priorität ohne Wert: eigener Schlüssel „None|priority“, englisch weiter „None“ (UrsHI)
+              and {r[0]: r[2] for r in e.get("rows", [])}.get("star") == "None"
               and (e.get("head") or {}).get("num") == "0%" and e["head"].get("fill") == 0)
         return ok, f"{res}"
     check("Aufgaben: Detailspalte wie Erinnerungen – Kopfkarte (K2) mit Streifen, Titel, Notiz und Fortschrittsstrich, Abschnitte Date & Time, Organisation, Place, leere Werte grau „None“", tasks_info_column, results)

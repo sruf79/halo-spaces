@@ -43019,21 +43019,22 @@ Neu
             `Subject: ${subject}`, "Date: Tue, 20 Oct 2026 10:00:00 +0200", `Message-ID: <${id}@example.invalid>`, "Content-Type: text/plain; charset=UTF-8", "", body, ""].join("\r\n");
           const la = A.QueryInterface(Ci.nsIMsgLocalMailFolder);
           if (!A.getTotalMessages(false)) {
-            la.addMessage(mail("index-1", "Pelikan im Betreff", "Nichts Besonderes."));
-            la.addMessage(mail("index-2", "Nur im Text", "Heute stand ein Pelikan am Ufer."));
+            la.addMessage(mail("index-1", "Kormoran im Betreff", "Nichts Besonderes."));
+            la.addMessage(mail("index-2", "Nur im Text", "Heute stand ein Kormoran am Ufer."));
             la.addMessage(mail("index-3", "Ganz anderes", "Nichts zu sehen."));
-            B.QueryInterface(Ci.nsIMsgLocalMailFolder).addMessage(mail("index-4", "Anderswo", "Wieder ein Pelikan."));
+            B.QueryInterface(Ci.nsIMsgLocalMailFolder).addMessage(mail("index-4", "Anderswo", "Wieder ein Kormoran."));
             await bis(() => A.getTotalMessages(false) >= 3 && B.getTotalMessages(false) >= 1, "Testmails gespeichert", 4000); await ruhig(1000);
           }
+          // eigenes Suchwort: die Suche geht über alle Postfächer, eine andere Prüfung lässt „Halo Pelikan im Suchfeld“ zurück
           const out = {};
           GlodaMsgIndexer.indexMessages([...A.messages, ...B.messages].map(h => [h.folder, h.messageKey]));
-          const known = () => new Promise(r => { const q = Gloda.newQuery(GlodaConstants.NOUN_MESSAGE); q.fulltextMatches('"pelikan*"');
+          const known = () => new Promise(r => { const q = Gloda.newQuery(GlodaConstants.NOUN_MESSAGE); q.fulltextMatches('"kormoran*"');
             q.getCollection({ onItemsAdded() {}, onItemsModified() {}, onItemsRemoved() {}, onQueryCompleted: c => r(c.items.length) }); });
           // Gloda im 100-ms-Takt, höchstens 30 s wie früher (300 × 100 statt 60 × 500 ms)
           for (let i = 0; i < 300 && (out.indexed = await known()) < 3; i++) await wait(100);
           if (out.indexed < 3) return out;
           // ganz neue Mail, die Gloda evtl. noch nicht kennt – die Ordnersuche ergänzt sie
-          if (![...A.messages].some(h => h.messageId.startsWith("index-5"))) { la.addMessage(mail("index-5", "Pelikan ganz neu", "Neu.")); await bis(() => [...A.messages].some(h => h.messageId.startsWith("index-5")), "Mail index-5 gespeichert", 3000); await ruhig(600); }
+          if (![...A.messages].some(h => h.messageId.startsWith("index-5"))) { la.addMessage(mail("index-5", "Kormoran ganz neu", "Neu.")); await bis(() => [...A.messages].some(h => h.messageId.startsWith("index-5")), "Mail index-5 gespeichert", 3000); await ruhig(600); }
           const a3 = await toMail(); const bar = d.querySelector("#unifiedToolbarContent global-search-bar");
           const html = a3.document.documentElement;
           const ids = () => { try { a3.gDBView?.doCommand(Ci.nsMsgViewCommandType.expandAll); } catch {}
@@ -43049,7 +43050,7 @@ Neu
                 .map(h => h.messageId.split("@")[0]).sort(); } catch (e) { out.seeded = String(e); } } });
           obs.observe(html, { attributes: true, attributeFilter: ["mc-search-stage"] });
           a3.displayFolder(A.URI); await ruhig(900);
-          bar.dispatchEvent(new w.CustomEvent("search", { detail: "pelikan", bubbles: true, composed: true }));
+          bar.dispatchEvent(new w.CustomEvent("search", { detail: "kormoran", bubbles: true, composed: true }));
           out.done = !!(await until(() => !html.hasAttribute("mc-search-stage") && !a3.gViewWrapper?.searching, 10000)); await ruhig(300);
           obs.disconnect();
           out.stages = stages; out.ids = ids(); out.rows = a3.gDBView?.rowCount;

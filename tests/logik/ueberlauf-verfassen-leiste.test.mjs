@@ -69,6 +69,9 @@ test("Verfassen schmal: Kapseln von hinten ganz ausgeblendet, „Senden“ bleib
   assert.deepEqual([h.weg(), h.tb.hasAttribute("mc-narrow")], [["a", "b", "c"], true]);
   h.neuBreite(1000);
   assert.deepEqual([h.weg(), h.mehr.hidden, h.tb.hasAttribute("mc-narrow")], [[], true, false]);
+  h.win.closed = true; // ein geschlossenes Fenster wird nicht mehr gemessen
+  h.neuBreite(50);
+  assert.deepEqual(h.weg(), []);
 });
 
 test("Formatleiste bleibt einzeilig: was übersteht, wandert unter »; mehrere Anlässe messen einmal", () => {

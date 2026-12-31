@@ -197,3 +197,26 @@ test("Warndreieck im Listenkopf: Klick bei „Postfach voll“ öffnet das Popov
     KontoStatus.zustand = alt;
   }
 });
+
+test("Warndreieck-Popover: Thunderbirds Text bzw. sein Sprachschlüssel steht klein darunter, ohne beides bleibt die Zeile weg", () => {
+  const { context } = lade();
+  const KontoStatus = vm.runInContext("KontoStatus", context);
+  const fuellen = vm.runInContext("kontoWarnFuellen", context);
+  let inhalt;
+  KontoStatus.zustand = () => null;
+  context.kontoWarnInhalt = () => inhalt;
+  const knoten = () => ({ textContent: "", hidden: null, dataset: {}, removeAttribute() {}, replaceChildren() {} });
+  const teile = { ".mc-warn-line": knoten(), ".mc-warn-detail": knoten(), ".mc-warn-buttons": knoten() };
+  const gesetzt = [];
+  const doc = { defaultView: {}, createElement: () => ({ dataset: {} }), l10n: { setAttributes: (_, id) => gesetzt.push(id) } };
+  const panel = { ownerDocument: doc, querySelector: () => ({ querySelector: s => teile[s] }), hidePopup() {} };
+  const zeigen = x => {
+    inhalt = { zeile: "Z", knoepfe: [], ...x };
+    fuellen(panel, { dataset: { serverKey: "s" } });
+    const d = teile[".mc-warn-detail"];
+    return [d.textContent, d.hidden, gesetzt.length];
+  };
+  assert.deepEqual(zeigen({ text: "Grund" }), ["Grund", false, 0]);
+  assert.deepEqual(zeigen({ l10n: { id: "cert-x" } }), ["", false, 1]);
+  assert.deepEqual(zeigen({}), ["", true, 1]);
+});

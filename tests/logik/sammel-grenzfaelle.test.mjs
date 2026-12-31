@@ -181,3 +181,61 @@ test("Ansage der gewählten Mail: höflich, einmal angelegt, Absender und Datum"
   assert.match(angelegt[0].textContent, /^Anna, .*2026/);
   c.announce({ __mcHdr: null });
 });
+
+test("Quelle Mail: ein während des Abrufs gemeldeter Kontofehler färbt das Ende, danach hört niemand mehr", () => {
+  const [, steuerung, quelle, KontoStatus] = hole("statusSteuerung", "statusQuelleMail", "KontoStatus");
+  const fb = { _startMeteors() { return "an"; }, _stopMeteors() {} };
+  const hoerer = [];
+  const w = { MsgStatusFeedback: fb, addEventListener: (t, fn, o) => hoerer.push([t, o]), removeEventListener() {} };
+  let jetzt = 0;
+  const s = steuerung({ jetzt: () => jetzt, spaeter: () => 1, abbrechen() {} });
+  const aus = quelle(w, s, new Map());
+  assert.equal(hoerer[0][0], "unload");
+  assert.equal(hoerer[0][1].once, true);
+  assert.equal(fb._startMeteors(), "an");
+  KontoStatus.setzeFehler("server1", "anmeldung", { text: "x" });
+  jetzt = 700;
+  fb._stopMeteors();
+  assert.equal(s.anzeige().fehler, true);
+  // nach dem Abschalten zählt ein neuer Lauf nicht mehr als beobachtet
+  aus();
+  const s2 = steuerung({ jetzt: () => jetzt, spaeter: () => 1, abbrechen() {} });
+  quelle(w, s2, new Map());
+  fb._startMeteors();
+  jetzt = 1400;
+  fb._stopMeteors();
+  KontoStatus.setzeFehler("server2", "anmeldung", { text: "y" });
+  assert.equal(s2.anzeige().fehler, false);
+});
+
+test("Fokusring: auch als erster Eintrag wird die Statusleiste herausgenommen", () => {
+  const [, raus] = hole("statusFokusEntfernen");
+  const bereiche = [{ root: { id: "status-bar" } }, { root: { id: "x" } }];
+  assert.equal(raus(bereiche).index, 0);
+  assert.equal(bereiche.length, 1);
+});
+
+test("Kartenwahl: Esc bleibt beim offenen Dialog oder bei der offenen Suche; ohne Angabe liegt der Fokus außerhalb", () => {
+  const [, Klasse] = hole("ConversationCards");
+  for (const [dialog, suche, weg] of [[false, false, 1], [true, false, 0], [false, true, 0]]) {
+    const c = Object.create(Klasse.prototype);
+    let n = 0;
+    const zonen = [];
+    const karte = { classList: { contains: () => true } };
+    c.box = { isConnected: true, classList: { contains: () => false }, querySelectorAll: () => [karte] };
+    Object.assign(c, { keyZone: (_, inside) => (zonen.push(inside), "conv"), popupOpen: () => false,
+      dialogOpen: () => dialog, searchOpen: () => suche, unselect: () => n++ });
+    c.keyHandler()({ key: "Escape", preventDefault() {}, stopPropagation() {} });
+    assert.equal(n, weg, `${dialog} ${suche}`);
+    assert.deepEqual(zonen, [false]);
+  }
+});
+
+test("Ort des Fokus: ein ausdrücklich nicht beschreibbarer Bereich zählt nicht als Eingabefeld", () => {
+  const [, Klasse] = hole("ConversationCards");
+  const c = Object.create(Klasse.prototype);
+  let gesucht;
+  c.pane = { contains: () => true };
+  c.keyZone({ nodeType: 1, ownerDocument: {}, closest: s => (s.includes("contenteditable") && (gesucht = s), null) }, false);
+  assert.match(gesucht, /\[contenteditable\]:not\(\[contenteditable='false'\]\)/);
+});

@@ -182,3 +182,28 @@ test("Datumsfeld: Fokus weg übernimmt Angefangenes, hebt die Wahl auf und schli
   assert.equal(f.edit.segs.some(s => s.hasAttribute("selected")), false);
   assert.equal(f.mini.panel.state, "closed");
 });
+
+test("Datumsfeld: ↑ und Rücktaste vergessen den gewünschten 31.", () => {
+  for (const taste of ["ArrowUp", "Backspace"]) {
+    const f = feld(d(2026, 11, 16));
+    f.tippe("31");
+    f.taste(1, taste);
+    f.edit.commit();
+    f.taste(1, "1", "2");
+    assert.equal(f.datum()[2], 30, taste);
+  }
+});
+
+test("Monatskalender: offen zieht er ein von außen geändertes Datum nach, geschlossen nicht", () => {
+  const f = feld(d(2026, 11, 16));
+  f.mini.show();
+  const gewaehlt = () => gitter(f).find(c => c.hasAttribute("selected")).dataset.date;
+  f.taste(1, "ArrowUp");
+  f.mini.sync();
+  assert.equal(titel(f), "Dez. 2026");
+  assert.equal(gewaehlt(), "2026-11-16");
+  f.mini.panel.hidePopup();
+  f.taste(1, "ArrowUp");
+  f.mini.sync();
+  assert.equal(titel(f), "Dez. 2026");
+});

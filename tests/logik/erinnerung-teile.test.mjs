@@ -61,6 +61,8 @@ test("Stand des Vorkommens: gelöscht → null; Ausnahme oder Treffer im Bereich
   assert.equal(await AA.current(kalender(serie({ getExceptionFor: () => ({}) })), { id: "x", recurrenceId: rid }), "vorkommen");
   assert.equal(await AA.current(kalender(serie({ getOccurrences: (von, bis, max) => (assert.equal(max, 0), [{ recurrenceId: zeit(false, 3) }]) })), { id: "x", recurrenceId: rid }), "vorkommen");
   assert.deepEqual(dauer, ["-PT1S", "PT1S"]);
+  // die Serie gibt es nicht mehr als Serie: kein Vorkommen
+  assert.equal(await AA.current(kalender({ recurrenceInfo: null }), { id: "x", recurrenceId: rid }), null);
   dauer.length = 0;
   assert.equal(await AA.current(kalender(serie({ getOccurrences: () => [{ recurrenceId: zeit(true, 4) }] })), { id: "x", recurrenceId: zeit(true, 3) }), null);
   assert.deepEqual(dauer, ["-P1D", "P1D"]);

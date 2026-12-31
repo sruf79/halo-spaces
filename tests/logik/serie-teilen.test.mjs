@@ -128,6 +128,7 @@ test("splitSeries: geänderte Vorkommen und Ausnahmedaten landen nur auf ihrer S
   assert.deepEqual(head.recurrenceInfo.exceptions.map(s), ["3-26 9:00:00"]);
   assert.deepEqual(tail.recurrenceInfo.exceptions.map(s), ["3-29 9:00:00", "4-1 9:00:00"]);
   assert.deepEqual([...tail.recurrenceInfo.items].slice(1).map(i => s(i.date)), ["3-30 9:00:00"]);
+  assert.deepEqual([...head.recurrenceInfo.items].slice(1).map(i => s(i.date)), ["3-27 9:00:00", "3-30 9:00:00"]); // Ausnahmedaten bleiben vorn alle
 });
 
 test("splitSeries: ganztägig – vorn bis zum Vortag, hinten ein Tag lang ab dem Vorkommen, auch am Tag der Umstellung", () => {

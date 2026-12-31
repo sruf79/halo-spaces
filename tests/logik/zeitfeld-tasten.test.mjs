@@ -131,3 +131,24 @@ test("Zeitfeld: ← geht zurück; mit Ctrl oder Alt bleiben die Tasten bei Thund
   }
   assert.equal(f.gesetzt.length, 0);
 });
+
+test("Zeitfeld: ↓ zählt herunter; in der Mittagsstunde macht „a“ daraus 0 Uhr", () => {
+  const f = feld([9, 30]);
+  f.taste(0, "ArrowDown");
+  assert.deepEqual(f.wert(), [8, 30]);
+  const m = feld([12, 30], { h12: true });
+  m.taste(2, "p");
+  assert.equal(m.gesetzt.length, 0);
+  m.taste(2, "a");
+  assert.deepEqual(m.wert(), [0, 30]);
+});
+
+test("Zeitfeld: Fokus aus dem Feld übernimmt die angefangene Ziffer, Fokus innerhalb nicht", () => {
+  const f = feld([9, 30]);
+  f.taste(0, "2");
+  f.sende("focusout", { relatedTarget: f.edit.segs[1] });
+  assert.equal(f.gesetzt.length, 0);
+  f.sende("focusout", { relatedTarget: null });
+  assert.deepEqual(f.gesetzt, [[2, 30]]);
+  assert.equal(f.wahl(), -1);
+});

@@ -1234,3 +1234,227 @@ test("Ordnerwechsel: ohne Suche nichts, im Suchordner nur die Klammern; Aufräum
   assert.equal(o.jsTree.invalidate, o.orig.invalidate);
   assert.equal(o.tph.__mcHooked, undefined);
 });
+
+// ---- Fenster-Attrappe mit Knoten (Menüs, Knopfzeile) ----
+
+function knoten(tag, id = "") {
+  const k = {
+    localName: tag, id, className: "", children: [], parentNode: null, attrs: {}, dataset: {}, hidden: false, disabled: false,
+    hoerer: new Map(), textContent: "", style: { setProperty() {} },
+    setAttribute(n, v) { this.attrs[n] = String(v); },
+    getAttribute(n) { return this.attrs[n] ?? null; },
+    hasAttribute(n) { return n in this.attrs; },
+    removeAttribute(n) { delete this.attrs[n]; },
+    toggleAttribute(n, on) { on ? (this.attrs[n] = "") : delete this.attrs[n]; },
+    addEventListener(t, fn) { this.hoerer.set(t, fn); },
+    removeEventListener(t) { this.hoerer.delete(t); },
+    remove() {
+      const geschwister = this.parentNode?.children;
+      if (geschwister) geschwister.splice(geschwister.indexOf(this), 1);
+      this.parentNode = null;
+    },
+    rein(kinder) {
+      kinder.forEach(c => { c.remove(); c.parentNode = this; });
+      return kinder;
+    },
+    append(...c) { this.children.push(...this.rein(c)); },
+    prepend(...c) { this.children.unshift(...this.rein(c)); },
+    after(...c) {
+      const p = this.parentNode;
+      p.rein(c);
+      p.children.splice(p.children.indexOf(this) + 1, 0, ...c);
+    },
+    alle() { return this.children.flatMap(c => [c, ...c.alle()]); },
+  };
+  return k;
+}
+
+function dokument(wurzel) {
+  return {
+    documentElement: wurzel,
+    getElementById: id => wurzel.alle().find(k => k.id == id) || null,
+    createXULElement: t => knoten(t),
+    querySelector: () => null,
+  };
+}
+
+// ---- Drei-Punkte-Menü: Ansichtswahl ausblenden ----
+
+test("Kopfmenü: Tabelle/Karten, „Ausblenden“ und Trennlinien weg; alte „Kontaktfoto“-Zeile entfernt; Aufräumen zeigt wieder", () => {
+  const { CardEnhancer } = lade();
+  const wurzel = knoten("root"), popup = knoten("menupopup", "threadPaneDisplayContext");
+  const ids = ["threadPaneTableView", "threadPaneCardsView", "separatorBeforeHideThreadHeaderOption", "separatorAfterSortOptions", "mcContactPhoto"];
+  wurzel.append(popup, ...ids.map(id => knoten("menuitem", id)));
+  const hide = knoten("menuitem", "hide");
+  popup.querySelector = () => hide;
+  const doc = dokument(wurzel);
+  const aufraeumen = [];
+  const ich = Object.assign(Object.create(CardEnhancer.prototype), { addWinRestorer: (_w, fn) => aufraeumen.push(fn) });
+  ich.hookViewChoice(doc);
+  ich.hookViewChoice(doc);
+  const versteckt = () => [...ids.slice(0, 4).map(id => doc.getElementById(id).hidden), hide.hidden];
+  assert.deepEqual(versteckt(), [true, true, true, true, true]);
+  assert.equal(doc.getElementById("mcContactPhoto"), null);
+  assert.equal(aufraeumen.length, 1);
+  aufraeumen[0]();
+  assert.deepEqual(versteckt(), [false, false, false, false, false]);
+  assert.equal(popup.__mcViewChoice, undefined);
+});
+
+// ---- Menü „Sort by“ ----
+
+function sortierMenue() {
+  const x = lade();
+  Object.assign(x.context.Ci.nsMsgViewSortOrder, { ascending: 1, descending: 2 });
+  const choices = vm.runInContext("SORT_CHOICES", x.context);
+  const wurzel = knoten("root"), home = knoten("menu", "threadPaneSortMenu"), popup = knoten("menupopup", "menu_threadPaneSortPopup");
+  wurzel.append(home);
+  home.append(popup);
+  const eintrag = (id, label, sortby = false) => {
+    const e = knoten("menuitem", id);
+    if (label) e.setAttribute("label", label);
+    if (sortby) e.setAttribute("name", "sortby");
+    return e;
+  };
+  const byKey = k => `threadPaneSortBy${k}Menuitem`;
+  // Thunderbirds Folge: Zusatz zuerst, dann die üblichen rückwärts
+  popup.append(eintrag(byKey("Extra"), "Extra", true), ...[...choices].reverse().map(([k]) => eintrag(byKey(k), k, true)),
+    eintrag("threadPaneSortAscending", "Ascending"), eintrag("threadPaneSortDescending", "Descending"),
+    eintrag("threadPaneSortAfterDescendingSeparator"), eintrag("threadPaneSortThreaded", "Threaded"),
+    eintrag("threadPaneSortUnthreaded", "Unthreaded"), eintrag("threadPaneGroupBySort", "Grouped"));
+  popup.querySelectorAll = () => popup.children.filter(c => c.getAttribute("name") == "sortby");
+  popup.querySelector = () => popup.children.find(c => c.getAttribute("name") == "sortby" && c.hasAttribute("checked")) || null;
+  popup.hidePopup = () => (popup.zu = true);
+  const doc = dokument(wurzel), angewandt = [], aufraeumen = [];
+  doc.defaultView = { name: "fenster" };
+  const ich = Object.assign(Object.create(x.CardEnhancer.prototype), {
+    applySortOrderToAll: (_w, o) => angewandt.push(o), addWinRestorer: (_w, fn) => aufraeumen.push(fn),
+  });
+  const vorher = popup.children.map(c => c.id);
+  ich.hookSortMenu(doc);
+  const el = id => doc.getElementById(id);
+  const zeigen = () => popup.hoerer.get("popupshowing")({ target: popup });
+  return { x, ich, doc, popup, home, el, byKey, choices, vorher, angewandt, aufraeumen, zeigen };
+}
+
+test("Sortiermenü: Apples Reihenfolge vorn, Gruppierung umbenannt, „Newest on Top/Bottom“ hinter der Richtung", () => {
+  const s = sortierMenue();
+  assert.deepEqual(s.popup.children.slice(0, s.choices.length + 1).map(c => c.id),
+    [...s.choices.map(([k]) => s.byKey(k)), s.byKey("Extra")]);
+  assert.deepEqual(["threadPaneSortThreaded", "threadPaneSortUnthreaded", "threadPaneGroupBySort"].map(id => s.el(id).getAttribute("label")),
+    ["Organize by Conversation", "Individual Messages", "In Sections"]);
+  const ids = s.popup.children.map(c => c.id);
+  const i = ids.indexOf("threadPaneSortAfterDescendingSeparator");
+  assert.deepEqual(ids.slice(i + 1, i + 4), ["mcSortNewestOnTop", "mcSortNewestOnBottom", "mcSortDefaultOrderSeparator"]);
+  let gestoppt = false;
+  s.el("mcSortNewestOnBottom").hoerer.get("command")({ stopPropagation: () => (gestoppt = true) });
+  assert.deepEqual([s.angewandt, gestoppt], [[1], true]);
+});
+
+test("Sortiermenü beim Öffnen: Unübliches nur, wenn aktiv; Haken der Standardrichtung; Richtung je Sortierung benannt", () => {
+  const s = sortierMenue();
+  s.zeigen();
+  assert.equal(s.el(s.byKey("Extra")).hidden, true);
+  assert.equal(s.el("mcSortNewestOnTop").getAttribute("checked"), "true");
+  assert.equal(s.el("mcSortNewestOnBottom").getAttribute("checked"), null);
+  assert.equal(s.el("threadPaneSortAscending").getAttribute("label"), "Ascending");
+  s.el(s.byKey("Date")).setAttribute("checked", "true");
+  s.x.prefs.set("mailnews.default_sort_order", 1);
+  s.zeigen();
+  assert.equal(s.el("threadPaneSortAscending").getAttribute("label"), "Oldest Message on Top");
+  assert.equal(s.el("threadPaneSortDescending").getAttribute("label"), "Newest Message on Top");
+  assert.equal(s.el("mcSortNewestOnBottom").getAttribute("checked"), "true");
+  assert.equal(s.el("mcSortNewestOnTop").getAttribute("checked"), null);
+  s.el(s.byKey("Date")).removeAttribute("checked");
+  s.el(s.byKey("Extra")).setAttribute("checked", "true");
+  s.zeigen();
+  assert.equal(s.el(s.byKey("Extra")).hidden, false);
+  assert.equal(s.el("threadPaneSortDescending").getAttribute("label"), "Descending");
+});
+
+test("Sortiermenü: Aufräumen stellt Folge, Namen und Sichtbarkeit her, auch bei gerade direkt geöffnetem Menü", () => {
+  const s = sortierMenue();
+  s.zeigen();
+  s.popup.remove();
+  s.aufraeumen.forEach(fn => fn());
+  assert.equal(s.popup.zu, true);
+  assert.equal(s.popup.parentNode, s.home);
+  assert.deepEqual(s.popup.children.map(c => c.id), s.vorher);
+  assert.equal(s.el(s.byKey("Extra")).hidden, false);
+  assert.equal(s.el("threadPaneSortThreaded").getAttribute("label"), "Threaded");
+  assert.equal(s.popup.__mcSortMenu, undefined);
+});
+
+// ---- Fenster einer geöffneten Mail: Anhänge ----
+
+test("Mailfenster: Zoom, Anhänge, Einladung, Code bei jedem Laden; nur einmal, Aufräumen meldet ab", () => {
+  const x = lade();
+  const ruf = [];
+  for (const n of ["applyMailZoom", "decorateAttachments", "decorateInvitation", "decorateCode"]) {
+    x.context[n] = () => ruf.push(n);
+  }
+  const browser = knoten("browser"), aufraeumen = [];
+  const mwin = { frameElement: browser, document: {}, top: {} };
+  const ich = Object.assign(Object.create(x.CardEnhancer.prototype), { addWinRestorer: (_w, fn) => aufraeumen.push(fn) });
+  ich.hookWindowAttachments(mwin);
+  ich.hookWindowAttachments(mwin);
+  assert.equal(ruf.length, 4);
+  browser.hoerer.get("MsgLoaded")();
+  assert.equal(ruf.length, 8);
+  aufraeumen.forEach(fn => fn());
+  assert.equal(browser.hoerer.size, 0);
+  assert.equal(browser.__mcWinAttachments, undefined);
+  ich.hookWindowAttachments({ frameElement: null });
+});
+
+// ---- Mailfenster: Knopfzeile im Kopf ----
+
+function kopfknoepfe({ isFlagged = false, erlaubt = () => true } = {}) {
+  const x = lade();
+  const wurzel = knoten("root"), bar = knoten("toolbar", "header-view-toolbar"), lesen = knoten("menuitem", "mailContext-markRead");
+  lesen.setAttribute("data-l10n-id", "tb-read");
+  wurzel.append(bar, lesen);
+  const befehle = [], aufraeumen = [], browser = knoten("browser");
+  const doc = dokument(wurzel);
+  const mwin = { document: doc, frameElement: browser, top: {}, gMessage: { isFlagged },
+    commandController: { doCommand: (...a) => befehle.push(a), isCommandEnabled: erlaubt } };
+  const ich = Object.assign(Object.create(x.CardEnhancer.prototype), {
+    addWinRestorer: (_w, fn) => aufraeumen.push(fn), hookHeaderOverflow() {},
+  });
+  ich.hookWindowHeaderTools(mwin);
+  const el = id => doc.getElementById(id);
+  return { ich, mwin, bar, browser, befehle, aufraeumen, el };
+}
+
+test("Mailkopf-Knöpfe: Drucken, Markieren (Thunderbirds Beschriftung, sonst eigene) und Verschieben, nur einmal", () => {
+  const k = kopfknoepfe();
+  k.ich.hookWindowHeaderTools(k.mwin);
+  assert.deepEqual(k.bar.children.map(c => c.id), ["mcHdrPrintButton", "mcHdrFlagMenuButton", "mcHdrMoveButton"]);
+  const eintraege = k.el("mcHdrFlagPopup").children;
+  assert.equal(eintraege[0].getAttribute("data-l10n-id"), "tb-read");
+  assert.equal(eintraege[1].getAttribute("label"), "Mark as Unread");
+  assert.equal(eintraege.filter(e => e.localName == "menuseparator").length, 2);
+  k.el("mcHdrPrintButton").hoerer.get("command")();
+  k.el("mcHdrFlagPopup").hoerer.get("command")({ target: eintraege[1] });
+  k.el("mcHdrFlagPopup").hoerer.get("command")({ target: eintraege[2] });
+  k.el("mcHdrMovePopup").hoerer.get("command")({ target: { _folder: "archiv" } });
+  k.el("mcHdrMovePopup").hoerer.get("command")({ target: {} });
+  assert.deepEqual(k.befehle, [["cmd_print"], ["cmd_markAsUnread"], ["cmd_moveMessage", "archiv"]]);
+});
+
+test("Mailkopf-Knöpfe: Einträge grau, wenn der Befehl nicht geht; Stern mit Haken; ohne Mail alles gesperrt", () => {
+  const k = kopfknoepfe({ isFlagged: true, erlaubt: cmd => cmd != "cmd_markAsRead" });
+  const popup = k.el("mcHdrFlagPopup");
+  popup.querySelectorAll = () => popup.children.filter(c => c.localName == "menuitem");
+  popup.hoerer.get("popupshowing")({ target: popup });
+  const [gelesen, ungelesen, , stern] = popup.children;
+  assert.deepEqual([gelesen.disabled, ungelesen.disabled, stern.hasAttribute("checked")], [true, false, true]);
+  assert.equal(k.el("mcHdrPrintButton").disabled, false);
+  k.mwin.gMessage = null;
+  k.browser.hoerer.get("MsgLoaded")();
+  assert.equal(k.el("mcHdrPrintButton").disabled, true);
+  assert.equal(k.el("mcHdrMoveButton").disabled, true);
+  k.aufraeumen.forEach(fn => fn());
+  assert.deepEqual(k.bar.children, []);
+  assert.equal(k.browser.hoerer.size, 0);
+});

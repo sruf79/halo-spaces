@@ -1729,3 +1729,30 @@ test("Mailfenster: nur in der Mailansicht des Fensters und nur einmal; Aufräume
   f.aufraeumen.forEach(fn => fn());
   assert.equal(f.mwin.displayMessage, f.anzeigen);
 });
+
+test("Ordner ziehen: am unteren Rand dahinter ablegen", () => {
+  const z = ziehen();
+  z.tue("drop", z.ereignis("Inbox", "Arbeit", 120));
+  assert.deepEqual(roh(z.ruf).filter(r => r[0] == "platz"), [["platz", "Sent", 100], ["platz", "Arbeit", 200], ["platz", "Inbox", 300]]);
+});
+
+test("Neue Mail: auch aus einem Quellordner des Sammelordners wird neu sortiert, ohne Konversationsansicht nicht", () => {
+  const quelle = {};
+  const a = ankunft();
+  a.win.gViewWrapper._underlyingFolders = [quelle];
+  a.neu({ folder: quelle });
+  a.laufen();
+  assert.equal(a.sortiert(), 1);
+  const flach = ankunft();
+  flach.win.gViewWrapper.showThreaded = false;
+  flach.neu();
+  flach.laufen();
+  assert.equal(flach.sortiert(), 0);
+});
+
+test("Leertaste: eine zugeklappte Zeile mit mehreren Mails bleibt ohne Karten bei Thunderbird", () => {
+  const t = taste();
+  t.win.gDBView.numSelected = 3;
+  assert.equal(t.drueck(), false);
+  assert.deepEqual(t.ruf, []);
+});

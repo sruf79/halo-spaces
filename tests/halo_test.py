@@ -38595,9 +38595,12 @@ Neu
         # Regel des designers (31.12.2026): „Beim Ein- und Ausblenden der Seitenleiste ändert die Mailliste ihre Breite je Bild
         # höchstens so weit, wie sich die linke Kante der Mailansicht bewegt, also Schritt der Ordnerliste plus Schritt der
         # Bereiche-Leiste (Rundung höchstens 1 px). Zwischen Liste und Teiler ist in keinem Bild eine Lücke über 1 px. Keine
-        # Breite läuft mehr als 1 px zurück, und das letzte Bild springt nicht.“
+        # Breite läuft je Bild mehr als 1 px und über den ganzen Weg zusammen mehr als 2 px gegen ihre Richtung. Die Kante
+        # zwischen Mailliste und Mail kehrt auf dem Bildschirm ihre Richtung in keinem Bild um (Rundung höchstens 1 px). Das
+        # letzte Bild springt nicht.“
         # Schritt der Bereiche-Leiste = gemessene Änderung der Breite der ganzen Mailansicht (Raster) im selben Bild.
-        # In der Ergebniszeile je Bild: Ordnerliste|Mailliste|Mail|Mailansicht.
+        # Kante auf dem Bildschirm = gemessene rechte Kante der Mailliste samt Lage der Mailansicht im Fenster (das Fenster selbst steht).
+        # In der Ergebniszeile je Bild: Ordnerliste|Mailliste|Mail|Mailansicht|Kante.
         # Mailliste oder Mail mit 0 px (kein Ordner angezeigt, z. B. frisches Profil der Wiederholung): nichts gemessen, rot
         # (Neumessungen bei zu großem Bildabstand brauchen unter Last mehr als die üblichen 30 s)
         m.cmd("WebDriver:SetTimeouts", {"script": 90000})
@@ -38628,7 +38631,8 @@ Neu
                   const snap = () => [fp, tp, mp].map(e => Math.round(e.getBoundingClientRect().width * 10) / 10);
                   // Breite der ganzen Mailansicht und Lücke zwischen Liste und Spalte des Teilers (er ragt mit negativem Rand über die Liste)
                   const split = a3.document.getElementById("messagePaneSplitter"), grid = split.parentNode;
-                  const breiten = () => [fp, tp, mp, grid].map(e => e.getBoundingClientRect().width);
+                  const breiten = () => [...[fp, tp, mp, grid].map(e => e.getBoundingClientRect().width),
+                    a3.browsingContext.embedderElement.getBoundingClientRect().left + tp.getBoundingClientRect().right];
                   const luecke = () => split.getBoundingClientRect().left - (parseFloat(a3.getComputedStyle(split).marginInlineStart) || 0) - tp.getBoundingClientRect().right;
                   const r1 = x => Math.round(x * 10) / 10;
                   const measure = async () => {
@@ -38637,10 +38641,13 @@ Neu
                     const frames = [], roh = [], luecken = []; const kosten = await imTakt(600, () => { frames.push(snap()); roh.push(breiten()); luecken.push(luecke()); });
                     await ruhig(500); const end = snap(); luecken.push(luecke());
                     const moving = frames.filter((f, i) => i && f.some((v, j) => Math.abs(v - frames[i - 1][j]) > 0.05));
-                    // Rücklauf je Spalte in px: größter Weg gegen die Richtung vom ersten zum letzten Bild (ohne Richtung: in beide)
-                    const back = [0, 1, 2].map(j => { const ws = roh.map(f => f[j]), netto = ws[ws.length - 1] - ws[0];
-                      const gegen = sg => { let weit = -Infinity, max = 0; for (const x of ws) { weit = Math.max(weit, sg * x); max = Math.max(max, weit - sg * x); } return max; };
-                      return r1(Math.abs(netto) < 1 ? Math.max(gegen(1), gegen(-1)) : gegen(Math.sign(netto))); });
+                    // Rücklauf gegen die Richtung vom ersten zum letzten Bild (ohne Richtung: die schlechtere von beiden) in px, je Spalte
+                    // und für die Kante: [größter Schritt in einem Bild, alle Schritte zusammen]
+                    const ruecklauf = j => { const ws = roh.map(f => f[j]), netto = ws[ws.length - 1] - ws[0];
+                      const gegen = sg => { const g = ws.map((x, i) => i ? Math.max(0, sg * (ws[i - 1] - x)) : 0); return [Math.max(...g), g.reduce((a, b) => a + b, 0)]; };
+                      const vor = gegen(1), rueck = gegen(-1);
+                      return (Math.abs(netto) < 1 ? vor.map((x, i) => Math.max(x, rueck[i])) : netto > 0 ? vor : rueck).map(r1); };
+                    const back = [0, 1, 2].map(ruecklauf), kante = ruecklauf(4);
                     // letzter Schritt = das letzte Bild, in dem sich noch etwas bewegt, je Spalte gegen ihren Schritt im Bild davor (nicht
                     // die letzte Änderung einer Spalte, die mitten in der Bewegung ihr Ziel erreicht und dann steht): Thunderbirds
                     // Teiler (1 px) und Rundung dürfen 3 px ausmachen
@@ -38654,7 +38661,7 @@ Neu
                       .filter(x => x && r1(x[1] - Math.abs(x[2] + x[3])) > 1).map(x => x.map(r1));
                     // Breite 0: Mailliste, Mail oder Mailansicht in irgendeinem Bild, oder die Ordnerliste war nie zu sehen
                     const leer = roh.some(f => !(f[1] > 0 && f[2] > 0 && f[3] > 0)) || !(Math.max(...roh.map(f => f[0])) > 1);
-                    return { frames: frames.map((f, i) => [...f, r1(roh[i][3])].join("|")).filter((t, i, alle) => !i || t != alle[i - 1]).join(" "), steps: moving.length, frameMs, back, lastStep: Math.round(lastStep * 10) / 10, end, last: frames[frames.length - 1], listeVor,
+                    return { frames: frames.map((f, i) => [...f, r1(roh[i][3]), r1(roh[i][4])].join("|")).filter((t, i, alle) => !i || t != alle[i - 1]).join(" "), steps: moving.length, frameMs, back, kante, lastStep: Math.round(lastStep * 10) / 10, end, last: frames[frames.length - 1], listeVor,
                       luecke: r1(Math.max(...luecken)), leer };
                   };
                   for (const phase of ["aus", "ein"]) {
@@ -38676,7 +38683,7 @@ Neu
         # gilt deshalb auf jedem System (vorher unter Linux/Windows 4, weil xvfb auf langsamen Läufern nur 3–5 Bilder
         # schaffte und die Prüfung dann vom Rechner abhing: 11× rot seit 9.11., bis zu drei Messungen je Phase)
         def ruck(v):
-            return (v["leer"] or v["luecke"] > 1 or max(v["back"]) > 1 or v["lastStep"] > last_max or any(abs(a - b) > 2 for a, b in zip(v["end"], v["last"]))
+            return (v["leer"] or v["luecke"] > 1 or any(je > 1 or summe > 2 for je, summe in v["back"]) or v["kante"][0] > 1 or v["lastStep"] > last_max or any(abs(a - b) > 2 for a, b in zip(v["end"], v["last"]))
                     or bool(v["listeVor"]))
         lage = {k: v for k, v in res.items() if k.endswith("/lage")}
         bad = [f"{k}: {v}" for k, v in res.items() if k != "visibility" and k not in lage and (v["steps"] < 6 or ruck(v))]

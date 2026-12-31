@@ -195,7 +195,9 @@ Einspruchsrechts in Abschnitt 7 und in E, 14.11.2026). Jede Regel mit Quelle:
   mitrechnete; Prüfung „Seitenleiste (Mail): Ein-/Ausblenden ohne Ruck“): „Beim Ein- und Ausblenden der Seitenleiste
   ändert die Mailliste ihre Breite je Bild höchstens so weit, wie sich die linke Kante der Mailansicht bewegt, also
   Schritt der Ordnerliste plus Schritt der Bereiche-Leiste (Rundung höchstens 1 px). Zwischen Liste und Teiler ist in
-  keinem Bild eine Lücke über 1 px. Keine Breite läuft mehr als 1 px zurück, und das letzte Bild springt nicht.“
+  keinem Bild eine Lücke über 1 px. Keine Breite läuft je Bild mehr als 1 px und über den
+  ganzen Weg zusammen mehr als 2 px gegen ihre Richtung. Die Kante zwischen Mailliste und Mail kehrt auf dem
+  Bildschirm ihre Richtung in keinem Bild um (Rundung höchstens 1 px). Das letzte Bild springt nicht.“
 - **G9 Formen.** Knöpfe und Suchfelder als Kapsel, übrige Eingabefelder mit kleinem Radius und
   Haarlinie; Suchfelder ohne Hover-Zustand, erst der Fokus zeigt den Fokusring (5.11.2026, E
   Regeltext „Formen“; A Konventionen; M `pillen-nur-knoepfe`).

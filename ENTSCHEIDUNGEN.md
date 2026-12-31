@@ -736,3 +736,8 @@ Herkunft: Maintainer 14.12.2026 ca. 11:2x, über den director, Doku-Prüfung 14.
 ## 31.12.2026: Wöchentlicher Neustart eingeschaltet
 
 - (Maintainer 31.12.2026 direkt in neon): „Der wöchentliche Neustart wird eingeschaltet: Dienst wochen-neustart einrichten, sobald e1c3a484 im Hauptstand ist, erster Lauf Do 7.1.2027 um 01:16.“ Eingerichtet von neon am selben Tag.
+
+## 31.12.2026: Organisationsfragen zu den drei wichtigen Punkten entscheidet Fable
+
+- (Maintainer 31.12.2026, Gespräch mit dem director; Wortlaut vom director übermittelt): „ab sofort gilt die regel, dass alle organisationsfragen betreffend meiner 3 wichtigen punkte immer von fable entschieden werden müssen.“ Die drei Punkte hat er am selben Tag selbst genannt: „1.) neuer 24-h-ablauf 2.) korrekter ablauf mit einträgen am board und zweigen 3.) gleichzeitiger lauf mac und windows“.
+- Zusammenfassung des directors, vom Maintainer mit „ja“ bestätigt (Deutung des directors, kein Wortlaut des Maintainers): Organisationsfragen sind Reihenfolge, Termine und Uhrzeiten, Bedingungen und Grenzwerte, was als bestanden zählt, was verschoben oder abgebrochen wird, und Änderungen an Abläufen oder Skripten dazu. Der director legt Fable die Frage mit dem aktuellen Stand vor, gibt das Urteil ohne neue Rückfrage weiter, überwacht die Ausführung und berichtet; auch sein Wort für den Hauptstand und für den Wechsel am So 3.1. gibt er bei diesen Punkten erst nach Fables Urteil. Der Maintainer steht über Fable; was nur er freigeben darf, wird weiter ihm vorgelegt. Reine Ausführung von schon Entschiedenem geht ohne Fable. Bei Rot oder Ausfall wird sofort angehalten oder gesichert, das Weitere entscheidet Fable. Andere Sitzungen legen solche Fragen dem director vor und starten dafür selbst keinen Fable-Lauf.

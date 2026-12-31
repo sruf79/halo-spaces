@@ -513,3 +513,67 @@ test("Mail-Zoom: Zwei-Finger-Geste zoomt in den Grenzen; Abschalten nimmt Hörer
   assert.equal(m.mp.__mcPinch, undefined);
   assert.equal(m.mdoc.__mcZoomApply, undefined);
 });
+
+test("Mail-Zoom: ohne Mailansicht geschieht nichts; Schritte summieren sich, Stillstand zoomt nicht; neue Mail folgt", () => {
+  const m = mailZoom({ gemerkt: 2, z: 2 });
+  let rand = 0;
+  m.context.applyMailStrip = () => rand++;
+  vm.runInContext("applyMailZoom", m.context)({ document: { documentElement: element("html"), defaultView: { top: {} }, getElementById: () => null } });
+  assert.equal(rand, 0);
+  m.mp.fire("MozMagnifyGestureStart");
+  m.mp.fire("MozMagnifyGestureUpdate", { delta: 0 });
+  assert.deepEqual(m.gezoomt, []);
+  m.mp.fire("MozMagnifyGestureUpdate", { delta: 10 });
+  m.mp.fire("MozMagnifyGestureUpdate", { delta: 10 });
+  assert.deepEqual(m.gezoomt, [2.2, 2.4]);
+  assert.equal(mailZoom({ gemerkt: 1, z: 1.5 }).bc.fullZoom, 1);
+  const ohne = mailZoom();
+  ohne.mp.contentWindow = null;
+  ohne.mp.contentDocument = { documentElement: element("html") };
+  ohne.anwenden();
+  assert.equal(ohne.mp.contentDocument.__mcZoomHooked, undefined);
+});
+
+test("Zoom-Tasten ohne Angabe: gezoomt wird der Browser des Fensters", () => {
+  const z = zoomFenster();
+  const browser = { id: "b" }, gesehen = [];
+  z.top.getBrowser = () => browser;
+  z.context.zoomCommandBase = (_, b) => gesehen.push(b);
+  z.context.mailZoomCommand = (_, __, b) => gesehen.push(b);
+  z.zm.enlarge();
+  assert.deepEqual(gesehen.map(b => b === browser), [true, true]);
+});
+
+function karten({ voll = true, stufe = 1.5 } = {}) {
+  const { context } = lade();
+  const gezoomt = [], gezeigt = [], gesetzt = [];
+  context.showMailZoom = (mp, z) => gezeigt.push(z);
+  const box = { isConnected: true, classList: { contains: () => false }, getClientRects: () => [1],
+    getBoundingClientRect: () => ({ left: 10, top: 20, width: 100, height: 40 }) };
+  const conv = { box, win: { mozInnerScreenX: 1000, mozInnerScreenY: 500 }, zoomCards: (b, z, p) => gezoomt.push([z, p.screenX, p.screenY]) };
+  const zm = { getZoomForBrowser: () => stufe, useFullZoomForBrowser: () => voll, setZoomForBrowser: (b, z) => gesetzt.push(z) };
+  const mp = { id: "messagepane", browsingContext: { fullZoom: 1 }, ownerDocument: { defaultView: { frameElement: null } } };
+  return { context, gezoomt, gezeigt, gesetzt, conv, zm, mp, fn: n => vm.runInContext(n, context) };
+}
+
+test("Zoom der Konversation: um die Mitte der Karten; ohne Karten folgt der Mailtext nur bei ganzem Zoom", () => {
+  const k = karten();
+  k.mp.ownerDocument.defaultView.frameElement = { parentNode: { __mcConversation: k.conv } };
+  k.fn("mailZoomCommand")({}, k.zm, k.mp);
+  assert.deepEqual(k.gezoomt, [[1.5, 1060, 540]]);
+  assert.deepEqual([k.gezeigt, k.mp.browsingContext.fullZoom], [[], 1]);
+  const ohne = karten();
+  ohne.fn("mailZoomCommand")({}, ohne.zm, ohne.mp);
+  assert.deepEqual([ohne.mp.browsingContext.fullZoom, ohne.gezeigt], [1.5, [1.5]]);
+  const text = karten({ voll: false });
+  text.fn("mailZoomCommand")({}, text.zm, text.mp);
+  assert.deepEqual([text.mp.browsingContext.fullZoom, text.gezeigt], [1, [1.5]]);
+});
+
+test("Zoom bei zugeklapptem Faden: die Stufe der Karten gilt als Ausgang, ab einem halben Prozent Unterschied", () => {
+  for (const [stufe, ziel, erwartet] of [[0.005, 0, [0]], [0.004, 0, []], [1, 1.5, [1.5]]]) {
+    const k = karten({ stufe });
+    k.fn("zoomCommandBase")(k.zm, { id: "multiMessageBrowser", parentNode: { __mcConversation: k.conv } }, ziel);
+    assert.deepEqual(k.gesetzt, erwartet, `${stufe} ${ziel}`);
+  }
+});

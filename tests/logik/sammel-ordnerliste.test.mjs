@@ -535,3 +535,150 @@ test("Ordnerliste: Abschalten nimmt Zeilen, Dreiecke, Pfeile und verwaiste Sucho
   assert.equal(o.tree.contains(leer), false);
   assert.equal(o.tree.contains(konto), true);
 });
+
+function mitZiehen() {
+  const o = liste();
+  const zug = {};
+  o.context.accountReorder = (tree, rowOf, keyOf) => (Object.assign(zug, { tree, rowOf, keyOf }), () => (zug.ab = true));
+  o.context.folderReorder = (win, tree, fn) => ((zug.neu = fn), () => (zug.ordnerAb = true));
+  o.context.MailServices.accounts.getIncomingServer = k => ({ k });
+  o.context.MailServices.accounts.findAccountForServer = s => (s.k == "weg" ? null : { key: `account-${s.k}` });
+  return { o, zug };
+}
+
+test("Ordnerliste ziehen: nur Konten unter „Alle Ordner“, am Kopf beginnt, das Ziel ist der ganze Abschnitt; „Auf meinem Mac“ nie", () => {
+  const { o, zug } = mitZiehen();
+  const unter = o.reihe("Unter");
+  const konto = o.reihe("Konto", { konto: "imap", serverKey: "k1" }, unter);
+  const lokal = o.reihe("Lokal", { konto: "none", serverKey: "l" });
+  lokal.setAttribute("data-server-type", "none");
+  const smart = o.reihe("Smart", { konto: "imap", serverKey: "k2" });
+  o.tree.append(o.abschnitt("smart", "", smart), o.abschnitt("all", "", konto, lokal));
+  o.bauen();
+  assert.equal(zug.tree, o.tree);
+  assert.equal(zug.rowOf(konto, true), konto);
+  assert.equal(zug.rowOf(unter, true), null);
+  assert.equal(zug.rowOf(unter.querySelector(".name"), false), konto);
+  assert.equal(zug.rowOf(smart, true), null);
+  assert.equal(zug.keyOf(konto), "account-k1");
+  assert.equal(zug.keyOf(lokal), null);
+  konto.setAttribute("data-server-key", "weg");
+  assert.equal(zug.keyOf(konto), null);
+  let neu = 0;
+  o.ich.scheduledWatchers.add(() => neu++);
+  zug.neu();
+  assert.equal(neu, 1);
+  o.restorer[0]();
+  assert.deepEqual([zug.ab, zug.ordnerAb], [true, true]);
+});
+
+test("Ordnerliste: Fenster im Hintergrund wird gemerkt; Entladen und Abschalten melden alles ab", () => {
+  const o = liste();
+  const oben = o.win.browsingContext.topChromeWindow = h("window");
+  o.context.Services.focus.activeWindow = null;
+  const beobachtet = [];
+  o.context.Services.prefs.addObserver = (p, x) => beobachtet.push(x);
+  o.context.Services.prefs.removeObserver = (p, x) => beobachtet.includes(x) && beobachtet.splice(beobachtet.indexOf(x), 1);
+  o.tree.append(o.abschnitt("all", ""));
+  o.bauen();
+  const inaktiv = () => o.doc.documentElement.hasAttribute("mc-inactive");
+  assert.equal(inaktiv(), true);
+  o.context.Services.focus.activeWindow = oben;
+  oben.fire("activate");
+  assert.equal(inaktiv(), false);
+  o.context.Services.focus.activeWindow = {};
+  oben.fire("deactivate");
+  assert.equal(inaktiv(), true);
+  const [pref] = beobachtet;
+  o.context.Services.prefs.setBoolPref(vm.runInContext("ACCOUNTS_ORDERED_PREF", o.context), true);
+  pref.observe();
+  assert.equal(o.tree.hasAttribute("mc-accounts-ordered"), true);
+  o.restorer[0]();
+  assert.equal(inaktiv(), false);
+  assert.equal(oben.listeners.length, 0);
+  assert.equal(beobachtet.length, 0);
+  assert.equal(o.tree.hasAttribute("mc-accounts-ordered"), false);
+  assert.equal(o.ich.scheduledWatchers.size, 0);
+  assert.equal(o.tree.__mcApplyCount, undefined);
+  assert.equal(o.tree.__mcApplyLog, undefined);
+  // beim Entladen des Fensters (ohne Abschalten) ebenso
+  const p = liste();
+  const top = p.win.browsingContext.topChromeWindow = h("window");
+  const weg = [];
+  p.context.Services.prefs.removeObserver = () => weg.push(1);
+  p.tree.append(p.abschnitt("all", ""));
+  p.bauen();
+  p.win.fire("unload");
+  assert.deepEqual([top.listeners.length, p.hoerer.length, weg.length, p.neuZustand()], [0, 0, 1, null]);
+});
+
+test("Ordnerliste: die Auswahl findet die Zeilen der Favoriten; Thunderbirds Methoden kommen beim Abschalten zurück", () => {
+  const o = liste();
+  const pane = o.win.folderPane;
+  const orig = () => "thunderbird";
+  pane.getRowForFolder = orig;
+  pane._modes = { all: 1 };
+  Object.defineProperty(pane, "activeModes", { configurable: true, enumerable: true, get: () => ["all", "mc-search"], set() {} });
+  const vorher = Object.getOwnPropertyDescriptor(pane, "activeModes");
+  o.tree.append(o.abschnitt("all", ""));
+  o.bauen();
+  assert.deepEqual([...pane.activeModes], ["all"]);
+  const stern = zeile(o, "data-mc-starred");
+  assert.equal(pane.getRowForFolder("x://stern"), stern);
+  assert.equal(pane.getRowForFolder({ URI: "x://stern" }), stern);
+  assert.equal(pane.getRowForFolder("x://stern", "all"), "thunderbird");
+  assert.equal(pane.getRowForFolder("x://anders"), "thunderbird");
+  stern.setAttribute("data-mc-hide", "");
+  assert.equal(pane.getRowForFolder("x://stern"), "thunderbird");
+  o.restorer[0]();
+  assert.equal(pane.getRowForFolder, orig);
+  assert.equal(pane.__mcRowFor, undefined);
+  assert.equal(Object.getOwnPropertyDescriptor(pane, "activeModes").get, vorher.get);
+});
+
+test("Ordnerliste: Abschalten setzt Reihenfolge, Einrückung, Namen, Ausblendungen und Überschriften zurück", () => {
+  const o = liste();
+  const gesetzt = [];
+  o.doc.l10n = { setAttributes: (el, id) => gesetzt.push(id) };
+  const reihe = o.reihe("INBOX", { flag: FLAGS.Inbox });
+  let benannt = 0;
+  reihe._setName = () => benannt++;
+  reihe.childList = reihe.querySelector("ul");
+  reihe.depth = 2;
+  const suche = h("li", { "data-mode": "mc-search" });
+  const alle = o.abschnitt("all", "", reihe);
+  o.tree.append(suche, alle);
+  o.bauen();
+  assert.ok(reihe.style.order);
+  for (const n of ["data-mc-hide", "data-mc-flatten", "data-mc-starred-account"]) {
+    reihe.setAttribute(n, "");
+  }
+  gesetzt.length = 0;
+  o.restorer[0]();
+  assert.equal(reihe.style.order, undefined);
+  assert.equal(reihe.childList.style.props["--depth"], 2);
+  assert.equal(benannt, 1);
+  assert.deepEqual(["data-mc-hide", "data-mc-flatten", "data-mc-starred-account"].map(n => reihe.hasAttribute(n)), [false, false, false]);
+  assert.equal(o.tree.contains(suche), false);
+  assert.ok(gesetzt.includes("folder-pane-mode-header-all"), gesetzt.join());
+  assert.equal(Object.getOwnPropertyDescriptor(o.tree, "rows"), undefined);
+});
+
+test("Ordnerliste: Abschalten nimmt den Tooltip „fast voll“ und den eigenen Abschnitt weg; ein fälliges Bild baut nichts mehr", () => {
+  const o = liste();
+  const konto = o.reihe("Konto", { konto: "imap", serverKey: "k1" });
+  konto.depth = 3;
+  o.context.kontoHinweisTitel = z => z.hinweis ?? null;
+  o.zustaende.k1 = { dreieck: false, hinweis: "80 % belegt" };
+  o.tree.append(o.abschnitt("all", "", konto));
+  o.bauen();
+  assert.ok(o.tree.querySelector('li[data-mode="mc-fav"]'));
+  o.beob[0].fn([{ target: o.tree, type: "childList", addedNodes: [], removedNodes: [] }]);
+  o.restorer[0]();
+  assert.equal(konto.querySelector(":scope > .container").hasAttribute("title"), false);
+  assert.equal(konto.hasAttribute("mc-quota-hint"), false);
+  assert.equal(o.tree.querySelector('li[data-mode="mc-fav"]'), null);
+  o.bilder.shift()();
+  assert.equal(o.tree.querySelector('li[data-mode="mc-fav"]'), null);
+  assert.equal(o.tree.__mcApplyCount, undefined);
+});

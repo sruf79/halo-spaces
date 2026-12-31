@@ -224,6 +224,21 @@ Changes take effect right away unless noted.
 
 ---------------------------------------------------------------
 
+## What's new in 3.67.0
+
+- **Message header**: the sender picture, the line, the message text and the attachments now share one left edge; the picture is smaller and the name is bolder. Newsletters keep their own margins
+- **Folder list**: every mail account has its own "Starred" row at the top, and "All Starred" is in the favorites
+- **Conversation**: Reply on a message card in a newsgroup answers the group instead of only the sender
+- **Conversation**: a single message prints with its full quoted text and without the "Show More" button
+- **Conversation**: message cards grow with content that used to be cut off or had its own scroll bar, for example some Outlook signatures
+- **Follow Up**: when two accounts share the same address, the reply uses the account of the folder the message is in
+- **Send Later**: a missing or outdated Outbox index is rebuilt before planning, and if the compose window closes unexpectedly the message is kept as a draft in Local Folders instead of being lost
+- **Toolbar**: right-click an empty part of the toolbar to open "Customize Toolbar…"; the "Button style" choice that had no effect is gone from that window
+- **Toolbar**: the add-on hint next to the search field glides along when the Today Pane opens or closes, and in the message window the outer buttons are no longer clipped at the corners
+- **Sidebar**: the row height follows Thunderbird's density setting (Compact, Default, Touch) in every space
+- **Activity window**: new, calmer look with running tasks above finished ones; the progress bars keep their values when another task starts
+- **Tasks**: the table view is gone; tasks are shown as cards or on the Kanban board
+
 ## What's new in 3.66.0
 
 - **Undo Send**: while the notice for a message waiting to be sent is showing, ⌘Z (Ctrl+Z on Windows and Linux) in the main window brings the message back, and **Edit → Undo Send** appears in the menu. It never acts inside text fields; otherwise Undo works as before

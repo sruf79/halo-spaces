@@ -872,3 +872,176 @@ test("Ordner ziehen: Zurücksetzen behält nur Konten mit verbliebenen Plätzen;
   z.ab();
   assert.equal(z.hoerer.size, 0);
 });
+
+// ---- Popover des Warndreiecks: Aufbau, Füllen, Fokus ----
+
+function element(tag) {
+  const e = {
+    tag, className: "", kinder: [], dataset: {}, attrs: {}, hoerer: new Map(), hidden: false, textContent: "", state: "closed",
+    append(...k) { e.kinder.push(...k); }, replaceChildren(...k) { e.kinder = k; },
+    setAttribute(n, v) { e.attrs[n] = v; }, removeAttribute(n) { delete e.attrs[n]; },
+    addEventListener(t, fn) { e.hoerer.set(t, fn); },
+    querySelector(s) {
+      for (const k of e.kinder) {
+        const tref = "." + k.className == s ? k : k.querySelector(s);
+        if (tref) return tref;
+      }
+      return null;
+    },
+    contains: x => x === e || e.kinder.some(k => k.contains(x)),
+    focus() { e.fokus = true; },
+    hidePopup() { e.state = "closed"; e.versteckt = (e.versteckt || 0) + 1; },
+    openPopup(...a) { e.state = "open"; e.auf = a; },
+  };
+  return e;
+}
+
+function warnfenster({ inhalt = { zeile: "Offline", knoepfe: ["online"] } } = {}) {
+  const x = mit();
+  const lage = { inhalt };
+  x.context.kontoWarnInhalt = () => lage.inhalt;
+  x.hole("KontoStatus").zustand = () => ({});
+  konten(x, { s1: { prettyName: "Arbeit" } });
+  const root = element("html");
+  const doc = { documentElement: root, activeElement: null, defaultView: {}, querySelector: () => null,
+    getElementById: id => root.kinder.find(k => k.id == id) || null,
+    createElement: t => Object.assign(element(t), { ownerDocument: doc }),
+    createXULElement: t => Object.assign(element(t), { ownerDocument: doc }) };
+  const btn = { dataset: { serverKey: "s1" }, ownerDocument: doc };
+  return { x, lage, doc, root, btn, oeffne: x.hole("kontoWarnOeffnen") };
+}
+
+test("Warndreieck-Popover: je Dokument eines, mit Zeile und Knöpfen; erneutes Öffnen baut nicht neu", () => {
+  const w = warnfenster({ inhalt: { zeile: "Keine Verbindung", text: "Zeitüberschreitung", knoepfe: ["nochmal", "einstellungen"] } });
+  const panel = w.oeffne(w.btn, false);
+  assert.equal(panel.state, "open");
+  assert.equal(panel.auf[0], w.btn);
+  assert.equal(panel.querySelector(".mc-warn-line").textContent, "Keine Verbindung");
+  assert.equal(panel.querySelector(".mc-warn-detail").hidden, false);
+  const knoepfe = panel.querySelector(".mc-warn-buttons").kinder;
+  assert.deepEqual(roh(knoepfe.map(b => [b.dataset.what, b.textContent])), [["nochmal", "Try Again"], ["einstellungen", "Account Settings…"]]);
+  assert.equal(w.oeffne(w.btn, false), panel);
+  assert.equal(panel.querySelector(".mc-warn-buttons").kinder[0], knoepfe[0]);
+  assert.equal(w.root.kinder.length, 1);
+});
+
+test("Warndreieck-Popover: ohne Text keine Detailzeile; ist der Fehler weg, schließt es", () => {
+  const w = warnfenster();
+  const panel = w.oeffne(w.btn, false);
+  assert.equal(panel.querySelector(".mc-warn-detail").hidden, true);
+  w.lage.inhalt = null;
+  w.x.hole("kontoWarnFuellen")(panel, w.btn);
+  assert.equal(panel.versteckt, 1);
+});
+
+test("Warndreieck-Popover: per Taste Fokus auf den ersten Knopf und danach zurück, per Maus nur, wenn er darin stand", () => {
+  const w = warnfenster();
+  let zurueck = 0;
+  const panel = w.oeffne(w.btn, true, () => zurueck++);
+  panel.hoerer.get("popupshown")();
+  assert.equal(panel.querySelector(".mc-warn-button").fokus, true);
+  panel.hoerer.get("popuphidden")();
+  assert.equal(zurueck, 1);
+  panel.hoerer.get("popuphidden")();
+  assert.equal(zurueck, 1, "Merker „per Taste“ ist gelöscht");
+  w.doc.activeElement = panel.querySelector(".mc-warn-button");
+  panel.hoerer.get("popuphidden")();
+  assert.equal(zurueck, 2);
+});
+
+test("Warndreieck-Popover: Knopfklick schließt und führt aus (Fehler nur ins Protokoll), Esc schließt", () => {
+  const w = warnfenster();
+  const getan = [];
+  w.x.context.kontoWarnAktion = (_win, what, key) => {
+    getan.push([what, key]);
+    throw new Error("kaputt");
+  };
+  const panel = w.oeffne(w.btn, false);
+  const reihe = panel.querySelector(".mc-warn-buttons");
+  const klick = what => reihe.hoerer.get("click")({ target: { closest: () => what && { dataset: { what } } } });
+  klick(null);
+  assert.equal(panel.state, "open");
+  assert.doesNotThrow(() => klick("online"));
+  assert.deepEqual(getan, [["online", "s1"]]);
+  assert.equal(panel.state, "closed");
+  w.oeffne(w.btn, false);
+  let verhindert = false;
+  panel.hoerer.get("keydown")({ key: "Escape", preventDefault: () => (verhindert = true) });
+  assert.equal(panel.state, "closed");
+  assert.equal(verhindert, true);
+});
+
+// ---- Neue Mails: Zahl hüpft, Karte gleitet ein, Fäden rücken nach oben ----
+
+function ankunft({ sortType = 29, ruhig = false, faden = 2 } = {}) {
+  const x = lade();
+  x.context.Ci.nsMsgViewSortType.byDate = 18;
+  const hoerer = new Set(), uhr = [], animiert = [], aufraeumen = [];
+  let sortiert = 0, beobachter;
+  vm.runInContext("MailServices", x.context).mfn = { msgAdded: 2, addListener: l => hoerer.add(l), removeListener: l => hoerer.delete(l) };
+  x.context.Services.wm.getMostRecentWindow = () => ({ matchMedia: () => ({ matches: ruhig }) });
+  const ordner = {};
+  const tree = {};
+  const karte = { animate: (...a) => animiert.push(["karte", a[1].duration]) };
+  const win = {
+    document: { getElementById: () => tree }, gFolder: ordner, addEventListener() {},
+    gViewWrapper: { showThreaded: true, _underlyingFolders: [] },
+    gDBView: { sortType, getThreadContainingMsgHdr: () => ({ numChildren: faden }), findIndexOfMsgHdr: () => 0 },
+    threadTree: { getRowAtIndex: () => ({ querySelector: () => karte }) },
+    setTimeout: (fn, ms) => uhr.push({ fn, ms }),
+    MutationObserver: class { constructor(fn) { beobachter = fn; } observe() {} disconnect() { beobachter = null; } },
+  };
+  const ich = Object.assign(Object.create(x.CardEnhancer.prototype), {
+    addWinRestorer: (_w, fn) => aufraeumen.push(fn), resortView: () => sortiert++,
+  });
+  ich.hookArrivals(win);
+  const laufen = () => uhr.splice(0).forEach(z => z.fn());
+  return { ich, win, tree, ordner, hoerer, uhr, animiert, aufraeumen, laufen, sortiert: () => sortiert,
+    aenderung: r => beobachter?.(r), neu: (hdr = { folder: ordner }) => [...hoerer].forEach(l => l.msgAdded(hdr)) };
+}
+
+test("Neue Mail: Karte gleitet ein; mehrere auf einmal sortieren einen Faden nur einmal neu", () => {
+  const a = ankunft();
+  a.neu();
+  a.neu();
+  assert.equal(a.uhr.filter(z => z.ms == 200).length, 1);
+  a.laufen();
+  assert.equal(a.sortiert(), 1);
+  assert.deepEqual(a.animiert, [["karte", 250], ["karte", 250]]);
+});
+
+test("Neue Mail: nach Datum sortiert, ohne älteren Faden oder in fremdem Ordner kein Neu-Sortieren", () => {
+  for (const [opt, hdr] of [[{ sortType: 18 }], [{ faden: 1 }], [{}, { folder: {} }]]) {
+    const a = ankunft(opt);
+    a.neu(hdr);
+    a.laufen();
+    assert.equal(a.sortiert(), 0, JSON.stringify(opt));
+  }
+});
+
+test("Neue Mail: bei „Bewegung reduzieren“ keine Animation, sortiert wird trotzdem", () => {
+  const a = ankunft({ ruhig: true });
+  a.neu();
+  a.laufen();
+  assert.deepEqual(a.animiert, []);
+  assert.equal(a.sortiert(), 1);
+});
+
+test("Ungelesen-Zahl: nur eine sichtbare Zahl mit Ziffern hüpft, je Änderung einmal", () => {
+  const a = ankunft();
+  let huepfer = 0;
+  const zahl = (text, sichtbar = true) => ({ textContent: text, getClientRects: () => (sichtbar ? [1] : []), animate: () => huepfer++ });
+  const rec = badge => ({ target: { nodeType: 3, parentElement: { closest: () => badge } } });
+  const drei = zahl("3");
+  a.aenderung([rec(drei), rec(drei), rec(zahl("")), rec(zahl("5", false)), rec(null)]);
+  assert.equal(huepfer, 1);
+});
+
+test("Neue Mail: nur einmal je Ordnerliste angehängt, Aufräumen meldet ab", () => {
+  const a = ankunft();
+  a.ich.hookArrivals(a.win);
+  assert.equal(a.hoerer.size, 1);
+  a.aufraeumen.forEach(fn => fn());
+  assert.equal(a.hoerer.size, 0);
+  assert.equal(a.tree.__mcArrivals, undefined);
+});

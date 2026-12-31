@@ -558,7 +558,7 @@ function queueTaskSave(id, calendar, job, waitMs = TASK_SAVE_WAIT_MS) {
     return run();
   };
   const done = waited ? chain.tail.then(start) : start();
-  const tail = Promise.race([done.catch(() => {}), expired]).then(() => {
+  const tail = Promise.race([done.catch(() => {}), expired]).then(() => { // gewollt: den Fehler bekommt der Aufrufer über done
     clearTimeout(timer);
     if (chain.tail == tail) {
       TASK_SAVES.delete(id);
@@ -971,7 +971,7 @@ function hookTaskInfo(win, restorers, solo = null) {
       if (p > 0 && p < 100) {
         it.percentComplete = p;
       }
-    }, null, { target: item }).catch(() => {});
+    }, null, { target: item }).catch(() => {}); // gewollt: Fehler beim Speichern meldet save selbst
   };
   const head = (item, color) => {
     stripe.style.backgroundColor = color;
@@ -1051,7 +1051,7 @@ function hookTaskInfo(win, restorers, solo = null) {
     openMenu(bar, [
       ...[0, 25, 50, 75, 100].map(v => ({ label: `${v} %`, type: "radio", checked: pct == v && item.status != "CANCELLED", run: () => setPct(v) })),
       null,
-      { label: tr("Canceled"), type: "radio", checked: item.status == "CANCELLED", run: () => save(setTaskCancelled).catch(() => {}) },
+      { label: tr("Canceled"), type: "radio", checked: item.status == "CANCELLED", run: () => save(setTaskCancelled).catch(() => {}) }, // gewollt: Fehler beim Speichern meldet save selbst
     ]);
   };
   const onNum = () => {
@@ -1532,7 +1532,7 @@ function hookTaskInfo(win, restorers, solo = null) {
             it[p] = fromZoneDate(cal, js, false);
           }
         }
-      }).catch(() => {});
+      }).catch(() => {}); // gewollt: Fehler beim Speichern meldet save selbst
     });
     on("status", r => {
       const cur = statusOf(item);
@@ -1589,7 +1589,7 @@ function hookTaskInfo(win, restorers, solo = null) {
         const a = new CalAttachment();
         a.uri = uri;
         it.addAttachment(a);
-      }).catch(() => {});
+      }).catch(() => {}); // gewollt: Fehler beim Speichern meldet save selbst
     });
     const base = item.entryDate?.isValid || item.dueDate?.isValid;
     on("repeat", r => {

@@ -301,7 +301,7 @@ function log(...parts) {
       } catch {} // gewollt: Protokoll fehlt noch, wird neu angelegt
       await IOUtils.writeUTF8(LOG_PATH, line, { mode: "appendOrCreate" });
     })
-    .catch(() => {});
+    .catch(() => {}); // gewollt: Protokoll nicht schreibbar, darüber lässt sich nichts melden
 }
 
 // Platz des früheren Nachrichtenfensters (nsIMsgWindow) in Thunderbirds Aufrufen: Ab Thunderbird 162 steht dort
@@ -1453,7 +1453,7 @@ const MacPhotos = {
         const keep = new Set([...this.byEmail.values(), ...this.byName.values()]);
         for (const child of await IOUtils.getChildren(dir)) {
           if (child.endsWith(".img") && !keep.has(child)) {
-            await IOUtils.remove(child).catch(() => {});
+            await IOUtils.remove(child).catch(() => {}); // gewollt: alte Bilddatei bleibt liegen, der nächste Abgleich versucht es erneut
           }
         }
         this.listeners.forEach(fn => fn());
@@ -1463,7 +1463,7 @@ const MacPhotos = {
     } finally {
       this.running = false;
       if (script) {
-        await IOUtils.remove(script).catch(() => {});
+        await IOUtils.remove(script).catch(() => {}); // gewollt: Skript im Temp-Ordner bleibt höchstens liegen
       }
     }
   },

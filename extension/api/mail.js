@@ -3072,7 +3072,7 @@ function decorateCode(target) {
       if (hdr.folder?.getFlag(Ci.nsMsgFolderFlags.Junk)) {
         return;
       }
-    } catch {}
+    } catch {} // gewollt: Ordner nicht lesbar, gilt nicht als Werbung
     const code = findCode(hdr.mime2DecodedSubject || hdr.subject, String(body.innerText || body.textContent || "").slice(0, 8000));
     if (!code) {
       return;

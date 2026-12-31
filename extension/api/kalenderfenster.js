@@ -3385,7 +3385,7 @@ class EnhancerKalender {
         try {
           const key = "event" + p.toLowerCase().split("-").map(s => s[0].toUpperCase() + s.slice(1)).join("");
           old = Services.strings.createBundle("chrome://calendar/locale/calendar-event-dialog.properties").GetStringFromName(key);
-        } catch (e) {}
+        } catch (e) {} // gewollt: Text fehlt in dieser Version, unten kommt der Text der neueren Fassung
         if (old) {
           statusText.removeAttribute("data-l10n-id");
           statusText.textContent = old;

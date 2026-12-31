@@ -3843,6 +3843,58 @@ def loeschen_checks(m, results):
         return not bad, f"{bad} {res}"
     check("Mail löschen mit ausgeblendeter Kopie: nach umgedrehter Sortierung, nach dreimal Umschalt+↓ und nach ⌘A in der kleinen Suche löscht Entf nur sichtbar gewählte Karten, die Kopie bleibt", kopie_delete_two, results)
 
+    def menu_card_vanished_reply():
+        # A8, U1CMU: Rechtsklick auf eine Karte der Konversation, bei offenem Menü wird ihre Mail von außen gelöscht (Karte
+        # verschwindet), dann „Reply“ im Menü: kein Verfassen-Fenster (ComposeMessage ist eine Attrappe und zählt).
+        # Danach Antworten per Befehl der Taste: genau ein Fenster, für eine vorhandene Mail der Konversation.
+        # Gegenprobe: ohne den Bau öffnete „Reply“ ein Fenster für die neueste übrige Karte
+        m.cmd("WebDriver:SetTimeouts", {"script": 150000})
+        try:
+            res = m.js((KONV_JS + r"""
+          const T = "LoR" + String(Date.now()).slice(-7), f = folder(T); await ruhig(500);
+          const add = (...a) => f.QueryInterface(Ci.nsIMsgLocalMailFolder).addMessage(mail(...a));
+          add(anna, ich, `${T} Menue`, `${T}-1`, null, 180); add(ich, anna, `Re: ${T} Menue`, `${T}-2`, `${T}-1`, 120); add(anna, ich, `Re: ${T} Menue`, `${T}-3`, `${T}-2`, 60);
+          await bis(() => f.getTotalMessages(false) >= 3, "Testmails", 5000);
+          await index([f], 3);
+          const a3 = await openFolder(f);
+          await choose(a3, `${T}-1`, [`${T}-1`, `${T}-2`, `${T}-3`]);
+          const sent = [], compose = w.ComposeMessage;
+          w.ComposeMessage = (type, format, fo, uris) => { sent.push([...uris].map(u => u.split("#").pop()).join()); };
+          const inhalt = c => c?.querySelector(".mc-conv-browser")?.contentDocument?.getElementById("messagepane")?.contentWindow;
+          const ctx = a3.document.getElementById("mailContext"), out = { karten: karten(a3) };
+          try {
+            const cw = inhalt(karte(a3, `${T}-3`));
+            if (cw) { const r = cw.document.body.getBoundingClientRect(), x = r.left + 20, y = r.top + 10;
+              if (cw.synthesizeMouseEvent) cw.synthesizeMouseEvent("contextmenu", x, y, { button: 2, buttons: 2, clickCount: 1 }, {});
+              else cw.windowUtils.sendMouseEvent("contextmenu", x, y, 2, 1, 0); }
+            await until(() => ctx.state == "open", 3000); out.menue = ctx.state;
+            // die Mail der Karte von außen löschen
+            const weg = hdr(f, `${T}-3`), wegKey = String(weg?.messageKey);
+            f.deleteMessages([weg], null, true, false, null, false);
+            out.kartWeg = !!await until(() => !karte(a3, `${T}-3`), 5000);
+            // das Menü der Mail (mailContext) hat „Reply“ als mailContext-replySender; navContext-reply gehört zum Menü der Navigation und ist hier verborgen
+            const it = ["mailContext-replySender", "navContext-reply"].map(i => a3.document.getElementById(i)).find(el => el && ctx.contains(el) && !el.hidden && el.getBoundingClientRect().height);
+            out.punkt = !it || it.hidden ? "fehlt" : it.disabled || it.getAttribute("disabled") == "true" ? "grau" : "an";
+            if (ctx.state == "open" && out.punkt == "an") ctx.activateItem(it);
+            await ruhig(800); out.ausMenue = sent.length;
+            if (ctx.state == "open") ctx.hidePopup(); await until(() => ctx.state == "closed", 2000); await ruhig(300);
+            sent.length = 0; a3.commandController.doCommand("cmd_reply"); await ruhig(300);
+            const da = [...f.messages].map(h => String(h.messageKey));
+            out.taste = { zahl: sent.length, vorhanden: sent.length == 1 && da.includes(sent[0]), nichtWeg: !sent.includes(wegKey) };
+          } finally {
+            w.ComposeMessage = compose;
+            if (ctx.state == "open") ctx.hidePopup();
+            await closeFolder(a3);
+          }
+          return out;""").replace("__BILDFOLGE__", "false"))
+        finally:
+            m.cmd("WebDriver:SetTimeouts", {"script": 30000})
+        t = res.get("taste") or {}
+        ok = (len(res.get("karten") or []) == 3 and res.get("menue") == "open" and res.get("kartWeg") is True and res.get("punkt") in ("an", "grau")
+              and res.get("ausMenue") == 0 and t.get("zahl") == 1 and t.get("vorhanden") is True and t.get("nichtWeg") is True)
+        return ok, f"{res}"
+    check("Konversation: Reply im Rechtsklick-Menü einer Karte, die bei offenem Menü verschwunden ist, öffnet kein Verfassen-Fenster; Antworten per Taste danach wie gewohnt", menu_card_vanished_reply, results)
+
     def kopie_keys():
         # A2, U1rmc (Schritte 1, 3, 4, 8, 11, 12 im Bericht): Pfeiltasten, Umschalt+Pfeil, Umschalt+Klick und Leertaste
         # wählen nur sichtbare Karten, nie die ausgeblendete Kopie K', und Umschalt+Pfeil kommt über sie hinweg.

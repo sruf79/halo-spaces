@@ -13687,6 +13687,60 @@ def folder_checks(m, results):
         return ok, f"Server {log} {after == boxes}; {res}"
     check("Ordnerliste: Ordner per Ziehen umsortieren (lokal, IMAP und unter „[Gmail]“ neben Labels) nur in der Anzeige, nie auf dem Server verschoben; Einfügelinie nur, wo es wirkt, „Starred“ fest oben, Zurücksetzen bringt die übliche Folge", folder_reorder, results)
 
+    def gmail_notes_folder():
+        # Gmail-Konto am Testserver unter dem Namen imap.gmail.com (localDomains: der Name zeigt auf den eigenen Rechner):
+        # ein nie geöffnetes Label „Notizen“ mit einer Mail meldet zunächst 0 Mails und muss trotzdem sichtbar werden,
+        # das leere „Notes“ und „[Gmail]/Starred“ bleiben ausgeblendet
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        from testserver import MailServers, Mailbox
+        servers = MailServers()
+        servers.imap.add("Notizen", "From: Anna Beispiel <anna@example.invalid>\nSubject: Halo Notiz\nMessage-ID: <notiz@example.invalid>\n\nText.\n")
+        servers.imap.add("[Gmail]/Starred", "From: Anna Beispiel <anna@example.invalid>\nSubject: Halo Stern\nMessage-ID: <stern@example.invalid>\n\nText.\n")
+        servers.imap.boxes["Notes"] = Mailbox("Notes")
+        servers.imap.boxes["[Gmail]"] = Mailbox("[Gmail]")
+        for mb in servers.imap.boxes.values():
+            mb.subscribed = True
+        try:
+            res = m.js(r"""
+              const { MailServices } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
+              const DNS = "network.dns.localDomains", before = Services.prefs.getStringPref(DNS, "");
+              const a3 = await toMail(), ad = a3.document, tree = ad.getElementById("folderTree"), pane = a3.folderPane;
+              const modes = pane.activeModes;
+              let account = null;
+              try {
+                Services.prefs.setStringPref(DNS, before ? before + ",imap.gmail.com" : "imap.gmail.com");
+                const server = MailServices.accounts.createIncomingServer("halo", "imap.gmail.com", "imap");
+                server.port = %d; server.socketType = Ci.nsMsgSocketType.plain; server.authMethod = Ci.nsMsgAuthMethod.passwordCleartext;
+                server.password = "halo-test"; server.prettyName = "Halo Gmail"; server.doBiff = false;
+                account = MailServices.accounts.createAccount(); account.incomingServer = server;
+                pane.activeModes = ["all"];
+                server.performExpand(null);
+                const root = server.rootFolder;
+                await bis(() => ["Notizen", "Notes"].every(n => root.containsChildNamed(n)), "Gmail-Ordner", 15000);
+                // („Starred“ gibt es zweimal: halos eigene Zeile je Konto und Gmails Ordner unter „[Gmail]“)
+                const row = (name, parent) => [...tree.querySelectorAll(`li[data-mode="all"] li[data-server-key="${server.key}"] li[is="folder-tree-row"]`)]
+                  .find(li => { const f = MailServices.folderLookup.getFolderForURL(li.uri); return f?.name == name && (!parent || f.parent?.name == parent); });
+                await bis(() => row("Notizen") && row("Notes") && row("Starred", "[Gmail]"), "Zeilen", 8000);
+                // (die Zahl kommt erst mit dem Abruf, den halo selbst anstößt – geöffnet wird der Ordner nie)
+                await bis(() => !row("Notizen").hasAttribute("data-mc-hide"), "„Notizen“ sichtbar", 15000).catch(() => {});
+                await ruhig(500);
+                return {
+                  notizen: !row("Notizen").hasAttribute("data-mc-hide"),
+                  notes: row("Notes").hasAttribute("data-mc-hide"),
+                  starred: row("Starred", "[Gmail]").hasAttribute("data-mc-hide"),
+                  anzahl: root.getChildNamed("Notizen").getTotalMessages(false),
+                };
+              } finally {
+                pane.activeModes = modes;
+                try { if (account) MailServices.accounts.removeAccount(account, true); } catch {}
+                Services.prefs.setStringPref(DNS, before);
+                await ruhig(300);
+              }""" % servers.imap_port)
+        finally:
+            servers.close()
+        return res["notizen"] and res["notes"] and res["starred"] and res["anzahl"] == 1, str(res)
+    check("Ordnerliste: Gmail – nie geöffnetes Label „Notizen“ mit Mail ist sichtbar, leeres „Notes“ und „Starred“ unter „[Gmail]“ bleiben ausgeblendet", gmail_notes_folder, results)
+
     def starred_scope_gmail():
         # „Markiert“: bei Gmail nur „[Gmail]/Alle Nachrichten“ durchsuchen (jede Mail einmal), sonst fand der Suchordner
         # jede Mail bis zu viermal und zeigte beim Anklicken die Sammelansicht; andere Konten alle Ordner wie bisher

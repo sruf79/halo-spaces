@@ -53,6 +53,7 @@ Die einzige Liste der wiederkehrenden Aufgaben; die Stellenkarten (`docs/stellen
 |---|---|---|---|---|
 | Sa | 08:00 | Doku-Prüfung (inspector, `dokupruefung`, `wochenpruefung.sh --doku`, Dienst nur samstags); wartet auf das Ende der Nacht (bis 09:15) und auf arbeitende Sitzungen (WP 9b), CI bis 10:00; vorher verwaiste Test-Thunderbird beenden | nein | Di beim inspector |
 | So (Ersatz Mo) | 08:30 | Design-Rundgang (designer, `rundgang`, `tests/rundgang-woche.sh`); letzter Beginn 10:30, höchstens 90 Min., die Schleife steht so lange; eine Sitzung im Repo hält ihn nicht auf (eigener Checkout, `BELEGT_OHNE_SITZUNG`); vorher und in jeder Warterunde verwaiste Test-Thunderbird beenden; erstmals So 3.1.2027 (P4; bisher Sa 22:15, Start spätestens 23:30) | ja, allein | Mo 08:30, nur wenn der Sonntag ausfiel |
+| Do (Ersatz Fr bis So) | 01:16 | Wochen-Neustart des Mac minis (`tests/wochen-neustart.zsh`, Dienst seit 31.12.2026, erster Neustart Do 7.1.2027): nur 01:15 bis 01:24, nur bei freiem Mac, ohne arbeitende Sitzung, ohne Release-Runde und Nachtlauf, höchstens alle 6 Tage; wartet nie, sonst nächste Nacht bis So, danach eine Zeile an den director; fünf Minuten nach dem Start Prüfung aller Dienste (Freigabe des Maintainers 30.12.2026 über den director; `~/halo-director/2026-12-30-fable-neustart-takt.md`) | ja | nächste Nacht bis So |
 | Di | 01:00 | automatischer Wochenreset des Kontingents, Sollkurve beginnt neu (Kurve immer 168 h ab Di 00:00 UTC; Maintainer 19.11. und 23.11.2026) | – | – |
 | Di | 06:00 | Wochenprüfung (inspector, 7 Tage bis Di 06:00; beginnt real 07:30 bis 08:45, wartet wie die Doku-Prüfung auf das Ende der Nacht); vorher verwaiste Test-Thunderbird beenden | nein | inspector vermerkt es |
 | Di | 09:00 | Wochenrunden-Prüfung des inspectors (Fable): mit dem Stand, der da ist (fehlt der Wochenbericht, steht das im Bericht), prüft die Änderungen der letzten Woche gegen das ganze Regelwerk; Bericht bis 09:45 `~/halo-berichte/<Datum>-inspector-wochenrunde.md`, je eine Zeile an Maintainer und director (Maintainer 29.12.2026 „P4“, vorher 08:00, Bericht 09:30) | nein | director meldet |
@@ -78,7 +79,7 @@ Volldampf (22.12. bis 4.1., Abschnitt oben) ändert am Tagesplan nur zwei Werte;
 
 | Wert | Alltag | Volldampf |
 |---|---|---|
-| 5-Stunden-Grenze (nichts Neues bis zum Fensterende) | 80 % (`FUENF_STUNDEN_MAX`) | 90 % (`FUENF_STUNDEN_MAX_TAG`) |
+| 5-Stunden-Grenze (nichts Neues bis zum Fensterende) | 80 % (`FUENF_STUNDEN_MAX_TAG`, Standard in `tests/lauf.conf`) | 90 % (`FUENF_STUNDEN_MAX_TAG`) |
 | Sollkurve | bremst: freies Kontingent = Soll am Fensterende − Verbrauch, ≤ 0 nur Stufen 1 bis 3 | bremst nicht (Wochengrenze 98 % bleibt) |
 
 Nur für den laufenden Volldampf bis Mo 4.1.2027 gelten zusätzlich AGENTEN_TAG 4, AGENTEN_NACHT 6 und Nachtlauf bis 08:45 (Abschnitt „Volldampf 22.12. bis 4.1.“); danach entfallen sie.

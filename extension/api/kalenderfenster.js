@@ -138,6 +138,18 @@ function zoneShift(tzid, dt, min = 0) {
   return x;
 }
 
+// Schnellfenster: fehlt das Ende oder liegt es nicht nach dem Beginn? Ein Beginn, den es in der Zone nicht gibt
+// (Sommerzeit), rückt beim Rechnen auf den Zeitpunkt eine Stunde später: ein nach der Uhr späteres Ende zählt dann
+// trotz gleichen Zeitpunkts (02:30–03:30 bleibt bis 03:30)
+function quickEndInvalid(tzid, s, e) {
+  if (!e) {
+    return true;
+  }
+  const wall = d => Date.UTC(d.getFullYear(), d.getMonth(), d.getDate(), ...wallHM(d));
+  const diff = zoneInstant(tzid, e) - zoneInstant(tzid, s);
+  return diff < 0 || (diff == 0 && wall(e) <= wall(s));
+}
+
 // Schnellfenster, zweite Zeile der Aufgabe: Erinnerung und gewählte Priorität, sonst der Platzhalter (N17)
 function quickTaskLine(alertText, priority) {
   const set = [alertText, { 1: tr("High priority"), 5: tr("Medium priority"), 9: tr("Low priority") }[priority]].filter(Boolean);
@@ -1677,7 +1689,7 @@ class EnhancerKalender {
             // Ende vor dem Beginn: ein Tag am Beginn
             const last = e && e >= s ? e : s;
             e = new Date(last.getFullYear(), last.getMonth(), last.getDate() + 1);
-          } else if (!e || instant(e) <= instant(s)) {
+          } else if (quickEndInvalid(fieldZone(), s, e)) {
             e = plusMinutes(s, 60);
           }
           const zone = f.allDay.checked ? undefined : eventZone();

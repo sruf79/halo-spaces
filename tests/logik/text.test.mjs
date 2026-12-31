@@ -47,3 +47,27 @@ test("Vorschautext: führende Trennlinien und Leerraum entfallen, Striche im Sat
   assert.equal(cleanPreview("Hallo - Welt \u2013 ende"), "Hallo - Welt \u2013 ende");
   assert.equal(cleanPreview("Hallo ------ Welt"), "Hallo Welt");
 });
+
+test("Vorschautext: Betreff am Anfang entfällt (ohne Re:/Fwd:, Groß/Klein und Leerraum egal), weiter hinten bleibt er", () => {
+  const { cleanPreview } = lade();
+  const betreff = "LEGO Technik Kran LKW (42108)";
+  assert.equal(cleanPreview(`${betreff} Neue Nachricht von Adam ${betreff} € 30`, betreff), `Neue Nachricht von Adam ${betreff} € 30`);
+  assert.equal(cleanPreview("lego  technik\u00a0KRAN LKW (42108) – Hallo", `Re: Fwd: ${betreff}`), "Hallo");
+  assert.equal(cleanPreview("Re: Angebot: Hallo", "Angebot"), "Hallo");
+  assert.equal(cleanPreview("Hallo Anna, Termin Freitag passt.", "Termin Freitag"), "Hallo Anna, Termin Freitag passt.");
+  assert.equal(cleanPreview("Testlauf um 10", "Test"), "Testlauf um 10");
+  assert.equal(cleanPreview(betreff, betreff), "");
+  assert.equal(cleanPreview("Hallo Welt", ""), "Hallo Welt");
+});
+
+test("Vorschautext: Markdown-Reste weg (Bilder, Links auf den Text, ** und __), einzelne Sterne und Klammern bleiben", () => {
+  const { cleanPreview } = lade();
+  assert.equal(cleanPreview("[ ![Lift](https://a.example/l.png) ](https://a.example/) **Ticket** für [den Lift](https://a.example/t) __heute__"),
+    "Ticket für den Lift heute");
+  // früher gespeichert oder gekürzt: die Adresse fehlt schon
+  assert.equal(cleanPreview("[ ![Lift]( ]( **Ticket**"), "Ticket");
+  assert.equal(cleanPreview("Karten ![Logo](https://a.example/sehr-lang"), "Karten");
+  for (const bleibt of ["Preis 5 * 3 = 15 (netto) *", "siehe [1] und main() (heute)", "2**3 und 4**2", "a__b__c", "[x] (erledigt)"]) {
+    assert.equal(cleanPreview(bleibt), bleibt);
+  }
+});

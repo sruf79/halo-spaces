@@ -279,7 +279,7 @@ test("Texte: Sammel-Korrektur Deutsch (Heute-Leiste, Website, E-Mails, Werbung, 
     ["Weather in the Today Pane", "Wetter in der Heute-Leiste"],
     ["Weather in the Today Pane?", "Wetter in der Heute-Leiste?"],
     ["halo.spaces Settings", "halo.spaces-Einstellungen"],
-    ["Cancelled", "Abgebrochen"],
+    ["Canceled", "Abgebrochen"],
     ["You unsubscribed from this mailing list.", "Du hast dich von diesem Verteiler abgemeldet."],
     ["Follow-Up Suggestions", "Vorschläge zum Nachfassen"],
     ["on date", "am Datum"],
@@ -294,9 +294,9 @@ test("Texte: Sammel-Korrektur Deutsch (Heute-Leiste, Website, E-Mails, Werbung, 
     ["Tint unread messages", "Ungelesene E-Mails hinterlegen"],
     ["Above the inbox: your messages that got no reply.", "Über dem Posteingang: eigene E-Mails ohne Antwort."],
     ["Received and sent messages together.", "Empfangene und gesendete E-Mails zusammen."],
-    ["Light accent colour behind unread messages.", "Helle Akzentfarbe hinter ungelesenen E-Mails."],
+    ["Light accent color behind unread messages.", "Helle Akzentfarbe hinter ungelesenen E-Mails."],
     ["Time to take a sent message back.", "Zeit, um eine gesendete E-Mail zurückzuholen."],
-    ["Thunderbird recolours HTML messages carefully. Images stay as they are.", "Thunderbird färbt HTML-E-Mails behutsam um. Bilder bleiben, wie sie sind."],
+    ["Thunderbird recolors HTML messages carefully. Images stay as they are.", "Thunderbird färbt HTML-E-Mails behutsam um. Bilder bleiben, wie sie sind."],
     ["Messages with their own font keep it. Off: Thunderbird’s fonts.", "E-Mails mit eigener Schrift behalten sie. Aus: Schriften von Thunderbird."],
     ["Only messages from this folder. Turn on Global Search to include your replies from Sent.", "Nur E-Mails aus diesem Ordner. Schalte die globale Suche ein, um auch deine Antworten aus „Gesendet“ zu sehen."],
   ]) {
@@ -319,7 +319,7 @@ test("Texte: Sammel-Korrektur Französisch (calendrier, volet Aujourd’hui, ré
     ["Reply-To Address Field", "Champ d’adresse Répondre à"],
     ["Begin forwarded message:", "Début du message transféré :"],
     ["Schedule", "Programmer"],
-    ["One per line: keyword = emoji or symbol. They take precedence.", "Un par ligne : mot-clé = emoji ou symbole. Ils sont prioritaires."],
+    ["One per line: keyword = emoji or symbol. They take precedence. Nothing after “=”: no emoji.", "Un par ligne : mot-clé = emoji ou symbole. Ils sont prioritaires. Rien après « = » : pas d’emoji."],
     ["Scheduled", "Programmées"],
     ["Completed", "Terminées"],
     ["Important", "Importantes"],
@@ -367,4 +367,20 @@ test("Texte: Sammel-Korrektur Italienisch („Di’ grazie“, tu statt Lei, ind
     assert.equal(x.IT[k], soll, k);
   }
   assert.deepEqual(Object.values(x.IT).filter(v => v.includes(" …")), [], "IT: Leerzeichen vor „…“");
+});
+
+// WHd3o: englische Texte immer amerikanisch; Ausnahme „Bin“ für den Papierkorb
+test("Texte: englische Texte ohne britische Schreibweise, der Papierkorb heißt „Bin“", () => {
+  const britisch = /favour|colour|organis|cancell(ed|ing)|centre|\bgrey|behaviour|neighbour/i;
+  const lies = datei => readFileSync(new URL(`../../${datei}`, import.meta.url), "utf8");
+  const labels = lies("extension/api/grundlagen.js").match(/: \{ favourites: "[^}]+\}/)[0];
+  const texte = [
+    ...Object.keys(lade().DE),
+    ...[...labels.matchAll(/"([^"]*)"/g)].map(m => m[1]),
+    JSON.parse(lies("extension/manifest.json")).description,
+    ...["extension/options/sections.js", "extension/api/aufgabeninfo.js"].flatMap(datei =>
+      [...lies(datei).matchAll(/\b(?:t|tr|group)\(\s*"((?:[^"\\]|\\.)*)"|CANCELLED: "([^"]*)"/g)].map(m => m[1] ?? m[2])),
+  ];
+  assert.deepEqual(texte.filter(t => britisch.test(t)), []);
+  assert.match(labels, /Trash: "Bin"/);
 });

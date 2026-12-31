@@ -926,9 +926,9 @@ function hookTaskInfo(win, restorers, solo = null) {
     }
   };
   const isAllDay = item => !!(item.entryDate?.isValid && item.entryDate.isDate) || !!(item.dueDate?.isValid && item.dueDate.isDate);
-  // Zeile „Status“: Open / In Progress / Completed, dazu „Cancelled“
+  // Zeile „Status“: Open / In Progress / Completed, dazu „Canceled“
   const statusOf = item => (isTaskCancelled(item) ? 3 : taskStage(item));
-  const STATUS_LABELS = [...TASK_STAGES.map(([, label]) => label), "Cancelled"];
+  const STATUS_LABELS = [...TASK_STAGES.map(([, label]) => label), "Canceled"];
   // Kopfkarte wie eine vergrößerte Karte (K2, Entscheidung des Maintainers
   // vom 6.11.2026): links der Streifen in Listenfarbe. Titel und Notiz bleiben
   // Thunderbirds Elemente – der Streifen liegt darüber und folgt der Höhe der
@@ -1005,7 +1005,7 @@ function hookTaskInfo(win, restorers, solo = null) {
         row("repeat", "Repeat", repeatText(item)),
         row("bell", "Alert", reminderText(item)),
       ]),
-      ...group("Organisation", [
+      ...group("Organization", [
         row("list", "List", [listDot, item.calendar?.name || ""]),
         row("tag", "Category", item.getCategories().join(", ")),
         row("lock", "Privacy", tr(privacy)),

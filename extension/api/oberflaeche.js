@@ -1573,6 +1573,18 @@ class EnhancerOberflaeche {
         delete msgSplitter.__mcClamp;
       });
     }
+    // Breite der Mail am Teiler setzen. Das Ein-/Ausblenden der Seitenleiste schreibt die Rastervariable am Teiler vorbei
+    // (animateSidebar), der Teiler kennt dann noch die Breite von vorher und übergeht genau diesen Wert als „schon
+    // gesetzt“: Today-Pane offen, Seitenleiste aus und ein, Today-Pane zu – die Mail blieb bei 480 px, neben der
+    // Mailliste stand eine Lücke von rund 260 px. Dann erst zurücksetzen (im selben Schritt, nichts wird gezeichnet)
+    const setMsgWidth = width => {
+      // („100%“: Thunderbird gibt der Mail den Rest, da ist nichts vorbeigeschrieben)
+      const drawn = msgSplitter.parentNode.style.getPropertyValue("--messagePaneSplitter-width").trim();
+      if (msgSplitter.width == width && drawn.endsWith("px") && Math.abs(parseFloat(drawn) - width) >= 1) {
+        msgSplitter.width = null;
+      }
+      msgSplitter.width = width;
+    };
     // Mailliste in ihrer gemerkten Breite halten: ändert sich die Fensterbreite
     // (oder Today-Pane/Ordnerliste), bekommt die Nachricht die Differenz
     const keepListWidth = () => {
@@ -1606,7 +1618,7 @@ class EnhancerOberflaeche {
         // Fensterbreite, nicht an der Mail: kein Aufschaukeln)
         const msgGap = Math.round(msg.width + gap);
         if (gap >= 0.5 && msgGap > msg.width) {
-          msgSplitter.width = msgGap;
+          setMsgWidth(msgGap);
           return;
         }
         // Ohne gesetzte Mailbreite (nach dem Start) teilt Thunderbirds Raster den Platz zwischen Ordnerliste und Mail
@@ -1627,7 +1639,7 @@ class EnhancerOberflaeche {
       // was die Liste zu breit ist, bekommt die Nachricht dazu (und umgekehrt)
       const msgWant = Math.round(msg.width + span - want);
       if (msgWant > 0 && Math.abs(msgWant - msg.width) >= 1) {
-        msgSplitter.width = Math.max(msgWant, Math.min(300, minMessageWidth()));
+        setMsgWidth(Math.max(msgWant, Math.min(300, minMessageWidth())));
       }
     };
     // gezogene Listenbreite an spaces.css (--mt-list-want): die Liste behält sie,

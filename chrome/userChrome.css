@@ -3248,11 +3248,149 @@ body:has(> #accountCentral),
   padding-top: 6px !important;
 }
 
-/* eine Datei unter der Mail: Streifen 72 px von der Linie bis unten, Kachel
-   mittig (10/10) – gleich hoch wie der „+“-Streifen der Today-Pane
-   (#mcTodayFoot, spaces.css). Karten der Konversation wie bisher */
-:root:not([mc-conv-card]) #attachmentView[mc-single] > #attachmentList {
-  padding-block: 10px !important;
+/* Anhänge der einzelnen Mail (Vorschau und eigenes Fenster): immer eine Reihe
+   im 72-px-Streifen wie bei einer Datei, die Linie liegt bei jeder Mail auf
+   Höhe der Linie über dem „+“ der Today-Pane. Links die Kacheln, dahinter „+N“
+   für den Rest, ganz rechts „Save All“. Anzahl, Pfeil und Griff zum Ziehen
+   entfallen. Spalten und Kachelbreite misst die Erweiterung (attachmentRow).
+   (clip statt hidden: nichts darin rollt für sich) */
+:root:not([mc-conv-card]) #attachment-splitter {
+  display: none !important;
+}
+
+:root:not([mc-conv-card]) #attachmentView {
+  position: relative !important;
+  flex: none !important;
+  box-sizing: border-box !important;
+  height: 72px !important;
+  max-block-size: none !important;
+  overflow: clip !important;
+}
+
+:root:not([mc-conv-card]) #attachmentView > #attachmentList {
+  visibility: visible !important;
+  box-sizing: border-box !important;
+  flex: none !important;
+  align-content: flex-start !important;
+  width: calc(var(--mc-att-cols, 1) * (var(--mc-att-tile, 220px) + 4px) - 4px + 2 * var(--mt-mail-rand)) !important;
+  max-width: 100% !important;
+  height: 62px !important;
+  min-height: 0 !important;
+  max-height: none !important;
+  padding-block: 10px 0 !important;
+  overflow: clip !important;
+}
+
+:root:not([mc-conv-card]) #attachmentView > #attachmentList > .attachmentItem {
+  width: var(--mc-att-tile, 220px) !important;
+  scroll-margin-block: 10px;
+}
+
+/* offen: die übrigen Kacheln in denselben Spalten darunter. Sie ragen unten aus
+   dem Mailbereich heraus (::after gibt ihre Höhe im Aufbau wieder ab), so
+   behält die Mail Höhe und Umbruch; gerollt wird der ganze Mailbereich */
+:root:not([mc-conv-card]) #messagepanebox {
+  overflow: hidden !important;
+  scrollbar-width: none !important;
+}
+
+:root:not([mc-conv-card]) #messagepanebox[mc-att-open] {
+  overflow-y: auto !important;
+}
+
+:root:not([mc-conv-card]) #messagepanebox[mc-att-open]::after {
+  content: "";
+  flex: none;
+  height: 0;
+  margin-top: calc(-1 * var(--mc-att-extra, 0px));
+}
+
+:root:not([mc-conv-card]) #messagepanebox[mc-att-open] > #attachmentView {
+  height: calc(72px + var(--mc-att-extra, 0px)) !important;
+}
+
+:root:not([mc-conv-card]) #messagepanebox[mc-att-open] > #attachmentView > #attachmentList {
+  height: auto !important;
+}
+
+/* Suchleiste unter den Anhängen: bleibt beim Rollen unten im Mailbereich stehen */
+:root:not([mc-conv-card]) #messagepanebox[mc-att-open] > #findToolbar {
+  position: sticky !important;
+  bottom: 0 !important;
+  z-index: 2 !important;
+}
+
+/* „Save All“ rechts in der Reihe, senkrecht mittig; die Zeile selbst ist kein
+   Knopf mehr und lässt Klicks durch */
+:root:not([mc-conv-card]) #attachmentInfo {
+  display: none !important;
+}
+
+:root:not([mc-conv-card]) #attachmentView > #attachmentBar {
+  position: absolute !important;
+  z-index: 1 !important;
+  top: 0 !important;
+  inset-inline-end: var(--mt-mail-rand) !important;
+  height: 72px !important;
+  width: max-content !important;
+  max-width: none !important;
+  padding: 0 !important;
+  overflow: visible !important;
+  pointer-events: none !important;
+}
+
+:root:not([mc-conv-card]) #attachmentBar > #attachment-view-toolbox {
+  pointer-events: auto !important;
+}
+
+/* „+N“ direkt hinter der letzten Kachel der ersten Reihe, offen an derselben
+   Stelle der Pfeil nach oben */
+#attachmentView > #mcAttMore {
+  appearance: none !important;
+  position: absolute !important;
+  top: 10px !important;
+  inset-inline-start: calc(var(--mt-mail-rand) + var(--mc-att-cols, 1) * (var(--mc-att-tile, 220px) + 4px)) !important;
+  display: grid !important;
+  place-items: center !important;
+  box-sizing: border-box !important;
+  width: 52px !important;
+  height: 52px !important;
+  min-width: 0 !important;
+  min-height: 0 !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  border: none !important;
+  box-shadow: none !important;
+  border-radius: 10px !important;
+  background: var(--mt-att-tile) !important;
+  color: var(--mt-text-secondary) !important;
+  font: inherit !important;
+  font-size: calc(13px * var(--mt-font-scale, 1)) !important;
+  font-weight: 600 !important;
+  cursor: default !important;
+}
+
+#attachmentView > #mcAttMore[hidden],
+:root[mc-conv-card] #attachmentView > #mcAttMore {
+  display: none !important;
+}
+
+#attachmentView > #mcAttMore:hover {
+  background: var(--mt-att-tile-hover) !important;
+  color: var(--mt-text) !important;
+}
+
+#attachmentView > #mcAttMore:focus-visible {
+  outline: 2px solid AccentColor !important;
+  outline-offset: -2px !important;
+}
+
+#attachmentView > #mcAttMore[aria-expanded="true"]::before {
+  content: "";
+  width: 14px;
+  height: 14px;
+  background: currentColor;
+  mask: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 24 24%22 fill=%22none%22 stroke=%22%23000%22 stroke-width=%222.6%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22%3E%3Cpath d=%22m6 15 6-6 6 6%22/%3E%3C/svg%3E") center / 14px 14px no-repeat;
 }
 
 #attachmentCount,
@@ -4776,6 +4914,16 @@ findbar .findbar-closebutton[data-mc-label] > .toolbarbutton-icon {
     -moz-window-dragging: drag;
   }
 
+  /* offene Anhänge rollen den ganzen Mailbereich: Kopf und Text verschwinden
+     hinter der Zeile mit den Knöpfen, die erste Reihe endet darunter */
+  :root[mc-standalone][mc-msgwin] #messagepanebox {
+    scroll-padding-top: calc(var(--mt-msgwin-mid, 26px) * 2);
+  }
+
+  :root[mc-standalone][mc-msgwin] #messagepanebox[mc-att-open] #messageHeader #header-view-toolbox {
+    background: var(--mt-window) !important;
+  }
+
   :root[mc-standalone][mc-msgwin] #messageHeader #header-view-toolbar {
     flex: 1 1 auto !important;
     min-width: 0 !important;
@@ -6191,6 +6339,9 @@ findbar .findbar-closebutton[data-mc-label] > .toolbarbutton-icon {
 /* „Send Later“ unter den Favoriten (setzt die Erweiterung): Uhr in der Farbe der Ordnersymbole, keine Zahl rechts */
 #folderTree li[data-mc-scheduled] > .container .icon { mask-image: var(--mi-clock) !important; }
 #folderTree li[data-mc-scheduled] > .container :is(.unread-count, .total-count, .folder-size) { display: none !important; }
+/* „Outbox“ unter den Favoriten (setzt die Erweiterung): ohne hängende Mail nur ihr freier Platz, keine Zahl rechts */
+#folderTree li[data-mc-idle] { visibility: hidden !important; }
+#folderTree li[data-mc-outbox] > .container :is(.unread-count, .total-count, .folder-size) { display: none !important; }
 /* „All Starred“ unter den Favoriten und „Starred“ je Konto (setzt die Erweiterung): Stern in der Farbe der übrigen
    Ordnersymbole (Maintainer 29.12.2026: „fassung 3 mit sterne blau passt“); der Stern an den Mails bleibt --mt-star */
 #folderTree :is(li[data-mc-starred], li[data-mc-starred-account]) > .container .icon { mask-image: var(--mi-star) !important; }

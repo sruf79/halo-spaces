@@ -300,6 +300,31 @@ lage_folgen() {
   (( n )) && log "Lage: $n Einträge auf Wartet auf Prüfung"
   return 0
 }
+zweig_bauten_text() {   # Text für den Kopf der Bau-Runde: Zeilen aus zweig-bauten.tsv ohne die Einträge der eigenen Gruppe, höchstens 40
+  local f=$NACHT/zweig-bauten.tsv z own=${(j:|:)${(f)"$(cut -f1 <<< $AUSWAHL)"}}
+  local -a zl
+  if [[ -s $f ]]; then
+    while IFS=$'\t' read -r k id zw h al titel; do
+      [[ -n $own && $id == (${~own}) ]] && continue
+      zl+=("$k, $zw, $h, $titel")
+    done < $f
+  fi
+  if (( ${#zl} )); then print -r -- "Gebaut, noch nicht auf main (Kennung, Zweig, Commit, Titel):"$'\n'"${(F)${(@)zl[1,40]}}"
+  else print -r -- "Gebaut, noch nicht auf main: nichts bekannt"; fi
+}
+zweig_bauten() {   # → $NACHT/zweig-bauten.tsv: Einträge mit Lage „zweig“ (gebaut, noch nicht auf main), ältester zuerst (Fable 30.12.2026)
+  local id st lage h zw tw titel rg ct alter n=0 out=$NACHT/zweig-bauten.tsv
+  [[ -r $PFX-lage.tsv ]] || { log "Zweig-Bauten: ${PFX:t}-lage.tsv fehlt oder nicht lesbar – Datei bleibt, Runde wie bisher"; return 0 }
+  : > $out.neu 2>/dev/null || { log "Zweig-Bauten: $out.neu nicht schreibbar – Datei bleibt"; return 0 }
+  while IFS=$'\t' read -r id st lage h zw tw titel rg; do
+    [[ $lage == zweig ]] || continue
+    ct=$(git -C $REPO log -1 --format=%ct $h 2>/dev/null)
+    [[ $ct == <-> ]] && alter=$(( (${$(jetzt)} - ct) / 3600 )) || alter=0
+    print -r -- "${id[-5,-1]}"$'\t'"$id"$'\t'"${zw:--}"$'\t'"$h"$'\t'"$alter"$'\t'"$titel"
+  done < $PFX-lage.tsv | sort -t$'\t' -k5,5nr > $out.neu
+  mv -f $out.neu $out 2>/dev/null || { rm -f $out.neu; log "Zweig-Bauten: Datei nicht ersetzt"; return 0 }
+  return 0
+}
 lage_zahlen() {   # zwei feste Zeilen für den Bericht an den director (täglich mit dem Tages- und Nachtbericht)
   local n=? m=? c h
   if [[ -r $BNR_SKRIPT ]] && lage_lesen; then
@@ -764,8 +789,10 @@ gruppe_bauen() {
   puls bauen - - "Gruppe $nr $GRUPPE_NAME"
   arbeitskopie $zw $wt || return 1
   cut -f1 <<< $AUSWAHL >> $PFX-gewaehlt.txt
+  local zb=$(zweig_bauten_text)
   claude_runde bauen $modell "$(kopf "Gruppe $nr „$GRUPPE_NAME“ bauen (Abschnitt „Bau-Runde“ des Auftrags). Rückgabe-Wörter, die am Board wirken: „zurück <Item-ID> gebaut <Hash> …“ (schon gebaut, Hashes auf origin/main), „zurück <Item-ID> wartet <worauf>“ (nichts zu bauen, bis etwas anderes da ist, auch nur Bilder oder Messung offen). Einträge (Item-ID, Aufwand, Modell, Titel):
-$AUSWAHL" $erg $abschnitt $wt $zw)" ${${TROCKEN:+$REPO}:-$wt} $(frist $K[RUNDE_MAX])
+$AUSWAHL
+$zb" $erg $abschnitt $wt $zw)" ${${TROCKEN:+$REPO}:-$wt} $(frist $K[RUNDE_MAX])
   rueckgaben_auswerten $erg
   # nicht gemeldete Einträge ohne Fehlversuch zurück; nicht, wenn nichts gemeldet ist, der Zweig aber Commits trägt (nach_bau
   # lässt ihn dann stehen und meldet ihn dem director, Gegenprüfung Punkt 4)
@@ -986,6 +1013,7 @@ while true; do
   puls runde - - "Phase $PHASE"
   nach_main                                  # Ergebnis der letzten Gruppe, nächste nach main
   lage_folgen                                # Status folgt der Lage (Board-Zeile im Commit)
+  zweig_bauten                               # Liste „Gebaut, noch nicht auf main“ für die Bau-Runde (Fable 30.12.2026)
   nw_melden                                  # über 3 Tage nicht wählbar → einmal an den director
   pflichten                                  # 1
   rot && continue                            # 2

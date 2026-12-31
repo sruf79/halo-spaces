@@ -97,7 +97,7 @@ python3 tests/halo_test.py --xpi dist/….xpi --shots /tmp/shots --keep
   `ci-waechter.sh --datei` ein. Solche Bugs erst auf Done, wenn der CI-Lauf
   zum Fix mit denselben Jobs (bei „dunkel“ auch dunkel) die Meldung nicht
   mehr nennt (`ci-warten.sh`) – grüne CI allein beweist es nicht.
-  Die Wochenprüfung (sonntags) prüft diesen Ablauf an den Zahlen der Woche
+  Die Wochenprüfung (dienstags) prüft diesen Ablauf an den Zahlen der Woche
   und sieht sich den Code nur an, wenn er sich geändert hat.
 - **Warten auf Bedingungen statt auf feste Zeiten** (Entscheidung des
   Maintainers vom 3.11.2026): neue Prüfungen nutzen die Hilfen aus `PRELUDE`
@@ -138,7 +138,7 @@ Das betrifft das echte Profil des Nutzers – nur auf ausdrücklichen Wunsch.
 
 Wer Thunderbird-Änderungen vor dem Push auf `main` absichern will (Cloud, Laptop, Sitzungen ohne Zugriff auf neon), pusht sie
 zuerst auf einen Zweig `pruef/<name>` (z. B. `pruef/probe-20261109`), nie mit Force. Dort laufen nur `changes`, `linux`
-(Release, Beta, ESR) und `statisch` auf GitHub-Runnern, etwa 17 bis 20 Minuten; `mac`, `windows` und `windows-github` werden
+(Release, Beta, ESR) und `statisch` auf GitHub-Runnern, etwa 17 bis 20 Minuten; `mac` und `windows` werden
 übersprungen und belegen neon nicht (`if:`-Bedingungen unverändert, sie verlangen `main` bzw. `workflow_dispatch`). Bei Grün
 kommen die Commits nach `main` (Fast-Forward oder Rebase, kein Force), danach wird der Zweig auf GitHub und lokal gelöscht
 (`git push origin --delete pruef/<name>`). Nicht getestet wird dort: macOS, Windows und der Dunkelmodus der Mac-Jobs; diese

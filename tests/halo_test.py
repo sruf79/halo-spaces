@@ -1681,7 +1681,9 @@ MESSAGE_JS = r"""
     await bis(() => f.getTotalMessages(false) > 0, "Testmail gespeichert", 4000);
   }
   const a3 = await toMail(); a3.displayFolder(f.URI); await bis(() => a3.gFolder?.URI == f.URI && a3.gDBView?.rowCount >= 1, "Ordner Lesen angezeigt", 6000); await ruhig(800);
-  a3.threadTree.selectedIndex = 0; await bis(() => (a3.messageBrowser?.contentDocument?.getElementById("expandedsubjectBox")?.textContent || "").trim() && a3.messageBrowser.contentDocument.getElementById("messagepane")?.contentDocument?.body?.textContent, "Testmail geladen", 6000); await ruhig(2000);"""
+  // die Testmail nach Kennung wählen, nicht Zeile 0: andere Prüfungen legen neuere Mails in „Lesen“ ab (z. B. „Zweite Mail“)
+  a3.threadTree.selectedIndex = a3.gDBView.findIndexOfMsgHdr(f.msgDatabase.getMsgHdrForMessageID("halo-read@example.invalid"), true);
+  await bis(() => a3.messageBrowser?.contentWindow?.gMessage?.messageId == "halo-read@example.invalid" && (a3.messageBrowser.contentDocument.getElementById("expandedsubjectBox")?.textContent || "").trim() && a3.messageBrowser.contentDocument.getElementById("messagepane")?.contentDocument?.body?.textContent, "Testmail geladen", 6000); await ruhig(2000);"""
 
 
 # Kreis unter der Maus gegen das Symbol messen (Prüfung „Knöpfe: Kreis … mittig auf dem Symbol“): kreis(win, kapsel,
@@ -3761,7 +3763,9 @@ LOESCH_JS = MAILLIST_JS + r"""
     // (im zusammengeführten Aufbau kann ein früherer Test die Liste auf Unterhaltungen oder Gruppen gestellt haben)
     await bis(() => a3.gFolder?.URI == vf.URI && V()?.rowCount > 0 && !a3.gViewWrapper.searching, "Suchordner " + T, 10000);
     await asCards(); a3.gViewWrapper.showUnthreaded = true;
-    a3.gViewWrapper.sort(Ci.nsMsgViewSortType.byDate, Ci.nsMsgViewSortOrder.descending);
+    // über die Spalten-id (seit den Spalten-ids stellte sort(byDate, …) den Suchordner auf „ohne Sortierung“ (0) und machte
+    // „Mailliste: frisches Profil sortiert nach Datum …“ rot, wie 2dd172e3)
+    a3.gViewWrapper.sort("dateCol", Ci.nsMsgViewSortOrder.descending);
     await bis(() => V()?.rowCount == zeilen, "flache Liste " + T, 5000); await ruhig(800);
     const L = { T, f1, f2, vf };
     L.key = h => { const id = kurz(h) || "?"; return id.startsWith(T + "-") ? id.slice(T.length + 1) : id; };
@@ -3860,10 +3864,12 @@ def loeschen_checks(m, results):
           { // (d) K wählen, Sortierung umdrehen, Entf
             const L = await kopienLage("LoD"); out.d = { vorher: L.stand() };
             baum.selectedIndex = L.zeile("k"); await stimmig();
-            a3.gViewWrapper.sort(Ci.nsMsgViewSortType.byDate, Ci.nsMsgViewSortOrder.ascending); await ruhig(900);
+            a3.gViewWrapper.sort("dateCol", Ci.nsMsgViewSortOrder.ascending); await ruhig(900);
             out.d.nachSort = await stimmig(); out.d.gewaehlt = L.gewaehlt();
             out.d.weg = [L.key(gezeigt()), L.ort(gezeigt())];
             await L.entf(1); out.d.stand = L.stand(); out.d.nach = await stimmig();
+            // aufräumen: der Suchordner bleibt nicht aufsteigend zurück („Mailliste: frisches Profil sortiert nach Datum …“)
+            a3.gViewWrapper.sort("dateCol", Ci.nsMsgViewSortOrder.descending); await ruhig(300);
           }
           { // (e) A wählen, dreimal Umschalt+↓, Entf
             const L = await kopienLage("LoE"); out.e = { vorher: L.stand(), kopie: L.kopieOrt() };
@@ -4179,12 +4185,12 @@ def reading_checks(m, results):
     check("Anhänge: Liste auf der Fläche der Mail, markierte Datei abgerundet ohne Rahmen, mit Fokus akzentgetönt wie beim Überfahren mit Schrift in Textfarbe (unfokussiert grau)", attachments, results)
 
     def attachments_layout():
-        # Anhänge: Liste von Anfang an offen, Chevron vor der Anzahl klappt zu und auf (Kopfzeile bleibt ruhig),
-        # Chevron, erste Kachel und Linie bündig 16 px vom Rand, Schrift 12 px; Kacheln wie Apple Mail (Variante A,
+        # Anhänge: eine Reihe ohne Zeile mit Anzahl und Pfeil (Maintainer 27.12.2026: „fassung 3 ist gut“),
+        # erste Kachel und Linie bündig 28 px vom Rand; Kacheln wie Apple Mail (Variante A,
         # ENTSCHEIDUNGEN.md 11.11.2026): 52 px hoch, Radius 10, leichte Fläche, beim Überfahren Akzentfarbe, Symbol
         # 32 px und Sichern-Knopf rund und senkrecht mittig, Name fett bis zwei Zeilen 8 px neben dem Symbol, keine Größe in der
         # Kachel, voller Name mit Größe als Tooltip (Eichfall E16);
-        # „Save All“ endet bündig mit der rechten Kachelspalte (auch im schmaleren Fenster); Sichern-Knopf je Kachel
+        # „Save All“ steht rechts in derselben Reihe, 28 px vom Rand (auch im schmaleren Fenster); Sichern-Knopf je Kachel
         # speichert genau diesen Anhang; ein einzelner Anhang ohne Kopfzeile, Rechtsklick bietet weiter alles
         res = m.js(READING_JS + r"""
           const out = {};
@@ -4192,15 +4198,11 @@ def reading_checks(m, results):
           await showMail("Halo Jetzt");
           let doc = await showMail("Halo Anhänge"); const mw = doc.defaultView;
           const view = doc.getElementById("attachmentView"), list = doc.getElementById("attachmentList");
-          const count = doc.getElementById("attachmentCount"), bar = doc.getElementById("attachmentBar");
-          // Chevron vor der Anzahl (::before), Klick auf die Zeile klappt
-          const chev = cs(doc.getElementById("attachmentInfo"), "::before");
-          const toggle = { click: () => bar.click() };
           await until(() => list.querySelectorAll(".attachmentItem").length == 3, 3000); await ruhig(300);
           const vr = view.getBoundingClientRect(), x = el => Math.round((el.getBoundingClientRect().left - vr.left) * 10) / 10;
           const rows = [...list.querySelectorAll(".attachmentItem")];
           out.open = !list.collapsed && list.getBoundingClientRect().height > 20;
-          out.chevron = { shown: chev.maskImage.startsWith("url") && chev.width == "12px", x: Math.round((doc.getElementById("attachmentInfo").getBoundingClientRect().left - vr.left) * 10) / 10 };
+          out.head = [vis(doc.getElementById("attachmentInfo")), vis(doc.getElementById("attachment-splitter")), doc.getElementById("attachmentBar").hasAttribute("tabindex")];
           out.icon = x(rows[0]);
           // Kachel: Symbol, Text und Sichern-Knopf senkrecht mittig, Maße, Fläche, Tooltip
           const mid = el => { const r = el.getBoundingClientRect(); return (r.top + r.bottom) / 2; };
@@ -4214,7 +4216,7 @@ def reading_checks(m, results):
               gap: (n => { const g = doc.createRange(); g.selectNodeContents(n); return r1(g.getClientRects()[0].left - ic.getBoundingClientRect().right); })(it.querySelector(".attachmentcell-name")),
               tip: it.getAttribute("tooltiptext"), size: (sz => sz ? { shown: vis(sz), text: sz.textContent.trim() } : null)(tx?.querySelector(".attachmentcell-size")) }; };
           out.tiles = rows.map(tile);
-          out.font = { count: parseFloat(cs(count).fontSize), name: parseFloat(cs(rows[0].querySelector(".mc-att-title")).fontSize), weight: parseInt(cs(rows[0].querySelector(".mc-att-title")).fontWeight) };
+          out.font = { name: parseFloat(cs(rows[0].querySelector(".mc-att-title")).fontSize), weight: parseInt(cs(rows[0].querySelector(".mc-att-title")).fontWeight) };
           // Überfahren: Fläche in Akzentfarbe statt grau
           InspectorUtils.addPseudoClassLock(rows[2], ":hover");
           try { out.hover = cs(rows[2]).backgroundColor; } finally { InspectorUtils.removePseudoClassLock(rows[2], ":hover"); }
@@ -4226,26 +4228,17 @@ def reading_checks(m, results):
           const ln = lt.querySelector(".attachmentcell-name");
           out.long = { lines: r1(lt.getBoundingClientRect().height / lh), clipped: ln.scrollHeight > ln.clientHeight + 1, h: r1(rows[2].getBoundingClientRect().height) };
           list.setAttachmentName(rows[2], "Notizen.txt"); await ruhig(100);
-          // „Save All“ endet am rechten Rand der rechten Kachelspalte, die Anzahl steht links
+          // „Save All“ rechts in der Reihe: Abstand zum Rand, Mitte wie die Kacheln
           const saveAll = doc.getElementById("attachmentSaveAllMultiple");
-          const edge = () => { const its = [...list.querySelectorAll(".attachmentItem")], tops = new Set(its.map(i => Math.round(i.getBoundingClientRect().top)));
-            return { d: r1(saveAll.getBoundingClientRect().right - Math.max(...its.map(i => i.getBoundingClientRect().right))), rows: tops.size }; };
+          const edge = () => ({ d: r1(view.getBoundingClientRect().right - saveAll.getBoundingClientRect().right), mid: r1(mid(saveAll) - mid(rows[0])) });
           out.edge = [edge()];
           const ow = w.outerWidth; try { w.resizeTo(Math.max(900, ow - 500), w.outerHeight); await ruhig(800); out.edge.push(edge()); } finally { w.resizeTo(ow, w.outerHeight); await ruhig(500); }
           out.edge.push(edge());
           out.line = { border: parseFloat(cs(view).borderTopWidth), image: cs(view).backgroundImage.startsWith("linear-gradient"), pos: cs(view).backgroundPositionX, size: cs(view).backgroundSize };
           out.saves = rows.map(i => vis(i.querySelector(".mc-att-save")));
-          // Zuklappen per Chevron: Lage der Anzahl Bild für Bild
-          const tops = [], top0 = count.getBoundingClientRect().top;
-          toggle.click();
-          for (let i = 0; i < 12; i++) { await new Promise(r => mw.requestAnimationFrame(r)); tops.push(Math.round((count.getBoundingClientRect().top - top0) * 10) / 10); }
-          await ruhig(300); out.closed = list.collapsed; out.rot = cs(doc.getElementById("attachmentInfo"), "::before").transform != "none"; out.jump = Math.max(...tops.map(Math.abs));
-          out.afterClose = Math.round((count.getBoundingClientRect().top - top0) * 10) / 10;
-          toggle.click(); await ruhig(400); out.reopened = !list.collapsed;
-          // alle Dateien ganz sichtbar (Thunderbird maß die Höhe vor unseren höheren Zeilen; im niedrigen Fenster
-          // begrenzte es die Liste auf ein Viertel – die letzte Datei war halb abgeschnitten)
-          const cut = () => { const lr = list.getBoundingClientRect(), last = [...list.querySelectorAll(".attachmentItem")].pop()?.getBoundingClientRect();
-            return last ? Math.round((last.bottom - Math.min(lr.bottom, view.getBoundingClientRect().bottom)) * 10) / 10 : 99; };
+          // jede Datei ganz zu sehen oder hinter „+N“, auch im niedrigen Fenster
+          const cut = () => { const vb = view.getBoundingClientRect().bottom, cols = parseInt(view.style.getPropertyValue("--mc-att-cols")), its = [...list.querySelectorAll(".attachmentItem")];
+            const more = doc.getElementById("mcAttMore"); return [Math.max(...its.slice(0, cols).map(e => r1(e.getBoundingClientRect().bottom - vb))), its.length - cols - (more.hidden ? 0 : parseInt(more.textContent))]; };
           out.cut = [cut()];
           const oh = w.outerHeight; try { w.resizeTo(w.outerWidth, 620); await ruhig(800); out.cut.push(cut()); } finally { w.resizeTo(w.outerWidth, oh); await ruhig(500); }
           // Download-Symbol: speichert genau diesen Anhang, ohne zu öffnen
@@ -4275,17 +4268,16 @@ def reading_checks(m, results):
         lg = res.get("long") or {}
         edge = res.get("edge") or []
         # an der Kante der Mail (28 px, wie Absenderbild, Linie und Mailtext, Board WKHrw)
-        ok = (res.get("open") and res["chevron"]["shown"] and abs(res["chevron"]["x"] - 28) <= 1 and abs(res["icon"] - 28) <= 1.5
-              and res["font"] == {"count": 12, "name": 11, "weight": 600} and res["line"]["border"] == 0 and res["line"]["image"] and res["line"]["pos"].startswith("28px")
+        ok = (res.get("open") and res["head"] == [False, False, False] and abs(res["icon"] - 28) <= 1.5
+              and res["font"] == {"name": 11, "weight": 600} and res["line"]["border"] == 0 and res["line"]["image"] and res["line"]["pos"].startswith("28px")
               and tiles_ok and 1.9 <= lg.get("lines", 0) <= 2.1 and lg.get("clipped") and lg.get("h") == 52
-              and len(edge) == 3 and all(abs(e["d"]) <= 1 for e in edge)
-              and all(res["saves"]) and res["closed"] is True and res.get("rot") and res["jump"] <= 1 and res["reopened"]
-              and all(c <= 0.5 for c in res.get("cut", [99]))
+              and len(edge) == 3 and all(abs(e["d"] - 28) <= 1 and abs(e["mid"]) <= 1 for e in edge)
+              and all(res["saves"]) and len(res["cut"]) == 2 and all(c <= -9.5 and rest == 0 for c, rest in res["cut"])
               and res["calls"] == [["save", "Ausflug-02.txt"]]
               and sg.get("attr") and not sg.get("bar") and sg.get("name") and sg.get("save") and abs(sg.get("icon", 0) - 28) <= 1.5
               and sg.get("menu") == 4 and sg.get("ctx") == "attachmentItemContext")
         return ok, f"{res}"
-    check("Anhänge: Liste offen, alle Dateien ganz sichtbar (auch im niedrigen Fenster), Chevron klappt ruhig zu und auf, alles bündig 28 px vom Rand, Kacheln wie Apple Mail (Symbol, Name zweizeilig, Größe nur im Tooltip, runder Sichern-Knopf, Akzent beim Überfahren), „Save All“ bündig mit der rechten Kachelspalte, ein Anhang ohne Kopfzeile", attachments_layout, results)
+    check("Anhänge: eine Reihe ohne Zeile mit Anzahl und Pfeil, jede Datei ganz sichtbar oder hinter „+N“ (auch im niedrigen Fenster), alles bündig 28 px vom Rand, Kacheln wie Apple Mail (Symbol, Name zweizeilig, Größe nur im Tooltip, runder Sichern-Knopf, Akzent beim Überfahren), „Save All“ rechts in der Reihe 28 px vom Rand, ein Anhang ohne „Save All“", attachments_layout, results)
 
     def attachments_ending():
         # Anhang-Kachel (Leseansicht und Verfassen): ein gekürzter Name zeigt seine Endung immer ganz, auch nach vielen
@@ -4345,7 +4337,7 @@ def reading_checks(m, results):
 
     def attachments_line():
         # Haarlinie über den Anhängen durchgehend von 16 px links bis 16 px rechts, bei einem und bei mehreren
-        # Anhängen, auf- und zugeklappt (ab zwei Anhängen deckte die Kopfzeile mit eigener Fläche die Linie auf ihrer
+        # Anhängen, zu und nach „+N“ offen (ab zwei Anhängen deckte die Kopfzeile mit eigener Fläche die Linie auf ihrer
         # Breite zu, links bis hinter „Save All“ fehlte sie). Gemessen an den Pixeln der obersten Zeilen
         res = m.js(READING_JS + r"""
           const cv = d.createElementNS("http://www.w3.org/1999/xhtml", "canvas"), ctx = cv.getContext("2d", { willReadFrequently: true });
@@ -4371,18 +4363,151 @@ def reading_checks(m, results):
           let doc = await showMail("Halo Anhänge");
           const list = doc.getElementById("attachmentList");
           await until(() => list.querySelectorAll(".attachmentItem").length == 3, 3000); await ruhig(300);
-          if (list.collapsed) { doc.getElementById("attachmentBar").click(); await ruhig(400); }
-          out.multiOpen = await line(doc);
-          doc.getElementById("attachmentBar").click(); await ruhig(400);
           out.multiClosed = await line(doc);
-          doc.getElementById("attachmentBar").click(); await ruhig(400);
+          // schmal: nicht alle passen, „+N“ öffnet
+          const mb = a3.messageBrowser, more = doc.getElementById("mcAttMore");
+          try {
+            mb.style.maxWidth = "440px"; await until(() => !more.hidden, 3000);
+            more.click(); await stabil(() => doc.getElementById("messagepanebox").scrollTop, 3000);
+            out.multiOpen = more.getAttribute("aria-expanded") == "true" ? await line(doc) : null;
+          } finally { mb.style.removeProperty("max-width"); await ruhig(300); }
           doc = await showMail("Halo Ein Anhang");
           await until(() => doc.getElementById("attachmentList").querySelectorAll(".attachmentItem").length == 1, 3000); await ruhig(300);
           out.single = await line(doc);
           return out;""")
         ok = all((res.get(k) or {}).get("w", 0) > 100 and res[k]["miss"] <= 1 and res[k]["rand"] == 28 for k in ("multiOpen", "multiClosed", "single"))
         return ok, f"{res}"
-    check("Anhänge: Haarlinie über den Anhängen durchgehend 28 px vor beiden Rändern, bei einem und mehreren Anhängen, auf- und zugeklappt", attachments_line, results)
+    check("Anhänge: Haarlinie über den Anhängen durchgehend 28 px vor beiden Rändern, bei einem und mehreren Anhängen, zu und nach „+N“ offen", attachments_line, results)
+
+    def attachment_row():
+        # Mehrere Anhänge in einer Reihe (Maintainer 27.12.2026: „fassung 3 ist gut“): Streifen 72 px bei 1, 2, 5 und 20
+        # Anhängen in jeder Breite, Kacheln 220 × 52 (nur eine einzige darf schmaler sein), dahinter „+N“ mit der richtigen
+        # Zahl, rechts „Save All“, nichts abgeschnitten oder überlappend. „+N“ öffnet nach unten und rollt den ganzen
+        # Mailbereich nach oben, die Mail behält Höhe, Umbruch und Rollstelle; zurück liegt die Linie wie vorher
+        res = m.js(READING_JS + r"""
+          if (!root.containsChildNamed("Anhangreihe")) { root.createSubfolder("Anhangreihe", null); await bis(() => root.containsChildNamed("Anhangreihe"), "Ordner Anhangreihe", 4000); }
+          const rf = root.getChildNamed("Anhangreihe");
+          if (!rf.getTotalMessages(false)) {
+            const b = "----=_halo_reihe", names = ["Rechnung Dezember.txt", "Angebot Garten.txt", "Lageplan.txt", "Fotos Baustelle.txt", "Termine Winter.txt"];
+            for (const n of [1, 2, 5, 20]) rf.QueryInterface(Ci.nsIMsgLocalMailFolder).addMessage(raw({ id: `halo-reihe-${n}`, subject: `Halo Reihe ${n}`, type: `multipart/mixed; boundary="${b}"`,
+              body: `--${b}\r\nContent-Type: text/plain; charset=UTF-8\r\n\r\n${"Erfundene lange Testnachricht über den Garten.\r\n".repeat(120)}`
+                + Array.from({ length: n }, (_, i) => names[i] || `Datei ${i + 1}.txt`).map(x => `--${b}\r\nContent-Type: text/plain; name="${x}"\r\nContent-Disposition: attachment; filename="${x}"\r\n\r\n${x}\r\n`).join("") + `--${b}--` }));
+            await bis(() => rf.getTotalMessages(false) == 4, "Mails mit Anhängen", 5000);
+          }
+          a3.displayFolder(rf.URI); await until(() => a3.gFolder?.URI == rf.URI && a3.gDBView?.rowCount == 4, 6000); await ruhig(600);
+          const mb = a3.messageBrowser, g = id => md().getElementById(id), r1 = v => Math.round(v * 10) / 10, R = e => e.getBoundingClientRect();
+          const kacheln = () => [...md().querySelectorAll("#attachmentList .attachmentItem")];
+          const mail = async n => {
+            const v = a3.gDBView; for (let k = 0; k < v.rowCount; k++) if (v.getMsgHdrAt(k).mime2DecodedSubject == `Halo Reihe ${n}`) a3.threadTree.selectedIndex = k;
+            await until(() => g("expandedsubjectBox")?.textContent.includes(`Halo Reihe ${n}`) && kacheln().length == n && g("messagepane").contentDocument.body?.textContent.length > 1000, 6000);
+            await ruhig(600); };
+          const frames = async n => { for (let i = 0; i < n; i++) await new Promise(ok => md().defaultView.requestAnimationFrame(ok)); };
+          const row = () => { const v = R(g("attachmentView")), more = g("mcAttMore"), sv = g("attachmentSaveAllMultiple"), its = kacheln().map(R), first = its.filter(q => q.top < v.top + 20 && q.width);
+            return { w: r1(v.width), h: r1(v.height), line: r1(v.top), n: its.length, cols: first.length, tile: r1(first[0].width), th: r1(first[0].height), over: r1(first[0].top - v.top),
+                     last: r1(first.at(-1).right - v.left), plus: more.hidden ? null : { t: more.textContent, l: r1(R(more).left - v.left), r: r1(R(more).right - v.left), w: r1(R(more).width), h: r1(R(more).height), top: r1(R(more).top - v.top) },
+                     save: vis(sv) ? { l: r1(R(sv).left - v.left), r: r1(v.right - R(sv).right), mid: r1((R(sv).top + R(sv).bottom) / 2 - v.top) } : null }; };
+          // Breite des Mailbereichs (über die des Fensters hinaus wird nur abgeschnitten gezeichnet)
+          const weit = px => { for (const k of ["width", "min-width", "max-width"]) if (px) mb.style.setProperty(k, px); else mb.style.removeProperty(k); };
+          const out = { rows: [] };
+          const box = () => g("messagepanebox"), mp = () => g("messagepane"), more = () => g("mcAttMore");
+          const mass = () => ({ scroll: r1(box().scrollTop), head: r1(R(g("messageHeader")).top), mp: r1(R(mp()).top), mpH: r1(R(mp()).height), line: r1(R(g("attachmentView")).top) });
+          const inner = () => { const e = mp().contentDocument.documentElement; return [e.scrollHeight, e.clientWidth, mp().contentWindow.scrollY]; };
+          const rest = async () => { await stabil(() => box().scrollTop, 3000); };
+          const P = "ui.prefersReducedMotion";
+          try {
+            // Bewegung ausdrücklich an (CI-Rechner melden zum Teil „reduzieren“)
+            Services.prefs.setIntPref(P, 0); await until(() => !w.matchMedia("(prefers-reduced-motion: reduce)").matches, 2000);
+            for (const n of [1, 2, 5, 20]) {
+              weit(""); await mail(n);
+              for (const breite of ["", "1100px", "760px", "620px", "430px", "300px"]) {
+                weit(breite);
+                await frames(3); out.rows.push(row());
+              }
+            }
+            // öffnen und schließen: Bild für Bild
+            weit("620px"); await mail(5); mp().contentWindow.scrollTo(0, 60); await frames(3);
+            const run = async done => { const list = [], t0 = md().defaultView.performance.now(); more().click();
+              for (let i = 0; i < 400; i++) { await frames(1); list.push(mass()); if (done()) break; }
+              return { ms: Math.round(md().defaultView.performance.now() - t0), list }; };
+            out.before = mass(); out.innerBefore = inner(); out.label = [more().getAttribute("aria-label"), more().getAttribute("aria-expanded"), more().title, more().localName, more().tabIndex];
+            const goal = () => Math.min(box().scrollHeight - box().clientHeight, out.before.line - R(box()).top);
+            out.open = await run(() => box().scrollTop > 0 && Math.abs(box().scrollTop - goal()) < 1); await rest();
+            out.innerOpen = inner(); out.labelOpen = [more().getAttribute("aria-label"), more().getAttribute("aria-expanded"), more().textContent];
+            const its = kacheln().map(R), cols = parseInt(g("attachmentView").style.getPropertyValue("--mc-att-cols")), bottom = R(box()).bottom;
+            out.grid = { cols, x: its.every((q, i) => Math.abs(q.left - its[i % cols].left) < 0.6), y: its.every((q, i) => Math.abs(q.top - its[0].top - 56 * Math.floor(i / cols)) < 0.6), under: r1(bottom - its.at(-1).bottom) };
+            // Rad: über den Anhängen rollt der Mailbereich sofort, über der Mail erst an deren Ende
+            const wheel = async (el, dy, mode = 0) => { const o = el.ownerDocument.defaultView, q = R(el), x = o.mozInnerScreenX - w.mozInnerScreenX + q.left + 30, y = o.mozInnerScreenY - w.mozInnerScreenY + Math.max(q.top, R(box()).top) + 30;
+              w.windowUtils.sendWheelEvent(x, y, 0, dy, 0, mode, 0, 0, Math.sign(dy), 0); await ruhig(250); await stabil(() => `${box().scrollTop} ${mp().contentWindow.scrollY}`, 3000); };
+            const pos = () => [r1(box().scrollTop), Math.round(mp().contentWindow.scrollY)];
+            out.wheel = [pos()];
+            await wheel(kacheln()[0], -40); out.wheel.push(pos());
+            // (feste Pause: 1,5 s lang schickt Gecko weitere Raddrehungen noch an den zuletzt gerollten Bereich)
+            await new Promise(ok => w.setTimeout(ok, 1700));
+            await wheel(mp(), 30); out.wheel.push(pos());
+            mp().contentWindow.scrollTo(0, 1e6); await frames(3); out.wheel.push(pos());
+            await wheel(mp(), 2, 1); out.wheel.push(pos());
+            mp().contentWindow.scrollTo(0, 60); await frames(3);
+            out.close = await run(() => more().getAttribute("aria-expanded") == "false"); out.after = mass(); out.innerAfter = inner();
+            // Eingriff bricht die Bewegung ab
+            more().click(); await until(() => box().scrollTop > 2, 2000);
+            box().dispatchEvent(new (md().defaultView.WheelEvent)("wheel", { deltaY: 1, bubbles: true })); const s0 = box().scrollTop; await ruhig(500);
+            out.grab = [r1(s0), r1(box().scrollTop), more().getAttribute("aria-expanded")];
+            // andere Mail: ohne Bewegung zu
+            await mail(20); out.next = [box().scrollTop, more().getAttribute("aria-expanded"), row().h];
+            // 20 Anhänge: höchstens, bis die erste Reihe oben steht; der Rest von Hand
+            weit("430px"); await frames(3);
+            more().click(); await until(() => box().scrollTop > 0, 2000); await rest();
+            out.many = { top: r1(R(g("attachmentView")).top - R(box()).top), rest: box().scrollHeight - box().clientHeight - Math.round(box().scrollTop) };
+            more().click(); await until(() => more().getAttribute("aria-expanded") == "false", 3000);
+            // Pfeiltasten auf eine verdeckte Kachel öffnen
+            const list = g("attachmentList");
+            for (let i = 0; i < 4 && !list.matches(":focus-within"); i++) { w.focus(); await until(() => Services.focus.activeWindow == w, 3000); list.selectedIndex = 0; list.focus(); await until(() => list.matches(":focus-within"), 2000); }
+            const key = async (k, code) => { for (const t of ["keydown", "keypress", "keyup"]) list.dispatchEvent(new (md().defaultView.KeyboardEvent)(t, { key: k, keyCode: code, bubbles: true, cancelable: true })); await ruhig(100); };
+            out.keys = [more().getAttribute("aria-expanded")];
+            await key("End", 35); await until(() => more().getAttribute("aria-expanded") == "true", 2000); await rest();
+            const cur = R(list.currentItem); out.keys.push(more().getAttribute("aria-expanded"), list.getIndexOfItem(list.currentItem), cur.top >= R(box()).top - 1 && cur.bottom <= R(box()).bottom + 1);
+            // „Bewegung reduzieren“: beide Wege sofort im Endstand
+            await mail(5); Services.prefs.setIntPref(P, 1); await until(() => w.matchMedia("(prefers-reduced-motion: reduce)").matches, 2000);
+            more().click(); const jump = r1(box().scrollTop); await ruhig(300); out.reduced = [jump, r1(box().scrollTop)];
+            more().click(); out.reduced.push(box().scrollTop, more().getAttribute("aria-expanded"));
+            // alle passen wieder: zu und ohne „+N“
+            more().click(); weit(""); await frames(3);
+            weit("760px"); await mail(2); out.fit = [more().hidden, box().scrollTop, box().hasAttribute("mc-att-open")];
+          } finally { Services.prefs.clearUserPref(P); weit(""); await ruhig(300); }
+          return out;""")
+        bad = []
+        for v in res["rows"]:
+            n, p, sv = v["n"], v["plus"], v["save"]
+            fit = v["h"] == 72 and v["th"] == 52 and v["over"] == 10 and (v["tile"] == 220 or (v["cols"] == 1 and 52 <= v["tile"] < 220))
+            fit = fit and ((p is None and v["cols"] == n) or (p is not None and p["t"] == f"+{n - v['cols']}" and p["w"] == p["h"] == 52 and p["top"] == 10 and abs(p["l"] - v["last"] - 4) <= 0.5))
+            end = p["r"] if p else v["last"]
+            fit = fit and ((sv is None and end <= v["w"] - 27.5) if n == 1 else (sv is not None and abs(sv["r"] - 28) <= 0.5 and abs(sv["mid"] - 36) <= 1 and end + 3 <= sv["l"]))
+            # keine Kachel zu wenig: eine weitere hätte nicht gepasst
+            if p and sv:
+                fit = fit and p["r"] + 224 + 5 > sv["l"]
+            if not fit:
+                bad.append(f"Reihe {v}")
+        b, still = res["before"], lambda q: abs(q["mpH"] - res["before"]["mpH"]) <= 0.2 and abs((q["mp"] - q["head"]) - (res["before"]["mp"] - res["before"]["head"])) <= 0.2 and abs((q["line"] - q["mp"]) - (res["before"]["line"] - res["before"]["mp"])) <= 0.2
+        up, down = [q["scroll"] for q in res["open"]["list"]], [q["scroll"] for q in res["close"]["list"]]
+        if not (all(map(still, res["open"]["list"] + res["close"]["list"])) and up == sorted(up) and down == sorted(down, reverse=True) and len(set(up)) >= 5 and len(set(down)) >= 5
+                and res["open"]["ms"] >= 250 and res["close"]["ms"] >= 250 and res["innerBefore"] == res["innerOpen"] == res["innerAfter"] and res["after"] == b):
+            bad.append(f"Bewegung: vorher {b} offen {res['open']} zu {res['close']} danach {res['after']} innen {res['innerBefore']} {res['innerOpen']} {res['innerAfter']}")
+        gr, cols = res["grid"], res["grid"]["cols"]
+        if not (gr["x"] and gr["y"] and gr["under"] >= 9.5):
+            bad.append(f"Kacheln offen: {gr}")
+        lb = res["label"]
+        if not (lb[0] == (f"Show {5 - cols} more attachments" if 5 - cols > 1 else "Show 1 more attachment") and lb[1] == "false" and len(lb[2].split("\n")) == 5 - cols and "Termine Winter.txt" in lb[2]
+                and lb[3:] == ["button", 0] and res["labelOpen"] == ["Hide attachments", "true", ""]):
+            bad.append(f"Bedienung: {lb} {res['labelOpen']}")
+        w0, w1, w2, w3, w4 = res["wheel"]
+        if not (w1[0] < w0[0] - 5 and w1[1] == w0[1] and w2[0] == w1[0] and w2[1] > w1[1] and w4[0] > w3[0] + 5 and w4[1] == w3[1]):
+            bad.append(f"Rad: {res['wheel']}")
+        k = res["keys"]
+        if not (abs(res["grab"][0] - res["grab"][1]) <= 1 and res["grab"][2] == "true" and res["next"] == [0, "false", 72] and abs(res["many"]["top"]) <= 1 and res["many"]["rest"] > 0
+                and k == ["false", "true", 19, True] and res["reduced"][0] > 0 and res["reduced"][0] == res["reduced"][1] and res["reduced"][2:] == [0, "false"] and res["fit"] == [True, 0, False]):
+            bad.append(f"Eingriff {res['grab']}, andere Mail {res['next']}, viele {res['many']}, Tasten {k}, reduziert {res['reduced']}, breit {res['fit']}")
+        return not bad, "; ".join(bad) or f"{len(res['rows'])} Reihen, auf {res['open']['ms']} ms, zu {res['close']['ms']} ms, Rad {res['wheel']}"
+    check("Anhänge: immer eine Reihe von 72 px mit „+N“ und „Save All“ (1, 2, 5 und 20 Anhänge, jede Breite), „+N“ öffnet nach unten und rollt Mailkopf, Mail und Anhänge gemeinsam, Höhe, Umbruch und Rollstelle der Mail bleiben, Tasten, Rad, „Bewegung reduzieren“", attachment_row, results)
 
     def attachment_quicklook():
         # Kontextmenü eines Anhangs: „Quick Look“ direkt unter „Öffnen“; öffnet Thunderbirds eigene Vorschau (ab 158 unter
@@ -5045,18 +5170,76 @@ def reading_checks(m, results):
           const hdr = a3.gDBView.hdrForFirstSelectedMessage;
           const row = await until(() => [...a3.document.querySelectorAll('#threadTree tr[is="thread-card"]')].find(r => (r.querySelector(".subject")?.textContent || "").includes("Halo Jetzt") && r.querySelector(".date")?.textContent), 6000);
           const norm = s => (s || "").replace(/\s+/g, " ").trim();
-          // ältere Mail (vor zwei Tagen): ganzes Datum mit Uhrzeit im Muster des Systems
+          // ältere Mail (vor zwei Tagen): kurzes Datum mit Uhrzeit im Muster des Systems
           const oldHdr = [...f.messages].find(h => h.messageId == "halo-kopf-anhang@example.invalid");
           const oldRow = [...a3.document.querySelectorAll('#threadTree tr[is="thread-card"]')].find(r => (r.querySelector(".subject")?.textContent || "").includes("Halo Anhänge"));
           return { list: norm(row?.querySelector(".date")?.textContent), header: norm(doc.querySelector("#mcHdrMeta #dateLabel")?.textContent),
                    want: norm(new Services.intl.DateTimeFormat(undefined, { timeStyle: "short" }).format(new Date(hdr.date / 1000))),
-                   old: norm(oldRow?.querySelector(".date")?.textContent), oldWant: oldHdr && norm(new Services.intl.DateTimeFormat(undefined, { dateStyle: "medium" }).format(new Date(oldHdr.date / 1000)) + ", "
+                   old: norm(oldRow?.querySelector(".date")?.textContent), oldWant: oldHdr && norm(new Services.intl.DateTimeFormat(undefined, { dateStyle: "short" }).format(new Date(oldHdr.date / 1000)) + ", "
                      + new Services.intl.DateTimeFormat(undefined, { timeStyle: "short" }).format(new Date(oldHdr.date / 1000))) };""")
-        # Karten zeigen immer die Uhrzeit: heute „Today, 16:31“ (Uhrzeit wie im Kopf), älter Datum und Uhrzeit
-        ok = (bool(res["list"]) and res["list"].endswith(res["want"]) and res["want"] in res["header"]
+        # Karten zeigen immer die Uhrzeit: heute nur „16:31“ (wie im Kopf), älter kurzes Datum und Uhrzeit
+        ok = (bool(res["list"]) and res["list"] == res["want"] and res["want"] in res["header"]
               and bool(res["old"]) and res["old"] == res["oldWant"])
         return ok, f"{res}"
     check("Mailliste und Mailkopf: Uhrzeit und Datum im Format der Regionaleinstellungen", list_date, results)
+
+    def header_date_long():
+        # Kopf rechts wie Apple Mail (Board WiJGg): ältere Mail ausgeschrieben („5. January 2026 at 10:00“, auch nach dem
+        # Neuladen derselben Mail), eine Mail von heute nur mit Uhrzeit. Feste Breiten der Mailansicht: bei 900 px
+        # ausgeschrieben, bei 480 px (kleinste Breite, Standard unter Windows) Thunderbirds kurzes Datum, damit der
+        # Absender lesbar bleibt (Release-CI 31.12.2026: Name 1 px breit), danach wieder ausgeschrieben
+        res = m.js(r"""
+          const { MailServices } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
+          try { MailServices.accounts.localFoldersServer; } catch { MailServices.accounts.createLocalMailAccount(); await ruhig(500); }
+          const root = MailServices.accounts.localFoldersServer.rootFolder;
+          if (!root.containsChildNamed("Kopfdatum")) { root.createSubfolder("Kopfdatum", null); await bis(() => root.containsChildNamed("Kopfdatum"), "Ordner Kopfdatum angelegt", 3000); await ruhig(800); }
+          const f = root.getChildNamed("Kopfdatum");
+          const heute = new Date(); heute.setSeconds(0, 0);
+          const alt = new Date(2026, 0, 5, 10, 0);
+          if (!f.getTotalMessages(false)) {
+            for (const [id, s, d] of [["alt", "Halo Datum alt", alt], ["heute", "Halo Datum heute", heute]]) {
+              f.QueryInterface(Ci.nsIMsgLocalMailFolder).addMessage(`From: Halo <h@example.invalid>\r\nSubject: ${s}\r\nDate: ${d.toUTCString()}\r\nMessage-ID: <halo-kd-${id}@example.invalid>\r\n\r\nText\r\n`);
+            }
+            f.markAllMessagesRead(null);
+            await ruhig(800);
+          }
+          const a3 = await toMail(); a3.displayFolder(f.URI);
+          await until(() => a3.gDBView?.rowCount == 2, 8000);
+          const norm = s => (s || "").replace(/\s+/g, " ").trim();
+          const kopf = () => norm(a3.messageBrowser.contentDocument.querySelector("#mcHdrMeta #dateLabel")?.textContent);
+          const breite = async px => {
+            for (const k of ["width", "min-width", "max-width"]) px ? a3.messageBrowser.style.setProperty(k, px + "px", "important") : a3.messageBrowser.style.removeProperty(k);
+            if (px) await bis(() => a3.messageBrowser.contentWindow.innerWidth == px, "Mailansicht " + px + " px breit", 4000);
+          };
+          const platz = () => { const d = a3.messageBrowser.contentDocument;
+            const n = [...d.querySelectorAll("#fromRecipient0 :is(.recipient-single-line, .recipient-multi-line-name)")].find(e => e.getBoundingClientRect().width);
+            return { name: Math.round(n?.getBoundingClientRect().width ?? 0), frei: Math.round(d.getElementById("mcHdrMeta").getBoundingClientRect().left - d.getElementById("fromRecipient0").getBoundingClientRect().left) }; };
+          try {
+          const want = { alt: norm(new Services.intl.DateTimeFormat(undefined, { dateStyle: "long", timeStyle: "short" }).format(alt)),
+                         heute: norm(new Services.intl.DateTimeFormat(undefined, { timeStyle: "short" }).format(heute)) };
+          const waehle = async (s, soll) => {
+            for (let i = 0; i < a3.gDBView.rowCount; i++) { if (a3.gDBView.getMsgHdrAt(i).subject == s) { a3.threadTree.selectedIndex = i; break; } }
+            await until(() => kopf() == soll, 8000);
+            return kopf();
+          };
+          await waehle("Halo Datum alt", want.alt); await breite(900); await until(() => kopf() == want.alt, 4000);
+          const out = { want, alt: kopf() };
+          a3.messageBrowser.contentWindow.ReloadMessage(); await ruhig(1200);
+          out.neu = kopf();
+          const own = norm(a3.messageBrowser.contentWindow.currentHeaderData["x-mozilla-localizeddate"].headerValue);
+          await breite(480); await until(() => kopf() == own, 4000); out.schmal = { text: kopf(), own, ...platz() };
+          a3.messageBrowser.contentWindow.ReloadMessage(); await ruhig(1200); out.schmalNeu = kopf();
+          await breite(900); await until(() => kopf() == want.alt, 4000); out.breit = { text: kopf(), ...platz() };
+          out.heute = await waehle("Halo Datum heute", want.heute);
+          return out;
+          } finally { await breite(0); }""")
+        w = res.get("want") or {}
+        ok = bool(w) and res.get("alt") == w["alt"] and res.get("neu") == w["alt"] and res.get("heute") == w["heute"] and "2026" in w["alt"]
+        s, b = res.get("schmal") or {}, res.get("breit") or {}
+        ok = (ok and s.get("text") == s.get("own") == res.get("schmalNeu") != w["alt"] and s.get("name", 0) > 20 and s.get("frei", 0) >= 100
+              and b.get("text") == w["alt"] and b.get("name", 0) > 20 and b.get("frei", 0) >= 160)
+        return ok, f"{res}"
+    check("Mailkopf: Datum älterer Mails ausgeschrieben wie Apple Mail (auch nach dem Neuladen), im schmalen Mailbereich kurz statt über dem Absender, heute nur die Uhrzeit", header_date_long, results)
 
     def header_line():
         res = m.js(READING_JS + r"""
@@ -8160,6 +8343,73 @@ def reading_checks(m, results):
         return ok, f"{res}"
     check("Ordnerliste: „All Starred“ als erste Zeile der Favoriten über alle Konten, immer sichtbar (auch ohne markierte Mail, nichts rückt), Stern in der Farbe der Ordnersymbole, zeigt die markierten Mails", starred_mailbox, results)
 
+    def outbox_favourite():
+        # „Outbox“ unter den Favoriten: ihr Platz ist immer frei; eine eben abgelegte Mail zeigt nichts, nach rund 10 s
+        # erscheint die Zeile, ohne dass sich eine andere bewegt, und verschwindet mit dem leeren Postausgang. Unter
+        # „On My Mac“ steht sie nie, und dieses steht unter den Konten
+        res = m.js(r"""
+          const { MailServices } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
+          const a3 = await toMail(), tree = a3.document.getElementById("folderTree"), zuvor = a3.gFolder?.URI;
+          const modi = a3.folderPane.activeModes; if (!modi.includes("smart")) { a3.folderPane.activeModes = ["smart", ...modi]; await ruhig(500); }
+          const root = MailServices.accounts.localFoldersServer.rootFolder;
+          let box = root.getFolderWithFlags(Ci.nsMsgFolderFlags.Queue);
+          if (!box) { root.createSubfolder("Unsent Messages", null); await bis(() => root.containsChildNamed("Unsent Messages"), "Postausgang angelegt", 4000);
+            box = root.getChildNamed("Unsent Messages"); box.setFlag(Ci.nsMsgFolderFlags.Queue); }
+          const leeren = () => { const h = [...box.messages]; if (h.length) box.deleteMessages(h, null, true, false, null, false); };
+          // als zurückgehalten kennzeichnen (Queued): sonst sendet Thunderbird sie nach rund 1 s selbst, das scheitert hier ohne
+          // Postausgangsserver, und die Zeile erscheint zu Recht sofort, samt Fehlerdialog
+          const ablegen = text => box.QueryInterface(Ci.nsIMsgLocalMailFolder).addMessage(text).orFlags(Ci.nsMsgMessageFlags.Queued);
+          const row = () => tree.querySelector(':scope > li[data-mode="smart"] > ul > li[data-mc-outbox]');
+          const sichtbar = () => !!row() && a3.getComputedStyle(row()).visibility != "hidden" && row().getBoundingClientRect().height > 0;
+          const lage = () => [...tree.querySelectorAll('li[is="folder-tree-row"]')].filter(li => !li.hasAttribute("data-mc-outbox"))
+            .map(li => li.querySelector(":scope > .container").getBoundingClientRect()).filter(r => r.height).map(r => Math.round(r.top)).join();
+          try {
+            leeren(); await bis(() => row() && !sichtbar(), "Platz ohne Zeile", 6000); await ruhig(800);
+            const out = { platz: Math.round(row().getBoundingClientRect().height), letzte: row().parentNode.lastElementChild == row(),
+                          tasten: tree.rows.includes(row()) };
+            const vorher = lage();
+            ablegen("From - Thu Dec 31 10:00:00 2026\r\nFrom: Halo Test <halo@example.invalid>\r\nTo: Anna Beispiel <anna@example.invalid>\r\nSubject: Haengt\r\nDate: Thu, 31 Dec 2026 10:00:00 +0100\r\nMessage-ID: <halo-haengt-" + Date.now() + "@example.invalid>\r\nX-Mozilla-Status: 0800\r\n\r\nText\r\n");
+            await wait(3000); // feste Pause: vor Ablauf der 10 s darf nichts erscheinen
+            out.frueh = sichtbar(); out.lageFrueh = lage() == vorher;
+            await bis(sichtbar, "Outbox nach rund 10 s", 15000); await ruhig(600);
+            out.tasten2 = tree.rows.includes(row());
+            out.lageDa = lage() == vorher;
+            out.lokal = [...tree.querySelectorAll(':scope > li[data-mode="all"] li')].filter(li => li.uri == box.URI && li.getBoundingClientRect().height).length;
+            row().querySelector(":scope > .container").click();
+            out.gewaehlt = !!(await until(() => a3.gFolder?.URI == box.URI, 4000));
+            a3.displayFolder(zuvor); await ruhig(600);
+            leeren(); await bis(() => !sichtbar(), "Outbox weg", 6000); await ruhig(600);
+            out.lageWeg = lage() == vorher;
+            const konten = [...tree.querySelectorAll(':scope > li[data-mode="all"] > ul > li[data-server-type]')]
+              .filter(li => li.getBoundingClientRect().height);
+            const unten = konten.sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top).at(-1);
+            out.lokalUnten = !konten.some(li => li.dataset.serverType == "none") || unten.dataset.serverType == "none";
+            // ohne „Unified Folders“: eigener Abschnitt „Favourites“, Outbox als letzte Zeile nach „All Starred“, auffindbar
+            a3.folderPane.activeModes = ["all"];
+            const eigene = () => tree.querySelector(':scope > li[data-mode="mc-fav"] > ul > li[data-mc-outbox]');
+            await bis(() => eigene(), "Outbox im eigenen Abschnitt", 6000); await ruhig(800);
+            const starred = () => tree.querySelector(':scope > li[data-mode="mc-fav"] > ul > li[data-mc-starred]');
+            const hoch = li => !!li && a3.getComputedStyle(li).visibility != "hidden" && li.getBoundingClientRect().height > 0;
+            out.ohne = { starred: hoch(starred()), idle: hoch(eigene()), letzte: eigene().parentNode.lastElementChild == eigene() };
+            const vorher2 = lage();
+            ablegen("From - Thu Dec 31 10:00:00 2026\r\nFrom: Halo Test <halo@example.invalid>\r\nTo: Anna Beispiel <anna@example.invalid>\r\nSubject: Haengt\r\nDate: Thu, 31 Dec 2026 10:00:00 +0100\r\nMessage-ID: <halo-haengt2-" + Date.now() + "@example.invalid>\r\nX-Mozilla-Status: 0800\r\n\r\nText\r\n");
+            await bis(() => hoch(eigene()), "Outbox im eigenen Abschnitt nach rund 10 s", 15000); await ruhig(600);
+            out.ohne.lage = lage() == vorher2;
+            out.ohne.gefunden = a3.folderPane.getRowForFolder(box.URI) == eigene();
+            return out;
+          } finally {
+            leeren(); if (zuvor) a3.displayFolder(zuvor);
+            tree.blur(); // der Klick auf die Zeile ließ den Fokus auf der Ordnerliste; „Löschen“ träfe danach einen Ordner
+            a3.folderPane.activeModes = modi; await ruhig(300);
+          }""")
+        o = res.get("ohne") or {}
+        ok = (o.get("starred") and o.get("idle") is False and o.get("letzte") and o.get("lage") and o.get("gefunden")
+              and res.get("platz", 0) > 0 and res.get("letzte") and res.get("tasten") is False and res.get("frueh") is False
+              and res.get("lageFrueh") and res.get("tasten2") and res.get("lageDa") and res.get("lokal") == 0
+              and res.get("gewaehlt") and res.get("lageWeg") and res.get("lokalUnten"))
+        return ok, f"{res}"
+    check("Ordnerliste: „Outbox“ nur bei hängender Mail als letzte Zeile der Favoriten, ihr Platz ist frei, nichts rückt; „On My Mac“ unter den Konten", outbox_favourite, results)
+
     def starred_accounts():
         # „Starred“ in jedem Mail-Konto als oberste Zeile vor Inbox, nur mit den markierten Mails dieses Kontos, immer sichtbar
         # (Stern weg: Zeile bleibt, Mail weg, nichts rückt), Titel „Starred – <Konto>“, Stern in der Farbe der Ordnersymbole;
@@ -8264,7 +8514,8 @@ def reading_checks(m, results):
             entwurf(k2, "Halo Plan uebermorgen", um(2, 8), 9); await until(() => a3.gDBView.rowCount == 4, 4000); out.neu = liste();
             // „Date“ im Sortiermenü meint die Sendezeit
             a3.sortController.sortThreadPane("subjectCol"); a3.sortController.sortThreadPane("dateCol"); await ruhig(300); out.datum = liste();
-            const waehle = async s => { a3.threadTree.selectedIndex = liste().indexOf("Halo Plan " + s); await ruhig(500); };
+            // (Fokus in die Mailliste wie nach einem Klick auf die Mail: steht er noch auf der Ordnerliste, gilt „cmd_delete“ dem Ordner)
+            const waehle = async s => { a3.threadTree.selectedIndex = liste().indexOf("Halo Plan " + s); a3.threadTree.table.body.focus(); await ruhig(500); };
             await waehle("uebermorgen"); a3.commandController.doCommand("cmd_moveMessage", ziel);
             await until(() => a3.gDBView.rowCount == 3 && EN.scheduledCount == 3, 5000); out.verschoben = [liste().length, EN.scheduledCount];
             await waehle("spaeter"); a3.commandController.doCommand("cmd_delete");
@@ -8284,7 +8535,7 @@ def reading_checks(m, results):
         ok = (res.get("before") is False and r.get("name") in ("Send Later", "Später senden") and r.get("afterSent") == "sent" and r.get("gleich")
               and r.get("maske") and r.get("zahl") is False and res.get("titel") in ("Send Later", "Später senden")
               and res.get("liste") == plan("heute", "morgen", "spaeter") and [x[0] for x in k] == ["Anna Beispiel"] * 3 and not any(x[2] for x in k)
-              and k[0][1].startswith(("Today, ", "Heute, ")) and k[1][1].startswith(("Tomorrow, ", "Morgen, ")) and re.search(r"20\d\d", k[2][1])
+              and re.fullmatch(r"\d{1,2}[:.]\d\d(\s?[AP]M)?", k[0][1]) and k[1][1].startswith(("Tomorrow, ", "Morgen, ")) and re.match(r"\d{1,4}[./-]\d{1,2}[./-]\d{2,4}, ", k[2][1])
               and res.get("neu") == res.get("datum") == plan("heute", "morgen", "uebermorgen", "spaeter")
               and res.get("verschoben") == [3, 3] and res.get("geloescht") == [plan("heute", "morgen"), 2]
               and [x[0] for x in res.get("entwuerfe") or []] == [True, False] and res["entwuerfe"][0][1] == "12px"
@@ -8315,6 +8566,7 @@ def reading_checks(m, results):
           try {
             // sichtbar = gezeichnet und wählbar (Höhe > 0, nichts ausgeblendet oder eingeklappt darüber; Abschnittsköpfe sind nicht wählbar)
             const shown = () => [...tree.querySelectorAll("li")].filter(li => !li.classList.contains("unselectable") && !li.closest("li[data-mc-hide]") && !li.parentElement.closest("li[mc-collapsed]") && li.getClientRects().length
+              && a3.getComputedStyle(li).visibility != "hidden" // der freie Platz der „Outbox“ ist nicht zu sehen
               && (li.querySelector(":scope > .container") || li).getBoundingClientRect().height > 0);
             const top = li => Math.round((li.querySelector(":scope > .container") || li).getBoundingClientRect().top);
             const drawn = () => shown().sort((a, b) => top(a) - top(b));
@@ -8453,7 +8705,7 @@ def reading_checks(m, results):
     check("Einstellungen: „Default sort order“ und „Apply these view settings to“ ausgeblendet ohne Lücke, Sortierung und Konversationswahl bleiben", sort_settings_gone, results)
 
     def attachment_header():
-        # Anhänge: Kopfzeile als leise Überschrift (12 px, grau, mit Chevron, ohne Büroklammer); „Save All“ als leiser Hinweis
+        # Anhänge: keine Zeile mit Anzahl, Pfeil und Büroklammer; „Save All“ als leiser Hinweis
         # (Maintainer 18.11.2026: „dezenten hinweis und keinen grossen button“): in Ruhe nur Text und ⌄ in Grau (12 px, 400 wie die
         # Anzahl), ohne Fläche und Schatten; unter der Maus die 24-px-Kapsel der Knopf-Familie (Lichtkante) mit Trennstrich zwischen
         # Text und ⌄, Schrift in Textfarbe, Lage und Größe unverändert; gedrückt dunkler ohne Kante; kurze Mail: Liste direkt unter dem Text
@@ -8471,7 +8723,7 @@ def reading_checks(m, results):
           const state = () => { const r = save.getBoundingClientRect();
             return { bg: cs(save).backgroundColor, sh: cs(save).boxShadow, color: text && cs(text).color, size: text && cs(text).fontSize, weight: text && cs(text).fontWeight,
                      drop: drop && cs(drop).backgroundColor, line: half ? cs(half).backgroundImage : "", rect: [r.left, r.top, r.width, r.height].map(v => Math.round(v * 10) / 10) }; };
-          const out = { toggle: vis(g("attachmentToggle")), chevron: cs(g("attachmentInfo"), "::before").width == "12px", icon: vis(g("attachmentIcon")),
+          const out = { toggle: vis(g("attachmentToggle")), info: vis(g("attachmentInfo")), icon: vis(g("attachmentIcon")),
             count: { size: cs(g("attachmentCount")).fontSize, color: cs(g("attachmentCount")).color, text: cs(doc.getElementById("messageHeader")).color },
             save: save && { rest: state(), h: Math.round(save.getBoundingClientRect().height), r: cs(save).borderTopLeftRadius,
                             hoverC: colorOf(doc, "var(--mt-control-hover)", "backgroundColor"), pressC: colorOf(doc, "var(--mt-btn-press)", "backgroundColor"),
@@ -8493,7 +8745,7 @@ def reading_checks(m, results):
         c, sv = res.get("count") or {}, res.get("save") or {}
         rest, hov, prs = sv.get("rest") or {}, sv.get("hover") or {}, sv.get("press") or {}
         clear = lambda col: col in ("transparent", "rgba(0, 0, 0, 0)")
-        ok = (res.get("toggle") is False and res.get("chevron") and res.get("icon") is False and c.get("size") == "12px" and not same_color(c.get("color", ""), c.get("text", ""))
+        ok = (res.get("toggle") is False and res.get("info") is False and res.get("icon") is False and c.get("size") == "12px" and not same_color(c.get("color", ""), c.get("text", ""))
               # in Ruhe: nur grauer Text und ⌄, so groß wie die Anzahl, ohne Fläche, Schatten und Trennstrich
               and rest.get("size") == c.get("size") and rest.get("weight") == "400" and same_color(rest.get("color") or "", sv.get("secC") or "x")
               and same_color(rest.get("drop") or "", sv.get("secC") or "x") and clear(rest.get("bg")) and rest.get("sh") == "none" and "gradient" not in (rest.get("line") or "")
@@ -8506,7 +8758,7 @@ def reading_checks(m, results):
               and sv.get("gap") is not None and sv["gap"] <= 6 and res.get("menu") in ("open", "showing")
               and res.get("gap", 999) <= 40)
         return ok, f"{res}"
-    check("Anhänge: Kopfzeile als leise Überschrift, „Save All“ als leiser grauer Hinweis (in Ruhe ohne Fläche, unter der Maus Kapsel mit Trennstrich) und ⌄ zum Menü; kurze Mail: Liste direkt unter dem Text", attachment_header, results)
+    check("Anhänge: ohne Zeile mit Anzahl, „Save All“ als leiser grauer Hinweis (in Ruhe ohne Fläche, unter der Maus Kapsel mit Trennstrich) und ⌄ zum Menü; kurze Mail: Liste direkt unter dem Text", attachment_header, results)
 
     def attachment_zoom():
         # kurze Text-Mail mit Anhängen: bei jeder Zoomstufe der Mailansicht steht die Anhangsliste im gleichen Abstand
@@ -13556,8 +13808,8 @@ def folder_checks(m, results):
             out.rowDraggable = [sec("Halo Gamma").draggable, sec("LOCAL").draggable];
             out.d1 = await drag(a3, sec("Halo Gamma"), sec("Halo Alpha"), false);
             out.tb1 = names(); out.shown1 = shown(); out.ordered = tree.hasAttribute("mc-accounts-ordered");
-            // danach folgt „On My Mac“ der Reihenfolge: Alpha davor
-            out.d2 = await drag(a3, sec("Halo Alpha"), sec("LOCAL"), false);
+            // „On My Mac“ bleibt dabei unten: Alpha vor Gamma
+            out.d2 = await drag(a3, sec("Halo Alpha"), sec("Halo Gamma"), false);
             out.shown2 = shown();
             // ein Ordner (kein Konto) startet weiter Thunderbirds eigenes Ziehen
             const folderRow = sec("LOCAL").querySelector(':scope > ul > li[is="folder-tree-row"]');
@@ -13592,17 +13844,17 @@ def folder_checks(m, results):
 
     def accounts_reorder_ok(res):
         mark_ok = lambda d: d and d["started"] and d["mark"][0] in ("before", "after") and d["mark"][1] not in ("none", "rgba(0, 0, 0, 0)", "")
-        ok = (res.get("before") == ["LOCAL", "Halo Alpha", "Halo Beta", "Halo Gamma"] and mark_ok(res.get("d1"))
+        ok = (res.get("before") == ["Halo Alpha", "Halo Beta", "Halo Gamma", "LOCAL"] and mark_ok(res.get("d1"))
               and (res.get("lastMark") or [None])[:3] == ["after", "2px", "0px"]
               and res.get("tb1") == ["Local Folders", "Halo Gamma", "Halo Alpha", "Halo Beta"]
-              and res.get("shown1") == ["LOCAL", "Halo Gamma", "Halo Alpha", "Halo Beta"] and res.get("ordered")
-              and res.get("shown2") == ["Halo Alpha", "LOCAL", "Halo Gamma", "Halo Beta"] and res.get("folderDrag") is not False
-              and res.get("subsBefore") == ["Halo Alpha", "Local Folders", "Halo Gamma", "Halo Beta"]
+              and res.get("shown1") == ["Halo Gamma", "Halo Alpha", "Halo Beta", "LOCAL"] and res.get("ordered")
+              and res.get("shown2") == ["Halo Alpha", "Halo Gamma", "Halo Beta", "LOCAL"] and res.get("folderDrag") is not False
+              and res.get("subsBefore") == ["Local Folders", "Halo Alpha", "Halo Gamma", "Halo Beta"]
               and res.get("draggable") == [True, True] and mark_ok(res.get("d3"))
-              and res.get("subsAfter") == res.get("tb3") == ["Halo Alpha", "Local Folders", "Halo Beta", "Halo Gamma"]
-              and res.get("shown3") == ["Halo Alpha", "LOCAL", "Halo Beta", "Halo Gamma"])
+              and res.get("subsAfter") == res.get("tb3") == ["Local Folders", "Halo Alpha", "Halo Beta", "Halo Gamma"]
+              and res.get("shown3") == ["Halo Alpha", "Halo Beta", "Halo Gamma", "LOCAL"])
         return ok, f"{res}"
-    check("Ordnerliste/Kontoeinstellungen: Konten per Ziehen umsortieren, „Lokale Ordner“ erst oben, dann in der Reihenfolge", accounts_reorder, results)
+    check("Ordnerliste/Kontoeinstellungen: Konten per Ziehen umsortieren, „Lokale Ordner“ in der Ordnerliste immer unten", accounts_reorder, results)
 
     def own_toolbar_arrangement():
         # eigene Anordnung ohne Abstandhalter vorn (GitHub-Issue #16: „Synchronisieren, Neu, Bearbeiten, Löschen,
@@ -13933,6 +14185,139 @@ def folder_checks(m, results):
         return ok, f"abweichend {bad}; {res}"
     check("App-Menü ≡ (Windows/Linux) in der Bauart unserer Menüs: Zeilen 22 px, eine Textkante ohne Symbole, Häkchen im Rand, "
           "Trennlinien wie in Menüs, Dichte als Segmentschalter, Unteransichten so hoch wie ihr Inhalt, Kopf in Schrift und Farbe der Einträge", app_menu_build, results)
+
+    def folder_reorder():
+        # Ordner per Ziehen umsortieren, wie gezeichnet und nur in der Anzeige: lokales Konto und IMAP-Konto (Testserver) mit
+        # Ordnern unter „[Gmail]“ neben eigenen Labels. Geprüft: Folge vorher und nach jedem Zug, Einfügelinie nur, wo das
+        # Ablegen wirkt, „Starred“ fest oben, Pfeiltasten-Folge, neu aufgebaute Liste, gespeicherter Platz, Zurücksetzen, und
+        # dass weder Ordner noch Befehle auf dem Server dazukommen
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        from testserver import MailServers
+        servers = MailServers()
+        for box in ("[Gmail]", "[Gmail]/Belege", "[Gmail]/Wichtig", "Projekte/Unter"):
+            servers.imap.add(box, "From: Anna Beispiel <anna@example.invalid>\nSubject: Halo Ordner\nMessage-ID: <ordner@example.invalid>\n\nText.\n")
+        for mb in servers.imap.boxes.values():
+            mb.subscribed = True
+        boxes = sorted(servers.imap.boxes)
+        try:
+            res = m.js(r"""
+              const { MailServices } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
+              const PREF = "extensions.mailcards.foldersOrdered", NONE = Ci.nsIMsgFolder.NO_SORT_VALUE, F = Ci.nsMsgFolderFlags;
+              try { MailServices.accounts.localFoldersServer; } catch { MailServices.accounts.createLocalMailAccount(); await ruhig(500); }
+              const a3 = await toMail(), ad = a3.document, tree = ad.getElementById("folderTree"), pane = a3.folderPane;
+              const local = MailServices.accounts.localFoldersServer.rootFolder, made = [], prefBefore = Services.prefs.getStringPref(PREF, "");
+              const server = MailServices.accounts.createIncomingServer("halo", "127.0.0.1", "imap");
+              server.port = %d; server.socketType = Ci.nsMsgSocketType.plain; server.authMethod = Ci.nsMsgAuthMethod.passwordCleartext;
+              server.password = "halo-test"; server.prettyName = "Halo Umsortieren"; server.doBiff = false;
+              const account = MailServices.accounts.createAccount(); account.incomingServer = server;
+              const modes = pane.activeModes, out = {};
+              try {
+                for (const n of ["Halo Nord", "Halo Ost", "Halo Sued"]) {
+                  if (!local.containsChildNamed(n)) { local.createSubfolder(n, null); await bis(() => local.containsChildNamed(n), "Ordner " + n, 4000); made.push(n); }
+                }
+                const nord = local.getChildNamed("Halo Nord");
+                if (!nord.hasSubFolders) { nord.createSubfolder("Tief", null); await bis(() => nord.hasSubFolders, "Unterordner", 4000); }
+                server.performExpand(null);
+                await bis(() => server.rootFolder.descendants.some(f => f.name == "Wichtig") && server.rootFolder.descendants.some(f => f.name == "Unter"), "IMAP-Ordner", 15000);
+                const folderOf = li => MailServices.folderLookup.getFolderForURL(li.uri);
+                const accRow = root => tree.querySelector(`:scope > li[data-mode="all"] > ul > li[data-server-key="${root.server.key}"]`);
+                const box = li => li.querySelector(":scope > .container");
+                const top = li => box(li).getBoundingClientRect().top;
+                // sichtbare Ordner direkt unter dem Konto bzw. unter „[Gmail]“, von oben nach unten
+                const rows = root => [...accRow(root).querySelectorAll('li[is="folder-tree-row"]')]
+                  .filter(li => box(li).getBoundingClientRect().height > 0 && [root, root.getChildNamed?.("[Gmail]")].includes(folderOf(li)?.parent))
+                  .sort((x, y) => top(x) - top(y));
+                // (ohne „Starred“ des Kontos, es steht immer darüber)
+                const isStar = li => li.hasAttribute("data-mc-starred-account");
+                const names = root => rows(root).filter(li => !isStar(li)).map(li => folderOf(li).name);
+                const row = (root, n) => [...accRow(root).querySelectorAll('li[is="folder-tree-row"]')].find(li => folderOf(li)?.name == n);
+                const line = () => { const e = ad.getElementById("dropIndicator"); return !!e && !e.hidden && a3.getComputedStyle(e).display != "none"; };
+                const drag = async (root, from, to, where) => {
+                  const src = row(root, from), dst = row(root, to), dt = new a3.DataTransfer();
+                  dst.scrollIntoView({ block: "center" });
+                  const r = box(dst).getBoundingClientRect(), y = where == "before" ? r.top + 2 : where == "after" ? r.bottom - 2 : r.top + r.height / 2;
+                  const ev = (type, el, cy) => { dt.dropEffect = "move"; const e = new a3.DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: dt, clientX: r.left + 40, clientY: cy }); box(el).dispatchEvent(e); return e; };
+                  const start = ev("dragstart", src, 0);
+                  if (start.defaultPrevented) return "nicht ziehbar";
+                  ev("dragover", dst, y);
+                  const shown = line(), effect = dt.dropEffect;
+                  // wie der Browser: ohne erlaubtes Ziel kein „drop“
+                  if (shown) ev("drop", dst, y);
+                  ev("dragend", src, 0); await ruhig(300);
+                  return [shown, effect];
+                };
+                const subs = root => root.descendants.map(f => f.URI).sort().join("|");
+                const probe = async (root, own, last, deep) => {
+                  if (accRow(root).classList.contains("collapsed")) { tree.expandRow(accRow(root)); await ruhig(300); }
+                  const o = { before: names(root) }, uris = subs(root), first = o.before[0];
+                  // früherer, bis dahin wirkungsloser Versuch: ändert ohne neues Umsortieren nichts
+                  const f0 = folderOf(row(root, first)); f0.userSortOrder = 900000; const touch = ad.createComment(""); tree.append(touch); await ruhig(400); touch.remove();
+                  o.legacy = names(root).join() == o.before.join(); f0.userSortOrder = NONE;
+                  const step = async (key, ...a) => { o[key] = [await drag(root, ...a), names(root)]; };
+                  await step("same", first, o.before[1], "before");
+                  await step("ownUp", own, first, "before");
+                  await step("firstDown", first, last, "after");
+                  await step("lastUp", last, own, "after");
+                  await step("deep", deep, first, "before");
+                  o.keys = tree.rows.filter(r => rows(root).includes(r) && !isStar(r)).map(r => folderOf(r).name).join() == names(root).join();
+                  o.stored = rows(root).filter(r => !isStar(r)).map(r => folderOf(r).userSortOrder);
+                  // im Ordner selbst gespeichert (Datenbank bzw. Ordner-Zwischenspeicher), nicht nur an der Zeile
+                  o.db = rows(root).filter(r => !isStar(r)).map(r => { try { return folderOf(r).msgDatabase.dBFolderInfo.getUint32Property("userSortOrder", 0); } catch (e) { return String(e.name); } });
+                  // Liste neu aufbauen wie beim Start
+                  const now = names(root).join();
+                  pane.activeModes = ["unread"]; await ruhig(300); pane.activeModes = ["all"]; await bis(() => accRow(root) && row(root, last), "Liste neu", 5000); await ruhig(600);
+                  o.rebuilt = names(root).join() == now;
+                  o.moved = subs(root) != uris;
+                  pane.clearUserSortOrder(root); await ruhig(400);
+                  o.reset = names(root).join() == o.before.join();
+                  return o;
+                };
+                // Liste neu aufbauen: Zeilen, die früheren Prüfungen Kennzeichen wie „Posteingang“ verdankten, stehen sonst noch an
+                // ihrem alten Platz, und nach dem Zurücksetzen gälte die übliche Folge statt der von vorher
+                pane.activeModes = ["unread"]; await ruhig(300);
+                pane.activeModes = ["all"]; await bis(() => accRow(server.rootFolder) && row(server.rootFolder, "Wichtig") && row(local, "Halo Sued"), "Zeilen", 8000); await ruhig(500);
+                out.local = await probe(local, "Halo Sued", names(local).at(-1) == "Halo Sued" ? "Halo Ost" : names(local).at(-1), "Tief");
+                // („Projekte“ steht aufgeklappt zuletzt: unter einer aufgeklappten Zeile gibt es wie in Thunderbird kein „danach“)
+                out.imap = await probe(server.rootFolder, "Belege", "Wichtig", "Unter");
+                // „Starred“ des Kontos: nicht ziehbar, darüber keine Linie, darunter schon
+                const star = await bis(() => rows(server.rootFolder).find(isStar), "Starred im Konto", 5000), starName = folderOf(star).name, first = names(server.rootFolder)[0];
+                out.star = { drag: await drag(server.rootFolder, starName, first, "after"), above: await drag(server.rootFolder, "Belege", starName, "before"),
+                             below: await drag(server.rootFolder, "Belege", starName, "after"), top: isStar(rows(server.rootFolder)[0]), order: names(server.rootFolder) };
+                pane.clearUserSortOrder(server.rootFolder);
+                out.pref = Services.prefs.getStringPref(PREF, "") == prefBefore;
+                return out;
+              } finally {
+                pane.activeModes = modes;
+                Services.prefs.setStringPref(PREF, prefBefore);
+                try { MailServices.accounts.removeAccount(account, true); } catch {}
+                for (const n of made) { try { local.propagateDelete(local.getChildNamed(n), true); } catch {} }
+                await ruhig(300);
+              }""" % servers.imap_port)
+            log = [x for x in servers.imap.log if re.search(r"^\S+ (RENAME|DELETE)\b", x, re.I)]
+            after = sorted(servers.imap.boxes)
+        finally:
+            servers.close()
+
+        def account_ok(o, own, last):
+            want = list(o["before"])
+            first = want[0]
+            ok = o["legacy"] and o["same"] == [[False, "none"], want]
+            want = [own] + [n for n in want if n != own]
+            ok = ok and o["ownUp"] == [[True, "move"], want]
+            want.remove(first)
+            want.insert(want.index(last) + 1, first)
+            ok = ok and o["firstDown"] == [[True, "move"], want]
+            want.remove(last)
+            want.insert(1, last)
+            ok = ok and o["lastUp"] == [[True, "move"], want] and o["deep"] == [[False, "none"], want]
+            return (ok and o["keys"] and o["stored"] == sorted(set(o["stored"])) == o["db"] and o["rebuilt"] and not o["moved"] and o["reset"])
+        lo, im, st = res["local"], res["imap"], res["star"]
+        last_local = "Halo Ost" if lo["before"][-1] == "Halo Sued" else lo["before"][-1]
+        ok = (account_ok(lo, "Halo Sued", last_local) and account_ok(im, "Belege", "Wichtig")
+              and st["drag"] == "nicht ziehbar" and st["above"] == [False, "none"] and st["below"] == [True, "move"] and st["top"] and st["order"][0] == "Belege"
+              and res["pref"] and not log and after == boxes)
+        return ok, f"Server {log} {after == boxes}; {res}"
+    check("Ordnerliste: Ordner per Ziehen umsortieren (lokal, IMAP und unter „[Gmail]“ neben Labels) nur in der Anzeige, nie auf dem Server verschoben; Einfügelinie nur, wo es wirkt, „Starred“ fest oben, Zurücksetzen bringt die übliche Folge", folder_reorder, results)
 
     def starred_scope_gmail():
         # „Markiert“: bei Gmail nur „[Gmail]/Alle Nachrichten“ durchsuchen (jede Mail einmal), sonst fand der Suchordner
@@ -18838,8 +19223,8 @@ def calendar_checks(m, results):
     def month_few_weeks_day_on_top():
         # GitHub #94 (Board Uvuaw, ändert Variante A vom 17.11.2026 nur für zwei bis vier Wochen): ein Tag von außen
         # (Minikalender/goToDate, goToDay wie Suche und Öffnen, „Today“) zeigt bei 2–4 Wochen seine Woche oben und ist
-        # gewählt; ab fünf Wochen (auch Vorgabe sechs) bleibt die Woche des Monatsersten oben; Pfeile springen um einen
-        # Monat mit der Woche des Ersten oben; „vergangene Wochen“ zählt nicht; Wochenbeginn Sonntag und Montag
+        # gewählt; ab fünf Wochen (auch Vorgabe sechs) bleibt die Woche des Monatsersten oben; Pfeile gehen bei 2–4 Wochen
+        # um die gezeigten Wochen (GitHub #96), ab fünf um einen Monat mit der Woche des Ersten oben; „vergangene Wochen“ zählt nicht; Wochenbeginn Sonntag und Montag
         res = m.js(CAL_CHECK_JS + r"""
           await toCalendar();
           const mv = d.getElementById("multiweek-view").wrappedJSObject || d.getElementById("multiweek-view");
@@ -18866,10 +19251,12 @@ def calendar_checks(m, results):
                 r.mini = [iso(mv.rangeStartDate) == oben(n, tag("20270128")), iso(mv.selectedDay) == "2027-1-28"];
                 mv.goToDay(tag("20270130")); await ruhig(700);
                 r.go = [iso(mv.rangeStartDate) == oben(n, tag("20270130")), iso(mv.selectedDay) == "2027-1-30"];
+                // bis vier Wochen: von der Woche des 30.1. um n Wochen weiter und zurück; sonst Februar bzw. Januar
+                const um = k => { const t = tag("20270130"); t.day += 7 * k; return wk(t); };
                 d.getElementById("nextViewButton").click(); await ruhig(700);
-                r.next = iso(mv.rangeStartDate) == wk(tag("20270201"));
+                r.next = iso(mv.rangeStartDate) == (n <= 4 ? um(n) : wk(tag("20270201")));
                 d.getElementById("previousViewButton").click(); await ruhig(700);
-                r.prev = iso(mv.rangeStartDate) == wk(tag("20270101"));
+                r.prev = iso(mv.rangeStartDate) == (n <= 4 ? um(0) : wk(tag("20270101")));
                 d.getElementById("calendar_view_today_command").doCommand(); await ruhig(700);
                 const heute = cal.dtz.now(); heute.isDate = true;
                 r.today = [iso(mv.rangeStartDate) == oben(n, heute), iso(mv.selectedDay) == iso(heute)];
@@ -18886,7 +19273,57 @@ def calendar_checks(m, results):
                          and r.get("next") is True and r.get("prev") is True and r.get("today") == [True, True])
         ok = len(res) == 10 and all(gut(r) for r in res.values())
         return ok, f"{res}"
-    check("Kalender: Month mit zwei bis vier Wochen zeigt die Woche des gewählten Tages oben (Minikalender, goToDay, Today), ab fünf Wochen die Woche des Ersten; Pfeile je Monat; Wochenbeginn Sonntag und Montag (GitHub #94)", month_few_weeks_day_on_top, results)
+    check("Kalender: Month mit zwei bis vier Wochen zeigt die Woche des gewählten Tages oben (Minikalender, goToDay, Today), ab fünf Wochen die Woche des Ersten und Pfeile je Monat; Wochenbeginn Sonntag und Montag (GitHub #94)", month_few_weeks_day_on_top, results)
+
+    def month_few_weeks_arrows():
+        # GitHub #96: bei 2–4 gezeigten Wochen gehen die Pfeile um genau diese Wochen ab der obersten sichtbaren, der
+        # gewählte Tag um dieselbe Zahl mit – vor und zurück über den Jahreswechsel und nach „Today“ (keine Woche wird
+        # übersprungen); bei sechs Wochen weiter je Monat
+        res = m.js(CAL_CHECK_JS + r"""
+          await toCalendar();
+          const mv = d.getElementById("multiweek-view").wrappedJSObject || d.getElementById("multiweek-view");
+          const iso = dt => dt ? `${dt.year}-${dt.month + 1}-${dt.day}` : null;
+          const P = Services.prefs;
+          const merk = k => P.prefHasUserValue(k) ? P.getIntPref(k) : null;
+          const zurueck = (k, v) => v === null ? P.clearUserPref(k) : P.setIntPref(k, v);
+          const was = { weeks: merk("calendar.weeks.inview"), start: merk("calendar.week.start") };
+          const tag = s => { const t = cal.createDateTime(s); t.isDate = true; return t; };
+          const plus = (dt, k) => { const t = dt.clone(); t.isDate = true; t.day += 7 * k; return t; };
+          const lage = () => [iso(mv.rangeStartDate), iso(mv.selectedDay)];
+          const klick = async id => { d.getElementById(id).click(); await ruhig(700); return lage(); };
+          const out = {};
+          try {
+            d.getElementById("calTabMonth").click(); await ruhig(800);
+            P.setIntPref("calendar.week.start", 1); await ruhig(400);
+            for (const n of [2, 3, 4]) {
+              P.setIntPref("calendar.weeks.inview", n);
+              await bis(() => mv.weeksInView == n, n + " Wochen", 4000); await ruhig(500);
+              const r = {};
+              mv.goToDay(tag("20261230")); await ruhig(700);
+              const top = mv.rangeStartDate.clone(), sel = tag("20261230");
+              r.next = [await klick("nextViewButton"), [iso(plus(top, n)), iso(plus(sel, n))]];
+              r.back = [await klick("previousViewButton"), [iso(top), iso(sel)]];
+              r.back2 = [await klick("previousViewButton"), [iso(plus(top, -n)), iso(plus(sel, -n))]];
+              d.getElementById("calendar_view_today_command").doCommand(); await ruhig(700);
+              const h = mv.rangeStartDate.clone(), hs = mv.selectedDay.clone();
+              r.today = [await klick("previousViewButton"), [iso(plus(h, -n)), iso(plus(hs, -n))]];
+              out[n] = r;
+            }
+            P.setIntPref("calendar.weeks.inview", 6);
+            await bis(() => mv.weeksInView == 6, "6 Wochen", 4000); await ruhig(500);
+            mv.goToDay(tag("20261215")); await ruhig(700);
+            const erster = s => iso(cal.weekInfoService.getStartOfWeek(tag(s)));
+            out[6] = { next: [await klick("nextViewButton"), [erster("20270101"), "2027-1-15"]],
+                       back: [await klick("previousViewButton"), [erster("20261201"), "2026-12-15"]] };
+          } finally {
+            zurueck("calendar.weeks.inview", was.weeks); zurueck("calendar.week.start", was.start);
+            await ruhig(500);
+            d.getElementById("calendar_week-view_command").doCommand(); await ruhig(400);
+          }
+          return out;""")
+        ok = len(res) == 4 and all(r and all(ist == soll for ist, soll in r.values()) for r in res.values())
+        return ok, f"{res}"
+    check("Kalender: Pfeile bei zwei bis vier Wochen gehen um die gezeigten Wochen, auch über den Jahreswechsel und nach Today, bei sechs Wochen je Monat (GitHub #96)", month_few_weeks_arrows, results)
 
     def cal_prefs_fixed():
         # Einstellungen › Kalender: „Events and Tasks“ und „New Calendar Event Dialog (EXPERIMENTAL)“ entfallen
@@ -20628,7 +21065,7 @@ def calendar_checks(m, results):
         f, e = res.get("full") or {}, res.get("empty") or {}
         vals = {r[0]: r[2] for r in f.get("rows", [])}
         order = [r[0] for r in f.get("rows", [])]
-        ok = (f.get("heads") == ["Date & Time", "Organisation", "Place", "Attachments"]
+        ok = (f.get("heads") == ["Date & Time", "Organization", "Place", "Attachments"]
               and order == ["calendar", "clock", "sun", "repeat", "bell", "list", "tag", "lock", "star", "status", "location", "attach-add"]
               and res.get("series") == "Every week" and vals.get("repeat") == "None" and vals.get("bell") == "1 hour before" and vals.get("tag") == "Kunden"
               and vals.get("lock") == "Public" and vals.get("star") == "High" and vals.get("location") == "Wien"
@@ -20683,7 +21120,7 @@ def calendar_checks(m, results):
             out.prog = await menuPick("status", "Completed") && await saw(x => x.isCompleted); out.done = saved.isCompleted;
             out.back = await menuPick("status", "In Progress") && await saw(x => !x.isCompleted && x.status == "IN-PROCESS")
               ? [saved.isCompleted, saved.status, saved.percentComplete] : null;
-            out.cancel = await menuPick("status", "Cancelled") && await saw(x => x.status == "CANCELLED" && !x.isCompleted);
+            out.cancel = await menuPick("status", "Canceled") && await saw(x => x.status == "CANCELLED" && !x.isCompleted);
             // Status „Open“: geschrieben wird NEEDS-ACTION, nie STATUS:NONE
             out.open = await menuPick("status", "Open") && await saw(x => x.status == "NEEDS-ACTION");
             out.openStatus = saved.status;
@@ -20759,7 +21196,7 @@ def calendar_checks(m, results):
           return out;""")
         sc = res.get("scroll") or {}
         ok = (res.get("titleAlign") == ["start", "start"] and res.get("editable") and res.get("prio") and res.get("prioSaved") == 9 and res.get("prog") and res.get("done") is True
-              and res.get("noBar") and res.get("stageMenu") == [["Open", "mc-stage-0"], ["In Progress", "mc-stage-1"], ["Completed", "mc-stage-2"], ["Cancelled", "mc-stage-3"]]
+              and res.get("noBar") and res.get("stageMenu") == [["Open", "mc-stage-0"], ["In Progress", "mc-stage-1"], ["Completed", "mc-stage-2"], ["Canceled", "mc-stage-3"]]
               and res.get("back") == [False, "IN-PROCESS", 50] and res.get("cancel") is True and res.get("open") is True and res.get("rep") and res.get("repSaved") and res.get("repOff")
               and res.get("locInput") and res.get("loc") == "Graz" and res.get("dueGone")
               and res.get("dueEdit") == {"date": True, "time": True, "input": False, "panel": True} and res.get("panelClosed")
@@ -23249,7 +23686,8 @@ def server_checks(m, results):
               const shownRow = fo => { const r = rowOf(fo); return !!r && r.getBoundingClientRect().height > 0; };
               const trash = local.getFolderWithFlags(Ci.nsMsgFolderFlags.Trash), outbox = local.getFolderWithFlags(Ci.nsMsgFolderFlags.Queue);
               const expect = fo => !!fo && (fo.hasSubFolders || fo.getTotalMessages(false) > 0);
-              out.special = { trash: [shownRow(trash), expect(trash)], outbox: [shownRow(outbox), expect(outbox)] };
+              // der Postausgang steht nie unter „On My Mac“ (nur unter den Favoriten)
+              out.special = { trash: [shownRow(trash), expect(trash)], outbox: [shownRow(outbox), false] };
               if (trash && !trash.getTotalMessages(false)) {
                 trash.QueryInterface(Ci.nsIMsgLocalMailFolder).addMessage("From - Thu Nov 05 10:00:00 2026\r\nFrom: Anna Beispiel <anna@example.invalid>\r\nSubject: Halo Papierkorb\r\nDate: Thu, 05 Nov 2026 10:00:00 +0100\r\nMessage-ID: <halo-trash@example.invalid>\r\n\r\nweg\r\n");
                 await bis(() => shownRow(trash), "Papierkorb mit Mail sichtbar", 4000).catch(() => {});
@@ -23287,7 +23725,7 @@ def server_checks(m, results):
                   and res.get("menuOpened") is True and res.get("hideItem") is False and res.get("startPref") is False
                   and res.get("oldPref") is True)
             return ok, f"{res}"
-        check("Ordnerliste: „On My Mac“ ganz ausgeblendet, solange die lokalen Ordner leer sind, Papierkorb und Postausgang darin nur mit Inhalt; "
+        check("Ordnerliste: „On My Mac“ ganz ausgeblendet, solange die lokalen Ordner leer sind, Papierkorb darin nur mit Inhalt, Postausgang nie; "
               "mit Inhalt immer da wie Apple Mail (kein Ausblenden im Kontextmenü, alte Einstellung wirkungslos)", local_hidden, results)
 
         def get_new():
@@ -27904,6 +28342,66 @@ def run_checks(m, version, profile, results):
         return ok, f"{res}"
     check("Begrüßung: Stadt gewählt, dann „Not now“ – Wetter aus und Ort leer ohne Ortung und ohne Abruf", welcome_weather_not_now, results)
 
+    def welcome_weather_fast_switch():
+        # Begrüßung Seite 2, schneller Wechsel – A: „My Location“, während der (hier angehaltenen) Ortung „City …“, Feld
+        # leer, Continue; danach kommt das Ergebnis der Ortung: Wetter aus, Ort leer, kein Abruf. B: „City …“,
+        # Buchstaben tippen, sofort „Not now“: nach 400 ms keine Liste und kein Abruf
+        res = m.js(WELCOME_HILFEN + r"""
+          const P = "extensions.mailcards.";
+          const KEYS = ["weather", "weatherPlace", "weatherState"];
+          for (const k of KEYS) Services.prefs.clearUserPref(P + k);
+          Cu.evalInSandbox(`globalThis.__mcRealFetch = fetchWithTimeout; globalThis.__mcFetches = 0;
+            globalThis.__mcRealLocate = Weather.locate; globalThis.__mcLocates = 0;
+            globalThis.__mcGate = new Promise(r => { globalThis.__mcFree = r; });
+            Weather.locate = async () => { __mcLocates++; await __mcGate; return { lat: 47.07, lon: 15.44 }; };
+            fetchWithTimeout = async (win, url) => { __mcFetches++;
+              const body = url.includes("geocoding") ? { results: [{ name: "Wien", country: "Österreich", latitude: 48.20849, longitude: 16.37208 }] }
+                : { current: { weather_code: 1, is_day: 1, temperature_2m: 12.3 } };
+              return { ok: true, status: 200, text: async () => JSON.stringify(body) }; };`, g);
+          const out = {};
+          try {
+            const hw = await oeffne();
+            if (!hw) return { window: false };
+            const hd = hw.document, $ = id => hd.getElementById(id);
+            const fetches = () => Cu.evalInSandbox("__mcFetches", g);
+            const gespeichert = () => ({ on: Services.prefs.getBoolPref(P + "weather", false), place: Services.prefs.getStringPref(P + "weatherPlace", "") });
+            $("primary").click(); await seite(hw, 1);
+            zeile(hw, "weather-group", "here").click();
+            await until(() => Cu.evalInSandbox("__mcLocates", g) >= 1, 3000);
+            out.locating = { locates: Cu.evalInSandbox("__mcLocates", g), status: $("weather-status").textContent };
+            zeile(hw, "weather-group", "city").click(); await ruhig(200);
+            out.field = { hidden: $("city-input").hidden, value: $("city-input").value };
+            $("primary").click(); out.next = await seite(hw, 2);
+            Cu.evalInSandbox("__mcFree();", g); await ruhig(800);
+            out.a = { ...gespeichert(), fetches: fetches() };
+            $("secondary").click(); await seite(hw, 1);
+            zeile(hw, "weather-group", "city").click(); await ruhig(200);
+            const vor = fetches();
+            const city = $("city-input"); city.value = "Wi"; city.dispatchEvent(new hw.Event("input"));
+            zeile(hw, "weather-group", "off").click();
+            await new Promise(r => hw.setTimeout(r, 400)); // fest: länger als die Wartezeit der Vorschläge (250 ms)
+            await ruhig(200);
+            out.b = { checked: gewaehlt(hw, "weather-group"), ...gespeichert(), hidden: $("suggest").hidden,
+                      items: $("suggest").children.length, vor, nach: fetches() };
+            hw.close();
+          } finally {
+            Cu.evalInSandbox("__mcFree(); fetchWithTimeout = __mcRealFetch; Weather.locate = __mcRealLocate;", g);
+            welcomeWin()?.close();
+            for (const k of KEYS) Services.prefs.clearUserPref(P + k);
+          }
+          return out;""")
+        if res.get("window") is False:
+            return False, f"{res}"
+        lc, fd, a, b = (res.get(k) or {} for k in ("locating", "field", "a", "b"))
+        ok = ((lc.get("locates") or 0) >= 1 and lc.get("status") == "Locating …"
+              and fd.get("hidden") is False and fd.get("value") == "" and res.get("next")
+              and a.get("on") is False and a.get("place") == "" and a.get("fetches") == 0
+              and b.get("checked") == "off" and b.get("on") is False and b.get("hidden") and b.get("items") == 0
+              and b.get("vor") is not None and b.get("vor") == b.get("nach"))
+        return ok, f"{res}"
+    check("Begrüßung: schneller Wechsel – „City …“ während der Ortung, dann leer Continue: Wetter aus ohne Abruf; "
+          "getippt und sofort „Not now“: keine Liste, kein Abruf", welcome_weather_fast_switch, results)
+
     def welcome_double_click():
         # Begrüßung: Klicksperre 0,5 s nur für die Maus – Doppelklick auf „Back“ auf Seite 2 landet auf Seite 1 und schließt
         # das Fenster nicht (der zweite Klick träfe „Skip“), Doppelklick auf „Continue“ auf Seite 3 landet auf Seite 4 und
@@ -29405,6 +29903,40 @@ def run_checks(m, version, profile, results):
         return ok, f"{res}"
     check("Schnellfenster: natürliche Eingabe („morgen 12:30 für 90 min“, „morgen für 2h“ nicht ganztägig)", natural, results)
 
+    def quick_dst_end():
+        # Zone New York, Umstellung am 14.3.2027 (02:00 → 03:00): Beginn 02:30, Ende 03:30 bleibt 03:30 (nicht 04:30)
+        res = m.js("""
+          const PREF = "extensions.mailcards.timezoneSupport", RECENT = "calendar.timezone.recent", NY = "America/New_York";
+          const merk = () => Services.prefs.prefHasUserValue(PREF) ? Services.prefs.getBoolPref(PREF) : null;
+          const had = merk(), recent = Services.prefs.prefHasUserValue(RECENT) ? Services.prefs.getStringPref(RECENT) : null;
+          const title = "Halo Umstellung Ende";
+          let p;
+          try {
+            Services.prefs.setBoolPref(PREF, true);
+            cal.dtz.saveRecentTimezone(NY);
+            await toCalendar();
+            const li = [...d.querySelectorAll('#unifiedToolbarContent li[item-id="new-event"]')].find(l => l.getBoundingClientRect().width);
+            li.querySelector("button").click();
+            p = await bis(() => { const q = d.getElementById("mcQuickPanel"); return q?.state == "open" && q.__mc && q; }, "Schnellfenster offen", 5000);
+            const f = p.__mc, set = (el, v) => { el.value = v; el.dispatchEvent(new w.Event("change", { bubbles: true })); };
+            set(f.calendar, testCalendar().id);
+            f.title.value = title; f.title.dispatchEvent(new w.Event("input", { bubbles: true }));
+            f.summary.click(); await ruhig(500);
+            f.startDate.value = f.endDate.value = "2027-03-14"; f.startTime.value = "02:30"; f.endTime.value = "03:30";
+            set(f.timezone, NY);
+            p.hidePopup();
+            for (let i = 0; i < 100 && !(await items(title)).length; i++) await wait(100);
+            const it = (await items(title))[0];
+            return it && [it.startDate.timezone.tzid, it.startDate.hour, it.startDate.minute, it.endDate.hour, it.endDate.minute];
+          } finally {
+            if (p && p.state != "closed") p.__mcDiscard();
+            for (const it of await items(title)) await testCalendar().deleteItem(it);
+            if (had === null) Services.prefs.clearUserPref(PREF); else Services.prefs.setBoolPref(PREF, had);
+            if (recent === null) Services.prefs.clearUserPref(RECENT); else Services.prefs.setStringPref(RECENT, recent);
+          }""")
+        return res == ["America/New_York", 2, 30, 3, 30], f"{res}"
+    check("Schnellfenster: Zeitzone New York zur Zeitumstellung, 02:30 bis 03:30 endet um 03:30", quick_dst_end, results)
+
     def quick_custom():
         # „Custom…“ bei der Wiederholung öffnet Thunderbirds Dialog (hier nachgestellt: er würde das Skript blockieren), bei der
         # Erinnerung das eigene Popover (Board RSn_4, Soll 2); die Regel bzw. die Erinnerung kommen im Termin an, der Text steht in der Auswahl; Abbrechen lässt die
@@ -30229,6 +30761,34 @@ def run_checks(m, version, profile, results):
           return [builtin, custom, label?.getAttribute("data-mc-emoji") || null];""")
         return res == ["🎂", "⚽", "🎂"], f"eingebaut {res[0]}, eigenes Stichwort {res[1]}, wieder {res[2]}"
     check("Emoji vor Termintitel", emoji, results)
+
+    def emoji_off():
+        # GitHub #97: eigenes Stichwort ohne Symbol („airport =“ bzw. „airport:“) – der Termin bekommt kein Emoji, auch
+        # kein vordefiniertes; mit Symbol gilt das Symbol, ohne eigene Zeile das vordefinierte; wirkt sofort
+        res = m.js("""
+          const { CalEvent } = ChromeUtils.importESModule("resource:///modules/CalEvent.sys.mjs");
+          const PREF = "extensions.mailcards.emojiCustom";
+          const e = new CalEvent(); e.title = "Airport Abschaltprobe";
+          const s = cal.dtz.now(); s.hour = 13; s.minute = 0; const en = s.clone(); en.hour = 14;
+          e.startDate = s; e.endDate = en; const item = await testCalendar().addItem(e);
+          const out = [];
+          try {
+            await toCalendar(); w.switchToView("week");
+            const find = () => [...d.querySelectorAll("#view-box .event-name-label")].find(l => /Abschaltprobe/.test(l.textContent));
+            const zeigt = async want => { await until(() => find() && find().getAttribute("data-mc-emoji") === want, 3000);
+              out.push(find() ? find().getAttribute("data-mc-emoji") : "fehlt"); };
+            await zeigt("\u2708\ufe0f");
+            Services.prefs.setStringPref(PREF, "airport ="); await zeigt(null);
+            Services.prefs.setStringPref(PREF, "airport = \u26bd"); await zeigt("\u26bd");
+            Services.prefs.setStringPref(PREF, "airport:"); await zeigt(null);
+            Services.prefs.clearUserPref(PREF); await zeigt("\u2708\ufe0f");
+          } finally {
+            Services.prefs.clearUserPref(PREF);
+            await testCalendar().deleteItem(item);
+          }
+          return out;""")
+        return res == ["✈️", None, "⚽", None, "✈️"], f"{res}"
+    check("Kalender: eigenes Stichwort ohne Symbol („airport =“, „airport:“) nimmt dem Termin das Emoji sofort, mit Symbol gilt das Symbol (GitHub #97)", emoji_off, results)
 
     def emoji_symbol():
         # GitHub #82: eigenes Stichwort mit einfarbigem Symbol statt Emoji – „= Dr“
@@ -31306,18 +31866,22 @@ def run_checks(m, version, profile, results):
           const { ExtensionParent } = ChromeUtils.importESModule("resource://gre/modules/ExtensionParent.sys.mjs");
           const g = ExtensionParent.GlobalManager.getExtension("%s").experimentAPIManager.global;
           const f = Cu.evalInSandbox("appleListDate", g); const now = new Date(2026, 9, 20, 15, 0);
-          return { today: f(new Date(2026, 9, 20, 10, 15).getTime(), now), yesterday: f(new Date(2026, 9, 19, 10, 15).getTime(), now),
+          const kurz = d => new Services.intl.DateTimeFormat(undefined, { dateStyle: "short" }).format(d) + ", "
+            + new Services.intl.DateTimeFormat(undefined, { timeStyle: "short" }).format(d);
+          return { uhr: new Services.intl.DateTimeFormat(undefined, { timeStyle: "short" }).format(new Date(2026, 9, 20, 10, 15)),
+                   want: { tomorrow: kurz(new Date(2026, 9, 21, 10, 15)), nextYear: kurz(new Date(2027, 2, 1, 10, 15)), older: kurz(new Date(2026, 9, 17, 10, 15)) },
+                   today: f(new Date(2026, 9, 20, 10, 15).getTime(), now), yesterday: f(new Date(2026, 9, 19, 10, 15).getTime(), now),
                    tomorrow: f(new Date(2026, 9, 21, 10, 15).getTime(), now),
                    nextYear: f(new Date(2027, 2, 1, 10, 15).getTime(), now), older: f(new Date(2026, 9, 17, 10, 15).getTime(), now) };''' % ADDON_ID)
-        # immer mit Uhrzeit: „Today, 10:15“, „Yesterday, 10:15“, älter „17.10.2026, 10:15“ (Format des Systems)
+        # heute nur „10:15“, „Yesterday, 10:15“, älter „17.10.26, 10:15“ (Format des Systems)
         has_time = lambda v: re.search(r"10[:.]15", v or "") is not None
-        ok = (res["today"].startswith("Today, ") and "2026" not in res["today"] and res["yesterday"].startswith("Yesterday, ")
-              and "2026" in res["tomorrow"] and "21" in res["tomorrow"] and "2027" in res["nextYear"] and "2026" in res["older"]
+        ok = (res["today"] == res["uhr"] and res["yesterday"].startswith("Yesterday, ")
+              and all(res[k] == res["want"][k] for k in ("tomorrow", "nextYear", "older"))
               and all(has_time(res[k]) for k in ("today", "yesterday", "tomorrow", "older"))
               # Datum und Uhrzeit mit Komma, nie „at“ dazwischen (Englisch bei gemeinsamer Formatierung)
               and all(" at " not in res[k] and re.search(r", 10[:.]15", res[k]) for k in ("tomorrow", "nextYear", "older")))
         return ok, f"{res}"
-    check("Mailliste: Datum immer mit Uhrzeit („Today, …“, „Yesterday, …“, älter mit Datum und Komma statt „at“), in der Zukunft das ganze Datum", list_date_future, results)
+    check("Mailliste: Datum wie Apple Mail (heute nur die Uhrzeit, „Yesterday, …“, älter kurz mit Komma statt „at“), in der Zukunft das Datum", list_date_future, results)
 
     def smart_folder_names():
         # Favoriten: nur das Postfach je Konto unter „Alle Eingänge“ heißt wie das Konto –
@@ -32069,7 +32633,7 @@ def run_checks(m, version, profile, results):
     check("Schrift: Thunderbirds Schriftgröße vergrößert Mailliste (Karten samt Höhe), Ordnerliste und Titel mit, Standard wie vorher", ui_font_size, results)
 
     def card_sender_date():
-        # Absender nur als Adresse → Name aus der Domain; Datum vor gestern ganz;
+        # Absender nur als Adresse → Name aus der Domain; Datum vor gestern kurz mit Uhrzeit;
         # kompakte Dichte: Abstand oben und unten gleich (früher unten ~10 px mehr)
         res = m.js('''
           const { MailServices } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
@@ -32099,12 +32663,12 @@ def run_checks(m, version, profile, results):
           const md = a3.messageBrowser.contentWindow.document;
           await until(() => md.querySelector("#fromRecipient0 .recipient-single-line")?.textContent == "Amazon", 5000);
           const header = md.querySelector("#fromRecipient0 .recipient-single-line")?.textContent;
-          return { cards: out, header };''')
+          return { cards: out, header, want: new Services.intl.DateTimeFormat(undefined, { dateStyle: "short" }).format(new Date(2026, 0, 5, 10)) + ", " };''')
         if res.get("diag"):
             return False, f"keine Karte mit Vorschau – Diagnose {res}"
-        ok = res["header"] == "Amazon" and all(v["sender"] == "Amazon" and "2026" in v["date"] and 0 <= v["bottom"] - v["top"] <= 3 and abs(v["dot"]) <= 2 for v in res["cards"].values())
+        ok = res["header"] == "Amazon" and all(v["sender"] == "Amazon" and v["date"].startswith(res["want"]) and 0 <= v["bottom"] - v["top"] <= 3 and abs(v["dot"]) <= 2 for v in res["cards"].values())
         return ok, f"{res}"
-    check("Mailkarte und Mailkopf: Absendername aus der Domain, ganzes Datum, Abstände oben/unten gleich", card_sender_date, results)
+    check("Mailkarte und Mailkopf: Absendername aus der Domain, kurzes Datum, Abstände oben/unten gleich", card_sender_date, results)
 
     maillist_checks(m, results)
     scrollbar_checks(m, results)
@@ -34346,6 +34910,36 @@ def run_checks(m, version, profile, results):
           return out;''')
         return res["open"] and res["none"] and res["width"] == 0, f"{res}"
     check("Today-Pane aus: keine Fläche rechts neben dem Knopf", today_closed, results)
+
+    def list_gap_after_sidebar():
+        # Today-Pane offen (die Mail hat nur ihre Mindestbreite), Seitenleiste aus und ein, Today-Pane zu: Die Mail bekommt
+        # den Platz zurück, neben der Mailliste bleibt keine Lücke. Vorher blieb die Mail schmal, weil die Bewegung der
+        # Seitenleiste die Rastervariable am Teiler vorbei schreibt und der Teiler seine alte Breite für gesetzt hielt
+        # (Lücke 263 px, aufgefallen in „Trennlinien in der Toolbar-Zeile …“). Stellt alles selbst her
+        res = m.js(MAILLIST_JS + r"""await showFolder(); if (w.windowState != w.STATE_NORMAL) { w.restore(); await ruhig(500); }
+          const old = [w.outerWidth, w.outerHeight], tp = w.TodayPane.isVisible, sp = ad.getElementById("messagePaneSplitter");
+          const today = async on => { if (w.TodayPane.isVisible == on) return; d.getElementById("calendar_toggle_todaypane_command").doCommand();
+            await bis(() => w.TodayPane.isVisible == on && !d.getElementById("today-pane-panel").__mcAnimating, "Today-Pane " + (on ? "da" : "zu"), 4000); await ruhig(1000); };
+          const side = async on => { if (!w.gSpacesToolbar.isHidden == on) return; d.getElementById("spacesPinnedButton").click();
+            await bis(() => !w.gSpacesToolbar.isHidden == on && !w.__mcSpacesAnimating && !a3.__mcAnimating, "Seitenleiste " + (on ? "da" : "aus"), 4000); await ruhig(800); };
+          const mass = () => { const l = ad.getElementById("threadPane").getBoundingClientRect(), p = ad.getElementById("messagePane").getBoundingClientRect();
+            return { liste: Math.round(l.width), mail: Math.round(p.width), luecke: Math.round((p.left - l.right) * 10) / 10,
+              teiler: sp.width, raster: sp.parentNode.style.getPropertyValue("--messagePaneSplitter-width") }; };
+          try {
+            await groesse(1500, 900, 800); await side(true); await today(false);
+            // der Teiler kennt die Breite der Mail, wie nach dem Ziehen der Trennlinie
+            sp.width = Math.round(ad.getElementById("messagePane").getBoundingClientRect().width); await ruhig(500);
+            const out = { vorher: mass() };
+            await today(true); out.today = mass();
+            await side(false); await side(true); out.seite = mass();
+            await today(false); out.nachher = mass();
+            return out;
+          } finally { await side(true); await today(tp); await groesse(old[0], old[1], 800); }""")
+        v, n = res["vorher"], res["nachher"]
+        ok = (v["mail"] > 0 and v["luecke"] <= 2 and n["luecke"] <= 2
+              and abs(n["liste"] - v["liste"]) <= 1 and abs(n["mail"] - v["mail"]) <= 1)
+        return ok, f"{res}"
+    check("Mailliste: Seitenleiste bei offener Today-Pane aus- und eingeblendet, danach Today-Pane zu – keine Lücke neben der Liste, Liste und Mail so breit wie vorher", list_gap_after_sidebar, results)
 
     def toolbar_row_splitters():
         # Trennlinien in der Toolbar-Zeile (Seitenleiste, Mailliste, Kontaktliste, Today-Pane): der Zeiger zeigt dort den
@@ -41503,7 +42097,7 @@ Neu
             await pick();
             const doneRow = await until(() => row("done"), 3000);
             out.doneRow = doneRow ? [doneRow.querySelector(".mc-ti-label").textContent, doneRow.querySelector(".mc-ti-value").hasAttribute("data-none")] : null;
-            await menuPick(row("status"), "Cancelled");
+            await menuPick(row("status"), "Canceled");
             out.cancelled = !!(await spaeter(async () => (await cur())?.status == "CANCELLED"));
             await pick();
             out.doneGone = await until(() => row("status") && !row("done"), 3000);
@@ -41556,7 +42150,7 @@ Neu
             and a["det"] and b["det"] and abs(a["det"][0] - b["det"][0]) <= 1 and b["det"][1] <= b["inner"] + 1
         ok = (same(ne, nf) and same(ne, nx) and res.get("narrowRows") == [True, True]
               and res.get("allDayBefore") is False and res.get("allDay") and res.get("allDayShown")
-              and res.get("statusMenu") == ["Open", "In Progress", "Completed", "Cancelled"] and res.get("completed")
+              and res.get("statusMenu") == ["Open", "In Progress", "Completed", "Canceled"] and res.get("completed")
               and res.get("doneRow") == ["Completed On", False] and res.get("cancelled") and res.get("doneGone")
               and res.get("attach") == "example.org/plan.pdf" and res.get("addLink") == "Add Link…" and res.get("attachGone")
               and res.get("edit") == ["on", True, ["bold", "italic", "underline", "insertUnorderedList", "insertOrderedList", "createLink"]]
@@ -42044,7 +42638,7 @@ Neu
             d.querySelector('#mcTaskInfo .mc-ti-row[data-icon="status"] .mc-ti-value').click();
             const p = await bis(() => { const x = d.getElementById("mcTaskInfoMenu"); return x?.state == "open" ? x : null; }, "Menü Status", 3000);
             out.menu = [...p.children].map(x => x.getAttribute("label") || "-");
-            [...p.children].find(x => x.getAttribute("label") == "Cancelled")?.doCommand(); p.hidePopup();
+            [...p.children].find(x => x.getAttribute("label") == "Canceled")?.doCommand(); p.hidePopup();
             for (let i = 0; i < 40 && (await cur())?.status != "CANCELLED"; i++) await wait(100);
             const x = await cur();
             out.after = [x?.status, x?.isCompleted];
@@ -42053,7 +42647,7 @@ Neu
             for (const tb of [...tm.tabInfo].slice(1)) tm.closeTab(tb);
           }
           return out;""")
-        ok = res.get("before") is True and res.get("noBar") and "Cancelled" in (res.get("menu") or []) and res.get("after") == ["CANCELLED", False]
+        ok = res.get("before") is True and res.get("noBar") and "Canceled" in (res.get("menu") or []) and res.get("after") == ["CANCELLED", False]
         return ok, f"{res}"
     check("Aufgaben: „Cancelled“ im Menü „Status“ der Detailspalte sagt auch eine erledigte Aufgabe ab", task_bar_cancel, results)
 
@@ -42371,7 +42965,7 @@ Neu
 
     def tasks_details():
         # Aufgaben: Beschreibung im Detailbereich in Systemschrift 13 px ohne Body-Rand, dunkel hell lesbar (früher schwarz
-        # auf #1E1E1E); Menüteil von „Erledigt“ als schmaler Pfeil; überfällige Aufgaben rot (--mt-red) auf der Karte.
+        # auf #1E1E1E); Menüteil von „Erledigt“ als schmaler Pfeil; überfällige Aufgaben rot (--mt-prog-0) auf der Karte.
         # (Spaltenköpfe, Fokusrechteck und rote Zeile in Thunderbirds Tabelle entfallen mit der Tabellenansicht)
         res = m.js(CAL_CHECK_JS + r'''
           w.resizeTo(1500, 900);
@@ -42409,7 +43003,8 @@ Neu
             // überfällig: Fälligkeit auf der Karte in Rot
             const due = await till(() => d.querySelector("#mcTaskCards .mc-tc-due[data-overdue]"), 4000);
             out.dueColor = due ? csOf(due).color : null;
-            const probe = d.createElement("div"); probe.style.color = "var(--mt-red)"; d.documentElement.append(probe);
+            // (die Karte nimmt das Rot der Fortschrittsfarben, --mt-prog-0, dunkel #FF453A; --mt-red ist nur hell gleich)
+            const probe = d.createElement("div"); probe.style.color = "var(--mt-prog-0)"; d.documentElement.append(probe);
             out.redColor = csOf(probe).color; probe.remove();
           } finally {
             try { await c.deleteItem(saved); } catch {}
@@ -42918,7 +43513,7 @@ Neu
               and same_color(ring.get("color", ""), ring.get("want", "")) and same_color(ring.get("ringBorder", ""), ring.get("want", ""))
               and ring.get("ringBg") == "conic-gradient(" and ring.get("w") == 11
               # Menü „Status“: Open, In Progress, Completed, Cancelled, je mit grauem Ring, keine Prozentstufen
-              and [r and r[0] for r in (res.get("menuRings") or [])] == ["Open", "In Progress", "Completed", "Cancelled"]
+              and [r and r[0] for r in (res.get("menuRings") or [])] == ["Open", "In Progress", "Completed", "Canceled"]
               and all(r[1] == '""' for r in res["menuRings"])
               and same_color(res["menuRings"][0][2], res.get("menuWant", "")) and same_color(res["menuRings"][2][3], res.get("menuWant", "")))
         return ok, f"{res}"
@@ -42985,7 +43580,7 @@ Neu
         ok = ("Halo Zustand Arbeit" in (res.get("progress") or []) and "Halo Zustand Abgesagt" not in (res.get("progress") or [])
               and "Halo Zustand Abgesagt" not in (res.get("open") or []) and all(s in (res.get("open") or []) for s in stapel)
               and res.get("completed") == ["Halo Zustand Abgesagt"]
-              and k.get("cancelled") and k.get("stage") == "cancelled" and k.get("state") == "Cancelled"
+              and k.get("cancelled") and k.get("stage") == "cancelled" and k.get("state") == "Canceled"
               and same_color(k.get("title", ""), k.get("want", "")) and k.get("deco") == "none" and not k.get("overdue")
               and (res.get("detail") or {}).get("shown") and res["detail"].get("overdue") is False and not same_color(res["detail"].get("color", ""), res["detail"].get("red", ""))
               and res.get("selected") == 2 and res.get("menuLabel") == "Status"
@@ -44982,6 +45577,98 @@ Neu
         return ok, f"{res}"
     check("Mail-Suche: Vorschlagsmenü zum Eingrenzen (Personen, Betreff, Text, frühere Suchen), Wahl als Kapsel im Feld, Kapseln und Text treffen gemeinsam zu", search_suggest, results)
 
+    def search_keys():
+        # Mail-Suche ohne Maus, mit echten Tasten (TextInputProcessor): ← am Feldanfang wählt die Kapsel davor, ↩ öffnet ihr
+        # Menü, ↓ ↩ stellt von „From“ auf „To“ um, ⌫ löscht genau die gewählte Kapsel (hier die erste von zweien, nicht die
+        # letzte); in der Ordnerliste führt ↑ in den Abschnitt „Search“, ↩ wählt das Konto. Jedes Mal ändert sich die Trefferliste
+        res = m.js(r"""
+          const { ExtensionParent } = ChromeUtils.importESModule("resource://gre/modules/ExtensionParent.sys.mjs");
+          const enh = Cu.evalInSandbox("enhancer", ExtensionParent.GlobalManager.getExtension("%s").experimentAPIManager.global);
+          const { MailServices } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
+          const local = MailServices.accounts.localFoldersServer.rootFolder;
+          const srv = MailServices.accounts.createIncomingServer("nobody", "halo-suchtasten.invalid", "none"); srv.prettyName = "Halo Suchtasten";
+          const acc = MailServices.accounts.createAccount(); acc.incomingServer = srv;
+          const folder = async (root, name) => { if (!root.containsChildNamed(name)) { root.createSubfolder(name, null); await bis(() => root.containsChildNamed(name), "Ordner " + name); } return root.getChildNamed(name); };
+          const vera = "Vera Taste <vera@taste.example.invalid>", bert = "Bert Taste <bert@taste.example.invalid>";
+          const mail = (id, from, to) => ["From: " + from, "To: " + to, `Subject: Halo Tastkolibri ${id}`, "Date: Mon, 19 Oct 2026 10:00:00 +0200",
+            `Message-ID: <${id}@example.invalid>`, "MIME-Version: 1.0", "Content-Type: text/plain; charset=UTF-8", "", "Nichts Besonderes.", ""].join("\r\n");
+          const tip = Cc["@mozilla.org/text-input-processor;1"].createInstance(Ci.nsITextInputProcessor);
+          const CODES = { ArrowLeft: 37, ArrowUp: 38, ArrowDown: 40, Enter: 13, Backspace: 8 };
+          const out = {};
+          let a3, input, bar;
+          try {
+            const A = await folder(local, "SucheTasten"), B = await folder(srv.rootFolder, "SucheTastenB");
+            if (!A.getTotalMessages(false)) { const la = A.QueryInterface(Ci.nsIMsgLocalMailFolder); la.addMessage(mail("st-1", vera, bert)); la.addMessage(mail("st-2", bert, vera)); }
+            B.QueryInterface(Ci.nsIMsgLocalMailFolder).addMessage(mail("st-3", bert, bert));
+            await bis(() => A.getTotalMessages(false) >= 2 && B.getTotalMessages(false) >= 1, "Testmails gespeichert");
+            a3 = await toMail(); bar = d.querySelector("#unifiedToolbarContent global-search-bar"); input = bar.shadowRoot.querySelector("input");
+            const html = a3.document.documentElement, tree = a3.document.getElementById("folderTree");
+            // Tasten kommen nur im aktiven Fenster an (am Mac liegt es nach anderen Prüfungen manchmal hinten)
+            if (Services.focus.activeWindow != w) { w.focus(); await bis(() => Services.focus.activeWindow == w, "Hauptfenster aktiv"); }
+            if (!tip.beginInputTransactionForTests(w)) throw new Error("keine Tasteneingabe möglich");
+            const taste = async key => { const e = new w.KeyboardEvent("", { key, code: key, keyCode: CODES[key] }); tip.keydown(e); tip.keyup(e); await ruhig(200); };
+            const hits = () => [...Array(a3.gDBView?.rowCount || 0).keys()].map(i => a3.gDBView.getMsgHdrAt(i)?.messageId?.split("@")[0]).filter(Boolean).sort().join();
+            // (Suche fertig und genau diese Treffer; sonst nach 8 s, was dasteht. Nach der ersten falschen Liste nur noch 1 s:
+            // sonst endete eine rote Prüfung an der Skriptzeit statt mit der Angabe, was falsch ist)
+            let frist = 8000;
+            const treffer = async soll => { if (!await until(() => !html.hasAttribute("mc-search-stage") && !a3.gViewWrapper?.searching && hits() == soll, frist)) frist = 1000; await ruhig(600); return hits(); };
+            const caps = () => [...bar.shadowRoot.querySelectorAll("#mc-caps .mc-cap")].map(c => c.querySelector(".mc-cap-k").textContent + "|" + c.querySelector(".mc-cap-v").textContent + (c.hasAttribute("data-sel") ? "*" : ""));
+            const imFeld = () => Services.focus.focusedElement == input;
+            a3.displayFolder(A.URI); await bis(() => a3.gFolder?.URI == A.URI && a3.gDBView?.rowCount >= 2, "SucheTasten offen");
+            input.focus(); await bis(imFeld, "Fokus im Suchfeld"); input.value = "";
+            enh.setSearchFilters(w, [{ kind: "person", field: "from", value: "Vera Taste", name: "Vera Taste", addresses: ["vera@taste.example.invalid"] }, { kind: "subject", value: "Tastkolibri" }], "");
+            out.from = await treffer("st-1"); out.caps = caps();
+            // 1. Kapsel wählen: erst die letzte, dann die davor
+            await taste("ArrowLeft"); out.links1 = caps();
+            await taste("ArrowLeft"); out.links2 = caps();
+            out.vorleser = bar.shadowRoot.getElementById(input.getAttribute("aria-activedescendant"))?.getAttribute("aria-label");
+            // 2. Menü öffnen, „To“ wählen
+            await taste("Enter");
+            const menu = await until(() => (p => p?.state == "open" && p)(d.getElementById("mcSearchCapMenu")), 3000);
+            const aktiv = () => menu ? [...menu.children].find(i => i.hasAttribute("_moz-menuactive"))?.label ?? null : null;
+            out.menu = menu ? [...menu.children].map(i => i.label + (i.getAttribute("checked") == "true" ? "*" : "")).join() : null;
+            if (menu) {
+              await taste("ArrowDown"); out.aktiv1 = aktiv();
+              await taste("ArrowDown"); out.aktiv2 = aktiv();
+              await taste("Enter"); out.menuZu = !!await until(() => menu.state == "closed", 3000);
+            }
+            out.to = await treffer("st-2"); out.capsTo = caps(); out.fokusTo = imFeld();
+            // 3. Rücktaste löscht die gewählte erste Kapsel, die zweite bleibt und sucht weiter in allen Postfächern
+            await taste("Backspace"); out.rest = await treffer("st-1,st-2,st-3"); out.capsRest = caps(); out.fokusRest = imFeld();
+            // 4. Suchbereich: von der Ordnerliste mit ↑ in den Abschnitt „Search“, darin zum Konto, ↩ wählt es
+            const zeilen = () => [...tree.querySelectorAll(':scope > li[data-mode="mc-search"] li.mc-search-row')];
+            const stelle = () => a3.document.activeElement?.dataset?.mcScope ?? null;
+            const aktuell = () => zeilen().find(z => z.hasAttribute("mc-current"))?.dataset.mcScope;
+            const ziel = "account:" + acc.key;
+            out.vorher = aktuell();
+            tree.focus(); await bis(() => Services.focus.focusedElement == tree, "Fokus in der Ordnerliste");
+            // (ein Druck genügt und lässt die Suche, wie sie ist: sonst wählte Thunderbird den Ordner darüber und suchte dort)
+            await taste("ArrowUp"); out.einstieg = stelle() == zeilen().at(-1)?.dataset.mcScope;
+            for (let i = 0; i < zeilen().length && stelle() && stelle() != ziel; i++) await taste("ArrowUp");
+            out.aufKonto = stelle() == ziel;
+            // (nur mit den Pfeiltasten ist noch nichts gewählt)
+            out.ohneWahl = aktuell() == out.vorher; out.alle = hits();
+            await taste("Enter"); out.konto = await treffer("st-3"); out.gewaehlt = aktuell() == ziel; out.bleibt = stelle() == ziel;
+            // und zurück auf alle Postfächer
+            for (let i = 0; i < zeilen().length && stelle() && stelle() != "all"; i++) await taste("ArrowUp");
+            await taste("Enter"); out.zurueck = await treffer("st-1,st-2,st-3"); out.gewaehltAlle = aktuell() == "all";
+          } finally {
+            try { d.getElementById("mcSearchCapMenu")?.hidePopup(); } catch {}
+            if (input) { input.value = ""; enh.setSearchFilters(w, [], ""); a3.threadTree.focus(); await ruhig(600); }
+            MailServices.accounts.removeAccount(acc, true); await ruhig(600);
+          }
+          return out;""" % ADDON_ID)
+        soll = {"from": "st-1", "caps": ["From|Vera Taste", "Subject|Tastkolibri"], "links1": ["From|Vera Taste", "Subject|Tastkolibri*"],
+                "links2": ["From|Vera Taste*", "Subject|Tastkolibri"], "vorleser": "From Vera Taste", "menu": "From*,To,Any",
+                "aktiv1": "From", "aktiv2": "To", "menuZu": True, "to": "st-2", "capsTo": ["To|Vera Taste*", "Subject|Tastkolibri"], "fokusTo": True,
+                "rest": "st-1,st-2,st-3", "capsRest": ["Subject|Tastkolibri"], "fokusRest": True,
+                "vorher": "all", "einstieg": True, "aufKonto": True, "ohneWahl": True, "alle": "st-1,st-2,st-3",
+                "konto": "st-3", "gewaehlt": True, "bleibt": True, "zurueck": "st-1,st-2,st-3", "gewaehltAlle": True}
+        falsch = {k: res.get(k) for k, v in soll.items() if res.get(k) != v}
+        return not falsch, f"falsch: {falsch}; {res}"
+    check("Mail-Suche ohne Maus: Pfeil links wählt die Kapsel, ihr Menü stellt „From“ auf „To“ um, die Rücktaste löscht genau sie; "
+          "Pfeiltasten und Eingabetaste wechseln den Suchbereich auf ein Konto, die Trefferliste folgt", search_keys, results)
+
     def search_lupe_round():
         # Weichen Pillen, ist das Suchfeld samt Fläche ein runder 38-px-Knopf wie „»“ daneben, mitten in seinem 40er Platz (8 px
         # zwischen den Kreisen, 7 px von „»“ zum breiten Feld; 26.12.2026): Das Eingabefeld war durch seine
@@ -45694,21 +46381,22 @@ Neu
             `Subject: ${subject}`, "Date: Tue, 20 Oct 2026 10:00:00 +0200", `Message-ID: <${id}@example.invalid>`, "Content-Type: text/plain; charset=UTF-8", "", body, ""].join("\r\n");
           const la = A.QueryInterface(Ci.nsIMsgLocalMailFolder);
           if (!A.getTotalMessages(false)) {
-            la.addMessage(mail("index-1", "Pelikan im Betreff", "Nichts Besonderes."));
-            la.addMessage(mail("index-2", "Nur im Text", "Heute stand ein Pelikan am Ufer."));
+            la.addMessage(mail("index-1", "Kormoran im Betreff", "Nichts Besonderes."));
+            la.addMessage(mail("index-2", "Nur im Text", "Heute stand ein Kormoran am Ufer."));
             la.addMessage(mail("index-3", "Ganz anderes", "Nichts zu sehen."));
-            B.QueryInterface(Ci.nsIMsgLocalMailFolder).addMessage(mail("index-4", "Anderswo", "Wieder ein Pelikan."));
+            B.QueryInterface(Ci.nsIMsgLocalMailFolder).addMessage(mail("index-4", "Anderswo", "Wieder ein Kormoran."));
             await bis(() => A.getTotalMessages(false) >= 3 && B.getTotalMessages(false) >= 1, "Testmails gespeichert", 4000); await ruhig(1000);
           }
+          // eigenes Suchwort: die Suche geht über alle Postfächer, eine andere Prüfung lässt „Halo Pelikan im Suchfeld“ zurück
           const out = {};
           GlodaMsgIndexer.indexMessages([...A.messages, ...B.messages].map(h => [h.folder, h.messageKey]));
-          const known = () => new Promise(r => { const q = Gloda.newQuery(GlodaConstants.NOUN_MESSAGE); q.fulltextMatches('"pelikan*"');
+          const known = () => new Promise(r => { const q = Gloda.newQuery(GlodaConstants.NOUN_MESSAGE); q.fulltextMatches('"kormoran*"');
             q.getCollection({ onItemsAdded() {}, onItemsModified() {}, onItemsRemoved() {}, onQueryCompleted: c => r(c.items.length) }); });
           // Gloda im 100-ms-Takt, höchstens 30 s wie früher (300 × 100 statt 60 × 500 ms)
           for (let i = 0; i < 300 && (out.indexed = await known()) < 3; i++) await wait(100);
           if (out.indexed < 3) return out;
           // ganz neue Mail, die Gloda evtl. noch nicht kennt – die Ordnersuche ergänzt sie
-          if (![...A.messages].some(h => h.messageId.startsWith("index-5"))) { la.addMessage(mail("index-5", "Pelikan ganz neu", "Neu.")); await bis(() => [...A.messages].some(h => h.messageId.startsWith("index-5")), "Mail index-5 gespeichert", 3000); await ruhig(600); }
+          if (![...A.messages].some(h => h.messageId.startsWith("index-5"))) { la.addMessage(mail("index-5", "Kormoran ganz neu", "Neu.")); await bis(() => [...A.messages].some(h => h.messageId.startsWith("index-5")), "Mail index-5 gespeichert", 3000); await ruhig(600); }
           const a3 = await toMail(); const bar = d.querySelector("#unifiedToolbarContent global-search-bar");
           const html = a3.document.documentElement;
           const ids = () => { try { a3.gDBView?.doCommand(Ci.nsMsgViewCommandType.expandAll); } catch {}
@@ -45724,7 +46412,7 @@ Neu
                 .map(h => h.messageId.split("@")[0]).sort(); } catch (e) { out.seeded = String(e); } } });
           obs.observe(html, { attributes: true, attributeFilter: ["mc-search-stage"] });
           a3.displayFolder(A.URI); await ruhig(900);
-          bar.dispatchEvent(new w.CustomEvent("search", { detail: "pelikan", bubbles: true, composed: true }));
+          bar.dispatchEvent(new w.CustomEvent("search", { detail: "kormoran", bubbles: true, composed: true }));
           out.done = !!(await until(() => !html.hasAttribute("mc-search-stage") && !a3.gViewWrapper?.searching, 10000)); await ruhig(300);
           obs.disconnect();
           out.stages = stages; out.ids = ids(); out.rows = a3.gDBView?.rowCount;
@@ -48974,6 +49662,52 @@ Neu
         return "Hallo" in text and "&" not in text and "…" in text, f"{res}"
     check("Vorschau: HTML-Zeichen (&zwnj; …) aufgelöst", preview_entities, results)
 
+    def preview_subject_markdown():
+        # Vorschauzeile der Karte (Board WituA): HTML-Mail mit Seitentitel gleich dem Betreff beginnt ohne den Betreff,
+        # ein Betreff weiter hinten bleibt; Markdown-Reste im Textteil weg, ein einzelner Stern bleibt
+        res = m.js(r"""
+          const { MailServices } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
+          try { MailServices.accounts.localFoldersServer; } catch { MailServices.accounts.createLocalMailAccount(); await ruhig(500); }
+          const root = MailServices.accounts.localFoldersServer.rootFolder;
+          if (!root.containsChildNamed("Vorschauzeile")) { root.createSubfolder("Vorschauzeile", null); await bis(() => root.containsChildNamed("Vorschauzeile"), "Ordner Vorschauzeile angelegt", 3000); await ruhig(800); }
+          const f = root.getChildNamed("Vorschauzeile");
+          const raw = (id, subject, type, body) => unescape(encodeURIComponent(`From: Halo <h@example.invalid>\r\nSubject: ${subject}\r\nDate: Sat, 17 Oct 2026 10:00:00 +0200\r\nMessage-ID: <halo-vz-${id}@example.invalid>\r\nMIME-Version: 1.0\r\nContent-Type: ${type}; charset=UTF-8\r\nContent-Transfer-Encoding: 8bit\r\n\r\n${body}\r\n`));
+          if (!f.getTotalMessages(false)) {
+            const l = f.QueryInterface(Ci.nsIMsgLocalMailFolder);
+            l.addMessage(raw("titel", "Halo Kran (42108)", "text/html", "<html><head><title>Halo Kran (42108)</title></head><body><p>Neue Nachricht von Adam</p><p>Halo Kran (42108) um 30 €</p></body></html>"));
+            l.addMessage(raw("spaeter", "Halo Termin", "text/html", "<html><body><p>Hallo, der Halo Termin passt.</p></body></html>"));
+            l.addMessage(raw("markdown", "Halo Ticket", "text/plain", "[ ![Lift](https://example.invalid/l.png) ](https://example.invalid/) **Ticket** für [den Lift](https://example.invalid/t)"));
+            l.addMessage(raw("stern", "Halo Stern", "text/plain", "Preis 5 * 3 = 15 (netto) *"));
+            f.markAllMessagesRead(null);
+            await ruhig(800);
+          }
+          const a3 = await toMail(); a3.displayFolder(f.URI);
+          const zeile = s => [...a3.document.querySelectorAll('#threadTree tr[is="thread-card"]')].find(r => r.querySelector(".subject")?.textContent.includes(s))?.querySelector(".mc-preview")?.textContent ?? null;
+          const alle = () => ({ titel: zeile("Halo Kran"), spaeter: zeile("Halo Termin"), markdown: zeile("Halo Ticket"), stern: zeile("Halo Stern") });
+          await until(() => Object.values(alle()).every(t => t), 8000);
+          const out = { ...alle(), visibility: d.visibilityState };
+          // gespeicherte Vorschau mit dem Betreff davor (so liefert sie Thunderbird bei Newslettern): greift beim Anzeigen
+          const hdr = f.msgDatabase.getMsgHdrForMessageID("halo-vz-titel@example.invalid");
+          const alt = hdr.getStringProperty("preview");
+          const { ExtensionParent } = ChromeUtils.importESModule("resource://gre/modules/ExtensionParent.sys.mjs");
+          const sb = ExtensionParent.GlobalManager.getExtension("__ADDON__").experimentAPIManager.global;
+          const card = () => [...a3.document.querySelectorAll('#threadTree tr[is="thread-card"]')].find(r => r.querySelector(".subject")?.textContent.includes("Halo Kran"));
+          if (card()) {
+            hdr.setStringProperty("preview", "Halo Kran (42108) Neue Nachricht von Adam");
+            card().querySelector(".mc-preview").textContent = "";
+            Cu.evalInSandbox("enhancer.refreshPreviewsNow()", sb);
+            out.gespeichert = zeile("Halo Kran");
+            hdr.setStringProperty("preview", alt);
+          }
+          return out;""".replace("__ADDON__", ADDON_ID))
+        if res.get("titel") is None and res.get("visibility") == "hidden":
+            return True, f"Testfenster verdeckt (Karten nicht gezeichnet) – übersprungen {res}"
+        ok = ((res.get("titel") or "").startswith("Neue Nachricht von Adam") and "Halo Kran (42108)" in res["titel"]
+              and res.get("spaeter") == "Hallo, der Halo Termin passt." and res.get("markdown") == "Ticket für den Lift"
+              and res.get("stern") == "Preis 5 * 3 = 15 (netto) *" and res.get("gespeichert") == "Neue Nachricht von Adam")
+        return ok, f"{res}"
+    check("Mailliste: Vorschauzeile ohne den Betreff am Anfang und ohne Markdown-Reste (Betreff weiter hinten und einzelner Stern bleiben)", preview_subject_markdown, results)
+
     def tooltip_style():
         # Tooltips wie die übrigen halo-Popups (Freigabe des Maintainers 15.11.2026, „Kleine Original-Fenster“): Fläche und
         # Rand des Popovers, Radius 12 px, Schrift 12 px – überall gleich (Toolbar, Mailkopf, Standard-Tooltips), auf allen
@@ -50282,10 +51016,9 @@ Neu
           "Hinweis „Externe Inhalte blockiert“ mittig zwischen Mailkopf und Mailtext, auch im Hauptfenster (GitHub #69)", message_window_addon_remote, results)
 
     def message_window_attachments():
-        # Fenster einer geöffneten Mail: Chevron klappt die Anhänge zu – das Fenster wird genau um den frei werdenden Platz
-        # der Liste kleiner (auch ein vergrößertes Fenster), beim Aufklappen um diesen Platz wieder größer; die Zeile
-        # „n attachments“ bleibt an ihrer Stelle; zugeklappt mindestens 8 px Luft bis zum unteren Rand
-        # (Maintainer 14.11.2026); automatisches Auf-/Zuklappen (ohne Klick) ändert die Fenstergröße nicht
+        # Fenster einer geöffneten Mail: Anhänge wie im Hauptfenster in einem Streifen von 72 px; „+N“ rollt Mailkopf, Mail und
+        # Anhänge gemeinsam nach oben, höchstens bis die erste Reihe unter den Knöpfen oben steht. Fenster, Höhe der Mail und die
+        # Knöpfe bleiben dabei, wie sie sind (Maintainer 27.12.2026: „fassung 3 ist gut“)
         res = m.js(READING_JS + r"""
           const { MailUtils } = ChromeUtils.importESModule("resource:///modules/MailUtils.sys.mjs");
           const hdr = [...f.messages].find(h => h.mime2DecodedSubject == "Halo Anhänge");
@@ -50295,40 +51028,33 @@ Neu
           const out = {};
           try {
             const md = await until(() => { const x = mw.document.getElementById("messageBrowser")?.contentDocument; return x?.defaultView?.gMessage ? x : null; }, 8000);
-            const g = id => md.getElementById(id), view = g("attachmentView"), list = g("attachmentList"), bar = g("attachmentBar"), count = g("attachmentCount");
-            await until(() => !view.collapsed && list.querySelectorAll(".attachmentItem").length == 3, 6000);
-            // vergrößertes Fenster, Liste offen (ohne Klick: Fenster bleibt)
-            mw.resizeTo(820, 760); await until(() => mw.outerHeight == 760, 3000); await ruhig(600);
-            md.defaultView.toggleAttachmentList(true); await ruhig(600);
-            const h0 = mw.outerHeight, top0 = count.getBoundingClientRect().top, view0 = view.getBoundingClientRect().height;
-            md.defaultView.toggleAttachmentList(false); await ruhig(600);
-            out.auto = [mw.outerHeight - h0];
-            md.defaultView.toggleAttachmentList(true); await ruhig(600);
-            out.auto.push(mw.outerHeight - h0);
-            // Klick auf die Zeile mit dem Chevron: zu
-            bar.click();
-            await until(() => list.collapsed && mw.outerHeight != h0, 3000); await ruhig(800);
-            const view1 = view.getBoundingClientRect().height, br = bar.getBoundingClientRect();
-            out.closed = { collapsed: list.collapsed, shrink: h0 - mw.outerHeight, freed: Math.round(view0 - view1),
-                           move: Math.round((count.getBoundingClientRect().top - top0) * 10) / 10,
-                           pad: parseFloat(md.defaultView.getComputedStyle(bar).paddingBottom),
-                           bottom: Math.round(md.documentElement.getBoundingClientRect().bottom - Math.max(count.getBoundingClientRect().bottom, (g("attachmentSaveAllMultiple")?.getBoundingClientRect().bottom || 0))),
-                           barEnd: Math.round(md.documentElement.getBoundingClientRect().bottom - br.bottom) };
-            // wieder auf: um denselben Platz größer
-            bar.click();
-            await until(() => !list.collapsed && mw.outerHeight == h0, 3000); await ruhig(800);
-            out.open = { collapsed: list.collapsed, back: mw.outerHeight - h0, move: Math.round((count.getBoundingClientRect().top - top0) * 10) / 10 };
+            const g = id => md.getElementById(id), view = g("attachmentView"), list = g("attachmentList"), box = g("messagepanebox"), mp = g("messagepane");
+            await until(() => list.querySelectorAll(".attachmentItem").length == 3 && g("mcAttMore"), 6000);
+            // niedrig und schmal: eine Kachel, der Rest ragt nach dem Öffnen unter den Rand
+            mw.resizeTo(480, 420); await stabil(() => `${mw.outerWidth} ${view.getBoundingClientRect().top}`, 3000);
+            const more = g("mcAttMore"), tools = g("header-view-toolbox");
+            const mass = () => { const v = view.getBoundingClientRect(), t = list.querySelector(".attachmentItem").getBoundingClientRect();
+              return { win: [mw.outerWidth, mw.outerHeight], mp: Math.round(mp.getBoundingClientRect().height), tools: Math.round(tools.getBoundingClientRect().top), line: Math.round(v.top),
+                       h: Math.round(v.height), tile: Math.round(t.top), bottom: Math.round(v.bottom), box: Math.round(box.getBoundingClientRect().bottom), scroll: Math.round(box.scrollTop) }; };
+            out.fixed = cs(tools).position == "fixed" ? Math.round(tools.getBoundingClientRect().bottom) : 0;
+            out.plus = more.hidden ? null : more.textContent;
+            out.closed = mass();
+            more.click(); await until(() => box.scrollTop > 0, 2000); await stabil(() => box.scrollTop, 3000); out.open = mass();
+            more.click(); await until(() => more.getAttribute("aria-expanded") == "false", 3000); out.again = mass();
           } finally { mw.close(); }
           await ruhig(300);
           return out;""")
         if res.get("mail") is False:
             return False, "Testmail „Halo Anhänge“ fehlt"
         c, o = res.get("closed") or {}, res.get("open") or {}
-        ok = (res.get("auto") == [0, 0] and c.get("collapsed") is True and c.get("freed", 0) > 20 and abs(c.get("shrink", 0) - c.get("freed", 0)) <= 1
-              and abs(c.get("move", 99)) <= 1 and c.get("pad", 0) >= 8 and c.get("bottom", 0) >= 8 and c.get("barEnd", 99) <= 1
-              and o.get("collapsed") is False and o.get("back") == 0 and abs(o.get("move", 99)) <= 1)
+        ok = (res.get("plus") in ("+1", "+2") and c.get("h") == 72 and c.get("scroll") == 0 and o.get("scroll", 0) > 0
+              and o.get("h") == 72 + 56 * int(res["plus"][1:]) and o["line"] == c["line"] - o["scroll"]
+              and all(o.get(k) == c.get(k) for k in ("win", "mp"))
+              # am Mac stehen die Knöpfe fest oben, unter Windows und Linux gehören sie zum Mailkopf und rollen genau mit ihm
+              and o["tools"] == c["tools"] - (0 if res["fixed"] else o["scroll"]) and o["tile"] >= res["fixed"]
+              and (o["bottom"] <= o["box"] + 1 or abs(o["line"] - res["fixed"]) <= 1) and res.get("again") == c)
         return ok, f"{res}"
-    check("Nachrichtenfenster: Chevron der Anhänge macht das Fenster genau um die Liste kleiner bzw. wieder größer, die Zeile „n attachments“ bleibt stehen, zugeklappt 8 px Luft nach unten", message_window_attachments, results)
+    check("Nachrichtenfenster: Anhänge in einem Streifen von 72 px, „+N“ rollt Mailkopf, Mail und Anhänge gemeinsam bis unter die Knöpfe und zurück, Fenster und Mail behalten ihre Größe", message_window_attachments, results)
 
     def message_window_tiles():
         # Fenster einer geöffneten Mail: Anhänge als Kacheln wie im Hauptfenster (Vorlage Apple Mail): runder

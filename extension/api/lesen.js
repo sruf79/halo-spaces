@@ -138,6 +138,203 @@ function attNameFitter(win) {
   };
 }
 
+// Anhänge der einzelnen Mail in einer Reihe: wie viele Kacheln neben „+N“ und „Save All“ ganz in die Breite passen,
+// mindestens eine; passt auch die nicht mit 220 px, wird sie schmaler. n Anhänge, width nutzbare Breite, save Breite
+// von „Save All“ (0 bei einem Anhang). Liefert Spalten, Zahl hinter „+N“ (0 = alle passen) und Kachelbreite
+const ATT_TILE = 220, ATT_TILE_H = 52, ATT_GAP = 4, ATT_SAVE_GAP = 6, ATT_ROLL_MS = 320;
+function attachmentColumns(n, width, save = 0) {
+  const right = n > 1 && save ? save + ATT_SAVE_GAP : 0;
+  if (n < 2 || n * (ATT_TILE + ATT_GAP) - ATT_GAP + right <= width) {
+    return { cols: Math.max(1, n), more: 0, tile: ATT_TILE };
+  }
+  const room = width - right - ATT_TILE_H;
+  const cols = Math.min(n - 1, Math.max(1, Math.floor(room / (ATT_TILE + ATT_GAP))));
+  return { cols, more: n - cols, tile: Math.min(ATT_TILE, Math.max(ATT_TILE_H, Math.floor(room - ATT_GAP))) };
+}
+
+// Streifen unter der einzelnen Mail (Vorschau und eigenes Fenster, nicht in den Karten der Unterhaltung): immer 72 px
+// hoch, was nicht in die Reihe passt, steckt hinter „+N“. Offen stehen die übrigen Kacheln unter der ersten Reihe und
+// der ganze Mailbereich (#messagepanebox mit Kopf, Mail und Anhängen) rollt als ein Bereich nach oben. Die weiteren
+// Reihen ragen dabei nur unten aus dem Mailbereich heraus (Stilblatt, --mc-att-extra): Höhe, Umbruch und Rollstelle der
+// Mail bleiben unberührt, und das Rad reicht am Ende der Mail von selbst an den Mailbereich weiter
+function attachmentRow(doc, win, list, view) {
+  const box = doc.getElementById("messagepanebox");
+  const bar = doc.getElementById("attachmentBar");
+  const items = () => [...list.querySelectorAll(":scope > .attachmentItem")];
+  const more = doc.createElementNS("http://www.w3.org/1999/xhtml", "button");
+  more.type = "button";
+  more.id = "mcAttMore";
+  more.hidden = true;
+  more.setAttribute("aria-controls", "attachmentList");
+  list.after(more);
+  let row = { cols: 1, more: 0 }, frame = 0, open = false, closing = false;
+
+  const put = (el, name, value) => {
+    if (el.style.getPropertyValue(name) != value) {
+      el.style.setProperty(name, value);
+    }
+  };
+  const label = () => {
+    const text = open ? tr("Hide attachments") : row.more == 1 ? tr("Show 1 more attachment") : tr("Show {n} more attachments", { n: row.more });
+    more.textContent = open ? "" : `+${row.more}`;
+    more.setAttribute("aria-label", text);
+    more.setAttribute("aria-expanded", String(open));
+    more.title = open ? text : items().slice(row.cols).map(i => i.getAttribute("name") || i.attachment?.name || "").join("\n");
+  };
+  const stopRoll = () => {
+    win.cancelAnimationFrame(frame);
+    frame = 0;
+    closing = false;
+  };
+  // rollt den Mailbereich in 0,32 s mit sanftem An- und Auslauf; „Bewegung reduzieren“: sofort im Endstand
+  const roll = (to, done) => {
+    stopRoll();
+    const from = box.scrollTop;
+    if (motionMs(ATT_ROLL_MS) < ATT_ROLL_MS || Math.abs(to - from) < 1) {
+      box.scrollTop = to;
+      done();
+      return;
+    }
+    let start = 0;
+    const step = now => {
+      start ||= now;
+      const p = Math.min(1, (now - start) / ATT_ROLL_MS);
+      box.scrollTop = from + (to - from) * p * p * (3 - 2 * p);
+      if (p < 1) {
+        frame = win.requestAnimationFrame(step);
+      } else {
+        frame = 0;
+        done();
+      }
+    };
+    frame = win.requestAnimationFrame(step);
+  };
+  const setOpen = value => {
+    open = value;
+    box.toggleAttribute("mc-att-open", open);
+    // (nur offen: ein Beobachter, der das Rad anhalten darf, bremst sonst das Scrollen jeder Mail)
+    if (open) {
+      box.addEventListener("wheel", onWheel, { capture: true, passive: false });
+    } else {
+      box.removeEventListener("wheel", onWheel, { capture: true });
+    }
+    label();
+  };
+  // ohne Bewegung zu (andere Mail, alle Kacheln passen wieder in die Reihe)
+  const reset = () => {
+    stopRoll();
+    if (open) {
+      box.scrollTop = 0;
+      setOpen(false);
+    }
+  };
+  // mit den Tasten gewählte Kachel zeigen, auch wenn sie weiter unten steht
+  const reveal = () => {
+    if (open && !frame && list.currentItem) {
+      list.currentItem.scrollIntoView({ block: "nearest", behavior: "instant" });
+    }
+  };
+  const show = () => {
+    setOpen(true);
+    // höchstens, bis die erste Reihe oben steht (im eigenen Fenster unter den Knöpfen, scroll-padding-top)
+    const top = view.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop -
+      (parseFloat(win.getComputedStyle(box).scrollPaddingTop) || 0);
+    roll(Math.max(0, Math.min(box.scrollHeight - box.clientHeight, top)), reveal);
+  };
+  const hide = () => {
+    roll(0, () => {
+      closing = false;
+      setOpen(false);
+    });
+    closing = !!frame;
+  };
+  const onMore = event => {
+    event.stopPropagation();
+    if (open && !closing) {
+      hide();
+    } else {
+      show();
+    }
+  };
+  // Rad oder Finger während der Bewegung: sie bricht ab, der Bereich bleibt offen
+  const onGrab = () => frame && stopRoll();
+  // Mausrad über der Mail an deren Ende: Gecko hält das Rad noch 1,5 s bei der Mail fest, darum hier sofort den
+  // Mailbereich rollen. Trackpad (Pixel statt Zeilen) reicht Gecko innerhalb einer Geste selbst weiter
+  const onWheel = event => {
+    const mail = doc.getElementById("messagepane")?.contentWindow;
+    if (!open || !mail || !event.deltaY || !event.deltaMode || event.ctrlKey || event.metaKey || event.target.ownerDocument != mail.document) {
+      return;
+    }
+    if (event.deltaY > 0 ? mail.scrollY >= mail.scrollMaxY - 1 : mail.scrollY <= 0) {
+      event.preventDefault();
+      box.scrollTop += event.deltaY * (event.deltaMode == event.DOM_DELTA_PAGE ? box.clientHeight : 18);
+    }
+  };
+  // Pfeiltasten auf eine verdeckte Kachel öffnen den Bereich (die Liste wertet die Taste erst nach allen Beobachtern aus)
+  const onKey = event => {
+    if (event.target == list) {
+      win.requestAnimationFrame(() => {
+        if (row.more && !open && items().indexOf(list.currentItem) >= row.cols) {
+          show();
+        } else {
+          reveal();
+        }
+      });
+    }
+  };
+  // Enter und Leertaste auf „Save All“ gehören dem Knopf, nicht der Zeile (sie klappt sonst die Liste zu)
+  const onSaveKey = event => event.stopPropagation();
+
+  const layout = () => {
+    const n = items().length;
+    const width = view.clientWidth - 2 * (parseFloat(win.getComputedStyle(list).paddingInlineStart) || 0);
+    if (!n || width <= 0) {
+      return;
+    }
+    row = attachmentColumns(n, width, n > 1 ? Math.ceil(bar.getBoundingClientRect().width) : 0);
+    put(view, "--mc-att-cols", String(row.cols));
+    put(view, "--mc-att-tile", `${row.tile}px`);
+    put(box, "--mc-att-extra", `${(Math.ceil(n / row.cols) - 1) * (ATT_TILE_H + ATT_GAP)}px`);
+    more.hidden = !row.more;
+    if (!row.more) {
+      reset();
+    }
+    label();
+  };
+  const sizes = new win.ResizeObserver(layout);
+  sizes.observe(view);
+  sizes.observe(bar);
+  const role = bar.getAttribute("role"), tab = bar.getAttribute("tabindex"), tools = doc.getElementById("attachment-view-toolbox");
+  bar.removeAttribute("role");
+  bar.removeAttribute("tabindex");
+  more.addEventListener("click", onMore);
+  view.addEventListener("keydown", onKey);
+  tools?.addEventListener("keydown", onSaveKey);
+  for (const type of ["wheel", "touchstart"]) {
+    box.addEventListener(type, onGrab, { capture: true, passive: true });
+  }
+  return {
+    layout,
+    reset,
+    stop() {
+      reset();
+      sizes.disconnect();
+      more.remove();
+      view.removeEventListener("keydown", onKey);
+      tools?.removeEventListener("keydown", onSaveKey);
+      for (const type of ["wheel", "touchstart"]) {
+        box.removeEventListener(type, onGrab, { capture: true });
+      }
+      bar.setAttribute("role", role || "button");
+      bar.setAttribute("tabindex", tab || "0");
+      for (const name of ["--mc-att-cols", "--mc-att-tile"]) {
+        view.style.removeProperty(name);
+      }
+      box.style.removeProperty("--mc-att-extra");
+    },
+  };
+}
+
 // Die Liste baut Thunderbird erst nach „MsgLoaded“ fertig – daher über einen
 // Beobachter der Liste
 function decorateAttachments(target) {
@@ -151,6 +348,8 @@ function decorateAttachments(target) {
     }
     list.__mcDecorated = true;
     const names = attNameFitter(win);
+    // einzelne Mail: eine Reihe mit „+N“; Karten der Unterhaltung: Kopfzeile und umbrechende Kacheln
+    const row = doc.documentElement.hasAttribute("mc-conv-card") ? null : attachmentRow(doc, win, list, view);
     const update = () => {
       const items = [...list.querySelectorAll(":scope > .attachmentItem")];
       for (const item of items) {
@@ -199,12 +398,13 @@ function decorateAttachments(target) {
 
       const single = items.length == 1;
       view.toggleAttribute("mc-single", single);
-      // eine Datei: immer offen (die Kopfzeile zum Aufklappen fehlt dann)
-      if (single && list.collapsed) {
+      // eine Datei oder einzelne Mail: immer offen (die Kopfzeile zum Aufklappen fehlt dann)
+      if ((single || (row && items.length)) && list.collapsed) {
         try {
           win.toggleAttachmentList?.(true);
         } catch {} // gewollt: Fenster ohne Anhangsliste
       }
+      row?.layout();
       fitHeight();
     };
     // voller Name und Größe beim Überfahren (die Kachel kürzt den Namen nach
@@ -251,6 +451,9 @@ function decorateAttachments(target) {
     // den Speichern-Knopf erst danach, die letzte Datei war dann halb
     // abgeschnitten. Neu messen, sobald sich Liste oder Zeilen ändern
     const fitHeight = () => {
+      if (row) {
+        return;
+      }
       alignBar();
       if (!view.classList.contains("list-expanded") || list.collapsed) {
         return;
@@ -261,10 +464,14 @@ function decorateAttachments(target) {
         view.style.setProperty("--preferred-height", `${h}px`);
       }
     };
-    // (für das Fenster einer geöffneten Mail: Höhe gleich beim Umschalten)
-    view.__mcFitHeight = fitHeight;
     const watchers = [
-      [new win.MutationObserver(update), list, { childList: true }],
+      [new win.MutationObserver(records => {
+        // andere Mail (Thunderbird leert die Liste): der Streifen ist ohne Bewegung wieder zu
+        if (records.some(m => [...m.removedNodes].some(n => n.classList?.contains("attachmentItem")))) {
+          row?.reset();
+        }
+        update();
+      }), list, { childList: true }],
       [new win.MutationObserver(bigIcons), list, { subtree: true, attributes: true, attributeFilter: ["srcset"] }],
       [new win.MutationObserver(tips), list, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ["name", "hidden"] }],
       [new win.MutationObserver(fitHeight), view, { attributeFilter: ["class"] }],
@@ -286,7 +493,7 @@ function decorateAttachments(target) {
       }
       view.removeAttribute("mc-single");
       view.style.removeProperty("--mt-att-cols-right");
-      delete view.__mcFitHeight;
+      row?.stop();
       delete list.__mcDecorated;
     });
     update();
@@ -322,6 +529,10 @@ function fitShortMessage(target) {
           if (el != mp) {
             others += el.getBoundingClientRect().height;
           }
+        }
+        // (offene Anhänge ragen unten heraus und nehmen der Mail keinen Platz, attachmentRow)
+        if (box.hasAttribute("mc-att-open")) {
+          others -= parseFloat(box.style.getPropertyValue("--mc-att-extra")) || 0;
         }
         const avail = box.getBoundingClientRect().height - others;
         const body = mp.contentDocument.body;

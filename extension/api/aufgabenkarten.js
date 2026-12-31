@@ -101,7 +101,7 @@ function hookTaskCards(win, restorers) {
     title.append(task.title || "");
     card.append(el("span", "mc-tc-stripe"), title);
     if (stage) {
-      card.append(el("span", "mc-tc-state", tr(cancelled ? "Cancelled" : TASK_STAGES[stage][1])));
+      card.append(el("span", "mc-tc-state", tr(cancelled ? "Canceled" : TASK_STAGES[stage][1])));
     }
     const due = dueText(task);
     const start = dateText(task.entryDate);

@@ -1636,7 +1636,7 @@ function hookTaskStageMenus(win, restorers) {
     }
   };
   const inTaskTab = () => win.gTabmail?.currentTabInfo?.mode?.type == "calendarTask";
-  const labels = [...TASK_STAGES.map(([, label]) => label), "Cancelled"];
+  const labels = [...TASK_STAGES.map(([, label]) => label), "Canceled"];
   const onShowing = event => {
     const popup = event.currentTarget;
     if (event.target != popup) {

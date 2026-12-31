@@ -494,9 +494,11 @@ class EnhancerMailkarten {
     }
 
     if (preview) {
-      const text = cleanPreview(hdr.getStringProperty("preview"));
+      const stored = hdr.getStringProperty("preview");
+      const text = cleanPreview(stored, hdr.mime2DecodedSubject);
       preview.textContent = text;
-      if (!text) {
+      // nur der Betreff stand drin: die Karte bleibt leer, nachzuholen ist nichts
+      if (!text && !cleanPreview(stored)) {
         this.requestPreview(win, hdr);
       }
     }
@@ -633,9 +635,10 @@ class EnhancerMailkarten {
   // (nur leere Standardordner) – POP3-Konten mit globalem Posteingang,
   // Archive oder Filterziele dort bleiben sichtbar. Der eigene Suchordner
   // zählt nicht – er behält nach einer Suche die Trefferzahl; gespeicherte
-  // Suchen des Nutzers zählen weiter
+  // Suchen des Nutzers zählen weiter. Der Postausgang allein zählt nicht, er
+  // steht unter den Favoriten (outboxStep)
   localIsEmpty(root) {
-    return !root || root.subFolders.every(f => this.isSearchFolder(f) || this.isStarredFolder(f) || this.isScheduledFolder(f) || (!f.hasSubFolders && f.getTotalMessages(false) == 0));
+    return !root || root.subFolders.every(f => this.isSearchFolder(f) || this.isStarredFolder(f) || this.isScheduledFolder(f) || (!f.hasSubFolders && (f.getTotalMessages(false) == 0 || !!(f.flags & Ci.nsMsgFolderFlags.Queue))));
   }
 
   isSearchFolder(folder) {
@@ -1506,7 +1509,7 @@ class EnhancerMailkarten {
   }
 
   // Abschnitt „Search“ ohne Maus: Thunderbirds Pfeiltasten übergehen die Zeilen
-  // (keine Ordner). Pfeil hoch auf der ersten Ordnerzeile führt auf die letzte
+  // (keine Ordner). Pfeil hoch in der Ordnerliste führt auf die letzte
   // Zeile des Abschnitts, darin Pfeil hoch/runter, von der letzten Zeile Pfeil
   // runter zurück in die Ordnerliste; Eingabe- oder Leertaste wählt den Bereich
   // (einmal je Ordnerliste; der Abschnitt wird je Suche neu angelegt)
@@ -1523,8 +1526,9 @@ class EnhancerMailkarten {
       const at = rows.indexOf(event.target);
       let next = null;
       if (at < 0) {
-        // Fokus auf der Ordnerliste selbst: nur von der ersten Ordnerzeile weiter nach oben
-        if (event.target != tree || event.key != "ArrowUp" || !rows.length || !(tree.selectedIndex <= 0)) {
+        // Fokus auf der Ordnerliste selbst: solange der Abschnitt steht, ist dort der ausgeblendete Suchordner gewählt.
+        // Thunderbird wählte die Zeile darüber, die Suche liefe in diesem Ordner weiter und der Abschnitt bliebe unerreichbar
+        if (event.target != tree || event.key != "ArrowUp" || !rows.length) {
           return;
         }
         next = rows.at(-1);
@@ -2367,6 +2371,8 @@ class EnhancerMailkarten {
     //  das Dokument samt Mailansicht des geschlossenen Tabs bis zum Beenden fest)
     win.addEventListener("unload", () => this.headerDocs.delete(doc), { once: true });
     const run = () => {
+      // vor der Prüfung unten: Thunderbird schreibt das Datum auch beim Neuladen derselben Mail neu
+      this.writeHeaderDate(doc);
       const box = doc.querySelector("#fromRecipient0 .recipient-avatar");
       const hdr = win.gMessage;
       // Thunderbird befüllt das Bild bei Adressbuch-Änderungen (Stern im
@@ -2460,6 +2466,7 @@ class EnhancerMailkarten {
       delete doc.__mcHdrAvatar;
       this.headerDocs.delete(doc);
       delete doc.__mcDateMoves;
+      this.writeHeaderDate(doc, true);
       // Datum zurück an seinen Platz, eigene Elemente entfernen
       const meta = doc.getElementById("mcHdrMeta");
       const date = doc.getElementById("dateLabel");
@@ -2760,6 +2767,42 @@ class EnhancerMailkarten {
     meta.append(date);
   }
 
+  // Datum älterer Mails ausgeschrieben (headerDateText). Ersetzt nur Thunderbirds eigenen Text: hat ein Add-on ihn
+  // geändert, bleibt seiner stehen, und der Beobachter schreibt nicht im Kreis. Im schmalen Mailbereich bleibt
+  // Thunderbirds kurzes Datum, sonst bliebe für den Absender kein Platz (headerDateFits). undo: Thunderbirds Text zurück
+  writeHeaderDate(doc, undo = false) {
+    const date = doc.getElementById("dateLabel");
+    const own = doc.defaultView?.currentHeaderData?.["x-mozilla-localizeddate"]?.headerValue;
+    const long = own && date ? headerDateText(new Date(date.getAttribute("datetime") ?? NaN)) : null;
+    const text = date?.textContent;
+    if (!long || (text != own && text != long)) {
+      return;
+    }
+    const want = !undo && this.headerDateFits(doc, date, long) ? long : own;
+    if (text != want) {
+      date.textContent = want;
+    }
+  }
+
+  // Bleiben neben Ordner und ausgeschriebenem Datum mindestens 160 px für den Absender? Gerechnet mit der Textbreite
+  // des ausgeschriebenen Datums, egal welches gerade dasteht – so springt es an der Grenze nicht hin und her
+  headerDateFits(doc, date, long) {
+    const meta = doc.getElementById("mcHdrMeta");
+    const from = doc.getElementById("fromRecipient0") ?? doc.getElementById("headerSenderToolbarContainer");
+    if (!meta || !from || date.parentNode != meta) {
+      return false;
+    }
+    const style = doc.defaultView.getComputedStyle(date);
+    const ctx = doc.createElementNS("http://www.w3.org/1999/xhtml", "canvas").getContext("2d");
+    ctx.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+    const m = meta.getBoundingClientRect();
+    const f = from.getBoundingClientRect();
+    const width = m.width - ctx.measureText(date.textContent).width + ctx.measureText(long).width;
+    // Abstand vom Anfang des Absenders bis zum Ende der Zeile, auch in Sprachen von rechts nach links
+    const row = style.direction == "rtl" ? f.right - m.left : m.right - f.left;
+    return row - width - 16 >= 160;
+  }
+
   // Mailkopf wie Apple Mail: oben rechts Ordner und Uhrzeit, darüber bei
   // Verteilern ein Hinweis mit „Abmelden“ (statt List-ID-Zeile)
   decorateHeader(doc, hdr) {
@@ -2889,11 +2932,16 @@ class EnhancerMailkarten {
       this.addWinRestorer(win, remove);
     }
     // genau so viel Platz rechts reservieren, wie Ordner und Uhrzeit brauchen
-    const measure = () => header.style.setProperty("--mc-meta-w", `${Math.ceil(meta.getBoundingClientRect().width)}px`);
+    // (vorher das Datum: ausgeschrieben nur, wenn der Absender daneben Platz hat)
+    const measure = () => {
+      this.writeHeaderDate(doc);
+      header.style.setProperty("--mc-meta-w", `${Math.ceil(meta.getBoundingClientRect().width)}px`);
+    };
     measure();
     if (!meta.__mcResize) {
       meta.__mcResize = new win.ResizeObserver(measure);
       meta.__mcResize.observe(meta);
+      meta.__mcResize.observe(header);
     }
 
     // Hinweis bei Verteilern (List-ID/List-Unsubscribe), nicht im Spam-Ordner;
@@ -3282,7 +3330,7 @@ class EnhancerMailkarten {
         }
         try {
           const hdr = this.hdrForRow(row);
-          preview.textContent = cleanPreview(hdr?.getStringProperty("preview"));
+          preview.textContent = cleanPreview(hdr?.getStringProperty("preview"), hdr?.mime2DecodedSubject);
           // mit Mail, sonst verliert der Name seine Markierung bei Adress-Treffern
           this.markSearchHits(win, row, hdr, hdr ? this.isOutgoingView(win, row) : false);
         } catch {} // Kandidat fürs Protokoll: Vorschau einer Zeile nicht gesetzt (Zeile schon weg ist gewollt)

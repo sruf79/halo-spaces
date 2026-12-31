@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Prüfung nach dem Systemstart (tests/wochen-neustart.zsh nachher). -->
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>at.halo-spaces.wochen-neustart-nachher</string>
+  <key>ProgramArguments</key>
+  <array><string>/Users/neosky.cat/.config/halo-spaces/bin/halo-zsh</string><string>/Users/neosky.cat/.config/halo-spaces/wochen-neustart.zsh</string><string>nachher</string></array>
+  <key>RunAtLoad</key><true/>
+  <key>StandardOutPath</key><string>/Users/neosky.cat/Library/Logs/halo-wochen-neustart.log</string>
+  <key>StandardErrorPath</key><string>/Users/neosky.cat/Library/Logs/halo-wochen-neustart.log</string>
+</dict>
+</plist>

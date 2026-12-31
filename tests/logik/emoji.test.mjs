@@ -57,6 +57,22 @@ test("Emoji: eigene Stichwörter nehmen auch ein einfarbiges Symbol an (GitHub #
   assert.equal(isTextSymbol("Dr"), false);
 });
 
+test("Emoji: eigenes Stichwort ohne Symbol schaltet das Emoji ab (GitHub #97)", () => {
+  const PREF = "extensions.mailcards.emojiCustom";
+  for (const zeile of ["airport =", "airport:", "Airport =   "]) {
+    const { emojiFor } = lade({ prefs: { [PREF]: zeile } });
+    assert.equal(emojiFor("Airport Transfer"), "", zeile);
+    assert.equal(emojiFor("Zahnarzt"), "🦷", zeile);
+  }
+  assert.equal(lade({ prefs: { [PREF]: "airport = 🚕" } }).emojiFor("Airport Transfer"), "🚕");
+  assert.equal(lade().emojiFor("Airport Transfer"), "✈️");
+  // die erste eigene Zeile gilt, auch die leere
+  assert.equal(lade({ prefs: { [PREF]: "airport =\ntransfer = 🚕" } }).emojiFor("Airport Transfer"), "");
+  assert.equal(lade({ prefs: { [PREF]: "transfer = 🚕\nairport =" } }).emojiFor("Airport Transfer"), "🚕");
+  // ohne Trennzeichen bleibt die Zeile ohne Wirkung
+  assert.equal(lade({ prefs: { [PREF]: "airport" } }).emojiFor("Airport Transfer"), "✈️");
+});
+
 test("Emoji: die Beispielwörter der Einstellung wirken in jeder Sprache, dazu gängige Wörter in FR/ES/IT", () => {
   for (const [loc, geb, sport, zahn] of [["de-DE", "Geburtstag", "Training", "Zahnarzt"], ["fr-FR", "Anniversaire", "Sport", "Dentiste"], ["es-ES", "Cumpleaños", "Entrenamiento", "Dentista"], ["it-IT", "Compleanno", "Allenamento", "Dentista"]]) {
     const { emojiFor, tr } = lade({ locale: loc });

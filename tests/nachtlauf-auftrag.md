@@ -630,7 +630,7 @@ Schritt 0. Ein zweites Release in dieser Nacht gibt es nur als Morgen-Release am
       Nacht samt Morgen-Release (Schritt 4 b; Schritt 5 b bleibt). Die
       Grenze „ein Release pro Tag“ entfällt im Volldampf (Maintainer
       17.11.2026): tagsüber veröffentlicht der Wächter
-      tests/zwischen-schleife.zsh weitere (docs/release.md „Volldampf“). Lieber ein Baustein
+      tests/zwischen-schleife.zsh weitere (docs/release.md „Volldampf und Zwischen-Release“). Lieber ein Baustein
       fertig und geprüft als drei halb.
 2a. Designer-Einträge (Plan „Vorab geprüft: ja, Designer“): Du beauftragst
    den Designer selbst als Unteragent (Agent-Werkzeug, Modell opus, nie

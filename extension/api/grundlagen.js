@@ -195,14 +195,14 @@ const CSS = `
 #folderTree > li[data-mode="all"] > .mode-container {
   display: none !important;
 }
-/* „On My Mac“ (lokale Ordner) wie bei Apple vor den Konten – bis die
-   Konten einmal per Ziehen umsortiert wurden, dann gilt deren Reihenfolge */
+/* „On My Mac“ (lokale Ordner) immer unter allen Konten, auch nach dem
+   Umsortieren per Ziehen */
 #folderTree > li[data-mode="all"] > ul {
   display: flex !important;
   flex-direction: column !important;
 }
-#folderTree:not([mc-accounts-ordered]) > li[data-mode="all"] > ul > li[data-server-type="none"] {
-  order: -1 !important;
+#folderTree > li[data-mode="all"] > ul > li[data-server-type="none"] {
+  order: 1 !important;
 }
 /* Konto per Ziehen umsortieren: Einfügemarke als Linie in der Akzentfarbe */
 #folderTree > li[data-mode="all"] > ul > li[mc-drop] {
@@ -457,8 +457,8 @@ function previewKey(hdr) {
   return `${hdr.folder?.URI}#${hdr.messageKey}`;
 }
 
-// Datum in der Mailliste immer mit Uhrzeit: „Heute, 14:32“, „Gestern, 14:32“,
-// davor das ganze Datum (17.10.2026, 14:32) – kein Wochentag.
+// Datum in der Mailliste wie Apple Mail: heute nur die Uhrzeit (14:32), dann
+// „Gestern, 14:32“, davor das kurze Datum (17.10.26, 14:32) – kein Wochentag.
 // Formatiert wie der Mailkopf: Thunderbirds eigener Formatierer ohne Sprache
 // nimmt die Regionaleinstellungen des Systems (auch 12/24 Stunden) – sonst
 // stand in der Liste „12:49 AM“ neben „00:49“ im Kopf
@@ -484,7 +484,7 @@ function listDateFormatters() {
   if (listDateFormats?.key != key) {
     const make = opts => new Services.intl.DateTimeFormat(undefined, opts);
     const time = make({ timeStyle: "short" });
-    listDateFormats = { key, time, date: make({ dateStyle: "medium" }), cycle: time.resolvedOptions?.().hourCycle, checked: nowMs };
+    listDateFormats = { key, time, date: make({ dateStyle: "short" }), cycle: time.resolvedOptions?.().hourCycle, checked: nowMs };
   }
   return listDateFormats;
 }
@@ -494,12 +494,11 @@ function appleListDate(ms, now = new Date(), planned = false) {
   const d = new Date(ms);
   const startOfDay = x => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
   const days = Math.round((startOfDay(now) - startOfDay(d)) / 86400000);
-  // immer mit Uhrzeit: „Heute, 14:32“, „Gestern, 14:32“, sonst „17.10.2026,
-  // 14:32“ – Datum in der Zukunft (falsche Uhr beim Absender, Spam „oben
-  // halten“) zeigt das ganze Datum
+  // heute nur „14:32“, „Gestern, 14:32“, sonst „17.10.26, 14:32“ – Datum in der
+  // Zukunft (falsche Uhr beim Absender, Spam „oben halten“) zeigt das Datum
   const time = formats.time.format(d);
   if (days == 0) {
-    return tr("Today, {time}", { time });
+    return time;
   }
   if (days == 1) {
     return tr("Yesterday, {time}", { time });
@@ -507,10 +506,20 @@ function appleListDate(ms, now = new Date(), planned = false) {
   if (days == -1 && planned) {
     return tr("Tomorrow, {time}", { time });
   }
-  // „mittel“ ist das ganze Datum im Muster des Systems (17.10.2026); Datum
-  // und Uhrzeit getrennt formatiert und mit Komma verbunden – zusammen
-  // setzt Englisch „at“ dazwischen („17.10.2026 at 14:32“)
+  // „kurz“ ist das Datum im Muster des Systems (17.10.26); Datum und Uhrzeit
+  // getrennt formatiert und mit Komma verbunden – zusammen setzt Englisch
+  // „at“ dazwischen („17.10.26 at 14:32“)
   return `${formats.date.format(d)}, ${time}`;
+}
+
+// Datum im Lesefenster, Kopf rechts, wie Apple Mail ausgeschrieben („28. December 2026 at 09:50“; Monatsname in der
+// Sprache der Oberfläche, Reihenfolge nach dem System, „at“ kommt von der gemeinsamen Formatierung). Heute und ohne
+// gültiges Datum null: dann bleibt Thunderbirds Text (heute nur die Uhrzeit)
+function headerDateText(d, now = new Date(), make = opts => new Services.intl.DateTimeFormat(undefined, opts)) {
+  if (isNaN(d) || d.toDateString() == now.toDateString()) {
+    return null;
+  }
+  return make({ dateStyle: "long", timeStyle: "short" }).format(d);
 }
 
 // Absender ohne eigenen Namen (nur die Adresse, oft auch als Name
@@ -630,20 +639,56 @@ const PREVIEW_RULE = "\\-_=*~\\u00b7\\u2010-\\u2015\\u2212\\u2022\\u2500-\\u257f
 const PREVIEW_LEAD_RE = new RegExp(`^[\\s${PREVIEW_RULE}]+`);
 const PREVIEW_RUN_RE = new RegExp(`[${PREVIEW_RULE}]{3,}`, "g");
 
-function cleanPreview(text) {
-  return stripHtml(text || "")
+// Markdown im Textteil (z. B. Ticket-Mails): Bilder ganz weg, Links auf ihren Text, ** und __ um Wörter weg.
+// Ein einzelner Stern und gewöhnliche Klammern bleiben. Adresse ohne Leerraum, sonst ist es kein Link.
+const PREVIEW_TARGET = "\\((?:[^\\s()]|\\([^\\s()]*\\))*(?:\\s+\"[^\"]*\")?\\)";
+const PREVIEW_IMAGE_RE = new RegExp(`!\\[[^\\[\\]]*\\]${PREVIEW_TARGET}`, "g");
+const PREVIEW_LINK_RE = new RegExp(`\\[([^\\[\\]]*)\\]${PREVIEW_TARGET}`, "g");
+const PREVIEW_STRONG_RE = /(?<![\p{L}\p{N}_*])(\*\*|__)(?![\s*_])((?:(?!\1).)+?)(?<![\s*_])\1(?![\p{L}\p{N}_*])/gu;
+
+// Reste, wenn die Adresse schon fehlt (früher gespeicherte oder gekürzte Vorschau): „[ ![Name]( ](“
+function stripMarkdownRest(text) {
+  return text
+    .replace(/!\[[^\[\]]*\](?:\((?=\s|$)\s*\)?)/g, " ")
+    .replace(/!\[[^\[\]]*$/, "")
+    .replace(/\[([^\[\]]*)\]\((?=\s|$)(?:\s*\))?/g, "$1")
+    .replace(/(?<=^|\s)(?:\[\s*\]|\(\s*\)|\]\(|\[(?=\s*$))(?=\s|$)/g, "");
+}
+
+// subject: beginnt die Vorschau mit dem Betreff (Seitentitel eines HTML-Newsletters), fällt dieser Anfang weg
+function cleanPreview(text, subject = "") {
+  const clean = stripHtml(text || "")
     .replace(/[\u034f\u00ad\u200b-\u200f\u2060\ufeff]/g, "")
     .split(/\r?\n/)
     .filter(line => !/^\s*>/.test(line))
     .join(" ")
+    .replace(PREVIEW_IMAGE_RE, " ")
+    .replace(PREVIEW_LINK_RE, "$1")
+    .replace(PREVIEW_STRONG_RE, "$2")
     .replace(/<https?:[^>]*>/g, "")
     .replace(/https?:\/\/\S+/g, "")
-    .replace(/\[(?:image|cid):[^\]]*\]/gi, "")
+    .replace(/\[(?:image|cid):[^\]]*\]/gi, "");
+  return stripPreviewSubject(stripMarkdownRest(clean)
     .replace(PREVIEW_RUN_RE, " ")
     .replace(/\s+/g, " ")
     .replace(PREVIEW_LEAD_RE, "")
-    .trim()
+    .trim(), subject)
     .slice(0, 300);
+}
+
+// Betreff am Anfang samt folgendem Leerraum und Trennzeichen entfernen (ohne „Re:“/„Fwd:“, Groß/Klein und
+// Leerraum egal); weiter hinten bleibt er stehen
+const PREVIEW_PREFIX = "(?:(?:re|aw|fwd?|wg)\\s*:\\s*)*";
+function stripPreviewSubject(text, subject) {
+  const words = subject ? cleanPreview(subject).replace(new RegExp(`^${PREVIEW_PREFIX}`, "i"), "").split(" ").filter(Boolean) : [];
+  if (!words.length) {
+    return text;
+  }
+  const pattern = words.map(w => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("\\s*");
+  // nicht mitten im Wort abschneiden (Betreff „Test“, Text „Testlauf …“)
+  const end = /[\p{L}\p{N}]$/u.test(words.at(-1)) ? "(?![\\p{L}\\p{N}])" : "";
+  const found = new RegExp(`^${PREVIEW_PREFIX}${pattern}${end}`, "iu").exec(text);
+  return found ? text.slice(found[0].length).replace(/^[\s\-\u2010-\u2015|:;,.\u00b7\u2022\/>»]+/, "") : text;
 }
 
 // ---------------------------------------------------------------------------
@@ -1070,7 +1115,7 @@ function appleLabels() {
   return lang.startsWith("de")
     ? { favourites: "Favoriten", allInboxes: "Alle Eingänge", allSent: "Alle gesendeten", onMyMac: IS_MAC ? "Auf meinem Mac" : "Auf diesem Computer",
         Inbox: "Posteingang", Drafts: "Entwürfe", SentMail: "Gesendet", Junk: "Werbung", Trash: "Papierkorb", Archive: "Archiv", Templates: "Vorlagen" }
-    : { favourites: "Favourites", allInboxes: "All Inboxes", allSent: "All Sent", onMyMac: IS_MAC ? "On My Mac" : "On This Computer",
+    : { favourites: "Favorites", allInboxes: "All Inboxes", allSent: "All Sent", onMyMac: IS_MAC ? "On My Mac" : "On This Computer",
         Inbox: "Inbox", Drafts: "Drafts", SentMail: "Sent", Junk: "Junk", Trash: "Bin", Archive: "Archive", Templates: "Templates" };
 }
 // Name der lokalen Ordner in der Ordnerliste („On My Mac“, „On This

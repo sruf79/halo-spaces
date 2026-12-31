@@ -327,3 +327,134 @@ test("Sendefehler-Dialog: „Show Outbox“ holt das Hauptfenster vor und öffne
   await p.ich.showSendError(null, null);
   assert.equal(ruf.at(-1), "mailbox://local");
 });
+
+// ---- Sortieren ----
+
+function sortMenue() {
+  const hoerer = new Set();
+  const knoten = name => ({ name, kinder: [], parentNode: null,
+    append(c) { c.parentNode = this; }, after(c) { c.parentNode = "neben " + name; } });
+  const home = knoten("home"), outer = knoten("outer"), geoeffnet = [];
+  const popup = { parentNode: home, openPopupAtScreen: (...a) => geoeffnet.push(a),
+    addEventListener: (_t, fn) => hoerer.add(fn), removeEventListener: (_t, fn) => hoerer.delete(fn) };
+  const ids = { menu_threadPaneSortPopup: popup, threadPaneSortMenu: home, threadPaneDisplayContext: outer };
+  return { popup, home, outer, hoerer, geoeffnet, doc: { getElementById: id => ids[id] ?? null } };
+}
+
+test("Sortiermenü: zum Öffnen aus dem Untermenü herausgehoben, beim Schließen zurück (Untermenüs stören nicht)", () => {
+  const { CardEnhancer } = lade();
+  const ich = Object.create(CardEnhancer.prototype);
+  const m = sortMenue();
+  ich.openSortMenu(m.doc, 10, 20);
+  assert.equal(m.popup.parentNode, "neben outer");
+  assert.deepEqual(m.geoeffnet, [[10, 20, false]]);
+  const [zurueck] = m.hoerer;
+  zurueck({ target: {} });
+  assert.equal(m.popup.parentNode, "neben outer");
+  zurueck({ target: m.popup });
+  assert.equal(m.popup.parentNode, m.home);
+  assert.equal(m.hoerer.size, 0);
+});
+
+test("Sortiermenü: schon herausgehoben nur öffnen; fehlt ein Teil, nichts tun", () => {
+  const { CardEnhancer } = lade();
+  const ich = Object.create(CardEnhancer.prototype);
+  const m = sortMenue();
+  m.popup.parentNode = "anderswo";
+  ich.openSortMenu(m.doc, 1, 2);
+  assert.equal(m.hoerer.size, 0);
+  assert.equal(m.geoeffnet.length, 1);
+  ich.openSortMenu(undefined, 1, 2);
+  ich.openSortMenu({ getElementById: () => null }, 1, 2);
+});
+
+function ansicht({ sortType = 18, sortType2 = 18, offen = [] } = {}) {
+  const ruf = [];
+  const zeilen = offen.map(([hdr, container, auf]) => ({ hdr, container, auf }));
+  const view = {
+    sortType, sortOrder: 2, secondarySortType: sortType2, secondarySortOrder: 1,
+    get rowCount() { return zeilen.length; },
+    isContainer: i => zeilen[i].container, isContainerOpen: i => zeilen[i].auf,
+    getMsgHdrAt: i => zeilen[i].hdr,
+    findIndexOfMsgHdr: hdr => zeilen.findIndex(z => z.hdr === hdr),
+    toggleOpenState: i => (zeilen[i].auf = !zeilen[i].auf),
+    sort(t, o) { ruf.push(["view", t, o]); zeilen.forEach(z => (z.auf = true)); },
+  };
+  const wrapper = { primarySortColumnId: "dateCol", sort: (c, o) => ruf.push(["wrapper", c, o]) };
+  return { ruf, zeilen, a3: { gDBView: view, gViewWrapper: wrapper } };
+}
+const sortTypen = x => {
+  Object.assign(x.context.Ci.nsMsgViewSortType, { byNone: 17, byDate: 18, byId: 21, byCustom: 40 });
+  Object.assign(x.context.Ci.nsMsgViewSortOrder, { ascending: 1, descending: 2 });
+};
+
+test("Neu sortieren: zugeklappte Konversationen bleiben zu, offene offen", () => {
+  const x = lade();
+  sortTypen(x);
+  const ich = Object.create(x.CardEnhancer.prototype);
+  const s = ansicht({ sortType: 22, offen: [["a", true, false], ["b", true, true], ["c", false, false]] });
+  ich.resortView(s.a3);
+  assert.deepEqual(s.zeilen.map(z => z.auf), [false, true, true]);
+  assert.deepEqual(roh(s.ruf), [["view", 18, 1], ["wrapper", "dateCol", 2]]);
+  ich.resortView(null);
+  ich.resortView({ gDBView: s.a3.gDBView });
+  assert.equal(s.ruf.length, 2);
+});
+
+test("Neu sortieren: gleiche oder fehlende Zweitsortierung wird durch Datum (bei Datum: Eingang) ersetzt", () => {
+  const x = lade();
+  sortTypen(x);
+  const ich = Object.create(x.CardEnhancer.prototype);
+  for (const [haupt, zweit, will] of [[18, 18, 21], [18, 17, 21], [22, 40, 18], [22, 22, 18]]) {
+    const s = ansicht({ sortType: haupt, sortType2: zweit });
+    ich.resortView(s.a3);
+    assert.deepEqual(roh(s.ruf[0]), ["view", will, 2], `${haupt}/${zweit}`);
+  }
+});
+
+function alleOrdner(ordner) {
+  const x = lade();
+  sortTypen(x);
+  const module = {
+    "resource:///modules/MailServices.sys.mjs": { MailServices: { accounts: { allServers: ordner.map(o => ({ rootFolder: o })) } } },
+    "resource:///modules/MailUtils.sys.mjs": { MailUtils: { takeActionOnFolderAndDescendents: async (f, fn) => fn(f) } },
+  };
+  x.context.ChromeUtils.importESModule = name => module[name];
+  const ich = Object.assign(Object.create(x.CardEnhancer.prototype), { isScheduledFolder: f => !!f?.geplant });
+  return { x, ich };
+}
+function ordnerAttrappe(extra = {}) {
+  const geschrieben = [];
+  const info = { set sortOrder(v) { geschrieben.push(v); } };
+  return { geschrieben, ordner: { isServer: false, msgDatabase: { dBFolderInfo: info }, ...extra } };
+}
+
+test("Richtung für alle Ordner: speichern (nicht für Konto und „Send Later“), offene Liste umdrehen", async () => {
+  const a = ordnerAttrappe(), konto = ordnerAttrappe({ isServer: true }), geplant = ordnerAttrappe({ geplant: true });
+  const { x, ich } = alleOrdner([a.ordner, konto.ordner, geplant.ordner]);
+  const ruf = [];
+  const a3 = { gDBView: { sortOrder: 2 }, gFolder: {},
+    sortController: { sortAscending: () => ruf.push("auf"), sortDescending: () => ruf.push("ab") } };
+  ich.applySortOrderToAll(a3, 1);
+  await a3.__mcSortOrderDone;
+  assert.equal(x.prefs.get("mailnews.default_sort_order"), 1);
+  assert.deepEqual([a.geschrieben, konto.geschrieben, geplant.geschrieben], [[1], [], []]);
+  assert.equal(a.ordner.msgDatabase, null);
+  assert.deepEqual(ruf, ["auf"]);
+  a3.gFolder = { geplant: true };
+  ich.applySortOrderToAll(a3, 1);
+  a3.gFolder = {};
+  a3.gDBView.sortOrder = 1;
+  ich.applySortOrderToAll(a3, 1);
+  assert.deepEqual(ruf, ["auf"], "„Send Later“ offen oder schon richtig: nicht umdrehen");
+});
+
+test("Richtung für alle Ordner: ein zweiter Wechsel beendet den ersten Durchgang", async () => {
+  const a = ordnerAttrappe(), b = ordnerAttrappe();
+  const { ich } = alleOrdner([a.ordner, b.ordner]);
+  const a3 = {}, erster = {};
+  ich.applySortOrderToAll(erster, 1);
+  ich.applySortOrderToAll(a3, 2);
+  await Promise.all([erster.__mcSortOrderDone, a3.__mcSortOrderDone]);
+  assert.deepEqual(b.geschrieben, [2]);
+});

@@ -48011,7 +48011,9 @@ Neu
         c, o = res.get("closed") or {}, res.get("open") or {}
         ok = (res.get("plus") in ("+1", "+2") and c.get("h") == 72 and c.get("scroll") == 0 and o.get("scroll", 0) > 0
               and o.get("h") == 72 + 56 * int(res["plus"][1:]) and o["line"] == c["line"] - o["scroll"]
-              and all(o.get(k) == c.get(k) for k in ("win", "mp", "tools")) and o["tile"] >= res["fixed"]
+              and all(o.get(k) == c.get(k) for k in ("win", "mp"))
+              # am Mac stehen die Knöpfe fest oben, unter Windows und Linux gehören sie zum Mailkopf und rollen genau mit ihm
+              and o["tools"] == c["tools"] - (0 if res["fixed"] else o["scroll"]) and o["tile"] >= res["fixed"]
               and (o["bottom"] <= o["box"] + 1 or abs(o["line"] - res["fixed"]) <= 1) and res.get("again") == c)
         return ok, f"{res}"
     check("Nachrichtenfenster: Anhänge in einem Streifen von 72 px, „+N“ rollt Mailkopf, Mail und Anhänge gemeinsam bis unter die Knöpfe und zurück, Fenster und Mail behalten ihre Größe", message_window_attachments, results)

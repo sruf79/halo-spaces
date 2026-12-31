@@ -116,3 +116,26 @@ test("Uhrzeit: systemTime gleich der Kurzform der Mailliste (09:05 Uhr; de, fr, 
   assert.ok(!/^0/.test(systemTime(d, opts => new Intl.DateTimeFormat("es", opts))));
   assert.ok(!/^0/.test(systemTime(d, opts => new Intl.DateTimeFormat("en-US", opts))));
 });
+
+test("Mailliste wie Apple Mail: heute nur die Uhrzeit, gestern mit Wort, älter kurzes Datum mit Komma", () => {
+  const { appleListDate, context } = lade();
+  context.Services.intl.DateTimeFormat = function (_, opts) {
+    return new Intl.DateTimeFormat("de-AT", opts);
+  };
+  const jetzt = new Date(2026, 11, 30, 15, 0);
+  const text = (tag, planned) => appleListDate(new Date(2026, 11, tag, 9, 50).getTime(), jetzt, planned);
+  assert.equal(text(30), "09:50");
+  assert.equal(text(29), "Yesterday, 09:50");
+  assert.equal(text(31, true), "Tomorrow, 09:50");
+  assert.equal(text(28), "28.12.26, 09:50");
+});
+
+test("Lesefenster: älteres Datum ausgeschrieben mit „at“, heute und ungültig bleibt Thunderbirds Text", () => {
+  const { headerDateText } = lade();
+  const make = opts => new Intl.DateTimeFormat("en-US", opts);
+  const jetzt = new Date(2026, 11, 30, 15, 0);
+  assert.match(headerDateText(new Date(2026, 11, 28, 9, 50), jetzt, make), /^December 28, 2026 at 9:50\sAM$/);
+  assert.match(headerDateText(new Date(2026, 11, 29, 13, 47), jetzt, make), /^December 29, 2026 at /);
+  assert.equal(headerDateText(new Date(2026, 11, 30, 0, 5), jetzt, make), null);
+  assert.equal(headerDateText(new Date(NaN), jetzt, make), null);
+});

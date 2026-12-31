@@ -12,7 +12,7 @@ test("Mailliste: Datumsformatierer werden gemerkt (höchstens 2 bei 100 Aufrufen
   };
   const jetzt = new Date(2026, 11, 22, 15, 0);
   const at = (tag, h = 8) => new Date(2026, 11, tag, h, 0).getTime();
-  const erwartet = ["Heute, 08:00", "Gestern, 09:00", "20.12.2026, 08:00", "Morgen, 08:00"];
+  const erwartet = ["08:00", "Gestern, 09:00", "20.12.26, 08:00", "Morgen, 08:00"];
   for (let i = 0; i < 100; i++) {
     assert.deepEqual([appleListDate(at(22), jetzt), appleListDate(at(21, 9), jetzt), appleListDate(at(20), jetzt), appleListDate(at(23), jetzt, true)], erwartet);
   }
@@ -40,10 +40,10 @@ test("Mailliste: Umstellung von 12/24 Stunden im System wird nach höchstens 30 
   };
   const t = new Date(2026, 11, 22, 15, 0).getTime();
   const jetzt = new Date(2026, 11, 22, 16, 0);
-  assert.match(appleListDate(t, jetzt), /^Heute, 15:00$/);
+  assert.match(appleListDate(t, jetzt), /^15:00$/);
   zyklus = "h12";
   jetztMs += 31000;
-  assert.match(appleListDate(t, jetzt), /^Heute, 3:00\s?PM$/, "nach der Prüfzeit gilt die neue Stundenform");
+  assert.match(appleListDate(t, jetzt), /^3:00\s?PM$/, "nach der Prüfzeit gilt die neue Stundenform");
 });
 
 test("Vorschau-Merkliste: Eintrag weg nach beendeter Anfrage mit Text, ohne Text frei nach der Wartezeit, Obergrenze 5000", () => {

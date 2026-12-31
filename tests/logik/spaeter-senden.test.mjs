@@ -771,18 +771,18 @@ test("Später senden, Bearbeiten: Entwurf aus einer früheren Fassung ohne Nachw
   assert.equal(mit.leiste.length, 1);
 });
 
-test("Sendezeit in der Karte: heute, morgen, sonst ganzes Datum; „Morgen“ nur bei geplanten Mails", () => {
-  for (const [locale, heute, morgen] of [["en-US", "Today", "Tomorrow"], ["de", "Heute", "Morgen"], ["fr", "Aujourd’hui", "Demain"], ["es", "Hoy", "Mañana"], ["it", "Oggi", "Domani"]]) {
+test("Sendezeit in der Karte: heute nur Uhrzeit, morgen, sonst kurzes Datum; „Morgen“ nur bei geplanten Mails", () => {
+  for (const [locale, morgen] of [["en-US", "Tomorrow"], ["de", "Morgen"], ["fr", "Demain"], ["es", "Mañana"], ["it", "Domani"]]) {
     const { appleListDate, context } = lade({ locale });
     context.Services.intl.DateTimeFormat = function (_, opts) {
       return new Intl.DateTimeFormat("de-DE", opts);
     };
     const jetzt = new Date(2026, 11, 22, 15, 0);
     const text = (tag, planned) => appleListDate(new Date(2026, 11, tag, 8, 0).getTime(), jetzt, planned);
-    assert.equal(text(22, true), `${heute}, 08:00`);
+    assert.equal(text(22, true), "08:00");
     assert.equal(text(23, true), `${morgen}, 08:00`);
-    assert.equal(text(24, true), "24.12.2026, 08:00");
-    assert.equal(text(23), "23.12.2026, 08:00");
+    assert.equal(text(24, true), "24.12.26, 08:00");
+    assert.equal(text(23), "23.12.26, 08:00");
     assert.equal(text(21, true), text(21));
   }
 });

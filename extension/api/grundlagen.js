@@ -457,8 +457,8 @@ function previewKey(hdr) {
   return `${hdr.folder?.URI}#${hdr.messageKey}`;
 }
 
-// Datum in der Mailliste immer mit Uhrzeit: „Heute, 14:32“, „Gestern, 14:32“,
-// davor das ganze Datum (17.10.2026, 14:32) – kein Wochentag.
+// Datum in der Mailliste wie Apple Mail: heute nur die Uhrzeit (14:32), dann
+// „Gestern, 14:32“, davor das kurze Datum (17.10.26, 14:32) – kein Wochentag.
 // Formatiert wie der Mailkopf: Thunderbirds eigener Formatierer ohne Sprache
 // nimmt die Regionaleinstellungen des Systems (auch 12/24 Stunden) – sonst
 // stand in der Liste „12:49 AM“ neben „00:49“ im Kopf
@@ -484,7 +484,7 @@ function listDateFormatters() {
   if (listDateFormats?.key != key) {
     const make = opts => new Services.intl.DateTimeFormat(undefined, opts);
     const time = make({ timeStyle: "short" });
-    listDateFormats = { key, time, date: make({ dateStyle: "medium" }), cycle: time.resolvedOptions?.().hourCycle, checked: nowMs };
+    listDateFormats = { key, time, date: make({ dateStyle: "short" }), cycle: time.resolvedOptions?.().hourCycle, checked: nowMs };
   }
   return listDateFormats;
 }
@@ -494,12 +494,11 @@ function appleListDate(ms, now = new Date(), planned = false) {
   const d = new Date(ms);
   const startOfDay = x => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
   const days = Math.round((startOfDay(now) - startOfDay(d)) / 86400000);
-  // immer mit Uhrzeit: „Heute, 14:32“, „Gestern, 14:32“, sonst „17.10.2026,
-  // 14:32“ – Datum in der Zukunft (falsche Uhr beim Absender, Spam „oben
-  // halten“) zeigt das ganze Datum
+  // heute nur „14:32“, „Gestern, 14:32“, sonst „17.10.26, 14:32“ – Datum in der
+  // Zukunft (falsche Uhr beim Absender, Spam „oben halten“) zeigt das Datum
   const time = formats.time.format(d);
   if (days == 0) {
-    return tr("Today, {time}", { time });
+    return time;
   }
   if (days == 1) {
     return tr("Yesterday, {time}", { time });
@@ -507,10 +506,20 @@ function appleListDate(ms, now = new Date(), planned = false) {
   if (days == -1 && planned) {
     return tr("Tomorrow, {time}", { time });
   }
-  // „mittel“ ist das ganze Datum im Muster des Systems (17.10.2026); Datum
-  // und Uhrzeit getrennt formatiert und mit Komma verbunden – zusammen
-  // setzt Englisch „at“ dazwischen („17.10.2026 at 14:32“)
+  // „kurz“ ist das Datum im Muster des Systems (17.10.26); Datum und Uhrzeit
+  // getrennt formatiert und mit Komma verbunden – zusammen setzt Englisch
+  // „at“ dazwischen („17.10.26 at 14:32“)
   return `${formats.date.format(d)}, ${time}`;
+}
+
+// Datum im Lesefenster, Kopf rechts, wie Apple Mail ausgeschrieben („28. December 2026 at 09:50“; Monatsname in der
+// Sprache der Oberfläche, Reihenfolge nach dem System, „at“ kommt von der gemeinsamen Formatierung). Heute und ohne
+// gültiges Datum null: dann bleibt Thunderbirds Text (heute nur die Uhrzeit)
+function headerDateText(d, now = new Date(), make = opts => new Services.intl.DateTimeFormat(undefined, opts)) {
+  if (isNaN(d) || d.toDateString() == now.toDateString()) {
+    return null;
+  }
+  return make({ dateStyle: "long", timeStyle: "short" }).format(d);
 }
 
 // Absender ohne eigenen Namen (nur die Adresse, oft auch als Name

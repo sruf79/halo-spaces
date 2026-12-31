@@ -13362,6 +13362,136 @@ def folder_checks(m, results):
     check("App-Menü ≡ (Windows/Linux) in der Bauart unserer Menüs: Zeilen 22 px, eine Textkante ohne Symbole, Häkchen im Rand, "
           "Trennlinien wie in Menüs, Dichte als Segmentschalter, Unteransichten so hoch wie ihr Inhalt, Kopf in Schrift und Farbe der Einträge", app_menu_build, results)
 
+    def folder_reorder():
+        # Ordner per Ziehen umsortieren, wie gezeichnet und nur in der Anzeige: lokales Konto und IMAP-Konto (Testserver) mit
+        # Ordnern unter „[Gmail]“ neben eigenen Labels. Geprüft: Folge vorher und nach jedem Zug, Einfügelinie nur, wo das
+        # Ablegen wirkt, „Starred“ fest oben, Pfeiltasten-Folge, neu aufgebaute Liste, gespeicherter Platz, Zurücksetzen, und
+        # dass weder Ordner noch Befehle auf dem Server dazukommen
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        from testserver import MailServers
+        servers = MailServers()
+        for box in ("[Gmail]", "[Gmail]/Belege", "[Gmail]/Wichtig", "Projekte/Unter"):
+            servers.imap.add(box, "From: Anna Beispiel <anna@example.invalid>\nSubject: Halo Ordner\nMessage-ID: <ordner@example.invalid>\n\nText.\n")
+        for mb in servers.imap.boxes.values():
+            mb.subscribed = True
+        boxes = sorted(servers.imap.boxes)
+        try:
+            res = m.js(r"""
+              const { MailServices } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
+              const PREF = "extensions.mailcards.foldersOrdered", NONE = Ci.nsIMsgFolder.NO_SORT_VALUE, F = Ci.nsMsgFolderFlags;
+              try { MailServices.accounts.localFoldersServer; } catch { MailServices.accounts.createLocalMailAccount(); await ruhig(500); }
+              const a3 = await toMail(), ad = a3.document, tree = ad.getElementById("folderTree"), pane = a3.folderPane;
+              const local = MailServices.accounts.localFoldersServer.rootFolder, made = [], prefBefore = Services.prefs.getStringPref(PREF, "");
+              const server = MailServices.accounts.createIncomingServer("halo", "127.0.0.1", "imap");
+              server.port = %d; server.socketType = Ci.nsMsgSocketType.plain; server.authMethod = Ci.nsMsgAuthMethod.passwordCleartext;
+              server.password = "halo-test"; server.prettyName = "Halo Umsortieren"; server.doBiff = false;
+              const account = MailServices.accounts.createAccount(); account.incomingServer = server;
+              const modes = pane.activeModes, out = {};
+              try {
+                for (const n of ["Halo Nord", "Halo Ost", "Halo Sued"]) {
+                  if (!local.containsChildNamed(n)) { local.createSubfolder(n, null); await bis(() => local.containsChildNamed(n), "Ordner " + n, 4000); made.push(n); }
+                }
+                const nord = local.getChildNamed("Halo Nord");
+                if (!nord.hasSubFolders) { nord.createSubfolder("Tief", null); await bis(() => nord.hasSubFolders, "Unterordner", 4000); }
+                server.performExpand(null);
+                await bis(() => server.rootFolder.descendants.some(f => f.name == "Wichtig") && server.rootFolder.descendants.some(f => f.name == "Unter"), "IMAP-Ordner", 15000);
+                const folderOf = li => MailServices.folderLookup.getFolderForURL(li.uri);
+                const accRow = root => tree.querySelector(`:scope > li[data-mode="all"] > ul > li[data-server-key="${root.server.key}"]`);
+                const box = li => li.querySelector(":scope > .container");
+                const top = li => box(li).getBoundingClientRect().top;
+                // sichtbare Ordner direkt unter dem Konto bzw. unter „[Gmail]“, von oben nach unten
+                const rows = root => [...accRow(root).querySelectorAll('li[is="folder-tree-row"]')]
+                  .filter(li => box(li).getBoundingClientRect().height > 0 && [root, root.getChildNamed?.("[Gmail]")].includes(folderOf(li)?.parent))
+                  .sort((x, y) => top(x) - top(y));
+                // (ohne „Starred“ des Kontos, es steht immer darüber)
+                const isStar = li => li.hasAttribute("data-mc-starred-account");
+                const names = root => rows(root).filter(li => !isStar(li)).map(li => folderOf(li).name);
+                const row = (root, n) => [...accRow(root).querySelectorAll('li[is="folder-tree-row"]')].find(li => folderOf(li)?.name == n);
+                const line = () => { const e = ad.getElementById("dropIndicator"); return !!e && !e.hidden && a3.getComputedStyle(e).display != "none"; };
+                const drag = async (root, from, to, where) => {
+                  const src = row(root, from), dst = row(root, to), dt = new a3.DataTransfer();
+                  dst.scrollIntoView({ block: "center" });
+                  const r = box(dst).getBoundingClientRect(), y = where == "before" ? r.top + 2 : where == "after" ? r.bottom - 2 : r.top + r.height / 2;
+                  const ev = (type, el, cy) => { dt.dropEffect = "move"; const e = new a3.DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: dt, clientX: r.left + 40, clientY: cy }); box(el).dispatchEvent(e); return e; };
+                  const start = ev("dragstart", src, 0);
+                  if (start.defaultPrevented) return "nicht ziehbar";
+                  ev("dragover", dst, y);
+                  const shown = line(), effect = dt.dropEffect;
+                  // wie der Browser: ohne erlaubtes Ziel kein „drop“
+                  if (shown) ev("drop", dst, y);
+                  ev("dragend", src, 0); await ruhig(300);
+                  return [shown, effect];
+                };
+                const subs = root => root.descendants.map(f => f.URI).sort().join("|");
+                const probe = async (root, own, last, deep) => {
+                  if (accRow(root).classList.contains("collapsed")) { tree.expandRow(accRow(root)); await ruhig(300); }
+                  const o = { before: names(root) }, uris = subs(root), first = o.before[0];
+                  // früherer, bis dahin wirkungsloser Versuch: ändert ohne neues Umsortieren nichts
+                  const f0 = folderOf(row(root, first)); f0.userSortOrder = 900000; const touch = ad.createComment(""); tree.append(touch); await ruhig(400); touch.remove();
+                  o.legacy = names(root).join() == o.before.join(); f0.userSortOrder = NONE;
+                  const step = async (key, ...a) => { o[key] = [await drag(root, ...a), names(root)]; };
+                  await step("same", first, o.before[1], "before");
+                  await step("ownUp", own, first, "before");
+                  await step("firstDown", first, last, "after");
+                  await step("lastUp", last, own, "after");
+                  await step("deep", deep, first, "before");
+                  o.keys = tree.rows.filter(r => rows(root).includes(r) && !isStar(r)).map(r => folderOf(r).name).join() == names(root).join();
+                  o.stored = rows(root).filter(r => !isStar(r)).map(r => folderOf(r).userSortOrder);
+                  // im Ordner selbst gespeichert (Datenbank bzw. Ordner-Zwischenspeicher), nicht nur an der Zeile
+                  o.db = rows(root).filter(r => !isStar(r)).map(r => { try { return folderOf(r).msgDatabase.dBFolderInfo.getUint32Property("userSortOrder", 0); } catch (e) { return String(e.name); } });
+                  // Liste neu aufbauen wie beim Start
+                  const now = names(root).join();
+                  pane.activeModes = ["unread"]; await ruhig(300); pane.activeModes = ["all"]; await bis(() => accRow(root) && row(root, last), "Liste neu", 5000); await ruhig(600);
+                  o.rebuilt = names(root).join() == now;
+                  o.moved = subs(root) != uris;
+                  pane.clearUserSortOrder(root); await ruhig(400);
+                  o.reset = names(root).join() == o.before.join();
+                  return o;
+                };
+                pane.activeModes = ["all"]; await bis(() => accRow(server.rootFolder) && row(server.rootFolder, "Wichtig") && row(local, "Halo Sued"), "Zeilen", 8000); await ruhig(500);
+                out.local = await probe(local, "Halo Sued", names(local).at(-1) == "Halo Sued" ? "Halo Ost" : names(local).at(-1), "Tief");
+                // („Projekte“ steht aufgeklappt zuletzt: unter einer aufgeklappten Zeile gibt es wie in Thunderbird kein „danach“)
+                out.imap = await probe(server.rootFolder, "Belege", "Wichtig", "Unter");
+                // „Starred“ des Kontos: nicht ziehbar, darüber keine Linie, darunter schon
+                const star = await bis(() => rows(server.rootFolder).find(isStar), "Starred im Konto", 5000), starName = folderOf(star).name, first = names(server.rootFolder)[0];
+                out.star = { drag: await drag(server.rootFolder, starName, first, "after"), above: await drag(server.rootFolder, "Belege", starName, "before"),
+                             below: await drag(server.rootFolder, "Belege", starName, "after"), top: isStar(rows(server.rootFolder)[0]), order: names(server.rootFolder) };
+                pane.clearUserSortOrder(server.rootFolder);
+                out.pref = Services.prefs.getStringPref(PREF, "") == prefBefore;
+                return out;
+              } finally {
+                pane.activeModes = modes;
+                Services.prefs.setStringPref(PREF, prefBefore);
+                try { MailServices.accounts.removeAccount(account, true); } catch {}
+                for (const n of made) { try { local.propagateDelete(local.getChildNamed(n), true); } catch {} }
+                await ruhig(300);
+              }""" % servers.imap_port)
+            log = [x for x in servers.imap.log if re.search(r"^\S+ (RENAME|DELETE)\b", x, re.I)]
+            after = sorted(servers.imap.boxes)
+        finally:
+            servers.close()
+
+        def account_ok(o, own, last):
+            want = list(o["before"])
+            first = want[0]
+            ok = o["legacy"] and o["same"] == [[False, "none"], want]
+            want = [own] + [n for n in want if n != own]
+            ok = ok and o["ownUp"] == [[True, "move"], want]
+            want.remove(first)
+            want.insert(want.index(last) + 1, first)
+            ok = ok and o["firstDown"] == [[True, "move"], want]
+            want.remove(last)
+            want.insert(1, last)
+            ok = ok and o["lastUp"] == [[True, "move"], want] and o["deep"] == [[False, "none"], want]
+            return (ok and o["keys"] and o["stored"] == sorted(set(o["stored"])) == o["db"] and o["rebuilt"] and not o["moved"] and o["reset"])
+        lo, im, st = res["local"], res["imap"], res["star"]
+        last_local = "Halo Ost" if lo["before"][-1] == "Halo Sued" else lo["before"][-1]
+        ok = (account_ok(lo, "Halo Sued", last_local) and account_ok(im, "Belege", "Wichtig")
+              and st["drag"] == "nicht ziehbar" and st["above"] == [False, "none"] and st["below"] == [True, "move"] and st["top"] and st["order"][0] == "Belege"
+              and res["pref"] and not log and after == boxes)
+        return ok, f"Server {log} {after == boxes}; {res}"
+    check("Ordnerliste: Ordner per Ziehen umsortieren (lokal, IMAP und unter „[Gmail]“ neben Labels) nur in der Anzeige, nie auf dem Server verschoben; Einfügelinie nur, wo es wirkt, „Starred“ fest oben, Zurücksetzen bringt die übliche Folge", folder_reorder, results)
+
     def starred_scope_gmail():
         # „Markiert“: bei Gmail nur „[Gmail]/Alle Nachrichten“ durchsuchen (jede Mail einmal), sonst fand der Suchordner
         # jede Mail bis zu viermal und zeigte beim Anklicken die Sammelansicht; andere Konten alle Ordner wie bisher

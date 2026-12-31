@@ -119,6 +119,45 @@ test("Ordnerliste Tasten: Zeilen außerhalb des Gangs bleiben erhalten, nicht an
   assert.deepEqual(Array.from(folderDrawnOrder(root, [fremd, b]), r => r.name), ["B", "Fremd"]);
 });
 
+test("Ordnerliste Tasten: Ordner unter dem aufgelösten „[Gmail]“ stehen zwischen den Labels des Kontos", () => {
+  const { folderDrawnOrder } = lade();
+  const sent = baumZeile("Sent", "3"), bin = baumZeile("Bin", "500");
+  const gmail = baumZeile("[Gmail]", "", [sent, bin]);
+  gmail.hasAttribute = a => a == "data-mc-flatten";
+  const inbox = baumZeile("Inbox", "0"), label = baumZeile("Label", "10");
+  const root = { children: [gmail, label, inbox] };
+  assert.deepEqual(Array.from(folderDrawnOrder(root, [sent, bin, label, inbox]), r => r.name), ["Inbox", "Sent", "Label", "Bin"]);
+  assert.deepEqual(Array.from(folderDrawnOrder(root, [gmail, sent, bin, label, inbox]), r => r.name), ["[Gmail]", "Inbox", "Sent", "Label", "Bin"]);
+});
+
+test("Ordnerliste Umsortieren: ohne Umsortieren gilt der übliche Platz, danach der eigene, Neues ohne Platz am Ende", () => {
+  const { folderPlace } = lade();
+  const none = 0xffffffff;
+  assert.equal(folderPlace({ base: 3, user: none, none, sorted: false }), 3);
+  assert.equal(folderPlace({ base: 3, user: 7, none, sorted: false }), 3); // früherer, wirkungsloser Versuch
+  assert.equal(folderPlace({ base: 3, user: 700, none, sorted: true }), 700);
+  assert.equal(folderPlace({ base: 3, user: 0, none, sorted: true }), 0);
+  assert.equal(folderPlace({ base: 3, user: none, none, sorted: true }), 1000003);
+});
+
+test("Ordnerliste Umsortieren: nur der gezogene Ordner wechselt den Platz, ohne sichtbare Änderung kein Ziel", () => {
+  const { folderMoved } = lade();
+  const rows = ["Inbox", "Drafts", "Sent", "Bin", "Label"];
+  const zug = (...a) => { const x = folderMoved(rows, ...a); return x && Array.from(x).join(); };
+  assert.equal(zug("Bin", "Drafts", false), "Inbox,Bin,Drafts,Sent,Label");
+  assert.equal(zug("Inbox", "Label", true), "Drafts,Sent,Bin,Label,Inbox");
+  assert.equal(zug("Label", null, true), "Label,Inbox,Drafts,Sent,Bin"); // unter „Starred“
+  // gleicher Platz: vor dem nächsten, nach dem vorigen, ganz oben für den ersten
+  assert.equal(zug("Sent", "Bin", false), null);
+  assert.equal(zug("Sent", "Drafts", true), null);
+  assert.equal(zug("Inbox", null, true), null);
+  // dazwischen nur eine ausgeblendete Zeile: keine sichtbare Änderung
+  assert.equal(zug("Sent", "Label", false, r => r == "Bin"), null);
+  // fremder Ordner (nicht unter diesem Konto): kein Ziel
+  assert.equal(zug("Fremd", "Bin", false), null);
+  assert.equal(zug(undefined, "Bin", false), null);
+});
+
 test("Ordnerliste Abschnitte: Taste klappt zu und wieder auf, Einstellung wird geändert", () => {
   const { collapsedModesToggled } = lade();
   assert.deepEqual(Array.from(collapsedModesToggled(["smart"], "tags", false)), ["smart", "tags"]);

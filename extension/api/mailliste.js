@@ -139,7 +139,158 @@ function folderKeyRows(rows, selected = null) {
     (!r.hasAttribute("data-mc-flatten") && !r.closest("li[mc-collapsed], li[data-mc-hide]")));
 }
 
-// Zeilen der Ordnerliste in der gezeichneten Reihenfolge: Geschwister nach style.order (Ordner unter einem Konto werden
+// Zeilen, die in der Ordnerliste als Geschwister gezeichnet werden: der aufgelöste Zwischenordner „[Gmail]“
+// (data-mc-flatten, display: contents) zählt nicht selbst, seine Unterordner stehen zwischen den Labels des Kontos
+function folderSiblings(list) {
+  return [...list.children].filter(c => c.localName == "li").flatMap(li => {
+    const sub = li.hasAttribute?.("data-mc-flatten") && li.querySelector(":scope > ul, :scope > ol");
+    return sub ? folderSiblings(sub) : [li];
+  });
+}
+
+// Platz eines Ordners unter seinem Konto (style.order): base = Platz ohne eigenes Umsortieren, user = Thunderbirds
+// userSortOrder (none = keiner), sorted = das Konto wurde in halo.spaces umsortiert. Ohne sorted zählt nur base (frühere,
+// bis dahin wirkungslose Versuche ändern nichts); ein Ordner ohne eigenen Platz steht in einem sortierten Konto am Ende
+function folderPlace({ base, user, none, sorted }) {
+  return !sorted ? base : user === none ? 1e6 + base : user;
+}
+
+// Neue Folge der Ordner eines Kontos, wenn moved vor bzw. nach target abgelegt wird (target null: ganz oben). null, wenn
+// das Ablegen nichts Sichtbares ändert (hidden = ausgeblendete Zeilen); alle übrigen behalten ihre Folge
+function folderMoved(rows, moved, target, after, hidden = () => false) {
+  const rest = rows.filter(r => r !== moved);
+  const at = target ? rest.indexOf(target) : 0;
+  if (at < 0 || rest.length == rows.length) {
+    return null;
+  }
+  const next = rest.toSpliced(target && after ? at + 1 : at, 0, moved);
+  const seen = list => list.filter(r => !hidden(r));
+  const before = seen(rows);
+  return seen(next).every((r, i) => r === before[i]) ? null : next;
+}
+
+// Konten, deren Ordner in halo.spaces umsortiert wurden (Server-Schlüssel, durch Komma getrennt)
+const FOLDERS_ORDERED_PREF = "extensions.mailcards.foldersOrdered";
+const orderedServers = () => Services.prefs.getStringPref(FOLDERS_ORDERED_PREF, "").split(",").filter(Boolean);
+
+// Ordner eines Kontos per Ziehen umsortieren. Thunderbird sortiert nach seiner eigenen Folge und nur unter demselben
+// Elternordner, zwischen verschiedenen verschiebt es (auch auf dem Server). Hier zählt die gezeichnete Folge, gespeichert
+// wird nur userSortOrder; wo das Ablegen am Zeilenrand nichts ändert oder verschieben müsste, gibt es keine Einfügelinie.
+// Zeilenmitte (in einen Ordner ablegen), Kopieren, mehrere Ordner und Unterordner untereinander macht Thunderbird
+function folderReorder(win, tree, refresh) {
+  const pane = win.folderPane;
+  const NONE = Ci.nsIMsgFolder.NO_SORT_VALUE;
+  const lookup = row => MailServices.folderLookup.getFolderForURL(row.uri);
+  const starred = row => row.hasAttribute("data-mc-starred-account");
+  // undefined = Thunderbird; null = hier nicht ablegbar; sonst { rows: neue Folge, y, x } mit der Lage der Linie
+  const plan = ev => {
+    const dt = ev.dataTransfer;
+    const row = ev.target.closest?.("li");
+    if (dt?.mozItemCount != 1 || dt.dropEffect != "move" || row?.modeName != "all" ||
+        ![...dt.mozTypesAt(0)].includes("text/x-moz-folder")) {
+      return undefined;
+    }
+    const source = dt.mozGetDataAt("text/x-moz-folder", 0).QueryInterface(Ci.nsIMsgFolder);
+    const target = lookup(row);
+    if (!target || target.isServer || target == source || target.server != source.server || source.isAncestorOf(target)) {
+      return undefined;
+    }
+    const pos = pane._calculateElementPosition(row);
+    const before = ev.clientY < pos.targetCenter - pos.quarterOfHeight;
+    const after = ev.clientY > pos.targetCenter + pos.quarterOfHeight &&
+      (!row.classList.contains("children") || row.classList.contains("collapsed"));
+    if (!before && !after) {
+      return undefined;
+    }
+    const list = row.closest("li[data-server-type]")?.querySelector(":scope > ul");
+    const all = list ? folderSiblings(list) : [];
+    if (!all.includes(row)) {
+      return target.parent == source.parent ? undefined : null; // Unterordner
+    }
+    if (starred(row) && before) {
+      return null; // „Starred“ bleibt ganz oben
+    }
+    // (nur Zeilen mit eigenem Platz, also ohne die Suchordner)
+    const rows = all.filter(r => r.style.order && !starred(r))
+      .map((r, i) => ({ r, i, o: parseInt(r.style.order, 10) }))
+      .sort((a, b) => a.o - b.o || a.i - b.i).map(x => x.r);
+    const next = folderMoved(rows, rows.find(r => r.uri == source.URI), starred(row) ? null : row, after,
+      r => r.hasAttribute("data-mc-hide"));
+    return next && { rows: next, y: before ? pos.targetTop : pos.targetBottom, x: pos.targetInline };
+  };
+  const take = ev => {
+    ev.preventDefault();
+    ev.stopPropagation();
+  };
+  const onStart = ev => {
+    const row = ev.target.closest?.("li");
+    if (row && (tree.selection.has(row) ? [...tree.selection.values()] : [row]).some(starred)) {
+      take(ev); // „Starred“ ist nicht ziehbar
+    }
+  };
+  const onOver = ev => {
+    const p = plan(ev);
+    if (p === undefined) {
+      return;
+    }
+    take(ev);
+    pane._timedExpand(ev.target.closest("li"));
+    pane._clearCollapseTimer();
+    pane._clearDropTarget();
+    ev.dataTransfer.dropEffect = p ? "move" : "none";
+    if (p) {
+      pane._dropIndicator.show(p.y, p.x);
+    }
+  };
+  const onDrop = ev => {
+    const p = plan(ev);
+    if (p === undefined) {
+      return;
+    }
+    take(ev);
+    pane._timedExpand();
+    pane._clearDropTarget();
+    pane._clearDragTarget();
+    pane._autoExpandedRows.length = 0;
+    if (!p) {
+      return;
+    }
+    // Abstand 100: Thunderbird reiht später angelegte Ordner in die Lücken ein, ohne die übrigen neu zu nummerieren
+    p.rows.forEach((row, i) => {
+      const folder = lookup(row);
+      if (folder) {
+        folder.userSortOrder = (i + 1) * 100;
+        pane.setOrderToRowInAllModes(folder, folder.userSortOrder);
+      }
+    });
+    const key = lookup(p.rows[0]).server.key;
+    Services.prefs.setStringPref(FOLDERS_ORDERED_PREF, [...new Set([...orderedServers(), key])].join(","));
+    refresh();
+  };
+  // Thunderbirds Befehl zum Zurücksetzen (Kontextmenü des Kontos) hat die Plätze gelöscht: wieder die übliche Folge
+  const onReset = () => {
+    const kept = orderedServers().filter(key => {
+      const root = MailServices.accounts.getIncomingServer(key)?.rootFolder;
+      return root?.descendants.some(f => f.userSortOrder != NONE &&
+        (f.parent.isServer || (f.parent.parent?.isServer && /^\[(Gmail|Google Mail)\]$/.test(f.parent.name))));
+    });
+    Services.prefs.setStringPref(FOLDERS_ORDERED_PREF, kept.join(","));
+    refresh();
+  };
+  const handlers = { dragstart: onStart, dragover: onOver, drop: onDrop };
+  for (const [type, fn] of Object.entries(handlers)) {
+    tree.addEventListener(type, fn, true);
+  }
+  win.addEventListener("folder-sort-order-restored", onReset);
+  return () => {
+    for (const [type, fn] of Object.entries(handlers)) {
+      tree.removeEventListener(type, fn, true);
+    }
+    win.removeEventListener("folder-sort-order-restored", onReset);
+  };
+}
+
+// Zeilen der Ordnerliste in der gezeichneten Reihenfolge: Geschwister (folderSiblings) nach style.order (Ordner unter einem Konto werden
 // nur per CSS umsortiert; bei den Konten steht nur „On My Mac“ per Stilregel vor den anderen), bei Gleichstand wie im
 // Dokument, Unterordner gleich unter ihrer Zeile. Thunderbirds rows
 // folgt sonst der Reihenfolge im Dokument, die Pfeiltasten sprängen dann gegen das Bild
@@ -151,8 +302,9 @@ function folderDrawnOrder(root, rows) {
   const rank = li => parseInt(li.style.order, 10) ||
     (localFirst && li.dataset?.serverType == "none" && li.parentElement?.parentElement?.dataset?.mode == "all" ? -1 : 0);
   const walk = list => {
-    [...list.children]
-      .filter(c => c.localName == "li")
+    // (gewählt bleibt auch der aufgelöste Zwischenordner erreichbar)
+    out.push(...[...list.children].filter(li => li.hasAttribute?.("data-mc-flatten") && keep.delete(li)));
+    folderSiblings(list)
       .map((li, i) => ({ li, i, o: rank(li) }))
       .sort((a, b) => a.o - b.o || a.i - b.i)
       .forEach(({ li }) => {
@@ -3226,6 +3378,11 @@ class EnhancerMailliste {
       modeTwisties();
       // wie Apple Mail: nur ausgeblendet, solange nichts darin liegt
       const hideLocal = localIsEmpty();
+      const ordered = new Set(orderedServers());
+      const place = (li, folder, base) => {
+        li.style.order = String(folderPlace({ base, user: folder.userSortOrder, none: Ci.nsIMsgFolder.NO_SORT_VALUE,
+          sorted: ordered.has(folder.server.key) }));
+      };
       for (const li of tree.querySelectorAll('li[is="folder-tree-row"]')) {
         const modeLi = li.closest("li[data-mode]");
         const mode = modeLi?.dataset.mode;
@@ -3334,16 +3491,16 @@ class EnhancerMailliste {
             continue;
           }
           if (/^(Wichtig|Important)$/i.test(folder.name)) {
-            li.style.order = "1";
+            place(li, folder, 1);
             continue;
           }
         }
         const role = roleOf(folder);
         if (role && folder.parent && (folder.parent.isServer || /^\[(Gmail|Google Mail)\]$/.test(folder.parent.name))) {
           setText(label, L[role]);
-          li.style.order = String(ORDER[role]);
+          place(li, folder, ORDER[role]);
         } else if (topLevel === false && (folder?.parent?.isServer || /^\[(Gmail|Google Mail)\]$/.test(folder?.parent?.name || ""))) {
-          li.style.order = "10"; // eigene Ordner nach den Standardordnern
+          place(li, folder, 10); // eigene Ordner nach den Standardordnern
         }
       }
     };
@@ -3427,6 +3584,8 @@ class EnhancerMailliste {
       }
     };
     const undrag = accountReorder(tree, sectionOf, li => li.dataset.serverType == "none" ? null : accountKey(li), accountKey);
+    // Ordner umsortieren: danach die Ordnerlisten aller Fenster und Tabs neu ordnen (scheduledWatchers)
+    const unorder = folderReorder(win, tree, () => this.scheduledWatchers.forEach(fn => fn()));
     const orderedObs = { observe: () => setAttr(tree, "mc-accounts-ordered", Services.prefs.getBoolPref(ACCOUNTS_ORDERED_PREF, false)) };
     orderedObs.observe();
     Services.prefs.addObserver(ACCOUNTS_ORDERED_PREF, orderedObs);
@@ -3514,6 +3673,7 @@ class EnhancerMailliste {
       delete tree.__mcApplyCount;
       delete tree.__mcApplyLog;
       undrag();
+      unorder();
       Services.prefs.removeObserver(ACCOUNTS_ORDERED_PREF, orderedObs);
       tree.removeAttribute("mc-accounts-ordered");
       MailServices.mailSession.RemoveFolderListener(starListener);

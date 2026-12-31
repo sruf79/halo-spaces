@@ -32282,7 +32282,9 @@ def run_checks(m, version, profile, results):
           // ab Thunderbird 162 ist „Preferences“ ein moz-button (Menüknopf): seine Fläche malt je nach Art das Element selbst
           // oder die Kapsel in seinem Schatten-DOM – gemessen wird das Element, als Fläche zählt die sichtbare der beiden
           const btn = n?.querySelector(":is(button, moz-button).notification-button"), btnIn = btn?.shadowRoot?.querySelector(".button-background"), close = sr?.querySelector("moz-button.close"), closeBtn = close?.shadowRoot?.querySelector('[part~="button"]');
+          const stack = n?.closest(".notificationbox-stack");
           return { bar: !!n, styled: !!sr?.querySelector("style.mc-layout"), pane: md.documentElement.clientWidth, card: R(n), box: R(box),
+                   streifen: stack && cs(stack).backgroundColor,
                    hostBg: n && cs(n).backgroundColor, boxBg: box && cs(box).backgroundColor, hint, radius: box && [cs(n).borderTopLeftRadius, cs(box).borderBottomRightRadius],
                    shadow: box && cs(box).boxShadow, text: R(tx), textColor: tx && cs(tx).color, iconColor: icon && cs(icon).color, grey,
                    btn: R(btn), btnBg: btn && [btnIn, btn].map(e => e && cs(e).backgroundColor).find(c => c && !["rgba(0, 0, 0, 0)", "transparent"].includes(c)) || cs(btn).backgroundColor, close: R(closeBtn), closeRadius: closeBtn && cs(closeBtn).borderTopLeftRadius,
@@ -32293,6 +32295,7 @@ def run_checks(m, version, profile, results):
               and box == c and res["radius"] == ["10px", "10px"] and res["shadow"] == "none"
               and same_color(res["boxBg"], res["hint"]) and res["hostBg"] in ("rgba(0, 0, 0, 0)", "transparent")
               and not res["boxBg"].startswith("rgb(255, 2")
+              and res["streifen"] in ("rgba(0, 0, 0, 0)", "transparent")
               and same_color(res["iconColor"], res["grey"]) and not same_color(res["textColor"], res["iconColor"])
               and abs(b.get("h", 0) - 24) <= 0.5 and res["btnBg"] not in ("rgba(0, 0, 0, 0)", "transparent")
               and abs(x.get("w", 0) - 24) <= 0.5 and abs(x.get("h", 0) - 24) <= 0.5 and res["closeRadius"] not in ("0px", "")

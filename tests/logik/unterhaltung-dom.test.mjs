@@ -429,3 +429,109 @@ test("Zitat einklappen: nur ein Zitat am Ende mit eigenem Text davor, samt „sc
   assert.deepEqual(lauf({ danach: "eingeschoben" }), { versteckt: [false, false, false], knoepfe: 0 });
   assert.deepEqual(lauf({ davor: " " }), { versteckt: [false, false, false], knoepfe: 0 });
 });
+
+test("Lesestelle halten: die Karte unter dem Knopf bleibt stehen, bis jemand mehr als einen Punkt blättert", () => {
+  const { conv } = umgebung();
+  const box = new El();
+  box.root = true;
+  box.rect = { top: 100 };
+  box.scrollTop = 50;
+  const karte = new El(), halt = new El();
+  box.append(karte, halt);
+  halt.rect = { top: 300 };
+  karte.rect = { bottom: 900 };
+  karte.compareDocumentPosition = () => 4;
+  conv.box = box;
+  for (const [y, gehalten] of [[300, true], [299, true], [301, true], [298, false], [302, false]]) {
+    box.__mcHold = { el: halt, y };
+    assert.equal(!!conv.keepBelow(karte), gehalten, String(y));
+    assert.equal(!!box.__mcHold, gehalten, String(y));
+  }
+  box.__mcHold = { el: halt, y: 300 };
+  const zurueck = conv.keepBelow(karte);
+  halt.rect = { top: 300.5 };
+  zurueck();
+  assert.equal(box.scrollTop, 50, "unter einem Punkt nicht rücken");
+  assert.equal(box.__mcHold.y, 300.5);
+  halt.rect = { top: 301.5 };
+  zurueck();
+  assert.equal(box.scrollTop, 51.5);
+  const weg = new El();
+  weg.rect = { top: 300 };
+  box.__mcHold = { el: weg, y: 300 };
+  assert.equal(conv.keepBelow(karte), null);
+  assert.equal(box.__mcHold, null);
+});
+
+test("Lesestelle halten: bis zu einem Punkt Überstand gilt die Karte als ganz über dem Blickfeld", () => {
+  const { conv } = umgebung();
+  const box = new El();
+  box.root = true;
+  box.rect = { top: 100 };
+  box.scrollTop = 1;
+  const a = new El(), b = new El();
+  box.append(a, b);
+  b.rect = { top: 0 };
+  conv.box = box;
+  for (const [bottom, soll] of [[101, true], [101.5, false], [102, false]]) {
+    a.rect = { bottom };
+    assert.equal(!!conv.keepBelow(a), soll, String(bottom));
+  }
+});
+
+test("Älteste oben: nach dem Nachladen ist die Karte unter dem Knopf als Lesestelle gemerkt", () => {
+  const u = lueckeMit(false, 1);
+  u.conv.placeMore(u.box);
+  const fix = u.box.children[1];
+  fix.rect = { top: 40 };
+  u.conv.showEarlier(u.box);
+  assert.equal(u.box.__mcHold.el, fix);
+  assert.equal(u.box.__mcHold.y, 40);
+});
+
+test("Knopf steht schon richtig: nicht neu einsetzen; ohne Rest passiert beim Nachladen nichts", () => {
+  const u = lueckeMit(true, 2);
+  u.conv.placeMore(u.box);
+  let gesetzt = 0;
+  const alt = u.box.insertBefore.bind(u.box);
+  u.box.insertBefore = (...a) => { gesetzt++; alt(...a); };
+  u.conv.placeMore(u.box);
+  assert.equal(gesetzt, 0);
+  u.box.__mcRest = [];
+  u.conv.showEarlier(u.box);
+  u.box.__mcRest = undefined;
+  u.conv.showEarlier(u.box);
+  assert.equal(u.box.children.length, 3);
+});
+
+test("Zoom: Zeiger über oder unter der Liste zählt als Rand; ohne Karte unter dem Zeiger bleibt der Rollstand", () => {
+  const { context } = umgebung();
+  context.applyMailZoom = () => {};
+  context.showMailZoom = () => {};
+  const proto = vm.runInContext("ConversationCards", context).prototype;
+  const lauf = (screenY, unten) => {
+    const box = { scrollTop: 7, getBoundingClientRect: () => ({ top: 0, height: 100 }) };
+    let h = 100;
+    const karte = { querySelector: () => null, __mcFit: () => (h *= 2), getBoundingClientRect: () => ({ top: 0, height: h, bottom: unten ?? h }) };
+    box.querySelectorAll = () => [karte];
+    ({ __proto__: proto, win: { mozInnerScreenY: 1000 } }).zoomCards(box, 1.2, { screenY });
+    return box.scrollTop;
+  };
+  assert.equal(lauf(900), 7);
+  assert.equal(lauf(1500, 101), 107);
+  assert.equal(lauf(1100, 100), 7);
+});
+
+test("Gesendet-Abgleich nimmt das Meldungsfenster mit; ohne Kasten oder Wunsch lädt nichts", () => {
+  const { conv, context } = umgebung();
+  const bekommen = [];
+  context.MailServices.accounts.allServers = [{ type: "imap", rootFolder: { getFoldersWithFlags: () => [{ updateFolder: w => bekommen.push(w) }] } }];
+  Object.assign(conv, { sentPending: true });
+  conv.win.msgWindow = "fenster";
+  conv.syncSent();
+  assert.deepEqual(bekommen, ["fenster"]);
+  const geladen = [];
+  Object.assign(conv, { box: new El(), wanted: new Set([new El()]), loadCard: c => geladen.push(c) });
+  conv.loadNext();
+  assert.equal(geladen.length, 0);
+});

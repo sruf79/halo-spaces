@@ -25947,11 +25947,11 @@ body.layout-vertical:has(#messagePane.collapsed-by-splitter) #threadPane {
   align-items: center !important;
   gap: 10px !important;
   margin: 10px 12px 2px !important;
-  padding: 7px 8px 7px 14px !important;
+  padding: 6px 8px 6px 14px !important;
   border-radius: 12px !important;
-  background: var(--mt-control) !important;
+  background: color-mix(in srgb, var(--mt-control) 50%, transparent) !important;
   color: var(--mt-text) !important;
-  font: 600 calc(12.5px * var(--mt-font-scale, 1)) var(--mt-font, system-ui) !important;
+  font: 600 calc(11px * var(--mt-font-scale, 1)) var(--mt-font, system-ui) !important;
 }
 
 /* Die Hinweise gehören zur gezeigten Mail: Thunderbird klappt beim Leeren der
@@ -25965,9 +25965,9 @@ body.layout-vertical:has(#messagePane.collapsed-by-splitter) #threadPane {
 
 #mcListBanner .mc-lb-icon {
   flex: none !important;
-  width: 18px !important;
-  height: 18px !important;
-  background-color: var(--mt-accent) !important;
+  width: 14px !important;
+  height: 14px !important;
+  background-color: color-mix(in srgb, var(--mt-accent) 60%, transparent) !important;
   mask: var(--mi-envelope) center / contain no-repeat !important;
 }
 
@@ -25985,7 +25985,8 @@ body.layout-vertical:has(#messagePane.collapsed-by-splitter) #threadPane {
 }
 
 :is(#mcListBanner, #mcCodeBanner) .mc-lb-unsub {
-  min-height: 26px !important;
+  min-height: 22px !important;
+  height: 22px !important;
   padding: 0 12px !important;
   border-radius: var(--mt-radius-capsule, 999px) !important;
   background: color-mix(in srgb, var(--mt-accent) 14%, transparent) !important;
@@ -25999,18 +26000,25 @@ body.layout-vertical:has(#messagePane.collapsed-by-splitter) #threadPane {
 :is(#mcListBanner, #mcCodeBanner) .mc-lb-close {
   flex: none !important;
   min-width: 0 !important;
-  max-width: 26px !important;
+  max-width: 22px !important;
+  min-height: 0 !important;
   padding: 0 !important;
-  width: 26px !important;
-  height: 26px !important;
+  width: 22px !important;
+  height: 22px !important;
   border-radius: 50% !important;
-  background: var(--mt-control-hover) !important;
+  background: color-mix(in srgb, var(--mt-control-hover) 60%, transparent) !important;
   color: var(--mt-text-secondary) !important;
 }
 
 :is(#mcListBanner, #mcCodeBanner) .mc-lb-close::before {
   content: "✕" !important;
   font-size: calc(11px * var(--mt-font-scale, 1)) !important;
+}
+
+@media (prefers-color-scheme: dark) {
+  :is(#mcListBanner, #mcCodeBanner) .mc-lb-close {
+    background: color-mix(in srgb, var(--mt-control-hover) 35%, transparent) !important;
+  }
 }
 
 /* ---------- Mindestbreiten in allen Spaces: kein Bereich wird so schmal,

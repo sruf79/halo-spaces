@@ -30788,6 +30788,34 @@ def run_checks(m, version, profile, results):
         return ok, f"{res}"
     check("Mail: Bestätigungscode über der Mail mit „Kopieren“ in die Zwischenablage, nicht bei Telefonnummer, Datum und Betrag (GitHub #54)", code_banner, results)
 
+    def quiet_banner():
+        # Hinweise über der Mail ruhig wie in Apple Mail: Text 11 px halbfett, Knopf und Schließen-Kreis 22 px,
+        # 6 px Innenabstand oben und unten, Fläche und Kreis halb so kräftig wie die übrigen Kapseln
+        res = m.js(r"""
+          const root = MailServices.accounts.localFoldersServer.rootFolder, f = root.getChildNamed("Codes");
+          const a3 = await toMail(); a3.displayFolder(f.URI); await bis(() => a3.gFolder?.URI == f.URI && a3.gDBView?.rowCount >= 2, "Ordner Codes", 6000); await ruhig(600);
+          a3.threadTree.selectedIndex = [...Array(a3.gDBView.rowCount).keys()].find(k => a3.gDBView.getMsgHdrAt(k)?.messageId == "halo-code-1@example.invalid");
+          const md = () => a3.messageBrowser.contentDocument;
+          const banner = await until(() => md().getElementById("mcCodeBanner"), 6000); await ruhig(400);
+          const cs = e => md().defaultView.getComputedStyle(e);
+          const probe = md().createElementNS("http://www.w3.org/1999/xhtml", "div"); md().documentElement.append(probe);
+          const col = v => { probe.style.backgroundColor = v; return cs(probe).backgroundColor; };
+          const dark = md().defaultView.matchMedia("(prefers-color-scheme: dark)").matches;
+          const btn = banner.querySelector(".mc-cb-copy"), x = banner.querySelector(".mc-lb-close");
+          const out = { font: [cs(banner).fontSize, cs(banner).fontWeight], pad: [cs(banner).paddingTop, cs(banner).paddingBottom],
+            btn: [btn.getBoundingClientRect().height, cs(btn).fontSize], x: [x.getBoundingClientRect().width, x.getBoundingClientRect().height],
+            bg: [cs(banner).backgroundColor, col("color-mix(in srgb, var(--mt-control) 50%, transparent)")],
+            xbg: [cs(x).backgroundColor, col(`color-mix(in srgb, var(--mt-control-hover) ${dark ? 35 : 60}%, transparent)`)],
+            scale: parseFloat(cs(md().documentElement).getPropertyValue("--mt-font-scale")) || 1 };
+          probe.remove();
+          return out;""")
+        px = f"{round(11 * res['scale'], 3):g}px"
+        ok = (res["font"] == [px, "600"] and res["pad"] == ["6px", "6px"] and abs(res["btn"][0] - 22) <= 0.5 and res["btn"][1] == px
+              and all(abs(v - 22) <= 0.5 for v in res["x"]) and res["bg"][0] == res["bg"][1] and res["xbg"][0] == res["xbg"][1])
+        return ok, f"{res}"
+    check("Mail: Hinweis über der Mail ruhig (Text 11 px, Knopf und Schließen 22 px, blasse Fläche)", quiet_banner, results,
+          nach="Mail: Bestätigungscode über der Mail mit „Kopieren“ in die Zwischenablage, nicht bei Telefonnummer, Datum und Betrag (GitHub #54)")
+
     def default_sort():
         # Frisches Profil: Mailliste nach Datum, neueste zuerst (wie Apple Mail) – im Posteingang, in einem
         # neu angelegten Ordner und in den Sammelordnern; die Vorgabe gilt auch für Ordner, die später entstehen

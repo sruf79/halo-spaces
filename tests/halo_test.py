@@ -28585,6 +28585,34 @@ def run_checks(m, version, profile, results):
         return res == ["🎂", "⚽", "🎂"], f"eingebaut {res[0]}, eigenes Stichwort {res[1]}, wieder {res[2]}"
     check("Emoji vor Termintitel", emoji, results)
 
+    def emoji_off():
+        # GitHub #97: eigenes Stichwort ohne Symbol („airport =“ bzw. „airport:“) – der Termin bekommt kein Emoji, auch
+        # kein vordefiniertes; mit Symbol gilt das Symbol, ohne eigene Zeile das vordefinierte; wirkt sofort
+        res = m.js("""
+          const { CalEvent } = ChromeUtils.importESModule("resource:///modules/CalEvent.sys.mjs");
+          const PREF = "extensions.mailcards.emojiCustom";
+          const e = new CalEvent(); e.title = "Airport Abschaltprobe";
+          const s = cal.dtz.now(); s.hour = 13; s.minute = 0; const en = s.clone(); en.hour = 14;
+          e.startDate = s; e.endDate = en; const item = await testCalendar().addItem(e);
+          const out = [];
+          try {
+            await toCalendar(); w.switchToView("week");
+            const find = () => [...d.querySelectorAll("#view-box .event-name-label")].find(l => /Abschaltprobe/.test(l.textContent));
+            const zeigt = async want => { await until(() => find() && find().getAttribute("data-mc-emoji") === want, 3000);
+              out.push(find() ? find().getAttribute("data-mc-emoji") : "fehlt"); };
+            await zeigt("\u2708\ufe0f");
+            Services.prefs.setStringPref(PREF, "airport ="); await zeigt(null);
+            Services.prefs.setStringPref(PREF, "airport = \u26bd"); await zeigt("\u26bd");
+            Services.prefs.setStringPref(PREF, "airport:"); await zeigt(null);
+            Services.prefs.clearUserPref(PREF); await zeigt("\u2708\ufe0f");
+          } finally {
+            Services.prefs.clearUserPref(PREF);
+            await testCalendar().deleteItem(item);
+          }
+          return out;""")
+        return res == ["✈️", None, "⚽", None, "✈️"], f"{res}"
+    check("Kalender: eigenes Stichwort ohne Symbol („airport =“, „airport:“) nimmt dem Termin das Emoji sofort, mit Symbol gilt das Symbol (GitHub #97)", emoji_off, results)
+
     def emoji_symbol():
         # GitHub #82: eigenes Stichwort mit einfarbigem Symbol statt Emoji – „= Dr“
         # zeigt nichts, „= ★“ den Stern in Schrift und Farbe des Titels, ohne die

@@ -3536,14 +3536,15 @@ function isTextSymbol(s) {
 const EMOJI_CUSTOM_PREF = "extensions.mailcards.emojiCustom";
 const emojiCache = new Map();
 // eigene Stichwörter aus den Einstellungen: je Zeile „Stichwort = Emoji“
-// oder „Stichwort = Symbol“
+// oder „Stichwort = Symbol“; ohne Zeichen rechts („Stichwort =“) bekommt ein
+// Termin mit diesem Stichwort gar kein Emoji (GitHub #97)
 let customEmoji = null;
 function customEmojiRules() {
   if (!customEmoji) {
     customEmoji = [];
     for (const line of Services.prefs.getStringPref(EMOJI_CUSTOM_PREF, "").split(/\r?\n/)) {
-      const m = line.match(/^\s*(.+?)\s*[=:]\s*(\S+)\s*$/u);
-      if (m && (HAS_EMOJI.test(m[2]) || ONE_SYMBOL.test(m[2]))) {
+      const m = line.match(/^\s*(.+?)\s*[=:]\s*(\S*)\s*$/u);
+      if (m && (!m[2] || HAS_EMOJI.test(m[2]) || ONE_SYMBOL.test(m[2]))) {
         customEmoji.push({ stem: m[1].toLocaleLowerCase(), emoji: m[2] });
       }
     }
@@ -3564,8 +3565,9 @@ function emojiFor(title) {
   }
   const lower = text.toLocaleLowerCase();
   // eigene Stichwörter zuerst
-  let found = customEmojiRules().find(r => lower.includes(r.stem))?.emoji || "";
-  for (const rule of found ? [] : EMOJI_RULES) {
+  const own = customEmojiRules().find(r => lower.includes(r.stem));
+  let found = own ? own.emoji : "";
+  for (const rule of own ? [] : EMOJI_RULES) {
     if (rule.stems.some(st => lower.includes(st)) || rule.word?.test(text) || rule.re?.test(lower)) {
       found = rule.emoji;
       break;

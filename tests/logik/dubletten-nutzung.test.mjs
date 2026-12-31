@@ -158,3 +158,11 @@ test("Deinstallieren: kurz darauf werden Breite, Speicher, Protokoll und Fotokop
     }
   }
 });
+
+test("Telefonnummern zum Vergleich: unter 3 Ziffern keine, bis 8 ganz, darüber die letzten 8", () => {
+  const { context } = lade();
+  assert.equal(context.phoneKey("12"), "");
+  assert.equal(context.phoneKey("123"), "123");
+  assert.equal(context.phoneKey("1234 5678"), "12345678");
+  assert.equal(context.phoneKey("+43 660 1234567"), "01234567");
+});

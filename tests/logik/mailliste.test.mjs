@@ -1784,3 +1784,53 @@ test("Leere Leseansicht: ohne Leseansicht oder Browser passiert nichts, geleert 
     webBrowser: { hidden: false, currentURI: null } }) } });
   assert.deepEqual(roh(wie), { alwaysClearWebBrowser: true });
 });
+
+test("Ordner ziehen: Konto, fremdes Konto, unbekannte Zeile und die Grenzen der Zeilenmitte bleiben bei Thunderbird", () => {
+  const z = ziehen();
+  for (const y of [95, 105]) {
+    assert.equal(z.tue("dragover", z.ereignis("Arbeit", "Inbox", y)).genommen, false, String(y));
+  }
+  z.ordner.Inbox.isServer = true;
+  assert.equal(z.tue("dragover", z.ereignis("Arbeit", "Inbox", 80)).genommen, false);
+  z.ordner.Inbox.isServer = false;
+  z.ordner.Inbox.server = {};
+  assert.equal(z.tue("dragover", z.ereignis("Arbeit", "Inbox", 80)).genommen, false);
+  delete z.ordner.Inbox;
+  assert.equal(z.tue("dragover", z.ereignis("Arbeit", "Inbox", 80)).genommen, false);
+  assert.deepEqual(z.ruf, []);
+});
+
+test("Ordner ziehen: es zählt die gezeichnete Folge, nicht die der Zeilen", () => {
+  const z = ziehen();
+  z.rows.Sent.style.order = "3";
+  z.rows.Arbeit.style.order = "2";
+  z.tue("drop", z.ereignis("Sent", "Inbox", 80));
+  assert.deepEqual(roh(z.ruf).slice(0, 3), [["platz", "Sent", 100], ["platz", "Inbox", 200], ["platz", "Arbeit", 300]]);
+});
+
+test("Leertaste: ohne Mail in der Zeile, mit mehreren Mails ohne Karten oder ohne Leseansicht bleibt sie bei Thunderbird", () => {
+  const leer = taste();
+  leer.win.gDBView.getMsgHdrAt = () => null;
+  assert.equal(leer.drueck(), false);
+  const mehrere = taste();
+  mehrere.win.gDBView.numSelected = 3;
+  assert.equal(mehrere.drueck(), false);
+  const ohne = taste();
+  ohne.win.messageBrowser = null;
+  assert.equal(ohne.drueck(), false);
+  assert.deepEqual([...leer.ruf, ...mehrere.ruf, ...ohne.ruf], []);
+  const scroller = { scrollTop: 500, scrollHeight: 900, clientHeight: 300, scrollTo: o => (scroller.ziel = o.top) };
+  taste({ karten: { scroller, loading: false } }).drueck();
+  assert.equal(scroller.ziel, 600);
+});
+
+test("Schnellfilter: ein zweites Einhängen umhüllt nicht noch einmal, ein Fenster ohne Leiste bleibt unberührt", () => {
+  const s = schnellfilter();
+  const huelle = s.qfb._showFilterBar;
+  s.ich.hookUnreadFilter(s.win);
+  assert.equal(s.qfb._showFilterBar, huelle);
+  assert.equal(s.aufraeumen.length, 1);
+  s.ich.hookUnreadFilter({ commandController: s.cc });
+  s.ich.hookUnreadFilter({ quickFilterBar: {} });
+  assert.equal(s.aufraeumen.length, 1);
+});

@@ -189,3 +189,16 @@ test("Archiv: POP3-Abruf ohne Antwort endet durch „Stopp“ oder nach zehn Min
     assert.deepEqual([ergebnis, zeit.length, verworfen], ["no", 0, 1], anlass);
   }
 });
+
+test("Import: Termin ohne gültiges Ende endet am Beginn; Anteil erledigt nur zwischen 0 und 100 Prozent", () => {
+  const { PstImport: P } = lade();
+  const start = new Date(Date.UTC(2026, 0, 2, 10));
+  for (const end of [null, new Date(Date.UTC(2026, 0, 1, 10))]) {
+    assert.match(P.vevent({ uid: "u", summary: "s", start, end }), /DTEND:20260102T100000Z/);
+  }
+  assert.match(P.vevent({ uid: "u", summary: "s", start, end: new Date(Date.UTC(2026, 0, 2, 11)) }), /DTEND:20260102T110000Z/);
+  for (const percent of [0, 1, 1.5]) {
+    assert.doesNotMatch(P.vtodo({ uid: "u", summary: "s", percent }), /PERCENT-COMPLETE/);
+  }
+  assert.match(P.vtodo({ uid: "u", summary: "s", percent: 0.5 }), /PERCENT-COMPLETE:50/);
+});

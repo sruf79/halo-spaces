@@ -311,3 +311,44 @@ test("Adressbuch: eine selbst gesetzte Anzeige-Wahl für das persönliche Buch z
   buecher(h, { weitere: [{ URI: "carddav://x" }] });
   assert.deepEqual(zustand(h), ["pab", true, false]);
 });
+
+test("Adressbuch: letzter Kontakt – ohne Liste oder zweites Mal nicht eingehängt, beim Bearbeiten nichts gewählt", () => {
+  const h = lade({ prefs: { [LAST]: "a u1" } });
+  const f = fenster({ karten: [["a", "u1"]] });
+  const zurueck = [];
+  for (const cw of [{ ...f.cw, detailsPane: null }, { ...f.cw, booksList: null }, { ...f.cw, cardsPane: null },
+    { ...f.cw, detailsPane: {} }]) {
+    h.hookLastContact(cw, zurueck);
+  }
+  assert.equal(zurueck.length, 0);
+  h.hookLastContact(f.cw, zurueck);
+  h.hookLastContact(f.cw, zurueck);
+  assert.equal(zurueck.length, 1);
+  f.pane.isEditing = true;
+  f.lauf();
+  assert.deepEqual(f.gewaehlt(), []);
+});
+
+test("Adressbuch: Buchwechsel nur beim ersten Öffnen aus „All Contacts“ heraus in ein anderes sichtbares Buch", () => {
+  const oeffne = ({ bi, gewaehltesBuch = 1, versteckt = [], karten = [["a", "u1"]] }) => {
+    const h = lade({ prefs: { [LAST]: "b u5" } });
+    const f = fenster({ karten, buchZeile: () => bi, versteckt });
+    f.books.selectedIndex = gewaehltesBuch;
+    h.hookLastContact(f.cw, []);
+    f.lauf();
+    return f;
+  };
+  for (const [opt, buch] of [[{ bi: 0 }, 1], [{ bi: 1 }, 1], [{ bi: 2, versteckt: ["b"] }, 1], [{ bi: 2, gewaehltesBuch: 0 }, 0]]) {
+    const f = oeffne(opt);
+    assert.equal(f.books.selectedIndex, buch, JSON.stringify(opt));
+    assert.deepEqual(f.gewaehlt(), [0], JSON.stringify(opt));
+  }
+  const gewechselt = oeffne({ bi: 2 });
+  assert.equal(gewechselt.books.selectedIndex, 2);
+  gewechselt.books.selectedIndex = 1;
+  gewechselt.pane.displayCards([]);
+  gewechselt.lauf();
+  assert.equal(gewechselt.books.selectedIndex, 1);
+  assert.deepEqual(gewechselt.gewaehlt(), [0]);
+  assert.deepEqual(oeffne({ bi: -1, versteckt: ["a"] }).gewaehlt(), [0]);
+});

@@ -407,3 +407,16 @@ test("Schrift im Aufgabenfenster: beide Dateien einmal gelesen, je Fenster als F
   assert.equal(gelesen.length, 4);
 });
 }
+
+test("archiveTasks: schreibgeschützte, schon archivierte, doppelte und Nicht-Aufgaben werden nicht angefasst", async () => {
+  let geklont = 0;
+  const clone = () => (geklont++, { setProperty() {}, deleteProperty() {} });
+  const items = [
+    aufgabe(false, { calendar: { readOnly: true }, clone }),
+    aufgabe(true, { calendar: {}, clone }),
+    aufgabe(false, { isTodo: () => false, calendar: {}, clone }),
+    null,
+  ];
+  assert.equal(await context.archiveTasks({}, items, true), 0);
+  assert.equal(geklont, 0);
+});

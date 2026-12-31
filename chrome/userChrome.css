@@ -2016,7 +2016,9 @@ body.layout-vertical #messagePane::after {
 /* Der Schatten läuft rechts bis an den Rand der Leseansicht durch (keine Stufe
    vor dem Streifen der Scrollleiste); über dem Griff dunkelt er höchstens
    4,5 % ab und hellt nichts auf, wäscht ihn also nicht aus */
-:root:not([mc-conv-card]) #messagepanebox::before {
+/* (Kennung doppelt: die gemeinsame Regel oben zählt durch „:root[mc-task-list] … #mcTaskCards“ in ihrem :is() mehr,
+   im dunklen Fenster gewann sonst deren dunkler Schatten) */
+:root:not([mc-conv-card]) #messagepanebox#messagepanebox::before {
   position: absolute !important;
   top: var(--mc-pane-top, 0px) !important;
   inset-inline: 0 !important;

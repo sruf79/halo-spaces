@@ -4,8 +4,15 @@ import assert from "node:assert/strict";
 import vm from "node:vm";
 import { lade } from "./lader.mjs";
 
+// Zahlen ohne Gebietsangabe folgen sonst der Umgebung des Prozesses (LANG): für die Vergleiche fest en-US
+function laden() {
+  const g = lade();
+  g.context.Intl = { NumberFormat: class extends Intl.NumberFormat { constructor(l, o) { super(l ?? "en-US", o); } } };
+  return g;
+}
+
 function namen() {
-  const { context } = lade();
+  const { context } = laden();
   return Object.fromEntries(["kontoWarnInhalt", "kontoGroesse", "kontoZustand", "KONTO_WARN_KNOEPFE", "kontoHinweisTitel", "kalenderFehlerArt", "kalenderWarnInhalt"].map(n => [n, vm.runInContext(n, context)]));
 }
 
@@ -174,7 +181,7 @@ test("Warndreieck im Listenkopf: Zertifikatsfehler mit eigenem Text in allen Spr
 
 // Popover-Inhalt (api/mailliste.js, kontoWarnFuellen): gemeinsam für Ordnerliste und Listenkopf
 test("Warndreieck im Listenkopf: Klick bei „Postfach voll“ öffnet das Popover, obwohl der Knopf in keiner Zeile der Ordnerliste steht", () => {
-  const { context } = lade();
+  const { context } = laden();
   const kontoZustand = vm.runInContext("kontoZustand", context);
   const KontoStatus = vm.runInContext("KontoStatus", context);
   const kontoWarnFuellen = vm.runInContext("kontoWarnFuellen", context);

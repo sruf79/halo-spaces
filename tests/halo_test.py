@@ -32264,6 +32264,36 @@ def run_checks(m, version, profile, results):
         return res["open"] and res["none"] and res["width"] == 0, f"{res}"
     check("Today-Pane aus: keine Fläche rechts neben dem Knopf", today_closed, results)
 
+    def list_gap_after_sidebar():
+        # Today-Pane offen (die Mail hat nur ihre Mindestbreite), Seitenleiste aus und ein, Today-Pane zu: Die Mail bekommt
+        # den Platz zurück, neben der Mailliste bleibt keine Lücke. Vorher blieb die Mail schmal, weil die Bewegung der
+        # Seitenleiste die Rastervariable am Teiler vorbei schreibt und der Teiler seine alte Breite für gesetzt hielt
+        # (Lücke 263 px, aufgefallen in „Trennlinien in der Toolbar-Zeile …“). Stellt alles selbst her
+        res = m.js(MAILLIST_JS + r"""await showFolder(); if (w.windowState != w.STATE_NORMAL) { w.restore(); await ruhig(500); }
+          const old = [w.outerWidth, w.outerHeight], tp = w.TodayPane.isVisible, sp = ad.getElementById("messagePaneSplitter");
+          const today = async on => { if (w.TodayPane.isVisible == on) return; d.getElementById("calendar_toggle_todaypane_command").doCommand();
+            await bis(() => w.TodayPane.isVisible == on && !d.getElementById("today-pane-panel").__mcAnimating, "Today-Pane " + (on ? "da" : "zu"), 4000); await ruhig(1000); };
+          const side = async on => { if (!w.gSpacesToolbar.isHidden == on) return; d.getElementById("spacesPinnedButton").click();
+            await bis(() => !w.gSpacesToolbar.isHidden == on && !w.__mcSpacesAnimating && !a3.__mcAnimating, "Seitenleiste " + (on ? "da" : "aus"), 4000); await ruhig(800); };
+          const mass = () => { const l = ad.getElementById("threadPane").getBoundingClientRect(), p = ad.getElementById("messagePane").getBoundingClientRect();
+            return { liste: Math.round(l.width), mail: Math.round(p.width), luecke: Math.round((p.left - l.right) * 10) / 10,
+              teiler: sp.width, raster: sp.parentNode.style.getPropertyValue("--messagePaneSplitter-width") }; };
+          try {
+            await groesse(1500, 900, 800); await side(true); await today(false);
+            // der Teiler kennt die Breite der Mail, wie nach dem Ziehen der Trennlinie
+            sp.width = Math.round(ad.getElementById("messagePane").getBoundingClientRect().width); await ruhig(500);
+            const out = { vorher: mass() };
+            await today(true); out.today = mass();
+            await side(false); await side(true); out.seite = mass();
+            await today(false); out.nachher = mass();
+            return out;
+          } finally { await side(true); await today(tp); await groesse(old[0], old[1], 800); }""")
+        v, n = res["vorher"], res["nachher"]
+        ok = (v["mail"] > 0 and v["luecke"] <= 2 and n["luecke"] <= 2
+              and abs(n["liste"] - v["liste"]) <= 1 and abs(n["mail"] - v["mail"]) <= 1)
+        return ok, f"{res}"
+    check("Mailliste: Seitenleiste bei offener Today-Pane aus- und eingeblendet, danach Today-Pane zu – keine Lücke neben der Liste, Liste und Mail so breit wie vorher", list_gap_after_sidebar, results)
+
     def toolbar_row_splitters():
         # Trennlinien in der Toolbar-Zeile (Seitenleiste, Mailliste, Kontaktliste, Today-Pane): der Zeiger zeigt dort den
         # Doppelpfeil des Teilers darunter, die Stelle trifft die Greifzone (nicht das Fenster-Ziehen), und Ziehen

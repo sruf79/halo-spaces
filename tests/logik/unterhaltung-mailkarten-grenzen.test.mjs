@@ -320,3 +320,35 @@ test("Kartenwahl per Taste: Alt+↑ wählt die vorige; ohne Umleitung der Befehl
   conv.onCardKey(taste(), false);
   assert.equal(verhindert, 1);
 });
+
+test("Anhangsuche: nur die Treffer der laufenden Suche, je Mail nach Schlüssel, Kennung und Ordner", () => {
+  const l = lade();
+  let custom;
+  l.context.MailServices = { filters: { getCustomTerm: () => null, addCustomTerm: c => (custom = c) } };
+  const me = { searchAttach: null };
+  vm.runInContext("EnhancerMailkarten.prototype", l.context).attachmentTerm.call(me);
+  const hdr = { messageKey: 4, messageId: "a", folder: { URI: "f1" } };
+  assert.equal(custom.match(hdr, "s1"), false);
+  me.searchAttach = { id: "s1", hits: null };
+  assert.equal(custom.match(hdr, "s1"), false);
+  me.searchAttach.hits = new Map([[4, [{ uri: "f2", id: "b" }, { uri: "f1", id: "a" }]]]);
+  assert.equal(custom.match(hdr, "s1"), true);
+  assert.equal(custom.match(hdr, "s0"), false);
+  assert.equal(custom.match({ ...hdr, messageKey: 5 }, "s1"), false);
+  assert.equal(custom.match({ ...hdr, messageId: "b" }, "s1"), false);
+  assert.equal(custom.match({ ...hdr, folder: { URI: "f3" } }, "s1"), false);
+});
+
+test("Gelöschte neue Fassung wird vergessen: die alte Karte gilt danach nur als weg", () => {
+  const { ConversationCards } = lade();
+  const ordner = { URI: "f" };
+  const mail = k => ({ messageKey: k, messageId: "a", folder: ordner });
+  const alt = mail(1), neu = mail(2);
+  const card = { __mcHdr: alt, __mcTwin: neu, classList: { contains: () => false } };
+  const conv = { box: { isConnected: true, classList: { contains: () => false }, querySelectorAll: () => [card] },
+    swapCard: () => assert.fail("nicht ersetzen") };
+  ConversationCards.prototype.cardsGone.call(conv, [neu]);
+  assert.equal(card.__mcTwin, null);
+  ConversationCards.prototype.cardsGone.call(conv, [alt]);
+  assert.equal(card.__mcGone, true);
+});

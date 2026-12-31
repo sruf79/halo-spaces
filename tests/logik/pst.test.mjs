@@ -760,3 +760,44 @@ test("PST: eingebettete Mails bis zur dritten Ebene als message/rfc822, darunter
   }
   assert.equal(P.mime(d).split("Content-Type: message/rfc822").length - 1, 3);
 });
+
+test("PST: Mail aus der Bibliothek – Sendezeit vor Zustellzeit, Empfänger nach Art, markiert nur bei Status 2, feste Ersatz-Kennung", () => {
+  const sende = new Date(Date.UTC(2026, 0, 1, 10)), zugestellt = new Date(Date.UTC(2026, 0, 1, 11));
+  const empf = [1, 2, 3].map(t => ({ recipientType: t, displayName: `N${t}`, smtpAddress: `e${t}@example.invalid` }));
+  const msg = o => ({ subject: "S", descriptorNodeId: 5, numberOfRecipients: 3, getRecipient: i => empf[i], numberOfAttachments: 0,
+    getIntItem: () => 2, isRead: false, body: "x", ...o });
+  const m = P.mailOf(msg({ clientSubmitTime: sende, messageDeliveryTime: zugestellt }), "Archiv");
+  assert.equal(m.date, sende);
+  assert.equal(P.mailOf(msg({ messageDeliveryTime: zugestellt }), "Archiv").date, zugestellt);
+  assert.deepEqual(n([m.to, m.cc, m.bcc].map(l => l.map(a => a.email))), [["e1@example.invalid"], ["e2@example.invalid"], ["e3@example.invalid"]]);
+  assert.equal(m.flagged, true);
+  assert.equal(m.read, false);
+  assert.equal(P.mailOf(msg({ getIntItem: () => 1 }), "Archiv").flagged, false);
+  assert.equal(P.mailOf(msg({ getIntItem: () => { throw new Error("x"); } }), "Archiv").flagged, false);
+  assert.equal(P.mailOf(msg({ internetMessageId: "<a@b>" }), "Archiv").messageId, "a@b");
+  assert.match(m.messageId, /^pst\..+@halo\.spaces$/);
+  assert.notEqual(m.messageId, P.mailOf(msg({ messageDeliveryTime: zugestellt }), "Archiv").messageId);
+  assert.equal(P.mailOf(msg({ senderName: "A", sentRepresentingName: "B" }), "Archiv").from.name, "A");
+  assert.equal(P.mailOf(msg({ sentRepresentingName: "B" }), "Archiv").from.name, "B");
+});
+
+test("PST: Kontakt – Geschäftsfelder springen ein, wo die Arbeitsfelder fehlen; Termin und Aufgabe mit Zeit und Fortschritt", () => {
+  const kontakt = o => P.contactOf({ messageClass: "IPM.Contact", ...o }, "A");
+  const b = kontakt({ businessPoBox: "1", businessAddressStreet: "S", businessAddressCity: "C", businessAddressStateOrProvince: "R",
+    businessPostalCode: "Z", businessAddressCountry: "L", personalHomePage: "p", homeFaxNumber: "2", otherTelephoneNumber: "3" });
+  assert.deepEqual(n(b.adr.work), { pobox: "1", street: "S", city: "C", region: "R", zip: "Z", country: "L" });
+  assert.equal(b.url, "p");
+  assert.deepEqual(n(b.phones), [["fax", "2"], ["voice", "3"]]);
+  const a = kontakt({ workAddressPostOfficeBox: "4", workAddressStreet: "W", workAddressCity: "D", workAddressState: "T", workAddressPostalCode: "Y",
+    workAddressCountry: "M", businessAddressStreet: "S", businessPoBox: "1", businessAddressCity: "C", businessAddressStateOrProvince: "R",
+    businessPostalCode: "Z", businessAddressCountry: "L", businessHomePage: "g", personalHomePage: "p",
+    businessFaxNumber: "5", homeFaxNumber: "2", primaryTelephoneNumber: "6", otherTelephoneNumber: "3" });
+  assert.deepEqual(n(a.adr.work), { pobox: "4", street: "W", city: "D", region: "T", zip: "Y", country: "M" });
+  assert.equal(a.url, "g");
+  assert.deepEqual(n(a.phones), [["fax", "5"], ["voice", "6"]]);
+  const termin = P.eventOf({ messageClass: "IPM.Appointment", subType: true, busyStatus: 2 }, "A");
+  assert.deepEqual([termin.allDay, termin.free, termin.recur], [true, false, null]);
+  const aufgabe = P.taskOf({ messageClass: "IPM.Task", percentComplete: 0.25 }, "A");
+  assert.deepEqual([aufgabe.percent, aufgabe.done, aufgabe.summary], [0.25, false, ""]);
+  assert.equal(P.taskOf({ messageClass: "IPM.Note" }, "A"), null);
+});

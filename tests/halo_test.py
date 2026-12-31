@@ -38592,6 +38592,13 @@ Neu
         # Mail: Ordnerliste ein-/ausblenden ohne Ruck in den letzten Bildern – vertikal (klassisch gibt es nicht mehr), enges Fenster
         # (Leseansicht an ihrer Mindestbreite) und breites: Ordnerliste, Mailliste und Leseansicht ändern sich je Bild
         # nur in eine Richtung, der Zustand nach dem Ende entspricht dem letzten Bild
+        # Regel des designers (31.12.2026): „Beim Ein- und Ausblenden der Seitenleiste ändert die Mailliste ihre Breite je Bild
+        # höchstens so weit, wie sich die linke Kante der Mailansicht bewegt, also Schritt der Ordnerliste plus Schritt der
+        # Bereiche-Leiste (Rundung höchstens 1 px). Zwischen Liste und Teiler ist in keinem Bild eine Lücke über 1 px. Keine
+        # Breite läuft mehr als 1 px zurück, und das letzte Bild springt nicht.“
+        # Schritt der Bereiche-Leiste = gemessene Änderung der Breite der ganzen Mailansicht (Raster) im selben Bild.
+        # In der Ergebniszeile je Bild: Ordnerliste|Mailliste|Mail|Mailansicht.
+        # Mailliste oder Mail mit 0 px (kein Ordner angezeigt, z. B. frisches Profil der Wiederholung): nichts gemessen, rot
         # (Neumessungen bei zu großem Bildabstand brauchen unter Last mehr als die üblichen 30 s)
         m.cmd("WebDriver:SetTimeouts", {"script": 90000})
         try:
@@ -38619,26 +38626,36 @@ Neu
                     browser: Math.round(a3.browsingContext.embedderElement.getBoundingClientRect().width), today: tpP && !tpP.collapsed && !tpP.hidden ? Math.round(tpP.getBoundingClientRect().width) : 0 };
                   const fp = a3.document.getElementById("folderPane"), tp = a3.document.getElementById("threadPane"), mp = a3.document.getElementById("messagePane");
                   const snap = () => [fp, tp, mp].map(e => Math.round(e.getBoundingClientRect().width * 10) / 10);
+                  // Breite der ganzen Mailansicht und Lücke zwischen Liste und Spalte des Teilers (er ragt mit negativem Rand über die Liste)
+                  const split = a3.document.getElementById("messagePaneSplitter"), grid = split.parentNode;
+                  const breiten = () => [fp, tp, mp, grid].map(e => e.getBoundingClientRect().width);
+                  const luecke = () => split.getBoundingClientRect().left - (parseFloat(a3.getComputedStyle(split).marginInlineStart) || 0) - tp.getBoundingClientRect().right;
+                  const r1 = x => Math.round(x * 10) / 10;
                   const measure = async () => {
                     // Bild für Bild im festen Takt (imTakt): 250 ms Animation ergeben auf jedem Rechner dieselben Bilder
                     btn.click();
-                    const frames = []; const kosten = await imTakt(600, () => frames.push(snap()));
-                    await ruhig(500); const end = snap();
-                    // Richtungswechsel je Spalte (mehr als 1,5 px gegen die Bewegung) und Abstand des Endes zum letzten Bild vor dem Ende
+                    const frames = [], roh = [], luecken = []; const kosten = await imTakt(600, () => { frames.push(snap()); roh.push(breiten()); luecken.push(luecke()); });
+                    await ruhig(500); const end = snap(); luecken.push(luecke());
                     const moving = frames.filter((f, i) => i && f.some((v, j) => Math.abs(v - frames[i - 1][j]) > 0.05));
-                    const back = [0, 1, 2].map(j => { let dir = 0, bad = 0; for (let i = 1; i < frames.length; i++) { const dv = frames[i][j] - frames[i - 1][j];
-                      if (Math.abs(dv) < 0.05) continue; const sg = Math.sign(dv); if (dir && sg != dir && Math.abs(dv) > 1.5) bad++; dir = sg; } return bad; });
-                    // letzter Schritt: Thunderbirds Teiler (1 px) und Rundung dürfen 3 px ausmachen
-                    const lastStep = frames.length > 1 ? Math.max(...[0, 1, 2].map(j => {
-                      const ch = frames.map((f, i) => i ? Math.abs(f[j] - frames[i - 1][j]) : 0).filter(x => x > 0.05);
-                      return ch.length >= 2 ? ch[ch.length - 1] - Math.max(ch[ch.length - 2], 3) : 0; })) : 0;
+                    // Rücklauf je Spalte in px: größter Weg gegen die Richtung vom ersten zum letzten Bild (ohne Richtung: in beide)
+                    const back = [0, 1, 2].map(j => { const ws = roh.map(f => f[j]), netto = ws[ws.length - 1] - ws[0];
+                      const gegen = sg => { let weit = -Infinity, max = 0; for (const x of ws) { weit = Math.max(weit, sg * x); max = Math.max(max, weit - sg * x); } return max; };
+                      return r1(Math.abs(netto) < 1 ? Math.max(gegen(1), gegen(-1)) : gegen(Math.sign(netto))); });
+                    // letzter Schritt = das letzte Bild, in dem sich noch etwas bewegt, je Spalte gegen ihren Schritt im Bild davor (nicht
+                    // die letzte Änderung einer Spalte, die mitten in der Bewegung ihr Ziel erreicht und dann steht): Thunderbirds
+                    // Teiler (1 px) und Rundung dürfen 3 px ausmachen
+                    const schritt = (i, j) => i > 0 ? Math.abs(frames[i][j] - frames[i - 1][j]) : 0;
+                    const letztes = frames.reduce((n, f, i) => [0, 1, 2].some(j => schritt(i, j) > 0.05) ? i : n, 0);
+                    const lastStep = Math.max(...[0, 1, 2].map(j => schritt(letztes, j) - Math.max(schritt(letztes - 1, j), 3)));
                     // Aufbauzeit je Bild während der Bewegung (nur zur Auskunft: xvfb in der CI 35–95 ms, Mac rund 7 ms)
                     const frameMs = Math.round(bildKosten(kosten, frames.map((f, i) => i && f.join() != frames[i - 1].join())));
-                    // Mailliste nie schneller als die Ordnerliste: je Bild ändert sich ihre Breite höchstens um so viel wie die der
-                    // Ordnerliste (0,1 px: Rundung von snap); [Bild, Schritt Liste, Schritt Ordnerliste]
-                    const listeVor = frames.map((f, i) => i ? [i, Math.round(Math.abs(f[1] - frames[i - 1][1]) * 10) / 10, Math.round(Math.abs(f[0] - frames[i - 1][0]) * 10) / 10] : null)
-                      .filter(x => x && x[1] > x[2] + 0.1);
-                    return { frames: frames.filter((f, i) => !i || f.join() != frames[i - 1].join()).map(f => f.join("|")).join(" "), steps: moving.length, frameMs, back, lastStep: Math.round(lastStep * 10) / 10, end, last: frames[frames.length - 1], listeVor };
+                    // Mailliste nie weiter als die linke Kante: [Bild, Schritt Liste, Schritt Ordnerliste, Schritt Bereiche-Leiste]
+                    const listeVor = roh.map((f, i) => i ? [i, Math.abs(f[1] - roh[i - 1][1]), roh[i - 1][0] - f[0], f[3] - roh[i - 1][3]] : null)
+                      .filter(x => x && r1(x[1] - Math.abs(x[2] + x[3])) > 1).map(x => x.map(r1));
+                    // Breite 0: Mailliste, Mail oder Mailansicht in irgendeinem Bild, oder die Ordnerliste war nie zu sehen
+                    const leer = roh.some(f => !(f[1] > 0 && f[2] > 0 && f[3] > 0)) || !(Math.max(...roh.map(f => f[0])) > 1);
+                    return { frames: frames.map((f, i) => [...f, r1(roh[i][3])].join("|")).filter((t, i, alle) => !i || t != alle[i - 1]).join(" "), steps: moving.length, frameMs, back, lastStep: Math.round(lastStep * 10) / 10, end, last: frames[frames.length - 1], listeVor,
+                      luecke: r1(Math.max(...luecken)), leer };
                   };
                   for (const phase of ["aus", "ein"]) {
                     out[`${name}/${phase}`] = await measure();
@@ -38659,8 +38676,8 @@ Neu
         # gilt deshalb auf jedem System (vorher unter Linux/Windows 4, weil xvfb auf langsamen Läufern nur 3–5 Bilder
         # schaffte und die Prüfung dann vom Rechner abhing: 11× rot seit 9.11., bis zu drei Messungen je Phase)
         def ruck(v):
-            return (any(v["back"]) or v["lastStep"] > last_max or any(abs(a - b) > 2 for a, b in zip(v["end"], v["last"]))
-                    or bool(v.get("listeVor")))
+            return (v["leer"] or v["luecke"] > 1 or max(v["back"]) > 1 or v["lastStep"] > last_max or any(abs(a - b) > 2 for a, b in zip(v["end"], v["last"]))
+                    or bool(v["listeVor"]))
         lage = {k: v for k, v in res.items() if k.endswith("/lage")}
         bad = [f"{k}: {v}" for k, v in res.items() if k != "visibility" and k not in lage and (v["steps"] < 6 or ruck(v))]
         return not bad, ("; ".join(bad) + f" – Lage {lage}" if bad else f"{res}")

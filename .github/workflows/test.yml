@@ -275,7 +275,7 @@ jobs:
     # dunkel nur,
     # wenn Farben betroffen sind (Job changes); Beta nur unter Linux (Entscheidung
     # des Maintainers vom 3.11.2026)
-    timeout-minutes: 160
+    timeout-minutes: 200
     # keine concurrency-Gruppe: GitHub behielte darin nur einen wartenden Job und
     # bräche ältere ab (so ging der CI-Lauf eines Nachtlaufs verloren, wenn jemand
     # dazwischen pushte). Es gibt nur einen Runner mit diesem Label – die mac-Jobs

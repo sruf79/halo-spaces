@@ -764,3 +764,111 @@ test("Konversation öffnen: in „Send Later“ zum Bearbeiten; nur einmal umhü
   s.aufraeumen[0]();
   assert.equal(s.cc._callbackCommands.cmd_openMessage, s.orig);
 });
+
+// ---- Ordner eines Kontos per Ziehen umsortieren ----
+
+const KEIN_PLATZ = 0x7fffffff;
+const OPREF = "extensions.mailcards.foldersOrdered";
+
+function ziehen() {
+  const x = lade();
+  x.context.Ci.nsIMsgFolder.NO_SORT_VALUE = KEIN_PLATZ;
+  const server = { key: "s1" };
+  const wurzel = { isServer: true, server, name: "Konto" };
+  const ordner = {};
+  const neu = (name, parent = wurzel) => (ordner[name] = { name, URI: name, server, parent, isServer: false, userSortOrder: KEIN_PLATZ,
+    isAncestorOf: f => f.parent === ordner[name], QueryInterface() { return this; } });
+  ["Inbox", "Sent", "Arbeit"].forEach(n => neu(n));
+  neu("Unter", ordner.Arbeit);
+  const liste = [];
+  const zeile = (name, order, attrs = []) => {
+    const r = { uri: name, modeName: "all", style: { order: String(order) }, localName: "li",
+      hasAttribute: a => attrs.includes(a), querySelector: () => null,
+      classList: { contains: () => false }, closest: s => (s == "li" ? r : { querySelector: () => ({ children: liste }) }) };
+    return r;
+  };
+  const rows = { Inbox: zeile("Inbox", 1), Sent: zeile("Sent", 2), Arbeit: zeile("Arbeit", 3), Unter: zeile("Unter", 1),
+    "Starred": zeile("Starred", 0, ["data-mc-starred-account"]) };
+  ordner.Starred = neu("Starred");
+  liste.push(rows.Starred, rows.Inbox, rows.Sent, rows.Arbeit);
+  const MailServices = vm.runInContext("MailServices", x.context);
+  MailServices.folderLookup = { getFolderForURL: uri => ordner[uri] };
+  MailServices.accounts = { getIncomingServer: () => ({ rootFolder: { get descendants() { return Object.values(ordner); } } }) };
+  const hoerer = new Map(), ruf = [];
+  const tree = { addEventListener: (t, fn) => hoerer.set(t, fn), removeEventListener: t => hoerer.delete(t),
+    selection: new Map() };
+  const win = { addEventListener: (t, fn) => hoerer.set(t, fn), removeEventListener: t => hoerer.delete(t),
+    folderPane: {
+      _calculateElementPosition: () => ({ targetCenter: 100, quarterOfHeight: 5, targetTop: 90, targetBottom: 110, targetInline: 7 }),
+      _timedExpand() {}, _clearCollapseTimer() {}, _clearDropTarget() {}, _clearDragTarget() {}, _autoExpandedRows: [1],
+      _dropIndicator: { show: (y, pos) => ruf.push(["linie", y, pos]) },
+      setOrderToRowInAllModes: (f, o) => ruf.push(["platz", f.name, o]),
+    } };
+  const ab = vm.runInContext("folderReorder", x.context)(win, tree, () => ruf.push(["neu"]));
+  const ereignis = (quelle, ziel, y, { effekt = "move", anzahl = 1, typ = "text/x-moz-folder" } = {}) => {
+    const ev = { genommen: false, clientY: y, target: rows[ziel], preventDefault() { this.genommen = true; }, stopPropagation() {},
+      dataTransfer: { mozItemCount: anzahl, dropEffect: effekt, mozTypesAt: () => [typ], mozGetDataAt: () => ordner[quelle] } };
+    return ev;
+  };
+  const tue = (typ, ev) => (hoerer.get(typ)(ev), ev);
+  return { x, ab, hoerer, ruf, tree, rows, liste, ordner, ereignis, tue, win };
+}
+
+test("Ordner ziehen: am oberen Rand davor – Linie zeigen, beim Ablegen Plätze im Abstand 100 und Konto merken", () => {
+  const z = ziehen();
+  const ueber = z.tue("dragover", z.ereignis("Arbeit", "Inbox", 80));
+  assert.equal(ueber.genommen, true);
+  assert.equal(ueber.dataTransfer.dropEffect, "move");
+  assert.deepEqual(z.ruf, [["linie", 90, 7]]);
+  z.ruf.length = 0;
+  z.tue("drop", z.ereignis("Arbeit", "Inbox", 80));
+  assert.deepEqual(roh(z.ruf), [["platz", "Arbeit", 100], ["platz", "Inbox", 200], ["platz", "Sent", 300], ["neu"]]);
+  assert.equal(z.ordner.Sent.userSortOrder, 300);
+  assert.equal(z.x.prefs.get(OPREF), "s1");
+  assert.equal(z.win.folderPane._autoExpandedRows.length, 0);
+});
+
+test("Ordner ziehen: wo sich nichts ändert, vor „Starred“ oder in einen Unterordner keine Linie und nichts ablegen", () => {
+  const z = ziehen();
+  for (const [quelle, ziel, y] of [["Inbox", "Sent", 80], ["Arbeit", "Starred", 80], ["Sent", "Unter", 80]]) {
+    const ueber = z.tue("dragover", z.ereignis(quelle, ziel, y));
+    assert.equal(ueber.genommen, true, ziel);
+    assert.equal(ueber.dataTransfer.dropEffect, "none", ziel);
+    z.tue("drop", z.ereignis(quelle, ziel, y));
+  }
+  assert.deepEqual(z.ruf, []);
+  assert.equal(z.x.prefs.get(OPREF), undefined);
+});
+
+test("Ordner ziehen: Zeilenmitte, Kopieren, mehrere, Mails und Unterordner untereinander macht Thunderbird", () => {
+  const z = ziehen();
+  for (const ev of [z.ereignis("Arbeit", "Inbox", 100), z.ereignis("Arbeit", "Inbox", 80, { effekt: "copy" }),
+    z.ereignis("Arbeit", "Inbox", 80, { anzahl: 2 }), z.ereignis("Arbeit", "Inbox", 80, { typ: "text/x-moz-message" }),
+    z.ereignis("Inbox", "Inbox", 80), z.ereignis("Arbeit", "Unter", 80), z.ereignis("Unter", "Unter", 80)]) {
+    z.tue("dragover", ev);
+    assert.equal(ev.genommen, false);
+  }
+  assert.deepEqual(z.ruf, []);
+});
+
+test("Ordner ziehen: „Starred“ lässt sich nicht greifen, auch nicht in einer Mehrfachauswahl", () => {
+  const z = ziehen();
+  assert.equal(z.tue("dragstart", z.ereignis("Starred", "Starred", 0)).genommen, true);
+  assert.equal(z.tue("dragstart", z.ereignis("Inbox", "Inbox", 0)).genommen, false);
+  z.tree.selection.set(z.rows.Inbox, z.rows.Inbox);
+  z.tree.selection.set(z.rows.Starred, z.rows.Starred);
+  assert.equal(z.tue("dragstart", z.ereignis("Inbox", "Inbox", 0)).genommen, true);
+});
+
+test("Ordner ziehen: Zurücksetzen behält nur Konten mit verbliebenen Plätzen; Aufräumen meldet alles ab", () => {
+  const z = ziehen();
+  z.x.prefs.set(OPREF, "s1");
+  z.hoerer.get("folder-sort-order-restored")();
+  assert.equal(z.x.prefs.get(OPREF), "");
+  z.x.prefs.set(OPREF, "s1");
+  z.ordner.Sent.userSortOrder = 100;
+  z.hoerer.get("folder-sort-order-restored")();
+  assert.equal(z.x.prefs.get(OPREF), "s1");
+  z.ab();
+  assert.equal(z.hoerer.size, 0);
+});

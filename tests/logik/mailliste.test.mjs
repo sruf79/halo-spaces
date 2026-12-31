@@ -1756,3 +1756,31 @@ test("Leertaste: eine zugeklappte Zeile mit mehreren Mails bleibt ohne Karten be
   assert.equal(t.drueck(), false);
   assert.deepEqual(t.ruf, []);
 });
+
+test("Sendefehler-Dialog: „OK“ und „Show Outbox“ als Knöpfe, ohne Häkchen; ohne Hauptfenster kein Dialog", async () => {
+  const { p } = dialog(0);
+  const P = p.x.context.Services.prompt;
+  Object.assign(P, { BUTTON_POS_0: 1, BUTTON_POS_1: 256, BUTTON_TITLE_OK: 1, BUTTON_TITLE_IS_STRING: 127 });
+  let args;
+  P.asyncConfirmEx = async (...a) => ((args = a), { getProperty: () => 0 });
+  await p.ich.showSendError(null, "x");
+  assert.equal(args[4], 1 + 256 * 127);
+  assert.deepEqual([args[0], args[6], args[9]], ["oben", "Show Outbox", false]);
+  args = null;
+  p.x.context.Services.wm.getMostRecentWindow = () => null;
+  await p.ich.showSendError(null, "x");
+  assert.equal(args, null);
+});
+
+test("Leere Leseansicht: ohne Leseansicht oder Browser passiert nichts, geleert wird immer auch der Browser", () => {
+  const x = lade({ prefs: { "mailnews.start_page.enabled": false } });
+  const ich = Object.create(x.CardEnhancer.prototype);
+  ich.hookEmptyPane({ document: { getElementById: () => null } });
+  let text;
+  ich.hookEmptyPane({ document: { getElementById: () => ({ setAttribute: (_n, v) => (text = v) }) } });
+  assert.equal(text, "No Message Selected");
+  let wie;
+  ich.hookEmptyPane({ document: { getElementById: () => ({ setAttribute() {}, clearAll: o => (wie = o),
+    webBrowser: { hidden: false, currentURI: null } }) } });
+  assert.deepEqual(roh(wie), { alwaysClearWebBrowser: true });
+});

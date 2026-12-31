@@ -14450,6 +14450,25 @@ splitter.splitter:has(+ .conv-bottom) {
   color: var(--mt-text-secondary) !important;
 }
 
+/* ohne Konto („Get started“ bzw. „Show Account Manager“): Knopf 16 px unter dem
+   Text und bündig mit ihm, statt von Thunderbirds Abstandhalter nach rechts
+   geschoben direkt darunter zu kleben */
+.im-placeholder-screen .im-placeholder-desc:has(+ .im-placeholder-button-box) {
+  margin-block-end: 0 !important;
+}
+
+.im-placeholder-screen .im-placeholder-button-box {
+  margin: 16px 0 0 !important;
+}
+
+.im-placeholder-screen .im-placeholder-button-box > spacer {
+  display: none !important;
+}
+
+.im-placeholder-screen .im-placeholder-button-box > button {
+  margin: 0 !important;
+}
+
 /* Thunderbirds 80-%-Deckkraft auf der ganzen Gruppe weg: Standardknopf in
    voller Akzentfarbe, Titel und Text bekommen ihre Farben aus den Variablen */
 .im-placeholder-screen .im-placeholder-innerbox {

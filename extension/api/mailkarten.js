@@ -2365,8 +2365,6 @@ class EnhancerMailkarten {
     //  das Dokument samt Mailansicht des geschlossenen Tabs bis zum Beenden fest)
     win.addEventListener("unload", () => this.headerDocs.delete(doc), { once: true });
     const run = () => {
-      // vor der Prüfung unten: Thunderbird schreibt das Datum auch beim Neuladen derselben Mail neu
-      this.writeHeaderDate(doc);
       const box = doc.querySelector("#fromRecipient0 .recipient-avatar");
       const hdr = win.gMessage;
       // Thunderbird befüllt das Bild bei Adressbuch-Änderungen (Stern im
@@ -2460,7 +2458,6 @@ class EnhancerMailkarten {
       delete doc.__mcHdrAvatar;
       this.headerDocs.delete(doc);
       delete doc.__mcDateMoves;
-      this.writeHeaderDate(doc, true);
       // Datum zurück an seinen Platz, eigene Elemente entfernen
       const meta = doc.getElementById("mcHdrMeta");
       const date = doc.getElementById("dateLabel");
@@ -2759,17 +2756,6 @@ class EnhancerMailkarten {
     }
     doc.__mcDateMoves = { n: moves.n + 1, t: now };
     meta.append(date);
-  }
-
-  // Datum älterer Mails ausgeschrieben (headerDateText). Ersetzt nur Thunderbirds eigenen Text: hat ein Add-on ihn
-  // geändert, bleibt seiner stehen, und der Beobachter schreibt nicht im Kreis. undo: Thunderbirds Text zurück
-  writeHeaderDate(doc, undo = false) {
-    const date = doc.getElementById("dateLabel");
-    const own = doc.defaultView?.currentHeaderData?.["x-mozilla-localizeddate"]?.headerValue;
-    const long = own && date ? headerDateText(new Date(date.getAttribute("datetime") ?? NaN)) : null;
-    if (long && date.textContent == (undo ? long : own)) {
-      date.textContent = undo ? own : long;
-    }
   }
 
   // Mailkopf wie Apple Mail: oben rechts Ordner und Uhrzeit, darüber bei

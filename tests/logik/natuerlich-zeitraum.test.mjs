@@ -49,3 +49,41 @@ test("Nacht der Zeitumstellung: Zeiträume behalten ihre Uhrzeiten, ein Ende ble
   assert.equal(f(r.start), "2027-3-28 3:30");
   assert.ok(r.end > r.start, f(r.end));
 });
+
+test("Datum mit Jahr: zweistellig wird 20xx, ausgeschriebene Monate behalten ihr Jahr", () => {
+  assert.equal(zeit("A 1.2.28")[1], "2028-2-1 0:00");
+  assert.equal(zeit("A 17 Oktober 2028")[1], "2028-10-17 0:00");
+  assert.equal(zeit("A October 17th, 2028")[1], "2028-10-17 0:00");
+});
+
+test("Uhrzeit: 12pm ist Mittag, 12am Mitternacht, 1pm ist 13 Uhr", () => {
+  const h = text => zeit(text)[1];
+  assert.equal(h("Essen 12:30pm"), "2026-12-31 12:30");
+  assert.equal(h("Essen 12pm"), "2026-12-31 12:00");
+  assert.equal(h("Essen 12am"), "2026-12-31 0:00");
+  assert.equal(h("Essen 1pm"), "2026-12-31 13:00");
+});
+
+test("Zeitraum mit Minuten: am/pm am Ende gilt für den Beginn samt dessen Minuten", () => {
+  assert.deepEqual(zeit("Call 9:30-10pm"), ["Call", "2026-12-31 21:30", "2026-12-31 22:00"]);
+  assert.deepEqual(zeit("Party 11:30-1am"), ["Party", "2026-12-31 23:30", "2027-1-1 1:00"]);
+});
+
+test("Zeitraum: 12-Stunden-Lesart nur bei Beginn bis 12:59 und Ende vor 12 Uhr", () => {
+  const ende = text => zeit(text)[2];
+  assert.equal(ende("A 12-1 Uhr"), "2026-12-31 13:00");
+  assert.equal(ende("A 13-2 Uhr"), "2027-1-1 2:00");
+  assert.equal(ende("A 12-0 Uhr"), "2027-1-1 0:00");
+  assert.equal(ende("A 12:30-12 Uhr"), "2027-1-1 12:00");
+});
+
+test("Ungültige Uhrzeit ab 24 Uhr: nichts erkannt, 23:59 gilt", () => {
+  for (const text of ["A um 24 Uhr", "A 24:00", "A 10-24 Uhr", "A 24-25 Uhr"]) {
+    assert.deepEqual(zeit(text), [text, undefined, undefined], text);
+  }
+  assert.equal(zeit("A 23:59")[1], "2026-12-31 23:59");
+});
+
+test("Dauer 0: das Ende liegt trotzdem eine Stunde nach dem Beginn", () => {
+  assert.deepEqual(zeit("A 9 Uhr für 0 Minuten"), ["A", "2026-12-31 9:00", "2026-12-31 10:00"]);
+});

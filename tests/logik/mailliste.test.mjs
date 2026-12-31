@@ -458,3 +458,191 @@ test("Richtung für alle Ordner: ein zweiter Wechsel beendet den ersten Durchgan
   await Promise.all([erster.__mcSortOrderDone, a3.__mcSortOrderDone]);
   assert.deepEqual(b.geschrieben, [2]);
 });
+
+// ---- Sammelordner einmal einschalten ----
+
+const INBOX = 0x1000;
+function sammel({ flags = [0], bereit = true, modes = ["all"] } = {}) {
+  const x = lade();
+  x.context.Ci.nsMsgFolderFlags.Inbox = INBOX;
+  const lage = { flags, bereit };
+  const hoerer = new Set(), uhr = new Map(), aufraeumen = [];
+  let n = 0;
+  const MailServices = vm.runInContext("MailServices", x.context);
+  MailServices.accounts = { get allFolders() { return lage.flags.map(f => ({ flags: f })); } };
+  MailServices.mfn = { folderAdded: 1, addListener: l => hoerer.add(l), removeListener: l => hoerer.delete(l) };
+  const pane = { get isInitialized() { return lage.bereit; }, activeModes: modes };
+  const win = { closed: false, folderPane: pane, addEventListener() {},
+    setTimeout: (fn, ms) => (uhr.set(++n, { fn, ms }), n), clearTimeout: id => uhr.delete(id) };
+  const ich = Object.assign(Object.create(x.CardEnhancer.prototype), { addWinRestorer: (_w, fn) => aufraeumen.push(fn) });
+  const laufen = () => {
+    const alle = [...uhr.values()];
+    uhr.clear();
+    alle.forEach(z => z.fn());
+  };
+  return { x, ich, win, pane, lage, hoerer, uhr, aufraeumen, laufen, zeiten: () => [...uhr.values()].map(z => z.ms),
+    angewandt: () => x.prefs.get("extensions.mailcards.unifiedApplied") };
+}
+
+test("Sammelordner: mit Posteingang einmal vorn einschalten und merken, danach nie wieder", () => {
+  const s = sammel({ flags: [0, INBOX] });
+  s.ich.enableUnifiedOnce(s.win);
+  assert.deepEqual(roh(s.pane.activeModes), ["smart", "all"]);
+  assert.equal(s.angewandt(), true);
+  s.pane.activeModes = ["all"];
+  s.ich.enableUnifiedOnce(s.win);
+  assert.deepEqual(s.pane.activeModes, ["all"]);
+});
+
+test("Sammelordner: schon eingeschaltet bleibt an seinem Platz", () => {
+  const s = sammel({ flags: [INBOX], modes: ["all", "smart"] });
+  s.ich.enableUnifiedOnce(s.win);
+  assert.deepEqual(s.pane.activeModes, ["all", "smart"]);
+  assert.equal(s.angewandt(), true);
+});
+
+test("Sammelordner: ohne Posteingang warten (ein Listener, ein Zeitgeber), neuer Ordner prüft nach 300 ms", () => {
+  const s = sammel();
+  s.ich.enableUnifiedOnce(s.win);
+  assert.equal(s.angewandt(), undefined);
+  assert.equal(s.hoerer.size, 1);
+  assert.deepEqual(s.zeiten(), [2000]);
+  s.ich.enableUnifiedOnce(s.win, 0, 2);
+  assert.equal(s.hoerer.size, 1);
+  assert.deepEqual(s.zeiten(), [8000]);
+  const [l] = s.hoerer;
+  s.lage.flags = [INBOX];
+  l.folderAdded();
+  assert.deepEqual(s.zeiten(), [300]);
+  s.laufen();
+  assert.equal(s.angewandt(), true);
+  assert.equal(s.hoerer.size, 0);
+});
+
+test("Sammelordner: Ordnerliste noch nicht bereit – höchstens 40-mal nach 500 ms, in geschlossenem Fenster gar nicht", () => {
+  const s = sammel({ bereit: false, flags: [INBOX] });
+  s.ich.enableUnifiedOnce(s.win, 39);
+  assert.deepEqual(s.zeiten(), [500]);
+  s.uhr.clear();
+  s.ich.enableUnifiedOnce(s.win, 40);
+  s.win.closed = true;
+  s.ich.enableUnifiedOnce(s.win);
+  assert.equal(s.uhr.size, 0);
+  assert.equal(s.angewandt(), undefined);
+});
+
+test("Sammelordner: Aufräumen meldet den Listener ab und stoppt den Zeitgeber", () => {
+  const s = sammel();
+  s.ich.enableUnifiedOnce(s.win);
+  s.aufraeumen.forEach(fn => fn());
+  assert.equal(s.hoerer.size, 0);
+  assert.equal(s.uhr.size, 0);
+  assert.equal(s.win.__mcUnifiedListener, undefined);
+});
+
+// ---- Leertaste in der Mailliste und leere Leseansicht ----
+
+function taste({ sichtbar = true, scrollY = 0, scrollMaxY = 1000, zeilen = 3, gewaehlt = 0, karten = null, dup = [] } = {}) {
+  const x = lade();
+  const ruf = [];
+  let onKey;
+  const blatt = { scrollY, scrollMaxY, innerHeight: 400, scrollTo: o => ruf.push(["blättern", o.top]) };
+  const win = {
+    addEventListener: (_t, fn) => (onKey = fn), removeEventListener() {},
+    paneLayout: { messagePaneVisible: sichtbar },
+    threadTree: { selectedIndex: gewaehlt, scrollToIndex: i => ruf.push(["zeigen", i]) },
+    gDBView: { rowCount: zeilen, numSelected: 1, selection: { count: 1 }, getMsgHdrAt: () => ({}), getFlagsAt: () => 0 },
+    messageBrowser: { contentWindow: { getMessagePaneBrowser: () => ({ contentWindow: blatt }) } },
+    top: { goDoCommand: name => ruf.push([name]) },
+  };
+  const ich = Object.assign(Object.create(x.CardEnhancer.prototype), {
+    addWinRestorer() {}, spaceCards: () => karten, isDuplicateIndex: (_v, k) => dup.includes(k),
+  });
+  ich.hookSpaceKey(win);
+  const drueck = (extra = {}) => {
+    let gestoppt = false;
+    onKey({ key: " ", target: { closest: s => (s == "#threadTree" ? {} : null) },
+      preventDefault: () => (gestoppt = true), stopPropagation() {}, ...extra });
+    return gestoppt;
+  };
+  return { ruf, win, blatt, drueck };
+}
+
+test("Leertaste: blättert eine Höhe; zwei schnelle Drücke zwei Höhen, nie über das Ende", () => {
+  const t = taste({ scrollMaxY: 700 });
+  assert.equal(t.drueck(), true);
+  t.drueck();
+  t.drueck({ shiftKey: true });
+  assert.deepEqual(t.ruf, [["blättern", 400], ["blättern", 700], ["blättern", 300]]);
+});
+
+test("Leertaste: am Ende nächste sichtbare Mail, ausgeblendete Kopien übersprungen", () => {
+  const t = taste({ scrollY: 1000, dup: [1] });
+  t.drueck();
+  assert.equal(t.win.threadTree.selectedIndex, 2);
+  assert.deepEqual(t.ruf, [["zeigen", 2]]);
+});
+
+test("Leertaste: ausgeblendete Leseansicht erst einblenden", () => {
+  const t = taste({ sichtbar: false });
+  assert.equal(t.drueck(), true);
+  assert.deepEqual(t.ruf, [["cmd_toggleMessagePane"]]);
+});
+
+test("Leertaste: Karten im Aufbau – nichts tun; fertige Karten blättern selbst", () => {
+  const scroller = { scrollTop: 100, scrollHeight: 900, clientHeight: 300, scrollTo: o => (scroller.ziel = o.top) };
+  const bau = taste({ karten: { scroller, loading: true } });
+  assert.equal(bau.drueck(), true);
+  assert.equal(scroller.ziel, undefined);
+  taste({ karten: { scroller, loading: false } }).drueck();
+  assert.equal(scroller.ziel, 400);
+});
+
+test("Leertaste: mit anderen Tasten, außerhalb der Liste, im Kopf oder schon behandelt bleibt sie bei Thunderbird", () => {
+  const t = taste();
+  for (const extra of [{ key: "a" }, { altKey: true }, { ctrlKey: true }, { metaKey: true }, { isComposing: true },
+    { defaultPrevented: true }, { target: { closest: () => null } }, { target: { closest: () => ({}) } }]) {
+    assert.equal(t.drueck(extra), false, JSON.stringify(extra));
+  }
+  assert.deepEqual(t.ruf, []);
+});
+
+function leseansicht({ box = true, klassen = [], karten = [], verbunden = true } = {}) {
+  const b = box && { isConnected: verbunden, classList: { contains: k => klassen.includes(k) },
+    getBoundingClientRect: () => ({ bottom: 500 }), querySelectorAll: () => karten };
+  return { document: { getElementById: () => ({ __mcConversation: { box: b } }) } };
+}
+const karte = (top, fitted) => ({ __mcFitted: fitted, getBoundingClientRect: () => ({ top }) });
+
+test("Leertaste: Karten zählen als Aufbau, solange eine im Blickfeld unvermessen ist; Stapel und keine Karten: null", () => {
+  const { CardEnhancer } = lade();
+  const ich = Object.create(CardEnhancer.prototype);
+  assert.equal(ich.spaceCards(leseansicht({ karten: [karte(10, true), karte(900, false)] })).loading, false);
+  assert.equal(ich.spaceCards(leseansicht({ karten: [karte(400, false)] })).loading, true);
+  assert.equal(ich.spaceCards(leseansicht({ klassen: ["mc-conv-loading"] })).loading, true);
+  for (const opt of [{ box: false }, { verbunden: false }, { klassen: ["mc-stack"] }]) {
+    assert.equal(ich.spaceCards(leseansicht(opt)), null, JSON.stringify(opt));
+  }
+});
+
+function start({ spec = "about:blank", start = "https://start.example/seite", an = false, gewaehlt = 0, versteckt = false } = {}) {
+  const x = lade({ prefs: { "mailnews.start_page.enabled": an } });
+  x.context.Services.urlFormatter = { formatURLPref: () => start };
+  const lage = { geleert: 0, text: null };
+  const pane = { setAttribute: (_n, v) => (lage.text = v), clearAll: () => lage.geleert++,
+    webBrowser: { hidden: versteckt, currentURI: { spec } } };
+  Object.create(x.CardEnhancer.prototype).hookEmptyPane({ document: { getElementById: () => pane }, gDBView: { numSelected: gewaehlt } });
+  return lage;
+}
+
+test("Leere Leseansicht: Text setzen, die schon geöffnete Startseite wieder leeren", () => {
+  assert.deepEqual(start(), { geleert: 1, text: "No Message Selected" });
+  assert.equal(start({ spec: "https://start.example/anders?x=1" }).geleert, 1);
+});
+
+test("Leere Leseansicht: fremde Seite, gewünschte Startseite, gewählte Mail und versteckter Browser bleiben", () => {
+  for (const opt of [{ spec: "https://andere.example/" }, { spec: "about:about" }, { an: true }, { gewaehlt: 1 },
+    { versteckt: true }, { spec: "https://start.example/", start: "" }]) {
+    assert.equal(start(opt).geleert, 0, JSON.stringify(opt));
+  }
+});

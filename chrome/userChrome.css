@@ -17644,6 +17644,20 @@ addon-card .addon-inline-options {
   box-shadow: none !important;
 }
 
+/* gesperrt (Schloss ohne Schlüssel) im selben Grau wie „Antworten“ und
+   „Archivieren“ im Hauptfenster: die Kapsel voll, nur der Inhalt in Textfarbe
+   mit 40 % (Thunderbird dimmt den ganzen Knopf je System verschieden) */
+#composeToolbar2 > toolbarbutton:not(#button-send, #mcSendLater)[disabled],
+#composeToolbar2 > toolbarbutton:not(#button-send, #mcSendLater)[disabled] > .toolbarbutton-menubutton-button {
+  color: var(--mt-text) !important;
+  opacity: 1 !important;
+}
+
+#composeToolbar2 > toolbarbutton:not(#button-send, #mcSendLater)[disabled] > :is(.toolbarbutton-icon, .toolbarbutton-text),
+#composeToolbar2 > toolbarbutton:not(#button-send, #mcSendLater)[disabled] > .toolbarbutton-menubutton-button > :is(.toolbarbutton-icon, .toolbarbutton-text) {
+  opacity: 0.4 !important;
+}
+
 :root[mc-format-hidden] #FormatToolbar {
   display: none !important;
 }
@@ -22139,7 +22153,9 @@ menupopup menucaption {
 :root[mc-tab="chat"] #chat-view-toolbox {
   position: fixed !important;
   /* senkrecht mittig in der Toolbar-Zeile, Kapselhöhe 38 px */
-  top: calc(var(--mc-row-top, 0px) + (var(--mc-row-h, 50px) - 38px) / 2) !important;
+  /* (--mc-chat-top: auf der Mitte des Suchfelds selbst, ungerundet – aus der
+     gerundeten Zeile lag die Leiste unter Windows und Linux 1 px höher) */
+  top: var(--mc-chat-top, calc(var(--mc-row-top, 0px) + (var(--mc-row-h, 50px) - 38px) / 2)) !important;
   height: 38px !important;
   inset-inline-start: var(--mc-tab-left, 300px) !important;
   z-index: 3 !important;
@@ -22409,6 +22425,23 @@ menupopup menucaption {
 
 #chat-toolbar:not(:has(> :is(#button-join-chat, #button-chat-accounts):not([disabled]))) > #button-join-chat::before {
   box-shadow: none !important;
+}
+
+/* gesperrt im selben Grau wie „Antworten“ und „Archivieren“ im Hauptfenster:
+   die Kapsel voll, nur Symbol und Text in Textfarbe mit 40 % (Thunderbird
+   dimmt den ganzen Knopf je System verschieden, dazu kam das Sekundärgrau) */
+#chat-toolbar > :is(#button-add-buddy, #button-join-chat, #button-chat-accounts)[disabled] {
+  color: var(--mt-text) !important;
+  opacity: 1 !important;
+}
+
+#chat-status-selector > #statusTypeIcon[disabled] {
+  opacity: 1 !important;
+}
+
+#chat-toolbar > :is(#button-add-buddy, #button-join-chat, #button-chat-accounts)[disabled] > :is(.toolbarbutton-icon, .toolbarbutton-text),
+#chat-status-selector > #statusTypeIcon[disabled] > .toolbarbutton-icon {
+  opacity: 0.4 !important;
 }
 
 #chat-toolbar > :is(#button-add-buddy, #button-join-chat, #button-chat-accounts, #chat-status-selector)::after {

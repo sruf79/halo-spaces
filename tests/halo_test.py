@@ -34119,12 +34119,21 @@ def run_checks(m, version, profile, results):
             out.again = await show(); // andere Auswahl und zurück: wieder dunkel
           }
           await api.setSetting("darkMessages", false); out.off = await show();
-          // Umfärbung aus (Schalter im Mailkopf auf hell): weiße Fläche unter dem Mailkopf, der Rand links und rechts
-          // wird zur weißen Kante gleicher Breite, oben und unten nichts; Wechsel hin und zurück ohne Neuladen
-          // (dasselbe Dokument), dunkel ohne Kante, hell wieder mit den Farben der Mail
+          // Umfärbung aus (Schalter im Mailkopf auf hell): weiße Fläche unter dem Mailkopf, der Rand links wird zur
+          // weißen Kante gleicher Breite, oben, unten und rechts nichts; rechts liegt der feste Streifen in der Mail
+          // (applyMailStrip, noscroll.css, Board QzPmg): hell weiß, dunkel Fensterfarbe, der Inhalt endet davor. Wechsel
+          // hin und zurück ohne Neuladen (dasselbe Dokument), dunkel ohne Kante, hell wieder mit den Farben der Mail
           if (out.dark) {
             const md = a3.messageBrowser.contentDocument, pn = md.getElementById("messagepane");
-            const rahmen = () => { const c = md.defaultView.getComputedStyle(pn); return [c.borderTopWidth, c.borderLeftWidth, c.borderBottomWidth, c.borderRightWidth, c.borderLeftColor, c.marginLeft, c.marginRight].join(" "); };
+            const rahmen = () => { const c = md.defaultView.getComputedStyle(pn), cd = pn.contentDocument, re = cd.documentElement, st = cd.defaultView.getComputedStyle(re, "::after");
+              const rg = cd.createRange(); rg.selectNodeContents(cd.body);
+              const tmp = md.createElementNS("http://www.w3.org/1999/xhtml", "div"); tmp.style.cssText = "position: fixed; background-color: var(--mt-window)"; md.getElementById("messagepanebox").append(tmp);
+              const fenster = md.defaultView.getComputedStyle(tmp).backgroundColor; tmp.remove();
+              return { kante: [c.borderTopWidth, c.borderLeftWidth, c.borderBottomWidth, c.borderRightWidth, c.borderLeftColor, c.marginLeft, c.marginRight].join(" "),
+                       // content mitlesen: ohne erzeugtes ::after liefert Gecko trotzdem Breite und Farbe aus der Regel
+                       streifen: [st.content, st.display, st.position, st.top, st.right, st.bottom, st.width].join(" "), farbe: st.backgroundColor, fenster,
+                       // Abstand des Inhalts (Kasten des Body und Text) von der rechten Kante der Mailansicht
+                       frei: Math.round(10 * (re.clientWidth - Math.max(cd.body.getBoundingClientRect().right, rg.getBoundingClientRect().right))) / 10 }; };
             const lum = c => { const v = (c.match(/[\d.]+/g) || []).map(Number); return 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2]; };
             const grund = () => { const doc = pn.contentDocument, cs = doc.defaultView.getComputedStyle(doc.body);
               return Math.round(cs.backgroundColor != "rgba(0, 0, 0, 0)" ? lum(cs.backgroundColor) : lum(doc.defaultView.getComputedStyle(doc.documentElement).backgroundColor)); };
@@ -34138,14 +34147,22 @@ def run_checks(m, version, profile, results):
           return out;""" % ADDON_ID)
         if not res.get("available"):
             return True, f"Thunderbird ohne eigene Umfärbung – Option entfällt {res}"
+        an, aus, wieder = (res.get(k) or {} for k in ("rahmenAn", "rahmenAus", "rahmenWieder"))
+        weiss = "rgb(255, 255, 255)"
+        # fester Streifen rechts über die ganze Höhe, genau 28 px breit, der Inhalt der Mail endet davor
+        streifen = lambda r, farbe: (r.get("streifen") == '"" block fixed 0px 0px 0px 28px' and r.get("farbe") == farbe
+                                     and (r.get("frei") or 0) >= 28)
         ok = (res["option"] is True and res["off"] > 200 and not res["stored"] and (res["on"] < 80 if res["dark"] else res["on"] > 200)
               and (not res["dark"] or (res.get("lightItem") == [False, False, False] and (res.get("light") or 0) > 200
                                        and res.get("lightSame") and res.get("lightChecked") and res.get("again", 999) < 80
-                                       # weiße Kante und Rand = --mt-mail-rand, seit 30.12.2026 28 px (Board WKHrw)
-                                       and res.get("rahmenAn") == "0px 28px 0px 28px rgb(255, 255, 255) 0px 0px"
-                                       and res.get("rahmenAus", "").startswith("0px 0px 0px 0px")
-                                       and res.get("rahmenAus", "").endswith(" 28px 28px")
-                                       and res.get("rahmenWieder") == res.get("rahmenAn")
+                                       # weiße Kante und Rand links = --mt-mail-rand, seit 30.12.2026 28 px (Board WKHrw);
+                                       # rechts weder Kante noch Rand, dort liegt der Streifen (Board QzPmg)
+                                       and an.get("kante") == "0px 28px 0px 0px rgb(255, 255, 255) 0px 0px"
+                                       and aus.get("kante", "").startswith("0px 0px 0px 0px")
+                                       and aus.get("kante", "").endswith(" 28px 0px")
+                                       and wieder == an
+                                       and streifen(an, weiss) and streifen(wieder, weiss)
+                                       and aus.get("fenster") != weiss and streifen(aus, aus.get("fenster"))
                                        and (res.get("wechselDunkel") or [False])[0] and (res.get("wechselDunkel") or [0, 999])[1] < 80
                                        and (res.get("wechselHell") or [False])[0] and (res.get("wechselHell") or [0, 0])[1] > 200)))
         return ok, f"{res}"

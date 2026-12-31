@@ -2980,6 +2980,10 @@ class EnhancerMailkarten {
     // weitere Mails desselben Verteilers
     const listKey = unsubscribeKey(data, hdr);
     const done = listKey && unsubscribedLists().includes(listKey);
+    // Knopf schon geklickt (Seite geöffnet oder Abmelde-Mail vorbereitet): bei
+    // dieser Mail nicht wieder anbieten; ob abgemeldet, ist damit nicht bekannt
+    const clickKey = "msg:" + hdr.messageId;
+    const clicked = unsubscribedLists().includes(clickKey);
     const banner = doc.createElementNS(X, "div");
     banner.id = "mcListBanner";
     const icon = doc.createElementNS(X, "span");
@@ -2988,7 +2992,7 @@ class EnhancerMailkarten {
     text.className = "mc-lb-text";
     text.textContent = done ? tr("You unsubscribed from this mailing list.") : tr("This message is from a mailing list.");
     banner.append(icon, text);
-    if ((web || mail) && !done) {
+    if ((web || mail) && !done && !clicked) {
       const unsub = doc.createElementNS(X, "button");
       unsub.className = "mc-lb-unsub";
       unsub.type = "button";
@@ -3019,6 +3023,10 @@ class EnhancerMailkarten {
           debugLog("unsubscribe identity", String(e).slice(0, 120));
         }
         MailServices.compose.OpenComposeWindowWithURI(null, Services.io.newURI(mail), identity);
+      };
+      const hide = () => {
+        rememberUnsubscribed(clickKey);
+        unsub.remove();
       };
       const unsubscribeOneClick = async () => {
         let name = "";
@@ -3064,6 +3072,7 @@ class EnhancerMailkarten {
           debugLog("one-click unsubscribe failed", String(e).slice(0, 120));
           unsub.disabled = false;
           mail ? composeMail() : openWeb();
+          hide();
         }
       };
       unsub.addEventListener("click", async () => {
@@ -3073,10 +3082,9 @@ class EnhancerMailkarten {
           // Thunderbird reicht List-Unsubscribe-Post nicht in currentHeaderData durch.
           if (web && /List-Unsubscribe=One-Click/i.test(await readHeader(hdr, "list-unsubscribe-post"))) {
             await unsubscribeOneClick();
-          } else if (web) {
-            openWeb();
           } else {
-            composeMail();
+            web ? openWeb() : composeMail();
+            hide();
           }
         } catch (e) {
           log("unsubscribe error", e);

@@ -3824,6 +3824,15 @@ class CardEnhancer {
       }
       rowVar("--mc-row-top", `${Math.round(rr.top)}px`);
       rowVar("--mc-row-h", `${Math.round(rr.height)}px`);
+      // Chat: die Knöpfe sitzen auf der Mitte des Suchfelds selbst, ungerundet – aus der gerundeten Zeile
+      // (Zeilenmitte, halbe Bildpunkte) lag die Leiste unter Windows und Linux 1 px höher als das Feld
+      const field = rectOf(d.querySelector('#unifiedToolbarContent > li[item-id="search-bar"]:not([hidden]) :is(.search-bar, global-search-bar)'));
+      const chatBox = d.getElementById("chat-view-toolbox");
+      if (field?.height) {
+        setVar(chatBox, "--mc-chat-top", `${(field.top + field.bottom) / 2 - 19}px`);
+      } else {
+        chatBox?.style.removeProperty("--mc-chat-top");
+      }
       const toggle2 = d.getElementById("viewToggle");
       if (toggle2?.offsetWidth) {
         setVar(toggle2, "--mc-toggle-half", `${Math.ceil(toggle2.offsetWidth / 2)}px`);

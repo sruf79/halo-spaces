@@ -10814,6 +10814,9 @@ def compose_checks(m, results):
             const icon = b => b.querySelector(".toolbarbutton-icon");
             const state = b => { const s = csOf(b), i = icon(b) && csOf(icon(b));
               return { bg: s.backgroundColor, img: s.backgroundImage, sh: s.boxShadow, color: s.color, fill: i?.fill, stroke: i?.stroke, lsi: s.listStyleImage }; };
+            // gesperrte Kapsel wie „Antworten“ im Hauptfenster: Knopf voll, nur das Symbol mit 40 %
+            { const b = cd.getElementById("button-encryption"), had = b.disabled; b.disabled = true; await pause(150);
+              out.grey = [csOf(b).opacity, csOf(b.querySelector(".toolbarbutton-icon")).opacity]; b.disabled = had; await pause(150); }
             out.toggles = {};
             for (const id of ["mcFormatToggle", "button-encryption", "button-signing"]) { const b = cd.getElementById(id); if (!b || !vis(b)) continue;
               const had = b.getAttribute("checked"); b.removeAttribute("checked"); await pause(150); const aus = state(b);
@@ -10860,12 +10863,13 @@ def compose_checks(m, results):
                      and all(same_look(t, ("bg", "img", "sh", "color", "fill", "stroke")) for t in tg.values())
                      and same_look(tg["mcFormatToggle"], ("lsi",)) and lock["aus"]["lsi"] != lock["ein"]["lsi"]
                      and "lock-disabled" in lock["aus"]["lsi"] and "lock-disabled" not in lock["ein"]["lsi"])
-        ok = send_ok and pill_ok and split_ok and toggle_ok and res.get("lit") == ["button-send"]
+        ok = (send_ok and pill_ok and split_ok and toggle_ok and res.get("lit") == ["button-send"]
+              and res.get("grey") == ["1", "0.4"])
         return ok, f"schalter={toggle_ok} {res}"
     # nach=: nur zum Ausgleich der vier Linux-Teile (±10 %, Plan Prüfzeit Nr. 7); läuft wie im vollen Lauf nach jener Prüfung
     check("Knöpfe im Verfassen-Fenster: Senden einziger leuchtender Knopf (Systemfarbe mit Licht, 38 × 38 rund, Maus ohne Änderung, gedrückt dunkler ohne Licht), "
           "Kapseln 38 px plastisch (einzeln 63 px, geteilt 85 px), unter der Maus Kreis 32 px mit Lichtkante, gedrückt ohne Kante; "
-          "„Aa“ und Signieren eingeschaltet unverändert, Schloss nur offen/zu in gleicher Farbe", compose_family, results,
+          "„Aa“ und Signieren eingeschaltet unverändert, Schloss nur offen/zu in gleicher Farbe, gesperrt im Grau von „Antworten“", compose_family, results,
           nach="Weiterleiten: vor dem Umbau des Weiterleitungskopfs Getipptes bleibt „geändert“ (Rückfrage beim Schließen)")
 
     def compose_icon_size():
@@ -32528,6 +32532,13 @@ def run_checks(m, version, profile, results):
               out.hover[id] = { disabled: b.hasAttribute("disabled"), same: cs(b).backgroundColor == base };
               InspectorUtils.clearPseudoClassLocks(b);
             }
+            // eine Höhe mit dem Suchfeld: gleiche Ober- und Unterkante, auch bei halben Bildpunkten
+            const feld = q('#unifiedToolbarContent > li[item-id="search-bar"] :is(.search-bar, global-search-bar)').getBoundingClientRect();
+            out.level = ["#button-add-buddy", "#button-join-chat", "#button-chat-accounts", "#chat-status-selector"].map(sel => {
+              const r = q(sel).getBoundingClientRect(); return [r.top - feld.top, r.bottom - feld.bottom]; });
+            // gesperrt wie „Antworten“ im Hauptfenster: Knopf voll, Inhalt in Textfarbe mit 40 %
+            out.grey = ["button-add-buddy", "button-join-chat", "button-chat-accounts"].map(id => d.getElementById(id)).filter(b => b.disabled).map(b => ({
+              id: b.id, op: cs(b).opacity, inner: cs(b.querySelector(".toolbarbutton-icon")).opacity, text: cs(b).color == colorOf("var(--mt-text)") }));
             // Knöpfe an der Kante der Mailliste, solange Platz ist
             out.edge1500 = Math.round(d.getElementById("chat-view-toolbox").getBoundingClientRect().left);
             // langer Statustext endet mit „…“; Knöpfe und Suche überlappen bei keiner Fensterbreite
@@ -32560,9 +32571,11 @@ def run_checks(m, version, profile, results):
         # gekürzt ist (12 px Abstand) – mit breiteren Systemschriften (Linux) schon bei 1500 px
         edge_ok = (abs(wd["1500"]["tbl"] - res["edge1500"]) <= 1
                    or (wd["1500"]["tbl"] < res["edge1500"] and wd["1500"]["sl"] - wd["1500"]["tbr"] <= 13))
-        ok = empty_ok and focus_ok and status_ok and hover_ok and long_ok and widths_ok and edge_ok
+        level_ok = all(abs(x) <= 0.5 for pair in res["level"] for x in pair)
+        grey_ok = res["grey"] and all(g["op"] == "1" and g["inner"] == "0.4" and g["text"] for g in res["grey"])
+        ok = empty_ok and focus_ok and status_ok and hover_ok and long_ok and widths_ok and edge_ok and level_ok and bool(grey_ok)
         return ok, f"{res}"
-    check("Chat: leerer Zustand ruhig ohne Dauer-Fokusring, „Get started“ 16 px unter dem Text und linksbündig, Statuskapsel 13 px mit flachem Punkt und beidseitig gleichem Innenabstand wie „Add Contact“, kein Hover auf deaktivierten Knöpfen, langer Statustext mit „…“, Knöpfe und Suche überlappen bei keiner Fensterbreite", chat_toolbar, results)
+    check("Chat: leerer Zustand ruhig ohne Dauer-Fokusring, „Get started“ 16 px unter dem Text und linksbündig, Statuskapsel 13 px mit flachem Punkt und beidseitig gleichem Innenabstand wie „Add Contact“, kein Hover auf deaktivierten Knöpfen, gesperrte im Grau von „Antworten“, so hoch wie das Suchfeld, langer Statustext mit „…“, Knöpfe und Suche überlappen bei keiner Fensterbreite", chat_toolbar, results)
 
     def side_line():
         # Trennlinie der Seitenleiste läuft in der Toolbar-Zeile ohne Versatz und

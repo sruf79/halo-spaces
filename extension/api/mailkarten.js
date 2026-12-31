@@ -2762,14 +2762,39 @@ class EnhancerMailkarten {
   }
 
   // Datum älterer Mails ausgeschrieben (headerDateText). Ersetzt nur Thunderbirds eigenen Text: hat ein Add-on ihn
-  // geändert, bleibt seiner stehen, und der Beobachter schreibt nicht im Kreis. undo: Thunderbirds Text zurück
+  // geändert, bleibt seiner stehen, und der Beobachter schreibt nicht im Kreis. Im schmalen Mailbereich bleibt
+  // Thunderbirds kurzes Datum, sonst bliebe für den Absender kein Platz (headerDateFits). undo: Thunderbirds Text zurück
   writeHeaderDate(doc, undo = false) {
     const date = doc.getElementById("dateLabel");
     const own = doc.defaultView?.currentHeaderData?.["x-mozilla-localizeddate"]?.headerValue;
     const long = own && date ? headerDateText(new Date(date.getAttribute("datetime") ?? NaN)) : null;
-    if (long && date.textContent == (undo ? long : own)) {
-      date.textContent = undo ? own : long;
+    const text = date?.textContent;
+    if (!long || (text != own && text != long)) {
+      return;
     }
+    const want = !undo && this.headerDateFits(doc, date, long) ? long : own;
+    if (text != want) {
+      date.textContent = want;
+    }
+  }
+
+  // Bleiben neben Ordner und ausgeschriebenem Datum mindestens 160 px für den Absender? Gerechnet mit der Textbreite
+  // des ausgeschriebenen Datums, egal welches gerade dasteht – so springt es an der Grenze nicht hin und her
+  headerDateFits(doc, date, long) {
+    const meta = doc.getElementById("mcHdrMeta");
+    const from = doc.getElementById("fromRecipient0") ?? doc.getElementById("headerSenderToolbarContainer");
+    if (!meta || !from || date.parentNode != meta) {
+      return false;
+    }
+    const style = doc.defaultView.getComputedStyle(date);
+    const ctx = doc.createElementNS("http://www.w3.org/1999/xhtml", "canvas").getContext("2d");
+    ctx.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+    const m = meta.getBoundingClientRect();
+    const f = from.getBoundingClientRect();
+    const width = m.width - ctx.measureText(date.textContent).width + ctx.measureText(long).width;
+    // Abstand vom Anfang des Absenders bis zum Ende der Zeile, auch in Sprachen von rechts nach links
+    const row = style.direction == "rtl" ? f.right - m.left : m.right - f.left;
+    return row - width - 16 >= 160;
   }
 
   // Mailkopf wie Apple Mail: oben rechts Ordner und Uhrzeit, darüber bei
@@ -2901,11 +2926,16 @@ class EnhancerMailkarten {
       this.addWinRestorer(win, remove);
     }
     // genau so viel Platz rechts reservieren, wie Ordner und Uhrzeit brauchen
-    const measure = () => header.style.setProperty("--mc-meta-w", `${Math.ceil(meta.getBoundingClientRect().width)}px`);
+    // (vorher das Datum: ausgeschrieben nur, wenn der Absender daneben Platz hat)
+    const measure = () => {
+      this.writeHeaderDate(doc);
+      header.style.setProperty("--mc-meta-w", `${Math.ceil(meta.getBoundingClientRect().width)}px`);
+    };
     measure();
     if (!meta.__mcResize) {
       meta.__mcResize = new win.ResizeObserver(measure);
       meta.__mcResize.observe(meta);
+      meta.__mcResize.observe(header);
     }
 
     // Hinweis bei Verteilern (List-ID/List-Unsubscribe), nicht im Spam-Ordner;

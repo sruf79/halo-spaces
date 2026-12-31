@@ -5043,7 +5043,9 @@ def reading_checks(m, results):
 
     def header_date_long():
         # Kopf rechts wie Apple Mail (Board WiJGg): ältere Mail ausgeschrieben („5. January 2026 at 10:00“, auch nach dem
-        # Neuladen derselben Mail), eine Mail von heute nur mit Uhrzeit
+        # Neuladen derselben Mail), eine Mail von heute nur mit Uhrzeit. Feste Breiten der Mailansicht: bei 900 px
+        # ausgeschrieben, bei 480 px (kleinste Breite, Standard unter Windows) Thunderbirds kurzes Datum, damit der
+        # Absender lesbar bleibt (Release-CI 31.12.2026: Name 1 px breit), danach wieder ausgeschrieben
         res = m.js(r"""
           const { MailServices } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
           try { MailServices.accounts.localFoldersServer; } catch { MailServices.accounts.createLocalMailAccount(); await ruhig(500); }
@@ -5063,6 +5065,14 @@ def reading_checks(m, results):
           await until(() => a3.gDBView?.rowCount == 2, 8000);
           const norm = s => (s || "").replace(/\s+/g, " ").trim();
           const kopf = () => norm(a3.messageBrowser.contentDocument.querySelector("#mcHdrMeta #dateLabel")?.textContent);
+          const breite = async px => {
+            for (const k of ["width", "min-width", "max-width"]) px ? a3.messageBrowser.style.setProperty(k, px + "px", "important") : a3.messageBrowser.style.removeProperty(k);
+            if (px) await bis(() => a3.messageBrowser.contentWindow.innerWidth == px, "Mailansicht " + px + " px breit", 4000);
+          };
+          const platz = () => { const d = a3.messageBrowser.contentDocument;
+            const n = [...d.querySelectorAll("#fromRecipient0 :is(.recipient-single-line, .recipient-multi-line-name)")].find(e => e.getBoundingClientRect().width);
+            return { name: Math.round(n?.getBoundingClientRect().width ?? 0), frei: Math.round(d.getElementById("mcHdrMeta").getBoundingClientRect().left - d.getElementById("fromRecipient0").getBoundingClientRect().left) }; };
+          try {
           const want = { alt: norm(new Services.intl.DateTimeFormat(undefined, { dateStyle: "long", timeStyle: "short" }).format(alt)),
                          heute: norm(new Services.intl.DateTimeFormat(undefined, { timeStyle: "short" }).format(heute)) };
           const waehle = async (s, soll) => {
@@ -5070,15 +5080,24 @@ def reading_checks(m, results):
             await until(() => kopf() == soll, 8000);
             return kopf();
           };
-          const out = { want, alt: await waehle("Halo Datum alt", want.alt) };
+          await waehle("Halo Datum alt", want.alt); await breite(900); await until(() => kopf() == want.alt, 4000);
+          const out = { want, alt: kopf() };
           a3.messageBrowser.contentWindow.ReloadMessage(); await ruhig(1200);
           out.neu = kopf();
+          const own = norm(a3.messageBrowser.contentWindow.currentHeaderData["x-mozilla-localizeddate"].headerValue);
+          await breite(480); await until(() => kopf() == own, 4000); out.schmal = { text: kopf(), own, ...platz() };
+          a3.messageBrowser.contentWindow.ReloadMessage(); await ruhig(1200); out.schmalNeu = kopf();
+          await breite(900); await until(() => kopf() == want.alt, 4000); out.breit = { text: kopf(), ...platz() };
           out.heute = await waehle("Halo Datum heute", want.heute);
-          return out;""")
+          return out;
+          } finally { await breite(0); }""")
         w = res.get("want") or {}
         ok = bool(w) and res.get("alt") == w["alt"] and res.get("neu") == w["alt"] and res.get("heute") == w["heute"] and "2026" in w["alt"]
+        s, b = res.get("schmal") or {}, res.get("breit") or {}
+        ok = (ok and s.get("text") == s.get("own") == res.get("schmalNeu") != w["alt"] and s.get("name", 0) > 20 and s.get("frei", 0) >= 100
+              and b.get("text") == w["alt"] and b.get("name", 0) > 20 and b.get("frei", 0) >= 160)
         return ok, f"{res}"
-    check("Mailkopf: Datum älterer Mails ausgeschrieben wie Apple Mail (auch nach dem Neuladen), heute nur die Uhrzeit", header_date_long, results)
+    check("Mailkopf: Datum älterer Mails ausgeschrieben wie Apple Mail (auch nach dem Neuladen), im schmalen Mailbereich kurz statt über dem Absender, heute nur die Uhrzeit", header_date_long, results)
 
     def header_line():
         res = m.js(READING_JS + r"""

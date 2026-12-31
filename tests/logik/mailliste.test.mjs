@@ -646,3 +646,121 @@ test("Leere Leseansicht: fremde Seite, gewünschte Startseite, gewählte Mail un
     assert.equal(start(opt).geleert, 0, JSON.stringify(opt));
   }
 });
+
+// ---- Schnellfilter-Leiste nie zeigen ----
+
+function schnellfilter({ offen = false } = {}) {
+  const x = lade();
+  const ruf = [], hoerer = new Map(), aufraeumen = [];
+  const vorhanden = () => "alt";
+  const cc = {
+    _callbackCommands: { cmd_toggleQuickFilterBar: vorhanden }, _isCallbackEnabled: { cmd_toggleQuickFilterBar: true },
+    registerCallback(name, cb, enabled) { this._callbackCommands[name] = cb; this._isCallbackEnabled[name] = enabled; },
+  };
+  const original = cc.registerCallback;
+  const zeigen = function (show, init) { ruf.push(["leiste", show, init]); };
+  const qfb = { _showFilterBar: zeigen, _filterer: { visible: offen } };
+  const win = { quickFilterBar: qfb, commandController: cc, browsingContext: { topChromeWindow: { QuickSearchFocus: () => ruf.push(["suchfeld"]) } },
+    addEventListener: (t, fn) => hoerer.set(t, fn), removeEventListener: t => hoerer.delete(t) };
+  let an = false;
+  const ich = Object.assign(Object.create(x.CardEnhancer.prototype), {
+    addWinRestorer: (_w, fn) => aufraeumen.push(fn), unreadFilterOn: () => an,
+    setUnreadFilter: (_w, on) => ((an = on), ruf.push(["filter", on])), syncQuickFilterToggle: () => ruf.push(["knopf"]),
+  });
+  ich.hookUnreadFilter(win);
+  return { ich, win, cc, qfb, ruf, hoerer, aufraeumen, original, zeigen, vorhanden };
+}
+
+test("Schnellfilter: Leiste nie zeigen, eine gemerkt offene schließen", () => {
+  const s = schnellfilter({ offen: true });
+  assert.deepEqual(s.ruf, [["leiste", false, true]]);
+  s.ruf.length = 0;
+  s.qfb._showFilterBar(true);
+  assert.deepEqual(s.ruf, []);
+  s.qfb._showFilterBar(true, true);
+  s.qfb._showFilterBar(false);
+  assert.deepEqual(s.ruf, [["leiste", false, true], ["leiste", false, undefined]]);
+});
+
+test("Schnellfilter: die Befehle schalten den Filter um, setzen ins Suchfeld, setzen zurück – auch nach spätem Anmelden", () => {
+  const s = schnellfilter();
+  const c = s.cc._callbackCommands;
+  c.cmd_toggleQuickFilterBar();
+  c.cmd_toggleQuickFilterBar();
+  c.cmd_showQuickFilterBar();
+  c.cmd_resetQuickFilterBar();
+  assert.deepEqual(s.ruf, [["filter", true], ["filter", false], ["suchfeld"], ["filter", false]]);
+  const unsere = c.cmd_resetQuickFilterBar;
+  s.cc.registerCallback("cmd_resetQuickFilterBar", () => "thunderbird", true);
+  assert.equal(s.cc._callbackCommands.cmd_resetQuickFilterBar, unsere);
+  s.cc.registerCallback("cmd_fremd", s.vorhanden, true);
+  assert.equal(s.cc._callbackCommands.cmd_fremd, s.vorhanden);
+  s.ruf.length = 0;
+  for (const fn of s.hoerer.values()) fn();
+  assert.equal(s.ruf.length, 3);
+});
+
+test("Schnellfilter: Aufräumen hebt den Filter auf und gibt Thunderbirds Befehle und Leiste zurück", () => {
+  const s = schnellfilter();
+  s.cc._callbackCommands.cmd_toggleQuickFilterBar();
+  s.ruf.length = 0;
+  s.aufraeumen.forEach(fn => fn());
+  assert.deepEqual(s.ruf, [["filter", false]]);
+  assert.equal(s.cc.registerCallback, s.original);
+  assert.equal(s.cc._callbackCommands.cmd_toggleQuickFilterBar, s.vorhanden);
+  assert.ok(!("cmd_showQuickFilterBar" in s.cc._callbackCommands));
+  assert.ok(!("cmd_resetQuickFilterBar" in s.cc._callbackCommands));
+  assert.equal(s.qfb._showFilterBar, s.zeigen);
+  assert.equal(s.hoerer.size, 0);
+  assert.equal(s.qfb.__mcUnread, undefined);
+});
+
+// ---- Zugeklappte Konversation öffnen ----
+
+function oeffnen({ offen = false, mails = [1, 3, 2], geplant = false } = {}) {
+  const x = lade();
+  const ruf = [], aufraeumen = [];
+  const orig = () => (ruf.push(["thunderbird"]), "orig");
+  const cc = { _callbackCommands: { cmd_openMessage: orig }, doCommand: name => ruf.push([name]) };
+  x.context.ChromeUtils.importESModule = () => ({ MailUtils: { displayMessages: (hdrs, _w, _t, tab, shift) =>
+    ruf.push(["fenster", hdrs.map(h => h.dateInSeconds), tab, shift]) } });
+  const view = { selection: { count: 1 }, isContainer: () => true, isContainerOpen: () => offen,
+    getSelectedMsgHdrs: () => mails.map(dateInSeconds => ({ dateInSeconds })) };
+  const win = { commandController: cc, gDBView: view, threadTree: { selectedIndex: 0 }, gFolder: {},
+    top: { document: { getElementById: () => null } } };
+  const ich = Object.assign(Object.create(x.CardEnhancer.prototype), {
+    addWinRestorer: (_w, fn) => aufraeumen.push(fn), isScheduledFolder: () => geplant,
+  });
+  ich.hookOpenThread(win);
+  return { ich, win, cc, ruf, orig, aufraeumen };
+}
+
+test("Konversation öffnen: zugeklappt ein Fenster mit der neuesten Mail (Mittelklick und Umschalt gehen mit)", () => {
+  const s = oeffnen();
+  s.cc._callbackCommands.cmd_openMessage({ button: 1, shiftKey: true });
+  assert.deepEqual(roh(s.ruf), [["fenster", [3], true, true]]);
+});
+
+test("Konversation öffnen: aufgeklappt, Einzelmail und mehrere gewählt bleiben bei Thunderbird", () => {
+  for (const opt of [{ offen: true }, { mails: [1] }]) {
+    const s = oeffnen(opt);
+    assert.equal(s.cc._callbackCommands.cmd_openMessage(), "orig");
+  }
+  const s = oeffnen();
+  s.win.gDBView.selection.count = 2;
+  assert.equal(s.cc._callbackCommands.cmd_openMessage(), "orig");
+  s.win.gDBView = { get selection() { throw new Error("weg"); } };
+  assert.equal(s.cc._callbackCommands.cmd_openMessage(), "orig");
+});
+
+test("Konversation öffnen: in „Send Later“ zum Bearbeiten; nur einmal umhüllt, Aufräumen stellt her", () => {
+  const s = oeffnen({ geplant: true });
+  s.cc._callbackCommands.cmd_openMessage();
+  assert.deepEqual(s.ruf, [["cmd_editDraftMsg"]]);
+  const huelle = s.cc._callbackCommands.cmd_openMessage;
+  s.ich.hookOpenThread(s.win);
+  assert.equal(s.cc._callbackCommands.cmd_openMessage, huelle);
+  assert.equal(s.aufraeumen.length, 1);
+  s.aufraeumen[0]();
+  assert.equal(s.cc._callbackCommands.cmd_openMessage, s.orig);
+});

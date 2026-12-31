@@ -13608,15 +13608,18 @@ def folder_checks(m, results):
           w.__haloBlitzPaints = 0;
           w.__haloBlitzStep = async (act, ziel) => { const frames = []; let stop = false; const t0 = performance.now();
             const beteiligt = new Set(ziel ? [ziel, d.querySelector("#spacesToolbar .spaces-toolbar-button.current")?.id] : []);
-            // Nach 700 ms (ab dem Ende von act, wie wait) beendet der Hörer die Messung selbst: zeichnet Thunderbird ständig
-            // neu (Animation ohne Ende, z. B. der gleitende Statusbalken), kommt der Zeitgeber von wait() sonst nicht an die
-            // Reihe und die Bilder häufen sich. Das erste Bild wird immer gemessen, auch wenn es später kommt
+            // Gemessen wird 700 ms, beim Mailwechsel weiter, bis die Mail geladen ist. Spätestens 2,5 s nach act beendet der
+            // Hörer die Messung selbst: zeichnet Thunderbird ständig neu (gleitender Statusbalken beim Laden), kommen Zeitgeber
+            // und Laden sonst nicht an die Reihe und die Messung endet nie. Das erste Bild wird immer gemessen, auch wenn es
+            // später kommt
+            const laedt = () => !ziel && (!tm.currentAboutMessage?.msgLoaded || w.MsgStatusFeedback._startRequests > 0);
+            const bisGeladen = async () => { await wait(700); while (!stop && laedt()) await wait(20); };
             let ende = Infinity, fertig; const voll = new Promise(r => { fertig = r; });
             const onPaint = () => { if (stop) return; const jetzt = performance.now();
               if (frames.length && jetzt > ende) { stop = true; w.removeEventListener("MozAfterPaint", onPaint); fertig(); return; }
               frames.push([Math.round(jetzt - t0), snap()]); };
             w.addEventListener("MozAfterPaint", onPaint);
-            try { act(); ende = performance.now() + 700; await Promise.race([wait(700), voll]); }
+            try { act(); ende = performance.now() + 2500; await Promise.race([bisGeladen(), voll]); }
             finally { stop = true; w.removeEventListener("MozAfterPaint", onPaint); }
             await ruhig(1500); w.__haloBlitzPaints += frames.length;
             return auswerten(frames, snap(), beteiligt); };

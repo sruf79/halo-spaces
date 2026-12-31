@@ -39848,7 +39848,7 @@ Neu
 
     def tasks_details():
         # Aufgaben: Beschreibung im Detailbereich in Systemschrift 13 px ohne Body-Rand, dunkel hell lesbar (früher schwarz
-        # auf #1E1E1E); Menüteil von „Erledigt“ als schmaler Pfeil; überfällige Aufgaben rot (--mt-red) auf der Karte.
+        # auf #1E1E1E); Menüteil von „Erledigt“ als schmaler Pfeil; überfällige Aufgaben rot (--mt-prog-0) auf der Karte.
         # (Spaltenköpfe, Fokusrechteck und rote Zeile in Thunderbirds Tabelle entfallen mit der Tabellenansicht)
         res = m.js(CAL_CHECK_JS + r'''
           w.resizeTo(1500, 900);
@@ -39886,7 +39886,8 @@ Neu
             // überfällig: Fälligkeit auf der Karte in Rot
             const due = await till(() => d.querySelector("#mcTaskCards .mc-tc-due[data-overdue]"), 4000);
             out.dueColor = due ? csOf(due).color : null;
-            const probe = d.createElement("div"); probe.style.color = "var(--mt-red)"; d.documentElement.append(probe);
+            // (die Karte nimmt das Rot der Fortschrittsfarben, --mt-prog-0, dunkel #FF453A; --mt-red ist nur hell gleich)
+            const probe = d.createElement("div"); probe.style.color = "var(--mt-prog-0)"; d.documentElement.append(probe);
             out.redColor = csOf(probe).color; probe.remove();
           } finally {
             try { await c.deleteItem(saved); } catch {}

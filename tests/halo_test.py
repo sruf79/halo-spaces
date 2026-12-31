@@ -8165,6 +8165,7 @@ def reading_checks(m, results):
           try {
             // sichtbar = gezeichnet und wählbar (Höhe > 0, nichts ausgeblendet oder eingeklappt darüber; Abschnittsköpfe sind nicht wählbar)
             const shown = () => [...tree.querySelectorAll("li")].filter(li => !li.classList.contains("unselectable") && !li.closest("li[data-mc-hide]") && !li.parentElement.closest("li[mc-collapsed]") && li.getClientRects().length
+              && a3.getComputedStyle(li).visibility != "hidden" // der freie Platz der „Outbox“ ist nicht zu sehen
               && (li.querySelector(":scope > .container") || li).getBoundingClientRect().height > 0);
             const top = li => Math.round((li.querySelector(":scope > .container") || li).getBoundingClientRect().top);
             const drawn = () => shown().sort((a, b) => top(a) - top(b));

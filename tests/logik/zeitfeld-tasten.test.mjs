@@ -106,3 +106,28 @@ test("Zeitfeld: gesperrt, ohne Wert oder mit Befehlstaste bleiben die Tasten bei
   assert.equal(f.taste(0, "ArrowUp", { metaKey: true }).verhindert, undefined);
   assert.equal(f.gesetzt.length, 0);
 });
+
+test("Zeitfeld: Klick wählt je nach Hälfte Stunden oder Minuten, rechte Taste und gesperrt nichts", () => {
+  const f = feld([9, 30]);
+  f.sende("mousedown", { button: 0, clientX: 10, target: f.edit.box });
+  assert.equal(f.wahl(), 0);
+  f.sende("mousedown", { button: 0, clientX: 90, target: f.edit.box });
+  assert.equal(f.wahl(), 1);
+  f.sende("mousedown", { button: 0, clientX: 90, target: f.edit.segs[0] });
+  assert.equal(f.wahl(), 0);
+  f.sende("mousedown", { button: 2, clientX: 90, target: f.edit.box });
+  assert.equal(f.wahl(), 0);
+  const zu = feld([9, 30], { aus: true });
+  assert.equal(zu.sende("mousedown", { button: 0, clientX: 10, target: zu.edit.box }).verhindert, undefined);
+  assert.equal(zu.wahl(), -1);
+});
+
+test("Zeitfeld: ← geht zurück; mit Ctrl oder Alt bleiben die Tasten bei Thunderbird", () => {
+  const f = feld([9, 30]);
+  f.taste(1, "ArrowLeft");
+  assert.equal(f.wahl(), 0);
+  for (const mit of ["ctrlKey", "altKey"]) {
+    assert.equal(f.taste(0, "ArrowUp", { [mit]: true }).verhindert, undefined);
+  }
+  assert.equal(f.gesetzt.length, 0);
+});

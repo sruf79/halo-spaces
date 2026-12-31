@@ -120,3 +120,65 @@ test("Monatskalender: Alt+↓ öffnet ihn", () => {
   assert.equal(f.edit.box.sende("keydown", { key: "ArrowDown", altKey: true, target: f.edit.segs[0] }).verhindert, true);
   assert.equal(f.mini.panel.state, "open");
 });
+
+test("Monatskalender: Wochentage ab Montag; ◀ ▶ blättern genau einen Monat, ● zurück zum heutigen", () => {
+  const f = feld(d(2027, 1, 31));
+  const [, wochentage] = f.mini.panel.children[0].children;
+  assert.deepEqual(wochentage.children.map(c => c.children[0]), ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"]);
+  f.mini.show();
+  const [, zurueck, heute, vor] = f.mini.panel.children[0].children[0].children;
+  const klick = b => f.mini.panel.sende("click", { target: b });
+  assert.equal(titel(f), "Jän. 2027");
+  klick(vor);
+  assert.equal(titel(f), "Feb. 2027");
+  klick(zurueck);
+  klick(zurueck);
+  assert.equal(titel(f), "Dez. 2026");
+  klick(heute);
+  assert.equal(titel(f), new Intl.DateTimeFormat("de-AT", { month: "short", year: "numeric" }).format(new Date()));
+});
+
+test("Datumsfeld: ←/→ wechseln das Feld, mit Befehlstaste bleiben Tasten bei Thunderbird", () => {
+  const f = feld(d(2026, 11, 16));
+  const wahl = () => f.edit.segs.findIndex(s => s.hasAttribute("selected"));
+  f.taste(0, "ArrowRight");
+  assert.equal(wahl(), 1);
+  f.taste(1, "ArrowRight");
+  assert.equal(wahl(), 2);
+  f.taste(2, "ArrowLeft");
+  assert.equal(wahl(), 1);
+  assert.equal(f.taste(0, "ArrowUp", "ArrowUp").verhindert, true);
+  const vorher = f.datum();
+  for (const mit of ["metaKey", "ctrlKey", "altKey"]) {
+    assert.equal(f.edit.box.sende("keydown", { key: "ArrowUp", [mit]: true, target: f.edit.segs[0] }).verhindert, undefined);
+  }
+  assert.deepEqual(f.datum(), vorher);
+});
+
+test("Datumsfeld: Klick zwischen die Felder wählt das nächste und öffnet den Monatskalender, rechte Taste nicht", () => {
+  const f = feld(d(2026, 11, 16));
+  f.edit.segs.forEach((s, i) => (s.getBoundingClientRect = () => ({ left: i * 100, right: i * 100 + 40 })));
+  const wahl = () => f.edit.segs.findIndex(s => s.hasAttribute("selected"));
+  f.edit.box.sende("mousedown", { button: 2 });
+  assert.equal(wahl(), -1);
+  assert.equal(f.mini.panel.state, "closed");
+  f.edit.box.sende("mousedown", { clientX: 75 });
+  assert.equal(wahl(), 1);
+  assert.equal(f.mini.panel.state, "open");
+  f.edit.box.sende("mousedown", { clientX: 190 });
+  assert.equal(wahl(), 2);
+});
+
+test("Datumsfeld: Fokus weg übernimmt Angefangenes, hebt die Wahl auf und schließt den Kalender", () => {
+  const f = feld(d(2026, 11, 16));
+  f.mini.show();
+  f.edit.pick(f.edit.segs[0]);
+  f.taste(0, "2");
+  f.edit.box.sende("focusout", { relatedTarget: f.edit.box.children[0] });
+  assert.equal(f.mini.panel.state, "open");
+  assert.deepEqual(f.datum(), [2026, 11, 16, 0]);
+  f.edit.box.sende("focusout", { relatedTarget: null });
+  assert.deepEqual(f.datum(), [2026, 11, 2, 0]);
+  assert.equal(f.edit.segs.some(s => s.hasAttribute("selected")), false);
+  assert.equal(f.mini.panel.state, "closed");
+});

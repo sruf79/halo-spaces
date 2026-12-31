@@ -612,3 +612,76 @@ test("PST: RTF – Zeichen 0x80 bis 0x9F wie Windows-1252 (Anführungszeichen, S
   // Sonderzeichen als Wort
   assert.equal(P.rtfText("{\\rtf1\\ansi \\ldblquote A\\rdblquote \\emdash \\endash \\bullet }"), "“A”—–•");
 });
+
+test("PST: Kalendertag – schon Minuten oder Sekunden nach Mitternacht zählt der Zuschlag; Folgetag über Monat und Jahr", () => {
+  // Rechner egal welcher Zone: Mittag bis kurz vor Mitternacht UTC ergibt mit 12 Stunden Zuschlag den Folgetag
+  const vorher = process.env.TZ;
+  process.env.TZ = "Etc/UTC";
+  try {
+    assert.equal(P.day(new Date(Date.UTC(2026, 11, 7))), "20261207");
+    assert.equal(P.day(new Date(Date.UTC(2026, 11, 7, 11, 59))), "20261207");
+    assert.equal(P.day(new Date(Date.UTC(2026, 11, 7, 12))), "20261208");
+    assert.equal(P.day(new Date(Date.UTC(2026, 11, 7, 12, 0, 0))), "20261208");
+  } finally {
+    vorher === undefined ? delete process.env.TZ : (process.env.TZ = vorher);
+  }
+  assert.equal(P.nextDay("20261231"), "20270101");
+  assert.equal(P.nextDay("20270228"), "20270301");
+  assert.equal(P.nextDay("20280228"), "20280229");
+});
+
+test("PST: ganztägiger Termin mit Ende vor oder am Beginn dauert einen Tag, mit Uhrzeit endet er nie vor dem Beginn", () => {
+  const start = new Date(2026, 11, 8);
+  for (const end of [start, new Date(2026, 11, 5), null]) {
+    assert.ok(P.vevent({ uid: "a", allDay: true, start, end }).includes("\r\nDTSTART;VALUE=DATE:20261208\r\nDTEND;VALUE=DATE:20261209\r\n"), String(end));
+  }
+  assert.ok(P.vevent({ uid: "a", allDay: true, start, end: new Date(2026, 11, 11) }).includes("DTEND;VALUE=DATE:20261211\r\n"));
+  const um = new Date(Date.UTC(2026, 11, 8, 9));
+  assert.ok(P.vevent({ uid: "b", start: um, end: new Date(Date.UTC(2026, 11, 8, 8)) }).includes("DTEND:20261208T090000Z\r\n"));
+});
+
+test("PST: ganztägige Serie über mehrere Tage mit Ende und gelöschten Tagen", () => {
+  const e = P.vevent({ uid: "s", allDay: true, start: null,
+    recur: { rule: "FREQ=WEEKLY;INTERVAL=1;BYDAY=MO", day: "20261228", startMin: 0, endMin: 4320, count: 0, until: "20270201", exdays: ["20270104", "20270111"] } });
+  assert.ok(e.includes("\r\nDTSTART;VALUE=DATE:20261228\r\nDTEND;VALUE=DATE:20261231\r\nRRULE:FREQ=WEEKLY;INTERVAL=1;BYDAY=MO;UNTIL=20270201\r\n"));
+  assert.ok(e.includes("\r\nEXDATE;VALUE=DATE:20270104,20270111\r\n"));
+});
+
+test("PST: Aufgabe – Fälligkeit vor dem Beginn fällt weg, am selben Tag bleibt sie; Fortschritt nur zwischen 0 und 1", () => {
+  const tag = d => new Date(2026, 10, d);
+  assert.ok(!P.vtodo({ uid: "t", start: tag(10), due: tag(9) }).includes("DUE"));
+  assert.ok(P.vtodo({ uid: "t", start: tag(10), due: tag(10) }).includes("\r\nDUE;VALUE=DATE:20261110\r\n"));
+  for (const percent of [0, 1]) {
+    assert.ok(!P.vtodo({ uid: "t", percent }).includes("PERCENT-COMPLETE"), String(percent));
+  }
+  assert.ok(!P.vtodo({ uid: "t", done: true }).includes("COMPLETED:"));
+});
+
+test("PST: Serienregeln an den Grenzen – Monatstag 1 bis 31, n-ter Wochentag 1 bis 5, Jahresregel aus Monaten, Wochenbeginn", () => {
+  const regel = o => P.recur(serie({ freq: 0x200c, type: 2, period: 1, start: "20260101", startMin: 0, endMin: 60, ...o }))?.rule ?? null;
+  assert.equal(regel({ spec: [1] }), "FREQ=MONTHLY;INTERVAL=1;BYMONTHDAY=1");
+  assert.equal(regel({ spec: [31] }), "FREQ=MONTHLY;INTERVAL=1;BYMONTHDAY=31");
+  assert.equal(regel({ spec: [32] }), null);
+  assert.equal(regel({ spec: [0] }), null);
+  const nter = nth => regel({ type: 3, spec: [2, nth] });
+  assert.equal(nter(1), "FREQ=MONTHLY;INTERVAL=1;BYDAY=MO;BYSETPOS=1");
+  assert.equal(nter(4), "FREQ=MONTHLY;INTERVAL=1;BYDAY=MO;BYSETPOS=4");
+  assert.equal(nter(0), null);
+  assert.equal(nter(6), null);
+  assert.equal(regel({ type: 3, spec: [0, 1] }), null);
+  assert.equal(regel({ period: 24, spec: [3], start: "20260503" }), "FREQ=YEARLY;INTERVAL=2;BYMONTH=5;BYMONTHDAY=3");
+  const woche = firstDow => P.recur(serie({ freq: 0x200b, type: 1, period: 1, spec: [2], firstDow, start: "20261102", startMin: 0, endMin: 60 })).rule;
+  assert.equal(woche(0), "FREQ=WEEKLY;INTERVAL=1;BYDAY=MO;WKST=SU");
+  assert.equal(woche(7), "FREQ=WEEKLY;INTERVAL=1;BYDAY=MO");
+});
+
+test("PST: Serie – krumme Tagesperiode, Ende vor Beginn oder Beginn nach Mitternacht ergibt keine Serie; Anzahl nur bei „nach n Terminen“", () => {
+  const taeglich = o => P.recur(serie({ freq: 0x200a, type: 0, period: 1440, start: "20261201", startMin: 480, endMin: 510, ...o }));
+  assert.equal(taeglich({ period: 1000 }), null);
+  assert.equal(taeglich({ period: 0 }), null);
+  assert.equal(taeglich({ endMin: 479 }), null);
+  assert.equal(taeglich({ startMin: 1441, endMin: 1500 }), null);
+  assert.notEqual(taeglich({ startMin: 1440, endMin: 1440 }), null);
+  assert.equal(taeglich({ endType: 0x2023, count: 10 }).count, 0);
+  assert.equal(taeglich({ endType: 0x2022, count: 1 }).count, 1);
+});

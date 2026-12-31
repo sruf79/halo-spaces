@@ -577,3 +577,55 @@ test("Zoom bei zugeklapptem Faden: die Stufe der Karten gilt als Ausgang, ab ein
     assert.deepEqual(k.gesetzt, erwartet, `${stufe} ${ziel}`);
   }
 });
+
+test("Zoom-Kapsel: HTML-Elemente auch im XUL-Fenster; ein Fehler steht gekürzt im Protokoll", () => {
+  const { context } = lade();
+  const raeume = [], protokoll = [];
+  context.log = (...a) => protokoll.push(a);
+  const wurzel = element("html");
+  const d = { documentElement: wurzel, getElementById: () => null, createElementNS: (ns, t) => {
+    raeume.push(ns);
+    const e = element(t);
+    e.querySelector = () => ({});
+    return e;
+  } };
+  const top = { document: d, setTimeout: () => 1, clearTimeout() {} };
+  const area = { isConnected: true, ownerDocument: { defaultView: { top } }, getBoundingClientRect: () => ({ left: 0, top: 0, width: 10 }) };
+  const zeige = vm.runInContext("showMailZoom", context);
+  zeige(area, 1);
+  assert.deepEqual(raeume, Array(3).fill("http://www.w3.org/1999/xhtml"));
+  zeige({ ...area, getBoundingClientRect: () => { throw new Error("x".repeat(300)); } }, 1);
+  assert.equal(protokoll.length, 1);
+  assert.equal(protokoll[0][1].length, 120);
+});
+
+test("Kalender-Dreieck: dasselbe Popover wieder, Fokus nur nach Tastatur, ohne Fehler und außerhalb der Liste nichts", () => {
+  const k = kalenderDreieck();
+  assert.equal(k.beob[0].o.childList, true);
+  k.menu.fire("popupshowing");
+  const [item] = k.menu.children;
+  k.list.contains = () => false;
+  assert.equal(k.list.fire("mousedown", { target: k.img, button: 0 }).stopped, false);
+  k.list.contains = () => true;
+  item.fire("command");
+  const panel = k.panel();
+  let knopf = 0;
+  const erster = panel.querySelector(".mc-warn-button");
+  erster.focus = () => knopf++;
+  panel.fire("popupshown");
+  assert.equal(knopf, 1);
+  panel.fire("popuphidden");
+  assert.equal(k.list.fokus, 1);
+  panel.fire("popuphidden");
+  assert.equal(k.list.fokus, 1);
+  panel.state = "closed";
+  k.list.fire("click", { target: k.img, button: 0 });
+  assert.equal(k.popupset.children.length, 1);
+  assert.equal(k.panel(), panel);
+  assert.equal(panel.offen.length, 2);
+  // Fehler behoben: „Show Problem“ öffnet nichts mehr
+  panel.state = "closed";
+  k.li.removeAttribute("calendar-readfailed");
+  item.fire("command");
+  assert.equal(panel.offen.length, 2);
+});

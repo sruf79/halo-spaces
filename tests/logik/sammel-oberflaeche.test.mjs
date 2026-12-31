@@ -420,3 +420,19 @@ test("Rand neben der Mail: nachgeladene Bilder werden in der Einfangphase gehör
   assert.equal(m.mo.alle[0].o.attributes, true);
   assert.equal(m.ro.alle[0].ziel, m.root);
 });
+
+test("Listenkopf: nach dem Schließen des Fensters zeichnet ein neuer Kontozustand nicht mehr; abgemeldet wird einmal", () => {
+  const { context } = lade();
+  const geplant = [];
+  let melden;
+  vm.runInContext("KontoStatus", context).beobachten = fn => ((melden = fn), () => {});
+  const w = knoten("window", { document: { getElementById: () => null }, setTimeout: fn => geplant.push(fn), closed: false });
+  const einmal = [];
+  w.addEventListener = (t, fn, o) => einmal.push([t, o?.once]);
+  vm.runInContext("statusKopf", context)(w, { beobachten: () => () => {}, anzeige: () => ({ phase: "weg" }), anzeigen() {} });
+  melden();
+  w.closed = true;
+  melden();
+  assert.equal(geplant.length, 1);
+  assert.deepEqual(einmal, [["unload", true]]);
+});

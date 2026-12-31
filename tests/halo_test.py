@@ -4043,12 +4043,12 @@ def reading_checks(m, results):
     check("Anhänge: Liste auf der Fläche der Mail, markierte Datei abgerundet ohne Rahmen, mit Fokus akzentgetönt wie beim Überfahren mit Schrift in Textfarbe (unfokussiert grau)", attachments, results)
 
     def attachments_layout():
-        # Anhänge: Liste von Anfang an offen, Chevron vor der Anzahl klappt zu und auf (Kopfzeile bleibt ruhig),
-        # Chevron, erste Kachel und Linie bündig 16 px vom Rand, Schrift 12 px; Kacheln wie Apple Mail (Variante A,
+        # Anhänge: eine Reihe ohne Zeile mit Anzahl und Pfeil (Maintainer 27.12.2026: „fassung 3 ist gut“),
+        # erste Kachel und Linie bündig 28 px vom Rand; Kacheln wie Apple Mail (Variante A,
         # ENTSCHEIDUNGEN.md 11.11.2026): 52 px hoch, Radius 10, leichte Fläche, beim Überfahren Akzentfarbe, Symbol
         # 32 px und Sichern-Knopf rund und senkrecht mittig, Name fett bis zwei Zeilen 8 px neben dem Symbol, keine Größe in der
         # Kachel, voller Name mit Größe als Tooltip (Eichfall E16);
-        # „Save All“ endet bündig mit der rechten Kachelspalte (auch im schmaleren Fenster); Sichern-Knopf je Kachel
+        # „Save All“ steht rechts in derselben Reihe, 28 px vom Rand (auch im schmaleren Fenster); Sichern-Knopf je Kachel
         # speichert genau diesen Anhang; ein einzelner Anhang ohne Kopfzeile, Rechtsklick bietet weiter alles
         res = m.js(READING_JS + r"""
           const out = {};
@@ -4056,15 +4056,11 @@ def reading_checks(m, results):
           await showMail("Halo Jetzt");
           let doc = await showMail("Halo Anhänge"); const mw = doc.defaultView;
           const view = doc.getElementById("attachmentView"), list = doc.getElementById("attachmentList");
-          const count = doc.getElementById("attachmentCount"), bar = doc.getElementById("attachmentBar");
-          // Chevron vor der Anzahl (::before), Klick auf die Zeile klappt
-          const chev = cs(doc.getElementById("attachmentInfo"), "::before");
-          const toggle = { click: () => bar.click() };
           await until(() => list.querySelectorAll(".attachmentItem").length == 3, 3000); await ruhig(300);
           const vr = view.getBoundingClientRect(), x = el => Math.round((el.getBoundingClientRect().left - vr.left) * 10) / 10;
           const rows = [...list.querySelectorAll(".attachmentItem")];
           out.open = !list.collapsed && list.getBoundingClientRect().height > 20;
-          out.chevron = { shown: chev.maskImage.startsWith("url") && chev.width == "12px", x: Math.round((doc.getElementById("attachmentInfo").getBoundingClientRect().left - vr.left) * 10) / 10 };
+          out.head = [vis(doc.getElementById("attachmentInfo")), vis(doc.getElementById("attachment-splitter")), doc.getElementById("attachmentBar").hasAttribute("tabindex")];
           out.icon = x(rows[0]);
           // Kachel: Symbol, Text und Sichern-Knopf senkrecht mittig, Maße, Fläche, Tooltip
           const mid = el => { const r = el.getBoundingClientRect(); return (r.top + r.bottom) / 2; };
@@ -4078,7 +4074,7 @@ def reading_checks(m, results):
               gap: (n => { const g = doc.createRange(); g.selectNodeContents(n); return r1(g.getClientRects()[0].left - ic.getBoundingClientRect().right); })(it.querySelector(".attachmentcell-name")),
               tip: it.getAttribute("tooltiptext"), size: (sz => sz ? { shown: vis(sz), text: sz.textContent.trim() } : null)(tx?.querySelector(".attachmentcell-size")) }; };
           out.tiles = rows.map(tile);
-          out.font = { count: parseFloat(cs(count).fontSize), name: parseFloat(cs(rows[0].querySelector(".mc-att-title")).fontSize), weight: parseInt(cs(rows[0].querySelector(".mc-att-title")).fontWeight) };
+          out.font = { name: parseFloat(cs(rows[0].querySelector(".mc-att-title")).fontSize), weight: parseInt(cs(rows[0].querySelector(".mc-att-title")).fontWeight) };
           // Überfahren: Fläche in Akzentfarbe statt grau
           InspectorUtils.addPseudoClassLock(rows[2], ":hover");
           try { out.hover = cs(rows[2]).backgroundColor; } finally { InspectorUtils.removePseudoClassLock(rows[2], ":hover"); }
@@ -4090,26 +4086,17 @@ def reading_checks(m, results):
           const ln = lt.querySelector(".attachmentcell-name");
           out.long = { lines: r1(lt.getBoundingClientRect().height / lh), clipped: ln.scrollHeight > ln.clientHeight + 1, h: r1(rows[2].getBoundingClientRect().height) };
           list.setAttachmentName(rows[2], "Notizen.txt"); await ruhig(100);
-          // „Save All“ endet am rechten Rand der rechten Kachelspalte, die Anzahl steht links
+          // „Save All“ rechts in der Reihe: Abstand zum Rand, Mitte wie die Kacheln
           const saveAll = doc.getElementById("attachmentSaveAllMultiple");
-          const edge = () => { const its = [...list.querySelectorAll(".attachmentItem")], tops = new Set(its.map(i => Math.round(i.getBoundingClientRect().top)));
-            return { d: r1(saveAll.getBoundingClientRect().right - Math.max(...its.map(i => i.getBoundingClientRect().right))), rows: tops.size }; };
+          const edge = () => ({ d: r1(view.getBoundingClientRect().right - saveAll.getBoundingClientRect().right), mid: r1(mid(saveAll) - mid(rows[0])) });
           out.edge = [edge()];
           const ow = w.outerWidth; try { w.resizeTo(Math.max(900, ow - 500), w.outerHeight); await ruhig(800); out.edge.push(edge()); } finally { w.resizeTo(ow, w.outerHeight); await ruhig(500); }
           out.edge.push(edge());
           out.line = { border: parseFloat(cs(view).borderTopWidth), image: cs(view).backgroundImage.startsWith("linear-gradient"), pos: cs(view).backgroundPositionX, size: cs(view).backgroundSize };
           out.saves = rows.map(i => vis(i.querySelector(".mc-att-save")));
-          // Zuklappen per Chevron: Lage der Anzahl Bild für Bild
-          const tops = [], top0 = count.getBoundingClientRect().top;
-          toggle.click();
-          for (let i = 0; i < 12; i++) { await new Promise(r => mw.requestAnimationFrame(r)); tops.push(Math.round((count.getBoundingClientRect().top - top0) * 10) / 10); }
-          await ruhig(300); out.closed = list.collapsed; out.rot = cs(doc.getElementById("attachmentInfo"), "::before").transform != "none"; out.jump = Math.max(...tops.map(Math.abs));
-          out.afterClose = Math.round((count.getBoundingClientRect().top - top0) * 10) / 10;
-          toggle.click(); await ruhig(400); out.reopened = !list.collapsed;
-          // alle Dateien ganz sichtbar (Thunderbird maß die Höhe vor unseren höheren Zeilen; im niedrigen Fenster
-          // begrenzte es die Liste auf ein Viertel – die letzte Datei war halb abgeschnitten)
-          const cut = () => { const lr = list.getBoundingClientRect(), last = [...list.querySelectorAll(".attachmentItem")].pop()?.getBoundingClientRect();
-            return last ? Math.round((last.bottom - Math.min(lr.bottom, view.getBoundingClientRect().bottom)) * 10) / 10 : 99; };
+          // jede Datei ganz zu sehen oder hinter „+N“, auch im niedrigen Fenster
+          const cut = () => { const vb = view.getBoundingClientRect().bottom, cols = parseInt(view.style.getPropertyValue("--mc-att-cols")), its = [...list.querySelectorAll(".attachmentItem")];
+            const more = doc.getElementById("mcAttMore"); return [Math.max(...its.slice(0, cols).map(e => r1(e.getBoundingClientRect().bottom - vb))), its.length - cols - (more.hidden ? 0 : parseInt(more.textContent))]; };
           out.cut = [cut()];
           const oh = w.outerHeight; try { w.resizeTo(w.outerWidth, 620); await ruhig(800); out.cut.push(cut()); } finally { w.resizeTo(w.outerWidth, oh); await ruhig(500); }
           // Download-Symbol: speichert genau diesen Anhang, ohne zu öffnen
@@ -4139,17 +4126,16 @@ def reading_checks(m, results):
         lg = res.get("long") or {}
         edge = res.get("edge") or []
         # an der Kante der Mail (28 px, wie Absenderbild, Linie und Mailtext, Board WKHrw)
-        ok = (res.get("open") and res["chevron"]["shown"] and abs(res["chevron"]["x"] - 28) <= 1 and abs(res["icon"] - 28) <= 1.5
-              and res["font"] == {"count": 12, "name": 11, "weight": 600} and res["line"]["border"] == 0 and res["line"]["image"] and res["line"]["pos"].startswith("28px")
+        ok = (res.get("open") and res["head"] == [False, False, False] and abs(res["icon"] - 28) <= 1.5
+              and res["font"] == {"name": 11, "weight": 600} and res["line"]["border"] == 0 and res["line"]["image"] and res["line"]["pos"].startswith("28px")
               and tiles_ok and 1.9 <= lg.get("lines", 0) <= 2.1 and lg.get("clipped") and lg.get("h") == 52
-              and len(edge) == 3 and all(abs(e["d"]) <= 1 for e in edge)
-              and all(res["saves"]) and res["closed"] is True and res.get("rot") and res["jump"] <= 1 and res["reopened"]
-              and all(c <= 0.5 for c in res.get("cut", [99]))
+              and len(edge) == 3 and all(abs(e["d"] - 28) <= 1 and abs(e["mid"]) <= 1 for e in edge)
+              and all(res["saves"]) and len(res["cut"]) == 2 and all(c <= -9.5 and rest == 0 for c, rest in res["cut"])
               and res["calls"] == [["save", "Ausflug-02.txt"]]
               and sg.get("attr") and not sg.get("bar") and sg.get("name") and sg.get("save") and abs(sg.get("icon", 0) - 28) <= 1.5
               and sg.get("menu") == 4 and sg.get("ctx") == "attachmentItemContext")
         return ok, f"{res}"
-    check("Anhänge: Liste offen, alle Dateien ganz sichtbar (auch im niedrigen Fenster), Chevron klappt ruhig zu und auf, alles bündig 28 px vom Rand, Kacheln wie Apple Mail (Symbol, Name zweizeilig, Größe nur im Tooltip, runder Sichern-Knopf, Akzent beim Überfahren), „Save All“ bündig mit der rechten Kachelspalte, ein Anhang ohne Kopfzeile", attachments_layout, results)
+    check("Anhänge: eine Reihe ohne Zeile mit Anzahl und Pfeil, jede Datei ganz sichtbar oder hinter „+N“ (auch im niedrigen Fenster), alles bündig 28 px vom Rand, Kacheln wie Apple Mail (Symbol, Name zweizeilig, Größe nur im Tooltip, runder Sichern-Knopf, Akzent beim Überfahren), „Save All“ rechts in der Reihe 28 px vom Rand, ein Anhang ohne „Save All“", attachments_layout, results)
 
     def attachments_ending():
         # Anhang-Kachel (Leseansicht und Verfassen): ein gekürzter Name zeigt seine Endung immer ganz, auch nach vielen
@@ -4209,7 +4195,7 @@ def reading_checks(m, results):
 
     def attachments_line():
         # Haarlinie über den Anhängen durchgehend von 16 px links bis 16 px rechts, bei einem und bei mehreren
-        # Anhängen, auf- und zugeklappt (ab zwei Anhängen deckte die Kopfzeile mit eigener Fläche die Linie auf ihrer
+        # Anhängen, zu und nach „+N“ offen (ab zwei Anhängen deckte die Kopfzeile mit eigener Fläche die Linie auf ihrer
         # Breite zu, links bis hinter „Save All“ fehlte sie). Gemessen an den Pixeln der obersten Zeilen
         res = m.js(READING_JS + r"""
           const cv = d.createElementNS("http://www.w3.org/1999/xhtml", "canvas"), ctx = cv.getContext("2d", { willReadFrequently: true });
@@ -4235,18 +4221,151 @@ def reading_checks(m, results):
           let doc = await showMail("Halo Anhänge");
           const list = doc.getElementById("attachmentList");
           await until(() => list.querySelectorAll(".attachmentItem").length == 3, 3000); await ruhig(300);
-          if (list.collapsed) { doc.getElementById("attachmentBar").click(); await ruhig(400); }
-          out.multiOpen = await line(doc);
-          doc.getElementById("attachmentBar").click(); await ruhig(400);
           out.multiClosed = await line(doc);
-          doc.getElementById("attachmentBar").click(); await ruhig(400);
+          // schmal: nicht alle passen, „+N“ öffnet
+          const mb = a3.messageBrowser, more = doc.getElementById("mcAttMore");
+          try {
+            mb.style.maxWidth = "440px"; await until(() => !more.hidden, 3000);
+            more.click(); await stabil(() => doc.getElementById("messagepanebox").scrollTop, 3000);
+            out.multiOpen = more.getAttribute("aria-expanded") == "true" ? await line(doc) : null;
+          } finally { mb.style.removeProperty("max-width"); await ruhig(300); }
           doc = await showMail("Halo Ein Anhang");
           await until(() => doc.getElementById("attachmentList").querySelectorAll(".attachmentItem").length == 1, 3000); await ruhig(300);
           out.single = await line(doc);
           return out;""")
         ok = all((res.get(k) or {}).get("w", 0) > 100 and res[k]["miss"] <= 1 and res[k]["rand"] == 28 for k in ("multiOpen", "multiClosed", "single"))
         return ok, f"{res}"
-    check("Anhänge: Haarlinie über den Anhängen durchgehend 28 px vor beiden Rändern, bei einem und mehreren Anhängen, auf- und zugeklappt", attachments_line, results)
+    check("Anhänge: Haarlinie über den Anhängen durchgehend 28 px vor beiden Rändern, bei einem und mehreren Anhängen, zu und nach „+N“ offen", attachments_line, results)
+
+    def attachment_row():
+        # Mehrere Anhänge in einer Reihe (Maintainer 27.12.2026: „fassung 3 ist gut“): Streifen 72 px bei 1, 2, 5 und 20
+        # Anhängen in jeder Breite, Kacheln 220 × 52 (nur eine einzige darf schmaler sein), dahinter „+N“ mit der richtigen
+        # Zahl, rechts „Save All“, nichts abgeschnitten oder überlappend. „+N“ öffnet nach unten und rollt den ganzen
+        # Mailbereich nach oben, die Mail behält Höhe, Umbruch und Rollstelle; zurück liegt die Linie wie vorher
+        res = m.js(READING_JS + r"""
+          if (!root.containsChildNamed("Anhangreihe")) { root.createSubfolder("Anhangreihe", null); await bis(() => root.containsChildNamed("Anhangreihe"), "Ordner Anhangreihe", 4000); }
+          const rf = root.getChildNamed("Anhangreihe");
+          if (!rf.getTotalMessages(false)) {
+            const b = "----=_halo_reihe", names = ["Rechnung Dezember.txt", "Angebot Garten.txt", "Lageplan.txt", "Fotos Baustelle.txt", "Termine Winter.txt"];
+            for (const n of [1, 2, 5, 20]) rf.QueryInterface(Ci.nsIMsgLocalMailFolder).addMessage(raw({ id: `halo-reihe-${n}`, subject: `Halo Reihe ${n}`, type: `multipart/mixed; boundary="${b}"`,
+              body: `--${b}\r\nContent-Type: text/plain; charset=UTF-8\r\n\r\n${"Erfundene lange Testnachricht über den Garten.\r\n".repeat(120)}`
+                + Array.from({ length: n }, (_, i) => names[i] || `Datei ${i + 1}.txt`).map(x => `--${b}\r\nContent-Type: text/plain; name="${x}"\r\nContent-Disposition: attachment; filename="${x}"\r\n\r\n${x}\r\n`).join("") + `--${b}--` }));
+            await bis(() => rf.getTotalMessages(false) == 4, "Mails mit Anhängen", 5000);
+          }
+          a3.displayFolder(rf.URI); await until(() => a3.gFolder?.URI == rf.URI && a3.gDBView?.rowCount == 4, 6000); await ruhig(600);
+          const mb = a3.messageBrowser, g = id => md().getElementById(id), r1 = v => Math.round(v * 10) / 10, R = e => e.getBoundingClientRect();
+          const kacheln = () => [...md().querySelectorAll("#attachmentList .attachmentItem")];
+          const mail = async n => {
+            const v = a3.gDBView; for (let k = 0; k < v.rowCount; k++) if (v.getMsgHdrAt(k).mime2DecodedSubject == `Halo Reihe ${n}`) a3.threadTree.selectedIndex = k;
+            await until(() => g("expandedsubjectBox")?.textContent.includes(`Halo Reihe ${n}`) && kacheln().length == n && g("messagepane").contentDocument.body?.textContent.length > 1000, 6000);
+            await ruhig(600); };
+          const frames = async n => { for (let i = 0; i < n; i++) await new Promise(ok => md().defaultView.requestAnimationFrame(ok)); };
+          const row = () => { const v = R(g("attachmentView")), more = g("mcAttMore"), sv = g("attachmentSaveAllMultiple"), its = kacheln().map(R), first = its.filter(q => q.top < v.top + 20 && q.width);
+            return { w: r1(v.width), h: r1(v.height), line: r1(v.top), n: its.length, cols: first.length, tile: r1(first[0].width), th: r1(first[0].height), over: r1(first[0].top - v.top),
+                     last: r1(first.at(-1).right - v.left), plus: more.hidden ? null : { t: more.textContent, l: r1(R(more).left - v.left), r: r1(R(more).right - v.left), w: r1(R(more).width), h: r1(R(more).height), top: r1(R(more).top - v.top) },
+                     save: vis(sv) ? { l: r1(R(sv).left - v.left), r: r1(v.right - R(sv).right), mid: r1((R(sv).top + R(sv).bottom) / 2 - v.top) } : null }; };
+          // Breite des Mailbereichs (über die des Fensters hinaus wird nur abgeschnitten gezeichnet)
+          const weit = px => { for (const k of ["width", "min-width", "max-width"]) if (px) mb.style.setProperty(k, px); else mb.style.removeProperty(k); };
+          const out = { rows: [] };
+          const box = () => g("messagepanebox"), mp = () => g("messagepane"), more = () => g("mcAttMore");
+          const mass = () => ({ scroll: r1(box().scrollTop), head: r1(R(g("messageHeader")).top), mp: r1(R(mp()).top), mpH: r1(R(mp()).height), line: r1(R(g("attachmentView")).top) });
+          const inner = () => { const e = mp().contentDocument.documentElement; return [e.scrollHeight, e.clientWidth, mp().contentWindow.scrollY]; };
+          const rest = async () => { await stabil(() => box().scrollTop, 3000); };
+          const P = "ui.prefersReducedMotion";
+          try {
+            // Bewegung ausdrücklich an (CI-Rechner melden zum Teil „reduzieren“)
+            Services.prefs.setIntPref(P, 0); await until(() => !w.matchMedia("(prefers-reduced-motion: reduce)").matches, 2000);
+            for (const n of [1, 2, 5, 20]) {
+              weit(""); await mail(n);
+              for (const breite of ["", "1100px", "760px", "620px", "430px", "300px"]) {
+                weit(breite);
+                await frames(3); out.rows.push(row());
+              }
+            }
+            // öffnen und schließen: Bild für Bild
+            weit("620px"); await mail(5); mp().contentWindow.scrollTo(0, 60); await frames(3);
+            const run = async done => { const list = [], t0 = md().defaultView.performance.now(); more().click();
+              for (let i = 0; i < 400; i++) { await frames(1); list.push(mass()); if (done()) break; }
+              return { ms: Math.round(md().defaultView.performance.now() - t0), list }; };
+            out.before = mass(); out.innerBefore = inner(); out.label = [more().getAttribute("aria-label"), more().getAttribute("aria-expanded"), more().title, more().localName, more().tabIndex];
+            const goal = () => Math.min(box().scrollHeight - box().clientHeight, out.before.line - R(box()).top);
+            out.open = await run(() => box().scrollTop > 0 && Math.abs(box().scrollTop - goal()) < 1); await rest();
+            out.innerOpen = inner(); out.labelOpen = [more().getAttribute("aria-label"), more().getAttribute("aria-expanded"), more().textContent];
+            const its = kacheln().map(R), cols = parseInt(g("attachmentView").style.getPropertyValue("--mc-att-cols")), bottom = R(box()).bottom;
+            out.grid = { cols, x: its.every((q, i) => Math.abs(q.left - its[i % cols].left) < 0.6), y: its.every((q, i) => Math.abs(q.top - its[0].top - 56 * Math.floor(i / cols)) < 0.6), under: r1(bottom - its.at(-1).bottom) };
+            // Rad: über den Anhängen rollt der Mailbereich sofort, über der Mail erst an deren Ende
+            const wheel = async (el, dy, mode = 0) => { const o = el.ownerDocument.defaultView, q = R(el), x = o.mozInnerScreenX - w.mozInnerScreenX + q.left + 30, y = o.mozInnerScreenY - w.mozInnerScreenY + Math.max(q.top, R(box()).top) + 30;
+              w.windowUtils.sendWheelEvent(x, y, 0, dy, 0, mode, 0, 0, Math.sign(dy), 0); await ruhig(250); await stabil(() => `${box().scrollTop} ${mp().contentWindow.scrollY}`, 3000); };
+            const pos = () => [r1(box().scrollTop), Math.round(mp().contentWindow.scrollY)];
+            out.wheel = [pos()];
+            await wheel(kacheln()[0], -40); out.wheel.push(pos());
+            // (feste Pause: 1,5 s lang schickt Gecko weitere Raddrehungen noch an den zuletzt gerollten Bereich)
+            await new Promise(ok => w.setTimeout(ok, 1700));
+            await wheel(mp(), 30); out.wheel.push(pos());
+            mp().contentWindow.scrollTo(0, 1e6); await frames(3); out.wheel.push(pos());
+            await wheel(mp(), 2, 1); out.wheel.push(pos());
+            mp().contentWindow.scrollTo(0, 60); await frames(3);
+            out.close = await run(() => more().getAttribute("aria-expanded") == "false"); out.after = mass(); out.innerAfter = inner();
+            // Eingriff bricht die Bewegung ab
+            more().click(); await until(() => box().scrollTop > 2, 2000);
+            box().dispatchEvent(new (md().defaultView.WheelEvent)("wheel", { deltaY: 1, bubbles: true })); const s0 = box().scrollTop; await ruhig(500);
+            out.grab = [r1(s0), r1(box().scrollTop), more().getAttribute("aria-expanded")];
+            // andere Mail: ohne Bewegung zu
+            await mail(20); out.next = [box().scrollTop, more().getAttribute("aria-expanded"), row().h];
+            // 20 Anhänge: höchstens, bis die erste Reihe oben steht; der Rest von Hand
+            weit("430px"); await frames(3);
+            more().click(); await until(() => box().scrollTop > 0, 2000); await rest();
+            out.many = { top: r1(R(g("attachmentView")).top - R(box()).top), rest: box().scrollHeight - box().clientHeight - Math.round(box().scrollTop) };
+            more().click(); await until(() => more().getAttribute("aria-expanded") == "false", 3000);
+            // Pfeiltasten auf eine verdeckte Kachel öffnen
+            const list = g("attachmentList");
+            for (let i = 0; i < 4 && !list.matches(":focus-within"); i++) { w.focus(); await until(() => Services.focus.activeWindow == w, 3000); list.selectedIndex = 0; list.focus(); await until(() => list.matches(":focus-within"), 2000); }
+            const key = async (k, code) => { for (const t of ["keydown", "keypress", "keyup"]) list.dispatchEvent(new (md().defaultView.KeyboardEvent)(t, { key: k, keyCode: code, bubbles: true, cancelable: true })); await ruhig(100); };
+            out.keys = [more().getAttribute("aria-expanded")];
+            await key("End", 35); await until(() => more().getAttribute("aria-expanded") == "true", 2000); await rest();
+            const cur = R(list.currentItem); out.keys.push(more().getAttribute("aria-expanded"), list.getIndexOfItem(list.currentItem), cur.top >= R(box()).top - 1 && cur.bottom <= R(box()).bottom + 1);
+            // „Bewegung reduzieren“: beide Wege sofort im Endstand
+            await mail(5); Services.prefs.setIntPref(P, 1); await until(() => w.matchMedia("(prefers-reduced-motion: reduce)").matches, 2000);
+            more().click(); const jump = r1(box().scrollTop); await ruhig(300); out.reduced = [jump, r1(box().scrollTop)];
+            more().click(); out.reduced.push(box().scrollTop, more().getAttribute("aria-expanded"));
+            // alle passen wieder: zu und ohne „+N“
+            more().click(); weit(""); await frames(3);
+            weit("760px"); await mail(2); out.fit = [more().hidden, box().scrollTop, box().hasAttribute("mc-att-open")];
+          } finally { Services.prefs.clearUserPref(P); weit(""); await ruhig(300); }
+          return out;""")
+        bad = []
+        for v in res["rows"]:
+            n, p, sv = v["n"], v["plus"], v["save"]
+            fit = v["h"] == 72 and v["th"] == 52 and v["over"] == 10 and (v["tile"] == 220 or (v["cols"] == 1 and 52 <= v["tile"] < 220))
+            fit = fit and ((p is None and v["cols"] == n) or (p is not None and p["t"] == f"+{n - v['cols']}" and p["w"] == p["h"] == 52 and p["top"] == 10 and abs(p["l"] - v["last"] - 4) <= 0.5))
+            end = p["r"] if p else v["last"]
+            fit = fit and ((sv is None and end <= v["w"] - 27.5) if n == 1 else (sv is not None and abs(sv["r"] - 28) <= 0.5 and abs(sv["mid"] - 36) <= 1 and end + 3 <= sv["l"]))
+            # keine Kachel zu wenig: eine weitere hätte nicht gepasst
+            if p and sv:
+                fit = fit and p["r"] + 224 + 5 > sv["l"]
+            if not fit:
+                bad.append(f"Reihe {v}")
+        b, still = res["before"], lambda q: abs(q["mpH"] - res["before"]["mpH"]) <= 0.2 and abs((q["mp"] - q["head"]) - (res["before"]["mp"] - res["before"]["head"])) <= 0.2 and abs((q["line"] - q["mp"]) - (res["before"]["line"] - res["before"]["mp"])) <= 0.2
+        up, down = [q["scroll"] for q in res["open"]["list"]], [q["scroll"] for q in res["close"]["list"]]
+        if not (all(map(still, res["open"]["list"] + res["close"]["list"])) and up == sorted(up) and down == sorted(down, reverse=True) and len(set(up)) >= 5 and len(set(down)) >= 5
+                and res["open"]["ms"] >= 250 and res["close"]["ms"] >= 250 and res["innerBefore"] == res["innerOpen"] == res["innerAfter"] and res["after"] == b):
+            bad.append(f"Bewegung: vorher {b} offen {res['open']} zu {res['close']} danach {res['after']} innen {res['innerBefore']} {res['innerOpen']} {res['innerAfter']}")
+        gr, cols = res["grid"], res["grid"]["cols"]
+        if not (gr["x"] and gr["y"] and gr["under"] >= 9.5):
+            bad.append(f"Kacheln offen: {gr}")
+        lb = res["label"]
+        if not (lb[0] == (f"Show {5 - cols} more attachments" if 5 - cols > 1 else "Show 1 more attachment") and lb[1] == "false" and len(lb[2].split("\n")) == 5 - cols and "Termine Winter.txt" in lb[2]
+                and lb[3:] == ["button", 0] and res["labelOpen"] == ["Hide attachments", "true", ""]):
+            bad.append(f"Bedienung: {lb} {res['labelOpen']}")
+        w0, w1, w2, w3, w4 = res["wheel"]
+        if not (w1[0] < w0[0] - 5 and w1[1] == w0[1] and w2[0] == w1[0] and w2[1] > w1[1] and w4[0] > w3[0] + 5 and w4[1] == w3[1]):
+            bad.append(f"Rad: {res['wheel']}")
+        k = res["keys"]
+        if not (abs(res["grab"][0] - res["grab"][1]) <= 1 and res["grab"][2] == "true" and res["next"] == [0, "false", 72] and abs(res["many"]["top"]) <= 1 and res["many"]["rest"] > 0
+                and k == ["false", "true", 19, True] and res["reduced"][0] > 0 and res["reduced"][0] == res["reduced"][1] and res["reduced"][2:] == [0, "false"] and res["fit"] == [True, 0, False]):
+            bad.append(f"Eingriff {res['grab']}, andere Mail {res['next']}, viele {res['many']}, Tasten {k}, reduziert {res['reduced']}, breit {res['fit']}")
+        return not bad, "; ".join(bad) or f"{len(res['rows'])} Reihen, auf {res['open']['ms']} ms, zu {res['close']['ms']} ms, Rad {res['wheel']}"
+    check("Anhänge: immer eine Reihe von 72 px mit „+N“ und „Save All“ (1, 2, 5 und 20 Anhänge, jede Breite), „+N“ öffnet nach unten und rollt Mailkopf, Mail und Anhänge gemeinsam, Höhe, Umbruch und Rollstelle der Mail bleiben, Tasten, Rad, „Bewegung reduzieren“", attachment_row, results)
 
     def attachment_quicklook():
         # Kontextmenü eines Anhangs: „Quick Look“ direkt unter „Öffnen“; öffnet Thunderbirds eigene Vorschau (ab 158 unter
@@ -8184,7 +8303,7 @@ def reading_checks(m, results):
     check("Einstellungen: „Default sort order“ und „Apply these view settings to“ ausgeblendet ohne Lücke, Sortierung und Konversationswahl bleiben", sort_settings_gone, results)
 
     def attachment_header():
-        # Anhänge: Kopfzeile als leise Überschrift (12 px, grau, mit Chevron, ohne Büroklammer); „Save All“ als leiser Hinweis
+        # Anhänge: keine Zeile mit Anzahl, Pfeil und Büroklammer; „Save All“ als leiser Hinweis
         # (Maintainer 18.11.2026: „dezenten hinweis und keinen grossen button“): in Ruhe nur Text und ⌄ in Grau (12 px, 400 wie die
         # Anzahl), ohne Fläche und Schatten; unter der Maus die 24-px-Kapsel der Knopf-Familie (Lichtkante) mit Trennstrich zwischen
         # Text und ⌄, Schrift in Textfarbe, Lage und Größe unverändert; gedrückt dunkler ohne Kante; kurze Mail: Liste direkt unter dem Text
@@ -8202,7 +8321,7 @@ def reading_checks(m, results):
           const state = () => { const r = save.getBoundingClientRect();
             return { bg: cs(save).backgroundColor, sh: cs(save).boxShadow, color: text && cs(text).color, size: text && cs(text).fontSize, weight: text && cs(text).fontWeight,
                      drop: drop && cs(drop).backgroundColor, line: half ? cs(half).backgroundImage : "", rect: [r.left, r.top, r.width, r.height].map(v => Math.round(v * 10) / 10) }; };
-          const out = { toggle: vis(g("attachmentToggle")), chevron: cs(g("attachmentInfo"), "::before").width == "12px", icon: vis(g("attachmentIcon")),
+          const out = { toggle: vis(g("attachmentToggle")), info: vis(g("attachmentInfo")), icon: vis(g("attachmentIcon")),
             count: { size: cs(g("attachmentCount")).fontSize, color: cs(g("attachmentCount")).color, text: cs(doc.getElementById("messageHeader")).color },
             save: save && { rest: state(), h: Math.round(save.getBoundingClientRect().height), r: cs(save).borderTopLeftRadius,
                             hoverC: colorOf(doc, "var(--mt-control-hover)", "backgroundColor"), pressC: colorOf(doc, "var(--mt-btn-press)", "backgroundColor"),
@@ -8224,7 +8343,7 @@ def reading_checks(m, results):
         c, sv = res.get("count") or {}, res.get("save") or {}
         rest, hov, prs = sv.get("rest") or {}, sv.get("hover") or {}, sv.get("press") or {}
         clear = lambda col: col in ("transparent", "rgba(0, 0, 0, 0)")
-        ok = (res.get("toggle") is False and res.get("chevron") and res.get("icon") is False and c.get("size") == "12px" and not same_color(c.get("color", ""), c.get("text", ""))
+        ok = (res.get("toggle") is False and res.get("info") is False and res.get("icon") is False and c.get("size") == "12px" and not same_color(c.get("color", ""), c.get("text", ""))
               # in Ruhe: nur grauer Text und ⌄, so groß wie die Anzahl, ohne Fläche, Schatten und Trennstrich
               and rest.get("size") == c.get("size") and rest.get("weight") == "400" and same_color(rest.get("color") or "", sv.get("secC") or "x")
               and same_color(rest.get("drop") or "", sv.get("secC") or "x") and clear(rest.get("bg")) and rest.get("sh") == "none" and "gradient" not in (rest.get("line") or "")
@@ -8237,7 +8356,7 @@ def reading_checks(m, results):
               and sv.get("gap") is not None and sv["gap"] <= 6 and res.get("menu") in ("open", "showing")
               and res.get("gap", 999) <= 40)
         return ok, f"{res}"
-    check("Anhänge: Kopfzeile als leise Überschrift, „Save All“ als leiser grauer Hinweis (in Ruhe ohne Fläche, unter der Maus Kapsel mit Trennstrich) und ⌄ zum Menü; kurze Mail: Liste direkt unter dem Text", attachment_header, results)
+    check("Anhänge: ohne Zeile mit Anzahl, „Save All“ als leiser grauer Hinweis (in Ruhe ohne Fläche, unter der Maus Kapsel mit Trennstrich) und ⌄ zum Menü; kurze Mail: Liste direkt unter dem Text", attachment_header, results)
 
     def attachment_zoom():
         # kurze Text-Mail mit Anhängen: bei jeder Zoomstufe der Mailansicht steht die Anhangsliste im gleichen Abstand
@@ -47855,10 +47974,9 @@ Neu
           "Hinweis „Externe Inhalte blockiert“ mittig zwischen Mailkopf und Mailtext, auch im Hauptfenster (GitHub #69)", message_window_addon_remote, results)
 
     def message_window_attachments():
-        # Fenster einer geöffneten Mail: Chevron klappt die Anhänge zu – das Fenster wird genau um den frei werdenden Platz
-        # der Liste kleiner (auch ein vergrößertes Fenster), beim Aufklappen um diesen Platz wieder größer; die Zeile
-        # „n attachments“ bleibt an ihrer Stelle; zugeklappt mindestens 8 px Luft bis zum unteren Rand
-        # (Maintainer 14.11.2026); automatisches Auf-/Zuklappen (ohne Klick) ändert die Fenstergröße nicht
+        # Fenster einer geöffneten Mail: Anhänge wie im Hauptfenster in einem Streifen von 72 px; „+N“ rollt Mailkopf, Mail und
+        # Anhänge gemeinsam nach oben, höchstens bis die erste Reihe unter den Knöpfen oben steht. Fenster, Höhe der Mail und die
+        # Knöpfe bleiben dabei, wie sie sind (Maintainer 27.12.2026: „fassung 3 ist gut“)
         res = m.js(READING_JS + r"""
           const { MailUtils } = ChromeUtils.importESModule("resource:///modules/MailUtils.sys.mjs");
           const hdr = [...f.messages].find(h => h.mime2DecodedSubject == "Halo Anhänge");
@@ -47868,40 +47986,31 @@ Neu
           const out = {};
           try {
             const md = await until(() => { const x = mw.document.getElementById("messageBrowser")?.contentDocument; return x?.defaultView?.gMessage ? x : null; }, 8000);
-            const g = id => md.getElementById(id), view = g("attachmentView"), list = g("attachmentList"), bar = g("attachmentBar"), count = g("attachmentCount");
-            await until(() => !view.collapsed && list.querySelectorAll(".attachmentItem").length == 3, 6000);
-            // vergrößertes Fenster, Liste offen (ohne Klick: Fenster bleibt)
-            mw.resizeTo(820, 760); await until(() => mw.outerHeight == 760, 3000); await ruhig(600);
-            md.defaultView.toggleAttachmentList(true); await ruhig(600);
-            const h0 = mw.outerHeight, top0 = count.getBoundingClientRect().top, view0 = view.getBoundingClientRect().height;
-            md.defaultView.toggleAttachmentList(false); await ruhig(600);
-            out.auto = [mw.outerHeight - h0];
-            md.defaultView.toggleAttachmentList(true); await ruhig(600);
-            out.auto.push(mw.outerHeight - h0);
-            // Klick auf die Zeile mit dem Chevron: zu
-            bar.click();
-            await until(() => list.collapsed && mw.outerHeight != h0, 3000); await ruhig(800);
-            const view1 = view.getBoundingClientRect().height, br = bar.getBoundingClientRect();
-            out.closed = { collapsed: list.collapsed, shrink: h0 - mw.outerHeight, freed: Math.round(view0 - view1),
-                           move: Math.round((count.getBoundingClientRect().top - top0) * 10) / 10,
-                           pad: parseFloat(md.defaultView.getComputedStyle(bar).paddingBottom),
-                           bottom: Math.round(md.documentElement.getBoundingClientRect().bottom - Math.max(count.getBoundingClientRect().bottom, (g("attachmentSaveAllMultiple")?.getBoundingClientRect().bottom || 0))),
-                           barEnd: Math.round(md.documentElement.getBoundingClientRect().bottom - br.bottom) };
-            // wieder auf: um denselben Platz größer
-            bar.click();
-            await until(() => !list.collapsed && mw.outerHeight == h0, 3000); await ruhig(800);
-            out.open = { collapsed: list.collapsed, back: mw.outerHeight - h0, move: Math.round((count.getBoundingClientRect().top - top0) * 10) / 10 };
+            const g = id => md.getElementById(id), view = g("attachmentView"), list = g("attachmentList"), box = g("messagepanebox"), mp = g("messagepane");
+            await until(() => list.querySelectorAll(".attachmentItem").length == 3 && g("mcAttMore"), 6000);
+            // niedrig und schmal: eine Kachel, der Rest ragt nach dem Öffnen unter den Rand
+            mw.resizeTo(480, 420); await stabil(() => `${mw.outerWidth} ${view.getBoundingClientRect().top}`, 3000);
+            const more = g("mcAttMore"), tools = g("header-view-toolbox");
+            const mass = () => { const v = view.getBoundingClientRect(), t = list.querySelector(".attachmentItem").getBoundingClientRect();
+              return { win: [mw.outerWidth, mw.outerHeight], mp: Math.round(mp.getBoundingClientRect().height), tools: Math.round(tools.getBoundingClientRect().top), line: Math.round(v.top),
+                       h: Math.round(v.height), tile: Math.round(t.top), bottom: Math.round(v.bottom), box: Math.round(box.getBoundingClientRect().bottom), scroll: Math.round(box.scrollTop) }; };
+            out.fixed = cs(tools).position == "fixed" ? Math.round(tools.getBoundingClientRect().bottom) : 0;
+            out.plus = more.hidden ? null : more.textContent;
+            out.closed = mass();
+            more.click(); await until(() => box.scrollTop > 0, 2000); await stabil(() => box.scrollTop, 3000); out.open = mass();
+            more.click(); await until(() => more.getAttribute("aria-expanded") == "false", 3000); out.again = mass();
           } finally { mw.close(); }
           await ruhig(300);
           return out;""")
         if res.get("mail") is False:
             return False, "Testmail „Halo Anhänge“ fehlt"
         c, o = res.get("closed") or {}, res.get("open") or {}
-        ok = (res.get("auto") == [0, 0] and c.get("collapsed") is True and c.get("freed", 0) > 20 and abs(c.get("shrink", 0) - c.get("freed", 0)) <= 1
-              and abs(c.get("move", 99)) <= 1 and c.get("pad", 0) >= 8 and c.get("bottom", 0) >= 8 and c.get("barEnd", 99) <= 1
-              and o.get("collapsed") is False and o.get("back") == 0 and abs(o.get("move", 99)) <= 1)
+        ok = (res.get("plus") in ("+1", "+2") and c.get("h") == 72 and c.get("scroll") == 0 and o.get("scroll", 0) > 0
+              and o.get("h") == 72 + 56 * int(res["plus"][1:]) and o["line"] == c["line"] - o["scroll"]
+              and all(o.get(k) == c.get(k) for k in ("win", "mp", "tools")) and o["tile"] >= res["fixed"]
+              and (o["bottom"] <= o["box"] + 1 or abs(o["line"] - res["fixed"]) <= 1) and res.get("again") == c)
         return ok, f"{res}"
-    check("Nachrichtenfenster: Chevron der Anhänge macht das Fenster genau um die Liste kleiner bzw. wieder größer, die Zeile „n attachments“ bleibt stehen, zugeklappt 8 px Luft nach unten", message_window_attachments, results)
+    check("Nachrichtenfenster: Anhänge in einem Streifen von 72 px, „+N“ rollt Mailkopf, Mail und Anhänge gemeinsam bis unter die Knöpfe und zurück, Fenster und Mail behalten ihre Größe", message_window_attachments, results)
 
     def message_window_tiles():
         # Fenster einer geöffneten Mail: Anhänge als Kacheln wie im Hauptfenster (Vorlage Apple Mail): runder

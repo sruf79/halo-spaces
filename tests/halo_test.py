@@ -8000,6 +8000,7 @@ def reading_checks(m, results):
             return out;
           } finally {
             leeren(); if (zuvor) a3.displayFolder(zuvor);
+            tree.blur(); // der Klick auf die Zeile ließ den Fokus auf der Ordnerliste; „Löschen“ träfe danach einen Ordner
             a3.folderPane.activeModes = modi; await ruhig(300);
           }""")
         o = res.get("ohne") or {}
@@ -8114,7 +8115,8 @@ def reading_checks(m, results):
             entwurf(k2, "Halo Plan uebermorgen", um(2, 8), 9); await until(() => a3.gDBView.rowCount == 4, 4000); out.neu = liste();
             // „Date“ im Sortiermenü meint die Sendezeit
             a3.sortController.sortThreadPane("subjectCol"); a3.sortController.sortThreadPane("dateCol"); await ruhig(300); out.datum = liste();
-            const waehle = async s => { a3.threadTree.selectedIndex = liste().indexOf("Halo Plan " + s); await ruhig(500); };
+            // (Fokus in die Mailliste wie nach einem Klick auf die Mail: steht er noch auf der Ordnerliste, gilt „cmd_delete“ dem Ordner)
+            const waehle = async s => { a3.threadTree.selectedIndex = liste().indexOf("Halo Plan " + s); a3.threadTree.table.body.focus(); await ruhig(500); };
             await waehle("uebermorgen"); a3.commandController.doCommand("cmd_moveMessage", ziel);
             await until(() => a3.gDBView.rowCount == 3 && EN.scheduledCount == 3, 5000); out.verschoben = [liste().length, EN.scheduledCount];
             await waehle("spaeter"); a3.commandController.doCommand("cmd_delete");

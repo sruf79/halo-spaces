@@ -2026,7 +2026,10 @@ class EnhancerMailliste {
     try {
       outbox = MailServices.accounts.localFoldersServer.rootFolder.getFolderWithFlags(Ci.nsMsgFolderFlags.Queue);
     } catch {
-      return; // gewollt: noch kein Konto eingerichtet, also auch kein Postausgang
+      // gewollt: noch kein Konto eingerichtet, also auch kein Postausgang. Als leer merken: sonst gälte die erste Mail nach
+      // dem Einrichten als „lag schon beim Start“ und die Zeile erschiene bei jedem normalen Senden kurz
+      this.outboxState ??= outboxStep(null, [], Date.now());
+      return;
     }
     try {
       keys = [...(outbox?.msgDatabase?.enumerateMessages() || [])].map(h => h.messageKey);

@@ -1248,6 +1248,7 @@ function knoten(tag, id = "") {
     toggleAttribute(n, on) { on ? (this.attrs[n] = "") : delete this.attrs[n]; },
     addEventListener(t, fn) { this.hoerer.set(t, fn); },
     removeEventListener(t) { this.hoerer.delete(t); },
+    openPopup(...a) { this.auf = a; },
     remove() {
       const geschwister = this.parentNode?.children;
       if (geschwister) geschwister.splice(geschwister.indexOf(this), 1);
@@ -1457,4 +1458,91 @@ test("Mailkopf-Knöpfe: Einträge grau, wenn der Befehl nicht geht; Stern mit Ha
   k.aufraeumen.forEach(fn => fn());
   assert.deepEqual(k.bar.children, []);
   assert.equal(k.browser.hoerer.size, 0);
+});
+
+// ---- Mailfenster: Knopfzeile bei Platzmangel ----
+
+function knopfzeile({ breite = 500, knopfBreite = 100, ids = ["a-erweiterung", "starMessageButton", "mcHdrPrintButton"], fenster = "messageBrowser" } = {}) {
+  const x = lade();
+  const wurzel = knoten("root"), bar = knoten("toolbar", "bar");
+  wurzel.append(bar);
+  const befehle = [], aufraeumen = [];
+  ids.forEach((id, i) => {
+    const b = knoten("toolbarbutton", id);
+    b.setAttribute("label", "Befehl " + id);
+    b.doCommand = () => befehle.push(id);
+    b.getBoundingClientRect = () => ({ left: i });
+    b.querySelector = () => null;
+    bar.append(b);
+  });
+  // („»“ selbst zählt in dieser Attrappe keine Breite)
+  const sichtbar = () => bar.children.filter(c => !c.hasAttribute("mc-squeezed") && !c.hidden && c.id != "mcHdrOverflowButton");
+  const lage = { breite };
+  Object.defineProperties(bar, {
+    clientWidth: { get: () => lage.breite }, scrollWidth: { get: () => sichtbar().length * knopfBreite }, isConnected: { get: () => true },
+  });
+  bar.querySelectorAll = s => bar.children.filter(c => (s.includes("mc-squeezed") && c.hasAttribute("mc-squeezed")) ||
+    (s.includes("mc-lead") && c.hasAttribute("mc-lead")));
+  const doc = dokument(wurzel);
+  let beiGroesse;
+  const browser = knoten("browser", fenster), bild = [];
+  const mwin = {
+    document: doc, frameElement: browser, top: {},
+    getComputedStyle: () => ({ display: "block", order: "0" }),
+    requestAnimationFrame: fn => bild.push(fn), cancelAnimationFrame() {},
+    ResizeObserver: class { constructor(fn) { beiGroesse = fn; } observe() {} disconnect() {} },
+    MutationObserver: class { observe() {} disconnect() {} },
+  };
+  const ich = Object.assign(Object.create(x.CardEnhancer.prototype), { addWinRestorer: (_w, fn) => aufraeumen.push(fn) });
+  ich.hookHeaderOverflow(mwin, bar);
+  const el = id => doc.getElementById(id);
+  const weg = () => bar.children.filter(c => c.hasAttribute("mc-squeezed") && c.id != "mcHdrOverflowButton").map(c => c.id);
+  const groesse = px => {
+    lage.breite = px;
+    beiGroesse?.();
+    beiGroesse?.();
+    bild.splice(0).forEach(fn => fn());
+  };
+  const menue = () => {
+    el("mcHdrOverflowButton").hoerer.get("command")();
+    return el("mcToolbarOverflowMenu");
+  };
+  return { ich, mwin, bar, el, weg, groesse, menue, aufraeumen, befehle, bild };
+}
+
+test("Knopfzeile: passt alles, ist „»“ verborgen; wird es eng, weicht zuerst Fremdes und „»“ erscheint", () => {
+  const z = knopfzeile();
+  assert.deepEqual(z.weg(), []);
+  assert.equal(z.el("mcHdrOverflowButton").hasAttribute("mc-squeezed"), true);
+  z.groesse(250);
+  assert.deepEqual(z.weg(), ["a-erweiterung"]);
+  assert.equal(z.el("mcHdrOverflowButton").hasAttribute("mc-squeezed"), false);
+  assert.equal(z.el("mcHdrPrintButton").hasAttribute("mc-lead"), true);
+  z.groesse(500);
+  assert.deepEqual(z.weg(), []);
+});
+
+test("Knopfzeile: „»“ führt die ausgeblendeten Befehle aus; gesperrte bleiben gesperrt", () => {
+  const z = knopfzeile({ breite: 250 });
+  z.el("a-erweiterung").setAttribute("disabled", "true");
+  const menu = z.menue();
+  const [item] = menu.children;
+  assert.deepEqual([item.getAttribute("label"), item.getAttribute("disabled")], ["Befehl a-erweiterung", "true"]);
+  assert.equal(z.el("mcHdrOverflowButton").getAttribute("open"), "true");
+  item.hoerer.get("command")();
+  assert.deepEqual(z.befehle, ["a-erweiterung"]);
+  menu.hoerer.get("popuphidden")({ target: menu });
+  assert.equal(z.el("mcToolbarOverflowMenu"), null);
+});
+
+test("Knopfzeile: nur im Mailfenster selbst und nur einmal; Aufräumen entfernt „»“ und Merkmale", () => {
+  const fremd = knopfzeile({ fenster: "conversationBrowser" });
+  assert.equal(fremd.el("mcHdrOverflowButton"), null);
+  const z = knopfzeile({ breite: 250 });
+  z.ich.hookHeaderOverflow(z.mwin, z.bar);
+  assert.equal(z.bar.children.filter(c => c.id == "mcHdrOverflowButton").length, 1);
+  assert.equal(z.aufraeumen.length, 1);
+  z.aufraeumen[0]();
+  assert.equal(z.el("mcHdrOverflowButton"), null);
+  assert.ok(z.bar.children.every(c => !c.hasAttribute("mc-squeezed") && !c.hasAttribute("mc-lead")));
 });

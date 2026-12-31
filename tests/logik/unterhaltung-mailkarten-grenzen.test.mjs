@@ -1,0 +1,147 @@
+// Unterhaltung und Mailkarten an den Grenzen: Doppelte (500 Zeilen), neu eintreffende Mail, Kartenbefehle,
+// Kartenwahl per Taste, Geburtstagsjahr
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import vm from "node:vm";
+import { lade } from "./lader.mjs";
+
+const DUMMY = 0x20000000;
+const ansicht = zeilen => ({
+  zeilen, rowCount: zeilen.length, sortType: 1, sortOrder: 1, viewFlags: 1,
+  getLevel: i => zeilen[i].level,
+  getFlagsAt: i => (zeilen[i].dummy ? DUMMY : 0),
+  getMsgHdrAt: i => ({ messageId: zeilen[i].id }),
+});
+
+test("Doppelte: eine Kopie 500 Zeilen weiter oben zählt noch, 501 nicht mehr – mit und ohne Merkliste", () => {
+  const { isDuplicateAt } = lade();
+  for (const [abstand, soll] of [[500, true], [501, false]]) {
+    for (const level of [1]) {
+      const zeilen = [{ id: "wurzel", level: 0 }, { id: "a", level }];
+      for (let k = 1; k < abstand; k++) zeilen.push({ id: `m${k}`, level });
+      zeilen.push({ id: "a", level });
+      assert.equal(isDuplicateAt(ansicht(zeilen), zeilen.length - 1, new WeakMap()), soll, `Merkliste ${abstand}`);
+      assert.equal(isDuplicateAt(ansicht(zeilen), zeilen.length - 1, null), soll, `ohne ${abstand}`);
+    }
+    // oberste Zeile (eigene Unterhaltung): verglichen wird mit der Wurzel darüber
+    const oben = [{ id: "a", level: 0 }];
+    for (let k = 1; k < abstand; k++) oben.push({ id: `m${k}`, level: 1 });
+    oben.push({ id: "a", level: 0 });
+    assert.equal(isDuplicateAt(ansicht(oben), oben.length - 1, new WeakMap()), soll, `Wurzel ${abstand}`);
+    assert.equal(isDuplicateAt(ansicht(oben), oben.length - 1, null), soll, `Wurzel ohne ${abstand}`);
+  }
+});
+
+test("Doppelte: Zeile 1 zählt, Gruppenüberschrift, Zeile ohne Message-ID und kaputte Ansicht nie", () => {
+  const { isDuplicateAt } = lade();
+  const zwei = ansicht([{ id: "a", level: 0 }, { id: "a", level: 1 }]);
+  assert.equal(isDuplicateAt(zwei, 1, new WeakMap()), true);
+  assert.equal(isDuplicateAt(zwei, 0, new WeakMap()), false);
+  assert.equal(isDuplicateAt(ansicht([{ id: "a", level: 0 }, { id: "a", level: 1, dummy: true }]), 1, new WeakMap()), false);
+  assert.equal(isDuplicateAt(ansicht([{ id: "", level: 0 }, { id: "", level: 1 }]), 1, new WeakMap()), false);
+  assert.equal(isDuplicateAt({ getLevel() { throw new Error("zu"); } }, 1, new WeakMap()), false);
+});
+
+function leseansicht({ neueste = false } = {}) {
+  const { ConversationCards } = lade();
+  const ordner = { URI: "mailbox://x/Inbox", getFlag: () => false };
+  const box = { isConnected: true, classList: { contains: () => false }, cards: [], __mcRest: [], __mcNewest: neueste };
+  box.querySelectorAll = () => box.cards;
+  box.querySelector = () => null;
+  box.append = k => box.cards.push(k);
+  const karte = hdr => {
+    const k = { __mcHdr: hdr, dataset: { messageId: hdr.messageId }, classList: { contains: () => false } };
+    k.before = neu => box.cards.splice(box.cards.indexOf(k), 0, neu);
+    return k;
+  };
+  const mail = (date, id = `m${date}@x`) => ({ messageKey: date, messageId: id, folder: ordner, date });
+  box.cards.push(...(neueste ? [30, 10] : [10, 30]).map(d => karte(mail(d))));
+  const conv = { __proto__: ConversationCards.prototype, box, enabled: () => true, makeCard: karte, refreshToolbar() {},
+    placeMore() {}, related: () => true };
+  return { conv, box, mail, ordner, daten: () => box.cards.map(c => c.__mcHdr.date) };
+}
+
+test("Neue Antwort: an ihrem Datum eingereiht, bei „neueste oben“ umgekehrt, am Ende angehängt", () => {
+  const alt = leseansicht();
+  alt.conv.arrived(alt.mail(20));
+  alt.conv.arrived(alt.mail(40));
+  assert.deepEqual(alt.daten(), [10, 20, 30, 40]);
+  const neu = leseansicht({ neueste: true });
+  neu.conv.arrived(neu.mail(20));
+  neu.conv.arrived(neu.mail(5));
+  assert.deepEqual(neu.daten(), [30, 20, 10, 5]);
+});
+
+test("Neue Mail in Papierkorb oder Junk, ohne Kopf oder ohne Zusammenhang kommt nicht in die Unterhaltung", () => {
+  const u = leseansicht();
+  for (const flag of [1, 2]) {
+    const { context } = lade();
+    context.Ci.nsMsgFolderFlags = { Trash: 1, Junk: 2, Queue: 4 };
+    const conv = { __proto__: vm.runInContext("ConversationCards", context).prototype, box: u.box, enabled: () => true,
+      related: () => true, makeCard: () => assert.fail("keine Karte"), refreshToolbar() {} };
+    conv.arrived({ messageId: "z@x", date: 50, folder: { URI: "u", getFlag: f => f === flag } });
+    conv.arrived(null);
+  }
+  u.conv.related = () => false;
+  u.conv.arrived(u.mail(20));
+  assert.deepEqual(u.daten(), [10, 30]);
+});
+
+function befehl(command, { flags = 0, newsgroups = false, pref, gewaehlt = false, archiving = [] } = {}) {
+  const l = lade({ prefs: pref === undefined ? {} : { "mail.forward_message_mode": pref } });
+  const aufrufe = [], geloescht = [], klassen = [];
+  l.context.Ci.nsIMsgCompType = { ReplyToGroup: "Group", ReplyToSender: "Sender", ReplyAll: "All", EditAsNew: "New", Redirect: "Redirect",
+    ReplyToList: "List", ForwardInline: "Inline", ForwardAsAttachment: "Attach" };
+  l.context.Ci.nsMsgFolderFlags = { Newsgroup: 8 };
+  l.context.Services.wm.getMostRecentWindow = () => ({ ComposeMessage: (type, _f, _o, uris) => aufrufe.push([type, ...uris]) });
+  const folder = { URI: "f", flags, getUriForMsg: h => `f#${h.messageKey}`, deleteMessages: (...a) => geloescht.push(a) };
+  const hdr = { messageKey: 7, folder };
+  const conv = { archiving: new Set(archiving), refreshToolbar() {} };
+  const box = { parentNode: { __mcConversation: conv }, querySelectorAll: () => [], querySelector: () => null };
+  let weg = false;
+  const card = { parentNode: box, classList: { contains: () => gewaehlt }, remove: () => (weg = true) };
+  vm.runInContext("EnhancerMailkarten.prototype", l.context).cardAction({ gMessage: hdr, currentHeaderData: newsgroups ? { newsgroups: 1 } : {} }, card, command);
+  return { aufrufe, geloescht, conv, weg: () => weg };
+}
+
+test("Kartenknöpfe: jeder Befehl öffnet seine Verfassen-Art, „Weiterleiten“ nach der Einstellung", () => {
+  const art = (c, o) => befehl(c, o).aufrufe[0]?.[0];
+  const soll = { cmd_reply: "Sender", cmd_replySender: "Sender", cmd_replyall: "All", cmd_editAsNew: "New", cmd_redirect: "Redirect",
+    cmd_replylist: "List", cmd_forwardInline: "Inline", cmd_forwardAttachment: "Attach", cmd_forward: "Inline" };
+  for (const [c, t] of Object.entries(soll)) assert.equal(art(c), t, c);
+  assert.equal(art("cmd_forward", { pref: 0 }), "Attach");
+  assert.equal(art("cmd_reply", { flags: 8 }), "Group");
+  assert.equal(art("cmd_reply", { newsgroups: true }), "Group");
+  assert.equal(art("cmd_replySender", { flags: 8 }), "Sender");
+  assert.deepEqual(befehl("cmd_reply").aufrufe[0], ["Sender", "f#7"]);
+});
+
+test("Kartenknopf Löschen: in den Papierkorb mit Rückgängig, umrandete Karte sperrt; während des Archivierens nichts", () => {
+  const e = befehl("cmd_deleteMessage", { gewaehlt: true });
+  assert.equal(e.geloescht.length, 1);
+  // deleteStorage, isMove, listener, allowUndo
+  assert.deepEqual(e.geloescht[0].slice(2), [false, false, null, true]);
+  assert.equal(e.weg(), true);
+  assert.equal(e.conv.gesperrt, true);
+  assert.equal(befehl("cmd_deleteMessage").conv.gesperrt, undefined);
+  const a = befehl("cmd_deleteMessage", { archiving: ["f#7"] });
+  assert.equal(a.geloescht.length, 0);
+  assert.equal(a.weg(), false);
+});
+
+test("Geburtsjahr erst ab 1605: 1604 und früher gilt als ohne Jahr; Regel jährlich jedes Jahr", async () => {
+  const l = lade();
+  const neu = [];
+  class CalEvent { e = {}; setProperty(n, v) { this.e[n] = v; } }
+  class Info { regeln = []; appendRecurrenceItem(r) { this.regeln.push(r); } }
+  const datum = () => ({ resetTo(...a) { this.teile = a.slice(0, 6); }, clone() { return datum(); } });
+  l.context.ChromeUtils.importESModule = () => ({ CalEvent, CalRecurrenceInfo: Info,
+    cal: { createDateTime: datum, dtz: { floating: "fl" }, createRecurrenceRule: () => ({ setComponent() {} }) } });
+  const karte = (displayName, value) => ({ displayName, vCardProperties: { getFirstEntry: () => ({ value }) } });
+  l.context.MailServices = { ab: { directories: [{ childCards: [karte("A", "1604-05-06"), karte("B", "1605-05-06")] }] } };
+  const kalender = { getItemsAsArray: async () => [], addItem: async e => neu.push(e) };
+  await vm.runInContext("EnhancerMailkarten.prototype", l.context).syncBirthdays.call({ birthdayCalendar: () => kalender });
+  assert.deepEqual(neu.map(e => e.e.DESCRIPTION), [undefined, "Born 1605"]);
+  assert.deepEqual(neu.map(e => [...e.startDate.teile]), [[2000, 4, 6, 0, 0, 0], [1605, 4, 6, 0, 0, 0]]);
+  assert.deepEqual(neu.map(e => e.recurrenceInfo.regeln[0].interval), [1, 1]);
+});

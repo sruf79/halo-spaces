@@ -13275,6 +13275,10 @@ def folder_checks(m, results):
         # 1 px), Platzhalter als gestrichelte Pille mit Namen, Suchfelder mit Lupe links; Auswahl als runde Symbolknöpfe (40 px)
         # ohne Kachel, Überschriften 13 px halbfett grau; Fußzeile vollständig in 30-px-Kapseln, Save gesperrt grau und flach,
         # nach der ersten Änderung Hauptknopf in der Systemfarbe; schmales Fenster ohne abgeschnittenen Knopf
+        # Zeiger vorher in die Ecke unten rechts: sonst liegt er noch dort, wo ihn die vorige Prüfung ließ, und ein Reiter
+        # der Ansichtswahl steht unter der Maus (CI-Lauf 53000623454, hell und dunkel)
+        x, y = m.js(r"""await toMail(); w.resizeTo(1500, 900); await ruhig(400); return [w.innerWidth - 12, w.innerHeight - 12];""")
+        m.pointer([{"type": "pointerMove", "x": x, "y": y, "origin": "viewport"}])
         res = m.js(FOLDER_JS + r"""
           await toMail();
           w.resizeTo(1500, 900); await ruhig(400);
@@ -13294,6 +13298,10 @@ def folder_checks(m, results):
             // plastische Spur (Fläche je Stück, Kante, Lichtlinie und Schatten einmal rundum), gewähltes Segment grau
             // mit innerem Schatten, übrige ohne Fläche, kein Strich (::before)
             const tabs = d.getElementById("customizationTabs");
+            // Thunderbird setzt beim Öffnen den Fokus auf den gewählten Reiter; war davor kein Mausklick (Prüfung allein oder
+            // in der Wiederholung), zeigt er den Fokusring statt des inneren Schattens. Gemessen wird der Ruhezustand
+            for (const t of tabs.querySelectorAll("unified-toolbar-tab")) t.shadowRoot.querySelector("button").blur();
+            await ruhig(100);
             out.spur = [csOf(tabs).backgroundImage, csOf(tabs).boxShadow, px(csOf(tabs).borderTopLeftRadius) >= box(tabs)[3] / 2 - 0.5];
             out.segmente = [...tabs.querySelectorAll("unified-toolbar-tab")].map(t => { const b = t.shadowRoot.querySelector("button");
               return [b.getAttribute("aria-selected") == "true", csOf(b).backgroundColor, px(box(b)[3]), csOf(b, "::before").display, csOf(b).boxShadow]; });
@@ -26980,14 +26988,14 @@ def server_checks(m, results):
               out.bar = {};
               for (const id of ["button-add-buddy", "button-join-chat"]) {
                 const b = d.getElementById(id); if (!b) continue;
-                const one = { dis: b.disabled, img: cs(b).backgroundImage.split("linear-gradient").length - 1, sh: cs(b).boxShadow };
+                const one = { dis: b.disabled, img: cs(b).backgroundImage, sh: cs(b).boxShadow };
                 if (id == "button-join-chat") {
                   const acc2 = d.getElementById("button-chat-accounts"), bf = cs(b, "::before");
                   one.over = { sh: bf.boxShadow, w: parseFloat(bf.width), want: Math.round((b.getBoundingClientRect().width + (acc2?.getBoundingClientRect().width || 0)) * 10) / 10,
-                               accSh: acc2 ? cs(acc2).boxShadow : "fehlt", accImg: acc2 ? cs(acc2).backgroundImage.split("linear-gradient").length - 1 : -1 };
+                               accSh: acc2 ? cs(acc2).boxShadow : "fehlt", accImg: acc2 ? cs(acc2).backgroundImage : "fehlt" };
                 }
                 InspectorUtils.addPseudoClassLock(b, ":hover"); await ruhig(150);
-                const a = cs(b, "::after"); Object.assign(one, { hOp: a.opacity, hSh: a.boxShadow, hW: parseFloat(a.width), bW: b.getBoundingClientRect().width, hImg: cs(b).backgroundImage.split("linear-gradient").length - 1 });
+                const a = cs(b, "::after"); Object.assign(one, { hOp: a.opacity, hSh: a.boxShadow, hW: parseFloat(a.width), bW: b.getBoundingClientRect().width, hImg: cs(b).backgroundImage });
                 // gedrückt (Kapseln heller beim Drücken, Chat-Block „T4dhE Teil C“ in spaces.css): Kreis (::after) blasser ohne
                 // Schatten, Schleier am Stück, Rand und Wachsen an der Kapsel (bei „Join Chat | Accounts“ an der Auflage ::before)
                 const rest = { sh: cs(b).boxShadow, rim: cs(b, "::before").boxShadow };
@@ -27018,6 +27026,7 @@ def server_checks(m, results):
             ok = (ok and lk.get("side") and lk.get("nicks", 0) >= 1 and lk.get("circles") == lk.get("nicks")
                   and (lk.get("box") or {}).get("radius", 99) <= 8 and (lk.get("box") or {}).get("border", 0) > 0)
             bar = res2.get("bar") or {}
+            # (nur sichtbare Verläufe: in Ruhe liegt im Dunkeln eine dritte, ganz durchsichtige Schicht, d2252d75)
             # Fläche je Stück: zwei Verläufe (--mt-cap-face, Glanz über Grundfarbe), unter der Maus dieselbe; ganze Kapsel
             # (--mt-cap-whole): zwei innere, zwei äußere sichtbare Schatten, einmal je Kapsel (wie die Mail-Symbolleiste)
             whole = lambda sh: (lambda v: v.count("inset") == 2 and len(re.findall(r"rgba?\(|color\(", v)) == 4)(visible_shadow(sh))
@@ -27027,7 +27036,7 @@ def server_checks(m, results):
                 if geteilt:
                     ov = o.get("over") or {}
                     kapsel = (visible_shadow(o["sh"]) == "none" and whole(ov.get("sh")) and abs((ov.get("w") or 0) - (ov.get("want") or -9)) <= 1
-                              and visible_shadow(ov.get("accSh")) == "none" and ov.get("accImg") == 2)
+                              and visible_shadow(ov.get("accSh")) == "none" and visible_gradients(ov.get("accImg") or "") == 2)
                 else:
                     kapsel = whole(o["sh"])
                 # gedrückt (T4dhE Teil C, Maintainer 22.12.2026 „man sieht deutlich wie die farbe viel heller wird sobald der
@@ -27038,7 +27047,7 @@ def server_checks(m, results):
                 p_rest = visible_shadow(o.get("rRim") if geteilt else o.get("rBox"))
                 hell = ("999px inset" in p_box and bool(re.search(r"0px 0px 0px 1px(?! inset)", p_rim)) and p_rim != p_rest)
                 kreis = o.get("pSh") == "none" and rgba_alpha(o.get("pBg")) > 0
-                return (not o["dis"] and o["img"] == 2 and o["hImg"] == o["img"] and kapsel and o["hOp"] == "1"
+                return (not o["dis"] and visible_gradients(o["img"]) == 2 and o["hImg"] == o["img"] and kapsel and o["hOp"] == "1"
                         and o["hSh"].startswith("rgba(255, 255, 255") and hell and kreis
                         and abs(o["hW"] - (wpx if wpx else o["bW"] - 6)) <= 0.5)
             ok = ok and plastic_btn(bar.get("button-add-buddy"), None) and plastic_btn(bar.get("button-join-chat"), 32, geteilt=True)
@@ -33604,7 +33613,9 @@ def run_checks(m, version, profile, results):
                          and lite(r["cal"]["next"]["hover"]["sh"]) and r["cal"]["next"]["hover"]["w"] == "32px"
                          and lite(r["cal"]["todayB"]["hover"]["sh"]) and not lite(r["cal"]["todayB"]["press"]["sh"])
                          and (r["cal"]["plus"] is None or circle(r["cal"]["plus"], hell=True, ohne_flaeche=True))),
-            "aufgaben": r["task"] is None or circle(r["task"], hell=True),
+            # (dunkel gedrückt dazu der Verlaufsanteil des Schleiers als dritte sichtbare Schicht)
+            "aufgaben": r["task"] is None or (circle(r["task"], hell=True)
+                                              and (not r.get("dark") or visible_gradients(r["task"]["pressBox"]["img"]) == 3)),
             # (Neu 2: Auflage über beide Stücke, Schatten nicht je Stück; die Stücke tragen nur den durchsichtigen Schleier
             # für das Hellwerden beim Drücken, T4dhE Teil C)
             "paare": all(p is None or (abs(p["w"] - p["sum"]) <= 0.5 and "inset" in p["sh"]

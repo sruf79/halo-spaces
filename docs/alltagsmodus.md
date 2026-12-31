@@ -78,7 +78,7 @@ Volldampf (22.12. bis 4.1., Abschnitt oben) ändert am Tagesplan nur zwei Werte;
 
 | Wert | Alltag | Volldampf |
 |---|---|---|
-| 5-Stunden-Grenze (nichts Neues bis zum Fensterende) | 80 % (`FUENF_STUNDEN_MAX`) | 90 % (`FUENF_STUNDEN_MAX_TAG`) |
+| 5-Stunden-Grenze (nichts Neues bis zum Fensterende) | 80 % (`FUENF_STUNDEN_MAX_TAG`, Standard in `tests/lauf.conf`) | 90 % (`FUENF_STUNDEN_MAX_TAG`) |
 | Sollkurve | bremst: freies Kontingent = Soll am Fensterende − Verbrauch, ≤ 0 nur Stufen 1 bis 3 | bremst nicht (Wochengrenze 98 % bleibt) |
 
 Nur für den laufenden Volldampf bis Mo 4.1.2027 gelten zusätzlich AGENTEN_TAG 4, AGENTEN_NACHT 6 und Nachtlauf bis 08:45 (Abschnitt „Volldampf 22.12. bis 4.1.“); danach entfallen sie.

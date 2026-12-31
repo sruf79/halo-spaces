@@ -8,7 +8,7 @@ antwortet auf Rückfragen. AGENTS.md gilt vollständig (dazu ENTSCHEIDUNGEN.md
 und docs/*.md, aus AGENTS.md ausgelagert; sie zählen als eine Datei beim Prüfen
 auf Widersprüche und Doppeltes); Abweichungen und Ergänzungen stehen hier. Ziel: Sind die .md-Dateien des Repos richtig,
 widerspruchsfrei, aktuell und knapp – und was lässt sich daran verbessern?
-Gegenstück zur Wochenprüfung (sonntags, Läufe und Prüfungen).
+Gegenstück zur Wochenprüfung (dienstags, Läufe und Prüfungen).
 
 ## 0. Vorher
 

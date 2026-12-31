@@ -1080,7 +1080,7 @@ Dienstag 06:00 aus (LaunchAgent
   drei Empfehlungen je Woche als Abschnitt „Für den director“ im Bericht (keine Board-Einträge, 14.12.2026) ab; Prüfungen, Abläufe,
   Aufträge und Skripte ändert sie nicht selbst, umgesetzt wird erst nach Zustimmung des Maintainers.
   Wirkung früherer Empfehlungen wird an den Zahlen der Woche gemessen (`docs/testrechner.md`).
-- Läuft um 08:00 noch der Nachtlauf (`~/halo-nacht/lauf.lock`), wartet sie
+- Läuft um 06:00 noch der Nachtlauf (`~/halo-nacht/lauf.lock`), wartet sie
   bis höchstens 09:15 und wertet ihn mit aus.
 - Wie der Nachtlauf: Sperre `~/halo-nacht/woche.lock`; wartet wie der Nachtlauf (seit 18.11.2026, `woche_warten`)
   auf einen CI-Lauf bis zu dessen Ende, längstens 10:00, auf Testläufe 60 und auf release.sh/publish.sh

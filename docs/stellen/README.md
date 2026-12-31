@@ -2,7 +2,7 @@
 
 Eingebaut am 26.11.2026 (Umbau-Woche, P1) aus `~/halo-berichte/2026-11-25-stellenkarten.md` (Opus), geprüft von Fable
 (`2026-11-25-s3-fable-pruefung.md`), Modelle nach `2026-11-25-modelle.md` (Fable). Freigabe: Satz S3 des Maintainers
-(`ENTSCHEIDUNGEN.md`, „Umbau-Woche: Sammelfrage S3 beantwortet durch Gleichlauf mit Fable“, 25.11.2026).
+(`docs/entscheidungen/2026-11.md`, „Umbau-Woche: Sammelfrage S3 beantwortet durch Gleichlauf mit Fable“, 25.11.2026).
 
 Kennzeichen: **(M)** vom Maintainer entschieden (Wortlaut in `ENTSCHEIDUNGEN.md`), **(F)** Entscheidung des Konzepts
 (Fable), **(O)** Entscheidung des Entwurfs (Opus), **(D)** eigene Deutung, kein Wortlaut.

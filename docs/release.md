@@ -51,7 +51,7 @@ des direktors im morgenbericht stehen damit ich es weiss“.
 ### Release am Tag: Kriterien
 
 Eine gemeinsame Liste für alle Releases am Tag: den Wunsch des Nachtlaufs („Release unter Tage: Wunsch …“), die
-Entscheidung der Tagesroutine über das Release unter Tage. Maintainer 21.11.2026 (`ENTSCHEIDUNGEN.md` „Director statt Wortliste
+Entscheidung der Tagesroutine über das Release unter Tage. Maintainer 21.11.2026 (`docs/entscheidungen/2026-11.md` „Director statt Wortliste
 für Zwischen-Releases …“): „Ansonsten folge ich den fable Empfehlungen“; die Liste ist die geschärfte Fassung aus dem
 Bericht `~/halo-berichte/2026-11-21-director-zwischenrelease.md`.
 

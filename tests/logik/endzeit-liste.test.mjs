@@ -35,7 +35,7 @@ function menue(io) {
   const edit = { box: new El(), pick() {} };
   const list = context.endTimeMenu({ document: doc }, edit, io);
   const taste = (key, extra = {}) => edit.box.sende("keydown", { key, target: {}, ...extra });
-  return { list, edit, taste, maus: () => edit.box.sende("mousedown") };
+  return { list, edit, doc, taste, maus: () => edit.box.sende("mousedown") };
 }
 const d = (h, m = 0, tag = 10) => new Date(2027, 0, tag, h, m);
 
@@ -123,4 +123,68 @@ test("Endzeit im Termin-Fenster: beim Setzen liegt das Ende auch zwischendurch n
     assert.equal(ende.getTime(), ziel.getTime());
   }
   assert.ok(gesehen.every(t => t >= start), gesehen.map(String).join("; "));
+});
+
+test("Endzeit-Liste: Klick auf eine Zeile setzt deren Zeit; offene Liste zieht geänderte Zeiten nach, geschlossene nicht", () => {
+  const gesetzt = [];
+  let ende = d(10);
+  const { list, maus } = menue({ start: () => d(9), end: () => ende, set: t => gesetzt.push(hm(t)), usable: () => true });
+  maus();
+  list.children[3].sende("command");
+  assert.deepEqual(gesetzt, ["11:00"]);
+  const haken = () => list.children.findIndex(m => m.hasAttribute("checked"));
+  ende = d(11);
+  list.__mcRefill();
+  assert.equal(haken(), 3);
+  assert.equal(list.children.some(m => m.hasAttribute("_moz-menuactive")), false);
+  list.hidePopup();
+  ende = d(12);
+  list.__mcRefill();
+  assert.equal(haken(), 3);
+});
+
+test("Endzeit-Liste: Fokus aus dem Feld schließt, Fokus innerhalb nicht; das Feld mit Fokus nennt die gewählte Zeile", () => {
+  const { list, edit, doc, taste } = menue({ start: () => d(9), end: () => d(10), set() {}, usable: () => true });
+  const seg = new El(), anderes = new El(), innen = new El();
+  edit.box.querySelectorAll = () => [seg, anderes];
+  edit.box.contains = x => x === innen;
+  doc.activeElement = seg;
+  const genannt = () => seg.getAttribute("aria-activedescendant");
+  taste("ArrowDown", { altKey: true });
+  assert.equal(genannt(), list.children[1].id);
+  assert.equal(anderes.hasAttribute("aria-activedescendant"), false);
+  taste("ArrowDown");
+  assert.equal(genannt(), list.children[2].id);
+  edit.box.sende("focusout", { relatedTarget: innen });
+  assert.equal(list.state, "open");
+  edit.box.sende("focusout", { relatedTarget: new El() });
+  assert.equal(list.state, "closed");
+  list.sende("popuphidden");
+  assert.equal(genannt(), null);
+});
+
+test("Endzeit im Termin-Fenster: nutzbar nur mit Apple-Termin, Uhrzeit und Beginn; bei Änderung zieht die Liste nach", () => {
+  let apple = true, ganztags = false, beginn = d(9);
+  const dp = {}, tp = { hasAttribute: () => ganztags };
+  const dtp = new El();
+  dtp.querySelector = x => (x == "datepicker" ? dp : tp);
+  let io;
+  const nachziehen = () => {};
+  const echt = context.endTimeMenu;
+  context.endTimeMenu = (win, edit, x) => { io = x; return { __mcRefill: nachziehen }; };
+  try {
+    context.endTimeList({ document: { documentElement: { hasAttribute: () => apple }, getElementById: () => ({ value: beginn }) } }, dtp, {});
+  } finally {
+    context.endTimeMenu = echt;
+  }
+  assert.equal(io.usable(), true);
+  apple = false;
+  assert.equal(io.usable(), false);
+  apple = true;
+  ganztags = true;
+  assert.equal(io.usable(), false);
+  ganztags = false;
+  beginn = null;
+  assert.equal(io.usable(), false);
+  assert.ok(dtp.hoerer.change.includes(nachziehen));
 });

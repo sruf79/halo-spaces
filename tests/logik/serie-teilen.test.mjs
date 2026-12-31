@@ -28,7 +28,7 @@ const s = z => `${z.date.getMonth() + 1}-${z.date.getDate()} ${z.date.getHours()
 class Regel {
   constructor(o) { Object.assign(this, { isNegative: false, isByCount: false, count: 0, untilDate: null, termine: [] }, o); }
   clone() { return new Regel(this); }
-  getOccurrences(start, von, bis) { return this.termine.filter(t => t.compare(von) >= 0 && t.compare(bis) < 0); }
+  getOccurrences(start, von, bis) { return this.termine.filter(t => t.compare(von) >= 0 && t.compare(bis) <= 0); } // Ende mitgezählt: die Teilung filtert selbst
 }
 const zusatz = (date, isNegative = false) => ({ date, isNegative, clone() { return zusatz(date.clone(), isNegative); } });
 
@@ -141,4 +141,10 @@ test("splitSeries: ganztägig – vorn bis zum Vortag, hinten ein Tag lang ab de
   assert.equal(s(tail.startDate), "3-28 0:00:00");
   // Dauer kommt hier als 24 Stunden aus subtractDate; Thunderbirds echte Dauer „P1D“ prüft die Attrappe nicht
   assert.equal(tail.endDate.date - tail.startDate.date, 86400000);
+});
+
+test("splitSeries: am letzten Vorkommen bleibt hinten genau eines", () => {
+  const { splitSeries } = umgebung();
+  const { tail } = splitSeries(taeglich({ isByCount: true, count: 10 }), um(4, 3));
+  assert.equal(tail.recurrenceInfo.items[0].count, 1);
 });

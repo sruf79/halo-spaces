@@ -5063,7 +5063,12 @@ def reading_checks(m, results):
           await until(() => a3.gDBView?.rowCount == 2, 8000);
           const norm = s => (s || "").replace(/\s+/g, " ").trim();
           const kopf = () => norm(a3.messageBrowser.contentDocument.querySelector("#mcHdrMeta #dateLabel")?.textContent);
-          const want = { alt: norm(new Services.intl.DateTimeFormat(undefined, { dateStyle: "long", timeStyle: "short" }).format(alt)),
+          // ohne Wochentag wie Apple Mail: Windows setzt für „long“ den Wochentag samt Trenner davor (Board WiJGg, rote
+          // Release-CI 31.12.2026: „Saturday, October 17, 2026, 9:41 AM“ schob den Absendernamen auf null Breite)
+          const teile = new Services.intl.DateTimeFormat(undefined, { dateStyle: "long", timeStyle: "short" }).formatToParts(alt);
+          const wt = teile.findIndex(p => p.type == "weekday");
+          if (wt >= 0) teile.splice(wt, wt == 0 && teile[1]?.type == "literal" ? 2 : 1);
+          const want = { alt: norm(teile.map(p => p.value).join("")), wochentag: new Services.intl.DateTimeFormat(undefined, { weekday: "long" }).format(alt),
                          heute: norm(new Services.intl.DateTimeFormat(undefined, { timeStyle: "short" }).format(heute)) };
           const waehle = async (s, soll) => {
             for (let i = 0; i < a3.gDBView.rowCount; i++) { if (a3.gDBView.getMsgHdrAt(i).subject == s) { a3.threadTree.selectedIndex = i; break; } }
@@ -5076,9 +5081,10 @@ def reading_checks(m, results):
           out.heute = await waehle("Halo Datum heute", want.heute);
           return out;""")
         w = res.get("want") or {}
-        ok = bool(w) and res.get("alt") == w["alt"] and res.get("neu") == w["alt"] and res.get("heute") == w["heute"] and "2026" in w["alt"]
+        ok = (bool(w) and res.get("alt") == w["alt"] and res.get("neu") == w["alt"] and res.get("heute") == w["heute"] and "2026" in w["alt"]
+              and w["wochentag"] not in (res.get("alt") or ""))
         return ok, f"{res}"
-    check("Mailkopf: Datum älterer Mails ausgeschrieben wie Apple Mail (auch nach dem Neuladen), heute nur die Uhrzeit", header_date_long, results)
+    check("Mailkopf: Datum älterer Mails ausgeschrieben wie Apple Mail ohne Wochentag (auch nach dem Neuladen), heute nur die Uhrzeit", header_date_long, results)
 
     def header_line():
         res = m.js(READING_JS + r"""

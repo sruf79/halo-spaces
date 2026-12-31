@@ -514,12 +514,21 @@ function appleListDate(ms, now = new Date(), planned = false) {
 
 // Datum im Lesefenster, Kopf rechts, wie Apple Mail ausgeschrieben („28. December 2026 at 09:50“; Monatsname in der
 // Sprache der Oberfläche, Reihenfolge nach dem System, „at“ kommt von der gemeinsamen Formatierung). Heute und ohne
-// gültiges Datum null: dann bleibt Thunderbirds Text (heute nur die Uhrzeit)
+// gültiges Datum null: dann bleibt Thunderbirds Text (heute nur die Uhrzeit). Ohne Wochentag wie Apple Mail: Windows
+// nimmt für „long“ sein langes Datum mit Wochentag („Saturday, October 17, 2026, 9:41 AM“), das schob im schmalen
+// Kopf den Absendernamen auf null Breite
 function headerDateText(d, now = new Date(), make = opts => new Services.intl.DateTimeFormat(undefined, opts)) {
   if (isNaN(d) || d.toDateString() == now.toDateString()) {
     return null;
   }
-  return make({ dateStyle: "long", timeStyle: "short" }).format(d);
+  const parts = make({ dateStyle: "long", timeStyle: "short" }).formatToParts(d);
+  const i = parts.findIndex(p => p.type == "weekday");
+  if (i < 0) {
+    return parts.map(p => p.value).join("");
+  }
+  // vorn mit dem Trenner danach („Saturday, “), sonst nur das Wort (Japanisch „28日月曜日 9:50“)
+  parts.splice(i, i == 0 && parts[1]?.type == "literal" ? 2 : 1);
+  return parts.map(p => p.value).join("").replace(/\s{2,}/g, " ").trim();
 }
 
 // Absender ohne eigenen Namen (nur die Adresse, oft auch als Name

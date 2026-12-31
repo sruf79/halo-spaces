@@ -42505,6 +42505,98 @@ Neu
         return ok, f"{res}"
     check("Mail-Suche: Vorschlagsmenü zum Eingrenzen (Personen, Betreff, Text, frühere Suchen), Wahl als Kapsel im Feld, Kapseln und Text treffen gemeinsam zu", search_suggest, results)
 
+    def search_keys():
+        # Mail-Suche ohne Maus, mit echten Tasten (TextInputProcessor): ← am Feldanfang wählt die Kapsel davor, ↩ öffnet ihr
+        # Menü, ↓ ↩ stellt von „From“ auf „To“ um, ⌫ löscht genau die gewählte Kapsel (hier die erste von zweien, nicht die
+        # letzte); in der Ordnerliste führt ↑ in den Abschnitt „Search“, ↩ wählt das Konto. Jedes Mal ändert sich die Trefferliste
+        res = m.js(r"""
+          const { ExtensionParent } = ChromeUtils.importESModule("resource://gre/modules/ExtensionParent.sys.mjs");
+          const enh = Cu.evalInSandbox("enhancer", ExtensionParent.GlobalManager.getExtension("%s").experimentAPIManager.global);
+          const { MailServices } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
+          const local = MailServices.accounts.localFoldersServer.rootFolder;
+          const srv = MailServices.accounts.createIncomingServer("nobody", "halo-suchtasten.invalid", "none"); srv.prettyName = "Halo Suchtasten";
+          const acc = MailServices.accounts.createAccount(); acc.incomingServer = srv;
+          const folder = async (root, name) => { if (!root.containsChildNamed(name)) { root.createSubfolder(name, null); await bis(() => root.containsChildNamed(name), "Ordner " + name); } return root.getChildNamed(name); };
+          const vera = "Vera Taste <vera@taste.example.invalid>", bert = "Bert Taste <bert@taste.example.invalid>";
+          const mail = (id, from, to) => ["From: " + from, "To: " + to, `Subject: Halo Tastkolibri ${id}`, "Date: Mon, 19 Oct 2026 10:00:00 +0200",
+            `Message-ID: <${id}@example.invalid>`, "MIME-Version: 1.0", "Content-Type: text/plain; charset=UTF-8", "", "Nichts Besonderes.", ""].join("\r\n");
+          const tip = Cc["@mozilla.org/text-input-processor;1"].createInstance(Ci.nsITextInputProcessor);
+          const CODES = { ArrowLeft: 37, ArrowUp: 38, ArrowDown: 40, Enter: 13, Backspace: 8 };
+          const out = {};
+          let a3, input, bar;
+          try {
+            const A = await folder(local, "SucheTasten"), B = await folder(srv.rootFolder, "SucheTastenB");
+            if (!A.getTotalMessages(false)) { const la = A.QueryInterface(Ci.nsIMsgLocalMailFolder); la.addMessage(mail("st-1", vera, bert)); la.addMessage(mail("st-2", bert, vera)); }
+            B.QueryInterface(Ci.nsIMsgLocalMailFolder).addMessage(mail("st-3", bert, bert));
+            await bis(() => A.getTotalMessages(false) >= 2 && B.getTotalMessages(false) >= 1, "Testmails gespeichert");
+            a3 = await toMail(); bar = d.querySelector("#unifiedToolbarContent global-search-bar"); input = bar.shadowRoot.querySelector("input");
+            const html = a3.document.documentElement, tree = a3.document.getElementById("folderTree");
+            // Tasten kommen nur im aktiven Fenster an (am Mac liegt es nach anderen Prüfungen manchmal hinten)
+            if (Services.focus.activeWindow != w) { w.focus(); await bis(() => Services.focus.activeWindow == w, "Hauptfenster aktiv"); }
+            if (!tip.beginInputTransactionForTests(w)) throw new Error("keine Tasteneingabe möglich");
+            const taste = async key => { const e = new w.KeyboardEvent("", { key, code: key, keyCode: CODES[key] }); tip.keydown(e); tip.keyup(e); await ruhig(200); };
+            const hits = () => [...Array(a3.gDBView?.rowCount || 0).keys()].map(i => a3.gDBView.getMsgHdrAt(i)?.messageId?.split("@")[0]).filter(Boolean).sort().join();
+            // (Suche fertig und genau diese Treffer; sonst nach 8 s, was dasteht. Nach der ersten falschen Liste nur noch 1 s:
+            // sonst endete eine rote Prüfung an der Skriptzeit statt mit der Angabe, was falsch ist)
+            let frist = 8000;
+            const treffer = async soll => { if (!await until(() => !html.hasAttribute("mc-search-stage") && !a3.gViewWrapper?.searching && hits() == soll, frist)) frist = 1000; await ruhig(600); return hits(); };
+            const caps = () => [...bar.shadowRoot.querySelectorAll("#mc-caps .mc-cap")].map(c => c.querySelector(".mc-cap-k").textContent + "|" + c.querySelector(".mc-cap-v").textContent + (c.hasAttribute("data-sel") ? "*" : ""));
+            const imFeld = () => Services.focus.focusedElement == input;
+            a3.displayFolder(A.URI); await bis(() => a3.gFolder?.URI == A.URI && a3.gDBView?.rowCount >= 2, "SucheTasten offen");
+            input.focus(); await bis(imFeld, "Fokus im Suchfeld"); input.value = "";
+            enh.setSearchFilters(w, [{ kind: "person", field: "from", value: "Vera Taste", name: "Vera Taste", addresses: ["vera@taste.example.invalid"] }, { kind: "subject", value: "Tastkolibri" }], "");
+            out.from = await treffer("st-1"); out.caps = caps();
+            // 1. Kapsel wählen: erst die letzte, dann die davor
+            await taste("ArrowLeft"); out.links1 = caps();
+            await taste("ArrowLeft"); out.links2 = caps();
+            out.vorleser = bar.shadowRoot.getElementById(input.getAttribute("aria-activedescendant"))?.getAttribute("aria-label");
+            // 2. Menü öffnen, „To“ wählen
+            await taste("Enter");
+            const menu = await until(() => (p => p?.state == "open" && p)(d.getElementById("mcSearchCapMenu")), 3000);
+            const aktiv = () => menu ? [...menu.children].find(i => i.hasAttribute("_moz-menuactive"))?.label ?? null : null;
+            out.menu = menu ? [...menu.children].map(i => i.label + (i.getAttribute("checked") == "true" ? "*" : "")).join() : null;
+            if (menu) {
+              await taste("ArrowDown"); out.aktiv1 = aktiv();
+              await taste("ArrowDown"); out.aktiv2 = aktiv();
+              await taste("Enter"); out.menuZu = !!await until(() => menu.state == "closed", 3000);
+            }
+            out.to = await treffer("st-2"); out.capsTo = caps(); out.fokusTo = imFeld();
+            // 3. Rücktaste löscht die gewählte erste Kapsel, die zweite bleibt und sucht weiter in allen Postfächern
+            await taste("Backspace"); out.rest = await treffer("st-1,st-2,st-3"); out.capsRest = caps(); out.fokusRest = imFeld();
+            // 4. Suchbereich: von der Ordnerliste mit ↑ in den Abschnitt „Search“, darin zum Konto, ↩ wählt es
+            const zeilen = () => [...tree.querySelectorAll(':scope > li[data-mode="mc-search"] li.mc-search-row')];
+            const stelle = () => a3.document.activeElement?.dataset?.mcScope ?? null;
+            const aktuell = () => zeilen().find(z => z.hasAttribute("mc-current"))?.dataset.mcScope;
+            const ziel = "account:" + acc.key;
+            out.vorher = aktuell();
+            tree.focus(); await bis(() => Services.focus.focusedElement == tree, "Fokus in der Ordnerliste");
+            // (ein Druck genügt und lässt die Suche, wie sie ist: sonst wählte Thunderbird den Ordner darüber und suchte dort)
+            await taste("ArrowUp"); out.einstieg = stelle() == zeilen().at(-1)?.dataset.mcScope;
+            for (let i = 0; i < zeilen().length && stelle() && stelle() != ziel; i++) await taste("ArrowUp");
+            out.aufKonto = stelle() == ziel;
+            // (nur mit den Pfeiltasten ist noch nichts gewählt)
+            out.ohneWahl = aktuell() == out.vorher; out.alle = hits();
+            await taste("Enter"); out.konto = await treffer("st-3"); out.gewaehlt = aktuell() == ziel; out.bleibt = stelle() == ziel;
+            // und zurück auf alle Postfächer
+            for (let i = 0; i < zeilen().length && stelle() && stelle() != "all"; i++) await taste("ArrowUp");
+            await taste("Enter"); out.zurueck = await treffer("st-1,st-2,st-3"); out.gewaehltAlle = aktuell() == "all";
+          } finally {
+            try { d.getElementById("mcSearchCapMenu")?.hidePopup(); } catch {}
+            if (input) { input.value = ""; enh.setSearchFilters(w, [], ""); a3.threadTree.focus(); await ruhig(600); }
+            MailServices.accounts.removeAccount(acc, true); await ruhig(600);
+          }
+          return out;""" % ADDON_ID)
+        soll = {"from": "st-1", "caps": ["From|Vera Taste", "Subject|Tastkolibri"], "links1": ["From|Vera Taste", "Subject|Tastkolibri*"],
+                "links2": ["From|Vera Taste*", "Subject|Tastkolibri"], "vorleser": "From Vera Taste", "menu": "From*,To,Any",
+                "aktiv1": "From", "aktiv2": "To", "menuZu": True, "to": "st-2", "capsTo": ["To|Vera Taste*", "Subject|Tastkolibri"], "fokusTo": True,
+                "rest": "st-1,st-2,st-3", "capsRest": ["Subject|Tastkolibri"], "fokusRest": True,
+                "vorher": "all", "einstieg": True, "aufKonto": True, "ohneWahl": True, "alle": "st-1,st-2,st-3",
+                "konto": "st-3", "gewaehlt": True, "bleibt": True, "zurueck": "st-1,st-2,st-3", "gewaehltAlle": True}
+        falsch = {k: res.get(k) for k, v in soll.items() if res.get(k) != v}
+        return not falsch, f"falsch: {falsch}; {res}"
+    check("Mail-Suche ohne Maus: Pfeil links wählt die Kapsel, ihr Menü stellt „From“ auf „To“ um, die Rücktaste löscht genau sie; "
+          "Pfeiltasten und Eingabetaste wechseln den Suchbereich auf ein Konto, die Trefferliste folgt", search_keys, results)
+
     def search_lupe_round():
         # Weichen Pillen, ist das Suchfeld samt Fläche ein runder 38-px-Knopf wie „»“ daneben, mitten in seinem 40er Platz (8 px
         # zwischen den Kreisen, 7 px von „»“ zum breiten Feld; 26.12.2026): Das Eingabefeld war durch seine

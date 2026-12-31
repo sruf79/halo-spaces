@@ -1501,7 +1501,7 @@ class EnhancerMailkarten {
   }
 
   // Abschnitt „Search“ ohne Maus: Thunderbirds Pfeiltasten übergehen die Zeilen
-  // (keine Ordner). Pfeil hoch auf der ersten Ordnerzeile führt auf die letzte
+  // (keine Ordner). Pfeil hoch in der Ordnerliste führt auf die letzte
   // Zeile des Abschnitts, darin Pfeil hoch/runter, von der letzten Zeile Pfeil
   // runter zurück in die Ordnerliste; Eingabe- oder Leertaste wählt den Bereich
   // (einmal je Ordnerliste; der Abschnitt wird je Suche neu angelegt)
@@ -1518,8 +1518,9 @@ class EnhancerMailkarten {
       const at = rows.indexOf(event.target);
       let next = null;
       if (at < 0) {
-        // Fokus auf der Ordnerliste selbst: nur von der ersten Ordnerzeile weiter nach oben
-        if (event.target != tree || event.key != "ArrowUp" || !rows.length || !(tree.selectedIndex <= 0)) {
+        // Fokus auf der Ordnerliste selbst: solange der Abschnitt steht, ist dort der ausgeblendete Suchordner gewählt.
+        // Thunderbird wählte die Zeile darüber, die Suche liefe in diesem Ordner weiter und der Abschnitt bliebe unerreichbar
+        if (event.target != tree || event.key != "ArrowUp" || !rows.length) {
           return;
         }
         next = rows.at(-1);

@@ -539,8 +539,8 @@ class EnhancerSuchvorschlag {
     }
   }
 
-  // event: Tastendruck, der das Menü öffnet (dann ist der erste Punkt gewählt
-  // und das Feld bekommt danach den Fokus zurück)
+  // event: Tastendruck, der das Menü öffnet (das Feld bekommt danach den Fokus
+  // zurück; Pfeil runter wählt wie in jedem Menü zuerst den ersten Punkt)
   openSearchCapMenu(w, cap, index, event = null) {
     const d = w.document;
     const filter = this.searchFiltersIn(w)[index];

@@ -1681,7 +1681,9 @@ MESSAGE_JS = r"""
     await bis(() => f.getTotalMessages(false) > 0, "Testmail gespeichert", 4000);
   }
   const a3 = await toMail(); a3.displayFolder(f.URI); await bis(() => a3.gFolder?.URI == f.URI && a3.gDBView?.rowCount >= 1, "Ordner Lesen angezeigt", 6000); await ruhig(800);
-  a3.threadTree.selectedIndex = 0; await bis(() => (a3.messageBrowser?.contentDocument?.getElementById("expandedsubjectBox")?.textContent || "").trim() && a3.messageBrowser.contentDocument.getElementById("messagepane")?.contentDocument?.body?.textContent, "Testmail geladen", 6000); await ruhig(2000);"""
+  // die Testmail nach Kennung wählen, nicht Zeile 0: andere Prüfungen legen neuere Mails in „Lesen“ ab (z. B. „Zweite Mail“)
+  a3.threadTree.selectedIndex = a3.gDBView.findIndexOfMsgHdr(f.msgDatabase.getMsgHdrForMessageID("halo-read@example.invalid"), true);
+  await bis(() => a3.messageBrowser?.contentWindow?.gMessage?.messageId == "halo-read@example.invalid" && (a3.messageBrowser.contentDocument.getElementById("expandedsubjectBox")?.textContent || "").trim() && a3.messageBrowser.contentDocument.getElementById("messagepane")?.contentDocument?.body?.textContent, "Testmail geladen", 6000); await ruhig(2000);"""
 
 
 # Kreis unter der Maus gegen das Symbol messen (Prüfung „Knöpfe: Kreis … mittig auf dem Symbol“): kreis(win, kapsel,

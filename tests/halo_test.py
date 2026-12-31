@@ -4288,6 +4288,37 @@ def loeschen_checks(m, results):
         return not falsch, f"falsch: {falsch}; {res}"
     check("Mailliste mit ausgeblendeter Kopie: ↓/↑, Umschalt+↓/↑, Umschalt+Klick mit Umschalt+↓ und die Leertaste wählen nur sichtbare Karten, Umschalt+↓ läuft über die Kopie hinweg", kopie_keys, results)
 
+    def kopie_sort_multi():
+        # Wh-JY: Mehrfachauswahl A, K (K zuletzt), dann umsortieren über Spaltenkopf und Sortiermenü – gewählt sind nur
+        # sichtbare Karten aus der Auswahl (die Auswahl darf dabei auf die aktuelle Karte schrumpfen), nie die ausgeblendete
+        # Kopie; Entf löscht genau sie, eine Fassung von K bleibt
+        m.cmd("WebDriver:SetTimeouts", {"script": 150000})
+        try:
+            res = m.js(LOESCH_JS + r"""
+          const out = { nach: [] };
+          const L = await kopienLage("LoM"); out.vorher = L.stand();
+          await klickAuf(L.zeile("a")); await klickAuf(L.zeile("k"), { shiftKey: true }); out.davor = L.gewaehlt();
+          a3.threadPane.onSortChanged({ column: "dateCol" }); await ruhig(900); out.nach.push(L.gewaehlt().sort());
+          a3.sortController.sortDescending(); await ruhig(900); out.nach.push(L.gewaehlt().sort());
+          a3.threadPane.onSortChanged({ column: "dateCol" }); await ruhig(900); out.nach.push(L.gewaehlt().sort());
+          out.ordner = baum.selectedIndices.map(k => [L.key(hAt(k)), L.ort(hAt(k))]);
+          try { await L.entf(out.ordner.length); } catch (e) { out.fehler = [String(e), L.stand(), L.gewaehlt(), V().rowCount]; }
+          out.stand = L.stand();
+          a3.gViewWrapper.sort("dateCol", Ci.nsMsgViewSortOrder.descending); await ruhig(300);
+          baum.selectedIndex = -1; await ruhig(300);
+          return out;""")
+        finally:
+            m.cmd("WebDriver:SetTimeouts", {"script": 30000})
+        soll = {k: list(v) for k, v in res["vorher"].items()}
+        for key, ort in res.get("ordner") or []:
+            if key in soll.get(ort, []):
+                soll[ort].remove(key)
+        nach = res.get("nach") or []
+        ok = (res.get("davor") == ["A", "K"] and len(nach) == 3 and all(n and set(n) <= {"A", "K"} and "K" in n for n in nach)
+              and res.get("stand") == soll and sum("k" in v for v in soll.values()) == 1)
+        return ok, f"{res}"
+    check("Mail löschen mit ausgeblendeter Kopie: nach Mehrfachauswahl und Umsortieren über Spaltenkopf und Menü sind nur sichtbare Karten gewählt, Entf löscht nur sie", kopie_sort_multi, results)
+
 
 def reading_checks(m, results):
     """Leseansicht und Mailkopf: langer Absender, Einladung, Anhänge, Suchleiste, Kontakt-Panel, Mail im Tab, Datum, Linie, „Mehr“, Kommas."""

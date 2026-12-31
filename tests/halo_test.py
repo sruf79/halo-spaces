@@ -32263,48 +32263,64 @@ def run_checks(m, version, profile, results):
     check("Drucken: Mail mit Kopf wie Apple Mail (Systemschrift, Beschriftungen grau, Betreff fett, Linie), Text in Systemschrift", print_style, results)
 
     def remote_bar():
-        # „Externe Inhalte blockiert“ als graue Karte wie der Hinweis über der Mailliste: 10 px Abstand links und rechts,
-        # Radius 10, leise graue Fläche (nicht mehr gelb, auch nicht doppelt gemalt), Text in Textfarbe, Symbol grau;
-        # „Preferences“ als graue Kapsel 24 px neben dem Text, Schließen als runder Knopf 24 px – alles innerhalb der
-        # Karte und der Leseansicht (vorher war Schließen am rechten Rand halb abgeschnitten)
+        # „Externe Inhalte blockiert“ als eine Zeile im Baustein des Verteiler-Hinweises über dem Mailkopf: „Load Remote
+        # Content“ mit Pfeil zu Thunderbirds Menü, runder Schließen-Knopf, je 22 px; Thunderbirds Leiste darunter ist
+        # ausgeblendet, hinter ihr liegt kein Streifen. Der Klick lädt die Inhalte dieser Mail
         res = m.js(r"""
           const { MailServices } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
           const f = MailServices.accounts.localFoldersServer.rootFolder.getChildNamed("Schrift");
           const a3 = await toMail(); a3.displayFolder(f.URI); await bis(() => a3.gFolder?.URI == f.URI && a3.gDBView?.rowCount > 0, "Ordner Schrift angezeigt", 5000); await ruhig(800);
           for (let i = 0; i < a3.gDBView.rowCount; i++) if (a3.gDBView.getMsgHdrAt(i).subject == "Schrift 1") a3.threadTree.selectedIndex = i;
           const md = a3.messageBrowser.contentDocument; const mw = md.defaultView, cs = e => mw.getComputedStyle(e);
-          const n = await until(() => md.querySelector('#mail-notification-top notification-message[value="remoteContent"]'));
-          await until(() => n?.shadowRoot?.querySelector("style.mc-layout"), 3000); await ruhig(600);
+          const card = await until(() => md.getElementById("mcRemoteBanner"), 6000); await ruhig(600);
+          const n = md.querySelector('#mail-notification-top notification-message[value="remoteContent"]');
           const R = e => { if (!e) return null; const q = e.getBoundingClientRect(); return { l: Math.round(q.left * 10) / 10, t: Math.round(q.top * 10) / 10, r: Math.round(q.right * 10) / 10, b: Math.round(q.bottom * 10) / 10, w: Math.round(q.width * 10) / 10, h: Math.round(q.height * 10) / 10 }; };
-          const probe = md.createElementNS("http://www.w3.org/1999/xhtml", "div"); probe.style.color = "var(--mt-hint-bg)"; probe.style.backgroundColor = "var(--mt-text-secondary)";
-          md.documentElement.append(probe); const hint = cs(probe).color, grey = cs(probe).backgroundColor, text = cs(md.documentElement).getPropertyValue("--mt-text").trim(); probe.remove();
-          const sr = n?.shadowRoot, box = sr?.querySelector("div.container"), tx = sr?.querySelector(".text-container"), icon = sr?.querySelector("img.icon");
-          // ab Thunderbird 162 ist „Preferences“ ein moz-button (Menüknopf): seine Fläche malt je nach Art das Element selbst
-          // oder die Kapsel in seinem Schatten-DOM – gemessen wird das Element, als Fläche zählt die sichtbare der beiden
-          const btn = n?.querySelector(":is(button, moz-button).notification-button"), btnIn = btn?.shadowRoot?.querySelector(".button-background"), close = sr?.querySelector("moz-button.close"), closeBtn = close?.shadowRoot?.querySelector('[part~="button"]');
+          const q = s => card?.querySelector(s), load = q(".mc-remote-load"), more = q(".mc-remote-more"), x = q(".mc-lb-close"), tx = q(".mc-lb-text");
           const stack = n?.closest(".notificationbox-stack");
-          return { bar: !!n, styled: !!sr?.querySelector("style.mc-layout"), pane: md.documentElement.clientWidth, card: R(n), box: R(box),
-                   streifen: stack && cs(stack).backgroundColor,
-                   hostBg: n && cs(n).backgroundColor, boxBg: box && cs(box).backgroundColor, hint, radius: box && [cs(n).borderTopLeftRadius, cs(box).borderBottomRightRadius],
-                   shadow: box && cs(box).boxShadow, text: R(tx), textColor: tx && cs(tx).color, iconColor: icon && cs(icon).color, grey,
-                   btn: R(btn), btnBg: btn && [btnIn, btn].map(e => e && cs(e).backgroundColor).find(c => c && !["rgba(0, 0, 0, 0)", "transparent"].includes(c)) || cs(btn).backgroundColor, close: R(closeBtn), closeRadius: closeBtn && cs(closeBtn).borderTopLeftRadius,
-                   closeBg: closeBtn && cs(closeBtn).backgroundColor };""")
-        c, box, b, x, t = res.get("card") or {}, res.get("box") or {}, res.get("btn") or {}, res.get("close") or {}, res.get("text") or {}
-        inside = lambda e: bool(e) and e["l"] >= c["l"] - 0.5 and e["r"] <= c["r"] + 0.5 and e["t"] >= c["t"] - 0.5 and e["b"] <= c["b"] + 0.5
-        ok = (res.get("bar") and res.get("styled") and bool(c) and abs(c["l"] - 10) <= 0.5 and abs(res["pane"] - c["r"] - 10) <= 0.5
-              and box == c and res["radius"] == ["10px", "10px"] and res["shadow"] == "none"
-              and same_color(res["boxBg"], res["hint"]) and res["hostBg"] in ("rgba(0, 0, 0, 0)", "transparent")
-              and not res["boxBg"].startswith("rgb(255, 2")
-              and res["streifen"] in ("rgba(0, 0, 0, 0)", "transparent")
-              and same_color(res["iconColor"], res["grey"]) and not same_color(res["textColor"], res["iconColor"])
-              and abs(b.get("h", 0) - 24) <= 0.5 and res["btnBg"] not in ("rgba(0, 0, 0, 0)", "transparent")
-              and abs(x.get("w", 0) - 24) <= 0.5 and abs(x.get("h", 0) - 24) <= 0.5 and res["closeRadius"] not in ("0px", "")
-              and res["closeBg"] not in ("rgba(0, 0, 0, 0)", "transparent")
-              and inside(b) and inside(x) and inside(t) and b["l"] >= t["r"] - 1 and x["l"] >= b["r"] and b["t"] < t["b"])
+          const out = { card: R(card), header: R(md.getElementById("msgHeaderView")), pane: md.documentElement.clientWidth,
+            text: tx?.textContent, font: tx && cs(tx).fontSize, load: R(load), label: load?.textContent, more: R(more), close: R(x), icon: R(q(".mc-lb-icon")),
+            alt: n && cs(n).visibility, altH: n && n.getBoundingClientRect().height, streifen: stack && cs(stack).backgroundColor };
+          const popup = md.getElementById("remoteContentOptions");
+          more?.click(); await until(() => popup.state == "open", 3000); out.menu = popup.state; popup.hidePopup(); await ruhig(300);
+          const hdr = mw.gMessage;
+          load?.click();
+          out.geladen = !!(await until(() => !md.getElementById("mcRemoteBanner") && !md.querySelector('#mail-notification-top notification-message[value="remoteContent"]'), 6000));
+          out.policy = hdr.getUint32Property("remoteContentPolicy");
+          hdr.setUint32Property("remoteContentPolicy", 0);
+          return out;""")
+        c, x, l, mo = res.get("card") or {}, res.get("close") or {}, res.get("load") or {}, res.get("more") or {}
+        ok = (bool(c) and abs(c["l"] - 12) <= 0.5 and abs(res["pane"] - c["r"] - 12) <= 0.5 and c["b"] <= res["header"]["t"] + 0.5
+              and res["text"] == "This message contains remote content." and res["label"] == "Load Remote Content"
+              and abs(l.get("h", 0) - 22) <= 0.5 and abs(mo.get("h", 0) - 22) <= 0.5 and abs(x.get("w", 0) - 22) <= 0.5 and abs(x.get("h", 0) - 22) <= 0.5
+              and abs((res.get("icon") or {}).get("w", 0) - 14) <= 0.5 and abs(c["h"] - 34) <= 1
+              and res["alt"] == "hidden" and res["altH"] == 0 and res["streifen"] in ("rgba(0, 0, 0, 0)", "transparent")
+              and res["menu"] == "open" and res["geladen"] and res["policy"] == 2)
         return ok, f"{res}"
     # nach=: liest „Schrift 1“ im Ordner Schrift, den „Mails in Systemschrift …“ anlegt (Plan Prüfzeit Nr. 7)
-    check("Hinweis über der Mail: „Externe Inhalte blockiert“ als graue Karte (10 px Rand, Radius 10), Knopf 24 px neben dem Text, runder Schließen-Knopf, nichts abgeschnitten", remote_bar, results,
+    check("Hinweis über der Mail: „Externe Inhalte blockiert“ einzeilig im Baustein des Verteiler-Hinweises, „Load Remote Content“ mit Menü-Pfeil, Klick lädt", remote_bar, results,
           nach="Mails in Systemschrift, eigene Schrift bleibt, keine Kapsel im Kopf")
+
+    def remote_and_list():
+        # Verteiler-Mail mit externen Inhalten: beide Hinweise untereinander über dem Mailkopf, Verteiler zuerst
+        res = m.js(r"""
+          const { MailServices } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
+          const root = MailServices.accounts.localFoldersServer.rootFolder;
+          if (!root.containsChildNamed("ExternListe")) { root.createSubfolder("ExternListe", null); await bis(() => root.containsChildNamed("ExternListe"), "Ordner ExternListe", 4000); }
+          const f = root.getChildNamed("ExternListe");
+          if (!f.getTotalMessages(false)) {
+            f.QueryInterface(Ci.nsIMsgLocalMailFolder).addMessage("From: Halo <h@example.invalid>\r\nTo: Halo Test <halo@example.invalid>\r\nSubject: Halo Extern Liste\r\nDate: Sat, 17 Oct 2026 10:05:00 +0200\r\nMessage-ID: <halo-extern-liste@example.invalid>\r\nList-Id: <liste.example.invalid>\r\nMIME-Version: 1.0\r\nContent-Type: text/html; charset=UTF-8\r\n\r\n<html><body><p>Extern</p><img src='https://example.invalid/bild.png' width='1' height='1'></body></html>\r\n\r\n");
+            await bis(() => f.getTotalMessages(false) >= 1, "Testmail ExternListe", 4000);
+          }
+          const a3 = await toMail(); a3.displayFolder(f.URI); await bis(() => a3.gFolder?.URI == f.URI && a3.gDBView?.rowCount > 0, "Ordner ExternListe angezeigt", 5000); await ruhig(600);
+          a3.threadTree.selectedIndex = 0;
+          const md = () => a3.messageBrowser.contentDocument;
+          await until(() => md().getElementById("mcListBanner") && md().getElementById("mcRemoteBanner"), 8000); await ruhig(600);
+          const R = id => { const q = md().getElementById(id)?.getBoundingClientRect(); return q?.height ? [q.top, q.bottom] : null; };
+          return { list: R("mcListBanner"), remote: R("mcRemoteBanner"), header: R("msgHeaderView") };""")
+        li, rm, h = res.get("list"), res.get("remote"), res.get("header")
+        ok = bool(li and rm and h) and li[1] <= rm[0] and rm[1] <= h[0] + 0.5
+        return ok, f"{res}"
+    check("Hinweis über der Mail: Verteiler-Hinweis und externe Inhalte untereinander über dem Mailkopf, Verteiler zuerst", remote_and_list, results)
 
     def blocked_image():
         res = m.js(r"""
@@ -48183,8 +48199,7 @@ Neu
           const addon = await AddonManager.installTemporaryAddon(file);
           const R = e => { const q = e?.getBoundingClientRect(); return q?.width ? { l: Math.round(q.left * 10) / 10, t: Math.round(q.top * 10) / 10, r: Math.round(q.right * 10) / 10, b: Math.round(q.bottom * 10) / 10 } : null; };
           const remote = async md => {
-            const n = await until(() => md.querySelector('#mail-notification-top notification-message[value="remoteContent"]'), 8000);
-            await until(() => n?.shadowRoot?.querySelector("style.mc-layout"), 3000); await ruhig(600);
+            const n = await until(() => md.getElementById("mcRemoteBanner"), 8000); await ruhig(600);
             return { header: R(md.getElementById("messageHeader")), card: R(n), pane: R(md.getElementById("messagepane")) };
           };
           const out = {};
@@ -48232,10 +48247,9 @@ Neu
             if not (h and c and p):
                 bad.append(f"{k}: Hinweis fehlt {v}")
                 continue
-            top, bottom = c["t"] - h["b"], p["t"] - c["b"]
-            # mittig: oben und unten gleich viel Luft (± 1 px), mindestens 6 px bis zum Mailtext
-            if not (bottom >= 6 and abs(top - bottom) <= 1):
-                bad.append(f"{k}: oben {top} unten {bottom}")
+            # über dem Mailkopf wie der Verteiler-Hinweis, nichts klebt am Mailtext
+            if not (c["b"] <= h["t"] + 0.5 and p["t"] >= h["b"] - 0.5):
+                bad.append(f"{k}: Karte {c}, Kopf {h}, Text {p}")
         e, mo, ar, pr = res.get("ext") or {}, res.get("more") or {}, res.get("archive") or {}, res.get("print") or {}
         if not (e and mo and ar and res.get("over") == [] and res.get("radius") and all(r not in ("0px", "") for r in res["radius"])
                 and e["l"] >= mo["r"] + 5.5 and e["l"] > ar["r"] and (not pr or e["r"] + 5.5 <= pr["l"]) and res.get("inside")):
@@ -48245,7 +48259,7 @@ Neu
             bad.append(f"Erweiterung: Fläche {fl[0]} statt wie Drucken {fl[1]}")
         return not bad, "; ".join(bad) or f"{res}"
     check("Nachrichtenfenster: Knopf einer anderen Erweiterung als eigene runde Kapsel hinter „Mehr“, ohne Überlappung; "
-          "Hinweis „Externe Inhalte blockiert“ mittig zwischen Mailkopf und Mailtext, auch im Hauptfenster (GitHub #69)", message_window_addon_remote, results)
+          "Hinweis „Externe Inhalte blockiert“ über dem Mailkopf, auch im Hauptfenster (GitHub #69)", message_window_addon_remote, results)
 
     def message_window_attachments():
         # Fenster einer geöffneten Mail: Anhänge wie im Hauptfenster in einem Streifen von 72 px; „+N“ rollt Mailkopf, Mail und

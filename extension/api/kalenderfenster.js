@@ -2310,6 +2310,7 @@ class EnhancerKalender {
     };
     const bannerNarrow = bannerEl()?.getBoundingClientRect().width || null;
     const codeNarrow = bannerEl("mcCodeBanner")?.getBoundingClientRect().width || null;
+    const remoteNarrow = bannerEl("mcRemoteBanner")?.getBoundingClientRect().width || null;
     // Mehrfachauswahl-Stapel (#mcConversation.mc-stack): liegt mittig mit Rand in Prozent im Mailbereich und rückte
     // deshalb am Ende des Einblendens (Anfang des Ausblendens) mit dessen neuer Breite um ein paar Pixel – wie den
     // Hinweis pro Bild in der Breite mitführen
@@ -2455,6 +2456,8 @@ class EnhancerKalender {
     const bannerFollow = bannerNarrow && bannerWide && Math.abs(bannerWide - bannerNarrow) >= 1 ? bannerEl() : null;
     const codeWide = codeNarrow ? bannerEl("mcCodeBanner")?.getBoundingClientRect().width || null : null;
     const codeFollow = codeNarrow && codeWide && Math.abs(codeWide - codeNarrow) >= 1 ? bannerEl("mcCodeBanner") : null;
+    const remoteWide = remoteNarrow ? bannerEl("mcRemoteBanner")?.getBoundingClientRect().width || null : null;
+    const remoteFollow = remoteNarrow && remoteWide && Math.abs(remoteWide - remoteNarrow) >= 1 ? bannerEl("mcRemoteBanner") : null;
     const stackWide = stackNarrow ? stackEl()?.getBoundingClientRect().width || null : null;
     const stackFollow = stackNarrow && stackWide && Math.abs(stackWide - stackNarrow) >= 1 ? stackEl() : null;
     const msgEndWide = msgEndNarrow != null ? msgEnd() : null;
@@ -2463,7 +2466,7 @@ class EnhancerKalender {
     let msgMargin = 0; // Außenabstand am Anfang der Mail (statt Verschiebung, siehe ride)
     const moveBanner = value => {
       const share = Math.min(1, Math.max(0, value / full));
-      for (const [el, wide, narrow] of [[bannerFollow, bannerWide, bannerNarrow], [codeFollow, codeWide, codeNarrow], [stackFollow, stackWide, stackNarrow]]) {
+      for (const [el, wide, narrow] of [[bannerFollow, bannerWide, bannerNarrow], [codeFollow, codeWide, codeNarrow], [remoteFollow, remoteWide, remoteNarrow], [stackFollow, stackWide, stackNarrow]]) {
         if (!el?.isConnected) {
           continue;
         }
@@ -2693,7 +2696,7 @@ class EnhancerKalender {
       if (editBlock) {
         editBlock.style.transform = "";
       }
-      for (const el of [bannerFollow, codeFollow, stackFollow]) {
+      for (const el of [bannerFollow, codeFollow, remoteFollow, stackFollow]) {
         if (el?.isConnected) {
           el.style.removeProperty("width");
           el.style.removeProperty("box-sizing");

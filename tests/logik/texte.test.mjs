@@ -1,6 +1,7 @@
 // Übersetzungstabellen: jede Sprache kennt dieselben Texte; Platzhalter bleiben erhalten
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { lade } from "./lader.mjs";
 
 // bewusst nur in einzelnen Tabellen (Deutsch: „Updates“ heißt gleich; „en“ nur in der deutschen)
@@ -141,4 +142,20 @@ test("UOfiM: Update-Knopf „Install version {v}“ nennt nur Version und Tätig
   assert.equal(x.FR["Install version {v}"], "Installer {v}");
   assert.equal(x.ES["Install version {v}"], "Instalar {v}");
   assert.equal(x.IT["Install version {v}"], "Installa {v}");
+});
+
+// WHd3o: englische Texte immer amerikanisch; Ausnahme „Bin“ für den Papierkorb
+test("Texte: englische Texte ohne britische Schreibweise, der Papierkorb heißt „Bin“", () => {
+  const britisch = /favour|colour|organis|cancell(ed|ing)|centre|\bgrey|behaviour|neighbour/i;
+  const lies = datei => readFileSync(new URL(`../../${datei}`, import.meta.url), "utf8");
+  const labels = lies("extension/api/grundlagen.js").match(/: \{ favourites: "[^}]+\}/)[0];
+  const texte = [
+    ...Object.keys(lade().DE),
+    ...[...labels.matchAll(/"([^"]*)"/g)].map(m => m[1]),
+    JSON.parse(lies("extension/manifest.json")).description,
+    ...["extension/options/sections.js", "extension/api/aufgabeninfo.js"].flatMap(datei =>
+      [...lies(datei).matchAll(/\b(?:t|tr|group)\(\s*"((?:[^"\\]|\\.)*)"|CANCELLED: "([^"]*)"/g)].map(m => m[1] ?? m[2])),
+  ];
+  assert.deepEqual(texte.filter(t => britisch.test(t)), []);
+  assert.match(labels, /Trash: "Bin"/);
 });

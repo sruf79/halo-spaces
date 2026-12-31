@@ -918,7 +918,7 @@ function hookTaskInfo(win, restorers, solo = null) {
     }
   };
   const isAllDay = item => !!(item.entryDate?.isValid && item.entryDate.isDate) || !!(item.dueDate?.isValid && item.dueDate.isDate);
-  const STATUS = { NONE: "Not Started", "IN-PROCESS": "In Progress", COMPLETED: "Completed", CANCELLED: "Cancelled" };
+  const STATUS = { NONE: "Not Started", "IN-PROCESS": "In Progress", COMPLETED: "Completed", CANCELLED: "Canceled" };
   // („NONE“ ist nur der Schlüssel des Menüpunkts, geschrieben wird er nie)
   const statusOf = item => (item.isCompleted ? "COMPLETED" : item.status == "CANCELLED" ? "CANCELLED" :
     ["NONE", "IN-PROCESS", "COMPLETED"][taskStage(item)]);
@@ -1051,7 +1051,7 @@ function hookTaskInfo(win, restorers, solo = null) {
     openMenu(bar, [
       ...[0, 25, 50, 75, 100].map(v => ({ label: `${v} %`, type: "radio", checked: pct == v && item.status != "CANCELLED", run: () => setPct(v) })),
       null,
-      { label: tr("Cancelled"), type: "radio", checked: item.status == "CANCELLED", run: () => save(setTaskCancelled).catch(() => {}) },
+      { label: tr("Canceled"), type: "radio", checked: item.status == "CANCELLED", run: () => save(setTaskCancelled).catch(() => {}) },
     ]);
   };
   const onNum = () => {
@@ -1120,7 +1120,7 @@ function hookTaskInfo(win, restorers, solo = null) {
         row("repeat", "Repeat", repeatText(item)),
         row("bell", "Alert", reminderText(item)),
       ]),
-      ...group("Organisation", [
+      ...group("Organization", [
         row("list", "List", [listDot, item.calendar?.name || ""]),
         row("tag", "Category", item.getCategories().join(", ")),
         row("lock", "Privacy", tr(privacy)),

@@ -1,6 +1,6 @@
 ## Summary
 
-A beautiful, colourful design for Thunderbird. Clear order for mail, calendar and contacts, and features no theme can offer.
+A beautiful, colorful design for Thunderbird. Clear order for mail, calendar and contacts, and features no theme can offer.
 
 ## Description
 
@@ -25,7 +25,7 @@ A beautiful, colourful design for Thunderbird. Clear order for mail, calendar an
 <ul>
 <li>Day, week, multiweek and month switcher in the title bar, a month view without scrollbars</li>
 <li>Quick event window: type naturally – “tomorrow 12:30 for 90 min”, “Fri 9–11”. A double-click in the calendar opens it too; repeat and alerts also with your own rules</li>
-<li>Clear event window: title on top, cards for time, location, invitees and calendar, notes at the bottom, a stripe in the calendar colour; separate date and time popovers, hours and minutes change with the mouse wheel, the duration is kept</li>
+<li>Clear event window: title on top, cards for time, location, invitees and calendar, notes at the bottom, a stripe in the calendar color; separate date and time popovers, hours and minutes change with the mouse wheel, the duration is kept</li>
 <li>Tasks as a list, cards, table or Kanban with details on the right, shown like an info panel (date and time, list, priority, progress, place), or as a table; filters in a menu next to the search field; "Edit Task…" at the top of the context menu</li>
 <li>Reminders that look like a notification: date tile, calendar name, time and place, "Snooze for" and "Dismiss"; the arrow opens the event in the calendar</li>
 <li>Matching emoji before event titles (birthday, dentist, training …), with your own keywords</li>
@@ -40,17 +40,17 @@ A beautiful, colourful design for Thunderbird. Clear order for mail, calendar an
 
 <b>Everywhere</b>
 <ul>
-<li>Coloured spaces for Mail, Contacts, Calendar, Tasks and Chat in one slim glass tube, with a neon ring around the active one; drag them into your own order, ⌘1 to ⌘5 follow it</li>
-<li>Light and dark follow the system, the accent colour follows macOS</li>
+<li>Colored spaces for Mail, Contacts, Calendar, Tasks and Chat in one slim glass tube, with a neon ring around the active one; drag them into your own order, ⌘1 to ⌘5 follow it</li>
+<li>Light and dark follow the system, the accent color follows macOS</li>
 <li>No scrollbars – scrolling still works with wheel, trackpad and keyboard</li>
-<li>Unified address book: duplicates merged, account labels in the account colours, cards with name or company only; contact photos with a round crop and zoom slider</li>
+<li>Unified address book: duplicates merged, account labels in the account colors, cards with name or company only; contact photos with a round crop and zoom slider</li>
 <li>Questions appear as a sheet at the top of the window like on macOS, dialogs without title bar</li>
 <li>Respects “Increase contrast” in the macOS accessibility settings</li>
 <li>Settings → halo.spaces: all options in Thunderbird's settings, next to Account Settings and Add-ons, which now open there too; a short welcome after installing points the way</li>
 <li>Optional: load the design before the first window appears, so the old look never flashes at start (writes a userChrome.css into your profile, removed again when turned off)</li>
 </ul>
 
-<b>Theme:</b> halo.spaces brings its own colours and is made for Thunderbird's default theme, <i>System theme – auto</i>. On first install it switches to it unless Thunderbird's Light or Dark theme is active; other themes paint their own colours over the design.
+<b>Theme:</b> halo.spaces brings its own colors and is made for Thunderbird's default theme, <i>System theme – auto</i>. On first install it switches to it unless Thunderbird's Light or Dark theme is active; other themes paint their own colors over the design.
 
 Made for macOS. Windows and Linux work, but window buttons and some spacing differ there.
 

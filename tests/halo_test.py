@@ -19797,7 +19797,7 @@ def calendar_checks(m, results):
         f, e = res.get("full") or {}, res.get("empty") or {}
         vals = {r[0]: r[2] for r in f.get("rows", [])}
         order = [r[0] for r in f.get("rows", [])]
-        ok = (f.get("heads") == ["Date & Time", "Organisation", "Place", "Attachments"]
+        ok = (f.get("heads") == ["Date & Time", "Organization", "Place", "Attachments"]
               and order == ["calendar", "clock", "sun", "repeat", "bell", "list", "tag", "lock", "star", "status", "location", "attach-add"]
               and res.get("series") == "Every week" and vals.get("repeat") == "None" and vals.get("bell") == "1 hour before" and vals.get("tag") == "Kunden"
               and vals.get("lock") == "Public" and vals.get("star") == "High" and vals.get("location") == "Wien"
@@ -39045,7 +39045,7 @@ Neu
             await pick();
             const doneRow = await until(() => row("done"), 3000);
             out.doneRow = doneRow ? [doneRow.querySelector(".mc-ti-label").textContent, doneRow.querySelector(".mc-ti-value").hasAttribute("data-none")] : null;
-            await menuPick(row("status"), "Cancelled");
+            await menuPick(row("status"), "Canceled");
             out.cancelled = !!(await spaeter(async () => (await cur())?.status == "CANCELLED"));
             await pick();
             out.doneGone = await until(() => row("status") && !row("done"), 3000);
@@ -39098,7 +39098,7 @@ Neu
             and a["det"] and b["det"] and abs(a["det"][0] - b["det"][0]) <= 1 and b["det"][1] <= b["inner"] + 1
         ok = (same(ne, nf) and same(ne, nx) and res.get("narrowRows") == [True, True]
               and res.get("allDayBefore") is False and res.get("allDay") and res.get("allDayShown")
-              and res.get("statusMenu") == ["Not Started", "In Progress", "Completed", "Cancelled"] and res.get("completed")
+              and res.get("statusMenu") == ["Not Started", "In Progress", "Completed", "Canceled"] and res.get("completed")
               and res.get("doneRow") == ["Completed On", False] and res.get("cancelled") and res.get("doneGone")
               and res.get("attach") == "example.org/plan.pdf" and res.get("addLink") == "Add Link…" and res.get("attachGone")
               and res.get("edit") == ["on", True, ["bold", "italic", "underline", "insertUnorderedList", "insertOrderedList", "createLink"]]
@@ -39582,7 +39582,7 @@ Neu
             d.getElementById("mcTaskProg").dispatchEvent(new w.MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
             const p = await bis(() => { const x = d.getElementById("mcTaskInfoMenu"); return x?.state == "open" ? x : null; }, "Menü am Strich", 3000);
             out.menu = [...p.children].map(x => x.getAttribute("label") || "-");
-            [...p.children].find(x => x.getAttribute("label") == "Cancelled")?.doCommand(); p.hidePopup();
+            [...p.children].find(x => x.getAttribute("label") == "Canceled")?.doCommand(); p.hidePopup();
             for (let i = 0; i < 40 && (await cur())?.status != "CANCELLED"; i++) await wait(100);
             const x = await cur();
             out.after = [x?.status, x?.isCompleted];
@@ -39591,7 +39591,7 @@ Neu
             for (const tb of [...tm.tabInfo].slice(1)) tm.closeTab(tb);
           }
           return out;""")
-        ok = res.get("before") is True and "Cancelled" in (res.get("menu") or []) and res.get("after") == ["CANCELLED", False]
+        ok = res.get("before") is True and "Canceled" in (res.get("menu") or []) and res.get("after") == ["CANCELLED", False]
         return ok, f"{res}"
     check("Aufgaben: „Cancelled“ im Menü des Fortschrittsstrichs sagt auch eine erledigte Aufgabe ab", task_bar_cancel, results)
 

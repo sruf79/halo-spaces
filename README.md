@@ -48,7 +48,7 @@ Every message gets a round sender picture, **automatically**:
 - or from the **Contacts app on your Mac** (macOS asks for access once),
 - the company's official **BIMI logo**,
 - the **icon of the sender's website**,
-- otherwise **coloured initials**.
+- otherwise **colored initials**.
 
 One switch turns them all off: **Settings → halo.spaces → Mail → Show contact photos in the message list**.
 Off means no pictures in the list and no requests to sender websites.
@@ -67,8 +67,8 @@ verification and sign-in codes appear above the message with a Copy button.
   <img src="screenshots/mail-dark.png" alt="halo.spaces in dark mode" width="100%">
 </p>
 
-- **Light and dark** follow macOS, the **accent colour** follows your system
-- **Coloured spaces** on the left: Mail, Contacts, Calendar, Tasks and Chat sit in one slim glass tube, all with the same toolbar and sidebar edges. A neon ring in the colour of the space marks the active one; when you switch, the new ring grows with a small spring while the old one shrinks. "Color glow" in Settings turns off the light and the motion, the ring stays
+- **Light and dark** follow macOS, the **accent color** follows your system
+- **Colored spaces** on the left: Mail, Contacts, Calendar, Tasks and Chat sit in one slim glass tube, all with the same toolbar and sidebar edges. A neon ring in the color of the space marks the active one; when you switch, the new ring grows with a small spring while the old one shrinks. "Color glow" in Settings turns off the light and the motion, the ring stays
 - Its **own icons** throughout: toolbar, folders, menus
 - **Scrollbars only while you scroll**, as a slim capsule that fades out
 - Sidebars **slide** in and out: hide the sidebar with its button or ⌃⌘S; when hidden, rest the pointer at the left edge and it floats in; drag a divider all the way to close it, double-click it to reset
@@ -125,7 +125,7 @@ The search field sits top right:
 - **Filter menu**: hold or right-click the filter button for Unread, Starred, Only from Contacts or Only Mail with Attachments
 - **Quick Look** for attachments: press the space bar in the attachment list or choose Quick Look from its menu (macOS, Thunderbird 158 or newer)
 - **Mailing lists** show a quiet note with Unsubscribe, which disappears once you're out
-- **Unified inboxes**, Inbox always first; **Starred** at the top of every account and **All Starred** for all accounts in Favourites
+- **Unified inboxes**, Inbox always first; **Starred** at the top of every account and **All Starred** for all accounts in Favorites
 - **Rules**: all rules of all accounts in one list in Settings, each with its own switch
 - **Import Outlook data files (PST)** from File > Import…: mail, contacts, events and tasks, without duplicates; **Archive Account Locally** keeps a local copy of an account, later runs copy only new mail
 - **Encryption** at a glance: a clear lock while writing, a quiet lock and seal on encrypted or signed mail
@@ -139,7 +139,7 @@ The search field sits top right:
 
 - A calm **writing window**: symbols-only toolbar, round send button, format bar on demand, attachments as tiles
 - The **⊕** at the end of the recipient line opens your contacts in a small window right below it
-- The sender shows the **account colour**, so you can tell the account at a glance
+- The sender shows the **account color**, so you can tell the account at a glance
 - Cc has its own row; Bcc and Reply-To are switched on in the View menu
 
 ### Calendar and tasks
@@ -170,7 +170,7 @@ The search field sits top right:
   <img src="screenshots/addressbook-contacts.png" alt="Unified address book" width="100%">
 </p>
 
-- All address books in **one list**, duplicates merged, account labels in the account colours; **Search** on a contact shows all mail from and to them
+- All address books in **one list**, duplicates merged, account labels in the account colors; **Search** on a contact shows all mail from and to them
 - Contact photos with a **round crop and zoom slider**
 - Cards with name or company only, the details on the right
 
@@ -179,8 +179,8 @@ The search field sits top right:
 <img src="screenshots/welcome.png" alt="Welcome window: choosing what goes in the fifth space" width="38%" align="right">
 
 - **Drag** a space up or down in the glass tube to reorder it, Settings included, the others move out of the way; ⌘1 to ⌘5 follow your order
-- Don't use Chat? Replace it with **the space of another add-on**, for example your favourite chat or notes add-on, or with **a website** you keep open all day, or with nothing at all
-- A short **welcome** after installing asks three questions, one per page: weather, the fifth space and colours. Everything else just works
+- Don't use Chat? Replace it with **the space of another add-on**, for example your favorite chat or notes add-on, or with **a website** you keep open all day, or with nothing at all
+- A short **welcome** after installing asks three questions, one per page: weather, the fifth space and colors. Everything else just works
 - Options sit where they belong (preview lines in the View menu, birthdays in the calendar list); the rest is in **Settings → halo.spaces**, found by the settings search
 
 <br clear="right">
@@ -205,7 +205,7 @@ developer tools for building and testing, there's nothing to run.
 
 On first install halo.spaces sets **Themes** to **System theme – auto**
 (Thunderbird's default), so light and dark follow macOS. Thunderbird's Light or
-Dark stay if you chose one; themes from the add-on store paint their own colours
+Dark stay if you chose one; themes from the add-on store paint their own colors
 over the design.
 
 Updates arrive automatically (halo.spaces checks when Thunderbird starts, at most every 6 hours, and Thunderbird every 24 hours). To check

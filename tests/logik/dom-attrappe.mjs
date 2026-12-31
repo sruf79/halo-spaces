@@ -42,6 +42,12 @@ export function el(tag = "div", props = {}) {
         e.children.push(k);
       }
     },
+    before(node) {
+      const p = e.parentNode;
+      node.remove();
+      node.parentNode = p;
+      p.children.splice(p.children.indexOf(e), 0, node);
+    },
     after(node) {
       const p = e.parentNode;
       node.remove();

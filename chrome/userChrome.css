@@ -782,6 +782,12 @@ unified-toolbar,
 #messageArea > .mc-vstatus[mc-unbestimmt] .mc-status-fuellung {
   width: 35% !important;
   animation: mc-status-gleiten 1.6s linear infinite;
+  animation-play-state: paused;
+}
+
+/* die Bewegung läuft nur, solange der Vorgang läuft: beim Ausblenden und danach steht das Stück still */
+#messageArea > .mc-vstatus[data-phase="laeuft"][mc-unbestimmt] .mc-status-fuellung {
+  animation-play-state: running;
 }
 
 #messageArea > .mc-vstatus > .mc-status-text {
@@ -1764,6 +1770,11 @@ img:is(.twisty-icon, [src="chrome://messenger/skin/icons/new/nav-down-sm.svg"]) 
 #folderPane > .mc-status[mc-unbestimmt] .mc-status-fuellung {
   width: 35% !important;
   animation: mc-status-gleiten 1.6s linear infinite;
+  animation-play-state: paused;
+}
+
+#folderPane > .mc-status[data-phase="laeuft"][mc-unbestimmt] .mc-status-fuellung {
+  animation-play-state: running;
 }
 
 @keyframes mc-status-gleiten {

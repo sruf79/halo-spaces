@@ -10944,6 +10944,28 @@ def compose_checks(m, results):
     check("Verfassen: Baustein unten im Text (Kapsel 260 mit Balken 228 und Text, 12 über dem Rand, Klicks gehen durch): Senden sofort, Speichern von Hand "
           "erst nach 0,5 s, kurzes Speichern und automatisches Sichern nie, am Ende sofort weg, Mailtext verschiebt sich nicht, F6 ohne Statusleiste", compose_progress_baustein, results)
 
+    def compose_progress_still():
+        # Board W1f58: das gleitende Stück ohne Prozentwert bewegt sich nur, solange der Vorgang läuft; 1 s nach dem
+        # Ausblenden läuft in der Kapsel nichts mehr, beim nächsten Speichern gleitet es wieder
+        res = m.js(COMPOSE_CHECK_JS + r"""
+          return await withCompose({}, async (cw, cd) => {
+            const area = cd.getElementById("messageArea"), meter = cd.getElementById("compose-progressmeter"), text = cd.getElementById("statusText");
+            const el = () => area.querySelector(":scope > .mc-vstatus");
+            const gleiten = () => el().getAnimations({ subtree: true }).filter(a => a.animationName == "mc-status-gleiten").map(a => a.playState);
+            const start = () => { cw.gSaveOperationInProgress = true; meter.removeAttribute("value"); meter.hidden = false; text.textContent = "Copying message to Drafts…"; };
+            const stopp = async () => { cw.gSaveOperationInProgress = false; meter.hidden = true; text.textContent = "";
+              await till(() => el().dataset.phase == "weg", 3000); await ruhig(1000); };
+            const out = {};
+            for (const lauf of ["erster", "zweiter"]) {
+              start(); await till(() => el().dataset.phase == "laeuft", 2000); await ruhig(200);
+              out[lauf] = gleiten(); await stopp(); out[lauf + "Ende"] = gleiten();
+            }
+            return out; });""")
+        ok = all(res.get(k) == ["running"] for k in ("erster", "zweiter")) and all(
+            "running" not in (res.get(k) or ["running"]) for k in ("ersterEnde", "zweiterEnde"))
+        return ok, f"{res}"
+    check("Verfassen: der Balken ohne Prozentwert gleitet nur während des Vorgangs und steht nach dem Ausblenden still", compose_progress_still, results)
+
     def compose_find_bar():
         res = m.js(COMPOSE_CHECK_JS + FIND_SHAPE_JS + r"""
           return await withCompose({ body: "<p>Hallo Anna,</p><p>das ist ein Testentwurf mit einer Liste.</p>" }, async (cw, cd) => {
@@ -23178,6 +23200,39 @@ def server_checks(m, results):
                   and res.get("fehler") == "Unable to connect" and abs(res.get("undo", 0) - 72) <= 1)
             return ok, f"{res}"
         check("Mail: Balken und Text unten in der Seitenleiste (6 hoch, 28 vom Rand, 52 über der Kante, Akzentfarbe, Text 11 mittig, ohne Prozentwert gleitend), leerer Text beendet nichts, „No new messages“ bzw. „Unable to connect“ 3 s, Seitenleiste ausgeblendet im Listenkopf, „Undo Send“ 72 px über dem Rand", status_piece, results)
+
+        def status_piece_still():
+            # Board W1f58 wie im Verfassen-Fenster: das Stück ohne Prozentwert bewegt sich nur bei data-phase="laeuft";
+            # nach dem Ende und unsichtbar läuft nichts mehr, beim nächsten Abruf gleitet es wieder
+            res = m.js(r"""
+              const a3 = await toMail(), pane = a3.document.getElementById("folderPane"), fb = w.MsgStatusFeedback;
+              const piece = await bis(() => pane.querySelector(":scope > .mc-status"), "Baustein in der Seitenleiste", 5000);
+              const gleiten = () => piece.getAnimations({ subtree: true }).filter(a => a.animationName == "mc-status-gleiten").map(a => a.playState);
+              await bis(() => !fb._meteorsSpinning, "Thunderbird ohne laufenden Vorgang", 15000);
+              const out = {};
+              try {
+                for (const lauf of ["erster", "zweiter"]) {
+                  fb._startMeteors();
+                  fb.showProgress(0);
+                  fb.showStatusString("Probe: Abruf");
+                  await bis(() => piece.dataset.phase == "laeuft" && piece.hasAttribute("mc-unbestimmt"), "läuft ohne Prozentwert", 3000);
+                  await ruhig(200);
+                  out[lauf] = gleiten();
+                  fb._stopMeteors();
+                  await bis(() => piece.dataset.phase != "laeuft", "Ende", 2000);
+                  out[lauf + "Ende"] = gleiten();
+                  await bis(() => piece.dataset.phase == "weg", "weg nach 3 s", 5000);
+                  await ruhig(1000);
+                  out[lauf + "Weg"] = gleiten();
+                }
+              } finally {
+                if (fb._meteorsSpinning) fb._stopMeteors();
+              }
+              return out;""")
+            ok = all(res.get(k) == ["running"] for k in ("erster", "zweiter")) and all(
+                res.get(k) is not None and "running" not in res[k] for k in ("ersterEnde", "ersterWeg", "zweiterEnde", "zweiterWeg"))
+            return ok, f"{res}"
+        check("Mail: der Balken ohne Prozentwert in der Seitenleiste gleitet nur während des Vorgangs und steht danach still", status_piece_still, results)
 
         def warn_header():
             # Warndreieck im Listenkopf (designer): ist die ganze Seitenleiste ausgeblendet, steht statt der Zahl der Mails

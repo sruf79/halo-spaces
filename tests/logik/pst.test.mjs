@@ -685,3 +685,78 @@ test("PST: Serie – krumme Tagesperiode, Ende vor Beginn oder Beginn nach Mitte
   assert.equal(taeglich({ endType: 0x2023, count: 10 }).count, 0);
   assert.equal(taeglich({ endType: 0x2022, count: 1 }).count, 1);
 });
+
+// Text der =?UTF-8?B?…?=-Wörter eines Kopfwerts
+const entschluesselt = w => w.split("\r\n ").map(x => Buffer.from(x.slice(10, -2), "base64").toString("utf8"));
+
+test("PST: lange Kopfzeile mit Umlauten in Wörter zu höchstens 45 Bytes, kein Zeichen zerteilt", () => {
+  const genau = "ä" + "x".repeat(43);
+  assert.deepEqual(entschluesselt(P.word(genau)), [genau]);
+  const eins = genau + "y";
+  assert.deepEqual(entschluesselt(P.word(eins)), [genau, "y"]);
+  const lang = "Grüße ".repeat(30).trim();
+  const teile = entschluesselt(P.word(lang));
+  assert.ok(teile.every(t => Buffer.byteLength(t) <= 45), JSON.stringify(teile));
+  assert.equal(teile.join(""), lang);
+  assert.equal(P.word("Re: a\r\n\r\nb"), "Re: a b");
+});
+
+test("PST: Original-Kopf endet an der ersten Leerzeile, führende Leerzeilen zählen nicht, Fortsetzungen bleiben", () => {
+  assert.deepEqual(n(P.headers("\r\n\r\nSubject: a\r\n\tb\r\n c\r\nMüll\r\nTo:x\r\n\r\nFrom: nach dem Kopf")),
+    [["Subject", "a\r\n\tb\r\n c"], ["To", "x"]]);
+  assert.deepEqual(n(P.headers(" lose Fortsetzung\nA: 1")), [["A", "1"]]);
+  assert.deepEqual(n(P.headers(undefined)), []);
+});
+
+test("PST: Zeitpunkt im Mailkopf in UTC; kein oder ungültiges Datum ergibt nichts", () => {
+  assert.equal(P.rfcDate(new Date(Date.UTC(2027, 0, 3, 4, 5, 6))), "Sun, 3 Jan 2027 04:05:06 +0000");
+  for (const d of [null, undefined, new Date(NaN), "2027-01-03"]) {
+    assert.equal(P.rfcDate(d), "");
+  }
+});
+
+test("PST: Bytes als Zeichenfolge, auch über die Stückgrenze von 32 KiB", () => {
+  const bytes = Uint8Array.from({ length: 0x8000 * 2 + 3 }, (_, i) => i % 251);
+  const s = P.bin(bytes);
+  assert.equal(s.length, bytes.length);
+  assert.ok([0, 0x7fff, 0x8000, 0x10000, bytes.length - 1].every(i => s.charCodeAt(i) === bytes[i]));
+  assert.equal(P.bin(Array.from(bytes)), s);
+  assert.equal(P.bin("abc"), "abc");
+  assert.equal(P.bin(null), "");
+});
+
+test("PST: RTF – nach \\u so viele Ersatzzeichen weg wie \\uc sagt (sonst eines), negative Zahl, htmlrtf0 schaltet wieder ein", () => {
+  const r = s => P.rtfText(`{\\rtf1\\ansi ${s}}`);
+  assert.equal(r("\\u228 ?x"), "äx");
+  assert.equal(r("\\uc2 \\u228 ??x"), "äx");
+  assert.equal(r("\\uc0 \\u228 x"), "äx");
+  assert.equal(r("\\uc2 \\u228 \\'3f\\'3fx"), "äx");
+  assert.equal(r("\\u-10179 ?\\u-8704 ?"), "\ud83d\ude00");
+  assert.equal(r("\\u32767 ?\\u0 ?"), "\u7fff\u0000");
+  assert.equal(r("a \\htmlrtf weg\\htmlrtf0 b"), "a b");
+  assert.equal(r("a{\\*\\x weg} b{\\uc0 }\\u228 ?y"), "a b\u00e4y");
+  assert.equal(r("1\\~2\\{\\}\\\\"), "1 2{}\\");
+  assert.equal(r("x\\\nzeile"), "x\nzeile");
+  assert.equal(r("eins}}zwei"), "einszwei");
+});
+
+test("PST: vCard – Organisation mit und ohne Abteilung, leere Telefonnummern und Anschriften fallen weg, FN hat einen Ersatz", () => {
+  const zeilen = c => P.vcard(c).split("\r\n");
+  assert.ok(zeilen({ org: "Firma" }).includes("ORG:Firma"));
+  assert.ok(zeilen({ org: "Firma", dept: "IT" }).includes("ORG:Firma;IT"));
+  assert.ok(zeilen({ dept: "IT" }).includes("ORG:;IT"));
+  assert.ok(zeilen({ org: "Firma" }).includes("FN:Firma"));
+  assert.ok(zeilen({ emails: ["x@example.invalid"] }).includes("FN:x@example.invalid"));
+  const L = zeilen({ prefix: "Dr.", phones: [["cell", "  "], ["home", " 1 2 "]], adr: { work: { city: "" }, home: { zip: "1010" } } });
+  assert.ok(L.includes("FN:Dr."));
+  assert.ok(L.includes("N:;;;Dr.;"));
+  assert.deepEqual(L.filter(l => /^(TEL|ADR)/.test(l)), ["TEL;TYPE=home;VALUE=TEXT:1 2", "ADR;TYPE=home:;;;;;1010;"]);
+});
+
+test("PST: eingebettete Mails bis zur dritten Ebene als message/rfc822, darunter als Datei", () => {
+  let d = { subject: "innerst", text: "x" };
+  for (let i = 0; i < 4; i++) {
+    d = { subject: `ebene ${i}`, text: "x", attachments: [{ name: `a${i}`, message: d }] };
+  }
+  assert.equal(P.mime(d).split("Content-Type: message/rfc822").length - 1, 3);
+});

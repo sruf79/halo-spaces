@@ -25819,6 +25819,66 @@ def run_checks(m, version, profile, results):
         return ok, f"{res}"
     check("Begrüßung: Stadt gewählt, dann „Not now“ – Wetter aus und Ort leer ohne Ortung und ohne Abruf", welcome_weather_not_now, results)
 
+    def welcome_weather_fast_switch():
+        # Begrüßung Seite 2, schneller Wechsel – A: „My Location“, während der (hier angehaltenen) Ortung „City …“, Feld
+        # leer, Continue; danach kommt das Ergebnis der Ortung: Wetter aus, Ort leer, kein Abruf. B: „City …“,
+        # Buchstaben tippen, sofort „Not now“: nach 400 ms keine Liste und kein Abruf
+        res = m.js(WELCOME_HILFEN + r"""
+          const P = "extensions.mailcards.";
+          const KEYS = ["weather", "weatherPlace", "weatherState"];
+          for (const k of KEYS) Services.prefs.clearUserPref(P + k);
+          Cu.evalInSandbox(`globalThis.__mcRealFetch = fetchWithTimeout; globalThis.__mcFetches = 0;
+            globalThis.__mcRealLocate = Weather.locate; globalThis.__mcLocates = 0;
+            globalThis.__mcGate = new Promise(r => { globalThis.__mcFree = r; });
+            Weather.locate = async () => { __mcLocates++; await __mcGate; return { lat: 47.07, lon: 15.44 }; };
+            fetchWithTimeout = async (win, url) => { __mcFetches++;
+              const body = url.includes("geocoding") ? { results: [{ name: "Wien", country: "Österreich", latitude: 48.20849, longitude: 16.37208 }] }
+                : { current: { weather_code: 1, is_day: 1, temperature_2m: 12.3 } };
+              return { ok: true, status: 200, text: async () => JSON.stringify(body) }; };`, g);
+          const out = {};
+          try {
+            const hw = await oeffne();
+            if (!hw) return { window: false };
+            const hd = hw.document, $ = id => hd.getElementById(id);
+            const fetches = () => Cu.evalInSandbox("__mcFetches", g);
+            const gespeichert = () => ({ on: Services.prefs.getBoolPref(P + "weather", false), place: Services.prefs.getStringPref(P + "weatherPlace", "") });
+            $("primary").click(); await seite(hw, 1);
+            zeile(hw, "weather-group", "here").click();
+            await until(() => Cu.evalInSandbox("__mcLocates", g) >= 1, 3000);
+            out.locating = { locates: Cu.evalInSandbox("__mcLocates", g), status: $("weather-status").textContent };
+            zeile(hw, "weather-group", "city").click(); await ruhig(200);
+            out.field = { hidden: $("city-input").hidden, value: $("city-input").value };
+            $("primary").click(); out.next = await seite(hw, 2);
+            Cu.evalInSandbox("__mcFree();", g); await ruhig(800);
+            out.a = { ...gespeichert(), fetches: fetches() };
+            $("secondary").click(); await seite(hw, 1);
+            zeile(hw, "weather-group", "city").click(); await ruhig(200);
+            const vor = fetches();
+            const city = $("city-input"); city.value = "Wi"; city.dispatchEvent(new hw.Event("input"));
+            zeile(hw, "weather-group", "off").click();
+            await new Promise(r => hw.setTimeout(r, 400)); // fest: länger als die Wartezeit der Vorschläge (250 ms)
+            await ruhig(200);
+            out.b = { checked: gewaehlt(hw, "weather-group"), ...gespeichert(), hidden: $("suggest").hidden,
+                      items: $("suggest").children.length, vor, nach: fetches() };
+            hw.close();
+          } finally {
+            Cu.evalInSandbox("__mcFree(); fetchWithTimeout = __mcRealFetch; Weather.locate = __mcRealLocate;", g);
+            welcomeWin()?.close();
+            for (const k of KEYS) Services.prefs.clearUserPref(P + k);
+          }
+          return out;""")
+        if res.get("window") is False:
+            return False, f"{res}"
+        lc, fd, a, b = (res.get(k) or {} for k in ("locating", "field", "a", "b"))
+        ok = ((lc.get("locates") or 0) >= 1 and lc.get("status") == "Locating …"
+              and fd.get("hidden") is False and fd.get("value") == "" and res.get("next")
+              and a.get("on") is False and a.get("place") == "" and a.get("fetches") == 0
+              and b.get("checked") == "off" and b.get("on") is False and b.get("hidden") and b.get("items") == 0
+              and b.get("vor") is not None and b.get("vor") == b.get("nach"))
+        return ok, f"{res}"
+    check("Begrüßung: schneller Wechsel – „City …“ während der Ortung, dann leer Continue: Wetter aus ohne Abruf; "
+          "getippt und sofort „Not now“: keine Liste, kein Abruf", welcome_weather_fast_switch, results)
+
     def welcome_double_click():
         # Begrüßung: Klicksperre 0,5 s nur für die Maus – Doppelklick auf „Back“ auf Seite 2 landet auf Seite 1 und schließt
         # das Fenster nicht (der zweite Klick träfe „Skip“), Doppelklick auf „Continue“ auf Seite 3 landet auf Seite 4 und

@@ -145,3 +145,92 @@ test("Geburtsjahr erst ab 1605: 1604 und früher gilt als ohne Jahr; Regel jähr
   assert.deepEqual(neu.map(e => [...e.startDate.teile]), [[2000, 4, 6, 0, 0, 0], [1605, 4, 6, 0, 0, 0]]);
   assert.deepEqual(neu.map(e => e.recurrenceInfo.regeln[0].interval), [1, 1]);
 });
+
+test("Karte im Bild: ein Viewport mit Versatz und eine hohe Karte – halbe Bildhöhe zählt", () => {
+  const { cardSeen } = lade();
+  assert.equal(cardSeen(1000, 2000, 1000, 1100), true);
+  assert.equal(cardSeen(1051, 2000, 1000, 1100), false);
+  assert.equal(cardSeen(1050, 2000, 1000, 1100), true);
+});
+
+test("Kartenhöhe: erst ab mehr als einem Pixel Überlauf zählt scrollHeight; Nachprüfen nur bei aktuellem Maß", () => {
+  const { cardFitHeight, cardViewCurrent } = lade();
+  const h = (scrollH, clientH) => cardFitHeight({ rest: 10, scrollH, clientH, content: 90, breite: 1, breiteVorher: 1 }).height;
+  assert.equal(h(101, 100), 102);
+  assert.equal(h(102, 100), 114);
+  assert.equal(cardFitHeight({ rest: 10, scrollH: 90, clientH: 80, content: 90, ueberstand: 5, breite: 1, breiteVorher: 1 }).height, 107);
+  const stand = o => cardViewCurrent({ browserH: 300, cardViewH: 300, paneH: 200, textViewH: 200, ...o });
+  assert.equal(stand({ cardViewH: 301 }), true);
+  assert.equal(stand({ cardViewH: 302 }), false);
+  assert.equal(stand({ textViewH: 202 }), true);
+  assert.equal(stand({ textViewH: 203 }), false);
+});
+
+test("Zugehörigkeit zur Unterhaltung: Verweis aller Stellen, derselbe Faden nur im selben Ordner, schon Gezeigtes nie", () => {
+  const { ConversationCards } = lade();
+  const related = ConversationCards.prototype.related;
+  const ordner = {}, anderer = {};
+  const bekannt = [{ messageId: "a", folder: ordner, threadId: 5 }];
+  const hdr = (o = {}) => ({ messageId: "n", folder: anderer, threadId: 9, numReferences: 0, getStringReference: () => "", ...o });
+  const refs = liste => ({ numReferences: liste.length, getStringReference: i => liste[i] });
+  assert.equal(related(hdr(refs(["x", "a"])), bekannt), true);
+  assert.equal(related(hdr(refs(["a", "x"])), bekannt), true);
+  assert.equal(related(hdr(refs(["r"])), bekannt, [{ id: "r" }]), true);
+  assert.equal(related(hdr(refs(["x"])), bekannt), false);
+  assert.equal(related(hdr({ messageId: "a", ...refs(["a"]) }), bekannt), false);
+  assert.equal(related(hdr({ messageId: "", ...refs(["a"]) }), bekannt), false);
+  assert.equal(related(hdr({ folder: ordner, threadId: 5 }), bekannt), true);
+  assert.equal(related(hdr({ folder: ordner, threadId: 6 }), bekannt), false);
+  assert.equal(related(hdr({ folder: anderer, threadId: 5 }), bekannt), false);
+});
+
+test("Noch nicht gezeigte Mails: verschoben bleibt mit neuem Kopf, in Papierkorb, Junk oder gelöscht fällt genau sie weg", () => {
+  const l = lade();
+  l.context.Ci.nsMsgFolderFlags = { Trash: 1, Junk: 2 };
+  const ordner = art => ({ URI: `o${art}`, getFlag: f => f === art });
+  const kopf = k => ({ messageKey: k, messageId: `${k}@x`, folder: ordner(0) });
+  const proto = vm.runInContext("ConversationCards", l.context).prototype;
+  const lauf = moved => {
+    const rest = [1, 2, 3].map(k => ({ id: `${k}@x`, hdr: kopf(k) }));
+    let nachgezogen = 0;
+    const box = { isConnected: true, __mcRest: rest, querySelector: () => null, querySelectorAll: () => [] };
+    proto.restGone.call({ box, placeMore: () => nachgezogen++ }, [rest[1].hdr], moved);
+    return { ids: rest.map(r => r.hdr.messageKey), nachgezogen };
+  };
+  assert.deepEqual(lauf([{ messageKey: 20, folder: ordner(0) }]), { ids: [1, 20, 3], nachgezogen: 0 });
+  for (const moved of [[{ messageKey: 20, folder: ordner(1) }], [{ messageKey: 20, folder: ordner(2) }], []]) {
+    assert.deepEqual(lauf(moved), { ids: [1, 3], nachgezogen: 1 });
+  }
+});
+
+test("Anfang einer Unterhaltung: nach oben bis Ebene 0, Zeile 0 bleibt, verschwundene Zeile ergibt -1", () => {
+  const { conversationRoot } = lade();
+  const v = { getLevel: i => [0, 0, 1, 2, 1][i] };
+  assert.equal(conversationRoot(v, 4), 1);
+  assert.equal(conversationRoot(v, 1), 1);
+  assert.equal(conversationRoot({ getLevel: () => 1 }, 3), 0);
+  assert.equal(conversationRoot({ getLevel() { throw new Error("weg"); } }, 3), -1);
+});
+
+test("Geplante Mails zählen: nur Termine, Ordnerlisten nur bei Änderung, Aufrufe währenddessen ergeben eine weitere Runde", async () => {
+  const l = lade();
+  const proto = vm.runInContext("EnhancerMailkarten.prototype", l.context);
+  const SendLater = vm.runInContext("SendLater", l.context);
+  let runden = 0, gemeldet = 0;
+  let koepfe = [1, 0, 1];
+  const ordner = { URI: "o", msgDatabase: { enumerateMessages: () => koepfe } };
+  const kaputt = { URI: "k", get msgDatabase() { throw new Error("noch keine"); } };
+  const me = { scheduledWatchers: [() => gemeldet++], countScheduled: proto.countScheduled };
+  SendLater.plannedAt = h => h;
+  SendLater.draftFolders = async () => {
+    if (++runden === 1) { me.countScheduled(); me.countScheduled(); }
+    return [ordner, kaputt];
+  };
+  await me.countScheduled();
+  assert.deepEqual([me.scheduledCount, runden, gemeldet, me.scheduledCounting], [2, 2, 1, false]);
+  await me.countScheduled();
+  assert.deepEqual([runden, gemeldet], [3, 1]);
+  koepfe = [1];
+  await me.countScheduled();
+  assert.deepEqual([me.scheduledCount, gemeldet], [1, 2]);
+});

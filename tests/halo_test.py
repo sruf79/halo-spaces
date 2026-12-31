@@ -5028,18 +5028,57 @@ def reading_checks(m, results):
           const hdr = a3.gDBView.hdrForFirstSelectedMessage;
           const row = await until(() => [...a3.document.querySelectorAll('#threadTree tr[is="thread-card"]')].find(r => (r.querySelector(".subject")?.textContent || "").includes("Halo Jetzt") && r.querySelector(".date")?.textContent), 6000);
           const norm = s => (s || "").replace(/\s+/g, " ").trim();
-          // ältere Mail (vor zwei Tagen): ganzes Datum mit Uhrzeit im Muster des Systems
+          // ältere Mail (vor zwei Tagen): kurzes Datum mit Uhrzeit im Muster des Systems
           const oldHdr = [...f.messages].find(h => h.messageId == "halo-kopf-anhang@example.invalid");
           const oldRow = [...a3.document.querySelectorAll('#threadTree tr[is="thread-card"]')].find(r => (r.querySelector(".subject")?.textContent || "").includes("Halo Anhänge"));
           return { list: norm(row?.querySelector(".date")?.textContent), header: norm(doc.querySelector("#mcHdrMeta #dateLabel")?.textContent),
                    want: norm(new Services.intl.DateTimeFormat(undefined, { timeStyle: "short" }).format(new Date(hdr.date / 1000))),
-                   old: norm(oldRow?.querySelector(".date")?.textContent), oldWant: oldHdr && norm(new Services.intl.DateTimeFormat(undefined, { dateStyle: "medium" }).format(new Date(oldHdr.date / 1000)) + ", "
+                   old: norm(oldRow?.querySelector(".date")?.textContent), oldWant: oldHdr && norm(new Services.intl.DateTimeFormat(undefined, { dateStyle: "short" }).format(new Date(oldHdr.date / 1000)) + ", "
                      + new Services.intl.DateTimeFormat(undefined, { timeStyle: "short" }).format(new Date(oldHdr.date / 1000))) };""")
-        # Karten zeigen immer die Uhrzeit: heute „Today, 16:31“ (Uhrzeit wie im Kopf), älter Datum und Uhrzeit
-        ok = (bool(res["list"]) and res["list"].endswith(res["want"]) and res["want"] in res["header"]
+        # Karten zeigen immer die Uhrzeit: heute nur „16:31“ (wie im Kopf), älter kurzes Datum und Uhrzeit
+        ok = (bool(res["list"]) and res["list"] == res["want"] and res["want"] in res["header"]
               and bool(res["old"]) and res["old"] == res["oldWant"])
         return ok, f"{res}"
     check("Mailliste und Mailkopf: Uhrzeit und Datum im Format der Regionaleinstellungen", list_date, results)
+
+    def header_date_long():
+        # Kopf rechts wie Apple Mail (Board WiJGg): ältere Mail ausgeschrieben („5. January 2026 at 10:00“, auch nach dem
+        # Neuladen derselben Mail), eine Mail von heute nur mit Uhrzeit
+        res = m.js(r"""
+          const { MailServices } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
+          try { MailServices.accounts.localFoldersServer; } catch { MailServices.accounts.createLocalMailAccount(); await ruhig(500); }
+          const root = MailServices.accounts.localFoldersServer.rootFolder;
+          if (!root.containsChildNamed("Kopfdatum")) { root.createSubfolder("Kopfdatum", null); await bis(() => root.containsChildNamed("Kopfdatum"), "Ordner Kopfdatum angelegt", 3000); await ruhig(800); }
+          const f = root.getChildNamed("Kopfdatum");
+          const heute = new Date(); heute.setSeconds(0, 0);
+          const alt = new Date(2026, 0, 5, 10, 0);
+          if (!f.getTotalMessages(false)) {
+            for (const [id, s, d] of [["alt", "Halo Datum alt", alt], ["heute", "Halo Datum heute", heute]]) {
+              f.QueryInterface(Ci.nsIMsgLocalMailFolder).addMessage(`From: Halo <h@example.invalid>\r\nSubject: ${s}\r\nDate: ${d.toUTCString()}\r\nMessage-ID: <halo-kd-${id}@example.invalid>\r\n\r\nText\r\n`);
+            }
+            f.markAllMessagesRead(null);
+            await ruhig(800);
+          }
+          const a3 = await toMail(); a3.displayFolder(f.URI);
+          await until(() => a3.gDBView?.rowCount == 2, 8000);
+          const norm = s => (s || "").replace(/\s+/g, " ").trim();
+          const kopf = () => norm(a3.messageBrowser.contentDocument.querySelector("#mcHdrMeta #dateLabel")?.textContent);
+          const want = { alt: norm(new Services.intl.DateTimeFormat(undefined, { dateStyle: "long", timeStyle: "short" }).format(alt)),
+                         heute: norm(new Services.intl.DateTimeFormat(undefined, { timeStyle: "short" }).format(heute)) };
+          const waehle = async (s, soll) => {
+            for (let i = 0; i < a3.gDBView.rowCount; i++) { if (a3.gDBView.getMsgHdrAt(i).subject == s) { a3.threadTree.selectedIndex = i; break; } }
+            await until(() => kopf() == soll, 8000);
+            return kopf();
+          };
+          const out = { want, alt: await waehle("Halo Datum alt", want.alt) };
+          a3.messageBrowser.contentWindow.ReloadMessage(); await ruhig(1200);
+          out.neu = kopf();
+          out.heute = await waehle("Halo Datum heute", want.heute);
+          return out;""")
+        w = res.get("want") or {}
+        ok = bool(w) and res.get("alt") == w["alt"] and res.get("neu") == w["alt"] and res.get("heute") == w["heute"] and "2026" in w["alt"]
+        return ok, f"{res}"
+    check("Mailkopf: Datum älterer Mails ausgeschrieben wie Apple Mail (auch nach dem Neuladen), heute nur die Uhrzeit", header_date_long, results)
 
     def header_line():
         res = m.js(READING_JS + r"""
@@ -8139,7 +8178,7 @@ def reading_checks(m, results):
         ok = (res.get("before") is False and r.get("name") in ("Send Later", "Später senden") and r.get("afterSent") == "sent" and r.get("gleich")
               and r.get("maske") and r.get("zahl") is False and res.get("titel") in ("Send Later", "Später senden")
               and res.get("liste") == plan("heute", "morgen", "spaeter") and [x[0] for x in k] == ["Anna Beispiel"] * 3 and not any(x[2] for x in k)
-              and k[0][1].startswith(("Today, ", "Heute, ")) and k[1][1].startswith(("Tomorrow, ", "Morgen, ")) and re.search(r"20\d\d", k[2][1])
+              and re.fullmatch(r"\d{1,2}[:.]\d\d(\s?[AP]M)?", k[0][1]) and k[1][1].startswith(("Tomorrow, ", "Morgen, ")) and re.match(r"\d{1,4}[./-]\d{1,2}[./-]\d{2,4}, ", k[2][1])
               and res.get("neu") == res.get("datum") == plan("heute", "morgen", "uebermorgen", "spaeter")
               and res.get("verschoben") == [3, 3] and res.get("geloescht") == [plan("heute", "morgen"), 2]
               and [x[0] for x in res.get("entwuerfe") or []] == [True, False] and res["entwuerfe"][0][1] == "12px"
@@ -29723,18 +29762,22 @@ def run_checks(m, version, profile, results):
           const { ExtensionParent } = ChromeUtils.importESModule("resource://gre/modules/ExtensionParent.sys.mjs");
           const g = ExtensionParent.GlobalManager.getExtension("%s").experimentAPIManager.global;
           const f = Cu.evalInSandbox("appleListDate", g); const now = new Date(2026, 9, 20, 15, 0);
-          return { today: f(new Date(2026, 9, 20, 10, 15).getTime(), now), yesterday: f(new Date(2026, 9, 19, 10, 15).getTime(), now),
+          const kurz = d => new Services.intl.DateTimeFormat(undefined, { dateStyle: "short" }).format(d) + ", "
+            + new Services.intl.DateTimeFormat(undefined, { timeStyle: "short" }).format(d);
+          return { uhr: new Services.intl.DateTimeFormat(undefined, { timeStyle: "short" }).format(new Date(2026, 9, 20, 10, 15)),
+                   want: { tomorrow: kurz(new Date(2026, 9, 21, 10, 15)), nextYear: kurz(new Date(2027, 2, 1, 10, 15)), older: kurz(new Date(2026, 9, 17, 10, 15)) },
+                   today: f(new Date(2026, 9, 20, 10, 15).getTime(), now), yesterday: f(new Date(2026, 9, 19, 10, 15).getTime(), now),
                    tomorrow: f(new Date(2026, 9, 21, 10, 15).getTime(), now),
                    nextYear: f(new Date(2027, 2, 1, 10, 15).getTime(), now), older: f(new Date(2026, 9, 17, 10, 15).getTime(), now) };''' % ADDON_ID)
-        # immer mit Uhrzeit: „Today, 10:15“, „Yesterday, 10:15“, älter „17.10.2026, 10:15“ (Format des Systems)
+        # heute nur „10:15“, „Yesterday, 10:15“, älter „17.10.26, 10:15“ (Format des Systems)
         has_time = lambda v: re.search(r"10[:.]15", v or "") is not None
-        ok = (res["today"].startswith("Today, ") and "2026" not in res["today"] and res["yesterday"].startswith("Yesterday, ")
-              and "2026" in res["tomorrow"] and "21" in res["tomorrow"] and "2027" in res["nextYear"] and "2026" in res["older"]
+        ok = (res["today"] == res["uhr"] and res["yesterday"].startswith("Yesterday, ")
+              and all(res[k] == res["want"][k] for k in ("tomorrow", "nextYear", "older"))
               and all(has_time(res[k]) for k in ("today", "yesterday", "tomorrow", "older"))
               # Datum und Uhrzeit mit Komma, nie „at“ dazwischen (Englisch bei gemeinsamer Formatierung)
               and all(" at " not in res[k] and re.search(r", 10[:.]15", res[k]) for k in ("tomorrow", "nextYear", "older")))
         return ok, f"{res}"
-    check("Mailliste: Datum immer mit Uhrzeit („Today, …“, „Yesterday, …“, älter mit Datum und Komma statt „at“), in der Zukunft das ganze Datum", list_date_future, results)
+    check("Mailliste: Datum wie Apple Mail (heute nur die Uhrzeit, „Yesterday, …“, älter kurz mit Komma statt „at“), in der Zukunft das Datum", list_date_future, results)
 
     def smart_folder_names():
         # Favoriten: nur das Postfach je Konto unter „Alle Eingänge“ heißt wie das Konto –
@@ -30483,7 +30526,7 @@ def run_checks(m, version, profile, results):
     check("Schrift: Thunderbirds Schriftgröße vergrößert Mailliste (Karten samt Höhe), Ordnerliste und Titel mit, Standard wie vorher", ui_font_size, results)
 
     def card_sender_date():
-        # Absender nur als Adresse → Name aus der Domain; Datum vor gestern ganz;
+        # Absender nur als Adresse → Name aus der Domain; Datum vor gestern kurz mit Uhrzeit;
         # kompakte Dichte: Abstand oben und unten gleich (früher unten ~10 px mehr)
         res = m.js('''
           const { MailServices } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
@@ -30513,12 +30556,12 @@ def run_checks(m, version, profile, results):
           const md = a3.messageBrowser.contentWindow.document;
           await until(() => md.querySelector("#fromRecipient0 .recipient-single-line")?.textContent == "Amazon", 5000);
           const header = md.querySelector("#fromRecipient0 .recipient-single-line")?.textContent;
-          return { cards: out, header };''')
+          return { cards: out, header, want: new Services.intl.DateTimeFormat(undefined, { dateStyle: "short" }).format(new Date(2026, 0, 5, 10)) + ", " };''')
         if res.get("diag"):
             return False, f"keine Karte mit Vorschau – Diagnose {res}"
-        ok = res["header"] == "Amazon" and all(v["sender"] == "Amazon" and "2026" in v["date"] and 0 <= v["bottom"] - v["top"] <= 3 and abs(v["dot"]) <= 2 for v in res["cards"].values())
+        ok = res["header"] == "Amazon" and all(v["sender"] == "Amazon" and v["date"].startswith(res["want"]) and 0 <= v["bottom"] - v["top"] <= 3 and abs(v["dot"]) <= 2 for v in res["cards"].values())
         return ok, f"{res}"
-    check("Mailkarte und Mailkopf: Absendername aus der Domain, ganzes Datum, Abstände oben/unten gleich", card_sender_date, results)
+    check("Mailkarte und Mailkopf: Absendername aus der Domain, kurzes Datum, Abstände oben/unten gleich", card_sender_date, results)
 
     maillist_checks(m, results)
     scrollbar_checks(m, results)

@@ -15947,6 +15947,7 @@ body.layout-vertical:has(#messagePane.collapsed-by-splitter) #threadPane {
 /* Hinweis bei Verteilern wie Apple Mail; der Code-Hinweis (#mcCodeBanner,
    Bestätigungscode mit „Kopieren“) nutzt denselben Baustein ohne Symbol */
 #mcListBanner,
+#mcRemoteBanner,
 #mcCodeBanner {
   display: flex !important;
   align-items: center !important;
@@ -15964,11 +15965,11 @@ body.layout-vertical:has(#messagePane.collapsed-by-splitter) #threadPane {
    der vorigen Mail blieben stehen und erschienen bei der nächsten Auswahl im
    ersten Bild, bis deren Kopf geladen war (gemessen: Verteiler-Hinweis der
    vorigen Mail rund 360 ms lang). Mit zugeklapptem Kopf also auch sie weg */
-:is(#mcListBanner, #mcCodeBanner):has(~ #msgHeaderView[collapsed]) {
+:is(#mcListBanner, #mcRemoteBanner, #mcCodeBanner):has(~ #msgHeaderView[collapsed]) {
   display: none !important;
 }
 
-#mcListBanner .mc-lb-icon {
+:is(#mcListBanner, #mcRemoteBanner) .mc-lb-icon {
   flex: none !important;
   width: 14px !important;
   height: 14px !important;
@@ -15976,12 +15977,12 @@ body.layout-vertical:has(#messagePane.collapsed-by-splitter) #threadPane {
   mask: var(--mi-envelope) center / contain no-repeat !important;
 }
 
-:is(#mcListBanner, #mcCodeBanner) .mc-lb-text {
+:is(#mcListBanner, #mcRemoteBanner, #mcCodeBanner) .mc-lb-text {
   flex: 1 !important;
   min-width: 0 !important;
 }
 
-:is(#mcListBanner, #mcCodeBanner) :is(.mc-lb-unsub, .mc-lb-close) {
+:is(#mcListBanner, #mcRemoteBanner, #mcCodeBanner) :is(.mc-lb-unsub, .mc-lb-close) {
   appearance: none !important;
   border: none !important;
   margin: 0 !important;
@@ -15989,7 +15990,7 @@ body.layout-vertical:has(#messagePane.collapsed-by-splitter) #threadPane {
   cursor: default !important;
 }
 
-:is(#mcListBanner, #mcCodeBanner) .mc-lb-unsub {
+:is(#mcListBanner, #mcRemoteBanner, #mcCodeBanner) .mc-lb-unsub {
   min-height: 22px !important;
   height: 22px !important;
   padding: 0 12px !important;
@@ -15998,11 +15999,11 @@ body.layout-vertical:has(#messagePane.collapsed-by-splitter) #threadPane {
   color: var(--mt-accent) !important;
 }
 
-:is(#mcListBanner, #mcCodeBanner) .mc-lb-unsub:hover {
+:is(#mcListBanner, #mcRemoteBanner, #mcCodeBanner) .mc-lb-unsub:hover {
   background: color-mix(in srgb, var(--mt-accent) 22%, transparent) !important;
 }
 
-:is(#mcListBanner, #mcCodeBanner) .mc-lb-close {
+:is(#mcListBanner, #mcRemoteBanner, #mcCodeBanner) .mc-lb-close {
   flex: none !important;
   min-width: 0 !important;
   max-width: 22px !important;
@@ -16015,15 +16016,56 @@ body.layout-vertical:has(#messagePane.collapsed-by-splitter) #threadPane {
   color: var(--mt-text-secondary) !important;
 }
 
-:is(#mcListBanner, #mcCodeBanner) .mc-lb-close::before {
+:is(#mcListBanner, #mcRemoteBanner, #mcCodeBanner) .mc-lb-close::before {
   content: "✕" !important;
   font-size: calc(11px * var(--mt-font-scale, 1)) !important;
 }
 
 @media (prefers-color-scheme: dark) {
-  :is(#mcListBanner, #mcCodeBanner) .mc-lb-close {
+  :is(#mcListBanner, #mcRemoteBanner, #mcCodeBanner) .mc-lb-close {
     background: color-mix(in srgb, var(--mt-control-hover) 35%, transparent) !important;
   }
+}
+
+/* Externe Inhalte: derselbe Baustein mit Thunderbirds Symbol, „Externe Inhalte
+   laden“ und der Pfeil zu den übrigen Möglichkeiten in einer Kapsel;
+   Thunderbirds eigene Leiste ist solange ausgeblendet */
+#mcRemoteBanner .mc-lb-icon {
+  mask-image: url("chrome://messenger/skin/icons/remote-blocked.svg") !important;
+}
+
+#mcRemoteBanner .mc-remote-split {
+  display: flex !important;
+  flex: none !important;
+}
+
+#mcRemoteBanner .mc-remote-load {
+  border-start-end-radius: 0 !important;
+  border-end-end-radius: 0 !important;
+}
+
+#mcRemoteBanner .mc-remote-more {
+  min-width: 0 !important;
+  padding: 0 7px 0 5px !important;
+  border-start-start-radius: 0 !important;
+  border-end-start-radius: 0 !important;
+  border-inline-start: var(--mt-hairline) solid color-mix(in srgb, var(--mt-accent) 30%, transparent) !important;
+}
+
+#mcRemoteBanner .mc-remote-more::before {
+  content: "" !important;
+  display: block !important;
+  width: 10px !important;
+  height: 10px !important;
+  background-color: currentColor !important;
+  mask: var(--mi-chevron) center / contain no-repeat !important;
+}
+
+#messagepanebox:has(#mcRemoteBanner) > #mail-notification-top notification-message[value="remoteContent"] {
+  visibility: hidden !important;
+  height: 0 !important;
+  margin: 0 !important;
+  overflow: hidden !important;
 }
 
 /* ---------- Mindestbreiten in allen Spaces: kein Bereich wird so schmal,

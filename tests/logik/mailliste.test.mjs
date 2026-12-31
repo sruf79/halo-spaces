@@ -1045,3 +1045,192 @@ test("Neue Mail: nur einmal je Ordnerliste angehängt, Aufräumen meldet ab", ()
   assert.equal(a.hoerer.size, 0);
   assert.equal(a.tree.__mcArrivals, undefined);
 });
+
+// ---- „Send Later“: Liste nach Sendezeit, Entwürfe mit eigenem Ordner öffnen ----
+
+function geplantAnsicht({ geplant = true, gewaehlt = [] } = {}) {
+  const x = lade();
+  Object.assign(x.context.Ci.nsMsgViewSortType, { byDate: 18, byCustom: 40 });
+  Object.assign(x.context.Ci.nsMsgViewSortOrder, { ascending: 1, descending: 2 });
+  Object.assign(x.context.Ci.nsIMsgCompFormat, { Default: 0, OppositeOfDefault: 4 });
+  x.context.Ci.nsIMsgCompType.Draft = 9;
+  const lage = { geplant };
+  const ruf = [], aufraeumen = [];
+  let handler;
+  const info = {};
+  const view = { addColumnHandler: (n, h) => (ruf.push(["spalte", n]), (handler = h)), sort: (t, o) => ruf.push(["sort", t, o]) };
+  const basis = { sort: (c, o) => ruf.push(["thunderbird sort", c, o]) };
+  const wrapper = Object.assign(Object.create(basis), { dbView: view, listener: { onSortChanged: () => ruf.push(["gemeldet"]) },
+    refresh: () => ruf.push(["neu"]) });
+  const onCreatedView = () => "erzeugt";
+  const isCommandEnabled = () => "tb-enabled";
+  const doCommand = () => "tb-do";
+  const listener = { onCreatedView };
+  const cc = { isCommandEnabled, doCommand };
+  const win = { dbViewWrapperListener: listener, commandController: cc, gViewWrapper: wrapper,
+    gFolder: { msgDatabase: { dBFolderInfo: info } },
+    gDBView: { get numSelected() { return gewaehlt.length; }, getSelectedMsgHdrs: () => gewaehlt },
+    top: { ComposeMessage: (...a) => ruf.push(["verfassen", ...a]) } };
+  const ich = Object.assign(Object.create(x.CardEnhancer.prototype), {
+    isScheduledFolder: () => lage.geplant, scheduledTerm() {}, attachmentTerm() {}, addWinRestorer: (_w, fn) => aufraeumen.push(fn),
+  });
+  ich.hookScheduledView(win);
+  return { x, ich, win, cc, listener, wrapper, ruf, info, lage, aufraeumen, handler: () => handler,
+    original: { onCreatedView, isCommandEnabled, doCommand } };
+}
+
+test("Send Later: nach Sendezeit aufsteigend, nach außen „nach Datum“; „Date“ im Menü dreht die Sendezeit", () => {
+  const g = geplantAnsicht();
+  assert.deepEqual(roh(g.ruf), [["neu"]]);
+  g.ruf.length = 0;
+  assert.equal(g.listener.onCreatedView(), "erzeugt");
+  assert.deepEqual(roh(g.ruf), [["spalte", "mcSendAt"], ["sort", 40, 1]]);
+  assert.deepEqual(roh(g.wrapper._sort), [[18, 1]]);
+  assert.equal(g.info.sortType, 18);
+  g.ruf.length = 0;
+  g.wrapper.sort("dateCol", 2);
+  assert.deepEqual(roh(g.ruf), [["sort", 40, 2], ["gemeldet"]]);
+  g.ruf.length = 0;
+  g.wrapper.sort("subjectCol", 1);
+  assert.deepEqual(roh(g.ruf), [["thunderbird sort", "subjectCol", 1]]);
+});
+
+test("Send Later: die Sortierspalte liefert die Sendezeit (Sekunden als Zahl)", () => {
+  const g = geplantAnsicht();
+  g.listener.onCreatedView();
+  g.x.hole = vm.runInContext("SendLater", g.x.context);
+  g.x.hole.scheduledAt = () => 1234567;
+  const h = g.handler();
+  assert.equal(h.getCellText({}), "1234567");
+  assert.equal(h.getSortStringForRow({}), "1234567");
+  assert.equal(h.getSortLongForRow({}), 1234);
+  assert.equal(h.isString(), false);
+});
+
+test("Send Later: „Bearbeiten“ je gewählter Mail mit ihrem eigenen Ordner; anderswo alles wie bei Thunderbird", () => {
+  const ordner = { getUriForMsg: h => `uri:${h.k}` };
+  const g = geplantAnsicht({ gewaehlt: [{ k: 1, folder: ordner }, { k: 2, folder: ordner }] });
+  g.ruf.length = 0;
+  assert.equal(g.cc.isCommandEnabled("cmd_editDraftMsg"), true);
+  g.cc.doCommand("cmd_editDraftMsg", { shiftKey: true });
+  assert.deepEqual(g.ruf.map(r => [r[0], r[1], r[2], roh(r[4])]), [["verfassen", 9, 4, ["uri:1"]], ["verfassen", 9, 4, ["uri:2"]]]);
+  assert.equal(g.cc.isCommandEnabled("cmd_delete"), "tb-enabled");
+  g.lage.geplant = false;
+  assert.equal(g.cc.isCommandEnabled("cmd_editDraftMsg"), "tb-enabled");
+  assert.equal(g.cc.doCommand("cmd_editDraftMsg"), "tb-do");
+});
+
+test("Send Later: nur einmal angehängt, Aufräumen gibt Thunderbirds Funktionen zurück", () => {
+  const g = geplantAnsicht({ geplant: false });
+  assert.deepEqual(g.ruf, []);
+  g.ich.hookScheduledView(g.win);
+  assert.equal(g.aufraeumen.length, 1);
+  g.aufraeumen[0]();
+  assert.equal(g.listener.onCreatedView, g.original.onCreatedView);
+  assert.equal(g.cc.isCommandEnabled, g.original.isCommandEnabled);
+  assert.equal(g.cc.doCommand, g.original.doCommand);
+  assert.equal(g.listener.__mcScheduled, undefined);
+});
+
+// ---- Hinweis der leeren Liste ----
+
+test("Leere Liste: „geladen“ erst, wenn der Ordner offen, fertig gesucht und gelesen ist", () => {
+  const { CardEnhancer } = lade();
+  const attrs = new Set(), hoerer = new Map(), aufraeumen = [];
+  const tree = { toggleAttribute: (n, on) => (on ? attrs.add(n) : attrs.delete(n)), removeAttribute: n => attrs.delete(n),
+    addEventListener: (t, fn) => hoerer.set(t, fn), removeEventListener: t => hoerer.delete(t) };
+  const seite = {};
+  const ich = Object.assign(Object.create(CardEnhancer.prototype), { addWinRestorer: (_w, fn) => aufraeumen.push(fn) });
+  ich.hookListPlaceholder({ threadTree: tree, wrappedJSObject: seite });
+  const zeigen = () => (hoerer.get("showplaceholder")(), attrs.has("data-mc-loaded"));
+  assert.equal(zeigen(), false);
+  seite.gViewWrapper = { searching: true };
+  seite.dbViewWrapperListener = { allMessagesLoaded: true };
+  assert.equal(zeigen(), false);
+  seite.gViewWrapper.searching = false;
+  assert.equal(zeigen(), true);
+  seite.dbViewWrapperListener.allMessagesLoaded = false;
+  assert.equal(zeigen(), false);
+  aufraeumen.forEach(fn => fn());
+  assert.equal(hoerer.size, 0);
+});
+
+// ---- Listenkopf bei Ordnerwechsel und laufender Suche ----
+
+function ordnerEreignisse({ suche = false, begriff = "" } = {}) {
+  const x = lade();
+  const ruf = [], uhr = [], hoerer = new Map(), aufraeumen = [];
+  const top = {};
+  const tph = { onFolderSelected: () => "gewaehlt", updateMessageCount: () => "gezaehlt" };
+  const jsTree = { rowCountChanged: () => "zeilen", invalidate: () => "neu" };
+  const orig = { ...tph, ...jsTree };
+  const win = { browsingContext: { topChromeWindow: top }, threadPaneHeader: tph, threadPane: { _jsTree: jsTree },
+    gFolder: { URI: "ordner://neu" }, folderTree: { addEventListener: (t, fn) => hoerer.set("baum " + t, fn), removeEventListener: t => hoerer.delete("baum " + t) },
+    setTimeout: (fn, ms) => uhr.push({ fn, ms }), clearTimeout() {},
+    addEventListener: (t, fn) => hoerer.set(`${t} ${hoerer.size}`, fn),
+    removeEventListener: (t, fn) => { for (const [k, v] of hoerer) if (v === fn) hoerer.delete(k); } };
+  const ich = Object.assign(Object.create(x.CardEnhancer.prototype), {
+    mailSearchTerm: begriff, isSearchFolder: () => suche, ownsSearch: () => true, updateListHeader: () => ruf.push(["kopf"]),
+    searchGroupView: () => ruf.push(["klammern"]), mailSearch: (_t, b) => ruf.push(["suchen", b]), addWinRestorer: (_w, fn) => aufraeumen.push(fn),
+  });
+  ich.hookFolderEvents(win);
+  const laufen = () => uhr.splice(0).forEach(z => z.fn());
+  const wechsel = () => { for (const [k, fn] of hoerer) if (k.startsWith("folderURIChanged")) fn(); };
+  return { ich, win, top, tph, jsTree, orig, ruf, uhr, hoerer, aufraeumen, laufen, wechsel };
+}
+
+test("Listenkopf: bei Ordnerwahl und neuer Anzahl nachziehen, Thunderbirds Ergebnis bleibt", () => {
+  const o = ordnerEreignisse();
+  o.laufen();
+  o.ruf.length = 0;
+  assert.equal(o.tph.onFolderSelected(), "gewaehlt");
+  assert.equal(o.tph.updateMessageCount(), "gezaehlt");
+  o.laufen();
+  assert.equal(o.ruf.length, 2);
+  assert.equal(o.jsTree.rowCountChanged(), "zeilen");
+  assert.equal(o.uhr.length, 0, "kein Suchordner: kein Nachziehen je Zeile");
+});
+
+test("Listenkopf: während einer Suche Zeilenänderungen gesammelt nach 150 ms", () => {
+  const o = ordnerEreignisse({ suche: true });
+  o.laufen();
+  o.ruf.length = 0;
+  o.jsTree.rowCountChanged();
+  o.jsTree.invalidate();
+  o.jsTree.rowCountChanged();
+  assert.deepEqual(o.uhr.map(z => z.ms), [150]);
+  o.laufen();
+  assert.equal(o.ruf.length, 1);
+  o.jsTree.invalidate();
+  assert.equal(o.uhr.length, 1);
+});
+
+test("Ordnerwechsel während der Suche: dort weitersuchen; läuft ein Menübefehl, erst danach", () => {
+  const o = ordnerEreignisse({ begriff: "rechnung" });
+  o.wechsel();
+  assert.deepEqual(o.ruf, [["suchen", "rechnung"]]);
+  assert.deepEqual([o.ich.searchAllMailboxes, o.ich.searchScopeKey, o.ich.searchPrevURI], [false, "folder", "ordner://neu"]);
+  o.ruf.length = 0;
+  o.top.__mcHoldSearch = true;
+  o.wechsel();
+  assert.deepEqual(o.ruf, []);
+  o.top.__mcHoldSearch = false;
+  o.top.__mcSearchLeave();
+  assert.deepEqual(o.ruf, [["suchen", "rechnung"]]);
+});
+
+test("Ordnerwechsel: ohne Suche nichts, im Suchordner nur die Klammern; Aufräumen stellt alles zurück", () => {
+  const ohne = ordnerEreignisse();
+  ohne.wechsel();
+  assert.deepEqual(ohne.ruf, []);
+  const o = ordnerEreignisse({ suche: true, begriff: "x" });
+  o.wechsel();
+  assert.deepEqual(o.ruf, [["klammern"]]);
+  o.aufraeumen.forEach(fn => fn());
+  assert.equal(o.hoerer.size, 0);
+  assert.equal(o.tph.onFolderSelected, o.orig.onFolderSelected);
+  assert.equal(o.tph.updateMessageCount, o.orig.updateMessageCount);
+  assert.equal(o.jsTree.rowCountChanged, o.orig.rowCountChanged);
+  assert.equal(o.jsTree.invalidate, o.orig.invalidate);
+  assert.equal(o.tph.__mcHooked, undefined);
+});

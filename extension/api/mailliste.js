@@ -535,8 +535,9 @@ class EnhancerMailliste {
     // nach dem Löschen usw. der umrandeten Karte tun diese nichts bis zur nächsten Wahl
     const CARD_GONE = new Set(["cmd_deleteMessage", "cmd_shiftDeleteMessage", "cmd_archive", "cmd_moveMessage", "cmd_moveToFolderAgain",
       "cmd_markAsJunk", "cmd_markAsNotJunk"]);
-    // Rechtsklick-Menü galt einer Karte, die bei offenem Menü verschwunden ist
-    const menuGoneNow = () => !!(conv.menuOpen && conv.menuCard && !conv.menuCard.isConnected);
+    // Rechtsklick-Menü galt einer Karte, die bei offenem Menü verschwunden ist oder deren Mail gelöscht wurde
+    // (cardsGone lässt die Karte stehen und merkt es nur)
+    const menuGoneNow = () => !!(conv.menuOpen && conv.menuCard && (!conv.menuCard.isConnected || conv.menuCard.__mcGone));
     // Lesebefehle, die ohne Kartenziel an Thunderbird gehen (Liste, Faden, Ordner)
     const READ_CMDS = new Set(["cmd_markAsRead", "cmd_toggleRead", "cmd_markThreadAsRead", "cmd_markReadByDate", "cmd_markAllRead"]);
     const cardTarget = command => {

@@ -39,3 +39,12 @@ test("Kopien: sichtbare Zeile bleibt, nur Kopien ergibt -1", () => {
   assert.equal(dupStep(n2, 1, -1, isDup2), -1);
   assert.equal(dupStep(0, -1, 1, () => true), -1);
 });
+
+test("Kopien: nach dem Sortieren zur sichtbaren Karte derselben Mail, nie zu einer anderen; ohne sichtbare -1", () => {
+  const { twinRow } = lade();
+  const ids = ["a", "k", "k", "b"];
+  const id = k => ids[k];
+  assert.equal(twinRow(2, id, k => k == 2), 1);
+  assert.equal(twinRow(2, id, k => k == 1 || k == 2), -1);
+  assert.equal(twinRow(3, id, k => k == 3), -1);
+});

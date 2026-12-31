@@ -79,6 +79,17 @@ function dupStep(rows, cur, step, isDup) {
   return -1;
 }
 
+// Sichtbare Karte zur ausgeblendeten Kopie in Zeile i (nach Sortieren und Wiederherstellen der Auswahl): die nächste
+// Zeile davor mit derselben Mail (id(k): Message-ID, null bei Gruppenköpfen), die selbst keine Kopie ist; -1: keine
+function twinRow(i, id, isDup) {
+  for (let k = i - 1; k >= 0 && i - k <= 500; k--) {
+    if (id(k) === id(i) && !isDup(k)) {
+      return k;
+    }
+  }
+  return -1;
+}
+
 // Befehl auf zugeklappte Unterhaltungen: neue Auswahl. picked = gewählte Zeilen (aufsteigend); open(i) klappt
 // Zeile i auf, wenn nötig, und gibt die Zahl der neuen Zeilen zurück (0: nichts getan); dup(k): Zeile k ist eine
 // ausgeblendete Kopie. Von unten nach oben, damit die Zeilennummern darüber gültig bleiben
@@ -2813,6 +2824,32 @@ class EnhancerMailliste {
     // sichtbaren Zeile in Laufrichtung (dupStep). Gibt zurück, ob die Auswahl geändert wurde
     let dupBusy = false;
     let dupLast = -1;
+    const twinOf = (view, i) => twinRow(i,
+      k => (view.getFlagsAt(k) & 0x20000000 ? null : view.getMsgHdrAt(k)?.messageId),
+      k => enhancer.isDuplicateIndex(view, k));
+    // Sortieren und Wiederherstellen der Auswahl lassen die gewählte Fassung zur ausgeblendeten Kopie werden (beide haben
+    // dasselbe Datum und tauschen die Plätze): dann die sichtbare Karte derselben Mail wählen, nie eine andere Mail.
+    // Findet sich keine, wird die Zeile abgewählt (lieber nichts löschen als das Falsche)
+    const dupToTwin = (tree, view) => {
+      const picked = tree.selectedIndices;
+      if (!picked.some(i => enhancer.isDuplicateIndex(view, i))) {
+        return false;
+      }
+      const visible = i => (enhancer.isDuplicateIndex(view, i) ? twinOf(view, i) : i);
+      const cur = tree.currentIndex;
+      const next = new Set(picked.map(visible).filter(i => i >= 0));
+      const busy = dupBusy;
+      dupBusy = true;
+      try {
+        tree.setSelectedIndices([...next], true);
+        if (cur >= 0 && visible(cur) >= 0) {
+          tree.currentIndex = visible(cur);
+        }
+      } finally {
+        dupBusy = busy;
+      }
+      return true;
+    };
     const dupSelect = () => {
       const tree = win.threadTree;
       const view = tree?.view;
@@ -2820,8 +2857,11 @@ class EnhancerMailliste {
         return false;
       }
       let changed = false;
-      dupBusy = true;
       try {
+        if (win.threadPane?._selectionIsBeingRestored) {
+          changed = dupToTwin(tree, view);
+        }
+        dupBusy = true;
         const isDup = k => enhancer.isDuplicateIndex(view, k);
         const picked = tree.selectedIndices;
         const dups = picked.filter(isDup);
@@ -2887,15 +2927,18 @@ class EnhancerMailliste {
           const tree = win.threadTree;
           const view = win.gDBView;
           const shown = win.messageBrowser?.contentWindow?.gMessage;
-          if (tree && view && shown) {
+          if (tree && view) {
             const keyOf = hdr => (hdr ? `${hdr.folder?.URI}#${hdr.messageKey}` : null);
             const picked = tree.selectedIndices.map(i => keyOf(view.getMsgHdrAt(i)));
-            const row = view.findIndexOfMsgHdr(shown, false);
-            const action = sortAbgleich(keyOf(shown), picked, row);
+            let row = shown ? view.findIndexOfMsgHdr(shown, false) : -1;
+            if (row >= 0 && enhancer.isDuplicateIndex(view, row)) {
+              row = twinOf(view, row);
+            }
+            const action = shown ? sortAbgleich(keyOf(shown), picked, row) : "keine";
             if (action == "waehlen") {
               tree.selectedIndex = row;
               tree.scrollToIndex?.(row);
-            } else if (action == "ereignis") {
+            } else if (dupToTwin(tree, view) || action == "ereignis") {
               tree.onSelectionChanged();
             }
           }

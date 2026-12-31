@@ -3800,6 +3800,8 @@ def loeschen_checks(m, results):
             out.d.nachSort = await stimmig(); out.d.gewaehlt = L.gewaehlt();
             out.d.weg = [L.key(gezeigt()), L.ort(gezeigt())];
             await L.entf(1); out.d.stand = L.stand(); out.d.nach = await stimmig();
+            // aufräumen: der Suchordner bleibt nicht aufsteigend zurück („Mailliste: frisches Profil sortiert nach Datum …“)
+            a3.gViewWrapper.sort("dateCol", Ci.nsMsgViewSortOrder.descending); await ruhig(300);
           }
           { // (e) A wählen, dreimal Umschalt+↓, Entf
             const L = await kopienLage("LoE"); out.e = { vorher: L.stand(), kopie: L.kopieOrt() };

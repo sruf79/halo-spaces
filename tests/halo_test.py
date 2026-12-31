@@ -13608,9 +13608,16 @@ def folder_checks(m, results):
           w.__haloBlitzPaints = 0;
           w.__haloBlitzStep = async (act, ziel) => { const frames = []; let stop = false; const t0 = performance.now();
             const beteiligt = new Set(ziel ? [ziel, d.querySelector("#spacesToolbar .spaces-toolbar-button.current")?.id] : []);
-            const onPaint = () => { if (!stop) frames.push([Math.round(performance.now() - t0), snap()]); };
+            // Nach 700 ms (ab dem Ende von act, wie wait) beendet der Hörer die Messung selbst: zeichnet Thunderbird ständig
+            // neu (Animation ohne Ende, z. B. der gleitende Statusbalken), kommt der Zeitgeber von wait() sonst nicht an die
+            // Reihe und die Bilder häufen sich. Das erste Bild wird immer gemessen, auch wenn es später kommt
+            let ende = Infinity, fertig; const voll = new Promise(r => { fertig = r; });
+            const onPaint = () => { if (stop) return; const jetzt = performance.now();
+              if (frames.length && jetzt > ende) { stop = true; w.removeEventListener("MozAfterPaint", onPaint); fertig(); return; }
+              frames.push([Math.round(jetzt - t0), snap()]); };
             w.addEventListener("MozAfterPaint", onPaint);
-            try { act(); await wait(700); } finally { stop = true; w.removeEventListener("MozAfterPaint", onPaint); }
+            try { act(); ende = performance.now() + 700; await Promise.race([wait(700), voll]); }
+            finally { stop = true; w.removeEventListener("MozAfterPaint", onPaint); }
             await ruhig(1500); w.__haloBlitzPaints += frames.length;
             return auswerten(frames, snap(), beteiligt); };
           // Gegenproben der Auswertung mit gestellten Messwerten (ein Symbol der Bereiche-Leiste, Schlüssel -1, und ein

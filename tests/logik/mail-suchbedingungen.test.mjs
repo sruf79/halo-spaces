@@ -86,3 +86,12 @@ test("Schild im Mailkopf: Farbe aus Thunderbirds style wird zu Fläche und Schri
   assert.deepEqual(ohne.props, {});
   assert.deepEqual(ohne.attrs, []);
 });
+
+test("Suche: ohne Angabe auch der Text, ein Anhang-Begriff nur bei Anhang-Eingrenzung, ein Tag, den es nicht gibt, ist kein Datum", () => {
+  const { l, Klasse } = klasse();
+  namen(l);
+  let anhang = 0;
+  const terms = Klasse.prototype.searchTerms.call({ attachmentTerm: () => anhang++ }, session(), "31.4.2026", undefined, [{ kind: "subject", value: "a" }]);
+  assert.deepEqual(kurz(terms).map(t => t[0]), ["Subject", "Sender", "ToOrCC", "Body", "Subject"]);
+  assert.equal(anhang, 0);
+});

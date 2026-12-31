@@ -150,3 +150,36 @@ test("Mailkopf: Datum nur ersetzen, wenn dort Thunderbirds oder unser Text steht
   assert.equal(lauf("lang", true, true), "kurz");
   assert.equal(lauf("fremd", true), "fremd");
 });
+
+test("Grenzen: Abschnitt über 10000 Zeilen nicht gemerkt, volle Merkliste verworfen, ab 201 gewählten Zeilen keine Tönung", () => {
+  const { l, o: segment } = hol("conversationSegment");
+  const lang = ansicht(Array.from({ length: 10003 }, (_, i) => [i ? 1 : 0, "x"]));
+  assert.equal(segment(lang, 10001, { segs: new Map() }), null);
+  assert.notEqual(segment(lang, 10000, { segs: new Map() }), null);
+  const memoFor = vm.runInContext("rowMemoFor", l.context);
+  const memo = new WeakMap(), view = ansicht([[0, "a"]]);
+  const m = memoFor(memo, view);
+  for (let i = 0; i < 20000; i++) {
+    m.segs.set(i, 1);
+  }
+  assert.equal(memoFor(memo, view), m);
+  m.segs.set(20000, 1);
+  assert.notEqual(memoFor(memo, view), m);
+  const Klasse = vm.runInContext("EnhancerMailkarten", l.context);
+  const zwei = ansicht([[0, "a"], [0, "b"]]);
+  const w = { threadTree: { view: zwei, selectedIndices: Array.from({ length: 200 }, () => 1) }, gViewWrapper: { showThreaded: true } };
+  assert.deepEqual(Array.from(Klasse.prototype.selectedConversations.call({}, w)), [1]);
+});
+
+test("Gesendet-Ordner zählen auch für ihre Unterordner; Datum ohne Absender oder außerhalb der Kopfspalte bleibt kurz", () => {
+  const { l } = hol("conversationRoot");
+  const Klasse = vm.runInContext("EnhancerMailkarten", l.context);
+  let geerbt;
+  Klasse.prototype.isOutgoingView.call({ isScheduledFolder: () => false },
+    { gFolder: { isSpecialFolder: (_f, auch) => ((geerbt = auch), true) } }, {});
+  assert.equal(geerbt, true);
+  const meta = {}, ohne = { getElementById: id => (id == "mcHdrMeta" ? meta : null) };
+  assert.equal(Klasse.prototype.headerDateFits.call({}, ohne, { parentNode: meta }, "lang"), false);
+  const woanders = { getElementById: () => meta };
+  assert.equal(Klasse.prototype.headerDateFits.call({}, woanders, { parentNode: {} }, "lang"), false);
+});

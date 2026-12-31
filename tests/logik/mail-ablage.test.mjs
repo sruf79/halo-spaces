@@ -153,3 +153,36 @@ test("Identität behalten: wer das Absenderfeld bedient, behält seine Wahl", ()
   assert.equal(win.hoerer["compose-from-changed"], undefined);
   assert.equal(win.absender.selectedItem, null);
 });
+
+test("Sendezeit: gelöschte Entwürfe zählen nicht, 0 ist keine Zeit", () => {
+  const { l, o } = hol("SendLater");
+  l.context.Ci = { nsMsgMessageFlags: { Expunged: 1, IMAPDeleted: 2 } };
+  const hdr = (at, flags) => ({ flags, getStringProperty: n => (n == "x-halo-send-at" ? at : "") });
+  assert.equal(o.scheduledAt(hdr("5", 0)), 5);
+  assert.equal(o.scheduledAt(hdr("5", 1)), 0);
+  assert.equal(o.scheduledAt(hdr("5", 2)), 0);
+  assert.equal(o.scheduledAt(hdr("-1", 0)), 0);
+});
+
+test("Identität behalten: ohne passenden Eintrag im Absenderfeld oder bei geschlossenem Fenster passiert nichts", async () => {
+  for (const stelle of [w => (w.absender.getElementsByAttribute = () => []), w => (w.closed = true)]) {
+    const { o } = hol("FollowUp");
+    const win = fenster();
+    o.keepIdentity(win, gewaehlt);
+    stelle(win);
+    win.hoerer["compose-from-changed"]();
+    await null;
+    await null;
+    assert.deepEqual(win.geladen, []);
+  }
+});
+
+test("Identität behalten: die zurückgeholte Identität wird nicht wie beim Start geladen", async () => {
+  const { o } = hol("FollowUp");
+  const win = fenster();
+  o.keepIdentity(win, gewaehlt);
+  win.hoerer["compose-from-changed"]();
+  await null;
+  await null;
+  assert.deepEqual(win.geladen, [false]);
+});

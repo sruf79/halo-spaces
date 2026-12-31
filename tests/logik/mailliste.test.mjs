@@ -1666,3 +1666,66 @@ test("Liste abschalten: Karten, Höhe, Auswahl- und Sortierhülle zurück", () =
   assert.equal(l.sortListener.onSortChanged, l.sortiert);
   assert.equal(l.win.__mailCards, undefined);
 });
+
+// ---- Konversation im eigenen Mailfenster: Mailansicht und Karten ----
+
+function fensterKarten({ an = true, gezeigt = null, id = "messageBrowser" } = {}) {
+  const x = lade();
+  const ruf = [], aufraeumen = [], klassen = new Set();
+  const conv = { syncing: false, hide: () => ruf.push("weg"), enabled: () => an, hdrFromURI: uri => "kopf " + uri,
+    show: h => ruf.push("zeigen " + h), box: null };
+  const stack = { __mcConversation: conv, classList: { add: k => klassen.add(k) } };
+  const anzeigen = function (uri) { ruf.push("thunderbird " + uri); return "ok"; };
+  const mwin = { frameElement: { id, parentNode: stack }, top: {}, displayMessage: anzeigen, gMessage: gezeigt, commandController: {} };
+  let listHdrs, antwort;
+  const ich = Object.assign(Object.create(x.CardEnhancer.prototype), {
+    addWinRestorer: (_w, fn) => aufraeumen.push(fn),
+    hookCardCommands: (_w, _c, o) => {
+      listHdrs = o.listHdrs;
+      return { menuCard: () => null, hookController: (_cc, fn) => ((antwort = fn), true) };
+    },
+  });
+  ich.hookWindowConversation(mwin);
+  return { ich, mwin, conv, ruf, klassen, anzeigen, aufraeumen, listHdrs: () => listHdrs(), antwort: c => antwort(c) };
+}
+
+test("Mailfenster: neue Mail blendet alte Karten aus und zeigt die ihre; beim Klick auf eine Karte bleiben sie", () => {
+  const f = fensterKarten();
+  assert.equal(f.mwin.displayMessage("m1"), "ok");
+  assert.deepEqual(f.ruf, ["weg", "thunderbird m1", "zeigen kopf m1"]);
+  assert.ok(f.klassen.has("mc-conv-pending"));
+  f.ruf.length = 0;
+  f.conv.syncing = true;
+  f.mwin.displayMessage("m2");
+  assert.deepEqual(f.ruf, ["thunderbird m2"]);
+});
+
+test("Mailfenster: Karten aus oder leere Ansicht ohne Wartezustand; schon gezeigte Mail gleich nachholen", () => {
+  const aus = fensterKarten({ an: false });
+  aus.mwin.displayMessage("m1");
+  assert.equal(aus.klassen.size, 0);
+  aus.ruf.length = 0;
+  aus.mwin.displayMessage(null);
+  assert.deepEqual(aus.ruf, ["weg", "thunderbird null"]);
+  assert.deepEqual(fensterKarten({ gezeigt: "da" }).ruf, ["zeigen da"]);
+});
+
+test("Mailfenster: Befehle wirken auf die Karte der gezeigten Mail; ein gewählter Entwurf wird nicht beantwortet", () => {
+  const f = fensterKarten();
+  assert.deepEqual(roh(f.listHdrs()), []);
+  f.mwin.gMessage = { messageKey: 1, folder: { URI: "o" } };
+  assert.equal(f.listHdrs()[0], f.mwin.gMessage);
+  assert.equal(f.antwort("cmd_reply"), null);
+  assert.equal(f.antwort("cmd_replylist"), false);
+});
+
+test("Mailfenster: nur in der Mailansicht des Fensters und nur einmal; Aufräumen gibt displayMessage zurück", () => {
+  const fremd = fensterKarten({ id: "andere" });
+  assert.equal(fremd.mwin.displayMessage, fremd.anzeigen);
+  const f = fensterKarten();
+  const huelle = f.mwin.displayMessage;
+  f.ich.hookWindowConversation(f.mwin);
+  assert.equal(f.mwin.displayMessage, huelle);
+  f.aufraeumen.forEach(fn => fn());
+  assert.equal(f.mwin.displayMessage, f.anzeigen);
+});

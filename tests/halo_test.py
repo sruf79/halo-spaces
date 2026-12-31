@@ -13634,6 +13634,9 @@ def folder_checks(m, results):
                   o.reset = names(root).join() == o.before.join();
                   return o;
                 };
+                // Liste neu aufbauen: Zeilen, die früheren Prüfungen Kennzeichen wie „Posteingang“ verdankten, stehen sonst noch an
+                // ihrem alten Platz, und nach dem Zurücksetzen gälte die übliche Folge statt der von vorher
+                pane.activeModes = ["unread"]; await ruhig(300);
                 pane.activeModes = ["all"]; await bis(() => accRow(server.rootFolder) && row(server.rootFolder, "Wichtig") && row(local, "Halo Sued"), "Zeilen", 8000); await ruhig(500);
                 out.local = await probe(local, "Halo Sued", names(local).at(-1) == "Halo Sued" ? "Halo Ost" : names(local).at(-1), "Tief");
                 // („Projekte“ steht aufgeklappt zuletzt: unter einer aufgeklappten Zeile gibt es wie in Thunderbird kein „danach“)

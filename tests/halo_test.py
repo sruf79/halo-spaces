@@ -7824,6 +7824,55 @@ def reading_checks(m, results):
         return ok, f"{res}"
     check("Ordnerliste: „All Starred“ als erste Zeile der Favoriten über alle Konten, immer sichtbar (auch ohne markierte Mail, nichts rückt), Stern in der Farbe der Ordnersymbole, zeigt die markierten Mails", starred_mailbox, results)
 
+    def outbox_favourite():
+        # „Outbox“ unter den Favoriten: ihr Platz ist immer frei; eine eben abgelegte Mail zeigt nichts, nach rund 10 s
+        # erscheint die Zeile, ohne dass sich eine andere bewegt, und verschwindet mit dem leeren Postausgang. Unter
+        # „On My Mac“ steht sie nie, und dieses steht unter den Konten
+        res = m.js(r"""
+          const { MailServices } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
+          const a3 = await toMail(), tree = a3.document.getElementById("folderTree"), zuvor = a3.gFolder?.URI;
+          const modi = a3.folderPane.activeModes; if (!modi.includes("smart")) { a3.folderPane.activeModes = ["smart", ...modi]; await ruhig(500); }
+          const root = MailServices.accounts.localFoldersServer.rootFolder;
+          let box = root.getFolderWithFlags(Ci.nsMsgFolderFlags.Queue);
+          if (!box) { root.createSubfolder("Unsent Messages", null); await bis(() => root.containsChildNamed("Unsent Messages"), "Postausgang angelegt", 4000);
+            box = root.getChildNamed("Unsent Messages"); box.setFlag(Ci.nsMsgFolderFlags.Queue); }
+          const leeren = () => { const h = [...box.messages]; if (h.length) box.deleteMessages(h, null, true, false, null, false); };
+          const row = () => tree.querySelector(':scope > li[data-mode="smart"] > ul > li[data-mc-outbox]');
+          const sichtbar = () => !!row() && a3.getComputedStyle(row()).visibility != "hidden" && row().getBoundingClientRect().height > 0;
+          const lage = () => [...tree.querySelectorAll('li[is="folder-tree-row"]')].filter(li => !li.hasAttribute("data-mc-outbox"))
+            .map(li => li.querySelector(":scope > .container").getBoundingClientRect()).filter(r => r.height).map(r => Math.round(r.top)).join();
+          try {
+            leeren(); await bis(() => row() && !sichtbar(), "Platz ohne Zeile", 6000); await ruhig(800);
+            const out = { platz: Math.round(row().getBoundingClientRect().height), letzte: row().parentNode.lastElementChild == row(),
+                          tasten: tree.rows.includes(row()) };
+            const vorher = lage();
+            box.QueryInterface(Ci.nsIMsgLocalMailFolder).addMessage("From - Thu Dec 31 10:00:00 2026\r\nFrom: Halo Test <halo@example.invalid>\r\nTo: Anna Beispiel <anna@example.invalid>\r\nSubject: Haengt\r\nDate: Thu, 31 Dec 2026 10:00:00 +0100\r\nMessage-ID: <halo-haengt-" + Date.now() + "@example.invalid>\r\nX-Mozilla-Status: 0800\r\n\r\nText\r\n");
+            await wait(3000); // feste Pause: vor Ablauf der 10 s darf nichts erscheinen
+            out.frueh = sichtbar(); out.lageFrueh = lage() == vorher;
+            await bis(sichtbar, "Outbox nach rund 10 s", 15000); await ruhig(600);
+            out.tasten2 = tree.rows.includes(row());
+            out.lageDa = lage() == vorher;
+            out.lokal = [...tree.querySelectorAll(':scope > li[data-mode="all"] li')].filter(li => li.uri == box.URI && li.getBoundingClientRect().height).length;
+            row().querySelector(":scope > .container").click();
+            out.gewaehlt = !!(await until(() => a3.gFolder?.URI == box.URI, 4000));
+            a3.displayFolder(zuvor); await ruhig(600);
+            leeren(); await bis(() => !sichtbar(), "Outbox weg", 6000); await ruhig(600);
+            out.lageWeg = lage() == vorher;
+            const konten = [...tree.querySelectorAll(':scope > li[data-mode="all"] > ul > li[data-server-type]')]
+              .filter(li => li.getBoundingClientRect().height);
+            const unten = konten.sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top).at(-1);
+            out.lokalUnten = !konten.some(li => li.dataset.serverType == "none") || unten.dataset.serverType == "none";
+            return out;
+          } finally {
+            leeren(); if (zuvor) a3.displayFolder(zuvor);
+            if (!modi.includes("smart")) { a3.folderPane.activeModes = modi; await ruhig(300); }
+          }""")
+        ok = (res.get("platz", 0) > 0 and res.get("letzte") and res.get("tasten") is False and res.get("frueh") is False
+              and res.get("lageFrueh") and res.get("tasten2") and res.get("lageDa") and res.get("lokal") == 0
+              and res.get("gewaehlt") and res.get("lageWeg") and res.get("lokalUnten"))
+        return ok, f"{res}"
+    check("Ordnerliste: „Outbox“ nur bei hängender Mail als letzte Zeile der Favoriten, ihr Platz ist frei, nichts rückt; „On My Mac“ unter den Konten", outbox_favourite, results)
+
     def starred_accounts():
         # „Starred“ in jedem Mail-Konto als oberste Zeile vor Inbox, nur mit den markierten Mails dieses Kontos, immer sichtbar
         # (Stern weg: Zeile bleibt, Mail weg, nichts rückt), Titel „Starred – <Konto>“, Stern in der Farbe der Ordnersymbole;
@@ -12984,8 +13033,8 @@ def folder_checks(m, results):
             out.rowDraggable = [sec("Halo Gamma").draggable, sec("LOCAL").draggable];
             out.d1 = await drag(a3, sec("Halo Gamma"), sec("Halo Alpha"), false);
             out.tb1 = names(); out.shown1 = shown(); out.ordered = tree.hasAttribute("mc-accounts-ordered");
-            // danach folgt „On My Mac“ der Reihenfolge: Alpha davor
-            out.d2 = await drag(a3, sec("Halo Alpha"), sec("LOCAL"), false);
+            // „On My Mac“ bleibt dabei unten: Alpha vor Gamma
+            out.d2 = await drag(a3, sec("Halo Alpha"), sec("Halo Gamma"), false);
             out.shown2 = shown();
             // ein Ordner (kein Konto) startet weiter Thunderbirds eigenes Ziehen
             const folderRow = sec("LOCAL").querySelector(':scope > ul > li[is="folder-tree-row"]');
@@ -13020,17 +13069,17 @@ def folder_checks(m, results):
 
     def accounts_reorder_ok(res):
         mark_ok = lambda d: d and d["started"] and d["mark"][0] in ("before", "after") and d["mark"][1] not in ("none", "rgba(0, 0, 0, 0)", "")
-        ok = (res.get("before") == ["LOCAL", "Halo Alpha", "Halo Beta", "Halo Gamma"] and mark_ok(res.get("d1"))
+        ok = (res.get("before") == ["Halo Alpha", "Halo Beta", "Halo Gamma", "LOCAL"] and mark_ok(res.get("d1"))
               and (res.get("lastMark") or [None])[:3] == ["after", "2px", "0px"]
               and res.get("tb1") == ["Local Folders", "Halo Gamma", "Halo Alpha", "Halo Beta"]
-              and res.get("shown1") == ["LOCAL", "Halo Gamma", "Halo Alpha", "Halo Beta"] and res.get("ordered")
-              and res.get("shown2") == ["Halo Alpha", "LOCAL", "Halo Gamma", "Halo Beta"] and res.get("folderDrag") is not False
-              and res.get("subsBefore") == ["Halo Alpha", "Local Folders", "Halo Gamma", "Halo Beta"]
+              and res.get("shown1") == ["Halo Gamma", "Halo Alpha", "Halo Beta", "LOCAL"] and res.get("ordered")
+              and res.get("shown2") == ["Halo Alpha", "Halo Gamma", "Halo Beta", "LOCAL"] and res.get("folderDrag") is not False
+              and res.get("subsBefore") == ["Local Folders", "Halo Alpha", "Halo Gamma", "Halo Beta"]
               and res.get("draggable") == [True, True] and mark_ok(res.get("d3"))
-              and res.get("subsAfter") == res.get("tb3") == ["Halo Alpha", "Local Folders", "Halo Beta", "Halo Gamma"]
-              and res.get("shown3") == ["Halo Alpha", "LOCAL", "Halo Beta", "Halo Gamma"])
+              and res.get("subsAfter") == res.get("tb3") == ["Local Folders", "Halo Alpha", "Halo Beta", "Halo Gamma"]
+              and res.get("shown3") == ["Halo Alpha", "Halo Beta", "Halo Gamma", "LOCAL"])
         return ok, f"{res}"
-    check("Ordnerliste/Kontoeinstellungen: Konten per Ziehen umsortieren, „Lokale Ordner“ erst oben, dann in der Reihenfolge", accounts_reorder, results)
+    check("Ordnerliste/Kontoeinstellungen: Konten per Ziehen umsortieren, „Lokale Ordner“ in der Ordnerliste immer unten", accounts_reorder, results)
 
     def own_toolbar_arrangement():
         # eigene Anordnung ohne Abstandhalter vorn (GitHub-Issue #16: „Synchronisieren, Neu, Bearbeiten, Löschen,
@@ -22122,7 +22171,8 @@ def server_checks(m, results):
               const shownRow = fo => { const r = rowOf(fo); return !!r && r.getBoundingClientRect().height > 0; };
               const trash = local.getFolderWithFlags(Ci.nsMsgFolderFlags.Trash), outbox = local.getFolderWithFlags(Ci.nsMsgFolderFlags.Queue);
               const expect = fo => !!fo && (fo.hasSubFolders || fo.getTotalMessages(false) > 0);
-              out.special = { trash: [shownRow(trash), expect(trash)], outbox: [shownRow(outbox), expect(outbox)] };
+              // der Postausgang steht nie unter „On My Mac“ (nur unter den Favoriten)
+              out.special = { trash: [shownRow(trash), expect(trash)], outbox: [shownRow(outbox), false] };
               if (trash && !trash.getTotalMessages(false)) {
                 trash.QueryInterface(Ci.nsIMsgLocalMailFolder).addMessage("From - Thu Nov 05 10:00:00 2026\r\nFrom: Anna Beispiel <anna@example.invalid>\r\nSubject: Halo Papierkorb\r\nDate: Thu, 05 Nov 2026 10:00:00 +0100\r\nMessage-ID: <halo-trash@example.invalid>\r\n\r\nweg\r\n");
                 await bis(() => shownRow(trash), "Papierkorb mit Mail sichtbar", 4000).catch(() => {});
@@ -22160,7 +22210,7 @@ def server_checks(m, results):
                   and res.get("menuOpened") is True and res.get("hideItem") is False and res.get("startPref") is False
                   and res.get("oldPref") is True)
             return ok, f"{res}"
-        check("Ordnerliste: „On My Mac“ ganz ausgeblendet, solange die lokalen Ordner leer sind, Papierkorb und Postausgang darin nur mit Inhalt; "
+        check("Ordnerliste: „On My Mac“ ganz ausgeblendet, solange die lokalen Ordner leer sind, Papierkorb darin nur mit Inhalt, Postausgang nie; "
               "mit Inhalt immer da wie Apple Mail (kein Ausblenden im Kontextmenü, alte Einstellung wirkungslos)", local_hidden, results)
 
         def get_new():

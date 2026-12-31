@@ -135,8 +135,9 @@ function gmailRowHide(li, params, setAttr) {
 // und die Suche lief dort weiter
 function folderKeyRows(rows, selected = null) {
   // (der aufgelöste Gmail-Zwischenordner „[Gmail]“ ist selbst unsichtbar, seine Unterordner bleiben)
+  // (data-mc-idle: der freie Platz der „Outbox“)
   return rows.filter(r => r === selected || r.classList.contains("selected") ||
-    (!r.hasAttribute("data-mc-flatten") && !r.closest("li[mc-collapsed], li[data-mc-hide]")));
+    (!r.hasAttribute("data-mc-flatten") && !r.hasAttribute("data-mc-idle") && !r.closest("li[mc-collapsed], li[data-mc-hide]")));
 }
 
 // Zeilen, die in der Ordnerliste als Geschwister gezeichnet werden: der aufgelöste Zwischenordner „[Gmail]“
@@ -291,16 +292,15 @@ function folderReorder(win, tree, refresh) {
 }
 
 // Zeilen der Ordnerliste in der gezeichneten Reihenfolge: Geschwister (folderSiblings) nach style.order (Ordner unter einem Konto werden
-// nur per CSS umsortiert; bei den Konten steht nur „On My Mac“ per Stilregel vor den anderen), bei Gleichstand wie im
+// nur per CSS umsortiert; bei den Konten steht nur „On My Mac“ per Stilregel hinter den anderen), bei Gleichstand wie im
 // Dokument, Unterordner gleich unter ihrer Zeile. Thunderbirds rows
 // folgt sonst der Reihenfolge im Dokument, die Pfeiltasten sprängen dann gegen das Bild
 function folderDrawnOrder(root, rows) {
   const keep = new Set(rows);
   const out = [];
-  // „On My Mac“ steht per Stilregel vor den Konten (implementation.js: order: -1), solange die Konten nicht umsortiert wurden
-  const localFirst = !root.hasAttribute?.("mc-accounts-ordered");
+  // „On My Mac“ steht per Stilregel immer unter den Konten (implementation.js: order: 1)
   const rank = li => parseInt(li.style.order, 10) ||
-    (localFirst && li.dataset?.serverType == "none" && li.parentElement?.parentElement?.dataset?.mode == "all" ? -1 : 0);
+    (li.dataset?.serverType == "none" && li.parentElement?.parentElement?.dataset?.mode == "all" ? 1 : 0);
   const walk = list => {
     // (gewählt bleibt auch der aufgelöste Zwischenordner erreichbar)
     out.push(...[...list.children].filter(li => li.hasAttribute?.("data-mc-flatten") && keep.delete(li)));
@@ -351,6 +351,17 @@ function folderSideTarget(rows, selected, toChild) {
 // aus im eigenen Abschnitt oben, gibt es keine der beiden gar nicht (designer 25.12.2026)
 function favouritePlace(hasSmart, anyScheduled, anyStarred) {
   return hasSmart ? "smart" : anyScheduled || anyStarred ? "own" : "none";
+}
+
+// „Outbox“ unter den Favoriten: sichtbar erst, wenn eine Mail länger als OUTBOX_STUCK_MS im Postausgang liegt, der Versand
+// scheitert oder beim Start eine liegt, dann bis der Postausgang leer ist. state = Ergebnis des vorigen Blicks (null beim
+// ersten nach dem Start), keys = Mails im Postausgang; wait = ms bis zum nächsten nötigen Blick (0 = keiner)
+const OUTBOX_STUCK_MS = 10000;
+function outboxStep(state, keys, now, failed = false) {
+  const seen = new Map(keys.map(k => [k, state?.seen.get(k) ?? now]));
+  const age = now - Math.min(now, ...seen.values());
+  const shown = seen.size > 0 && (!state || failed || state.shown || age >= OUTBOX_STUCK_MS);
+  return { seen, shown, wait: shown || !seen.size ? 0 : OUTBOX_STUCK_MS - age };
 }
 
 // Liste der eingeklappten Abschnitte nach dem Umschalten von `mode`: war er eingeklappt, fällt er heraus, sonst kommt er dazu
@@ -2024,6 +2035,31 @@ class EnhancerMailliste {
     };
     Services.obs.addObserver(observer, "mail:composeSendProgressStop");
     this.restorers.push(() => Services.obs.removeObserver(observer, "mail:composeSendProgressStop"));
+    this.restorers.push(() => clearTimeout(this.outboxTimer));
+  }
+
+  // Zustand der „Outbox“ unter den Favoriten neu bestimmen (outboxStep) und bei Wechsel die Ordnerlisten nachziehen
+  outboxCheck(failed = false) {
+    let keys = [];
+    try {
+      const outbox = MailServices.accounts.localFoldersServer?.rootFolder?.getFolderWithFlags(Ci.nsMsgFolderFlags.Queue);
+      keys = [...(outbox?.msgDatabase?.enumerateMessages() || [])].map(h => h.messageKey);
+    } catch (e) {
+      // (beim Start ggf. noch nicht lesbar: nicht als leer werten, sonst zeigte eine liegende Mail erst später)
+      log("outbox check error", e);
+      clearTimeout(this.outboxTimer);
+      this.outboxTimer = setTimeout(() => this.outboxCheck(failed), 2000);
+      return;
+    }
+    const was = !!this.outboxState?.shown;
+    this.outboxState = outboxStep(this.outboxState, keys, Date.now(), failed);
+    clearTimeout(this.outboxTimer);
+    if (this.outboxState.wait) {
+      this.outboxTimer = setTimeout(() => this.outboxCheck(), this.outboxState.wait);
+    }
+    if (was != this.outboxState.shown) {
+      this.scheduledWatchers?.forEach(fn => fn());
+    }
   }
 
   // Senden im Hintergrund: scheitert eine Mail aus dem Postausgang, wie Apple
@@ -2045,6 +2081,7 @@ class EnhancerMailliste {
       onMessageSendProgress() {},
       onStopSending() {},
       onMessageSendError: (current, hdr, status, message) => {
+        this.outboxCheck(true);
         this.showSendError(hdr, message).catch(e => log("send error dialog error", e));
       },
     };
@@ -3235,6 +3272,19 @@ class EnhancerMailliste {
     // „All Starred“ immer sichtbar als erste Zeile der Favoriten, auch ohne markierte Mail (sonst schöben sich die Zeilen
     // darunter beim ersten Stern nach unten; designer 29.12.2026 mit Entscheid des Maintainers, WHXO8)
     const starredRow = () => favouriteRow("data-mc-starred", true, any => this.starredFolder(any), "All Starred", () => null);
+    // „Outbox“: immer letzte Zeile der Favoriten, meist unsichtbar (data-mc-idle) – ihr Platz bleibt frei, so bewegt
+    // sich beim Erscheinen und Verschwinden nichts (outboxStep)
+    const outboxRow = () => {
+      favouriteRow("data-mc-outbox", true, () => SendLater.outbox(), "Outbox", () => null);
+      const row = tree.querySelector(':scope > li[data-mode] > ul > li[data-mc-outbox]');
+      if (!row) {
+        return;
+      }
+      if (row.parentNode.lastElementChild != row) {
+        row.parentNode.append(row);
+      }
+      setAttr(row, "data-mc-idle", !this.outboxState?.shown);
+    };
     // Abschnittstitel („Favourites“, „Tags“, „Unread Folders“ …) lassen sich
     // einklappen wie die Konten (Maintainer 17.11.2026: „Bezüglich 1 und 2
     // folge ich deiner Empfehlung“): derselbe Pfeil links vom Titel, nur beim
@@ -3346,7 +3396,9 @@ class EnhancerMailliste {
       const orig = pane.__mcRowFor = pane.getRowForFolder;
       pane.getRowForFolder = function (folderOrURI, modeName) {
         const uri = typeof folderOrURI == "string" ? folderOrURI : folderOrURI?.URI;
-        const own = modeName ? null : [...tree.querySelectorAll(':scope > li[data-mode="mc-fav"] > ul > li')]
+        // (ebenso die „Outbox“ der Favoriten: die Zeile unter „On My Mac“ ist ausgeblendet)
+        const own = modeName ? null : [...tree.querySelectorAll(
+          ':scope > li[data-mode="mc-fav"] > ul > li, :scope > li[data-mode="smart"] > ul > li[data-mc-outbox]:not([data-mc-idle])')]
           .find(r => r.uri == uri && !r.hasAttribute("data-mc-hide"));
         return own || orig.call(this, folderOrURI, modeName);
       };
@@ -3361,6 +3413,11 @@ class EnhancerMailliste {
         starredRow();
       } catch (e) {
         log("starred row error", e);
+      }
+      try {
+        outboxRow();
+      } catch (e) {
+        log("outbox row error", e);
       }
       // „Starred“ je Konto: Suchordner anlegen bzw. abgleichen, die Zeile baut Thunderbird (unten benannt und nach oben)
       if (!gone()) {
@@ -3394,7 +3451,7 @@ class EnhancerMailliste {
         const topLevel = li.parentElement?.parentElement === modeLi;
         // der Suchordner ist nur Mittel zum Zweck – nie in der Ordnerliste;
         // die für „Markiert“ und „Send Later“ nur als eigene Zeilen unter den Favoriten
-        if (li.hasAttribute("data-mc-starred") || li.hasAttribute("data-mc-scheduled")) {
+        if (li.hasAttribute("data-mc-starred") || li.hasAttribute("data-mc-scheduled") || li.hasAttribute("data-mc-outbox")) {
           continue;
         }
         if (this.isSearchFolder(folder) || this.isStarredFolder(folder) || this.isScheduledFolder(folder)) {
@@ -3445,12 +3502,12 @@ class EnhancerMailliste {
         if (li.hasAttribute("data-server-type")) {
           if (li.dataset.serverType == "none") {
             setText(label, L.onMyMac);
-            // wie Apple Mail: Papierkorb und Postausgang nur, solange darin etwas liegt
+            // wie Apple Mail: Papierkorb nur, solange darin etwas liegt; der Postausgang steht nur unter den Favoriten
             const emptySpecial = c => {
               try {
                 const f = MailServices.folderLookup.getFolderForURL(c.uri);
                 return !!f && f.getFlag(Ci.nsMsgFolderFlags.Trash | Ci.nsMsgFolderFlags.Queue) &&
-                  !f.hasSubFolders && f.getTotalMessages(false) == 0;
+                  !f.hasSubFolders && (f.getFlag(Ci.nsMsgFolderFlags.Queue) || f.getTotalMessages(false) == 0);
               } catch {
                 return false;
               }
@@ -3583,7 +3640,8 @@ class EnhancerMailliste {
         return null;
       }
     };
-    const undrag = accountReorder(tree, sectionOf, li => li.dataset.serverType == "none" ? null : accountKey(li), accountKey);
+    // („On My Mac“ ist weder ziehbar noch Ziel, es steht immer unten)
+    const undrag = accountReorder(tree, sectionOf, li => li.dataset.serverType == "none" ? null : accountKey(li));
     // Ordner umsortieren: danach die Ordnerlisten aller Fenster und Tabs neu ordnen (scheduledWatchers)
     const unorder = folderReorder(win, tree, () => this.scheduledWatchers.forEach(fn => fn()));
     const orderedObs = { observe: () => setAttr(tree, "mc-accounts-ordered", Services.prefs.getBoolPref(ACCOUNTS_ORDERED_PREF, false)) };
@@ -3634,6 +3692,9 @@ class EnhancerMailliste {
     // Mail geplant, gesendet, gelöscht oder verschoben: Zeile „Send Later“ nachziehen
     let scheduledTimer = 0;
     const recount = folder => {
+      if (!win.closed && folder?.getFlag?.(Ci.nsMsgFolderFlags.Queue)) {
+        win.setTimeout(() => this.outboxCheck(), 0);
+      }
       if (!win.closed && !scheduledTimer && folder?.isSpecialFolder?.(Ci.nsMsgFolderFlags.Drafts, true)) {
         // nicht mitten in Thunderbirds Benachrichtigung; viele Mails auf einmal nur einmal zählen
         scheduledTimer = win.setTimeout(() => {
@@ -3660,6 +3721,7 @@ class EnhancerMailliste {
     };
     win.addEventListener("unload", unwatchDrafts, { once: true });
     this.countScheduled();
+    this.outboxCheck();
     this.addWinRestorer(win, () => {
       win.removeEventListener("unload", unwatchDrafts);
       unwatchDrafts();
@@ -3677,7 +3739,7 @@ class EnhancerMailliste {
       Services.prefs.removeObserver(ACCOUNTS_ORDERED_PREF, orderedObs);
       tree.removeAttribute("mc-accounts-ordered");
       MailServices.mailSession.RemoveFolderListener(starListener);
-      tree.querySelectorAll("li[data-mc-starred], li[data-mc-scheduled]").forEach(li => li.remove());
+      tree.querySelectorAll("li[data-mc-starred], li[data-mc-scheduled], li[data-mc-outbox]").forEach(li => li.remove());
       // Beim Abschalten sind die versteckten Suchordner schon gelöscht. Thunderbird hat dabei je Abschnitt nur eine
       // Zeile entfernt; standen dort zwei (die eigene und Thunderbirds), bliebe seine als Zeile ohne Ordner stehen
       for (const li of tree.querySelectorAll('li[is="folder-tree-row"]')) {

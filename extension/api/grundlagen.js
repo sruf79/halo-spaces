@@ -195,14 +195,14 @@ const CSS = `
 #folderTree > li[data-mode="all"] > .mode-container {
   display: none !important;
 }
-/* „On My Mac“ (lokale Ordner) wie bei Apple vor den Konten – bis die
-   Konten einmal per Ziehen umsortiert wurden, dann gilt deren Reihenfolge */
+/* „On My Mac“ (lokale Ordner) immer unter allen Konten, auch nach dem
+   Umsortieren per Ziehen */
 #folderTree > li[data-mode="all"] > ul {
   display: flex !important;
   flex-direction: column !important;
 }
-#folderTree:not([mc-accounts-ordered]) > li[data-mode="all"] > ul > li[data-server-type="none"] {
-  order: -1 !important;
+#folderTree > li[data-mode="all"] > ul > li[data-server-type="none"] {
+  order: 1 !important;
 }
 /* Konto per Ziehen umsortieren: Einfügemarke als Linie in der Akzentfarbe */
 #folderTree > li[data-mode="all"] > ul > li[mc-drop] {

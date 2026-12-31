@@ -94,7 +94,7 @@ test("Ordnerliste Tasten: Reihenfolge wie gezeichnet (order, bei Gleichstand wie
   assert.deepEqual(Array.from(folderDrawnOrder(root, alle), r => r.name), ["C", "D", "B", "Sub1", "Sub2", "A"]);
 });
 
-test("Ordnerliste Tasten: „On My Mac“ kommt vor den Konten, solange diese nicht umsortiert sind", () => {
+test("Ordnerliste Tasten: „On My Mac“ kommt immer nach den Konten, auch nach dem Umsortieren", () => {
   const { folderDrawnOrder } = lade();
   const lokalSub = baumZeile("Papierkorb", "");
   const kontoA = baumZeile("A", ""), lokal = baumZeile("Lokal", "", [lokalSub]);
@@ -107,7 +107,7 @@ test("Ordnerliste Tasten: „On My Mac“ kommt vor den Konten, solange diese ni
   kontoA.dataset = { serverType: "imap" };
   const alle = [kontoA, lokal, lokalSub];
   const frei = { children: [kontoA, lokal], hasAttribute: () => false };
-  assert.deepEqual(Array.from(folderDrawnOrder(frei, alle), r => r.name), ["Lokal", "Papierkorb", "A"]);
+  assert.deepEqual(Array.from(folderDrawnOrder(frei, alle), r => r.name), ["A", "Lokal", "Papierkorb"]);
   const gezogen = { children: [kontoA, lokal], hasAttribute: a => a == "mc-accounts-ordered" };
   assert.deepEqual(Array.from(folderDrawnOrder(gezogen, alle), r => r.name), ["A", "Lokal", "Papierkorb"]);
 });
@@ -279,4 +279,30 @@ test("UxXrM: eigener Abschnitt bleibt bei gewählter Zeile, verschwindet nach de
   assert.match(ml, /else if \(attr == "data-mc-starred"\) \{\n\s*list\?\.prepend\(row\);/);
   // „All Starred“ immer sichtbar (auch ohne markierte Mail), der eigene Abschnitt damit immer da, wenn Thunderbirds fehlt
   assert.match(ml, /favouriteRow\("data-mc-starred", true,/);
+});
+
+test("Ordnerliste Outbox: normales Senden zeigt nichts, erst nach 10 s hängt die Mail; bleibt bis leer", () => {
+  const { outboxStep } = lade();
+  let s = outboxStep(null, [], 0);
+  assert.equal(s.shown, false);
+  s = outboxStep(s, [1], 1000);
+  assert.equal(s.shown, false);
+  assert.equal(s.wait, 10000);
+  assert.equal(outboxStep(s, [], 3000).shown, false); // gesendet
+  assert.equal(outboxStep(s, [1], 10999).wait, 1);
+  s = outboxStep(s, [1], 11000);
+  assert.equal(s.shown, true);
+  s = outboxStep(s, [2], 12000); // liegt noch etwas: bleibt
+  assert.equal(s.shown, true);
+  assert.equal(outboxStep(s, [], 13000).shown, false);
+});
+
+test("Ordnerliste Outbox: das Alter zählt je Mail, Fehlschlag und liegende Mail beim Start zeigen sofort", () => {
+  const { outboxStep } = lade();
+  let s = outboxStep(outboxStep(null, [], 0), [1], 0);
+  s = outboxStep(s, [2], 9000); // die erste ist weg, die zweite eben erst da
+  assert.equal(outboxStep(s, [2], 12000).shown, false);
+  assert.equal(outboxStep(s, [2], 9500, true).shown, true);
+  assert.equal(outboxStep(s, [], 9500, true).shown, false);
+  assert.equal(outboxStep(null, [7], 0).shown, true);
 });

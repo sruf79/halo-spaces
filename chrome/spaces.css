@@ -14455,6 +14455,12 @@ notification-message toolbarbutton.notification-button > .toolbarbutton-menubutt
   border-radius: 0 !important;
 }
 
+/* Thunderbird legt hinter die Hinweise einen eigenen hellgrauen Streifen über
+   die ganze Breite (messageHeader.css): nur die Karte soll zu sehen sein */
+#mail-notification-top > .notificationbox-stack {
+  background-color: transparent !important;
+}
+
 /* Hinweise über der Mail als Karte wie der Hinweis über der Mailliste:
    10 px Abstand links und rechts, oben und unten je 8 px (mittig zwischen
    Mailkopf und Mailtext; unten 0 klebte die Karte am Mailtext, GitHub #69),

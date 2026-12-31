@@ -7960,6 +7960,9 @@ def reading_checks(m, results):
           if (!box) { root.createSubfolder("Unsent Messages", null); await bis(() => root.containsChildNamed("Unsent Messages"), "Postausgang angelegt", 4000);
             box = root.getChildNamed("Unsent Messages"); box.setFlag(Ci.nsMsgFolderFlags.Queue); }
           const leeren = () => { const h = [...box.messages]; if (h.length) box.deleteMessages(h, null, true, false, null, false); };
+          // als zurückgehalten kennzeichnen (Queued): sonst sendet Thunderbird sie nach rund 1 s selbst, das scheitert hier ohne
+          // Postausgangsserver, und die Zeile erscheint zu Recht sofort, samt Fehlerdialog
+          const ablegen = text => box.QueryInterface(Ci.nsIMsgLocalMailFolder).addMessage(text).orFlags(Ci.nsMsgMessageFlags.Queued);
           const row = () => tree.querySelector(':scope > li[data-mode="smart"] > ul > li[data-mc-outbox]');
           const sichtbar = () => !!row() && a3.getComputedStyle(row()).visibility != "hidden" && row().getBoundingClientRect().height > 0;
           const lage = () => [...tree.querySelectorAll('li[is="folder-tree-row"]')].filter(li => !li.hasAttribute("data-mc-outbox"))
@@ -7969,7 +7972,7 @@ def reading_checks(m, results):
             const out = { platz: Math.round(row().getBoundingClientRect().height), letzte: row().parentNode.lastElementChild == row(),
                           tasten: tree.rows.includes(row()) };
             const vorher = lage();
-            box.QueryInterface(Ci.nsIMsgLocalMailFolder).addMessage("From - Thu Dec 31 10:00:00 2026\r\nFrom: Halo Test <halo@example.invalid>\r\nTo: Anna Beispiel <anna@example.invalid>\r\nSubject: Haengt\r\nDate: Thu, 31 Dec 2026 10:00:00 +0100\r\nMessage-ID: <halo-haengt-" + Date.now() + "@example.invalid>\r\nX-Mozilla-Status: 0800\r\n\r\nText\r\n");
+            ablegen("From - Thu Dec 31 10:00:00 2026\r\nFrom: Halo Test <halo@example.invalid>\r\nTo: Anna Beispiel <anna@example.invalid>\r\nSubject: Haengt\r\nDate: Thu, 31 Dec 2026 10:00:00 +0100\r\nMessage-ID: <halo-haengt-" + Date.now() + "@example.invalid>\r\nX-Mozilla-Status: 0800\r\n\r\nText\r\n");
             await wait(3000); // feste Pause: vor Ablauf der 10 s darf nichts erscheinen
             out.frueh = sichtbar(); out.lageFrueh = lage() == vorher;
             await bis(sichtbar, "Outbox nach rund 10 s", 15000); await ruhig(600);
@@ -7993,7 +7996,7 @@ def reading_checks(m, results):
             const hoch = li => !!li && a3.getComputedStyle(li).visibility != "hidden" && li.getBoundingClientRect().height > 0;
             out.ohne = { starred: hoch(starred()), idle: hoch(eigene()), letzte: eigene().parentNode.lastElementChild == eigene() };
             const vorher2 = lage();
-            box.QueryInterface(Ci.nsIMsgLocalMailFolder).addMessage("From - Thu Dec 31 10:00:00 2026\r\nFrom: Halo Test <halo@example.invalid>\r\nTo: Anna Beispiel <anna@example.invalid>\r\nSubject: Haengt\r\nDate: Thu, 31 Dec 2026 10:00:00 +0100\r\nMessage-ID: <halo-haengt2-" + Date.now() + "@example.invalid>\r\nX-Mozilla-Status: 0800\r\n\r\nText\r\n");
+            ablegen("From - Thu Dec 31 10:00:00 2026\r\nFrom: Halo Test <halo@example.invalid>\r\nTo: Anna Beispiel <anna@example.invalid>\r\nSubject: Haengt\r\nDate: Thu, 31 Dec 2026 10:00:00 +0100\r\nMessage-ID: <halo-haengt2-" + Date.now() + "@example.invalid>\r\nX-Mozilla-Status: 0800\r\n\r\nText\r\n");
             await bis(() => hoch(eigene()), "Outbox im eigenen Abschnitt nach rund 10 s", 15000); await ruhig(600);
             out.ohne.lage = lage() == vorher2;
             out.ohne.gefunden = a3.folderPane.getRowForFolder(box.URI) == eigene();

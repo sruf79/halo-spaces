@@ -1128,7 +1128,7 @@ function hookPrefLabelColons(cw, restorers = null) {
   restorers?.push(() => {
     mo.disconnect();
     delete doc.__mcLabelColons;
-    doc.l10n?.translateElements(labels).catch(() => {});
+    doc.l10n?.translateElements(labels).catch(() => {}); // gewollt: Seite schon entladen, nichts zurückzustellen
   });
 }
 

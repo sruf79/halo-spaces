@@ -137,6 +137,30 @@ function gmailRowHide(li, params, setAttr) {
   return hidden;
 }
 
+// Ein nie geöffneter Ordner meldet 0 Mails, weil lokal noch nichts über ihn bekannt ist: bevor „Notes“/„Notizen“ als
+// leer ausgeblendet bleibt, seinen Inhalt einmal je Sitzung beim Server holen (done baut die Liste neu auf). Offline oder
+// ohne gespeichertes Kennwort nicht (keine Nachfrage nur dafür), dann beim nächsten Aufbau; liefert, ob geholt wird
+function gmailNotesFetch(folder, fetched, { offline, done }) {
+  if (offline || fetched.has(folder.URI) || !/^(Notes|Notizen)$/i.test(folder.name)) {
+    return false;
+  }
+  try {
+    if (folder.server.authMethod != Ci.nsMsgAuthMethod.OAuth2 && folder.server.passwordPromptRequired) {
+      return false;
+    }
+    fetched.add(folder.URI);
+    folder.QueryInterface(Ci.nsIMsgImapMailFolder).updateFolderWithListener(null, {
+      OnStartRunningUrl() {},
+      OnStopRunningUrl: () => done(),
+    });
+    return true;
+  } catch (e) {
+    fetched.delete(folder.URI);
+    log("gmail notes fetch error", e);
+    return false;
+  }
+}
+
 // Zeilen der Ordnerliste, die die Pfeiltasten erreichen: Zeilen in eingeklappten Abschnitten und ausgeblendete Zeilen
 // (data-mc-hide an der Zeile oder darüber, auch Unterordner eines ausgeblendeten Ordners) zählen für die Tastatur nicht;
 // die gewählte Zeile bleibt erreichbar (sonst fände selectedIndex sie nicht und die Taste spränge an den Anfang).
@@ -3973,8 +3997,10 @@ class EnhancerMailliste {
           let messages = 0;
           try {
             messages = folder.getTotalMessages(false);
-          } catch {} // gewollt: ohne Zählung gilt der Ordner als leer
+          } catch {} // gewollt: ohne Zählung gilt der Ordner zunächst als leer (gmailNotesFetch holt sie)
           if (gmailRowHide(li, { name: folder.name, inGmailBox, messages, hasSubFolders: !!folder.hasSubFolders }, setAttr)) {
+            gmailNotesFetch(folder, (this.gmailNotesFetched ||= new Set()),
+              { offline: Services.io.offline, done: () => win.setTimeout(() => run("notizen"), 0) });
             continue;
           }
           if (/^(Wichtig|Important)$/i.test(folder.name)) {

@@ -488,9 +488,11 @@ class EnhancerMailkarten {
     }
 
     if (preview) {
-      const text = cleanPreview(hdr.getStringProperty("preview"));
+      const stored = hdr.getStringProperty("preview");
+      const text = cleanPreview(stored, hdr.mime2DecodedSubject);
       preview.textContent = text;
-      if (!text) {
+      // nur der Betreff stand drin: die Karte bleibt leer, nachzuholen ist nichts
+      if (!text && !cleanPreview(stored)) {
         this.requestPreview(win, hdr);
       }
     }
@@ -3278,7 +3280,7 @@ class EnhancerMailkarten {
         }
         try {
           const hdr = this.hdrForRow(row);
-          preview.textContent = cleanPreview(hdr?.getStringProperty("preview"));
+          preview.textContent = cleanPreview(hdr?.getStringProperty("preview"), hdr?.mime2DecodedSubject);
           // mit Mail, sonst verliert der Name seine Markierung bei Adress-Treffern
           this.markSearchHits(win, row, hdr, hdr ? this.isOutgoingView(win, row) : false);
         } catch {} // Kandidat fürs Protokoll: Vorschau einer Zeile nicht gesetzt (Zeile schon weg ist gewollt)

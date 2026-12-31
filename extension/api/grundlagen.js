@@ -630,20 +630,56 @@ const PREVIEW_RULE = "\\-_=*~\\u00b7\\u2010-\\u2015\\u2212\\u2022\\u2500-\\u257f
 const PREVIEW_LEAD_RE = new RegExp(`^[\\s${PREVIEW_RULE}]+`);
 const PREVIEW_RUN_RE = new RegExp(`[${PREVIEW_RULE}]{3,}`, "g");
 
-function cleanPreview(text) {
-  return stripHtml(text || "")
+// Markdown im Textteil (z. B. Ticket-Mails): Bilder ganz weg, Links auf ihren Text, ** und __ um Wörter weg.
+// Ein einzelner Stern und gewöhnliche Klammern bleiben. Adresse ohne Leerraum, sonst ist es kein Link.
+const PREVIEW_TARGET = "\\((?:[^\\s()]|\\([^\\s()]*\\))*(?:\\s+\"[^\"]*\")?\\)";
+const PREVIEW_IMAGE_RE = new RegExp(`!\\[[^\\[\\]]*\\]${PREVIEW_TARGET}`, "g");
+const PREVIEW_LINK_RE = new RegExp(`\\[([^\\[\\]]*)\\]${PREVIEW_TARGET}`, "g");
+const PREVIEW_STRONG_RE = /(?<![\p{L}\p{N}_*])(\*\*|__)(?![\s*_])((?:(?!\1).)+?)(?<![\s*_])\1(?![\p{L}\p{N}_*])/gu;
+
+// Reste, wenn die Adresse schon fehlt (früher gespeicherte oder gekürzte Vorschau): „[ ![Name]( ](“
+function stripMarkdownRest(text) {
+  return text
+    .replace(/!\[[^\[\]]*\](?:\((?=\s|$)\s*\)?)/g, " ")
+    .replace(/!\[[^\[\]]*$/, "")
+    .replace(/\[([^\[\]]*)\]\((?=\s|$)(?:\s*\))?/g, "$1")
+    .replace(/(?<=^|\s)(?:\[\s*\]|\(\s*\)|\]\(|\[(?=\s*$))(?=\s|$)/g, "");
+}
+
+// subject: beginnt die Vorschau mit dem Betreff (Seitentitel eines HTML-Newsletters), fällt dieser Anfang weg
+function cleanPreview(text, subject = "") {
+  const clean = stripHtml(text || "")
     .replace(/[\u034f\u00ad\u200b-\u200f\u2060\ufeff]/g, "")
     .split(/\r?\n/)
     .filter(line => !/^\s*>/.test(line))
     .join(" ")
+    .replace(PREVIEW_IMAGE_RE, " ")
+    .replace(PREVIEW_LINK_RE, "$1")
+    .replace(PREVIEW_STRONG_RE, "$2")
     .replace(/<https?:[^>]*>/g, "")
     .replace(/https?:\/\/\S+/g, "")
-    .replace(/\[(?:image|cid):[^\]]*\]/gi, "")
+    .replace(/\[(?:image|cid):[^\]]*\]/gi, "");
+  return stripPreviewSubject(stripMarkdownRest(clean)
     .replace(PREVIEW_RUN_RE, " ")
     .replace(/\s+/g, " ")
     .replace(PREVIEW_LEAD_RE, "")
-    .trim()
+    .trim(), subject)
     .slice(0, 300);
+}
+
+// Betreff am Anfang samt folgendem Leerraum und Trennzeichen entfernen (ohne „Re:“/„Fwd:“, Groß/Klein und
+// Leerraum egal); weiter hinten bleibt er stehen
+const PREVIEW_PREFIX = "(?:(?:re|aw|fwd?|wg)\\s*:\\s*)*";
+function stripPreviewSubject(text, subject) {
+  const words = subject ? cleanPreview(subject).replace(new RegExp(`^${PREVIEW_PREFIX}`, "i"), "").split(" ").filter(Boolean) : [];
+  if (!words.length) {
+    return text;
+  }
+  const pattern = words.map(w => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("\\s*");
+  // nicht mitten im Wort abschneiden (Betreff „Test“, Text „Testlauf …“)
+  const end = /[\p{L}\p{N}]$/u.test(words.at(-1)) ? "(?![\\p{L}\\p{N}])" : "";
+  const found = new RegExp(`^${PREVIEW_PREFIX}${pattern}${end}`, "iu").exec(text);
+  return found ? text.slice(found[0].length).replace(/^[\s\-\u2010-\u2015|:;,.\u00b7\u2022\/>»]+/, "") : text;
 }
 
 // ---------------------------------------------------------------------------

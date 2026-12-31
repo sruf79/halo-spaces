@@ -46846,6 +46846,52 @@ Neu
         return "Hallo" in text and "&" not in text and "…" in text, f"{res}"
     check("Vorschau: HTML-Zeichen (&zwnj; …) aufgelöst", preview_entities, results)
 
+    def preview_subject_markdown():
+        # Vorschauzeile der Karte (Board WituA): HTML-Mail mit Seitentitel gleich dem Betreff beginnt ohne den Betreff,
+        # ein Betreff weiter hinten bleibt; Markdown-Reste im Textteil weg, ein einzelner Stern bleibt
+        res = m.js(r"""
+          const { MailServices } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
+          try { MailServices.accounts.localFoldersServer; } catch { MailServices.accounts.createLocalMailAccount(); await ruhig(500); }
+          const root = MailServices.accounts.localFoldersServer.rootFolder;
+          if (!root.containsChildNamed("Vorschauzeile")) { root.createSubfolder("Vorschauzeile", null); await bis(() => root.containsChildNamed("Vorschauzeile"), "Ordner Vorschauzeile angelegt", 3000); await ruhig(800); }
+          const f = root.getChildNamed("Vorschauzeile");
+          const raw = (id, subject, type, body) => unescape(encodeURIComponent(`From: Halo <h@example.invalid>\r\nSubject: ${subject}\r\nDate: Sat, 17 Oct 2026 10:00:00 +0200\r\nMessage-ID: <halo-vz-${id}@example.invalid>\r\nMIME-Version: 1.0\r\nContent-Type: ${type}; charset=UTF-8\r\nContent-Transfer-Encoding: 8bit\r\n\r\n${body}\r\n`));
+          if (!f.getTotalMessages(false)) {
+            const l = f.QueryInterface(Ci.nsIMsgLocalMailFolder);
+            l.addMessage(raw("titel", "Halo Kran (42108)", "text/html", "<html><head><title>Halo Kran (42108)</title></head><body><p>Neue Nachricht von Adam</p><p>Halo Kran (42108) um 30 €</p></body></html>"));
+            l.addMessage(raw("spaeter", "Halo Termin", "text/html", "<html><body><p>Hallo, der Halo Termin passt.</p></body></html>"));
+            l.addMessage(raw("markdown", "Halo Ticket", "text/plain", "[ ![Lift](https://example.invalid/l.png) ](https://example.invalid/) **Ticket** für [den Lift](https://example.invalid/t)"));
+            l.addMessage(raw("stern", "Halo Stern", "text/plain", "Preis 5 * 3 = 15 (netto) *"));
+            f.markAllMessagesRead(null);
+            await ruhig(800);
+          }
+          const a3 = await toMail(); a3.displayFolder(f.URI);
+          const zeile = s => [...a3.document.querySelectorAll('#threadTree tr[is="thread-card"]')].find(r => r.querySelector(".subject")?.textContent.includes(s))?.querySelector(".mc-preview")?.textContent ?? null;
+          const alle = () => ({ titel: zeile("Halo Kran"), spaeter: zeile("Halo Termin"), markdown: zeile("Halo Ticket"), stern: zeile("Halo Stern") });
+          await until(() => Object.values(alle()).every(t => t), 8000);
+          const out = { ...alle(), visibility: d.visibilityState };
+          // gespeicherte Vorschau mit dem Betreff davor (so liefert sie Thunderbird bei Newslettern): greift beim Anzeigen
+          const hdr = f.msgDatabase.getMsgHdrForMessageID("halo-vz-titel@example.invalid");
+          const alt = hdr.getStringProperty("preview");
+          const { ExtensionParent } = ChromeUtils.importESModule("resource://gre/modules/ExtensionParent.sys.mjs");
+          const sb = ExtensionParent.GlobalManager.getExtension("__ADDON__").experimentAPIManager.global;
+          const card = () => [...a3.document.querySelectorAll('#threadTree tr[is="thread-card"]')].find(r => r.querySelector(".subject")?.textContent.includes("Halo Kran"));
+          if (card()) {
+            hdr.setStringProperty("preview", "Halo Kran (42108) Neue Nachricht von Adam");
+            card().querySelector(".mc-preview").textContent = "";
+            Cu.evalInSandbox("enhancer.refreshPreviewsNow()", sb);
+            out.gespeichert = zeile("Halo Kran");
+            hdr.setStringProperty("preview", alt);
+          }
+          return out;""".replace("__ADDON__", ADDON_ID))
+        if res.get("titel") is None and res.get("visibility") == "hidden":
+            return True, f"Testfenster verdeckt (Karten nicht gezeichnet) – übersprungen {res}"
+        ok = ((res.get("titel") or "").startswith("Neue Nachricht von Adam") and "Halo Kran (42108)" in res["titel"]
+              and res.get("spaeter") == "Hallo, der Halo Termin passt." and res.get("markdown") == "Ticket für den Lift"
+              and res.get("stern") == "Preis 5 * 3 = 15 (netto) *" and res.get("gespeichert") == "Neue Nachricht von Adam")
+        return ok, f"{res}"
+    check("Mailliste: Vorschauzeile ohne den Betreff am Anfang und ohne Markdown-Reste (Betreff weiter hinten und einzelner Stern bleiben)", preview_subject_markdown, results)
+
     def tooltip_style():
         # Tooltips wie die übrigen halo-Popups (Freigabe des Maintainers 15.11.2026, „Kleine Original-Fenster“): Fläche und
         # Rand des Popovers, Radius 12 px, Schrift 12 px – überall gleich (Toolbar, Mailkopf, Standard-Tooltips), auf allen

@@ -219,3 +219,42 @@ test("openTaskWindow: ein schon offenes Fenster derselben Aufgabe kommt nach vor
   assert.equal(geoeffnet, 1);
   assert.equal(run("TASK_WINDOWS").has("k:h"), false);
 });
+
+test("hookTaskView: fehlen Details oder Teiler, passiert nichts; ohne sichtbare Liste keine Breite", () => {
+  for (const id of ["calendar-task-details-container", "calendar-task-view-splitter"]) {
+    const { win, splitter } = fenster();
+    const get = win.document.getElementById;
+    win.document.getElementById = x => (x == id ? null : get(x));
+    const restorers = [];
+    context.hookTaskView(win, restorers);
+    assert.equal(restorers.length, 0, id);
+    assert.equal(splitter.zahl(), 0, id);
+  }
+  for (const ohne of ["calendar-task-tree", "box"]) {
+    prefs.delete(BREITE_PREF);
+    const { win, details, splitter } = fenster();
+    if (ohne == "box") {
+      details.parentElement.getBoundingClientRect = () => ({ width: 0, right: 0 });
+    } else {
+      const get = win.document.getElementById;
+      win.document.getElementById = x => (x == ohne ? { getBoundingClientRect: () => ({ left: 0, width: 0 }) } : get(x));
+    }
+    context.hookTaskView(win, []);
+    splitter.feuere("dblclick", ereignis());
+    assert.equal(details.style.width, undefined, ohne);
+    assert.equal(prefs.has(BREITE_PREF), false, ohne);
+  }
+});
+
+test("hookTaskView: nach Ziehen an Thunderbirds Teiler wird die Breite erst ab 300 px gemerkt", () => {
+  for (const [breite, gemerkt] of [[299, false], [300, true]]) {
+    prefs.delete(BREITE_PREF);
+    const { win, details, splitter } = fenster();
+    context.hookTaskView(win, []);
+    splitter.feuere("mousedown", ereignis({ button: 2 }));
+    details.style.width = `${breite}px`;
+    win.feuere("mouseup", {});
+    assert.equal(prefs.get(BREITE_PREF), gemerkt ? breite : undefined);
+    assert.equal(details.__mcDragged, gemerkt ? true : undefined);
+  }
+});

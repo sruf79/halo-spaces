@@ -22283,6 +22283,9 @@ menupopup menucaption {
   padding: 0 !important;
   margin: 0 !important;
   min-height: 0 !important;
+  /* genau Kapselhöhe: unter Linux standen die Knöpfe sonst 0,97 px über der
+     Leiste, deren Lage stimmt (CI 31.12.2026, Lauf 52920670875) */
+  height: 38px !important;
   gap: 0 !important;
   align-items: center !important;
 }

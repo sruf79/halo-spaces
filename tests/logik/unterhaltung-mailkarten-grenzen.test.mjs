@@ -234,3 +234,89 @@ test("Geplante Mails zählen: nur Termine, Ordnerlisten nur bei Änderung, Aufru
   await me.countScheduled();
   assert.deepEqual([me.scheduledCount, gemeldet], [1, 2]);
 });
+
+function wahlbar({ karten = 2, rest = 0, stapel = false, gezeigt = null } = {}) {
+  const { ConversationCards } = lade();
+  const gewaehlt = new Set(), ruf = [];
+  const box = { isConnected: true, __mcRest: Array(rest).fill({}), classList: { contains: c => stapel && c === "mc-stack-pile" } };
+  const cards = Array.from({ length: karten }, (_, k) => {
+    const card = { isConnected: true, __mcSeen: true, parentNode: box, __mcHdr: { folder: { getUriForMsg: () => `u#${k}` }, k },
+      classList: { contains: c => c === "mc-selected" && gewaehlt.has(card), add: () => gewaehlt.add(card), remove: () => gewaehlt.delete(card) } };
+    return card;
+  });
+  box.querySelectorAll = s => (s.includes("mc-selected") ? cards.filter(c => gewaehlt.has(c)) : cards);
+  const cw = { gMessage: gezeigt === null ? null : cards[gezeigt].__mcHdr, displayMessage: uri => ruf.push([uri, conv.syncing]) };
+  const conv = { __proto__: ConversationCards.prototype, box, browser: { contentWindow: cw }, refreshToolbar: () => ruf.push("leiste"), gesperrt: true };
+  return { conv, cards, gewaehlt: () => cards.map(c => gewaehlt.has(c)), ruf };
+}
+
+test("Karte wählen: eine einzelne Mail nie, ab zwei (auch nur eine gezeigt) oder im Stapel; die alte Wahl fällt weg", () => {
+  const einzeln = wahlbar({ karten: 1 });
+  einzeln.conv.select(einzeln.cards[0]);
+  assert.deepEqual(einzeln.gewaehlt(), [false]);
+  for (const o of [{ karten: 1, rest: 1 }, { karten: 1, stapel: true }]) {
+    const w = wahlbar(o);
+    w.conv.select(w.cards[0]);
+    assert.deepEqual(w.gewaehlt(), [true], JSON.stringify(o));
+  }
+  const u = wahlbar();
+  u.conv.select(u.cards[0]);
+  u.conv.select(u.cards[1]);
+  assert.deepEqual(u.gewaehlt(), [false, true]);
+  assert.equal(u.conv.gesperrt, false);
+});
+
+test("Karte wählen im eigenen Fenster: die Mailansicht zeigt sie, außer sie zeigt sie schon", () => {
+  const u = wahlbar();
+  u.conv.select(u.cards[1]);
+  assert.deepEqual(u.ruf, ["leiste", ["u#1", true]]);
+  assert.equal(u.conv.syncing, false);
+  const schon = wahlbar({ gezeigt: 0 });
+  schon.conv.select(schon.cards[0]);
+  assert.deepEqual(schon.ruf, ["leiste"]);
+});
+
+test("Auswahl tönen: genau 200 gewählte Zeilen zählen noch", () => {
+  const l = lade();
+  const view = { rowCount: 3, getLevel: () => 0 };
+  const win = { threadTree: { view, selectedIndices: Array(200).fill(2) }, gViewWrapper: { showThreaded: true } };
+  assert.deepEqual([...vm.runInContext("EnhancerMailkarten.prototype", l.context).selectedConversations.call({}, win)], [2]);
+});
+
+test("Suche: eine neue Eingabe bricht die laufende Anhangsuche ab; späte Index-Treffer einer alten Suche zählen nicht", async () => {
+  const l = lade();
+  const proto = vm.runInContext("EnhancerMailkarten.prototype", l.context);
+  const starts = [], antworten = [];
+  let abgebrochen = 0;
+  const a3 = { displayFolder: {}, browsingContext: { id: 1 }, document: { documentElement: { setAttribute() {}, removeAttribute() {} } } };
+  const me = { mailSearchFilters: [], searchAttach: "alt", cancelAttachmentQuery: () => abgebrochen++, ownsSearch: () => true,
+    searchFolder: () => "o", updateListHeader() {}, glodaEnabled: () => true, startMailSearch: (...x) => starts.push(x[3].term),
+    glodaHits: () => new Promise(r => antworten.push(r)) };
+  proto.mailSearch.call(me, {}, "erste", a3);
+  assert.deepEqual([abgebrochen, me.searchAttach], [1, null]);
+  proto.mailSearch.call(me, {}, "zweite", a3);
+  antworten[0](new Map());
+  antworten[1](new Map());
+  await new Promise(r => setImmediate(r));
+  assert.deepEqual(starts, ["zweite"]);
+});
+
+test("Kartenwahl per Taste: Alt+↑ wählt die vorige; ohne Umleitung der Befehle bleibt die Taste bei Thunderbird", () => {
+  const { ConversationCards } = lade();
+  const karte = (top, gewaehlt) => ({ top, classList: { contains: () => gewaehlt } });
+  const a = karte(0, false), b = karte(900, true);
+  const gewaehlt = [];
+  const conv = { __proto__: ConversationCards.prototype, win: { matchMedia: () => ({ matches: true }) },
+    box: { isConnected: true, scrollTop: 0, classList: { contains: () => false }, querySelectorAll: () => [a, b],
+      getBoundingClientRect: () => ({ top: 0, bottom: 500 }), scrollTo() {} },
+    keyZone: () => "conv", popupOpen: () => false, dialogOpen: () => false, searchOpen: () => false,
+    cardBounds: (k, s) => ({ top: k.top, head: k.top + 80, selected: s }), select: k => gewaehlt.push(k), announce() {} };
+  let verhindert = 0;
+  const taste = () => ({ key: "ArrowUp", altKey: true, preventDefault: () => verhindert++, stopPropagation() {} });
+  conv.onCardKey(taste(), false);
+  assert.deepEqual(gewaehlt, [a]);
+  assert.equal(verhindert, 1);
+  conv.cardsSelectable = false;
+  conv.onCardKey(taste(), false);
+  assert.equal(verhindert, 1);
+});

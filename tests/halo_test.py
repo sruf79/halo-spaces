@@ -27760,6 +27760,40 @@ def run_checks(m, version, profile, results):
         return ok, f"{res}"
     check("Schnellfenster: natürliche Eingabe („morgen 12:30 für 90 min“, „morgen für 2h“ nicht ganztägig)", natural, results)
 
+    def quick_dst_end():
+        # Zone New York, Umstellung am 14.3.2027 (02:00 → 03:00): Beginn 02:30, Ende 03:30 bleibt 03:30 (nicht 04:30)
+        res = m.js("""
+          const PREF = "extensions.mailcards.timezoneSupport", RECENT = "calendar.timezone.recent", NY = "America/New_York";
+          const merk = () => Services.prefs.prefHasUserValue(PREF) ? Services.prefs.getBoolPref(PREF) : null;
+          const had = merk(), recent = Services.prefs.prefHasUserValue(RECENT) ? Services.prefs.getStringPref(RECENT) : null;
+          const title = "Halo Umstellung Ende";
+          let p;
+          try {
+            Services.prefs.setBoolPref(PREF, true);
+            cal.dtz.saveRecentTimezone(NY);
+            await toCalendar();
+            const li = [...d.querySelectorAll('#unifiedToolbarContent li[item-id="new-event"]')].find(l => l.getBoundingClientRect().width);
+            li.querySelector("button").click();
+            p = await bis(() => { const q = d.getElementById("mcQuickPanel"); return q?.state == "open" && q.__mc && q; }, "Schnellfenster offen", 5000);
+            const f = p.__mc, set = (el, v) => { el.value = v; el.dispatchEvent(new w.Event("change", { bubbles: true })); };
+            set(f.calendar, testCalendar().id);
+            f.title.value = title; f.title.dispatchEvent(new w.Event("input", { bubbles: true }));
+            f.summary.click(); await ruhig(500);
+            f.startDate.value = f.endDate.value = "2027-03-14"; f.startTime.value = "02:30"; f.endTime.value = "03:30";
+            set(f.timezone, NY);
+            p.hidePopup();
+            for (let i = 0; i < 100 && !(await items(title)).length; i++) await wait(100);
+            const it = (await items(title))[0];
+            return it && [it.startDate.timezone.tzid, it.startDate.hour, it.startDate.minute, it.endDate.hour, it.endDate.minute];
+          } finally {
+            if (p && p.state != "closed") p.__mcDiscard();
+            for (const it of await items(title)) await testCalendar().deleteItem(it);
+            if (had === null) Services.prefs.clearUserPref(PREF); else Services.prefs.setBoolPref(PREF, had);
+            if (recent === null) Services.prefs.clearUserPref(RECENT); else Services.prefs.setStringPref(RECENT, recent);
+          }""")
+        return res == ["America/New_York", 2, 30, 3, 30], f"{res}"
+    check("Schnellfenster: Zeitzone New York zur Zeitumstellung, 02:30 bis 03:30 endet um 03:30", quick_dst_end, results)
+
     def quick_custom():
         # „Custom…“ bei der Wiederholung öffnet Thunderbirds Dialog (hier nachgestellt: er würde das Skript blockieren), bei der
         # Erinnerung das eigene Popover (Board RSn_4, Soll 2); die Regel bzw. die Erinnerung kommen im Termin an, der Text steht in der Auswahl; Abbrechen lässt die

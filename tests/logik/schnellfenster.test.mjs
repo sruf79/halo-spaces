@@ -218,6 +218,21 @@ test("Schnellfenster: doppelte Stunde zählt als zweite, ein gerechnetes Ende be
   }
 });
 
+test("Schnellfenster: ein Ende nach der Uhr bleibt, auch wenn es den Beginn in der Zone nicht gibt (02:30–03:30)", () => {
+  for (const rechner of ["Europe/Vienna", "UTC", "America/New_York"]) {
+    mitRechnerZone(rechner, ({ wallDateAt, quickEndInvalid }) => {
+      const ny = "America/New_York", am = (h, min) => wallDateAt(2027, 2, 14, h, min);
+      assert.equal(quickEndInvalid(ny, am(2, 30), am(3, 30)), false, `Rechner ${rechner}`);
+      // Ende nicht nach dem Beginn bzw. ohne Ende: wie bisher eine Stunde Dauer
+      assert.equal(quickEndInvalid(ny, am(3, 30), am(2, 30)), true);
+      assert.equal(quickEndInvalid(ny, am(4, 0), am(4, 0)), true);
+      assert.equal(quickEndInvalid(ny, am(4, 0), am(3, 45)), true);
+      assert.equal(quickEndInvalid(ny, am(4, 0), null), true);
+      assert.equal(quickEndInvalid(ny, am(1, 0), am(2, 0)), false);
+    });
+  }
+});
+
 test("Schnellfenster: unbekannte Zone rechnet mit der Uhr des Rechners", () => {
   mitRechnerZone("Europe/Vienna", ({ wallDateAt, wallHM, zoneShift }) => {
     assert.deepEqual([...wallHM(zoneShift("floating", wallDateAt(2027, 2, 28, 1, 30), 60))], [3, 30]);

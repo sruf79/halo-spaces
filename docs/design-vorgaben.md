@@ -225,6 +225,11 @@ Einspruchsrechts in Abschnitt 7 und in E, 14.11.2026). Jede Regel mit Quelle:
 - **G13 Oberflächentexte.** Keine Gedankenstriche, Einstellungen und Onboarding schrittweise
   aufklappen (KISS) (27.10.2026, M `ui-texte-kiss`); englischer Schlüssel, Übersetzung in
   `extension/api/texte.js` (A Konventionen).
+  Hell/Dunkel in den Einstellungen: Die drei Knöpfe heißen auf allen Systemen gleich „Light“, „Dark“ und „System“, der
+  Hinweis am dritten lautet überall „Same as the system“ (Deutsch „Wie das System“), auch am Mac ohne „macOS“
+  (Maintainer 25.12.2026, Freigabe „ja“, Board `…VGmrY`; ersetzt „Auto“ mit „Automatic (like macOS)“ bzw. „Automatic
+  (like the system)“). Wo ein Text wirklich vom System abhängt, bleibt er getrennt: „On My Mac“ nur am Mac, sonst „On
+  This Computer“.
 - **G14 Einheitlich in allen Spaces.** „der designer sollte sich um ein einheitliches und konsistentes
   design in allen spaces kümmern. jeder space in halo.spaces muss der selben grundphilosphie folgen,
   die spaces dürfen nicht wie unterschiedliche apps aussehen die nicht zusammengehören.“ (Maintainer,

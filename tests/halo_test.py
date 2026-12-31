@@ -23192,8 +23192,12 @@ def server_checks(m, results):
               const lh = hd.getElementById("mcListHeader"), count = lh.querySelector(".mc-lh-count");
               // ein laufender oder eben beendeter Vorgang (Abruf beim Öffnen des Posteingangs; „Unable to connect“ der
               // Prüfung davor steht noch 3 s) geht im Listenkopf dem Dauerzustand vor: erst warten, bis der Baustein weg ist
+              // (Thunderbird meldet einen Abruf erst nach 0,5 s als laufend, bis dahin steht nur sein Zeitgeber)
               const vorgang = () => ad.getElementById("folderPane")?.querySelector(":scope > .mc-status")?.dataset.phase;
-              await bis(() => !w.MsgStatusFeedback._meteorsSpinning && ["weg", undefined].includes(vorgang()), "kein Vorgang im Statusbaustein", 15000);
+              const fb = w.MsgStatusFeedback;
+              const ohneVorgang = () => bis(() => !fb._startTimeoutID && !fb._stopTimeoutID && !fb._meteorsSpinning && ["weg", undefined].includes(vorgang()),
+                                            "kein Vorgang im Statusbaustein", 15000);
+              await ohneVorgang();
               const R = el => el.getBoundingClientRect();
               const zeile = () => { const st = lh.querySelector(".mc-lh-status"); return st ? st.querySelector(".mc-lh-status-text")?.textContent : null; };
               const knopf = () => lh.querySelector(".mc-lh-status > .mc-lh-warn");
@@ -23202,13 +23206,23 @@ def server_checks(m, results):
               const vorlage = art => Cu.evalInSandbox("kontoVorlagenLaden()", g).find(v => v.art == art).vorlage.replace(/%(\d+\$)?S/g, "127.0.0.1");
               const manage = Services.io.manageOfflineStatus;
               const out = {};
+              // Das Öffnen des Posteingangs ruft beim Testserver wirklich ab: endet dieser Abruf erst nach dem gesetzten
+              // Fehler (langsamer Rechner, Windows), löscht er ihn zu Recht, ebenso das Lesen des Kontingents 1,5 s nach
+              // dem Öffnen den gesetzten Wert. Hier geht es nur um die Anzeige, also beides solange anhalten (das Löschen
+              // nach einem fehlerfreien Abruf prüft „Ordnerliste: Warndreieck an Konten …“)
+              const { abrufFertig, kontingentLesen } = KS;
+              KS.abrufFertig = () => {};
+              KS.kontingentLesen = () => null;
               try {
                 // eingeblendet: auch bei Fehler die Zahl
                 KS.feedback.onAlert(vorlage("verbindung"), key);
                 await ruhig(300);
                 out.ein = { zeile: zeile(), zahl: R(count).height > 0 };
                 split.collapse();
-                await bis(() => zeile(), "Zeile im Listenkopf", 3000);
+                // auf das Dreieck warten: ein noch laufender Abruf zeigt zuerst seinen eigenen Text ohne Knopf
+                await bis(() => knopf(), "Zeile im Listenkopf", 15000).catch(e => {
+                  throw new Error(`${e.message} ${JSON.stringify({ zeile: zeile(), phase: vorgang(), laeuft: fb._meteorsSpinning, fehler: [...(KS.fehler.get(key)?.keys() || [])],
+                    ordner: a3.gFolder?.URI, leiste: ad.getElementById("folderPane").className })}`); });
                 const b = knopf(), cs = w.getComputedStyle(b);
                 out.verbindung = { zeile: zeile(), zahl: R(count).height > 0, knopf: !!b, size: cs.backgroundSize, w: Math.round(R(b).width),
                   stroke: cs.stroke, soll: farbe("var(--mt-warn-icon)"), hStatus: Math.round(R(lh.querySelector(".mc-lh-status")).height),
@@ -23231,7 +23245,9 @@ def server_checks(m, results):
                 await bis(() => !zeile(), "Zahl beim lokalen Ordner", 3000).catch(() => null);
                 out.lokal = { zeile: zeile(), zahl: R(count).height > 0 };
                 a3.displayFolder(inbox.URI);
-                await bis(() => zeile(), "Zeile wieder beim Posteingang", 3000);
+                await bis(() => a3.gFolder == inbox, "Posteingang wieder offen", 5000);
+                await ohneVorgang();
+                await bis(() => knopf(), "Zeile wieder beim Posteingang", 15000);
                 // Postfach voll (ohne Fehler)
                 KS.geglueckt(key);
                 KS.kontingentMerken(key, [{ name: "STORAGE", usage: 96, limit: 100 }]);
@@ -23253,6 +23269,7 @@ def server_checks(m, results):
                 panel()?.hidePopup();
                 Services.io.offline = false;
                 Services.io.manageOfflineStatus = manage;
+                Object.assign(KS, { abrufFertig, kontingentLesen });
                 KS.geglueckt(key);
                 KS.voll.delete(key);
                 KS.melden(key);
@@ -31932,8 +31949,10 @@ def run_checks(m, version, profile, results):
           tm.closeTab(tm.currentTabInfo); await ruhig(500);
           return out;''' % ADDON_ID)
         mac = sys.platform == "darwin"
-        words = [res["label"] or "", res["auto"] or "", res["local"] or ""]
-        ok = all(words[:2]) and (all("mac" in t.lower() for t in words if t) if mac else not any("mac" in t.lower() for t in words))
+        words = [res["label"] or "", res["local"] or ""]
+        # der Hinweis am dritten Knopf heißt auf allen Systemen „Same as the system“ (wie bei appearance_tiles)
+        ok = bool(words[0]) and res["auto"] == "Same as the system" and (
+            all("mac" in t.lower() for t in words if t) if mac else not any("mac" in t.lower() for t in words))
         return ok, f"{res}"
     check("Texte: „On My Mac“ und „macOS“ nur unter macOS, sonst „On This Computer“ und „the system“", mac_words, results)
 

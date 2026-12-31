@@ -2040,9 +2040,13 @@ class EnhancerMailliste {
 
   // Zustand der „Outbox“ unter den Favoriten neu bestimmen (outboxStep) und bei Wechsel die Ordnerlisten nachziehen
   outboxCheck(failed = false) {
-    let keys = [];
+    let keys = [], outbox = null;
     try {
-      const outbox = MailServices.accounts.localFoldersServer?.rootFolder?.getFolderWithFlags(Ci.nsMsgFolderFlags.Queue);
+      outbox = MailServices.accounts.localFoldersServer.rootFolder.getFolderWithFlags(Ci.nsMsgFolderFlags.Queue);
+    } catch {
+      return; // gewollt: noch kein Konto eingerichtet, also auch kein Postausgang
+    }
+    try {
       keys = [...(outbox?.msgDatabase?.enumerateMessages() || [])].map(h => h.messageKey);
     } catch (e) {
       // (beim Start ggf. noch nicht lesbar: nicht als leer werten, sonst zeigte eine liegende Mail erst später)
@@ -3398,7 +3402,7 @@ class EnhancerMailliste {
         const uri = typeof folderOrURI == "string" ? folderOrURI : folderOrURI?.URI;
         // (ebenso die „Outbox“ der Favoriten: die Zeile unter „On My Mac“ ist ausgeblendet)
         const own = modeName ? null : [...tree.querySelectorAll(
-          ':scope > li[data-mode="mc-fav"] > ul > li, :scope > li[data-mode="smart"] > ul > li[data-mc-outbox]:not([data-mc-idle])')]
+          ':scope > li[data-mode="mc-fav"] > ul > li:not([data-mc-idle]), :scope > li[data-mode="smart"] > ul > li[data-mc-outbox]:not([data-mc-idle])')]
           .find(r => r.uri == uri && !r.hasAttribute("data-mc-hide"));
         return own || orig.call(this, folderOrURI, modeName);
       };

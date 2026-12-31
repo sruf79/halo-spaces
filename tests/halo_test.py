@@ -7862,12 +7862,26 @@ def reading_checks(m, results):
               .filter(li => li.getBoundingClientRect().height);
             const unten = konten.sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top).at(-1);
             out.lokalUnten = !konten.some(li => li.dataset.serverType == "none") || unten.dataset.serverType == "none";
+            // ohne „Unified Folders“: eigener Abschnitt „Favourites“, Outbox als letzte Zeile nach „All Starred“, auffindbar
+            a3.folderPane.activeModes = ["all"];
+            const eigene = () => tree.querySelector(':scope > li[data-mode="mc-fav"] > ul > li[data-mc-outbox]');
+            await bis(() => eigene(), "Outbox im eigenen Abschnitt", 6000); await ruhig(800);
+            const starred = () => tree.querySelector(':scope > li[data-mode="mc-fav"] > ul > li[data-mc-starred]');
+            const hoch = li => !!li && a3.getComputedStyle(li).visibility != "hidden" && li.getBoundingClientRect().height > 0;
+            out.ohne = { starred: hoch(starred()), idle: hoch(eigene()), letzte: eigene().parentNode.lastElementChild == eigene() };
+            const vorher2 = lage();
+            box.QueryInterface(Ci.nsIMsgLocalMailFolder).addMessage("From - Thu Dec 31 10:00:00 2026\r\nFrom: Halo Test <halo@example.invalid>\r\nTo: Anna Beispiel <anna@example.invalid>\r\nSubject: Haengt\r\nDate: Thu, 31 Dec 2026 10:00:00 +0100\r\nMessage-ID: <halo-haengt2-" + Date.now() + "@example.invalid>\r\nX-Mozilla-Status: 0800\r\n\r\nText\r\n");
+            await bis(() => hoch(eigene()), "Outbox im eigenen Abschnitt nach rund 10 s", 15000); await ruhig(600);
+            out.ohne.lage = lage() == vorher2;
+            out.ohne.gefunden = a3.folderPane.getRowForFolder(box.URI) == eigene();
             return out;
           } finally {
             leeren(); if (zuvor) a3.displayFolder(zuvor);
-            if (!modi.includes("smart")) { a3.folderPane.activeModes = modi; await ruhig(300); }
+            a3.folderPane.activeModes = modi; await ruhig(300);
           }""")
-        ok = (res.get("platz", 0) > 0 and res.get("letzte") and res.get("tasten") is False and res.get("frueh") is False
+        o = res.get("ohne") or {}
+        ok = (o.get("starred") and o.get("idle") is False and o.get("letzte") and o.get("lage") and o.get("gefunden")
+              and res.get("platz", 0) > 0 and res.get("letzte") and res.get("tasten") is False and res.get("frueh") is False
               and res.get("lageFrueh") and res.get("tasten2") and res.get("lageDa") and res.get("lokal") == 0
               and res.get("gewaehlt") and res.get("lageWeg") and res.get("lokalUnten"))
         return ok, f"{res}"

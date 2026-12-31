@@ -627,9 +627,10 @@ class EnhancerMailkarten {
   // (nur leere Standardordner) – POP3-Konten mit globalem Posteingang,
   // Archive oder Filterziele dort bleiben sichtbar. Der eigene Suchordner
   // zählt nicht – er behält nach einer Suche die Trefferzahl; gespeicherte
-  // Suchen des Nutzers zählen weiter
+  // Suchen des Nutzers zählen weiter. Der Postausgang allein zählt nicht, er
+  // steht unter den Favoriten (outboxStep)
   localIsEmpty(root) {
-    return !root || root.subFolders.every(f => this.isSearchFolder(f) || this.isStarredFolder(f) || this.isScheduledFolder(f) || (!f.hasSubFolders && f.getTotalMessages(false) == 0));
+    return !root || root.subFolders.every(f => this.isSearchFolder(f) || this.isStarredFolder(f) || this.isScheduledFolder(f) || (!f.hasSubFolders && (f.getTotalMessages(false) == 0 || !!(f.flags & Ci.nsMsgFolderFlags.Queue))));
   }
 
   isSearchFolder(folder) {

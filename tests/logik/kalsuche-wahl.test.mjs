@@ -117,3 +117,44 @@ test("Nachladen beim Rollen: nur am Rand; oben bleibt die Stelle beim Lesen steh
   assert.equal(st.ext.after, 100);
   assert.equal(st.growing, false);
 });
+
+test("Treffer wählen: die Markierung wandert, der Termin wird in der Ansicht angesprungen ausgewählt", async () => {
+  const u = umgebung();
+  const a = ansicht(10, 20), alt = element(), row = element();
+  alt.attrs.selected = "";
+  const args = [];
+  a.view.setSelectedItems = (...x) => args.push(x);
+  row.__mcItem = { hashId: "h", startDate: a.zeit(12) };
+  await u.CalSearch.select({ document: { querySelectorAll: () => [alt] }, currentView: () => a.view }, row);
+  assert.equal("selected" in alt.attrs, false);
+  assert.equal("selected" in row.attrs, true);
+  assert.deepEqual(args.map(([items, tell]) => [items.length, tell]), [[1, true]]);
+});
+
+test("Suchbegriff: ein neuer Begriff verwirft auch die Erweiterung beim Rollen", () => {
+  const u = umgebung();
+  u.CalSearch.set(u.w, "a");
+  const st = u.CalSearch.state(u.w);
+  st.ext = { before: 1, after: 1 };
+  u.CalSearch.set(u.w, "ab");
+  assert.equal(st.ext, null);
+});
+
+test("Nachladen beim Rollen: unten ohne Sprung, bei verborgenem Bereich gar nicht", () => {
+  const u = umgebung();
+  const sorted = Array.from({ length: 1000 }, (_, i) => ({ key: 20260101 + i }));
+  const list = { scrollHeight: 1000 };
+  u.panel.querySelector = () => list;
+  Object.assign(u.panel, { clientHeight: 500, scrollHeight: 2000, scrollTop: 1500 });
+  const st = u.CalSearch.state(u.w);
+  Object.assign(st, { sorted, sortedDay: sorted[500].key, win: { from: 400, to: 600 } });
+  let n = 0;
+  u.CalSearch.render = () => { n++; list.scrollHeight = 1600; };
+  u.panel.hidden = true;
+  u.CalSearch.grow(u.w);
+  assert.equal(n, 0);
+  u.panel.hidden = false;
+  u.CalSearch.grow(u.w);
+  assert.equal(n, 1);
+  assert.equal(u.panel.scrollTop, 1500);
+});

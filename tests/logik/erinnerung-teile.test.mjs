@@ -17,7 +17,8 @@ test("Zeitpunkt: nativeTime in ms; ganztägig und schwebend in der Zone des Nutz
   const { AlarmAlerts: AA } = umgebung(cal);
   const gefragt = [];
   const mit = (isDate, timezone) => ({ isDate, timezone, nativeTime: 1000,
-    getInTimezone(z) { gefragt.push(z); return { isDate: true, nativeTime: 5_000_000 }; } });
+    getInTimezone(z) { gefragt.push(z); return (zonenzeit = { isDate: true, nativeTime: 5_000_000 }); } });
+  let zonenzeit;
   datum = mit(false, { isFloating: false });
   assert.equal(AA.alarmMs({}, {}), 1);
   assert.equal(gefragt.length, 0);
@@ -25,6 +26,8 @@ test("Zeitpunkt: nativeTime in ms; ganztägig und schwebend in der Zone des Nutz
   assert.equal(AA.alarmMs({}, {}), 5000);
   datum = mit(false, { isFloating: true });
   assert.equal(AA.alarmMs({}, {}), 5000);
+  // als Zeitpunkt, nicht als reines Datum
+  assert.equal(zonenzeit.isDate, false);
   assert.deepEqual(gefragt, [zone, zone]);
   datum = null;
   assert.equal(AA.alarmMs({}, {}), null);
@@ -56,7 +59,7 @@ test("Stand des Vorkommens: gelöscht → null; Ausnahme oder Treffer im Bereich
   const rid = zeit(false, 3);
   const serie = info => ({ recurrenceInfo: { getOccurrenceFor: () => "vorkommen", ...info } });
   assert.equal(await AA.current(kalender(serie({ getExceptionFor: () => ({}) })), { id: "x", recurrenceId: rid }), "vorkommen");
-  assert.equal(await AA.current(kalender(serie({ getOccurrences: () => [{ recurrenceId: zeit(false, 3) }] })), { id: "x", recurrenceId: rid }), "vorkommen");
+  assert.equal(await AA.current(kalender(serie({ getOccurrences: (von, bis, max) => (assert.equal(max, 0), [{ recurrenceId: zeit(false, 3) }]) })), { id: "x", recurrenceId: rid }), "vorkommen");
   assert.deepEqual(dauer, ["-PT1S", "PT1S"]);
   dauer.length = 0;
   assert.equal(await AA.current(kalender(serie({ getOccurrences: () => [{ recurrenceId: zeit(true, 4) }] })), { id: "x", recurrenceId: zeit(true, 3) }), null);

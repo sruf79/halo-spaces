@@ -5,7 +5,6 @@ import assert from "node:assert/strict";
 import vm from "node:vm";
 import { lade } from "./lader.mjs";
 import { fenster, el } from "./minidom.mjs";
-import { bekannterFehler } from "./bekannt.mjs";
 
 const welt = (opt = {}) => {
   const h = lade(opt);
@@ -59,16 +58,32 @@ const gespeicherteNotiz = ew => {
   return `<body${attrs}>${b.textContent}</body>`.replace(/^<body>(.+)<\/body>$/s, "$1");
 };
 
-bekannterFehler("Termin-Fenster: die gespeicherte Notiz enthält nur den eigenen Text, nichts vom Platzhalter", () => {
+test("Termin-Fenster: die gespeicherte Notiz enthält nur den eigenen Text, nichts vom Platzhalter", () => {
   const { ew } = terminFenster(welt(), { notiz: "Unterlagen mitbringen" });
   assert.equal(gespeicherteNotiz(ew), "Unterlagen mitbringen");
 });
 
-bekannterFehler("Termin-Fenster: auch eine erst im Fenster getippte Notiz wird ohne den Platzhalter gespeichert", () => {
+test("Termin-Fenster: auch eine erst im Fenster getippte Notiz wird ohne den Platzhalter gespeichert", () => {
   const { ew } = terminFenster(welt());
   ew.document.body.append("Neu getippt");
   ew.document.body.feuere("input");
   assert.equal(gespeicherteNotiz(ew), "Neu getippt");
+});
+
+test("Termin-Fenster: Platzhalter nur in der leeren Notiz, auch nach dem Leeren wieder; ein Bild zählt als Inhalt", () => {
+  const { ew } = terminFenster(welt());
+  const root = ew.document.documentElement, b = ew.document.body;
+  assert.equal(root.style.getPropertyValue("--mc-placeholder"), '"Add Notes or URL"');
+  assert.equal(root.classList.contains("mc-empty"), true);
+  b.replaceChildren("Text");
+  b.feuere("input");
+  assert.equal(root.classList.contains("mc-empty"), false);
+  b.replaceChildren(el(ew.document, "img"));
+  b.feuere("input");
+  assert.equal(root.classList.contains("mc-empty"), false);
+  b.replaceChildren();
+  b.feuere("input");
+  assert.equal(root.classList.contains("mc-empty"), true);
 });
 
 test("Termin-Fenster: „Add Invitees“ nennt die Eingeladenen ohne den Organisator und öffnet Thunderbirds Fenster", () => {
@@ -199,7 +214,7 @@ test("Einladung: „You“ an der eigenen Zeile, deren Stand aus der Einladung k
   assert.equal(e.zeile("anna@example.org").querySelector(".mc-inv-mail").textContent, "anna@example.org");
 });
 
-bekannterFehler("Einladung an zwei eigene Adressen: jede Zeile zeigt ihren eigenen Stand, nicht den der antwortenden", () => {
+test("Einladung an zwei eigene Adressen: jede Zeile zeigt ihren eigenen Stand, nicht den der antwortenden", () => {
   const e = einladung({ konten: ["ich@example.org", "privat@example.org"], stand: "ACCEPTED", weitere: [person("privat@example.org", "Ich privat", "DECLINED")] });
   assert.equal(e.stat("ich@example.org"), "ACCEPTED");
   assert.equal(e.stat("privat@example.org"), "DECLINED");

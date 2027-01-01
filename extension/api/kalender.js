@@ -2038,8 +2038,12 @@ function appleEventLayout(win) {
     if (!b) {
       return;
     }
-    b.setAttribute("data-mc-placeholder", tr("Add Notes or URL"));
-    const update = () => b.classList.toggle("mc-empty", !b.textContent.trim() && !b.querySelector("img"));
+    // Text und Merkmal am Element <html>, nie am <body>: dessen Attribute gibt der Editor beim Speichern mit aus,
+    // Thunderbird entfernt nur ein nacktes <body>, und der Platzhalter stand samt Hülle in der gespeicherten Notiz
+    // (auch beim Kalenderserver und in Einladungen)
+    const root = desc.contentDocument.documentElement;
+    root.style.setProperty("--mc-placeholder", JSON.stringify(tr("Add Notes or URL")));
+    const update = () => root.classList.toggle("mc-empty", !b.textContent.trim() && !b.querySelector("img"));
     update();
     if (!b.__mcPlaceholder) {
       b.__mcPlaceholder = true;

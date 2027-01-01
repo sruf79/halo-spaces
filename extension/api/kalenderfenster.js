@@ -3784,7 +3784,7 @@ class EnhancerKalender {
         }
         // Zeichen nur, wo die Einladung einen Stand trägt (nicht beim Organisator ohne Teilnahme)
         const icon = lab.querySelector(":scope > .itip-icon");
-        const stat = self && dlg.attendee ? partstat() : icon?.getAttribute("partstat") || "NEEDS-ACTION";
+        const stat = id == myId && dlg.attendee ? partstat() : icon?.getAttribute("partstat") || "NEEDS-ACTION";
         const known = !(isOrg && !item.getAttendees().some(a => a.id.toLowerCase() == id));
         st.hidden = !known;
         if (st.dataset.st != stat) {

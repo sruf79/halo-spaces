@@ -22,10 +22,10 @@ body {
 }
 
 /* Termin wie Apple Kalender: leere Notiz zeigt „Add Notes or URL“ (Klasse und
-   Text setzt die Erweiterung, appleEventLayout), in den Werten von
+   Text setzt die Erweiterung am Element <html>, appleEventLayout: am <body> landeten sie in der gespeicherten Notiz), in den Werten von
    --mt-text-tertiary wie die Platzhalter der Karten darüber */
-body.mc-empty::before {
-  content: attr(data-mc-placeholder);
+:root.mc-empty > body::before {
+  content: var(--mc-placeholder, "");
   position: absolute;
   pointer-events: none;
   color: light-dark(#8E8E93, #7C7C80);

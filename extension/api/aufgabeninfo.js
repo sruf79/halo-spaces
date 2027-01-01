@@ -1424,7 +1424,7 @@ function hookTaskInfo(win, restorers, solo = null) {
         off: () => false,
       };
       const edit = inlineDateEdit(win, dateIo);
-      const mini = miniMonthPopover(win, edit, dateIo);
+      const mini = miniMonthPopover(win, edit, dateIo, null, true);
       const wrap = el("span", "mc-ti-dates");
       wrap.append(edit.box);
       if (!isDate) {

@@ -3224,7 +3224,7 @@ function inlineDateEdit(win, io) {
 // Monate grau, heute rot, der gewählte Tag grau hinterlegt. Er nimmt nie den
 // Fokus – Tippen im Datum geht weiter und blättert mit; Klick auf einen Tag
 // übernimmt ihn und schließt
-function miniMonthPopover(win, edit, io, host = null) {
+function miniMonthPopover(win, edit, io, host = null, enterSaves = false) {
   const doc = win.document, X = "http://www.w3.org/1999/xhtml";
   const h = (tag, cls, ...kids) => {
     const n = doc.createElementNS(X, tag);
@@ -3373,7 +3373,8 @@ function miniMonthPopover(win, edit, io, host = null) {
       event.stopPropagation();
       return;
     }
-    if ((event.key == "Escape" || event.key == "Enter") && open()) {
+    // (enterSaves: die Eingabetaste geht weiter an den Aufrufer, der speichert und dabei auch den Kalender schließt)
+    if ((event.key == "Escape" || (event.key == "Enter" && !enterSaves)) && open()) {
       edit.commit();
       panel.hidePopup();
       event.preventDefault();
@@ -3966,6 +3967,27 @@ const CalSearch = {
     row.focus();
     row.scrollIntoView?.({ block: "nearest" });
     this.select(w, row);
+    this.keepFocus(w, row);
+  },
+
+  // Ein gewählter Termin nimmt sich in der Ansicht selbst den Fokus, nach einem Wechsel der Woche auch verspätet, und
+  // mit seinem Kasten geht der Fokus beim Neuzeichnen ganz verloren: die Tastatur bleibt in der Trefferliste
+  keepFocus(w, row) {
+    const end = Date.now() + 1500, mine = this.state(w).keep = {};
+    const stop = () => { mine.off = true; };
+    w.addEventListener("mousedown", stop, { capture: true, once: true });
+    const check = () => {
+      if (mine.off || this.state(w).keep !== mine || !row.isConnected || !row.hasAttribute("selected") || Date.now() > end) {
+        w.removeEventListener("mousedown", stop, true);
+        return;
+      }
+      const active = w.document.activeElement;
+      if (!active || active == w.document.body || active.localName == "calendar-event-box") {
+        row.focus();
+      }
+      w.setTimeout(check, 30);
+    };
+    check();
   },
 
   // Termin öffnen wie der Doppelklick

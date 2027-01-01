@@ -194,7 +194,14 @@ function hookTaskCards(win, restorers) {
       const same = now.length == cards.length + (withRow ? 1 : 0) && cards.every((c, i) => now[i] == c) &&
         (!withRow || (last.classList.contains("mc-tc-new") && !last.hasAttribute("data-editing")));
       if (!same) {
-        list.replaceChildren(...cards, ...(withRow ? [newTaskRow()] : []));
+        // (nur tauschen, was sich geändert hat: ein voller Austausch aller Karten setzte eine gescrollte Liste nach oben)
+        const want = [...cards, ...(withRow ? [newTaskRow()] : [])], keep = new Set(want);
+        for (const child of now) {
+          if (!keep.has(child)) {
+            child.remove();
+          }
+        }
+        want.forEach((child, i) => list.children[i] != child && list.insertBefore(child, list.children[i] || null));
       }
     }
     list.toggleAttribute("data-focused", doc.activeElement == tree);
@@ -472,12 +479,19 @@ function hookTaskCards(win, restorers) {
     };
     wrapped.push([name, orig]);
   }
+  let shownTask = null; // hashId der Aufgabe, zu der zuletzt gerollt wurde
   const onSelect = () => {
     const sel = tree.view?.selection;
     for (const card of list.querySelectorAll(".mc-tc[data-index]")) {
       card.toggleAttribute("aria-selected", !!sel?.isSelected(+card.dataset.index));
     }
-    list.querySelector(`.mc-tc[data-index="${tree.currentIndex}"]`)?.scrollIntoView({ block: "nearest" });
+    // (nur zu einer neu gewählten Karte rollen: Thunderbird meldet die Auswahl auch nach jeder Änderung einer
+    // beliebigen Aufgabe, die gescrollte Liste spränge sonst zur gewählten zurück)
+    const current = tree.currentTask?.hashId ?? null;
+    if (current && current != shownTask) { // (beim Neuaufbau ist kurz nichts gewählt)
+      shownTask = current;
+      list.querySelector(`.mc-tc[data-index="${tree.currentIndex}"]`)?.scrollIntoView({ block: "nearest" });
+    }
   };
   const onFocus = () => list.toggleAttribute("data-focused", doc.activeElement == tree);
   tree.addEventListener("select", onSelect);

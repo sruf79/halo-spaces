@@ -5853,10 +5853,139 @@ addon-list[mc-one] addon-card > .addon.card {
   opacity: 1 !important;
 }
 
+/* Themes als Kacheln wie Hell/Dunkel/Auto unter Appearance (E39): Vorschau 118 × 76, Abstand 26, Name darunter,
+   gewählt halbfett mit Ring 2,5 px in der Systemfarbe bei 2,5 px Abstand */
+addon-list[mc-tiles] > section[section] {
+  display: flex !important;
+  flex-flow: row wrap !important;
+  align-items: flex-start !important;
+  gap: 26px !important;
+  padding: 6px !important;
+}
+
+addon-list[mc-tiles] addon-card {
+  display: block !important;
+  width: 118px !important;
+}
+
+addon-list[mc-tiles] addon-card > .addon.card {
+  position: relative !important;
+  overflow: visible !important;
+  margin: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  --card-padding: 0px !important;
+  --card-padding-block: 0px !important;
+  --card-padding-block-end: 0px !important;
+  --card-padding-inline: 0px !important;
+  --card-cover-image-padding: 0px !important;
+  --card-gap-article: 8px !important;
+}
+
+addon-list[mc-tiles] theme-preview {
+  display: block !important;
+  width: 118px !important;
+  height: 76px !important;
+  border-radius: 8px !important;
+  outline-offset: 2.5px !important;
+  cursor: pointer;
+}
+
+addon-list[mc-tiles] .card[active="true"] theme-preview {
+  outline: 2.5px solid AccentColor !important;
+}
+
+addon-list[mc-tiles] .card:not([active="true"]) theme-preview {
+  outline: none !important;
+}
+
+addon-list[mc-tiles] theme-preview:focus-visible {
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--mt-accent) 40%, transparent) !important;
+}
+
+addon-list[mc-tiles] .card[active="true"] theme-preview:focus-visible {
+  box-shadow: 0 0 0 8px color-mix(in srgb, var(--mt-accent) 40%, transparent) !important;
+}
+
+addon-list[mc-tiles] addon-card .card-heading-image,
+addon-list[mc-tiles] .mc-theme-blank {
+  display: block;
+  width: 118px !important;
+  height: 76px !important;
+  aspect-ratio: auto !important;
+  object-fit: cover !important;
+  margin: 0 !important;
+  border-radius: 8px !important;
+  box-shadow: var(--mt-pict-edge) !important;
+}
+
+addon-list[mc-tiles] .mc-theme-blank {
+  background: linear-gradient(var(--mc-frame, var(--mt-control)) 0 18px,
+    var(--mc-toolbar, color-mix(in srgb, var(--mt-text) 3.5%, var(--mt-window))) 18px);
+}
+
+addon-list[mc-tiles] theme-preview:has(img) > .mc-theme-blank {
+  display: none;
+}
+
+addon-list[mc-tiles] .addon-card-collapsed {
+  display: block !important;
+}
+
+addon-list[mc-tiles] addon-card .card-contents {
+  width: 118px !important;
+  margin: 0 !important;
+}
+
+addon-list[mc-tiles] .addon-name-container {
+  margin: 0 !important;
+}
+
+addon-list[mc-tiles] :is(.addon-name-container > :not(.addon-name, .more-options-button), .addon-description,
+  .card-heading-icon, .native-theme-checkbox-list) {
+  display: none !important;
+}
+
+addon-list[mc-tiles] addon-card .addon-name {
+  flex: 1;
+  min-width: 0;
+  margin: 0 !important;
+  overflow: hidden;
+  text-align: center;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: calc(13px * var(--mt-font-scale, 1)) !important;
+  font-weight: 400 !important;
+  line-height: 18px !important;
+}
+
+addon-list[mc-tiles] addon-card .card[active="true"] .addon-name {
+  font-weight: 600 !important;
+}
+
+addon-list[mc-tiles] addon-card .addon-name-link {
+  color: var(--mt-text) !important;
+}
+
+/* „…“ in der oberen rechten Ecke: beim Überfahren, bei Tastaturfokus und bei offenem Menü, bei Dichte Touch immer */
+addon-list[mc-tiles] addon-card .more-options-button {
+  position: absolute !important;
+  top: 3px;
+  right: 3px;
+  opacity: 0;
+}
+
+addon-list[mc-tiles] addon-card:is(:hover, :has(:focus-visible), [panelopen]) .more-options-button,
+addon-list[mc-tiles][mc-touch] addon-card .more-options-button,
+:root[uidensity="touch"] addon-list[mc-tiles] addon-card .more-options-button {
+  opacity: 1;
+}
+
 /* Vorschau der Themes wie die Bilder der Darstellung in den Einstellungen:
    abgerundetes Bild (8 px) mit feiner Kante, 12 px eingerückt in der Karte
    statt randlos mit Strich darunter (Seltene Symbole Teil 2, 15.11.2026) */
-addon-card .card-heading-image {
+addon-card .card-heading-image,
+addon-list[mc-tiles] .mc-theme-blank {
   --mt-pict-edge: 0 0 0 .5px rgba(0, 0, 0, .18), 0 1px 2px rgba(0, 0, 0, .08);
   margin: 12px 12px 0 !important;
   border: none !important;
@@ -5865,7 +5994,8 @@ addon-card .card-heading-image {
 }
 
 @media (prefers-color-scheme: dark) {
-  addon-card .card-heading-image {
+  addon-card .card-heading-image,
+  addon-list[mc-tiles] .mc-theme-blank {
     --mt-pict-edge: 0 0 0 .5px rgba(255, 255, 255, .18);
   }
 }

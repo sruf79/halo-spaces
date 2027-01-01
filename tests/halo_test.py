@@ -31042,7 +31042,7 @@ def run_checks(m, version, profile, results):
                     and x["mid"] <= 1 and 4 <= x["under"] <= 12)
         vs = res.get("viewStyle")
         ok = ((vs == "fehlt" or (vs["h"] == 0 and vs["fieldset"] == "none")) and len(ts) == 6 and all(tile(x) for x in ts) and sum(1 for x in ts if x.get("sel") and x["id"].startswith("mcAppearance")) == 1
-              and bool(th) and all(x["rad"] == "8px" and x["bottom"] == "0px" and x["edge"] != "none" and x["inset"] >= 8 for x in th))
+              and bool(th) and all(x["rad"] == "8px" and x["bottom"] == "0px" and x["edge"] != "none" and x["inset"] == 0 and x["w"] == 118 for x in th))
         return ok, f"{res}"
     check("Einstellungen: Bilder der Darstellung (Unterhaltungen, Hell/Dunkel/Auto) als halo-Fenster 118×76 ohne Kasten, ohne Wahl Karten/Tabelle, "
           "Wahl als Ring in der Systemfarbe, Name darunter, gewählt halbfett; Theme-Vorschau unter Add-ons abgerundet mit feiner Kante", appearance_pictures, results)
@@ -39476,10 +39476,10 @@ Neu
             await ruhig(800);
             const aw = ad.defaultView; const cs = e => aw.getComputedStyle(e); const R = e => e.getBoundingClientRect();
             const probe = v => { const p = ad.createElement("div"); p.style.backgroundColor = v; ad.body.append(p); const c = cs(p).backgroundColor; p.remove(); return c; };
-            const ctl = probe("var(--mt-control)");
+            const ctl = probe("var(--mt-control)"), tile = probe("color-mix(in srgb, var(--mt-window) 88%, transparent)");
             out[k] = [...ad.querySelectorAll("moz-button")].map(h => [h, h.shadowRoot?.querySelector('[part~="button"]')]).filter(([h, b]) => b && R(b).width)
               .map(([h, b]) => [h.closest("addon-card") ? (h.matches(".more-options-button") ? "karte-symbol" : "karte-text") : "kopf",
-                                Math.round(R(b).height * 10) / 10, cs(b).borderTopLeftRadius, cs(b).backgroundColor == ctl ? "fläche" : cs(b).backgroundColor]);
+                                Math.round(R(b).height * 10) / 10, cs(b).borderTopLeftRadius, cs(b).backgroundColor == ctl ? "fläche" : k == "theme" && cs(b).backgroundColor == tile ? "kachel" : cs(b).backgroundColor]);
             // Zurück-Knopf nur mit einem Pfeil: Thunderbird malt ihn zusätzlich als Hintergrund des Knopfs (GitHub #55).
             // In der Ansicht des Add-ons und seinen Einstellungen: ohne das Bild im Knopf bleibt die Fläche leer
             // (Bildpunkte innerhalb der Kapsel, die deutlich von der Knopffläche abweichen), mit Bild genau ein Pfeil
@@ -39509,12 +39509,111 @@ Neu
         back = res.pop("back", None) or {}
         # Kopfknöpfe 30 px wie das Suchfeld daneben (Felder und Knöpfe 30 px, E28)
         want = {"kopf": [30, "999px", "fläche"], "karte-text": [30, "999px", "fläche"], "karte-symbol": [24, "50%", "rgba(0, 0, 0, 0)"]}
-        ok = all(res.get(k) for k in ("list", "theme", "detail", "pref")) and any(b[0] == "karte-text" for b in res["theme"]) \
-            and all(abs(b[1] - want[b[0]][0]) <= 0.5 and b[2:] == want[b[0]][1:] for v in res.values() for b in v) and set(back) == {"detail", "pref"} \
+        themes = res.get("theme") or []
+        want_theme = dict(want, **{"karte-symbol": [24, "50%", "kachel"]})
+        ok = all(res.get(k) for k in ("list", "theme", "detail", "pref")) and any(b[0] == "karte-symbol" for b in themes) \
+            and not any(b[0] == "karte-text" for b in themes) \
+            and all(abs(b[1] - w_[b[0]][0]) <= 0.5 and b[2:] == w_[b[0]][1:]
+                    for k, v in res.items() for w_ in [want_theme if k == "theme" else want] for b in v) and set(back) == {"detail", "pref"} \
             and all(v["bg"] == "none" and v["mit"] > 0 and v["ohne"] == 0 for v in back.values())
         return ok, f"{res} zurück={back}"
-    check("Add-ons: Knöpfe in Liste, Themes, Detail und halo-Einstellungen – Textknöpfe („Enable“) und Kopfknöpfe als 30-px-Kapsel mit Fläche, „…“ in der Karte 24 px rund ohne Fläche, Zurück mit nur einem Pfeil (auch in den Einstellungen des Add-ons)",
+    check("Add-ons: Knöpfe in Liste, Themes, Detail und halo-Einstellungen – Textknöpfe und Kopfknöpfe als 30-px-Kapsel mit Fläche, „…“ in der Karte 24 px rund ohne Fläche (auf der Theme-Kachel mit Fläche, ohne „Enable“), Zurück mit nur einem Pfeil (auch in den Einstellungen des Add-ons)",
           addons_buttons, results)
+
+    def addons_theme_tiles():
+        # Themes als Kacheln (E39, Festlegungen des designers 23.12.2026): 118 × 76 mit Abstand 26 und Name darunter, genau
+        # ein Ring am gewählten; Klick bzw. Eingabetaste schaltet das Theme ein, „…“ und rechte Maustaste öffnen das Menü,
+        # ohne einzuschalten; ein Theme ohne Vorschaubild zeigt ein kleines Fenster in seinen Farben
+        res = m.js(r'''
+          const { AddonManager } = ChromeUtils.importESModule("resource://gre/modules/AddonManager.sys.mjs");
+          const THEMES = { auto: "default-theme@mozilla.org", light: "thunderbird-compact-light@mozilla.org", dark: "thunderbird-compact-dark@mozilla.org" };
+          const active = async () => (await AddonManager.getAddonsByTypes(["theme"])).find(a => a.isActive)?.id;
+          const before = await active(), out = {};
+          let temp = null;
+          try {
+            await (await AddonManager.getAddonByID(THEMES.auto)).enable();
+            const dir = PathUtils.join(PathUtils.profileDir, "halo-tile-test");
+            await IOUtils.makeDirectory(dir, { ignoreExisting: true });
+            await IOUtils.writeUTF8(PathUtils.join(dir, "manifest.json"), JSON.stringify({ manifest_version: 2, name: "Halo Kacheltest", version: "1.0",
+              browser_specific_settings: { gecko: { id: "halo-tile-test@example.invalid" } }, theme: { colors: { frame: "#c80000", toolbar: "#0000c8" } } }));
+            const file = Cc["@mozilla.org/file/local;1"].createInstance(Ci.nsIFile); file.initWithPath(dir);
+            temp = await AddonManager.installTemporaryAddon(file);
+            await (await AddonManager.getAddonByID(THEMES.auto)).enable();
+            w.resizeTo(1400, 900);
+            w.openAddonsMgr("addons://list/theme");
+            const ad = await bis(() => { const x = tm.currentTabInfo.browser?.contentDocument;
+              return x?.querySelector(`addon-card[addon-id="${temp.id}"] .mc-theme-blank`) && x.querySelector("addon-card img.card-heading-image")
+                && x.querySelector(`addon-card[addon-id="${THEMES.light}"] theme-preview[role]`) && x; }, "Theme-Kacheln", 8000);
+            await ruhig(800);
+            const aw = ad.defaultView, cs = e => aw.getComputedStyle(e), R = e => e.getBoundingClientRect();
+            const card = id => ad.querySelector(`addon-card[addon-id="${id}"]`);
+            const preview = id => card(id).querySelector("theme-preview");
+            const state = () => [...ad.querySelectorAll("addon-list addon-card")].filter(c => R(c).height).map(c => {
+              const p = c.querySelector("theme-preview"), pic = p.querySelector("img") || p.querySelector(".mc-theme-blank"), n = c.querySelector(".addon-name");
+              const b = R(p), nb = R(n), ps = cs(p);
+              return { id: c.getAttribute("addon-id"), x: b.left, y: b.top, w: Math.round(R(pic).width), h: Math.round(R(pic).height),
+                       ring: ps.outlineStyle == "solid" ? [parseFloat(ps.outlineWidth), parseFloat(ps.outlineOffset)] : null,
+                       role: p.getAttribute("role"), label: p.getAttribute("aria-label") == c.addon.name, pressed: p.getAttribute("aria-pressed"),
+                       weight: cs(n).fontWeight, under: Math.round(nb.top - b.bottom), mid: Math.round(Math.abs((nb.left + nb.right - b.left - b.right) / 2)),
+                       enable: [...c.querySelectorAll(".theme-enable-button")].some(e => R(e).width > 0) };
+            });
+            out.start = state();
+            out.heads = [...ad.querySelectorAll("addon-list h2, addon-list > moz-card")].length;
+            const blank = card(temp.id).querySelector(".mc-theme-blank");
+            await until(() => blank.style.getPropertyValue("--mc-frame"), 4000);
+            out.blank = cs(blank).backgroundImage;
+            const more = card(THEMES.light).querySelector(".more-options-button");
+            const dots = () => cs(more).opacity;
+            const panel = card(THEMES.light).querySelector("panel-list");
+            out.rest = dots();
+            InspectorUtils.addPseudoClassLock(card(THEMES.light), ":hover");
+            out.hover = dots();
+            InspectorUtils.removePseudoClassLock(card(THEMES.light), ":hover");
+            more.click();
+            out.menu = !!(await until(() => panel.open, 4000));
+            await ruhig(300);
+            out.menuActive = await active();
+            panel.hide(); await ruhig(300);
+            preview(THEMES.light).dispatchEvent(new aw.MouseEvent("contextmenu", { bubbles: true, cancelable: true, button: 2 }));
+            out.context = !!(await until(() => panel.open, 4000));
+            await ruhig(300);
+            out.contextActive = await active();
+            panel.hide(); await ruhig(300);
+            preview(THEMES.light).click();
+            await until(() => preview(THEMES.light).getAttribute("aria-pressed") == "true", 8000);
+            await ruhig(800);
+            out.clicked = { id: await active(), view: aw.gViewController.currentViewId, tiles: state() };
+            preview(THEMES.dark).dispatchEvent(new aw.KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+            await until(() => preview(THEMES.dark).getAttribute("aria-pressed") == "true", 8000);
+            await ruhig(800);
+            out.key = { id: await active(), tiles: state() };
+          } finally {
+            if (before) await (await AddonManager.getAddonByID(before))?.enable();
+            await temp?.uninstall();
+            if (tm.currentTabInfo.browser?.currentURI?.spec == "about:addons") tm.closeTab(tm.currentTabInfo);
+            await ruhig(300);
+          }
+          return out;''')
+        light, dark = "thunderbird-compact-light@mozilla.org", "thunderbird-compact-dark@mozilla.org"
+        def tiles(t, chosen):
+            order = [x["id"] for x in res["start"]]
+            row = [x for x in t if abs(x["y"] - t[0]["y"]) < 1]
+            gaps = [round(b["x"] - a["x"] - 118) for a, b in zip(row, row[1:])]
+            return ([x["id"] for x in t] == order and len(t) >= 4 and bool(gaps) and all(g == 26 for g in gaps)
+                    and all(x["w"] == 118 and x["h"] == 76 and x["role"] == "button" and x["label"] and not x["enable"]
+                            and 4 <= x["under"] <= 12 and x["mid"] <= 1 for x in t)
+                    and [x["id"] for x in t if x["ring"]] == [chosen]
+                    and all(x["ring"] in (None, [2.5, 2.5]) and x["pressed"] == ("true" if x["id"] == chosen else "false")
+                            and x["weight"] == ("600" if x["id"] == chosen else "400") for x in t))
+        auto = "default-theme@mozilla.org"
+        ok = (tiles(res["start"], auto) and res["heads"] == 0 and "rgb(200, 0, 0)" in res["blank"] and "rgb(0, 0, 200)" in res["blank"]
+              and res["rest"] == "0" and res["hover"] == "1" and res["menu"] and res["menuActive"] == auto
+              and res["context"] and res["contextActive"] == auto
+              and res["clicked"]["id"] == light and res["clicked"]["view"] == "addons://list/theme" and tiles(res["clicked"]["tiles"], light)
+              and res["key"]["id"] == dark and tiles(res["key"]["tiles"], dark))
+        return ok, f"{res}"
+    check("Add-ons: Themes als Kacheln 118 × 76 mit Abstand 26, Name darunter, genau ein Ring am gewählten; Klick und Eingabetaste schalten ein, „…“ und rechte Maustaste öffnen nur das Menü",
+          addons_theme_tiles, results)
 
     def addons_one_list():
         # Eine Liste ohne „Enabled“/„Disabled“ (Maintainer 19.12.2026): zwei Test-Erweiterungen, die erste im Alphabet wird

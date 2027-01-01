@@ -300,6 +300,15 @@ addon-card .more-options-button::part(button):hover:active {
   box-shadow: var(--mt-btn-press-in, none) !important;
 }
 
+/* Theme-Kacheln: „…“ liegt auf dem Vorschaubild und braucht darum eine Fläche */
+addon-list[mc-tiles] addon-card .more-options-button::part(button) {
+  background-color: color-mix(in srgb, var(--mt-window) 88%, transparent) !important;
+}
+
+addon-list[mc-tiles] addon-card .more-options-button::part(button):hover {
+  background-color: var(--mt-window) !important;
+}
+
 /* Add-ons-Verwaltung: Symbolknöpfe im Seitenkopf (Zurück, Zahnrad, Lupe
    neben der Suche) als runde 30-px-Knöpfe mit der üblichen Knopffläche
    statt eckig ohne Fläche, so hoch wie das Suchfeld daneben; die Knöpfe in

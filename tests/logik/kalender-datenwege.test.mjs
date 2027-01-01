@@ -4,7 +4,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { lade } from "./lader.mjs";
-import { bekannterFehler } from "./bekannt.mjs";
 
 class El {
   constructor() { this.attrs = {}; this.children = []; this.hoerer = {}; this.dataset = {}; this.textContent = ""; this.state = "closed"; }
@@ -67,8 +66,8 @@ test("Endzeit: mit Alt+↓ und Eingabetaste gewählt, überschreibt eine angefan
 });
 
 // Klick ins Feld öffnet die Liste, „1“ getippt, dann doch eine Zeile angeklickt: die Wahl gilt zunächst, beim
-// Verlassen des Felds schreibt timeSegEdit aber noch die angefangene „1“ → Ende 01:00 statt 11:30
-bekannterFehler("Endzeit: nach einer angefangenen Ziffer angeklickte Zeile der Liste bleibt beim Verlassen des Felds", () => {
+// Verlassen des Felds darf die angefangene „1“ sie nicht überschreiben (Ende war dann 01:00 statt 11:30)
+test("Endzeit: nach einer angefangenen Ziffer angeklickte Zeile der Liste bleibt beim Verlassen des Felds", () => {
   const f = endzeit();
   f.box.sende("mousedown", { target: f.edit.segs[0] });
   f.taste("1");
@@ -77,14 +76,42 @@ bekannterFehler("Endzeit: nach einer angefangenen Ziffer angeklickte Zeile der L
   assert.deepEqual(f.uhr(), [11, 30]);
 });
 
-// dasselbe mit dem Mausrad: es zählt vom gespeicherten Wert weiter, die angefangene Ziffer überschreibt es danach
-bekannterFehler("Zeitfeld: nach einer angefangenen Ziffer mit dem Mausrad eingestellte Uhrzeit bleibt beim Verlassen des Felds", () => {
+// dasselbe mit dem Mausrad
+test("Zeitfeld: nach einer angefangenen Ziffer mit dem Mausrad eingestellte Uhrzeit bleibt beim Verlassen des Felds", () => {
   const f = endzeit();
   f.taste("1");
   f.box.sende("wheel", { deltaY: -1, deltaMode: 1, clientX: 10 });
   const eingestellt = f.uhr();
   f.verlassen();
   assert.deepEqual(f.uhr(), eingestellt);
+});
+
+// wie bei ↑/↓: das Mausrad zählt von dem weiter, was im Feld steht
+test("Zeitfeld: das Mausrad zählt nach einer angefangenen Ziffer vom gezeigten Wert weiter", () => {
+  const f = endzeit();
+  f.taste("1");
+  f.box.sende("wheel", { deltaY: -1, deltaMode: 1, clientX: 10 });
+  assert.deepEqual(f.uhr(), [2, 0]);
+});
+
+// die schon geltende Zeile angeklickt: keine Änderung, das Feld zeigt trotzdem wieder 10:00 statt der angefangenen 01:00
+test("Endzeit: Klick auf die Zeile mit Häkchen verwirft die angefangene Ziffer auch in der Anzeige", () => {
+  const f = endzeit();
+  f.box.sende("mousedown", { target: f.edit.segs[0] });
+  f.taste("1");
+  f.list.children[1].sende("command");
+  const text = () => f.box.children.map(c => c.textContent).join("");
+  assert.equal(text(), "10:00");
+  f.verlassen();
+  assert.deepEqual([text(), f.uhr()], ["10:00", [10, 0]]);
+});
+
+test("Zeitfeld: nach Wahl oder Mausrad gilt eine neu getippte Uhrzeit ganz normal", () => {
+  const f = endzeit();
+  f.box.sende("wheel", { deltaY: -1, deltaMode: 1, clientX: 10 });
+  f.taste("1");
+  f.taste("4");
+  assert.deepEqual(f.uhr(), [14, 0]);
 });
 
 const JETZT = new Date(2027, 0, 4, 8, 0);
@@ -95,12 +122,49 @@ test("Schnellfenster: Minuten bis 59 gelten genau wie getippt", () => {
   assert.deepEqual([r.title, r.start.getHours(), r.start.getMinutes()], ["Treffen", 10, 59]);
 });
 
-// „24:00“ und „25:00“ gelten als nicht erkannt, Minuten ab 60 laufen dagegen still in die nächste Stunde (10:75 → 11:15)
-bekannterFehler("Schnellfenster: eine Uhrzeit mit Minuten ab 60 wird nicht erkannt statt in die nächste Stunde zu rutschen", () => {
+// „24:00“ und „25:00“ gelten als nicht erkannt, Minuten ab 60 ebenso (früher still 10:75 → 11:15)
+test("Schnellfenster: eine Uhrzeit mit Minuten ab 60 wird nicht erkannt statt in die nächste Stunde zu rutschen", () => {
   const { parseNatural } = lade();
   for (const text of ["Treffen 10:75", "Treffen um 9:60", "Treffen 10:00-11:90"]) {
     assert.equal(parseNatural(text, JETZT).start, undefined, text);
   }
+});
+
+const ergebnis = text => {
+  const r = lade().parseNatural(text, JETZT), t = d => d && [d.getFullYear(), d.getMonth() + 1, d.getDate(), d.getHours(), d.getMinutes()];
+  return [r.title, t(r.start), r.allDay];
+};
+
+// früher zählte nur die Uhrzeit: Termin heute um 10:00, das Datum blieb im Titel stehen
+test("Schnellfenster: Datum in der Form 2026-12-31 gilt mit und ohne Uhrzeit", () => {
+  assert.deepEqual(ergebnis("Feier 2026-12-31 10:00"), ["Feier", [2026, 12, 31, 10, 0], false]);
+  assert.deepEqual(ergebnis("2027-02-03 10-12 Uhr Workshop"), ["Workshop", [2027, 2, 3, 10, 0], false]);
+  assert.deepEqual(ergebnis("Urlaub 2027-02-03"), ["Urlaub", [2027, 2, 3, 0, 0], true]);
+});
+
+test("Schnellfenster: ein Datum wie 2027-02-31 gibt es nicht, nichts wird erkannt", () => {
+  assert.deepEqual(ergebnis("Feier 2027-02-31 10:00"), ["Feier 2027-02-31 10:00", undefined, undefined]);
+});
+
+test("Schnellfenster: Nummern, die nur wie ein Datum aussehen, bleiben im Titel", () => {
+  for (const nr of ["2027-99-17", "4711-2027-02-03", "2027-02-03-5", "2026-27"]) {
+    assert.deepEqual(ergebnis(`Ticket ${nr} um 10:00`), [`Ticket ${nr}`, [2027, 1, 4, 10, 0], false], nr);
+  }
+});
+
+test("Schnellfenster: ein Datum wie 2027-02-03 neben einem anderen Tag, in Dateinamen und Pfaden bleibt im Titel", () => {
+  assert.deepEqual(ergebnis("Abgabe 17.10. Rechnung 2027-02-03"), ["Abgabe Rechnung 2027-02-03", [2027, 10, 17, 0, 0], true]);
+  assert.deepEqual(ergebnis("Abgabe 17. Oktober Rechnung 2027-02-03"), ["Abgabe Rechnung 2027-02-03", [2027, 10, 17, 0, 0], true]);
+  assert.deepEqual(ergebnis("Freitag Rechnung 2027-02-03"), ["Rechnung 2027-02-03", [2027, 1, 8, 0, 0], true]);
+  for (const text of ["Datei 2027-02-03.pdf", "Ordner/2027-02-03", "Scan_2027-02-03", "2027-02-03_Scan", "2027-02-03/Fotos", "v1.2027-02-03"]) {
+    assert.deepEqual(ergebnis(text), [text, undefined, undefined], text);
+  }
+});
+
+test("Schnellfenster: vor einem Datum wie 2027-02-03 gehört „am“ nach einer Zahl zur Uhrzeit, sonst zum Datum; ein Punkt am Satzende stört nicht", () => {
+  assert.deepEqual(ergebnis("Abflug 12:00 am 2027-02-03"), ["Abflug", [2027, 2, 3, 0, 0], false]);
+  assert.deepEqual(ergebnis("Feier am 2027-02-03 um 18 Uhr"), ["Feier", [2027, 2, 3, 18, 0], false]);
+  assert.deepEqual(ergebnis("Feier um 18 Uhr am 2027-02-03.")[1], [2027, 2, 3, 18, 0]);
 });
 
 // Serie mit einem Vorkommen in einem Attrappen-Fenster; antwort wie Thunderbirds Rückfrage (0 Abbrechen, 1 dieses, 3 alle)

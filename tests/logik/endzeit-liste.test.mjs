@@ -31,7 +31,7 @@ const hm = t => wallHM(t).map(x => String(x).padStart(2, "0")).join(":");
 
 function menue(io) {
   const doc = { createXULElement: () => new El(), querySelector: () => null, documentElement: new El() };
-  const edit = { box: new El(), pick() {} };
+  const edit = { box: new El(), pick() {}, drop() {} };
   const list = context.endTimeMenu({ document: doc }, edit, io);
   const taste = (key, extra = {}) => edit.box.sende("keydown", { key, target: {}, ...extra });
   return { list, edit, doc, taste, maus: () => edit.box.sende("mousedown") };

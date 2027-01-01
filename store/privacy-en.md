@@ -22,7 +22,7 @@ All settings mentioned here are in Thunderbird under Settings → halo.spaces.
 
 8. Say Thanks: the two buttons (PayPal, Buy Me a Coffee) open the chosen page in your default browser, and only when you click one. This is voluntary; halo.spaces itself sends no data to either service.
 
-Data stored locally (only in your Thunderbird profile): the logo cache, the last weather reading and place (if weather is on), the mailing lists you unsubscribed from, messages scheduled with Send Later until they are sent (encrypted messages stay encrypted), your halo.spaces settings, and – only if you turn on "Detailed log" – a debug log file that may contain sender addresses.
+Data stored locally (only in your Thunderbird profile): the logo cache, the last weather reading and place (if weather is on), the mailing lists you unsubscribed from, messages scheduled with Send Later until they are sent (encrypted messages stay encrypted), and your halo.spaces settings. halo.spaces also keeps a local error log (mail-cards-debug.log, about 200 KB at most) that may contain email addresses, folder names and other details from error messages. If you turn on "Detailed log", it records more, including sender addresses. halo.spaces never sends this file anywhere.
 
 macOS only, while "Show contact photos in the message list" is on: halo.spaces reads pictures from your local macOS Contacts database; macOS asks for permission once. Nothing leaves your computer.
 

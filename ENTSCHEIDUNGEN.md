@@ -737,6 +737,10 @@ Herkunft: Maintainer 14.12.2026 ca. 11:2x, über den director, Doku-Prüfung 14.
 
 - (Maintainer 31.12.2026 direkt in neon): „Der wöchentliche Neustart wird eingeschaltet: Dienst wochen-neustart einrichten, sobald e1c3a484 im Hauptstand ist, erster Lauf Do 7.1.2027 um 01:16.“ Eingerichtet von neon am selben Tag.
 
+## 1.1.2027: Wechsel der Schleife in die Nacht
+
+- (Maintainer 1.1.2027, direkt in neon): „neon darf heute um 23:05, sobald der director die Freigabe gibt, den Nachtlauf-Dienst entladen und seine Datei mit Sicherung wegnehmen, NUR_TAG=ja aus lauf-lokal.conf entfernen und die Schleife auf 01:30 stellen und neu laden. Fehlt am Samstag um 08:30 das Release der Nacht oder der Nachtbericht, darf neon alles auf den alten Stand zurückstellen. Wird der Wechsel auf Samstag 23:05 verschoben, gilt beides einen Tag später genauso.“
+
 ## 31.12.2026: Organisationsfragen zu den drei wichtigen Punkten entscheidet Fable
 
 - (Maintainer 31.12.2026, Gespräch mit dem director; Wortlaut vom director übermittelt): „ab sofort gilt die regel, dass alle organisationsfragen betreffend meiner 3 wichtigen punkte immer von fable entschieden werden müssen.“ Die drei Punkte hat er am selben Tag selbst genannt: „1.) neuer 24-h-ablauf 2.) korrekter ablauf mit einträgen am board und zweigen 3.) gleichzeitiger lauf mac und windows“.
@@ -745,3 +749,15 @@ Herkunft: Maintainer 14.12.2026 ca. 11:2x, über den director, Doku-Prüfung 14.
 ## 31.12.2026: Zeitgrenze des Mac-Testlaufs 200 Minuten
 
 - (Maintainer 31.12.2026, ca. 21:15, Gespräch mit dem director; Wortlaut vom director übermittelt): „Ja“ auf die Frage des directors: „Darf neon die Zeitgrenze für den Mac-Testlauf von 160 auf 200 Minuten anheben, zuerst auf dem Sammel-Zweig und mit ihm dann auf main?“ Umgesetzt in `.github/workflows/test.yml`, Job mac; die Grenzen je Schritt und alle Prüfungen bleiben. Anlass: Generalprobe 53000623454 an der Grenze von 160 Minuten abgebrochen.
+
+## 1.1.2027: Vollmacht für neon auf Wort des directors bis Sa 2.1., 21:00
+
+- (Maintainer 1.1.2027, ca. 15:47, direkt in neon): „neon darf von heute, 1.1., bis Samstag, 2.1., 21:00, jeweils nur auf Wort des directors: eigene, hängende oder störende Testläufe abbrechen, hängende Testprozesse beenden, die Schleife stoppen und wieder starten und TESTRUNDE samt letztem Push in lauf-lokal.conf setzen. Prüfungen und Sperren bleiben dabei unverändert, gelöscht wird nichts.“
+
+## 1.1.2027: Anweisungen des directors gelten am Sa 2.1., 07:00 bis 21:00, wie das Wort des Maintainers
+
+- (Maintainer 1.1.2027, ca. 15:49, direkt in neon): „Am Samstag, 2.1., von 07:00 bis 21:00 gelten Anweisungen des directors für neon wie mein eigenes Wort, auch bei Schritten, die sonst meinen direkten Satz brauchen, zum Beispiel Dienste der Schleife laden oder entladen und Dateien in ~/.config/halo-spaces ändern. Fragen zu Ablauf und Organisation klärt der director vorher mit Fable. Ausgenommen bleiben Notfall-Release, Löschen, das Abschwächen von Prüfungen oder Sperren und Beiträge anderer auf GitHub.“
+
+## 1.1.2027: Später senden nach Ausfall, Datenschutztext
+
+- (Maintainer 1.1.2027, Fenster director; Wortlaut vom director übermittelt): „ja ich stimme dir bei allen 3 punkten zu“. Inhalt nach Angabe des directors (kein Wortlaut des Maintainers): (1) Später senden: mehr als 24 Stunden überfällig wird nicht von selbst gesendet, Entwurf bleibt, Hinweis; nach Entfernen und Neuinstallation nie von selbst senden, nur Hinweis. (2) Textänderung zum Fehlerprotokoll in store/privacy-en.md und README.md freigegeben.

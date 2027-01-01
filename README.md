@@ -329,7 +329,7 @@ Changes take effect right away unless noted.
 - **Settings › Rules**: change the order by dragging or with Alt and the arrow keys, and open the log with "Show Log"
 - **Settings**: locked settings are grayed out, and switches always show the value that is really saved
 - **Turning off or removing halo.spaces**: your own Thunderbird settings from before are restored more completely, and saved logos, contact photo copies and the log are deleted when you remove it
-- **Privacy**: sender logos are fetched only from the sender's main domain, the event window no longer contacts websites for pictures of attendees, and the log no longer contains message or folder addresses unless "Detailed log" is on
+- **Privacy**: sender logos are fetched only from the sender's main domain, the event window no longer contacts websites for pictures of attendees, and the log now shortens most message and folder addresses unless "Detailed log" is on
 - **Import from Outlook**: an import keeps running when you switch to another space; event series with several changed dates arrive complete
 - **Compose**: replies, drafts and templates keep quoted text unchanged, and Follow Up uses the address the original message was sent from
 - **Search**: a search no longer jumps to another mail tab, and the capsules in the search field can be used without a mouse

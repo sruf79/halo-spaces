@@ -4957,13 +4957,25 @@ class CardEnhancer {
     };
     const regroup = view => {
       try {
-        if (view?._tree && view.sortColumn && !view._searchesInProgress && !view.__mcDeleting &&
+        if (view?._tree && view.sortColumn && !view._searchesInProgress && !view.__mcDeleting && !view.__mcDeleteAsked &&
           Services.prefs.getBoolPref(DEDUPE_PREF, true) && groupingStale(view)) {
           view.sortBy(view.sortColumn, view.sortDirection, true);
         }
       } catch (e) {
         log("dedupe regroup error", e);
       }
+    };
+    // Steht die Karte (noch) im Buch bzw. in der Verteilerliste list? Thunderbirds
+    // Listen-Verzeichnis kennt kein hasCard: dort zählen die Mitglieder
+    const holderOf = list => {
+      let members = null;
+      return (dir, card) => {
+        if (dir != list) {
+          return dir.hasCard(card);
+        }
+        members ??= new Set(list.childCards.map(c => c?.UID));
+        return members.has(card.UID);
+      };
     };
     // Karten, die das Löschen der gewählten Zeilen mitlöscht (ausgeblendete
     // Dubletten): nur aus beschreibbaren Büchern, in einer Verteilerliste nur
@@ -4975,6 +4987,7 @@ class CardEnhancer {
     const dupExtras = (view, indices) => {
       const extra = new Map();
       const list = view?.directory?.isMailList ? view.directory : null;
+      const holds = holderOf(list);
       for (const i of indices || []) {
         const row = view?._rowMap?.[i];
         const cluster = row?.mcCluster || [];
@@ -4986,7 +4999,7 @@ class CardEnhancer {
           }
           try {
             const dir = list || MailServices.ab.getDirectoryFromUID(card.directoryUID);
-            if (dir && !dir.readOnly && dir.hasCard(card)) {
+            if (dir && !dir.readOnly && holds(dir, card)) {
               const sure = contactsShareReach(ContactDups.entry(row.card), ContactDups.entry(card));
               extra.set(ContactDups.keyOf(card), { card, book: sure ? "" : r.directory?.dirName || dir.dirName });
             }
@@ -5167,7 +5180,13 @@ class CardEnhancer {
         Adapter.prototype.deleteSelectedCards = function (...args) {
           // von der Rückfrage festgehalten (genannt und gelöscht ist dasselbe),
           // sonst jetzt gesammelt
-          let extra = this.__mcDeleteExtra;
+          const asked = this.__mcDeleteAsked;
+          // Auswahl während der Rückfrage auf einen anderen Kontakt gerutscht (Abgleich): nichts löschen
+          if (asked && this._tree?.selectedIndices.some(i => !asked.keys.has(ContactDups.keyOf(this.getCardFromRow(i))))) {
+            log("dedupe delete: selection changed while asking");
+            return;
+          }
+          let extra = asked?.extra;
           if (!extra) {
             try {
               extra = dupExtras(this, this._tree?.selectedIndices);
@@ -5181,11 +5200,12 @@ class CardEnhancer {
           try {
             const result = origDelete.apply(this, args);
             const list = this.directory?.isMailList ? this.directory : null;
+            const holds = holderOf(list);
             for (const { card } of extra) {
               try {
                 const dir = list || MailServices.ab.getDirectoryFromUID(card.directoryUID);
                 // schon anderswo gelöscht (Sync, zweites Fenster): nichts tun
-                if (dir && !dir.readOnly && dir.hasCard(card)) {
+                if (dir && !dir.readOnly && holds(dir, card)) {
                   dir.deleteCards([card]);
                 }
               } catch (e) {
@@ -5208,6 +5228,10 @@ class CardEnhancer {
         cardsPane.deleteSelected = async function (...args) {
           const cardsList = this.cardsList;
           const view = cardsList?.view;
+          // zweites „Löschen“ vor der ersten Rückfrage: träfe danach den nachgerückten Nachbarn
+          if (view?.__mcDeleteAsked) {
+            return;
+          }
           let extra = [];
           try {
             if (Services.prefs.getBoolPref(DEDUPE_PREF, true) && this._canModifySelected?.()) {
@@ -5216,53 +5240,60 @@ class CardEnhancer {
           } catch (e) {
             log("dedupe delete ask error", e);
           }
-          if (!extra.length) {
+          if (!view) {
             return origAsk.apply(this, args);
           }
-          // Titel und Frage wie bei Thunderbird, dazu ein Satz mit der Zahl
-          const picked = cardsList.selectedIndices.map(i => view.getCardFromRow(i));
-          const lists = picked.filter(c => c.isMailList);
-          const contacts = picked.filter(c => !c.isMailList);
-          const count = picked.length;
-          const dir = view.directory;
-          let action;
-          let name;
-          let listName;
-          if (lists.length && contacts.length) {
-            action = "delete-mixed";
-          } else if (lists.length) {
-            action = "delete-lists";
-            name = lists[0].displayName;
-          } else {
-            name = contacts[0].generateName(Services.prefs.getIntPref("mail.addr_book.lastnamefirst", 0));
-            action = dir?.isMailList ? "remove-contacts" : "delete-contacts";
-            listName = dir?.isMailList ? dir.dirName : undefined;
-          }
-          const which = /-contacts$/.test(action) ? `${action}-${count > 1 ? "multi" : "single"}` : action;
-          const [title, message] = await cw.document.l10n.formatValues([
-            { id: `about-addressbook-confirm-${action}-title`, args: { count } },
-            { id: `about-addressbook-confirm-${which}`, args: { count, name, list: listName } },
-          ]);
-          const n = extra.length;
-          const remove = !!dir?.isMailList;
-          const more = n == 1
-            ? tr(remove ? "One duplicate of this selection will also be removed from the list." : "One duplicate of this selection will also be deleted.")
-            : tr(remove ? "{n} duplicates of this selection will also be removed from the list." : "{n} duplicates of this selection will also be deleted.",
-              { n: n.toLocaleString(Services.locale.appLocaleAsBCP47) });
-          // nur über den Namen zugeordnet: sagen, aus welchem Adressbuch
-          const books = [...new Set(extra.map(x => x.book).filter(Boolean))].join(", ");
-          const byName = books ? "\n\n" + tr("Matched by name only, in: {books}", { books }) : "";
-          if (!(await confirmDeleteContacts(cw, title, `${message}\n\n${more}${byName}`))) {
-            return;
-          }
-          const indexAfterDelete = cardsList.currentIndex;
-          view.__mcDeleteExtra = extra;
+          // Bis zum Ende der Rückfrage festhalten, was genannt ist, auch „keine Dublette“: was der Abgleich
+          // währenddessen bringt, wird nicht ungenannt mitgelöscht, neu eingeteilt wird erst danach
+          view.__mcDeleteAsked = { extra, keys: new Set((cardsList.selectedIndices || []).map(i => ContactDups.keyOf(view.getCardFromRow(i)))) };
           try {
+            if (!extra.length) {
+              await origAsk.apply(this, args);
+              return;
+            }
+            // Titel und Frage wie bei Thunderbird, dazu ein Satz mit der Zahl
+            const picked = cardsList.selectedIndices.map(i => view.getCardFromRow(i));
+            const lists = picked.filter(c => c.isMailList);
+            const contacts = picked.filter(c => !c.isMailList);
+            const count = picked.length;
+            const dir = view.directory;
+            let action;
+            let name;
+            let listName;
+            if (lists.length && contacts.length) {
+              action = "delete-mixed";
+            } else if (lists.length) {
+              action = "delete-lists";
+              name = lists[0].displayName;
+            } else {
+              name = contacts[0].generateName(Services.prefs.getIntPref("mail.addr_book.lastnamefirst", 0));
+              action = dir?.isMailList ? "remove-contacts" : "delete-contacts";
+              listName = dir?.isMailList ? dir.dirName : undefined;
+            }
+            const which = /-contacts$/.test(action) ? `${action}-${count > 1 ? "multi" : "single"}` : action;
+            const [title, message] = await cw.document.l10n.formatValues([
+              { id: `about-addressbook-confirm-${action}-title`, args: { count } },
+              { id: `about-addressbook-confirm-${which}`, args: { count, name, list: listName } },
+            ]);
+            const n = extra.length;
+            const remove = !!dir?.isMailList;
+            const more = n == 1
+              ? tr(remove ? "One duplicate of this selection will also be removed from the list." : "One duplicate of this selection will also be deleted.")
+              : tr(remove ? "{n} duplicates of this selection will also be removed from the list." : "{n} duplicates of this selection will also be deleted.",
+                { n: n.toLocaleString(Services.locale.appLocaleAsBCP47) });
+            // nur über den Namen zugeordnet: sagen, aus welchem Adressbuch
+            const books = [...new Set(extra.map(x => x.book).filter(Boolean))].join(", ");
+            const byName = books ? "\n\n" + tr("Matched by name only, in: {books}", { books }) : "";
+            if (!(await confirmDeleteContacts(cw, title, `${message}\n\n${more}${byName}`))) {
+              return;
+            }
+            const indexAfterDelete = cardsList.currentIndex;
             view.deleteSelectedCards();
+            cardsList.currentIndex = Math.min(indexAfterDelete, view.rowCount - 1);
           } finally {
-            delete view.__mcDeleteExtra;
+            delete view.__mcDeleteAsked;
+            regroup(view);
           }
-          cardsList.currentIndex = Math.min(indexAfterDelete, view.rowCount - 1);
         };
         cardsPane.__mcDupDelete = true;
         restorers.push(() => {

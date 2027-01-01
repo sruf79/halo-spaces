@@ -349,8 +349,25 @@ function folderReorder(win, tree, refresh) {
       return root?.descendants.some(f => f.userSortOrder != NONE &&
         (f.parent.isServer || (f.parent.parent?.isServer && /^\[(Gmail|Google Mail)\]$/.test(f.parent.name))));
     });
+    // Thunderbird reiht die zurückgesetzten Zeilen nach der Beschriftung ein. Ordner derselben Aufgabe heißen hier gleich
+    // (zwei Mal „Sent“) und blieben so in zufälliger Folge: wieder wie beim Aufbau nach dem Ordnernamen ordnen
+    for (const key of orderedServers().filter(k => !kept.includes(k))) {
+      sortRows(tree.querySelector(`:scope > li[data-mode="all"] > ul > li[data-server-key="${key}"]`));
+    }
     Services.prefs.setStringPref(FOLDERS_ORDERED_PREF, kept.join(","));
     refresh();
+  };
+  const sortRows = account => {
+    const { FolderUtils } = ChromeUtils.importESModule("resource:///modules/FolderUtils.sys.mjs");
+    const name = row => lookup(row)?.abbreviatedName ?? "";
+    for (const list of account?.querySelectorAll("ul") ?? []) {
+      const rows = [...list.children];
+      const sorted = rows.toSorted((a, b) => a.folderSortOrder - b.folderSortOrder ||
+        FolderUtils.folderNameCollator.compare(name(a), name(b)));
+      if (sorted.some((row, i) => row !== rows[i])) {
+        list.append(...sorted);
+      }
+    }
   };
   const handlers = { dragstart: onStart, dragover: onOver, drop: onDrop };
   const shown = { dragstart: onStartShown, dragover: onOverShown, dragend: onEnd, dragleave: onLeave };

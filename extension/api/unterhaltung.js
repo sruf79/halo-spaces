@@ -1323,10 +1323,113 @@ class ConversationCards {
   }
 }
 
+// Zeile „On … wrote:“ über einem Zitat erkennen (de, en, fr, es, it). null: keine
+// solche Zeile – dann bleibt sie stehen (nichts Eigenes verschlucken, darum nur
+// mit Datum oder Uhrzeit). name: Verfasser des Zitats, nur wenn sicher, sonst null
+const QUOTE_WHEN = /\d{1,2}:\d{2}(?::\d{2})?|\d{4}-\d{2}-\d{2}|\d{1,2}[./-]\d{1,2}[./-](?:\d{4}|\d{2})|\d{1,2}\.?\s(?:de\s)?\p{L}{3,}\.?\s(?:de\s)?\d{4}|\p{L}{3,}\.?\s\d{1,2},?\s\d{4}/gu;
+
+function quoteAuthor(text) {
+  const name = (text || "").replace(/<[^<>]*>|\[mailto:[^\]]*\]/g, " ").replace(/\s+/g, " ").trim()
+    .replace(/^["'“„«]+\s*|\s*["'”“»]+$/g, "");
+  const sure = name.length <= 60 && /^\p{L}/u.test(name) && !/[\d@:;<>]|,$|,.*,|\b(GMT|UTC|CET|CEST|MEZ|MESZ)\b/.test(name);
+  return sure ? name : null;
+}
+
+function quoteAttribution(line) {
+  const text = (line || "").replace(/\s+/g, " ").trim();
+  if (text.length > 200) {
+    return null;
+  }
+  const dated = part => !!part.match(QUOTE_WHEN);
+  let m = /^Am (.+?) schrieb (.+?) ?:$/.exec(text);
+  if (m) {
+    return dated(m[1]) ? { name: quoteAuthor(m[2]) } : null;
+  }
+  m = /^(.+?) (?:wrote on|schrieb am) (.+?) ?:$/.exec(text);
+  if (m) {
+    return dated(m[2]) ? { name: quoteAuthor(m[1]) } : null;
+  }
+  m = /^(?:On (.+) wrote|Le (.+) a écrit|El (.+) escribió|Il (.+) ha scritto) ?:$/.exec(text);
+  const head = m?.slice(1).find(Boolean);
+  const last = head && [...head.matchAll(QUOTE_WHEN)].at(-1);
+  if (!last) {
+    return null;
+  }
+  // hinter Datum bzw. Uhrzeit steht der Name
+  const rest = head.slice(last.index + last[0].length).replace(/^\s*(?:[AaPp]\.? ?[Mm]\.?|Uhr|h)(?!\p{L})/u, "").replace(/^[\s,]+/, "");
+  return { name: quoteAuthor(rest) };
+}
+
+// Text von root bis vor stop, Zeilenumbrüche bei <br>, Blöcken und in <pre>;
+// parts: wo welcher Knoten beginnt (Zeichen für Zeichen wie im Knoten)
+function quoteText(root, stop = null) {
+  const block = /^(address|article|blockquote|body|center|dd|div|dl|dt|figure|footer|h[1-6]|header|hr|li|ol|p|pre|section|table|tbody|td|th|tr|ul)$/;
+  const parts = [];
+  let text = "";
+  const add = (node, s) => {
+    parts.push({ node, start: text.length });
+    text += s;
+  };
+  const walk = (el, pre) => {
+    for (let c = el.firstChild; c; c = c.nextSibling) {
+      if (c == stop) {
+        return true;
+      }
+      if (c.nodeType == 3) {
+        add(c, pre ? c.data : c.data.replace(/[\r\n]/g, " "));
+      } else if (c.nodeType == 1 && c.localName == "br") {
+        add(c, "\n");
+      } else if (c.nodeType == 1 && c.localName == "img") {
+        add(c, "\ufffc");
+      } else if (c.nodeType == 1 && !/^(style|script|title)$/.test(c.localName)) {
+        const isBlock = block.test(c.localName);
+        text += isBlock ? "\n" : "";
+        if (walk(c, pre || c.localName == "pre")) {
+          return true;
+        }
+        text += isBlock ? "\n" : "";
+      }
+    }
+    return false;
+  };
+  walk(root, root.localName == "pre");
+  return { text, parts };
+}
+
+// Zeile „On … wrote:“ direkt vor dem Zitat: wo sie samt Leerzeilen davor beginnt
+// (Knoten und Stelle darin) und wer zitiert wird; null: keine erkannt
+function quoteLeadIn(body, quote) {
+  const { text, parts } = quoteText(body, quote);
+  const end = text.trimEnd().length;
+  if (!/[:：]/.test(text.charAt(end - 1))) {
+    return null;
+  }
+  let start = text.lastIndexOf("\n", end - 1) + 1;
+  let found = quoteAttribution(text.slice(start, end));
+  if (!found) {
+    // umbrochen: „On …, Name <…>“ und „wrote:“ in der nächsten Zeile
+    const before = text.slice(0, start).trimEnd();
+    const prev = before.lastIndexOf("\n") + 1;
+    if (before && /^\s*(On|Am|Le|El|Il) /.test(before.slice(prev))) {
+      start = prev;
+      found = quoteAttribution(text.slice(start, end));
+    }
+  }
+  if (!found) {
+    return null;
+  }
+  const cut = text.slice(0, start).trimEnd().length;
+  const at = parts.findIndex((p, i) => (parts[i + 1]?.start ?? text.length) > cut);
+  if (at < 0) {
+    return null;
+  }
+  return { node: parts[at].node, offset: Math.max(0, cut - parts[at].start), name: found.name };
+}
+
 // Konversationskarten wie Apple Mail: der zitierte Verlauf am Ende einer
 // Antwort (Thunderbird: blockquote type=cite samt „Am … schrieb …“-Zeile,
 // Gmail .gmail_quote, Outlook #divRplyFwdMsg/#appendonsend mit allem danach)
-// ist eingeklappt, darunter „Show More“. Eingeschobene Antworten zwischen
+// ist eingeklappt, darunter „See More from <Verfasser>“. Eingeschobene Antworten zwischen
 // Zitaten bleiben offen (nur Zitate, nach denen kein eigener Text mehr
 // kommt). Nur die Anzeige – Antworten und Drucken nehmen die ganze Mail.
 function foldQuotedHistory(doc) {
@@ -1345,7 +1448,7 @@ function foldQuotedHistory(doc) {
     }
     return true;
   };
-  let start = null, hide = [];
+  let start = null, hide = [], name = null;
   const outlook = doc.getElementById("divRplyFwdMsg") || doc.getElementById("appendonsend");
   if (outlook) {
     // Outlook: Trennlinie davor mitnehmen, dann alles bis zum Ende
@@ -1354,15 +1457,54 @@ function foldQuotedHistory(doc) {
     for (let s = start; s; s = s.nextSibling) {
       hide.push(s);
     }
+    // „From:“ im Kopf des Verlaufs
+    const head = doc.getElementById("divRplyFwdMsg");
+    name = head ? quoteAuthor(/(?:^|\n)\s*(?:From|Von|De|Da) ?:([^\n]*)/.exec(quoteText(head).text)?.[1]) : null;
   } else {
     const quotes = [...doc.querySelectorAll('blockquote[type="cite"], .gmail_quote')]
       .filter(q => !q.parentElement.closest('blockquote[type="cite"], .gmail_quote'));
     const last = quotes.at(-1);
     if (last && restEmpty(last)) {
-      // „Am … schrieb …“ direkt davor gehört dazu
+      // „Am … schrieb …“ direkt davor gehört dazu: Thunderbirds eigenes Element …
       const prefix = last.previousElementSibling?.classList.contains("moz-cite-prefix") ? last.previousElementSibling : null;
-      start = prefix || last;
-      hide = prefix ? [prefix, last] : [last];
+      // … oder eine Textzeile (reine Textmail, andere Programme)
+      const lead = prefix ? null : quoteLeadIn(body, last);
+      if (lead) {
+        start = lead.offset && lead.node.nodeType == 3 ? lead.node.splitText(lead.offset) : lead.node;
+        // ganze Elemente mitnehmen, vor deren Anfang nichts mehr steht
+        const first = n => {
+          for (let s = n.previousSibling; s; s = s.previousSibling) {
+            if (s.nodeType != 8 && (s.nodeType != 3 || s.data.trim())) {
+              return false;
+            }
+          }
+          return true;
+        };
+        while (start.parentNode != body && !start.parentNode.contains(last) && first(start)) {
+          start = start.parentNode;
+        }
+        for (let n = start; n && n != last;) {
+          hide.push(n);
+          while (!n.nextSibling && n.parentNode != body) {
+            n = n.parentNode;
+          }
+          n = n.nextSibling;
+          while (n && n != last && n.contains(last)) {
+            n = n.firstChild;
+          }
+        }
+        hide.push(last);
+        name = lead.name;
+      } else {
+        start = prefix || last;
+        hide = prefix ? [prefix, last] : [last];
+        // Name aus der Zeile davor, sonst aus der ersten Zeile im Zitat (Gmail, manche Programme) – nicht, wenn
+        // direkt darauf ein weiteres Zitat folgt: dann nennt sie dessen Verfasser
+        const own = prefix || last.querySelector(".gmail_attr");
+        const nested = own ? null : last.querySelector('blockquote[type="cite"], .gmail_quote');
+        const lines = quoteText(own || last, nested).text.trim().split("\n");
+        name = own || !nested || lines.length > 1 ? quoteAttribution(lines[0])?.name || null : null;
+      }
     }
   }
   if (!start || !hide.length) {
@@ -1388,10 +1530,17 @@ function foldQuotedHistory(doc) {
   const button = doc.createElement("button");
   button.className = "mc-show-more";
   button.type = "button";
-  button.textContent = tr("Show More");
+  // „See More“ halbfett, dahinter der Verfasser des Zitats (Name nur als Text)
+  const more = doc.createElement("span");
+  more.textContent = tr("See More");
+  more.setAttribute("style", "font-weight: 600;");
+  button.append(more);
+  if (name) {
+    button.append(" " + tr("from {name}", { name }));
+  }
   // eigene Stile direkt am Knopf (das Mail-Dokument hat unsere Stilblätter nicht)
-  button.setAttribute("style", "all: initial; display: block; margin: 10px 0 4px; font: 13px -apple-system, BlinkMacSystemFont, system-ui, sans-serif; " +
-    "color: AccentColor; cursor: pointer;");
+  button.setAttribute("style", "all: initial; display: block; width: fit-content; margin: 14px 0 4px; " +
+    `font: ${10 * fontScale()}px -apple-system, BlinkMacSystemFont, system-ui, sans-serif; color: AccentColor; cursor: pointer;`);
   const expand = () => {
     for (const el of elements) {
       el.style.removeProperty("display");

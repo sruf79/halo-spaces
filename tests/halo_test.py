@@ -8532,8 +8532,9 @@ def reading_checks(m, results):
     check("Mailkopf: keine Schnellantwort unter der Mail und keine Einstellung dafür", no_quick_reply, results)
 
     def conversation_quotes():
-        # Konversation wie Apple Mail: zitierter Verlauf am Ende einer Antwort hinter „Show More“ (Text-Mail mit „>“
-        # und Outlook-Verlauf), Klick klappt auf; eingeschobene Antwort zwischen Zitaten bleibt offen
+        # Konversation wie Apple Mail: zitierter Verlauf am Ende einer Antwort hinter „See More from <Verfasser>“
+        # (Text-Mail mit „>“ samt Zeile „On … wrote:“ und Outlook-Verlauf), Klick klappt auf; eingeschobene Antwort
+        # zwischen Zitaten bleibt offen
         res = m.js(r"""
           const { MailServices } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
           try { MailServices.accounts.localFoldersServer; } catch { MailServices.accounts.createLocalMailAccount(); await ruhig(500); }
@@ -8548,7 +8549,7 @@ def reading_checks(m, results):
             const lf = f.QueryInterface(Ci.nsIMsgLocalMailFolder);
             lf.addMessage(mail("Ben Muster <ben@example.invalid>", "Halo Zitat", "halo-zitat-1", null, 40, "text/plain", "Treffen wir uns am Freitag?"));
             lf.addMessage(mail("Anna Beispiel <anna@example.invalid>", "Re: Halo Zitat", "halo-zitat-2", "halo-zitat-1", 30, "text/plain",
-              "Ja, gern um zehn.\r\n\r\nAm Mittwoch schrieb Ben Muster:\r\n> Treffen wir uns am Freitag?"));
+              "Ja, gern um zehn.\r\n\r\nOn 29.12.26 09:16, Ben Muster wrote:\r\n> Treffen wir uns am Freitag?"));
             lf.addMessage(mail("Ben Muster <ben@example.invalid>", "Re: Halo Zitat", "halo-zitat-3", "halo-zitat-2", 20, "text/html",
               '<html><body><p>Passt, bis dann.</p><div id="appendonsend"></div><hr><div id="divRplyFwdMsg"><b>From:</b> Anna Beispiel<br><b>Sent:</b> Mittwoch</div><div>Ja, gern um zehn.</div></body></html>'));
             lf.addMessage(mail("Anna Beispiel <anna@example.invalid>", "Re: Halo Zitat", "halo-zitat-4", "halo-zitat-3", 10, "text/plain",
@@ -8570,21 +8571,33 @@ def reading_checks(m, results):
           const out = {};
           for (const [id, own, quoted] of [["halo-zitat-2", "zehn", "Freitag"], ["halo-zitat-3", "Passt", "Sent:"]]) {
             const doc = mdoc(id), btn = doc?.querySelector(".mc-show-more");
-            out[id] = { own: vis(doc, own), quoted: vis(doc, quoted), btn: btn?.textContent || null };
+            out[id] = { own: vis(doc, own), quoted: vis(doc, quoted), btn: btn?.textContent || null,
+              lead: id == "halo-zitat-2" ? vis(doc, "wrote:") : false };
+            if (btn) {
+              const w = doc.createTreeWalker(doc.body, 4); let n;
+              while ((n = w.nextNode()) && !n.data.includes(own)) {}
+              const r = doc.createRange(); r.selectNodeContents(n);
+              const cs = e => doc.defaultView.getComputedStyle(e);
+              out[id].style = [cs(btn).marginTop, cs(btn).fontSize, cs(btn.querySelector("span") || btn).fontWeight, cs(btn).fontWeight];
+              out[id].left = Math.round(btn.getBoundingClientRect().left - r.getClientRects()[0].left);
+            }
             btn?.click(); await ruhig(300);
             out[id].after = vis(doc, quoted); out[id].btnGone = !doc.querySelector(".mc-show-more");
+            out[id].leadAfter = id == "halo-zitat-2" ? vis(doc, "wrote:") : true;
           }
           const d4 = mdoc("halo-zitat-4");
           out.inline = { btn: !!d4?.querySelector(".mc-show-more"), quoted: vis(d4, "Passt") };
           return out;""")
         z2, z3, il = res.get("halo-zitat-2") or {}, res.get("halo-zitat-3") or {}, res.get("inline") or {}
-        ok = all(z.get("own") and not z.get("quoted") and z.get("btn") == "Show More" and z.get("after") and z.get("btnGone") for z in (z2, z3)) \
+        ok = all(z.get("own") and not z.get("quoted") and not z.get("lead") and z.get("after") and z.get("leadAfter") and z.get("btnGone")
+                 and z.get("style") == ["14px", "10px", "600", "400"] and abs(z.get("left", 9)) <= 1 for z in (z2, z3)) \
+            and z2.get("btn") == "See More from Ben Muster" and z3.get("btn") == "See More from Anna Beispiel" \
             and not il.get("btn") and il.get("quoted")
         return ok, f"{res}"
-    check("Konversation: zitierter Verlauf am Ende einer Antwort hinter „Show More“ (Text und Outlook), Klick klappt auf, eingeschobene Antworten offen", conversation_quotes, results)
+    check("Konversation: zitierter Verlauf samt „On … wrote:“ hinter „See More from …“ (Text und Outlook), Klick klappt auf, eingeschobene Antworten offen", conversation_quotes, results)
 
     def conversation_print_unfold():
-        # Drucken einer Karte (beforeprint/afterprint im Mail-Dokument): ganzer zitierter Verlauf ohne „Show More“,
+        # Drucken einer Karte (beforeprint/afterprint im Mail-Dokument): ganzer zitierter Verlauf ohne „See More“,
         # danach wieder zugeklappt; hat der Nutzer selbst aufgeklappt, bleibt es offen
         res = m.js(r"""
           const { MailServices } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
@@ -8627,8 +8640,8 @@ def reading_checks(m, results):
             and gk.get("q") is True and gk.get("b") is False
         return ok, f"{res}"
     # nach=: liest die Mails im Ordner KonvZitat, den erst die Prüfung davor anlegt (ohne sie ist der Ordner null)
-    check("Konversation: Drucken einer Karte zeigt den ganzen zitierten Verlauf ohne Knopf „Show More“ und klappt danach wieder zu", conversation_print_unfold, results,
-          nach="Konversation: zitierter Verlauf am Ende einer Antwort hinter „Show More“ (Text und Outlook), Klick klappt auf, eingeschobene Antworten offen")
+    check("Konversation: Drucken einer Karte zeigt den ganzen zitierten Verlauf ohne Knopf „See More“ und klappt danach wieder zu", conversation_print_unfold, results,
+          nach="Konversation: zitierter Verlauf samt „On … wrote:“ hinter „See More from …“ (Text und Outlook), Klick klappt auf, eingeschobene Antworten offen")
 
     def conversation_cards():
         # Konversation wie Apple Mail: jede Mail ganz (auch ältere gelesene), Karte mit einem

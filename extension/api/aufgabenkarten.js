@@ -104,7 +104,9 @@ function hookTaskCards(win, restorers) {
     const due = dueText(task);
     const start = dateText(task.entryDate);
     if (due || start) {
-      const row = el("div", "mc-tc-row mc-tc-due", start && due ? `${start} – ${due.text}` : due ? due.text : start);
+      const row = el("div", "mc-tc-row mc-tc-due");
+      // (eigenes Element, damit der Text in der Kanban-Ansicht mit „…“ enden kann)
+      row.append(el("span", null, start && due ? `${start} – ${due.text}` : due ? due.text : start));
       row.dataset.icon = "calendar";
       row.toggleAttribute("data-overdue", !!due?.overdue);
       card.append(row);

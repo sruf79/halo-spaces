@@ -2164,6 +2164,26 @@ calendar-event-box :is(.alarm-icons-box, .item-classification-icon, .item-recurr
   padding-bottom: 4px;
 }
 
+/* Platz für den Auswahlrahmen (2 px) über der ersten Karte, sonst schneidet ihn
+   der Scrollbereich ab (Rand an der Karte, damit der Glasrand oben bündig bleibt) */
+.mc-tb-cards > .mc-tc:first-of-type {
+  margin-top: 2px;
+}
+
+/* Datumszeile in den schmalen Spalten: reicht bis 12 px vor den
+   Fortschrittsstrich, was nicht passt, endet mit „…“. Ist sie die letzte Zeile,
+   steht neben ihr die Zahl, dann endet sie vor dieser */
+:root[mc-task-board] #mcTaskCards .mc-tc-due:not(:last-child) {
+  grid-row: 2;
+  grid-column: 2 / 4;
+}
+
+:root[mc-task-board] #mcTaskCards .mc-tc-due > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 /* Ziehen zwischen den Spalten: Zielspalte mit Akzentrand, die Karte bleibt
    blass an ihrem Platz, eine Kopie folgt der Maus */
 .mc-tb-col[data-drop] {

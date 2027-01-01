@@ -39780,6 +39780,77 @@ Neu
         return ok, f"{res}"
     check("Aufgaben: Kanban-Ansicht über „…“, drei Spalten nach Fortschritt (Not Started, In Progress, Completed) mit Anzahl, ohne Detailspalte, Klick wählt, Doppelklick öffnet, Ziehen in eine Spalte setzt 0/50/100 %", task_board, results)
 
+    def task_board_date_frame():
+        # Kanban-Karten: die Datumszeile reicht bis 12 px vor den Fortschrittsstrich und endet sonst mit „…“ (ist sie die
+        # letzte Zeile, endet sie vor der Zahl); der Auswahlrahmen (2 px) der ersten Karte ist auch oben ganz sichtbar;
+        # Kartenansicht unverändert
+        res = m.js(CAL_CHECK_JS + r"""
+          await groesse(1500, 900, 400);
+          const c = testCalendar();
+          const { CalTodo } = ChromeUtils.importESModule("resource:///modules/CalTodo.sys.mjs");
+          const { cal } = ChromeUtils.importESModule("resource:///modules/calendar/calUtils.sys.mjs");
+          const zeit = (y, mo, t) => cal.dtz.jsDateToDateTime(new Date(y, mo, t, 12, 30), cal.dtz.defaultTimezone);
+          const y = new Date().getFullYear(), saved = [];
+          for (const [titel, pct, note] of [["Halo Datum offen", 0, true], ["Halo Datum halb", 40, false], ["Halo Datum fertig", 100, true]]) {
+            const t = new CalTodo(); t.title = titel; t.calendar = c;
+            t.entryDate = zeit(y + 1, 8, 24); t.dueDate = zeit(y + 2, 10, 28);
+            if (note) t.setProperty("DESCRIPTION", "Testnotiz");
+            if (pct == 100) t.isCompleted = true; else if (pct) { t.percentComplete = pct; t.status = "IN-PROCESS"; }
+            saved.push(await c.addItem(t));
+          }
+          const out = { karten: {} };
+          const r1 = x => Math.round(x * 10) / 10, R = e => e.getBoundingClientRect();
+          try {
+            tm.openTab("tasks", {}); await ruhig(1200);
+            if (typeof w.taskViewUpdate == "function") w.taskViewUpdate("all");
+            Services.prefs.setCharPref("extensions.mailcards.taskView", "board");
+            const list = d.getElementById("mcTaskCards");
+            const karten = () => [...list.querySelectorAll(".mc-tc[data-index]")].filter(k => /Halo Datum/.test(k.textContent));
+            await bis(() => list.querySelectorAll(".mc-tb-col").length == 3 && karten().length == 3, "Kanban-Karten", 6000).catch(() => {});
+            await ruhig(400);
+            const messen = () => { for (const k of karten()) {
+              const row = k.querySelector(".mc-tc-due"), text = row?.querySelector("span"), bar = k.querySelector(".mc-tc-bar"), pct = k.querySelector(".mc-tc-pct");
+              if (!row) continue;
+              const a = R(row), p = R(pct);
+              out.karten[k.querySelector(".mc-tc-title").textContent] = { letzte: row == k.lastElementChild,
+                bisStrich: r1(R(bar).left - a.right), bisZahl: r1(p.left - a.right),
+                ueber: a.right > p.left + 0.5 && a.left < p.right && a.bottom > p.top + 0.5 && a.top < p.bottom - 0.5,
+                ende: text ? w.getComputedStyle(text).textOverflow : null,
+                gekuerzt: !!text && text.scrollWidth > text.clientWidth, drin: !!text && R(text).right <= a.right + 0.5 }; } };
+            messen();
+            // erste Karte der ersten Spalte wählen, ganz oben
+            const body = list.querySelector(".mc-tb-cards"), erste = body.querySelector(".mc-tc[data-index]");
+            const r = R(erste);
+            erste.querySelector(".mc-tc-title").dispatchEvent(new w.MouseEvent("mousedown", { bubbles: true, button: 0, clientX: r.left + 60, clientY: r.top + 10 }));
+            await bis(() => body.querySelector(".mc-tc[data-index]")?.hasAttribute("aria-selected"), "gewählt", 3000).catch(() => {});
+            await ruhig(300);
+            body.scrollTop = 0;
+            const k = body.querySelector(".mc-tc[data-index]"), a = R(k), b = R(body);
+            out.rahmen = { gewaehlt: k.hasAttribute("aria-selected"), schatten: w.getComputedStyle(k).boxShadow,
+              oben: r1(a.top - b.top), links: r1(a.left - b.left), rechts: r1(b.right - a.right) };
+            // Kartenansicht: Zeile vor der Zahl, ohne „…“
+            Services.prefs.setCharPref("extensions.mailcards.taskView", "list");
+            await bis(() => !list.querySelector(".mc-tb-col") && karten().length == 3, "Karten", 6000).catch(() => {});
+            await ruhig(400);
+            const kanban = out.karten; out.karten = {}; messen(); out.liste = out.karten; out.karten = kanban;
+          } finally {
+            Services.prefs.clearUserPref("extensions.mailcards.taskView");
+            if (typeof w.taskViewUpdate == "function") w.taskViewUpdate("throughcurrent");
+            for (const s of saved) { try { await c.deleteItem(s); } catch {} }
+            for (const t of [...tm.tabInfo].slice(1)) tm.closeTab(t);
+          }
+          return out;""")
+        karten, liste, ra = res.get("karten") or {}, res.get("liste") or {}, res.get("rahmen") or {}
+        ok = (len(karten) == 3 and all(
+                  o["ende"] == "ellipsis" and o["drin"] and not o["ueber"]
+                  and abs((o["bisZahl"] if o["letzte"] else o["bisStrich"]) - 12) <= 0.5 for o in karten.values())
+              and any(o["gekuerzt"] for o in karten.values())
+              and ra.get("gewaehlt") and "2px" in ra.get("schatten", "")
+              and all(ra.get(s, 0) >= 1.9 for s in ("oben", "links", "rechts"))
+              and len(liste) == 3 and all(o["ende"] == "clip" and abs(o["bisZahl"] - 12) <= 0.5 for o in liste.values()))
+        return ok, f"{res}"
+    check("Aufgaben: Kanban-Datumszeile bis 12 px vor dem Fortschrittsstrich bzw. mit „…“, Auswahlrahmen der ersten Karte rundum sichtbar, Kartenansicht unverändert", task_board_date_frame, results)
+
     def task_board_glass_edge():
         # Glasrand mit Schattenkante in den Spalten der Kanban-Ansicht: nur die gescrollte Spalte zeigt ihn
         # (26 px, weichgezeichnet), ganz oben und in der Nachbarspalte nichts, Lage der ersten Karte ohne Sprung

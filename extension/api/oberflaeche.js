@@ -18,9 +18,9 @@
 const SPALTE_VOLL = 89;
 
 // Bleiben die Scrollleisten stehen? Am Mac mit „Scrollbalken einblenden:
-// Immer“ und unter Windows mit „Bildlaufleisten immer anzeigen“; „Automatisch“
-// (auch mit Maus) und „Beim Scrollen“ nicht. Linux: kein Weg zum Lesen, daher nie
-const leistenImmer = (os, einstellung) => (os == "Darwin" || os == "WINNT") && einstellung == "Always";
+// Immer“, unter Windows mit „Bildlaufleisten immer anzeigen“ und unter Linux mit
+// „Scrollleisten immer anzeigen“; „Automatisch“ (auch mit Maus) und „Beim Scrollen“ nicht
+const leistenImmer = (os, einstellung) => ["Darwin", "WINNT", "Linux"].includes(os) && einstellung == "Always";
 
 // ctypes-Modul laden: Thunderbird 163 hat es nach moz-src:/// verschoben, 153 und
 // 161 haben es noch unter resource://. Beide Adressen der Reihe nach; erst wenn
@@ -106,6 +106,9 @@ const Rollbalken = {
         return null; // gewollt: Wert fehlt, dann wie Windows ab Werk (Leisten blenden aus)
       }
     }
+    if (Services.appinfo.OS == "Linux") {
+      return this.gtk();
+    }
     if (Services.appinfo.OS != "Darwin") {
       return null;
     }
@@ -130,6 +133,40 @@ const Rollbalken = {
       return ok ? buf.readString() : null;
     } finally {
       cf.close();
+    }
+  },
+  // Linux: GNOMEs „Scrollleisten immer anzeigen“ (org.gnome.desktop.interface overlay-scrolling = false) steht in
+  // GTK als „gtk-overlay-scrolling“, unter Wayland wie unter X11 (dort über XSettings); andere Arbeitsflächen setzen
+  // denselben Wert in settings.ini. Thunderbird selbst beachtet ihn nicht. Gelesen aus dem GTK, das Thunderbird
+  // schon geladen hat; ohne Anzeige oder ohne GTK 3 null
+  gtk() {
+    const { ctypes } = ladeCtypes();
+    const libs = [];
+    try {
+      const open = name => {
+        const lib = ctypes.open(name);
+        libs.push(lib);
+        return lib;
+      };
+      const gtk = open("libgtk-3.so.0");
+      const gobject = open("libgobject-2.0.so.0");
+      const abi = ctypes.default_abi, ref = ctypes.voidptr_t;
+      const GValue = new ctypes.StructType("GValue", [{ type: ctypes.size_t }, { data: ctypes.int64_t.array(2) }]);
+      const settings = gtk.declare("gtk_settings_get_default", abi, ref)();
+      if (settings.isNull()) {
+        return null;
+      }
+      const value = new GValue();
+      const G_TYPE_BOOLEAN = 5 << 2;
+      gobject.declare("g_value_init", abi, ref, GValue.ptr, ctypes.size_t)(value.address(), G_TYPE_BOOLEAN);
+      gobject.declare("g_object_get_property", abi, ctypes.void_t, ref, ctypes.char.ptr, GValue.ptr)(settings, "gtk-overlay-scrolling", value.address());
+      const overlay = gobject.declare("g_value_get_boolean", abi, ctypes.int, GValue.ptr)(value.address());
+      return overlay ? null : "Always";
+    } catch (e) {
+      log("gtk scrollbar setting error", String(e).slice(0, 120));
+      return null;
+    } finally {
+      libs.forEach(lib => lib.close());
     }
   },
 };
@@ -1724,8 +1761,8 @@ class EnhancerOberflaeche {
       if (top.document.getElementById("today-pane-panel")?.__mcListRide) {
         return;
       }
-      // Bereiche-Leiste animiert: nur die Kanten an der Toolbar-Zeile mitführen (wenige Schreibzugriffe), das
-      // Übrige (Listenbreite, Tab- und Statusleiste, Platzaufteilung) erst am Ende – sonst springen die Knöpfe
+      // Bereiche-Leiste animiert: nur die Kanten an der Toolbar-Zeile und die der Statusleiste mitführen (wenige
+      // Schreibzugriffe), das Übrige (Listenbreite, Tab-Leiste, Platzaufteilung) erst am Ende – sonst springen die Knöpfe
       // am Ende, bzw. mit allem pro Bild ruckelt es (Stufe 3)
       const spacesMoving = !!top.__mcSpacesAnimating && !top.__mcDry;
       if (!spacesMoving) {
@@ -1811,6 +1848,7 @@ class EnhancerOberflaeche {
         const offsetBefore = parseFloat(barTarget(top.document).style.getPropertyValue("--mc-toolbar-offset"));
         vorab = {
           rowLeft: rectOf(row).left,
+          statusLeft: rectOf(top.document.getElementById("status-bar"))?.left ?? 0,
           leadExact: !!lead && Math.abs(rectOf(lead).right - (start + offsetBefore)) < 0.75,
           // Windows/Linux: Platz rechts neben der Knopfleiste (Fensterknöpfe) ebenfalls vorab; der Einzug ändert ihn
           // nicht. Nach dem Schreiben gemessen war das ein dritter Durchgang je Bild, seit die Bewegung auch dort den
@@ -1953,10 +1991,12 @@ class EnhancerOberflaeche {
           setVar(tabs, "--mc-sidebar-right", `${Math.max(0, Math.round(right - shift))}px`);
           setVar(tabs, "--mc-list-right", `${Math.round((listRight - shift) * dpr) / dpr}px`);
         }
-        // Statusleiste ebenso: Seitenleisten-Grau läuft unten bis zum Fensterrand
-        const status = !spacesMoving && top.document.getElementById("status-bar");
+        // Statusleiste ebenso: Seitenleisten-Grau läuft unten bis zum Fensterrand, auch in jedem Bild der
+        // Bereiche-Leiste (sonst blieb es beim Ausblenden bis zum Ende stehen und das Online-Zeichen sprang; es ist
+        // der einzige Wert dort, und ihre Lage ist vor dem ersten Schreiben gemessen)
+        const status = top.document.getElementById("status-bar");
         if (status) {
-          const shift = rectOf(status).left - rectOf(row).left;
+          const shift = (vorab ? vorab.statusLeft : rectOf(status).left) - (vorab ? vorab.rowLeft : rectOf(row).left);
           setVar(status, "--mc-sidebar-right", `${Math.max(0, Math.round(right - shift))}px`);
         }
       }
@@ -2107,7 +2147,7 @@ class EnhancerOberflaeche {
         log("scrollbar pref error", pref, String(e).slice(0, 120));
       }
     }
-    // Am Mac „Scrollbalken einblenden: Immer“, unter Windows „Bildlaufleisten immer anzeigen“: dieselbe Leiste bleibt stehen.
+    // Am Mac „Scrollbalken einblenden: Immer“, unter Windows und Linux „immer anzeigen“: dieselbe Leiste bleibt stehen.
     // Neu gelesen bei Wechsel der Darstellung und wenn Thunderbird wieder nach
     // vorn kommt (dazwischen liegen die Systemeinstellungen)
     const immer = Services.io.newURI(`resource://mailcards/scrollbar-always.css?v=${extensionVersion}`);
@@ -2134,6 +2174,27 @@ class EnhancerOberflaeche {
         sss.unregisterSheet(immer, sss.AGENT_SHEET);
       }
     });
+    // Linux meldet weder den Wechsel der Einstellung noch die Rückkehr zu Thunderbird als Ereignis des Programms:
+    // dort beim Aktivieren eines Hauptfensters neu lesen
+    if (Services.appinfo.OS == "Linux") {
+      const watched = new Set();
+      const unwatch = w => {
+        w.removeEventListener("activate", applyImmer);
+        watched.delete(w);
+      };
+      ExtensionSupport.registerWindowListener("mail-cards-scrollbars", {
+        chromeURLs: ["chrome://messenger/content/messenger.xhtml"],
+        onLoadWindow: w => {
+          w.addEventListener("activate", applyImmer);
+          watched.add(w);
+        },
+        onUnloadWindow: unwatch,
+      });
+      this.restorers.push(() => {
+        ExtensionSupport.unregisterWindowListener("mail-cards-scrollbars");
+        [...watched].forEach(unwatch);
+      });
+    }
     // Textmails in der Systemschrift – schaltet sofort mit der Einstellung um
     const plain = Services.io.newURI(`resource://mailcards/plaintext.css?v=${extensionVersion}`);
     const systemSchrift = () => Services.prefs.getBoolPref(PLAIN_TEXT_PREF, true) && Services.prefs.getBoolPref("extensions.mailcards.bundledTheme", true);

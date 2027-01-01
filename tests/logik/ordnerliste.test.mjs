@@ -319,3 +319,16 @@ test("Ordnerliste: „On My Mac“ gilt als leer, wenn nur im Postausgang Mails 
   assert.equal(ich.localIsEmpty({ subFolders: [ordner(1), ordner(2, Q)] }), false);
   assert.equal(ich.localIsEmpty({ subFolders: [ordner(2, Q, true)] }), false);
 });
+
+test("Ordnerliste: Zahl am zugeklappten Konto zählt alle Ordner samt Unterordnern, ohne Papierkorb, Junk und Suchordner", () => {
+  const { accountUnread, context } = lade();
+  const F = { Trash: 0x100, Junk: 0x40000000, Virtual: 0x20 };
+  Object.assign(context.Ci.nsMsgFolderFlags, F);
+  const ordner = (ungelesen, flags = 0, subFolders = []) => ({
+    subFolders, getFlag: f => (flags & f) != 0, getNumUnread: tief => (assert.equal(tief, false), ungelesen) });
+  const wurzel = (...subFolders) => ordner(99, 0, subFolders); // (die Wurzel selbst zählt nicht)
+  assert.equal(accountUnread(wurzel()), 0);
+  assert.equal(accountUnread(wurzel(ordner(2, 0, [ordner(1, 0, [ordner(4)])]), ordner(3))), 10);
+  assert.equal(accountUnread(wurzel(ordner(2), ordner(5, F.Trash, [ordner(7)]), ordner(6, F.Junk), ordner(8, F.Virtual))), 2);
+  assert.equal(accountUnread(wurzel(ordner(-1), ordner(2))), 2); // unbekannt (-1) zieht nichts ab
+});

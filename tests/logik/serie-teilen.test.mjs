@@ -379,8 +379,8 @@ for (const [name, regel, mehr] of [
   ["ebenso, der gewählte Zusatztermin ist geändert", { interval: 6, byday: ["MO", "FR"], ende: "2027-02-12 08:00" },
     { anders: [["2027-01-26 18:00", "2027-01-27 20:00", "A"]] }],
 ]) {
-  const t = teile(serie(NEUN, regel, { rdate: ["2027-01-26 18:00", "2027-01-28 18:00"], ...mehr }), "2027-01-26 18:00");
-  bekannterFehler(`Serie teilen: am Zusatztermin nach dem letzten Regeltermin (${name}) – kein Termin kommt dazu`, () => {
+  test(`Serie teilen: am Zusatztermin nach dem letzten Regeltermin (${name}) – kein Termin kommt dazu`, () => {
+    const t = teile(serie(NEUN, regel, { rdate: ["2027-01-26 18:00", "2027-01-28 18:00"], ...mehr }), "2027-01-26 18:00");
     assert.deepEqual([...t.head_, ...t.tail_], t.vorher);
   });
 }

@@ -4435,20 +4435,27 @@ function splitSeries(parent, rid) {
   tail.id = cal.getUUID();
   const ti = tail.recurrenceInfo;
   // Die Regeln nehmen Tag, Uhrzeit und Takt vom Beginn. Ist rid ein Zusatztermin, beginnt der neue Teil darum am nächsten
-  // Regeltermin (vor dem Serienbeginn: an diesem) und der Zusatztermin bleibt einer; ohne weiteren Regeltermin an rid
+  // Regeltermin (vor dem Serienbeginn: an diesem) und der Zusatztermin bleibt einer. Ohne weiteren Regeltermin beginnt er
+  // an rid und hat keine Regel mehr: Sie zählte sonst von dort neu, oder eine bisher nicht ausgewertete zweite gälte
   let from = at;
+  let rulesOver = false;
   if (at.compare(start) < 0) {
     from = start;
   } else if (at.compare(start) > 0 && extras.some(d => d.compare(at) == 0)) {
     // nur die erste Regel: weitere wertet Thunderbird nicht aus (CalRecurrenceInfo, MAX_RULES)
     const rule = info.getRecurrenceItems().find(r => isRule(r) && !r.isNegative);
-    from = rule?.getNextOccurrence(start, until)?.getInTimezone(start.timezone) ?? at;
+    const next = rule?.getNextOccurrence(start, until);
+    from = next?.getInTimezone(start.timezone) ?? at;
+    rulesOver = !next;
   }
   moveStart(tail, from);
   const tailItems = [];
   for (const r of ti.getRecurrenceItems()) {
     const c = r.clone();
     if (isRule(c)) {
+      if (rulesOver && !c.isNegative) {
+        continue;
+      }
       if (!c.isNegative && c.isByCount) {
         const past = r.getOccurrences(start, start, at, 0).filter(d => d.compare(at) < 0).length;
         if (c.count - past <= 0) {

@@ -153,6 +153,21 @@ test("Schnellfenster: Nummern, die nur wie ein Datum aussehen, bleiben im Titel"
   }
 });
 
+test("Schnellfenster: ein Datum wie 2027-02-03 neben einem anderen Tag, in Dateinamen und Pfaden bleibt im Titel", () => {
+  assert.deepEqual(ergebnis("Abgabe 17.10. Rechnung 2027-02-03"), ["Abgabe Rechnung 2027-02-03", [2027, 10, 17, 0, 0], true]);
+  assert.deepEqual(ergebnis("Abgabe 17. Oktober Rechnung 2027-02-03"), ["Abgabe Rechnung 2027-02-03", [2027, 10, 17, 0, 0], true]);
+  assert.deepEqual(ergebnis("Freitag Rechnung 2027-02-03"), ["Rechnung 2027-02-03", [2027, 1, 8, 0, 0], true]);
+  for (const text of ["Datei 2027-02-03.pdf", "Ordner/2027-02-03", "Scan_2027-02-03", "2027-02-03_Scan", "2027-02-03/Fotos", "v1.2027-02-03"]) {
+    assert.deepEqual(ergebnis(text), [text, undefined, undefined], text);
+  }
+});
+
+bekannterFehler("Schnellfenster: vor einem Datum wie 2027-02-03 gehört „am“ nach einer Zahl zur Uhrzeit, sonst zum Datum; ein Punkt am Satzende stört nicht", () => {
+  assert.deepEqual(ergebnis("Abflug 12:00 am 2027-02-03"), ["Abflug", [2027, 2, 3, 0, 0], false]);
+  assert.deepEqual(ergebnis("Feier am 2027-02-03 um 18 Uhr"), ["Feier", [2027, 2, 3, 18, 0], false]);
+  assert.deepEqual(ergebnis("Feier um 18 Uhr am 2027-02-03.")[1], [2027, 2, 3, 18, 0]);
+});
+
 // Serie mit einem Vorkommen in einem Attrappen-Fenster; antwort wie Thunderbirds Rückfrage (0 Abbrechen, 1 dieses, 3 alle)
 function serie({ antwort = 0, einladung = false, schreibbar = true, sicher = true, offen = false } = {}) {
   const x = lade(), c = x.context;

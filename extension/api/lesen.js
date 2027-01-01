@@ -1332,7 +1332,7 @@ function applyMailZoom(target) {
 }
 
 // Verteiler, bei denen die Ein-Klick-Abmeldung geklappt hat (List-ID, sonst
-// Absenderadresse), als Liste in einer Einstellung – höchstens die letzten 500
+// Absenderadresse, dazu das Konto), als Liste in einer Einstellung – höchstens die letzten 500
 const UNSUBSCRIBED_PREF = "extensions.mailcards.unsubscribedLists";
 function unsubscribedLists() {
   try {
@@ -1350,7 +1350,45 @@ function rememberUnsubscribed(key) {
   list.push(key);
   Services.prefs.setStringPref(UNSUBSCRIBED_PREF, JSON.stringify(list.slice(-500)));
 }
+// Server des Kontos, an das die Mail ging; in lokalen Ordnern (POP im gemeinsamen Posteingang) nennt es die Mail selbst
+function unsubscribeServer(hdr) {
+  const server = hdr.folder?.server;
+  if (server?.type == "none" && hdr.accountKey) {
+    try {
+      return MailServices.accounts.getAccount(hdr.accountKey)?.incomingServer?.key || server.key;
+    } catch {} // gewollt: Konto gibt es nicht mehr, dann der lokale Ordner
+  }
+  return server?.key || "";
+}
+// Abgemeldet ist nur die Adresse dieses Kontos. Ältere Vermerke nennen kein Konto: sie gelten nur, solange es
+// höchstens ein Mailkonto gibt, sonst wird „Unsubscribe“ lieber noch einmal angeboten
+function isUnsubscribed(data, hdr) {
+  const list = unsubscribedLists();
+  const key = unsubscribeKey(data, hdr);
+  if (!key || list.includes(key)) {
+    return !!key;
+  }
+  if (!list.includes(listKeyOf(data, hdr))) {
+    return false;
+  }
+  try {
+    return MailServices.accounts.accounts.filter(a => a.incomingServer && a.incomingServer.type != "none").length < 2;
+  } catch {
+    return false;
+  }
+}
+// "" ohne Verteiler oder ohne Konto (z. B. geöffnete .eml-Datei)
 function unsubscribeKey(data, hdr) {
+  const key = listKeyOf(data, hdr);
+  const server = unsubscribeServer(hdr);
+  return key && server ? `${key}|${server}` : "";
+}
+// Ziele aus List-Unsubscribe. Leerraum in den spitzen Klammern gehört nicht zur Adresse (RFC 2369, Abschnitt 2):
+// er stammt vom Umbruch der Kopfzeile, als %20 ginge die Abmeldung an eine falsche Adresse
+function unsubscribeLinks(value) {
+  return (value || "").match(/<[^>]+>/g)?.map(l => l.slice(1, -1).replace(/\s+/g, "")) || [];
+}
+function listKeyOf(data, hdr) {
   const id = (data?.["list-id"]?.headerValue || "").match(/<([^>]+)>/)?.[1] || data?.["list-id"]?.headerValue || "";
   if (id.trim()) {
     return "list:" + id.trim().toLowerCase();

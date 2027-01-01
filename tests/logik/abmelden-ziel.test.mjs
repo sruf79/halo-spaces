@@ -5,7 +5,6 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import vm from "node:vm";
 import { lade } from "./lader.mjs";
-import { bekannterFehler } from "./bekannt.mjs";
 import { fenster, el } from "./minidom.mjs";
 
 const EIN_KLICK = "List-Unsubscribe=One-Click";
@@ -13,7 +12,7 @@ const PREF = "extensions.mailcards.unsubscribedLists";
 const ruhe = async () => { for (let i = 0; i < 8; i++) await new Promise(r => setImmediate(r)); };
 
 // Ein Fenster, in dem nacheinander Mails gezeigt werden. antworten: Warteschlange der Rückfrage (Vorgabe: bestätigen)
-function leser({ abruf = async () => ({ ok: true, status: 200 }), rueckfrage = async () => 0 } = {}) {
+function leser({ abruf = async () => ({ ok: true, status: 200 }), rueckfrage = async () => 0, konten = ["A", "B"] } = {}) {
   const { context, CardEnhancer, prefs } = lade();
   const s = { verfasst: [], seiten: [], posts: [], gefragt: [], identitaetVon: [] };
   context.Ci.nsMsgFolderFlags = { Junk: 1 };
@@ -33,6 +32,11 @@ function leser({ abruf = async () => ({ ok: true, status: 200 }), rueckfrage = a
   const M = vm.runInContext("MailServices", context);
   M.compose.OpenComposeWindowWithURI = (_u, uri, id) => s.verfasst.push([uri.spec, id?.key ?? null]);
   M.headerParser.parseDecodedHeader = a => [{ name: "", email: a }];
+  // Konto X gehört zum Server X; „lokal“ sind die lokalen Ordner
+  M.accounts = {
+    accounts: [...konten, "lokal"].map(key => ({ key, incomingServer: { key, type: key == "lokal" ? "none" : "imap" } })),
+    getAccount: key => M.accounts.accounts.find(a => a.key == key) ?? null,
+  };
   const win = fenster({ openLinkExternally: u => s.seiten.push(u), browsingContext: {} });
   const doc = win.document;
   doc.body.append(el(doc, "div#messageHeader", {}, el(doc, "span#dateLabel")));
@@ -41,11 +45,12 @@ function leser({ abruf = async () => ({ ok: true, status: 200 }), rueckfrage = a
   return Object.assign(s, {
     knopf,
     text: () => doc.querySelector(".mc-lb-text")?.textContent,
+    merke: liste => prefs.set(PREF, JSON.stringify(liste)),
     merkliste: () => JSON.parse(prefs.get(PREF) || "[]"),
-    zeige({ id, kopf, liste = null, post = "", konto = "A", von = "news@liste.invalid" }) {
+    zeige({ id, kopf, liste = null, post = "", konto = "A", ordner = konto, von = "news@liste.invalid" }) {
       win.currentHeaderData = { "list-unsubscribe": { headerValue: kopf }, ...(liste ? { "list-id": { headerValue: liste } } : {}) };
       ich.decorateHeader(doc, { messageId: id, author: von, post, konto, accountKey: konto,
-        folder: { URI: `imap://${konto}/INBOX`, getFlag: () => false, isSpecialFolder: () => false, server: { type: "none", key: konto } } });
+        folder: { URI: `imap://${ordner}/INBOX`, getFlag: () => false, isSpecialFolder: () => false, server: { type: ordner == "lokal" ? "none" : "imap", key: ordner } } });
     },
     async klick() {
       knopf().feuere("click");
@@ -64,7 +69,7 @@ test("Abmelden: wechselt die Mail während der Rückfrage, trifft die Abmeldung 
   antworte(0);
   await ruhe();
   assert.deepEqual(l.posts.map(p => p[0]), ["https://liste.invalid/ab?an=a"]);
-  assert.deepEqual(l.merkliste(), ["list:neues.liste.invalid"]);
+  assert.deepEqual(l.merkliste(), ["list:neues.liste.invalid|A"]);
   assert.ok(l.knopf() !== null, "der Hinweis der jetzt gezeigten Mail bleibt unberührt");
   assert.equal(l.text(), "This message is from a mailing list.");
 });
@@ -131,15 +136,17 @@ test("Abmelden: still gesendet wird nur, wenn die Mail Ein-Klick zusagt und eine
   assert.deepEqual([o.method, o.body, o.followRedirects, o.nurErgebnis], ["POST", EIN_KLICK, false, true]);
 });
 
-// Der Klick liest erst den Kopf List-Unsubscribe-Post (bis 5 s); bis dahin bleibt der Knopf bedienbar
-bekannterFehler("Abmelden, Doppelklick: die Rückfrage kommt nur einmal", async () => {
+// Der Klick liest erst den Kopf List-Unsubscribe-Post (bis 5 s); bis dahin bleibt der Knopf sichtbar
+test("Abmelden, Doppelklick: die Rückfrage kommt nur einmal", async () => {
   const l = leser({ rueckfrage: async () => 1 });
   l.zeige({ id: "m1", ...NACHRICHTEN });
   l.knopf().feuere("click");
   await l.klick();
   assert.equal(l.gefragt.length, 1);
+  await l.klick();
+  assert.equal(l.gefragt.length, 2, "nach „Abbrechen“ lässt sich wieder abmelden");
 });
-bekannterFehler("Abmelden, Doppelklick: die Abmeldeseite öffnet sich nur einmal", async () => {
+test("Abmelden, Doppelklick: die Abmeldeseite öffnet sich nur einmal", async () => {
   const l = leser();
   l.zeige({ id: "m1", kopf: "<https://liste.invalid/ab>" });
   l.knopf().feuere("click");
@@ -147,27 +154,45 @@ bekannterFehler("Abmelden, Doppelklick: die Abmeldeseite öffnet sich nur einmal
   assert.equal(l.seiten.length, 1);
 });
 
-// Gemerkt wird nur die List-ID, nicht das Konto: an der zweiten Adresse läuft der Verteiler weiter
-bekannterFehler("Abmelden: derselbe Verteiler an einem anderen Konto gilt nicht als abgemeldet", async () => {
+// An der zweiten Adresse läuft der Verteiler weiter
+test("Abmelden: derselbe Verteiler an einem anderen Konto gilt nicht als abgemeldet", async () => {
   const l = leser();
   l.zeige({ id: "m1", ...NACHRICHTEN, konto: "A" });
   await l.klick();
-  if (l.posts.length != 1) return; // Aufbau falsch: als „behoben“ rot
+  assert.equal(l.posts.length, 1);
   l.zeige({ id: "m2", ...NACHRICHTEN, kopf: "<https://liste.invalid/ab?an=b>", konto: "B" });
   assert.ok(l.knopf() !== null);
+  await l.klick();
+  assert.deepEqual(l.posts.map(p => p[0]), ["https://liste.invalid/ab?an=a", "https://liste.invalid/ab?an=b"]);
+});
+test("Abmelden: im gemeinsamen Posteingang der lokalen Ordner zählt das Konto der Mail", async () => {
+  const l = leser();
+  l.zeige({ id: "m1", ...NACHRICHTEN, konto: "A", ordner: "lokal" });
+  await l.klick();
+  assert.deepEqual(l.merkliste(), ["list:neues.liste.invalid|A"]);
+  l.zeige({ id: "m2", ...NACHRICHTEN, konto: "B", ordner: "lokal" });
+  assert.ok(l.knopf() !== null);
+});
+test("Abmelden: ein älterer Vermerk ohne Konto gilt nur, wenn es ein einziges Mailkonto gibt", () => {
+  for (const [konten, weg] of [[["A"], true], [["A", "B"], false]]) {
+    const l = leser({ konten });
+    l.merke(["list:neues.liste.invalid"]);
+    l.zeige({ id: "m1", ...NACHRICHTEN });
+    assert.equal(l.knopf() === null, weg);
+  }
 });
 
 // RFC 2369, Abschnitt 2: Leerraum in den spitzen Klammern (umbrochene Kopfzeile) gehört nicht zur Adresse
 for (const [was, kopf, soll] of [
   ["Abmelde-Mail", "<mailto:ab-\r\n 4711@liste.invalid>", "mailto:ab-4711@liste.invalid"],
+  ["Abmelde-Mail (Umbruch als Leerzeichen)", "<mailto:ab- 4711@liste.invalid>", "mailto:ab-4711@liste.invalid"],
   ["Abmeldeseite", "<https://liste.invalid/ab?an=\r\n 4711>", "https://liste.invalid/ab?an=4711"],
 ]) {
-  bekannterFehler(`${was}: eine in der Kopfzeile umbrochene Adresse wird ohne den Umbruch benutzt`, async () => {
+  test(`${was}: eine in der Kopfzeile umbrochene Adresse wird ohne den Umbruch benutzt`, async () => {
     const l = leser();
     l.zeige({ id: "m1", kopf });
     await l.klick();
     const ziele = [...l.verfasst.map(v => v[0]), ...l.seiten];
-    if (ziele.length != 1) return; // Aufbau falsch: als „behoben“ rot
-    assert.equal(ziele[0], soll);
+    assert.deepEqual(ziele, [soll]);
   });
 }

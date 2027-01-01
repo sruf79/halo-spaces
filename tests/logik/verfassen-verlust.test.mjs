@@ -77,7 +77,7 @@ test("Weiterleitung: ein Betreff mit gewöhnlichem Datum bleibt, wie er ist", ()
   assert.equal(w.wert("Subject"), "Termin am 12 Oct 2026 um 10:00");
 });
 
-bekannterFehler("Weiterleitung: besteht der Betreff nur aus einem Datum im Mailformat, wird er im Kopf der Weiterleitung umgeschrieben", () => {
+test("Weiterleitung: besteht der Betreff nur aus einem Datum im Mailformat, wird er im Kopf der Weiterleitung umgeschrieben", () => {
   const w = weiterleitung({ betreff: DATUM });
   w.context.appleForwardHeader(w.win);
   assert.equal(w.wert("Subject"), DATUM);

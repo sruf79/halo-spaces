@@ -3205,13 +3205,16 @@ function appleForwardHeader(win) {
       const label = row => row.querySelector("th")?.textContent.replace(/[:\s]+$/, "").trim();
       // Datum in Ortszeit, lang wie Apple („23. October 2026 at 13:21:33 CEST“);
       // die Zeile erkennt man am Inhalt (RFC-Datum), die Beschriftung ist übersetzt
-      for (const row of rows) {
+      const dated = rows.filter(row => /\b\d{1,2} \w{3} \d{4} \d{1,2}:\d{2}(:\d{2})? [+-]\d{4}\b/.test(row.querySelector("td")?.textContent));
+      // (die erste Zeile ist immer der Betreff: besteht er selbst nur aus so einem Datum, bleibt er)
+      if (dated.length > 1 && dated[0] == rows[0]) {
+        dated.shift();
+      }
+      for (const row of dated) {
         const td = row.querySelector("td");
-        if (td && /\b\d{1,2} \w{3} \d{4} \d{1,2}:\d{2}(:\d{2})? [+-]\d{4}\b/.test(td.textContent)) {
-          const date = new Date(td.textContent.trim());
-          if (!isNaN(date)) {
-            td.textContent = new Intl.DateTimeFormat(regionLocale(), { dateStyle: "long", timeStyle: "long" }).format(date);
-          }
+        const date = new Date(td.textContent.trim());
+        if (!isNaN(date)) {
+          td.textContent = new Intl.DateTimeFormat(regionLocale(), { dateStyle: "long", timeStyle: "long" }).format(date);
         }
       }
       // Absender zuerst wie bei Apple (From, Subject, Date, To)

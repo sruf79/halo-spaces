@@ -2379,10 +2379,11 @@ def maillist_checks(m, results):
     def finger_friendly():
         # Fingerfreundlich, Stufe 1 und 2 (Maintainer 29.11.2026, Kanal designer: „einverstanden mit allen vorschlägen“;
         # Ordnerpfeile Variante A, 30.11.2026: „Ich folge deinen Empfehlungen“; Regel „Überfahren ist nie der einzige Weg“,
-        # docs/design-vorgaben.md Abschnitt 10, Nachtrag E29): die Aufklapp-Pfeile der Ordnerliste (Abschnittstitel, Konten,
-        # Ordner mit Unterordnern) und der Adressbuchliste (Buch mit Verteilerliste) sind immer leise sichtbar, im Grau der
-        # Ungelesen-Zahlen (--mt-folder-count), mit und ohne Maus über der Seitenleiste gleich, schwebend gleich; der Pfeil
-        # der Kalenderliste ebenso. Die Trennlinien zwischen den Bereichen (Mail, Adressbuch) greifen je 4 px links und
+        # docs/design-vorgaben.md Abschnitt 10, Nachtrag E29): die Aufklapp-Pfeile links in der Ordnerliste (Ordner mit
+        # Unterordnern) und der Adressbuchliste (Buch mit Verteilerliste) sind immer leise sichtbar, im Grau der
+        # Ungelesen-Zahlen (--mt-folder-count), mit und ohne Maus über der Seitenleiste gleich, schwebend gleich. Die Pfeile
+        # rechts in den Titelzeilen (Abschnitte, Konten, Kalenderliste) sind seit 29.12.2026 (Maintainer) in Ruhe unsichtbar,
+        # dasselbe Grau; wann sie erscheinen, misst „Seitenleisten: Pfeil rechts …“. Die Trennlinien zwischen den Bereichen (Mail, Adressbuch) greifen je 4 px links und
         # rechts über Thunderbirds 5 px hinaus, unsichtbar. Mit HALO_SHOTS Bilder von Ordner- und Adressbuchliste
         def act(steps):
             m.cmd("WebDriver:PerformActions", {"actions": [{"type": "pointer", "id": "maus", "parameters": {"pointerType": "mouse"}, "actions": steps}]})
@@ -2399,7 +2400,10 @@ def maillist_checks(m, results):
           const v = name => { const e = doc.createElement("div"); e.style.color = `var(${name})`; doc.documentElement.append(e); const c = win.getComputedStyle(e).color; e.remove(); return c; };
           const tws = [...doc.querySelectorAll(ab ? "#books .twisty" : "#folderTree .twisty")].filter(t => win.getComputedStyle(t).visibility != "hidden" && t.getBoundingClientRect().width > 0);
           const kind = t => t.classList.contains("mc-mode-twisty") ? "mode" : t.closest("li")?.hasAttribute("data-server-type") ? "acc" : ab ? "book" : "folder";
-          const out = { tw: tws.map(t => { const img = t.querySelector(".twisty-icon") || t; return [kind(t), win.getComputedStyle(t).opacity, win.getComputedStyle(img).opacity, win.getComputedStyle(img).color]; }),
+          const out = { tw: tws.map(t => { const img = t.querySelector(".twisty-icon") || t, k = kind(t), zeile = t.closest(".mode-container, .container");
+              // soll: Titelzeile nur bei der Maus darauf oder mit Tastaturfokus, sonst immer
+              const soll = k == "folder" || k == "book" || zeile.matches(":hover") || t.matches(":focus-visible") || (k == "acc" && !!t.closest("#folderTree:focus-visible li.selected"));
+              return [k, win.getComputedStyle(t).opacity, win.getComputedStyle(img).opacity, win.getComputedStyle(img).color, soll ? "1" : "0"]; }),
             want: v("--mt-folder-count"), dark: w.matchMedia("(prefers-color-scheme: dark)").matches,
             hover: pane.matches(":hover"), float: pane.classList.contains("mc-float-pane") };
           if (SHOT) {
@@ -2438,7 +2442,7 @@ def maillist_checks(m, results):
           return 1;""")
         try:
             to(900)
-            out["mail"] = m.js(read)
+            out["mail"] = m.js("await ruhig(400);" + read)
             to(120)
             out["mailHover"] = m.js("await ruhig(400);" + read)
             to(900)
@@ -2459,7 +2463,7 @@ def maillist_checks(m, results):
               await ruhig(400); return 1;""")
         m.js('tm.openTab("addressBookTab", {}); await bis(() => tm.currentTabInfo?.browser?.contentDocument?.querySelector("#books .listRow"), "Adressbuch mit Liste", 8000); await ruhig(1500); return 1;')
         to(900)
-        out["ab"] = m.js(read)
+        out["ab"] = m.js("await ruhig(400);" + read)
         bx = m.js('const r = tm.currentTabInfo.browser.getBoundingClientRect(), p = tm.currentTabInfo.browser.contentDocument.getElementById("booksPane").getBoundingClientRect(); return Math.round(r.left + p.left + 60);')
         to(bx)
         out["abHover"] = m.js("await ruhig(400);" + read)
@@ -2514,13 +2518,13 @@ def maillist_checks(m, results):
             if not need <= kinds:
                 bad.append(f"{name}: Pfeile {sorted(kinds)} statt {sorted(need)}")
             for t in s.get("tw") or []:
-                if not (t[1] == "1" and t[2] == "1" and same_color(t[3], s.get("want"))):
-                    bad.append(f"{name}: Pfeil {t} statt Deckkraft 1 im Grau {s.get('want')}")
+                if not (t[1] == t[4] and t[2] == "1" and same_color(t[3], s.get("want"))):
+                    bad.append(f"{name}: Pfeil {t} statt Deckkraft {t[4]} im Grau {s.get('want')}")
                     break
         if not (out["mailHover"].get("hover") and out["abHover"].get("hover") and out["mailFloat"].get("float")):
             bad.append("Maus über der Seitenleiste bzw. schwebend nicht erreicht")
         c = out.get("cal") or {}
-        if not (c.get("shown") and not c.get("hover") and c.get("op") == "1" and same_color(c.get("color"), c.get("want"))):
+        if not (c.get("shown") and not c.get("hover") and c.get("op") == "0" and same_color(c.get("color"), c.get("want"))):
             bad.append(f"Kalenderliste: Pfeil {c}")
         for name in ("mailGrip", "abGrip"):
             for sid, g in (out.get(name) or {}).items():
@@ -2535,7 +2539,7 @@ def maillist_checks(m, results):
         if not (st.get("l") and st.get("t") and st.get("b") and not st.get("r") and not st.get("far")):
             bad.append(f"Stern: {st}")
         return not bad, "; ".join(bad) or f"{out}"
-    check("Fingerfreundlich: Aufklapp-Pfeile in Ordnerliste, Adressbuchliste und Kalenderliste immer leise sichtbar im Grau der Ungelesen-Zahl, mit Maus und schwebend gleich; Trennlinien, Sichern am Anhang und Stern in der Mailliste mit größerer unsichtbarer Tippfläche", finger_friendly, results)
+    check("Fingerfreundlich: Aufklapp-Pfeile links in Ordnerliste und Adressbuchliste immer leise sichtbar im Grau der Ungelesen-Zahl, mit Maus und schwebend gleich, Pfeile rechts in den Titelzeilen in Ruhe unsichtbar; Trennlinien, Sichern am Anhang und Stern in der Mailliste mit größerer unsichtbarer Tippfläche", finger_friendly, results)
 
     def view_choice_menu():
         # Tabellenansicht gestrichen (Maintainer 25.11.2026): im Kopfmenü der Mailliste keine Wahl Tabelle/Karten, unter
@@ -25837,10 +25841,18 @@ def server_checks(m, results):
                 await ruhig(300);
                 out.item = { ...look(), focus: listbox.matches(":focus"), wantBg: want("var(--mt-selected-unfocused)"), wantColor: want("var(--mt-text)") };
                 // Schrift und Zeile wie in den übrigen Seitenleisten: Name 13 px, gewählt halbfett, Zeile 32 px; der Pfeil von
-                // „Conversations“ immer leise sichtbar (wie die Pfeile der Ordnerliste, E29 Nachtrag, E52)
+                // „Conversations“ in Ruhe unsichtbar, sichtbar bei der Maus auf der Titelzeile und bei Tastaturfokus (29.12.2026)
                 const nameEl = it.querySelector(".blistDisplayName"), tw = d.querySelector("#conversationsGroup .twisty");
                 out.font = { name: nameEl && [w.getComputedStyle(nameEl).fontSize, w.getComputedStyle(nameEl).fontWeight], h: Math.round(it.getBoundingClientRect().height),
                              twisty: tw ? w.getComputedStyle(tw).opacity : "fehlt" };
+                if (tw) {
+                  const gr = tw.closest("richlistitem"), op = () => until(() => w.getComputedStyle(tw).opacity == "1", 2000).then(() => w.getComputedStyle(tw).opacity);
+                  InspectorUtils.addPseudoClassLock(gr, ":hover"); out.font.maus = await op(); InspectorUtils.clearPseudoClassLocks(gr);
+                  await until(() => w.getComputedStyle(tw).opacity == "0", 2000);
+                  const war = gr.getAttribute("selected"); gr.setAttribute("selected", "true"); InspectorUtils.addPseudoClassLock(listbox, ":focus-visible");
+                  out.font.fokus = await op(); InspectorUtils.clearPseudoClassLocks(listbox);
+                  if (war === null) gr.removeAttribute("selected"); else gr.setAttribute("selected", war);
+                }
                 // Kanten wie in Mail und Adressbuch (designer 31.12.2026, Variante C): offener Ring bei 30, Titel „Conversations“ bei 56, Mitte
                 // 23 px unter der Kante wie „Favourites“, Pfeil rechts 16 px vor der Linie der Leiste im Grau der Ungelesen-Zahlen;
                 // Symbolfeld 22 px bei x = 23 (16-px-Symbol mittig, also 26), Name bei 56, Kreuz in der Pfeilspalte (Mitte 16)
@@ -25922,7 +25934,7 @@ def server_checks(m, results):
             it, itf = res.get("item") or {}, res.get("itemFocus") or {}
             fo = res.get("font") or {}
             ok = (res.get("connected") and it and not it.get("focus") and fo.get("name") == ["13px", "600"] and fo.get("h") == 32 and (res.get("dichte") or {}) == {"kompakt": 24, "touch": 38, "normal": 32}
-                  and fo.get("twisty") == "1" and it.get("bg") == it.get("wantBg") and it.get("color") == it.get("wantColor")
+                  and fo.get("twisty") == "0" and fo.get("maus") == "1" and fo.get("fokus") == "1" and it.get("bg") == it.get("wantBg") and it.get("color") == it.get("wantColor")
                   and it.get("radius") == "10px" and it.get("borders") and it.get("line") in ("keine", "rgba(0, 0, 0, 0)")
                   and itf.get("focus") and itf.get("bg") == itf.get("wantBg") and itf.get("color") == it.get("wantColor")
                   and itf.get("line") in ("keine", "rgba(0, 0, 0, 0)")
@@ -25955,7 +25967,7 @@ def server_checks(m, results):
                         and abs(o["hW"] - (wpx if wpx else o["bW"] - 6)) <= 0.5)
             ok = ok and plastic_btn(bar.get("button-add-buddy"), None) and plastic_btn(bar.get("button-join-chat"), 32, geteilt=True)
             return ok, f"{res} {res2} IRC: {servers.irc.log[:8]}"
-        check("Testkonto: Chat mit Testserver – anmelden, Raum betreten, Gespräch ausgewählt (grau wie die Ordnerliste mit und ohne Fokus, ohne blauen Strich; Name 13 px halbfett, Zeile 32 px; offener Ring bei 30, Titel und Name bei 56, Symbol bei 26, Pfeil rechts leise sichtbar, wie Mail und Adressbuch), Nachrichten hin und zurück; Seitenleiste, Teilnehmer-Kreise und Eingabefeld im halo-Stil; Chat-Leiste plastisch mit Kreis unter der Maus", chat_irc, results)
+        check("Testkonto: Chat mit Testserver – anmelden, Raum betreten, Gespräch ausgewählt (grau wie die Ordnerliste mit und ohne Fokus, ohne blauen Strich; Name 13 px halbfett, Zeile 32 px; offener Ring bei 30, Titel und Name bei 56, Symbol bei 26 wie Mail und Adressbuch, Pfeil rechts nur bei Maus und Tastaturfokus), Nachrichten hin und zurück; Seitenleiste, Teilnehmer-Kreise und Eingabefeld im halo-Stil; Chat-Leiste plastisch mit Kreis unter der Maus", chat_irc, results)
 
         def wrong_password():
             # Server lehnt die Anmeldung ab → Thunderbirds Nachfrage erscheint als Kachel im Fenster (wie ein macOS-Sheet)
@@ -38256,6 +38268,186 @@ Neu
           return out;""")
         return res["loaded"] and res["hidden"] and res["letters"] == "BN", f"{res}"
     check("Adressbuch: wiederverwendete Kontaktzeile zeigt bei defektem Foto die eigenen Initialen", ab_avatar_recycle, results)
+
+    def title_arrows():
+        # Titelzeilen der Seitenleisten (Maintainer 29.12.2026, Kanal designer): der Pfeil rechts ist in Ruhe unsichtbar, auch
+        # zugeklappt, und erscheint bei der Maus auf der Titelzeile (nicht auf den Zeilen darunter) und bei Tastaturfokus;
+        # seine Tippfläche wirkt auch unsichtbar; der Pfeil links an Ordnern bleibt immer sichtbar. Ein zugeklapptes Konto
+        # zeigt rechts an der Kante der Ordnerzahlen die Ungelesenen ohne Papierkorb und Junk, offen und bei 0 keine Zahl;
+        # bei der Maus rückt sie links neben den Pfeil, der Name kürzt, nichts überlappt. „On My Mac“ klappt ein Klick auf
+        # Titel oder Pfeil zu und wieder auf, ohne es zu wählen (30.12.2026). Mail in drei Dichten und schwebend, dazu
+        # Kalender und Aufgaben (Chat: „Testkonto: Chat mit Testserver“)
+        HILFE = r"""
+          const { MailServices } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
+          const T = w.__mcTitel, a3 = tm.currentAbout3Pane, ad = a3?.document, tree = ad?.getElementById("folderTree"), pane = ad?.getElementById("folderPane");
+          const kontoLi = () => T && tree.querySelector(`:scope > li[data-mode="all"] > ul > li[data-server-key="${T.key}"]`);
+          const lokalLi = () => tree.querySelector(':scope > li[data-mode="all"] > ul > li[data-server-type="none"]');
+          const zeileVon = uri => [...tree.querySelectorAll('li[data-mode="all"] li[is="folder-tree-row"]')].find(l => l.uri == uri);
+          const favLi = () => tree.querySelector(':scope > li[data-mode="smart"], :scope > li[data-mode="mc-fav"]');
+          const shown = e => !!e && e.getBoundingClientRect().width > 0 && e.getBoundingClientRect().height > 0;
+          // Punkt im Hauptfenster (für die echte Maus)
+          const punkt = (e, x = 0.5) => { const r = e.getBoundingClientRect(), v = e.ownerDocument.defaultView;
+            const f = v == w ? { left: 0, top: 0 } : v.browsingContext.embedderElement.getBoundingClientRect();
+            return [Math.round(f.left + r.left + r.width * x), Math.round(f.top + r.top + r.height / 2)]; };
+          """
+        def zeig(ziel):
+            # ziel: JS-Ausdruck eines Elements; die Zeile liegt danach in der Mitte der Liste, gewartet wird auf das Überblenden
+            p = m.js(HILFE + f"const e = {ziel}; e.scrollIntoView({{ block: 'center' }}); await ruhig(300); return punkt(e);")
+            m.pointer([{"type": "pointerMove", "x": p[0] + 3, "y": p[1], "origin": "viewport", "duration": 20},
+                       {"type": "pointerMove", "x": p[0], "y": p[1], "origin": "viewport", "duration": 20}])
+            m.js("await ruhig(400); return 1;")
+            return p
+        def klick(ziel):
+            p = zeig(ziel)
+            m.pointer([{"type": "pointerMove", "x": p[0], "y": p[1], "origin": "viewport"}, {"type": "pointerDown", "button": 0}, {"type": "pointerUp", "button": 0}])
+            m.js("await ruhig(600); return 1;")
+        KONTO, LOKAL, FAV = "kontoLi().querySelector(':scope > .container')", "lokalLi().querySelector(':scope > .container')", "favLi().querySelector(':scope > .mode-container')"
+        ZEILE = "zeileVon(T.nachbar).querySelector(':scope > .container')"
+        LESEN = HILFE + r"""
+          const op = t => a3.getComputedStyle(t).opacity, R = e => e.getBoundingClientRect(), L = li => li.querySelector(":scope > .container");
+          const rechts = [...tree.querySelectorAll(".mc-mode-twisty, :scope > li > ul > li[data-server-type] > .container > .twisty")].filter(t => shown(t) && shown(t.querySelector(".twisty-icon")));
+          const name = t => t.closest(".mode-container") ? "fav" + (t.closest("li") == favLi() ? "" : " andere") : t.closest("li") == kontoLi() ? "konto" : t.closest("li") == lokalLi() ? "lokal" : "konto andere";
+          const k = L(kontoLi()), n = k.querySelector(".name"), z = k.querySelector(".unread-count"), i = k.querySelector(".twisty-icon");
+          const nz = L(zeileVon(T.nachbar)).querySelector(".unread-count"), lz = L(lokalLi()).querySelector(".unread-count");
+          return { da: rechts.filter(t => op(t) != "0").map(t => [name(t), op(t)]), n: rechts.length, tab: rechts.filter(t => t.classList.contains("mc-mode-twisty")).every(t => t.tabIndex == 0),
+            links: op(L(zeileVon(T.eltern)).querySelector(".twisty")), zu: kontoLi().classList.contains("collapsed"), zahl: shown(z) ? z.textContent : null,
+            kante: shown(z) && shown(nz) ? Math.round((R(z).right - R(nz).right) * 10) / 10 : null, pfeil: Math.round(R(i).left - (shown(z) ? R(z).right : R(n).right)), frei: Math.round((shown(z) ? R(z).left : R(i).left) - R(n).right),
+            gekuerzt: n.scrollWidth > n.clientWidth && a3.getComputedStyle(n).textOverflow == "ellipsis",
+            lokalZu: lokalLi().classList.contains("collapsed"), lokalZahl: shown(lz) ? lz.textContent : null, lokalBg: a3.getComputedStyle(L(lokalLi())).backgroundColor,
+            lokalGewaehlt: lokalLi().classList.contains("selected"), float: pane.classList.contains("mc-float-pane") };"""
+        def zu(li, soll):
+            m.js(HILFE + f"const li = {li}; if (li.classList.contains('collapsed') != {'true' if soll else 'false'}) {{ if ({'true' if soll else 'false'}) tree.collapseRow(li); else tree.expandRow(li); await ruhig(600); }} return 1;")
+        out = {}
+        m.js(r"""
+          const { MailServices } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
+          try { MailServices.accounts.localFoldersServer; } catch { MailServices.accounts.createLocalMailAccount(); }
+          const srv = MailServices.accounts.createIncomingServer("nobody", "halo-titel.invalid", "rss");
+          srv.prettyName = "Halo Titel mit einem sehr langen Kontonamen zum Kürzen"; srv.doBiff = false;
+          const acc = MailServices.accounts.createAccount(); acc.incomingServer = srv;
+          const wurzel = srv.rootFolder, lokal = MailServices.accounts.localFoldersServer.rootFolder;
+          const mk = async (o, n) => { if (!o.containsChildNamed(n)) { o.createSubfolder(n, null); await bis(() => o.containsChildNamed(n), "Ordner " + n, 4000); } return o.getChildNamed(n); };
+          let nr = 0;
+          const mail = f => f.QueryInterface(Ci.nsIMsgLocalMailFolder).addMessage(`From - Thu Nov 05 10:00:00 2026
+From: Anna Beispiel <anna@example.invalid>
+Subject: Halo Titel ${++nr}
+Date: Thu, 05 Nov 2026 10:00:00 +0100
+Message-ID: <halo-titel-${nr}@example.invalid>
+
+x
+`);
+          const a = await mk(wurzel, "Halo A"), u = await mk(a, "Halo Unter"), j = await mk(wurzel, "Halo Junk"), p = await mk(wurzel, "Halo Korb");
+          j.setFlag(Ci.nsMsgFolderFlags.Junk); p.setFlag(Ci.nsMsgFolderFlags.Trash);
+          mail(a); mail(a); mail(u); mail(j); mail(p);
+          const e = await mk(lokal, "Halo Titel"); await mk(e, "Unter"); const nb = await mk(lokal, "Halo Titel Nachbar"); mail(nb);
+          const a3 = await toMail(), fp = a3.folderPane;
+          w.__mcTitel = { acc, key: srv.key, a: a.URI, u: u.URI, eltern: e.URI, nachbar: nb.URI, modi: fp.activeModes, dichte: Services.prefs.getIntPref("mail.uidensity", 1) };
+          fp.activeModes = ["smart", "all"]; await ruhig(1200);
+          const tree = a3.document.getElementById("folderTree");
+          const da = uri => [...tree.querySelectorAll('li[data-mode="all"] li[is="folder-tree-row"]')].find(l => l.uri == uri);
+          await bis(() => da(a.URI) && da(nb.URI) && da(e.URI), "Ordnerzeilen", 8000);
+          a3.displayFolder(e.URI); await bis(() => a3.gFolder?.URI == e.URI, "leerer Ordner gewählt", 5000); await ruhig(600); return 1;""")
+        try:
+            zu("lokalLi()", False); zu("kontoLi()", False)
+            zeig(ZEILE); out["offen"] = m.js(LESEN)
+            # zu: Klick auf die unsichtbare Tippfläche des Pfeils
+            klick("kontoLi().querySelector(':scope > .container > .twisty')"); zeig(ZEILE)
+            for dichte, v in (("kompakt", 0), ("touch", 2), ("normal", 1)):
+                m.js(f'Services.prefs.setIntPref("mail.uidensity", {v}); await ruhig(700); return 1;')
+                zeig(ZEILE); out[f"zu {dichte}"] = m.js(LESEN)
+                zeig(KONTO); out[f"maus {dichte}"] = m.js(LESEN)
+            zeig(FAV); out["fav"] = m.js(LESEN)
+            zeig(LOKAL); out["lokal"] = m.js(LESEN)
+            # neue Zahl ohne Auf- und Zuklappen: eine Mail gelesen, dann alle
+            zeig(ZEILE)
+            out["gelesen"] = m.js(HILFE + r"""
+              const z = () => { const e = kontoLi().querySelector(":scope > .container .unread-count"); return shown(e) ? e.textContent : null; }, res = [];
+              const lesen = async uri => { const f = MailServices.folderLookup.getFolderForURL(uri); f.markMessagesRead([...f.msgDatabase.enumerateMessages()], true); await ruhig(600); res.push(z()); };
+              await lesen(T.u); await lesen(T.a); return res;""")
+            # Tastaturfokus: Pfeil des Abschnitts, dann die Liste mit gewähltem Konto
+            out["tasten"] = m.js(HILFE + r"""
+              w.focus(); await until(() => Services.focus.activeWindow == w, 3000); tm.currentTabInfo.chromeBrowser?.focus(); a3.focus();
+              const tw = favLi().querySelector(".mc-mode-twisty"), res = {}, op = e => a3.getComputedStyle(e).opacity;
+              tw.focus({ focusVisible: true }); await until(() => op(tw) == "1", 2000); res.abschnitt = op(tw); tw.blur(); await until(() => op(tw) == "0", 2000); res.danach = op(tw);
+              const kt = kontoLi().querySelector(":scope > .container > .twisty");
+              tree.updateSelection(kontoLi()); await ruhig(600); tree.focus({ focusVisible: true }); await until(() => op(kt) == "1", 2000); res.konto = op(kt);
+              tree.blur(); await until(() => op(kt) == "0", 2000); res.kontoDanach = op(kt);
+              a3.displayFolder(T.a); await bis(() => a3.gFolder?.URI == T.a, "Ordner im Konto gewählt", 5000); await ruhig(500); return res;""")
+            # „On My Mac“ mit der Maus zu (Titel) und wieder auf (Pfeil), die Auswahl bleibt
+            klick(LOKAL); out["lokalZu"] = m.js(LESEN)
+            klick("lokalLi().querySelector(':scope > .container > .twisty')"); out["lokalAuf"] = m.js(LESEN)
+            out["gewaehlt"] = m.js(HILFE + "return a3.gFolder?.URI == T.a;")
+            # schwebend
+            zu("kontoLi()", True); zu("kontoLi()", False)
+            m.js("""await toMail(); if (!w.gSpacesToolbar.isHidden) d.getElementById("spacesPinnedButton").click();
+              await bis(() => w.gSpacesToolbar.isHidden && !w.__mcSpacesAnimating && !tm.currentAbout3Pane.__mcAnimating, "Seitenleiste aus", 3000); await ruhig(600); return 1;""")
+            for x in (900, 400, 1):
+                m.pointer([{"type": "pointerMove", "x": x, "y": 420, "origin": "viewport", "duration": 30}])
+            m.js('try { await bis(() => w.__mcSideFloatState?.() == "on", "schwebt", 3000); } catch {} await ruhig(400); return 1;')
+            zeig(ZEILE); out["schwebt"] = m.js(LESEN)
+            zeig(KONTO); out["schwebt maus"] = m.js(LESEN)
+            m.pointer([{"type": "pointerMove", "x": 900, "y": 420, "origin": "viewport", "duration": 30}])
+            m.js('try { await bis(() => w.__mcSideFloatState?.() != "on", "weg", 2500); } catch {} return 1;')
+        finally:
+            m.js(r"""await toMail(); if (w.gSpacesToolbar.isHidden) { d.getElementById("spacesPinnedButton").click();
+                await bis(() => !w.gSpacesToolbar.isHidden && !w.__mcSpacesAnimating && !tm.currentAbout3Pane.__mcAnimating, "Seitenleiste wieder da", 3000); }
+              const { MailServices } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
+              const a3 = await toMail(), T = w.__mcTitel; delete w.__mcTitel;
+              const lokal = MailServices.accounts.localFoldersServer.rootFolder, inbox = lokal.containsChildNamed("Inbox") && lokal.getChildNamed("Inbox");
+              if (inbox) { a3.displayFolder(inbox.URI); await until(() => a3.gFolder?.URI == inbox.URI, 3000); }
+              Services.prefs.setIntPref("mail.uidensity", T.dichte); a3.folderPane.activeModes = T.modi;
+              MailServices.accounts.removeAccount(T.acc, true);
+              for (const n of ["Halo Titel", "Halo Titel Nachbar"]) { try { lokal.propagateDelete(lokal.getChildNamed(n), true); } catch {} } // gewollt: Aufräumen
+              await ruhig(800); return 1;""")
+        kal = {}
+        KAL = r"""const h = d.getElementById("calendarListHeader"), i = d.getElementById("toggleCalendarIcon"), r = h.getBoundingClientRect(), op = () => w.getComputedStyle(i).opacity; """
+        for ort in ("calendar", "tasks"):
+            m.js("await toCalendar(); return 1;" if ort == "calendar" else
+                 'tm.openTab("tasks", {}); await bis(() => tm.currentTabInfo?.mode?.name == "tasks", "Aufgaben", 6000); await ruhig(1000); return 1;')
+            p = m.js(KAL + "return [Math.round(r.left + r.width / 2), Math.round(r.top + r.height / 2)];")
+            o = kal[ort] = {}
+            def hin(x, y):
+                m.pointer([{"type": "pointerMove", "x": x, "y": y, "origin": "viewport", "duration": 30}]); m.js("await ruhig(400); return 1;")
+            hin(900, 420); o["ruhe"] = m.js(KAL + "return op();")
+            hin(*p); o["maus"] = m.js(KAL + "return op();")
+            m.pointer([{"type": "pointerMove", "x": p[0], "y": p[1], "origin": "viewport"}, {"type": "pointerDown", "button": 0}, {"type": "pointerUp", "button": 0}])
+            try:
+                hin(900, 420); o["zu"] = m.js(KAL + 'h.blur(); await ruhig(400); return [op(), h.hasAttribute("checked"), d.getElementById("calendar-list").getBoundingClientRect().height > 0 && !d.getElementById("calendar-list-inner-pane").hasAttribute("collapsed")];')
+            finally:
+                m.js(KAL + 'if (d.getElementById("calendar-list-inner-pane").hasAttribute("collapsed") || !h.hasAttribute("checked")) h.click(); await ruhig(500); return 1;')
+            o["fokus"] = m.js(KAL + 'w.focus(); await until(() => Services.focus.activeWindow == w, 3000); h.focus({ focusVisible: true }); await until(() => op() == "1", 2000); const o = op(); h.blur(); await until(() => op() == "0", 2000); return [o, op()];')
+        m.js("await toMail(); for (const t of [...tm.tabInfo].slice(1)) tm.closeTab(t); await ruhig(300); return 1;")
+        bad = []
+        def pruefe(name, was, gut):
+            if not gut:
+                bad.append(f"{name}: {was}")
+        for name, o in out.items():
+            if name in ("tasten", "gelesen", "gewaehlt"):
+                continue
+            pruefe(name, f"Pfeil links {o['links']}, Titel {o['n']}, Tab-Station {o['tab']}", o["links"] == "1" and o["n"] >= 3 and o["tab"])
+            pruefe(name, f"schwebend {o['float']}", o["float"] == name.startswith("schwebt"))
+        for name in ["offen", "zu kompakt", "zu touch", "zu normal", "schwebt"]:
+            pruefe(name, f"Pfeile in Ruhe {out[name]['da']}", out[name]["da"] == [])
+        pruefe("offen", f"Zahl {out['offen']['zahl']}", not out["offen"]["zu"] and out["offen"]["zahl"] is None)
+        for dichte in ("kompakt", "touch", "normal"):
+            o = out[f"zu {dichte}"]
+            pruefe(f"zu {dichte}", o, o["zu"] and o["zahl"] == "3" and o["kante"] is not None and abs(o["kante"]) <= 0.5 and o["gekuerzt"] and o["frei"] >= 0)
+            o = out[f"maus {dichte}"]
+            pruefe(f"maus {dichte}", o, o["da"] == [["konto", "1"]] and o["zahl"] == "3" and 2 <= o["pfeil"] <= 12 and o["gekuerzt"] and o["frei"] >= 0)
+        pruefe("fav", out["fav"]["da"], out["fav"]["da"] == [["fav", "1"]])
+        pruefe("lokal", out["lokal"]["da"], out["lokal"]["da"] == [["lokal", "1"]])
+        pruefe("gelesen", out["gelesen"], out["gelesen"] == ["2", None])
+        pruefe("tasten", out["tasten"], out["tasten"] == {"abschnitt": "1", "danach": "0", "konto": "1", "kontoDanach": "0"})
+        o = out["lokalZu"]
+        pruefe("On My Mac zu", o, o["lokalZu"] and int(o["lokalZahl"] or 0) >= 1 and not o["lokalGewaehlt"] and rgba_alpha(o["lokalBg"]) == 0)
+        o = out["lokalAuf"]
+        pruefe("On My Mac auf", o, not o["lokalZu"] and o["lokalZahl"] is None and not o["lokalGewaehlt"])
+        pruefe("Auswahl", out["gewaehlt"], out["gewaehlt"] is True)
+        o = out["schwebt maus"]
+        pruefe("schwebt maus", o, o["da"] == [["konto", "1"]])
+        for ort, o in kal.items():
+            pruefe(ort, o, o["ruhe"] == "0" and o["maus"] == "1" and o["zu"] == ["0", False, False] and o["fokus"] == ["1", "0"])
+        return not bad, "; ".join(bad) or "ok"
+    check("Seitenleisten: Pfeil rechts in den Titelzeilen nur bei der Maus auf der Titelzeile und bei Tastaturfokus; zugeklapptes Konto mit der Zahl der Ungelesenen (ohne Papierkorb und Junk); „On My Mac“ klappt mit der Maus zu und auf", title_arrows, results)
 
     def sidebar_columns():
         # Kalender, Aufgaben und Adressbuch in den Spalten der Ordnerliste der Mail (designer 31.12.2026, Variante C), px ab

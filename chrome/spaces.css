@@ -213,20 +213,29 @@ richlistitem > .calendar-color:not([style*="background-color"]) {
   text-transform: none !important;
 }
 
-/* Pfeil immer leise sichtbar wie die Pfeile der Ordnerliste (Grau der
-   Ungelesen-Zahlen), nicht erst beim Überfahren (Fingerbedienung,
-   Maintainer 29.11.2026) */
+/* Pfeil rechts in der Titelzeile wie in der Ordnerliste der Mail: in Ruhe
+   unsichtbar, auch zugeklappt, sichtbar bei der Maus auf der Titelzeile und bei
+   Tastaturfokus (Maintainer 29.12.2026), im Grau der Ungelesen-Zahlen */
 #toggleCalendarIcon {
-  opacity: 1 !important;
+  opacity: 0 !important;
   color: var(--mt-folder-count) !important;
+  transition: opacity 0.12s !important;
 }
 
 /* Der Pfeil dreht sich nur, wenn man selbst auf- oder zuklappt: Thunderbird
    setzt den Zustand (checked) bei jedem Wechsel in Kalender oder Aufgaben neu,
    die Drehung (150 ms) lief dann in den ersten Bildern jedes Wechsels ab
    (gemessen: Pfeil 17 → 12 px breit über rund 70 ms) */
-.calendar-list-header:not(:hover, :focus-visible) > img {
-  transition: none !important;
+#calendarListHeader:is(:hover, :focus-visible) > #toggleCalendarIcon {
+  opacity: 1 !important;
+  transition: transform 150ms ease, opacity 0.12s !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #toggleCalendarIcon,
+  #calendarListHeader:is(:hover, :focus-visible) > #toggleCalendarIcon {
+    transition: none !important;
+  }
 }
 
 #calendar-list {
@@ -4276,8 +4285,9 @@ search-bar {
    wie in den übrigen Seitenleisten: Ring bei 30, Titel bei 56, Titelzeile und
    Luft darüber wie „Favourites“ in der Mail (erster Titel mit der Mitte 23 px
    unter der Kante, 6 px davon hält die Liste frei), Pfeil zum Einklappen rechts
-   in der Titelzeile 16 px vom Rand, immer leise sichtbar im Grau der
-   Ungelesen-Zahlen (Maintainer 6.12.2026 „variante a find ich gut.“, E52) */
+   in der Titelzeile 16 px vom Rand im Grau der Ungelesen-Zahlen (Maintainer
+   6.12.2026 „variante a find ich gut.“, E52), sichtbar nur bei der Maus auf der
+   Titelzeile und bei Tastaturfokus (Maintainer 29.12.2026) */
 #contactlistbox > richlistitem:is(#conversationsGroup, #onlinecontactsGroup, #offlinecontactsGroup) {
   min-height: 0 !important;
   height: var(--mt-section-h) !important;
@@ -4310,8 +4320,20 @@ search-bar {
   block-size: 12px !important;
   margin: 0 !important;
   padding: 0 !important;
-  opacity: 1 !important;
+  opacity: 0 !important;
   color: var(--mt-folder-count) !important;
+  transition: transform 200ms ease, opacity 0.12s !important;
+}
+
+#contactlistbox > richlistitem:hover > .twisty,
+#contactlistbox:focus-visible > richlistitem[selected] > .twisty {
+  opacity: 1 !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #contactlistbox > richlistitem .twisty {
+    transition: none !important;
+  }
 }
 
 /* Zeilen wie Mail und Adressbuch: Symbolfeld 22 px bei x = 23 (das 16-px-Symbol

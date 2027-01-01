@@ -1367,8 +1367,11 @@ body.layout-wide {
 #folderTree .mode-container {
   min-height: 0 !important;
   height: var(--mt-section-h) !important;
-  margin: var(--mt-section-gap) 8px 0 var(--mt-fav-head-start) !important;
+  /* so breit wie die Zeilen (der Pfeil erscheint bei der Maus irgendwo auf der
+     Titelzeile, auch links vom Ring) */
+  margin: var(--mt-section-gap) 8px 0 !important;
   padding: 0 !important;
+  padding-inline-start: calc(var(--mt-fav-head-start) - 8px) !important;
   /* keine Linie über den Abschnitten (Thunderbird zeichnet sie über jedem
      außer dem ersten – mit ausgeblendetem „Alle Ordner“ stand sie nur
      teilweise); gegliedert wird wie in Apple Mail durch den Abstand */
@@ -1471,10 +1474,10 @@ body.layout-wide {
 
 /* Abschnittstitel einklappbar wie die Konten (Pfeil setzt die Erweiterung,
    Maintainer 17.11.2026): derselbe Pfeil an derselben Stelle wie bei den
-   Kontotiteln, rechts in der Titelzeile 16 px vom Rand der Leiste, immer
-   leise sichtbar (wie in Kalender und Chat, Maintainer 6.12.2026 „variante a
-   find ich gut.“); eingeklappt zeigt er nach rechts und die Ordner darunter
-   verschwinden */
+   Kontotiteln, rechts in der Titelzeile 16 px vom Rand der Leiste (Maintainer
+   6.12.2026 „variante a find ich gut.“), sichtbar nur beim Überfahren und mit
+   Tastaturfokus (siehe unten); eingeklappt zeigt er nach rechts und die Ordner
+   darunter verschwinden */
 #folderTree > li > .mode-container {
   position: relative !important;
   cursor: default !important;
@@ -1562,12 +1565,19 @@ body.layout-wide {
   margin-inline-start: 0 !important;
 }
 
+/* Der Pfeil liegt über dem rechten Ende der Titelzeile: in Ruhe gehört der
+   Platz dem Namen und der Zahl der Ungelesenen, die an der Kante der Zahlen der
+   Ordnerzeilen steht. Die Tippfläche (ganze Zeilenhöhe, 24 px breit) wirkt auch,
+   solange er unsichtbar ist */
 #folderTree > li > ul > li[data-server-type] > .container > .twisty {
-  order: 99 !important;
-  min-width: 0 !important;
-  width: auto !important;
-  padding-inline: 0 !important;
-  margin-inline: 4px 0 !important;
+  position: absolute !important;
+  inset-block: 0 !important;
+  inset-inline-end: 0 !important;
+  block-size: auto !important;
+  inline-size: auto !important;
+  min-inline-size: 0 !important;
+  margin-inline: 0 !important;
+  padding-inline: 4px 8px !important;
 }
 
 #folderTree li[data-server-type] > .container .name {
@@ -1591,13 +1601,46 @@ img:is(.twisty-icon, [src="chrome://messenger/skin/icons/new/nav-down-sm.svg"]) 
   stroke: currentColor !important;
 }
 
-/* Pfeile immer leise sichtbar im Grau der Ungelesen-Zahlen, mit und ohne
-   Maus gleich (Fingerbedienung: Überfahren ist nie der einzige Weg;
-   Maintainer 29.11.2026, Variante A 30.11.2026, Nachtrag E29); bei „Kontrast
-   erhöhen“ folgt --mt-folder-count dem Grau der Sekundärtexte */
+/* Pfeile links an Ordnern mit Unterordnern immer leise sichtbar im Grau der
+   Ungelesen-Zahlen, mit und ohne Maus gleich (Fingerbedienung: Überfahren ist
+   nie der einzige Weg; Maintainer 29.11.2026, Variante A 30.11.2026, Nachtrag
+   E29); bei „Kontrast erhöhen“ folgt --mt-folder-count dem Grau der
+   Sekundärtexte */
 #folderTree .twisty {
   opacity: 1 !important;
   color: var(--mt-folder-count) !important;
+}
+
+/* Pfeile rechts in den Titelzeilen (Abschnitte, Konten, „On My Mac“): in Ruhe
+   unsichtbar, auch zugeklappt; sichtbar bei der Maus auf der Titelzeile und bei
+   Tastaturfokus auf dem Pfeil oder der Titelzeile (Maintainer 29.12.2026).
+   Nur über die Deckkraft, für Tastatur und Vorlesehilfe sind sie immer da.
+   Dieselbe Regel für Kalender, Aufgaben und Chat: spaces.css */
+#folderTree .mc-mode-twisty,
+#folderTree > li > ul > li[data-server-type] > .container > .twisty {
+  opacity: 0 !important;
+  transition: opacity 0.12s !important;
+}
+
+#folderTree .mode-container:hover > .mc-mode-twisty,
+#folderTree .mc-mode-twisty:focus-visible,
+#folderTree > li > ul > li[data-server-type] > .container:hover > .twisty,
+#folderTree:focus-visible > li > ul > li[data-server-type].selected > .container > .twisty {
+  opacity: 1 !important;
+}
+
+/* dabei rückt die Zahl der Ungelesenen nach links neben den Pfeil, der Name
+   kürzt sich davor */
+#folderTree > li > ul > li[data-server-type].children > .container:hover,
+#folderTree:focus-visible > li > ul > li[data-server-type].children.selected > .container {
+  padding-inline-end: 20px !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #folderTree .mc-mode-twisty,
+  #folderTree > li > ul > li[data-server-type] > .container > .twisty {
+    transition: none !important;
+  }
 }
 
 /* Ungelesen-Zähler: grau, halbfett und ohne Hintergrund, wie in Apple Mail
@@ -10333,20 +10376,29 @@ richlistitem > .calendar-color:not([style*="background-color"]) {
   text-transform: none !important;
 }
 
-/* Pfeil immer leise sichtbar wie die Pfeile der Ordnerliste (Grau der
-   Ungelesen-Zahlen), nicht erst beim Überfahren (Fingerbedienung,
-   Maintainer 29.11.2026) */
+/* Pfeil rechts in der Titelzeile wie in der Ordnerliste der Mail: in Ruhe
+   unsichtbar, auch zugeklappt, sichtbar bei der Maus auf der Titelzeile und bei
+   Tastaturfokus (Maintainer 29.12.2026), im Grau der Ungelesen-Zahlen */
 #toggleCalendarIcon {
-  opacity: 1 !important;
+  opacity: 0 !important;
   color: var(--mt-folder-count) !important;
+  transition: opacity 0.12s !important;
 }
 
 /* Der Pfeil dreht sich nur, wenn man selbst auf- oder zuklappt: Thunderbird
    setzt den Zustand (checked) bei jedem Wechsel in Kalender oder Aufgaben neu,
    die Drehung (150 ms) lief dann in den ersten Bildern jedes Wechsels ab
    (gemessen: Pfeil 17 → 12 px breit über rund 70 ms) */
-.calendar-list-header:not(:hover, :focus-visible) > img {
-  transition: none !important;
+#calendarListHeader:is(:hover, :focus-visible) > #toggleCalendarIcon {
+  opacity: 1 !important;
+  transition: transform 150ms ease, opacity 0.12s !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #toggleCalendarIcon,
+  #calendarListHeader:is(:hover, :focus-visible) > #toggleCalendarIcon {
+    transition: none !important;
+  }
 }
 
 #calendar-list {
@@ -14396,8 +14448,9 @@ search-bar {
    wie in den übrigen Seitenleisten: Ring bei 30, Titel bei 56, Titelzeile und
    Luft darüber wie „Favourites“ in der Mail (erster Titel mit der Mitte 23 px
    unter der Kante, 6 px davon hält die Liste frei), Pfeil zum Einklappen rechts
-   in der Titelzeile 16 px vom Rand, immer leise sichtbar im Grau der
-   Ungelesen-Zahlen (Maintainer 6.12.2026 „variante a find ich gut.“, E52) */
+   in der Titelzeile 16 px vom Rand im Grau der Ungelesen-Zahlen (Maintainer
+   6.12.2026 „variante a find ich gut.“, E52), sichtbar nur bei der Maus auf der
+   Titelzeile und bei Tastaturfokus (Maintainer 29.12.2026) */
 #contactlistbox > richlistitem:is(#conversationsGroup, #onlinecontactsGroup, #offlinecontactsGroup) {
   min-height: 0 !important;
   height: var(--mt-section-h) !important;
@@ -14430,8 +14483,20 @@ search-bar {
   block-size: 12px !important;
   margin: 0 !important;
   padding: 0 !important;
-  opacity: 1 !important;
+  opacity: 0 !important;
   color: var(--mt-folder-count) !important;
+  transition: transform 200ms ease, opacity 0.12s !important;
+}
+
+#contactlistbox > richlistitem:hover > .twisty,
+#contactlistbox:focus-visible > richlistitem[selected] > .twisty {
+  opacity: 1 !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #contactlistbox > richlistitem .twisty {
+    transition: none !important;
+  }
 }
 
 /* Zeilen wie Mail und Adressbuch: Symbolfeld 22 px bei x = 23 (das 16-px-Symbol

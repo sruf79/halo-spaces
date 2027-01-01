@@ -470,6 +470,15 @@ function outboxStep(state, keys, now, failed = false) {
   return { seen, shown, wait: shown || !seen.size ? 0 : OUTBOX_STUCK_MS - age };
 }
 
+// Zahl der Ungelesenen für ein zugeklapptes Konto (root = oberster Ordner): alle Ordner samt Unterordnern, ohne
+// Papierkorb und Junk (mit allem darunter) und ohne Suchordner, deren Mails schon in den echten Ordnern zählen.
+// Thunderbirds eigene Summe (getNumUnread(true)) zählt Papierkorb und Junk mit
+function accountUnread(root) {
+  const { Trash, Junk, Virtual } = Ci.nsMsgFolderFlags;
+  return root.subFolders.reduce((sum, f) => (f.getFlag(Trash) || f.getFlag(Junk) || f.getFlag(Virtual) ? sum
+    : sum + Math.max(0, f.getNumUnread(false)) + accountUnread(f)), 0);
+}
+
 // Liste der eingeklappten Abschnitte nach dem Umschalten von `mode`: war er eingeklappt, fällt er heraus, sonst kommt er dazu
 function collapsedModesToggled(collapsed, mode, wasCollapsed) {
   const zu = collapsed.filter(m => m != mode);
@@ -3409,8 +3418,8 @@ class EnhancerMailliste {
     };
     // Abschnittstitel („Favourites“, „Tags“, „Unread Folders“ …) lassen sich
     // einklappen wie die Konten (Maintainer 17.11.2026: „Bezüglich 1 und 2
-    // folge ich deiner Empfehlung“): derselbe Pfeil links vom Titel, nur beim
-    // Überfahren sichtbar; der Zustand bleibt über Neustarts. Eigenes Merkmal
+    // folge ich deiner Empfehlung“): derselbe Pfeil rechts in der Titelzeile, nur
+    // beim Überfahren und mit Tastaturfokus sichtbar; der Zustand bleibt über Neustarts. Eigenes Merkmal
     // statt Thunderbirds Klasse „collapsed“ – die sucht an jedem eingeklappten
     // Vorfahren Ordner-Methoden (updateNewMessages), die der Abschnitt nicht hat
     const COLLAPSED_PREF = "extensions.mailcards.collapsedFolderModes";
@@ -3456,6 +3465,37 @@ class EnhancerMailliste {
       }
     };
     tree.addEventListener("click", onModeClick);
+    // „On My Mac“ ist kein Ordner: ein Klick auf Titel oder Pfeil klappt auf und zu statt zu wählen. In der
+    // Einfangphase, sonst wählt Thunderbird die Zeile (bzw. klappt beim Doppelklick noch einmal)
+    const onLocalClick = event => {
+      const li = event.target.closest?.(".container")?.parentElement;
+      if (event.button != 0 || li?.dataset.serverType != "none" || !li.classList.contains("children") ||
+          li.parentElement?.parentElement?.dataset.mode != "all") {
+        return;
+      }
+      event.preventDefault();
+      event.stopPropagation();
+      if (li.classList.contains("collapsed")) {
+        tree.expandRow(li);
+      } else {
+        tree.collapseRow(li);
+      }
+      if (doc.activeElement != tree) {
+        tree.focus();
+      }
+    };
+    tree.addEventListener("click", onLocalClick, true);
+    // Zahl am zugeklappten Konto (accountUnread); Thunderbird ruft updateUnreadMessageCount bei jeder geänderten Zahl
+    // und beim Auf- und Zuklappen. Beim Anlegen der Zeile setzt es seine eigene Summe, darum auch gleich hier
+    const accountCount = li => {
+      if (!Object.hasOwn(li, "updateUnreadMessageCount")) {
+        li.updateUnreadMessageCount = function () {
+          const root = this.classList.contains("collapsed") && MailServices.folderLookup.getFolderForURL(this.uri);
+          this.unreadCount = root ? accountUnread(root) : 0;
+        };
+      }
+      li.updateUnreadMessageCount();
+    };
     // Taste auf dem Pfeil selbst (vor Thunderbirds Listentasten, in der Einfangphase).
     // Entf und Rücktaste bricht hookStrayDelete ab (implementation.js, STRAY_DELETE_ZONES)
     const onModeKey = event => {
@@ -3613,6 +3653,9 @@ class EnhancerMailliste {
         try {
           folder = MailServices.folderLookup.getFolderForURL(li.uri);
         } catch {} // gewollt: Zeile ohne gültigen Ordner, dann ohne Ordnerdaten
+        if (li.hasAttribute("data-server-type")) {
+          accountCount(li);
+        }
         const label = li.querySelector(":scope > .container .name");
         const topLevel = li.parentElement?.parentElement === modeLi;
         // der Suchordner ist nur Mittel zum Zweck – nie in der Ordnerliste;
@@ -3924,6 +3967,13 @@ class EnhancerMailliste {
         }
       }
       tree.removeEventListener("click", onModeClick);
+      tree.removeEventListener("click", onLocalClick, true);
+      for (const li of tree.querySelectorAll("li[data-server-type]")) {
+        if (Object.hasOwn(li, "updateUnreadMessageCount")) {
+          delete li.updateUnreadMessageCount;
+          li.updateUnreadMessageCount(); // wieder Thunderbirds eigene Summe
+        }
+      }
       tree.removeEventListener("select", onFavLeave);
       tree.removeEventListener("keydown", onModeKey, true);
       win.removeEventListener("keydown", onSideKey, true);

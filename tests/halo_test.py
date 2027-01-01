@@ -51330,6 +51330,90 @@ Neu
     check("Seitenleiste: Grau, Trennlinie und Seitenleisten-Knopf der Toolbar-Zeile gleiten beim Aus-/Einblenden mit der Spalte, "
           "kein Sprung am Ende (Mail und Kalender)", sidebar_column_edges, results)
 
+    def sidebar_gray_rides():
+        # Mail, Seitenleisten-Knopf: Das Grau endet oben (Toolbar-Zeile) und unten (Statusleiste) in jedem Bild an der Kante
+        # der Seitenleiste, das Online-Zeichen gleitet mit. Zwei Fehler steckten dahinter: Der Übergang des Grunds ist immer
+        # 240 px breit und reichte über die schmalere Seitenleiste hinaus (oben und unten), und die Statusleiste bekam ihre
+        # Kante erst am Ende der Bewegung. Die Uhr steht zwischen den Bildern: Lage in jedem Bild, und solange die Kante
+        # zwischen 20 und 100 px liegt, die echten Farben links und rechts von ihr (rechts hinter dem 12 px breiten Schatten)
+        res = m.js(r"""
+          const P = "ui.prefersReducedMotion", motion = Services.prefs.prefHasUserValue(P) ? Services.prefs.getIntPref(P) : null;
+          const btn = d.getElementById("spacesPinnedButton"), row = d.getElementById("unifiedToolbarContainer");
+          const status = d.getElementById("status-bar"), online = d.getElementById("offline-status"), wu = w.windowUtils;
+          const still = () => !w.__mcSpacesAnimating && !tm.currentAbout3Pane?.__mcAnimating;
+          const rund = x => Math.round(x * 10) / 10, zahl = (el, n) => parseFloat(el.style.getPropertyValue(n)) || 0;
+          const out = { verdeckt: d.hidden, filme: {} }, statusZu = status.hidden;
+          // eine Zeile Bildpunkte ab dem linken Fensterrand, 320 px breit
+          const zeile = async y => { const bm = await w.browsingContext.currentWindowGlobal.drawSnapshot(new w.DOMRect(0, y, 320, 1), 1, "white");
+            const cv = d.createElementNS("http://www.w3.org/1999/xhtml", "canvas"); cv.width = 320; cv.height = 1;
+            const c = cv.getContext("2d"); c.drawImage(bm, 0, 0); return c.getImageData(0, 0, 320, 1).data; };
+          // größter Abstand der Farbe an den Stellen xs zur Farbe bei x = 310 (dort ist immer Inhalt), bzw. der kleinste
+          const abstand = (p, xs, wie) => wie(...xs.map(x => Math.max(...[0, 1, 2].map(i => Math.abs(p[Math.round(x) * 4 + i] - p[310 * 4 + i])))));
+          const farben = async (y, e) => { const p = await zeile(y);
+            return { kante: e, links: abstand(p, [e - 8, e - 5], Math.min), rechts: abstand(p, [e + 20, e + 40, e + 60, e + 90, e + 120], Math.max) }; };
+          try {
+            await toMail(); status.hidden = false;
+            Services.prefs.setIntPref(P, 0); await bis(() => !w.matchMedia("(prefers-reduced-motion: reduce)").matches, "Bewegung an");
+            await ruhig(600);
+            if (w.gSpacesToolbar.isHidden || tm.currentAbout3Pane?.paneLayout?.folderPaneSplitter?.isCollapsed) { w.__mcColumnMigrate(false, false); await bis(still, "Seitenleiste da", 3000); await ruhig(600); }
+            // (ohne sichtbare Statusleiste bleibt nur der Teil oben)
+            out.unten = status.getBoundingClientRect().height > 4;
+            const lage = () => { const rl = row.getBoundingClientRect().left, s = status.getBoundingClientRect(), o = online?.getBoundingClientRect();
+              const ks = s.left + zahl(status, "--mc-sidebar-right");
+              return { oben: rund(rl + zahl(row, "--mc-sidebar-right")), unten: rund(ks),
+                // Online-Zeichen ab der Kante (bzw. ab dem Mindestplatz --mc-status-min, falls der weiter rechts liegt)
+                zeichen: o?.width ? rund(o.left - Math.max(ks + 12, s.left + zahl(status, "--mc-status-min"))) : null }; };
+            for (const phase of ["aus", "ein"]) {
+              const bilder = [lage()], punkte = [];
+              wu.advanceTimeAndRefresh(0);
+              try {
+                btn.click();
+                for (let i = 0; i < 40 && (i < 4 || !still()); i++) {
+                  await wait(BILD_MS); // (Zeitgeber und Zusagen der Erweiterung laufen zwischen den Bildern)
+                  wu.advanceTimeAndRefresh(BILD_MS);
+                  const l = lage(); bilder.push(l);
+                  if (!still() && l.oben >= 20 && l.oben <= 100 && punkte.length < 4) {
+                    const r = row.getBoundingClientRect(), s = status.getBoundingClientRect();
+                    punkte.push({ oben: await farben(Math.ceil(r.top) + 3, l.oben), unten: out.unten ? await farben(Math.floor(s.bottom) - 2, l.oben) : null });
+                  }
+                }
+              } finally { wu.restoreNormalRefresh(); }
+              await bis(still, "Bewegung fertig", 3000); await ruhig(400);
+              bilder.push(lage());
+              out.filme[phase] = { bilder, punkte };
+            }
+          } finally {
+            if (motion === null) Services.prefs.clearUserPref(P); else Services.prefs.setIntPref(P, motion);
+            if (w.gSpacesToolbar.isHidden) { w.__mcColumnMigrate(false, false); await bis(still, "Seitenleiste wieder da", 3000); }
+            status.hidden = statusZu; await ruhig(600);
+          }
+          return out;""")
+        if res.get("verdeckt"):
+            return True, f"Testfenster verdeckt – übersprungen {res}"
+        fehler = []
+        for phase, f in res["filme"].items():
+            b, p = f["bilder"], f["punkte"]
+            if len({x["oben"] for x in b}) < 5 or abs(b[0]["oben"] - b[-1]["oben"]) < 100:
+                fehler.append(f"{phase}: Kante oben gleitet nicht")
+            if not p:
+                fehler.append(f"{phase}: kein Bild mit der Kante zwischen 20 und 100 px")
+            if res["unten"]:
+                weg = max(abs(x["oben"] - x["unten"]) for x in b)
+                if weg > 1:
+                    fehler.append(f"{phase}: Grau unten endet bis zu {weg} px neben dem oben")
+                z = [x["zeichen"] for x in b if x["zeichen"] is not None]
+                if z and max(z) - min(z) > 1:
+                    fehler.append(f"{phase}: Online-Zeichen gleitet nicht mit ({min(z)} bis {max(z)} px ab der Kante)")
+            for x in p:
+                for wo in ("oben", "unten"):
+                    if x[wo] and x[wo]["links"] < 2:
+                        fehler.append(f"{phase} {wo}: kein Grau links der Kante ({x[wo]})")
+                    if x[wo] and x[wo]["rechts"] > 1:
+                        fehler.append(f"{phase} {wo}: grauer Streifen rechts der Kante ({x[wo]})")
+        return not fehler, "; ".join(fehler + [f"{res}"])
+    check("Seitenleiste (Mail): beim Aus- und Einblenden endet das Grau der Toolbar-Zeile und der Statusleiste in jedem Bild an der Kante der Seitenleiste, "
+          "kein grauer Streifen daneben, das Online-Zeichen gleitet mit", sidebar_gray_rides, results)
+
     def motion_survives_long_frame():
         # Ein einzelnes überlanges Bild gleich nach dem Klick (hier 300 ms im zweiten Bild erzwungen, länger als die
         # ganze Bewegung von 250 ms) darf die Bewegung nur anhalten, nicht verschlucken: danach gleitet sie weiter,

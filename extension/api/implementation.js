@@ -2496,6 +2496,16 @@ class CardEnhancer {
               !/^chrome:\/\/messenger\/content\/(messenger|messageWindow|messengercompose\/messengercompose)\.xhtml/.test(url)) {
             win.addEventListener("DOMContentLoaded", () => hookFieldColons(win), { once: true });
           }
+          // Einstellungen › Accounts: Kontoseite mit Kopf, Unterseiten als Zeilen und Knöpfen unten (vor dem ersten Bild)
+          if (win && ACCOUNT_MAIN_PAGE.test(url)) {
+            win.addEventListener("DOMContentLoaded", () => {
+              try {
+                hookAccountPage(win);
+              } catch (e) {
+                log("account page error", e);
+              }
+            }, { once: true });
+          }
           // Adressbuch: „Collected Addresses“ gleich beim Aufbau ausblenden (markCollectedEarly)
           if (url.startsWith("about:addressbook") && win) {
             try {

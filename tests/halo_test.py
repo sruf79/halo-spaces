@@ -48169,6 +48169,133 @@ Neu
     check("Speicher: geschlossene Einstellungs-Tabs werden freigegeben (Region im Testprofil bekannt, sonst hält die Datenschutz-Seite jeden Tab fest)", prefs_tabs_freed, results,
           nach="Einstellungen: Kontoeinstellungen und Add-ons kommen auch ohne Fußzeilen-Links sofort als Kategorien")
 
+    def pref_account_page():
+        # Kontoseite in den Einstellungen: Kopf (Zeichen 44 px, Name 20 px, Adresse) statt „Account Settings - …“, Kontoname
+        # mit Farbe als erste Zeile der Karte „Default Identity“, darunter die Unterseiten als Zeilen 38 px (genau die, die
+        # Thunderbird für das Konto anbietet), unten rechts „Set as Default“ und „Remove Account…“. Jede Unterseite öffnet
+        # per Klick und per Eingabetaste, auch bei zugeklapptem Konto; Werte werden weiter gespeichert; von Konto zu Konto
+        # (Thunderbird lädt die Seite dabei nicht neu) wechselt der Kopf mit. Zwei POP-Konten und ein Feed-Konto (erfunden,
+        # kein Netzzugriff), danach entfernt
+        m.cmd("WebDriver:SetTimeouts", {"script": 120000})
+        try:
+            res = m.js(r"""
+          const { MailServices } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
+          const A = MailServices.accounts;
+          try { A.localFoldersServer; } catch { A.createLocalMailAccount(); await ruhig(500); }
+          const made = [], out = {}, before = A.defaultAccount;
+          const neu = (type, name, email) => {
+            const srv = A.createIncomingServer("halo", "halo-" + name.toLowerCase() + ".invalid", type);
+            srv.prettyName = "Halo " + name; srv.doBiff = false; srv.loginAtStartUp = false;
+            const acc = A.createAccount(); made.push(acc);
+            if (email) { const id = A.createIdentity(); id.email = email; id.fullName = "Halo Test"; acc.addIdentity(id); }
+            acc.incomingServer = srv; return acc;
+          };
+          let tab = null;
+          try {
+            const eins = neu("pop3", "Eins", "eins@example.invalid"), zwei = neu("pop3", "Zwei", "zwei@example.invalid"), feed = neu("rss", "Feed");
+            A.defaultAccount = eins;
+        """ + PREFS_OPEN_JS + r"""
+            tab = tm.currentTabInfo;
+            pd.getElementById("mcCat-paneMcAccounts").click();
+            const aw = await bis(() => { const x = page("about:accountsettings")?.contentWindow; return x?.document?.getElementById("accounttree")?.children.length && x; }, "Kontenbaum", 15000);
+            const ad = aw.document, tree = ad.getElementById("accounttree"), cf = ad.getElementById("contentFrame");
+            const sub = key => pd.querySelector(`#mcSub-paneMcAccounts .mc-subcat[data-account="${key}"]`);
+            const li = key => [...tree.children].find(l => l._account?.key == key);
+            const fertig = (key, pageId) => { const x = cf.contentDocument;
+              return !aw.pendingPageId && aw.currentAccount?.key == key && aw.currentPageId == pageId && x?.readyState == "complete" && x.location.href.endsWith("/" + pageId) && x; };
+            const haupt = async acc => {
+              (await bis(() => sub(acc.key), "Konto in der Seitenleiste", 15000)).click();
+              const x = await bis(() => fertig(acc.key, li(acc.key).getAttribute("PageTag")), "Kontoseite " + acc.incomingServer.prettyName, 10000);
+              await bis(() => x.querySelector("#mcAccountHead .mc-account-title")?.textContent == acc.incomingServer.prettyName, "Kopf " + acc.incomingServer.prettyName, 5000);
+              await stabil(() => x.getElementById("containerBox").getBoundingClientRect().height);
+              return x; };
+            const r = e => e.getBoundingClientRect(), seen = e => !!e && e.getClientRects().length > 0 && r(e).height > 0;
+            const look = (x, key) => { const q = s => x.querySelector(s), cs = e => x.defaultView.getComputedStyle(e);
+              const probe = c => { const e = x.createElementNS("http://www.w3.org/1999/xhtml", "div"); e.style.color = c; x.getElementById("containerBox").append(e); const v = cs(e).color; e.remove(); return v; };
+              const rows = [...x.querySelectorAll("#mcAccountPages .mc-account-row")], mark = q(".mc-account-mark"), foot = q("#mcAccountFoot"), del = x.getElementById("deleteAccount");
+              return { title: q(".mc-account-title").textContent, size: cs(q(".mc-account-title")).fontSize, line: seen(q(".mc-account-line")) ? q(".mc-account-line").textContent : null,
+                mark: [Math.round(r(mark).width), Math.round(r(mark).height), cs(mark).borderTopLeftRadius, mark.dataset.kind], old: [...x.querySelectorAll(".dialogheader")].some(seen),
+                rows: rows.map(e => e.textContent), want: [...li(key).querySelectorAll(":scope > ul > li .name")].map(e => e.textContent),
+                heights: [...new Set(rows.map(e => Math.round(r(e).height)))], focusable: rows.every(e => e.tabIndex == 0 && e.getAttribute("role") == "button"),
+                arrow: rows.length ? cs(rows[0], "::after").width : null,
+                foot: foot ? [...foot.children].map(b => [b.id, b.getAttribute("label"), seen(b)]) : null,
+                right: foot && rows.length ? Math.round(r(foot.lastElementChild).right - r(q("#mcAccountPages")).right) : null,
+                order: [q("#mcAccountHead"), x.getElementById("server.prettyName"), q("#mcAccountPages"), foot].filter(seen).map(e => Math.round(r(e).top)),
+                red: del ? [cs(del).color, probe("var(--mt-red)"), cs(del).backgroundColor, probe("var(--mt-control)")] : null,
+                text: [cs(q(".mc-account-title")).color, probe("var(--mt-text)")] }; };
+            // Seite des ersten Kontos
+            let x = await haupt(eins);
+            await bis(() => x.getElementById("deleteAccount").getAttribute("label") == "Remove Account…", "Beschriftung des Entfernen-Knopfs", 3000);
+            out.eins = look(x, eins.key);
+            const name = x.getElementById("server.prettyName"), color = x.getElementById("serverColor");
+            out.nameRow = [!!name.closest("fieldset .identity-table tr:first-child"), r(color).left > r(name).right,
+                           Math.abs((r(color).top + r(color).bottom) / 2 - (r(name).top + r(name).bottom) / 2) <= 4, name.value, r(name).width > 200];
+            // umbenennen: gespeichert, Kopf folgt
+            name.value = "Halo Umbenannt"; name.dispatchEvent(new x.defaultView.Event("change", { bubbles: true })); name.dispatchEvent(new x.defaultView.FocusEvent("blur"));
+            await until(() => x.querySelector(".mc-account-title").textContent == "Halo Umbenannt", 3000);
+            out.renamed = [eins.incomingServer.prettyName, x.querySelector(".mc-account-title").textContent];
+            // geänderte Adresse: gespeichert, zweite Zeile folgt
+            const mail = x.getElementById("identity.email");
+            mail.value = "neu@example.invalid"; mail.dispatchEvent(new x.defaultView.Event("change", { bubbles: true }));
+            await until(() => x.querySelector(".mc-account-line").textContent == "neu@example.invalid", 3000);
+            out.address = [eins.defaultIdentity.email, x.querySelector(".mc-account-line").textContent];
+            // anderes Konto: dieselbe Seite, neuer Kopf; zum Standard machen; Entfernen fragt nach
+            x = await haupt(zwei);
+            out.zwei = look(x, zwei.key);
+            x.getElementById("defaultAccount").click();
+            await until(() => A.defaultAccount?.key == zwei.key, 3000);
+            out.standard = A.defaultAccount?.key == zwei.key;
+            x.getElementById("deleteAccount").click();
+            const dlg = await until(() => { const t = aw.gSubDialog._topDialog; return t?._frame?.contentDocument?.URL.includes("removeAccount.xhtml") && t._frame.contentDocument.readyState == "complete" && t; }, 8000);
+            out.fragt = !!dlg;
+            if (dlg) { dlg.close(); await until(() => !aw.gSubDialog._topDialog, 5000); }
+            out.nochDa = A.accounts.some(a => a.key == zwei.key);
+            // jede Unterseite öffnet: abwechselnd Klick, Eingabetaste und Leertaste, vorher das Konto zugeklappt
+            const pages = [...x.querySelectorAll("#mcAccountPages .mc-account-row")].map(e => e.dataset.page);
+            out.opened = [];
+            for (const [i, p] of pages.entries()) {
+              x = await haupt(zwei);
+              if (!li(zwei.key).classList.contains("collapsed")) tree.collapseRow(li(zwei.key));
+              const row = x.querySelector(`#mcAccountPages .mc-account-row[data-page="${p}"]`);
+              if (i % 3) row.dispatchEvent(new x.defaultView.KeyboardEvent("keydown", { key: i % 3 == 1 ? "Enter" : " ", bubbles: true, cancelable: true }));
+              else row.click();
+              const y = await until(() => fertig(zwei.key, p), 8000);
+              out.opened.push([p, !!y, !!y && seen(y.getElementById("containerBox")) && !y.getElementById("mcAccountHead")]);
+              // ein Wert der Unterseite wird gespeichert
+              if (y && p == "am-copies.xhtml") { const was = zwei.defaultIdentity.doCc; y.getElementById("identity.doCc").click();
+                await until(() => zwei.defaultIdentity.doCc != was, 3000); out.saved = zwei.defaultIdentity.doCc != was; }
+            }
+            // Konten ohne Adresse: Art des Kontos statt leerer Zeile; „Local Folders“ ohne zweite Zeile und ohne Knöpfe
+            x = await haupt(feed); out.feed = look(x, feed.key);
+            const local = A.findAccountForServer(A.localFoldersServer);
+            x = await haupt(local); out.local = look(x, local.key);
+            return out;
+          } finally {
+            if (tab && tm.tabInfo.includes(tab)) { tm.closeTab(tab); await ruhig(400); }
+            try { if (before) A.defaultAccount = before; } catch {}
+            for (const acc of made) { try { A.removeAccount(acc, true); } catch {} }
+            await ruhig(400);
+          }""")
+        finally:
+            m.cmd("WebDriver:SetTimeouts", {"script": 30000})
+        e, z, f, l = res["eins"], res["zwei"], res["feed"], res["local"]
+        knoepfe = [["defaultAccount", "Set as Default", True], ["deleteAccount", "Remove Account…", True]]
+        def seite(x, kind, n):
+            return (not x["old"] and x["mark"] == [44, 44, "11px", kind] and x["size"] == "20px" and same_color(*x["text"])
+                    and x["rows"] == x["want"] and len(x["rows"]) >= n and x["heights"] == [38] and x["focusable"] and x["arrow"] == "12px"
+                    and x["order"] == sorted(set(x["order"])))
+        ok = (seite(e, "mail", 5) and e["title"] == "Halo Eins" and e["line"] == "eins@example.invalid" and e["foot"] == knoepfe and len(e["order"]) == 4
+              and abs(e["right"]) <= 1 and same_color(e["red"][0], e["red"][1]) and same_color(e["red"][2], e["red"][3])
+              and res["nameRow"] == [True, True, True, "Halo Eins", True]
+              and res["renamed"] == ["Halo Umbenannt", "Halo Umbenannt"] and res["address"] == ["neu@example.invalid", "neu@example.invalid"]
+              and seite(z, "mail", 5) and z["title"] == "Halo Zwei" and z["line"] == "zwei@example.invalid" and z["foot"] == knoepfe
+              and res["standard"] and res["fragt"] and res["nochDa"]
+              and len(res["opened"]) == len(z["rows"]) and all(da and zu for _, da, zu in res["opened"]) and res.get("saved") is True
+              and seite(f, "feed", 1) and f["line"] == "Feeds" and f["foot"] == knoepfe[1:]
+              and seite(l, "local", 1) and l["line"] is None and l["foot"] is None)
+        return ok, f"{res}"
+    check("Einstellungen: Kontoseite mit Kopf (Zeichen, Name, Adresse), Unterseiten als Zeilen mit Pfeil (Klick, Eingabe- und Leertaste) und Knöpfen unten rechts; Werte gespeichert, Kopf folgt Konto und Namen, Feeds und Local Folders ohne leere Zeile", pref_account_page, results)
+
     def pref_subnav_released():
         # Unterpunkte (Konten, Add-ons) beobachten mail.accountmanager.accounts; beim Schließen des Einstellungs-Tabs
         # verwirft Thunderbird nur das Fenster, die Restorer laufen nicht – der Beobachter blieb angemeldet und hielt die

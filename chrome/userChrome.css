@@ -15908,6 +15908,203 @@ input[type="number"]:is(.size2, .size3, .size4, .size5)::-moz-number-spin-box {
   display: none !important;
 }
 
+/* Kontoseite in den Einstellungen (hookAccountPage): Kopf mit Zeichen, Name und
+   Adresse statt Thunderbirds Überschrift, Unterseiten als Zeilen, Knöpfe unten */
+:root[mc-account-page] #containerBox > .dialogheader,
+:root[mc-account-page] #containerBox > hbox:has(> #protocolIcon) {
+  display: none !important;
+}
+
+.mc-account-head {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin: 0 0 20px;
+}
+
+/* (neutrales Feld, hell und dunkel gleich) */
+.mc-account-mark {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 11px;
+  background: #8E8E93;
+}
+
+.mc-account-mark::before {
+  content: "";
+  width: 26px;
+  height: 26px;
+  background: #FFFFFF;
+  -moz-context-properties: fill, stroke;
+  fill: transparent;
+  stroke: #000000;
+  mask: url("resource://mailcards/icons/envelope-fill.svg") center / contain no-repeat;
+}
+
+.mc-account-mark[data-kind="feed"]::before { mask-image: url("resource://mailcards/icons/rss.svg"); }
+.mc-account-mark[data-kind="news"]::before { mask-image: url("resource://mailcards/icons/newsletter.svg"); }
+.mc-account-mark[data-kind="chat"]::before { mask-image: url("resource://mailcards/icons/chat-fill.svg"); }
+.mc-account-mark[data-kind="local"]::before {
+  mask-image: url("resource://mailcards/icons/folder.svg");
+  fill: #000000;
+}
+
+.mc-account-names {
+  min-width: 0;
+}
+
+.mc-account-title,
+.mc-account-line {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mc-account-title {
+  font-size: calc(20px * var(--mt-font-scale, 1));
+  font-weight: 600;
+  line-height: 1.25;
+  color: var(--mt-text);
+}
+
+.mc-account-line {
+  font-size: calc(13px * var(--mt-font-scale, 1));
+  line-height: 1.35;
+  color: var(--mt-text-secondary);
+}
+
+/* Kontoname als erste Zeile der Karte: Feld wie die übrigen, rechts daneben die Farbe */
+.mc-account-field {
+  gap: 8px;
+}
+
+.mc-account-field > .flex-no-grow {
+  flex: none;
+  flex-direction: row;
+  align-items: center;
+}
+
+.mc-account-field > .flex-no-grow input[type="color"] {
+  inline-size: 44px !important;
+}
+
+/* Unterseiten: eine Karte, Zeilen 38 px mit Pfeil */
+.mc-account-pages {
+  margin: 12px 0;
+  border-radius: 12px;
+  overflow: clip;
+  background: color-mix(in srgb, var(--mt-text) 2.5%, var(--mt-window));
+}
+
+.mc-account-pages[hidden],
+.mc-account-line[hidden] {
+  display: none;
+}
+
+.mc-account-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  box-sizing: border-box;
+  min-height: calc(38px * var(--mt-font-scale, 1));
+  padding-inline: 16px;
+  color: var(--mt-text);
+  font-size: calc(13px * var(--mt-font-scale, 1));
+  cursor: default;
+  user-select: none;
+  outline: none;
+}
+
+.mc-account-row + .mc-account-row::before {
+  content: "";
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline: 16px 0;
+  border-top: var(--mt-hairline) solid var(--mt-pane-line);
+}
+
+.mc-account-row-name {
+  flex: 1;
+  min-width: 0;
+}
+
+.mc-account-row::after {
+  content: "";
+  flex: none;
+  width: 12px;
+  height: 12px;
+  background: url("resource://mailcards/icons/nav-right-12.svg") center / 12px no-repeat;
+  -moz-context-properties: fill, stroke;
+  fill: transparent;
+  stroke: var(--mt-text-tertiary);
+}
+
+.mc-account-row:dir(rtl)::after {
+  transform: scaleX(-1);
+}
+
+.mc-account-row:hover {
+  background: var(--mt-hover);
+}
+
+.mc-account-row:hover:active {
+  background: var(--mt-btn-press);
+}
+
+.mc-account-row:focus-visible {
+  outline: 2px solid AccentColor;
+  outline-offset: -2px;
+}
+
+.mc-account-row:first-child {
+  border-start-start-radius: 12px;
+  border-start-end-radius: 12px;
+}
+
+.mc-account-row:last-child {
+  border-end-start-radius: 12px;
+  border-end-end-radius: 12px;
+}
+
+/* „Set as Default“ und „Remove Account…“ unten rechts, Entfernen als graue Kapsel mit
+   roter Schrift statt roter Fläche mit Papierkorb */
+.mc-account-foot {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.mc-account-foot > button {
+  margin: 0 !important;
+}
+
+.mc-account-foot > #deleteAccount {
+  border-color: transparent !important;
+  list-style-image: none !important;
+}
+
+.mc-account-foot > #deleteAccount .button-icon {
+  display: none !important;
+}
+
+.mc-account-foot > #deleteAccount:not([disabled]) {
+  background-color: var(--mt-control) !important;
+  color: var(--mt-red) !important;
+}
+
+.mc-account-foot > #deleteAccount:not([disabled]):hover {
+  background-color: var(--mt-control-hover) !important;
+}
+
+.mc-account-foot > #deleteAccount:not([disabled]):hover:active {
+  background-color: var(--mt-btn-press) !important;
+}
+
 /* Junk: zwei leere Trenner zwischen den Karten ergäben 48 statt 12 px Abstand
    (nur Trenner direkt hinter einer Karte; dünne vor Knopfzeilen bleiben) */
 #containerBox > div:has(> fieldset) + separator:not(.thin),

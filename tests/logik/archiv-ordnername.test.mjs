@@ -2,6 +2,7 @@
 // nennen den Ordner trotzdem (localizedName, sonst name), nie „undefined“
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import vm from "node:vm";
 import { lade } from "./lader.mjs";
 
 // Ordner wie in Thunderbird 162: prettyName leer; mails: Message-IDs in diesem Ordner
@@ -73,4 +74,23 @@ test("Archiv: Name des Zielordners kommt aus folder.name, nicht aus dem Anzeigen
   };
   await A.run(server, null, () => {}, () => {});
   assert.deepEqual(namen, ["Halo (Archive)", "INBOX", "Projekte"]);
+});
+
+test("Archiv: der Balken unten beginnt mit dem Lauf, zeigt jeden Stand und endet mit ihm", async () => {
+  const { ArchiveAccount: A, PstImport, context } = lade();
+  const meldungen = [];
+  vm.runInContext("StatusBaustein", context).melden = (quelle, aenderung) => meldungen.push([quelle, { ...aenderung }]);
+  A.SKIP = 1;
+  A.targetName = () => "Halo (Archive)";
+  A.child = async (p, name) => ordner(`ziel/${name}`);
+  A.update = async () => ({ refreshed: "yes", server: null });
+  A.runExtras = async () => {};
+  A.copy = async () => true;
+  context.Services.io.offline = false;
+  PstImport.localRoot = () => ordner("Lokale Ordner");
+  const texte = [];
+  await A.run({ type: "imap", prettyName: "Halo", rootFolder: ordner("root") }, null, t => texte.push(t), () => {});
+  assert.deepEqual(meldungen[0], ["archiv", { start: true }]);
+  assert.deepEqual(meldungen.at(-1), ["archiv", { stopp: true }]);
+  assert.deepEqual(meldungen.slice(1, -1).map(m => m[1].text), texte);
 });

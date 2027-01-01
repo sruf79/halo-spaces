@@ -4,8 +4,15 @@ import assert from "node:assert/strict";
 import vm from "node:vm";
 import { lade } from "./lader.mjs";
 
+// Zahlen ohne Gebietsangabe folgen sonst der Umgebung des Prozesses (LANG): für die Vergleiche fest en-US
+function laden() {
+  const g = lade();
+  g.context.Intl = { NumberFormat: class extends Intl.NumberFormat { constructor(l, o) { super(l ?? "en-US", o); } } };
+  return g;
+}
+
 function namen() {
-  const { context } = lade();
+  const { context } = laden();
   return Object.fromEntries(["kontoWarnInhalt", "kontoGroesse", "kontoZustand", "KONTO_WARN_KNOEPFE", "kontoHinweisTitel", "kalenderFehlerArt", "kalenderWarnInhalt"].map(n => [n, vm.runInContext(n, context)]));
 }
 
@@ -174,7 +181,7 @@ test("Warndreieck im Listenkopf: Zertifikatsfehler mit eigenem Text in allen Spr
 
 // Popover-Inhalt (api/mailliste.js, kontoWarnFuellen): gemeinsam für Ordnerliste und Listenkopf
 test("Warndreieck im Listenkopf: Klick bei „Postfach voll“ öffnet das Popover, obwohl der Knopf in keiner Zeile der Ordnerliste steht", () => {
-  const { context } = lade();
+  const { context } = laden();
   const kontoZustand = vm.runInContext("kontoZustand", context);
   const KontoStatus = vm.runInContext("KontoStatus", context);
   const kontoWarnFuellen = vm.runInContext("kontoWarnFuellen", context);
@@ -196,4 +203,39 @@ test("Warndreieck im Listenkopf: Klick bei „Postfach voll“ öffnet das Popov
   } finally {
     KontoStatus.zustand = alt;
   }
+});
+
+test("Warndreieck-Popover: Thunderbirds Text bzw. sein Sprachschlüssel steht klein darunter, ohne beides bleibt die Zeile weg", () => {
+  const { context } = lade();
+  const KontoStatus = vm.runInContext("KontoStatus", context);
+  const fuellen = vm.runInContext("kontoWarnFuellen", context);
+  let inhalt;
+  KontoStatus.zustand = () => null;
+  context.kontoWarnInhalt = () => inhalt;
+  const knoten = () => ({ textContent: "", hidden: null, dataset: {}, removeAttribute() {}, replaceChildren() {} });
+  const teile = { ".mc-warn-line": knoten(), ".mc-warn-detail": knoten(), ".mc-warn-buttons": knoten() };
+  const gesetzt = [];
+  const doc = { defaultView: {}, createElement: () => ({ dataset: {} }), l10n: { setAttributes: (_, id) => gesetzt.push(id) } };
+  const panel = { ownerDocument: doc, querySelector: () => ({ querySelector: s => teile[s] }), hidePopup() {} };
+  const zeigen = x => {
+    inhalt = { zeile: "Z", knoepfe: [], ...x };
+    fuellen(panel, { dataset: { serverKey: "s" } });
+    const d = teile[".mc-warn-detail"];
+    return [d.textContent, d.hidden, gesetzt.length];
+  };
+  assert.deepEqual(zeigen({ text: "Grund" }), ["Grund", false, 0]);
+  assert.deepEqual(zeigen({ l10n: { id: "cert-x" } }), ["", false, 1]);
+  assert.deepEqual(zeigen({}), ["", true, 1]);
+});
+
+test("Warndreieck: der Name des Kontos kommt aus seinem Server, ohne Server leer", () => {
+  const { context } = lade();
+  context.MailServices = { accounts: { getIncomingServer: k => {
+    if (k == "weg") {
+      throw new Error("x");
+    }
+    return { prettyName: "Arbeit" };
+  } } };
+  const name = vm.runInContext("kontoWarnName", context);
+  assert.deepEqual([name("s1"), name("weg")], ["Arbeit", ""]);
 });

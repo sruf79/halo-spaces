@@ -3628,8 +3628,7 @@ def scrollbar_checks(m, results):
         # dem Inhalt (nichts verschiebt sich) und lässt sich ziehen; „Beim Scrollen“ wie bisher. Die Einstellung des Macs
         # bleibt unberührt: nur das Lesen in halo.spaces wird für die Prüfung ersetzt, dann wie nach der Rückkehr aus den
         # Systemeinstellungen gemeldet. Unter Windows gilt dasselbe für „Bildlaufleisten immer anzeigen“ (ed23addd: gelesen
-        # aus DynamicScrollbars = 0); Linux: auch mit „Always“ unverändert
-        stehend = sys.platform in ("darwin", "win32")
+        # aus DynamicScrollbars = 0), unter Linux für „Scrollleisten immer anzeigen“ (GTK gtk-overlay-scrolling, eigene Prüfung)
         sysv = subprocess.run(["defaults", "read", "-g", "AppleShowScrollBars"], capture_output=True, text=True) if sys.platform == "darwin" else None
         erwartet_gelesen = sysv.stdout.strip() if sysv and sysv.returncode == 0 else None
         if sys.platform == "win32":
@@ -3675,8 +3674,8 @@ def scrollbar_checks(m, results):
                 // Ruhestand heißt am Mac ganz sichtbar, sonst ganz unsichtbar, und zwar 1 s lang ohne Unterbrechung: „nicht aktiv“
                 // gilt schon vor dem ersten Einblenden (Deckkraft 0) und 3 bis 33 ms lang zu Beginn des Ausblendens (noch Deckkraft
                 // 1; beides am Mac gemessen), das Bild zeigte dann den Griff (vermutlich so unter Windows, Lauf 51475174068).
-                // Unter Windows steht sie seit ed23addd wie am Mac
-                const ruhe = ["Darwin", "WINNT"].includes(Services.appinfo.OS) ? "1" : "0"; let seit = 0;
+                // Unter Windows und Linux steht sie wie am Mac
+                const ruhe = "1"; let seit = 0;
                 await bis(() => { const s = sbar(); if (!s || s.hasAttribute("active") || mw().getComputedStyle(s).opacity != ruhe) { seit = 0; return false; }
                   seit ||= Date.now(); return Date.now() - seit >= 1000; }, "Aufblitzen beim Laden vorbei", 8000); }
               // (ab 2 px unter der Oberkante: in der Beta liegt dort die Trennlinie unter dem Kopf, sie wäre sonst der Grund)
@@ -3701,18 +3700,46 @@ def scrollbar_checks(m, results):
             m.js(setzen + "stelle(null); return 1;")
         a, b, w = res["scrollen"], res["immer"], res["wieder"]
         aus = lambda z: z["deckkraft"] == 0 and z["zeiger"] == "none" and not z["spur"] and z["n"] == 0
-        if not stehend:
-            steht_text = res["mailtext"] == []
-        else:
-            steht_text = res["mailtext"] == [8, 7, 6, 5, 4, 3]
-        if stehend:
-            steht = (b["deckkraft"] == 1 and b["zeiger"] == "auto" and b["griff"] == "auto" and b["spur"] and not b["aktiv"]
-                     and b["bis"] == 3 and b["von"] == 8 and b["zone"] == "0px" and res["gezogen"] > 100)
-        else:
-            steht = aus(b)
+        steht_text = res["mailtext"] == [8, 7, 6, 5, 4, 3]
+        steht = (b["deckkraft"] == 1 and b["zeiger"] == "auto" and b["griff"] == "auto" and b["spur"] and not b["aktiv"]
+                 and b["bis"] == 3 and b["von"] == 8 and b["zone"] == "0px" and res["gezogen"] > 100)
         ok = res["gelesen"] == erwartet_gelesen and aus(a) and aus(w) and steht and steht_text and a["inhalt"] == b["inhalt"] == w["inhalt"] and w["zone"] == a["zone"] != "0px"
         return ok, f"{res}"
     check("Scrollleiste: mit „Scrollbalken einblenden: Immer“ (Mac) steht sie mit Spur, lässt sich ziehen und verschiebt nichts, sonst nur beim Scrollen", immer, results)
+
+    def immer_linux():
+        # Linux: „Scrollleisten immer anzeigen“ (GNOME, Barrierefreiheit) kommt in GTK als gtk-overlay-scrolling = false an.
+        # Hier direkt in Thunderbirds GTK umgestellt (nur in diesem Programm, nichts am System), dann das Hauptfenster
+        # aktiviert wie nach der Rückkehr aus den Einstellungen: die Leiste steht ohne Scrollen, zurückgestellt ist sie aus
+        if sys.platform != "linux":
+            return True, "übersprungen: nur unter Linux (GTK)"
+        res = m.js(SCROLL_JS + r"""
+          const { ExtensionParent } = ChromeUtils.importESModule("resource://gre/modules/ExtensionParent.sys.mjs");
+          const g = ExtensionParent.GlobalManager.getExtension("%s").experimentAPIManager.global;
+          const R = Cu.evalInSandbox("Rollbalken", g), { ctypes } = Cu.evalInSandbox("ladeCtypes", g)();
+          const gtk = ctypes.open("libgtk-3.so.0"), go = ctypes.open("libgobject-2.0.so.0"), abi = ctypes.default_abi, ref = ctypes.voidptr_t;
+          const V = new ctypes.StructType("GValue", [{ type: ctypes.size_t }, { data: ctypes.int64_t.array(2) }]);
+          const s = gtk.declare("gtk_settings_get_default", abi, ref)();
+          const init = go.declare("g_value_init", abi, ref, V.ptr, ctypes.size_t), put = go.declare("g_value_set_boolean", abi, ctypes.void_t, V.ptr, ctypes.int);
+          const set = go.declare("g_object_set_property", abi, ctypes.void_t, ref, ctypes.char.ptr, V.ptr);
+          const overlay = an => { const v = new V(); init(v.address(), 20); put(v.address(), an ? 1 : 0); set(s, "gtk-overlay-scrolling", v.address()); w.dispatchEvent(new w.Event("activate")); };
+          const ruhig0 = () => !leiste().hasAttribute("active");
+          const before = R.einstellung(), out = { before };
+          try {
+            overlay(true); out.aus = R.einstellung();
+            await bis(() => ruhig0() && Number(stil(leiste()).opacity) == 0, "Leiste aus", 5000); out.ohne = lage();
+            overlay(false); out.an = R.einstellung();
+            await until(() => ruhig0() && Number(stil(leiste()).opacity) == 1, 5000); out.mit = lage();
+            overlay(true);
+            await until(() => ruhig0() && Number(stil(leiste()).opacity) == 0, 5000); out.wieder = lage();
+          } finally { overlay(before != "Always"); gtk.close(); go.close(); }
+          return out;""" % ADDON_ID)
+        a, b, c = res["ohne"], res["mit"], res["wieder"]
+        aus = lambda z: z["deckkraft"] == 0 and z["zeiger"] == "none" and not z["spur"]
+        ok = (res["aus"] is None and res["an"] == "Always" and aus(a) and aus(c)
+              and b["deckkraft"] == 1 and b["zeiger"] == "auto" and b["spur"] and not b["aktiv"])
+        return ok, f"{res}"
+    check("Scrollleiste: unter Linux bleibt sie mit der Systemwahl „Scrollleisten immer anzeigen“ stehen, sonst nur beim Scrollen", immer_linux, results)
 
     def ohne_leiste():
         # Mit Leiste, wo der Scrollbereich nicht begrenzt ist (stellvertretend Mailliste und Ordnerliste);

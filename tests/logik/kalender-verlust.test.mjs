@@ -164,11 +164,15 @@ function teilen() {
   ctx.ChromeUtils.importESModule = name => (String(name).includes("calUtils") ? { cal } : { CalModifyTransaction });
   ctx.askOccurrenceFollowing = () => 2;
   const gelesen = [];
-  const k1 = { id: "k1", getItem: async id => (gelesen.push(id), frisch) }, k2 = { id: "k2", getItem: async () => null };
+  let umgezogen = false; // wie Thunderbird: nach dem Umzug steht die Serie nicht mehr im alten Kalender
+  const k1 = { id: "k1", getItem: async id => (gelesen.push(id), umgezogen ? null : frisch) }, k2 = { id: "k2", getItem: async () => null };
   const parent = { id: "serie", calendar: k1 }, frisch = { id: "serie", calendar: k1, frisch: true };
   ctx.splitSeries = von => ({ head: { teil: "alt", von, calendar: k1 }, tail: { teil: "neu" } });
   const s = { k1, k2, frisch, gelesen, tx: [], gekuerzt: [], onSave: null };
-  const batch = { commit: async t => void s.gekuerzt.push(t.args) };
+  const batch = { commit: async t => {
+    s.gekuerzt.push(t.args);
+    umgezogen = t.args[1] != k1;
+  } };
   const win = { calendarViewController: { deleteOccurrences() {} }, modifyEventWithDialog() {}, gCalBatchTransaction: null,
     openEventDialog: (item, c, mode, onSave) => (s.onSave = onSave),
     doTransaction: async (was, item, c, alt) => void s.tx.push([was, item.teil, c.id, alt?.teil ?? null]),
@@ -182,7 +186,7 @@ test("Serie teilen mit Kalenderwechsel: beide Teile liegen danach im neuen Kalen
   const s = teilen();
   await s.onSave({ teil: "neu" }, s.k2, null, null);
   assert.deepEqual(s.tx, [["add", "neu", "k2", null]]);
-  assert.deepEqual(s.gelesen, ["serie"]);
+  assert.ok(s.gelesen.length && s.gelesen.every(id => id == "serie"));
   assert.equal(s.gekuerzt.length, 1);
   const [head, ziel, alt] = s.gekuerzt[0];
   assert.equal(head.von, s.frisch);

@@ -328,11 +328,6 @@ richlistitem > .calendar-color:not([style*="background-color"]) {
   cursor: default;
 }
 
-#mcTaskLists .mc-tl-row:hover {
-  /* Fläche unter der Maus wie in der Ordnerliste der Mail (Gesamtentwurf 4/5) */
-  background: var(--mt-hover);
-}
-
 #mcTaskLists .mc-tl-row.selected {
   background: var(--mt-selected-unfocused);
   font-weight: var(--mt-sidebar-selected-weight);
@@ -437,10 +432,6 @@ richlistitem > .calendar-color:not([style*="background-color"]) {
   font-size: var(--mt-sidebar-font) !important;
   color: var(--mt-text) !important;
   background: transparent !important;
-}
-
-#calendar-list > li:hover {
-  background: var(--mt-hover) !important;
 }
 
 #calendar-list > li.selected {
@@ -1762,8 +1753,9 @@ calendar-event-box :is(.alarm-icons-box, .item-classification-icon, .item-recurr
   display: none !important;
 }
 
-#task-tree-filtergroup > radio:hover {
-  background: color-mix(in srgb, var(--mt-text) 5%, transparent) !important;
+/* keine Fläche beim Überfahren, auch nicht Thunderbirds eigene */
+#task-tree-filtergroup > radio:not([selected]) {
+  background: transparent !important;
 }
 
 #task-tree-filtergroup > radio[selected] {
@@ -3352,8 +3344,11 @@ menuitem.percent-100-menuitem > :is(.menu-text, .menu-iconic-text)::before {
   align-items: center !important;
 }
 
-#books .bookRow > .bookRow-container:hover {
-  background: var(--mt-hover) !important;
+/* Bei offenem Kontextmenü zeigt der Rahmen die Zeile (keine Fläche beim
+   Überfahren, Maintainer 29.12.2026) */
+#books li.context-menu-target:not(.selected) > :is(.bookRow-container, .listRow-container) {
+  outline: 1px solid AccentColor !important;
+  outline-offset: -1px !important;
 }
 
 #books .bookRow > .bookRow-container {
@@ -3428,10 +3423,6 @@ menuitem.percent-100-menuitem > :is(.menu-text, .menu-iconic-text)::before {
   color: var(--mt-text) !important;
   font-size: var(--mt-sidebar-font) !important;
   align-items: center !important;
-}
-
-#books .listRow > .listRow-container:hover {
-  background: var(--mt-hover) !important;
 }
 
 #books .listRow.selected > .listRow-container {
@@ -4217,6 +4208,11 @@ search-bar {
   color: var(--mt-text) !important;
 }
 
+/* keine Fläche beim Überfahren (Thunderbird tönt die Zeile sonst) */
+#contactlistbox > richlistitem:not([selected]) {
+  background: transparent !important;
+}
+
 /* ohne Thunderbirds blauen Strich links und die Ränder oben und unten an der
    Auswahl: die Fläche allein zeigt sie, wie in der Ordnerliste (Platz bleibt) */
 #contactlistbox > richlistitem[selected] {
@@ -4599,10 +4595,6 @@ splitter.splitter:has(+ .conv-bottom) {
   font-weight: 400 !important;
 }
 
-#categories > richlistitem.category:hover {
-  background: var(--mt-hover) !important;
-}
-
 #categories > richlistitem.category[selected] {
   background: var(--mt-selected-unfocused) !important;
   font-weight: var(--mt-sidebar-selected-weight) !important;
@@ -4854,10 +4846,6 @@ splitter.splitter:has(+ .conv-bottom) {
 .mc-subcat[level="2"] {
   padding-inline-start: 57px;
   color: var(--mt-text-secondary, var(--mt-text));
-}
-
-.mc-subcat:hover {
-  background: var(--mt-hover);
 }
 
 .mc-subcat[current] {
@@ -5844,10 +5832,6 @@ categories-box > .category,
   color: var(--mt-text) !important;
   font-size: calc(13px * var(--mt-font-scale, 1)) !important;
   font-weight: 400 !important;
-}
-
-categories-box > .category:hover {
-  background: color-mix(in srgb, var(--mt-text) 5%, transparent) !important;
 }
 
 categories-box > .category[selected] {
@@ -10807,10 +10791,6 @@ button:not(.icon-only, .tree-button-more, .twisty, .button-flat, [is="tree-view-
   color: var(--mt-text) !important;
   font-size: calc(13px * var(--mt-font-scale, 1)) !important;
   align-items: center !important;
-}
-
-#accounttree li > .container:hover {
-  background: color-mix(in srgb, var(--mt-text) 5%, transparent) !important;
 }
 
 #accounttree li.selected > .container {

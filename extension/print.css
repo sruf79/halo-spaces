@@ -4,7 +4,8 @@
    feine Linie; Textmails in der Systemschrift statt Schreibmaschinenschrift.
    Nur in angezeigten Mails und nur beim Drucken. */
 @-moz-document url-prefix("imap:"), url-prefix("mailbox:"), url-prefix("news:"),
-               url-prefix("nntp:"), url-prefix("ews:"), url-prefix("owl:") {
+               url-prefix("nntp:"), url-prefix("ews:"), url-prefix("owl:"),
+               url-prefix("x-moz-ews:"), url-prefix("x-moz-graph:") {
   @media print {
     .moz-main-header {
       background: none !important;

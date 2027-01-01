@@ -752,7 +752,7 @@ function applyMailStrip(target) {
     const root = mdoc?.documentElement;
     // Karten der Unterhaltung scrollen nicht selbst, sie behalten den Rand beidseitig
     const on = !doc.documentElement.hasAttribute("mc-conv-card") && !!root &&
-      /^(imap|mailbox|news|nntp|ews|owl|file):/.test(mdoc.documentURI || "");
+      MAIL_ADRESSE.test(mdoc.documentURI || "");
     mp.toggleAttribute("mc-strip", on);
     if (!on) {
       return;
@@ -826,7 +826,7 @@ function fitWideMessage(target) {
     const mp = doc?.getElementById?.("messagepane");
     const win = mp?.contentWindow;
     const mdoc = mp?.contentDocument;
-    if (!win || !mdoc?.body || !/^(imap|mailbox|news|nntp|ews|owl|file):/.test(mdoc.documentURI)) {
+    if (!win || !mdoc?.body || !MAIL_ADRESSE.test(mdoc.documentURI)) {
       return;
     }
     const body = mdoc.body;

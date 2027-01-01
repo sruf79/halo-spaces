@@ -42,6 +42,13 @@ const SECOND_LEVEL = new Set([
   "com.tr", "co.za", "com.mx", "com.cn", "com.hk", "co.in", "co.il",
 ]);
 
+// Kontoarten mit eigenen Postfächern (server.type); Exchange heißt je nach Zugang „ews“ oder „graph“. Eine Liste für
+// alle Stellen, die Mailkonten aufzählen („Starred“ je Konto, Suchbereiche, Kontostatus)
+const MAIL_KONTOARTEN = ["imap", "pop3", "ews", "graph"];
+// Adresse einer angezeigten Mail; Thunderbird zeigt Exchange-Mails unter x-moz-ews: bzw. x-moz-graph:. Dieselben
+// Adressen stehen in den @-moz-document-Blöcken der Stilblätter (noscroll.css, mail-rand.css …)
+const MAIL_ADRESSE = /^(imap|mailbox|news|nntp|ews|owl|x-moz-ews|x-moz-graph|file):/;
+
 const CSS = `
 /* weitere Kopie derselben Mail (isDuplicateRow) */
 #threadTree tr[is="thread-card"][data-mc-dup] {

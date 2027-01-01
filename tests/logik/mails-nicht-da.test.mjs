@@ -4,7 +4,6 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import vm from "node:vm";
 import { lade } from "./lader.mjs";
-import { bekannterFehler } from "./bekannt.mjs";
 import { el, dokument } from "./dom-attrappe.mjs";
 
 const F = { Virtual: 1, ImapNoselect: 2, Trash: 4, Junk: 8, Inbox: 16, Drafts: 32, Templates: 64, Queue: 128, Archive: 256 };
@@ -77,9 +76,9 @@ test("„Markiert“ je Konto: Exchange über EWS bekommt seinen Ordner", () => 
   assert.deepEqual(markiertKonten(["imap", "ews"]), ["imap", "ews"]);
 });
 
-const markiertGraph = markiertKonten(["imap", "graph"]); // (außerhalb: nur die Erwartung darf scheitern)
-bekannterFehler("„Markiert“ je Konto: Exchange-Konto der Art „graph“ bekommt keinen Ordner", () => {
-  assert.deepEqual(markiertGraph, ["imap", "graph"]);
+test("„Markiert“ je Konto: Exchange-Konto der Art „graph“ bekommt seinen Ordner; Owl, Newsgruppen, Feeds und lokale Ordner nicht", () => {
+  assert.deepEqual(markiertKonten(["owl", "nntp", "rss", "none", "im"]), []);
+  assert.deepEqual(markiertKonten(["imap", "graph"]), ["imap", "graph"]);
 });
 
 // Zeilen im Abschnitt „Search“ der Ordnerliste
@@ -110,9 +109,8 @@ test("Abschnitt „Search“: auch Exchange-Konten (EWS, Owl) lassen sich einzel
   assert.deepEqual(suchzeilen(["imap", "ews", "owl"]), ["all", "account:account0", "account:account1", "account:account2"]);
 });
 
-const zeilenGraph = suchzeilen(["imap", "graph"]);
-bekannterFehler("Abschnitt „Search“: Exchange-Konto der Art „graph“ fehlt als Suchbereich", () => {
-  assert.deepEqual(zeilenGraph, ["all", "account:account0", "account:account1"]);
+test("Abschnitt „Search“: Exchange-Konto der Art „graph“ lässt sich einzeln durchsuchen", () => {
+  assert.deepEqual(suchzeilen(["imap", "graph"]), ["all", "account:account0", "account:account1"]);
 });
 
 test("Ungelesen-Filter: Abschalten von halo.spaces hebt ihn auf, die Liste zeigt wieder alle Mails", () => {

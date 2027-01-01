@@ -4,7 +4,6 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { lade } from "./lader.mjs";
-import { bekannterFehler } from "./bekannt.mjs";
 import { dokument, el } from "./dom-attrappe.mjs";
 
 // breite Mail (800 px) in einer 400 px breiten Ansicht
@@ -40,9 +39,8 @@ test("Mailansicht: Randstreifen und Anpassen breiter Mails bei IMAP, POP, Newsgr
 });
 
 for (const uri of ["x-moz-ews://x@y/1", "x-moz-graph://x@y/1"]) {
-  const ist = ansicht(uri); // (außerhalb: nur die Erwartung darf scheitern)
-  bekannterFehler(`Mailansicht: Exchange-Mail unter ${uri.split("/")[0]} ohne Randstreifen, breite Mail wird nicht angepasst`, () => {
-    assert.deepEqual(ist, { streifen: true, angepasst: true });
+  test(`Mailansicht: Exchange-Mail unter ${uri.split("/")[0]} mit Randstreifen, breite Mail wird angepasst`, () => {
+    assert.deepEqual(ansicht(uri), { streifen: true, angepasst: true });
   });
 }
 
@@ -68,6 +66,6 @@ test("Stilblätter kennen dieselben Adressen: alle Blöcke für den Mailtext unt
   }
 });
 
-bekannterFehler("Stilblätter für den Mailtext gelten nicht für Exchange-Mails (x-moz-ews:, x-moz-graph:)", () => {
+test("Stilblätter für den Mailtext gelten auch für Exchange-Mails (x-moz-ews:, x-moz-graph:)", () => {
   assert.ok(bloecke.every(b => b.arten.includes("x-moz-ews") && b.arten.includes("x-moz-graph")));
 });

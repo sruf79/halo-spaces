@@ -10,8 +10,9 @@ const name = line => x.quoteAttribution(line)?.name;
 const knoten = (nodeType, props) => ({ nodeType, firstChild: null, nextSibling: null, ...props });
 const txt = data => knoten(3, { data });
 const el = (localName, ...kinder) => {
-  kinder.forEach((k, i) => { k.nextSibling = kinder[i + 1] || null; });
-  return knoten(1, { localName, firstChild: kinder[0] || null });
+  const e = knoten(1, { localName, firstChild: kinder[0] || null, closest: tag => (localName == tag ? e : e.parentElement?.closest(tag) || null) });
+  kinder.forEach((k, i) => { k.nextSibling = kinder[i + 1] || null; k.parentElement = e; });
+  return e;
 };
 
 test("Zitatzeile: Verfasser aus den üblichen Formen der Sprachen", () => {

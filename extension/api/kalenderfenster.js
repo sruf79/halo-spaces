@@ -1186,7 +1186,8 @@ class EnhancerKalender {
         alarm.action = "DISPLAY";
         if (spec.kind == "date") {
           alarm.related = Ci.calIAlarm.ALARM_RELATED_ABSOLUTE;
-          alarm.alarmDate = toCal(spec.at, false).getInTimezone(cal.dtz.UTC);
+          // gilt wie der Beginn in der Zone des Termins (Aufgaben haben keine eigene)
+          alarm.alarmDate = toCal(spec.at, false, state.mode == "event" ? eventZone() : undefined).getInTimezone(cal.dtz.UTC);
         } else {
           alarm.related = state.mode == "task" ? Ci.calIAlarm.ALARM_RELATED_END : Ci.calIAlarm.ALARM_RELATED_START;
           const offset = cal.createDuration(spec.kind == "at" ? "PT0M" : spec.unit == "D" ? `P${spec.n}D` : `PT${spec.n}${spec.unit}`);
@@ -1821,13 +1822,30 @@ class EnhancerKalender {
       };
       // anlegen (beim Schließen): der vorläufige Termin bleibt, bis der echte da ist
       const save = async () => {
-        const { item, calendar } = buildItem();
-        if (!calendar) {
-          return;
-        }
         const input = entered();
         const retry = panel.__mcRetry;
         const tab = w.document.getElementById("tabmail")?.currentTabInfo;
+        const title = titleNow() || (state.mode == "task" ? tr("New Task") : tr("New Event"));
+        if (!selectedCalendar()) {
+          // kein Kalender (mehr) da, z. B. bei offenem Fenster entfernt: Hinweis, „Edit“ bringt die Eingabe zurück
+          // (nicht gleich wieder öffnen: ohne Kalender ginge das Fenster nie zu)
+          if (panel.isConnected && !w.closed && !Services.startup.shuttingDown) {
+            showSaveFailed(w, title, { name: f.calendar.selectedOptions[0]?.textContent || "" }, () => reopenWith(input));
+          }
+          return;
+        }
+        let built;
+        try {
+          built = buildItem();
+        } catch (e) {
+          log("quick create build error", String(e).slice(0, 160));
+          await null; // (erst nach dem Aufräumen beim Schließen wieder öffnen)
+          if (panel.isConnected && !w.closed && !Services.startup.shuttingDown) {
+            rejected(title, selectedCalendar(), input, retry, tab);
+          }
+          return;
+        }
+        const { item, calendar } = built;
         // eigene Kennung: hat der Server den Termin trotz Fehler doch
         // angenommen, entsteht beim nächsten Versuch kein zweiter
         item.id = input.uid;

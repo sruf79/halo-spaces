@@ -212,11 +212,18 @@ test("Absender im Mailkopf: eine fremde Adresse als Name wird nicht gezeigt, son
   assert.deepEqual(absender("Anna Berg", "anna@firma.example"), { text: "Anna Berg", tooltip: "anna@firma.example" });
 });
 
-bekannterFehler("Absender im Mailkopf: nennt der Name eine andere Adresse („Bank service@bank.example“), ist die wahre Adresse zu sehen", () => {
+test("Absender im Mailkopf: nennt der Name eine andere Adresse („Bank service@bank.example“), ist die wahre Adresse zu sehen", () => {
   assert.match(absender("Bank service@bank.example", "x@boese.invalid").text, /boese/i);
 });
-bekannterFehler("Absender im Mailkopf: „Bank <service@bank.example>“ als Name wird nicht still zu „Bank“ gekürzt", () => {
+test("Absender im Mailkopf: „Bank <service@bank.example>“ als Name wird nicht still zu „Bank“ gekürzt", () => {
   assert.match(absender("Bank <service@bank.example>", "x@boese.invalid").text, /boese/i);
+});
+
+test("Absender im Mailkopf: steht im Namen die eigene Adresse oder eine derselben Firma, bleibt der Name", () => {
+  assert.equal(absender("Anna Berg <anna@firma.example>", "anna@firma.example").text, "Anna Berg");
+  assert.equal(absender("Anna Berg <Anna@Firma.example>", "anna@firma.example").text, "Anna Berg");
+  assert.equal(absender("Support support@firma.example", "noreply@mail.firma.example").text, "Support support@firma.example");
+  assert.equal(absender("Team @Home", "team@firma.example").text, "Team @Home");
 });
 
 // ---- Zeichen aus der Mail in unserer Oberfläche ----

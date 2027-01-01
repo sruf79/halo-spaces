@@ -260,9 +260,9 @@ test("Entfernen (auch erst abschalten, dann entfernen): keine eigene Einstellung
 });
 
 // Nachweis für alte geplante Entwürfe (SendLater.start): „all“ heißt, vorhandene Entwürfe mit X-Halo-Send-At dürfen hinaus.
-// Nach einer Neuinstallation gilt keiner (spaeter-senden.test.mjs). Die Kopfzeile bleibt beim Entfernen aber in
-// mailnews.customDBHeaders stehen, und daran erkennt start() ein Update
-bekannterFehler("Entfernen und neu installieren: alte geplante Entwürfe gelten wie nach einem Update als freigegeben und gehen hinaus", () => {
+// Nach einer Neuinstallation gilt keiner (spaeter-senden.test.mjs). Die Kopfzeile bleibt beim Entfernen in
+// mailnews.customDBHeaders stehen, darum zählt auch der Startgrund
+test("Entfernen und neu installieren: alte geplante Entwürfe gelten nicht als freigegeben", () => {
   const w = welt();
   w.hoch("ADDON_INSTALL");
   w.entfernen();

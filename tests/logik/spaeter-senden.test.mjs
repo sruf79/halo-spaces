@@ -1457,7 +1457,7 @@ const neuInstalliert = async (w, grund) => {
   w.SendLater.retry = null;
 };
 for (const [fall, vorher] of [["überfällig", STUNDE], ["Sendezeit noch nicht da", -STUNDE]]) {
-  bekannterFehler(`Später senden: nach Entfernen und Neuinstallation (${fall}) geht ein alter Auftrag nie hinaus, auch nach einem Neustart vor der ersten Runde: Entwurf bleibt, ein Hinweis`, async () => {
+  test(`Später senden: nach Entfernen und Neuinstallation (${fall}) geht ein alter Auftrag nie hinaus, auch nach einem Neustart vor der ersten Runde: Entwurf bleibt, ein Hinweis`, async () => {
     const w = await geplant({}, vorher);
     await w.SendLater.saveJob(w.job);
     await neuInstalliert(w, "ADDON_INSTALL");

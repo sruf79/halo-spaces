@@ -401,6 +401,8 @@ const SCHEDULED = "x-halo-scheduled";
 const SEND_LATER_KEEP_MS = 7 * 24 * 60 * 60 * 1000;
 // Nachweis für Entwürfe aus früheren Fassungen (nur X-Halo-Send-At, kein Auftrag)
 const SEND_PROOF = "extensions.mailcards.sendLaterProof";
+// eben neu installiert: die im Profil liegen gebliebenen Aufträge sind noch zu sperren (loadJobs)
+const SEND_HOLD = "extensions.mailcards.sendLaterHold";
 // Hinweise, die noch nicht gezeigt werden konnten (kein Hauptfenster offen): bleiben bis zum Zeigen im Profil,
 // auch über einen Neustart
 const SEND_NOTICES = "extensions.mailcards.sendLaterNotices";
@@ -466,6 +468,7 @@ const SendLater = {
   // Ordner, fehlt bei einem Platzhalter), origURIs, disposition,
   // stale: Entwurf seither geändert, die abgelegte Mail ist veraltet und geht nie hinaus,
   // gone: Entwurf im noch vorhandenen Konto gelöscht, die Planung ist abgesagt,
+  // held: aus der Zeit vor einer Neuinstallation, geht nie von selbst hinaus (Hinweis, der Entwurf bleibt),
   // lost: seit dieser Zeit fehlt der Ordner des Entwurfs, obwohl das Konto noch da ist }
   jobs: null,
   // noch nicht erfasste Entwurfsordner: Adresse → Zeit des letzten Abrufs zum Erfassen (nur in dieser Fassung)
@@ -645,6 +648,21 @@ const SendLater = {
             log("send later job error", e);
           }
         }
+      }
+    }
+    if (Services.prefs.getBoolPref(SEND_HOLD, false)) {
+      // nach einer Neuinstallation geht nichts von früher von selbst hinaus. Erst in den Dateien festhalten, dann die
+      // Einstellung löschen: auch ein Neustart dazwischen hebt die Sperre nicht auf
+      try {
+        for (const job of jobs.values()) {
+          job.held = true;
+          const json = this.path(job.id, "json");
+          await IOUtils.writeJSON(json, job, { tmpPath: `${json}.tmp`, flush: true });
+        }
+        Services.prefs.setBoolPref(SEND_HOLD, false);
+      } catch (e) {
+        log("send later hold error", e); // der nächste Start versucht es wieder; in diesem gilt die Sperre schon
+        jobs.forEach(job => { job.held = true; });
       }
     }
     // (zwei gleichzeitige erste Aufrufe: der frühere Stand gilt)
@@ -1577,11 +1595,21 @@ const SendLater = {
   // Nachweis selbst); ended: diese Fassung ist abgebaut, bis start() sie wieder aufnimmt
   gen: 0,
   ended: false,
+  installed: false, // Neuinstallation in dieser Fassung schon behandelt (start() läuft je Fassung auch mehrmals)
   start(again = false) {
     if (!again) {
       const before = this.ensureHeaderIndexed();
-      if (!this.proof()) {
-        // erster Start mit Nachweis: nach einem Update die vorhandenen Entwürfe erfassen, nach einer Neuinstallation keine
+      const proof = this.proof();
+      if (extensionStartupReason == "ADDON_INSTALL") {
+        // Neuinstallation: von früher Geplantes geht nie von selbst hinaus, es gibt nur einen Hinweis. Die Kopfzeile
+        // allein unterscheidet sie nicht vom Update: sie bleibt beim Entfernen in Thunderbirds Einstellung stehen
+        if (!this.installed) {
+          this.installed = true;
+          Services.prefs.setBoolPref(SEND_HOLD, true);
+          this.saveProof({ ids: [], told: proof?.told || [], altPending: [] });
+        }
+      } else if (!proof) {
+        // erster Start mit Nachweis: nach einem Update die vorhandenen Entwürfe erfassen
         this.saveProof({ ids: [], told: [], altPending: before ? "all" : [] });
       }
     }
@@ -1875,7 +1903,7 @@ const SendLater = {
           job.lost = now;
           await this.saveJob(job);
         }
-        if (!looked || now - job.lost < SEND_LOST_GRACE || job.at > now && !job.stale) {
+        if (!looked || now - job.lost < SEND_LOST_GRACE || job.at > now && !job.stale && !job.held) {
           continue;
         }
         const hits = elsewhere.filter(h => h.job == job);
@@ -2046,8 +2074,8 @@ const SendLater = {
         continue;
       }
       // gerade zum Bearbeiten geöffnet: nicht unter der Hand senden, sonst ginge sie mit „Senden“ dort
-      // ein zweites Mal hinaus; nach dem Schließen nimmt die nächste Runde sie. Veraltete sofort, für den Hinweis
-      if ((at <= now || job?.stale) && !isOpen) {
+      // ein zweites Mal hinaus; nach dem Schließen nimmt die nächste Runde sie. Veraltete und gesperrte sofort, für den Hinweis
+      if ((at <= now || job?.stale || job?.held) && !isOpen) {
         due.push(hdr);
       }
     }
@@ -2135,7 +2163,7 @@ const SendLater = {
   // geplante Mail dieses Rechners in den Postausgang; null: die fertige Mail fehlt oder ist älter als der Entwurf
   // alive: false, sobald diese Fassung abgebaut ist; dann nichts ablegen (false: Entwurf bleibt)
   async queueJob(job, outbox, alive = () => true) {
-    const raw = job.stale ? null : await this.readJob(job);
+    const raw = job.stale || job.held ? null : await this.readJob(job);
     if (!alive()) {
       return false;
     }

@@ -1011,16 +1011,21 @@ class EnhancerMailkarten {
   }
 
   // geplante Mails zählen (scheduledCount) und die Ordnerlisten nachziehen, wenn
-  // sich etwas geändert hat; Aufrufe während eines Durchgangs ergeben genau einen weiteren
+  // sich etwas geändert hat; Aufrufe während eines Durchgangs ergeben genau einen weiteren. War ein Ordner nicht lesbar
+  // (beim Start), von selbst noch einmal: nach 2 s, dann in doppelten Abständen, höchstens sechsmal (ein Ordner kann
+  // auf Dauer unlesbar sein)
   async countScheduled() {
     if (this.scheduledCounting) {
       this.scheduledAgain = true;
       return;
     }
     this.scheduledCounting = true;
+    clearTimeout(this.scheduledRetry);
+    let unread = false;
     try {
       do {
         this.scheduledAgain = false;
+        unread = false;
         const scope = await SendLater.draftFolders();
         let count = 0;
         for (const folder of scope) {
@@ -1028,7 +1033,9 @@ class EnhancerMailkarten {
             for (const hdr of folder.msgDatabase.enumerateMessages()) {
               count += SendLater.plannedAt(hdr) ? 1 : 0;
             }
-          } catch {} // gewollt: Ordner noch ohne Datenbank, die nächste Runde sieht wieder nach
+          } catch {
+            unread = true; // Ordner noch ohne Datenbank: unten wird ein neuer Versuch angesetzt
+          }
         }
         const key = [count, ...scope.map(f => f.URI)].join("|");
         this.scheduledScope = scope;
@@ -1044,6 +1051,11 @@ class EnhancerMailkarten {
       log("scheduled count error", e);
     } finally {
       this.scheduledCounting = false;
+      if (!unread) {
+        this.scheduledTries = 0;
+      } else if (!this.scheduledEnded && (this.scheduledTries ||= 0) < 6) {
+        this.scheduledRetry = setTimeout(() => this.countScheduled(), 2000 * 2 ** this.scheduledTries++);
+      }
     }
   }
 

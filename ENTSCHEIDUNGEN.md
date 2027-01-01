@@ -773,3 +773,7 @@ Herkunft: Maintainer 14.12.2026 ca. 11:2x, über den director, Doku-Prüfung 14.
   Punkt 2, vorgelegter Satz, gilt sofort: „Solange eine Testrunde für eine Übernahme nach main prüft, starten Agenten keine Testläufe am Mac; die Schleife hält das schon so.“
   Punkt 3, Inhalt nach Angabe des directors: Eine Mail, deren Versand zweimal scheiterte, bleibt im Postausgang und geht erst wieder hinaus, wenn der Nutzer selbst sendet; Umsetzung erst nach dem Baustopp.
   Punkt 4, Inhalt nach Angabe des directors: Die vier Berichtigungen am Datenschutztext und der Satz im README sind freigegeben.
+
+## 1.1.2027: Wechsel der Schleife auch nach 23:05
+
+- (Maintainer 1.1.2027, ca. 22:30, direkt in neon): „Der Wechsel darf heute auf Wort des directors auch nach 23:05 stattfinden, spätestens um 23:45. Sonst gilt alles wie gesagt.“

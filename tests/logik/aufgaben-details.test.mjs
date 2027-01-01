@@ -40,6 +40,28 @@ class Zeit {
 }
 const text = dt => (dt ? String(dt) : null);
 
+// Markup als kleiner Baum (Elemente mit "…"-Attributen und Text) und zurück, für DOMParser und Thunderbirds Anzeige
+const baue = html => {
+  const doc = fenster().document, wurzel = el(doc, "body");
+  let hier = wurzel;
+  for (const [, zu, name, attrs, roh] of html.matchAll(/<(\/?)(\w+)((?:\s+[\w-]+="[^"]*")*)\s*>|([^<]+)/g)) {
+    if (roh) {
+      hier.append(roh);
+    } else if (zu) {
+      hier = hier.parentNode;
+    } else {
+      const e = el(doc, name, Object.fromEntries([...attrs.matchAll(/([\w-]+)="([^"]*)"/g)].map(m => [m[1], m[2]])));
+      hier.append(e);
+      hier = name == "img" ? hier : e;
+    }
+  }
+  return Object.defineProperty(wurzel, "innerHTML", { get: () => wurzel.childNodes.map(markup).join("") });
+};
+const markup = k => (typeof k == "string" ? k : k.nodeType == 3 ? k.data : k.localName == "body" ? k.innerHTML
+  : `<${k.localName}${[...k.attrs].map(([n, v]) => ` ${n}="${v}"`).join("")}>${k.localName == "img" ? "" : `${k.childNodes.map(markup).join("")}</${k.localName}>`}`);
+// wie textToHtmlDocumentFragment: wirft Bilder (SanitizerDropMedia) und Stile hinaus
+const gereinigt = html => html.replace(/<img\b[^>]*>/g, "").replace(/ (style|on\w+)="[^"]*"/g, "");
+
 // Aufgabe wie CalTodo: isCompleted = false entfernt Status, Prozent und Datum; Text und HTML der Notiz sind eine Eigenschaft
 class Aufgabe {
   constructor(werte) {
@@ -57,12 +79,20 @@ class Aufgabe {
       : { completedDate: null, percentComplete: 0, status: null });
   }
   get descriptionText() { return this.notiz.text; }
-  get descriptionHTML() { return this.notiz.html; }
+  get descriptionHTML() { return this.notiz.html ?? (this.notiz.text?.replace(/\n/g, "<br>") || null); }
   set descriptionText(t) { this.notiz = { text: t, html: null }; }
-  set descriptionHTML(h) { this.notiz = { text: h.replace(/<[^>]*>/g, ""), html: h }; }
+  // wie calItemBase: das Markup hängt am Text (ALTREP); ergibt es keinen (ein Bild ohne alt), bleibt nichts übrig
+  set descriptionHTML(h) {
+    const t = (h || "").replace(/<img\b[^>]* alt="([^"]*)"[^>]*>/g, "$1").replace(/<[^>]*>/g, "");
+    this.notiz = { text: t, html: t ? h : null };
+  }
+  setPropertyParameter(k, p, v) {
+    assert.deepEqual([k, p, !!this.notiz.text], ["DESCRIPTION", "ALTREP", true]);
+    this.notiz = { ...this.notiz, html: decodeURIComponent(v.slice("data:text/html,".length)) };
+  }
   isTodo() { return true; }
   getProperty(k) { return this.eigen[k] ?? null; }
-  setProperty(k, v) { this.eigen[k] = v; }
+  setProperty(k, v) { k == "DESCRIPTION" ? (this.descriptionText = v) : (this.eigen[k] = v); }
   deleteProperty(k) { delete this.eigen[k]; }
   getCategories() { return [...this.kategorien]; }
   setCategories(k) { this.kategorien = [...k]; }
@@ -119,7 +149,7 @@ function details(gewaehlt, { solo = false, antwort = 1, context = lade().context
   const win = (r.win = fenster({ getComputedStyle: () => ({ boxSizing: "content-box" }), requestAnimationFrame: () => 0 }));
   const doc = win.document;
   doc.hasFocus = () => true;
-  win.DOMParser = class { parseFromString(h) { return { body: { childNodes: [h] } }; } };
+  win.DOMParser = class { parseFromString(h) { const body = baue(h); return { body, querySelectorAll: s => body.querySelectorAll(s) }; } };
   const xul = doc.createXULElement;
   doc.createXULElement = name => Object.assign(xul(name), { openPopup() {}, hidePopup() {} });
   const html = doc.createElementNS;
@@ -131,7 +161,7 @@ function details(gewaehlt, { solo = false, antwort = 1, context = lade().context
   let inhalt = "";
   Object.defineProperties(ndoc.body, {
     innerHTML: { get: () => inhalt, set: h => (inhalt = h) }, innerText: { get: () => inhalt.replace(/<[^>]*>/g, "") },
-    textContent: { get: () => inhalt.replace(/<[^>]*>/g, "") }, replaceChildren: { value: (...h) => (inhalt = h.join("")) },
+    textContent: { get: () => inhalt.replace(/<[^>]*>/g, "") }, replaceChildren: { value: (...h) => (inhalt = h.map(markup).join("")) },
     querySelector: { value: s => {
       const namen = s.split(",").map(x => x.trim());
       return [...inhalt.matchAll(/<(\w+)/g)].some(m => namen.includes(m[1])) ||
@@ -151,7 +181,7 @@ function details(gewaehlt, { solo = false, antwort = 1, context = lade().context
   const zeige = () => {
     const t = r.tree.currentTask;
     titel.replaceChildren(t?.title || "");
-    inhalt = t ? t.notiz.html ?? t.notiz.text : "";
+    inhalt = gereinigt(t?.descriptionHTML || "");
   };
   win.taskDetailsView = { onSelect: zeige };
   zeige();
@@ -179,6 +209,7 @@ function details(gewaehlt, { solo = false, antwort = 1, context = lade().context
   const cal = { acl: { isCalendarWritable: schreibbar, userCanModifyItem: t => schreibbar(t.calendar) },
     createDateTime: () => new Zeit(), createDuration: () => ({}), category: { fromPrefs: () => ["Arbeit", "Privat"] },
     manager: { getCalendars: () => r.listen }, window: { promptDeleteItems: () => r.ja },
+    view: { textToHtmlDocumentFragment: (_, __, h) => baue(gereinigt(h)) },
     dtz: { defaultTimezone: ZONE, floating: ZONE, UTC: ZONE, now: () => new Zeit(2026, 11, 10, 9, 20), dateTimeToJsDate: d => new Date(d.ms) } };
   context.ChromeUtils.importESModule = () => ({ cal, CalAlarm: class {} });
   Object.assign(context.Ci, { calIAlarm: { ALARM_RELATED_START: START, ALARM_RELATED_END: ENDE } });
@@ -487,7 +518,7 @@ test("Notiz im eigenen Fenster: tippen und sofort schließen speichert, bei eine
 test("Notiz mit Tabelle, Bild oder Durchgestrichenem: ein Wort ändern macht daraus keinen reinen Text", async () => {
   for (const html of ["<table><tr><td>2</td></tr></table>", "<img src=\"cid:1\">2", "<s>2</s>"]) {
     const k = kalender(), d = details(k.lege({ notiz: { text: "2", html } }));
-    d.notiz(html.replace("2", "3"));
+    d.notiz(d.ndoc.body.innerHTML.replace("2", "3")); // (geändert wird, was zu sehen ist)
     d.verlasseNotiz();
     d.win.weiter(0);
     await ruhe();
@@ -498,11 +529,75 @@ test("Notiz mit Tabelle, Bild oder Durchgestrichenem: ein Wort ändern macht dar
 
 test("Notiz: bleibt nur ein Bild ohne Text übrig, bleibt das Bild", async () => {
   const k = kalender(), d = details(k.lege({ notiz: { text: "2", html: "<img src=\"cid:1\">2" } }));
-  d.notiz("<img src=\"cid:1\">");
+  d.notiz(d.ndoc.body.innerHTML.replace("2", ""));
   d.verlasseNotiz();
   d.win.weiter(0);
   await ruhe();
   assert.equal(d.frisch().notiz.html, "<img src=\"cid:1\">");
+});
+
+test("Notiz: ein eingefügtes Bild statt des Textes wird gespeichert, steht nach dem Neuzeichnen da und bleibt beim Weitertippen", async () => {
+  const bild = "<img src=\"data:image/png;base64,AA\">", d = details(kalender().lege({ notiz: { text: "2 Liter", html: null } }));
+  const schreibe = async wert => {
+    d.notiz(wert);
+    d.verlasseNotiz();
+    d.win.weiter(0);
+    await ruhe();
+    d.tree.currentTask = d.frisch();
+    d.win.taskDetailsView.onSelect();
+  };
+  await schreibe(bild);
+  assert.deepEqual([d.frisch().notiz, d.ndoc.body.innerHTML], [{ text: "Image", html: bild }, bild]);
+  await schreibe(`${d.ndoc.body.innerHTML}3 Liter`);
+  assert.deepEqual([d.frisch().notiz, d.ndoc.body.innerHTML], [{ text: "3 Liter", html: `${bild}3 Liter` }, `${bild}3 Liter`]);
+});
+
+test("Notiz: aus einer fremden Notiz lädt kein Bild aus dem Netz und läuft kein Skript; das Bild bleibt beim Bearbeiten erhalten", async () => {
+  const html = "<b>2</b><img src=\"https://x.test/a.png\" alt=\"Milch\"><img src=\"data:image/png;base64,AA\" onload=\"x()\">";
+  const d = details(kalender().lege({ notiz: { text: "2", html } }));
+  assert.equal(d.ndoc.body.innerHTML, "<b>2</b><img data-mc-src=\"https://x.test/a.png\" alt=\"Milch\"><img src=\"data:image/png;base64,AA\">");
+  d.notiz(d.ndoc.body.innerHTML.replace("2", "3"));
+  d.verlasseNotiz();
+  d.win.weiter(0);
+  await ruhe();
+  assert.equal(d.frisch().notiz.html, "<b>3</b><img src=\"https://x.test/a.png\" alt=\"Milch\"><img src=\"data:image/png;base64,AA\">");
+});
+
+test("Notiz: wird die Liste beim Tippen schreibgeschützt, bleibt das Getippte stehen und wird gespeichert, sobald es wieder geht", async () => {
+  for (const spaet of [false, true]) { // (spaet: erst, wenn das Speichern an die Reihe kommt)
+    const k = kalender(), d = details(k.lege({ notiz: { text: "2 Liter", html: null } }));
+    const andere = kalender("b").lege({ id: "2", title: "Brot", notiz: { text: "Roggen", html: null } }), erste = d.tree.currentTask;
+    const zeige = async t => {
+      d.tree.currentTask = t;
+      d.win.taskDetailsView.onSelect();
+      await ruhe();
+    };
+    d.notiz("3 Liter");
+    k.fest = !spaet;
+    d.verlasseNotiz();
+    d.win.weiter(0);
+    k.fest = true;
+    await ruhe();
+    assert.deepEqual([d.frisch().notiz.text, d.tx, d.ndoc.body.innerHTML, d.ndoc.designMode], ["2 Liter", [], "3 Liter", "off"]);
+    await zeige(andere);
+    assert.equal(d.ndoc.body.innerHTML, "Roggen");
+    await zeige(erste);
+    assert.equal(d.ndoc.body.innerHTML, "3 Liter");
+    k.fest = false;
+    await zeige(erste);
+    await zeige(andere);
+    assert.equal(k.stand.get("1").notiz.text, "3 Liter");
+  }
+});
+
+test("Notiz eines Vorkommens: „Abbrechen“ in der Rückfrage verwirft das Getippte wie bisher, es kommt nicht wieder", async () => {
+  const k = kalender(), v = am(serie(k, { notiz: { text: "2 Liter", html: null } }), 10), d = details(v, { antwort: 0 });
+  d.notiz("3 Liter");
+  d.verlasseNotiz();
+  d.win.weiter(0);
+  await ruhe();
+  d.win.taskDetailsView.onSelect();
+  assert.deepEqual([d.gefragt, d.tx, d.ndoc.body.innerHTML], [1, [], "2 Liter"]);
 });
 
 test("Notiz: lehnt der Server ab, speichert erneutes Verlassen das Getippte; danach gilt es als gespeichert", async () => {

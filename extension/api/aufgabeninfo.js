@@ -671,6 +671,83 @@ const NOTE_DRAFTS = new Map();
 const NOTE_VIEWS = new Set();
 const noteOf = item => JSON.stringify([item.descriptionText || "", item.descriptionHTML || ""]);
 
+// Thunderbirds Anzeige wirft Bilder aus der Notiz (textToHtmlDocumentFragment, SanitizerDropMedia); wer dann ein Wort
+// ändert, speicherte sie ohne ihre Bilder. Deshalb hier dieselbe bereinigte Notiz samt Bildern: eingebettete (data:) sind
+// zu sehen, die Adresse aller anderen wartet in data-mc-src (nichts lädt aus dem Netz), setNote() schreibt sie zurück.
+// Übernommen werden nur die Merkmale unten, nie das fremde Element selbst (das Dokument hat Rechte der Erweiterung).
+// null: die Notiz hat kein Bild, Thunderbirds Anzeige stimmt
+function noteWithImages(win, cal, item, ndoc) {
+  const html = item.descriptionHTML || "";
+  if (!/<img\b/i.test(html)) {
+    return null;
+  }
+  const source = new win.DOMParser().parseFromString(html, "text/html");
+  const imgs = [...source.querySelectorAll("img")];
+  // (Platzhalter aus privaten Zeichen: sie überstehen das Bereinigen als Text)
+  imgs.forEach((img, i) => {
+    img.before(`\uE000${i}\uE001`);
+    img.remove();
+  });
+  const image = from => {
+    const src = from.getAttribute("src") || "";
+    const img = ndoc.createElement("img");
+    img.setAttribute(/^data:image\//i.test(src) ? "src" : "data-mc-src", src);
+    for (const name of ["alt", "title", "width", "height"]) {
+      from.hasAttribute(name) && img.setAttribute(name, from.getAttribute(name));
+    }
+    return img;
+  };
+  const place = node => {
+    for (const child of [...node.childNodes]) {
+      if (child.nodeType != 3) {
+        place(child);
+      } else if (child.data.includes("\uE000")) {
+        const parts = child.data.split(/\uE000(\d+)\uE001/).map((part, i) => (i % 2 && imgs[part] ? image(imgs[part]) : part));
+        child.before(...parts.filter(part => part !== ""));
+        child.remove();
+      }
+    }
+  };
+  const shown = cal.view.textToHtmlDocumentFragment("", ndoc, source.body.innerHTML);
+  place(shown);
+  return shown;
+}
+
+// Links einer gezeigten Notiz öffnen im Browser, beim Bearbeiten nicht
+function hookNoteLinks(root, ndoc) {
+  for (const a of root.querySelectorAll("a")) {
+    a.addEventListener("click", event => {
+      event.preventDefault();
+      if (event.isTrusted && ndoc.designMode != "on") {
+        try {
+          openTaskLink(a.getAttribute("href"));
+        } catch {} // Kandidat fürs Protokoll: Klick ohne Wirkung, der Nutzer merkt es
+      }
+    });
+  }
+}
+
+// Getippte Notiz in die Aufgabe schreiben
+function setNote(item, { inner, text, formatted, image }) {
+  if (!formatted || !(text.trim() || image)) { // (ein Bild ohne Text ist keine leere Notiz)
+    item.descriptionText = text;
+    return;
+  }
+  const html = inner.replace(/<img\b(?:"[^"]*"|[^">])*>/gi, tag => tag.replace(' data-mc-src="', ' src="'));
+  item.descriptionHTML = html;
+  if (!image) {
+    return;
+  }
+  // Thunderbird hängt das Markup an den Text, den es daraus gewinnt. Ein Bild allein ergibt keinen, dann wäre die Notiz leer
+  if (!item.descriptionText) {
+    item.setProperty("DESCRIPTION", tr("Image"));
+    item.setPropertyParameter("DESCRIPTION", "ALTREP", `data:text/html,${encodeURIComponent(html)}`);
+  }
+  if (!/<img\b/i.test(item.descriptionHTML || "")) {
+    throw new Error("note image lost"); // (lieber nicht speichern: das Getippte bleibt stehen, die alte Notiz auch)
+  }
+}
+
 // „Move to List“: die hashId enthält den Kalender, ungespeicherte Notizen ziehen deshalb mit um (bei einer Serie die
 // aller Vorkommen), sonst fände die Aufgabe in der neuen Liste ihr Getipptes nicht
 async function moveNoteDrafts(id, from, to) {
@@ -1288,7 +1365,8 @@ function hookTaskInfo(win, restorers, solo = null) {
   // sonst fragt ein Vorkommen nach. shift: Datumsfeld, das bei „Alle“ die Serie
   // um dieselbe Spanne verschiebt wie das Vorkommen (statt sie auf dessen Tag zu setzen).
   // target: die Aufgabe, deren Feld bearbeitet wurde – gespeichert wird beim
-  // Verlassen erst nach dem Klick, der schon eine andere Aufgabe gewählt haben kann
+  // Verlassen erst nach dem Klick, der schon eine andere Aufgabe gewählt haben kann.
+  // Ergebnis: true gespeichert, false nicht (schreibgeschützt, gelöscht), null in der Rückfrage abgebrochen
   const save = async (mutate, calendar = null, { series = false, occurrence = false, shift = null, target = null } = {}) => {
     const shown = target || tree.currentTask;
     let scope = saveScope(series, occurrence, closing,
@@ -1297,11 +1375,11 @@ function hookTaskInfo(win, restorers, solo = null) {
       scope = askOccurrence(shown, "edit");
       if (!scope) {
         reshow();
-        return;
+        return null;
       }
     }
     if (!shown || !writable(shown)) {
-      return;
+      return false;
     }
     // (der gezeigte Stand bestimmt nur, welche Aufgabe gemeint ist; geändert wird der frische,
     // sonst nähme die Änderung eine fremde oder die eigene vorige zurück)
@@ -1349,6 +1427,7 @@ function hookTaskInfo(win, restorers, solo = null) {
       tree.__mcMovingTo = null;
       reshow();
     }
+    return !refused;
   };
   let menu = null;
   const openMenu = (anchor, entries) => {
@@ -1963,30 +2042,29 @@ function hookTaskInfo(win, restorers, solo = null) {
         if (untouched && noteOf(it) != draft.stored) {
           throw new Error("note changed elsewhere"); // (wie oben, hier auf dem frischen Stand)
         }
-        if (formatted && (text.trim() || image)) { // (ein Bild ohne Text ist keine leere Notiz)
-          it.descriptionHTML = inner;
-        } else {
-          it.descriptionText = text;
-        }
+        setNote(it, draft);
         draft.sent = noteOf(it);
       }, null, { target: item });
-      job.then(() => {
-        const last = NOTE_DRAFTS.get(draft.hashId);
-        if (last == draft) {
-          NOTE_DRAFTS.delete(draft.hashId);
-        } else if (last) {
-          // inzwischen weitergetippt: dies ist jetzt das Gespeicherte
-          last.base = draft.inner;
-          last.stored = draft.sent ?? last.stored;
-        }
-      }, () => {
-        // (wie beim Titel bleibt das Getippte offen, und Verlassen oder Wechsel der Aufgabe versucht es noch einmal; ist
-        // die Aufgabe nicht mehr zu sehen oder ihr Fenster zu, steht es wieder da, sobald sie gezeigt wird)
+      // (wie beim Titel bleibt das Getippte offen, und Verlassen oder Wechsel der Aufgabe versucht es noch einmal; ist
+      // die Aufgabe nicht mehr zu sehen oder ihr Fenster zu, steht es wieder da, sobald sie gezeigt wird)
+      const failed = () => {
         draft.failed = true;
         if (NOTE_DRAFTS.get(draft.hashId) == draft) {
           NOTE_VIEWS.forEach(show => show(draft.hashId));
         }
-      });
+      };
+      job.then(saved => {
+        const last = NOTE_DRAFTS.get(draft.hashId);
+        if (saved === false) {
+          failed(); // (ohne Fehler, aber auch nicht gespeichert)
+        } else if (last == draft) {
+          NOTE_DRAFTS.delete(draft.hashId); // gespeichert oder in der Rückfrage verworfen
+        } else if (last && saved) {
+          // inzwischen weitergetippt: dies ist jetzt das Gespeicherte
+          last.base = draft.inner;
+          last.stored = draft.sent ?? last.stored;
+        }
+      }, failed);
       settle(job);
     };
     const onBlur = () => {
@@ -2008,11 +2086,25 @@ function hookTaskInfo(win, restorers, solo = null) {
       } };
     frame.contentWindow.addEventListener("blur", onBlur);
   };
-  // nach dem Neuzeichnen: eine gescheiterte Notiz wieder mit dem Getippten zeigen und offen halten
+  // nach dem Neuzeichnen: Bilder der Notiz, die Thunderbirds Anzeige weglässt
+  const showImages = () => {
+    const item = tree.currentTask, ndoc = frame.contentDocument;
+    try {
+      const shown = item && ndoc?.body && ndoc.designMode != "on" ? noteWithImages(win, cal, item, ndoc) : null;
+      if (shown) {
+        hookNoteLinks(shown, ndoc);
+        ndoc.body.replaceChildren(shown);
+      }
+    } catch (e) {
+      log("task note images error", e);
+    }
+  };
+  // nach dem Neuzeichnen: eine gescheiterte Notiz wieder mit dem Getippten zeigen und offen halten (in einer
+  // schreibgeschützten Liste nur zeigen)
   const showDraft = () => {
     const item = tree.currentTask, ndoc = frame.contentDocument;
     const draft = item && NOTE_DRAFTS.get(item.hashId);
-    if (!draft?.failed || !ndoc?.body || ndoc.designMode == "on" || !writable(item)) {
+    if (!draft?.failed || !ndoc?.body || ndoc.designMode == "on") {
       return;
     }
     draft.base = ndoc.body.innerHTML;
@@ -2249,6 +2341,7 @@ function hookTaskInfo(win, restorers, solo = null) {
       const again = resume;
       resume = null;
       again?.();
+      showImages();
       showDraft();
       win.requestAnimationFrame(() => {
         sizeNote();
@@ -2287,6 +2380,7 @@ function hookTaskInfo(win, restorers, solo = null) {
   frame.addEventListener("load", sizeNote, true);
   frame.addEventListener("load", hookNote, true);
   hookNote();
+  showImages();
   render();
   // eigenes Fenster: Abgleich bei offener Eingabe aufschieben (true), nachgeholt über reshow
   if (solo) {
@@ -2607,16 +2701,7 @@ async function openTaskWindow(main, item) {
       if (body && frame.contentDocument.designMode != "on") {
         // (mit Formatierung wie in Thunderbirds Detailspalte; Links öffnen im Browser)
         const frag = cal.view.textToHtmlDocumentFragment(task.descriptionText || "", frame.contentDocument, task.descriptionHTML);
-        for (const a of frag.querySelectorAll("a")) {
-          a.addEventListener("click", event => {
-            event.preventDefault();
-            if (event.isTrusted && frame.contentDocument.designMode != "on") {
-              try {
-                openTaskLink(a.getAttribute("href"));
-              } catch {} // Kandidat fürs Protokoll: Klick ohne Wirkung, der Nutzer merkt es
-            }
-          });
-        }
+        hookNoteLinks(frag, frame.contentDocument);
         body.replaceChildren(frag);
         const cw = frame.contentWindow;
         if (cw && cw.__mcDesc != taskCss) {

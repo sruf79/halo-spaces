@@ -108,3 +108,28 @@ test("Urb0c: Bewegung reduzieren schaltet den Übergang auch bei mc-search-wide 
     assert.match(block, /transition: none !important/);
   }
 });
+
+// U1324: Kalender ausblenden löscht nur das Merkmal „calendar-main-in-composite“ bzw. entfernt ihn aus der Ansicht
+for (const [name, args] of [["onPropertyDeleting", [{}, "calendar-main-in-composite"]], ["onCalendarRemoved", [{}]]]) {
+  test(`Kalender-Suche: Beobachter lädt nach ${name} die Trefferliste neu`, async () => {
+    const { CalSearch, context } = lade();
+    let beobachter = null;
+    const composite = { addObserver: o => { beobachter = o; }, removeObserver() {} };
+    context.ChromeUtils.importESModule = () => ({ cal: { view: { getCompositeCalendar: () => composite } } });
+    const zeitgeber = [];
+    const w = { setTimeout: fn => zeitgeber.push(fn), clearTimeout() {} };
+    const geladen = [], gezeichnet = [];
+    CalSearch.load = () => { geladen.push(CalSearch.state(w).items); return Promise.resolve(); };
+    CalSearch.render = fenster => gezeichnet.push(fenster === w);
+    const st = CalSearch.state(w);
+    st.term = "test";
+    st.items = ["alt"];
+    CalSearch.watch(w);
+    beobachter[name](...args);
+    assert.equal(zeitgeber.length, 1);
+    zeitgeber[0]();
+    await Promise.resolve();
+    assert.deepEqual(geladen, [null]);
+    assert.deepEqual(gezeichnet, [true]);
+  });
+}

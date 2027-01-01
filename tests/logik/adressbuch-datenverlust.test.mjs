@@ -518,6 +518,73 @@ test("Archiv: Verteilerlisten werden nicht kopiert, das Adressbuch bekommt dann 
   assert.deepEqual(j(ziel), [{ UID: "1" }]);
 });
 
+// Ein Lauf über mehrere Adressbücher des Kontos (Name → Karten) in dasselbe Archivbuch; Ergebnis der ganze Lauf
+async function archiviereBuecher(buecher, ziel, lehntAb = () => false) {
+  const { ArchiveAccount: A, context } = lade();
+  context.ChromeUtils.importESModule = () => ({ BANISHED_PROPERTIES: ["DisplayName"],
+    VCardUtils: { vCardToAbCard: (text, UID) => person(UID, /^FN:(.*)$/m.exec(text)[1]) } });
+  A.extras = () => Object.entries(buecher).map(([name, childCards]) => ({ kind: "contacts", source: { UID: name, childCards }, URI: `ab:${name}`, name }));
+  A.targetBook = () => ({ get childCards() { return [...ziel]; }, addCard(c) {
+    if (lehntAb(c)) {
+      throw new Error("nicht speicherbar");
+    }
+    ziel.push(c);
+  } });
+  const job = { stop: false, contacts: 0, events: 0, failed: [], results: [] };
+  await A.runExtras({}, job, () => {});
+  return { kopiert: job.contacts, zeilen: j(job.results.map(r => [r.ok, r.reason])) };
+}
+const person = (UID, name, rev = "1", extra = {}) => ({ UID, name, ...extra,
+  toVCard: () => `BEGIN:VCARD\r\nUID:${UID}\r\nREV:${rev}\r\nFN:${name}\r\nEND:VCARD\r\n`,
+  get properties() { return Object.entries({ DisplayName: name, ...extra }).map(([n, value]) => ({ name: n, value })); },
+  setProperty(n, value) {
+    if (n == "DisplayName") { // wie Thunderbird: steht in properties, lässt sich aber nicht setzen
+      throw new Error(`Unable to set ${n} as a property, use vCardProperties`);
+    }
+    this[n] = value;
+  } });
+
+test("Archiv: ein nicht speicherbarer Kontakt hält die Kontakte danach nicht auf, der Grund bleibt „copy-failed“", async () => {
+  const ziel = [];
+  const r = await archiviereBuecher({ Privat: [person("a", "Anna"), person("b", "Bernd"), person("c", "Carla")] }, ziel, c => c.UID == "b");
+  assert.deepEqual(r, { kopiert: 2, zeilen: [[false, "copy-failed"]] });
+  assert.deepEqual(ziel.map(c => c.UID), ["a", "c"]);
+});
+
+// UIDs sind in CardDAV nur innerhalb eines Adressbuchs eindeutig
+test("Archiv: gleiche UID in zwei Adressbüchern mit verschiedenem Inhalt – beide kommen ins Archiv, ein zweiter Lauf kopiert nichts", async () => {
+  const ziel = [];
+  const buecher = (firma = "Bernd") => ({ Privat: [person("a", "Anna")], Firma: [person("a", firma, "1", { PhotoName: "b.png", _etag: "7" })] });
+  assert.deepEqual(await archiviereBuecher(buecher(), ziel), { kopiert: 2, zeilen: [[true, null], [true, null]] });
+  assert.deepEqual(ziel.map(c => [c.UID, c.name, c.PhotoName, c._etag]), [["a", "Anna", undefined, undefined], ["a-Firma", "Bernd", "b.png", undefined]]);
+  assert.deepEqual(await archiviereBuecher(buecher(), ziel), { kopiert: 0, zeilen: [[true, null], [true, null]] });
+  // seither geändert: nur dieses Buch verliert das „✓“, mit dem Grund „changed“
+  assert.deepEqual(await archiviereBuecher(buecher("Bernd Neu"), ziel), { kopiert: 0, zeilen: [[true, null], [false, "changed"]] });
+  assert.equal(ziel.length, 2);
+});
+
+test("Archiv: fehlt der zweite Kontakt gleicher UID aus einem früheren Lauf, kommt er nach; wird er abgelehnt, kein „✓“", async () => {
+  const buecher = { Privat: [person("a", "Anna")], Firma: [person("a", "Bernd")] };
+  const ziel = [person("a", "Anna")];
+  assert.deepEqual(await archiviereBuecher(buecher, ziel), { kopiert: 1, zeilen: [[true, null], [true, null]] });
+  assert.deepEqual(ziel.map(c => c.name), ["Anna", "Bernd"]);
+  assert.deepEqual((await archiviereBuecher(buecher, [person("a", "Anna")], () => true)).zeilen, [[true, null], [false, "copy-failed"]]);
+});
+
+test("Archiv: derselbe Kontakt in zwei Adressbüchern (nur der Zeitstempel verschieden) kommt einmal ins Archiv", async () => {
+  const ziel = [];
+  const r = await archiviereBuecher({ Privat: [person("a", "Anna")], Firma: [person("a", "Anna", "2")] }, ziel);
+  assert.deepEqual(r, { kopiert: 1, zeilen: [[true, null], [true, null]] });
+  assert.equal(ziel.length, 1);
+});
+
+test("Archiv: liegt unter der UID der Kontakt des anderen Buchs (früher andere Reihenfolge), kein „✓“ für das erste; der vorhandene bleibt", async () => {
+  const ziel = [person("a", "Bernd")];
+  const r = await archiviereBuecher({ Privat: [person("a", "Anna")], Firma: [person("a", "Bernd")] }, ziel);
+  assert.deepEqual(r.zeilen[0], [false, "changed"]);
+  assert.equal(ziel[0].name, "Bernd");
+});
+
 test("PST: zweiter Import überschreibt bearbeitete Kontakte nicht, ein Fehler hält die übrigen nicht auf", async () => {
   const { PstImport: P, context } = lade();
   const book = { dirName: "Alt", dirType: 1, cards: [{ UID: "1", stand: "bearbeitet" }], get childCards() { return [...this.cards]; },

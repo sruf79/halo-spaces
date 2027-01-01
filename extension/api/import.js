@@ -2298,19 +2298,45 @@ const ArchiveAccount = {
     const lines = card.toVCard?.().replace(/\r?\n[ \t]/g, "").split(/\r?\n/).filter(l => l && !/^(UID|REV|PRODID)$/.test(name(l)));
     return lines ? lines.sort((a, b) => name(a) < name(b) ? -1 : name(a) > name(b) ? 1 : 0).join("\n") : null;
   },
+  // Haben zwei Karten denselben Inhalt? Nicht vergleichbare gelten als verschieden
+  sameCard(a, b) {
+    try {
+      return this.cardText(a) === this.cardText(b);
+    } catch (e) {
+      log("archive compare card", e);
+      return false;
+    }
+  },
   // Zahl der Karten, die das Archiv mit anderem Inhalt hat (seit dem letzten Lauf hier oder dort bearbeitet). Nicht
-  // vergleichbare zählen mit; überschrieben wird nichts
-  changedCards(source, dest) {
+  // vergleichbare zählen mit; überschrieben wird nichts. key: UID der Karte im Archiv (clashes)
+  changedCards(source, dest, key = c => c.UID) {
     const byUid = new Map(dest.map(c => [c.UID, c]));
-    return source.filter(c => {
-      const other = byUid.get(c.UID);
-      try {
-        return !!other && this.cardText(c) !== this.cardText(other);
-      } catch (e) {
-        log("archive compare card", e);
-        return true;
+    return source.filter(c => byUid.has(key(c)) && !this.sameCard(c, byUid.get(key(c)))).length;
+  },
+  // UIDs sind nur innerhalb eines Adressbuchs eindeutig: Steht dieselbe in einem früheren Buch des Laufs (seen: UID →
+  // Karte) mit anderem Inhalt, bekommt die Karte im Archiv eine eigene, aus dem Buch abgeleitete UID. So fehlt sie nicht,
+  // und der nächste Lauf erkennt sie wieder. Ergebnis: Karte → UID im Archiv, nur für diese Karten
+  clashes(source, dir, seen) {
+    const own = new Map();
+    for (const c of source) {
+      const first = seen.get(c.UID);
+      if (!first) {
+        seen.set(c.UID, c);
+      } else if (!this.sameCard(first, c)) {
+        own.set(c, `${c.UID}-${dir.UID}`);
       }
-    }).length;
+    }
+    return own;
+  },
+  // Kopie der Karte mit anderer UID (auch mit dem, was nicht in der vCard steht, z. B. PhotoName; „_…“ gehört zum Server).
+  // Was aus der vCard kommt (DisplayName, PrimaryEmail …), steht auch in properties, setProperty() lehnt es aber ab
+  cardAs(card, uid) {
+    const { VCardUtils, BANISHED_PROPERTIES } = ChromeUtils.importESModule("resource:///modules/VCardUtils.sys.mjs");
+    const copy = VCardUtils.vCardToAbCard(card.toVCard(), uid);
+    for (const { name, value } of card.properties) {
+      name.startsWith("_") || BANISHED_PROPERTIES.includes(name) || copy.setProperty(name, value);
+    }
+    return copy;
   },
   // strict: ein nicht lesbarer Kalender (z. B. CalDAV-Server nicht erreichbar)
   // ist ein Fehler, keine leere Quelle – sonst zeigte er „0 ✓“
@@ -2383,6 +2409,7 @@ const ArchiveAccount = {
   // Kontakte und Termine kopieren, nur Neues (Vergleich über die UID)
   async runExtras(server, job, progress) {
     const extras = this.extras(server);
+    const seen = new Map(); // (Kontakte der bisherigen Bücher dieses Laufs, siehe clashes)
     let book = null, calendar = null;
     for (const x of extras) {
       if (job.stop) {
@@ -2398,16 +2425,24 @@ const ArchiveAccount = {
           if (src && have) {
             total = src.length;
             read = true;
-            const { fresh } = this.newOnly(src, have, c => c.UID);
+            const own = this.clashes(src, x.source, seen);
+            const key = c => own.get(c) || c.UID;
+            const { fresh } = this.newOnly(src, have, key);
             // schon Vorhandenes bleibt, wie es ist; weicht es ab oder fehlen Verteilerlisten, gibt es kein „✓“
-            changed = this.changedCards(src, have);
+            changed = this.changedCards(src, have, key);
             lists = x.source.childCards.filter(c => c.isMailList).length;
             for (const card of fresh) {
-              book.addCard(card);
-              copied++;
+              // ein abgelehnter Kontakt hält die folgenden nicht auf; ein „✓“ gibt es dann nicht
+              try {
+                book.addCard(own.has(card) ? this.cardAs(card, own.get(card)) : card);
+                copied++;
+              } catch (e) {
+                log("archive contact", e);
+                failed = true;
+              }
             }
             job.contacts += copied;
-            archived = total - this.newOnly(src, this.cards(book) || [], c => c.UID).fresh.length;
+            archived = total - this.newOnly(src, this.cards(book) || [], key).fresh.length;
           }
         } else {
           calendar ||= this.targetCalendar(server);
@@ -2422,8 +2457,14 @@ const ArchiveAccount = {
             if (job.stop) {
               break;
             }
-            await calendar.addItem(item.clone());
-            copied++;
+            // wie bei Kontakten: ein abgelehnter Termin hält die folgenden nicht auf
+            try {
+              await calendar.addItem(item.clone());
+              copied++;
+            } catch (e) {
+              log("archive event", e);
+              failed = true;
+            }
           }
           job.events += copied;
           archived = total - this.newOnly(src, await this.events(calendar), i => i.id).fresh.length;

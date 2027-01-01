@@ -425,6 +425,25 @@ test("Archiv: ein seit dem letzten Lauf geänderter Termin nimmt dem Kalender da
   assert.equal(await ok(termin("1", "kaputt"), termin("1", "kaputt")), false, "nicht vergleichbar");
 });
 
+test("Archiv: ein nicht speicherbarer Termin hält die Termine danach nicht auf, die kopierten zählen, der Grund bleibt „copy-failed“", async () => {
+  const { ArchiveAccount: A } = lade();
+  const termin = id => ({ id, clone: () => termin(id) });
+  const ziel = [];
+  A.extras = () => [{ kind: "calendar", source: { getItemsAsArray: async () => ["a", "b", "c"].map(termin) }, URI: "cal:x", name: "Arbeit" }];
+  A.targetCalendar = () => ({ getItemsAsArray: async () => [...ziel], addItem: async i => {
+    if (i.id == "b") {
+      throw new Error("nicht speicherbar");
+    }
+    ziel.push(i);
+  } });
+  const j = job({ results: [], failed: [] });
+  await A.runExtras({}, j, () => {});
+  eq(ziel.map(i => i.id), ["a", "c"]);
+  assert.equal(j.events, 2);
+  assert.equal(j.results[0].ok, false);
+  assert.equal(j.results[0].reason, "copy-failed");
+});
+
 for (const locale of ["en-US", "de"]) {
   test(`Archiv: Abschluss sagt nur bei allen Ordnern „✓“, dass das Archiv das Entfernen des Kontos übersteht (${locale})`, () => {
     const { ArchiveAccount: A, tr, localFoldersName } = lade({ locale });

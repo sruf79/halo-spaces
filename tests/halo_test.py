@@ -40220,6 +40220,13 @@ x
                        enable: [...c.querySelectorAll(".theme-enable-button")].some(e => R(e).width > 0) };
             });
             out.start = state();
+            // Ring 2,5 px bei 2,5 px Abstand, so wie dieser Bildschirm die Werte zeichnet: bei einfacher Pixeldichte
+            // (Linux, Windows) rundet Gecko Linien auf ganze Bildpunkte (2 px), bei doppelter bleiben sie 2,5
+            const soll = ad.createElement("div");
+            soll.style.outline = "2.5px solid red"; soll.style.outlineOffset = "2.5px";
+            ad.body.append(soll);
+            out.soll = [parseFloat(cs(soll).outlineWidth), parseFloat(cs(soll).outlineOffset)];
+            soll.remove();
             out.heads = [...ad.querySelectorAll("addon-list h2, addon-list > moz-card")].length;
             const blank = card(temp.id).querySelector(".mc-theme-blank");
             await until(() => blank.style.getPropertyValue("--mc-frame"), 4000);
@@ -40265,10 +40272,10 @@ x
                     and all(x["w"] == 118 and x["h"] == 76 and x["role"] == "button" and x["label"] and not x["enable"]
                             and 4 <= x["under"] <= 12 and x["mid"] <= 1 for x in t)
                     and [x["id"] for x in t if x["ring"]] == [chosen]
-                    and all(x["ring"] in (None, [2.5, 2.5]) and x["pressed"] == ("true" if x["id"] == chosen else "false")
+                    and all(x["ring"] in (None, res["soll"]) and x["pressed"] == ("true" if x["id"] == chosen else "false")
                             and x["weight"] == ("600" if x["id"] == chosen else "400") for x in t))
         auto = "default-theme@mozilla.org"
-        ok = (tiles(res["start"], auto) and res["heads"] == 0 and "rgb(200, 0, 0)" in res["blank"] and "rgb(0, 0, 200)" in res["blank"]
+        ok = (res["soll"] in ([2.5, 2.5], [2, 2]) and tiles(res["start"], auto) and res["heads"] == 0 and "rgb(200, 0, 0)" in res["blank"] and "rgb(0, 0, 200)" in res["blank"]
               and res["rest"] == "0" and res["hover"] == "1" and res["menu"] and res["menuActive"] == auto
               and res["context"] and res["contextActive"] == auto
               and res["clicked"]["id"] == light and res["clicked"]["view"] == "addons://list/theme" and tiles(res["clicked"]["tiles"], light)

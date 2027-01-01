@@ -22855,6 +22855,64 @@ def server_checks(m, results):
             return ok, f"{res}"
         check("Ordnerliste: All Inboxes und All Sent nicht aufklappbar (kein Pfeil, keine Unterzeilen, Pfeiltasten klappen nichts), gewählte Unterzeile wird zum Sammelordner, Konten bleiben erreichbar", favourites_noexpand, results)
 
+        def sidebar_hover():
+            # Nur die gewählte Zeile ist grau: die Maus über einer anderen ändert in keiner Seitenleiste die Fläche (Maintainer
+            # 29.12.2026: „bei apple mail wird immer nur die aktiv ausgewählte grau umrahmt“). :hover über InspectorUtils, damit
+            # kein Zeiger nötig ist; bei offenem Kontextmenü zeigt ein Rahmen die Zeile
+            res = m.js(r"""
+              const out = {};
+              const bg = (els) => els.map(e => e.ownerDocument.defaultView.getComputedStyle(e).backgroundColor);
+              const probe = async (name, li, els) => {
+                els = (els || [li]).filter(Boolean);
+                if (!li || !els.length) { out[name] = null; return; }
+                const vor = bg(els); const alle = [li, ...els];
+                for (const e of alle) w.InspectorUtils.addPseudoClassLock(e, ":hover");
+                try { await ruhig(400); out[name] = { vor, mit: bg(els), hover: li.matches(":hover") }; }
+                finally { for (const e of alle) w.InspectorUtils.removePseudoClassLock(e, ":hover"); await ruhig(200); }
+              };
+              const go = async id => { d.getElementById(id).click(); await until(() => d.getElementById(id).classList.contains("current"), 8000); await ruhig(800); };
+              const a3 = await toMail(), ad = a3.document, tree = ad.getElementById("folderTree");
+              const frei = await until(() => [...tree.querySelectorAll('li[is="folder-tree-row"]:not(.selected, [mc-current], [data-server-type])')]
+                .find(l => l.querySelector(":scope > .container").getBoundingClientRect().height), 6000);
+              await probe("mail", frei, [frei?.querySelector(":scope > .container")]);
+              if (frei) { frei.classList.add("context-menu-target"); await ruhig(200); const cs = a3.getComputedStyle(frei.querySelector(":scope > .container"));
+                out.rahmen = [cs.outlineStyle, cs.outlineWidth]; frei.classList.remove("context-menu-target"); }
+              await go("calendarButton");
+              // (im frischen Profil gibt es nur einen Kalender: für die Messung nicht gewählt)
+              const cal = await until(() => d.querySelector("#calendar-list > li:not(.selected)") || d.querySelector("#calendar-list > li"), 4000);
+              const war = cal?.classList.contains("selected");
+              cal?.classList.remove("selected"); await ruhig(300);
+              try { await probe("kalender", cal); } finally { if (war) cal.classList.add("selected"); }
+              await go("tasksButton");
+              await probe("aufgaben", await until(() => d.querySelector("#mcTaskLists .mc-tl-row:not(.selected)"), 4000));
+              await go("addressBookButton");
+              const ab = await until(() => tm.currentTabInfo.browser?.contentDocument?.querySelector("#books .bookRow:not(.selected)") && tm.currentTabInfo.browser.contentDocument, 8000);
+              const buch = ab?.querySelector("#books .bookRow:not(.selected)");
+              await probe("adressbuch", buch, [buch?.querySelector(":scope > .bookRow-container")]);
+              await toMail();
+              w.openPreferencesTab("paneGeneral");
+              const pd = await until(() => tm.currentTabInfo.browser?.contentDocument?.querySelector("#categories > richlistitem.category[selected]") && tm.currentTabInfo.browser.contentDocument, 8000);
+              await ruhig(800);
+              await probe("einstellungen", pd?.querySelector("#categories > richlistitem.category:not([selected])"));
+              pd?.getElementById("mcCat-paneMcAccounts")?.click();
+              await until(() => pd.querySelector("#mcSub-paneMcAccounts .mc-subcat[data-account]"), 30000);
+              await ruhig(600);
+              await probe("unterpunkt", pd?.querySelector(".mc-subcat:not([current])"));
+              await toMail();
+              w.MsgAccountManager(null);
+              const amf = () => [tm.currentTabInfo.browser?.contentDocument].filter(Boolean)[0];
+              const konto = await until(() => [...(amf()?.querySelectorAll("#accounttree li:not(.selected) > .container") || [])].find(c => c.getBoundingClientRect().height), 8000);
+              await probe("konten", konto?.parentElement, [konto]);
+              await toMail();
+              for (const t of [...tm.tabInfo].slice(1)) tm.closeTab(t);
+              return out;""")
+            orte = ("mail", "kalender", "aufgaben", "adressbuch", "einstellungen", "unterpunkt", "konten")
+            bad = [f"{k}: {res.get(k)}" for k in orte if not (res.get(k) and res[k]["hover"] and res[k]["vor"] == res[k]["mit"])]
+            if res.get("rahmen") != ["solid", "1px"]:
+                bad.append(f"Rahmen beim Kontextmenü: {res.get('rahmen')}")
+            return not bad, "; ".join(bad) or f"{res}"
+        check("Seitenleisten: Maus über einer nicht gewählten Zeile ändert keine Fläche (Mail, Kalender, Aufgaben, Adressbuch, Einstellungen, Konten), nur die gewählte ist grau", sidebar_hover, results)
+
         def favourites_collapse():
             # Abschnittstitel einklappbar wie die Konten (Maintainer 17.11.2026, „Bezüglich 1 und 2 folge ich deiner
             # Empfehlung“): Pfeil an derselben Stelle wie bei den Kontotiteln, seit 6.12.2026 rechts in der Titelzeile

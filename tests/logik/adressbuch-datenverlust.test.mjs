@@ -307,6 +307,31 @@ test("Kontakt löschen: rutscht die Auswahl während der Rückfrage auf eine and
   assert.equal(ab.zeilen(), "a1", "wieder zusammengeführt");
 });
 
+test("Kontakt löschen: ein zweites Löschen während der Rückfrage fragt nicht noch einmal und löscht nicht den Nachbarn samt Dublette", async () => {
+  const a = adressbuch({ Privat: { karten: [ANNA, BEN] }, Arbeit: { karten: [ANNA2, ["b2", "Ben", "ben@x.invalid"]] } });
+  // wie in Thunderbird: nach dem Löschen ist die nachrückende Zeile gewählt
+  const raus = a.view.raus;
+  a.view.raus = function (i) {
+    raus.call(this, i);
+    this.selection.set = new Set(this.rowCount ? [Math.min(i, this.rowCount - 1)] : []);
+  };
+  let zweites;
+  a.waehrendFrage = () => {
+    a.waehrendFrage = null;
+    zweites = a.loesche();
+  };
+  a.waehle("a1");
+  await a.loesche();
+  await zweites;
+  assert.equal(a.uids("Privat") + " " + a.uids("Arbeit"), "b1 b2");
+  assert.equal(a.fragen.length, 1);
+  // danach geht Löschen wieder
+  a.waehle("b1");
+  await a.loesche();
+  assert.equal(a.fragen.length, 2);
+  assert.equal(a.uids("Privat") + a.uids("Arbeit"), "");
+});
+
 test("Kontakt löschen: ist die Liste noch nicht neu eingeteilt, bleibt eine inzwischen getrennte Dublette", async () => {
   const a = adressbuch({ Privat: { karten: [ANNA] }, Arbeit: { karten: [ANNA2] } });
   // nur ContactDups kennt die Änderung schon, mcCluster der Zeile ist noch der alte

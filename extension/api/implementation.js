@@ -5141,6 +5141,10 @@ class CardEnhancer {
         cardsPane.deleteSelected = async function (...args) {
           const cardsList = this.cardsList;
           const view = cardsList?.view;
+          // zweites „Löschen“ vor der ersten Rückfrage: träfe danach den nachgerückten Nachbarn
+          if (view?.__mcDeleteAsked) {
+            return;
+          }
           let extra = [];
           try {
             if (Services.prefs.getBoolPref(DEDUPE_PREF, true) && this._canModifySelected?.()) {

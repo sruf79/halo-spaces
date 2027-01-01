@@ -5,7 +5,6 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import vm from "node:vm";
 import { lade } from "./lader.mjs";
-import { bekannterFehler } from "./bekannt.mjs";
 
 const PREF = "extensions.mailcards.reminders";
 const EINGANG = "imap://x/INBOX", ARCHIV = "imap://x/Archiv", ERINNERN = "imap://x/Erinnern";
@@ -132,13 +131,13 @@ test("Erinnern: ab 20 Uhr kein „heute Abend“; Montag meint den nächsten Mon
   assert.deepEqual(auswahl(2026, 11, 31, 23, 30), [["in 1 Hour", 1, 1, 0, 30], ["Tomorrow", 1, 1, 8, 0], ["Next Week", 1, 4, 8, 0]]);
 });
 
-bekannterFehler("Erinnern: bei mehr als 500 Erinnerungen behält jede Mail in „Erinnern“ ihren Eintrag (sonst kommt sie nie zurück)", async () => {
+test("Erinnern: bei mehr als 500 Erinnerungen behält jede Mail in „Erinnern“ ihren Eintrag (sonst kommt sie nie zurück)", async () => {
   const w = postfach();
   await w.Remind.remind(Array.from({ length: 501 }, (_, i) => w.lege(EINGANG, `m${i}@x`)), spaeter());
   assert.equal(w.liste().length, w.ids(ERINNERN).length);
 });
 
-bekannterFehler("Erinnern: zwei Kopien derselben Mail aus zwei Ordnern eines Kontos kommen beide zurück", async () => {
+test("Erinnern: zwei Kopien derselben Mail aus zwei Ordnern eines Kontos kommen beide zurück", async () => {
   const w = postfach();
   await w.Remind.remind([w.lege(EINGANG, "a@x")], vorbei());
   await w.Remind.remind([w.lege(ARCHIV, "a@x")], vorbei());
@@ -147,7 +146,7 @@ bekannterFehler("Erinnern: zwei Kopien derselben Mail aus zwei Ordnern eines Kon
   assert.deepEqual(w.ids(ERINNERN), []);
 });
 
-bekannterFehler("Erinnern: zwei gleiche Kopien aus einem Ordner, das zweite Zurücklegen scheitert: der Eintrag der zweiten bleibt", async () => {
+test("Erinnern: zwei gleiche Kopien aus einem Ordner, das zweite Zurücklegen scheitert: der Eintrag der zweiten bleibt", async () => {
   const w = postfach();
   await w.Remind.remind([w.lege(EINGANG, "a@x"), w.lege(EINGANG, "a@x")], vorbei());
   w.lehntAb = (src, dest, n) => n == 3;
@@ -156,10 +155,59 @@ bekannterFehler("Erinnern: zwei gleiche Kopien aus einem Ordner, das zweite Zur�
   assert.deepEqual(w.ids(ERINNERN), []);
 });
 
-bekannterFehler("Erinnern: Mail in „Erinnern“ ohne Eintrag (von Hand hingelegt oder aufgegeben): gemerkt oder gemeldet, nicht still nichts", async () => {
+test("Erinnern: Mail in „Erinnern“ ohne Eintrag (von Hand hingelegt oder aufgegeben): gemerkt oder gemeldet, nicht still nichts", async () => {
   const w = postfach();
   await w.Remind.remind([w.lege(ERINNERN, "a@x")], spaeter());
   assert.ok(w.liste().length + w.meldungen.length > 0);
+});
+
+test("Erinnern: Mail in „Erinnern“ ohne Eintrag kommt zur Zeit in den Posteingang, ohne weiteren Auftrag beim Merken", async () => {
+  const w = postfach();
+  w.ordner[ERINNERN].server.rootFolder = { getFolderWithFlags: () => w.ordner[EINGANG] };
+  w.context.Ci.nsMsgFolderFlags = { Inbox: 0x1000 };
+  await w.Remind.remind([w.lege(ERINNERN, "a@x")], vorbei());
+  assert.deepEqual([w.auftraege, w.ids(ERINNERN), w.meldungen.length], [0, ["a@x"], 0]);
+  await w.Remind.check();
+  assert.deepEqual([w.ids(EINGANG), w.ids(ERINNERN), w.liste()], [["a@x"], [], []]);
+});
+
+test("Erinnern: von Hand zurückgeholt und neu erinnert: nur die neue Zeit gilt", async () => {
+  const w = postfach();
+  await w.Remind.remind([w.lege(EINGANG, "a@x")], vorbei());
+  w.ordner[ERINNERN].mails.length = 0;
+  await w.Remind.remind([w.lege(EINGANG, "b@x"), w.lege(EINGANG, "a@x")], spaeter());
+  assert.deepEqual(w.liste().map(e => e.id), ["b@x", "a@x"]);
+  await w.Remind.check();
+  assert.deepEqual(w.ids(ERINNERN), ["a@x", "b@x"]);
+});
+
+test("Erinnern: zwei Kopien in „Erinnern“, neue Zeit für eine: die andere behält ihren Eintrag", async () => {
+  const w = postfach();
+  await w.Remind.remind([w.lege(EINGANG, "a@x")], spaeter());
+  await w.Remind.remind([w.lege(ARCHIV, "a@x")], spaeter());
+  await w.Remind.remind([w.ordner[ERINNERN].mails[0]], vorbei());
+  assert.deepEqual(w.liste().map(e => e.back).sort(), [ARCHIV, EINGANG].sort());
+  await w.Remind.check();
+  assert.deepEqual([w.liste().length, w.ids(ERINNERN)], [1, ["a@x"]]);
+});
+
+test("Erinnern: zweite Kopie mit gleicher Zeit abgelehnt: der Eintrag der ersten bleibt, die zweite wird gemeldet und bleibt liegen", async () => {
+  const w = postfach(), um = spaeter();
+  await w.Remind.remind([w.lege(EINGANG, "a@x")], um);
+  w.lehntAb = () => true;
+  await w.Remind.remind([w.lege(EINGANG, "a@x")], um);
+  assert.deepEqual([w.liste().length, w.ids(ERINNERN), w.ids(EINGANG)], [1, ["a@x"], ["a@x"]]);
+  assert.deepEqual(w.meldungen.map(m => m[0]), ["a@x"]);
+});
+
+test("Erinnern: passt die Liste nicht mehr in die Einstellung, bleibt die Mail liegen und wird gemeldet; die alten Einträge bleiben", async () => {
+  const w = postfach();
+  const voll = Array.from({ length: 300 }, (_, i) => ({ id: `m${i}@x`, at: Date.now() + 1e6, back: EINGANG, folder: ERINNERN, subject: "x".repeat(900) }));
+  w.prefs.set(PREF, JSON.stringify(voll));
+  const gross = w.lege(EINGANG, "gross@x");
+  gross.mime2DecodedSubject = "y".repeat(30000);
+  await w.Remind.remind([gross], spaeter());
+  assert.deepEqual([w.ids(EINGANG), w.liste().length, w.meldungen.length, w.auftraege], [["gross@x"], 300, 1, 0]);
 });
 
 // ---------- Spam: Karte der Konversation ----------

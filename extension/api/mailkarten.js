@@ -1986,7 +1986,11 @@ class EnhancerMailkarten {
     // fehlen Geburtstage. Kommt währenddessen eine Änderung, läuft danach
     // genau ein weiterer Abgleich
     let running = false, again = false;
+    let gone = false; // abgeschaltet oder abgebaut: kein Abgleich mehr, er legte den entfernten Kalender wieder an
     const run = async () => {
+      if (gone) {
+        return;
+      }
       if (running) {
         again = true;
         return;
@@ -1996,7 +2000,7 @@ class EnhancerMailkarten {
         do {
           again = false;
           await this.syncBirthdays().catch(e => log("birthdays error", e));
-        } while (again);
+        } while (again && !gone);
       } finally {
         running = false;
       }
@@ -2013,6 +2017,9 @@ class EnhancerMailkarten {
     // dann im kurzen Takt warten, bis sie steht, höchstens bis zum Abgleich
     let earlyTimer = null;
     const early = (tries = 0) => {
+      if (gone) {
+        return;
+      }
       try {
         const { cal } = ChromeUtils.importESModule("resource:///modules/calendar/calUtils.sys.mjs");
         if (cal.manager.wrappedJSObject?.mCache) {
@@ -2040,6 +2047,7 @@ class EnhancerMailkarten {
     // stünde er sonst sichtbar unter „Lokale Ordner“)
     const goodbye = addon => {
       if (addon.id == "mail-cards@sebastian.local") {
+        gone = true;
         this.removeBirthdayCalendar();
         this.removeSearchFolder();
         restorePersonalBookName();
@@ -2062,6 +2070,7 @@ class EnhancerMailkarten {
     const addonListener = { onDisabling: disabling, onUninstalling: disabling };
     AddonManager.addAddonListener(addonListener);
     this.restorers.push(() => {
+      gone = true;
       clearTimeout(timer);
       clearTimeout(earlyTimer);
       for (const topic of topics) {

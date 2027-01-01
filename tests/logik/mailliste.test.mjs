@@ -306,7 +306,7 @@ function dialog(knopf) {
 test("Sendefehler-Dialog: Betreff, Grund und Hinweis; „OK“ öffnet nichts", async () => {
   const { p, ruf } = dialog(0);
   await p.ich.showSendError({ mime2DecodedSubject: "Rechnung" }, "Server lehnt ab");
-  assert.deepEqual(ruf, [["dialog", "„Rechnung“\n\nServer lehnt ab\n\nThe message was kept in the Outbox."]]);
+  assert.deepEqual(ruf, [["dialog", "“Rechnung”\n\nServer lehnt ab\n\nThe message was kept in the Outbox."]]);
 });
 
 test("Sendefehler-Dialog: „Show Outbox“ holt das Hauptfenster vor und öffnet den Ordner der Mail bzw. den Postausgang", async () => {

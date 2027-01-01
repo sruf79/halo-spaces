@@ -1238,6 +1238,12 @@ body.layout-wide {
   padding-inline: 8px 2px !important;
 }
 
+/* All Inboxes, All Sent: nicht aufklappbar, solange die Konten darunter ohnehin
+   stehen (Merkmal setzt die Erweiterung) */
+#folderTree li[data-mc-noexpand] > .container > .twisty {
+  visibility: hidden !important;
+}
+
 /* gewählte Zeile aller linken Seitenleisten immer grau, mit und ohne Fokus, nie
    in der Auswahlfarbe (Maintainer 22.12.2026); welcher Bereich den Fokus hat,
    zeigt die graue Fläche */

@@ -22728,6 +22728,66 @@ def server_checks(m, results):
             return len(out) == 4 and not bad, "; ".join(bad[:12]) or "ok"
         check("Ordnerliste: Punkt, offener Ring und Symbol mit der Mitte bei 34, Titel und Namen bei 56, Pfeil links bei 9, Unterordner je Stufe 16 px, in jeder Dichte, eingeblendet und schwebend", favourites_columns, results)
 
+        def favourites_noexpand():
+            # „All Inboxes“ und „All Sent“ sind nicht aufklappbar (designer 29.12.2026): kein Pfeil, keine Unterzeilen, auch wenn
+            # sie offen waren; Pfeil rechts/links klappt nichts; war eine Unterzeile gewählt, ist der Sammelordner gewählt, ein
+            # im Konto gewähltes Postfach bleibt dort. Ohne „Alle Ordner“ sind die Unterzeilen der einzige Weg, dort bleiben sie
+            res = m.js(r"""
+              const { MailServices } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
+              const acc = MailServices.accounts.getAccount(KEY), root = acc.incomingServer.rootFolder;
+              const inbox = await until(() => root.getFolderWithFlags(Ci.nsMsgFolderFlags.Inbox), 10000);
+              const a3 = await toMail(), ad = a3.document, tree = ad.getElementById("folderTree"), fp = a3.folderPane, modi = fp.activeModes;
+              const PREF = "extensions.mailcards.folderInAccount", zuvor = a3.gFolder?.URI;
+              const shown = el => !!el && el.getBoundingClientRect().height > 0;
+              const smartRow = () => tree.querySelector(':scope > li[data-mode="smart"] > ul > li[data-folder-type="inbox"]');
+              const kind = () => [...smartRow().querySelectorAll('li[is="folder-tree-row"]')].find(l => l.uri == inbox.URI);
+              const out = {};
+              try {
+                fp.activeModes = ["smart", "all"];
+                await bis(() => smartRow() && kind(), "All Inboxes mit Posteingang", 8000); await ruhig(600);
+                const alle = [...tree.querySelectorAll(':scope > li[data-mode="smart"] > ul > li[is="folder-tree-row"]')].filter(l => shown(l.querySelector(":scope > .container")) && l.querySelector("li"));
+                out.sammel = alle.map(l => l.dataset.folderType);
+                out.zeilen = alle.map(l => { if (l.classList.contains("collapsed")) tree.expandRow(l);
+                  const t = l.querySelector(":scope > .container > .twisty");
+                  return { typ: l.dataset.folderType, pfeil: a3.getComputedStyle(t).visibility != "hidden",
+                           unter: [...l.querySelectorAll('li[is="folder-tree-row"] > .container')].filter(shown).length }; });
+                // Pfeil links/rechts an der gewählten Zeile: weder zu- noch aufklappen
+                const row = smartRow();
+                tree.focus(); tree.updateSelection(row); await ruhig(300);
+                const taste = async k => { tree.dispatchEvent(new a3.KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true })); await ruhig(300);
+                  return [tree.selectedRow == smartRow(), smartRow().classList.contains("collapsed")]; };
+                tree.collapseRow(row); await ruhig(200); out.rechts = await taste("ArrowRight");
+                tree.expandRow(smartRow()); await ruhig(200); out.links = await taste("ArrowLeft");
+                out.weg = fp.getRowForFolder(inbox.URI)?.closest("li[data-mode]")?.dataset.mode;
+                // verborgene Unterzeile gewählt (Stand vor der Aktualisierung): der Sammelordner
+                Services.prefs.clearUserPref(PREF);
+                const smartURI = smartRow().uri;
+                tree.updateSelection(kind()); await bis(() => tree.selectedRow == smartRow() && a3.gFolder?.URI == smartURI, "Sammelordner gewählt", 5000);
+                out.sammelGewaehlt = true;
+                // im Konto gewählt, beim Start in der Unterzeile wiederhergestellt: die Zeile im Konto
+                tree.updateSelection(fp.getRowForFolder(inbox.URI)); await bis(() => a3.gFolder?.URI == inbox.URI, "Posteingang", 5000);
+                out.gemerkt = Services.prefs.getStringPref(PREF, "") == inbox.URI;
+                tree.updateSelection(kind()); await bis(() => tree.selectedRow?.closest('li[data-mode="all"]') && tree.selectedRow.uri == inbox.URI, "Zeile im Konto", 5000);
+                out.imKonto = true;
+                // ohne „Alle Ordner“: aufklappbar, Postfach des Kontos erreichbar
+                tree.updateSelection(smartRow()); fp.activeModes = ["smart"]; await ruhig(1200);
+                if (smartRow().classList.contains("collapsed")) tree.expandRow(smartRow());
+                await ruhig(400);
+                out.ohne = { pfeil: a3.getComputedStyle(smartRow().querySelector(":scope > .container > .twisty")).visibility != "hidden",
+                             unter: shown(kind()?.querySelector(":scope > .container")) };
+              } finally {
+                fp.activeModes = modi; await ruhig(800); Services.prefs.clearUserPref(PREF);
+                if (zuvor) { a3.displayFolder(zuvor); await ruhig(300); }
+              }
+              return out;""".replace("KEY", json.dumps(key)))
+            z = res.get("zeilen") or []
+            ok = ("inbox" in (res.get("sammel") or []) and all(not r["pfeil"] and r["unter"] == 0 for r in z)
+                  and res.get("rechts") == [True, True] and res.get("links") == [True, False] and res.get("weg") == "all"
+                  and res.get("sammelGewaehlt") and res.get("gemerkt") and res.get("imKonto")
+                  and res.get("ohne") == {"pfeil": True, "unter": True})
+            return ok, f"{res}"
+        check("Ordnerliste: All Inboxes und All Sent nicht aufklappbar (kein Pfeil, keine Unterzeilen, Pfeiltasten klappen nichts), gewählte Unterzeile wird zum Sammelordner, Konten bleiben erreichbar", favourites_noexpand, results)
+
         def favourites_collapse():
             # Abschnittstitel einklappbar wie die Konten (Maintainer 17.11.2026, „Bezüglich 1 und 2 folge ich deiner
             # Empfehlung“): Pfeil an derselben Stelle wie bei den Kontotiteln, seit 6.12.2026 rechts in der Titelzeile
@@ -27528,10 +27588,9 @@ def run_checks(m, version, profile, results):
 
     def folder_start_width():
         # Neues Profil, Mail-Tab zuerst offen: Ordnerliste 206 px wie in Apple Mail (und wie nach
-        # Doppelklick auf den Trenner) statt Thunderbirds 198 px. „Local Folders“ steht unter All Inboxes
-        # eine Stufe tiefer und darf dort gekürzt erscheinen, aber nur mit „…“ und mit sichtbarer
-        # Ungelesen-Zahl daneben (Maintainer 15.11.2026: „den namen "local folder" optisch abkürzen falls
-        # das notwendig ist“). Muss vor „Ordnerleiste: Ziehen und Doppelklick“ laufen, das die gespeicherte
+        # Doppelklick auf den Trenner) statt Thunderbirds 198 px. Ein langer Ordnername darf gekürzt
+        # erscheinen, aber nur mit „…“ und mit sichtbarer Ungelesen-Zahl daneben (Maintainer 15.11.2026;
+        # früher an „Local Folders“ unter All Inboxes gemessen, das seit 29.12.2026 nicht mehr aufklappt). Muss vor „Ordnerleiste: Ziehen und Doppelklick“ laufen, das die gespeicherte
         # Breite ändert
         res = m.js("""
           const { MailServices } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
@@ -27539,12 +27598,15 @@ def run_checks(m, version, profile, results):
           const root = MailServices.accounts.localFoldersServer.rootFolder;
           if (!root.containsChildNamed("Inbox")) { root.createSubfolder("Inbox", null); }
           const inbox = root.getChildNamed("Inbox");
-          const a3 = await toMail(); await ruhig(1000); const ad = a3.document;
-          // „All Inboxes“ ist bei einem erst nachträglich entstandenen Posteingang zugeklappt: für die Messung aufklappen
+          const LANG = "Halo Breite ein sehr langer Ordnername zum Kürzen";
+          if (!root.containsChildNamed(LANG)) { root.createSubfolder(LANG, null); await bis(() => root.containsChildNamed(LANG), "langer Ordner", 4000); }
+          const lang = root.getChildNamed(LANG);
+          const a3 = await toMail(); await ruhig(1000); const ad = a3.document, tree = ad.getElementById("folderTree");
+          const zeile = u => [...tree.querySelectorAll('li[data-mode="all"] li[is="folder-tree-row"]')].find(l => l.uri == u);
           const row = await until(() => {
-            const li = [...ad.querySelectorAll('#folderTree > li[data-mode="smart"] li[is="folder-tree-row"]')].find(l => l.uri == inbox.URI);
-            const eltern = li?.parentElement?.closest("li");
-            if (eltern?.classList.contains("collapsed")) eltern.querySelector(":scope > .container .twisty")?.click();
+            const konto = zeile(root.URI);
+            if (konto?.classList.contains("collapsed")) tree.expandRow(konto);
+            const li = zeile(lang.URI);
             return li?.querySelector(":scope > .container .name")?.clientWidth ? li : null;
           }, 8000);
           const name = row?.querySelector(":scope > .container .name");
@@ -27559,13 +27621,14 @@ def run_checks(m, version, profile, results):
           const pr = ad.getElementById("folderPane").getBoundingClientRect(), cr = cnt?.getBoundingClientRect(), nr = name?.getBoundingClientRect();
           out.ellipsis = cs ? cs.textOverflow == "ellipsis" && cs.whiteSpace == "nowrap" : null;
           out.countShown = !!cr && cr.width > 0 && cr.left >= nr.right - 1 && cr.right <= pr.right + 0.5;
-          if (row) row.unreadCount = inbox.getNumUnread(false);
+          if (row) row.unreadCount = lang.getNumUnread(false);
           // Mit „Local Folders“ ohne Posteingang wählt Thunderbird dessen Kontozeile (Kontoübersicht, ohne Liste und
           // Mail); die Sammelordner kommen erst jetzt dazu und ändern die Auswahl nicht. Die folgenden Prüfungen
           // brauchen die Mailansicht wie im Alltag: „All Inboxes“ wählen
-          const alle = row?.parentElement?.closest("li");
+          const alle = tree.querySelector(':scope > li[data-mode="smart"] > ul > li[data-folder-type="inbox"]');
           if (alle?.uri) { a3.displayFolder(alle.uri); await bis(() => a3.gFolder?.URI == alle.uri, "All Inboxes gewählt", 3000); await ruhig(500); }
           out.selected = !!alle?.uri && a3.gFolder?.URI == alle.uri && a3.document.getElementById("threadPane").getBoundingClientRect().width > 0;
+          try { root.propagateDelete(lang, true); } catch {} // gewollt: Aufräumen
           return out;""")
         # ganz oder mit „…“ gekürzt (auf allen Systemen)
         fits = res["scroll"] <= res["client"] or res.get("ellipsis") is True
@@ -27573,10 +27636,10 @@ def run_checks(m, version, profile, results):
         # dort bleibt sie so (nie schmaler als 206), gemerkt als eigene Breite
         width_ok = res["width"] == 206 and res["pref"] in (0, 206) if sys.platform == "darwin" else \
             res["width"] >= 206 and res["pref"] in (0, res["width"])
-        ok = (width_ok and res["text"] == "Local Folders"
+        ok = (width_ok and (res["text"] or "").startswith("Halo Breite")
               and res["count"] == "6" and res.get("countShown") and res["client"] and fits and res.get("selected"))
         return ok, f"{res}"
-    check("Ordnerliste: im neuen Profil 206 px breit, „Local Folders“ ganz oder mit … gekürzt, Zahl sichtbar", folder_start_width, results)
+    check("Ordnerliste: im neuen Profil 206 px breit, langer Ordnername ganz oder mit … gekürzt, Zahl sichtbar", folder_start_width, results)
 
     def folder_header_hidden():
         # Thunderbirds Knopfzeile über der Ordnerliste („…“, Abrufen, Verfassen) ist immer aus, auch wenn
@@ -27599,7 +27662,7 @@ def run_checks(m, version, profile, results):
     # nach=: liest die Ordnerliste mit dem Konto „Local Folders“, das erst die Prüfung davor anlegt (ohne sie ist die
     # Liste leer, gap None – CI-Lauf 46246707375, Hälfte 1)
     check("Ordnerliste: keine Knopfzeile über den Postfächern, Abrufen und Verfassen in der Toolbar", folder_header_hidden, results,
-          nach="Ordnerliste: im neuen Profil 206 px breit, „Local Folders“ ganz oder mit … gekürzt, Zahl sichtbar")
+          nach="Ordnerliste: im neuen Profil 206 px breit, langer Ordnername ganz oder mit … gekürzt, Zahl sichtbar")
 
     def list_width():
         res = m.js("""

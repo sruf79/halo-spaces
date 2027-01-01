@@ -2001,6 +2001,77 @@ for (const neustart of [false, true]) {
   });
 }
 
+// Der geplante Entwurf wurde am Server ersetzt, die Mail mit dem alten Text liegt noch ungesendet im Postausgang: erst
+// dort heraus, dann der Hinweis. Kommt sie nicht heraus (Senden läuft, nicht zu löschen), noch kein „nicht gesendet“
+const ersetztImPostausgang = async () => {
+  const w = await kurzUeberfaellig.Auftrag();
+  await neuGestartet(w);
+  await w.SendLater.check(true);
+  const [alt] = w.entwuerfe.mails.splice(0);
+  w.entwuerfe.lege("b@x", "neuer Text", { "x-halo-scheduled": alt.getStringProperty("x-halo-scheduled") });
+  w.erreichbar = true;
+  w.bild = () => [w.raus, w.hinweise.length, w.postausgang.mails.length, w.entwuerfe.mails.map(h => h.raw), w.SendLater.jobs.size];
+  return w;
+};
+test("Später senden: 1 Stunde überfällig, ungesendet im Postausgang, Entwurf am Server ersetzt – die alte Fassung kommt dort heraus und geht nie hinaus, der neue Entwurf bleibt, ein Hinweis", async () => {
+  const w = await ersetztImPostausgang();
+  w.postausgang.lege("fremd@x", FERTIG);
+  await w.SendLater.check(true);
+  assert.deepEqual(w.postausgang.mails.map(h => h.messageId), ["fremd@x"]);
+  w.sende();
+  await w.SendLater.check(true);
+  assert.deepEqual(w.bild(), [["fremd@x"], 1, 0, ["neuer Text"], 0]);
+});
+test("Später senden: dasselbe, die alte Fassung lässt sich im Postausgang nicht löschen – zurückgehalten und noch kein Hinweis; wieder zu löschen: heraus, ein Hinweis, auch nach einem Neustart", async () => {
+  for (const neustart of [false, true]) {
+    const w = await ersetztImPostausgang();
+    const loesche = w.postausgang.deleteMessages;
+    w.postausgang.deleteMessages = () => {};
+    await w.SendLater.check(true);
+    await w.SendLater.check(true);
+    w.sende();
+    assert.deepEqual(w.bild(), [[], 0, 1, ["neuer Text"], 1]);
+    if (neustart) {
+      await neuGestartet(w);
+    }
+    w.postausgang.deleteMessages = loesche;
+    await w.SendLater.check(true);
+    await w.SendLater.check(true);
+    w.sende();
+    assert.deepEqual(w.bild(), [[], 1, 0, ["neuer Text"], 0]);
+  }
+});
+test("Später senden: dasselbe, Thunderbird sendet den Postausgang gerade – nichts anfassen; gesendet: kein Hinweis, gescheitert: heraus mit Hinweis", async () => {
+  for (const gesendet of [true, false]) {
+    const w = await ersetztImPostausgang();
+    w.dienst.laeuft = true;
+    await w.SendLater.check(true);
+    assert.deepEqual([w.mail.flags, ...w.bild()], [0, [], 0, 1, ["neuer Text"], 1]);
+    nutzerSendet(w, gesendet);
+    await w.SendLater.check(true);
+    await w.SendLater.check(true);
+    w.sende();
+    assert.deepEqual(w.bild(), [gesendet ? ["fertig@x"] : [], gesendet ? 0 : 1, 0, ["neuer Text"], 0], `gesendet: ${gesendet}`);
+  }
+});
+
+test("Später senden: 1 Stunde überfällig, ungesendet im Postausgang, Entwurf am Server gelöscht – abgesagt: die Mail kommt dort heraus und geht nie hinaus; kein frischer Stand: nichts anfassen", async () => {
+  const w = await ersetztImPostausgang();
+  const [neu] = w.entwuerfe.mails.splice(0);
+  w.erreichbar = false;
+  await w.SendLater.check(true);
+  assert.deepEqual(w.bild(), [[], 0, 1, [], 1]);
+  w.erreichbar = true;
+  await w.SendLater.check(true);
+  w.sende();
+  assert.deepEqual([w.bild(), [...w.SendLater.jobs.values()][0].gone], [[[], 0, 0, [], 1], true]);
+  w.entwuerfe.mails.push(Object.assign(neu, { messageKey: [...w.SendLater.jobs.values()][0].key })); // der Entwurf ist doch wieder da
+  w.SendLater.queueRaw = async (raw, ziel) => !!ziel.lege(w.SendLater.rawId(raw).slice(1, -1), raw);
+  await w.SendLater.check(true);
+  w.sende();
+  assert.deepEqual(w.bild(), [["fertig@x"], 0, 0, [], 0]);
+});
+
 // Auftragsdatei beim Sperren nach der Neuinstallation nicht lesbar: nachgelesen wird sie in derselben Sitzung oder erst
 // nach einem Neustart, gesperrt ist der Auftrag in beiden Fällen; neu Geplantes nicht
 for (const neustart of [false, true]) {

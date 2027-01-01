@@ -19217,6 +19217,47 @@ def calendar_checks(m, results):
         return ok, f"{res}"
     check("Kalender: Doppelklick an einem Tag mit Ganztagstermin: vorläufiger Termin von Anfang an darunter, Spitze zeigt darauf (Monat und Ganztags-Zeile)", quick_ghost_allday, results)
 
+    def quick_ghost_multiday():
+        # Doppelklick an einem Tag mit einem mehrtägigen Termin mit Uhrzeit (Board UrqF4): der Termin liegt als Leiste in
+        # einer Spur oben und zählt nicht zu den Terminen mit Uhrzeit; der vorläufige Termin steht darunter, und die Spitze
+        # des Dialogs zeigt auf seine Mitte (früher rückte er nach dem Messen eine Zeile tiefer, die Spitze zeigte auf die Leiste)
+        res = m.js(CAL_CHECK_JS + r"""
+          const c = testCalendar(), TITLE = "Halo Mehrtage UrqF4";
+          await toCalendar(); w.switchToView?.("month"); await ruhig(1200);
+          const cells = [...d.querySelectorAll("calendar-month-day-box")].filter(vis);
+          const cell = cells[Math.min(9, cells.length - 1)];
+          if (!cell?.date) return { cell: false };
+          const s = cal.createDateTime(); s.resetTo(cell.date.year, cell.date.month, cell.date.day, 10, 0, 0, cal.dtz.defaultTimezone);
+          const en = cal.createDateTime(); en.resetTo(cell.date.year, cell.date.month, cell.date.day + 1, 11, 0, 0, cal.dtz.defaultTimezone);
+          const e = new CalEvent(); e.title = TITLE; e.calendar = c; e.startDate = s; e.endDate = en;
+          const saved = await c.addItem(e);
+          let qp = null;
+          try {
+            const bar = () => [...cell.querySelectorAll("calendar-month-day-box-item")].find(b => b.occurrence?.title == TITLE && vis(b));
+            await bis(() => bar()?.closest("li")?.hasAttribute("data-mc-lane"), "mehrtägiger Termin in seiner Spur", 6000); await ruhig(600);
+            // echter Doppelklick unten in den leeren Teil des Tags
+            const r = cell.getBoundingClientRect(), x = r.left + r.width / 2, y = r.bottom - 6, tgt = d.elementFromPoint(x, y);
+            const ev = (type, detail) => new w.MouseEvent(type, { bubbles: true, cancelable: true, composed: true, view: w, button: 0, detail,
+              clientX: x, clientY: y, screenX: w.mozInnerScreenX + x, screenY: w.mozInnerScreenY + y });
+            for (const [type, detail] of [["mousedown", 1], ["mouseup", 1], ["click", 1], ["mousedown", 2], ["mouseup", 2], ["click", 2], ["dblclick", 2]]) tgt.dispatchEvent(ev(type, detail));
+            qp = await till(() => { const q = d.getElementById("mcQuickPanel"); return q?.state == "open" && q; }, 4000);
+            if (!qp) return { cell: true, open: false };
+            // bis Lage von Termin und Fenster stillsteht (Linux öffnet beim ersten Mal an der richtigen Stelle neu)
+            await ruhig(1000);
+            await stabil(() => [qp.state, qp.getOuterScreenRect().y, qp.style.getPropertyValue("--mc-tip-y"), cell.querySelector(".mc-qc-ghost")?.getBoundingClientRect().top]);
+            const gr = cell.querySelector(".mc-qc-ghost")?.getBoundingClientRect(), br = bar().getBoundingClientRect(), o = qp.getOuterScreenRect();
+            const tipY = parseFloat(qp.style.getPropertyValue("--mc-tip-y"));
+            return { cell: true, open: qp.state == "open", ghost: !!gr, below: !!gr && gr.top >= br.bottom - 1, tip: qp.getAttribute("mc-tip"),
+              tipOff: gr ? +(o.y + qcTop(qp) + tipY - (w.mozInnerScreenY + gr.top + gr.height / 2)).toFixed(2) : null };
+          } finally {
+            await shutPop(qp || d.getElementById("mcQuickPanel"));
+            await c.deleteItem(saved); await ruhig(300);
+          }""")
+        ok = (res.get("cell") and res.get("open") and res.get("ghost") and res.get("below") and res.get("tip") in ("start", "end")
+              and res.get("tipOff") is not None and abs(res["tipOff"]) <= 1)
+        return ok, f"{res}"
+    check("Kalender: Doppelklick an einem Tag mit mehrtägigem Termin mit Uhrzeit: die Spitze zeigt auf die Mitte des vorläufigen Termins", quick_ghost_multiday, results)
+
     def quick_footer():
         # Fußzeile des Schnellfensters : keine Knöpfe Cancel, Add, Save, „More Options…“; unten links nur
         # „Delete“ als Textknopf, bündig mit den Feldern links, unter den Notizen; keiner der Knöpfe ist ein Hauptknopf

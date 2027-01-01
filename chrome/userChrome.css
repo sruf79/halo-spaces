@@ -145,14 +145,13 @@
   --mt-focus-ring: 0 0 0 3px color-mix(in srgb, var(--mt-accent) 22%, transparent);
   --mt-shadow-popup: 0 8px 28px rgba(0, 0, 0, 0.16), 0 1px 4px rgba(0, 0, 0, 0.08);
   --mt-menu-bg: rgba(246, 246, 248, 0.80);
-  /* Menüs: eine Textspalte; das Häkchen steht davor im Rand (Feld 9 px,
-     1 px Luft zum Text, das Zeichen selbst bleibt in der markierten Zeile),
-     kein leerer Platz für Symbole */
-  --mt-menu-check-size: 9px;
-  --mt-menu-check-gap: 1px;
-  /* Auswahllisten in Einstellungen (Häkchen als Zeichen, Zeilen mit 8 px
-     Innenabstand): schmaleres Feld, damit es in der Zeile bleibt */
-  --mt-menu-check-field: 8px;
+  /* Menüs: Text 15 px vom Menürand. Menüs mit Häkchen und Auswahllisten haben
+     davor eine eigene Spalte (--mt-menu-check-col): Häkchen 9 × 8 px, 14 px
+     vom Menürand, 7,5 px Luft, Text bei 30,5 px. Sonst kein leerer Platz */
+  --mt-menu-check-w: 9px;
+  --mt-menu-check-h: 8px;
+  --mt-menu-check-gap: 7.5px;
+  --mt-menu-check-col: 15.5px;
   /* Hinweiskarte über der Mail (z. B. entfernte Inhalte blockiert): leise
      graue Fläche statt gelber Leiste */
   --mt-hint-bg: rgba(0, 0, 0, 0.045);
@@ -6659,8 +6658,35 @@ menupopup:not(.autoscroller) {
   --menuitem-border-radius: 6px !important;
   --menuitem-padding-block: 3px !important;
   --menuitem-padding-inline: 10px !important;
+  /* Abstände je Menü, hier für Menüs ohne Häkchen (an jedem Menü gesetzt, damit
+     ein Untermenü nicht die Spalte des Menüs darüber erbt): Innenabstand der
+     Zeile bis zur Textkante (Mac 1 px weniger, dort hat der Inhalt zusätzlich
+     1 px Rand), Häkchenspalte, Abschnittstitel, Trennstrich */
+  --mc-menu-pad: 9px;
+  --mc-check-col: 0px;
+  --mc-caption-inset: 12px;
+  --mc-sep-inset: 14px;
   font-family: var(--mt-font) !important;
   font-size: calc(13px * var(--mt-font-scale, 1)) !important;
+}
+
+@media (-moz-platform: macos) {
+  menupopup:not(.autoscroller) {
+    --mc-menu-pad: 8px;
+  }
+}
+
+/* Häkchenspalte: jedes Menü mit einem sichtbaren Eintrag zum Anhaken oder
+   Auswählen, auch wenn gerade nichts angehakt ist (der Text springt beim
+   Umschalten nicht), und jede Auswahlliste. Ausgenommen sind Schlagwörter
+   (Ordnersymbol statt Häkchen), Einträge mit eigenem Bild und die
+   Endzeit-Liste (eigene Vorlage). Abschnittstitel haben keinen Zeilenrand
+   (5 px), Trennstriche stehen 14 px vom sichtbaren Menürand */
+menupopup:not(.mc-end-list):has(> menuitem:is([type="checkbox"], [type="radio"], [checked="true"]:not(.menuitem-iconic)):not([image], .mc-tag-item, [hidden], [mc-ctx-off], #markFlaggedToolbarItem)),
+menulist > menupopup:has(> menuitem:not(.menuitem-iconic, [image], [hidden])) {
+  --mc-check-col: var(--mt-menu-check-col);
+  --mc-caption-inset: calc(5px + var(--mc-menu-pad) + var(--mt-menu-check-col));
+  --mc-sep-inset: calc(4px + var(--mc-menu-pad));
 }
 
 /* Tooltips wie die übrigen halo-Popups (Freigabe 15.11.2026, „Kleine
@@ -6745,10 +6771,10 @@ menupopup > :is(menu, menuitem) {
    Hinweisleiste, Schreiben …) eine leere Symbolspalte frei, in anderen nur
    bei Einträgen mit Häkchen (Ignore/Watch Thread) – der Text sprang zwischen
    zwei Spalten. Leere Symbolplätze fallen weg; das Häkchen eines
-   eingeschalteten Eintrags steht links davor im Rand, ohne den Text zu
-   verschieben. Einträge mit eigenem Symbol (Ordner, Einfügen, Ausrichten …)
+   eingeschalteten Eintrags steht in der Häkchenspalte davor (unten).
+   Einträge mit eigenem Symbol (Ordner, Einfügen, Ausrichten …)
    behalten es, das Symbol beginnt in der Textspalte */
-menupopup > :is(menu:not(.menu-iconic), menuitem:not(.menuitem-iconic, [image], [type="checkbox"], [type="radio"], [checked="true"], [selected="true"]), menucaption) > .menu-icon {
+menupopup > :is(menu:not(.menu-iconic), menuitem:not(.menuitem-iconic, [image], [type="checkbox"], [type="radio"], [checked="true"], [selected]), menucaption) > .menu-icon {
   display: none !important;
 }
 
@@ -6763,33 +6789,83 @@ menupopup > :is(menu:not(.menu-iconic), menuitem:not(.menuitem-iconic, [image], 
   display: none !important;
 }
 
-menupopup > menuitem:is([type="checkbox"], [type="radio"], [checked="true"], [selected="true"]):not(.menuitem-iconic, [image]) > .menu-icon {
+/* Häkchen in der Spalte vor dem Text, auf allen Systemen dasselbe Bild
+   (Windows nahm ein eigenes, Linux Kästchen und Punkte, der Mac in den
+   Einstellungen ein Schriftzeichen). Die Ränder heben sich auf: Der Text steht
+   mit und ohne Häkchen an derselben Stelle; order hält es auch vor dem
+   Kontopunkt im Absender-Menü */
+menupopup:not(.mc-end-list) > menuitem:is([type="checkbox"], [type="radio"], [checked="true"]:not(.menuitem-iconic)):not([image], .mc-tag-item) > .menu-icon,
+menulist > menupopup > menuitem[selected]:not(.menuitem-iconic, [image]) > .menu-icon {
   display: flex !important;
+  order: -1 !important;
+  flex: none !important;
+  appearance: none !important;
+  content: url("resource://mailcards/icons/menu-check.svg") !important;
+  visibility: hidden !important;
   box-sizing: border-box !important;
-  width: var(--mt-menu-check-size) !important;
+  width: var(--mt-menu-check-w) !important;
   min-width: 0 !important;
-  height: var(--mt-menu-check-size) !important;
+  height: var(--mt-menu-check-h) !important;
   padding: 0 !important;
   margin-block: 0 !important;
-  margin-inline: calc(-1 * (var(--mt-menu-check-size) + var(--mt-menu-check-gap))) var(--mt-menu-check-gap) !important;
+  margin-inline: calc(-1 * (var(--mt-menu-check-w) + var(--mt-menu-check-gap))) var(--mt-menu-check-gap) !important;
   align-self: center !important;
+  -moz-context-properties: stroke !important;
+  stroke: currentColor !important;
+}
+
+menupopup:not(.mc-end-list) > menuitem:is([type="checkbox"], [type="radio"], [checked="true"]:not(.menuitem-iconic)):not([image], .mc-tag-item)[checked] > .menu-icon,
+menulist > menupopup > menuitem[selected]:not(.menuitem-iconic, [image]) > .menu-icon {
+  visibility: inherit !important;
+}
+
+/* das Schriftzeichen, das Thunderbird am Mac davor setzt, entfällt */
+menupopup[needsgutter] > :is(menu, menuitem, menucaption)::before {
+  display: none !important;
 }
 
 /* Gleiche Textkante in allen Menüs, 15 px vom Menürand: Windows und Linux
    rücken in der Menüleiste und in Menüs mit „gutter-popup“ (Ordnerliste)
    Einträge ohne Häkchen um 24 px + 0,5rem ein, solange nichts angehakt ist
    („needsgutter“); „Favorite Folder“ und „Work Offline“ standen außer der
-   Reihe. Der Mac hat zusätzlich 1 px Rand um den Inhalt, darum dort 1 px
-   weniger. :where() hält die Gewichtung niedrig, so behalten Auswahllisten
-   auf about:-Seiten, „Konto hinzufügen“ und die Endzeit-Liste ihren Abstand;
-   Menüs von Erweiterungen bleiben unberührt */
-menupopup:where(:not(.webextension-menupopup, .mc-end-list)) > :is(menu, menuitem) {
-  padding-inline-start: 8px !important;
+   Reihe. In Menüs mit Häkchen kommt die Spalte dazu (30,5 px). :where() hält
+   die Gewichtung niedrig, so behalten „Konto hinzufügen“ und die
+   Endzeit-Liste ihren Abstand; Menüs von Erweiterungen bleiben ohne Häkchen
+   unberührt */
+menupopup:where(:not(.webextension-menupopup, .mc-end-list)) > :is(menu, menuitem),
+.webextension-menupopup:has(> menuitem:is([type="checkbox"], [type="radio"]):not([image], [hidden])) > :is(menu, menuitem) {
+  padding-inline-start: calc(var(--mc-menu-pad) + var(--mc-check-col)) !important;
 }
 
-@media not (-moz-platform: macos) {
-  menupopup:where(:not(.webextension-menupopup, .mc-end-list)) > :is(menu, menuitem) {
-    padding-inline-start: 9px !important;
+/* Auswahllisten am Mac liegen über dem Feld: so weit links öffnen, dass der
+   Text des gewählten Eintrags genau über dem Feldtext steht (--mc-field-text =
+   Abstand des Texts vom Feldrand, abweichende Felder setzen ihn selbst). Unter
+   Windows und Linux klappen sie bündig unter dem Feld auf.
+   --panel-box-shadow-margin gibt ihnen auch auf Seiten ohne Thunderbirds
+   Menü-Stilblatt (Einstellungen) den 1-px-Rand um den Inhalt, den alle anderen
+   Menüs haben; einen Schatten zeichnet hier nur das System */
+@media (-moz-platform: macos) {
+  menulist > menupopup {
+    --panel-box-shadow-margin: 1px !important;
+  }
+
+  menulist > menupopup:not([position]) {
+    margin-inline-start: calc(var(--mc-field-text, 10px) - 15px - var(--mc-check-col)) !important;
+  }
+
+  /* Termin-Fenster: Felder ohne eigene Fläche, die Beschriftung beginnt am Rand */
+  :root[mc-apple-event] #event-grid tr[data-mc-card] menulist {
+    --mc-field-text: 4px;
+  }
+
+  :root[mc-apple-event] #event-grid :is(tr[data-mc-card="time"] menulist, #item-calendar) {
+    --mc-field-text: 0px;
+  }
+
+  /* Schnellfenster: Auswahlfelder mit 6 px Innenabstand (die Liste eines
+     HTML-Auswahlfelds liegt außerhalb des Felds im Hauptfenster) */
+  :root:has(#mcQuickPanel select:open) #ContentSelectDropdown {
+    --mc-field-text: 6px;
   }
 }
 
@@ -6803,31 +6879,19 @@ menupopup > :is(menu, menuitem)[_moz-menuactive]:not([disabled]) {
 /* Auswahllisten in Inhaltsseiten (Einstellungen, Kontoeinstellungen …):
    Thunderbirds In-Content-Stil hinterlegt den gewählten Eintrag dauerhaft
    blau – mit dem Eintrag unter der Maus waren es zwei Balken. Wie in macOS
-   nur das Häkchen; Zeilen 24 px mit 8 px Innenabstand wie die übrigen Menüs,
+   nur das Häkchen; Zeilen 24 px, Text in der Spalte der übrigen Menüs,
    Rundung 7 px (Menürundung 12 minus 5 px Einzug) */
 @-moz-document url-prefix("about:") {
   menulist > menupopup > :is(menu, menuitem) {
     min-height: 24px !important;
     padding-block: 0 !important;
-    padding-inline: 8px 22px !important;
+    padding-inline: calc(var(--mc-menu-pad) + var(--mc-check-col)) 22px !important;
     border-radius: 7px !important;
   }
 
   menulist > menupopup > :is(menu, menuitem)[selected]:not([_moz-menuactive]) {
     background-color: transparent !important;
     color: var(--mt-text) !important;
-  }
-
-  /* Häkchen des gewählten Eintrags (macOS zeichnet es als ::before in einer
-     eigenen Spalte) links davor im Rand wie in den übrigen Menüs: der Text
-     beginnt in derselben Spalte */
-  menulist > menupopup[needsgutter] > :is(menu, menuitem, menucaption)::before {
-    box-sizing: border-box !important;
-    width: var(--mt-menu-check-field) !important;
-    margin-inline: calc(-1 * (var(--mt-menu-check-field) + var(--mt-menu-check-gap))) var(--mt-menu-check-gap) !important;
-    padding: 0 !important;
-    text-align: center !important;
-    font-size: calc(var(--mt-menu-check-field) + 1px) !important;
   }
 }
 
@@ -6883,7 +6947,7 @@ menupopup > menuitem.mc-tag-item > .mc-tag-icon {
 }
 
 menupopup > menuseparator {
-  margin: 5px 14px !important;
+  margin: 5px var(--mc-sep-inset, 14px) !important;
   padding: 0 !important;
   height: 0 !important;
   min-height: 0 !important;
@@ -6901,22 +6965,6 @@ menupopup > menuseparator::before {
    unserer halbtransparenten Menüfläche wirkten die Zeilen wie Kacheln */
 #ContentSelectDropdown > menupopup > :is(menuitem, menucaption):not([_moz-menuactive="true"]) {
   background-color: transparent !important;
-}
-
-/* Häkchen beim gewählten Eintrag wie in den Auswahllisten der Einstellungen
-   (Zeichen im Feld 8 px links davor im Rand, 1 px Luft, der Text bleibt in
-   derselben Spalte); Thunderbird zeigt im aufgeklappten <select> sonst nur
-   beim Öffnen die Akzentfläche (Erinnerungs-Menü des Schnellfensters) */
-#ContentSelectDropdown > menupopup > menuitem[selected]::before {
-  content: "\2713" !important;
-  display: block !important;
-  visibility: visible !important;
-  box-sizing: border-box !important;
-  width: var(--mt-menu-check-field) !important;
-  margin-inline: calc(-1 * (var(--mt-menu-check-field) + var(--mt-menu-check-gap))) var(--mt-menu-check-gap) !important;
-  padding: 0 !important;
-  text-align: center !important;
-  font-size: calc(var(--mt-menu-check-field) + 1px) !important;
 }
 
 panel {
@@ -22386,7 +22434,8 @@ dialog.account-hub-dialog button.account-hub-option-button:focus:not(:focus-visi
 /* Abschnittstitel in Menüs (z. B. Darstellungsmenü im Adressbuch) */
 menucaption.mc-caption,
 menupopup menucaption {
-  padding: 6px 12px 2px !important;
+  padding-block: 6px 2px !important;
+  padding-inline: var(--mc-caption-inset, 12px) 12px !important;
   font-size: calc(11px * var(--mt-font-scale, 1)) !important;
   font-weight: 600 !important;
   color: var(--mt-text-tertiary) !important;
@@ -23218,8 +23267,8 @@ menupopup menucaption {
    durchscheinender Hintergrund, 13-px-Schrift, Zeilen 22 px, 5 px Einzug,
    markierte Zeile in Akzentfarbe mit weißer Schrift, Ecken 6 px. Eine
    Textkante wie in allen Menüs: keine Symbole vor den Einträgen, der Text
-   steht 15 px vom Rand (5 px Einzug + 10 px), das Häkchen eingeschalteter
-   Einträge links davor im Rand */
+   steht 15 px vom Rand (5 px Einzug + 10 px), in Ansichten mit Häkchen
+   30,5 px mit der Häkchenspalte davor */
 #appMenu-popup {
   appearance: auto !important;
   -moz-default-appearance: menupopup !important;
@@ -23268,20 +23317,30 @@ menupopup menucaption {
   padding-inline-start: 0 !important;
 }
 
-/* Häkchen (Ansicht → Layout, Symbolleisten, Ordner, Vorschauzeilen) links
-   vor der Textkante im Rand wie in den übrigen Menüs, Feld 9 px und 1 px
-   Luft; ausgeschaltet bleibt das Feld leer, der Text springt nicht */
+/* Ansichten mit Häkchen (Layout, Symbolleisten, Ordner, Vorschauzeilen) mit
+   derselben Häkchenspalte wie die übrigen Menüs: aller Text 15,5 px weiter
+   rechts, Häkchen davor; ausgeschaltet bleibt die Spalte leer, der Text
+   springt nicht */
+#appMenu-popup panelview:has(.subviewbutton:is([type="checkbox"], [type="radio"]):not([hidden], .toolbaritem-combined-buttons > *))
+  :is(.subviewbutton, .subview-subheader):not(.toolbaritem-combined-buttons > *, .subviewbutton-back) {
+  padding-inline-start: calc(10px + var(--mt-menu-check-col)) !important;
+}
+
 #appMenu-popup .subviewbutton:is([type="checkbox"], [type="radio"]):not(.toolbaritem-combined-buttons > *) > .toolbarbutton-icon {
   box-sizing: border-box !important;
-  width: var(--mt-menu-check-size) !important;
+  width: var(--mt-menu-check-w) !important;
   min-width: 0 !important;
-  height: var(--mt-menu-check-size) !important;
+  height: var(--mt-menu-check-h) !important;
   padding: 0 !important;
   margin-block: 0 !important;
-  margin-inline: calc(-1 * (var(--mt-menu-check-size) + var(--mt-menu-check-gap))) var(--mt-menu-check-gap) !important;
-  fill: transparent !important;
-  fill-opacity: 0 !important;
+  margin-inline: calc(-1 * (var(--mt-menu-check-w) + var(--mt-menu-check-gap))) var(--mt-menu-check-gap) !important;
+  list-style-image: none !important;
+  -moz-context-properties: stroke !important;
   stroke: currentColor !important;
+}
+
+#appMenu-popup .subviewbutton:is([type="checkbox"], [type="radio"])[checked]:not(.toolbaritem-combined-buttons > *) > .toolbarbutton-icon {
+  background: url("resource://mailcards/icons/menu-check.svg") center / 100% 100% no-repeat !important;
 }
 
 /* Thundermail-Zeile: eine Zeile wie die übrigen (ohne fetten Namen), ihre
@@ -27266,7 +27325,9 @@ datepicker[mc-inline] > menulist {
 /* Endzeit: Auswahlliste mit Dauer unter der Uhrzeit des Endes – Uhrzeit,
    daneben grau die Dauer (linksbündig wie eine zweite Spalte), Häkchen bei
    der aktuellen (dünn und grau). Das Termin-Fenster lässt per CSP nur
-   chrome:-Bilder zu, daher Thunderbirds Haken statt des eigenen */
+   chrome:-Bilder zu, daher Thunderbirds Haken statt des eigenen. Die Liste hat
+   ihre eigene Vorlage und nicht die Häkchenspalte der übrigen Menüs: Häkchen
+   9 px, 1 px vor der Uhrzeit, mit und ohne Häkchen dieselbe Textkante */
 .mc-end-list > menuitem > .menu-text {
   flex: none !important;
   font-variant-numeric: tabular-nums;
@@ -27283,12 +27344,20 @@ datepicker[mc-inline] > menulist {
   color: inherit !important;
 }
 
+.mc-end-list > menuitem > .menu-icon {
+  display: flex !important;
+  box-sizing: border-box !important;
+  width: 9px !important;
+  min-width: 0 !important;
+  height: 9px !important;
+  padding: 0 !important;
+  margin-block: 0 !important;
+  margin-inline: -10px 1px !important;
+  align-self: center !important;
+}
+
 .mc-end-list > menuitem[checked="true"] > .menu-icon {
   content: url("chrome://global/skin/icons/check.svg") !important;
-  box-sizing: border-box !important;
-  width: 16px !important;
-  height: 16px !important;
-  padding: 3px !important;
   -moz-context-properties: fill !important;
   fill: var(--mt-text-secondary) !important;
 }

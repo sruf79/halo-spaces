@@ -4931,8 +4931,9 @@ def reading_checks(m, results):
     def menu_text_column():
         # Eine Textspalte in allen Menüs: „Save All“ der Anhänge und das Kontextmenü eines Anhangs hielten eine leere
         # Symbolspalte frei (Text rund 22 px weiter rechts), im Kontextmenü der Mailliste standen nur „Ignore Thread“ und
-        # „Watch Thread“ weiter rechts. Jetzt beginnt jeder Text an derselben Stelle; ein eingeschalteter Eintrag zeigt
-        # sein Häkchen links davor im Rand, ohne den Text zu verschieben
+        # „Watch Thread“ weiter rechts. Jetzt beginnt jeder Text eines Menüs an derselben Stelle: ohne Einträge zum Anhaken
+        # 15 px vom Menürand, im Kontextmenü der Mailliste (Watch/Ignore Thread) 30,5 px mit der Häkchenspalte davor
+        # (Häkchen 9 × 8 px, 14 px vom Menürand), auch solange nichts angehakt ist
         res = m.js(READING_JS + r"""
           const doc = await showMail("Halo Anhänge"), mw = doc.defaultView;
           mw.toggleAttachmentList?.(true, true); await ruhig(900);
@@ -4961,25 +4962,29 @@ def reading_checks(m, results):
           out.ctxState = await until(() => P.state == "open" && "open", 4000) || P.state; await ruhig(300);
           const watch = ad.getElementById("mailContext-watchThread"), had = watch.getAttribute("checked");
           try {
+            watch.removeAttribute("checked"); await ruhig(200);
+            out.ctxOhne = measure(P);
             watch.setAttribute("checked", "true"); await ruhig(200);
             out.ctx = measure(P);
             const ic = watch.querySelector(".menu-icon"), icr = R(ic), wr = R(watch), tr = textOf(watch), pr = R(P);
-            out.check = { display: a3.getComputedStyle(ic).display, visibility: a3.getComputedStyle(ic).visibility, w: Math.round(icr.width * 10) / 10,
-                          left: Math.round((icr.left - pr.left) * 10) / 10, right: Math.round((icr.right - pr.left) * 10) / 10,
+            out.check = { display: a3.getComputedStyle(ic).display, visibility: a3.getComputedStyle(ic).visibility, w: Math.round(icr.width * 10) / 10, h: Math.round(icr.height * 10) / 10,
+                          left: Math.round((icr.left - pr.left) * 10) / 10,
                           row: Math.round((wr.left - pr.left) * 10) / 10, text: Math.round((tr.left - pr.left) * 10) / 10 };
           } finally { if (had == null) watch.removeAttribute("checked"); else watch.setAttribute("checked", had); P.hidePopup(); await ruhig(400); }
           return out;""")
-        cols = [x for k in ("save", "att", "ctx") for _, x in res.get(k, [])]
+        kante = {k: [x for _, x in res.get(k, [])] for k in ("save", "att", "ctx", "ctxOhne")}
+        soll = {"save": 15, "att": 15, "ctx": 30.5, "ctxOhne": 30.5}
         ch = res.get("check", {})
         ok = (res.get("saveState") == res.get("attState") == res.get("ctxState") == "open"
               and len(res.get("save", [])) >= 3 and len(res.get("att", [])) >= 3 and len(res.get("ctx", [])) >= 10
-              and None not in cols and max(cols) - min(cols) <= 0.5
-              and ch.get("display") != "none" and ch.get("visibility") == "visible" and ch.get("w", 0) >= 9
-              # das Zeichen (Häkchen-Symbol: 3/16 bis 14/16 seines Felds) bleibt in der markierten Zeile
-              and ch.get("right", 99) <= ch.get("text", 0) + 0.5 and ch.get("left", -99) + ch.get("w", 0) * 3 / 16 >= ch.get("row", 0) - 0.5
-              and abs(ch.get("text", 0) - cols[0]) <= 0.5)
+              and all(None not in kante[k] and bool(kante[k]) and all(abs(x - soll[k]) <= 0.5 for x in kante[k]) for k in soll)
+              and res.get("ctx") == res.get("ctxOhne")
+              and ch.get("display") != "none" and ch.get("visibility") == "visible" and abs(ch.get("w", 0) - 9) <= 0.5 and abs(ch.get("h", 0) - 8) <= 0.5
+              # Häkchen 14 px vom Menürand und damit in der markierten Zeile
+              and abs(ch.get("left", -99) - 14) <= 0.5 and ch.get("left", -99) >= ch.get("row", 0)
+              and abs(ch.get("text", 0) - 30.5) <= 0.5)
         return ok, f"{res}"
-    check("Menüs: eine Textspalte („Save All“, Anhang, Mailliste gleich), Häkchen links davor im Rand, kein leerer Platz für Symbole", menu_text_column, results)
+    check("Menüs: eine Textspalte je Menü („Save All“, Anhang, Mailliste), Häkchen in eigener Spalte davor, kein leerer Platz für Symbole", menu_text_column, results)
 
     def find_bar():
         res = m.js(READING_JS + r"""
@@ -13894,7 +13899,8 @@ def folder_checks(m, results):
     def app_menu_build():
         # App-Menü ≡ (Windows und Linux; am Mac nur mit einer Meldung am Knopf, hier dafür kurz eingeblendet) in der Bauart
         # der übrigen Menüs: Zeilen 22 px, 13 px, Ecken 6 px, eine Textkante 15 px vom Rand (5 px Einzug + 10 px) ohne
-        # Symbole, Häkchen links davor im Rand (Feld 9 px); Trennlinien 1 px wie in Menüs 14 px vom Rand; Dichte als
+        # Symbole, in Ansichten mit Häkchen die Häkchenspalte der Menüs davor (Häkchen 9 × 8 px bei 14 px, alle Texte der
+        # Ansicht bei 30,5 px); Trennlinien 1 px wie in Menüs 14 px vom Rand; Dichte als
         # Segmentschalter (Kapsel, gewähltes Segment --mt-segment-selected); Kopf der Unteransicht (Zurück-Pfeil, Titel)
         # 13 px in Textfarbe, Titel halbfett; jede Unteransicht so hoch wie ihr Inhalt (vorher so hoch wie die
         # Hauptansicht, darunter leer); Thundermail-Zeile wie die übrigen, ohne fetten Namen
@@ -13916,7 +13922,9 @@ def folder_checks(m, results):
           const rows = (v, edge) => [...v.querySelectorAll(".subviewbutton:not(.toolbaritem-combined-buttons > *, .subviewbutton-back)")].filter(e => e.getBoundingClientRect().height > 0).map(e => {
             const b = e.getBoundingClientRect(), ic = e.querySelector(":scope > .toolbarbutton-icon"), t = e.querySelector(":scope > .toolbarbutton-text, :scope > .tbpro-header-content");
             const ib = ic && cs(ic).display != "none" && ic.getBoundingClientRect().width > 0 ? ic.getBoundingClientRect() : null;
-            return { id: e.id || e.className.split(" ").pop(), check: ["checkbox", "radio"].includes(e.getAttribute("type")), combined: e.classList.contains("toolbaritem-combined-buttons"),
+            const genau = x => Math.round((x - edge) * 10) / 10;
+            return { id: e.id || e.className.split(" ").pop(), genau: [t ? genau(t.getBoundingClientRect().left) : null, ib ? genau(ib.left) : null, ib ? Math.round(ib.height) : null],
+                     bild: ib ? cs(ic).backgroundImage : null, check: ["checkbox", "radio"].includes(e.getAttribute("type")), combined: e.classList.contains("toolbaritem-combined-buttons"),
                      h: Math.round(b.height), x: t ? Math.round(t.getBoundingClientRect().left - edge) : null, icon: ib ? [Math.round(ib.left - edge), Math.round(ib.width)] : null,
                      fs: cs(e).fontSize, r: cs(e).borderTopLeftRadius };
           });
@@ -13948,13 +13956,17 @@ def folder_checks(m, results):
             if (!hadBadge) btn.removeAttribute("badge-status");
           }
           return out;""")
-        def row_ok(r):
+        def row_ok(r, spalte):
+            if spalte:  # Ansicht mit Einträgen zum Anhaken: eine Textkante bei 30,5 px, Häkchen 14 px vom Rand
+                text, left, high = r["genau"]
+                icon = (r["icon"] is not None and r["icon"][1] == 9 and high == 8 and abs(left - 14) <= 0.5) if r["check"] else r["icon"] is None
+                return r["h"] == 22 and abs(text - 30.5) <= 0.5 and icon and r["fs"] == res["fs"] and r["r"] == "6px"
             if r["combined"]:  # Dichte und Schriftgröße: Beschriftung an der Textkante, Höhe der Knöpfe darin
                 return r["x"] == 15 and r["icon"] is None and r["h"] >= 22
-            icon = r["icon"] == [5, 9] if r["check"] else r["icon"] is None
-            return r["h"] == 22 and r["x"] == 15 and icon and r["fs"] == res["fs"] and r["r"] == "6px"
+            return r["h"] == 22 and r["x"] == 15 and r["icon"] is None and r["fs"] == res["fs"] and r["r"] == "6px"
         main, views = res.get("main") or [], res.get("views") or {}
-        bad = [r["id"] for v in [main] + [x.get("rows", []) for x in views.values() if x] for r in v if not row_ok(r)]
+        bad = [r["id"] for v in [main] + [x.get("rows", []) for x in views.values() if x] for r in v
+               if not row_ok(r, v is not main and any(z["check"] for z in v))]
         dens, tb = res.get("density") or {}, res.get("tb")
         line = (tb or {}).get("line")
         ok = (len(main) >= 12 and not bad
@@ -13965,9 +13977,11 @@ def folder_checks(m, results):
               and all(views.get(n) for n in ("tools", "help", "layout"))
               and all(v["below"] <= 6 and v["h"] < res["mainH"] and v["head"] and v["head"]["fs"] == res["fs"] and v["head"]["fw"] == "600"
                       and same_color(v["head"]["color"], res["text"]) and same_color(v["head"]["back"], res["text"]) and v["head"]["sameFont"] for v in views.values())
-              and any(r["check"] for r in views["layout"]["rows"]))
+              and any(r["check"] for r in views["layout"]["rows"])
+              # genau die gewählten Einträge zeigen das Häkchen
+              and any("menu-check.svg" in (r["bild"] or "") for r in views["layout"]["rows"]))
         return ok, f"abweichend {bad}; {res}"
-    check("App-Menü ≡ (Windows/Linux) in der Bauart unserer Menüs: Zeilen 22 px, eine Textkante ohne Symbole, Häkchen im Rand, "
+    check("App-Menü ≡ (Windows/Linux) in der Bauart unserer Menüs: Zeilen 22 px, eine Textkante ohne Symbole, Häkchen in eigener Spalte, "
           "Trennlinien wie in Menüs, Dichte als Segmentschalter, Unteransichten so hoch wie ihr Inhalt, Kopf in Schrift und Farbe der Einträge", app_menu_build, results)
 
     def folder_reorder():
@@ -14940,7 +14954,8 @@ def menu_checks(m, results):
     def menu_text_edge():
         # Gleiche Textkante in allen Menüs, auch unter Windows und Linux: dort rückte Thunderbird in der Menüleiste und in
         # den Menüs mit „gutter-popup“ (Ordnerliste) alle Einträge ohne Häkchen um 24 px + 0,5rem ein, „Favorite Folder“
-        # und „Work Offline“ standen außer der Reihe. Gemessen ab Popup-Rand: Text (bei eigenem Symbol das Symbol) bei 15 px
+        # und „Work Offline“ standen außer der Reihe. Gemessen ab Popup-Rand: Text (bei eigenem Symbol das Symbol) bei 15 px,
+        # in Menüs mit einem sichtbaren Eintrag zum Anhaken bei 30,5 px (Häkchenspalte), auch wenn nichts angehakt ist
         res = m.js(MENU_JS + r"""
           const R = e => e.getBoundingClientRect(), round = x => Math.round(x * 10) / 10;
           const measure = p => { const pr = R(p), rows = [];
@@ -14949,7 +14964,7 @@ def menu_checks(m, results):
               const checkable = e.matches('[type="checkbox"], [type="radio"], [checked], [selected="true"]'), ic = e.querySelector(":scope > .menu-icon");
               const own = !checkable && ic && R(ic).width > 0 ? R(ic) : null;
               const tx = [...e.querySelectorAll(".menu-text, .menu-highlightable-text")].map(R).find(r => r.width > 0);
-              const x = own || tx; if (x) rows.push([e.getAttribute("label"), round(x.left - pr.left)]);
+              const x = own || tx; if (x) rows.push([e.getAttribute("label"), round(x.left - pr.left), e.matches('[type="checkbox"], [type="radio"]')]);
             }
             return rows; };
           const check = item => { const ic = item.querySelector(":scope > .menu-icon"), s = item.ownerDocument.defaultView.getComputedStyle(ic);
@@ -14988,14 +15003,138 @@ def menu_checks(m, results):
           return out;""")
         menus = res.get("menus", {})
         need = ["favorit", "ordner", "mail"] + ([] if sys.platform == "darwin" else ["menu_FilePopup", "menu_EditPopup", "menu_View_Popup", "messageMenuPopup", "menu_HelpPopup"])
-        bad = {k: [r for r in menus.get(k, []) if abs(r[1] - 15) > 1] for k in need}
+        spalte = {k: any(r[2] for r in menus.get(k, [])) for k in need}
+        bad = {k: [r for r in menus.get(k, []) if abs(r[1] - (30.5 if spalte[k] else 15)) > 1] for k in need}
         bad = {k: v for k, v in bad.items() if v or len(menus.get(k, [])) < 3}
         fav, plain, watch = res.get("favorit", {}), res.get("ordner", {}), res.get("watch", {})
         ok = (not bad and fav.get("checked") is True and plain.get("checked") is False and watch.get("checked") is True
-              and all(c["display"] != "none" and c["visibility"] == "visible" and c["w"] >= 9 and c["left"] >= 0 for c in (fav, watch)))
+              and all(c["display"] != "none" and c["visibility"] == "visible" and abs(c["w"] - 9) <= 0.5 and abs(c["left"] - 14) <= 1 for c in (fav, watch))
+              # diese Menüs haben Einträge zum Anhaken, Datei und Hilfe keine
+              and all(spalte[k] for k in ("favorit", "ordner", "mail", "messageMenuPopup") if k in need)
+              and not any(spalte.get(k) for k in ("menu_FilePopup", "menu_HelpPopup")))
         kanten = {k: sorted({r[1] for r in v}) for k, v in menus.items()}
         return ok, f"Textkanten {kanten}; Häkchen {fav}/{watch}; abweichend {bad}"
-    check("Menüs: Textanfang bei 15 px – Kontextmenü der Ordnerliste (Favorit und normal), Mailmenü mit Watch Thread, unter Windows/Linux auch die Menüleiste", menu_text_edge, results)
+    check("Menüs: Textanfang bei 15 px, mit Häkchenspalte bei 30,5 px – Kontextmenü der Ordnerliste (Favorit und normal), Mailmenü mit Watch Thread, unter Windows/Linux auch die Menüleiste", menu_text_edge, results)
+
+    def menu_check_column():
+        # Häkchenspalte: Jedes Menü mit einem sichtbaren Eintrag zum Anhaken hat vor dem Text eine eigene Spalte (Häkchen
+        # 9 × 8 px, 14 px vom Menürand, Text, Abschnittstitel und Untermenüs bei 30,5 px, Trennstriche 14 px von beiden
+        # Rändern), auch wenn nichts angehakt ist; beim Umschalten springt kein Text. Ohne sichtbaren Eintrag zum Anhaken
+        # bleibt es bei 15 px, auch im Untermenü eines Menüs mit Spalte. Echte Menüs: Sortierliste und Filter der Mailliste,
+        # „…“ der Aufgaben mit „Sort By“, „…“ des Adressbuchs (Abschnittstitel); dazu ein eigenes Testmenü
+        res = m.js(MENU_JS + r"""
+          const R = e => e.getBoundingClientRect(), px = v => Math.round(v * 10) / 10;
+          const st = e => e.ownerDocument.defaultView.getComputedStyle(e);
+          const TYP = '[type="checkbox"], [type="radio"]';
+          const farbe = (doc, v) => { const e = doc.createElementNS("http://www.w3.org/1999/xhtml", "div"); e.style.color = v; doc.documentElement.append(e); const c = st(e).color; e.remove(); return c; };
+          const textOf = e => e.localName == "menucaption" ? e.querySelector(".menu-text, label, .menu-highlightable-text") || null
+            : [...e.querySelectorAll(":scope > .menu-text, :scope > .menu-highlightable-text")].find(x => R(x).width > 0);
+          const strich = ic => { const s = st(ic); return /^currentcolor$/i.test(s.stroke) ? s.color : s.stroke; };
+          const zeilen = p => [...p.children].filter(e => /^(menu|menuitem)$/.test(e.localName) && R(e).height > 0);
+          const texte = p => zeilen(p).map(e => { const t = textOf(e); return t ? px(R(t).left - R(p).left) : null; });
+          const haken = (p, e) => { const ic = e.querySelector(":scope > .menu-icon"), s = st(ic), r = R(ic), z = R(e);
+            return { an: e.hasAttribute("checked"), sichtbar: s.display != "none" && s.visibility == "visible", links: px(r.left - R(p).left), w: px(r.width), h: px(r.height),
+                     mitte: px(r.top + r.height / 2 - z.top - z.height / 2), bild: s.content.includes("icons/menu-check.svg"), farbe: strich(ic), text: st(textOf(e)).color }; };
+          const messen = async p => {
+            const doc = p.ownerDocument, typ = zeilen(p).filter(e => e.matches(TYP)), out = { state: p.state, texte: texte(p), haken: typ.map(e => haken(p, e)),
+              titel: [...p.children].filter(e => e.localName == "menucaption" && R(e).height > 0).map(e => px(R(textOf(e) || e).left + (textOf(e) ? 0 : parseFloat(st(e).paddingInlineStart)) - R(p).left)),
+              linien: [...p.children].filter(e => e.localName == "menuseparator" && R(e).width > 0).map(e => [px(R(e).left - R(p).left), px(R(p).right - R(e).right)]) };
+            if (!typ.length) return out;
+            // umschalten: nichts angehakt, dann der erste Eintrag – kein Text bewegt sich
+            const war = typ.map(e => e.getAttribute("checked")), aktiv = typ[0].getAttribute("_moz-menuactive");
+            try {
+              typ.forEach(e => e.removeAttribute("checked")); await ruhig(150); out.ohne = texte(p); out.ohneHaken = typ.filter(e => haken(p, e).sichtbar).length;
+              typ[0].setAttribute("checked", "true"); await ruhig(150); out.mit = texte(p); out.einer = typ.filter(e => haken(p, e).sichtbar).length;
+              typ[0].removeAttribute("_moz-menuactive"); await ruhig(150); out.ruhe = haken(p, typ[0]); out.textfarbe = farbe(doc, "var(--mt-text)");
+              if (!typ[0].disabled) { typ[0].setAttribute("_moz-menuactive", "true"); await ruhig(150); out.markiert = haken(p, typ[0]); out.markiertfarbe = farbe(doc, "var(--mt-accent-text)"); }
+              // größere Schrift: Spalte gleich, Häkchen weiter in der Mitte der Zeile
+              p.style.setProperty("--mt-font-scale", "2"); await ruhig(300); out.gross = { ...haken(p, typ[0]), hoch: px(R(typ[0]).height), texte: texte(p), schrift: st(textOf(typ[0])).fontSize };
+            } finally {
+              p.style.removeProperty("--mt-font-scale");
+              if (aktiv == null) typ[0].removeAttribute("_moz-menuactive"); else typ[0].setAttribute("_moz-menuactive", aktiv);
+              typ.forEach((e, i) => war[i] == null ? e.removeAttribute("checked") : e.setAttribute("checked", war[i]));
+            }
+            return out; };
+          // Menüs gehen unter Linux/xvfb nicht immer beim ersten Mal auf: bis zu dreimal
+          const auf = async (p, fn, was) => {
+            for (let i = 0; i < 3 && p.state != "open"; i++) {
+              if (p.state != "closed") { p.hidePopup(); await until(() => p.state == "closed", 2000); }
+              if (Services.focus.activeWindow != w) { w.focus(); await until(() => Services.focus.activeWindow == w, 2000); }
+              fn(); await until(() => p.state == "open", 2500); }
+            await bis(() => p.state == "open", was, 2000); await ruhig(300); };
+          const zu = async p => { if (p && p.state != "closed") { p.hidePopup(); await until(() => p.state == "closed", 3000); } await ruhig(200); };
+          const mehr = () => d.querySelector("#mcListHeader .mc-lh-more");
+          const out = { menus: {} };
+          out.bild = await new Promise(r => { const im = d.createElementNS("http://www.w3.org/1999/xhtml", "img"); im.onload = () => { const n = [im.naturalWidth, im.naturalHeight]; im.remove(); r(n); };
+            im.onerror = () => { im.remove(); r(null); }; im.src = "resource://mailcards/icons/menu-check.svg"; d.documentElement.append(im); });
+          // eigenes Testmenü: zuerst ohne sichtbaren Eintrag zum Anhaken, dann mit; ein Untermenü ohne solche Einträge
+          const neu = (n, a = {}) => { const e = d.createXULElement(n); for (const [k, v] of Object.entries(a)) e.setAttribute(k, v); return e; };
+          const tp = neu("menupopup", { id: "mcHaloSpaltenTest" }), un = neu("menu", { label: "Halo Untermenü" }), up = neu("menupopup"), wahl = neu("menuitem", { label: "Halo Wahl", type: "checkbox" });
+          up.append(neu("menuitem", { label: "Halo innen eins" }), neu("menuseparator"), neu("menuitem", { label: "Halo innen zwei" })); un.append(up);
+          wahl.hidden = true; tp.append(neu("menuitem", { label: "Halo eins" }), neu("menuseparator"), wahl, un);
+          (d.getElementById("mainPopupSet") || d.documentElement).append(tp);
+          try {
+            const zeig = () => tp.openPopupAtScreen(w.mozInnerScreenX + 300, w.mozInnerScreenY + 200, false);
+            await auf(tp, zeig, "Testmenü ohne Häkchen"); out.menus.ohne = await messen(tp); await zu(tp);
+            wahl.hidden = false;
+            await auf(tp, zeig, "Testmenü mit Häkchen"); out.menus.test = await messen(tp);
+            await auf(up, () => { un.open = true; }, "Untermenü des Testmenüs"); out.menus.innen = await messen(up);
+          } finally { await zu(up); await zu(tp); tp.remove(); }
+          const sp = ad.getElementById("menu_threadPaneSortPopup"), heim = ad.getElementById("threadPaneSortMenu");
+          try { await auf(sp, () => mehr().click(), "Sortierliste"); out.menus.sortieren = await messen(sp); }
+          finally { await zu(sp); await until(() => sp.parentNode == heim, 3000); }
+          const fp = d.getElementById("mcMailFilterPopup"), fb = d.querySelector("#mcListHeader .mc-lh-filter");
+          try {
+            await auf(fp, () => { const r = R(fb); fb.dispatchEvent(new w.MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: r.left + 5, clientY: r.top + 5 })); }, "Filter-Menü");
+            out.menus.filter = await messen(fp);
+          } finally { await zu(fp); }
+          const titel = mehr().title;
+          const aufgaben = tm.openTab("tasks", {});
+          try {
+            await bis(() => mehr()?.getBoundingClientRect().width && mehr().title != titel && d.getElementById("mcTaskFilterPopup"), "Kopf der Aufgaben", 8000); await ruhig(600);
+            const ap = d.getElementById("mcTaskFilterPopup");
+            try {
+              await auf(ap, () => mehr().click(), "Menü der Aufgaben"); out.menus.aufgaben = await messen(ap);
+              const sm = d.getElementById("mcTaskSortMenu"), sub = sm.menupopup;
+              try { await auf(sub, () => { sm.open = true; }, "Sort By"); out.menus.aufgabenSort = await messen(sub); } finally { await zu(sub); }
+            } finally { await zu(ap); }
+          } finally { tm.closeTab(aufgaben); await toMail(); }
+          const buch = tm.openTab("addressBookTab", {});
+          try {
+            const sc = await bis(() => mehr()?.getBoundingClientRect().width && mehr().title != titel && buch.browser?.contentDocument?.getElementById("sortContext"), "Kopf des Adressbuchs", 8000); await ruhig(600);
+            try { await auf(sc, () => mehr().click(), "Menü des Adressbuchs"); out.menus.adressbuch = await messen(sc); } finally { await zu(sc); }
+          } finally { tm.closeTab(buch); await toMail(); }
+          return out;""")
+        menus, bad = res.get("menus") or {}, []
+        def nah(x, soll, tol=0.5):
+            return x is not None and abs(x - soll) <= tol
+        for name in ("test", "sortieren", "filter", "aufgaben", "aufgabenSort", "adressbuch"):
+            mn = menus.get(name) or {}
+            tx, hk, ruhe, mark, gross = mn.get("texte") or [], mn.get("haken") or [], mn.get("ruhe") or {}, mn.get("markiert"), mn.get("gross") or {}
+            teile = {
+                "offen": mn.get("state") == "open" and len(tx) >= 2 and len(hk) >= 1,
+                "Text": all(nah(x, 30.5) for x in tx),
+                "Titel": all(nah(x, 30.5) for x in mn.get("titel") or []) and (name != "adressbuch" or bool(mn.get("titel"))),
+                "Linien": all(nah(a, 14) and nah(b, 14) for a, b in mn.get("linien") or []) and (name != "test" or bool(mn.get("linien"))),
+                "Häkchen": all(nah(h["links"], 14) and nah(h["w"], 9) and nah(h["h"], 8) and nah(h["mitte"], 0, 0.6) and h["bild"] and h["sichtbar"] == h["an"] for h in hk),
+                "Umschalten": mn.get("ohne") == mn.get("mit") == tx and mn.get("ohneHaken") == 0 and mn.get("einer") == 1,
+                "Farbe": ruhe.get("sichtbar") is True and same_color(ruhe.get("farbe") or "", ruhe.get("text") or "?"),
+                "markiert": mark is None or (same_color(mark["farbe"], mark["text"]) and same_color(mark["farbe"], mn["markiertfarbe"])),
+                "große Schrift": (gross.get("schrift") == "26px" and nah(gross.get("mitte"), 0, 0.6) and nah(gross.get("links"), 14) and nah(gross.get("w"), 9)
+                                  and all(nah(x, 30.5) for x in gross.get("texte") or [None])),
+            }
+            bad += [f"{name}: {k}" for k, v in teile.items() if not v]
+        test = menus.get("test") or {}
+        if not (test.get("markiert") and same_color((test.get("ruhe") or {}).get("farbe") or "", test.get("textfarbe") or "?")):
+            bad.append("test: Textfarbe")
+        for name in ("ohne", "innen"):  # kein sichtbarer Eintrag zum Anhaken: keine Spalte
+            mn = menus.get(name) or {}
+            if not (mn.get("state") == "open" and len(mn.get("texte") or []) == 2 and all(nah(x, 15) for x in mn["texte"]) and mn.get("haken") == []):
+                bad.append(f"{name}: Textkante")
+        ok = not bad and res.get("bild") == [9, 8]
+        return ok, f"abweichend {bad}; {res}"
+    check("Menüs: Häkchenspalte – Häkchen 9 × 8 px 14 px vom Menürand, Text, Abschnittstitel und Untermenüs bei 30,5 px, kein Sprung beim Umschalten, "
+          "Farbe der Schrift, mittig auch bei großer Schrift; ohne Einträge zum Anhaken 15 px", menu_check_column, results)
 
     def tag_menu():
         # Schlagwort-Menü wie die Schlagwort-Ordner (GitHub #50): Name in der normalen Textfarbe ohne „1 “ davor, davor ein
@@ -16532,7 +16671,8 @@ def calendar_checks(m, results):
     def event_dialog_category_check():
         # Termin-Dialog: das Häkchen der gewählten Kategorie kommt über --icon-check von halo (resource:). Die CSP des
         # Termin-Rahmens erlaubt Bilder nur von chrome: und moz-icon: – trotzdem muss das Häkchen laden (gleiche Adresse als
-        # Bild im Rahmen lädt, keine CSP-Meldung) und am Eintrag stehen
+        # Bild im Rahmen lädt, keine CSP-Meldung) und am Eintrag stehen. Im Menü selbst zeigen alle Systeme das Häkchen der
+        # Häkchenspalte (menu-check.svg, 9 px breit)
         res = m.js(CAL_CHECK_JS + r"""
           for (const x of [...Services.wm.getEnumerator(null)]) if (!x.location.href.includes("messenger.xhtml")) x.close();
           const c = testCalendar(); const e = new CalEvent(); e.title = "Halo Häkchentermin"; e.calendar = c;
@@ -16559,6 +16699,7 @@ def calendar_checks(m, results):
             const tryImg = url => new Promise(r => { const im = id.createElementNS("http://www.w3.org/1999/xhtml", "img"); im.onload = () => { im.remove(); r(im.naturalWidth); };
               im.onerror = () => { im.remove(); r(-1); }; im.src = url; id.documentElement.append(im); setTimeout(() => r(0), 3000); });
             out.load = await tryImg("resource://mailcards/icons/check.svg");
+            out.loadMenu = await tryImg("resource://mailcards/icons/menu-check.svg");
             cp.hidePopup(); await ruhig(200);
           } finally {
             if (dw && !dw.closed) { dw.close(); await till(() => dw.closed, 4000); }
@@ -16569,14 +16710,13 @@ def calendar_checks(m, results):
           return out;""")
         it = res.get("item") or []
         url = 'url("resource://mailcards/icons/check.svg")'
-        if not res.get("popup") and sys.platform.startswith("linux") and res.get("load", 0) > 0 and res.get("csp") == []:
+        if not res.get("popup") and sys.platform.startswith("linux") and res.get("load", 0) > 0 and res.get("loadMenu", 0) > 0 and res.get("csp") == []:
             # unter xvfb öffnet sich das Menü ohne Mausbedienung nicht verlässlich: Bild lädt, keine CSP-Meldung
             print(f"WARNUNG Termin-Dialog: Kategorien-Menü unter Linux nicht aufgegangen – nur Laden des Häkchens geprüft {res}", flush=True)
             return True, f"WARNUNG: Menü nicht offen – {res}"
-        # unter Windows zeichnet Thunderbird das Häkchen des Menüpunkts selbst (menu-check.svg): dort zählt die Variable am Eintrag
-        icon_ok = len(it) == 5 and (it[2] == url or sys.platform == "win32") and it[3] >= 12 and it[4] != "none"
+        icon_ok = len(it) == 5 and it[2] == 'url("resource://mailcards/icons/menu-check.svg")' and it[3] == 9 and it[4] != "none"
         ok = (len(it) == 5 and it[0] == "Business" and it[1] == url and icon_ok
-              and res.get("load", 0) > 0 and res.get("csp") == [])
+              and res.get("load", 0) > 0 and res.get("loadMenu", 0) > 0 and res.get("csp") == [])
         return ok, f"{res}"
     check("Termin-Dialog: Häkchen der gewählten Kategorie aus halo (--icon-check, resource:) lädt trotz der CSP des Termin-Rahmens und steht am Eintrag",
           event_dialog_category_check, results)
@@ -29767,10 +29907,13 @@ def run_checks(m, version, profile, results):
             if (!sd || !await isOpen(sd)) return null;
             await ruhig(300);
             return [...sd.children].filter(x => x.localName == "menuitem" && vis(x)).map(x => {
-              const b = csOf(x, "::before"), lab = x.querySelector(".menu-text, label") || x, r = x.getBoundingClientRect(), lr = lab.getBoundingClientRect();
-              const shown = b.content != "none" && b.content != "normal" && b.content != '""' && b.display != "none" && b.visibility != "hidden";
-              return { label: x.label, selected: x.getAttribute("selected"), content: b.content, check: shown, w: parseFloat(b.width) || 0,
-                       color: b.color, inRow: shown ? Math.round(lr.left - r.left) : null };
+              const ic = x.querySelector(":scope > .menu-icon"), lab = x.querySelector(".menu-text, label") || x, pr = sd.getBoundingClientRect(), lr = lab.getBoundingClientRect();
+              const b = ic && csOf(ic), ir = ic?.getBoundingClientRect(), vor = csOf(x, "::before");
+              const shown = !!ic && b.content.includes("menu-check.svg") && b.display != "none" && b.visibility == "visible" && ir.width > 0;
+              const px = v => Math.round(v * 10) / 10;
+              // (kein zweites Häkchen als Schriftzeichen davor)
+              return { label: x.label, selected: x.getAttribute("selected"), check: shown, w: shown ? px(ir.width) : 0, left: shown ? px(ir.left - pr.left) : null,
+                       text: px(lr.left - pr.left), zeichen: vor.display != "none" && !["none", "normal", '""'].includes(vor.content) };
             });
           } finally { if (sd) await shutPop(sd); await shutPop(qp); }"""
         op = m.js(CAL_CHECK_JS + open_js)
@@ -29782,7 +29925,9 @@ def run_checks(m, version, profile, results):
         marked = [r["label"] for r in (rows or []) if r["check"]]
         ok = (res.get("menu") == ["", "PT0M", "PT5M", "PT10M", "PT15M", "PT30M", "PT1H", "PT2H", "P1D", "P2D", "—", "CUSTOM"]
               and res.get("alarms") == ["-PT2H"]
-              and marked == ["30 minutes before"] and all(r["w"] > 0 for r in rows if r["check"]))
+              and marked == ["30 minutes before"] and not any(r["zeichen"] for r in rows)
+              and all(abs(r["w"] - 9) <= 0.5 and abs(r["left"] - 14) <= 1 for r in rows if r["check"])
+              and all(abs(r["text"] - 30.5) <= 1 for r in rows))
         return ok, f"{res}"
     check("Schnellfenster: Erinnerungs-Menü None bis 2 days before, Trennlinie, Custom…, Häkchen beim gewählten Eintrag; 2 hours before kommt an", quick_alert_menu, results)
 
@@ -31455,7 +31600,9 @@ def run_checks(m, version, profile, results):
 
     def prefs_menulist():
         # Auswahlliste in den Einstellungen (Darstellung): nur der Eintrag unter der Maus blau, der gewählte nur mit Häkchen
-        # (Thunderbirds In-Content-Stil hinterlegte ihn dauerhaft blau – zwei Balken); Zeilen 24 px, 8 px Innenabstand, Rundung 7 px
+        # (Thunderbirds In-Content-Stil hinterlegte ihn dauerhaft blau – zwei Balken); Zeilen 24 px, Rundung 7 px; Häkchenspalte
+        # der Menüs (Häkchen 9 × 8 px bei 14 px, Text bei 30,5 px vom Listenrand). Am Mac liegt der Text des gewählten Eintrags
+        # genau über dem Feldtext, sonst klappt die Liste bündig mit dem Feldrand auf
         res = m.js(COMPOSE_CHECK_JS + r"""
           // erst weiter, wenn die Seite fertig geladen und die Liste sichtbar ist (eine verborgene Liste öffnet nicht)
           w.openPreferencesTab("paneAppearance");
@@ -31472,8 +31619,9 @@ def run_checks(m, version, profile, results):
               if (p.state == "open" && p != pop) try { p.hidePopup(); } catch {}
             w.focus(); await until(() => Services.focus.activeWindow == w, 3000);
             ml.scrollIntoView({ block: "center" }); t.browser.focus(); ml.focus(); await ruhig(300);
-            const tries = [];
+            const tries = []; let direkt = false;
             for (let i = 0; i < 3 && pop.state != "open"; i++) {
+              direkt = i == 2;
               let shown = false; const on = () => { shown = true; }; pop.addEventListener("popupshown", on, { once: true });
               if (i < 2) ml.openMenu(true); else pop.openPopup(ml, "overlap");
               await until(() => shown || pop.state == "open", 4000); pop.removeEventListener("popupshown", on);
@@ -31486,14 +31634,33 @@ def run_checks(m, version, profile, results):
             for (const c of items) c.removeAttribute("_moz-menuactive");
             other.setAttribute("_moz-menuactive", "true"); await ruhig(200);
             const s = csOf(sel), o = csOf(other);
-            return { sel: [sel.getAttribute("value"), s.backgroundColor, s.color], other: [o.backgroundColor, o.color],
+            const R = e => e.getBoundingClientRect(), px = v => Math.round(v * 10) / 10, pl = R(pop).left, cw = cd.defaultView;
+            const ic = sel.querySelector(":scope > .menu-icon"), is = csOf(ic), textOf = c => [...c.querySelectorAll(".menu-text, .menu-highlightable-text")].map(R).find(r => r.width > 0);
+            const bild = await new Promise(r => { const im = cd.createElementNS("http://www.w3.org/1999/xhtml", "img"); im.onload = () => { const n = [im.naturalWidth, im.naturalHeight]; im.remove(); r(n); };
+              im.onerror = () => { im.remove(); r(null); }; im.src = "resource://mailcards/icons/menu-check.svg"; cd.documentElement.append(im); });
+            // Lage auf dem Bildschirm: Popups sind eigene Fenster
+            const lab = ml.shadowRoot?.querySelector('[part~="label"]'), feldText = lab ? cw.mozInnerScreenX + R(lab).left + (parseFloat(csOf(lab).paddingInlineStart) || 0) + (parseFloat(csOf(lab).textIndent) || 0) : null;
+            const popLinks = pop.getOuterScreenRect().left;
+            return { direkt, haken: { inhalt: is.content, sichtbar: is.display != "none" && is.visibility == "visible", w: px(R(ic).width), h: px(R(ic).height), links: px(R(ic).left - pl) },
+                     zeichen: items.filter(c => { const b = csOf(c, "::before"); return b.display != "none" && !["none", "normal", '""'].includes(b.content); }).length,
+                     andere: items.filter(c => c != sel && (i => i && csOf(i).display != "none" && csOf(i).visibility == "visible" && R(i).width > 0)(c.querySelector(":scope > .menu-icon"))).length,
+                     texte: items.map(c => px(textOf(c).left - pl)), bild, ueber: feldText == null ? null : px(popLinks + textOf(sel).left - pl - feldText),
+                     feld: px(popLinks - cw.mozInnerScreenX - R(ml).left), sel: [sel.getAttribute("value"), s.backgroundColor, s.color], other: [o.backgroundColor, o.color],
                      rows: items.map(c => Math.round(c.getBoundingClientRect().height)), pad: o.paddingInlineStart, radius: o.borderTopLeftRadius,
                      accent: colorOf(cd, "var(--mt-accent)", "backgroundColor"), text: colorOf(cd, "var(--mt-text)") };
           } finally { try { ml.openMenu(false); } catch {} await until(() => pop.state == "closed", 2000); tm.closeTab(t); await ruhig(500); }""")
         ok = (same_color(res["sel"][1], "rgba(0, 0, 0, 0)") and same_color(res["sel"][2], res["text"]) and same_color(res["other"][0], res["accent"])
-              and all(h == 24 for h in res["rows"]) and res["pad"] == "8px" and res["radius"] == "7px")
+              and all(h == 24 for h in res["rows"]) and res["radius"] == "7px")
+        hk, mac = res["haken"], sys.platform == "darwin"
+        ok = (ok and res["pad"] == ("23.5px" if mac else "24.5px") and "menu-check.svg" in hk["inhalt"] and hk["sichtbar"]
+              and abs(hk["w"] - 9) <= 0.5 and abs(hk["h"] - 8) <= 0.5 and abs(hk["links"] - 14) <= 0.5 and res["zeichen"] == 0 and res["andere"] == 0
+              and all(abs(x - 30.5) <= 0.5 for x in res["texte"]) and res["bild"] == [9, 8])
+        if res["direkt"]:  # Notweg über das Popup: die Lage am Feld stammt dann nicht von Thunderbird
+            print(f"WARNUNG Auswahlliste: nur über das Popup selbst aufgegangen, Lage am Feld nicht geprüft {res}", flush=True)
+        else:
+            ok = ok and (res["ueber"] is not None and abs(res["ueber"]) <= 1 if mac else abs(res["feld"]) <= 1)
         return ok, f"{res}"
-    check("Einstellungen: Auswahlliste mit nur einem blauen Balken (gewählter Eintrag nur mit Häkchen), 24-px-Zeilen mit 7 px Rundung", prefs_menulist, results)
+    check("Einstellungen: Auswahlliste mit nur einem blauen Balken (gewählter Eintrag nur mit Häkchen in eigener Spalte), 24-px-Zeilen mit 7 px Rundung, am Mac Text über dem Feldtext, sonst bündig am Feld", prefs_menulist, results)
 
     def uninstall_cleanup():
         # Deinstallieren räumt auf: keine extensions.mailcards.* mehr, von halo.spaces gesetzte Thunderbird-Werte
@@ -39804,8 +39971,8 @@ x
         # Menüs der Add-ons-Verwaltung mit einzelnen Symbolen wie das Vorbild (Kontextmenü einer Liste mit nur einem
         # Eintrag mit Symbol): keine eigene Symbolspalte, das Symbol (14 px, Feld 2 px vor der Kante) beginnt mit seinem
         # Zeichen an der Textkante der übrigen Einträge, sein Text rückt um Feld und 8 px Luft nach rechts; Symbol in
-        # Textfarbe, markiert in der Schriftfarbe der Markierung; das Häkchen eines eingeschalteten Eintrags (Zahnrad-Menü)
-        # steht links im Rand, sein Text an der Kante. „Remove“ steht im Menü „…“ wie im Vorbild zuletzt nach einer
+        # Textfarbe, markiert in der Schriftfarbe der Markierung; das Zahnrad-Menü hat einen Eintrag zum Anhaken und damit die
+        # Häkchenspalte (Häkchen 9 × 8 px bei 14 px, alle Texte bei 30,5 px). „Remove“ steht im Menü „…“ wie im Vorbild zuletzt nach einer
         # Trennlinie (Preferences/Manage oben) mit dem halo-Papierkorb als Linie (Zeichen bis zum Text 10 px wie die
         # Vorlage); Rand und Schatten des Menüs wie die Menüs des Systems (--mt-menu-shadow)
         res = m.js(r'''
@@ -39881,14 +40048,14 @@ x
             for i in mn["items"]:
                 ic = i["icon"]
                 if not ic or ic["check"]:
-                    # Text an der gemeinsamen Kante (Menürand 5 + 10 px), Häkchen 9 px davor im Rand
-                    if i["text"] != edge or (ic and (ic["size"] != 9 or ic["left"] + 9 + 1 != edge or not i["hov"])):
+                    # Text an der gemeinsamen Kante, Häkchen 9 px breit, 14 px vom Menürand
+                    if i["text"] != edge or (ic and (ic["size"] != 9 or ic["left"] != 14 or not i["hov"])):
                         return False
                 # Feld 14 px 2 px vor der Kante, Text 8 px danach; Papierkorb: Zeichen (2,2 px eingerückt) an der Kante,
                 # vom Zeichen bis zum Text 10 px wie die Vorlage
                 elif not (ic["left"] == edge - 2 and ic["size"] == 14 and ic["gap"] == 8 and i["text"] == edge + 20 and ic["fill"] and i["hov"]):
                     return False
-            return edge == 15 and mn["shadowOk"] and mn["radius"] == "12px"
+            return edge == (30.5 if mn["name"] == "zahnrad" else 15) and mn["shadowOk"] and mn["radius"] == "12px"
         def remove_ok(mn):
             # Remove zuletzt, davor eine Trennlinie, Preferences/Manage (falls sichtbar) oben; halo-Papierkorb als Linie
             seq = mn["seq"] if mn else []

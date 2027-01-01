@@ -26,7 +26,7 @@ const alsVorlage = async win => {
 
 function werkstatt() {
   const { SendLater, UndoSend, context } = lade({ prefs: { "extensions.mailcards.undoSend": 10 } });
-  Object.assign(context, { setTimeout, clearTimeout });
+  Object.assign(context, { setTimeout, clearTimeout, Components: { isSuccessCode: s => !(s & 0x80000000) } });
   context.Ci.nsIMsgCompDeliverMode = MODUS;
   context.Ci.nsIMsgCompType = { New: 0, Draft: 9, Template: 10, EditAsNew: 15 };
   context.Services.io.offline = false;
@@ -65,7 +65,9 @@ function werkstatt() {
       setTimeout: () => 1, clearTimeout() {}, focus() {},
       addEventListener: (art, f) => horcher.set(art, [...(horcher.get(art) || []), f]),
       removeEventListener: (art, f) => horcher.set(art, (horcher.get(art) || []).filter(x => x != f)),
+      zuhoerer: [],
       gMsgCompose: {
+        RegisterStateListener: z => win.zuhoerer.push(z), UnregisterStateListener: z => win.zuhoerer.splice(win.zuhoerer.indexOf(z), 1),
         type: typ, savedFolderURI: "entwuerfe", bodyModified: false,
         compFields: { draftId: `entwurf#${id}`, messageId: `<${id}@x>`, setHeader: (k, v) => kopf.set(k.toLowerCase(), v), deleteHeader: k => kopf.delete(k.toLowerCase()) },
       },
@@ -77,14 +79,34 @@ function werkstatt() {
         const fassung = { text: win.text, kopf: kopf.get(KOPF) ?? null };
         if (modus == MODUS.SaveAsDraft || modus == MODUS.AutoSaveAsDraft || modus == MODUS.SaveAsTemplate) {
           if (modus == MODUS.SaveAsTemplate) {
-            win.vorlagen.push(fassung);
             win.gSaveOperationInProgress = true;
-            setTimeout(() => {
-              const felder = win.gMsgCompose.compFields;
-              win.gSaveOperationInProgress = win.gContentChanged = win.gMsgCompose.bodyModified = false;
+            const felder = win.gMsgCompose.compFields;
+            const melden = (was, wert) => [...win.zuhoerer].forEach(z => z[was](wert));
+            if (win.vorlagePanne == "sofort") {
+              win.gSaveOperationInProgress = false;
+              melden("ComposeProcessDone", 0x80004005); // (sendMsg lehnt ab, kein „aftersave“)
+              return;
+            }
+            if (win.nachholen) {
+              win.gSaveOperationInProgress = false; // zweiter Versuch geglückt: Fortschritt schon vor onStopCopy beendet
+            }
+            setTimeout(async () => {
+              win.gSaveOperationInProgress = false;
+              if (win.vorlagePanne) {
+                melden("ComposeProcessDone", 0x80004005);
+                return;
+              }
+              win.vorlagen.push(fassung);
+              win.gContentChanged = win.gMsgCompose.bodyModified = false;
+              melden("ComposeProcessDone", 0);
+              // Rückmeldung „gespeichert“ (DisplaySaveFolderDlg): ein Dialog, die Ereignisse laufen währenddessen weiter
+              await win.meldung?.();
+              melden("SaveInFolderDone", "vorlagen");
               felder.draftId && win.geloescht.push(felder.draftId);
               felder.draftId = felder.templateId = `vorlage#${win.vorlagen.length}`;
-            }, 5);
+              win.nachSichern?.();
+            }, win.nachholen ? 30 : 5);
+            melde("aftersave");
             return;
           }
           win.entwuerfe.push(fassung);
@@ -239,6 +261,59 @@ test("Entwurf aus einer früheren Fassung (ohne Auftrag) als Vorlage gesichert: 
   assert.deepEqual([win.gMsgCompose.compFields.draftId, SendLater.openDrafts().has("entwurf#a")], ["", true]); // mitten im Sichern
   await fertig;
   assert.deepEqual([[...SendLater.openDrafts()], win.geloescht], [["entwurf#a"], []]);
+});
+
+test("Geplante Mail als Vorlage gesichert: solange Thunderbirds Meldung „gespeichert“ offen ist oder das Sichern erst im zweiten Versuch glückt, bleibt der geplante Entwurf geschützt", async () => {
+  for (const lage of ["Meldung", "zweiter Versuch", "beides"]) {
+    const { SendLater, context, oeffne } = werkstatt();
+    const { win } = await oeffne("a");
+    context.Services.wm.getEnumerator = () => [win];
+    win.nachholen = lage != "Meldung";
+    if (lage != "zweiter Versuch") {
+      win.meldung = () => new Promise(f => setTimeout(f, 120));
+    }
+    await win.GenericSendMessage(MODUS.SaveAsTemplate);
+    assert.ok(SendLater.openDrafts().has("entwurf#a"), lage);
+    await new Promise(f => setTimeout(f, 200)); // Thunderbirds Ende des Sicherns sicher vorbei
+    assert.deepEqual([win.geloescht, win.gMsgCompose.compFields.draftId, win.zuhoerer.length], [[], "entwurf#a", 0], lage);
+  }
+});
+
+test("Geplante Mail als Vorlage gesichert, im selben Augenblick gespeichert oder gesendet: beides wartet auf das Ende und trifft den geplanten Entwurf, nie die neue Vorlage", async () => {
+  for (const modus of [MODUS.SaveAsDraft, MODUS.Now]) {
+    const { UndoSend, auftraege, oeffne } = werkstatt();
+    UndoSend.delay = () => 0;
+    const { win } = await oeffne("a");
+    const ziele = [], echt = win.CompleteGenericSendMessage;
+    win.CompleteGenericSendMessage = m => {
+      m == MODUS.SaveAsTemplate || ziele.push(win.gMsgCompose.compFields.draftId); // diesen Entwurf ersetzt oder löscht Thunderbird
+      return echt(m);
+    };
+    let zweites;
+    win.nachSichern = () => { zweites = win.GenericSendMessage(modus); };
+    await alsVorlage(win);
+    await zweites;
+    await pause();
+    assert.deepEqual([ziele, win.geloescht, win.vorlagen.length], [["entwurf#a"], [], 1], String(modus));
+    assert.deepEqual([win.gesendet.length, auftraege.size], modus == MODUS.Now ? [1, 0] : [0, 1], String(modus));
+  }
+});
+
+test("Geplante Mail, Sichern als Vorlage scheitert oder wird abgebrochen: der Entwurf bleibt zugeordnet, danach lässt sie sich speichern und senden", async () => {
+  for (const art of ["sofort", "später", "abgebrochen"]) {
+    const { UndoSend, auftraege, oeffne } = werkstatt();
+    UndoSend.delay = () => 0;
+    const { win } = await oeffne("a");
+    win.tippe("neu");
+    win[art == "abgebrochen" ? "panne" : "vorlagePanne"] = art;
+    await win.GenericSendMessage(MODUS.SaveAsTemplate);
+    assert.deepEqual([win.gMsgCompose.compFields.draftId, win.vorlagen.length, win.gContentChanged, win.zuhoerer.length], ["entwurf#a", 0, true, 0], art);
+    win.panne = win.vorlagePanne = "";
+    await win.GenericSendMessage(MODUS.SaveAsDraft);
+    await win.GenericSendMessage(MODUS.Now);
+    await pause();
+    assert.deepEqual([win.entwuerfe.length, win.gesendet.map(g => g.text), auftraege.size], [1, ["neu"], 0], art);
+  }
 });
 
 test("Geplante Mail, Sichern scheitert: die alte Fassung gilt trotzdem als veraltet, Schließen plant den Text im Fenster neu", async () => {

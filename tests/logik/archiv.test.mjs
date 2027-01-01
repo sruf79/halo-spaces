@@ -182,6 +182,75 @@ test("Archiv: nur bei IMAP bestätigt das Laden des Ordners den Stand vom Server
   assert.equal(A.reasonText(v.reason), "server state not confirmed");
 });
 
+// POP3-Konten wie in Thunderbird: getNewMessages eines Sammelkontos meldet am Ende immer Erfolg, auch wenn ein Abruf
+// scheiterte (Pop3IncomingServer.downloadMailFromServers); ein Konto allein meldet sein eigenes Ergebnis
+function popKonten(ziele, status = 0) {
+  const { ArchiveAccount: A, PstImport, context } = lade();
+  context.Components = { isSuccessCode: c => c >= 0 };
+  A.timers = () => ({ setTimeout: globalThis.setTimeout, clearTimeout: globalThis.clearTimeout });
+  const abrufe = [];
+  const servers = Object.entries(ziele).map(([key, ziel]) => {
+    const inbox = { name: "Inbox", prettyName: "Inbox", URI: `mailbox://${key}/Inbox`, flags: 0, subFolders: [], getFlag: () => false,
+      getTotalMessages: () => 2, msgDatabase: { enumerateMessages: () => [{ messageId: "b-1", flags: 0 }, { messageId: "b-2", flags: 0 }] } };
+    const server = { key, type: "pop3", prettyName: key, deferredToAccount: ziel, QueryInterface: () => server,
+      rootFolder: { subFolders: [inbox], getFolderWithFlags: () => inbox },
+      getNewMessages(folder, win, listener) {
+        abrufe.push(key);
+        const sammel = Object.values(ziele).includes(key);
+        listener.OnStopRunningUrl(null, sammel ? 0 : status);
+      } };
+    return server;
+  });
+  context.MailServices = { accounts: { allServers: servers, findAccountForServer: s => ({ key: s.key }) } };
+  context.Services.io.offline = false;
+  A.SKIP = 1;
+  A.targetName = s => `${s.prettyName} (Archive)`;
+  const ziel = { name: "Inbox", URI: "mailbox://lokal/Inbox", subFolders: [], liste: [] };
+  ziel.msgDatabase = { enumerateMessages: () => [...ziel.liste] };
+  A.child = async () => ziel;
+  A.copy = async (src, hdrs) => {
+    ziel.liste.push(...hdrs);
+    return true;
+  };
+  A.runExtras = async () => {};
+  PstImport.localRoot = () => ({});
+  return { A, abrufe, server: key => servers.find(s => s.key == key) };
+}
+
+test("Archiv: POP3 – Thunderbirds Erfolgsmeldung zählt nur bei einem Konto für sich, nicht bei Sammelkonto oder umgeleitetem Konto", async () => {
+  const allein = popKonten({ A: "", B: "", C: "B" });
+  assert.equal(await allein.A.fetchPop(allein.server("A"), null), "yes");
+  assert.equal(await allein.A.fetchPop(allein.server("B"), null), "unconfirmed"); // C legt in B ab
+  assert.equal(await allein.A.fetchPop(allein.server("C"), null), "unconfirmed"); // eigene Mails liegen in B
+  eq(allein.abrufe, ["A", "B", "C"]); // je genau ein Abruf, nie wiederholt
+  // ein gemeldeter Fehler bleibt ein Fehler
+  const fehler = popKonten({ A: "" }, -1);
+  assert.equal(await fehler.A.fetchPop(fehler.server("A"), null), "no");
+  // Umleitung nicht lesbar: im Zweifel nicht bestätigt
+  const unklar = popKonten({ A: "", B: "" });
+  Object.defineProperty(unklar.server("B"), "deferredToAccount", { get() { throw new Error("nicht lesbar"); } });
+  assert.equal(await unklar.A.fetchPop(unklar.server("A"), null), "unconfirmed");
+});
+
+test("Archiv: POP3-Sammelkonto – die vorhandenen Mails werden kopiert, aber kein „✓“ und der Abschluss ist unvollständig", async () => {
+  const lauf = async ziele => {
+    const { A, server } = popKonten(ziele);
+    const sv = server("A");
+    const job = await A.run(sv, null);
+    return { job, ende: A.summary(job, A.plan(sv).map(p => ({ URI: p.folder.URI, name: p.name })), "12:00") };
+  };
+  const { job, ende } = await lauf({ A: "", B: "A" });
+  assert.equal(job.copied, 2);
+  assert.equal(job.results[0].ok, false);
+  assert.equal(job.results[0].reason, "not-refreshed");
+  assert.equal(ende.ok, false);
+  assert.match(ende.lines.join(" "), /Archived incompletely.*server state not confirmed/);
+  // Gegenprobe: dasselbe Konto ohne Umleitung bekommt „✓“
+  const allein = await lauf({ A: "", B: "" });
+  assert.equal(allein.job.results[0].ok, true);
+  assert.equal(allein.ende.ok, true);
+});
+
 test("Archiv: unvollständig geladene Mails (Merkmal Partial) und zu kleine Kopien werden gezählt", () => {
   const { ArchiveAccount: A } = lade();
   const P = 0x400;

@@ -1295,7 +1295,14 @@ class EnhancerMailliste {
         }
         // Antworten und Weiterleiten nie auf einen Entwurf
         const card = CONV_CMDS.has(command) && answerCard(command);
-        return card ? !(ANSWER_CMDS.has(command) && isDraft(card.__mcHdr)) : isOn.call(this, command, ...rest);
+        if (!card) {
+          return isOn.call(this, command, ...rest);
+        }
+        if (ANSWER_CMDS.has(command) && isDraft(card.__mcHdr)) {
+          return false;
+        }
+        const fits = answerFits(command, card);
+        return fits ?? command != "cmd_replyGroup";
       };
       cc.doCommand = function (command, ...rest) {
         // Doppelklick und Eingabetaste in der Liste öffnen bzw. bearbeiten die Zeile (auch einen Entwurf), nie
@@ -1317,7 +1324,7 @@ class EnhancerMailliste {
         }
         const card = CONV_CMDS.has(command) && answerCard(command);
         if (card) {
-          return self.cardAction({}, card, command);
+          return answerFits(command, card) === false ? undefined : self.cardAction({}, card, command, rest[0]);
         }
         return READ_CMDS.has(command) && conv.userReads ? conv.userReads(() => doIt.call(this, command, ...rest)) : doIt.call(this, command, ...rest);
       };
@@ -1373,7 +1380,10 @@ class EnhancerMailliste {
         hdrs,
       });
     };
-    const listTarget = () => menuCard() || (conv.thread || conv.copies ? conv.threadTarget() : null);
+    // „Antwort an Liste“: die umrandete Karte; ohne Rahmen nur beim zugeklappten Faden die neueste. Ein Kontextmenü
+    // der Liste auf einer nicht gewählten Zeile bleibt bei Thunderbird
+    const listTarget = () => menuCard() || (win.mailContextMenu?.selectionIsOverridden ? null
+      : conv.thread || conv.copies || conv.box?.querySelector(".mc-conv-card.mc-selected") ? conv.threadTarget() : null);
     // Befehle und Rechtsklick-Menü auf die Karten lenken; Antworten und Weiterleiten auf die
     // angeklickte bzw. neueste Karte
     const cards = this.hookCardCommands(win, conv, {
@@ -1394,7 +1404,7 @@ class EnhancerMailliste {
     // auf die angeklickte bzw. neueste Karte lenken (Board Qywmk)
     // (Karten verschwinden samt Mailansicht: nur Thunderbirds eigene Ansicht bekommt einen Restorer)
     const hookMessageWindow = (cw, restore = true) => cards.hookController(cw?.commandController,
-      command => command != "cmd_replylist" && (menuCard() || conv.threadTarget()), restore);
+      command => command == "cmd_replylist" ? listTarget() : menuCard() || conv.threadTarget(), restore);
     conv.onCardWindow = cw => hookMessageWindow(cw, false);
     const one = pane.displayMessage, many = pane.displayMessages;
     // Thunderbird leert die Leseansicht auch ohne displayMessage (Ordnerwechsel:
@@ -1707,7 +1717,17 @@ class EnhancerMailliste {
     if (!conv.cardsSelectable) {
       log("conversation window: no command redirect, cards not selectable");
     }
-    conv.onCardWindow = cw => cards.hookController(cw.commandController, answerCard, false);
+    // Fokus in einer Karte (nach Klick hinein): Kürzel und Menü nehmen deren Befehle. Auch dort gilt die umrandete
+    // Karte, ohne Rahmen die geöffnete Mail, wie bei den Knöpfen oben; Alt+↓/↑ und Esc bewegen den Fokus nicht
+    // (ist es die Karte selbst, bleibt es bei Thunderbird)
+    const focusTarget = cw => {
+      const list = conv.box?.isConnected ? [...conv.box.querySelectorAll(".mc-conv-card")] : [];
+      const opened = conv.selectedHdr;
+      const card = cards.menuCard() || list.find(c => c.classList.contains("mc-selected")) ||
+        (opened?.folder ? list.find(c => sameMail(c.__mcHdr, opened)) || { __mcHdr: opened } : null);
+      return card && !isDraft(card.__mcHdr) && card.querySelector?.(".mc-conv-browser")?.contentWindow == cw ? null : card;
+    };
+    conv.onCardWindow = cw => cards.hookController(cw.commandController, () => focusTarget(cw), false);
     // über wrapFn: das Abschalten ohne Neustart bringt Thunderbirds displayMessage in jeder Reihenfolge zurück, auch
     // unter oder über der Hülle der Einladungsleiste (hookImipReset); eine fremde Hülle obenauf bleibt
     const { outer: wrapped, restore } = wrapFn(mwin, "displayMessage", orig => function (uri, ...rest) {

@@ -317,6 +317,21 @@ function archiveErrorId(result, folderMissing) {
   return folderMissing !== undefined && result === folderMissing ? "archive-folder-missing" : "archive-message-error";
 }
 
+// Markierter Text in der Mailansicht einer Karte zum Zitieren (Promise), wie Thunderbirds _composeMsgByType;
+// null: Einstellung aus oder nicht abfragbar
+function cardSelection(view) {
+  try {
+    const browser = view.getMessagePaneBrowser?.();
+    if (!browser || browser.isRemoteBrowser || !Services.prefs.getBoolPref("mailnews.reply_quoting_selection", false)) {
+      return null;
+    }
+    return browser.browsingContext.currentWindowGlobal.getActor("MailMessage").sendQuery("MailMessage:GetSelectionForQuoting");
+  } catch (e) {
+    debugLog("card selection", String(e).slice(0, 120));
+    return null;
+  }
+}
+
 // Steht die Umleitung der Mailbefehle auf Karten? Nur mit Thunderbirds
 // Befehlsverteiler der Mailansicht (commandController mit doCommand und
 // isCommandEnabled); sonst darf keine Karte Rahmen oder Kontextmenü-Ziel
@@ -2578,7 +2593,7 @@ class EnhancerMailkarten {
         event.stopPropagation();
         try {
           if (card) {
-            this.cardAction(win, card, command);
+            this.cardAction(win, card, command, event);
           } else {
             win.commandController?.doCommand(command, event);
           }
@@ -2627,8 +2642,9 @@ class EnhancerMailkarten {
 
   // Kapsel in einer Karte der Konversation: Antworten, Allen antworten und
   // Weiterleiten öffnen das Verfassen-Fenster für genau diese Mail; Löschen
-  // legt nur sie in den Papierkorb (mit Rückgängig) und nimmt die Karte weg
-  cardAction(win, card, command) {
+  // legt nur sie in den Papierkorb (mit Rückgängig) und nimmt die Karte weg. event: Umschalttaste beim Antworten
+  // nimmt das andere Format (Text statt HTML)
+  cardAction(win, card, command, event) {
     const hdr = win.gMessage || card.__mcHdr;
     if (!hdr?.folder || (ANSWER_CMDS.has(command) && isDraft(hdr))) {
       return;
@@ -2662,13 +2678,26 @@ class EnhancerMailkarten {
       : command == "cmd_replyall" ? T.ReplyAll
       : command == "cmd_editAsNew" ? T.EditAsNew
       : command == "cmd_redirect" ? T.Redirect
+      : command == "cmd_replyGroup" ? T.ReplyToGroup
       : command == "cmd_replylist" ? T.ReplyToList
       : command == "cmd_forwardInline" ? T.ForwardInline
       : command == "cmd_forwardAttachment" ? T.ForwardAsAttachment
       : Services.prefs.getIntPref("mail.forward_message_mode", 2) == 0 ? T.ForwardAsAttachment : T.ForwardInline;
+    const format = event?.shiftKey ? Ci.nsIMsgCompFormat.OppositeOfDefault : Ci.nsIMsgCompFormat.Default;
     // wie Thunderbirds eigene Knöpfe (Identität, Rückfrage bei „no-reply“ …)
     if (typeof top?.ComposeMessage == "function") {
-      top.ComposeMessage(type, Ci.nsIMsgCompFormat.Default, hdr.folder, [uri]);
+      const view = card.querySelector?.(".mc-conv-browser")?.contentWindow;
+      const open = selection => top.ComposeMessage(type, format, hdr.folder, [uri], selection, !!view?.autodetectCharset);
+      // markierter Text der Karte: nur ihn zitieren (Thunderbird, _composeMsgByType); ohne Auskunft die ganze Mail
+      const quote = view?.gMessage && sameMail(view.gMessage, hdr) ? cardSelection(view) : null;
+      if (quote) {
+        quote.then(open, e => {
+          log("card selection error", e);
+          open();
+        });
+      } else {
+        open();
+      }
     } else {
       // ohne Hauptfenster die Identität der Mail selbst mitgeben, sonst
       // nähme das Verfassen-Fenster das Standardkonto
@@ -2679,7 +2708,7 @@ class EnhancerMailkarten {
       } catch (e) {
         debugLog("card action identity", String(e).slice(0, 120));
       }
-      MailServices.compose.OpenComposeWindow(null, hdr, uri, type, Ci.nsIMsgCompFormat.Default, identity || null, null, userAction(msgWindow));
+      MailServices.compose.OpenComposeWindow(null, hdr, uri, type, format, identity || null, null, userAction(msgWindow));
     }
   }
 

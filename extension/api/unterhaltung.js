@@ -45,8 +45,22 @@ function isDraft(hdr) {
 }
 
 // Befehle, die eine Mail beantworten oder an andere weitergeben – auf einen Entwurf gehen sie nie
-const ANSWER_CMDS = new Set(["cmd_reply", "cmd_replySender", "cmd_replyall", "cmd_replylist", "cmd_forward", "cmd_forwardInline",
-  "cmd_forwardAttachment", "cmd_redirect"]);
+const ANSWER_CMDS = new Set(["cmd_reply", "cmd_replySender", "cmd_replyall", "cmd_replyGroup", "cmd_replylist", "cmd_forward",
+  "cmd_forwardInline", "cmd_forwardAttachment", "cmd_redirect"]);
+
+// Passt „Antwort an Newsgroup“ bzw. „Antwort an Liste“ zur Mail der Karte (wie Thunderbirds isCommandEnabled: Ordner
+// einer Newsgroup oder Kopf Newsgroups; Kopf List-Post)? undefined: Köpfe der Karte noch nicht geladen; andere
+// Befehle passen immer
+function answerFits(command, card) {
+  if (command != "cmd_replyGroup" && command != "cmd_replylist") {
+    return true;
+  }
+  if (command == "cmd_replyGroup" && card.__mcHdr?.folder?.flags & Ci.nsMsgFolderFlags.Newsgroup) {
+    return true;
+  }
+  const headers = card.querySelector?.(".mc-conv-browser")?.contentWindow?.currentHeaderData;
+  return headers && Object.keys(headers).length ? !!headers[command == "cmd_replyGroup" ? "newsgroups" : "list-post"] : undefined;
+}
 
 // Ziel von Antworten und Weiterleiten in der Konversation: die angeklickte
 // Karte, sonst die neueste Mail, die kein Entwurf ist (beim Öffnen ist keine

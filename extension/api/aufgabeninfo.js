@@ -637,6 +637,81 @@ function saveTaskChange(win, task, change) {
   });
 }
 
+// Löschen über dieselbe Reihe und auf frischem Stand: eine Änderung, die noch gespeichert wird, brächte die Aufgabe
+// sonst zurück oder ginge mit dem alten Stand der Serie verloren. tasks: eine Aufgabe oder Vorkommen derselben Serie;
+// whole: ganz löschen, sonst nur diese Vorkommen. Ergebnis false: inzwischen eine einzelne Aufgabe, sie bleibt
+async function deleteTaskQueued(win, tasks, whole, extResponse = null) {
+  const commit = win.doTransaction, [task] = tasks;
+  let kept = false;
+  await queueTaskSave(task.id, task.calendar, async (calendar, waited) => {
+    let parent, states = tasks;
+    try {
+      parent = await calendar.getItem(task.id);
+      if (!whole) {
+        states = await Promise.all(tasks.map(t => currentTaskState(t, calendar)));
+      }
+    } catch (e) {
+      // (nicht lesbar: wie in saveTaskChange)
+      if (waited) {
+        throw e;
+      }
+      log("task fresh state error", e);
+      parent = task.parentItem || task;
+    }
+    if (!parent) {
+      return; // schon gelöscht
+    }
+    if (whole) {
+      await commit("delete", parent, parent.calendar, null, null, extResponse);
+      return;
+    }
+    const found = states.filter(Boolean), occurrences = found.filter(t => t.parentItem && t.parentItem != t);
+    kept = found.length > occurrences.length;
+    if (occurrences.length) {
+      const next = parent.clone();
+      occurrences.forEach(t => next.recurrenceInfo.removeOccurrenceAt(t.recurrenceId));
+      await commit("modify", next, next.calendar, parent, null, extResponse);
+    }
+  });
+  return !kept;
+}
+
+// Aufgaben im Hauptfenster löschen (Entf, Kontextmenü, „…“, Ausschneiden): Rückfragen und Umfang wie Thunderbirds
+// deleteOccurrences (calendar-views-utils.js), gelöscht wird über die Speicher-Reihe. Abbrechen löscht nichts
+async function deleteTasks(win, items, useParent, noConfirm, extResponse = null) {
+  const { cal } = ChromeUtils.importESModule("resource:///modules/calendar/calUtils.sys.mjs");
+  if (!cal.window.promptDeleteItems(items)) {
+    return;
+  }
+  const jobs = new Map();
+  let answer = noConfirm ? 1 : 0; // 1 nur diese, 3 alle; gilt für die ganze Auswahl
+  for (const item of items.filter(t => cal.acl.isCalendarWritable(t.calendar))) {
+    const key = `${item.calendar.id}:${item.id}`;
+    const job = jobs.get(key) || { tasks: [], whole: useParent || item.parentItem == item || win.countOccurrences?.(item) == 1 };
+    if (!job.whole && !answer) {
+      answer = win.promptOccurrenceModification(item, false, "delete")[2];
+      if (!answer) {
+        return;
+      }
+    }
+    job.whole ||= answer == 3;
+    job.tasks.push(item);
+    jobs.set(key, job);
+  }
+  const batch = jobs.size > 1;
+  batch && win.startBatchTransaction?.();
+  try {
+    const ext = extResponse || { responseMode: Ci.calIItipItem.USER };
+    for (const r of await Promise.allSettled([...jobs.values()].map(j => deleteTaskQueued(win, j.tasks, j.whole, ext)))) {
+      if (r.status == "rejected") {
+        log("task delete error", r.reason);
+      }
+    }
+  } finally {
+    batch && win.endBatchTransaction?.();
+  }
+}
+
 // Erinnerung am Inhalt wiedererkennen (Aktion, Bezug, Abstand bzw. fester Zeitpunkt)
 const alarmKey = a => [a.action, a.related, a.offset ? a.offset.inSeconds : a.alarmDate?.icalString].join("|");
 
@@ -1076,6 +1151,9 @@ function hookTaskInfo(win, restorers, solo = null) {
     }
     return editing;
   };
+  // Eine nach einem Fehler offen gebliebene Notiz hat keinen Fokus, ihr fehlt also das Verlassen: vor der nächsten Eingabe
+  // speichern, sonst bliebe sie offen und nähme später den Text einer anderen Aufgabe auf
+  const leaveNote = () => editing?.ndoc && editOpen()?.flush();
   // nach dem Ende einer Eingabe: aufgeschobenen Stand zeigen (hat das eigene Speichern
   // schon neu gezeichnet, ist pending wieder aus)
   const settle = async job => {
@@ -1249,6 +1327,7 @@ function hookTaskInfo(win, restorers, solo = null) {
     };
     const entry = { input, hashId: tree.currentTask?.hashId, alive: () => !done && input.isConnected, flush: () => finish(true) };
     if (track) {
+      leaveNote();
       editing = entry;
     }
     input.addEventListener("keydown", event => {
@@ -1377,6 +1456,7 @@ function hookTaskInfo(win, restorers, solo = null) {
         refocus();
       };
       // (auch das offene Datum bleibt stehen, wenn inzwischen eine vorige Änderung gespeichert ist)
+      leaveNote();
       editing = { input: wrap, hashId: item.hashId, alive: () => !done && wrap.isConnected, flush: () => finish(true) };
       wrap.addEventListener("keydown", event => {
         if (event.key == "Enter") {
@@ -1633,6 +1713,9 @@ function hookTaskInfo(win, restorers, solo = null) {
   noteBar.setAttribute("role", "toolbar");
   noteBar.hidden = true;
   let noteBusy = false;
+  // Notiz nicht gespeichert (Server lehnt ab): { hashId, inner } mit dem zuletzt gespeicherten Inhalt. Daran misst sich,
+  // ob etwas zu speichern ist, sonst gälte das sichtbare Getippte beim nächsten Verlassen als unverändert
+  let noteUnsaved = null;
   const FORMATS = [["bold", "Bold"], ["italic", "Italic"], ["underline", "Underline"],
     ["insertUnorderedList", "Bulleted List"], ["insertOrderedList", "Numbered List"], ["createLink", "Link"]];
   for (const [cmd, label] of FORMATS) {
@@ -1741,20 +1824,35 @@ function hookTaskInfo(win, restorers, solo = null) {
       ndoc.designMode = "off";
       noteBar.hidden = true;
       doc.documentElement.removeAttribute("mc-task-note-edit");
-      if (snap.inner == before) {
+      const base = noteUnsaved?.hashId == item.hashId ? noteUnsaved.inner : before;
+      if (snap.inner == base) {
         place();
         settle(null);
         return;
       }
       const { text } = snap;
       const html = snap.formatted ? snap.inner : null;
-      settle(save(it => {
+      const job = save(it => {
         if (html && (text.trim() || snap.image)) { // (ein Bild ohne Text ist keine leere Notiz)
           it.descriptionHTML = html;
         } else {
           it.descriptionText = text;
         }
-      }, null, { target: item }));
+      }, null, { target: item });
+      job.then(() => {
+        if (noteUnsaved?.hashId == item.hashId) {
+          noteUnsaved = null;
+        }
+      }, () => {
+        // (wie beim Titel: das Getippte bleibt offen, Verlassen oder Wechsel der Aufgabe versucht es noch einmal)
+        if (noteBar.isConnected && !closing && frame.contentDocument == ndoc && tree.currentTask?.hashId == item.hashId) {
+          noteUnsaved = { hashId: item.hashId, inner: base };
+          if (!editOpen()) {
+            onNoteClick(null);
+          }
+        }
+      });
+      settle(job);
     };
     const onBlur = () => {
       const snap = snapNow();
@@ -1860,25 +1958,13 @@ function hookTaskInfo(win, restorers, solo = null) {
         if (parent && parent != item) {
           const scope = askOccurrence(item, "delete");
           if (scope == "occurrence") {
-            // (über die Speicher-Reihe, auf frischem Stand: eine Änderung, die noch gespeichert wird, geht nicht verloren)
-            let single = false;
-            await saveTaskChange(win, item, cur => {
-              const old = cur?.parentItem;
-              single = !!cur && (!old || old == cur); // inzwischen eine einzelne Aufgabe: sie bleibt
-              if (!cur || single) {
-                return null;
-              }
-              const next = old.clone();
-              next.recurrenceInfo.removeOccurrenceAt(cur.recurrenceId);
-              return { item: next, old, calendar: next.calendar };
-            });
-            single ? solo.reshow?.() : solo.close();
+            await deleteTaskQueued(win, [item], false) ? solo.close() : solo.reshow?.();
           } else if (scope == "series") {
-            await win.doTransaction("delete", parent, parent.calendar, null, null);
+            await deleteTaskQueued(win, [item], true);
           }
           return;
         }
-        await win.doTransaction("delete", item, item.calendar, null, null);
+        await deleteTaskQueued(win, [item], true);
       } catch (e) {
         log("task delete error", e);
       }
@@ -1973,6 +2059,9 @@ function hookTaskInfo(win, restorers, solo = null) {
   });
   const orig = view.onSelect;
   const refresh = () => {
+    if (!editOpen()) {
+      noteUnsaved = null; // (neu gezeichnet: die Notiz zeigt wieder den gespeicherten Stand)
+    }
     try {
       render();
       win.requestAnimationFrame(() => {

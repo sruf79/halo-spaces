@@ -110,8 +110,9 @@ function kalender(id = "a") {
 
 // Details mit gewählter Aufgabe; solo: eigenes Fenster der Aufgabe
 function details(gewaehlt, { solo = false, antwort = 1 } = {}) {
-  const r = { tx: [], gefragt: 0, zu: 0, halt: null, lehnt: false, antwort, datum: null };
+  const r = { tx: [], gefragt: 0, zu: 0, halt: null, lehnt: false, antwort, datum: null, ja: true };
   const { context } = lade();
+  r.context = context;
   const win = (r.win = fenster({ getComputedStyle: () => ({ boxSizing: "content-box" }), requestAnimationFrame: () => 0 }));
   const doc = win.document;
   const xul = doc.createXULElement;
@@ -169,7 +170,7 @@ function details(gewaehlt, { solo = false, antwort = 1 } = {}) {
   const schreibbar = c => !c.fest;
   const cal = { acl: { isCalendarWritable: schreibbar, userCanModifyItem: t => schreibbar(t.calendar) },
     createDateTime: () => new Zeit(), createDuration: () => ({}), category: { fromPrefs: () => ["Arbeit", "Privat"] },
-    manager: { getCalendars: () => [gewaehlt.calendar] },
+    manager: { getCalendars: () => [gewaehlt.calendar] }, window: { promptDeleteItems: () => r.ja },
     dtz: { defaultTimezone: ZONE, floating: ZONE, UTC: ZONE, now: () => new Zeit(2026, 11, 10, 9, 20), dateTimeToJsDate: d => new Date(d.ms) } };
   context.ChromeUtils.importESModule = () => ({ cal, CalAlarm: class {} });
   Object.assign(context.Ci, { calIAlarm: { ALARM_RELATED_START: START, ALARM_RELATED_END: ENDE } });
@@ -488,6 +489,86 @@ test("Notiz: bleibt nur ein Bild ohne Text übrig, bleibt das Bild", async () =>
   assert.equal(d.frisch().notiz.html, "<img src=\"cid:1\">");
 });
 
+test("Notiz: lehnt der Server ab, speichert erneutes Verlassen das Getippte; danach gilt es als gespeichert", async () => {
+  const k = kalender(), d = details(k.lege({ notiz: { text: "2 Liter", html: null } }));
+  const verlasse = async () => {
+    d.verlasseNotiz();
+    d.win.weiter(0);
+    await ruhe();
+  };
+  d.lehnt = true;
+  d.notiz("3 Liter");
+  await verlasse();
+  await verlasse(); // (auch ein zweiter Fehlschlag verliert nichts)
+  assert.deepEqual([d.frisch().notiz.text, d.ndoc.body.innerHTML, d.tx.length], ["2 Liter", "3 Liter", 2]);
+  d.lehnt = false;
+  d.ndoc.body.feuere("click");
+  await verlasse();
+  assert.deepEqual([d.frisch().notiz.text, d.ndoc.designMode], ["3 Liter", "off"]);
+  // zurück auf den Text von vor dem Fehler ist wieder eine Änderung
+  d.notiz("2 Liter");
+  await verlasse();
+  assert.deepEqual([d.frisch().notiz.text, d.tx.length], ["2 Liter", 4]);
+});
+
+test("Notiz abgelehnt: ein Abgleich nimmt das Getippte nicht weg, der Wechsel der Aufgabe speichert es an der alten", async () => {
+  const k = kalender(), d = details(k.lege({ notiz: { text: "2 Liter", html: null } }));
+  const andere = k.lege({ id: "2", title: "Brot", notiz: { text: "Roggen", html: null } });
+  d.lehnt = true;
+  d.notiz("3 Liter");
+  d.verlasseNotiz();
+  d.win.weiter(0);
+  await ruhe();
+  d.lehnt = false;
+  d.win.taskDetailsView.onSelect();
+  assert.equal(d.ndoc.body.innerHTML, "3 Liter");
+  d.tree.currentTask = andere;
+  d.win.taskDetailsView.onSelect();
+  await ruhe();
+  assert.deepEqual([k.stand.get("1").notiz.text, k.stand.get("2").notiz.text, d.ndoc.body.innerHTML], ["3 Liter", "Roggen", "Roggen"]);
+});
+
+test("Notiz abgelehnt, dann Titel oder Datum angeklickt: die Notiz wird gespeichert und nimmt nie den Text einer anderen Aufgabe auf", async () => {
+  for (const oeffne of [d => d.titelzeile.feuere("click"), d => d.zeile("clock").feuere("click")]) {
+    const k = kalender(), d = details(k.lege({ dueDate: new Zeit(2026, 11, 10, 10), notiz: { text: "2 Liter", html: null } }));
+    const andere = k.lege({ id: "2", title: "Brot", notiz: { text: "Roggen", html: null } });
+    d.lehnt = true;
+    d.notiz("3 Liter");
+    d.verlasseNotiz();
+    d.win.weiter(0);
+    await ruhe();
+    d.lehnt = false;
+    oeffne(d);
+    await ruhe();
+    assert.equal(d.ndoc.designMode, "off");
+    d.tree.currentTask = andere;
+    d.win.taskDetailsView.onSelect();
+    d.verlasseNotiz();
+    d.win.weiter(0);
+    await ruhe();
+    assert.deepEqual([k.stand.get("1").notiz.text, k.stand.get("2").notiz.text], ["3 Liter", "Roggen"]);
+  }
+});
+
+test("Notiz abgelehnt, während schon weitergetippt wird: Verlassen ohne neue Änderung speichert trotzdem", async () => {
+  const k = kalender(), d = details(k.lege({ notiz: { text: "2 Liter", html: null } }));
+  let weiter;
+  d.halt = new Promise(r => (weiter = r));
+  d.lehnt = true;
+  d.notiz("3 Liter");
+  d.verlasseNotiz();
+  d.win.weiter(0);
+  await ruhe();
+  d.ndoc.body.feuere("click");
+  weiter();
+  await ruhe();
+  d.lehnt = false;
+  d.verlasseNotiz();
+  d.win.weiter(0);
+  await ruhe();
+  assert.equal(d.frisch().notiz.text, "3 Liter");
+});
+
 // ---- Löschen und Ziehen ----
 
 const loesche = async d => {
@@ -519,6 +600,125 @@ test("„nur dieses“ löschen, solange eine Änderung an der Serie noch gespei
   assert.ok(d.frisch().recurrenceInfo.weg.has(v.recurrenceId.ms), "Vorkommen gelöscht");
   assert.equal(d.zu, 1);
   assert.equal(d.frisch().title, "Hafermilch");
+});
+
+// erste Änderung hängt am Server; was danach kommt, geht sofort durch
+const haengt = d => {
+  let weiter;
+  d.halt = new Promise(r => (weiter = r));
+  return async () => {
+    weiter();
+    await ruhe();
+  };
+};
+
+test("Löschen im eigenen Fenster, solange noch gespeichert wird: einzelne Aufgabe und „alle“ bleiben gelöscht", async () => {
+  for (const wiederholt of [false, true]) {
+    const k = kalender(), d = details(wiederholt ? am(serie(k), 10) : k.lege({}), { solo: true, antwort: 3 });
+    const weiter = haengt(d);
+    d.titel("Hafermilch");
+    await ruhe();
+    d.halt = null;
+    await loesche(d);
+    assert.deepEqual(d.tx, ["modify"], "wartet");
+    await weiter();
+    assert.deepEqual([d.tx, k.stand.size], [["modify", "delete"], 0]);
+  }
+});
+
+// Hauptfenster: „Delete Task“ ruft Thunderbirds Befehl, der calendarViewController.deleteOccurrences mit der Auswahl
+// (calendar-task-tree-utils.js); original: wie Thunderbirds calendar-views-utils.js, sofort und auf dem gezeigten Stand
+function hauptfenster(d, auswahl = null) {
+  const win = d.win;
+  d.original = 0;
+  d.stapel = [];
+  Object.assign(win, {
+    modifyEventWithDialog() {}, countOccurrences: t => (t.parentItem.recurrenceInfo ? 9 : 1),
+    startBatchTransaction: () => d.stapel.push("an"), endBatchTransaction: () => d.stapel.push("aus"),
+    promptOccurrenceModification: t => (t == t.parentItem ? [t, false, 3] : (d.gefragt++,
+      [d.antwort == 3 ? t.parentItem : d.antwort ? t : undefined, false, d.antwort])),
+    calendarViewController: { deleteOccurrences(items) {
+      d.original++;
+      for (const t of items) {
+        const [ziel, , antwort] = win.promptOccurrenceModification(t, false, "delete");
+        if (antwort && ziel == ziel.parentItem) {
+          win.doTransaction("delete", ziel, ziel.calendar, null, null);
+        } else if (antwort) {
+          const neu = ziel.parentItem.clone();
+          neu.recurrenceInfo.removeOccurrenceAt(ziel.recurrenceId);
+          win.doTransaction("modify", neu, neu.calendar, ziel.parentItem, null);
+        }
+      }
+    } },
+    goDoCommand: was => was == "calendar_delete_todo_command" &&
+      win.calendarViewController.deleteOccurrences(auswahl || [d.tree.currentTask], false, undefined),
+  });
+  d.context.hookFollowingOccurrences(win, d.abbau);
+  return d;
+}
+
+test("Löschen im Hauptfenster, solange noch gespeichert wird: einzelne Aufgabe und „alle“ bleiben gelöscht", async () => {
+  for (const wiederholt of [false, true]) {
+    const k = kalender(), d = hauptfenster(details(wiederholt ? am(serie(k), 10) : k.lege({}), { antwort: 3 }));
+    const weiter = haengt(d);
+    d.titel("Hafermilch");
+    await ruhe();
+    d.halt = null;
+    await loesche(d);
+    assert.deepEqual(d.tx, ["modify"], "wartet");
+    await weiter();
+    assert.deepEqual([d.tx, k.stand.size], [["modify", "delete"], 0]);
+  }
+});
+
+test("„nur dieses“ im Hauptfenster löschen, solange eine Änderung an der Serie gespeichert wird: die Änderung bleibt", async () => {
+  const k = kalender(), v = am(serie(k), 10), d = hauptfenster(details(v, { antwort: 3 }));
+  const weiter = haengt(d);
+  d.titel("Hafermilch");
+  await ruhe();
+  d.halt = null;
+  d.antwort = 1;
+  await loesche(d);
+  await weiter();
+  assert.deepEqual([d.frisch().title, [...d.frisch().recurrenceInfo.weg]], ["Hafermilch", [v.recurrenceId.ms]]);
+});
+
+test("Löschen im Hauptfenster während „Move to List“: gelöscht wird in der neuen Liste", async () => {
+  const k = kalender(), b = kalender("b"), t = k.lege({}), d = hauptfenster(details(t));
+  const weiter = haengt(d);
+  const umzug = d.context.saveTaskChange(d.win, t, alt => ({ item: Object.assign(alt.clone(), { calendar: b }), old: alt, calendar: b }));
+  await ruhe();
+  d.halt = null;
+  await loesche(d);
+  await weiter();
+  await umzug;
+  assert.deepEqual([k.stand.size, b.stand.size], [0, 0]);
+});
+
+test("Mehrere löschen im Hauptfenster: eine Rückfrage, ein Schritt zum Rückgängigmachen; Abbrechen und Schreibschutz löschen nichts", async () => {
+  for (const [antwort, rest] of [[1, ["1"]], [3, []], [0, ["1", "2"]]]) {
+    const k = kalender(), s = serie(k), zweite = k.lege({ id: "2", title: "Brot" }), fest = kalender("f");
+    fest.fest = true;
+    const d = hauptfenster(details(am(s, 10), { antwort }), [zweite, am(s, 10), am(s, 11), fest.lege({ id: "3" })]);
+    await loesche(d);
+    assert.deepEqual([[...k.stand.keys()], fest.stand.size, d.gefragt], [rest, 1, 1]);
+    assert.deepEqual(d.stapel, antwort ? ["an", "aus"] : []);
+    assert.deepEqual(d.tx, { 0: [], 1: ["delete", "modify"], 3: ["delete", "delete"] }[antwort]);
+    if (antwort == 1) {
+      assert.deepEqual([...k.stand.get("1").recurrenceInfo.weg], [10, 11].map(tag => am(s, tag).recurrenceId.ms));
+    }
+  }
+});
+
+test("Löschen im Hauptfenster: ohne Ja zu Thunderbirds Rückfrage nichts; Termine löscht weiter Thunderbird", async () => {
+  const k = kalender(), d = hauptfenster(details(k.lege({})));
+  d.ja = false;
+  await loesche(d);
+  assert.deepEqual([d.tx, k.stand.size, d.original], [[], 1, 0]);
+  const termin = { isTodo: () => false, isEvent: () => true, calendar: k };
+  termin.parentItem = termin;
+  d.win.calendarViewController.deleteOccurrences([termin], false, false);
+  assert.equal(d.original, 1);
 });
 
 test("Kanban: Karte in eine andere Spalte ziehen ändert nur den Zustand, auf frischem Stand; gleiche Spalte und Schreibschutz nichts", async () => {

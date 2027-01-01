@@ -2904,7 +2904,7 @@ ArchiveAccount.openWizard = function (mailWin, server) {
     doc.body.replaceChildren(h1, pickAccount, summary, list, note, buttons);
     const mb = n => (n >= 1e9 ? `${(n / 1e9).toFixed(1)} GB` : `${Math.max(1, Math.round(n / 1e6))} MB`);
     const rows = new Map();
-    let phase = "overview";
+    let phase = "overview", waiting = false; // waiting: „Start“ gedrückt, während ein anderer Lauf noch endet
     const show = () => {
       pickAccount.value = current?.key || "";
       rows.clear();
@@ -2994,6 +2994,26 @@ ArchiveAccount.openWizard = function (mailWin, server) {
         return;
       }
       if (phase != "overview" || !current) {
+        return;
+      }
+      // Ein früherer Lauf endet erst nach seinem laufenden Ordner, run() begänne solange nichts: sagen, warum, und
+      // danach die Übersicht neu rechnen („Start“ bleibt benutzbar)
+      if (ArchiveAccount.running) {
+        summary.textContent = tr("An account is still being archived. You can start when that is finished.");
+        if (!waiting) {
+          waiting = true;
+          const recheck = () => {
+            if (gone() || phase != "overview") {
+              waiting = false;
+            } else if (ArchiveAccount.running) {
+              mailWin.setTimeout(recheck, 1000);
+            } else {
+              waiting = false;
+              show();
+            }
+          };
+          mailWin.setTimeout(recheck, 1000);
+        }
         return;
       }
       phase = "running";

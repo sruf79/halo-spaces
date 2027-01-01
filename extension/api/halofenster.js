@@ -301,8 +301,11 @@ class EnhancerHaloFenster {
       searchPlaces: text => Weather.search(w, text),
       choosePlace: async place => {
         await Weather.choose(place);
-        Services.prefs.setBoolPref(WEATHER_PREF, true);
-        await Weather.refresh(true);
+        // inzwischen „Not now“ oder ein anderer Ort: das Wetter nicht wieder einschalten
+        if (Services.prefs.getStringPref(WEATHER_PLACE_PREF, "") == String(place.label).slice(0, 120)) {
+          Services.prefs.setBoolPref(WEATHER_PREF, true);
+          await Weather.refresh(true);
+        }
         return weatherResult();
       },
       // fünfter Bereich (dieselben Prefs wie die Einstellungsseite); Add-ons
@@ -563,7 +566,23 @@ class EnhancerHaloFenster {
       }
     };
     let locating = 0; // laufende „My Location“-Anfragen dieser Seite
+    // Stadt übernehmen (Eingabe oder Vorschlag): jede neue Wahl zählt cityRun weiter, ein spätes Ergebnis gilt dann
+    // nicht mehr (null); citySearching: laufende Anfragen
+    let cityRun = 0, citySearching = 0;
+    const requestCity = async request => {
+      const mine = ++cityRun;
+      status.classList.remove("bad");
+      status.textContent = tr("Searching …");
+      citySearching++;
+      try {
+        const r = await request();
+        return mine == cityRun ? r : null;
+      } finally {
+        citySearching--;
+      }
+    };
     const weather = radios($("weather-group"), weatherDone, async v => {
+      cityRun++;
       showWeather(v);
       hint(weatherPage, "");
       cityInput.hidden = v != "city";
@@ -618,18 +637,26 @@ class EnhancerHaloFenster {
       const text = cityInput.value.trim();
       stopSuggest();
       if (!text) {
+        // eine noch laufende Ortssuche gilt nicht mehr, auch gespeichert
+        if (citySearching) {
+          cityRun++;
+          status.textContent = "";
+          keepWeather();
+        }
         weather.mark(weatherDone);
         showWeather(weatherDone);
         cityInput.hidden = weatherDone != "city";
         cityInput.value = placeDone;
         return true;
       }
-      if (weatherDone == "city" && text == placeDone) {
+      if (!citySearching && weatherDone == "city" && text == placeDone) {
         return true;
       }
-      status.classList.remove("bad");
-      status.textContent = tr("Searching …");
-      const r = await api.setWeather(true, text);
+      const r = await requestCity(() => api.setWeather(true, text));
+      // inzwischen anders gewählt: diese Wahl gilt („Continue“ geht mit ihr weiter)
+      if (!r) {
+        return !hw.closed && weather.value != "city";
+      }
       if (!r.ok && weather.value == "city") {
         keepWeather();
       }
@@ -684,9 +711,10 @@ class EnhancerHaloFenster {
             }
             cityInput.value = p.label;
             hideSuggest();
-            status.classList.remove("bad");
-            status.textContent = tr("Searching …");
-            const r = await api.choosePlace(p);
+            const r = await requestCity(() => api.choosePlace(p));
+            if (!r || hw.closed) {
+              return;
+            }
             weatherDone = "city";
             placeDone = p.label;
             weatherResult(r);

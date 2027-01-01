@@ -5,7 +5,6 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { lade } from "./lader.mjs";
 import { fenster } from "./minidom.mjs";
-import { bekannterFehler } from "./bekannt.mjs";
 
 const HTML = readFileSync(new URL("../../extension/about/welcome.html", import.meta.url), "utf8");
 const ruhe = async () => { for (let i = 0; i < 5; i++) await new Promise(r => setImmediate(r)); };
@@ -295,7 +294,7 @@ test("Begrüßung: Bilder werden nur so weit kleiner wie nötig, höchstens bis 
 
 // „Searching …“ läuft noch, der Nutzer wählt „Not now“: applyCity prüft nach dem Warten nicht, ob „City …“ noch gewählt
 // ist, und merkt sich die Stadt als gültige Wahl; die Temperatur steht dann unter „Not now“
-bekannterFehler("Begrüßung: „Not now“ während der Ortssuche gilt, das späte Ergebnis der Stadt erscheint nicht", async () => {
+test("Begrüßung: „Not now“ während der Ortssuche gilt, das späte Ergebnis der Stadt erscheint nicht", async () => {
   const suche = spaeter();
   const b = begruessung({ setWeather: async an => (an ? suche.p : { ok: true, text: "" }) });
   await b.weiter();
@@ -306,7 +305,7 @@ bekannterFehler("Begrüßung: „Not now“ während der Ortssuche gilt, das sp�
   await suche.los({ ok: true, text: "Graz 9°" });
   assert.equal(b.$("weather-status").textContent, "");
 });
-bekannterFehler("Begrüßung: „Not now“ während ein gewählter Ortsvorschlag lädt gilt, sein spätes Ergebnis erscheint nicht", async () => {
+test("Begrüßung: „Not now“ während ein gewählter Ortsvorschlag lädt gilt, sein spätes Ergebnis erscheint nicht", async () => {
   const lade1 = spaeter();
   const b = begruessung({ choosePlace: () => lade1.p });
   await b.weiter();
@@ -318,7 +317,7 @@ bekannterFehler("Begrüßung: „Not now“ während ein gewählter Ortsvorschla
   assert.equal(b.$("weather-status").textContent, "");
 });
 // Thunderbird meldet nach „Not now“ für die späte Suche { ok: false, text: "" }: unter „Not now“ stand dann „No place found“
-bekannterFehler("Begrüßung: nach „Not now“ während der Ortssuche steht auch kein „No place found“ da", async () => {
+test("Begrüßung: nach „Not now“ während der Ortssuche steht auch kein „No place found“ da", async () => {
   const suche = spaeter();
   const b = begruessung({ setWeather: async an => (an ? suche.p : { ok: true, text: "" }) });
   await b.weiter();
@@ -329,7 +328,7 @@ bekannterFehler("Begrüßung: nach „Not now“ während der Ortssuche steht au
   await suche.los({ ok: false, text: "" });
   assert.equal(b.doc.querySelector("#page-weather [data-sub]").classList.contains("bad"), false);
 });
-bekannterFehler("Begrüßung: nach „Not now“ während der Ortssuche wird dieselbe Stadt später wirklich wieder eingeschaltet", async () => {
+test("Begrüßung: nach „Not now“ während der Ortssuche wird dieselbe Stadt später wirklich wieder eingeschaltet", async () => {
   const suche = spaeter();
   const b = begruessung({ setWeather: async (...x) => (b.ruf.push(x), x[0] ? suche.p : { ok: true, text: "" }) });
   await b.weiter();
@@ -344,7 +343,7 @@ bekannterFehler("Begrüßung: nach „Not now“ während der Ortssuche wird die
   assert.deepEqual(b.ruf, [[true, "Graz"], [false], [true, "Graz"]]);
   assert.equal(b.$("weather-status").textContent, "Graz 9°");
 });
-bekannterFehler("Begrüßung: Feld während der Ortssuche geleert und Return: die vorige Wahl gilt, auch gespeichert", async () => {
+test("Begrüßung: Feld während der Ortssuche geleert und Return: die vorige Wahl gilt, auch gespeichert", async () => {
   const suche = spaeter();
   const b = begruessung({ setWeather: async (...x) => (b.ruf.push(x), x[0] ? suche.p : { ok: true, text: "" }) });
   await b.weiter();
@@ -380,7 +379,7 @@ async function speicher() {
   Weather.refresh = () => laden.p;
   return { api, laden, ort, stand: () => api.weather() };
 }
-bekannterFehler("Begrüßung: war das Wetter schon an, schaltet ein spät geladener Ortsvorschlag es nach „Not now“ nicht wieder ein", async () => {
+test("Begrüßung: war das Wetter schon an, schaltet ein spät geladener Ortsvorschlag es nach „Not now“ nicht wieder ein", async () => {
   const s = await speicher();
   s.api.setWeather(true, "");
   s.api.choosePlace(s.ort);

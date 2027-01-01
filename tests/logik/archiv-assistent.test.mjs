@@ -4,7 +4,6 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { lade } from "./lader.mjs";
 import { fenster } from "./minidom.mjs";
-import { bekannterFehler } from "./bekannt.mjs";
 
 const SEITE = "resource://mailcards/about/archive.html";
 const ruhe = async () => { for (let i = 0; i < 5; i++) await new Promise(r => setImmediate(r)); };
@@ -207,7 +206,7 @@ test("Archiv-Assistent: Schließen hält den Lauf an, danach schreibt nichts meh
 
 // Fenster während eines Laufs geschlossen und gleich wieder geöffnet: der alte Lauf endet erst nach seinem Ordner, run()
 // gibt solange null zurück; das neue Fenster bleibt dann mit gesperrtem „Start“, „Stop“ und ohne jede Meldung stehen
-bekannterFehler("Archiv-Assistent: läuft noch ein Archivieren, bleibt „Start“ nach dem Klick benutzbar oder das Fenster sagt, warum nicht", async () => {
+test("Archiv-Assistent: läuft noch ein Archivieren, bleibt „Start“ nach dem Klick benutzbar oder das Fenster sagt, warum nicht", async () => {
   const a = aufbau({ plaene });
   a.A.running = { stop: true };
   const vorher = a.text();
@@ -215,7 +214,7 @@ bekannterFehler("Archiv-Assistent: läuft noch ein Archivieren, bleibt „Start�
   await ruhe();
   assert.ok(!a.start.disabled || a.text() != vorher);
 });
-bekannterFehler("Archiv-Assistent: nach dem Ende des früheren Laufs steht wieder die Übersicht da und „Start“ beginnt", async () => {
+test("Archiv-Assistent: nach dem Ende des früheren Laufs steht wieder die Übersicht da und „Start“ beginnt", async () => {
   const a = aufbau({ plaene });
   const vorher = a.text();
   a.A.running = { stop: true };

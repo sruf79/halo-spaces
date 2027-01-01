@@ -3,6 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import vm from "node:vm";
 import { lade } from "./lader.mjs";
+import { bekannterFehler } from "./bekannt.mjs";
 
 // Uhr des Prüflings um ms vorstellen (Date.now im Kontext von mail.js)
 const uhrVor = (context, ms) => {
@@ -572,6 +573,44 @@ test("Später senden: Konto samt Entwurf entfernt – zur Sendezeit liegt die Ma
   c.entwuerfe.mails.push(entwurf);
   await c.SendLater.check();
   assert.equal(!!c.SendLater.jobs.get("plan-1").gone, false);
+});
+
+// Der geplante Entwurf wird anderswo ersetzt: der alte ist weg, der neue hat eine neue Nummer. Thunderbird selbst gibt
+// jedem Speichern eines Entwurfs eine neue Message-ID (nsMsgCompose::SendMsgToServer leert sie, MimeMessage erzeugt eine
+// neue) und übernimmt die Kopfzeile X-Halo-Scheduled nicht; andere Programme können beides behalten
+const ersetzt = async (messageId, kopf) => {
+  const w = await geplant();
+  const [alt] = w.entwuerfe.mails.splice(0);
+  const neu = w.entwuerfe.lege(messageId ?? alt.messageId, "Entwurf mit neuem Text", kopf ? { "x-halo-scheduled": alt.getStringProperty("x-halo-scheduled") } : {});
+  assert.notEqual(neu.messageKey, alt.messageKey);
+  await w.SendLater.check();
+  await w.SendLater.check(true);
+  return { ...w, neu };
+};
+
+test("Später senden: Entwurf in einem anderen Thunderbird geändert (neue Message-ID, ohne Kopfzeile) – der alte Text geht nicht hinaus, der neue Entwurf bleibt", async () => {
+  const w = await ersetzt("neu@x", false);
+  assert.deepEqual([w.gesendet, w.entwuerfe.mails], [[], [w.neu]]);
+});
+
+// (jobFor ordnet über Kennung oder Message-ID zu, ohne Ordner und Nummer des Entwurfs)
+for (const [fall, messageId, kopf] of [["gleiche Message-ID, ohne Kopfzeile", undefined, false], ["gleiche Message-ID, mit Kopfzeile", undefined, true],
+  ["neue Message-ID, mit Kopfzeile", "neu@x", true]]) {
+  bekannterFehler(`Später senden: IMAP-Entwurf von einem anderen Programm ersetzt (${fall}) – der alte Text geht nicht hinaus, der neue Entwurf bleibt`, async () => {
+    const w = await ersetzt(messageId, kopf);
+    assert.deepEqual([w.gesendet, w.entwuerfe.mails], [[], [w.neu]]);
+  });
+}
+
+// Kopie des geplanten IMAP-Entwurfs in den lokalen Entwürfen (Kopieren behält die Message-ID), danach am Handy abgesagt
+bekannterFehler("Später senden: IMAP-Entwurf am Handy gelöscht, eine Kopie liegt in den lokalen Entwürfen – abgesagt, nichts geht hinaus", async () => {
+  const w = await geplant();
+  const [alt] = w.entwuerfe.mails.splice(0);
+  w.lokal.lege(alt.messageId, "Entwurf");
+  w.SendLater.draftFolders = async () => [w.entwuerfe, w.lokal];
+  await w.SendLater.check();
+  await w.SendLater.check(true);
+  assert.deepEqual([w.gesendet, w.lokal.mails.length], [[], 1]);
 });
 
 test("Später senden: kennt Thunderbird die Kopfzeile noch nicht, zählt die Message-ID des Entwurfs", async () => {

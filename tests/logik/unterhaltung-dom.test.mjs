@@ -408,6 +408,7 @@ test("Zitat einklappen: nur ein Zitat am Ende mit eigenem Text davor, samt „sc
     const eigen = new El("p"), prefix = new El(), zitat = new El("blockquote"), ende = new El("p");
     prefix.className = "moz-cite-prefix";
     eigen.textContent = davor;
+    Object.defineProperty(eigen, "firstChild", { value: { nodeType: 3, data: davor, nextSibling: null } });
     ende.textContent = danach;
     body.append(eigen, prefix, zitat, ende);
     [eigen, prefix, zitat, ende].forEach(e => {
@@ -417,7 +418,6 @@ test("Zitat einklappen: nur ein Zitat am Ende mit eigenem Text davor, samt „sc
     zitat.parentElement = { closest: () => null };
     const knoepfe = [];
     const d = { body, documentURI: "imap:x", querySelectorAll: () => (outlook ? [] : [zitat]), getElementById: id => (outlook && id === "appendonsend" ? zitat : null),
-      createRange: () => ({ setStart() {}, setEndBefore() {}, toString: () => davor }),
       createElement: t => { const b = new El(t); b.before = () => {}; knoepfe.push(b); return b; } };
     zitat.before = prefix.before = ende.before = () => {};
     fold(d);

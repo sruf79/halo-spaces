@@ -3658,7 +3658,8 @@ def scrollbar_checks(m, results):
               const out = { gelesen: R.einstellung() };
               stelle("WhenScrolling"); await oben(); await bis(() => !leiste().hasAttribute("active") && Number(stil(leiste()).opacity) == 0, "Leiste aus", 5000);
               out.scrollen = await zustand();
-              stelle("Always"); out.immer = await zustand();
+              // (die Leiste blendet weich ein, unter Linux dauert das länger als die Ruhe in zustand(): bis sie ganz da ist)
+              stelle("Always"); await until(() => Number(stil(leiste()).opacity) == 1, 5000); out.immer = await zustand();
               // Mailtext: eine danach geöffnete lange Mail zeigt den Griff ohne Scrollen (Spalten 8 bis 3 von rechts)
               const langText = await folder("Scrollleiste Text", [{ id: "halo-sl-text", from: "Ben Muster <ben@example.invalid>", subject: "Halo langer Text", date: ago(1, 9), read: true }]);
               if (!root.containsChildNamed("Scrollleiste Text lang")) await folder("Scrollleiste Text lang", []);

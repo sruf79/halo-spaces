@@ -215,13 +215,13 @@
      Kalender, dessen Ansicht daneben Platz braucht); die Erweiterung liest sie
      beim Ziehen an der Trennlinie */
   --mt-sidebar-max-width: 360px;
-  /* Favoriten der Ordnerliste in den Spalten der Konten (hell und dunkel gleich):
-     alle Abschnittstitel an einer Kante (x = 16 in jeder Dichte, wo auch der
-     Punkt der Kontotitel sitzt; wie die Titel der übrigen Seitenleisten,
-     Maintainer 6.12.2026 „variante a find ich gut.“), Zeilen wie die
-     Kontoordner, je Stufe eine Textspalte (16 px Symbol + Abstand) tiefer */
-  --mt-fav-head-start: 4px;
-  --mt-fav-row-start: 16px;
+  /* Ordnerliste der Mail (designer 31.12.2026, Variante C; Maße ab linker
+     Kante der Liste, in jeder Dichte): Punkt/Ring der Titel 30 bis 38 und das
+     Symbolfeld der Zeilen 23 bis 45 haben dieselbe Mitte (34), Titelname und
+     Zeilenname beginnen bei 56; Favoriten je Stufe eine Textspalte (16 px
+     Symbol + Abstand) tiefer. Vor dem Titel hält Thunderbird 12 px frei */
+  --mt-fav-head-start: 44px;
+  --mt-fav-row-start: 0px;
   --mt-fav-level: 33px;
   /* Luft über den Abschnittstiteln (Favourites, Tags, Kontotitel): über dem
      Titel mehr als darunter, der Titel rückt an seine Ordner; Titelzeile und
@@ -1220,6 +1220,24 @@ body.layout-wide {
   background: var(--mt-hover) !important;
 }
 
+/* Einzug: eine Stufe weniger als Thunderbird, damit das Symbol bei 23 steht.
+   Das Feld des Aufklapp-Pfeils bleibt 22 px breit, reicht 7 px über die
+   Zeilenfläche hinaus (darum kein Beschnitt) und endet am Symbolfeld; der
+   12-px-Pfeil steht bei 9 */
+#folderTree li > .container {
+  contain: size layout style !important;
+  padding-inline-start: max(0px, calc(var(--indent, 0px) - 16px)) !important;
+}
+
+#folderTree li > .container > .twisty {
+  flex: none !important;
+  box-sizing: border-box !important;
+  inline-size: 22px !important;
+  min-inline-size: 22px !important;
+  margin-inline: -7px 0 !important;
+  padding-inline: 8px 2px !important;
+}
+
 /* gewählte Zeile aller linken Seitenleisten immer grau, mit und ohne Fokus, nie
    in der Auswahlfarbe (Maintainer 22.12.2026); welcher Bereich den Fokus hat,
    zeigt die graue Fläche */
@@ -1324,8 +1342,8 @@ body.layout-wide {
 
 /* Abschnittstitel wie in Apple Mail („Favoriten“, „Google“, „iCloud“):
    Ansichtsnamen und Kontozeilen klein, grau, ohne Symbol; alle an einer
-   Kante (x = 16 in jeder Dichte; vor dem Namen hält Thunderbird 12 px frei),
-   über jedem außer dem ersten mehr Luft als darunter */
+   Kante (Zeichen bei 30, Name bei 56 in jeder Dichte), über jedem außer dem
+   ersten mehr Luft als darunter */
 :root[uidensity="compact"] {
   --mt-side-row: 24px;
   --mt-books-title-pad: 3px;
@@ -1390,16 +1408,16 @@ body.layout-wide {
 
 /* Konten unter All Inboxes/All Sent ohne das wiederholte Ordnersymbol (Maintainer
    17.11.2026: „ok dann setzen wir A um“): der Kontopunkt steht unter dem Text
-   der Zeile darüber (x = 77), der Name dahinter (x = 92); „Local Folders“ hat
-   keinen Punkt, sein Name steht trotzdem bei 92 */
+   der Zeile darüber (x = 56), der Name dahinter (x = 71); „Local Folders“ hat
+   keinen Punkt, sein Name steht trotzdem bei 71 */
 #folderTree > li[data-mode="smart"] > ul > li > ul > li > .container .icon {
   display: none !important;
 }
 
 /* Abschnitt „Search“ während einer Suche (Board NAM2M, Soll des designers
    15.12.2026): Zeilen wie Ordnerzeilen, „All Mailboxes“ mit dem Symbol der
-   Sammelordner; Konten ohne Symbol mit Kontopunkt an dessen Stelle, der Name
-   bündig mit den übrigen Namen (Symbol 24 px = 9 px + Punkt 8 px + 7 px);
+   Sammelordner; Konten ohne Symbol mit Kontopunkt an dessen Stelle (30), der
+   Name bündig mit den übrigen Namen (56);
    „On My Mac“ ohne Punkt, Name ebenso bündig. Die Zeilen sind keine Ordner,
    Thunderbirds Twisty bleibt leer */
 #folderTree li.mc-search-row > .container > .twisty {
@@ -1411,11 +1429,11 @@ body.layout-wide {
 }
 
 #folderTree li.mc-search-row[mc-search-account] > .container .name {
-  padding-inline-start: 9px !important;
+  padding-inline-start: 0 !important;
 }
 
 #folderTree li.mc-search-row[mc-search-account]:not([style*="--mc-acc"]) > .container .name {
-  padding-inline-start: 24px !important;
+  padding-inline-start: 26px !important;
 }
 
 /* Tastaturfokus auf einer Zeile des Abschnitts (Pfeiltasten): Rahmen
@@ -1430,9 +1448,9 @@ body.layout-wide {
 }
 
 #folderTree > li[data-mode="smart"] > ul > li > ul > li > .container {
-  /* ohne Symbol fällt auch dessen Abstand weg: 9 px weniger, damit der
-     Punkt bei 77 steht */
-  padding-inline-start: calc(var(--mt-fav-row-start) + var(--mt-fav-level) - 9px) !important;
+  /* (nur ohne „Alle Ordner“ zu sehen) ohne Symbol: der Punkt steht unter dem
+     Text der Zeile darüber (56) */
+  padding-inline-start: calc(var(--mt-fav-row-start) + var(--mt-fav-level) - 7px) !important;
 }
 
 #folderTree > li[data-mode="smart"] > ul > li > ul > li:not([style*="--mc-acc"]) > .container .name {
@@ -1495,12 +1513,17 @@ body.layout-wide {
   display: none !important;
 }
 
-/* Kontotitel an der Kante der Abschnittstitel: Punkt bei 16, Name 15 px
-   dahinter (31); ihr Aufklapp-Pfeil steht wie der von „Favourites“ rechts in
+/* Kontotitel an der Kante der Abschnittstitel: Punkt bei 30, Name 18 px
+   dahinter (56); ihr Aufklapp-Pfeil steht wie der von „Favourites“ rechts in
    der Titelzeile, 16 px vom Rand der Leiste, in jeder Dichte (Maintainer
    6.12.2026 „variante a find ich gut.“) */
 #folderTree > li > ul > li[data-server-type] > .container {
-  padding-inline-start: 8px !important;
+  padding-inline-start: 22px !important;
+}
+
+/* Name des Kontos 18 px hinter dem Punkt (bei 56) */
+#folderTree > li > ul > li[data-server-type][style*="--mc-acc"] > .container > .name::before {
+  margin-inline-end: 18px !important;
 }
 
 #folderTree > li > ul > li[data-server-type] > .container > .name {
@@ -5981,7 +6004,7 @@ findbar .findbar-closebutton[data-mc-label] > .toolbarbutton-icon {
 #folderTree li > .container .icon {
   width: 22px !important;
   height: 22px !important;
-  margin-inline-start: -2px !important;
+  margin-inline-start: 0 !important;
   margin-inline-end: 4px !important;
   /* eigene Ordnerfarben und Schlagwort-Farben (--icon-color) bleiben erhalten */
   color: var(--icon-color, var(--mt-accent)) !important;

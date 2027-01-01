@@ -2869,6 +2869,9 @@ class EnhancerMailliste {
     Card.prototype.fillRow = fill;
 
     const density = async function (...args) {
+      // unter Linux vorweg: fontScale() berichtigt dort die Standardgröße, mit der Thunderbird gleich rechnet. Danach
+      // gerufen, galten für Thunderbirds Höhe und den Ausgleich unten zwei Größen (Karte 66 statt 72 px)
+      const linuxPx = Services.appinfo.OS == "Linux" ? linuxListFont() : 0;
       await reg.density.apply(this, args);
       // bei jedem Aufruf neu: die Zeilenzahl lässt sich im Betrieb ändern
       const extra = enhancer.previewLines ? enhancer.previewLines * 16 + 10 : 0;
@@ -2877,15 +2880,12 @@ class EnhancerMailliste {
       // die ganze Karte wächst deshalb mit diesem Faktor
       const scale = fontScale();
       let base = Card.ROW_HEIGHT;
-      if (Services.appinfo.OS == "Linux") {
-        try {
-          const { UIFontSize } = ChromeUtils.importESModule("resource:///modules/UIFontSize.sys.mjs");
-          const fit = linuxRowHeights({ card: base, row: TableRow?.ROW_HEIGHT || 0, rowCount: this.rowCount || 2, size: UIFontSize.size, scale });
-          base = fit.card;
-          if (TableRow) {
-            TableRow.ROW_HEIGHT = fit.row;
-          }
-        } catch {} // gewollt: ohne Schriftgrößen-Modul bleiben Thunderbirds Höhen
+      if (linuxPx) {
+        const fit = linuxRowHeights({ card: base, row: TableRow?.ROW_HEIGHT || 0, rowCount: this.rowCount || 2, size: linuxPx, scale });
+        base = fit.card;
+        if (TableRow) {
+          TableRow.ROW_HEIGHT = fit.row;
+        }
       } else if (scale != 1) {
         try {
           const { UIFontSize } = ChromeUtils.importESModule("resource:///modules/UIFontSize.sys.mjs");

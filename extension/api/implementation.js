@@ -440,6 +440,17 @@ function linuxFontSize(UIFontSize) {
   return UIFontSize.osValue;
 }
 
+// … und die Größe, mit der Thunderbirds densityChange() unmittelbar danach rechnet (0 ohne Schriftgrößen-Modul)
+function linuxListFont() {
+  try {
+    const { UIFontSize } = ChromeUtils.importESModule("resource:///modules/UIFontSize.sys.mjs");
+    linuxFontSize(UIFontSize);
+    return UIFontSize.size;
+  } catch {
+    return 0; // gewollt: dann bleiben Thunderbirds Höhen
+  }
+}
+
 // Zeilenhöhen der Mailliste unter Linux: Thunderbird rechnet mit der Schriftgröße des Systems bzw. der gewählten (size),
 // das Design dort mit 11 px wie am Mac. card: Grundhöhe der Karte für 11 px (der Faktor kommt danach dazu), row: Zeile
 // der Tabelle samt Faktor; die Summanden 1,5 je Kartenzeile und 1,4 stehen in Thunderbirds densityChange()

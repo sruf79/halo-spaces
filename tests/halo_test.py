@@ -26518,7 +26518,7 @@ def schrift_checks(m, results):
         # Linux hat dieselben Maße wie der Mac (Grundgröße 11 px statt der Schrift des Desktops): Wurzel von Hauptfenster,
         # Mailliste und Adressbuch, Höhe der Mailkarte und der Tabellenzeile, Spalte der Uhrzeiten; eine in Thunderbird
         # gewählte Schriftgröße vergrößert abgeleitete und feste Größen (Absender der Karte) im selben Verhältnis, danach
-        # alles wie vorher. Am Mac läuft die Prüfung als Maßstab mit; Windows hat die 12 px seines Systems
+        # alles wie vorher. Karte: 72 px Zeile in der Liste, davon sind 68 px die Karte selbst. Am Mac läuft die Prüfung als Maßstab mit; Windows hat die 12 px seines Systems
         if sys.platform == "win32":
             return True, "übersprungen: Windows behält die Größe seines Systems"
         res = m.js(MAILLIST_JS + r"""
@@ -26557,7 +26557,7 @@ def schrift_checks(m, results):
           return out;""")
         n, g, z = res["normal"], res["gross"], res["zurueck"]
         near = lambda a, b, tol=0.1: abs(a - b) <= tol
-        ok = (res["os"] == res["system"] and n["scale"] == 1 and n["main"] == n["list"] == 11 and abs(n["card"] - 68) <= 3 and n["row"] == 23
+        ok = (res["os"] == res["system"] and n["scale"] == 1 and n["main"] == n["list"] == 11 and n["card"] == 72 and n["row"] == 23
               and g["scale"] > 1.1 and near(g["main"], 11 * g["scale"]) and near(g["list"], 11 * g["scale"])
               and n["sender"] > 0 and near(g["sender"], n["sender"] * g["scale"]) and near(g["card"], n["card"] * g["scale"], 2) and g["row"] > n["row"]
               and z == n and near(res["adressbuch"][0], 11) and near(res["adressbuch"][1], 12.1) and abs(res["zeitspalte"] - 56) <= (1 if sys.platform == "linux" else 3))

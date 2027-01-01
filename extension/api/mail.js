@@ -413,6 +413,9 @@ const SEND_HOLD = "extensions.mailcards.sendLaterHold";
 // Kennungen der Aufträge von vor der Neuinstallation, deren Datei beim Sperren nicht zu lesen war (JSON-Liste): gesperrt
 // wird jeder, sobald er sich lesen lässt
 const SEND_HOLD_LEFT = "extensions.mailcards.sendLaterHoldLeft";
+// Message-IDs zurückgehaltener Mails, die aus dem Postausgang doch hinausgingen: der Nutzer hat dort selbst „Senden“
+// gewählt (JSON-Liste). Bleibt über einen Neustart, der Entwurf ist vielleicht erst viel später wieder zu lesen
+const SEND_SENT = "extensions.mailcards.sendLaterSent";
 // Hinweise, die noch nicht gezeigt werden konnten (kein Hauptfenster offen): bleiben bis zum Zeigen im Profil,
 // auch über einen Neustart
 const SEND_NOTICES = "extensions.mailcards.sendLaterNotices";
@@ -1356,6 +1359,10 @@ const SendLater = {
   // abgelegte Mail als gewöhnlichen Entwurf in die Lokalen Ordner, mit Hinweis
   async rescue(job) {
     const raw = await this.readJob(job);
+    if (raw !== null && this.wasSent(bareMessageId(this.rawId(raw)))) {
+      await this.dropJob(job); // genau diese Mail hat der Nutzer schon aus dem Postausgang gesendet
+      return;
+    }
     const drafts = raw !== null && this.localFolder(Ci.nsMsgFolderFlags.Drafts, "Drafts");
     if (drafts && await this.queueRaw(raw, drafts)) {
       await this.dropJob(job);
@@ -1654,9 +1661,11 @@ const SendLater = {
     this.observeQuit();
     if (!this.hooked) {
       this.hooked = true;
+      const unwatch = this.watchSending();
       enhancer.restorers.push(() => {
         this.gen++;
         this.ended = true;
+        unwatch();
         if (this.quitObserver) {
           Services.obs.removeObserver(this.quitObserver, "quit-application-requested");
           this.quitObserver = null;
@@ -2260,6 +2269,66 @@ const SendLater = {
   },
   // Message-ID → null: von recall() herausgenommen | true: lag beim laufenden Senden im Postausgang
   recalled: new Map(),
+  // in dieser Sitzung aus dem Postausgang gesendete Mails (Message-IDs); zurückgehaltene zusätzlich in SEND_SENT
+  sentNow: new Set(),
+  sentBefore() {
+    try {
+      const list = JSON.parse(Services.prefs.getStringPref(SEND_SENT, "[]"));
+      return Array.isArray(list) ? list : [];
+    } catch {
+      return []; // gewollt: kaputt, wie leer
+    }
+  },
+  wasSent(id) {
+    return !!id && (this.sentNow.has(id) || this.sentBefore().includes(id));
+  },
+  // „Senden“ im Postausgang (SendUnsentMessages) nimmt auch Zurückgehaltenes mit. Gesendet ist eine Mail sicher, wenn
+  // Thunderbird 100 % Senden und 0 % Kopieren meldet: das tut es nur nach Erfolg, gleich nach dem Löschen im
+  // Postausgang (nsMsgSendLater::OnSendStepFinished); 100/100 kommt auch nach einem Fehler. Ergebnis: wieder abmelden
+  watchSending() {
+    let id = "", held = false;
+    const listener = {
+      QueryInterface: ChromeUtils.generateQI(["nsIMsgSendLaterListener"]),
+      onStartSending() {},
+      onMessageStartSending: (current, total, hdr) => {
+        id = hdr?.messageId || "";
+        held = !!id && !!hdr.getStringProperty("haloRecall");
+      },
+      onMessageSendProgress: (current, total, sent, copied) => {
+        if (!id || sent != 100 || copied != 0) {
+          return;
+        }
+        this.sentNow.add(id);
+        const list = this.sentBefore();
+        // (recalled true: beim Nachfragen lief das Senden schon, zurückzuhalten war sie nicht mehr)
+        if ((held || this.recalled.get(id) === true) && !list.includes(id)) {
+          Services.prefs.setStringPref(SEND_SENT, JSON.stringify([...list, id].slice(-500)));
+        }
+        id = "";
+      },
+      onMessageSendError() {
+        id = "";
+      },
+      onStopSending() {
+        id = "";
+      },
+    };
+    let service;
+    try {
+      service = Cc["@mozilla.org/messengercompose/sendlater;1"].getService(Ci.nsIMsgSendLater);
+      service.addListener(listener);
+    } catch (e) {
+      log("send later watch error", e);
+      return () => {};
+    }
+    return () => {
+      try {
+        service.removeListener(listener);
+      } catch (e) {
+        log("send later unwatch error", e);
+      }
+    };
+  },
   // zum Senden freigegebene Mails im Postausgang; zurückgehaltene („Queued“) hat der Nutzer selbst abgelegt, außer
   // recall() hat sie zurückgehalten
   ready(db) {
@@ -2278,6 +2347,10 @@ const SendLater = {
     }
     const hits = id ? this.ready(db).filter(h => h.messageId == id) : [];
     if (!hits.length) {
+      // (auch vom Nutzer selbst, obwohl sie zurückgehalten war)
+      if (this.wasSent(id)) {
+        return true;
+      }
       // verspätet abgelegt und nicht mehr da: Thunderbird hat sie schon gesendet
       return this.recalled.has(id) ? this.recalled.get(id) : earlier === true || !!job && earlier === job.id || null;
     }

@@ -974,6 +974,7 @@ const SendLater = {
   },
   // jedes Speichern und Senden im Fenster einer geplanten Mail (an Stelle von Thunderbirds GenericSendMessage)
   async onSaveOrSend(win, msgType, original) {
+    await win.__mcTemplateSaving; // (sonst träfe es die eben gesicherte Vorlage statt des geplanten Entwurfs)
     const plan = win.__mcPlan;
     if (!plan || win.__mcScheduling) {
       return original(msgType);
@@ -986,21 +987,17 @@ const SendLater = {
         return original(msgType);
       }
       // Thunderbird löscht nach dem Sichern einer Vorlage den Entwurf (draftId) und setzt die Vorlage an seine Stelle:
-      // die geplante Mail fiele still aus. Ohne draftId bleibt er liegen. Das alles geschieht erst nach dem Ende von
-      // original (MessageSend, _doFcc2), deshalb auf das Ende des Speicherns warten und danach zurücksetzen
+      // die geplante Mail fiele still aus. Ohne draftId bleibt er liegen, zurückgesetzt wird nach dem Ende
       const { draftId } = fields;
+      const saving = this.templateSaved(win, () => original(msgType), () => {
+        fields.draftId = draftId;
+        win.__mcTemplateDraft = win.__mcTemplateSaving = null;
+      });
       win.__mcTemplateOnly ||= !!(win.gContentChanged || win.gMsgCompose.bodyModified); // (für canClose)
       win.__mcTemplateDraft = draftId; // (für openDrafts)
       fields.draftId = "";
-      try {
-        return await original(msgType);
-      } finally {
-        while (!win.closed && win.gSaveOperationInProgress) {
-          await new Promise(r => setTimeout(r, 50));
-        }
-        fields.draftId = draftId;
-        win.__mcTemplateDraft = null;
-      }
+      win.__mcTemplateSaving = saving.done;
+      return saving.run();
     }
     if (win.gCloseWindowAfterSave) {
       // „Speichern“ in der Rückfrage beim Schließen: mit derselben Zeit neu planen, das speichert den Entwurf mit
@@ -1021,6 +1018,51 @@ const SendLater = {
       await this.saveJob(plan.job);
     }
     return result;
+  },
+  // Sichern als Vorlage (save) bis zu Thunderbirds wirklichem Ende: erst nach dem Ende von save, nach dem Fortschritt und
+  // nach der Meldung „gespeichert“ (ein Dialog, die Ereignisse laufen weiter) löscht es den Entwurf und trägt die Vorlage
+  // ein (nsMsgComposeSendListener::OnStopCopy). Das folgt im selben Aufruf auf SaveInFolderDone, deshalb reset erst mit
+  // dem nächsten Ereignis. Gescheitert: ComposeProcessDone mit Fehler. Abgebrochen, bevor etwas begann: weder das noch
+  // „aftersave“. Ergebnis: run() führt aus, done endet danach (scheitert nie)
+  templateSaved(win, save, reset) {
+    const compose = win.gMsgCompose;
+    let begun = false, end;
+    const ended = new Promise(r => { end = () => setTimeout(r, 0); });
+    const listener = {
+      QueryInterface: ChromeUtils.generateQI(["nsIMsgComposeStateListener"]),
+      NotifyComposeFieldsReady() {},
+      NotifyComposeBodyReady() {},
+      ComposeProcessDone: status => {
+        begun = true;
+        if (!Components.isSuccessCode(status)) {
+          end();
+        }
+      },
+      SaveInFolderDone: () => end(),
+    };
+    const onSaved = () => { begun = true; };
+    compose.RegisterStateListener(listener);
+    win.addEventListener("aftersave", onSaved);
+    let finish;
+    const done = new Promise(r => { finish = r; });
+    return {
+      done,
+      run: async () => {
+        try {
+          return await save();
+        } finally {
+          if (begun) {
+            await ended;
+          }
+          win.removeEventListener("aftersave", onSaved);
+          try {
+            compose.UnregisterStateListener(listener);
+          } catch {} // gewollt: Fenster schon geschlossen
+          reset();
+          finish();
+        }
+      },
+    };
   },
   // Schließen und Beenden (an Stelle von Thunderbirds ComposeCanClose). Ist alles gespeichert, aber noch nicht neu
   // geplant, jetzt neu planen; das Fenster schließt danach selbst

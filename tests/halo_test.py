@@ -42467,27 +42467,31 @@ x
           const { CalEvent } = ChromeUtils.importESModule("resource:///modules/CalEvent.sys.mjs");
           const { CalAlarm } = ChromeUtils.importESModule("resource:///modules/CalAlarm.sys.mjs");
           const c = testCalendar();
-          const e = new CalEvent(); e.title = "Halo Snooze"; e.calendar = c;
+          // Der Termin wird bewusst nicht gespeichert und die Erinnerung schon beim Laden eingetragen: unser Fenster ist auch
+          // für Thunderbirds Alarmdienst „das Erinnerungsfenster“. Nimmt er eine Erinnerung heraus und ist die Liste leer,
+          // schließt er es (dann war getComputedStyle null, das Menü ging nicht auf)
+          const e = new CalEvent(); e.title = "Halo Snooze"; e.calendar = c; e.id = cal.getUUID();
           e.startDate = cal.createDateTime("20261205T140000"); e.endDate = cal.createDateTime("20261205T150000");
           const a = new CalAlarm(); a.related = Ci.calIAlarm.ALARM_RELATED_START; a.offset = cal.createDuration("-PT15M"); a.action = "DISPLAY"; e.addAlarm(a);
-          const it = await c.addItem(e);
-          const arg = { window_onLoad() {} }; arg.wrappedJSObject = arg;
-          const dlg = w.openDialog("chrome://calendar/content/calendar-alarm-dialog.xhtml", "_blank", "chrome,dialog=no,all,resizable", arg);
-          await until(() => dlg.document?.readyState == "complete" && typeof dlg.addWidgetFor == "function", 5000); await ruhig(400);
+          let dlg = null, added = false;
+          const arg = { window_onLoad() { dlg.addWidgetFor(e, a); added = true; } }; arg.wrappedJSObject = arg;
+          dlg = w.openDialog("chrome://calendar/content/calendar-alarm-dialog.xhtml", "_blank", "chrome,dialog=no,all,resizable", arg);
+          await until(() => added, 5000); await ruhig(400);
           const doc = dlg.document, cs = x => dlg.getComputedStyle(x), out = {};
           try {
-            dlg.addWidgetFor(it, it.getAlarms()[0]);
-            await until(() => doc.querySelector(".snooze-popup-ok-button"), 3000); await ruhig(300);
+            // nur das Menü des Eintrags: „Snooze all for“ unten hat dieselben Knöpfe
+            const pop = await until(() => doc.querySelector("#alarm-richlist > richlistitem menupopup[is='calendar-snooze-popup']"), 3000);
+            await until(() => pop.querySelector(".snooze-popup-ok-button"), 3000); await ruhig(300);
             // Die Zeile steckt im Aufklappmenü; nur geöffnet wird sie gestaltet
-            const pop = doc.querySelector("menupopup[is='calendar-snooze-popup']");
             pop.openPopup(doc.querySelector("#alarm-richlist > richlistitem"), "after_start");
             await until(() => pop.state == "open", 3000); await ruhig(300);
-            const get = sel => { const b = doc.querySelector(sel); const s = b && cs(b);
+            const get = sel => { const b = pop.querySelector(sel); const s = b && cs(b);
               return b ? { radius: s.borderTopLeftRadius, w: s.width, h: s.height, bg: s.backgroundColor, img: s.listStyleImage } : null; };
             out.ok = get(".snooze-popup-ok-button"); out.cancel = get(".snooze-popup-cancel-button");
           } finally {
+            // leer schließen: sonst schiebt Thunderbird beim Schließen den nicht gespeicherten Termin auf
+            doc.getElementById("alarm-richlist").replaceChildren();
             dlg.close(); await ruhig(300);
-            try { await c.deleteItem(it); } catch {}
           }
           return out;""")
         def gut(b, icon):

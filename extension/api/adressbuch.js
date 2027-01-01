@@ -634,8 +634,8 @@ function hookCollectedAddresses(cw, restorers) {
   }
   const mark = () => {
     const hide = markCollectedRows(doc, books);
-    // war das gesammelte Buch gewählt: auf „Alle Adressbücher“ wechseln
-    if (hide && books.selectedRow?.hasAttribute("data-mc-collected")) {
+    // war das gesammelte Buch (oder eine seiner Listen) gewählt: auf „Alle Adressbücher“ wechseln
+    if (hide && books.selectedRow?.closest("li[data-mc-collected]")) {
       books.selectedIndex = 0;
     }
   };

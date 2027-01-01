@@ -22759,7 +22759,7 @@ def server_checks(m, results):
                 out.zeilen = alle.map(l => { if (l.classList.contains("collapsed")) tree.expandRow(l);
                   const t = l.querySelector(":scope > .container > .twisty");
                   return { typ: l.dataset.folderType, pfeil: a3.getComputedStyle(t).visibility != "hidden",
-                           unter: [...l.querySelectorAll('li[is="folder-tree-row"] > .container')].filter(shown).length }; });
+                           unter: [...l.querySelectorAll(':scope li[is="folder-tree-row"] > .container')].filter(shown).length }; });
                 // Pfeil links/rechts an der gewählten Zeile: weder zu- noch aufklappen
                 const row = smartRow();
                 tree.focus(); tree.updateSelection(row); await ruhig(300);
@@ -22821,10 +22821,10 @@ def server_checks(m, results):
                 out.rahmen = [cs.outlineStyle, cs.outlineWidth]; frei.classList.remove("context-menu-target"); }
               await go("calendarButton");
               // (im frischen Profil gibt es nur einen Kalender: für die Messung nicht gewählt)
-              const cal = await until(() => d.querySelector("#calendar-list > li:not(.selected)") || d.querySelector("#calendar-list > li"), 4000);
-              const war = cal?.classList.contains("selected");
-              cal?.classList.remove("selected"); await ruhig(300);
-              try { await probe("kalender", cal); } finally { if (war) cal.classList.add("selected"); }
+              const calLi = await until(() => d.querySelector("#calendar-list > li:not(.selected)") || d.querySelector("#calendar-list > li"), 4000);
+              const war = calLi?.classList.contains("selected");
+              calLi?.classList.remove("selected"); await ruhig(300);
+              try { await probe("kalender", calLi); } finally { if (war) calLi.classList.add("selected"); }
               await go("tasksButton");
               await probe("aufgaben", await until(() => d.querySelector("#mcTaskLists .mc-tl-row:not(.selected)"), 4000));
               await go("addressBookButton");
@@ -27676,6 +27676,9 @@ def run_checks(m, version, profile, results):
           const LANG = "Halo Breite ein sehr langer Ordnername zum Kürzen";
           if (!root.containsChildNamed(LANG)) { root.createSubfolder(LANG, null); await bis(() => root.containsChildNamed(LANG), "langer Ordner", 4000); }
           const lang = root.getChildNamed(LANG);
+          // Lokale Ordner ohne Mails und ohne Unterordner blendet die Ordnerliste ganz aus (localIsEmpty):
+          // ein Unterordner im Posteingang hält das Konto sichtbar
+          if (!inbox.containsChildNamed("Halo Breite Unter")) { inbox.createSubfolder("Halo Breite Unter", null); await bis(() => inbox.containsChildNamed("Halo Breite Unter"), "Unterordner", 4000); }
           const a3 = await toMail(); await ruhig(1000); const ad = a3.document, tree = ad.getElementById("folderTree");
           const zeile = u => [...tree.querySelectorAll('li[data-mode="all"] li[is="folder-tree-row"]')].find(l => l.uri == u);
           const row = await until(() => {
@@ -27704,6 +27707,7 @@ def run_checks(m, version, profile, results):
           if (alle?.uri) { a3.displayFolder(alle.uri); await bis(() => a3.gFolder?.URI == alle.uri, "All Inboxes gewählt", 3000); await ruhig(500); }
           out.selected = !!alle?.uri && a3.gFolder?.URI == alle.uri && a3.document.getElementById("threadPane").getBoundingClientRect().width > 0;
           try { root.propagateDelete(lang, true); } catch {} // gewollt: Aufräumen
+          try { inbox.propagateDelete(inbox.getChildNamed("Halo Breite Unter"), true); } catch {} // gewollt: Aufräumen
           return out;""")
         # ganz oder mit „…“ gekürzt (auf allen Systemen)
         fits = res["scroll"] <= res["client"] or res.get("ellipsis") is True

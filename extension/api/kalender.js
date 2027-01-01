@@ -4439,55 +4439,96 @@ function splitSeries(parent, rid) {
 // Stand lehnt der Kalender das Kürzen ab, und die alte Serie liefe neben der neuen weiter.
 // Scheitert das Nachlesen, wird mit dem bekannten Stand gekürzt (wie bei einer nicht mehr gefundenen Serie):
 // sonst wäre der neue Teil schon angelegt und die alte Serie liefe ungekürzt weiter
-// head ist null, wenn die Serie inzwischen nur noch aus Terminen ab rid besteht (die früheren wurden anderswo
-// gelöscht): dann bleibt kein vorderer Teil, und die alte Serie wird gelöscht statt gekürzt
+// head ist null, wenn der sonst unveränderten Serie inzwischen alle früheren Termine fehlen (anderswo gelöscht): dann
+// bleibt kein vorderer Teil, und die alte Serie wird gelöscht statt gekürzt. Wurde sie anderswo umgebaut (Beginn, Regel),
+// ist nicht mehr zu sagen, welche Termine gemeint waren: Fehler, nichts wird gelöscht
 async function currentHead(parent, rid, split) {
+  let now = null;
   try {
-    const now = await parent.calendar.getItem(parent.id);
+    now = await parent.calendar.getItem(parent.id);
     const fresh = now && splitSeries(now, rid);
-    if (fresh) {
+    // (beginnt sie jetzt erst ab rid, hält ein geändertes Vorkommen von früher splitSeries nicht vom Kürzen ab: das Ende
+    // läge vor dem Beginn, und alle Termine nach dem neuen Beginn gingen verloren)
+    const startsLater = now?.startDate && now.startDate.compare(rid) >= 0 && now.startDate.compare(parent.startDate) != 0;
+    if (fresh && !startsLater) {
       return { head: fresh.head, old: now };
-    }
-    if (now?.startDate) {
-      // inzwischen ohne Wiederholung: ein einzelner früherer Termin bleibt, wie er ist
-      return { head: !now.recurrenceInfo && now.startDate.compare(rid) < 0 ? now.clone() : null, old: now };
     }
   } catch (e) {
     log("series reread error", String(e).slice(0, 160));
+    return { head: split.head, old: parent };
   }
-  return { head: split.head, old: parent };
+  if (!now?.startDate) {
+    return { head: split.head, old: parent };
+  }
+  if (!now.recurrenceInfo && now.startDate.compare(rid) < 0) {
+    return { head: now.clone(), old: now }; // inzwischen ohne Wiederholung: der einzelne frühere Termin bleibt, wie er ist
+  }
+  if (!onlyEarlierGone(now, parent)) {
+    throw new Error("series changed elsewhere");
+  }
+  return { head: null, old: now };
 }
 
-// Neuer Teil item (aus dem Dialog, entstanden aus tail) samt dem, was seit dem Öffnen des Dialogs anderswo an
-// Terminen ab rid geschah: gelöschte, zusätzliche und einzeln geänderte Termine. Verglichen wird die Serie beim
-// Öffnen (parent) mit der im Kalender. Hat der Nutzer den Beginn verschoben, wandern die Plätze mit, wie bei
-// Thunderbirds onStartDateChange. Der gewählte Termin selbst bleibt, wie der Nutzer ihn gerade speichert, auch
-// wenn er anderswo gelöscht oder geändert wurde. Mehrfach anwendbar (erneutes Speichern); scheitert es, gilt item unverändert
-async function withChangesElsewhere(item, parent, tail, rid) {
-  if (!item.recurrenceInfo || !parent.recurrenceInfo) {
-    return item;
+// Unterscheidet sich die Serie now von parent nur durch einzelne Termine (gleicher Beginn, gleiche Regeln), und liegt auch
+// vor ihrem Beginn keiner? (Zusatztermine dort sieht splitSeries nicht)
+function onlyEarlierGone(now, parent) {
+  const isRule = r => r instanceof Ci.calIRecurrenceRule;
+  const rules = item => item.recurrenceInfo.getRecurrenceItems().filter(isRule).map(r => r.icalString).sort().join("\n");
+  if (!now.recurrenceInfo || now.startDate.isDate != parent.startDate.isDate || now.startDate.compare(parent.startDate) != 0 ||
+    rules(now) != rules(parent)) {
+    return false;
   }
+  const dates = now.recurrenceInfo.getRecurrenceItems().filter(r => !isRule(r));
+  return !dates.some(r => !r.isNegative && r.date.compare(now.startDate) < 0 &&
+    !dates.some(x => x.isNegative && x.date.compare(r.date) == 0));
+}
+
+// Nach dem Löschen: Steht die Serie noch im Kalender? Ein Kalender mit Zwischenspeicher (CalDAV) verschluckt beim Löschen
+// Fehler des Servers (CalCachedCalendar.deleteItem). Offline bleibt sie dort stehen, ist aber zum Löschen vermerkt
+async function assertDeleted(calendar, id) {
+  const item = await calendar.getItem(id);
+  const cache = (calendar.wrappedJSObject || calendar).mCachedCalendar;
+  if (item && (await cache?.getItemOfflineFlag(item)) != Ci.calIChangeLog.OFFLINE_FLAG_DELETED_RECORD) {
+    throw new Error("series still there after delete");
+  }
+}
+
+// Was seit dem Öffnen des Dialogs anderswo an Terminen nach rid geschah: gelöschte, zusätzliche (added, removed: Einträge
+// der Wiederholung) und einzeln geänderte Termine (changed). Verglichen wird die Serie beim Öffnen (parent) mit der im
+// Kalender. Der gewählte Termin selbst zählt nicht: er bleibt, wie der Nutzer ihn gerade speichert. null: nicht zu sagen
+async function changesElsewhere(parent, rid) {
   try {
-    const { cal } = ChromeUtils.importESModule("resource:///modules/calendar/calUtils.sys.mjs");
     const was = parent.recurrenceInfo;
     const now = (await parent.calendar.getItem(parent.id))?.recurrenceInfo;
     const isRule = r => r instanceof Ci.calIRecurrenceRule;
     // endet die Serie schon vor rid (ein Kürzen, dessen Antwort verloren ging), sagt sie über die späteren nichts
     const reaches = r => !r.isNegative && (isRule(r) ? r.isByCount || !r.untilDate || r.untilDate.compare(rid) >= 0
       : r.date.compare(rid) >= 0);
-    if (!now?.getRecurrenceItems().some(reaches)) {
-      return item;
+    if (!was || !now?.getRecurrenceItems().some(reaches)) {
+      return null;
     }
     const dates = info => info.getRecurrenceItems().filter(r => !isRule(r) && r.date.compare(rid) > 0);
-    const same = (x, y) => x.isNegative == y.isNegative && x.date.compare(y.date) == 0;
-    const missingIn = (list, others) => list.filter(r => !others.some(o => same(r, o)));
-    const added = missingIn(dates(now), dates(was)), removed = missingIn(dates(was), dates(now));
-    const changed = now.getExceptionIds().filter(id => id.compare(rid) > 0)
-      .map(id => now.getExceptionFor(id))
-      .filter(ex => was.getExceptionFor(ex.recurrenceId)?.icalString != ex.icalString);
-    if (!added.length && !removed.length && !changed.length) {
-      return item;
-    }
+    const missingIn = (list, others) => list.filter(r => !others.some(o => sameDate(r, o))).map(r => r.clone());
+    return { added: missingIn(dates(now), dates(was)), removed: missingIn(dates(was), dates(now)),
+      changed: now.getExceptionIds().filter(id => id.compare(rid) > 0).map(id => now.getExceptionFor(id))
+        .filter(ex => was.getExceptionFor(ex.recurrenceId)?.icalString != ex.icalString).map(ex => ex.clone()) };
+  } catch (e) {
+    log("series compare error", String(e).slice(0, 160));
+    return null;
+  }
+}
+const sameDate = (x, y) => x.isNegative == y.isNegative && x.date.compare(y.date) == 0;
+
+// Neuer Teil item (aus dem Dialog, entstanden aus tail) samt changes (changesElsewhere). Hat der Nutzer den Beginn
+// verschoben, wandern die Plätze mit, wie bei Thunderbirds onStartDateChange. Der Dialog behält die Wiederholung vom
+// Öffnen, deshalb bei jedem Speichern wieder anzuwenden. Scheitert es, gilt item unverändert
+function withChanges(item, changes, tail) {
+  if (!item.recurrenceInfo || !changes || !(changes.added.length || changes.removed.length || changes.changed.length)) {
+    return item;
+  }
+  try {
+    const { cal } = ChromeUtils.importESModule("resource:///modules/calendar/calUtils.sys.mjs");
+    const isRule = r => r instanceof Ci.calIRecurrenceRule;
     const merged = item.clone(); // der Dialog übergibt einen unveränderlichen Termin
     const info = merged.recurrenceInfo;
     const from = tail.startDate, to = merged.startDate;
@@ -4505,16 +4546,14 @@ async function withChangesElsewhere(item, parent, tail, rid) {
       c.date = place(r.date);
       return c;
     };
-    const gone = removed.map(placed);
-    const items = info.getRecurrenceItems().filter(r => isRule(r) || !gone.some(g => same(g, r)));
-    for (const c of missingIn(added.map(placed), items.filter(r => !isRule(r)))) {
-      items.push(c);
-    }
+    const gone = changes.removed.map(placed), added = changes.added.map(placed);
+    const items = info.getRecurrenceItems().filter(r => isRule(r) || !gone.some(g => sameDate(g, r)));
+    items.push(...added.filter(r => !items.some(o => !isRule(o) && sameDate(r, o))));
     info.setRecurrenceItems(items);
-    for (const c of added.map(placed).filter(r => r.isNegative)) {
+    for (const c of added.filter(r => r.isNegative)) {
       info.removeExceptionFor(c.date);
     }
-    for (const ex of changed) {
+    for (const ex of changes.changed) {
       const c = ex.clone();
       c.parentItem = merged;
       c.id = merged.id;
@@ -4830,17 +4869,41 @@ function hookFollowingOccurrences(win, restorers) {
     let batch = null; // gesetzt, sobald der neue Teil angelegt ist
     let cut = false;
     let saving = Promise.resolve(); // ein Speichern nach dem anderen, sonst entstünde der neue Teil zweimal
+    let changes = null; // was anderswo geschah; nach dem Kürzen ist es der alten Serie nicht mehr anzusehen
+    let headIn = null; // neuer Kalender, in den der alte Teil schon umgezogen ist, während er im alten noch steht
     const cutOld = async calendar => {
-      const { head, old } = await currentHead(parent, occ.recurrenceId, split);
-      if (!head) {
-        return batch.commit(new CalDeleteTransaction(old, parent.calendar, null, null));
+      const { id, calendar: from } = parent;
+      if (headIn && await headIn.getItem(id)) {
+        // (ohne eigenen Schritt: der Umzug steht schon im Stapel, sein Rückgängig bringt die alte Serie wieder)
+        const left = await from.getItem(id);
+        left && await from.deleteItem(left);
+        return assertDeleted(from, id);
       }
+      const { head, old } = await currentHead(parent, occ.recurrenceId, split);
       // (wechselt der Kalender, zieht der alte Teil mit um: sonst bliebe er im alten Kalender zurück, der Termin wäre doppelt)
-      const target = calendar?.id && calendar.id != parent.calendar.id ? calendar : parent.calendar;
-      if (target != parent.calendar) {
+      const target = calendar?.id && calendar.id != from.id ? calendar : from;
+      if (head && target != from) {
         head.calendar = target;
       }
-      return batch.commit(new CalModifyTransaction(head, target, old, null));
+      const step = head ? new CalModifyTransaction(head, target, old, null) : new CalDeleteTransaction(old, from, null, null);
+      try {
+        await batch.commit(step);
+        if (!head || target != from) {
+          await assertDeleted(from, id);
+        }
+      } catch (e) {
+        // der Schritt gehört nur dann zum Rückgängigmachen, wenn er etwas bewirkt hat
+        const steps = batch.transactions || [], at = steps.indexOf(step);
+        const copied = !!head && target != from && !!(await target.getItem(id).catch(() => null)); // gewollt: nicht lesbar gilt als nicht umgezogen
+        if (copied) {
+          headIn = target;
+          at < 0 && steps.push(step);
+        } else if (at >= 0) {
+          steps.splice(at, 1);
+        }
+        throw e;
+      }
+      return undefined;
     };
     const onSave = (newItem, calendar, originalItem, listener, extResponse = null) => {
       let started = null;
@@ -4855,7 +4918,10 @@ function hookFollowingOccurrences(win, restorers) {
         }
       }
       const save = async () => {
-        const item = cut ? newItem : await withChangesElsewhere(newItem, parent, split.tail, occ.recurrenceId);
+        if (!cut) {
+          changes = await changesElsewhere(parent, occ.recurrenceId) || changes;
+        }
+        const item = withChanges(newItem, changes, split.tail);
         if (batch) {
           await win.doTransaction("modify", item, calendar, originalItem, listener, extResponse);
         } else {
@@ -4872,7 +4938,13 @@ function hookFollowingOccurrences(win, restorers) {
           batch = started;
         }
         if (!cut) {
-          await cutOld(calendar);
+          try {
+            await cutOld(calendar);
+          } catch (e) {
+            log("following: old series not shortened", String(e).slice(0, 160));
+            Services.prompt.alert(win, parent.title || "", tr("Your changes were saved, but the original series couldn’t be shortened. Some events may appear twice."));
+            throw e;
+          }
           cut = true;
         }
       };
@@ -4905,8 +4977,11 @@ function hookFollowingOccurrences(win, restorers) {
     if (split) {
       currentHead(parent, occ.recurrenceId, split)
         .then(({ head, old }) => (head ? win.doTransaction("modify", head, parent.calendar, old, null)
-          : win.doTransaction("delete", old, parent.calendar, null, null)))
-        .catch(e => log("series delete following error", String(e).slice(0, 160)));
+          : win.doTransaction("delete", old, parent.calendar, null, null).then(() => assertDeleted(parent.calendar, parent.id))))
+        .catch(e => {
+          log("series delete following error", String(e).slice(0, 160));
+          Services.prompt.alert(win, parent.title || "", tr("The events couldn’t be deleted. The series may have been changed on another device."));
+        });
     }
     return undefined;
   };

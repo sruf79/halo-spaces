@@ -4,7 +4,6 @@ import assert from "node:assert/strict";
 import vm from "node:vm";
 import { lade } from "./lader.mjs";
 import { fenster, el } from "./minidom.mjs";
-import { bekannterFehler } from "./bekannt.mjs";
 
 const ruhe = async () => {
   for (let i = 0; i < 4; i++) {
@@ -200,7 +199,7 @@ test("Neue Aufgabe in der Zeile: schreibgeschützte Liste nimmt keine Eingabe an
   assert.equal(s.oeffne(), null);
 });
 
-bekannterFehler("Neue Aufgabe in der Zeile: ist noch ein Kalender ohne Aufgaben gewählt, kommt sie in die erste Liste, die Aufgaben aufnimmt", async () => {
+test("Neue Aufgabe in der Zeile: ist noch ein Kalender ohne Aufgaben gewählt, kommt sie in die erste Liste, die Aufgaben aufnimmt", async () => {
   const s = aufbau({ listen: [liste("Feiertage", { aufgaben: false }), liste("Abo", { readOnly: true }), liste("Privat")], lehntAb: (i, c) => !c.aufgaben });
   s.tippe(s.oeffne(), "Milch", "Enter");
   await ruhe();

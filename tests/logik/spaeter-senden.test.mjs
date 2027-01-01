@@ -599,14 +599,14 @@ test("Später senden: Entwurf in einem anderen Thunderbird geändert (neue Messa
 // (jobFor ordnet über Kennung oder Message-ID zu, ohne Ordner und Nummer des Entwurfs)
 for (const [fall, messageId, kopf] of [["gleiche Message-ID, ohne Kopfzeile", undefined, false], ["gleiche Message-ID, mit Kopfzeile", undefined, true],
   ["neue Message-ID, mit Kopfzeile", "neu@x", true]]) {
-  bekannterFehler(`Später senden: IMAP-Entwurf von einem anderen Programm ersetzt (${fall}) – der alte Text geht nicht hinaus, der neue Entwurf bleibt`, async () => {
+  test(`Später senden: IMAP-Entwurf von einem anderen Programm ersetzt (${fall}) – der alte Text geht nicht hinaus, der neue Entwurf bleibt`, async () => {
     const w = await ersetzt(messageId, kopf);
     assert.deepEqual([w.gesendet, w.entwuerfe.mails], [[], [w.neu]]);
   });
 }
 
 // Kopie des geplanten IMAP-Entwurfs in den lokalen Entwürfen (Kopieren behält die Message-ID), danach am Handy abgesagt
-bekannterFehler("Später senden: IMAP-Entwurf am Handy gelöscht, eine Kopie liegt in den lokalen Entwürfen – abgesagt, nichts geht hinaus", async () => {
+test("Später senden: IMAP-Entwurf am Handy gelöscht, eine Kopie liegt in den lokalen Entwürfen – abgesagt, nichts geht hinaus", async () => {
   const w = await geplant();
   const [alt] = w.entwuerfe.mails.splice(0);
   w.lokal.lege(alt.messageId, "Entwurf");
@@ -616,9 +616,8 @@ bekannterFehler("Später senden: IMAP-Entwurf am Handy gelöscht, eine Kopie lie
   assert.deepEqual([w.gesendet, w.lokal.mails.length], [[], 1]);
 });
 
-// (ohne Nummer im Auftrag sind beide fällig; eine Kopie in den lokalen Entwürfen gilt sofort als der geplante)
 for (const geloescht of [true, false]) {
-  bekannterFehler(`Später senden: Auftrag ohne Nummer, zwei Entwürfe mit gleicher Message-ID, der ältere ${geloescht ? "als gelöscht markiert – nichts geht hinaus, ein Hinweis" : "liegt noch – er geht einmal hinaus"}; der jüngere bleibt`, async () => {
+  test(`Später senden: Auftrag ohne Nummer, zwei Entwürfe mit gleicher Message-ID, der ältere ${geloescht ? "als gelöscht markiert – nichts geht hinaus, ein Hinweis" : "liegt noch – er geht einmal hinaus"}; der jüngere bleibt`, async () => {
     const w = await geplant();
     w.job.key = 0;
     const [alt] = w.entwuerfe.mails;
@@ -633,7 +632,7 @@ for (const geloescht of [true, false]) {
   });
 }
 
-bekannterFehler("Später senden: Kopie in den lokalen Entwürfen, der IMAP-Ordner ist hier noch leer und nicht erreichbar – der Auftrag bleibt und geht mit frischem Stand hinaus", async () => {
+test("Später senden: Kopie in den lokalen Entwürfen, der IMAP-Ordner ist hier noch leer und nicht erreichbar – der Auftrag bleibt und geht mit frischem Stand hinaus", async () => {
   const w = await geplant();
   w.SendLater.draftFolders = async () => [w.lokal, w.entwuerfe];
   const [alt] = w.entwuerfe.mails.splice(0);
@@ -651,6 +650,188 @@ bekannterFehler("Später senden: Kopie in den lokalen Entwürfen, der IMAP-Ordne
   await w.SendLater.check();
   assert.deepEqual([w.gesendet.length, w.hinweise.length, w.lokal.mails], [1, 0, [kopie]]);
 });
+
+// geplanter Entwurf wird anderswo durch einen mit gleicher Message-ID und neuer Nummer ersetzt (am Server oder von einem
+// Programm, das die Message-ID behält): ohne Kopfzeile, mit der eigenen oder mit einer fremden Kennung
+for (const [fall, kopf] of [["ohne Kopfzeile", () => ({})], ["mit der eigenen Kopfzeile", at => ({ "x-halo-scheduled": `${at} plan-1` })],
+  ["mit fremder Kennung", at => ({ "x-halo-scheduled": `${at} 0123abcd-0123-4abc-8def-0123456789ab` })]]) {
+  test(`Später senden: Entwurf anderswo ersetzt (${fall}) – nichts geht hinaus, der neue Entwurf bleibt, genau ein Hinweis auch nach zwei Runden`, async () => {
+    const w = await geplant();
+    const [alt] = w.entwuerfe.mails.splice(0);
+    const neu = w.entwuerfe.lege(alt.messageId, "Subject: a\r\n\r\nneu\r\n", kopf(w.job.at));
+    await w.SendLater.check();
+    await w.SendLater.check(true);
+    assert.deepEqual([w.gesendet, w.entwuerfe.mails, w.hinweise.length, w.SendLater.jobs.size], [[], [neu], 1, 0]);
+  });
+}
+
+test("Später senden: Entwurf anderswo ersetzt, Server nicht erreichbar – weder gesendet noch abgesagt; mit frischem Stand ein Hinweis", async () => {
+  const w = await geplant({}, -60000); // Sendezeit noch nicht da: entschieden wird trotzdem gleich
+  const [alt] = w.entwuerfe.mails.splice(0);
+  w.entwuerfe.lege(alt.messageId, "Subject: a\r\n\r\nneu\r\n");
+  w.SendLater.refresh = async () => false;
+  await w.SendLater.check();
+  assert.deepEqual([w.gesendet.length, w.hinweise.length, w.SendLater.jobs.size], [0, 0, 1]);
+  w.SendLater.refresh = async () => true;
+  await w.SendLater.check();
+  assert.deepEqual([w.gesendet.length, w.hinweise.length, w.SendLater.jobs.size, w.entwuerfe.mails.length], [0, 1, 0, 1]);
+});
+
+test("Später senden: Kopie des geplanten Entwurfs mit gleicher Message-ID und neuer Nummer – der geplante geht genau einmal, die Kopie bleibt ohne Merkmal, kein Hinweis", async () => {
+  const w = await geplant();
+  const [erster] = w.entwuerfe.mails;
+  const kopie = w.entwuerfe.lege(erster.messageId, "Entwurf", { "x-halo-scheduled": erster.getStringProperty("x-halo-scheduled") });
+  await w.SendLater.check();
+  await w.SendLater.check();
+  assert.deepEqual([w.gesendet.length, w.entwuerfe.mails, w.hinweise.length], [1, [kopie], 0]);
+  assert.equal(w.SendLater.scheduledAt(kopie), 0);
+});
+
+test("Später senden: über einen Platzhalter geplant (vorläufige Nummer) – der Auftrag wird in der nächsten frischen Runde an den Entwurf gebunden und geht hinaus", async () => {
+  const w = werkstatt();
+  const lege = w.entwuerfe.lege;
+  w.entwuerfe.lege = (...a) => Object.assign(lege(...a), { getUint32Property: k => (k == "pseudoHdr" ? 1 : 0) });
+  await w.SendLater.schedule(w.win, new Date(Date.now() + 60000));
+  while (w.SendLater.busy) {
+    await new Promise(r => setTimeout(r, 1));
+  }
+  const job = w.SendLater.jobs.get("plan-1");
+  assert.equal(job.key, 0);
+  // Thunderbird ersetzt den Platzhalter durch den echten Kopf mit der Nummer vom Server
+  const [platzhalter] = w.entwuerfe.mails.splice(0);
+  const echt = lege(platzhalter.messageId, platzhalter.raw, { "x-halo-scheduled": platzhalter.getStringProperty("x-halo-scheduled") });
+  await w.SendLater.check(true);
+  assert.equal(w.SendLater.jobs.get("plan-1").key, echt.messageKey);
+  job.at = Date.now() - 1000;
+  echt.setStringProperty("x-halo-scheduled", `${job.at} plan-1`);
+  await w.SendLater.check();
+  assert.deepEqual([w.gesendet.length, w.entwuerfe.mails.length, w.hinweise.length], [1, 0, 0]);
+});
+
+// ohne Netz an einem IMAP-Konto geplant: Thunderbird legt den Entwurf mit einer Kunstnummer ab (ab 0xffffff80 abwärts,
+// ohne Eigenschaft „pseudoHdr“); wieder online ersetzt der hochgeladene Entwurf mit der Nummer vom Server den Kunstkopf
+test("Später senden: zwei ohne Netz geplante Mails (Kunstnummern 0xffffff80 und 0xffffff7f) gehen nach dem Hochladen beide hinaus, ohne Hinweis", async () => {
+  const w = werkstatt();
+  const lege = w.entwuerfe.lege;
+  let kunst = 0xffffff80;
+  w.entwuerfe.lege = (...a) => Object.assign(lege(...a), { messageKey: kunst-- });
+  w.context.Services.io.offline = true;
+  const plane = async () => {
+    Object.assign(w.win, { closed: false, gContentChanged: true });
+    Object.assign(w.win.gMsgCompose.compFields, { draftId: "", messageId: "" });
+    assert.equal(await w.SendLater.schedule(w.win, new Date(Date.now() + 60000)), true);
+    while (w.SendLater.busy) {
+      await new Promise(r => setTimeout(r, 1));
+    }
+    return w.entwuerfe.mails.splice(0); // (die Attrappe ersetzt sonst beim nächsten Speichern den Entwurf)
+  };
+  const kunstkoepfe = [...await plane(), ...await plane()];
+  assert.deepEqual(kunstkoepfe.map(h => h.messageKey), [0xffffff80, 0xffffff7f]);
+  // wieder online: Thunderbird lädt hoch, löscht die Kunstköpfe, die echten Köpfe tragen die Nummer vom Server
+  w.context.Services.io.offline = false;
+  const at = Date.now() - 1000;
+  for (const h of kunstkoepfe) {
+    const id = h.getStringProperty("x-halo-scheduled").split(" ")[1];
+    w.SendLater.jobs.get(id).at = at;
+    lege(h.messageId, h.raw, { "x-halo-scheduled": `${at} ${id}` });
+  }
+  await w.SendLater.check();
+  await w.SendLater.check();
+  assert.deepEqual([w.gesendet.length, w.entwuerfe.mails.length, w.hinweise.length, w.SendLater.jobs.size], [2, 0, 0, 0]);
+});
+
+test("Später senden: ein von einer früheren Fassung gespeicherter Auftrag mit Kunstnummer geht nach dem Hochladen hinaus", async () => {
+  const w = await geplant();
+  w.job.key = 0xffffff7e; // so gespeichert, bevor Kunstnummern als Platzhalter galten
+  const [kunstkopf] = w.entwuerfe.mails.splice(0);
+  w.entwuerfe.lege(kunstkopf.messageId, kunstkopf.raw, { "x-halo-scheduled": kunstkopf.getStringProperty("x-halo-scheduled") });
+  await w.SendLater.check();
+  await w.SendLater.check();
+  assert.deepEqual([w.gesendet.length, w.entwuerfe.mails.length, w.hinweise.length, w.SendLater.jobs.size], [1, 0, 0, 0]);
+});
+
+test("Später senden: über einen Platzhalter geplant und die erste Runde scheitert – eine spätere Runde vor der Sendezeit bindet den Auftrag; danach am Server ersetzt, geht nichts hinaus", async () => {
+  const w = werkstatt();
+  const lege = w.entwuerfe.lege;
+  w.entwuerfe.lege = (...a) => Object.assign(lege(...a), { getUint32Property: k => (k == "pseudoHdr" ? 1 : 0) });
+  w.SendLater.refresh = async () => false; // Runde direkt nach dem Planen: Abruf scheitert
+  await w.SendLater.schedule(w.win, new Date(Date.now() + 60000));
+  while (w.SendLater.busy) {
+    await new Promise(r => setTimeout(r, 1));
+  }
+  const job = w.SendLater.jobs.get("plan-1");
+  const [platzhalter] = w.entwuerfe.mails.splice(0);
+  const echt = lege(platzhalter.messageId, platzhalter.raw, { "x-halo-scheduled": platzhalter.getStringProperty("x-halo-scheduled") });
+  w.SendLater.refresh = async () => true;
+  await w.SendLater.check(); // gewöhnliche Runde, Sendezeit noch nicht da
+  assert.equal(w.SendLater.jobs.get("plan-1")?.key, echt.messageKey);
+  // vor der Sendezeit am Server durch einen Entwurf mit gleicher Message-ID ersetzt
+  w.entwuerfe.mails.splice(0);
+  job.at = Date.now() - 1000;
+  w.entwuerfe.lege(echt.messageId, "Subject: a\r\n\r\nneu\r\n", { "x-halo-scheduled": `${job.at} plan-1` });
+  await w.SendLater.check();
+  await w.SendLater.check();
+  assert.deepEqual([w.gesendet.length, w.entwuerfe.mails.length, w.hinweise.length, w.SendLater.jobs.size], [0, 1, 1, 0]);
+});
+
+// Auftrag ohne Nummer vom Server, Entwurf fehlt im Ordner (am Handy gelöscht, bevor er gebunden war)
+const ohneNummer = async (vorlauf) => {
+  const w = await geplant({}, -vorlauf);
+  w.job.key = 0;
+  w.entwuerfe.mails.length = 0;
+  w.abrufe = 0;
+  w.SendLater.refresh = async () => {
+    w.abrufe++;
+    return true;
+  };
+  return w;
+};
+
+test("Später senden: fehlt die Nummer und der Entwurf, fragt nicht jede 30-Sekunden-Runde den Server – seltener werdend, eine Stunde nach der Sendezeit gar nicht mehr", async () => {
+  const w = await ohneNummer(24 * 3600000);
+  const D = vm.runInContext("Date", w.context), start = D.now();
+  let runde = 0;
+  D.now = () => start + runde * 30000;
+  const runden = async n => {
+    const vorher = w.abrufe;
+    for (let i = 0; i < n; i++, runde++) {
+      await w.SendLater.check();
+    }
+    return w.abrufe - vorher;
+  };
+  const erste = await runden(4), tag = await runden(2880), danach = await runden(240), spaeter = await runden(2880);
+  assert.ok(erste >= 3, `erste Runden: ${erste}`);
+  assert.ok(tag >= 24 && tag <= 40, `ein Tag: ${tag}`);
+  assert.ok(danach <= 2, `nach der Sendezeit: ${danach}`);
+  assert.deepEqual([spaeter, w.gesendet.length, w.hinweise.length], [0, 0, 0]);
+});
+
+test("Später senden: gedrosselt, aber der Entwurf ist da und fällig – er geht in der nächsten Runde hinaus", async () => {
+  const w = await ohneNummer(3600000);
+  for (let i = 0; i < 10; i++) {
+    await w.SendLater.check();
+  }
+  assert.ok(w.abrufe <= 3);
+  w.entwuerfe.lege(w.job.messageId, "Entwurf", { "x-halo-scheduled": `${w.job.at} plan-1` });
+  uhrVor(w.context, 3600000 + 1000);
+  await w.SendLater.check();
+  await w.SendLater.check();
+  assert.deepEqual([w.gesendet.length, w.entwuerfe.mails.length, w.hinweise.length], [1, 0, 0]);
+});
+
+for (const [fall, binde] of [["mit Nummer", () => {}], ["noch ohne Nummer", job => { job.key = 0; }]]) {
+  test(`Später senden: IMAP-Auftrag ${fall}, Kopie mit gleicher Message-ID in den lokalen Entwürfen, geplanter Entwurf am Handy gelöscht – nichts geht hinaus, die Kopie bleibt`, async () => {
+    const w = await geplant();
+    binde(w.job);
+    w.SendLater.draftFolders = async () => [w.entwuerfe, w.lokal];
+    const [erster] = w.entwuerfe.mails.splice(0);
+    const kopie = w.lokal.lege(erster.messageId, "Subject: a\r\n\r\nalt\r\n");
+    await w.SendLater.check();
+    await w.SendLater.check();
+    assert.deepEqual([w.gesendet.length, w.lokal.mails, w.SendLater.jobs.size], [0, [kopie], 0]);
+    assert.equal(w.SendLater.scheduledAt(kopie), 0);
+  });
+}
 
 test("Später senden: kennt Thunderbird die Kopfzeile noch nicht, zählt die Message-ID des Entwurfs", async () => {
   const w = await geplant();
@@ -1368,6 +1549,66 @@ test("Später senden: IMAP-Entwurfsordner umbenannt – der Auftrag folgt dem Or
   await w.SendLater.check();
   await w.SendLater.check(true);
   assert.deepEqual(stand(w), [1, 0, 0, 0, 0]);
+});
+
+test("Später senden: umbenannter Ordner noch nicht eingelesen oder Server nicht erreichbar – kein Hinweis, kein Verlust; sobald der Entwurf da ist, geht er hinaus", async () => {
+  const w = await umbenannt();
+  const [entwurf] = w.entwuerfe.mails.splice(0);
+  await w.SendLater.check();
+  w.SendLater.refresh = async () => false;
+  uhrVor(w.context, 2 * STUNDE);
+  await w.SendLater.check(true);
+  await w.SendLater.check(true);
+  assert.deepEqual(stand(w), [0, 0, 0, 0, 1]);
+  w.SendLater.refresh = async () => true;
+  w.entwuerfe.mails.push(entwurf);
+  await w.SendLater.check();
+  await w.SendLater.check();
+  assert.deepEqual(stand(w), [1, 0, 0, 0, 0]);
+});
+
+test("Später senden: Ordner umbenannt, Entwurf dort am Handy gelöscht – abgesagt, nichts geht hinaus, kein Hinweis", async () => {
+  const w = await umbenannt(-60000);
+  await w.SendLater.check();
+  w.entwuerfe.mails.length = 0;
+  uhrVor(w.context, STUNDE);
+  await w.SendLater.check(true);
+  await w.SendLater.check(true);
+  assert.deepEqual(stand(w).slice(0, 4), [0, 0, 0, 0]);
+});
+
+// Entwurf nicht sicher wiederzufinden: Hinweis nach 15 Minuten; nach 8 Tagen ebenso, nie still gelöscht
+for (const [fall, aendere, soll] of [
+  ["liegt dort mit neuer Nummer", w => { w.entwuerfe.mails[0].messageKey += 100; }, [0, 1, 0, 1, 0]],
+  ["ist nirgends zu finden", w => { w.entwuerfe.mails.length = 0; }, [0, 0, 1, 1, 0]],
+  ["ist nirgends zu finden, auch die fertige Mail fehlt", w => { w.entwuerfe.mails.length = 0; w.dateien.delete("/p/halo-spaces/send-later/plan-1.eml"); }, [0, 0, 0, 1, 0]],
+]) {
+  for (const tage of [0, 8]) {
+    test(`Später senden: Entwurfsordner umbenannt oder gelöscht, der Entwurf ${fall} (${tage} Tage überfällig) – nicht gesendet, genau ein Hinweis`, async () => {
+      const w = await umbenannt(tage * 24 * STUNDE + 1000);
+      aendere(w);
+      await w.SendLater.check(true);
+      assert.deepEqual([w.gesendet.length, w.hinweise.length, w.SendLater.jobs.size], [0, 0, 1]); // noch Wartezeit
+      uhrVor(w.context, 20 * 60000);
+      for (let i = 0; i < 3; i++) {
+        await w.SendLater.check(true);
+        uhrVor(w.context, STUNDE);
+      }
+      assert.deepEqual(stand(w), soll);
+      assert.ok(w.entwuerfe.mails.every(h => w.SendLater.scheduledAt(h) == 0));
+    });
+  }
+}
+
+test("Später senden: Entwurf gelöscht und danach der Ordner umbenannt – abgesagt bleibt abgesagt, kein Hinweis", async () => {
+  const w = await umbenannt(-60000);
+  Object.assign(w.job, { gone: true });
+  w.entwuerfe.mails.length = 0;
+  for (let i = 0; i < 4; i++) {
+    await w.SendLater.check(true);
+    uhrVor(w.context, STUNDE);
+  }
+  assert.deepEqual(stand(w).slice(0, 4), [0, 0, 0, 0]);
 });
 
 test("Später senden: Ruhezustand ohne Netz – überfälliger Auftrag und Alt-Entwurf mit Nachweis gehen erst mit frischem Stand hinaus, genau einmal", async () => {

@@ -22765,7 +22765,11 @@ def server_checks(m, results):
                     bad.append(f"{art}: Titel {titel}")
                 for t in titel:
                     zz = t.get("z") or {}
-                    ok = nah(t["text"], 56, 1) and (not t["konto"] or (nah(zz.get("x"), 30) and zz.get("w") == 8))
+                    ok = nah(t["text"], 56, 1) and nah(zz.get("x"), 30) and zz.get("w") == 8
+                    if not t["konto"]:
+                        ok = ok and zz.get("border", 0) >= 1 and (zz.get("border") <= 2) and same_color(zz.get("farbe"), o["grau"]) and rgba_alpha(zz.get("bg")) == 0
+                    else:
+                        ok = ok and zz.get("border") == 0 and rgba_alpha(zz.get("bg")) > 0
                     if not ok:
                         bad.append(f"{art}: Titel {t}")
                 if not ({0, 1, 2} <= {z[1] for z in zeilen}):
@@ -22789,7 +22793,7 @@ def server_checks(m, results):
                 if o.get("float") != art.endswith("schwebend"):
                     bad.append(f"{art}: schwebend {o.get('float')}")
             return len(out) == 4 and not bad, "; ".join(bad[:12]) or "ok"
-        check("Ordnerliste: Punkt und Symbol mit der Mitte bei 34, Titel und Namen bei 56, Pfeil links bei 9, Unterordner je Stufe 16 px, in jeder Dichte, eingeblendet und schwebend", favourites_columns, results)
+        check("Ordnerliste: Punkt, offener Ring und Symbol mit der Mitte bei 34, Titel und Namen bei 56, Pfeil links bei 9, Unterordner je Stufe 16 px, in jeder Dichte, eingeblendet und schwebend", favourites_columns, results)
 
         def favourites_collapse():
             # Abschnittstitel einklappbar wie die Konten (Maintainer 17.11.2026, „Bezüglich 1 und 2 folge ich deiner

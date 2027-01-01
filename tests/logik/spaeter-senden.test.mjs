@@ -2169,7 +2169,11 @@ const vonHand = async fest => {
   w.tb = { ...w.fenster, manager: w.fenster.MailOfflineMgr.offlineManager };
   w.abbau = [];
   w.SendLater.hookOutbox(w.fenster, w.abbau);
-  w.SendLater.hookOutbox(w.fenster, w.abbau); // ein zweiter Durchlauf hängt nichts doppelt ein
+  const eigenes = w.fenster.SendUnsentMessages;
+  w.fenster.SendUnsentMessages = () => {}; // zweiter Durchlauf, auch wenn jemand die Funktion gerade ersetzt hat: nichts doppelt
+  w.SendLater.hookOutbox(w.fenster, w.abbau);
+  w.fenster.SendUnsentMessages = eigenes;
+  assert.equal(w.abbau.length, 1);
   return w;
 };
 for (const weg of ["Befehl", "online gehen"]) {
@@ -2205,6 +2209,56 @@ test("Später senden: „Senden“ von Hand ohne liegengebliebene Mail bleibt Th
   assert.deepEqual([w.online, m.inProgress, w.original], [[[true, true, null], [false, true, null], ["sync", 1, 2]], false, 2]);
   w.abbau.forEach(f => f());
   assert.ok(w.fenster.SendUnsentMessages === w.tb.SendUnsentMessages && w.fenster.MailOfflineMgr.offlineManager === w.tb.manager);
+});
+
+// Im Verfassen-Fenster gesendet oder neu geplant, während die bisherige Fassung durch einen früheren Versuch noch im
+// Postausgang liegt: der alte Text darf nicht zusätzlich hinausgehen
+test("Später senden: Auftrag durch Senden oder Neuplanen im Fenster abgelöst, die bisherige Fassung liegt noch im Postausgang – sie kommt heraus; nicht zu löschen: zurückgehalten, bis es geht", async () => {
+  for (const fest of [false, true]) {
+    const w = await kurzUeberfaellig.Auftrag();
+    await neuGestartet(w);
+    await w.SendLater.loadJobs();
+    const loesche = w.postausgang.deleteMessages;
+    if (fest) {
+      w.postausgang.deleteMessages = () => {};
+    }
+    w.entwuerfe.mails.length = 0;
+    w.postausgang.lege("neu@x", FERTIG);
+    await w.SendLater.dropReplaced(w.SendLater.jobs.get("plan-b"));
+    assert.equal(w.SendLater.jobs.has("plan-b"), false);
+    w.sende();
+    assert.deepEqual([w.raus, w.postausgang.mails.length], [["neu@x"], fest ? 1 : 0]);
+    w.postausgang.deleteMessages = loesche;
+    w.erreichbar = true;
+    await w.SendLater.check(true);
+    w.sende();
+    assert.deepEqual([w.raus, w.postausgang.mails.length, w.hinweise, w.SendLater.jobs.size], [["neu@x"], 0, [], 0]);
+  }
+});
+test("Später senden: geänderter Entwurf fällig, seine alte Fassung liegt noch ungesendet im Postausgang – sie kommt heraus, der Entwurf bleibt, ein Hinweis", async () => {
+  const w = await kurzUeberfaellig.Auftrag();
+  await neuGestartet(w);
+  const job = (await w.SendLater.loadJobs()).get("plan-b");
+  job.stale = true;
+  await w.SendLater.saveJob(job);
+  w.erreichbar = true;
+  await w.SendLater.check(true);
+  w.sende();
+  await w.SendLater.check(true);
+  assert.deepEqual([w.raus, w.postausgang.mails.length, w.entwuerfe.mails.length, w.hinweise.length, w.SendLater.jobs.size], [[], 0, 1, 1, 0]);
+});
+
+test("Später senden: zurückgehalten, weil nicht zu löschen, und danach doch wieder fällig (abgesagter Entwurf ist wieder da) – dieselbe Mail geht hinaus, keine zweite", async () => {
+  const w = await kurzUeberfaellig.Auftrag();
+  await neuGestartet(w);
+  const job = (await w.SendLater.loadJobs()).get("plan-b");
+  w.postausgang.deleteMessages = () => {};
+  w.mail.andFlags = f => { w.mail.flags &= f; };
+  assert.equal(await w.SendLater.takeBack(job), undefined);
+  assert.equal(w.mail.flags & 0x800, 0x800);
+  w.SendLater.queueRaw = w.SendLater.echtQueueRaw;
+  assert.equal(await w.SendLater.queueJob(job, w.postausgang), true);
+  assert.deepEqual([w.postausgang.mails.length, w.mail.flags, w.mail.getStringProperty("haloRecall")], [1, 0, ""]);
 });
 
 // Auftragsdatei beim Sperren nach der Neuinstallation nicht lesbar: nachgelesen wird sie in derselben Sitzung oder erst

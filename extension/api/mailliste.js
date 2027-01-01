@@ -3486,6 +3486,15 @@ class EnhancerMailliste {
         tree.updateSelection(target);
       }
     };
+    // „All Inboxes“/„All Sent“ (data-mc-noexpand): Pfeil rechts/links klappt dort nichts auf
+    const onNoExpandKey = event => {
+      if (tree.contains(event.target) && (event.key == "ArrowRight" || event.key == "ArrowLeft") && !event.altKey &&
+          tree.selectedRow?.hasAttribute("data-mc-noexpand")) {
+        event.preventDefault();
+        event.stopPropagation();
+      }
+    };
+    win.addEventListener("keydown", onNoExpandKey, true);
     win.addEventListener("keydown", onSideKey, true);
     // Pfeiltasten überspringen die Zeilen eingeklappter Abschnitte wie bei
     // eingeklappten Konten und ausgeblendete Zeilen (die gewählte Zeile bleibt erreichbar)
@@ -3522,9 +3531,44 @@ class EnhancerMailliste {
         const own = modeName ? null : [...tree.querySelectorAll(
           ':scope > li[data-mode="mc-fav"] > ul > li:not([data-mc-idle]), :scope > li[data-mode="smart"] > ul > li[data-mc-outbox]:not([data-mc-idle])')]
           .find(r => r.uri == uri && !r.hasAttribute("data-mc-hide"));
-        return own || orig.call(this, folderOrURI, modeName);
+        const found = own || orig.call(this, folderOrURI, modeName);
+        // nicht in eine verborgene Unterzeile von „All Inboxes“/„All Sent“ führen: die Zeile des Kontos zeigen
+        if (!modeName && found?.parentElement?.closest("li[data-mc-noexpand]")) {
+          return orig.call(this, folderOrURI, "all") || found;
+        }
+        return found;
       };
     }
+    // Steht die Auswahl in einer verborgenen Unterzeile (beim Beenden dort gewählt, Aktualisierung mit offenen
+    // Zeilen), ist der Sammelordner gewählt. Thunderbird merkt sich nur die Adresse und stellt ein im Konto
+    // gewähltes Postfach in derselben Unterzeile wieder her: das merken wir uns und wählen dann die Kontozeile
+    const ACCOUNT_ROW_PREF = "extensions.mailcards.folderInAccount";
+    const noteAccountRow = () => {
+      const row = tree.selectedRow;
+      if (row && !row.parentElement?.closest("li[data-mc-noexpand]")) {
+        Services.prefs.setStringPref(ACCOUNT_ROW_PREF, row.closest('li[data-mode="all"]') ? row.uri : "");
+      }
+    };
+    const leaveHiddenRow = () => {
+      const row = tree.selectedRow;
+      const parent = row?.parentElement?.closest("li[data-mc-noexpand]");
+      if (!parent) {
+        return;
+      }
+      const own = row.uri == Services.prefs.getStringPref(ACCOUNT_ROW_PREF, "") && pane?.__mcRowFor?.call(pane, row.uri, "all");
+      if (own) {
+        win.ensureFolderTreeRowIsVisible?.(own);
+      }
+      tree.updateSelection(own || parent);
+    };
+    // (erst nach Thunderbirds eigenem Hörer umwählen)
+    const onRowSelect = () => {
+      noteAccountRow();
+      if (tree.selectedRow?.parentElement?.closest("li[data-mc-noexpand]")) {
+        win.setTimeout(() => !stopped && leaveHiddenRow(), 0);
+      }
+    };
+    tree.addEventListener("select", onRowSelect);
     const apply = () => {
       try {
         scheduledRow();
@@ -3601,11 +3645,15 @@ class EnhancerMailliste {
             continue;
           }
           if (topLevel) {
+            // Sammelordner der Favoriten nicht aufklappbar (designer 29.12.2026): Inbox und Sent jedes Kontos
+            // stehen im Konto. Ohne „Alle Ordner“ sind die Unterzeilen der einzige Weg dorthin, dann bleiben sie
+            setAttr(li, "data-mc-noexpand", allShown);
             const type = li.dataset.folderType;
             setAttr(li, "data-mc-hide", allShown && type != "inbox" && type != "sent");
             if (type == "inbox") setText(label, L.allInboxes);
             if (type == "sent") setText(label, L.allSent);
           } else {
+            setAttr(li, "data-mc-hide", !!li.parentElement?.closest("li[data-mc-noexpand]"));
             // nur das Postfach je Konto direkt unter „Alle Eingänge“/„Alle
             // gesendeten“ heißt wie das Konto – tiefere Zeilen (Unterordner)
             // und Ordner unter den Kontozeilen behalten ihren eigenen Namen
@@ -3682,6 +3730,7 @@ class EnhancerMailliste {
           place(li, folder, 10); // eigene Ordner nach den Standardordnern
         }
       }
+      leaveHiddenRow();
     };
 
     // stopped: aufgeräumt – ein danach noch fälliger Bildwechsel (Änderung kurz vor dem Ausschalten) darf den
@@ -3878,6 +3927,8 @@ class EnhancerMailliste {
       tree.removeEventListener("select", onFavLeave);
       tree.removeEventListener("keydown", onModeKey, true);
       win.removeEventListener("keydown", onSideKey, true);
+      win.removeEventListener("keydown", onNoExpandKey, true);
+      tree.removeEventListener("select", onRowSelect);
       delete tree.rows;
       tree.querySelectorAll(':scope > li[data-mode="mc-search"]').forEach(li => li.remove());
       tree.querySelector(':scope > li[data-mode="mc-fav"]')?.remove();
@@ -3891,7 +3942,8 @@ class EnhancerMailliste {
       }
       tree.querySelectorAll(".mc-mode-twisty").forEach(tw => tw.remove());
       tree.querySelectorAll(":scope > li[mc-collapsed]").forEach(li => li.removeAttribute("mc-collapsed"));
-      for (const li of tree.querySelectorAll("[data-mc-hide], [data-mc-flatten], [data-mc-starred-account]")) {
+      for (const li of tree.querySelectorAll("[data-mc-hide], [data-mc-flatten], [data-mc-starred-account], [data-mc-noexpand]")) {
+        li.removeAttribute("data-mc-noexpand");
         li.removeAttribute("data-mc-hide");
         li.removeAttribute("data-mc-flatten");
         li.removeAttribute("data-mc-starred-account");

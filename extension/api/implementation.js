@@ -2621,12 +2621,15 @@ class CardEnhancer {
         });
       }]], "start");
     }
-    this.flushOutbox();
-    SendLater.start();
+    // (jeder Dienst einzeln: wirft einer, sollen Design, Begrüßung und der Beobachter für das Entfernen trotzdem da sein)
+    runSteps([
+      ["flushOutbox", () => this.flushOutbox()],
+      ["sendLater", () => SendLater.start()],
+    ], "start");
     // Verbindungszustand je Konto für das Warndreieck der Ordnerliste (ersetzt die Statusleiste): ein Dienst je
     // Programm, beim Abschalten wieder abgemeldet (kontostatus.js)
-    KontoStatus.start();
     this.restorers.push(() => KontoStatus.stop());
+    runSteps([["kontoStatus", () => KontoStatus.start()]], "start");
     // Einmal nach der Erstinstallation begrüßen: was halo.spaces ändert und wo
     // die Einstellungen liegen. Windows/Linux: im selben Fenster der Hinweis,
     // dass halo.spaces für macOS gemacht ist (früher ein eigenes Fenster)
@@ -12045,6 +12048,9 @@ this.mailCards = class extends ExtensionCommon.ExtensionAPI {
           // sie wieder ein (timezoneSupport)
           if ((value === null || value === def) && key != "timezoneSupport") {
             Services.prefs.clearUserPref(pref); // Standard: nichts im Profil speichern
+            // gibt eine Richtlinie eine andere, nicht gesperrte Vorgabe, gälte sonst sie statt der Wahl (Zurücksetzen
+            // mit null führt dagegen auf die Vorgabe der Richtlinie)
+            if (value !== null && readSetting(spec) !== def && !Services.prefs.prefIsLocked(pref)) writePrefValue(pref, def);
           } else if (type == "bool") {
             Services.prefs.setBoolPref(pref, !!value);
           } else if (type == "int") {
@@ -12072,6 +12078,7 @@ this.mailCards = class extends ExtensionCommon.ExtensionAPI {
           extensionRoot ||= context.extension.rootURI;
           extensionVersion ||= context.extension.version;
           extensionBaseURL ||= context.extension.baseURL;
+          extensionHomepage ||= context.extension.manifest?.homepage_url || "";
           if (enhancer) {
             return;
           }

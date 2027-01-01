@@ -2425,12 +2425,13 @@ test("Später senden: zurückgehalten, weil nicht zu löschen, und danach doch w
 // Postausgang, im Verfassen-Fenster geöffnet: die Fassung dort darf weder während des Bearbeitens noch danach hinausgehen.
 // fest: im Postausgang nicht zu löschen
 const ALT_MAIL = FERTIG.replace("fertig@x", "alt@x");
-const altGeoeffnet = async (typ, fest = false) => {
-  const w = await kurzUeberfaellig["frühere Fassung mit Nachweis"]();
+// art, vorher: andere Ausgangslage (kurzUeberfaellig), Änderung daran vor dem Öffnen
+const altGeoeffnet = async (typ, fest = false, art = "frühere Fassung mit Nachweis", vorher = () => {}) => {
+  const w = await kurzUeberfaellig[art]();
   await neuGestartet(w);
   w.erreichbar = true;
   w.entwuerfe.server.type = typ;
-  w.entwuerfe.mails[0].raw = ALT_MAIL;
+  w.entwuerfe.mails[0].raw = ALT_MAIL.replace("alt@x", w.entwuerfe.mails[0].messageId);
   w.mail.andFlags = f => { w.mail.flags &= f; };
   const loesche = w.postausgang.deleteMessages;
   if (fest) {
@@ -2453,9 +2454,10 @@ const altGeoeffnet = async (typ, fest = false) => {
     gComposeNotification: { appendNotification: async () => {} },
   });
   w.win.gMsgCompose.type = 9;
-  w.win.gMsgCompose.compFields.draftId = "entwuerfe#alt@x";
+  w.win.gMsgCompose.compFields.draftId = w.entwuerfe.getUriForMsg(w.entwuerfe.mails[0]);
   w.SendLater.draftHdr = uri => w.entwuerfe.mails.find(m => w.entwuerfe.getUriForMsg(m) == uri) || null;
   w.context.Services.wm.getEnumerator = () => (w.win.closed ? [] : [w.win]);
+  vorher(w);
   await w.SendLater.edit(w.win, null);
   await pause();
   w.sende();
@@ -2538,6 +2540,114 @@ test("Später senden, Bearbeiten: Entwurf aus einer früheren Fassung abgelöst,
   await w.SendLater.check(true);
   await w.SendLater.check(true);
   assert.deepEqual([w.SendLater.jobs.size, w.hinweise], [0, []]);
+});
+
+// Das Ablegen in den Postausgang hängt (queueRaw: nach 60 Sekunden „offen“), der Nutzer öffnet inzwischen den Entwurf; die
+// Kopie kommt erst danach an, und Thunderbird sendet sie gleich darauf von selbst
+const haengt = w => {
+  w.postausgang.mails.length = 0;
+  w.SendLater.hung.set(`${w.postausgang.URI} <${w.mail.messageId}>`, "wait");
+};
+const kommtAn = async w => {
+  const h = w.postausgang.lege(w.mail.messageId, FERTIG.replace("fertig@x", w.mail.messageId));
+  Object.assign(h, { flags: 0, andFlags: f => { h.flags &= f; }, orFlags: f => { h.flags |= f; } });
+  w.mail = h;
+  w.SendLater.hung.set(`${w.postausgang.URI} <${h.messageId}>`, w.SendLater.jobs.has("plan-b") ? "plan-b" : true);
+  await w.SendLater.check(); // (wie onStopCopy in queueRaw)
+  w.sende();
+};
+const schliesse = async w => {
+  await pause();
+  w.win.closed = true;
+  for (let i = 0; i < 3; i++) {
+    await w.SendLater.check(true);
+    w.sende();
+  }
+};
+for (const art of ["Auftrag", "frühere Fassung mit Nachweis"]) {
+  for (const typ of ["none", "imap"]) {
+    const lage = `${art}, ${typ == "imap" ? "IMAP" : "lokal"}`;
+    test(`Später senden, Bearbeiten: die Mail kommt erst während des Bearbeitens verspätet im Postausgang an (${lage}) – sie geht nicht hinaus; unverändert geschlossen genau einmal`, async () => {
+      const w = await altGeoeffnet(typ, false, art, haengt);
+      await kommtAn(w);
+      assert.deepEqual(w.raus, []);
+      await schliesse(w);
+      assert.deepEqual([w.raus, w.postausgang.mails.length, w.entwuerfe.mails.length, w.hinweise], [[w.mail.messageId], 0, 0, []]);
+    });
+    test(`Später senden, Bearbeiten: die Mail kommt erst nach dem Senden aus dem Fenster verspätet im Postausgang an (${lage}) – der alte Text geht nicht zusätzlich hinaus`, async () => {
+      const w = await altGeoeffnet(typ, false, art, haengt);
+      await w.win.GenericSendMessage(0);
+      w.entwuerfe.mails.length = 0;
+      w.horcher.get("aftersend")();
+      await schliesse(w);
+      await kommtAn(w);
+      await w.SendLater.check(true);
+      assert.deepEqual([w.raus, w.postausgang.mails.length, w.hinweise, w.SendLater.jobs.size], [[], 0, [], 0]);
+    });
+    test(`Später senden, Bearbeiten: verspätet im Postausgang angekommen, beim Öffnen herausgenommen (${lage}), unverändert geschlossen – die Mail geht genau einmal hinaus, nicht verloren`, async () => {
+      for (const fest of [false, true]) {
+        const w = await altGeoeffnet(typ, fest, art, x => x.SendLater.hung.set(`${x.postausgang.URI} <${x.mail.messageId}>`, art == "Auftrag" ? "plan-b" : true));
+        assert.deepEqual(w.raus, []);
+        await schliesse(w);
+        assert.deepEqual([w.raus, w.postausgang.mails.length, w.entwuerfe.mails.length, w.hinweise], [[w.mail.messageId], 0, 0, []], `fest: ${fest}`);
+      }
+    });
+    test(`Später senden, Bearbeiten: beim Öffnen sendet Thunderbird den Postausgang gerade, das Senden scheitert (${lage}) – die Mail geht während des Bearbeitens auch später nicht hinaus`, async () => {
+      const w = await altGeoeffnet(typ, false, art, x => { x.dienst.laeuft = true; x.sendeEcht = x.sende; x.sende = () => {}; });
+      w.dienst.laeuft = false; // gescheitert: die Mail liegt noch dort
+      w.sende = w.sendeEcht;
+      await w.SendLater.check();
+      w.sende();
+      assert.deepEqual(w.raus, []);
+      await schliesse(w);
+      assert.deepEqual([w.raus, w.entwuerfe.mails.length, w.hinweise], [[w.mail.messageId], 0, []]);
+    });
+  }
+  test(`Später senden, Bearbeiten: „Senden“ von Hand im Postausgang, während die geplante Mail geöffnet und dort zurückgehalten ist (${art}) – sie bleibt liegen, alles andere geht hinaus`, async () => {
+    const w = await altGeoeffnet("imap", true, art);
+    fensterDazu(w);
+    w.SendLater.hookOutbox(w.fenster, []);
+    const frei = w.postausgang.lege("frei@x", FERTIG);
+    Object.assign(frei, { flags: 0x800, andFlags: f => { frei.flags &= f; } });
+    w.fenster.SendUnsentMessages();
+    await pause();
+    assert.deepEqual([w.raus, w.postausgang.mails], [["frei@x"], [w.mail]]);
+  });
+}
+test("Später senden: zurückgehaltene Mail aus einer früheren Fassung ist wieder fällig, während der Nutzer den Postausgang gerade sendet – keine zweite daneben", async () => {
+  const w = await altGeoeffnet("imap");
+  w.win.closed = true;
+  w.dienst.laeuft = true;
+  await w.SendLater.check(true);
+  assert.deepEqual([w.postausgang.mails, w.entwuerfe.mails.length], [[w.mail], 1]);
+  w.dienst.laeuft = false;
+  nutzerSendet(w);
+  for (let i = 0; i < 2; i++) {
+    await w.SendLater.check(true);
+    w.sende();
+  }
+  assert.deepEqual([w.raus, w.entwuerfe.mails.length, w.hinweise], [["alt@x"], 0, []]);
+});
+test("Später senden: abgelöste Mail liegt noch sendebereit im Postausgang und ist nicht zu löschen – kein Senden nimmt sie mit", async () => {
+  for (const sende of [null, ...Object.values(vonSelbst), w => w.fenster.SendUnsentMessages()]) {
+    const w = await kurzUeberfaellig["frühere Fassung mit Nachweis"]();
+    await neuGestartet(w);
+    w.SendLater.saveProof({ ids: [], told: [], altPending: [] });
+    w.entwuerfe.mails.length = 0;
+    w.postausgang.deleteMessages = () => {};
+    const { dropHdr } = w.SendLater;
+    w.SendLater.dropHdr = h => dropHdr.call(w.SendLater, h, 1);
+    await w.SendLater.markCopy("alt@x", Date.now() - STUNDE); // (beim Ablösen lief gerade das Senden, es scheiterte)
+    if (sende) {
+      fensterSpaet(w);
+      sende(w);
+      await pause();
+    } else {
+      await w.SendLater.check(true);
+      w.sende();
+    }
+    assert.deepEqual([w.raus.includes("alt@x"), w.postausgang.mails], [false, [w.mail]]);
+  }
 });
 
 // Auftragsdatei beim Sperren nach der Neuinstallation nicht lesbar: nachgelesen wird sie in derselben Sitzung oder erst
@@ -2905,6 +3015,23 @@ test("Später senden, Kopieren: verspätet geglückt – Zwischendatei weg, näc
   assert.deepEqual([k.dateien.size, k.laeufe], [0, ["check"]]);
   assert.equal(await k.SendLater.queueRaw(MAIL, k.postausgang), true);
   assert.equal(k.aufrufe.length, 1);
+});
+
+test("Später senden, Kopieren: verspätet geglückt, inzwischen abgelöst (Merker) oder zum Bearbeiten geöffnet – gleich zurückgehalten, auch wenn gerade eine Runde läuft; sonst und in den Entwürfen nicht", async () => {
+  for (const [lage, ziel, flags, haloRecall] of [
+    ["Merker", "postausgang", 0x10000, "1"], ["Fenster", "postausgang", 0x10000, "imap://x/Drafts"],
+    ["sonst", "postausgang", 0, ""], ["Merker", "entwuerfe", 0, ""],
+  ]) {
+    const k = kopierer("spaet");
+    k.SendLater.jobs = new Map(lage == "Merker" ? [["m", { id: "m", copy: "kopie@x", stale: true }]] : []);
+    k.context.Services.wm.getEnumerator = () => lage == "Fenster" ? [{ __mcPlan: { old: { id: "kopie@x", folder: "imap://x/Drafts" } } }] : [];
+    assert.equal(await k.SendLater.queueRaw(MAIL, k[ziel]), undefined);
+    const merkmale = {};
+    const mail = { messageId: "kopie@x", flags: 0, orFlags: f => { mail.flags |= f; }, setStringProperty: (n, v) => { merkmale[n] = v; } };
+    k.mails.push = () => Array.prototype.push.call(k.mails, mail);
+    k.abschluesse[0](0);
+    assert.deepEqual([mail.flags, merkmale.haloRecall || "", k.laeufe], [flags, haloRecall, ["check"]], `${lage}, ${ziel}`);
+  }
 });
 
 test("Später senden, Kopieren: verspätet geglückt gilt nur für denselben Auftrag (Kennung, auch als neu geladenes Objekt); ein anderer Auftrag gleicher Message-ID wird kopiert; ohne Auftrag wie bisher", async () => {

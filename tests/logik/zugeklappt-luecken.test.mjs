@@ -8,10 +8,16 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { lade } from "./lader.mjs";
 
+// Befehle, die Thunderbird 162 auf gDBView.getSelectedMsgHdrs() anwendet
+const AUS_AUSWAHL = ["cmd_archive", "cmd_moveMessage", "cmd_copyMessage", "cmd_markAsRead", "cmd_markAsUnread", "cmd_toggleRead",
+  "cmd_markAsFlagged", "cmd_applyFiltersToSelection", "cmd_copyDecryptedTo", "cmd_tag1", "cmd_addTag", "cmd_removeTags", "cmd_toggleTag"];
+// Löschen und Spam: gDBView.doCommand
+const AUS_ANSICHT = ["cmd_deleteMessage", "cmd_shiftDeleteMessage", "cmd_markAsJunk", "cmd_markAsNotJunk"];
+
 // eine zugeklappte Unterhaltung an Zeile 0, Mails als „Ordner/Message-ID“; was mit „-“ beginnt, zeigt die Ansicht auch
 // aufgeklappt nicht (gelesen in „Themen: Ungelesene“, ignorierter Teilbaum); was mit „~“ beginnt, gehört gar nicht zur
 // Ansicht (Schnellfilter, „Ungelesene“): Thunderbird nimmt es auch zugeklappt nicht. alt: ohne getCollapsedMsgHdrsAt (ESR 153)
-function aufbau(liste, { alt = false } = {}) {
+function aufbau(liste, { alt = false, befehle } = {}) {
   const namen = liste.map(name => name.replace(/^[-~]/, ""));
   const l = lade();
   const bild = [];
@@ -22,7 +28,7 @@ function aufbau(liste, { alt = false } = {}) {
   const mails = namen.map((name, k) => ({ name, messageId: name.split("/")[1], messageKey: k + 1, folder: null }));
   const gezeigt = mails.filter((_, k) => !/^[-~]/.test(liste[k]));
   const inAnsicht = mails.filter((_, k) => !liste[k].startsWith("~"));
-  const st = { offen: false, getroffen: [], bild, gesetzt: [], gerollt: 0 };
+  const st = { offen: false, getroffen: [], bild, gesetzt: [], gerollt: 0, laeufe: 0 };
   let gewaehlt = [0];
   // wie Thunderbird: eine zugeklappte erste Zeile steht für alle Mails der Unterhaltung
   const mailsDer = i => (i == 0 && !st.offen ? inAnsicht : [gezeigt[i]]);
@@ -53,7 +59,7 @@ function aufbau(liste, { alt = false } = {}) {
       gewaehlt = st.offen ? gewaehlt : gewaehlt.filter(i => i == 0);
     },
     findIndexOfMsgHdr: h => (gezeigt.indexOf(h) < view.rowCount ? gezeigt.indexOf(h) : 0xffffffff),
-    doCommand: () => treffe(auswahl()),
+    doCommand: () => (st.laeufe++, treffe(auswahl())),
   };
   const empfaenger = new Set();
   // wie Thunderbird: Wählen verstellt den Tastatur-Platz, ohne zu rollen; der Setter der Liste rollt zur Zeile
@@ -80,14 +86,15 @@ function aufbau(liste, { alt = false } = {}) {
     addEventListener: (art, fn, capture) => art == "toggle-flag" && capture && empfaenger.add(fn),
     removeEventListener: (art, fn) => empfaenger.delete(fn),
   };
-  const ausAuswahl = () => treffe(view.getSelectedMsgHdrs());
+  const ausAuswahl = () => (st.laeufe++, treffe(win.gDBView.getSelectedMsgHdrs()));
   const cc = {
     _viewCommands: { cmd_markAsNotJunk: 7 },
-    _callbackCommands: { cmd_markAsJunk: () => view.doCommand(6), cmd_copyMessage: ausAuswahl, cmd_applyFiltersToSelection: ausAuswahl,
-      cmd_copyDecryptedTo: ausAuswahl },
+    _callbackCommands: { cmd_markAsJunk: () => win.gDBView.doCommand(6), cmd_deleteMessage: () => win.gDBView.doCommand(4),
+      cmd_shiftDeleteMessage: () => win.gDBView.doCommand(5), cmd_moveToFolderAgain: () => cc.doCommand("cmd_moveMessage", "ziel"),
+      ...Object.fromEntries(AUS_AUSWAHL.map(name => [name, ausAuswahl])) },
     doCommand(command, ...args) {
       if (command in this._viewCommands) {
-        view.doCommand(this._viewCommands[command]);
+        win.gDBView.doCommand(this._viewCommands[command]);
       } else {
         this._callbackCommands[command](...args);
       }
@@ -108,9 +115,12 @@ function aufbau(liste, { alt = false } = {}) {
     },
     toggleFlag: index => treffe(mailsDer(index)),
   };
-  const win = { commandController: cc, gDBView: view, threadTree: tree, threadPane, gFolder: { isSpecialFolder: () => false } };
+  // wie Thunderbird: gDBView ist nur lesbar und kommt aus gViewWrapper.dbView
+  const win = { commandController: cc, gViewWrapper: { dbView: view, isExpandedGroupedByHeaderAtIndex: () => false },
+    get gDBView() { return this.gViewWrapper.dbView; }, threadTree: tree, threadPane, gFolder: { isSpecialFolder: () => false } };
   const vorher = { drag: threadPane._onDragStart, callback: Object.keys(cc._callbackCommands) };
   const ich = Object.assign(Object.create(l.CardEnhancer.prototype), { addWinRestorer: (_win, fn) => (st.zurueck = fn) });
+  Object.assign(cc._callbackCommands, befehle?.(win)); // eigene Fassung einzelner Befehle
   ich.hookCollapsedCommands(win);
   // abgelegt wird, was in dataTransfer liegt, lückenlos ab 0
   const ziehen = () => {
@@ -132,7 +142,7 @@ function aufbau(liste, { alt = false } = {}) {
     }
     weiter && threadPane.toggleFlag(0);
   };
-  return { st, cc, threadPane, empfaenger, vorher, befehl: name => cc.doCommand(name, "ziel"), ziehen, stern,
+  return { st, cc, win, view, threadPane, empfaenger, vorher, befehl: name => cc.doCommand(name, "ziel"), ziehen, stern,
     tree, waehle: (...x) => (gewaehlt = x), gewaehlt: () => tree.selectedIndices };
 }
 
@@ -207,6 +217,59 @@ test("Ziehen und Stern: was die Ansicht aus anderem Grund nicht zeigt, geht mit;
       assert.equal(a.st.gerollt, 0, was);
     }
   }
+});
+
+test("Befehle auf die Auswahl: was die Ansicht nicht zeigt, geht mit; ausgeblendete Kopien und Weggefiltertes bleiben liegen", () => {
+  for (const [mails, soll] of [
+    [["Ein/a", "-Ein/c", "Ein/b", "Archiv/b"], ["Ein/a", "Ein/c", "Ein/b"]],
+    [["Ein/a", "-Ein/c", "Ein/b", "-Archiv/b"], ["Ein/a", "Ein/c", "Ein/b"]],
+    [["Ein/a", "-Ein/c", "-Archiv/c", "Ein/b", "Archiv/b"], ["Ein/a", "Ein/c", "Archiv/c", "Ein/b"]],
+    [["Ein/a", "-Archiv/a", "-Ein/c"], ["Ein/a", "Ein/c"]],
+    [["Ein/a", "~Ein/c", "-Ein/d", "Ein/b", "Archiv/b"], ["Ein/a", "Ein/d", "Ein/b"]],
+  ]) {
+    for (const name of ["cmd_moveToFolderAgain", ...AUS_AUSWAHL]) {
+      const a = aufbau(mails);
+      a.befehl(name);
+      const was = `${name}: ${mails}`;
+      assert.deepEqual(a.st.getroffen, soll, was);
+      assert.equal(a.st.laeufe, 1, `${was}: ein einziger Vorgang`);
+      assert.equal(a.st.offen, false, was);
+      assert.deepEqual(a.gewaehlt(), [0], was);
+      assert.equal(a.st.gerollt, 0, was);
+      assert.equal(a.win.gDBView, a.view, `${was}: wieder die Ansicht von Thunderbird`);
+    }
+  }
+});
+
+test("Löschen und Spam: nur die gezeigten Mails, in einem Vorgang, nichts wird nachgeholt", () => {
+  for (const name of AUS_ANSICHT) {
+    const a = aufbau(["Ein/a", "-Ein/c", "-Archiv/d", "Ein/b", "Archiv/b"]);
+    a.befehl(name);
+    assert.deepEqual(a.st.getroffen, ["Ein/a", "Ein/b"], name);
+    assert.equal(a.st.laeufe, 1, name);
+    assert.equal(a.st.offen, false, name);
+    // tut Thunderbird nichts (läuft noch ein Löschen), geschieht gar nichts
+    const b = aufbau(["Ein/a", "-Ein/c", "Ein/b", "Archiv/b"]);
+    b.view.doCommand = () => {};
+    b.befehl(name);
+    assert.deepEqual(b.st.getroffen, [], name);
+  }
+});
+
+test("Befehl über doCommand der Ansicht (Thunderbird vor 162) trifft nur die gezeigten Mails", () => {
+  const a = aufbau(["Ein/a", "-Ein/c", "Ein/b", "Archiv/b"], { befehle: win => ({ cmd_moveMessage: () => win.gDBView.doCommand(1) }) });
+  a.befehl("cmd_moveMessage");
+  assert.deepEqual(a.st.getroffen, ["Ein/a", "Ein/b"]);
+  assert.equal(a.win.gDBView, a.view);
+});
+
+test("Scheitert ein Befehl, steht danach wieder die Ansicht von Thunderbird und die Unterhaltung ist zu", () => {
+  const a = aufbau(["Ein/a", "-Ein/c", "Ein/b", "Archiv/b"], { befehle: () => ({ cmd_archive() {
+    throw new Error("Probe");
+  } }) });
+  assert.throws(() => a.befehl("cmd_archive"), /Probe/);
+  assert.equal(a.win.gDBView, a.view);
+  assert.equal(a.st.offen, false);
 });
 
 test("Ziehen: die Zahl am Zeiger zählt die ausgeblendete Kopie nicht mit; eine nicht gewählte Karte wird zuerst gewählt", () => {

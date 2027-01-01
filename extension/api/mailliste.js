@@ -2706,7 +2706,7 @@ class EnhancerMailliste {
         return null; // gewollt: Gruppenkopf hat keine Mail
       }
     };
-    // Ziehen und Stern: von allen Mails (all) nur auslassen, was aufgeklappt nicht sichtbar ist (shown) und dessen Message-ID
+    // Befehle (commandWithRest), Ziehen und Stern: von allen Mails (all) nur auslassen, was aufgeklappt nicht sichtbar ist (shown) und dessen Message-ID
     // eine sichtbare Mail trägt. Was die Ansicht aus anderem Grund nicht zeigt (gelesene Mails in „Themen: Ungelesene“,
     // ignorierte Teilbäume), geht mit wie bei Thunderbird
     const withoutCopies = (all, shown) => {
@@ -2714,6 +2714,33 @@ class EnhancerMailliste {
       const keys = new Set(shown.map(keyOf));
       const ids = new Set(shown.map(hdr => hdr.messageId).filter(Boolean));
       return all.filter(hdr => keys.has(keyOf(hdr)) || !ids.has(hdr.messageId));
+    };
+    // Löschen und Spam treffen nur die gezeigten Zeilen: Thunderbird führt sie in der Ansicht selbst aus, und was sie
+    // auch aufgeklappt nicht zeigt, bleibt liegen. Nicht nachholen: Löschen in zwei Schritten ginge auch los, wenn Thunderbird
+    // gerade nicht löscht, und bräuchte zweimal Rückgängig
+    const SHOWN_ONLY = new Set(["cmd_deleteMessage", "cmd_shiftDeleteMessage", "cmd_markAsJunk", "cmd_markAsNotJunk"]);
+    // die übrigen Befehle fragen gDBView.getSelectedMsgHdrs() und bekommen dort genau die Mails kept. gDBView liest
+    // gViewWrapper.dbView, dort steht so lange ein Stellvertreter. Sein Ziel ist ein leeres Objekt: die Eigenschaften der
+    // echten Ansicht sind fest, ein Proxy darauf dürfte nichts anderes liefern. Was ein Befehl anders erledigt (Thunderbird
+    // vor 162: doCommand), läuft an der echten Ansicht, also nur mit den gezeigten Zeilen
+    const commandWithRest = (view, kept, run) => {
+      const wrapper = win.gViewWrapper;
+      const standIn = new Proxy({}, {
+        get: (_, key) => (key == "getSelectedMsgHdrs" ? () => [...kept] : typeof view[key] == "function" ? view[key].bind(view) : view[key]),
+        has: (_, key) => key in view,
+        set: (_, key, value) => {
+          view[key] = value;
+          return true;
+        },
+      });
+      wrapper.dbView = standIn;
+      try {
+        return run();
+      } finally {
+        if (wrapper.dbView === standIn) {
+          wrapper.dbView = view;
+        }
+      }
     };
     // Mails der Auswahl, alle und ohne die ausgeblendeten Kopien; nur kurz nachsehen, danach ist alles wieder zugeklappt
     const peekSelection = (view, tree) => {
@@ -2749,7 +2776,7 @@ class EnhancerMailliste {
       }
       const wrapped = function (...args) {
         const view = win.gDBView, tree = win.threadTree;
-        let roots = [], current = null;
+        let roots = [], current = null, all = null, kept = null;
         try {
           // (numSelected > count: mindestens eine zugeklappte Unterhaltung ist gewählt; erst ohne Aufklappen prüfen,
           // ob eine davon eine Kopie enthält, sonst fragte beim Löschen danach Thunderbird noch einmal, Ä11)
@@ -2769,6 +2796,7 @@ class EnhancerMailliste {
                 return undefined;
               }
             }
+            all = SHOWN_ONLY.has(name) ? null : [...view.getSelectedMsgHdrs()];
             current = currentHdr(view, tree);
             roots = spread(view, tree);
           }
@@ -2778,9 +2806,18 @@ class EnhancerMailliste {
         if (!roots.length) {
           return orig.apply(this, args);
         }
+        try {
+          // (nur wenn außer den gezeigten Zeilen noch Mails dazugehören)
+          const shown = all && win.gViewWrapper?.dbView === view ? [...view.getSelectedMsgHdrs()] : null;
+          const rest = shown && withoutCopies(all, shown);
+          kept = rest?.length > shown?.length ? rest : null;
+        } catch (e) {
+          log("collapsed command rest error", String(e).slice(0, 160));
+        }
         busy = true;
         try {
-          return orig.apply(this, args);
+          const run = () => orig.apply(this, args);
+          return kept ? commandWithRest(view, kept, run) : run();
         } finally {
           busy = false;
           try {

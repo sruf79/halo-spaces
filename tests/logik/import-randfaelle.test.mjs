@@ -141,6 +141,14 @@ const pst = (displayName, contentCount, kinder = [], containerClass = "IPF.Note"
   hasSubfolders: kinder.length > 0, getSubFolders: () => kinder });
 const datei = (...kinder) => ({ getRootFolder: () => pst("", 0, kinder) });
 
+test("PST: Suchordner fehlen nicht: ihre Mails liegen in den anderen Ordnern, am Ende steht kein „Not copied“", () => {
+  const { PstImport: P } = lade();
+  const suche = { ...pst("Ungelesen", 3), getNodeType: () => 3 };
+  const s = P.source(datei({ ...pst("Eingang", 2), getNodeType: () => 2 }, suche), "Probe");
+  assert.deepEqual(n(s.mail.map(f => f.name)), ["Eingang"]);
+  assert.equal(s.broken, 0);
+});
+
 test("PST: Ordner unterhalb der Tiefengrenze zählen als nicht gelesen (broken)", () => {
   const { PstImport: P } = lade();
   let f = pst("tief", 7);

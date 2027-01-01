@@ -413,8 +413,8 @@ const SEND_HOLD = "extensions.mailcards.sendLaterHold";
 // Kennungen der Aufträge von vor der Neuinstallation, deren Datei beim Sperren nicht zu lesen war (JSON-Liste): gesperrt
 // wird jeder, sobald er sich lesen lässt
 const SEND_HOLD_LEFT = "extensions.mailcards.sendLaterHoldLeft";
-// Message-IDs zurückgehaltener Mails, die aus dem Postausgang doch hinausgingen: der Nutzer hat dort selbst „Senden“
-// gewählt (JSON-Liste). Bleibt über einen Neustart, der Entwurf ist vielleicht erst viel später wieder zu lesen
+// Message-IDs geplanter Mails, die aus dem Postausgang hinausgingen, bevor ihr Auftrag oder Entwurf erledigt war: der
+// Nutzer hat dort selbst „Senden“ gewählt, auch bei zurückgehaltenen (JSON-Liste). Bleibt über einen Neustart, der Entwurf ist vielleicht erst viel später wieder zu lesen
 const SEND_SENT = "extensions.mailcards.sendLaterSent";
 // Hinweise, die noch nicht gezeigt werden konnten (kein Hauptfenster offen): bleiben bis zum Zeigen im Profil,
 // auch über einen Neustart
@@ -1721,6 +1721,7 @@ const SendLater = {
       await this.clearCopies().catch(e => log("send later copy error", e));
       // (auch ohne Netz und ohne erreichbaren Entwurfsordner: sonst ginge sie mit dem nächsten Senden hinaus)
       await this.recallOld().catch(e => log("send later recall error", e));
+      await this.keepSent().catch(e => log("send later sent list error", e));
       if (Services.io.offline || stopped()) {
         return;
       }
@@ -2242,7 +2243,11 @@ const SendLater = {
     if (raw === null) {
       return null;
     }
-    return late || job.held ? this.recall(this.rawId(raw), outbox, job) : this.queueRaw(this.withDate(raw, job.at), outbox, job);
+    if (late || job.held) {
+      return this.recall(this.rawId(raw), outbox, job);
+    }
+    // lag schon im Postausgang und ging von dort hinaus, während der Entwurf nicht frisch zu lesen war: erledigt
+    return this.wasSent(bareMessageId(this.rawId(raw))) || this.queueRaw(this.withDate(raw, job.at), outbox, job);
   },
   // Entwurf aus einer früheren Fassung: er selbst geht hinaus, ohne die eigenen Kopfzeilen. null: aus dem Entwurf
   // allein nicht so zu senden, wie die Mail gedacht war; late wie oben
@@ -2258,7 +2263,7 @@ const SendLater = {
     if (/^content-type:\s*multipart\/encrypted/im.test(head) || /^x-enigmail-draft-status:\s*N(2|.2)/im.test(head)) {
       return null;
     }
-    return this.queueRaw(this.stripHeader(raw), outbox);
+    return this.wasSent(hdr.messageId) || this.queueRaw(this.stripHeader(raw), outbox); // (wie in queueJob)
   },
   tooLate(at) {
     return Date.now() - at > SEND_LATER_MAX_LATE_MS;
@@ -2269,8 +2274,10 @@ const SendLater = {
   },
   // Message-ID → null: von recall() herausgenommen | true: lag beim laufenden Senden im Postausgang
   recalled: new Map(),
-  // in dieser Sitzung aus dem Postausgang gesendete Mails (Message-IDs); zurückgehaltene zusätzlich in SEND_SENT
+  // in dieser Sitzung aus dem Postausgang gesendete Mails (Message-IDs); geplante zusätzlich in SEND_SENT
   sentNow: new Set(),
+  sentUnsorted: new Set(), // davon noch nicht nachgesehen, ob sie zu einer geplanten Mail gehören (keepSent)
+  plannedIds: new Map(), // Kennung des Auftrags → Message-ID seiner fertigen Mail, soweit schon gelesen
   sentBefore() {
     try {
       const list = JSON.parse(Services.prefs.getStringPref(SEND_SENT, "[]"));
@@ -2281,6 +2288,63 @@ const SendLater = {
   },
   wasSent(id) {
     return !!id && (this.sentNow.has(id) || this.sentBefore().includes(id));
+  },
+  saveSent(id) {
+    const list = this.sentBefore();
+    if (!list.includes(id)) {
+      Services.prefs.setStringPref(SEND_SENT, JSON.stringify([...list, id].slice(-500)));
+    }
+    this.sentUnsorted.delete(id);
+  },
+  // Gesendetes, das hier noch als geplant gilt (Auftrag oder Entwurf aus einer früheren Fassung), dauerhaft merken: ist
+  // der Entwurf erst nach einem Neustart wieder zu lesen, ginge die Mail sonst ein zweites Mal hinaus. Andere Mails
+  // des Nutzers kommen nicht in die Liste. In jeder Runde und nach dem Senden;
+  // liegt etwas zum Senden im Postausgang, werden fällige Aufträge dafür vorab gelesen
+  async keepSent() {
+    const jobs = await this.loadJobs();
+    const ids = [...this.sentUnsorted];
+    let sure = true;
+    const wanted = [...jobs.values()].filter(j => !this.plannedIds.has(j.id) && (ids.length || j.at <= Date.now()));
+    const outbox = !ids.length && wanted.length ? this.outbox() : null;
+    const db = outbox && await this.folderDb(outbox, false);
+    if (ids.length || db && this.ready(db).length) {
+      for (const job of wanted) {
+        try {
+          const raw = await this.readJob(job);
+          if (raw !== null) {
+            this.plannedIds.set(job.id, bareMessageId(this.rawId(raw)));
+          }
+        } catch (e) {
+          log("send later job not readable", e);
+          sure = false;
+        }
+      }
+    }
+    for (const id of this.plannedIds.keys()) {
+      if (!jobs.has(id)) {
+        this.plannedIds.delete(id);
+      }
+    }
+    if (!ids.length) {
+      return;
+    }
+    const planned = new Set(this.plannedIds.values());
+    for (const folder of await this.draftFolders()) {
+      const db = await this.folderDb(folder, false);
+      sure &&= !!db;
+      for (const h of db?.enumerateMessages() || []) {
+        if (ids.includes(h.messageId) && this.altAt(h)) {
+          planned.add(h.messageId);
+        }
+      }
+    }
+    for (const id of ids) {
+      if (planned.has(id)) {
+        this.saveSent(id);
+      } else if (sure) {
+        this.sentUnsorted.delete(id);
+      }
+    }
   },
   // „Senden“ im Postausgang (SendUnsentMessages) nimmt auch Zurückgehaltenes mit. Gesendet ist eine Mail sicher, wenn
   // Thunderbird 100 % Senden und 0 % Kopieren meldet: das tut es nur nach Erfolg, gleich nach dem Löschen im
@@ -2299,10 +2363,13 @@ const SendLater = {
           return;
         }
         this.sentNow.add(id);
-        const list = this.sentBefore();
         // (recalled true: beim Nachfragen lief das Senden schon, zurückzuhalten war sie nicht mehr)
-        if ((held || this.recalled.get(id) === true) && !list.includes(id)) {
-          Services.prefs.setStringPref(SEND_SENT, JSON.stringify([...list, id].slice(-500)));
+        if (held || this.recalled.get(id) === true || this.proof()?.ids.includes(id) ||
+            [...this.plannedIds].some(([job, mid]) => mid == id && this.jobs?.has(job))) {
+          this.saveSent(id);
+        } else {
+          this.sentUnsorted.add(id); // vielleicht vor der ersten Runde: gleich nachsehen
+          this.keepSent().catch(e => log("send later sent list error", e));
         }
         id = "";
       },

@@ -22963,9 +22963,10 @@ def server_checks(m, results):
         def sidebar_blocks():
             # Seitenleisten aller Spaces aus denselben Bausteinen (Gesamtentwurf 4/5, Variante B, Maintainer 17.11.2026: „ich
             # richte mich nach deinen empfehlungen!“): Zeilen 32 px ohne Lücken, gewählte Fläche 8 px vom Rand mit Radius 10 px,
-            # Symbole 22 px (Kästchen 16 px mittig im 22-px-Feld), Text 11 px nach dem Symbolfeld; mit Pfeilspalte (Mail,
-            # Adressbuch) Symbol x = 44, Text x = 77; ohne (Kalender, Aufgaben samt eigenen Listen und „New List“, Einstellungen
-            # samt Gruppenabstand 16 px) Symbol x = 16, Text x = 49; Mail seit 31.12.2026 Symbol x = 23, Text x = 56; Einstellungen 206 px breit, gewählt halbfett. Eingeblendet
+            # Symbole 22 px (Kästchen 16 px mittig im 22-px-Feld), Text 11 px nach dem Symbolfeld; seit
+            # 31.12.2026 (designer, Variante C) Zeilen unter einem Titel (Mail, Adressbuch, Kalender, eigene Aufgabenlisten und
+            # „New List“) Symbol x = 23, Text x = 56, Zeilen ohne Titel (Ansichten der Aufgaben, Einstellungen samt
+            # Gruppenabstand 16 px) Symbol x = 16, Text x = 49; Einstellungen 206 px breit, gewählt halbfett. Eingeblendet
             # und schwebend gleich (Prüfung „Seitenleiste wie Dia 3/4“ u. a.; hier die Maße eingeblendet)
             res = m.js(r"""
               const out = {};
@@ -23017,14 +23018,14 @@ def server_checks(m, results):
               return out;""")
             def ok_box(b, icon, text, iw=22):
                 return bool(b) and b["inL"] == 8 and b["h"] == 32 and b["r"] == "10px" and b["icon"] == [icon, iw, iw] and b["text"] == text
-            ok = (ok_box(res.get("mail"), 23, 56) and ok_box(res.get("cal"), 19, 49, 16) and ok_box(res.get("tasks"), 16, 49)
-                  and ok_box(res.get("taskList"), 19, 49, 16) and res.get("newList") == [19, 49]
-                  and ok_box(res.get("ab"), 44, 77) and ok_box(res.get("set"), 16, 49)
+            ok = (ok_box(res.get("mail"), 23, 56) and ok_box(res.get("cal"), 26, 56, 16) and ok_box(res.get("tasks"), 16, 49)
+                  and ok_box(res.get("taskList"), 26, 56, 16) and res.get("newList") == [26, 56]
+                  and ok_box(res.get("ab"), 23, 56) and ok_box(res.get("set"), 16, 49)
                   and all(res.get(k) and all(v == 32 for v in res[k]) for k in ("calPitch", "tasksPitch", "abPitch", "setPitch"))
                   and res.get("setW") == 206 and (res.get("set") or {}).get("weight") == "600" and res.get("setGroup") == 16)
             return ok, f"{res}"
         check("Seitenleisten: Bausteine aller Spaces gleich – Zeilen 32 px ohne Lücken, gewählte Fläche 8 px vom Rand mit Radius 10, Symbole 22 px, "
-              "Text 11 px dahinter (Mail 23/56, Adressbuch 44/77, Kalender, Aufgaben und Einstellungen 16/49), Einstellungen 206 px", sidebar_blocks, results)
+              "Text 11 px dahinter (unter einem Titel 23/56: Mail, Adressbuch, Kalender, Aufgabenlisten; Ansichten der Aufgaben und Einstellungen 16/49), Einstellungen 206 px", sidebar_blocks, results)
 
         def sidebar_start_focus():
             # Seitenleisten wie die Ordnerliste der Mail (Board, Teil von IaEAU, Designer 15.12.2026): erster Eintrag mit der Mitte
@@ -25840,15 +25841,18 @@ def server_checks(m, results):
                 const nameEl = it.querySelector(".blistDisplayName"), tw = d.querySelector("#conversationsGroup .twisty");
                 out.font = { name: nameEl && [w.getComputedStyle(nameEl).fontSize, w.getComputedStyle(nameEl).fontWeight], h: Math.round(it.getBoundingClientRect().height),
                              twisty: tw ? w.getComputedStyle(tw).opacity : "fehlt" };
-                // Kanten wie in Mail und Adressbuch (Gesamtentwurf 4/5, Pfeilspalte; E52): Titel „Conversations“ an x = 16, Mitte
+                // Kanten wie in Mail und Adressbuch (designer 31.12.2026, Variante C): offener Ring bei 30, Titel „Conversations“ bei 56, Mitte
                 // 23 px unter der Kante wie „Favourites“, Pfeil rechts 16 px vor der Linie der Leiste im Grau der Ungelesen-Zahlen;
-                // Symbolfeld 22 px bei x = 44 (16-px-Symbol mittig, also 47), Name bei 77, Kreuz in der Pfeilspalte (Mitte 35)
+                // Symbolfeld 22 px bei x = 23 (16-px-Symbol mittig, also 26), Name bei 56, Kreuz in der Pfeilspalte (Mitte 16)
                 const lp = d.getElementById("listPaneBox"), L = lp.getBoundingClientRect(), inR = L.right - parseFloat(w.getComputedStyle(lp).borderInlineEndWidth);
                 const grp = d.getElementById("conversationsGroup"), G = grp.getBoundingClientRect(), lab = grp.querySelector("label");
                 const X = e => e ? Math.round((e.getBoundingClientRect().left - L.left) * 10) / 10 : null;
                 const probe = d.createElementNS("http://www.w3.org/1999/xhtml", "div"); probe.style.color = "var(--mt-folder-count)"; d.documentElement.append(probe);
                 const cnt = w.getComputedStyle(probe).color; probe.remove();
                 const close = it.querySelector(".closeConversationButton"), cr = close?.getBoundingClientRect();
+                const rs = w.getComputedStyle(grp, "::before"), gs = w.getComputedStyle(grp);
+                out.ring = rs.content == "none" ? null : { x: Math.round((G.left - L.left + parseFloat(gs.borderLeftWidth) + parseFloat(gs.paddingLeft) + parseFloat(rs.marginLeft)) * 10) / 10,
+                             w: parseFloat(rs.width), rand: parseFloat(rs.borderTopWidth), bg: rs.backgroundColor };
                 out.kante = { titel: X(lab), mitte: Math.round(G.top + G.height / 2 - L.top), twR: tw && Math.round((inR - tw.getBoundingClientRect().right) * 10) / 10,
                               twFarbe: tw && w.getComputedStyle(tw).color == cnt, symbol: X(it.querySelector(".protoIcon")), name: X(nameEl),
                               kreuz: cr && Math.round((cr.left + cr.width / 2 - L.left) * 10) / 10, rechts: Math.round((inR - it.getBoundingClientRect().right) * 10) / 10 };
@@ -25924,10 +25928,12 @@ def server_checks(m, results):
                   and itf.get("line") in ("keine", "rgba(0, 0, 0, 0)")
                   and res2.get("shown") and res2.get("own") and ("#halo", "Hallo zurück") in servers.irc.said)
             ka = res.get("kante") or {}
-            ok = (ok and ka.get("titel") is not None and abs(ka["titel"] - 16) <= 1 and ka.get("mitte") == 23 and ka.get("twR") is not None
-                  and abs(ka["twR"] - 16) <= 1 and ka.get("twFarbe") and ka.get("symbol") is not None and abs(ka["symbol"] - 47) <= 1
-                  and ka.get("name") is not None and abs(ka["name"] - 77) <= 1 and ka.get("kreuz") is not None and abs(ka["kreuz"] - 35) <= 1
+            ok = (ok and ka.get("titel") is not None and abs(ka["titel"] - 56) <= 1 and ka.get("mitte") == 23 and ka.get("twR") is not None
+                  and abs(ka["twR"] - 16) <= 1 and ka.get("twFarbe") and ka.get("symbol") is not None and abs(ka["symbol"] - 26) <= 1
+                  and ka.get("name") is not None and abs(ka["name"] - 56) <= 1 and ka.get("kreuz") is not None and abs(ka["kreuz"] - 16) <= 1
                   and ka.get("rechts") is not None and abs(ka["rechts"] - 8) <= 1)
+            ri = res.get("ring") or {}
+            ok = ok and abs(ri.get("x", -99) - 30) <= 0.5 and ri.get("w") == 8 and 1 <= ri.get("rand", 0) <= 2 and rgba_alpha(ri.get("bg")) == 0
             lk = res2.get("look") or {}
             ok = (ok and lk.get("side") and lk.get("nicks", 0) >= 1 and lk.get("circles") == lk.get("nicks")
                   and (lk.get("box") or {}).get("radius", 99) <= 8 and (lk.get("box") or {}).get("border", 0) > 0)
@@ -25949,7 +25955,7 @@ def server_checks(m, results):
                         and abs(o["hW"] - (wpx if wpx else o["bW"] - 6)) <= 0.5)
             ok = ok and plastic_btn(bar.get("button-add-buddy"), None) and plastic_btn(bar.get("button-join-chat"), 32, geteilt=True)
             return ok, f"{res} {res2} IRC: {servers.irc.log[:8]}"
-        check("Testkonto: Chat mit Testserver – anmelden, Raum betreten, Gespräch ausgewählt (grau wie die Ordnerliste mit und ohne Fokus, ohne blauen Strich; Name 13 px halbfett, Zeile 32 px; Titel an x = 16, Pfeil rechts leise sichtbar, Symbol 44 und Name 77 wie Mail und Adressbuch), Nachrichten hin und zurück; Seitenleiste, Teilnehmer-Kreise und Eingabefeld im halo-Stil; Chat-Leiste plastisch mit Kreis unter der Maus", chat_irc, results)
+        check("Testkonto: Chat mit Testserver – anmelden, Raum betreten, Gespräch ausgewählt (grau wie die Ordnerliste mit und ohne Fokus, ohne blauen Strich; Name 13 px halbfett, Zeile 32 px; offener Ring bei 30, Titel und Name bei 56, Symbol bei 26, Pfeil rechts leise sichtbar, wie Mail und Adressbuch), Nachrichten hin und zurück; Seitenleiste, Teilnehmer-Kreise und Eingabefeld im halo-Stil; Chat-Leiste plastisch mit Kreis unter der Maus", chat_irc, results)
 
         def wrong_password():
             # Server lehnt die Anmeldung ab → Thunderbirds Nachfrage erscheint als Kachel im Fenster (wie ein macOS-Sheet)
@@ -38251,20 +38257,122 @@ Neu
         return res["loaded"] and res["hidden"] and res["letters"] == "BN", f"{res}"
     check("Adressbuch: wiederverwendete Kontaktzeile zeigt bei defektem Foto die eigenen Initialen", ab_avatar_recycle, results)
 
-    def ab_header_edge():
-        # alle Abschnittstitel der Seitenleisten an einer Kante x = 16 (Maintainer 6.12.2026, „variante a find ich gut.“):
-        # „Address Books“ wie „Favourites“ in der Mail und „Calendars“ im Kalender, in jeder Dichte
-        res = m.js(OPEN_BOOKS_JS + r"""
-          const ad = cw.document, out = {};
-          const x = () => { const h = ad.getElementById("mcBooksHeader"), r = ad.createRange(); r.selectNodeContents(h);
-                            return Math.round(r.getBoundingClientRect().left - ad.getElementById("booksPane").getBoundingClientRect().left); };
-          const dens = Services.prefs.getIntPref("mail.uidensity", 1);
-          for (const [n, v] of [["normal", 1], ["kompakt", 0], ["touch", 2]]) { Services.prefs.setIntPref("mail.uidensity", v); await ruhig(400); out[n] = x(); }
-          Services.prefs.setIntPref("mail.uidensity", dens); await ruhig(300);
-          tm.closeTab(abTab); await toMail();
-          return out;""")
-        return all(abs((res.get(k) or -99) - 16) <= 1 for k in ("normal", "kompakt", "touch")), f"{res}"
-    check("Adressbuch: „Address Books“ an der Kante aller Abschnittstitel (x = 16) in jeder Dichte", ab_header_edge, results)
+    def sidebar_columns():
+        # Kalender, Aufgaben und Adressbuch in den Spalten der Ordnerliste der Mail (designer 31.12.2026, Variante C), px ab
+        # der linken Kante der Leiste, in jeder Dichte, eingeblendet und schwebend: offener Ring vor dem Titel 30 bis 38 im
+        # Grau des Titels und Symbolfeld der Zeilen 23 bis 45 (Kästchen und Plus 26 bis 42) mit derselben Mitte 34, Titel
+        # und Namen bei 56; im Adressbuch Pfeil links bei 9 (Feld 22 px, endet vor dem Symbol, auch links der Zeilenfläche
+        # anklickbar), Verteilerlisten 16 px weiter; die Ansichten der Aufgaben ohne Titel darüber bleiben bei 16/49;
+        # lange Namen kürzen in der Zeile. Dieselben Zahlen misst „Ordnerliste: Punkt, offener Ring …“ in der Mail
+        LANG = "Halo Spalten mit einem sehr langen Namen, der in keine Seitenleiste passt"
+        MESSEN = r"""
+          const ab = ORT == "ab", win = ab ? tm.currentTabInfo.browser.contentWindow : w, doc = win.document;
+          const pane = doc.getElementById(ab ? "booksPane" : "calSidebar"), L = pane.getBoundingClientRect().left;
+          const z = v => Math.round((v - L) * 10) / 10, shown = e => !!e && e.getBoundingClientRect().width > 0 && e.getBoundingClientRect().height > 0;
+          const tx = e => { if (!shown(e)) return null; const r = doc.createRange(); r.selectNodeContents(e); return z(r.getBoundingClientRect().left); };
+          const probe = doc.createElement("div"); probe.style.color = "var(--mt-text-tertiary)"; doc.documentElement.append(probe);
+          const grau = win.getComputedStyle(probe).color; probe.remove();
+          const t = doc.getElementById(ab ? "mcBooksHeader" : "calendar-list-header-label"), cs = win.getComputedStyle(t), b = win.getComputedStyle(t, "::before");
+          const out = { grau, titel: tx(t), ring: b.content == "none" ? null : { x: z(t.getBoundingClientRect().left + parseFloat(cs.paddingLeft) + parseFloat(b.marginLeft)),
+            w: parseFloat(b.width), rand: b.borderTopStyle == "none" ? 0 : parseFloat(b.borderTopWidth), farbe: b.borderTopColor, bg: b.backgroundColor }, zeilen: [], float: pane.classList.contains("mc-float-pane") };
+          const zeile = (art, row, icon, name) => { const i = icon.getBoundingClientRect(), n = name.getBoundingClientRect(), r = row.getBoundingClientRect();
+            out.zeilen.push({ art, name: name.textContent.slice(0, 20), x: z(i.left), mitte: z(i.left + i.width / 2), text: tx(name), punkt: win.getComputedStyle(name, "::before").content != "none",
+              innen: n.right <= r.right + 0.5, gekuerzt: name.scrollWidth > name.clientWidth && win.getComputedStyle(name).textOverflow == "ellipsis" }); };
+          if (ab) {
+            for (const c of [...doc.querySelectorAll("#books .bookRow-container, #books .listRow-container")].filter(shown)) {
+              const liste = c.classList.contains("listRow-container");
+              zeile(liste ? "liste" : "buch", c, c.querySelector(liste ? ".listRow-icon" : ".bookRow-icon"), c.querySelector(liste ? ".listRow-name" : ".bookRow-name")); }
+            const buch = [...doc.querySelectorAll("#books .bookRow.children")].find(l => shown(l.querySelector(".twisty-icon")));
+            if (buch) { const c = buch.querySelector(":scope > .bookRow-container"); c.scrollIntoView({ block: "nearest" });
+              const tw = c.querySelector(".twisty"), q = tw.getBoundingClientRect(), hit = x => tw.contains(doc.elementFromPoint(L + x, q.top + q.height / 2));
+              out.pfeil = { x: z(tw.querySelector(".twisty-icon").getBoundingClientRect().left), w: Math.round(q.width), ende: z(q.right), symbol: z(c.querySelector(".bookRow-icon").getBoundingClientRect().left),
+                            links: hit(3), rechts: hit(21) }; }
+          } else {
+            for (const li of [...doc.querySelectorAll("#calendar-list > li")].filter(shown)) zeile("kalender", li, li.querySelector(".calendar-color"), li.querySelector(".calendar-name"));
+            const k = [...doc.querySelectorAll("#calendar-list > li")].find(shown), i = k?.querySelector("input.calendar-displayed");
+            out.klick = i && shown(i) ? z(i.getBoundingClientRect().left) : null;
+            if (ORT == "aufgaben") {
+              for (const r of [...doc.querySelectorAll("#mcTaskLists .mc-tl-row")].filter(shown)) zeile("ansicht", r, r.querySelector(".mc-tl-icon"), r.querySelector(".mc-tl-name"));
+              const nl = doc.getElementById("mcNewList"); if (shown(nl)) zeile("neu", nl, nl.querySelector(".mc-nl-plus"), nl.querySelector(".mc-nl-name"));
+            }
+          }
+          return out;"""
+        out = {}
+        def maus(x):
+            m.pointer([{"type": "pointerMove", "x": 400, "y": 420, "origin": "viewport", "duration": 30},
+                       {"type": "pointerMove", "x": x, "y": 420, "origin": "viewport", "duration": 30}])
+        def zum(ort):
+            if ort == "kalender":
+                m.js("await toCalendar(); return 1;")
+            elif ort == "aufgaben":
+                m.js('tm.openTab("tasks", {}); await bis(() => tm.currentTabInfo?.mode?.name == "tasks" && d.querySelector("#mcTaskLists .mc-tl-row")?.getBoundingClientRect().width, "Aufgaben", 6000); await ruhig(800); return 1;')
+            else:
+                m.js("await toMail();" + OPEN_BOOKS_JS + ' await bis(() => cw.document.querySelector("#books .listRow"), "Liste im Adressbuch", 5000);'
+                     ' for (const l of cw.document.querySelectorAll("#books .bookRow.children.collapsed")) cw.booksList.expandRow(l); await ruhig(600); return 1;')
+        def messen(ort):
+            return m.js(f"const ORT = {json.dumps(ort)};" + MESSEN)
+        m.js(r"""
+          const { MailServices } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
+          const c = cal.manager.createCalendar("storage", Services.io.newURI("moz-storage-calendar://")); c.name = LANG; cal.manager.registerCalendar(c);
+          const book = MailServices.ab.getDirectory("jsaddrbook://abook.sqlite");
+          const l = Cc["@mozilla.org/addressbook/directoryproperty;1"].createInstance(Ci.nsIAbDirectory); l.isMailList = true; l.dirName = "Halo Spalten"; book.addMailList(l);
+          w.__mcSpalten2 = { cal: c, dichte: Services.prefs.getIntPref("mail.uidensity", 1) };
+          return 1;""".replace("LANG", json.dumps(LANG)))
+        try:
+            for ort in ("kalender", "aufgaben", "ab"):
+                zum(ort)
+                for name, v in (("kompakt", 0), ("touch", 2), ("normal", 1)):
+                    m.js(f'Services.prefs.setIntPref("mail.uidensity", {v}); await ruhig(600); return 1;')
+                    out[f"{ort} {name}"] = messen(ort)
+            m.js("""await toMail(); if (!w.gSpacesToolbar.isHidden) d.getElementById("spacesPinnedButton").click();
+              await bis(() => w.gSpacesToolbar.isHidden && !w.__mcSpacesAnimating && !tm.currentAbout3Pane.__mcAnimating, "Seitenleiste aus", 3000);
+              await ruhig(600); return 1;""")
+            for ort in ("kalender", "aufgaben", "ab"):
+                zum(ort); maus(900); maus(1)
+                m.js('try { await bis(() => w.__mcSideFloatState?.() == "on", "schwebt", 3000); } catch {} await ruhig(400); return 1;')
+                out[f"{ort} schwebend"] = messen(ort)
+                maus(900)
+                m.js('try { await bis(() => w.__mcSideFloatState?.() != "on", "weg", 2500); } catch {} return 1;')
+        finally:
+            m.js(r"""await toMail(); if (w.gSpacesToolbar.isHidden) { d.getElementById("spacesPinnedButton").click();
+                await bis(() => !w.gSpacesToolbar.isHidden && !w.__mcSpacesAnimating && !tm.currentAbout3Pane.__mcAnimating, "Seitenleiste wieder da", 3000); }
+              const alt = w.__mcSpalten2; delete w.__mcSpalten2; Services.prefs.setIntPref("mail.uidensity", alt.dichte);
+              for (const t of [...tm.tabInfo].slice(1)) tm.closeTab(t);
+              cal.manager.unregisterCalendar(alt.cal); cal.manager.removeCalendar?.(alt.cal);
+              const { MailServices } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
+              for (const l of MailServices.ab.getDirectory("jsaddrbook://abook.sqlite").childNodes.filter(l => l.dirName == "Halo Spalten")) MailServices.ab.deleteAddressBook(l.URI);
+              await ruhig(400); return 1;""")
+        def nah(a, b, tol=0.5):
+            return a is not None and abs(a - b) <= tol
+        soll = {"kalender": (26, 34, 56), "neu": (26, 34, 56), "buch": (23, 34, 56), "liste": (39, 50, 72), "ansicht": (None, 27, 49)}
+        pflicht = {"kalender": {"kalender"}, "aufgaben": {"kalender", "neu", "ansicht"}, "ab": {"buch", "liste"}}
+        bad = []
+        for art, o in out.items():
+            ring = o.get("ring") or {}
+            if not (nah(o.get("titel"), 56, 1) and nah(ring.get("x"), 30) and ring.get("w") == 8 and 1 <= ring.get("rand", 0) <= 2
+                    and same_color(ring.get("farbe"), o["grau"]) and rgba_alpha(ring.get("bg")) == 0):
+                bad.append(f"{art}: Titel {o.get('titel')}, Ring {ring}")
+            fehlt = pflicht[art.split()[0]] - {q["art"] for q in o["zeilen"]}
+            if fehlt:
+                bad.append(f"{art}: ohne {sorted(fehlt)}")
+            for q in o["zeilen"]:
+                x, mitte, text = soll[q["art"]]
+                # (Buch eines Kontos: Farbpunkt vor dem Namen, Text 15 px weiter)
+                if not ((x is None or nah(q["x"], x)) and nah(q["mitte"], mitte) and nah(q["text"], text + (15 if q["punkt"] else 0), 1) and q["innen"]):
+                    bad.append(f"{art}: {q}")
+            if art.startswith("ab"):
+                pf = o.get("pfeil") or {}
+                if not (nah(pf.get("x"), 9) and pf.get("w", 0) >= 22 and pf["ende"] <= pf["symbol"] + 0.5 and pf.get("links") and pf.get("rechts")):
+                    bad.append(f"{art}: Pfeil {pf}")
+            else:
+                if not any(q["gekuerzt"] for q in o["zeilen"]):
+                    bad.append(f"{art}: langer Name nicht gekürzt")
+                if not nah(o.get("klick"), 26):
+                    bad.append(f"{art}: Klickfläche des Kästchens {o.get('klick')}")
+            if o.get("float") != art.endswith("schwebend"):
+                bad.append(f"{art}: schwebend {o.get('float')}")
+        return len(out) == 12 and not bad, "; ".join(bad[:12]) or "ok"
+    check("Seitenleisten: Kalender, Aufgaben und Adressbuch in den Spalten der Ordnerliste – offener Ring und Symbole mit der Mitte bei 34, Titel und Namen bei 56, in jeder Dichte, eingeblendet und schwebend", sidebar_columns, results)
 
     def ab_focus_hidden_search():
         # Thunderbird fokussiert sein (bei uns ausgeblendetes) Suchfeld über der Liste,

@@ -10285,7 +10285,7 @@ richlistitem > .calendar-color:not([style*="background-color"]) {
 
 /* Kalenderliste: Überschrift klein und grau wie „Google“/„Other“ bei Apple */
 #calendarListHeader {
-  padding: 14px 16px 4px !important;
+  padding: 14px 16px 4px 30px !important;
   background: transparent !important;
   border: none !important;
 }
@@ -10295,6 +10295,35 @@ richlistitem > .calendar-color:not([style*="background-color"]) {
    Aufgaben folgt der Titel den Ansichten und behält die Luft darüber */
 :root:not([mc-tab="tasks"]) #calendarListHeader {
   padding-top: 16px !important;
+}
+
+/* Vor den Titeln ohne Konto („Calendars“, „Task Lists“, „Address Books“, im
+   Chat „Conversations“ …) derselbe offene Ring wie in der Ordnerliste der Mail
+   (designer 31.12.2026, Variante C): 8 px bei 30 bis 38, Mitte 34 wie die
+   Symbole der Zeilen, der Name beginnt bei 56 wie die Namen der Zeilen */
+#calendar-list-header-label::before,
+#mcBooksHeader::before,
+#contactlistbox > richlistitem:is(#conversationsGroup, #onlinecontactsGroup, #offlinecontactsGroup)::before {
+  content: "" !important;
+  display: inline-block !important;
+  flex: none !important;
+  box-sizing: border-box !important;
+  width: 8px !important;
+  height: 8px !important;
+  margin-inline-end: 18px !important;
+  border: 1.5px solid var(--mt-text-tertiary) !important;
+  border-radius: 50% !important;
+  vertical-align: 1px !important;
+  pointer-events: none !important;
+}
+
+@media (prefers-contrast: more), (forced-colors: active) {
+  #calendar-list-header-label::before,
+  #mcBooksHeader::before,
+  #contactlistbox > richlistitem:is(#conversationsGroup, #onlinecontactsGroup, #offlinecontactsGroup)::before {
+    forced-color-adjust: none;
+    border-color: CanvasText !important;
+  }
 }
 
 #calendar-list-header-label {
@@ -10375,7 +10404,7 @@ richlistitem > .calendar-color:not([style*="background-color"]) {
   gap: var(--mt-side-gap);
   min-height: var(--mt-side-row);
   margin: 0 8px 8px;
-  padding: 0 8px;
+  padding: 0 8px 0 15px;
   border-radius: var(--mt-radius-row);
   font-size: calc(13px * var(--mt-font-scale, 1));
   color: var(--mt-text-tertiary);
@@ -10541,10 +10570,12 @@ richlistitem > .calendar-color:not([style*="background-color"]) {
   display: none !important;
 }
 
+/* Symbolfeld 22 px bei 23 (Kästchen 16 px mittig, 26 bis 42), Name bei 56 wie
+   in der Ordnerliste der Mail (designer 31.12.2026, Variante C) */
 #calendar-list > li {
   position: relative !important;
   min-height: var(--mt-side-row) !important;
-  padding: 0 8px !important;
+  padding: 0 8px 0 15px !important;
   margin: 0 !important;
   border-radius: var(--mt-radius-row) !important;
   gap: var(--mt-side-gap) !important;
@@ -10629,7 +10660,7 @@ richlistitem > .calendar-color:not([style*="background-color"]) {
 /* die eigentliche Checkbox liegt unsichtbar über dem Kästchen */
 #calendar-list > li input.calendar-displayed {
   position: absolute !important;
-  inset-inline-start: 11px !important;
+  inset-inline-start: 18px !important;
   width: 16px !important;
   height: 16px !important;
   margin: 0 !important;
@@ -13429,11 +13460,11 @@ menuitem.percent-100-menuitem > :is(.menu-text, .menu-iconic-text)::before {
 }
 
 /* Überschrift (setzt die Erweiterung) auf derselben Höhe und im selben Stil
-   wie „Favoriten“ in der Mail, an der Kante aller Abschnittstitel (x = 16,
-   Maintainer 6.12.2026 „variante a find ich gut.“) */
+   wie „Favoriten“ in der Mail, an der Kante aller Abschnittstitel (Ring bei
+   30, Name bei 56, designer 31.12.2026, Variante C) */
 #mcBooksHeader {
   /* Mitte der Zeile 23 px unter der Kante (halbe Zeilenhöhe abgezogen) */
-  padding: calc(23px - 7px * var(--mt-font-scale, 1)) 16px var(--mt-books-title-pad) 16px !important;
+  padding: calc(23px - 7px * var(--mt-font-scale, 1)) 16px var(--mt-books-title-pad) 30px !important;
   font-size: calc(11px * var(--mt-font-scale, 1)) !important;
   line-height: calc(14px * var(--mt-font-scale, 1)) !important;
   font-weight: 600 !important;
@@ -13447,8 +13478,8 @@ menuitem.percent-100-menuitem > :is(.menu-text, .menu-iconic-text)::before {
 }
 
 /* Zeilen wie in allen Seitenleisten (Gesamtentwurf 4/5): 32 px ohne Lücken
-   (auch nicht unter „All Contacts“), gewählte Fläche 8 px vom Rand, Pfeilspalte
-   wie in der Mail: Symbol bei 44 px, Text bei 77 px */
+   (auch nicht unter „All Contacts“), gewählte Fläche 8 px vom Rand, Spalten wie
+   in der Mail: Pfeil bei 9, Symbol bei 23, Text bei 56 px */
 #books > li.bookRow {
   margin-block: 0 !important;
 }
@@ -13456,7 +13487,7 @@ menuitem.percent-100-menuitem > :is(.menu-text, .menu-iconic-text)::before {
 #books .bookRow > .bookRow-container {
   min-height: var(--mt-side-row) !important;
   margin-inline: 0 !important;
-  padding-inline: 8px !important;
+  padding-inline: 0 8px !important;
   border-radius: var(--mt-radius-row) !important;
   background: transparent !important;
   color: var(--mt-text) !important;
@@ -13490,7 +13521,7 @@ menuitem.percent-100-menuitem > :is(.menu-text, .menu-iconic-text)::before {
   flex: none !important;
   width: var(--mt-side-icon) !important;
   height: var(--mt-side-icon) !important;
-  margin-inline: 6px var(--mt-side-gap) !important;
+  margin-inline: 0 var(--mt-side-gap) !important;
   content: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='1' height='1'/%3E") !important;
   background-color: var(--mt-accent) !important;
   mask: var(--mi-addressbook) center / contain no-repeat !important;
@@ -13513,13 +13544,15 @@ menuitem.percent-100-menuitem > :is(.menu-text, .menu-iconic-text)::before {
   color: var(--mt-folder-count) !important;
 }
 
-/* Pfeilspalte wie in der Ordnerliste der Mail: Pfeil bei x = 29–41, Symbol bei 44 */
+/* Pfeilspalte wie in der Ordnerliste der Mail: das Feld bleibt 22 px breit,
+   reicht 7 px über die Zeilenfläche hinaus und endet am Symbolfeld, der
+   12-px-Pfeil steht bei 9 */
 #books .bookRow > .bookRow-container > .twisty {
-  margin-inline-start: 8px !important;
-}
-
-#books .bookRow-icon {
-  margin-inline-start: -2px !important;
+  flex: none !important;
+  box-sizing: border-box !important;
+  inline-size: 22px !important;
+  margin-inline: -7px 0 !important;
+  padding-inline: 8px 2px !important;
 }
 
 /* Name direkt 11 px (--mt-side-gap) hinter dem Symbol – auch bei Verteilerlisten,
@@ -13534,7 +13567,7 @@ menuitem.percent-100-menuitem > :is(.menu-text, .menu-iconic-text)::before {
   min-height: var(--mt-side-row) !important;
   margin-inline: 0 !important;
   /* Einrückung unter dem Buch: Symbol 16 px rechts vom Buchsymbol (Thunderbird: 51 px) */
-  padding-inline-start: 52px !important;
+  padding-inline-start: 31px !important;
   padding-inline-end: 8px !important;
   border: none !important;
   border-radius: var(--mt-radius-row) !important;
@@ -14360,7 +14393,7 @@ search-bar {
 }
 
 /* Abschnittstitel („Conversations“, „Online Contacts“, „Offline Contacts“)
-   wie in den übrigen Seitenleisten: Titel an der Kante x = 16, Titelzeile und
+   wie in den übrigen Seitenleisten: Ring bei 30, Titel bei 56, Titelzeile und
    Luft darüber wie „Favourites“ in der Mail (erster Titel mit der Mitte 23 px
    unter der Kante, 6 px davon hält die Liste frei), Pfeil zum Einklappen rechts
    in der Titelzeile 16 px vom Rand, immer leise sichtbar im Grau der
@@ -14369,7 +14402,7 @@ search-bar {
   min-height: 0 !important;
   height: var(--mt-section-h) !important;
   margin: var(--mt-section-gap) 0 0 !important;
-  padding-inline: 8px !important;
+  padding-inline: 22px 8px !important;
   background: transparent !important;
   color: var(--mt-text-tertiary) !important;
   font-size: calc(11px * var(--mt-font-scale, 1)) !important;
@@ -14378,6 +14411,11 @@ search-bar {
 
 #contactlistbox > richlistitem:is(#conversationsGroup, #onlinecontactsGroup, #offlinecontactsGroup):first-child {
   margin-block-start: calc(23px - var(--mt-section-h) / 2 - 6px) !important;
+}
+
+/* (der Ring ist hier ein Kind der Zeile, mit 2 px unten liegt er auf der Höhe wie vor den übrigen Titeln) */
+#contactlistbox > richlistitem:is(#conversationsGroup, #onlinecontactsGroup, #offlinecontactsGroup)::before {
+  margin-block-end: 2px !important;
 }
 
 #contactlistbox > richlistitem:is(#conversationsGroup, #onlinecontactsGroup, #offlinecontactsGroup) > label {
@@ -14396,15 +14434,15 @@ search-bar {
   color: var(--mt-folder-count) !important;
 }
 
-/* Zeilen mit Pfeilspalte wie Mail und Adressbuch: Symbolfeld 22 px bei x = 44
-   (das 16-px-Symbol des Chat-Dienstes mittig darin, wie die Kontrollkästchen
-   der Kalenderliste), Name 11 px dahinter bei x = 77; das Kreuz zum Schließen
-   steht unter der Maus in der Pfeilspalte (Mitte wie die Ordnerpfeile, x = 35).
+/* Zeilen wie Mail und Adressbuch: Symbolfeld 22 px bei x = 23 (das 16-px-Symbol
+   des Chat-Dienstes mittig darin, wie die Kontrollkästchen der Kalenderliste),
+   Name 11 px dahinter bei x = 56; das Kreuz zum Schließen steht unter der Maus
+   in der Pfeilspalte vor dem Symbol (8 bis 24, innerhalb der Zeilenfläche).
    Thunderbirds Strich links (.box-line) ist schon unsichtbar und nimmt keinen
    Platz mehr */
 #contactlistbox > richlistitem:not(:is(#conversationsGroup, #onlinecontactsGroup, #offlinecontactsGroup)) {
   position: relative !important;
-  padding-inline-start: calc(36px + (var(--mt-side-icon) - 16px) / 2) !important;
+  padding-inline-start: calc(15px + (var(--mt-side-icon) - 16px) / 2) !important;
 }
 
 #contactlistbox > richlistitem > .box-line {
@@ -14413,7 +14451,7 @@ search-bar {
 
 #contactlistbox > richlistitem > .closeConversationButton {
   position: absolute !important;
-  inset-inline-start: 19px !important;
+  inset-inline-start: 0 !important;
   inset-block-start: calc(50% - 8px) !important;
   margin: 0 !important;
 }

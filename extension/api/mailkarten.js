@@ -3023,13 +3023,13 @@ class EnhancerMailkarten {
     if (!isList || junk) {
       return;
     }
-    const links = (data["list-unsubscribe"]?.headerValue || "").match(/<[^>]+>/g)?.map(l => l.slice(1, -1).trim()) || [];
+    const links = unsubscribeLinks(data["list-unsubscribe"]?.headerValue);
     const web = links.find(l => /^https:\/\//i.test(l));
     const mail = links.find(l => /^mailto:/i.test(l));
-    // schon abgemeldet (Ein-Klick bestätigt): je Verteiler gemerkt, gilt auch für
-    // weitere Mails desselben Verteilers
+    // schon abgemeldet (Ein-Klick bestätigt): je Verteiler und Konto gemerkt, gilt
+    // auch für weitere Mails desselben Verteilers an dieses Konto
     const listKey = unsubscribeKey(data, hdr);
-    const done = listKey && unsubscribedLists().includes(listKey);
+    const done = isUnsubscribed(data, hdr);
     // Knopf schon geklickt (Seite geöffnet oder Abmelde-Mail vorbereitet): bei
     // dieser Mail nicht wieder anbieten; ob abgemeldet, ist damit nicht bekannt
     const clickKey = "msg:" + hdr.messageId;
@@ -3125,7 +3125,13 @@ class EnhancerMailkarten {
           hide();
         }
       };
+      // Doppelklick: bis der Kopf gelesen und die Rückfrage beantwortet ist, zählt nur der erste Klick
+      let busy = false;
       unsub.addEventListener("click", async () => {
+        if (busy) {
+          return;
+        }
+        busy = true;
         try {
           // Ein-Klick-Abmeldung (RFC 8058): der Link erwartet einen POST – im
           // Browser geöffnet zeigt er nur eine leere Seite (z. B. Google).
@@ -3138,6 +3144,8 @@ class EnhancerMailkarten {
           }
         } catch (e) {
           log("unsubscribe error", e);
+        } finally {
+          busy = false;
         }
       });
       banner.append(unsub);

@@ -477,7 +477,7 @@ const PstImport = {
     const SKIP = new Set(["fonttbl", "colortbl", "stylesheet", "info", "pict", "object", "header", "footer", "headerl",
       "headerr", "headerf", "footerl", "footerr", "footerf", "generator", "listtable", "listoverridetable", "rsidtbl",
       "themedata", "colorschememapping", "datastore", "latentstyles", "xmlnstbl", "fldinst"]);
-    const SIGN = { par: "\n", line: "\n", sect: "\n", row: "\n", tab: "\t", cell: "\t", emdash: "—", endash: "–",
+    const SIGN = { emspace: " ", enspace: " ", qmspace: " ", par: "\n", line: "\n", sect: "\n", row: "\n", tab: "\t", cell: "\t", emdash: "—", endash: "–",
       lquote: "‘", rquote: "’", ldblquote: "“", rdblquote: "”", bullet: "•" };
     // Windows-1252 für 0x80–0x9F (Anführungszeichen, Gedankenstriche, Euro), sonst Latin-1
     const W = "€\u0081‚ƒ„…†‡ˆ‰Š‹Œ\u008dŽ\u008f\u0090‘’“”•–—˜™š›œ\u009džŸ";
@@ -534,6 +534,12 @@ const PstImport = {
           drop--;
         } else if (!skip && !off) {
           bytes.push(parseInt(hex, 16));
+        }
+      } else if (sym == "_") {
+        // geschützter Bindestrich
+        if (!skip && !off) {
+          flush();
+          out.push("-");
         }
       } else if (sym) {
         if (sym == "*") {

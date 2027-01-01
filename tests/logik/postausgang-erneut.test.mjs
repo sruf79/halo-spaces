@@ -5,6 +5,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import vm from "node:vm";
 import { lade } from "./lader.mjs";
+import { bekannterFehler } from "./bekannt.mjs";
 
 const { outboxRetryPick: pick, SEND_OUTBOX_RETRY } = lade();
 const outboxRetryPick = a => [...pick(a)]; // (Feld aus dem vm-Kontext: für deepEqual kopieren)
@@ -114,7 +115,8 @@ function aufbau({ faellig = false, smtp = "smtp", konten = [], ohneSmtpKlasse = 
   context.ChromeUtils.importESModule = name => (name.endsWith("/SmtpClient.sys.mjs") ? (ohneSmtpKlasse ? {} : { SmtpClient }) : modul(name));
   const z = { anstoesse: 0 };
   let lauscher = null, gestellt = false;
-  const dienst = { sendingMessages: false, QueryInterface: () => dienst, addListener: l => { lauscher = l; }, removeListener() {},
+  const dienst = { sendingMessages: false, QueryInterface: () => dienst, addListener: l => { lauscher = l; },
+    removeListener: l => { lauscher = l == lauscher ? { onStartSending() {}, onMessageStartSending() {}, onMessageSendError() {} } : lauscher; },
     onMessageAdded: ordner => { z.anstoesse += ordner == outbox ? 1 : 0; gestellt = true; } };
   context.Cc["@mozilla.org/messengercompose/sendlater;1"] = { getService: () => dienst };
   // Thunderbirds Zeitgeber läuft ab; vonHand: „Send“ des Nutzers, auch zurückgehaltene
@@ -175,8 +177,50 @@ function aufbau({ faellig = false, smtp = "smtp", konten = [], ohneSmtpKlasse = 
     sende();
     clearTimeout(SendLater.holdTimer);
   };
+  // gestellte Uhr für die Zeitgeber der Erweiterung: vergehe(ms) lässt sie ablaufen
+  const stelleUhr = () => {
+    const wecker = new Map();
+    let nr = 0;
+    const neu = (fn, ms, alle) => {
+      wecker.set(++nr, { fn, um: jetzt + ms, alle });
+      return nr;
+    };
+    context.setTimeout = (fn, ms = 0) => neu(fn, ms, 0);
+    context.setInterval = (fn, ms) => neu(fn, ms, ms);
+    context.clearTimeout = context.clearInterval = k => wecker.delete(k);
+    return async ms => {
+      const ende = jetzt + ms;
+      for (;;) {
+        const [k, w] = [...wecker].filter(e => e[1].um <= ende).sort((x, y) => x[1].um - y[1].um)[0] || [];
+        if (!w) {
+          break;
+        }
+        jetzt = Math.max(jetzt, w.um);
+        if (w.alle) {
+          w.um += w.alle;
+        } else {
+          wecker.delete(k);
+        }
+        w.fn();
+        while (SendLater.busy) {
+          await new Promise(f => setImmediate(f));
+        }
+      }
+      jetzt = ende;
+    };
+  };
+  // Start und Abbau wie in der Erweiterung
+  const starte = () => {
+    context.enhancer = { restorers: [], countScheduled() {} };
+    SendLater.start();
+    assert.equal(SendLater.hooked, true);
+  };
+  const baueAb = () => {
+    [...context.enhancer.restorers.splice(0), ...halo.restorers.splice(0)].forEach(f => f());
+    context.enhancer = null;
+  };
   const queued = id => !!(mails.find(m => m.messageId == id).flags & QUEUED);
-  return { SendLater, context, z, mails, versuche, fenster, beimServer, antwort, lege, sende, neueMail, runde, queued, halo, SmtpClient, vorher };
+  return { SendLater, context, z, mails, versuche, fenster, beimServer, antwort, lege, sende, neueMail, runde, queued, stelleUhr, starte, baueAb, halo, SmtpClient, vorher };
 }
 
 test("Prüfer: gescheiterte Mail wird nach frühestens 5 Minuten genau einmal erneut versucht", async () => {
@@ -328,4 +372,94 @@ test("Prüfer: offline und bei zurückgehaltener Mail (Queued) kein Anstoß", as
   b.lege("q", "netz", QUEUED);
   await b.runde();
   assert.equal(b.z.anstoesse, 0);
+});
+
+test("Freigabe: beginnt der Versand nach dem Anstoß nicht, sind die zurückgehaltenen Mails nach 10 Sekunden wieder frei", async () => {
+  const a = aufbau();
+  const vergehe = a.stelleUhr();
+  a.lege("stumm", "stumm");
+  a.lege("fremd", "netz", QUEUED);
+  a.neueMail("sicher", "netz");
+  await vergehe(6 * 60 * 1000);
+  await a.SendLater.check();
+  assert.deepEqual([a.z.anstoesse, a.queued("sicher"), a.queued("stumm")], [1, false, true]);
+  await vergehe(9999);
+  assert.equal(a.queued("stumm"), true, "vor Ablauf noch zurückgehalten");
+  await vergehe(1);
+  assert.deepEqual([a.queued("stumm"), a.queued("fremd"), a.SendLater.holdTimer], [false, true, null]);
+  assert.deepEqual([a.beimServer.stumm, a.versuche.sicher], [1, 1], "es wurde nichts gesendet");
+});
+
+test("Freigabe: ein Fehler mitten beim Zurückhalten gibt alle wieder frei und stößt nichts an", async () => {
+  for (const stelle of ["orFlags", "setStringProperty"]) {
+    const a = aufbau();
+    for (const id of ["eins", "zwei", "drei"]) {
+      a.lege(id, "stumm");
+    }
+    a.neueMail("sicher", "netz");
+    const zwei = a.mails.find(m => m.messageId == "zwei");
+    let einsGehalten = null;
+    zwei[stelle] = () => {
+      einsGehalten = a.queued("eins");
+      throw new Error("Postausgang nicht schreibbar");
+    };
+    await a.SendLater.check(); // (Abstand noch nicht vorbei)
+    assert.equal(einsGehalten, null, stelle);
+    await a.runde();
+    assert.equal(einsGehalten, true, `${stelle}: der Fehler kam mitten im Zurückhalten`);
+    assert.deepEqual(a.mails.map(m => m.flags & QUEUED), [0, 0, 0, 0], stelle);
+    assert.deepEqual([a.z.anstoesse, a.SendLater.holdTimer], [0, null], stelle);
+  }
+});
+
+test("Freigabe: auch beim Start ohne Netz werden im letzten Programmlauf zurückgehaltene Mails frei, fremde nicht", async () => {
+  const a = aufbau();
+  const vergehe = a.stelleUhr();
+  a.lege("frueher", "ja", QUEUED);
+  a.mails[0].props["x-halo-hold"] = "1";
+  a.lege("fremd", "ja", QUEUED);
+  a.context.Services.io.offline = true;
+  a.starte();
+  try {
+    assert.equal(a.queued("frueher"), true);
+    await vergehe(5000); // erste Runde
+    assert.deepEqual([a.queued("frueher"), a.mails[0].props["x-halo-hold"], a.queued("fremd"), a.z.anstoesse], [false, "", true, 0]);
+  } finally {
+    a.baueAb();
+  }
+});
+
+// Restfenster: Thunderbird bildet die Liste des Versands erst 1 s nach dem Anstoß. Wird die Erweiterung genau
+// dazwischen abgebaut (Update ohne Neustart, Ausschalten), gibt der Abbau die zurückgehaltenen Mails schon vorher frei
+async function abbauNachAnstoss() {
+  const a = aufbau();
+  const vergehe = a.stelleUhr();
+  a.lege("stumm", "stumm");
+  a.neueMail("sicher", "netz");
+  a.starte();
+  await vergehe(4 * 60 * 1000);
+  a.antwort.sicher = "ja";
+  while (!a.z.anstoesse) {
+    await vergehe(1000);
+    assert.ok(a.context.Date.now() < Date.now() + 20 * 60 * 1000, "kein Anstoß");
+  }
+  const gehalten = a.queued("stumm");
+  await vergehe(500);
+  a.baueAb();
+  const danach = a.queued("stumm");
+  a.sende(); // Thunderbirds Sekunde ist um
+  return { a, gehalten, danach };
+}
+
+test("Abbau in der Sekunde nach dem Anstoß: die sicher gescheiterte Mail geht genau einmal hinaus, keine bleibt zurückgehalten", async () => {
+  const { a, gehalten, danach } = await abbauNachAnstoss();
+  assert.deepEqual([gehalten, danach], [true, false]);
+  assert.deepEqual([a.z.anstoesse, a.beimServer.sicher], [1, 1]);
+  assert.equal(a.mails.some(m => m.flags & QUEUED), false);
+});
+
+// (Aufbau und Ablauf prüft der Test darüber, hier scheitert nur die eine Zusicherung)
+bekannterFehler("Abbau in der Sekunde nach dem Anstoß: eine vielleicht schon zugestellte Mail geht nicht noch einmal hinaus", async () => {
+  const { a } = await abbauNachAnstoss();
+  assert.equal(a.beimServer.stumm, 1);
 });

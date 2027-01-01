@@ -2380,6 +2380,22 @@ test("Später senden: geänderter Entwurf fällig, seine alte Fassung liegt noch
   assert.deepEqual([w.raus, w.postausgang.mails.length, w.entwuerfe.mails.length, w.hinweise.length, w.SendLater.jobs.size], [[], 0, 1, 1, 0]);
 });
 
+test("Später senden: geänderter Entwurf, seine alte Fassung liegt noch ungesendet im Postausgang, der Entwurfsserver ist nicht erreichbar – der alte Text geht auch dann nicht hinaus; danach ein Hinweis", async () => {
+  const w = await kurzUeberfaellig.Auftrag();
+  await neuGestartet(w);
+  const job = (await w.SendLater.loadJobs()).get("plan-b");
+  job.stale = true;
+  await w.SendLater.saveJob(job);
+  await w.SendLater.check(true);
+  w.sende(); // (etwa nach dem Senden einer anderen Mail)
+  assert.deepEqual([w.raus, w.hinweise], [[], []]);
+  w.erreichbar = true;
+  await w.SendLater.check(true);
+  await w.SendLater.check(true);
+  w.sende();
+  assert.deepEqual([w.raus, w.postausgang.mails.length, w.entwuerfe.mails.length, w.hinweise.length, w.SendLater.jobs.size], [[], 0, 1, 1, 0]);
+});
+
 test("Später senden: zurückgehalten, weil nicht zu löschen, und danach doch wieder fällig (abgesagter Entwurf ist wieder da) – dieselbe Mail geht hinaus, keine zweite", async () => {
   const w = await kurzUeberfaellig.Auftrag();
   await neuGestartet(w);

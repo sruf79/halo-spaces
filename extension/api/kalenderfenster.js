@@ -1821,13 +1821,30 @@ class EnhancerKalender {
       };
       // anlegen (beim Schließen): der vorläufige Termin bleibt, bis der echte da ist
       const save = async () => {
-        const { item, calendar } = buildItem();
-        if (!calendar) {
-          return;
-        }
         const input = entered();
         const retry = panel.__mcRetry;
         const tab = w.document.getElementById("tabmail")?.currentTabInfo;
+        const title = titleNow() || (state.mode == "task" ? tr("New Task") : tr("New Event"));
+        if (!selectedCalendar()) {
+          // kein Kalender (mehr) da, z. B. bei offenem Fenster entfernt: Hinweis, „Edit“ bringt die Eingabe zurück
+          // (nicht gleich wieder öffnen: ohne Kalender ginge das Fenster nie zu)
+          if (panel.isConnected && !w.closed && !Services.startup.shuttingDown) {
+            showSaveFailed(w, title, { name: f.calendar.selectedOptions[0]?.textContent || "" }, () => reopenWith(input));
+          }
+          return;
+        }
+        let built;
+        try {
+          built = buildItem();
+        } catch (e) {
+          log("quick create build error", String(e).slice(0, 160));
+          await null; // (erst nach dem Aufräumen beim Schließen wieder öffnen)
+          if (panel.isConnected && !w.closed && !Services.startup.shuttingDown) {
+            rejected(title, selectedCalendar(), input, retry, tab);
+          }
+          return;
+        }
+        const { item, calendar } = built;
         // eigene Kennung: hat der Server den Termin trotz Fehler doch
         // angenommen, entsteht beim nächsten Versuch kein zweiter
         item.id = input.uid;

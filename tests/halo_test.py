@@ -26615,8 +26615,11 @@ def schrift_checks(m, results):
               if (!s && doc?.body) { s = doc.createElement("span"); s.id = "mc-probe"; s.textContent = "Add Notes or URL"; doc.body.append(s); }
               if (s) s.style.fontFamily = schrift;
               return lies(s); };
-            out.notiz = await until(() => probe(""), 5000) || null;
+            // (erst wenn die Schrift im Dokument ist, sagt die geerbte Probe etwas: die Erweiterung übergibt sie nach dem
+            // Stilblatt, bis dahin zeichnet Linux die Ersatzschrift DejaVu Sans)
+            out.familie = nd.defaultView.getComputedStyle(nd.body).fontFamily;
             out.notizInter = await until(() => isInter(probe("Inter")) && probe("Inter"), 5000) || probe("Inter");
+            out.notiz = await until(() => { const n = probe(""); return n && isInter(n) != mac && n; }, 5000) || probe("");
             feld()?.getElementById("mc-probe")?.remove();
           } finally { dw.close(); await ruhig(300); for (const x of [...tm.tabInfo].slice(1)) tm.closeTab(x); await toMail(); }
           return out;""")

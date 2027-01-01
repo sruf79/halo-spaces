@@ -3750,16 +3750,21 @@ function parseNatural(text, now = new Date(), baseDay = now) {
     result.duration = duration;
   }
   if (!result.allDay && startMin != null) {
-    result.start = new Date(base.getFullYear(), base.getMonth(), base.getDate(), Math.floor(startMin / 60), startMin % 60);
+    // (wallDateAt merkt sich eine Uhrzeit, die es nur am Rechner nicht gibt)
+    const at = min => wallDateAt(base.getFullYear(), base.getMonth(), base.getDate(), 0, min);
+    result.start = at(startMin);
     let end = endMin != null ? endMin : startMin + (duration ?? 60);
     if (endMin != null && end <= startMin) {
       // Ende vor dem Beginn: „9-5“ → 17:00, „22-2 Uhr“ → 02:00 am Folgetag;
       // 12-Stunden-Lesart nur bei Beginn bis Mittag („18-7 Uhr“ endet um 7 Uhr früh)
       end += !range[6] && startMin < 13 * 60 && end < 12 * 60 && end + 12 * 60 > startMin ? 12 * 60 : 24 * 60;
     }
-    result.end = new Date(base.getFullYear(), base.getMonth(), base.getDate(), Math.floor(end / 60), end % 60);
+    result.end = at(end > startMin ? end : startMin + 60);
     if (result.end <= result.start) {
-      result.end = new Date(result.start.getTime() + 3600 * 1000);
+      // Beginn am Rechner eine Stunde weitergerückt: das Ende ebenso, die gemeinte Uhrzeit bleibt gemerkt
+      const meant = wallHM(result.end);
+      result.end = new Date(result.end.getTime() + 3600 * 1000);
+      result.end.__mcHM = meant;
     }
   } else {
     result.start = base;

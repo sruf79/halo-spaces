@@ -39654,6 +39654,58 @@ Neu
     check("Add-ons: Knöpfe in Liste, Themes, Detail und halo-Einstellungen – Textknöpfe („Enable“) und Kopfknöpfe als 30-px-Kapsel mit Fläche, „…“ in der Karte 24 px rund ohne Fläche, Zurück mit nur einem Pfeil (auch in den Einstellungen des Add-ons)",
           addons_buttons, results)
 
+    def addons_one_list():
+        # Eine Liste ohne „Enabled“/„Disabled“ (Maintainer 19.12.2026): zwei Test-Erweiterungen, die erste im Alphabet wird
+        # über ihren Schalter aus- und wieder eingeschaltet. Ihre Karte bleibt an ihrer Stelle, ohne Abschnittsüberschrift,
+        # ausgeschaltet nicht blasser
+        res = m.js(r'''
+          const { AddonManager } = ChromeUtils.importESModule("resource://gre/modules/AddonManager.sys.mjs");
+          const added = [], out = { steps: [] };
+          try {
+            for (const [k, name] of [["a", "Aaa Halo Liste"], ["z", "Zzz Halo Liste"]]) {
+              const dir = PathUtils.join(PathUtils.profileDir, "halo-list-test-" + k);
+              await IOUtils.makeDirectory(dir, { ignoreExisting: true });
+              await IOUtils.writeUTF8(PathUtils.join(dir, "manifest.json"), JSON.stringify({ manifest_version: 2, name, version: "1.0",
+                browser_specific_settings: { gecko: { id: `halo-list-${k}@example.invalid` } } }));
+              const file = Cc["@mozilla.org/file/local;1"].createInstance(Ci.nsIFile); file.initWithPath(dir);
+              added.push(await AddonManager.installTemporaryAddon(file));
+            }
+            w.resizeTo(1400, 900);
+            w.openAddonsMgr("addons://list/extension");
+            const ID = added[0].id;
+            const ad = await bis(() => { const x = tm.currentTabInfo.browser?.contentDocument;
+              return x?.querySelector(`addon-card[addon-id="${ID}"] moz-toggle`) && x.querySelector(`addon-card[addon-id="${added[1].id}"]`) && x; }, "Liste der Erweiterungen", 8000);
+            await ruhig(800);
+            const aw = ad.defaultView;
+            const state = () => {
+              const cards = [...ad.querySelectorAll("addon-list addon-card")].filter(c => c.getBoundingClientRect().height);
+              const card = ad.querySelector(`addon-card[addon-id="${ID}"]`);
+              const names = cards.map(c => c.addon.name);
+              return { order: cards.map(c => c.getAttribute("addon-id")), sorted: names.every((n, i) => !i || names[i - 1].localeCompare(n) <= 0),
+                       heads: [...ad.querySelectorAll("addon-list h2")].filter(h => h.getBoundingClientRect().height).length,
+                       opacity: aw.getComputedStyle(card.querySelector(".card")).opacity, active: card.querySelector(".card").getAttribute("active") };
+            };
+            out.steps.push(state());
+            for (const off of [true, false]) {
+              ad.querySelector(`addon-card[addon-id="${ID}"] moz-toggle`).click();
+              await bis(() => added[0].userDisabled === off && ad.querySelector(`addon-card[addon-id="${ID}"] .card`)?.getAttribute("active") == String(!off), "Schalter " + (off ? "aus" : "ein"), 8000);
+              ad.activeElement?.blur();
+              await ruhig(800);
+              out.steps.push(state());
+            }
+          } finally {
+            for (const a of added) await a.uninstall();
+            if (tm.currentTabInfo.browser?.currentURI?.spec == "about:addons") tm.closeTab(tm.currentTabInfo);
+            await ruhig(300);
+          }
+          return out;''')
+        st = res.get("steps") or []
+        ok = (len(st) == 3 and [x["active"] for x in st] == ["true", "false", "true"]
+              and all(x["order"] == st[0]["order"] and x["sorted"] and x["heads"] == 0 and x["opacity"] == "1" for x in st))
+        return ok, f"{res}"
+    check("Add-ons: eine Liste ohne „Enabled“/„Disabled“, alphabetisch; eine Karte bleibt beim Aus- und Einschalten an ihrer Stelle und wird nicht blasser",
+          addons_one_list, results)
+
 
     def card_separators():
         # Kartenansicht: keine Kontur unter jeder Karte (Innenschatten folgte der Rundung), gerade Haarlinie zwischen

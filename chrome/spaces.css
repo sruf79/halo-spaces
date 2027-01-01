@@ -5862,6 +5862,12 @@ addon-card .card,
   box-shadow: none !important;
 }
 
+/* Eine Liste ohne „Enabled“/„Disabled“: ausgeschaltete Karten nicht blasser, das sagt der Schalter
+   (Thunderbird: 60 %) */
+addon-list[mc-one] addon-card > .addon.card {
+  opacity: 1 !important;
+}
+
 /* Vorschau der Themes wie die Bilder der Darstellung in den Einstellungen:
    abgerundetes Bild (8 px) mit feiner Kante, 12 px eingerückt in der Karte
    statt randlos mit Strich darunter (Seltene Symbole Teil 2, 15.11.2026) */

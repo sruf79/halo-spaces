@@ -2485,7 +2485,10 @@ class CardEnhancer {
           }
           const win = doc.defaultView;
           if (url.startsWith("about:addons") && win && Services.prefs.getBoolPref("extensions.mailcards.bundledTheme", true)) {
-            win.addEventListener("DOMContentLoaded", () => hookAddonMenuOrder(win), { once: true });
+            win.addEventListener("DOMContentLoaded", () => {
+              hookAddonMenuOrder(win);
+              hookAddonList(win);
+            }, { once: true });
           }
           // Beschriftungen ohne Doppelpunkt in Fenstern, Dialogen und Einstellungen
           // (nicht Hauptfenster, Mailansicht, Adressbuch und Verfassen-Fenster)
@@ -2593,6 +2596,7 @@ class CardEnhancer {
       }
     });
     this.restorers.push(restoreAddonMenuOrder);
+    this.restorers.push(restoreAddonList);
     const onPhotos = () => this.avatars.byEmail.clear(); // neue Fotos beim nächsten Anzeigen nutzen
     MacPhotos.listeners.add(onPhotos);
     const t1 = setTimeout(() => MacPhotos.sync(), 20000);

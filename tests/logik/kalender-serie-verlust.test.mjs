@@ -392,3 +392,25 @@ test("Alle folgenden offline: die alte Serie ist zum Löschen vermerkt, das gilt
     assert.deepEqual([[...f.k1.termine(), ...f.k2.termine()], f.meldungen], [NACHHER, []], ziel);
   }
 });
+
+// Der neue Teil kennt nur die Regel vom Öffnen: Gekürzt würde die neue Fassung, und die Termine, die es nur in ihr gibt,
+// verschwänden ohne Hinweis
+const ANDERER_LAUF = {
+  "verlängert": w => void (w.items[0] = new Regel(20)),
+  "verschoben": (w, item) => item.startDate.addDuration(0.5),
+};
+for (const [wie, aendere] of Object.entries(ANDERER_LAUF)) {
+  test(`Alle folgenden ändern: bei offenem Dialog anderswo ${wie}e Serie wird nicht gekürzt, sondern gemeldet`, async () => {
+    const f = fenster();
+    f.bearbeite();
+    f.k1.anderswo("serie", aendere);
+    const termine = id => [...f.k1.stand.get(id).termine()];
+    const vorher = termine("serie");
+    for (let i = 1; i <= 2; i++) {
+      await assert.rejects(f.speichere(), /changed elsewhere/);
+      assert.deepEqual(termine("serie"), vorher);
+      assert.deepEqual(termine("neu"), NACHHER);
+      assert.equal(f.meldungen.length, i);
+    }
+  });
+}

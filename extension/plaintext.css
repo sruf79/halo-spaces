@@ -14,7 +14,8 @@ div:is(.moz-text-plain, .moz-text-flowed) {
    !important – die Schrift der Mail hat Vorrang). Nur in Nachrichten,
    nicht auf Webseiten in Thunderbird. */
 @-moz-document url-prefix("imap:"), url-prefix("mailbox:"), url-prefix("news:"),
-               url-prefix("nntp:"), url-prefix("ews:"), url-prefix("owl:") {
+               url-prefix("nntp:"), url-prefix("ews:"), url-prefix("owl:"),
+               url-prefix("x-moz-ews:"), url-prefix("x-moz-graph:") {
   body {
     font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
   }
@@ -28,7 +29,8 @@ div:is(.moz-text-plain, .moz-text-flowed) {
    Ausnahme Bilder in Links: dort bleibt der Ersatztext stehen, sonst wird z. B.
    aus dem Logo-Link „Gurgl“ ein Symbol ohne erkennbares Ziel. */
 @-moz-document url-prefix("imap:"), url-prefix("mailbox:"), url-prefix("news:"),
-               url-prefix("nntp:"), url-prefix("ews:"), url-prefix("owl:") {
+               url-prefix("nntp:"), url-prefix("ews:"), url-prefix("owl:"),
+               url-prefix("x-moz-ews:"), url-prefix("x-moz-graph:") {
   img:-moz-broken[alt]:not([alt=""], a[href] img) {
     display: inline-block !important;
     box-sizing: border-box !important;

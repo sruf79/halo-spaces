@@ -38988,8 +38988,10 @@ x
                             links: hit(3), rechts: hit(21) }; }
           } else {
             for (const li of [...doc.querySelectorAll("#calendar-list > li")].filter(shown)) zeile("kalender", li, li.querySelector(".calendar-color"), li.querySelector(".calendar-name"));
-            const k = [...doc.querySelectorAll("#calendar-list > li")].find(shown), i = k?.querySelector("input.calendar-displayed");
-            out.klick = i && shown(i) ? z(i.getBoundingClientRect().left) : null;
+            // Klickfläche jedes eingeschalteten Kalenders (an abgeschalteten blendet Thunderbird sie aus, so auch am
+            // „Home“ des frischen Profils, der ersten Zeile)
+            out.klick = [...doc.querySelectorAll("#calendar-list > li:not([calendar-disabled])")].filter(shown).map(li => {
+              const i = li.querySelector("input.calendar-displayed"); return shown(i) ? z(i.getBoundingClientRect().left) : null; });
             if (ORT == "aufgaben") {
               for (const r of [...doc.querySelectorAll("#mcTaskLists .mc-tl-row")].filter(shown)) zeile("ansicht", r, r.querySelector(".mc-tl-icon"), r.querySelector(".mc-tl-name"));
               const nl = doc.getElementById("mcNewList"); if (shown(nl)) zeile("neu", nl, nl.querySelector(".mc-nl-plus"), nl.querySelector(".mc-nl-name"));
@@ -39067,7 +39069,7 @@ x
             else:
                 if not any(q["gekuerzt"] for q in o["zeilen"]):
                     bad.append(f"{art}: langer Name nicht gekürzt")
-                if not nah(o.get("klick"), 26):
+                if not o.get("klick") or not all(nah(x, 26) for x in o["klick"]):
                     bad.append(f"{art}: Klickfläche des Kästchens {o.get('klick')}")
             if o.get("float") != art.endswith("schwebend"):
                 bad.append(f"{art}: schwebend {o.get('float')}")

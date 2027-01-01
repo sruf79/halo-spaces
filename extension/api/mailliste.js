@@ -2266,6 +2266,11 @@ class EnhancerMailliste {
     Services.obs.addObserver(observer, "mail:composeSendProgressStop");
     this.restorers.push(() => Services.obs.removeObserver(observer, "mail:composeSendProgressStop"));
     this.restorers.push(() => clearTimeout(this.outboxTimer));
+    // ebenso das erneute Zählen für „Send Later“ (countScheduled), auch wenn gerade noch gezählt wird
+    this.restorers.push(() => {
+      this.scheduledEnded = true;
+      clearTimeout(this.scheduledRetry);
+    });
   }
 
   // Zustand der „Outbox“ unter den Favoriten neu bestimmen (outboxStep) und bei Wechsel die Ordnerlisten nachziehen

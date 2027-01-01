@@ -3,7 +3,6 @@
 // extension/api/mailliste.js, accountReorder in extension/api/einstellseiten.js). Alle Ordner und Konten sind erfunden
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { bekannterFehler } from "./bekannt.mjs";
 import { lade } from "./lader.mjs";
 
 const flach = x => JSON.parse(JSON.stringify(x));
@@ -179,9 +178,10 @@ test("Konten ziehen: bei jeder Ablage nennt die neue Reihenfolge jedes Konto gen
   }
 });
 
-bekannterFehler("Konten ziehen: sind „Lokale Ordner“ in Thunderbird verborgen, fehlt beim ersten Ziehen kein Konto (heute: das letzte)", () => {
+test("Konten ziehen: sind „Lokale Ordner“ in Thunderbird verborgen, fehlt beim ersten Ziehen kein Konto", () => {
   const folge = konten(["a", "b", "c"])("a", "b", true);
-  assert.deepEqual(folge.filter(k => k != "l"), ["b", "a", "c"]);
+  // nur die sichtbaren Konten, wie Thunderbirds Kontoeinstellungen (AccountManager.js, „ordered“)
+  assert.deepEqual(folge, ["b", "a", "c"]);
 });
 
 // ---- Zeile „Send Later“ ----
@@ -216,11 +216,30 @@ test("„Send Later“: war der Entwurfsordner beim Start nicht lesbar, zeigt da
   assert.deepEqual([ich.scheduledCount, neu], [1, 1]);
 });
 
-bekannterFehler("„Send Later“: war der Entwurfsordner beim Start nicht lesbar, wird von selbst noch einmal gezählt (wie beim Postausgang)", async () => {
+test("„Send Later“: war der Entwurfsordner beim Start nicht lesbar, wird von selbst noch einmal gezählt (wie beim Postausgang)", async () => {
   const { ich, warten } = await geplant();
   for (const fn of warten.splice(0)) {
     await fn();
   }
   await new Promise(fertig => setImmediate(fertig));
   assert.equal(ich.scheduledCount, 1);
+  assert.equal(warten.length, 0, "nach dem Erfolg kein weiterer Versuch");
+});
+
+test("„Send Later“: bleibt der Entwurfsordner unlesbar, enden die Versuche; nach dem Abbau beginnt keiner", async () => {
+  for (const [ende, versuche] of [[false, 6], [true, 0]]) {
+    const { CardEnhancer, SendLater, context } = lade();
+    const warten = [];
+    context.setTimeout = (fn, ms) => warten.push({ fn, ms });
+    SendLater.draftFolders = async () => [{ URI: "k1/Drafts", get msgDatabase() { throw new Error("nicht lesbar"); } }];
+    const ich = Object.assign(Object.create(CardEnhancer.prototype), { scheduledEnded: ende });
+    await ich.countScheduled();
+    const abstaende = [];
+    while (warten.length && abstaende.length < 20) {
+      const { fn, ms } = warten.shift();
+      abstaende.push(ms);
+      await fn();
+    }
+    assert.deepEqual(abstaende, [2000, 4000, 8000, 16000, 32000, 64000].slice(0, versuche));
+  }
 });

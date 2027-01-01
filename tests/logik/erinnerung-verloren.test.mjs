@@ -229,6 +229,6 @@ test("Aufgabe: das Menü der Erinnerung erkennt 15 Minuten vorher und zum Zeitpu
   assert.equal(minuten(0), 0);
 });
 
-bekannterFehler("Aufgabe: 15 Minuten nach der Fälligkeit ist im Menü nicht als „15 minutes before“ angehakt", () => {
+test("Aufgabe: 15 Minuten nach der Fälligkeit ist im Menü nicht als „15 minutes before“ angehakt", () => {
   assert.notEqual(minuten(900), 15);
 });

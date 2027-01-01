@@ -1804,7 +1804,7 @@ function hookTaskInfo(win, restorers, solo = null) {
     });
     on("bell", r => {
       const alarm = item.getAlarms()[0];
-      const mins = alarm?.offset ? Math.round(Math.abs(alarm.offset.inSeconds) / 60) : alarm ? -1 : null;
+      const mins = alarm?.offset ? Math.round((0 - alarm.offset.inSeconds) / 60) : alarm ? -1 : null;
       // (nur die sichtbare ändern; weitere, etwa aus anderen Programmen, bleiben)
       const shown = alarm ? alarmKey(alarm) : null;
       const chosen = alarmChoices.get(item) || alarmChoices.set(item, []).get(item);

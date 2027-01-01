@@ -204,6 +204,35 @@ function listDeleteText(modes, name, events = 0) { // events: -1 = ließen sich 
   return { kind, text: lines.join("\n\n") };
 }
 
+// Zahl der Termine (Serien einmal) in einem lokalen Kalender, direkt aus Thunderbirds Datenbank. Dessen getItems()
+// (CalStorageItemModel) schluckt Lesefehler, die Zahl wäre dann zu klein; hier scheitert sie. Liest nur und zählt
+// auch in ausgeschalteten Kalendern
+function localEventCount(calendar) {
+  return new Promise((resolve, reject) => {
+    const statement = (calendar.wrappedJSObject || calendar).db.createAsyncStatement(
+      "SELECT COUNT(*) FROM cal_events WHERE cal_id = ?1 AND recurrence_id IS NULL");
+    try {
+      let count = null;
+      statement.bindByIndex(0, calendar.id);
+      statement.executeAsync({
+        handleResult: result => {
+          count = result.getNextRow().getResultByIndex(0);
+        },
+        handleError: e => log("delete list count", e.message),
+        handleCompletion: reason => {
+          if (reason == Ci.mozIStorageStatementCallback.REASON_FINISHED && count !== null) {
+            resolve(count);
+          } else {
+            reject(new Error("calendar database not readable"));
+          }
+        },
+      });
+    } finally {
+      statement.finalize();
+    }
+  });
+}
+
 function taskListKey() {
   const key = Services.prefs.getCharPref(TASK_LIST_PREF, "all");
   return TASK_LISTS.some(([k]) => k == key) ? key : "all";
@@ -493,14 +522,21 @@ function hookTaskLists(win, restorers) {
     if (!calendar || cal.manager.getCalendars().length <= 1) {
       return; // wie Thunderbird: den letzten Kalender nicht löschen
     }
-    let events = 0;
+    // ausgeschaltete Kalender liefern in Thunderbird ohne Fehler keine Termine: Zahl unbekannt (-1), nicht 0
+    let events = calendar.getProperty("disabled") ? -1 : 0;
     try {
-      for await (const chunk of cal.iterate.streamValues(calendar.getItems(Ci.calICalendar.ITEM_FILTER_TYPE_EVENT, 0, null, null))) {
-        events += chunk.length;
+      if (calendar.type == "storage") {
+        events = await localEventCount(calendar);
+      } else {
+        for await (const chunk of cal.iterate.streamValues(calendar.getItems(Ci.calICalendar.ITEM_FILTER_TYPE_EVENT, 0, null, null))) {
+          if (events >= 0) {
+            events += chunk.length;
+          }
+        }
       }
     } catch (e) {
+      events = -1; // (auch eine angefangene Zählung stimmt nicht)
       log("delete list count", e);
-      events ||= -1; // (sonst nennt die Rückfrage nur Aufgaben, gelöscht würden auch Termine)
     }
     const { kind, text } = listDeleteText(calendar.getProperty("capabilities.removeModes"), calendar.name, events);
     if (!kind) {

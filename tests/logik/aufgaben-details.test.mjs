@@ -47,7 +47,8 @@ class Aufgabe {
       priority: 0, privacy: null, recurrenceInfo: null, recurrenceId: null, serie: null, notiz: { text: "", html: null },
       kategorien: [], erinnerungen: [], eigen: {} }, werte);
   }
-  get hashId() { return `${this.id}#${this.recurrenceId || ""}#${this.calendar?.id || ""}`; } // (wie CalItemBase: mit Kalender)
+  // (wie calItemBase: der Kalender gehört dazu, nach „Move to List“ ist es eine andere)
+  get hashId() { return `${this.id}#${this.recurrenceId || ""}#${this.calendar?.id || ""}`; }
   get parentItem() { return this.serie || this; }
   get recurrenceStartDate() { return this.entryDate || this.dueDate; }
   get isCompleted() { return !!this.completedDate || this.percentComplete == 100 || this.status == "COMPLETED"; }
@@ -55,6 +56,8 @@ class Aufgabe {
     Object.assign(this, an ? { completedDate: new Zeit(2026, 11, 1, 8), percentComplete: 100, status: "COMPLETED" }
       : { completedDate: null, percentComplete: 0, status: null });
   }
+  get descriptionText() { return this.notiz.text; }
+  get descriptionHTML() { return this.notiz.html; }
   set descriptionText(t) { this.notiz = { text: t, html: null }; }
   set descriptionHTML(h) { this.notiz = { text: h.replace(/<[^>]*>/g, ""), html: h }; }
   isTodo() { return true; }
@@ -108,27 +111,31 @@ function kalender(id = "a") {
   return k;
 }
 
-// Details mit gewählter Aufgabe; solo: eigenes Fenster der Aufgabe
-function details(gewaehlt, { solo = false, antwort = 1 } = {}) {
-  const r = { tx: [], gefragt: 0, zu: 0, halt: null, lehnt: false, antwort, datum: null, ja: true };
-  const { context } = lade();
+// Details mit gewählter Aufgabe; solo: eigenes Fenster der Aufgabe; context: weiteres Fenster derselben Erweiterung
+function details(gewaehlt, { solo = false, antwort = 1, context = lade().context } = {}) {
+  const r = { tx: [], gefragt: 0, zu: 0, halt: null, lehnt: false, antwort, datum: null, ja: true,
+    listen: [gewaehlt.calendar] };
   r.context = context;
   const win = (r.win = fenster({ getComputedStyle: () => ({ boxSizing: "content-box" }), requestAnimationFrame: () => 0 }));
   const doc = win.document;
+  doc.hasFocus = () => true;
+  win.DOMParser = class { parseFromString(h) { return { body: { childNodes: [h] } }; } };
   const xul = doc.createXULElement;
   doc.createXULElement = name => Object.assign(xul(name), { openPopup() {}, hidePopup() {} });
   const html = doc.createElementNS;
   doc.createElementNS = (ns, name) => Object.assign(html(ns, name), { select() {} });
   const frame = el(doc, "iframe#calendar-task-details-description");
-  const ndoc = (r.ndoc = Object.assign(fenster().document, { designMode: "off", execCommand() {}, queryCommandState: () => false,
+  const ndoc = (r.ndoc = Object.assign(fenster().document, { designMode: "off", importNode: h => h, execCommand() {}, queryCommandState: () => false,
     createRange: () => ({ selectNodeContents() {}, getBoundingClientRect: () => ({ height: 20 }) }) }));
   // (der Rahmen kennt Text und Markup nur als Zeichenkette; Formatierung: Selektor gegen die Elementnamen darin)
   let inhalt = "";
   Object.defineProperties(ndoc.body, {
     innerHTML: { get: () => inhalt, set: h => (inhalt = h) }, innerText: { get: () => inhalt.replace(/<[^>]*>/g, "") },
+    textContent: { get: () => inhalt.replace(/<[^>]*>/g, "") }, replaceChildren: { value: (...h) => (inhalt = h.join("")) },
     querySelector: { value: s => {
       const namen = s.split(",").map(x => x.trim());
-      return [...inhalt.matchAll(/<(\w+)/g)].some(m => namen.includes(m[1])) || null;
+      return [...inhalt.matchAll(/<(\w+)/g)].some(m => namen.includes(m[1])) ||
+        [...inhalt.matchAll(/<(\w+)[^>]* style=/g)].some(m => namen.includes(`${m[1]}[style]`)) || null;
     } },
   });
   const rahmen = fenster();
@@ -161,6 +168,7 @@ function details(gewaehlt, { solo = false, antwort = 1 } = {}) {
       serie.recurrenceInfo.geaendert.set(item.recurrenceId.ms, Object.assign(item, { serie }));
       ziel.stand.set(item.id, serie);
     } else {
+      item.calendar = ziel;
       ziel.stand.set(item.id, item);
       if (alt && alt.calendar != ziel) {
         alt.calendar.stand.delete(alt.id);
@@ -170,7 +178,7 @@ function details(gewaehlt, { solo = false, antwort = 1 } = {}) {
   const schreibbar = c => !c.fest;
   const cal = { acl: { isCalendarWritable: schreibbar, userCanModifyItem: t => schreibbar(t.calendar) },
     createDateTime: () => new Zeit(), createDuration: () => ({}), category: { fromPrefs: () => ["Arbeit", "Privat"] },
-    manager: { getCalendars: () => [gewaehlt.calendar] }, window: { promptDeleteItems: () => r.ja },
+    manager: { getCalendars: () => r.listen }, window: { promptDeleteItems: () => r.ja },
     dtz: { defaultTimezone: ZONE, floating: ZONE, UTC: ZONE, now: () => new Zeit(2026, 11, 10, 9, 20), dateTimeToJsDate: d => new Date(d.ms) } };
   context.ChromeUtils.importESModule = () => ({ cal, CalAlarm: class {} });
   Object.assign(context.Ci, { calIAlarm: { ALARM_RELATED_START: START, ALARM_RELATED_END: ENDE } });
@@ -181,7 +189,15 @@ function details(gewaehlt, { solo = false, antwort = 1 } = {}) {
   context.timeSegEdit = (_, io) => (r.uhrzeit = io, { box: el(doc, "span.zeit") });
   context.miniMonthPopover = () => ({ panel: Object.assign(el(doc, "panel"), { hidePopup() {} }), show() {} });
   r.abbau = [];
-  context.hookTaskInfo(win, r.abbau, solo ? { tree: r.tree, close: () => r.zu++, reshow: zeige } : null);
+  // (eigenes Fenster wie in openTaskWindow: füllen und zeichnen; ein Abgleich wartet bei offener Eingabe)
+  const eigen = solo ? { tree: r.tree, close: () => r.zu++, reshow: () => {
+    const notiz = inhalt;
+    zeige();
+    inhalt = ndoc.designMode == "on" ? notiz : inhalt;
+    neuZeichnen();
+  } } : null;
+  const neuZeichnen = context.hookTaskInfo(win, r.abbau, eigen);
+  r.abgleich = () => eigen.defer() || eigen.reshow();
   r.zeile = icon => doc.querySelector(`#mcTaskInfo .mc-ti-row[data-icon="${icon}"]`);
   // Zeile anklicken und im Menü den Eintrag wählen
   r.waehle = (icon, name) => {
@@ -567,6 +583,237 @@ test("Notiz abgelehnt, während schon weitergetippt wird: Verlassen ohne neue Ä
   d.win.weiter(0);
   await ruhe();
   assert.equal(d.frisch().notiz.text, "3 Liter");
+});
+
+test("Notiz nur mit Bild: sie ist zu sehen; leer bleibt sie weg", () => {
+  for (const [html, da] of [["<img src=\"cid:1\">", true], ["<b></b>", false], ["<b>2</b>", true]]) {
+    const d = details(kalender().lege({ notiz: { text: "", html } }));
+    assert.equal(d.win.document.documentElement.hasAttribute("mc-task-note"), da, html);
+  }
+});
+
+// Notiz tippen, verlassen und am Server scheitern lassen
+const scheitere = async (d, wert) => {
+  d.lehnt = true;
+  d.notiz(wert);
+  d.verlasseNotiz();
+  d.win.weiter(0);
+  await ruhe();
+  d.lehnt = false;
+};
+
+test("Notiz abgelehnt: spätere Änderungen erscheinen sofort, das Getippte bleibt stehen; mit Fokus in der Notiz erst danach", async () => {
+  for (const solo of [false, true]) {
+    const k = kalender(), d = details(k.lege({ notiz: { text: "2 Liter", html: null } }), { solo });
+    const neu = werte => {
+      d.tree.currentTask = k.lege({ notiz: { text: "2 Liter", html: null }, ...werte });
+      solo ? d.abgleich() : d.win.taskDetailsView.onSelect();
+    };
+    const ort = () => d.zeile("location").querySelector(".mc-ti-value").textContent;
+    await scheitere(d, "<b>3</b> Liter");
+    neu({ title: "Hafermilch", eigen: { LOCATION: "Markt" } });
+    assert.deepEqual([d.titelzeile.textContent, ort(), d.ndoc.body.innerHTML, d.ndoc.designMode], ["Hafermilch", "Markt", "<b>3</b> Liter", "on"]);
+    const doc = d.win.document;
+    doc.activeElement = doc.getElementById("calendar-task-details-description");
+    neu({ title: "Hafermilch", eigen: { LOCATION: "Hof" } });
+    assert.equal(ort(), "Markt");
+    doc.activeElement = doc.body;
+    d.verlasseNotiz();
+    d.win.weiter(0);
+    await ruhe();
+    assert.deepEqual([d.frisch().notiz.html, d.frisch().eigen.LOCATION, ort()], ["<b>3</b> Liter", "Hof", "Hof"]);
+  }
+});
+
+test("Titel und Ort abgelehnt und verlassen: spätere Änderungen erscheinen, das Getippte bleibt im Feld und lässt sich speichern", async () => {
+  for (const [oeffne, wo, wert] of [[d => d.titelzeile.feuere("click"), d => d.titelzeile, t => t.title],
+    [d => d.zeile("location").feuere("click"), d => d.zeile("location"), t => t.eigen.LOCATION]]) {
+    const k = kalender(), d = details(k.lege({ eigen: { LOCATION: "Markt" } })), doc = d.win.document;
+    oeffne(d);
+    wo(d).querySelector("input").value = "Hafermilch";
+    d.lehnt = true;
+    doc.activeElement = doc.body;
+    wo(d).querySelector("input").feuere("blur");
+    d.win.weiter(0);
+    await ruhe();
+    d.lehnt = false;
+    d.tree.currentTask = k.lege({ priority: 1, eigen: { LOCATION: "Markt" } });
+    d.win.taskDetailsView.onSelect();
+    assert.match(d.zeile("star").textContent, /High/);
+    const feld = wo(d).querySelector("input");
+    assert.equal(feld?.value, "Hafermilch");
+    feld.feuere("keydown", { key: "Enter" });
+    await ruhe();
+    assert.deepEqual([wert(d.frisch()), d.frisch().priority], ["Hafermilch", 1]);
+  }
+});
+
+test("Notiz: scheitert das Speichern erst nach dem Wechsel der Aufgabe, steht das Getippte beim Zurückkehren da und wird gespeichert", async () => {
+  const k = kalender(), d = details(k.lege({ notiz: { text: "2 Liter", html: null } })), erste = d.tree.currentTask;
+  const andere = k.lege({ id: "2", title: "Brot", notiz: { text: "Roggen", html: null } });
+  const zeige = async t => {
+    d.tree.currentTask = t;
+    d.win.taskDetailsView.onSelect();
+    await ruhe();
+  };
+  let weiter;
+  d.halt = new Promise(r => (weiter = r));
+  d.lehnt = true;
+  d.notiz("3 Liter");
+  await zeige(andere);
+  weiter();
+  await ruhe();
+  d.lehnt = false;
+  assert.deepEqual([d.ndoc.body.innerHTML, d.ndoc.designMode], ["Roggen", "off"]);
+  await zeige(erste);
+  assert.equal(d.ndoc.body.innerHTML, "3 Liter");
+  await zeige(andere);
+  assert.deepEqual([k.stand.get("1").notiz.text, k.stand.get("2").notiz.text], ["3 Liter", "Roggen"]);
+  // gespeichert: kein altes Getipptes mehr, das einen neueren Stand verdeckt
+  await zeige(k.lege({ notiz: { text: "4 Liter", html: null } }));
+  assert.deepEqual([d.ndoc.body.innerHTML, d.ndoc.designMode], ["4 Liter", "off"]);
+});
+
+test("Notiz im eigenen Fenster: scheitert das Speichern erst nach dem Schließen, zeigen Hauptfenster und neues Fenster das Getippte", async () => {
+  const k = kalender(), t = k.lege({ notiz: { text: "2 Liter", html: null } });
+  const haupt = details(t), d = details(t, { solo: true, context: haupt.context });
+  d.lehnt = true;
+  d.notiz("3 Liter");
+  d.win.rufe({ type: "unload" }, false);
+  d.abbau.forEach(f => f());
+  await ruhe();
+  assert.equal(d.frisch().notiz.text, "2 Liter");
+  assert.equal(haupt.ndoc.body.innerHTML, "3 Liter");
+  const neu = details(t, { solo: true, context: haupt.context });
+  neu.abgleich();
+  assert.equal(neu.ndoc.body.innerHTML, "3 Liter");
+  neu.verlasseNotiz();
+  neu.win.weiter(0);
+  await ruhe();
+  assert.equal(neu.frisch().notiz.text, "3 Liter");
+  // das Hauptfenster hält das Getippte nicht weiter offen: dort erscheint der nächste Stand
+  haupt.tree.currentTask = k.lege({ notiz: { text: "4 Liter", html: null } });
+  haupt.win.taskDetailsView.onSelect();
+  assert.deepEqual([haupt.ndoc.body.innerHTML, haupt.ndoc.designMode], ["4 Liter", "off"]);
+});
+
+test("Notiz abgelehnt, von Hand zurück auf den alten Text: nichts zu speichern, und das Getippte kommt nicht wieder", async () => {
+  const k = kalender(), d = details(k.lege({ notiz: { text: "2 Liter", html: null } }));
+  await scheitere(d, "3 Liter");
+  d.ndoc.body.innerHTML = "2 Liter";
+  d.verlasseNotiz();
+  d.win.weiter(0);
+  await ruhe();
+  d.win.taskDetailsView.onSelect();
+  assert.deepEqual([d.ndoc.body.innerHTML, d.ndoc.designMode, d.tx.length], ["2 Liter", "off", 1]);
+});
+
+test("Notiz abgelehnt, dann „Move to List“: das Getippte kommt in die neue Liste mit", async () => {
+  const k = kalender(), b = kalender("b"), d = details(k.lege({ notiz: { text: "2 Liter", html: null } }));
+  d.listen.push(b);
+  await scheitere(d, "3 Liter");
+  d.win.document.getElementById("mcTaskMore").feuere("command");
+  d.win.document.querySelectorAll("#mcTaskMoreMenu menuitem").find(m => m.getAttribute("label") == "Liste b").feuere("command");
+  await ruhe();
+  assert.deepEqual([b.stand.get("1")?.notiz.text, k.stand.size], ["3 Liter", 0]);
+});
+
+const ziehUm = async (d, name) => {
+  d.win.document.getElementById("mcTaskMore").feuere("command");
+  d.win.document.querySelectorAll("#mcTaskMoreMenu menuitem").find(m => m.getAttribute("label") == name).feuere("command");
+  await ruhe();
+};
+
+test("Notiz abgelehnt, „Move to List“ gelingt, die Notiz aber wieder nicht: das Getippte steht in der neuen Liste da und wird dort gespeichert", async () => {
+  for (const alsSerie of [false, true]) {
+    const k = kalender(), b = kalender("b"), werte = { notiz: { text: "2 Liter", html: null } };
+    const t = alsSerie ? serie(k, werte) : k.lege(werte), d = details(alsSerie ? am(t, 8) : t);
+    d.listen.push(b);
+    const tx = d.win.doTransaction;
+    d.win.doTransaction = async (was, item, ...rest) => {
+      if (item.notiz.text == "3 Liter" || [...item.recurrenceInfo?.geaendert.values() || []].some(v => v.notiz.text == "3 Liter")) {
+        throw new Error("abgelehnt");
+      }
+      return tx(was, item, ...rest);
+    };
+    d.notiz("3 Liter");
+    d.verlasseNotiz();
+    d.win.weiter(0);
+    await ruhe();
+    await ziehUm(d, "Liste b");
+    d.win.doTransaction = tx;
+    assert.deepEqual([k.stand.size, b.stand.size], [0, 1]);
+    const neu = () => (alsSerie ? am(b.stand.get("1"), 8) : b.stand.get("1"));
+    assert.equal(neu().notiz.text, "2 Liter");
+    d.tree.currentTask = neu();
+    d.win.taskDetailsView.onSelect();
+    await ruhe();
+    assert.equal(d.ndoc.body.innerHTML, "3 Liter");
+    d.verlasseNotiz();
+    d.win.weiter(0);
+    await ruhe();
+    assert.equal(neu().notiz.text, "3 Liter");
+  }
+});
+
+test("Notiz abgelehnt, inzwischen kam eine andere vom iPhone: Ansehen und Weitergehen überschreibt sie nie, erst neues Tippen", async () => {
+  for (const wechsel of [true, false]) {
+    const k = kalender(), d = details(k.lege({ notiz: { text: "2 Liter", html: null } }));
+    const andere = k.lege({ id: "2", title: "Brot", notiz: { text: "Roggen", html: null } });
+    const zeige = async t => {
+      d.tree.currentTask = t;
+      d.win.taskDetailsView.onSelect();
+      await ruhe();
+    };
+    await scheitere(d, "3 Liter");
+    if (wechsel) {
+      d.lehnt = true;
+      await zeige(andere);
+      d.lehnt = false;
+    }
+    const neu = k.lege({ notiz: { text: "vom iPhone", html: null } });
+    for (let i = 0; i < 2; i++) {
+      await zeige(neu);
+      assert.equal(d.ndoc.body.innerHTML, "3 Liter");
+      d.verlasseNotiz();
+      d.win.weiter(0);
+      await ruhe();
+      await zeige(andere);
+      assert.equal(d.frisch().notiz.text, "vom iPhone");
+    }
+    await zeige(neu);
+    d.ndoc.body.innerHTML = "3 Liter, vom iPhone";
+    d.verlasseNotiz();
+    d.win.weiter(0);
+    await ruhe();
+    assert.equal(d.frisch().notiz.text, "3 Liter, vom iPhone");
+  }
+});
+
+test("Notiz abgelehnt, die andere vom iPhone ist noch nicht angezeigt: auch dann wird sie nicht überschrieben", async () => {
+  const k = kalender(), d = details(k.lege({ notiz: { text: "2 Liter", html: null } }));
+  await scheitere(d, "3 Liter");
+  k.lege({ notiz: { text: "vom iPhone", html: null } });
+  d.verlasseNotiz();
+  d.win.weiter(0);
+  await ruhe();
+  assert.deepEqual([d.frisch().notiz.text, d.ndoc.body.innerHTML], ["vom iPhone", "3 Liter"]);
+});
+
+test("Notiz mit eingefügtem Bild oder Stil abgelehnt: beides steht nach dem Neuzeichnen wieder da und wird gespeichert, auch nach Weitertippen", async () => {
+  for (const wert of ["2 Liter<img src=\"data:x\">", "<img src=\"data:x\">", "<span style=\"color:red\">3</span>"]) {
+    for (const dazu of ["", " bio"]) {
+      const k = kalender(), d = details(k.lege({ notiz: { text: "2 Liter", html: null } }));
+      await scheitere(d, wert);
+      d.win.taskDetailsView.onSelect();
+      assert.equal(d.ndoc.body.innerHTML, wert);
+      d.ndoc.body.innerHTML += dazu;
+      d.verlasseNotiz();
+      d.win.weiter(0);
+      await ruhe();
+      assert.equal(d.frisch().notiz.html, wert + dazu);
+    }
+  }
 });
 
 // ---- Löschen und Ziehen ----

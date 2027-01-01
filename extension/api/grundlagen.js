@@ -543,9 +543,16 @@ function headerDateText(d, now = new Date(), make = opts => new Services.intl.Da
 // Absender ohne eigenen Namen (nur die Adresse, oft auch als Name
 // wiederholt): wie Apple Mail der Firmenname aus der Domain
 // („rueckgabe@amazon.de“ → „Amazon“). Bei Freemail-Adressen bleibt die Adresse.
+// Ebenso, wenn der Name die Adresse einer anderen Firma nennt („Bank service@bank.example“ von einer fremden Adresse):
+// so tarnen sich betrügerische Mails, und die wahre Adresse stünde nur im Tooltip
 function senderLabel(name, email) {
   name = (name || "").trim();
-  if (name && !/^[^\s@]+@[^\s@]+$/.test(name)) {
+  const real = orgDomain((email || "").split("@")[1] || "");
+  const foreign = real && (name.match(/[^\s@<>()"'„“”«»,;:]+@[^\s@<>()"'„“”«»,;:]+\.[^\s@<>()"'„“”«»,;:]+/g) || [])
+    .map(a => a.toLowerCase().replace(/\.+$/, ""))
+    // bei Freemail gehört jede Adresse jemand anderem
+    .some(a => (FREEMAIL.has(real) ? a != email.toLowerCase() : orgDomain(a.split("@")[1]) != real));
+  if (name && !foreign && !/^[^\s@]+@[^\s@]+$/.test(name)) {
     return name;
   }
   email ||= name.toLowerCase();

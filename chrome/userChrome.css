@@ -1315,6 +1315,46 @@ body.layout-wide {
   color: var(--mt-text) !important;
 }
 
+/* Ordner ziehen: die Ursprungszeile bleibt grau an ihrem Platz; das gezogene
+   Abbild (mc-drag-image, nur für den Moment der Aufnahme) ist die ganze Zeile in
+   der Akzentfarbe mit weißer Schrift und weichem Schatten, durchscheinend macht
+   es das System. Statt Thunderbirds kurzem Strich gilt die Marke [mc-drop] */
+:root {
+  --mt-drag-bg: AccentColor;
+  --mt-drag-text: AccentColorText;
+  --mt-drag-shadow: 0 4px 16px rgba(0, 0, 0, 0.18);
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --mt-drag-shadow: 0 4px 16px rgba(0, 0, 0, 0.45);
+  }
+}
+@media (prefers-contrast: more), (forced-colors: active) {
+  :root {
+    --mt-drag-bg: Highlight;
+    --mt-drag-text: HighlightText;
+  }
+}
+#folderTree li[role="treeitem"].drag-target > .container {
+  transition: none !important; /* (das Abbild entsteht sofort, ein Übergang zeigte noch die alte Farbe) */
+  background: var(--mt-selected-unfocused) !important;
+  color: var(--mt-text) !important;
+  border-color: transparent !important;
+}
+#folderTree li[role="treeitem"][mc-drag-image] > .container {
+  transition: none !important;
+  background: var(--mt-drag-bg) !important;
+  color: var(--mt-drag-text) !important;
+  box-shadow: var(--mt-drag-shadow) !important;
+  forced-color-adjust: none;
+}
+#folderTree li[role="treeitem"][mc-drag-image] > .container :is(.icon, .name, .unread-count, .total-count, .folder-size, .twisty) {
+  color: var(--mt-drag-text) !important;
+}
+#folderPane #dropIndicator {
+  visibility: hidden !important;
+}
+
 /* Ziel beim Ziehen von Mails/Ordnern: getönte Fläche mit Akzentrand statt
    Thunderbirds Rahmen (von unseren Zeilenregeln überdeckt) – klar
    unterscheidbar von der Auswahl */
@@ -6464,6 +6504,21 @@ menupopup > .folderMenuItem:is([_moz-menuactive]:not([disabled]), [disabled]) {
 :root[mc-fifth-current][mc-fifth="web"] #spacesToolbar:not([mc-seite], [mc-float]) {
   border-image: linear-gradient(to bottom, transparent var(--mc-web-band-b, 0px), var(--mt-sidebar-border) var(--mc-web-band-b, 0px)) 1;
   clip-path: polygon(0 0, 100% 0, 100% var(--mc-web-band-b, 0px), calc(100% + 12px) var(--mc-web-band-b, 0px), calc(100% + 12px) 100%, 0 100%);
+}
+/* (dunkel trägt der Schatten innen eine helle Linie: auch sie beginnt erst unter der Leiste) */
+@media (prefers-color-scheme: dark) {
+  :root[mc-fifth-current][mc-fifth="web"] #spacesToolbar:not([mc-seite], [mc-float]) {
+    box-shadow: 2px 0 8px rgba(0, 0, 0, 0.25) !important;
+  }
+  :root[mc-fifth-current][mc-fifth="web"] #spacesToolbar:not([mc-seite], [mc-float])::after {
+    content: "";
+    position: absolute;
+    inset-block: var(--mc-web-band-b, 0px) 0;
+    inset-inline-end: 0;
+    width: 1px;
+    background: rgba(255, 255, 255, 0.06);
+    pointer-events: none;
+  }
 }
 
 /* keine Kapsel – alle Knöpfe bekommen gleich viel Höhe (Container auflösen) */
@@ -12820,6 +12875,26 @@ calendar-event-box :is(.alarm-icons-box, .item-classification-icon, .item-recurr
   padding-bottom: 4px;
 }
 
+/* Platz für den Auswahlrahmen (2 px) über der ersten Karte, sonst schneidet ihn
+   der Scrollbereich ab (Rand an der Karte, damit der Glasrand oben bündig bleibt) */
+.mc-tb-cards > .mc-tc:first-of-type {
+  margin-top: 2px;
+}
+
+/* Datumszeile in den schmalen Spalten: reicht bis zum Innenrand der Karte, was
+   nicht passt, endet mit „…“. Bei Abgesagten steht rechts neben ihr „Cancelled“,
+   dann endet sie 12 px davor */
+:root[mc-task-board] #mcTaskCards .mc-tc:not([data-cancelled]) > .mc-tc-due {
+  grid-row: 2;
+  grid-column: 2 / 4;
+}
+
+:root[mc-task-board] #mcTaskCards .mc-tc-due > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 /* Ziehen zwischen den Spalten: Zielspalte mit Akzentrand, die Karte bleibt
    blass an ihrem Platz, eine Kopie folgt der Maus */
 .mc-tb-col[data-drop] {
@@ -15074,6 +15149,25 @@ splitter.splitter:has(+ .conv-bottom) {
   color: var(--mt-text-secondary) !important;
 }
 
+/* ohne Konto („Get started“ bzw. „Show Account Manager“): Knopf 16 px unter dem
+   Text und bündig mit ihm, statt von Thunderbirds Abstandhalter nach rechts
+   geschoben direkt darunter zu kleben */
+.im-placeholder-screen .im-placeholder-desc:has(+ .im-placeholder-button-box) {
+  margin-block-end: 0 !important;
+}
+
+.im-placeholder-screen .im-placeholder-button-box {
+  margin: 16px 0 0 !important;
+}
+
+.im-placeholder-screen .im-placeholder-button-box > spacer {
+  display: none !important;
+}
+
+.im-placeholder-screen .im-placeholder-button-box > button {
+  margin: 0 !important;
+}
+
 /* Thunderbirds 80-%-Deckkraft auf der ganzen Gruppe weg: Standardknopf in
    voller Akzentfarbe, Titel und Text bekommen ihre Farben aus den Variablen */
 .im-placeholder-screen .im-placeholder-innerbox {
@@ -15463,13 +15557,79 @@ splitter.splitter:has(+ .conv-bottom) {
   color: AccentColor;
 }
 
-/* Konto per Ziehen umsortieren: Einfügemarke als Linie in der Akzentfarbe */
-.mc-subcat[mc-drop="before"] {
-  box-shadow: inset 0 2px 0 AccentColor;
+/* Einfügemarke beim Umsortieren, eine Bauart für Ordnerliste, Konten und Regeln
+   (Attribut mc-drop="before"/"after"): offener Ring links (8 px, Strich 2 px) und
+   Linie (2 px), beide mittig auf der Grenze zwischen zwei Zeilen */
+:root {
+  --mt-drop-line: color-mix(in srgb, AccentColor 80%, black);
 }
-
-.mc-subcat[mc-drop="after"] {
-  box-shadow: inset 0 -2px 0 AccentColor;
+@media (prefers-color-scheme: dark) {
+  :root {
+    --mt-drop-line: color-mix(in srgb, AccentColor 70%, white);
+  }
+}
+@media (prefers-contrast: more), (forced-colors: active) {
+  :root {
+    --mt-drop-line: Highlight;
+  }
+}
+/* --mt-drop-start/-end: Lage zur Zeilenkante; --mt-drop-at: Abstand der Linienmitte
+   von der Kante, 0 = zwischen zwei Zeilen */
+:where(#folderTree li, .mc-subcat, .mc-rule)[mc-drop] {
+  --mt-drop-start: 13px;
+  --mt-drop-end: 2px;
+  --mt-drop-at: 0px;
+  position: relative !important;
+}
+/* die Zeilen der Ordnerliste sind 8 px breiter als ihre Fläche */
+#folderTree li[mc-drop] {
+  --mt-drop-start: 21px;
+  --mt-drop-end: 10px;
+}
+/* am Anfang und Ende einer Liste und bei den Kontoabschnitten ganz innerhalb,
+   sonst wäre die Marke dort abgeschnitten */
+#folderTree li[data-server-type][mc-drop],
+.mc-rule[mc-drop="before"]:first-child,
+.mc-rule[mc-drop="after"]:last-child {
+  --mt-drop-at: 4px;
+}
+/* (Unterpunkte schneiden langen Text ab, der Ring muss trotzdem überstehen) */
+.mc-subcat[mc-drop] {
+  overflow: clip !important;
+  overflow-clip-margin: 4px;
+}
+:where(#folderTree li, .mc-subcat, .mc-rule)[mc-drop]::before,
+:where(#folderTree li, .mc-subcat, .mc-rule)[mc-drop]::after {
+  content: "";
+  position: absolute;
+  z-index: 2;
+  box-sizing: border-box;
+  pointer-events: none;
+  forced-color-adjust: none;
+}
+:where(#folderTree li, .mc-subcat, .mc-rule)[mc-drop]::before {
+  inset-inline-start: var(--mt-drop-start);
+  width: 8px;
+  height: 8px;
+  border: 2px solid var(--mt-drop-line);
+  border-radius: 50%;
+}
+:where(#folderTree li, .mc-subcat, .mc-rule)[mc-drop]::after {
+  inset-inline: calc(var(--mt-drop-start) + 8px) var(--mt-drop-end);
+  height: 2px;
+  background: var(--mt-drop-line);
+}
+:where(#folderTree li, .mc-subcat, .mc-rule)[mc-drop="before"]::before {
+  top: calc(var(--mt-drop-at) - 4px);
+}
+:where(#folderTree li, .mc-subcat, .mc-rule)[mc-drop="before"]::after {
+  top: calc(var(--mt-drop-at) - 1px);
+}
+:where(#folderTree li, .mc-subcat, .mc-rule)[mc-drop="after"]::before {
+  bottom: calc(var(--mt-drop-at) - 4px);
+}
+:where(#folderTree li, .mc-subcat, .mc-rule)[mc-drop="after"]::after {
+  bottom: calc(var(--mt-drop-at) - 1px);
 }
 
 /* Kategorie mit gewähltem Unterpunkt: nur fett, die Fläche trägt der Unterpunkt */
@@ -17537,8 +17697,19 @@ addon-card .addon-inline-options {
 }
 
 @media (max-width: 680px) {
+  /* erstes Element auf der Linie der Kopfzeilen und des Texts (20 px),
+     6 px zwischen den beiden Auswahlfeldern */
+  #FormatToolbar {
+    margin-inline-start: 0 !important;
+    padding-inline-start: 20px !important;
+  }
+
   #FormatToolbar > * {
     margin-inline: 0 !important;
+  }
+
+  #FormatToolbar > #FontFaceSelect {
+    margin-inline-start: 6px !important;
   }
 }
 
@@ -25348,6 +25519,12 @@ notification-message toolbarbutton.notification-button > .toolbarbutton-menubutt
   border-radius: 0 !important;
 }
 
+/* Thunderbird legt hinter die Hinweise einen eigenen hellgrauen Streifen über
+   die ganze Breite (messageHeader.css): nur die Karte soll zu sehen sein */
+#mail-notification-top > .notificationbox-stack {
+  background-color: transparent !important;
+}
+
 /* Hinweise über der Mail als Karte wie der Hinweis über der Mailliste:
    10 px Abstand links und rechts, oben und unten je 8 px (mittig zwischen
    Mailkopf und Mailtext; unten 0 klebte die Karte am Mailtext, GitHub #69),
@@ -26877,16 +27054,17 @@ body.layout-vertical:has(#messagePane.collapsed-by-splitter) #threadPane {
 /* Hinweis bei Verteilern wie Apple Mail; der Code-Hinweis (#mcCodeBanner,
    Bestätigungscode mit „Kopieren“) nutzt denselben Baustein ohne Symbol */
 #mcListBanner,
+#mcRemoteBanner,
 #mcCodeBanner {
   display: flex !important;
   align-items: center !important;
   gap: 10px !important;
   margin: 10px 12px 2px !important;
-  padding: 7px 8px 7px 14px !important;
+  padding: 6px 8px 6px 14px !important;
   border-radius: 12px !important;
-  background: var(--mt-control) !important;
+  background: color-mix(in srgb, var(--mt-control) 50%, transparent) !important;
   color: var(--mt-text) !important;
-  font: 600 calc(12.5px * var(--mt-font-scale, 1)) var(--mt-font, system-ui) !important;
+  font: 600 calc(11px * var(--mt-font-scale, 1)) var(--mt-font, system-ui) !important;
 }
 
 /* Die Hinweise gehören zur gezeigten Mail: Thunderbird klappt beim Leeren der
@@ -26894,24 +27072,24 @@ body.layout-vertical:has(#messagePane.collapsed-by-splitter) #threadPane {
    der vorigen Mail blieben stehen und erschienen bei der nächsten Auswahl im
    ersten Bild, bis deren Kopf geladen war (gemessen: Verteiler-Hinweis der
    vorigen Mail rund 360 ms lang). Mit zugeklapptem Kopf also auch sie weg */
-:is(#mcListBanner, #mcCodeBanner):has(~ #msgHeaderView[collapsed]) {
+:is(#mcListBanner, #mcRemoteBanner, #mcCodeBanner):has(~ #msgHeaderView[collapsed]) {
   display: none !important;
 }
 
-#mcListBanner .mc-lb-icon {
+:is(#mcListBanner, #mcRemoteBanner) .mc-lb-icon {
   flex: none !important;
-  width: 18px !important;
-  height: 18px !important;
-  background-color: var(--mt-accent) !important;
+  width: 14px !important;
+  height: 14px !important;
+  background-color: color-mix(in srgb, var(--mt-accent) 60%, transparent) !important;
   mask: var(--mi-envelope) center / contain no-repeat !important;
 }
 
-:is(#mcListBanner, #mcCodeBanner) .mc-lb-text {
+:is(#mcListBanner, #mcRemoteBanner, #mcCodeBanner) .mc-lb-text {
   flex: 1 !important;
   min-width: 0 !important;
 }
 
-:is(#mcListBanner, #mcCodeBanner) :is(.mc-lb-unsub, .mc-lb-close) {
+:is(#mcListBanner, #mcRemoteBanner, #mcCodeBanner) :is(.mc-lb-unsub, .mc-lb-close) {
   appearance: none !important;
   border: none !important;
   margin: 0 !important;
@@ -26919,33 +27097,89 @@ body.layout-vertical:has(#messagePane.collapsed-by-splitter) #threadPane {
   cursor: default !important;
 }
 
-:is(#mcListBanner, #mcCodeBanner) .mc-lb-unsub {
-  min-height: 26px !important;
+:is(#mcListBanner, #mcRemoteBanner, #mcCodeBanner) .mc-lb-unsub {
+  min-height: 22px !important;
+  height: 22px !important;
   padding: 0 12px !important;
   border-radius: var(--mt-radius-capsule, 999px) !important;
   background: color-mix(in srgb, var(--mt-accent) 14%, transparent) !important;
   color: var(--mt-accent) !important;
 }
 
-:is(#mcListBanner, #mcCodeBanner) .mc-lb-unsub:hover {
+:is(#mcListBanner, #mcRemoteBanner, #mcCodeBanner) .mc-lb-unsub:hover {
   background: color-mix(in srgb, var(--mt-accent) 22%, transparent) !important;
 }
 
-:is(#mcListBanner, #mcCodeBanner) .mc-lb-close {
+:is(#mcListBanner, #mcRemoteBanner, #mcCodeBanner) .mc-lb-close {
   flex: none !important;
   min-width: 0 !important;
-  max-width: 26px !important;
+  max-width: 22px !important;
+  min-height: 0 !important;
   padding: 0 !important;
-  width: 26px !important;
-  height: 26px !important;
+  width: 22px !important;
+  height: 22px !important;
   border-radius: 50% !important;
-  background: var(--mt-control-hover) !important;
+  background: color-mix(in srgb, var(--mt-control-hover) 60%, transparent) !important;
   color: var(--mt-text-secondary) !important;
 }
 
-:is(#mcListBanner, #mcCodeBanner) .mc-lb-close::before {
+:is(#mcListBanner, #mcRemoteBanner, #mcCodeBanner) .mc-lb-close::before {
   content: "✕" !important;
   font-size: calc(11px * var(--mt-font-scale, 1)) !important;
+}
+
+@media (prefers-color-scheme: dark) {
+  :is(#mcListBanner, #mcRemoteBanner, #mcCodeBanner) .mc-lb-close {
+    background: color-mix(in srgb, var(--mt-control-hover) 35%, transparent) !important;
+  }
+}
+
+/* Externe Inhalte: derselbe Baustein mit Thunderbirds Symbol, „Externe Inhalte
+   laden“ und der Pfeil zu den übrigen Möglichkeiten in einer Kapsel;
+   Thunderbirds eigene Leiste ist solange ausgeblendet */
+#mcRemoteBanner .mc-lb-icon {
+  mask-image: url("chrome://messenger/skin/icons/remote-blocked.svg") !important;
+}
+
+/* immer eine Zeile, auch im schmalen Lesefenster (dort brach der Satz um) */
+#mcRemoteBanner .mc-lb-text {
+  overflow: hidden !important;
+  white-space: nowrap !important;
+  text-overflow: ellipsis !important;
+}
+
+#mcRemoteBanner .mc-remote-split {
+  display: flex !important;
+  flex: none !important;
+}
+
+#mcRemoteBanner .mc-remote-load {
+  border-start-end-radius: 0 !important;
+  border-end-end-radius: 0 !important;
+}
+
+#mcRemoteBanner .mc-remote-more {
+  min-width: 0 !important;
+  padding: 0 7px 0 5px !important;
+  border-start-start-radius: 0 !important;
+  border-end-start-radius: 0 !important;
+  border-inline-start: var(--mt-hairline) solid color-mix(in srgb, var(--mt-accent) 30%, transparent) !important;
+}
+
+#mcRemoteBanner .mc-remote-more::before {
+  content: "" !important;
+  display: block !important;
+  width: 10px !important;
+  height: 10px !important;
+  background-color: currentColor !important;
+  mask: var(--mi-chevron) center / contain no-repeat !important;
+}
+
+#messagepanebox:has(#mcRemoteBanner) > #mail-notification-top notification-message[value="remoteContent"] {
+  visibility: hidden !important;
+  height: 0 !important;
+  margin: 0 !important;
+  overflow: hidden !important;
 }
 
 /* ---------- Mindestbreiten in allen Spaces: kein Bereich wird so schmal,
@@ -28668,15 +28902,9 @@ tooltip#itemTooltip > .mc-title-tip {
   overflow: hidden;
   clip-path: inset(50%);
 }
-/* Reihenfolge per Ziehen: Einfügemarke wie beim Umsortieren der Konten */
+/* Reihenfolge per Ziehen (Einfügemarke: gemeinsame Regel [mc-drop]) */
 .mc-rule {
   user-select: none;
-}
-.mc-rule[mc-drop="before"] {
-  box-shadow: inset 0 2px 0 AccentColor;
-}
-.mc-rule[mc-drop="after"] {
-  box-shadow: inset 0 -2px 0 AccentColor;
 }
 
 /* Kalender-Suche wie Apple Kalender: Treffer im rechten Bereich neben der
@@ -28775,6 +29003,12 @@ tooltip#itemTooltip > .mc-title-tip {
   border-radius: 6px;
   margin-inline: 4px;
   padding-inline: 8px;
+}
+
+/* Tastaturfokus: Ring innen, damit der Rand der Liste nichts abschneidet */
+.mc-cal-search-row:focus-visible {
+  outline: 2px solid AccentColor;
+  outline-offset: -2px;
 }
 
 .mc-cal-search-icon {

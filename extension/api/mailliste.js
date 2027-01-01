@@ -188,13 +188,28 @@ const orderedServers = () => Services.prefs.getStringPref(FOLDERS_ORDERED_PREF, 
 // Ordner eines Kontos per Ziehen umsortieren. Thunderbird sortiert nach seiner eigenen Folge und nur unter demselben
 // Elternordner, zwischen verschiedenen verschiebt es (auch auf dem Server). Hier zählt die gezeichnete Folge, gespeichert
 // wird nur userSortOrder; wo das Ablegen am Zeilenrand nichts ändert oder verschieben müsste, gibt es keine Einfügelinie.
+// Die Linie ist die Marke mc-drop an der Zeile (auch dort, wo Thunderbird selbst umsortiert); nach dem Loslassen bleibt
+// sie FOLDER_DROP_MS stehen, dann steht der Ordner am neuen Platz und ist gewählt
 // Zeilenmitte (in einen Ordner ablegen), Kopieren, mehrere Ordner und Unterordner untereinander macht Thunderbird
+const FOLDER_DROP_MS = 150;
 function folderReorder(win, tree, refresh) {
   const pane = win.folderPane;
   const NONE = Ci.nsIMsgFolder.NO_SORT_VALUE;
   const lookup = row => MailServices.folderLookup.getFolderForURL(row.uri);
   const starred = row => row.hasAttribute("data-mc-starred-account");
-  // undefined = Thunderbird; null = hier nicht ablegbar; sonst { rows: neue Folge, y, x } mit der Lage der Linie
+  let marked = null, waiting = 0;
+  const unmark = () => {
+    marked?.removeAttribute("mc-drop");
+    marked = null;
+  };
+  const mark = (row, after) => {
+    if (marked != row) {
+      unmark();
+    }
+    marked = row;
+    marked.setAttribute("mc-drop", after ? "after" : "before");
+  };
+  // undefined = Thunderbird; null = hier nicht ablegbar; sonst { rows: neue Folge, after: Linie unter der Zeile }
   const plan = ev => {
     const dt = ev.dataTransfer;
     const row = ev.target.closest?.("li");
@@ -228,7 +243,7 @@ function folderReorder(win, tree, refresh) {
       .sort((a, b) => a.o - b.o || a.i - b.i).map(x => x.r);
     const next = folderMoved(rows, rows.find(r => r.uri == source.URI), starred(row) ? null : row, after,
       r => r.hasAttribute("data-mc-hide"));
-    return next && { rows: next, y: before ? pos.targetTop : pos.targetBottom, x: pos.targetInline };
+    return next && { rows: next, after: !before };
   };
   const take = ev => {
     ev.preventDefault();
@@ -251,7 +266,9 @@ function folderReorder(win, tree, refresh) {
     pane._clearDropTarget();
     ev.dataTransfer.dropEffect = p ? "move" : "none";
     if (p) {
-      pane._dropIndicator.show(p.y, p.x);
+      mark(ev.target.closest("li"), p.after);
+    } else {
+      unmark();
     }
   };
   const onDrop = ev => {
@@ -265,8 +282,19 @@ function folderReorder(win, tree, refresh) {
     pane._clearDragTarget();
     pane._autoExpandedRows.length = 0;
     if (!p) {
+      unmark();
       return;
     }
+    mark(ev.target.closest("li"), p.after);
+    const uri = ev.dataTransfer.mozGetDataAt("text/x-moz-folder", 0).QueryInterface(Ci.nsIMsgFolder).URI;
+    win.clearTimeout(waiting);
+    waiting = win.setTimeout(() => {
+      waiting = 0;
+      unmark();
+      apply(p, uri);
+    }, FOLDER_DROP_MS);
+  };
+  const apply = (p, uri) => {
     // Abstand 100: Thunderbird reiht später angelegte Ordner in die Lücken ein, ohne die übrigen neu zu nummerieren
     p.rows.forEach((row, i) => {
       const folder = lookup(row);
@@ -278,6 +306,47 @@ function folderReorder(win, tree, refresh) {
     const key = lookup(p.rows[0]).server.key;
     Services.prefs.setStringPref(FOLDERS_ORDERED_PREF, [...new Set([...orderedServers(), key])].join(","));
     refresh();
+    const moved = tree.rows.indexOf(tree.rows.find(r => r.uri == uri && r.modeName == "all"));
+    if (moved >= 0) {
+      tree.selectedIndex = moved;
+      // (die Liste nimmt einer umgehängten Zeile danach die Markierung, auch wenn sie schon gewählt war)
+      Promise.resolve().then(() => {
+        if (tree.selectedRow && !tree.selectedRow.classList.contains("selected")) {
+          tree.updateRowClasses?.();
+        }
+      });
+    }
+  };
+  // Nach Thunderbirds eigener Behandlung: seine Linie (unsichtbar) sagt, wo es selbst umsortiert
+  const onOverShown = ev => {
+    const row = ev.target.closest?.("li");
+    if (!row || pane._dropIndicator.hidden) {
+      unmark();
+      return;
+    }
+    mark(row, ev.clientY > pane._calculateElementPosition(row).targetCenter);
+  };
+  // das gezogene Abbild: die Zeile allein in der Akzentfarbe (aufgenommen gleich nach diesem Ereignis)
+  const onStartShown = ev => {
+    const row = ev.target.closest?.("li"), dt = ev.dataTransfer;
+    if (ev.defaultPrevented || !row || dt?.mozItemCount != 1 || ![...dt.mozTypesAt(0)].includes("text/x-moz-folder")) {
+      return;
+    }
+    const box = row.querySelector(":scope > .container"), r = box.getBoundingClientRect();
+    row.setAttribute("mc-drag-image", "");
+    dt.setDragImage(box, ev.clientX - r.left, ev.clientY - r.top);
+    win.setTimeout(() => row.removeAttribute("mc-drag-image"), 0);
+  };
+  // (nach dem Ablegen bleibt die Marke bis zum Umsortieren stehen)
+  const onEnd = () => {
+    if (!waiting) {
+      unmark();
+    }
+  };
+  const onLeave = ev => {
+    if (!waiting && !tree.contains(ev.relatedTarget)) {
+      unmark();
+    }
   };
   // Thunderbirds Befehl zum Zurücksetzen (Kontextmenü des Kontos) hat die Plätze gelöscht: wieder die übliche Folge
   const onReset = () => {
@@ -286,18 +355,44 @@ function folderReorder(win, tree, refresh) {
       return root?.descendants.some(f => f.userSortOrder != NONE &&
         (f.parent.isServer || (f.parent.parent?.isServer && /^\[(Gmail|Google Mail)\]$/.test(f.parent.name))));
     });
+    // Thunderbird reiht die zurückgesetzten Zeilen nach der Beschriftung ein. Ordner derselben Aufgabe heißen hier gleich
+    // (zwei Mal „Sent“) und blieben so in zufälliger Folge: wieder wie beim Aufbau nach dem Ordnernamen ordnen
+    for (const key of orderedServers().filter(k => !kept.includes(k))) {
+      sortRows(tree.querySelector(`:scope > li[data-mode="all"] > ul > li[data-server-key="${key}"]`));
+    }
     Services.prefs.setStringPref(FOLDERS_ORDERED_PREF, kept.join(","));
     refresh();
   };
+  const sortRows = account => {
+    const { FolderUtils } = ChromeUtils.importESModule("resource:///modules/FolderUtils.sys.mjs");
+    const name = row => lookup(row)?.abbreviatedName ?? "";
+    for (const list of account?.querySelectorAll("ul") ?? []) {
+      const rows = [...list.children];
+      const sorted = rows.toSorted((a, b) => a.folderSortOrder - b.folderSortOrder ||
+        FolderUtils.folderNameCollator.compare(name(a), name(b)));
+      if (sorted.some((row, i) => row !== rows[i])) {
+        list.append(...sorted);
+      }
+    }
+  };
   const handlers = { dragstart: onStart, dragover: onOver, drop: onDrop };
+  const shown = { dragstart: onStartShown, dragover: onOverShown, dragend: onEnd, dragleave: onLeave };
   for (const [type, fn] of Object.entries(handlers)) {
     tree.addEventListener(type, fn, true);
+  }
+  for (const [type, fn] of Object.entries(shown)) {
+    tree.addEventListener(type, fn);
   }
   win.addEventListener("folder-sort-order-restored", onReset);
   return () => {
     for (const [type, fn] of Object.entries(handlers)) {
       tree.removeEventListener(type, fn, true);
     }
+    for (const [type, fn] of Object.entries(shown)) {
+      tree.removeEventListener(type, fn);
+    }
+    win.clearTimeout(waiting);
+    unmark();
     win.removeEventListener("folder-sort-order-restored", onReset);
   };
 }
@@ -669,8 +764,9 @@ class EnhancerMailliste {
     // nach dem Löschen usw. der umrandeten Karte tun diese nichts bis zur nächsten Wahl
     const CARD_GONE = new Set(["cmd_deleteMessage", "cmd_shiftDeleteMessage", "cmd_archive", "cmd_moveMessage", "cmd_moveToFolderAgain",
       "cmd_markAsJunk", "cmd_markAsNotJunk"]);
-    // Rechtsklick-Menü galt einer Karte, die bei offenem Menü verschwunden ist
-    const menuGoneNow = () => !!(conv.menuOpen && conv.menuCard && !conv.menuCard.isConnected);
+    // Rechtsklick-Menü galt einer Karte, die bei offenem Menü verschwunden ist oder deren Mail gelöscht wurde
+    // (cardsGone lässt die Karte stehen und merkt es nur)
+    const menuGoneNow = () => !!(conv.menuOpen && conv.menuCard && (!conv.menuCard.isConnected || conv.menuCard.__mcGone));
     // Lesebefehle, die ohne Kartenziel an Thunderbird gehen (Liste, Faden, Ordner)
     const READ_CMDS = new Set(["cmd_markAsRead", "cmd_toggleRead", "cmd_markThreadAsRead", "cmd_markReadByDate", "cmd_markAllRead"]);
     const cardTarget = command => {
@@ -3009,7 +3105,12 @@ class EnhancerMailliste {
                 tree.toggleSelectionAtIndex(to, true, true);
               }
             }
-            if (to >= 0) {
+            if (to >= 0 && to == cur) {
+              // nur zurückstellen, ohne zu rollen: der Setter der Liste rollt immer zur Zeile, nach ⌘A weit weggerollt
+              // spränge die Liste sonst zur gewählten Karte
+              tree._selection.currentIndex = to;
+              tree._updateCurrentIndexClasses();
+            } else if (to >= 0) {
               tree.currentIndex = to;
             }
           } else {

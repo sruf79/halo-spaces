@@ -308,9 +308,10 @@ pruefe "Dienstag 06:00 ohne Volldampf: wartet ohne Claude bis 06:30" "$(lauf 202
 pruefe "Skript wartet bis zum Ende des Nachtlaufs (bis 09:05, ohne 30-Minuten-Grenze)" "$(grep -c 'NL_BIS=$(uhr 09:05)' $SKRIPT) $(grep -c 'for i in {1..30}' $SKRIPT)" '^1 0$'
 pruefe "Skript wartet vor dem Beginn auf WARTE_START, dann neu entscheiden" "$(grep -c 'E\[WARTE_START\]' $SKRIPT)" '^[3-9]'
 pruefe "Skript wartet auf das Ende des Nachtlaufs (lauf.lock) vor der ersten Runde" "$(grep -c 'lauf.lock.*kill -0' $SKRIPT)" '^[1-9]'
-pruefe "LaunchAgent: Mo–So 06:30" "$(grep -A2 'pruefe_agent "Tagesroutine"' $REPO/tests/mac-mini-setup.sh)" \
-  'for t in 1 2 3 4 5 6 0;.*<integer>6</integer>.*<integer>30</integer>'
-pruefe "Gegenprobe: kein Wochenend-Start 08:45 mehr in der Vorlage" "$(grep -A2 'pruefe_agent "Tagesroutine"' $REPO/tests/mac-mini-setup.sh | grep -c '<integer>45</integer>')" '^0$'
+pruefe "mac-mini-setup.sh richtet Nachtlauf und Tagesroutine nicht mehr ein" \
+  "$(grep -cE 'pruefe_agent "(Nachtlauf|Tagesroutine)"' $REPO/tests/mac-mini-setup.sh)" '^0$'
+pruefe "mac-mini-setup.sh: nur Hinweis, falls deren Dienst-Datei noch liegt" "$(cat $REPO/tests/mac-mini-setup.sh)" \
+  'for alt in nachtlauf tagesroutine; do' '\[\[ -e \$alt_plist \]\] && hinweis'
 # Häufung (Maintainer 14.11.2026: „der automatismus soll natürlich bei der tagesroutine und auch bei der
 # nachtroutine automatisch eingesetzt werden“): jede Plan-Runde ruft tests/haeufung.py, Gruppen gehen in den Auftrag
 pruefe "Häufung: Trockenlauf nennt den Aufruf vor jeder Plan-Runde" "$(lauf 2026-11-15T09:05:00+01:00 30)" \

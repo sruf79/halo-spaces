@@ -82,7 +82,7 @@ const PstImport = {
       for (const fd of [...PstFs.files.keys()].filter(fd => fd >= firstFd && fd < endFd)) {
         try {
           PstFs.closeSync(fd);
-        } catch {}
+        } catch {} // gewollt: Datei schon geschlossen, übrige laufen weiter
       }
     };
     let pst;
@@ -99,7 +99,7 @@ const PstImport = {
       close() {
         try {
           pst.close();
-        } catch {}
+        } catch {} // gewollt: Datei schon geschlossen, closeAll räumt den Rest auf
         closeAll();
       },
     };
@@ -129,7 +129,7 @@ const PstImport = {
         let cls = "";
         try {
           cls = sub.containerClass || "";
-        } catch {}
+        } catch {} // gewollt: Art des Ordners unlesbar, gilt als Mailordner
         out.push({ name: sub.displayName || "?", count: sub.contentCount || 0, cls, ref: sub,
           children: depth < MAX_DEPTH ? walk(sub, depth + 1) : [] });
       }
@@ -246,10 +246,10 @@ const PstImport = {
         let leaf = "";
         try {
           leaf = f.filePath?.leafName || "";
-        } catch {}
+        } catch {} // gewollt: Ordner ohne Datei, Name reicht
         out.push({ names: [f.name, folderPlainName(f), leaf], special: !!f.getFlag(this.SPECIAL) });
       }
-    } catch {}
+    } catch {} // gewollt: Ordner nicht lesbar, mit den bisher gefundenen weiter
     return out;
   },
   // kurzer, fester Fingerabdruck eines Textes (für erzeugte Message-IDs und UIDs)
@@ -827,7 +827,7 @@ const PstImport = {
   *items(folder, convert) {
     try {
       folder.moveChildCursorTo(0);
-    } catch {}
+    } catch {} // gewollt: leerer Ordner hat keinen Anfang, unten endet das Lesen
     const max = (folder.contentCount || 0) + 100;
     for (let i = 0; i < max; i++) {
       let item;
@@ -881,7 +881,7 @@ const PstImport = {
         if (r) {
           ({ 1: to, 2: cc, 3: bcc }[r.recipientType] || []).push({ name: s(r.displayName), email: this.email(r.smtpAddress, r.emailAddress) });
         }
-      } catch {}
+      } catch {} // Kandidat fürs Protokoll: ein Empfänger fehlt in der importierten Mail
     }
     const attachments = [];
     let lost = 0;
@@ -939,7 +939,7 @@ const PstImport = {
     let flagged = false;
     try {
       flagged = msg.getIntItem(0x1090) == 2; // PidTagFlagStatus: 2 = markiert
-    } catch {}
+    } catch {} // gewollt: Markierung fehlt in der Mail, gilt als nicht markiert
     const html = s(msg.bodyHTML);
     const subject = s(msg.subject);
     return {
@@ -1050,7 +1050,7 @@ const PstImport = {
       return false;
     } finally {
       if (path) {
-        await IOUtils.remove(path).catch(() => {});
+        await IOUtils.remove(path).catch(() => {}); // gewollt: Datei im Temp-Ordner bleibt höchstens liegen
       }
     }
   },
@@ -1124,7 +1124,7 @@ const PstImport = {
     let server = null;
     try {
       server = MailServices.accounts.localFoldersServer;
-    } catch {}
+    } catch {} // gewollt: Lokale Ordner fehlen noch, werden unten angelegt
     if (!server) {
       MailServices.accounts.createLocalMailAccount();
       server = MailServices.accounts.localFoldersServer;
@@ -1260,7 +1260,7 @@ const PstImport = {
           tzid = id;
           break;
         }
-      } catch {}
+      } catch {} // gewollt: Zone nicht bestimmbar, nächste Quelle bzw. Ortszeit
     }
     for (const f of source.calendar || []) {
       for (const x of this.list(f)) {
@@ -1456,7 +1456,7 @@ PstImport.hookWizard = function (cw) {
   const close = () => {
     try {
       state.file?.close?.();
-    } catch {}
+    } catch {} // gewollt: Datei schon geschlossen
     state.file = null;
   };
   cw.addEventListener("unload", () => {
@@ -1531,7 +1531,7 @@ PstImport.hookWizard = function (cw) {
       const server = MailServices.accounts.localFoldersServer;
       local = localFoldersName();
       target = PstImport.targetName(state.source.name, PstImport.topFolders(server?.rootFolder));
-    } catch {}
+    } catch {} // gewollt: Lokale Ordner fehlen noch, Vorgabename bleibt
     dest.textContent = `${local}/${target}`;
     const picked = state.source.mail.filter(f => w.folders.includes(f.path.join("\u0000")));
     const c = counts();
@@ -2168,8 +2168,23 @@ const ArchiveAccount = {
       tr("The copy is in {local} under {target}, as of {time}. Not included: Trash, Junk, Drafts, Templates, Outbox and unsubscribed folders. Don't remove the account yet.", { local: localFoldersName(), target, time });
     return { ok, lines, note };
   },
+  // POP3-Konto, das Mails anderer Konten sammelt oder seine eigenen in ein anderes Konto ablegt? Beim Sammelkonto ruft
+  // Thunderbird alle Konten nacheinander ab, verwirft jedes einzelne Ergebnis und meldet am Ende immer Erfolg
+  // (Pop3IncomingServer.downloadMailFromServers); Konten ohne „beim Abrufen mitnehmen“ lässt es ganz aus. Beim umgeleiteten
+  // Konto liegen die abgeholten Mails nicht in dessen Ordnern. Beides belegt den Stand nicht: kopieren ja, „✓“ nein.
+  // Im Zweifel (nicht lesbar) gilt das Konto als geteilt
+  popShared(server) {
+    try {
+      const target = sv => sv.QueryInterface(Ci.nsIPop3IncomingServer).deferredToAccount;
+      const key = MailServices.accounts.findAccountForServer(server).key;
+      return !!target(server) || [...MailServices.accounts.allServers].some(sv => sv.type == "pop3" && target(sv) == key);
+    } catch (e) {
+      log("archive pop3 deferred", e);
+      return true;
+    }
+  },
   // POP3: vor dem Lauf „Nachrichten abrufen“ für das Konto und auf das Ende warten (noch nicht abgeholte Mails lagen sonst
-  // nur am Server). Ergebnis "yes" oder "no" (Fehler, keine Antwort in 10 Minuten)
+  // nur am Server). Ergebnis "yes", "no" (Fehler, keine Antwort in 10 Minuten) oder "unconfirmed" (popShared)
   fetchPop(server, win) {
     const { setTimeout, clearTimeout } = this.timers();
     return new Promise(resolve => {
@@ -2200,7 +2215,8 @@ const ArchiveAccount = {
         server.getNewMessages(inbox, win?.msgWindow || null, {
           QueryInterface: ChromeUtils.generateQI(["nsIUrlListener"]),
           OnStartRunningUrl() {},
-          OnStopRunningUrl: (url, exitCode) => done(Components.isSuccessCode(exitCode) ? "yes" : "no"),
+          OnStopRunningUrl: (url, exitCode) => done(!Components.isSuccessCode(exitCode) ? "no"
+            : this.popShared(server) ? "unconfirmed" : "yes"),
         });
       } catch (e) {
         log("archive pop3", e);
@@ -2217,7 +2233,7 @@ const ArchiveAccount = {
         identities.add(id.key);
         id.email && emails.add(id.email.toLowerCase());
       }
-    } catch {}
+    } catch {} // gewollt: Konto nicht lesbar, der Benutzername reicht
     server.username && emails.add(String(server.username).toLowerCase());
     return { emails, identities };
   },
@@ -2795,7 +2811,7 @@ const ArchiveAccount = {
       let name = "";
       try {
         name = this.targetName(server);
-      } catch {}
+      } catch {} // gewollt: Ziel nicht bestimmbar, unten steht der Ersatzname
       job.failed.push(name || tr("Archive"));
       job.error = String(e?.message || e);
       return job;

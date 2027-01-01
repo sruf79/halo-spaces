@@ -162,6 +162,27 @@ function quickPriority(prio) {
   return p < 1 || p > 9 ? "0" : p < 5 ? "1" : p == 5 ? "5" : "9";
 }
 
+// abgelehnte Aufgabe aus der Zeile „New Task“ im Schnellfenster (from.literal): Titel wie getippt, keine
+// Zeiterkennung; Fälligkeit, Priorität und Merkmale der Liste (keep) übernehmen. Sonst false: Titel normal auswerten
+function quickRestoreText(panel, f, root, from, dateValue) {
+  if (!from.literal) {
+    return false;
+  }
+  panel.__mcParsed = null;
+  // (keine Zeiterkennung mehr in diesem Fenster: sie nähme beim Weitertippen die übernommene Fälligkeit wieder weg)
+  panel.__mcManualTime = true;
+  panel.__mcKeep = from.keep || null;
+  // übernommene Priorität (Thunderbird: 1–4 hoch, 5 mittel, 6–9 niedrig) steht im Feld und lässt sich ändern
+  f.priority.value = quickPriority(from.keep?.priority);
+  if (from.keep?.due) {
+    f.hasDue.checked = true;
+    root.toggleAttribute("data-due", true);
+    f.dueDate.value = dateValue(from.keep.due);
+    f.dueTime.value = "";
+  }
+  return true;
+}
+
 // (N19) fremde Zone: Stunde und Minute wörtlich aus dem Zeitfeld – der Weg über das Date des Rechners
 // verschiebt Uhrzeiten, die es dort wegen der Zeitumstellung nicht gibt
 function quickWallTime(dt, value, use) {
@@ -927,20 +948,7 @@ class EnhancerKalender {
           panel.__mcSetLastStart(when(f.startDate, f.startTime));
           updateInvite();
           updateSummary();
-        } else if (from.literal) {
-          // abgelehnte Aufgabe aus der Zeile „New Task“: Titel wie getippt, keine Zeiterkennung
-          panel.__mcParsed = null;
-          // (keine Zeiterkennung mehr in diesem Fenster: sie nähme beim Weitertippen die übernommene Fälligkeit wieder weg)
-          panel.__mcManualTime = true;
-          panel.__mcKeep = from.keep || null;
-          // übernommene Priorität (Thunderbird: 1–4 hoch, 5 mittel, 6–9 niedrig) steht im Feld und lässt sich ändern
-          f.priority.value = quickPriority(from.keep?.priority);
-          if (from.keep?.due) {
-            f.hasDue.checked = true;
-            root.toggleAttribute("data-due", true);
-            f.dueDate.value = dateValue(from.keep.due);
-            f.dueTime.value = "";
-          }
+        } else if (quickRestoreText(panel, f, root, from, dateValue)) {
           updateSummary();
         } else {
           panel.__mcApplyNatural();
@@ -2768,6 +2776,7 @@ class EnhancerKalender {
     };
     const bannerNarrow = bannerEl()?.getBoundingClientRect().width || null;
     const codeNarrow = bannerEl("mcCodeBanner")?.getBoundingClientRect().width || null;
+    const remoteNarrow = bannerEl("mcRemoteBanner")?.getBoundingClientRect().width || null;
     // Mehrfachauswahl-Stapel (#mcConversation.mc-stack): liegt mittig mit Rand in Prozent im Mailbereich und rückte
     // deshalb am Ende des Einblendens (Anfang des Ausblendens) mit dessen neuer Breite um ein paar Pixel – wie den
     // Hinweis pro Bild in der Breite mitführen
@@ -2913,6 +2922,8 @@ class EnhancerKalender {
     const bannerFollow = bannerNarrow && bannerWide && Math.abs(bannerWide - bannerNarrow) >= 1 ? bannerEl() : null;
     const codeWide = codeNarrow ? bannerEl("mcCodeBanner")?.getBoundingClientRect().width || null : null;
     const codeFollow = codeNarrow && codeWide && Math.abs(codeWide - codeNarrow) >= 1 ? bannerEl("mcCodeBanner") : null;
+    const remoteWide = remoteNarrow ? bannerEl("mcRemoteBanner")?.getBoundingClientRect().width || null : null;
+    const remoteFollow = remoteNarrow && remoteWide && Math.abs(remoteWide - remoteNarrow) >= 1 ? bannerEl("mcRemoteBanner") : null;
     const stackWide = stackNarrow ? stackEl()?.getBoundingClientRect().width || null : null;
     const stackFollow = stackNarrow && stackWide && Math.abs(stackWide - stackNarrow) >= 1 ? stackEl() : null;
     const msgEndWide = msgEndNarrow != null ? msgEnd() : null;
@@ -2921,7 +2932,7 @@ class EnhancerKalender {
     let msgMargin = 0; // Außenabstand am Anfang der Mail (statt Verschiebung, siehe ride)
     const moveBanner = value => {
       const share = Math.min(1, Math.max(0, value / full));
-      for (const [el, wide, narrow] of [[bannerFollow, bannerWide, bannerNarrow], [codeFollow, codeWide, codeNarrow], [stackFollow, stackWide, stackNarrow]]) {
+      for (const [el, wide, narrow] of [[bannerFollow, bannerWide, bannerNarrow], [codeFollow, codeWide, codeNarrow], [remoteFollow, remoteWide, remoteNarrow], [stackFollow, stackWide, stackNarrow]]) {
         if (!el?.isConnected) {
           continue;
         }
@@ -3151,7 +3162,7 @@ class EnhancerKalender {
       if (editBlock) {
         editBlock.style.transform = "";
       }
-      for (const el of [bannerFollow, codeFollow, stackFollow]) {
+      for (const el of [bannerFollow, codeFollow, remoteFollow, stackFollow]) {
         if (el?.isConnected) {
           el.style.removeProperty("width");
           el.style.removeProperty("box-sizing");
@@ -3840,7 +3851,7 @@ class EnhancerKalender {
         try {
           const key = "event" + p.toLowerCase().split("-").map(s => s[0].toUpperCase() + s.slice(1)).join("");
           old = Services.strings.createBundle("chrome://calendar/locale/calendar-event-dialog.properties").GetStringFromName(key);
-        } catch (e) {}
+        } catch (e) {} // gewollt: Text fehlt in dieser Version, unten kommt der Text der neueren Fassung
         if (old) {
           statusText.removeAttribute("data-l10n-id");
           statusText.textContent = old;

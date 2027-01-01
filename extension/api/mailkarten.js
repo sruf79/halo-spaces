@@ -2723,6 +2723,7 @@ class EnhancerMailkarten {
       /* sehr schmal: Knopf doch unter den Text */
       @media (max-width: 420px) { .content { flex-wrap: wrap; } }`;
     const apply = () => {
+      this.syncRemoteBanner(doc);
       for (const n of box.querySelectorAll("notification-message")) {
         const root = n.shadowRoot;
         if (root && !root.querySelector("style.mc-layout")) {
@@ -2739,10 +2740,72 @@ class EnhancerMailkarten {
     this.addWinRestorer(win, () => {
       mo.disconnect();
       delete box.__mcLayout;
+      doc.getElementById("mcRemoteBanner")?.remove();
       for (const n of box.querySelectorAll("notification-message")) {
         n.shadowRoot?.querySelector("style.mc-layout")?.remove();
       }
     });
+  }
+
+  // „Externe Inhalte blockiert“ als eine Zeile im Baustein des Verteiler-Hinweises
+  // (#mcRemoteBanner, an derselben Stelle darunter); Thunderbirds Leiste bleibt
+  // und wird nur ausgeblendet (userChrome.css). Der Pfeil öffnet Thunderbirds
+  // Menü mit den übrigen Möglichkeiten; Junk- und Betrugswarnungen bleiben
+  syncRemoteBanner(doc) {
+    const win = doc.defaultView;
+    const sel = 'notification-message[value="remoteContent"]';
+    const note = doc.getElementById("mail-notification-top")?.querySelector(sel);
+    const view = doc.getElementById("msgHeaderView");
+    let banner = doc.getElementById("mcRemoteBanner");
+    if (!note || !view || !Services.prefs.getBoolPref("extensions.mailcards.bundledTheme", true)) {
+      banner?.remove();
+      return;
+    }
+    const options = !!note.querySelector(".notification-button");
+    if (banner && !!banner.querySelector(".mc-remote-split") == options) {
+      return;
+    }
+    banner?.remove();
+    const X = "http://www.w3.org/1999/xhtml";
+    const make = (tag, cls) => {
+      const el = doc.createElementNS(X, tag);
+      el.className = cls;
+      if (tag == "button") {
+        el.type = "button";
+      }
+      return el;
+    };
+    banner = make("div", "");
+    banner.id = "mcRemoteBanner";
+    banner.setAttribute("role", "status");
+    const text = make("span", "mc-lb-text");
+    text.textContent = tr("This message contains remote content.");
+    banner.append(make("span", "mc-lb-icon"), text);
+    if (options) {
+      const split = make("span", "mc-remote-split");
+      const load = make("button", "mc-lb-unsub mc-remote-load");
+      load.textContent = tr("Load Remote Content");
+      load.addEventListener("click", () => win.LoadMsgWithRemoteContent());
+      const more = make("button", "mc-lb-unsub mc-remote-more");
+      more.title = tr("More");
+      more.setAttribute("aria-label", tr("More"));
+      more.setAttribute("aria-haspopup", "menu");
+      more.addEventListener("click", e =>
+        doc.getElementById("remoteContentOptions")?.openPopup(more, "after_start", 0, 0, false, false, e));
+      split.append(load, more);
+      banner.append(split);
+    }
+    const close = make("button", "mc-lb-close");
+    close.title = tr("Close");
+    close.setAttribute("aria-label", tr("Close"));
+    close.addEventListener("click", () => {
+      // ohne Ausblend-Bewegung: die ausgeblendete Leiste meldet deren Ende nicht
+      for (const n of doc.querySelectorAll(sel)) {
+        n.control.removeNotification(n, true);
+      }
+    });
+    banner.append(close);
+    view.before(banner);
   }
 
   // Uhrzeit zurück neben den Ordner, wenn sie jemand aus #mcHdrMeta genommen
@@ -2967,6 +3030,10 @@ class EnhancerMailkarten {
     // weitere Mails desselben Verteilers
     const listKey = unsubscribeKey(data, hdr);
     const done = listKey && unsubscribedLists().includes(listKey);
+    // Knopf schon geklickt (Seite geöffnet oder Abmelde-Mail vorbereitet): bei
+    // dieser Mail nicht wieder anbieten; ob abgemeldet, ist damit nicht bekannt
+    const clickKey = "msg:" + hdr.messageId;
+    const clicked = unsubscribedLists().includes(clickKey);
     const banner = doc.createElementNS(X, "div");
     banner.id = "mcListBanner";
     const icon = doc.createElementNS(X, "span");
@@ -2975,7 +3042,7 @@ class EnhancerMailkarten {
     text.className = "mc-lb-text";
     text.textContent = done ? tr("You unsubscribed from this mailing list.") : tr("This message is from a mailing list.");
     banner.append(icon, text);
-    if ((web || mail) && !done) {
+    if ((web || mail) && !done && !clicked) {
       const unsub = doc.createElementNS(X, "button");
       unsub.className = "mc-lb-unsub";
       unsub.type = "button";
@@ -3006,6 +3073,10 @@ class EnhancerMailkarten {
           debugLog("unsubscribe identity", String(e).slice(0, 120));
         }
         MailServices.compose.OpenComposeWindowWithURI(null, Services.io.newURI(mail), identity);
+      };
+      const hide = () => {
+        rememberUnsubscribed(clickKey);
+        unsub.remove();
       };
       const unsubscribeOneClick = async () => {
         let name = "";
@@ -3051,6 +3122,7 @@ class EnhancerMailkarten {
           debugLog("one-click unsubscribe failed", String(e).slice(0, 120));
           unsub.disabled = false;
           mail ? composeMail() : openWeb();
+          hide();
         }
       };
       unsub.addEventListener("click", async () => {
@@ -3060,10 +3132,9 @@ class EnhancerMailkarten {
           // Thunderbird reicht List-Unsubscribe-Post nicht in currentHeaderData durch.
           if (web && /List-Unsubscribe=One-Click/i.test(await readHeader(hdr, "list-unsubscribe-post"))) {
             await unsubscribeOneClick();
-          } else if (web) {
-            openWeb();
           } else {
-            composeMail();
+            web ? openWeb() : composeMail();
+            hide();
           }
         } catch (e) {
           log("unsubscribe error", e);
@@ -3079,7 +3150,7 @@ class EnhancerMailkarten {
     close.addEventListener("click", () => banner.remove());
     banner.append(close);
     const view = doc.getElementById("msgHeaderView");
-    (view || header).before(banner);
+    (doc.getElementById("mcRemoteBanner") || view || header).before(banner);
   }
 
   // outgoing: Bild des (ersten) Empfängers wie der Name in der Karte (im

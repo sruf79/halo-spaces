@@ -2742,7 +2742,7 @@ class CardEnhancer {
             kw.addEventListener("load", () => {
               try {
                 kw.browsingContext?.topChromeWindow?.__mcSideEdgeNow?.();
-              } catch {}
+              } catch {} // gewollt: Hauptfenster schon weg, keine Kante nachzuziehen
             }, { once: true });
           }
           // Import-Assistent: Outlook-Datendatei (PST) als eigene Quelle
@@ -11906,7 +11906,7 @@ this.mailCards = class extends ExtensionCommon.ExtensionAPI {
             out[key] = readSetting(spec);
             try {
               if (Services.prefs.prefIsLocked(spec[0])) out.locked[key] = true;
-            } catch {}
+            } catch {} // gewollt: Sperre nicht lesbar, Einstellung gilt als frei
           }
           out.timezoneSupport = timezoneSupport(); // (ohne eigene Wahl gilt Thunderbirds Häkchen)
           out.spacesOrderCustom = SpacesOrder.isCustom();

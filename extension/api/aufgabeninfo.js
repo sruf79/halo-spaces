@@ -558,7 +558,7 @@ function queueTaskSave(id, calendar, job, waitMs = TASK_SAVE_WAIT_MS) {
     return run();
   };
   const done = waited ? chain.tail.then(start) : start();
-  const tail = Promise.race([done.catch(() => {}), expired]).then(() => {
+  const tail = Promise.race([done.catch(() => {}), expired]).then(() => { // gewollt: den Fehler bekommt der Aufrufer über done
     clearTimeout(timer);
     if (chain.tail == tail) {
       TASK_SAVES.delete(id);
@@ -890,13 +890,13 @@ function hookTaskInfo(win, restorers, solo = null) {
     g.append(...shown);
     return title ? [el("div", "mc-ti-head", tr(title)), g] : [g];
   };
-  // Zeile: Symbol, Bezeichnung, Wert (leer: graues „None“)
-  const row = (icon, label, value, extra = null) => {
+  // Zeile: Symbol, Bezeichnung, Wert (leer: graues „None“, je nach Zeile mit eigenem Schlüssel fürs Geschlecht)
+  const row = (icon, label, value, extra = null, none = "None") => {
     const r = el("div", "mc-ti-row");
     r.dataset.icon = icon;
     const v = el("span", "mc-ti-value");
     if (value == null || value === "") {
-      v.textContent = tr("None");
+      v.textContent = tr(none);
       v.setAttribute("data-none", "");
     } else {
       v.append(...(Array.isArray(value) ? value : [value]));
@@ -1011,7 +1011,7 @@ function hookTaskInfo(win, restorers, solo = null) {
         row("lock", "Privacy", tr(privacy)),
       ]),
       ...group(null, [
-        row("star", "Priority", prio >= 1 && prio <= 4 ? tr("High") : prio == 5 ? tr("Medium") : prio >= 6 && prio <= 9 ? tr("Low") : null),
+        row("star", "Priority", prio >= 1 && prio <= 4 ? tr("High") : prio == 5 ? tr("Medium") : prio >= 6 && prio <= 9 ? tr("Low") : null, null, "None|priority"),
         // Status wie im alten Dialog, erledigt mit Datum („Completed On …“, änderbar)
         row("status", "Status", tr(STATUS_LABELS[statusOf(item)])),
         item.isCompleted ? row("done", "Completed On", done?.text) : null,
@@ -1311,7 +1311,7 @@ function hookTaskInfo(win, restorers, solo = null) {
         off: () => false,
       };
       const edit = inlineDateEdit(win, dateIo);
-      const mini = miniMonthPopover(win, edit, dateIo);
+      const mini = miniMonthPopover(win, edit, dateIo, null, true);
       const wrap = el("span", "mc-ti-dates");
       wrap.append(edit.box);
       if (!isDate) {
@@ -1419,7 +1419,7 @@ function hookTaskInfo(win, restorers, solo = null) {
             it[p] = fromZoneDate(cal, js, false);
           }
         }
-      }).catch(() => {});
+      }).catch(() => {}); // gewollt: Fehler beim Speichern meldet save selbst
     });
     on("status", r => {
       const cur = statusOf(item);
@@ -1476,7 +1476,7 @@ function hookTaskInfo(win, restorers, solo = null) {
         const a = new CalAttachment();
         a.uri = uri;
         it.addAttachment(a);
-      }).catch(() => {});
+      }).catch(() => {}); // gewollt: Fehler beim Speichern meldet save selbst
     });
     const base = item.entryDate?.isValid || item.dueDate?.isValid;
     on("repeat", r => {

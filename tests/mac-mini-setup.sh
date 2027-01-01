@@ -918,10 +918,14 @@ pruefe_rc_modelle() {
 
 pruefe_laeufe() {
   pruefe_halozsh
-  pruefe_agent "Nachtlauf" at.halo-spaces.nachtlauf nachtlauf.sh $HOME/Library/Logs/halo-nachtlauf.log \
-    '<key>StartCalendarInterval</key>
-  <dict><key>Hour</key><integer>1</integer><key>Minute</key><integer>30</integer></dict>' \
-    nachtlauf "täglich 01:30, Berichte in ~/halo-berichte"
+  # Nachtlauf und Tagesroutine: NICHT mehr eingerichtet (Wechsel der Schleife in die Nacht, Auftrag director 31.12.2026;
+  # den Nacht-Teil übernimmt at.halo-spaces.lauf). Nur Hinweis, falls die Dienst-Datei noch im Ladeordner liegt;
+  # entfernt wird sie beim Wechsel von Hand bzw. von neon.
+  local alt alt_plist
+  for alt in nachtlauf tagesroutine; do
+    alt_plist=$HOME/Library/LaunchAgents/at.halo-spaces.$alt.plist
+    [[ -e $alt_plist ]] && hinweis "Dienst $alt" "$alt_plist liegt noch im Ladeordner; wird nicht mehr eingerichtet, entfällt mit dem Wechsel der Schleife"
+  done
   pruefe_agent "CI-Wächter" at.halo-spaces.ci-waechter ci-waechter.sh $HOME/Library/Logs/halo-ci-waechter.log \
     '<key>StartInterval</key><integer>900</integer>
   <key>RunAtLoad</key><true/>' \
@@ -940,10 +944,6 @@ pruefe_laeufe() {
     '<key>StartCalendarInterval</key>
   <dict><key>Weekday</key><integer>6</integer><key>Hour</key><integer>8</integer><key>Minute</key><integer>0</integer></dict>' \
     dokupruefung "samstags 08:00, alle .md-Dateien, Berichte in ~/halo-berichte" --doku
-  pruefe_agent "Tagesroutine" at.halo-spaces.tagesroutine tagesroutine.sh $HOME/Library/Logs/halo-tagesroutine.log \
-    '<key>StartCalendarInterval</key>
-  <array>'"$(for t in 1 2 3 4 5 6 0; do print -n "<dict><key>Weekday</key><integer>$t</integer><key>Hour</key><integer>6</integer><key>Minute</key><integer>30</integer></dict>"; done)"'</array>' \
-    tagesroutine "Start Mo–So 06:30 (beginnt nach dem Ende des Nachtlaufs, Lücke 9 ohne Ausnahme fürs Wochenende, Maintainer 20.12.2026); bis 22:00, pusht nie nach main, Berichte in ~/halo-berichte"
   pruefe_agent "Morgenbrief" at.halo-spaces.morgenbrief morgenbrief.sh $HOME/Library/Logs/halo-morgenbrief.log \
     '<key>StartCalendarInterval</key>
   <dict><key>Hour</key><integer>8</integer><key>Minute</key><integer>30</integer></dict>' \

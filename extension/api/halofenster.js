@@ -186,7 +186,7 @@ class EnhancerHaloFenster {
                   onDownloadFailed: () => reject(new Error("download failed")),
                   onInstallCancelled: () => reject(new Error("install cancelled")),
                 });
-                install.install().catch(() => {});
+                install.install().catch(() => {}); // gewollt: Fehler melden die Zuhörer oben
               });
             },
           };

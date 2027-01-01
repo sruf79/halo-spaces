@@ -129,11 +129,11 @@ function cleanupAfterUninstall() {
         for (const c of [...LogoCache.open]) {
           c.close();
         }
-        await logChain.catch(() => {});
+        await logChain.catch(() => {}); // gewollt: Protokoll wird ohnehin gelöscht
         for (const path of [LOG_PATH, PathUtils.join(PathUtils.profileDir, CACHE_FILE), PathUtils.join(PathUtils.profileDir, CACHE_FILE + ".tmp")]) {
-          await IOUtils.remove(path, { ignoreAbsent: true }).catch(() => {});
+          await IOUtils.remove(path, { ignoreAbsent: true }).catch(() => {}); // gewollt: Aufräumen beim Entfernen, übrige Dateien laufen weiter
         }
-        await IOUtils.remove(MacPhotos.folder(), { recursive: true, ignoreAbsent: true }).catch(() => {});
+        await IOUtils.remove(MacPhotos.folder(), { recursive: true, ignoreAbsent: true }).catch(() => {}); // gewollt: Aufräumen beim Entfernen, Ordner bleibt höchstens liegen
       } else {
         logOff = false; // wieder installiert: Protokoll läuft weiter
       }

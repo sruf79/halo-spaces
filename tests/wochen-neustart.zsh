@@ -209,7 +209,11 @@ nachher() {
     pgrep -f -- "$s/bin/Runner.Listener" >/dev/null && pr ok "Runner $n" "da" || pr nein "Runner $n" "nicht da"
   done
   # nur der Aufruf selbst (zsh oder halo-zsh, ohne Argumente), nicht grep oder Editor auf lauf.sh
-  pgrep -f -- '^([^ ]*/)?(halo-)?zsh ([^ ]*/)?(\.config/halo-spaces|tests)/lauf\.sh$' >/dev/null && pr ok Schleife "läuft" || pr nein Schleife "kein lauf.sh-Prozess"
+  # Von 23:00 bis 01:30 (Wiener Zeit) darf die Schleife fehlen (Wechsel in die Nacht, Start 01:30), auch beim Lauf um 01:16
+  local hm=${${=$(wien)}[3]} schleife="Schleife"
+  if pgrep -f -- '^([^ ]*/)?(halo-)?zsh ([^ ]*/)?(\.config/halo-spaces|tests)/lauf\.sh$' >/dev/null; then pr ok Schleife "läuft"
+  elif (( 10#$hm >= 2300 || 10#$hm < 130 )); then pr ok Schleife "kein lauf.sh-Prozess, zwischen 23:00 und 01:30 nicht verlangt"; schleife="Schleife nicht verlangt"
+  else pr nein Schleife "kein lauf.sh-Prozess"; fi
   # Leitstand hat geschrieben: status.json nicht älter als 15 Minuten (Takt 5 Minuten)
   local st=$DIR/leitstand/status.json
   if [[ -f $st ]] && (( $(jetzt) - $(stat -f %m $st) < 900 )); then pr ok Leitstand "status.json vor $(( ($(jetzt) - $(stat -f %m $st)) / 60 )) Min. geschrieben"
@@ -237,7 +241,7 @@ nachher() {
     HALO_NEON_SITZUNG=neon an_neon "[wochen-neustart] Nach dem Neustart fehlt: ${text[1,600]}. Protokoll ~/halo-nacht/wochen-neustart.log, Liste $VORHER." wochen-neustart >/dev/null 2>&1
     HALO_NEON_SITZUNG=director info_an_director "[wochen-neustart] Nach dem Neustart fehlt: ${text[1,600]}. neon ist benachrichtigt." wochen-neustart >/dev/null 2>&1
   else
-    log "NACHHER ALLES DA (7 Sitzungen, 2 Runner, Schleife, Leitstand, Tailscale, Claude-App, macOS $(os_version))"
+    log "NACHHER ALLES DA (7 Sitzungen, 2 Runner, $schleife, Leitstand, Tailscale, Claude-App, macOS $(os_version))"
   fi
 }
 

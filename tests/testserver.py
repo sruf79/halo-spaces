@@ -1,4 +1,4 @@
-"""Lokale Testserver für halo_test.py: SMTP, IMAP und IRC, nur auf 127.0.0.1, ohne TLS
+"""Lokale Testserver für halo_test.py: SMTP, IMAP, IRC und bei Bedarf POP3, nur auf 127.0.0.1, ohne TLS
 und mit erfundenen Daten. Gerade so viel IMAP, wie Thunderbird für ein Konto
 braucht (Anmelden, Ordner, Abrufen, Flaggen, Kopieren, Anhängen, IDLE) – damit
 lassen sich Oberflächen prüfen, die ein Konto mit Server voraussetzen
@@ -9,6 +9,8 @@ lassen sich Oberflächen prüfen, die ein Konto mit Server voraussetzen
     servers.smtp.sent                # gesendete Mails (Absender, Empfänger, Text)
     servers.irc.say("#halo", "anna", "Hallo!")   # Chat: erfundene Person schreibt in den Raum
     servers.irc.said                 # was Thunderbird in den Chat geschrieben hat (Ziel, Text)
+    pop = servers.add_pop3()         # eigener POP3-Server (pop.port), beliebig viele
+    pop.add("uid-1", raw); pop.down = True       # Mail hinlegen; Verbindung nach der Anmeldung abbrechen
     servers.close()
 """
 
@@ -546,6 +548,68 @@ def _irc_handler(store):
     return Handler
 
 
+# ---------------------------------------------------------------- POP3
+
+class POP3Store:
+    """Ein Postfach. Gelöscht wird hier nie etwas; ein DELE steht im Protokoll (log)."""
+
+    def __init__(self):
+        self.mails = []         # [(uid, bytes)]
+        self.log = []
+        self.down = False       # Verbindung nach der Anmeldung (bei STAT) ohne Antwort trennen
+        self.port = 0
+
+    def add(self, uid, raw):
+        self.mails.append((uid, raw.replace("\r\n", "\n").replace("\n", "\r\n").encode()))
+
+
+def _pop3_handler(store):
+    class Handler(socketserver.StreamRequestHandler):
+        def out(self, line):
+            self.wfile.write((line + "\r\n").encode())
+
+        def multi(self, data):
+            # (Zeilen mit Punkt am Anfang verdoppeln, Ende mit „.“)
+            lines = data.split(b"\r\n")
+            if lines and not lines[-1]:
+                lines.pop()
+            self.wfile.write(b"+OK\r\n" + b"".join((b"." if x.startswith(b".") else b"") + x + b"\r\n" for x in lines) + b".\r\n")
+
+        def handle(self):
+            self.out("+OK Testserver")
+            while True:
+                raw = self.rfile.readline()
+                if not raw:
+                    return
+                line = raw.decode(errors="replace").strip()
+                store.log.append(line)
+                cmd, *args = line.split() or [""]
+                cmd, mails = cmd.upper(), list(store.mails)
+                if cmd == "CAPA":
+                    self.multi(b"USER\r\nUIDL\r\nTOP\r\n")
+                elif cmd == "STAT":
+                    if store.down:
+                        return
+                    self.out(f"+OK {len(mails)} {sum(len(x) for _, x in mails)}")
+                elif cmd == "LIST":
+                    self.multi("".join(f"{i} {len(x)}\r\n" for i, (_, x) in enumerate(mails, 1)).encode())
+                elif cmd == "UIDL":
+                    self.multi("".join(f"{i} {uid}\r\n" for i, (uid, _) in enumerate(mails, 1)).encode())
+                elif cmd == "RETR":
+                    self.multi(mails[int(args[0]) - 1][1])
+                elif cmd == "TOP":
+                    head, _, body = mails[int(args[0]) - 1][1].partition(b"\r\n\r\n")
+                    self.multi(head + b"\r\n\r\n" + b"\r\n".join(body.split(b"\r\n")[:int(args[1])]))
+                elif cmd == "QUIT":
+                    self.out("+OK")
+                    return
+                elif cmd in ("USER", "PASS", "NOOP", "RSET", "DELE"):
+                    self.out("+OK")
+                else:
+                    self.out("-ERR nicht unterstützt")
+    return Handler
+
+
 class MailServers:
     def __init__(self):
         self.smtp = SMTPStore()
@@ -558,6 +622,14 @@ class MailServers:
             threading.Thread(target=srv.serve_forever, daemon=True).start()
             setattr(self, attr, srv.server_address[1])
             self._servers.append(srv)
+
+    def add_pop3(self):
+        store = POP3Store()
+        srv = _Server(("127.0.0.1", 0), _pop3_handler(store))
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        store.port = srv.server_address[1]
+        self._servers.append(srv)
+        return store
 
     def close(self):
         for srv in self._servers:

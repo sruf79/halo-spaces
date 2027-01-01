@@ -23,7 +23,7 @@
 <p align="center">
   <a href="https://github.com/sruf79/halo-spaces/releases/latest"><b>Download the latest version</b></a>
   &nbsp;·&nbsp; <a href="#installation">Installation</a>
-  &nbsp;·&nbsp; <a href="#whats-new-in-3650">What's new</a>
+  &nbsp;·&nbsp; <a href="#whats-new-in-3680">What's new</a>
 </p>
 
 halo.spaces is **one package** for Thunderbird 153 or newer: the design, its own
@@ -113,7 +113,7 @@ The search field sits top right:
 - **Whole conversations**: received mail and your own replies from Sent, from all folders; older read messages fold away
 - Newest at the top or at the bottom, your choice
 - Click a message and Reply, Reply All and Forward act on that one; right-click a collapsed conversation to reply to it directly
-- Long quoted history folds behind **Show More**
+- Long quoted history folds behind **See More**
 - The **space bar** reads on: it scrolls the message and then moves to the next one
 
 ### Mail that helps
@@ -224,12 +224,27 @@ Changes take effect right away unless noted.
 
 ---------------------------------------------------------------
 
+## What's new in 3.68.0
+
+- **Attachments**: several attachments below a single message now stay in one row; "+N" opens the rest and scrolls the header, message and attachments together, and "Save All" sits in the same row
+- **Folder list**: drag folders within an account to put them in the order you like, including the standard folders and, with Gmail, your labels; nothing is moved on the server
+- **Folder list**: "Outbox" appears in the favorites only when a message is stuck there or could not be sent, and nothing else in the list moves; "On My Mac" is always below the accounts
+- **Search**: the Up Arrow key in the folder list now reaches the search scopes instead of moving the search to another folder
+- **Message list**: after sorting, the visible message stays selected instead of a hidden copy in another folder, so Delete removes the message you see
+- **Message list**: no more empty gap next to the list after hiding and showing the sidebar while the Today Pane is open
+- **Language**: English texts consistently use American spelling
+- **Message list**: the preview line no longer repeats the subject or shows leftover link and image markup
+- **Message list**: messages from today show only the time, older ones the short date; the message header spells out the date of older messages when there is room
+- **Calendar**: with two to four weeks in view, the arrows move by exactly the weeks shown
+- **Calendar**: a keyword without a symbol, such as "airport =", turns off the emoji for matching events
+- **Calendar**: in the quick event window, an end time right after the switch to daylight saving time in another time zone is kept
+
 ## What's new in 3.67.0
 
 - **Message header**: the sender picture, the line, the message text and the attachments now share one left edge; the picture is smaller and the name is bolder. Newsletters keep their own margins
 - **Folder list**: every mail account has its own "Starred" row at the top, and "All Starred" is in the favorites
 - **Conversation**: Reply on a message card in a newsgroup answers the group instead of only the sender
-- **Conversation**: a single message prints with its full quoted text and without the "Show More" button
+- **Conversation**: a single message prints with its full quoted text and without the "See More" button
 - **Conversation**: message cards grow with content that used to be cut off or had its own scroll bar, for example some Outlook signatures
 - **Follow Up**: when two accounts share the same address, the reply uses the account of the folder the message is in
 - **Send Later**: a missing or outdated Outbox index is rebuilt before planning, and if the compose window closes unexpectedly the message is kept as a draft in Local Folders instead of being lost

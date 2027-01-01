@@ -938,7 +938,7 @@ function hookMultiweekScroll(mv, win, B) {
       // (ab hier gehen die Bewegungen an die Ansicht selbst: der berührte Termin kann beim Nachladen verschwinden)
       try {
         mv.setPointerCapture(touch.id);
-      } catch {}
+      } catch {} // gewollt: Finger schon abgehoben, nichts zu fangen
       // (der Weg bis zur Schwelle zählt nicht mit, sonst spränge das Raster beim Loslaufen)
       dy -= Math.sign(dy) * TOUCH_SLOP;
     }
@@ -1718,7 +1718,7 @@ function hookMultiweekBuffer(mv, restorers) {
     let sel = null;
     try {
       sel = mv.selectedDay?.clone();
-    } catch {}
+    } catch {} // gewollt: kein Tag gewählt
     const body = mv.monthbody;
     while (body && body.children.length > 6) {
       if (mv.mSelectedDayBox && body.lastElementChild.contains(mv.mSelectedDayBox)) {
@@ -1878,7 +1878,7 @@ function hookMonthIsMultiweek(win, restorers) {
     try {
       defaults.setIntPref("calendar.weeks.inview", monthWeeksDefault);
       syncWeeks();
-    } catch {}
+    } catch {} // Kandidat fürs Protokoll: Zahl der Wochen bleibt nach dem Entladen verstellt
   });
 }
 
@@ -2023,7 +2023,7 @@ function appleEventLayout(win) {
     let color = "";
     try {
       color = calendarColor(win.getCurrentCalendar?.(), "");
-    } catch {}
+    } catch {} // gewollt: Farbe nicht lesbar, Akzentfarbe
     stripe.style.backgroundColor = color || "var(--mt-accent)";
     // dieselbe Farbe für das gewählte Feld der Uhrzeit (.mc-time-seg)
     doc.documentElement.style.setProperty("--mc-item-cal", color || "var(--mt-accent)");
@@ -3224,7 +3224,7 @@ function inlineDateEdit(win, io) {
 // Monate grau, heute rot, der gewählte Tag grau hinterlegt. Er nimmt nie den
 // Fokus – Tippen im Datum geht weiter und blättert mit; Klick auf einen Tag
 // übernimmt ihn und schließt
-function miniMonthPopover(win, edit, io, host = null) {
+function miniMonthPopover(win, edit, io, host = null, enterSaves = false) {
   const doc = win.document, X = "http://www.w3.org/1999/xhtml";
   const h = (tag, cls, ...kids) => {
     const n = doc.createElementNS(X, tag);
@@ -3238,13 +3238,15 @@ function miniMonthPopover(win, edit, io, host = null) {
   panel.className = "mc-date-panel";
   panel.__mcFor = edit.box;
   panel.setAttribute("noautofocus", "true");
+  // (sonst holt er beim Schließen den Fokus ins Datum zurück, und die für die Uhrzeit getippten Ziffern landen dort)
+  panel.setAttribute("norestorefocus", "true");
   // Klick in ein anderes Feld des Datums wirkt sofort (nicht erst den Kalender schließen)
   panel.setAttribute("consumeoutsideclicks", "never");
   panel.setAttribute("level", "top");
   let weekStart = 1;
   try {
     weekStart = Services.prefs.getIntPref("calendar.week.start", 1);
-  } catch {}
+  } catch {} // gewollt: Einstellung fehlt, Wochenbeginn Montag
   const title = h("span", "mc-mini-title");
   const nav = (cls, label, dir) => {
     const b = h("span", `mc-mini-nav ${cls}`);
@@ -3373,7 +3375,8 @@ function miniMonthPopover(win, edit, io, host = null) {
       event.stopPropagation();
       return;
     }
-    if ((event.key == "Escape" || event.key == "Enter") && open()) {
+    // (enterSaves: die Eingabetaste geht weiter an den Aufrufer, der speichert und dabei auch den Kalender schließt)
+    if ((event.key == "Escape" || (event.key == "Enter" && !enterSaves)) && open()) {
       edit.commit();
       panel.hidePopup();
       event.preventDefault();
@@ -3664,7 +3667,7 @@ function parseNatural(text, now = new Date(), baseDay = now) {
       let weekStart = 1;
       try {
         weekStart = Services.prefs.getIntPref("calendar.week.start", 1);
-      } catch {}
+      } catch {} // gewollt: Einstellung fehlt, Wochenbeginn Montag
       diff = 7 - (now.getDay() - weekStart + 7) % 7 + (target - weekStart + 7) % 7;
     }
     day = new Date(now.getFullYear(), now.getMonth(), now.getDate() + diff);
@@ -3966,6 +3969,27 @@ const CalSearch = {
     row.focus();
     row.scrollIntoView?.({ block: "nearest" });
     this.select(w, row);
+    this.keepFocus(w, row);
+  },
+
+  // Ein gewählter Termin nimmt sich in der Ansicht selbst den Fokus, nach einem Wechsel der Woche auch verspätet, und
+  // mit seinem Kasten geht der Fokus beim Neuzeichnen ganz verloren: die Tastatur bleibt in der Trefferliste
+  keepFocus(w, row) {
+    const end = Date.now() + 1500, mine = this.state(w).keep = {};
+    const stop = () => { mine.off = true; };
+    w.addEventListener("mousedown", stop, { capture: true, once: true });
+    const check = () => {
+      if (mine.off || this.state(w).keep !== mine || !row.isConnected || !row.hasAttribute("selected") || Date.now() > end) {
+        w.removeEventListener("mousedown", stop, true);
+        return;
+      }
+      const active = w.document.activeElement;
+      if (!active || active == w.document.body || active.localName == "calendar-event-box") {
+        row.focus();
+      }
+      w.setTimeout(check, 30);
+    };
+    check();
   },
 
   // Termin öffnen wie der Doppelklick
@@ -4140,7 +4164,7 @@ const CalSearch = {
     if (st.observer) {
       try {
         st.composite?.removeObserver(st.observer);
-      } catch {}
+      } catch {} // gewollt: Beobachter schon entfernt
       st.observer = null;
     }
   },

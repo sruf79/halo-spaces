@@ -204,23 +204,6 @@ const CSS = `
 #folderTree > li[data-mode="all"] > ul > li[data-server-type="none"] {
   order: 1 !important;
 }
-/* Konto per Ziehen umsortieren: Einfügemarke als Linie in der Akzentfarbe */
-#folderTree > li[data-mode="all"] > ul > li[mc-drop] {
-  position: relative;
-}
-#folderTree > li[data-mode="all"] > ul > li[mc-drop]::after {
-  content: "";
-  position: absolute;
-  inset-inline: 8px;
-  height: 2px;
-  border-radius: 1px;
-  background: AccentColor;
-  pointer-events: none;
-}
-/* ganz innerhalb des Abschnitts: unter dem letzten Konto endet die Liste,
-   ein halb herausragender Strich wäre dort nur 1 px dick */
-#folderTree > li[data-mode="all"] > ul > li[mc-drop="before"]::after { top: 0; }
-#folderTree > li[data-mode="all"] > ul > li[mc-drop="after"]::after { bottom: 0; }
 #folderTree > li[data-mode="all"] > ul > li[data-server-type="none"] > .container .twisty {
   visibility: hidden !important;
 }
@@ -301,7 +284,7 @@ function log(...parts) {
       } catch {} // gewollt: Protokoll fehlt noch, wird neu angelegt
       await IOUtils.writeUTF8(LOG_PATH, line, { mode: "appendOrCreate" });
     })
-    .catch(() => {});
+    .catch(() => {}); // gewollt: Protokoll nicht schreibbar, darüber lässt sich nichts melden
 }
 
 // Platz des früheren Nachrichtenfensters (nsIMsgWindow) in Thunderbirds Aufrufen: Ab Thunderbird 162 steht dort
@@ -1470,7 +1453,7 @@ const MacPhotos = {
         const keep = new Set([...this.byEmail.values(), ...this.byName.values()]);
         for (const child of await IOUtils.getChildren(dir)) {
           if (child.endsWith(".img") && !keep.has(child)) {
-            await IOUtils.remove(child).catch(() => {});
+            await IOUtils.remove(child).catch(() => {}); // gewollt: alte Bilddatei bleibt liegen, der nächste Abgleich versucht es erneut
           }
         }
         this.listeners.forEach(fn => fn());
@@ -1480,7 +1463,7 @@ const MacPhotos = {
     } finally {
       this.running = false;
       if (script) {
-        await IOUtils.remove(script).catch(() => {});
+        await IOUtils.remove(script).catch(() => {}); // gewollt: Skript im Temp-Ordner bleibt höchstens liegen
       }
     }
   },

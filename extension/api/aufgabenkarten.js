@@ -106,7 +106,9 @@ function hookTaskCards(win, restorers) {
     const due = dueText(task);
     const start = dateText(task.entryDate);
     if (due || start) {
-      const row = el("div", "mc-tc-row mc-tc-due", start && due ? `${start} – ${due.text}` : due ? due.text : start);
+      const row = el("div", "mc-tc-row mc-tc-due");
+      // (eigenes Element, damit der Text in der Kanban-Ansicht mit „…“ enden kann)
+      row.append(el("span", null, start && due ? `${start} – ${due.text}` : due ? due.text : start));
       row.dataset.icon = "calendar";
       row.toggleAttribute("data-overdue", !!due?.overdue);
       card.append(row);
@@ -143,6 +145,7 @@ function hookTaskCards(win, restorers) {
     card.__mcKey = cardKey(task);
     return card;
   };
+  let shownTask = null; // hashId der Aufgabe, zu der die Liste zuletzt gerollt ist (onSelect)
   const render = () => {
     pending = false;
     if (!list.isConnected || !doc.documentElement.hasAttribute("mc-task-list")) {
@@ -157,6 +160,8 @@ function hookTaskCards(win, restorers) {
       : null;
     full = false;
     lastTerm = term;
+    // (in „Completed“ ohne Zeile „New Task“: eine neue Aufgabe wäre dort sofort verschwunden)
+    const withRow = Services.prefs.getCharPref("extensions.mailcards.taskList", "all") != "completed";
     let built = 0;
     const cards = tasks.map((task, i) => {
       let card = old?.get(task);
@@ -173,10 +178,11 @@ function hookTaskCards(win, restorers) {
       }
       return card;
     });
+    shownTask = tree.currentTask?.hashId ?? shownTask; // (was beim Zeichnen schon gewählt ist, holt onSelect nicht mehr her)
     list.__mcBuilt = built; // (Zahl neu gebauter Karten des letzten Aufbaus, für die Prüfung)
     // (eine Zeile in Bearbeitung nicht umhängen – sie verlöre den Fokus)
     if (doc.documentElement.hasAttribute("mc-task-board")) {
-      renderBoard(tasks, cards);
+      renderBoard(tasks, cards, withRow);
     } else if (editing?.parentNode == list) {
       for (const child of [...list.children]) {
         if (child != editing) {
@@ -185,9 +191,6 @@ function hookTaskCards(win, restorers) {
       }
       editing.before(...cards);
     } else {
-      // (in „Completed“ ohne Zeile „New Task“: eine neue Aufgabe wäre dort sofort verschwunden)
-      const listKey = Services.prefs.getCharPref("extensions.mailcards.taskList", "all");
-      const withRow = listKey != "completed";
       // (stimmt die Reihenfolge schon, nichts umhängen; eine Zeile „New Task“ nach
       // beendeter Eingabe noch mit data-editing wird dagegen durch eine frische ersetzt)
       const now = [...list.children];
@@ -195,7 +198,14 @@ function hookTaskCards(win, restorers) {
       const same = now.length == cards.length + (withRow ? 1 : 0) && cards.every((c, i) => now[i] == c) &&
         (!withRow || (last.classList.contains("mc-tc-new") && !last.hasAttribute("data-editing")));
       if (!same) {
-        list.replaceChildren(...cards, ...(withRow ? [newTaskRow()] : []));
+        // (nur tauschen, was sich geändert hat: ein voller Austausch aller Karten setzte eine gescrollte Liste nach oben)
+        const want = [...cards, ...(withRow ? [newTaskRow()] : [])], keep = new Set(want);
+        for (const child of now) {
+          if (!keep.has(child)) {
+            child.remove();
+          }
+        }
+        want.forEach((child, i) => list.children[i] != child && list.insertBefore(child, list.children[i] || null));
       }
     }
     list.toggleAttribute("data-focused", doc.activeElement == tree);
@@ -214,7 +224,7 @@ function hookTaskCards(win, restorers) {
   // dieselben wie in der Kartenansicht (Auswahl, Kontextmenü, Doppelklick gleich)
   const BOARD_COLUMNS = TASK_STAGES;
   const stageOf = taskShownStage;
-  const renderBoard = (tasks, cards) => {
+  const renderBoard = (tasks, cards, withRow) => {
     const groups = BOARD_COLUMNS.map(() => []);
     cards.forEach((card, i) => groups[stageOf(tasks[i])].push(card));
     let cols = [...list.children].filter(c => c.classList.contains("mc-tb-col"));
@@ -241,7 +251,7 @@ function hookTaskCards(win, restorers) {
         }
         editing.before(...groups[k]);
       } else {
-        body.replaceChildren(...groups[k], ...(k == 0 ? [newTaskRow()] : []));
+        body.replaceChildren(...groups[k], ...(k == 0 && withRow ? [newTaskRow()] : []));
       }
     });
   };
@@ -479,7 +489,13 @@ function hookTaskCards(win, restorers) {
     for (const card of list.querySelectorAll(".mc-tc[data-index]")) {
       card.toggleAttribute("aria-selected", !!sel?.isSelected(+card.dataset.index));
     }
-    list.querySelector(`.mc-tc[data-index="${tree.currentIndex}"]`)?.scrollIntoView({ block: "nearest" });
+    // (nur zu einer neu gewählten Karte rollen: Thunderbird meldet die Auswahl auch nach jeder Änderung einer
+    // beliebigen Aufgabe, die gescrollte Liste spränge sonst zur gewählten zurück)
+    const current = tree.currentTask?.hashId ?? null;
+    if (current && current != shownTask) { // (beim Neuaufbau ist kurz nichts gewählt)
+      shownTask = current;
+      list.querySelector(`.mc-tc[data-index="${tree.currentIndex}"]`)?.scrollIntoView({ block: "nearest" });
+    }
   };
   const onFocus = () => list.toggleAttribute("data-focused", doc.activeElement == tree);
   tree.addEventListener("select", onSelect);

@@ -698,7 +698,7 @@ function prefMailWin(doc) {
   let top = null;
   try {
     top = doc.defaultView?.browsingContext?.topChromeWindow;
-  } catch {}
+  } catch {} // gewollt: Fenster schon weg, unten ersatzweise das zuletzt benutzte
   if (top && !top.closed && top.document?.documentElement?.getAttribute("windowtype") == "mail:3pane") {
     return top;
   }

@@ -651,9 +651,10 @@ class EnhancerMailliste {
   // Liste (die am Mac sonst die Auswahl umschaltet) und vor cmd_space; Umschalt+Leertaste, Eingabefelder und alles
   // außerhalb der Liste bleiben bei Thunderbird
   hookSpaceKey(win) {
-    const soft = { pane: null, target: 0, at: 0 };
-    const smoothTo = (pane, top) => {
+    const soft = { pane: null, mail: null, target: 0, at: 0 };
+    const smoothTo = (pane, mail, top) => {
       soft.pane = pane;
+      soft.mail = mail;
       soft.target = top;
       soft.at = Date.now();
       pane.scrollTo({ top, behavior: "smooth" }); // flüssig wie Apple Mail (folgt der Systemeinstellung für sanftes Blättern)
@@ -667,7 +668,9 @@ class EnhancerMailliste {
       const visible = !!win.paneLayout?.messagePaneVisible;
       const cards = visible ? this.spaceCards(win) : null;
       let single = false;
+      let mail = null; // Zeile und Mail: das Fenster der Leseansicht bleibt beim Wechsel der Mail dasselbe
       try {
+        mail = `${i} ${view?.getMsgHdrAt(i)?.messageId}`;
         // ein zugeklappter Faden zählt als eine Zeile mit mehreren Mails – mit Karten ist er eine Konversation
         single = !!view && i >= 0 && !!view.getMsgHdrAt(i) && (view.numSelected == 1 || (!!cards && view.selection.count == 1));
       } catch {
@@ -683,7 +686,7 @@ class EnhancerMailliste {
       // läuft noch ein weiches Blättern (Druck innerhalb einer Sekunde), zählt dessen Ziel als Ausgangspunkt,
       // damit zwei schnelle Drücke genau zwei Höhen ergeben
       const now = Date.now();
-      const pend = pane && soft.pane === pane && now - soft.at < 1000 ? soft.target : null;
+      const pend = pane && soft.pane === pane && soft.mail === mail && now - soft.at < 1000 ? soft.target : null;
       const baseY = pend ?? (cards ? pane.scrollTop : pane?.scrollY) ?? 0;
       const height = (cards ? pane?.clientHeight : pane?.innerHeight) ?? 0;
       const maxY = (cards ? pane.scrollHeight - height : pane?.scrollMaxY) ?? 0;
@@ -696,11 +699,11 @@ class EnhancerMailliste {
       if (action == "native") {
         win.top.goDoCommand("cmd_space", event); // mit dem Ereignis, damit Thunderbird die Umschalttaste sieht
       } else if (action == "back") {
-        smoothTo(pane, Math.max(0, baseY - height));
+        smoothTo(pane, mail, Math.max(0, baseY - height));
       } else if (action == "show") {
         win.top.goDoCommand("cmd_toggleMessagePane"); // wie F8, die markierte Mail erscheint
       } else if (action == "scroll") {
-        smoothTo(pane, Math.min(maxY, baseY + height));
+        smoothTo(pane, mail, Math.min(maxY, baseY + height));
       } else {
         // ausgeblendete Kopien derselben Mail (data-mc-dup) wie Gruppenköpfe überspringen
         const next = nextMailRow(view.rowCount, i, k => !(view.getFlagsAt(k) & 0x20000000) && !this.isDuplicateIndex(view, k));

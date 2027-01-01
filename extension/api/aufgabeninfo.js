@@ -637,6 +637,13 @@ function saveTaskChange(win, task, change) {
   });
 }
 
+// Getippte Notizen, die noch nicht gespeichert sind, je Aufgabe (hashId) und für alle Fenster, bis Thunderbird endet:
+// { inner, text, formatted, image, shown, base, failed }. shown: Markup, mit dem sie in der Notiz steht; base: der
+// gespeicherte Inhalt dazu; failed: Speichern gescheitert, die Notiz zeigt dann das Getippte statt des Gespeicherten
+const NOTE_DRAFTS = new Map();
+// offene Ansichten: bekommen die hashId, sobald das Speichern ihrer Notiz gescheitert ist
+const NOTE_VIEWS = new Set();
+
 // Löschen über dieselbe Reihe und auf frischem Stand: eine Änderung, die noch gespeichert wird, brächte die Aufgabe
 // sonst zurück oder ginge mit dem alten Stand der Serie verloren. tasks: eine Aufgabe oder Vorkommen derselben Serie;
 // whole: ganz löschen, sonst nur diese Vorkommen. Ergebnis false: inzwischen eine einzelne Aufgabe, sie bleibt
@@ -1141,7 +1148,9 @@ function hookTaskInfo(win, restorers, solo = null) {
   };
   // Offene Eingabe (Titel, Ort, URL, Notiz, Datum): { hashId, alive(), flush() }. Solange sie
   // offen ist, zeichnet ein Abgleich derselben Aufgabe nichts neu (pending), sonst wäre
-  // das Getippte weg; nachgeholt wird nach dem Ende der Eingabe
+  // das Getippte weg; nachgeholt wird nach dem Ende der Eingabe. idle(): nur noch offen, weil das Speichern
+  // gescheitert ist, und ohne Fokus; dann wird neu gezeichnet und das Getippte danach wieder eingesetzt
+  // (suspend() nimmt es heraus und gibt zurück, was es wieder einsetzt)
   let editing = null;
   let closing = false; // (das eigene Fenster schließt gerade: keine Rückfrage mehr, nur dieses Vorkommen)
   let pending = false;
@@ -1150,6 +1159,19 @@ function hookTaskInfo(win, restorers, solo = null) {
       editing = null;
     }
     return editing;
+  };
+  const focused = node => doc.activeElement == node && doc.hasFocus();
+  const editBusy = () => {
+    const open = editOpen();
+    return open && !open.idle?.() ? open : null;
+  };
+  let resume = null;
+  const suspendIdle = () => {
+    const open = editOpen();
+    if (open?.idle?.()) {
+      resume = open.suspend();
+      editing = null;
+    }
   };
   // Eine nach einem Fehler offen gebliebene Notiz hat keinen Fokus, ihr fehlt also das Verlassen: vor der nächsten Eingabe
   // speichern, sonst bliebe sie offen und nähme später den Text einer anderen Aufgabe auf
@@ -1160,7 +1182,7 @@ function hookTaskInfo(win, restorers, solo = null) {
     try {
       await job;
     } catch {} // gewollt: Fehler beim Speichern meldet save selbst
-    if (pending && !editOpen()) {
+    if (pending && !editBusy()) {
       pending = false;
       reshow();
     }
@@ -1168,7 +1190,12 @@ function hookTaskInfo(win, restorers, solo = null) {
   // abgebrochen: Feld bzw. Titel und Notiz wieder mit dem gespeicherten Stand
   const reshow = () => {
     try {
-      solo ? solo.reshow?.() : view.onSelect();
+      if (solo) {
+        suspendIdle();
+        solo.reshow?.();
+      } else {
+        view.onSelect();
+      }
     } catch (e) {
       log("task info reshow error", e);
     }
@@ -1214,6 +1241,7 @@ function hookTaskInfo(win, restorers, solo = null) {
     // sonst nähme die Änderung eine fremde oder die eigene vorige zurück)
     let refused = false;
     if (calendar) {
+      leaveNote(); // (noch in der alten Liste speichern, in der neuen fände das Getippte seine Aufgabe nicht mehr)
       tree.__mcMovingTo = calendar; // das Aufgabenfenster zieht mit um statt zu schließen
     }
     try {
@@ -1298,8 +1326,8 @@ function hookTaskInfo(win, restorers, solo = null) {
     const input = el("input", "mc-ti-input");
     input.type = type;
     input.value = value || "";
-    const old = [...host.childNodes];
-    let done = false;
+    let old = [...host.childNodes];
+    let done = false, failed = false;
     const finish = keep => {
       if (done) {
         return;
@@ -1314,6 +1342,7 @@ function hookTaskInfo(win, restorers, solo = null) {
         // (nicht gespeichert: das Feld bleibt mit dem Getippten offen, Enter oder Verlassen versucht es noch einmal)
         job.catch(() => {
           done = false;
+          failed = true;
           if (track && input.isConnected && !editOpen()) {
             editing = entry;
           }
@@ -1325,7 +1354,20 @@ function hookTaskInfo(win, restorers, solo = null) {
       // (erst nach dem Speichern: done ist gesetzt, ein weiteres blur speichert nicht noch einmal)
       refocus();
     };
-    const entry = { input, hashId: tree.currentTask?.hashId, alive: () => !done && input.isConnected, flush: () => finish(true) };
+    const entry = { input, hashId: tree.currentTask?.hashId, alive: () => !done && input.isConnected, flush: () => finish(true),
+      idle: () => failed && !focused(input),
+      suspend: () => {
+        const icon = host.closest(".mc-ti-row")?.dataset.icon;
+        return () => {
+          // (die Zeilen sind neu gebaut, der Titel ist derselbe Platz mit neuem Inhalt)
+          host = icon ? box.querySelector(`.mc-ti-row[data-icon="${icon}"] .mc-ti-value`) : host;
+          if (host) {
+            old = [...host.childNodes];
+            host.replaceChildren(...parts);
+            editing = entry;
+          }
+        };
+      } };
     if (track) {
       leaveNote();
       editing = entry;
@@ -1713,9 +1755,6 @@ function hookTaskInfo(win, restorers, solo = null) {
   noteBar.setAttribute("role", "toolbar");
   noteBar.hidden = true;
   let noteBusy = false;
-  // Notiz nicht gespeichert (Server lehnt ab): { hashId, inner } mit dem zuletzt gespeicherten Inhalt. Daran misst sich,
-  // ob etwas zu speichern ist, sonst gälte das sichtbare Getippte beim nächsten Verlassen als unverändert
-  let noteUnsaved = null;
   const FORMATS = [["bold", "Bold"], ["italic", "Italic"], ["underline", "Underline"],
     ["insertUnorderedList", "Bulleted List"], ["insertOrderedList", "Numbered List"], ["createLink", "Link"]];
   for (const [cmd, label] of FORMATS) {
@@ -1786,7 +1825,8 @@ function hookTaskInfo(win, restorers, solo = null) {
       noteState();
     }
   };
-  const onNoteClick = event => {
+  // (draftShown: von showDraft geöffnet, also ohne Zutun des Nutzers)
+  const onNoteClick = (event, draftShown = false) => {
     const item = tree.currentTask, ndoc = frame.contentDocument;
     if (!item || !ndoc?.body || ndoc.designMode == "on") {
       return;
@@ -1810,10 +1850,7 @@ function hookTaskInfo(win, restorers, solo = null) {
     // lädt deren Notiz in dasselbe Dokument, bevor hier gespeichert wird
     const snapNow = () => ndoc.body ? { inner: ndoc.body.innerHTML, text: ndoc.body.innerText.replace(/\n+$/, ""),
       formatted: !!ndoc.body.querySelector(FORMATTED), image: !!ndoc.body.querySelector("img") } : null;
-    const end = snap => {
-      if (finished || frame.contentDocument != ndoc || !snap) {
-        return;
-      }
+    const close = () => {
       finished = true;
       // (vor dem Speichern lösen, sonst bliebe die eigene Änderung aufgeschoben)
       if (editing?.ndoc == ndoc) {
@@ -1824,12 +1861,28 @@ function hookTaskInfo(win, restorers, solo = null) {
       ndoc.designMode = "off";
       noteBar.hidden = true;
       doc.documentElement.removeAttribute("mc-task-note-edit");
-      const base = noteUnsaved?.hashId == item.hashId ? noteUnsaved.inner : before;
-      if (snap.inner == base) {
+    };
+    const end = snap => {
+      if (finished || frame.contentDocument != ndoc || !snap) {
+        return;
+      }
+      close();
+      // Steht hier das Getippte eines gescheiterten Speicherns, misst sich eine Änderung am Gespeicherten, sonst gälte
+      // es beim nächsten Verlassen als unverändert
+      const prev = NOTE_DRAFTS.get(item.hashId);
+      const retry = !!prev?.failed && before == prev.shown;
+      if (snap.inner == (retry ? prev.base : before)) {
+        if (retry) {
+          NOTE_DRAFTS.delete(item.hashId); // von Hand zurück auf den gespeicherten Stand
+        } else if (prev?.failed) {
+          pending = true; // (unberührt, aber ein gescheitertes Getipptes ist noch zu zeigen)
+        }
         place();
         settle(null);
         return;
       }
+      const draft = { ...snap, shown: snap.inner, base: prev ? prev.base : before, failed: false };
+      NOTE_DRAFTS.set(item.hashId, draft);
       const { text } = snap;
       const html = snap.formatted ? snap.inner : null;
       const job = save(it => {
@@ -1840,16 +1893,18 @@ function hookTaskInfo(win, restorers, solo = null) {
         }
       }, null, { target: item });
       job.then(() => {
-        if (noteUnsaved?.hashId == item.hashId) {
-          noteUnsaved = null;
+        const last = NOTE_DRAFTS.get(item.hashId);
+        if (last == draft) {
+          NOTE_DRAFTS.delete(item.hashId);
+        } else if (last) {
+          last.base = draft.inner; // inzwischen weitergetippt: dies ist jetzt das Gespeicherte
         }
       }, () => {
-        // (wie beim Titel: das Getippte bleibt offen, Verlassen oder Wechsel der Aufgabe versucht es noch einmal)
-        if (noteBar.isConnected && !closing && frame.contentDocument == ndoc && tree.currentTask?.hashId == item.hashId) {
-          noteUnsaved = { hashId: item.hashId, inner: base };
-          if (!editOpen()) {
-            onNoteClick(null);
-          }
+        // (wie beim Titel bleibt das Getippte offen, und Verlassen oder Wechsel der Aufgabe versucht es noch einmal; ist
+        // die Aufgabe nicht mehr zu sehen oder ihr Fenster zu, steht es wieder da, sobald sie gezeigt wird)
+        draft.failed = true;
+        if (NOTE_DRAFTS.get(item.hashId) == draft) {
+          NOTE_VIEWS.forEach(show => show(item.hashId));
         }
       });
       settle(job);
@@ -1860,21 +1915,68 @@ function hookTaskInfo(win, restorers, solo = null) {
     };
     // offen, solange der Text bearbeitbar ist; ein Wechsel der Aufgabe speichert sofort
     editing = { ndoc, hashId: item.hashId, alive: () => !finished && frame.contentDocument == ndoc && ndoc.designMode == "on",
-      flush: () => end(snapNow()) };
+      flush: () => end(snapNow()),
+      idle: () => !noteBusy && (draftShown === true || !!NOTE_DRAFTS.get(item.hashId)?.failed) && !focused(frame),
+      suspend: () => {
+        // (hier unberührt: es gilt der gemerkte Stand, ein anderes Fenster kann ihn schon gespeichert oder geändert haben)
+        const snap = snapNow(), draft = NOTE_DRAFTS.get(item.hashId);
+        if (snap && snap.inner != before && draft?.failed) {
+          Object.assign(draft, snap, { shown: snap.inner });
+        }
+        close();
+        return null; // (wieder eingesetzt von showDraft)
+      } };
     frame.contentWindow.addEventListener("blur", onBlur);
   };
+  // nach dem Neuzeichnen: eine gescheiterte Notiz wieder mit dem Getippten zeigen und offen halten
+  const showDraft = () => {
+    const item = tree.currentTask, ndoc = frame.contentDocument;
+    const draft = item && NOTE_DRAFTS.get(item.hashId);
+    if (!draft?.failed || !ndoc?.body || ndoc.designMode == "on" || !writable(item)) {
+      return;
+    }
+    draft.base = ndoc.body.innerHTML;
+    if (draft.base == draft.inner) {
+      NOTE_DRAFTS.delete(item.hashId); // doch angekommen
+      return;
+    }
+    ndoc.body.replaceChildren(cal.view.textToHtmlDocumentFragment(draft.text, ndoc, draft.formatted ? draft.inner : null));
+    draft.shown = ndoc.body.innerHTML;
+    if (!editOpen()) {
+      onNoteClick(null, true);
+    }
+    sizeNote();
+    place();
+  };
+  const onDraftFailed = hashId => {
+    if (tree.currentTask?.hashId != hashId) {
+      return;
+    }
+    if (editBusy()) {
+      pending = true;
+    } else {
+      reshow();
+    }
+  };
+  NOTE_VIEWS.add(onDraftFailed);
   const noteDoc = () => frame.contentDocument;
+  // (ein Bild hat seine Höhe erst, wenn es geladen ist)
+  const onNoteImage = () => {
+    sizeNote();
+    place();
+  };
   const hookNote = () => {
+    noteDoc()?.addEventListener("load", onNoteImage, true);
     noteDoc()?.addEventListener("click", onNoteClick);
     noteDoc()?.addEventListener("keydown", onNoteKey, true);
   };
   // Notiz nur so hoch wie ihr Text (Thunderbird lässt sie den Rest füllen),
-  // leer ganz weg – die Kopfkarte endet dann mit dem Titel
+  // leer ganz weg – die Kopfkarte endet dann mit dem Titel (ein Bild ohne Text ist nicht leer)
   const sizeNote = () => {
     const body = frame.contentDocument?.body;
-    const text = body?.textContent.trim();
-    doc.documentElement.toggleAttribute("mc-task-note", !!text);
-    if (text) {
+    const filled = !!(body?.textContent.trim() || body?.querySelector("img"));
+    doc.documentElement.toggleAttribute("mc-task-note", filled);
+    if (filled) {
       // (Höhe samt Innenabstand der Karte unten)
       const st = win.getComputedStyle(frame);
       const pad = st.boxSizing == "border-box" ? parseFloat(st.paddingTop) + parseFloat(st.paddingBottom) : 0;
@@ -1958,7 +2060,7 @@ function hookTaskInfo(win, restorers, solo = null) {
         if (parent && parent != item) {
           const scope = askOccurrence(item, "delete");
           if (scope == "occurrence") {
-            await deleteTaskQueued(win, [item], false) ? solo.close() : solo.reshow?.();
+            await deleteTaskQueued(win, [item], false) ? solo.close() : reshow();
           } else if (scope == "series") {
             await deleteTaskQueued(win, [item], true);
           }
@@ -2059,11 +2161,12 @@ function hookTaskInfo(win, restorers, solo = null) {
   });
   const orig = view.onSelect;
   const refresh = () => {
-    if (!editOpen()) {
-      noteUnsaved = null; // (neu gezeichnet: die Notiz zeigt wieder den gespeicherten Stand)
-    }
     try {
       render();
+      const again = resume;
+      resume = null;
+      again?.();
+      showDraft();
       win.requestAnimationFrame(() => {
         sizeNote();
         place();
@@ -2079,10 +2182,12 @@ function hookTaskInfo(win, restorers, solo = null) {
       // nachholen; bei einer anderen Aufgabe zuerst die Eingabe für die alte speichern
       const open = editOpen();
       if (open && open.hashId && tree.currentTask?.hashId == open.hashId) {
-        pending = true;
-        return undefined;
-      }
-      if (open) {
+        if (editBusy()) {
+          pending = true;
+          return undefined;
+        }
+        suspendIdle();
+      } else if (open) {
         try {
           open.flush();
         } catch (e) {
@@ -2103,10 +2208,12 @@ function hookTaskInfo(win, restorers, solo = null) {
   // eigenes Fenster: Abgleich bei offener Eingabe aufschieben (true), nachgeholt über reshow
   if (solo) {
     solo.defer = () => {
-      if (editOpen()) {
+      if (editBusy()) {
         pending = true;
         return true;
       }
+      suspendIdle(); // (der Aufrufer zeichnet gleich neu)
+      pending = false;
       return false;
     };
     // Tippen und gleich schließen (⌘W, roter Knopf): offene Eingabe noch speichern – der
@@ -2135,6 +2242,8 @@ function hookTaskInfo(win, restorers, solo = null) {
       delete win.__mcEditTaskTitle;
     }
     frame.removeEventListener("load", hookNote, true);
+    NOTE_VIEWS.delete(onDraftFailed);
+    noteDoc()?.removeEventListener("load", onNoteImage, true);
     noteDoc()?.removeEventListener("click", onNoteClick);
     noteDoc()?.removeEventListener("keydown", onNoteKey, true);
     noteBar.remove();

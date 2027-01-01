@@ -4800,12 +4800,15 @@ class CardEnhancer {
       // sonst verschwindet sie bei „Weniger Felder“ bis zum Speichern
       const typed = fs => [...fs.querySelectorAll("input, textarea")]
         .some(i => !/^(checkbox|radio|button|hidden)$/.test(i.type || "") && filled(i.value));
+      // ebenso Auswahllisten, deren Wert zählt (nicht die für die Art eines Eintrags: sie steht nie leer)
+      const CHOSEN = { tz: "select", "bday-anniversary": "#month, #day" };
+      const chosen = (id, fs) => !!CHOSEN[id] && [...fs.querySelectorAll(CHOSEN[id])].some(s => filled(s.value));
       const markOptional = ve => {
         const entries = ve.vCardProperties?.entries || [];
         for (const [id, keys] of Object.entries(OPTIONAL)) {
           const fs = ve.querySelector(`#addr-book-edit-${id}`);
           fs?.setAttribute("mc-optional", "");
-          fs?.toggleAttribute("mc-filled", entries.some(e => keys.includes(e.name) && filled(e.value)) || (!!fs && typed(fs)));
+          fs?.toggleAttribute("mc-filled", entries.some(e => keys.includes(e.name) && filled(e.value)) || (!!fs && (typed(fs) || chosen(id, fs))));
         }
       };
       const markNames = n => {

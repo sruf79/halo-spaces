@@ -7,7 +7,6 @@ import { readFileSync } from "node:fs";
 import vm from "node:vm";
 import { lade } from "./lader.mjs";
 import { fenster, el } from "./minidom.mjs";
-import { bekannterFehler } from "./bekannt.mjs";
 
 const quelle = readFileSync(new URL("../../extension/api/implementation.js", import.meta.url), "utf8");
 const von = quelle.indexOf("\n    const hookEditLayout = cw => {");
@@ -122,9 +121,9 @@ test("Kontakt bearbeiten: ist das Formular noch nicht geladen, wird nach dem Lad
   assert.deepEqual(b.gefuellt(), ["note"]);
 });
 
-// Zeitzone und Monat/Tag sind in Thunderbird Auswahllisten (edit/tz.mjs, edit/special-date.mjs); typed() liest nur
-// input und textarea. Gespeichert wird die Wahl trotzdem, sie ist bis dahin nur nicht zu sehen
-bekannterFehler("Kontakt bearbeiten: eine gerade gewählte Zeitzone bleibt nach „Fewer fields“ sichtbar", () => {
+// Zeitzone und Monat/Tag sind in Thunderbird Auswahllisten (edit/tz.mjs, edit/special-date.mjs); die Liste
+// für die Art (Geburtstag, Jahrestag) ist nie leer und zählt nicht
+test("Kontakt bearbeiten: eine gerade gewählte Zeitzone bleibt nach „Fewer fields“ sichtbar", () => {
   const b = bearbeiten([]);
   b.knopf().feuere("click");
   b.g("tz").querySelector("select").value = "Europe/Vienna";
@@ -132,7 +131,7 @@ bekannterFehler("Kontakt bearbeiten: eine gerade gewählte Zeitzone bleibt nach 
   assert.deepEqual(b.gefuellt(), ["tz"]);
 });
 
-bekannterFehler("Kontakt bearbeiten: ein gerade gewählter Geburtstag ohne Jahr bleibt nach „Fewer fields“ sichtbar", () => {
+test("Kontakt bearbeiten: ein gerade gewählter Geburtstag ohne Jahr bleibt nach „Fewer fields“ sichtbar", () => {
   const b = bearbeiten([]);
   b.knopf().feuere("click");
   b.g("bday-anniversary").querySelector("#month").value = "5";

@@ -744,15 +744,7 @@ const PstImport = {
   },
   // dieselbe Ortszeit in der Zone tz als UTC-Zeitpunkt
   wallUtc(day, min, tz) {
-    const guess = Date.UTC(+day.slice(0, 4), +day.slice(4, 6) - 1, +day.slice(6, 8), 0, min);
-    const offset = t => {
-      const p = Object.fromEntries(new Intl.DateTimeFormat("en-US", { timeZone: tz, hourCycle: "h23", year: "numeric", month: "2-digit",
-        day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit" }).formatToParts(new Date(t)).map(x => [x.type, x.value]));
-      return Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour, +p.minute, +p.second) - t;
-    };
-    let t = guess - offset(guess);
-    t = guess - offset(t);
-    return new Date(t);
+    return new Date(zoneInstant(tz, wallDateAt(+day.slice(0, 4), +day.slice(4, 6) - 1, +day.slice(6, 8), 0, min)));
   },
   // Termin als VEVENT. e: { uid, summary, start, end, allDay, location,
   // description, free, recur (siehe recur()), tzid (Zone für Serien) }; ohne

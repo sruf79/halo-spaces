@@ -481,6 +481,8 @@ const PstImport = {
       lquote: "‘", rquote: "’", ldblquote: "“", rdblquote: "”", bullet: "•" };
     // Windows-1252 für 0x80–0x9F (Anführungszeichen, Gedankenstriche, Euro), sonst Latin-1
     const W = "€\u0081‚ƒ„…†‡ˆ‰Š‹Œ\u008dŽ\u008f\u0090‘’“”•–—˜™š›œ\u009džŸ";
+    // Japanisch und Chinesisch (TextDecoder kennt sie nicht unter „windows-<Nummer>“)
+    const CJK = { 932: "shift_jis", 936: "gbk", 950: "big5" };
     const out = [], stack = [];
     let skip = false, off = false, uc = 1, drop = 0, cp = "windows-1252", bytes = [];
     // gesammelte \'xx-Bytes im Zeichensatz der Datei (auch Mehrbyte-Zeichensätze)
@@ -497,6 +499,17 @@ const PstImport = {
       }
       out.push(t);
       bytes = [];
+    };
+    // Endet bytes mit dem ersten Byte eines Zwei-Byte-Zeichens? Das zweite darf in RTF auch als Buchstabe dastehen („\'83A“)
+    const half = () => {
+      if (!/^(shift_jis|gbk|big5|windows-949)$/.test(cp)) {
+        return false;
+      }
+      let open = false;
+      for (const b of bytes) {
+        open = !open && b > 0x80 && b < 0xff && !(cp == "shift_jis" && b >= 0xa0 && b <= 0xdf);
+      }
+      return open;
     };
     const re = /\\([a-zA-Z]+)(-?\d+)? ?|\\'([0-9a-fA-F]{2})|\\([^a-zA-Z'])|([{}])|[\r\n]+|([^\\{}\r\n]+)/g;
     for (let m; (m = re.exec(rtf));) {
@@ -516,7 +529,7 @@ const PstImport = {
         } else if (word == "htmlrtf") {
           off = num !== "0"; // in RTF verpacktes HTML: Teile nur für die RTF-Anzeige auslassen
         } else if (word == "ansicpg" && num) {
-          cp = `windows-${num}`;
+          cp = CJK[num] || `windows-${num}`;
         } else if (word == "uc" && num) {
           uc = Math.max(0, +num);
         } else if (word == "u" && num) {
@@ -538,14 +551,19 @@ const PstImport = {
       } else if (sym) {
         if (sym == "*") {
           skip = true;
+        } else if (!skip && !off && "\\{}".includes(sym) && half()) {
+          bytes.push(sym.charCodeAt(0));
         } else if (!skip && !off) {
           flush();
           out.push(sym == "~" ? " " : sym == "\n" || sym == "\r" ? "\n" : "\\{}".includes(sym) ? sym : "");
         }
       } else if (text && !skip && !off) {
-        flush();
-        const cut = Math.min(drop, text.length);
+        let cut = Math.min(drop, text.length);
         drop -= cut;
+        if (cut < text.length && text.charCodeAt(cut) < 0x80 && half()) {
+          bytes.push(text.charCodeAt(cut++));
+        }
+        flush();
         out.push(text.slice(cut));
       }
     }

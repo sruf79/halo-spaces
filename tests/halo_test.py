@@ -40536,14 +40536,19 @@ x
             out.vorher = measure();
             // später breiterer Inhalt: Schrift an der Wurzel um gut ein Sechstel größer (29em wächst mit)
             const fs = parseFloat(doc.defaultView.getComputedStyle(root).fontSize);
-            root.style.setProperty("font-size", `${Math.round(fs * 1.18)}px`, "important");
+            // (unter Linux setzt das Design die Größe der Wurzel selbst als Benutzer-Stil mit !important, dagegen kommt ein
+            // Inline-Stil nicht an: dort über den Faktor, mit dem auch eine gewählte Schriftgröße wirkt)
+            if (Services.appinfo.OS == "Linux") root.style.setProperty("--mt-font-scale", "1.18");
+            else root.style.setProperty("font-size", `${Math.round(fs * 1.18)}px`, "important");
+            out.schrift = [fs, parseFloat(doc.defaultView.getComputedStyle(root).fontSize)];
             await bis(() => measure().card >= out.vorher.card + 20, "Kachel wächst mit", 3000).catch(() => {}); await ruhig(400);
             out.nachher = measure(); out.win = cw.innerWidth;
             dl.cancelDialog(); await p.catch(() => {}); await ruhig(300);
           } finally { await closeCompose(cw); }
           return out;""")
         v, n = res.get("vorher") or {}, res.get("nachher") or {}
-        ok = (v.get("btns") == 3 and v.get("inside") and n.get("btns") == 3 and n.get("inside") and n.get("textInside")
+        fs = res.get("schrift") or [99, 0]
+        ok = (fs[1] >= fs[0] * 1.1 and v.get("btns") == 3 and v.get("inside") and n.get("btns") == 3 and n.get("inside") and n.get("textInside")
               and n.get("card", 0) >= v.get("card", 999) + 20 and n.get("card", 0) >= n.get("content", 9999) - 1 and n.get("card", 0) <= res.get("win", 0))
         return ok, f"{res}"
     check("Nachfragen: wird der Inhalt einer Rückfrage nach dem Messen breiter, wächst die Kachel mit, Text und Knöpfe bleiben ganz sichtbar (GitHub #45)",

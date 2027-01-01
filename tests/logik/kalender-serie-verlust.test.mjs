@@ -257,6 +257,16 @@ test("Alle folgenden ändern: ein bei offenem Dialog anderswo geänderter späte
   assert.deepEqual(f.k1.termine(), [...VORHER, "3 Kurs neu", "4 Kurs später", "5 Kurs im Saal"]);
 });
 
+test("Alle folgenden ändern: ein anderswo auf den Stand der Serie zurückgesetzter Termin verliert seine alte Änderung, auch mit verschobenem Beginn", async () => {
+  for (const [um, soll] of [[0, ["3 Kurs neu", "4 Kurs neu", "5 Kurs neu"]], [0.5, ["3.5 Kurs neu", "4.5 Kurs neu", "5.5 Kurs neu"]]]) {
+    const f = fenster();
+    f.bearbeite();
+    f.k1.anderswo("serie", w => void w.geaendert.delete(4));
+    await f.speichere(f.k1, um);
+    assert.deepEqual(f.k1.termine(), [...VORHER, ...soll]);
+  }
+});
+
 test("Alle folgenden ändern: ein anderswo hinzugekommener späterer Termin bleibt", async () => {
   const f = fenster();
   f.bearbeite();

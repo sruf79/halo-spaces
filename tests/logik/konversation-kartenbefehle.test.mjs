@@ -5,6 +5,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import vm from "node:vm";
 import { lade } from "./lader.mjs";
+import { bekannterFehler } from "./bekannt.mjs";
 
 function klassen() {
   const s = new Set();
@@ -218,6 +219,14 @@ test("Karte als Spam: Einstufung, Lernen und Ablage nach den Einstellungen des K
   const loeschen = mit({ manualMark: true, manualMarkMode: 1 });
   gleich(loeschen.ordner.ruf[3], ["löschen", [1], false, false, true]);
   assert.deepEqual(loeschen.steht(), [2]);
+});
+
+// Thunderbird löscht dann nicht („If this is in the trash, let's not delete“, nsMsgDBFolder::DetermineActionsForJunkChange);
+// setJunk prüft den Papierkorb nicht, dort löscht deleteMessages endgültig und ohne Rückfrage
+bekannterFehler("Karte als Spam im Papierkorb: bei „Spam löschen“ nur einstufen, nie endgültig löschen", () => {
+  const a = ansicht({ ordner: new Ordner("Papierkorb", { flags: 0x100, spam: { manualMark: true, manualMarkMode: 1 } }) });
+  a.cc.doCommand("cmd_markAsJunk");
+  assert.equal(a.ordner.ruf.filter(([was]) => was == "löschen").length, 0);
 });
 
 test("Karte „Kein Spam“: aus dem Spam-Ordner in den Eingang, sonst nur umstufen; nie löschen", () => {

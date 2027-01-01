@@ -2331,6 +2331,18 @@ test("Später senden: Kopie eines gescheiterten oder gerade laufenden Planens im
     }
   }
 });
+test("Später senden: „immer senden“ beim Onlinegehen mit Haupt- und Mailfenster zugleich – jede Mail höchstens einmal, die überfällige nicht", async () => {
+  const w = await vomNutzer["mit Nachweis"]();
+  fensterSpaet(w);
+  const haupt = w.fenster;
+  fensterDazu(w); // zweites Fenster, eigene Offline-Verwaltung
+  w.SendLater.hookOutbox(w.fenster, []);
+  for (const f of [haupt, w.fenster]) {
+    f.MailOfflineMgr.offlineManager.goOnline(true, true, true);
+  }
+  await pause();
+  assert.deepEqual([w.raus.sort(), w.postausgang.mails], [["frei@x", "spaeter@x"], [w.mail]]);
+});
 test("Später senden: der Abbau gibt Thunderbirds Offline-Verwaltung unverändert zurück, auch die später eingerichtete", async () => {
   const w = await vomNutzer["mit Nachweis"]();
   const verwaltung = fensterSpaet(w);
@@ -2499,6 +2511,34 @@ for (const typ of ["none", "imap"]) {
     });
   }
 }
+
+test("Später senden, Bearbeiten: Entwurf aus einer früheren Fassung offen, seine Mail zurückgehalten im Postausgang, der Entwurf verschwindet am Server – kein Hinweis, solange das Fenster offen ist; danach einer, und die Mail bleibt erhalten", async () => {
+  const w = await altGeoeffnet("imap");
+  w.entwuerfe.mails.length = 0;
+  await w.SendLater.check(true);
+  assert.deepEqual([w.hinweise, w.postausgang.mails], [[], [w.mail]]);
+  w.win.closed = true;
+  for (let i = 0; i < 2; i++) {
+    await w.SendLater.check(true);
+    w.sende();
+  }
+  assert.deepEqual([w.raus, w.hinweise, w.postausgang.mails], [[], [IM_POSTAUSGANG], [w.mail]]);
+});
+test("Später senden, Bearbeiten: Entwurf aus einer früheren Fassung abgelöst, während Thunderbird den Postausgang gerade sendet – nichts anfassen; gesendet: der Merker fällt weg, kein Hinweis", async () => {
+  const w = await kurzUeberfaellig["frühere Fassung mit Nachweis"]();
+  await neuGestartet(w);
+  w.dienst.laeuft = true;
+  const plan = { at: Date.now() - STUNDE, old: { id: "alt@x", folder: "entwuerfe", imap: true } };
+  await w.SendLater.dropOld(plan);
+  assert.deepEqual([w.postausgang.mails, plan.old], [[w.mail], null]);
+  // gesendet: der Merker findet nichts mehr und fällt weg
+  w.postausgang.mails.length = w.entwuerfe.mails.length = 0;
+  w.dienst.laeuft = false;
+  w.erreichbar = true;
+  await w.SendLater.check(true);
+  await w.SendLater.check(true);
+  assert.deepEqual([w.SendLater.jobs.size, w.hinweise], [0, []]);
+});
 
 // Auftragsdatei beim Sperren nach der Neuinstallation nicht lesbar: nachgelesen wird sie in derselben Sitzung oder erst
 // nach einem Neustart, gesperrt ist der Auftrag in beiden Fällen; neu Geplantes nicht

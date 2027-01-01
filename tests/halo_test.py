@@ -39671,6 +39671,55 @@ Neu
         return ok, f"{res}"
     check("Aufgaben: Kartenliste mit Glasrand und Schattenkante – nur gescrollt (26 px, weichgezeichnet), ganz oben nichts, kein Sprung", task_list_glass_edge, results)
 
+    def task_list_one_card_rebuilt():
+        # Ändert sich eine Aufgabe, baut die Liste nur deren Karte neu: gezählt über alle Aufbauten (__mcBuilt) und an den
+        # Karten selbst (alle übrigen sind noch dieselben Elemente); die gescrollte Liste bleibt stehen
+        res = m.js(CAL_CHECK_JS + r"""
+          await groesse(1500, 900, 400);
+          const c = testCalendar();
+          const { CalTodo } = ChromeUtils.importESModule("resource:///modules/CalTodo.sys.mjs");
+          const ids = [];
+          for (let i = 1; i <= 20; i++) { const t = new CalTodo(); t.title = "Halo Einzeln " + i; t.calendar = c; ids.push((await c.addItem(t)).id); }
+          const out = {};
+          const list = d.getElementById("mcTaskCards");
+          try {
+            tm.openTab("tasks", {}); await ruhig(1200);
+            Services.prefs.clearUserPref("extensions.mailcards.taskView");
+            const karten = () => [...list.querySelectorAll(":scope > .mc-tc[data-index]")];
+            const karte = id => karten().find(k => k.__mcTask?.id == id);
+            await bis(() => ids.every(karte), "Karten", 6000);
+            await ruhig(400);
+            list.scrollTop = 60; await ruhig(200);
+            // (jeder Aufbau schreibt seine Zahl, ein zweiter Aufbau ohne Änderung überschriebe sie sonst mit 0)
+            let gebaut = list.__mcBuilt, summe = 0;
+            Object.defineProperty(list, "__mcBuilt", { configurable: true, get: () => gebaut, set: n => { gebaut = n; summe += n; } });
+            const messen = async (id, aendern, fertig) => {
+              const vorher = new Map(karten().map(k => [k.__mcTask.id, k]));
+              const oben = list.scrollTop;
+              summe = 0;
+              const alt = await c.getItem(id), neu = alt.clone();
+              aendern(neu);
+              await c.modifyItem(neu, alt);
+              await bis(() => fertig(karte(id)), "Karte erneuert", 6000); await ruhig(400);
+              const nachher = new Map(karten().map(k => [k.__mcTask.id, k]));
+              return { summe, neu: ids.filter(x => nachher.has(x) && nachher.get(x) != vorher.get(x)).length,
+                       fehlen: ids.filter(x => x != id && !nachher.has(x)).length, steht: list.scrollTop == oben };
+            };
+            out.anzahl = karten().length;
+            out.halb = await messen(ids[9], t => { t.percentComplete = 50; }, k => k?.dataset.step == "50");
+            out.fertig = await messen(ids[11], t => { t.isCompleted = true; }, k => !k || k.hasAttribute("data-completed"));
+          } finally {
+            if (Object.getOwnPropertyDescriptor(list, "__mcBuilt")?.set) { const n = list.__mcBuilt; delete list.__mcBuilt; list.__mcBuilt = n; }
+            for (const id of ids) { try { await c.deleteItem(await c.getItem(id)); } catch {} }
+            for (const t of [...tm.tabInfo].slice(1)) tm.closeTab(t);
+          }
+          return out;""")
+        h, f = res.get("halb") or {}, res.get("fertig") or {}
+        ok = (res.get("anzahl", 0) >= 20 and h.get("summe") == 1 and h.get("neu") == 1 and h.get("fehlen") == 0 and h.get("steht")
+              and f.get("summe", 9) <= 1 and f.get("neu", 9) <= 1 and f.get("fehlen") == 0)
+        return ok, f"{res}"
+    check("Aufgaben: Ändern oder Erledigen einer Aufgabe baut in der Kartenliste nur ihre Karte neu, die übrigen und die Scrollstelle bleiben", task_list_one_card_rebuilt, results)
+
     def task_board_completed():
         # Rückschritt: mit der Standardliste „Open“ (eigener Filter mcTasks-all, nur offene) blieb die Spalte
         # „Completed“ der Kanban-Ansicht leer und zeigte „0“; jetzt bringt die Kanban-Ansicht die Erledigten mit,

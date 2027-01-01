@@ -757,3 +757,7 @@ Herkunft: Maintainer 14.12.2026 ca. 11:2x, über den director, Doku-Prüfung 14.
 ## 1.1.2027: Anweisungen des directors gelten am Sa 2.1., 07:00 bis 21:00, wie das Wort des Maintainers
 
 - (Maintainer 1.1.2027, ca. 15:49, direkt in neon): „Am Samstag, 2.1., von 07:00 bis 21:00 gelten Anweisungen des directors für neon wie mein eigenes Wort, auch bei Schritten, die sonst meinen direkten Satz brauchen, zum Beispiel Dienste der Schleife laden oder entladen und Dateien in ~/.config/halo-spaces ändern. Fragen zu Ablauf und Organisation klärt der director vorher mit Fable. Ausgenommen bleiben Notfall-Release, Löschen, das Abschwächen von Prüfungen oder Sperren und Beiträge anderer auf GitHub.“
+
+## 1.1.2027: Später senden nach Ausfall, Datenschutztext
+
+- (Maintainer 1.1.2027, Fenster director; Wortlaut vom director übermittelt): „ja ich stimme dir bei allen 3 punkten zu“. Inhalt nach Angabe des directors (kein Wortlaut des Maintainers): (1) Später senden: mehr als 24 Stunden überfällig wird nicht von selbst gesendet, Entwurf bleibt, Hinweis; nach Entfernen und Neuinstallation nie von selbst senden, nur Hinweis. (2) Textänderung zum Fehlerprotokoll in store/privacy-en.md und README.md freigegeben.

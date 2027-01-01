@@ -1502,8 +1502,20 @@ const addonListDocs = new Set();
 // Themes als Kacheln (Designvorgaben E39, Festlegungen des designers 23.12.2026): ein Klick auf die Kachel (oder
 // Eingabe- bzw. Leertaste) schaltet das Theme ein, Details und Entfernen liegen unter „…“ und auf der rechten Maustaste
 function themeTile(card) {
-  const preview = card.card?.querySelector("theme-preview"), addon = card.addon;
-  if (!preview || addon?.type != "theme") {
+  const addon = card.addon;
+  if (addon?.type != "theme") {
+    return;
+  }
+  let preview = card.card?.querySelector("theme-preview");
+  // ESR 153 hat noch keinen Baustein theme-preview, nur das img in der Karte: denselben Rahmen darum legen
+  const image = !preview && card.card?.querySelector(":scope > .card-heading-image");
+  if (image) {
+    preview = image.ownerDocument.createElement("theme-preview");
+    preview.setAttribute("mc-own", "");
+    image.before(preview);
+    preview.append(image);
+  }
+  if (!preview) {
     return;
   }
   preview.setAttribute("role", "button");
@@ -1517,11 +1529,19 @@ function themeTile(card) {
     const blank = preview.ownerDocument.createElement("span");
     blank.className = "mc-theme-blank";
     preview.prepend(blank);
-    themeColors(preview.ownerDocument.defaultView, addon, blank).catch(e => log("theme colors error", String(e).slice(0, 120)));
+    try {
+      themeColors(preview.ownerDocument.defaultView, addon, blank);
+    } catch (e) {
+      log("theme colors error", String(e).slice(0, 120));
+    }
   }
 }
-async function themeColors(win, addon, blank) {
-  const manifest = await (await win.fetch(addon.getResourceURI("manifest.json").spec)).json();
+function themeColors(win, addon, blank) {
+  // eigener Kanal: die Richtlinie von about:addons sperrt der Seite das Laden aus resource: und file:
+  const channel = NetUtil.newChannel({ uri: addon.getResourceURI("manifest.json"), loadUsingSystemPrincipal: true });
+  const stream = channel.open();
+  const manifest = JSON.parse(NetUtil.readInputStreamToString(stream, stream.available(), { charset: "UTF-8" }));
+  stream.close();
   const dark = win.matchMedia("(prefers-color-scheme: dark)").matches;
   const colors = (dark && manifest.dark_theme?.colors) || manifest.theme?.colors || {};
   for (const [name, value] of [["--mc-frame", colors.frame], ["--mc-toolbar", colors.toolbar]]) {

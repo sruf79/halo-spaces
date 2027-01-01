@@ -2819,7 +2819,7 @@ const SendLater = {
       return false; // gewollt: die nächste Runde wieder
     }
   },
-  // dasselbe für alle überfälligen und gesperrten Aufträge, unabhängig von ihrem Entwurf, und für überfällige Entwürfe
+  // dasselbe für alle überfälligen, gesperrten und geänderten (alter Text) Aufträge, unabhängig von ihrem Entwurf, und für überfällige Entwürfe
   // aus früheren Fassungen
   async recallOld() {
     try {
@@ -2829,7 +2829,7 @@ const SendLater = {
     }
   },
   async recallOldJobs() {
-    const old = [...(await this.loadJobs()).values()].filter(j => !j.copy && (j.held || this.tooLate(j.at)));
+    const old = [...(await this.loadJobs()).values()].filter(j => !j.copy && (j.held || j.stale || this.tooLate(j.at)));
     const outbox = old.length ? this.outbox() : null;
     const db = outbox && await this.folderDb(outbox, false);
     if (!db || !this.ready(db).length) {

@@ -5,7 +5,6 @@ import assert from "node:assert/strict";
 import vm from "node:vm";
 import { lade } from "./lader.mjs";
 import { fenster, el } from "./minidom.mjs";
-import { bekannterFehler } from "./bekannt.mjs";
 
 class Tag {
   constructor(y, m, d) { this.js = new Date(y, m, d); this.isDate = true; }
@@ -112,7 +111,7 @@ test("Today-Pane: selbst gewählter Termin bleibt gewählt, wenn ein Netzkalende
   assert.equal(s.gewaehlt(), "Konzert");
 });
 
-bekannterFehler("Today-Pane: Termin angeklickt, während der Monat noch lädt – er bleibt gewählt", async () => {
+test("Today-Pane: Termin angeklickt, während der Monat noch lädt – er bleibt gewählt", async () => {
   const s = aufbau({ termine: TERMINE });
   s.laden(); // die ersten Kalender sind da, ein langsamer fehlt noch
   s.klicke("Konzert");
@@ -120,7 +119,7 @@ bekannterFehler("Today-Pane: Termin angeklickt, während der Monat noch lädt �
   assert.equal(s.gewaehlt(), "Konzert");
 });
 
-bekannterFehler("Today-Pane: gleich nach „Heute“ einen Termin angeklickt – er bleibt gewählt", async () => {
+test("Today-Pane: gleich nach „Heute“ einen Termin angeklickt – er bleibt gewählt", async () => {
   const s = aufbau({ termine: TERMINE });
   s.K.agendaToday.call(s.selbst, s.win);
   s.laden();

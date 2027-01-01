@@ -2432,7 +2432,13 @@ class EnhancerKalender {
       // (gebrochene Scrollwege unter Windows/Linux: auf zwei Stellen)
       agenda.scrollTop = Math.max(0, Math.round(to * 100) / 100);
     };
-    agenda.__mcScrollToAnchor = () => {
+    // Inzwischen selbst einen Termin gewählt (Klick, Taste): der bleibt gewählt, auch wenn das Laden erst danach
+    // fertig wird – sonst träfen Entf und „Delete“ im Kontextmenü einen anderen Termin
+    const chosen = () => !pinned && !!agenda.selectedRow;
+    agenda.__mcScrollToAnchor = (later = false) => {
+      if (later && chosen()) {
+        return;
+      }
       pinned = true;
       scrollToAnchor(true);
     };
@@ -2600,6 +2606,9 @@ class EnhancerKalender {
       } else {
         await this.ensureInitialized();
       }
+      if (chosen()) {
+        return;
+      }
       const row = this.__mcAtEnd ? null : anchorRow();
       this.selectedIndex = row ? Math.max(0, this.rows.indexOf(row)) : this.__mcAtEnd ? Math.max(0, this.rows.length - 1) : 0;
       scrollToAnchor(true);
@@ -2676,10 +2685,10 @@ class EnhancerKalender {
       if (agenda) {
         delete agenda.__mcAtEnd;
       }
-      const top = () => (agenda.__mcScrollToAnchor ? agenda.__mcScrollToAnchor() : (agenda.scrollTop = 0));
+      const top = later => (agenda.__mcScrollToAnchor ? agenda.__mcScrollToAnchor(later) : (agenda.scrollTop = 0));
       if (agenda) {
-        top();
-        w.setTimeout(top, 150);
+        top(false);
+        w.setTimeout(() => top(true), 150);
       }
     } catch (e) {
       log("agenda today error", String(e).slice(0, 160));

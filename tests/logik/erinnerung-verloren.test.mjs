@@ -175,7 +175,7 @@ test("Mail erinnern, Zeiten über die Zeitumstellung: eine echte Stunde, morgen 
 });
 
 // save() behält nur die letzten 500 Einträge, verschoben werden alle
-bekannterFehler("Mail erinnern: 501 Mails auf einmal, jede nach „Remind Me“ gelegte Mail hat ihren Eintrag", async () => {
+test("Mail erinnern: 501 Mails auf einmal, jede nach „Remind Me“ gelegte Mail hat ihren Eintrag", async () => {
   const { Remind, liste } = mail(ZEHN);
   const posteingang = { URI: "imap://x/INBOX" }, ziel = { URI: "imap://x/Remind Me" };
   Remind.folderFor = async () => ziel;
@@ -190,7 +190,7 @@ bekannterFehler("Mail erinnern: 501 Mails auf einmal, jede nach „Remind Me“ 
 });
 
 // der Ordner liegt auf dem Server, der Eintrag nur in diesem Profil: auf dem zweiten Rechner gibt es keinen
-bekannterFehler("Mail erinnern: Mail liegt ohne Eintrag in „Remind Me“, die Wahl einer Zeit wirkt oder wird als gescheitert gemeldet", async () => {
+test("Mail erinnern: Mail liegt ohne Eintrag in „Remind Me“, die Wahl einer Zeit wirkt oder wird als gescheitert gemeldet", async () => {
   const { Remind, liste } = mail(ZEHN);
   const ziel = { URI: "imap://x/Remind Me" };
   Remind.folderFor = async () => ziel;

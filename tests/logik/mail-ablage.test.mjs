@@ -88,7 +88,7 @@ test("Kopie im Postausgang löschen: bis sie weg ist; bleibt sie nicht weg, fals
   assert.equal(versuche, 20);
 });
 
-test("Erinnerungen: kaputte oder fremde Einstellung zählt als leer, höchstens 500 bleiben", () => {
+test("Erinnerungen: kaputte oder fremde Einstellung zählt als leer, auch mehr als 500 bleiben alle", () => {
   const { l, o } = hol("Remind");
   const PREF = vm.runInContext("REMIND_PREF", l.context);
   l.prefs.set(PREF, "{}");
@@ -96,8 +96,7 @@ test("Erinnerungen: kaputte oder fremde Einstellung zählt als leer, höchstens 
   l.prefs.set(PREF, "kaputt");
   assert.equal(o.list().length, 0);
   o.save(Array.from({ length: 510 }, (_, i) => ({ id: i })));
-  assert.equal(o.list().length, 500);
-  assert.equal(o.list()[0].id, 10);
+  assert.deepEqual([o.list().length, o.list()[0].id], [510, 0]);
 });
 
 // Verfassen-Fenster als Attrappe

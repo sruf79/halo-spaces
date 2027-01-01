@@ -310,12 +310,14 @@ test("Ordnerliste Outbox: das Alter zählt je Mail, Fehlschlag und liegende Mail
 test("Ordnerliste: „On My Mac“ gilt als leer, wenn nur im Postausgang Mails liegen", () => {
   const { CardEnhancer, context } = lade();
   context.Ci.nsMsgFolderFlags.Queue = 0x800;
+  context.Ci.nsMsgFolderFlags.Trash = 0x100;
   const ich = Object.assign(Object.create(CardEnhancer.prototype), {
     isSearchFolder: () => false, isStarredFolder: () => false, isScheduledFolder: () => false,
   });
   const ordner = (mails, flags = 0, hasSubFolders = false) => ({ flags, hasSubFolders, getTotalMessages: () => mails });
-  const Q = 0x800;
-  assert.equal(ich.localIsEmpty({ subFolders: [ordner(0), ordner(2, Q)] }), true);
+  const Q = 0x800, T = 0x100;
+  assert.equal(ich.localIsEmpty({ subFolders: [ordner(0, T), ordner(2, Q)] }), true);
+  assert.equal(ich.localIsEmpty({ subFolders: [ordner(0), ordner(2, Q)] }), false, "eigener Ordner zählt auch leer");
   assert.equal(ich.localIsEmpty({ subFolders: [ordner(1), ordner(2, Q)] }), false);
   assert.equal(ich.localIsEmpty({ subFolders: [ordner(2, Q, true)] }), false);
 });

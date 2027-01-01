@@ -35,11 +35,11 @@ test("„On My Mac“: nur leere Standardordner blendet aus; Mails, Unterordner 
   assert.equal(lokal(PAPIERKORB, AUSGANG, { name: "halo.spaces starred", mails: 1 }), false, "echter Ordner mit demselben Namen");
 });
 
-bekannterFehler("„On My Mac“: ein eben angelegter, noch leerer eigener Ordner bleibt sichtbar (heute: samt „On My Mac“ weg, nichts lässt sich hineinlegen)", () => {
+test("„On My Mac“: ein eben angelegter, noch leerer eigener Ordner bleibt sichtbar", () => {
   assert.equal(lokal(PAPIERKORB, AUSGANG, { name: "Projekte" }), false);
 });
 
-bekannterFehler("„On My Mac“: eine gespeicherte Suche ohne Treffer bleibt sichtbar", () => {
+test("„On My Mac“: eine gespeicherte Suche ohne Treffer bleibt sichtbar", () => {
   assert.equal(lokal(PAPIERKORB, AUSGANG, { name: "Rechnungen", flags: F.Virtual }), false);
 });
 
@@ -116,16 +116,18 @@ test("Ordner ziehen: verschwindet beim Ablegen ein anderer Ordner als der oberst
   assert.equal(l.neu(), 1);
 });
 
-bekannterFehler("Ordner ziehen: verschwindet beim Ablegen der oberste Ordner, bleibt die neue Folge trotzdem gespeichert", () => {
+test("Ordner ziehen: verschwindet beim Ablegen der oberste Ordner, bleibt die neue Folge trotzdem gespeichert", () => {
   const l = ordnerliste();
   l.legeVor("C", "B"); // A, C, B
   l.ordner.delete("k1/A");
   l.weiter();
+  assert.deepEqual(l.plaetze(), ["B=300", "C=200"]);
   assert.equal(l.store.get(PREF), "k1");
+  assert.equal(l.neu(), 1);
 });
 
 // (k9 = gelöschtes Konto, dessen Schlüssel noch in der Einstellung steht; Thunderbird wirft dann bei getIncomingServer)
-bekannterFehler("Ordner zurücksetzen: geht auch, wenn ein früher umsortiertes Konto inzwischen gelöscht ist", () => {
+test("Ordner zurücksetzen: geht auch, wenn ein früher umsortiertes Konto inzwischen gelöscht ist", () => {
   const l = ordnerliste({
     prefs: { [PREF]: "k9,k1" },
     server: key => {

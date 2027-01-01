@@ -1,10 +1,9 @@
-// Protokoll ohne „Detailed log“: Was heute noch lesbar hineingerät (Adressen, Ordner, Pfade mit Benutzernamen), je Fall
-// ein bekannter Fehler; dazu normale Tests, dass gewöhnliche Meldungen zur Fehlersuche brauchbar bleiben. Adressen mit
-// Umlaut-Endung oder ohne Punkt hält protokoll-datei.test.mjs fest. Alle Namen und Adressen sind erfunden.
+// Protokoll ohne „Detailed log“: keine Adressen, Ordner und Pfade mit Benutzernamen;
+// dazu normale Tests, dass gewöhnliche Meldungen zur Fehlersuche brauchbar bleiben. Adressen mit
+// Umlaut-Endung oder ohne Punkt prüft protokoll-datei.test.mjs. Alle Namen und Adressen sind erfunden.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { lade } from "./lader.mjs";
-import { bekannterFehler } from "./bekannt.mjs";
 
 const { logLine } = lade();
 const text = (...teile) => logLine(teile, false).replace(/^\S+ /, "").trimEnd();
@@ -23,7 +22,7 @@ const LESBAR = [
   ["Adresse mit IP-Adresse in eckigen Klammern", "anna@[192.0.2.5]", ["anna", "192.0.2.5"]],
   ["Adresse mit Namen in Anführungszeichen", '"Anna Muster"@example.com', ["Anna", "Muster", "example.com"]],
   ["Adresse mit %40 außerhalb einer Ordneradresse", "anna%40example.com", ["anna", "example.com"]],
-  ["Adresse mit Apostroph (Anfang bleibt stehen)", "obrian'muster@example.com", ["obrian", "muster"]],
+  ["Adresse mit Apostroph", "obrian'muster@example.com", ["obrian", "muster"]],
   ["Ordneradresse mit Apostroph im Ordnernamen", "imap://u@h/INBOX/Anna's%20Scheidung", ["Anna", "Scheidung"]],
   ["Ordneradresse mit Apostroph im Benutzernamen", "imap://o'brien%40example.com@imap.example.com/INBOX/Kunde%20Huber", ["brien", "Kunde", "Huber"]],
   ["Webadresse mit Angaben hinter dem Fragezeichen", "https://example.com/start?u=anna&t=123", ["anna", "t=123"]],
@@ -36,7 +35,7 @@ const LESBAR = [
   ["Pfad unter Windows mit Leerzeichen", "C:\\Users\\Anna Muster\\AppData\\Roaming\\x.json", ["Anna", "Muster"]],
 ];
 for (const [fall, wert, privat] of LESBAR) {
-  bekannterFehler(`Protokoll ohne „Detailed log“: ${fall} bleibt lesbar`, () => {
+  test(`Protokoll ohne „Detailed log“: ${fall} wird gekürzt`, () => {
     ohne(text("probe", wert), "probe", ...privat);
   });
 }
@@ -133,7 +132,7 @@ for (const [stelle, aufruf, kennung, privat, bleibt] of STELLEN) {
       assert.ok(zeilen[0].includes(b), `„${b}“ fehlt: ${zeilen[0]}`);
     }
   });
-  bekannterFehler(`Protokoll ohne „Detailed log“: ${stelle} bleibt lesbar`, async () => {
+  test(`Protokoll ohne „Detailed log“: ${stelle} steht nicht darin`, async () => {
     ohne((await aufruf())[0], kennung, ...privat);
   });
 }
@@ -151,8 +150,7 @@ test("Protokoll ohne „Detailed log“: gewöhnliche Meldungen bleiben unverän
   assert.equal(text("patched", { attempt: 1, rows: null, folder: null }), 'patched {"attempt":1,"rows":null,"folder":null}');
 });
 
-// kein Datenschutzfall, aber dieselbe Zeile Code: „funktion@moz-extension://…/datei.js“ gilt heute als Mailadresse
-bekannterFehler("Protokoll ohne „Detailed log“: die Stapelzeile eines Fehlers wird als Adresse gekürzt, Funktion und Datei fehlen", () => {
+test("Protokoll ohne „Detailed log“: die Stapelzeile eines Fehlers nennt Funktion, Datei und Zeile", () => {
   for (const ort of [
     "hookPane@moz-extension://0f1e2d3c-1111-4222-8333-444455556666/api/mailliste.js:728:11",
     "patch/<@moz-extension://0f1e2d3c-1111-4222-8333-444455556666/api/implementation.js:45:13",
@@ -175,4 +173,45 @@ test("Protokoll mit „Detailed log“: nichts davon wird gekürzt", () => {
   for (const [, wert] of LESBAR) {
     assert.ok(logLine(["probe", wert], true).endsWith(` probe ${wert}\n`), wert);
   }
+});
+
+test("Protokoll ohne „Detailed log“: nach einem Pfad oder einer Adresse bleibt der Fehlertext", () => {
+  const faelle = {
+    "Could not move `/Users/anna/a b.json' to `/Users/anna/Hans' Scheidung.pst': Zugriff verweigert": "Could not move `<pfad>' to `<pfad>': Zugriff verweigert",
+    "x@jar:file:///Users/anna/Profil 1/halo.xpi!/api/mail.js:12:3": "x@jar:<pfad>!/api/mail.js:12:3",
+    "mailbox:///Users/anna/Mail/Local Folders/Kunde?number=1": "<pfad>",
+    "Pfad:/Users/anna/x": "Pfad:<pfad>",
+    "https://anna:geheim@example.com/a/b.png": "https://example.com/a/b.png",
+    "https://cal.example.com/dav/anna%40example.com/home": "https://cal.example.com/dav/<adresse>/home",
+    "https://cal.example.com/dav/anna%2540example.com/": "https://cal.example.com/dav/<adresse>/",
+    "abgeschnitten anna@": "abgeschnitten <adresse>",
+    "Server anna@localhost:143 antwortet nicht": "Server <adresse>:143 antwortet nicht",
+  };
+  for (const [roh, soll] of Object.entries(faelle)) {
+    assert.equal(text(roh), soll);
+  }
+  assert.equal(text({ p: "C:\\Users\\Anna Muster\\x", q: "\\\\server\\anna\\x", n: 1 }), '{"p":"<pfad>","q":"<pfad>","n":1}');
+  assert.equal(text({ von: '"Anna Muster"@example.com', n: 1 }), '{"von":"<adresse>","n":1}');
+});
+
+test("Protokoll ohne „Detailed log“: auch sehr lange Meldungen kürzt logLine ohne Hänger", () => {
+  const t0 = performance.now();
+  for (const stueck of ["a", "a/", "/a", "'", "/a/b' ", '"', "a%4", "x:", "\\a"]) {
+    text(stueck.repeat(20000));
+  }
+  const ms = performance.now() - t0;
+  assert.ok(ms < 5000, `${Math.round(ms)} ms`);
+});
+
+// Die Muster suchen bei jedem Apostroph bis zum Ende der Zeile: 200 000 Zeichen dauerten sonst über 20 Sekunden
+test("Protokoll ohne „Detailed log“: sehr lange Teile mit vielen Apostrophen werden gekappt, ohne dass ein Stück Adresse stehen bleibt", () => {
+  const start = Date.now();
+  const lang = logLine(["a'".repeat(100000)], false);
+  assert.ok(Date.now() - start < 2000, `${Date.now() - start} ms`);
+  assert.ok(lang.length < 4200, `${lang.length} Zeichen`);
+  // die Grenze liegt mitten im Namen vor dem „@“
+  const geteilt = logLine(["x ".repeat(1995) + "max.mustermann@firma.example danach"], false);
+  assert.ok(!/max|muster|firma/.test(geteilt), geteilt.slice(-60));
+  assert.match(logLine(["y ".repeat(1900) + "Ende"], false), /Ende/);
+  assert.ok(logLine(["z".repeat(9000)], true).length > 9000); // ausführlich bleibt alles
 });

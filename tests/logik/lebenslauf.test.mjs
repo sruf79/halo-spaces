@@ -7,7 +7,6 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import vm from "node:vm";
 import { lade } from "./lader.mjs";
-import { bekannterFehler } from "./bekannt.mjs";
 
 const ID = "mail-cards@sebastian.local";
 const H = "extensions.mailcards.";
@@ -116,7 +115,7 @@ test("Lebenslauf: aus, ein, aus: abweichende Werte des Nutzers kommen auch beim 
   }
 });
 
-// Wert des Nutzers, der dem von halo.spaces gleicht: einmal aus (Vorbedingung, grün) und zweimal aus (Fehler)
+// Wert des Nutzers, der dem von halo.spaces gleicht: einmal aus und zweimal aus
 const GLEICH = { "calendar.item.promptDelete": false };
 function ausUndEin(runden) {
   let profil = { ...GLEICH };
@@ -131,9 +130,8 @@ function ausUndEin(runden) {
 test("Lebenslauf: nach der Erstinstallation abgeschaltet bleibt ein Wert des Nutzers, der dem von halo.spaces gleicht", () => {
   assert.deepEqual(ausUndEin(1), GLEICH);
 });
-// holdUserPrefs(firstInstall): beim Wiedereinschalten ist es keine Erstinstallation mehr, der gleiche Wert gilt dann als
-// von halo.spaces gesetzt und wird beim nächsten Abschalten gelöscht
-bekannterFehler("Lebenslauf: aus, ein, aus löscht einen Wert des Nutzers, der dem von halo.spaces gleicht", () => {
+// beim Wiedereinschalten ist es keine Erstinstallation mehr; der gleiche Wert gehört trotzdem dem Nutzer
+test("Lebenslauf: aus, ein, aus behält einen Wert des Nutzers, der dem von halo.spaces gleicht", () => {
   assert.deepEqual(ausUndEin(2), GLEICH);
 });
 
@@ -161,9 +159,7 @@ test("Lebenslauf: Entfernen löscht alle eigenen Einstellungen und lässt fremde
   assert.deepEqual(nur(s.profil(), EIGENE), EIGENE);
   assert.equal(s.prefs.get("mail.fremd"), 7);
 });
-// searchApplied schaltet die Indizierung ein, ohne den Wert des Nutzers zu merken; cleanupAfterUninstall stellt nur die
-// Trefferliste zurück
-bekannterFehler("Lebenslauf: vor halo.spaces abgeschaltete Suchindizierung ist nach dem Entfernen wieder aus", () => {
+test("Lebenslauf: vor halo.spaces abgeschaltete Suchindizierung ist nach dem Entfernen wieder aus", () => {
   const s = sitzung({ [INDEX]: false });
   s.einschalten();
   s.entfernen();
@@ -310,9 +306,71 @@ test("Lebenslauf: endet Thunderbird mitten im Zurücklegen, kommt jede erinnerte
   assert.deepEqual(verschoben, ["a@x", "b@x"]);
   assert.equal(mitteilungen.filter(id => id == "b@x").length, 1);
 });
-// Remind.check speichert Erledigtes erst nach dem ganzen Durchgang: die schon zurückgelegte Mail gilt nach dem Neustart
-// als verschwunden und meldet sich nach zehn Minuten ein zweites Mal
-bekannterFehler("Lebenslauf: endet Thunderbird mitten im Zurücklegen, meldet sich die schon zurückgelegte Mail nicht noch einmal", async () => {
+test("Lebenslauf: endet Thunderbird mitten im Zurücklegen, meldet sich die schon zurückgelegte Mail nicht noch einmal", async () => {
   const { mitteilungen } = await neustartBeimErinnern();
   assert.equal(mitteilungen.filter(id => id == "a@x").length, 1);
+});
+
+// Detailspalte der Aufgaben mit offenem Feld „Ort“: die Knoten sind Attrappen, das Feld hängt an der Spalte (remove)
+function aufgabeMitOffenemOrt(getippt) {
+  const { context } = lade();
+  const neu = () => new context.Cu.Attrappe();
+  const zeilen = new Map(), gespeichert = [];
+  let spalteDa = true, feld = null;
+  const knoten = tag => {
+    const k = neu();
+    k.childNodes = [];
+    k.querySelector = sel => {
+      if (!zeilen.has(sel)) {
+        const z = knoten("div");
+        z.klick = null;
+        z.addEventListener = (art, fn) => art == "click" && (z.klick = fn);
+        zeilen.set(sel, z);
+      }
+      return zeilen.get(sel);
+    };
+    k.remove = () => k.id == "mcTaskInfo" && (spalteDa = false);
+    if (tag == "input") {
+      Object.defineProperty(k, "isConnected", { get: () => spalteDa });
+      feld = k;
+    }
+    return k;
+  };
+  const aufgabe = ort => ({
+    id: "t1", hashId: "t1", title: "Milch", ort, priority: 0, privacy: "PUBLIC", entryDate: null, dueDate: null,
+    isCompleted: false, recurrenceInfo: null, calendar: { id: "k", name: "K", getProperty: () => null, getItem: async () => aufgabe("") },
+    getProperty: n => (n == "LOCATION" ? ort : null), setProperty(n, v) { if (n == "LOCATION") this.ort = v; },
+    deleteProperty() {}, getCategories: () => [], getAlarms: () => [], getAttachments: () => [],
+    clone() { return aufgabe(this.ort); },
+  });
+  const tree = knoten("tree"), teile = { "calendar-task-tree": tree };
+  tree.currentTask = aufgabe("");
+  for (const id of ["calendar-task-details-description-wrapper", "calendar-task-details-description"]) {
+    teile[id] = knoten("div");
+  }
+  const win = neu();
+  win.document = neu();
+  win.document.getElementById = id => teile[id] || null;
+  win.document.createElementNS = (ns, tag) => knoten(tag);
+  win.taskDetailsView = { onSelect() {} };
+  win.doTransaction = async (art, item) => gespeichert.push([art, item.ort]);
+  const restorers = [];
+  context.__info = { win, restorers };
+  vm.runInContext("hookTaskInfo(__info.win, __info.restorers)", context);
+  zeilen.get('.mc-ti-row[data-icon="location"]').klick({ target: { closest: () => null } });
+  feld.value = getippt;
+  return { gespeichert, abbauen: () => restorers.splice(0).forEach(fn => fn()), spalteDa: () => spalteDa };
+}
+test("Lebenslauf: Abschalten mitten im Tippen speichert die offene Eingabe der Aufgabe genau einmal", async () => {
+  const s = aufgabeMitOffenemOrt("Wien");
+  s.abbauen();
+  await new Promise(r => setImmediate(r));
+  assert.equal(s.spalteDa(), false);
+  assert.deepEqual(s.gespeichert, [["modify", "Wien"]]);
+});
+test("Lebenslauf: Abschalten mit offenem, unverändertem Feld speichert nichts", async () => {
+  const s = aufgabeMitOffenemOrt("");
+  s.abbauen();
+  await new Promise(r => setImmediate(r));
+  assert.deepEqual(s.gespeichert, []);
 });

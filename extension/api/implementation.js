@@ -816,6 +816,11 @@ function syncCalendarDefaults() {
 // halo.spaces steht. Ein gemerkter Wert gleich dem von halo.spaces gilt als keiner: so stellten ältere
 // Fassungen um, ohne sich etwas zu merken (sonst bliebe z. B. Löschen ohne Rückfrage nach dem Entfernen)
 const SAVED_USER_PREFS = "extensions.mailcards.savedUserPrefs";
+// gesetzt vom Abschalten bis zum nächsten Einschalten: was jetzt im Profil steht, hat der Nutzer so gewollt
+const USER_PREFS_RESTORED = "extensions.mailcards.userPrefsRestored";
+// Wert der Suchindizierung vor halo.spaces, nur wenn der Nutzer sie abgeschaltet hatte (zurück beim Entfernen)
+const INDEXER_PREF = "mailnews.database.global.indexer.enabled";
+const INDEXER_WAS_OFF = "extensions.mailcards.indexerWasOff";
 const HALO_FIXED_PREFS = { ...CAL_FIXED_PREFS, [LISTVIEW_PREF]: 0, [PANE_PREF]: 2, [TITLEBAR_PREF]: true };
 // nach dem Zurückstellen stellt halo.spaces nichts mehr um (die Beobachter laufen bis zum Abschalten weiter)
 let userPrefsReleased = false;
@@ -861,17 +866,21 @@ function restoreUserPrefs() {
     }
   }
   Services.prefs.clearUserPref(SAVED_USER_PREFS);
+  Services.prefs.setBoolPref(USER_PREFS_RESTORED, true);
 }
 // beim Start (und nach einem Test) wieder umstellen; steht dabei schon der Wert von halo.spaces da (von einer älteren
 // Fassung umgestellt), wird „keiner gesetzt“ gemerkt, sonst gäbe es beim Abschalten nichts zurückzustellen;
-// nur bei echter Erstinstallation (noch keine halo-Einstellung im Profil) gilt ein gleicher Wert als Wert des Nutzers
+// nur bei echter Erstinstallation (noch keine halo-Einstellung im Profil) und beim Wiedereinschalten nach dem
+// Zurückstellen gilt ein gleicher Wert als Wert des Nutzers
 function holdUserPrefs(firstInstall = false) {
   userPrefsReleased = false;
+  const behalten = firstInstall || Services.prefs.getBoolPref(USER_PREFS_RESTORED, false);
   for (const [name, soll] of Object.entries(HALO_FIXED_PREFS)) {
     try {
-      if (Services.prefs.prefHasUserValue(name) && fixedPrefValue(name, soll) === soll) rememberUserPref(name, firstInstall);
+      if (Services.prefs.prefHasUserValue(name) && fixedPrefValue(name, soll) === soll) rememberUserPref(name, behalten);
     } catch {} // gewollt: Wert anderen Typs, stellt die Angleichung gleich danach um und merkt ihn dabei
   }
+  Services.prefs.clearUserPref(USER_PREFS_RESTORED);
 }
 
 // Senden wie Apple Mail (kein Fenster „Nachricht wird gesendet“, Mail geht im Hintergrund hinaus) nur als Vorgabe:
@@ -2519,7 +2528,10 @@ class CardEnhancer {
       // Allgemein) – einmalig, wer es danach abschaltet, behält das
       ["searchApplied", () => {
         if (!Services.prefs.getBoolPref("extensions.mailcards.searchApplied", false)) {
-          Services.prefs.setBoolPref("mailnews.database.global.indexer.enabled", true);
+          if (Services.prefs.prefHasUserValue(INDEXER_PREF) && !Services.prefs.getBoolPref(INDEXER_PREF, true)) {
+            Services.prefs.setBoolPref(INDEXER_WAS_OFF, true);
+          }
+          Services.prefs.setBoolPref(INDEXER_PREF, true);
           Services.prefs.setBoolPref("gloda.show_as_list_by_default", true);
           Services.prefs.setBoolPref("extensions.mailcards.searchApplied", true);
         }

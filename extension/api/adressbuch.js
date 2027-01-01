@@ -88,6 +88,10 @@ function cleanupAfterUninstall() {
   }
   if (applied("searchApplied")) {
     reset("gloda.show_as_list_by_default", true);
+    // (vor halo.spaces abgeschaltete Suchindizierung wieder aus)
+    if (applied("indexerWasOff")) {
+      Services.prefs.setBoolPref(INDEXER_PREF, false);
+    }
   }
   if (applied("toolbarApplied")) {
     reset("toolbar.unifiedtoolbar.buttonstyle", 2);

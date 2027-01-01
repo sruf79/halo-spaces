@@ -5702,12 +5702,19 @@ class CardEnhancer {
           return;
         }
         const until = Date.now() + 8000;
+        // eine zweite angeklickte Mail löst die erste ab
+        w.clearTimeout(w.__mcSelectLater);
         const tryIt = () => {
           const a3 = w.document.getElementById("tabmail")?.currentAbout3Pane;
           let idx = -1;
           try {
             // erst in den Treffern der neuen Suche: solange der Index antwortet, steht noch die vorige Ansicht da
             const ready = this.isSearchFolder(a3?.gFolder) && this.searchRun?.stage != "index";
+            // jede neue Suche beginnt ohne Auswahl: ist schon eine da, hat der Nutzer selbst gewählt, und dabei bleibt es
+            // (sonst träfe sein nächstes „Löschen“ eine andere Mail)
+            if (ready && a3.threadTree?.selectedIndex >= 0) {
+              return;
+            }
             idx = ready && a3.gDBView ? a3.gDBView.findIndexOfMsgHdr(hdr, true) : -1;
           } catch {} // gewollt: Suche läuft noch, später erneut
           if (idx >= 0 && a3.threadTree) {
@@ -5716,10 +5723,10 @@ class CardEnhancer {
             return;
           }
           if (Date.now() < until) {
-            w.setTimeout(tryIt, 200);
+            w.__mcSelectLater = w.setTimeout(tryIt, 200);
           }
         };
-        w.setTimeout(tryIt, 200);
+        w.__mcSelectLater = w.setTimeout(tryIt, 200);
       };
       const render = (card, mails) => {
         const old = d.getElementById("mcRecentMail");

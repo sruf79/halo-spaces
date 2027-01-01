@@ -1685,9 +1685,14 @@ class EnhancerMailkarten {
         } else {
           a3.displayFolder(folder.URI);
         }
-        // frisch angelegt: die Ordnerliste hat die Zeile evtl. erst gleich
+        // frisch angelegt: die Ordnerliste hat die Zeile evtl. erst gleich (nur solange hier noch gesucht wird; ohne
+        // Text zählen die Kapseln, sonst öffnete sich der Suchordner nach dem Leeren wieder)
         if (!this.isSearchFolder(a3.gFolder)) {
-          top.setTimeout(() => this.mailSearchTerm == term && a3.displayFolder(folder.URI), 300);
+          top.setTimeout(() => {
+            if (this.mailSearchTerm == term && (term || this.mailSearchFilters.length) && this.ownsSearch(a3)) {
+              a3.displayFolder(folder.URI);
+            }
+          }, 300);
         }
       }
       this.clearSearchSelection(a3);

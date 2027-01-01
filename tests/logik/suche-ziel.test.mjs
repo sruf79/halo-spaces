@@ -5,7 +5,6 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import vm from "node:vm";
 import { lade } from "./lader.mjs";
-import { bekannterFehler } from "./bekannt.mjs";
 
 const QUELLE = readFileSync(new URL("../../extension/api/implementation.js", import.meta.url), "utf8");
 
@@ -172,7 +171,7 @@ test("Kontakt, „Recent Mail“: gewählt wird genau die angeklickte Mail, nich
   assert.equal(ohne.zeit.offen(), 0); // nach 8 s wird nicht weiter gewartet
 });
 
-bekannterFehler("Kontakt, „Recent Mail“: wählt der Nutzer inzwischen selbst eine andere Mail, springt die Auswahl nicht mehr weg", () => {
+test("Kontakt, „Recent Mail“: wählt der Nutzer inzwischen selbst eine andere Mail, springt die Auswahl nicht mehr weg", () => {
   const k = kontaktmail();
   k.diese.searchRun.stage = "body";
   k.treffer.push("andere");
@@ -182,6 +181,21 @@ bekannterFehler("Kontakt, „Recent Mail“: wählt der Nutzer inzwischen selbst
   k.treffer.push("ziel");
   k.zeit.vor(1000);
   assert.equal(k.gewaehlt(), "andere");
+});
+
+test("Kontakt, „Recent Mail“: zwei Mails kurz nacheinander angeklickt – gewählt wird die zweite, die erste nie", () => {
+  const k = kontaktmail();
+  k.diese.searchRun.stage = "body";
+  k.selectLater({ hdr: "erste" });
+  k.zeit.vor(100);
+  k.selectLater({ hdr: "zweite" });
+  k.treffer.push("erste");
+  k.zeit.vor(500);
+  assert.equal(k.gewaehlt(), undefined);
+  k.treffer.push("zweite");
+  k.zeit.vor(200);
+  assert.equal(k.gewaehlt(), "zweite");
+  assert.equal(k.zeit.offen(), 0);
 });
 
 // ---- erste Suche überhaupt: die Zeile des frisch angelegten Suchordners fehlt noch ----
@@ -214,7 +228,7 @@ test("Erste Suche mit Text: nach dem Leeren innerhalb von 300 ms bleibt der Ordn
   }
 });
 
-bekannterFehler("Erste Suche nur mit Kapsel: nach dem Leeren innerhalb von 300 ms öffnet sich der Suchordner nicht wieder", () => {
+test("Erste Suche nur mit Kapsel: nach dem Leeren innerhalb von 300 ms öffnet sich der Suchordner nicht wieder", () => {
   const s = ersteSuche("");
   s.e.endSearch({}, s.a3);
   s.zeit.vor(300);

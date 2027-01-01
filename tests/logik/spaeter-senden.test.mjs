@@ -2128,6 +2128,85 @@ test("Später senden: planmäßig Abgelegtes wird nur gemerkt, bis es aus dem Po
   assert.deepEqual([w.postausgang.mails.length, w.mail.flags, w.mail.getStringProperty("haloRecall")], [1, 0, ""]);
 });
 
+// „Senden“ von Hand (Thunderbirds SendUnsentMessages im Hauptfenster, auch nach „online gehen und senden“) nimmt auch
+// Zurückgehaltenes mit: eine schon gesendete Mail, die sich noch nicht löschen lässt, ginge damit ein zweites Mal hinaus
+const vonHand = async fest => {
+  const w = await vomNutzer["mit Nachweis"]();
+  await w.SendLater.check(true);
+  gesendetBleibtLiegen(w);
+  const loesche = w.postausgang.deleteMessages;
+  w.postausgang.deleteMessages = () => {};
+  await pause();
+  assert.equal(w.postausgang.mails.length, 1);
+  w.raus.length = 0;
+  if (!fest) {
+    w.postausgang.deleteMessages = loesche;
+  }
+  const lege = (id, flags) => {
+    const h = w.postausgang.lege(id, FERTIG);
+    h.flags = flags;
+    h.andFlags = f => { h.flags &= f; };
+    h.orFlags = f => { h.flags |= f; };
+    return h;
+  };
+  lege("spaeter@x", 0x800); // vom Nutzer selbst mit „Später senden“ abgelegt
+  lege("frei@x", 0);
+  w.original = 0;
+  w.online = [];
+  // wie Thunderbird: alles, auch Zurückgehaltenes
+  const alles = () => {
+    w.original++;
+    for (const h of [...w.postausgang.mails]) {
+      w.raus.push(h.messageId);
+      w.postausgang.mails.splice(w.postausgang.mails.indexOf(h), 1);
+    }
+  };
+  w.fenster = { SendUnsentMessages: alles, MailOfflineMgr: { offlineManager: {
+    inProgress: false,
+    synchronizeForOffline: (...a) => w.online.push(["sync", ...a]),
+    goOnline: (senden, ...rest) => { w.online.push([senden, ...rest]); w.context.Services.io.offline = false; if (senden) { alles(); } },
+  } } };
+  w.tb = { ...w.fenster, manager: w.fenster.MailOfflineMgr.offlineManager };
+  w.abbau = [];
+  w.SendLater.hookOutbox(w.fenster, w.abbau);
+  w.SendLater.hookOutbox(w.fenster, w.abbau); // ein zweiter Durchlauf hängt nichts doppelt ein
+  return w;
+};
+for (const weg of ["Befehl", "online gehen"]) {
+  const sende = async w => {
+    if (weg == "Befehl") {
+      w.fenster.SendUnsentMessages();
+    } else {
+      w.context.Services.io.offline = true;
+      w.fenster.MailOfflineMgr.offlineManager.goOnline(true, false, null);
+    }
+    await pause();
+  };
+  test(`Später senden: „Senden“ im Postausgang von Hand (${weg}), eine schon gesendete Mail lässt sich dort nicht löschen – sie geht nicht noch einmal hinaus, alles andere schon`, async () => {
+    const w = await vonHand(true);
+    await sende(w);
+    assert.deepEqual([w.raus.sort(), w.postausgang.mails.map(h => h.messageId), w.original], [["frei@x", "spaeter@x"], ["alt@x"], 0]);
+  });
+  test(`Später senden: „Senden“ im Postausgang von Hand (${weg}), die schon gesendete Mail lässt sich wieder löschen – weg, der Rest geht über Thunderbirds eigenen Weg hinaus`, async () => {
+    const w = await vonHand(false);
+    await sende(w);
+    assert.deepEqual([w.raus.sort(), w.postausgang.mails.length, w.original], [["frei@x", "spaeter@x"], 0, 1]);
+  });
+}
+test("Später senden: „Senden“ von Hand ohne liegengebliebene Mail bleibt Thunderbirds eigener Weg, sofort und unverändert; der Abbau gibt beides zurück", async () => {
+  const w = await vonHand(true);
+  w.context.Services.prefs.setStringPref("extensions.mailcards.sendLaterSent", "[]");
+  w.fenster.SendUnsentMessages();
+  assert.equal(w.original, 1); // ohne Warten
+  const m = w.fenster.MailOfflineMgr.offlineManager;
+  m.goOnline(true, true, null);
+  m.goOnline(false, true, null);
+  m.synchronizeForOffline(1, 2);
+  assert.deepEqual([w.online, m.inProgress, w.original], [[[true, true, null], [false, true, null], ["sync", 1, 2]], false, 2]);
+  w.abbau.forEach(f => f());
+  assert.ok(w.fenster.SendUnsentMessages === w.tb.SendUnsentMessages && w.fenster.MailOfflineMgr.offlineManager === w.tb.manager);
+});
+
 // Auftragsdatei beim Sperren nach der Neuinstallation nicht lesbar: nachgelesen wird sie in derselben Sitzung oder erst
 // nach einem Neustart, gesperrt ist der Auftrag in beiden Fällen; neu Geplantes nicht
 for (const neustart of [false, true]) {

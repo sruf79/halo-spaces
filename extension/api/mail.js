@@ -2460,6 +2460,77 @@ const SendLater = {
       }
     }
   },
+  // schon gesendete Mails, die noch im Postausgang liegen (Löschen gescheitert)
+  stuckSent() {
+    try {
+      const sent = new Set(this.sentBefore());
+      return sent.size ? [...this.outbox().msgDatabase.enumerateMessages()].filter(h => sent.has(h.messageId) && h.getStringProperty("haloRecall")) : [];
+    } catch (e) {
+      log("send later sent copy error", e);
+      return [];
+    }
+  },
+  // „Senden“ von Hand im Hauptfenster (SendUnsentMessages): Thunderbird nimmt dabei auch Zurückgehaltenes mit, eine schon
+  // gesendete, noch nicht gelöschte Mail ginge ein zweites Mal hinaus. Zuerst aufräumen; bleibt sie liegen, geht alles
+  // andere im Hintergrund hinaus (das übergeht „Queued“). Nach „online gehen und senden“ sendet Thunderbird ohne diese
+  // Funktion, deshalb auch dort
+  hookOutbox(win, restorers) {
+    const original = win.SendUnsentMessages;
+    const offline = win.MailOfflineMgr;
+    if (typeof original != "function" || original.__mcSendLater) {
+      return;
+    }
+    const send = () => {
+      if (!this.sentBefore().length) {
+        original.call(win);
+        return;
+      }
+      this.sendByHand(() => original.call(win)).catch(e => log("send later outbox error", e));
+    };
+    send.__mcSendLater = true;
+    win.SendUnsentMessages = send;
+    const manager = offline?.offlineManager;
+    const wrapped = manager && new Proxy({}, {
+      get: (_, key) => {
+        if (key == "goOnline") {
+          return (sendUnsent, ...rest) => {
+            const own = sendUnsent && this.stuckSent().length > 0;
+            manager.goOnline(sendUnsent && !own, ...rest);
+            if (own) {
+              send();
+            }
+          };
+        }
+        const value = manager[key];
+        return typeof value == "function" ? value.bind(manager) : value;
+      },
+    });
+    if (wrapped) {
+      offline.offlineManager = wrapped;
+    }
+    restorers.push(() => {
+      if (win.SendUnsentMessages === send) {
+        win.SendUnsentMessages = original;
+      }
+      if (wrapped && offline.offlineManager === wrapped) {
+        offline.offlineManager = manager;
+      }
+    });
+  },
+  async sendByHand(original) {
+    await this.clearSent().catch(e => log("send later sent copy error", e));
+    const stuck = this.stuckSent().map(h => h.messageKey);
+    if (!stuck.length || this.sending()) {
+      original();
+      return;
+    }
+    for (const h of [...this.outbox().msgDatabase.enumerateMessages()]) {
+      if (!stuck.includes(h.messageKey) && h.flags & Ci.nsMsgMessageFlags.Queued) {
+        h.andFlags(~Ci.nsMsgMessageFlags.Queued >>> 0);
+      }
+    }
+    sendOutboxInBackground();
+  },
   // im Postausgang zurückhalten: das Senden im Hintergrund übergeht sie
   holdBack(hdr, from = "1") {
     try {

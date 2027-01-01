@@ -3345,6 +3345,9 @@ def maillist_checks(m, results):
           box.append(tf.content.cloneNode(true), te.content.cloneNode(true));
           dl.append(box);
           const imap = box.querySelector("#imap"), pop = box.querySelector("#pop3");
+          // wie Thunderbird selbst: die Wahl setzt den Kreis und die Klasse der Karte zusammen
+          const wahl = imap.querySelector("input");
+          wahl.checked = true;
           imap.classList.add("selected");
           const karten = [...box.querySelectorAll("account-hub-radio-card-large")];
           karten[0]?.setAttribute("aria-checked", "true");
@@ -3357,6 +3360,8 @@ def maillist_checks(m, results):
             gewaehlt: { bg: cs(imap).backgroundColor, radius: cs(imap).borderTopLeftRadius, rand: cs(imap).borderTopWidth, ring: cs(imap).boxShadow, titel: cs(imap.querySelector(".config-title")).backgroundColor },
             frei: { bg: cs(pop).backgroundColor, radius: cs(pop).borderTopLeftRadius, ring: cs(pop).boxShadow },
             server: sel ? { rand: cs(sel).borderTopWidth, radius: cs(sel).borderTopLeftRadius } : null,
+            titelband: [...box.querySelectorAll(".form-selection .config-header")].map(h => cs(h).backgroundColor),
+            kreis: { punkt: cs(wahl, "::before").boxShadow, form: cs(wahl, "::before").transform, rand: cs(wahl).borderTopColor },
             karten: karten.map(k => { const l = lab(k); return l ? { bg: cs(l).backgroundColor, radius: cs(l).borderTopLeftRadius, rand: cs(l).borderTopWidth, ring: cs(l).boxShadow } : null; }) };
           box.remove();
           return out;
@@ -3369,6 +3374,10 @@ def maillist_checks(m, results):
               and g["titel"] in ("rgba(0, 0, 0, 0)", "transparent")
               and fr["bg"] == ctl and fr["radius"] == "12px" and acc not in fr["ring"]
               and (sv is None or (sv["rand"] == "0px" and sv["radius"] == "12px"))
+              # Titel „Incoming“ usw. ohne blaues Band; der Kreis der gewählten Karte trägt einen Punkt in der Systemfarbe
+              and all(b in ("rgba(0, 0, 0, 0)", "transparent") for b in res["titelband"])
+              and (bool(res["titelband"]) or res.get("haupt", 0) < 162)
+              and acc in res["kreis"]["punkt"] and res["kreis"]["form"] in ("none", "matrix(1, 0, 0, 1, 0, 0)") and res["kreis"]["rand"] == acc
               # (Exchange-Karten fehlen nur vor Thunderbird 162: ESR 153.9 hat eine leere Vorlage und keinen Baustein
               # account-hub-radio-card-large.mjs, 162 und 163 haben beides; ab 162 sind fehlende Karten rot)
               and ((res.get("ohneKarten") and ka == [] and 0 < res.get("haupt", 0) < 162)

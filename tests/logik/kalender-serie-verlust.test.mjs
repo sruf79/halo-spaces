@@ -4,7 +4,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { lade } from "./lader.mjs";
-import { bekannterFehler } from "./bekannt.mjs";
 
 class Zeit {
   constructor(t) { Object.assign(this, { t, isDate: false, timezone: "UTC" }); }
@@ -29,7 +28,11 @@ class Regel {
     return tage;
   }
 }
-const entfallen = t => ({ isNegative: true, date: new Zeit(t), clone: () => entfallen(t) });
+const entfallen = t => ({ isNegative: true, date: new Zeit(t), clone() { return entfallen(this.date.t); } });
+const zusatz = t => ({ isNegative: false, date: new Zeit(t), clone() { return zusatz(this.date.t); },
+  getOccurrences(start, von, bis) { return this.date.t >= von.t && this.date.t < bis.t ? [this.date.clone()] : []; } });
+// geänderter Einzeltermin, wie getExceptionFor ihn liefert
+const einzeln = (t, title) => ({ recurrenceId: new Zeit(t), title, icalString: title, clone: () => einzeln(t, title) });
 // geaendert: ursprünglicher Platz → Titel des geänderten Einzeltermins
 class Wiederholung {
   constructor(items, geaendert = new Map()) { Object.assign(this, { items, geaendert }); }
@@ -37,6 +40,8 @@ class Wiederholung {
   getRecurrenceItems() { return this.items; }
   setRecurrenceItems(items) { this.items = items; }
   getExceptionIds() { return [...this.geaendert.keys()].map(t => new Zeit(t)); }
+  getExceptionFor(id) { return this.geaendert.has(id.t) ? einzeln(id.t, this.geaendert.get(id.t)) : null; }
+  modifyException(ex) { this.geaendert.set(ex.recurrenceId.t, ex.title); }
   removeExceptionFor(id) { this.geaendert.delete(id.t); }
   getOccurrenceDates(von, bis) {
     const weg = new Set(this.items.filter(i => i.isNegative).map(i => i.date.t));
@@ -82,14 +87,17 @@ class Kalender {
 // Serie mit sechs Terminen: Tag 1 und 4 geändert, Tag 2 gelöscht; gewählt ist der Termin an Tag ab
 function fenster({ ab = 3, antwort = 2 } = {}) {
   const { context: ctx, hookFollowingOccurrences } = lade();
-  const cal = { createDuration: d => ({ "-PT1S": -0.001, "-P1D": -1 })[d], getUUID: () => "neu",
+  const cal = { dtz: { UTC: "UTC" }, createDuration: d => ({ "-PT1S": -0.001, "-P1D": -1 })[d], getUUID: () => "neu",
     acl: { isCalendarWritable: () => true, userCanModifyItem: () => true },
     item: { findWindow: () => null }, window: { promptDeleteItems: () => true } };
   class CalModifyTransaction {
-    constructor(item, ziel, alt) { Object.assign(this, { item, ziel, alt }); }
+    constructor(item, ziel, alt) { Object.assign(this, { was: "modify", item, ziel, alt }); }
+  }
+  class CalDeleteTransaction {
+    constructor(item, ziel) { Object.assign(this, { was: "delete", item, ziel }); }
   }
   ctx.Ci = { calIRecurrenceRule: Regel, calISchedulingSupport: class {} };
-  ctx.ChromeUtils.importESModule = name => (String(name).includes("calUtils") ? { cal } : { CalModifyTransaction });
+  ctx.ChromeUtils.importESModule = name => (String(name).includes("calUtils") ? { cal } : { CalModifyTransaction, CalDeleteTransaction });
   ctx.askOccurrenceFollowing = () => antwort;
   const f = { k1: new Kalender("k1"), k2: new Kalender("k2"), stoerung: 0, schritte: [], thunderbird: [], tail: null, onSave: null };
   f.k1.schreibe(new Termin({ id: "serie", title: "Kurs", startDate: new Zeit(0), endDate: new Zeit(0.1),
@@ -97,6 +105,11 @@ function fenster({ ab = 3, antwort = 2 } = {}) {
   // wie Thunderbird: im neuen Kalender anlegen, dann im alten löschen
   const fuehreAus = async (was, item, ziel, alt) => {
     f.schritte.push(was);
+    if (was == "delete") {
+      ziel.pruefe(item);
+      ziel.stand.delete(item.id);
+      return;
+    }
     if (was == "modify") {
       alt.calendar.pruefe(alt);
       if (f.stoerung-- > 0) {
@@ -112,7 +125,7 @@ function fenster({ ab = 3, antwort = 2 } = {}) {
     calendarViewController: { deleteOccurrences: (items, ganze) => void f.thunderbird.push(ganze ? "ganze Serie" : "nur dieses") },
     openEventDialog: (item, c, art, onSave) => Object.assign(f, { tail: item, onSave }),
     doTransaction: fuehreAus,
-    startBatchTransaction: () => void (win.gCalBatchTransaction = { commit: t => fuehreAus("modify", t.item, t.ziel, t.alt) }),
+    startBatchTransaction: () => void (win.gCalBatchTransaction = { commit: t => fuehreAus(t.was, t.item, t.ziel, t.alt) }),
     endBatchTransaction: () => void (win.gCalBatchTransaction = null) };
   hookFollowingOccurrences(win, []);
   const parent = f.k1.stand.get("serie").clone();
@@ -122,8 +135,9 @@ function fenster({ ab = 3, antwort = 2 } = {}) {
     await new Promise(r => setTimeout(r, 0));
   };
   f.bearbeite = () => win.modifyEventWithDialog(occ);
-  f.speichere = (ziel = f.k1) => {
+  f.speichere = (ziel = f.k1, verschoben = 0) => {
     const neu = f.tail.clone();
+    neu.startDate.addDuration(verschoben);
     neu.title = "Kurs neu";
     return f.onSave(neu, ziel, null, null);
   };
@@ -180,8 +194,8 @@ test("Alle folgenden in einen anderen Kalender: scheitert der Umzug des alten Te
 });
 
 // Der neue Teil stammt vom Stand beim Öffnen des Dialogs, gekürzt wird der frische: was dazwischen an späteren
-// Terminen geschah, steht danach in keinem der beiden Teile
-bekannterFehler("Alle folgenden ändern: ein bei offenem Dialog anderswo gelöschter späterer Termin kommt nicht wieder", async () => {
+// Terminen geschah, übernimmt withChangesElsewhere in den neuen Teil
+test("Alle folgenden ändern: ein bei offenem Dialog anderswo gelöschter späterer Termin kommt nicht wieder", async () => {
   const f = fenster();
   f.bearbeite();
   f.k1.anderswo("serie", w => w.items.push(entfallen(5)));
@@ -189,7 +203,7 @@ bekannterFehler("Alle folgenden ändern: ein bei offenem Dialog anderswo gelösc
   assert.deepEqual(f.k1.termine(), [...VORHER, "3 Kurs neu", "4 Kurs später"]);
 });
 
-bekannterFehler("Alle folgenden ändern: ein bei offenem Dialog anderswo geänderter späterer Termin behält seine Änderung", async () => {
+test("Alle folgenden ändern: ein bei offenem Dialog anderswo geänderter späterer Termin behält seine Änderung", async () => {
   const f = fenster();
   f.bearbeite();
   f.k1.anderswo("serie", w => w.geaendert.set(5, "Kurs im Saal"));
@@ -197,21 +211,54 @@ bekannterFehler("Alle folgenden ändern: ein bei offenem Dialog anderswo geände
   assert.deepEqual(f.k1.termine(), [...VORHER, "3 Kurs neu", "4 Kurs später", "5 Kurs im Saal"]);
 });
 
-// Ohne früheren Termin liefert die frische Serie keinen vorderen Teil; currentHead nimmt dann den alten Stand, den
-// der Kalender ablehnt (richtig wäre: die ganze alte Serie löschen)
+test("Alle folgenden ändern: ein anderswo hinzugekommener späterer Termin bleibt", async () => {
+  const f = fenster();
+  f.bearbeite();
+  f.k1.anderswo("serie", w => w.items.push(zusatz(8)));
+  await f.speichere();
+  assert.deepEqual(f.k1.termine(), [...VORHER, ...NACHHER, "8 Kurs neu"]);
+});
+
+test("Alle folgenden ändern: mit verschobenem Beginn entfällt der anderswo gelöschte Termin an seinem neuen Platz", async () => {
+  const f = fenster();
+  f.bearbeite();
+  f.k1.anderswo("serie", w => w.items.push(entfallen(5)));
+  await f.speichere(f.k1, 0.5);
+  assert.deepEqual(f.k1.termine(), [...VORHER, "3.5 Kurs neu", "4.5 Kurs neu"]);
+});
+
+test("Alle folgenden ändern: der gewählte Termin bleibt, auch wenn er inzwischen anderswo gelöscht wurde", async () => {
+  const f = fenster();
+  f.bearbeite();
+  f.k1.anderswo("serie", w => w.items.push(entfallen(3)));
+  await f.speichere();
+  assert.deepEqual(f.k1.termine(), [...VORHER, ...NACHHER]);
+});
+
+// Ohne früheren Termin liefert die frische Serie keinen vorderen Teil: die ganze alte Serie wird gelöscht
 const ohneFruehere = w => {
   w.geaendert.delete(1);
   w.items.push(entfallen(0), entfallen(1));
 };
-bekannterFehler("Alle folgenden löschen: sind die früheren Termine inzwischen anderswo gelöscht, bleibt nichts stehen", async () => {
+test("Alle folgenden löschen: sind die früheren Termine inzwischen anderswo gelöscht, bleibt nichts stehen", async () => {
   const f = fenster();
   f.k1.anderswo("serie", ohneFruehere);
   await f.loesche();
   assert.ok(f.k1.termine().length == 0 || f.thunderbird.includes("ganze Serie"));
 });
 
-// Nach gescheitertem Kürzen gilt der neue Teil als angelegt; erneutes Speichern ändert nur ihn, die alte Serie läuft weiter
-bekannterFehler("Alle folgenden ändern: scheiterte das Kürzen einmal, holt erneutes Speichern es nach (sonst steht alles doppelt)", async () => {
+test("Alle folgenden ändern: sind die früheren Termine inzwischen anderswo gelöscht, bleibt nur der neue Teil", async () => {
+  for (const ziel of ["k1", "k2"]) {
+    const f = fenster();
+    f.bearbeite();
+    f.k1.anderswo("serie", ohneFruehere);
+    await f.speichere(f[ziel]);
+    assert.deepEqual([...f.k1.termine(), ...f.k2.termine()], NACHHER, ziel);
+  }
+});
+
+// Nach gescheitertem Kürzen ist der neue Teil schon angelegt; erneutes Speichern ändert ihn und kürzt die alte Serie
+test("Alle folgenden ändern: scheiterte das Kürzen einmal, holt erneutes Speichern es nach (sonst steht alles doppelt)", async () => {
   const f = fenster();
   f.stoerung = 1;
   f.bearbeite();

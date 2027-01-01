@@ -4439,15 +4439,93 @@ function splitSeries(parent, rid) {
 // Stand lehnt der Kalender das Kürzen ab, und die alte Serie liefe neben der neuen weiter.
 // Scheitert das Nachlesen, wird mit dem bekannten Stand gekürzt (wie bei einer nicht mehr gefundenen Serie):
 // sonst wäre der neue Teil schon angelegt und die alte Serie liefe ungekürzt weiter
+// head ist null, wenn die Serie inzwischen nur noch aus Terminen ab rid besteht (die früheren wurden anderswo
+// gelöscht): dann bleibt kein vorderer Teil, und die alte Serie wird gelöscht statt gekürzt
 async function currentHead(parent, rid, split) {
-  let head = null, now = null;
   try {
-    now = await parent.calendar.getItem(parent.id);
-    head = now && splitSeries(now, rid)?.head;
+    const now = await parent.calendar.getItem(parent.id);
+    const fresh = now && splitSeries(now, rid);
+    if (fresh) {
+      return { head: fresh.head, old: now };
+    }
+    if (now?.startDate) {
+      // inzwischen ohne Wiederholung: ein einzelner früherer Termin bleibt, wie er ist
+      return { head: !now.recurrenceInfo && now.startDate.compare(rid) < 0 ? now.clone() : null, old: now };
+    }
   } catch (e) {
     log("series reread error", String(e).slice(0, 160));
   }
-  return head ? { head, old: now } : { head: split.head, old: parent };
+  return { head: split.head, old: parent };
+}
+
+// Neuer Teil item (aus dem Dialog, entstanden aus tail) samt dem, was seit dem Öffnen des Dialogs anderswo an
+// Terminen ab rid geschah: gelöschte, zusätzliche und einzeln geänderte Termine. Verglichen wird die Serie beim
+// Öffnen (parent) mit der im Kalender. Hat der Nutzer den Beginn verschoben, wandern die Plätze mit, wie bei
+// Thunderbirds onStartDateChange. Der gewählte Termin selbst bleibt, wie der Nutzer ihn gerade speichert, auch
+// wenn er anderswo gelöscht oder geändert wurde. Mehrfach anwendbar (erneutes Speichern); scheitert es, gilt item unverändert
+async function withChangesElsewhere(item, parent, tail, rid) {
+  if (!item.recurrenceInfo || !parent.recurrenceInfo) {
+    return item;
+  }
+  try {
+    const { cal } = ChromeUtils.importESModule("resource:///modules/calendar/calUtils.sys.mjs");
+    const was = parent.recurrenceInfo;
+    const now = (await parent.calendar.getItem(parent.id))?.recurrenceInfo;
+    const isRule = r => r instanceof Ci.calIRecurrenceRule;
+    // endet die Serie schon vor rid (ein Kürzen, dessen Antwort verloren ging), sagt sie über die späteren nichts
+    const reaches = r => !r.isNegative && (isRule(r) ? r.isByCount || !r.untilDate || r.untilDate.compare(rid) >= 0
+      : r.date.compare(rid) >= 0);
+    if (!now?.getRecurrenceItems().some(reaches)) {
+      return item;
+    }
+    const dates = info => info.getRecurrenceItems().filter(r => !isRule(r) && r.date.compare(rid) > 0);
+    const same = (x, y) => x.isNegative == y.isNegative && x.date.compare(y.date) == 0;
+    const missingIn = (list, others) => list.filter(r => !others.some(o => same(r, o)));
+    const added = missingIn(dates(now), dates(was)), removed = missingIn(dates(was), dates(now));
+    const changed = now.getExceptionIds().filter(id => id.compare(rid) > 0)
+      .map(id => now.getExceptionFor(id))
+      .filter(ex => was.getExceptionFor(ex.recurrenceId)?.icalString != ex.icalString);
+    if (!added.length && !removed.length && !changed.length) {
+      return item;
+    }
+    const merged = item.clone(); // der Dialog übergibt einen unveränderlichen Termin
+    const info = merged.recurrenceInfo;
+    const from = tail.startDate, to = merged.startDate;
+    const moved = from.compare(to) != 0 || from.isDate != to.isDate;
+    const place = date => {
+      const d = moved ? date.getInTimezone(to.timezone) : date.clone();
+      if (moved) {
+        d.addDuration(to.getInTimezone(cal.dtz.UTC).subtractDate(from.getInTimezone(cal.dtz.UTC)));
+        d.isDate = to.isDate;
+      }
+      return d;
+    };
+    const placed = r => {
+      const c = r.clone();
+      c.date = place(r.date);
+      return c;
+    };
+    const gone = removed.map(placed);
+    const items = info.getRecurrenceItems().filter(r => isRule(r) || !gone.some(g => same(g, r)));
+    for (const c of missingIn(added.map(placed), items.filter(r => !isRule(r)))) {
+      items.push(c);
+    }
+    info.setRecurrenceItems(items);
+    for (const c of added.map(placed).filter(r => r.isNegative)) {
+      info.removeExceptionFor(c.date);
+    }
+    for (const ex of changed) {
+      const c = ex.clone();
+      c.parentItem = merged;
+      c.id = merged.id;
+      c.recurrenceId = place(ex.recurrenceId);
+      info.modifyException(c, true);
+    }
+    return merged;
+  } catch (e) {
+    log("series merge error", String(e).slice(0, 160));
+    return item;
+  }
 }
 
 // Thunderbirds Rückfrage mit eingeblendetem „… und alle zukünftigen“; Antwort
@@ -4671,7 +4749,7 @@ function seriesBatchStarted(win) {
 
 function hookFollowingOccurrences(win, restorers) {
   const { cal } = ChromeUtils.importESModule("resource:///modules/calendar/calUtils.sys.mjs");
-  const { CalModifyTransaction } = ChromeUtils.importESModule("resource:///modules/CalTransactionManager.sys.mjs");
+  const { CalModifyTransaction, CalDeleteTransaction } = ChromeUtils.importESModule("resource:///modules/CalTransactionManager.sys.mjs");
   const ctrl = win.calendarViewController;
   const origModify = win.modifyEventWithDialog;
   // einmal je Fenster (hookTaskOpen legt seine Hülle darüber oder darunter)
@@ -4747,41 +4825,59 @@ function hookFollowingOccurrences(win, restorers) {
     // Bearbeiten-Dialog für den neuen Teil; erst beim Speichern kommt der neue Teil
     // dazu und erst danach endet die alte Serie vor dem Vorkommen (ein Schritt zum
     // Rückgängigmachen) – scheitert das Anlegen (z. B. Server lehnt ab), bleibt die alte
-    // Serie unverändert; „Speichern“ ohne Schließen ein weiteres Mal ändert nur noch den neuen Teil
-    let added = false;
+    // Serie unverändert; „Speichern“ ohne Schließen ein weiteres Mal ändert nur noch den neuen Teil und holt
+    // ein gescheitertes Kürzen nach (sonst liefe die alte Serie neben der neuen weiter)
+    let batch = null; // gesetzt, sobald der neue Teil angelegt ist
+    let cut = false;
+    let saving = Promise.resolve(); // ein Speichern nach dem anderen, sonst entstünde der neue Teil zweimal
+    const cutOld = async calendar => {
+      const { head, old } = await currentHead(parent, occ.recurrenceId, split);
+      if (!head) {
+        return batch.commit(new CalDeleteTransaction(old, parent.calendar, null, null));
+      }
+      // (wechselt der Kalender, zieht der alte Teil mit um: sonst bliebe er im alten Kalender zurück, der Termin wäre doppelt)
+      const target = calendar?.id && calendar.id != parent.calendar.id ? calendar : parent.calendar;
+      if (target != parent.calendar) {
+        head.calendar = target;
+      }
+      return batch.commit(new CalModifyTransaction(head, target, old, null));
+    };
     const onSave = (newItem, calendar, originalItem, listener, extResponse = null) => {
-      if (added) {
-        return win.doTransaction("modify", newItem, calendar, originalItem, listener, extResponse);
-      }
-      win.startBatchTransaction();
-      const batch = win.gCalBatchTransaction;
-      if (!seriesBatchStarted(win)) {
+      let started = null;
+      if (!batch) {
+        win.startBatchTransaction();
+        const ok = seriesBatchStarted(win);
+        started = win.gCalBatchTransaction;
         win.endBatchTransaction();
-        log("following: no batch after start, nothing added");
-        throw new Error("no batch transaction");
-      }
-      added = true;
-      let adding;
-      try {
-        adding = win.doTransaction("add", newItem, calendar, null, listener, extResponse);
-      } finally {
-        win.endBatchTransaction();
-      }
-      return adding.then(
-        // (wechselt der Kalender, zieht der alte Teil mit um: sonst bliebe er im alten Kalender zurück, der Termin wäre doppelt)
-        async () => {
-          const { head, old } = await currentHead(parent, occ.recurrenceId, split);
-          const target = calendar?.id && calendar.id != parent.calendar.id ? calendar : parent.calendar;
-          if (target != parent.calendar) {
-            head.calendar = target;
-          }
-          return batch.commit(new CalModifyTransaction(head, target, old, null));
-        },
-        e => {
-          added = false;
-          throw e;
+        if (!ok) {
+          log("following: no batch after start, nothing added");
+          throw new Error("no batch transaction");
         }
-      );
+      }
+      const save = async () => {
+        const item = cut ? newItem : await withChangesElsewhere(newItem, parent, split.tail, occ.recurrenceId);
+        if (batch) {
+          await win.doTransaction("modify", item, calendar, originalItem, listener, extResponse);
+        } else {
+          // doTransaction nimmt den Stapel beim Aufruf; danach gilt wieder der vorige
+          const other = win.gCalBatchTransaction;
+          let adding;
+          win.gCalBatchTransaction = started;
+          try {
+            adding = win.doTransaction("add", item, calendar, null, listener, extResponse);
+          } finally {
+            win.gCalBatchTransaction = other;
+          }
+          await adding;
+          batch = started;
+        }
+        if (!cut) {
+          await cutOld(calendar);
+          cut = true;
+        }
+      };
+      saving = saving.then(save, save);
+      return saving;
     };
     win.openEventDialog(split.tail, parent.calendar, "modify", onSave, initialDate);
     return undefined;
@@ -4808,7 +4904,8 @@ function hookFollowingOccurrences(win, restorers) {
     }
     if (split) {
       currentHead(parent, occ.recurrenceId, split)
-        .then(({ head, old }) => win.doTransaction("modify", head, parent.calendar, old, null))
+        .then(({ head, old }) => (head ? win.doTransaction("modify", head, parent.calendar, old, null)
+          : win.doTransaction("delete", old, parent.calendar, null, null)))
         .catch(e => log("series delete following error", String(e).slice(0, 160)));
     }
     return undefined;

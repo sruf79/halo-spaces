@@ -1065,7 +1065,11 @@ class EnhancerOberflaeche {
       try {
         const { getState } = ChromeUtils.importESModule("resource:///modules/CustomizationState.mjs");
         if (!getState().mail) {
-          Services.prefs.setIntPref("toolbar.unifiedtoolbar.buttonstyle", 2); // nur Symbole
+          const STYLE = "toolbar.unifiedtoolbar.buttonstyle";
+          if (Services.prefs.prefHasUserValue(STYLE) && Services.prefs.getIntPref(STYLE, 0) != 2) {
+            Services.prefs.setIntPref(BUTTONSTYLE_BEFORE, Services.prefs.getIntPref(STYLE, 0)); // (zurück beim Entfernen)
+          }
+          Services.prefs.setIntPref(STYLE, 2); // nur Symbole
         }
         Services.prefs.setBoolPref(TOOLBAR_PREF, true);
       } catch (e) {

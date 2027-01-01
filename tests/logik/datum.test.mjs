@@ -139,3 +139,15 @@ test("Lesefenster: älteres Datum ausgeschrieben mit „at“, heute und ungült
   assert.equal(headerDateText(new Date(2026, 11, 30, 0, 5), jetzt, make), null);
   assert.equal(headerDateText(new Date(NaN), jetzt, make), null);
 });
+
+test("Lesefenster: langes Datum des Systems mit Wochentag (Windows) steht ohne Wochentag da", () => {
+  const { headerDateText } = lade();
+  // Windows liefert für „long“ das Muster mit Wochentag; hier nachgestellt mit „full“
+  const voll = loc => opts => new Intl.DateTimeFormat(loc, { ...opts, dateStyle: "full" });
+  const jetzt = new Date(2026, 11, 30, 15, 0);
+  const alt = new Date(2026, 11, 28, 9, 50);
+  assert.match(headerDateText(alt, jetzt, voll("en-US")), /^December 28, 2026 at 9:50\sAM$/);
+  assert.equal(headerDateText(alt, jetzt, voll("de-AT")), "28. Dezember 2026 um 09:50");
+  assert.equal(headerDateText(alt, jetzt, voll("ja")), "2026年12月28日 9:50");
+  assert.equal(headerDateText(alt, jetzt, voll("fr")), "28 décembre 2026 à 09:50");
+});

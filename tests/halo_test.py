@@ -5290,7 +5290,12 @@ def reading_checks(m, results):
             const n = [...d.querySelectorAll("#fromRecipient0 :is(.recipient-single-line, .recipient-multi-line-name)")].find(e => e.getBoundingClientRect().width);
             return { name: Math.round(n?.getBoundingClientRect().width ?? 0), frei: Math.round(d.getElementById("mcHdrMeta").getBoundingClientRect().left - d.getElementById("fromRecipient0").getBoundingClientRect().left) }; };
           try {
-          const want = { alt: norm(new Services.intl.DateTimeFormat(undefined, { dateStyle: "long", timeStyle: "short" }).format(alt)),
+          // ohne Wochentag wie Apple Mail: Windows setzt für „long“ den Wochentag samt Trenner davor (Board WiJGg, rote
+          // Release-CI 31.12.2026: „Saturday, October 17, 2026, 9:41 AM“ schob den Absendernamen auf null Breite)
+          const teile = new Services.intl.DateTimeFormat(undefined, { dateStyle: "long", timeStyle: "short" }).formatToParts(alt);
+          const wt = teile.findIndex(p => p.type == "weekday");
+          if (wt >= 0) teile.splice(wt, wt == 0 && teile[1]?.type == "literal" ? 2 : 1);
+          const want = { alt: norm(teile.map(p => p.value).join("")), wochentag: new Services.intl.DateTimeFormat(undefined, { weekday: "long" }).format(alt),
                          heute: norm(new Services.intl.DateTimeFormat(undefined, { timeStyle: "short" }).format(heute)) };
           const waehle = async (s, soll) => {
             for (let i = 0; i < a3.gDBView.rowCount; i++) { if (a3.gDBView.getMsgHdrAt(i).subject == s) { a3.threadTree.selectedIndex = i; break; } }
@@ -5309,12 +5314,13 @@ def reading_checks(m, results):
           return out;
           } finally { await breite(0); }""")
         w = res.get("want") or {}
-        ok = bool(w) and res.get("alt") == w["alt"] and res.get("neu") == w["alt"] and res.get("heute") == w["heute"] and "2026" in w["alt"]
+        ok = (bool(w) and res.get("alt") == w["alt"] and res.get("neu") == w["alt"] and res.get("heute") == w["heute"] and "2026" in w["alt"]
+              and w["wochentag"] not in (res.get("alt") or ""))
         s, b = res.get("schmal") or {}, res.get("breit") or {}
         ok = (ok and s.get("text") == s.get("own") == res.get("schmalNeu") != w["alt"] and s.get("name", 0) > 20 and s.get("frei", 0) >= 100
               and b.get("text") == w["alt"] and b.get("name", 0) > 20 and b.get("frei", 0) >= 160)
         return ok, f"{res}"
-    check("Mailkopf: Datum älterer Mails ausgeschrieben wie Apple Mail (auch nach dem Neuladen), im schmalen Mailbereich kurz statt über dem Absender, heute nur die Uhrzeit", header_date_long, results)
+    check("Mailkopf: Datum älterer Mails ausgeschrieben wie Apple Mail ohne Wochentag (auch nach dem Neuladen), im schmalen Mailbereich kurz statt über dem Absender, heute nur die Uhrzeit", header_date_long, results)
 
     def header_line():
         res = m.js(READING_JS + r"""

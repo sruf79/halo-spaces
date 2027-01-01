@@ -11647,6 +11647,7 @@ class CardEnhancer {
       ["hookSideFloat", hookSideFloat],
       ["hookGlow", hookGlow],
       ["hookMarkTags", hookMarkTags],
+      ["SendLater.hookOutbox", () => SendLater.hookOutbox(w, this.restorers)],
       ["UpdateNote.hook", () => UpdateNote.hook(w, this.restorers)],
       ["FifthSpace.attach", () => FifthSpace.attach(w, this.restorers)],
       ["hookLooseTabs", () => hookLooseTabs(w, this.restorers)],

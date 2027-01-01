@@ -756,8 +756,9 @@ class EnhancerMailliste {
   // Konversation (Leseansicht: about:3pane, eigenes Fenster: dessen about:message): Befehle der Tasten,
   // der Symbol- und Menüleiste und des Rechtsklick-Menüs wirken auf die umrandete Karte bzw. die unter
   // dem Zeiger. listHdrs: die Mails, auf die Thunderbird selbst wirken würde. Ergebnis: menuCard() und
-  // hookController(commandController, answerCard(Befehl), restore) für Antworten und Weiterleiten
-  hookCardCommands(win, conv, { owner, listHdrs: ownHdrs }) {
+  // hookController(commandController, answerCard(Befehl), restore) für Antworten und Weiterleiten.
+  // opened (nur eigenes Fenster): die geöffnete Mail; ihr gelten die Befehle, solange keine Karte umrandet ist
+  hookCardCommands(win, conv, { owner, listHdrs: ownHdrs, opened = null }) {
     const self = this;
     const CONV_CMDS = new Set([...ANSWER_CMDS, "cmd_editAsNew"]);
     // Löschen, Umschalt+Entf, Archivieren, Verschieben, Kopieren, Gelesen, Stern,
@@ -793,6 +794,23 @@ class EnhancerMailliste {
     const menuGoneNow = () => !!(conv.menuOpen && conv.menuCard && (!conv.menuCard.isConnected || conv.menuCard.__mcGone));
     // Lesebefehle, die ohne Kartenziel an Thunderbird gehen (Liste, Faden, Ordner)
     const READ_CMDS = new Set(["cmd_markAsRead", "cmd_toggleRead", "cmd_markThreadAsRead", "cmd_markReadByDate", "cmd_markAllRead"]);
+    // Eigenes Fenster ohne Rahmen (nach Esc): nur die geöffnete Mail. Liegt der Fokus noch in einer anderen Karte,
+    // führt das Fenster den Befehl aus; ist die geöffnete Mail weg oder zeigt das Fenster eine andere, tut er nichts
+    const openedTarget = (command, view) => {
+      const hdr = opened?.();
+      if (!hdr?.folder || conv.menuOpen || win.mailContextMenu?.selectionIsOverridden) {
+        return null;
+      }
+      const shown = sameMail(win.gMessage, hdr);
+      if (!view) {
+        return shown || !CARD_GONE.has(command) ? null : "gesperrt";
+      }
+      if (sameMail(view.gMessage, hdr)) {
+        return null;
+      }
+      const card = [...conv.box.querySelectorAll(".mc-conv-card")].find(c => sameMail(c.__mcHdr, hdr));
+      return shown && card && !card.__mcGone ? "liste" : "gesperrt";
+    };
     // view: Mailansicht, deren Verteiler den Befehl bekam (Fokus in einer Karte). Ergebnis wie cardCommandTarget, dazu
     // „liste“: Ziel ist die Mail der Liste bzw. des Fensters, view zeigt aber eine andere
     const cardTarget = (command, view = null) => {
@@ -809,7 +827,7 @@ class EnhancerMailliste {
       const selectedCard = box?.isConnected ? box.querySelector(".mc-conv-card.mc-selected") : null, onCard = menuCard();
       // (häufigster Fall ohne Rahmen: die Auswahl der Liste gar nicht erst abfragen)
       if (!selectedCard && !onCard && !conv.gesperrt && !menuGone) {
-        return null;
+        return openedTarget(command, view);
       }
       let listHdrs = [];
       try {
@@ -830,7 +848,7 @@ class EnhancerMailliste {
       if (!t && view && listHdrs.length == 1 && !sameMail(view.gMessage, listHdrs[0]) && pick([])) {
         return "liste";
       }
-      return t == "gesperrt" && !CARD_GONE.has(command) && !menuGone ? null : t;
+      return t == "gesperrt" && !CARD_GONE.has(command) && !menuGone ? openedTarget(command, view) : t;
     };
     const lastTarget = () => {
       try {
@@ -1722,6 +1740,7 @@ class EnhancerMailliste {
         const card = [...(conv.box?.querySelectorAll(".mc-conv-card") || [])].find(c => sameMail(c.__mcHdr, shown));
         return shown ? [card ? card.__mcHdr : shown] : [];
       },
+      opened: () => conv.selectedHdr,
     });
     // Antworten: die Karte unter dem Rechtsklick; ein gewählter Entwurf wird nicht beantwortet
     const answerCard = command => {

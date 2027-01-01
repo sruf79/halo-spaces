@@ -5,7 +5,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { lade } from "./lader.mjs";
-import { bekannterFehler } from "./bekannt.mjs";
 import { fenster, el } from "./minidom.mjs";
 
 // Drei Karten (anna, ben, clara), jede mit eigener Mailansicht. an: [Ansicht, Befehl, Mail, …] je Befehl, der bei Thunderbird
@@ -108,15 +107,70 @@ test("Rechtsklick auf die Karte der Listenmail bei Fokus in einer anderen: der B
   assert.deepEqual(k.an, [["Liste", "cmd_markAsFlagged", "ben"]]);
 });
 
-// Esc nimmt den Rahmen weg, danach gelten die Befehle der geöffneten Mail (unselect in unterhaltung.js); ohne Rahmen gibt es kein
-// Kartenziel, das Kürzel löscht die Karte mit dem Fokus
-bekannterFehler("Eigenes Fenster: nach Klick in eine Karte und Esc löscht das Kürzel die geöffnete Mail, nicht die Karte mit dem Fokus", () => {
+// Esc nimmt den Rahmen weg, danach gelten die Befehle der geöffneten Mail (unselect in unterhaltung.js); der Fokus bleibt in
+// der angeklickten Karte
+test("Eigenes Fenster: nach Klick in eine Karte und Esc löscht das Kürzel die geöffnete Mail, nicht die Karte mit dem Fokus", () => {
   const k = konversation({ eigenesFenster: true });
   k.conv.select(k.karten[2]);
   k.taste("Escape", 2);
   assert.equal(k.umrandet(), "");
   k.fokus(2).doCommand("cmd_deleteMessage");
   assert.deepEqual(k.an.map(a => a[2]), ["anna"]);
+});
+
+// Klick in Karte clara, Esc: kein Rahmen, Fokus noch in clara, geöffnet ist anna
+function claraDannEsc() {
+  const k = konversation({ eigenesFenster: true });
+  k.conv.select(k.karten[2]);
+  k.taste("Escape", 2);
+  assert.equal(k.umrandet(), "");
+  return k;
+}
+
+test("Eigenes Fenster ohne Rahmen: alle Mailbefehle gehen samt Angaben an das Fenster, das auch sagt, ob sie frei sind", () => {
+  const k = claraDannEsc(), befehle = [...WEG, "cmd_markAsFlagged", "cmd_tag1"];
+  for (const befehl of befehle) k.fokus(2).doCommand(befehl, "ziel");
+  assert.deepEqual([k.an, k.geloescht], [befehle.map(befehl => ["Fenster", befehl, "anna", "ziel"]), []]);
+  k.frei.Fenster = false;
+  assert.equal(k.fokus(2).isCommandEnabled("cmd_deleteMessage"), false);
+  Object.assign(k.frei, { Fenster: true, Karte: false });
+  assert.equal(k.fokus(2).isCommandEnabled("cmd_deleteMessage"), true);
+});
+
+test("Eigenes Fenster ohne Rahmen: Fokus in der Karte der geöffneten Mail – der Befehl bleibt dort", () => {
+  const k = claraDannEsc();
+  k.fokus(0).doCommand("cmd_deleteMessage");
+  assert.deepEqual([k.an, k.geloescht], [[["Karte", "cmd_deleteMessage", "anna"]], []]);
+});
+
+test("Eigenes Fenster ohne Rahmen: ist die geöffnete Mail weg, löscht das Kürzel nichts, auch nicht die Karte mit dem Fokus", () => {
+  for (const weg of [karte => karte.remove(), karte => { karte.__mcGone = true; }]) {
+    const k = claraDannEsc();
+    weg(k.karten[0]);
+    assert.equal(k.fokus(2).isCommandEnabled("cmd_deleteMessage"), false);
+    for (const befehl of WEG) k.fokus(2).doCommand(befehl);
+    assert.deepEqual([k.an, k.geloescht], [[], []]);
+  }
+});
+
+test("Eigenes Fenster ohne Rahmen: zeigt das Fenster noch eine andere als die geöffnete Mail, löscht weder Kürzel noch Knopf etwas", () => {
+  const k = claraDannEsc();
+  k.conv.selectedHdr = k.karten[1].__mcHdr;
+  for (const ziel of [k.fokus(2), k.cc]) {
+    assert.equal(ziel.isCommandEnabled("cmd_deleteMessage"), false);
+    ziel.doCommand("cmd_deleteMessage");
+  }
+  assert.deepEqual([k.an, k.geloescht], [[], []]);
+});
+
+test("Eigenes Fenster: umrandete Karte gelöscht – ein zweites Löschen mit Fokus in einer anderen Karte trifft nichts", () => {
+  const k = konversation({ eigenesFenster: true });
+  k.conv.select(k.karten[1]);
+  k.karten[1].remove();
+  k.conv.gesperrt = true; // (so lässt dropCard es zurück)
+  k.fokus(2).doCommand("cmd_deleteMessage");
+  k.fokus(2).doCommand("cmd_markAsFlagged");
+  assert.deepEqual([k.an, k.geloescht], [[], []]);
 });
 
 test("Fokus in der umrandeten Karte selbst: der Befehl bleibt bei ihrer Ansicht und trifft sie", () => {

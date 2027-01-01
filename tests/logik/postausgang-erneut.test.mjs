@@ -94,6 +94,7 @@ function aufbau({ faellig = false, smtp = "smtp", konten = [], ohneSmtpKlasse = 
       return jetzt;
     }
   };
+  const z = { anstoesse: 0, gelesen: 0, unlesbar: false }; // unlesbar: Nachrichtendatenbank des Postausgangs wirft
   const mails = [], versuche = {}, fenster = {}, beimServer = {}, antwort = {};
   const lege = (id, wie, flags = 0) => {
     const props = {};
@@ -102,7 +103,13 @@ function aufbau({ faellig = false, smtp = "smtp", konten = [], ohneSmtpKlasse = 
     antwort[id] = wie;
   };
   const outbox = { URI: "mailbox://nobody@Local%20Folders/Unsent%20Messages", getTotalMessages: () => mails.length,
-    msgDatabase: { enumerateMessages: () => [...mails] } };
+    get msgDatabase() {
+      z.gelesen++;
+      if (z.unlesbar) {
+        throw new Error("NS_ERROR_NOT_INITIALIZED (Test)");
+      }
+      return { enumerateMessages: () => [...mails] };
+    } };
   context.MailServices.accounts.localFoldersServer = { rootFolder: { getFolderWithFlags: f => (f == 0x800 ? outbox : null) } };
   context.MailServices.accounts.allServers = konten.map(type => ({ type }));
   context.MailServices.outgoingServer = { getServerByIdentity: () => ({ type: smtp }) };
@@ -113,7 +120,6 @@ function aufbau({ faellig = false, smtp = "smtp", konten = [], ohneSmtpKlasse = 
   const vorher = { end: SmtpClient.prototype.end, antwort: SmtpClient.prototype._actionStream };
   const modul = context.ChromeUtils.importESModule;
   context.ChromeUtils.importESModule = name => (name.endsWith("/SmtpClient.sys.mjs") ? (ohneSmtpKlasse ? {} : { SmtpClient }) : modul(name));
-  const z = { anstoesse: 0 };
   let lauscher = null, gestellt = false;
   const dienst = { sendingMessages: false, QueryInterface: () => dienst, addListener: l => { lauscher = l; },
     removeListener: l => { lauscher = l == lauscher ? { onStartSending() {}, onMessageStartSending() {}, onMessageSendError() {} } : lauscher; },
@@ -519,3 +525,61 @@ for (const wie of ["stumm", "klebt"]) {
     assert.equal(a.beimServer.a, 1);
   });
 }
+
+// Nachrichtendatenbank des Postausgangs (noch) nicht lesbar: ob die Mail schon versucht wurde, ist dann unbekannt.
+// Nicht blind anstoßen, sondern alle 2 s erneut nachsehen, begrenzt oft
+async function unlesbarNachDemSenden(wie, versucht) {
+  const a = aufbau();
+  const vergehe = a.stelleUhr();
+  if (versucht) {
+    a.neueMail("a", wie);
+  } else {
+    a.lege("a", wie);
+  }
+  a.z.unlesbar = true;
+  a.gesendet();
+  await vergehe(5000); // zweimal nachgesehen
+  const vorher = a.z.anstoesse;
+  return { a, vergehe, vorher };
+}
+
+bekannterFehler("flushOutbox: Postausgang erst nicht lesbar, eine nie versuchte Mail geht danach genau einmal hinaus, vorher kein Anstoß", async () => {
+  const { a, vergehe, vorher } = await unlesbarNachDemSenden("ja", false);
+  assert.equal(vorher, 0);
+  a.z.unlesbar = false;
+  await vergehe(2000);
+  assert.equal(a.z.anstoesse, 1);
+  a.sende();
+  await vergehe(10 * 60 * 1000);
+  assert.deepEqual([a.z.anstoesse, a.beimServer.a, a.mails.length], [1, 1, 0]);
+});
+
+bekannterFehler("flushOutbox: Postausgang erst nicht lesbar, eine vielleicht schon zugestellte Mail wird auch danach nicht angestoßen", async () => {
+  const { a, vergehe } = await unlesbarNachDemSenden("stumm", true);
+  a.z.unlesbar = false;
+  await vergehe(10 * 60 * 1000);
+  a.sende();
+  assert.deepEqual([a.z.anstoesse, a.beimServer.a], [0, 1]);
+});
+
+bekannterFehler("flushOutbox: Postausgang bleibt unlesbar, das Nachsehen endet ohne Anstoß; das nächste Senden sieht wieder nach", async () => {
+  const { a, vergehe } = await unlesbarNachDemSenden("ja", false);
+  await vergehe(10 * 60 * 1000);
+  const gelesen = a.z.gelesen;
+  assert.ok(gelesen > 1 && gelesen <= 30, `${gelesen} Mal gelesen`);
+  await vergehe(10 * 60 * 1000);
+  assert.deepEqual([a.z.gelesen, a.z.anstoesse], [gelesen, 0]);
+  a.z.unlesbar = false;
+  a.gesendet();
+  await vergehe(2000);
+  a.sende();
+  assert.deepEqual([a.z.anstoesse, a.beimServer.a], [1, 1]);
+});
+
+bekannterFehler("flushOutbox: nach dem Abbau sieht niemand mehr nach (Thunderbirds Versandbeginn hört dann keiner mehr)", async () => {
+  const { a, vergehe } = await unlesbarNachDemSenden("ja", false);
+  a.halo.restorers.splice(0).forEach(f => f());
+  a.z.unlesbar = false;
+  await vergehe(10 * 60 * 1000);
+  assert.equal(a.z.anstoesse, 0);
+});

@@ -3238,6 +3238,8 @@ function miniMonthPopover(win, edit, io, host = null, enterSaves = false) {
   panel.className = "mc-date-panel";
   panel.__mcFor = edit.box;
   panel.setAttribute("noautofocus", "true");
+  // (sonst holt er beim Schließen den Fokus ins Datum zurück, und die für die Uhrzeit getippten Ziffern landen dort)
+  panel.setAttribute("norestorefocus", "true");
   // Klick in ein anderes Feld des Datums wirkt sofort (nicht erst den Kalender schließen)
   panel.setAttribute("consumeoutsideclicks", "never");
   panel.setAttribute("level", "top");

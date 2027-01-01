@@ -143,6 +143,7 @@ function hookTaskCards(win, restorers) {
     card.__mcKey = cardKey(task);
     return card;
   };
+  let shownTask = null; // hashId der Aufgabe, zu der die Liste zuletzt gerollt ist (onSelect)
   const render = () => {
     pending = false;
     if (!list.isConnected || !doc.documentElement.hasAttribute("mc-task-list")) {
@@ -175,6 +176,7 @@ function hookTaskCards(win, restorers) {
       }
       return card;
     });
+    shownTask = tree.currentTask?.hashId ?? shownTask; // (was beim Zeichnen schon gewählt ist, holt onSelect nicht mehr her)
     list.__mcBuilt = built; // (Zahl neu gebauter Karten des letzten Aufbaus, für die Prüfung)
     // (eine Zeile in Bearbeitung nicht umhängen – sie verlöre den Fokus)
     if (doc.documentElement.hasAttribute("mc-task-board")) {
@@ -479,7 +481,6 @@ function hookTaskCards(win, restorers) {
     };
     wrapped.push([name, orig]);
   }
-  let shownTask = null; // hashId der Aufgabe, zu der zuletzt gerollt wurde
   const onSelect = () => {
     const sel = tree.view?.selection;
     for (const card of list.querySelectorAll(".mc-tc[data-index]")) {

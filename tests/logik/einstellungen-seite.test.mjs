@@ -4,7 +4,6 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { fenster, el } from "./minidom.mjs";
-import { bekannterFehler } from "./bekannt.mjs";
 
 const lies = name => readFileSync(new URL(`../../extension/options/${name}`, import.meta.url), "utf8");
 const ruhe = async () => {
@@ -88,12 +87,12 @@ test("Seite: jede Option steht da und zeigt ihren Wert; Gesperrtes ist ausgegrau
   assert.equal(s.feld("fullConversation").disabled, false);
 });
 
-bekannterFehler("Eigene Wörter: gesperrt (Richtlinie) ist auch das Textfeld ausgegraut", async () => {
+test("Eigene Wörter: gesperrt (Richtlinie) ist auch das Textfeld ausgegraut", async () => {
   const s = await seite({ ...STAND, emojiCustom: "Chor = 🎶", locked: { emojiCustom: true } });
   assert.equal(s.feld("emojiCustom").disabled, true);
 });
 
-bekannterFehler("Eigene Wörter: in einer zweiten Seite ergänzt, geht beim Weitertippen in der ersten nichts davon verloren", async () => {
+test("Eigene Wörter: in einer zweiten Seite ergänzt, geht beim Weitertippen in der ersten nichts davon verloren", async () => {
   const speicher = { ...STAND, emojiCustom: "Chor = 🎶" };
   const a = await seite(speicher), b = await seite(speicher);
   await a.tippe(a.feld("emojiCustom"), "Chor = 🎶\nKurs = 📖");
@@ -112,6 +111,15 @@ test("Eigene Wörter: nicht Gespeichertes bleibt beim Zurückkehren stehen", asy
   await s.zurueck();
   assert.equal(s.feld("emojiCustom").value, "Chor = 🎶\nKurs = 📖");
   assert.equal(speicher.emojiCustom, "Chor = 🎶");
+});
+
+test("Eigene Wörter: ein vor dem Tippen gelesener Stand nimmt das Getippte nicht zurück", async () => {
+  const speicher = { ...STAND, emojiCustom: "Chor = 🎶" };
+  const s = await seite(speicher);
+  const warten = s.zurueck(); // liest den alten Stand, im selben Augenblick wird getippt
+  await Promise.all([warten, s.tippe(s.feld("emojiCustom"), "Chor = 🎶\nKurs = 📖")]);
+  assert.equal(s.feld("emojiCustom").value, "Chor = 🎶\nKurs = 📖");
+  assert.equal(speicher.emojiCustom, "Chor = 🎶\nKurs = 📖");
 });
 
 test("Zurückkehren: ein anderswo umgelegter Schalter und eine andere Auswahl werden neu gelesen", async () => {
@@ -163,7 +171,7 @@ test("Ort: „Choose City…“ öffnet die Suche, Esc kehrt zum vorigen Ort zur
   assert.equal(speicher.weatherPlace, "Graz, Steiermark");
 });
 
-bekannterFehler("Ort: nach dem Löschen des Getippten klappen späte Treffer nicht mehr auf", async () => {
+test("Ort: nach dem Löschen des Getippten klappen späte Treffer nicht mehr auf", async () => {
   const s = await seite({ ...STAND });
   const suche = s.d.querySelector("input.place"), liste = s.d.querySelector(".suggest");
   await s.tippe(suche, "Graz");

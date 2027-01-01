@@ -2,7 +2,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { lade } from "./lader.mjs";
-import { bekannterFehler } from "./bekannt.mjs";
 
 const eq = (a, b) => assert.deepEqual(JSON.parse(JSON.stringify(a)), b);
 
@@ -33,8 +32,10 @@ test("Fünfter Bereich: Adresse ohne Schema bekommt https, nur http(s) mit volls
   }
 });
 
-bekannterFehler("Fünfter Bereich: Adresse mit Port ohne Schema („nas.example.org:5001“) gilt als Webadresse", () => {
+test("Fünfter Bereich: Adresse mit Port ohne Schema („nas.example.org:5001“) gilt als Webadresse", () => {
   assert.equal(fuenfter().normalizeURL("nas.example.org:5001"), "https://nas.example.org:5001/");
+  assert.equal(fuenfter().normalizeURL("nas.example.org:5001/web?x=1"), "https://nas.example.org:5001/web?x=1");
+  assert.equal(fuenfter().normalizeURL("mailto:5001@example.org"), null);
 });
 
 const MODUS = "extensions.mailcards.fifthSpace", ADDON = "extensions.mailcards.fifthSpaceAddon", ADRESSE = "extensions.mailcards.fifthSpaceUrl";

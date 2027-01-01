@@ -2,7 +2,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { lade } from "./lader.mjs";
-import { bekannterFehler } from "./bekannt.mjs";
 
 // Fenster-Attrappe: Liste mit zeilen Mails, Leseansicht mit Scrollstand; drueck() liefert, was geschah
 function aufbau({ zeilen = 3, index = 0, sichtbar = true, scrollY = 0, scrollMaxY = 1000, innerHeight = 400, karten = null,
@@ -83,9 +82,8 @@ test("Leertaste am Fenster: Leseansicht in eigenem Prozess (kein Fensterzugriff)
   assert.ok(drueck().gar);
 });
 
-// Das gemerkte Ziel des weichen Blätterns gilt je Leseansicht, nicht je Mail. Das Fensterobjekt der Leseansicht bleibt beim
-// Mailwechsel dasselbe; der nächste Druck innerhalb einer Sekunde rechnet dann vom Ziel der vorigen Mail aus
-bekannterFehler("Leertaste: nach dem schnellen Sprung zur nächsten Mail beginnt das Blättern dort am Anfang", () => {
+// Das gemerkte Ziel des weichen Blätterns gilt je Mail: das Fensterobjekt der Leseansicht bleibt beim Mailwechsel dasselbe
+test("Leertaste: nach dem schnellen Sprung zur nächsten Mail beginnt das Blättern dort am Anfang", () => {
   const { win, seite, drueck } = aufbau({ scrollY: 800 });
   assert.deepEqual(drueck().log, ["scroll 1000"]);
   assert.deepEqual(drueck().log, ["zeige 1"]);

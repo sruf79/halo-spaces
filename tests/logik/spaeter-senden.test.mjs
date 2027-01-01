@@ -2393,6 +2393,97 @@ test("Später senden: zurückgehalten, weil nicht zu löschen, und danach doch w
   assert.deepEqual([w.postausgang.mails.length, w.mail.flags, w.mail.getStringProperty("haloRecall")], [1, 0, ""]);
 });
 
+// Entwurf aus einer früheren Fassung (kein Auftrag), 1 Stunde überfällig und durch einen früheren Versuch schon im
+// Postausgang, im Verfassen-Fenster geöffnet: die Fassung dort darf weder während des Bearbeitens noch danach hinausgehen.
+// fest: im Postausgang nicht zu löschen
+const ALT_MAIL = FERTIG.replace("fertig@x", "alt@x");
+const altGeoeffnet = async (typ, fest = false) => {
+  const w = await kurzUeberfaellig["frühere Fassung mit Nachweis"]();
+  await neuGestartet(w);
+  w.erreichbar = true;
+  w.entwuerfe.server.type = typ;
+  w.entwuerfe.mails[0].raw = ALT_MAIL;
+  w.mail.andFlags = f => { w.mail.flags &= f; };
+  const loesche = w.postausgang.deleteMessages;
+  if (fest) {
+    w.postausgang.deleteMessages = (msgs, ...rest) => loesche(msgs.filter(m => m != w.mail), ...rest);
+  }
+  w.loeschbar = () => { w.postausgang.deleteMessages = loesche; };
+  const { dropHdr } = w.SendLater;
+  w.SendLater.dropHdr = h => dropHdr.call(w.SendLater, h, 1); // (ohne die Wartezeit zwischen den Versuchen)
+  w.context.Components = { isSuccessCode: code => code == 0 };
+  w.SendLater.findById = async (ordner, id) => ordner?.mails.find(m => m.messageId == String(id).replace(/^<|>$/g, "")) || null;
+  w.SendLater.queueRaw = async (raw, ziel, job) => { // (nur das Kopieren selbst ist nachgebildet)
+    w.context.MailServices.copy.copyFileMessage = (_d, ordner, _a, _b, _c, _e, hoerer) => {
+      ordner.lege(w.SendLater.rawId(raw).slice(1, -1), raw);
+      hoerer.onStopCopy(0);
+    };
+    return w.SendLater.echtQueueRaw(raw, ziel, job);
+  };
+  Object.assign(w.win, {
+    closed: false, gLoadingComplete: true, gContentChanged: false, goDoCommand() {}, ComposeCanClose: () => true,
+    gComposeNotification: { appendNotification: async () => {} },
+  });
+  w.win.gMsgCompose.type = 9;
+  w.win.gMsgCompose.compFields.draftId = "entwuerfe#alt@x";
+  w.SendLater.draftHdr = uri => w.entwuerfe.mails.find(m => w.entwuerfe.getUriForMsg(m) == uri) || null;
+  w.context.Services.wm.getEnumerator = () => (w.win.closed ? [] : [w.win]);
+  await w.SendLater.edit(w.win, null);
+  await pause();
+  w.sende();
+  await w.SendLater.check(true);
+  w.sende();
+  return w;
+};
+for (const typ of ["none", "imap"]) {
+  for (const fest of [false, true]) {
+    const art = `${typ == "imap" ? "IMAP" : "lokal"}${fest ? ", im Postausgang nicht zu löschen" : ""}`;
+    const ende = async w => {
+      await pause();
+      w.win.closed = true;
+      for (let i = 0; i < 2; i++) {
+        await w.SendLater.check(true);
+        w.sende();
+        w.loeschbar();
+      }
+      await w.SendLater.check(true);
+      w.sende();
+    };
+    test(`Später senden, Bearbeiten: Entwurf aus einer früheren Fassung, schon im Postausgang (${art}), im Fenster gesendet – die alte Fassung geht nie hinaus`, async () => {
+      const w = await altGeoeffnet(typ, fest);
+      assert.deepEqual([w.raus, w.entwuerfe.mails.length], [[], 1]);
+      await w.win.GenericSendMessage(0);
+      w.entwuerfe.mails.length = 0; // wie Thunderbird nach dem Senden
+      w.horcher.get("aftersend")();
+      await ende(w);
+      assert.deepEqual([w.raus, w.postausgang.mails.length, w.hinweise, w.SendLater.jobs.size], [[], 0, [], 0]);
+    });
+    test(`Später senden, Bearbeiten: dasselbe (${art}), geändert gespeichert – die alte Fassung geht nie hinaus, der neue Entwurf bleibt, kein Hinweis auf den Postausgang`, async () => {
+      const w = await altGeoeffnet(typ, fest);
+      await w.win.GenericSendMessage(4);
+      await ende(w);
+      assert.deepEqual([w.raus, w.postausgang.mails.length, w.entwuerfe.mails.length, w.SendLater.jobs.size], [[], 0, 1, 0]);
+      assert.deepEqual(w.hinweise, ["A scheduled message was not sent. It is in Drafts: open it and send it again."]);
+    });
+    test(`Später senden, Bearbeiten: dasselbe (${art}), neu geplant – nur die neue Fassung bleibt geplant`, async () => {
+      const w = await altGeoeffnet(typ, fest);
+      const at = Date.now() + STUNDE;
+      assert.equal(await w.SendLater.schedule(w.win, new Date(at)), true);
+      await ende(w);
+      assert.deepEqual([w.raus, w.postausgang.mails.length, w.entwuerfe.mails.length, w.hinweise, [...w.SendLater.jobs.values()].map(j => [j.at, !!j.stale])], [[], 0, 1, [], [[at, false]]]);
+    });
+    test(`Später senden, Bearbeiten: dasselbe (${art}), unverändert geschlossen – die Mail geht genau einmal hinaus`, async () => {
+      const w = await altGeoeffnet(typ, fest);
+      w.win.closed = true;
+      for (let i = 0; i < 3; i++) {
+        await w.SendLater.check(true);
+        w.sende();
+      }
+      assert.deepEqual([w.raus, w.postausgang.mails.length, w.entwuerfe.mails.length, w.hinweise], [["alt@x"], 0, 0, []]);
+    });
+  }
+}
+
 // Auftragsdatei beim Sperren nach der Neuinstallation nicht lesbar: nachgelesen wird sie in derselben Sitzung oder erst
 // nach einem Neustart, gesperrt ist der Auftrag in beiden Fällen; neu Geplantes nicht
 for (const neustart of [false, true]) {
@@ -2805,7 +2896,7 @@ test("Später senden, Kopieren: im Normalfall sofort true und Zwischendatei weg;
 
 test("Später senden, Kopieren: eine nur zurückgehaltene Mail gleicher Message-ID zählt nicht als „liegt schon“", async () => {
   const k = kopierer("sofort");
-  k.mails.push({ messageId: "kopie@x", flags: 0x10000 });
+  k.mails.push({ messageId: "kopie@x", flags: 0x10000, getStringProperty: () => "" });
   assert.equal(await k.SendLater.queueRaw(MAIL, k.postausgang), true);
   assert.deepEqual([k.aufrufe.length, k.mails.length], [1, 2]);
 });

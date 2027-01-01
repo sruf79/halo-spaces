@@ -5,7 +5,6 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { lade } from "./lader.mjs";
 import { fenster, el } from "./minidom.mjs";
-import { bekannterFehler } from "./bekannt.mjs";
 
 class Eintrag {
   constructor() { Object.assign(this, { props: new Map(), gaeste: [], organizer: null, fest: false }); }
@@ -74,7 +73,7 @@ const termin = (props = {}, gaeste = ["mailto:anna@example.invalid"]) => {
   return t;
 };
 
-bekannterFehler("Termin mit Teilnehmern auf „Task“ umgeschaltet und gesichert: niemand wird eingeladen", () => {
+test("Termin mit Teilnehmern auf „Task“ umgeschaltet und gesichert: niemand wird eingeladen", () => {
   const aufgabe = dialog(termin({ "X-MOZ-SEND-INVITATIONS": "TRUE" })).wechsle();
   const { neu, antwort } = dialog(aufgabe).speichere();
   assert.equal(neu.getAttendees().length, 0);
@@ -90,13 +89,13 @@ test("Termin › Aufgabe › Termin: die Teilnehmer sind wieder da und werden ei
   assert.equal(antwort.responseMode, 2);
 });
 
-bekannterFehler("Termin › Aufgabe › Termin: „Notify attendees“ aus, getrennte Einladung und Gegenvorschlag bleiben wie gewählt", () => {
+test("Termin › Aufgabe › Termin: „Notify attendees“ aus, getrennte Einladung und Gegenvorschlag bleiben wie gewählt", () => {
   const wahl = { "X-MOZ-SEND-INVITATIONS": "FALSE", "X-MOZ-SEND-INVITATIONS-UNDISCLOSED": "TRUE", "X-MICROSOFT-DISALLOW-COUNTER": "TRUE" };
   const zurueck = dialog(dialog(termin(wahl)).wechsle()).wechsle();
   assert.deepEqual(Object.fromEntries(zurueck.props), wahl);
 });
 
-bekannterFehler("Umschalten behält „Private“ und die Priorität", () => {
+test("Umschalten behält „Private“ und die Priorität", () => {
   const aufgabe = dialog(termin({ CLASS: "PRIVATE", PRIORITY: 1 }, [])).wechsle();
   assert.deepEqual([aufgabe.getProperty("CLASS"), aufgabe.getProperty("PRIORITY")], ["PRIVATE", 1]);
 });

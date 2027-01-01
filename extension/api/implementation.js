@@ -2009,6 +2009,7 @@ function dialogEdgeReset(win, url) {
 // „Event | Task“ wie im Schnell-Dialog. Umschalten legt den neuen Eintrag
 // als die andere Art an (Titel, Datum, Kalender, Ort, Notiz, Teilnehmer, Erinnerungen, Kategorien und Anhänge bleiben) – ohne Rückfrage,
 // es ist ja noch nichts gespeichert. Beim Bearbeiten gibt es ihn nicht
+const SWITCH_PROPS = ["CLASS", "PRIORITY", "X-MOZ-SEND-INVITATIONS", "X-MOZ-SEND-INVITATIONS-UNDISCLOSED", "X-MICROSOFT-DISALLOW-COUNTER"];
 function addTypeSwitch(iw) {
   const dlg = iw.parent;
   const doc = dlg?.document;
@@ -2016,6 +2017,21 @@ function addTypeSwitch(iw) {
     return;
   }
   const isEvent = !!iw.calendarItem?.isEvent?.();
+  // Aufgabe: Teilnehmer eines umgeschalteten Termins bleiben nur für das Zurückschalten dabei. Thunderbird zeigt sie bei
+  // Aufgaben nicht an, verschickte beim Sichern aber trotzdem Einladungen – gesichert wird deshalb ohne sie (wie im Schnellfenster)
+  const accept = iw.onAcceptCallback;
+  if (!isEvent && typeof accept == "function") {
+    iw.onAcceptCallback = function (item, calendar, original, listener, response, ...rest) {
+      if (item?.isTodo?.() && item.getAttendees().length) {
+        item = item.clone();
+        item.removeAllAttendees();
+        item.organizer = null;
+        item.makeImmutable();
+        response = { ...response, responseMode: Ci.calIItipItem.NONE };
+      }
+      return accept.call(this, item, calendar, original, listener, response, ...rest);
+    };
+  }
   const X = "http://www.w3.org/1999/xhtml";
   const seg = doc.createElementNS(X, "div");
   seg.id = "mcTypeSwitch";
@@ -2082,6 +2098,13 @@ function addTypeSwitch(iw) {
         }
         if (description) {
           item.descriptionHTML = description.descriptionHTML;
+        }
+        // Sichtbarkeit, Priorität und die Wahl zu den Einladungen (sonst würde „Private“ öffentlich und „Notify attendees“ wieder an)
+        for (const name of SWITCH_PROPS) {
+          const value = saved?.getProperty?.(name) ?? null;
+          if (value !== null) {
+            item.setProperty(name, value);
+          }
         }
         try {
           if (attendees.length && saved.organizer) {

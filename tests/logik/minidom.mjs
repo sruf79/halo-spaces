@@ -137,6 +137,7 @@ class Knoten extends Ziel {
   prepend(...k) { this.#setze(0, k); }
   insertBefore(k, vor) { this.#setze(vor ? this.childNodes.indexOf(vor) : this.childNodes.length, [k]); return k; }
   before(...k) { this.parentNode.#setze(this.parentNode.childNodes.indexOf(this), k); }
+  after(...k) { this.parentNode.#setze(this.parentNode.childNodes.indexOf(this) + 1, k); }
   replaceChildren(...k) {
     [...this.childNodes].forEach(x => x.remove());
     this.append(...k);

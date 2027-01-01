@@ -309,6 +309,12 @@ function folderReorder(win, tree, refresh) {
     const moved = tree.rows.indexOf(tree.rows.find(r => r.uri == uri && r.modeName == "all"));
     if (moved >= 0) {
       tree.selectedIndex = moved;
+      // (die Liste nimmt einer umgehängten Zeile danach die Markierung, auch wenn sie schon gewählt war)
+      Promise.resolve().then(() => {
+        if (tree.selectedRow && !tree.selectedRow.classList.contains("selected")) {
+          tree.updateRowClasses?.();
+        }
+      });
     }
   };
   // Nach Thunderbirds eigener Behandlung: seine Linie (unsichtbar) sagt, wo es selbst umsortiert

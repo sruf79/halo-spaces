@@ -1238,11 +1238,13 @@ body.layout-wide {
   }
 }
 #folderTree li[role="treeitem"].drag-target > .container {
+  transition: none !important; /* (das Abbild entsteht sofort, ein Übergang zeigte noch die alte Farbe) */
   background: var(--mt-selected-unfocused) !important;
   color: var(--mt-text) !important;
   border-color: transparent !important;
 }
 #folderTree li[role="treeitem"][mc-drag-image] > .container {
+  transition: none !important;
   background: var(--mt-drag-bg) !important;
   color: var(--mt-drag-text) !important;
   box-shadow: var(--mt-drag-shadow) !important;

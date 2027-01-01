@@ -82,8 +82,8 @@ test("leerer Postausgang: kein Anstoß", () => {
 const QUEUED = 0x800;
 function aufbau({ faellig = false, smtp = "smtp", konten = [], ohneSmtpKlasse = false } = {}) {
   const proof = { ids: faellig ? ["neu@example.invalid"] : [], told: [], altPending: [] };
-  const { SendLater, context } = lade({ prefs: { "extensions.mailcards.sendLaterProof": JSON.stringify(proof) } });
-  const { sendErrors } = vm.runInContext("EnhancerMailliste.prototype", context);
+  const { SendLater, context } = lade({ prefs: { "extensions.mailcards.sendLaterProof": JSON.stringify(proof), "mailnews.sendInBackground": true } });
+  const { sendErrors, flushOutbox } = vm.runInContext("EnhancerMailliste.prototype", context);
   context.Services.io.offline = false;
   Object.assign(context.Ci.nsMsgMessageFlags, { Expunged: 0x8, Queued: QUEUED, IMAPDeleted: 0x200000 });
   Object.assign(context.Ci.nsMsgFolderFlags, { Queue: 0x800, Drafts: 0x400 });
@@ -163,8 +163,15 @@ function aufbau({ faellig = false, smtp = "smtp", konten = [], ohneSmtpKlasse = 
     return true;
   };
   SendLater.jobs = new Map();
-  const halo = { outboxCheck() {}, showSendError: async () => {}, restorers: [] };
+  const eigene = []; // Fehlerdialoge von halo.spaces (fenster zählt die von Thunderbird)
+  const halo = { outboxCheck() {}, showSendError: async hdr => { eigene.push(hdr.messageId); }, restorers: [] };
   assert.equal(sendErrors.call(halo), true);
+  // Ende des Sendens im Verfassen-Fenster (flushOutbox sieht 2 s danach nach)
+  const melder = [];
+  context.Services.obs.addObserver = (o, thema) => thema == "mail:composeSendProgressStop" && melder.push(o);
+  flushOutbox.call(halo);
+  assert.equal(melder.length, 1);
+  const gesendet = () => melder[0].observe();
   // der Nutzer sendet etwas: Thunderbird stößt selbst an
   const neueMail = (id, wie) => {
     lege(id, wie);
@@ -219,8 +226,9 @@ function aufbau({ faellig = false, smtp = "smtp", konten = [], ohneSmtpKlasse = 
     [...context.enhancer.restorers.splice(0), ...halo.restorers.splice(0)].forEach(f => f());
     context.enhancer = null;
   };
+  const fehler = (id, status) => lauscher.onMessageSendError(1, mails.find(m => m.messageId == id), status, null);
   const queued = id => !!(mails.find(m => m.messageId == id).flags & QUEUED);
-  return { SendLater, context, z, mails, versuche, fenster, beimServer, antwort, lege, sende, neueMail, runde, queued, stelleUhr, starte, baueAb, halo, SmtpClient, vorher };
+  return { SendLater, context, z, mails, versuche, fenster, beimServer, antwort, lege, sende, neueMail, runde, queued, stelleUhr, starte, baueAb, halo, SmtpClient, vorher, eigene, gesendet, fehler };
 }
 
 test("Prüfer: gescheiterte Mail wird nach frühestens 5 Minuten genau einmal erneut versucht", async () => {
@@ -463,3 +471,51 @@ bekannterFehler("Abbau in der Sekunde nach dem Anstoß: eine vielleicht schon zu
   const { a } = await abbauNachAnstoss();
   assert.equal(a.beimServer.stumm, 1);
 });
+
+// Thunderbird (MessageSend.fail, gelesen in 159, 162 und 163) zeigt zu jedem gescheiterten Versand aus dem Postausgang
+// selbst ein Fenster, nur nicht bei NS_ERROR_ABORT (z. B. Kennwortfrage abgebrochen)
+bekannterFehler("Fehlerdialog: zeigt Thunderbird schon ein Fenster, kommt keines von halo.spaces dazu", async () => {
+  const a = aufbau();
+  a.neueMail("a", "netz");
+  a.neueMail("b", "nein");
+  assert.deepEqual(a.eigene, []);
+});
+
+test("Fehlerdialog: bei abgebrochenem Versand schweigt Thunderbird, halo.spaces meldet die liegen gebliebene Mail", () => {
+  const a = aufbau();
+  a.lege("a", "netz");
+  a.fehler("a", 0x80004004);
+  assert.deepEqual(a.eigene, ["a"]);
+});
+
+// flushOutbox: 2 s nach dem Senden nachsehen, ob Thunderbird die Mail überhaupt zu senden begonnen hat
+async function nachDemSenden(wie, versucht = true) {
+  const a = aufbau();
+  const vergehe = a.stelleUhr();
+  if (versucht) {
+    a.neueMail("a", wie); // Thunderbirds eigener Versand, 1 s nach dem Ablegen
+  } else {
+    a.lege("a", wie); // (kein Postausgang beim Start: Thunderbird sendet nicht von selbst)
+  }
+  a.gesendet();
+  await vergehe(2000);
+  a.sende();
+  return a;
+}
+
+test("flushOutbox: hat Thunderbird den Versand nicht begonnen, stößt es ihn 2 Sekunden nach dem Senden an", async () => {
+  const a = await nachDemSenden("ja", false);
+  assert.deepEqual([a.z.anstoesse, a.beimServer.a, a.mails.length], [1, 1, 0]);
+});
+
+bekannterFehler("flushOutbox: eine schnell gescheiterte Mail behält ihren erneuten Versuch (kein zweiter nach 2 Sekunden)", async () => {
+  const a = await nachDemSenden("netz");
+  assert.deepEqual([a.versuche.a, a.queued("a")], [1, false]);
+});
+
+for (const wie of ["stumm", "klebt"]) {
+  bekannterFehler(`flushOutbox: eine vielleicht schon zugestellte Mail (${wie}) geht nach 2 Sekunden nicht noch einmal hinaus`, async () => {
+    const a = await nachDemSenden(wie);
+    assert.equal(a.beimServer.a, 1);
+  });
+}

@@ -13735,6 +13735,12 @@ def folder_checks(m, results):
                 for (const n of ["Halo Nord", "Halo Ost", "Halo Sued"]) {
                   if (!local.containsChildNamed(n)) { local.createSubfolder(n, null); await bis(() => local.containsChildNamed(n), "Ordner " + n, 4000); made.push(n); }
                 }
+                // zwei Ordner derselben Aufgabe (beide „Sent“), in der umgekehrten Folge ihrer Namen angelegt: nach dem
+                // Zurücksetzen stehen sie wieder nach dem Namen
+                for (const n of ["Halo Post B", "Halo Post A"]) {
+                  if (!local.containsChildNamed(n)) { local.createSubfolder(n, null); await bis(() => local.containsChildNamed(n), "Ordner " + n, 4000); made.push(n); }
+                  local.getChildNamed(n).setFlag(F.SentMail);
+                }
                 const nord = local.getChildNamed("Halo Nord");
                 if (!nord.hasSubFolders) { nord.createSubfolder("Tief", null); await bis(() => nord.hasSubFolders, "Unterordner", 4000); }
                 server.performExpand(null);
@@ -13810,7 +13816,7 @@ def folder_checks(m, results):
                 pane.activeModes = modes;
                 Services.prefs.setStringPref(PREF, prefBefore);
                 try { MailServices.accounts.removeAccount(account, true); } catch {}
-                for (const n of made) { try { local.propagateDelete(local.getChildNamed(n), true); } catch {} }
+                for (const n of made) { try { const f = local.getChildNamed(n); f.clearFlag(F.SentMail); local.propagateDelete(f, true); } catch {} }
                 await ruhig(300);
               }""" % servers.imap_port)
             log = [x for x in servers.imap.log if re.search(r"^\S+ (RENAME|DELETE)\b", x, re.I)]

@@ -15534,6 +15534,100 @@ def calendar_checks(m, results):
         return ok, f"{res}"
     check("Schnellfenster: Rand rundum geschlossen (Spitze links, rechts, oben, unten), „Custom…“ der Erinnerung mit Spitze auf die Zeile", quick_rim, results)
 
+    def quick_place():
+        # Lage des Schnellfensters auf allen drei Wegen (echte Maus): Doppelklick und Rechtsklick › „New Event“ im Monat
+        # dicht neben dem vorläufigen Termin, die Spitze auf seiner Mitte; „+“ der Symbolleiste mit der Spitze auf der
+        # Knopfmitte; immer ganz im Bildschirm und im Programmfenster. Ragt das Programmfenster rechts über den Bildschirm,
+        # bleibt das Schnellfenster ganz auf dem Bildschirm: schon die berechnete Stelle zählt, denn Gecko schiebt ein zu
+        # weit rechts geöffnetes Fenster teils selbst zurück. (Unter Wayland kennt Thunderbird die Lage des
+        # Programmfensters nicht, dort gibt es diesen Teil nicht und es gelten die Grenzen des Programmfensters.)
+        before = m.js("return [w.screenX, w.screenY, w.outerWidth, w.outerHeight];")
+        helpers = r"""const vis = el => !!el && el.getClientRects().length > 0 && el.getBoundingClientRect().width > 0;
+          const days = () => [...d.querySelectorAll("#month-view calendar-month-day-box")].filter(vis);
+          // Tage der zweiten bis vierten Woche ohne Termine (auf einem Termin öffnete der Doppelklick diesen)
+          const free = () => days().slice(7, 28).filter(e => !e.querySelector("li"));
+          const mid = e => { const r = e.getBoundingClientRect(); return r.left + r.width / 2; };
+          const plus = () => [...d.querySelectorAll('#unifiedToolbarContent li[item-id="new-event"] button')].find(vis);
+          """
+        def rest():
+            m.js("""const q = d.getElementById("mcQuickPanel");
+              if (q && q.state != "closed") { q.__mcDiscard(); await until(() => q.state == "closed", 3000); }
+              const c = d.getElementById("calendar-view-context-menu"); if (c.state != "closed") c.hidePopup();
+              await ruhig(300); return 1;""")
+        def spot(cell):
+            # freie Stelle unten im Tag (Koordinaten im Fenster)
+            return m.js(helpers + r"""const r = days()[%d].getBoundingClientRect();
+              return [Math.round(r.left + r.width / 2), Math.round(r.bottom - 8)];""" % cell)
+        def click(x, y, button):
+            down = [{"type": "pointerDown", "button": button}, {"type": "pointerUp", "button": button}]
+            m.pointer([{"type": "pointerMove", "x": x, "y": y, "origin": "viewport"}] + down
+                      + ([{"type": "pause", "duration": 80}] + down if button == 0 else []))
+            if button == 2:
+                m.js(r"""const menu = d.getElementById("calendar-view-context-menu");
+                  await until(() => menu.state == "open", 3000); await ruhig(200);
+                  const it = d.getElementById("calendar-view-context-menu-newevent");
+                  if (menu.state == "open" && menu.activateItem) menu.activateItem(it); else it.doCommand();
+                  await until(() => menu.state == "closed", 2000); if (menu.state != "closed") menu.hidePopup(); return 1;""")
+        look = helpers + r"""
+          const q = await until(() => { const p = d.getElementById("mcQuickPanel"); return p?.state == "open" && !p.__mcReopen && p; }, 5000);
+          if (!q) return { open: false };
+          // (das Schnellfenster schließt und öffnet sich beim ersten Mal einmal unsichtbar: bis die Lage steht)
+          await stabil(() => { const o = q.getOuterScreenRect(); return [q.state, o.left, o.top, o.width, o.height]; }, 3000);
+          const card = q.querySelector(".mc-qc"), o = q.getOuterScreenRect(), p = q.getBoundingClientRect(), c = card.getBoundingClientRect(), bc = w.getComputedStyle(card, "::before");
+          const side = q.getAttribute("mc-tip"), across = side == "top" || side == "bottom";
+          const target = PLUS ? plus() : d.querySelector(".mc-qc-ghost");
+          const t = target?.getBoundingClientRect();
+          if (!t) return { open: true, target: false };
+          const T = { l: w.mozInnerScreenX + t.left, t: w.mozInnerScreenY + t.top, r: w.mozInnerScreenX + t.right, b: w.mozInnerScreenY + t.bottom };
+          const K = { l: o.left + c.left - p.left, t: o.top + c.top - p.top }; K.r = K.l + c.width; K.b = K.t + c.height;
+          const tip = across ? K.l + parseFloat(bc.left) + parseFloat(bc.width) / 2 : K.t + parseFloat(bc.top) + parseFloat(bc.height) / 2;
+          const s = w.screen, S = [s.availLeft, s.availTop, s.availLeft + s.availWidth, s.availTop + s.availHeight];
+          const W = [w.mozInnerScreenX, w.mozInnerScreenY, w.mozInnerScreenX + w.innerWidth, w.mozInnerScreenY + w.innerHeight];
+          const inside = R => K.l >= R[0] - 1 && K.t >= R[1] - 1 && K.r <= R[2] + 1 && K.b <= R[3] + 1;
+          const k = v => Math.round(v * 10) / 10;
+          return { open: true, target: true, side, diff: k(tip - (across ? (T.l + T.r) / 2 : (T.t + T.b) / 2)),
+                   gap: k({ start: K.l - T.r, end: T.l - K.r, top: K.t - T.b, bottom: T.t - K.b }[side] ?? 999),
+                   inScreen: inside(S), inWindow: inside(W), over: k(W[2] - S[2]), card: [K.l, K.t, K.r, K.b].map(k), screen: S,
+                   placed: q.__mcPlaced ? k(q.__mcPlaced.x + o.width - S[2]) : null };"""
+        out = {"protocol": m.js("""try { return Cc["@mozilla.org/gfx/info;1"].getService(Ci.nsIGfxInfo).windowProtocol || ""; } catch { return ""; }""")}
+        try:
+            m.js(r"""for (const x of [...Services.wm.getEnumerator(null)]) if (!x.location.href.includes("messenger.xhtml")) x.close();
+              w.moveTo(w.screen.availLeft, w.screen.availTop); await groesse(Math.min(1300, w.screen.availWidth), Math.min(900, w.screen.availHeight), 900);
+              await toCalendar(); w.switchToView("month"); await Promise.race([w.currentView().ready, wait(4000)]);
+              w.currentView().goToDay(cal.dtz.now()); await ruhig(1200); return 1;""")
+            day = m.js(helpers + "return days().indexOf(free()[0]);")
+            for name, button in (("doppelklick", 0), ("rechtsklick", 2)):
+                click(*spot(day), button)
+                out[name] = m.js(look.replace("PLUS", "false"))
+                rest()
+            m.js(helpers + "plus().click(); return 1;")
+            out["plus"] = m.js(look.replace("PLUS", "true"))
+            rest()
+            if out["protocol"] != "wayland":
+                # Tag dicht links der Fenstermitte (das Schnellfenster will rechts daneben), 120 px vor dem Bildschirmrand
+                cell = m.js(helpers + r"""
+                  const c = free().filter(e => mid(e) < w.innerWidth / 2 - 10).sort((a, b) => mid(b) - mid(a))[0], r = c.getBoundingClientRect();
+                  const s = w.screen, by = Math.round(s.availLeft + s.availWidth - 120 - (w.mozInnerScreenX + r.right));
+                  const x0 = w.screenX; w.moveTo(x0 + by, w.screenY);
+                  await until(() => Math.abs(w.screenX - x0 - by) <= 2, 3000); await ruhig(600);
+                  return days().indexOf(c);""")
+                click(*spot(cell), 0)
+                out["rand"] = m.js(look.replace("PLUS", "false"))
+                rest()
+        finally:
+            rest()
+            m.js("w.moveTo(%d, %d); await groesse(%d, %d, 800, { lage: [%d, %d] }); return 1;" % (*before, *before[:2]))
+        def good(r, sides):
+            return (r.get("open") and r.get("target") and r.get("side") in sides and abs(r.get("diff", 99)) <= 1
+                    and -2 <= r.get("gap", 999) <= 16 and r.get("inScreen") and r.get("inWindow"))
+        ok = (good(out.get("doppelklick") or {}, ("start", "end")) and good(out.get("rechtsklick") or {}, ("start", "end"))
+              and good(out.get("plus") or {}, ("top",)))
+        if out["protocol"] != "wayland":
+            r = out.get("rand") or {}
+            ok = ok and r.get("open") and r.get("over", 0) > 100 and r.get("inScreen") and r.get("placed") is not None and r["placed"] <= 0
+        return ok, f"{out}"
+    check("Schnellfenster: Doppelklick, Rechtsklick und „+“ öffnen es am Termin bzw. Knopf, ganz im Fenster; ragt das Programmfenster über den Bildschirm, bleibt es ganz auf dem Bildschirm", quick_place, results)
+
     def event_dialog():
         # Termin-Dialog: Schrift 13 px (Beschriftungen, Felder, Beschreibung in der Systemschrift), Abstand Beschriftung–Feld;
         # Minimonat im Datumsfeld ohne Heute-Kästchen und fette Lavendel-Wochen; Uhrzeit-Raster ohne Gitter, 13 px, Akzent

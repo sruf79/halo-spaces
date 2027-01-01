@@ -2,6 +2,7 @@
 // (MESSAGE_PROTOCOLS in parent/ext-mail.js, Thunderbird 162); am echten Konto noch nicht nachgesehen
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readdirSync, readFileSync } from "node:fs";
 import { lade } from "./lader.mjs";
 import { bekannterFehler } from "./bekannt.mjs";
 import { dokument, el } from "./dom-attrappe.mjs";
@@ -44,3 +45,29 @@ for (const uri of ["x-moz-ews://x@y/1", "x-moz-graph://x@y/1"]) {
     assert.deepEqual(ist, { streifen: true, angepasst: true });
   });
 }
+
+// Stilblätter für den Mailtext: je @-moz-document-Block mit „imap:“ die aufgezählten Adressen
+const ERW = new URL("../../extension/", import.meta.url);
+const bloecke = readdirSync(ERW).filter(n => n.endsWith(".css") && n != "theme.css").flatMap(datei =>
+  [...readFileSync(new URL(datei, ERW), "utf8").matchAll(/@-moz-document\s([^{]*)\{/g)]
+    .map(m => ({ datei, arten: [...m[1].matchAll(/url-prefix\("([^"]+):"\)/g)].map(a => a[1]) }))
+    .filter(b => b.arten.includes("imap")));
+
+test("Stilblätter kennen dieselben Adressen: alle Blöcke für den Mailtext untereinander, der Randstreifen auch wie lesen.js", () => {
+  assert.equal(bloecke.length, 8, "neuer oder entfernter Block: hier mitzählen");
+  const ohneDatei = b => b.arten.filter(a => a != "file").sort();
+  for (const b of bloecke) {
+    assert.deepEqual(ohneDatei(b), ohneDatei(bloecke[0]), b.datei);
+  }
+  // der Streifen ersetzt den rechten Rand: setzt lesen.js ihn, muss auch sein Stil gelten (nur dieser Block kennt „file:“)
+  const streifen = bloecke.filter(b => b.arten.includes("file"));
+  assert.deepEqual(streifen.map(b => b.datei), ["noscroll.css"]);
+  const arten = new Set([...streifen[0].arten, "snews", "x-moz-ews", "x-moz-graph", "https"]);
+  for (const art of arten) {
+    assert.equal(ansicht(`${art}://x/1`).streifen, streifen[0].arten.includes(art), art);
+  }
+});
+
+bekannterFehler("Stilblätter für den Mailtext gelten nicht für Exchange-Mails (x-moz-ews:, x-moz-graph:)", () => {
+  assert.ok(bloecke.every(b => b.arten.includes("x-moz-ews") && b.arten.includes("x-moz-graph")));
+});

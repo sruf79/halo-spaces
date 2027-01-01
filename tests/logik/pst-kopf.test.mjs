@@ -4,7 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { lade } from "./lader.mjs";
 
-const { PstImport: P, PstFs } = lade();
+const { PstImport: P } = lade();
 const n = x => JSON.parse(JSON.stringify(x));
 const entschluesseln = wort => wort.split("\r\n ").map(w => {
   const m = /^=\?UTF-8\?B\?([A-Za-z0-9+/=]*)\?=$/.exec(w);
@@ -46,13 +46,6 @@ test("PST: Adresse mit Name, Sonderzeichen in Anführungszeichen, Name gleich Ad
   assert.equal(P.addr(null), "");
 });
 
-test("PST: Datum im Kopf nach RFC 5322 in UTC, ungültiges Datum leer", () => {
-  assert.equal(P.rfcDate(new Date(Date.UTC(2026, 0, 2, 3, 4, 5))), "Fri, 2 Jan 2026 03:04:05 +0000");
-  assert.equal(P.rfcDate(new Date(Number.NaN)), "");
-  assert.equal(P.rfcDate(null), "");
-  assert.equal(P.rfcDate("2026-01-02"), "");
-});
-
 test("PST: Folgetag über Monats-, Jahres- und Schalttagsgrenzen", () => {
   assert.equal(P.nextDay("20260131"), "20260201");
   assert.equal(P.nextDay("20261231"), "20270101");
@@ -71,12 +64,6 @@ test("PST: Ortszeit in einer Zone als Zeitpunkt, Sommer- und Winterzeit", () => 
   assert.equal(P.wallUtc("20260715", 9 * 60, "Europe/Vienna").toISOString(), "2026-07-15T07:00:00.000Z");
 });
 
-test("PST: Wiederholung nur bei Serien, Lesefehler ergibt keine Regel", () => {
-  assert.equal(P.recurOf({ isRecurring: false, get recurrenceStructure() { throw new Error("nicht lesen"); } }), null);
-  assert.equal(P.recurOf({ isRecurring: true, get recurrenceStructure() { throw new Error("kaputt"); } }), null);
-  assert.equal(P.recurOf({ isRecurring: true, recurrenceStructure: null }), null);
-});
-
 test("PST: angehängter Kontakt, Termin und Aufgabe werden Dateien, anderes bleibt Mail", () => {
   const text = d => Buffer.from(d, "latin1").toString("utf8");
   const k = P.itemFile({ messageClass: "IPM.Contact", displayName: "Erika Beispiel", body: "" }, "s", "Karte");
@@ -92,27 +79,6 @@ test("PST: angehängter Kontakt, Termin und Aufgabe werden Dateien, anderes blei
   assert.equal(P.itemFile({ messageClass: "IPM.Appointment", subject: "ohne Zeit", body: "" }, "s", "x"), null);
   assert.equal(P.itemFile({ messageClass: "IPM.Note" }, "s", "x"), null);
   assert.equal(P.itemFile({ get messageClass() { throw new Error("kaputt"); } }, "s", "x"), null);
-});
-
-test("PST: Dateikopf „!BDN“ erkennt eine Outlook-Datendatei, Lesefehler heißt nein und die Datei wird geschlossen", () => {
-  const { openSync, readSync, closeSync } = PstFs;
-  let kopf = "!BDN", zu = 0;
-  try {
-    PstFs.openSync = () => 7;
-    PstFs.readSync = (fd, buffer) => buffer.set([...kopf].map(c => c.charCodeAt(0)));
-    PstFs.closeSync = () => zu++;
-    assert.equal(P.isPst("/erfunden.pst"), true);
-    kopf = "PK\u0003\u0004";
-    assert.equal(P.isPst("/erfunden.zip"), false);
-    PstFs.readSync = () => { throw new Error("Lesefehler"); };
-    assert.equal(P.isPst("/erfunden.pst"), false);
-    assert.equal(zu, 3);
-    PstFs.openSync = () => { throw new Error("fehlt"); };
-    assert.equal(P.isPst("/fehlt.pst"), false);
-    assert.equal(zu, 3);
-  } finally {
-    Object.assign(PstFs, { openSync, readSync, closeSync });
-  }
 });
 
 test("PST: ein kodiertes Wort fasst genau 45 Bytes; Ortszeit in der Stunde vor der Umstellung", () => {

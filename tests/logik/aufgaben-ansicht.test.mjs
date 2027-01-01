@@ -1,4 +1,4 @@
-// Aufgaben: Ansichtsfilter, Liste neben Details, Spalten, erneutes Verbinden der Aufgabenliste (aufgaben.js,
+// Aufgaben: Ansichtsfilter, Liste neben Details, Spalten (aufgaben.js,
 // aufgabenkarten.js) und Rollbalken-Einstellung (oberflaeche.js), nur mit erfundenen Daten
 // Aufgaben (aufgabeninfo.js): Archiv-Haken (Filter, Menüeintrag, Taste A) und Teiler der Kartenansicht – Attrappen
 import { test } from "node:test";
@@ -9,15 +9,6 @@ import { dokument, el } from "./dom-attrappe.mjs";
 
 const n = x => JSON.parse(JSON.stringify(x));
 const COLS = "extensions.mailcards.taskTableColumns";
-
-test("Aufgaben: unbekannte gemerkte Ansicht gilt als „Open“", () => {
-  const h = lade();
-  assert.equal(h.taskListKey(), "all");
-  h.prefs.set("extensions.mailcards.taskList", "completed");
-  assert.equal(h.taskListKey(), "completed");
-  h.prefs.set("extensions.mailcards.taskList", "quatsch");
-  assert.equal(h.taskListKey(), "all");
-});
 
 test("Aufgaben: je Ansicht ein Filter samt Kanban-Fassung, nur „Archived“ zeigt Archiviertes", () => {
   const { defineTaskLists } = lade();
@@ -128,32 +119,6 @@ test("Aufgaben: gewählte Ansicht wird gespeichert", () => {
   const h = lade();
   h.setTaskView({ document: { getElementById: () => null } }, "board");
   assert.equal(h.prefs.get("extensions.mailcards.taskView"), "board");
-});
-
-test("Aufgaben: beim Wiederanzeigen verbindet sich die Liste neu, beim ersten Mal und nach dem Abschalten nicht", () => {
-  const { relinkTaskTree } = lade();
-  let neu = 0;
-  const proto = { setTree(t) { this.tree = t; return "orig"; } };
-  const view = Object.create(proto);
-  const orig = proto.setTree;
-  const zeitgeber = [], zurueck = [];
-  const win = { document: { getElementById: () => ({ mTreeView: view }) }, setTimeout: f => zeitgeber.push(f) };
-  relinkTaskTree(win, zurueck);
-  relinkTaskTree(win, zurueck);
-  assert.equal(zurueck.length, 1);
-  const baum = { isInitialized: true, refresh: () => neu++ };
-  assert.equal(view.setTree(baum), "orig");
-  view.setTree(baum); // schon verbunden
-  view.setTree(null);
-  view.setTree({ isInitialized: false });
-  zeitgeber.splice(0).forEach(f => f());
-  assert.equal(neu, 0); // inzwischen ein anderer Baum
-  view.tree = null;
-  view.setTree(baum);
-  zeitgeber.splice(0).forEach(f => f());
-  assert.equal(neu, 1);
-  zurueck[0]();
-  assert.equal(proto.setTree, orig);
 });
 
 test("Rollbalken: unter Windows zählt „immer anzeigen“, unter Linux und ohne Wert nichts", () => {

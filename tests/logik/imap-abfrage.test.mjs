@@ -75,20 +75,21 @@ function uidKonto(antworten, running = null) {
 
 test("Server-UIDs: erst auswählen, dann beide Suchen", async () => {
   const u = uidKonto((k, hits) => {
-    hits?.add(k === "SEARCH DELETED" ? 2 : 1);
+    (k === "SEARCH UNDELETED" ? [1, 2] : k === "SEARCH DELETED" ? [3] : []).forEach(uid => hits.add(uid));
     return true;
   });
   const r = await u.konto.serverUids({});
-  assert.deepEqual([[...r.live], [...r.deleted]], [[1], [2]]);
+  assert.deepEqual([[...r.live], [...r.deleted]], [[1, 2], [3]]);
   assert.deepEqual(u.befehle, ["liteselect", "SEARCH UNDELETED", "SEARCH DELETED"]);
 });
 
 test("Server-UIDs: null, wenn eine Abfrage scheitert, abgebrochen wird oder zu lange dauert", async () => {
   const ohneAuswahl = uidKonto(() => false);
   assert.equal(await ohneAuswahl.konto.serverUids({}), null);
-  assert.equal(ohneAuswahl.befehle.length, 1);
+  assert.deepEqual(ohneAuswahl.befehle, ["liteselect"], "keine Suche: sie räumte am Server auf");
   assert.equal(await uidKonto(k => k !== "SEARCH DELETED").konto.serverUids({}), null);
   assert.equal(await uidKonto(() => new Promise(() => {})).konto.serverUids({}, 0), null);
   assert.equal(await uidKonto(() => new Promise(() => {}), { stop: true }).konto.serverUids({}), null);
   assert.equal(await uidKonto(() => Promise.reject(new Error("weg"))).konto.serverUids({}), null);
+  assert.equal(await uidKonto(() => { throw new Error("weg"); }).konto.serverUids({}), null);
 });

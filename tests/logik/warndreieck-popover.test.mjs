@@ -22,6 +22,9 @@ function teil() {
 test("Warndreieck: Name des Kontos, unbekannt oder gelöscht leer", () => {
   const { kontoWarnName } = teil();
   assert.deepEqual(["s1", "s2", "weg", null].map(k => kontoWarnName(k)), ["iCloud", "", "", ""]);
+  const ohneName = teil();
+  delete ohneName.server.prettyName;
+  assert.equal(ohneName.kontoWarnName("s1"), "", "Konto ohne Namen");
 });
 
 function aktionen(t) {

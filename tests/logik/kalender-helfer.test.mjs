@@ -1,4 +1,4 @@
-// Kalender (api/kalender.js): Monatsname, Datum am Monatsende, Kopplung Beginn/Ende, Rückfrage bei Serien und das
+// Kalender (api/kalender.js): Monatsname, Datum am Monatsende, Kopplung Beginn/Ende, Nachziehen nach _inputBoxValue, Rückfrage bei Serien und das
 // Teilen einer Serie ab einem Vorkommen
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -14,11 +14,14 @@ test("Monat als Zahl: Name über den Jahreswechsel, in der Sprache der Oberfläc
   assert.equal(monthKey(2027, 0), monthKey(2026, 11) + 1);
   context.Services.locale.appLocalesAsBCP47 = ["en-US"];
   assert.equal(monthTitle(monthKey(2026, 11)), "December 2026");
+  assert.equal(monthTitle(2026 * 12 + 11), "December 2026"); // feste Zahl, unabhängig von monthKey
   assert.equal(monthTitle(monthKey(2026, 11) + 1), "January 2027");
   context.Services.locale.appLocalesAsBCP47 = ["de-DE"];
   assert.equal(monthTitle(monthKey(2027, 2)), "März 2027");
   context.Services.locale.appLocalesAsBCP47 = ["keine_Sprache!"];
   assert.equal(monthTitle(monthKey(2027, 2)), "");
+  context.Services.locale.appLocalesAsBCP47 = ["!"];
+  assert.equal(monthTitle(2027 * 12), "");
 });
 
 test("Tag passend zum Monat: 31. wird 30. bzw. 28./29., Jahrhunderte ohne Schalttag", () => {
@@ -50,7 +53,9 @@ test("Auswahlfeld von Thunderbird: nach jedem neuen Wert folgt der eigene Aufruf
   anderes._inputBoxValue = "11:00";
   await null;
   assert.equal(gesehen.length, 1, "andere Felder unberührt");
-  assert.doesNotThrow(() => afterInputBoxValue({}, () => {})); // ohne den Setzer: nichts
+  const ohne = {}; // ohne den Setzer: nichts
+  afterInputBoxValue(ohne, () => {});
+  assert.equal(Object.getOwnPropertyDescriptor(ohne, "_inputBoxValue"), undefined);
 });
 
 test("Beginn und Ende: Thunderbirds Kopplung ist aus, auch wenn „an“ gemerkt war", () => {

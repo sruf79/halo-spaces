@@ -1,5 +1,5 @@
 // Konto lokal archivieren: Hilfen rund um den Lauf (welche Konten, Größe und Zahl im Archiv, Zugehörigkeit von
-// Adressbüchern und Kalendern, Abfrage der UIDs am Server, Kontakte und Termine kopieren)
+// Adressbüchern und Kalendern, Kontakte und Termine kopieren)
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { lade } from "./lader.mjs";
@@ -87,37 +87,6 @@ test("Archiv: noch ausstehende Kopien zählen nur für ihren Ordner, der Hinweis
   assert.equal(A.inFlightKeys(null).size, 0);
   assert.equal(A.stuck("Halo"), true);
   assert.equal(A.stuck("Zweites"), false); // läuft noch, nicht aufgegeben
-});
-
-// serverUids mit gestellten IMAP-Befehlen
-function uids(antwort) {
-  const { ArchiveAccount: A } = lade();
-  A.timers = () => ({ setTimeout: globalThis.setTimeout, clearTimeout: globalThis.clearTimeout });
-  const befehle = [];
-  A.runImap = async (ordner, befehl, suche, treffer) => {
-    befehle.push(suche || befehl);
-    return antwort(suche || befehl, treffer);
-  };
-  return { A, befehle };
-}
-
-test("Archiv: UIDs am Server – erst den Ordner nur lesend öffnen, dann beide Suchen", async () => {
-  const { A, befehle } = uids((b, treffer) => {
-    (b == "SEARCH UNDELETED" ? [1, 2] : b == "SEARCH DELETED" ? [3] : []).forEach(u => treffer.add(u));
-    return true;
-  });
-  const r = await A.serverUids({});
-  assert.deepEqual([[...r.live], [...r.deleted]], [[1, 2], [3]]);
-  assert.deepEqual(befehle, ["liteselect", "SEARCH UNDELETED", "SEARCH DELETED"]);
-});
-
-test("Archiv: UIDs am Server – ließ sich der Ordner nicht öffnen, keine Suche (sie räumte am Server auf); ein Fehler ergibt „unbekannt“", async () => {
-  const zu = uids(() => false);
-  assert.equal(await zu.A.serverUids({}), null);
-  assert.deepEqual(zu.befehle, ["liteselect"]);
-  assert.equal(await uids(b => b != "SEARCH DELETED").A.serverUids({}), null);
-  assert.equal(await uids(wirft).A.serverUids({}), null);
-  assert.equal(await uids(() => new Promise(() => {})).A.serverUids({}, 0), null); // keine Antwort in der Frist
 });
 
 // Kontakte und Termine kopieren: Quelle und Ziel im Speicher

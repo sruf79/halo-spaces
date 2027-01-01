@@ -49,15 +49,6 @@ function konten(x, server = {}) {
   } };
 }
 
-test("Warndreieck: Kontoname aus Thunderbird, gelöschtes oder namenloses Konto gibt einen leeren Text", () => {
-  const x = mit();
-  konten(x, { s1: { prettyName: "Arbeit" }, s2: {} });
-  const name = x.hole("kontoWarnName");
-  assert.equal(name("s1"), "Arbeit");
-  assert.equal(name("s2"), "");
-  assert.equal(name("weg"), "");
-});
-
 function aktionen(x) {
   const getan = [];
   const top = {

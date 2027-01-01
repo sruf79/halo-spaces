@@ -1,5 +1,5 @@
 // Aufgaben (api/aufgaben.js, aufgabeninfo.js, aufgabenkarten.js): gewählte Liste, Filter je Liste, Spalten der Ansicht,
-// Archiv-Riegel, beschädigte Serien, Wiederverbinden der Liste, neue Aufgabe, Links
+// Archiv-Riegel, beschädigte Serien, Wiederverbinden der Liste, neue Aufgabe, Links, Fenstertitel der Rückfrage, Schrift im Aufgabenfenster
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import vm from "node:vm";
@@ -36,6 +36,7 @@ test("Aufgabenliste: gemerkte Liste gilt, Unbekanntes und nichts Gemerktes zeige
   assert.equal(key(null), "all");
   assert.equal(key("today"), "today");
   assert.equal(key("archived"), "archived");
+  assert.equal(key("completed"), "completed");
   assert.equal(key("gibt-es-nicht"), "all");
 });
 
@@ -233,6 +234,8 @@ test("Aufgabenliste: nach dem Wiederanzeigen neu verbunden, nicht beim ersten Ma
   const view = new Ansicht();
   const win = { document: { getElementById: () => ({ mTreeView: view }) }, setTimeout: f => spaeter.push(f) };
   offen(context, "relinkTaskTree")(win, restorers);
+  offen(context, "relinkTaskTree")(win, restorers); // nur einmal eingehängt
+  assert.equal(restorers.length, 1);
   const baum = an => ({ isInitialized: an, neu: 0, refresh() { this.neu++; } });
   const ab = () => spaeter.splice(0).forEach(f => f());
   const erst = baum(false);
@@ -252,6 +255,13 @@ test("Aufgabenliste: nach dem Wiederanzeigen neu verbunden, nicht beim ersten Ma
   view.setTree(null); // vor dem Neuladen wieder ausgeblendet
   ab();
   assert.equal(t.neu, 1);
+  const anderer = baum(false);
+  view.setTree(t);
+  view.setTree(t);
+  view.setTree(null);
+  view.setTree(anderer); // vor dem Neuladen ein anderer Baum
+  ab();
+  assert.deepEqual([t.neu, anderer.neu], [1, 0]);
   restorers.forEach(r => r());
   assert.equal(Ansicht.prototype.setTree, echt);
 });
@@ -263,6 +273,7 @@ test("Rückfrage: der Fenstertitel entfällt nur, wenn er die sichtbare Übersch
     return [drop({ document }), document.title];
   };
   assert.deepEqual(lauf("Delete  List", { textContent: " Delete\nList " }), [true, ""]);
+  assert.deepEqual(lauf("Delete  task?", { textContent: " Delete\ntask? ", hidden: false }), [true, ""]);
   assert.deepEqual(lauf("Delete List", { textContent: "Other" }), [false, "Delete List"]);
   assert.deepEqual(lauf("Delete List", { textContent: "Delete List", hidden: true }), [false, "Delete List"]);
   assert.deepEqual(lauf("Delete List", null), [false, "Delete List"]);
@@ -274,25 +285,28 @@ test("Link in einer Aufgabe: Webseiten im Standardbrowser, alles andere (oder oh
   const browser = [], system = [];
   let main = { openLinkExternally: u => browser.push(u) };
   context.Services.wm.getMostRecentWindow = () => main;
-  context.Services.io.newURI = u => u;
+  context.Services.io.newURI = u => `uri:${u}`;
   context.Cc = { "@mozilla.org/uriloader/external-protocol-service;1": { getService: () => ({ loadURI: (...a) => system.push(a) }) } };
   const oeffne = offen(context, "openTaskLink");
   oeffne("https://example.org/");
   oeffne("HTTP://example.org/");
   oeffne("mailto:a@example.org");
   oeffne("httpsx:abc");
+  oeffne("file:///etc/passwd?http://x");
   main = null;
   oeffne("https://example.org/2");
   assert.deepEqual(browser, ["https://example.org/", "HTTP://example.org/"]);
-  assert.deepEqual(system, [["mailto:a@example.org"], ["httpsx:abc"], ["https://example.org/2"]]);
+  assert.deepEqual(system, [["uri:mailto:a@example.org"], ["uri:httpsx:abc"], ["uri:file:///etc/passwd?http://x"], ["uri:https://example.org/2"]]);
 });
 
 test("Schrift im Aufgabenfenster: einmal gelesen, in jedes Fenster eine eigene Kopie; nach einem Fehler neuer Versuch", async () => {
   const { context } = lade();
   const gib = offen(context, "addTaskWindowFont");
   let geht = false, gelesen = 0;
-  const main = { fetch: async () => {
+  const dateien = [];
+  const main = { fetch: async url => {
     gelesen++;
+    dateien.push(url);
     if (!geht) { throw new Error("x"); }
     return { arrayBuffer: async () => new ArrayBuffer(4) };
   } };
@@ -304,13 +318,21 @@ test("Schrift im Aufgabenfenster: einmal gelesen, in jedes Fenster eine eigene K
   const a = fenster(), b = fenster(), c = fenster();
   await gib(main, a);
   assert.equal(a.faces.length, 0);
+  assert.equal(gelesen, 2);
   geht = true;
   gelesen = 0;
   await gib(main, b);
   await gib(main, c);
   assert.equal(gelesen, 2);
-  assert.deepEqual(b.faces.map(f => `${f.name} ${f.style}`), ["Inter normal", "Inter italic"]);
+  assert.equal(new Set(dateien).size, 2);
+  for (const x of [b, c]) {
+    assert.deepEqual(x.faces.map(f => `${f.name} ${f.style}`), ["Inter normal", "Inter italic"]);
+  }
   assert.notEqual(b.faces[0].daten, c.faces[0].daten);
+  await gib(main, c); // dasselbe Fenster noch einmal: wieder eigene Kopien, nichts neu gelesen
+  assert.equal(gelesen, 2);
+  assert.deepEqual(c.faces.map(f => f.style), ["normal", "italic", "normal", "italic"]);
+  assert.notEqual(c.faces[0].daten, c.faces[2].daten);
 });
 
 function neue({ kalender = [], gewaehlt = null } = {}) {

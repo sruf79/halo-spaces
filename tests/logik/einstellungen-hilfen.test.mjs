@@ -78,8 +78,8 @@ function el(localName, attrs = {}, mehr = {}) {
 
 test("Beschriftung ohne Doppelpunkt: Text aus label, value oder Inhalt, gemischter Inhalt zählt nicht", () => {
   const { colonLabelText: t } = lade();
-  eq(t(el("checkbox", { label: "Use:" })), ["label", "Use:"]);
-  eq(t(el("moz-input-text", { label: "Name:" })), ["label", "Name:"]);
+  eq(t(el("checkbox", { label: "Use:" }, { textContent: "anders" })), ["label", "Use:"]);
+  eq(t(el("moz-input-text", { label: "Name:" }, { textContent: "anders" })), ["label", "Name:"]);
   eq(t(el("label", { value: "Width:" }, { textContent: "anders" })), ["value", "Width:"]);
   eq(t(el("label", {}, { textContent: "Location:" })), ["text", "Location:"]);
   eq(t(el("label", {}, { childElementCount: 1, textContent: "x:" })), [null, null]);
@@ -88,6 +88,7 @@ test("Beschriftung ohne Doppelpunkt: Text aus label, value oder Inhalt, gemischt
 test("Beschriftung ohne Doppelpunkt: nur kurze Texte ohne Komma, höchstens acht Wörter", () => {
   const { isShortLabel } = lade();
   assert.equal(isShortLabel("eins zwei drei vier fünf sechs sieben acht"), true);
+  assert.equal(isShortLabel("Filter name"), true);
   assert.equal(isShortLabel("eins zwei drei vier fünf sechs sieben acht neun"), false);
   assert.equal(isShortLabel("When sending, use"), false);
   assert.equal(isShortLabel(""), false);

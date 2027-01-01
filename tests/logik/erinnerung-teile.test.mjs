@@ -1,5 +1,5 @@
 // AlarmAlerts, einzelne Teile ohne Thunderbird: Zeitpunkt (ganztägig und schwebend in der Zone des Nutzers), Schlüssel,
-// Aufschieben, Stand des Vorkommens, Text der Mitteilung, Thunderbirds Fehlerfenster
+// Aufschieben, Stand des Vorkommens, Text der Mitteilung
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { lade } from "./lader.mjs";
@@ -17,7 +17,7 @@ test("Zeitpunkt: nativeTime in ms; ganztägig und schwebend in der Zone des Nutz
   const { AlarmAlerts: AA } = umgebung(cal);
   const gefragt = [];
   const mit = (isDate, timezone) => ({ isDate, timezone, nativeTime: 1000,
-    getInTimezone(z) { gefragt.push(z); return (zonenzeit = { isDate: true, nativeTime: 5_000_000 }); } });
+    getInTimezone(z) { gefragt.push(z); return (zonenzeit = { isDate: true, get nativeTime() { return this.isDate ? NaN : 5_000_000; } }); } });
   let zonenzeit;
   datum = mit(false, { isFloating: false });
   assert.equal(AA.alarmMs({}, {}), 1);
@@ -36,14 +36,17 @@ test("Zeitpunkt: nativeTime in ms; ganztägig und schwebend in der Zone des Nutz
 test("Schlüssel: je Vorkommen verschieden, unabhängig vom Kalender; Aufschieben je Vorkommen am Haupttermin", () => {
   const { AlarmAlerts: AA } = lade();
   const alarm = { icalString: "A" };
-  const eins = { id: "x", hashId: "kal1#x" }, vor = { id: "x", hashId: "kal2#x", recurrenceId: { nativeTime: 7 } };
+  const eins = { id: "x", hashId: "kal1#x" }, vor = { id: "x", hashId: "kal2#x", recurrenceId: { nativeTime: 7 }, getProperty: () => "falsch" };
   assert.equal(AA.pendingKey(eins, alarm), "x||A");
   assert.equal(AA.pendingKey(vor, alarm), "x|7|A");
+  assert.equal(AA.pendingKey({ ...eins, hashId: "kal2#x" }, alarm), AA.pendingKey(eins, alarm));
+  assert.equal(AA.pendingKey(eins, { icalString: "B" }), "x||B");
   assert.equal(AA.key(vor, alarm), "kal2#x|A");
   const werte = { "X-MOZ-SNOOZE-TIME": "s0", "X-MOZ-SNOOZE-TIME-7": "s7" };
   const haupt = { getProperty: k => werte[k] ?? null };
   assert.equal(AA.snoozeOf({ getProperty: haupt.getProperty }), "s0");
   assert.equal(AA.snoozeOf({ ...vor, parentItem: haupt }), "s7");
+  assert.equal(AA.snoozeOf({ ...vor, recurrenceId: { nativeTime: 8 }, parentItem: haupt }), "");
   assert.equal(AA.snoozeOf({ recurrenceId: { nativeTime: 8 }, parentItem: haupt }), "");
 });
 
@@ -77,31 +80,4 @@ test("Text der Mitteilung: Zeit und Ort untereinander, Fehlendes und ein Fehler 
   assert.equal(AA.text(cal(() => "9–10"), item("Wien")), "9–10\nWien");
   assert.equal(AA.text(cal(() => "9–10"), item(null)), "9–10");
   assert.equal(AA.text(cal(() => { throw new Error("x"); }), item("Wien")), "Wien");
-});
-
-test("Fehlerfenster: nur das zum eigenen Speichern (MODIFICATION_FAILED, Name des Kalenders) wird geschlossen", () => {
-  const { AlarmAlerts: AA } = lade();
-  const fenster = (texte, readyState = "complete") => {
-    const w = { zu: 0, geladen: null, close() { this.zu++; }, addEventListener(t, fn) { this.geladen = fn; },
-      document: { readyState }, arguments: [{ QueryInterface: () => ({ GetString: i => texte[i] }) }] };
-    return w;
-  };
-  const texte = ["Fehler in „Arbeit“", "MODIFICATION_FAILED", "Details"];
-  assert.equal(AA.quietWriteError(fenster(texte)), false);
-  AA.writing.set("Arbeit", 1);
-  const w = fenster(texte);
-  assert.equal(AA.quietWriteError(w), true);
-  assert.equal(w.zu, 1);
-  const spaet = fenster(texte, "loading");
-  assert.equal(AA.quietWriteError(spaet), true);
-  assert.equal(spaet.zu, 0);
-  spaet.geladen();
-  assert.equal(spaet.zu, 1);
-  assert.equal(AA.quietWriteError(fenster(["Fehler in „Privat“", "MODIFICATION_FAILED", ""])), false);
-  assert.equal(AA.quietWriteError(fenster(["Fehler in „Arbeit“", "READ_FAILED", ""])), false);
-  assert.equal(AA.quietWriteError({ arguments: [] }), false);
-  // Kalender ohne Namen: sonst passte jeder Text
-  AA.writing.clear();
-  AA.writing.set("", 1);
-  assert.equal(AA.quietWriteError(fenster(texte)), false);
 });

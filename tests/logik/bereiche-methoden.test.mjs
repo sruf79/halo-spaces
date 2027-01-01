@@ -133,20 +133,6 @@ function menue(ids) {
   return { d, parent, attrs, namen: () => parent.children.map(c => c.id) };
 }
 
-test("Bereiche-Menü: Einträge in neuer Folge, fremde bleiben dahinter, der Trenner nur vor Einstellungen am Ende", () => {
-  const { SpacesOrder: S } = lade();
-  const [a, b, c] = ["mailButton", "calendarButton", "settingsButton"].map(id => S.MENU[id]);
-  assert.ok(a && b && c);
-  const m = menue([a, b, "spacesPopupSettingsSeparator", c, "fremd"]);
-  const sep = () => m.d.getElementById("spacesPopupSettingsSeparator");
-  S.sortMenu(m.d, ["calendarButton", "mailButton", "settingsButton"]);
-  assert.deepEqual(m.namen(), [b, a, "spacesPopupSettingsSeparator", c, "fremd"]);
-  assert.equal(sep().hidden, false);
-  S.sortMenu(m.d, ["settingsButton", "mailButton", "calendarButton"]);
-  assert.equal(sep().hidden, true);
-  assert.deepEqual(m.namen().filter(x => x != "spacesPopupSettingsSeparator"), [c, a, b, "fremd"]);
-});
-
 test("Bereiche-Menü: Zurücksetzen stellt die Grundfolge her und nimmt das Merkmal weg", () => {
   const { SpacesOrder: S } = lade();
   const ids = [...S.IDS];

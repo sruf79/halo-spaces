@@ -1,11 +1,9 @@
-// Aufgaben: neue Aufgabe ohne Dialog, umgeleitete Dialoge, Schrift und vorhandenes Aufgabenfenster
+// Aufgaben: neue Aufgabe ohne Dialog, umgeleitete Dialoge und vorhandenes Aufgabenfenster
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import vm from "node:vm";
 import { lade } from "./lader.mjs";
 
 const { context } = lade();
-const run = code => vm.runInContext(code, context);
 const tick = () => new Promise(r => setImmediate(r));
 
 const liste = (name, extra = {}) => ({
@@ -196,29 +194,4 @@ test("hookTaskOpen: Aufgaben öffnen im eigenen Fenster, Termine und der Umschal
   restorers.forEach(r => r());
   assert.equal(win.modifyEventWithDialog, orig);
   assert.equal(win.createTodoWithDialog, origNeu);
-});
-
-test("addTaskWindowFont: beide Schnitte einmal gelesen, nach einem Fehler neuer Versuch", async () => {
-  let gelesen = 0, scheitert = true;
-  const main = { async fetch() {
-    gelesen++;
-    if (scheitert) {
-      throw new Error("x");
-    }
-    return { arrayBuffer: async () => new ArrayBuffer(4) };
-  } };
-  const faces = [];
-  const nw = {
-    FontFace: class { constructor(name, data, o) { Object.assign(this, { name, data, ...o }); } },
-    document: { fonts: { add: f => faces.push(f) } },
-  };
-  await context.addTaskWindowFont(main, nw);
-  assert.equal(faces.length, 0);
-  scheitert = false;
-  gelesen = 0;
-  await context.addTaskWindowFont(main, nw);
-  await context.addTaskWindowFont(main, nw);
-  assert.equal(gelesen, 2);
-  assert.deepEqual(faces.map(f => f.style), ["normal", "italic", "normal", "italic"]);
-  assert.notEqual(faces[0].data, faces[2].data);
 });

@@ -1,4 +1,4 @@
-// Farbpunkte in Ordner- und Adressbuchliste, Status-Menü der Aufgaben, „List Info“, Offline-Kalender, Meldung beim
+// Farbpunkte in Ordner- und Adressbuchliste, Status-Menü der Aufgaben, „List Info“, Meldung beim
 // gescheiterten Verschieben (implementation.js) – mit Attrappen
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -133,26 +133,6 @@ test("„List Info“: Titel und Beschriftungen ersetzt, Benachrichtigungen samt
   assert.deepEqual([name.getAttribute("value"), haken.getAttribute("label")], ["Name", "Enable This List"]);
   assert.ok([name, haken, titel].every(e => !e.hasAttribute("data-l10n-id")));
   assert.deepEqual([meldungen.hidden, trenner.hidden, d.documentElement.hasAttribute("mc-list-info")], [true, true, true]);
-});
-
-test("Offline-Kalender: nur Netzkalender ohne eigene Wahl werden zwischengespeichert", () => {
-  const { context } = lade();
-  context.log = () => {};
-  const pref = vm.runInContext("CALENDAR_OFFLINE_PREF", context);
-  const gesetzt = [];
-  const k = (id, type, spec, props = {}) => ({ id, type, uri: { spec }, getProperty: n => props[n], setProperty: n => gesetzt.push(`${id} ${n}`) });
-  const alle = [
-    k("a", "caldav", "https://x"), k("b", "ics", "http://x"), k("c", "storage", "moz-storage-calendar://"), k("h", "gdata", "https://x"),
-    k("d", "ics", "file:///x.ics"), k("e", "caldav", "https://x", { "cache.supported": false }),
-    k("f", "caldav", "https://x", { "cache.always": true }), k("g", "caldav", "https://x"),
-  ];
-  context.ChromeUtils.importESModule = () => ({ cal: { manager: { getCalendars: () => alle } } });
-  context.Services.prefs.prefHasUserValue = n => n == "calendar.registry.g.cache.enabled";
-  context.Services.prefs.getBoolPref = () => false;
-  assert.equal(context.enableCalendarOffline(), 0);
-  context.Services.prefs.getBoolPref = n => n == pref;
-  assert.equal(context.enableCalendarOffline(), 2);
-  assert.deepEqual(gesetzt, ["a cache.enabled", "b cache.enabled"]);
 });
 
 test("Verschieben mit dem Finger gescheitert: Meldung in Ein- oder Mehrzahl mit dem Ordnernamen", async () => {

@@ -229,6 +229,8 @@ test("Listenkopf: Konten des offenen Ordners, im Sammelordner die der Ordner dar
   assert.deepEqual([...statusKopfKonten(ordner("lokal", 32))], ["lokal"]);
   drin = null;
   assert.deepEqual([...statusKopfKonten(ordner("lokal", 32))], ["lokal"]);
+  context.ChromeUtils.importESModule = () => { throw new Error("weg"); };
+  assert.deepEqual([...statusKopfKonten(ordner("lokal", 32))], ["lokal"]);
   assert.deepEqual([...statusKopfKonten(null)], []);
   assert.deepEqual([...statusKopfKonten({ flags: 0, get server() {
     throw new Error("NS_ERROR_FAILURE");

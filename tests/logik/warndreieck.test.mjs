@@ -227,15 +227,3 @@ test("Warndreieck-Popover: Thunderbirds Text bzw. sein Sprachschlüssel steht kl
   assert.deepEqual(zeigen({ l10n: { id: "cert-x" } }), ["", false, 1]);
   assert.deepEqual(zeigen({}), ["", true, 1]);
 });
-
-test("Warndreieck: der Name des Kontos kommt aus seinem Server, ohne Server leer", () => {
-  const { context } = lade();
-  context.MailServices = { accounts: { getIncomingServer: k => {
-    if (k == "weg") {
-      throw new Error("x");
-    }
-    return { prettyName: "Arbeit" };
-  } } };
-  const name = vm.runInContext("kontoWarnName", context);
-  assert.deepEqual([name("s1"), name("weg")], ["Arbeit", ""]);
-});

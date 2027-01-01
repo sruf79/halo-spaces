@@ -130,15 +130,3 @@ test("Trefferzahl: Gruppenzeilen und Kopien zählen nicht, nie 0 bei Treffern", 
   assert.equal(zaehle({ numMsgsInView: 1, rowCount: 1 }, 1), 1);
   assert.equal(zaehle({ numMsgsInView: 1, rowCount: 4, viewFlags: 1, getFlagsAt: i => (i === 0 ? 0x20000000 : 0) }), 3);
 });
-
-test("Kontokennungen eines Ordners: Sammelordner nennt alle Konten, sonst das eigene", () => {
-  const l = lade();
-  l.context.Ci = { nsMsgFolderFlags: { Virtual: 1 } };
-  const f = key => ({ server: { key } });
-  l.context.ChromeUtils.importESModule = () => ({ VirtualFolderHelper: { wrapVirtualFolder: () => ({ searchFolders: [f("a"), f("b"), f("a"), null] }) } });
-  assert.deepEqual(Array.from(l.statusKopfKonten({ flags: 1, server: { key: "lokal" } })), ["a", "b"]);
-  assert.deepEqual(Array.from(l.statusKopfKonten({ flags: 0, server: { key: "c" } })), ["c"]);
-  l.context.ChromeUtils.importESModule = () => { throw new Error("weg"); };
-  assert.deepEqual(Array.from(l.statusKopfKonten({ flags: 1, server: { key: "d" } })), ["d"]);
-  assert.equal(l.statusKopfKonten(null).length, 0);
-});

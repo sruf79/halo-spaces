@@ -1,4 +1,4 @@
-// Kalender-Fenster (api/kalenderfenster.js) und Rückfragen: Uhr einer Zone, Hinweis „nicht gespeichert“, Knöpfe der
+// Kalender-Fenster (api/kalenderfenster.js) und Rückfragen: Uhr einer Zone, Fensterprotokoll, Hinweis „nicht gespeichert“, Knöpfe der
 // Rückfragen, Today Pane auf einen Monat, Wochenbeginn, Erinnerungszelle; Kalender offline halten
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -16,8 +16,11 @@ test("Uhr einer Zone: Felder in Winter- und Sommerzeit, Mitternacht ist 0 Uhr, u
   assert.equal(zoneFields("Europe/Vienna", utc(2027, 6, 1, 12, 5)), utc(2027, 6, 1, 14, 5));
   assert.equal(zoneFields("Europe/Vienna", utc(2026, 11, 31, 23, 0)), utc(2027, 0, 1, 0, 0));
   assert.equal(zoneFields("Asia/Kolkata", utc(2027, 0, 1, 0, 0)), utc(2027, 0, 1, 5, 30));
+  assert.equal(zoneFields("Europe/Vienna", utc(2026, 6, 1, 22, 0, 59)), utc(2026, 6, 2, 0, 0), "auf Minuten");
+  assert.equal(zoneFields("America/New_York", utc(2026, 0, 1, 3, 30)), utc(2025, 11, 31, 22, 30), "zurück ins alte Jahr");
   const d = new Date(2027, 2, 3, 4, 5);
   assert.equal(zoneFields("floating!", d.getTime()), utc(2027, 2, 3, 4, 5));
+  assert.equal(zoneClock("Eigene/Definition").resolvedOptions().timeZone, new Intl.DateTimeFormat("en-US").resolvedOptions().timeZone);
   assert.equal(zoneClock("Europe/Vienna"), zoneClock("Europe/Vienna")); // gemerkt
 });
 
@@ -182,16 +185,16 @@ test("Erinnerung im Terminfenster: Zeile mit dem Ersatzdatum 1976 samt Umbruch w
 test("Kalender offline halten: nur auf Wunsch, nur Netzkalender, nichts bewusst Gesetztes", () => {
   const kalender = (id, o = {}) => ({ id, type: o.type || "caldav", uri: { spec: o.url || "https://example.org/" }, gesetzt: [],
     getProperty: k => o[k] ?? null, setProperty(k, v) { this.gesetzt.push([k, v]); } });
-  const alle = () => [kalender("netz"), kalender("abo", { type: "ics" }), kalender("datei", { type: "ics", url: "file:///k.ics" }),
+  const alle = () => [kalender("netz"), kalender("abo", { type: "ics", url: "http://example.org/" }), kalender("fremd", { type: "gdata" }), kalender("datei", { type: "ics", url: "file:///k.ics" }),
     kalender("lokal", { type: "storage" }), kalender("kann-nicht", { "cache.supported": false }), kalender("immer", { "cache.always": true }),
-    kalender("bewusst")];
+    kalender("bewusst"), kalender("abo-kann-nicht", { type: "ics", url: "http://example.org/", "cache.supported": false })];
   const lauf = an => {
     const { context } = lade({ prefs: { "extensions.mailcards.calendarOffline": an, "calendar.registry.bewusst.cache.enabled": false } });
     const liste = alle();
     context.ChromeUtils.importESModule = () => ({ cal: { manager: { getCalendars: () => liste } } });
     const n = offen(context, "enableCalendarOffline")();
-    return [n, liste.filter(k => k.gesetzt.length).map(k => k.id).join()];
+    return [n, liste.flatMap(k => k.gesetzt.map(([was, wert]) => `${k.id} ${was}=${wert}`)).join()];
   };
   assert.deepEqual(lauf(false), [0, ""]);
-  assert.deepEqual(lauf(true), [2, "netz,abo"]);
+  assert.deepEqual(lauf(true), [2, "netz cache.enabled=true,abo cache.enabled=true"]);
 });

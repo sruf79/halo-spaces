@@ -224,6 +224,9 @@ test("Kontaktauswahl: „Name <Adresse>“ nur, wenn Thunderbird daraus wieder g
   const parser = (gezeigt, gelesen) => ({ makeMimeAddress: (n, a) => `${n} <${a}>`, makeFromDisplayAddress: () => gezeigt, parseDecodedHeader: () => gelesen });
   const zwei = [{ email: "alt@firma.at" }, { email: "a@b.at" }];
   assert.equal(f(e, parser(eine, eine)), "Anna Berg <a@b.at>");
+  const durchgereicht = { ...parser(eine, eine), makeFromDisplayAddress: full => [{ email: e.email, toString: () => full }],
+    parseDecodedHeader: full => (full == "Anna Berg <a@b.at>" ? eine : zwei) };
+  assert.equal(f(e, durchgereicht), "Anna Berg <a@b.at>", "gelesen wird der zusammengesetzte Text");
   assert.equal(f(e, parser(zwei, eine)), "a@b.at", "beim Einsetzen zwei Empfänger");
   assert.equal(f(e, parser(eine, zwei)), "a@b.at", "beim Senden zwei Empfänger");
   assert.equal(f(e, parser([{ email: "x@b.at" }], eine)), "a@b.at", "andere Adresse");

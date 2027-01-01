@@ -164,10 +164,13 @@ test("Kontostatus-Dienst: Kontingent nur von IMAP-Ordnern, ein Fehler beim Lesen
   }
   context.Ci = { nsIMsgImapMailFolder: Imap };
   assert.equal(KontoStatus.kontingentLesen(null), null);
+  assert.equal(KontoStatus.kontingentLesen({}), null);
   assert.equal(KontoStatus.kontingentLesen({ server: { key: "s1" }, getQuota: () => assert.fail("kein IMAP-Ordner") }), null);
   assert.equal(KontoStatus.kontingentLesen(new Imap([{ name: "STORAGE", usage: 96, limit: 100 }])).prozent, 96);
   assert.equal(KontoStatus.kontingentLesen(new Imap(null)), null);
   assert.equal(KontoStatus.zustand("s1", "imap").art, "voll");
+  assert.equal(KontoStatus.kontingentLesen(new Imap([{ name: "STORAGE", usage: 99, limit: 100 }])).stufe, "voll");
+  assert.equal(KontoStatus.voll.get("s1").prozent, 99);
 });
 
 test("Kontostatus-Dienst: Kontoart aus Thunderbird, unbekanntes oder gelöschtes Konto ohne Zustand", () => {
@@ -187,6 +190,7 @@ test("Kontostatus-Dienst: Abruf ohne Adresse tut nichts, ein Fehler im Rückruf 
   const { KontoStatus } = dienst();
   KontoStatus.nachAbruf(null, () => assert.fail("nie"));
   KontoStatus.nachAbruf({}, () => assert.fail("nie"));
+  KontoStatus.nachAbruf("mailbox://x", () => assert.fail("nie"));
   KontoStatus.verbindungsVersuch(null, { QueryInterface: () => assert.fail("ohne Konto") });
   let hoerer = null;
   const u = { QueryInterface: () => u, RegisterListener: h => (hoerer = h), UnRegisterListener() {
@@ -199,6 +203,17 @@ test("Kontostatus-Dienst: Abruf ohne Adresse tut nichts, ein Fehler im Rückruf 
   });
   assert.doesNotThrow(() => hoerer.OnStopRunningUrl(u, 7));
   assert.equal(status, 7);
+  // sonst: einmal gemeldet und abgehängt
+  const abgehaengt = [], gesehen = [];
+  const v = { QueryInterface: () => v, RegisterListener: h => (hoerer = h), UnRegisterListener: h => abgehaengt.push(h) };
+  KontoStatus.nachAbruf(v, s => {
+    gesehen.push(s);
+    throw new Error("im Rückruf");
+  });
+  hoerer.OnStopRunningUrl(v, 7);
+  assert.deepEqual(gesehen, [7]);
+  assert.equal(abgehaengt.length, 1);
+  assert.equal(abgehaengt[0], hoerer);
 });
 
 // Thunderbirds Dienste als Attrappen, die sich die Anmeldungen merken

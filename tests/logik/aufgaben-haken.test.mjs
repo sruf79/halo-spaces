@@ -1,6 +1,6 @@
-// Aufgaben: Fenstertitel der Rückfrage, Status als Änderung, Schutz vor Serien ohne Datum, Archiv-Haken, Links
-// Aufgaben (aufgabeninfo.js): Serienschutz, wiederholter Fenstertitel, Wiederöffnen, Adresse öffnen, Aufgabe und neue
-// Aufgabe statt Dialog, Schrift im Aufgabenfenster – mit Attrappen
+// Aufgaben: Status als Änderung, Schutz vor Serien ohne Datum, Archiv-Haken
+// Aufgaben (aufgabeninfo.js): Serienschutz, Wiederöffnen, Aufgabe und neue
+// Aufgabe statt Dialog – mit Attrappen
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import vm from "node:vm";
@@ -10,19 +10,6 @@ import { dokument, el } from "./dom-attrappe.mjs";
 const { context } = lade();
 const run = code => vm.runInContext(code, context);
 const tick = () => new Promise(r => setImmediate(r));
-
-test("dropRepeatedTitle: nur ein Titel, der die sichtbare Überschrift wiederholt (Leerraum zählt nicht)", () => {
-  const w = (title, head) => ({ document: { title, getElementById: () => head } });
-  const gleich = w("Delete  List", { hidden: false, textContent: " Delete\nList " });
-  assert.equal(context.dropRepeatedTitle(gleich), true);
-  assert.equal(gleich.document.title, "");
-  for (const x of [w("Delete List", null), w("Delete List", { hidden: true, textContent: "Delete List" }),
-    w("Delete List", { hidden: false, textContent: "Other" }), w("", { hidden: false, textContent: "" })]) {
-    const vorher = x.document.title;
-    assert.equal(context.dropRepeatedTitle(x), false);
-    assert.equal(x.document.title, vorher);
-  }
-});
 
 test("stageChange: Änderung auf einer Kopie, gelöschte Aufgabe ergibt nichts", () => {
   const change = run("stageChange(2)");
@@ -178,21 +165,6 @@ test("hookTaskArchive: Eintrag steht hinter „Als erledigt“, sein Befehl arch
   assert.equal(ohne.proto.propertyFilter, ohne.propertyFilter);
 });
 
-test("openTaskLink: Webseiten im Standardbrowser, alles andere über den Protokolldienst ohne Herkunft", () => {
-  const browser = [], protokoll = [];
-  let main = { openLinkExternally: u => browser.push(u) };
-  context.Services.wm.getMostRecentWindow = () => main;
-  context.Services.io.newURI = u => `uri:${u}`;
-  context.Ci = { nsIExternalProtocolService: "x" };
-  context.Cc = { "@mozilla.org/uriloader/external-protocol-service;1": { getService: () => ({ loadURI: u => protokoll.push(u) }) } };
-  context.openTaskLink("HTTPS://example.invalid/a");
-  context.openTaskLink("mailto:a@example.invalid");
-  main = null;
-  context.openTaskLink("http://example.invalid/b");
-  assert.deepEqual(browser, ["HTTPS://example.invalid/a"]);
-  assert.deepEqual(protokoll, ["uri:mailto:a@example.invalid", "uri:http://example.invalid/b"]);
-});
-
 test("Aufgabenfenster: ein offenes kommt nach vorn; lädt die Seite nicht, gibt es keines und auch keinen Merker", async () => {
   const { context } = lade();
   const fenster = vm.runInContext("TASK_WINDOWS", context);
@@ -241,20 +213,6 @@ test("Serienschutz: Fehler beim Berechnen der Vorkommen wird aufgefangen; Abbau 
   assert.equal(proto.__mcSeriesGuard, undefined);
 });
 
-test("Fenstertitel einer Rückfrage: nur geleert, wenn er die sichtbare Überschrift wiederholt", () => {
-  const { context } = lade();
-  const lauf = (titel, kopf) => {
-    const doc = dokument(kopf == null ? {} : { infoTitle: kopf });
-    doc.title = titel;
-    return [context.dropRepeatedTitle({ document: doc }), doc.title];
-  };
-  assert.deepEqual(j(lauf("Delete  task?", el("h", { textContent: " Delete\ntask? " }))), [true, ""]);
-  assert.deepEqual(j(lauf("Delete?", el("h", { textContent: "Sure?" }))), [false, "Delete?"]);
-  assert.deepEqual(j(lauf("Delete?", el("h", { textContent: "Delete?", hidden: true }))), [false, "Delete?"]);
-  assert.deepEqual(j(lauf("Delete?", null)), [false, "Delete?"]);
-  assert.deepEqual(j(lauf("", el("h"))), [false, ""]);
-});
-
 function aufgabe(done) {
   const geaendert = [];
   const t = {
@@ -295,19 +253,6 @@ test("Wiederöffnen mit Transaktion: auf frischem Stand; inzwischen offene Aufga
   assert.equal(staende[0].old, a);
   assert.equal(staende[1], null);
   assert.deepEqual(a.geaendert, []);
-});
-
-test("Adresse aus einer Aufgabe: Webseiten im Browser des Hauptfensters, anderes ohne Herkunft an das System", () => {
-  const { context } = lade();
-  const browser = [], system = [];
-  context.Services.wm.getMostRecentWindow = () => ({ openLinkExternally: u => browser.push(u) });
-  context.Services.io.newURI = u => `uri:${u}`;
-  context.Cc["@mozilla.org/uriloader/external-protocol-service;1"].getService = () => ({ loadURI: u => system.push(u) });
-  context.openTaskLink("HTTPS://example.org/a");
-  context.openTaskLink("mailto:a@example.org");
-  context.openTaskLink("file:///etc/passwd?http://x");
-  assert.deepEqual(browser, ["HTTPS://example.org/a"]);
-  assert.deepEqual(system, ["uri:mailto:a@example.org", "uri:file:///etc/passwd?http://x"]);
 });
 
 test("Aufgabe öffnen: eigenes Fenster nur für Aufgaben ohne Dialog-Zwang; Abbau stellt beides wieder her", async () => {
@@ -386,26 +331,6 @@ test("Neue Aufgabe im Aufgaben-Space: in der Liste gewählt, mit eigenem Titel o
   assert.equal(getippt.length, 0);
 });
 
-test("Schrift im Aufgabenfenster: beide Dateien einmal gelesen, je Fenster als FontFace; nach einem Fehler neu", async () => {
-  const { context } = lade();
-  context.log = () => {};
-  const gelesen = [];
-  let ok = false;
-  const main = { fetch: async url => (gelesen.push(url.split("/").pop()), ok ? { arrayBuffer: async () => new ArrayBuffer(4) } : Promise.reject(new Error("weg"))) };
-  const fenster = () => {
-    const faces = [];
-    return { faces, FontFace: function (name, data, opt) { this.text = `${name} ${opt.style}`; }, document: { fonts: { add: f => faces.push(f.text) } } };
-  };
-  const a = fenster();
-  await context.addTaskWindowFont(main, a);
-  assert.deepEqual(a.faces, []);
-  ok = true;
-  const b = fenster(), c = fenster();
-  await context.addTaskWindowFont(main, b);
-  await context.addTaskWindowFont(main, c);
-  assert.deepEqual([b.faces, c.faces], [["Inter normal", "Inter italic"], ["Inter normal", "Inter italic"]]);
-  assert.equal(gelesen.length, 4);
-});
 }
 
 test("archiveTasks: schreibgeschützte, schon archivierte, doppelte und Nicht-Aufgaben werden nicht angefasst", async () => {

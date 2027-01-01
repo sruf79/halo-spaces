@@ -42,25 +42,10 @@ test("PST: erste gültige E-Mail-Adresse zählt, interne Exchange-Adressen nicht
   assert.equal(P.email("/O=FIRMA", ""), "");
 });
 
-test("PST: Datum der Mail in UTC mit führenden Nullen nur bei der Uhrzeit, ungültig leer", () => {
-  assert.equal(P.rfcDate(new Date(Date.UTC(2026, 0, 2, 3, 4, 5))), "Fri, 2 Jan 2026 03:04:05 +0000");
-  assert.equal(P.rfcDate(new Date(NaN)), "");
-  assert.equal(P.rfcDate(null), "");
-  assert.equal(P.rfcDate("2026-01-02"), "");
-});
-
 test("PST: Kopfzeilen des Originals – Fortsetzungen bleiben am Wert, Ende an der Leerzeile, Vorspann zählt nicht", () => {
   eq(P.headers("\r\nMicrosoft Mail Internet Headers Version 2.0\r\nSubject: eins\r\n\tzwei\r\nTo:a@example.invalid\r\n\r\nFrom: Text"),
     [["Subject", "eins\r\n\tzwei"], ["To", "a@example.invalid"]]);
   eq(P.headers(null), []);
-});
-
-test("PST: Base64 in Zeilen zu 76 Zeichen", () => {
-  const bin = "x".repeat(200);
-  const zeilen = P.b64lines(bin).split("\r\n");
-  assert.deepEqual(zeilen.map(z => z.length), [76, 76, 76, 40]);
-  assert.equal(Buffer.from(zeilen.join(""), "base64").toString("latin1"), bin);
-  assert.equal(P.b64lines(""), "");
 });
 
 test("PST: Folgetag und Ortszeit über Monats-, Jahres- und Schalttage", () => {
@@ -82,6 +67,8 @@ test("PST: Ortszeit in UTC – Winter, Sommer und am Tag der Umstellung", () => 
 
 test("PST: Wiederholung nur bei Serienterminen; wirft die Bibliothek, bleibt es ein einzelner Termin", () => {
   assert.equal(P.recurOf({ isRecurring: false, recurrenceStructure: new Uint8Array(80) }), null);
+  assert.equal(P.recurOf({ isRecurring: false, get recurrenceStructure() { assert.fail("nicht lesen"); } }), null);
+  assert.equal(P.recurOf({ isRecurring: true, recurrenceStructure: null }), null);
   assert.equal(P.recurOf({ isRecurring: true, get recurrenceStructure() { throw new Error("nicht lesbar"); } }), null);
   assert.equal(P.recurOf({ isRecurring: true, recurrenceStructure: new Uint8Array(10) }), null);
 });
@@ -102,6 +89,7 @@ test("PST: Datei nur mit Kopf „!BDN“ gilt als Outlook-Datei, sie wird in jed
   assert.equal(zu, 4);
   PstFs.openSync = () => { throw new Error("fehlt"); };
   assert.equal(PstImport.isPst("/fehlt.pst"), false);
+  assert.equal(zu, 4, "nichts geöffnet, nichts zu schließen");
 });
 
 test("PST: Lesen am Dateiende liefert nur, was da ist", () => {

@@ -111,13 +111,13 @@ test("Konversation: jedes Dokument nur einmal durchsucht, fehlende weggelassen",
 
 test("Konversation: Lage einer Karte bis zur Unterkante des Mailkopfs, ohne geladene Mail 80 px, nie über die Karte hinaus", () => {
   const { c, d } = aufbau();
-  const karte = (hoehe, kopf) => {
+  const karte = (hoehe, kopf, kopfOben = 0) => {
     const k = el(d, "div.mc-conv-card");
     k.rect = { top: 100, height: hoehe };
     if (kopf !== undefined) {
       const b = el(d, "browser.mc-conv-browser"), innen = fenster().document, h = el(innen, "div#messageHeader");
       b.rect = { top: 110, height: hoehe - 10 };
-      h.rect = { top: 0, height: kopf };
+      h.rect = { top: kopfOben, height: kopf };
       innen.body.append(h);
       b.contentDocument = innen;
       k.append(b);
@@ -125,6 +125,7 @@ test("Konversation: Lage einer Karte bis zur Unterkante des Mailkopfs, ohne gela
     return k;
   };
   assert.deepEqual({ ...c.cardBounds(karte(500, 120), true) }, { top: 100, head: 230, selected: true });
+  assert.equal(c.cardBounds(karte(500, 40, 20), false).head, 170, "Unterkante, nicht nur die Höhe des Kopfs");
   assert.deepEqual({ ...c.cardBounds(karte(500), false) }, { top: 100, head: 180, selected: false });
   assert.equal(c.cardBounds(karte(500, 0), false).head, 180, "Kopf noch ohne Höhe");
   assert.equal(c.cardBounds(karte(60), false).head, 160, "niedrige Karte");

@@ -1,4 +1,4 @@
-// Suchordner „Starred“ und „Send Later“, eigene Suchbegriffe, Kontofarben, Kalender offline (erfundene Konten)
+// Suchordner „Starred“ und „Send Later“, eigene Suchbegriffe, Kontofarben (erfundene Konten)
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { lade } from "./lader.mjs";
@@ -130,20 +130,4 @@ test("Kontofarben: eigene Farbe bleibt, die übrigen nehmen freie aus der Palett
   assert.deepEqual(flach([...u.accountColors()]), [["A", zweite], ["B", erste]]);
   u.context.ChromeUtils.importESModule = () => { throw new Error("nicht da"); };
   assert.equal(u.accountColors().size, 0);
-});
-
-test("Kalender offline: nur Netzkalender ohne eigene Wahl, nur mit gesetzter Einstellung", () => {
-  const u = umgebung();
-  const gesetzt = [];
-  const k = (id, type, spec, eig = {}) => ({ id, type, uri: { spec }, getProperty: n => eig[n], setProperty: () => gesetzt.push(id) });
-  u.context.ChromeUtils.importESModule = () => ({ cal: { manager: { getCalendars: () => [
-    k("a", "caldav", "https://x.example/"), k("b", "ics", "file:///y"), k("c", "storage", "moz-storage-calendar://"),
-    k("d", "ics", "http://z.example/", { "cache.supported": false }), k("e", "caldav", "https://x.example/", { "cache.always": true }),
-    k("f", "caldav", "https://x.example/"),
-  ] } } });
-  assert.equal(u.enableCalendarOffline(), 0);
-  u.prefs.set("extensions.mailcards.calendarOffline", true);
-  u.prefs.set("calendar.registry.f.cache.enabled", false);
-  assert.equal(u.enableCalendarOffline(), 1);
-  assert.deepEqual(gesetzt, ["a"]);
 });

@@ -710,7 +710,8 @@ test("PST: Original-Kopf endet an der ersten Leerzeile, führende Leerzeilen zä
 
 test("PST: Zeitpunkt im Mailkopf in UTC; kein oder ungültiges Datum ergibt nichts", () => {
   assert.equal(P.rfcDate(new Date(Date.UTC(2027, 0, 3, 4, 5, 6))), "Sun, 3 Jan 2027 04:05:06 +0000");
-  for (const d of [null, undefined, new Date(NaN), "2027-01-03"]) {
+  assert.equal(P.rfcDate(new Date(Date.UTC(2026, 0, 2, 3, 4, 5))), "Fri, 2 Jan 2026 03:04:05 +0000");
+  for (const d of [null, undefined, new Date(NaN), "2027-01-03", "2026-01-02"]) {
     assert.equal(P.rfcDate(d), "");
   }
 });

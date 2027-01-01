@@ -1,4 +1,4 @@
-// Einstellungsseiten: markierte Mails laden, Kurzbefehl-Verweis, Karten, Konten umsortieren, zweite Konten-Seite
+// Einstellungsseiten: markierte Mails laden, Karten, Konten umsortieren, zweite Konten-Seite
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import vm from "node:vm";
@@ -30,13 +30,6 @@ test("downloadStarredForOffline: virtueller Ordner lädt aus den Ordnern dahinte
   const r = context.downloadStarredForOffline({ gFolder: ordner([], { flags: 1, prettyName: "", name: "Suche" }) });
   assert.equal(r.queued, 1);
   assert.equal(r.folder, "Suche");
-});
-
-test("shortcutsURL: Englisch immer en-US, sonst die Sprache der Oberfläche", () => {
-  for (const [loc, lang] of [["en", "en-US"], ["en-GB", "en-US"], ["de", "de"], ["pt-BR", "pt-BR"]]) {
-    context.Services.locale.appLocaleAsBCP47 = loc;
-    assert.equal(context.shortcutsURL(), `https://support.mozilla.org/${lang}/kb/keyboard-shortcuts-thunderbird`);
-  }
 });
 
 const karte = (attrs = {}) => ({

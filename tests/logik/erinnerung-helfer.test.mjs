@@ -1,4 +1,4 @@
-// Terminerinnerungen (AlarmAlerts in api/kalender.js): Zeitpunkt, Text, Fehlerfenster von Thunderbird, offenes
+// Terminerinnerungen (AlarmAlerts in api/kalender.js): Text, Fehlerfenster von Thunderbird, offenes
 // Bearbeiten-Fenster, abgelehnte Einladungen und die Mitteilung selbst
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -10,22 +10,6 @@ function aufbau({ cal = {}, os = "Darwin" } = {}) {
   return { AA: l.AlarmAlerts, context: l.context };
 }
 
-test("Erinnerung: Zeitpunkt in ms; ganztägige und schwebende zählen in der Zone des Nutzers", () => {
-  let zeit = null;
-  const { AA } = aufbau({ cal: { alarms: { calculateAlarmDate: () => zeit }, dtz: { defaultTimezone: "Wien" } } });
-  const dt = (isDate, isFloating) => ({
-    isDate, timezone: { isFloating }, nativeTime: 5_000_000,
-    getInTimezone: z => ({ zone: z, isDate, get nativeTime() { return z == "Wien" && !this.isDate ? 7_000_000 : NaN; } }),
-  });
-  assert.equal(AA.alarmMs({}, {}), null);
-  zeit = dt(false, false);
-  assert.equal(AA.alarmMs({}, {}), 5000);
-  zeit = dt(false, true);
-  assert.equal(AA.alarmMs({}, {}), 7000);
-  zeit = dt(true, false);
-  assert.equal(AA.alarmMs({}, {}), 7000);
-});
-
 test("Erinnerung: Text aus Zeit und Ort, ohne leere Zeile; ein Fehler bei der Zeit lässt den Ort stehen", () => {
   const { AA } = aufbau();
   const cal = f => ({ dtz: { formatter: { formatItemInterval: f } } });
@@ -33,20 +17,6 @@ test("Erinnerung: Text aus Zeit und Ort, ohne leere Zeile; ein Fehler bei der Ze
   assert.equal(AA.text(cal(() => "10:00 – 11:00"), item("Saal 1")), "10:00 – 11:00\nSaal 1");
   assert.equal(AA.text(cal(() => "10:00 – 11:00"), item(null)), "10:00 – 11:00");
   assert.equal(AA.text(cal(() => { throw new Error("x"); }), item("Saal 1")), "Saal 1");
-});
-
-test("Erinnerung: Aufschieben je Vorkommen getrennt, gelesen an der Serie; Schlüssel ohne Kalender", () => {
-  const { AA } = aufbau();
-  const werte = { "X-MOZ-SNOOZE-TIME": "serie", "X-MOZ-SNOOZE-TIME-42": "vorkommen" };
-  const serie = { id: "t", getProperty: k => werte[k] ?? null };
-  const vorkommen = { id: "t", recurrenceId: { nativeTime: 42 }, parentItem: serie, getProperty: () => "falsch" };
-  assert.equal(AA.snoozeOf(serie), "serie");
-  assert.equal(AA.snoozeOf(vorkommen), "vorkommen");
-  assert.equal(AA.snoozeOf({ ...vorkommen, recurrenceId: { nativeTime: 43 } }), "");
-  const alarm = { icalString: "A" };
-  assert.equal(AA.pendingKey({ ...serie, hashId: "k1" }, alarm), AA.pendingKey({ ...serie, hashId: "k2" }, alarm));
-  assert.notEqual(AA.pendingKey(serie, alarm), AA.pendingKey(vorkommen, alarm));
-  assert.notEqual(AA.pendingKey(serie, alarm), AA.pendingKey(serie, { icalString: "B" }));
 });
 
 test("Erinnerung: Bearbeiten-Fenster erkannt am geladenen Termin, sonst am übergebenen; geschlossene zählen nicht", () => {
@@ -74,7 +44,7 @@ test("Erinnerung: nur das Fehlerfenster zum eigenen Speichern schließt sich, un
   const fenster = (kalender, code, readyState = "complete") => {
     const w = { zu: 0, geladen: null, document: { readyState }, close() { w.zu++; },
       addEventListener: (typ, fn) => { w.geladen = typ == "load" ? fn : null; } };
-    w.arguments = [{ QueryInterface: () => ({ GetString: i => [`Fehler in ${kalender}`, code, "Text"][i] }) }];
+    w.arguments = [{ QueryInterface: () => ({ GetString: i => [`Fehler in „${kalender}“`, code, "Text"][i] }) }];
     return w;
   };
   const nutzer = fenster("Arbeit", "MODIFICATION_FAILED");
@@ -96,6 +66,7 @@ test("Erinnerung: nur das Fehlerfenster zum eigenen Speichern schließt sich, un
   AA.writing.clear();
   AA.writing.set("", 1);
   assert.equal(AA.quietWriteError(fenster("Privat", "MODIFICATION_FAILED")), false);
+  assert.equal(AA.quietWriteError(fenster("Arbeit", "MODIFICATION_FAILED")), false);
 });
 
 test("Erinnerung: für archivierte Aufgaben stellt Thunderbird keinen Wecker, für alle anderen schon; stop() stellt zurück", () => {

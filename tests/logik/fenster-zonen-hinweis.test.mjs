@@ -1,4 +1,4 @@
-// Schnellfenster: Uhr einer Zone, Fensterprotokoll unter Linux und der Hinweis „konnte nicht gespeichert werden“
+// Schnellfenster: der Hinweis „konnte nicht gespeichert werden“
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import vm from "node:vm";
@@ -7,30 +7,6 @@ import { lade } from "./lader.mjs";
 const { context } = lade();
 const run = code => vm.runInContext(code, context);
 const tick = () => new Promise(r => setImmediate(r));
-
-test("zoneClock: je Zone einmal gebaut, unbekannte Zone rechnet wie der Rechner", () => {
-  assert.equal(context.zoneClock("Europe/Vienna"), context.zoneClock("Europe/Vienna"));
-  const rechner = new Intl.DateTimeFormat("en-US").resolvedOptions().timeZone;
-  assert.equal(context.zoneClock("Eigene/Definition").resolvedOptions().timeZone, rechner);
-});
-
-test("zoneFields: Wanduhr der Zone als UTC-Zahl auf Minuten, Mitternacht ist Stunde 0", () => {
-  assert.equal(context.zoneFields("Europe/Vienna", Date.UTC(2026, 6, 1, 22, 0, 59)), Date.UTC(2026, 6, 2, 0, 0));
-  assert.equal(context.zoneFields("America/New_York", Date.UTC(2026, 0, 1, 3, 30)), Date.UTC(2025, 11, 31, 22, 30));
-});
-
-test("windowProtocol: Angabe der Grafik, bei fehlender Angabe oder Fehler leer", () => {
-  context.Ci = { nsIGfxInfo: "gfx" };
-  const setze = getService => (context.Cc = { "@mozilla.org/gfx/info;1": { getService } });
-  setze(() => ({ windowProtocol: "wayland" }));
-  assert.equal(context.windowProtocol(), "wayland");
-  setze(() => ({}));
-  assert.equal(context.windowProtocol(), "");
-  setze(() => {
-    throw new Error("kein Linux");
-  });
-  assert.equal(context.windowProtocol(), "");
-});
 
 // Leiste des Hauptfensters: appendNotification liefert den Hinweis erst später
 function fenster() {

@@ -1,4 +1,4 @@
-// Konto lokal archivieren: welche Konten, verknüpfte Adressbücher, vorhandenes Archiv, hängende Kopien
+// Konto lokal archivieren: verknüpfte Adressbücher, vorhandenes Archiv, hängende Kopien
 // (ArchiveAccount in extension/api/import.js), nur mit erfundenen Daten
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -6,18 +6,6 @@ import { lade } from "./lader.mjs";
 
 const n = x => JSON.parse(JSON.stringify(x));
 const server = { prettyName: "Probe", username: "Erika@example.invalid" };
-
-test("Archiv: nur Konten mit Mailserver lassen sich archivieren, keine Ordner, News, Feeds oder Lokale Ordner", () => {
-  const { ArchiveAccount: A } = lade();
-  for (const type of ["imap", "pop3", "ews"]) {
-    assert.equal(A.canArchive({ isServer: true, server: { type } }), true, type);
-  }
-  for (const type of ["none", "nntp", "rss"]) {
-    assert.equal(A.canArchive({ isServer: true, server: { type } }), false, type);
-  }
-  assert.equal(A.canArchive({ isServer: false, server: { type: "imap" } }), false);
-  assert.equal(A.canArchive(null), false);
-});
 
 test("Archiv: Adressen und Identitäten eines Kontos aus Identitäten und Benutzername", () => {
   const { ArchiveAccount: A, context } = lade();

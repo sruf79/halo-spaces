@@ -1,4 +1,4 @@
-// Reine Funktionen aus api/lesen.js: gemerkte Abmeldungen, Text der Empfängerzeile, gleiche Kontakte, Zoom-Messung
+// Reine Funktionen aus api/lesen.js: gemerkte Abmeldungen, gleiche Kontakte, Zoom-Messung
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import vm from "node:vm";
@@ -42,21 +42,6 @@ test("unsubscribeKey: List-ID vor Absender, klein geschrieben", () => {
   assert.equal(key(null, undefined), "");
 });
 
-test("contactPickerAddress: Name nur, wenn er als genau diese Adresse gelesen wird", () => {
-  const [, adresse] = hole({}, "contactPickerAddress");
-  const e = { name: "Anna", email: "a@example.invalid" };
-  const parser = gelesen => ({
-    makeMimeAddress: (n, m) => `${n} <${m}>`,
-    makeFromDisplayAddress: full => [{ email: e.email, toString: () => full }],
-    parseDecodedHeader: () => gelesen,
-  });
-  assert.equal(adresse({ name: "", email: e.email }, null), e.email);
-  assert.equal(adresse({ name: e.email, email: e.email }, null), e.email);
-  assert.equal(adresse(e, parser([{ email: e.email }])), "Anna <a@example.invalid>");
-  assert.equal(adresse(e, parser([{ email: e.email }, { email: "b@example.invalid" }])), e.email);
-  assert.equal(adresse(e, { makeMimeAddress: () => { throw new Error("x"); } }), e.email);
-});
-
 test("contactFactsFit: Firma, Geburtstag (auch ohne Jahr) und Anschrift dürfen sich nicht widersprechen", () => {
   const [, passt] = hole({}, "contactFactsFit");
   assert.equal(passt({}, {}), true);
@@ -68,16 +53,6 @@ test("contactFactsFit: Firma, Geburtstag (auch ohne Jahr) und Anschrift dürfen 
   const wo = (...teile) => ({ addresses: [teile] });
   assert.equal(passt(wo("Weg 1", "", "Wien"), wo("Weg 1", "1010", "Wien")), true);
   assert.equal(passt(wo("Weg 1", "1010", "Wien"), wo("Weg 2", "1010", "Wien")), false);
-});
-
-test("cardsShown: nur eingehängt, sichtbar und nicht als Stapel", () => {
-  const [, sichtbar] = hole({}, "cardsShown");
-  const box = (isConnected, stapel, rects) => ({ isConnected, classList: { contains: () => stapel }, getClientRects: () => ({ length: rects }) });
-  assert.equal(sichtbar(box(true, false, 1)), true);
-  assert.equal(sichtbar(box(false, false, 1)), false);
-  assert.equal(sichtbar(box(true, true, 1)), false);
-  assert.equal(sichtbar(box(true, false, 0)), false);
-  assert.equal(sichtbar(null), false);
 });
 
 test("mailZoomWirksam: Verhältnis der Bildpunkte von Mailtext und Fenster", () => {

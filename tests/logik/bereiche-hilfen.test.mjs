@@ -85,6 +85,14 @@ test("Bereiche-Menü folgt der Leiste; die Trennlinie steht nur vor Einstellunge
   S.sortMenu(d, S.IDS);
   assert.deepEqual(folge(), ["Mail", "AddressBook", "Calendar", "Tasks", "Chat", "spacesPopupSettingsSeparator", "Settings", "fremd"]);
   assert.equal(linie().hidden, false);
+  // nur drei Bereiche im Menü
+  eltern.children = eltern.children.filter(c => !/(AddressBook|Tasks|Chat)$/.test(c.id));
+  S.sortMenu(d, ["calendarButton", "mailButton", "settingsButton"]);
+  assert.deepEqual(folge(), ["Calendar", "Mail", "spacesPopupSettingsSeparator", "Settings", "fremd"]);
+  assert.equal(linie().hidden, false);
+  S.sortMenu(d, ["settingsButton", "mailButton", "calendarButton"]);
+  assert.deepEqual(folge().filter(x => !/Separator/.test(x)), ["Settings", "Mail", "Calendar", "fremd"]);
+  assert.equal(linie().hidden, true);
 });
 
 const ORT = "extensions.mailcards.weatherPlace", STAND = "extensions.mailcards.weatherState";

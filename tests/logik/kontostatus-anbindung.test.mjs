@@ -1,4 +1,4 @@
-// Warndreieck: Anbindung an Thunderbird (KontoStatus.start/stop, Rückrufe, Abruf, Kontingent) mit Attrappen
+// Warndreieck: Anbindung an Thunderbird (KontoStatus.start/stop, Rückrufe) mit Attrappen
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import vm from "node:vm";
@@ -80,28 +80,6 @@ test("Rückrufe: onAlert, onCertError, Verbindung, Offline-Wechsel und gelöscht
   c.Services.io.offline = true;
   dienste.beobachter.observe(null, "network:offline-status-changed");
   assert.equal(KontoStatus.zustand("s1", "imap").art, "offline");
-});
-
-test("nachAbruf: meldet den Status einmal und hängt sich ab, ein Fehler darin bleibt folgenlos; ohne Adresse nichts", () => {
-  const { prot, KontoStatus } = dienst();
-  KontoStatus.nachAbruf(null, () => assert.fail());
-  KontoStatus.nachAbruf("mailbox://x", () => assert.fail());
-  const u = adresse(prot);
-  const gesehen = [];
-  KontoStatus.nachAbruf(u, s => { gesehen.push(s); throw new Error("x"); });
-  u.ende(7);
-  assert.deepEqual(gesehen, [7]);
-  assert.deepEqual(prot, ["abgemeldet"]);
-});
-
-test("kontingentLesen: nur IMAP-Ordner, Fehler beim Lesen ergeben null", () => {
-  const { Imap, KontoStatus } = dienst();
-  assert.equal(KontoStatus.kontingentLesen({}), null);
-  const voll = Object.assign(new Imap(), { server: { key: "s2" }, getQuota: () => [{ name: "STORAGE", usage: 99, limit: 100 }] });
-  assert.equal(KontoStatus.kontingentLesen(voll).stufe, "voll");
-  assert.equal(KontoStatus.voll.get("s2").prozent, 99);
-  const kaputt = Object.assign(new Imap(), { server: { key: "s3" }, getQuota: () => { throw new Error("x"); } });
-  assert.equal(KontoStatus.kontingentLesen(kaputt), null);
 });
 
 test("typVon, setzeFehler und melden: unbekanntes Konto null, fremde Arten zählen nicht, ein werfender Hörer hält die übrigen nicht auf", () => {

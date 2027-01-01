@@ -171,14 +171,3 @@ test("popupOpen, dialogOpen, searchOpen: offene Menüs, Dialoge und Schnellfilte
   leiste.hidden = true;
   assert.equal(c.searchOpen(), false);
 });
-
-test("cardBounds: Unterkante des Mailkopfs, ungeladen 80 px, nie unter der Karte", () => {
-  const { c } = neu();
-  const karte = (bottom, kopf) => ({ getBoundingClientRect: () => ({ top: 100, bottom }), querySelector: () => kopf && {
-    getBoundingClientRect: () => ({ top: 150 }),
-    contentDocument: { getElementById: () => ({ getBoundingClientRect: () => ({ height: 40, bottom: 60 }) }) },
-  } });
-  assert.deepEqual(j(c.cardBounds(karte(500), true)), { top: 100, head: 180, selected: true });
-  assert.equal(c.cardBounds(karte(500, true), false).head, 210);
-  assert.equal(c.cardBounds(karte(130), false).head, 130);
-});

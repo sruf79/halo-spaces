@@ -1,31 +1,9 @@
-// Einstellungen und Dialoge: Doppelpunkte hinter Beschriftungen, Menü der Add-on-Karten, Regel-Listen, kleine Haken
+// Einstellungen und Dialoge: Doppelpunkte hinter Beschriftungen, Menü der Add-on-Karten, kleine Haken
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import vm from "node:vm";
 import { lade } from "./lader.mjs";
 
 const { context } = lade();
-const run = code => vm.runInContext(code, context);
-
-test("isShortLabel: ohne Komma und höchstens acht Wörter", () => {
-  const kurz = run("isShortLabel");
-  assert.equal(kurz("Filter name"), true);
-  assert.equal(kurz("a b c d e f g h"), true);
-  assert.equal(kurz("a b c d e f g h i"), false);
-  assert.equal(kurz("Yes, do it"), false);
-  assert.equal(kurz(""), false);
-});
-
-test("colonLabelText: wo der Text steht (label, value, Inhalt), bei Kindern nirgends", () => {
-  const e = (localName, attrs = {}, extra = {}) => ({ localName, getAttribute: k => attrs[k] ?? null, hasAttribute: k => k in attrs,
-    childElementCount: 0, textContent: "T:", ...extra });
-  const t = x => [...context.colonLabelText(x)];
-  assert.deepEqual(t(e("moz-input-text", { label: "A:" })), ["label", "A:"]);
-  assert.deepEqual(t(e("checkbox", { label: "B:" })), ["label", "B:"]);
-  assert.deepEqual(t(e("label", { value: "C:" })), ["value", "C:"]);
-  assert.deepEqual(t(e("label")), ["text", "T:"]);
-  assert.deepEqual(t(e("label", {}, { childElementCount: 1 })), [null, null]);
-});
 
 // Dialog mit Meldungstext vor einem Eingabefeld
 function rueckfrage(text, { loginLabel = "", versteckt = false } = {}) {
@@ -84,24 +62,6 @@ test("orderAddonMenu: „Remove“ ans Ende hinter eine Trennlinie, Unbekanntes 
   const eineLinie = menue(punkt("remove"), hr(), punkt("preferences"));
   assert.equal(context.orderAddonMenu(eineLinie), false);
   assert.deepEqual(folge(eineLinie), ["remove", "-", "preferences"]);
-});
-
-test("ruleLists: nur Server mit Filtern, in Kontenreihenfolge; ein Fehler lässt die übrigen stehen", () => {
-  const server = (name, can = true, list = () => name) => ({ prettyName: name, canHaveFilters: can, rootFolder: { getEditableFilterList: list } });
-  context.MailServices = { accounts: { accounts: [
-    { incomingServer: server("a") }, { incomingServer: null }, { incomingServer: server("b", false) },
-    { incomingServer: server("c", true, () => { throw new Error("kaputt"); }) }, { incomingServer: server("d") },
-  ] } };
-  assert.deepEqual([...context.ruleLists()].map(x => x.list), ["a", "d"]);
-});
-
-test("ownedElement: eigenes Element bleibt, das einer älteren Fassung wird entfernt", () => {
-  const eigen = { __mcOwner: run("HOOK_OWNER") }, alt = { __mcOwner: {}, weg: false, remove() { this.weg = true; } };
-  const doc = x => ({ getElementById: () => x });
-  assert.equal(context.ownedElement(doc(eigen), "i"), eigen);
-  assert.equal(context.ownedElement(doc(alt), "i"), null);
-  assert.equal(alt.weg, true);
-  assert.equal(context.ownedElement(doc(null), "i"), null);
 });
 
 test("hookPrefKeyboardScroll: Klick auf freie Fläche holt den Fokus, Klick auf Bedienelemente nicht; Abbau", () => {

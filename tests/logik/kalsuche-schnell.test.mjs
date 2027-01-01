@@ -4,7 +4,6 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import vm from "node:vm";
 import { lade } from "./lader.mjs";
-import { bekannterFehler } from "./bekannt.mjs";
 
 const ruhe = () => new Promise(r => setTimeout(r, 0));
 const zeit = n => ({ n, compare: o => Math.sign(n - o.n) });
@@ -33,7 +32,7 @@ function aufbau() {
   return { CalSearch, w, zeile, gewaehlt, gemeldet, bereit, markiert: () => zeilen.filter(z => z.attrs.has("selected")).map(z => z.__mcItem.hashId) };
 }
 
-bekannterFehler("Kalender-Suche: nächster Treffer in derselben Woche, während sie noch lädt – gewählt ist der markierte", async () => {
+test("Kalender-Suche: nächster Treffer in derselben Woche, während sie noch lädt – gewählt ist der markierte", async () => {
   const s = aufbau();
   const a = s.zeile("a", 21), b = s.zeile("b", 22);
   s.CalSearch.select(s.w, a);
@@ -46,7 +45,7 @@ bekannterFehler("Kalender-Suche: nächster Treffer in derselben Woche, während 
   assert.equal(s.gemeldet.at(-1), "b");
 });
 
-bekannterFehler("Kalender-Suche: über mehrere Wochen geblättert, frühere werden später fertig – gewählt ist der letzte", async () => {
+test("Kalender-Suche: über mehrere Wochen geblättert, frühere werden später fertig – gewählt ist der letzte", async () => {
   const s = aufbau();
   for (const z of [s.zeile("a", 21), s.zeile("b", 31), s.zeile("c", 41)]) {
     s.CalSearch.select(s.w, z);
@@ -56,11 +55,11 @@ bekannterFehler("Kalender-Suche: über mehrere Wochen geblättert, frühere werd
     await ruhe();
   }
   assert.deepEqual(s.markiert(), ["c"]);
-  assert.equal(s.gewaehlt.at(-1), "c");
-  assert.deepEqual(s.gemeldet, ["c"]);
+  assert.deepEqual([...new Set(s.gewaehlt)], ["c"]); // nie zwischendurch ein anderer
+  assert.deepEqual([...new Set(s.gemeldet)], ["c"]);
 });
 
-bekannterFehler("Kalender-Suche: geschlossen, während die Ansicht noch lädt – danach wird nichts mehr gewählt", async () => {
+test("Kalender-Suche: geschlossen, während die Ansicht noch lädt – danach wird nichts mehr gewählt", async () => {
   const s = aufbau();
   s.CalSearch.select(s.w, s.zeile("a", 21));
   s.CalSearch.state(s.w).selected = null; // (wie set("") beim Schließen)

@@ -3008,6 +3008,12 @@ class CardEnhancer {
         TagMenus.detach(w);
       }
     });
+    // (Mailfenster: geht Thunderbird online, sendet auch jedes von ihnen den Postausgang; das Hauptfenster hängt scan ein)
+    ExtensionSupport.registerWindowListener("mail-cards-outbox", {
+      chromeURLs: ["chrome://messenger/content/messageWindow.xhtml"],
+      onLoadWindow: w => SendLater.hookOutbox(w, { push: fn => this.addWinRestorer(w, fn) }),
+    });
+    this.restorers.push(() => ExtensionSupport.unregisterWindowListener("mail-cards-outbox"));
     // Suchleisten im Hauptfenster (Webseiten-Tabs, Chat-Verlauf) und im
     // Mailfenster: „Done“ wie im Verfassen-Fenster und in der Leseansicht
     ExtensionSupport.registerWindowListener("mail-cards-findbar", {
@@ -11714,7 +11720,7 @@ class CardEnhancer {
       ["hookSideFloat", hookSideFloat],
       ["hookGlow", hookGlow],
       ["hookMarkTags", hookMarkTags],
-      ["SendLater.hookOutbox", () => SendLater.hookOutbox(w, this.restorers)],
+      ["SendLater.hookOutbox", () => SendLater.hookOutbox(w, { push: fn => this.addWinRestorer(w, fn) })],
       ["UpdateNote.hook", () => UpdateNote.hook(w, this.restorers)],
       ["FifthSpace.attach", () => FifthSpace.attach(w, this.restorers)],
       ["hookLooseTabs", () => hookLooseTabs(w, this.restorers)],

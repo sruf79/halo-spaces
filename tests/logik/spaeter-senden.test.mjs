@@ -2130,6 +2130,27 @@ test("Später senden: planmäßig Abgelegtes wird nur gemerkt, bis es aus dem Po
 
 // „Senden“ von Hand (Thunderbirds SendUnsentMessages im Hauptfenster, auch nach „online gehen und senden“) nimmt auch
 // Zurückgehaltenes mit: eine schon gesendete Mail, die sich noch nicht löschen lässt, ginge damit ein zweites Mal hinaus
+const UNGESENDET = "offline.send.unsent_messages";
+const fensterDazu = w => {
+  w.original = 0;
+  w.online = [];
+  // wie Thunderbird: alles, auch Zurückgehaltenes
+  const alles = () => {
+    w.original++;
+    for (const h of [...w.postausgang.mails]) {
+      w.raus.push(h.messageId);
+      w.postausgang.mails.splice(w.postausgang.mails.indexOf(h), 1);
+    }
+  };
+  // (offline.send.unsent_messages: 0 fragen, 1 immer, 2 nie; w.ja: Antwort des Nutzers)
+  w.ja = false;
+  const shouldSendUnsentMessages = () => w.postausgang.mails.length > 0 && [w.ja, true, false][w.context.Services.prefs.getIntPref(UNGESENDET, 0)];
+  w.fenster = { SendUnsentMessages: alles, MailOfflineMgr: { shouldSendUnsentMessages, offlineManager: {
+    inProgress: false,
+    synchronizeForOffline: (...a) => w.online.push(["sync", ...a]),
+    goOnline: (senden, ...rest) => { w.online.push([senden, ...rest]); w.context.Services.io.offline = false; if (senden) { alles(); } },
+  } } };
+};
 const vonHand = async fest => {
   const w = await vomNutzer["mit Nachweis"]();
   await w.SendLater.check(true);
@@ -2151,21 +2172,7 @@ const vonHand = async fest => {
   };
   lege("spaeter@x", 0x800); // vom Nutzer selbst mit „Später senden“ abgelegt
   lege("frei@x", 0);
-  w.original = 0;
-  w.online = [];
-  // wie Thunderbird: alles, auch Zurückgehaltenes
-  const alles = () => {
-    w.original++;
-    for (const h of [...w.postausgang.mails]) {
-      w.raus.push(h.messageId);
-      w.postausgang.mails.splice(w.postausgang.mails.indexOf(h), 1);
-    }
-  };
-  w.fenster = { SendUnsentMessages: alles, MailOfflineMgr: { offlineManager: {
-    inProgress: false,
-    synchronizeForOffline: (...a) => w.online.push(["sync", ...a]),
-    goOnline: (senden, ...rest) => { w.online.push([senden, ...rest]); w.context.Services.io.offline = false; if (senden) { alles(); } },
-  } } };
+  fensterDazu(w);
   w.tb = { ...w.fenster, manager: w.fenster.MailOfflineMgr.offlineManager };
   w.abbau = [];
   w.SendLater.hookOutbox(w.fenster, w.abbau);
@@ -2209,6 +2216,131 @@ test("Später senden: „Senden“ von Hand ohne liegengebliebene Mail bleibt Th
   assert.deepEqual([w.online, m.inProgress, w.original], [[[true, true, null], [false, true, null], ["sync", 1, 2]], false, 2]);
   w.abbau.forEach(f => f());
   assert.ok(w.fenster.SendUnsentMessages === w.tb.SendUnsentMessages && w.fenster.MailOfflineMgr.offlineManager === w.tb.manager);
+});
+
+// Thunderbirds Einstellung „ungesendete Nachrichten immer senden“ (offline.send.unsent_messages = 1) sendet beim Start und
+// beim Onlinegehen ohne Zutun des Nutzers den ganzen Postausgang: von halo Zurückgehaltenes und zu lange Überfälliges
+// bleibt dabei liegen, alles andere geht wie gewohnt hinaus
+const vonSelbst = {
+  "beim Start": w => {
+    if (w.fenster.MailOfflineMgr.shouldSendUnsentMessages()) {
+      w.fenster.SendUnsentMessages();
+    }
+  },
+  "beim Onlinegehen": w => w.fenster.MailOfflineMgr.offlineManager.goOnline(w.context.Services.prefs.getIntPref(UNGESENDET, 0) == 1, true, true),
+};
+const fensterSpaet = (w, antwort = 1) => { // halo hängt sich ein, bevor Thunderbird seine Offline-Verwaltung einrichtet (init)
+  fensterDazu(w);
+  w.context.Services.prefs.setIntPref(UNGESENDET, antwort);
+  const verwaltung = w.fenster.MailOfflineMgr.offlineManager;
+  w.fenster.MailOfflineMgr.offlineManager = null;
+  w.abbau = [];
+  w.SendLater.hookOutbox(w.fenster, w.abbau);
+  w.fenster.MailOfflineMgr.offlineManager = verwaltung;
+  for (const [id, flags] of [["spaeter@x", 0x800], ["frei@x", 0]]) {
+    const h = w.postausgang.lege(id, FERTIG);
+    Object.assign(h, { flags, andFlags: f => { h.flags &= f; }, orFlags: f => { h.flags |= f; } });
+  }
+  return verwaltung;
+};
+for (const [wann, sende] of Object.entries(vonSelbst)) {
+  for (const [art, aufbau] of Object.entries(vomNutzer)) {
+    for (const runde of [false, true]) {
+      test(`Später senden: „immer senden“ ${wann}, 72 Stunden überfällig im Postausgang (${art}, ${runde ? "schon zurückgehalten" : "vor der ersten Runde"}) – sie geht nicht von selbst hinaus, alles andere schon`, async () => {
+        const w = await aufbau();
+        fensterSpaet(w);
+        if (runde) {
+          await w.SendLater.check(true);
+        }
+        sende(w);
+        await pause();
+        assert.deepEqual([w.raus.sort(), w.postausgang.mails.map(h => h.messageId)], [["frei@x", "spaeter@x"], [w.mail.messageId]]);
+      });
+    }
+  }
+  test(`Später senden: „immer senden“ ${wann}, nichts zurückzuhalten – Thunderbirds eigener Weg nimmt alles mit`, async () => {
+    const w = await kurzUeberfaellig.Auftrag();
+    await neuGestartet(w);
+    fensterSpaet(w);
+    sende(w);
+    await pause();
+    assert.deepEqual([w.raus.sort(), w.original], [["fertig@x", "frei@x", "spaeter@x"], 1]);
+  });
+  test(`Später senden: „immer senden“ ${wann}, der Postausgang ist nicht lesbar – nur im Hintergrund, das übergeht Zurückgehaltenes`, async () => {
+    const w = await vomNutzer["mit Nachweis"]();
+    await w.SendLater.check(true);
+    fensterSpaet(w);
+    w.SendLater.reindexLimit = 0;
+    Object.defineProperty(w.postausgang, "msgDatabase", { get() { throw new Error("NS_MSG_ERROR_FOLDER_SUMMARY_MISSING"); } });
+    sende(w);
+    await pause();
+    assert.deepEqual([w.raus, w.original], [["frei@x"], 0]);
+  });
+}
+test("Später senden: Hinweis „im Postausgang, wird nicht automatisch gesendet“ – gilt auch mit „immer senden“, auch nach einem Neustart; von Hand geht sie hinaus", async () => {
+  const w = await vomNutzer["mit Nachweis"]();
+  w.erreichbar = true;
+  w.SendLater.refresh = async () => {
+    w.entwuerfe.mails.length = 0; // am Server schon weg
+    return true;
+  };
+  await w.SendLater.check(true);
+  await w.SendLater.check(true);
+  assert.deepEqual(w.hinweise, [IM_POSTAUSGANG]);
+  await neuGestartet(w);
+  fensterSpaet(w);
+  for (const sende of Object.values(vonSelbst)) {
+    sende(w);
+    await pause();
+    assert.deepEqual(w.raus.slice().sort(), ["frei@x", "spaeter@x"]);
+  }
+  w.fenster.SendUnsentMessages();
+  await pause();
+  assert.deepEqual([w.raus[2], w.postausgang.mails.length], ["alt@x", 0]);
+});
+test("Später senden: der Nutzer sendet selbst (Befehl trotz „immer senden“, Rückfrage beim Start, „online gehen und senden“) – Zurückgehaltenes geht mit hinaus, und nur einmal", async () => {
+  for (const [antwort, sende] of [[1, w => w.fenster.SendUnsentMessages()], [0, vonSelbst["beim Start"]], [1, w => w.fenster.MailOfflineMgr.offlineManager.goOnline(true, false, true)]]) {
+    const w = await vomNutzer["mit Nachweis"]();
+    await w.SendLater.check(true);
+    fensterSpaet(w, antwort);
+    w.ja = true;
+    sende(w);
+    await pause();
+    assert.deepEqual([w.raus.sort(), w.original], [["alt@x", "frei@x", "spaeter@x"], 1]);
+  }
+});
+test("Später senden: Kopie eines gescheiterten oder gerade laufenden Planens im Postausgang – geht mit keinem Senden des ganzen Postausgangs hinaus", async () => {
+  for (const laeuft of [false, true]) {
+    for (const sende of [...Object.values(vonSelbst), w => w.fenster.SendUnsentMessages()]) {
+      const w = await kurzUeberfaellig.Auftrag();
+      await neuGestartet(w);
+      await w.SendLater.loadJobs();
+      w.postausgang.mails.length = 0;
+      fensterSpaet(w);
+      const kopie = w.postausgang.lege("kopie@x", FERTIG);
+      Object.assign(kopie, { flags: 0x800, andFlags: f => { kopie.flags &= f; }, orFlags: f => { kopie.flags |= f; } });
+      if (laeuft) {
+        const fenster = { __mcScheduling: true, gMsgCompose: { compFields: { messageId: "<kopie@x>" } } };
+        w.context.Services.wm.getEnumerator = () => [fenster];
+      } else {
+        await w.SendLater.markCopy("kopie@x", Date.now() + STUNDE);
+      }
+      sende(w);
+      await pause();
+      assert.deepEqual([w.raus.sort(), w.postausgang.mails], [["frei@x", "spaeter@x"], [kopie]]);
+    }
+  }
+});
+test("Später senden: der Abbau gibt Thunderbirds Offline-Verwaltung unverändert zurück, auch die später eingerichtete", async () => {
+  const w = await vomNutzer["mit Nachweis"]();
+  const verwaltung = fensterSpaet(w);
+  const mgr = w.fenster.MailOfflineMgr;
+  assert.ok(mgr.offlineManager !== verwaltung);
+  w.abbau.forEach(f => f());
+  assert.ok(mgr.offlineManager === verwaltung && Object.getOwnPropertyDescriptor(mgr, "offlineManager").writable);
+  assert.equal(mgr.shouldSendUnsentMessages.name, "shouldSendUnsentMessages");
+  mgr.offlineManager = null;
+  assert.equal(mgr.offlineManager, null);
 });
 
 // Im Verfassen-Fenster gesendet oder neu geplant, während die bisherige Fassung durch einen früheren Versuch noch im

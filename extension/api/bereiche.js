@@ -789,7 +789,8 @@ const FifthSpace = {
     if (!t) {
       return "";
     }
-    if (!/^[a-z][a-z0-9+.-]*:/i.test(t)) {
+    // („nas.example.org:5001“ ist Rechner und Port, kein Schema)
+    if (!/^[a-z][a-z0-9+.-]*:/i.test(t) || /^[a-z0-9.-]+:\d{1,5}(?:[/?#]|$)/i.test(t)) {
       t = "https://" + t;
     }
     try {

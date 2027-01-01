@@ -3689,9 +3689,9 @@ const Remind = {
       if (!due.length) {
         return;
       }
-      // erledigte bzw. aufgegebene Einträge; gespeichert wird am Ende auf den
-      // dann aktuellen Stand – Erinnerungen, die während des Zurückholens
-      // dazukommen, bleiben so erhalten
+      // erledigte bzw. aufgegebene Einträge; gespeichert wird auf den dann
+      // aktuellen Stand – Erinnerungen, die während des Zurückholens
+      // dazukommen, bleiben so erhalten. Zurückgelegtes sofort, der Rest am Ende
       const key = e => `${e.id}\n${e.at}\n${e.folder}`;
       const done = new Set();
       const tried = new Map(); // erster vergeblicher Versuch, wird mitgespeichert
@@ -3772,6 +3772,8 @@ const Remind = {
             continue;
           }
           done.add(key(e));
+          // gleich streichen: endet Thunderbird bei einer späteren Mail, meldete sich diese sonst nach dem Start noch einmal
+          this.save(this.list().filter(x => key(x) != key(e)));
           if (!e.told) {
             this.notify(e);
           }

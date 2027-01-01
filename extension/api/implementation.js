@@ -816,6 +816,14 @@ function syncCalendarDefaults() {
 // halo.spaces steht. Ein gemerkter Wert gleich dem von halo.spaces gilt als keiner: so stellten ältere
 // Fassungen um, ohne sich etwas zu merken (sonst bliebe z. B. Löschen ohne Rückfrage nach dem Entfernen)
 const SAVED_USER_PREFS = "extensions.mailcards.savedUserPrefs";
+// gesetzt vom Abschalten bis zum nächsten Einschalten: was jetzt im Profil steht, hat der Nutzer so gewollt
+const USER_PREFS_RESTORED = "extensions.mailcards.userPrefsRestored";
+// Wert der Suchindizierung vor halo.spaces, nur wenn der Nutzer sie abgeschaltet hatte (zurück beim Entfernen)
+const INDEXER_PREF = "mailnews.database.global.indexer.enabled";
+const INDEXER_WAS_OFF = "extensions.mailcards.indexerWasOff";
+// ebenso: Zeilen der Karten und Beschriftung der Symbolleiste, wie der Nutzer sie vor halo.spaces gewählt hatte
+const ROWS_BEFORE = "extensions.mailcards.rowcountBefore";
+const BUTTONSTYLE_BEFORE = "extensions.mailcards.buttonstyleBefore";
 const HALO_FIXED_PREFS = { ...CAL_FIXED_PREFS, [LISTVIEW_PREF]: 0, [PANE_PREF]: 2, [TITLEBAR_PREF]: true };
 // nach dem Zurückstellen stellt halo.spaces nichts mehr um (die Beobachter laufen bis zum Abschalten weiter)
 let userPrefsReleased = false;
@@ -861,17 +869,67 @@ function restoreUserPrefs() {
     }
   }
   Services.prefs.clearUserPref(SAVED_USER_PREFS);
+  Services.prefs.setBoolPref(USER_PREFS_RESTORED, true);
 }
 // beim Start (und nach einem Test) wieder umstellen; steht dabei schon der Wert von halo.spaces da (von einer älteren
 // Fassung umgestellt), wird „keiner gesetzt“ gemerkt, sonst gäbe es beim Abschalten nichts zurückzustellen;
-// nur bei echter Erstinstallation (noch keine halo-Einstellung im Profil) gilt ein gleicher Wert als Wert des Nutzers
+// nur bei echter Erstinstallation (noch keine halo-Einstellung im Profil) und beim Wiedereinschalten nach dem
+// Zurückstellen gilt ein gleicher Wert als Wert des Nutzers
 function holdUserPrefs(firstInstall = false) {
   userPrefsReleased = false;
+  const behalten = firstInstall || Services.prefs.getBoolPref(USER_PREFS_RESTORED, false);
   for (const [name, soll] of Object.entries(HALO_FIXED_PREFS)) {
     try {
-      if (Services.prefs.prefHasUserValue(name) && fixedPrefValue(name, soll) === soll) rememberUserPref(name, firstInstall);
+      if (Services.prefs.prefHasUserValue(name) && fixedPrefValue(name, soll) === soll) rememberUserPref(name, behalten);
     } catch {} // gewollt: Wert anderen Typs, stellt die Angleichung gleich danach um und merkt ihn dabei
   }
+  Services.prefs.clearUserPref(USER_PREFS_RESTORED);
+}
+
+// Eigene Wahl des Nutzers gleich der Vorgabe, die halo.spaces nur für die Laufzeit setzt (z. B. Startseite aus):
+// Thunderbird speichert keinen Wert, der gleich der geltenden Vorgabe ist, nach einem Neustart wäre sie verloren und
+// nach dem Abschalten gälte wieder Thunderbirds Vorgabe. Darum vor dem Umstellen merken (was = Vorgabe davor) und nach
+// dem Zurückstellen wieder setzen, außer der Nutzer hat inzwischen selbst etwas anderes gewählt
+const OWN_CHOICES = "extensions.mailcards.ownChoices";
+function ownChoices() {
+  try {
+    const list = JSON.parse(Services.prefs.getStringPref(OWN_CHOICES, ""));
+    return Array.isArray(list) ? list : [];
+  } catch {
+    return []; // gewollt: noch nichts gemerkt (oder unlesbar)
+  }
+}
+function markOwnChoice(pref, own) {
+  const list = ownChoices();
+  if (list.includes(pref) === own) return;
+  const next = own ? [...list, pref] : list.filter(p => p != pref);
+  if (next.length) Services.prefs.setStringPref(OWN_CHOICES, JSON.stringify(next));
+  else Services.prefs.clearUserPref(OWN_CHOICES);
+}
+function rememberOwnChoice(pref, value, was) {
+  try {
+    // (ohne Nutzerwert bleibt Gemerktes stehen: genau so sieht es nach dem Neustart aus)
+    if (was === value || !Services.prefs.prefHasUserValue(pref)) return;
+    markOwnChoice(pref, (typeof value == "number" ? Services.prefs.getIntPref(pref) : Services.prefs.getBoolPref(pref)) === value);
+  } catch (e) {
+    log("own choice error", pref, e);
+  }
+}
+function restoreOwnChoice(pref, value) {
+  if (!ownChoices().includes(pref)) return;
+  if (!Services.prefs.prefHasUserValue(pref)) writePrefValue(pref, value);
+  markOwnChoice(pref, false);
+}
+// Vorgabe für die Laufzeit setzen; gibt den Aufräumer zurück
+function setRuntimeDefault(defaults, pref, value, fallback = value) {
+  const art = typeof value == "number" ? "Int" : "Bool";
+  const before = defaults[`get${art}Pref`](pref, fallback);
+  rememberOwnChoice(pref, value, before);
+  defaults[`set${art}Pref`](pref, value);
+  return () => {
+    defaults[`set${art}Pref`](pref, before);
+    restoreOwnChoice(pref, value);
+  };
 }
 
 // Senden wie Apple Mail (kein Fenster „Nachricht wird gesendet“, Mail geht im Hintergrund hinaus) nur als Vorgabe:
@@ -1631,6 +1689,7 @@ function hookTaskStageMenus(win, restorers) {
           log("task stage menu error", r.reason);
         }
       }
+      showTasksNotSaved(win, tasks.filter((_, i) => results[i].status == "rejected"));
     } finally {
       win.endBatchTransaction?.();
     }
@@ -1869,6 +1928,7 @@ function hookTouchMailDrag(a3, restorers) {
         // Ausgang: gescheitert steht immer im Protokoll und der Nutzer bekommt eine Meldung (sonst bliebe die Mail
         // ohne jeden Hinweis liegen); gelungen nur mit dem Finger-Protokoll
         const target = hit.folder;
+        let over = false;
         const listener = {
           QueryInterface: ChromeUtils.generateQI(["nsIMsgCopyServiceListener"]),
           onStartCopy() {},
@@ -1878,6 +1938,7 @@ function hookTouchMailDrag(a3, restorers) {
             return null;
           },
           onStopCopy(status) {
+            over = true;
             if (Components.isSuccessCode(status)) {
               if (logOn) {
                 log("touch drop fertig", hdrs.length, "ok");
@@ -1896,7 +1957,16 @@ function hookTouchMailDrag(a3, restorers) {
             }
           },
         };
-        MailServices.copy.copyMessages(source, hdrs, hit.folder, isMove, listener, a3.top.msgWindow || true, true /* allowUndo */);
+        try {
+          MailServices.copy.copyMessages(source, hdrs, hit.folder, isMove, listener, a3.top.msgWindow || true, true /* allowUndo */);
+        } catch (e) {
+          // sofort abgelehnt (z. B. Ordner gesperrt): Meldung wie bei einem gescheiterten Auftrag, die Mails der übrigen
+          // Ordner kommen trotzdem dran
+          log("touch drop error", String(e).slice(0, 160));
+          if (!over) {
+            listener.onStopCopy(e?.result || Cr.NS_ERROR_FAILURE);
+          }
+        }
       }
     },
     cancel(ctx) {
@@ -2276,14 +2346,19 @@ class CardEnhancer {
         if (other == folder || other.getFlag(Ci.nsMsgFolderFlags.Virtual)) {
           continue;
         }
-        // nur Ordner, deren Zahl sich ändern kann – andere Datenbanken nicht öffnen
-        const unread = other.getNumUnread(false);
-        if (read ? unread <= 0 : other.getTotalMessages(false) - unread <= 0) {
-          continue;
-        }
-        const copy = other.msgDatabase?.getMsgHdrForMessageID(messageId);
-        if (copy && copy.isRead != read) {
-          other.markMessagesRead([copy], read);
+        try {
+          // nur Ordner, deren Zahl sich ändern kann – andere Datenbanken nicht öffnen
+          const unread = other.getNumUnread(false);
+          if (read ? unread <= 0 : other.getTotalMessages(false) - unread <= 0) {
+            continue;
+          }
+          const copy = other.msgDatabase?.getMsgHdrForMessageID(messageId);
+          if (copy && copy.isRead != read) {
+            other.markMessagesRead([copy], read);
+          }
+        } catch (e) {
+          // Übersicht dieses Ordners nicht lesbar: die übrigen trotzdem abgleichen
+          log("gmail label sync error", String(e).slice(0, 160));
         }
       }
     };
@@ -2474,6 +2549,10 @@ class CardEnhancer {
     const ROWS_PREF = "mail.threadpane.cardsview.rowcount";
     const twoRows = () => {
       if (Services.prefs.getIntPref(ROWS_PREF, 3) != 2) {
+        // (Wert vor halo.spaces, kommt beim Entfernen zurück)
+        if (Services.prefs.prefHasUserValue(ROWS_PREF) && !Services.prefs.getBoolPref("extensions.mailcards.rowcountApplied", false)) {
+          Services.prefs.setIntPref(ROWS_BEFORE, Services.prefs.getIntPref(ROWS_PREF, 3));
+        }
         Services.prefs.setIntPref(ROWS_PREF, 2);
         Services.prefs.setBoolPref("extensions.mailcards.rowcountApplied", true);
       }
@@ -2502,7 +2581,10 @@ class CardEnhancer {
       // Allgemein) – einmalig, wer es danach abschaltet, behält das
       ["searchApplied", () => {
         if (!Services.prefs.getBoolPref("extensions.mailcards.searchApplied", false)) {
-          Services.prefs.setBoolPref("mailnews.database.global.indexer.enabled", true);
+          if (Services.prefs.prefHasUserValue(INDEXER_PREF) && !Services.prefs.getBoolPref(INDEXER_PREF, true)) {
+            Services.prefs.setBoolPref(INDEXER_WAS_OFF, true);
+          }
+          Services.prefs.setBoolPref(INDEXER_PREF, true);
           Services.prefs.setBoolPref("gloda.show_as_list_by_default", true);
           Services.prefs.setBoolPref("extensions.mailcards.searchApplied", true);
         }
@@ -2527,15 +2609,27 @@ class CardEnhancer {
     // Dialog angemeldet ist: sonst blieben Sendefehler ungemeldet
     if (this.sendErrors()) {
       runSteps([["sendDefaults", () => {
-        this.restorers.push(applySendDefaults(Services.prefs, Services.prefs.getDefaultBranch("")));
+        const defaults = Services.prefs.getDefaultBranch("");
+        for (const [pref, saved, value, def] of SEND_PREFS) {
+          // (mit altem Merker stammt der Wert von halo.spaces, nicht vom Nutzer)
+          if (!Services.prefs.prefHasUserValue(saved)) rememberOwnChoice(pref, value, defaults.getBoolPref(pref, def));
+        }
+        const back = applySendDefaults(Services.prefs, defaults);
+        this.restorers.push(() => {
+          back();
+          for (const [pref, , value] of SEND_PREFS) restoreOwnChoice(pref, value);
+        });
       }]], "start");
     }
-    this.flushOutbox();
-    SendLater.start();
+    // (jeder Dienst einzeln: wirft einer, sollen Design, Begrüßung und der Beobachter für das Entfernen trotzdem da sein)
+    runSteps([
+      ["flushOutbox", () => this.flushOutbox()],
+      ["sendLater", () => SendLater.start()],
+    ], "start");
     // Verbindungszustand je Konto für das Warndreieck der Ordnerliste (ersetzt die Statusleiste): ein Dienst je
     // Programm, beim Abschalten wieder abgemeldet (kontostatus.js)
-    KontoStatus.start();
     this.restorers.push(() => KontoStatus.stop());
+    runSteps([["kontoStatus", () => KontoStatus.start()]], "start");
     // Einmal nach der Erstinstallation begrüßen: was halo.spaces ändert und wo
     // die Einstellungen liegen. Windows/Linux: im selben Fenster der Hinweis,
     // dass halo.spaces für macOS gemacht ist (früher ein eigenes Fenster)
@@ -3051,43 +3145,33 @@ class CardEnhancer {
     // selbst eingestellt hat, behält seine Wahl
     const REGIONAL = "intl.regional_prefs.use_os_locales";
     const defaults = Services.prefs.getDefaultBranch("");
-    const regionalBefore = defaults.getBoolPref(REGIONAL, false);
-    defaults.setBoolPref(REGIONAL, true);
-    this.restorers.push(() => defaults.setBoolPref(REGIONAL, regionalBefore));
+    this.restorers.push(setRuntimeDefault(defaults, REGIONAL, true, false));
     // Doppelklick auf einen Termin (Kalender, Today-Pane, Suche) öffnet wie Apple
     // Kalender direkt das Bearbeiten-Fenster statt erst der Übersicht mit „Edit“ –
     // Thunderbirds eigene Einstellung als Vorgabe, wer sie selbst gesetzt hat,
     // behält seine Wahl. Einladungen und schreibgeschützte Termine zeigen weiter
     // die Übersicht (Thunderbird selbst bzw. hookFollowingOccurrences ohne Rückfrage)
     const EDIT_ON_OPEN = "calendar.events.defaultActionEdit";
-    const editOnOpenBefore = defaults.getBoolPref(EDIT_ON_OPEN, false);
-    defaults.setBoolPref(EDIT_ON_OPEN, true);
-    this.restorers.push(() => defaults.setBoolPref(EDIT_ON_OPEN, editOnOpenBefore));
+    this.restorers.push(setRuntimeDefault(defaults, EDIT_ON_OPEN, true, false));
     // Terminerinnerungen als Mitteilung des Systems (siehe AlarmAlerts)
     AlarmAlerts.start();
     this.restorers.push(() => AlarmAlerts.stop());
     // Anhänge unter der Mail von Anfang an aufgeklappt (wie Apple Mail) – als
     // Vorgabe, wer Thunderbirds Einstellung selbst geändert hat, behält sie
     const ATT_EXPANDED = "mailnews.attachments.display.start_expanded";
-    const attExpandedBefore = defaults.getBoolPref(ATT_EXPANDED, false);
-    defaults.setBoolPref(ATT_EXPANDED, true);
-    this.restorers.push(() => defaults.setBoolPref(ATT_EXPANDED, attExpandedBefore));
+    this.restorers.push(setRuntimeDefault(defaults, ATT_EXPANDED, true, false));
     // Leseansicht ohne Auswahl ruhig leer („No Message Selected“, hookEmptyPane)
     // statt Thunderbirds Startseite aus dem Netz – nur als Vorgabe: wer sie in
     // den Einstellungen einschaltet, behält sie; Gehe zu > Startseite bleibt
     const START_PAGE = "mailnews.start_page.enabled";
-    const startPageBefore = defaults.getBoolPref(START_PAGE, true);
-    defaults.setBoolPref(START_PAGE, false);
-    this.restorers.push(() => defaults.setBoolPref(START_PAGE, startPageBefore));
+    this.restorers.push(setRuntimeDefault(defaults, START_PAGE, false, true));
     // Mailliste nach Datum, neueste zuerst (wie Apple Mail) – nur als Vorgabe:
     // gilt für Ordner, deren Sortierung Thunderbird neu anlegt; eine gewählte
     // Sortierung (im Ordner gespeichert) bleibt, auch bei Updates
     const SORT = [["mailnews.default_sort_type", Ci.nsMsgViewSortType.byDate],
                   ["mailnews.default_sort_order", Ci.nsMsgViewSortOrder.descending]];
     for (const [pref, value] of SORT) {
-      const before = defaults.getIntPref(pref, value);
-      defaults.setIntPref(pref, value);
-      this.restorers.push(() => defaults.setIntPref(pref, before));
+      this.restorers.push(setRuntimeDefault(defaults, pref, value));
     }
     // Verfassen-Fenster: Symbolleiste nur mit Symbolen, sobald Beschriftungen
     // gekürzt würden (siehe watchComposeToolbar)
@@ -11972,6 +12056,9 @@ this.mailCards = class extends ExtensionCommon.ExtensionAPI {
           // sie wieder ein (timezoneSupport)
           if ((value === null || value === def) && key != "timezoneSupport") {
             Services.prefs.clearUserPref(pref); // Standard: nichts im Profil speichern
+            // gibt eine Richtlinie eine andere, nicht gesperrte Vorgabe, gälte sonst sie statt der Wahl (Zurücksetzen
+            // mit null führt dagegen auf die Vorgabe der Richtlinie)
+            if (value !== null && readSetting(spec) !== def && !Services.prefs.prefIsLocked(pref)) writePrefValue(pref, def);
           } else if (type == "bool") {
             Services.prefs.setBoolPref(pref, !!value);
           } else if (type == "int") {
@@ -12000,6 +12087,7 @@ this.mailCards = class extends ExtensionCommon.ExtensionAPI {
           extensionVersion ||= context.extension.version;
           extensionBaseURL ||= context.extension.baseURL;
           extensionStartupReason ||= context.extension.startupReason || "";
+          extensionHomepage ||= context.extension.manifest?.homepage_url || "";
           if (enhancer) {
             return;
           }

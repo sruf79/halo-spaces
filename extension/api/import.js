@@ -108,7 +108,8 @@ const PstImport = {
   // Ordnerzahl; ein Ordner, dessen Unterordner nicht lesbar sind, fehlt nur
   // selbst (die Bibliothek scheitert an manchen neueren PSTs aus Office 365 –
   // vorher hing sie dabei endlos, siehe tools/pst-bundle/fix.py). broken an der
-  // Wurzel: so viele Unterordner fehlen (mindestens einer je nicht lesbarer Liste)
+  // Wurzel: so viele Unterordner fehlen (mindestens einer je nicht lesbarer Liste),
+  // auch die jenseits der Grenzen
   scan(pst) {
     let n = 0, broken = 0;
     const MAX_DEPTH = 30, MAX_FOLDERS = 10000;
@@ -120,9 +121,14 @@ const PstImport = {
         broken += Math.max(1, Number(folder?.subfoldersTable?.rowCount) || 0);
         log("pst folder error", String(e).slice(0, 160));
       }
+      if (depth > MAX_DEPTH) {
+        broken += subs.length;
+        return [];
+      }
       const out = [];
-      for (const sub of subs) {
+      for (const [i, sub] of subs.entries()) {
         if (n >= MAX_FOLDERS) {
+          broken += subs.length - i;
           break;
         }
         n++;
@@ -131,7 +137,7 @@ const PstImport = {
           cls = sub.containerClass || "";
         } catch {} // gewollt: Art des Ordners unlesbar, gilt als Mailordner
         out.push({ name: sub.displayName || "?", count: sub.contentCount || 0, cls, ref: sub,
-          children: depth < MAX_DEPTH ? walk(sub, depth + 1) : [] });
+          children: walk(sub, depth + 1) });
       }
       return out;
     };
@@ -184,13 +190,16 @@ const PstImport = {
   // was importiert wird: Mailordner ohne leere Zweige, ohne Such- und
   // Systemordner; eine einzelne leere Hülle ohne Klasse oben („Top of Personal
   // Folders“, „Root - Mailbox“/„IPM_SUBTREE“) fällt weg. Kontakte, Kalender, Aufgaben:
-  // alle Ordner dieser Art mit Inhalt
+  // alle Ordner dieser Art mit Inhalt. Liegt ein Mailordner unter einem davon, entsteht
+  // der Ordner darüber leer (ref fehlt: seine Einträge sind keine Mails)
   plan(root) {
     const prune = node => {
-      const children = (node.children || []).filter(c => this.kind(c.cls) == "mail").map(prune).filter(Boolean);
-      return node.count > 0 || children.length ? { ...node, children } : null;
+      const children = mails(node.children);
+      const own = this.kind(node.cls) == "mail" ? node : { ...node, count: 0, ref: null };
+      return own.count > 0 || children.length ? { ...own, children } : null;
     };
-    let top = (root.children || []).filter(c => this.kind(c.cls) == "mail").map(prune).filter(Boolean);
+    const mails = list => (list || []).filter(c => this.kind(c.cls) != "other").map(prune).filter(Boolean);
+    let top = mails(root.children);
     while (top.length == 1 && !top[0].count && !top[0].cls && top[0].children.length) {
       top = top[0].children;
     }
@@ -427,7 +436,9 @@ const PstImport = {
     const html = d.html ? part("text/html; charset=UTF-8", this.utf8(String(d.html).replace(/(<meta\b[^>]*?charset=)(["']?)[\w.:-]+/gi, "$1$2utf-8"))) : null;
     const main = text && html ? multi("alternative", [text, html]) : html || text || part("text/plain; charset=UTF-8", "");
     const atts = (d.attachments || []).map(a => {
-      const name = String(a.name || "attachment").replace(/[\r\n\t"\\]+/g, "_");
+      // (ein halbes Emoji im Namen ließe encodeURIComponent werfen, und die ganze Mail fehlte)
+      const raw = String(a.name || "attachment");
+      const name = (raw.toWellFormed ? raw.toWellFormed() : raw).replace(/[\r\n\t"\\]+/g, "_");
       const ascii = /^[\x20-\x7e]*$/.test(name);
       const fn = ascii ? `filename="${name}"` : `filename*=UTF-8''${encodeURIComponent(name).replace(/['()*]/g, c => `%${c.charCodeAt(0).toString(16).toUpperCase()}`)}`;
       if (a.message && depth < 3) {
@@ -477,7 +488,7 @@ const PstImport = {
     const SKIP = new Set(["fonttbl", "colortbl", "stylesheet", "info", "pict", "object", "header", "footer", "headerl",
       "headerr", "headerf", "footerl", "footerr", "footerf", "generator", "listtable", "listoverridetable", "rsidtbl",
       "themedata", "colorschememapping", "datastore", "latentstyles", "xmlnstbl", "fldinst"]);
-    const SIGN = { par: "\n", line: "\n", sect: "\n", row: "\n", tab: "\t", cell: "\t", emdash: "—", endash: "–",
+    const SIGN = { emspace: " ", enspace: " ", qmspace: " ", par: "\n", line: "\n", sect: "\n", row: "\n", tab: "\t", cell: "\t", emdash: "—", endash: "–",
       lquote: "‘", rquote: "’", ldblquote: "“", rdblquote: "”", bullet: "•" };
     // Windows-1252 für 0x80–0x9F (Anführungszeichen, Gedankenstriche, Euro), sonst Latin-1
     const W = "€\u0081‚ƒ„…†‡ˆ‰Š‹Œ\u008dŽ\u008f\u0090‘’“”•–—˜™š›œ\u009džŸ";
@@ -534,6 +545,12 @@ const PstImport = {
           drop--;
         } else if (!skip && !off) {
           bytes.push(parseInt(hex, 16));
+        }
+      } else if (sym == "_") {
+        // geschützter Bindestrich
+        if (!skip && !off) {
+          flush();
+          out.push("-");
         }
       } else if (sym) {
         if (sym == "*") {
@@ -823,12 +840,14 @@ const PstImport = {
 
   // ---- Lesen aus der PST (Bibliothek) in die einfachen Daten oben
 
-  // Elemente eines Ordners nacheinander (Fehler je Element: { error })
+  // Elemente eines Ordners nacheinander (Fehler: { error }, fehlen mehrere Elemente, mit ihrer Zahl n). Die Bibliothek
+  // überspringt Nichtlesbares still; gezählt wird deshalb, wie viele Elemente der Ordner meldet und wie viele kamen
   *items(folder, convert) {
     try {
       folder.moveChildCursorTo(0);
     } catch {} // gewollt: leerer Ordner hat keinen Anfang, unten endet das Lesen
-    const max = (folder.contentCount || 0) + 100;
+    const total = folder.contentCount || 0;
+    const max = total + 100;
     for (let i = 0; i < max; i++) {
       let item;
       try {
@@ -841,10 +860,16 @@ const PstImport = {
         return;
       }
       if (!item) {
+        if (i < total) {
+          log("pst items missing", total - i);
+          yield { error: true, n: total - i };
+        }
         return;
       }
       try {
-        yield convert(item);
+        const out = convert(item);
+        // Verteilerlisten kommen nicht mit: melden statt still weglassen
+        yield out || !/^IPM\.DistList/i.test(item.messageClass || "") ? out : { error: true };
       } catch (e) {
         log("pst item error", String(e).slice(0, 160));
         yield { error: true };
@@ -1012,7 +1037,7 @@ const PstImport = {
     const root = this.scan(pst);
     const plan = this.plan(root);
     const wrap = (list, conv) => list.map(f => ({ name: f.name, count: f.count, depth: f.depth, path: f.path,
-      items: () => this.items(f.node.ref, x => conv(x, name)) }));
+      items: () => (f.node.ref ? this.items(f.node.ref, x => conv(x, name)) : []) }));
     return { name, broken: root.broken, mail: wrap(plan.mail, (m, n) => this.mailOf(m, n)), contacts: wrap(plan.contacts, (c, n) => this.contactOf(c, n)),
       calendar: [...wrap(plan.calendar, (a, n) => this.eventOf(a, n)), ...wrap(plan.tasks, (t, n) => this.taskOf(t, n))] };
   },
@@ -1029,12 +1054,27 @@ const PstImport = {
     return new Promise(resolve => {
       const file = Cc["@mozilla.org/file/local;1"].createInstance(Ci.nsIFile);
       file.initWithPath(path);
+      // meldet Thunderbird das Ende nie, wirkt „Anhalten“ trotzdem (wie ArchiveAccount.copy)
+      const { setTimeout, clearTimeout } = ArchiveAccount.timers();
+      let t = null;
+      const end = ok => {
+        clearTimeout(t);
+        resolve(ok);
+      };
+      const tick = () => {
+        if (this.running?.stop) {
+          end(false);
+        } else {
+          t = setTimeout(tick, 500);
+        }
+      };
+      t = setTimeout(tick, 500);
       MailServices.copy.copyFileMessage(file, dest, null, false, flags, "", {
         QueryInterface: ChromeUtils.generateQI(["nsIMsgCopyServiceListener"]),
         onStartCopy() {}, onProgress() {}, setMessageKey() {}, getMessageId() {},
-        onStopCopy: status => resolve(Components.isSuccessCode(status)),
+        onStopCopy: status => end(Components.isSuccessCode(status)),
         OnStartCopy() {}, OnProgress() {}, SetMessageKey() {}, GetMessageId() {},
-        OnStopCopy: status => resolve(Components.isSuccessCode(status)),
+        OnStopCopy: status => end(Components.isSuccessCode(status)),
       }, null);
     });
   },
@@ -1164,7 +1204,15 @@ const PstImport = {
         continue;
       }
       job.folders++;
-      const have = new Set((ArchiveAccount.messages(dest) || []).map(h => h.messageId));
+      const there = ArchiveAccount.messages(dest);
+      if (!there) {
+        // Zielordner nicht lesbar: nichts kopieren, sonst käme alles ein zweites Mal hinein (wie beim Archiv)
+        log("pst target unreadable", f.name);
+        job.failed.push(f.name);
+        progress(f, { state: "failed", copied: 0, total: f.count });
+        continue;
+      }
+      const have = new Set(there.map(h => h.messageId));
       let mine = 0, failed = 0;
       this.flushStatus();
       status(tr("Importing {folder}…", { folder: f.name }));
@@ -1177,7 +1225,7 @@ const PstImport = {
         if (!d) {
           continue;
         } else if (d.error) {
-          failed++;
+          failed += d.n || 1;
         } else if (id && have.has(id)) {
           job.skipped++;
         } else if (await this.addMessage(d, dest)) {
@@ -1185,8 +1233,8 @@ const PstImport = {
           job.copied++;
           job.lostAttachments += Number(d.lost) || 0;
           mine++;
-        } else {
-          failed++;
+        } else if (!job.stop) {
+          failed++; // (angehalten, ohne dass Thunderbird das Ende meldete: nicht gescheitert)
         }
         progress(f, { state: "busy", copied: mine, total: f.count });
         // (der Assistent bleibt bedienbar, auch wenn ein Ordner lang ist)
@@ -1219,7 +1267,7 @@ const PstImport = {
           continue;
         }
         if (c.error) {
-          job.contacts.failed++;
+          job.contacts.failed += c.n || 1;
         } else if (have.has(c.uid)) {
           job.contacts.skipped++;
         } else {
@@ -1273,7 +1321,7 @@ const PstImport = {
         try {
           const ical = x.error ? "" : x.task ? this.vtodo(x) : this.vevent(tzid ? { ...x, tzid } : x);
           if (!ical) {
-            job.events.failed++;
+            job.events.failed += x.n || 1;
           } else if (await calendar.getItem(x.uid)) {
             job.events.skipped++;
           } else {

@@ -414,10 +414,19 @@ async function render() {
         let timer = null;
         area.addEventListener("input", () => {
           const value = area.value;
-          api.setSetting(row.key, value).then(() => (settings[row.key] = value), () => {});
+          let ok = null; // noch nicht entschieden
+          const saved = api.setSetting(row.key, value).then(() => {
+            settings[row.key] = value;
+            ok = true;
+          }, () => (ok = false));
           clearTimeout(timer);
           timer = setTimeout(() => {
-            flash(badge);
+            const show = () => ok && flash(badge);
+            if (ok === null) {
+              saved.then(show);
+            } else {
+              show();
+            }
             updateDependent();
           }, 500);
         });

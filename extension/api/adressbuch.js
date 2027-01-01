@@ -71,26 +71,34 @@ function restorePersonalBookName() {
 function cleanupAfterUninstall() {
   const reverted = [];
   const applied = name => Services.prefs.getBoolPref(`extensions.mailcards.${name}`, false);
-  const reset = (pref, ours) => {
+  const reset = (pref, ours, before = null) => {
     try {
       const type = Services.prefs.getPrefType(pref);
       const now = type == Services.prefs.PREF_INT ? Services.prefs.getIntPref(pref)
         : type == Services.prefs.PREF_BOOL ? Services.prefs.getBoolPref(pref) : undefined;
       if (Services.prefs.prefHasUserValue(pref) && now === ours) {
         Services.prefs.clearUserPref(pref);
+        // (eigener Wert aus der Zeit vor halo.spaces)
+        if (before && Services.prefs.prefHasUserValue(before)) {
+          Services.prefs.setIntPref(pref, Services.prefs.getIntPref(before));
+        }
       }
     } catch (e) {
       log("uninstall reset error", pref, e);
     }
   };
   if (applied("rowcountApplied")) {
-    reset("mail.threadpane.cardsview.rowcount", 2);
+    reset("mail.threadpane.cardsview.rowcount", 2, ROWS_BEFORE);
   }
   if (applied("searchApplied")) {
     reset("gloda.show_as_list_by_default", true);
+    // (vor halo.spaces abgeschaltete Suchindizierung wieder aus)
+    if (applied("indexerWasOff")) {
+      Services.prefs.setBoolPref(INDEXER_PREF, false);
+    }
   }
   if (applied("toolbarApplied")) {
-    reset("toolbar.unifiedtoolbar.buttonstyle", 2);
+    reset("toolbar.unifiedtoolbar.buttonstyle", 2, BUTTONSTYLE_BEFORE);
     // Bereiche mit der unveränderten halo.spaces-Anordnung wieder auf
     // Thunderbirds Standard; selbst angepasste bleiben
     try {

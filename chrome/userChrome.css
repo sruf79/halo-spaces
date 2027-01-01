@@ -1217,6 +1217,44 @@ body.layout-wide {
   color: var(--mt-text) !important;
 }
 
+/* Ordner ziehen: die Ursprungszeile bleibt grau an ihrem Platz; das gezogene
+   Abbild (mc-drag-image, nur für den Moment der Aufnahme) ist die ganze Zeile in
+   der Akzentfarbe mit weißer Schrift und weichem Schatten, durchscheinend macht
+   es das System. Statt Thunderbirds kurzem Strich gilt die Marke [mc-drop] */
+:root {
+  --mt-drag-bg: AccentColor;
+  --mt-drag-text: AccentColorText;
+  --mt-drag-shadow: 0 4px 16px rgba(0, 0, 0, 0.18);
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --mt-drag-shadow: 0 4px 16px rgba(0, 0, 0, 0.45);
+  }
+}
+@media (prefers-contrast: more), (forced-colors: active) {
+  :root {
+    --mt-drag-bg: Highlight;
+    --mt-drag-text: HighlightText;
+  }
+}
+#folderTree li[role="treeitem"].drag-target > .container {
+  background: var(--mt-selected-unfocused) !important;
+  color: var(--mt-text) !important;
+  border-color: transparent !important;
+}
+#folderTree li[role="treeitem"][mc-drag-image] > .container {
+  background: var(--mt-drag-bg) !important;
+  color: var(--mt-drag-text) !important;
+  box-shadow: var(--mt-drag-shadow) !important;
+  forced-color-adjust: none;
+}
+#folderTree li[role="treeitem"][mc-drag-image] > .container :is(.icon, .name, .unread-count, .total-count, .folder-size, .twisty) {
+  color: var(--mt-drag-text) !important;
+}
+#folderPane #dropIndicator {
+  visibility: hidden !important;
+}
+
 /* Ziel beim Ziehen von Mails/Ordnern: getönte Fläche mit Akzentrand statt
    Thunderbirds Rahmen (von unseren Zeilenregeln überdeckt) – klar
    unterscheidbar von der Auswahl */
@@ -14858,13 +14896,79 @@ splitter.splitter:has(+ .conv-bottom) {
   color: AccentColor;
 }
 
-/* Konto per Ziehen umsortieren: Einfügemarke als Linie in der Akzentfarbe */
-.mc-subcat[mc-drop="before"] {
-  box-shadow: inset 0 2px 0 AccentColor;
+/* Einfügemarke beim Umsortieren, eine Bauart für Ordnerliste, Konten und Regeln
+   (Attribut mc-drop="before"/"after"): offener Ring links (8 px, Strich 2 px) und
+   Linie (2 px), beide mittig auf der Grenze zwischen zwei Zeilen */
+:root {
+  --mt-drop-line: color-mix(in srgb, AccentColor 80%, black);
 }
-
-.mc-subcat[mc-drop="after"] {
-  box-shadow: inset 0 -2px 0 AccentColor;
+@media (prefers-color-scheme: dark) {
+  :root {
+    --mt-drop-line: color-mix(in srgb, AccentColor 70%, white);
+  }
+}
+@media (prefers-contrast: more), (forced-colors: active) {
+  :root {
+    --mt-drop-line: Highlight;
+  }
+}
+/* --mt-drop-start/-end: Lage zur Zeilenkante; --mt-drop-at: Abstand der Linienmitte
+   von der Kante, 0 = zwischen zwei Zeilen */
+:where(#folderTree li, .mc-subcat, .mc-rule)[mc-drop] {
+  --mt-drop-start: 13px;
+  --mt-drop-end: 2px;
+  --mt-drop-at: 0px;
+  position: relative !important;
+}
+/* die Zeilen der Ordnerliste sind 8 px breiter als ihre Fläche */
+#folderTree li[mc-drop] {
+  --mt-drop-start: 21px;
+  --mt-drop-end: 10px;
+}
+/* am Anfang und Ende einer Liste und bei den Kontoabschnitten ganz innerhalb,
+   sonst wäre die Marke dort abgeschnitten */
+#folderTree li[data-server-type][mc-drop],
+.mc-rule[mc-drop="before"]:first-child,
+.mc-rule[mc-drop="after"]:last-child {
+  --mt-drop-at: 4px;
+}
+/* (Unterpunkte schneiden langen Text ab, der Ring muss trotzdem überstehen) */
+.mc-subcat[mc-drop] {
+  overflow: clip !important;
+  overflow-clip-margin: 4px;
+}
+:where(#folderTree li, .mc-subcat, .mc-rule)[mc-drop]::before,
+:where(#folderTree li, .mc-subcat, .mc-rule)[mc-drop]::after {
+  content: "";
+  position: absolute;
+  z-index: 2;
+  box-sizing: border-box;
+  pointer-events: none;
+  forced-color-adjust: none;
+}
+:where(#folderTree li, .mc-subcat, .mc-rule)[mc-drop]::before {
+  inset-inline-start: var(--mt-drop-start);
+  width: 8px;
+  height: 8px;
+  border: 2px solid var(--mt-drop-line);
+  border-radius: 50%;
+}
+:where(#folderTree li, .mc-subcat, .mc-rule)[mc-drop]::after {
+  inset-inline: calc(var(--mt-drop-start) + 8px) var(--mt-drop-end);
+  height: 2px;
+  background: var(--mt-drop-line);
+}
+:where(#folderTree li, .mc-subcat, .mc-rule)[mc-drop="before"]::before {
+  top: calc(var(--mt-drop-at) - 4px);
+}
+:where(#folderTree li, .mc-subcat, .mc-rule)[mc-drop="before"]::after {
+  top: calc(var(--mt-drop-at) - 1px);
+}
+:where(#folderTree li, .mc-subcat, .mc-rule)[mc-drop="after"]::before {
+  bottom: calc(var(--mt-drop-at) - 4px);
+}
+:where(#folderTree li, .mc-subcat, .mc-rule)[mc-drop="after"]::after {
+  bottom: calc(var(--mt-drop-at) - 1px);
 }
 
 /* Kategorie mit gewähltem Unterpunkt: nur fett, die Fläche trägt der Unterpunkt */
@@ -27852,15 +27956,9 @@ tooltip#itemTooltip > .mc-title-tip {
   overflow: hidden;
   clip-path: inset(50%);
 }
-/* Reihenfolge per Ziehen: Einfügemarke wie beim Umsortieren der Konten */
+/* Reihenfolge per Ziehen (Einfügemarke: gemeinsame Regel [mc-drop]) */
 .mc-rule {
   user-select: none;
-}
-.mc-rule[mc-drop="before"] {
-  box-shadow: inset 0 2px 0 AccentColor;
-}
-.mc-rule[mc-drop="after"] {
-  box-shadow: inset 0 -2px 0 AccentColor;
 }
 
 /* Kalender-Suche wie Apple Kalender: Treffer im rechten Bereich neben der

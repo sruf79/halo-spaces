@@ -254,6 +254,7 @@ function werkstatt({ panne = "", fertig = FERTIG, typ = "imap" } = {}) {
   return { SendLater, context, win, kopf, horcher, sperren, sperrenBeiSchritt, ablauf, dateien, gesendet, hinweise, entwuerfe, postausgang, lokal, lage, neustart, kontoWeg };
 }
 const STUNDE = 60 * 60 * 1000;
+const pause = () => new Promise(r => setTimeout(r, 20));
 const byteText = b => String.fromCharCode(...b);
 
 test("Später senden: Planen nimmt die fertige Mail von Thunderbirds Sendeweg, legt sie als Datei ab, speichert den Entwurf und schließt erst dann", async () => {
@@ -2070,6 +2071,61 @@ test("Später senden: 1 Stunde überfällig, ungesendet im Postausgang, Entwurf 
   await w.SendLater.check(true);
   w.sende();
   assert.deepEqual(w.bild(), [["fertig@x"], 0, 0, [], 0]);
+});
+
+// Planmäßig gesendet (Entwurf und Auftrag sind beim Ablegen schon erledigt), aber Thunderbirds Löschen im Postausgang
+// scheitert: auch diese Mail darf mit dem nächsten Senden nicht noch einmal hinaus
+for (const [art, aufbau] of Object.entries(kurzUeberfaellig).slice(0, 2)) {
+  for (const [neustart, fest] of [["", false], ["vor", false], ["nach", false], ["", true], ["nach", true]]) {
+    test(`Später senden: planmäßig gesendet, bleibt im Postausgang liegen (${art}${neustart && `, Neustart ${neustart} dem Senden`}${fest ? ", weiter nicht zu löschen" : ""}) – geht kein zweites Mal hinaus, kein Hinweis, ${fest ? "zurückgehalten" : "gleich nach dem Senden weg"}`, async () => {
+      const w = await aufbau();
+      await neuGestartet(w);
+      w.erreichbar = true;
+      w.dienst.QueryInterface = () => ({ onMessageAdded() {} }); // (das Senden im Hintergrund kommt erst unten)
+      w.SendLater.queueRaw = async () => true; // liegt schon dort
+      await w.SendLater.check(true);
+      assert.deepEqual([w.entwuerfe.mails.length, w.SendLater.jobs.size, w.postausgang.mails.length], [0, 0, 1]);
+      if (neustart == "vor") {
+        await neuGestartet(w);
+      }
+      const loesche = w.postausgang.deleteMessages;
+      if (fest) {
+        w.postausgang.deleteMessages = () => {};
+      }
+      gesendetBleibtLiegen(w);
+      w.sende(); // noch vor der nächsten Runde
+      await pause();
+      assert.equal(w.postausgang.mails.length, fest ? 1 : 0);
+      if (neustart == "nach") {
+        await neuGestartet(w);
+      }
+      await w.SendLater.check(true);
+      w.sende();
+      assert.deepEqual([w.raus, w.hinweise, w.postausgang.mails.length], [[w.mail.messageId], [], fest ? 1 : 0]);
+      w.postausgang.deleteMessages = loesche;
+      await w.SendLater.check(true);
+      assert.equal(w.postausgang.mails.length, 0);
+    });
+  }
+}
+test("Später senden: planmäßig Abgelegtes wird nur gemerkt, bis es aus dem Postausgang ist; bleibt eine fremde gesendete Mail dort liegen, rührt halo sie nicht an", async () => {
+  const w = await kurzUeberfaellig.Auftrag();
+  await neuGestartet(w);
+  w.erreichbar = true;
+  w.dienst.QueryInterface = () => ({ onMessageAdded() {} });
+  const liste = () => JSON.parse(w.context.Services.prefs.getStringPref("extensions.mailcards.sendLaterFiled", "[]"));
+  await w.SendLater.check(true);
+  assert.deepEqual(liste(), ["fertig@x"]);
+  await w.SendLater.check(true); // noch nicht gesendet: bleibt gemerkt
+  assert.deepEqual(liste(), ["fertig@x"]);
+  w.postausgang.mails.length = 0; // vom Nutzer dort gelöscht
+  await w.SendLater.check(true);
+  assert.deepEqual(liste(), []);
+  w.mail = w.postausgang.lege("fremd@x", FERTIG);
+  gesendetBleibtLiegen(w);
+  await pause();
+  await w.SendLater.check(true);
+  assert.deepEqual([w.postausgang.mails.length, w.mail.flags, w.mail.getStringProperty("haloRecall")], [1, 0, ""]);
 });
 
 // Auftragsdatei beim Sperren nach der Neuinstallation nicht lesbar: nachgelesen wird sie in derselben Sitzung oder erst

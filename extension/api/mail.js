@@ -416,6 +416,9 @@ const SEND_HOLD_LEFT = "extensions.mailcards.sendLaterHoldLeft";
 // Message-IDs geplanter Mails, die aus dem Postausgang hinausgingen, bevor ihr Auftrag oder Entwurf erledigt war: der
 // Nutzer hat dort selbst „Senden“ gewählt, auch bei zurückgehaltenen (JSON-Liste). Bleibt über einen Neustart, der Entwurf ist vielleicht erst viel später wieder zu lesen
 const SEND_SENT = "extensions.mailcards.sendLaterSent";
+// Message-IDs planmäßig in den Postausgang gelegter Mails (Auftrag und Entwurf sind damit erledigt), solange sie dort
+// liegen (JSON-Liste): scheitert nach dem Senden Thunderbirds Löschen, gehören sie in SEND_SENT
+const SEND_FILED = "extensions.mailcards.sendLaterFiled";
 // Hinweise, die noch nicht gezeigt werden konnten (kein Hauptfenster offen): bleiben bis zum Zeigen im Profil,
 // auch über einen Neustart
 const SEND_NOTICES = "extensions.mailcards.sendLaterNotices";
@@ -1341,7 +1344,8 @@ const SendLater = {
     if (!db) {
       return;
     }
-    const held = [...db.enumerateMessages()].filter(h => h.flags & Ci.nsMsgMessageFlags.Queued);
+    // (von recall und clearSent Zurückgehaltenes räumen diese selbst auf: hier hielte es die Runde sekundenlang auf)
+    const held = [...db.enumerateMessages()].filter(h => h.flags & Ci.nsMsgMessageFlags.Queued && !h.getStringProperty("haloRecall"));
     const open = this.openDrafts();
     let cleared = true;
     for (const job of [...(await this.loadJobs()).values()]) {
@@ -1748,6 +1752,7 @@ const SendLater = {
       await this.recallOld().catch(e => log("send later recall error", e));
       await this.keepSent().catch(e => log("send later sent list error", e));
       await this.clearSent().catch(e => log("send later sent copy error", e));
+      await this.pruneFiled().catch(e => log("send later filed list error", e));
       if (Services.io.offline || stopped()) {
         return;
       }
@@ -2312,7 +2317,7 @@ const SendLater = {
       return this.recall(this.rawId(raw), outbox, job);
     }
     // lag schon im Postausgang und ging von dort hinaus, während der Entwurf nicht frisch zu lesen war: erledigt
-    return this.wasSent(bareMessageId(this.rawId(raw))) || this.queueRaw(this.withDate(raw, job.at), outbox, job);
+    return this.wasSent(bareMessageId(this.rawId(raw))) || this.noteFiled(bareMessageId(this.rawId(raw)), await this.queueRaw(this.withDate(raw, job.at), outbox, job));
   },
   // Entwurf aus einer früheren Fassung: er selbst geht hinaus, ohne die eigenen Kopfzeilen. null: aus dem Entwurf
   // allein nicht so zu senden, wie die Mail gedacht war; late wie oben
@@ -2331,7 +2336,26 @@ const SendLater = {
     if (/^content-type:\s*multipart\/encrypted/im.test(head) || /^x-enigmail-draft-status:\s*N(2|.2)/im.test(head)) {
       return null;
     }
-    return this.queueRaw(this.stripHeader(raw), outbox);
+    return this.noteFiled(hdr.messageId, await this.queueRaw(this.stripHeader(raw), outbox));
+  },
+  // abgelegt (true): merken, solange sie im Postausgang liegt; gibt das Ergebnis von queueRaw weiter
+  noteFiled(id, filed) {
+    if (filed && id) {
+      this.saveList(SEND_FILED, [...this.idList(SEND_FILED).filter(x => x != id), id]);
+    }
+    return filed;
+  },
+  // nicht mehr im Postausgang: gesendet oder vom Nutzer gelöscht
+  async pruneFiled() {
+    const filed = this.idList(SEND_FILED);
+    const db = filed.length && !this.sending() && await this.folderDb(this.outbox(), false);
+    if (!db) {
+      return;
+    }
+    const there = new Set([...db.enumerateMessages()].map(h => h.messageId));
+    if (filed.some(id => !there.has(id))) {
+      this.saveList(SEND_FILED, filed.filter(id => there.has(id)));
+    }
   },
   tooLate(at) {
     return Date.now() - at > SEND_LATER_MAX_LATE_MS;
@@ -2346,13 +2370,19 @@ const SendLater = {
   sentNow: new Set(),
   sentUnsorted: new Set(), // davon noch nicht nachgesehen, ob sie zu einer geplanten Mail gehören (keepSent)
   plannedIds: new Map(), // Kennung des Auftrags → Message-ID seiner fertigen Mail, soweit schon gelesen
-  sentBefore() {
+  idList(pref) {
     try {
-      const list = JSON.parse(Services.prefs.getStringPref(SEND_SENT, "[]"));
+      const list = JSON.parse(Services.prefs.getStringPref(pref, "[]"));
       return Array.isArray(list) ? list : [];
     } catch {
       return []; // gewollt: kaputt, wie leer
     }
+  },
+  saveList(pref, list) {
+    Services.prefs.setStringPref(pref, JSON.stringify(list.slice(-500)));
+  },
+  sentBefore() {
+    return this.idList(SEND_SENT);
   },
   wasSent(id) {
     return !!id && (this.sentNow.has(id) || this.sentBefore().includes(id));
@@ -2360,7 +2390,7 @@ const SendLater = {
   saveSent(id) {
     const list = this.sentBefore();
     if (!list.includes(id)) {
-      Services.prefs.setStringPref(SEND_SENT, JSON.stringify([...list, id].slice(-500)));
+      this.saveList(SEND_SENT, [...list, id]);
     }
     this.sentUnsorted.delete(id);
   },
@@ -2426,9 +2456,17 @@ const SendLater = {
     }
     for (const h of this.ready(db).filter(h => sent.has(h.messageId))) {
       if (!h.getStringProperty("haloSent") || !(await this.dropHdr(h, 1))) {
-        h.setStringProperty("haloRecall", "1");
-        h.orFlags(Ci.nsMsgMessageFlags.Queued);
+        this.holdBack(h);
       }
+    }
+  },
+  // im Postausgang zurückhalten: das Senden im Hintergrund übergeht sie
+  holdBack(hdr, from = "1") {
+    try {
+      hdr.setStringProperty("haloRecall", from);
+      hdr.orFlags(Ci.nsMsgMessageFlags.Queued);
+    } catch (e) {
+      log("send later hold error", e);
     }
   },
   // „Senden“ im Postausgang (SendUnsentMessages) nimmt auch Zurückgehaltenes mit. Gesendet ist eine Mail sicher, wenn
@@ -2449,18 +2487,25 @@ const SendLater = {
           return;
         }
         this.sentNow.add(id);
+        let stuck = false;
         try {
-          if (current.folder.msgDatabase.containsKey(current.messageKey)) {
+          stuck = current.folder.msgDatabase.containsKey(current.messageKey);
+          if (stuck) {
             current.setStringProperty("haloSent", "1"); // Löschen gescheitert: clearSent räumt auf
           }
         } catch (e) {
+          stuck = true; // im Zweifel: clearSent sieht nach
           log("send later sent copy error", e);
         }
+        const filed = this.idList(SEND_FILED).includes(id); // planmäßig abgelegt, der Auftrag ist schon erledigt
         // (recalled true: beim Nachfragen lief das Senden schon, zurückzuhalten war sie nicht mehr)
-        if (held || this.recalled.get(id) === true || this.proof()?.ids.includes(id) ||
+        if (held || filed && stuck || this.recalled.get(id) === true || this.proof()?.ids.includes(id) ||
             [...this.plannedIds].some(([job, mid]) => mid == id && this.jobs?.has(job))) {
           this.saveSent(id);
-        } else {
+          if (stuck) {
+            this.holdBack(current); // gleich: ein Senden im Hintergrund vor clearSent nähme sie sonst noch einmal mit
+          }
+        } else if (!filed) {
           this.sentUnsorted.add(id); // vielleicht vor der ersten Runde: gleich nachsehen
           this.keepSent().catch(e => log("send later sent list error", e));
         }
@@ -2469,8 +2514,9 @@ const SendLater = {
       onMessageSendError() {
         id = "";
       },
-      onStopSending() {
+      onStopSending: () => {
         id = "";
+        this.clearSent().catch(e => log("send later sent copy error", e)); // (das Senden gilt hier schon als beendet)
       },
     };
     let service;
@@ -2526,8 +2572,7 @@ const SendLater = {
     for (const h of hits) {
       if (keep || !(await this.dropHdr(h, 1))) {
         // (auch Ordner beschäftigt:) zurückhalten, damit das Senden im Hintergrund sie bis zur nächsten Runde übergeht
-        h.setStringProperty("haloRecall", from || "1");
-        h.orFlags(Ci.nsMsgMessageFlags.Queued);
+        this.holdBack(h, from || "1");
         gone = false;
       }
     }

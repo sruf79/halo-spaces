@@ -5432,7 +5432,12 @@ def reading_checks(m, results):
             const n = [...d.querySelectorAll("#fromRecipient0 :is(.recipient-single-line, .recipient-multi-line-name)")].find(e => e.getBoundingClientRect().width);
             return { name: Math.round(n?.getBoundingClientRect().width ?? 0), frei: Math.round(d.getElementById("mcHdrMeta").getBoundingClientRect().left - d.getElementById("fromRecipient0").getBoundingClientRect().left) }; };
           try {
-          const want = { alt: norm(new Services.intl.DateTimeFormat(undefined, { dateStyle: "long", timeStyle: "short" }).format(alt)),
+          // ohne Wochentag wie Apple Mail: Windows setzt für „long“ den Wochentag samt Trenner davor (Board WiJGg, rote
+          // Release-CI 31.12.2026: „Saturday, October 17, 2026, 9:41 AM“ schob den Absendernamen auf null Breite)
+          const teile = new Services.intl.DateTimeFormat(undefined, { dateStyle: "long", timeStyle: "short" }).formatToParts(alt);
+          const wt = teile.findIndex(p => p.type == "weekday");
+          if (wt >= 0) teile.splice(wt, wt == 0 && teile[1]?.type == "literal" ? 2 : 1);
+          const want = { alt: norm(teile.map(p => p.value).join("")), wochentag: new Services.intl.DateTimeFormat(undefined, { weekday: "long" }).format(alt),
                          heute: norm(new Services.intl.DateTimeFormat(undefined, { timeStyle: "short" }).format(heute)) };
           const waehle = async (s, soll) => {
             for (let i = 0; i < a3.gDBView.rowCount; i++) { if (a3.gDBView.getMsgHdrAt(i).subject == s) { a3.threadTree.selectedIndex = i; break; } }
@@ -5451,12 +5456,13 @@ def reading_checks(m, results):
           return out;
           } finally { await breite(0); }""")
         w = res.get("want") or {}
-        ok = bool(w) and res.get("alt") == w["alt"] and res.get("neu") == w["alt"] and res.get("heute") == w["heute"] and "2026" in w["alt"]
+        ok = (bool(w) and res.get("alt") == w["alt"] and res.get("neu") == w["alt"] and res.get("heute") == w["heute"] and "2026" in w["alt"]
+              and w["wochentag"] not in (res.get("alt") or ""))
         s, b = res.get("schmal") or {}, res.get("breit") or {}
         ok = (ok and s.get("text") == s.get("own") == res.get("schmalNeu") != w["alt"] and s.get("name", 0) > 20 and s.get("frei", 0) >= 100
               and b.get("text") == w["alt"] and b.get("name", 0) > 20 and b.get("frei", 0) >= 160)
         return ok, f"{res}"
-    check("Mailkopf: Datum älterer Mails ausgeschrieben wie Apple Mail (auch nach dem Neuladen), im schmalen Mailbereich kurz statt über dem Absender, heute nur die Uhrzeit", header_date_long, results)
+    check("Mailkopf: Datum älterer Mails ausgeschrieben wie Apple Mail ohne Wochentag (auch nach dem Neuladen), im schmalen Mailbereich kurz statt über dem Absender, heute nur die Uhrzeit", header_date_long, results)
 
     def header_line():
         res = m.js(READING_JS + r"""
@@ -6166,7 +6172,12 @@ def reading_checks(m, results):
           const box = () => a3.document.getElementById("mcConversation");
           const karte = id => [...(box()?.querySelectorAll(".mc-conv-card") || [])].find(c => kurz(c) == id);
           const inhalt = c => c?.querySelector(".mc-conv-browser")?.contentDocument?.getElementById("messagepane")?.contentWindow;
-          const klick = async id => { const c = karte(id), cw = inhalt(c);
+          // vor dem Klick warten, bis die Karte fertig geladen ist (__mcFitted: MsgLoaded und Mailtext mit readyState
+          // „complete“ statt about:blank, unterhaltung.js); mcReady allein reicht nicht, es steht auch nach der
+          // Höchstzeit („zeit“), und ein Klick ins noch leere Dokument wählte die Karte nicht (CI linux, Lauf 51971443024).
+          // Läuft die Zeit ab, bricht bis() ab und die Prüfung wird rot; geklickt wird genau einmal
+          const klick = async id => { await bis(() => karte(id)?.__mcFitted, `Karte ${id} geladen`, 10000);
+            const c = karte(id), cw = inhalt(c);
             cw?.document?.body?.dispatchEvent(new cw.MouseEvent("click", { bubbles: true, button: 0 }));
             await until(() => c?.classList.contains("mc-selected"), 3000); await ruhig(300); return !!c?.classList.contains("mc-selected"); };
           const kartenCC = id => karte(id)?.querySelector(".mc-conv-browser")?.contentWindow?.commandController;
@@ -6527,6 +6538,133 @@ def reading_checks(m, results):
         ok = not falsch and res.get("weg") in ([], ["halo-ew-1"])
         return ok, f"falsch: {falsch}; {res}"
     check("Leseansicht: Entwurf in der Konversation ist als „Draft“ gekennzeichnet und nie Ziel einer Antwort (ohne Auswahl, gewählt, eigenes Fenster); neu gespeichert oder gelöscht folgt die Karte", conversation_drafts, results)
+
+    def conversation_card_attachment_replaced():
+        # Konversation: Thunderbird ersetzt eine Mail nach „Anhang löschen/abtrennen“ durch eine neue Fassung mit derselben
+        # Message-ID im selben Ordner (neue Mail hinzu, alte gelöscht). Die Karte der älteren Mail stellt auf die neue Fassung
+        # um, in beiden Reihenfolgen (neu vor gelöscht und gelöscht vor neu); danach löscht „Löschen“ auf der Karte die Mail
+        # im Ordner (vorher blieb die Mail stehen, nur die Karte verschwand). Lokaler Ordner; IMAP braucht einen Server
+        m.cmd("WebDriver:SetTimeouts", {"script": 150000})
+        try:
+            res = m.js((KONV_JS + r"""
+          const add = (f, ...a) => f.QueryInterface(Ci.nsIMsgLocalMailFolder).addMessage(mail(...a));
+          const warnDel = Services.prefs.getBoolPref("mail.warn_on_delete", false);
+          const out = {};
+          // neuFirst: die neue Fassung kommt vor der Löschung der alten (sonst danach)
+          const lauf = async (name, p, neuFirst) => {
+            const f = folder(name), id1 = p + "-1", id2 = p + "-2";
+            await ruhig(500);
+            if (!f.getTotalMessages(false)) {
+              add(f, anna, ich, "Halo Anhang " + p, id1, null, 100);
+              add(f, ich, anna, "Re: Halo Anhang " + p, id2, id1, 50);
+              await bis(() => f.getTotalMessages(false) >= 2, "Testmails " + name, 5000);
+            }
+            await index([f], 2);
+            const a3 = await openFolder(f);
+            try {
+              await choose(a3, id2, [id1, id2]);
+              const alt = hdr(f, id1), keyAlt = alt.messageKey;
+              await until(() => karte(a3, id1)?.__mcFitted, 8000);
+              const neuDazu = async () => { add(f, anna, ich, "Halo Anhang " + p, id1, null, 100); await bis(() => [...f.messages].filter(h => kurzId(h) == id1).length >= (neuFirst ? 2 : 1), "neue Fassung " + name, 5000); };
+              const altWeg = async () => { f.deleteMessages([alt], null, true, false, null, false); await bis(() => ![...f.messages].some(h => h.messageKey == keyAlt), "alte Fassung weg " + name, 5000); };
+              if (neuFirst) { await neuDazu(); await altWeg(); } else { await altWeg(); await ruhig(400); await neuDazu(); }
+              const umgestellt = await until(() => { const c = karte(a3, id1); return c && c.__mcHdr && c.__mcHdr.messageKey != keyAlt && c.__mcHdr.folder.URI == f.URI && c.__mcFitted; }, 8000);
+              await ruhig(400);
+              const r = { karten: karten(a3), umgestellt: !!umgestellt, imOrdner: ids(f) };
+              const card = karte(a3, id1);
+              card.dispatchEvent(new a3.MouseEvent("click", { bubbles: true }));
+              r.umrandet = !!(await until(() => card.classList.contains("mc-selected"), 4000)); await ruhig(300);
+              Services.prefs.setBoolPref("mail.warn_on_delete", false);
+              card.querySelector(".mc-conv-browser").contentWindow.commandController.doCommand("cmd_delete");
+              r.geloescht = !!(await until(() => !ids(f).includes(id1), 5000));
+              await ruhig(400);
+              r.danach = ids(f);
+              return r;
+            } finally {
+              await closeFolder(a3);
+            }
+          };
+          try {
+            out.neuZuerst = await lauf("AnhNeuZuerst", "halo-an-a", true);
+            out.altZuerst = await lauf("AnhAltZuerst", "halo-an-b", false);
+          } finally {
+            Services.prefs.setBoolPref("mail.warn_on_delete", warnDel);
+          }
+          return out;""").replace("__BILDFOLGE__", "false"))
+        finally:
+            m.cmd("WebDriver:SetTimeouts", {"script": 30000})
+        falsch = {}
+        for k, p in (("neuZuerst", "halo-an-a"), ("altZuerst", "halo-an-b")):
+            r = res.get(k) or {}
+            soll = {"karten": [p + "-1", p + "-2"], "umgestellt": True, "umrandet": True, "geloescht": True, "danach": [p + "-2"]}
+            for kk, v in soll.items():
+                ist = r.get(kk)
+                if (sorted(ist or []) if isinstance(v, list) else ist) != (sorted(v) if isinstance(v, list) else v):
+                    falsch[f"{k}.{kk}"] = ist
+        return not falsch, f"falsch: {falsch}; {res}"
+    check("Leseansicht: nach „Anhang löschen“ (neue Fassung derselben Mail im Ordner, alte gelöscht, beide Reihenfolgen) zeigt die Karte die neue Fassung, und Löschen auf der Karte nimmt die Mail aus dem Ordner", conversation_card_attachment_replaced, results)
+
+    def conversation_card_user_action():
+        # Karten-Aktionen (Löschen der Karte wie der Liste) übergeben an Thunderbird, was dieses als „vom Nutzer ausgelöst“ liest:
+        # ab Thunderbird 162 (kein Nachrichtenfenster mehr, Ci.nsIMsgWindow fehlt) true, davor das Nachrichtenfenster. Der
+        # Helfer userAction wird mitgezählt (Rückgabe unverändert): nur die Karte ruft ihn auf; das Löschen in der Liste läuft über
+        # Thunderbirds eigenen Weg (cmd_deleteMessage), dort wird nur geprüft, dass die Mail danach weg ist.
+        # Ob die Meldung bei scheiterndem Löschen (schreibgeschützt, offline) gleich ist, lässt sich ohne Server nicht erzwingen
+        m.cmd("WebDriver:SetTimeouts", {"script": 150000})
+        try:
+            res = m.js((KONV_JS + r"""
+          const { ExtensionParent } = ChromeUtils.importESModule("resource://gre/modules/ExtensionParent.sys.mjs");
+          const g = ExtensionParent.GlobalManager.getExtension("__ADDON__").experimentAPIManager.global;
+          const add = (f, ...a) => f.QueryInterface(Ci.nsIMsgLocalMailFolder).addMessage(mail(...a));
+          const warnDel = Services.prefs.getBoolPref("mail.warn_on_delete", false);
+          const original = Cu.evalInSandbox("userAction", g), aufrufe = [];
+          const out = { neu: typeof Ci.nsIMsgWindow == "undefined" };
+          const f = folder("AktEingang");
+          await ruhig(500);
+          if (!f.getTotalMessages(false)) {
+            add(f, anna, ich, "Halo Aktion A", "halo-ak-1", null, 100);
+            add(f, ich, anna, "Re: Halo Aktion A", "halo-ak-2", "halo-ak-1", 90);
+            add(f, anna, ich, "Halo Aktion B", "halo-ak-3", null, 80);
+            await bis(() => f.getTotalMessages(false) >= 3, "Testmails AktEingang", 5000);
+          }
+          await index([f], 2);
+          const a3 = await openFolder(f);
+          try {
+            Services.prefs.setBoolPref("mail.warn_on_delete", false);
+            g.__mcUaOrig = original; g.__mcUaLog = aufrufe;
+            Cu.evalInSandbox("userAction = function (...a) { const r = __mcUaOrig(...a); __mcUaLog.push(r === true ? 'true' : (r ? 'fenster' : 'null')); return r; };", g);
+            // Karte: Löschen der umrandeten Karte
+            await choose(a3, "halo-ak-2", ["halo-ak-1", "halo-ak-2"]);
+            const card = karte(a3, "halo-ak-1");
+            await until(() => card.__mcFitted, 8000);
+            card.dispatchEvent(new a3.MouseEvent("click", { bubbles: true }));
+            await until(() => card.classList.contains("mc-selected"), 4000); await ruhig(300);
+            aufrufe.length = 0;
+            card.querySelector(".mc-conv-browser").contentWindow.commandController.doCommand("cmd_delete");
+            out.karteWeg = !!(await until(() => !ids(f).includes("halo-ak-1"), 5000));
+            out.karte = [...aufrufe];
+            // Liste: Löschen der gewählten Mail wie bisher
+            a3.threadTree.selectedIndex = -1; await ruhig(300);
+            a3.threadTree.selectedIndex = [...Array(a3.gDBView.rowCount).keys()].find(k => a3.gDBView.getMsgHdrAt(k)?.messageId.split("@")[0] == "halo-ak-3") ?? -1;
+            await until(() => a3.gDBView.numSelected == 1, 4000); await ruhig(500);
+            aufrufe.length = 0;
+            a3.commandController.doCommand("cmd_deleteMessage");
+            out.listeWeg = !!(await until(() => !ids(f).includes("halo-ak-3"), 5000));
+            out.liste = [...aufrufe];
+          } finally {
+            Cu.evalInSandbox("userAction = __mcUaOrig;", g);
+            delete g.__mcUaOrig; delete g.__mcUaLog;
+            Services.prefs.setBoolPref("mail.warn_on_delete", warnDel);
+            await closeFolder(a3);
+          }
+          return out;""").replace("__BILDFOLGE__", "false").replace("__ADDON__", ADDON_ID))
+        finally:
+            m.cmd("WebDriver:SetTimeouts", {"script": 30000})
+        # ab 162 immer true; davor das Nachrichtenfenster oder null, nie true
+        passt = (lambda x: x == "true") if res.get("neu") else (lambda x: x != "true")
+        ok = res.get("karteWeg") is True and res.get("listeWeg") is True and bool(res.get("karte")) and all(passt(x) for x in res.get("karte") or [])
+        return bool(ok), f"{res}"
+    check("Leseansicht: Löschen der Karte übergeben an Thunderbird „vom Nutzer ausgelöst“ über den Helfer userAction (ab 162 true, davor das Nachrichtenfenster); die Listen-Mail ist danach weg", conversation_card_user_action, results)
 
     def conversation_card_more_commands():
         # Konversation: auch Schlagwörter, Stern, Gelesen, Spam, Speichern, Drucken, Öffnen und Regel anlegen wirken auf die
@@ -14927,6 +15065,60 @@ def folder_checks(m, results):
         return ok, f"{res}"
     check("Ordnerliste: beim Ziehen Zeile in der Akzentfarbe, Einfügelinie mit Ring (eingeblendet und schwebend), Thunderbirds Strich unsichtbar, nach dem Loslassen gewählt und grau", folder_drop_mark, results)
 
+    def gmail_notes_folder():
+        # Gmail-Konto am Testserver unter dem Namen imap.gmail.com (localDomains: der Name zeigt auf den eigenen Rechner):
+        # ein nie geöffnetes Label „Notizen“ mit einer Mail meldet zunächst 0 Mails und muss trotzdem sichtbar werden,
+        # das leere „Notes“ und „[Gmail]/Starred“ bleiben ausgeblendet
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        from testserver import MailServers, Mailbox
+        servers = MailServers()
+        servers.imap.add("Notizen", "From: Anna Beispiel <anna@example.invalid>\nSubject: Halo Notiz\nMessage-ID: <notiz@example.invalid>\n\nText.\n")
+        servers.imap.add("[Gmail]/Starred", "From: Anna Beispiel <anna@example.invalid>\nSubject: Halo Stern\nMessage-ID: <stern@example.invalid>\n\nText.\n")
+        servers.imap.boxes["Notes"] = Mailbox("Notes")
+        servers.imap.boxes["[Gmail]"] = Mailbox("[Gmail]")
+        for mb in servers.imap.boxes.values():
+            mb.subscribed = True
+        try:
+            res = m.js(r"""
+              const { MailServices } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
+              const DNS = "network.dns.localDomains", before = Services.prefs.getStringPref(DNS, "");
+              const a3 = await toMail(), ad = a3.document, tree = ad.getElementById("folderTree"), pane = a3.folderPane;
+              const modes = pane.activeModes;
+              let account = null;
+              try {
+                Services.prefs.setStringPref(DNS, before ? before + ",imap.gmail.com" : "imap.gmail.com");
+                const server = MailServices.accounts.createIncomingServer("halo", "imap.gmail.com", "imap");
+                server.port = %d; server.socketType = Ci.nsMsgSocketType.plain; server.authMethod = Ci.nsMsgAuthMethod.passwordCleartext;
+                server.password = "halo-test"; server.prettyName = "Halo Gmail"; server.doBiff = false;
+                account = MailServices.accounts.createAccount(); account.incomingServer = server;
+                pane.activeModes = ["all"];
+                server.performExpand(null);
+                const root = server.rootFolder;
+                await bis(() => ["Notizen", "Notes"].every(n => root.containsChildNamed(n)), "Gmail-Ordner", 15000);
+                // („Starred“ gibt es zweimal: halos eigene Zeile je Konto und Gmails Ordner unter „[Gmail]“)
+                const row = (name, parent) => [...tree.querySelectorAll(`li[data-mode="all"] li[data-server-key="${server.key}"] li[is="folder-tree-row"]`)]
+                  .find(li => { const f = MailServices.folderLookup.getFolderForURL(li.uri); return f?.name == name && (!parent || f.parent?.name == parent); });
+                await bis(() => row("Notizen") && row("Notes") && row("Starred", "[Gmail]"), "Zeilen", 8000);
+                // (die Zahl kommt erst mit dem Abruf, den halo selbst anstößt – geöffnet wird der Ordner nie)
+                await bis(() => !row("Notizen").hasAttribute("data-mc-hide"), "„Notizen“ sichtbar", 15000).catch(() => {});
+                await ruhig(500);
+                return {
+                  notizen: !row("Notizen").hasAttribute("data-mc-hide"),
+                  notes: row("Notes").hasAttribute("data-mc-hide"),
+                  starred: row("Starred", "[Gmail]").hasAttribute("data-mc-hide"),
+                  anzahl: root.getChildNamed("Notizen").getTotalMessages(false),
+                };
+              } finally {
+                pane.activeModes = modes;
+                try { if (account) MailServices.accounts.removeAccount(account, true); } catch {}
+                Services.prefs.setStringPref(DNS, before);
+                await ruhig(300);
+              }""" % servers.imap_port)
+        finally:
+            servers.close()
+        return res["notizen"] and res["notes"] and res["starred"] and res["anzahl"] == 1, str(res)
+    check("Ordnerliste: Gmail – nie geöffnetes Label „Notizen“ mit Mail ist sichtbar, leeres „Notes“ und „Starred“ unter „[Gmail]“ bleiben ausgeblendet", gmail_notes_folder, results)
+
     def starred_scope_gmail():
         # „Markiert“: bei Gmail nur „[Gmail]/Alle Nachrichten“ durchsuchen (jede Mail einmal), sonst fand der Suchordner
         # jede Mail bis zu viermal und zeigte beim Anklicken die Sammelansicht; andere Konten alle Ordner wie bisher
@@ -15997,8 +16189,10 @@ def calendar_checks(m, results):
             if (wb) { w.currentView().setSelectedItems([saved]); await ruhig(300); out.weekSel = stripe(wb).bg; w.currentView().setSelectedItems([]); }
             w.switchToView("day"); w.currentView().goToDay(cal.dtz.now()); await ruhig(1200);
             const db = await find("#day-view calendar-event-box"); out.day = db && stripe(db);
-            w.switchToView("month"); await ruhig(1200);
-            const mb = await find("calendar-month-day-box-item"); out.month = mb && stripe(mb);
+            // „Month“ auf dem Weg der Nutzer (switchCalendarView): die Mehrwochen-Ansicht
+            w.switchCalendarView("month"); { const mv = w.currentView().wrappedJSObject || w.currentView(); await bis(() => !mv.__mcQueue && !mv.querySelector(".mc-mw-mask"), "Month ruhig", 6000); }
+            out.monthView = w.currentView().id;
+            const mb = await find("#multiweek-view calendar-month-day-box-item"); out.month = mb && stripe(mb);
           } finally {
             try { await c.deleteItem(saved); } catch {}
             w.switchToView("week"); await ruhig(400);
@@ -16007,9 +16201,9 @@ def calendar_checks(m, results):
         def good(x):
             return (bool(x) and x["shadow"] == "none" and x["content"] != "none" and x["w"] == res["month"]["w"]
                     and x["radius"] == res["month"]["radius"] and x["h"] >= x["boxH"] - 8)
-        ok = bool(res.get("month")) and good(res.get("week")) and good(res.get("day")) and res.get("weekSel", "").startswith("rgba(255, 255, 255")
+        ok = res.get("monthView") == "multiweek-view" and bool(res.get("month")) and good(res.get("week")) and good(res.get("day")) and res.get("weekSel", "").startswith("rgba(255, 255, 255")
         return ok, f"{res}"
-    check("Woche/Tag: Termine mit frei stehendem, rundem Farbstrich wie in der Monatsansicht (keine Klammer), ausgewählt weiß", event_stripe, results)
+    check("Woche/Tag: Termine mit frei stehendem, rundem Farbstrich wie in „Month“ (keine Klammer), ausgewählt weiß", event_stripe, results)
 
     def event_tooltip():
         # Tooltip eines Termins wie die übrigen Popups (12 px, deckende Menüfläche, ohne Rand und Schatten);
@@ -16050,8 +16244,10 @@ def calendar_checks(m, results):
             w.__noTip.fn = ev => { if (ev.target == tip) w.__noTip.log.push([!!tip.triggerNode?.closest?.("#view-box"), ev.defaultPrevented]); };
             tip.addEventListener("popupshowing", w.__noTip.fn); }
           w.__noTip.log.length = 0;
-          if (VIEW == "week") await toWeek(); else { w.switchToView("month"); await ruhig(1200); }
-          const box = await till(() => [...d.querySelectorAll(VIEW == "week" ? "#week-view calendar-event-box" : "calendar-month-day-box-item")]
+          // „Month“ auf dem Weg der Nutzer (switchCalendarView): die Mehrwochen-Ansicht
+          if (VIEW == "week") await toWeek(); else { w.switchCalendarView("month"); { const mv = w.currentView().wrappedJSObject || w.currentView(); await bis(() => !mv.__mcQueue && !mv.querySelector(".mc-mw-mask"), "Month ruhig", 6000); } }
+          if (VIEW != "week" && w.currentView().id != "multiweek-view") return null;
+          const box = await till(() => [...d.querySelectorAll(VIEW == "week" ? "#week-view calendar-event-box" : "#multiweek-view calendar-month-day-box-item")]
             .find(b => vis(b) && /Halo Hovertermin/.test(b.textContent)), 5000);
           if (!box) return null;
           // Gecko öffnet Tooltips nur im aktiven Fenster (nsXULTooltipListener::ShowTooltip bricht bei
@@ -16083,7 +16279,7 @@ def calendar_checks(m, results):
         ok = all(out.get(v) and out[v]["state"] == "closed" and out[v]["log"] and all(a and p for a, p in out[v]["log"]) for v in ("week", "month"))
         return ok, f"{out}"
     # nach=: im vollen Lauf folgt sie auf die Tooltip-Prüfung (im selben Teil wie im vollen Lauf, das Fenster ist dort aktiv)
-    check("Kalender: Termine in Woche und Monat ohne Tooltip beim Überfahren", event_no_hover_tooltip, results,
+    check("Kalender: Termine in Woche und „Month“ ohne Tooltip beim Überfahren", event_no_hover_tooltip, results,
           nach="Kalender: Termin-Tooltip als Popup-Fläche ohne Rand und Schatten, Titel fett, Zeit und Ort ohne Feldnamen")
 
     def narrow_heads():
@@ -25750,6 +25946,50 @@ def server_checks(m, results):
             return ok, f"{res} nach der ersten Runde gesendet: {first}, Entwurf danach {res2}, insgesamt gesendet: {len(sent())}"
         check("Testkonto: Später senden mit IMAP „nur als gelöscht markieren“ – die Mail geht genau einmal hinaus, nicht in jeder Runde erneut", send_later_imap_deleted, results)
 
+        def send_later_update_without_restart():
+            # Update ohne Neustart während des Planens: die neue Fassung hat ihre Auftragsliste schon gelesen, die alte schreibt den
+            # Auftrag erst danach (Datei da, Eintrag in SL.jobs fehlt, der Entwurf trägt die Kennung). Gestellt: planen, den Eintrag
+            # aus SL.jobs nehmen, Datei und Entwurf bleiben. Erwartet: die Runde liest die Datei einmal nach, die Mail geht zur
+            # Sendezeit genau einmal hinaus, ohne Neustart (ohne den Fix bliebe sie bis zum Neustart liegen)
+            before = len(servers.smtp.sent)
+            sent = lambda: [g for g in servers.smtp.sent[before:] if "Halo Update" in g[2]]
+            try:
+                res = m.js(later_compose % (ADDON_ID, key) + r"""
+                  const cw = await openCompose("Halo Update");
+                  SL.schedule(cw, new Date(Date.now() + 4000));
+                  const out = { closed: !!(await until(() => cw.closed, 20000)) };
+                  const found = await findDraft("Halo Update");
+                  await bis(() => !SL.busy, "keine Runde von Später senden läuft", 10000);
+                  const job = [...SL.jobs.values()].find(j => j.messageId == found?.messageId) || [...SL.jobs.values()][0];
+                  out.auftrag = !!job;
+                  // Zustand nach dem Update: Auftrag fehlt in der Liste dieser Fassung, die Datei liegt auf der Platte
+                  const id = job?.id;
+                  out.datei = !!id && await IOUtils.exists(SL.path(id, "json"));
+                  SL.jobs.delete(id); SL.reread?.delete(id);
+                  out.gestellt = !SL.jobs.has(id);
+                  const at = SL.scheduledAt(found); await bis(() => Date.now() >= at, "Sendezeit erreicht", 8000);
+                  await bis(() => !SL.busy, "keine Runde von Später senden läuft", 10000);
+                  await SL.check(true);
+                  out.nachRunde1 = SL.jobs.has(id);
+                  return out;""")
+                for _ in range(40):
+                    if sent():
+                        break
+                    time.sleep(0.5)
+                    if sent():
+                        break
+                    # weitere Runden wie der 30-s-Zeitgeber, bis die Mail hinaus ist (nur wenn sie noch nicht draußen ist)
+                    m.js(later_compose % (ADDON_ID, key) + 'await bis(() => !SL.busy, "keine Runde von Später senden läuft", 10000); await SL.check(true); return 1;')
+                first = len(sent())
+                # weitere Runden: nichts darf nachkommen (feste Wartezeit: es soll nichts geschehen; Thunderbird sendet den Postausgang nach rund 1 s)
+                m.js(later_compose % (ADDON_ID, key) + 'await bis(() => !SL.busy, "keine Runde von Später senden läuft", 10000); await SL.check(true); return 1;')
+                time.sleep(6)
+            finally:
+                m.js(later_compose % (ADDON_ID, key) + 'for (const j of [...(SL.jobs?.values() || [])]) await SL.dropJob(j); return await cleanup("Halo Update");')
+            ok = (res.get("closed") and res.get("auftrag") and res.get("datei") and res.get("gestellt") and first == 1 and len(sent()) == 1)
+            return ok, f"{res} nach den Runden gesendet: {first}, insgesamt gesendet: {len(sent())}"
+        check("Testkonto: Später senden – Update ohne Neustart während des Planens (Auftrag nur als Datei, nicht in der Liste dieser Fassung): die Mail geht zur Sendezeit genau einmal hinaus", send_later_update_without_restart, results)
+
         def send_later_like_send():
             # Geplante Mail geht hinaus wie mit „Senden“: Verteilerliste durch ihre Mitglieder ersetzt, fertig getippter, noch nicht
             # übernommener Empfänger dabei, „nur Text“ und Lesebestätigung wie gewählt, Datum = geplante Zeit, nichts Internes
@@ -32755,9 +32995,13 @@ def run_checks(m, version, profile, results):
         def month(zone, day):
             # (Ganztags-Weg: der angeklickte Tag, Doppelklick auf freie Fläche der Tageszelle)
             x, y = m.js(r'''
-              await toCalendar(); w.switchToView("month"); await Promise.race([w.currentView().ready, wait(4000)]);
-              w.currentView().goToDay(cal.createDateTime(%s)); await ruhig(1200);
-              const box = [...d.querySelectorAll("#month-view calendar-month-day-box")].find(b => b.date
+              // „Month“ auf dem Weg der Nutzer (switchCalendarView): die Mehrwochen-Ansicht; der Tag liegt im sichtbaren Teil
+              // (die Puffer-Wochen darüber und darunter tragen andere Tage)
+              await toCalendar(); w.switchCalendarView("month"); await Promise.race([w.currentView().ready, wait(4000)]);
+              w.currentView().goToDay(cal.createDateTime(%s));
+              { const mv = w.currentView().wrappedJSObject || w.currentView(); await bis(() => !mv.__mcQueue && !mv.querySelector(".mc-mw-mask"), "Month ruhig", 6000); } await ruhig(1200);
+              if (w.currentView().id != "multiweek-view") throw new Error("nicht in Month: " + w.currentView().id);
+              const box = [...d.querySelectorAll("#multiweek-view calendar-month-day-box")].find(b => b.date
                 && b.date.year * 10000 + (b.date.month + 1) * 100 + b.date.day == Number(%s));
               const r = box.getBoundingClientRect();
               return [Math.round(r.left + r.width / 2), Math.round(r.bottom - 8)];''' % (json.dumps(day), json.dumps(day)))
@@ -32765,7 +33009,7 @@ def run_checks(m, version, profile, results):
             pointer(x, y, 0)
             r = read("Halo Zone")
             want = f"{day[:4]}-{day[4:6]}-{day[6:]}"
-            cases.append((f"{zone} Monat {day}", r.get("saved") == want and r.get("shown") == want, r))
+            cases.append((f"{zone} in „Month“ {day}", r.get("saved") == want and r.get("shown") == want, r))
         def plus(zone):
             want = m.js(r'''await toCalendar(); w.switchToView("week"); await ruhig(600);
               const now = cal.dtz.now().getInTimezone(cal.dtz.defaultTimezone);
@@ -44212,8 +44456,9 @@ x
             await toMail(); w.moveTo(sc.availLeft, w.screenY); await size(1500);
             await toCalendar(); w.switchToView("day"); await ruhig(800);
             await size(600); await toEdge(); out.calBefore = state();
-            w.switchToView("month"); await after();
-            out.cal = { ...state(), box: Math.round(d.getElementById("calendarDisplayBox").getBoundingClientRect().right) };
+            // „Month“ auf dem Weg der Nutzer (switchCalendarView): die Mehrwochen-Ansicht
+            w.switchCalendarView("month"); await after();
+            out.cal = { ...state(), view: w.currentView().id, box: Math.round(d.getElementById("calendarDisplayBox").getBoundingClientRect().right) };
           } finally {
             Services.prefs.clearUserPref("extensions.mailcards.taskView");
             for (const t of [...tm.tabInfo].slice(1)) tm.closeTab(t);
@@ -44224,7 +44469,7 @@ x
         def gut(n, extra):
             return bool(n) and n["inner"] >= n["min"] - 1 and n["scroll"] <= n["inner"] + 1 and extra(n) and (linux or n["right"] <= res["end"] + 2)
         ok = (gut(res.get("task"), lambda n: n["cols"] == 3 and n["colsEnd"] <= min(n["inner"], n["end"]) + 1)
-              and gut(res.get("cal"), lambda n: n["box"] <= n["inner"] + 1))
+              and gut(res.get("cal"), lambda n: n["view"] == "multiweek-view" and n["box"] <= n["inner"] + 1))
         return ok, f"{res}"
     check("Spaces: Ansicht wechseln bei schmalem Fenster am rechten Bildschirmrand – Fenster wird breit genug für die neue Ansicht und bleibt im Bildschirm", view_switch_grows_window, results)
 
@@ -46343,7 +46588,10 @@ x
             const s = cal.createDateTime(); s.resetTo(2026, 9, dd, 0, 0, 0, cal.dtz.floating); s.isDate = true; const en = s.clone(); en.day += days;
             e.startDate = s; e.endDate = en; return await c.addItem(e); };
           const made = [await mk("Halo Mehrtagig Konferenz in Wien", 23, 4), await mk("Qwrtz Abgabe", 27, 1)];
-          await toCalendar(); w.switchToView("month"); w.currentView().goToDay(cal.createDateTime("20261015")); await bis(() => { const t = [...w.currentView().querySelectorAll("calendar-month-day-box-item")].map(e => e.occurrence?.title); return t.includes("Qwrtz Abgabe") && t.includes("Halo Mehrtagig Konferenz in Wien"); }, "Monatsansicht mit Testterminen", 6000); await ruhig(1500);
+          // „Month“ auf dem Weg der Nutzer (Umschalter, Menü und gemerkte Ansicht laufen alle über switchCalendarView): die
+          // stufenlose Mehrwochen-Ansicht; Thunderbirds alte Monatsansicht erreichen Nutzer nicht mehr
+          await toCalendar(); w.switchCalendarView("month"); w.currentView().goToDay(cal.createDateTime("20261015")); await bis(() => { const t = [...w.currentView().querySelectorAll("calendar-month-day-box-item")].map(e => e.occurrence?.title); return t.includes("Qwrtz Abgabe") && t.includes("Halo Mehrtagig Konferenz in Wien"); }, "Monatsansicht mit Testterminen", 6000);
+          { const mv = w.currentView().wrappedJSObject || w.currentView(); await bis(() => !mv.__mcQueue && !mv.querySelector(".mc-mw-mask"), "Month ruhig", 6000); } await ruhig(1500);
           // nur die offene Ansicht: eine verborgene Ansicht behält ihre Termine von vorher (Thunderbird leert sie erst beim
           // nächsten Einblenden) – stand vorher „Month“ (Mehrwochen-Ansicht) mit dem Oktober im Vorrat offen, zählten deren
           // vier Stücke ohne Lage mit (CI-Rot 12.12.2026)
@@ -46354,8 +46602,11 @@ x
                      ll: Math.round(lab.getBoundingClientRect().left * 10) / 10, vis: cs.visibility, indent: parseFloat(cs.textIndent), ov: cs.textOverflow }; });
           const plain = all.find(e => e.occurrence?.title == "Qwrtz Abgabe")?.querySelector(".event-name-label");
           const icon = plain ? w.getComputedStyle(plain, "::before").maskImage : null;
+          const view = w.currentView().id;
           for (const e of made) { try { await c.deleteItem(e); } catch {} }
-          return { parts, icon: (icon || "").slice(0, 20), emoji: plain?.getAttribute("data-mc-emoji") };''')
+          // (nicht offen lassen: die folgenden Prüfungen legen ihre Termine vor dem Wechsel der Ansicht an)
+          w.switchToView("week"); await ruhig(400);
+          return { view, parts, icon: (icon || "").slice(0, 20), emoji: plain?.getAttribute("data-mc-emoji") };''')
         p = res["parts"]
         # Fr–Mo über einen Wochenwechsel: je Zeile zusammenhängend, an den Zeilenenden
         # gerundet – wo die Zeile umbricht, hängt vom Wochenbeginn ab (Mo bzw. So unter en-US)
@@ -46369,8 +46620,8 @@ x
             all(q["vis"] == "visible" and abs(q["indent"] + (q["ll"] - r[0]["ll"])) <= 1 for q in r[1:])
             and all(q["ov"] == "clip" for q in r[:-1])
             for r in rows)
-        return joined and flow and res["icon"].startswith("url(") and not res["emoji"], f"{res}"
-    check("Kalender: mehrtägige Termine als Balken, Titel läuft über alle Stücke weiter, Kalendersymbol ohne Emoji", month_spans, results)
+        return res.get("view") == "multiweek-view" and joined and flow and res["icon"].startswith("url(") and not res["emoji"], f"{res}"
+    check("Kalender: mehrtägige Termine als Balken in „Month“, Titel läuft über alle Stücke weiter, Kalendersymbol ohne Emoji", month_spans, results)
 
     def month_spans_timed():
         # mehrtägige Termine mit Uhrzeit wie bei Apple Kalender als ein durchgehender Balken (früher je Tag ein
@@ -46384,12 +46635,14 @@ x
             e.startDate = s; e.endDate = en; return await c.addItem(e); };
           // Mo 19. 08:00 bis Mi 21. 10:00 – Mo bis Mi liegen bei Wochenbeginn So wie Mo in einer Zeile
           const made = [await mk("Halo Mehrtagig Lernwoche Englisch", 19, 8, 21, 10), await mk("Qwrtz Einzeltermin", 19, 9, 19, 10)];
-          await toCalendar(); w.switchToView("month"); w.currentView().goToDay(cal.createDateTime("20261015"));
-          await bis(() => { const t = [...d.querySelectorAll("calendar-month-day-box-item")].map(e => e.occurrence?.title);
+          // „Month“ auf dem Weg der Nutzer (switchCalendarView, wie Umschalter und Menü); nur die offene Ansicht zählt (eine
+          // verborgene behält ihre Termine von vorher)
+          await toCalendar(); w.switchCalendarView("month"); w.currentView().goToDay(cal.createDateTime("20261015"));
+          await bis(() => { const t = [...w.currentView().querySelectorAll("calendar-month-day-box-item")].map(e => e.occurrence?.title);
             return t.filter(x => x == "Halo Mehrtagig Lernwoche Englisch").length == 3 && t.includes("Qwrtz Einzeltermin"); }, "Monatsansicht mit Testterminen", 6000);
-          await bis(() => [...d.querySelectorAll("calendar-month-day-box-item[data-mc-multi]")].length >= 3, "Stücke als mehrtägig markiert", 3000).catch(() => {});
-          await ruhig(1500);
-          const all = [...d.querySelectorAll("calendar-month-day-box-item")];
+          await bis(() => [...w.currentView().querySelectorAll("calendar-month-day-box-item[data-mc-multi]")].length >= 3, "Stücke als mehrtägig markiert", 3000).catch(() => {});
+          { const mv = w.currentView().wrappedJSObject || w.currentView(); await bis(() => !mv.__mcQueue && !mv.querySelector(".mc-mw-mask"), "Month ruhig", 6000); } await ruhig(1500);
+          const all = [...w.currentView().querySelectorAll("calendar-month-day-box-item")];
           const col = (e, pseudo) => w.getComputedStyle(e, pseudo);
           const parts = all.filter(e => e.occurrence?.title == "Halo Mehrtagig Lernwoche Englisch").map(e => { const b = e.getBoundingClientRect();
             // (ESR liefert content von ::after unaufgelöst als „attr(data-mc-time)“ – dann den Wert des Attributs, das angezeigt wird)
@@ -46403,8 +46656,10 @@ x
           const one = all.find(e => e.occurrence?.title == "Qwrtz Einzeltermin");
           const single = one ? { multi: one.hasAttribute("data-mc-multi"), time: one.querySelector(".item-time-label").textContent,
             timeDisplay: col(one.querySelector(".item-time-label")).display, after: col(one.querySelector(".event-name-label"), "::after").content } : null;
+          const view = w.currentView().id;
           for (const e of made) { try { await c.deleteItem(e); } catch {} }
-          return { parts, single };''')
+          w.switchToView("week"); await ruhig(400);
+          return { view, parts, single };''')
         p = sorted(res["parts"], key=lambda q: q["l"])
         joined = (len(p) == 3 and len({q["t"] for q in p}) == 1 and all(q["multi"] for q in p)
                   and not p[0]["jl"] and not p[-1]["jr"]
@@ -46417,8 +46672,8 @@ x
                            and all(q["ov"] == "clip" for q in p[:-1]))
         sg = res["single"] or {}
         single = sg and not sg["multi"] and sg["time"] and sg["timeDisplay"] != "none" and sg["after"] in ("none", "normal")
-        return bool(joined and look and flow and single), f"{res}"
-    check("Kalender: mehrtägige Termine mit Uhrzeit als ein Balken wie Apple Kalender, Startzeit gedämpft hinter dem Titel, Termin an einem Tag unverändert", month_spans_timed, results)
+        return bool(res.get("view") == "multiweek-view" and joined and look and flow and single), f"{res}"
+    check("Kalender: mehrtägige Termine mit Uhrzeit als ein Balken in „Month“ wie Apple Kalender, Startzeit gedämpft hinter dem Titel, Termin an einem Tag unverändert", month_spans_timed, results)
 
     def month_spans_lanes():
         # mehrtägige Termine stehen an allen Tagen in derselben Zeile, oben (Spuren wie Apple Kalender): früher stand ein
@@ -46438,20 +46693,23 @@ x
                         await mk("Qwrtz Spur Frueh", 19, 6, 19, 7), await mk("Qwrtz Spur Gleich", 19, 7, 19, 8),
                         await mk("Qwrtz Spur Morgen", 20, 6, 20, 7), await mk("Halo Spur Messe", 20, 0, 23, 0, true)];
           const names = made.map(e => e.title);
-          await toCalendar(); w.switchToView("month"); w.currentView().goToDay(cal.createDateTime("20261015"));
-          await bis(() => { const t = [...d.querySelectorAll("calendar-month-day-box-item")].map(e => e.occurrence?.title);
+          // „Month“ auf dem Weg der Nutzer (switchCalendarView); nur die offene Ansicht zählt
+          await toCalendar(); w.switchCalendarView("month"); w.currentView().goToDay(cal.createDateTime("20261015"));
+          await bis(() => { const t = [...w.currentView().querySelectorAll("calendar-month-day-box-item")].map(e => e.occurrence?.title);
             return t.filter(x => x == "Halo Spur Sommerferien buchen").length == 3 && t.filter(x => x == "Halo Spur Messe").length == 3 && t.includes("Qwrtz Spur Morgen"); }, "Monatsansicht mit Testterminen", 6000);
-          await bis(() => [...d.querySelectorAll("li[data-mc-lane]")].length >= 6, "Spuren gesetzt", 3000).catch(() => {});
-          await ruhig(1500);
-          const found = [...d.querySelectorAll("calendar-month-day-box-item")].filter(e => names.includes(e.occurrence?.title)).map(e => {
+          await bis(() => [...w.currentView().querySelectorAll("li[data-mc-lane]")].length >= 6, "Spuren gesetzt", 3000).catch(() => {});
+          { const mv = w.currentView().wrappedJSObject || w.currentView(); await bis(() => !mv.__mcQueue && !mv.querySelector(".mc-mw-mask"), "Month ruhig", 6000); } await ruhig(1500);
+          const found = [...w.currentView().querySelectorAll("calendar-month-day-box-item")].filter(e => names.includes(e.occurrence?.title)).map(e => {
             const b = e.getBoundingClientRect(); return { n: e.occurrence.title, l: Math.round(b.left), t: Math.round(b.top), h: Math.round(b.height),
               day: e.parentBox?.date?.day, jl: e.hasAttribute("data-mc-join-l"), jr: e.hasAttribute("data-mc-join-r") }; });
+          const view = w.currentView().id;
           for (const e of made) { try { await c.deleteItem(e); } catch {} }
-          return { items: found };''')
+          w.switchToView("week"); await ruhig(400);
+          return { view, items: found };''')
         it = res["items"]
         of = lambda n: sorted((q for q in it if q["n"] == n), key=lambda q: q["l"])
         ferien, messe = of("Halo Spur Sommerferien buchen"), of("Halo Spur Messe")
-        if len(ferien) != 3 or len(messe) != 3:
+        if res.get("view") != "multiweek-view" or len(ferien) != 3 or len(messe) != 3:
             return False, f"{res}"
         # je Balken eine Höhe über alle Tage, durchgehend verbunden
         same = lambda ps: len({q["t"] for q in ps}) == 1 and not ps[0]["jl"] and not ps[-1]["jr"] and all(q["jr"] for q in ps[:-1]) and all(q["jl"] for q in ps[1:])
@@ -46463,7 +46721,7 @@ x
         below = all(q["t"] > max(x["t"] for x in ferien + messe if x["day"] == q["day"]) for q in it
                     if q["n"].startswith("Qwrtz") and any(x["day"] == q["day"] for x in ferien + messe))
         return bool(same(ferien) and same(messe) and lanes and below), f"{res}"
-    check("Kalender: mehrtägige Termine mit und ohne Uhrzeit an allen Tagen in derselben Zeile oben, Einzeltermine darunter", month_spans_lanes, results)
+    check("Kalender: mehrtägige Termine mit und ohne Uhrzeit in „Month“ an allen Tagen in derselben Zeile oben, Einzeltermine darunter", month_spans_lanes, results)
 
     def month_spans_first_frame():
         # Maintainer 11.12.2026: „beim öffnen des kalenders in der multiweek/monats-ansicht werden alle einträge geladen und

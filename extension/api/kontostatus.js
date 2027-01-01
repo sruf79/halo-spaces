@@ -304,6 +304,8 @@ const KontoStatus = {
   offline: null,
   // Schlüssel des Servers → Map Art → { text } bzw. { l10n }
   fehler: new Map(),
+  // fortlaufende Nummer der Fehler; jeder merkt sich seine (nr), ein Abruf die bei seinem Beginn
+  fehlerNr: 0,
   // Schlüssel des Servers → kontoKontingent(); nur im Speicher
   voll: new Map(),
   // [{ art, vorlage }], beim ersten onAlert aus Thunderbirds Texten
@@ -342,7 +344,7 @@ const KontoStatus = {
     if (!this.fehler.has(serverKey)) {
       this.fehler.set(serverKey, new Map());
     }
-    this.fehler.get(serverKey).set(art, angabe);
+    this.fehler.get(serverKey).set(art, { ...angabe, nr: ++this.fehlerNr });
     this.melden(serverKey);
   },
   // Text aus onAlert: nur Verbindungs- und Anmeldefehler, sonst nichts
@@ -360,17 +362,26 @@ const KontoStatus = {
   // fehlerfreie Ende des Abrufs, der die Verbindung geöffnet hat
   verbindungsVersuch(serverKey, url) {
     if (serverKey) {
-      this.nachAbruf(url, status => this.abrufFertig(serverKey, status));
+      const bis = this.fehlerNr;
+      this.nachAbruf(url, status => this.abrufFertig(serverKey, status, bis));
     }
   },
-  abrufFertig(serverKey, status) {
+  abrufFertig(serverKey, status, bis = this.fehlerNr) {
     if (kontoAbrufGeglueckt(status)) {
-      this.geglueckt(serverKey);
+      this.geglueckt(serverKey, bis);
     }
   },
-  // nach geglücktem Abruf (Anmeldung eingeschlossen): Fehler des Kontos weg
-  geglueckt(serverKey) {
-    if (this.fehler.delete(serverKey)) {
+  // nach geglücktem Abruf (Anmeldung eingeschlossen): Fehler des Kontos weg, die schon vor seinem Beginn da waren
+  // (bis = Nummer damals). Ein späterer bleibt: IMAP hält mehrere Verbindungen je Konto, eine ältere kann noch gut
+  // enden, während eine neue an der Anmeldung scheitert
+  geglueckt(serverKey, bis = this.fehlerNr) {
+    const fehler = this.fehler.get(serverKey);
+    const weg = [...(fehler ?? [])].filter(([, angabe]) => angabe.nr <= bis);
+    weg.forEach(([art]) => fehler.delete(art));
+    if (fehler && !fehler.size) {
+      this.fehler.delete(serverKey);
+    }
+    if (weg.length) {
       this.melden(serverKey);
     }
   },

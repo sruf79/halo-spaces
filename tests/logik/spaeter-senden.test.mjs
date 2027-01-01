@@ -156,10 +156,7 @@ function werkstatt({ panne = "", fertig = FERTIG, typ = "imap" } = {}) {
   SendLater.notify = text => hinweise.push(text);
   const echtQueueRaw = SendLater.queueRaw;
   SendLater.echtQueueRaw = echtQueueRaw;
-  SendLater.queueRaw = async (raw, ziel, job, look) => {
-    if (look) {
-      return echtQueueRaw.call(SendLater, raw, ziel, job, look); // (nur nachsehen: legt nichts ab)
-    }
+  SendLater.queueRaw = async (raw, ziel) => {
     if (ziel == lokal) {
       lokal.lege("lokal@x", raw);
     } else {
@@ -1193,25 +1190,81 @@ for (const [was, alt] of [["Auftrag", false], ["Entwurf aus einer früheren Fass
 }
 
 // Thunderbird endete, nachdem die Mail im Postausgang lag und bevor Entwurf und Auftrag weg waren
-for (const stunden of [1, 72]) {
-  for (const alt of [false, true]) {
-    test(`Später senden: liegt schon im Postausgang, ${stunden} Stunden überfällig${alt ? " (frühere Fassung)" : ""} – keine zweite Kopie, kein Hinweis „nicht gesendet“, Entwurf weg`, async () => {
-      const w = alt ? werkstatt() : await geplant({}, stunden * STUNDE);
-      if (alt) {
-        w.SendLater.saveProof({ ids: ["alt@x"], told: [], altPending: [] });
-        altEntwurf(w, "alt@x", Date.now() - stunden * STUNDE);
-      }
-      // echte Prüfung des Postausgangs, abgelegt würde wie bisher in die Attrappe
-      const { postausgang } = w;
-      postausgang.lege(alt ? "alt@x" : "fertig@x", FERTIG);
-      w.SendLater.queueRaw = w.SendLater.echtQueueRaw;
-      w.SendLater.findById = async () => null;
-      await w.SendLater.check(true);
-      await w.SendLater.check(true);
-      assert.deepEqual([postausgang.mails.length, w.gesendet.length, w.entwuerfe.mails.length, w.hinweise.length], [1, 0, 0, 0]);
-    });
+const imPostausgang = async (stunden, alt = false) => {
+  const w = alt ? werkstatt() : await geplant({}, stunden * STUNDE);
+  if (alt) {
+    w.SendLater.saveProof({ ids: ["alt@x"], told: [], altPending: [] });
+    altEntwurf(w, "alt@x", Date.now() - stunden * STUNDE);
   }
+  // echte Prüfung des Postausgangs; laeuft: Thunderbird sendet ihn gerade
+  w.mail = w.postausgang.lege(alt ? "alt@x" : "fertig@x", FERTIG);
+  w.mail.orFlags = f => { w.mail.flags |= f; };
+  w.SendLater.queueRaw = w.SendLater.echtQueueRaw;
+  w.SendLater.findById = async () => null;
+  w.dienst = { laeuft: false, get sendingMessages() { return this.laeuft; } };
+  w.context.Cc["@mozilla.org/messengercompose/sendlater;1"].getService = () => w.dienst;
+  return w;
+};
+const bilanz = w => [w.postausgang.mails.length, w.entwuerfe.mails.length, w.hinweise.length, w.SendLater.jobs.size];
+for (const alt of [false, true]) {
+  const art = alt ? " (frühere Fassung)" : "";
+  test(`Später senden: liegt schon im Postausgang, 1 Stunde überfällig${art} – keine zweite Kopie, kein Hinweis „nicht gesendet“, Entwurf weg`, async () => {
+    const w = await imPostausgang(1, alt);
+    await w.SendLater.check(true);
+    await w.SendLater.check(true);
+    assert.deepEqual(bilanz(w), [1, 0, 0, 0]);
+  });
+  bekannterFehler(`Später senden: liegt schon im Postausgang, 72 Stunden überfällig${art} – kommt dort heraus, der Entwurf bleibt, genau ein Hinweis`, async () => {
+    const w = await imPostausgang(72, alt);
+    const fremd = w.postausgang.lege("fremd@x", FERTIG);
+    await w.SendLater.check(true);
+    await w.SendLater.check(true);
+    assert.deepEqual([w.postausgang.mails, ...bilanz(w).slice(1)], [[fremd], 1, 1, 0]);
+  });
+  bekannterFehler(`Später senden: überfällige Mail im Postausgang, Thunderbird sendet ihn gerade${art} – nichts anfassen; gesendet: Entwurf weg ohne Hinweis, gescheitert: heraus, Entwurf bleibt mit Hinweis`, async () => {
+    for (const gesendet of [true, false]) {
+      const w = await imPostausgang(72, alt);
+      w.dienst.laeuft = true;
+      await w.SendLater.check(true);
+      assert.deepEqual(bilanz(w), [1, 1, 0, alt ? 0 : 1]);
+      w.dienst.laeuft = false;
+      if (gesendet) {
+        w.postausgang.mails.length = 0;
+      }
+      await w.SendLater.check(true);
+      await w.SendLater.check(true);
+      assert.deepEqual(bilanz(w), gesendet ? [0, 0, 0, 0] : [0, 1, 1, 0]);
+    }
+  });
 }
+
+bekannterFehler("Später senden: überfällige Mail im Postausgang gerade nicht zu löschen – sie wird zurückgehalten, die nächste Runde nimmt sie heraus, dann erst der Hinweis", async () => {
+  const w = await imPostausgang(72);
+  const loesche = w.postausgang.deleteMessages;
+  w.postausgang.deleteMessages = () => {};
+  await w.SendLater.check(true);
+  assert.deepEqual([w.mail.flags & 0x800, ...bilanz(w)], [0x800, 1, 1, 0, 1]);
+  w.postausgang.deleteMessages = loesche;
+  await w.SendLater.check(true);
+  await w.SendLater.check(true);
+  assert.deepEqual(bilanz(w), [0, 1, 1, 0]);
+});
+
+bekannterFehler("Später senden: überfällige Mail im Postausgang, Server der Entwürfe nicht erreichbar oder kein Netz – sie kommt trotzdem sofort heraus; der Hinweis folgt mit frischem Stand", async () => {
+  for (const netz of [true, false]) {
+    const w = await imPostausgang(72);
+    w.entwuerfe.server.type = "imap";
+    w.SendLater.refresh = async () => false;
+    w.context.Services.io.offline = !netz;
+    await w.SendLater.check(true);
+    assert.deepEqual(bilanz(w), [0, 1, 0, 1]);
+    w.SendLater.refresh = async () => true;
+    w.context.Services.io.offline = false;
+    await w.SendLater.check(true);
+    await w.SendLater.check(true);
+    assert.deepEqual(bilanz(w), [0, 1, 1, 0]);
+  }
+});
 
 // Entfernt und neu installiert: Ablage und Entwürfe liegen noch im Profil
 const neuInstalliert = async (w, grund) => {
@@ -1232,6 +1285,46 @@ for (const [fall, vorher] of [["überfällig", STUNDE], ["Sendezeit noch nicht d
     uhrVor(w.context, 2 * STUNDE);
     await w.SendLater.check(true);
     assert.deepEqual([w.gesendet.length, w.entwuerfe.mails.length, w.hinweise.length, w.SendLater.jobs.size], [0, 1, 1, 0]);
+  });
+}
+
+bekannterFehler("Später senden: nach der Neuinstallation liegt ein alter Auftrag schon im Postausgang – kommt heraus, Entwurf bleibt, ein Hinweis", async () => {
+  const w = await imPostausgang(1);
+  await w.SendLater.saveJob(w.job);
+  await neuInstalliert(w, "ADDON_INSTALL");
+  await w.SendLater.check(true);
+  await w.SendLater.check(true);
+  assert.deepEqual(bilanz(w), [0, 1, 1, 0]);
+});
+
+// Auftragsdatei beim Sperren nach der Neuinstallation nicht lesbar: nachgelesen wird sie in derselben Sitzung oder erst
+// nach einem Neustart, gesperrt ist der Auftrag in beiden Fällen; neu Geplantes nicht
+for (const neustart of [false, true]) {
+  bekannterFehler(`Später senden: Auftragsdatei nach der Neuinstallation erst nicht lesbar, ${neustart ? "nach einem Neustart" : "in der nächsten Runde"} wieder – geht nie hinaus, Entwurf bleibt, ein Hinweis; neu Geplantes geht hinaus`, async () => {
+    const w = await geplant({}, STUNDE);
+    const id = "0123abcd-0123-4abc-8def-0123456789ab", ablage = "/p/halo-spaces/send-later/";
+    w.dateien.set(`${ablage}${id}.json`, JSON.stringify({ ...w.job, id }));
+    w.dateien.set(`${ablage}${id}.eml`, w.dateien.get(`${ablage}plan-1.eml`));
+    w.dateien.delete(`${ablage}plan-1.json`);
+    w.dateien.delete(`${ablage}plan-1.eml`);
+    w.entwuerfe.mails[0].setStringProperty("x-halo-scheduled", `${w.job.at} ${id}`);
+    const lies = w.context.IOUtils.readJSON;
+    w.context.IOUtils.readJSON = async () => { throw new Error("NotReadableError"); };
+    await neuInstalliert(w, "ADDON_INSTALL");
+    await w.SendLater.loadJobs();
+    w.context.IOUtils.readJSON = lies;
+    if (neustart) {
+      await neuInstalliert(w, "APP_STARTUP");
+    }
+    const at = Date.now() - 1000;
+    const { messageKey: key } = w.entwuerfe.lege("neu@x", "Entwurf", { "x-halo-scheduled": `${at} neu-1` });
+    await w.SendLater.saveJob({ ...w.job, id: "neu-1", at, messageId: "neu@x", key }, FERTIG.replace("fertig@x", "neufertig@x"));
+    for (let i = 0; i < 3; i++) {
+      await w.SendLater.check(true);
+    }
+    assert.deepEqual([w.gesendet.map(raw => /<neufertig@x>/.test(raw)), w.entwuerfe.mails.map(m => m.messageId), w.hinweise.length, w.SendLater.jobs.size],
+      [[true], [w.job.messageId], 1, 0]);
+    assert.deepEqual([...w.SendLater.holdLeft()], []);
   });
 }
 

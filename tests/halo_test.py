@@ -47868,15 +47868,42 @@ Neu
                 await bis(() => wt.browser.contentTitle == title, title, 8000);
                 await ruhig(900);  // (Zeit für eine Farbprobe der Seite, die es nicht mehr gibt: Leiste darf sich nicht ändern)
                 return look(); };
-              const out = { blau: await go(null, "Halo blau"), weiss: await go("/weiss", "Halo weiss"), dunkel: await go("/dunkel", "Halo dunkel") };
+              const out = { blau: await go(null, "Halo blau"), weiss: await go("/weiss", "Halo weiss") };
+              // keine Kante neben der Leiste: größter Sprung zwischen Nachbarpunkten quer über den rechten Rand der
+              // Kachelspalte, auf Höhe der Leiste und (Gegenprobe: dort bleibt die Kante) darunter neben der Webseite
+              const sprung = async y => { const x = Math.round(d.getElementById("spacesToolbar").getBoundingClientRect().right);
+                const bm = await w.browsingContext.currentWindowGlobal.drawSnapshot(new w.DOMRect(x - 6, y, 12, 1), 2, "white");
+                const cv = d.createElementNS("http://www.w3.org/1999/xhtml", "canvas"); cv.width = bm.width; cv.height = bm.height;
+                const cx = cv.getContext("2d"); cx.drawImage(bm, 0, 0); const px = cx.getImageData(0, 0, bm.width, 1).data;
+                let max = 0; for (let i = 4; i < px.length; i++) max = Math.max(max, Math.abs(px[i] - px[i - 4])); return max; };
+              const br = band().getBoundingClientRect();
+              out.kante = { leiste: await sprung(Math.round(br.top + br.height / 2)), darunter: await sprung(Math.round(br.bottom + 200)) };
+              out.dunkel = await go("/dunkel", "Halo dunkel");
+              // Today-Knopf wie in der Mail: Form und Fläche (samt ::before/::after), ohne Maus darüber
+              const knopf = () => { const b = d.getElementById("mcTodayToggle"), r = b.getBoundingClientRect();
+                return [Math.round(r.width), Math.round(r.height), ...[null, "::before", "::after"].map(p => { const cs = w.getComputedStyle(b, p);
+                  return ["backgroundColor", "backgroundImage", "borderRadius", "borderTopWidth", "borderTopColor", "boxShadow", "color", "width", "height", "opacity"].map(k => cs[k]).join("|"); })]; };
+              const paneWeb = !!w.TodayPane?.isVisible; await ruhig(600); out.knopfWeb = knopf();
+              await toMail(); const paneMail = !!w.TodayPane?.isVisible;
+              if (paneMail != paneWeb) { d.getElementById("mcTodayToggle").click(); await bis(() => !!w.TodayPane?.isVisible == paneWeb, "Today-Pane wie im Webseiten-Tab", 3000); await ruhig(1200); }
+              out.knopfMail = knopf();
+              if (!!w.TodayPane?.isVisible != paneMail) { d.getElementById("mcTodayToggle").click(); await bis(() => !!w.TodayPane?.isVisible == paneMail, "Today-Pane zurück", 3000); await ruhig(1200); }
+              d.getElementById("chatButton").click();
+              await bis(() => tm.currentTabInfo == wt && band()?.getBoundingClientRect().width > 0, "zurück auf der Webseite", 5000); await ruhig(900);
               // Laden: Linie sichtbar, solange die Seite lädt, danach weg
               const after = () => +w.getComputedStyle(band(), "::after").opacity;
+              // Farbe der Leiste vom Beginn des Ladens (dunkle Seite) bis nach der neuen (weißen): laufend abfragen
+              const grund = () => { const cs = w.getComputedStyle(band()); return cs.backgroundColor + " " + cs.backgroundImage; };
+              const farben = new Set([grund()]); let proben = 0;
+              const iv = w.setInterval(() => { farben.add(grund()); proben++; }, 25);
               wt.browser.fixupAndLoadURIString("%s/langsam", { triggeringPrincipal: Services.scriptSecurityManager.getSystemPrincipal() });
               await until(() => root.hasAttribute("mc-web-loading"), 3000); await wait(450);  // (fest: Einblenden 0,25 s abwarten)
               out.loading = { attr: root.hasAttribute("mc-web-loading"), opacity: after(), h: Math.round(parseFloat(w.getComputedStyle(band(), "::after").height)), pad: w.getComputedStyle(wt.urlbar).paddingInlineStart };
               await bis(() => wt.browser.contentTitle == "Halo langsam" && !wt.browser.webProgress?.isLoadingDocument, "langsame Seite fertig", 8000);
               await until(() => !root.hasAttribute("mc-web-loading"), 3000); await wait(450);  // (fest: Ausblenden 0,25 s abwarten)
               out.loaded = { attr: root.hasAttribute("mc-web-loading"), opacity: after(), pad: w.getComputedStyle(wt.urlbar).paddingInlineStart };
+              await ruhig(900); w.clearInterval(iv); farben.add(grund());
+              out.farben = [...farben]; out.proben = proben;
               return out;""" % (base, P, base, base))
         finally:
             m.js(r"""
@@ -47905,8 +47932,17 @@ Neu
         # Name rückt beim Laden nicht ein (Thunderbird gibt dem Feld 25 px für den ausgeblendeten Kreisel)
         if not ld.get("pad") or ld.get("pad") != lf.get("pad"):
             bad.append("Name rückt beim Laden")
+        k = res.get("kante") or {}
+        if k.get("leiste", 99) > 3:
+            bad.append("Kante neben der Leiste")
+        if k.get("darunter", 0) <= 3:
+            bad.append("Gegenprobe: neben der Webseite keine Kante gemessen")
+        if not res.get("knopfWeb") or res["knopfWeb"][0] <= 0 or res.get("knopfWeb") != res.get("knopfMail"):
+            bad.append("Today-Knopf anders als in der Mail")
+        if len(res.get("farben") or []) != 1 or res.get("proben", 0) < 20:
+            bad.append("Farbe der Leiste wechselt beim Laden")
         return not bad, f"{bad} {res}"
-    check("Bereichsleiste: Webseite als fünfter Bereich – Leiste über der Seite hat bei blauer, weißer und dunkler Seite immer den Grund der Seitenleiste, Name nur der Host, volle Adresse im Tooltip, kein Schloss, beim Laden eine feine Linie statt Kreisel", fifth_space_web_color, results)
+    check("Bereichsleiste: Webseite als fünfter Bereich – Leiste über der Seite hat bei blauer, weißer und dunkler Seite immer den Grund der Seitenleiste, Name nur der Host, volle Adresse im Tooltip, kein Schloss, beim Laden eine feine Linie statt Kreisel und kein Farbwechsel, keine Kante neben der Leiste, Today-Knopf wie in der Mail", fifth_space_web_color, results)
 
     def fifth_space_web_theme_color():
         # Webseite als fünfter Bereich: ein meta theme-color der Seite ändert die Leiste nicht (U9sTY; rotes theme-color,

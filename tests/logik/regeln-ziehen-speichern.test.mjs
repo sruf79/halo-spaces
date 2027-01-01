@@ -1,0 +1,153 @@
+// Seite „Regeln“ (buildRulesPane, extension/api/einstellungen.js): Ziehen mit der Maus und gescheitertes Speichern.
+// Die Reihenfolge entscheidet, welche Regel eine Mail zuerst verschiebt oder löscht. Häkchen, Entfernen, Tasten und
+// Editor prüft einstellungen-regeln-darstellung.test.mjs, die Rechnung von moveRule regeln-kopien-ereignisse.test.mjs
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import vm from "node:vm";
+import { lade } from "./lader.mjs";
+import { fenster, el } from "./minidom.mjs";
+import { bekannterFehler } from "./bekannt.mjs";
+
+const ZEILE = 20;
+
+// konten = { Konto: "ABC" } (ein Buchstabe je Regel); voll: das Speichern scheitert (Datenträger voll, Datei gesperrt)
+function seite(konten, { voll = false } = {}) {
+  const { context } = lade();
+  const s = { gespeichert: [], hinweise: [], takte: new Map(), editor: null };
+  const listen = Object.entries(konten).map(([prettyName, namen]) => {
+    const filter = [...namen].map(filterName => ({ filterName, enabled: true, unparseable: false }));
+    const folge = () => filter.map(f => f.filterName).join("");
+    return { server: { prettyName }, folge, list: {
+      get filterCount() { return filter.length; }, getFilterAt: i => filter[i],
+      removeFilter: f => filter.splice(filter.indexOf(f), 1), insertFilterAt: (i, f) => filter.splice(i, 0, f),
+      saveToDefaultFile() {
+        if (voll) throw new Error("NS_ERROR_FILE_NO_DEVICE_SPACE");
+        s.gespeichert.push(`${prettyName} ${folge()}`);
+      },
+    } };
+  });
+  context.__listen = listen;
+  vm.runInContext("ruleLists = () => __listen", context);
+  context.Services.prompt.confirmEx = () => 0;
+  context.Services.prompt.alert = (...a) => s.hinweise.push(a.at(-1));
+  context.Services.wm.getMostRecentWindow = () => ({ openDialog: (_u, _n, _f, args) => s.editor(args) });
+  let nr = 0;
+  const cw = fenster({ setInterval: fn => (s.takte.set(++nr, fn), nr), clearInterval: id => s.takte.delete(id) });
+  const doc = cw.document, box = el(doc, "vbox");
+  Object.getPrototypeOf(box).scrollIntoView ??= () => {};
+  doc.body.append(box);
+  vm.runInContext("buildRulesPane", context)(cw, box);
+  const liste = doc.getElementById("mcRulesList");
+  const zeilen = () => liste.querySelectorAll(".mc-rule");
+  const zeile = name => zeilen().find(z => z.querySelector(".mc-rule-name").textContent == name);
+  return Object.assign(s, {
+    doc, liste, zeile, folgen: () => listen.map(l => l.folge()),
+    klick: id => doc.getElementById(id).feuere("click"),
+    waehle: name => zeile(name).feuere("mousedown", { button: 2 }),
+    haken(name, an) {
+      const c = zeile(name).querySelector("input");
+      c.checked = an;
+      c.feuere("change");
+    },
+    // alles, woran der Nutzer etwas merken könnte
+    sichtbar: () => JSON.stringify([box.textContent, zeilen().map(z => z.querySelector("input").checked), s.hinweise]),
+    // Zeilen liegen zu je 20 px untereinander
+    nimm(name) {
+      liste.rect = { left: 0, top: 0, width: 200, height: zeilen().length * ZEILE };
+      zeilen().forEach((z, i) => (z.rect = { left: 0, top: i * ZEILE, width: 200, height: ZEILE }));
+      const y = zeile(name).rect.top + 10;
+      zeile(name).feuere("mousedown", { button: 0, clientX: 50, clientY: y });
+      return y;
+    },
+    // ueber: Name der Zielzeile; unten: untere Hälfte
+    zieheUeber(ueber, unten, clientX = 50) {
+      liste.feuere("mousemove", { clientX, clientY: zeile(ueber).rect.top + (unten ? 15 : 5) });
+    },
+    los: () => liste.feuere("mouseup"),
+    marken: () => zeilen().filter(z => z.hasAttribute("mc-drop")).map(z => z.querySelector(".mc-rule-name").textContent + " " + z.getAttribute("mc-drop")),
+    lauscher: () => ["mousemove", "mouseup", "keydown"].map(t => doc.zahlHoerer(t)).join(""),
+  });
+}
+
+test("Regeln ziehen: die Linie zeigt die Stelle, nach dem Loslassen steht die Regel genau dort und ist einmal gespeichert", () => {
+  for (const [name, ueber, unten, folge] of [["A", "C", true, "BCA"], ["A", "C", false, "BAC"], ["C", "A", false, "CAB"], ["C", "A", true, "ACB"]]) {
+    const s = seite({ Arbeit: "ABC" });
+    s.nimm(name);
+    s.zieheUeber(ueber, unten);
+    assert.deepEqual(s.marken(), [`${ueber} ${unten ? "after" : "before"}`]);
+    assert.deepEqual(s.folgen(), ["ABC"], "vor dem Loslassen ändert sich nichts");
+    s.los();
+    assert.deepEqual([s.folgen(), s.gespeichert], [[folge], [`Arbeit ${folge}`]], `${name} über ${ueber}`);
+    assert.equal(s.zeile(name).hasAttribute("selected"), true);
+    assert.deepEqual([s.marken(), s.takte.size, s.lauscher()], [[], 0, "000"]);
+  }
+});
+
+test("Regeln ziehen: im zweiten Konto zählt die Stelle im eigenen Konto; über einem fremden Konto gibt es kein Ziel", () => {
+  const s = seite({ Arbeit: "AB", Privat: "CDE" });
+  s.nimm("E");
+  s.zieheUeber("C", false);
+  s.los();
+  assert.deepEqual([s.folgen(), s.gespeichert], [["AB", "ECD"], ["Privat ECD"]]);
+  s.nimm("E");
+  s.zieheUeber("D", true);
+  s.zieheUeber("A", false); // vom gültigen Ziel weiter ins fremde Konto
+  assert.deepEqual(s.marken(), []);
+  s.los();
+  assert.deepEqual([s.folgen(), s.gespeichert.length], [["AB", "ECD"], 1]);
+});
+
+test("Regeln ziehen: Escape, neben der Liste, am eigenen Platz oder unter 4 px ändert und speichert nichts", () => {
+  const s = seite({ Arbeit: "ABC" });
+  s.nimm("A");
+  s.zieheUeber("C", true);
+  const esc = s.liste.feuere("keydown", { key: "Escape" });
+  assert.equal(esc.defaultPrevented && esc.gestoppt, true, "Escape schließt nicht zugleich etwas anderes");
+  s.los();
+  s.nimm("A");
+  s.zieheUeber("C", true);
+  s.zieheUeber("C", true, 300);
+  s.los();
+  for (const [ueber, unten] of [["B", false], ["B", true], ["A", true], ["C", false]]) {
+    s.nimm("B");
+    s.zieheUeber(ueber, unten);
+    assert.deepEqual(s.marken(), []);
+    s.los();
+  }
+  const y = s.nimm("A");
+  s.liste.feuere("mousemove", { clientX: 50, clientY: y + 3 });
+  assert.equal(s.zeile("A").hasAttribute("mc-dragging"), false);
+  s.los();
+  assert.deepEqual([s.folgen(), s.gespeichert, s.takte.size, s.lauscher()], [["ABC"], [], 0, "000"]);
+});
+
+test("Regeln ziehen: Häkchen und rechte Maustaste beginnen kein Ziehen", () => {
+  const s = seite({ Arbeit: "AB" });
+  s.zeile("A").querySelector("input").feuere("mousedown", { button: 0, clientY: 10 });
+  s.waehle("A");
+  assert.deepEqual([s.takte.size, s.lauscher()], [0, "000"]);
+});
+
+// save() schreibt den Fehler nur ins Protokoll. Nach dem Neustart gilt die alte Datei: die entfernte oder ausgeschaltete
+// Regel verschiebt und löscht wieder Mails, die neue fehlt. Verlangt wird nur irgendein Unterschied zum Erfolg
+for (const [was, tu] of [
+  ["Ausschalten", s => s.haken("A", false)],
+  ["Entfernen", s => { s.waehle("A"); s.klick("mcRuleRemove"); }],
+  ["Verschieben", s => { s.nimm("A"); s.zieheUeber("B", true); s.los(); }],
+  ["Anlegen", s => {
+    s.editor = args => {
+      args.newFilter = { filterName: "N", enabled: true };
+      args.filterList.insertFilterAt(args.filterPosition, args.newFilter);
+      args.refresh = true;
+    };
+    s.klick("mcRuleAdd");
+  }],
+]) {
+  bekannterFehler(`Regeln, ${was}: scheitert das Speichern, sieht die Seite aus wie nach Erfolg`, () => {
+    const gut = seite({ Arbeit: "AB" }), schlecht = seite({ Arbeit: "AB" }, { voll: true });
+    tu(gut);
+    tu(schlecht);
+    if (gut.gespeichert.length != 1 || schlecht.gespeichert.length) return; // Aufbau falsch: als „behoben“ rot
+    assert.notEqual(schlecht.sichtbar(), gut.sichtbar());
+  });
+}

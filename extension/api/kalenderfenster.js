@@ -1186,7 +1186,8 @@ class EnhancerKalender {
         alarm.action = "DISPLAY";
         if (spec.kind == "date") {
           alarm.related = Ci.calIAlarm.ALARM_RELATED_ABSOLUTE;
-          alarm.alarmDate = toCal(spec.at, false).getInTimezone(cal.dtz.UTC);
+          // gilt wie der Beginn in der Zone des Termins (Aufgaben haben keine eigene)
+          alarm.alarmDate = toCal(spec.at, false, state.mode == "event" ? eventZone() : undefined).getInTimezone(cal.dtz.UTC);
         } else {
           alarm.related = state.mode == "task" ? Ci.calIAlarm.ALARM_RELATED_END : Ci.calIAlarm.ALARM_RELATED_START;
           const offset = cal.createDuration(spec.kind == "at" ? "PT0M" : spec.unit == "D" ? `P${spec.n}D` : `PT${spec.n}${spec.unit}`);

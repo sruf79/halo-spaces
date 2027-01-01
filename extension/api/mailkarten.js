@@ -1989,7 +1989,7 @@ class EnhancerMailkarten {
         this.removeSearchFolder();
         restorePersonalBookName();
         restoreUserPrefs();
-        EarlyTheme.remove().catch(e => log("early theme remove error", e));
+        Promise.resolve(EarlyTheme.syncing).then(() => EarlyTheme.remove()).catch(e => log("early theme remove error", e));
         ToolbarStart.forget();
       }
     };

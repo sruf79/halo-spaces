@@ -1724,7 +1724,7 @@ const ArchiveAccount = {
       try {
         parent.createSubfolder(name, null);
       } catch (e) {
-        log("archive folder", name, e);
+        log("archive folder", e); // ohne Namen: er ist privat
       }
       const { setTimeout } = this.timers();
       for (let i = 0; i < 50 && !f; i++) {

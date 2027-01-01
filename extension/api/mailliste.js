@@ -760,7 +760,7 @@ class EnhancerMailliste {
     }
     if ((spec == "about:blank" || (startHost && host == startHost)) && !win.gDBView?.numSelected) {
       pane.clearAll?.({ alwaysClearWebBrowser: true });
-      log("start page cleared", { spec: spec.slice(0, 60) });
+      log("start page cleared", { blank: spec == "about:blank" }); // ohne Adresse: sie kann eine eigene sein
     }
   }
 

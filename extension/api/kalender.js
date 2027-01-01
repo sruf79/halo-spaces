@@ -2875,7 +2875,8 @@ const AlarmAlerts = {
       if (!args || args.GetString(1) != "MODIFICATION_FAILED" || ![...this.writing.keys()].some(n => n && args.GetString(0).includes(n))) {
         return false;
       }
-      log("alarm dismiss failed, error window closed", args.GetString(2).slice(0, 120));
+      // nur die Fehlernummern: der Text kann die Antwort des Kalenderservers enthalten
+      log("alarm dismiss failed, error window closed", (args.GetString(2).match(/\b(?:0x[0-9a-f]{8}|[1-5]\d\d)\b/gi) || []).join(" "));
       const close = () => win.close();
       win.document.readyState == "complete" ? close() : win.addEventListener("load", close, { once: true });
       return true;

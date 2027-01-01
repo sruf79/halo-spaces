@@ -2,6 +2,7 @@
 // muss auffallen, sonst würde sie beim Schließen verworfen
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { lade } from "./lader.mjs";
 
 const { quickFieldState, quickTitle, parseNatural, wallDate } = lade();
@@ -237,4 +238,47 @@ test("Schnellfenster: unbekannte Zone rechnet mit der Uhr des Rechners", () => {
   mitRechnerZone("Europe/Vienna", ({ wallDateAt, wallHM, zoneShift }) => {
     assert.deepEqual([...wallHM(zoneShift("floating", wallDateAt(2027, 2, 28, 1, 30), 60))], [3, 30]);
   });
+});
+
+// abgelehnte Aufgabe aus der Zeile „New Task“, wieder geöffnet über „Edit“ (U2ppU)
+test("Schnellfenster: __mcRestore ruft die Zeiterkennung nicht für wörtlich übernommene Titel", () => {
+  const src = readFileSync(new URL("../../extension/api/kalenderfenster.js", import.meta.url), "utf8");
+  assert.match(src, /\} else if \(quickRestoreText\(panel, f, root, from, dateValue\)\) \{\s+updateSummary\(\);\s+\} else \{\s+panel\.__mcApplyNatural\(\);/);
+});
+
+test("Schnellfenster: Wiederherstellen mit nur Titel lässt den Titel unverändert und übernimmt Fälligkeit und Priorität", () => {
+  const { quickRestoreText } = lade();
+  const dateValue = d => `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`;
+  const fenster = () => {
+    const f = felder(), attr = new Set();
+    f.title.value = "Bericht Freitag";
+    const panel = { __mcParsed: {}, erkannt: 0,
+      // (wie die Zeiterkennung: „Freitag“ würde zur Fälligkeit und fiele aus dem Titel)
+      __mcApplyNatural() { this.erkannt++; f.title.value = "Bericht"; } };
+    return { f, attr, panel, root: { toggleAttribute: (a, on) => (on ? attr.add(a) : attr.delete(a)) } };
+  };
+  const x = fenster();
+  const keep = { due: new Date(2027, 0, 4), priority: 1, archived: true, inProgress: false };
+  assert.equal(quickRestoreText(x.panel, x.f, x.root, { literal: true, keep }, dateValue), true);
+  assert.equal(x.f.title.value, "Bericht Freitag");
+  assert.equal(x.panel.erkannt, 0);
+  assert.equal(x.panel.__mcParsed, null);
+  assert.equal(x.panel.__mcManualTime, true);
+  assert.equal(x.panel.__mcKeep, keep);
+  assert.equal(x.f.priority.value, "1");
+  assert.equal(x.f.hasDue.checked, true);
+  assert.equal(x.attr.has("data-due"), true);
+  assert.equal(x.f.dueDate.value, "2027-1-4");
+  assert.equal(x.f.dueTime.value, "");
+  // ohne Fälligkeit und Merkmale: keine Fälligkeit dazu
+  const y = fenster();
+  quickRestoreText(y.panel, y.f, y.root, { literal: true }, dateValue);
+  assert.equal(y.f.title.value, "Bericht Freitag");
+  assert.equal(y.f.hasDue.checked, false);
+  assert.equal(y.panel.__mcKeep, null);
+  assert.equal(y.f.priority.value, "0");
+  // nicht wörtlich: nichts anfassen, der Aufrufer wertet den Titel aus
+  const z = fenster();
+  assert.equal(quickRestoreText(z.panel, z.f, z.root, { keep }, dateValue), false);
+  assert.equal(z.f.hasDue.checked, false);
 });

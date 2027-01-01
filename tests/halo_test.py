@@ -20823,6 +20823,8 @@ def calendar_checks(m, results):
               d.querySelector('#mcTaskLists .mc-tl-row[data-list="all"]').click();
               const tree = d.getElementById("calendar-task-tree");
               await bis(() => (tree.mTaskArray || []).some(x => x.title == "Halo Tasten"), "Aufgabe in der Liste", 6000); await ruhig(600);
+              // (Fenster früherer Prüfungen können den Fokus noch halten, dann bewegt Tab hier nichts)
+              w.focus(); await bis(() => Services.focus.activeWindow == w, "Hauptfenster aktiv", 4000);
               tree.view.selection.clearSelection(); tree.focus(); await ruhig(300);
               return { y: String(due.year), m: String(due.month + 1).padStart(2, "0"), d: "15" };""")
             # Aufgabe mit den Pfeiltasten wählen
@@ -39831,7 +39833,6 @@ Neu
           await groesse(1500, 900, 400);
           const c = testCalendar();
           const { CalTodo } = ChromeUtils.importESModule("resource:///modules/CalTodo.sys.mjs");
-          const { cal } = ChromeUtils.importESModule("resource:///modules/calendar/calUtils.sys.mjs");
           const zeit = (y, mo, t) => cal.dtz.jsDateToDateTime(new Date(y, mo, t, 12, 30), cal.dtz.defaultTimezone);
           const y = new Date().getFullYear(), saved = [];
           for (const [titel, pct, note] of [["Halo Datum offen", 0, true], ["Halo Datum halb", 40, false], ["Halo Datum fertig", 100, true]]) {
@@ -40294,7 +40295,7 @@ Neu
             nd.getElementById("mcTaskMore").click();
             const pop = await bis(() => { const p = nd.getElementById("mcTaskMoreMenu"); return p?.state == "open" ? p : null; }, "Menü", 3000);
             const move = [...pop.children].find(x => x.getAttribute("label") == "Move to List");
-            [...move.menupopup.children].find(x => x.getAttribute("label") == "Halo Umzug").doCommand(); pop.hidePopup();
+            [...move.querySelector("menupopup").children].find(x => x.getAttribute("label") == "Halo Umzug").doCommand(); pop.hidePopup();
             for (let i = 0; i < 100 && !(await alle(b)).length; i++) await wait(50);
             await until(() => nw.closed || liste() == "Halo Umzug", 5000); await ruhig(600);
             out.offen = !nw.closed && wins().length == 1;
@@ -42916,7 +42917,7 @@ Neu
             const s = cal.dtz.now(); s.day += i + 1; s.hour = 10; s.minute = 0; s.second = 0; const en = s.clone(); en.hour += 1;
             const e = new CalEvent(); e.title = title; e.calendar = c; e.startDate = s; e.endDate = en; made.push(await c.addItem(e)); }
           const known = new Set(Services.wm.getEnumerator(null)), out = {};
-          const dialog = () => [...Services.wm.getEnumerator(null)].find(x => !known.has(x) && x.location.href.includes("calendar-event-dialog"));
+          const terminFenster = () => [...Services.wm.getEnumerator(null)].find(x => !known.has(x) && x.location.href.includes("calendar-event-dialog"));
           try {
             await toCalendar(); w.switchToView("week"); await ruhig(800);
             const bar = d.querySelector("#unifiedToolbarContent global-search-bar");
@@ -42940,11 +42941,11 @@ Neu
             await press("Escape", w.KeyboardEvent.DOM_VK_ESCAPE); out.escape = state();
             await down(); out.back = state();
             await press("Enter", w.KeyboardEvent.DOM_VK_RETURN);
-            const dw = await until(() => { const x = dialog(); return x?.document.readyState == "complete" && x; }, 8000);
-            const field = await until(() => dw?.document.getElementById("calendar-item-panel-iframe")?.contentDocument?.getElementById("item-title")?.value, 8000);
+            // (Fenster je Abfrage neu suchen: während des Ladens wechselt sein Dokument)
+            const field = await until(() => terminFenster()?.document?.getElementById("calendar-item-panel-iframe")?.contentDocument?.getElementById("item-title")?.value, 8000);
             out.opened = field || null;
           } finally {
-            const dw = dialog(); if (dw) { dw.close(); await until(() => dw.closed, 4000); }
+            const dw = terminFenster(); if (dw) { dw.close(); await until(() => dw.closed, 4000); }
             w.focus();
             const bar = d.querySelector("#unifiedToolbarContent global-search-bar");
             bar?.dispatchEvent(new CustomEvent("autocomplete", { detail: "", cancelable: true }));

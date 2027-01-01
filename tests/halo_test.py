@@ -39737,6 +39737,52 @@ Neu
         return ok, f"{res}"
     check("Aufgaben: Aufgabe in eigenem Fenster (Doppelklick, Enter, ⌘O, Edit Task) mit derselben Ansicht wie die Detailspalte, oben Complete und „…“ (macOS in der Zeile der Fensterknöpfe, ohne Titelleiste), Bearbeiten, zweites Öffnen holt es nach vorn, Löschen schließt es", task_window, results)
 
+    def task_window_move():
+        # Aufgabe im eigenen Fenster, „…“ › Move to List: das Fenster bleibt offen, „List“ nennt die neue Liste und eine
+        # danach geänderte Titelzeile landet dort
+        res = m.js(CAL_CHECK_JS + r"""
+          await groesse(1500, 900, 400);
+          const { CalTodo } = ChromeUtils.importESModule("resource:///modules/CalTodo.sys.mjs");
+          const a = testCalendar();
+          const b = cal.manager.createCalendar("memory", Services.io.newURI("moz-memory-calendar://")); b.name = "Halo Umzug"; cal.manager.registerCalendar(b);
+          const wins = () => [...Services.wm.getEnumerator(null)].filter(x => x.document?.documentElement?.hasAttribute("mc-task-window"));
+          const alle = async c => (await c.getItemsAsArray(Ci.calICalendar.ITEM_FILTER_ALL_ITEMS, 0, null, null)).filter(i => i.title?.startsWith("Halo Umzug")).map(i => i.title);
+          const out = {};
+          try {
+            tm.openTab("tasks", {}); await ruhig(1000);
+            const t = new CalTodo(); t.title = "Halo Umzug Aufgabe"; t.calendar = a;
+            const saved = await a.addItem(t);
+            w.modifyEventWithDialog(saved, true);
+            const nw = await bis(() => wins()[0], "Aufgabenfenster", 6000), nd = nw.document;
+            const liste = () => nd.querySelector('#mcTaskInfo .mc-ti-row[data-icon="list"] .mc-ti-value')?.textContent.trim();
+            await bis(() => liste() && nd.getElementById("calendar-task-details-title")?.textContent, "Ansicht gefüllt", 6000); await ruhig(600);
+            nd.getElementById("mcTaskMore").click();
+            const pop = await bis(() => { const p = nd.getElementById("mcTaskMoreMenu"); return p?.state == "open" ? p : null; }, "Menü", 3000);
+            const move = [...pop.children].find(x => x.getAttribute("label") == "Move to List");
+            [...move.menupopup.children].find(x => x.getAttribute("label") == "Halo Umzug").doCommand(); pop.hidePopup();
+            for (let i = 0; i < 100 && !(await alle(b)).length; i++) await wait(50);
+            await until(() => nw.closed || liste() == "Halo Umzug", 5000); await ruhig(600);
+            out.offen = !nw.closed && wins().length == 1;
+            if (out.offen) {
+              out.liste = liste();
+              nd.getElementById("calendar-task-details-title").click();
+              const inp = await bis(() => nd.querySelector("#calendar-task-details-title input"), "Titelfeld", 3000);
+              inp.value = "Halo Umzug neu"; inp.dispatchEvent(new nw.KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+              for (let i = 0; i < 100 && !(await alle(b)).includes("Halo Umzug neu"); i++) await wait(50);
+              await ruhig(600);
+            }
+            out.alt = await alle(a); out.neu = await alle(b);
+          } finally {
+            for (const x of wins()) x.close();
+            for (const c of [a, b]) for (const i of await c.getItemsAsArray(Ci.calICalendar.ITEM_FILTER_ALL_ITEMS, 0, null, null)) if (i.title?.startsWith("Halo Umzug")) await c.deleteItem(i);
+            cal.manager.unregisterCalendar(b);
+            for (const t of [...tm.tabInfo].slice(1)) tm.closeTab(t);
+          }
+          return out;""")
+        ok = res == {"offen": True, "liste": "Halo Umzug", "alt": [], "neu": ["Halo Umzug neu"]}
+        return ok, f"{res}"
+    check("Aufgaben: „Move to List“ im Aufgabenfenster lässt es offen, „List“ nennt die neue Liste, ein neuer Titel landet dort", task_window_move, results)
+
     def task_links():
         # Aufgabenfenster: Klick auf einen Link-Anhang und auf einen Link in der Beschreibung öffnet die Adresse im
         # Standardbrowser (loadURI ohne Herkunft tat nichts). Andere Schemata aus einer Aufgabe gehen nicht diesen Weg

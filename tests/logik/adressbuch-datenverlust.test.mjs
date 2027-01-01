@@ -8,7 +8,6 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import vm from "node:vm";
 import { lade } from "./lader.mjs";
-import { bekannterFehler } from "./bekannt.mjs";
 
 const SRC = readFileSync(new URL("../../extension/api/implementation.js", import.meta.url), "utf8");
 function ausschnitt(von, bis) {
@@ -269,13 +268,43 @@ test("Kontakt löschen: kommt während der Rückfrage noch eine Dublette dazu, b
   assert.equal(a.zeilen(), "a5");
 });
 
-// Ohne Dublette fragt Thunderbird selbst; halo.spaces sammelt die Dubletten dann erst beim Löschen ein
-bekannterFehler("Kontakt löschen: kommt die erste Dublette während Thunderbirds Rückfrage (Abgleich), wird sie ungenannt mitgelöscht", async () => {
+// Ohne Dublette fragt Thunderbird selbst: auch dann gilt beim Löschen, was bei der Rückfrage feststand
+test("Kontakt löschen: kommt die erste Dublette während Thunderbirds Rückfrage (Abgleich), bleibt sie und steht danach da", async () => {
   const a = adressbuch({ Privat: { karten: [ANNA] }, Arbeit: { karten: [] } });
   a.waehrendFrage = () => a.buch("Arbeit").neu(...ANNA2);
   a.waehle("a1");
   await a.loesche();
+  assert.deepEqual(a.fragen.map(f => f.art), ["thunderbird"]);
+  assert.equal(a.uids("Privat"), "");
   assert.equal(a.uids("Arbeit"), "a2", "nie genannte Dublette gelöscht");
+  assert.equal(a.zeilen(), "a2");
+});
+
+test("Kontakt löschen: eine während der Rückfrage dazugekommene vollständigere Fassung wird nicht statt der gewählten gelöscht", async () => {
+  const a = adressbuch({ Privat: { karten: [ANNA2] }, Arbeit: { karten: [] } });
+  a.waehrendFrage = () => a.buch("Arbeit").neu(...ANNA);
+  a.waehle("a2");
+  await a.loesche();
+  assert.equal(a.uids("Privat"), "");
+  assert.equal(a.uids("Arbeit"), "a1");
+  assert.equal(a.zeilen(), "a1");
+});
+
+test("Kontakt löschen: rutscht die Auswahl während der Rückfrage auf eine andere Karte, wird nichts gelöscht; abgebrochen wird danach neu eingeteilt", async () => {
+  const a = adressbuch({ Privat: { karten: [ANNA2] }, Arbeit: { karten: [["a1", "Anna", "andere@x.invalid", { felder: 5 }]] } });
+  assert.equal(a.zeilen().split(" ").sort().join(" "), "a1 a2");
+  a.waehrendFrage = () => a.buch("Arbeit").aendere(...ANNA);
+  a.waehle("a2");
+  await a.loesche();
+  assert.equal(a.uids("Privat"), "a2");
+  assert.equal(a.uids("Arbeit"), "a1");
+  const ab = adressbuch({ Privat: { karten: [ANNA] }, Arbeit: { karten: [] } });
+  ab.antwort = false;
+  ab.waehrendFrage = () => ab.buch("Arbeit").neu(...ANNA2);
+  ab.waehle("a1");
+  await ab.loesche();
+  assert.equal(ab.uids("Privat") + " " + ab.uids("Arbeit"), "a1 a2");
+  assert.equal(ab.zeilen(), "a1", "wieder zusammengeführt");
 });
 
 test("Kontakt löschen: ist die Liste noch nicht neu eingeteilt, bleibt eine inzwischen getrennte Dublette", async () => {
@@ -393,12 +422,15 @@ test("Verteilerliste: Entfernen nimmt den Kontakt nur aus der Liste, im Adressbu
   assert.equal(a.uids("Privat"), "a1 a2 b1");
 });
 
-// Thunderbirds Listen-Verzeichnis (AddrBookMailingList.asDirectory) hat kein hasCard: dupExtras scheitert und übergeht sie
-bekannterFehler("Verteilerliste: die ausgeblendete Dublette wird beim Entfernen nicht genannt und bleibt Mitglied der Liste", async () => {
+// Thunderbirds Listen-Verzeichnis (AddrBookMailingList.asDirectory) hat kein hasCard
+test("Verteilerliste: die ausgeblendete Dublette wird beim Entfernen genannt und mit aus der Liste genommen, im Adressbuch bleibt sie", async () => {
   const a = adressbuch({ Privat: { karten: [ANNA, ANNA2, BEN], listen: { Team: ["a1", "a2", "b1"] } } }, "Privat/Team");
   a.waehle("a1");
   await a.loesche();
   assert.equal(a.uids("Privat/Team"), "b1", "Dublette noch in der Liste");
+  assert.deepEqual(a.fragen.map(f => f.art), ["halo"]);
+  assert.match(a.fragen[0].text, /One duplicate of this selection will also be removed from the list/);
+  assert.equal(a.uids("Privat"), "a1 a2 b1");
 });
 
 test("Verteilerliste: Löschen aus dem Adressbuch nimmt Kontakt und Dublette auch aus der Liste, andere Mitglieder bleiben", async () => {
@@ -463,17 +495,27 @@ test("Archiv: zweiter Lauf lässt vorhandene Kontakte stehen und ergänzt nur ne
 });
 
 // „✓“ heißt im Abschluss: das Archiv übersteht das Entfernen des Kontos
-bekannterFehler("Archiv: seit dem ersten Lauf bearbeitete Kontakte bekommen „✓“, obwohl das Archiv nur die alte Fassung hat", async () => {
-  const neu = { UID: "1", primaryEmail: "neu@x.invalid" };
-  const ziel = [{ UID: "1", primaryEmail: "alt@x.invalid" }];
-  const r = await archiviere([neu], ziel);
-  assert.ok(!r.ok || ziel.some(c => c.primaryEmail == neu.primaryEmail), "✓ trotz alter Fassung");
+test("Archiv: weicht ein vorhandener Kontakt vom Archiv ab, gibt es kein „✓“ und das Archiv bleibt unverändert", async () => {
+  const karte = (...zeilen) => ({ UID: "1", toVCard: () => ["BEGIN:VCARD", "VERSION:4.0", ...zeilen, "END:VCARD"].join("\r\n") });
+  const alt = karte("FN:Anna", "EMAIL:alt@x.invalid", "UID:1");
+  const ziel = [alt];
+  const r = await archiviere([karte("UID:1", "FN:Anna", "EMAIL:neu@x.invalid")], ziel);
+  assert.deepEqual([r.ok, r.reason], [false, "changed"]);
+  assert.ok(ziel.length == 1 && ziel[0] == alt);
+  // gleicher Inhalt: andere Stelle der UID, neuer Zeitstempel und umbrochene Zeile zählen nicht
+  const gleich = await archiviere([karte("UID:1", "REV:20270101T000000Z", "FN:An\r\n na", "EMAIL:alt@x.invalid")], ziel);
+  assert.equal(gleich.ok, true);
+  // andere bevorzugte Adresse (Reihenfolge) und nicht vergleichbare Karte: kein „✓“
+  const zwei = [karte("EMAIL:a@x.invalid", "EMAIL:b@x.invalid")];
+  assert.equal((await archiviere([karte("EMAIL:b@x.invalid", "EMAIL:a@x.invalid")], zwei)).reason, "changed");
+  assert.equal((await archiviere([{ UID: "1", toVCard() { throw new Error("kaputt"); } }], ziel)).reason, "changed");
 });
 
-bekannterFehler("Archiv: Verteilerlisten fehlen im Archiv, das Adressbuch bekommt trotzdem „✓“", async () => {
+test("Archiv: Verteilerlisten werden nicht kopiert, das Adressbuch bekommt dann kein „✓“, die Kontakte sind da", async () => {
   const ziel = [];
   const r = await archiviere([{ UID: "1" }, { UID: "l", isMailList: true }], ziel);
-  assert.ok(!r.ok || ziel.some(c => c.UID == "l"), "✓ ohne die Liste");
+  assert.deepEqual([r.ok, r.reason], [false, "lists"]);
+  assert.deepEqual(j(ziel), [{ UID: "1" }]);
 });
 
 test("PST: zweiter Import überschreibt bearbeitete Kontakte nicht, ein Fehler hält die übrigen nicht auf", async () => {

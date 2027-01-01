@@ -2094,7 +2094,8 @@ const ArchiveAccount = {
   },
   // Urteil je Ordner: „✓“ (ok) nur, wenn alles bestätigt ist; sonst genau ein Grund, der erste in dieser Reihenfolge.
   // f: readable (Liste lesbar), refreshed ("yes" | "no" | "offline" | "unsupported" | "unconfirmed"), server (Zahl am Server oder null),
-  // source (lokale Liste), archived (davon im Archiv), partial, short, copyFailed, stopped; absent: meldet der Server mehr
+  // source (lokale Liste), archived (davon im Archiv), partial, short, copyFailed, stopped; nur bei Kontakten changed (im
+  // Archiv mit anderem Inhalt) und lists (Verteilerlisten, die nicht kopiert werden); absent: meldet der Server mehr
   // Mails als lokal, die Zahl der dort nicht gelöschten, die lokal fehlen (absentCount). 0: alle übrigen sind am Server nur
   // als gelöscht markiert; ohne sichere Zahl (null oder nicht angegeben) bleibt es bei „count-mismatch“
   verdict(f) {
@@ -2105,6 +2106,8 @@ const ArchiveAccount = {
       : f.partial > 0 ? "partial"
       : f.archived < f.source ? "missing"
       : f.short > 0 ? "short"
+      : f.changed > 0 ? "changed"
+      : f.lists > 0 ? "lists"
       : f.stopped ? "stopped"
       : null;
     return { ok: !reason, reason };
@@ -2123,6 +2126,8 @@ const ArchiveAccount = {
       "missing": "not all in the archive",
       "partial": "incomplete messages",
       "short": "truncated copies",
+      "changed": "contacts differ from the archive",
+      "lists": "mailing lists not copied",
       "stopped": "stopped",
     }[reason] || "not copied");
   },
@@ -2283,6 +2288,28 @@ const ArchiveAccount = {
       return null;
     }
   },
+  // Inhalt einer Karte zum Vergleich von Quelle und Archiv: Zeilen der vCard ohne UID, REV und PRODID, nach Feldnamen
+  // geordnet (beim Speichern rückt die UID ans Ende; gleichnamige Felder behalten ihre Reihenfolge, die erste E-Mail ist
+  // die bevorzugte). null, wenn die Karte keine vCard hat
+  cardText(card) {
+    const name = line => /^[^:;]*/.exec(line)[0].toUpperCase();
+    const lines = card.toVCard?.().replace(/\r?\n[ \t]/g, "").split(/\r?\n/).filter(l => l && !/^(UID|REV|PRODID)$/.test(name(l)));
+    return lines ? lines.sort((a, b) => name(a) < name(b) ? -1 : name(a) > name(b) ? 1 : 0).join("\n") : null;
+  },
+  // Zahl der Karten, die das Archiv mit anderem Inhalt hat (seit dem letzten Lauf hier oder dort bearbeitet). Nicht
+  // vergleichbare zählen mit; überschrieben wird nichts
+  changedCards(source, dest) {
+    const byUid = new Map(dest.map(c => [c.UID, c]));
+    return source.filter(c => {
+      const other = byUid.get(c.UID);
+      try {
+        return !!other && this.cardText(c) !== this.cardText(other);
+      } catch (e) {
+        log("archive compare card", e);
+        return true;
+      }
+    }).length;
+  },
   // strict: ein nicht lesbarer Kalender (z. B. CalDAV-Server nicht erreichbar)
   // ist ein Fehler, keine leere Quelle – sonst zeigte er „0 ✓“
   async events(calendar, strict = false) {
@@ -2327,7 +2354,7 @@ const ArchiveAccount = {
         return;
       }
       progress(x, { state: "busy", copied: 0 });
-      let total = 0, copied = 0, failed = false, archived = 0, read = false;
+      let total = 0, copied = 0, failed = false, archived = 0, read = false, changed = 0, lists = 0;
       try {
         if (x.kind == "contacts") {
           book ||= this.targetBook(server);
@@ -2337,6 +2364,9 @@ const ArchiveAccount = {
             total = src.length;
             read = true;
             const { fresh } = this.newOnly(src, have, c => c.UID);
+            // schon Vorhandenes bleibt, wie es ist; weicht es ab oder fehlen Verteilerlisten, gibt es kein „✓“
+            changed = this.changedCards(src, have);
+            lists = x.source.childCards.filter(c => c.isMailList).length;
             for (const card of fresh) {
               book.addCard(card);
               copied++;
@@ -2366,7 +2396,7 @@ const ArchiveAccount = {
       }
       // (Kontakte und Termine kommen aus Thunderbirds lokalem Stand; ein Abruf vom Server gehört nicht zu diesem Lauf)
       const v = this.verdict({ readable: read, refreshed: "yes", server: null, source: total, archived, partial: 0, short: 0,
-        copyFailed: failed, stopped: job.stop });
+        changed, lists, copyFailed: failed, stopped: job.stop });
       job.results.push({ name: x.name, URI: x.URI, ok: v.ok, reason: v.reason });
       v.ok || job.failed.push(x.name);
       progress(x, { state: v.ok ? "done" : job.stop ? "stopped" : "failed", copied, total, archived, ok: v.ok, reason: v.reason });

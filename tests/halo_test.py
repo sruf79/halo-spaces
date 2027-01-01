@@ -39708,7 +39708,7 @@ Neu
             const card = id => ad.querySelector(`addon-card[addon-id="${id}"]`);
             const preview = id => card(id).querySelector("theme-preview");
             const state = () => [...ad.querySelectorAll("addon-list addon-card")].filter(c => R(c).height).map(c => {
-              const p = c.querySelector("theme-preview"), pic = p.querySelector("img") || p.querySelector(".mc-theme-blank"), n = c.querySelector(".addon-name");
+              const p = c.querySelector("theme-preview"), pic = p.querySelector("img:not([hidden])") || p.querySelector(".mc-theme-blank"), n = c.querySelector(".addon-name");
               const b = R(p), nb = R(n), ps = cs(p);
               return { id: c.getAttribute("addon-id"), x: b.left, y: b.top, w: Math.round(R(pic).width), h: Math.round(R(pic).height),
                        ring: ps.outlineStyle == "solid" ? [parseFloat(ps.outlineWidth), parseFloat(ps.outlineOffset)] : null,

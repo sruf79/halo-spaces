@@ -6084,6 +6084,8 @@ addon-list[mc-tiles] addon-card > .addon.card {
   position: relative !important;
   overflow: visible !important;
   margin: 0 !important;
+  /* ESR 153: die Karte ist ein div mit eigenem Innenabstand */
+  padding: 0 !important;
   background: transparent !important;
   box-shadow: none !important;
   --card-padding: 0px !important;
@@ -6131,13 +6133,28 @@ addon-list[mc-tiles] .mc-theme-blank {
   box-shadow: var(--mt-pict-edge) !important;
 }
 
+/* ESR 153: der Rahmen ums Bild ist unserer (themeTile), der Abstand zum Namen kommt sonst von der moz-card */
+addon-list[mc-tiles] theme-preview[mc-own] {
+  margin-bottom: 8px !important;
+}
+
 addon-list[mc-tiles] .mc-theme-blank {
+  /* dieselbe feine Kante wie die Vorschaubilder */
+  --mt-pict-edge: 0 0 0 .5px rgba(0, 0, 0, .18), 0 1px 2px rgba(0, 0, 0, .08);
   background: linear-gradient(var(--mc-frame, var(--mt-control)) 0 18px,
     var(--mc-toolbar, color-mix(in srgb, var(--mt-text) 3.5%, var(--mt-window))) 18px);
 }
 
-addon-list[mc-tiles] theme-preview:has(img) > .mc-theme-blank {
-  display: none;
+@media (prefers-color-scheme: dark) {
+  addon-list[mc-tiles] .mc-theme-blank {
+    --mt-pict-edge: 0 0 0 .5px rgba(255, 255, 255, .18);
+  }
+}
+
+/* ohne Vorschaubild versteckt ESR 153 das img nur mit hidden – display oben höbe das auf */
+addon-list[mc-tiles] addon-card .card-heading-image[hidden],
+addon-list[mc-tiles] theme-preview:has(img:not([hidden])) > .mc-theme-blank {
+  display: none !important;
 }
 
 addon-list[mc-tiles] .addon-card-collapsed {
@@ -6196,8 +6213,7 @@ addon-list[mc-tiles][mc-touch] addon-card .more-options-button,
 /* Vorschau der Themes wie die Bilder der Darstellung in den Einstellungen:
    abgerundetes Bild (8 px) mit feiner Kante, 12 px eingerückt in der Karte
    statt randlos mit Strich darunter (Seltene Symbole Teil 2, 15.11.2026) */
-addon-card .card-heading-image,
-addon-list[mc-tiles] .mc-theme-blank {
+addon-card .card-heading-image {
   --mt-pict-edge: 0 0 0 .5px rgba(0, 0, 0, .18), 0 1px 2px rgba(0, 0, 0, .08);
   margin: 12px 12px 0 !important;
   border: none !important;
@@ -6206,8 +6222,7 @@ addon-list[mc-tiles] .mc-theme-blank {
 }
 
 @media (prefers-color-scheme: dark) {
-  addon-card .card-heading-image,
-  addon-list[mc-tiles] .mc-theme-blank {
+  addon-card .card-heading-image {
     --mt-pict-edge: 0 0 0 .5px rgba(255, 255, 255, .18);
   }
 }

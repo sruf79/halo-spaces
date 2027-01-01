@@ -4196,6 +4196,9 @@ findbar .findbar-closebutton[data-mc-label] > .toolbarbutton-icon {
 /* jedes Teilstück der Kapsel: Fläche und Trennstrich links (wie die Toolbar) */
 :root[mc-standalone] #header-view-toolbar > :is(toolbarbutton, toolbaritem, button):not([hidden]) {
   display: flex !important;
+  /* nie gestaucht: was nicht passt, weicht als ganze Gruppe ins „»“ (hookHeaderOverflow misst den Überlauf; bis zur
+     Mindestbreite geschrumpfte Stücke liefen nicht über und blieben gequetscht stehen) */
+  flex-shrink: 0 !important;
   align-items: center !important;
   height: var(--mt-cap-h, 38px) !important;
   min-height: var(--mt-cap-h, 38px) !important;

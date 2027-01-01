@@ -24,7 +24,7 @@ const teile = (s, trenner) => {
   return [...out, jetzt].map(t => t.trim()).filter(Boolean);
 };
 
-// ein Glied ohne Leerzeichen: tag, #id, .klasse, [attr], [attr="wert"] (auch ^= $= ~= *=), :scope, :not(), :is()
+// ein Glied ohne Leerzeichen: tag, #id, .klasse, [attr], [attr="wert"] (auch ^= $= ~= *=), :scope, :checked, :not(), :is()
 function passtGlied(el, glied, scope) {
   let rest = glied;
   while (rest) {
@@ -43,6 +43,8 @@ function passtGlied(el, glied, scope) {
       if (!ok) return false;
     } else if ((m = /^:scope/.exec(rest))) {
       if (el != scope) return false;
+    } else if ((m = /^:checked/.exec(rest))) {
+      if (!el.checked) return false;
     } else if ((m = /^:(not|is)\(/.exec(rest))) {
       let ende = m[0].length, tiefe = 1;
       for (; tiefe; ende++) {
@@ -111,6 +113,7 @@ class Knoten extends Ziel {
   get childElementCount() { return this.children.length; }
   get firstChild() { return this.childNodes[0] || null; }
   get firstElementChild() { return this.children[0] || null; }
+  get lastElementChild() { return this.children.at(-1) || null; }
   #nachbar(liste, d) { return liste?.[liste.indexOf(this) + d] || null; }
   get nextSibling() { return this.#nachbar(this.parentNode?.childNodes, 1); }
   get previousSibling() { return this.#nachbar(this.parentNode?.childNodes, -1); }
@@ -247,6 +250,7 @@ export function fenster(mehr = {}) {
   Object.assign(win, {
     document: doc, closed: false, MutationObserver: Beobachter, ResizeObserver: Beobachter,
     setTimeout: (fn, ms = 0) => (uhren.set(++nr, { fn, um: jetzt + ms }), nr), clearTimeout: id => uhren.delete(id),
+    jetzt: () => jetzt,
     wartend: () => [...uhren.values()].map(u => u.um - jetzt),
     weiter(ms) {
       const ende = jetzt + ms;

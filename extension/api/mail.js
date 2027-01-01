@@ -946,7 +946,7 @@ const SendLater = {
       if (plan && !win.__mcScheduling) {
         win.__mcPlan = null;
         if (plan.job) {
-          this.dropJob(plan.job).catch(e => log("send later cleanup error", e));
+          this.dropReplaced(plan.job).catch(e => log("send later cleanup error", e));
         }
       }
     };
@@ -959,6 +959,11 @@ const SendLater = {
     };
     win.addEventListener("aftersend", onSent);
     win.addEventListener("unload", onUnload);
+    if (job && job.at <= Date.now()) {
+      // liegt sie durch einen früheren Versuch schon im Postausgang, ginge sie während des Bearbeitens hinaus. Bleibt
+      // der Entwurf unverändert, legt die nächste Runde nach dem Schließen sie wieder ab
+      this.takeBack(job).catch(e => log("send later recall error", e));
+    }
     cleanups?.add(() => {
       win.removeEventListener("aftersend", onSent);
       win.removeEventListener("unload", onUnload);
@@ -974,7 +979,9 @@ const SendLater = {
   },
   // jedes Speichern und Senden im Fenster einer geplanten Mail (an Stelle von Thunderbirds GenericSendMessage)
   async onSaveOrSend(win, msgType, original) {
-    await win.__mcTemplateSaving; // (sonst träfe es die eben gesicherte Vorlage statt des geplanten Entwurfs)
+    if (win.__mcTemplateSaving) {
+      await win.__mcTemplateSaving; // (sonst träfe es die eben gesicherte Vorlage statt des geplanten Entwurfs)
+    }
     const plan = win.__mcPlan;
     if (!plan || win.__mcScheduling) {
       return original(msgType);
@@ -1176,7 +1183,7 @@ const SendLater = {
       win.__mcPlan = null;
       win.gMsgCompose.compFields.deleteHeader("X-Halo-Scheduled");
       if (plan.job) {
-        await this.dropJob(plan.job);
+        await this.dropReplaced(plan.job);
       }
       win.gCloseWindowAfterSave = true;
       await win.GenericSendMessage(Ci.nsIMsgCompDeliverMode.AutoSaveAsDraft);
@@ -1458,6 +1465,9 @@ const SendLater = {
   // Planen; true nur, wenn fertige Mail und Entwurf nachweislich abgelegt sind. Sonst bleibt das Fenster mit
   // allem Geschriebenen offen
   async schedule(win, when) {
+    if (win.__mcTemplateSaving) {
+      await win.__mcTemplateSaving; // (wie in onSaveOrSend)
+    }
     if (win.__mcScheduling) {
       return false;
     }
@@ -1650,7 +1660,7 @@ const SendLater = {
         // bleibt die Datei; die Runde „es gibt nur noch die Datei“ rettet sie später)
         await this.rescue(job);
       } else if (drop) {
-        await this.dropJob(drop);
+        await (done ? this.dropReplaced(drop) : this.dropJob(drop));
       }
     } catch (e) {
       log("send later cleanup error", e);
@@ -2201,11 +2211,25 @@ const SendLater = {
     try {
       const raw = await this.readJob(job);
       id = raw === null ? id : bareMessageId(this.rawId(raw));
+      if (id) {
+        this.plannedIds.set(job.id, id);
+      }
     } catch (e) {
       log("send later job not readable", e);
     }
     const outbox = id && this.outbox();
     return outbox ? this.recall(`<${id}>`, outbox, job) : this.wasSent(id) || null;
+  },
+  // Auftrag durch Senden, Speichern oder Neuplanen im Fenster abgelöst: liegt die bisherige Fassung durch einen früheren
+  // Versuch noch im Postausgang, auch dort heraus. Gelingt es nicht gleich, nimmt clearCopies sie später heraus (Merker)
+  async dropReplaced(job) {
+    const open = await this.takeBack(job) === undefined;
+    const id = open && this.plannedIds.get(job.id);
+    await this.dropJob(job);
+    if (id) {
+      this.copiesCleared = false;
+      await this.saveJob(sendLaterCopyMarker(Services.uuid.generateUUID().toString().slice(1, -1), job.at, id));
+    }
   },
   // nur das eigene Merkmal
   unmarkOwn(hdr, job) {
@@ -2353,7 +2377,8 @@ const SendLater = {
       return false;
     }
     if (raw === null) {
-      return null;
+      // (geändert: die alte Fassung auch aus dem Postausgang; noch offen: die nächste Runde)
+      return job.stale && await this.takeBack(job) === undefined ? undefined : null;
     }
     if (late || job.held) {
       return this.recall(this.rawId(raw), outbox, job);
@@ -2519,9 +2544,10 @@ const SendLater = {
   hookOutbox(win, restorers) {
     const original = win.SendUnsentMessages;
     const offline = win.MailOfflineMgr;
-    if (typeof original != "function" || original.__mcSendLater) {
+    if (typeof original != "function" || win.__mcSendByHand) {
       return;
     }
+    win.__mcSendByHand = true;
     const send = () => {
       if (!this.sentBefore().length) {
         original.call(win);
@@ -2529,7 +2555,6 @@ const SendLater = {
       }
       this.sendByHand(() => original.call(win)).catch(e => log("send later outbox error", e));
     };
-    send.__mcSendLater = true;
     win.SendUnsentMessages = send;
     const manager = offline?.offlineManager;
     const wrapped = manager && new Proxy({}, {
@@ -2551,6 +2576,7 @@ const SendLater = {
       offline.offlineManager = wrapped;
     }
     restorers.push(() => {
+      delete win.__mcSendByHand;
       if (win.SendUnsentMessages === send) {
         win.SendUnsentMessages = original;
       }
@@ -2797,6 +2823,14 @@ const SendLater = {
     // Entwürfen der Lokalen Ordner (rescue) kann unter derselben Message-ID ein älterer Text liegen, die fertige
     // Fassung darf dann nicht verloren gehen
     const id = mid.replace(/^<|>$/g, "");
+    // (von takeBack nur zurückgehalten, weil nicht zu löschen, und jetzt doch wieder fällig: genau diese freigeben)
+    const own = !other && job && id && outbox.getFlag(Ci.nsMsgFolderFlags.Queue) &&
+      [...(outbox.msgDatabase?.enumerateMessages() || [])].find(h => h.messageId == id && h.getStringProperty("haloRecall") == "1" && !h.getStringProperty("haloSent"));
+    if (own) {
+      own.setStringProperty("haloRecall", "");
+      own.andFlags(~Ci.nsMsgMessageFlags.Queued >>> 0);
+      return tag();
+    }
     if (!other && id && outbox.getFlag(Ci.nsMsgFolderFlags.Queue) &&
         [...(outbox.msgDatabase?.enumerateMessages() || [])].some(h => h.messageId == id && !(h.flags & Ci.nsMsgMessageFlags.Queued))) {
       log("send later already in target", id);

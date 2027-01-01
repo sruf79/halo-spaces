@@ -749,3 +749,7 @@ Herkunft: Maintainer 14.12.2026 ca. 11:2x, über den director, Doku-Prüfung 14.
 ## 31.12.2026: Zeitgrenze des Mac-Testlaufs 200 Minuten
 
 - (Maintainer 31.12.2026, ca. 21:15, Gespräch mit dem director; Wortlaut vom director übermittelt): „Ja“ auf die Frage des directors: „Darf neon die Zeitgrenze für den Mac-Testlauf von 160 auf 200 Minuten anheben, zuerst auf dem Sammel-Zweig und mit ihm dann auf main?“ Umgesetzt in `.github/workflows/test.yml`, Job mac; die Grenzen je Schritt und alle Prüfungen bleiben. Anlass: Generalprobe 53000623454 an der Grenze von 160 Minuten abgebrochen.
+
+## 1.1.2027: Vollmacht für neon auf Wort des directors bis Sa 2.1., 21:00
+
+- (Maintainer 1.1.2027, ca. 15:47, direkt in neon): „neon darf von heute, 1.1., bis Samstag, 2.1., 21:00, jeweils nur auf Wort des directors: eigene, hängende oder störende Testläufe abbrechen, hängende Testprozesse beenden, die Schleife stoppen und wieder starten und TESTRUNDE samt letztem Push in lauf-lokal.conf setzen. Prüfungen und Sperren bleiben dabei unverändert, gelöscht wird nichts.“

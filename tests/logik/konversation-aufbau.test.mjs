@@ -153,6 +153,24 @@ test("Konversation: unter einer noch ladenden Karte im Bild gilt keine als geseh
   assert.deepEqual(gelesen(karte(0, 790), karte(900, 1000, { __mcShown: false, __mcFitted: false, __mcLoadStart: jetzt })), [0]);
 });
 
+test("Konversation: jede ladende Karte merkt ihren Beginn, und nach Ablauf der 5 s wird erneut geprüft, was gesehen ist", () => {
+  const { ConversationCards } = lade();
+  const karte = { getBoundingClientRect: () => ({ top: 0, bottom: 100 }) };
+  const box = { isConnected: true, classList: { contains: () => false }, querySelectorAll: () => [karte],
+    getBoundingClientRect: () => ({ top: 0, bottom: 800 }) };
+  const wecker = [];
+  let geladen = 0, geprueft = 0;
+  const davor = Date.now();
+  ConversationCards.prototype.loadNext.call({ box, wanted: new Set([karte]), win: { setTimeout: (fn, ms) => wecker.push({ fn, ms }) },
+    loaded() {}, loadCard: () => { geladen++; }, scheduleSeen: () => { geprueft++; } });
+  assert.equal(geladen, 1);
+  assert.ok(karte.__mcLoadStart >= davor && karte.__mcLoadStart <= Date.now());
+  // ohne diesen Wecker blieben die Karten unter einer Mail, die nie lädt, bis zum nächsten Scrollen ungelesen
+  assert.equal(geprueft, 0);
+  wecker.filter(w => w.ms > 5000).forEach(w => w.fn());
+  assert.equal(geprueft, 1);
+});
+
 test("Konversation: die in der Liste gewählte Mail wird auch als anderes Objekt erkannt (Ordner und Schlüssel)", () => {
   const { ConversationCards } = lade();
   const kopf = (uri, messageKey) => ({ folder: { URI: uri }, messageKey });

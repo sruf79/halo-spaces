@@ -390,6 +390,10 @@ const UndoSend = {
 // ihn löscht. Jede halbe Minute kommen fällige Mails in den Postausgang,
 // Thunderbird sendet sie dann. Läuft Thunderbird zur Zeit nicht, geht die Mail
 // beim nächsten Start hinaus, immer nur von dem Rechner, der sie geplant hat.
+// Ist sie dann mehr als 24 Stunden überfällig oder wurde halo.spaces seither neu
+// installiert, geht sie nicht mehr von selbst hinaus: der Entwurf bleibt, mit
+// Hinweis. Liegt sie durch einen früheren Versuch schon im Postausgang, kommt sie
+// dort wieder heraus (recall).
 // Zum Bearbeiten geöffnet bleibt eine Mail geplant (SendLater.edit): beim
 // Schließen nach Änderungen wird sie mit derselben Zeit neu gebaut.
 // X-Halo-Send-At tragen nur noch Entwürfe aus früheren Fassungen (ohne Datei,
@@ -399,10 +403,16 @@ const SEND_AT = "x-halo-send-at";
 const SCHEDULED = "x-halo-scheduled";
 // Datei ohne Entwurf (Planung abgesagt): so lange nach der Sendezeit aufheben
 const SEND_LATER_KEEP_MS = 7 * 24 * 60 * 60 * 1000;
+// so lange nach der Sendezeit geht eine geplante Mail noch von selbst hinaus (Rechner aus, kein Netz, halo.spaces
+// abgeschaltet); danach bleibt der Entwurf liegen, mit Hinweis
+const SEND_LATER_MAX_LATE_MS = 24 * 60 * 60 * 1000;
 // Nachweis für Entwürfe aus früheren Fassungen (nur X-Halo-Send-At, kein Auftrag)
 const SEND_PROOF = "extensions.mailcards.sendLaterProof";
 // eben neu installiert: die im Profil liegen gebliebenen Aufträge sind noch zu sperren (loadJobs)
 const SEND_HOLD = "extensions.mailcards.sendLaterHold";
+// Kennungen der Aufträge von vor der Neuinstallation, deren Datei beim Sperren nicht zu lesen war (JSON-Liste): gesperrt
+// wird jeder, sobald er sich lesen lässt
+const SEND_HOLD_LEFT = "extensions.mailcards.sendLaterHoldLeft";
 // Hinweise, die noch nicht gezeigt werden konnten (kein Hauptfenster offen): bleiben bis zum Zeigen im Profil,
 // auch über einen Neustart
 const SEND_NOTICES = "extensions.mailcards.sendLaterNotices";
@@ -636,7 +646,7 @@ const SendLater = {
     if (this.jobs) {
       return this.jobs;
     }
-    const jobs = new Map();
+    const jobs = new Map(), unread = [];
     const dir = PathUtils.parent(this.path("x", "eml"));
     if (await IOUtils.exists(dir)) {
       for (const file of await IOUtils.getChildren(dir)) {
@@ -646,28 +656,46 @@ const SendLater = {
             jobs.set(job.id, job);
           } catch (e) {
             log("send later job error", e);
+            unread.push(file.split(/[\\/]/).pop().slice(0, -5));
           }
         }
       }
     }
-    if (Services.prefs.getBoolPref(SEND_HOLD, false)) {
+    const hold = Services.prefs.getBoolPref(SEND_HOLD, false);
+    const left = this.holdLeft();
+    const old = [...jobs.values()].filter(job => hold || left.has(job.id));
+    if (hold || old.length) {
       // nach einer Neuinstallation geht nichts von früher von selbst hinaus. Erst in den Dateien festhalten, dann die
-      // Einstellung löschen: auch ein Neustart dazwischen hebt die Sperre nicht auf
+      // Einstellungen löschen: auch ein Neustart dazwischen hebt die Sperre nicht auf
+      old.forEach(job => { job.held = true; });
       try {
-        for (const job of jobs.values()) {
-          job.held = true;
+        for (const job of old) {
           const json = this.path(job.id, "json");
           await IOUtils.writeJSON(json, job, { tmpPath: `${json}.tmp`, flush: true });
+          left.delete(job.id);
         }
+        if (hold) {
+          unread.forEach(id => left.add(id));
+        }
+        this.saveHoldLeft(left);
         Services.prefs.setBoolPref(SEND_HOLD, false);
       } catch (e) {
         log("send later hold error", e); // der nächste Start versucht es wieder; in diesem gilt die Sperre schon
-        jobs.forEach(job => { job.held = true; });
       }
     }
     // (zwei gleichzeitige erste Aufrufe: der frühere Stand gilt)
     this.jobs ??= jobs;
     return this.jobs;
+  },
+  holdLeft() {
+    try {
+      return new Set(JSON.parse(Services.prefs.getStringPref(SEND_HOLD_LEFT, "[]")));
+    } catch {
+      return new Set(); // gewollt: kaputt, wie leer
+    }
+  },
+  saveHoldLeft(left) {
+    Services.prefs.setStringPref(SEND_HOLD_LEFT, JSON.stringify([...left]));
   },
   async saveJob(job, raw = null) {
     await this.loadJobs();
@@ -1250,12 +1278,12 @@ const SendLater = {
   // gerade beschäftigt sein). Nachgesehen wird über ihren Schlüssel, nicht über die Message-ID: eine andere Mail mit
   // derselben Message-ID (vom Nutzer selbst abgelegt) bleibt. Endgültig: im Papierkorb läge sonst die fertige Mail
   // samt Blindkopie-Empfängern
-  async dropHdr(hdr) {
+  async dropHdr(hdr, tries = 20) {
     const there = () => {
       const db = hdr.folder?.msgDatabase;
       return !db || db.containsKey(hdr.messageKey);
     };
-    for (let i = 0; i < 20 && there(); i++) {
+    for (let i = 0; i < tries && there(); i++) {
       if (i) {
         await new Promise(r => setTimeout(r, 250));
       }
@@ -1680,6 +1708,8 @@ const SendLater = {
     let proof = null, before = "", ids = null, told = null, altSent = false;
     try {
       await this.clearCopies().catch(e => log("send later copy error", e));
+      // (auch ohne Netz und ohne erreichbaren Entwurfsordner: sonst ginge sie mit dem nächsten Senden hinaus)
+      await this.recallOld().catch(e => log("send later recall error", e));
       if (Services.io.offline || stopped()) {
         return;
       }
@@ -1829,7 +1859,8 @@ const SendLater = {
               }
             }
             const alive = () => !stopped();
-            const result = job ? await this.queueJob(job, outbox, alive) : await this.queueWithoutHeader(hdr, outbox, alive);
+            const late = this.tooLate(job ? job.at : this.scheduledAt(hdr));
+            const result = job ? await this.queueJob(job, outbox, alive, late) : await this.queueWithoutHeader(hdr, outbox, alive, late);
             if (result === null || result) {
               // gleich als erledigt vermerken: scheitert das Löschen unten, ginge die Mail sonst in der nächsten Runde erneut
               this.unmark(hdr);
@@ -1842,7 +1873,7 @@ const SendLater = {
               }
             }
             if (result === null) {
-              // nicht so zu senden, wie sie gedacht war: Entwurf bleibt, einmal Bescheid geben
+              // nicht so zu senden, wie sie gedacht war, oder zu lange überfällig: Entwurf bleibt, einmal Bescheid geben
               this.tell(`stale-${job?.id || hdr.messageId}`, tr("A scheduled message was not sent. It is in Drafts: open it and send it again."));
             } else if (result) {
               done.push(hdr);
@@ -1987,7 +2018,13 @@ const SendLater = {
               if (!job.messageId) {
                 Object.assign(job, { messageId: hdr.messageId, folder: hdr.folder?.URI || "" });
               }
+              const left = this.holdLeft();
+              job.held ||= left.has(id); // von vor der Neuinstallation, beim Sperren nicht zu lesen
               jobs.set(id, job);
+              if (left.delete(id)) {
+                await this.saveJob(job);
+                this.saveHoldLeft(left);
+              }
             }
           }
         } catch (e) {
@@ -1995,6 +2032,8 @@ const SendLater = {
         }
       }
       if (moved) {
+        // (beim Aufruf oben fehlte vielleicht noch der Index des Postausgangs: das Senden nähme sonst alles darin mit)
+        await this.recallOld().catch(e => log("send later recall error", e));
         sendOutboxInBackground();
       }
     } catch (e) {
@@ -2162,16 +2201,23 @@ const SendLater = {
   },
   // geplante Mail dieses Rechners in den Postausgang; null: die fertige Mail fehlt oder ist älter als der Entwurf
   // alive: false, sobald diese Fassung abgebaut ist; dann nichts ablegen (false: Entwurf bleibt)
-  async queueJob(job, outbox, alive = () => true) {
-    const raw = job.stale || job.held ? null : await this.readJob(job);
+  // late: zu lange überfällig, sie geht (wie eine gesperrte) nicht mehr hinaus, Ergebnis von recall()
+  async queueJob(job, outbox, alive = () => true, late = false) {
+    const raw = job.stale ? null : await this.readJob(job);
     if (!alive()) {
       return false;
     }
-    return raw === null ? null : this.queueRaw(this.withDate(raw, job.at), outbox, job);
+    if (raw === null) {
+      return null;
+    }
+    return late || job.held ? this.recall(this.rawId(raw), outbox, job) : this.queueRaw(this.withDate(raw, job.at), outbox, job);
   },
   // Entwurf aus einer früheren Fassung: er selbst geht hinaus, ohne die eigenen Kopfzeilen. null: aus dem Entwurf
-  // allein nicht so zu senden, wie die Mail gedacht war
-  async queueWithoutHeader(hdr, outbox, alive = () => true) {
+  // allein nicht so zu senden, wie die Mail gedacht war; late wie oben
+  async queueWithoutHeader(hdr, outbox, alive = () => true, late = false) {
+    if (late) {
+      return this.recall(`<${hdr.messageId}>`, outbox); // (der Entwurf muss dafür nicht vom Server kommen)
+    }
     const raw = await this.readRaw(hdr);
     if (!alive()) {
       return false;
@@ -2182,6 +2228,69 @@ const SendLater = {
     }
     return this.queueRaw(this.stripHeader(raw), outbox);
   },
+  tooLate(at) {
+    return Date.now() - at > SEND_LATER_MAX_LATE_MS;
+  },
+  // Message-ID eines Rohtexts mit spitzen Klammern, sonst ""
+  rawId(raw) {
+    return /^message-id:\s*(<[^>]*>)/im.exec(this.head(raw))?.[1] || "";
+  },
+  // Message-ID → null: von recall() herausgenommen | true: lag beim laufenden Senden im Postausgang
+  recalled: new Map(),
+  // zum Senden freigegebene Mails im Postausgang; zurückgehaltene („Queued“) hat der Nutzer selbst abgelegt, außer
+  // recall() hat sie zurückgehalten
+  ready(db) {
+    return [...db.enumerateMessages()].filter(h => !(h.flags & Ci.nsMsgMessageFlags.Queued) || h.getStringProperty("haloRecall"));
+  },
+  // Mail, die nicht mehr von selbst hinausgehen darf, aus dem Postausgang nehmen. null: sie liegt nicht (mehr) dort und
+  // ging nicht hinaus; true: sie ist inzwischen gesendet; undefined: noch offen (Senden oder Kopieren läuft, nicht zu
+  // löschen, Index fehlt), die nächste Runde fragt wieder
+  async recall(mid, outbox, job = null) {
+    const id = bareMessageId(mid);
+    const earlier = this.hung.get(`${outbox.URI} ${mid}`);
+    const db = earlier != "wait" && await this.folderDb(outbox, false);
+    if (!db) {
+      return undefined;
+    }
+    const hits = id ? this.ready(db).filter(h => h.messageId == id) : [];
+    if (!hits.length) {
+      // verspätet abgelegt und nicht mehr da: Thunderbird hat sie schon gesendet
+      return this.recalled.has(id) ? this.recalled.get(id) : earlier === true || !!job && earlier === job.id || null;
+    }
+    // (=== true: nur ein echtes Ja)
+    if (Cc["@mozilla.org/messengercompose/sendlater;1"].getService(Ci.nsIMsgSendLater).sendingMessages === true) {
+      // ist sie danach weg, ging sie hinaus. Restrisiko: scheitert dieses Senden und entfernt der Nutzer sie vor der
+      // nächsten Runde selbst aus dem Postausgang, gilt sie trotzdem als gesendet (Entwurf weg, kein Hinweis)
+      this.recalled.set(id, true);
+      return undefined;
+    }
+    this.recalled.set(id, null);
+    let gone = true;
+    for (const h of hits) {
+      if (!(await this.dropHdr(h, 1))) {
+        // Ordner beschäftigt: zurückhalten, damit das Senden im Hintergrund sie bis zur nächsten Runde übergeht
+        h.setStringProperty("haloRecall", "1");
+        h.orFlags(Ci.nsMsgMessageFlags.Queued);
+        gone = false;
+      }
+    }
+    return gone ? null : undefined;
+  },
+  // dasselbe für alle überfälligen und gesperrten Aufträge, unabhängig von ihrem Entwurf
+  async recallOld() {
+    const old = [...(await this.loadJobs()).values()].filter(j => !j.copy && (j.held || this.tooLate(j.at)));
+    const outbox = old.length ? this.outbox() : null;
+    const db = outbox && await this.folderDb(outbox, false);
+    if (!db || !this.ready(db).length) {
+      return;
+    }
+    for (const job of old) {
+      const raw = await this.readJob(job);
+      if (raw !== null) {
+        await this.recall(this.rawId(raw), outbox, job);
+      }
+    }
+  },
   // Rohtext in den Postausgang (wie Thunderbirds Senden im Hintergrund:
   // Umschlag, ohne Flag „Queued“ – das tragen nur mit „Später senden“
   // zurückgehaltene Mails, die liegen bleiben).
@@ -2191,7 +2300,7 @@ const SendLater = {
     if (!/\n\r?\n/.test(raw)) {
       return false; // kein vollständiger Kopfteil gelesen, Entwurf bleibt
     }
-    const mid = /^message-id:\s*(<[^>]*>)/im.exec(this.head(raw))?.[1] || "";
+    const mid = this.rawId(raw);
     const key = `${outbox.URI} ${mid || raw}`;
     const tag = async () => {
       if (job?.origURIs) {

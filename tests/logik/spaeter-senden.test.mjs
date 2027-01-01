@@ -3,7 +3,6 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import vm from "node:vm";
 import { lade } from "./lader.mjs";
-import { bekannterFehler } from "./bekannt.mjs";
 
 // Uhr des Prüflings um ms vorstellen (Date.now im Kontext von mail.js)
 const uhrVor = (context, ms) => {
@@ -1364,7 +1363,7 @@ for (const [was, alt] of [["Auftrag", false], ["Entwurf aus einer früheren Fass
     assert.deepEqual(await ueberfaellig(23.98, alt), [1, 0, 0, 0]);
   });
   for (const stunden of [24.02, 72]) {
-    bekannterFehler(`Später senden: ${was}, ${stunden} Stunden überfällig – nicht gesendet, der Entwurf bleibt, genau ein Hinweis`, async () => {
+    test(`Später senden: ${was}, ${stunden} Stunden überfällig – nicht gesendet, der Entwurf bleibt, genau ein Hinweis`, async () => {
       assert.deepEqual(await ueberfaellig(stunden, alt), [0, 1, 1, 0]);
     });
   }
@@ -1395,14 +1394,14 @@ for (const alt of [false, true]) {
     await w.SendLater.check(true);
     assert.deepEqual(bilanz(w), [1, 0, 0, 0]);
   });
-  bekannterFehler(`Später senden: liegt schon im Postausgang, 72 Stunden überfällig${art} – kommt dort heraus, der Entwurf bleibt, genau ein Hinweis`, async () => {
+  test(`Später senden: liegt schon im Postausgang, 72 Stunden überfällig${art} – kommt dort heraus, der Entwurf bleibt, genau ein Hinweis`, async () => {
     const w = await imPostausgang(72, alt);
     const fremd = w.postausgang.lege("fremd@x", FERTIG);
     await w.SendLater.check(true);
     await w.SendLater.check(true);
     assert.deepEqual([w.postausgang.mails, ...bilanz(w).slice(1)], [[fremd], 1, 1, 0]);
   });
-  bekannterFehler(`Später senden: überfällige Mail im Postausgang, Thunderbird sendet ihn gerade${art} – nichts anfassen; gesendet: Entwurf weg ohne Hinweis, gescheitert: heraus, Entwurf bleibt mit Hinweis`, async () => {
+  test(`Später senden: überfällige Mail im Postausgang, Thunderbird sendet ihn gerade${art} – nichts anfassen; gesendet: Entwurf weg ohne Hinweis, gescheitert: heraus, Entwurf bleibt mit Hinweis`, async () => {
     for (const gesendet of [true, false]) {
       const w = await imPostausgang(72, alt);
       w.dienst.laeuft = true;
@@ -1419,7 +1418,7 @@ for (const alt of [false, true]) {
   });
 }
 
-bekannterFehler("Später senden: überfällige Mail im Postausgang gerade nicht zu löschen – sie wird zurückgehalten, die nächste Runde nimmt sie heraus, dann erst der Hinweis", async () => {
+test("Später senden: überfällige Mail im Postausgang gerade nicht zu löschen – sie wird zurückgehalten, die nächste Runde nimmt sie heraus, dann erst der Hinweis", async () => {
   const w = await imPostausgang(72);
   const loesche = w.postausgang.deleteMessages;
   w.postausgang.deleteMessages = () => {};
@@ -1431,7 +1430,7 @@ bekannterFehler("Später senden: überfällige Mail im Postausgang gerade nicht 
   assert.deepEqual(bilanz(w), [0, 1, 1, 0]);
 });
 
-bekannterFehler("Später senden: überfällige Mail im Postausgang, Server der Entwürfe nicht erreichbar oder kein Netz – sie kommt trotzdem sofort heraus; der Hinweis folgt mit frischem Stand", async () => {
+test("Später senden: überfällige Mail im Postausgang, Server der Entwürfe nicht erreichbar oder kein Netz – sie kommt trotzdem sofort heraus; der Hinweis folgt mit frischem Stand", async () => {
   for (const netz of [true, false]) {
     const w = await imPostausgang(72);
     w.entwuerfe.server.type = "imap";
@@ -1445,6 +1444,51 @@ bekannterFehler("Später senden: überfällige Mail im Postausgang, Server der E
     await w.SendLater.check(true);
     assert.deepEqual(bilanz(w), [0, 1, 1, 0]);
   }
+});
+
+test("Später senden: Index des Postausgangs fehlt zu Beginn der Runde, eine überfällige Mail liegt darin, ihr Server ist nicht erreichbar – eine andere fällige Mail geht allein hinaus", async () => {
+  const w = await imPostausgang(72);
+  w.entwuerfe.server.type = "imap";
+  let erreichbar = false;
+  w.SendLater.refresh = async f => f != w.entwuerfe || erreichbar;
+  // zweite Mail, eben fällig, Entwurf in einem lokalen Ordner
+  const at = Date.now() - 1000;
+  const { messageKey: key } = w.lokal.lege("b@x", "Entwurf", { "x-halo-scheduled": `${at} plan-b` });
+  await w.SendLater.saveJob({ ...w.job, id: "plan-b", at, messageId: "b@x", folder: "lokal", key }, FERTIG.replace("fertig@x", "b-fertig@x"));
+  w.context.MailServices.folderLookup.getFolderForURL = u => ({ entwuerfe: w.entwuerfe, lokal: w.lokal })[u] || null;
+  // Index erst lesbar, wenn die Runde nach den Entwurfsordnern fragt (bis dahin baut Thunderbird ihn auf)
+  const index = w.postausgang.msgDatabase;
+  let lesbar = false, vergeblich = 0;
+  Object.defineProperty(w.postausgang, "msgDatabase", { get() {
+    if (!lesbar) {
+      vergeblich++;
+      throw new Error("NS_MSG_ERROR_FOLDER_SUMMARY_MISSING");
+    }
+    return index;
+  } });
+  w.SendLater.draftFolders = async () => {
+    lesbar = true;
+    return [w.entwuerfe, w.lokal];
+  };
+  w.SendLater.queueRaw = async (raw, ziel) => !!ziel.lege(w.SendLater.rawId(raw).slice(1, -1), raw);
+  // Thunderbird sendet im Hintergrund alles im Postausgang außer Zurückgehaltenem
+  const raus = [];
+  w.context.MailServices.accounts.localFoldersServer = { rootFolder: { getFolderWithFlags: () => w.postausgang } };
+  w.context.Ci.nsMsgFolderFlags.Queue = 0x800;
+  w.dienst.QueryInterface = () => ({ onMessageAdded: ordner => {
+    for (const h of ordner.mails.filter(m => !(m.flags & 0x800))) {
+      raus.push(h.messageId);
+      ordner.mails.splice(ordner.mails.indexOf(h), 1);
+    }
+  } });
+  await w.SendLater.check(true);
+  assert.ok(vergeblich > 0);
+  assert.deepEqual([raus, w.lokal.mails.length, ...bilanz(w)], [["b-fertig@x"], 0, 0, 1, 0, 1]);
+  // Server wieder da: ein Hinweis, der Entwurf bleibt
+  erreichbar = true;
+  await w.SendLater.check(true);
+  await w.SendLater.check(true);
+  assert.deepEqual([raus, ...bilanz(w)], [["b-fertig@x"], 0, 1, 1, 0]);
 });
 
 // Entfernt und neu installiert: Ablage und Entwürfe liegen noch im Profil
@@ -1469,7 +1513,7 @@ for (const [fall, vorher] of [["überfällig", STUNDE], ["Sendezeit noch nicht d
   });
 }
 
-bekannterFehler("Später senden: nach der Neuinstallation liegt ein alter Auftrag schon im Postausgang – kommt heraus, Entwurf bleibt, ein Hinweis", async () => {
+test("Später senden: nach der Neuinstallation liegt ein alter Auftrag schon im Postausgang – kommt heraus, Entwurf bleibt, ein Hinweis", async () => {
   const w = await imPostausgang(1);
   await w.SendLater.saveJob(w.job);
   await neuInstalliert(w, "ADDON_INSTALL");
@@ -1481,7 +1525,7 @@ bekannterFehler("Später senden: nach der Neuinstallation liegt ein alter Auftra
 // Auftragsdatei beim Sperren nach der Neuinstallation nicht lesbar: nachgelesen wird sie in derselben Sitzung oder erst
 // nach einem Neustart, gesperrt ist der Auftrag in beiden Fällen; neu Geplantes nicht
 for (const neustart of [false, true]) {
-  bekannterFehler(`Später senden: Auftragsdatei nach der Neuinstallation erst nicht lesbar, ${neustart ? "nach einem Neustart" : "in der nächsten Runde"} wieder – geht nie hinaus, Entwurf bleibt, ein Hinweis; neu Geplantes geht hinaus`, async () => {
+  test(`Später senden: Auftragsdatei nach der Neuinstallation erst nicht lesbar, ${neustart ? "nach einem Neustart" : "in der nächsten Runde"} wieder – geht nie hinaus, Entwurf bleibt, ein Hinweis; neu Geplantes geht hinaus`, async () => {
     const w = await geplant({}, STUNDE);
     const id = "0123abcd-0123-4abc-8def-0123456789ab", ablage = "/p/halo-spaces/send-later/";
     w.dateien.set(`${ablage}${id}.json`, JSON.stringify({ ...w.job, id }));

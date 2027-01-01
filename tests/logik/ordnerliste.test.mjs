@@ -2,6 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { lade } from "./lader.mjs";
+import { bekannterFehler } from "./bekannt.mjs";
 
 test("Gmail: leere Notizen-Ablage ohne Unterordner bleibt ausgeblendet", () => {
   const { gmailFolderHidden } = lade();
@@ -365,4 +366,36 @@ test("Ordnerliste: Zahl am zugeklappten Konto zählt alle Ordner samt Unterordne
   assert.equal(accountUnread(wurzel(ordner(2, 0, [ordner(1, 0, [ordner(4)])]), ordner(3))), 10);
   assert.equal(accountUnread(wurzel(ordner(2), ordner(5, F.Trash, [ordner(7)]), ordner(6, F.Junk), ordner(8, F.Virtual))), 2);
   assert.equal(accountUnread(wurzel(ordner(-1), ordner(2))), 2); // unbekannt (-1) zieht nichts ab
+});
+
+// Gmail-Konto: jedes Label liegt als eigener Ordner vor, jede Mail zusätzlich in „[Gmail]/All Mail“ (Archivmerkmal).
+// notizen = Ungelesene, die Thunderbird für „Notes“ kennt (0, solange gmailNotesFetch das Label nicht geholt hat)
+const kontozahl = ({ host = "imap.gmail.com", notizen = 0, alle = 4 } = {}) => {
+  const { accountUnread, context } = lade();
+  const F = { Trash: 0x100, Archive: 0x4000, Junk: 0x40000000, Virtual: 0x20 };
+  Object.assign(context.Ci.nsMsgFolderFlags, F);
+  const ordner = (name, ungelesen, flags = 0, subFolders = []) => {
+    const o = { name, flags, subFolders, parent: null, isServer: false, URI: `imap://a%40b.c@${host}/${name}`,
+      getFlag: f => (flags & f) != 0, getNumUnread: () => ungelesen };
+    subFolders.forEach(u => (u.parent = o));
+    return o;
+  };
+  const wurzel = ordner("", 0, 0, [
+    ordner("INBOX", 3), ordner("Projekte", 1), ordner("Notes", notizen),
+    ordner("[Gmail]", 0, 0, [ordner("All Mail", alle, F.Archive), ordner("Important", 2), ordner("Spam", 7, F.Junk), ordner("Trash", 5, F.Trash)]),
+  ]);
+  wurzel.isServer = true;
+  return accountUnread(wurzel);
+};
+
+bekannterFehler("Gmail: Zahl am zugeklappten Konto zählt jede Mail einmal, nicht je Label und nochmals in „All Mail“", () => {
+  assert.equal(kontozahl(), 4); // heute 10 = 3 + 1 + 4 + 2
+});
+
+bekannterFehler("Gmail: geholte „Notes“ erhöhen die Zahl am zugeklappten Konto nicht, ihre Mails stehen schon in „All Mail“", () => {
+  assert.equal(kontozahl({ notizen: 1 }), kontozahl({ notizen: 0 })); // heute 11 statt 10
+});
+
+test("Ordnerliste: ohne Gmail zählt ein Archivordner am zugeklappten Konto mit, auch unter einem Ordner „[Gmail]“", () => {
+  assert.equal(kontozahl({ host: "imap.example.org", notizen: 1 }), 11);
 });

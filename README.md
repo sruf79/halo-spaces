@@ -113,7 +113,7 @@ The search field sits top right:
 - **Whole conversations**: received mail and your own replies from Sent, from all folders; older read messages fold away
 - Newest at the top or at the bottom, your choice
 - Click a message and Reply, Reply All and Forward act on that one; right-click a collapsed conversation to reply to it directly
-- Long quoted history folds behind **Show More**
+- Long quoted history folds behind **See More**
 - The **space bar** reads on: it scrolls the message and then moves to the next one
 
 ### Mail that helps
@@ -244,7 +244,7 @@ Changes take effect right away unless noted.
 - **Message header**: the sender picture, the line, the message text and the attachments now share one left edge; the picture is smaller and the name is bolder. Newsletters keep their own margins
 - **Folder list**: every mail account has its own "Starred" row at the top, and "All Starred" is in the favorites
 - **Conversation**: Reply on a message card in a newsgroup answers the group instead of only the sender
-- **Conversation**: a single message prints with its full quoted text and without the "Show More" button
+- **Conversation**: a single message prints with its full quoted text and without the "See More" button
 - **Conversation**: message cards grow with content that used to be cut off or had its own scroll bar, for example some Outlook signatures
 - **Follow Up**: when two accounts share the same address, the reply uses the account of the folder the message is in
 - **Send Later**: a missing or outdated Outbox index is rebuilt before planning, and if the compose window closes unexpectedly the message is kept as a draft in Local Folders instead of being lost

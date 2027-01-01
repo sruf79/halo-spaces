@@ -1902,6 +1902,95 @@ def maillist_checks(m, results):
         return ok, f"{res}"
     check("Mailliste: Gruppenköpfe (Heute, Gestern …) ganz lesbar, halbfett, ohne Absenderbild; erste Mail jeder Gruppe sichtbar", group_headers, results)
 
+    def long_press_menu():
+        # Langes Drücken (WcDys, SWI3w): „contextmenu“ wie von Gecko (linke Taste, Quelle Finger 5) auf eine nicht gewählte
+        # Mailkarte, einen nicht gewählten Ordner, Kontakt und Aufgabenkarte: Menü offen, Ziel ist die gedrückte Zeile;
+        # das Tastatur-Menü gehört weiter zur gewählten Zeile
+        res = m.js(MAILLIST_JS + r"""
+          await showFolder(); await asCards();
+          const out = {};
+          // Finger (inputSource 5) bzw. Tastatur (Taste 0, Quelle unverändert)
+          const druck = (el, finger) => { const win = el.ownerGlobal, r = el.getBoundingClientRect(), x = r.left + Math.min(20, r.width / 2), y = r.top + r.height / 2;
+            const ev = new win.MouseEvent("contextmenu", { bubbles: true, cancelable: true, composed: true, view: win, button: 0,
+              clientX: x, clientY: y, screenX: win.mozInnerScreenX + x, screenY: win.mozInnerScreenY + y });
+            if (finger) Object.defineProperty(Cu.waiveXrays(ev), "inputSource", { value: 5 });
+            el.dispatchEvent(ev); };
+          const menue = async (p, el, finger, lies) => {
+            druck(el, finger);
+            await until(() => p.state == "open", 3000); await ruhig(300);
+            const res = { offen: p.state, ...lies() };
+            p.hidePopup(); await until(() => p.state == "closed", 3000); await ruhig(300);
+            return res;
+          };
+          // Mailkarte
+          const alle = await bis(() => { const c = cards().filter(r => !props(r).includes("dummy") && r.getBoundingClientRect().height); return c.length >= 3 && c; }, "Mailkarten", 5000);
+          const tt = a3.threadTree, gewaehlt = alle[0].index, ziel = alle[2].index;
+          tt.selectedIndex = gewaehlt; await ruhig(400);
+          const ctx = ad.getElementById("mailContext"), zeile = i => tt.getRowAtIndex(i);
+          const liesMail = () => ({ wahl: tt.selectedIndex, ziel: [...tt.querySelectorAll(".context-menu-target")].map(r => r.index), anker: ctx.anchorNode?.index ?? null });
+          out.mail = { soll: [gewaehlt, ziel], finger: await menue(ctx, zeile(ziel).querySelector(".subject, .subject-line span"), true, liesMail), nachher: tt.selectedIndex,
+                       taste: await menue(ctx, tt.table.body, false, liesMail) };
+          // Ordner
+          const ft = a3.folderTree, fctx = ad.getElementById("folderPaneContext");
+          const li = await bis(() => [...ft.querySelectorAll("li:not([data-server-type], .unselectable, .selected)")]
+            .find(x => x.querySelector(":scope > .container > .name")?.getBoundingClientRect().height), "nicht gewählter Ordner", 5000);
+          const wahlOrdner = ft.selectedRow;
+          const liesOrdner = () => ({ wahl: ft.selectedRow == wahlOrdner, ziel: [...ft.querySelectorAll(".context-menu-target")].map(x => x == li), anker: fctx.anchorNode == wahlOrdner });
+          out.ordner = { finger: await menue(fctx, li.querySelector(":scope > .container > .name"), true, liesOrdner), taste: await menue(fctx, ft, false, liesOrdner) };
+          // Kontakt und Aufgabenkarte (eigene Einträge, danach wieder weg)
+          const { MailServices: MS } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
+          const book = MS.ab.getDirectory("jsaddrbook://abook.sqlite"), kontakte = [];
+          const { CalTodo } = ChromeUtils.importESModule("resource:///modules/CalTodo.sys.mjs");
+          const c = cal.manager.createCalendar("storage", Services.io.newURI("moz-storage-calendar://")); c.name = "Halo Finger"; cal.manager.registerCalendar(c);
+          try {
+            for (const n of ["Halo Finger Eins", "Halo Finger Zwei"]) { const k = Cc["@mozilla.org/addressbook/cardproperty;1"].createInstance(Ci.nsIAbCard);
+              k.displayName = n; k.primaryEmail = n.replaceAll(" ", ".").toLowerCase() + "@example.invalid"; kontakte.push(book.addCard(k)); }
+            for (const n of ["Halo Finger Aufgabe A", "Halo Finger Aufgabe B"]) { const a = new CalTodo(); a.title = n; a.calendar = c; await c.addItem(a); }
+            tm.openTab("addressBookTab", {});
+            const ab = await bis(() => { const doc = tm.currentTabInfo.browser?.contentDocument; return doc?.readyState == "complete" && doc.getElementById("cards")?.view?.rowCount >= 2 && tm.currentTabInfo.browser.contentWindow; }, "Kontaktliste", 8000);
+            await ruhig(1200);
+            const bd = ab.document, liste = bd.getElementById("cards"), kctx = bd.getElementById("cardContext");
+            const reihe = name => [...bd.querySelectorAll("#cards tr")].find(r => r.querySelector(".name")?.textContent == name);
+            const eins = await bis(() => reihe("Halo Finger Eins"), "erster Kontakt", 5000), zwei = await bis(() => reihe("Halo Finger Zwei"), "zweiter Kontakt", 5000);
+            liste.selectedIndex = eins.index; await ruhig(400);
+            const soll = reihe("Halo Finger Zwei").index, liesKontakt = () => ({ wahl: [...liste.selectedIndices] });
+            out.kontakt = { soll, finger: await menue(kctx, reihe("Halo Finger Zwei").querySelector(".name"), true, liesKontakt),
+                            taste: await menue(kctx, liste.table.body, false, liesKontakt) };
+            tm.openTab("tasks", {});
+            const karte = name => [...d.querySelectorAll("#mcTaskCards .mc-tc[data-index]")].find(x => x.textContent.includes(name));
+            await bis(() => karte("Halo Finger Aufgabe A") && karte("Halo Finger Aufgabe B"), "Aufgabenkarten", 8000); await ruhig(1200);
+            const tree = d.getElementById("calendar-task-tree"), tctx = d.getElementById(tree.getAttribute("context") || "taskitem-context-menu");
+            const a = +karte("Halo Finger Aufgabe A").dataset.index, b = +karte("Halo Finger Aufgabe B").dataset.index;
+            tree.view.selection.select(a); tree.currentIndex = a; await ruhig(400);
+            const liesAufgabe = () => ({ wahl: tree.currentIndex, gewaehlt: tree.view.selection.isSelected(tree.currentIndex) });
+            out.aufgabe = { soll: b, finger: await menue(tctx, karte("Halo Finger Aufgabe B").querySelector(".mc-tc-title"), true, liesAufgabe),
+                            taste: await menue(tctx, d.getElementById("mcTaskCards"), false, liesAufgabe) };
+          } finally {
+            for (const t of [...tm.tabInfo].slice(1)) tm.closeTab(t);
+            if (kontakte.length) book.deleteCards(kontakte);
+            cal.manager.removeCalendar(c);
+            await toMail(); tt.selectedIndex = -1; await ruhig(300);
+          }
+          return out;""")
+        mail, ordner, kontakt, aufgabe = (res.get(k) or {} for k in ("mail", "ordner", "kontakt", "aufgabe"))
+        bad = []
+        gew, ziel = mail.get("soll") or [-1, -2]
+        f, t = mail.get("finger") or {}, mail.get("taste") or {}
+        if f.get("offen") != "open" or f.get("ziel") != [ziel] or f.get("wahl") != ziel or mail.get("nachher") != gew: bad.append("Mailkarte Finger")
+        if t.get("offen") != "open" or t.get("ziel") != [] or t.get("wahl") != gew or t.get("anker") != gew: bad.append("Mailkarte Tastatur")
+        f, t = ordner.get("finger") or {}, ordner.get("taste") or {}
+        if f.get("offen") != "open" or f.get("ziel") != [True] or not f.get("wahl"): bad.append("Ordner Finger")
+        if t.get("offen") != "open" or t.get("ziel") != [] or not t.get("wahl") or not t.get("anker"): bad.append("Ordner Tastatur")
+        f, t = kontakt.get("finger") or {}, kontakt.get("taste") or {}
+        if f.get("offen") != "open" or f.get("wahl") != [kontakt.get("soll")]: bad.append("Kontakt Finger")
+        if t.get("offen") != "open" or t.get("wahl") != [kontakt.get("soll")]: bad.append("Kontakt Tastatur")
+        f, t = aufgabe.get("finger") or {}, aufgabe.get("taste") or {}
+        for was, v in (("Finger", f), ("Tastatur", t)):
+            if v.get("offen") != "open" or v.get("wahl") != aufgabe.get("soll") or not v.get("gewaehlt"): bad.append("Aufgabe " + was)
+        return not bad, f"{bad} {res}"
+    check("Langes Drücken mit dem Finger: Menü der gedrückten Mailkarte, Ordnerzeile, Kontaktzeile und Aufgabenkarte, Tastatur-Menü bleibt an der gewählten Zeile",
+          long_press_menu, results)
+
     def list_placeholder():
         # „No message found“ nur, wenn der Ordner fertig geladen und leer ist. Thunderbird zeigt den Hinweis in jeder
         # neu aufgebauten Mailansicht, bevor es den Ordner geöffnet hat (wie beim Start): neuer Mail-Tab, jede Änderung

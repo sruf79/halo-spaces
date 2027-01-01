@@ -110,9 +110,9 @@ test("PST: Zeilenumbrüche und Sonderzeichen in Kontakt und Termin erzeugen kein
   assert.match(e, /^SUMMARY:Erika\\;\\nEND:VCARD\\nUID:fremd\\, \\\\n\r$/m);
 });
 
-// ---- bekannte Fehler: still Fehlendes
+// ---- nichts fehlt still
 
-bekannterFehler("PST: Mails, die die Bibliothek nicht laden kann und überspringt, zählen als nicht kopiert", async () => {
+test("PST: Mails, die die Bibliothek nicht laden kann und überspringt, zählen als nicht kopiert", async () => {
   const ctx = vm.createContext({ console: { log() {} }, TextDecoder, TextEncoder, setTimeout, clearTimeout });
   vm.runInContext(readFileSync(new URL("../../extension/vendor/pst/pst-extractor.js", import.meta.url), "utf8"), ctx);
   // echter Lesecode der Bibliothek, zwei Einträge mit nicht ladbarem Inhalt
@@ -127,7 +127,7 @@ bekannterFehler("PST: Mails, die die Bibliothek nicht laden kann und überspring
   assert.deepEqual(n(job.failed), ["A"]);
 });
 
-bekannterFehler("PST: liefert ein Ordner weniger Mails, als er meldet, gilt er als nicht vollständig", async () => {
+test("PST: liefert ein Ordner weniger Mails, als er meldet, gilt er als nicht vollständig", async () => {
   const u = umgebung();
   let i = 0;
   const ref = { contentCount: 5, moveChildCursorTo() {}, getNextChild: () => (i < 2 ? { nr: ++i } : null) };
@@ -141,7 +141,7 @@ const pst = (displayName, contentCount, kinder = [], containerClass = "IPF.Note"
   hasSubfolders: kinder.length > 0, getSubFolders: () => kinder });
 const datei = (...kinder) => ({ getRootFolder: () => pst("", 0, kinder) });
 
-bekannterFehler("PST: Ordner unterhalb der Tiefengrenze zählen als nicht gelesen (broken)", () => {
+test("PST: Ordner unterhalb der Tiefengrenze zählen als nicht gelesen (broken)", () => {
   const { PstImport: P } = lade();
   let f = pst("tief", 7);
   for (let i = 0; i < 31; i++) {
@@ -152,21 +152,21 @@ bekannterFehler("PST: Ordner unterhalb der Tiefengrenze zählen als nicht gelese
   assert.ok(s.broken > 0, "abgeschnittener Ordner nicht gemeldet");
 });
 
-bekannterFehler("PST: Ordner über der Höchstzahl von 10000 zählen als nicht gelesen (broken)", () => {
+test("PST: Ordner über der Höchstzahl von 10000 zählen als nicht gelesen (broken)", () => {
   const { PstImport: P } = lade();
   const s = P.source(datei(...Array.from({ length: 10003 }, (_, i) => pst(`o${i}`, 1))), "Probe");
   assert.equal(s.mail.length, 10000);
   assert.ok(s.broken > 0, "abgeschnittene Ordner nicht gemeldet");
 });
 
-bekannterFehler("PST: ein Mailordner unter einem Kontakt- oder Kalenderordner wird mitgenommen oder als fehlend gemeldet", () => {
+test("PST: ein Mailordner unter einem Kontakt- oder Kalenderordner wird mitgenommen oder als fehlend gemeldet", () => {
   const { PstImport: P } = lade();
   const s = P.source(datei(pst("Eingang", 1), pst("Kalender", 1, [pst("Einladungen", 4)], "IPF.Appointment")), "Probe");
   assert.equal(s.calendar.length, 1);
   assert.ok(s.mail.some(f => f.name == "Einladungen") || s.broken > 0, "4 Mails fehlen ohne Meldung");
 });
 
-bekannterFehler("PST-Import: eine Verteilerliste im Kontaktordner fehlt nicht still, sie zählt als nicht übernommen", async () => {
+test("PST-Import: eine Verteilerliste im Kontaktordner fehlt nicht still, sie zählt als nicht übernommen", async () => {
   const { PstImport: P, context } = lade();
   const buch = { dirName: "Probe", dirType: 101, childCards: [], addCard() {} };
   context.Ci = { nsIAbManager: { JS_DIRECTORY_TYPE: 101 } };
@@ -182,13 +182,13 @@ bekannterFehler("PST-Import: eine Verteilerliste im Kontaktordner fehlt nicht st
   assert.equal(job.contacts.failed, 1);
 });
 
-bekannterFehler("PST-Import: ein halbes Emoji im Namen eines Anhangs kostet nicht die ganze Mail", async () => {
+test("PST-Import: ein halbes Emoji im Namen eines Anhangs kostet nicht die ganze Mail", async () => {
   const u = umgebung();
   const job = await u.lauf({ name: "Probe", mail: [ordner(["A"], [mail("1", { attachments: [{ name: "Foto \ud83d", data: new Uint8Array([1]) }] })])] });
   assert.equal(job.copied, 1);
 });
 
-bekannterFehler("PST-Import: ist der vorhandene Zielordner nicht lesbar, kommt beim zweiten Lauf nichts doppelt hinein (wie beim Archiv)", async () => {
+test("PST-Import: ist der vorhandene Zielordner nicht lesbar, kommt beim zweiten Lauf nichts doppelt hinein (wie beim Archiv)", async () => {
   const u = umgebung();
   const quelle = { name: "Probe", mail: [ordner(["A"], [mail("1")])] };
   await u.lauf(quelle);
@@ -197,11 +197,12 @@ bekannterFehler("PST-Import: ist der vorhandene Zielordner nicht lesbar, kommt b
   assert.deepEqual(u.ids("Probe", "A"), ["1"]);
 });
 
-bekannterFehler("PST-Import: „Anhalten“ wirkt auch, wenn Thunderbird das Ende des Kopierens nie meldet (wie beim Archiv)", async () => {
+test("PST-Import: „Anhalten“ wirkt auch, wenn Thunderbird das Ende des Kopierens nie meldet (wie beim Archiv)", async () => {
   const u = umgebung();
   let gerufen = 0;
   u.context.MailServices = { copy: { copyFileMessage: () => gerufen++ } };
   u.P.copyFile = u.copyFileEcht;
+  u.A.timers = () => ({ setTimeout, clearTimeout });
   const fertig = u.lauf({ name: "Probe", mail: [ordner(["A"], [mail("1")])] });
   await new Promise(r => setTimeout(r, 50));
   assert.equal(gerufen, 1);

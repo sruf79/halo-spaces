@@ -4,6 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { lade } from "./lader.mjs";
+import { bekannterFehler } from "./bekannt.mjs";
 
 class El {
   constructor() { this.attrs = {}; this.children = []; this.hoerer = {}; this.dataset = {}; this.textContent = ""; this.state = "closed"; }
@@ -292,3 +293,36 @@ test("Erinnerung: im Bearbeiten-Fenster in einen anderen Kalender verschoben –
     AA.stop();
   }
 });
+
+// Montag, 4.1.2027; angezeigt ist der 20.1. Gilt ein Datum im Titel, zählt es, sonst der angezeigte Tag
+const gelesen = titel => {
+  const r = lade().parseNatural(titel, new Date(2027, 0, 4, 9), new Date(2027, 0, 20));
+  const zeit = d => d && `${d.getDate()}.${d.getMonth() + 1}. ${d.getHours()}:${String(d.getMinutes()).padStart(2, "0")}`;
+  return [r.title, r.allDay ? "ganztägig" : zeit(r.end) || "", zeit(r.start) || ""];
+};
+
+test("Schnellfenster: Datum JJJJ-MM-TT neben Zeitraum, Dauer und Mitternacht", () => {
+  assert.deepEqual(gelesen("2027-01-07 9-10 Uhr Kurs"), ["Kurs", "7.1. 10:00", "7.1. 9:00"]);
+  assert.deepEqual(gelesen("Kurs am 2027-01-07 um 9"), ["Kurs", "7.1. 10:00", "7.1. 9:00"]);
+  assert.deepEqual(gelesen("Kurs 2027-01-07 at 3pm for 2 hours"), ["Kurs", "7.1. 17:00", "7.1. 15:00"]);
+  assert.deepEqual(gelesen("Party 2027-12-31 22:00-02:00"), ["Party", "1.1. 2:00", "31.12. 22:00"]);
+  assert.deepEqual(gelesen("Frist 2027-01-07T10:00"), ["Frist 2027-01-07T10:00", "", ""]); // technische Angabe bleibt Text
+});
+
+test("Schnellfenster: Nummern, Versionen und Spielstände im Titel sind keine Uhrzeit und kein Datum", () => {
+  for (const t of ["Kapitel 3-4 lesen", "Kauf 3.5 Liter Milch", "Team 2:1 gewonnen", "Tel. 01 234 56 78", "Arzt 10.30", "Mai 2027 planen"]) {
+    assert.deepEqual(gelesen(t), [t, "", ""], t);
+  }
+  assert.deepEqual(gelesen("Raum 4.12 Besprechung 14 Uhr"), ["Raum 4.12 Besprechung", "20.1. 15:00", "20.1. 14:00"]);
+  assert.deepEqual(gelesen("Flug LH 1234 am 6.1. um 6:05"), ["Flug LH 1234", "6.1. 7:05", "6.1. 6:05"]);
+});
+
+// Ein Zeitraum aus zwei Tagen wird nicht erkannt: Nur ein Tag davon zählt, der andere bleibt als Bruchstück im Titel
+// („Urlaub vom bis 9.1.“). Richtig wäre der ganze Zeitraum oder gar nichts erkannt
+for (const [titel, tag] of [["Urlaub vom 5.1. bis 9.1.", "5.1. 0:00"], ["Urlaub 5.1. - 9.1.", "5.1. 0:00"], ["Urlaub 5.-9. Januar", "5.1. 0:00"],
+  ["Vacation Jan 5-9", "5.1. 0:00"], ["Kurs 2027-01-07 - 2027-01-09", "7.1. 0:00"]]) {
+  bekannterFehler(`Schnellfenster: „${titel}“ beginnt am ersten Tag oder bleibt ganz Text, ohne Bruchstücke im Titel`, () => {
+    const [name, , start] = gelesen(titel);
+    assert.ok(name == titel && !start || /^\p{L}+$/u.test(name) && start == tag, `${name} | ${start}`);
+  });
+}

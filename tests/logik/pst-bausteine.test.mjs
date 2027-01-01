@@ -3,7 +3,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { lade } from "./lader.mjs";
-import { bekannterFehler } from "./bekannt.mjs";
 
 const { PstImport: P } = lade();
 const eq = (a, b) => assert.deepEqual(JSON.parse(JSON.stringify(a)), b);
@@ -232,7 +231,7 @@ test("PST-Import: kennt Thunderbird keine brauchbare Zeitzone, bleiben Serien in
   }
 });
 
-// ---- bekannte Fehler
+// ---- RTF: Sonderzeichen und Zeichensätze
 
 test("PST: geschützter Bindestrich in RTF („\\_“) bleibt ein Bindestrich („E-Mail“ statt „EMail“)", () => {
   assert.equal(P.rtfText("{\\rtf1\\ansi E\\_Mail}").replace("\u2011", "-"), "E-Mail");
@@ -242,8 +241,12 @@ test("PST: breite Leerzeichen in RTF (\\emspace, \\enspace) trennen die Wörter 
   assert.match(P.rtfText("{\\rtf1\\ansi eins\\emspace zwei\\enspace drei}"), /^eins\szwei\sdrei$/);
 });
 
-bekannterFehler("PST: RTF in japanischem oder chinesischem Zeichensatz (ansicpg 932, 936, 950) wird lesbar", () => {
+test("PST: RTF in japanischem, chinesischem oder koreanischem Zeichensatz (ansicpg 932, 936, 949, 950) wird lesbar", () => {
   assert.equal(P.rtfText("{\\rtf1\\ansi\\ansicpg932 \\'82\\'a0}"), "あ");
   assert.equal(P.rtfText("{\\rtf1\\ansi\\ansicpg936 \\'c4\\'e3}"), "你");
   assert.equal(P.rtfText("{\\rtf1\\ansi\\ansicpg950 \\'a7\\'41}"), "你");
+  assert.equal(P.rtfText("{\\rtf1\\ansi\\ansicpg949 \\'b0\\'a1}"), "가");
+  // zweites Byte als gewöhnliches Zeichen, auch als „\\\\“; danach geht der Text normal weiter
+  assert.equal(P.rtfText("{\\rtf1\\ansi\\ansicpg932 \\'83A\\'83\\\\ ok}"), "アソ ok");
+  assert.equal(P.rtfText("{\\rtf1\\ansi\\ansicpg932 \\'b1A}"), "ｱA");
 });

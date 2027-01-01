@@ -7,7 +7,6 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import vm from "node:vm";
 import { lade } from "./lader.mjs";
-import { bekannterFehler } from "./bekannt.mjs";
 
 const { context } = lade();
 const quelle = readFileSync(new URL("../../extension/api/aufgabeninfo.js", import.meta.url), "utf8");
@@ -15,14 +14,14 @@ const lauscher = quelle.match(/rowOf\("sun"\)\?\.querySelector\("input"\)\?\.add
 const baue = vm.runInContext(`((cal, save) => ${lauscher})`, context);
 
 // Ergebnis: [Start, Fälligkeit] als „Tag.Monat. Stunde“ in der Zeitzone des Kalenders
-function ganztaegigAus(monat, tag, jetztStunde) {
+function ganztaegigAus(monat, tag, jetztStunde, tzid = "Africa/Lagos") {
   const cal = {
     createDateTime: () => ({
       resetTo(year, month, day, hour) {
         Object.assign(this, { year, month, day, hour });
       },
     }),
-    dtz: { now: () => ({ year: 2027, month: monat - 1, day: tag, hour: jetztStunde, minute: 30, second: 0 }), defaultTimezone: {}, floating: {} },
+    dtz: { now: () => ({ year: 2027, month: monat - 1, day: tag, hour: jetztStunde, minute: 30, second: 0 }), defaultTimezone: { tzid }, floating: {} },
   };
   const datum = () => ({ isValid: true, isDate: true, year: 2027, month: monat - 1, day: tag });
   const item = { entryDate: datum(), dueDate: datum() };
@@ -36,11 +35,16 @@ test("Ganztägig aus: nächste volle Stunde, Fälligkeit eine Stunde nach dem St
   assert.deepEqual([...ganztaegigAus(3, 28, 9)], ["28.3. 10", "28.3. 11"]);
 });
 
-// 2:00 fehlt nur am Rechner, im Kalender gibt es die Uhrzeit: gerechnet wird trotzdem mit dem Date des Rechners
-bekannterFehler("Ganztägig aus um 0:30 am Umstellungstag: Fälligkeit 3:00 statt 2:00 (Kalender ohne Sommerzeit)", () => {
+// 2:00 fehlt nur am Rechner, im Kalender gibt es die Uhrzeit
+test("Ganztägig aus um 0:30 am Umstellungstag des Rechners: Fälligkeit 2:00 (Kalender ohne Sommerzeit)", () => {
   assert.deepEqual([...ganztaegigAus(3, 28, 0)], ["28.3. 1", "28.3. 2"]);
 });
 
-bekannterFehler("Ganztägig aus um 1:30 am Umstellungstag: Start 3:00 statt 2:00 (Kalender ohne Sommerzeit)", () => {
+test("Ganztägig aus um 1:30 am Umstellungstag des Rechners: Start 2:00 (Kalender ohne Sommerzeit)", () => {
   assert.deepEqual([...ganztaegigAus(3, 28, 1)], ["28.3. 2", "28.3. 3"]);
+});
+
+test("Ganztägig aus am Umstellungstag, Kalender in derselben Zone: 2:00 gibt es nicht, Start 3:00, Fälligkeit 4:00", () => {
+  assert.deepEqual([...ganztaegigAus(3, 28, 1, "Europe/Vienna")], ["28.3. 3", "28.3. 4"]);
+  assert.deepEqual([...ganztaegigAus(3, 28, 0, "Europe/Vienna")], ["28.3. 1", "28.3. 3"]);
 });

@@ -241,20 +241,36 @@ function debugLog(...parts) {
   }
 }
 
-// Zeile des Protokolls; ohne ausführliches Protokoll ohne Mail- und Ordneradressen
+// Ohne „Detailed log“ darf im Protokoll nichts Privates stehen: keine Mail- und Ordneradressen, keine Pfade (sie nennen
+// den Benutzer, oft auch Ordner). Im Zweifel fällt mehr weg; Programmstellen (moz-extension://…, resource://…) bleiben.
+const LOG_RULES = [
+  // Pfade, auch mit Leerzeichen und als file:///… oder mailbox:///…: bis zum schließenden Zeichen oder „: “; hinter
+  // einem Paket (….xpi!/) bleibt die Programmstelle
+  [/(?:(?<![a-z0-9+.-])(?!(?:resource|chrome|moz-[a-z]+|https?):)[a-z][a-z0-9+.-]*:\/\/(?=\/)|(?<![\p{L}\p{N}_.%\/\\-]|\.(?:xpi|ja)!))(?:\/[^\/\s"'`<>]+\/|(?<!\p{L})[a-z]:[\\\/]|\\{2,4}[^\\\s"]+\\)(?:(?!["`]|:\s|\s@\s|'(?=[\s:.,;)\]]|$)(?![^"`\n:]*(?:[\/\\]|':))|(?<=\.(?:xpi|ja))!\/)[^\n])*/giu, "<pfad>"],
+  // Ordner-, Konto- und Verzeichnisadressen: jedes Schema außer denen für Programmstellen und Webseiten
+  [/(?<![a-z0-9+.-])(?!(?:resource|chrome|moz-(?:extension|src|icon)|https?):)[a-z][a-z0-9+.-]*:\/\/[^\s"<>]+/gi, "<ordner>"],
+  // Webadressen ohne Anmeldenamen und ohne Angaben hinter „?“ oder „#“
+  [/(https?:\/\/)[^\/\s"<>?#]*@/gi, "$1"],
+  [/(https?:\/\/[^\s"<>?#]*)[?#][^\s"<>]*/gi, "$1?…"],
+  // Mailadressen mit jeder Endung, auch ohne Punkt, als IP-Adresse, mit Namen in Anführungszeichen oder abgeschnitten;
+  // „funktion@moz-extension://…“ ist eine Programmstelle
+  [/(?:\\?"[^"\n]*"|(?<![^\s"'<>(),;:])[^\s"'<>(),;:][^\s"<>(),;:]*)@(?![a-z][a-z0-9+.-]*:\/\/|(?:jar|about):)(?:\[[^\]\s]*\]|[^\s"'<>(),;:]*)/gi, "<adresse>"],
+  [/(?<![^\s"'<>(),;:\/?&=])[^\s"'<>(),;:\/?&=][^\s"<>(),;:\/?&=]*%(?:25)*40[^\s"'<>(),;:\/?&=]*/gi, "<adresse>"],
+];
+
+// Sehr lange Teile vorher kürzen (die Regeln brauchen sonst bei vielen Apostrophen zu lange), ohne angeschnittenes Wort
+const LOG_PART_MAX = 4000;
+const logCut = t => (t.length > LOG_PART_MAX ? `${t.slice(0, LOG_PART_MAX).replace(/\S*$/, "")}…` : t);
+
+// Zeile des Protokolls; ohne ausführliches Protokoll jeder Teil für sich nach LOG_RULES gekürzt
 function logLine(parts, detailed) {
-  let text = parts
+  const text = parts
     // Fehler aus anderen Bereichen sind kein „instanceof Error“ – an message erkennen
     .map(p => (p && typeof p == "object" && typeof p.message == "string"
       ? `${p.name || "Error"}: ${p.message}${p.stack ? ` @ ${String(p.stack).split("\n")[0]}` : ""}`
       : typeof p == "string" ? p : JSON.stringify(p)))
+    .map(t => (detailed || !t ? t : LOG_RULES.reduce((s, [muster, ersatz]) => s.replace(muster, ersatz), logCut(t))))
     .join(" ");
-  if (!detailed) {
-    // Ordner- und Kontoadressen zuerst (sie enthalten „%40“ oder „@“)
-    text = text
-      .replace(/\b(imap|mailbox|pop3|news|nntp|owl|ews|rss|jmap|smtp|moz-abmdbdirectory|jsaddrbook)(-message)?:\/\/[^\s"']+/gi, "<ordner>")
-      .replace(/[^\s"'<>(),;:]+@[^\s"'<>(),;]+\.[a-z]{2,}/gi, "<adresse>");
-  }
   return new Date().toISOString() + " " + text + "\n";
 }
 

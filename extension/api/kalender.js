@@ -2338,7 +2338,9 @@ function inlineTimeEdit(win, tp, set = v => (tp.value = v)) {
 // Ende kommt so zurück, wenn die Uhrzeit wieder nach dem Beginn liegt – auch
 // beim Tippen von Stunden und dann Minuten); ein längerer behält seinen Endtag
 function endFromTime(start, end, [h, m]) {
-  const span = end.getTime() - start.getTime();
+  // (nach der Uhr gerechnet: der Tag einer Zeitumstellung hat 23 oder 25 Stunden)
+  const wall = d => Date.UTC(d.getFullYear(), d.getMonth(), d.getDate(), ...wallHM(d));
+  const span = wall(end) - wall(start);
   const t = new Date((span >= 0 && span < 86400000 ? start : end).getTime());
   t.setHours(h, m, 0, 0);
   if (t < start && t.getFullYear() == start.getFullYear() && t.getMonth() == start.getMonth() &&
@@ -2404,12 +2406,15 @@ function endTimeMenu(win, edit, io, host = null) {
   list.setAttribute("ignorekeys", "true");
   list.id = `mc-end-list-${++endListCount}`; // ids der Zeilen für Vorleser
   (host || doc.querySelector("popupset") || doc.documentElement).append(list);
+  let zeiten = []; // Uhrzeiten der Zeilen
   const fill = () => {
     const start = io.start(), end = io.end();
     list.replaceChildren();
+    zeiten = [];
     for (let k = 1; k <= 6; k++) {
       // (io.plus/instant/label: Schnellfenster rechnet in seiner Zeitzone)
       const t = io.plus ? io.plus(start, k * 30) : new Date(start.getTime() + k * 30 * 60000);
+      zeiten.push(t);
       const item = doc.createXULElement("menuitem");
       item.id = `${list.id}-${k}`;
       item.setAttribute("type", "checkbox");
@@ -2485,7 +2490,7 @@ function endTimeMenu(win, edit, io, host = null) {
       zeigeAktiv();
     } else if (offen && perTaste && event.key == "Enter" && aktiv >= 0) {
       // Wahl als Zeitpunkt merken: pick kann __mcRefill auslösen und aktiv neu setzen
-      const gewaehlt = new Date(io.start().getTime() + (aktiv + 1) * 30 * 60000);
+      const gewaehlt = zeiten[aktiv];
       edit.pick(event.target.closest?.(".mc-time-seg")); // angefangene Ziffer zuerst übernehmen
       io.set(gewaehlt);
       list.hidePopup();
@@ -2854,7 +2859,8 @@ const AlarmAlerts = {
       if (!args || args.GetString(1) != "MODIFICATION_FAILED" || ![...this.writing.keys()].some(n => n && args.GetString(0).includes(n))) {
         return false;
       }
-      log("alarm dismiss failed, error window closed", args.GetString(2).slice(0, 120));
+      // nur die Fehlernummern: der Text kann die Antwort des Kalenderservers enthalten
+      log("alarm dismiss failed, error window closed", (args.GetString(2).match(/\b(?:0x[0-9a-f]{8}|[1-5]\d\d)\b/gi) || []).join(" "));
       const close = () => win.close();
       win.document.readyState == "complete" ? close() : win.addEventListener("load", close, { once: true });
       return true;

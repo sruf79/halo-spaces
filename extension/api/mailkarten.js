@@ -729,7 +729,7 @@ class EnhancerMailkarten {
     const out = [];
     for (const account of MailServices.accounts.accounts) {
       const server = account.incomingServer;
-      if (!server || !["imap", "pop3", "ews"].includes(server.type)) {
+      if (!server || !["imap", "pop3", "ews", "graph"].includes(server.type)) {
         continue;
       }
       try {
@@ -1425,7 +1425,7 @@ class EnhancerMailkarten {
     const rows = [{ key: "all", name: tr("All Mailboxes"), type: "inbox" }];
     for (const account of MailServices.accounts.accounts) {
       const server = account.incomingServer;
-      if (!server || !["imap", "pop3", "none", "ews", "owl"].includes(server.type)) {
+      if (!server || !["imap", "pop3", "none", "ews", "graph", "owl"].includes(server.type)) {
         continue;
       }
       const local = server.type == "none";

@@ -5,7 +5,6 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { lade } from "./lader.mjs";
 import { fenster } from "./minidom.mjs";
-import { bekannterFehler } from "./bekannt.mjs";
 
 const HTML = readFileSync(new URL("../../extension/about/welcome.html", import.meta.url), "utf8");
 const ruhe = async () => { for (let i = 0; i < 5; i++) await new Promise(r => setImmediate(r)); };
@@ -293,9 +292,8 @@ test("Begrüßung: Bilder werden nur so weit kleiner wie nötig, höchstens bis 
   assert.deepEqual([390, 400, 420.5, 440, 500].map(hoehe), ["112px", "112px", "91px", "72px", "72px"]);
 });
 
-// „Searching …“ läuft noch, der Nutzer wählt „Not now“: applyCity prüft nach dem Warten nicht, ob „City …“ noch gewählt
-// ist, und merkt sich die Stadt als gültige Wahl; die Temperatur steht dann unter „Not now“
-bekannterFehler("Begrüßung: „Not now“ während der Ortssuche gilt, das späte Ergebnis der Stadt erscheint nicht", async () => {
+// „Searching …“ läuft noch, der Nutzer wählt „Not now“
+test("Begrüßung: „Not now“ während der Ortssuche gilt, das späte Ergebnis der Stadt erscheint nicht", async () => {
   const suche = spaeter();
   const b = begruessung({ setWeather: async an => (an ? suche.p : { ok: true, text: "" }) });
   await b.weiter();
@@ -306,7 +304,7 @@ bekannterFehler("Begrüßung: „Not now“ während der Ortssuche gilt, das sp�
   await suche.los({ ok: true, text: "Graz 9°" });
   assert.equal(b.$("weather-status").textContent, "");
 });
-bekannterFehler("Begrüßung: „Not now“ während ein gewählter Ortsvorschlag lädt gilt, sein spätes Ergebnis erscheint nicht", async () => {
+test("Begrüßung: „Not now“ während ein gewählter Ortsvorschlag lädt gilt, sein spätes Ergebnis erscheint nicht", async () => {
   const lade1 = spaeter();
   const b = begruessung({ choosePlace: () => lade1.p });
   await b.weiter();

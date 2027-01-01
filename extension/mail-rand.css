@@ -5,7 +5,8 @@
    Nutzer-Stilblatt: nur der Standardrand weicht, ein eigener Rand der Mail
    (Newsletter mit eigenem Aufbau) bleibt unverändert. Nur in Nachrichten. */
 @-moz-document url-prefix("imap:"), url-prefix("mailbox:"), url-prefix("news:"),
-               url-prefix("nntp:"), url-prefix("ews:"), url-prefix("owl:") {
+               url-prefix("nntp:"), url-prefix("ews:"), url-prefix("owl:"),
+               url-prefix("x-moz-ews:"), url-prefix("x-moz-graph:") {
   body {
     margin-inline-start: 0;
   }

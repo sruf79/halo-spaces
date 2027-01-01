@@ -684,6 +684,10 @@ function mailZoomBase(clientWidth, z, strip = 0) {
   return Math.round(clientWidth * z) - strip;
 }
 
+// Adressen, unter denen Thunderbird eine Mail zeigt (Exchange: x-moz-ews:, x-moz-graph:); dieselben stehen in den
+// Stilblättern für den Mailtext (@-moz-document)
+const MAIL_ADDRESSES = /^(imap|mailbox|news|nntp|ews|owl|x-moz-ews|x-moz-graph|file):/;
+
 function applyMailStrip(target) {
   try {
     const doc = target?.document || target?.ownerDocument || target;
@@ -697,7 +701,7 @@ function applyMailStrip(target) {
     const root = mdoc?.documentElement;
     // Karten der Unterhaltung scrollen nicht selbst, sie behalten den Rand beidseitig
     const on = !doc.documentElement.hasAttribute("mc-conv-card") && !!root &&
-      /^(imap|mailbox|news|nntp|ews|owl|file):/.test(mdoc.documentURI || "");
+      MAIL_ADDRESSES.test(mdoc.documentURI || "");
     mp.toggleAttribute("mc-strip", on);
     if (!on) {
       return;
@@ -771,7 +775,7 @@ function fitWideMessage(target) {
     const mp = doc?.getElementById?.("messagepane");
     const win = mp?.contentWindow;
     const mdoc = mp?.contentDocument;
-    if (!win || !mdoc?.body || !/^(imap|mailbox|news|nntp|ews|owl|file):/.test(mdoc.documentURI)) {
+    if (!win || !mdoc?.body || !MAIL_ADDRESSES.test(mdoc.documentURI)) {
       return;
     }
     const body = mdoc.body;
@@ -2674,9 +2678,14 @@ function contactPickerGroups(entries, query = "", locale = undefined) {
   const hit = e => !q || e.name.toLowerCase().includes(q) || (e.emails || [e.email]).some(a => a && a.toLowerCase().includes(q));
   const seen = new Set();
   let list = [];
-  for (const e of entries) {
+  const has = text => !!text && text.toLowerCase().includes(q);
+  for (let e of entries) {
     if (!hit(e)) {
       continue;
+    }
+    // über eine weitere Adresse gefunden (weder Name noch Hauptadresse passen): diese gilt beim Wählen
+    if (q && !has(e.name) && !has(e.email)) {
+      e = { ...e, email: e.emails.find(has) };
     }
     // zwei Kontakte mit verschiedenen Namen und derselben Adresse bleiben beide stehen
     const key = e.email ? "@" + e.email.toLowerCase() + "|" + e.name.toLowerCase() : "#" + e.name.toLowerCase();

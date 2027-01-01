@@ -36,11 +36,12 @@ function statusAktive(z) {
 }
 
 // Änderung einer Quelle: { start, stopp, text, prozent (Zahl, 0 oder null = unbekannt), fehler, warten, standard }
+let statusNr = 0; // Reihenfolge der Starts
 function statusMelden(z, quelle, aenderung = {}, jetzt = Date.now()) {
   const a = aenderung || {};
   let q = z.quellen.get(quelle);
   if (!q) {
-    q = { aktiv: false, seit: 0, warten: STATUS_WARTEN, prozent: null, text: "", textZeit: -Infinity, standard: "", fehler: false };
+    q = { aktiv: false, nr: 0, seit: 0, warten: STATUS_WARTEN, prozent: null, text: "", textZeit: -Infinity, standard: "", fehler: false };
     z.quellen.set(quelle, q);
   }
   // ein leerer Text ändert nichts und beendet nichts
@@ -64,6 +65,7 @@ function statusMelden(z, quelle, aenderung = {}, jetzt = Date.now()) {
     }
     z.ende = null;
     q.aktiv = true;
+    q.nr = ++statusNr; // (seit ist oft zurückdatiert und taugt nicht dafür)
     q.warten = Number.isFinite(a.warten) ? Math.max(0, a.warten) : STATUS_WARTEN;
     q.seit = weiter ? jetzt - q.warten : jetzt;
     q.standard = a.standard || "";
@@ -106,7 +108,7 @@ function statusAnzeige(z, jetzt = Date.now()) {
     const bekannt = aktiv.filter(q => q.prozent != null);
     const prozent = bekannt.length ? bekannt.reduce((s, q) => s + q.prozent, 0) / bekannt.length : null;
     // Text des jüngsten Vorgangs (zuletzt gestartet), sonst eines älteren, sonst sein Platzhalter
-    const juengste = [...aktiv].sort((x, y) => y.seit - x.seit);
+    const juengste = [...aktiv].sort((x, y) => y.nr - x.nr);
     const text = juengste.find(q => q.text)?.text || juengste[0].standard || "";
     return { phase: "laeuft", prozent, text, fehler: false, naechste: null };
   }

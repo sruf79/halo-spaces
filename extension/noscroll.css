@@ -55,7 +55,8 @@ panel * {
    #18181B. Thunderbird malt sie über --color-gray-90 an der Wurzel der Mail;
    nur diese Variable wird ersetzt, Mails mit eigenem Hintergrund behalten ihn */
 @-moz-document url-prefix("imap:"), url-prefix("mailbox:"), url-prefix("news:"),
-               url-prefix("nntp:"), url-prefix("ews:"), url-prefix("owl:") {
+               url-prefix("nntp:"), url-prefix("ews:"), url-prefix("owl:"),
+               url-prefix("x-moz-ews:"), url-prefix("x-moz-graph:") {
   @media (prefers-color-scheme: dark) {
     :root {
       --color-gray-90: #1E1E1E !important;
@@ -69,7 +70,8 @@ panel * {
    groß, nur der Text wuchs. Gleiche Grenze, gerechnet mit der Breite bei 100 %
    (die Scrollleiste zoomt nicht mit) */
 @-moz-document url-prefix("imap:"), url-prefix("mailbox:"), url-prefix("news:"),
-               url-prefix("nntp:"), url-prefix("ews:"), url-prefix("owl:"), url-prefix("file:") {
+               url-prefix("nntp:"), url-prefix("ews:"), url-prefix("owl:"),
+               url-prefix("x-moz-ews:"), url-prefix("x-moz-graph:"), url-prefix("file:") {
   /* Streifen rechts (applyMailStrip, implementation.js; nur am Bildschirm, nicht
      beim Drucken): die Seite hält rechts 28 Bildpunkte (--mt-mail-rand) frei (bei Zoom durch die
      Stufe geteilt), darüber liegt fest ein Streifen in Fensterfarbe, unter der

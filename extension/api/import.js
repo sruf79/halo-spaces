@@ -127,6 +127,13 @@ const PstImport = {
       }
       const out = [];
       for (const [i, sub] of subs.entries()) {
+        let search = false;
+        try {
+          search = sub.getNodeType?.() == 3;
+        } catch {} // gewollt: Knotenart unlesbar, gilt als gewöhnlicher Ordner
+        if (search) {
+          continue; // Suchordner: seine Mails liegen in den anderen Ordnern, die Bibliothek liefert hier nie welche
+        }
         if (n >= MAX_FOLDERS) {
           broken += subs.length - i;
           break;
@@ -492,8 +499,19 @@ const PstImport = {
       lquote: "‘", rquote: "’", ldblquote: "“", rdblquote: "”", bullet: "•" };
     // Windows-1252 für 0x80–0x9F (Anführungszeichen, Gedankenstriche, Euro), sonst Latin-1
     const W = "€\u0081‚ƒ„…†‡ˆ‰Š‹Œ\u008dŽ\u008f\u0090‘’“”•–—˜™š›œ\u009džŸ";
+    // Zeichensätze, die der TextDecoder unter anderem Namen kennt
+    const NAMES = { 932: "shift_jis", 936: "gbk", 949: "euc-kr", 950: "big5", 10000: "macintosh", 65001: "utf-8" };
     const out = [], stack = [];
-    let skip = false, off = false, uc = 1, drop = 0, cp = "windows-1252", bytes = [];
+    let skip = false, off = false, uc = 1, wide = 0, drop = 0, cp = "windows-1252", bytes = [];
+    // Fehlt dem letzten Zeichen in bytes (932, 936, 949, 950: ein oder zwei Bytes) noch das zweite? Es steht oft als
+    // gewöhnliches Zeichen da: „\'83A“
+    const half = () => {
+      let i = 0;
+      while (wide && i < bytes.length) {
+        i += bytes[i] > 0x80 && !(wide == 932 && bytes[i] >= 0xa0 && bytes[i] <= 0xdf) ? 2 : 1;
+      }
+      return i > bytes.length;
+    };
     // gesammelte \'xx-Bytes im Zeichensatz der Datei (auch Mehrbyte-Zeichensätze)
     const flush = () => {
       if (!bytes.length) {
@@ -527,7 +545,8 @@ const PstImport = {
         } else if (word == "htmlrtf") {
           off = num !== "0"; // in RTF verpacktes HTML: Teile nur für die RTF-Anzeige auslassen
         } else if (word == "ansicpg" && num) {
-          cp = `windows-${num}`;
+          cp = NAMES[num] || `windows-${num}`;
+          wide = [932, 936, 949, 950].includes(+num) ? +num : 0;
         } else if (word == "uc" && num) {
           uc = Math.max(0, +num);
         } else if (word == "u" && num) {
@@ -546,6 +565,8 @@ const PstImport = {
         } else if (!skip && !off) {
           bytes.push(parseInt(hex, 16));
         }
+      } else if (sym && !skip && !off && "\\{}".includes(sym) && half()) {
+        bytes.push(sym.charCodeAt(0));
       } else if (sym == "_") {
         // geschützter Bindestrich
         if (!skip && !off) {
@@ -560,8 +581,13 @@ const PstImport = {
           out.push(sym == "~" ? " " : sym == "\n" || sym == "\r" ? "\n" : "\\{}".includes(sym) ? sym : "");
         }
       } else if (text && !skip && !off) {
+        let cut = Math.min(drop, text.length);
+        if (!drop && half()) {
+          bytes.push(text.charCodeAt(0));
+          cut = 1;
+          drop = 1;
+        }
         flush();
-        const cut = Math.min(drop, text.length);
         drop -= cut;
         out.push(text.slice(cut));
       }
@@ -755,15 +781,7 @@ const PstImport = {
   },
   // dieselbe Ortszeit in der Zone tz als UTC-Zeitpunkt
   wallUtc(day, min, tz) {
-    const guess = Date.UTC(+day.slice(0, 4), +day.slice(4, 6) - 1, +day.slice(6, 8), 0, min);
-    const offset = t => {
-      const p = Object.fromEntries(new Intl.DateTimeFormat("en-US", { timeZone: tz, hourCycle: "h23", year: "numeric", month: "2-digit",
-        day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit" }).formatToParts(new Date(t)).map(x => [x.type, x.value]));
-      return Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour, +p.minute, +p.second) - t;
-    };
-    let t = guess - offset(guess);
-    t = guess - offset(t);
-    return new Date(t);
+    return new Date(zoneInstant(tz, wallDateAt(+day.slice(0, 4), +day.slice(4, 6) - 1, +day.slice(6, 8), 0, min)));
   },
   // Termin als VEVENT. e: { uid, summary, start, end, allDay, location,
   // description, free, recur (siehe recur()), tzid (Zone für Serien) }; ohne
@@ -1774,7 +1792,7 @@ const ArchiveAccount = {
       try {
         parent.createSubfolder(name, null);
       } catch (e) {
-        log("archive folder", name, e);
+        log("archive folder", e); // ohne Namen: er ist privat
       }
       const { setTimeout } = this.timers();
       for (let i = 0; i < 50 && !f; i++) {
@@ -3033,8 +3051,16 @@ ArchiveAccount.openWizard = function (mailWin, server) {
       cancel.querySelector(".label").textContent = tr("Stop");
       const planned = [...rows].map(([URI, r]) => ({ URI, name: r.name }));
       const job = await ArchiveAccount.run(current, mailWin, text => !gone() && (summary.textContent = text), progress);
+      if (!job && !gone()) {
+        // ein anderer Lauf endet gerade erst (Fenster mittendrin geschlossen und neu geöffnet): „Start“ bleibt benutzbar
+        phase = "overview";
+        pickAccount.disabled = false;
+        start.disabled = false;
+        cancel.querySelector(".label").textContent = tr("Cancel");
+        return;
+      }
       phase = "finished";
-      if (gone() || !job) {
+      if (gone()) {
         return;
       }
       const end = ArchiveAccount.summary(job, planned, startTime);

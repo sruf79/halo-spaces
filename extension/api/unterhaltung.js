@@ -1574,7 +1574,7 @@ class ConversationCards {
 const QUOTE_WHEN = /\d{1,2}:\d{2}(?::\d{2})?|\d{4}-\d{2}-\d{2}|\d{1,2}[./-]\d{1,2}[./-](?:\d{4}|\d{2})|\d{1,2}\.?\s(?:de\s)?\p{L}{3,}\.?\s(?:de\s)?\d{4}|\p{L}{3,}\.?\s\d{1,2},?\s\d{4}/gu;
 
 function quoteAuthor(text) {
-  const name = (text || "").replace(/<[^<>]*>|\[mailto:[^\]]*\]/g, " ").replace(/\s+/g, " ").trim()
+  const name = (text || "").replace(/<[^<>]*>|\[mailto:[^\]]*\]/g, " ").replace(/\(\s*\)/g, " ").replace(/\s+/g, " ").trim()
     .replace(/^["'“„«]+\s*|\s*["'”“»]+$/g, "");
   const sure = name.length <= 60 && /^\p{L}/u.test(name) && !/[\d@:;<>]|,$|,.*,|\b(GMT|UTC|CET|CEST|MEZ|MESZ)\b/.test(name);
   return sure ? name : null;

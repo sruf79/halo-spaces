@@ -10111,6 +10111,41 @@ def compose_checks(m, results):
         return ok, f"{res}"
     check("Verfassen schmal: Mindestbreite wie das Vorbild, bei ihr, 300, 450 und 600 keine Kapsel halb oder unter Ampel bzw. Fensterknöpfen, Formatleiste einzeilig, » löst die ausgeblendeten Funktionen aus", compose_narrow, results)
 
+    def compose_format_narrow():
+        # Formatleiste im schmalen Verfassen-Fenster (bis 680 px): erstes Element bei x = 20 px wie Kopfzeilen und Text,
+        # 6 px zwischen den beiden Auswahlfeldern, einzeilig, nichts halb, Überzähliges im »
+        res = m.js(COMPOSE_CHECK_JS + r"""
+          const PREF = "extensions.mailcards.composeFormatBar", min = Services.appinfo.OS == "WINNT" ? 310 : 185;
+          const out = { breiten: [] }, r1 = x => Math.round(x * 10) / 10;
+          Services.prefs.setBoolPref(PREF, true);
+          try {
+            return await withCompose({}, async (cw, cd) => {
+              const fmt = cd.getElementById("FormatToolbar"), R = e => e.getBoundingClientRect();
+              for (const breite of [min, Math.max(min, 300), 450, 600, 680]) {
+                cw.resizeTo(breite + cw.outerWidth - cw.innerWidth, 700); await till(() => cw.innerWidth == breite, 3000); await ruhig(700);
+                const items = [...fmt.children].filter(vis), para = cd.getElementById("ParagraphSelect"), font = cd.getElementById("FontFaceSelect");
+                const mids = items.map(e => R(e).top + R(e).height / 2);
+                const weg = fmt.querySelectorAll(":scope > [mc-squeezed]").length, more = cd.getElementById("mcComposeOverflow");
+                out.breiten.push({ soll: breite, w: cw.innerWidth, n: items.length, erstes: items[0]?.id,
+                  x: items.length ? r1(R(items[0]).left) : -1,
+                  abstand: vis(para) && vis(font) ? r1(R(font).left - R(para).right) : null,
+                  streu: items.length ? r1(Math.max(...mids) - Math.min(...mids)) : 99,
+                  ueber: items.filter(e => R(e).right > R(fmt).right - parseFloat(cw.getComputedStyle(fmt).paddingRight) + 0.5
+                    || R(e).right > cw.innerWidth + 0.5).map(e => e.id || e.localName),
+                  weg, more: vis(more) });
+              }
+              return out; });
+          } finally { Services.prefs.clearUserPref(PREF); }""")
+        breiten = res.get("breiten", [])
+        ok = len(breiten) == 5 and all(
+            o.get("w") == o.get("soll") and o.get("n", 0) >= 1 and o.get("erstes") == "ParagraphSelect"
+            and abs(o.get("x", -1) - 20) <= 0.5 and o.get("streu", 99) <= 3 and not o.get("ueber")
+            and (o.get("weg", 0) == 0 or o.get("more"))
+            and (o.get("abstand") is None or abs(o["abstand"] - 6) <= 0.5)
+            and (o["soll"] < 450 or o.get("abstand") is not None) for o in breiten)
+        return ok, f"{res}"
+    check("Verfassen schmal: Formatleiste beginnt bei 20 px, 6 px zwischen den Auswahlfeldern, bei 185, 300, 450, 600 und 680 einzeilig, nichts halb, Überzähliges im »", compose_format_narrow, results)
+
     def compose_no_title():
         # Kein Titeltext („Write: …“) im Verfassen-Fenster (Maintainer 19.11.2026: „das fenster hat eine überschrift
         # welche ausgeblendet werden muss“); der Fenstertitel selbst bleibt für Menü „Window“ und Fensterliste.

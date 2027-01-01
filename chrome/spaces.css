@@ -6921,8 +6921,19 @@ addon-card .addon-inline-options {
 }
 
 @media (max-width: 680px) {
+  /* erstes Element auf der Linie der Kopfzeilen und des Texts (20 px),
+     6 px zwischen den beiden Auswahlfeldern */
+  #FormatToolbar {
+    margin-inline-start: 0 !important;
+    padding-inline-start: 20px !important;
+  }
+
   #FormatToolbar > * {
     margin-inline: 0 !important;
+  }
+
+  #FormatToolbar > #FontFaceSelect {
+    margin-inline-start: 6px !important;
   }
 }
 

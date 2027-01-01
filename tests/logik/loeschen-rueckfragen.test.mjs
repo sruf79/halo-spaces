@@ -5,7 +5,6 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import vm from "node:vm";
 import { lade } from "./lader.mjs";
-import { bekannterFehler } from "./bekannt.mjs";
 
 const lies = datei => readFileSync(new URL(`../../extension/api/${datei}`, import.meta.url), "utf8");
 // „const name = … => { … };“ aus einer Closure, samt Einrückung bis zur schließenden Klammer
@@ -57,7 +56,7 @@ test("Kontakte löschen und Aufgabe wieder öffnen: nur der erste Knopf gilt als
 });
 
 // deleteList: antwort = Knopf der Rückfrage
-function liste({ modi = ["delete", "unsubscribe"], antwort = 1, kalender = 2, termine = 0, zaehlt = true } = {}) {
+function liste({ modi = ["delete", "unsubscribe"], antwort = 1, kalender = 2, termine = 0, zaehlt = true, aus = false } = {}) {
   const u = mitFrage(antwort);
   const entfernt = [];
   u.context.Ci.calICalendar = { ITEM_FILTER_TYPE_EVENT: 8 };
@@ -65,13 +64,14 @@ function liste({ modi = ["delete", "unsubscribe"], antwort = 1, kalender = 2, te
   const cal = {
     manager: { getCalendars: () => Array(kalender).fill({}), removeCalendar: (c, art) => entfernt.push([c.name, art]) },
     iterate: { async* streamValues() {
+      // ausgeschaltet: Thunderbird liefert nichts, ohne Fehler (CalStorageCalendar.getItems)
+      yield Array(aus ? 0 : termine).fill({});
       if (!zaehlt) {
         throw new Error("NS_ERROR_FAILURE");
       }
-      yield Array(termine).fill({});
     } },
   };
-  const k = { name: "Einkauf", getItems: () => null, getProperty: n => (n == "capabilities.removeModes" ? modi : null) };
+  const k = { name: "Einkauf", getItems: () => null, getProperty: n => ({ "capabilities.removeModes": modi, disabled: aus })[n] ?? null };
   const deleteList = u.lauf(`((cal, win) => ${hole("aufgaben.js", "deleteList")})`)(cal, win);
   return { ...u, entfernt, lauf: () => deleteList(k), leer: () => deleteList(null) };
 }
@@ -105,12 +105,21 @@ test("Liste löschen: die Rückfrage nennt die Termine, die mitgelöscht werden"
   assert.match(u.fragen[0].text, /The calendar also has 12 events\. Deleting the list deletes them too\./);
 });
 
-// Scheitert das Zählen (Kalender nicht lesbar), steht events auf 0: die Rückfrage spricht nur von Aufgaben, gelöscht
-// werden auch die Termine
-bekannterFehler("Liste löschen: lassen sich die Termine nicht zählen, weist die Rückfrage trotzdem auf mögliche Termine hin", async () => {
-  const u = liste({ modi: ["delete"], zaehlt: false });
-  await u.lauf();
-  assert.match(u.fragen[0].text, /event/i);
+// Zahl unbekannt (Zählen scheitert, auch mittendrin; ausgeschalteter Kalender): mit events = 0 spräche die Rückfrage nur
+// von Aufgaben, gelöscht würden auch die Termine
+test("Liste löschen: lassen sich die Termine nicht zählen, weist die Rückfrage trotzdem auf mögliche Termine hin", async () => {
+  for (const modi of [["delete"], ["delete", "unsubscribe"]]) {
+    for (const lage of [{ zaehlt: false }, { zaehlt: false, termine: 12 }, { aus: true, termine: 12 }]) {
+      const u = liste({ modi, ...lage });
+      await u.lauf();
+      assert.match(u.fragen[0].text, /\n\nThe calendar may also have events\. Deleting the list deletes them too\.$/);
+      assert.doesNotMatch(u.fragen[0].text, /12/);
+    }
+  }
+  // nur Abmelden löscht nichts: kein Hinweis
+  const ab = liste({ modi: ["unsubscribe"], zaehlt: false });
+  await ab.lauf();
+  assert.doesNotMatch(ab.fragen[0].text, /event/i);
 });
 
 // deleteTask im eigenen Fenster der Aufgabe

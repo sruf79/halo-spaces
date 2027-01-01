@@ -177,7 +177,8 @@ const isTaskListFilter = (value, key) => value == taskListFilter(key) || value =
 // Rückfrage „Delete“ einer Liste im Bereich Aufgaben: eine Liste ist ein
 // Kalender, darum nennt sie dessen Termine mit. modes = Thunderbirds
 // capabilities.removeModes; kind wie dort: "delete" (nur Löschen), "both"
-// (Abmelden oder Löschen), "unsubscribe" (nur Abmelden), null = nicht möglich
+// (Abmelden oder Löschen), "unsubscribe" (nur Abmelden), null = nicht möglich.
+// events = null: Zahl der Termine unbekannt – wird gelöscht, warnt der Text vor möglichen Terminen
 function listDeleteText(modes, name, events = 0) {
   const has = new Set(modes?.length ? modes : ["unsubscribe"]);
   const kind = has.has("delete") ? (has.has("unsubscribe") ? "both" : "delete") : (has.has("unsubscribe") ? "unsubscribe" : null);
@@ -190,7 +191,9 @@ function listDeleteText(modes, name, events = 0) {
     unsubscribe: "Do you want to unsubscribe from the list “{name}”?",
   }[kind];
   const lines = [tr(main, { name })];
-  if (events > 0) {
+  if (events === null && kind != "unsubscribe") {
+    lines.push(tr("The calendar may also have events. Deleting the list deletes them too."));
+  } else if (events > 0) {
     const gone = kind == "unsubscribe";
     lines.push(events == 1
       ? tr(gone ? "The calendar also has one event. It will disappear from the calendar too." : "The calendar also has one event. Deleting the list deletes it too.")
@@ -198,6 +201,35 @@ function listDeleteText(modes, name, events = 0) {
         { count: events.toLocaleString(Services.locale.appLocaleAsBCP47) }));
   }
   return { kind, text: lines.join("\n\n") };
+}
+
+// Zahl der Termine (Serien einmal) in einem lokalen Kalender, direkt aus Thunderbirds Datenbank. Dessen getItems()
+// (CalStorageItemModel) schluckt Lesefehler, die Zahl wäre dann zu klein; hier scheitert sie. Liest nur und zählt
+// auch in ausgeschalteten Kalendern
+function localEventCount(calendar) {
+  return new Promise((resolve, reject) => {
+    const statement = (calendar.wrappedJSObject || calendar).db.createAsyncStatement(
+      "SELECT COUNT(*) FROM cal_events WHERE cal_id = ?1 AND recurrence_id IS NULL");
+    try {
+      let count = null;
+      statement.bindByIndex(0, calendar.id);
+      statement.executeAsync({
+        handleResult: result => {
+          count = result.getNextRow().getResultByIndex(0);
+        },
+        handleError: e => log("delete list count", e.message),
+        handleCompletion: reason => {
+          if (reason == Ci.mozIStorageStatementCallback.REASON_FINISHED && count !== null) {
+            resolve(count);
+          } else {
+            reject(new Error("calendar database not readable"));
+          }
+        },
+      });
+    } finally {
+      statement.finalize();
+    }
+  });
 }
 
 function taskListKey() {
@@ -489,12 +521,20 @@ function hookTaskLists(win, restorers) {
     if (!calendar || cal.manager.getCalendars().length <= 1) {
       return; // wie Thunderbird: den letzten Kalender nicht löschen
     }
-    let events = 0;
+    // ausgeschaltete Kalender liefern in Thunderbird ohne Fehler keine Termine: Zahl unbekannt (null), nicht 0
+    let events = calendar.getProperty("disabled") ? null : 0;
     try {
-      for await (const chunk of cal.iterate.streamValues(calendar.getItems(Ci.calICalendar.ITEM_FILTER_TYPE_EVENT, 0, null, null))) {
-        events += chunk.length;
+      if (calendar.type == "storage") {
+        events = await localEventCount(calendar);
+      } else {
+        for await (const chunk of cal.iterate.streamValues(calendar.getItems(Ci.calICalendar.ITEM_FILTER_TYPE_EVENT, 0, null, null))) {
+          if (events !== null) {
+            events += chunk.length;
+          }
+        }
       }
     } catch (e) {
+      events = null; // auch eine angefangene Zählung stimmt nicht
       log("delete list count", e);
     }
     const { kind, text } = listDeleteText(calendar.getProperty("capabilities.removeModes"), calendar.name, events);

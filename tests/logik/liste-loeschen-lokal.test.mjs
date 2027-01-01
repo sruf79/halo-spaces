@@ -5,7 +5,6 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import vm from "node:vm";
 import { lade } from "./lader.mjs";
-import { bekannterFehler } from "./bekannt.mjs";
 
 const quelle = readFileSync(new URL("../../extension/api/aufgaben.js", import.meta.url), "utf8");
 const deleteList = quelle.match(/\n  const deleteList = (async calendar => \{\n[\s\S]*?\n  \});\n/)[1];
@@ -66,18 +65,18 @@ test("Lokale Liste löschen: lesbar nennt die Rückfrage die Zahl der Termine, o
   assert.doesNotMatch(await frage({ termine: 0 }), /event/i);
 });
 
-bekannterFehler("Lokale Liste löschen: verschluckt Thunderbird Termine beim Lesen, nennt die Rückfrage trotzdem alle", async () => {
+test("Lokale Liste löschen: verschluckt Thunderbird Termine beim Lesen, nennt die Rückfrage trotzdem alle", async () => {
   for (const gelesen of [0, 5]) {
     assert.match(await frage({ termine: 12, gelesen }), /The calendar also has 12 events\./);
   }
 });
 
-bekannterFehler("Lokale Liste löschen: ist die Datenbank nicht lesbar, warnt die Rückfrage vor möglichen Terminen", async () => {
+test("Lokale Liste löschen: ist die Datenbank nicht lesbar, warnt die Rückfrage vor möglichen Terminen", async () => {
   for (const db of ["fehler", "abbruch", "zu", "fehlt"]) {
     assert.match(await frage({ termine: 12, gelesen: 0, db }), VIELLEICHT, db);
   }
 });
 
-bekannterFehler("Lokale Liste löschen: auch bei ausgeschaltetem Kalender nennt die Rückfrage die Zahl der Termine", async () => {
+test("Lokale Liste löschen: auch bei ausgeschaltetem Kalender nennt die Rückfrage die Zahl der Termine", async () => {
   assert.match(await frage({ termine: 12, aus: true }), /The calendar also has 12 events\./);
 });

@@ -6,7 +6,6 @@ import assert from "node:assert/strict";
 import vm from "node:vm";
 import { lade } from "./lader.mjs";
 import { el, dokument } from "./dom-attrappe.mjs";
-import { bekannterFehler } from "./bekannt.mjs";
 
 const PAB = vm.runInContext("PAB_URI", lade().context);
 const ZEIGE_PAB = "extensions.mailcards.showPersonalAddressBook", VERSTECKE = "extensions.mailcards.hideCollectedAddresses";
@@ -36,7 +35,7 @@ function seite({ prefs = {}, pabKarten = 0, konto = true } = {}) {
   context.ChromeUtils.importESModule = () => ({ MailServices });
   const zeile = (uid, oben = null) => {
     const li = el("li", { dataset: { uid } });
-    li.closest = sel => [li, oben].find(x => x && sel == "li[data-mc-pab-hidden]" && x.hasAttribute("data-mc-pab-hidden")) || null;
+    li.closest = sel => [li, oben].find(x => x?.hasAttribute(sel.match(/^li\[([\w-]+)\]$/)[1])) || null;
     return li;
   };
   const zeilen = ["alle", "pab", "ges", "konto"].map(u => zeile(u));
@@ -88,15 +87,13 @@ test("Gesammelte Adressen: eingeblendet bleibt die Wahl; der Menüpunkt schaltet
   assert.equal(s.doc.documentElement.hasAttribute("mc-hide-collected"), false);
 });
 
-// Verteilerliste im gesammelten Buch gewählt: nur die Zeile des Buchs wird geprüft (hookPersonalBook prüft auch die
-// Listen darin), die Wahl bleibt auf der unsichtbaren Liste
-bekannterFehler("Gesammelte Adressen: auch eine gewählte Verteilerliste in diesem Buch wechselt auf „Alle“", () => {
-  const s = seite();
-  const liste = s.kinder("liste", s.zeilen[2]);
-  liste.closest = sel => (/data-mc-collected/.test(sel) && s.zeilen[2].hasAttribute("data-mc-collected") ? s.zeilen[2] : null);
-  s.books.selectedRow = liste;
-  s.hook("hookCollectedAddresses");
-  assert.equal(s.books.selectedIndex, 0);
+test("Gesammelte Adressen: auch eine gewählte Verteilerliste in diesem Buch wechselt auf „Alle“, eine in einem anderen bleibt", () => {
+  for (const [buch, soll] of [[2, 0], [3, 3]]) {
+    const s = seite();
+    s.books.selectedRow = s.kinder("liste", s.zeilen[buch]);
+    s.hook("hookCollectedAddresses");
+    assert.equal(s.books.selectedIndex, soll);
+  }
 });
 
 test("Persönliches Adressbuch: leer und neben einem Konto ausgeblendet, samt Wahl einer Liste darin", () => {

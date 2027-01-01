@@ -1759,7 +1759,9 @@ img:is(.twisty-icon, [src="chrome://messenger/skin/icons/new/nav-down-sm.svg"]) 
 }
 
 /* dabei rückt die Zahl der Ungelesenen nach links neben den Pfeil, der Name
-   kürzt sich davor */
+   kürzt sich davor; mit Warndreieck (mc-warn) immer, denn der Pfeil nimmt
+   Klicks auch unsichtbar an und läge sonst über dem Dreieck */
+#folderTree > li > ul > li[data-server-type].children[mc-warn] > .container,
 #folderTree > li > ul > li[data-server-type].children > .container:hover,
 #folderTree:focus-visible > li > ul > li[data-server-type].children.selected > .container {
   padding-inline-end: 20px !important;

@@ -301,16 +301,16 @@ test("Serie teilen: ohne Zeitzone (schwebend) bleibt die neue Serie schwebend", 
   assert.equal(t.tail.startDate.timezone, "floating");
 });
 
-// Die Dauer wird auf der Uhr addiert, Thunderbird liest sie aber in verstrichener Zeit zurück: Ist der gewählte Termin
-// genau der über die Umstellung, ist die neue Serie eine Stunde kürzer (März) bzw. länger (Oktober), an jedem Tag
+// Thunderbird liest die Dauer in verstrichener Zeit zurück: Auf der Uhr addiert wäre die neue Serie, geteilt am Termin
+// über die Umstellung, an jedem Tag eine Stunde kürzer (März) bzw. länger (Oktober)
 for (const [name, start, ende, rid, bis] of [
   ["März", "2027-03-25 23:00", "2027-03-26 07:00", "2027-03-27 23:00", "2027-04-15"],
   ["Oktober", "2027-10-28 23:00", "2027-10-29 07:00", "2027-10-30 23:00", "2027-11-15"],
 ]) {
-  const s = serie([start, ende], { freq: "DAILY", zahl: 6 });
-  const t = teile(s, rid);
-  const spaeter = item => mitEnde(item, bis).slice(-3); // die Nächte nach der Umstellung
-  bekannterFehler(`Serie teilen: nachts 23 bis 7 Uhr, geteilt in der Nacht der Zeitumstellung (${name}) – die folgenden Nächte enden weiter um 7 Uhr`, () => {
+  test(`Serie teilen: nachts 23 bis 7 Uhr, geteilt in der Nacht der Zeitumstellung (${name}) – die folgenden Nächte enden weiter um 7 Uhr`, () => {
+    const s = serie([start, ende], { freq: "DAILY", zahl: 6 });
+    const t = teile(s, rid);
+    const spaeter = item => mitEnde(item, bis).slice(-3); // die Nächte nach der Umstellung
     assert.deepEqual(spaeter(t.tail), spaeter(s));
   });
 }
@@ -325,16 +325,21 @@ test("Serie teilen: am Zusatztermin – der vordere Teil stimmt („alle zukünf
   }
 });
 
-// Der neue Teil beginnt am Zusatztermin, und die Regel nimmt Uhrzeit, Wochentag, Wochentakt und Anzahl von dort
-for (const [name, regel, rid] of [
+// Begänne der neue Teil am Zusatztermin, nähme die Regel Uhrzeit, Wochentag, Wochentakt und Anzahl von dort
+for (const [name, regel, rid, mehr] of [
   ["wöchentlich ohne Ende", {}],
   ["mit festem Wochentag", { byday: ["MO"] }],
   ["mit Anzahl", { zahl: 5 }],
   ["jede zweite Woche", { interval: 2, byday: ["MO"] }, "2027-01-28 18:00"],
+  ["jede zweite Woche, in der Woche ohne Termin", { interval: 2 }],
+  ["Ende später", { ende: "2027-02-08 08:00" }],
+  ["der nächste Regeltermin ist gelöscht", { zahl: 5 }, null, { exdate: ["2027-01-25 09:00"] }],
+  ["der nächste Regeltermin ist geändert", { zahl: 5 }, null, { anders: [["2027-01-25 09:00", "2027-01-26 11:00", "A"]] }],
+  ["der Zusatztermin liegt auf einem Regeltermin", { zahl: 5 }, "2027-01-18 09:00"],
 ]) {
   const wann = rid ?? "2027-01-21 18:00";
-  const t = teile(serie(NEUN, regel, { rdate: [wann] }), wann);
-  bekannterFehler(`Serie teilen: am Zusatztermin (${name}) – die folgenden Regeltermine bleiben an Tag und Uhrzeit`, () => {
+  test(`Serie teilen: am Zusatztermin (${name}) – die folgenden Regeltermine bleiben an Tag und Uhrzeit`, () => {
+    const t = teile(serie(NEUN, regel, { rdate: [wann], ...mehr }), wann);
     assert.deepEqual([...t.head_, ...t.tail_], t.vorher);
   });
 }
@@ -348,9 +353,9 @@ for (const [name, start, ende, regel, rdate, rid, bis] of [
   ["er selbst liegt in der Nacht der Umstellung, kein Regeltermin mehr", "2027-03-08 23:00", "2027-03-09 07:00",
     { zahl: 2 }, ["2027-03-27 23:00", "2027-04-01 23:00"], "2027-03-27 23:00", "2027-05-01"],
 ]) {
-  const s = serie([start, ende], regel, { rdate });
-  const t = teile(s, rid);
-  bekannterFehler(`Serie teilen: am Zusatztermin, ${name} – Beginn und Ende aller Termine bleiben`, () => {
+  test(`Serie teilen: am Zusatztermin, ${name} – Beginn und Ende aller Termine bleiben`, () => {
+    const s = serie([start, ende], regel, { rdate });
+    const t = teile(s, rid);
     assert.deepEqual([...mitEnde(t.head, bis), ...mitEnde(t.tail, bis)], mitEnde(s, bis));
   });
 }
@@ -358,8 +363,8 @@ for (const [name, start, ende, regel, rdate, rid, bis] of [
 // Eine zweite Regel wertet Thunderbird nicht aus; sie darf den Beginn des neuen Teils nicht bestimmen
 {
   const wann = "2027-01-20 18:00"; // Mittwoch; die zweite Regel träfe schon am Donnerstag
-  const t = teile(serie(NEUN, [{ zahl: 5 }, { byday: ["TH"] }], { rdate: [wann] }), wann);
-  bekannterFehler("Serie teilen: am Zusatztermin, zwei Regeln – der neue Teil beginnt am nächsten Termin der ersten", () => {
+  test("Serie teilen: am Zusatztermin, zwei Regeln – der neue Teil beginnt am nächsten Termin der ersten", () => {
+    const t = teile(serie(NEUN, [{ zahl: 5 }, { byday: ["TH"] }], { rdate: [wann] }), wann);
     assert.deepEqual([...t.head_, ...t.tail_], t.vorher);
   });
 }

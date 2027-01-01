@@ -4356,7 +4356,8 @@ function occurrenceBefore(info, start, at) {
 // Serie, die vor rid endet (Regeln mit Zahl oder späterem Ende enden vor rid,
 // spätere Zusatztermine und geänderte Vorkommen fallen weg); tail = neue Serie ab
 // rid (neue UID, Dauer wie die Serie, Regeln mit Zahl um die schon gewesenen
-// Vorkommen gekürzt, frühere Zusatz-/Ausnahmedaten und geänderte Vorkommen weg).
+// Vorkommen gekürzt, frühere Zusatz-/Ausnahmedaten und geänderte Vorkommen weg);
+// ist rid ein Zusatztermin, beginnt sie am nächsten Regeltermin und behält ihn als Zusatztermin.
 // null, wenn vor rid kein Vorkommen liegt (dann ist „ab hier“ die ganze Serie)
 function splitSeries(parent, rid) {
   const { cal } = ChromeUtils.importESModule("resource:///modules/calendar/calUtils.sys.mjs");
@@ -4376,7 +4377,9 @@ function splitSeries(parent, rid) {
   }
   const until = untilBefore(at);
   // Beginn der Serie item umsetzen. Ohne Wiederholung: sonst verschiebt Thunderbird Regeln, Ausnahmen und
-  // Ausnahmedaten um dieselbe Spanne mit (onStartDateChange)
+  // Ausnahmedaten um dieselbe Spanne mit (onStartDateChange). addDuration rechnet auf der Uhr, die Dauer der Serie liest
+  // Thunderbird aber in verstrichener Zeit zurück: Was über eine Zeitumstellung fehlt oder zu viel ist, kommt dazu.
+  // Nicht über UTC rechnen: getInTimezone irrt zurück in die Zone Stunden um die Umstellung herum um eine Stunde
   const duration = parent.duration?.clone?.() ?? parent.endDate.subtractDate(start);
   const moveStart = (item, date) => {
     const ri = item.recurrenceInfo;
@@ -4384,6 +4387,9 @@ function splitSeries(parent, rid) {
     item.startDate = date.clone();
     const end = date.clone();
     end.addDuration(duration);
+    const rest = cal.createDuration();
+    rest.inSeconds = duration.inSeconds - end.subtractDate(date).inSeconds;
+    end.addDuration(rest);
     item.endDate = end;
     item.recurrenceInfo = ri;
   };
@@ -4428,8 +4434,17 @@ function splitSeries(parent, rid) {
   const tail = parent.clone();
   tail.id = cal.getUUID();
   const ti = tail.recurrenceInfo;
-  // ist rid selbst ein Zusatztermin vor dem Serienbeginn, bleibt der Beginn, sonst verschöben sich die Regeln
-  moveStart(tail, at.compare(start) < 0 ? start : at);
+  // Die Regeln nehmen Tag, Uhrzeit und Takt vom Beginn. Ist rid ein Zusatztermin, beginnt der neue Teil darum am nächsten
+  // Regeltermin (vor dem Serienbeginn: an diesem) und der Zusatztermin bleibt einer; ohne weiteren Regeltermin an rid
+  let from = at;
+  if (at.compare(start) < 0) {
+    from = start;
+  } else if (at.compare(start) > 0 && extras.some(d => d.compare(at) == 0)) {
+    // nur die erste Regel: weitere wertet Thunderbird nicht aus (CalRecurrenceInfo, MAX_RULES)
+    const rule = info.getRecurrenceItems().find(r => isRule(r) && !r.isNegative);
+    from = rule?.getNextOccurrence(start, until)?.getInTimezone(start.timezone) ?? at;
+  }
+  moveStart(tail, from);
   const tailItems = [];
   for (const r of ti.getRecurrenceItems()) {
     const c = r.clone();

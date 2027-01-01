@@ -781,11 +781,11 @@ const SendLater = {
     }
   },
   // Entwürfe, die gerade in einem Verfassen-Fenster offen sind: ihre Adressen und die Kennungen geplanter Mails
-  // (beim Speichern wechselt die Adresse, beim Planen fehlt sie kurz)
+  // (beim Speichern wechselt die Adresse, beim Planen und beim Sichern als Vorlage fehlt sie kurz)
   openDrafts() {
     const out = new Set();
     for (const win of Services.wm.getEnumerator("msgcompose")) {
-      for (const id of [win.gMsgCompose?.compFields?.draftId, win.__mcScheduling, win.__mcPlanning, win.__mcPlan?.job?.id]) {
+      for (const id of [win.gMsgCompose?.compFields?.draftId, win.__mcScheduling, win.__mcPlanning, win.__mcTemplateDraft, win.__mcPlan?.job?.id]) {
         if (id) {
           out.add(id);
         }
@@ -975,11 +975,29 @@ const SendLater = {
     if (!plan || win.__mcScheduling) {
       return original(msgType);
     }
-    const { SaveAsDraft, AutoSaveAsDraft } = Ci.nsIMsgCompDeliverMode;
+    const { SaveAsDraft, AutoSaveAsDraft, SaveAsTemplate } = Ci.nsIMsgCompDeliverMode;
     const fields = win.gMsgCompose.compFields;
     if (msgType != SaveAsDraft && msgType != AutoSaveAsDraft) {
       fields.deleteHeader("X-Halo-Scheduled"); // geht nicht an die Empfänger und in keine Vorlage
-      return original(msgType);
+      if (msgType != SaveAsTemplate) {
+        return original(msgType);
+      }
+      // Thunderbird löscht nach dem Sichern einer Vorlage den Entwurf (draftId) und setzt die Vorlage an seine Stelle:
+      // die geplante Mail fiele still aus. Ohne draftId bleibt er liegen. Das alles geschieht erst nach dem Ende von
+      // original (MessageSend, _doFcc2), deshalb auf das Ende des Speicherns warten und danach zurücksetzen
+      const { draftId } = fields;
+      win.__mcTemplateOnly ||= !!(win.gContentChanged || win.gMsgCompose.bodyModified); // (für canClose)
+      win.__mcTemplateDraft = draftId; // (für openDrafts)
+      fields.draftId = "";
+      try {
+        return await original(msgType);
+      } finally {
+        while (!win.closed && win.gSaveOperationInProgress) {
+          await new Promise(r => setTimeout(r, 50));
+        }
+        fields.draftId = draftId;
+        win.__mcTemplateDraft = null;
+      }
     }
     if (win.gCloseWindowAfterSave) {
       // „Speichern“ in der Rückfrage beim Schließen: mit derselben Zeit neu planen, das speichert den Entwurf mit
@@ -990,6 +1008,7 @@ const SendLater = {
     plan.job = { ...(plan.job || { id: Services.uuid.generateUUID().toString().slice(1, -1), at: plan.at, messageId: "", folder: "" }), stale: true };
     await this.saveJob(plan.job);
     fields.setHeader("X-Halo-Scheduled", `${plan.at} ${plan.job.id}`);
+    win.__mcTemplateOnly = false;
     const result = await original(msgType);
     const draft = await this.findById(MailServices.folderLookup.getFolderForURL(win.gMsgCompose?.savedFolderURI || ""), fields.messageId, 4);
     // (inzwischen gesendet oder neu geplant: nichts mehr festzuhalten)
@@ -1006,6 +1025,12 @@ const SendLater = {
     const plan = win.__mcPlan;
     if (win.__mcScheduling) {
       return false;
+    }
+    // Änderungen stehen nur in einer Vorlage, nicht in der geplanten Mail: trotzdem fragen. Automatisch gespeichert gilt
+    // als geändert: sonst löschte „Nicht speichern“ nach dem Sichern einer Vorlage den geplanten Entwurf
+    if (plan && (win.__mcTemplateOnly || win.gAutoSaveKickedIn)) {
+      win.gContentChanged = true;
+      win.gAutoSaveKickedIn = false;
     }
     // (sonst fragt Thunderbird; „Nicht speichern“ verwirft, was im Fenster steht)
     const unsaved = win.gContentChanged || win.gMsgCompose?.bodyModified || win.gAutoSaveKickedIn || win.gReceiptOptionChanged || win.gDSNOptionChanged;

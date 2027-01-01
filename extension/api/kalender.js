@@ -4790,6 +4790,10 @@ function hookFollowingOccurrences(win, restorers) {
 
   const origDelete = ctrl.deleteOccurrences;
   ctrl.deleteOccurrences = function (items, useParent, noConfirm, ...rest) {
+    // Aufgaben: über die Speicher-Reihe (aufgabeninfo.js)
+    if (Array.isArray(items) && items.length && items.every(t => t?.isTodo?.())) {
+      return deleteTasks(win, items, useParent, noConfirm, ...rest).catch(e => log("task delete error", e));
+    }
     const occ = !useParent && !noConfirm ? occurrenceOf(items) : null;
     if (!occ) {
       return origDelete.call(this, items, useParent, noConfirm, ...rest);

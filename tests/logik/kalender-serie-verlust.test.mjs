@@ -16,6 +16,7 @@ class Zeit {
 class Regel {
   constructor(count, untilDate = null) { Object.assign(this, { count, untilDate, isNegative: false }); }
   get isByCount() { return this.count > 0; }
+  get icalString() { return `RRULE:${this.count}/${this.untilDate?.t ?? ""}`; }
   clone() { return new Regel(this.count, this.untilDate?.clone() ?? null); }
   getOccurrences(start, von, bis) {
     const tage = [];
@@ -63,7 +64,19 @@ class Termin {
 }
 
 class Kalender {
-  constructor(id) { Object.assign(this, { id, stand: new Map(), fassung: 0 }); }
+  // wie CalCachedCalendar: lehnt der Server das Löschen ab (verschluckt), meldet deleteItem trotzdem keinen Fehler; offline
+  // bleibt der Termin im Zwischenspeicher und ist nur als gelöscht vermerkt
+  constructor(id) {
+    Object.assign(this, { id, stand: new Map(), fassung: 0, verschluckt: 0, offline: false, vermerkt: new Set() });
+    this.mCachedCalendar = { getItemOfflineFlag: async item => (this.vermerkt.has(item.id) ? 4 : null) };
+  }
+  async deleteItem(item) {
+    this.pruefe(item);
+    if (this.verschluckt-- > 0) {
+      return;
+    }
+    this.offline ? this.vermerkt.add(item.id) : this.stand.delete(item.id);
+  }
   async getItem(id) { return this.stand.get(id)?.clone() ?? null; }
   schreibe(item) {
     const neu = item.clone();
@@ -78,10 +91,10 @@ class Kalender {
   // Änderung von anderswo (Abgleich, zweites Gerät)
   anderswo(id, aendere) {
     const item = this.stand.get(id).clone();
-    aendere(item.recurrenceInfo);
+    aendere(item.recurrenceInfo, item);
     this.schreibe(item);
   }
-  termine() { return [...this.stand.values()].flatMap(s => s.termine()).sort((a, b) => parseInt(a) - parseInt(b)); }
+  termine() { return [...this.stand.values()].filter(s => !this.vermerkt.has(s.id)).flatMap(s => s.termine()).sort((a, b) => parseInt(a) - parseInt(b)); }
 }
 
 // Serie mit sechs Terminen: Tag 1 und 4 geändert, Tag 2 gelöscht; gewählt ist der Termin an Tag ab
@@ -96,19 +109,18 @@ function fenster({ ab = 3, antwort = 2 } = {}) {
   class CalDeleteTransaction {
     constructor(item, ziel) { Object.assign(this, { was: "delete", item, ziel }); }
   }
-  ctx.Ci = { calIRecurrenceRule: Regel, calISchedulingSupport: class {} };
+  ctx.Ci = { calIRecurrenceRule: Regel, calISchedulingSupport: class {}, calIChangeLog: { OFFLINE_FLAG_DELETED_RECORD: 4 } };
   ctx.ChromeUtils.importESModule = name => (String(name).includes("calUtils") ? { cal } : { CalModifyTransaction, CalDeleteTransaction });
   ctx.askOccurrenceFollowing = () => antwort;
-  const f = { k1: new Kalender("k1"), k2: new Kalender("k2"), stoerung: 0, schritte: [], thunderbird: [], tail: null, onSave: null };
+  const f = { k1: new Kalender("k1"), k2: new Kalender("k2"), stoerung: 0, antwortWeg: 0, schritte: [], thunderbird: [], meldungen: [], tail: null, onSave: null };
+  ctx.Services.prompt.alert = (_, __, text) => f.meldungen.push(text);
   f.k1.schreibe(new Termin({ id: "serie", title: "Kurs", startDate: new Zeit(0), endDate: new Zeit(0.1),
     recurrenceInfo: new Wiederholung([new Regel(6), entfallen(2)], new Map([[1, "Kurs früher"], [4, "Kurs später"]])) }));
   // wie Thunderbird: im neuen Kalender anlegen, dann im alten löschen
   const fuehreAus = async (was, item, ziel, alt) => {
     f.schritte.push(was);
     if (was == "delete") {
-      ziel.pruefe(item);
-      ziel.stand.delete(item.id);
-      return;
+      return ziel.deleteItem(item);
     }
     if (was == "modify") {
       alt.calendar.pruefe(alt);
@@ -116,16 +128,31 @@ function fenster({ ab = 3, antwort = 2 } = {}) {
         throw new Error("Server nicht erreichbar");
       }
     }
+    if (alt?.calendar != ziel && ziel.stand.has(item.id)) {
+      throw new Error("ID already exists for addItem");
+    }
     ziel.schreibe(item);
     if (alt && alt.calendar != ziel) {
-      alt.calendar.stand.delete(alt.id);
+      await alt.calendar.deleteItem(alt);
+    }
+    // (geändert, aber die Antwort des Servers ging verloren)
+    if (was == "modify" && f.antwortWeg-- > 0) {
+      throw new Error("keine Antwort");
     }
   };
   const win = { modifyEventWithDialog() {}, gCalBatchTransaction: null,
     calendarViewController: { deleteOccurrences: (items, ganze) => void f.thunderbird.push(ganze ? "ganze Serie" : "nur dieses") },
     openEventDialog: (item, c, art, onSave) => Object.assign(f, { tail: item, onSave }),
     doTransaction: fuehreAus,
-    startBatchTransaction: () => void (win.gCalBatchTransaction = { commit: t => fuehreAus(t.was, t.item, t.ziel, t.alt) }),
+    startBatchTransaction: () => void (win.gCalBatchTransaction = f.stapel = { transactions: [], async commit(t) {
+      this.transactions.push(t);
+      try {
+        await fuehreAus(t.was, t.item, t.ziel, t.alt);
+      } catch (e) {
+        this.transactions.splice(this.transactions.indexOf(t), 1);
+        throw e;
+      }
+    } }),
     endBatchTransaction: () => void (win.gCalBatchTransaction = null) };
   hookFollowingOccurrences(win, []);
   const parent = f.k1.stand.get("serie").clone();
@@ -139,7 +166,8 @@ function fenster({ ab = 3, antwort = 2 } = {}) {
     const neu = f.tail.clone();
     neu.startDate.addDuration(verschoben);
     neu.title = "Kurs neu";
-    return f.onSave(neu, ziel, null, null);
+    // (ab dem zweiten Mal ändert der Dialog den schon angelegten neuen Teil; die Wiederholung hat er noch vom Öffnen)
+    return f.onSave(neu, ziel, f.k1.stand.get("neu") || f.k2.stand.get("neu") || null, null);
   };
   return f;
 }
@@ -194,7 +222,7 @@ test("Alle folgenden in einen anderen Kalender: scheitert der Umzug des alten Te
 });
 
 // Der neue Teil stammt vom Stand beim Öffnen des Dialogs, gekürzt wird der frische: was dazwischen an späteren
-// Terminen geschah, übernimmt withChangesElsewhere in den neuen Teil
+// Terminen geschah, übernehmen changesElsewhere und withChanges in den neuen Teil
 test("Alle folgenden ändern: ein bei offenem Dialog anderswo gelöschter späterer Termin kommt nicht wieder", async () => {
   const f = fenster();
   f.bearbeite();
@@ -266,4 +294,101 @@ test("Alle folgenden ändern: scheiterte das Kürzen einmal, holt erneutes Speic
   const neu = f.k1.stand.get("neu");
   await f.onSave(neu.clone(), f.k1, neu, null);
   assert.deepEqual(f.k1.termine(), [...VORHER, ...NACHHER]);
+});
+
+// Der Dialog behält die Wiederholung vom Öffnen und gibt sie bei jedem Speichern wieder mit
+test("Alle folgenden ändern: zweimal speichern verliert nichts, was vor dem ersten Mal anderswo geschah", async () => {
+  const f = fenster();
+  f.bearbeite();
+  f.k1.anderswo("serie", w => {
+    w.items.push(entfallen(5), zusatz(8));
+    w.geaendert.set(4, "Kurs im Saal");
+  });
+  const soll = [...VORHER, "3 Kurs neu", "4 Kurs im Saal", "8 Kurs neu"];
+  for (let i = 0; i < 3; i++) {
+    await f.speichere();
+    assert.deepEqual(f.k1.termine(), soll, `Speichern ${i + 1}`);
+  }
+  await f.speichere(f.k1, 0.5);
+  assert.deepEqual(f.k1.termine(), [...VORHER, "3.5 Kurs neu", "4.5 Kurs im Saal", "8.5 Kurs neu"]);
+});
+
+test("Alle folgenden ändern: ging nur die Antwort auf das Kürzen verloren, bleibt das Übernommene beim nächsten Speichern", async () => {
+  const f = fenster();
+  f.antwortWeg = 1;
+  f.bearbeite();
+  f.k1.anderswo("serie", w => w.items.push(entfallen(5)));
+  await assert.rejects(f.speichere(), /keine Antwort/);
+  await f.speichere();
+  assert.deepEqual(f.k1.termine(), [...VORHER, "3 Kurs neu", "4 Kurs später"]);
+});
+
+// Gelöscht statt gekürzt wird nur eine sonst unveränderte Serie, der die früheren Termine fehlen
+const UMGEBAUT = {
+  "später beginnend": (w, item) => item.startDate.addDuration(10),
+  "andere Regel": w => {
+    ohneFruehere(w);
+    w.items[0] = new Regel(9);
+  },
+  "Zusatztermin vor dem Beginn": w => {
+    ohneFruehere(w);
+    w.items.push(zusatz(-3));
+  },
+  "nur noch ein einzelner späterer Termin": (w, item) => {
+    item.startDate.addDuration(10);
+    item.recurrenceInfo = null;
+  },
+};
+for (const [wie, aendere] of Object.entries(UMGEBAUT)) {
+  test(`Serie anderswo umgebaut (${wie}): „alle folgenden“ löscht sie nie, sondern meldet es; Getipptes wird gespeichert`, async () => {
+    const f = fenster();
+    f.k1.anderswo("serie", aendere);
+    const fassung = () => f.k1.stand.get("serie")?.fassung, vorher = fassung();
+    await f.loesche();
+    assert.deepEqual([fassung(), f.schritte, f.meldungen.length], [vorher, [], 1]);
+    const g = fenster();
+    g.bearbeite();
+    g.k1.anderswo("serie", aendere);
+    const stand = g.k1.stand.get("serie").fassung;
+    await assert.rejects(g.speichere(), /changed elsewhere/);
+    assert.deepEqual([g.k1.stand.get("serie").fassung, g.k1.stand.get("neu").title, g.meldungen.length], [stand, "Kurs neu", 1]);
+  });
+}
+
+test("Alle folgenden löschen: lehnt der Server das Löschen der alten Serie ab, ohne dass Thunderbird es meldet, steht es da", async () => {
+  const f = fenster();
+  f.k1.anderswo("serie", ohneFruehere);
+  f.k1.verschluckt = 1;
+  await f.loesche();
+  assert.equal(f.meldungen.length, 1);
+  await f.loesche();
+  assert.deepEqual([f.k1.termine(), f.meldungen.length], [[], 1]);
+});
+
+test("Alle folgenden ändern: ein verschluckter Serverfehler beim Löschen gilt nicht als gekürzt, erneutes Speichern holt es nach", async () => {
+  for (const [ziel, anderswo] of [["k1", ohneFruehere], ["k2", ohneFruehere], ["k2", () => {}]]) {
+    const f = fenster();
+    f.bearbeite();
+    f.k1.anderswo("serie", anderswo);
+    f.k1.verschluckt = 1;
+    await assert.rejects(f.speichere(f[ziel]), /still there/);
+    assert.ok(f.k1.stand.has("serie"));
+    assert.equal(f.meldungen.length, 1);
+    await f.speichere(f[ziel]);
+    const davor = anderswo == ohneFruehere ? [] : VORHER;
+    assert.deepEqual([...f.k1.termine(), ...f.k2.termine()], [...davor, ...NACHHER], ziel);
+    // Rückgängig: jeder Schritt genau einmal
+    assert.equal(f.stapel.transactions.length, 1, "nur das Kürzen, das Anlegen zählt die Attrappe nicht");
+  }
+});
+
+test("Alle folgenden offline: die alte Serie ist zum Löschen vermerkt, das gilt als gelöscht und meldet nichts", async () => {
+  for (const ziel of ["k1", "k2"]) {
+    const f = fenster();
+    f.bearbeite();
+    f.k1.anderswo("serie", ohneFruehere);
+    f.k1.offline = true;
+    await f.speichere(f[ziel]);
+    assert.deepEqual([[...f.k1.termine(), ...f.k2.termine()], f.meldungen], [NACHHER, []], ziel);
+  }
 });

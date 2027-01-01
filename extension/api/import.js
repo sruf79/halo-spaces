@@ -2442,7 +2442,14 @@ const ArchiveAccount = {
               }
             }
             job.contacts += copied;
-            archived = total - this.newOnly(src, this.cards(book) || [], key).fresh.length;
+            const now = this.cards(book) || [];
+            archived = total - this.newOnly(src, now, key).fresh.length;
+            // Thunderbird führt einen Kontakt schon im Speicher, wenn das Schreiben in die Datenbank scheitert; nach dem
+            // nächsten Start fehlt er. childCardCount zählt die Datenbank: weicht sie ab, kein „✓“, auch im nächsten Lauf
+            if (total && now.length != book.childCardCount) {
+              log("archive contacts not stored", now.length, book.childCardCount);
+              failed = true;
+            }
           }
         } else {
           calendar ||= this.targetCalendar(server);

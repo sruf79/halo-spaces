@@ -503,7 +503,7 @@ test("Persönliches Adressbuch: nie mit Inhalt von selbst ausgeblendet, neue Kon
 async function archiviere(quelle, ziel) {
   const { ArchiveAccount: A } = lade();
   A.extras = () => [{ kind: "contacts", source: { childCards: quelle }, URI: "ab:x", name: "Kontakte" }];
-  A.targetBook = () => ({ get childCards() { return [...ziel]; }, addCard: c => ziel.push(c) });
+  A.targetBook = () => ({ get childCards() { return [...ziel]; }, get childCardCount() { return ziel.length; }, addCard: c => ziel.push(c) });
   const job = { stop: false, contacts: 0, events: 0, failed: [], results: [] };
   await A.runExtras({}, job, () => {});
   return job.results[0];
@@ -543,17 +543,21 @@ test("Archiv: Verteilerlisten werden nicht kopiert, das Adressbuch bekommt dann 
   assert.deepEqual(j(ziel), [{ UID: "1" }]);
 });
 
-// Ein Lauf über mehrere Adressbücher des Kontos (Name → Karten) in dasselbe Archivbuch; Ergebnis der ganze Lauf
+// Ein Lauf über mehrere Adressbücher des Kontos (Name → Karten) in dasselbe Archivbuch; Ergebnis der ganze Lauf.
+// Wie Thunderbird (addCardInternal): die Karte steht schon im Verzeichnis im Speicher (ziel, childCards), wenn das
+// Schreiben in die Datenbank scheitert; childCardCount zählt nur die Datenbank
 async function archiviereBuecher(buecher, ziel, lehntAb = () => false) {
   const { ArchiveAccount: A, context } = lade();
   context.ChromeUtils.importESModule = () => ({ BANISHED_PROPERTIES: ["DisplayName"],
     VCardUtils: { vCardToAbCard: (text, UID) => person(UID, /^FN:(.*)$/m.exec(text)[1]) } });
   A.extras = () => Object.entries(buecher).map(([name, childCards]) => ({ kind: "contacts", source: { UID: name, childCards }, URI: `ab:${name}`, name }));
-  A.targetBook = () => ({ get childCards() { return [...ziel]; }, addCard(c) {
+  ziel.nurImSpeicher ??= new Set();
+  A.targetBook = () => ({ get childCards() { return [...ziel]; }, get childCardCount() { return ziel.length - ziel.nurImSpeicher.size; }, addCard(c) {
+    ziel.push(c);
     if (lehntAb(c)) {
+      ziel.nurImSpeicher.add(c);
       throw new Error("nicht speicherbar");
     }
-    ziel.push(c);
   } });
   const job = { stop: false, contacts: 0, events: 0, failed: [], results: [] };
   await A.runExtras({}, job, () => {});
@@ -573,7 +577,18 @@ test("Archiv: ein nicht speicherbarer Kontakt hält die Kontakte danach nicht au
   const ziel = [];
   const r = await archiviereBuecher({ Privat: [person("a", "Anna"), person("b", "Bernd"), person("c", "Carla")] }, ziel, c => c.UID == "b");
   assert.deepEqual(r, { kopiert: 2, zeilen: [[false, "copy-failed"]] });
-  assert.deepEqual(ziel.map(c => c.UID), ["a", "c"]);
+  assert.deepEqual(ziel.filter(c => !ziel.nurImSpeicher.has(c)).map(c => c.UID), ["a", "c"]);
+});
+
+test("Archiv: ein nicht gespeicherter Kontakt steht nur im Speicher – auch ein zweiter Lauf gibt kein „✓“, erst nach einem Neustart kommt er nach", async () => {
+  const ziel = [];
+  const buecher = { Privat: [person("a", "Anna"), person("b", "Bernd")], Leer: [] };
+  await archiviereBuecher(buecher, ziel, c => c.UID == "b");
+  assert.deepEqual((await archiviereBuecher(buecher, ziel)).zeilen, [[false, "copy-failed"], [true, null]]);
+  // Neustart: das Verzeichnis wird neu aus der Datenbank gelesen
+  const neu = ziel.filter(c => !ziel.nurImSpeicher.has(c));
+  assert.deepEqual(await archiviereBuecher(buecher, neu), { kopiert: 1, zeilen: [[true, null], [true, null]] });
+  assert.deepEqual(neu.map(c => c.UID), ["a", "b"]);
 });
 
 // UIDs sind in CardDAV nur innerhalb eines Adressbuchs eindeutig

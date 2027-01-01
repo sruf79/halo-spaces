@@ -5,7 +5,6 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import vm from "node:vm";
 import { lade } from "./lader.mjs";
-import { bekannterFehler } from "./bekannt.mjs";
 
 const lies = datei => readFileSync(new URL(`../../extension/api/${datei}`, import.meta.url), "utf8");
 // „const name = … => { … };“ aus einer Closure, samt Einrückung bis zur schließenden Klammer
@@ -105,9 +104,8 @@ test("Liste löschen: die Rückfrage nennt die Termine, die mitgelöscht werden"
   assert.match(u.fragen[0].text, /The calendar also has 12 events\. Deleting the list deletes them too\./);
 });
 
-// Scheitert das Zählen (Kalender nicht lesbar), steht events auf 0: die Rückfrage spricht nur von Aufgaben, gelöscht
-// werden auch die Termine
-bekannterFehler("Liste löschen: lassen sich die Termine nicht zählen, weist die Rückfrage trotzdem auf mögliche Termine hin", async () => {
+// Zählen gescheitert (Kalender nicht lesbar): gelöscht werden auch die Termine
+test("Liste löschen: lassen sich die Termine nicht zählen, weist die Rückfrage trotzdem auf mögliche Termine hin", async () => {
   const u = liste({ modi: ["delete"], zaehlt: false });
   await u.lauf();
   assert.match(u.fragen[0].text, /event/i);

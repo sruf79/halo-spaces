@@ -178,7 +178,7 @@ const isTaskListFilter = (value, key) => value == taskListFilter(key) || value =
 // Kalender, darum nennt sie dessen Termine mit. modes = Thunderbirds
 // capabilities.removeModes; kind wie dort: "delete" (nur Löschen), "both"
 // (Abmelden oder Löschen), "unsubscribe" (nur Abmelden), null = nicht möglich
-function listDeleteText(modes, name, events = 0) {
+function listDeleteText(modes, name, events = 0) { // events: -1 = ließen sich nicht zählen
   const has = new Set(modes?.length ? modes : ["unsubscribe"]);
   const kind = has.has("delete") ? (has.has("unsubscribe") ? "both" : "delete") : (has.has("unsubscribe") ? "unsubscribe" : null);
   if (!kind) {
@@ -196,6 +196,10 @@ function listDeleteText(modes, name, events = 0) {
       ? tr(gone ? "The calendar also has one event. It will disappear from the calendar too." : "The calendar also has one event. Deleting the list deletes it too.")
       : tr(gone ? "The calendar also has {count} events. They will disappear from the calendar too." : "The calendar also has {count} events. Deleting the list deletes them too.",
         { count: events.toLocaleString(Services.locale.appLocaleAsBCP47) }));
+  }
+  if (events < 0) {
+    lines.push(tr(kind == "unsubscribe" ? "The calendar may also have events. They will disappear from the calendar too."
+      : "The calendar may also have events. Deleting the list deletes them too."));
   }
   return { kind, text: lines.join("\n\n") };
 }
@@ -496,6 +500,7 @@ function hookTaskLists(win, restorers) {
       }
     } catch (e) {
       log("delete list count", e);
+      events ||= -1; // (sonst nennt die Rückfrage nur Aufgaben, gelöscht würden auch Termine)
     }
     const { kind, text } = listDeleteText(calendar.getProperty("capabilities.removeModes"), calendar.name, events);
     if (!kind) {

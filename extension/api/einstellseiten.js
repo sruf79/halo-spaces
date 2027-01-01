@@ -584,7 +584,7 @@ function downloadStarredForOffline(w) {
   if (!folder || folder.isServer) {
     return result;
   }
-  result.folder = folder.prettyName || folder.name || "";
+  result.folder = folderPlainName(folder);
   let folders = [folder];
   if (folder.flags & Ci.nsMsgFolderFlags.Virtual) {
     try {

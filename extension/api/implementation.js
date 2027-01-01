@@ -1688,6 +1688,7 @@ function hookTaskStageMenus(win, restorers) {
         log("task stage menu error", r.reason);
       }
     }
+    showTasksNotSaved(win, tasks.filter((_, i) => results[i].status == "rejected"));
   };
   const inTaskTab = () => win.gTabmail?.currentTabInfo?.mode?.type == "calendarTask";
   const labels = [...TASK_STAGES.map(([, label]) => label), "Canceled"];

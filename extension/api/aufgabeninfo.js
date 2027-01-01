@@ -223,6 +223,24 @@ function setTaskCancelled(item) {
   }
 }
 
+// Aufgaben, deren Änderung die Liste abgelehnt hat: Hinweis unten im Hauptfenster, einer je Liste
+function showTasksNotSaved(win, tasks) {
+  const lists = new Map();
+  for (const t of tasks) {
+    lists.set(t.calendar, [...(lists.get(t.calendar) || []), t]);
+  }
+  for (const [calendar, group] of lists) {
+    try {
+      const w = win.specialTabs ? win : Services.wm.getMostRecentWindow("mail:3pane");
+      if (w) {
+        showSaveFailed(w, group.length == 1 ? group[0].title || "" : trn("{n} task", "{n} tasks", group.length), calendar);
+      }
+    } catch (e) {
+      log("task save notice error", String(e).slice(0, 160));
+    }
+  }
+}
+
 async function reopenTasks(win, tasks) {
   const done = tasks.filter(t => t?.isCompleted);
   if (!done.length) {
@@ -231,6 +249,7 @@ async function reopenTasks(win, tasks) {
   if (!await confirmReopen(win, done.length)) {
     return true;
   }
+  const failed = [];
   if (typeof win.doTransaction != "function") {
     // (Fenster ohne Thunderbirds Transaktion: wie bisher direkt)
     for (const task of done) {
@@ -242,8 +261,10 @@ async function reopenTasks(win, tasks) {
         await task.calendar.modifyItem(copy, task);
       } catch (e) {
         log("reopen task error", e);
+        failed.push(task);
       }
     }
+    showTasksNotSaved(win, failed);
     return true;
   }
   // (über die Speicher-Reihe, auf frischem Stand: eine Änderung davor geht nicht verloren)
@@ -256,7 +277,11 @@ async function reopenTasks(win, tasks) {
     copy.percentComplete = 0;
     copy.completedDate = null;
     return { item: copy, old: cur, calendar: copy.calendar };
-  }).catch(e => log("reopen task error", e))));
+  }).catch(e => {
+    log("reopen task error", e);
+    failed.push(task);
+  })));
+  showTasksNotSaved(win, failed);
   return true;
 }
 
@@ -265,7 +290,7 @@ async function reopenTasks(win, tasks) {
 // Schreibgeschützte Listen bleiben unverändert. Ergebnis: Anzahl geänderter Aufgaben
 async function archiveTasks(win, tasks, on) {
   const seen = new Set();
-  const jobs = [];
+  const jobs = [], items = [], failed = [];
   let n = 0;
   // (den Stapel nicht offen halten, bis der Server geantwortet hat: sonst landete alles Weitere darin)
   const commit = sharedUndoStep(win);
@@ -275,6 +300,7 @@ async function archiveTasks(win, tasks, on) {
       continue;
     }
     seen.add(item.hashId);
+    items.push(item);
     const change = cur => {
       if (!cur || isTaskArchived(cur) == on || cur.calendar?.readOnly) {
         return null;
@@ -296,13 +322,15 @@ async function archiveTasks(win, tasks, on) {
       ? saveTaskChange(win, item, change, commit)
       : Promise.resolve().then(() => item.calendar.modifyItem(change(item).item, item)));
   }
-  for (const r of await Promise.allSettled(jobs)) {
+  for (const [i, r] of (await Promise.allSettled(jobs)).entries()) {
     if (r.status == "fulfilled") {
       n++;
     } else {
+      failed.push(items[i]);
       log("archive task error", r.reason);
     }
   }
+  showTasksNotSaved(win, failed);
   return n;
 }
 

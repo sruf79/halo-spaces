@@ -2414,8 +2414,10 @@ const Remind = {
       return [];
     }
   },
+  // ohne Höchstzahl: eine Mail ohne Eintrag bliebe in „Erinnern“ liegen. Wirft, wenn die Einstellung voll ist
+  // (Thunderbird nimmt höchstens 1 MB, das sind einige Tausend Mails)
   save(list) {
-    Services.prefs.setStringPref(REMIND_PREF, JSON.stringify(list.slice(-500)));
+    Services.prefs.setStringPref(REMIND_PREF, JSON.stringify(list));
   },
   choices() {
     const now = new Date();
@@ -2457,6 +2459,28 @@ const Remind = {
     const at = this.hung.get(`${id}\n${srcURI}`);
     return at !== undefined && now - at < 10 * 60 * 1000;
   },
+  // Wegschieben nach „Erinnern“ steht an oder läuft noch (bis zum Rückruf, auch nach dem Zeitlimit): „Message-ID\nQuellordner“
+  moving: new Set(),
+  // IMAP-Ordner jetzt abrufen. true: seine Übersicht entspricht danach dem Server; false: unbekannt (offline, Zeitlimit)
+  refresh(folder, limit = 15 * 1000) {
+    return new Promise(resolve => {
+      const timer = setTimeout(() => resolve(false), limit);
+      const end = ok => {
+        clearTimeout(timer);
+        resolve(ok);
+      };
+      try {
+        folder.QueryInterface(Ci.nsIMsgImapMailFolder).updateFolderWithListener(null, {
+          QueryInterface: ChromeUtils.generateQI(["nsIUrlListener"]),
+          OnStartRunningUrl() {},
+          OnStopRunningUrl: (_url, status) => end(Components.isSuccessCode(status)),
+        });
+      } catch (e) {
+        log("remind refresh error", e);
+        end(false);
+      }
+    });
+  },
   // true: verschoben, false: vom Dienst abgelehnt oder Wurf, null: kein Rückruf innerhalb des Zeitlimits
   move(src, hdrs, dest, limit = 60 * 1000) {
     return new Promise(resolve => {
@@ -2465,7 +2489,10 @@ const Remind = {
       const end = ok => {
         // (jeder Rückruf, auch der späte nach dem Zeitlimit, gibt die Mails wieder frei)
         if (ok !== null) {
-          keys.forEach(k => this.hung.delete(k));
+          keys.forEach(k => {
+            this.hung.delete(k);
+            this.moving.delete(k);
+          });
         }
         if (!over) {
           over = true;
@@ -2508,9 +2535,38 @@ const Remind = {
     for (const hdr of hdrs) {
       dests.push(await this.folderFor(hdr));
     }
+    const isLocal = dest => ["none", "pop3", "rss"].includes(dest.server?.type);
+    // liegt eine Mail mit dieser Message-ID im Ordner? null: Übersicht nicht lesbar
+    const lies = (dest, id) => {
+      try {
+        return !!dest.msgDatabase.getMsgHdrForMessageID(id);
+      } catch {
+        return null; // gewollt: unbekannt
+      }
+    };
+    // Bei IMAP kennt die Übersicht von „Erinnern“ eine dorthin verschobene Mail erst nach einem Abruf. Fehlt dort eine
+    // Mail mit Eintrag, vorher abrufen: erst dann steht fest, dass sie von Hand zurückgeholt wurde
+    const entryKey = e => `${e.id}\n${e.at}\n${e.folder}\n${e.back}`;
+    const fetched = new Map(); // Ordner „Erinnern“ → Einträge, die es vor dem Abruf schon gab
+    for (const [i, hdr] of hdrs.entries()) {
+      const dest = dests[i];
+      if (!dest || dest == hdr.folder || isLocal(dest) || fetched.has(dest) || lies(dest, hdr.messageId) !== false) {
+        continue;
+      }
+      const known = this.list().filter(e => e.folder == dest.URI && !this.moving.has(`${e.id}\n${e.back}`));
+      if (known.some(e => e.id == hdr.messageId && e.back != hdr.folder.URI)) {
+        fetched.set(dest, new Set(await this.refresh(dest) ? known.map(entryKey) : []));
+      }
+    }
     // Liste erst nach dem Warten lesen und ohne Pause speichern: eine zweite Erinnerung dazwischen ginge sonst verloren
     const before = this.list();
-    const list = before.filter(e => !hdrs.some((h, i) => dests[i] && this.same(e, h.messageId, dests[i].URI)));
+    const list = [...before];
+    // nimmt einen bisherigen Eintrag dieser Mail heraus (jede Kopie in „Erinnern“ hat ihren eigenen)
+    const take = (id, dest, fits = () => true) => {
+      const i = list.findIndex(e => this.same(e, id, dest.URI) && before.includes(e) && fits(e));
+      return i < 0 ? null : list.splice(i, 1)[0];
+    };
+    const replaced = []; // überholte Einträge, siehe unten
     const bySrc = new Map();
     const failed = []; // Betreffs der Mails, die sich nicht zurücklegen ließen
     for (const [i, hdr] of hdrs.entries()) {
@@ -2522,13 +2578,37 @@ const Remind = {
       if (dest == hdr.folder) {
         // liegt schon im Ordner „Erinnern“: nur die Zeit neu, Herkunft bleibt
         // (sonst fiel die Erinnerung weg und die Mail kam nie zurück)
-        const prev = before.find(e => this.same(e, hdr.messageId, dest.URI));
+        const prev = take(hdr.messageId, dest);
         if (prev) {
           list.push({ ...prev, at: when.getTime(), tried: undefined, told: undefined });
+          continue;
         }
+      }
+      let back = hdr.folder;
+      if (dest == hdr.folder) {
+        // von Hand hingelegt oder aufgegeben: Herkunft unbekannt, zurück in den Posteingang des Kontos
+        back = null;
+        try {
+          back = dest.server.rootFolder.getFolderWithFlags(Ci.nsMsgFolderFlags.Inbox);
+        } catch {} // gewollt: Konto ohne Posteingang, dann Meldung
+      }
+      const entry = { id: hdr.messageId, at: when.getTime(), back: back?.URI, folder: dest.URI, subject: hdr.mime2DecodedSubject || "" };
+      if (!back || back == dest) {
+        failed.push({ id: hdr.messageId, subject: hdr.mime2DecodedSubject || "" });
         continue;
       }
-      list.push({ id: hdr.messageId, at: when.getTime(), back: hdr.folder.URI, folder: dest.URI, subject: hdr.mime2DecodedSubject || "" });
+      // Überholt ist ein bisheriger Eintrag, wenn die Mail nicht mehr in „Erinnern“ liegt, also von Hand zurückgeholt
+      // wurde. Liegt dort noch eine, ist diese hier eine zweite Kopie, und jede behält ihren Eintrag. (IMAP mit
+      // anderem Herkunftsordner: nur nach gelungenem Abruf, sonst bliebe die erste Kopie ohne Eintrag liegen)
+      if (dest != hdr.folder && lies(dest, hdr.messageId) === false) {
+        for (let e; (e = take(hdr.messageId, dest, x => isLocal(dest) || x.back == back.URI || fetched.get(dest)?.has(entryKey(x))));) {
+          replaced.push(e);
+        }
+      }
+      list.push(entry);
+      if (dest == hdr.folder) {
+        continue; // liegt schon dort
+      }
       // voriges Wegschieben dieser Mail noch ohne Rückruf: nur die neue Zeit merken, kein zweiter Auftrag
       if (this.waiting(hdr.messageId, hdr.folder.URI)) {
         continue;
@@ -2539,7 +2619,19 @@ const Remind = {
       }
       bySrc.get(key).hdrs.push(hdr);
     }
-    this.save(list);
+    try {
+      this.save(list);
+    } catch (e) {
+      // kein Platz für die Einträge: nichts verschieben, eine Mitteilung für alle
+      log("remind save error", String(e).slice(0, 120));
+      const subject = hdrs.length > 1 ? tr("{n} messages", { n: hdrs.length }) : hdrs[0].mime2DecodedSubject || "";
+      this.notify({ id: hdrs[0].messageId, subject }, tr("Reminder Not Set"));
+      return;
+    }
+    // (schon jetzt: die Gruppen gehen nacheinander, der Eintrag steht aber bereits in der Liste)
+    for (const { src, hdrs: group } of bySrc.values()) {
+      group.forEach(h => this.moving.add(`${h.messageId}\n${src.URI}`));
+    }
     const moved = new Set(); // schon in diesem Zug nach „Erinnern“ gelegt (Ziel und Message-ID)
     for (const { src, dest, hdrs: group } of bySrc.values()) {
       // Message-ID und Betreff vorher lesen: nach dem Verschieben sind die Köpfe ungültig
@@ -2554,26 +2646,23 @@ const Remind = {
         const hadOld = id => before.some(e => this.same(e, id, dest.URI));
         // nur lokale Ordner: dort bleiben schon kopierte Mails im Ziel. Bei IMAP ist nach einer Ablehnung nichts
         // verschoben; eine dort schon liegende Mail gleicher Message-ID darf die Meldung nicht verschlucken
-        const local = ["none", "pop3", "rss"].includes(dest.server?.type);
-        const there = id => {
-          if (!local) {
-            return false;
-          }
-          try {
-            return !!dest.msgDatabase.getMsgHdrForMessageID(id);
-          } catch {
-            return false; // gewollt: Übersicht nicht lesbar, dann gilt „nicht da“
-          }
-        };
+        // (Übersicht nicht lesbar: gilt als „nicht da“)
+        const there = id => isLocal(dest) && !!lies(dest, id);
         // (eine Kopie derselben Mail aus einem anderen Ordner, eben erst verschoben, zählt nicht als diese)
         const gone = mails.filter(m => hadOld(m.id) || moved.has(`${dest.URI}\n${m.id}`) || !there(m.id));
         const ids = new Set(gone.map(m => m.id));
         // Liste frisch lesen, wie in check
-        // nur die Einträge dieser Gruppe (Herkunftsordner): zwei Kopien derselben Mail aus zwei Ordnern haben
+        // nur die Einträge dieser Gruppe (Herkunftsordner), je Mail einen: zwei Kopien derselben Mail haben
         // gleiche Message-ID, Ziel und Zeit, die andere Kopie liegt vielleicht schon in „Erinnern“
-        const fresh = this.list().filter(e => !(ids.has(e.id) && e.folder == dest.URI && e.at == when.getTime() && e.back == src.URI));
-        // der ältere Eintrag derselben Mail kommt zurück (sonst läge die erste Kopie ohne Eintrag in „Erinnern“)
-        const old = before.filter(e => ids.has(e.id) && e.folder == dest.URI && !fresh.some(f => this.same(f, e.id, e.folder)));
+        const fresh = this.list();
+        for (const m of gone) {
+          const i = fresh.findLastIndex(e => this.same(e, m.id, dest.URI) && e.at == when.getTime() && e.back == src.URI);
+          if (i >= 0) {
+            fresh.splice(i, 1);
+          }
+        }
+        // der ersetzte Eintrag derselben Mail kommt zurück (läge sie doch in „Erinnern“, bliebe sie sonst dort)
+        const old = replaced.filter(e => ids.has(e.id) && e.folder == dest.URI && !fresh.some(f => this.same(f, e.id, e.folder) && f.back == e.back));
         this.save(fresh.concat(old));
         failed.push(...gone);
       } else {
@@ -2640,8 +2729,11 @@ const Remind = {
       // erledigte bzw. aufgegebene Einträge; gespeichert wird auf den dann
       // aktuellen Stand – Erinnerungen, die während des Zurückholens
       // dazukommen, bleiben so erhalten. Zurückgelegtes sofort, der Rest am Ende
-      const key = e => `${e.id}\n${e.at}\n${e.folder}`;
-      const done = new Set();
+      const key = e => `${e.id}\n${e.at}\n${e.folder}\n${e.back}`;
+      // (Anzahl je Schlüssel: zwei Kopien derselben Mail aus demselben Ordner haben gleiche Einträge, erledigt ist
+      // vielleicht erst eine)
+      const done = new Map();
+      const finish = e => done.set(key(e), (done.get(key(e)) || 0) + 1);
       const tried = new Map(); // erster vergeblicher Versuch, wird mitgespeichert
       const told = new Set(); // Mitteilung schon gezeigt, obwohl die Mail nicht zurückkam
       this.failing ??= new Map(); // erster vergeblicher Versuch seit dem Start
@@ -2660,7 +2752,7 @@ const Remind = {
         const giveUp = now - (e.tried ?? now) >= 24 * 60 * 60 * 1000 && now - since >= 10 * 60 * 1000;
         const failed = () => {
           if (giveUp) {
-            done.add(key(e));
+            finish(e);
             return;
           }
           this.failing.set(key(e), since);
@@ -2719,9 +2811,18 @@ const Remind = {
             failed();
             continue;
           }
-          done.add(key(e));
           // gleich streichen: endet Thunderbird bei einer späteren Mail, meldete sich diese sonst nach dem Start noch einmal
-          this.save(this.list().filter(x => key(x) != key(e)));
+          // (nur einen Eintrag: eine zweite Kopie derselben Mail hat vielleicht den gleichen)
+          try {
+            const left = this.list(), at = left.findIndex(x => key(x) == key(e));
+            if (at >= 0) {
+              left.splice(at, 1);
+              this.save(left);
+            }
+          } catch (err) {
+            log("remind save error", String(err).slice(0, 120));
+            finish(e);
+          }
           if (!e.told) {
             this.notify(e);
           }
@@ -2731,7 +2832,11 @@ const Remind = {
           failed();
         }
       }
-      this.save(this.list().filter(e => !done.has(key(e))).map(e => ({
+      this.save(this.list().filter(e => {
+        const n = done.get(key(e)) || 0;
+        done.set(key(e), n - 1);
+        return n <= 0;
+      }).map(e => ({
         ...e,
         ...(tried.has(key(e)) ? { tried: tried.get(key(e)) } : {}),
         ...(told.has(key(e)) ? { told: true } : {}),

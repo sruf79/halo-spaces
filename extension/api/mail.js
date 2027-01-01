@@ -452,17 +452,28 @@ function sendLaterLocked(jobs, note) {
 }
 // liegen gebliebene Mails im Postausgang (Versand gescheitert): frühestens so oft erneut anstoßen
 const SEND_OUTBOX_RETRY = 5 * 60 * 1000;
-// Entscheidung, welche Mails ein erneuter Anstoß betrifft (reine Logik, Tests: tests/logik/postausgang-erneut.test.mjs).
-// mails: [{ id (Message-ID), queued (Thunderbirds zurückgehaltene Mail) }], kicks: Map Message-ID → bisherige
-// erneute Anstöße. Je Mail höchstens ein erneuter Anstoß je Programmlauf (der Fehlerdialog von Thunderbird kommt
-// bei jedem gescheiterten Versuch: erster Versuch plus ein Anstoß = höchstens zwei Fenster). Liefert die Message-IDs
-// der angestoßenen Mails, leer = nichts anstoßen
-function outboxRetryPick({ now, kicked, offline, sending, copying, mails, kicks }) {
+// so lange muss eine Mail ohne bekannten Versuch schon im Postausgang liegen, bevor ein Anstoß an ihr vorbeigehen darf
+// (eine eben abgelegte sendet Thunderbird 1 s später selbst, das darf das Zurückhalten nicht verhindern)
+const SEND_OUTBOX_FRESH = 10 * 1000;
+// Merkmal an Mails, die halo.spaces selbst mit „Queued“ zurückhält (Thunderbirds eigene tragen es nicht)
+const OUTBOX_HOLD = "x-halo-hold";
+// Entscheidung, welche Mails ein erneuter Anstoß sendet (reine Logik, Tests: tests/logik/postausgang-erneut.test.mjs).
+// mails: [{ id (Message-ID), queued (zurückgehalten) }], kicks: Map Message-ID → bisherige erneute Anstöße,
+// fails: Map Message-ID → { n, at, sure } der gescheiterten Versuche dieses Programmlaufs (sure: der Server hat die
+// Mail sicher nicht angenommen), seen: Map Message-ID → wann zuerst im Postausgang gesehen (clock: dieselbe Uhr).
+// Nur sicher gescheiterte Mails ohne bisherigen Anstoß: je Mail höchstens einer je Programmlauf, und nie eine, die
+// vielleicht schon draußen ist (Bestätigung verloren, Löschen aus dem Postausgang gescheitert, Rest eines früheren
+// Programmlaufs). Liefert ihre Message-IDs, leer = nichts anstoßen; alle übrigen hält der Aufrufer dabei zurück
+function outboxRetryPick({ now, clock = now, kicked, offline, sending, copying, mails, kicks, fails, seen }) {
   if (offline || sending || copying || now - kicked < SEND_OUTBOX_RETRY) {
     return [];
   }
   const waiting = mails.filter(m => !m.queued);
-  return waiting.some(m => !kicks.get(m.id)) ? waiting.map(m => m.id) : [];
+  if (waiting.some(m => !fails.has(m.id) && !(clock - seen.get(m.id) >= SEND_OUTBOX_FRESH))) {
+    return [];
+  }
+  return waiting.filter(m => fails.get(m.id)?.sure && now - fails.get(m.id).at >= SEND_OUTBOX_RETRY && !kicks.get(m.id))
+    .map(m => m.id);
 }
 const SendLater = {
   timer: null,
@@ -1472,6 +1483,8 @@ const SendLater = {
         clearInterval(this.timer);
         this.timer = this.retry = this.first = null;
         this.hooked = false;
+        this.releaseOutbox(true); // ohne halo.spaces gäbe sie niemand mehr frei
+        this.freed = false;
       });
     }
     if (!Services.wm.getMostRecentWindow("mail:3pane")) {
@@ -1515,6 +1528,10 @@ const SendLater = {
     const stopped = () => this.gen != gen;
     let proof = null, before = "", ids = null, told = null, altSent = false;
     try {
+      if (!this.freed) {
+        this.freed = true;
+        this.releaseOutbox(); // im letzten Programmlauf zurückgehaltene Mails
+      }
       await this.clearCopies().catch(e => log("send later copy error", e));
       if (Services.io.offline || stopped()) {
         return;
@@ -1728,7 +1745,7 @@ const SendLater = {
       }
       if (moved) {
         sendOutboxInBackground();
-        this.kicked = Date.now(); // der erste Versuch zählt für den Abstand
+        this.kicked = Date.now(); // Abstand auch zu diesem Versand
       } else if (!stopped()) {
         this.retryOutbox();
       }
@@ -2002,41 +2019,147 @@ const SendLater = {
   outbox() {
     return this.localFolder(Ci.nsMsgFolderFlags.Queue, "Unsent Messages");
   },
-  // Liegen gebliebene Mails im Postausgang (Versand gescheitert, Netz war weg): Thunderbirds automatischen Weg
-  // einmal erneut anstoßen, frühestens alle 5 Minuten, je Mail höchstens einmal je Programmlauf. Zurückgehaltene
-  // (Merkmal „Queued“: Thunderbirds „Später senden“, Kopien beim Planen) zählen nicht und bleiben liegen
+  // Liegen gebliebene Mails im Postausgang (Versand gescheitert): Thunderbirds automatischen Weg einmal erneut
+  // anstoßen, frühestens 5 Minuten nach dem Fehler, je Mail höchstens einmal je Programmlauf. Thunderbird sendet dabei
+  // alles ohne „Queued“, darum tragen die übrigen Mails es, bis der Versand seine Liste gebildet hat (onStartSending).
+  // Nach dem zweiten gescheiterten Versuch bleibt eine Mail bis zum nächsten Programmstart zurückgehalten (sonst käme
+  // mit jeder weiteren gesendeten Mail wieder ein Fehlerfenster); „Send“ im Postausgang sendet sie trotzdem
   kicked: 0,
   kicks: new Map(), // Message-ID → Zahl der erneuten Anstöße in diesem Programmlauf
+  fails: new Map(), // Message-ID → { n, at, sure } (outboxRetryPick)
+  seen: new Map(), // Message-ID → wann zuerst im Postausgang gesehen
+  began: null, // laufender Versuch: { id, smtp }
+  // SMTP-Verbindungen, die das Ende einer Mail gesendet und noch keine Ablehnung bekommen haben; ready: eingehängt
+  wire: { ready: false, open: new Set() },
+  holdTimer: null,
+  freed: false,
+  // vorhandener Postausgang oder null (legt nichts an)
+  queueFolder() {
+    try {
+      return MailServices.accounts.localFoldersServer?.rootFolder?.getFolderWithFlags(Ci.nsMsgFolderFlags.Queue) || null;
+    } catch {
+      return null; // gewollt: wirft, solange es keine Lokalen Ordner gibt
+    }
+  },
+  // mithören, ob eine Mail ganz beim SMTP-Server ankam: Thunderbird meldet nur einen Fehlercode, derselbe kommt vor und
+  // nach dem Ende der Mail. Gibt es die beiden Stellen nicht (mehr), gilt kein Fehler als sicher, also kein Anstoß
+  hookSmtp(restorers) {
+    try {
+      const proto = ChromeUtils.importESModule("resource:///modules/SmtpClient.sys.mjs").SmtpClient?.prototype;
+      const end = proto?.end, answer = proto?._actionStream, wire = this.wire;
+      if (typeof end != "function" || typeof answer != "function") {
+        log("send later smtp hook missing");
+        return;
+      }
+      const onEnd = function (...args) {
+        wire.open.add(this);
+        return end.apply(this, args);
+      };
+      const onAnswer = function (command, ...rest) {
+        if (command?.statusCode >= 400) {
+          wire.open.delete(this); // ausdrücklich abgelehnt
+        }
+        return answer.call(this, command, ...rest);
+      };
+      proto.end = onEnd;
+      proto._actionStream = onAnswer;
+      wire.ready = true;
+      restorers.push(() => {
+        wire.ready = false;
+        if (proto.end == onEnd) {
+          proto.end = end;
+        }
+        if (proto._actionStream == onAnswer) {
+          proto._actionStream = answer;
+        }
+      });
+    } catch (e) {
+      log("send later smtp hook error", e);
+    }
+  },
+  // Versand einer Mail aus dem Postausgang beginnt
+  outboxBegan(hdr, identity) {
+    this.wire.open.clear();
+    const id = hdr?.messageId, fail = this.fails.get(id);
+    if (fail) {
+      fail.sure = false; // gilt erst wieder, wenn auch dieser Versuch sicher scheitert
+    }
+    this.began = { id, smtp: false };
+    try {
+      // (mit Newsgroup-Konto nie: an Gruppe und Empfänger zugleich kann die Gruppe die Mail schon haben)
+      this.began.smtp = MailServices.outgoingServer.getServerByIdentity(identity)?.type == "smtp" &&
+        ![...MailServices.accounts.allServers].some(s => s.type == "nntp");
+    } catch (e) {
+      log("send later outgoing server error", e);
+    }
+  },
+  // ihr Versand ist gescheitert, sie bleibt im Postausgang
+  outboxFailed(hdr, status) {
+    const id = hdr?.messageId;
+    if (!id) {
+      return;
+    }
+    const sure = this.wire.ready && this.began?.id == id && this.began.smtp && !this.wire.open.size &&
+      status != Cr.NS_ERROR_ABORT; // (vom Nutzer abgebrochen: nicht von selbst wieder senden)
+    const n = (this.fails.get(id)?.n || 0) + 1;
+    this.fails.set(id, { n, at: Date.now(), sure });
+    if (n > 1) {
+      this.holdHdr(hdr);
+    }
+  },
+  holdHdr(hdr) {
+    if (!(hdr.flags & Ci.nsMsgMessageFlags.Queued)) {
+      hdr.setStringProperty(OUTBOX_HOLD, "1"); // zuerst: ohne das Merkmal gäbe sie niemand wieder frei
+      hdr.orFlags(Ci.nsMsgMessageFlags.Queued);
+    }
+  },
+  // von halo.spaces zurückgehaltene Mails wieder freigeben; all: auch die zweimal gescheiterten (Abbau). Beim ersten
+  // Prüfen nach dem Start gibt das auch die eines früheren Programmlaufs frei
+  releaseOutbox(all = false) {
+    clearTimeout(this.holdTimer);
+    this.holdTimer = null;
+    try {
+      for (const h of [...(this.queueFolder()?.msgDatabase?.enumerateMessages() || [])]) {
+        if (h.getStringProperty(OUTBOX_HOLD) && (all || !(this.fails.get(h.messageId)?.n > 1))) {
+          h.andFlags(~Ci.nsMsgMessageFlags.Queued >>> 0);
+          h.setStringProperty(OUTBOX_HOLD, "");
+        }
+      }
+    } catch (e) {
+      log("send later outbox release error", e);
+    }
+  },
   retryOutbox(now = Date.now()) {
     try {
-      let server;
-      try {
-        server = MailServices.accounts.localFoldersServer; // (wirft, solange es keine Lokalen Ordner gibt)
-      } catch {
-        return false;
-      }
-      const outbox = server?.rootFolder?.getFolderWithFlags(Ci.nsMsgFolderFlags.Queue);
+      const outbox = this.queueFolder();
       if (!outbox?.getTotalMessages(false)) {
+        this.seen.clear();
         return false;
       }
+      const hdrs = [...(outbox.msgDatabase?.enumerateMessages() || [])];
+      const clock = Date.now();
+      this.seen = new Map(hdrs.map(h => [h.messageId, this.seen.get(h.messageId) ?? clock]));
       const ids = outboxRetryPick({
-        now, kicked: this.kicked, offline: Services.io.offline,
+        now, clock, kicked: this.kicked, offline: Services.io.offline,
         sending: Cc["@mozilla.org/messengercompose/sendlater;1"].getService(Ci.nsIMsgSendLater).sendingMessages,
         // (ein Kopieren in den Postausgang läuft noch: die Mail ist noch nicht fertig abgelegt)
         copying: [...this.hung].some(([k, v]) => v == "wait" && k.startsWith(`${outbox.URI} `)),
-        mails: [...(outbox.msgDatabase?.enumerateMessages() || [])]
-          .map(h => ({ id: h.messageId, queued: !!(h.flags & Ci.nsMsgMessageFlags.Queued) })),
-        kicks: this.kicks,
+        mails: hdrs.map(h => ({ id: h.messageId, queued: !!(h.flags & Ci.nsMsgMessageFlags.Queued) })),
+        kicks: this.kicks, fails: this.fails, seen: this.seen,
       });
       if (!ids.length) {
         return false;
       }
       ids.forEach(id => this.kicks.set(id, (this.kicks.get(id) || 0) + 1));
       this.kicked = now;
+      // (beginnt der Versand gar nicht, z. B. weil das Netz gerade wegging: nach 10 s wieder freigeben)
+      this.holdTimer = setTimeout(() => this.releaseOutbox(), 10 * 1000);
+      hdrs.filter(h => !ids.includes(h.messageId)).forEach(h => this.holdHdr(h));
       sendOutboxInBackground();
       return true;
     } catch (e) {
       log("send later outbox retry error", e);
+      this.releaseOutbox();
       return false;
     }
   },

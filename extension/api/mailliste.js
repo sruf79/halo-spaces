@@ -2329,17 +2329,23 @@ class EnhancerMailliste {
     }
     const listener = {
       QueryInterface: ChromeUtils.generateQI(["nsIMsgSendLaterListener"]),
-      onStartSending() {},
-      onMessageStartSending() {},
+      onStartSending: () => SendLater.releaseOutbox(), // (Liste des Versands steht: SendLater.retryOutbox)
+      onMessageStartSending: (current, total, hdr, identity) => SendLater.outboxBegan(hdr, identity),
       onMessageSendProgress() {},
       onStopSending() {},
       onMessageSendError: (current, hdr, status, message) => {
+        try {
+          SendLater.outboxFailed(hdr, status);
+        } catch (e) {
+          log("send later outbox failed error", e);
+        }
         this.outboxCheck(true);
         this.showSendError(hdr, message).catch(e => log("send error dialog error", e));
       },
     };
     sendLater.addListener(listener);
     this.sendErrorListener = listener;
+    SendLater.hookSmtp(this.restorers);
     this.restorers.push(() => sendLater.removeListener(listener));
     return true;
   }

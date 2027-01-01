@@ -1743,6 +1743,8 @@ const nutzerSendet = (w, geglueckt = true) => {
 const neuGestartet = async w => {
   w.SendLater.recalled.clear();
   w.SendLater.sentNow?.clear();
+  w.SendLater.sentUnsorted?.clear();
+  w.SendLater.plannedIds?.clear();
   await neuInstalliert(w, "APP_STARTUP");
 };
 const vomNutzer = {
@@ -1828,6 +1830,91 @@ test("Später senden: gemerkt wird über den Neustart nur Zurückgehaltenes, kei
   assert.equal(w.hoerer.length, 1);
   vm.runInContext("enhancer.restorers.forEach(f => f())", w.context);
   assert.equal(w.hoerer.length, 0);
+});
+
+// Weniger als 24 Stunden überfällig: nicht zurückgehalten, liegt schon im Postausgang (Thunderbird endete vor dem
+// Löschen von Entwurf und Auftrag), der Server der Entwürfe ist nicht erreichbar
+const kurzUeberfaellig = {
+  Auftrag: async () => {
+    const w = await altOhneServer({ stunden: 1 });
+    w.SendLater.saveProof({ ids: [], told: [], altPending: [] });
+    w.postausgang.mails.length = w.entwuerfe.mails.length = 0;
+    const at = Date.now() - STUNDE;
+    const { messageKey: key } = w.entwuerfe.lege("b@x", "Entwurf", { "x-halo-scheduled": `${at} plan-b` });
+    await w.SendLater.saveJob({ id: "plan-b", at, messageId: "b@x", folder: "entwuerfe", key }, FERTIG);
+    w.mail = w.postausgang.lege("fertig@x", FERTIG);
+    w.mail.orFlags = f => { w.mail.flags |= f; };
+    return w;
+  },
+  "frühere Fassung mit Nachweis": () => altOhneServer({ stunden: 1 }),
+  "frühere Fassung, Ordner noch nicht erfasst": () => altOhneServer({ stunden: 1, erfasst: false }),
+};
+for (const [art, aufbau] of Object.entries(kurzUeberfaellig)) {
+  const bereit = async () => {
+    const w = await aufbau();
+    // wie queueRaw: liegt sie schon im Postausgang, keine zweite; sonst ablegen
+    w.SendLater.queueRaw = async (raw, ziel) => {
+      const id = w.SendLater.rawId(raw).slice(1, -1) || "alt@x"; // (Entwurf im Test ohne Kopfteil)
+      return ziel.mails.some(h => h.messageId == id) || !!ziel.lege(id, raw);
+    };
+    await neuGestartet(w);
+    return w;
+  };
+  for (const [wann, runde, neustart, spaeter] of [
+    ["nach der ersten Runde", true, false, 0], ["nach der ersten Runde, danach Neustart", true, true, 0],
+    ["gleich nach dem Start, danach Neustart", false, true, 0], ["danach Neustart, Server erst nach über 24 Stunden wieder da", true, true, 30],
+  ]) {
+    test(`Später senden: 1 Stunde überfällig, schon im Postausgang, Entwurfsserver nicht erreichbar (${art}), vom Nutzer selbst gesendet (${wann}) – geht kein zweites Mal hinaus, kein Hinweis, Entwurf weg`, async () => {
+      const w = await bereit();
+      if (runde) {
+        await w.SendLater.check(true);
+      }
+      assert.deepEqual([w.mail.flags & 0x800, w.postausgang.mails.length, w.hinweise], [0, 1, []]);
+      nutzerSendet(w);
+      if (neustart) {
+        await new Promise(r => setTimeout(r, 20)); // (Merken vor der ersten Runde liest erst die Auftragsdateien)
+        await neuGestartet(w);
+      }
+      await w.SendLater.check(true); // Server noch nicht erreichbar
+      if (spaeter) {
+        uhrVor(w.context, spaeter * STUNDE);
+      }
+      w.erreichbar = true;
+      await w.SendLater.check(true);
+      w.sende();
+      await w.SendLater.check(true);
+      w.sende();
+      assert.deepEqual([w.raus, w.hinweise, w.entwuerfe.mails.length, w.SendLater.jobs.size], [[w.mail.messageId], [], 0, 0]);
+    });
+  }
+  test(`Später senden: 1 Stunde überfällig, schon im Postausgang, Entwurfsserver nicht erreichbar (${art}), das Senden durch den Nutzer scheitert oder er löscht sie dort – geht später genau einmal hinaus`, async () => {
+    for (const loescht of [false, true]) {
+      const w = await bereit();
+      await w.SendLater.check(true);
+      nutzerSendet(w, false);
+      if (loescht) {
+        w.postausgang.mails.length = 0;
+      }
+      await neuGestartet(w);
+      w.erreichbar = true;
+      await w.SendLater.check(true);
+      w.sende();
+      await w.SendLater.check(true);
+      w.sende();
+      assert.deepEqual([w.raus, w.hinweise, w.entwuerfe.mails.length], [[w.mail.messageId], [], 0], `gelöscht: ${loescht}`);
+    }
+  });
+}
+
+test("Später senden: planmäßig gesendete und fremde Mails kommen nicht in die dauerhafte Liste der gesendeten", async () => {
+  const w = await kurzUeberfaellig.Auftrag();
+  await neuGestartet(w);
+  w.erreichbar = true;
+  await w.SendLater.check(true); // Entwurf und Auftrag weg, die Mail liegt noch im Postausgang
+  w.postausgang.lege("fremd@x", FERTIG);
+  nutzerSendet(w);
+  await w.SendLater.check(true);
+  assert.deepEqual([w.raus, w.context.Services.prefs.getStringPref("extensions.mailcards.sendLaterSent", "[]")], [["fertig@x", "fremd@x"], "[]"]);
 });
 
 // Auftragsdatei beim Sperren nach der Neuinstallation nicht lesbar: nachgelesen wird sie in derselben Sitzung oder erst

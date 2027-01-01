@@ -3,7 +3,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { lade } from "./lader.mjs";
-import { bekannterFehler } from "./bekannt.mjs";
 
 const eq = (a, b) => assert.deepEqual(JSON.parse(JSON.stringify(a)), b);
 const wirft = () => { throw new Error("nicht lesbar"); };
@@ -91,7 +90,8 @@ test("Archiv: noch ausstehende Kopien zählen nur für ihren Ordner, der Hinweis
 
 // Kontakte und Termine kopieren: Quelle und Ziel im Speicher
 function extras(art, quelle, ziel) {
-  const { ArchiveAccount: A } = lade();
+  const { ArchiveAccount: A, context } = lade();
+  context.ChromeUtils.importESModule = () => ({ cal: { item: { compareContent: (a, b) => a.id == b.id } } });
   A.extras = () => [{ kind: art, source: quelle, URI: "x", name: "Quelle" }];
   A.targetBook = A.targetCalendar = () => ziel;
   A.events = async k => k.eintraege;
@@ -101,7 +101,7 @@ function extras(art, quelle, ziel) {
     return job;
   };
 }
-const termin = id => ({ id, clone: () => ({ id }) });
+const termin = id => ({ id, properties: [], clone: () => termin(id) });
 const termine = (ids, kaputt = null) => ({ eintraege: ids.map(termin), async addItem(i) {
   if (i.id == kaputt) {
     throw new Error("nicht speicherbar");
@@ -116,9 +116,12 @@ test("Archiv: Kontakte und Termine – nur Neues, danach „✓“; ein zweiter 
   eq([erster.events, erster.results[0].ok, erster.failed, ziel.eintraege.map(e => e.id)], [2, true, [], ["b", "a", "c"]]);
   const zweiter = await lauf();
   eq([zweiter.events, zweiter.results[0].ok], [0, true]);
-  const buch = { childCards: [], addCard(c) { this.childCards.push(c); } };
-  const kontakte = await extras("contacts", { childCards: [{ UID: "1" }, { UID: "2" }, { UID: "l", isMailList: true }] }, buch)();
+  const buch = { childCards: [], get childCardCount() { return this.childCards.length; }, addCard(c) { this.childCards.push(c); } };
+  const kontakte = await extras("contacts", { childCards: [{ UID: "1" }, { UID: "2" }] }, buch)();
   eq([kontakte.contacts, kontakte.results[0].ok, buch.childCards.map(c => c.UID)], [2, true, ["1", "2"]]);
+  // Verteilerlisten werden nicht kopiert und nicht mitgezählt, der Abschluss nennt sie aber als Grund
+  const liste = await extras("contacts", { childCards: [{ UID: "1" }, { UID: "3" }, { UID: "l", isMailList: true }] }, buch)();
+  eq([liste.contacts, liste.results[0].ok, liste.results[0].reason, buch.childCards.map(c => c.UID)], [1, false, "lists", ["1", "2", "3"]]);
 });
 
 test("Archiv: lässt sich ein Termin nicht speichern, bekommt der Kalender kein „✓“", async () => {
@@ -126,12 +129,12 @@ test("Archiv: lässt sich ein Termin nicht speichern, bekommt der Kalender kein 
   eq([job.results[0].ok, job.results[0].reason, job.failed], [false, "copy-failed", ["Quelle"]]);
 });
 
-bekannterFehler("Archiv: vor einem nicht speicherbaren Termin kopierte Termine zählen im Abschluss mit", async () => {
+test("Archiv: vor einem nicht speicherbaren Termin kopierte Termine zählen im Abschluss mit", async () => {
   const job = await extras("calendar", termine(["a", "b"]), termine([], "b"))();
   assert.equal(job.events, 1);
 });
 
-bekannterFehler("Archiv: ein nicht speicherbarer Termin hält die Termine danach nicht auf (wie bei Mails)", async () => {
+test("Archiv: ein nicht speicherbarer Termin hält die Termine danach nicht auf (wie bei Mails)", async () => {
   const ziel = termine([], "b");
   await extras("calendar", termine(["a", "b", "c"]), ziel)();
   eq(ziel.eintraege.map(e => e.id), ["a", "c"]);

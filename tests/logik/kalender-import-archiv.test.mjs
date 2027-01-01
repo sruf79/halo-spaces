@@ -84,8 +84,9 @@ test("Archiv: lokales Adressbuch des Kontos wird wiederverwendet oder angelegt",
 });
 
 test("Archiv: Termine eines Kontos nur Neues, ein nicht lesbarer Kalender ist ein Fehler und nicht „0 ✓“", async () => {
-  const { ArchiveAccount: A } = lade();
-  const item = id => ({ id, clone: () => item(id) });
+  const { ArchiveAccount: A, context } = lade();
+  context.ChromeUtils.importESModule = () => ({ cal: { item: { compareContent: (a, b) => a.id == b.id } } });
+  const item = id => ({ id, properties: [], clone: () => item(id) });
   const lokal = [item("1")];
   const ziel = { getItemsAsArray: async () => lokal, addItem: async i => lokal.push(i) };
   const gut = { getItemsAsArray: async () => [item("1"), item("2"), item("3")] };
@@ -146,7 +147,7 @@ test("PST-Import: ein gleichnamiger lokaler Kalender wird wiederverwendet; die Z
 test("Archiv: Kontakte eines Kontos nur Neues, Anhalten beendet den Lauf", async () => {
   const { ArchiveAccount: A } = lade();
   const karten = [{ UID: "a" }];
-  const buch = { childCards: karten, addCard: c => karten.push(c) };
+  const buch = { childCards: karten, get childCardCount() { return karten.length; }, addCard: c => karten.push(c) };
   const quelle = { childCards: [{ UID: "a" }, { UID: "b" }] };
   A.extras = () => [{ kind: "contacts", source: quelle, URI: "ab:1", name: "Buch" }];
   A.targetBook = () => buch;

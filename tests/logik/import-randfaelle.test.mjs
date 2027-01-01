@@ -6,7 +6,6 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import vm from "node:vm";
 import { lade } from "./lader.mjs";
-import { bekannterFehler } from "./bekannt.mjs";
 
 const n = x => JSON.parse(JSON.stringify(x));
 const mail = (id, extra = {}) => ({ messageId: id, subject: id, text: "Text", ...extra });
@@ -232,8 +231,8 @@ async function archivKontakte(quelle, ziel) {
   return job;
 }
 
-bekannterFehler("Archiv: ein nicht speicherbarer Kontakt hält die Kontakte danach nicht auf (wie bei Mails)", async () => {
-  const ziel = { childCards: [], addCard(c) {
+test("Archiv: ein nicht speicherbarer Kontakt hält die Kontakte danach nicht auf (wie bei Mails)", async () => {
+  const ziel = { childCards: [], get childCardCount() { return this.childCards.length; }, addCard(c) {
     if (c.UID == "b") {
       throw new Error("nicht speicherbar");
     }
@@ -244,9 +243,12 @@ bekannterFehler("Archiv: ein nicht speicherbarer Kontakt hält die Kontakte dana
   assert.deepEqual(n(ziel.childCards.map(c => c.UID)), ["a", "c"]);
 });
 
-bekannterFehler("Archiv: ein seit dem letzten Lauf geänderter Kontakt bekommt kein „✓“, solange im Archiv die alte Fassung liegt", async () => {
-  const ziel = { childCards: [{ UID: "a", displayName: "Erika", phone: "1" }], addCard(c) { this.childCards.push(c); } };
-  const job = await archivKontakte([{ UID: "a", displayName: "Erika", phone: "2" }], ziel);
+test("Archiv: ein seit dem letzten Lauf geänderter Kontakt bekommt kein „✓“, solange im Archiv die alte Fassung liegt", async () => {
+  const karte = phone => ({ UID: "a", displayName: "Erika", phone, toVCard: () => `BEGIN:VCARD\r\nFN:Erika\r\nTEL:${phone}\r\nUID:a\r\nEND:VCARD\r\n` });
+  const ziel = { childCards: [karte("1")], get childCardCount() { return this.childCards.length; }, addCard(c) { this.childCards.push(c); } };
+  const job = await archivKontakte([karte("2")], ziel);
   assert.equal(job.results.length, 1);
+  assert.equal(job.results[0].reason, "changed");
+  assert.equal((await archivKontakte([karte("1")], ziel)).results[0].ok, true, "unverändert");
   assert.ok(ziel.childCards.some(c => c.phone == "2") || !job.results[0].ok, "„✓“ trotz alter Fassung");
 });

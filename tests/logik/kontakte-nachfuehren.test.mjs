@@ -8,7 +8,6 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import vm from "node:vm";
 import { lade } from "./lader.mjs";
-import { bekannterFehler } from "./bekannt.mjs";
 
 const quelle = readFileSync(new URL("../../extension/api/implementation.js", import.meta.url), "utf8");
 const von = quelle.indexOf("\n    const dedupeRows = rows => {"), ab = quelle.indexOf("\n    const hookDedupe = cw => {", von);
@@ -255,15 +254,18 @@ test("Scheitert das Löschen des gewählten Kontakts, bleibt auch die Dublette; 
 
 // Lauf über die Adressbücher in quellen (Name → Karten) in das Archivbuch ziel
 async function archiviere(quellen, ziel) {
-  const { ArchiveAccount: A } = lade();
-  A.extras = () => Object.entries(quellen).map(([name, childCards]) => ({ kind: "contacts", source: { childCards }, URI: `ab:${name}`, name }));
+  const { ArchiveAccount: A, context } = lade();
+  context.ChromeUtils.importESModule = () => ({ BANISHED_PROPERTIES: [], VCardUtils: {
+    vCardToAbCard: (text, UID) => ({ UID, displayName: /^FN:(.*)$/m.exec(text)[1].trim(), setProperty() {} }),
+  } });
+  A.extras = () => Object.entries(quellen).map(([name, childCards]) => ({ kind: "contacts", source: { UID: name, childCards }, URI: `ab:${name}`, name }));
   A.targetBook = () => ziel;
   const job = { stop: false, name: "Archiv", contacts: 0, events: 0, failed: [], results: [] };
   await A.runExtras({}, job, () => {});
   const ende = A.summary(job, Object.keys(quellen).map(name => ({ name, URI: `ab:${name}` })), "12:00");
   return { job, ende, text: [...ende.lines, ende.note].join("\n") };
 }
-const archivbuch = (...karten) => ({ childCards: karten, listen: [], addCard(c) { this.childCards.push(c); }, addMailList(l) { this.listen.push(l); } });
+const archivbuch = (...karten) => ({ childCards: karten, listen: [], get childCardCount() { return this.childCards.length; }, addCard(c) { this.childCards.push(c); }, addMailList(l) { this.listen.push(l); } });
 
 test("Archiv: zwei Adressbücher des Kontos kommen vollständig in dasselbe Archivbuch, die Quellen bleiben unberührt", async () => {
   const eins = [{ UID: "a" }, { UID: "b" }], zwei = [{ UID: "c" }];
@@ -274,15 +276,17 @@ test("Archiv: zwei Adressbücher des Kontos kommen vollständig in dasselbe Arch
 });
 
 // UIDs sind in CardDAV nur innerhalb eines Adressbuchs eindeutig; in beiden Büchern kann dieselbe mit anderem Inhalt stehen
-bekannterFehler("Archiv: gleiche UID in zwei Adressbüchern mit verschiedenem Inhalt – kein „✓“, solange einer der beiden fehlt", async () => {
+test("Archiv: gleiche UID in zwei Adressbüchern mit verschiedenem Inhalt – kein „✓“, solange einer der beiden fehlt", async () => {
+  const karte = displayName => ({ UID: "a", displayName, properties: [], toVCard: () => `BEGIN:VCARD\r\nFN:${displayName}\r\nUID:a\r\nEND:VCARD\r\n` });
   const ziel = archivbuch();
-  const { job } = await archiviere({ Privat: [{ UID: "a", displayName: "Anna" }], Firma: [{ UID: "a", displayName: "Bernd" }] }, ziel);
+  const { job } = await archiviere({ Privat: [karte("Anna")], Firma: [karte("Bernd")] }, ziel);
   assert.equal(job.results.length, 2);
+  assert.deepEqual([job.results[0].ok, job.results[1].ok, ziel.childCards.map(c => c.displayName)], [true, true, ["Anna", "Bernd"]]);
   assert.ok(ziel.childCards.some(c => c.displayName == "Bernd") || !job.results[1].ok, "„✓“, obwohl Bernd fehlt");
 });
 
 // (dass die Zahl sie nicht mitzählt, ist gewollt und in archiv-hilfen.test.mjs geprüft)
-bekannterFehler("Archiv: Verteilerlisten fehlen nicht still – übernommen, als unvollständig gemeldet oder im Abschluss genannt", async () => {
+test("Archiv: Verteilerlisten fehlen nicht still – übernommen, als unvollständig gemeldet oder im Abschluss genannt", async () => {
   const ziel = archivbuch();
   const { ende, text } = await archiviere({ Buch: [{ UID: "a" }, { UID: "l", displayName: "Verein", isMailList: true }] }, ziel);
   assert.ok(ziel.listen.length || ziel.childCards.some(c => c.isMailList) || !ende.ok || /\blists?\b/i.test(text), "„Archived completely.“ ohne die Liste");

@@ -4441,8 +4441,10 @@ function splitSeries(parent, rid) {
 // sonst wäre der neue Teil schon angelegt und die alte Serie liefe ungekürzt weiter
 // head ist null, wenn der sonst unveränderten Serie inzwischen alle früheren Termine fehlen (anderswo gelöscht): dann
 // bleibt kein vorderer Teil, und die alte Serie wird gelöscht statt gekürzt. Wurde sie anderswo umgebaut (Beginn, Regel),
-// ist nicht mehr zu sagen, welche Termine gemeint waren: Fehler, nichts wird gelöscht
-async function currentHead(parent, rid, split) {
+// ist nicht mehr zu sagen, welche Termine gemeint waren: Fehler, nichts wird gelöscht. Mit replaced (ein neuer Teil
+// ersetzt die Termine ab rid) gilt das auch, wenn noch frühere da sind: der neue Teil kennt nur die Regel vom Öffnen,
+// und was es nur in der umgebauten Serie gibt (anderswo verlängert), verschwände ohne Hinweis
+async function currentHead(parent, rid, split, replaced = false) {
   let now = null;
   try {
     now = await parent.calendar.getItem(parent.id);
@@ -4450,7 +4452,8 @@ async function currentHead(parent, rid, split) {
     // (beginnt sie jetzt erst ab rid, hält ein geändertes Vorkommen von früher splitSeries nicht vom Kürzen ab: das Ende
     // läge vor dem Beginn, und alle Termine nach dem neuen Beginn gingen verloren)
     const startsLater = now?.startDate && now.startDate.compare(rid) >= 0 && now.startDate.compare(parent.startDate) != 0;
-    if (fresh && !startsLater) {
+    const rebuilt = replaced && fresh && now.recurrenceInfo && reachesFrom(now.recurrenceInfo, rid) && !sameCourse(now, parent);
+    if (fresh && !startsLater && !rebuilt) {
       return { head: fresh.head, old: now };
     }
   } catch (e) {
@@ -4469,13 +4472,26 @@ async function currentHead(parent, rid, split) {
   return { head: null, old: now };
 }
 
-// Unterscheidet sich die Serie now von parent nur durch einzelne Termine (gleicher Beginn, gleiche Regeln), und liegt auch
-// vor ihrem Beginn keiner? (Zusatztermine dort sieht splitSeries nicht)
-function onlyEarlierGone(now, parent) {
+// Unterscheiden sich zwei Serien höchstens durch einzelne Termine (gleicher Beginn, gleiche Regeln)?
+function sameCourse(a, b) {
   const isRule = r => r instanceof Ci.calIRecurrenceRule;
   const rules = item => item.recurrenceInfo.getRecurrenceItems().filter(isRule).map(r => r.icalString).sort().join("\n");
-  if (!now.recurrenceInfo || now.startDate.isDate != parent.startDate.isDate || now.startDate.compare(parent.startDate) != 0 ||
-    rules(now) != rules(parent)) {
+  return a.startDate.isDate == b.startDate.isDate && a.startDate.compare(b.startDate) == 0 && rules(a) == rules(b);
+}
+
+// Kann die Wiederholung info ab rid noch Termine haben? Nicht, wenn sie schon gekürzt ist (auch durch ein Kürzen,
+// dessen Antwort verloren ging)
+function reachesFrom(info, rid) {
+  const isRule = r => r instanceof Ci.calIRecurrenceRule;
+  return info.getRecurrenceItems().some(r => !r.isNegative && (isRule(r)
+    ? r.isByCount || !r.untilDate || r.untilDate.compare(rid) >= 0 : r.date.compare(rid) >= 0));
+}
+
+// Unterscheidet sich die Serie now von parent nur durch einzelne Termine, und liegt auch vor ihrem Beginn keiner?
+// (Zusatztermine dort sieht splitSeries nicht)
+function onlyEarlierGone(now, parent) {
+  const isRule = r => r instanceof Ci.calIRecurrenceRule;
+  if (!now.recurrenceInfo || !sameCourse(now, parent)) {
     return false;
   }
   const dates = now.recurrenceInfo.getRecurrenceItems().filter(r => !isRule(r));
@@ -4501,10 +4517,8 @@ async function changesElsewhere(parent, rid) {
     const was = parent.recurrenceInfo;
     const now = (await parent.calendar.getItem(parent.id))?.recurrenceInfo;
     const isRule = r => r instanceof Ci.calIRecurrenceRule;
-    // endet die Serie schon vor rid (ein Kürzen, dessen Antwort verloren ging), sagt sie über die späteren nichts
-    const reaches = r => !r.isNegative && (isRule(r) ? r.isByCount || !r.untilDate || r.untilDate.compare(rid) >= 0
-      : r.date.compare(rid) >= 0);
-    if (!was || !now?.getRecurrenceItems().some(reaches)) {
+    // endet die Serie schon vor rid, sagt sie über die späteren nichts
+    if (!was || !now || !reachesFrom(now, rid)) {
       return null;
     }
     const dates = info => info.getRecurrenceItems().filter(r => !isRule(r) && r.date.compare(rid) > 0);
@@ -4879,7 +4893,7 @@ function hookFollowingOccurrences(win, restorers) {
         left && await from.deleteItem(left);
         return assertDeleted(from, id);
       }
-      const { head, old } = await currentHead(parent, occ.recurrenceId, split);
+      const { head, old } = await currentHead(parent, occ.recurrenceId, split, true);
       // (wechselt der Kalender, zieht der alte Teil mit um: sonst bliebe er im alten Kalender zurück, der Termin wäre doppelt)
       const target = calendar?.id && calendar.id != from.id ? calendar : from;
       if (head && target != from) {

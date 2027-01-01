@@ -13305,7 +13305,8 @@ def folder_checks(m, results):
               const r = to.getBoundingClientRect(), y = after ? r.bottom - 2 : r.top + 2;
               const start = ev("dragstart", from, 0);
               ev("dragover", to, y);
-              const mark = [to.getAttribute("mc-drop"), win.getComputedStyle(to, to.localName == "li" ? "::after" : null)[to.localName == "li" ? "backgroundColor" : "boxShadow"]];
+              const ring = win.getComputedStyle(to, "::before"), bar = win.getComputedStyle(to, "::after");
+              const mark = [to.getAttribute("mc-drop"), bar.backgroundColor, bar.height, ring.width, ring.height, ring.borderTopWidth, ring.borderTopColor == bar.backgroundColor];
               ev("drop", to, y); ev("dragend", from, 0); await ruhig(600);
               return { started: !start.defaultPrevented, mark };
             };
@@ -13316,7 +13317,7 @@ def folder_checks(m, results):
               ev("dragstart", sec("Halo Alpha"), 0); ev("dragover", last, r.bottom - 2);
               const st = a3.getComputedStyle(last, "::after");
               const clip = tree.getBoundingClientRect();
-              out.lastMark = [last.getAttribute("mc-drop"), st.height, st.bottom, Math.round(clip.bottom - r.bottom)];
+              out.lastMark = [last.getAttribute("mc-drop"), st.height, st.bottom, a3.getComputedStyle(last, "::before").bottom, Math.round(clip.bottom - r.bottom)];
               ev("dragend", sec("Halo Alpha"), 0); await ruhig(200); }
             // mit der Maus beginnt das Ziehen nur an ziehbaren Zeilen (Konto ja, „On My Mac“ nein)
             out.rowDraggable = [sec("Halo Gamma").draggable, sec("LOCAL").draggable];
@@ -13357,9 +13358,10 @@ def folder_checks(m, results):
           return out;""")
 
     def accounts_reorder_ok(res):
-        mark_ok = lambda d: d and d["started"] and d["mark"][0] in ("before", "after") and d["mark"][1] not in ("none", "rgba(0, 0, 0, 0)", "")
+        mark_ok = lambda d: (d and d["started"] and d["mark"][0] in ("before", "after") and d["mark"][1] not in ("none", "rgba(0, 0, 0, 0)", "")
+                             and d["mark"][2:] == ["2px", "8px", "8px", "2px", True])
         ok = (res.get("before") == ["Halo Alpha", "Halo Beta", "Halo Gamma", "LOCAL"] and mark_ok(res.get("d1"))
-              and (res.get("lastMark") or [None])[:3] == ["after", "2px", "0px"]
+              and (res.get("lastMark") or [None])[:4] == ["after", "2px", "3px", "0px"]
               and res.get("tb1") == ["Local Folders", "Halo Gamma", "Halo Alpha", "Halo Beta"]
               and res.get("shown1") == ["Halo Gamma", "Halo Alpha", "Halo Beta", "LOCAL"] and res.get("ordered")
               and res.get("shown2") == ["Halo Alpha", "Halo Gamma", "Halo Beta", "LOCAL"] and res.get("folderDrag") is not False
@@ -13745,7 +13747,7 @@ def folder_checks(m, results):
                 const isStar = li => li.hasAttribute("data-mc-starred-account");
                 const names = root => rows(root).filter(li => !isStar(li)).map(li => folderOf(li).name);
                 const row = (root, n) => [...accRow(root).querySelectorAll('li[is="folder-tree-row"]')].find(li => folderOf(li)?.name == n);
-                const line = () => { const e = ad.getElementById("dropIndicator"); return !!e && !e.hidden && a3.getComputedStyle(e).display != "none"; };
+                const line = () => { const e = tree.querySelector("li[mc-drop]"); return !!e && a3.getComputedStyle(e, "::after").height == "2px"; };
                 const drag = async (root, from, to, where) => {
                   const src = row(root, from), dst = row(root, to), dt = new a3.DataTransfer();
                   dst.scrollIntoView({ block: "center" });
@@ -13832,6 +13834,123 @@ def folder_checks(m, results):
               and res["pref"] and not log and after == boxes)
         return ok, f"Server {log} {after == boxes}; {res}"
     check("Ordnerliste: Ordner per Ziehen umsortieren (lokal, IMAP und unter „[Gmail]“ neben Labels) nur in der Anzeige, nie auf dem Server verschoben; Einfügelinie nur, wo es wirkt, „Starred“ fest oben, Zurücksetzen bringt die übliche Folge", folder_reorder, results)
+
+    def folder_drop_mark():
+        # Aussehen beim Umsortieren (29.12.2026): gezogene Zeile in der Akzentfarbe, Ursprungszeile grau, Einfügelinie über die
+        # Zeilenbreite mit offenem Ring links (auch wo Thunderbird selbst umsortiert: Unterordner untereinander),
+        # Thunderbirds Strich unsichtbar, beim Ablegen in einen Ordner keine Linie, nach dem Loslassen neuer Platz, gewählt
+        # und grau. Eingeblendet und schwebend; hell und dunkel über den jeweiligen Lauf
+        def to(x, y=420):
+            m.cmd("WebDriver:PerformActions", {"actions": [{"type": "pointer", "id": "maus", "parameters": {"pointerType": "mouse"},
+                  "actions": [{"type": "pointerMove", "x": x, "y": y, "origin": "viewport", "duration": 30}]}]})
+            m.cmd("WebDriver:ReleaseActions", {})
+        read = r"""
+          const a3 = tm.currentAbout3Pane, ad = a3.document, tree = ad.getElementById("folderTree"), pane = a3.folderPane;
+          const local = MailServices.accounts.localFoldersServer.rootFolder;
+          const folderOf = li => MailServices.folderLookup.getFolderForURL(li.uri);
+          const row = n => [...tree.querySelectorAll('li[data-mode="all"] li[is="folder-tree-row"]')].find(li => folderOf(li)?.name == n);
+          const box = li => li.querySelector(":scope > .container");
+          const css = (el, p) => a3.getComputedStyle(el, p);
+          const probe = value => { const e = ad.createElement("div"); e.style.color = value; ad.documentElement.append(e); const c = css(e).color; e.remove(); return c; };
+          const light = c => { const cv = ad.createElementNS("http://www.w3.org/1999/xhtml", "canvas"); cv.width = cv.height = 1;
+            const x = cv.getContext("2d"); x.fillStyle = c; x.fillRect(0, 0, 1, 1); const d = x.getImageData(0, 0, 1, 1).data; return 0.21 * d[0] + 0.72 * d[1] + 0.07 * d[2]; };
+          await bis(() => row("Halo Marke C") && box(row("Halo Marke C")).getBoundingClientRect().height, "Ordner", 5000);
+          const out = { float: ad.getElementById("folderPane").classList.contains("mc-float-pane"), dark: w.matchMedia("(prefers-color-scheme: dark)").matches };
+          const accent = probe("AccentColor"), gray = probe("var(--mt-selected-unfocused)"), lineColor = probe("var(--mt-drop-line)");
+          out.line = out.dark ? light(lineColor) > light(accent) : light(lineColor) < light(accent);
+          let dt;
+          const ev = (type, li, y) => { dt.dropEffect = "move"; const r = box(li).getBoundingClientRect();
+            const e = new a3.DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: dt, clientX: r.left + 40, clientY: y ?? r.top + r.height / 2 }); box(li).dispatchEvent(e); return e; };
+          const edge = (li, where) => { const r = box(li).getBoundingClientRect(); return where == "before" ? r.top + 2 : where == "after" ? r.bottom - 2 : r.top + r.height / 2; };
+          const mark = () => {
+            const li = tree.querySelector("li[mc-drop]");
+            if (!li) return null;
+            const ring = css(li, "::before"), bar = css(li, "::after"), lr = li.getBoundingClientRect(), br = box(li).getBoundingClientRect();
+            const left = br.left - lr.left, right = lr.right - br.right;
+            return { name: folderOf(li).name, where: li.getAttribute("mc-drop"),
+              ring: [parseFloat(ring.width), parseFloat(ring.height), parseFloat(ring.borderTopWidth), ring.borderTopLeftRadius, ring.borderTopColor == lineColor, ring.backgroundColor],
+              bar: [parseFloat(bar.height), bar.backgroundColor == lineColor],
+              lage: [Math.round(parseFloat(ring.left) - left), Math.round(parseFloat(bar.left) - parseFloat(ring.left)), Math.round(parseFloat(bar.right) - right)],
+              mitte: [parseFloat(ring.top) + 4, parseFloat(bar.top) + 1], kante: Math.round(br.top - lr.top) };
+          };
+          const hidden = () => css(ad.getElementById("dropIndicator")).visibility;
+          // Aufnehmen: Abbild in der Akzentfarbe, danach Ursprungszeile grau
+          const src = row("Halo Marke C"); src.scrollIntoView({ block: "center" });
+          dt = new a3.DataTransfer(); ev("dragstart", src);
+          const cs = css(box(src));
+          out.image = [src.hasAttribute("mc-drag-image"), cs.backgroundColor == accent, cs.boxShadow != "none",
+            ["name", "icon"].every(c => css(box(src).querySelector("." + c)).color == probe("AccentColorText"))];
+          await bis(() => !src.hasAttribute("mc-drag-image"), "Abbild aufgenommen", 2000);
+          out.origin = css(box(src)).backgroundColor == gray;
+          // Zeilenrand: Linie; Zeilenmitte: Akzentfläche ohne Linie
+          ev("dragover", row("Halo Marke A"), edge(row("Halo Marke A"), "before")); out.mark = mark(); out.tb = hidden();
+          ev("dragover", row("Halo Marke A"), edge(row("Halo Marke A"), "middle"));
+          out.into = [row("Halo Marke A").classList.contains("drop-target"), mark()];
+          ev("dragend", src); await bis(() => !src.classList.contains("drag-target"), "Ziehen beendet", 2000);
+          // Unterordner untereinander sortiert Thunderbird selbst: dieselbe Marke
+          if (row("Halo Marke B").classList.contains("collapsed")) { tree.expandRow(row("Halo Marke B")); }
+          await bis(() => row("Halo Unter 2") && box(row("Halo Unter 2")).getBoundingClientRect().height, "Unterordner", 3000);
+          dt = new a3.DataTransfer(); ev("dragstart", row("Halo Unter 2")); ev("dragover", row("Halo Unter 1"), edge(row("Halo Unter 1"), "before"));
+          out.sub = [mark()?.name, mark()?.where, hidden()];
+          ev("dragend", row("Halo Unter 2")); out.end = mark();
+          // Ablegen: die Linie bleibt kurz, dann neuer Platz, gewählt und grau
+          const top = n => box(row(n)).getBoundingClientRect().top;
+          dt = new a3.DataTransfer(); ev("dragstart", row("Halo Marke C"));
+          const y = edge(row("Halo Marke A"), "before");
+          ev("dragover", row("Halo Marke A"), y); ev("drop", row("Halo Marke A"), y); ev("dragend", row("Halo Marke C"));
+          out.stays = [!!mark(), top("Halo Marke C") > top("Halo Marke A")];
+          await bis(() => !mark() && top("Halo Marke C") < top("Halo Marke A") && row("Halo Marke C").classList.contains("selected"), "neuer Platz", 3000);
+          await ruhig(300);
+          out.after = [css(box(row("Halo Marke C"))).backgroundColor == gray, !row("Halo Marke C").hasAttribute("mc-drag-image")];
+          pane.clearUserSortOrder(local); await bis(() => top("Halo Marke C") > top("Halo Marke A"), "zurückgesetzt", 3000);
+          return out;"""
+        js = 'const { MailServices } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");'
+        res = {}
+        pref = m.js(js + r"""try { MailServices.accounts.localFoldersServer; } catch { MailServices.accounts.createLocalMailAccount(); }
+          const a3 = await toMail(), tree = a3.document.getElementById("folderTree");
+          const local = MailServices.accounts.localFoldersServer.rootFolder;
+          const add = async (parent, n) => { if (!parent.containsChildNamed(n)) { parent.createSubfolder(n, null); await bis(() => parent.containsChildNamed(n), "Ordner " + n, 4000); } return parent.getChildNamed(n); };
+          await add(local, "Halo Marke A"); const b = await add(local, "Halo Marke B"); await add(local, "Halo Marke C");
+          await add(b, "Halo Unter 1"); await add(b, "Halo Unter 2");
+          const acc = tree.querySelector(`li[data-mode="all"] li[data-server-key="${local.server.key}"]`);
+          if (acc.classList.contains("collapsed")) { tree.expandRow(acc); }
+          w.__haloMarkSel = tree.rows[tree.selectedIndex]?.uri;
+          await ruhig(500);
+          return Services.prefs.getStringPref("extensions.mailcards.foldersOrdered", "");""")
+        try:
+            res["ein"] = m.js(js + read)
+            m.js("""const sp = tm.currentAbout3Pane.paneLayout.folderPaneSplitter;
+              if (!w.gSpacesToolbar.isHidden) d.getElementById("spacesPinnedButton").click();
+              await bis(() => w.gSpacesToolbar.isHidden && sp.isCollapsed && !w.__mcSpacesAnimating && !tm.currentAbout3Pane.__mcAnimating, "Seitenleiste aus", 3000);
+              await ruhig(600); return 1;""")
+            to(400); to(1)
+            m.js('try { await bis(() => w.__mcSideFloatState?.() == "on", "schwebt", 2500); } catch {} await ruhig(400); return 1;')
+            res["schwebend"] = m.js(js + read)
+            to(900)
+            m.js('try { await bis(() => w.__mcSideFloatState?.() == "off", "weg", 2500); } catch {} return 1;')
+        finally:
+            m.js(js + r"""const a3 = await toMail(); await ruhig(300);
+              if (w.gSpacesToolbar.isHidden) { d.getElementById("spacesPinnedButton").click();
+                await bis(() => !w.gSpacesToolbar.isHidden && !w.__mcSpacesAnimating && !a3.__mcAnimating, "Seitenleiste wieder da", 3000); }
+              const local = MailServices.accounts.localFoldersServer.rootFolder, tree = a3.document.getElementById("folderTree");
+              a3.folderPane.clearUserSortOrder(local);
+              const old = tree.rows.findIndex(r => r.uri == w.__haloMarkSel); if (old >= 0) tree.selectedIndex = old;
+              delete w.__haloMarkSel;
+              for (const n of ["Halo Marke A", "Halo Marke B", "Halo Marke C"]) { try { local.propagateDelete(local.getChildNamed(n), true); } catch {} }
+              Services.prefs.setStringPref("extensions.mailcards.foldersOrdered", %s);
+              await ruhig(300); return 1;""" % json.dumps(pref))
+
+        def state_ok(o, float_):
+            line = o["mark"] or {}
+            return (o["float"] == float_ and o["line"] and o["image"] == [True] * 4 and o["origin"]
+                    and line.get("name") == "Halo Marke A" and line.get("where") == "before"
+                    and line.get("ring") == [8, 8, 2, "50%", True, "rgba(0, 0, 0, 0)"] and line.get("bar") == [2, True]
+                    and line.get("lage") == [13, 8, 2] and line.get("mitte") == [0, 0] and line.get("kante") == 0
+                    and o["tb"] == "hidden" and o["into"] == [True, None] and o["sub"] == ["Halo Unter 1", "before", "hidden"]
+                    and o["end"] is None and o["stays"] == [True, True] and o["after"] == [True, True])
+        ok = state_ok(res["ein"], False) and state_ok(res["schwebend"], True)
+        return ok, f"{res}"
+    check("Ordnerliste: beim Ziehen Zeile in der Akzentfarbe, Einfügelinie mit Ring (eingeblendet und schwebend), Thunderbirds Strich unsichtbar, nach dem Loslassen gewählt und grau", folder_drop_mark, results)
 
     def starred_scope_gmail():
         # „Markiert“: bei Gmail nur „[Gmail]/Alle Nachrichten“ durchsuchen (jede Mail einmal), sonst fand der Suchordner

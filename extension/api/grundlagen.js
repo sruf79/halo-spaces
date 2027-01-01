@@ -204,23 +204,6 @@ const CSS = `
 #folderTree > li[data-mode="all"] > ul > li[data-server-type="none"] {
   order: 1 !important;
 }
-/* Konto per Ziehen umsortieren: Einfügemarke als Linie in der Akzentfarbe */
-#folderTree > li[data-mode="all"] > ul > li[mc-drop] {
-  position: relative;
-}
-#folderTree > li[data-mode="all"] > ul > li[mc-drop]::after {
-  content: "";
-  position: absolute;
-  inset-inline: 8px;
-  height: 2px;
-  border-radius: 1px;
-  background: AccentColor;
-  pointer-events: none;
-}
-/* ganz innerhalb des Abschnitts: unter dem letzten Konto endet die Liste,
-   ein halb herausragender Strich wäre dort nur 1 px dick */
-#folderTree > li[data-mode="all"] > ul > li[mc-drop="before"]::after { top: 0; }
-#folderTree > li[data-mode="all"] > ul > li[mc-drop="after"]::after { bottom: 0; }
 #folderTree > li[data-mode="all"] > ul > li[data-server-type="none"] > .container .twisty {
   visibility: hidden !important;
 }

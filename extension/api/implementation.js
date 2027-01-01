@@ -1631,6 +1631,7 @@ function hookTaskStageMenus(win, restorers) {
           log("task stage menu error", r.reason);
         }
       }
+      showTasksNotSaved(win, tasks.filter((_, i) => results[i].status == "rejected"));
     } finally {
       win.endBatchTransaction?.();
     }

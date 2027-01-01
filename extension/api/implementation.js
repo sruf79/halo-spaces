@@ -3007,6 +3007,17 @@ class CardEnhancer {
       onLoadWindow: w => hookFindbarDone(w.document),
     });
     this.restorers.push(() => ExtensionSupport.unregisterWindowListener("mail-cards-findbar"));
+    const linkFelder = new Map();
+    ExtensionSupport.registerWindowListener("mail-cards-linkadresse", {
+      chromeURLs: ["chrome://messenger/content/messageWindow.xhtml"],
+      onLoadWindow: w => linkFelder.set(w, linkAdresse(w)),
+      onUnloadWindow: w => linkFelder.delete(w),
+    });
+    this.restorers.push(() => {
+      ExtensionSupport.unregisterWindowListener("mail-cards-linkadresse");
+      linkFelder.forEach(weg => weg());
+      linkFelder.clear();
+    });
     // Konto einrichten: „Sign in with Thundermail“ steht unter den Feldern
     // (spaces.css, order 2 in .email-form-body). Die ESR 153 hängt den Knopf
     // noch über den Slot „middle-content“ in den Kopf über dem Titel, wo CSS

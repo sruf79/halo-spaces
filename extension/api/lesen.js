@@ -115,6 +115,61 @@ function onStop(win, fn) {
   win.addEventListener("unload", drop, { once: true });
 }
 
+// Eigenes Mailfenster: die Adresse des Links unter der Maus als Einblendung (userChrome.css, #statusbar-display). Im
+// Hauptfenster hat Thunderbird dieses Feld selbst, hier fehlt es: setOverLink (mailWindow.js) schreibt bei „hidden“ der
+// Leiste in dessen „label“, sonst in die unsichtbare Leiste. Umkehrzeichen sind dort schon entschärft. Ohne unser
+// Design bleibt Thunderbirds eigene Statuszeile sichtbar: dann nichts tun. Rückgabe: Abschalten
+function linkAdresse(win) {
+  if (!Services.prefs.getBoolPref("extensions.mailcards.bundledTheme", true)) {
+    return () => {};
+  }
+  const doc = win.document;
+  const leiste = doc.getElementById("status-bar");
+  if (!leiste || doc.getElementById("statusbar-display")) {
+    return () => {};
+  }
+  const feld = doc.createXULElement("hbox");
+  feld.id = "statusbar-display";
+  feld.hidden = true;
+  const text = doc.createXULElement("label");
+  text.className = "statuspanel-label";
+  text.setAttribute("crop", "center");
+  feld.append(text);
+  Object.defineProperty(feld, "label", {
+    get: () => text.getAttribute("value") || "",
+    set(url) {
+      text.setAttribute("value", url || "");
+      feld.hidden = !url;
+    },
+  });
+  leiste.after(feld);
+  // (legt Thunderbird MsgStatusFeedback erst später an, findet es das Feld selbst über die id)
+  if (win.MsgStatusFeedback) {
+    win.MsgStatusFeedback._statusPanel = feld;
+  }
+  // „Show Status Bar“ bewirkt hier nichts, nähme der Leiste aber „hidden“ und damit der Einblendung die Adresse
+  const eintrag = doc.getElementById("menu_showTaskbar");
+  const vorher = [leiste, eintrag].filter(Boolean).map(e => [e, e.hidden]);
+  for (const [e] of vorher) {
+    e.hidden = true;
+  }
+  return () => {
+    for (const [e, war] of vorher) {
+      e.hidden = war;
+    }
+    if (win.MsgStatusFeedback?._statusPanel == feld) {
+      win.MsgStatusFeedback._statusPanel = null;
+    }
+    feld.remove();
+  };
+}
+
+// Anhangname für Tooltips: ohne unsichtbare Zeichen, die die Schreibrichtung umkehren – sonst liest sich
+// „rechnung‹RLO›fdp.exe“ als „rechnungexe.pdf“. Gespeichert und geöffnet wird weiter mit dem echten Namen
+function attTipName(name) {
+  return name.replace(/[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, "");
+}
+
 // Anhang-Kachel: passt der Name nicht in zwei Zeilen, wird nur er gekürzt und die Endung steht dahinter
 // ([mc-long]), damit sie immer ganz zu sehen ist. Neu gemessen wird bei neuem Namen und sobald die Kachel
 // sichtbar wird bzw. sich ihre Größe ändert
@@ -179,7 +234,7 @@ function attachmentRow(doc, win, list, view) {
     more.textContent = open ? "" : `+${row.more}`;
     more.setAttribute("aria-label", text);
     more.setAttribute("aria-expanded", String(open));
-    more.title = open ? text : items().slice(row.cols).map(i => i.getAttribute("name") || i.attachment?.name || "").join("\n");
+    more.title = open ? text : items().slice(row.cols).map(i => attTipName(i.getAttribute("name") || i.attachment?.name || "")).join("\n");
   };
   const stopRoll = () => {
     win.cancelAnimationFrame(frame);
@@ -412,7 +467,7 @@ function decorateAttachments(target) {
     // erst später ein
     const tips = () => {
       for (const item of list.querySelectorAll(":scope > .attachmentItem")) {
-        const full = item.getAttribute("name") || item.attachment?.name || "";
+        const full = attTipName(item.getAttribute("name") || item.attachment?.name || "");
         const size = item.querySelector(".attachmentcell-size");
         const bytes = size && !size.hidden ? size.textContent.trim() : "";
         const tip = bytes ? `${full} (${bytes})` : full;
@@ -1930,7 +1985,7 @@ function hookComposeApple(win, cleanups) {
         item.insertBefore(title, name);
         title.append(...[name, ext].filter(Boolean));
       }
-      const full = item.getAttribute("name") || item.attachment?.name || name?.textContent || "";
+      const full = attTipName(item.getAttribute("name") || item.attachment?.name || name?.textContent || "");
       const size = item.querySelector(":scope > .attachmentcell-size")?.textContent.trim();
       const tip = size ? `${full} (${size})` : full;
       if (full && item.getAttribute("tooltiptext") != tip) {

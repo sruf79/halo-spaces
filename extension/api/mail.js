@@ -3329,10 +3329,24 @@ function findCode(subject, body) {
   return codeInLines(lines(subject)) || codeInLines(lines(body));
 }
 
+// Spam: die Mail liegt im Spam-Ordner oder ist als Spam erkannt bzw. markiert (auch wenn sie noch woanders liegt)
+function isJunkMail(hdr) {
+  try {
+    if (hdr.getStringProperty("junkscore") == "100") {
+      return true;
+    }
+  } catch {} // gewollt: Bewertung nicht lesbar, dann zählt der Ordner
+  try {
+    return !!hdr.folder?.getFlag(Ci.nsMsgFolderFlags.Junk);
+  } catch {
+    return false; // gewollt: Ordner nicht lesbar, gilt nicht als Spam
+  }
+}
+
 // Hinweis über der geöffneten Mail mit dem gefundenen Code und „Kopieren“
 // (#mcCodeBanner): Baustein und Gestaltung wie der Verteiler-Hinweis
 // (#mcListBanner), ohne Symbol. In der Einzelansicht und im Fenster einer
-// Mail, nicht in den Karten der Konversation und nicht im Spam-Ordner. In die
+// Mail, nicht in den Karten der Konversation und nicht bei Spam. In die
 // Zwischenablage als vertraulich markiert (Verlaufsprogramme speichern ihn
 // nicht); der Code wird nie protokolliert
 function decorateCode(target) {
@@ -3349,11 +3363,9 @@ function decorateCode(target) {
     if (!hdr || !body || !view || !Services.prefs.getBoolPref("extensions.mailcards.bundledTheme", true)) {
       return;
     }
-    try {
-      if (hdr.folder?.getFlag(Ci.nsMsgFolderFlags.Junk)) {
-        return;
-      }
-    } catch {} // gewollt: Ordner nicht lesbar, gilt nicht als Werbung
+    if (isJunkMail(hdr)) {
+      return;
+    }
     const code = findCode(hdr.mime2DecodedSubject || hdr.subject, String(body.innerText || body.textContent || "").slice(0, 8000));
     if (!code) {
       return;

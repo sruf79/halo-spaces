@@ -3060,7 +3060,7 @@ class EnhancerMailkarten {
       meta.__mcResize.observe(header);
     }
 
-    // Hinweis bei Verteilern (List-ID/List-Unsubscribe), nicht im Spam-Ordner;
+    // Hinweis bei Verteilern (List-ID/List-Unsubscribe), nicht bei Spam (Abmelden bestätigt dem Absender die Adresse);
     // der Code-Hinweis einer anderen Mail geht hier schon (der neue kommt bei „MsgLoaded“)
     doc.getElementById("mcListBanner")?.remove();
     const codeBanner = doc.getElementById("mcCodeBanner");
@@ -3069,11 +3069,7 @@ class EnhancerMailkarten {
     }
     const data = win.currentHeaderData || {};
     const isList = !!(data["list-id"] || data["list-unsubscribe"]);
-    let junk = false;
-    try {
-      junk = !!hdr.folder?.getFlag(Ci.nsMsgFolderFlags.Junk);
-    } catch {} // gewollt: Ordner nicht lesbar, dann wie kein Spam
-    if (!isList || junk) {
+    if (!isList || isJunkMail(hdr)) {
       return;
     }
     const links = (data["list-unsubscribe"]?.headerValue || "").match(/<[^>]+>/g)?.map(l => l.slice(1, -1).trim()) || [];

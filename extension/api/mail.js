@@ -963,17 +963,7 @@ const SendLater = {
     };
     win.addEventListener("aftersend", onSent);
     win.addEventListener("unload", onUnload);
-    if (job && job.at <= Date.now()) {
-      // liegt sie durch einen früheren Versuch schon im Postausgang, ginge sie während des Bearbeitens hinaus. Bleibt
-      // der Entwurf unverändert, legt die nächste Runde nach dem Schließen sie wieder ab
-      this.takeBack(job).catch(e => log("send later recall error", e));
-    } else if (old && at <= Date.now()) {
-      // (dasselbe; auf einem IMAP-Server kann der Entwurf inzwischen fehlen, dann nur zurückhalten wie in recallOldAlt)
-      const outbox = this.outbox();
-      if (outbox) {
-        this.recall(`<${old.id}>`, outbox, null, old.folder, old.imap).catch(e => log("send later recall error", e));
-      }
-    }
+    this.recallOpen(win).catch(e => log("send later recall error", e));
     cleanups?.add(() => {
       win.removeEventListener("aftersend", onSent);
       win.removeEventListener("unload", onUnload);
@@ -986,6 +976,50 @@ const SendLater = {
       label: `${tr("Send Later")}: ${appleListDate(at, new Date(), true)}`,
       priority: bar.PRIORITY_INFO_LOW,
     }, []);
+  },
+  // Liegt die geöffnete Mail durch einen früheren Versuch schon im Postausgang, ginge sie während des Bearbeitens hinaus.
+  // Bleibt der Entwurf unverändert, legt die nächste Runde nach dem Schließen sie wieder ab. Beim Öffnen und in jeder
+  // Runde: sie kann auch erst später dort ankommen (Kopieren hing), oder ein laufendes Senden scheitert
+  async recallOpen(win) {
+    const { at, job, old } = win.__mcPlan || {};
+    const outbox = at <= Date.now() && this.outbox();
+    const db = outbox && await this.folderDb(outbox, false);
+    if (!db || !this.ready(db).length) {
+      return;
+    }
+    if (job) {
+      await this.takeBack(job);
+    } else if (old) {
+      // (auf einem IMAP-Server kann der Entwurf inzwischen fehlen, dann nur zurückhalten wie in recallOldAlt)
+      await this.recall(`<${old.id}>`, outbox, null, old.folder, old.imap);
+    }
+  },
+  // Message-IDs, die nie aus dem Postausgang hinausgehen dürfen: Kopien mit Merker, die Kopie eines gerade laufenden
+  // Planens und die bisherige Fassung einer zum Bearbeiten geöffneten geplanten Mail
+  blockedIds() {
+    const ids = [...(this.jobs?.values() || [])].map(j => j.copy);
+    for (const win of Services.wm.getEnumerator("msgcompose")) {
+      ids.push(win.__mcPlan?.old?.id, this.plannedIds.get(win.__mcPlan?.job?.id));
+      if (win.__mcScheduling) {
+        ids.push(bareMessageId(win.gMsgCompose?.compFields?.messageId));
+      }
+    }
+    return new Set(ids.filter(id => id && id !== true));
+  },
+  // verspätet im Postausgang angekommen (queueRaw) und inzwischen nicht mehr zu senden: gleich zurückhalten, Thunderbird
+  // sendet 1 s nach dem Ablegen, und eine Runde, die gerade läuft, hat sie vielleicht schon übergangen
+  holdLate(folder, id) {
+    try {
+      if (!folder.getFlag(Ci.nsMsgFolderFlags.Queue) || !this.blockedIds().has(id)) {
+        return;
+      }
+      const old = [...Services.wm.getEnumerator("msgcompose")].map(w => w.__mcPlan?.old).find(o => o?.id == id);
+      for (const h of [...folder.msgDatabase.enumerateMessages()].filter(h => h.messageId == id)) {
+        this.holdBack(h, old?.folder || "1");
+      }
+    } catch (e) {
+      log("send later hold error", e);
+    }
   },
   // jedes Speichern und Senden im Fenster einer geplanten Mail (an Stelle von Thunderbirds GenericSendMessage)
   async onSaveOrSend(win, msgType, original) {
@@ -1430,8 +1464,15 @@ const SendLater = {
             job.rescue = false; // (gerettet: in späteren Runden nur noch löschen, kein zweiter Entwurf)
             await this.saveJob(job);
           }
-          gone = await this.dropHdr(h) && gone;
+          if (!(await this.dropHdr(h))) {
+            gone = false;
+            if (!(h.flags & Ci.nsMsgMessageFlags.Queued)) {
+              this.holdBack(h); // (planmäßig abgelegt, also sendebereit: das Senden im Hintergrund nähme sie mit)
+            }
+          }
         }
+        // (ihr Ablegen hängt noch: sie kann jederzeit ankommen)
+        gone &&= this.hung.get(`${this.outbox()?.URI} <${job.copy}>`) != "wait";
       }
       for (const h of id ? held.filter(h => h.messageId == id) : []) {
         if (this.stripHeader(await this.readRaw(h)) == raw) {
@@ -1817,6 +1858,9 @@ const SendLater = {
       await this.clearCopies().catch(e => log("send later copy error", e));
       // (auch ohne Netz und ohne erreichbaren Entwurfsordner: sonst ginge sie mit dem nächsten Senden hinaus)
       await this.recallOld().catch(e => log("send later recall error", e));
+      for (const win of [...Services.wm.getEnumerator("msgcompose")]) {
+        await this.recallOpen(win).catch(e => log("send later recall error", e));
+      }
       await this.keepSent().catch(e => log("send later sent list error", e));
       await this.clearSent().catch(e => log("send later sent copy error", e));
       await this.pruneFiled().catch(e => log("send later filed list error", e));
@@ -2561,8 +2605,7 @@ const SendLater = {
       }
     }
   },
-  // was ein Senden des ganzen Postausgangs nicht mitnehmen darf: schon Gesendetes (Löschen gescheitert) und Kopien eines
-  // gescheiterten (Merker) oder gerade laufenden Planens. auto: niemand hat selbst „Senden“ gewählt, dann auch nichts
+  // was ein Senden des ganzen Postausgangs nicht mitnehmen darf: schon Gesendetes (Löschen gescheitert) und blockedIds. auto: niemand hat selbst „Senden“ gewählt, dann auch nichts
   // anderes, was halo zurückhält oder mit Hinweis liegen ließ („haloKept“). null: Postausgang nicht lesbar
   kept(auto) {
     let hdrs;
@@ -2573,13 +2616,8 @@ const SendLater = {
       return null;
     }
     const sent = new Set(this.sentBefore());
-    const copies = new Set([...(this.jobs?.values() || [])].map(j => j.copy));
-    for (const win of Services.wm.getEnumerator("msgcompose")) {
-      if (win.__mcScheduling) {
-        copies.add(bareMessageId(win.gMsgCompose?.compFields?.messageId));
-      }
-    }
-    return hdrs.filter(h => h.messageId && copies.has(h.messageId) ||
+    const blocked = this.blockedIds();
+    return hdrs.filter(h => blocked.has(h.messageId) ||
       h.getStringProperty("haloRecall") && (auto || sent.has(h.messageId)) || auto && h.getStringProperty("haloKept"));
   },
   // „Senden“ des ganzen Postausgangs im Haupt- und Mailfenster (SendUnsentMessages): Thunderbird nimmt dabei auch
@@ -2675,6 +2713,7 @@ const SendLater = {
     }
     // (nicht lesbar: im Hintergrund baut Thunderbird den Index selbst neu auf und übergeht „Queued“)
     const keys = kept?.map(h => h.messageKey);
+    kept?.filter(h => !(h.flags & Ci.nsMsgMessageFlags.Queued)).forEach(h => this.holdBack(h));
     for (const h of kept ? [...this.outbox().msgDatabase.enumerateMessages()] : []) {
       if (!keys.includes(h.messageKey) && h.flags & Ci.nsMsgMessageFlags.Queued) {
         h.andFlags(~Ci.nsMsgMessageFlags.Queued >>> 0);
@@ -2790,6 +2829,7 @@ const SendLater = {
       return undefined;
     }
     this.recalled.set(id, null);
+    this.hung.delete(`${outbox.URI} ${mid}`); // (sonst gälte sie wieder fällig als abgelegt, obwohl sie hier herauskommt)
     let gone = true;
     for (const h of hits) {
       if (keep || !(await this.dropHdr(h, 1))) {
@@ -2910,6 +2950,9 @@ const SendLater = {
     const own = !other && id && outbox.getFlag(Ci.nsMsgFolderFlags.Queue) &&
       [...(outbox.msgDatabase?.enumerateMessages() || [])].find(h => h.messageId == id && h.flags & Ci.nsMsgMessageFlags.Queued && !h.getStringProperty("haloSent") &&
         (job ? h.getStringProperty("haloRecall") == "1" : h.getStringProperty("haloRecall")));
+    if (own && !job && this.sending()) {
+      return undefined; // vielleicht geht gerade sie hinaus („Senden“ von Hand): keine zweite daneben, die nächste Runde
+    }
     // (Entwurf aus einer früheren Fassung: er selbst ist die Mail, sein heutiger Text zählt; nur wenn die zurückgehaltene
     // nicht zu löschen ist, geht sie statt einer zweiten hinaus)
     if (own && (job || !(await this.dropHdr(own, 1)))) {
@@ -2968,6 +3011,9 @@ const SendLater = {
               // verspäteter Abschluss: Ergebnis merken, Datei jetzt weg, gleich die nächste Runde
               this.hung.set(key, good && (job?.id || true));
               remove();
+              if (good) {
+                this.holdLate(outbox, id);
+              }
               log("send later copy late", good);
               this.check().catch(e => log("send later late check", e));
             },

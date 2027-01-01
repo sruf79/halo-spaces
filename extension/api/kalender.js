@@ -1843,6 +1843,7 @@ function hookMonthIsMultiweek(win, restorers) {
   syncMenu();
   const defaults = Services.prefs.getDefaultBranch("");
   monthWeeksDefault ??= defaults.getIntPref("calendar.weeks.inview", 4);
+  rememberOwnChoice("calendar.weeks.inview", MONTH_WEEKS, monthWeeksDefault);
   defaults.setIntPref("calendar.weeks.inview", MONTH_WEEKS);
   // die Ansicht merkt sich die Zahl beim Start und hört nur aktiv auf die
   // Einstellung – ohne eigenen Wert gleich auf die neue Vorgabe (Messung:
@@ -1877,6 +1878,7 @@ function hookMonthIsMultiweek(win, restorers) {
     monthCmd?.removeAttribute("checked");
     try {
       defaults.setIntPref("calendar.weeks.inview", monthWeeksDefault);
+      restoreOwnChoice("calendar.weeks.inview", MONTH_WEEKS);
       syncWeeks();
     } catch {} // Kandidat fürs Protokoll: Zahl der Wochen bleibt nach dem Entladen verstellt
   });
@@ -2883,6 +2885,7 @@ const AlarmAlerts = {
     }
     const defaults = Services.prefs.getDefaultBranch("");
     this.showBefore = defaults.getBoolPref(ALARM_SHOW_PREF, true);
+    rememberOwnChoice(ALARM_SHOW_PREF, false, this.showBefore);
     defaults.setBoolPref(ALARM_SHOW_PREF, false);
     try {
       this.service = Cc["@mozilla.org/calendar/alarm-service;1"].getService(Ci.calIAlarmService);
@@ -2954,6 +2957,7 @@ const AlarmAlerts = {
     this.pending.clear();
     if (this.showBefore != null) {
       Services.prefs.getDefaultBranch("").setBoolPref(ALARM_SHOW_PREF, this.showBefore);
+      restoreOwnChoice(ALARM_SHOW_PREF, false);
       this.showBefore = null;
     }
   },

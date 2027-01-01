@@ -821,6 +821,9 @@ const USER_PREFS_RESTORED = "extensions.mailcards.userPrefsRestored";
 // Wert der Suchindizierung vor halo.spaces, nur wenn der Nutzer sie abgeschaltet hatte (zurück beim Entfernen)
 const INDEXER_PREF = "mailnews.database.global.indexer.enabled";
 const INDEXER_WAS_OFF = "extensions.mailcards.indexerWasOff";
+// ebenso: Zeilen der Karten und Beschriftung der Symbolleiste, wie der Nutzer sie vor halo.spaces gewählt hatte
+const ROWS_BEFORE = "extensions.mailcards.rowcountBefore";
+const BUTTONSTYLE_BEFORE = "extensions.mailcards.buttonstyleBefore";
 const HALO_FIXED_PREFS = { ...CAL_FIXED_PREFS, [LISTVIEW_PREF]: 0, [PANE_PREF]: 2, [TITLEBAR_PREF]: true };
 // nach dem Zurückstellen stellt halo.spaces nichts mehr um (die Beobachter laufen bis zum Abschalten weiter)
 let userPrefsReleased = false;
@@ -881,6 +884,52 @@ function holdUserPrefs(firstInstall = false) {
     } catch {} // gewollt: Wert anderen Typs, stellt die Angleichung gleich danach um und merkt ihn dabei
   }
   Services.prefs.clearUserPref(USER_PREFS_RESTORED);
+}
+
+// Eigene Wahl des Nutzers gleich der Vorgabe, die halo.spaces nur für die Laufzeit setzt (z. B. Startseite aus):
+// Thunderbird speichert keinen Wert, der gleich der geltenden Vorgabe ist, nach einem Neustart wäre sie verloren und
+// nach dem Abschalten gälte wieder Thunderbirds Vorgabe. Darum vor dem Umstellen merken (was = Vorgabe davor) und nach
+// dem Zurückstellen wieder setzen, außer der Nutzer hat inzwischen selbst etwas anderes gewählt
+const OWN_CHOICES = "extensions.mailcards.ownChoices";
+function ownChoices() {
+  try {
+    const list = JSON.parse(Services.prefs.getStringPref(OWN_CHOICES, ""));
+    return Array.isArray(list) ? list : [];
+  } catch {
+    return []; // gewollt: noch nichts gemerkt (oder unlesbar)
+  }
+}
+function markOwnChoice(pref, own) {
+  const list = ownChoices();
+  if (list.includes(pref) === own) return;
+  const next = own ? [...list, pref] : list.filter(p => p != pref);
+  if (next.length) Services.prefs.setStringPref(OWN_CHOICES, JSON.stringify(next));
+  else Services.prefs.clearUserPref(OWN_CHOICES);
+}
+function rememberOwnChoice(pref, value, was) {
+  try {
+    // (ohne Nutzerwert bleibt Gemerktes stehen: genau so sieht es nach dem Neustart aus)
+    if (was === value || !Services.prefs.prefHasUserValue(pref)) return;
+    markOwnChoice(pref, (typeof value == "number" ? Services.prefs.getIntPref(pref) : Services.prefs.getBoolPref(pref)) === value);
+  } catch (e) {
+    log("own choice error", pref, e);
+  }
+}
+function restoreOwnChoice(pref, value) {
+  if (!ownChoices().includes(pref)) return;
+  if (!Services.prefs.prefHasUserValue(pref)) writePrefValue(pref, value);
+  markOwnChoice(pref, false);
+}
+// Vorgabe für die Laufzeit setzen; gibt den Aufräumer zurück
+function setRuntimeDefault(defaults, pref, value, fallback = value) {
+  const art = typeof value == "number" ? "Int" : "Bool";
+  const before = defaults[`get${art}Pref`](pref, fallback);
+  rememberOwnChoice(pref, value, before);
+  defaults[`set${art}Pref`](pref, value);
+  return () => {
+    defaults[`set${art}Pref`](pref, before);
+    restoreOwnChoice(pref, value);
+  };
 }
 
 // Senden wie Apple Mail (kein Fenster „Nachricht wird gesendet“, Mail geht im Hintergrund hinaus) nur als Vorgabe:
@@ -2528,6 +2577,10 @@ class CardEnhancer {
     const ROWS_PREF = "mail.threadpane.cardsview.rowcount";
     const twoRows = () => {
       if (Services.prefs.getIntPref(ROWS_PREF, 3) != 2) {
+        // (Wert vor halo.spaces, kommt beim Entfernen zurück)
+        if (Services.prefs.prefHasUserValue(ROWS_PREF) && !Services.prefs.getBoolPref("extensions.mailcards.rowcountApplied", false)) {
+          Services.prefs.setIntPref(ROWS_BEFORE, Services.prefs.getIntPref(ROWS_PREF, 3));
+        }
         Services.prefs.setIntPref(ROWS_PREF, 2);
         Services.prefs.setBoolPref("extensions.mailcards.rowcountApplied", true);
       }
@@ -2584,7 +2637,16 @@ class CardEnhancer {
     // Dialog angemeldet ist: sonst blieben Sendefehler ungemeldet
     if (this.sendErrors()) {
       runSteps([["sendDefaults", () => {
-        this.restorers.push(applySendDefaults(Services.prefs, Services.prefs.getDefaultBranch("")));
+        const defaults = Services.prefs.getDefaultBranch("");
+        for (const [pref, saved, value, def] of SEND_PREFS) {
+          // (mit altem Merker stammt der Wert von halo.spaces, nicht vom Nutzer)
+          if (!Services.prefs.prefHasUserValue(saved)) rememberOwnChoice(pref, value, defaults.getBoolPref(pref, def));
+        }
+        const back = applySendDefaults(Services.prefs, defaults);
+        this.restorers.push(() => {
+          back();
+          for (const [pref, , value] of SEND_PREFS) restoreOwnChoice(pref, value);
+        });
       }]], "start");
     }
     this.flushOutbox();
@@ -3119,43 +3181,33 @@ class CardEnhancer {
     // selbst eingestellt hat, behält seine Wahl
     const REGIONAL = "intl.regional_prefs.use_os_locales";
     const defaults = Services.prefs.getDefaultBranch("");
-    const regionalBefore = defaults.getBoolPref(REGIONAL, false);
-    defaults.setBoolPref(REGIONAL, true);
-    this.restorers.push(() => defaults.setBoolPref(REGIONAL, regionalBefore));
+    this.restorers.push(setRuntimeDefault(defaults, REGIONAL, true, false));
     // Doppelklick auf einen Termin (Kalender, Today-Pane, Suche) öffnet wie Apple
     // Kalender direkt das Bearbeiten-Fenster statt erst der Übersicht mit „Edit“ –
     // Thunderbirds eigene Einstellung als Vorgabe, wer sie selbst gesetzt hat,
     // behält seine Wahl. Einladungen und schreibgeschützte Termine zeigen weiter
     // die Übersicht (Thunderbird selbst bzw. hookFollowingOccurrences ohne Rückfrage)
     const EDIT_ON_OPEN = "calendar.events.defaultActionEdit";
-    const editOnOpenBefore = defaults.getBoolPref(EDIT_ON_OPEN, false);
-    defaults.setBoolPref(EDIT_ON_OPEN, true);
-    this.restorers.push(() => defaults.setBoolPref(EDIT_ON_OPEN, editOnOpenBefore));
+    this.restorers.push(setRuntimeDefault(defaults, EDIT_ON_OPEN, true, false));
     // Terminerinnerungen als Mitteilung des Systems (siehe AlarmAlerts)
     AlarmAlerts.start();
     this.restorers.push(() => AlarmAlerts.stop());
     // Anhänge unter der Mail von Anfang an aufgeklappt (wie Apple Mail) – als
     // Vorgabe, wer Thunderbirds Einstellung selbst geändert hat, behält sie
     const ATT_EXPANDED = "mailnews.attachments.display.start_expanded";
-    const attExpandedBefore = defaults.getBoolPref(ATT_EXPANDED, false);
-    defaults.setBoolPref(ATT_EXPANDED, true);
-    this.restorers.push(() => defaults.setBoolPref(ATT_EXPANDED, attExpandedBefore));
+    this.restorers.push(setRuntimeDefault(defaults, ATT_EXPANDED, true, false));
     // Leseansicht ohne Auswahl ruhig leer („No Message Selected“, hookEmptyPane)
     // statt Thunderbirds Startseite aus dem Netz – nur als Vorgabe: wer sie in
     // den Einstellungen einschaltet, behält sie; Gehe zu > Startseite bleibt
     const START_PAGE = "mailnews.start_page.enabled";
-    const startPageBefore = defaults.getBoolPref(START_PAGE, true);
-    defaults.setBoolPref(START_PAGE, false);
-    this.restorers.push(() => defaults.setBoolPref(START_PAGE, startPageBefore));
+    this.restorers.push(setRuntimeDefault(defaults, START_PAGE, false, true));
     // Mailliste nach Datum, neueste zuerst (wie Apple Mail) – nur als Vorgabe:
     // gilt für Ordner, deren Sortierung Thunderbird neu anlegt; eine gewählte
     // Sortierung (im Ordner gespeichert) bleibt, auch bei Updates
     const SORT = [["mailnews.default_sort_type", Ci.nsMsgViewSortType.byDate],
                   ["mailnews.default_sort_order", Ci.nsMsgViewSortOrder.descending]];
     for (const [pref, value] of SORT) {
-      const before = defaults.getIntPref(pref, value);
-      defaults.setIntPref(pref, value);
-      this.restorers.push(() => defaults.setIntPref(pref, before));
+      this.restorers.push(setRuntimeDefault(defaults, pref, value));
     }
     // Verfassen-Fenster: Symbolleiste nur mit Symbolen, sobald Beschriftungen
     // gekürzt würden (siehe watchComposeToolbar)

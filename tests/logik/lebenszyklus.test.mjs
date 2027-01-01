@@ -335,8 +335,8 @@ for (const [name, code] of [["Später senden", "SendLater"], ["Verbindungszustan
   });
 }
 
-// Ersteinrichtung merkt sich einen schon gleichen Wert als Wert des Nutzers (eigene-werte.test.mjs); nach dem ersten
-// Abschalten ist das vergessen, und das Wiedereinschalten hält ihn für einen von halo.spaces
+// Ersteinrichtung merkt sich einen schon gleichen Wert als Wert des Nutzers (eigene-werte.test.mjs), das
+// Wiedereinschalten nach dem Abschalten ebenso
 test("Abschalten: war Löschen schon vorher ohne Rückfrage, bleibt es so", () => {
   const w = welt({ prefs: { "calendar.item.promptDelete": false } });
   w.hoch();
@@ -355,23 +355,46 @@ test("Aus, ein, aus: war Löschen schon vorher ohne Rückfrage, bleibt dieser ei
 });
 
 // Thunderbird speichert keinen Nutzerwert, der gleich der Vorgabe ist; halo.spaces ändert die Vorgabe auf genau diesen Wert
-bekannterFehler("Eigene Wahl gleich der Vorgabe von halo.spaces (Startseite aus, Terminerinnerungen aus) ist nach einem Neustart und Abschalten verloren", () => {
-  const eigen = { "mailnews.start_page.enabled": false, "calendar.alarms.show": false };
+test("Eigene Wahl gleich der Vorgabe von halo.spaces (Startseite aus, Terminerinnerungen aus, Senden im Hintergrund) übersteht Neustart und Abschalten", () => {
+  const eigen = { "mailnews.start_page.enabled": false, "calendar.alarms.show": false, "mailnews.sendInBackground": true,
+    "mailnews.show_send_progress": false, "intl.regional_prefs.use_os_locales": true, "calendar.events.defaultActionEdit": true,
+    "mailnews.attachments.display.start_expanded": true, "mailnews.default_sort_order": 2 };
   const w = welt({ prefs: eigen });
   w.hoch();
   w.runter(true); // Thunderbird beendet
   const neu = welt({ prefs: w.gespeichert() });
   neu.hoch();
-  neu.abschalten();
-  assert.deepEqual([neu.wert("mailnews.start_page.enabled"), neu.wert("calendar.alarms.show")], [false, false]);
+  neu.runter(true); // (auch über mehrere Neustarts)
+  const dritter = welt({ prefs: neu.gespeichert() });
+  dritter.hoch();
+  dritter.abschalten();
+  assert.deepEqual(Object.fromEntries(Object.keys(eigen).map(k => [k, dritter.wert(k)])), eigen);
+  assert.equal(dritter.prefs.has(`${EIGEN}ownChoices`), false, "danach nichts mehr gemerkt");
 });
 
-bekannterFehler("Entfernen: vor der Installation selbst Gewähltes kommt nicht zurück (globale Suche aus, Karten einzeilig)", () => {
-  const eigen = { "mailnews.database.global.indexer.enabled": false, "mail.threadpane.cardsview.rowcount": 1 };
+test("Eigene Wahl gleich der Vorgabe: wer sie später selbst ändert, behält das Neue; ohne eigene Wahl bleibt nichts im Profil", () => {
+  const w = welt({ prefs: { "mailnews.start_page.enabled": false } });
+  w.hoch();
+  w.context.Services.prefs.setBoolPref("mailnews.start_page.enabled", true);
+  w.runter(true);
+  const neu = welt({ prefs: w.gespeichert() });
+  neu.hoch();
+  neu.abschalten();
+  assert.equal(neu.wert("mailnews.start_page.enabled"), true);
+  const ohne = welt();
+  ohne.hoch();
+  ohne.abschalten();
+  const beruehrt = ["mailnews.start_page.enabled", "calendar.alarms.show", "mailnews.sendInBackground", "mailnews.default_sort_order"];
+  assert.deepEqual(beruehrt.filter(k => ohne.prefs.has(k)), []);
+});
+
+test("Entfernen: vor der Installation selbst Gewähltes kommt zurück (globale Suche aus, Karten einzeilig, Symbolleiste mit Text)", () => {
+  const eigen = { "mailnews.database.global.indexer.enabled": false, "mail.threadpane.cardsview.rowcount": 1, "toolbar.unifiedtoolbar.buttonstyle": 1 };
   const w = welt({ prefs: eigen });
   w.hoch();
   w.entfernen();
-  assert.deepEqual([w.wert("mailnews.database.global.indexer.enabled"), w.wert("mail.threadpane.cardsview.rowcount")], [false, 1]);
+  assert.deepEqual(Object.keys(eigen).map(k => w.wert(k)), Object.values(eigen));
+  assert.deepEqual([...w.prefs.keys()].filter(k => k.startsWith(EIGEN)), []);
 });
 
 bekannterFehler("Start über die Hintergrundseite (Reserve): die Projektadresse fehlt, „Recommend“ im Info-Fenster tut nichts", async () => {

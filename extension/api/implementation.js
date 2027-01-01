@@ -1611,28 +1611,24 @@ function hookTaskStageMenus(win, restorers) {
     if (!tasks.length) {
       return;
     }
-    // (wie archiveTasks: Batch bis alle gespeichert sind, über die Speicher-Reihe)
-    win.startBatchTransaction?.();
-    try {
-      const results = await Promise.allSettled(tasks.map(task => saveTaskChange(win, task, cur => {
-        if (!cur || stageOf(cur) == k) {
-          return null;
-        }
-        const item = cur.clone();
-        if (k == 3) {
-          setTaskCancelled(item);
-        } else {
-          setTaskStage(item, k);
-        }
-        return { item, old: cur, calendar: item.calendar };
-      })));
-      for (const r of results) {
-        if (r.status == "rejected") {
-          log("task stage menu error", r.reason);
-        }
+    // (wie archiveTasks: ein Schritt zum Rückgängigmachen, über die Speicher-Reihe)
+    const commit = sharedUndoStep(win);
+    const results = await Promise.allSettled(tasks.map(task => saveTaskChange(win, task, cur => {
+      if (!cur || stageOf(cur) == k) {
+        return null;
       }
-    } finally {
-      win.endBatchTransaction?.();
+      const item = cur.clone();
+      if (k == 3) {
+        setTaskCancelled(item);
+      } else {
+        setTaskStage(item, k);
+      }
+      return { item, old: cur, calendar: item.calendar };
+    }, commit)));
+    for (const r of results) {
+      if (r.status == "rejected") {
+        log("task stage menu error", r.reason);
+      }
     }
   };
   const inTaskTab = () => win.gTabmail?.currentTabInfo?.mode?.type == "calendarTask";

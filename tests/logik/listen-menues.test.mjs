@@ -56,7 +56,11 @@ function statusMenue(tasks, { tab = false } = {}) {
   const { context } = lade();
   context.ChromeUtils.importESModule = () => ({ cal: { acl: { isCalendarWritable: c => !c.nurLesen, userCanModifyItem: () => true } } });
   const gespeichert = [], stapel = [];
-  context.saveTaskChange = async (w, task, change) => gespeichert.push(change(task));
+  context.saveTaskChange = async (w, task, change, commit) => {
+    const next = change(task);
+    await commit("modify", next.item, next.calendar, next.old, null);
+    gespeichert.push(next);
+  };
   const befehl = el("menuitem", { command: true });
   const popup = el("menupopup");
   const menu = el("menu", { localName: "menu" });
@@ -69,7 +73,7 @@ function statusMenue(tasks, { tab = false } = {}) {
   const doc = dokument();
   doc.sel['menupopup[is="calendar-task-progress-menupopup"]'] = [popup];
   const win = {
-    document: doc, getSelectedTasks: () => tasks, startBatchTransaction: () => stapel.push("an"), endBatchTransaction: () => stapel.push("aus"),
+    document: doc, getSelectedTasks: () => tasks, doTransaction: async () => {}, startBatchTransaction: () => stapel.push("an"), endBatchTransaction: () => stapel.push("aus"),
     gTabmail: { currentTabInfo: { mode: { type: tab ? "calendarTask" : "tasks" } } },
   };
   const restorers = [];

@@ -267,44 +267,41 @@ async function archiveTasks(win, tasks, on) {
   const seen = new Set();
   const jobs = [];
   let n = 0;
-  win.startBatchTransaction?.();
-  try {
-    for (const task of tasks || []) {
-      const item = task?.parentItem || task;
-      if (!item?.isTodo?.() || seen.has(item.hashId) || isTaskArchived(item) == on || item.calendar?.readOnly) {
-        continue;
-      }
-      seen.add(item.hashId);
-      const change = cur => {
-        if (!cur || isTaskArchived(cur) == on || cur.calendar?.readOnly) {
-          return null;
-        }
-        const copy = cur.clone();
-        if (on) {
-          copy.setProperty(TASK_ARCHIVED_PROP, "1");
-        } else {
-          copy.deleteProperty(TASK_ARCHIVED_PROP);
-          // (U13bA) Verpasstes nicht nachholen: alles bis jetzt gilt als bestätigt, Künftiges meldet sich wieder
-          // (ohne Zone als zweiten Wert: sonst nähme Thunderbird die örtliche Uhrzeit wörtlich als UTC)
-          const { cal } = ChromeUtils.importESModule("resource:///modules/calendar/calUtils.sys.mjs");
-          copy.alarmLastAck = cal.dtz.jsDateToDateTime(new Date());
-        }
-        return { item: copy, old: cur, calendar: copy.calendar };
-      };
-      // (über die Speicher-Reihe: eine Änderung davor, z. B. Complete, geht nicht verloren, ein Fehler wird gezählt)
-      jobs.push(typeof win.doTransaction == "function"
-        ? saveTaskChange(win, item, change)
-        : Promise.resolve().then(() => item.calendar.modifyItem(change(item).item, item)));
+  // (den Stapel nicht offen halten, bis der Server geantwortet hat: sonst landete alles Weitere darin)
+  const commit = sharedUndoStep(win);
+  for (const task of tasks || []) {
+    const item = task?.parentItem || task;
+    if (!item?.isTodo?.() || seen.has(item.hashId) || isTaskArchived(item) == on || item.calendar?.readOnly) {
+      continue;
     }
-    for (const r of await Promise.allSettled(jobs)) {
-      if (r.status == "fulfilled") {
-        n++;
+    seen.add(item.hashId);
+    const change = cur => {
+      if (!cur || isTaskArchived(cur) == on || cur.calendar?.readOnly) {
+        return null;
+      }
+      const copy = cur.clone();
+      if (on) {
+        copy.setProperty(TASK_ARCHIVED_PROP, "1");
       } else {
-        log("archive task error", r.reason);
+        copy.deleteProperty(TASK_ARCHIVED_PROP);
+        // (U13bA) Verpasstes nicht nachholen: alles bis jetzt gilt als bestätigt, Künftiges meldet sich wieder
+        // (ohne Zone als zweiten Wert: sonst nähme Thunderbird die örtliche Uhrzeit wörtlich als UTC)
+        const { cal } = ChromeUtils.importESModule("resource:///modules/calendar/calUtils.sys.mjs");
+        copy.alarmLastAck = cal.dtz.jsDateToDateTime(new Date());
       }
+      return { item: copy, old: cur, calendar: copy.calendar };
+    };
+    // (über die Speicher-Reihe: eine Änderung davor, z. B. Complete, geht nicht verloren, ein Fehler wird gezählt)
+    jobs.push(typeof win.doTransaction == "function"
+      ? saveTaskChange(win, item, change, commit)
+      : Promise.resolve().then(() => item.calendar.modifyItem(change(item).item, item)));
+  }
+  for (const r of await Promise.allSettled(jobs)) {
+    if (r.status == "fulfilled") {
+      n++;
+    } else {
+      log("archive task error", r.reason);
     }
-  } finally {
-    win.endBatchTransaction?.();
   }
   return n;
 }
@@ -630,10 +627,9 @@ async function currentTaskState(task, calendar) {
 
 // Eine Änderung an einer Aufgabe speichern: der Reihe nach und immer auf dem frischen Stand.
 // change(stand) gibt { item, old, calendar } für Thunderbirds Transaktion oder null (nichts
-// zu speichern); stand ist null, wenn die Aufgabe inzwischen gelöscht ist
-function saveTaskChange(win, task, change) {
-  // (gleich merken: das Aufgabenfenster kann schon zu sein, wenn der Auftrag an die Reihe kommt)
-  const commit = win.doTransaction;
+// zu speichern); stand ist null, wenn die Aufgabe inzwischen gelöscht ist. commit: statt win.doTransaction
+// (sharedUndoStep); gleich gemerkt, das Aufgabenfenster kann schon zu sein, wenn der Auftrag an die Reihe kommt
+function saveTaskChange(win, task, change, commit = win.doTransaction) {
   return queueTaskSave(task.id, task.calendar, async (calendar, waited, moving) => {
     let state;
     try {

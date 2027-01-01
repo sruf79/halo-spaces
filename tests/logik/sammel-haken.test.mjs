@@ -293,9 +293,12 @@ function statusMenue({ tab = false, stufen = [0, 0] } = {}) {
   const cal = { acl: { isCalendarWritable: c => !c.nurLesen, userCanModifyItem: () => true } };
   context.ChromeUtils.importESModule = () => ({ cal });
   const gespeichert = [], stapel = [];
-  context.saveTaskChange = async (win, task, fn) => {
+  context.saveTaskChange = async (win, task, fn, commit) => {
     const r = fn({ ...task, clone: () => ({ ...task }) });
-    r && gespeichert.push(r.item);
+    if (r) {
+      await commit("modify", r.item, r.calendar, r.old, null);
+      gespeichert.push(r.item);
+    }
     if (task.kaputt) {
       throw new Error("x");
     }
@@ -314,7 +317,7 @@ function statusMenue({ tab = false, stufen = [0, 0] } = {}) {
   popup.parentElement = menu;
   const doc = { documentElement: element("html"), querySelectorAll: () => [popup], createXULElement: t => element(t) };
   const win = { document: doc, getSelectedTasks: () => aufgaben, gTabmail: { currentTabInfo: { mode: { type: tab ? "calendarTask" : "tasks" } } },
-    startBatchTransaction: () => stapel.push("an"), endBatchTransaction: () => stapel.push("aus") };
+    doTransaction: async () => {}, startBatchTransaction: () => stapel.push("an"), endBatchTransaction: () => stapel.push("aus") };
   const restorers = [];
   const hook = vm.runInContext("hookTaskStageMenus", context);
   hook(win, restorers);

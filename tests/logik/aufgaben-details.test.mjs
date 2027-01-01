@@ -47,7 +47,7 @@ class Aufgabe {
       priority: 0, privacy: null, recurrenceInfo: null, recurrenceId: null, serie: null, notiz: { text: "", html: null },
       kategorien: [], erinnerungen: [], eigen: {} }, werte);
   }
-  get hashId() { return `${this.id}#${this.recurrenceId || ""}`; }
+  get hashId() { return `${this.id}#${this.recurrenceId || ""}#${this.calendar?.id || ""}`; } // (wie CalItemBase: mit Kalender)
   get parentItem() { return this.serie || this; }
   get recurrenceStartDate() { return this.entryDate || this.dueDate; }
   get isCompleted() { return !!this.completedDate || this.percentComplete == 100 || this.status == "COMPLETED"; }
@@ -762,6 +762,57 @@ test("Mehrere löschen, der Server hängt: anderes bleibt ein eigener Schritt zu
     assert.deepEqual([k.stand.size, d.win.gCalBatchTransaction], [0, null]);
   }
 });
+
+// Archivieren und Menü „Status“ für mehrere gewählte Aufgaben: [Name, auslösen, erledigt?]
+const SAMMEL = [
+  ["Archivieren", (d, auswahl) => void d.context.archiveTasks(d.win, auswahl, true), t => t.eigen["X-HALO-ARCHIVED"] == "1"],
+  ["Status", (d, auswahl) => {
+    const doc = d.win.document, popup = el(doc, "menupopup", { is: "calendar-task-progress-menupopup" });
+    doc.body.append(el(doc, "menu", {}, popup));
+    d.win.getSelectedTasks = () => auswahl;
+    d.context.hookTaskStageMenus(d.win, d.abbau);
+    popup.feuere("popupshowing");
+    popup.querySelectorAll(":scope > menuitem.mc-stage")[2].feuere("command");
+  }, t => t.isCompleted],
+];
+
+for (const [name, los, erledigt] of SAMMEL) {
+  test(`${name} für mehrere, der Server hängt: anderes bleibt ein eigener Schritt zum Rückgängigmachen, Nachzügler kommen in den gemeinsamen`, async () => {
+    for (const zurueck of [false, true]) {
+      const k = kalender(), t = k.lege({}), zweite = k.lege({ id: "2" }), dritte = k.lege({ id: "3" });
+      const d = details(t), mgr = stapelnd(d), weiter = haengt(d);
+      d.titel("Hafermilch");
+      await ruhe();
+      d.halt = null;
+      los(d, [t, zweite]); // „1“ wartet auf den Titel
+      await ruhe();
+      assert.equal(d.win.gCalBatchTransaction, null, "Stapel beendet");
+      d.win.doTransaction("delete", dritte, k, null, null);
+      assert.deepEqual(mgr.undoStack, ["modify1", ["modify2"], "delete3"]);
+      zurueck && mgr.undoStack.splice(1, 1);
+      await weiter();
+      assert.deepEqual(mgr.undoStack, zurueck ? ["modify1", "delete3", "modify1"] : ["modify1", ["modify2", "modify1"], "delete3"]);
+      assert.deepEqual([k.stand.get("1").title, erledigt(k.stand.get("1")), erledigt(k.stand.get("2"))], ["Hafermilch", true, true]);
+    }
+  });
+
+  test(`${name}, gleiche Kennung in zwei Listen: die gewählte ändert sich sofort, beide gewählt ändern sich beide in einem Schritt`, async () => {
+    const a = kalender("a"), b = kalender("b"), ta = a.lege({}), tb = b.lege({ title: "Brot" }), d = details(ta), weiter = haengt(d);
+    d.titel("Hafermilch");
+    await ruhe();
+    d.halt = null;
+    los(d, [tb]);
+    await ruhe();
+    assert.deepEqual([erledigt(a.stand.get("1")), erledigt(b.stand.get("1"))], [false, true], "wartet nicht auf die andere Liste");
+    await weiter();
+    assert.deepEqual([a, b].map(k => [k.stand.get("1").title, erledigt(k.stand.get("1"))]), [["Hafermilch", false], ["Brot", true]]);
+    const c = kalender("c"), e = kalender("e"), tc = c.lege({}), zwei = details(tc), mgr = stapelnd(zwei);
+    los(zwei, [tc, e.lege({ title: "Brot" })]);
+    await ruhe();
+    assert.deepEqual([c, e].map(k => [k.stand.get("1").title, erledigt(k.stand.get("1"))]), [["Milch", true], ["Brot", true]]);
+    assert.deepEqual(mgr.undoStack, [["modify1", "modify1"]]);
+  });
+}
 
 test("Löschen im Hauptfenster: ohne Ja zu Thunderbirds Rückfrage nichts; Termine löscht weiter Thunderbird", async () => {
   const k = kalender(), d = hauptfenster(details(k.lege({})));

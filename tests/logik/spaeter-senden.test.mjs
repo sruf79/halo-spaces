@@ -1626,6 +1626,96 @@ test("Später senden: nach der Neuinstallation liegt ein alter Auftrag schon im 
   assert.deepEqual(bilanz(w), [0, 1, 1, 0]);
 });
 
+// dasselbe für Entwürfe aus früheren Fassungen: nach der Neuinstallation ist ihr Nachweis leer
+const altNeuInstalliert = async lage => {
+  const w = await altOhneServer(lage);
+  await neuInstalliert(w, "ADDON_INSTALL");
+  await neuInstalliert(w, "APP_STARTUP");
+  return w;
+};
+const NICHT_GESENDET = "“(no subject)” was not sent. It is in Drafts: open it and send it again.";
+const IM_POSTAUSGANG = "A scheduled message was not sent. It is in the Outbox and will not be sent automatically.";
+
+for (const stunden of [1, 72]) {
+  test(`Später senden: nach der Neuinstallation liegt ein ${stunden} Stunden überfälliger Entwurf einer früheren Fassung schon im Postausgang – geht nie hinaus, Entwurf bleibt, ein Hinweis`, async () => {
+    for (const lage of ["erreichbar", "Server weg", "kein Netz", "lokaler Ordner"]) {
+      const w = await altNeuInstalliert({ stunden });
+      w.erreichbar = ["erreichbar", "lokaler Ordner"].includes(lage);
+      w.context.Services.io.offline = lage == "kein Netz";
+      if (lage == "lokaler Ordner") {
+        w.entwuerfe.server.type = "none";
+      }
+      await w.SendLater.check(true);
+      w.sende();
+      if (!w.erreichbar) {
+        assert.deepEqual([w.raus, ...bilanz(w)], [[], 1, 1, 0, 0], lage);
+        await w.SendLater.check(); // ohne frischen Stand weiter zurückgehalten, noch kein Hinweis
+        assert.deepEqual([w.raus, ...bilanz(w)], [[], 1, 1, 0, 0], lage);
+      }
+      w.erreichbar = true;
+      w.context.Services.io.offline = false;
+      await w.SendLater.check(true);
+      await w.SendLater.check(true);
+      w.sende();
+      assert.deepEqual([w.raus, ...bilanz(w), w.hinweise[0]], [[], 0, 1, 1, 0, NICHT_GESENDET], lage);
+    }
+  });
+}
+
+test("Später senden: nach der Neuinstallation wird der Postausgang gerade gesendet – nichts anfassen, kein Hinweis; gesendet: kein Hinweis „nicht gesendet“, gescheitert: heraus mit Hinweis", async () => {
+  for (const gesendet of [true, false]) {
+    const w = await altNeuInstalliert();
+    w.erreichbar = w.dienst.laeuft = true;
+    await w.SendLater.check(true);
+    assert.deepEqual([w.mail.flags, ...bilanz(w)], [0, 1, 1, 0, 0]);
+    w.dienst.laeuft = false;
+    if (gesendet) {
+      w.sende();
+    }
+    await w.SendLater.check(true);
+    await w.SendLater.check(true);
+    assert.deepEqual([w.raus, ...bilanz(w)], gesendet ? [["alt@x"], 0, 1, 0, 0] : [[], 0, 1, 1, 0]);
+  }
+});
+
+test("Später senden: nach der Neuinstallation bleibt im Postausgang alles andere unberührt: fremde Mail, selbst Zurückgehaltenes, fremder Absender, schon Gemeldetes, Entwurf ohne Sendezeit", async () => {
+  const faelle = [
+    w => { w.mail.messageId = "fremd@x"; },
+    w => { w.mail.flags = 0x800; },
+    w => { w.entwuerfe.mails[0].author = "Eva <eva@example.invalid>"; },
+    w => w.SendLater.saveProof({ ...w.SendLater.proof(), told: ["alt@x"] }),
+    w => w.entwuerfe.mails[0].setStringProperty("x-halo-send-at", ""),
+  ];
+  for (const erreichbar of [true, false]) {
+    for (const [i, aendern] of faelle.entries()) {
+      const w = await altNeuInstalliert();
+      w.erreichbar = erreichbar;
+      aendern(w);
+      const { flags } = w.mail;
+      await w.SendLater.check(true);
+      await w.SendLater.check(true);
+      assert.deepEqual([w.postausgang.mails, w.mail.flags, w.mail.getStringProperty("haloRecall"), w.entwuerfe.mails.length], [[w.mail], flags, "", 1], `Fall ${i}, ${erreichbar}`);
+    }
+  }
+});
+
+for (const neu of [false, true]) {
+  test(`Später senden: zurückgehaltene Mail, ihr Entwurf fehlt mit frischem Stand (${neu ? "nach der Neuinstallation" : "mit Nachweis"}) – sie bleibt im Postausgang, genau ein Hinweis, auch nach einem Neustart`, async () => {
+    const w = neu ? await altNeuInstalliert() : await altOhneServer();
+    await w.SendLater.check(true);
+    w.entwuerfe.mails.length = 0;
+    await w.SendLater.check(true); // Server nicht erreichbar: leerer Ordner zählt nicht
+    assert.deepEqual([w.postausgang.mails, w.hinweise.length], [[w.mail], 0]);
+    w.erreichbar = true;
+    uhrVor(w.context, 11 * 60 * 1000);
+    await w.SendLater.check(); // gewöhnliche Runde: ruft den Ordner dafür selbst ab
+    w.neustart();
+    await w.SendLater.check(true);
+    w.sende();
+    assert.deepEqual([w.raus, w.postausgang.mails, w.hinweise], [[], [w.mail], [IM_POSTAUSGANG]]);
+  });
+}
+
 // Auftragsdatei beim Sperren nach der Neuinstallation nicht lesbar: nachgelesen wird sie in derselben Sitzung oder erst
 // nach einem Neustart, gesperrt ist der Auftrag in beiden Fällen; neu Geplantes nicht
 for (const neustart of [false, true]) {

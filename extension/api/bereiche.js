@@ -376,6 +376,19 @@ const Weather = {
     const list = this.state().recent;
     return Array.isArray(list) ? list.filter(p => p?.label && Number.isFinite(p.lat) && Number.isFinite(p.lon)).slice(0, 5) : [];
   },
+  // Schon bekannte Koordinaten zu einem Ort, damit sein Name nicht erneut hinausgeht: der aktuelle, der vor einer
+  // gescheiterten Ortssuche (last) oder ein zuletzt gewählter
+  coordsOf(name, st = this.state()) {
+    const current = st.for == name ? { lat: st.lat, lon: st.lon, place: st.place } : null;
+    const last = st.last?.label == name ? st.last : null;
+    const hit = [current, last, this.recent().find(p => p.label == name)].find(p => Number.isFinite(p?.lat) && Number.isFinite(p?.lon));
+    return hit ? { lat: hit.lat, lon: hit.lon, place: hit.place || name } : null;
+  },
+  // Zustand nach gescheiterter Ortssuche: der alte Ort gilt nicht für den neuen Namen, bleibt aber für die Rückkehr gemerkt
+  withoutPlace(st, name) {
+    const last = st.for && st.for != name && st.lat != null ? { label: st.for, lat: st.lat, lon: st.lon, place: st.place } : st.last;
+    return { ...st, for: name, kind: null, lat: null, lon: null, place: null, last };
+  },
   // Standort des Systems über Thunderbirds Standortdienst (CoreLocation,
   // Windows-Standort, GeoClue) – navigator.geolocation im Fenster wartete auf
   // eine Freigabe-Abfrage, die Thunderbird nie zeigt, und kam nie zurück.
@@ -452,10 +465,28 @@ const Weather = {
     Services.prefs.setStringPref(WEATHER_PLACE_PREF, label);
     await this.refresh(true);
   },
-  async geocode(win, name) {
+  // Gleichzeitige Abrufe für denselben Namen (Einstellung geändert und Ergebnis erwartet) teilen sich eine Anfrage
+  geocoding: null,
+  geocode(win, name) {
+    if (this.geocoding?.name != name) {
+      const entry = { name };
+      entry.result = this.geocodeOnce(win, name).finally(() => {
+        if (this.geocoding == entry) {
+          this.geocoding = null;
+        }
+      });
+      this.geocoding = entry;
+    }
+    return this.geocoding.result;
+  },
+  async geocodeOnce(win, name) {
     const lang = Services.locale.appLocaleAsBCP47.split("-")[0];
     const url = `https://geocoding-api.open-meteo.com/v1/search?count=1&format=json&language=${encodeURIComponent(lang)}&name=${encodeURIComponent(name)}`;
     const res = await fetchWithTimeout(win, url, { max: 64 * 1024 });
+    // Fehler des Dienstes (z. B. zu viele Anfragen) ist kein „City not found“: das bliebe sonst stehen
+    if (!res.ok) {
+      throw Object.assign(new Error(`geocoding ${res.status}`), { answered: true });
+    }
     const hit = JSON.parse(await res.text())?.results?.[0];
     return hit ? { lat: hit.latitude, lon: hit.longitude, place: [hit.name, hit.country].filter(Boolean).join(", ") } : null;
   },
@@ -474,16 +505,30 @@ const Weather = {
       this.show();
       return;
     }
+    // Nicht gefundener Ort: den Namen nicht von selbst erneut senden, nur auf Wunsch (force) oder nach einer Änderung
+    // (mit Koordinaten, also aus den Vorschlägen gewählt, geht kein Name hinaus: weiter abrufen)
+    if (!force && wanted && st.for == wanted && st.lat == null && st.status == "notfound") {
+      this.show();
+      return;
+    }
     const gen = ++this.gen;
     const latest = () => gen == this.gen;
+    const known = st.for == wanted && st.lat != null; // Koordinaten zum Ort schon im aktuellen Zustand
     try {
       let where = null;
       if (wanted) {
-        where = st.for == wanted && st.lat != null ? { lat: st.lat, lon: st.lon, place: st.place } : await this.geocode(win, wanted);
+        try {
+          where = this.coordsOf(wanted, st) || await this.geocode(win, wanted);
+        } catch (e) {
+          // Ortssuche gescheitert: der alte Ort gilt nicht für den neuen Namen. Hat der Dienst geantwortet (z. B. zu
+          // viele Anfragen), erst nach WEATHER_EVERY erneut; ohne Antwort (kein Netz) beim nächsten Takt
+          if (latest()) this.save({ ...this.withoutPlace(st, wanted), status: "error", time: e.answered ? Date.now() : 0 });
+          throw e;
+        }
         if (!where) {
-          // Koordinaten des alten Orts verwerfen, sonst gälte beim nächsten
-          // Abruf wieder er statt des Hinweises „City not found“
-          if (latest()) this.save({ ...st, for: wanted, status: "notfound", time: Date.now(), kind: null, lat: null, lon: null, place: null });
+          // Koordinaten des alten Orts nur beiseitelegen (last), sonst gälte beim
+          // nächsten Abruf wieder er statt des Hinweises „City not found“
+          if (latest()) this.save({ ...this.withoutPlace(st, wanted), status: "notfound", time: Date.now() });
           this.show();
           return;
         }
@@ -519,7 +564,11 @@ const Weather = {
         this.show();
         return;
       }
-      const lat =Math.round(where.lat * 100) / 100, lon = Math.round(where.lon * 100) / 100;
+      const lat = Math.round(where.lat * 100) / 100, lon = Math.round(where.lon * 100) / 100;
+      // gefundenen Ort gleich merken: scheitert der Wetterabruf, geht der Name nicht noch einmal hinaus
+      if (wanted && !known) {
+        this.save({ ...st, for: wanted, lat, lon, place: where.place, status: "", time: 0, kind: null });
+      }
       const url = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&current=weather_code,is_day,temperature_2m&timezone=auto`;
       const res = await fetchWithTimeout(win, url, { max: 64 * 1024 });
       const body = JSON.parse(await res.text());

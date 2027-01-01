@@ -4,7 +4,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { lade } from "./lader.mjs";
-import { bekannterFehler } from "./bekannt.mjs";
 
 const ruhe = async () => {
   for (let i = 0; i < 4; i++) {
@@ -30,14 +29,14 @@ function aufbau(getItem, { serie = null } = {}) {
   return { alt, stand, geoeffnet, get vorn() { return vorn; }, klick: async () => (rueckrufe[0].onAlertClick(), ruhe()) };
 }
 
-bekannterFehler("Erinnerung angeklickt: der Termin öffnet mit dem jetzigen Stand, nicht mit dem von der Erinnerung", async () => {
+test("Erinnerung angeklickt: der Termin öffnet mit dem jetzigen Stand, nicht mit dem von der Erinnerung", async () => {
   const neu = { id: "t", title: "verschoben", recurrenceId: null };
   const s = aufbau(async () => neu);
   await s.klick();
   assert.deepEqual(s.geoeffnet.map(i => i.title), ["verschoben"]);
 });
 
-bekannterFehler("Erinnerung angeklickt: bei einer Serie öffnet dieses Vorkommen in seinem jetzigen Stand", async () => {
+test("Erinnerung angeklickt: bei einer Serie öffnet dieses Vorkommen in seinem jetzigen Stand", async () => {
   const rid = { isDate: false };
   const tag = { id: "t", title: "nur heute verschoben", recurrenceId: rid };
   const s = aufbau(async () => ({ id: "t", title: "Serie", recurrenceInfo: { getExceptionFor: () => tag, getOccurrenceFor: () => tag } }), { serie: rid });
@@ -45,7 +44,7 @@ bekannterFehler("Erinnerung angeklickt: bei einer Serie öffnet dieses Vorkommen
   assert.deepEqual(s.geoeffnet.map(i => i.title), ["nur heute verschoben"]);
 });
 
-bekannterFehler("Erinnerung angeklickt: der Termin ist inzwischen gelöscht – nichts öffnet, was ihn beim Sichern wieder anlegt", async () => {
+test("Erinnerung angeklickt: der Termin ist inzwischen gelöscht – nichts öffnet, was ihn beim Sichern wieder anlegt", async () => {
   const s = aufbau(async () => null);
   await s.klick();
   assert.equal(s.geoeffnet.length, 0);

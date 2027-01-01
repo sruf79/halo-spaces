@@ -2658,6 +2658,11 @@ class EnhancerMailkarten {
       if (card.parentNode?.parentNode?.__mcConversation?.archiving.has(`${hdr.folder.URI}#${hdr.messageKey}`)) {
         return;
       }
+      // im Papierkorb endgültig: Rückfrage wie Thunderbird und wie die Entf-Taste auf der Karte (cardRun in mailliste.js)
+      const { MailUtils } = ChromeUtils.importESModule("resource:///modules/MailUtils.sys.mjs");
+      if (!MailUtils.confirmDelete(false, { numSelected: 1, selection: { count: 1 }, hdrForFirstSelectedMessage: hdr }, hdr.folder)) {
+        return;
+      }
       hdr.folder.deleteMessages([hdr], userAction(msgWindow), false, false, null, true);
       const box = card.parentNode;
       // war die Karte umrandet, träfe ein folgendes Entf sonst die Mail der Liste: bis zur nächsten Wahl nichts

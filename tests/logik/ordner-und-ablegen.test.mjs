@@ -5,7 +5,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { lade } from "./lader.mjs";
-import { bekannterFehler } from "./bekannt.mjs";
 
 const klassen = () => {
   const s = new Set();
@@ -76,7 +75,7 @@ test("Ordnermenü: Rechtsklick auf einen nicht gewählten Spam-Ordner gilt nur i
   assert.deepEqual(m.befehle, [["cmd_deleteJunk", "Spam"]]);
 });
 
-bekannterFehler("Ordnermenü: bei mehreren gewählten Ordnern fehlen „Erase Junk Mail“, „Apply Rules“ u. a. wie Thunderbirds eigene Befehle für einen Ordner (heute treffen sie nur einen davon, nicht unbedingt den angeklickten)", () => {
+test("Ordnermenü: bei mehreren gewählten Ordnern fehlen „Erase Junk Mail“, „Apply Rules“ u. a. wie Thunderbirds eigene Befehle für einen Ordner", () => {
   const a = ordner("Spam A", SPAM), b = ordner("Spam B", SPAM);
   assert.deepEqual(ordnerMenue([a, b], a).sichtbar(), []);
 });
@@ -227,7 +226,7 @@ async function erinnern(namen) {
   innen.melde("popupshowing");
   innen.kinder[0].melde("command");
   await new Promise(r => setTimeout(r, 20));
-  return { kopiert, gemerkt: Remind.list().map(e => `${e.back.slice(2)}/${e.id}`) };
+  return { kopiert, danach: [offen, gewaehlt], gemerkt: Remind.list().map(e => `${e.back.slice(2)}/${e.id}`) };
 }
 
 test("Erinnern: eine zugeklappte Unterhaltung geht als Ganzes, jede Mail einmal und mit ihrem eigenen Ordner als Rückweg", async () => {
@@ -237,9 +236,11 @@ test("Erinnern: eine zugeklappte Unterhaltung geht als Ganzes, jede Mail einmal 
   assert.deepEqual(Array.from(gemerkt).sort(), [...mails].sort());
 });
 
-bekannterFehler("Erinnern: zugeklappte Unterhaltung, die ausgeblendete Kopie aus einem anderen Ordner bleibt dort liegen (heute wandert sie mit nach „Remind Me“)", async () => {
-  const { kopiert } = await erinnern(["Ein/a", "Ein/b", "Archiv/b"]);
+test("Erinnern: zugeklappte Unterhaltung, die ausgeblendete Kopie aus einem anderen Ordner bleibt dort liegen", async () => {
+  const { kopiert, danach } = await erinnern(["Ein/a", "Ein/b", "Archiv/b"]);
   assert.deepEqual(kopiert, ["Ein/a", "Ein/b"]);
+  // danach wieder zugeklappt und gewählt
+  assert.deepEqual(danach, [false, [0]]);
 });
 
 // ---------- Karte verschieben ----------
@@ -254,6 +255,8 @@ function karteVerschieben(status) {
   context.Ci.nsIMsgFolder = Ordner;
   context.Components = { isSuccessCode: s => s === 0 };
   let melden = null;
+  const wecker = [];
+  context.setTimeout = fn => wecker.push(fn);
   context.MailServices = { copy: { copyMessages: (_von, _hdrs, _nach, _weg, listener) => (melden = () => listener?.onStopCopy(status)) } };
   const pane = { displayMessage() {}, displayMessages() {}, classList: klassen() };
   const cc = { doCommand() {}, isCommandEnabled: () => true };
@@ -279,7 +282,7 @@ function karteVerschieben(status) {
   pane.__mcConversation.select(karte);
   cc.doCommand("cmd_moveMessage", new Ordner("Ziel"));
   assert.ok(melden, "es wurde verschoben");
-  return { melden, steht: () => box.karten.map(k => k.__mcHdr.messageKey) };
+  return { melden, zeitUm: () => wecker.splice(0).forEach(fn => fn()), gesperrt: () => !!pane.__mcConversation.gesperrt, steht: () => box.karten.map(k => k.__mcHdr.messageKey) };
 }
 const warten = () => new Promise(r => setTimeout(r, 5));
 
@@ -290,9 +293,21 @@ test("Karte verschieben: gelingt es, ist die Karte danach weg", async () => {
   assert.deepEqual(k.steht(), [2]);
 });
 
-bekannterFehler("Karte verschieben: lehnt der Server es nachträglich ab, steht die Karte noch da (die Mail liegt ja noch in ihrem Ordner; beim Archivieren ist es so)", async () => {
+test("Karte verschieben: lehnt der Server es nachträglich ab, steht die Karte noch da (die Mail liegt ja noch in ihrem Ordner; beim Archivieren ist es so)", async () => {
   const k = karteVerschieben(0x80004005);
   k.melden();
   await warten();
   assert.deepEqual(k.steht(), [1, 2]);
+});
+
+test("Karte verschieben: solange der Server nicht geantwortet hat, steht die Karte und ein zweiter Befehl tut nichts; bleibt die Antwort aus, ist sie wieder bedienbar, ein später Erfolg nimmt sie weg", async () => {
+  const k = karteVerschieben(0);
+  await warten();
+  assert.deepEqual([k.steht(), k.gesperrt()], [[1, 2], true]);
+  k.zeitUm();
+  await warten();
+  assert.deepEqual([k.steht(), k.gesperrt()], [[1, 2], false]);
+  k.melden();
+  await warten();
+  assert.deepEqual(k.steht(), [2]);
 });

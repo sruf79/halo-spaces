@@ -2750,6 +2750,10 @@ const Remind = {
       debugLog("remind alert", String(e).slice(0, 120));
     }
   },
+  // gewählte Mails der Mailliste in win; ausgeblendete Kopien in zugeklappten Unterhaltungen bleiben liegen
+  picked(win) {
+    return enhancer?.selectedWithoutCopies?.(win) ?? [...(win.gDBView?.getSelectedMsgHdrs?.() || [])];
+  },
   // nur bei Mails, die man verschieben kann (nicht in Entwürfen, Vorlagen,
   // Postausgang oder Newsgruppen) – Kontextmenü und Menüleiste gleich
   canRemind(hdrs) {
@@ -2783,8 +2787,7 @@ const Remind = {
         const it = doc.createXULElement("menuitem");
         it.setAttribute("label", `${tr(label)} (${fmt.format(when)})`);
         it.addEventListener("command", () => {
-          const hdrs = win.gDBView?.getSelectedMsgHdrs?.() || [];
-          this.remind([...hdrs], when).catch(e => log("remind error", e));
+          this.remind(this.picked(win), when).catch(e => log("remind error", e));
         });
         return it;
       }));

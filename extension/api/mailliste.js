@@ -925,9 +925,14 @@ class EnhancerMailliste {
           ? "The archives folder for this identity could not be found. Select a different folder and try again."
           : "The selected messages could not be archived."));
     };
-    // Die Karte geht erst, wenn das Archivieren gelungen ist. Solange sie steht, tun Löschen usw. auf ihr nichts;
-    // die Sperre fängt ein Entf ab, falls die Konversation inzwischen neu gebaut wurde (nie die Auswahl der Liste)
-    const awaitArchive = async (t, hdr, result, fluent) => {
+    // die Konversation kann inzwischen neu gebaut sein: dann gilt die neue Karte derselben Mail
+    const cardOf = (t, key) => t.isConnected ? t : [...(conv.box?.isConnected ? conv.box.querySelectorAll(".mc-conv-card") : [])]
+      .find(c => c.__mcHdr?.folder && mailKey(c.__mcHdr) == key);
+    const OPEN = Symbol("offen"); // Verschieben ohne Rückruf des Kopierdiensts: weder gelungen noch gescheitert
+    // Die Karte geht erst, wenn das Archivieren oder Verschieben gelungen ist. Solange sie steht, tun Löschen usw. auf
+    // ihr nichts; die Sperre fängt ein Entf ab, falls die Konversation inzwischen neu gebaut wurde (nie die Auswahl der
+    // Liste). Scheitert das Verschieben, meldet es Thunderbird selbst
+    const awaitArchive = async (t, hdr, result, fluent, command = "cmd_archive") => {
       const key = mailKey(hdr);
       const locked = !conv.gesperrt && t.classList.contains("mc-selected");
       conv.archiving.add(key);
@@ -935,18 +940,16 @@ class EnhancerMailliste {
         conv.gesperrt = true;
       }
       refreshCommands();
-      let error = null;
+      let error = null, open = false;
       try {
-        await result;
+        open = await result === OPEN;
       } catch (e) {
         error = e || new Error("Archive failed");
-        log("card command error", "cmd_archive", e);
+        log("card command error", command, e);
       }
       conv.archiving.delete(key);
-      // die Konversation kann inzwischen neu gebaut sein: dann gilt die neue Karte derselben Mail
-      const card = t.isConnected ? t : [...(conv.box?.isConnected ? conv.box.querySelectorAll(".mc-conv-card") : [])]
-        .find(c => c.__mcHdr?.folder && mailKey(c.__mcHdr) == key);
-      if (!error) {
+      const card = cardOf(t, key);
+      if (!error && !open) {
         dropCard(card || t);
       } else if (locked && card?.classList.contains("mc-selected")) {
         conv.gesperrt = false;
@@ -955,7 +958,7 @@ class EnhancerMailliste {
       if (!win.closed) {
         refreshCommands();
       }
-      if (error) {
+      if (error && command == "cmd_archive") {
         await archiveError(error, fluent);
       }
     };
@@ -965,21 +968,57 @@ class EnhancerMailliste {
       }
       const hdr = t.__mcHdr, f = hdr.folder;
       const msgWindow = win.top?.msgWindow || null;
+      // Ergebnis beim Verschieben: Promise, das der Rückruf des Kopierdiensts entscheidet (der Server kann noch
+      // ablehnen). Bleibt er eine Minute aus, ist die Karte wieder bedienbar; ein später Erfolg nimmt sie noch weg
       const copy = (dest, isMove) => {
         if (!(dest instanceof Ci.nsIMsgFolder) || dest == f) {
-          return false;
+          return null;
+        }
+        let listener = null, result = null;
+        if (isMove) {
+          const key = mailKey(hdr);
+          result = new Promise((resolve, reject) => {
+            let late = false;
+            const timer = setTimeout(() => {
+              late = true;
+              log("card move timeout", dest.URI);
+              resolve(OPEN);
+            }, 60 * 1000);
+            listener = {
+              QueryInterface: ChromeUtils.generateQI(["nsIMsgCopyServiceListener"]),
+              onStartCopy() {},
+              onProgress() {},
+              setMessageKey() {},
+              getMessageId() {
+                return null;
+              },
+              onStopCopy(status) {
+                clearTimeout(timer);
+                if (!Components.isSuccessCode(status)) {
+                  reject(new Error(`Move failed: ${status}`));
+                  return;
+                }
+                resolve();
+                const card = late && cardOf(t, key);
+                if (card) {
+                  dropCard(card);
+                  refreshCommands();
+                }
+              },
+            };
+          });
         }
         try {
-          MailServices.copy.copyMessages(f, [hdr], dest, isMove, null, true, true);
+          MailServices.copy.copyMessages(f, [hdr], dest, isMove, listener, true, true);
         } catch {
           // ältere Fassung: msgWindow statt „interactive“
-          MailServices.copy.copyMessages(f, [hdr], dest, isMove, null, msgWindow, true);
+          MailServices.copy.copyMessages(f, [hdr], dest, isMove, listener, msgWindow, true);
         }
         Services.prefs.setStringPref("mail.last_msg_movecopy_target_uri", dest.URI);
         Services.prefs.setBoolPref("mail.last_msg_movecopy_was_move", isMove);
-        return isMove;
+        return result;
       };
-      let gone = false;
+      let gone = false, moving = null;
       try {
         switch (command) {
           case "cmd_deleteMessage":
@@ -1010,10 +1049,10 @@ class EnhancerMailliste {
           }
           case "cmd_moveMessage":
           case "cmd_copyMessage":
-            gone = copy(args[0], command == "cmd_moveMessage");
+            moving = copy(args[0], command == "cmd_moveMessage");
             break;
           case "cmd_moveToFolderAgain":
-            gone = copy(lastTarget(), Services.prefs.getBoolPref("mail.last_msg_movecopy_was_move", true));
+            moving = copy(lastTarget(), Services.prefs.getBoolPref("mail.last_msg_movecopy_was_move", true));
             break;
           case "cmd_markAsRead":
           case "cmd_markAsUnread":
@@ -1099,6 +1138,10 @@ class EnhancerMailliste {
         }
       } catch (e) {
         log("card command error", command, e);
+        return;
+      }
+      if (moving) {
+        awaitArchive(t, hdr, moving, false, command).catch(e => log("card command error", command, e));
         return;
       }
       if (gone) {
@@ -2548,6 +2591,65 @@ class EnhancerMailliste {
       qfb._showFilterBar = origShow;
       delete qfb.__mcUnread;
     });
+  }
+
+  // Gewählte Mails ohne die ausgeblendeten Kopien (dieselbe Mail aus einem anderen Ordner) in zugeklappten
+  // Unterhaltungen, für „Remind Me“. Welche Kopie halo ausblendet, zeigt erst die aufgeklappte Ansicht: kurz aufklappen,
+  // nachsehen, zuklappen. Was sie aus anderem Grund nicht zeigt (gelesene Mails in „Themen: Ungelesene“), bleibt dabei
+  selectedWithoutCopies(win) {
+    const view = win.gDBView, tree = win.threadTree;
+    const all = [...(view?.getSelectedMsgHdrs?.() || [])];
+    if (!tree || !view?.selection || !(view.numSelected > view.selection.count)) {
+      return all;
+    }
+    const keyOf = hdr => `${hdr.folder?.URI}#${hdr.messageKey}`;
+    const hidden = new Set();
+    const picked = [...tree.selectedIndices], current = tree.currentIndex;
+    let touched = false;
+    try {
+      for (const i of picked) {
+        // (0x20000000: Gruppenkopf bei „Grouped by Sort“, wie in hookCollapsedCommands)
+        if (!view.isContainer(i) || view.isContainerOpen(i) || view.getFlagsAt(i) & 0x20000000) {
+          continue;
+        }
+        const thread = view.getThreadContainingIndex(i);
+        const mails = Array.from({ length: thread.numChildren }, (_, n) => thread.getChildHdrAt(n)).filter(Boolean);
+        const ids = mails.map(h => h.messageId).filter(Boolean);
+        if (new Set(ids).size == ids.length) {
+          continue; // keine Kopie dabei
+        }
+        const before = view.rowCount, shown = [];
+        touched = true;
+        view.toggleOpenState(i);
+        try {
+          for (let k = i; k <= i + view.rowCount - before; k++) {
+            if (k == i || !this.isDuplicateIndex(view, k)) {
+              shown.push(view.getMsgHdrAt(k));
+            }
+          }
+        } finally {
+          view.toggleOpenState(i);
+        }
+        const keys = new Set(shown.map(keyOf)), seen = new Set(shown.map(h => h.messageId).filter(Boolean));
+        for (const h of mails) {
+          if (!keys.has(keyOf(h)) && seen.has(h.messageId)) {
+            hidden.add(keyOf(h));
+          }
+        }
+      }
+    } catch (e) {
+      log("selected without copies error", String(e).slice(0, 160));
+    } finally {
+      if (touched) {
+        tree.setSelectedIndices(picked, true);
+        if (tree.currentIndex != current) {
+          // (der Setter der Liste rollte zur Zeile)
+          tree._selection.currentIndex = current;
+          tree._updateCurrentIndexClasses();
+        }
+      }
+    }
+    return all.filter(h => !hidden.has(keyOf(h)));
   }
 
   // Doppelklick (bzw. Enter, „Öffnen“) auf eine zugeklappte Konversation:

@@ -793,7 +793,9 @@ class EnhancerMailliste {
     const menuGoneNow = () => !!(conv.menuOpen && conv.menuCard && (!conv.menuCard.isConnected || conv.menuCard.__mcGone));
     // Lesebefehle, die ohne Kartenziel an Thunderbird gehen (Liste, Faden, Ordner)
     const READ_CMDS = new Set(["cmd_markAsRead", "cmd_toggleRead", "cmd_markThreadAsRead", "cmd_markReadByDate", "cmd_markAllRead"]);
-    const cardTarget = command => {
+    // view: Mailansicht, deren Verteiler den Befehl bekam (Fokus in einer Karte). Ergebnis wie cardCommandTarget, dazu
+    // „liste“: Ziel ist die Mail der Liste bzw. des Fensters, view zeigt aber eine andere
+    const cardTarget = (command, view = null) => {
       if (!CARD_DO.has(command) && !CARD_OFF.has(command)) {
         return null;
       }
@@ -813,7 +815,7 @@ class EnhancerMailliste {
       try {
         listHdrs = ownHdrs();
       } catch {} // gewollt: ohne Ansicht keine gewählten Mails
-      const t = cardCommandTarget({
+      const pick = hdrs => cardCommandTarget({
         stack: !!box?.classList.contains("mc-stack"),
         menuOpen: conv.menuOpen,
         menuCard: onCard,
@@ -821,8 +823,13 @@ class EnhancerMailliste {
         overridden: !!win.mailContextMenu?.selectionIsOverridden,
         selectedCard,
         gesperrt: !!conv.gesperrt,
-        listHdrs,
+        listHdrs: hdrs,
       });
+      const t = pick(listHdrs);
+      // (ohne die Mails der Liste nennt pick die Karte selbst)
+      if (!t && view && listHdrs.length == 1 && !sameMail(view.gMessage, listHdrs[0]) && pick([])) {
+        return "liste";
+      }
       return t == "gesperrt" && !CARD_GONE.has(command) && !menuGone ? null : t;
     };
     const lastTarget = () => {
@@ -1266,7 +1273,8 @@ class EnhancerMailliste {
     // hookCardCommands: ein fremdes (stehen geblieben nach fehlgeschlagenem Abschalten vor einem Update) gehört
     // zu toten Karten und gilt nicht als Umleitung
     const mark = {};
-    const hookController = (cc, answerCard, restore = true) => {
+    // view: bei einer Mailansicht unter bzw. in den Karten deren Fenster
+    const hookController = (cc, answerCard, restore = true, view = null) => {
       if (!commandRedirectReady(cc)) {
         return false;
       }
@@ -1285,7 +1293,10 @@ class EnhancerMailliste {
         if (listRow) {
           return isOn.call(this, command, ...rest);
         }
-        const t = cardTarget(command);
+        const t = cardTarget(command, view);
+        if (t == "liste") {
+          return win.commandController.isCommandEnabled(command, ...rest);
+        }
         if (t) {
           return cardEnabled(command, t);
         }
@@ -1315,7 +1326,12 @@ class EnhancerMailliste {
             listRow = false;
           }
         }
-        const t = cardTarget(command);
+        const t = cardTarget(command, view);
+        // umrandet ist die Mail der Liste bzw. des Fensters, der Fokus liegt in einer anderen Karte: deren eigener
+        // Befehl löschte bzw. archivierte die falsche Mail
+        if (t == "liste") {
+          return win.commandController.doCommand(command, ...rest);
+        }
         if (t) {
           return cardRun(command, t, rest);
         }
@@ -1404,7 +1420,7 @@ class EnhancerMailliste {
     // auf die angeklickte bzw. neueste Karte lenken (Board Qywmk)
     // (Karten verschwinden samt Mailansicht: nur Thunderbirds eigene Ansicht bekommt einen Restorer)
     const hookMessageWindow = (cw, restore = true) => cards.hookController(cw?.commandController,
-      command => command == "cmd_replylist" ? listTarget() : menuCard() || conv.threadTarget(), restore);
+      command => command == "cmd_replylist" ? listTarget() : menuCard() || conv.threadTarget(), restore, cw);
     conv.onCardWindow = cw => hookMessageWindow(cw, false);
     const one = pane.displayMessage, many = pane.displayMessages;
     // Thunderbird leert die Leseansicht auch ohne displayMessage (Ordnerwechsel:
@@ -1727,7 +1743,7 @@ class EnhancerMailliste {
         (opened?.folder ? list.find(c => sameMail(c.__mcHdr, opened)) || { __mcHdr: opened } : null);
       return card && !isDraft(card.__mcHdr) && card.querySelector?.(".mc-conv-browser")?.contentWindow == cw ? null : card;
     };
-    conv.onCardWindow = cw => cards.hookController(cw.commandController, () => focusTarget(cw), false);
+    conv.onCardWindow = cw => cards.hookController(cw.commandController, () => focusTarget(cw), false, cw);
     // über wrapFn: das Abschalten ohne Neustart bringt Thunderbirds displayMessage in jeder Reihenfolge zurück, auch
     // unter oder über der Hülle der Einladungsleiste (hookImipReset); eine fremde Hülle obenauf bleibt
     const { outer: wrapped, restore } = wrapFn(mwin, "displayMessage", orig => function (uri, ...rest) {

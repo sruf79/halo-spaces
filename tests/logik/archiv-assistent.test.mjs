@@ -215,3 +215,22 @@ bekannterFehler("Archiv-Assistent: läuft noch ein Archivieren, bleibt „Start�
   await ruhe();
   assert.ok(!a.start.disabled || a.text() != vorher);
 });
+bekannterFehler("Archiv-Assistent: nach dem Ende des früheren Laufs steht wieder die Übersicht da und „Start“ beginnt", async () => {
+  const a = aufbau({ plaene });
+  const vorher = a.text();
+  a.A.running = { stop: true };
+  a.start.feuere("click");
+  a.start.feuere("click");
+  await ruhe();
+  assert.deepEqual([!!a.q("select").disabled, a.start.disabled, a.abbruch.textContent], [false, false, "Cancel"]);
+  assert.notEqual(a.text(), vorher);
+  assert.equal(a.main.wartend().length, 1);
+  a.main.weiter(1000);
+  assert.notEqual(a.text(), vorher);
+  a.A.running = null;
+  a.main.weiter(1000);
+  assert.equal(a.text(), vorher);
+  assert.deepEqual(a.main.wartend(), []);
+  await laufend(a).ende(fertig());
+  assert.equal(a.start.textContent, "Done");
+});

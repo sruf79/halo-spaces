@@ -38745,7 +38745,9 @@ x
               for (const n of ["Halo Titel", "Halo Titel Nachbar"]) { try { lokal.propagateDelete(lokal.getChildNamed(n), true); } catch {} } // gewollt: Aufräumen
               await ruhig(800); return 1;""")
         kal = {}
-        KAL = r"""const h = d.getElementById("calendarListHeader"), i = d.getElementById("toggleCalendarIcon"), r = h.getBoundingClientRect(), op = () => w.getComputedStyle(i).opacity; """
+        # (Pfeil über die Titelzeile suchen: Thunderbird vergibt die id toggleCalendarIcon zweimal, die erste gehört
+        # zum ausgeblendeten Titel der Aufgabenfilter)
+        KAL = r"""const h = d.getElementById("calendarListHeader"), i = h.querySelector(":scope > img"), r = h.getBoundingClientRect(), op = () => w.getComputedStyle(i).opacity; """
         for ort in ("calendar", "tasks"):
             m.js("await toCalendar(); return 1;" if ort == "calendar" else
                  'tm.openTab("tasks", {}); await bis(() => tm.currentTabInfo?.mode?.name == "tasks", "Aufgaben", 6000); await ruhig(1000); return 1;')
@@ -38843,7 +38845,8 @@ x
             if ort == "kalender":
                 m.js("await toCalendar(); return 1;")
             elif ort == "aufgaben":
-                m.js('tm.openTab("tasks", {}); await bis(() => tm.currentTabInfo?.mode?.name == "tasks" && d.querySelector("#mcTaskLists .mc-tl-row")?.getBoundingClientRect().width, "Aufgaben", 6000); await ruhig(800); return 1;')
+                # (bei ausgeblendeter Seitenleiste haben die Zeilen erst Maße, wenn sie schwebt; dass sie dann da sind, prüft „pflicht“)
+                m.js('tm.openTab("tasks", {}); await bis(() => { const z = d.querySelector("#mcTaskLists .mc-tl-row"); return tm.currentTabInfo?.mode?.name == "tasks" && z && (w.gSpacesToolbar.isHidden || z.getBoundingClientRect().width); }, "Aufgaben", 6000); await ruhig(800); return 1;')
             else:
                 m.js("await toMail();" + OPEN_BOOKS_JS + ' await bis(() => cw.document.querySelector("#books .listRow"), "Liste im Adressbuch", 5000);'
                      ' for (const l of cw.document.querySelectorAll("#books .bookRow.children.collapsed")) cw.booksList.expandRow(l); await ruhig(600); return 1;')

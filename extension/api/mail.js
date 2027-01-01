@@ -295,10 +295,9 @@ const UndoSend = {
   async quitAfterSend(data) {
     this.quitting = true;
     try {
-      let background = false;
       while (this.pending.size || this.sending.size) {
         const waiting = new Map([...this.sending, ...this.pending]);
-        background ||= [...waiting.values()].some(e => e.msgType == Ci.nsIMsgCompDeliverMode.Background);
+        const background = [...waiting.values()].some(e => e.msgType == Ci.nsIMsgCompDeliverMode.Background);
         const wins = [...waiting.keys()];
         const sent = await Promise.all(wins.map(w => this.send(w)));
         const failed = wins.filter((w, i) => !sent[i]);
@@ -307,12 +306,13 @@ const UndoSend = {
           failed[0].focus();
           return;
         }
+        if (background) {
+          await this.outboxSent();
+        }
+        // nicht mitten in der ersten Anfrage. Wurde inzwischen noch eine Mail abgeschickt, auch sie erst hinausgehen
+        // lassen: sonst fragt Thunderbird für ihr unsichtbares Fenster „Speichern?“, und sie bleibt als Entwurf liegen
+        await new Promise(r => Services.tm.dispatchToMainThread(r));
       }
-      if (background) {
-        await this.outboxSent();
-      }
-      // nicht mitten in der ersten Anfrage
-      await new Promise(r => Services.tm.dispatchToMainThread(r));
       const cancel = Cc["@mozilla.org/supports-PRBool;1"].createInstance(Ci.nsISupportsPRBool);
       cancel.data = false;
       this.quitAsking = true;

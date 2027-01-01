@@ -167,3 +167,26 @@ test("Beenden während „Senden rückgängig“: beim Senden im Hintergrund ers
   }
   assert.deepEqual(beendet, [2]);
 });
+
+test("Beenden während „Senden rückgängig“: eine weitere Mail, abgeschickt während des Wartens auf den Postausgang, geht auch noch hinaus, ohne „Speichern?“", async () => {
+  for (const art of [JETZT, HINTERGRUND]) {
+    const { SendLater, context, fenster, beenden, beendet } = aufbau();
+    let laeuft = false, angestossen = 0;
+    SendLater.outbox = () => ({ getTotalMessages: () => 1 });
+    context.Cc["@mozilla.org/messengercompose/sendlater;1"].getService = () => ({ get sendingMessages() { return laeuft; },
+      QueryInterface: () => ({ onMessageAdded: () => {
+        angestossen++;
+        laeuft = true;
+        setTimeout(() => { laeuft = false; }, 120);
+      } }) });
+    const erstes = fenster("erstes"), zweites = fenster("zweites");
+    await erstes.CompleteGenericSendMessage(HINTERGRUND);
+    await beenden();
+    assert.deepEqual([erstes.gesendet, beendet.length], [1, 0]);
+    await zweites.CompleteGenericSendMessage(art);
+    for (let i = 0; i < 100 && !beendet.length && !zweites.gefragt; i++) {
+      await new Promise(r => setTimeout(r, 10));
+    }
+    assert.deepEqual([zweites.gesendet, zweites.gefragt, beendet, angestossen], [1, 0, [2], art == HINTERGRUND ? 2 : 1]);
+  }
+});

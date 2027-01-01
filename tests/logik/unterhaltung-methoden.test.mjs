@@ -134,7 +134,7 @@ test("threadTarget: Kopie ohne Karten, nie im Stapel, sonst gewählte oder neues
   c.box = { isConnected: true, classList: { contains: () => stapel }, querySelectorAll: () => [alt, jung] };
   assert.equal(c.threadTarget(), null);
   stapel = false;
-  assert.equal(c.threadTarget(), jung);
+  assert.ok(c.threadTarget() === jung);
 });
 
 test("keyZone: Eingabefeld, Ordnerliste, Konversation, Liste, anderes", () => {

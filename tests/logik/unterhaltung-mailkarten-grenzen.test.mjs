@@ -314,7 +314,7 @@ test("Kartenwahl per Taste: Alt+↑ wählt die vorige; ohne Umleitung der Befehl
   let verhindert = 0;
   const taste = () => ({ key: "ArrowUp", altKey: true, preventDefault: () => verhindert++, stopPropagation() {} });
   conv.onCardKey(taste(), false);
-  assert.deepEqual(gewaehlt, [a]);
+  assert.ok(gewaehlt.length === 1 && gewaehlt[0] === a);
   assert.equal(verhindert, 1);
   conv.cardsSelectable = false;
   conv.onCardKey(taste(), false);

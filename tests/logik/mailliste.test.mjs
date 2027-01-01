@@ -343,7 +343,7 @@ test("Sortiermenü: zum Öffnen aus dem Untermenü herausgehoben, beim Schließe
   zurueck({ target: {} });
   assert.equal(m.popup.parentNode, "neben outer");
   zurueck({ target: m.popup });
-  assert.equal(m.popup.parentNode, m.home);
+  assert.ok(m.popup.parentNode === m.home);
   assert.equal(m.hoerer.size, 0);
 });
 
@@ -1550,18 +1550,18 @@ test("Knopfzeile: „»“ führt die ausgeblendeten Befehle aus; gesperrte blei
   item.hoerer.get("command")();
   assert.deepEqual(z.befehle, ["a-erweiterung"]);
   menu.hoerer.get("popuphidden")({ target: menu });
-  assert.equal(z.el("mcToolbarOverflowMenu"), null);
+  assert.ok(z.el("mcToolbarOverflowMenu") === null);
 });
 
 test("Knopfzeile: nur im Mailfenster selbst und nur einmal; Aufräumen entfernt „»“ und Merkmale", () => {
   const fremd = knopfzeile({ fenster: "conversationBrowser" });
-  assert.equal(fremd.el("mcHdrOverflowButton"), null);
+  assert.ok(fremd.el("mcHdrOverflowButton") === null);
   const z = knopfzeile({ breite: 250 });
   z.ich.hookHeaderOverflow(z.mwin, z.bar);
   assert.equal(z.bar.children.filter(c => c.id == "mcHdrOverflowButton").length, 1);
   assert.equal(z.aufraeumen.length, 1);
   z.aufraeumen[0]();
-  assert.equal(z.el("mcHdrOverflowButton"), null);
+  assert.ok(z.el("mcHdrOverflowButton") === null);
   assert.ok(z.bar.children.every(c => !c.hasAttribute("mc-squeezed") && !c.hasAttribute("mc-lead")));
 });
 

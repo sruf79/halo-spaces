@@ -67,9 +67,9 @@ test("Zoom: ⌘+ mit dem Mailtext als Browser erreicht die Einzelmail (keine Rü
 test("Zoom: Browser mit about:message findet weiter Mailtext und Konversation, Webseite und Sammelansicht nichts", () => {
   const { zoomTargets } = lade();
   const { mp, aussen, conv } = zoomAttrappen({ mitKonversation: true });
-  assert.equal(zoomTargets(mp).mp, mp);
+  assert.ok(zoomTargets(mp).mp === mp);
   assert.equal(zoomTargets(mp).conv, conv);
-  assert.equal(zoomTargets(aussen).mp, mp);
+  assert.ok(zoomTargets(aussen).mp === mp);
   assert.equal(zoomTargets(aussen).conv, conv);
   assert.equal(zoomTargets({ id: "webBrowser", contentDocument: null }).mp, null);
   assert.equal(zoomTargets({ id: "multiMessageBrowser", contentDocument: { getElementById: () => null } }).mp, null);

@@ -607,7 +607,7 @@ test("Abschnitt: rutscht nach oben zurück und verschwindet ohne Suche", () => {
   assert.ok(a.tree.children[0] === section);
   a.zustand.suche = false;
   a.lauf();
-  assert.deepEqual(a.tree.children, [fremd]);
+  assert.ok(a.tree.children.length === 1 && a.tree.children[0] === fremd);
 });
 
 test("Klick auf eine Zeile wechselt den Bereich, rechte Taste nicht", () => {
@@ -721,7 +721,7 @@ test("Adressmenü: Eintrag mit Name oder Adresse, Suche im Hauptfenster mit alle
   item.fire("command");
   assert.equal(gesucht.length, 2);
   m.auf.forEach(f => f());
-  assert.deepEqual(popup.children, [send]);
+  assert.ok(popup.children.length === 1 && popup.children[0] === send);
   assert.equal(popup.listeners.length, 0);
 });
 

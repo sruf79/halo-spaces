@@ -160,7 +160,7 @@ test("Kartenwahl per Taste: nächste Karte wählen und ansagen, rollen, Esc nimm
   const taste = (key, altKey) => ({ key, altKey, preventDefault() {}, stopPropagation() {} });
   c.keyHandler()(taste("ArrowDown", true));
   assert.deepEqual(prot.map(p => p[0]), ["wahl", "ansage"]);
-  assert.equal(prot[0][1], b);
+  assert.ok(prot[0][1] === b);
   assert.deepEqual(j(rollen), [{ top: 888, behavior: "smooth" }]);
   prot.length = 0;
   c.onCardKey(taste("Escape", false), false);

@@ -55,7 +55,7 @@ function aufbau({ gewaehlt = false, ungelesen = true, eigenesFenster = false, te
 
 test("Karte: Mailansicht angehängt, Zeiger geht durch, bis sie lädt; Meldungen steigen nicht zum Fenster auf", () => {
   const a = aufbau();
-  assert.equal(a.card.children[0], a.browser);
+  assert.ok(a.card.children[0] === a.browser);
   assert.equal(a.browser.getAttribute("src"), "about:message");
   assert.equal(a.browser.style.pointerEvents, "none");
   assert.equal(a.browser.fire("MsgsLoaded").stopped, true);

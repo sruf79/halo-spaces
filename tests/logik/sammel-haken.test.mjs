@@ -84,7 +84,7 @@ test("Kalender-Dreieck: Text am Symbol, solange Thunderbird die Zeile als fehler
   assert.equal(k.li.hasAttribute("mc-problem"), true);
   assert.ok(k.img.title.includes("Arbeit"), k.img.title);
   assert.equal(k.img.getAttribute("aria-label"), k.img.title);
-  assert.equal(k.beob[0].ziel, k.list);
+  assert.ok(k.beob[0].ziel === k.list);
   assert.equal(k.beob[0].o.attributes, true);
   assert.equal(k.beob[0].o.subtree, true);
   k.li.removeAttribute("calendar-readfailed");

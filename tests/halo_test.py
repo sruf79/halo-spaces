@@ -7688,7 +7688,7 @@ def reading_checks(m, results):
           await until(() => box() && !box().classList.contains("mc-conv-loading") && card("k2")?.__mcShown, 8000);
           // nach dem Laden der Karten nichts mehr nachkommen lassen (vorher markierte gerade das Laden)
           await ruhig(1200);
-          out.start = { read: read(), k2geladen: !!card("k2")?.__mcShown, k2imBild: imBild("k2") };
+          out.start = { read: read(), k2geladen: !!card("k2")?.__mcShown, k2imBild: imBild("k2"), bereit: box()?.dataset.mcReady };
           // nach unten scrollen: die älteren Karten kommen ins Bild und werden gelesen
           box().scrollTop = box().scrollHeight;
           await until(() => find("k2").isRead && find("k1").isRead, 4000); await ruhig(300);

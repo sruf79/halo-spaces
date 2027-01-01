@@ -899,6 +899,10 @@ class EnhancerMailliste {
       let dest = null;
       if (junk && !inJunk && settings?.manualMark && f.canDeleteMessages) {
         if (settings.manualMarkMode == Ci.nsISpamSettings.MANUAL_MARK_MODE_DELETE) {
+          // im Papierkorb wäre das endgültig: dort nur einstufen, wie Thunderbird (DetermineActionsForJunkChange)
+          if (f.isSpecialFolder(Ci.nsMsgFolderFlags.Trash, true)) {
+            return false;
+          }
           f.deleteMessages([hdr], userAction(null), false, false, null, true);
           return true;
         }

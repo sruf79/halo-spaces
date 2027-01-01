@@ -2160,8 +2160,23 @@ const ArchiveAccount = {
       tr("The copy is in Local Folders under {target}, as of {time}. Not included: Trash, Junk, Drafts, Templates, Outbox and unsubscribed folders. Don't remove the account yet.", { target, time });
     return { ok, lines, note };
   },
+  // POP3-Konto, das Mails anderer Konten sammelt oder seine eigenen in ein anderes Konto ablegt? Beim Sammelkonto ruft
+  // Thunderbird alle Konten nacheinander ab, verwirft jedes einzelne Ergebnis und meldet am Ende immer Erfolg
+  // (Pop3IncomingServer.downloadMailFromServers); Konten ohne „beim Abrufen mitnehmen“ lässt es ganz aus. Beim umgeleiteten
+  // Konto liegen die abgeholten Mails nicht in dessen Ordnern. Beides belegt den Stand nicht: kopieren ja, „✓“ nein.
+  // Im Zweifel (nicht lesbar) gilt das Konto als geteilt
+  popShared(server) {
+    try {
+      const target = sv => sv.QueryInterface(Ci.nsIPop3IncomingServer).deferredToAccount;
+      const key = MailServices.accounts.findAccountForServer(server).key;
+      return !!target(server) || [...MailServices.accounts.allServers].some(sv => sv.type == "pop3" && target(sv) == key);
+    } catch (e) {
+      log("archive pop3 deferred", e);
+      return true;
+    }
+  },
   // POP3: vor dem Lauf „Nachrichten abrufen“ für das Konto und auf das Ende warten (noch nicht abgeholte Mails lagen sonst
-  // nur am Server). Ergebnis "yes" oder "no" (Fehler, keine Antwort in 10 Minuten)
+  // nur am Server). Ergebnis "yes", "no" (Fehler, keine Antwort in 10 Minuten) oder "unconfirmed" (popShared)
   fetchPop(server, win) {
     const { setTimeout, clearTimeout } = this.timers();
     return new Promise(resolve => {
@@ -2192,7 +2207,8 @@ const ArchiveAccount = {
         server.getNewMessages(inbox, win?.msgWindow || null, {
           QueryInterface: ChromeUtils.generateQI(["nsIUrlListener"]),
           OnStartRunningUrl() {},
-          OnStopRunningUrl: (url, exitCode) => done(Components.isSuccessCode(exitCode) ? "yes" : "no"),
+          OnStopRunningUrl: (url, exitCode) => done(!Components.isSuccessCode(exitCode) ? "no"
+            : this.popShared(server) ? "unconfirmed" : "yes"),
         });
       } catch (e) {
         log("archive pop3", e);

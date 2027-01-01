@@ -24836,6 +24836,85 @@ def server_checks(m, results):
             return ok, f"{res}"
         check("Testkonto: Konto lokal archivieren – nicht kopierbare Mails: die angekommenen stehen sofort und genau einmal im Archivordner, nach zehn gescheiterten Einzelversuchen bricht der Ordner ab und steht mit „copy failed“ und der Zahl unter den nicht kopierten, ein nicht anlegbarer Zielordner samt Unterordnern mit „not copied“, die übrigen Ordner werden weiter kopiert", archive_uncopyable, results)
 
+        def archive_pop_shared():
+            # Konto lokal archivieren: POP3-Sammelkonto. Konto B legt seine Mails im Posteingang von Konto A ab; beim Abruf
+            # von A holt Thunderbird beide, verwirft aber jedes einzelne Ergebnis und meldet immer Erfolg. Zwei POP3-
+            # Testserver (A eine Mail, B zwei), vier Läufe im Assistenten:
+            # 1) Gegenprobe A noch ohne Umleitung: „1 ✓“, „Archived completely“
+            # 2) B legt in A ab, sein Server bricht die Verbindung ab: am Server 3 Mails, lokal 1, kein „✓“ (vorher „1 ✓“)
+            # 3) Server von B wieder da: weiter kein „✓“, weil der Abruf nicht belegt ist; nichts doppelt im Archiv
+            # 4) B selbst: seine Mails liegen nicht in seinen Ordnern, kein „0 ✓“
+            # An den Servern wird nie gelöscht, und jeder Lauf ruft jeden Server höchstens einmal ab
+            a, b = servers.add_pop3(), servers.add_pop3()
+            def raw(mid):
+                return (f"From: Dora <dora@example.invalid>\nTo: Halo Test <halo@example.invalid>\nSubject: {mid}\n"
+                        f"Date: Tue, 13 Oct 2026 10:00:00 +0200\nMessage-ID: <{mid}@example.invalid>\n\nErfundene Testnachricht.\n")
+            a.add("pop-a-1", raw("pop-a-1")); b.add("pop-b-1", raw("pop-b-1")); b.add("pop-b-2", raw("pop-b-2"))
+            keys = m.js(r"""
+              const { MailServices } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
+              const A = MailServices.accounts;
+              const neu = (name, port) => {
+                const s = A.createIncomingServer("halo-" + name, "127.0.0.1", "pop3");
+                s.port = port; s.socketType = Ci.nsMsgSocketType.plain; s.authMethod = Ci.nsMsgAuthMethod.passwordCleartext;
+                s.password = "halo-test"; s.prettyName = "Halo Sammel " + name; s.doBiff = false; s.loginAtStartUp = false;
+                s.QueryInterface(Ci.nsIPop3IncomingServer).leaveMessagesOnServer = true;
+                const acc = A.createAccount(); acc.incomingServer = s;
+                return acc.key; };
+              return [neu("A", %d), neu("B", %d)];""" % (a.port, b.port))
+            def run(key):
+                vor = len(a.log), len(b.log)
+                r = m.js(r"""
+                  const { MailServices } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
+                  const server = MailServices.accounts.getAccount("%s").incomingServer;
+                  await bis(() => server.rootFolder.getFolderWithFlags(Ci.nsMsgFolderFlags.Inbox), "Posteingang des POP3-Kontos", 10000);
+                  const hw = w.__mcArchiveWizard(server);
+                  try {
+                    const doc = await until(() => hw.document?.querySelector("body.archive table tr") && hw.document, 8000);
+                    if (!doc) return { open: false };
+                    const knopf = () => doc.querySelector(".buttons .primary .label")?.textContent || "";
+                    doc.querySelector(".buttons .primary").click();
+                    await bis(() => /Done|Fertig/.test(knopf()), "Assistent fertig", 25000);
+                    const row = [...doc.querySelectorAll("table tr")].find(r => /^Inbox/.test(r.cells[0].textContent.trim()));
+                    const ziel = MailServices.accounts.localFoldersServer.rootFolder.getChildNamed(server.prettyName + " (Archive)");
+                    const ids = f => f ? [...f.msgDatabase.enumerateMessages()].map(h => h.messageId.split("@")[0]).sort() : [];
+                    return { open: true, konto: doc.querySelector("select")?.selectedOptions[0]?.textContent,
+                             state: row?.dataset.state || null, num: row?.cells[1].textContent || "", summary: doc.querySelector(".summary")?.textContent || "",
+                             lokal: ids(server.rootFolder.getFolderWithFlags(Ci.nsMsgFolderFlags.Inbox)), archiv: ids(ziel?.subFolders.find(f => f.name == "Inbox")) };
+                  } finally { try { hw.closed || hw.close(); } catch {} }""" % key)
+                r["abrufe"] = [sum(x.upper() == "STAT" for x in s.log[n:]) for s, n in zip((a, b), vor)]
+                return r
+            try:
+                allein = run(keys[0])
+                m.js(r"""
+                  const { MailServices } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
+                  const s = MailServices.accounts.getAccount("%s").incomingServer.QueryInterface(Ci.nsIPop3IncomingServer);
+                  s.deferredToAccount = "%s"; s.deferGetNewMail = true;""" % (keys[1], keys[0]))
+                b.down = True
+                aus = run(keys[0])
+                b.down = False
+                da = run(keys[0])
+                selbst = run(keys[1])
+            finally:
+                m.js(r"""
+                  const { MailServices } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
+                  const A = MailServices.accounts;
+                  for (const key of ["%s", "%s"]) {
+                    const acc = A.getAccount(key), name = acc?.incomingServer?.prettyName;
+                    try { const ziel = A.localFoldersServer.rootFolder.getChildNamed(name + " (Archive)"); ziel && ziel.parent.propagateDelete(ziel, true); } catch {}
+                    try { A.removeAccount(acc, true); } catch {}
+                  }""" % (keys[1], keys[0]))
+            offen = lambda r: (r.get("open") and r.get("state") == "failed" and "✓" not in r["num"] and "server state not confirmed" in r["num"]
+                               and "Archived incompletely" in r["summary"] and "Inbox (server state not confirmed)" in r["summary"])
+            geloescht = [x for x in a.log + b.log if x.upper().startswith("DELE")]
+            ok = (allein.get("open") and allein["konto"] == "Halo Sammel A" and allein["num"] == "1 ✓" and "Archived completely" in allein["summary"]
+                  and allein["archiv"] == ["pop-a-1"] and allein["abrufe"] == [1, 0]
+                  and offen(aus) and aus["lokal"] == ["pop-a-1"] and aus["archiv"] == ["pop-a-1"] and aus["abrufe"][1] == 1
+                  and offen(da) and da["archiv"] == da["lokal"] and len(set(da["archiv"])) == len(da["archiv"])
+                  and offen(selbst) and selbst["konto"] == "Halo Sammel B"
+                  and all(n <= 1 for r in (aus, da, selbst) for n in r["abrufe"]) and not geloescht)
+            return ok, f"allein: {allein} B aus: {aus} B da: {da} B selbst: {selbst} gelöscht: {geloescht}"
+        check("Testkonto: Konto lokal archivieren – POP3-Konto, in das ein anderes Konto seine Mails ablegt: kein „✓“ und „Archived incompletely“, weil Thunderbird den Abruf immer als gelungen meldet; allein bekommt es „✓“; am Server wird nichts gelöscht", archive_pop_shared, results)
+
         def send_error():
             # Server lehnt ab → halo.spaces meldet den Fehler als Dialog mit „Postausgang zeigen“ (statt nur in der
             # Aktivitätsanzeige). Der Dialog selbst unterbräche Marionette – mitgeschnitten wird sein Aufruf. (Unter Windows

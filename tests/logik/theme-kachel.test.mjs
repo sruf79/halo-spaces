@@ -153,3 +153,45 @@ bekannterFehler("Theme-Kachel: Farben auch aus einem Manifest mit Kommentaren", 
   themeTile(k);
   assert.deepEqual(k.querySelector(".mc-theme-blank").style.werte, { "--mc-frame": "#123456" });
 });
+
+// Grenzfälle dazu. Maßstab ist Thunderbirds eigener Leser (stripCommentsFromJSON in Extension.sys.mjs, 162): nur „//“
+// außerhalb von Zeichenketten, bis zum Zeilenvorschub oder Textende; jeder andere „/“ macht das Manifest ungültig
+function farbenAus(text) {
+  const { karte } = aufbau(text);
+  const k = karte();
+  themeTile(k);
+  return k.querySelector(".mc-theme-blank").style.werte;
+}
+const THEME = '"theme": { "colors": { "frame": "#123456" } }', FARBE = { "--mc-frame": "#123456" };
+
+bekannterFehler("Theme-Kachel: Kommentar hinter einem Wert, mit Anführungszeichen darin, und am Textende ohne Zeilenumbruch", () => {
+  assert.deepEqual(farbenAus(`{ "name": "A", // der "Name\n${THEME} } // Ende`), FARBE);
+});
+
+bekannterFehler("Theme-Kachel: Kommentare in einem Manifest mit Windows-Zeilenenden", () => {
+  assert.deepEqual(farbenAus(`// Kopf\r\n{\r\n  // Farben\r\n  ${THEME}\r\n}\r\n`), FARBE);
+});
+
+bekannterFehler("Theme-Kachel: Kommentar hinter einer Adresse, die Adresse selbst bleibt ganz", () => {
+  assert.deepEqual(farbenAus(`{ "homepage_url": "https://example.org/a", // Seite\n${THEME} }`), FARBE);
+});
+
+bekannterFehler("Theme-Kachel: Kommentar hinter einer Zeichenkette, die auf einen Rückstrich endet", () => {
+  assert.deepEqual(farbenAus(`{ "description": "C:\\\\", // Pfad\n${THEME} }`), FARBE);
+});
+
+test("Theme-Kachel: „//“ in Zeichenketten ist kein Kommentar, auch nach maskierten Anführungszeichen und in langen Texten", () => {
+  // der Farbwert selbst enthält „//“: er muss unverändert ankommen
+  for (const wert of ["https://example.org/a//b", 'ein "Zitat" // Rest', "C:\\ // Rest", "//", "/* x */"]) {
+    assert.deepEqual(farbenAus(JSON.stringify({ homepage_url: "https://example.org", theme: { colors: { frame: wert } } })),
+      { "--mc-frame": wert }, wert);
+  }
+  const bild = "data:image/png;base64," + "//Ab".repeat(500000);
+  assert.deepEqual(farbenAus(`{ "icon": "${bild}", ${THEME} }`), FARBE);
+});
+
+test("Theme-Kachel: was auch Thunderbird ablehnt (Blockkommentar, einzelner Schrägstrich, offene Zeichenkette), bleibt neutral", () => {
+  for (const text of [`{ /* Farben */ ${THEME} }`, `{ / ${THEME} }`, `{ ${THEME}, "name": "A // b }`]) {
+    assert.deepEqual(farbenAus(text), {}, text);
+  }
+});

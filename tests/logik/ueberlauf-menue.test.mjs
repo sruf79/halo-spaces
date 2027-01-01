@@ -105,7 +105,7 @@ test("Knopf „»“: genau einer, direkt vor dem Suchfeld; nach Umbau der Leist
   const h = leiste();
   h.rechne(400);
   const p = h.pfeil();
-  assert.equal(p.nextElementSibling, h.suche);
+  assert.ok(p.nextElementSibling === h.suche);
   p.onTabSwitched();
   p.onTabClosing();
   // Thunderbird blendet beim Wechsel fremde Einträge mit hidden aus, „Anpassen“ stellt die Einträge um
@@ -121,7 +121,7 @@ test("Knopf „»“: genau einer, direkt vor dem Suchfeld; nach Umbau der Leist
   h.suche.hidden = true;
   h.content.append(h.eintrag("fremd"));
   h.rechne(300);
-  assert.equal(h.pfeil().nextElementSibling, h.suche);
+  assert.ok(h.pfeil().nextElementSibling === h.suche);
   h.pfeil().remove();
   h.rechne(300);
   assert.equal(h.content.children.at(-1).id, OV);
@@ -167,7 +167,8 @@ test("Menü „»“: ein Knopf mit eigenem Menü öffnet es nach dem Schließen
   menu.children[0].feuere("command");
   assert.deepEqual(auf, []);
   h.w.weiter(0);
-  assert.deepEqual(auf, [[p, "after_end"]]);
+  assert.deepEqual(auf.map(([, wo]) => wo), ["after_end"]);
+  assert.ok(auf[0][0] === p);
   const unter = el(h.d, "menupopup");
   menu.append(unter);
   unter.feuere("popuphiding");

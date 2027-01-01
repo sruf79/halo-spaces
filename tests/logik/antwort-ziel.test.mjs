@@ -391,7 +391,7 @@ test("Kontaktauswahl: jede Zeile bekommt ihren eigenen Empfänger – Bcc landet
     // der Cursor steht noch in einer anderen Zeile: maßgeblich bleibt das angeklickte ⊕
     k.zeile("To").querySelector("input").focus();
     k.namen()[n].feuere("click");
-    assert.equal(k.doc.activeElement, k.zeile(art).querySelector("input"), art);
+    assert.ok(k.doc.activeElement === k.zeile(art).querySelector("input"), art);
   }
   assert.deepEqual(k.gesetzt, [["addressRowBcc", "anna@x.invalid"], ["addressRowReply", "ben@x.invalid"], ["addressRowCc", "ben@x.invalid"],
     ["addressRowTo", "anna@x.invalid"]]);

@@ -130,7 +130,7 @@ test("Platz genug: nichts weicht, „»“ steht ausgeblendet direkt vor dem Suc
   x.druecke(99);
   assert.deepEqual(x.weg(), []);
   assert.ok(x.ov().hasAttribute("mc-squeezed"));
-  assert.equal(x.ov().nextElementSibling, x.suche());
+  assert.ok(x.ov().nextElementSibling === x.suche());
   assert.equal(x.inhalt.hasAttribute("mc-search-lupe"), false);
   const knopf = x.ov().children[0];
   assert.deepEqual([knopf.getAttribute("aria-haspopup"), knopf.getAttribute("aria-label")], ["menu", "More"]);
@@ -168,7 +168,7 @@ test("Wieder Platz: alles kommt zurück, Suchfeld frei, kein zweiter Überlauf-K
   assert.deepEqual(x.weg(), []);
   assert.equal(x.suche().style.getPropertyValue("--mc-search-lock"), "");
   assert.equal(x.inhalt.children.filter(e => e.id == OV).length, 1);
-  assert.equal(x.ov(), vorher);
+  assert.ok(x.ov() === vorher);
   assert.equal(x.inhalt.children.some(e => e.hasAttribute("mc-skip-focus")), false);
 });
 
@@ -207,7 +207,7 @@ test("Nur feste Knöpfe: nichts kann weichen, dann auch kein „»“; ohne Such
   assert.ok(x.ov().hasAttribute("mc-squeezed"));
   const y = leiste(["spacer", "get-messages", "reply"]);
   y.druecke(0);
-  assert.equal(y.inhalt.children.at(-1), y.ov());
+  assert.ok(y.inhalt.children.at(-1) === y.ov());
   assert.deepEqual(y.weg(), ["reply"]);
 });
 
@@ -217,7 +217,7 @@ test("Thunderbird baut die Leiste um: „»“ rückt wieder vor das Suchfeld un
   x.ov().hidden = true;
   x.inhalt.append(x.ov());
   x.druecke(99);
-  assert.equal(x.ov().nextElementSibling, x.suche());
+  assert.ok(x.ov().nextElementSibling === x.suche());
   assert.equal(x.ov().hidden, false);
 });
 
@@ -226,7 +226,7 @@ test("Bereich ohne Symbolleiste: nichts zu tun", () => {
   x.inhalt.remove();
   x.druecke(0);
   x.innen("removeOverflowButton")(x.doc);
-  assert.equal(x.ov(), null);
+  assert.ok(x.ov() === null);
 });
 
 test("Wie viel dem Suchfeld fehlt: gemessen am Feld, ohne Feld oder ausgeblendet nichts", () => {
@@ -264,7 +264,9 @@ test("Menü „»“: alle gewichenen Knöpfe in der Reihenfolge der Leiste mit 
   assert.deepEqual(x.eintraege(), ["archive", "delete", "move-to"]);
   assert.deepEqual(x.m.children.map(e => e.getAttribute("label")), ["Name archive", "Name delete", "Name move-to"]);
   assert.deepEqual(x.m.children.map(e => e.getAttribute("disabled")), ["true", null, null]);
-  assert.deepEqual(x.geoeffnet, [["mcToolbarOverflowMenu", x.ov().children[0], "after_end"]]);
+  assert.equal(x.geoeffnet.length, 1);
+  assert.deepEqual(x.geoeffnet[0].map((v, i) => (i == 1 ? "Knoten" : v)), ["mcToolbarOverflowMenu", "Knoten", "after_end"]);
+  assert.ok(x.geoeffnet[0][1] === x.ov().children[0]);
 });
 
 test("Menü „»“: fragt den Zustand vor dem Zeigen ab; ohne Namen gelten aria-label, Titel, Kennung; Symbol aus der Leiste", () => {
@@ -303,7 +305,8 @@ test("Menü „»“: Eintrag drückt den Knopf; Knopf mit eigenem Menü öffnet
   assert.deepEqual(geklickt, ["delete"]);
   assert.equal(x.geoeffnet.length, 1);
   x.spaeter.shift()();
-  assert.deepEqual(x.geoeffnet[1], ["verschieben", x.ov().children[0], "after_end"]);
+  assert.deepEqual(x.geoeffnet[1].map((v, i) => (i == 1 ? "Knoten" : v)), ["verschieben", "Knoten", "after_end"]);
+  assert.ok(x.geoeffnet[1][1] === x.ov().children[0]);
 });
 
 test("Menü „»“: Schließen löst den Knopf und entfernt das Menü, ein Untermenü nicht; erneutes Öffnen lässt nur eines", () => {
@@ -319,7 +322,7 @@ test("Menü „»“: Schließen löst den Knopf und entfernt das Menü, ein Unt
   m.feuere("popuphiding");
   m.feuere("popuphidden");
   assert.equal(knopf.hasAttribute("open"), false);
-  assert.equal(x.doc.getElementById("mcToolbarOverflowMenu"), null);
+  assert.ok(x.doc.getElementById("mcToolbarOverflowMenu") === null);
 });
 
 test("Abschalten: Knopf, Menü, Marken, Lupe und Lauscher sind weg", () => {

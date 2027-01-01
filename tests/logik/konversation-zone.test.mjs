@@ -177,7 +177,7 @@ test("Konversation: Ansage mit Absender und Datum in einer einzigen unsichtbaren
   const c = conv({ box, win });
   const karte = hdr => Object.assign(el(d, "div.mc-conv-card"), { __mcHdr: hdr });
   c.announce(karte(null));
-  assert.equal(box.querySelector(".mc-conv-say"), null);
+  assert.ok(box.querySelector(".mc-conv-say") === null);
   c.announce(karte({ mime2DecodedAuthor: "Anna Beispiel", author: "=?x?=", date: new Date(2027, 0, 1, 9, 5).getTime() * 1000 }));
   const say = box.querySelector(".mc-conv-say");
   assert.match(say.textContent, /^Anna Beispiel, Jan 1, 2027, 9:05\sAM$/);

@@ -90,10 +90,10 @@ test("Begrüßung: Blättern setzt Seite, Punkte, Knopftexte und Fokus; am Ende 
   const lage = () => [b.root.dataset.page, b.doc.querySelectorAll(".page").map(p => (p.inert ? "-" : "x")).join(""),
     b.doc.querySelectorAll(".dots i").map(d => (d.classList.contains("on") ? "x" : "-")).join(""), b.$("primary").textContent, b.$("secondary").textContent];
   assert.deepEqual(lage(), ["0", "x---", "x---", "Continue", "Skip"]);
-  assert.equal(b.doc.activeElement, b.$("primary"));
+  assert.ok(b.doc.activeElement === b.$("primary"));
   await b.weiter();
   assert.deepEqual(lage(), ["1", "-x--", "-x--", "Continue", "Back"]);
-  assert.equal(b.doc.activeElement, b.zeile("weather", "off"));
+  assert.ok(b.doc.activeElement === b.zeile("weather", "off"));
   await b.weiter(2);
   assert.deepEqual(lage(), ["3", "---x", "---x", "Done", "Back"]);
   await b.klick(b.$("secondary"));
@@ -136,7 +136,7 @@ test("Begrüßung: Pfeile und Leertaste wählen in der Gruppe, eine Tab-Station,
   assert.equal(b.wahl("glow"), "no");
   assert.equal(b.$("page-glow").dataset.glow, "no");
   assert.deepEqual(b.$("glow-group").querySelectorAll(".row").map(r => r.tabIndex), [-1, 0]);
-  assert.equal(b.doc.activeElement, b.zeile("glow", "no"));
+  assert.ok(b.doc.activeElement === b.zeile("glow", "no"));
   await b.taste(b.zeile("glow", "no"), "ArrowDown");
   await b.taste(b.zeile("glow", "no"), " ");
   assert.deepEqual(b.ruf, [["farben", false], ["farben", true], ["farben", false]]);
@@ -174,7 +174,7 @@ test("Begrüßung: eine Stadt wird mit „Continue“ übernommen; ungültig ble
   await b.weiter();
   await b.klick(b.zeile("weather", "city"));
   const feld = b.$("city-input"), unter = b.doc.querySelector("#page-weather [data-sub]");
-  assert.equal(b.doc.activeElement, feld);
+  assert.ok(b.doc.activeElement === feld);
   feld.value = "Nirgends";
   await b.weiter();
   assert.deepEqual([b.root.dataset.page, unter.textContent, unter.classList.contains("bad")], ["1", "No place found", true]);
@@ -203,11 +203,11 @@ test("Begrüßung: Ortsvorschläge mit Maus und Tastatur, Escape schließt zuers
   await b.tippe(feld, "Wi");
   assert.deepEqual([b.ruf, liste.hidden, liste.childElementCount], [[["suche", "Wi"]], false, 2]);
   await b.taste(feld, "ArrowDown");
-  assert.equal(b.doc.activeElement, liste.children[0]);
+  assert.ok(b.doc.activeElement === liste.children[0]);
   await b.taste(liste.children[0], "ArrowDown");
-  assert.equal(b.doc.activeElement, liste.children[1]);
+  assert.ok(b.doc.activeElement === liste.children[1]);
   await b.taste(liste.children[0], "ArrowUp");
-  assert.equal(b.doc.activeElement, feld);
+  assert.ok(b.doc.activeElement === feld);
   await b.taste(feld, "Escape");
   assert.deepEqual([liste.hidden, b.hw.closed], [true, false]);
   await b.tippe(feld, "Wien");
@@ -236,7 +236,8 @@ test("Begrüßung: fünfter Bereich wirkt sofort; eine Website erst mit gültige
   assert.deepEqual(b.ruf, [["fuenfter", "none", ""]]);
   await b.klick(b.zeile("fifth", "web"));
   const feld = b.$("web-input");
-  assert.deepEqual([b.ruf.length, feld.hidden, b.doc.activeElement], [1, false, feld]);
+  assert.deepEqual([b.ruf.length, feld.hidden], [1, false]);
+  assert.ok(b.doc.activeElement === feld);
   feld.value = "unsinn";
   await b.weiter();
   assert.deepEqual([b.root.dataset.page, b.$("fifth-sub").textContent], ["2", "Not a valid web address"]);

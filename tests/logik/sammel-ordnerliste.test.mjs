@@ -315,7 +315,7 @@ test("Ordnerliste: Pfeil rechts und links gehen auf Thunderbirds Ziel, ausgeblen
   assert.equal(taste("ArrowRight").prevented, true);
   assert.equal(taste("ArrowLeft").stopped, true);
   assert.deepEqual(rufe, [true, false]);
-  assert.deepEqual(o.auswahl, [b, b]);
+  assert.ok(o.auswahl.length === 2 && o.auswahl[0] === b && o.auswahl[1] === b);
   ziel = null;
   assert.equal(taste("ArrowRight").prevented, true);
   ziel = undefined;
@@ -336,7 +336,7 @@ test("Ordnerliste: Abschnitte klappen per Klick und Taste, Zustand in der Einste
   o.context.keyStationPress = (_, __, fn) => fn();
   o.bauen();
   const tw = tags.querySelector(".mc-mode-twisty");
-  assert.equal(alle.querySelector(".mc-mode-twisty"), null);
+  assert.ok(alle.querySelector(".mc-mode-twisty") === null);
   assert.equal(tw.getAttribute("role"), "button");
   assert.match(tw.getAttribute("aria-label"), /^Schlagwörter: /);
   assert.equal(tw.getAttribute("aria-expanded"), "true");
@@ -404,13 +404,13 @@ test("Ordnerliste: ohne gruppierte Ordner eigener Abschnitt „Favoriten“ oben
   o.tree.prepend(smart);
   o.beob[0].fn([{ target: o.tree, type: "childList", addedNodes: [], removedNodes: [] }]);
   o.bilder.shift()();
-  assert.equal(o.tree.querySelector('li[data-mode="mc-fav"]'), null);
+  assert.ok(o.tree.querySelector('li[data-mode="mc-fav"]') === null);
   assert.equal(o.tree.querySelectorAll("li[data-mc-starred]").length, 1);
   assert.ok(smart.contains(zeile(o, "data-mc-starred")));
   const ohne = liste({ lokal: false });
   ohne.tree.append(ohne.abschnitt("all", ""));
   ohne.bauen();
-  assert.equal(ohne.tree.querySelector('li[data-mode="mc-fav"]'), null);
+  assert.ok(ohne.tree.querySelector('li[data-mode="mc-fav"]') === null);
 });
 
 test("Ordnerliste: gewählte Zeile hält den eigenen Abschnitt, bis eine andere gewählt ist", () => {
@@ -425,7 +425,7 @@ test("Ordnerliste: gewählte Zeile hält den eigenen Abschnitt, bis eine andere 
   zeile(o, "data-mc-starred").className = "";
   o.tree.fire("select");
   o.laufen(0);
-  assert.equal(o.tree.querySelector('li[data-mode="mc-fav"]'), null);
+  assert.ok(o.tree.querySelector('li[data-mode="mc-fav"]') === null);
 });
 
 test("Ordnerliste: Zeilenklasse noch nicht geladen – warten; wirft das Anlegen, einmal nach 0,5 s erneut", () => {
@@ -434,7 +434,7 @@ test("Ordnerliste: Zeilenklasse noch nicht geladen – warten; wirft das Anlegen
   let da = false;
   o.win.customElements.get = () => da;
   o.bauen();
-  assert.equal(zeile(o, "data-mc-starred"), null);
+  assert.ok(zeile(o, "data-mc-starred") === null);
   assert.ok(o.wartet.length >= 1);
   da = true;
   o.wartet.forEach(fn => fn());
@@ -444,7 +444,7 @@ test("Ordnerliste: Zeilenklasse noch nicht geladen – warten; wirft das Anlegen
   let kaputt = true;
   p.erzeugen(() => { if (kaputt) { throw new Error("noch nicht fertig"); } });
   p.bauen();
-  assert.equal(zeile(p, "data-mc-starred"), null);
+  assert.ok(zeile(p, "data-mc-starred") === null);
   kaputt = false;
   p.laufen(500);
   assert.ok(zeile(p, "data-mc-starred"));
@@ -525,9 +525,9 @@ test("Ordnerliste: Abschalten nimmt Zeilen, Dreiecke, Pfeile und verwaiste Sucho
   o.bauen();
   alle.setAttribute("mc-collapsed", "");
   o.restorer[0]();
-  assert.equal(o.tree.querySelector("li[data-mc-starred], li[data-mc-scheduled], li[data-mc-outbox]"), null);
-  assert.equal(o.tree.querySelector(".mc-warn"), null);
-  assert.equal(o.tree.querySelector(".mc-mode-twisty"), null);
+  assert.ok(o.tree.querySelector("li[data-mc-starred], li[data-mc-scheduled], li[data-mc-outbox]") === null);
+  assert.ok(o.tree.querySelector(".mc-warn") === null);
+  assert.ok(o.tree.querySelector(".mc-mode-twisty") === null);
   assert.equal(konto.hasAttribute("mc-warn"), false);
   assert.equal(konto.hasAttribute("aria-description"), false);
   assert.equal(alle.hasAttribute("mc-collapsed"), false);
@@ -555,10 +555,10 @@ test("Ordnerliste ziehen: nur Konten unter „Alle Ordner“, am Kopf beginnt, d
   const smart = o.reihe("Smart", { konto: "imap", serverKey: "k2" });
   o.tree.append(o.abschnitt("smart", "", smart), o.abschnitt("all", "", konto, lokal));
   o.bauen();
-  assert.equal(zug.tree, o.tree);
-  assert.equal(zug.rowOf(konto, true), konto);
+  assert.ok(zug.tree === o.tree);
+  assert.ok(zug.rowOf(konto, true) === konto);
   assert.equal(zug.rowOf(unter, true), null);
-  assert.equal(zug.rowOf(unter.querySelector(".name"), false), konto);
+  assert.ok(zug.rowOf(unter.querySelector(".name"), false) === konto);
   assert.equal(zug.rowOf(smart, true), null);
   assert.equal(zug.keyOf(konto), "account-k1");
   assert.equal(zug.keyOf(lokal), null);
@@ -624,8 +624,8 @@ test("Ordnerliste: die Auswahl findet die Zeilen der Favoriten; Thunderbirds Met
   o.bauen();
   assert.deepEqual([...pane.activeModes], ["all"]);
   const stern = zeile(o, "data-mc-starred");
-  assert.equal(pane.getRowForFolder("x://stern"), stern);
-  assert.equal(pane.getRowForFolder({ URI: "x://stern" }), stern);
+  assert.ok(pane.getRowForFolder("x://stern") === stern);
+  assert.ok(pane.getRowForFolder({ URI: "x://stern" }) === stern);
   assert.equal(pane.getRowForFolder("x://stern", "all"), "thunderbird");
   assert.equal(pane.getRowForFolder("x://anders"), "thunderbird");
   stern.setAttribute("data-mc-hide", "");
@@ -677,8 +677,8 @@ test("Ordnerliste: Abschalten nimmt den Tooltip „fast voll“ und den eigenen 
   o.restorer[0]();
   assert.equal(konto.querySelector(":scope > .container").hasAttribute("title"), false);
   assert.equal(konto.hasAttribute("mc-quota-hint"), false);
-  assert.equal(o.tree.querySelector('li[data-mode="mc-fav"]'), null);
+  assert.ok(o.tree.querySelector('li[data-mode="mc-fav"]') === null);
   o.bilder.shift()();
-  assert.equal(o.tree.querySelector('li[data-mode="mc-fav"]'), null);
+  assert.ok(o.tree.querySelector('li[data-mode="mc-fav"]') === null);
   assert.equal(o.tree.__mcApplyCount, undefined);
 });

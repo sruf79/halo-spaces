@@ -28,14 +28,14 @@ test("Kalender-Suche: nimmt sich der gewählte Termin den Fokus oder geht er ver
   S.keepFocus(win, a);
   termin.focus();
   weiter(30);
-  assert.equal(d.activeElement, a);
+  assert.ok(d.activeElement === a);
   weiter(600); // verspätet nach dem Wechsel der Woche
   d.activeElement = null;
   weiter(30);
-  assert.equal(d.activeElement, a);
+  assert.ok(d.activeElement === a);
   d.body.focus();
   weiter(30);
-  assert.equal(d.activeElement, a);
+  assert.ok(d.activeElement === a);
 });
 
 test("Kalender-Suche: in ein anderes Feld gewechselt bleibt der Fokus dort; nach 1,5 s ist Schluss", () => {
@@ -43,11 +43,11 @@ test("Kalender-Suche: in ein anderes Feld gewechselt bleibt der Fokus dort; nach
   S.keepFocus(win, a);
   feld.focus();
   weiter(90);
-  assert.equal(d.activeElement, feld);
+  assert.ok(d.activeElement === feld);
   weiter(1500);
   termin.focus();
   weiter(60);
-  assert.equal(d.activeElement, termin);
+  assert.ok(d.activeElement === termin);
   assert.deepEqual([win.wartend().length, win.zahlHoerer("mousedown")], [0, 0]);
 });
 
@@ -58,7 +58,7 @@ test("Kalender-Suche: Mausklick, andere Zeile gewählt oder Zeile weg beendet da
     ende(x);
     x.termin.focus();
     x.weiter(60);
-    assert.equal(x.d.activeElement, x.termin);
+    assert.ok(x.d.activeElement === x.termin);
     assert.deepEqual([x.win.wartend().length, x.win.zahlHoerer("mousedown")], [0, 0]);
   }
 });
@@ -71,6 +71,6 @@ test("Kalender-Suche: schnell weitergeblättert hält nur die zuletzt gewählte 
   S.keepFocus(win, b);
   termin.focus();
   weiter(30);
-  assert.equal(d.activeElement, b);
+  assert.ok(d.activeElement === b);
   assert.equal(win.wartend().length, 1);
 });

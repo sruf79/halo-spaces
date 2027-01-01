@@ -933,13 +933,13 @@ test("Warndreieck-Popover: je Dokument eines, mit Zeile und Knöpfen; erneutes �
   const w = warnfenster({ inhalt: { zeile: "Keine Verbindung", text: "Zeitüberschreitung", knoepfe: ["nochmal", "einstellungen"] } });
   const panel = w.oeffne(w.btn, false);
   assert.equal(panel.state, "open");
-  assert.equal(panel.auf[0], w.btn);
+  assert.ok(panel.auf[0] === w.btn);
   assert.equal(panel.querySelector(".mc-warn-line").textContent, "Keine Verbindung");
   assert.equal(panel.querySelector(".mc-warn-detail").hidden, false);
   const knoepfe = panel.querySelector(".mc-warn-buttons").kinder;
   assert.deepEqual(roh(knoepfe.map(b => [b.dataset.what, b.textContent])), [["nochmal", "Try Again"], ["einstellungen", "Account Settings…"]]);
-  assert.equal(w.oeffne(w.btn, false), panel);
-  assert.equal(panel.querySelector(".mc-warn-buttons").kinder[0], knoepfe[0]);
+  assert.ok(w.oeffne(w.btn, false) === panel);
+  assert.ok(panel.querySelector(".mc-warn-buttons").kinder[0] === knoepfe[0]);
   assert.equal(w.root.kinder.length, 1);
 });
 
@@ -1313,7 +1313,7 @@ test("Kopfmenü: Tabelle/Karten, „Ausblenden“ und Trennlinien weg; alte „K
   ich.hookViewChoice(doc);
   const versteckt = () => [...ids.slice(0, 4).map(id => doc.getElementById(id).hidden), hide.hidden];
   assert.deepEqual(versteckt(), [true, true, true, true, true]);
-  assert.equal(doc.getElementById("mcContactPhoto"), null);
+  assert.ok(doc.getElementById("mcContactPhoto") === null);
   assert.equal(aufraeumen.length, 1);
   aufraeumen[0]();
   assert.deepEqual(versteckt(), [false, false, false, false, false]);
@@ -1397,7 +1397,7 @@ test("Sortiermenü: Aufräumen stellt Folge, Namen und Sichtbarkeit her, auch be
   s.popup.remove();
   s.aufraeumen.forEach(fn => fn());
   assert.equal(s.popup.zu, true);
-  assert.equal(s.popup.parentNode, s.home);
+  assert.ok(s.popup.parentNode === s.home);
   assert.deepEqual(s.popup.children.map(c => c.id), s.vorher);
   assert.equal(s.el(s.byKey("Extra")).hidden, false);
   assert.equal(s.el("threadPaneSortThreaded").getAttribute("label"), "Threaded");

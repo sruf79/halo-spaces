@@ -235,7 +235,7 @@ test("Einladung: Markup im Namen bleibt Text, eine zweite Adresse hinter der ers
   doc.body.append(el(doc, "table.invitation-table", {}, ...namen.map(n => el(doc, "div.attendee-label", {}, n))));
   win.document.body.append(Object.assign(el(win.document, "browser#messagepane"), { contentDocument: doc }));
   vm.runInContext("decorateInvitation", context)(win);
-  assert.equal(doc.querySelector("img"), null);
+  assert.ok(doc.querySelector("img") === null);
   assert.equal(namen[1].querySelector(".mc-inv-mail").textContent, "chef@firma.example");
   for (const n of namen) {
     assert.match(n.textContent, /<x@boese\.invalid>/);

@@ -583,11 +583,11 @@ test("Abschnitt: gewählte Zeile folgt dem Bereich, gleicher Stand baut nicht ne
   a.lauf();
   const vorher = a.zeilen()[0];
   a.lauf();
-  assert.equal(a.zeilen()[0], vorher);
+  assert.ok(a.zeilen()[0] === vorher);
   a.m.searchScopeKey = "account:a1";
   a.doc.activeElement = vorher;
   a.lauf();
-  assert.notEqual(a.zeilen()[0], vorher);
+  assert.ok(a.zeilen()[0] !== vorher);
   assert.deepEqual(a.zeilen().map(l => l.hasAttribute("mc-current")), [false, true, false]);
   assert.equal(a.zeilen()[1].fokus, 1);
   a.m.searchAllMailboxes = true;
@@ -604,7 +604,7 @@ test("Abschnitt: rutscht nach oben zurück und verschwindet ohne Suche", () => {
   const fremd = knoten("li");
   a.tree.prepend(fremd);
   a.lauf();
-  assert.equal(a.tree.children[0], section);
+  assert.ok(a.tree.children[0] === section);
   a.zustand.suche = false;
   a.lauf();
   assert.deepEqual(a.tree.children, [fremd]);

@@ -61,7 +61,7 @@ test("Darstellung: ein zweiter Aufruf folgt nur der Sichtbarkeit; Abbau und gesc
   assert.equal(s.doc.getElementById("mcAppearanceGroup").hidden, true);
   s.restorers.forEach(f => f());
   assert.equal(s.lauscher.size, 0);
-  assert.equal(s.doc.getElementById("mcAppearanceGroup"), null);
+  assert.ok(s.doc.getElementById("mcAppearanceGroup") === null);
   const t = await darstellung();
   t.cw.rufe({ type: "unload" }, false);
   assert.equal(t.lauscher.size, 0);

@@ -180,7 +180,7 @@ test("Website nach dem Neustart: passt der wiederhergestellte Tab nicht mehr zur
   m.onTabRestored(alt, { url: A });
   m.onTabRestored(neu, { url: B });
   h.w.weiter(0);
-  assert.deepEqual(h.tm.tabInfo, [h.mail, neu]);
+  assert.ok(h.tm.tabInfo.length === 2 && h.tm.tabInfo[0] === h.mail && h.tm.tabInfo[1] === neu);
   assert.equal(m.onTabPersist(neu).url, B);
 });
 

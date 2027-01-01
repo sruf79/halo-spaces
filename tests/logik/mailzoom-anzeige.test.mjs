@@ -57,7 +57,7 @@ test("Zoom: Weiterzoomen ändert nur die Zahl und verlängert die Zeit; vorgeles
   top.weiter(900);
   showMailZoom(mp, 1.2);
   top.weiter(900);
-  assert.equal(info(), erste);
+  assert.ok(info() === erste);
   assert.equal(erste.hasAttribute("mc-show"), true);
   assert.equal(live.textContent, "");
   top.weiter(100);

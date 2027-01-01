@@ -108,7 +108,7 @@ test("Kalender-Dreieck: Klick öffnet nur das Popover, „Aktualisieren“ lädt
   const down = k.list.fire("mousedown", { target: k.img, button: 0 });
   assert.deepEqual([down.prevented, down.stopped, !!k.panel()], [true, true, false]);
   k.list.fire("click", { target: k.img, button: 2 });
-  assert.equal(k.panel(), undefined);
+  assert.ok(k.panel() === undefined);
   k.list.fire("click", { target: k.img, button: 0 });
   const panel = k.panel();
   assert.equal(panel.state, "open");
@@ -624,7 +624,7 @@ test("Kalender-Dreieck: dasselbe Popover wieder, Fokus nur nach Tastatur, ohne F
   panel.state = "closed";
   k.list.fire("click", { target: k.img, button: 0 });
   assert.equal(k.popupset.children.length, 1);
-  assert.equal(k.panel(), panel);
+  assert.ok(k.panel() === panel);
   assert.equal(panel.offen.length, 2);
   // Fehler behoben: „Show Problem“ öffnet nichts mehr
   panel.state = "closed";

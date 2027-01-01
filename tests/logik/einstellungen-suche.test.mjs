@@ -52,7 +52,7 @@ test("Suche: jede Option steht genau einmal als Zeile da, mit Abschnitt, Name, E
       .concat(z.querySelector(".mc-halo-found-hint").getAttribute("searchkeywords") || ""));
     assert.equal(JSON.stringify(ist), JSON.stringify(soll), os); // (Listen aus zwei Kontexten)
     for (const z of s.treffer()) {
-      assert.equal(z.parentNode, s.deck, "die Suche liest nur direkte Kinder der Seiten");
+      assert.ok(z.parentNode === s.deck, "die Suche liest nur direkte Kinder der Seiten");
       assert.equal(z.hidden, true);
       assert.equal(z.getAttribute("data-category"), "paneMcHaloSearch");
       assert.equal(z.hasAttribute("data-hidden-from-search"), false);
@@ -64,7 +64,7 @@ test("Suche: was es in diesem Thunderbird nicht gibt, wird nicht gefunden; die l
   const name = "Dark backgrounds for messages";
   assert.ok(seite().zeile(name));
   const s = seite({ darkReader: false });
-  assert.equal(s.zeile(name), undefined);
+  assert.ok(s.zeile(name) === undefined);
   assert.equal(s.deck.querySelectorAll(".mc-embed-pane").every(b => b.getAttribute("data-hidden-from-search") == "true"), true);
 });
 
@@ -76,7 +76,7 @@ test("Suche: Reste einer älteren Fassung und ein zweiter Aufruf ergeben keine d
   assert.equal(s.treffer().length, zahl);
   s.restorers.forEach(f => f());
   assert.equal(s.deck.children.length, 0);
-  assert.equal(s.categories.querySelector(".mc-embed-cat"), null);
+  assert.ok(s.categories.querySelector(".mc-embed-cat") === null);
   assert.equal(s.cw.gotoPref, s.original);
 });
 

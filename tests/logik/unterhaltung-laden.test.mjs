@@ -273,7 +273,7 @@ test("renderStack: oberste Mail als Karte, dahinter höchstens drei Blätter; ni
     c.thread = true;
     c.renderStack({ messageId: "m" }, anzahl);
     const [box] = c.pane.kinder;
-    assert.equal(c.box, box);
+    assert.ok(c.box === box);
     assert.equal(box.className, "mc-stack");
     const [pile] = box.children;
     assert.deepEqual(pile.children.slice(0, -1).map(s => Number(s.dataset.n)), blaetter);

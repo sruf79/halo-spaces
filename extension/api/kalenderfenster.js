@@ -161,6 +161,27 @@ function quickPriority(prio) {
   return p < 1 || p > 9 ? "0" : p < 5 ? "1" : p == 5 ? "5" : "9";
 }
 
+// abgelehnte Aufgabe aus der Zeile „New Task“ im Schnellfenster (from.literal): Titel wie getippt, keine
+// Zeiterkennung; Fälligkeit, Priorität und Merkmale der Liste (keep) übernehmen. Sonst false: Titel normal auswerten
+function quickRestoreText(panel, f, root, from, dateValue) {
+  if (!from.literal) {
+    return false;
+  }
+  panel.__mcParsed = null;
+  // (keine Zeiterkennung mehr in diesem Fenster: sie nähme beim Weitertippen die übernommene Fälligkeit wieder weg)
+  panel.__mcManualTime = true;
+  panel.__mcKeep = from.keep || null;
+  // übernommene Priorität (Thunderbird: 1–4 hoch, 5 mittel, 6–9 niedrig) steht im Feld und lässt sich ändern
+  f.priority.value = quickPriority(from.keep?.priority);
+  if (from.keep?.due) {
+    f.hasDue.checked = true;
+    root.toggleAttribute("data-due", true);
+    f.dueDate.value = dateValue(from.keep.due);
+    f.dueTime.value = "";
+  }
+  return true;
+}
+
 // (N19) fremde Zone: Stunde und Minute wörtlich aus dem Zeitfeld – der Weg über das Date des Rechners
 // verschiebt Uhrzeiten, die es dort wegen der Zeitumstellung nicht gibt
 function quickWallTime(dt, value, use) {
@@ -645,20 +666,7 @@ class EnhancerKalender {
           from.attributes.forEach(a => root.toggleAttribute(a, true));
           panel.__mcSetLastStart(when(f.startDate, f.startTime));
           updateSummary();
-        } else if (from.literal) {
-          // abgelehnte Aufgabe aus der Zeile „New Task“: Titel wie getippt, keine Zeiterkennung
-          panel.__mcParsed = null;
-          // (keine Zeiterkennung mehr in diesem Fenster: sie nähme beim Weitertippen die übernommene Fälligkeit wieder weg)
-          panel.__mcManualTime = true;
-          panel.__mcKeep = from.keep || null;
-          // übernommene Priorität (Thunderbird: 1–4 hoch, 5 mittel, 6–9 niedrig) steht im Feld und lässt sich ändern
-          f.priority.value = quickPriority(from.keep?.priority);
-          if (from.keep?.due) {
-            f.hasDue.checked = true;
-            root.toggleAttribute("data-due", true);
-            f.dueDate.value = dateValue(from.keep.due);
-            f.dueTime.value = "";
-          }
+        } else if (quickRestoreText(panel, f, root, from, dateValue)) {
           updateSummary();
         } else {
           panel.__mcApplyNatural();

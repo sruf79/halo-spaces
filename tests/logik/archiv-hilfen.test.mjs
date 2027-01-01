@@ -91,7 +91,8 @@ test("Archiv: noch ausstehende Kopien zählen nur für ihren Ordner, der Hinweis
 
 // Kontakte und Termine kopieren: Quelle und Ziel im Speicher
 function extras(art, quelle, ziel) {
-  const { ArchiveAccount: A } = lade();
+  const { ArchiveAccount: A, context } = lade();
+  context.ChromeUtils.importESModule = () => ({ cal: { item: { compareContent: (a, b) => a.id == b.id } } });
   A.extras = () => [{ kind: art, source: quelle, URI: "x", name: "Quelle" }];
   A.targetBook = A.targetCalendar = () => ziel;
   A.events = async k => k.eintraege;
@@ -101,7 +102,8 @@ function extras(art, quelle, ziel) {
     return job;
   };
 }
-const termin = id => ({ id, clone: () => ({ id }) });
+const termin = id => ({ id, properties: [], clone: () => termin(id) });
+const karte = UID => ({ UID, toVCard: () => `UID:${UID}\r\nFN:${UID}\r\n` });
 const termine = (ids, kaputt = null) => ({ eintraege: ids.map(termin), async addItem(i) {
   if (i.id == kaputt) {
     throw new Error("nicht speicherbar");
@@ -117,8 +119,14 @@ test("Archiv: Kontakte und Termine – nur Neues, danach „✓“; ein zweiter 
   const zweiter = await lauf();
   eq([zweiter.events, zweiter.results[0].ok], [0, true]);
   const buch = { childCards: [], addCard(c) { this.childCards.push(c); } };
-  const kontakte = await extras("contacts", { childCards: [{ UID: "1" }, { UID: "2" }, { UID: "l", isMailList: true }] }, buch)();
+  const kontakte = await extras("contacts", { childCards: [karte("1"), karte("2")] }, buch)();
   eq([kontakte.contacts, kontakte.results[0].ok, buch.childCards.map(c => c.UID)], [2, true, ["1", "2"]]);
+});
+
+bekannterFehler("Archiv: eine Verteilerliste wird nicht kopiert und zählt nicht als Kontakt, das Buch bekommt dann aber kein „✓“", async () => {
+  const buch = { childCards: [], addCard(c) { this.childCards.push(c); } };
+  const job = await extras("contacts", { childCards: [karte("1"), { UID: "l", isMailList: true }] }, buch)();
+  eq([job.contacts, job.results[0].ok, job.results[0].reason, buch.childCards.map(c => c.UID)], [1, false, "missing", ["1"]]);
 });
 
 test("Archiv: lässt sich ein Termin nicht speichern, bekommt der Kalender kein „✓“", async () => {

@@ -214,6 +214,7 @@ bekannterFehler("PST-Import: „Anhalten“ wirkt auch, wenn Thunderbird das End
 });
 
 // Kontakte eines Kontos ins lokale Archivbuch
+const karte = (UID, phone = "1") => ({ UID, phone, toVCard: () => `UID:${UID}\r\nTEL:${phone}\r\n` });
 async function archivKontakte(quelle, ziel) {
   const { ArchiveAccount: A } = lade();
   A.extras = () => [{ kind: "contacts", source: { childCards: quelle }, URI: "x", name: "Quelle" }];
@@ -230,14 +231,14 @@ bekannterFehler("Archiv: ein nicht speicherbarer Kontakt hält die Kontakte dana
     }
     this.childCards.push(c);
   } };
-  const job = await archivKontakte([{ UID: "a" }, { UID: "b" }, { UID: "c" }], ziel);
-  assert.equal(job.results[0].ok, false);
+  const job = await archivKontakte([karte("a"), karte("b"), karte("c")], ziel);
+  assert.deepEqual([job.contacts, job.results[0].ok, job.results[0].reason], [2, false, "copy-failed"]);
   assert.deepEqual(n(ziel.childCards.map(c => c.UID)), ["a", "c"]);
 });
 
 bekannterFehler("Archiv: ein seit dem letzten Lauf geänderter Kontakt bekommt kein „✓“, solange im Archiv die alte Fassung liegt", async () => {
-  const ziel = { childCards: [{ UID: "a", displayName: "Erika", phone: "1" }], addCard(c) { this.childCards.push(c); } };
-  const job = await archivKontakte([{ UID: "a", displayName: "Erika", phone: "2" }], ziel);
-  assert.equal(job.results.length, 1);
+  const ziel = { childCards: [karte("a")], addCard(c) { this.childCards.push(c); } };
+  const job = await archivKontakte([karte("a", "2")], ziel);
+  assert.deepEqual(n(job.results.map(r => r.reason)), ["missing"]);
   assert.ok(ziel.childCards.some(c => c.phone == "2") || !job.results[0].ok, "„✓“ trotz alter Fassung");
 });

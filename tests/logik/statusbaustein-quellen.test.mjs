@@ -73,9 +73,9 @@ test("Statusbaustein: kurzer Vorgang neben einem sichtbaren zeigt sein Ende, all
 });
 
 // „mehrere Vorgänge ergeben einen Balken mit dem Mittel und dem Text des jüngsten“ (zuletzt gestartet). Läuft der Balken
-// schon, wird der Beginn des neuen Vorgangs um seine Wartezeit zurückdatiert (damit er ohne Lücke erscheint); danach
-// wird auch sortiert, der eben gestartete Import gilt so als älter als ein Abruf, der 0,2 s vorher begann
-bekannterFehler("Statusbaustein: startet ein Import kurz nach einem Abruf, steht sein Text im Balken (jüngster Vorgang)", () => {
+// schon, wird der Beginn des neuen Vorgangs um seine Wartezeit zurückdatiert (damit er ohne Lücke erscheint), er bleibt
+// trotzdem der jüngste
+test("Statusbaustein: startet ein Import kurz nach einem Abruf, steht sein Text im Balken (jüngster Vorgang)", () => {
   const { statusNeu, statusMelden, statusAnzeige } = teil();
   const z = statusNeu();
   statusMelden(z, "mail", { start: true, warten: 0, text: "Downloading message 1 of 5" }, 1000);

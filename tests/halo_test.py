@@ -37122,7 +37122,10 @@ def run_checks(m, version, profile, results):
           const measure = async (name, el, extra) => {
             const before = Math.round(btn.getBoundingClientRect().left), r = {};
             for (const phase of ["aus", "ein"]) {
-              btn.click(); const { ws, xs } = await record(el(), extra); await ruhig(400);
+              // Ausgangsbreite der Liste in Ruhe, vor dem Klick: das erste Bild danach ist schon in Bewegung (ESR: Liste beim
+              // Einblenden 458 statt 460), die Wanderung vom Anfang zum Ende wäre sonst um diese Pixel zu kurz gerechnet
+              const ruhe = extra ? [Math.round(extra().width)] : [];
+              btn.click(); const { ws, xs } = await record(el(), extra); xs.unshift(...ruhe); await ruhig(400);
               const distinct = new Set(ws).size;
               r[phase] = { steps: distinct, first: ws[0], last: ws[ws.length - 1], listRange: xs.length ? Math.max(...xs) - Math.min(...xs) : null,
                            list: xs.length ? [xs[0], xs[xs.length - 1], Math.min(...xs), Math.max(...xs)] : null };

@@ -6,6 +6,22 @@ import { lade } from "./lader.mjs";
 const runde = () => new Promise(r => setImmediate(r));
 const MINUTE = 60 * 1000;
 
+const BEANTWORTET = 2; // nsMsgMessageFlags.Replied
+// Ordner mit Nachrichtendatenbank (Schlüssel → Kopf); ablegen() legt eine Mail hinein und gibt ihren Kopf zurück
+function ordner() {
+  const mails = new Map();
+  const o = { mails, msgDatabase: { containsKey: k => mails.has(k), getMsgHdrForKey: k => {
+    if (!mails.has(k)) throw new Error("NS_MSG_MESSAGE_NOT_FOUND");
+    return mails.get(k);
+  } } };
+  o.ablegen = (messageKey, messageId, flags = 0) => {
+    const hdr = { messageKey, messageId, flags, folder: o };
+    mails.set(messageKey, hdr);
+    return hdr;
+  };
+  return o;
+}
+
 // scan() wird von Hand beendet; gezeichnet zählt die Hinweise je Fenster
 function aufbau() {
   const { FollowUp, context } = lade();
@@ -16,7 +32,7 @@ function aufbau() {
   };
   FollowUp.scan = () => new Promise((fertig, scheitert) => suchen.push({ fertig, scheitert }));
   FollowUp.render = w => gezeichnet.push(w.name);
-  FollowUp.alive = hdr => !hdr.weg;
+  context.Ci.nsMsgMessageFlags.Replied = BEANTWORTET;
   const fenster = (name, closed = false) => {
     const w = { name, closed, setTimeout: fn => fn() };
     FollowUp.windows.add(w);
@@ -30,7 +46,7 @@ function aufbau() {
 test("Nachfassen: die erste Frage startet eine Suche, weitere warten auf dieselbe; danach gilt das Ergebnis zehn Minuten", async () => {
   const { FollowUp, suchen, gezeichnet, fenster, weiter } = aufbau();
   fenster("a");
-  const hdr = { messageId: "m" };
+  const hdr = ordner().ablegen(1, "m");
   assert.equal(FollowUp.current(), null);
   assert.equal(FollowUp.current(), null);
   assert.equal(suchen.length, 1);
@@ -45,14 +61,32 @@ test("Nachfassen: die erste Frage startet eine Suche, weitere warten auf dieselb
   assert.equal(suchen.length, 2);
 });
 
-test("Nachfassen: eine inzwischen gelöschte oder beantwortete Mail wird nicht mehr gezeigt", async () => {
-  const { FollowUp, suchen } = aufbau();
-  const hdr = { messageId: "m" };
-  FollowUp.current();
-  suchen[0].fertig(hdr);
-  await runde();
-  hdr.weg = true;
-  assert.equal(FollowUp.current(), null);
+test("Nachfassen: eine inzwischen gelöschte, verschobene oder beantwortete Mail wird nicht mehr gezeigt", async () => {
+  const faelle = {
+    "gelöscht": (hdr, o) => o.mails.delete(hdr.messageKey),
+    "verschoben": (hdr, o) => {
+      o.mails.delete(hdr.messageKey);
+      ordner().ablegen(7, hdr.messageId);
+    },
+    "Schlüssel an eine andere Mail vergeben": (hdr, o) => o.ablegen(hdr.messageKey, "andere"),
+    "beantwortet": hdr => (hdr.flags |= BEANTWORTET),
+    "Ordner weg": hdr => (hdr.folder = null),
+    "Ordner ohne Datenbank": (hdr, o) => (o.msgDatabase = null),
+    "Datenbank nicht lesbar": (hdr, o) => Object.defineProperty(o, "msgDatabase", { get() { throw new Error("NS_ERROR_FAILURE"); } }),
+  };
+  for (const [fall, tat] of Object.entries(faelle)) {
+    const { FollowUp, suchen } = aufbau();
+    const o = ordner();
+    const hdr = o.ablegen(1, "m", 1); // gelesen: nur „beantwortet“ zählt
+    o.ablegen(2, "x", BEANTWORTET);
+    FollowUp.current();
+    suchen[0].fertig(hdr);
+    await runde();
+    assert.equal(FollowUp.current(), hdr, `vorher gezeigt (${fall})`);
+    tat(hdr, o);
+    assert.equal(FollowUp.current(), null, fall);
+    assert.equal(suchen.length, 1, `keine neue Suche vor Ablauf (${fall})`);
+  }
 });
 
 test("Nachfassen: wird während der Suche verworfen, zählt ihr Ergebnis nicht und die nächste Frage sucht neu", async () => {

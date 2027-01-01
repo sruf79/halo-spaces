@@ -138,11 +138,19 @@ test("Kontostatus-Dienst: ein Hörer mit Fehler hält die übrigen nicht auf, Ab
   assert.deepEqual(a, ["s1", null]);
 });
 
-test("Kontostatus-Dienst: Meldung ohne Konto setzt nichts", () => {
+test("Kontostatus-Dienst: Meldung ohne Konto setzt nichts, dieselbe mit Konto den Fehler", () => {
   const { KontoStatus, gemeldet } = dienst();
   KontoStatus.vorlagen = [{ art: "verbindung", vorlage: "Failed to connect to server %S." }];
-  assert.ok(!KontoStatus.alert("Failed to connect to server a.com.", null));
+  const text = "Failed to connect to server a.com.";
+  for (const ohne of [null, undefined, ""]) {
+    assert.ok(!KontoStatus.alert(text, ohne));
+  }
+  assert.equal(KontoStatus.fehler.size, 0);
   assert.deepEqual(gemeldet, []);
+  assert.equal(KontoStatus.alert(text, "s1"), "verbindung");
+  assert.deepEqual([...KontoStatus.fehler.keys()], ["s1"]);
+  assert.equal(KontoStatus.fehler.get("s1").get("verbindung").text, text);
+  assert.deepEqual(gemeldet, ["s1"]);
 });
 
 test("Kontostatus-Dienst: Kontingent nur von IMAP-Ordnern, ein Fehler beim Lesen lässt den alten Wert", () => {

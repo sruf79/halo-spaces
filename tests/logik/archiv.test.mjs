@@ -388,6 +388,43 @@ const ordner = (name, ok, reason = null) => ({ name, URI: `imap://x/${name}`, ok
 const job = over => ({ stop: false, folders: 2, copied: 5, skipped: 0, contacts: 0, events: 0, failed: [], name: "Halo (Archive)",
   results: [ordner("INBOX", true), ordner("Sent", true)], ...over });
 
+test("Archiv: ein seit dem letzten Lauf geänderter Termin nimmt dem Kalender das „✓“, das Archiv bleibt unverändert, der Abschluss nennt den Grund", async () => {
+  const termin = (id, title, ausnahmen = []) => ({ id, title, alarmLastAck: null, properties: [], clone() { return termin(id, title, ausnahmen); },
+    recurrenceInfo: { getExceptionIds: () => ausnahmen.map((_, i) => ({ nativeTime: i })), getExceptionFor: x => ausnahmen[x.nativeTime] } });
+  const archiviere = async (quelle, ziel, locale) => {
+    const { ArchiveAccount: A, context } = lade({ locale });
+    // wie Thunderbird: vergleicht den Termin selbst, ohne die geänderten Einzeltermine der Serie
+    context.ChromeUtils.importESModule = () => ({ cal: { item: { compareContent(a, b) {
+      if (a.title == "kaputt") {
+        throw new Error("nicht vergleichbar");
+      }
+      return a.title == b.title;
+    } } } });
+    A.extras = () => [{ kind: "calendar", source: { getItemsAsArray: async () => quelle }, URI: "cal:x", name: "Arbeit" }];
+    A.targetCalendar = () => ({ getItemsAsArray: async () => [...ziel], addItem: async i => void ziel.push(i) });
+    const j = job({ results: [], failed: [] });
+    await A.runExtras({}, j, () => {});
+    return { r: j.results[0], text: A.summary(j).lines.join(" ") };
+  };
+  for (const [locale, grund] of [["en-US", "calendar entries differ from the archive"], ["de", "Kalendereinträge weichen vom Archiv ab"],
+    ["fr", "des entrées du calendrier diffèrent de l’archive"], ["es", "hay entradas del calendario distintas a las del archivo"],
+    ["it", "alcune voci del calendario differiscono dall’archivio"]]) {
+    const ziel = [termin("1", "Arzt 10 Uhr")];
+    const { r, text } = await archiviere([termin("1", "Arzt 14 Uhr"), termin("2", "Neu")], ziel, locale);
+    assert.equal(r.ok, false, locale);
+    assert.equal(r.reason, "changed-events", locale);
+    assert.ok(text.includes(`Arbeit (${grund})`), `${locale}: ${text}`);
+    eq(ziel.map(i => i.title), ["Arzt 10 Uhr", "Neu"]);
+  }
+  const ok = async (a, b) => (await archiviere([a], [b])).r.ok;
+  const serie = (...titel) => termin("s", "Training", titel.map(t => termin("s", t)));
+  assert.equal(await ok(termin("1", "Arzt"), termin("1", "Arzt")), true, "unverändert");
+  assert.equal(await ok(serie("18 Uhr"), serie("18 Uhr")), true, "Serie unverändert");
+  assert.equal(await ok(serie("20 Uhr"), serie("18 Uhr")), false, "Einzeltermin geändert");
+  assert.equal(await ok(serie(), serie("18 Uhr")), false, "Einzeltermin entfallen");
+  assert.equal(await ok(termin("1", "kaputt"), termin("1", "kaputt")), false, "nicht vergleichbar");
+});
+
 for (const locale of ["en-US", "de"]) {
   test(`Archiv: Abschluss sagt nur bei allen Ordnern „✓“, dass das Archiv das Entfernen des Kontos übersteht (${locale})`, () => {
     const { ArchiveAccount: A, tr, localFoldersName } = lade({ locale });

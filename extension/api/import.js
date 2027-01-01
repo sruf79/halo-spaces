@@ -2094,8 +2094,8 @@ const ArchiveAccount = {
   },
   // Urteil je Ordner: „✓“ (ok) nur, wenn alles bestätigt ist; sonst genau ein Grund, der erste in dieser Reihenfolge.
   // f: readable (Liste lesbar), refreshed ("yes" | "no" | "offline" | "unsupported" | "unconfirmed"), server (Zahl am Server oder null),
-  // source (lokale Liste), archived (davon im Archiv), partial, short, copyFailed, stopped; nur bei Kontakten changed (im
-  // Archiv mit anderem Inhalt) und lists (Verteilerlisten, die nicht kopiert werden); absent: meldet der Server mehr
+  // source (lokale Liste), archived (davon im Archiv), partial, short, copyFailed, stopped; changed (Kontakte) und
+  // changedEvents (Termine): im Archiv mit anderem Inhalt; lists: Verteilerlisten, die nicht kopiert werden; absent: meldet der Server mehr
   // Mails als lokal, die Zahl der dort nicht gelöschten, die lokal fehlen (absentCount). 0: alle übrigen sind am Server nur
   // als gelöscht markiert; ohne sichere Zahl (null oder nicht angegeben) bleibt es bei „count-mismatch“
   verdict(f) {
@@ -2107,6 +2107,7 @@ const ArchiveAccount = {
       : f.archived < f.source ? "missing"
       : f.short > 0 ? "short"
       : f.changed > 0 ? "changed"
+      : f.changedEvents > 0 ? "changed-events"
       : f.lists > 0 ? "lists"
       : f.stopped ? "stopped"
       : null;
@@ -2127,6 +2128,7 @@ const ArchiveAccount = {
       "partial": "incomplete messages",
       "short": "truncated copies",
       "changed": "contacts differ from the archive",
+      "changed-events": "calendar entries differ from the archive",
       "lists": "mailing lists not copied",
       "stopped": "stopped",
     }[reason] || "not copied");
@@ -2322,6 +2324,39 @@ const ArchiveAccount = {
       return [];
     }
   },
+  // Ist copy im Archiv noch dieselbe Fassung wie item? Verglichen wird der Inhalt, bei Serien auch jeder geänderte
+  // Einzeltermin; quittierte und verschobene Erinnerungen zählen nicht (jeder Kalender merkt sie sich selbst)
+  sameEvent(item, copy) {
+    const { cal } = ChromeUtils.importESModule("resource:///modules/calendar/calUtils.sys.mjs");
+    const plain = i => {
+      const c = i.clone();
+      for (const [name] of [...c.properties]) {
+        if (/^X-MOZ-(LASTACK|SNOOZE-TIME)/.test(name)) {
+          c.deleteProperty(name);
+        }
+      }
+      c.alarmLastAck = null; // (X-MOZ-LASTACK steht in Thunderbird hier, nicht in properties)
+      return c;
+    };
+    const same = (a, b) => cal.item.compareContent(plain(a), plain(b));
+    const exceptions = i => new Map((i.recurrenceInfo?.getExceptionIds() || [])
+      .map(id => [id.nativeTime, i.recurrenceInfo.getExceptionFor(id)]));
+    const mine = exceptions(item), theirs = exceptions(copy);
+    return same(item, copy) && mine.size == theirs.size && [...mine].every(([id, x]) => theirs.has(id) && same(x, theirs.get(id)));
+  },
+  // Zahl der Termine und Aufgaben, die das Archiv in anderer Fassung hat; sonst wie changedCards
+  changedEvents(source, dest) {
+    const byId = new Map(dest.map(i => [i.id, i]));
+    return source.filter(i => {
+      const other = byId.get(i.id);
+      try {
+        return !!other && !this.sameEvent(i, other);
+      } catch (e) {
+        log("archive compare event", e);
+        return true;
+      }
+    }).length;
+  },
   // lokales Adressbuch „<Konto> (Archiv)“ (vorhandenes wiederverwenden)
   targetBook(server) {
     const name = this.targetName(server);
@@ -2354,7 +2389,7 @@ const ArchiveAccount = {
         return;
       }
       progress(x, { state: "busy", copied: 0 });
-      let total = 0, copied = 0, failed = false, archived = 0, read = false, changed = 0, lists = 0;
+      let total = 0, copied = 0, failed = false, archived = 0, read = false, changed = 0, changedEvents = 0, lists = 0;
       try {
         if (x.kind == "contacts") {
           book ||= this.targetBook(server);
@@ -2379,7 +2414,10 @@ const ArchiveAccount = {
           const src = await this.events(x.source, true);
           total = src.length;
           read = true;
-          const { fresh } = this.newOnly(src, await this.events(calendar), i => i.id);
+          const have = await this.events(calendar);
+          const { fresh } = this.newOnly(src, have, i => i.id);
+          // wie bei Kontakten: Vorhandenes bleibt, wie es ist; weicht es ab, gibt es kein „✓“
+          changedEvents = this.changedEvents(src, have);
           for (const item of fresh) {
             if (job.stop) {
               break;
@@ -2396,7 +2434,7 @@ const ArchiveAccount = {
       }
       // (Kontakte und Termine kommen aus Thunderbirds lokalem Stand; ein Abruf vom Server gehört nicht zu diesem Lauf)
       const v = this.verdict({ readable: read, refreshed: "yes", server: null, source: total, archived, partial: 0, short: 0,
-        changed, lists, copyFailed: failed, stopped: job.stop });
+        changed, changedEvents, lists, copyFailed: failed, stopped: job.stop });
       job.results.push({ name: x.name, URI: x.URI, ok: v.ok, reason: v.reason });
       v.ok || job.failed.push(x.name);
       progress(x, { state: v.ok ? "done" : job.stop ? "stopped" : "failed", copied, total, archived, ok: v.ok, reason: v.reason });

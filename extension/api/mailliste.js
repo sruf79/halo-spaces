@@ -2622,7 +2622,8 @@ class EnhancerMailliste {
   // ausgeblendeten Kopien derselben Mail aus anderen Ordnern. Thunderbird nimmt alle Mails der Unterhaltung
   // (MailUtils.confirmDelete: selection.count != numSelected) und lässt sich dabei nicht filtern. Deshalb für die
   // Dauer des Befehls aufklappen, nur die sichtbaren Zeilen wählen, danach wieder zuklappen. Umhüllt werden die
-  // Einträge der Befehlstabelle (wie hookOpenThread), nicht cc.doCommand (das umhüllt schon die Karten-Hülle)
+  // Einträge der Befehlstabelle (wie hookOpenThread), nicht cc.doCommand (das umhüllt schon die Karten-Hülle).
+  // Ziehen und der Stern auf der Karte laufen nicht über die Tabelle: collapsedDrag und onFlag unten
   hookCollapsedCommands(win) {
     const table = win.commandController?._callbackCommands;
     if (!table || table.__mcCollapsed) {
@@ -2633,6 +2634,7 @@ class EnhancerMailliste {
     const DUMMY = 0x20000000; // Gruppenkopf („Grouped by Sort“), wie ROW_DUMMY in mailkarten.js
     const names = ["cmd_deleteMessage", "cmd_shiftDeleteMessage", "cmd_archive", "cmd_moveMessage", "cmd_copyMessage",
       "cmd_moveToFolderAgain", "cmd_markAsRead", "cmd_markAsUnread", "cmd_toggleRead", "cmd_markAsFlagged", "cmd_markAsJunk",
+      "cmd_markAsNotJunk", "cmd_applyFiltersToSelection", "cmd_copyDecryptedTo",
       ...Array.from({ length: 9 }, (_, n) => `cmd_tag${n + 1}`), "cmd_addTag", "cmd_removeTags", "cmd_toggleTag"];
     // dieselbe Message-ID mehrfach in der Unterhaltung an Zeile i?
     const copies = (view, i) => {
@@ -2665,7 +2667,8 @@ class EnhancerMailliste {
         const hdr = view.getMsgHdrAt(i), before = view.rowCount;
         view.toggleOpenState(i);
         const added = view.rowCount - before;
-        if (added > 0) {
+        // (auch ohne neue Zeile: in „Themen: Ungelesene“ kann alles Übrige gelesen sein, offen ist die Unterhaltung trotzdem)
+        if (added > 0 || view.isContainerOpen(i)) {
           roots.push(hdr);
         }
         return Math.max(added, 0);
@@ -2674,6 +2677,11 @@ class EnhancerMailliste {
         tree.setSelectedIndices(out, true);
       }
       return roots;
+    };
+    // Tastatur-Platz zurückstellen, ohne zu rollen (wie dupSelect): der Setter der Liste rollt immer zur Zeile
+    const putCurrent = (tree, i) => {
+      tree._selection.currentIndex = i;
+      tree._updateCurrentIndexClasses();
     };
     const fold = (view, tree, roots, current) => {
       for (const hdr of roots) {
@@ -2685,11 +2693,55 @@ class EnhancerMailliste {
       }
       const c = rowOf(view, current);
       if (c >= 0) {
-        tree.currentIndex = c;
+        putCurrent(tree, c);
+      }
+    };
+    // ist eine zugeklappte Unterhaltung mit Kopie gewählt?
+    const pickedCopies = (view, tree) => !!view?.selection && !!tree && view.numSelected > view.selection.count &&
+      tree.selectedIndices.some(i => collapsedWithCopies(view, i));
+    const currentHdr = (view, tree) => {
+      try {
+        return tree.currentIndex >= 0 ? view.getMsgHdrAt(tree.currentIndex) : null;
+      } catch {
+        return null; // gewollt: Gruppenkopf hat keine Mail
+      }
+    };
+    // Ziehen und Stern: von allen Mails (all) nur auslassen, was aufgeklappt nicht sichtbar ist (shown) und dessen Message-ID
+    // eine sichtbare Mail trägt. Was die Ansicht aus anderem Grund nicht zeigt (gelesene Mails in „Themen: Ungelesene“,
+    // ignorierte Teilbäume), geht mit wie bei Thunderbird
+    const withoutCopies = (all, shown) => {
+      const keyOf = hdr => `${hdr.folder?.URI}#${hdr.messageKey}`;
+      const keys = new Set(shown.map(keyOf));
+      const ids = new Set(shown.map(hdr => hdr.messageId).filter(Boolean));
+      return all.filter(hdr => keys.has(keyOf(hdr)) || !ids.has(hdr.messageId));
+    };
+    // Mails der Auswahl, alle und ohne die ausgeblendeten Kopien; nur kurz nachsehen, danach ist alles wieder zugeklappt
+    const peekSelection = (view, tree) => {
+      const all = [...view.getSelectedMsgHdrs()];
+      const current = currentHdr(view, tree);
+      const roots = spread(view, tree);
+      try {
+        return { all, kept: withoutCopies(all, [...view.getSelectedMsgHdrs()]) };
+      } finally {
+        fold(view, tree, roots, current);
       }
     };
     let busy = false;
     const restore = [];
+    // „Kein Spam“ führt Thunderbird in einer eigenen Tabelle, die doCommand zuerst fragt: als Eintrag dieser Tabelle umhüllen
+    const viewCommands = win.commandController._viewCommands, NOT_JUNK = "cmd_markAsNotJunk";
+    if (viewCommands && NOT_JUNK in viewCommands && !(NOT_JUNK in table)) {
+      const type = viewCommands[NOT_JUNK];
+      const notJunk = () => win.gDBView.doCommand(type);
+      table[NOT_JUNK] = notJunk;
+      delete viewCommands[NOT_JUNK];
+      restore.push(() => {
+        viewCommands[NOT_JUNK] = type;
+        if (table[NOT_JUNK] === notJunk) {
+          delete table[NOT_JUNK];
+        }
+      });
+    }
     for (const name of names) {
       const orig = table[name];
       if (typeof orig != "function") {
@@ -2701,8 +2753,7 @@ class EnhancerMailliste {
         try {
           // (numSelected > count: mindestens eine zugeklappte Unterhaltung ist gewählt; erst ohne Aufklappen prüfen,
           // ob eine davon eine Kopie enthält, sonst fragte beim Löschen danach Thunderbird noch einmal, Ä11)
-          if (!busy && view?.selection && tree && view.numSelected > view.selection.count &&
-              tree.selectedIndices.some(i => collapsedWithCopies(view, i))) {
+          if (!busy && pickedCopies(view, tree)) {
             if (name == "cmd_deleteMessage" || name == "cmd_shiftDeleteMessage") {
               const { MailUtils } = ChromeUtils.importESModule("resource:///modules/MailUtils.sys.mjs");
               const folder = win.gFolder || view.hdrForFirstSelectedMessage?.folder;
@@ -2718,9 +2769,7 @@ class EnhancerMailliste {
                 return undefined;
               }
             }
-            try {
-              current = tree.currentIndex >= 0 ? view.getMsgHdrAt(tree.currentIndex) : null;
-            } catch {} // gewollt: Gruppenkopf hat keine Mail
+            current = currentHdr(view, tree);
             roots = spread(view, tree);
           }
         } catch (e) {
@@ -2748,9 +2797,135 @@ class EnhancerMailliste {
         }
       });
     }
+    // Ziehen: Thunderbird legt jede Mail der Auswahl in event.dataTransfer. Aufgeklappt bleiben darf die Unterhaltung dabei
+    // nicht (die gezogene Zeile stünde woanders), deshalb nur kurz nachsehen (peekSelection) und die ausgeblendeten
+    // Kopien beim Füllen auslassen; Thunderbird zählt die Mails in der Reihenfolge von getSelectedMsgHdrs. Rückgabe: Ereignis für Thunderbird; null, wenn es nichts auszulassen gibt
+    const collapsedDrag = event => {
+      const view = win.gDBView, tree = win.threadTree;
+      const row = event.target?.closest?.('tr[is^="thread-"]');
+      if (!view || !tree || !row || win.gViewWrapper?.isExpandedGroupedByHeaderAtIndex(row.index)) {
+        return null;
+      }
+      if (!tree.selectedIndices.includes(row.index)) {
+        if (event.ctrlKey || event.shiftKey) {
+          return null;
+        }
+        tree.selectedIndex = row.index; // wie Thunderbird: eine nicht gewählte Zeile zuerst wählen
+      }
+      if (!pickedCopies(view, tree)) {
+        return null;
+      }
+      const { all, kept } = peekSelection(view, tree);
+      const keep = new Set(kept);
+      let count = 0;
+      const place = all.map(hdr => (keep.has(hdr) ? count++ : -1));
+      if (!count || count == all.length) {
+        return null;
+      }
+      const through = (obj, own) => new Proxy(obj, {
+        get: (t, key) => (key in own ? own[key] : typeof t[key] == "function" ? t[key].bind(t) : t[key]),
+        set: (t, key, value) => {
+          t[key] = value;
+          return true;
+        },
+      });
+      const dataTransfer = through(event.dataTransfer, {
+        mozSetDataAt(type, data, index) {
+          if (place[index] >= 0) {
+            event.dataTransfer.mozSetDataAt(type, data, place[index]);
+          }
+        },
+      });
+      // das Bild am Zeiger nennt sonst die Zahl mit den Kopien
+      const image = () => {
+        if (count == 1) {
+          const box = row.getBoundingClientRect();
+          event.dataTransfer.setDragImage(row, event.clientX - box.x, event.clientY - box.y);
+        } else {
+          ChromeUtils.importESModule("moz-src:///comm/mail/modules/DragUtils.sys.mjs").DragUtils.setMultiDragImage(event, count);
+        }
+      };
+      return { event: through(event, { dataTransfer }), image };
+    };
+    if (typeof win.threadPane?._onDragStart == "function") {
+      restore.push(wrapFn(win.threadPane, "_onDragStart", orig => function (event) {
+        let drag = null;
+        try {
+          drag = collapsedDrag(event);
+        } catch (e) {
+          log("collapsed drag error", String(e).slice(0, 160));
+        }
+        const result = orig.call(this, drag ? drag.event : event);
+        try {
+          drag?.image();
+        } catch (e) {
+          log("collapsed drag image error", String(e).slice(0, 160));
+        }
+        return result;
+      }).restore);
+    }
+    // Mails, die Thunderbird bei der zugeklappten Zeile i nimmt (bei Schnellfilter oder „Ungelesene“ nicht die ganze
+    // Unterhaltung). Ohne getCollapsedMsgHdrsAt (bis Thunderbird 161, auch ESR 153) die Zeile dafür allein wählen;
+    // die Auswahl stellt der Aufrufer zurück
+    const hdrsAtRow = (view, tree, i) => {
+      if (typeof view.getCollapsedMsgHdrsAt == "function") {
+        return [...view.getCollapsedMsgHdrsAt(i)];
+      }
+      tree.setSelectedIndices([i], true);
+      return [...view.getSelectedMsgHdrs()];
+    };
+    // Stern auf der Karte: Thunderbird nimmt alle Mails der Unterhaltung in dieser Zeile (hdrsAtRow), gewählt oder nicht. Vor
+    // seinem Empfänger (Capture) die ausgeblendeten Kopien bestimmen und nur die übrigen umstellen; gibt es nichts
+    // auszulassen, macht es Thunderbird selbst
+    const onFlag = event => {
+      const view = win.gDBView, tree = win.threadTree, i = event.detail?.index;
+      try {
+        if (!view || !(i >= 0) || !collapsedWithCopies(view, i)) {
+          return;
+        }
+        const picked = tree.selectedIndices, current = tree.currentIndex, before = view.rowCount;
+        const flagged = view.getMsgHdrAt(i).isFlagged, shown = [];
+        let all = [];
+        try {
+          all = hdrsAtRow(view, tree, i);
+          view.toggleOpenState(i);
+          try {
+            for (let k = i; k <= i + view.rowCount - before; k++) {
+              if (k == i || !self.isDuplicateIndex(view, k)) {
+                shown.push(view.getMsgHdrAt(k));
+              }
+            }
+          } finally {
+            view.toggleOpenState(i);
+          }
+        } finally {
+          tree.setSelectedIndices(picked, true);
+          if (tree.currentIndex != current) {
+            putCurrent(tree, current);
+          }
+        }
+        const kept = withoutCopies(all, shown);
+        if (kept.length == all.length) {
+          return;
+        }
+        // (selbst nach Ordnern trennen: MailUtils.batchByFolder fehlt in Thunderbird 159)
+        const byFolder = new Map();
+        for (const hdr of kept) {
+          byFolder.set(hdr.folder, [...(byFolder.get(hdr.folder) || []), hdr]);
+        }
+        event.stopImmediatePropagation();
+        byFolder.forEach((hdrs, folder) => folder.markMessagesFlagged(hdrs, !flagged));
+      } catch (e) {
+        log("collapsed star error", String(e).slice(0, 160));
+      }
+    };
+    const flagTree = win.threadTree;
+    flagTree?.addEventListener?.("toggle-flag", onFlag, true);
+    restore.push(() => flagTree?.removeEventListener?.("toggle-flag", onFlag, true));
     table.__mcCollapsed = true;
     this.addWinRestorer(win, () => {
-      restore.forEach(fn => fn());
+      // (rückwärts: „Kein Spam“ erst aus der Hülle nehmen, dann an seinen Platz zurück)
+      restore.reverse().forEach(fn => fn());
       delete table.__mcCollapsed;
     });
   }

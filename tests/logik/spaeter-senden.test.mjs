@@ -1917,6 +1917,90 @@ test("Später senden: planmäßig gesendete und fremde Mails kommen nicht in die
   assert.deepEqual([w.raus, w.context.Services.prefs.getStringPref("extensions.mailcards.sendLaterSent", "[]")], [["fertig@x", "fremd@x"], "[]"]);
 });
 
+// „Senden“ durch den Nutzer glückt, aber Thunderbirds Löschen im Postausgang scheitert (DeleteCurrentMessage, das Ergebnis
+// übergeht es): Fortschritt 100/0 kommt trotzdem, die gesendete Mail liegt weiter dort
+const gesendetBleibtLiegen = w => {
+  const melde = (was, ...werte) => [...w.hoerer].forEach(l => l[was](...werte));
+  w.dienst.laeuft = true;
+  melde("onMessageStartSending", 1, 1, w.mail, null);
+  w.raus.push(w.mail.messageId);
+  melde("onMessageSendProgress", 1, 1, 100, 0);
+  melde("onMessageSendProgress", 1, 1, 100, 100);
+  w.dienst.laeuft = false;
+  melde("onStopSending", 0, null, 1, 1);
+};
+for (const [art, aufbau] of [...Object.entries(vomNutzer), ...Object.entries(kurzUeberfaellig)]) {
+  const entwuerfe = art == "nach der Neuinstallation" ? 1 : 0; // (wie oben)
+  for (const [neustart, fest] of [[false, false], [true, false], [false, true], [true, true]]) {
+    test(`Später senden: vom Nutzer gesendet, bleibt aber im Postausgang liegen (${art}${neustart ? ", danach Neustart" : ""}${fest ? ", weiter nicht zu löschen" : ""}) – kein zweites Mal, kein Hinweis „nicht gesendet“, ${fest ? "zurückgehalten" : "dort weg"}`, async () => {
+      const w = await aufbau();
+      w.SendLater.queueRaw = async (raw, ziel) => { // (wie oben: keine zweite, wenn sie schon dort liegt)
+        const id = w.SendLater.rawId(raw).slice(1, -1) || "alt@x";
+        return ziel.mails.some(h => h.messageId == id) || !!ziel.lege(id, raw);
+      };
+      await neuGestartet(w);
+      await w.SendLater.check(true);
+      gesendetBleibtLiegen(w);
+      w.loeschbar?.();
+      const loesche = w.postausgang.deleteMessages;
+      if (fest) {
+        w.postausgang.deleteMessages = () => {};
+      }
+      if (neustart) {
+        await new Promise(r => setTimeout(r, 20));
+        await neuGestartet(w);
+      }
+      await w.SendLater.check(true); // Server noch nicht erreichbar
+      w.sende();
+      w.erreichbar = true;
+      for (let i = 0; i < 2; i++) {
+        await w.SendLater.check(true);
+        w.sende();
+      }
+      const stand = () => [w.raus, w.hinweise, w.entwuerfe.mails.length, w.SendLater.jobs.size, w.postausgang.mails.length];
+      assert.deepEqual(stand(), [[w.mail.messageId], [], entwuerfe, 0, fest ? 1 : 0]);
+      w.postausgang.deleteMessages = loesche;
+      await w.SendLater.check(true); // wieder zu löschen
+      assert.deepEqual(stand(), [[w.mail.messageId], [], entwuerfe, 0, 0]);
+    });
+  }
+}
+
+test("Später senden: gesendete Mail bleibt im Postausgang liegen – eine andere mit derselben Message-ID wird nur zurückgehalten, nie gelöscht; eine fremde geht wie gewohnt hinaus", async () => {
+  const w = await vomNutzer["mit Nachweis"]();
+  await w.SendLater.check(true);
+  gesendetBleibtLiegen(w);
+  const andere = w.postausgang.lege("alt@x", "anderer Text"), fremd = w.postausgang.lege("fremd@x", FERTIG);
+  andere.orFlags = f => { andere.flags |= f; };
+  w.erreichbar = true;
+  await w.SendLater.check(true);
+  await w.SendLater.check(true);
+  assert.deepEqual(w.postausgang.mails.map(h => [h.messageId, h.raw, h.flags]), [["alt@x", "anderer Text", 0x800]]);
+  assert.deepEqual([w.raus, fremd.flags, w.hinweise], [["alt@x", "fremd@x"], 0, []]);
+});
+
+for (const neustart of [false, true]) {
+  test(`Später senden: geplante Mail vom Nutzer aus dem Postausgang gesendet, ihr Entwurf am Server ersetzt${neustart ? ", danach Neustart" : ""} – kein Hinweis „nicht gesendet“, der neue Entwurf bleibt, der Auftrag ist erledigt; nicht gesendet: ein Hinweis`, async () => {
+    for (const gesendet of [true, false]) {
+      const w = await kurzUeberfaellig.Auftrag();
+      await neuGestartet(w);
+      await w.SendLater.check(true);
+      nutzerSendet(w, gesendet);
+      w.postausgang.mails.length = 0;
+      const [alt] = w.entwuerfe.mails.splice(0);
+      w.entwuerfe.lege("b@x", "neuer Text", { "x-halo-scheduled": alt.getStringProperty("x-halo-scheduled") });
+      if (neustart) {
+        await neuGestartet(w);
+      }
+      w.erreichbar = true;
+      await w.SendLater.check(true);
+      await w.SendLater.check(true);
+      w.sende();
+      assert.deepEqual([w.raus, w.hinweise.length, w.entwuerfe.mails.map(h => h.raw), w.SendLater.jobs.size], [gesendet ? ["fertig@x"] : [], gesendet ? 0 : 1, ["neuer Text"], 0], `gesendet: ${gesendet}`);
+    }
+  });
+}
+
 // Auftragsdatei beim Sperren nach der Neuinstallation nicht lesbar: nachgelesen wird sie in derselben Sitzung oder erst
 // nach einem Neustart, gesperrt ist der Auftrag in beiden Fällen; neu Geplantes nicht
 for (const neustart of [false, true]) {

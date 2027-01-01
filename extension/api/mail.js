@@ -2027,6 +2027,14 @@ const SendLater = {
               job.gone = gone;
               await this.saveJob(job);
             }
+            // abgesagt, lag aber durch einen früheren Versuch schon im Postausgang: sie ginge sonst von dort hinaus
+            const folder = gone && job.at <= Date.now() && MailServices.folderLookup.getFolderForURL(job.folder);
+            if (folder && (folder.server?.type != "imap" || fresh.has(job.folder))) {
+              const db = await this.folderDb(this.outbox(), false);
+              if (db && this.ready(db).length) {
+                await this.takeBack(job);
+              }
+            }
           } else if (gone && !job.gone && job.at <= Date.now()) {
             await this.rescue(job);
           }
@@ -2118,29 +2126,44 @@ const SendLater = {
     if (copy === null || jobs.get(job.id) != job) {
       return; // Ordner des Auftrags unbekannt: zur Sendezeit gibt check() Bescheid (Ordner fehlt, Konto entfernt)
     }
-    if ([job.id, undefined].includes(hdr.getStringProperty(SCHEDULED).split(" ")[1])) {
-      this.unmark(hdr); // nur das eigene Merkmal
-    }
     if (!copy) {
-      // ging die geplante Mail schon aus dem Postausgang hinaus, ist sie erledigt: kein Hinweis, der gefundene Entwurf bleibt
-      let id = this.plannedIds.get(job.id);
-      try {
-        const raw = await this.readJob(job);
-        id = raw === null ? id : bareMessageId(this.rawId(raw));
-      } catch (e) {
-        log("send later job not readable", e);
-      }
-      if (jobs.get(job.id) != job) {
+      // liegt die Mail noch im Postausgang, zuerst dort heraus: sonst ginge der alte Text nach dem Hinweis doch hinaus.
+      // Noch offen: Auftrag und Merkmal bleiben, die nächste Runde fragt wieder
+      const back = await this.takeBack(job);
+      if (back === undefined || jobs.get(job.id) != job) {
         return;
       }
-      if (this.wasSent(id)) {
+      if (back) {
+        // schon aus dem Postausgang hinausgegangen: erledigt, kein Hinweis, der gefundene Entwurf bleibt
+        this.unmarkOwn(hdr, job);
         await this.dropJob(job);
         return;
       }
       // der geplante Entwurf wurde anderswo ersetzt oder gelöscht: die abgelegte Mail hätte den alten Text. Der
       // gefundene Entwurf bleibt, einmal Bescheid geben
+      this.unmarkOwn(hdr, job);
       await this.dropJob(job);
       this.tell(`stale-${job.id}`, tr("A scheduled message was not sent. It is in Drafts: open it and send it again."));
+      return;
+    }
+    this.unmarkOwn(hdr, job);
+  },
+  // fertige Mail eines Auftrags aus dem Postausgang nehmen; Ergebnis wie recall()
+  async takeBack(job) {
+    let id = this.plannedIds.get(job.id);
+    try {
+      const raw = await this.readJob(job);
+      id = raw === null ? id : bareMessageId(this.rawId(raw));
+    } catch (e) {
+      log("send later job not readable", e);
+    }
+    const outbox = id && this.outbox();
+    return outbox ? this.recall(`<${id}>`, outbox, job) : this.wasSent(id) || null;
+  },
+  // nur das eigene Merkmal
+  unmarkOwn(hdr, job) {
+    if ([job.id, undefined].includes(hdr.getStringProperty(SCHEDULED).split(" ")[1])) {
+      this.unmark(hdr);
     }
   },
   // fällige Entwürfe eines Ordners; seen sammelt die Kennungen aller noch vorhandenen geplanten Mails. ids: Nachweis

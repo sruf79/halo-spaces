@@ -132,7 +132,7 @@ function welt({ prefs = {}, os = "Darwin" } = {}) {
   const zeilen = [];
   c.log = (...t) => zeilen.push(t.map(String).join(" "));
   // (die Oberklasse ist eine Attrappe, darum ohne new)
-  const karten = { extension: erweiterung };
+  const karten = { extension: { ...erweiterung, startupReason: "APP_STARTUP" } };
   const P = c.mailCards.prototype;
   return {
     ...x, innen, offen, std, uhr, blaetter, ersatz, addons, zeilen,
@@ -142,9 +142,13 @@ function welt({ prefs = {}, os = "Darwin" } = {}) {
     gespeichert: () => Object.fromEntries([...x.prefs].filter(([k, v]) => std.get(k) !== v)),
     fremd: () => Object.fromEntries([...x.prefs].filter(([k]) => !k.startsWith(EIGEN)).sort()),
     fehler: () => zeilen.filter(z => /error/i.test(z)),
-    hoch: () => P.onStartup.call(karten),
+    // grund wie Extension.startupReason in Thunderbird: APP_STARTUP, ADDON_INSTALL, ADDON_UPGRADE, ADDON_ENABLE …
+    hoch: (grund = "APP_STARTUP") => {
+      karten.extension.startupReason = grund;
+      P.onStartup.call(karten);
+    },
     runter: (beenden = false) => P.onShutdown.call(karten, beenden),
-    seite: () => P.getAPI.call(karten, { extension: erweiterung }).mailCards,
+    seite: () => P.getAPI.call(karten, { extension: karten.extension }).mailCards,
     melde: was => [...addons].forEach(l => l[was]?.({ id: ID })),
     // Nutzer schaltet ab bzw. entfernt (Meldungen in Thunderbirds Reihenfolge)
     abschalten() {
@@ -260,43 +264,64 @@ test("Entfernen (auch erst abschalten, dann entfernen): keine eigene Einstellung
 // mailnews.customDBHeaders stehen, und daran erkennt start() ein Update
 bekannterFehler("Entfernen und neu installieren: alte geplante Entwürfe gelten wie nach einem Update als freigegeben und gehen hinaus", () => {
   const w = welt();
-  w.hoch();
+  w.hoch("ADDON_INSTALL");
   w.entfernen();
   const neu = welt({ prefs: w.gespeichert() });
-  neu.hoch();
+  neu.hoch("ADDON_INSTALL");
   assert.equal(JSON.stringify(neu.innen("SendLater.proof().altPending")), "[]");
+});
+
+test("Update aus einer Fassung ohne Nachweis (gleich, beim Programmstart oder nach dem Wiedereinschalten): vorhandene geplante Entwürfe bleiben freigegeben", () => {
+  for (const grund of ["ADDON_UPGRADE", "APP_STARTUP", "ADDON_ENABLE"]) {
+    const w = welt({ prefs: { "mailnews.customDBHeaders": "x-halo-send-at" } });
+    w.hoch(grund);
+    assert.equal(w.innen("SendLater.proof().altPending"), "all", grund);
+  }
 });
 
 // Geplante Mail, halo.spaces lange aus (oder entfernt und neu installiert; die Ablage im Profil bleibt liegen)
 const TAG = 24 * 60 * 60 * 1000;
-async function geplant(tage) {
+// alt: Entwurf aus einer früheren Fassung (nur X-Halo-Send-At, mit Nachweis) statt eines Auftrags
+async function geplant(tage, alt = false) {
   const at = Date.now() - tage * TAG, id = "00000000-0000-4000-8000-000000000001";
-  const x = lade();
+  const x = lade({ prefs: alt ? { "extensions.mailcards.sendLaterProof": JSON.stringify({ ids: ["m@x"], told: [], altPending: [] }) } : {} });
   const c = x.context;
-  const dateien = new Map([[`/p/halo-spaces/send-later/${id}.json`, { id, at, messageId: "m@x", folder: "mailbox://l/Drafts" }]]);
+  const dateien = new Map(alt ? [] : [[`/p/halo-spaces/send-later/${id}.json`, { id, at, messageId: "m@x", folder: "mailbox://l/Drafts" }]]);
   c.PathUtils = { profileDir: "/p", join: (...t) => t.join("/"), parent: f => f.slice(0, f.lastIndexOf("/")) };
   c.IOUtils = {
     exists: async p => [...dateien.keys()].some(k => k.startsWith(p)), getChildren: async () => [...dateien.keys()],
     readJSON: async p => ({ ...dateien.get(p) }), remove: async p => dateien.delete(p), makeDirectory: async () => {}, writeJSON: async () => {},
   };
   c.Services.io.offline = false;
-  const zeilen = { "x-halo-scheduled": `${at} ${id}` };
+  const zeilen = alt ? { "x-halo-send-at": String(at) } : { "x-halo-scheduled": `${at} ${id}` };
   const hdr = { flags: 0, messageId: "m@x", getStringProperty: k => zeilen[k] ?? "", setStringProperty: (k, v) => { zeilen[k] = v; } };
-  const ordner = { URI: "mailbox://l/Drafts", server: { type: "none" }, msgDatabase: { enumerateMessages: () => [hdr] }, deleteMessages() {} };
-  const raus = [];
-  Object.assign(x.SendLater, { draftFolders: async () => [ordner], outbox: () => ({}), openDrafts: () => new Set(), tell() {},
-    queueJob: async j => { raus.push(j.id); return true; } });
+  const entwuerfe = [hdr], raus = [], hinweise = [];
+  const ordner = { URI: "mailbox://l/Drafts", server: { type: "none" }, msgDatabase: { enumerateMessages: () => [...entwuerfe] },
+    deleteMessages: weg => weg.forEach(h => entwuerfe.splice(entwuerfe.indexOf(h), 1)) };
+  const ab = async () => { raus.push("m@x"); return true; };
+  Object.assign(x.SendLater, { draftFolders: async () => [ordner], outbox: () => ({}), openDrafts: () => new Set(),
+    tell: (_id, text) => hinweise.push(text), queueJob: ab, queueWithoutHeader: ab });
   await x.SendLater.check(true);
-  return raus.length;
+  await x.SendLater.check();
+  // Gesendete, Entwürfe, Hinweise, Auftragsdateien, noch als geplant gezählt
+  return [raus.length, entwuerfe.length, hinweise.length, dateien.size, x.SendLater.scheduledAt(hdr) > 0 && entwuerfe.length > 0];
 }
+const GESENDET = [1, 0, 0, 0, false], LIEGT = [0, 1, 1, 0, false];
 
-test("Geplante Mail: nach kurzem Abschalten (1 Tag) geht sie beim ersten Lauf hinaus", async () => {
-  assert.equal(await geplant(1), 1);
+test("Geplante Mail: nach kurzem Abschalten (bis knapp 7 Tage) geht sie beim ersten Lauf hinaus, genau einmal", async () => {
+  for (const tage of [0.01, 1, 6.9]) {
+    assert.deepEqual(await geplant(tage), GESENDET, `${tage} Tage`);
+    assert.deepEqual(await geplant(tage, true), GESENDET, `${tage} Tage, frühere Fassung`);
+  }
 });
 
-bekannterFehler("Geplante Mail: halo.spaces war 90 Tage aus oder entfernt – sie geht beim ersten Lauf ohne Rückfrage hinaus", async () => {
-  assert.equal(await geplant(90), 0);
-});
+for (const [was, alt] of [["Geplante Mail", false], ["Geplanter Entwurf aus einer früheren Fassung", true]]) {
+  for (const tage of [7.1, 90]) {
+    bekannterFehler(`${was}: halo.spaces war ${tage} Tage aus oder entfernt – sie geht beim ersten Lauf ohne Rückfrage hinaus`, async () => {
+      assert.deepEqual(await geplant(tage, alt), LIEGT);
+    });
+  }
+}
 
 // Ein Dienst wirft beim Start: startBasics() ruft ihn ungeschützt, alles danach fällt aus
 for (const [name, code] of [["Später senden", "SendLater"], ["Verbindungszustand der Konten", "KontoStatus"]]) {

@@ -20455,6 +20455,66 @@ def calendar_checks(m, results):
         return ok, f"{res}"
     check("Aufgaben: Werte direkt in der Detailspalte ändern (Menüs, Felder, Datum zum Eintippen mit sofort offenem Monatskalender und „Remove“), sofort gespeichert; Fortschritt im Kopf (Strich, Zahl, Pfeiltasten), Titel linksbündig; Kopfkarte scrollt mit", tasks_info_edit, results)
 
+    def tasks_other_zone():
+        # Kalender-Zeitzone New York, Rechner woanders (neon: Wien, CI: UTC): Detailspalte, Karte und die Felder zum
+        # Eintippen zeigen die Uhr dieser Zone; Tag ändern lässt die Uhrzeit stehen, eine getippte Stunde gilt in New York
+        res = m.js(CAL_CHECK_JS + r"""
+          await groesse(1500, 900, 600);
+          const { CalTodo } = ChromeUtils.importESModule("resource:///modules/CalTodo.sys.mjs");
+          const c = testCalendar(), NY = "America/New_York", TITEL = "Halo Zonenaufgabe";
+          const sys = Services.prefs.getBoolPref("calendar.timezone.useSystemTimezone");
+          const local = Services.prefs.prefHasUserValue("calendar.timezone.local") ? Services.prefs.getStringPref("calendar.timezone.local") : null;
+          const liste = Services.prefs.getCharPref("extensions.mailcards.taskList", "");
+          const out = {}; let saved = null;
+          try {
+            Services.prefs.setStringPref("calendar.timezone.local", NY);
+            Services.prefs.setBoolPref("calendar.timezone.useSystemTimezone", false);
+            await bis(() => cal.dtz.defaultTimezone.tzid == NY, "Zeitzone New York", 4000);
+            Services.prefs.clearUserPref("extensions.mailcards.taskView");
+            const due = cal.dtz.now(); due.month += 1; due.day = 10; due.hour = 14; due.minute = 0; due.second = 0;
+            const t = new CalTodo(); t.title = TITEL; t.calendar = c; t.dueDate = due; t.entryDate = due.clone();
+            saved = await c.addItem(t);
+            const stand = async () => { saved = await c.getItem(saved.id); const x = saved.dueDate.getInTimezone(cal.dtz.defaultTimezone); return [x.day, x.hour, x.minute]; };
+            const warte = async want => { for (let i = 0; i < 80; i++) { if (String(await stand()) == String(want)) break; await wait(50); } return stand(); };
+            tm.openTab("tasks", {}); await bis(() => d.querySelector('#mcTaskLists .mc-tl-row[data-list="all"]'), "Aufgaben-Ansichten", 6000);
+            d.querySelector('#mcTaskLists .mc-tl-row[data-list="all"]').click();
+            const tree = d.getElementById("calendar-task-tree");
+            const row = () => d.querySelector('#mcTaskInfo .mc-ti-row[data-icon="clock"]');
+            const pick = async () => { await bis(() => (tree.mTaskArray || []).some(x => x.title == TITEL), "Aufgabe in der Liste", 6000);
+              tree.view.selection.select(tree.mTaskArray.findIndex(x => x.title == TITEL));
+              await bis(() => row() && d.getElementById("calendar-task-details-title")?.textContent.includes(TITEL), "Details", 6000); await ruhig(400); };
+            await pick();
+            out.zeile = row().querySelector(".mc-ti-value").textContent;
+            out.karte = (await until(() => [...d.querySelectorAll("#mcTaskCards .mc-tc[data-index]")].find(x => x.textContent.includes(TITEL)), 4000))?.textContent;
+            const oeffnen = async () => { row().querySelector(".mc-ti-value").click();
+              await bis(() => row()?.querySelector(".mc-ti-dates .mc-time-edit"), "Datum und Uhrzeit zum Eintippen", 4000); await ruhig(300); };
+            const tippen = (seg, text) => { seg.focus(); for (const key of text) (d.activeElement || seg).dispatchEvent(new w.KeyboardEvent("keydown", { key, bubbles: true, cancelable: true })); };
+            const enter = () => d.activeElement.dispatchEvent(new w.KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+            await oeffnen();
+            out.feld = row().querySelector(".mc-time-edit").textContent;
+            tippen(row().querySelector('.mc-date-seg[data-seg="d"]'), "15"); enter();
+            out.tag = await warte([15, 14, 0]); await pick();
+            await oeffnen();
+            const h12 = !!row().querySelector('.mc-time-edit [data-seg="ap"]');
+            tippen(row().querySelector('.mc-time-edit [data-seg="h"]'), h12 ? "03" : "15"); enter();
+            out.stunde = await warte([15, 15, 0]);
+          } finally {
+            if (saved) { try { await c.deleteItem(await c.getItem(saved.id)); } catch {} }
+            Services.prefs.setBoolPref("calendar.timezone.useSystemTimezone", sys);
+            if (local === null) Services.prefs.clearUserPref("calendar.timezone.local");
+            else Services.prefs.setStringPref("calendar.timezone.local", local);
+            if (liste) Services.prefs.setCharPref("extensions.mailcards.taskList", liste); else Services.prefs.clearUserPref("extensions.mailcards.taskList");
+            for (const x of [...tm.tabInfo].slice(1)) tm.closeTab(x);
+            await ruhig(600);
+          }
+          return out;""")
+        uhr = re.compile(r"(^|\D)(14:00|2:00\sPM)")
+        ok = (all(uhr.search(res.get(k) or "") for k in ("zeile", "karte", "feld"))
+              and res.get("tag") == [15, 14, 0] and res.get("stunde") == [15, 15, 0])
+        return ok, f"{res}"
+    check("Aufgaben: mit Kalender-Zeitzone New York zeigen Detailspalte, Karte und Eingabefelder die Uhrzeit dieser Zone; "
+          "Tag ändern lässt sie stehen, eine getippte Stunde gilt in dieser Zone", tasks_other_zone, results)
+
     def task_alarms_keep():
         # Aufgaben: Aufgabe mit zwei Erinnerungen (aus einem anderen Programm): in der Detailspalte ändert sich nur die
         # sichtbare, „None“ entfernt nur sie; zwei Wahlen vor der Antwort des Servers ergeben keine doppelte

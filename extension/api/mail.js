@@ -412,6 +412,16 @@ const SEND_ALT_GRACE = 15 * 60 * 1000;
 const SEND_ALT_RETRY = 10 * 60 * 1000;
 // Kopieren in den Postausgang: nach so langer Wartezeit ohne Abschluss gilt er als offen (Sperre der Runde frei)
 const SEND_COPY_LIMIT_MS = 60 * 1000;
+// Kunstnummern: Thunderbird vergibt sie für Köpfe ohne Nummer vom Server (z. B. ohne Netz an IMAP abgelegt), ab
+// 0xffffff80 abwärts; Reserve nach unten, echte Nummern vom Server liegen weit darunter
+const SEND_PSEUDO_KEY = 0xffff0000;
+// Abrufe ohne fällige Mail (Nummer fehlt noch, Entwurf anderswo ersetzt): die ersten zwei Runden gleich, dann mit
+// doppeltem Abstand bis höchstens stündlich; nur wegen der fehlenden Nummer höchstens bis eine Stunde nach der Sendezeit
+const SEND_EARLY_STEP = 30 * 1000;
+const SEND_EARLY_MAX = 60 * 60 * 1000;
+// Entwurfsordner eines Auftrags fehlt, das Konto ist noch da: so lange auf ihn warten (Thunderbird liest Ordner nach
+// dem Start teils erst wieder ein), dann Bescheid geben
+const SEND_LOST_GRACE = 15 * 60 * 1000;
 // Postausgang im Hintergrund senden wie Thunderbird selbst: dessen
 // automatischer Weg (nsMsgSendLater, Zeitgeber nach „Nachricht im Postausgang
 // abgelegt“) überspringt Mails mit dem Flag „Queued“, also die mit
@@ -452,12 +462,16 @@ function sendLaterLocked(jobs, note) {
 }
 const SendLater = {
   timer: null,
-  // geplante Mails dieses Rechners: Kennung → { id, at, messageId (des Entwurfs), folder, origURIs, disposition,
+  // geplante Mails dieses Rechners: Kennung → { id, at, messageId (des Entwurfs), folder, key (Nummer des Entwurfs im
+  // Ordner, fehlt bei einem Platzhalter), origURIs, disposition,
   // stale: Entwurf seither geändert, die abgelegte Mail ist veraltet und geht nie hinaus,
-  // gone: Entwurf im noch vorhandenen Konto gelöscht, die Planung ist abgesagt }
+  // gone: Entwurf im noch vorhandenen Konto gelöscht, die Planung ist abgesagt,
+  // lost: seit dieser Zeit fehlt der Ordner des Entwurfs, obwohl das Konto noch da ist }
   jobs: null,
   // noch nicht erfasste Entwurfsordner: Adresse → Zeit des letzten Abrufs zum Erfassen (nur in dieser Fassung)
   altAsked: new Map(),
+  // Abrufe ohne fällige Mail: Kennung → { messageId, n: Anzahl, t: Zeit des letzten } (nur in dieser Fassung)
+  earlyAsked: new Map(),
   // Kennungen ohne Auftrag, deren Auftragsdatei in diesem Programmlauf schon einmal nachgelesen wurde
   reread: new Set(),
   // geplante Sendezeit (ms) einer Mail, sonst 0. IMAPDeleted: IMAP „nur als gelöscht markieren“
@@ -476,6 +490,140 @@ const SendLater = {
   jobFor(hdr) {
     const id = hdr.getStringProperty(SCHEDULED).split(" ")[1];
     return this.jobs?.get(id) || [...(this.jobs?.values() || [])].find(j => j.messageId && j.messageId == hdr.messageId) || null;
+  },
+  // Nummer, wenn sie vom Server stammt, sonst 0 (fehlt oder Kunstnummer; gilt auch für schon gespeicherte Aufträge)
+  realKey(key) {
+    return key > 0 && key < SEND_PSEUDO_KEY ? key : 0;
+  },
+  // Nummer eines Entwurfs im Ordner für den Auftrag; 0: Platzhalter (IMAP legt nach dem Ablegen teils einen Kopf mit
+  // vorläufiger Nummer an, ohne Netz einen mit Kunstnummer ohne Merkmal), der Auftrag wird dann in einer späteren
+  // frischen Runde gebunden
+  draftKey(hdr) {
+    let pseudo = 0;
+    try {
+      pseudo = hdr.getUint32Property?.("pseudoHdr") || 0;
+    } catch {} // gewollt: Eigenschaft fehlt, kein Platzhalter
+    return pseudo ? 0 : this.realKey(hdr.messageKey);
+  },
+  // ist dieser Entwurf genau der, zu dem geplant wurde? Message-ID gleich; bei IMAP auch Ordner und Nummer (ein am
+  // Server ersetzter Entwurf kann dieselbe Message-ID tragen, bekommt aber immer eine neue Nummer). Lokale Ordner
+  // ändert nur dieses Thunderbird, und es gibt jedem Speichern eine neue Message-ID. Ohne Message-ID oder Nummer im
+  // Auftrag (wird gerade geplant, Platzhalter, ältere Fassung) nicht zu unterscheiden: gilt als derselbe
+  sameDraft(job, hdr) {
+    if (!job.messageId) {
+      return true;
+    }
+    if (hdr.messageId != job.messageId) {
+      return false;
+    }
+    // maßgeblich ist der Ordner des Auftrags, nicht der des gefundenen Entwurfs: eine Kopie in lokalen Entwürfen ist
+    // nicht der geplante IMAP-Entwurf (sonst wirkte ein Löschen am Handy nicht)
+    if (!job.folder || !this.imapFolder(job.folder)) {
+      return true;
+    }
+    if (hdr.folder?.URI != job.folder) {
+      return false;
+    }
+    return !this.realKey(job.key) || hdr.messageKey == job.key;
+  },
+  // liegt der Ordner (Adresse) in einem IMAP-Konto? Auch, wenn Thunderbird ihn gerade nicht kennt
+  imapFolder(uri) {
+    try {
+      const folder = MailServices.folderLookup.getFolderForURL(uri);
+      if (folder) {
+        return folder.server?.type == "imap";
+      }
+    } catch {} // gewollt: unbekannt, dann nach der Adresse
+    return uri.startsWith("imap:");
+  },
+  // liegt der Entwurf des Auftrags noch in seinem Ordner (nicht als gelöscht markiert)? null: Ordner unbekannt oder
+  // nicht lesbar, daraus folgt nichts
+  draftPresent(job) {
+    try {
+      const folder = job.folder && MailServices.folderLookup.getFolderForURL(job.folder);
+      const gone = Ci.nsMsgMessageFlags.Expunged | Ci.nsMsgMessageFlags.IMAPDeleted;
+      return folder ? [...folder.msgDatabase.enumerateMessages()].some(h => !(h.flags & gone) && this.sameDraft(job, h)) : null;
+    } catch {
+      return null;
+    }
+  },
+  // Konto des Auftrags, wenn es noch da ist, der Ordner des Entwurfs aber nicht (umbenannt, gelöscht, noch nicht
+  // wieder eingelesen); sonst null
+  lostServer(job) {
+    if (!job.messageId || !job.folder || MailServices.folderLookup.getFolderForURL(job.folder)) {
+      return null;
+    }
+    return [...MailServices.accounts.allServers].find(s => job.folder.startsWith(`${s.serverURI}/`)) || null;
+  },
+  // Auftrag, dessen Ordner fehlt, dem umbenannten Ordner nachführen: beim Umbenennen behalten Mails ihre Nummer, der
+  // Entwurf muss also mit Message-ID und Nummer in genau einem Entwurfsordner desselben Kontos liegen. true: mit
+  // frischem Stand gesucht und nicht gefunden; false: nachgeführt oder (gedrosselt, Server nicht erreichbar) noch offen
+  async followFolder(job, server, drafts) {
+    const flagged = server.rootFolder?.getFoldersWithFlags(Ci.nsMsgFolderFlags.Drafts) || [];
+    const places = [...new Set([...drafts, ...flagged])]
+      .filter(f => f.server?.type == "imap" && f.URI != job.folder && f.URI.startsWith(`${server.serverURI}/`));
+    const find = () => !this.realKey(job.key) ? [] : places.filter(f => {
+      try {
+        return [...f.msgDatabase.enumerateMessages()].some(h => h.messageId == job.messageId && h.messageKey == job.key);
+      } catch {
+        return false; // gewollt: nicht lesbar, die nächste Runde wieder
+      }
+    });
+    let hits = find(), looked = false;
+    if (hits.length != 1 && this.earlyDue(job)) {
+      this.noteEarly(job);
+      looked = true;
+      for (const f of places) {
+        looked = await this.refresh(f) && looked;
+      }
+      hits = find();
+    }
+    if (hits.length != 1 || this.jobs.get(job.id) != job) {
+      return looked;
+    }
+    job.folder = hits[0].URI;
+    delete job.lost;
+    await this.saveJob(job);
+    return false;
+  },
+  // Auftrag in diesem Ordner noch ohne Nummer vom Server
+  unbound(job, folder) {
+    return job.folder == folder.URI && !!job.messageId && !this.realKey(job.key);
+  },
+  // Aufträge ohne Nummer (geplant über einen Platzhalter, ältere Fassung) an ihren Entwurf binden, ohne Abruf: an den
+  // mit der kleinsten Nummer. Der Server vergibt sie aufsteigend, Kopien und Ersatz sind also immer jünger. Auch ein
+  // als gelöscht markierter zählt, sonst gälte sein Ersatz als der geplante
+  async bindKeys(folder, jobs) {
+    const open = folder.server?.type == "imap" ? [...jobs.values()].filter(j => this.unbound(j, folder)) : [];
+    if (!open.length) {
+      return;
+    }
+    let hdrs;
+    try {
+      hdrs = [...folder.msgDatabase.enumerateMessages()];
+    } catch {
+      return; // gewollt: nicht lesbar, die nächste Runde wieder
+    }
+    for (const job of open) {
+      const keys = hdrs.filter(h => h.messageId == job.messageId).map(h => this.draftKey(h)).filter(Boolean);
+      if (keys.length && jobs.get(job.id) == job) {
+        job.key = Math.min(...keys);
+        await this.saveJob(job);
+      }
+    }
+  },
+  // darf für diesen Auftrag jetzt ohne fällige Mail abgerufen werden? Nach Ablauf der Sendezeit einmal sofort
+  earlyDue(job) {
+    const last = this.earlyAsked.get(job.id);
+    if (!last || last.messageId != job.messageId || last.n < 2) {
+      return true;
+    }
+    const now = Date.now();
+    return last.t < job.at && now >= job.at || now - last.t >= Math.min(SEND_EARLY_STEP * 2 ** (last.n - 2), SEND_EARLY_MAX);
+  },
+  noteEarly(job) {
+    const last = this.earlyAsked.get(job.id);
+    this.earlyAsked.set(job.id, { messageId: job.messageId, n: last?.messageId == job.messageId ? last.n + 1 : 1, t: Date.now() });
   },
   // ---- Ablage der fertigen Mails: je geplante Mail <Kennung>.eml und <Kennung>.json
   path(id, ext) {
@@ -516,6 +664,7 @@ const SendLater = {
   },
   async dropJob(job) {
     this.jobs?.delete(job.id);
+    this.earlyAsked.delete(job.id);
     for (const ext of ["eml", "json"]) {
       await IOUtils.remove(this.path(job.id, ext), { ignoreAbsent: true });
     }
@@ -795,7 +944,7 @@ const SendLater = {
     // (inzwischen gesendet oder neu geplant: nichts mehr festzuhalten)
     if (draft && win.__mcPlan == plan && this.jobs.has(plan.job.id)) {
       draft.setStringProperty(SCHEDULED, `${plan.at} ${plan.job.id}`);
-      Object.assign(plan.job, { messageId: draft.messageId, folder: draft.folder.URI });
+      Object.assign(plan.job, { messageId: draft.messageId, folder: draft.folder.URI, key: this.draftKey(draft) });
       await this.saveJob(plan.job);
     }
     return result;
@@ -1334,6 +1483,7 @@ const SendLater = {
       draft.setStringProperty(SCHEDULED, `${job.at} ${job.id}`);
       job.messageId = draft.messageId;
       job.folder = draft.folder.URI;
+      job.key = this.draftKey(draft);
       await this.saveJob(job);
       done = true;
     } catch (e) {
@@ -1510,6 +1660,25 @@ const SendLater = {
       if (stopped()) {
         return;
       }
+      // Ordner des Entwurfs fehlt, Konto noch da: Auftrag → mit frischem Stand gesucht und nicht gefunden
+      const lost = new Map();
+      for (const job of [...jobs.values()]) {
+        const server = this.lostServer(job);
+        if (!server) {
+          if (job.lost) {
+            delete job.lost; // Ordner wieder da, oder das Konto ist jetzt auch weg
+            await this.saveJob(job);
+          }
+        } else if (!this.openDrafts().has(job.id)) {
+          const looked = await this.followFolder(job, server, drafts);
+          if (this.lostServer(job)) {
+            lost.set(job, looked);
+          }
+        }
+        if (stopped()) {
+          return;
+        }
+      }
       const folders = new Set(drafts);
       for (const job of jobs.values()) {
         const folder = job.folder && MailServices.folderLookup.getFolderForURL(job.folder);
@@ -1533,6 +1702,8 @@ const SendLater = {
       let complete = update; // alle Ordner frisch gelesen
       let reached = true; // kein Abruf gescheitert
       let moved = 0;
+      const fresh = new Set(); // in dieser Runde frisch gelesene Ordner
+      const elsewhere = []; // passende Entwürfe in einem anderen Ordner als dem des Auftrags
       for (const folder of folders) {
         if (stopped()) {
           break;
@@ -1543,7 +1714,19 @@ const SendLater = {
         // noch nicht erfasster Ordner: auffrischen, bis er erfasst ist (auch nach einem Start ohne Netz), außer in der
         // Startrunde höchstens alle 10 Minuten
         const pending = !!proof && proof.altPending.includes(folder.URI);
-        const needed = imap && (update || this.dueIn(folder, null, ids).length > 0);
+        // Aufträge noch ohne Nummer so früh wie möglich binden, nicht erst zur Sendezeit: bis dahin könnte der Entwurf am
+        // Server mit gleicher Message-ID ersetzt sein, gebunden würde dann an den neuen
+        await this.bindKeys(folder, jobs);
+        // ohne fällige Mail abrufen (gedrosselt): Nummer fehlt noch, oder ein Entwurf passt zu einem Auftrag, ist aber
+        // nicht der geplante (entschieden wird nur frisch)
+        const replaced = [];
+        const dueNow = imap && this.dueIn(folder, null, ids, null, null, replaced).length > 0;
+        const early = !imap || update || dueNow ? [] : [...new Set([
+          ...[...jobs.values()].filter(j => this.unbound(j, folder) && Date.now() < j.at + SEND_EARLY_MAX),
+          ...replaced.filter(c => c.copy === false && c.job.folder == folder.URI).map(c => c.job),
+        ])].filter(j => this.earlyDue(j));
+        early.forEach(j => this.noteEarly(j));
+        const needed = imap && (update || dueNow || early.length > 0);
         const retry = imap && pending && Date.now() - (this.altAsked.get(folder.URI) || 0) >= SEND_ALT_RETRY;
         const ask = needed || retry;
         if (ask && pending) {
@@ -1560,6 +1743,10 @@ const SendLater = {
         if (stopped()) {
           break;
         }
+        if (ask) {
+          fresh.add(folder.URI);
+          await this.bindKeys(folder, jobs);
+        }
         // (lokaler Ordner sofort; IMAP nur nach geglücktem Abruf in dieser Runde)
         const captured = !pending || ((!imap || ask) && this.capture(folder, ids, told));
         if (pending && captured) {
@@ -1567,7 +1754,15 @@ const SendLater = {
         }
         const unproven = [];
         // (noch nicht erfasst: kein Hinweis „nicht gesendet“, die Entwürfe bekommen vielleicht noch den Nachweis)
-        const due = this.dueIn(folder, seen, ids, proof && captured ? unproven : null, strangers);
+        const changed = [];
+        const due = this.dueIn(folder, seen, ids, proof && captured ? unproven : null, strangers, changed);
+        for (const hit of changed) {
+          if (hit.job.folder != folder.URI) {
+            elsewhere.push(hit); // entscheidet der Ordner des Auftrags, nach allen Ordnern
+          } else if ((!imap || ask) && !stopped()) {
+            await this.settleChanged(hit, jobs); // (nur mit frischem Stand)
+          }
+        }
         for (const hdr of unproven) {
           // ohne Nachweis: geht nie hinaus; einmal Hinweis, eigenes Merkmal weg, Entwurf bleibt. Ohne Hauptfenster
           // gilt er als noch nicht gemeldet und kommt in einer späteren Runde wieder dran
@@ -1637,6 +1832,65 @@ const SendLater = {
         }
         moved += done.length;
       }
+      for (const hit of elsewhere) {
+        const { job } = hit;
+        if (stopped()) {
+          break;
+        }
+        if (jobs.get(job.id) != job) {
+          continue; // in dieser Runde gesendet oder schon entschieden
+        }
+        // fehlt der geplante Entwurf in seinem Ordner, zählt das erst mit frischem Stand
+        const own = hit.copy === false && !fresh.has(job.folder) && MailServices.folderLookup.getFolderForURL(job.folder);
+        if (own && own.server?.type == "imap") {
+          if (!this.earlyDue(job)) {
+            continue;
+          }
+          this.noteEarly(job);
+          if (!(await this.refresh(own))) {
+            complete = reached = false;
+            continue;
+          }
+          fresh.add(job.folder);
+          await this.bindKeys(own, jobs);
+        }
+        if (!stopped() && !this.openDrafts().has(job.id)) {
+          const copy = this.draftPresent(job);
+          if (copy) {
+            seen.add(job.id);
+          }
+          await this.settleChanged({ hdr: hit.hdr, job, copy }, jobs);
+        }
+      }
+      // Ordner des Entwurfs fehlt und er war nicht wiederzufinden: nie still liegen lassen, zur Sendezeit Bescheid geben
+      for (const [job, looked] of lost) {
+        if (stopped()) {
+          break;
+        }
+        const now = Date.now();
+        if (jobs.get(job.id) != job || job.gone || seen.has(job.id) || this.openDrafts().has(job.id)) {
+          continue;
+        }
+        if (!job.lost || job.lost > now) {
+          job.lost = now;
+          await this.saveJob(job);
+        }
+        if (!looked || now - job.lost < SEND_LOST_GRACE || job.at > now && !job.stale) {
+          continue;
+        }
+        const hits = elsewhere.filter(h => h.job == job);
+        if (hits.length) {
+          // ein passender Entwurf liegt noch, es ist aber nicht sicher der geplante (neue Nummer, Kopie): er bleibt
+          for (const [i, { hdr }] of hits.entries()) {
+            await this.settleChanged({ hdr, job, copy: i < hits.length - 1 }, jobs);
+          }
+        } else if (await this.readJob(job) === null) {
+          await this.dropJob(job);
+          this.tell(`stale-${job.id}`, tr("A scheduled message was not sent. It is in Drafts: open it and send it again."));
+        } else {
+          await this.rescue(job);
+        }
+      }
       if (reached && !stopped()) {
         // Konto samt Entwurf entfernt: nicht abgesagt, zur Sendezeit Bescheid geben. War der Entwurf schon vorher
         // gelöscht, ist sie abgesagt; das wird festgehalten, solange es das Konto noch gibt
@@ -1646,7 +1900,7 @@ const SendLater = {
           if (stopped()) {
             break;
           }
-          if (jobs.get(job.id) != job || !job.messageId || job.stale || open.has(job.id)) {
+          if (jobs.get(job.id) != job || !job.messageId || job.stale || open.has(job.id) || this.lostServer(job)) {
             continue;
           }
           const gone = !seen.has(job.id);
@@ -1676,7 +1930,7 @@ const SendLater = {
           if (stopped()) {
             break;
           }
-          if (!seen.has(job.id) && !job.copy && job.at + SEND_LATER_KEEP_MS < Date.now()) {
+          if (!seen.has(job.id) && !job.copy && !job.lost && job.at + SEND_LATER_KEEP_MS < Date.now()) {
             await this.dropJob(job);
           }
         }
@@ -1732,10 +1986,27 @@ const SendLater = {
       enhancer?.countScheduled(); // Zeile „Send Later“ in den Favoriten
     }
   },
+  // Entwurf, der zu einem Auftrag passt, aber nicht der geplante ist (copy wie in dueIn): nie senden, nie löschen
+  async settleChanged({ hdr, job, copy }, jobs) {
+    if (copy === null || jobs.get(job.id) != job) {
+      return; // Ordner des Auftrags unbekannt: zur Sendezeit gibt check() Bescheid (Ordner fehlt, Konto entfernt)
+    }
+    if ([job.id, undefined].includes(hdr.getStringProperty(SCHEDULED).split(" ")[1])) {
+      this.unmark(hdr); // nur das eigene Merkmal
+    }
+    if (!copy) {
+      // der geplante Entwurf wurde anderswo ersetzt oder gelöscht: die abgelegte Mail hätte den alten Text. Der
+      // gefundene Entwurf bleibt, einmal Bescheid geben
+      await this.dropJob(job);
+      this.tell(`stale-${job.id}`, tr("A scheduled message was not sent. It is in Drafts: open it and send it again."));
+    }
+  },
   // fällige Entwürfe eines Ordners; seen sammelt die Kennungen aller noch vorhandenen geplanten Mails. ids: Nachweis
   // für Entwürfe aus früheren Fassungen (ohne ihn ist keiner fällig); unproven sammelt die ohne Nachweis, die
-  // 15 Minuten über der Sendezeit liegen; strangers sammelt Kennung → Entwurf für Kennungen ohne Auftrag hier
-  dueIn(folder, seen = null, ids = null, unproven = null, strangers = null) {
+  // 15 Minuten über der Sendezeit liegen; strangers sammelt Kennung → Entwurf für Kennungen ohne Auftrag hier;
+  // changed sammelt { hdr, job, copy } für Entwürfe, die über Kennung oder Message-ID zu einem Auftrag passen, aber
+  // nicht der geplante sind (copy true: der geplante liegt noch, false: er fehlt, null: unklar). Sie sind nie fällig
+  dueIn(folder, seen = null, ids = null, unproven = null, strangers = null, changed = null) {
     let db;
     try {
       db = folder.msgDatabase;
@@ -1745,8 +2016,15 @@ const SendLater = {
     const now = Date.now();
     const open = this.openDrafts();
     const due = [];
+    const deleted = Ci.nsMsgMessageFlags.Expunged | Ci.nsMsgMessageFlags.IMAPDeleted;
     for (const hdr of db.enumerateMessages()) {
       const job = this.jobFor(hdr);
+      if (job && !this.sameDraft(job, hdr)) {
+        if (!(hdr.flags & deleted) && !(open.size && (open.has(job.id) || open.has(folder.getUriForMsg(hdr))))) {
+          changed?.push({ hdr, job, copy: this.draftPresent(job) });
+        }
+        continue;
+      }
       if (job && !this.scheduledAt(hdr) && !hdr.getStringProperty(SCHEDULED)) {
         hdr.setStringProperty(SCHEDULED, `${job.at} ${job.id}`); // Kopfzeile noch nicht in der Datenbank
       }

@@ -801,18 +801,20 @@ const SendLater = {
   // Nachweis (nur für Entwürfe aus früheren Fassungen: X-Halo-Send-At, kein Auftrag): gesendet wird ein solcher
   // Entwurf nur, wenn seine Message-ID in ids steht. Erfasst wird beim ersten Start nach dem Update je Entwurfsordner
   // einmal (altPending, "all" bis zur ersten Runde), nur mit eigenem Absender; was später mit der Kopfzeile
-  // auftaucht, geht nie hinaus. told: schon gemeldet oder gesendet, kein (weiterer) Hinweis
+  // auftaucht, geht nie hinaus. told: schon gemeldet oder gesendet, kein (weiterer) Hinweis. reset: seit einer
+  // Neuinstallation, was von früher noch im Postausgang liegt, kommt dort heraus
   proof() {
     try {
       const p = JSON.parse(Services.prefs.getStringPref(SEND_PROOF, ""));
       if (p && Array.isArray(p.ids)) {
-        return { ids: p.ids, told: Array.isArray(p.told) ? p.told : [], altPending: p.altPending == "all" || Array.isArray(p.altPending) ? p.altPending : [] };
+        return { ids: p.ids, told: Array.isArray(p.told) ? p.told : [], altPending: p.altPending == "all" || Array.isArray(p.altPending) ? p.altPending : [],
+          ...(p.reset === true && { reset: true }) };
       }
     } catch {} // gewollt: fehlt oder kaputt, wie neu
     return null;
   },
   saveProof(p) {
-    Services.prefs.setStringPref(SEND_PROOF, JSON.stringify({ ids: p.ids.slice(-500), told: p.told.slice(-500), altPending: p.altPending }));
+    Services.prefs.setStringPref(SEND_PROOF, JSON.stringify({ ids: p.ids.slice(-500), told: p.told.slice(-500), altPending: p.altPending, reset: p.reset }));
   },
   // eigener Absender: Adresse im From eines Entwurfs gehört zu einer eigenen Identität
   ownSender(author, own) {
@@ -1634,7 +1636,7 @@ const SendLater = {
         if (!this.installed) {
           this.installed = true;
           Services.prefs.setBoolPref(SEND_HOLD, true);
-          this.saveProof({ ids: [], told: proof?.told || [], altPending: [] });
+          this.saveProof({ ids: [], told: proof?.told || [], altPending: [], reset: true });
         }
       } else if (!proof) {
         // erster Start mit Nachweis: nach einem Update die vorhandenen Entwürfe erfassen
@@ -1715,6 +1717,7 @@ const SendLater = {
       }
       const jobs = await this.loadJobs();
       const drafts = await this.draftFolders();
+      const held = new Set((await this.heldAlt()).map(h => h.getStringProperty("haloRecall"))); // ihre Entwurfsordner
       if (stopped()) {
         return;
       }
@@ -1785,9 +1788,10 @@ const SendLater = {
         ])].filter(j => this.earlyDue(j));
         early.forEach(j => this.noteEarly(j));
         const needed = imap && (update || dueNow || early.length > 0);
-        const retry = imap && pending && Date.now() - (this.altAsked.get(folder.URI) || 0) >= SEND_ALT_RETRY;
+        // (auch, solange eine Mail aus diesem Ordner im Postausgang zurückgehalten ist)
+        const retry = imap && (pending || held.has(folder.URI)) && Date.now() - (this.altAsked.get(folder.URI) || 0) >= SEND_ALT_RETRY;
         const ask = needed || retry;
-        if (ask && pending) {
+        if (ask && (pending || held.has(folder.URI))) {
           this.altAsked.set(folder.URI, Date.now());
         }
         if (ask && !(await this.refresh(folder))) {
@@ -1813,7 +1817,9 @@ const SendLater = {
         const unproven = [];
         // (noch nicht erfasst: kein Hinweis „nicht gesendet“, die Entwürfe bekommen vielleicht noch den Nachweis)
         const changed = [];
-        const due = this.dueIn(folder, seen, ids, proof && captured ? unproven : null, strangers, changed);
+        // (Mail daraus noch zurückgehalten: Hinweis erst mit frischem Stand, wenn sie aus dem Postausgang ist)
+        const report = proof && captured && !(imap && !ask && held.has(folder.URI));
+        const due = this.dueIn(folder, seen, ids, report ? unproven : null, strangers, changed);
         for (const hit of changed) {
           if (hit.job.folder != folder.URI) {
             elsewhere.push(hit); // entscheidet der Ordner des Auftrags, nach allen Ordnern
@@ -1826,7 +1832,15 @@ const SendLater = {
           // gilt er als noch nicht gemeldet und kommt in einer späteren Runde wieder dran
           if (told.has(hdr.messageId)) {
             hdr.setStringProperty(SEND_AT, ""); // Kopie einer schon gemeldeten oder gesendeten Mail: nur das Merkmal weg
-          } else if (this.tellNotSent(hdr)) {
+            continue;
+          }
+          // nach einer Neuinstallation: zuerst aus dem Postausgang. Noch offen: die nächste Runde; eben gesendet: kein Hinweis
+          const outbox = proof.reset && this.ownSender(hdr.author, this.ownAddresses()) && this.outbox();
+          const back = outbox ? await this.recall(`<${hdr.messageId}>`, outbox, null, folder.URI, imap && !ask) : null;
+          if (stopped()) {
+            break;
+          }
+          if (back === true || back === null && this.tellNotSent(hdr)) {
             told.add(hdr.messageId);
             hdr.setStringProperty(SEND_AT, "");
           }
@@ -1919,6 +1933,15 @@ const SendLater = {
             seen.add(job.id);
           }
           await this.settleChanged({ hdr: hit.hdr, job, copy }, jobs);
+        }
+      }
+      // zurückgehaltene Mail, deren Entwurf mit frischem Stand fehlt (oder deren Entwurfsordner): vielleicht das einzige
+      // Exemplar. Sie bleibt im Postausgang, einmal Bescheid geben
+      for (const h of stopped() || this.sending() ? [] : await this.heldAlt()) {
+        const folder = [...folders].find(f => f.URI == h.getStringProperty("haloRecall"));
+        if (!folder || ((folder.server?.type != "imap" || fresh.has(folder.URI)) && this.draftMissing(folder, h.messageId))) {
+          h.setStringProperty("haloRecall", "");
+          this.tell(`outbox-${h.messageId}`, tr("A scheduled message was not sent. It is in the Outbox and will not be sent automatically."));
         }
       }
       // Ordner des Entwurfs fehlt und er war nicht wiederzufinden: nie still liegen lassen, zur Sendezeit Bescheid geben
@@ -2216,7 +2239,7 @@ const SendLater = {
   // allein nicht so zu senden, wie die Mail gedacht war; late wie oben
   async queueWithoutHeader(hdr, outbox, alive = () => true, late = false) {
     if (late) {
-      return this.recall(`<${hdr.messageId}>`, outbox); // (der Entwurf muss dafür nicht vom Server kommen)
+      return this.recall(`<${hdr.messageId}>`, outbox, null, hdr.folder?.URI); // (der Entwurf muss dafür nicht vom Server kommen)
     }
     const raw = await this.readRaw(hdr);
     if (!alive()) {
@@ -2245,8 +2268,8 @@ const SendLater = {
   // Mail, die nicht mehr von selbst hinausgehen darf, aus dem Postausgang nehmen. null: sie liegt nicht (mehr) dort und
   // ging nicht hinaus; true: sie ist inzwischen gesendet; undefined: noch offen (Senden oder Kopieren läuft, nicht zu
   // löschen, Index fehlt), die nächste Runde fragt wieder
-  // keep: nicht löschen, nur zurückhalten
-  async recall(mid, outbox, job = null, keep = false) {
+  // from: Ordner des Entwurfs aus einer früheren Fassung (heldAlt); keep: nicht löschen, nur zurückhalten
+  async recall(mid, outbox, job = null, from = "", keep = false) {
     const id = bareMessageId(mid);
     const earlier = this.hung.get(`${outbox.URI} ${mid}`);
     const db = earlier != "wait" && await this.folderDb(outbox, false);
@@ -2259,7 +2282,7 @@ const SendLater = {
       return this.recalled.has(id) ? this.recalled.get(id) : earlier === true || !!job && earlier === job.id || null;
     }
     // (=== true: nur ein echtes Ja)
-    if (Cc["@mozilla.org/messengercompose/sendlater;1"].getService(Ci.nsIMsgSendLater).sendingMessages === true) {
+    if (this.sending()) {
       // ist sie danach weg, ging sie hinaus. Restrisiko: scheitert dieses Senden und entfernt der Nutzer sie vor der
       // nächsten Runde selbst aus dem Postausgang, gilt sie trotzdem als gesendet (Entwurf weg, kein Hinweis)
       this.recalled.set(id, true);
@@ -2270,12 +2293,31 @@ const SendLater = {
     for (const h of hits) {
       if (keep || !(await this.dropHdr(h, 1))) {
         // (auch Ordner beschäftigt:) zurückhalten, damit das Senden im Hintergrund sie bis zur nächsten Runde übergeht
-        h.setStringProperty("haloRecall", "1");
+        h.setStringProperty("haloRecall", from || "1");
         h.orFlags(Ci.nsMsgMessageFlags.Queued);
         gone = false;
       }
     }
     return gone ? null : undefined;
+  },
+  // sendet Thunderbird den Postausgang gerade?
+  sending() {
+    return Cc["@mozilla.org/messengercompose/sendlater;1"].getService(Ci.nsIMsgSendLater).sendingMessages === true;
+  },
+  // im Postausgang zurückgehaltene Mails zu Entwürfen aus früheren Fassungen; „haloRecall“ nennt deren Ordner („1“: Auftrag)
+  async heldAlt() {
+    const outbox = this.outbox();
+    const db = outbox && await this.folderDb(outbox, false);
+    return db ? [...db.enumerateMessages()].filter(h => !["", "1"].includes(h.getStringProperty("haloRecall"))) : [];
+  },
+  // liegt in diesem Ordner sicher kein Entwurf mit dieser Message-ID mehr? (nicht lesbar: nein)
+  draftMissing(folder, messageId) {
+    try {
+      const gone = Ci.nsMsgMessageFlags.Expunged | Ci.nsMsgMessageFlags.IMAPDeleted;
+      return ![...folder.msgDatabase.enumerateMessages()].some(h => h.messageId == messageId && !(h.flags & gone));
+    } catch {
+      return false; // gewollt: die nächste Runde wieder
+    }
   },
   // dasselbe für alle überfälligen und gesperrten Aufträge, unabhängig von ihrem Entwurf, und für überfällige Entwürfe
   // aus früheren Fassungen
@@ -2302,10 +2344,11 @@ const SendLater = {
   },
   // Entwürfe aus früheren Fassungen (kein Auftrag) nach dem letzten bekannten Stand ihrer Ordner: mit Nachweis, oder der
   // Ordner ist noch nicht erfasst und der Absender eigen. Auf einem IMAP-Server kann der Entwurf inzwischen fehlen, die
-  // Mail im Postausgang wäre dann das einzige Exemplar: nur zurückhalten, heraus kommt sie mit frischem Stand (check)
+  // Mail im Postausgang wäre dann das einzige Exemplar: nur zurückhalten, heraus kommt sie mit frischem Stand (check).
+  // Nach einer Neuinstallation (reset) gibt es keinen Nachweis mehr: jeder mit eigenem Absender, egal wie überfällig
   async recallOldAlt() {
     const p = this.proof();
-    if (!p || !p.ids.length && !p.altPending.length) {
+    if (!p || !p.ids.length && !p.altPending.length && !p.reset) {
       return;
     }
     const outbox = this.outbox();
@@ -2320,11 +2363,11 @@ const SendLater = {
       const pending = p.altPending == "all" || p.altPending.includes(folder.URI);
       const old = [...((await this.folderDb(folder, false))?.enumerateMessages() || [])].filter(h => {
         const at = waiting.has(h.messageId) && this.altAt(h);
-        return at && this.tooLate(at) &&
-          (p.ids.includes(h.messageId) || pending && !p.told.includes(h.messageId) && this.ownSender(h.author, own));
+        const mine = at && !p.told.includes(h.messageId) && this.ownSender(h.author, own);
+        return mine && p.reset || at && this.tooLate(at) && (p.ids.includes(h.messageId) || pending && mine);
       });
       for (const hdr of old) {
-        await this.recall(`<${hdr.messageId}>`, outbox, null, folder.server?.type == "imap");
+        await this.recall(`<${hdr.messageId}>`, outbox, null, folder.URI, folder.server?.type == "imap");
       }
     }
   },

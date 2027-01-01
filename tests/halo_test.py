@@ -13294,6 +13294,49 @@ def folder_checks(m, results):
         return ok, f"{res}"
     check("Bereichsleiste: ⌘1 bis ⌘5 folgen der Reihenfolge der Leiste (auch der eigenen), egal in welcher Folge die Bereiche geöffnet wurden", spaces_number_keys, results)
 
+    def spaces_number_keys_nothing():
+        # Fünfter Platz „Nothing“: der Chat ist nur per Stilblatt ausgeblendet. ⌘1 bis ⌘5 zählen nur sichtbare Bereiche,
+        # ⌘5 öffnet die Einstellungen; stehen sie an Platz 1, öffnet sie ⌘1. Echte Tasten (Strg bzw. Alt nach Thunderbirds
+        # Kürzel unter Windows und Linux)
+        def press(key_id):
+            k = m.js("""const e = d.getElementById(%s); return [e.getAttribute("modifiers") || "", e.getAttribute("key"),
+                Services.appinfo.OS == "Darwin"];""" % json.dumps(key_id))
+            mods, taste, mac = k
+            mod = "\ue00a" if "alt" in mods else ("\ue03d" if mac else "\ue009")
+            m.cmd("WebDriver:PerformActions", {"actions": [{"type": "key", "id": "tasten", "actions": [
+                {"type": "keyDown", "value": mod}, {"type": "keyDown", "value": taste},
+                {"type": "keyUp", "value": taste}, {"type": "keyUp", "value": mod}]}]})
+            m.cmd("WebDriver:ReleaseActions", {})
+            return m.js("""await until(() => tm.currentTabInfo.mode.name == "preferencesTab", 5000);
+                return tm.currentTabInfo.mode.name;""")
+
+        def zu_mail():
+            m.js("""for (const t of tm.tabInfo.filter(t => t.mode.name == "preferencesTab")) tm.closeTab(t);
+                await toMail(); return 1;""")
+        out = {}
+        zu_mail()
+        try:
+            out["vorher"] = m.js("""await toMail();
+                Services.prefs.setStringPref("extensions.mailcards.fifthSpace", "none");
+                const chat = d.getElementById("chatButton");
+                await bis(() => w.getComputedStyle(chat).display == "none", "Chat ausgeblendet", 4000);
+                await ruhig(300);
+                return { hidden: chat.hidden, prefs: tm.tabInfo.filter(t => t.mode.name == "preferencesTab").length };""")
+            out["fuenf"] = press("key_selectTab5")
+            zu_mail()
+            m.js("""Services.prefs.setStringPref("extensions.mailcards.spacesOrder",
+                "settingsButton,mailButton,addressBookButton,calendarButton,tasksButton,chatButton");
+                await ruhig(500); return 1;""")
+            out["eins"] = press("key_mail")
+        finally:
+            m.js("""Services.prefs.clearUserPref("extensions.mailcards.spacesOrder");
+                Services.prefs.clearUserPref("extensions.mailcards.fifthSpace"); await ruhig(500); return 1;""")
+            zu_mail()
+        ok = (out.get("vorher") == {"hidden": False, "prefs": 0}
+              and out.get("fuenf") == "preferencesTab" and out.get("eins") == "preferencesTab")
+        return ok, f"{out}"
+    check("Bereichsleiste: fünfter Platz „Nothing“ – ⌘5 öffnet die Einstellungen statt des Chats, Einstellungen an Platz 1 öffnet ⌘1", spaces_number_keys_nothing, results)
+
     def accounts_reorder():
         # Konten per Ziehen umsortieren (GitHub-Issue #14): in der Ordnerliste an der Kontoüberschrift und unter
         # Einstellungen → Kontoeinstellungen in der Seitenleiste; Einfügemarke in der Akzentfarbe, Reihenfolge gilt

@@ -3515,6 +3515,10 @@ const Remind = {
   moving: new Set(),
   // IMAP-Ordner jetzt abrufen. true: seine Übersicht entspricht danach dem Server; false: unbekannt (offline, Zeitlimit)
   refresh(folder, limit = 15 * 1000) {
+    // offline wirft Thunderbird nicht und ruft auch nicht zurück: gar nicht erst warten
+    if (Services.io.offline) {
+      return Promise.resolve(false);
+    }
     return new Promise(resolve => {
       const timer = setTimeout(() => resolve(false), limit);
       const end = ok => {

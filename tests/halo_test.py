@@ -20511,6 +20511,120 @@ def calendar_checks(m, results):
     check("Aufgaben: mit Kalender-Zeitzone New York zeigen Detailspalte, Karte und Eingabefelder die Uhrzeit dieser Zone; "
           "Tag ändern lässt sie stehen, eine getippte Stunde gilt in dieser Zone", tasks_other_zone, results)
 
+    def tasks_keyboard():
+        # Detailfelder ganz ohne Maus (echte Tasten): Aufgabe mit Pfeiltasten wählen, Tab bis „Fällig“, Eingabetaste,
+        # Datum tippen, Eingabetaste – gespeichert und Fokus wieder auf der Zeile; ebenso Titel und Priorität (Menü)
+        def taste(key, shift=False):
+            keys = (["\ue008"] if shift else []) + [key]
+            m.cmd("WebDriver:PerformActions", {"actions": [{"type": "key", "id": "tasten", "actions":
+                [{"type": "keyDown", "value": k} for k in keys] + [{"type": "keyUp", "value": k} for k in reversed(keys)]}]})
+            m.cmd("WebDriver:ReleaseActions", {})
+        TAB, ENTER, HOME, DOWN = "\ue004", "\ue007", "\ue011", "\ue015"
+        ROW = '#mcTaskInfo .mc-ti-row[data-icon="%s"]'
+        TITLE = "#calendar-task-details-title"
+
+        def da(cond, ms=5000):
+            return m.js("return !!(await until(() => %s, %d));" % (cond, ms))
+
+        def fokus(sel, ms=5000):
+            return da("d.activeElement?.matches(%s)" % json.dumps(sel), ms)
+
+        def tab_to(sel, shift=False):
+            weg = []
+            for _ in range(80):
+                at = m.js("""const a = d.activeElement; return [!!a?.matches(%s),
+                    a ? a.localName + "#" + a.id + "." + a.className + "[" + (a.dataset?.icon || "") + "]" : null];""" % json.dumps(sel))
+                if at[0]:
+                    return True
+                weg.append(at[1])
+                taste(TAB, shift)
+            raise RuntimeError(f"mit Tab nicht erreicht: {sel}; Weg: {weg}")
+
+        gespeichert = r"""const x = (await items(w.__haloTasten.titel))[0];
+            return x ? [x.title, x.priority, x.dueDate?.day, x.dueDate?.hour] : null;"""
+
+        def stand(want):
+            for _ in range(80):
+                x = m.js(gespeichert)
+                if x == want:
+                    break
+                time.sleep(0.05)  # gespeichert wird ohne Ereignis in der Oberfläche
+            return x
+
+        out, want = {}, None
+        try:
+            ziel = m.js(CAL_CHECK_JS + r"""
+              await groesse(1500, 900, 600);
+              const { CalTodo } = ChromeUtils.importESModule("resource:///modules/CalTodo.sys.mjs");
+              const c = testCalendar();
+              Services.prefs.clearUserPref("extensions.mailcards.taskView");
+              const due = cal.dtz.now(); due.month += 1; due.day = 10; due.hour = 12; due.minute = 0; due.second = 0;
+              const t = new CalTodo(); t.title = "Halo Tasten"; t.calendar = c; t.dueDate = due; t.entryDate = due.clone();
+              await c.addItem(t);
+              w.__haloTasten = { titel: t.title, liste: Services.prefs.getCharPref("extensions.mailcards.taskList", "") };
+              tm.openTab("tasks", {}); await bis(() => d.querySelector('#mcTaskLists .mc-tl-row[data-list="all"]'), "Aufgaben-Ansichten", 6000);
+              d.querySelector('#mcTaskLists .mc-tl-row[data-list="all"]').click();
+              const tree = d.getElementById("calendar-task-tree");
+              await bis(() => (tree.mTaskArray || []).some(x => x.title == "Halo Tasten"), "Aufgabe in der Liste", 6000); await ruhig(600);
+              tree.view.selection.clearSelection(); tree.focus(); await ruhig(300);
+              return { y: String(due.year), m: String(due.month + 1).padStart(2, "0"), d: "15" };""")
+            # Aufgabe mit den Pfeiltasten wählen
+            wahl = 'd.getElementById("calendar-task-tree").currentTask?.title == "Halo Tasten" && d.getElementById("calendar-task-details-title")?.textContent.includes("Halo Tasten")'
+            taste(HOME)
+            for _ in range(40):
+                if da(wahl, 300):
+                    break
+                taste(DOWN)
+            out["gewaehlt"] = da(wahl)
+            # Fällig: Tab, Eingabetaste, Datum tippen, Eingabetaste
+            tab_to(ROW % "clock")
+            taste(ENTER)
+            out["datumsfeld"] = fokus(".mc-date-seg")
+            order = m.js('return [...d.activeElement.closest(".mc-date-edit").querySelectorAll(".mc-date-seg")].map(x => x.dataset.seg);')
+            for ch in "".join(ziel[s] for s in order):
+                taste(ch)
+            taste(ENTER)
+            want = ["Halo Tasten", 0, 15, 12]
+            out["datum"] = stand(want)
+            out["fokusDatum"] = fokus(ROW % "clock")
+            # Titel: rückwärts bis zur Kopfkarte, Eingabetaste, tippen (der alte Titel ist markiert), Eingabetaste
+            tab_to(TITLE, shift=True)
+            taste(ENTER)
+            out["titelfeld"] = fokus(TITLE + " input")
+            for ch in "Halo Neu":
+                taste(ch)
+            taste(ENTER)
+            m.js('w.__haloTasten.titel = "Halo Neu"; return 1;')
+            out["titel"] = stand(["Halo Neu", 0, 15, 12])
+            out["fokusTitel"] = fokus(TITLE)
+            # Priorität: Tab, Eingabetaste öffnet das Menü, Pfeil bis „High“, Eingabetaste
+            tab_to(ROW % "star")
+            taste(ENTER)
+            offen = 'd.getElementById("mcTaskInfoMenu")?.state == "open"'
+            out["menue"] = da(offen)
+            aktiv = 'd.querySelector("#mcTaskInfoMenu > menuitem[_moz-menuactive]")?.getAttribute("label") == "High"'
+            for _ in range(6):
+                if da(aktiv, 300):
+                    break
+                taste(DOWN)
+            taste(ENTER)
+            out["prio"] = stand(["Halo Neu", 1, 15, 12])
+            out["fokusPrio"] = fokus(ROW % "star")
+        finally:
+            m.js(CAL_CHECK_JS + r"""
+              d.getElementById("mcTaskInfoMenu")?.hidePopup();
+              const s = w.__haloTasten; delete w.__haloTasten;
+              for (const t of [...await items("Halo Tasten"), ...await items("Halo Neu")]) { try { await t.calendar.deleteItem(t); } catch {} }
+              if (s?.liste) Services.prefs.setCharPref("extensions.mailcards.taskList", s.liste); else Services.prefs.clearUserPref("extensions.mailcards.taskList");
+              for (const x of [...tm.tabInfo].slice(1)) tm.closeTab(x);
+              await ruhig(600); return 1;""")
+        ok = (all(out.get(k) is True for k in ("gewaehlt", "datumsfeld", "fokusDatum", "titelfeld", "fokusTitel", "menue", "fokusPrio"))
+              and out.get("datum") == ["Halo Tasten", 0, 15, 12] and out.get("titel") == ["Halo Neu", 0, 15, 12]
+              and out.get("prio") == ["Halo Neu", 1, 15, 12])
+        return ok, f"{out}"
+    check("Aufgaben ohne Maus: Aufgabe mit Pfeiltasten wählen, mit Tab zu „Fällig“, Titel und Priorität, mit Tastatur ändern – "
+          "gespeichert und der Fokus steht wieder auf der Zeile", tasks_keyboard, results)
+
     def task_alarms_keep():
         # Aufgaben: Aufgabe mit zwei Erinnerungen (aus einem anderen Programm): in der Detailspalte ändert sich nur die
         # sichtbare, „None“ entfernt nur sie; zwei Wahlen vor der Antwort des Servers ergeben keine doppelte

@@ -268,6 +268,9 @@
   /* Kapselhöhe der Symbolleisten (Mail, Verfassen) und Kreis unter der Maus */
   --mt-cap-h: 38px;
   --mt-cap-dot-d: 32px;
+  /* Tastaturfokus an Knöpfen in Kapseln (WFuWg): Ring innen auf der Fläche unter der Maus */
+  --mt-cap-focus-color: AccentColor;
+  --mt-cap-focus: 2px solid var(--mt-cap-focus-color);
   /* Fenster einer geöffneten Mail (Mac): Mitte von Ampel und Kapseln von oben,
      Anfang der ersten Kapsel (wie --mt-compose-tl-room im Verfassen-Fenster) */
   --mt-msgwin-mid: 26px;
@@ -4168,11 +4171,11 @@ findbar .findbar-closebutton[data-mc-label] > .toolbarbutton-icon {
    nur die Trennstriche links und rechts von ihm (der Strich hängt am rechten
    Stück seines Stoßes); der Knopf bzw. die Hälfte des geteilten Knopfs unter der
    Maus bekommt eine runde Fläche mit Abstand zum Kapselrand */
-:root[mc-standalone] #header-view-toolbar:has(> :is(#hdrReplyToSenderButton, #hdrSmartReplyButton):hover) > #hdrSmartReplyButton,
-:root[mc-standalone] #header-view-toolbar:has(> :is(#hdrSmartReplyButton, #hdrForwardButton):hover) > #hdrForwardButton,
-:root[mc-standalone] #header-view-toolbar:has(> :is(#hdrArchiveButton, #hdrTrashButton):hover) > #hdrTrashButton,
-:root[mc-standalone] #header-view-toolbar:has(> :is(#hdrTrashButton, #hdrJunkButton):hover) > #hdrJunkButton,
-:root[mc-standalone] #header-view-toolbar:has(> :is(#otherActionsButton, #starMessageButton):hover) > #starMessageButton {
+:root[mc-standalone] #header-view-toolbar:has(> :is(#hdrReplyToSenderButton, #hdrSmartReplyButton):hover, > :is(#hdrReplyToSenderButton, #hdrSmartReplyButton):focus-visible, > :is(#hdrReplyToSenderButton, #hdrSmartReplyButton) :focus-visible) > #hdrSmartReplyButton,
+:root[mc-standalone] #header-view-toolbar:has(> :is(#hdrSmartReplyButton, #hdrForwardButton):hover, > :is(#hdrSmartReplyButton, #hdrForwardButton):focus-visible, > :is(#hdrSmartReplyButton, #hdrForwardButton) :focus-visible) > #hdrForwardButton,
+:root[mc-standalone] #header-view-toolbar:has(> :is(#hdrArchiveButton, #hdrTrashButton):hover, > :is(#hdrArchiveButton, #hdrTrashButton):focus-visible, > :is(#hdrArchiveButton, #hdrTrashButton) :focus-visible) > #hdrTrashButton,
+:root[mc-standalone] #header-view-toolbar:has(> :is(#hdrTrashButton, #hdrJunkButton):hover, > :is(#hdrTrashButton, #hdrJunkButton):focus-visible, > :is(#hdrTrashButton, #hdrJunkButton) :focus-visible) > #hdrJunkButton,
+:root[mc-standalone] #header-view-toolbar:has(> :is(#otherActionsButton, #starMessageButton):hover, > :is(#otherActionsButton, #starMessageButton):focus-visible, > :is(#otherActionsButton, #starMessageButton) :focus-visible) > #starMessageButton {
   background-image: var(--mt-cap-face) !important;
   /* (Größe und Lage des Trennstrichs nicht auf die Schichten der Fläche
      übertragen – die Lichtkante oben schrumpfte sonst auf 1 × 20 px) */
@@ -4182,9 +4185,9 @@ findbar .findbar-closebutton[data-mc-label] > .toolbarbutton-icon {
 
 /* (die Fläche deckt; eine Farbe darunter schimmerte an den runden Enden
    durch und änderte beim Überfahren die Kante) */
-:root[mc-standalone] #header-view-toolbar:has(> :is(#hdrReplyToSenderButton, #hdrSmartReplyButton, #hdrForwardButton):hover) > :is(#hdrReplyToSenderButton, #hdrSmartReplyButton, #hdrForwardButton),
-:root[mc-standalone] #header-view-toolbar:has(> :is(#hdrArchiveButton, #hdrTrashButton, #hdrJunkButton):hover) > :is(#hdrArchiveButton, #hdrTrashButton, #hdrJunkButton),
-:root[mc-standalone] #header-view-toolbar:has(> :is(#otherActionsButton, #starMessageButton):hover) > :is(#otherActionsButton, #starMessageButton) {
+:root[mc-standalone] #header-view-toolbar:has(> :is(#hdrReplyToSenderButton, #hdrSmartReplyButton, #hdrForwardButton):hover, > :is(#hdrReplyToSenderButton, #hdrSmartReplyButton, #hdrForwardButton):focus-visible, > :is(#hdrReplyToSenderButton, #hdrSmartReplyButton, #hdrForwardButton) :focus-visible) > :is(#hdrReplyToSenderButton, #hdrSmartReplyButton, #hdrForwardButton),
+:root[mc-standalone] #header-view-toolbar:has(> :is(#hdrArchiveButton, #hdrTrashButton, #hdrJunkButton):hover, > :is(#hdrArchiveButton, #hdrTrashButton, #hdrJunkButton):focus-visible, > :is(#hdrArchiveButton, #hdrTrashButton, #hdrJunkButton) :focus-visible) > :is(#hdrArchiveButton, #hdrTrashButton, #hdrJunkButton),
+:root[mc-standalone] #header-view-toolbar:has(> :is(#otherActionsButton, #starMessageButton):hover, > :is(#otherActionsButton, #starMessageButton):focus-visible, > :is(#otherActionsButton, #starMessageButton) :focus-visible) > :is(#otherActionsButton, #starMessageButton) {
   background-color: transparent !important;
 }
 
@@ -4462,6 +4465,27 @@ findbar .findbar-closebutton[data-mc-label] > .toolbarbutton-icon {
   inset-inline-start: 3px !important;
   width: calc(100% - 6px) !important;
   background-color: var(--mt-cap-hover) !important;
+}
+
+/* Tastaturfokus im eigenen Nachrichtenfenster wie in der Mail-Symbolleiste (WFuWg): Ring innen auf ::after,
+   bei der Antworten-Gruppe am ganzen Kapselstück */
+:root[mc-standalone] #header-view-toolbar :is(toolbarbutton, button):focus-visible {
+  outline: none !important;
+}
+
+:root[mc-standalone] #header-view-toolbar > :is(toolbarbutton, toolbaritem, button):is(:focus-visible, :has(:focus-visible))::after {
+  opacity: 1 !important;
+  z-index: 2 !important;
+  outline: var(--mt-cap-focus) !important;
+  outline-offset: -2px !important;
+}
+
+:root[mc-standalone] #header-view-toolbar > :is(#mcHdrPrintButton, #mcHdrMoveButton, #mcHdrFlagMenuButton):focus-visible::after {
+  z-index: -1 !important;
+}
+
+:root[mc-standalone] #header-view-toolbar > :is(#mcHdrPrintButton, #mcHdrMoveButton, #mcHdrFlagMenuButton):focus-visible:not(:hover)::after {
+  background-color: transparent !important;
 }
 
 :root[mc-standalone] #header-view-toolbar > :is(toolbarbutton, button):hover:not([disabled])::after,
@@ -4778,7 +4802,7 @@ findbar .findbar-closebutton[data-mc-label] > .toolbarbutton-icon {
   pointer-events: none !important;
 }
 
-#unifiedToolbarContent li[item-id="mark-as"] button:hover::before {
+#unifiedToolbarContent li[item-id="mark-as"] button:is(:hover, :focus-visible)::before {
   opacity: 0 !important;
 }
 
@@ -4861,11 +4885,11 @@ findbar .findbar-closebutton[data-mc-label] > .toolbarbutton-icon {
    (links und rechts davon); die übrigen Striche der Kapsel bleiben. Jeder
    Strich hängt am rechten Knopf seines Stoßes und weicht, wenn dieser oder
    sein linker Nachbar überfahren wird */
-#unifiedToolbarContent:has(> li:is([item-id="get-messages"], [item-id="write-message"]):hover) > li[item-id="write-message"]::before,
-#unifiedToolbarContent:has(> li:is([item-id="reply"], [item-id="reply-all"]):hover) > li[item-id="reply-all"]::before,
-#unifiedToolbarContent:has(> li:is([item-id="reply-all"], [item-id="forward-inline"]):hover) > li[item-id="forward-inline"]::before,
-#unifiedToolbarContent:has(> li:is([item-id="archive"], [item-id="delete"]):hover) > li[item-id="delete"]::before,
-#unifiedToolbarContent:has(> li:is([item-id="delete"], [item-id="junk"]):hover) > li[item-id="junk"]::before {
+#unifiedToolbarContent:has(> li:is([item-id="get-messages"], [item-id="write-message"]):hover, > li:is([item-id="get-messages"], [item-id="write-message"]) button:focus-visible) > li[item-id="write-message"]::before,
+#unifiedToolbarContent:has(> li:is([item-id="reply"], [item-id="reply-all"]):hover, > li:is([item-id="reply"], [item-id="reply-all"]) button:focus-visible) > li[item-id="reply-all"]::before,
+#unifiedToolbarContent:has(> li:is([item-id="reply-all"], [item-id="forward-inline"]):hover, > li:is([item-id="reply-all"], [item-id="forward-inline"]) button:focus-visible) > li[item-id="forward-inline"]::before,
+#unifiedToolbarContent:has(> li:is([item-id="archive"], [item-id="delete"]):hover, > li:is([item-id="archive"], [item-id="delete"]) button:focus-visible) > li[item-id="delete"]::before,
+#unifiedToolbarContent:has(> li:is([item-id="delete"], [item-id="junk"]):hover, > li:is([item-id="delete"], [item-id="junk"]) button:focus-visible) > li[item-id="junk"]::before {
   opacity: 0 !important;
 }
 
@@ -5005,6 +5029,53 @@ findbar .findbar-closebutton[data-mc-label] > .toolbarbutton-icon {
 ):has(button:hover:active:not([disabled]))::after {
   box-shadow: var(--mt-btn-press-in) !important;
   translate: none !important;
+}
+
+/* Tastaturfokus (WFuWg, designer 29.12.2026): Ring 2 px innen auf der Fläche, die beim Überfahren
+   erscheint (::after: Kreis 32 px, bei Verschieben Kapsel 3 px innen, bei Markieren das schmale Oval –
+   mit der Tastatur öffnet der Knopf das Menü), nie über Kapsel oder Stoß hinaus, nach Mausklick keiner.
+   Über der Fläche des Knopfs, damit sie ihn unter der Maus nicht verdeckt */
+#unifiedToolbarContent > li:is(
+  [item-id="get-messages"], [item-id="write-message"],
+  [item-id="reply"], [item-id="reply-all"], [item-id="forward-inline"],
+  [item-id="archive"], [item-id="delete"], [item-id="junk"],
+  [item-id="move-to"], [item-id="mark-as"]
+) button:focus-visible {
+  outline: none !important;
+}
+
+#unifiedToolbarContent > li:is(
+  [item-id="get-messages"], [item-id="write-message"],
+  [item-id="reply"], [item-id="reply-all"], [item-id="forward-inline"],
+  [item-id="archive"], [item-id="delete"], [item-id="junk"],
+  [item-id="move-to"], [item-id="mark-as"]
+):has(button:focus-visible)::after {
+  opacity: 1 !important;
+  z-index: 1 !important;
+  outline: var(--mt-cap-focus) !important;
+  outline-offset: -2px !important;
+}
+
+/* (Verschieben malt seine graue Fläche selbst auf ::after: bleibt unter dem Symbol, ohne Maus ohne Fläche) */
+#unifiedToolbarContent > li[item-id="move-to"]:has(button:focus-visible)::after {
+  z-index: -1 !important;
+}
+
+#unifiedToolbarContent > li[item-id="move-to"]:has(button:focus-visible:not(:hover))::after {
+  background-color: transparent !important;
+}
+
+#unifiedToolbarContent > li[item-id="mark-as"]:not([mc-hot="star"]):has(button:focus-visible)::after {
+  inset-inline-start: 44px !important;
+  width: 22px !important;
+}
+
+/* einzelne runde Knöpfe 38 px: derselbe Ring, außen 32 px */
+#mcToolbarOverflow > button:focus-visible,
+#spacesToolbar + #button-appmenu:focus-visible,
+:is(#spacesPinnedButton, #mcTodayToggle, #mcTodayNew, #mcListHeader > .mc-lh-plus):focus-visible {
+  outline: var(--mt-cap-focus) !important;
+  outline-offset: -5px !important;
 }
 
 /* Verschieben: Fläche 3 px innen statt bis an den Rand */
@@ -7623,8 +7694,19 @@ unified-toolbar {
   pointer-events: none !important;
 }
 
-#mcListHeader .mc-lh-tools:hover > .mc-lh-filter::after {
+#mcListHeader .mc-lh-tools:hover > .mc-lh-filter::after,
+#mcListHeader .mc-lh-tools:has(> button:focus-visible) > .mc-lh-filter::after {
   opacity: 0 !important;
+}
+
+/* Tastaturfokus: Ring innen am Kreis 32 px, ohne weitere Linie außen (WFuWg) */
+#mcListHeader .mc-lh-tools > button:focus-visible {
+  outline: var(--mt-cap-focus) !important;
+  outline-offset: -2px !important;
+}
+
+#mcListHeader .mc-lh-tools > button:focus-visible:not(:hover) {
+  box-shadow: none !important;
 }
 
 /* nur „…“ (Aufgaben, Adressbuch: ohne Filter): Kreis 38 px mitten im 40er Platz */
@@ -10987,6 +11069,12 @@ calendar-minimonth:not(#calMinimonth, #today-minimonth, #from-minimonth, #to-min
   box-shadow: var(--mt-btn-press-in) !important;
 }
 
+/* Tastaturfokus: Ring innen auf der Fläche unter der Maus (WFuWg) */
+#viewToggle .calview-toggle-item:focus-visible {
+  outline: var(--mt-cap-focus) !important;
+  outline-offset: -2px !important;
+}
+
 /* ‹  Today  › wie in Apple Kalender: eine Kapsel, darin Pfeil – „Heute“ – Pfeil */
 #calendarControls {
   order: 2 !important;
@@ -11036,6 +11124,15 @@ calendar-minimonth:not(#calMinimonth, #today-minimonth, #from-minimonth, #to-min
 #calendarControls .button-group > button:not([disabled]):hover:active {
   background: var(--mt-cap-press) !important;
   box-shadow: var(--mt-btn-press-in) !important;
+}
+
+#calendarControls .button-group > button:focus-visible {
+  outline: var(--mt-cap-focus) !important;
+  outline-offset: -2px !important;
+}
+
+#calendarControls .button-group > button:focus-visible:not(:hover) {
+  box-shadow: none !important;
 }
 
 #calendarControls .button-group > :is(#previousViewButton, #nextViewButton)::before,
@@ -16683,7 +16780,7 @@ addon-card .addon-inline-options {
   opacity: 0.4 !important;
 }
 
-#composeToolbar2 > toolbarbutton:hover .toolbarbutton-menubutton-dropmarker {
+#composeToolbar2 > toolbarbutton:is(:hover, :focus-visible, :has(:focus-visible)) .toolbarbutton-menubutton-dropmarker {
   background-image: none !important;
 }
 
@@ -17367,6 +17464,27 @@ addon-card .addon-inline-options {
   background-color: var(--mt-cap-press) !important;
   box-shadow: var(--mt-btn-press-in) !important;
   translate: none !important;
+}
+
+/* Tastaturfokus wie in der Mail-Symbolleiste (WFuWg): Ring innen auf der Fläche unter der Maus; beim
+   geteilten Knopf auf der linken bzw. rechten Hälfte. Senden und „Später senden“ bleiben außen vor
+   (ein Ring in der Systemfarbe wäre auf ihrer Fläche nicht zu sehen) */
+#composeToolbar2 > toolbarbutton:not(#button-send, #mcSendLater):focus-visible,
+#composeToolbar2 > toolbarbutton > :is(.toolbarbutton-menubutton-button, .toolbarbutton-menubutton-dropmarker):focus-visible {
+  outline: none !important;
+}
+
+#composeToolbar2 > toolbarbutton:not([is="toolbarbutton-menu-button"], #button-send, #mcSendLater):focus-visible::after,
+#composeToolbar2 > toolbarbutton[is="toolbarbutton-menu-button"]:is(:focus-visible, :has(> .toolbarbutton-menubutton-button:focus-visible)) > .toolbarbutton-menubutton-button::after,
+#composeToolbar2 > toolbarbutton[is="toolbarbutton-menu-button"] > .toolbarbutton-menubutton-dropmarker:focus-visible::after {
+  opacity: 1 !important;
+  outline: var(--mt-cap-focus) !important;
+  outline-offset: -2px !important;
+}
+
+#composeToolbar2 > toolbarbutton:not([is="toolbarbutton-menu-button"], #button-send, #mcSendLater):focus-visible:not(:hover)::after,
+#composeToolbar2 > toolbarbutton[is="toolbarbutton-menu-button"]:focus-visible:not(:hover) > .toolbarbutton-menubutton-button::after {
+  background-color: transparent !important;
 }
 
 #composeToolbar2 > #button-send {
@@ -22119,6 +22237,32 @@ menupopup menucaption {
   background-color: var(--mt-cap-press) !important;
 }
 
+/* Tastaturfokus wie in der Mail-Symbolleiste (WFuWg): Ring innen auf ::after */
+#unifiedToolbarContent > li:is(
+  [item-id="create-contact"], [item-id="create-address-book"], [item-id="create-list"],
+  [item-id="new-event"], [item-id="new-task"]
+) button:focus-visible {
+  outline: none !important;
+}
+
+#unifiedToolbarContent > li:is(
+  [item-id="create-contact"], [item-id="create-address-book"], [item-id="create-list"],
+  [item-id="new-event"], [item-id="new-task"]
+):has(button:focus-visible)::after {
+  opacity: 1 !important;
+  z-index: 1 !important;
+  outline: var(--mt-cap-focus) !important;
+  outline-offset: -2px !important;
+}
+
+#unifiedToolbarContent > li[item-id="create-contact"]:has(button:focus-visible)::after {
+  z-index: -1 !important;
+}
+
+#unifiedToolbarContent > li[item-id="create-contact"]:has(button:focus-visible:not(:hover))::after {
+  background-color: transparent !important;
+}
+
 /* Kapseln: „Neuer Kontakt“ allein; „Neues Adressbuch | Neue Liste“ und
    „Neuer Termin | Neue Aufgabe“ zusammen mit Trennstrich */
 #unifiedToolbarContent > li[item-id="create-contact"],
@@ -22564,6 +22708,17 @@ menupopup menucaption {
 #chat-toolbar > :is(#button-add-buddy, #chat-status-selector)::after {
   inset-inline-start: 3px !important;
   width: calc(100% - 6px) !important;
+}
+
+/* Tastaturfokus wie in der Mail-Symbolleiste (WFuWg) */
+#chat-toolbar > :is(#button-add-buddy, #button-join-chat, #button-chat-accounts, #chat-status-selector):focus-visible {
+  outline: none !important;
+}
+
+#chat-toolbar > :is(#button-add-buddy, #button-join-chat, #button-chat-accounts, #chat-status-selector):focus-visible::after {
+  opacity: 1 !important;
+  outline: var(--mt-cap-focus) !important;
+  outline-offset: -2px !important;
 }
 
 #chat-toolbar > :is(#button-add-buddy, #button-join-chat, #button-chat-accounts):not([disabled]):hover::after,
@@ -25533,8 +25688,7 @@ notification-message toolbarbutton.notification-button > .toolbarbutton-menubutt
    Tastaturfokus: sichtbarer Ring in Akzentfarbe – auch dort, wo das Theme
    den Standardring oben entfernt (nur bei Tastaturbedienung, :focus-visible)
    --------------------------------------------------------------------------- */
-:is(#mcTodayToggle,
-    calendar-month-day-box > .mc-more,
+:is(calendar-month-day-box > .mc-more,
     #editContactForm .add-property-button, .im-placeholder-screen button,
     #appMenu-uiDensity-controls > .subviewbutton):focus-visible,
 #mcQuickPanel :is(button, select, .mc-qc-summary, .mc-qc-calsel, .mc-qc-link):focus-visible,
@@ -27406,6 +27560,31 @@ datepicker[mc-inline] > menulist {
 }
 
 #task-actions-markcompleted { --mc-ta-icon: url("resource://mailcards/icons/task-done.svg"); }
+
+/* Tastaturfokus wie in der Mail-Symbolleiste (WFuWg): Ring innen auf ::after */
+:root[mc-tab="tasks"] #task-actions-toolbar > toolbarbutton:focus-visible,
+:root[mc-tab="tasks"] #task-actions-markcompleted > :is(.toolbarbutton-menubutton-button, .toolbarbutton-menubutton-dropmarker):focus-visible {
+  outline: none !important;
+}
+
+:root[mc-tab="tasks"] #task-actions-toolbar > toolbarbutton:not(#task-actions-markcompleted):focus-visible::after {
+  opacity: 1 !important;
+  outline: var(--mt-cap-focus) !important;
+  outline-offset: -2px !important;
+}
+
+/* (geteilter Knopf: innerer Schatten an der Innenkante des durchsichtigen Rands, also genau auf Kreis bzw. Oval) */
+:root:root[mc-tab="tasks"] #task-actions-toolbar > #task-actions-markcompleted:focus-visible > .toolbarbutton-menubutton-button,
+:root:root[mc-tab="tasks"] #task-actions-toolbar > #task-actions-markcompleted > :is(.toolbarbutton-menubutton-button, .toolbarbutton-menubutton-dropmarker):focus-visible {
+  box-shadow: inset 0 0 0 2px var(--mt-cap-focus-color) !important;
+}
+
+@media (forced-colors: active) {
+  :root[mc-tab="tasks"] #task-actions-markcompleted:focus-visible > .toolbarbutton-menubutton-button,
+  :root[mc-tab="tasks"] #task-actions-markcompleted > :is(.toolbarbutton-menubutton-button, .toolbarbutton-menubutton-dropmarker):focus-visible {
+    forced-color-adjust: none;
+  }
+}
 
 /* Knöpfe mit nur einem Symbol: Kreis 38 px mitten im 40er Platz */
 :root[mc-tab="tasks"] #task-actions-toolbar > :is(#mcTaskOpenWindow, #mcTaskMore) {

@@ -946,6 +946,12 @@ calendar-minimonth:not(#calMinimonth, #today-minimonth, #from-minimonth, #to-min
   box-shadow: var(--mt-btn-press-in) !important;
 }
 
+/* Tastaturfokus: Ring innen auf der Fläche unter der Maus (WFuWg) */
+#viewToggle .calview-toggle-item:focus-visible {
+  outline: var(--mt-cap-focus) !important;
+  outline-offset: -2px !important;
+}
+
 /* ‹  Today  › wie in Apple Kalender: eine Kapsel, darin Pfeil – „Heute“ – Pfeil */
 #calendarControls {
   order: 2 !important;
@@ -995,6 +1001,15 @@ calendar-minimonth:not(#calMinimonth, #today-minimonth, #from-minimonth, #to-min
 #calendarControls .button-group > button:not([disabled]):hover:active {
   background: var(--mt-cap-press) !important;
   box-shadow: var(--mt-btn-press-in) !important;
+}
+
+#calendarControls .button-group > button:focus-visible {
+  outline: var(--mt-cap-focus) !important;
+  outline-offset: -2px !important;
+}
+
+#calendarControls .button-group > button:focus-visible:not(:hover) {
+  box-shadow: none !important;
 }
 
 #calendarControls .button-group > :is(#previousViewButton, #nextViewButton)::before,
@@ -6642,7 +6657,7 @@ addon-card .addon-inline-options {
   opacity: 0.4 !important;
 }
 
-#composeToolbar2 > toolbarbutton:hover .toolbarbutton-menubutton-dropmarker {
+#composeToolbar2 > toolbarbutton:is(:hover, :focus-visible, :has(:focus-visible)) .toolbarbutton-menubutton-dropmarker {
   background-image: none !important;
 }
 
@@ -7326,6 +7341,27 @@ addon-card .addon-inline-options {
   background-color: var(--mt-cap-press) !important;
   box-shadow: var(--mt-btn-press-in) !important;
   translate: none !important;
+}
+
+/* Tastaturfokus wie in der Mail-Symbolleiste (WFuWg): Ring innen auf der Fläche unter der Maus; beim
+   geteilten Knopf auf der linken bzw. rechten Hälfte. Senden und „Später senden“ bleiben außen vor
+   (ein Ring in der Systemfarbe wäre auf ihrer Fläche nicht zu sehen) */
+#composeToolbar2 > toolbarbutton:not(#button-send, #mcSendLater):focus-visible,
+#composeToolbar2 > toolbarbutton > :is(.toolbarbutton-menubutton-button, .toolbarbutton-menubutton-dropmarker):focus-visible {
+  outline: none !important;
+}
+
+#composeToolbar2 > toolbarbutton:not([is="toolbarbutton-menu-button"], #button-send, #mcSendLater):focus-visible::after,
+#composeToolbar2 > toolbarbutton[is="toolbarbutton-menu-button"]:is(:focus-visible, :has(> .toolbarbutton-menubutton-button:focus-visible)) > .toolbarbutton-menubutton-button::after,
+#composeToolbar2 > toolbarbutton[is="toolbarbutton-menu-button"] > .toolbarbutton-menubutton-dropmarker:focus-visible::after {
+  opacity: 1 !important;
+  outline: var(--mt-cap-focus) !important;
+  outline-offset: -2px !important;
+}
+
+#composeToolbar2 > toolbarbutton:not([is="toolbarbutton-menu-button"], #button-send, #mcSendLater):focus-visible:not(:hover)::after,
+#composeToolbar2 > toolbarbutton[is="toolbarbutton-menu-button"]:focus-visible:not(:hover) > .toolbarbutton-menubutton-button::after {
+  background-color: transparent !important;
 }
 
 #composeToolbar2 > #button-send {
@@ -12078,6 +12114,32 @@ menupopup menucaption {
   background-color: var(--mt-cap-press) !important;
 }
 
+/* Tastaturfokus wie in der Mail-Symbolleiste (WFuWg): Ring innen auf ::after */
+#unifiedToolbarContent > li:is(
+  [item-id="create-contact"], [item-id="create-address-book"], [item-id="create-list"],
+  [item-id="new-event"], [item-id="new-task"]
+) button:focus-visible {
+  outline: none !important;
+}
+
+#unifiedToolbarContent > li:is(
+  [item-id="create-contact"], [item-id="create-address-book"], [item-id="create-list"],
+  [item-id="new-event"], [item-id="new-task"]
+):has(button:focus-visible)::after {
+  opacity: 1 !important;
+  z-index: 1 !important;
+  outline: var(--mt-cap-focus) !important;
+  outline-offset: -2px !important;
+}
+
+#unifiedToolbarContent > li[item-id="create-contact"]:has(button:focus-visible)::after {
+  z-index: -1 !important;
+}
+
+#unifiedToolbarContent > li[item-id="create-contact"]:has(button:focus-visible:not(:hover))::after {
+  background-color: transparent !important;
+}
+
 /* Kapseln: „Neuer Kontakt“ allein; „Neues Adressbuch | Neue Liste“ und
    „Neuer Termin | Neue Aufgabe“ zusammen mit Trennstrich */
 #unifiedToolbarContent > li[item-id="create-contact"],
@@ -12523,6 +12585,17 @@ menupopup menucaption {
 #chat-toolbar > :is(#button-add-buddy, #chat-status-selector)::after {
   inset-inline-start: 3px !important;
   width: calc(100% - 6px) !important;
+}
+
+/* Tastaturfokus wie in der Mail-Symbolleiste (WFuWg) */
+#chat-toolbar > :is(#button-add-buddy, #button-join-chat, #button-chat-accounts, #chat-status-selector):focus-visible {
+  outline: none !important;
+}
+
+#chat-toolbar > :is(#button-add-buddy, #button-join-chat, #button-chat-accounts, #chat-status-selector):focus-visible::after {
+  opacity: 1 !important;
+  outline: var(--mt-cap-focus) !important;
+  outline-offset: -2px !important;
 }
 
 #chat-toolbar > :is(#button-add-buddy, #button-join-chat, #button-chat-accounts):not([disabled]):hover::after,
@@ -15492,8 +15565,7 @@ notification-message toolbarbutton.notification-button > .toolbarbutton-menubutt
    Tastaturfokus: sichtbarer Ring in Akzentfarbe – auch dort, wo das Theme
    den Standardring oben entfernt (nur bei Tastaturbedienung, :focus-visible)
    --------------------------------------------------------------------------- */
-:is(#mcTodayToggle,
-    calendar-month-day-box > .mc-more,
+:is(calendar-month-day-box > .mc-more,
     #editContactForm .add-property-button, .im-placeholder-screen button,
     #appMenu-uiDensity-controls > .subviewbutton):focus-visible,
 #mcQuickPanel :is(button, select, .mc-qc-summary, .mc-qc-calsel, .mc-qc-link):focus-visible,
@@ -17365,6 +17437,31 @@ datepicker[mc-inline] > menulist {
 }
 
 #task-actions-markcompleted { --mc-ta-icon: url("resource://mailcards/icons/task-done.svg"); }
+
+/* Tastaturfokus wie in der Mail-Symbolleiste (WFuWg): Ring innen auf ::after */
+:root[mc-tab="tasks"] #task-actions-toolbar > toolbarbutton:focus-visible,
+:root[mc-tab="tasks"] #task-actions-markcompleted > :is(.toolbarbutton-menubutton-button, .toolbarbutton-menubutton-dropmarker):focus-visible {
+  outline: none !important;
+}
+
+:root[mc-tab="tasks"] #task-actions-toolbar > toolbarbutton:not(#task-actions-markcompleted):focus-visible::after {
+  opacity: 1 !important;
+  outline: var(--mt-cap-focus) !important;
+  outline-offset: -2px !important;
+}
+
+/* (geteilter Knopf: innerer Schatten an der Innenkante des durchsichtigen Rands, also genau auf Kreis bzw. Oval) */
+:root:root[mc-tab="tasks"] #task-actions-toolbar > #task-actions-markcompleted:focus-visible > .toolbarbutton-menubutton-button,
+:root:root[mc-tab="tasks"] #task-actions-toolbar > #task-actions-markcompleted > :is(.toolbarbutton-menubutton-button, .toolbarbutton-menubutton-dropmarker):focus-visible {
+  box-shadow: inset 0 0 0 2px var(--mt-cap-focus-color) !important;
+}
+
+@media (forced-colors: active) {
+  :root[mc-tab="tasks"] #task-actions-markcompleted:focus-visible > .toolbarbutton-menubutton-button,
+  :root[mc-tab="tasks"] #task-actions-markcompleted > :is(.toolbarbutton-menubutton-button, .toolbarbutton-menubutton-dropmarker):focus-visible {
+    forced-color-adjust: none;
+  }
+}
 
 /* Knöpfe mit nur einem Symbol: Kreis 38 px mitten im 40er Platz */
 :root[mc-tab="tasks"] #task-actions-toolbar > :is(#mcTaskOpenWindow, #mcTaskMore) {

@@ -2404,9 +2404,6 @@ const TagMenus = {
 // ungelesen in ihren Ordner zurück, mit einer Mitteilung. Gemerkt wird je
 // Message-ID (überlebt das Verschieben): Zeit, Herkunfts- und Zielordner.
 const REMIND_PREF = "extensions.mailcards.reminders";
-// Thunderbird speichert je Einstellung höchstens 1 MB (ein Zeichen kann 3 Bytes brauchen). Was nicht mehr hineinpasst,
-// wird nicht verschoben, sondern gemeldet: ein gestrichener Eintrag ließe seine Mail für immer in „Erinnern“ liegen
-const REMIND_MAX_CHARS = 300000;
 const Remind = {
   timer: null,
   list() {
@@ -2417,6 +2414,8 @@ const Remind = {
       return [];
     }
   },
+  // ohne Höchstzahl: eine Mail ohne Eintrag bliebe in „Erinnern“ liegen. Wirft, wenn die Einstellung voll ist
+  // (Thunderbird nimmt höchstens 1 MB, das sind einige Tausend Mails)
   save(list) {
     Services.prefs.setStringPref(REMIND_PREF, JSON.stringify(list));
   },
@@ -2514,7 +2513,6 @@ const Remind = {
     // Liste erst nach dem Warten lesen und ohne Pause speichern: eine zweite Erinnerung dazwischen ginge sonst verloren
     const before = this.list();
     const list = [...before];
-    let size = JSON.stringify(before).length;
     // nimmt einen bisherigen Eintrag dieser Mail heraus (jede Kopie in „Erinnern“ hat ihren eigenen)
     const take = (id, dest, fits = () => true) => {
       const i = list.findIndex(e => this.same(e, id, dest.URI) && before.includes(e) && fits(e));
@@ -2556,12 +2554,10 @@ const Remind = {
         } catch {} // gewollt: Konto ohne Posteingang, dann Meldung
       }
       const entry = { id: hdr.messageId, at: when.getTime(), back: back?.URI, folder: dest.URI, subject: hdr.mime2DecodedSubject || "" };
-      const more = JSON.stringify(entry).length + 1;
-      if (!back || back == dest || size + more > REMIND_MAX_CHARS) {
+      if (!back || back == dest) {
         failed.push({ id: hdr.messageId, subject: hdr.mime2DecodedSubject || "" });
         continue;
       }
-      size += more;
       // Überholt ist ein bisheriger Eintrag, wenn die Mail nicht mehr in „Erinnern“ liegt, also von Hand zurückgeholt
       // wurde. Liegt dort noch eine, ist diese hier eine zweite Kopie, und jede behält ihren Eintrag. (Bei IMAP kennt
       // die Übersicht eine eben verschobene Mail evtl. noch nicht: dort nur bei gleichem Herkunftsordner)
@@ -2584,7 +2580,15 @@ const Remind = {
       }
       bySrc.get(key).hdrs.push(hdr);
     }
-    this.save(list);
+    try {
+      this.save(list);
+    } catch (e) {
+      // kein Platz für die Einträge: nichts verschieben, eine Mitteilung für alle
+      log("remind save error", String(e).slice(0, 120));
+      const subject = hdrs.length > 1 ? tr("{n} messages", { n: hdrs.length }) : hdrs[0].mime2DecodedSubject || "";
+      this.notify({ id: hdrs[0].messageId, subject }, tr("Reminder Not Set"));
+      return;
+    }
     const moved = new Set(); // schon in diesem Zug nach „Erinnern“ gelegt (Ziel und Message-ID)
     for (const { src, dest, hdrs: group } of bySrc.values()) {
       // Message-ID und Betreff vorher lesen: nach dem Verschieben sind die Köpfe ungültig

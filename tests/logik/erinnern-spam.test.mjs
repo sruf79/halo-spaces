@@ -200,14 +200,16 @@ test("Erinnern: zweite Kopie mit gleicher Zeit abgelehnt: der Eintrag der ersten
   assert.deepEqual(w.meldungen.map(m => m[0]), ["a@x"]);
 });
 
-test("Erinnern: passt die Liste nicht mehr in die Einstellung, bleibt die Mail liegen und wird gemeldet; die alten Einträge bleiben", async () => {
+test("Erinnern: passt die Liste nicht mehr in die Einstellung, bleiben alle Mails liegen, eine Mitteilung; die alten Einträge bleiben", async () => {
   const w = postfach();
-  const voll = Array.from({ length: 300 }, (_, i) => ({ id: `m${i}@x`, at: Date.now() + 1e6, back: EINGANG, folder: ERINNERN, subject: "x".repeat(900) }));
-  w.prefs.set(PREF, JSON.stringify(voll));
-  const gross = w.lege(EINGANG, "gross@x");
-  gross.mime2DecodedSubject = "y".repeat(30000);
-  await w.Remind.remind([gross], spaeter());
-  assert.deepEqual([w.ids(EINGANG), w.liste().length, w.meldungen.length, w.auftraege], [["gross@x"], 300, 1, 0]);
+  await w.Remind.remind([w.lege(EINGANG, "alt@x")], spaeter());
+  // wie Thunderbird über 1 MB
+  w.context.Services.prefs.setStringPref = () => {
+    throw new Error("NS_ERROR_ILLEGAL_VALUE");
+  };
+  await w.Remind.remind([w.lege(EINGANG, "a@x"), w.lege(ARCHIV, "b@x")], spaeter());
+  assert.deepEqual([w.ids(EINGANG), w.ids(ARCHIV), w.ids(ERINNERN)], [["a@x"], ["b@x"], ["alt@x"]]);
+  assert.deepEqual([w.liste().map(e => e.id), w.meldungen.length], [["alt@x"], 1]);
 });
 
 // ---------- Spam: Karte der Konversation ----------

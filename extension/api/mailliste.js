@@ -795,10 +795,25 @@ class EnhancerMailliste {
     // Lesebefehle, die ohne Kartenziel an Thunderbird gehen (Liste, Faden, Ordner)
     const READ_CMDS = new Set(["cmd_markAsRead", "cmd_toggleRead", "cmd_markThreadAsRead", "cmd_markReadByDate", "cmd_markAllRead"]);
     // Eigenes Fenster ohne Rahmen (nach Esc): nur die geöffnete Mail. Liegt der Fokus noch in einer anderen Karte,
-    // führt das Fenster den Befehl aus; ist die geöffnete Mail weg oder zeigt das Fenster eine andere, tut er nichts
+    // führt das Fenster den Befehl aus; ist die geöffnete Mail weg oder zeigt das Fenster eine andere, tut er nichts.
+    // Leseansicht ohne Rahmen: die Auswahl der Liste, auch wenn der Fokus noch in einer anderen Karte liegt (Löschen und
+    // Archivieren reicht Thunderbirds Karte selbst an die Liste weiter, Spam, Stern und Schlagwort nicht)
     const openedTarget = (command, view) => {
-      const hdr = opened?.();
-      if (!hdr?.folder || conv.menuOpen || win.mailContextMenu?.selectionIsOverridden) {
+      if (conv.menuOpen || win.mailContextMenu?.selectionIsOverridden) {
+        return null;
+      }
+      if (!opened) {
+        if (!view || conv.box.classList.contains("mc-stack")) {
+          return null;
+        }
+        let hdrs = [];
+        try {
+          hdrs = ownHdrs();
+        } catch {} // gewollt: ohne Ansicht keine gewählten Mails
+        return hdrs.length == 1 && sameMail(view.gMessage, hdrs[0]) ? null : "liste";
+      }
+      const hdr = opened();
+      if (!hdr?.folder) {
         return null;
       }
       const shown = sameMail(win.gMessage, hdr);

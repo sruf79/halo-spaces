@@ -173,6 +173,61 @@ test("Eigenes Fenster: umrandete Karte gelöscht – ein zweites Löschen mit Fo
   assert.deepEqual([k.an, k.geloescht], [[], []]);
 });
 
+// Leseansicht: Klick in Karte clara, Esc: kein Rahmen, Fokus noch in clara; gewählt sind die Mails liste
+function leseansichtDannEsc(liste) {
+  const k = konversation({ liste });
+  k.conv.select(k.karten[2]);
+  k.taste("Escape", 2);
+  assert.equal(k.umrandet(), "");
+  return k;
+}
+const ALLE = [...WEG, "cmd_markAsNotJunk", "cmd_markAsFlagged", "cmd_tag1", "cmd_toggleTag", "cmd_markAsUnread", "cmd_copyMessage"];
+
+// (mehrere gewählte Mails: zugeklappter Faden; der Verteiler hier nennt die erste)
+test("Leseansicht: nach Klick in eine Karte und Esc treffen Spam, Stern, Schlagwort und die übrigen Mailbefehle die Auswahl der Liste, nicht die Karte mit dem Fokus", () => {
+  for (const liste of [[1], [1, 0, 2]]) {
+    const k = leseansichtDannEsc(liste);
+    for (const befehl of ALLE) k.fokus(2).doCommand(befehl, "ziel");
+    assert.deepEqual([k.an, k.geloescht], [ALLE.map(befehl => ["Liste", befehl, "ben", "ziel"]), []]);
+  }
+});
+
+test("Leseansicht ohne Rahmen: ob ein Befehl frei ist, sagt die Liste; ohne gewählte Mail trifft er auch die Karte mit dem Fokus nicht", () => {
+  const k = leseansichtDannEsc([1]);
+  k.frei.Liste = false;
+  assert.equal(k.fokus(2).isCommandEnabled("cmd_markAsJunk"), false);
+  Object.assign(k.frei, { Liste: true, Karte: false });
+  assert.equal(k.fokus(2).isCommandEnabled("cmd_markAsJunk"), true);
+  const leer = leseansichtDannEsc([]);
+  leer.fokus(2).doCommand("cmd_markAsJunk");
+  assert.deepEqual(leer.an.filter(a => a[0] == "Karte"), []);
+});
+
+test("Leseansicht ohne Rahmen: Fokus in der Karte der gewählten Mail – der Befehl bleibt dort", () => {
+  const k = leseansichtDannEsc([1]);
+  k.fokus(1).doCommand("cmd_markAsJunk");
+  assert.deepEqual(k.an, [["Karte", "cmd_markAsJunk", "ben"]]);
+});
+
+test("Leseansicht: umrandete Karte gelöscht – Löschen und Spam treffen nichts, der Stern die Mail der Liste", () => {
+  const k = konversation();
+  k.conv.select(k.karten[0]);
+  k.karten[0].remove();
+  k.conv.gesperrt = true; // (so lässt dropCard es zurück)
+  for (const befehl of [...WEG, "cmd_markAsFlagged"]) k.fokus(2).doCommand(befehl);
+  assert.deepEqual([k.an, k.geloescht], [[["Liste", "cmd_markAsFlagged", "ben"]], []]);
+});
+
+test("Leseansicht: Stapel der Mehrfachauswahl und offenes Kontextmenü der Liste bleiben bei Thunderbird", () => {
+  const stapel = leseansichtDannEsc([1, 0, 2]), menue = leseansichtDannEsc([1]);
+  stapel.conv.box.classList.add("mc-stack");
+  menue.conv.menuOpen = true;
+  for (const k of [stapel, menue]) {
+    k.fokus(2).doCommand("cmd_markAsJunk");
+    assert.deepEqual(k.an, [["Karte", "cmd_markAsJunk", "clara"]]);
+  }
+});
+
 test("Fokus in der umrandeten Karte selbst: der Befehl bleibt bei ihrer Ansicht und trifft sie", () => {
   for (const eigenesFenster of [false, true]) {
     const k = konversation({ eigenesFenster });

@@ -24,8 +24,9 @@ function postfach() {
     f.QueryInterface = () => f;
     f.updateFolderWithListener = (_fenster, l) => {
       welt.abrufe++;
+      // offline wirft Thunderbird nicht und ruft auch nicht zurück
       if (welt.offline) {
-        throw new Error("offline");
+        return;
       }
       f.veraltet = false;
       setTimeout(() => l.OnStopRunningUrl(null, 0), 0);
@@ -38,6 +39,7 @@ function postfach() {
     return hdr;
   };
   const welt = { ...x, ordner, lege, auftraege: 0, abrufe: 0, offline: false, meldungen: [], lehntAb: () => false };
+  context.Services.io.offline = false;
   context.Components = { isSuccessCode: s => s === 0 };
   context.MailServices = {
     folderLookup: { getFolderForURL: uri => ordner[uri] || null },
@@ -207,9 +209,15 @@ test("Erinnern: kennt die Übersicht die verschobene erste Kopie noch nicht, beh
     const w = postfach();
     await w.Remind.remind([w.lege(EINGANG, "a@x")], spaeter());
     w.ordner[ERINNERN].veraltet = true;
-    w.offline = offline;
-    await w.Remind.remind([w.lege(ARCHIV, "a@x")], spaeter());
-    assert.deepEqual([w.liste().map(e => e.back), w.abrufe], [[EINGANG, ARCHIV], 1], String(offline));
+    w.offline = w.context.Services.io.offline = offline;
+    // offline sofort, nicht erst nach dem Zeitlimit des Abrufs (15 s)
+    let uhr;
+    const haengt = new Promise(res => {
+      uhr = setTimeout(res, 2000, "hängt");
+    });
+    assert.notEqual(await Promise.race([w.Remind.remind([w.lege(ARCHIV, "a@x")], spaeter()), haengt]), "hängt", String(offline));
+    clearTimeout(uhr);
+    assert.deepEqual([w.liste().map(e => e.back), w.abrufe], [[EINGANG, ARCHIV], offline ? 0 : 1], String(offline));
   }
 });
 

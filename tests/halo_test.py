@@ -23915,6 +23915,13 @@ def server_checks(m, results):
                 KS.voll.delete(key);
                 KS.melden(key);
                 if (split.isCollapsed) split.expand();
+                // Die Bereiche-Leiste folgt dem Teiler erst einen Zeitgeber später; greift vorher ihr Abgleich
+                // (applySideState), klappt er die Ordnerliste wieder zu. Auch im Fehlerfall warten, bis beide sichtbar sind
+                // und es bleiben (until() statt bis(): ein Fehler von oben bleibt die Meldung)
+                const leiste = () => ({ ordner: !split.isCollapsed && R(ad.getElementById("folderPane")).width > 0, bereiche: !w.gSpacesToolbar.isHidden });
+                await until(() => Object.values(leiste()).every(Boolean), 5000);
+                await stabil(leiste);
+                out.leiste = leiste();
               }
               await bis(() => !zeile(), "Zahl zurück", 3000).catch(() => null);
               out.danach = { zeile: zeile(), zahl: R(count).height > 0, attr: lh.querySelector(".mc-lh-text").hasAttribute("mc-status") };
@@ -23932,6 +23939,7 @@ def server_checks(m, results):
                   and (res.get("vollPop") or {}).get("offen") is True and ((res.get("vollPop") or {}).get("line") or "").startswith(f"{name} is 96% full (")
                   and (res.get("vollPop") or {}).get("buttons") == ["Show Details"]
                   and res.get("offline") == {"zeile": "Offline", "knopf": True}
+                  and res.get("leiste") == {"ordner": True, "bereiche": True}
                   and res.get("danach") == {"zeile": None, "zahl": True, "attr": False})
             return ok, f"{res}"
         check("Mail: Seitenleiste ausgeblendet – Warndreieck im Listenkopf statt der Zahl (Offline, keine Verbindung, Anmeldung, Postfach voll; nur Konten des offenen Ordners), Klick öffnet das Popover", warn_header, results)

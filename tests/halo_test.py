@@ -29219,11 +29219,22 @@ def run_checks(m, version, profile, results):
             if (li && /^(write-message|reply-all|delete)$/.test(li.getAttribute("item-id"))) return [li, "::before"];
             const filter = btn.closest(".mc-lh-tools")?.querySelector(":scope > .mc-lh-filter");
             return kfSichtbar(filter) ? [filter, "::after"] : null; };
+          // noch nicht gemessene Knöpfe, die gerade im „»“ stecken
+          const gewichen = wo => [...d.querySelectorAll("#unifiedToolbarContent > li[mc-squeezed]")].filter(l => !l.hidden && l.id != "mcToolbarOverflow")
+            .map(l => wo + " " + l.getAttribute("item-id")).filter(n => !kfOut.knoepfe.includes(n));
+          kfOut.eng = [];
           // Bei offener Today-Pane weichen hintere Kapseln ins „»“: jeden Bereich mit ihr und ohne sie messen
           const beide = async (wo, knoepfe) => { const auf = w.TodayPane.isVisible, befehl = d.getElementById("calendar_toggle_todaypane_command");
             await kfPruefen(wo, knoepfe(), striche);
             befehl.doCommand(); await ruhig(1500);
             await kfPruefen(wo, knoepfe().filter(b => !kfOut.knoepfe.includes(wo + " " + kfName(b))), striche);
+            // Unter Windows nehmen die Fensterknöpfe der Zeile rechts Platz: bei 1500 px weichen „Move to“ und „Mark as“ auch ohne
+            // Today-Pane ins „»“. Dann das Fenster so breit ziehen, dass alle Kapseln wieder da sind, und die übrigen Knöpfe messen
+            if (gewichen(wo).length) { if (w.TodayPane.isVisible) { befehl.doCommand(); await ruhig(1500); }
+              await groesse(Math.min(1900, w.screen.availWidth), 900, 1500); await until(() => !gewichen(wo).length, 5000); await ruhig(800);
+              kfOut.eng.push({ wo, breite: w.innerWidth, nochWeg: gewichen(wo) });
+              await kfPruefen(wo, knoepfe().filter(b => !kfOut.knoepfe.includes(wo + " " + kfName(b))), striche);
+              await groesse(1500, 900, 1500); }
             if (w.TodayPane.isVisible != auf) { befehl.doCommand(); await ruhig(1200); } };
           try {
             await groesse(1500, 900, 800); w.focus(); await until(() => Services.focus.activeWindow == w, 3000);
@@ -29241,6 +29252,7 @@ def run_checks(m, version, profile, results):
           } finally {
             while (tm.tabInfo.length > offen) tm.closeTab(tm.tabInfo.length - 1);
             await toMail();
+            if (w.innerWidth > 1600) await groesse(1500, 900, 800);
             await testCalendar().deleteItem(aufgabe);
           }
           return kfOut;""")
@@ -29248,7 +29260,7 @@ def run_checks(m, version, profile, results):
         noetig = ["Mail write-message", "Mail reply", "Mail delete", "Mail move-to", "Mail mark-as", "Kalender new-event",
                   "Kalender todayViewButton", "Kalender previousViewButton", "Adressbuch mc-lh-plus", "Aufgaben mcTaskMore", "Aufgaben task-actions-markcompleted"]
         fehlt = [n for n in noetig + ["Mail spacesPinnedButton"] if n not in da]
-        return not res.get("fehler") and not fehlt, f"Fehler {res.get('fehler')}, nicht geprüft {fehlt}, geprüft {da}"
+        return not res.get("fehler") and not fehlt, f"Fehler {res.get('fehler')}, nicht geprüft {fehlt}, breiter gezogen {res.get('eng')}, geprüft {da}"
     check("Tastaturfokus in Kapseln (Hauptfenster: Mail, Kalender, Aufgaben, Adressbuch): Ring 2 px innen auf der Fläche unter der Maus, im eigenen Knopf, Trennstrich weicht, nach Mausklick keiner", capsule_focus_main, results)
 
     def capsule_focus_windows():

@@ -461,7 +461,10 @@ const Weather = {
       throw new Error("not a place");
     }
     const recent = [{ label, lat, lon }, ...this.recent().filter(p => p.label != label)].slice(0, 5);
-    this.save({ ...this.state(), for: label, lat, lon, place: label, time: 0, recent });
+    const st = this.state();
+    // (Wetter des vorigen Orts weg: scheitert der Abruf, stünde es sonst unter dem neuen Namen)
+    const old = st.for == label ? {} : { status: "", kind: null, temp: null, tz: "" };
+    this.save({ ...st, ...old, for: label, lat, lon, place: label, time: 0, recent });
     Services.prefs.setStringPref(WEATHER_PLACE_PREF, label);
     await this.refresh(true);
   },
@@ -565,9 +568,10 @@ const Weather = {
         return;
       }
       const lat = Math.round(where.lat * 100) / 100, lon = Math.round(where.lon * 100) / 100;
-      // gefundenen Ort gleich merken: scheitert der Wetterabruf, geht der Name nicht noch einmal hinaus
-      if (wanted && !known) {
-        this.save({ ...st, for: wanted, lat, lon, place: where.place, status: "", time: 0, kind: null });
+      // neuen Ort gleich merken: scheitert der Abruf, wird nicht alle fünf Minuten neu geortet bzw. gesucht (der Name
+      // geht nicht noch einmal hinaus), und das Wetter des vorigen Orts gilt nicht für diesen
+      if ((st.for || "") != wanted || st.lat != lat || st.lon != lon) {
+        this.save({ for: wanted, lat, lon, place: where.place, status: "", kind: null, time: 0, recent: this.recent(), last: st.last, locTime: wanted ? undefined : where.locTime });
       }
       const url = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&current=weather_code,is_day,temperature_2m&timezone=auto`;
       const res = await fetchWithTimeout(win, url, { max: 64 * 1024 });

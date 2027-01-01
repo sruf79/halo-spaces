@@ -131,3 +131,73 @@ test("Wetter: Ortungsfehler nach Wechsel von einer Stadt, deren Koordinaten gelt
   assert.equal(r.st.lat, null);
   assert.equal(r.ortungen, 1);
 });
+
+// Abruf scheitert (offline), danach läuft der Takt weiter; prefs wie in Thunderbird, Ortung gezählt
+function offline({ stand = {}, ort = "", standort = { lat: 48.2, lon: 16.37 } } = {}) {
+  const PRE = "extensions.mailcards.";
+  const x = lade({ prefs: { [`${PRE}weather`]: true, [`${PRE}weatherPlace`]: ort, [`${PRE}weatherState`]: JSON.stringify(stand) } });
+  const W = x.Weather;
+  const r = { W, prefs: x.prefs, ortungen: 0, suchen: 0, netz: false, ORT: `${PRE}weatherPlace`, AN: `${PRE}weather`, beimOrten: null };
+  W.enabled = () => x.prefs.get(r.AN);
+  x.context.Services.wm.getMostRecentWindow = () => ({});
+  W.locate = async () => { r.ortungen++; r.beimOrten?.(); return { ...standort }; };
+  W.geocode = async () => { r.suchen++; return { lat: 53.55, lon: 9.99, place: "Hamburg, Germany" }; };
+  x.context.log = () => {};
+  x.context.fetchWithTimeout = async () => {
+    if (!r.netz) {
+      throw new Error("network error");
+    }
+    return { ok: true, status: 200, text: async () => JSON.stringify({ current: { weather_code: 3, is_day: 1, temperature_2m: 9 }, timezone: "Europe/Berlin" }) };
+  };
+  return r;
+}
+const WIEN = { for: "Wien", place: "Wien, Austria", lat: 48.2, lon: 16.37, status: "ok", kind: "clear-day", temp: 30, tz: "Europe/Vienna", time: Date.now(),
+  recent: [{ label: "Wien", lat: 48.2, lon: 16.37 }] };
+
+test("Wetter: neuer Ort, der Abruf scheitert – nie das Wetter des alten Orts unter dem neuen Namen, danach das richtige", async () => {
+  const r = offline({ stand: WIEN, ort: "Wien" });
+  await r.W.choose({ label: "Hamburg, Germany", lat: 53.55, lon: 9.99 });
+  assert.equal(r.W.status().text, "Locating…");
+  await r.W.refresh();
+  assert.equal(r.W.state().kind ?? null, null);
+  r.netz = true;
+  await r.W.refresh();
+  assert.equal(r.W.status().text, "Hamburg, Germany · 9 °C, Cloudy");
+  assert.deepEqual(JSON.parse(JSON.stringify(r.W.recent().map(p => p.label))), ["Hamburg, Germany", "Wien"]);
+});
+
+test("Wetter: derselbe Ort noch einmal gewählt behält sein Wetter, bis das neue da ist", async () => {
+  const r = offline({ stand: WIEN, ort: "Wien" });
+  await r.W.choose({ label: "Wien", lat: 48.2, lon: 16.37 });
+  assert.match(r.W.status().text, /30 °C, Sunny$/);
+});
+
+test("Wetter: Standort gefunden, der Abruf scheitert – der Takt ortet nicht noch einmal und holt das Wetter nach", async () => {
+  for (const stand of [{}, WIEN]) {
+    const r = offline({ stand });
+    await r.W.refresh(true);
+    assert.equal(r.W.status().text, "Locating…");
+    for (let i = 0; i < 3; i++) {
+      await r.W.refresh();
+    }
+    assert.equal(r.ortungen, 1);
+    r.netz = true;
+    await r.W.refresh();
+    assert.deepEqual([r.ortungen, r.W.status().text], [1, "Current Location · 9 °C, Cloudy"]);
+  }
+});
+
+test("Wetter: Ort nach Namen gefunden, der Abruf scheitert – der Name wird nicht alle fünf Minuten neu gesucht", async () => {
+  const r = offline({ ort: "Hamburg" });
+  for (let i = 0; i < 3; i++) {
+    await r.W.refresh();
+  }
+  assert.equal(r.suchen, 1);
+});
+
+test("Wetter: während der Ortung ausgeschaltet – der gefundene Standort wird nicht gespeichert", async () => {
+  const r = offline();
+  r.beimOrten = () => r.prefs.set(r.AN, false);
+  await r.W.refresh(true);
+  assert.equal(r.W.state().lat ?? null, null);
+});

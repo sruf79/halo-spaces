@@ -18,6 +18,7 @@ function fotos({ os = "Darwin", prefs = {}, liste = [], dateien = [], ausgabe = 
   x.context.PathUtils = { join: (...t) => t.join("/"), tempDir: "/tmp", toFileURI: p => `file://${p}` };
   x.context.IOUtils = {
     readJSON: async () => {
+      r.beimLesen?.();
       if (!r.liste) {
         throw new Error("NotFoundError");
       }
@@ -35,6 +36,7 @@ function fotos({ os = "Darwin", prefs = {}, liste = [], dateien = [], ausgabe = 
       if (startFehler) {
         throw new Error("nicht da");
       }
+      r.waehrend?.();
       return { stdout: { readString: async () => ausgabe }, stderr: { readString: async () => "" }, wait: async () => ({ exitCode }), kill() {} };
     },
   } });
@@ -118,4 +120,26 @@ test("Abgleich: nie außerhalb von macOS, nie ausgeschaltet, nie zweimal zugleic
   x.M.running = true;
   await x.M.sync();
   assert.equal(x.aufrufe.length, 0);
+});
+
+test("Kontaktbilder während des Lesens oder des Abgleichs ausgeschaltet: keine Fotos zurück im Speicher, keine Bilddatei gelöscht", async () => {
+  for (const wann of ["beimLesen", "waehrend"]) {
+    const x = fotos({ liste: [ANNA], dateien: ["a.img", "index.json"] });
+    await x.M.load();
+    x[wann] = () => {
+      x.prefs.set(AN, false);
+      x.M.forget();
+    };
+    await (wann == "waehrend" ? x.M.sync() : x.M.load());
+    assert.equal(x.M.byEmail.size + x.M.byName.size, 0, wann);
+    assert.ok(!x.geloescht.includes(`${ORDNER}/a.img`), wann);
+    assert.equal(x.meldungen, 1, wann);
+  }
+});
+
+test("Abgleich geändert, die Liste ist aber nicht lesbar: keine Bilddatei wird gelöscht", async () => {
+  const x = fotos({ liste: null, dateien: ["a.img", "b.img"] });
+  await x.M.sync();
+  assert.deepEqual(x.geloescht, ["/tmp/mail-cards-contact-photos.js"]);
+  assert.equal(x.M.running, false);
 });

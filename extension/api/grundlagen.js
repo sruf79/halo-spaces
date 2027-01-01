@@ -1485,12 +1485,16 @@ const MacPhotos = {
     return (name || "").normalize("NFC").replace(/\s+/g, " ").trim().toLowerCase();
   },
 
+  // true, wenn die Liste gelesen ist und gilt
   async load() {
     if (!Services.prefs.getBoolPref(CONTACT_PHOTOS_PREF, true)) {
-      return; // Kontaktbilder ausgeschaltet
+      return false; // Kontaktbilder ausgeschaltet
     }
     try {
       const list = await IOUtils.readJSON(PathUtils.join(this.folder(), "index.json"));
+      if (!Services.prefs.getBoolPref(CONTACT_PHOTOS_PREF, true)) {
+        return false; // während des Lesens ausgeschaltet (forget)
+      }
       this.byEmail.clear();
       this.byName.clear();
       for (const entry of list) {
@@ -1506,7 +1510,9 @@ const MacPhotos = {
       }
       this.version++;
       log("mac photos loaded", { photos: list.length, emails: this.byEmail.size });
+      return true;
     } catch {} // Kandidat fürs Protokoll: Bilder aus Fotos nicht ladbar
+    return false;
   },
 
   // Dateipfad zum Foto eines Kontakts (über E-Mail-Adressen, sonst Name)
@@ -1559,8 +1565,7 @@ const MacPhotos = {
       log("mac photos sync", { ms: Date.now() - t0, exitCode, photos: out.trim(), err: err.trim().slice(0, 160) });
       // unverändert: nichts neu laden und die Absenderbilder behalten
       const geaendert = out.trim().split(" ")[1] != "0";
-      if (exitCode == 0 && (geaendert || this.version == 0)) {
-        await this.load();
+      if (exitCode == 0 && (geaendert || this.version == 0) && await this.load()) {
         // Dateien von Kontakten, die es nicht mehr gibt, entfernen
         const keep = new Set([...this.byEmail.values(), ...this.byName.values()]);
         for (const child of await IOUtils.getChildren(dir)) {

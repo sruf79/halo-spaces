@@ -3,7 +3,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { lade } from "./lader.mjs";
-import { bekannterFehler } from "./bekannt.mjs";
 import { fenster, el } from "./minidom.mjs";
 
 // ---- Weiterleiten im Text ----
@@ -232,7 +231,7 @@ test("Kontaktauswahl: Suche nach dem Namen oder der Hauptadresse setzt die Haupt
   }
 });
 
-bekannterFehler("Kontaktauswahl: wer die zweite Adresse eines Kontakts sucht, bekommt beim Wählen die Hauptadresse eingesetzt (Mail geht an die Firma statt privat)", () => {
+test("Kontaktauswahl: wer die zweite Adresse eines Kontakts sucht, bekommt beim Wählen diese eingesetzt (nicht die Hauptadresse)", () => {
   const { contactPickerGroups, contactPickerEntry } = lade();
   const treffer = contactPickerGroups([contactPickerEntry(zweiAdressen)], "clara@privat.invalid").flatMap(g => [...g.items]);
   assert.ok(treffer.some(e => e.email == "clara@privat.invalid"));

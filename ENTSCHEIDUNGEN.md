@@ -737,6 +737,10 @@ Herkunft: Maintainer 14.12.2026 ca. 11:2x, über den director, Doku-Prüfung 14.
 
 - (Maintainer 31.12.2026 direkt in neon): „Der wöchentliche Neustart wird eingeschaltet: Dienst wochen-neustart einrichten, sobald e1c3a484 im Hauptstand ist, erster Lauf Do 7.1.2027 um 01:16.“ Eingerichtet von neon am selben Tag.
 
+## 1.1.2027: Wechsel der Schleife in die Nacht
+
+- (Maintainer 1.1.2027, direkt in neon): „neon darf heute um 23:05, sobald der director die Freigabe gibt, den Nachtlauf-Dienst entladen und seine Datei mit Sicherung wegnehmen, NUR_TAG=ja aus lauf-lokal.conf entfernen und die Schleife auf 01:30 stellen und neu laden. Fehlt am Samstag um 08:30 das Release der Nacht oder der Nachtbericht, darf neon alles auf den alten Stand zurückstellen. Wird der Wechsel auf Samstag 23:05 verschoben, gilt beides einen Tag später genauso.“
+
 ## 31.12.2026: Organisationsfragen zu den drei wichtigen Punkten entscheidet Fable
 
 - (Maintainer 31.12.2026, Gespräch mit dem director; Wortlaut vom director übermittelt): „ab sofort gilt die regel, dass alle organisationsfragen betreffend meiner 3 wichtigen punkte immer von fable entschieden werden müssen.“ Die drei Punkte hat er am selben Tag selbst genannt: „1.) neuer 24-h-ablauf 2.) korrekter ablauf mit einträgen am board und zweigen 3.) gleichzeitiger lauf mac und windows“.

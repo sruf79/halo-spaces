@@ -320,14 +320,19 @@ function folderReorder(win, tree, refresh) {
   };
   const apply = (p, uri) => {
     // Abstand 100: Thunderbird reiht später angelegte Ordner in die Lücken ein, ohne die übrigen neu zu nummerieren
+    // (ein Ordner kann seit dem Loslassen verschwunden sein, auch der oberste: das Konto nennt irgendeiner der übrigen)
+    let key = null;
     p.rows.forEach((row, i) => {
       const folder = lookup(row);
       if (folder) {
+        key ??= folder.server.key;
         folder.userSortOrder = (i + 1) * 100;
         pane.setOrderToRowInAllModes(folder, folder.userSortOrder);
       }
     });
-    const key = lookup(p.rows[0]).server.key;
+    if (!key) {
+      return;
+    }
     Services.prefs.setStringPref(FOLDERS_ORDERED_PREF, [...new Set([...orderedServers(), key])].join(","));
     refresh();
     const moved = tree.rows.indexOf(tree.rows.find(r => r.uri == uri && r.modeName == "all"));
@@ -375,8 +380,11 @@ function folderReorder(win, tree, refresh) {
   // Thunderbirds Befehl zum Zurücksetzen (Kontextmenü des Kontos) hat die Plätze gelöscht: wieder die übliche Folge
   const onReset = () => {
     const kept = orderedServers().filter(key => {
-      const root = MailServices.accounts.getIncomingServer(key)?.rootFolder;
-      return root?.descendants.some(f => f.userSortOrder != NONE &&
+      let server = null;
+      try {
+        server = MailServices.accounts.getIncomingServer(key);
+      } catch {} // gewollt: Konto inzwischen gelöscht, sein Schlüssel fällt aus der Liste
+      return server?.rootFolder?.descendants.some(f => f.userSortOrder != NONE &&
         (f.parent.isServer || (f.parent.parent?.isServer && /^\[(Gmail|Google Mail)\]$/.test(f.parent.name))));
     });
     // Thunderbird reiht die zurückgesetzten Zeilen nach der Beschriftung ein. Ordner derselben Aufgabe heißen hier gleich

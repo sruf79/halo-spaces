@@ -666,13 +666,17 @@ class EnhancerMailkarten {
   }
 
   // Lokale Ordner nur zusammenklappen, wenn darin nichts Eigenes liegt
-  // (nur leere Standardordner) – POP3-Konten mit globalem Posteingang,
+  // (nur leere Standardordner, erkannt am Ordnertyp; ein eigener Ordner zählt
+  // auch leer, sonst ließe sich nichts hineinlegen) – POP3-Konten mit globalem Posteingang,
   // Archive oder Filterziele dort bleiben sichtbar. Der eigene Suchordner
   // zählt nicht – er behält nach einer Suche die Trefferzahl; gespeicherte
   // Suchen des Nutzers zählen weiter. Der Postausgang allein zählt nicht, er
   // steht unter den Favoriten (outboxStep)
   localIsEmpty(root) {
-    return !root || root.subFolders.every(f => this.isSearchFolder(f) || this.isStarredFolder(f) || this.isScheduledFolder(f) || (!f.hasSubFolders && (f.getTotalMessages(false) == 0 || !!(f.flags & Ci.nsMsgFolderFlags.Queue))));
+    const F = Ci.nsMsgFolderFlags;
+    const standard = F.Inbox | F.Drafts | F.Templates | F.SentMail | F.Archive | F.Junk | F.Trash;
+    return !root || root.subFolders.every(f => this.isSearchFolder(f) || this.isStarredFolder(f) || this.isScheduledFolder(f) ||
+      (!f.hasSubFolders && (!!(f.flags & F.Queue) || (!!(f.flags & standard) && f.getTotalMessages(false) == 0))));
   }
 
   isSearchFolder(folder) {

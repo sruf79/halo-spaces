@@ -2455,8 +2455,9 @@ class EnhancerMailkarten {
       for (const li of doc.querySelectorAll("#messageHeader li.header-recipient")) {
         const email = li.emailAddress || "";
         // bei eigenen Adressen (mehrere Identitäten, kein Kontakt) schreibt
-        // Thunderbird „Name <Adresse>“ – davon nur den Namen
-        let name = (li.displayName || "").trim().replace(/^"?(.*?)"?\s*<[^<>\s]+@[^<>\s]+>$/, "$1").trim();
+        // Thunderbird „Name <Adresse>“ – davon nur den Namen (eine andere Adresse gehört zum Namen und bleibt stehen)
+        let name = (li.displayName || "").trim().replace(/^"?(.*?)"?\s*<([^<>\s]+@[^<>\s]+)>$/,
+          (all, own, address) => (address.toLowerCase() == email.toLowerCase() ? own : all)).trim();
         if (email && li.id.startsWith("fromRecipient")) {
           name = senderLabel(name, email.toLowerCase());
         }

@@ -1722,6 +1722,7 @@ const SendLater = {
       // (auch ohne Netz und ohne erreichbaren Entwurfsordner: sonst ginge sie mit dem nächsten Senden hinaus)
       await this.recallOld().catch(e => log("send later recall error", e));
       await this.keepSent().catch(e => log("send later sent list error", e));
+      await this.clearSent().catch(e => log("send later sent copy error", e));
       if (Services.io.offline || stopped()) {
         return;
       }
@@ -2067,6 +2068,7 @@ const SendLater = {
       if (moved) {
         // (beim Aufruf oben fehlte vielleicht noch der Index des Postausgangs: das Senden nähme sonst alles darin mit)
         await this.recallOld().catch(e => log("send later recall error", e));
+        await this.clearSent().catch(e => log("send later sent copy error", e));
         sendOutboxInBackground();
       }
     } catch (e) {
@@ -2095,6 +2097,21 @@ const SendLater = {
       this.unmark(hdr); // nur das eigene Merkmal
     }
     if (!copy) {
+      // ging die geplante Mail schon aus dem Postausgang hinaus, ist sie erledigt: kein Hinweis, der gefundene Entwurf bleibt
+      let id = this.plannedIds.get(job.id);
+      try {
+        const raw = await this.readJob(job);
+        id = raw === null ? id : bareMessageId(this.rawId(raw));
+      } catch (e) {
+        log("send later job not readable", e);
+      }
+      if (jobs.get(job.id) != job) {
+        return;
+      }
+      if (this.wasSent(id)) {
+        await this.dropJob(job);
+        return;
+      }
       // der geplante Entwurf wurde anderswo ersetzt oder gelöscht: die abgelegte Mail hätte den alten Text. Der
       // gefundene Entwurf bleibt, einmal Bescheid geben
       await this.dropJob(job);
@@ -2255,6 +2272,9 @@ const SendLater = {
     if (late) {
       return this.recall(`<${hdr.messageId}>`, outbox, null, hdr.folder?.URI); // (der Entwurf muss dafür nicht vom Server kommen)
     }
+    if (this.wasSent(hdr.messageId)) {
+      return true; // (wie in queueJob)
+    }
     const raw = await this.readRaw(hdr);
     if (!alive()) {
       return false;
@@ -2263,7 +2283,7 @@ const SendLater = {
     if (/^content-type:\s*multipart\/encrypted/im.test(head) || /^x-enigmail-draft-status:\s*N(2|.2)/im.test(head)) {
       return null;
     }
-    return this.wasSent(hdr.messageId) || this.queueRaw(this.stripHeader(raw), outbox); // (wie in queueJob)
+    return this.queueRaw(this.stripHeader(raw), outbox);
   },
   tooLate(at) {
     return Date.now() - at > SEND_LATER_MAX_LATE_MS;
@@ -2346,23 +2366,48 @@ const SendLater = {
       }
     }
   },
+  // Gesendet, aber Thunderbirds Löschen im Postausgang scheiterte (das Ergebnis übergeht es): mit dem nächsten Senden
+  // ginge die Mail ein zweites Mal hinaus. Weg darf nur genau die gesendete („haloSent“, watchSending); eine andere mit
+  // derselben Message-ID und was sich nicht löschen lässt, wird nur zurückgehalten. Nur geplante Mails (SEND_SENT)
+  async clearSent() {
+    const sent = new Set(this.sentBefore());
+    const outbox = sent.size ? this.outbox() : null;
+    const db = outbox && await this.folderDb(outbox, false);
+    if (!db || this.sending()) {
+      return;
+    }
+    for (const h of this.ready(db).filter(h => sent.has(h.messageId))) {
+      if (!h.getStringProperty("haloSent") || !(await this.dropHdr(h, 1))) {
+        h.setStringProperty("haloRecall", "1");
+        h.orFlags(Ci.nsMsgMessageFlags.Queued);
+      }
+    }
+  },
   // „Senden“ im Postausgang (SendUnsentMessages) nimmt auch Zurückgehaltenes mit. Gesendet ist eine Mail sicher, wenn
   // Thunderbird 100 % Senden und 0 % Kopieren meldet: das tut es nur nach Erfolg, gleich nach dem Löschen im
   // Postausgang (nsMsgSendLater::OnSendStepFinished); 100/100 kommt auch nach einem Fehler. Ergebnis: wieder abmelden
   watchSending() {
-    let id = "", held = false;
+    let id = "", held = false, current = null;
     const listener = {
       QueryInterface: ChromeUtils.generateQI(["nsIMsgSendLaterListener"]),
       onStartSending() {},
-      onMessageStartSending: (current, total, hdr) => {
+      onMessageStartSending: (index, total, hdr) => {
+        current = hdr;
         id = hdr?.messageId || "";
         held = !!id && !!hdr.getStringProperty("haloRecall");
       },
-      onMessageSendProgress: (current, total, sent, copied) => {
+      onMessageSendProgress: (index, total, sent, copied) => {
         if (!id || sent != 100 || copied != 0) {
           return;
         }
         this.sentNow.add(id);
+        try {
+          if (current.folder.msgDatabase.containsKey(current.messageKey)) {
+            current.setStringProperty("haloSent", "1"); // Löschen gescheitert: clearSent räumt auf
+          }
+        } catch (e) {
+          log("send later sent copy error", e);
+        }
         // (recalled true: beim Nachfragen lief das Senden schon, zurückzuhalten war sie nicht mehr)
         if (held || this.recalled.get(id) === true || this.proof()?.ids.includes(id) ||
             [...this.plannedIds].some(([job, mid]) => mid == id && this.jobs?.has(job))) {
@@ -2402,7 +2447,7 @@ const SendLater = {
     return [...db.enumerateMessages()].filter(h => !(h.flags & Ci.nsMsgMessageFlags.Queued) || h.getStringProperty("haloRecall"));
   },
   // Mail, die nicht mehr von selbst hinausgehen darf, aus dem Postausgang nehmen. null: sie liegt nicht (mehr) dort und
-  // ging nicht hinaus; true: sie ist inzwischen gesendet; undefined: noch offen (Senden oder Kopieren läuft, nicht zu
+  // ging nicht hinaus; true: sie ist inzwischen gesendet (auch wenn sie dort noch liegt, clearSent); undefined: noch offen (Senden oder Kopieren läuft, nicht zu
   // löschen, Index fehlt), die nächste Runde fragt wieder
   // from: Ordner des Entwurfs aus einer früheren Fassung (heldAlt); keep: nicht löschen, nur zurückhalten
   async recall(mid, outbox, job = null, from = "", keep = false) {
@@ -2412,12 +2457,12 @@ const SendLater = {
     if (!db) {
       return undefined;
     }
+    // (auch vom Nutzer selbst, obwohl sie zurückgehalten war)
+    if (this.wasSent(id)) {
+      return true;
+    }
     const hits = id ? this.ready(db).filter(h => h.messageId == id) : [];
     if (!hits.length) {
-      // (auch vom Nutzer selbst, obwohl sie zurückgehalten war)
-      if (this.wasSent(id)) {
-        return true;
-      }
       // verspätet abgelegt und nicht mehr da: Thunderbird hat sie schon gesendet
       return this.recalled.has(id) ? this.recalled.get(id) : earlier === true || !!job && earlier === job.id || null;
     }

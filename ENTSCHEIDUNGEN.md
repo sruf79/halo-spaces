@@ -766,3 +766,10 @@ Herkunft: Maintainer 14.12.2026 ca. 11:2x, über den director, Doku-Prüfung 14.
 
 - (Maintainer 1.1.2027, ca. 18:24, direkt in neon): „Ab dem Wechsel heute um 23:05 gilt ein kompletter Baustopp, bis alles Gebaute auf main ist. neon trägt dafür in lauf-lokal.conf GRUPPE_MAX_NACHT=0 und GRUPPE_MAX_TAG=0 ein und nimmt beide Zeilen auf Wort des directors wieder heraus. Release, Berichte, Abnahmen und die Reparatur roter Prüfungen laufen weiter.“
 - (Maintainer 1.1.2027, Fenster director; Wortlaut vom director übermittelt): „sinnvoller wäre es erstmals ein kompletter baustopp bis alles gebaute auf main ist; danach können wir mit dem bauen fortfahren“.
+
+## 1.1.2027: Agenten neben Testrunden, Mail zweimal nicht hinaus, Datenschutztext
+
+- (Maintainer 1.1.2027, ca. 22:05, Fenster director; vom director übermittelt): „ja ich bin mit allem einverstanden“, auf die Punkte 2, 3 und 4 des directors.
+  Punkt 2, vorgelegter Satz, gilt sofort: „Solange eine Testrunde für eine Übernahme nach main prüft, starten Agenten keine Testläufe am Mac; die Schleife hält das schon so.“
+  Punkt 3, Inhalt nach Angabe des directors: Eine Mail, deren Versand zweimal scheiterte, bleibt im Postausgang und geht erst wieder hinaus, wenn der Nutzer selbst sendet; Umsetzung erst nach dem Baustopp.
+  Punkt 4, Inhalt nach Angabe des directors: Die vier Berichtigungen am Datenschutztext und der Satz im README sind freigegeben.

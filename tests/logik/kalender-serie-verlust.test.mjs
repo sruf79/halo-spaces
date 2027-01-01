@@ -87,8 +87,8 @@ class Kalender {
     Object.assign(this, { id, stand: new Map(), fassung: 0, verschluckt: 0, offline: false, vermerkt: new Set() });
     this.mCachedCalendar = { getItemOfflineFlag: async item => (this.vermerkt.has(item.id) ? 4 : null) };
   }
+  // (fragt nicht nach der Fassung, anders als modifyItem)
   async deleteItem(item) {
-    this.pruefe(item);
     if (this.verschluckt-- > 0) {
       return;
     }
@@ -99,6 +99,7 @@ class Kalender {
     const neu = item.clone();
     Object.assign(neu, { calendar: this, fassung: ++this.fassung });
     this.stand.set(neu.id, neu);
+    return neu.clone();
   }
   pruefe(alt) {
     if (this.stand.get(alt.id)?.fassung !== alt.fassung) {
@@ -148,7 +149,7 @@ function fenster({ ab = 3, antwort = 2 } = {}) {
     if (alt?.calendar != ziel && ziel.stand.has(item.id)) {
       throw new Error("ID already exists for addItem");
     }
-    ziel.schreibe(item);
+    const neu = ziel.schreibe(item);
     if (alt && alt.calendar != ziel) {
       await alt.calendar.deleteItem(alt);
     }
@@ -156,20 +157,41 @@ function fenster({ ab = 3, antwort = 2 } = {}) {
     if (was == "modify" && f.antwortWeg-- > 0) {
       throw new Error("keine Antwort");
     }
+    return neu;
   };
+  // wie CalTransactionManager: ein Stapel ist ein Schritt; was scheitert, fliegt heraus
+  const begehe = async (liste, t) => {
+    liste.push(t);
+    try {
+      t.item = await fuehreAus(t.was, t.item, t.ziel, t.alt) ?? t.item;
+    } catch (e) {
+      liste.splice(liste.indexOf(t), 1);
+      throw e;
+    }
+  };
+  const verlauf = []; // Schritte zum Rückgängigmachen
+  const nimmZurueck = async t => {
+    if (t.transactions) {
+      for (const x of [...t.transactions].reverse()) {
+        await nimmZurueck(x);
+      }
+    } else if (t.was == "modify" && t.alt.calendar == t.ziel) {
+      await fuehreAus("modify", t.alt, t.ziel, t.item);
+    } else {
+      t.was != "delete" && await t.ziel.deleteItem(t.item);
+      t.was != "add" && await fuehreAus("add", t.alt ?? t.item, t.alt?.calendar ?? t.ziel, null);
+    }
+  };
+  f.rueckgaengig = () => nimmZurueck(verlauf.pop());
+  f.verlauf = verlauf;
   const win = { modifyEventWithDialog() {}, gCalBatchTransaction: null,
     calendarViewController: { deleteOccurrences: (items, ganze) => void f.thunderbird.push(ganze ? "ganze Serie" : "nur dieses") },
     openEventDialog: (item, c, art, onSave) => Object.assign(f, { tail: item, onSave }),
-    doTransaction: fuehreAus,
-    startBatchTransaction: () => void (win.gCalBatchTransaction = f.stapel = { transactions: [], async commit(t) {
-      this.transactions.push(t);
-      try {
-        await fuehreAus(t.was, t.item, t.ziel, t.alt);
-      } catch (e) {
-        this.transactions.splice(this.transactions.indexOf(t), 1);
-        throw e;
-      }
-    } }),
+    doTransaction: (was, item, ziel, alt) => begehe(win.gCalBatchTransaction?.transactions ?? verlauf, { was, item, ziel, alt }),
+    startBatchTransaction: () => {
+      f.stapel = win.gCalBatchTransaction = { transactions: [], commit(t) { return begehe(this.transactions, t); } };
+      verlauf.push(f.stapel);
+    },
     endBatchTransaction: () => void (win.gCalBatchTransaction = null) };
   hookFollowingOccurrences(win, []);
   const parent = f.k1.stand.get("serie").clone();
@@ -255,6 +277,16 @@ test("Alle folgenden ändern: ein bei offenem Dialog anderswo geänderter späte
   f.k1.anderswo("serie", w => w.geaendert.set(5, "Kurs im Saal"));
   await f.speichere();
   assert.deepEqual(f.k1.termine(), [...VORHER, "3 Kurs neu", "4 Kurs später", "5 Kurs im Saal"]);
+});
+
+test("Alle folgenden ändern: ein anderswo auf den Stand der Serie zurückgesetzter Termin verliert seine alte Änderung, auch mit verschobenem Beginn", async () => {
+  for (const [um, soll] of [[0, ["3 Kurs neu", "4 Kurs neu", "5 Kurs neu"]], [0.5, ["3.5 Kurs neu", "4.5 Kurs neu", "5.5 Kurs neu"]]]) {
+    const f = fenster();
+    f.bearbeite();
+    f.k1.anderswo("serie", w => void w.geaendert.delete(4));
+    await f.speichere(f.k1, um);
+    assert.deepEqual(f.k1.termine(), [...VORHER, ...soll]);
+  }
 });
 
 test("Alle folgenden ändern: ein anderswo hinzugekommener späterer Termin bleibt", async () => {
@@ -413,7 +445,7 @@ test("Alle folgenden ändern: ein verschluckter Serverfehler beim Löschen gilt 
     const davor = anderswo == ohneFruehere ? [] : VORHER;
     assert.deepEqual([...f.k1.termine(), ...f.k2.termine()], [...davor, ...NACHHER], ziel);
     // Rückgängig: jeder Schritt genau einmal
-    assert.equal(f.stapel.transactions.length, 1, "nur das Kürzen, das Anlegen zählt die Attrappe nicht");
+    assert.equal(f.stapel.transactions.length, 2, "das Anlegen und das Kürzen");
   }
 });
 
@@ -449,3 +481,56 @@ for (const [wie, aendere] of Object.entries(ANDERER_LAUF)) {
     }
   });
 }
+
+// ---- Rückgängig ----
+
+const ALLES = [...VORHER, "3 Kurs", "4 Kurs später", "5 Kurs"];
+const alle = f => [...f.k1.termine(), ...f.k2.termine()];
+
+test("Alle folgenden ändern, dann Rückgängig: die Serie ist wieder ganz, der neue Teil weg, in einem Schritt", async () => {
+  for (const ziel of ["k1", "k2"]) {
+    const f = fenster();
+    f.bearbeite();
+    await f.speichere(f[ziel]);
+    assert.equal(f.verlauf.length, 1);
+    await f.rueckgaengig();
+    assert.deepEqual([f.k1.termine(), f.k2.termine()], [ALLES, []], ziel);
+  }
+});
+
+test("Alle folgenden löschen, dann Rückgängig: alle Termine sind wieder da", async () => {
+  const f = fenster();
+  await f.loesche();
+  await f.rueckgaengig();
+  assert.deepEqual(f.k1.termine(), ALLES);
+});
+
+test("Alle folgenden ändern: mehrmals gespeichert, dazwischen scheiterte das Kürzen – Rückgängig führt Schritt für Schritt zurück", async () => {
+  const faelle = {
+    "Kürzen abgelehnt": f => void (f.stoerung = 1),
+    "Umzug, Löschen verschluckt": f => void (f.k1.verschluckt = 1),
+  };
+  for (const [wie, stoere] of Object.entries(faelle)) {
+    const f = fenster(), ziel = wie.startsWith("Umzug") ? f.k2 : f.k1;
+    f.bearbeite();
+    stoere(f);
+    await assert.rejects(f.speichere(ziel));
+    await f.speichere(ziel);
+    assert.deepEqual(alle(f), [...VORHER, ...NACHHER], wie);
+    assert.equal(f.verlauf.length, 2);
+    await f.rueckgaengig();
+    await f.rueckgaengig();
+    assert.deepEqual([f.k1.termine(), f.k2.termine()], [ALLES, []], wie);
+  }
+});
+
+test("Alle folgenden ändern: auch direkt nach einem gescheiterten Kürzen verliert Rückgängig keinen Termin der alten Serie", async () => {
+  for (const [ziel, stoere] of [["k1", f => void (f.stoerung = 1)], ["k2", f => void (f.stoerung = 1)], ["k2", f => void (f.k1.verschluckt = 1)]]) {
+    const f = fenster();
+    f.bearbeite();
+    stoere(f);
+    await assert.rejects(f.speichere(f[ziel]));
+    await f.rueckgaengig().catch(() => {});
+    assert.deepEqual(f.k1.termine(), ALLES, ziel);
+  }
+});

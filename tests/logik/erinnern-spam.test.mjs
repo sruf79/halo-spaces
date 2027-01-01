@@ -16,10 +16,20 @@ function postfach() {
   const ordner = {};
   for (const URI of [EINGANG, ARCHIV, ERINNERN]) {
     const f = { URI, mails: [], server: { type: "imap" } };
-    f.msgDatabase = { getMsgHdrForMessageID: id => f.mails.find(m => m.messageId == id) || null };
+    f.msgDatabase = { getMsgHdrForMessageID: id => !f.veraltet && f.mails.find(m => m.messageId == id) || null };
     f.markMessagesRead = (hdrs, read) => hdrs.forEach(h => {
       h.isRead = read;
     });
+    // Abruf vom Server: danach kennt die Übersicht alle Mails
+    f.QueryInterface = () => f;
+    f.updateFolderWithListener = (_fenster, l) => {
+      welt.abrufe++;
+      if (welt.offline) {
+        throw new Error("offline");
+      }
+      f.veraltet = false;
+      setTimeout(() => l.OnStopRunningUrl(null, 0), 0);
+    };
     ordner[URI] = f;
   }
   const lege = (URI, id, isRead = true) => {
@@ -27,7 +37,7 @@ function postfach() {
     ordner[URI].mails.push(hdr);
     return hdr;
   };
-  const welt = { ...x, ordner, lege, auftraege: 0, meldungen: [], lehntAb: () => false };
+  const welt = { ...x, ordner, lege, auftraege: 0, abrufe: 0, offline: false, meldungen: [], lehntAb: () => false };
   context.Components = { isSuccessCode: s => s === 0 };
   context.MailServices = {
     folderLookup: { getFolderForURL: uri => ordner[uri] || null },
@@ -179,6 +189,44 @@ test("Erinnern: von Hand zurückgeholt und neu erinnert: nur die neue Zeit gilt"
   assert.deepEqual(w.liste().map(e => e.id), ["b@x", "a@x"]);
   await w.Remind.check();
   assert.deepEqual(w.ids(ERINNERN), ["a@x", "b@x"]);
+});
+
+test("Erinnern: von Hand aus „Erinnern“ ins Archiv gelegt und von dort neu erinnert: nur die neue Zeit und das Archiv gelten", async () => {
+  const w = postfach();
+  await w.Remind.remind([w.lege(EINGANG, "a@x")], vorbei());
+  w.ordner[ERINNERN].mails.length = 0;
+  const um = spaeter();
+  await w.Remind.remind([w.lege(ARCHIV, "a@x")], um);
+  assert.deepEqual(w.liste().map(e => [e.id, e.back, e.at]), [["a@x", ARCHIV, um.getTime()]]);
+  await w.Remind.check();
+  assert.deepEqual([w.ids(ERINNERN), w.ids(EINGANG)], [["a@x"], []]);
+});
+
+test("Erinnern: kennt die Übersicht die verschobene erste Kopie noch nicht, behält sie ihren Eintrag, auch offline", async () => {
+  for (const offline of [false, true]) {
+    const w = postfach();
+    await w.Remind.remind([w.lege(EINGANG, "a@x")], spaeter());
+    w.ordner[ERINNERN].veraltet = true;
+    w.offline = offline;
+    await w.Remind.remind([w.lege(ARCHIV, "a@x")], spaeter());
+    assert.deepEqual([w.liste().map(e => e.back), w.abrufe], [[EINGANG, ARCHIV], 1], String(offline));
+  }
+});
+
+test("Erinnern: läuft das Verschieben der ersten Kopie noch, behält sie ihren Eintrag", async () => {
+  const w = postfach();
+  const echt = w.context.MailServices.copy.copyMessages;
+  let weiter;
+  w.context.MailServices.copy.copyMessages = (...a) => {
+    weiter = () => echt(...a);
+  };
+  const erste = w.Remind.remind([w.lege(EINGANG, "a@x")], spaeter());
+  await new Promise(r => setTimeout(r, 5));
+  w.context.MailServices.copy.copyMessages = echt;
+  await w.Remind.remind([w.lege(ARCHIV, "a@x")], spaeter());
+  weiter();
+  await erste;
+  assert.deepEqual([w.liste().map(e => e.back), w.ids(ERINNERN)], [[EINGANG, ARCHIV], ["a@x", "a@x"]]);
 });
 
 test("Erinnern: zwei Kopien in „Erinnern“, neue Zeit für eine: die andere behält ihren Eintrag", async () => {

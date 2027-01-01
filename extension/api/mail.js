@@ -3511,6 +3511,28 @@ const Remind = {
     const at = this.hung.get(`${id}\n${srcURI}`);
     return at !== undefined && now - at < 10 * 60 * 1000;
   },
+  // Wegschieben nach „Erinnern“ steht an oder läuft noch (bis zum Rückruf, auch nach dem Zeitlimit): „Message-ID\nQuellordner“
+  moving: new Set(),
+  // IMAP-Ordner jetzt abrufen. true: seine Übersicht entspricht danach dem Server; false: unbekannt (offline, Zeitlimit)
+  refresh(folder, limit = 15 * 1000) {
+    return new Promise(resolve => {
+      const timer = setTimeout(() => resolve(false), limit);
+      const end = ok => {
+        clearTimeout(timer);
+        resolve(ok);
+      };
+      try {
+        folder.QueryInterface(Ci.nsIMsgImapMailFolder).updateFolderWithListener(null, {
+          QueryInterface: ChromeUtils.generateQI(["nsIUrlListener"]),
+          OnStartRunningUrl() {},
+          OnStopRunningUrl: (_url, status) => end(Components.isSuccessCode(status)),
+        });
+      } catch (e) {
+        log("remind refresh error", e);
+        end(false);
+      }
+    });
+  },
   // true: verschoben, false: vom Dienst abgelehnt oder Wurf, null: kein Rückruf innerhalb des Zeitlimits
   move(src, hdrs, dest, limit = 60 * 1000) {
     return new Promise(resolve => {
@@ -3519,7 +3541,10 @@ const Remind = {
       const end = ok => {
         // (jeder Rückruf, auch der späte nach dem Zeitlimit, gibt die Mails wieder frei)
         if (ok !== null) {
-          keys.forEach(k => this.hung.delete(k));
+          keys.forEach(k => {
+            this.hung.delete(k);
+            this.moving.delete(k);
+          });
         }
         if (!over) {
           over = true;
@@ -3562,15 +3587,6 @@ const Remind = {
     for (const hdr of hdrs) {
       dests.push(await this.folderFor(hdr));
     }
-    // Liste erst nach dem Warten lesen und ohne Pause speichern: eine zweite Erinnerung dazwischen ginge sonst verloren
-    const before = this.list();
-    const list = [...before];
-    // nimmt einen bisherigen Eintrag dieser Mail heraus (jede Kopie in „Erinnern“ hat ihren eigenen)
-    const take = (id, dest, fits = () => true) => {
-      const i = list.findIndex(e => this.same(e, id, dest.URI) && before.includes(e) && fits(e));
-      return i < 0 ? null : list.splice(i, 1)[0];
-    };
-    const replaced = []; // überholte Einträge, siehe unten
     const isLocal = dest => ["none", "pop3", "rss"].includes(dest.server?.type);
     // liegt eine Mail mit dieser Message-ID im Ordner? null: Übersicht nicht lesbar
     const lies = (dest, id) => {
@@ -3580,6 +3596,29 @@ const Remind = {
         return null; // gewollt: unbekannt
       }
     };
+    // Bei IMAP kennt die Übersicht von „Erinnern“ eine dorthin verschobene Mail erst nach einem Abruf. Fehlt dort eine
+    // Mail mit Eintrag, vorher abrufen: erst dann steht fest, dass sie von Hand zurückgeholt wurde
+    const entryKey = e => `${e.id}\n${e.at}\n${e.folder}\n${e.back}`;
+    const fetched = new Map(); // Ordner „Erinnern“ → Einträge, die es vor dem Abruf schon gab
+    for (const [i, hdr] of hdrs.entries()) {
+      const dest = dests[i];
+      if (!dest || dest == hdr.folder || isLocal(dest) || fetched.has(dest) || lies(dest, hdr.messageId) !== false) {
+        continue;
+      }
+      const known = this.list().filter(e => e.folder == dest.URI && !this.moving.has(`${e.id}\n${e.back}`));
+      if (known.some(e => e.id == hdr.messageId && e.back != hdr.folder.URI)) {
+        fetched.set(dest, new Set(await this.refresh(dest) ? known.map(entryKey) : []));
+      }
+    }
+    // Liste erst nach dem Warten lesen und ohne Pause speichern: eine zweite Erinnerung dazwischen ginge sonst verloren
+    const before = this.list();
+    const list = [...before];
+    // nimmt einen bisherigen Eintrag dieser Mail heraus (jede Kopie in „Erinnern“ hat ihren eigenen)
+    const take = (id, dest, fits = () => true) => {
+      const i = list.findIndex(e => this.same(e, id, dest.URI) && before.includes(e) && fits(e));
+      return i < 0 ? null : list.splice(i, 1)[0];
+    };
+    const replaced = []; // überholte Einträge, siehe unten
     const bySrc = new Map();
     const failed = []; // Betreffs der Mails, die sich nicht zurücklegen ließen
     for (const [i, hdr] of hdrs.entries()) {
@@ -3611,10 +3650,10 @@ const Remind = {
         continue;
       }
       // Überholt ist ein bisheriger Eintrag, wenn die Mail nicht mehr in „Erinnern“ liegt, also von Hand zurückgeholt
-      // wurde. Liegt dort noch eine, ist diese hier eine zweite Kopie, und jede behält ihren Eintrag. (Bei IMAP kennt
-      // die Übersicht eine eben verschobene Mail evtl. noch nicht: dort nur bei gleichem Herkunftsordner)
+      // wurde. Liegt dort noch eine, ist diese hier eine zweite Kopie, und jede behält ihren Eintrag. (IMAP mit
+      // anderem Herkunftsordner: nur nach gelungenem Abruf, sonst bliebe die erste Kopie ohne Eintrag liegen)
       if (dest != hdr.folder && lies(dest, hdr.messageId) === false) {
-        for (let e; (e = take(hdr.messageId, dest, x => isLocal(dest) || x.back == back.URI));) {
+        for (let e; (e = take(hdr.messageId, dest, x => isLocal(dest) || x.back == back.URI || fetched.get(dest)?.has(entryKey(x))));) {
           replaced.push(e);
         }
       }
@@ -3640,6 +3679,10 @@ const Remind = {
       const subject = hdrs.length > 1 ? tr("{n} messages", { n: hdrs.length }) : hdrs[0].mime2DecodedSubject || "";
       this.notify({ id: hdrs[0].messageId, subject }, tr("Reminder Not Set"));
       return;
+    }
+    // (schon jetzt: die Gruppen gehen nacheinander, der Eintrag steht aber bereits in der Liste)
+    for (const { src, hdrs: group } of bySrc.values()) {
+      group.forEach(h => this.moving.add(`${h.messageId}\n${src.URI}`));
     }
     const moved = new Set(); // schon in diesem Zug nach „Erinnern“ gelegt (Ziel und Message-ID)
     for (const { src, dest, hdrs: group } of bySrc.values()) {

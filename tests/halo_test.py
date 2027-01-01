@@ -15046,7 +15046,11 @@ def menu_checks(m, results):
             try {
               typ.forEach(e => e.removeAttribute("checked")); await ruhig(150); out.ohne = texte(p); out.ohneHaken = typ.filter(e => haken(p, e).sichtbar).length;
               typ[0].setAttribute("checked", "true"); await ruhig(150); out.mit = texte(p); out.einer = typ.filter(e => haken(p, e).sichtbar).length;
-              typ[0].removeAttribute("_moz-menuactive"); await ruhig(150); out.ruhe = haken(p, typ[0]); out.textfarbe = farbe(doc, "var(--mt-text)");
+              typ[0].removeAttribute("_moz-menuactive"); await ruhig(150); out.ruhe = haken(p, typ[0]); 
+              // Vergleich mit einem Eintrag ohne Häkchen im selben Menü: die Schriftfarbe der Menüs gibt das System vor
+              // (unter Linux je Version rgb(24, 24, 27) oder rgb(26, 32, 44)), halo setzt sie nicht auf --mt-text
+              const nachbar = zeilen(p).find(e => !e.matches(TYP) && !e.hasAttribute("disabled") && !e.hasAttribute("_moz-menuactive"));
+              out.textfarbe = nachbar ? st(textOf(nachbar)).color : null;
               if (!typ[0].disabled) { typ[0].setAttribute("_moz-menuactive", "true"); await ruhig(150); out.markiert = haken(p, typ[0]); out.markiertfarbe = farbe(doc, "var(--mt-accent-text)"); }
               // größere Schrift: Spalte gleich, Häkchen weiter in der Mitte der Zeile
               p.style.setProperty("--mt-font-scale", "2"); await ruhig(300); out.gross = { ...haken(p, typ[0]), hoch: px(R(typ[0]).height), texte: texte(p), schrift: st(textOf(typ[0])).fontSize };
@@ -15125,9 +15129,10 @@ def menu_checks(m, results):
                                   and all(nah(x, 30.5) for x in gross.get("texte") or [None])),
             }
             bad += [f"{name}: {k}" for k, v in teile.items() if not v]
-        test = menus.get("test") or {}
-        if not (test.get("markiert") and same_color((test.get("ruhe") or {}).get("farbe") or "", test.get("textfarbe") or "?")):
-            bad.append("test: Textfarbe")
+            if (name == "test" or mn.get("textfarbe")) and not same_color(ruhe.get("farbe") or "", mn.get("textfarbe") or "?"):
+                bad.append(f"{name}: Farbe wie Einträge ohne Häkchen")
+        if not (menus.get("test") or {}).get("markiert"):
+            bad.append("test: markiert nicht gemessen")
         for name in ("ohne", "innen"):  # kein sichtbarer Eintrag zum Anhaken: keine Spalte
             mn = menus.get(name) or {}
             if not (mn.get("state") == "open" and len(mn.get("texte") or []) == 2 and all(nah(x, 15) for x in mn["texte"]) and mn.get("haken") == []):

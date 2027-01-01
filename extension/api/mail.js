@@ -2245,7 +2245,8 @@ const SendLater = {
   // Mail, die nicht mehr von selbst hinausgehen darf, aus dem Postausgang nehmen. null: sie liegt nicht (mehr) dort und
   // ging nicht hinaus; true: sie ist inzwischen gesendet; undefined: noch offen (Senden oder Kopieren läuft, nicht zu
   // löschen, Index fehlt), die nächste Runde fragt wieder
-  async recall(mid, outbox, job = null) {
+  // keep: nicht löschen, nur zurückhalten
+  async recall(mid, outbox, job = null, keep = false) {
     const id = bareMessageId(mid);
     const earlier = this.hung.get(`${outbox.URI} ${mid}`);
     const db = earlier != "wait" && await this.folderDb(outbox, false);
@@ -2267,8 +2268,8 @@ const SendLater = {
     this.recalled.set(id, null);
     let gone = true;
     for (const h of hits) {
-      if (!(await this.dropHdr(h, 1))) {
-        // Ordner beschäftigt: zurückhalten, damit das Senden im Hintergrund sie bis zur nächsten Runde übergeht
+      if (keep || !(await this.dropHdr(h, 1))) {
+        // (auch Ordner beschäftigt:) zurückhalten, damit das Senden im Hintergrund sie bis zur nächsten Runde übergeht
         h.setStringProperty("haloRecall", "1");
         h.orFlags(Ci.nsMsgMessageFlags.Queued);
         gone = false;
@@ -2276,8 +2277,16 @@ const SendLater = {
     }
     return gone ? null : undefined;
   },
-  // dasselbe für alle überfälligen und gesperrten Aufträge, unabhängig von ihrem Entwurf
+  // dasselbe für alle überfälligen und gesperrten Aufträge, unabhängig von ihrem Entwurf, und für überfällige Entwürfe
+  // aus früheren Fassungen
   async recallOld() {
+    try {
+      await this.recallOldJobs();
+    } finally {
+      await this.recallOldAlt(); // (auch wenn sich ein Auftrag nicht lesen lässt)
+    }
+  },
+  async recallOldJobs() {
     const old = [...(await this.loadJobs()).values()].filter(j => !j.copy && (j.held || this.tooLate(j.at)));
     const outbox = old.length ? this.outbox() : null;
     const db = outbox && await this.folderDb(outbox, false);
@@ -2288,6 +2297,34 @@ const SendLater = {
       const raw = await this.readJob(job);
       if (raw !== null) {
         await this.recall(this.rawId(raw), outbox, job);
+      }
+    }
+  },
+  // Entwürfe aus früheren Fassungen (kein Auftrag) nach dem letzten bekannten Stand ihrer Ordner: mit Nachweis, oder der
+  // Ordner ist noch nicht erfasst und der Absender eigen. Auf einem IMAP-Server kann der Entwurf inzwischen fehlen, die
+  // Mail im Postausgang wäre dann das einzige Exemplar: nur zurückhalten, heraus kommt sie mit frischem Stand (check)
+  async recallOldAlt() {
+    const p = this.proof();
+    if (!p || !p.ids.length && !p.altPending.length) {
+      return;
+    }
+    const outbox = this.outbox();
+    const db = outbox && await this.folderDb(outbox, false);
+    const waiting = new Set(db ? this.ready(db).map(h => h.messageId).filter(Boolean) : []);
+    if (!waiting.size) {
+      return;
+    }
+    await this.loadJobs(); // (altAt fragt nach dem Auftrag)
+    const own = this.ownAddresses();
+    for (const folder of await this.draftFolders()) {
+      const pending = p.altPending == "all" || p.altPending.includes(folder.URI);
+      const old = [...((await this.folderDb(folder, false))?.enumerateMessages() || [])].filter(h => {
+        const at = waiting.has(h.messageId) && this.altAt(h);
+        return at && this.tooLate(at) &&
+          (p.ids.includes(h.messageId) || pending && !p.told.includes(h.messageId) && this.ownSender(h.author, own));
+      });
+      for (const hdr of old) {
+        await this.recall(`<${hdr.messageId}>`, outbox, null, folder.server?.type == "imap");
       }
     }
   },

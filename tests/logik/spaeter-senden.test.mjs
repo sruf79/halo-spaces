@@ -1491,6 +1491,110 @@ test("Später senden: Index des Postausgangs fehlt zu Beginn der Runde, eine üb
   assert.deepEqual([raus, ...bilanz(w)], [["b-fertig@x"], 0, 1, 1, 0]);
 });
 
+// Entwurf aus einer früheren Fassung, 72 Stunden überfällig, liegt schon im Postausgang; Entwürfe auf einem IMAP-Server,
+// der nicht antwortet. erfasst: Nachweis liegt vor, sonst ist der Ordner nach dem Update noch zu erfassen
+const altOhneServer = async ({ erfasst = true, stunden = 72, absender = "Halo <halo@example.invalid>" } = {}) => {
+  const w = await imPostausgang(stunden, true);
+  w.SendLater.ownAddresses = () => new Set(["halo@example.invalid"]);
+  w.SendLater.saveProof({ ids: erfasst ? ["alt@x"] : [], told: [], altPending: erfasst ? [] : "all" });
+  w.entwuerfe.mails[0].author = absender;
+  w.entwuerfe.server.type = "imap";
+  w.erreichbar = false;
+  w.SendLater.refresh = async f => f != w.entwuerfe || w.erreichbar;
+  // Thunderbird sendet im Hintergrund alles im Postausgang außer Zurückgehaltenem
+  w.raus = [];
+  w.sende = () => {
+    for (const h of w.postausgang.mails.filter(m => !(m.flags & 0x800))) {
+      w.raus.push(h.messageId);
+      w.postausgang.mails.splice(w.postausgang.mails.indexOf(h), 1);
+    }
+  };
+  w.context.MailServices.accounts.localFoldersServer = { rootFolder: { getFolderWithFlags: () => w.postausgang } };
+  w.context.Ci.nsMsgFolderFlags.Queue = 0x800;
+  w.dienst.QueryInterface = () => ({ onMessageAdded: w.sende });
+  return w;
+};
+
+for (const erfasst of [true, false]) {
+  const art = erfasst ? "mit Nachweis" : "Ordner noch nicht erfasst";
+  test(`Später senden: überfälliger Entwurf einer früheren Fassung (${art}) im Postausgang, sein Server nicht erreichbar – eine andere fällige Mail geht allein hinaus; danach heraus, Entwurf bleibt, ein Hinweis`, async () => {
+    const w = await altOhneServer({ erfasst });
+    const at = Date.now() - 1000;
+    const { messageKey: key } = w.lokal.lege("b@x", "Entwurf", { "x-halo-scheduled": `${at} plan-b` });
+    await w.SendLater.saveJob({ id: "plan-b", at, messageId: "b@x", folder: "lokal", key }, FERTIG.replace("fertig@x", "b-fertig@x"));
+    w.context.MailServices.folderLookup.getFolderForURL = u => ({ entwuerfe: w.entwuerfe, lokal: w.lokal })[u] || null;
+    w.SendLater.draftFolders = async () => [w.entwuerfe, w.lokal];
+    w.SendLater.queueRaw = async (raw, ziel) => !!ziel.lege(w.SendLater.rawId(raw).slice(1, -1), raw);
+    await w.SendLater.check(true);
+    // ohne frischen Stand nur zurückgehalten: vielleicht ist sie das einzige Exemplar
+    assert.deepEqual([w.raus, w.postausgang.mails, w.entwuerfe.mails.length, w.hinweise.length], [["b-fertig@x"], [w.mail], 1, 0]);
+    w.erreichbar = true;
+    await w.SendLater.check(true);
+    await w.SendLater.check(true);
+    assert.deepEqual([w.raus, ...bilanz(w)], [["b-fertig@x"], 0, 1, 1, 0]);
+  });
+  test(`Später senden: dasselbe ohne Netz (${art}) – zurückgehalten, wieder verbunden geht sie nicht hinaus`, async () => {
+    const w = await altOhneServer({ erfasst });
+    w.context.Services.io.offline = true;
+    await w.SendLater.check(true);
+    w.sende();
+    assert.deepEqual([w.raus, ...bilanz(w)], [[], 1, 1, 0, 0]);
+    w.context.Services.io.offline = false;
+    w.erreichbar = true;
+    await w.SendLater.check(true);
+    await w.SendLater.check(true);
+    assert.deepEqual([w.raus, ...bilanz(w)], [[], 0, 1, 1, 0]);
+  });
+}
+
+test("Später senden: überfälliger Entwurf einer früheren Fassung im Postausgang, der Entwurf fehlt am Server schon – die Mail bleibt zurückgehalten im Postausgang, nichts geht verloren", async () => {
+  const w = await altOhneServer();
+  await w.SendLater.check(true);
+  w.erreichbar = true;
+  w.entwuerfe.mails.length = 0; // der Abruf zeigt: am Server schon gelöscht
+  await w.SendLater.check(true);
+  w.sende();
+  assert.deepEqual([w.raus, w.postausgang.mails], [[], [w.mail]]);
+});
+
+test("Später senden: überfälliger Entwurf einer früheren Fassung in einem lokalen Ordner, Mail im Postausgang, kein Netz – kommt sofort heraus, der Entwurf bleibt", async () => {
+  const w = await altOhneServer();
+  w.entwuerfe.server.type = "none";
+  w.context.Services.io.offline = true;
+  await w.SendLater.check(true);
+  assert.deepEqual(bilanz(w), [0, 1, 0, 0]);
+});
+
+test("Später senden: überfälliger Entwurf einer früheren Fassung, Server nicht erreichbar, Thunderbird sendet den Postausgang gerade – nichts anfassen; gesendet: Entwurf weg ohne Hinweis", async () => {
+  const w = await altOhneServer();
+  w.dienst.laeuft = true;
+  await w.SendLater.check(true);
+  assert.deepEqual([w.mail.flags, ...bilanz(w)], [0, 1, 1, 0, 0]);
+  w.dienst.laeuft = false;
+  w.sende();
+  w.erreichbar = true;
+  await w.SendLater.check(true);
+  await w.SendLater.check(true);
+  assert.deepEqual(bilanz(w), [0, 0, 0, 0]);
+});
+
+test("Später senden: Entwurfsserver nicht erreichbar – im Postausgang bleibt alles andere unberührt: fremde Mail, selbst Zurückgehaltenes, noch keine 24 Stunden überfällig, fremder Absender, ohne Nachweis", async () => {
+  const faelle = [
+    [{}, w => { w.mail.messageId = "fremd@x"; }, 0],
+    [{}, w => { w.mail.flags = 0x800; }, 0x800],
+    [{ stunden: 23.9 }, () => {}, 0],
+    [{ erfasst: false, absender: "Eva <eva@example.invalid>" }, () => {}, 0],
+    [{}, w => w.SendLater.saveProof({ ids: [], told: [], altPending: [] }), 0],
+    [{ erfasst: false }, w => w.SendLater.saveProof({ ids: [], told: ["alt@x"], altPending: "all" }), 0],
+  ];
+  for (const [i, [lage, aendern, flags]] of faelle.entries()) {
+    const w = await altOhneServer(lage);
+    aendern(w);
+    await w.SendLater.check(true);
+    assert.deepEqual([w.postausgang.mails, w.mail.flags, w.mail.getStringProperty("haloRecall"), w.entwuerfe.mails.length], [[w.mail], flags, "", 1], `Fall ${i}`);
+  }
+});
+
 // Entfernt und neu installiert: Ablage und Entwürfe liegen noch im Profil
 const neuInstalliert = async (w, grund) => {
   w.neustart();

@@ -97,7 +97,8 @@ const CSS = `
   /* wie Apple Mail: Verlauf Blaugrau → Lavendel, Initialen ~54 % des Kreises */
   background: linear-gradient(180deg, #B4CAE4, #8A97C5);
   color: #fff;
-  font: 600 calc(var(--mc-avatar-size) * 19 / 36) -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+  /* Initialen in der Schrift des Designs (Windows, Linux: Inter) */
+  font: 600 calc(var(--mc-avatar-size) * 19 / 36) var(--mt-font, -apple-system, BlinkMacSystemFont, system-ui, sans-serif);
   letter-spacing: 0;
   user-select: none;
   pointer-events: none;

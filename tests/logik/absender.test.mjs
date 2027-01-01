@@ -285,3 +285,13 @@ test("Absenderbild: gemerktes Website-Logo mit n: 5 wird einmal neu geholt, mit 
   assert.equal(gemerkt.get("alt.example").n, 6);
   assert.equal(gemerkt.get("alt.example").src, "data:frisch");
 });
+
+test("Absender: nennt der Name die Adresse einer fremden Firma, steht der wahre Absender da (auch in der Liste)", () => {
+  const { senderLabel } = lade();
+  assert.equal(senderLabel("Bank (service@bank.example)", "x@boese.example"), "Boese");
+  assert.equal(senderLabel("service@bank.example – Bank", "max@gmail.com"), "max@gmail.com");
+  assert.equal(senderLabel("Max Muster max@gmail.com", "boese@gmail.com"), "boese@gmail.com"); // Freemail: andere Person
+  assert.equal(senderLabel("Max Muster Max@gmail.com", "max@gmail.com"), "Max Muster Max@gmail.com");
+  assert.equal(senderLabel("Bank „service@bank.example“", "x@news.bank.example"), "Bank „service@bank.example“");
+  assert.equal(senderLabel("Max max@gmx.at", ""), "Max max@gmx.at"); // ohne Adresse gibt es nichts zu vergleichen
+});

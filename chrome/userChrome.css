@@ -27925,6 +27925,12 @@ tooltip#itemTooltip > .mc-title-tip {
   padding-inline: 8px;
 }
 
+/* Tastaturfokus: Ring innen, damit der Rand der Liste nichts abschneidet */
+.mc-cal-search-row:focus-visible {
+  outline: 2px solid AccentColor;
+  outline-offset: -2px;
+}
+
 .mc-cal-search-icon {
   flex: none;
   position: relative;

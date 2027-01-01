@@ -42617,6 +42617,64 @@ Neu
         return ok, f"{res}"
     check("Kalender: Suche zeigt Treffer wie Apple im rechten Bereich (nach Tagen, Today oben, Klick wählt, getippte zweite Suche bleibt, No Results, Leeren schließt)", calendar_search, results)
 
+    def calendar_search_keys():
+        # Trefferliste der Kalender-Suche ohne Maus (Board UxRWQ): Pfeil nach unten aus dem Suchfeld wählt den ersten Treffer
+        # (in der Ansicht markiert, mit Fokusrahmen), weiter nach unten den nächsten, Esc führt ins Suchfeld zurück,
+        # Eingabetaste öffnet den Termin wie der Doppelklick. Echte Tasten (TextInputProcessor)
+        res = m.js(CAL_CHECK_JS + r"""
+          await groesse(1500, 900);
+          const c = testCalendar(), made = [];
+          const TITLES = ["Halo Tastatur Eins", "Halo Tastatur Zwei"];
+          for (const [i, title] of TITLES.entries()) {
+            const s = cal.dtz.now(); s.day += i + 1; s.hour = 10; s.minute = 0; s.second = 0; const en = s.clone(); en.hour += 1;
+            const e = new CalEvent(); e.title = title; e.calendar = c; e.startDate = s; e.endDate = en; made.push(await c.addItem(e)); }
+          const known = new Set(Services.wm.getEnumerator(null)), out = {};
+          const dialog = () => [...Services.wm.getEnumerator(null)].find(x => !known.has(x) && x.location.href.includes("calendar-event-dialog"));
+          try {
+            await toCalendar(); w.switchToView("week"); await ruhig(800);
+            const bar = d.querySelector("#unifiedToolbarContent global-search-bar");
+            const inner = bar.shadowRoot.querySelector("input");
+            const panel = () => d.getElementById("mc-cal-search");
+            const rows = () => [...(panel()?.querySelectorAll(".mc-cal-search-row") || [])];
+            const tip = Cc["@mozilla.org/text-input-processor;1"].createInstance(Ci.nsITextInputProcessor);
+            const press = async (key, keyCode) => { tip.beginInputTransactionForTests(w); const e = new w.KeyboardEvent("", { key, code: key, keyCode });
+              tip.keydown(e); tip.keyup(e); await ruhig(500); };
+            const down = () => press("ArrowDown", w.KeyboardEvent.DOM_VK_DOWN);
+            const state = () => { const row = d.activeElement?.closest?.(".mc-cal-search-row"), cs = row && w.getComputedStyle(row);
+              return { title: row?.querySelector(".mc-cal-search-title").textContent || null,
+                selected: rows().filter(r => r.getAttribute("aria-selected") == "true").map(r => r.querySelector(".mc-cal-search-title").textContent),
+                view: (w.currentView().getSelectedItems() || []).map(i => i.title),
+                ring: cs ? [cs.outlineStyle, cs.outlineWidth, cs.outlineOffset] : null,
+                field: !!d.activeElement?.closest?.("global-search-bar") }; };
+            w.focus(); inner.focus(); inner.value = "halo tastatur"; inner.dispatchEvent(new Event("input", { bubbles: true }));
+            await bis(() => panel() && !panel().hidden && rows().length == 2, "zwei Treffer", 8000); await ruhig(600);
+            await down(); await until(() => (w.currentView().getSelectedItems() || []).some(i => i.title == TITLES[0]), 4000); out.first = state();
+            await down(); await until(() => (w.currentView().getSelectedItems() || []).some(i => i.title == TITLES[1]), 4000); out.second = state();
+            await press("Escape", w.KeyboardEvent.DOM_VK_ESCAPE); out.escape = state();
+            await down(); out.back = state();
+            await press("Enter", w.KeyboardEvent.DOM_VK_RETURN);
+            const dw = await until(() => { const x = dialog(); return x?.document.readyState == "complete" && x; }, 8000);
+            const field = await until(() => dw?.document.getElementById("calendar-item-panel-iframe")?.contentDocument?.getElementById("item-title")?.value, 8000);
+            out.opened = field || null;
+          } finally {
+            const dw = dialog(); if (dw) { dw.close(); await until(() => dw.closed, 4000); }
+            w.focus();
+            const bar = d.querySelector("#unifiedToolbarContent global-search-bar");
+            bar?.dispatchEvent(new CustomEvent("autocomplete", { detail: "", cancelable: true }));
+            const inner = bar?.shadowRoot?.querySelector("input"); if (inner) { inner.value = ""; inner.blur(); }
+            for (const e of made) { try { await c.deleteItem(e); } catch {} }
+            await ruhig(500);
+          }
+          return out;""")
+        ring = ["solid", "2px", "-2px"]
+        one, two = "Halo Tastatur Eins", "Halo Tastatur Zwei"
+        on = lambda v, t: v.get("title") == t and v.get("selected") == [t] and v.get("view") == [t] and v.get("ring") == ring
+        first, second, esc, back = (res.get(k) or {} for k in ("first", "second", "escape", "back"))
+        ok = (on(first, one) and on(second, two) and esc.get("field") is True and esc.get("title") is None
+              and on(back, two) and res.get("opened") == two)
+        return ok, f"{res}"
+    check("Kalender: Suchtreffer ohne Maus – Pfeil nach unten wählt und markiert mit Fokusrahmen, Esc zurück ins Suchfeld, Eingabetaste öffnet den Termin", calendar_search_keys, results)
+
     def calendar_search_exception():
         # Suche in Serien je Vorkommen: ein umbenanntes Vorkommen wird unter seinem neuen Titel gefunden und erscheint
         # nicht mehr unter dem Titel der Serie (vorher galt nur der Titel der Serie)

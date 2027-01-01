@@ -51,7 +51,8 @@ const notizOrdner = ({ name = "Notizen", passwort = false } = {}) => {
 };
 
 test("Gmail: nie geöffnetes „Notizen“ (0 Mails bekannt) wird einmal je Sitzung geholt, danach baut die Liste neu auf", () => {
-  const { gmailNotesFetch } = lade();
+  const { gmailNotesFetch, context } = lade();
+  context.Components = { isSuccessCode: c => c == 0 };
   const o = notizOrdner(), geholt = new Set();
   let neu = 0;
   const p = { offline: false, done: () => neu++ };
@@ -59,8 +60,56 @@ test("Gmail: nie geöffnetes „Notizen“ (0 Mails bekannt) wird einmal je Sitz
   assert.equal(gmailNotesFetch(o, geholt, p), false);
   assert.equal(o.abrufe.length, 1);
   assert.equal(neu, 0);
-  o.abrufe[0].OnStopRunningUrl();
+  o.abrufe[0].OnStopRunningUrl(null, 0);
   assert.equal(neu, 1);
+  assert.equal(gmailNotesFetch(o, geholt, p), false); // geholt bleibt geholt
+});
+
+test("Gmail: gescheiterter Abruf von „Notizen“ wird später wiederholt, aber nicht bei jedem Aufbau der Liste", () => {
+  const { gmailNotesFetch, context } = lade();
+  context.Components = { isSuccessCode: c => c == 0 };
+  const o = notizOrdner(), geholt = new Set(), MIN = 60000;
+  let neu = 0, zeit = 1000;
+  const p = { offline: false, done: () => neu++, failed: new Map(), now: () => zeit };
+  const aufbau = () => gmailNotesFetch(o, geholt, p);
+  const ende = status => o.abrufe.at(-1).OnStopRunningUrl(null, status);
+  assert.equal(aufbau(), true);
+  assert.equal(aufbau(), false); // läuft noch
+  ende(0x804b000d);
+  assert.equal(neu, 0);
+  assert.equal(geholt.has(o.URI), false);
+  for (let i = 0; i < 100; i++) { // viele Aufbauten gleich danach: kein neuer Abruf
+    assert.equal(aufbau(), false);
+  }
+  zeit += 5 * MIN;
+  assert.equal(aufbau(), true);
+  ende(0x804b000d);
+  zeit += 5 * MIN;
+  assert.equal(aufbau(), false); // zweiter Fehlschlag: doppelte Wartezeit
+  zeit += 5 * MIN;
+  assert.equal(aufbau(), true);
+  ende(0);
+  assert.equal(neu, 1);
+  zeit += 1000 * MIN;
+  assert.equal(aufbau(), false);
+  assert.equal(o.abrufe.length, 3);
+});
+
+test("Gmail: Abruf von „Notizen“ lässt sich gar nicht starten: erneut erst nach der Wartezeit", () => {
+  const { gmailNotesFetch } = lade();
+  const o = notizOrdner(), geholt = new Set();
+  let versuche = 0, zeit = 1000;
+  o.updateFolderWithListener = () => {
+    versuche++;
+    throw new Error("belegt");
+  };
+  const p = { offline: false, done: () => assert.fail("kein Neuaufbau"), failed: new Map(), now: () => zeit };
+  assert.equal(gmailNotesFetch(o, geholt, p), false);
+  assert.equal(gmailNotesFetch(o, geholt, p), false);
+  assert.equal(versuche, 1);
+  zeit += 5 * 60000;
+  assert.equal(gmailNotesFetch(o, geholt, p), false);
+  assert.equal(versuche, 2);
 });
 
 test("Gmail: Notizen nicht holen offline, ohne gespeichertes Kennwort oder bei anderem Ordnernamen; später doch", () => {

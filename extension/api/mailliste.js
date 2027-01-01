@@ -139,11 +139,20 @@ function gmailRowHide(li, params, setAttr) {
 
 // Ein nie geöffneter Ordner meldet 0 Mails, weil lokal noch nichts über ihn bekannt ist: bevor „Notes“/„Notizen“ als
 // leer ausgeblendet bleibt, seinen Inhalt einmal je Sitzung beim Server holen (done baut die Liste neu auf). Offline oder
-// ohne gespeichertes Kennwort nicht (keine Nachfrage nur dafür), dann beim nächsten Aufbau; liefert, ob geholt wird
-function gmailNotesFetch(folder, fetched, { offline, done }) {
-  if (offline || fetched.has(folder.URI) || !/^(Notes|Notizen)$/i.test(folder.name)) {
+// ohne gespeichertes Kennwort nicht (keine Nachfrage nur dafür), dann beim nächsten Aufbau; liefert, ob geholt wird.
+// Scheitert der Abruf, gilt der Ordner nicht als geholt: ein späterer Aufbau versucht es erneut, aber erst nach einer
+// Wartezeit (failed: Adresse -> Zahl der Fehlschläge und frühester nächster Versuch; 5 Minuten, je Fehlschlag doppelt).
+// Die Liste baut sich bei jeder geänderten Zahl neu auf, ohne Wartezeit käme ein Abruf nach dem anderen
+function gmailNotesFetch(folder, fetched, { offline, done, failed = new Map(), now = () => Date.now() }) {
+  if (offline || fetched.has(folder.URI) || !/^(Notes|Notizen)$/i.test(folder.name) ||
+      now() < (failed.get(folder.URI)?.next || 0)) {
     return false;
   }
+  const fail = () => {
+    const count = (failed.get(folder.URI)?.count || 0) + 1;
+    failed.set(folder.URI, { count, next: now() + 5 * 60000 * 2 ** (count - 1) });
+    fetched.delete(folder.URI);
+  };
   try {
     if (folder.server.authMethod != Ci.nsMsgAuthMethod.OAuth2 && folder.server.passwordPromptRequired) {
       return false;
@@ -151,11 +160,18 @@ function gmailNotesFetch(folder, fetched, { offline, done }) {
     fetched.add(folder.URI);
     folder.QueryInterface(Ci.nsIMsgImapMailFolder).updateFolderWithListener(null, {
       OnStartRunningUrl() {},
-      OnStopRunningUrl: () => done(),
+      OnStopRunningUrl: (_url, status) => {
+        if (!Components.isSuccessCode(status)) {
+          fail(); // ohne done(): es gibt nichts Neues zu zeigen
+          return;
+        }
+        failed.delete(folder.URI);
+        done();
+      },
     });
     return true;
   } catch (e) {
-    fetched.delete(folder.URI);
+    fail();
     log("gmail notes fetch error", e);
     return false;
   }
@@ -4000,7 +4016,8 @@ class EnhancerMailliste {
           } catch {} // gewollt: ohne Zählung gilt der Ordner zunächst als leer (gmailNotesFetch holt sie)
           if (gmailRowHide(li, { name: folder.name, inGmailBox, messages, hasSubFolders: !!folder.hasSubFolders }, setAttr)) {
             gmailNotesFetch(folder, (this.gmailNotesFetched ||= new Set()),
-              { offline: Services.io.offline, done: () => win.setTimeout(() => run("notizen"), 0) });
+              { offline: Services.io.offline, failed: (this.gmailNotesFailed ||= new Map()),
+                done: () => win.setTimeout(() => run("notizen"), 0) });
             continue;
           }
           if (/^(Wichtig|Important)$/i.test(folder.name)) {

@@ -123,7 +123,11 @@ function hookAppearanceChoice(cw, restorers = null) {
   restorers?.push(stop);
   list.addEventListener("command", async () => {
     const addon = APPEARANCE_THEMES[list.value] && await AddonManager.getAddonByID(APPEARANCE_THEMES[list.value]);
-    await addon?.enable();
+    if (addon) {
+      await addon.enable();
+    } else {
+      sync(); // Theme fehlt: die Auswahl zeigt wieder das geltende
+    }
   });
 }
 

@@ -234,11 +234,11 @@ test("PST-Import: kennt Thunderbird keine brauchbare Zeitzone, bleiben Serien in
 
 // ---- bekannte Fehler
 
-bekannterFehler("PST: geschützter Bindestrich in RTF („\\_“) bleibt ein Bindestrich („E-Mail“ statt „EMail“)", () => {
+test("PST: geschützter Bindestrich in RTF („\\_“) bleibt ein Bindestrich („E-Mail“ statt „EMail“)", () => {
   assert.equal(P.rtfText("{\\rtf1\\ansi E\\_Mail}").replace("\u2011", "-"), "E-Mail");
 });
 
-bekannterFehler("PST: breite Leerzeichen in RTF (\\emspace, \\enspace) trennen die Wörter weiter", () => {
+test("PST: breite Leerzeichen in RTF (\\emspace, \\enspace) trennen die Wörter weiter", () => {
   assert.match(P.rtfText("{\\rtf1\\ansi eins\\emspace zwei\\enspace drei}"), /^eins\szwei\sdrei$/);
 });
 

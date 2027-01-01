@@ -4047,16 +4047,23 @@ const CalSearch = {
     }
     row.setAttribute("selected", "");
     row.setAttribute("aria-selected", "true");
-    this.state(w).selected = item.hashId;
+    const st = this.state(w);
+    st.selected = item.hashId;
+    st.picked = item;
     try {
       const view = w.currentView();
       const start = item.startDate;
       if (start && (view.startDate.compare(start) > 0 || view.endDate.compare(start) <= 0)) {
         view.goToDay(start);
         await view.ready;
+        // Inzwischen kann ein anderer Treffer markiert oder die Suche zu sein: nie den von vorhin wählen, sonst träfe
+        // Entf einen anderen Termin als den markierten
+        if (!st.selected) {
+          return;
+        }
       }
-      view.setSelectedItems([item], true);
-      w.calendarController?.onSelectionChanged({ detail: [item] });
+      view.setSelectedItems([st.picked], true);
+      w.calendarController?.onSelectionChanged({ detail: [st.picked] });
     } catch (e) {
       log("cal search select error", e);
     }

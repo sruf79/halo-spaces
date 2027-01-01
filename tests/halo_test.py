@@ -22653,100 +22653,148 @@ def server_checks(m, results):
         check("Testkonto: IMAP-Ordner in der Ordnerliste, Mail im Posteingang", account_folders, results)
 
         def favourites_columns():
-            # wie Apple Mail (Maintainer 11.11.2026, Variante A): Symbole von All Inboxes/All Sent bündig über den
-            # Ordnersymbolen der Konten; „Favourites“, „Tags“ und die Kontotitel an einer Kante (Maintainer 17.11.2026,
-            # „ok dann setzen wir A um“), seit 6.12.2026 an der Kante x = 16 aller Seitenleisten, Kontoname 15 px hinter
-            # dem Punkt, Pfeil der Kontotitel rechts 16 px vom Rand (Maintainer „variante a find ich gut.“); aufgeklappt stehen die Konten unter All Inboxes ohne eigenes Symbol, ihr
-            # Punkt unter dem Text der Zeile darüber. Breite bleibt
-            # 206 px, „Local Folders“ darf dort mit „…“ gekürzt erscheinen (Maintainer 15.11.2026); unter Linux ist
-            # die Ordnerliste in diesem Fenster nur 160 px breit, die Spalten müssen trotzdem stimmen
-            res = m.js(r"""
-              const { MailServices } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
-              const acc = MailServices.accounts.getAccount("%s"), root = acc.incomingServer.rootFolder;
-              // „Local Folders“ unter All Inboxes wie im Alltag (mit --only fehlt der Posteingang sonst)
-              try { MailServices.accounts.localFoldersServer; } catch { MailServices.accounts.createLocalMailAccount(); }
-              const lroot = MailServices.accounts.localFoldersServer.rootFolder;
-              if (!lroot.containsChildNamed("Inbox")) { lroot.createSubfolder("Inbox", null); }
-              const a3 = await toMail(), ad = a3.document, tree = ad.getElementById("folderTree");
-              await until(() => root.getFolderWithFlags(Ci.nsMsgFolderFlags.Inbox), 10000);
-              const left0 = ad.getElementById("folderPane").getBoundingClientRect().left;
+            # Ordnerliste der Mail (designer 31.12.2026, Variante C; 29.12.2026: offener Ring vor Titeln ohne Konto), px ab der
+            # linken Kante, in jeder Dichte, eingeblendet und schwebend: Punkt bzw. Ring der Titel 30 bis 38 und Symbolfeld der
+            # Zeilen 23 bis 45 mit derselben Mitte 34, Titelname und Zeilenname bei 56, Pfeil links bei 9 (Feld 22 px, endet vor
+            # dem Symbol und ist auch links der Zeilenfläche anklickbar), Unterordner je Stufe 16 px, Pfeil der Titel 16 px vom
+            # rechten Rand; lange Namen kürzen vor der Zahl
+            MESSEN = r"""
+              const a3 = await toMail(), ad = a3.document, tree = ad.getElementById("folderTree"), pane = ad.getElementById("folderPane");
+              const acc = (ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs").MailServices).accounts.getAccount(KEY);
               const shown = el => !!el && el.getBoundingClientRect().width > 0 && el.getBoundingClientRect().height > 0;
-              const x = el => shown(el) ? Math.round(el.getBoundingClientRect().left - left0) : null;
-              // Textanfang (nicht die Box): ein Range über den Text
-              const tx = el => { if (!shown(el) || !el.firstChild) return null; const r = ad.createRange(); r.selectNodeContents(el);
-                                 return Math.round(r.getBoundingClientRect().left - left0); };
-              const smart = await until(() => tree.querySelector(':scope > li[data-mode="smart"]'), 8000);
-              const fav = smart && [...smart.querySelectorAll(':scope > ul > li[is="folder-tree-row"]')].filter(shown);
-              const inboxRow = fav?.find(l => l.dataset.folderType == "inbox");
-              const accRow = await until(() => [...tree.querySelectorAll(':scope > li[data-mode="all"] > ul > li[data-server-type="imap"]')].find(shown), 8000);
-              await until(() => [...(accRow?.querySelectorAll(':scope > ul > li[is="folder-tree-row"]') || [])].some(shown), 15000);
-              const accFolders = [...(accRow?.querySelectorAll(':scope > ul > li[is="folder-tree-row"]') || [])].filter(shown);
-              const icon = li => x(li.querySelector(":scope > .container .icon"));
-              const name = li => tx(li.querySelector(":scope > .container .name"));
-              const out = { favIcons: fav?.map(icon), favText: fav?.map(name), accIcons: [...new Set(accFolders.map(icon))], accText: [...new Set(accFolders.map(name))],
-                            header: tx(smart?.querySelector(":scope > .mode-container .mode-name")), accName: name(accRow) };
-              // aufgeklappt: Konten unter All Inboxes
-              if (inboxRow?.classList.contains("collapsed")) inboxRow.querySelector(":scope > .container .twisty")?.click();
-              await until(() => [...inboxRow?.querySelectorAll(":scope > ul > li") || []].some(shown), 4000);
-              // Kontopunkte setzt die Erweiterung kurz nach dem Aufklappen
-              await until(() => [...(inboxRow?.querySelectorAll(":scope > ul > li") || [])].some(l => l.style.getPropertyValue("--mc-acc")), 3000).catch(() => null);
-              const kids = [...(inboxRow?.querySelectorAll(":scope > ul > li[is='folder-tree-row']") || [])].filter(shown);
-              out.kidIcons = [...new Set(kids.map(icon))]; out.inboxText = inboxRow ? name(inboxRow) : null;
-              // Variante A (Maintainer 17.11.2026): Konten darunter ohne wiederholtes Symbol, Punkt unter dem Text der
-              // Zeile darüber, Name 15 px dahinter, auch ohne Punkt („Local Folders“)
-              const dotX = li => { const n = li.querySelector(":scope > .container .name"), cs = a3.getComputedStyle(n, "::before");
-                                   return cs.content == "none" || !shown(n) ? null : Math.round(n.getBoundingClientRect().left - left0 + parseFloat(cs.marginLeft || 0)); };
-              out.kidDots = [...new Set(kids.map(dotX).filter(v => v != null))]; out.kidText = [...new Set(kids.map(name))];
-              // alle Abschnittstitel an einer Kante: „Favourites“ und „Tags“ dort, wo der Punkt der Kontotitel sitzt;
-              // über jedem Titel außer dem ersten mehr Luft als darunter (Mitte zu Mitte)
-              const fp = a3.folderPane, oldModes = fp.activeModes;
-              if (!oldModes.includes("tags")) { fp.activeModes = [...oldModes, "tags"]; await ruhig(800); }
-              const tagHead = tree.querySelector(':scope > li[data-mode="tags"] > .mode-container .mode-name');
-              out.tagHeader = tx(tagHead); out.accDot = dotX(accRow);
-              out.accNameX = tx(accRow.querySelector(":scope > .container .name"));
-              // rechter Rand: der Ordnerliste (wie die Ungelesen-Zahlen, die 16 px davor enden)
+              const L = () => pane.getBoundingClientRect().left, z = v => Math.round((v - L()) * 10) / 10;
+              const tx = el => { if (!shown(el)) return null; const r = ad.createRange(); r.selectNodeContents(el); return z(r.getBoundingClientRect().left); };
+              // Punkt bzw. Ring (::before des Titels): linke Kante, Breite, Rand
+              const zeichen = n => { if (!shown(n)) return null; const s = a3.getComputedStyle(n, "::before"), cs = a3.getComputedStyle(n);
+                if (s.content == "none") return null;
+                const x = z(n.getBoundingClientRect().left) + parseFloat(cs.paddingLeft) + parseFloat(s.marginLeft);
+                return { x: Math.round(x * 10) / 10, w: parseFloat(s.width), border: s.borderTopStyle == "none" ? 0 : parseFloat(s.borderTopWidth),
+                         farbe: s.borderTopColor, bg: s.backgroundColor }; };
+              const probe = ad.createElement("div"); probe.style.color = "var(--mt-text-tertiary)"; ad.documentElement.append(probe);
+              const grau = a3.getComputedStyle(probe).color; probe.remove();
+              const titel = [...tree.querySelectorAll(':scope > li[data-mode]:not([data-mode="all"]) > .mode-container > .mode-name')].filter(shown)
+                .concat([...tree.querySelectorAll(':scope > li[data-mode="all"] > ul > li[data-server-type] > .container > .name')].filter(shown));
+              const zeilen = [...tree.querySelectorAll('li[is="folder-tree-row"]:not([data-server-type])')].filter(l => shown(l.querySelector(":scope > .container .name")) &&
+                l.querySelector(":scope > .container").getBoundingClientRect().height);
+              const out = { grau, titel: titel.map(n => ({ name: n.textContent, konto: !!n.closest("li[data-server-type]")?.style.getPropertyValue("--mc-acc"),
+                            text: tx(n), z: zeichen(n) })), zeilen: [], tw: [] };
+              for (const l of zeilen) {
+                const c = l.querySelector(":scope > .container"), i = c.querySelector(":scope > .icon"), n = c.querySelector(":scope > .name");
+                // Stufe unter dem obersten Ordner (Konto bzw. Abschnitt)
+                let stufe = 0; for (let e = l.parentElement.closest('li[is="folder-tree-row"]:not([data-server-type])'); e; e = e.parentElement.closest('li[is="folder-tree-row"]:not([data-server-type])')) stufe++;
+                const ir = i.getBoundingClientRect();
+                out.zeilen.push([n.textContent, stufe, z(ir.left), Math.round(ir.width), tx(n)]);
+                const t = c.querySelector(":scope > .twisty"), img = t?.querySelector(".twisty-icon");
+                if (l.classList.contains("children") && shown(img) && a3.getComputedStyle(t).visibility != "hidden") {
+                  const tr = t.getBoundingClientRect(), r = img.getBoundingClientRect(), y = tr.top + tr.height / 2;
+                  c.scrollIntoView({ block: "nearest" });
+                  const b = t.getBoundingClientRect(), hit = x => t.contains(ad.elementFromPoint(x, b.top + b.height / 2));
+                  out.tw.push({ name: n.textContent, stufe, img: z(r.left), w: Math.round(tr.width), h: Math.round(tr.height), ende: z(tr.right),
+                                symbol: z(ir.left), hitLinks: hit(L() + 2 + 16 * stufe), hitRechts: hit(L() + 22 + 16 * stufe) });
+                }
+              }
+              const lang = zeilen.find(l => l.querySelector(":scope > .container .name").textContent.startsWith("Halo Stufe lang"));
+              if (lang) { const c = lang.querySelector(":scope > .container"), n = c.querySelector(".name"), k = c.querySelector(".unread-count");
+                out.lang = { gekuerzt: n.scrollWidth > n.clientWidth && a3.getComputedStyle(n).textOverflow == "ellipsis",
+                             zahl: shown(k) && k.getBoundingClientRect().left >= n.getBoundingClientRect().right - 1 && k.getBoundingClientRect().right <= pane.getBoundingClientRect().right }; }
               const pr = tree.getBoundingClientRect().right;
-              const ar = accRow.querySelector(":scope > .container .twisty .twisty-icon")?.getBoundingClientRect();
+              const accRow = [...tree.querySelectorAll(':scope > li[data-mode="all"] > ul > li[data-server-type="imap"]')].find(shown);
+              const ar = accRow?.querySelector(":scope > .container .twisty .twisty-icon")?.getBoundingClientRect();
               out.accTwR = ar?.width ? Math.round(pr - ar.right) : null;
               const mid = el => { const r = el.getBoundingClientRect(); return r.top + r.height / 2; };
-              const tagC = tagHead?.closest(".mode-container"), tagFirst = tree.querySelector(':scope > li[data-mode="tags"] > ul > li > .container');
-              // die sichtbare Zeile direkt darüber (nach Lage, nicht nach DOM: „Local Folders“ steht per order vorn)
               const above = el => { const t = el.getBoundingClientRect().top;
                 return [...tree.querySelectorAll('li[is="folder-tree-row"] > .container')].filter(c => shown(c) && c.getBoundingClientRect().bottom <= t + 1)
                   .sort((a, b) => b.getBoundingClientRect().bottom - a.getBoundingClientRect().bottom)[0]; };
+              const tagC = tree.querySelector(':scope > li[data-mode="tags"] > .mode-container'), tagFirst = tree.querySelector(':scope > li[data-mode="tags"] > ul > li > .container');
               const before = tagC && above(tagC);
               out.tagGap = before && tagFirst ? [Math.round(mid(tagC) - mid(before)), Math.round(mid(tagFirst) - mid(tagC))] : null;
-              const accC = accRow.querySelector(":scope > .container"), accPrev = above(accC);
+              const accC = accRow?.querySelector(":scope > .container"), accPrev = accC && above(accC);
               out.accGap = accPrev ? Math.round(mid(accC) - mid(accPrev)) : null;
-              fp.activeModes = oldModes; await ruhig(600);
-              // der Aufklapp-Pfeil bleibt links vom Symbol in eigener Spalte (sichtbar beim Überfahren)
-              const tw = inboxRow?.querySelector(":scope > .container .twisty .twisty-icon")?.getBoundingClientRect();
-              out.twisty = tw && tw.width > 0 ? [Math.round(tw.left - left0), Math.round(tw.right - left0)] : null;
-              // je Konto: Name, ganz sichtbar, sonst mit „…“ gekürzt
-              out.kidNames = kids.map(l => (n => [n?.textContent, !!n && n.scrollWidth <= n.clientWidth,
-                                                  !!n && a3.getComputedStyle(n).textOverflow == "ellipsis"])(l.querySelector(":scope > .container .name")));
-              out.pane = Math.round(ad.getElementById("folderPane").getBoundingClientRect().width);
-              return out;""" % key)
-            fi, ai = res.get("favIcons") or [], res.get("accIcons") or []
-            ok = (len(fi) >= 2 and len(ai) == 1 and all(v == ai[0] for v in fi)
-                  and len(set(res.get("favText") or [])) == 1 and res.get("favText")[0] == (res.get("accText") or [None])[0]
-                  and res.get("header") is not None
-                  and res.get("kidIcons") == [None] and len(res.get("kidDots") or []) == 1 and abs(res["kidDots"][0] - res["inboxText"]) <= 1
-                  and len(res.get("kidText") or []) == 1 and res["kidText"][0] - res["kidDots"][0] == 15
-                  and res.get("accDot") is not None and abs(res["header"] - res["accDot"]) <= 1 and res.get("tagHeader") == res["header"]
-                  and abs(res["header"] - 16) <= 1 and res.get("accNameX") is not None and abs(res["accNameX"] - res["accDot"] - 15) <= 1
-                  and res.get("accTwR") is not None and abs(res["accTwR"] - 16) <= 1
-                  and res.get("tagGap") and res["tagGap"][0] > res["tagGap"][1] and res.get("accGap") == res["tagGap"][0]
-                  and res.get("twisty") and res["twisty"][0] >= 0 and res["twisty"][1] <= fi[0]
-                  # „Local Folders“ da, ganz oder mit „…“ gekürzt (Maintainer 15.11.2026)
-                  and any(n == "Local Folders" and (fits or dots) for n, fits, dots in res.get("kidNames") or []))
-            return ok, f"{res}"
-        check("Ordnerliste: Favoriten-Symbole bündig mit den Spalten der Konten, „Favourites“, „Tags“ und Kontotitel an einer Kante (x = 16, Pfeil rechts) mit mehr Luft darüber, Konten unter All Inboxes ohne Symbol mit Punkt unter dem Text darüber", favourites_columns, results)
+              out.float = pane.classList.contains("mc-float-pane"); out.breite = Math.round(pane.getBoundingClientRect().width);
+              return out;""".replace("KEY", json.dumps(key))
+            m.js(r"""
+              const { MailServices } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
+              try { MailServices.accounts.localFoldersServer; } catch { MailServices.accounts.createLocalMailAccount(); }
+              const lroot = MailServices.accounts.localFoldersServer.rootFolder;
+              const mk = async (o, n) => { if (!o.containsChildNamed(n)) { o.createSubfolder(n, null); await bis(() => o.containsChildNamed(n), "Ordner " + n, 4000); } return o.getChildNamed(n); };
+              await mk(lroot, "Inbox");
+              const s1 = await mk(lroot, "Halo Stufe"), s2 = await mk(s1, "Halo Stufe zwei"); await mk(s2, "Halo Stufe drei");
+              await mk(lroot, "Halo Stufe lang mit einem sehr langen Ordnernamen zum Kürzen");
+              const a3 = await toMail(), tree = a3.document.getElementById("folderTree"), fp = a3.folderPane;
+              w.__mcSpalten = { modi: fp.activeModes, dichte: Services.prefs.getIntPref("mail.uidensity", 1) };
+              fp.activeModes = ["smart", "all", "tags"]; await ruhig(1000);
+              const row = u => [...tree.querySelectorAll('li[data-mode="all"] li[is="folder-tree-row"]')].find(l => l.uri == u);
+              for (const o of [lroot, s1, s2]) { await bis(() => row(o.URI), "Zeile " + o.name, 5000); if (row(o.URI).classList.contains("collapsed")) tree.expandRow(row(o.URI)); await ruhig(200); }
+              const lang = lroot.getChildNamed("Halo Stufe lang mit einem sehr langen Ordnernamen zum Kürzen");
+              await bis(() => row(lang.URI), "lange Zeile", 5000); row(lang.URI).unreadCount = 13; row(lang.URI).classList.add("unread"); await ruhig(400);
+              return 1;""")
+            out = {}
+            def dichten(art):
+                for name, v in (("kompakt", 0), ("touch", 2), ("normal", 1)):
+                    m.js(f'Services.prefs.setIntPref("mail.uidensity", {v}); await ruhig(700); return 1;')
+                    out[f"{name} {art}"] = m.js(MESSEN)
+            def maus(x):
+                m.pointer([{"type": "pointerMove", "x": 400, "y": 420, "origin": "viewport", "duration": 30},
+                           {"type": "pointerMove", "x": x, "y": 420, "origin": "viewport", "duration": 30}])
+            try:
+                dichten("fest")
+                m.js("""await toMail(); if (!w.gSpacesToolbar.isHidden) d.getElementById("spacesPinnedButton").click();
+                  await bis(() => w.gSpacesToolbar.isHidden && !w.__mcSpacesAnimating && !tm.currentAbout3Pane.__mcAnimating, "Seitenleiste aus", 3000);
+                  await ruhig(600); return 1;""")
+                maus(900); maus(1)
+                m.js('try { await bis(() => w.__mcSideFloatState?.() == "on", "schwebt", 3000); } catch {} await ruhig(400); return 1;')
+                out["normal schwebend"] = m.js(MESSEN)
+                maus(900)
+                m.js('try { await bis(() => w.__mcSideFloatState?.() != "on", "weg", 2500); } catch {} return 1;')
+            finally:
+                m.js("""await toMail(); if (w.gSpacesToolbar.isHidden) { d.getElementById("spacesPinnedButton").click();
+                    await bis(() => !w.gSpacesToolbar.isHidden && !w.__mcSpacesAnimating && !tm.currentAbout3Pane.__mcAnimating, "Seitenleiste wieder da", 3000); }
+                  const a3 = await toMail(), alt = w.__mcSpalten; delete w.__mcSpalten;
+                  Services.prefs.setIntPref("mail.uidensity", alt.dichte); a3.folderPane.activeModes = alt.modi;
+                  const { MailServices } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
+                  const lroot = MailServices.accounts.localFoldersServer.rootFolder;
+                  for (const n of ["Halo Stufe", "Halo Stufe lang mit einem sehr langen Ordnernamen zum Kürzen"]) { try { lroot.propagateDelete(lroot.getChildNamed(n), true); } catch {} }
+                  await ruhig(600); return 1;""")
+            def nah(a, b, tol=0.5):
+                return a is not None and abs(a - b) <= tol
+            bad = []
+            for art, o in out.items():
+                titel, zeilen = o.get("titel") or [], o.get("zeilen") or []
+                ringe = [t for t in titel if not t["konto"]]
+                if not (len(titel) >= 4 and ringe and any(t["konto"] for t in titel)):
+                    bad.append(f"{art}: Titel {titel}")
+                for t in titel:
+                    zz = t.get("z") or {}
+                    ok = nah(t["text"], 56, 1) and (not t["konto"] or (nah(zz.get("x"), 30) and zz.get("w") == 8))
+                    if not ok:
+                        bad.append(f"{art}: Titel {t}")
+                if not ({0, 1, 2} <= {z[1] for z in zeilen}):
+                    bad.append(f"{art}: Stufen {sorted({z[1] for z in zeilen})}")
+                for name, stufe, ix, iw, nx in zeilen:
+                    if not (iw == 22 and nah(ix, 23 + 16 * stufe) and nah(nx, 56 + 16 * stufe, 1)):
+                        bad.append(f"{art}: Zeile {name} Stufe {stufe}: Symbol {ix} ({iw}), Name {nx}")
+                tw = o.get("tw") or []
+                if not tw:
+                    bad.append(f"{art}: kein Pfeil")
+                for t in tw:
+                    if not (nah(t["img"], 9 + 16 * t["stufe"]) and t["w"] >= 22 and t["h"] >= 18 and t["ende"] <= t["symbol"] + 0.5 and t["hitLinks"] and t["hitRechts"]):
+                        bad.append(f"{art}: Pfeil {t}")
+                lang = o.get("lang") or {}
+                if not (lang.get("gekuerzt") and lang.get("zahl")):
+                    bad.append(f"{art}: langer Name {lang}")
+                if not nah(o.get("accTwR"), 16, 1):
+                    bad.append(f"{art}: Pfeil des Kontotitels {o.get('accTwR')}")
+                if not (o.get("tagGap") and o["tagGap"][0] > o["tagGap"][1] and o.get("accGap") == o["tagGap"][0]):
+                    bad.append(f"{art}: Luft {o.get('tagGap')} {o.get('accGap')}")
+                if o.get("float") != art.endswith("schwebend"):
+                    bad.append(f"{art}: schwebend {o.get('float')}")
+            return len(out) == 4 and not bad, "; ".join(bad[:12]) or "ok"
+        check("Ordnerliste: Punkt und Symbol mit der Mitte bei 34, Titel und Namen bei 56, Pfeil links bei 9, Unterordner je Stufe 16 px, in jeder Dichte, eingeblendet und schwebend", favourites_columns, results)
 
         def favourites_collapse():
             # Abschnittstitel einklappbar wie die Konten (Maintainer 17.11.2026, „Bezüglich 1 und 2 folge ich deiner
             # Empfehlung“): Pfeil an derselben Stelle wie bei den Kontotiteln, seit 6.12.2026 rechts in der Titelzeile
-            # 16 px vom Rand und Titel an x = 16 in jeder Dichte (Maintainer „variante a find ich gut.“), Klick klappt „Favourites“ zu (Zeilen weg,
+            # 16 px vom Rand, seit 31.12.2026 Titel bei 56 und Zeichen davor bei 30 in jeder Dichte (Maintainer „variante a find ich gut.“), Klick klappt „Favourites“ zu (Zeilen weg,
             # Pfeiltasten überspringen sie, Zustand gemerkt) und wieder auf; in „Kompakt“ stehen Titel und Kontopunkt
             # weiter an einer Kante, über dem Titel 8 px Luft (Titelzeile 20 px), Mitte zu Mitte wie über den Kontotiteln
             res = m.js(r"""
@@ -22793,15 +22841,15 @@ def server_checks(m, results):
               return out;""")
             c, o, k = res.get("closed") or {}, res.get("open") or {}, res.get("compact") or {}
             ok = (res.get("tw") is not None and abs(res["tw"] - (res.get("accTw") or -99)) <= 1 and res.get("rows0", 0) >= 2
-                  and res.get("twR") is not None and abs(res["twR"] - 16) <= 1 and abs((res.get("head") or -99) - 16) <= 1
+                  and res.get("twR") is not None and abs(res["twR"] - 16) <= 1 and abs((res.get("head") or -99) - 56) <= 1
                   and c.get("rows") == 0 and c.get("attr") and c.get("pref") == "smart" and "matrix" in (c.get("rot") or "") and c.get("inRows") == 0
                   and 28 <= (c.get("accMid") or 0) <= 40
                   and o.get("rows") == res["rows0"] and o.get("attr") is False and o.get("pref") == ""
-                  and k.get("head") is not None and abs(k["head"] - k.get("dot", -99)) <= 1 and abs(k["head"] - 16) <= 1 and k.get("h") == 20
+                  and k.get("head") is not None and abs(k["head"] - 56) <= 1 and abs(k.get("dot", -99) - 30) <= 1 and k.get("h") == 20
                   and k.get("twR") is not None and abs(k["twR"] - 16) <= 1
                   and k.get("tw") is not None and abs(k["tw"] - (k.get("accTw") or -99)) <= 1 and k.get("accGap") == 30)
             return ok, f"{res}"
-        check("Ordnerliste: „Favourites“ einklappbar wie die Konten (Pfeil an derselben Stelle rechts, Zustand gemerkt), in „Kompakt“ Titel und Kontopunkt an einer Kante (x = 16) mit 8 px Luft über dem Titel", favourites_collapse, results)
+        check("Ordnerliste: „Favourites“ einklappbar wie die Konten (Pfeil an derselben Stelle rechts, Zustand gemerkt), in „Kompakt“ Titel bei 56 und Kontopunkt bei 30 mit 8 px Luft über dem Titel", favourites_collapse, results)
 
         def sidebar_fonts():
             # Seitenleisten aus einem Guss (Variante A, Maintainer 16.11.2026): Zeilen 13 px, die gewählte Zeile halbfett (600)
@@ -22853,7 +22901,7 @@ def server_checks(m, results):
             # richte mich nach deinen empfehlungen!“): Zeilen 32 px ohne Lücken, gewählte Fläche 8 px vom Rand mit Radius 10 px,
             # Symbole 22 px (Kästchen 16 px mittig im 22-px-Feld), Text 11 px nach dem Symbolfeld; mit Pfeilspalte (Mail,
             # Adressbuch) Symbol x = 44, Text x = 77; ohne (Kalender, Aufgaben samt eigenen Listen und „New List“, Einstellungen
-            # samt Gruppenabstand 16 px) Symbol x = 16, Text x = 49; Einstellungen 206 px breit, gewählt halbfett. Eingeblendet
+            # samt Gruppenabstand 16 px) Symbol x = 16, Text x = 49; Mail seit 31.12.2026 Symbol x = 23, Text x = 56; Einstellungen 206 px breit, gewählt halbfett. Eingeblendet
             # und schwebend gleich (Prüfung „Seitenleiste wie Dia 3/4“ u. a.; hier die Maße eingeblendet)
             res = m.js(r"""
               const out = {};
@@ -22905,14 +22953,14 @@ def server_checks(m, results):
               return out;""")
             def ok_box(b, icon, text, iw=22):
                 return bool(b) and b["inL"] == 8 and b["h"] == 32 and b["r"] == "10px" and b["icon"] == [icon, iw, iw] and b["text"] == text
-            ok = (ok_box(res.get("mail"), 44, 77) and ok_box(res.get("cal"), 19, 49, 16) and ok_box(res.get("tasks"), 16, 49)
+            ok = (ok_box(res.get("mail"), 23, 56) and ok_box(res.get("cal"), 19, 49, 16) and ok_box(res.get("tasks"), 16, 49)
                   and ok_box(res.get("taskList"), 19, 49, 16) and res.get("newList") == [19, 49]
                   and ok_box(res.get("ab"), 44, 77) and ok_box(res.get("set"), 16, 49)
                   and all(res.get(k) and all(v == 32 for v in res[k]) for k in ("calPitch", "tasksPitch", "abPitch", "setPitch"))
                   and res.get("setW") == 206 and (res.get("set") or {}).get("weight") == "600" and res.get("setGroup") == 16)
             return ok, f"{res}"
         check("Seitenleisten: Bausteine aller Spaces gleich – Zeilen 32 px ohne Lücken, gewählte Fläche 8 px vom Rand mit Radius 10, Symbole 22 px, "
-              "Text 11 px dahinter (Mail und Adressbuch 44/77, Kalender, Aufgaben und Einstellungen 16/49), Einstellungen 206 px", sidebar_blocks, results)
+              "Text 11 px dahinter (Mail 23/56, Adressbuch 44/77, Kalender, Aufgaben und Einstellungen 16/49), Einstellungen 206 px", sidebar_blocks, results)
 
         def sidebar_start_focus():
             # Seitenleisten wie die Ordnerliste der Mail (Board, Teil von IaEAU, Designer 15.12.2026): erster Eintrag mit der Mitte

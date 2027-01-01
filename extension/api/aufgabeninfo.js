@@ -1696,7 +1696,8 @@ function hookTaskInfo(win, restorers, solo = null) {
     rowOf("sun")?.querySelector("input")?.addEventListener("change", event => {
       const wantAll = event.target.checked;
       save(it => {
-        const hour = zoneNow(cal).getHours() + 1;
+        const hour = Math.min(23, cal.dtz.now().hour + 1);
+        const tz = cal.dtz.defaultTimezone;
         const dates = ["entryDate", "dueDate"].filter(p => it[p]?.isValid);
         if (!dates.length) {
           if (wantAll) {
@@ -1714,14 +1715,17 @@ function hookTaskInfo(win, restorers, solo = null) {
             d.isDate = true;
             it[p] = d;
           } else if (cur.isDate) {
-            const js = zoneDate(cal, cur);
-            js.setHours(Math.min(23, hour), 0, 0, 0);
+            // (nach den Uhren der Zone des Kalenders: eine Uhrzeit, die am Rechner ausfällt, kann es dort geben)
+            let at = zoneShift(tz.tzid, wallDateAt(cur.year, cur.month, cur.day, hour, 0));
             // (Fälligkeit am selben Tag eine Stunde nach dem Start)
-            if (prev && js <= prev) {
-              js.setTime(prev.getTime() + 3600000);
+            if (prev && zoneInstant(tz.tzid, at) <= zoneInstant(tz.tzid, prev)) {
+              at = zoneShift(tz.tzid, prev, 60);
             }
-            prev = js;
-            it[p] = fromZoneDate(cal, js, false);
+            prev = at;
+            const dt = cal.createDateTime();
+            dt.resetTo(at.getFullYear(), at.getMonth(), at.getDate(), ...wallHM(at), 0, tz);
+            dt.isDate = false;
+            it[p] = dt;
           }
         }
       }).catch(() => {}); // gewollt: Fehler beim Speichern meldet save selbst

@@ -102,8 +102,7 @@ test("Terminerinnerung: Aufwachen innerhalb einer Minute nach der Zeit meldet di
   assert.equal(gezeigt.length, 2);
 });
 
-// fire() hält jede Abweichung über einer Minute für einen verschobenen Termin
-bekannterFehler("Terminerinnerung: wacht der Rechner drei Minuten nach der zweiten Erinnerung auf, kommt sie noch vor dem Termin", async () => {
+test("Terminerinnerung: wacht der Rechner drei Minuten nach der zweiten Erinnerung auf, kommt sie noch vor dem Termin", async () => {
   const { AA, item, alarms, gezeigt, u } = termin([15, 5], ZEHN - 15 * MIN);
   AA.onAlarm(item, alarms[0]);
   u.schlafen(ZEHN - 2 * MIN);
@@ -111,7 +110,7 @@ bekannterFehler("Terminerinnerung: wacht der Rechner drei Minuten nach der zweit
   assert.equal(gezeigt.length, 2);
 });
 
-bekannterFehler("Terminerinnerung: Zeitgeber stehen im Ruhezustand still, die zweite Erinnerung kommt trotzdem spätestens eine gute Minute nach dem Aufwachen", async () => {
+test("Terminerinnerung: Zeitgeber stehen im Ruhezustand still, die zweite Erinnerung kommt trotzdem spätestens eine gute Minute nach dem Aufwachen", async () => {
   const { AA, item, alarms, gezeigt, u } = termin([60, 30], ZEHN - 60 * MIN);
   AA.onAlarm(item, alarms[0]);
   await u.bis(ZEHN - 59 * MIN);
@@ -138,8 +137,7 @@ test("Terminerinnerung: Termin auf früher verschoben, der alte Zeitgeber meldet
   assert.equal(gezeigt.length, 1);
 });
 
-// keep() stellt keinen neuen Zeitgeber, solange der zur alten Zeit noch läuft; der läuft ab und meldet nichts
-bekannterFehler("Terminerinnerung: Termin nach der ersten Erinnerung um fünf Minuten verschoben, die zweite kommt zur neuen Zeit", async () => {
+test("Terminerinnerung: Termin nach der ersten Erinnerung um fünf Minuten verschoben, die zweite kommt zur neuen Zeit", async () => {
   const { AA, item, alarms, gezeigt, u } = termin([15, 5], ZEHN - 15 * MIN);
   AA.onAlarm(item, alarms[0]);
   await u.bis(ZEHN - 14 * MIN);
@@ -150,8 +148,7 @@ bekannterFehler("Terminerinnerung: Termin nach der ersten Erinnerung um fünf Mi
   assert.deepEqual(gezeigt.map(Math.round), [-15, -10, 0]);
 });
 
-// fire() fragt „schon gemeldet?“ ohne Zeitgrenze, onAlarm() nur für die letzte Minute
-bekannterFehler("Terminerinnerung: nach beiden Erinnerungen um zwölf Minuten verschoben, auch die zweite kommt noch einmal", async () => {
+test("Terminerinnerung: nach beiden Erinnerungen um zwölf Minuten verschoben, auch die zweite kommt noch einmal", async () => {
   const { AA, item, alarms, gezeigt, u } = termin([15, 5], ZEHN - 15 * MIN);
   AA.onAlarm(item, alarms[0]);
   await u.bis(ZEHN - 4 * MIN);
@@ -163,7 +160,7 @@ bekannterFehler("Terminerinnerung: nach beiden Erinnerungen um zwölf Minuten ve
   assert.deepEqual(gezeigt.map(Math.round), [-15, -5, -3, 7]);
 });
 
-bekannterFehler("Terminerinnerung: lässt sich der Termin gerade nicht lesen (Server weg), kommt die zweite Erinnerung trotzdem", async () => {
+test("Terminerinnerung: lässt sich der Termin gerade nicht lesen (Server weg), kommt die zweite Erinnerung trotzdem", async () => {
   const { AA, item, alarms, calendar, gezeigt, u } = termin([15, 5], ZEHN - 15 * MIN);
   AA.onAlarm(item, alarms[0]);
   calendar.getItem = async () => {
@@ -189,8 +186,7 @@ test("Terminerinnerung: Kalender inzwischen entfernt und nicht mehr lesbar, kein
   assert.equal(gezeigt.length, 1);
 });
 
-// fire() prüft den Beobachter nur vor dem Lesen
-bekannterFehler("Terminerinnerung: während des Lesens abgeschaltet, danach keine Mitteilung mehr", async () => {
+test("Terminerinnerung: während des Lesens abgeschaltet, danach keine Mitteilung mehr", async () => {
   const { AA, item, alarms, calendar, gezeigt, u } = termin([15, 5], ZEHN - 15 * MIN);
   AA.onAlarm(item, alarms[0]);
   let fertig;
@@ -287,9 +283,8 @@ test("Schnellfenster: feste Erinnerungszeit einer Aufgabe gilt in der Zone des N
   assert.equal(festeZeit(() => "America/New_York", "task"), "10:00 Europe/Vienna");
 });
 
-// fill() belegt Datum und Uhrzeit mit dem Beginn in der Zone des Termins vor, alarmOf() liest sie in der des Nutzers:
-// OK ohne Änderung erinnert sechs Stunden vor dem Beginn
-bekannterFehler("Schnellfenster: feste Erinnerungszeit eines Termins in New York gilt nach der New Yorker Uhr wie der Beginn", () => {
+// fill() belegt Datum und Uhrzeit mit dem Beginn in der Zone des Termins vor, alarmOf() muss sie in derselben lesen
+test("Schnellfenster: feste Erinnerungszeit eines Termins in New York gilt nach der New Yorker Uhr wie der Beginn", () => {
   assert.equal(festeZeit(() => "America/New_York"), "10:00 America/New_York");
 });
 

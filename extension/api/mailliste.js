@@ -472,11 +472,27 @@ function outboxStep(state, keys, now, failed = false) {
 
 // Zahl der Ungelesenen für ein zugeklapptes Konto (root = oberster Ordner): alle Ordner samt Unterordnern, ohne
 // Papierkorb und Junk (mit allem darunter) und ohne Suchordner, deren Mails schon in den echten Ordnern zählen.
-// Thunderbirds eigene Summe (getNumUnread(true)) zählt Papierkorb und Junk mit
+// Thunderbirds eigene Summe (getNumUnread(true)) zählt Papierkorb und Junk mit.
+// Bei Gmail liegt jede Mail eines Labels zusätzlich in „[Gmail]/All Mail“: dort gilt nicht die Summe, sondern die größte
+// Zahl eines einzelnen Ordners. Das ist „All Mail“, außer es ist noch nicht abgeglichen (dann z. B. der Posteingang);
+// ohne diesen Ordner (in Gmail für IMAP ausgeblendet) bleibt es bei der Summe
 function accountUnread(root) {
-  const { Trash, Junk, Virtual } = Ci.nsMsgFolderFlags;
-  return root.subFolders.reduce((sum, f) => (f.getFlag(Trash) || f.getFlag(Junk) || f.getFlag(Virtual) ? sum
-    : sum + Math.max(0, f.getNumUnread(false)) + accountUnread(f)), 0);
+  const { Trash, Junk, Virtual, Archive } = Ci.nsMsgFolderFlags;
+  const counts = [];
+  let allMail = false;
+  const walk = parent => {
+    for (const f of parent.subFolders) {
+      if (f.getFlag(Trash) || f.getFlag(Junk) || f.getFlag(Virtual)) {
+        continue;
+      }
+      counts.push(Math.max(0, f.getNumUnread(false)));
+      allMail ||= f.getFlag(Archive) && /^\[(Gmail|Google Mail)\]$/.test(parent.name || "") &&
+        /^imap:\/\/[^/]*@?imap\.(gmail|googlemail)\.com\//i.test(f.URI);
+      walk(f);
+    }
+  };
+  walk(root);
+  return allMail ? Math.max(0, ...counts) : counts.reduce((sum, n) => sum + n, 0);
 }
 
 // Liste der eingeklappten Abschnitte nach dem Umschalten von `mode`: war er eingeklappt, fällt er heraus, sonst kommt er dazu

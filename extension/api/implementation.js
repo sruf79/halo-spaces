@@ -1884,6 +1884,7 @@ function hookTouchMailDrag(a3, restorers) {
         // Ausgang: gescheitert steht immer im Protokoll und der Nutzer bekommt eine Meldung (sonst bliebe die Mail
         // ohne jeden Hinweis liegen); gelungen nur mit dem Finger-Protokoll
         const target = hit.folder;
+        let over = false;
         const listener = {
           QueryInterface: ChromeUtils.generateQI(["nsIMsgCopyServiceListener"]),
           onStartCopy() {},
@@ -1893,6 +1894,7 @@ function hookTouchMailDrag(a3, restorers) {
             return null;
           },
           onStopCopy(status) {
+            over = true;
             if (Components.isSuccessCode(status)) {
               if (logOn) {
                 log("touch drop fertig", hdrs.length, "ok");
@@ -1911,7 +1913,16 @@ function hookTouchMailDrag(a3, restorers) {
             }
           },
         };
-        MailServices.copy.copyMessages(source, hdrs, hit.folder, isMove, listener, a3.top.msgWindow || true, true /* allowUndo */);
+        try {
+          MailServices.copy.copyMessages(source, hdrs, hit.folder, isMove, listener, a3.top.msgWindow || true, true /* allowUndo */);
+        } catch (e) {
+          // sofort abgelehnt (z. B. Ordner gesperrt): Meldung wie bei einem gescheiterten Auftrag, die Mails der übrigen
+          // Ordner kommen trotzdem dran
+          log("touch drop error", String(e).slice(0, 160));
+          if (!over) {
+            listener.onStopCopy(e?.result || Cr.NS_ERROR_FAILURE);
+          }
+        }
       }
     },
     cancel(ctx) {
@@ -2314,14 +2325,19 @@ class CardEnhancer {
         if (other == folder || other.getFlag(Ci.nsMsgFolderFlags.Virtual)) {
           continue;
         }
-        // nur Ordner, deren Zahl sich ändern kann – andere Datenbanken nicht öffnen
-        const unread = other.getNumUnread(false);
-        if (read ? unread <= 0 : other.getTotalMessages(false) - unread <= 0) {
-          continue;
-        }
-        const copy = other.msgDatabase?.getMsgHdrForMessageID(messageId);
-        if (copy && copy.isRead != read) {
-          other.markMessagesRead([copy], read);
+        try {
+          // nur Ordner, deren Zahl sich ändern kann – andere Datenbanken nicht öffnen
+          const unread = other.getNumUnread(false);
+          if (read ? unread <= 0 : other.getTotalMessages(false) - unread <= 0) {
+            continue;
+          }
+          const copy = other.msgDatabase?.getMsgHdrForMessageID(messageId);
+          if (copy && copy.isRead != read) {
+            other.markMessagesRead([copy], read);
+          }
+        } catch (e) {
+          // Übersicht dieses Ordners nicht lesbar: die übrigen trotzdem abgleichen
+          log("gmail label sync error", String(e).slice(0, 160));
         }
       }
     };

@@ -595,3 +595,41 @@ test("Finger Mail: kommt zwischen Anheben und Loslassen ohne Weg oben eine Mail 
   assert.deepEqual(ansicht.sel, [3]);
   assert.deepEqual(kopien, []);
 });
+
+test("Finger Mail: aus einem Ordner ohne Löschrecht wird kopiert, sonst verschoben und vorher die nächste Mail gemerkt", () => {
+  for (const [darf, gemerkt] of [[false, 0], [true, 1]]) {
+    const { a3, ansicht, kopien, g } = aufbau();
+    let n = 0;
+    a3.dbViewWrapperListener = { threadPaneCommandUpdater: { updateNextMessageAfterDelete: () => n++ } };
+    ansicht.hdrs[0].folder.canDeleteMessages = darf;
+    g.down(0);
+    g.halten();
+    g.zuOrdner(1);
+    g.los();
+    assert.deepEqual(kopien.map(k => k.isMove), [darf]);
+    assert.equal(n, gemerkt);
+  }
+});
+
+test("Finger Mail: gehalten ohne Weg holt das Menü der ersten Zeile als Rechtsklick nach; nach einem Zug kommt keines", () => {
+  const { a3, zeilen, g, ev, uhr, flaeche } = aufbau();
+  const menues = [];
+  zeilen[0].dispatchEvent = e => menues.push(e);
+  g.down(0);
+  g.halten();
+  g.los(200, 10);
+  assert.deepEqual(menues.map(e => [e.type, e.button, e.buttons, e.composed, e.bubbles]), [["contextmenu", 2, 2, true, true]]);
+  g.down(0);
+  g.halten();
+  g.zuOrdner(1);
+  g.los();
+  assert.equal(menues.length, 1);
+  // ein langes Drücken, das erst nach dem Loslassen gemeldet wird, öffnet kein Menü mehr (nur vom Finger, 0,4 s lang)
+  const spaet = quelle => flaeche.fire(ev("contextmenu", { inputSource: quelle })).defaultPrevented;
+  assert.equal(spaet(5), true);
+  assert.equal(spaet(1), false);
+  uhr.t += 500;
+  assert.equal(spaet(5), false);
+  assert.ok(a3.hoerer.every(h => h.opt.capture && h.opt.passive));
+  assert.ok(flaeche.hoerer.every(h => h.opt.capture));
+});

@@ -16854,6 +16854,24 @@ datepicker[mc-inline] > menulist {
     background: transparent !important;
     border: 1px solid ButtonText !important;
   }
+
+  /* Minikalender (WzzhA): Monat und Jahr ohne Rahmen (sie sind Eingabefelder und bekamen sonst den von oben);
+     heute als Kreis in der Auswahlfarbe ohne das Feld, das Windows hinter den Text legt */
+  :is(#calMinimonth, #today-minimonth, #from-minimonth, #to-minimonth) :is(.minimonth-month-name, .minimonth-year-name) {
+    border: none !important;
+  }
+
+  :is(#calMinimonth, #today-minimonth, #from-minimonth, #to-minimonth) td.minimonth-day[today] {
+    forced-color-adjust: none;
+    --mc-day-fill: Highlight;
+    color: HighlightText !important;
+  }
+
+  /* Suchfeld: genau ein Rahmen, der runde des Feldes – nicht zusätzlich eckig außen und um die Lupe */
+  :is(search-bar, global-search-bar),
+  form > button#search-button {
+    border: none !important;
+  }
 }
 
 /* ---------- Termin-Fenster wie Apple Kalender (mc-apple-event) ----------

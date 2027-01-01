@@ -12682,6 +12682,55 @@ def folder_checks(m, results):
         return not bad, f"{bad} {res}"
     check("Chat: Vorschlagsliste der Suche oben so breit wie das Suchfeld in voller Breite, rechts bündig mit dem Feld, nie über den Fensterrand, Einträge nicht abgeschnitten (auch bei schmalem Feld)", suggestions_width, results)
 
+    def contrast_minimonth():
+        # Kontrastdesign (WzzhA): der Abschnitt „Kontrastdesign“ aus theme.css wird ohne Medienweiche als Benutzer-Stilblatt
+        # nachgeladen (erzwungene Farben gibt es am Mac nicht). Heute im Kreis in Highlight/HighlightText ohne Feld hinter
+        # der Zahl (forced-color-adjust), Monat und Jahr ohne Rahmen, Suchfeld mit genau einem runden Rahmen; ohne den
+        # Abschnitt unverändert
+        res = m.js(FOLDER_JS + r"""
+          await toCalendar();
+          const css = await (await fetch("resource://mailcards/theme.css")).text();
+          const a = css.indexOf("/* ---------- Bedienungshilfen: Kontrastdesign (Windows)"), b = css.indexOf("\n}\n", a);
+          if (a < 0 || b < a) throw new Error("Abschnitt „Kontrastdesign“ fehlt in theme.css");
+          const url = "data:text/css;charset=utf-8," + encodeURIComponent(css.slice(a, b + 3).replace("@media (forced-colors: active)", "@media all"));
+          const IDS = ["calMinimonth", "today-minimonth"];
+          await bis(() => IDS.every(id => d.querySelector(`#${id} td.minimonth-day[today]`)), "Minikalender mit heutigem Tag", 5000);
+          const bar = await bis(() => { const x = d.querySelector("#unifiedToolbarContent global-search-bar"); return x?.shadowRoot?.querySelector("input") && x; }, "Suchfeld", 5000);
+          const rahmen = el => { const s = csOf(el);
+            return (s.borderTopStyle != "none" && parseFloat(s.borderTopWidth) > 0 && rgba(s.borderTopColor)[3] > 0) || (s.outlineStyle != "none" && parseFloat(s.outlineWidth) > 0); };
+          const lies = () => {
+            const teile = { host: bar, form: bar.shadowRoot.querySelector("form"), input: bar.shadowRoot.querySelector("input"),
+                            knopf: bar.shadowRoot.querySelector("#search-button") };
+            const out = { suche: Object.keys(teile).filter(k => rahmen(teile[k])),
+              rund: parseFloat(csOf(teile.input).borderTopLeftRadius) >= teile.input.getBoundingClientRect().height / 2 - 0.5 };
+            for (const id of IDS) {
+              const mm = d.getElementById(id), td = mm.querySelector("td.minimonth-day[today]"), s = csOf(td);
+              out[id] = { namen: [".minimonth-month-name", ".minimonth-year-name"].filter(k => rahmen(mm.querySelector(k))),
+                          farbe: s.color, adjust: s.forcedColorAdjust, grund: s.backgroundImage };
+            }
+            return out;
+          };
+          const out = { soll: [colorOf(d, "HighlightText"), colorOf(d, "Highlight", "backgroundColor")] };
+          await ruhig(400); out.ohne = lies();
+          w.windowUtils.loadSheetUsingURIString(url, w.windowUtils.USER_SHEET);
+          try { await ruhig(400); out.mit = lies(); }
+          finally { w.windowUtils.removeSheetUsingURIString(url, w.windowUtils.USER_SHEET); await toMail(); }
+          return out;""")
+        bad = []
+        o, k = res.get("ohne") or {}, res.get("mit") or {}
+        text, fill = res.get("soll") or ["?", "?"]
+        for i in ("calMinimonth", "today-minimonth"):
+            v, n = k.get(i) or {}, o.get(i) or {}
+            if v.get("namen") != []: bad.append(f"{i}: Rahmen an Monat/Jahr")
+            if not same_color(v.get("farbe"), text) or fill not in (v.get("grund") or ""): bad.append(f"{i}: heute nicht Highlight")
+            if v.get("adjust") != "none": bad.append(f"{i}: Feld hinter der Zahl")
+            if n.get("adjust") != "auto" or n.get("namen") != [] or fill in (n.get("grund") or ""): bad.append(f"{i}: ohne Kontrastdesign geändert")
+        if k.get("suche") != ["input"] or not k.get("rund"): bad.append("Suchfeld nicht genau ein runder Rahmen")
+        if o.get("suche") != []: bad.append("Suchfeld ohne Kontrastdesign geändert")
+        return not bad, f"{bad} {res}"
+    check("Kontrastdesign: heutiger Tag in den Minikalendern in der Auswahlfarbe ohne Feld, Monat und Jahr ohne Rahmen, Suchfeld mit genau einem runden Rahmen",
+          contrast_minimonth, results)
+
     def customize_toolbar():
         res = m.js(FOLDER_JS + r"""
           await toMail();

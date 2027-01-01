@@ -300,8 +300,10 @@ class EnhancerHaloFenster {
       // Ortsvorschläge beim Tippen und gewählter Ort (mit Koordinaten)
       searchPlaces: text => Weather.search(w, text),
       choosePlace: async place => {
-        await Weather.choose(place);
+        const chosen = Weather.choose(place); // (merkt sich den Ort sofort)
+        // vor dem Warten einschalten: ein „Not now“ währenddessen bleibt so gültig
         Services.prefs.setBoolPref(WEATHER_PREF, true);
+        await chosen;
         await Weather.refresh(true);
         return weatherResult();
       },
@@ -633,7 +635,8 @@ class EnhancerHaloFenster {
       if (!r.ok && weather.value == "city") {
         keepWeather();
       }
-      if (hw.closed) {
+      // (inzwischen anders gewählt: diese Wahl gilt)
+      if (hw.closed || weather.value != "city") {
         return false;
       }
       status.textContent = r.ok ? r.text || "" : "";
@@ -687,6 +690,9 @@ class EnhancerHaloFenster {
             status.classList.remove("bad");
             status.textContent = tr("Searching …");
             const r = await api.choosePlace(p);
+            if (weather.value != "city") {
+              return; // inzwischen anders gewählt
+            }
             weatherDone = "city";
             placeDone = p.label;
             weatherResult(r);

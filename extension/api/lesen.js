@@ -1352,7 +1352,7 @@ function rememberUnsubscribed(key) {
 }
 // Server des Kontos, an das die Mail ging; in lokalen Ordnern (POP im gemeinsamen Posteingang) nennt es die Mail selbst
 function unsubscribeServer(hdr) {
-  const server = hdr.folder?.server;
+  const server = hdr?.folder?.server;
   if (server?.type == "none" && hdr.accountKey) {
     try {
       return MailServices.accounts.getAccount(hdr.accountKey)?.incomingServer?.key || server.key;

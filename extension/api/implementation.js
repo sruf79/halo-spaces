@@ -1814,13 +1814,23 @@ function hookTouchMailDrag(a3, restorers) {
         if (!tree.selectedIndices.includes(index)) {
           tree.selectedIndex = index;
         }
-        const hdrs = a3.gDBView.getSelectedMsgHdrs();
+        // (zugeklappte Unterhaltung: ohne die ausgeblendeten Kopien derselben Mail, hookCollapsedCommands; lässt sich das
+        // nicht feststellen, wird nichts gezogen)
+        let hdrs;
+        try {
+          hdrs = a3.__mcShownSelection?.() ?? a3.gDBView.getSelectedMsgHdrs();
+        } catch (e) {
+          log("touch drag selection error", String(e).slice(0, 160));
+          dead("sichtbare Mails nicht feststellbar");
+          return;
+        }
         if (!hdrs.some(hdr => keyOf(hdr) == ctx.key)) {
           dead("gehaltene Mail nicht in der Auswahl");
           return;
         }
         ctx.hdrs = hdrs;
-        ctx.keys = keys(hdrs);
+        // (verglichen wird beim Loslassen die ganze Auswahl, mit den Kopien)
+        ctx.keys = keys(a3.gDBView.getSelectedMsgHdrs());
       }
       const hit = targetAt(ctx, event.clientX, event.clientY);
       ctx.target = hit;

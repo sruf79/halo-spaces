@@ -2623,7 +2623,8 @@ class EnhancerMailliste {
   // (MailUtils.confirmDelete: selection.count != numSelected) und lässt sich dabei nicht filtern. Deshalb für die
   // Dauer des Befehls aufklappen, nur die sichtbaren Zeilen wählen, danach wieder zuklappen. Umhüllt werden die
   // Einträge der Befehlstabelle (wie hookOpenThread), nicht cc.doCommand (das umhüllt schon die Karten-Hülle).
-  // Ziehen und der Stern auf der Karte laufen nicht über die Tabelle: collapsedDrag und onFlag unten
+  // Ziehen und der Stern auf der Karte laufen nicht über die Tabelle: collapsedDrag und onFlag unten;
+  // mit dem Finger: __mcShownSelection
   hookCollapsedCommands(win) {
     const table = win.commandController?._callbackCommands;
     if (!table || table.__mcCollapsed) {
@@ -2755,6 +2756,16 @@ class EnhancerMailliste {
     };
     let busy = false;
     const restore = [];
+    // Ziehen mit dem Finger (hookTouchMailDrag) verschiebt selbst: Mails der Auswahl ohne die ausgeblendeten Kopien, nach
+    // derselben Regel wie mit der Maus (peekSelection); null, wenn keine Unterhaltung mit Kopie gewählt ist
+    win.__mcShownSelection = () => {
+      const view = win.gDBView, tree = win.threadTree;
+      if (!pickedCopies(view, tree)) {
+        return null;
+      }
+      return peekSelection(view, tree).kept;
+    };
+    restore.push(() => delete win.__mcShownSelection);
     // „Kein Spam“ führt Thunderbird in einer eigenen Tabelle, die doCommand zuerst fragt: als Eintrag dieser Tabelle umhüllen
     const viewCommands = win.commandController._viewCommands, NOT_JUNK = "cmd_markAsNotJunk";
     if (viewCommands && NOT_JUNK in viewCommands && !(NOT_JUNK in table)) {

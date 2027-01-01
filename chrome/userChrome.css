@@ -27432,7 +27432,7 @@ datepicker[mc-inline] > menulist {
   }
 
   :is(#unifiedToolbarContent li button, #mcListHeader .mc-lh-tools, #task-actions-toolbar, #mcTodayToggle,
-      input:not([type="checkbox"], [type="radio"], [type="range"]), textarea, search-bar, global-search-bar, menulist) {
+      input:not([type="checkbox"], [type="radio"], [type="range"]), textarea, menulist) {
     border: 1px solid ButtonText !important;
   }
 
@@ -27460,8 +27460,8 @@ datepicker[mc-inline] > menulist {
     color: HighlightText !important;
   }
 
-  /* Suchfeld: genau ein Rahmen, der runde des Feldes – nicht zusätzlich eckig außen und um die Lupe */
-  :is(search-bar, global-search-bar),
+  /* Suchfeld: genau ein Rahmen, der runde des Feldes (Regel für input oben) – search-bar und global-search-bar
+     stehen dort nicht (außen eckig), die Lupe bekommt keinen */
   form > button#search-button {
     border: none !important;
   }

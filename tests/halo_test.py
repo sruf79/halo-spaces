@@ -1910,7 +1910,7 @@ def maillist_checks(m, results):
           await showFolder(); await asCards();
           const out = {};
           // Finger (inputSource 5) bzw. Tastatur (Taste 0, Quelle unverändert)
-          const druck = (el, finger) => { const win = el.ownerGlobal, r = el.getBoundingClientRect(), x = r.left + Math.min(20, r.width / 2), y = r.top + r.height / 2;
+          const druck = (el, finger) => { const win = el.ownerDocument.defaultView, r = el.getBoundingClientRect(), x = r.left + Math.min(20, r.width / 2), y = r.top + r.height / 2;
             const ev = new win.MouseEvent("contextmenu", { bubbles: true, cancelable: true, composed: true, view: win, button: 0,
               clientX: x, clientY: y, screenX: win.mozInnerScreenX + x, screenY: win.mozInnerScreenY + y });
             if (finger) Object.defineProperty(Cu.waiveXrays(ev), "inputSource", { value: 5 });
@@ -26303,18 +26303,23 @@ def schrift_checks(m, results):
         # (Mailliste, Mailkopf), „OK“/„Cancel“ der Kalender-Eigenschaften, „Add Notes or URL“ im Termin-Fenster
         res = m.js(MAILLIST_JS + SCHRIFT_JS + r"""
           const out = { mac };
+          // Zeilen, Mailkopf und Editor bauen sich neu auf: jedes Mal frisch holen; für ein abgehängtes Element
+          // wirft getUsedFontFaces NS_ERROR_UNEXPECTED (Linux)
+          const lies = el => { try { return el?.isConnected && el.textContent ? used(el) : null; }
+            catch (e) { out.fehler = String(e.name || e).slice(0, 80); return null; } };
           await showFolder(); await asCards();
           const card = await bis(() => cards().find(x => !props(x).includes("dummy") && x.querySelector(".mc-avatar:not(.mc-has-img)")?.textContent), "Mailkarte mit Initialen", 5000);
           const vorher = a3.threadTree.selectedIndex;
           try {
             a3.threadTree.selectedIndex = card.index;
             const am = await bis(() => a3.messageBrowser?.contentWindow, "Leseansicht", 5000);
-            const kopf = await bis(() => { const b = am.document.querySelector("#fromRecipient0 .recipient-avatar.mc-hdr-avatar:not(.mc-has-img)"); return b?.textContent && b; }, "Initialen im Mailkopf", 8000);
+            const kopf = () => am.document.querySelector("#fromRecipient0 .recipient-avatar.mc-hdr-avatar:not(.mc-has-img)");
+            await bis(() => kopf()?.textContent, "Initialen im Mailkopf", 8000);
             await ruhig(600);
             force(a3); force(am);
-            const liste = () => used(a3.threadTree.getRowAtIndex(card.index).querySelector(".mc-avatar"));
-            await until(() => isInter(liste()) && isInter(used(kopf)), 3000);
-            out.liste = liste(); out.kopf = used(kopf);
+            const liste = () => a3.threadTree.getRowAtIndex(card.index)?.querySelector(".mc-avatar");
+            await until(() => isInter(lies(liste())) && isInter(lies(kopf())), 3000);
+            out.liste = lies(liste()); out.kopf = lies(kopf());
           } finally { unforce(); a3.threadTree.selectedIndex = vorher; }
           const fenster = teil => [...Services.wm.getEnumerator(null)].find(x => x.location.href.includes(teil) && x.document.readyState == "complete");
           // Kalender-Eigenschaften
@@ -26333,11 +26338,14 @@ def schrift_checks(m, results):
               return x?.body?.classList.contains("mc-empty") && x; }, "leere Notiz", 8000);
             await bis(() => nd.defaultView.getComputedStyle(nd.body, "::before").fontFamily.includes("Inter"), "Stilblatt der Notiz", 5000);
             // (der Platzhalter ist ein Pseudo-Element: Probe-Text im Feld, einmal wie geerbt, einmal ausdrücklich in Inter)
-            const probe = nd.createElement("span"); probe.textContent = "Add Notes or URL"; nd.body.append(probe);
-            out.notiz = used(probe);
-            probe.style.fontFamily = "Inter";
-            out.notizInter = await until(() => isInter(used(probe)) && used(probe), 5000) || used(probe);
-            probe.remove();
+            const feld = () => dw.document.getElementById("calendar-item-panel-iframe")?.contentDocument?.getElementById("item-description")?.contentDocument;
+            const probe = schrift => { const doc = feld(); let s = doc?.getElementById("mc-probe");
+              if (!s && doc?.body) { s = doc.createElement("span"); s.id = "mc-probe"; s.textContent = "Add Notes or URL"; doc.body.append(s); }
+              if (s) s.style.fontFamily = schrift;
+              return lies(s); };
+            out.notiz = await until(() => probe(""), 5000) || null;
+            out.notizInter = await until(() => isInter(probe("Inter")) && probe("Inter"), 5000) || probe("Inter");
+            feld()?.getElementById("mc-probe")?.remove();
           } finally { dw.close(); await ruhig(300); for (const x of [...tm.tabInfo].slice(1)) tm.closeTab(x); await toMail(); }
           return out;""")
         mac = res.get("mac")
@@ -26345,7 +26353,7 @@ def schrift_checks(m, results):
         first = lambda f: str(f or "").split(",")[0].strip().strip('"')
         bad = [k for k in ("liste", "kopf", "notizInter") if not is_inter(res.get(k))]
         if [first(f) for f in res.get("knoepfe") or []] != ["Inter", "Inter"]: bad.append("knoepfe")
-        if is_inter(res.get("notiz")) == bool(mac): bad.append("notiz")
+        if not res.get("notiz") or is_inter(res.get("notiz")) == bool(mac): bad.append("notiz")
         return not bad, f"{bad} {res}"
     check("Schrift: Initialen im Absenderbild (Mailliste, Mailkopf), „OK“/„Cancel“ der Kalender-Eigenschaften und „Add Notes or URL“ im Termin-Fenster unter Windows und Linux in Inter",
           schrift_stellen, results)

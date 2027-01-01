@@ -12,7 +12,16 @@ const n = x => JSON.parse(JSON.stringify(x));
 
 // ---- Archiv: Kalender eines Kontos ----
 
-const termin = (id, title = id) => ({ id, title, clone: () => termin(id, title) });
+// werte: weitere Eigenschaften (X-MOZ-LASTACK führt Thunderbird getrennt davon als alarmLastAck); ausnahmen: geänderte Einzeltermine einer Serie { Zeit: Termin }
+const termin = (id, title = id, { werte = {}, ausnahmen = null } = {}) => {
+  const { "X-MOZ-LASTACK": alarmLastAck = null, ...rest } = werte;
+  const p = new Map(Object.entries(rest));
+  return { id, title, alarmLastAck, get properties() { return p.entries(); }, deleteProperty: name => void p.delete(name),
+    inhalt() { return JSON.stringify([title, this.alarmLastAck, ...p]); },
+    recurrenceInfo: ausnahmen && { getExceptionIds: () => Object.keys(ausnahmen).map(z => ({ nativeTime: Number(z) })),
+      getExceptionFor: z => ausnahmen[z.nativeTime] },
+    clone() { return termin(id, title, { werte: { ...Object.fromEntries(p), "X-MOZ-LASTACK": this.alarmLastAck }, ausnahmen }); } };
+};
 // Kalender mit Inhalt; lehnt: Kennungen, die er nicht annimmt (wie Thunderbirds Speicher auch eine schon vorhandene)
 function kalender(liste, lehnt = new Set()) {
   return { liste, lehnt, getItemsAsArray: async () => [...liste],
@@ -24,7 +33,9 @@ function kalender(liste, lehnt = new Set()) {
     } };
 }
 function archiv(quelle, ziel) {
-  const { ArchiveAccount: A } = lade();
+  const { ArchiveAccount: A, context } = lade();
+  // wie Thunderbird: vergleicht nur den Termin selbst, nicht die geänderten Einzeltermine
+  context.ChromeUtils.importESModule = () => ({ cal: { item: { compareContent: (a, b) => a.inhalt() == b.inhalt() } } });
   A.extras = () => [{ kind: "calendar", source: quelle, URI: "cal:1", name: "Arbeit" }];
   A.targetCalendar = () => ziel;
   return async (melde = () => {}) => {
@@ -47,18 +58,37 @@ test("Archiv: lehnt der Zielkalender einen Termin ab, gibt es kein „✓“; de
   assert.equal(quelle.liste.length, 3, "die Quelle bleibt unverändert");
 });
 
-// Der Fehler bricht die Schleife ab: ein einziger solcher Termin hält bei jedem Lauf alle dahinter auf
+// Bräche der Fehler die Schleife ab, hielte ein einziger solcher Termin bei jedem Lauf alle dahinter auf
 bekannterFehler("Archiv: ein nicht speicherbarer Termin hält die Termine danach nicht auf (wie bei Mails)", async () => {
   const ziel = kalender([], new Set(["2"]));
-  await archiv(kalender([termin("1"), termin("2"), termin("3")]), ziel)();
+  const job = await archiv(kalender([termin("1"), termin("2"), termin("3")]), ziel)();
   assert.deepEqual(ziel.liste.map(i => i.id), ["1", "3"]);
+  assert.equal(job.events, 2);
+  assert.equal(job.results[0].ok, false);
 });
 
-// Verglichen wird nur die Kennung: wer nach dem „✓“ das Konto löscht, verliert die neue Fassung
+// Zählte nur die Kennung: wer nach dem „✓“ das Konto löscht, verliert die neue Fassung
 bekannterFehler("Archiv: ein seit dem letzten Lauf geänderter Termin bekommt kein „✓“, solange im Archiv die alte Fassung liegt", async () => {
   const ziel = kalender([termin("1", "Arzt 10 Uhr")]);
   const job = await archiv(kalender([termin("1", "Arzt 14 Uhr")]), ziel)();
   assert.ok(!job.results[0].ok || ziel.liste.some(i => i.title == "Arzt 14 Uhr"));
+});
+
+bekannterFehler("Archiv: auch ein geänderter, neuer oder entfallener Einzeltermin einer Serie kostet das „✓“, eine unveränderte Serie nicht", async () => {
+  const serie = ausnahmen => termin("s", "Training", { ausnahmen });
+  const ok = async (quelle, ziel) => (await archiv(kalender([quelle]), kalender([ziel]))()).results[0].ok;
+  const alt = () => serie({ 1: termin("s", "Training 18 Uhr") });
+  assert.equal(await ok(alt(), alt()), true);
+  assert.equal(await ok(serie({ 1: termin("s", "Training 20 Uhr") }), alt()), false);
+  assert.equal(await ok(serie({ 1: termin("s", "Training 18 Uhr"), 2: termin("s", "Training 9 Uhr") }), alt()), false);
+  assert.equal(await ok(serie({}), alt()), false);
+});
+
+test("Archiv: eine nur im Konto oder nur im Archiv quittierte oder verschobene Erinnerung kostet das „✓“ nicht", async () => {
+  const quittiert = termin("1", "Arzt", { werte: { "X-MOZ-LASTACK": "a", "X-MOZ-SNOOZE-TIME-5": "b" } });
+  for (const [quelle, ziel] of [[quittiert, termin("1", "Arzt")], [termin("1", "Arzt"), quittiert]]) {
+    assert.equal((await archiv(kalender([quelle]), kalender([ziel]))()).results[0].ok, true);
+  }
 });
 
 test("Archiv: mitten im Kalender angehalten gilt er nicht als fertig; der nächste Lauf ergänzt den Rest ohne Doppelte", async () => {

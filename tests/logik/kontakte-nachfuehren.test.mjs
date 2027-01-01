@@ -255,30 +255,71 @@ test("Scheitert das Löschen des gewählten Kontakts, bleibt auch die Dublette; 
 
 // Lauf über die Adressbücher in quellen (Name → Karten) in das Archivbuch ziel
 async function archiviere(quellen, ziel) {
-  const { ArchiveAccount: A } = lade();
-  A.extras = () => Object.entries(quellen).map(([name, childCards]) => ({ kind: "contacts", source: { childCards }, URI: `ab:${name}`, name }));
+  const { ArchiveAccount: A, context } = lade();
+  context.ChromeUtils.importESModule = () => ({ BANISHED_PROPERTIES: ["DisplayName"], VCardUtils: { vCardToAbCard: (text, UID) => person(UID, /^FN:(.*)$/m.exec(text)[1]) } });
+  A.extras = () => Object.entries(quellen).map(([name, childCards]) => ({ kind: "contacts", source: { UID: name, childCards }, URI: `ab:${name}`, name }));
   A.targetBook = () => ziel;
   const job = { stop: false, name: "Archiv", contacts: 0, events: 0, failed: [], results: [] };
   await A.runExtras({}, job, () => {});
   const ende = A.summary(job, Object.keys(quellen).map(name => ({ name, URI: `ab:${name}` })), "12:00");
   return { job, ende, text: [...ende.lines, ende.note].join("\n") };
 }
+// Kontakt mit vCard, wie ihn das Archiv liest (rev: Zeitstempel des Servers)
+const person = (UID, displayName, rev = "1", extra = {}) => ({ UID, displayName, ...extra,
+  toVCard: () => `BEGIN:VCARD\r\nUID:${UID}\r\nREV:${rev}\r\nFN:${displayName}\r\nEND:VCARD\r\n`,
+  get properties() { return Object.entries({ DisplayName: displayName, ...extra }).map(([name, value]) => ({ name, value })); },
+  setProperty(name, value) {
+    if (name == "DisplayName") { // wie Thunderbird: steht in properties, lässt sich aber nicht setzen
+      throw new Error(`Unable to set ${name} as a property, use vCardProperties`);
+    }
+    this[name] = value;
+  } });
 const archivbuch = (...karten) => ({ childCards: karten, listen: [], addCard(c) { this.childCards.push(c); }, addMailList(l) { this.listen.push(l); } });
 
 test("Archiv: zwei Adressbücher des Kontos kommen vollständig in dasselbe Archivbuch, die Quellen bleiben unberührt", async () => {
-  const eins = [{ UID: "a" }, { UID: "b" }], zwei = [{ UID: "c" }];
-  const ziel = archivbuch({ UID: "b" });
+  const eins = [person("a", "Anna"), person("b", "Bernd")], zwei = [person("c", "Carla")];
+  const ziel = archivbuch(person("b", "Bernd"));
   const { job, ende } = await archiviere({ Eins: eins, Zwei: zwei }, ziel);
   assert.deepEqual(ziel.childCards.map(c => c.UID), ["b", "a", "c"]);
   assert.deepEqual([job.contacts, ende.ok, eins.length, zwei.length], [2, true, 2, 1]);
 });
 
 // UIDs sind in CardDAV nur innerhalb eines Adressbuchs eindeutig; in beiden Büchern kann dieselbe mit anderem Inhalt stehen
-bekannterFehler("Archiv: gleiche UID in zwei Adressbüchern mit verschiedenem Inhalt – kein „✓“, solange einer der beiden fehlt", async () => {
+bekannterFehler("Archiv: gleiche UID in zwei Adressbüchern mit verschiedenem Inhalt – beide kommen ins Archiv, ein zweiter Lauf kopiert nichts", async () => {
   const ziel = archivbuch();
-  const { job } = await archiviere({ Privat: [{ UID: "a", displayName: "Anna" }], Firma: [{ UID: "a", displayName: "Bernd" }] }, ziel);
-  assert.equal(job.results.length, 2);
-  assert.ok(ziel.childCards.some(c => c.displayName == "Bernd") || !job.results[1].ok, "„✓“, obwohl Bernd fehlt");
+  const quellen = () => ({ Privat: [person("a", "Anna")], Firma: [person("a", "Bernd", "1", { PhotoName: "b.png", _etag: "7" })] });
+  const { job, ende } = await archiviere(quellen(), ziel);
+  assert.deepEqual(ziel.childCards.map(c => [c.UID, c.displayName, c.PhotoName, c._etag]), [["a", "Anna", undefined, undefined], ["a-Firma", "Bernd", "b.png", undefined]]);
+  assert.deepEqual([job.contacts, job.results.map(r => r.ok), ende.ok], [2, [true, true], true]);
+  const zweiter = await archiviere(quellen(), ziel);
+  assert.deepEqual([zweiter.job.contacts, zweiter.ende.ok, ziel.childCards.length], [0, true, 2]);
+});
+
+bekannterFehler("Archiv: fehlt Bernd aus einem früheren Lauf, holt der nächste ihn nach; lässt er sich nicht speichern, gibt es kein „✓“", async () => {
+  const quellen = { Privat: [person("a", "Anna")], Firma: [person("a", "Bernd")] };
+  const ziel = archivbuch(person("a", "Anna"));
+  const { job } = await archiviere(quellen, ziel);
+  assert.deepEqual([job.contacts, ziel.childCards.map(c => c.displayName)], [1, ["Anna", "Bernd"]]);
+  const voll = archivbuch(person("a", "Anna"));
+  voll.addCard = () => { throw new Error("nicht speicherbar"); };
+  const { job: zweiter } = await archiviere(quellen, voll);
+  assert.deepEqual(zweiter.results.map(r => [r.ok, r.reason]), [[true, null], [false, "copy-failed"]]);
+});
+
+test("Archiv: derselbe Kontakt in zwei Adressbüchern (nur der Zeitstempel verschieden) kommt einmal ins Archiv", async () => {
+  const ziel = archivbuch();
+  const { job, ende } = await archiviere({ Privat: [person("a", "Anna")], Firma: [person("a", "Anna", "2")] }, ziel);
+  assert.deepEqual([job.contacts, ziel.childCards.length, ende.ok], [1, 1, true]);
+});
+
+bekannterFehler("Archiv: liegt unter der UID im Archiv ein anderer Inhalt, gibt es kein „✓“ (Kontakt seither geändert; Bücher in anderer Reihenfolge)", async () => {
+  const geaendert = await archiviere({ Privat: [person("a", "Anna Neu")] }, archivbuch(person("a", "Anna")));
+  assert.deepEqual(geaendert.job.results.map(r => [r.ok, r.reason]), [[false, "missing"]]);
+  // früher nur „Firma“ archiviert: unter „a“ liegt Bernd; Anna aus „Privat“ steht jetzt vor ihm und fehlt im Archiv
+  const ziel = archivbuch(person("a", "Bernd"));
+  const { job } = await archiviere({ Privat: [person("a", "Anna")], Firma: [person("a", "Bernd")] }, ziel);
+  assert.equal(job.results[0].ok, false);
+  assert.ok(ziel.childCards.some(c => c.displayName == "Bernd"), "Bernd bleibt im Archiv");
 });
 
 // (dass die Zahl sie nicht mitzählt, ist gewollt und in archiv-hilfen.test.mjs geprüft)

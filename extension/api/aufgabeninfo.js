@@ -661,6 +661,19 @@ function swapAlarm(alarms, shown, chosen, next) {
   return rest;
 }
 
+// Nach dem Entfernen von Start oder Fälligkeit: Erinnerungen, die sich auf das fehlende Datum beziehen, meldeten
+// sich nie und gehen mit; die übrigen (auch mit festem Zeitpunkt) bleiben
+function dropLostAlarms(it) {
+  const { ALARM_RELATED_START, ALARM_RELATED_END } = Ci.calIAlarm;
+  const all = it.getAlarms();
+  const keep = all.filter(a => !(a.related == ALARM_RELATED_START && !it.entryDate?.isValid) &&
+    !(a.related == ALARM_RELATED_END && !it.dueDate?.isValid));
+  if (keep.length < all.length) {
+    it.clearAlarms();
+    keep.forEach(a => it.addAlarm(a));
+  }
+}
+
 // Zustand (setTaskStage) als Änderung für saveTaskChange
 const stageChange = k => old => {
   if (!old) {
@@ -1138,6 +1151,11 @@ function hookTaskInfo(win, restorers, solo = null) {
           const ms = shiftSeriesTime(wall(old[shift]), wall(cur[shift]), wall(item[shift]));
           item[shift] = ms == null ? null : fromWall(ms, !!(old[shift]?.isValid ? old[shift] : item[shift]).isDate);
         }
+        // nie vor dem Start fällig: das andere Datum rückt auf das gerade geänderte (wie im Termin-Dialog)
+        const other = { entryDate: "dueDate", dueDate: "entryDate" }[shift];
+        if (other && item.entryDate?.isValid && item.dueDate?.isValid && item.entryDate.compare(item.dueDate) > 0) {
+          item[other] = item[shift].clone();
+        }
         // eine Wiederholung braucht ein Datum: fällt das letzte weg, bleibt die Serie als einzelne Aufgabe
         const fix = datelessFix(!!(item.recurrenceInfo || item.parentItem?.recurrenceInfo), !!item.parentItem && item.parentItem != item,
           !!item.entryDate?.isValid, !!item.dueDate?.isValid);
@@ -1213,18 +1231,25 @@ function hookTaskInfo(win, restorers, solo = null) {
       if (editing?.input == input) {
         editing = null;
       }
-      let job = null;
-      if (keep && input.value != (value || "")) {
-        job = apply(input.value);
+      const job = keep && input.value != (value || "") ? apply(input.value) : null;
+      if (job) {
+        // (nicht gespeichert: das Feld bleibt mit dem Getippten offen, Enter oder Verlassen versucht es noch einmal)
+        job.catch(() => {
+          done = false;
+          if (track && input.isConnected && !editOpen()) {
+            editing = entry;
+          }
+        });
       } else {
-        host.replaceChildren(...old);
+        host.replaceChildren(...old); // unverändert, abgebrochen oder (Titel) leer
       }
       settle(job);
       // (erst nach dem Speichern: done ist gesetzt, ein weiteres blur speichert nicht noch einmal)
       refocus();
     };
+    const entry = { input, hashId: tree.currentTask?.hashId, alive: () => !done && input.isConnected, flush: () => finish(true) };
     if (track) {
-      editing = { input, hashId: tree.currentTask?.hashId, alive: () => !done && input.isConnected, flush: () => finish(true) };
+      editing = entry;
     }
     input.addEventListener("keydown", event => {
       if (event.key == "Enter") {
@@ -1326,6 +1351,8 @@ function hookTaskInfo(win, restorers, solo = null) {
         }).box);
       }
       const old = [...v.childNodes];
+      // (nicht gespeichert: wieder das alte Datum, sonst bliebe ein totes Feld stehen)
+      const restore = () => wrap.isConnected && v.replaceChildren(...old);
       let done = false;
       const finish = keep => {
         if (done) {
@@ -1342,6 +1369,7 @@ function hookTaskInfo(win, restorers, solo = null) {
         if (keep && value.getTime() !== before) {
           const dt = fromZoneDate(cal, value, isDate);
           job = save(it => (it[prop] = dt), null, { shift: prop, occurrence: prop == "completedDate", target: item });
+          job.catch(restore);
         } else {
           v.replaceChildren(...old);
         }
@@ -1374,7 +1402,12 @@ function hookTaskInfo(win, restorers, solo = null) {
           }
           mini.panel.hidePopup();
           mini.panel.remove();
-          settle(save(it => (it[prop] = null), null, { shift: prop, target: item }));
+          const job = save(it => {
+            it[prop] = null;
+            dropLostAlarms(it);
+          }, null, { shift: prop, target: item });
+          job.catch(restore);
+          settle(job);
         });
         parts.push(b);
       }
@@ -1559,7 +1592,8 @@ function hookTaskInfo(win, restorers, solo = null) {
     if (!item || !writable(item) || titleCell.querySelector("input")) {
       return;
     }
-    editText(titleCell, item.title || "", text => text.trim() && save(it => (it.title = text.trim()), null, { target: item }));
+    editText(titleCell, item.title || "", text =>
+      (text.trim() ? save(it => (it.title = text.trim()), null, { target: item }) : null));
   };
   titleCell?.addEventListener("click", onTitle);
   // ohne Maus: Station nur bei beschreibbarer Aufgabe (render), Taste wie der Klick
@@ -1646,7 +1680,8 @@ function hookTaskInfo(win, restorers, solo = null) {
     }
   }
   box.before(noteBar);
-  const FORMATTED = "b, i, u, strong, em, a, ul, ol, h1, h2, h3, h4, blockquote, pre, font, span[style], p[style], div[style]";
+  const FORMATTED = "b, i, u, strong, em, a, ul, ol, h1, h2, h3, h4, blockquote, pre, font, span[style], p[style], div[style], " +
+    "h5, h6, table, img, hr, s, strike, del, ins, sub, sup, code, tt, kbd, samp, var, mark, small, big, center, dl, q, cite";
   const onNoteKey = event => {
     const ndoc = frame.contentDocument;
     // ohne Maus: die Notiz ist über ihr Dokument eine Tab-Station, die Eingabetaste
@@ -1691,7 +1726,7 @@ function hookTaskInfo(win, restorers, solo = null) {
     // Text schon beim Verlassen festhalten: ein Klick auf eine andere Aufgabe
     // lädt deren Notiz in dasselbe Dokument, bevor hier gespeichert wird
     const snapNow = () => ndoc.body ? { inner: ndoc.body.innerHTML, text: ndoc.body.innerText.replace(/\n+$/, ""),
-      formatted: !!ndoc.body.querySelector(FORMATTED) } : null;
+      formatted: !!ndoc.body.querySelector(FORMATTED), image: !!ndoc.body.querySelector("img") } : null;
     const end = snap => {
       if (finished || frame.contentDocument != ndoc || !snap) {
         return;
@@ -1714,7 +1749,7 @@ function hookTaskInfo(win, restorers, solo = null) {
       const { text } = snap;
       const html = snap.formatted ? snap.inner : null;
       settle(save(it => {
-        if (html && text.trim()) {
+        if (html && (text.trim() || snap.image)) { // (ein Bild ohne Text ist keine leere Notiz)
           it.descriptionHTML = html;
         } else {
           it.descriptionText = text;
@@ -1825,10 +1860,19 @@ function hookTaskInfo(win, restorers, solo = null) {
         if (parent && parent != item) {
           const scope = askOccurrence(item, "delete");
           if (scope == "occurrence") {
-            const next = parent.clone();
-            next.recurrenceInfo.removeOccurrenceAt(item.recurrenceId);
-            await win.doTransaction("modify", next, next.calendar, parent, null);
-            solo.close();
+            // (über die Speicher-Reihe, auf frischem Stand: eine Änderung, die noch gespeichert wird, geht nicht verloren)
+            let single = false;
+            await saveTaskChange(win, item, cur => {
+              const old = cur?.parentItem;
+              single = !!cur && (!old || old == cur); // inzwischen eine einzelne Aufgabe: sie bleibt
+              if (!cur || single) {
+                return null;
+              }
+              const next = old.clone();
+              next.recurrenceInfo.removeOccurrenceAt(cur.recurrenceId);
+              return { item: next, old, calendar: next.calendar };
+            });
+            single ? solo.reshow?.() : solo.close();
           } else if (scope == "series") {
             await win.doTransaction("delete", parent, parent.calendar, null, null);
           }

@@ -7,7 +7,6 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import vm from "node:vm";
 import { lade } from "./lader.mjs";
-import { bekannterFehler } from "./bekannt.mjs";
 import { fenster, el } from "./minidom.mjs";
 
 // (nie DOM-Knoten oder Aufgaben selbst vergleichen: scheitert es, schreibt Node den ganzen verketteten Baum aus, mehrere GB)
@@ -263,19 +262,45 @@ test("Fälligkeit entfernen: die Aufgabe bleibt; an einer Serie ohne Start wird 
   }
 });
 
-bekannterFehler("Fälligkeit entfernen: keine Erinnerung bleibt zurück, die sich auf die fehlende Fälligkeit bezieht (sie meldet sich nie)", async () => {
+test("Fälligkeit entfernen: keine Erinnerung bleibt zurück, die sich auf die fehlende Fälligkeit bezieht (sie meldet sich nie)", async () => {
   const k = kalender(), d = details(k.lege({ entryDate: new Zeit(2026, 11, 10, 9), dueDate: new Zeit(2026, 11, 10, 10),
     erinnerungen: [{ action: "DISPLAY", related: ENDE, offset: { inSeconds: -3600 } }] }));
   d.zeile("clock").feuere("click");
   d.win.document.querySelector(".mc-ti-remove").feuere("click");
   await ruhe();
-  if (d.frisch().dueDate !== null) {
-    return; // (nicht der Fehler, um den es geht: dann wird diese Prüfung rot)
-  }
+  assert.equal(text(d.frisch().dueDate), null);
   assert.deepEqual(d.frisch().erinnerungen.filter(a => a.related == ENDE), []);
 });
 
-bekannterFehler("Fälligkeit vor den Start gelegt: gespeichert wird nie eine Aufgabe, die vor ihrem Start fällig ist", async () => {
+test("Start entfernen: nur die Erinnerung zum Start geht mit, die zur Fälligkeit und die mit festem Zeitpunkt bleiben", async () => {
+  const k = kalender(), d = details(k.lege({ entryDate: new Zeit(2026, 11, 10, 9), dueDate: new Zeit(2026, 11, 10, 10),
+    erinnerungen: [START, ENDE, 0].map(related => ({ action: "DISPLAY", related, offset: { inSeconds: -3600 } })) }));
+  d.zeile("calendar").feuere("click");
+  d.win.document.querySelector(".mc-ti-remove").feuere("click");
+  await ruhe();
+  assert.deepEqual([text(d.frisch().entryDate), d.frisch().erinnerungen.map(a => a.related)], [null, [ENDE, 0]]);
+});
+
+test("Datum: lehnt der Server ab, steht wieder das alte da und lässt sich erneut ändern", async () => {
+  const k = kalender(), d = details(k.lege({ dueDate: new Zeit(2026, 11, 10, 10) }));
+  d.lehnt = true;
+  d.tippe("clock", [2026, 11, 15]);
+  await ruhe();
+  assert.ok(!d.win.document.querySelector(".mc-ti-dates"), "kein totes Feld");
+  d.lehnt = false;
+  d.tippe("clock", [2026, 11, 15]);
+  await ruhe();
+  assert.equal(text(d.frisch().dueDate), "2026-12-15T10:00");
+});
+
+test("Start hinter die Fälligkeit gelegt: die Fälligkeit rückt mit", async () => {
+  const k = kalender(), d = details(k.lege({ entryDate: new Zeit(2026, 11, 10, 9), dueDate: new Zeit(2026, 11, 10, 10) }));
+  d.tippe("calendar", [2026, 11, 12]);
+  await ruhe();
+  assert.deepEqual([text(d.frisch().entryDate), text(d.frisch().dueDate)], ["2026-12-12T09:00", "2026-12-12T09:00"]);
+});
+
+test("Fälligkeit vor den Start gelegt: gespeichert wird nie eine Aufgabe, die vor ihrem Start fällig ist", async () => {
   const k = kalender(), d = details(k.lege({ entryDate: new Zeit(2026, 11, 10, 9), dueDate: new Zeit(2026, 11, 10, 10) }));
   d.tippe("clock", [2026, 11, 8]);
   await ruhe();
@@ -370,7 +395,7 @@ test("Titel: beim Wechsel zu einer anderen Aufgabe wird das Getippte an der alte
   assert.deepEqual([k.stand.get("1").title, k.stand.get("2").title, d.titelzeile.textContent], ["Hafermilch", "Brot", "Brot"]);
 });
 
-bekannterFehler("Titel leer bestätigt: der alte Titel steht wieder da und bleibt bearbeitbar", async () => {
+test("Titel leer bestätigt: der alte Titel steht wieder da und bleibt bearbeitbar", async () => {
   const k = kalender(), d = details(k.lege({}));
   d.titel("  ");
   await ruhe();
@@ -378,7 +403,7 @@ bekannterFehler("Titel leer bestätigt: der alte Titel steht wieder da und bleib
   assert.ok(!d.titelzeile.querySelector("input"), "das leere Feld bleibt stehen");
 });
 
-bekannterFehler("Titel: lehnt der Server ab, lässt sich das Getippte noch einmal speichern", async () => {
+test("Titel: lehnt der Server ab, lässt sich das Getippte noch einmal speichern", async () => {
   const k = kalender(), d = details(k.lege({}));
   d.lehnt = true;
   d.titel("Hafermilch");
@@ -442,18 +467,25 @@ test("Notiz im eigenen Fenster: tippen und sofort schließen speichert, bei eine
   assert.equal(d.frisch().recurrenceInfo.geaendert.get(v.recurrenceId.ms).notiz.text, "3 Liter");
 });
 
-bekannterFehler("Notiz mit Tabelle, Bild oder Durchgestrichenem: ein Wort ändern macht daraus keinen reinen Text", async () => {
+test("Notiz mit Tabelle, Bild oder Durchgestrichenem: ein Wort ändern macht daraus keinen reinen Text", async () => {
   for (const html of ["<table><tr><td>2</td></tr></table>", "<img src=\"cid:1\">2", "<s>2</s>"]) {
     const k = kalender(), d = details(k.lege({ notiz: { text: "2", html } }));
     d.notiz(html.replace("2", "3"));
     d.verlasseNotiz();
     d.win.weiter(0);
     await ruhe();
-    if (d.frisch().notiz.text != "3") {
-      return; // (Text nicht gespeichert: ein anderer Fehler, dann wird diese Prüfung rot)
-    }
+    assert.equal(d.frisch().notiz.text, "3");
     assert.equal(d.frisch().notiz.html, html.replace("2", "3"));
   }
+});
+
+test("Notiz: bleibt nur ein Bild ohne Text übrig, bleibt das Bild", async () => {
+  const k = kalender(), d = details(k.lege({ notiz: { text: "2", html: "<img src=\"cid:1\">2" } }));
+  d.notiz("<img src=\"cid:1\">");
+  d.verlasseNotiz();
+  d.win.weiter(0);
+  await ruhe();
+  assert.equal(d.frisch().notiz.html, "<img src=\"cid:1\">");
 });
 
 // ---- Löschen und Ziehen ----
@@ -474,7 +506,7 @@ test("„nur dieses“ löschen: das Vorkommen fehlt, erledigte andere bleiben e
   assert.deepEqual([[...info.weg], info.geaendert.get(fertig.recurrenceId.ms).isCompleted, d.zu], [[v.recurrenceId.ms], true, 1]);
 });
 
-bekannterFehler("„nur dieses“ löschen, solange eine Änderung an der Serie noch gespeichert wird: die Änderung bleibt", async () => {
+test("„nur dieses“ löschen, solange eine Änderung an der Serie noch gespeichert wird: die Änderung bleibt", async () => {
   const k = kalender(), v = am(serie(k), 10), d = details(v, { solo: true, antwort: 3 });
   let weiter;
   d.halt = new Promise(r => (weiter = r));
@@ -484,9 +516,8 @@ bekannterFehler("„nur dieses“ löschen, solange eine Änderung an der Serie 
   await loesche(d);
   weiter();
   await ruhe();
-  if (!d.frisch().recurrenceInfo.weg.has(v.recurrenceId.ms)) {
-    return; // (nicht gelöscht: ein anderer Fehler, dann wird diese Prüfung rot)
-  }
+  assert.ok(d.frisch().recurrenceInfo.weg.has(v.recurrenceId.ms), "Vorkommen gelöscht");
+  assert.equal(d.zu, 1);
   assert.equal(d.frisch().title, "Hafermilch");
 });
 

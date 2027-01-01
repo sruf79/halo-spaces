@@ -324,14 +324,17 @@ for (const [was, alt] of [["Geplante Mail", false], ["Geplanter Entwurf aus eine
   }
 }
 
-// Ein Dienst wirft beim Start: startBasics() ruft ihn ungeschützt, alles danach fällt aus
+// Ein Dienst wirft beim Start: alles danach läuft weiter, das Abschalten räumt ebenso vollständig auf
 for (const [name, code] of [["Später senden", "SendLater"], ["Verbindungszustand der Konten", "KontoStatus"]]) {
-  bekannterFehler(`Start: wirft „${name}“, fehlen bis zum Neustart das Design und der Beobachter für das Entfernen`, () => {
+  test(`Start: wirft „${name}“, sind Design und Beobachter für das Entfernen trotzdem da`, () => {
     const w = welt();
     w.innen(`${code}.start = () => { throw new Error("kaputt"); }`);
     w.hoch();
     assert.equal(w.ersatz.get("mailcards"), "root");
     assert.equal(w.addons.size, 1);
+    assert.equal(w.fehler().length, 1, "der Fehler steht im Protokoll");
+    w.runter();
+    assert.deepEqual(w.offen(), {});
   });
 }
 
@@ -397,7 +400,7 @@ test("Entfernen: vor der Installation selbst Gewähltes kommt zurück (globale S
   assert.deepEqual([...w.prefs.keys()].filter(k => k.startsWith(EIGEN)), []);
 });
 
-bekannterFehler("Start über die Hintergrundseite (Reserve): die Projektadresse fehlt, „Recommend“ im Info-Fenster tut nichts", async () => {
+test("Start über die Hintergrundseite (Reserve): die Projektadresse ist da, „Recommend“ im Info-Fenster geht", async () => {
   const w = welt();
   await w.seite().start({});
   assert.equal(w.innen("extensionHomepage"), "https://example.com/");

@@ -3,7 +3,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { lade } from "./lader.mjs";
-import { bekannterFehler } from "./bekannt.mjs";
 
 const { PstImport: P } = lade();
 const eq = (a, b) => assert.deepEqual(JSON.parse(JSON.stringify(a)), b);
@@ -242,8 +241,17 @@ test("PST: breite Leerzeichen in RTF (\\emspace, \\enspace) trennen die Wörter 
   assert.match(P.rtfText("{\\rtf1\\ansi eins\\emspace zwei\\enspace drei}"), /^eins\szwei\sdrei$/);
 });
 
-bekannterFehler("PST: RTF in japanischem oder chinesischem Zeichensatz (ansicpg 932, 936, 950) wird lesbar", () => {
+test("PST: RTF in japanischem oder chinesischem Zeichensatz (ansicpg 932, 936, 950) wird lesbar", () => {
   assert.equal(P.rtfText("{\\rtf1\\ansi\\ansicpg932 \\'82\\'a0}"), "あ");
   assert.equal(P.rtfText("{\\rtf1\\ansi\\ansicpg936 \\'c4\\'e3}"), "你");
   assert.equal(P.rtfText("{\\rtf1\\ansi\\ansicpg950 \\'a7\\'41}"), "你");
+});
+
+test("PST: RTF mit Zwei-Byte-Zeichen – das zweite Byte darf ein Buchstabe oder ein maskiertes Zeichen sein, Text daneben bleibt", () => {
+  assert.equal(P.rtfText("{\\rtf1\\ansi\\ansicpg932 \\'83A\\'83BC}"), "アィC"); // 0x83 0x41, 0x83 0x42
+  assert.equal(P.rtfText("{\\rtf1\\ansi\\ansicpg932 \\'83\\\\x}"), "ソx"); // 0x83 0x5C
+  assert.equal(P.rtfText("{\\rtf1\\ansi\\ansicpg932 \\'b1A}"), "ｱA"); // halbbreit, ein Byte
+  assert.equal(P.rtfText("{\\rtf1\\ansi\\ansicpg950 \\'a7A\\'a7\\'41 ok}"), "你你 ok");
+  assert.equal(P.rtfText("{\\rtf1\\ansi\\ansicpg932\\uc2 \\u12354\\'82\\'a0B}"), "あB"); // Ersatzzeichen nach \\u
+  assert.equal(P.rtfText("{\\rtf1\\ansi\\ansicpg1252 \\'e4A\\'84}"), "äA„"); // westlich unverändert
 });

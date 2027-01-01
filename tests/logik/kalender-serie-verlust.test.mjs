@@ -5,13 +5,16 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { lade } from "./lader.mjs";
 
+// Dauer in Tagen; wie calIDuration in ganzen Sekunden lesbar und setzbar
+const dauer = tage => ({ tage, clone() { return dauer(this.tage); },
+  get inSeconds() { return Math.round(this.tage * 86400); }, set inSeconds(s) { this.tage = s / 86400; } });
 class Zeit {
   constructor(t) { Object.assign(this, { t, isDate: false, timezone: "UTC" }); }
   clone() { return new Zeit(this.t); }
   compare(o) { return Math.sign(this.t - o.t); }
   getInTimezone() { return this.clone(); }
-  addDuration(d) { this.t += d; }
-  subtractDate(o) { return this.t - o.t; }
+  addDuration(d) { this.t += d.tage; }
+  subtractDate(o) { return dauer(this.t - o.t); }
 }
 class Regel {
   constructor(count, untilDate = null) { Object.assign(this, { count, untilDate, isNegative: false }); }
@@ -44,13 +47,27 @@ class Wiederholung {
   getExceptionFor(id) { return this.geaendert.has(id.t) ? einzeln(id.t, this.geaendert.get(id.t)) : null; }
   modifyException(ex) { this.geaendert.set(ex.recurrenceId.t, ex.title); }
   removeExceptionFor(id) { this.geaendert.delete(id.t); }
+  // wie CalRecurrenceInfo.onStartDateChange: Einzeldaten, UNTIL und Plätze geänderter Termine wandern mit dem Beginn
+  verschiebe(d) {
+    this.items.forEach(i => (i instanceof Regel ? i.untilDate : i.date)?.addDuration(d));
+    this.geaendert = new Map([...this.geaendert].map(([t, title]) => [t + d.tage, title]));
+  }
+  // wie CalRecurrenceInfo.calculateDates: der Serienbeginn und geänderte Einzeltermine zählen auch, wenn keine Regel sie ergibt
   getOccurrenceDates(von, bis) {
     const weg = new Set(this.items.filter(i => i.isNegative).map(i => i.date.t));
-    return this.items.filter(i => !i.isNegative).flatMap(r => r.getOccurrences(von, von, bis)).filter(d => !weg.has(d.t));
+    const start = this.item.startDate;
+    const tage = new Set([start, ...this.items.filter(i => !i.isNegative).flatMap(r => r.getOccurrences(start, von, bis)),
+      ...this.getExceptionIds()].map(d => d.t));
+    return [...tage].filter(t => !weg.has(t) && t >= von.t && t < bis.t).sort((a, b) => a - b).map(t => new Zeit(t));
   }
 }
 class Termin {
-  constructor(werte) { Object.assign(this, werte); }
+  constructor({ recurrenceInfo = null, ...werte }) { Object.assign(this, werte, { recurrenceInfo }); }
+  get recurrenceInfo() { return this.wiederholung; }
+  set recurrenceInfo(w) {
+    this.wiederholung = w;
+    w && (w.item = this);
+  }
   get parentItem() { return this; }
   isEvent() { return true; }
   clone() {
@@ -58,7 +75,7 @@ class Termin {
   }
   // was der Nutzer sieht: „Tag Titel“
   termine() {
-    return this.recurrenceInfo.getOccurrenceDates(this.startDate, new Zeit(99))
+    return this.recurrenceInfo.getOccurrenceDates(new Zeit(-99), new Zeit(99))
       .map(d => `${d.t} ${this.recurrenceInfo.geaendert.get(d.t) ?? this.title}`);
   }
 }
@@ -100,7 +117,7 @@ class Kalender {
 // Serie mit sechs Terminen: Tag 1 und 4 geändert, Tag 2 gelöscht; gewählt ist der Termin an Tag ab
 function fenster({ ab = 3, antwort = 2 } = {}) {
   const { context: ctx, hookFollowingOccurrences } = lade();
-  const cal = { dtz: { UTC: "UTC" }, createDuration: d => ({ "-PT1S": -0.001, "-P1D": -1 })[d], getUUID: () => "neu",
+  const cal = { dtz: { UTC: "UTC" }, createDuration: d => dauer({ "-PT1S": -0.001, "-P1D": -1 }[d] ?? 0), getUUID: () => "neu",
     acl: { isCalendarWritable: () => true, userCanModifyItem: () => true },
     item: { findWindow: () => null }, window: { promptDeleteItems: () => true } };
   class CalModifyTransaction {
@@ -164,7 +181,8 @@ function fenster({ ab = 3, antwort = 2 } = {}) {
   f.bearbeite = () => win.modifyEventWithDialog(occ);
   f.speichere = (ziel = f.k1, verschoben = 0) => {
     const neu = f.tail.clone();
-    neu.startDate.addDuration(verschoben);
+    neu.startDate.addDuration(dauer(verschoben));
+    neu.recurrenceInfo?.verschiebe(dauer(verschoben));
     neu.title = "Kurs neu";
     // (ab dem zweiten Mal ändert der Dialog den schon angelegten neuen Teil; die Wiederholung hat er noch vom Öffnen)
     return f.onSave(neu, ziel, f.k1.stand.get("neu") || f.k2.stand.get("neu") || null, null);
@@ -252,7 +270,7 @@ test("Alle folgenden ändern: mit verschobenem Beginn entfällt der anderswo gel
   f.bearbeite();
   f.k1.anderswo("serie", w => w.items.push(entfallen(5)));
   await f.speichere(f.k1, 0.5);
-  assert.deepEqual(f.k1.termine(), [...VORHER, "3.5 Kurs neu", "4.5 Kurs neu"]);
+  assert.deepEqual(f.k1.termine(), [...VORHER, "3.5 Kurs neu", "4.5 Kurs später"]);
 });
 
 test("Alle folgenden ändern: der gewählte Termin bleibt, auch wenn er inzwischen anderswo gelöscht wurde", async () => {
@@ -325,17 +343,13 @@ test("Alle folgenden ändern: ging nur die Antwort auf das Kürzen verloren, ble
 
 // Gelöscht statt gekürzt wird nur eine sonst unveränderte Serie, der die früheren Termine fehlen
 const UMGEBAUT = {
-  "später beginnend": (w, item) => item.startDate.addDuration(10),
+  "später beginnend": (w, item) => item.startDate.addDuration(dauer(10)),
   "andere Regel": w => {
     ohneFruehere(w);
     w.items[0] = new Regel(9);
   },
-  "Zusatztermin vor dem Beginn": w => {
-    ohneFruehere(w);
-    w.items.push(zusatz(-3));
-  },
   "nur noch ein einzelner späterer Termin": (w, item) => {
-    item.startDate.addDuration(10);
+    item.startDate.addDuration(dauer(10));
     item.recurrenceInfo = null;
   },
 };
@@ -354,6 +368,27 @@ for (const [wie, aendere] of Object.entries(UMGEBAUT)) {
     assert.deepEqual([g.k1.stand.get("serie").fassung, g.k1.stand.get("neu").title, g.meldungen.length], [stand, "Kurs neu", 1]);
   });
 }
+
+// Die früheren Termine gelöscht, dafür einer vor dem Serienbeginn: entweder wird richtig gekürzt (er allein bleibt) oder
+// gemeldet und nichts angetastet; still verschwinden darf er nie
+test("Alle folgenden: ein anderswo hinzugekommener Zusatztermin vor dem Serienbeginn geht nie verloren", async () => {
+  const aendere = w => {
+    ohneFruehere(w);
+    w.items.push(zusatz(-3));
+  };
+  const pruefe = (f, gemeldet) => assert.deepEqual([...f.k1.stand.get("serie").termine()],
+    gemeldet ? ["-3 Kurs", "3 Kurs", "4 Kurs später", "5 Kurs"] : ["-3 Kurs"]);
+  const f = fenster();
+  f.k1.anderswo("serie", aendere);
+  await f.loesche();
+  pruefe(f, f.meldungen.length);
+  const g = fenster();
+  g.bearbeite();
+  g.k1.anderswo("serie", aendere);
+  await g.speichere().catch(e => assert.match(String(e), /changed elsewhere/));
+  pruefe(g, g.meldungen.length);
+  assert.deepEqual([...g.k1.stand.get("neu").termine()], NACHHER);
+});
 
 test("Alle folgenden löschen: lehnt der Server das Löschen der alten Serie ab, ohne dass Thunderbird es meldet, steht es da", async () => {
   const f = fenster();
@@ -397,7 +432,7 @@ test("Alle folgenden offline: die alte Serie ist zum Löschen vermerkt, das gilt
 // verschwänden ohne Hinweis
 const ANDERER_LAUF = {
   "verlängert": w => void (w.items[0] = new Regel(20)),
-  "verschoben": (w, item) => item.startDate.addDuration(0.5),
+  "verschoben": (w, item) => item.startDate.addDuration(dauer(0.5)),
 };
 for (const [wie, aendere] of Object.entries(ANDERER_LAUF)) {
   test(`Alle folgenden ändern: bei offenem Dialog anderswo ${wie}e Serie wird nicht gekürzt, sondern gemeldet`, async () => {

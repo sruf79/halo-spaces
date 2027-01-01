@@ -761,3 +761,8 @@ Herkunft: Maintainer 14.12.2026 ca. 11:2x, über den director, Doku-Prüfung 14.
 ## 1.1.2027: Später senden nach Ausfall, Datenschutztext
 
 - (Maintainer 1.1.2027, Fenster director; Wortlaut vom director übermittelt): „ja ich stimme dir bei allen 3 punkten zu“. Inhalt nach Angabe des directors (kein Wortlaut des Maintainers): (1) Später senden: mehr als 24 Stunden überfällig wird nicht von selbst gesendet, Entwurf bleibt, Hinweis; nach Entfernen und Neuinstallation nie von selbst senden, nur Hinweis. (2) Textänderung zum Fehlerprotokoll in store/privacy-en.md und README.md freigegeben.
+
+## 1.1.2027: Baustopp, bis alles Gebaute auf main ist
+
+- (Maintainer 1.1.2027, ca. 18:24, direkt in neon): „Ab dem Wechsel heute um 23:05 gilt ein kompletter Baustopp, bis alles Gebaute auf main ist. neon trägt dafür in lauf-lokal.conf GRUPPE_MAX_NACHT=0 und GRUPPE_MAX_TAG=0 ein und nimmt beide Zeilen auf Wort des directors wieder heraus. Release, Berichte, Abnahmen und die Reparatur roter Prüfungen laufen weiter.“
+- (Maintainer 1.1.2027, Fenster director; Wortlaut vom director übermittelt): „sinnvoller wäre es erstmals ein kompletter baustopp bis alles gebaute auf main ist; danach können wir mit dem bauen fortfahren“.

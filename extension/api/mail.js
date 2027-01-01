@@ -783,12 +783,13 @@ const SendLater = {
       this.flushing = false;
     }
   },
-  // Entwürfe, die gerade in einem Verfassen-Fenster offen sind: ihre Adressen und die Kennungen geplanter Mails
+  // Entwürfe, die gerade in einem Verfassen-Fenster offen sind: ihre Adressen, die Kennungen geplanter Mails und die
+  // Message-IDs geöffneter Entwürfe aus früheren Fassungen
   // (beim Speichern wechselt die Adresse, beim Planen und beim Sichern als Vorlage fehlt sie kurz)
   openDrafts() {
     const out = new Set();
     for (const win of Services.wm.getEnumerator("msgcompose")) {
-      for (const id of [win.gMsgCompose?.compFields?.draftId, win.__mcScheduling, win.__mcPlanning, win.__mcTemplateDraft, win.__mcPlan?.job?.id]) {
+      for (const id of [win.gMsgCompose?.compFields?.draftId, win.__mcScheduling, win.__mcPlanning, win.__mcTemplateDraft, win.__mcPlan?.job?.id, win.__mcPlan?.old?.id]) {
         if (id) {
           out.add(id);
         }
@@ -919,7 +920,8 @@ const SendLater = {
     cleanups?.add(() => btn.remove());
     this.edit(win, cleanups).catch(e => log("send later edit error", e));
   },
-  // Verfassen-Fenster mit einer geplanten Mail: sie bleibt geplant, mit derselben Zeit. win.__mcPlan = { at, job }
+  // Verfassen-Fenster mit einer geplanten Mail: sie bleibt geplant, mit derselben Zeit. win.__mcPlan = { at, job, old }
+  // (old: Message-ID und Ordner eines Entwurfs aus einer früheren Fassung, bis dessen Mail nicht mehr im Postausgang liegt)
   // (job null: Entwurf aus einer früheren Fassung mit Nachweis oder auf einem anderen Rechner geplant, dieser übernimmt
   // sie mit der ersten Änderung; ein Entwurf aus einer früheren Fassung ohne Nachweis gilt als gewöhnlicher Entwurf). Jedes Speichern behält die Sendezeit und merkt die abgelegte Mail als veraltet vor
   async edit(win, cleanups) {
@@ -937,7 +939,8 @@ const SendLater = {
     if (!at || win.closed) {
       return;
     }
-    win.__mcPlan = { at, job };
+    const old = !job && hdr.messageId && this.altAt(hdr) ? { id: hdr.messageId, folder: hdr.folder?.URI || "", imap: hdr.folder?.server?.type == "imap" } : null;
+    win.__mcPlan = { at, job, old };
     const { GenericSendMessage, ComposeCanClose } = win;
     win.GenericSendMessage = msgType => this.onSaveOrSend(win, msgType, GenericSendMessage);
     win.ComposeCanClose = () => this.canClose(win, ComposeCanClose);
@@ -948,6 +951,7 @@ const SendLater = {
         if (plan.job) {
           this.dropReplaced(plan.job).catch(e => log("send later cleanup error", e));
         }
+        this.dropOld(plan).catch(e => log("send later cleanup error", e));
       }
     };
     // Änderungen gespeichert, aber nicht neu geplant („Nicht speichern“ nach dem automatischen Speichern): gleich
@@ -963,6 +967,12 @@ const SendLater = {
       // liegt sie durch einen früheren Versuch schon im Postausgang, ginge sie während des Bearbeitens hinaus. Bleibt
       // der Entwurf unverändert, legt die nächste Runde nach dem Schließen sie wieder ab
       this.takeBack(job).catch(e => log("send later recall error", e));
+    } else if (old && at <= Date.now()) {
+      // (dasselbe; auf einem IMAP-Server kann der Entwurf inzwischen fehlen, dann nur zurückhalten wie in recallOldAlt)
+      const outbox = this.outbox();
+      if (outbox) {
+        this.recall(`<${old.id}>`, outbox, null, old.folder, old.imap).catch(e => log("send later recall error", e));
+      }
     }
     cleanups?.add(() => {
       win.removeEventListener("aftersend", onSent);
@@ -1023,6 +1033,7 @@ const SendLater = {
       draft.setStringProperty(SCHEDULED, `${plan.at} ${plan.job.id}`);
       Object.assign(plan.job, { messageId: draft.messageId, folder: draft.folder.URI, key: this.draftKey(draft) });
       await this.saveJob(plan.job);
+      await this.dropOld(plan); // (der neue Entwurf liegt: die Mail mit dem alten Text wird nicht mehr gebraucht)
     }
     return result;
   },
@@ -1185,6 +1196,7 @@ const SendLater = {
       if (plan.job) {
         await this.dropReplaced(plan.job);
       }
+      await this.dropOld(plan);
       win.gCloseWindowAfterSave = true;
       await win.GenericSendMessage(Ci.nsIMsgCompDeliverMode.AutoSaveAsDraft);
     }
@@ -1662,6 +1674,9 @@ const SendLater = {
       } else if (drop) {
         await (done ? this.dropReplaced(drop) : this.dropJob(drop));
       }
+      if (done) {
+        await this.dropOld(win.__mcPlan);
+      }
     } catch (e) {
       log("send later cleanup error", e);
     }
@@ -2030,7 +2045,9 @@ const SendLater = {
       }
       // zurückgehaltene Mail, deren Entwurf mit frischem Stand fehlt (oder deren Entwurfsordner): vielleicht das einzige
       // Exemplar. Sie bleibt im Postausgang, einmal Bescheid geben
-      for (const h of stopped() || this.sending() ? [] : await this.heldAlt()) {
+      // (zum Bearbeiten geöffnet: erst nach dem Schließen; mit Merker räumt clearCopies sie weg)
+      const busy = new Set([...this.openDrafts(), ...[...jobs.values()].map(j => j.copy)]);
+      for (const h of stopped() || this.sending() ? [] : (await this.heldAlt()).filter(h => !busy.has(h.messageId))) {
         const folder = [...folders].find(f => f.URI == h.getStringProperty("haloRecall"));
         if (!folder || ((folder.server?.type != "imap" || fresh.has(folder.URI)) && this.draftMissing(folder, h.messageId))) {
           h.setStringProperty("haloRecall", "");
@@ -2227,8 +2244,24 @@ const SendLater = {
     const id = open && this.plannedIds.get(job.id);
     await this.dropJob(job);
     if (id) {
-      this.copiesCleared = false;
-      await this.saveJob(sendLaterCopyMarker(Services.uuid.generateUUID().toString().slice(1, -1), job.at, id));
+      await this.markCopy(id, job.at);
+    }
+  },
+  async markCopy(id, at) {
+    this.copiesCleared = false;
+    await this.saveJob(sendLaterCopyMarker(Services.uuid.generateUUID().toString().slice(1, -1), at, id));
+  },
+  // dasselbe für einen Entwurf aus einer früheren Fassung (plan.old, kein Auftrag): seine Mail im Postausgang trägt die
+  // Message-ID des Entwurfs
+  async dropOld(plan) {
+    const old = plan?.old;
+    const outbox = old && this.outbox();
+    if (!outbox) {
+      return;
+    }
+    plan.old = null;
+    if (await this.recall(`<${old.id}>`, outbox, null, old.folder) === undefined) {
+      await this.markCopy(old.id, plan.at);
     }
   },
   // nur das eigene Merkmal
@@ -2824,9 +2857,12 @@ const SendLater = {
     // Fassung darf dann nicht verloren gehen
     const id = mid.replace(/^<|>$/g, "");
     // (von takeBack nur zurückgehalten, weil nicht zu löschen, und jetzt doch wieder fällig: genau diese freigeben)
-    const own = !other && job && id && outbox.getFlag(Ci.nsMsgFolderFlags.Queue) &&
-      [...(outbox.msgDatabase?.enumerateMessages() || [])].find(h => h.messageId == id && h.getStringProperty("haloRecall") == "1" && !h.getStringProperty("haloSent"));
-    if (own) {
+    const own = !other && id && outbox.getFlag(Ci.nsMsgFolderFlags.Queue) &&
+      [...(outbox.msgDatabase?.enumerateMessages() || [])].find(h => h.messageId == id && h.flags & Ci.nsMsgMessageFlags.Queued && !h.getStringProperty("haloSent") &&
+        (job ? h.getStringProperty("haloRecall") == "1" : h.getStringProperty("haloRecall")));
+    // (Entwurf aus einer früheren Fassung: er selbst ist die Mail, sein heutiger Text zählt; nur wenn die zurückgehaltene
+    // nicht zu löschen ist, geht sie statt einer zweiten hinaus)
+    if (own && (job || !(await this.dropHdr(own, 1)))) {
       own.setStringProperty("haloRecall", "");
       own.andFlags(~Ci.nsMsgMessageFlags.Queued >>> 0);
       return tag();

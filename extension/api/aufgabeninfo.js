@@ -1178,7 +1178,7 @@ function hookTaskInfo(win, restorers, solo = null) {
   // offen ist, zeichnet ein Abgleich derselben Aufgabe nichts neu (pending), sonst wäre
   // das Getippte weg; nachgeholt wird nach dem Ende der Eingabe
   let editing = null;
-  let closing = false; // (das eigene Fenster schließt gerade: keine Rückfrage mehr, nur dieses Vorkommen)
+  let closing = false; // (das eigene Fenster schließt oder halo.spaces wird abgeschaltet: keine Rückfrage mehr, nur dieses Vorkommen)
   let pending = false;
   const editOpen = () => {
     if (editing && !editing.alive()) {
@@ -2159,7 +2159,14 @@ function hookTaskInfo(win, restorers, solo = null) {
     if (!solo) {
       view.onSelect = orig;
     }
-    // (Update ohne Neustart mitten im Tippen: kein hängender Zustand)
+    // Abschalten oder Update ohne Neustart mitten im Tippen: offene Eingabe noch speichern, solange ihr Feld
+    // steht (ohne Rückfrage wie beim Schließen des Aufgabenfensters), danach kein hängender Zustand
+    closing = true;
+    try {
+      editOpen()?.flush();
+    } catch (e) {
+      log("task info flush error", e);
+    }
     editing = null;
     pending = false;
     titleCell?.removeEventListener("click", onTitle);

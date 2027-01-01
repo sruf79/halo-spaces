@@ -20769,6 +20769,63 @@ def calendar_checks(m, results):
         return ok, f"{res}"
     check("Aufgaben 4/5: „New List“ hellgrau direkt unter der letzten Liste (anlegen, Esc, eingeklappt), Kontextmenü und File → New List…, „New Task“ unter der letzten Karte, Sortieren über „…“", tasks_new_list_sort, results)
 
+    def tasks_new_in_view():
+        # „New Task“ in jeder Ansicht der Seitenleiste (Karten und Kanban): die neue Aufgabe steht danach in derselben
+        # Ansicht; in „Completed“ gibt es die Zeile nicht
+        res = m.js(CAL_CHECK_JS + r"""
+          await groesse(1500, 900, 600);
+          const c = testCalendar();
+          const vorher = w.getSelectedCalendar?.()?.id, liste = Services.prefs.getCharPref("extensions.mailcards.taskList", ""),
+            sicht = Services.prefs.getCharPref("extensions.mailcards.taskView", "");
+          const waehle = async id => { const li = await bis(() => d.querySelector(`#calendar-list > li[calendar-id="${id}"]`), "Liste in der Seitenleiste", 4000);
+            li.click(); await bis(() => w.getSelectedCalendar()?.id == id, "Liste gewählt", 4000); };
+          const out = {};
+          try {
+            Services.prefs.clearUserPref("extensions.mailcards.taskView");
+            tm.openTab("tasks", {}); await bis(() => d.querySelector("#mcTaskLists .mc-tl-row"), "Aufgaben-Ansichten", 6000); await ruhig(1000);
+            await waehle(c.id);
+            const tree = d.getElementById("calendar-task-tree"), cards = d.getElementById("mcTaskCards");
+            const taste = (el, key) => el.dispatchEvent(new w.KeyboardEvent("keydown", { key, bubbles: true }));
+            for (const view of ["list", "board"]) {
+              Services.prefs.setCharPref("extensions.mailcards.taskView", view);
+              await bis(() => d.documentElement.hasAttribute("mc-task-board") == (view == "board"), `Ansicht ${view}`, 4000);
+              for (const key of ["today", "scheduled", "all", "progress", "completed", "important", "archived"]) {
+                d.querySelector(`#mcTaskLists .mc-tl-row[data-list="${key}"]`).click();
+                await bis(() => String(tree.getAttribute("filterValue")).startsWith("mcTasks-" + key), "Ansicht " + key, 4000);
+                await ruhig(500);
+                const name = `${view} ${key}`;
+                if (key == "completed") {
+                  out[name] = await until(() => !cards.querySelector(".mc-tc-new"), 3000) ? "ohne Zeile" : "Zeile da";
+                  continue;
+                }
+                const row = await until(() => { const r = cards.querySelector(view == "board" ? ".mc-tb-col .mc-tc-new" : ":scope > .mc-tc-new"); return r?.getBoundingClientRect().width && r; }, 4000);
+                if (!row) { out[name] = "Zeile fehlt"; continue; }
+                row.dispatchEvent(new w.MouseEvent("mousedown", { bubbles: true, button: 0 }));
+                const input = await bis(() => cards.querySelector(".mc-tc-new input"), "Eingabefeld " + name, 3000);
+                const titel = `Halo Ansicht ${name}`;
+                input.value = titel; taste(input, "Enter");
+                out[name] = await until(() => [...cards.querySelectorAll(".mc-tc[data-index] .mc-tc-title")].some(x => x.textContent.includes(titel)), 5000) ? "sichtbar" : "verschwunden";
+                const offen = cards.querySelector(".mc-tc-new input"); if (offen) taste(offen, "Escape");
+                await bis(() => !cards.querySelector(".mc-tc-new input"), "Zeile zu " + name, 3000);
+              }
+            }
+          } finally {
+            for (const x of (await c.getItemsAsArray(Ci.calICalendar.ITEM_FILTER_ALL_ITEMS, 0, null, null)).filter(i => i.title?.startsWith("Halo Ansicht "))) await c.deleteItem(x);
+            for (const [pref, v] of [["extensions.mailcards.taskView", sicht], ["extensions.mailcards.taskList", liste]]) {
+              if (v) Services.prefs.setCharPref(pref, v); else Services.prefs.clearUserPref(pref);
+            }
+            if (vorher) await waehle(vorher).catch(() => {});
+            for (const t of [...tm.tabInfo].slice(1)) tm.closeTab(t);
+            await ruhig(600);
+          }
+          return out;""")
+        want = {f"{v} {k}": "ohne Zeile" if k == "completed" else "sichtbar" for v in ("list", "board")
+                for k in ("today", "scheduled", "all", "progress", "completed", "important", "archived")}
+        falsch = {k: res.get(k) for k, v in want.items() if res.get(k) != v}
+        return not falsch, f"falsch: {falsch}"
+    check("Aufgaben: „New Task“ legt in jeder Ansicht (Karten und Kanban) eine Aufgabe an, die dort stehen bleibt; "
+          "in „Completed“ fehlt die Zeile", tasks_new_in_view, results)
+
     def tasks_list_context():
         # Kontextmenü einer Liste im Bereich Aufgaben ohne Kalender-Befehle: kein Export, kein Veröffentlichen,
         # „Delete“ statt „Delete Calendar…“ (Rückfrage nennt die Termine des Kalenders), „Show List Info“ statt

@@ -155,6 +155,8 @@ function hookTaskCards(win, restorers) {
       : null;
     full = false;
     lastTerm = term;
+    // (in „Completed“ ohne Zeile „New Task“: eine neue Aufgabe wäre dort sofort verschwunden)
+    const withRow = Services.prefs.getCharPref("extensions.mailcards.taskList", "all") != "completed";
     let built = 0;
     const cards = tasks.map((task, i) => {
       let card = old?.get(task);
@@ -174,7 +176,7 @@ function hookTaskCards(win, restorers) {
     list.__mcBuilt = built; // (Zahl neu gebauter Karten des letzten Aufbaus, für die Prüfung)
     // (eine Zeile in Bearbeitung nicht umhängen – sie verlöre den Fokus)
     if (doc.documentElement.hasAttribute("mc-task-board")) {
-      renderBoard(tasks, cards);
+      renderBoard(tasks, cards, withRow);
     } else if (editing?.parentNode == list) {
       for (const child of [...list.children]) {
         if (child != editing) {
@@ -183,9 +185,6 @@ function hookTaskCards(win, restorers) {
       }
       editing.before(...cards);
     } else {
-      // (in „Completed“ ohne Zeile „New Task“: eine neue Aufgabe wäre dort sofort verschwunden)
-      const listKey = Services.prefs.getCharPref("extensions.mailcards.taskList", "all");
-      const withRow = listKey != "completed";
       // (stimmt die Reihenfolge schon, nichts umhängen; eine Zeile „New Task“ nach
       // beendeter Eingabe noch mit data-editing wird dagegen durch eine frische ersetzt)
       const now = [...list.children];
@@ -211,7 +210,7 @@ function hookTaskCards(win, restorers) {
   const BOARD_COLUMNS = [["todo", "Not Started"], ["doing", "In Progress"], ["done", "Completed"]];
   // (eine Regel für Spalten und Details: Status „in Arbeit“ zählt auch ohne Prozentwert)
   const stageOf = taskStage;
-  const renderBoard = (tasks, cards) => {
+  const renderBoard = (tasks, cards, withRow) => {
     const groups = BOARD_COLUMNS.map(() => []);
     cards.forEach((card, i) => groups[stageOf(tasks[i])].push(card));
     let cols = [...list.children].filter(c => c.classList.contains("mc-tb-col"));
@@ -238,7 +237,7 @@ function hookTaskCards(win, restorers) {
         }
         editing.before(...groups[k]);
       } else {
-        body.replaceChildren(...groups[k], ...(k == 0 ? [newTaskRow()] : []));
+        body.replaceChildren(...groups[k], ...(k == 0 && withRow ? [newTaskRow()] : []));
       }
     });
   };

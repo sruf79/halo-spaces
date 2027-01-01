@@ -1,6 +1,7 @@
 // Scrollleiste bleibt nur mit der Systemwahl „immer anzeigen“ stehen (Mac, Windows, Linux)
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import vm from "node:vm";
 import { lade } from "./lader.mjs";
 
@@ -57,4 +58,53 @@ test("Scrollleiste: Linux ohne die Einstellung (älteres GTK), ohne Anzeige oder
   assert.deepEqual(gtkAttrappe({ value: false, settings: false }), { wahl: null, offen: 0, gelesen: [] });
   assert.deepEqual(gtkAttrappe({ value: false, fehlt: "libgtk-3.so.0" }), { wahl: null, offen: 0, gelesen: [] });
   assert.deepEqual(gtkAttrappe({ value: false, fehlt: "libgobject-2.0.so.0" }), { wahl: null, offen: 0, gelesen: [] });
+});
+
+// Der Abschnitt aus EnhancerOberflaeche, der das Stilblatt der stehenden Leiste setzt, unverändert herausgeschnitten:
+// Linux meldet keinen Wechsel der Einstellung, dort liest das Aktivieren eines Hauptfensters neu
+function leistenLauf(os, wahl) {
+  const quelle = readFileSync(new URL("../../extension/api/oberflaeche.js", import.meta.url), "utf8");
+  const a = quelle.indexOf("const immer = Services.io.newURI("), b = quelle.indexOf("// Textmails in der Systemschrift", a);
+  assert.ok(a > 0 && b > a, "Abschnitt der stehenden Leiste nicht gefunden");
+  const { context } = lade({ os });
+  const s = { wahl, blatt: false, fenster: null, themen: new Set(), restorers: [] };
+  const sss = { AGENT_SHEET: 0, sheetRegistered: () => s.blatt, loadAndRegisterSheet: () => { s.blatt = true; }, unregisterSheet: () => { s.blatt = false; } };
+  Object.assign(context.Services.obs, { addObserver: (o, t) => s.themen.add(t), removeObserver: (o, t) => s.themen.delete(t) });
+  context.ExtensionSupport = { registerWindowListener: (id, h) => { s.fenster = h; }, unregisterWindowListener: () => { s.fenster = null; } };
+  vm.runInContext("Rollbalken", context).einstellung = () => s.wahl;
+  vm.runInContext(`(function (sss) { ${quelle.slice(a, b)} })`, context).call({ restorers: s.restorers }, sss);
+  return s;
+}
+const hauptfenster = () => {
+  const hoerer = new Set();
+  return { hoerer, addEventListener: (t, fn) => hoerer.add(fn), removeEventListener: (t, fn) => hoerer.delete(fn), aktiv: () => hoerer.forEach(fn => fn()) };
+};
+
+test("Scrollleiste: unter Linux folgt die stehende Leiste der Einstellung, sobald ein Hauptfenster nach vorn kommt", () => {
+  const s = leistenLauf("Linux", null), w = hauptfenster(), zu = hauptfenster();
+  assert.equal(s.blatt, false);
+  s.fenster.onLoadWindow(w);
+  s.fenster.onLoadWindow(zu);
+  s.wahl = "Always";
+  w.aktiv();
+  assert.equal(s.blatt, true);
+  w.aktiv();
+  assert.equal(s.blatt, true);
+  s.wahl = null;
+  w.aktiv();
+  assert.equal(s.blatt, false);
+  s.fenster.onUnloadWindow(zu);
+  assert.equal(zu.hoerer.size, 0);
+  // Abschalten: Stilblatt weg, kein Hörer bleibt an offenen Fenstern
+  s.wahl = "Always";
+  w.aktiv();
+  s.restorers.forEach(fn => fn());
+  assert.deepEqual([s.blatt, w.hoerer.size, s.fenster, s.themen.size], [false, 0, null, 0]);
+});
+
+test("Scrollleiste: am Mac und unter Windows kein Hörer je Fenster, die Wahl gilt gleich beim Start", () => {
+  for (const os of ["Darwin", "WINNT"]) {
+    const s = leistenLauf(os, "Always");
+    assert.deepEqual([s.blatt, s.fenster], [true, null], os);
+  }
 });

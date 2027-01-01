@@ -2,7 +2,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { kalender, schnellfenster } from "./schnellfenster-attrappe.mjs";
-import { bekannterFehler } from "./bekannt.mjs";
 
 const merke = q => {
   const notizen = [];
@@ -10,7 +9,7 @@ const merke = q => {
   return notizen;
 };
 
-bekannterFehler("Schnellfenster: Kalender bei offenem Fenster entfernt – Hinweis, „Edit“ bringt alle Eingaben zurück", async () => {
+test("Schnellfenster: Kalender bei offenem Fenster entfernt – Hinweis, „Edit“ bringt alle Eingaben zurück", async () => {
   const liste = [kalender("Privat"), kalender("Arbeit")];
   const q = schnellfenster({ kalenderliste: liste }).oeffne().titel("Essen").wahl("calendar", "Arbeit");
   const notizen = merke(q);
@@ -27,7 +26,7 @@ bekannterFehler("Schnellfenster: Kalender bei offenem Fenster entfernt – Hinwe
   assert.equal(i.calendar.id, "Privat");
 });
 
-bekannterFehler("Schnellfenster: kein Kalender zum Schreiben – Hinweis statt stillem Verwerfen, ohne Eingabe keiner", async () => {
+test("Schnellfenster: kein Kalender zum Schreiben – Hinweis statt stillem Verwerfen, ohne Eingabe keiner", async () => {
   const q = schnellfenster({ kalenderliste: [kalender("Abo", { readOnly: true })] }).oeffne();
   const notizen = merke(q);
   assert.equal(await q.schliesse(), null);
@@ -35,6 +34,19 @@ bekannterFehler("Schnellfenster: kein Kalender zum Schreiben – Hinweis statt s
   q.oeffne().titel("Essen");
   assert.equal(await q.schliesse(), null);
   assert.deepEqual(notizen.map(n => n.titel), ["Essen"]);
+});
+
+test("Schnellfenster: scheitert schon das Zusammenstellen, kommt die Eingabe zurück", async () => {
+  const q = schnellfenster().oeffne().titel("Essen").wahl("repeat", "WEEKLY");
+  const notizen = merke(q);
+  const regel = q.cal.createRecurrenceRule;
+  q.cal.createRecurrenceRule = () => { throw new Error("kaputt"); };
+  assert.equal(await q.schliesse(), null);
+  assert.deepEqual(notizen.map(n => n.titel), ["Essen"]);
+  assert.equal(q.panel.state, "open");
+  assert.equal(q.f.repeat.value, "WEEKLY");
+  q.cal.createRecurrenceRule = regel;
+  assert.equal((await q.schliesse()).title, "Essen");
 });
 
 test("Schnellfenster: „Delete“ verwirft auch ohne Kalender ohne Hinweis", async () => {

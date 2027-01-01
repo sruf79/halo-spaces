@@ -64,7 +64,7 @@ function liste(faeden, { offen = [], antwort = true } = {}) {
   const win = { commandController: { _callbackCommands: table }, gDBView: view, threadTree: tree, gFolder: { isSpecialFolder: () => false } };
   const ich = Object.assign(Object.create(l.CardEnhancer.prototype), { addWinRestorer() {} });
   ich.hookCollapsedCommands(win);
-  return { st, table, view, tree, ich, waehle: (...x) => (gewaehlt = x), gewaehlt: () => tree.selectedIndices, offen: () => f.map(t => t.offen) };
+  return { st, table, view, tree, ich, context: { isDuplicateAt: l.isDuplicateAt }, waehle: (...x) => (gewaehlt = x), gewaehlt: () => tree.selectedIndices, offen: () => f.map(t => t.offen) };
 }
 
 // drei Unterhaltungen: mit Kopie aus „Archiv“, einzelne Mail, ohne Kopie; darunter eine nicht gewählte Mail
@@ -115,11 +115,24 @@ test("Ausgeblendet wird nur eine einzelne Kopie direkt hinter der Unterhaltung m
   assert.deepEqual([0, 1, 2].map(i => l.ich.isDuplicateIndex(l.view, i)), [false, true, false]);
 });
 
-// Älteste oben: die einzelne Kopie steht vor der Unterhaltung, an die Thunderbird die Antwort gehängt hat. Deren erste Zeile
-// gilt als Kopie und wird ausgeblendet; zugeklappt ist damit auch die Antwort nicht mehr zu sehen
-bekannterFehler("Liste: zugeklappte Unterhaltung mit eigener Antwort bleibt sichtbar, auch wenn davor eine Kopie ihrer ersten Mail steht", () => {
-  const l = liste([["Archiv/a"], ["Ein/a", "Ein/antwort"], ["Ein/c"]]);
-  assert.equal(l.ich.isDuplicateIndex(l.view, 1), false);
+// Älteste oben: die einzelne Kopie steht vor der Unterhaltung, an die Thunderbird die Antwort gehängt hat. Gälte deren
+// erste Zeile als Kopie, wäre zugeklappt auch die Antwort nicht mehr zu sehen
+test("Liste: zugeklappte Unterhaltung mit eigener Antwort bleibt sichtbar, auch wenn davor eine Kopie ihrer ersten Mail steht", () => {
+  for (const offen of [[], [1]]) {
+    const l = liste([["Archiv/a"], ["Ein/a", "Ein/antwort"], ["Ein/c"]], { offen });
+    assert.equal(l.ich.isDuplicateIndex(l.view, 1), false);
+    assert.equal(l.context.isDuplicateAt(l.view, 1, null), false, "ohne Merkliste");
+  }
+});
+
+test("Liste: Unterhaltung, deren Mails alle schon in der davor stehen, bleibt ausgeblendet", () => {
+  for (const davor of [["Archiv/a", "Archiv/b"], ["Archiv/a", "Archiv/b", "Archiv/c"]]) {
+    const l = liste([davor, ["Ein/a", "Ein/b"]]);
+    assert.equal(l.ich.isDuplicateIndex(l.view, 1), true);
+    assert.equal(l.context.isDuplicateAt(l.view, 1, null), true, "ohne Merkliste");
+  }
+  const l = liste([["Archiv/a"], ["Ein/a", "Ein/a"]]);
+  assert.equal(l.ich.isDuplicateIndex(l.view, 1), true);
 });
 
 // ---- Löschen-Knopf in der Kapsel einer Konversationskarte ----

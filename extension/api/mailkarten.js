@@ -101,6 +101,25 @@ function conversationSegment(view, i, m) {
   return seg;
 }
 
+// Hat die Unterhaltung mit Anfang an Zeile index eigene Mails, die in der Unterhaltung an Zeile before fehlen? Dann ist
+// ihr Anfang keine bloße Kopie: ausgeblendet wären zugeklappt auch die Antworten weg. Gilt auf- wie zugeklappt, sonst
+// verschwände die Karte beim Aufklappen
+function hasOwnReplies(view, index, before) {
+  try {
+    if (!view.isContainer(index)) {
+      return false;
+    }
+    const ids = i => {
+      const thread = view.getThreadContainingIndex(i);
+      return Array.from({ length: thread.numChildren }, (_, n) => thread.getChildHdrAt(n)?.messageId || "");
+    };
+    const known = new Set(ids(before));
+    return ids(index).some(id => !id || !known.has(id));
+  } catch {
+    return false; // gewollt: Unterhaltung nicht lesbar, dann zählt nur die Message-ID
+  }
+}
+
 // Doppelte ohne Merkliste: in der Konversation rückwärts bis zu ihrem Anfang
 // (Ebene 0); eine eigenständige Kopie (Ebene 0) mit dem Anfang der vorigen
 // Konversation vergleichen (gleiches Datum, steht direkt davor) – höchstens
@@ -113,7 +132,7 @@ function duplicateScan(view, index, top, id) {
       }
       const root = !view.getLevel(i);
       if ((!top || root) && view.getMsgHdrAt(i)?.messageId == id) {
-        return true;
+        return !(top && hasOwnReplies(view, index, i));
       }
       if (root) {
         return false;
@@ -160,7 +179,7 @@ function isDuplicateAt(view, index, memo) {
       }
     }
     if (top) {
-      return seg.root >= 0 && index - seg.root <= 500 && seg.ids[0] == id;
+      return seg.root >= 0 && index - seg.root <= 500 && seg.ids[0] == id && !hasOwnReplies(view, index, seg.root);
     }
     // letzte frühere Zeile mit derselben Message-ID, höchstens 500 Zeilen zurück
     const earlier = s => {

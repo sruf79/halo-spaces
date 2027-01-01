@@ -13,13 +13,18 @@ const ZEILE = 20;
 // auf der Seite umschaltbar
 function seite(konten, { voll = false } = {}) {
   const { context } = lade();
-  const s = { voll, gespeichert: [], hinweise: [], takte: new Map(), editor: null };
+  const s = { voll, gespeichert: [], hinweise: [], takte: new Map(), editor: null, abstuerze: 0, beimFragen: null };
   const listen = Object.entries(konten).map(([prettyName, namen]) => {
     const filter = [...namen].map(filterName => ({ filterName, enabled: true, unparseable: false }));
     const folge = () => filter.map(f => f.filterName).join("");
-    return { server: { prettyName }, folge, list: {
+    return { server: { prettyName }, folge, filter, list: {
       get filterCount() { return filter.length; }, getFilterAt: i => filter[i],
-      removeFilter: f => filter.splice(filter.indexOf(f), 1), insertFilterAt: (i, f) => filter.splice(i, 0, f),
+      // wie nsMsgFilterList: eine fremde Regel entfernen tut nichts; die Stelle ist uint32, hinter dem Ende stürzt Thunderbird ab
+      removeFilter: f => { if (filter.includes(f)) filter.splice(filter.indexOf(f), 1); },
+      insertFilterAt(i, f) {
+        if (i >>> 0 > filter.length) s.abstuerze++;
+        else filter.splice(i, 0, f);
+      },
       saveToDefaultFile() {
         if (s.voll) throw new Error("NS_ERROR_FILE_NO_DEVICE_SPACE");
         s.gespeichert.push(`${prettyName} ${folge()}`);
@@ -28,7 +33,7 @@ function seite(konten, { voll = false } = {}) {
   });
   context.__listen = listen;
   vm.runInContext("ruleLists = () => __listen", context);
-  context.Services.prompt.confirmEx = () => 0;
+  context.Services.prompt.confirmEx = () => (s.beimFragen?.(listen), 0);
   context.Services.prompt.alert = (...a) => s.hinweise.push(a.at(-1));
   context.Services.wm.getMostRecentWindow = () => ({ openDialog: (_u, _n, _f, args) => s.editor(args) });
   let nr = 0;
@@ -159,6 +164,15 @@ test("Regeln, Einschalten: scheitert das Speichern, bleibt die Regel ausgeschalt
   s.voll = true;
   s.haken("A", true);
   assert.deepEqual([s.zeigt(), s.gilt(), s.hinweise.length], ["A-B", "A-B", 1]);
+});
+
+// Während der Rückfrage kann die Regel anderswo verschwinden (Thunderbirds Fenster „Nachrichtenfilter“, neu geladene Liste)
+test("Regeln, Entfernen: ist die Regel schon weg und scheitert das Speichern, wird sie nicht an Stelle -1 eingesetzt", () => {
+  const s = seite({ Arbeit: "ABC" }, { voll: true });
+  s.beimFragen = ([l]) => l.filter.splice(1, 1);
+  s.waehle("B");
+  s.klick("mcRuleRemove");
+  assert.deepEqual([s.abstuerze, s.zeigt(), s.gilt(), s.gewaehlt(), s.hinweise.length], [0, "AC", "AC", "", 1]);
 });
 
 // Anlegen und Bearbeiten: Der Editor hat die Regel schon eingetragen, sie gilt bis zum Beenden. Die Eingaben bleiben,

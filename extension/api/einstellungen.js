@@ -632,7 +632,7 @@ function buildRulesPane(cw, box) {
       const saved = save(l);
       if (saved) {
         selected = null;
-      } else {
+      } else if (at >= 0) { // sonst war die Regel schon weg, und Stelle -1 läge weit hinter dem Ende (Absturz)
         l.insertFilterAt(at, filter);
       }
       fill();

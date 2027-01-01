@@ -8059,7 +8059,7 @@ ul.toolbar-target:not(#unifiedToolbarContent) > li:not([item-id="search-bar"], [
   min-block-size: 38px !important;
   block-size: 38px !important;
   margin: 0 !important;
-  padding: 0 11px !important;
+  padding: 0 9px !important;
   border: none !important;
   border-radius: var(--mt-radius-capsule, 999px) !important;
   background: transparent !important;
@@ -8070,8 +8070,8 @@ ul.toolbar-target:not(#unifiedToolbarContent) > li:not([item-id="search-bar"], [
 }
 
 ul.toolbar-target:not(#unifiedToolbarContent) > li:not([item-id="search-bar"], [item-id="spacer"]) button .button-icon {
-  inline-size: 20px !important;
-  block-size: 20px !important;
+  inline-size: 22px !important;
+  block-size: 22px !important;
 }
 
 /* jede Kapsel plastisch wie in der Leiste; einzeln stehende Knöpfe (Ordner,
@@ -8240,8 +8240,8 @@ search-bar.palette-search {
   color: var(--mt-text-secondary) !important;
 }
 
-/* Auswahl: runde Symbolknöpfe (40 px, grau mit Lichtkante) mit Namen
-   darunter, ohne Kacheln */
+/* Auswahl: runde Symbolknöpfe (38 px, grau mit Lichtkante, Symbol 22 px wie
+   in der Leiste) mit Namen darunter, ohne Kacheln */
 ul[is="customization-palette"] {
   margin: 0 !important;
   gap: 6px 4px !important;
@@ -8266,9 +8266,9 @@ ul[is="customization-palette"] .preview {
 
 ul[is="customization-palette"] .preview-icon {
   box-sizing: content-box !important;
-  inline-size: 18px !important;
-  block-size: 18px !important;
-  padding: 11px !important;
+  inline-size: 22px !important;
+  block-size: 22px !important;
+  padding: 8px !important;
   border-radius: 50% !important;
   background-color: var(--mt-control) !important;
   box-shadow: var(--mt-btn-lite-shadow, none) !important;

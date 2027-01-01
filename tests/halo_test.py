@@ -12873,12 +12873,14 @@ def folder_checks(m, results):
         # Werkzeugleiste anpassen im halo-Design (Variante A des Designers, Freigabe 15.11.2026 „ich folge deinen empfehlungen“):
         # Panel in Sheet-Farbe (Radius 18) auf ruhigem Grund, Titel 13 px halbfett mittig; Spaces als Ansichtswahl (graue Spur,
         # gewähltes Segment hell, kein Strich); Vorschauleiste mit den echten Kapseln (38 px, plastisch, ohne Lücke, Trennstrich
-        # 1 px), Platzhalter als gestrichelte Pille mit Namen, Suchfelder mit Lupe links; Auswahl als runde Symbolknöpfe (40 px)
-        # ohne Kachel, Überschriften 13 px halbfett grau; Fußzeile vollständig in 30-px-Kapseln, Save gesperrt grau und flach,
+        # 1 px), Platzhalter als gestrichelte Pille mit Namen, Suchfelder mit Lupe links; Auswahl als runde Symbolknöpfe (38 px,
+        # Symbol wie in der Leiste 22 px, Ww64M) ohne Kachel, Überschriften 13 px halbfett grau; Fußzeile vollständig in 30-px-Kapseln, Save gesperrt grau und flach,
         # nach der ersten Änderung Hauptknopf in der Systemfarbe; schmales Fenster ohne abgeschnittenen Knopf
         res = m.js(FOLDER_JS + r"""
           await toMail();
           w.resizeTo(1500, 900); await ruhig(400);
+          // (Symbolbreite in der echten Leiste, vor dem Öffnen gemessen)
+          const leisteSymbol = parseFloat(csOf(d.querySelector('#unifiedToolbarContent > li[item-id="write-message"] .button-icon')).width);
           d.querySelector("unified-toolbar").showCustomization();
           const out = { on: !!await until(() => d.documentElement.classList.contains("customizingUnifiedToolbar")) };
           const px = v => Math.round(parseFloat(v) * 10) / 10;
@@ -12923,6 +12925,8 @@ def folder_checks(m, results):
             const it = sr.querySelector('.space-specific-palette > li[item-id="reply-to-list"]'), ic = it.querySelector(".preview-icon");
             out.auswahl = [csOf(it).backgroundColor, box(ic)[2], box(ic)[3], csOf(ic).borderTopLeftRadius, csOf(ic).backgroundColor != "rgba(0, 0, 0, 0)",
               it.querySelector(".preview-label").getBoundingClientRect().top >= ic.getBoundingClientRect().bottom];
+            // Symbol überall gleich groß: Leiste, Vorschauzeile, Auswahl
+            out.symbole = [leisteSymbol, parseFloat(csOf(knopf("write-message").querySelector(".button-icon")).width), parseFloat(csOf(ic).width)];
             const h2 = sr.querySelector(".space-specific-title");
             out.ueberschrift = [px(csOf(h2).fontSize), csOf(h2).fontWeight, csOf(h2).color, colorOf(d, "var(--mt-text-secondary)")];
             // Fußzeile: alle Knöpfe da (G2), Kapseln 30 px, „Change Appearance…“ grau statt Link, Save gesperrt grau und flach;
@@ -12979,7 +12983,8 @@ def folder_checks(m, results):
         if ph[:2] != ["dashed", True] or ph[2] != 30 or ph[3] != "none" or not ph[4]: bad.append("platzhalter")
         if res.get("lupe") != [True, True, True]: bad.append("lupe")
         a = res.get("auswahl") or []
-        if a != ["rgba(0, 0, 0, 0)", 40, 40, "50%", True, True]: bad.append("auswahl")
+        if a != ["rgba(0, 0, 0, 0)", 38, 38, "50%", True, True]: bad.append("auswahl")
+        if res.get("symbole") != [22, 22, 22]: bad.append("symbole")
         u = res.get("ueberschrift") or [0, "", "", ""]
         if u[0] != 13 or u[1] != "600" or not same_color(u[2], u[3]): bad.append("ueberschrift")
         fu = res.get("fuss") or []

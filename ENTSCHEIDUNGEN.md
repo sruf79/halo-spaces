@@ -777,3 +777,8 @@ Herkunft: Maintainer 14.12.2026 ca. 11:2x, über den director, Doku-Prüfung 14.
 ## 1.1.2027: Wechsel der Schleife auch nach 23:05
 
 - (Maintainer 1.1.2027, ca. 22:30, direkt in neon): „Der Wechsel darf heute auf Wort des directors auch nach 23:05 stattfinden, spätestens um 23:45. Sonst gilt alles wie gesagt.“
+
+## 1.1.2027: Mac und Windows gleichzeitig ist fest
+
+- (Maintainer 1.1.2027, ca. 22:05, Fenster director; vom director übermittelt): „ja ich bin mit allem einverstanden“, auf Punkt 1 des directors; Bedingung (grüner Windows-Lauf 53196329955) erfüllt. Vorgelegte Sätze: „Mac und Windows gleichzeitig gilt ab heute als fest. Solange daneben Agenten bauen, bleibt es auf Probe mit der Rückfallregel, bis eine Runde mit sechs Agenten sauber ist.“
+  Dazu vorgelegt: Das Rot vom Abend des 1.1. gilt bei grünem Lauf nicht als Auslöser der Rückfallregel vom 19.12., für künftige Runden bleibt sie bestehen.

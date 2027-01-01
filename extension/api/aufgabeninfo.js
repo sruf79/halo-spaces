@@ -667,17 +667,26 @@ const NOTE_DRAFTS = new Map();
 const NOTE_VIEWS = new Set();
 const noteOf = item => JSON.stringify([item.descriptionText || "", item.descriptionHTML || ""]);
 
+// Markup einer Notiz als Elemente, mit Thunderbirds Filter bereinigt (kein Skript, keine Ereignisse, keine Formulare), aber
+// anders als in seiner Anzeige samt Bildern und Stilen. Das Dokument dazu ruht: darin lädt auch kein Bild
+function parseNote(html, ndoc) {
+  const utils = Cc["@mozilla.org/parserutils;1"].getService(Ci.nsIParserUtils);
+  const box = ndoc.implementation.createHTMLDocument("").createElement("div");
+  box.append(utils.parseFragment(html, utils.SanitizerDropForms | utils.SanitizerAllowStyle, false, Services.io.newURI(ndoc.baseURI), box));
+  return box;
+}
+
 // Thunderbirds Anzeige wirft Bilder aus der Notiz (textToHtmlDocumentFragment, SanitizerDropMedia); wer dann ein Wort
 // ändert, speicherte sie ohne ihre Bilder. Deshalb hier dieselbe bereinigte Notiz samt Bildern: eingebettete (data:) sind
 // zu sehen, die Adresse aller anderen wartet in data-mc-src (nichts lädt aus dem Netz), setNote() schreibt sie zurück.
 // Übernommen werden nur die Merkmale unten, nie das fremde Element selbst (das Dokument hat Rechte der Erweiterung).
 // null: die Notiz hat kein Bild, Thunderbirds Anzeige stimmt
-function noteWithImages(win, cal, item, ndoc) {
+function noteWithImages(cal, item, ndoc) {
   const html = item.descriptionHTML || "";
   if (!/<img\b/i.test(html)) {
     return null;
   }
-  const source = new win.DOMParser().parseFromString(html, "text/html");
+  const source = parseNote(html, ndoc);
   const imgs = [...source.querySelectorAll("img")];
   // (Platzhalter aus privaten Zeichen: sie überstehen das Bereinigen als Text)
   imgs.forEach((img, i) => {
@@ -704,7 +713,7 @@ function noteWithImages(win, cal, item, ndoc) {
       }
     }
   };
-  const shown = cal.view.textToHtmlDocumentFragment("", ndoc, source.body.innerHTML);
+  const shown = cal.view.textToHtmlDocumentFragment("", ndoc, source.innerHTML);
   place(shown);
   return shown;
 }
@@ -2086,7 +2095,7 @@ function hookTaskInfo(win, restorers, solo = null) {
   const showImages = () => {
     const item = tree.currentTask, ndoc = frame.contentDocument;
     try {
-      const shown = item && ndoc?.body && ndoc.designMode != "on" ? noteWithImages(win, cal, item, ndoc) : null;
+      const shown = item && ndoc?.body && ndoc.designMode != "on" ? noteWithImages(cal, item, ndoc) : null;
       if (shown) {
         hookNoteLinks(shown, ndoc);
         ndoc.body.replaceChildren(shown);
@@ -2108,10 +2117,8 @@ function hookTaskInfo(win, restorers, solo = null) {
       NOTE_DRAFTS.delete(item.hashId); // doch angekommen
       return;
     }
-    // (nicht über Thunderbirds textToHtmlDocumentFragment: das wirft Bilder und Stile hinaus. Das Markup stammt aus der
-    // Notiz selbst, wo es schon bereinigt war)
-    const typed = new win.DOMParser().parseFromString(draft.inner, "text/html");
-    ndoc.body.replaceChildren(...[...typed.body.childNodes].map(n => ndoc.importNode(n, true)));
+    // (nicht über Thunderbirds textToHtmlDocumentFragment: das wirft Bilder und Stile hinaus)
+    ndoc.body.replaceChildren(...[...parseNote(draft.inner, ndoc).childNodes].map(n => ndoc.importNode(n, true)));
     draft.shown = ndoc.body.innerHTML;
     if (!editOpen()) {
       onNoteClick(null, true);

@@ -40,7 +40,7 @@ class Zeit {
 }
 const text = dt => (dt ? String(dt) : null);
 
-// Markup als kleiner Baum (Elemente mit "…"-Attributen und Text) und zurück, für DOMParser und Thunderbirds Anzeige
+// Markup als kleiner Baum (Elemente mit "…"-Attributen und Text) und zurück, für Thunderbirds Filter und Anzeige
 const baue = html => {
   const doc = fenster().document, wurzel = el(doc, "body");
   let hier = wurzel;
@@ -149,13 +149,20 @@ function details(gewaehlt, { solo = false, antwort = 1, context = lade().context
   const win = (r.win = fenster({ getComputedStyle: () => ({ boxSizing: "content-box" }), requestAnimationFrame: () => 0 }));
   const doc = win.document;
   doc.hasFocus = () => true;
-  win.DOMParser = class { parseFromString(h) { const body = baue(h); return { body, querySelectorAll: s => body.querySelectorAll(s) }; } };
+  // (Thunderbirds Filter mit Bildern und Stilen: nur Ereignisse fallen weg; das Ergebnis ist die Knotenliste)
+  context.Cc = { "@mozilla.org/parserutils;1": { getService: () => ({ SanitizerDropForms: 16, SanitizerAllowStyle: 2, SanitizerDropMedia: 32,
+    parseFragment: (h, flags, xml, uri, im) => {
+      assert.equal(flags, 18, "ohne Formulare, mit Stilen, Bilder bleiben");
+      assert.equal(im.ruht, true, "nur im ruhenden Dokument, sonst lädt ein fremdes Bild");
+      return [...baue(h.replace(/ on\w+="[^"]*"/g, "")).childNodes];
+    } }) } };
   const xul = doc.createXULElement;
   doc.createXULElement = name => Object.assign(xul(name), { openPopup() {}, hidePopup() {} });
   const html = doc.createElementNS;
   doc.createElementNS = (ns, name) => Object.assign(html(ns, name), { select() {} });
   const frame = el(doc, "iframe#calendar-task-details-description");
-  const ndoc = (r.ndoc = Object.assign(fenster().document, { designMode: "off", importNode: h => h, execCommand() {}, queryCommandState: () => false,
+  const ndoc = (r.ndoc = Object.assign(fenster().document, { designMode: "off", importNode: h => h, baseURI: "about:blank",
+    implementation: { createHTMLDocument: () => ({ createElement: () => { const box = baue(""), dazu = box.append; return Object.assign(box, { ruht: true, append: liste => dazu.call(box, ...liste) }); } }) }, execCommand() {}, queryCommandState: () => false,
     createRange: () => ({ selectNodeContents() {}, getBoundingClientRect: () => ({ height: 20 }) }) }));
   // (der Rahmen kennt Text und Markup nur als Zeichenkette; Formatierung: Selektor gegen die Elementnamen darin)
   let inhalt = "";
@@ -561,6 +568,16 @@ test("Notiz: aus einer fremden Notiz lädt kein Bild aus dem Netz und läuft kei
   d.win.weiter(0);
   await ruhe();
   assert.equal(d.frisch().notiz.html, "<b>3</b><img src=\"https://x.test/a.png\" alt=\"Milch\"><img src=\"data:image/png;base64,AA\">");
+});
+
+test("Notiz: nach gescheitertem Speichern steht Eingefügtes mit Bild und Stil wieder da, aber ohne Ereignisse", async () => {
+  const d = details(kalender().lege({ notiz: { text: "2 Liter", html: null } }));
+  d.lehnt = true;
+  d.notiz("<b style=\"color: red\">3</b><img src=\"data:image/png;base64,AA\" onerror=\"x()\">");
+  d.verlasseNotiz();
+  d.win.weiter(0);
+  await ruhe();
+  assert.equal(d.ndoc.body.innerHTML, "<b style=\"color: red\">3</b><img src=\"data:image/png;base64,AA\">");
 });
 
 test("Notiz: wird die Liste beim Tippen schreibgeschützt, bleibt das Getippte stehen und wird gespeichert, sobald es wieder geht", async () => {

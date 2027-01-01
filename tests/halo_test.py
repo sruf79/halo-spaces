@@ -23106,6 +23106,10 @@ def server_checks(m, results):
               await ruhig(600);
               await probe("unterpunkt", pd?.querySelector(".mc-subcat:not([current])"));
               await toMail();
+              // Einstellungen schließen: mit eingebetteten Kontoeinstellungen führt MsgAccountManager dorthin
+              // zurück, gemessen wird aber der eigene Konten-Tab
+              for (const t of [...tm.tabInfo].slice(1)) tm.closeTab(t);
+              await ruhig(500);
               w.MsgAccountManager(null);
               const amf = () => [tm.currentTabInfo.browser?.contentDocument].filter(Boolean)[0];
               const konto = await until(() => [...(amf()?.querySelectorAll("#accounttree li:not(.selected) > .container") || [])].find(c => c.getBoundingClientRect().height), 8000);
@@ -28032,7 +28036,8 @@ def run_checks(m, version, profile, results):
           // Mit „Local Folders“ ohne Posteingang wählt Thunderbird dessen Kontozeile (Kontoübersicht, ohne Liste und
           // Mail); die Sammelordner kommen erst jetzt dazu und ändern die Auswahl nicht. Die folgenden Prüfungen
           // brauchen die Mailansicht wie im Alltag: „All Inboxes“ wählen
-          const alle = tree.querySelector(':scope > li[data-mode="smart"] > ul > li[data-folder-type="inbox"]');
+          // (die Zeile entsteht unter Linux erst nach der Kontozeile: auf sie warten)
+          const alle = await until(() => tree.querySelector(':scope > li[data-mode="smart"] > ul > li[data-folder-type="inbox"]'), 8000);
           if (alle?.uri) { a3.displayFolder(alle.uri); await bis(() => a3.gFolder?.URI == alle.uri, "All Inboxes gewählt", 3000); await ruhig(500); }
           out.selected = !!alle?.uri && a3.gFolder?.URI == alle.uri && a3.document.getElementById("threadPane").getBoundingClientRect().width > 0;
           try { root.propagateDelete(lang, true); } catch {} // gewollt: Aufräumen

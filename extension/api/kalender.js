@@ -2731,6 +2731,22 @@ const AlarmAlerts = {
     }
     return besteht ? info.getOccurrenceFor(rid) || null : null;
   },
+  // Klick auf die Mitteilung: den Termin öffnen, wie er jetzt im Kalender steht. Der gemeldete Stand ist schon durch
+  // „erledigt“ überholt: aus ihm bearbeitet, lehnte ein lokaler Kalender das Sichern ab, ein Serverkalender verlor
+  // Neueres. Inzwischen gelöscht: nur das Fenster nach vorn
+  openCurrent(cal, item) {
+    const show = it => {
+      const w = cal.window.getCalendarWindow();
+      it ? w?.openEventDialogForViewing(it) : w?.focus();
+    };
+    if (!item.calendar?.getItem) {
+      return show(item);
+    }
+    return this.current(item.calendar, item).catch(e => {
+      log("alarm open current error", String(e).slice(0, 120));
+      return item;
+    }).then(show);
+  },
   // eigener Zeitgeber abgelaufen: nur melden, wenn Thunderbird es nicht selbst getan hat und den Termin samt
   // dieser Erinnerung noch gibt (gelöscht, abgesagt, Kalender aus oder Erinnerung geändert: nichts)
   async fire(key, item, alarm) {
@@ -2995,7 +3011,7 @@ const AlarmAlerts = {
         text: this.text(cal, item),
         textClickable: true,
       };
-      const open = () => cal.window.getCalendarWindow()?.openEventDialogForViewing(item);
+      const open = () => this.openCurrent(cal, item);
       // wie Thunderbird selbst (ab 159 mit Rückrufen; ältere Versionen über observe)
       try {
         if (typeof notice.initWithObject == "function" && typeof alerts.showAlertWithCallbacks == "function") {

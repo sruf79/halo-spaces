@@ -24135,7 +24135,70 @@ def server_checks(m, results):
             return ok, f"{res}"
         check("Ordnerliste: „Favourites“ einklappbar wie die Konten (Pfeil an derselben Stelle rechts, Zustand gemerkt), in „Kompakt“ Titel bei 56 und Kontopunkt bei 30 mit 8 px Luft über dem Titel", favourites_collapse, results)
 
-        def warn_triangle():
+        # Warndreieck in zwei Runden: „Alle Ordner“ aus (["smart"]: Konto unter All Inboxes sichtbar, Kontoüberschrift im
+        # Abschnitt der Favoriten) und an (["smart", "all"]: Kontoüberschrift unter „Alle Ordner“, die Unterzeilen von All
+        # Inboxes sind verborgen, All Inboxes/All Sent nicht aufklappbar)
+        WARN_HILFEN = r"""
+          const ordnerTeile = async () => { const a3 = await toMail(), ad = a3.document, tree = ad.getElementById("folderTree");
+            return { a3, ad, tree, fp: a3.folderPane, split: ad.getElementById("folderPaneSplitter"),
+                     sammel: () => tree.querySelector(':scope > li[data-mode="smart"] > ul > li[data-folder-type="inbox"]'),
+                     verborgen: () => !!tree.selectedRow?.parentElement?.closest("li[data-mc-noexpand]") }; };
+          const ordnerAnsicht = async alle => {
+            const { a3, tree, fp, sammel, verborgen } = await ordnerTeile();
+            w.__mcAnsicht = { modi: fp.activeModes, zuvor: a3.gFolder?.URI };
+            // (Auswahl zuerst auf die Sammelzeile: sie steht in beiden Ansichten)
+            if (sammel()) tree.updateSelection(sammel());
+            fp.activeModes = alle ? ["smart", "all"] : ["smart"];
+            await bis(() => sammel() && sammel().hasAttribute("data-mc-noexpand") == alle && !!tree.querySelector(':scope > li[data-mode="all"]') == alle && !verborgen(),
+                      "Ordneransicht umgestellt", 8000);
+            await ruhig(600); };
+          // zurück zur Ansicht und zum Ordner von vorher, bis Ordnerliste und Bereiche-Leiste stehen (until() statt bis(): ein
+          // Fehler der Runde bleibt die Meldung, der Stand wird geprüft)
+          const ordnerZurueck = async () => {
+            const { a3, ad, fp, split, verborgen } = await ordnerTeile(), { modi, zuvor } = w.__mcAnsicht;
+            delete w.__mcAnsicht;
+            fp.activeModes = modi;
+            const lage = () => ({ modi: JSON.stringify(fp.activeModes) == JSON.stringify(modi), auswahl: !verborgen(),
+              ordner: !split.isCollapsed && ad.getElementById("folderPane").getBoundingClientRect().width > 0, bereiche: !w.gSpacesToolbar.isHidden });
+            await until(() => Object.values(lage()).every(Boolean), 8000);
+            await ruhig(600);
+            if (zuvor) { a3.displayFolder(zuvor); await until(() => a3.gFolder?.URI == zuvor, 5000); }
+            await until(() => Object.values(lage()).every(Boolean), 5000);
+            await stabil(lage);
+            return lage(); };
+          // gewählte Zeile: Abschnitt und ob es der Posteingang des Kontos ist
+          const gewaehlt = (a3, inbox) => { const row = a3.document.getElementById("folderTree").selectedRow;
+            return { modus: row?.closest("li[data-mode]")?.dataset.mode ?? null, eingang: !!row && row.uri == inbox.URI }; };
+          const eingangWaehlen = async (a3, inbox, alle) => {
+            a3.displayFolder(inbox.URI);
+            await bis(() => a3.gFolder == inbox && gewaehlt(a3, inbox).eingang && gewaehlt(a3, inbox).modus == (alle ? "all" : "smart"),
+                      "Posteingang gewählt " + JSON.stringify(gewaehlt(a3, inbox)), 8000); };
+          // echter Mausklick auf die Mitte des Knopfs, mit Treffertest im Hauptfenster (kein btn.click(): das ginge auch, wenn
+          // etwas darüber liegt, z. B. der unsichtbare Aufklapp-Pfeil der Kontoüberschrift)
+          const echterKlick = async btn => {
+            const win = btn.ownerDocument.defaultView;
+            if (btn.closest("#folderTree")) btn.scrollIntoView({ block: "nearest" });
+            await stabil(() => { const q = btn.getBoundingClientRect(); return [q.left, q.top, q.width, q.height]; });
+            const q = btn.getBoundingClientRect(), x = q.left + q.width / 2, y = q.top + q.height / 2, oben = win.document.elementFromPoint(x, y);
+            if (oben != btn) throw new Error(`Klick träfe ${oben?.localName}.${oben?.getAttribute("class")} statt des Warndreiecks`);
+            const X = win.mozInnerScreenX + x - w.mozInnerScreenX, Y = win.mozInnerScreenY + y - w.mozInnerScreenY;
+            for (const t of ["mousedown", "mouseup"]) w.synthesizeMouseEvent ? w.synthesizeMouseEvent(t, X, Y, { button: 0, clickCount: 1 }, {}) : w.windowUtils.sendMouseEvent(t, X, Y, 0, 1, 0); };
+        """
+
+        def warn_runden(runde):
+            # beide Runden müssen bestehen, danach stehen Ansicht, Auswahl, Ordnerliste und Bereiche-Leiste wieder
+            gut, alles = True, {}
+            for alle in (False, True):
+                try:
+                    m.js(WARN_HILFEN + f"await ordnerAnsicht({json.dumps(alle)}); return true;")
+                    ok, res = runde(alle)
+                finally:
+                    zurueck = m.js(WARN_HILFEN + "return await ordnerZurueck();")
+                gut = bool(ok) and zurueck == {"modi": True, "auswahl": True, "ordner": True, "bereiche": True} and gut
+                alles["Alle Ordner an" if alle else "Alle Ordner aus"] = {"ok": bool(ok), "zurueck": zurueck, **res}
+            return gut, f"{alles}"
+
+        def warn_triangle(alle):
             # Warndreieck statt Statusleiste (designer, Vorlage aus Apple Mail): graues Dreieck an jeder Zeile, die für ein
             # Konto steht (Kontoüberschrift, Konto unter All Inboxes), nicht an der Sammelzeile, nicht an Ordnern im Konto,
             # nie an den lokalen Ordnern; hell 26 % Schwarz, dunkel 27 % Weiß; rechte Kante bündig mit den Zählern (ein
@@ -24144,8 +24207,10 @@ def server_checks(m, results):
             # Fokus auf dem ersten Knopf, Escape schließt, danach ist wieder die Zeile dran. Kein echtes Netz: Fehler über
             # den Hörer des Dienstes (wie Thunderbird ihn aufruft), Entwarnung über Thunderbirds Meldung und erst mit dem
             # fehlerfreien Ende des Abrufs (Meldung allein und Abruf mit Fehlercode lassen alle Fehler stehen), offline über
-            # Services.io; nach der Entwarnung bzw. wieder online ist das Dreieck ohne Neustart weg
-            res = m.js(r"""
+            # Services.io; nach der Entwarnung bzw. wieder online ist das Dreieck ohne Neustart weg. Gewählt ist der
+            # Posteingang des Kontos (je Runde unter All Inboxes bzw. im Konto), ein echter Klick aufs Dreieck ändert das nicht
+            res = m.js(WARN_HILFEN + r"""
+              const ALLE = __ALLE__;
               const { MailServices } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
               const { ExtensionParent } = ChromeUtils.importESModule("resource://gre/modules/ExtensionParent.sys.mjs");
               const g = ExtensionParent.GlobalManager.getExtension("mail-cards@sebastian.local").experimentAPIManager.global;
@@ -24154,15 +24219,19 @@ def server_checks(m, results):
               const a3 = await toMail(), ad = a3.document, tree = ad.getElementById("folderTree");
               const shown = el => !!el && el.getClientRects().length > 0 && el.getBoundingClientRect().width > 0;
               const warn = li => li?.querySelector(":scope > .container > .mc-warn") || null;
-              const head = await bis(() => [...tree.querySelectorAll(':scope > li[data-mode="all"] > ul > li[data-server-type="imap"]')].find(l => l.dataset.serverKey == key), "Kontoüberschrift", 8000);
+              const head = await bis(() => [...tree.querySelectorAll(`:scope > li[data-mode="${ALLE ? "all" : "smart"}"] > ul > li[data-server-type="imap"]`)].find(l => l.dataset.serverKey == key && shown(l)), "Kontoüberschrift", 8000);
               const smart = await bis(() => tree.querySelector(':scope > li[data-mode="smart"]'), "Favoriten", 8000);
               const inboxAll = await bis(() => smart.querySelector(':scope > ul > li[data-folder-type="inbox"]'), "All Inboxes", 8000);
-              if (inboxAll.classList.contains("collapsed")) { inboxAll.querySelector(":scope > .container .twisty")?.click(); await ruhig(400); }
-              const kid = await bis(() => [...inboxAll.querySelectorAll(":scope > ul > li")].find(l => shown(l) && l.uri?.startsWith(server.rootFolder.URI + "/")), "Konto unter All Inboxes", 6000);
+              if (!ALLE && inboxAll.classList.contains("collapsed")) { inboxAll.querySelector(":scope > .container .twisty")?.click(); await ruhig(400); }
+              // mit „Alle Ordner“ ist die Zeile da, aber verborgen
+              const kid = await bis(() => [...inboxAll.querySelectorAll(":scope > ul > li")].find(l => shown(l) != ALLE && l.uri?.startsWith(server.rootFolder.URI + "/")), "Konto unter All Inboxes", 6000);
               let lroot = null; try { lroot = MailServices.accounts.localFoldersServer?.rootFolder; } catch {}
               const localKid = lroot && [...inboxAll.querySelectorAll(":scope > ul > li")].find(l => l.uri?.startsWith(lroot.URI + "/"));
               const inner = [...head.querySelectorAll(":scope > ul > li")].find(shown);
               const state = () => ({ head: shown(warn(head)), kid: shown(warn(kid)), all: !!warn(inboxAll), inner: !!warn(inner), local: localKid ? !!warn(localKid) : null });
+              // Dreieck an jeder sichtbaren Zeile des Kontos
+              const da = () => shown(warn(head)) && shown(warn(kid)) != ALLE;
+              const inbox = server.rootFolder.getFolderWithFlags(Ci.nsMsgFolderFlags.Inbox);
               const R = el => el.getBoundingClientRect();
               const count = li => [...li.querySelectorAll(":scope > .container > .unread-count, :scope > .container > .total-count")].find(c => shown(c) && c.textContent.trim());
               const dunkel = a3.matchMedia("(prefers-color-scheme: dark)").matches;
@@ -24188,25 +24257,29 @@ def server_checks(m, results):
                 return obsOrig(s, topic, data);
               };
               try {
+                await eingangWaehlen(a3, inbox, ALLE);
+                await ruhig(300);
+                out.auswahl = gewaehlt(a3, inbox);
                 // Verbindungsfehler: Thunderbirds eigene Meldung bleibt (onAlert gibt false zurück)
                 out.ret = KS.feedback.onAlert(vorlage("verbindung"), key);
-                await bis(() => shown(warn(head)) && shown(warn(kid)), "Dreieck nach Verbindungsfehler", 4000);
+                await bis(da, "Dreieck nach Verbindungsfehler", 4000);
                 await ruhig(300);
-                const hb = warn(head), kb = warn(kid), cs = a3.getComputedStyle(kb);
+                // (gemessen an der sichtbaren Zeile: Konto unter All Inboxes, mit „Alle Ordner“ die Kontoüberschrift)
+                const hb = warn(head), kb = warn(kid), mb = ALLE ? hb : kb, cs = a3.getComputedStyle(mb);
                 const tw = R(head.querySelector(":scope > .container > .twisty"));
                 const kc = R(kid.querySelector(":scope > .container")), pe = parseFloat(a3.getComputedStyle(kid.querySelector(":scope > .container")).paddingRight) || 0;
                 const kCount = count(kid);
                 out.conn = { ...state(), title: hb.title, desc: head.getAttribute("aria-description"), kidTitle: kb.title,
-                  stroke: cs.stroke, size: [Math.round(R(kb).width), Math.round(R(kb).height)], tab: kb.tabIndex,
+                  stroke: cs.stroke, size: [Math.round(R(mb).width), Math.round(R(mb).height)], tab: mb.tabIndex,
                   // sichtbares Dreieck: 6,75 px innerhalb des Knopfs (Trefffläche 5 px plus 1,75 px Leerraum des Symbols)
                   visR: R(kb).right - 6.75, visL: R(kb).left + 6.75, contentEnd: kc.right - pe, countR: kCount ? R(kCount).right : null,
                   nameR: R(kid.querySelector(":scope > .container > .name")).right,
                   mid: Math.abs((R(kb).top + R(kb).bottom) / 2 - (kc.top + kc.bottom) / 2), headGap: tw.left - (R(hb).right - 6.75) };
-                // Klick: Popover mit Spitze zum Dreieck, die gewählte Zeile bleibt
+                // echter Klick: Popover mit Spitze zum Dreieck, die gewählte Zeile bleibt
                 const sel0 = tree.selectedRow;
-                hb.click();
+                await echterKlick(hb);
                 await bis(() => panel()?.state == "open", "Popover offen", 3000);
-                out.clickPop = { ...pop(), same: tree.selectedRow == sel0 };
+                out.clickPop = { ...pop(), same: tree.selectedRow == sel0, auswahl: gewaehlt(a3, inbox) };
                 await zu();
                 // Anmeldung geht vor Verbindung, Zertifikat vor beiden
                 KS.feedback.onAlert(vorlage("anmeldung"), key);
@@ -24216,7 +24289,7 @@ def server_checks(m, results):
                 KS.feedback.onCertError({ overridableErrorCategory: T.ERROR_TRUST, serverCert: null }, Services.io.newURI("imap://127.0.0.1"), key);
                 await bis(() => warn(head)?.title.startsWith("Cannot connect securely"), "Zertifikat", 3000);
                 out.cert = warn(head).title;
-                warn(kid).click();
+                await echterKlick(warn(ALLE ? head : kid));
                 await bis(() => panel()?.state == "open" && pop().detail, "Popover mit Zertifikatsgrund", 3000);
                 out.certPop = pop();
                 await zu();
@@ -24263,7 +24336,7 @@ def server_checks(m, results):
                 // offline gewählt: alle Netz-Konten, nie die lokalen Ordner; nur mit der Tastatur
                 Services.io.manageOfflineStatus = false;
                 Services.io.offline = true;
-                await bis(() => shown(warn(head)) && shown(warn(kid)), "Dreieck offline", 4000);
+                await bis(da, "Dreieck offline", 4000);
                 out.off = { ...state(), title: warn(head).title };
                 tree.updateSelection(head); tree.focus(); await ruhig(400);
                 const tip = Cc["@mozilla.org/text-input-processor;1"].createInstance(Ci.nsITextInputProcessor);
@@ -24287,7 +24360,10 @@ def server_checks(m, results):
               }
               await bis(() => !warn(head) && !warn(kid), "Dreieck weg nach online", 4000).catch(e => (out.onlineErr = String(e)));
               out.online = state();
-              return out;""".replace("__KEY__", key))
+              return out;""".replace("__KEY__", key).replace("__ALLE__", json.dumps(alle)))
+            # Zeile unter All Inboxes: nur ohne „Alle Ordner“ sichtbar
+            kid = not alle
+            auswahl = {"modus": "all" if alle else "smart", "eingang": True}
             b, c, o, f = res.get("before") or {}, res.get("conn") or {}, res.get("ok") or {}, res.get("off") or {}
             leer = {"head": False, "kid": False, "all": False, "inner": False}
             nichts = lambda s: all(s.get(k) is False for k in leer) and s.get("local") in (None, False)
@@ -24301,13 +24377,15 @@ def server_checks(m, results):
             kante = o.get("countR") if o.get("countR") is not None else (c["contentEnd"] - 6 if c.get("contentEnd") is not None else None)
             name = "Halo Testkonto"
             fehlerarten = ["anmeldung", "verbindung", "zertifikat"]
-            ok = (nichts(b) and res.get("conn") and c.get("head") and c.get("kid") and c.get("all") is False and c.get("inner") is False
+            ok = (nichts(b) and res.get("conn") and c.get("head") and c.get("kid") is kid and c.get("all") is False and c.get("inner") is False
                   and c.get("local") in (None, False) and res.get("ret") is False
                   and c.get("title") == f"Cannot connect to {name}." and c.get("desc") == c.get("title") and c.get("kidTitle") == c.get("title")
-                  and farbe_ok and c.get("size") == [28, 28] and c.get("tab") == -1 and c.get("mid", 9) <= 1
-                  and kante is not None and abs(c["visR"] - kante) <= 1
-                  and (abs(c["visL"] - c["countR"] - 6) <= 1 if c.get("countR") is not None else c["visL"] - c.get("nameR", 1e9) >= 5)
+                  and farbe_ok and c.get("size") == [28, 28] and c.get("tab") == -1
+                  # Lage zu Zähler und Name: an der Zeile unter All Inboxes, verborgen hat sie keine
+                  and (alle or (c.get("mid", 9) <= 1 and kante is not None and abs(c["visR"] - kante) <= 1
+                                and (abs(c["visL"] - c["countR"] - 6) <= 1 if c.get("countR") is not None else c["visL"] - c.get("nameR", 1e9) >= 5)))
                   and c.get("headGap", -1) >= 0
+                  and res.get("auswahl") == auswahl and (res.get("clickPop") or {}).get("auswahl") == auswahl
                   and (res.get("clickPop") or {}).get("line") == c.get("title") and (res.get("clickPop") or {}).get("same")
                   and (res.get("clickPop") or {}).get("buttons") == ["Try Again", "Account Settings…"]
                   and "127.0.0.1" in ((res.get("clickPop") or {}).get("detail") or "")
@@ -24315,17 +24393,17 @@ def server_checks(m, results):
                   and (res.get("certPop") or {}).get("line") == res.get("cert") and "Click to open" not in ((res.get("certPop") or {}).get("detail") or "x Click to open")
                   # erst der fehlerfreie Abschluss des Abrufs löscht: Meldung allein und Abruf mit Fehlercode ändern nichts
                   and res.get("arten0") == fehlerarten
-                  and all((res.get(s) or {}).get("arten") == fehlerarten and (res.get(s) or {}).get("head") and (res.get(s) or {}).get("kid")
+                  and all((res.get(s) or {}).get("arten") == fehlerarten and (res.get(s) or {}).get("head") and (res.get(s) or {}).get("kid") is kid
                           and (res.get(s) or {}).get("title") == res.get("cert") for s in ("nurMeldung", "abrufFehler"))
                   and res.get("vorEnde") == fehlerarten and res.get("nachEnde") == []
                   and nichts(o) and o.get("desc") is None
-                  and f.get("head") and f.get("kid") and f.get("local") in (None, False) and f.get("title") == "You are offline."
+                  and f.get("head") and f.get("kid") is kid and f.get("local") in (None, False) and f.get("title") == "You are offline."
                   and (res.get("keyPop") or {}).get("line") == "You are offline." and (res.get("keyPop") or {}).get("buttons") == ["Go Online"]
                   and (res.get("keyPop") or {}).get("same") and (res.get("keyPop") or {}).get("focus") == "Go Online"
                   and (res.get("afterEsc") or {}).get("same") and (res.get("afterEsc") or {}).get("focus")
                   and not res.get("onlineErr") and nichts(res.get("online") or {}))
-            return ok, f"{res}"
-        check("Ordnerliste: Warndreieck an Konten bei Verbindungs-, Anmelde- und Zertifikatsfehler und offline (grau, bündig mit den Zählern, nie lokale Ordner), Popover per Klick und Alt+Pfeil runter, Escape zurück zur Zeile, weg nach Entwarnung", warn_triangle, results)
+            return ok, res
+        check("Ordnerliste: Warndreieck an Konten bei Verbindungs-, Anmelde- und Zertifikatsfehler und offline (grau, bündig mit den Zählern, nie lokale Ordner), Popover per Klick und Alt+Pfeil runter, Escape zurück zur Zeile, weg nach Entwarnung", lambda: warn_runden(warn_triangle), results)
 
         def status_piece():
             # Balken und Text unten in der Seitenleiste statt in der Statusleiste (designer, Maße an der Vorlage): Balken 6
@@ -24485,13 +24563,15 @@ def server_checks(m, results):
             return ok, f"{res}"
         check("Mail: der Balken ohne Prozentwert in der Seitenleiste gleitet nur während des Vorgangs und steht danach still", status_piece_still, results)
 
-        def warn_header():
+        def warn_header(alle):
             # Warndreieck im Listenkopf (designer): ist die ganze Seitenleiste ausgeblendet, steht statt der Zahl der Mails
             # „Offline“, „No connection to <Konto>“, „Cannot sign in to <Konto>“ bzw. „<Konto> is 96% full“, nur für Konten
             # des offenen Ordners, davor das Dreieck mit 14 Kantenlänge in der Farbe der Ordnerliste; Klick öffnet das
             # Popover wie dort, Escape schließt; eingeblendete Seitenleiste oder ein Ordner ohne dieses Konto: die Zahl.
-            # Kein echtes Netz: Fehler über den Hörer des Dienstes, Kontingent über seinen Merker, offline über Services.io
-            res = m.js(r"""
+            # Kein echtes Netz: Fehler über den Hörer des Dienstes, Kontingent über seinen Merker, offline über Services.io.
+            # Je Runde bleibt die gewählte Zeile der Posteingang unter All Inboxes bzw. im Konto; Klick mit der echten Maus
+            res = m.js(WARN_HILFEN + r"""
+              const ALLE = __ALLE__;
               const { MailServices } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
               const { ExtensionParent } = ChromeUtils.importESModule("resource://gre/modules/ExtensionParent.sys.mjs");
               const g = ExtensionParent.GlobalManager.getExtension("mail-cards@sebastian.local").experimentAPIManager.global;
@@ -24503,8 +24583,7 @@ def server_checks(m, results):
               const lroot = MailServices.accounts.localFoldersServer.rootFolder;
               if (!lroot.containsChildNamed("Inbox")) { lroot.createSubfolder("Inbox", null); }
               const lokal = await bis(() => lroot.getChildNamed("Inbox"), "lokaler Posteingang", 5000);
-              a3.displayFolder(inbox.URI);
-              await bis(() => a3.gFolder == inbox, "Posteingang offen", 5000);
+              await eingangWaehlen(a3, inbox, ALLE);
               const lh = hd.getElementById("mcListHeader"), count = lh.querySelector(".mc-lh-count");
               // ein laufender oder eben beendeter Vorgang (Abruf beim Öffnen des Posteingangs; „Unable to connect“ der
               // Prüfung davor steht noch 3 s) geht im Listenkopf dem Dauerzustand vor: erst warten, bis der Baustein weg ist
@@ -24546,12 +24625,14 @@ def server_checks(m, results):
                     const r = R(b), x = dx > 1 || dx < -1 ? (dx > 0 ? r.left + dx : r.right + dx) : (r.left + r.right) / 2;
                     const y = dy > 1 || dy < -1 ? (dy > 0 ? r.top + dy : r.bottom + dy) : (r.top + r.bottom) / 2;
                     return hd.elementFromPoint(x, y) == b; }) };
-                // Klick: Popover wie in der Ordnerliste, Escape schließt
-                b.click();
+                // echter Klick: Popover wie in der Ordnerliste, Escape schließt, die gewählte Zeile bleibt
+                out.auswahl = [gewaehlt(a3, inbox)];
+                await echterKlick(b);
                 await bis(() => panel()?.state == "open", "Popover offen", 3000);
                 out.pop = { line: panel().querySelector(".mc-warn-line")?.textContent, buttons: [...panel().querySelectorAll(".mc-warn-button")].map(x => x.textContent) };
                 panel().dispatchEvent(new w.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
                 await bis(() => panel().state == "closed", "Popover zu", 3000);
+                out.auswahl.push(gewaehlt(a3, inbox));
                 // Anmeldung vor Verbindung
                 KS.feedback.onAlert(vorlage("anmeldung"), key);
                 await bis(() => zeile()?.startsWith("Cannot sign in"), "Anmeldung", 3000);
@@ -24560,8 +24641,8 @@ def server_checks(m, results):
                 a3.displayFolder(lokal.URI);
                 await bis(() => !zeile(), "Zahl beim lokalen Ordner", 3000).catch(() => null);
                 out.lokal = { zeile: zeile(), zahl: R(count).height > 0 };
-                a3.displayFolder(inbox.URI);
-                await bis(() => a3.gFolder == inbox, "Posteingang wieder offen", 5000);
+                await eingangWaehlen(a3, inbox, ALLE);
+                out.auswahl.push(gewaehlt(a3, inbox));
                 await ohneVorgang();
                 await bis(() => knopf(), "Zeile wieder beim Posteingang", 15000);
                 // Postfach voll (ohne Fehler)
@@ -24570,7 +24651,7 @@ def server_checks(m, results):
                 await bis(() => zeile()?.includes("full"), "Postfach voll", 3000);
                 out.voll = zeile();
                 // Klick auch bei „voll“: der Knopf steht in keiner Zeile der Ordnerliste, das Popover öffnet trotzdem
-                knopf().click();
+                await echterKlick(knopf());
                 await bis(() => panel()?.state == "open", "Popover bei voll offen", 3000).catch(() => null);
                 out.vollPop = { offen: panel()?.state == "open", line: panel()?.querySelector(".mc-warn-line")?.textContent,
                                 buttons: [...(panel()?.querySelectorAll(".mc-warn-button") || [])].map(x => x.textContent) };
@@ -24600,13 +24681,14 @@ def server_checks(m, results):
               }
               await bis(() => !zeile(), "Zahl zurück", 3000).catch(() => null);
               out.danach = { zeile: zeile(), zahl: R(count).height > 0, attr: lh.querySelector(".mc-lh-text").hasAttribute("mc-status") };
-              return out;""".replace("__KEY__", key))
+              return out;""".replace("__KEY__", key).replace("__ALLE__", json.dumps(alle)))
             name = "Halo Testkonto"
             v = res.get("verbindung") or {}
             ok = (res.get("ein") == {"zeile": None, "zahl": True}
                   and v.get("zeile") == f"No connection to {name}" and v.get("zahl") is False and v.get("knopf")
                   and (v.get("size") or "").startswith("17.3") and v.get("w") == 28 and v.get("h") == 28 and v.get("rand") is True and same_color(v.get("stroke"), v.get("soll"))
                   and abs((v.get("hStatus") or 0) - 14) <= 1
+                  and res.get("auswahl") == [{"modus": "all" if alle else "smart", "eingang": True}] * 3
                   and (res.get("pop") or {}).get("line") == f"Cannot connect to {name}." and (res.get("pop") or {}).get("buttons") == ["Try Again", "Account Settings…"]
                   and res.get("anmeldung") == f"Cannot sign in to {name}"
                   and res.get("lokal") == {"zeile": None, "zahl": True}
@@ -24616,8 +24698,8 @@ def server_checks(m, results):
                   and res.get("offline") == {"zeile": "Offline", "knopf": True}
                   and res.get("leiste") == {"ordner": True, "bereiche": True}
                   and res.get("danach") == {"zeile": None, "zahl": True, "attr": False})
-            return ok, f"{res}"
-        check("Mail: Seitenleiste ausgeblendet – Warndreieck im Listenkopf statt der Zahl (Offline, keine Verbindung, Anmeldung, Postfach voll; nur Konten des offenen Ordners), Klick öffnet das Popover", warn_header, results)
+            return ok, res
+        check("Mail: Seitenleiste ausgeblendet – Warndreieck im Listenkopf statt der Zahl (Offline, keine Verbindung, Anmeldung, Postfach voll; nur Konten des offenen Ordners), Klick öffnet das Popover", lambda: warn_runden(warn_header), results)
 
         def sidebar_fonts():
             # Seitenleisten aus einem Guss (Variante A, Maintainer 16.11.2026): Zeilen 13 px, die gewählte Zeile halbfett (600)

@@ -298,7 +298,8 @@ async function geplant(tage, alt = false) {
   const entwuerfe = [hdr], raus = [], hinweise = [];
   const ordner = { URI: "mailbox://l/Drafts", server: { type: "none" }, msgDatabase: { enumerateMessages: () => [...entwuerfe] },
     deleteMessages: weg => weg.forEach(h => entwuerfe.splice(entwuerfe.indexOf(h), 1)) };
-  const ab = async () => { raus.push("m@x"); return true; };
+  // look: zu lange überfällig, nur nachsehen; im Postausgang liegt hier nichts
+  const ab = async (_mail, _ziel, _alive, look) => look ? null : raus.push("m@x") > 0;
   Object.assign(x.SendLater, { draftFolders: async () => [ordner], outbox: () => ({}), openDrafts: () => new Set(),
     tell: (_id, text) => hinweise.push(text), queueJob: ab, queueWithoutHeader: ab });
   await x.SendLater.check(true);
@@ -308,16 +309,16 @@ async function geplant(tage, alt = false) {
 }
 const GESENDET = [1, 0, 0, 0, false], LIEGT = [0, 1, 1, 0, false];
 
-test("Geplante Mail: nach kurzem Abschalten (bis knapp 7 Tage) geht sie beim ersten Lauf hinaus, genau einmal", async () => {
-  for (const tage of [0.01, 1, 6.9]) {
+test("Geplante Mail: nach kurzem Abschalten (bis knapp 24 Stunden) geht sie beim ersten Lauf hinaus, genau einmal", async () => {
+  for (const tage of [0.01, 0.5, 0.99]) {
     assert.deepEqual(await geplant(tage), GESENDET, `${tage} Tage`);
     assert.deepEqual(await geplant(tage, true), GESENDET, `${tage} Tage, frühere Fassung`);
   }
 });
 
 for (const [was, alt] of [["Geplante Mail", false], ["Geplanter Entwurf aus einer früheren Fassung", true]]) {
-  for (const tage of [7.1, 90]) {
-    bekannterFehler(`${was}: halo.spaces war ${tage} Tage aus oder entfernt – sie geht beim ersten Lauf ohne Rückfrage hinaus`, async () => {
+  for (const tage of [1.01, 3, 90]) {
+    test(`${was}: halo.spaces war ${tage} Tage aus – nicht gesendet, liegt mit genau einem Hinweis in den Entwürfen`, async () => {
       assert.deepEqual(await geplant(tage, alt), LIEGT);
     });
   }

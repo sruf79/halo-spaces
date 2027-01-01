@@ -783,7 +783,9 @@ function ziehen() {
   const liste = [];
   const zeile = (name, order, attrs = []) => {
     const r = { uri: name, modeName: "all", style: { order: String(order) }, localName: "li",
-      hasAttribute: a => attrs.includes(a), querySelector: () => null,
+      hasAttribute: a => attrs.includes(a),
+      querySelector: s => (s == ":scope > .container" ? { getBoundingClientRect: () => ({ left: 0, top: 0 }) } : null),
+      setAttribute: (a, v) => ruf.push([a, name, v]), removeAttribute: a => ruf.push([a, name, null]),
       classList: { contains: () => false }, closest: s => (s == "li" ? r : { querySelector: () => ({ children: liste }) }) };
     return r;
   };
@@ -794,24 +796,43 @@ function ziehen() {
   const MailServices = vm.runInContext("MailServices", x.context);
   MailServices.folderLookup = { getFolderForURL: uri => ordner[uri] };
   MailServices.accounts = { getIncomingServer: () => ({ rootFolder: { get descendants() { return Object.values(ordner); } } }) };
-  const hoerer = new Map(), ruf = [];
-  const tree = { addEventListener: (t, fn) => hoerer.set(t, fn), removeEventListener: t => hoerer.delete(t),
-    selection: new Map() };
-  const win = { addEventListener: (t, fn) => hoerer.set(t, fn), removeEventListener: t => hoerer.delete(t),
+  // je Ereignis erst die Lauscher der Einfangphase, dann die übrigen (nicht nach stopPropagation)
+  const hoerer = [], uhr = new Map(), ruf = [];
+  const ziel = { addEventListener: (t, fn, fang = false) => hoerer.push({ t, fn, fang }),
+    removeEventListener: (t, fn, fang = false) => {
+      const i = hoerer.findIndex(h => h.t == t && h.fn == fn && h.fang == fang);
+      i >= 0 && hoerer.splice(i, 1);
+    } };
+  const melde = (t, ev = {}) => {
+    for (const h of hoerer.filter(h => h.t == t).sort((a, b) => b.fang - a.fang)) {
+      ev.gestoppt || h.fn(ev);
+    }
+    return ev;
+  };
+  const tree = { ...ziel, selection: new Map(), rows: Object.values(rows), querySelector: () => null,
+    set selectedIndex(i) { ruf.push(["gewählt", this.rows[i].uri]); } };
+  let nr = 0;
+  const win = { ...ziel, setTimeout: (fn, ms) => (uhr.set(++nr, { fn, ms }), nr), clearTimeout: id => uhr.delete(id),
     folderPane: {
       _calculateElementPosition: () => ({ targetCenter: 100, quarterOfHeight: 5, targetTop: 90, targetBottom: 110, targetInline: 7 }),
       _timedExpand() {}, _clearCollapseTimer() {}, _clearDropTarget() {}, _clearDragTarget() {}, _autoExpandedRows: [1],
-      _dropIndicator: { show: (y, pos) => ruf.push(["linie", y, pos]) },
+      _dropIndicator: { hidden: true },
       setOrderToRowInAllModes: (f, o) => ruf.push(["platz", f.name, o]),
     } };
   const ab = vm.runInContext("folderReorder", x.context)(win, tree, () => ruf.push(["neu"]));
   const ereignis = (quelle, ziel, y, { effekt = "move", anzahl = 1, typ = "text/x-moz-folder" } = {}) => {
-    const ev = { genommen: false, clientY: y, target: rows[ziel], preventDefault() { this.genommen = true; }, stopPropagation() {},
-      dataTransfer: { mozItemCount: anzahl, dropEffect: effekt, mozTypesAt: () => [typ], mozGetDataAt: () => ordner[quelle] } };
+    const ev = { genommen: false, gestoppt: false, clientX: 0, clientY: y, target: rows[ziel],
+      preventDefault() { this.genommen = this.defaultPrevented = true; }, stopPropagation() { this.gestoppt = true; },
+      dataTransfer: { setDragImage() {}, mozItemCount: anzahl, dropEffect: effekt, mozTypesAt: () => [typ], mozGetDataAt: () => ordner[quelle] } };
     return ev;
   };
-  const tue = (typ, ev) => (hoerer.get(typ)(ev), ev);
-  return { x, ab, hoerer, ruf, tree, rows, liste, ordner, ereignis, tue, win };
+  const ablaufen = () => {
+    const faellig = [...uhr.values()];
+    uhr.clear();
+    faellig.forEach(u => u.fn());
+    return faellig.map(u => u.ms);
+  };
+  return { x, ab, hoerer, ruf, melde, ablaufen, tree, rows, liste, ordner, ereignis, tue: melde, win };
 }
 
 test("Ordner ziehen: am oberen Rand davor – Linie zeigen, beim Ablegen Plätze im Abstand 100 und Konto merken", () => {
@@ -819,10 +840,15 @@ test("Ordner ziehen: am oberen Rand davor – Linie zeigen, beim Ablegen Plätze
   const ueber = z.tue("dragover", z.ereignis("Arbeit", "Inbox", 80));
   assert.equal(ueber.genommen, true);
   assert.equal(ueber.dataTransfer.dropEffect, "move");
-  assert.deepEqual(z.ruf, [["linie", 90, 7]]);
+  assert.deepEqual(z.ruf, [["mc-drop", "Inbox", "before"]]);
   z.ruf.length = 0;
   z.tue("drop", z.ereignis("Arbeit", "Inbox", 80));
-  assert.deepEqual(roh(z.ruf), [["platz", "Arbeit", 100], ["platz", "Inbox", 200], ["platz", "Sent", 300], ["neu"]]);
+  // die Linie bleibt kurz stehen, erst danach wird umsortiert und der Ordner gewählt
+  assert.deepEqual(z.ruf, [["mc-drop", "Inbox", "before"]]);
+  z.ruf.length = 0;
+  assert.deepEqual(z.ablaufen(), [150]);
+  assert.deepEqual(roh(z.ruf), [["mc-drop", "Inbox", null], ["platz", "Arbeit", 100], ["platz", "Inbox", 200], ["platz", "Sent", 300],
+    ["neu"], ["gewählt", "Arbeit"]]);
   assert.equal(z.ordner.Sent.userSortOrder, 300);
   assert.equal(z.x.prefs.get(OPREF), "s1");
   assert.equal(z.win.folderPane._autoExpandedRows.length, 0);
@@ -836,6 +862,7 @@ test("Ordner ziehen: wo sich nichts ändert, vor „Starred“ oder in einen Unt
     assert.equal(ueber.dataTransfer.dropEffect, "none", ziel);
     z.tue("drop", z.ereignis(quelle, ziel, y));
   }
+  assert.deepEqual(z.ablaufen(), []);
   assert.deepEqual(z.ruf, []);
   assert.equal(z.x.prefs.get(OPREF), undefined);
 });
@@ -863,14 +890,14 @@ test("Ordner ziehen: „Starred“ lässt sich nicht greifen, auch nicht in eine
 test("Ordner ziehen: Zurücksetzen behält nur Konten mit verbliebenen Plätzen; Aufräumen meldet alles ab", () => {
   const z = ziehen();
   z.x.prefs.set(OPREF, "s1");
-  z.hoerer.get("folder-sort-order-restored")();
+  z.melde("folder-sort-order-restored");
   assert.equal(z.x.prefs.get(OPREF), "");
   z.x.prefs.set(OPREF, "s1");
   z.ordner.Sent.userSortOrder = 100;
-  z.hoerer.get("folder-sort-order-restored")();
+  z.melde("folder-sort-order-restored");
   assert.equal(z.x.prefs.get(OPREF), "s1");
   z.ab();
-  assert.equal(z.hoerer.size, 0);
+  assert.equal(z.hoerer.length, 0);
 });
 
 // ---- Popover des Warndreiecks: Aufbau, Füllen, Fokus ----
@@ -1573,6 +1600,9 @@ function liste({ kopien = [], zeilen = 6, wiederherstellen = false } = {}) {
       this.currentIndex = i;
     },
     scrollToIndex: i => ruf.push(["zeigen", i]),
+    // Platz zurückstellen ohne zu rollen (der Setter der echten Liste rollt zur Zeile)
+    _selection: { set currentIndex(i) { ruf.push(["platz ohne rollen", i]); tree.currentIndex = i; } },
+    _updateCurrentIndexClasses() {},
   };
   tree.onSelectionChanged = (delay, suppress) => ruf.push(["auswahl", suppress]);
   const eigen = tree.onSelectionChanged;
@@ -1620,6 +1650,7 @@ test("Liste einrichten: nur einmal je Seite; ohne Thunderbirds Karten höchstens
 test("Kopien in der Auswahl: mitgewählte Kopie fällt heraus, der Tastaturplatz bleibt", () => {
   const l = liste({ kopien: [2] });
   assert.deepEqual(l.waehle([1, 2, 3], 3), { gewaehlt: [1, 3], current: 3 });
+  assert.deepEqual(l.ruf.filter(r => r[0] == "platz ohne rollen"), [["platz ohne rollen", 3]]);
 });
 
 test("Kopien in der Auswahl: Umschalt+Pfeil auf einer Kopie nimmt die nächste sichtbare Zeile in Laufrichtung mit", () => {
@@ -1733,6 +1764,8 @@ test("Mailfenster: nur in der Mailansicht des Fensters und nur einmal; Aufräume
 test("Ordner ziehen: am unteren Rand dahinter ablegen", () => {
   const z = ziehen();
   z.tue("drop", z.ereignis("Inbox", "Arbeit", 120));
+  assert.deepEqual(z.ruf, [["mc-drop", "Arbeit", "after"]]);
+  z.ablaufen();
   assert.deepEqual(roh(z.ruf).filter(r => r[0] == "platz"), [["platz", "Sent", 100], ["platz", "Arbeit", 200], ["platz", "Inbox", 300]]);
 });
 
@@ -1805,7 +1838,8 @@ test("Ordner ziehen: es zählt die gezeichnete Folge, nicht die der Zeilen", () 
   z.rows.Sent.style.order = "3";
   z.rows.Arbeit.style.order = "2";
   z.tue("drop", z.ereignis("Sent", "Inbox", 80));
-  assert.deepEqual(roh(z.ruf).slice(0, 3), [["platz", "Sent", 100], ["platz", "Inbox", 200], ["platz", "Arbeit", 300]]);
+  z.ablaufen();
+  assert.deepEqual(roh(z.ruf).filter(r => r[0] == "platz"), [["platz", "Sent", 100], ["platz", "Inbox", 200], ["platz", "Arbeit", 300]]);
 });
 
 test("Leertaste: ohne Mail in der Zeile, mit mehreren Mails ohne Karten oder ohne Leseansicht bleibt sie bei Thunderbird", () => {

@@ -11,7 +11,7 @@ import { bekannterFehler } from "./bekannt.mjs";
 
 const { context } = lade();
 const quelle = readFileSync(new URL("../../extension/api/aufgabeninfo.js", import.meta.url), "utf8");
-const lauscher = quelle.match(/rowOf\("sun"\)\?\.querySelector\("input"\)\?\.addEventListener\("change", (event => \{[\s\S]*?\}\)\.catch\(\(\) => \{\}\);\n {4}\})\);/)[1];
+const lauscher = quelle.match(/rowOf\("sun"\)\?\.querySelector\("input"\)\?\.addEventListener\("change", (event => \{[\s\S]*?\}\)\.catch\(\(\) => \{\}\);(?: \/\/[^\n]*)?\n {4}\})\);/)[1];
 const baue = vm.runInContext(`((cal, save) => ${lauscher})`, context);
 
 // Ergebnis: [Start, Fälligkeit] als „Tag.Monat. Stunde“ in der Zeitzone des Kalenders

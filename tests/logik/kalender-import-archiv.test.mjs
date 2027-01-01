@@ -107,7 +107,10 @@ test("Archiv: POP3-Abruf gilt nur mit erfolgreichem Ende, ohne Posteingang oder 
   A.timers = () => ({ setTimeout: () => 1, clearTimeout() {} });
   context.Components = { isSuccessCode: c => c == 0 };
   context.ChromeUtils.generateQI = () => null;
+  // ein Konto für sich (nicht umgeleitet, kein Sammelkonto); die übrigen Fälle stehen in archiv.test.mjs
+  context.MailServices = { accounts: { allServers: [], findAccountForServer: () => ({ key: "a1" }) } };
   const server = (code, inbox = {}) => ({ rootFolder: { getFolderWithFlags: () => inbox },
+    deferredToAccount: "", QueryInterface() { return this; },
     getNewMessages: (ordner, fenster, listener) => listener.OnStopRunningUrl(null, code) });
   assert.equal(await A.fetchPop(server(0), null), "yes");
   assert.equal(await A.fetchPop(server(5), null), "no");

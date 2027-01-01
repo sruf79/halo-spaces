@@ -12900,6 +12900,10 @@ def folder_checks(m, results):
           const bar = await bis(() => { const x = d.querySelector("#unifiedToolbarContent global-search-bar"); return x?.shadowRoot?.querySelector("input") && x; }, "Suchfeld", 5000);
           const rahmen = el => { const s = csOf(el);
             return (s.borderTopStyle != "none" && parseFloat(s.borderTopWidth) > 0 && rgba(s.borderTopColor)[3] > 0) || (s.outlineStyle != "none" && parseFloat(s.outlineWidth) > 0); };
+          // HighlightText dort aufgelöst, wo die Zahl steht: am Mac heißt es „Schriftfarbe der Umgebung“, unter Windows und
+          // Linux eine feste Farbe
+          const hlText = td => { const x = td.cloneNode(false); x.removeAttribute("class"); x.removeAttribute("today"); x.style.color = "HighlightText";
+            td.parentNode.append(x); const v = csOf(x).color; x.remove(); return v; };
           const lies = () => {
             const teile = { host: bar, form: bar.shadowRoot.querySelector("form"), input: bar.shadowRoot.querySelector("input"),
                             knopf: bar.shadowRoot.querySelector("#search-button") };
@@ -12908,7 +12912,7 @@ def folder_checks(m, results):
             for (const id of IDS) {
               const mm = d.getElementById(id), td = mm.querySelector("td.minimonth-day[today]"), s = csOf(td);
               out[id] = { namen: [".minimonth-month-name", ".minimonth-year-name"].filter(k => rahmen(mm.querySelector(k))),
-                          farbe: s.color, adjust: s.forcedColorAdjust, grund: s.backgroundImage };
+                          farbe: s.color, soll: hlText(td), adjust: s.forcedColorAdjust, grund: s.backgroundImage };
             }
             return out;
           };
@@ -12920,11 +12924,11 @@ def folder_checks(m, results):
           return out;""")
         bad = []
         o, k = res.get("ohne") or {}, res.get("mit") or {}
-        text, fill = res.get("soll") or ["?", "?"]
+        fill = (res.get("soll") or ["?", "?"])[1]
         for i in ("calMinimonth", "today-minimonth"):
             v, n = k.get(i) or {}, o.get(i) or {}
             if v.get("namen") != []: bad.append(f"{i}: Rahmen an Monat/Jahr")
-            if not same_color(v.get("farbe"), text) or fill not in (v.get("grund") or ""): bad.append(f"{i}: heute nicht Highlight")
+            if not same_color(v.get("farbe"), v.get("soll")) or fill not in (v.get("grund") or ""): bad.append(f"{i}: heute nicht Highlight")
             if v.get("adjust") != "none": bad.append(f"{i}: Feld hinter der Zahl")
             if n.get("adjust") != "auto" or n.get("namen") != [] or fill in (n.get("grund") or ""): bad.append(f"{i}: ohne Kontrastdesign geändert")
         if k.get("suche") != ["input"] or not k.get("rund"): bad.append("Suchfeld nicht genau ein runder Rahmen")
@@ -26675,7 +26679,8 @@ def schrift_checks(m, results):
           try {
             const nd = await bis(() => { const x = dw.document.getElementById("calendar-item-panel-iframe")?.contentDocument?.getElementById("item-description")?.contentDocument;
               return x?.body?.classList.contains("mc-empty") && x; }, "leere Notiz", 8000);
-            await bis(() => nd.defaultView.getComputedStyle(nd.body, "::before").fontFamily.includes("Inter"), "Stilblatt der Notiz", 5000);
+            // (am Mac bleibt die Systemschrift, dort gibt es auf nichts zu warten)
+            if (!mac) await bis(() => nd.defaultView.getComputedStyle(nd.body, "::before").fontFamily.includes("Inter"), "Stilblatt der Notiz", 5000);
             // (der Platzhalter ist ein Pseudo-Element: Probe-Text im Feld, einmal wie geerbt, einmal ausdrücklich in Inter)
             const feld = () => dw.document.getElementById("calendar-item-panel-iframe")?.contentDocument?.getElementById("item-description")?.contentDocument;
             const probe = schrift => { const doc = feld(); let s = doc?.getElementById("mc-probe");

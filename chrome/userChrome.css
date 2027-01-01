@@ -220,7 +220,7 @@
      Symbolfeld der Zeilen 23 bis 45 haben dieselbe Mitte (34), Titelname und
      Zeilenname beginnen bei 56; Favoriten je Stufe eine Textspalte (16 px
      Symbol + Abstand) tiefer. Vor dem Titel hält Thunderbird 12 px frei */
-  --mt-fav-head-start: 44px;
+  --mt-fav-head-start: 18px;
   --mt-fav-row-start: 0px;
   --mt-fav-level: 33px;
   /* Luft über den Abschnittstiteln (Favourites, Tags, Kontotitel): über dem
@@ -1521,9 +1521,33 @@ body.layout-wide {
   padding-inline-start: 22px !important;
 }
 
-/* Name des Kontos 18 px hinter dem Punkt (bei 56) */
+/* Vor jedem Titel ein Zeichen von 8 px (designer 29.12.2026): Konten der Punkt
+   in der Kontofarbe, alle anderen Titel ein offener Ring im Grau der
+   Titelschrift */
+#folderTree > li > .mode-container > .mode-name::before,
+#folderTree > li > ul > li[data-server-type]:not([style*="--mc-acc"]) > .container > .name::before {
+  content: "" !important;
+  display: inline-block !important;
+  box-sizing: border-box !important;
+  width: 8px !important;
+  height: 8px !important;
+  margin-inline-end: 18px !important;
+  border: 1.5px solid var(--mt-text-tertiary) !important;
+  border-radius: 50% !important;
+  vertical-align: 1px !important;
+  pointer-events: none !important;
+}
+
 #folderTree > li > ul > li[data-server-type][style*="--mc-acc"] > .container > .name::before {
   margin-inline-end: 18px !important;
+}
+
+@media (prefers-contrast: more), (forced-colors: active) {
+  #folderTree > li > .mode-container > .mode-name::before,
+  #folderTree > li > ul > li[data-server-type]:not([style*="--mc-acc"]) > .container > .name::before {
+    forced-color-adjust: none;
+    border-color: CanvasText !important;
+  }
 }
 
 #folderTree > li > ul > li[data-server-type] > .container > .name {

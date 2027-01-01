@@ -2051,6 +2051,7 @@ const SendLater = {
         const folder = [...folders].find(f => f.URI == h.getStringProperty("haloRecall"));
         if (!folder || ((folder.server?.type != "imap" || fresh.has(folder.URI)) && this.draftMissing(folder, h.messageId))) {
           h.setStringProperty("haloRecall", "");
+          h.setStringProperty("haloKept", "1"); // (der Hinweis gilt auch bei „immer senden“: sendAll)
           this.tell(`outbox-${h.messageId}`, tr("A scheduled message was not sent. It is in the Outbox and will not be sent automatically."));
         }
       }
@@ -2560,20 +2561,34 @@ const SendLater = {
       }
     }
   },
-  // schon gesendete Mails, die noch im Postausgang liegen (Löschen gescheitert)
-  stuckSent() {
+  // was ein Senden des ganzen Postausgangs nicht mitnehmen darf: schon Gesendetes (Löschen gescheitert) und Kopien eines
+  // gescheiterten (Merker) oder gerade laufenden Planens. auto: niemand hat selbst „Senden“ gewählt, dann auch nichts
+  // anderes, was halo zurückhält oder mit Hinweis liegen ließ („haloKept“). null: Postausgang nicht lesbar
+  kept(auto) {
+    let hdrs;
     try {
-      const sent = new Set(this.sentBefore());
-      return sent.size ? [...this.outbox().msgDatabase.enumerateMessages()].filter(h => sent.has(h.messageId) && h.getStringProperty("haloRecall")) : [];
+      hdrs = [...this.outbox().msgDatabase.enumerateMessages()];
     } catch (e) {
-      log("send later sent copy error", e);
-      return [];
+      log("send later outbox not readable", e);
+      return null;
     }
+    const sent = new Set(this.sentBefore());
+    const copies = new Set([...(this.jobs?.values() || [])].map(j => j.copy));
+    for (const win of Services.wm.getEnumerator("msgcompose")) {
+      if (win.__mcScheduling) {
+        copies.add(bareMessageId(win.gMsgCompose?.compFields?.messageId));
+      }
+    }
+    return hdrs.filter(h => h.messageId && copies.has(h.messageId) ||
+      h.getStringProperty("haloRecall") && (auto || sent.has(h.messageId)) || auto && h.getStringProperty("haloKept"));
   },
-  // „Senden“ von Hand im Hauptfenster (SendUnsentMessages): Thunderbird nimmt dabei auch Zurückgehaltenes mit, eine schon
-  // gesendete, noch nicht gelöschte Mail ginge ein zweites Mal hinaus. Zuerst aufräumen; bleibt sie liegen, geht alles
-  // andere im Hintergrund hinaus (das übergeht „Queued“). Nach „online gehen und senden“ sendet Thunderbird ohne diese
-  // Funktion, deshalb auch dort
+  // „Senden“ des ganzen Postausgangs im Haupt- und Mailfenster (SendUnsentMessages): Thunderbird nimmt dabei auch
+  // Zurückgehaltenes mit, eine schon gesendete, noch nicht gelöschte Mail ginge ein zweites Mal hinaus. Zuerst aufräumen;
+  // bleibt etwas liegen, geht alles andere im Hintergrund hinaus (das übergeht „Queued“). Beim Onlinegehen sendet
+  // Thunderbird ohne diese Funktion (goOnline), deshalb auch dort. Steht „offline.send.unsent_messages“ auf 1 (immer),
+  // sendet es beim Start (shouldSendUnsentMessages, gleich danach SendUnsentMessages) und beim Onlinegehen
+  // (mailOfflineStateChanged: goOnline mit Nachholen der Offline-Aktionen) von selbst: „auto“ in kept().
+  // Macs Menü ohne Fenster braucht nichts: „Senden“ ist dort gesperrt, und seine Offline-Verwaltung ist nie eingerichtet
   hookOutbox(win, restorers) {
     const original = win.SendUnsentMessages;
     const offline = win.MailOfflineMgr;
@@ -2581,23 +2596,42 @@ const SendLater = {
       return;
     }
     win.__mcSendByHand = true;
+    const always = () => Services.prefs.getIntPref("offline.send.unsent_messages", 0) == 1;
+    let auto = false; // (nur bis zum Ende des laufenden Aufrufs)
+    const needed = byPref => byPref || this.sentBefore().length > 0 || this.kept(false)?.length > 0;
+    const run = byPref => this.sendAll(() => original.call(win), byPref).catch(e => log("send later outbox error", e));
     const send = () => {
-      if (!this.sentBefore().length) {
+      if (needed(auto)) {
+        run(auto);
+      } else {
         original.call(win);
-        return;
       }
-      this.sendByHand(() => original.call(win)).catch(e => log("send later outbox error", e));
     };
     win.SendUnsentMessages = send;
-    const manager = offline?.offlineManager;
-    const wrapped = manager && new Proxy({}, {
+    const ask = offline?.shouldSendUnsentMessages;
+    const askWrapped = typeof ask == "function" && function (...args) {
+      const byPref = always();
+      const yes = ask.apply(this, args);
+      if (yes && byPref) {
+        auto = true;
+        Promise.resolve().then(() => { auto = false; });
+      }
+      return yes;
+    };
+    if (askWrapped) {
+      offline.shouldSendUnsentMessages = askWrapped;
+    }
+    // (Thunderbird richtet die Verwaltung erst nach dem ersten Bild des Fensters ein, teils also erst nach diesem Aufruf)
+    let manager = offline?.offlineManager, wrapped = null;
+    const wrap = () => new Proxy({}, {
       get: (_, key) => {
         if (key == "goOnline") {
-          return (sendUnsent, ...rest) => {
-            const own = sendUnsent && this.stuckSent().length > 0;
-            manager.goOnline(sendUnsent && !own, ...rest);
+          return (sendUnsent, playback, ...rest) => {
+            const byPref = auto || playback === true && always();
+            const own = sendUnsent && (byPref || this.kept(false)?.length > 0);
+            manager.goOnline(sendUnsent && !own, playback, ...rest);
             if (own) {
-              send();
+              run(byPref);
             }
           };
         }
@@ -2605,28 +2639,44 @@ const SendLater = {
         return typeof value == "function" ? value.bind(manager) : value;
       },
     });
-    if (wrapped) {
-      offline.offlineManager = wrapped;
+    if (offline) {
+      Object.defineProperty(offline, "offlineManager", {
+        configurable: true, enumerable: true,
+        get: () => manager && (wrapped ??= wrap()),
+        set: value => {
+          manager = value;
+        },
+      });
     }
     restorers.push(() => {
       delete win.__mcSendByHand;
       if (win.SendUnsentMessages === send) {
         win.SendUnsentMessages = original;
       }
-      if (wrapped && offline.offlineManager === wrapped) {
-        offline.offlineManager = manager;
+      if (askWrapped && offline.shouldSendUnsentMessages === askWrapped) {
+        offline.shouldSendUnsentMessages = ask;
+      }
+      if (offline) {
+        Object.defineProperty(offline, "offlineManager", { configurable: true, enumerable: true, writable: true, value: manager });
       }
     });
   },
-  async sendByHand(original) {
+  async sendAll(original, auto) {
+    if (auto) {
+      // (auch vor der ersten Runde: zu lange Überfälliges zuerst heraus oder zurückhalten)
+      await this.folderDb(this.outbox());
+      await this.recallOld().catch(e => log("send later recall error", e));
+    }
     await this.clearSent().catch(e => log("send later sent copy error", e));
-    const stuck = this.stuckSent().map(h => h.messageKey);
-    if (!stuck.length || this.sending()) {
+    const kept = this.kept(auto);
+    if (kept ? !kept.length || this.sending() : !auto) {
       original();
       return;
     }
-    for (const h of [...this.outbox().msgDatabase.enumerateMessages()]) {
-      if (!stuck.includes(h.messageKey) && h.flags & Ci.nsMsgMessageFlags.Queued) {
+    // (nicht lesbar: im Hintergrund baut Thunderbird den Index selbst neu auf und übergeht „Queued“)
+    const keys = kept?.map(h => h.messageKey);
+    for (const h of kept ? [...this.outbox().msgDatabase.enumerateMessages()] : []) {
+      if (!keys.includes(h.messageKey) && h.flags & Ci.nsMsgMessageFlags.Queued) {
         h.andFlags(~Ci.nsMsgMessageFlags.Queued >>> 0);
       }
     }

@@ -50697,8 +50697,11 @@ x
               // schmal wie in „Knöpfe einzeilig … auch schmal“: dort rückt Drucken bis an die linken Kapseln heran (am Mac
               // beginnt die Zeile rechts der Ampel 86 statt 12 px vom Rand, dieselbe Enge also 74 px breiter; bei 560 px
               // wich der Knopf dort richtig ins Menü „»“, Board Nwzeo; bei 634 px passte er auf den Pixel genau, daher am Mac
-              // 680 px: Drucken steht dann gut 40 px neben ihm)
-              mw.resizeTo(Services.appinfo.OS == "Darwin" ? 680 : 560, 600); await ruhig(1000);
+              // 680 px: Drucken steht dann gut 40 px neben ihm). Unter Linux und Windows braucht die Zeile mit ungestauchten
+              // Knöpfen (44 px) 583 px: 600 px innen, Drucken steht 23 px neben ihm. Bei 560 px maß die Prüfung dort auf
+              // 40 bis 42 px gestauchte Knöpfe (Windows) bzw. in Wahrheit 600 px (Linux ließ das Fenster nicht schmaler werden)
+              mw.resizeTo(Services.appinfo.OS == "Darwin" ? 680 : 600 + mw.outerWidth - mw.innerWidth, 600); await ruhig(1000);
+              out.breite = mw.innerWidth;
               const cw = md.defaultView, own = [...md.querySelectorAll("#header-view-toolbar > :is(toolbarbutton, toolbaritem, button)")]
                 .filter(e => e != ext && e.getBoundingClientRect().width > 0);
               out.ext = R(ext);
@@ -50713,6 +50716,14 @@ x
               // (plastische Kapseln: Fläche als Verlauf im Hintergrundbild, Farbe dann durchsichtig – beides vergleichen)
               const face = e => `${cw.getComputedStyle(e).backgroundColor} ${cw.getComputedStyle(e).backgroundImage}`;
               out.fill = ext ? [face(ext), pb ? face(pb) : null] : null;
+              // noch schmaler: der Knopf verschwindet nicht, sondern steht im Menü „»“
+              mw.resizeTo(540, 600);
+              const ov = md.getElementById("mcHdrOverflowButton");
+              await until(() => ext?.hasAttribute("mc-squeezed") && ov?.getBoundingClientRect().width > 0, 4000); await ruhig(300);
+              ov?.doCommand();
+              const menu = await until(() => { const x = md.getElementById("mcToolbarOverflowMenu"); return x?.state == "open" ? x : null; }, 4000);
+              out.menue = menu ? [...menu.children].map(i => i.getAttribute("label")) : null;
+              menu?.hidePopup(); await ruhig(300);
             } finally { mw.close(); }
           } finally { await addon.uninstall(); }
           await ruhig(300);
@@ -50730,10 +50741,12 @@ x
         e, mo, ar, pr = res.get("ext") or {}, res.get("more") or {}, res.get("archive") or {}, res.get("print") or {}
         if not (e and mo and ar and res.get("over") == [] and res.get("radius") and all(r not in ("0px", "") for r in res["radius"])
                 and e["l"] >= mo["r"] + 5.5 and e["l"] > ar["r"] and (not pr or e["r"] + 5.5 <= pr["l"]) and res.get("inside")):
-            bad.append(f"Erweiterung: {e} über {res.get('over')}, Radius {res.get('radius')}, Mehr {mo}, Drucken {pr}")
+            bad.append(f"Erweiterung: {e} bei {res.get('breite')} px über {res.get('over')}, Radius {res.get('radius')}, Mehr {mo}, Drucken {pr}")
         fl = res.get("fill") or [None, None]
         if not (fl[0] and fl[0] != "rgba(0, 0, 0, 0) none" and (fl[1] is None or fl[0] == fl[1])):
             bad.append(f"Erweiterung: Fläche {fl[0]} statt wie Drucken {fl[1]}")
+        if "Halo Knopftest 69" not in (res.get("menue") or []):
+            bad.append(f"Erweiterung fehlt bei 540 px im Menü „»“: {res.get('menue')}")
         return not bad, "; ".join(bad) or f"{res}"
     check("Nachrichtenfenster: Knopf einer anderen Erweiterung als eigene runde Kapsel hinter „Mehr“, ohne Überlappung; "
           "Hinweis „Externe Inhalte blockiert“ über dem Mailkopf, auch im Hauptfenster (GitHub #69)", message_window_addon_remote, results)

@@ -11753,6 +11753,12 @@ dialog.account-hub-dialog .form-selection {
   box-shadow: none !important;
 }
 
+/* Titel „Incoming“, „Outgoing“, „All servers“ in der Karte ohne Thunderbirds
+   blaues Band, nur die Schrift (Innenabstand und damit linke Kante bleiben) */
+dialog.account-hub-dialog .form-selection .config-header {
+  background: transparent !important;
+}
+
 dialog.account-hub-dialog account-hub-radio-card-large[aria-checked="true"] {
   --mc-card-ring: var(--mt-accent);
 }

@@ -2200,6 +2200,12 @@ function timeSegEdit(win, io) {
       write(value);
     }
   };
+  // Angefangenes verwerfen: eine Uhrzeit aus der Auswahlliste gilt stattdessen
+  const drop = () => {
+    pending = null;
+    buf = "";
+    render();
+  };
   // gewähltes Feld als Merkmal (nicht :focus – das gilt nur im aktiven Fenster)
   const mark = target => {
     for (const el of segs) {
@@ -2271,9 +2277,7 @@ function timeSegEdit(win, io) {
     } else if (event.key == "ArrowLeft" || event.key == "ArrowRight") {
       pick(segs[i + (event.key == "ArrowRight" ? 1 : -1)]);
     } else if (event.key == "Backspace" || event.key == "Delete") {
-      pending = null;
-      buf = "";
-      render();
+      drop();
     } else {
       // Eingabe, Tab o. ä.: Angefangenes übernehmen
       commit();
@@ -2301,14 +2305,17 @@ function timeSegEdit(win, io) {
     sum -= units;
     const r = box.getBoundingClientRect();
     const onHour = event.clientX < r.left + r.width / 2;
-    const [h, m] = io.get() || [0, 0];
+    // von der angefangenen Ziffer weiter (wie ↑/↓), sonst überschriebe sie den Wert später
+    const [h, m] = pending || io.get() || [0, 0];
+    pending = null;
+    buf = "";
     // Rad nach oben (deltaY < 0) zählt hoch, wie bei macOS-Uhrzeitfeldern
     const total = ((onHour ? h * 60 + m - units * 60 : h * 60 + m - units) % 1440 + 1440) % 1440;
     write([Math.floor(total / 60), total % 60]);
   }, { passive: false });
   render();
   sync();
-  return { box, segs, pick, render, sync };
+  return { box, segs, pick, drop, render, sync };
 }
 
 // Uhrzeitfeld eines Thunderbird-timepickers als Text zum Eintippen: ersetzt
@@ -2417,7 +2424,10 @@ function endTimeMenu(win, edit, io, host = null) {
       if (end && at(t) == at(end)) {
         item.setAttribute("checked", "true");
       }
-      item.addEventListener("command", () => io.set(t));
+      item.addEventListener("command", () => {
+        edit.drop(); // angefangene Ziffer, sonst überschreibt sie die Wahl beim Verlassen des Felds
+        io.set(t);
+      });
       list.append(item);
     }
   };
@@ -3672,6 +3682,11 @@ function parseNatural(text, now = new Date(), baseDay = now) {
     }
     day = new Date(now.getFullYear(), now.getMonth(), now.getDate() + diff);
   }
+  // Datum 2026-12-31; „2026-99-17“ oder ein Teil einer längeren Nummer ist keines
+  if (!day && (m = take(new RegExp(`(?<![\\p{L}\\p{N}_/.-])(?:(?:(?<!\\d\\s*)am|on)\\s+)?((?:19|20)\\d{2})-(0[1-9]|1[0-2])-(0[1-9]|[12]\\d|3[01])(?![\\p{L}\\p{N}_/-]|\\.[\\p{L}\\p{N}])`, "iu")))) {
+    want = [Number(m[2]) - 1, Number(m[3])];
+    day = new Date(Number(m[1]), ...want);
+  }
   // Dauer (vor den Uhrzeiten, sonst wird „für 2h“ als 02:00 gelesen)
   let duration = null;
   if ((m = take(new RegExp(`${B}(?:für|for)\\s+(\\d+(?:[.,]5)?)\\s*(stunden?|std\\.?|hours?|hrs?|h|minuten|min\\.?|minutes?|mins?)${E}`, "iu")))) {
@@ -3681,6 +3696,9 @@ function parseNatural(text, now = new Date(), baseDay = now) {
   // Uhrzeit: Zeitraum oder Einzelzeit
   const T = "(\\d{1,2})(?:[:.](\\d{2}))?\\s*(am|pm|a\\.m\\.|p\\.m\\.)?";
   const toMinutes = (h, min, ap) => {
+    if (Number(min || 0) > 59) {
+      return Infinity; // „10:75“: keine gültige Uhrzeit, unten wie „25:00“ nicht erkannt
+    }
     let hh = Number(h);
     if (ap && /p/i.test(ap) && hh < 12) hh += 12;
     if (ap && /a/i.test(ap) && hh == 12) hh = 0;

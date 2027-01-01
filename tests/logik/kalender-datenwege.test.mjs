@@ -4,7 +4,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { lade } from "./lader.mjs";
-import { bekannterFehler } from "./bekannt.mjs";
 
 class El {
   constructor() { this.attrs = {}; this.children = []; this.hoerer = {}; this.dataset = {}; this.textContent = ""; this.state = "closed"; }
@@ -67,8 +66,8 @@ test("Endzeit: mit Alt+↓ und Eingabetaste gewählt, überschreibt eine angefan
 });
 
 // Klick ins Feld öffnet die Liste, „1“ getippt, dann doch eine Zeile angeklickt: die Wahl gilt zunächst, beim
-// Verlassen des Felds schreibt timeSegEdit aber noch die angefangene „1“ → Ende 01:00 statt 11:30
-bekannterFehler("Endzeit: nach einer angefangenen Ziffer angeklickte Zeile der Liste bleibt beim Verlassen des Felds", () => {
+// Verlassen des Felds darf die angefangene „1“ sie nicht überschreiben (Ende war dann 01:00 statt 11:30)
+test("Endzeit: nach einer angefangenen Ziffer angeklickte Zeile der Liste bleibt beim Verlassen des Felds", () => {
   const f = endzeit();
   f.box.sende("mousedown", { target: f.edit.segs[0] });
   f.taste("1");
@@ -77,8 +76,8 @@ bekannterFehler("Endzeit: nach einer angefangenen Ziffer angeklickte Zeile der L
   assert.deepEqual(f.uhr(), [11, 30]);
 });
 
-// dasselbe mit dem Mausrad: es zählt vom gespeicherten Wert weiter, die angefangene Ziffer überschreibt es danach
-bekannterFehler("Zeitfeld: nach einer angefangenen Ziffer mit dem Mausrad eingestellte Uhrzeit bleibt beim Verlassen des Felds", () => {
+// dasselbe mit dem Mausrad
+test("Zeitfeld: nach einer angefangenen Ziffer mit dem Mausrad eingestellte Uhrzeit bleibt beim Verlassen des Felds", () => {
   const f = endzeit();
   f.taste("1");
   f.box.sende("wheel", { deltaY: -1, deltaMode: 1, clientX: 10 });
@@ -88,7 +87,7 @@ bekannterFehler("Zeitfeld: nach einer angefangenen Ziffer mit dem Mausrad einges
 });
 
 // wie bei ↑/↓: das Mausrad zählt von dem weiter, was im Feld steht
-bekannterFehler("Zeitfeld: das Mausrad zählt nach einer angefangenen Ziffer vom gezeigten Wert weiter", () => {
+test("Zeitfeld: das Mausrad zählt nach einer angefangenen Ziffer vom gezeigten Wert weiter", () => {
   const f = endzeit();
   f.taste("1");
   f.box.sende("wheel", { deltaY: -1, deltaMode: 1, clientX: 10 });
@@ -96,7 +95,7 @@ bekannterFehler("Zeitfeld: das Mausrad zählt nach einer angefangenen Ziffer vom
 });
 
 // die schon geltende Zeile angeklickt: keine Änderung, das Feld zeigt trotzdem wieder 10:00 statt der angefangenen 01:00
-bekannterFehler("Endzeit: Klick auf die Zeile mit Häkchen verwirft die angefangene Ziffer auch in der Anzeige", () => {
+test("Endzeit: Klick auf die Zeile mit Häkchen verwirft die angefangene Ziffer auch in der Anzeige", () => {
   const f = endzeit();
   f.box.sende("mousedown", { target: f.edit.segs[0] });
   f.taste("1");
@@ -123,8 +122,8 @@ test("Schnellfenster: Minuten bis 59 gelten genau wie getippt", () => {
   assert.deepEqual([r.title, r.start.getHours(), r.start.getMinutes()], ["Treffen", 10, 59]);
 });
 
-// „24:00“ und „25:00“ gelten als nicht erkannt, Minuten ab 60 laufen dagegen still in die nächste Stunde (10:75 → 11:15)
-bekannterFehler("Schnellfenster: eine Uhrzeit mit Minuten ab 60 wird nicht erkannt statt in die nächste Stunde zu rutschen", () => {
+// „24:00“ und „25:00“ gelten als nicht erkannt, Minuten ab 60 ebenso (früher still 10:75 → 11:15)
+test("Schnellfenster: eine Uhrzeit mit Minuten ab 60 wird nicht erkannt statt in die nächste Stunde zu rutschen", () => {
   const { parseNatural } = lade();
   for (const text of ["Treffen 10:75", "Treffen um 9:60", "Treffen 10:00-11:90"]) {
     assert.equal(parseNatural(text, JETZT).start, undefined, text);
@@ -136,14 +135,14 @@ const ergebnis = text => {
   return [r.title, t(r.start), r.allDay];
 };
 
-// bisher zählte nur die Uhrzeit: Termin heute um 10:00, das Datum blieb im Titel stehen
-bekannterFehler("Schnellfenster: Datum in der Form 2026-12-31 gilt mit und ohne Uhrzeit", () => {
+// früher zählte nur die Uhrzeit: Termin heute um 10:00, das Datum blieb im Titel stehen
+test("Schnellfenster: Datum in der Form 2026-12-31 gilt mit und ohne Uhrzeit", () => {
   assert.deepEqual(ergebnis("Feier 2026-12-31 10:00"), ["Feier", [2026, 12, 31, 10, 0], false]);
   assert.deepEqual(ergebnis("2027-02-03 10-12 Uhr Workshop"), ["Workshop", [2027, 2, 3, 10, 0], false]);
   assert.deepEqual(ergebnis("Urlaub 2027-02-03"), ["Urlaub", [2027, 2, 3, 0, 0], true]);
 });
 
-bekannterFehler("Schnellfenster: ein Datum wie 2027-02-31 gibt es nicht, nichts wird erkannt", () => {
+test("Schnellfenster: ein Datum wie 2027-02-31 gibt es nicht, nichts wird erkannt", () => {
   assert.deepEqual(ergebnis("Feier 2027-02-31 10:00"), ["Feier 2027-02-31 10:00", undefined, undefined]);
 });
 
@@ -162,7 +161,7 @@ test("Schnellfenster: ein Datum wie 2027-02-03 neben einem anderen Tag, in Datei
   }
 });
 
-bekannterFehler("Schnellfenster: vor einem Datum wie 2027-02-03 gehört „am“ nach einer Zahl zur Uhrzeit, sonst zum Datum; ein Punkt am Satzende stört nicht", () => {
+test("Schnellfenster: vor einem Datum wie 2027-02-03 gehört „am“ nach einer Zahl zur Uhrzeit, sonst zum Datum; ein Punkt am Satzende stört nicht", () => {
   assert.deepEqual(ergebnis("Abflug 12:00 am 2027-02-03"), ["Abflug", [2027, 2, 3, 0, 0], false]);
   assert.deepEqual(ergebnis("Feier am 2027-02-03 um 18 Uhr"), ["Feier", [2027, 2, 3, 18, 0], false]);
   assert.deepEqual(ergebnis("Feier um 18 Uhr am 2027-02-03.")[1], [2027, 2, 3, 18, 0]);

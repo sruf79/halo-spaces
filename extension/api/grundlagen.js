@@ -3220,7 +3220,11 @@ const EarlyTheme = {
     }
     return (await IOUtils.readUTF8(path)).slice(0, 4096);
   },
-  async sync() {
+  // (nacheinander: ein noch laufendes Schreiben legte die Kopie sonst nach dem Entfernen wieder an)
+  sync() {
+    return (this.syncing = (this.syncing || Promise.resolve()).then(() => this.syncNow()));
+  },
+  async syncNow() {
     try {
       if (Services.prefs.getBoolPref(EARLY_THEME_PREF, false) && Services.prefs.getBoolPref("extensions.mailcards.bundledTheme", true)) {
         await this.write();

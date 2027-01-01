@@ -159,6 +159,9 @@ const Rollbalken = {
       const value = new GValue();
       const G_TYPE_BOOLEAN = 5 << 2;
       gobject.declare("g_value_init", abi, ref, GValue.ptr, ctypes.size_t)(value.address(), G_TYPE_BOOLEAN);
+      // vorab „wahr“: GTK vor 3.24.9 kennt die Einstellung nicht und lässt den Wert stehen – als „falsch“ gelesen, blieben
+      // die Leisten dort immer stehen
+      gobject.declare("g_value_set_boolean", abi, ctypes.void_t, GValue.ptr, ctypes.int)(value.address(), 1);
       gobject.declare("g_object_get_property", abi, ctypes.void_t, ref, ctypes.char.ptr, GValue.ptr)(settings, "gtk-overlay-scrolling", value.address());
       const overlay = gobject.declare("g_value_get_boolean", abi, ctypes.int, GValue.ptr)(value.address());
       return overlay ? null : "Always";

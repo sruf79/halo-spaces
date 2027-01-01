@@ -2326,7 +2326,7 @@ class EnhancerMailliste {
       return;
     }
     const subject = hdr?.mime2DecodedSubject || "";
-    const detail = [subject && `„${subject}“`, message, tr("The message was kept in the Outbox.")].filter(Boolean).join("\n\n");
+    const detail = [subject && tr("“{s}”", { s: subject }), message, tr("The message was kept in the Outbox.")].filter(Boolean).join("\n\n");
     const P = Services.prompt;
     const flags = P.BUTTON_POS_0 * P.BUTTON_TITLE_OK + P.BUTTON_POS_1 * P.BUTTON_TITLE_IS_STRING;
     const result = await P.asyncConfirmEx(win.browsingContext.top, P.MODAL_TYPE_WINDOW,

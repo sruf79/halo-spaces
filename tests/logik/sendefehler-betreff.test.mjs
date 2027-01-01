@@ -2,7 +2,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { lade } from "./lader.mjs";
-import { bekannterFehler } from "./bekannt.mjs";
 
 async function text(locale) {
   const { CardEnhancer, context } = lade({ locale });
@@ -20,6 +19,6 @@ test("Sendefehler: deutscher Dialog nennt den Betreff in deutschen Anführungsze
   assert.equal(await text("de"), "„Rechnung“");
 });
 
-bekannterFehler("Sendefehler: der englische Dialog setzt den Betreff in deutsche („Rechnung“) statt in englische Anführungszeichen (“Rechnung”)", async () => {
+test("Sendefehler: der englische Dialog setzt den Betreff in deutsche („Rechnung“) statt in englische Anführungszeichen (“Rechnung”)", async () => {
   assert.equal(await text("en-US"), "“Rechnung”");
 });

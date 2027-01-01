@@ -11878,6 +11878,7 @@ var extensionRoot = null; // rootURI der Erweiterung, für resource://mailcards/
 var extensionVersion = ""; // hängt an den Stylesheet-Adressen, damit ein Update sofort greift
 // Projektseite, einzige Quelle ist homepage_url im Manifest (Weiterempfehlen im Info-Fenster)
 var extensionHomepage = "";
+var extensionStartupReason = ""; // Startgrund von Thunderbird (ADDON_INSTALL, ADDON_UPGRADE, APP_STARTUP …)
 var extensionBaseURL = ""; // moz-extension://…/ – für die eingebettete Einstellungsseite
 
 this.mailCards = class extends ExtensionCommon.ExtensionAPI {
@@ -11991,6 +11992,7 @@ this.mailCards = class extends ExtensionCommon.ExtensionAPI {
           extensionRoot ||= context.extension.rootURI;
           extensionVersion ||= context.extension.version;
           extensionBaseURL ||= context.extension.baseURL;
+          extensionStartupReason ||= context.extension.startupReason || "";
           if (enhancer) {
             return;
           }
@@ -12014,6 +12016,7 @@ this.mailCards = class extends ExtensionCommon.ExtensionAPI {
     extensionVersion = this.extension.version;
     extensionHomepage = this.extension.manifest.homepage_url || "";
     extensionBaseURL = this.extension.baseURL;
+    extensionStartupReason = this.extension.startupReason || "";
     log("start (onStartup)", { version: this.extension.version }, Services.appinfo.version);
     enhancer = new CardEnhancer({});
     enhancer.start();

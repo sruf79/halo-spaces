@@ -211,6 +211,6 @@ test("Markierte Mails laden: ein Suchordner lädt aus den Ordnern dahinter, ein 
   assert.deepEqual(geladen, [1]);
 });
 
-bekannterFehler("Markierte Mails laden: Rückmeldung nennt Ordner ohne prettyName (Thunderbird 162) mit dem übersetzten Namen", () => {
+test("Markierte Mails laden: Rückmeldung nennt Ordner ohne prettyName (Thunderbird 162) mit dem übersetzten Namen", () => {
   assert.equal(laden([], { prettyName: undefined, localizedName: "Posteingang" }).lauf().folder, "Posteingang");
 });

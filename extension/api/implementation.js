@@ -1780,7 +1780,7 @@ loadPart("import.js");
 function showTouchMoveError(win, folder, n) {
   return Services.prompt.asyncAlert(win.browsingContext, Services.prompt.MODAL_TYPE_WINDOW, tr("Moving failed"),
     trn("The message could not be moved to “{folder}”.", "The messages could not be moved to “{folder}”.", n,
-      { folder: folder.prettyName || folder.name }))
+      { folder: folderPlainName(folder) }))
     .catch(e => log("touch drop alert error", String(e).slice(0, 160)));
 }
 

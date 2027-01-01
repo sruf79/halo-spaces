@@ -1381,7 +1381,8 @@ const imPostausgang = async (stunden, alt = false) => {
   w.mail.orFlags = f => { w.mail.flags |= f; };
   w.SendLater.queueRaw = w.SendLater.echtQueueRaw;
   w.SendLater.findById = async () => null;
-  w.dienst = { laeuft: false, get sendingMessages() { return this.laeuft; } };
+  w.hoerer = [];
+  w.dienst = { laeuft: false, get sendingMessages() { return this.laeuft; }, addListener: l => w.hoerer.push(l), removeListener: l => w.hoerer.splice(w.hoerer.indexOf(l), 1) };
   w.context.Cc["@mozilla.org/messengercompose/sendlater;1"].getService = () => w.dienst;
   return w;
 };
@@ -1715,6 +1716,119 @@ for (const neu of [false, true]) {
     assert.deepEqual([w.raus, w.postausgang.mails, w.hinweise], [[], [w.mail], [IM_POSTAUSGANG]]);
   });
 }
+
+// „Senden“ im Postausgang durch den Nutzer: wie nsMsgSendLater (SendUnsentMessages) geht alles hinaus, auch
+// Zurückgehaltenes. Geglückt: Mail aus dem Postausgang, dann Fortschritt 100/0; gescheitert: Fehler, die Mail bleibt.
+// Danach in beiden Fällen Fortschritt 100/100
+const nutzerSendet = (w, geglueckt = true) => {
+  const melde = (was, ...werte) => [...w.hoerer].forEach(l => l[was](...werte));
+  const alle = [...w.postausgang.mails];
+  w.dienst.laeuft = true;
+  melde("onStartSending", alle.length);
+  for (const [i, h] of alle.entries()) {
+    melde("onMessageStartSending", i + 1, alle.length, h, null);
+    if (geglueckt) {
+      w.raus.push(h.messageId);
+      w.postausgang.mails.splice(w.postausgang.mails.indexOf(h), 1);
+      melde("onMessageSendProgress", i + 1, alle.length, 100, 0);
+    } else {
+      melde("onMessageSendError", i + 1, h, 0x80004005, null);
+    }
+    melde("onMessageSendProgress", i + 1, alle.length, 100, 100);
+  }
+  w.dienst.laeuft = false;
+  melde("onStopSending", 0, null, alle.length, geglueckt ? alle.length : 0);
+};
+// Thunderbird beendet und neu gestartet: auch alles nur im Speicher Gemerkte ist weg
+const neuGestartet = async w => {
+  w.SendLater.recalled.clear();
+  w.SendLater.sentNow?.clear();
+  await neuInstalliert(w, "APP_STARTUP");
+};
+const vomNutzer = {
+  "mit Nachweis": async () => {
+    const w = await altOhneServer();
+    await neuGestartet(w);
+    return w;
+  },
+  "nach der Neuinstallation": () => altNeuInstalliert(),
+  "Auftrag, nicht zu löschen": async () => {
+    const w = await altOhneServer();
+    w.SendLater.saveProof({ ids: [], told: [], altPending: [] });
+    w.postausgang.mails.length = w.entwuerfe.mails.length = 0;
+    const at = Date.now() - 72 * STUNDE;
+    const { messageKey: key } = w.entwuerfe.lege("b@x", "Entwurf", { "x-halo-scheduled": `${at} plan-b` });
+    await w.SendLater.saveJob({ id: "plan-b", at, messageId: "b@x", folder: "entwuerfe", key }, FERTIG);
+    w.mail = w.postausgang.lege("fertig@x", FERTIG);
+    w.mail.orFlags = f => { w.mail.flags |= f; };
+    const loesche = w.postausgang.deleteMessages;
+    w.postausgang.deleteMessages = () => {};
+    w.loeschbar = () => { w.postausgang.deleteMessages = loesche; };
+    await neuGestartet(w);
+    return w;
+  },
+};
+for (const [art, aufbau] of Object.entries(vomNutzer)) {
+  // nach einer Neuinstallation bleibt der Entwurf liegen (wie beim laufenden Senden), sonst ist er mit dem Senden erledigt
+  const entwuerfe = art == "nach der Neuinstallation" ? 1 : 0;
+  for (const neustart of [false, true]) {
+    test(`Später senden: zurückgehaltene Mail (${art}) vom Nutzer selbst im Postausgang gesendet${neustart ? ", danach Neustart" : ""} – kein Hinweis „nicht gesendet“, kein zweites Senden`, async () => {
+      const w = await aufbau();
+      await w.SendLater.check(true);
+      assert.deepEqual([w.mail.flags & 0x800, w.postausgang.mails.length, w.hinweise], [0x800, 1, []]);
+      nutzerSendet(w);
+      if (neustart) {
+        await neuGestartet(w);
+      }
+      await w.SendLater.check(true); // Server noch nicht erreichbar
+      w.erreichbar = true;
+      await w.SendLater.check(true);
+      await w.SendLater.check(true);
+      w.sende();
+      assert.deepEqual([w.raus, w.hinweise, w.entwuerfe.mails.length, w.SendLater.jobs.size], [[w.mail.messageId], [], entwuerfe, 0]);
+    });
+  }
+  test(`Später senden: zurückgehaltene Mail (${art}), das Senden durch den Nutzer scheitert oder er löscht sie dort – nicht gesendet, Entwurf bleibt, genau ein Hinweis`, async () => {
+    for (const loescht of [false, true]) {
+      const w = await aufbau();
+      await w.SendLater.check(true);
+      nutzerSendet(w, false);
+      w.loeschbar?.();
+      if (loescht) {
+        w.postausgang.mails.length = 0;
+      }
+      w.erreichbar = true;
+      await w.SendLater.check(true);
+      await w.SendLater.check(true);
+      w.sende();
+      assert.deepEqual([w.raus, w.entwuerfe.mails.length, w.hinweise.length, w.postausgang.mails.length], [[], 1, 1, 0], `gelöscht: ${loescht}`);
+    }
+  });
+}
+
+test("Später senden: zurückgehaltene Mail eines Auftrags vom Nutzer gesendet, dann Konto samt Entwurf entfernt – kein geretteter Entwurf, kein Hinweis", async () => {
+  const w = await vomNutzer["Auftrag, nicht zu löschen"]();
+  await w.SendLater.check(true);
+  nutzerSendet(w);
+  await neuGestartet(w);
+  w.SendLater.queueRaw = async (raw, ziel) => !!ziel.lege("gerettet@x", raw);
+  w.erreichbar = true;
+  w.kontoWeg();
+  await w.SendLater.check(true);
+  await w.SendLater.check(true);
+  assert.deepEqual([w.lokal.mails.length, w.hinweise, w.SendLater.jobs.size, w.dateien.size], [0, [], 0, 0]);
+});
+
+test("Später senden: gemerkt wird über den Neustart nur Zurückgehaltenes, keine anderen Mails des Nutzers; beim Abbau wird der Beobachter abgemeldet", async () => {
+  const w = await vomNutzer["mit Nachweis"]();
+  w.postausgang.lege("fremd@x", FERTIG);
+  await w.SendLater.check(true);
+  nutzerSendet(w);
+  assert.deepEqual(JSON.parse(w.context.Services.prefs.getStringPref("extensions.mailcards.sendLaterSent")), ["alt@x"]);
+  assert.equal(w.hoerer.length, 1);
+  vm.runInContext("enhancer.restorers.forEach(f => f())", w.context);
+  assert.equal(w.hoerer.length, 0);
+});
 
 // Auftragsdatei beim Sperren nach der Neuinstallation nicht lesbar: nachgelesen wird sie in derselben Sitzung oder erst
 // nach einem Neustart, gesperrt ist der Auftrag in beiden Fällen; neu Geplantes nicht

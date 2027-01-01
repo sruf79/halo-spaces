@@ -4367,11 +4367,29 @@ function splitSeries(parent, rid) {
   }
   const at = rid.getInTimezone(start.timezone);
   at.isDate = start.isDate;
-  if (!occurrenceBefore(info, start, at)) {
+  const isRule = r => r instanceof Ci.calIRecurrenceRule;
+  // Zusatztermine können vor dem Serienbeginn liegen; die Suche nach einem früheren Vorkommen beginnt am frühesten
+  const extras = info.getRecurrenceItems().filter(r => !isRule(r) && !r.isNegative && r.date.isDate == start.isDate).map(r => r.date);
+  const first = extras.reduce((a, d) => (d.compare(a) < 0 ? d : a), start);
+  if (!occurrenceBefore(info, first, at)) {
     return null;
   }
   const until = untilBefore(at);
-  const isRule = r => r instanceof Ci.calIRecurrenceRule;
+  // Beginn der Serie item umsetzen. Ohne Wiederholung: sonst verschiebt Thunderbird Regeln, Ausnahmen und
+  // Ausnahmedaten um dieselbe Spanne mit (onStartDateChange)
+  const duration = parent.duration?.clone?.() ?? parent.endDate.subtractDate(start);
+  const moveStart = (item, date) => {
+    const ri = item.recurrenceInfo;
+    item.recurrenceInfo = null;
+    item.startDate = date.clone();
+    const end = date.clone();
+    end.addDuration(duration);
+    item.endDate = end;
+    item.recurrenceInfo = ri;
+  };
+  // vor rid liegen nur Zusatztermine: Der Beginn zählt immer als Vorkommen, der vordere Teil muss also am frühesten
+  // Zusatztermin beginnen, und die Regeln (ab dem bisherigen Beginn) gehören ganz zum neuen Teil
+  const onlyExtras = at.compare(start) <= 0 && first.compare(at) < 0;
   const dropExceptions = (ri, keep) => {
     for (const exid of ri.getExceptionIds()) {
       if (!keep(exid.compare(at) < 0)) {
@@ -4385,6 +4403,9 @@ function splitSeries(parent, rid) {
   const headItems = [];
   for (const r of hi.getRecurrenceItems()) {
     const c = r.clone();
+    if (onlyExtras && isRule(c) && !c.isNegative) {
+      continue;
+    }
     if (isRule(c)) {
       // Regel mit Zahl nur kürzen, wenn sie noch Vorkommen ab rid hat – sonst würde
       // UNTIL sie bis vor rid verlängern (z. B. COUNT=3 und ein späterer Zusatztermin)
@@ -4400,19 +4421,15 @@ function splitSeries(parent, rid) {
   }
   hi.setRecurrenceItems(headItems);
   dropExceptions(hi, before => before);
+  if (onlyExtras) {
+    moveStart(head, first.getInTimezone(start.timezone));
+  }
 
   const tail = parent.clone();
   tail.id = cal.getUUID();
   const ti = tail.recurrenceInfo;
-  // ohne Wiederholung umsetzen: sonst verschiebt Thunderbird Regeln, Ausnahmen und
-  // Ausnahmedaten um dieselbe Spanne mit (onStartDateChange)
-  const duration = parent.duration?.clone?.() ?? parent.endDate.subtractDate(start);
-  tail.recurrenceInfo = null;
-  tail.startDate = at.clone();
-  const end = at.clone();
-  end.addDuration(duration);
-  tail.endDate = end;
-  tail.recurrenceInfo = ti;
+  // ist rid selbst ein Zusatztermin vor dem Serienbeginn, bleibt der Beginn, sonst verschöben sich die Regeln
+  moveStart(tail, at.compare(start) < 0 ? start : at);
   const tailItems = [];
   for (const r of ti.getRecurrenceItems()) {
     const c = r.clone();

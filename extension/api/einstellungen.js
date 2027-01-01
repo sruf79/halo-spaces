@@ -1492,3 +1492,72 @@ function restoreAddonMenuOrder() {
   }
   addonMenuDocs.clear();
 }
+
+// Add-ons-Verwaltung: für jede Art eine Liste ohne „Enabled“/„Disabled“ (Maintainer 19.12.2026: „wozu haben wir die
+// addons noch in die kategorien enabled/disabled unterteilt wenn man das sowieso am schiebeschalter sieht?“). Aus
+// Thunderbirds zwei Abschnitten wird einer mit beiden Filtern: alphabetisch, ohne Überschrift, und eine Karte bleibt
+// beim Aus- und Einschalten an ihrer Stelle (reines CSS könnte nur optisch umsortieren). Baut Thunderbird die Seite
+// anders auf (keine zwei Abschnitte), bleibt sie wie sie ist
+const addonListDocs = new Set();
+function hookAddonList(win) {
+  win.customElements?.whenDefined("addon-list").then(() => {
+    const List = win.customElements.get("addon-list"), Card = win.customElements.get("addon-card");
+    const P = List?.prototype, C = Card?.prototype;
+    if (!P || !C || P.__mcOne || win.closed || typeof P.setSections != "function" || typeof C.updateMessage != "function") {
+      return;
+    }
+    const orig = { setSections: P.setSections, createSectionHeading: P.createSectionHeading, updateMessage: C.updateMessage };
+    P.__mcOne = orig;
+    P.setSections = function (sections) {
+      const [on, off] = sections;
+      const one = sections.length == 2 && on.sectionClass == `${this.type}-enabled-section` &&
+        off.sectionClass == `${this.type}-disabled-section`;
+      this.toggleAttribute("mc-one", one);
+      return orig.setSections.call(this, one
+        ? [{ ...on, sectionClass: undefined, filterFn: a => on.filterFn(a) || off.filterFn(a) }]
+        : sections);
+    };
+    P.createSectionHeading = function (index) {
+      return this.hasAttribute("mc-one") ? this.ownerDocument.createDocumentFragment() : orig.createSectionHeading.call(this, index);
+    };
+    // Thunderbird liest am Abschnitt ab, ob die Karte ausgeschaltet ist (Hinweis bei eingeschränkt gesperrten
+    // Add-ons) – für diese Abfrage trägt der eine Abschnitt kurz dessen Klasse
+    C.updateMessage = function () {
+      const section = !this.expanded && !this.addon.isActive && this.closest("addon-list[mc-one] [section]");
+      const cls = section && `${this.addon.type}-disabled-section`;
+      if (cls) {
+        section.classList.add(cls);
+      }
+      try {
+        return orig.updateMessage.call(this);
+      } finally {
+        if (cls) {
+          section.classList.remove(cls);
+        }
+      }
+    };
+    addonListDocs.add(Cu.getWeakReference(win));
+    // schon gebaute Liste neu aufbauen
+    for (const list of win.document.querySelectorAll("addon-list")) {
+      if (list.sections?.length == 2) {
+        list.setSections(list.sections);
+        list.render();
+      }
+    }
+  }).catch(e => log("addon list error", String(e).slice(0, 120)));
+}
+function restoreAddonList() {
+  for (const ref of addonListDocs) {
+    try {
+      const win = ref.get();
+      const P = win?.customElements?.get("addon-list")?.prototype;
+      if (P?.__mcOne) {
+        const { setSections, createSectionHeading, updateMessage } = P.__mcOne;
+        Object.assign(P, { setSections, createSectionHeading });
+        win.customElements.get("addon-card").prototype.updateMessage = updateMessage;
+        delete P.__mcOne;
+      }
+    } catch {} // gewollt: Fenster schon zu
+  }
+  addonListDocs.clear();
+}

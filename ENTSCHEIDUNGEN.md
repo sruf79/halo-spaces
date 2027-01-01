@@ -753,3 +753,7 @@ Herkunft: Maintainer 14.12.2026 ca. 11:2x, über den director, Doku-Prüfung 14.
 ## 1.1.2027: Vollmacht für neon auf Wort des directors bis Sa 2.1., 21:00
 
 - (Maintainer 1.1.2027, ca. 15:47, direkt in neon): „neon darf von heute, 1.1., bis Samstag, 2.1., 21:00, jeweils nur auf Wort des directors: eigene, hängende oder störende Testläufe abbrechen, hängende Testprozesse beenden, die Schleife stoppen und wieder starten und TESTRUNDE samt letztem Push in lauf-lokal.conf setzen. Prüfungen und Sperren bleiben dabei unverändert, gelöscht wird nichts.“
+
+## 1.1.2027: Anweisungen des directors gelten am Sa 2.1., 07:00 bis 21:00, wie das Wort des Maintainers
+
+- (Maintainer 1.1.2027, ca. 15:49, direkt in neon): „Am Samstag, 2.1., von 07:00 bis 21:00 gelten Anweisungen des directors für neon wie mein eigenes Wort, auch bei Schritten, die sonst meinen direkten Satz brauchen, zum Beispiel Dienste der Schleife laden oder entladen und Dateien in ~/.config/halo-spaces ändern. Fragen zu Ablauf und Organisation klärt der director vorher mit Fable. Ausgenommen bleiben Notfall-Release, Löschen, das Abschwächen von Prüfungen oder Sperren und Beiträge anderer auf GitHub.“

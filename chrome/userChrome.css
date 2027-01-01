@@ -458,6 +458,12 @@
   :where(button, input, select, textarea, menulist, menupopup, panel, tooltip, menu, menuitem, menucaption, toolbarbutton) {
     font-family: var(--mt-font);
   }
+
+  /* Dialogknöpfe (Schatten-DOM des Dialogs, z. B. „OK“/„Cancel“ der Kalender-Eigenschaften): Thunderbirds
+     Knopfstil setzt dort die Schrift selbst und geht der Regel darüber vor */
+  button[part~="dialog-button"] {
+    font-family: var(--mt-font) !important;
+  }
 }
 /* ==== Ende Schrift Windows/Linux ==== */
 

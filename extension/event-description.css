@@ -3,9 +3,12 @@
    Erweiterung lädt diese Datei dort als Benutzer-Stylesheet (implementation.js,
    styleItemDescription). Ohne sie stand die Beschreibung in der Inhaltsschrift
    (sans-serif, 15 px) unter Feldern in der Systemschrift mit 13 px.
-   Ohne !important: eigene Schriftangaben einer HTML-Beschreibung bleiben. */
+   Ohne !important: eigene Schriftangaben einer HTML-Beschreibung bleiben.
+   Inter greift nur unter Windows und Linux (am Mac trifft -apple-system
+   zuerst); die Schrift selbst übergibt die Erweiterung dem Dokument
+   (addDocumentFont), laden darf es sie nicht */
 body {
-  font: 13px -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+  font: 13px -apple-system, BlinkMacSystemFont, "Inter", system-ui, sans-serif;
 }
 
 /* Dunkel: Variablen gibt es hier nicht, daher der Wert von --mt-text. Ohne

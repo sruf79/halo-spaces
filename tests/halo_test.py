@@ -26119,6 +26119,58 @@ def schrift_checks(m, results):
         return plain_ok and inter_ok and body_ok and mt_ok, f"{res}"
     check("Schrift: unter Windows und Linux Inter (mitgeliefert) in Mailliste, Seitenleiste, Einstellungen und Verfassen-Kopf, am Mac die Systemschrift; Mailtext beim Verfassen ohne Inter", schrift, results)
 
+    def schrift_stellen():
+        # Drei Stellen, an denen unter Windows und Linux die Systemschrift blieb (WdO2Y): Initialen im Absenderbild
+        # (Mailliste, Mailkopf), „OK“/„Cancel“ der Kalender-Eigenschaften, „Add Notes or URL“ im Termin-Fenster
+        res = m.js(MAILLIST_JS + SCHRIFT_JS + r"""
+          const out = { mac };
+          await showFolder(); await asCards();
+          const card = await bis(() => cards().find(x => !props(x).includes("dummy") && x.querySelector(".mc-avatar:not(.mc-has-img)")?.textContent), "Mailkarte mit Initialen", 5000);
+          const vorher = a3.threadTree.selectedIndex;
+          try {
+            a3.threadTree.selectedIndex = card.index;
+            const am = await bis(() => a3.messageBrowser?.contentWindow, "Leseansicht", 5000);
+            const kopf = await bis(() => { const b = am.document.querySelector("#fromRecipient0 .recipient-avatar.mc-hdr-avatar:not(.mc-has-img)"); return b?.textContent && b; }, "Initialen im Mailkopf", 8000);
+            await ruhig(600);
+            force(a3); force(am);
+            const liste = () => used(a3.threadTree.getRowAtIndex(card.index).querySelector(".mc-avatar"));
+            await until(() => isInter(liste()) && isInter(used(kopf)), 3000);
+            out.liste = liste(); out.kopf = used(kopf);
+          } finally { unforce(); a3.threadTree.selectedIndex = vorher; }
+          const fenster = teil => [...Services.wm.getEnumerator(null)].find(x => x.location.href.includes(teil) && x.document.readyState == "complete");
+          // Kalender-Eigenschaften
+          w.openDialog("chrome://calendar/content/calendar-properties-dialog.xhtml", "_blank", "centerscreen,chrome,titlebar,resizable", { calendar: testCalendar() });
+          const ew = await bis(() => fenster("calendar-properties-dialog"), "Kalender-Eigenschaften", 8000);
+          try {
+            await ruhig(1200); force(ew); await ruhig(300);
+            const dlg = ew.document.querySelector("dialog");
+            out.knoepfe = ["accept", "cancel"].map(k => { const b = dlg.getButton(k); return ew.getComputedStyle(b.querySelector(".button-text") || b).fontFamily; });
+          } finally { unforce(); ew.close(); await ruhig(300); }
+          // Termin-Fenster: Platzhalter der leeren Notiz
+          await toCalendar(); w.createEventWithDialog(testCalendar(), null, null, "Halo Schrift Termin");
+          const dw = await bis(() => fenster("calendar-event-dialog"), "Termin-Fenster", 8000);
+          try {
+            const nd = await bis(() => { const x = dw.document.getElementById("calendar-item-panel-iframe")?.contentDocument?.getElementById("item-description")?.contentDocument;
+              return x?.body?.classList.contains("mc-empty") && x; }, "leere Notiz", 8000);
+            await bis(() => nd.defaultView.getComputedStyle(nd.body, "::before").fontFamily.includes("Inter"), "Stilblatt der Notiz", 5000);
+            // (der Platzhalter ist ein Pseudo-Element: Probe-Text im Feld, einmal wie geerbt, einmal ausdrücklich in Inter)
+            const probe = nd.createElement("span"); probe.textContent = "Add Notes or URL"; nd.body.append(probe);
+            out.notiz = used(probe);
+            probe.style.fontFamily = "Inter";
+            out.notizInter = await until(() => isInter(used(probe)) && used(probe), 5000) || used(probe);
+            probe.remove();
+          } finally { dw.close(); await ruhig(300); for (const x of [...tm.tabInfo].slice(1)) tm.closeTab(x); await toMail(); }
+          return out;""")
+        mac = res.get("mac")
+        is_inter = lambda n: str(n or "").startswith("Inter")
+        first = lambda f: str(f or "").split(",")[0].strip().strip('"')
+        bad = [k for k in ("liste", "kopf", "notizInter") if not is_inter(res.get(k))]
+        if [first(f) for f in res.get("knoepfe") or []] != ["Inter", "Inter"]: bad.append("knoepfe")
+        if is_inter(res.get("notiz")) == bool(mac): bad.append("notiz")
+        return not bad, f"{bad} {res}"
+    check("Schrift: Initialen im Absenderbild (Mailliste, Mailkopf), „OK“/„Cancel“ der Kalender-Eigenschaften und „Add Notes or URL“ im Termin-Fenster unter Windows und Linux in Inter",
+          schrift_stellen, results)
+
     def schrift_aufgabenfenster():
         # Das Aufgabenfenster ist Thunderbirds leere Seite dummy.xhtml (Sicherheitsregel „default-src 'none'“, verbietet
         # das Laden von Schriften); dieselbe Seite trägt unsichtbar die Hintergrundseiten der Erweiterungen. Dort lud

@@ -2991,6 +2991,7 @@ class EnhancerKalender {
       if (doc?.body && !doc.__mcDescSheet) {
         cw.windowUtils.loadSheetUsingURIString(`resource://mailcards/event-description.css?v=${extensionVersion}`, cw.windowUtils.USER_SHEET);
         doc.__mcDescSheet = true;
+        addDocumentFont(iw, cw); // Inter (Windows, Linux) für Platzhalter und Notiz
       }
       if (tries < 20) {
         iw.setTimeout(() => this.styleItemDescription(iw, tries + 1, selector), 250);

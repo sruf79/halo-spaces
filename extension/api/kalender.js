@@ -4374,9 +4374,10 @@ function splitSeries(parent, rid) {
   const at = rid.getInTimezone(start.timezone);
   at.isDate = start.isDate;
   const isRule = r => r instanceof Ci.calIRecurrenceRule;
-  // Zusatztermine können vor dem Serienbeginn liegen; die Suche nach einem früheren Vorkommen beginnt am frühesten
+  // Zusatztermine können vor dem Serienbeginn liegen, ebenso geänderte Vorkommen, deren Platz keine Regel mehr ergibt
+  // (Thunderbird zeigt auch sie); die Suche nach einem früheren Vorkommen beginnt am frühesten
   const extras = info.getRecurrenceItems().filter(r => !isRule(r) && !r.isNegative && r.date.isDate == start.isDate).map(r => r.date);
-  const first = extras.reduce((a, d) => (d.compare(a) < 0 ? d : a), start);
+  const first = [...extras, ...info.getExceptionIds().filter(id => id.isDate == start.isDate)].reduce((a, d) => (d.compare(a) < 0 ? d : a), start);
   if (!occurrenceBefore(info, first, at)) {
     return null;
   }
@@ -4398,8 +4399,8 @@ function splitSeries(parent, rid) {
     item.endDate = end;
     item.recurrenceInfo = ri;
   };
-  // vor rid liegen nur Zusatztermine: Der Beginn zählt immer als Vorkommen, der vordere Teil muss also am frühesten
-  // Zusatztermin beginnen, und die Regeln (ab dem bisherigen Beginn) gehören ganz zum neuen Teil
+  // vor rid liegen nur solche: Der Beginn zählt immer als Vorkommen, der vordere Teil muss also am frühesten davon
+  // beginnen (sonst bliebe der erste Regeltermin auch vorn stehen), und die Regeln (ab dem bisherigen Beginn) gehören ganz zum neuen Teil
   const onlyExtras = at.compare(start) <= 0 && first.compare(at) < 0;
   const dropExceptions = (ri, keep) => {
     for (const exid of ri.getExceptionIds()) {

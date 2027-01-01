@@ -5855,13 +5855,14 @@ input[type="number"]:is(.size2, .size3, .size4, .size5)::-moz-number-spin-box {
 
 /* Kontoname als erste Zeile der Karte: Feld wie die übrigen, rechts daneben die Farbe */
 .mc-account-field {
-  gap: 8px;
+  gap: 8px !important;
 }
 
 .mc-account-field > .flex-no-grow {
-  flex: none;
-  flex-direction: row;
-  align-items: center;
+  /* (Thunderbird stellt die Beschriftung sonst über die Farbe) */
+  flex: none !important;
+  flex-direction: row !important;
+  align-items: center !important;
 }
 
 .mc-account-field > .flex-no-grow input[type="color"] {

@@ -48222,7 +48222,7 @@ Neu
               await stabil(() => x.getElementById("containerBox").getBoundingClientRect().height);
               return x; };
             const r = e => e.getBoundingClientRect(), seen = e => !!e && e.getClientRects().length > 0 && r(e).height > 0;
-            const look = (x, key) => { const q = s => x.querySelector(s), cs = e => x.defaultView.getComputedStyle(e);
+            const look = (x, key) => { const q = s => x.querySelector(s), cs = (e, teil = null) => x.defaultView.getComputedStyle(e, teil);
               const probe = c => { const e = x.createElementNS("http://www.w3.org/1999/xhtml", "div"); e.style.color = c; x.getElementById("containerBox").append(e); const v = cs(e).color; e.remove(); return v; };
               const rows = [...x.querySelectorAll("#mcAccountPages .mc-account-row")], mark = q(".mc-account-mark"), foot = q("#mcAccountFoot"), del = x.getElementById("deleteAccount");
               return { title: q(".mc-account-title").textContent, size: cs(q(".mc-account-title")).fontSize, line: seen(q(".mc-account-line")) ? q(".mc-account-line").textContent : null,

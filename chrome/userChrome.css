@@ -1025,6 +1025,9 @@ global-search-bar {
     ),
     linear-gradient(to right, var(--mt-area-shadow))
       var(--mc-list-right, -10px) 0 / clamp(0px, calc((var(--mc-list-right, -10px) + 10px) * 100), var(--mt-area-shadow-w)) 100% no-repeat,
+    /* (ab der Kante der Inhalt: der Übergang darunter ist immer 240 px breit und stand beim Ein- und Ausblenden
+       sonst als grauer Streifen neben der schmaleren Seitenleiste) */
+    linear-gradient(to right, transparent var(--mc-sidebar-right, 0px), var(--mt-window) var(--mc-sidebar-right, 0px)),
     /* (Grund der Glasröhre: Übergang ab dem Fensterrand, die Zeile beginnt rechts der Bereiche-Leiste) */
     var(--mt-side-verlauf) calc(0px - var(--spaces-total-width)) 0 / clamp(0px, calc(var(--mc-sidebar-right, 0px) * 1000), 240px) 100% no-repeat,
     linear-gradient(
@@ -1146,6 +1149,8 @@ global-search-bar {
       right top / calc(100% - var(--mc-sidebar-right, 0px)) var(--mt-hairline) no-repeat,
     /* die Linie auf dem letzten Punkt der Seitenleiste wie in Toolbar-Zeile und
        Ordnerliste (lag 1 px weiter rechts, dort beginnt der Schatten) */
+    /* (ab der Kante der Inhalt, wie oben in der Toolbar-Zeile) */
+    linear-gradient(to right, transparent var(--mc-sidebar-right, 0px), var(--mt-window) var(--mc-sidebar-right, 0px)),
     /* (Grund der Glasröhre: Übergang ab dem Fensterrand, die Zeile beginnt rechts der Bereiche-Leiste) */
     var(--mt-side-verlauf) calc(0px - var(--spaces-total-width)) 0 / clamp(0px, calc(var(--mc-sidebar-right, 0px) * 1000), 240px) 100% no-repeat,
     linear-gradient(

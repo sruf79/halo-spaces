@@ -6,6 +6,9 @@ import assert from "node:assert/strict";
 import { lade } from "./lader.mjs";
 
 const { AlarmAlerts: AA } = lade();
+// überschriebene Eigenschaften nach jedem Test wiederherstellen (nicht löschen: es sind AAs eigene), sonst hängt das
+// Ergebnis von der Reihenfolge der Tests ab
+const ECHT = Object.fromEntries(["alarmMs", "text", "KEEP_LATE_MS", "editing", "PENDING_MS"].map(n => [n, AA[n]]));
 
 // Vorkommens-Kennung als Attrappe: Zeitpunkte haben nur einen Zählwert, die erste addDuration-Änderung eines Klons
 // (Anfang, „minus“) setzt -1, die zweite (Ende, „plus“) +1; reines Datum liest „second += 1“ nie (wie Thunderbird)
@@ -45,9 +48,7 @@ function ende() {
   AA.stop();
   AA.alerts = null;
   AA.service = null;
-  delete AA.alarmMs;
-  delete AA.text;
-  delete AA.KEEP_LATE_MS;
+  Object.assign(AA, ECHT);
 }
 
 // Thunderbirds Zeitgeber sind im Lader Attrappen: den eigenen Zeitgeber hier von Hand ablaufen lassen
@@ -217,7 +218,7 @@ function zurueckstellen() {
   AA.editing = () => offen;
   AA.PENDING_MS = 3600000;
   return { ...a, zu: () => { offen = false; }, auf: () => { offen = true; }, neu: it => { stand = it; },
-    fertig() { delete AA.editing; delete AA.PENDING_MS; ende(); } };
+    fertig() { ende(); } };
 }
 
 test("Erinnerungen: Bearbeiten-Fenster offen: Mitteilung kommt, „erledigt“ erst nach dem Schließen und mit dem neuen Stand (UrdJ0)", async () => {

@@ -420,6 +420,38 @@ const AccessCues = {
     this.updateSheet();
   },
 };
+// Linux: Standardgröße des Systems. Thunderbird liest sie an der Wurzel des ersten Fensters; je nachdem, ob das Design
+// dort schon galt (11 px, userChrome.css), stünde einmal dessen Größe und einmal die des Systems darin, und dieselbe
+// gewählte Größe ergäbe zwei Faktoren. Darum einmal an einem Hilfselement mit der Systemschrift messen und berichtigen
+let linuxFontPx = 0;
+function linuxFontSize(UIFontSize) {
+  const doc = UIFontSize.osValue && !linuxFontPx ? Services.wm.getMostRecentWindow("mail:3pane")?.document : null;
+  if (doc?.documentElement) {
+    const probe = doc.createElementNS("http://www.w3.org/1999/xhtml", "span");
+    probe.style.font = "message-box";
+    probe.style.display = "none";
+    doc.documentElement.append(probe);
+    linuxFontPx = Math.round(parseFloat(doc.defaultView.getComputedStyle(probe).fontSize)) || 0;
+    probe.remove();
+  }
+  if (linuxFontPx && UIFontSize.osValue && UIFontSize.osValue != linuxFontPx) {
+    UIFontSize.osValue = linuxFontPx;
+  }
+  return UIFontSize.osValue;
+}
+
+// Zeilenhöhen der Mailliste unter Linux: Thunderbird rechnet mit der Schriftgröße des Systems bzw. der gewählten (size),
+// das Design dort mit 11 px wie am Mac. card: Grundhöhe der Karte für 11 px (der Faktor kommt danach dazu), row: Zeile
+// der Tabelle samt Faktor; die Summanden 1,5 je Kartenzeile und 1,4 stehen in Thunderbirds densityChange()
+function linuxRowHeights({ card, row, rowCount, size, scale }) {
+  const cardText = px => Math.round(1.5 * rowCount * px);
+  const rowText = px => Math.ceil(1.4 * px);
+  return {
+    card: card - cardText(size) + cardText(11),
+    row: Math.max(18, row - rowText(size) + rowText(11 * scale)),
+  };
+}
+
 // Faktor aus Thunderbirds Schriftgröße (≡ → Schriftgröße): gewählte durch
 // Standardgröße des Systems, 1 bei Standardgröße. Die Einstellung direkt
 // lesen: Thunderbirds eigener Beobachter kann nach unserem laufen
@@ -427,7 +459,7 @@ function fontScale() {
   try {
     const { UIFontSize } = ChromeUtils.importESModule("resource:///modules/UIFontSize.sys.mjs");
     const pref = Services.prefs.getIntPref("mail.uifontsize", 0);
-    const os = UIFontSize.osValue;
+    const os = Services.appinfo.OS == "Linux" ? linuxFontSize(UIFontSize) : UIFontSize.osValue;
     if (pref && os) {
       const size = Math.min(Math.max(pref, UIFontSize.MIN_VALUE), UIFontSize.MAX_VALUE);
       return Math.round(size / os * 1000) / 1000;

@@ -464,6 +464,35 @@
 }
 /* ==== Ende Schrift Windows/Linux ==== */
 
+/* Grundgröße unter Linux wie am Mac: Thunderbird nimmt als Schrift der Wurzel die des Systems („message-box“), am Mac
+   11 px, unter Linux die Schrift des Desktops mit 13 bis 15 px. Alles ohne eigene Größe im Design (em, rem, ex) wurde
+   dort entsprechend größer, direkt neben den festen Größen. Unterdialoge ([dialogroot]) haben am Mac 13 px. Eine in
+   Thunderbird gewählte Schriftgröße (Inline-Stil an der Wurzel) wirkt über --mt-font-scale auf feste und abgeleitete
+   Größen im selben Verhältnis. Nur Seiten, deren Wurzel die Systemschrift hat: nicht die leere Seite dummy.xhtml
+   (Aufgabenfenster mit eigener Größe), die Auswahlfenster für Datum und Uhrzeit und HTML-Seiten (Gespräche im Chat,
+   Druckvorlagen, eigene Fenster) */
+@media (-moz-platform: linux) {
+  @-moz-document regexp("^(chrome://(?!extensions/|global/content/(date|time|datetime)picker).*\\.xhtml|about:(3pane|message|addressbook|preferences|addons|accountsettings|accountsetup|import|profiling|downloads|support|config))([?#].*)?$") {
+    :root {
+      font-size: calc(11px * var(--mt-font-scale, 1)) !important;
+    }
+
+    :root[dialogroot] {
+      font-size: calc(13px * var(--mt-font-scale, 1)) !important;
+    }
+
+    /* Vorgabe für Bedienelemente ohne eigene Schriftgröße (Vorgabe im Programm: Schrift des Desktops) */
+    :where(button, input, select) {
+      font-size: calc(11px * var(--mt-font-scale, 1));
+    }
+
+    /* Spalte der Uhrzeiten (Thunderbird: 10ex) so breit wie am Mac */
+    .multiday-grid:not(.multiday-grid-rotated) .multiday-timebar {
+      min-inline-size: calc(56px * var(--mt-font-scale, 1)) !important;
+    }
+  }
+}
+
 @media (prefers-color-scheme: dark) {
   :root {
     /* Knopf-Familie dunkel: schwächere Lichtkante, kräftigerer Schatten */

@@ -26370,6 +26370,56 @@ def schrift_checks(m, results):
         return plain_ok and inter_ok and body_ok and mt_ok, f"{res}"
     check("Schrift: unter Windows und Linux Inter (mitgeliefert) in Mailliste, Seitenleiste, Einstellungen und Verfassen-Kopf, am Mac die Systemschrift; Mailtext beim Verfassen ohne Inter", schrift, results)
 
+    def schrift_groesse():
+        # Linux hat dieselben Maße wie der Mac (Grundgröße 11 px statt der Schrift des Desktops): Wurzel von Hauptfenster,
+        # Mailliste und Adressbuch, Höhe der Mailkarte und der Tabellenzeile, Spalte der Uhrzeiten; eine in Thunderbird
+        # gewählte Schriftgröße vergrößert abgeleitete und feste Größen (Absender der Karte) im selben Verhältnis, danach
+        # alles wie vorher. Am Mac läuft die Prüfung als Maßstab mit; Windows hat die 12 px seines Systems
+        if sys.platform == "win32":
+            return True, "übersprungen: Windows behält die Größe seines Systems"
+        res = m.js(MAILLIST_JS + r"""
+          const { UIFontSize } = ChromeUtils.importESModule("resource:///modules/UIFontSize.sys.mjs");
+          const px = (win, el = win.document.documentElement) => Math.round(parseFloat(win.getComputedStyle(el).fontSize) * 100) / 100;
+          const scale = () => Number(w.getComputedStyle(d.documentElement).getPropertyValue("--mt-font-scale")) || 1;
+          const out = { os: UIFontSize.osValue };
+          const size = Services.prefs.getIntPref("mail.uifontsize", 0);
+          const probe = d.createElementNS("http://www.w3.org/1999/xhtml", "span"); probe.style.font = "message-box"; d.documentElement.append(probe);
+          out.system = Math.round(parseFloat(w.getComputedStyle(probe).fontSize)); probe.remove();
+          const look = () => { const sender = cards().find(c => c.querySelector(".sender")?.textContent)?.querySelector(".sender");
+            return { scale: scale(), main: px(w), list: px(a3), sender: sender ? px(a3, sender) : 0,
+                     card: a3.customElements.get("thread-card").ROW_HEIGHT, row: a3.customElements.get("thread-row").ROW_HEIGHT }; };
+          try {
+            Services.prefs.clearUserPref("mail.uifontsize");
+            await showFolder(); await asCards(); await ruhig(800);
+            out.normal = look();
+            Services.prefs.setIntPref("mail.uifontsize", UIFontSize.osValue + 5);
+            await until(() => scale() > 1.1, 3000); await ruhig(1200);
+            out.gross = look();
+            Services.prefs.clearUserPref("mail.uifontsize");
+            await until(() => scale() == 1, 3000); await ruhig(1200);
+            out.zurueck = look();
+            tm.openTab("addressBookTab", {});
+            const ab = await bis(() => { const b = tm.currentTabInfo?.browser; return b?.contentDocument?.URL.startsWith("about:addressbook") && b.contentDocument.readyState == "complete" && b.contentWindow; }, "Adressbuch offen", 8000);
+            await ruhig(800);
+            out.adressbuch = [px(ab), px(ab, ab.document.body)];
+            tm.closeTab(tm.currentTabInfo); await ruhig(400);
+            await toCalendar(); w.switchToView("week"); await Promise.race([w.currentView().ready, wait(4000)]); await ruhig(800);
+            out.zeitspalte = parseFloat(w.getComputedStyle(d.querySelector("#week-view .multiday-timebar")).minInlineSize);
+          } finally {
+            size ? Services.prefs.setIntPref("mail.uifontsize", size) : Services.prefs.clearUserPref("mail.uifontsize");
+            for (const t of [...tm.tabInfo].slice(1)) tm.closeTab(t);
+            await ruhig(800);
+          }
+          return out;""")
+        n, g, z = res["normal"], res["gross"], res["zurueck"]
+        near = lambda a, b, tol=0.1: abs(a - b) <= tol
+        ok = (res["os"] == res["system"] and n["scale"] == 1 and n["main"] == n["list"] == 11 and abs(n["card"] - 68) <= 3 and n["row"] == 23
+              and g["scale"] > 1.1 and near(g["main"], 11 * g["scale"]) and near(g["list"], 11 * g["scale"])
+              and n["sender"] > 0 and near(g["sender"], n["sender"] * g["scale"]) and near(g["card"], n["card"] * g["scale"], 2) and g["row"] > n["row"]
+              and z == n and near(res["adressbuch"][0], 11) and near(res["adressbuch"][1], 12.1) and abs(res["zeitspalte"] - 56) <= (1 if sys.platform == "linux" else 3))
+        return ok, f"{res}"
+    check("Schrift: unter Linux dieselben Grundgrößen wie am Mac (Mailkarte, Tabelle, Adressbuch, Uhrzeiten im Kalender), eine gewählte Schriftgröße vergrößert alle Texte gemeinsam", schrift_groesse, results)
+
     def schrift_stellen():
         # Drei Stellen, an denen unter Windows und Linux die Systemschrift blieb (WdO2Y): Initialen im Absenderbild
         # (Mailliste, Mailkopf), „OK“/„Cancel“ der Kalender-Eigenschaften, „Add Notes or URL“ im Termin-Fenster

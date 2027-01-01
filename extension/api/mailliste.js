@@ -2877,7 +2877,16 @@ class EnhancerMailliste {
       // die ganze Karte wächst deshalb mit diesem Faktor
       const scale = fontScale();
       let base = Card.ROW_HEIGHT;
-      if (scale != 1) {
+      if (Services.appinfo.OS == "Linux") {
+        try {
+          const { UIFontSize } = ChromeUtils.importESModule("resource:///modules/UIFontSize.sys.mjs");
+          const fit = linuxRowHeights({ card: base, row: TableRow?.ROW_HEIGHT || 0, rowCount: this.rowCount || 2, size: UIFontSize.size, scale });
+          base = fit.card;
+          if (TableRow) {
+            TableRow.ROW_HEIGHT = fit.row;
+          }
+        } catch {} // gewollt: ohne Schriftgrößen-Modul bleiben Thunderbirds Höhen
+      } else if (scale != 1) {
         try {
           const { UIFontSize } = ChromeUtils.importESModule("resource:///modules/UIFontSize.sys.mjs");
           base -= Math.round(1.5 * (this.rowCount || 2) * (UIFontSize.size - UIFontSize.osValue));

@@ -4554,8 +4554,9 @@ async function assertDeleted(calendar, id) {
 }
 
 // Was seit dem Öffnen des Dialogs anderswo an Terminen nach rid geschah: gelöschte, zusätzliche (added, removed: Einträge
-// der Wiederholung) und einzeln geänderte Termine (changed). Verglichen wird die Serie beim Öffnen (parent) mit der im
-// Kalender. Der gewählte Termin selbst zählt nicht: er bleibt, wie der Nutzer ihn gerade speichert. null: nicht zu sagen
+// der Wiederholung), einzeln geänderte (changed) und auf den Stand der Serie zurückgesetzte Termine (reset). Verglichen
+// wird die Serie beim Öffnen (parent) mit der im Kalender. Der gewählte Termin selbst zählt nicht: er bleibt, wie der
+// Nutzer ihn gerade speichert. null: nicht zu sagen
 async function changesElsewhere(parent, rid) {
   try {
     const was = parent.recurrenceInfo;
@@ -4568,6 +4569,7 @@ async function changesElsewhere(parent, rid) {
     const dates = info => info.getRecurrenceItems().filter(r => !isRule(r) && r.date.compare(rid) > 0);
     const missingIn = (list, others) => list.filter(r => !others.some(o => sameDate(r, o))).map(r => r.clone());
     return { added: missingIn(dates(now), dates(was)), removed: missingIn(dates(was), dates(now)),
+      reset: was.getExceptionIds().filter(id => id.compare(rid) > 0 && !now.getExceptionFor(id)).map(id => id.clone()),
       changed: now.getExceptionIds().filter(id => id.compare(rid) > 0).map(id => now.getExceptionFor(id))
         .filter(ex => was.getExceptionFor(ex.recurrenceId)?.icalString != ex.icalString).map(ex => ex.clone()) };
   } catch (e) {
@@ -4581,7 +4583,7 @@ const sameDate = (x, y) => x.isNegative == y.isNegative && x.date.compare(y.date
 // verschoben, wandern die Plätze mit, wie bei Thunderbirds onStartDateChange. Der Dialog behält die Wiederholung vom
 // Öffnen, deshalb bei jedem Speichern wieder anzuwenden. Scheitert es, gilt item unverändert
 function withChanges(item, changes, tail) {
-  if (!item.recurrenceInfo || !changes || !(changes.added.length || changes.removed.length || changes.changed.length)) {
+  if (!item.recurrenceInfo || !changes || !Object.values(changes).some(list => list.length)) {
     return item;
   }
   try {
@@ -4610,6 +4612,9 @@ function withChanges(item, changes, tail) {
     info.setRecurrenceItems(items);
     for (const c of added.filter(r => r.isNegative)) {
       info.removeExceptionFor(c.date);
+    }
+    for (const id of changes.reset) {
+      info.removeExceptionFor(place(id));
     }
     for (const ex of changes.changed) {
       const c = ex.clone();

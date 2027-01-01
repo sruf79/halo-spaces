@@ -15,6 +15,7 @@ const teil = name => fileURLToPath(new URL(`../../extension/api/${name}`, import
 
 // ausgewählte innere Namen von implementation.js
 export const OFFEN = ["userAction", "undoSendShortcutApplies", "Thanks", "TRANSLATIONS", "DE", "FR", "ES", "IT", "tr", "parseNatural", "quickTitle", "quickSerieEnde", "TASK_LISTS", "taskListFilter", "TASK_ARCHIVED_PROP", "isTaskArchived", "taskInList", "archiveAction", "trn", "foldersText",
+  "shortcutsURL", "accountReorder", "downloadStarredForOffline", "ruleLists", "colonLabelText", "isFieldLabel", "isShortLabel", "fixPromptColon", "orderAddonMenu", "ownedElement",
   "DONATE_URL", "THANKS_UPDATE_DAY_PREF", "UpdateNote", "MULTIWEEK_BUFFER_WEEKS", "listDeleteText", "msgStillInFolder", "rowGone",
   "timeTypeDigit", "timeStep", "segAria", "durationText", "endFromTime", "dateTypeDigit", "dateFinish", "systemDateFormat", "dateStep", "monthWeeks", "daysInMonth", "mapsUrl", "openMaps", "mapsService", "mapsServices", "mapsAppExists", "MAPS_NAMES", "occurrenceBefore",
   "initialsFor", "decodeEntities", "stripHtml", "cleanPreview", "searchDate", "hitRanges", "markRanges", "searchSuggestRows", "searchSuggestRetarget", "searchMatchSplit", "searchRecentAdd", "searchFilterSpecs", "searchGroupTerms", "searchContactFilter", "searchCapText", "searchAttachMatch", "searchAttachLike", "emojiFor", "resetEmojiRules", "isTextSymbol", "senderLabel", "orgDomain", "anbieterName", "appleListDate", "headerDateText",

@@ -57,7 +57,12 @@ class Zeit {
     return `${zwei(d.getUTCDate())}.${d.getUTCMonth() + 1}.` + (this.isDate ? "" : ` ${zwei(d.getUTCHours())}:${zwei(d.getUTCMinutes())}`);
   }
 }
-const dauer = ms => ({ ms, clone: () => dauer(ms) });
+const dauer = ms => ({
+  ms,
+  get inSeconds() { return this.ms / 1000; },
+  set inSeconds(n) { this.ms = n * 1000; },
+  clone() { return dauer(this.ms); },
+});
 // „2027-01-18 09:00“ oder „2027-01-18“ (ganztägig)
 function zeit(text, zone = "Wien") {
   const [tag, uhr] = text.split(" ");
@@ -123,7 +128,11 @@ class Wiederholung {
     const ids = new Map();
     const dazu = d => d.compare(bis) < 0 && ids.set(d.utc, d);
     dazu(startDate);
+    const regel = this.items.find(r => r instanceof Regel); // nur die erste, wie Thunderbird (MAX_RULES)
     for (const r of this.items) {
+      if (r instanceof Regel && r != regel) {
+        continue;
+      }
       if (r instanceof Regel) {
         r.getOccurrences(startDate, startDate, bis).forEach(dazu);
       } else if (!r.isNegative) {
@@ -175,10 +184,10 @@ class Termin {
   clone() { return new Termin({ ...this, start: this.start.clone(), endDate: this.endDate.clone(), ri: this.ri.clone() }); }
 }
 
-// Serie: [Beginn, Ende], Regel (oder null), Zusatztermine, Ausnahmedaten, geänderte Termine [Platz, neuer Beginn, Titel]
+// Serie: [Beginn, Ende], Regel (oder null, oder mehrere), Zusatztermine, Ausnahmedaten, geänderte Termine [Platz, neuer Beginn, Titel]
 function serie([start, ende], regel, { rdate = [], exdate = [], anders = [], zone } = {}) {
   const z = t => zeit(t, zone);
-  const items = [...(regel ? [new Regel({ ...regel, ende: regel.ende ? zeit(regel.ende, "UTC") : null })] : []),
+  const items = [...[regel ?? []].flat().map(r => new Regel({ ...r, ende: r.ende ? zeit(r.ende, "UTC") : null })),
     ...rdate.map(t => new Einzeldatum(z(t), false)), ...exdate.map(t => new Einzeldatum(z(t), true))];
   const ausnahmen = new Map(anders.map(([rid, neu, title]) => [z(rid).utc, { rid: z(rid), start: z(neu), title }]));
   return new Termin({ start: z(start), endDate: z(ende), ri: new Wiederholung(items, ausnahmen) });
@@ -186,7 +195,7 @@ function serie([start, ende], regel, { rdate = [], exdate = [], anders = [], zon
 
 const { context } = lade();
 context.ChromeUtils.importESModule = () => ({
-  cal: { createDuration: s => dauer(s == "-P1D" ? -TAG : s == "-PT1S" ? -1000 : NaN), getUUID: () => "neu" },
+  cal: { createDuration: s => dauer(s === undefined ? 0 : s == "-P1D" ? -TAG : s == "-PT1S" ? -1000 : NaN), getUUID: () => "neu" },
 });
 context.Ci.calIRecurrenceRule = Regel;
 
@@ -326,6 +335,31 @@ for (const [name, regel, rid] of [
   const wann = rid ?? "2027-01-21 18:00";
   const t = teile(serie(NEUN, regel, { rdate: [wann] }), wann);
   bekannterFehler(`Serie teilen: am Zusatztermin (${name}) – die folgenden Regeltermine bleiben an Tag und Uhrzeit`, () => {
+    assert.deepEqual([...t.head_, ...t.tail_], t.vorher);
+  });
+}
+
+// Zusatztermin und Zeitumstellung zusammen: Der neue Teil (oder der vordere) beginnt in der Nacht der Umstellung
+for (const [name, start, ende, regel, rdate, rid, bis] of [
+  ["der nächste Regeltermin liegt in der Nacht der Umstellung (März)", "2027-03-13 23:00", "2027-03-14 07:00",
+    { zahl: 5 }, ["2027-03-25 18:00"], "2027-03-25 18:00", "2027-05-01"],
+  ["der nächste Regeltermin liegt in der Nacht der Umstellung (Oktober)", "2027-10-16 23:00", "2027-10-17 07:00",
+    { zahl: 5 }, ["2027-10-28 18:00"], "2027-10-28 18:00", "2027-12-01"],
+  ["er selbst liegt in der Nacht der Umstellung, kein Regeltermin mehr", "2027-03-08 23:00", "2027-03-09 07:00",
+    { zahl: 2 }, ["2027-03-27 23:00", "2027-04-01 23:00"], "2027-03-27 23:00", "2027-05-01"],
+]) {
+  const s = serie([start, ende], regel, { rdate });
+  const t = teile(s, rid);
+  bekannterFehler(`Serie teilen: am Zusatztermin, ${name} – Beginn und Ende aller Termine bleiben`, () => {
+    assert.deepEqual([...mitEnde(t.head, bis), ...mitEnde(t.tail, bis)], mitEnde(s, bis));
+  });
+}
+
+// Eine zweite Regel wertet Thunderbird nicht aus; sie darf den Beginn des neuen Teils nicht bestimmen
+{
+  const wann = "2027-01-20 18:00"; // Mittwoch; die zweite Regel träfe schon am Donnerstag
+  const t = teile(serie(NEUN, [{ zahl: 5 }, { byday: ["TH"] }], { rdate: [wann] }), wann);
+  bekannterFehler("Serie teilen: am Zusatztermin, zwei Regeln – der neue Teil beginnt am nächsten Termin der ersten", () => {
     assert.deepEqual([...t.head_, ...t.tail_], t.vorher);
   });
 }

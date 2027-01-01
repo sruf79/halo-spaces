@@ -613,6 +613,42 @@ bekannterFehler("Später senden: IMAP-Entwurf am Handy gelöscht, eine Kopie lie
   assert.deepEqual([w.gesendet, w.lokal.mails.length], [[], 1]);
 });
 
+// (ohne Nummer im Auftrag sind beide fällig; eine Kopie in den lokalen Entwürfen gilt sofort als der geplante)
+for (const geloescht of [true, false]) {
+  bekannterFehler(`Später senden: Auftrag ohne Nummer, zwei Entwürfe mit gleicher Message-ID, der ältere ${geloescht ? "als gelöscht markiert – nichts geht hinaus, ein Hinweis" : "liegt noch – er geht einmal hinaus"}; der jüngere bleibt`, async () => {
+    const w = await geplant();
+    w.job.key = 0;
+    const [alt] = w.entwuerfe.mails;
+    const neu = w.entwuerfe.lege(alt.messageId, "Subject: a\r\n\r\nneu\r\n", { "x-halo-scheduled": `${w.job.at} plan-1` });
+    w.entwuerfe.mails.reverse(); // Reihenfolge in der Datenbank ist nicht zugesichert
+    if (geloescht) {
+      alt.flags |= 0x200000;
+    }
+    await w.SendLater.check();
+    await w.SendLater.check();
+    assert.deepEqual([w.gesendet.length, w.hinweise.length, w.entwuerfe.mails.includes(neu)], geloescht ? [0, 1, true] : [1, 0, true]);
+  });
+}
+
+bekannterFehler("Später senden: Kopie in den lokalen Entwürfen, der IMAP-Ordner ist hier noch leer und nicht erreichbar – der Auftrag bleibt und geht mit frischem Stand hinaus", async () => {
+  const w = await geplant();
+  w.SendLater.draftFolders = async () => [w.lokal, w.entwuerfe];
+  const [alt] = w.entwuerfe.mails.splice(0);
+  const kopie = w.lokal.lege(alt.messageId, "Subject: a\r\n\r\nalt\r\n");
+  w.SendLater.refresh = async () => false;
+  await w.SendLater.check();
+  assert.deepEqual([w.gesendet.length, w.hinweise.length, w.SendLater.jobs.size], [0, 0, 1]);
+  w.SendLater.refresh = async f => {
+    if (f == w.entwuerfe && !w.entwuerfe.mails.length && !w.gesendet.length) {
+      w.entwuerfe.mails.push(alt);
+    }
+    return true;
+  };
+  await w.SendLater.check();
+  await w.SendLater.check();
+  assert.deepEqual([w.gesendet.length, w.hinweise.length, w.lokal.mails], [1, 0, [kopie]]);
+});
+
 test("Später senden: kennt Thunderbird die Kopfzeile noch nicht, zählt die Message-ID des Entwurfs", async () => {
   const w = await geplant();
   w.entwuerfe.mails[0].setStringProperty("x-halo-scheduled", "");

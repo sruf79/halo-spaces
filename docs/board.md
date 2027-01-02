@@ -227,6 +227,13 @@ in `docs/release.md`): offene Abnahme oder Commit nur auf main „Wartet auf Pr�
 über 3 Tage nicht auf main zurück auf Todo, Klammern ohne offenen Teil Done; Zweifel stehen in der Stand-Datei
 `~/halo-aufgaben/board-offen.tsv` (Morgenbrief), der Entscheid-Schritt (Aufräumen nach dem Release) urteilt über sie,
 was über 3 Tage offen bleibt, geht an den director. Unberührt bleiben „Wartet auf OK“, „Pausiert“ und „Fehlgeschlagen“. Eine Sitzung setzt Done selbst nur, wenn sie belegt hat, dass der Commit in einem veröffentlichten Release steckt (Maintainer 14.12.2026, „Ein Eintrag ist erst Done, wenn sein Commit in einem veröffentlichten Release steckt?“ – „ja“, `ENTSCHEIDUNGEN.md`; `git merge-base --is-ancestor <Hash> v<Version>`).
+**Abgenommen und im Release heißt geschlossen** (Maintainer 2.1.2027 zum director, Zustimmung „ja bin ich“, vom director
+an neon übermittelt, `ENTSCHEIDUNGEN.md`):
+1. „Ist der letzte Vermerk eines Eintrags ‚abgenommen‘ und steckt seine Arbeit im Release, wird er geschlossen, auch wenn ältere Notizen noch ‚offen‘ oder ‚noch nicht‘ sagen.“
+2. „Nimmt die Abnahme einen Haupteintrag ab, gelten seine Teile als mit abgenommen, wenn sie keinen eigenen Mangel oder Rest haben.“
+
+Dazu (director): Was nach der Abnahme als offen vermerkt wird, und Einträge mit „Ursache nicht belegt“ bleiben offen.
+
 **Nachtlauf schließt nur, was im Release steckt** (Maintainer 11.12.2026): Im Schritt „Einträge abschließen“ setzt der
 Nachtlauf Done und Archiv nur, wenn der Commit im Release dieser Nacht steckt (`git merge-base --is-ancestor <Hash>
 v<Version>`). Sonst bleibt der Eintrag In Progress mit Notiz „committet, wartet auf Push/CI (<Hash>)“, damit

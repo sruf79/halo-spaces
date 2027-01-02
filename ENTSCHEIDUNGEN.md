@@ -782,3 +782,11 @@ Herkunft: Maintainer 14.12.2026 ca. 11:2x, über den director, Doku-Prüfung 14.
 
 - (Maintainer 1.1.2027, ca. 22:05, Fenster director; vom director übermittelt): „ja ich bin mit allem einverstanden“, auf Punkt 1 des directors; Bedingung (grüner Windows-Lauf 53196329955) erfüllt. Vorgelegte Sätze: „Mac und Windows gleichzeitig gilt ab heute als fest. Solange daneben Agenten bauen, bleibt es auf Probe mit der Rückfallregel, bis eine Runde mit sechs Agenten sauber ist.“
   Dazu vorgelegt: Das Rot vom Abend des 1.1. gilt bei grünem Lauf nicht als Auslöser der Rückfallregel vom 19.12., für künftige Runden bleibt sie bestehen.
+
+## 2.1.2027: Abgenommene Einträge nach dem Release schließen, Teile mit dem Haupteintrag
+
+- (Maintainer 2.1.2027 zum director, Zustimmung „ja bin ich“; vom director an neon übermittelt, neon hat es nicht selbst gehört). Vorgelegte Sätze:
+  1. „Ist der letzte Vermerk eines Eintrags ‚abgenommen‘ und steckt seine Arbeit im Release, wird er geschlossen, auch wenn ältere Notizen noch ‚offen‘ oder ‚noch nicht‘ sagen.“
+  2. „Nimmt die Abnahme einen Haupteintrag ab, gelten seine Teile als mit abgenommen, wenn sie keinen eigenen Mangel oder Rest haben.“
+  Dazu (director): Was nach der Abnahme als offen vermerkt wird, und Einträge mit „Ursache nicht belegt“ bleiben offen.
+  Umsetzung: `tests/board-nach-release.zsh` (Ä1, Ä3); Kurzfassung in `docs/board.md` „Done durch den Release-Weg“.

@@ -53735,6 +53735,7 @@ x
             out.main = await remote(a3.messageBrowser.contentDocument);
             MailUtils.openMessageInNewWindow(hdr);
             const mw = await until(() => [...Services.wm.getEnumerator("mail:messageWindow")].find(x => x.document.readyState == "complete"), 8000);
+            const ow = mw.outerWidth, oh = mw.outerHeight;
             try {
               const md = await until(() => { const x = mw.document.getElementById("messageBrowser")?.contentDocument; return x?.defaultView?.gMessage ? x : null; }, 8000);
               out.window = await remote(md);
@@ -53772,7 +53773,11 @@ x
               const menu = await until(() => { const x = md.getElementById("mcToolbarOverflowMenu"); return x?.state == "open" ? x : null; }, 4000);
               out.menue = menu ? [...menu.children].map(i => i.getAttribute("label")) : null;
               menu?.hidePopup(); await ruhig(300);
-            } finally { mw.close(); }
+            } finally {
+              // Größe wie vorgefunden: das nächste Nachrichtenfenster übernimmt die des zuletzt geschlossenen
+              try { mw.resizeTo(ow, oh); await until(() => mw.outerWidth == ow && mw.outerHeight == oh, 3000); await ruhig(300); }
+              finally { mw.close(); }
+            }
           } finally { await addon.uninstall(); }
           await ruhig(300);
           return out;""")
@@ -53989,6 +53994,8 @@ x
           const mw = await until(() => [...Services.wm.getEnumerator("mail:messageWindow")].find(x => x.document.readyState == "complete"), 8000);
           try {
             await until(() => mw.document.title.includes("Treffen"), 6000);
+            // feste Breite: das Fenster öffnet so groß wie das zuletzt geschlossene, schmal steht der Stern im Menü „»“
+            mw.resizeTo(900, mw.outerHeight); await until(() => mw.outerWidth == 900, 3000);
             // Fenster vorn wie beim Arbeiten darin (im inaktiven Fenster sind alle Symbole absichtlich blasser)
             for (let i = 0; i < 4 && Services.focus.activeWindow != mw; i++) { mw.focus(); await until(() => Services.focus.activeWindow == mw, 3000); }
             await ruhig(1500); out.active = Services.focus.activeWindow == mw;

@@ -77,6 +77,8 @@
 # Grund: b (je Grund eine Zahl) · offen ohne gültigen Grund: c“ und die Kennungen zu c, beim echten Lauf auch in
 # ~/halo-aufgaben/board-nach-release-kontrolle.md (neben der Stand-Datei, je Release ersetzt; HALO_BNR_KONTROLLE). Gezählt
 # werden alle offenen Einträge mit Commit in einem Release bis vX. Gültig sind nur die Gründe aus kontrolle(); Ziel c = 0.
+# Sicherung (Fable-Plan 2.1.2027, Ä5): würde ein Lauf mehr als BNR_MAX_ZU Einträge (Standard 40, Klammern zählen mit) schließen,
+# schließt er keinen und meldet es dem director; alles andere läuft weiter.
 # Board nicht lesbar: nichts schließen, Meldung an neon (an_neon), Exitcode 1. Idempotent: geschlossene Einträge sind
 # archiviert, Notizen und Zweifel-Zeilen stehen je Version nur einmal da (zweiter Lauf tut nichts).
 # Zum Proben: HALO_REPO (Checkout), HALO_BNR_BOARD (Befehl statt „zsh tests/board.sh“), HALO_BNR_ZWEIFEL (Datei),
@@ -96,6 +98,8 @@ FRIST=${BNR_FRIST_TAGE:-3}   # Tage (Maintainer 20.12.2026: „Ja ich bin mit m1
 [[ $FRIST == <-> ]] || FRIST=3
 ZWEIG_TAGE=${BNR_ZWEIG_TAGE:-7}   # Tage „wartet auf Zweig“, danach Entscheid (director 27.12.2026 Punkt 3)
 [[ $ZWEIG_TAGE == <-> ]] || ZWEIG_TAGE=7
+MAX_ZU=${BNR_MAX_ZU:-40}   # mehr Einträge schließt ein Lauf nie (Schutz vor einem Massenfehler)
+[[ $MAX_ZU == <-> ]] || MAX_ZU=40
 GEFRAGT=${HALO_BNR_GEFRAGT:-$HOME/halo-nacht/aufraeumen-gefragt.txt}   # ein Auftrag an den director je unverändertem Text
 LOG=${HALO_BNR_LOG:-$HOME/halo-nacht/board-nach-release.log}
 mkdir -p ${LOG:h} 2>/dev/null || LOG=/dev/null
@@ -691,7 +695,10 @@ while IFS=$'\t' read -r id titel extra; do
   if [[ -n $PROBE ]]; then print -r -- "würde berichtigen: $id $titel – $extra"
   else schreibe text $id "$(<$T/berichtigt-$id)" && { print -r -- "berichtigt: $id $titel – $extra"; log "v$VERSION berichtigt $id: $extra" }; fi
 done < $T/berichtigt
+typeset -i NZU=$(cut -f1 $T/plan | grep -cxE 'schliessen|klammer')
+STOPP=; (( NZU > MAX_ZU )) && STOPP=1
 while IFS=$'\t' read -r art id hash titel extra st seit; do
+  if [[ -n $STOPP && $art == (schliessen|klammer) ]]; then print -r -- "angehalten (Sicherung, $NZU über $MAX_ZU): $id $titel ($hash)"; continue; fi
   case $art in
     okwarten) OKW+=1; print -r -- "unberührt (Wartet auf OK): $id $titel" ;;
     pausiert) PAU+=1; print -r -- "unberührt (Pausiert): $id $titel" ;;
@@ -795,12 +802,17 @@ SUMME="Board nach Release v$VERSION ($VON..$BIS): ${PROBE:+Probe, }geschlossen $
 (( ZWG )) && SUMME+=", wartet auf Zweig $ZWG"
 (( KLA )) && SUMME+=", Klammern $KLA"
 (( ${#UEBER} )) && SUMME+=", über der Frist $#UEBER (neu an den director $#UEBER_NEU)"
+[[ -n $STOPP ]] && SUMME+=", Schließen angehalten ($NZU Einträge, höchstens $MAX_ZU)"
 (( BERI )) && SUMME+=", Vermerke berichtigt $BERI"
 (( ABL )) && SUMME+=", Ablauf ohne Zeile in ablauf-aenderungen.json $ABL"
 (( FEHL )) && SUMME+=", nicht geschrieben $FEHL"
 SUMME+="; Wartet auf Prüfung gesamt $WAP, davon ohne Ausgang $#WAP_OHNE"
 print -r -- $SUMME
 log $SUMME
+if [[ -n $STOPP && -z $PROBE ]]; then
+  HALO_NEON_SITZUNG=director an_neon "AUFTRAG: Board nach Release v$VERSION: $NZU Einträge wären geschlossen worden, mehr als $MAX_ZU; die Sicherung hat keinen geschlossen. Bitte die Liste prüfen (zsh tests/board-nach-release.zsh --probe $VERSION) und entscheiden; stimmt sie, holt BNR_MAX_ZU=$NZU zsh tests/board-nach-release.zsh $VERSION das Schließen nach." board-nach-release \
+    || log "Sicherung: an den director nicht zugestellt"
+fi
 if (( ${#UEBER_NEU} )) && [[ -z $PROBE ]]; then
   HALO_NEON_SITZUNG=director an_neon "AUFTRAG: Board nach Release v$VERSION: ${#UEBER_NEU} Einträge seit über $FRIST Tagen ohne Ausgang: ${(j:; :)UEBER_NEU[1,10]}${${UEBER_NEU[11]:+; …}:-}. Bitte entscheiden (schließen, Rest neu, Abnahme anstoßen); Liste: $STAND" board-nach-release \
     && { mkdir -p ${GEFRAGT:h} && print -rl -- $KEYS_NEU >> $GEFRAGT } \

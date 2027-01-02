@@ -133,7 +133,7 @@ test("Statusbaustein: Abruf gescheitert nur bei neuem Fehler während des Laufs,
     return s.anzeige().fehler;
   };
   assert.equal(lauf(() => {}), false, "alter Fehler");
-  assert.equal(lauf(() => K.setzeFehler("s1", "verbindung", alt)), false, "dieselbe Angabe");
+  assert.equal(lauf(() => K.setzeFehler("s1", "verbindung", alt)), true, "alter Fehler während des Laufs erneut gemeldet");
   assert.equal(lauf(() => K.geglueckt("s1")), false, "Fehler behoben");
   assert.equal(lauf(() => K.setzeFehler("s2", "anmeldung", { text: "neu" })), true, "neuer Fehler");
   assert.equal(lauf(() => K.setzeFehler("s2", "anmeldung", { text: "neu" })), true, "erneut gemeldet");

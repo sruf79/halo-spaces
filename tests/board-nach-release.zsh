@@ -61,7 +61,13 @@
 #   - Auffangnetz (director 27.12.2026 Punkt 3): jeder Eintrag „Wartet auf Prüfung“ ohne Ausgang wird Entscheid (auch mit
 #     vermerkter Rücknahme); Summenzeile „Wartet auf Prüfung gesamt n, davon ohne Ausgang m“, gegengezählt aus dem Export;
 #     m > 0 → Meldung an neon
-#   - nie angefasst: Wartet auf OK, Pausiert (nur gezählt), Fehlgeschlagen (eigener Weg, tests/fehlversuch.zsh)
+#   - überholte Vermerke (Fable-Plan 2.1.2027 „Status stimmt immer“, Ä2; alle Status außer Done und Fehlgeschlagen): „committet
+#     (<Hash>) auf <Zweig>, noch nicht auf main“ wird „… auf main, vorher <Zweig>[, veröffentlicht in vX]“, sobald alle Hashes
+#     (auch mit gleichem Inhalt) auf main liegen; „ · wartet auf <Zweig>“ in der Aufwandszeile fällt weg, wenn der Zweig
+#     aufgegangen oder weg ist und der Eintrag einen Commit auf main hat. Geschrieben über board.sh text, bewertet wird der
+#     berichtigte Text. Neuester Commit mit Board-Zeile nur auf einem Zweig oder „teilweise“: nie schließen, auch wenn ein
+#     älterer im Release steckt
+#   - nie angefasst: Wartet auf OK, Pausiert (Status nie, nur gezählt), Fehlgeschlagen (eigener Weg, tests/fehlversuch.zsh)
 # Stand-Datei ~/halo-aufgaben/board-offen.tsv (HALO_BNR_STAND), bei jedem echten Lauf neu: „<id>\t<abnahme|entscheid>\t<seit>\t
 # <Grund>\t<Hash>\t<Titel>“ (seit aus der alten Datei, sonst heute). Zeilen älter als die Frist: AUFTRAG an den director,
 # je Eintrag, unverändertem Text und unveränderter Lage nur einmal (Zeile „director <id> <Schlüssel>“ in
@@ -156,7 +162,7 @@ jq -e '.items | type == "array"' $T/board.json >/dev/null 2>&1 || melde "Board n
 # Ausgabe je Eintrag: <Art> \t id \t Hash \t Titel \t Grund bzw. Schritt \t Status \t Seit; Art schliessen|reihe|zweifel|
 # abnahme|pruefung|zurueck|klammer|wartet|okwarten|pausiert
 HEUTE=${HALO_BNR_HEUTE:-$(TZ=Europe/Vienna date +%F)}
-LAGE=$LAGE FRIST=$FRIST ZWEIG_TAGE=$ZWEIG_TAGE HEUTE=$HEUTE MAIN=$MAIN STAND=$STAND ARCHIV=$ARCHIV python3 -I - $T/board.json $T/commits $T/patchids $BIS $VERSION $ZWEIFEL $T/betreffe $T/imrelease $T/schl $T/boardlog > $T/plan <<'PY' || melde "Auswertung gescheitert"
+LAGE=$LAGE BER=$T/berichtigt FRIST=$FRIST ZWEIG_TAGE=$ZWEIG_TAGE HEUTE=$HEUTE MAIN=$MAIN STAND=$STAND ARCHIV=$ARCHIV python3 -I - $T/board.json $T/commits $T/patchids $BIS $VERSION $ZWEIFEL $T/betreffe $T/imrelease $T/schl $T/boardlog > $T/plan <<'PY' || melde "Auswertung gescheitert"
 import datetime as dt, hashlib, json, os, re, subprocess, sys
 board, commits_f, patch_f, bis, version, zweifel_f, betreff_f, rel_f, schl_f, boardlog_f = sys.argv[1:11]
 e = os.environ
@@ -370,6 +376,56 @@ def hashes_in(a):   # Hashes eines Absatzes ohne „gepusht <Spitze>“ und ohne
         loes.append((art, sha, weg))
     return loes
 
+def zweig_von(sha):
+    z = [x for x in git("for-each-ref", "--contains", sha, "--format=%(refname:short)", "refs/heads", "refs/remotes")[1].split()
+         if x not in ("main", "origin/main", "origin/HEAD", "origin")]
+    return z[0] if z else "-"
+def zweig_refs(name): return [r for r in ("refs/heads/" + name, "refs/remotes/origin/" + name) if git("rev-parse", "-q", "--verify", r + "^{commit}")[0] == 0]
+ze_cache = {}
+def zweig_erledigt(name):   # in origin/main aufgegangen (jeder Commit als Vorfahr oder mit gleichem Inhalt) oder nicht mehr vorhanden
+    if name not in ze_cache:
+        ok = True
+        for r in zweig_refs(name):
+            if anc(r, main): continue
+            rc, out = git("cherry", main, r)
+            if rc != 0 or any(z.startswith("+") for z in out.splitlines()): ok = False; break
+        ze_cache[name] = ok
+    return ze_cache[name]
+def auf_main(x):   # Auflösung (Lage, sha, Weg): über Hash oder Inhalt auf main oder im Release, nicht zurückgenommen
+    art, sha, weg = x
+    return bool(sha) and weg != "betreff" and art != "fremd" and not (revert_auf_main(sha) if art == "main" else zurueck(sha))
+def release_von(x):   # → (3, 69, 0) des ersten Release mit dem Commit, None ohne Release
+    art, sha, _ = x
+    if art == "main": return None
+    t = version if art == "bereich" else git("tag", "-l", "v[0-9]*", "--contains", sha, "--sort=v:refname")[1].split("\n")[0].lstrip("v")
+    return tuple(map(int, t.split("."))) if re.fullmatch(r"\d+\.\d+\.\d+", t) else None
+# überholter Vermerk bis zum Satzende (Punkt vor Leerraum; „31.12. 12:00“ ist keins)
+VERALTET = re.compile(r"committet \(([^()\n]*)\) auf ([^\s,;()]+), noch nicht auf (?:origin/)?main\b((?:[^.\n]|\.(?=\S)|(?<=\d)\.(?=\s+\d))*)")
+# Satzteile über die Übernahme selbst fallen weg, alles andere („Mac und Windows offen“, „nicht geprüft“) bleibt stehen
+UEBERNAHME = re.compile(r"\s*[;,]?\s*(?:\((?:kein Push|Sammel-Merge)[^()]*\)|Sammel-Merge \S+ läuft|Übernahme in neuen Zweig[^;]*|geht [^;]*nach main)")
+WARTET = re.compile(r"^(Aufwand: .*?) · wartet auf (.+?)[ \t]*$", re.M)
+def berichtige(iid, body):
+    """→ (Text, [was berichtigt wurde]); nur was git belegt"""
+    was = []
+    def satz(m):
+        loes = [aufloesen(t) for t in HEX.findall(m.group(1))]
+        if not loes or not all(auf_main(x) for x in loes): return m.group(0)
+        rs = [release_von(x) for x in loes]
+        v = ", veröffentlicht in v%d.%d.%d" % max(rs) if all(rs) else ""
+        was.append("Vermerk (%s) auf %s → auf main%s" % (m.group(1), m.group(2), v))
+        return "committet (%s) auf main, vorher %s%s%s" % (m.group(1), m.group(2), v, UEBERNAHME.sub("", m.group(3)))
+    neu = VERALTET.sub(satz, body)
+    def zusatz(m):
+        # nur ein Zweigname (mit Schrägstrich), auch „Zweig …“, „… auf main“ oder mit Klammer; Kennungen bleiben („nach UUpzw“)
+        z = re.fullmatch(r"(?:Zweig )?([^\s,;()]+/[^\s,;()]+)(?: auf main)?(?:\s*\(([^()]*)\))?", m.group(2))
+        if not z or re.search(r"\bnach [A-Za-z0-9_-]{5}(?![A-Za-z0-9_-])", z.group(2) or "") or not zweig_erledigt(z.group(1)): return m.group(0)
+        treffer = any(x[1] != "fremd" and not x[3] for x in (board_lage(iid) if iid in board_c else [])) \
+            or any(auf_main(x) for a in re.split(r"\n\s*\n", neu) if re.search(r"committet", a, re.I) for x in hashes_in(a))
+        if not treffer: return m.group(0)
+        was.append("„wartet auf %s“ gestrichen" % z.group(1))
+        return m.group(1)
+    return WARTET.sub(zusatz, neu), was
+
 def eintrag(it, st, iid, titel, body):
     abs_ = [a for a in re.split(r"\n\s*\n", body)]
     za = [i for i, a in enumerate(abs_) if ABN.search(a)]
@@ -489,8 +545,13 @@ def eintrag(it, st, iid, titel, body):
         return
     j = max(treffer.values())
     if j < 0: j = max([i for i, _ in commit_abs] or [len(abs_) - 1])
-    grund, wartet = None, False
-    if any(teil(s) or (s in board_teil and not b_treffer) for s in treffer): grund = "Teil-Fix („teilweise“ im Commit)"
+    # maßgeblich ist der neueste nicht zurückgenommene Commit mit Board-Zeile: liegt er nur auf einem Zweig, trägt er „teilweise“
+    # oder steckt er in keinem Release, schließt ein älterer Treffer nicht
+    b_neu = b_aktiv[0] if b_aktiv and not b_treffer else None
+    grund, wartet = None, bool(b_neu and b_neu[1] == "main")
+    if b_neu and b_neu[1] == "fremd": grund = "neuere Arbeit auf Zweig %s (Commit %s mit Board-Zeile)" % (zweig_von(b_neu[0]), b_neu[0][:7])
+    elif b_neu and b_neu[2]: grund = "Teil-Fix („teilweise“ in der Board-Zeile von %s)" % b_neu[0][:7]
+    elif any(teil(s) or (s in board_teil and not b_treffer) for s in treffer): grund = "Teil-Fix („teilweise“ im Commit)"
     elif any(zurueck(s) for s in treffer):
         if any(RUECK.search(a) for a in abs_[j + 1:]):   # Rücknahme schon vermerkt (Fehlversuch bzw. zurückgenommen)
             if st == "Wartet auf Prüfung": zweifel(kurz, "Commit zurückgenommen (Rücknahme vermerkt), Status trotzdem Wartet auf Prüfung")
@@ -521,10 +582,6 @@ def eintrag(it, st, iid, titel, body):
     aus("schliessen", iid, kurz, titel, da and "notiz-da" or frueher and (abgen and "frueher-abg" or "frueher") or "", st, "")
 
 if e.get("LAGE"):   # Modus --lage: nur lesen, je offenem Eintrag eine Zeile
-    def zweig_von(sha):
-        z = [x for x in git("for-each-ref", "--contains", sha, "--format=%(refname:short)", "refs/heads", "refs/remotes")[1].split()
-             if x not in ("main", "origin/main", "origin/HEAD", "origin")]
-        return z[0] if z else "-"
     for it in items:
         st = it.get("status") or ""
         if st in ("Done", ""): continue
@@ -541,11 +598,15 @@ if e.get("LAGE"):   # Modus --lage: nur lesen, je offenem Eintrag eine Zeile
         rg = "rueckgabe" if letzter_vermerk(abs_) not in (None, "committet") else "-"
         print("\t".join([iid, st, *z, titel.replace("\t", " ") or "-", rg]))
     sys.exit(0)
-with open(schl_f, "w", encoding="utf-8") as sf:
+with open(schl_f, "w", encoding="utf-8") as sf, open(e["BER"], "w", encoding="utf-8") as bf:
     for it in items:
         st = it.get("status") or ""
         if st in ("Done", "Fehlgeschlagen"): continue   # (Fehlgeschlagen: eigener Weg, tests/fehlversuch.zsh)
         iid, titel, body = it.get("id", ""), it.get("title") or "", it.get("body") or ""
+        body, was = berichtige(iid, body)   # bewertet (auch im Schlüssel) wird der berichtigte Text
+        if was:
+            bf.write("\t".join([iid, " ".join(titel.split()) or "-", "; ".join(was)]) + "\n")
+            with open(e["BER"] + "-" + iid, "w", encoding="utf-8") as tf: tf.write(body)
         sf.write("%s\t%s\n" % (iid, schluessel(body)))
         eintrag(it, st, iid, titel, body)
         # Auffangnetz (director 27.12.2026 Punkt 3): jeder Eintrag „Wartet auf Prüfung“ ohne Zeile geht in den Entscheid
@@ -555,7 +616,7 @@ PY
 
 [[ -n $LAGE ]] && { cat $T/plan; exit 0 }
 # --- Ausführen bzw. zeigen ---
-typeset -i ZU=0 REI=0 ZW=0 ENT=0 OKW=0 PAU=0 FEHL=0 ABL=0 WREL=0 ZWG=0 KLA=0
+typeset -i ZU=0 REI=0 ZW=0 ENT=0 OKW=0 PAU=0 FEHL=0 ABL=0 WREL=0 ZWG=0 KLA=0 BERI=0
 typeset -a FEHLTEXT STANDZ
 typeset -A SCHL
 while IFS=$'\t' read -r i s; do SCHL[$i]=$s; done < $T/schl
@@ -570,6 +631,12 @@ protokoll() {   # Zeile im Zweifel-Protokoll, je Version und Eintrag einmal (nur
     && mkdir -p ${ZWEIFEL:h} && print -r -- "- $DATUM | v$VERSION | $id | $titel | $extra ($hash)" >> $ZWEIFEL
 }
 DATUM=$(TZ=Europe/Vienna date '+%F %H:%M')
+# überholte Vermerke zuerst (ganzer Text, darum vor jeder Notiz)
+while IFS=$'\t' read -r id titel extra; do
+  BERI+=1
+  if [[ -n $PROBE ]]; then print -r -- "würde berichtigen: $id $titel – $extra"
+  else schreibe text $id "$(<$T/berichtigt-$id)" && { print -r -- "berichtigt: $id $titel – $extra"; log "v$VERSION berichtigt $id: $extra" }; fi
+done < $T/berichtigt
 while IFS=$'\t' read -r art id hash titel extra st seit; do
   case $art in
     okwarten) OKW+=1; print -r -- "unberührt (Wartet auf OK): $id $titel" ;;
@@ -652,6 +719,7 @@ SUMME="Board nach Release v$VERSION ($VON..$BIS): ${PROBE:+Probe, }geschlossen $
 (( ZWG )) && SUMME+=", wartet auf Zweig $ZWG"
 (( KLA )) && SUMME+=", Klammern $KLA"
 (( ${#UEBER} )) && SUMME+=", über der Frist $#UEBER (neu an den director $#UEBER_NEU)"
+(( BERI )) && SUMME+=", Vermerke berichtigt $BERI"
 (( ABL )) && SUMME+=", Ablauf ohne Zeile in ablauf-aenderungen.json $ABL"
 (( FEHL )) && SUMME+=", nicht geschrieben $FEHL"
 SUMME+="; Wartet auf Prüfung gesamt $WAP, davon ohne Ausgang $#WAP_OHNE"

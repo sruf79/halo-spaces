@@ -4319,6 +4319,194 @@ def loeschen_checks(m, results):
         return ok, f"{res}"
     check("Mail löschen mit ausgeblendeter Kopie: nach Mehrfachauswahl und Umsortieren über Spaltenkopf und Menü sind nur sichtbare Karten gewählt, Entf löscht nur sie", kopie_sort_multi, results)
 
+    # Liste über zwei Ordner, in denen verschiedene Mails dieselben Nummern (messageKey) tragen: „eins“ a=1, b=2, c=3, „zwei“
+    # k=1, z=2; neueste oben k, z, b, c, a. Art: Suchordner flach, Suchordner als Unterhaltungen oder Sammelordner „Alle
+    # Eingänge“ (Unterhaltungen; seine Ordner zeigen dafür auf die zwei Testordner und werden danach zurückgestellt)
+    nummern_js = LOESCH_JS + r"""
+          const out = {};
+          const { SmartMailboxUtils } = ChromeUtils.importESModule("resource:///modules/SmartMailboxUtils.sys.mjs");
+          const aufraeumen = [];
+          const lageNr = async (name, art) => {
+            const T = name + lnr(), t0 = Date.now() - 3600000, um = n => new Date(t0 - n * 60000);
+            const brief = (key, n, ref) => ({ id: `${T}-${key}`, from: "Lena Probe <lena@example.invalid>", subject: `${T} ${key}`, date: um(n), read: true, ...(ref ? { ref: `${T}-${ref}` } : {}) });
+            const f1 = await folder(T + "-1", [brief("a", 40), brief("b", 20), brief("c", 30)]);
+            const f2 = await folder(T + "-2", [brief("k", 0), brief("z", 10)]);
+            let vf;
+            if (art == "eingaenge") {
+              vf = SmartMailboxUtils.getSmartMailbox().rootFolder.getFolderWithFlags(Ci.nsMsgFolderFlags.Inbox);
+              const modi = a3.folderPane.activeModes;
+              if (!modi.includes("smart")) { a3.folderPane.activeModes = [...modi, "smart"]; await ruhig(800); }
+              if (a3.gFolder?.URI == vf.URI) { a3.displayFolder(list.URI); await ruhig(500); }
+              const huelle = VirtualFolderHelper.wrapVirtualFolder(vf), alt = huelle.searchFolders;
+              aufraeumen.unshift(async () => { a3.displayFolder(list.URI); await ruhig(500); huelle.searchFolders = alt; huelle.cleanUpMessageDatabase(); a3.folderPane.activeModes = modi; await ruhig(500); });
+              huelle.searchFolders = [f1, f2]; huelle.cleanUpMessageDatabase();
+            } else {
+              vf = VirtualFolderHelper.createNewVirtualFolder(T + "-S", root, [f1, f2], `AND (subject,contains,${T})`, false).virtualFolder;
+            }
+            for (let i = 0; i < 10 && a3.gFolder?.URI != vf.URI; i++) { a3.displayFolder(vf.URI); await ruhig(300); }
+            await bis(() => a3.gFolder?.URI == vf.URI && V()?.rowCount > 0 && !a3.gViewWrapper.searching, `Liste ${art} ${T}`, 10000);
+            await asCards();
+            if (art == "flach") a3.gViewWrapper.showUnthreaded = true; else a3.gViewWrapper.showThreaded = true;
+            a3.gViewWrapper.sort("dateCol", Ci.nsMsgViewSortOrder.descending);
+            await bis(() => V()?.rowCount == 5, `fünf Zeilen ${art} ${T}`, 5000); await ruhig(800);
+            const ort = h => h?.folder == f1 ? "eins" : h?.folder == f2 ? "zwei" : h?.folder == muell ? "papierkorb" : "?";
+            const name1 = h => kurz(h)?.slice(T.length + 1) ?? "?";
+            const wer = h => h ? `${name1(h)}:${ort(h)}#${h.messageKey}` : null;
+            const gewaehlt = () => baum.selectedIndices.map(k => wer(hAt(k))).sort();
+            const reihe = () => [...Array(V().rowCount).keys()].map(k => wer(hAt(k)));
+            const zeile = key => [...Array(V().rowCount).keys()].find(k => name1(hAt(k)) == key) ?? -1;
+            const inhalt = f => ids(f).filter(x => x?.startsWith(T + "-")).map(x => x.slice(T.length + 1));
+            const stand = () => ({ eins: inhalt(f1), zwei: inhalt(f2), papierkorb: inhalt(muell) });
+            // echte Entf-Taste; Rückfragen werden bestätigt und genannt
+            const entf = async r => { baum.table.body.focus(); await ruhig(200);
+              const zahl = () => { const x = stand(); return x.eins.length + x.zwei.length; }, n0 = zahl(), fragen = rueckfragen(true);
+              try { tastatur()("Delete", "Delete", 46); r.entf = !!(await until(() => zahl() < n0, 6000)); await ruhig(1200); } finally { fragen.ende(); }
+              r.fragen = fragen.texte; r.stand = stand(); baum.selectedIndex = -1; await ruhig(300); };
+            return { T, f1, f2, vf, brief, wer, gewaehlt, reihe, zeile, stand, entf }; };
+"""
+
+    def sort_multi_ordner():
+        # K und Z wählen (Klick, Umschalt+Klick), über den Spaltenkopf umsortieren, Entf: gewählt bleiben genau K und Z (Ordner
+        # und Nummer), nur sie liegen danach im Papierkorb. Nach dem Umdrehen stehen die Nummern 1 und 2 zuerst in „eins“
+        m.cmd("WebDriver:SetTimeouts", {"script": 150000})
+        try:
+            res = m.js(nummern_js + r"""
+          try {
+            for (const art of ["flach", "unterhaltungen", "eingaenge"]) {
+              const L = await lageNr("LoS", art), r = out[art] = { reiheVor: L.reihe() };
+              await klickAuf(L.zeile("k")); await klickAuf(L.zeile("z"), { shiftKey: true }); await ruhig(500);
+              r.davor = L.gewaehlt();
+              a3.threadPane.onSortChanged({ column: "dateCol" }); await ruhig(1000);
+              r.reiheNach = L.reihe(); r.nach = L.gewaehlt();
+              await L.entf(r);
+            }
+          } finally { for (const f of aufraeumen) await f(); }
+          return out;""")
+        finally:
+            m.cmd("WebDriver:SetTimeouts", {"script": 30000})
+        bad, soll = [], ["k:zwei#1", "z:zwei#2"]
+        for art in ("flach", "unterhaltungen", "eingaenge"):
+            r = res.get(art) or {}
+            if r.get("davor") != soll or r.get("reiheNach") != (r.get("reiheVor") or [])[::-1]:
+                bad.append(f"{art}: Aufbau")
+            if r.get("nach") != soll:
+                bad.append(f"{art}: gewählt {r.get('nach')} statt {soll}")
+            if not r.get("entf") or r.get("stand") != {"eins": ["a", "b", "c"], "zwei": [], "papierkorb": ["k", "z"]}:
+                bad.append(f"{art}: nach Entf {r.get('stand')}")
+        return not bad, f"{bad} {res}"
+    check("Mail löschen nach Umsortieren: in einer Liste über mehrere Ordner mit gleichen Nummern bleiben bei Mehrfachauswahl genau die gewählten Mails gewählt, Entf löscht nur sie", sort_multi_ordner, results)
+
+    def ankunft_multi_ordner():
+        # A (bzw. C und A) ist gewählt, in „eins“ kommt eine Antwort auf B an, ihre Unterhaltung rückt nach oben: gewählt
+        # bleiben genau dieselben Mails (nicht K mit derselben Nummer wie A), rechts steht weiter A, Entf löscht nur sie
+        m.cmd("WebDriver:SetTimeouts", {"script": 150000})
+        try:
+            res = m.js(nummern_js + r"""
+          try {
+            for (const [name, art, mehrere] of [["einzeln", "unterhaltungen", false], ["mehrere", "unterhaltungen", true],
+              ["flach", "flach", true], ["eingaenge", "eingaenge", false], ["eingaenge-mehrere", "eingaenge", true]]) {
+              const L = await lageNr("LoE", art), r = out[name] = { reiheVor: L.reihe() };
+              if (mehrere) { await klickAuf(L.zeile("c")); await klickAuf(L.zeile("a"), { shiftKey: true }); }
+              else { await klickAuf(L.zeile("a")); await until(() => L.wer(gezeigt())?.startsWith("a:"), 5000); }
+              await ruhig(500); r.davor = L.gewaehlt();
+              L.f1.QueryInterface(Ci.nsIMsgLocalMailFolder).addMessage(raw(L.brief("n", -10, "b")));
+              r.da = !!(await until(() => L.f1.getTotalMessages(false) == 4 && (L.zeile("n") >= 0 || V().getFlagsAt(L.zeile("b")) & 0x40000000), 6000)); await ruhig(1200);
+              r.reiheNach = L.reihe(); r.nach = L.gewaehlt(); if (!mehrere) r.rechts = L.wer(gezeigt());
+              await L.entf(r);
+            }
+          } finally { for (const f of aufraeumen) await f(); }
+          return out;""")
+        finally:
+            m.cmd("WebDriver:SetTimeouts", {"script": 30000})
+        bad = []
+        for name in ("einzeln", "mehrere", "flach", "eingaenge", "eingaenge-mehrere"):
+            r, mehrere = res.get(name) or {}, name not in ("einzeln", "eingaenge")
+            soll = ["a:eins#1", "c:eins#3"] if mehrere else ["a:eins#1"]
+            if r.get("davor") != soll or not r.get("da") or r.get("reiheNach") == r.get("reiheVor"):
+                bad.append(f"{name}: Aufbau")
+            if r.get("nach") != soll or (not mehrere and r.get("rechts") != "a:eins#1"):
+                bad.append(f"{name}: gewählt {r.get('nach')} statt {soll}, rechts {r.get('rechts')}")
+            if not r.get("entf") or r.get("stand") != {"eins": ["b", "n"] if mehrere else ["b", "c", "n"], "zwei": ["k", "z"], "papierkorb": ["a", "c"] if mehrere else ["a"]}:
+                bad.append(f"{name}: nach Entf {r.get('stand')}")
+        return not bad, f"{bad} {res}"
+    check("Mail löschen nach neuer Antwort: in einer Liste über mehrere Ordner mit gleichen Nummern bleiben genau die gewählten Mails gewählt, wenn eine Unterhaltung nach oben rückt, Entf löscht nur sie", ankunft_multi_ordner, results)
+
+    def ansicht_multi_ordner():
+        # Dieselbe Liste, in „eins“ dazu eine Antwort N auf B. „markierte“: K gewählt, Befehl „Markierte Nachrichten auswählen“:
+        # gewählt sind C und Z (markiert), nicht wieder K. „erste“: flach nur B gewählt, Wechsel zu Unterhaltungen: Befehle
+        # treffen nur B, nicht N. „antwort“: flach N und Z gewählt, Wechsel zu Unterhaltungen und zurück. „zugeklappt“: die
+        # zugeklappte Unterhaltung B mit N und dazu Z gewählt, umsortiert: weiter zugeklappt und gewählt, Befehle treffen alle
+        # drei. Danach jeweils Entf. Nur bei „zugeklappt“ fragt Thunderbird vorher einmal nach. Eine Rückfrage beendet einen
+        # wartenden Aufruf von Marionette ohne Wert, deshalb läuft der Ablauf für sich und wird in kurzen Aufrufen gelesen;
+        # vor dieser Entf-Taste hält er an („bereit“, „los“), damit keine Lesung auf die offene Rückfrage trifft (Marionette schlösse sie)
+        m.cmd("WebDriver:SetTimeouts", {"script": 150000})
+        try:
+            m.js(nummern_js + r"""
+          const lauf = w.__haloAnsicht = { out, bereit: false, los: false, fertig: false, fehler: null };
+          (async () => {
+          const mitAntwort = async art => { const L = await lageNr("LoW", art);
+            L.f1.QueryInterface(Ci.nsIMsgLocalMailFolder).addMessage(raw(L.brief("n", 15, "b")));
+            await bis(() => L.zeile("n") >= 0 || V().getFlagsAt(L.zeile("b")) & 0x40000000, "Antwort da " + L.T, 6000); await ruhig(800);
+            L.trifft = () => V().getSelectedMsgHdrs().map(L.wer).sort(); return L; };
+          { const L = await lageNr("LoW", "unterhaltungen"), r = out.markierte = {};
+            for (const key of ["c", "z"]) { const h = hAt(L.zeile(key)); h.folder.markMessagesFlagged([h], true); } await ruhig(500);
+            await klickAuf(L.zeile("k")); await ruhig(500); r.davor = L.gewaehlt();
+            cmd("cmd_selectFlagged"); await ruhig(600); r.trifft = V().getSelectedMsgHdrs().map(L.wer).sort(); await L.entf(r); }
+          { const L = await mitAntwort("flach"), r = out.erste = {};
+            await klickAuf(L.zeile("b")); await ruhig(500); r.davor = L.trifft();
+            a3.sortController.sortThreaded(); await ruhig(1000); r.trifft = L.trifft(); r.reihe = L.reihe(); await L.entf(r); }
+          { const L = await mitAntwort("flach"), r = out.antwort = {};
+            await klickAuf(L.zeile("z")); await klickAuf(L.zeile("n"), { shiftKey: true }); await ruhig(500); r.davor = L.trifft();
+            a3.sortController.sortThreaded(); await ruhig(1000); r.faeden = L.trifft();
+            a3.sortController.sortUnthreaded(); await ruhig(1000); r.trifft = L.trifft(); await L.entf(r); }
+          { const L = await mitAntwort("unterhaltungen"), r = out.zugeklappt = {};
+            if (V().isContainerOpen(L.zeile("b"))) { V().toggleOpenState(L.zeile("b")); await ruhig(500); }
+            await klickAuf(L.zeile("z")); await klickAuf(L.zeile("b"), { shiftKey: true }); await ruhig(500); r.davor = L.trifft();
+            a3.threadPane.onSortChanged({ column: "dateCol" }); await ruhig(1000);
+            r.zu = !V().isContainerOpen(L.zeile("b")); r.trifft = L.trifft();
+            lauf.bereit = true; await bis(() => lauf.los, "Freigabe für Entf", 20000); await ruhig(300); await L.entf(r); }
+          })().catch(e => { lauf.fehler = `${e} ${e?.stack || ""}`.slice(0, 400); }).finally(() => { lauf.fertig = true; });
+          return true;""")
+            lauf, ende, los = None, time.time() + 150, False
+            while time.time() < ende:
+                time.sleep(1)  # feste Pause mit Grund: Takt der Lesungen
+                try:
+                    lauf = m.js("const l = w.__haloAnsicht; return l && { out: l.out, bereit: l.bereit, fertig: l.fertig, fehler: l.fehler };") or lauf
+                    if lauf and lauf["bereit"] and not los:
+                        los = True
+                        m.js("w.__haloAnsicht.los = true; return true;")
+                        time.sleep(6)  # feste Pause mit Grund: solange die Rückfrage offen sein kann, kein Aufruf
+                except RuntimeError as e:  # unerwartete Rückfrage: Marionette schließt sie, das Ergebnis wird dann rot
+                    print(f"Hinweis: Ansichtswechsel, Lesung gestört – {e}", flush=True)
+                if lauf and lauf["fertig"]:
+                    break
+            m.js("delete w.__haloAnsicht; return true;")
+        finally:
+            m.cmd("WebDriver:SetTimeouts", {"script": 30000})
+        B, C, N, K, Z = "b:eins#2", "c:eins#3", "n:eins#4", "k:zwei#1", "z:zwei#2"
+        soll = {"markierte": ([K], [C, Z], {"eins": ["a", "b"], "zwei": ["k"], "papierkorb": ["c", "z"]}),
+                "erste": ([B], [B], {"eins": ["a", "c", "n"], "zwei": ["k", "z"], "papierkorb": ["b"]}),
+                "antwort": ([N, Z], [N, Z], {"eins": ["a", "b", "c"], "zwei": ["k"], "papierkorb": ["n", "z"]}),
+                "zugeklappt": ([B, N, Z], [B, N, Z], {"eins": ["a", "c"], "zwei": ["k"], "papierkorb": ["b", "n", "z"]})}
+        res = (lauf or {}).get("out") or {}
+        bad = []
+        if not lauf or not lauf["fertig"] or lauf["fehler"]:
+            bad.append(f"Ablauf: {lauf and lauf['fehler'] or 'nicht fertig'}")
+        for name, (davor, trifft, stand) in soll.items():
+            r = res.get(name) or {}
+            if r.get("davor") != davor:
+                bad.append(f"{name}: Aufbau")
+            if r.get("trifft") != trifft:
+                bad.append(f"{name}: Befehle treffen {r.get('trifft')} statt {trifft}")
+            if not r.get("entf") or r.get("stand") != stand:
+                bad.append(f"{name}: nach Entf {r.get('stand')}")
+            if len(r.get("fragen") or []) != (1 if name == "zugeklappt" else 0):
+                bad.append(f"{name}: Rückfragen {r.get('fragen')}")
+        if (res.get("antwort") or {}).get("faeden") != [N, Z] or not (res.get("zugeklappt") or {}).get("zu"):
+            bad.append("Unterhaltungen: Zwischenstand")
+        return not bad, f"{bad} {res}"
+    check("Mail löschen nach Ansichtswechsel: in einer Liste über mehrere Ordner bleiben beim Wechsel zwischen flach und Unterhaltungen genau die gewählten Mails gewählt, eine zugeklappte Unterhaltung bleibt ganz, „Markierte auswählen“ gilt", ansicht_multi_ordner, results)
+
 
 def reading_checks(m, results):
     """Leseansicht und Mailkopf: langer Absender, Einladung, Anhänge, Suchleiste, Kontakt-Panel, Mail im Tab, Datum, Linie, „Mehr“, Kommas."""

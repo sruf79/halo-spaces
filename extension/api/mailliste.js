@@ -62,6 +62,197 @@ function sortAbgleich(shown, picked, row) {
   return row >= 0 && picked.length <= 1 ? "waehlen" : "ereignis";
 }
 
+// Zeilen der vor dem Sortieren gemerkten Mails: mails = [{ key, ordner }], keyAt(i) = Nummer der Zeile i (null bei
+// Gruppenköpfen), ordnerAt(i) = Ordner der Zeile i (nur bei passender Nummer gefragt). Die Nummer allein genügt nicht, sie
+// gilt nur je Ordner. Ausgang: je Mail ihre Zeile, -1 wenn sie nicht in der Liste steht (nie die einer anderen Mail)
+function sortZeilen(mails, rows, keyAt, ordnerAt) {
+  const out = mails.map(() => -1);
+  if (!mails.length) {
+    return out;
+  }
+  const byKey = new Map();
+  mails.forEach((m, n) => {
+    const same = byKey.get(m.key);
+    if (same) {
+      same.push(n);
+    } else {
+      byKey.set(m.key, [n]);
+    }
+  });
+  for (let i = 0; i < rows; i++) {
+    const same = byKey.get(keyAt(i));
+    if (!same) {
+      continue;
+    }
+    const ordner = ordnerAt(i);
+    for (const n of same) {
+      if (out[n] < 0 && mails[n].ordner === ordner) {
+        out[n] = i;
+      }
+    }
+  }
+  return out;
+}
+
+// Gewählte Mails über das Umsortieren behalten: Thunderbird merkt sich dabei nur die Nummern der gewählten Mails, nicht ihre
+// Ordner, und wählt in Listen über mehrere Ordner danach andere Mails mit denselben Nummern (Entf, Archivieren, Verschieben
+// träfen diese). Darum vorher Ordner und Nummer jeder gewählten Mail merken (merken) und danach genau diese wählen
+// (waehlen); was sich nicht wiederfindet, bleibt abgewählt, im Zweifel ist nichts gewählt. In einem einzelnen Ordner ist die
+// Nummer eindeutig. sichtbar(view, i) und still(run): siehe Aufruf in patch()
+function sortAuswahl(win, { sichtbar, still }) {
+  const GROUP_HEAD = 0x20000000;
+  const idOf = hdr => (hdr ? `${hdr.folder?.URI}#${hdr.messageKey}` : null);
+  const isHead = (view, i) => !!(view.getFlagsAt(i) & GROUP_HEAD);
+  let merk = null;
+  const merken = () => {
+    const tree = win.threadTree, view = win.gDBView;
+    if (merk || !tree || !view || win.gViewWrapper?.isSingleFolder) {
+      return false;
+    }
+    const mailAt = i => {
+      if (i < 0 || i >= view.rowCount || isHead(view, i)) {
+        return null;
+      }
+      const hdr = view.getMsgHdrAt(i);
+      return { hdr, key: hdr.messageKey, ordner: hdr.folder.URI, offen: view.isContainer(i) && view.isContainerOpen(i) };
+    };
+    merk = { view, mails: [], platz: null };
+    try {
+      merk.mails = tree.selectedIndices.map(mailAt).filter(Boolean);
+      merk.platz = mailAt(tree.currentIndex);
+    } catch (e) {
+      merk.mails = []; // nicht lesbar: danach lieber nichts gewählt
+      log("sort remember error", e);
+    }
+    return true;
+  };
+  const setzen = (tree, rows, platz, leise) => {
+    still(() => {
+      tree.setSelectedIndices(rows, true);
+      tree.currentIndex = platz;
+    });
+    tree.onSelectionChanged(false, leise);
+  };
+  // aufklappen: nach einem Neuaufbau der Liste sind Unterhaltungen zugeklappt
+  const wiederfinden = (alt, tree, view, aufklappen) => {
+    const alle = alt.platz ? [...alt.mails, alt.platz] : alt.mails;
+    const suchen = () => sortZeilen(alle, view.rowCount,
+      i => (isHead(view, i) ? null : view.getKeyAt(i)), i => view.getMsgHdrAt(i).folder?.URI);
+    let rows = suchen();
+    if (aufklappen && !win.gViewWrapper.showUnthreaded) {
+      // die Unterhaltung einer gewählten Antwort öffnen (höchstens 200, sonst bleibt sie abgewählt) und die vorher
+      // offenen wieder öffnen, sonst gälte ein Befehl der ganzen Unterhaltung
+      let opened = 0;
+      alt.mails.forEach((m, n) => {
+        if (rows[n] < 0 && opened < 200) {
+          opened++;
+          try {
+            view.findIndexOfMsgHdr(m.hdr, true);
+          } catch {} // gewollt: Mail inzwischen gelöscht, sie bleibt abgewählt
+        }
+      });
+      if (opened) {
+        rows = suchen();
+      }
+      const closed = alt.mails.map((m, n) => (m.offen ? rows[n] : -1))
+        .filter(i => i >= 0 && view.isContainer(i) && !view.isContainerOpen(i)).sort((a, b) => b - a);
+      for (const i of closed) {
+        view.toggleOpenState(i);
+      }
+      if (closed.length) {
+        rows = suchen();
+      }
+    }
+    const karte = i => (i >= 0 ? sichtbar(view, i) : -1);
+    const next = [...new Set(alt.mails.map((m, n) => karte(rows[n])).filter(i => i >= 0))];
+    const platz = alt.platz ? karte(rows[rows.length - 1]) : -1;
+    // Leseansicht nur neu laden, wenn rechts nicht schon die gewählten Mails stehen
+    const before = new Set(alt.mails.map(m => `${m.ordner}#${m.key}`));
+    const leise = next.length == 1 ? idOf(win.messageBrowser?.contentWindow?.gMessage) == idOf(view.getMsgHdrAt(next[0]))
+      : next.length == before.size && next.every(i => before.has(idOf(view.getMsgHdrAt(i))));
+    setzen(tree, next, platz >= 0 ? platz : next[0] ?? -1, leise);
+  };
+  // false: nichts gemerkt oder neue Ansicht (dort stellt Thunderbird die Auswahl selbst mit Ordner und Nummer wieder her)
+  const waehlen = (aufklappen = true) => {
+    const alt = merk, tree = win.threadTree, view = win.gDBView;
+    merk = null;
+    if (!alt || !tree || !view || alt.view != view) {
+      return false;
+    }
+    try {
+      wiederfinden(alt, tree, view, aufklappen);
+    } catch (e) {
+      log("sort select error", e);
+      setzen(tree, [], -1, false); // lieber nichts gewählt als eine andere Mail
+    }
+    return true;
+  };
+  // sort() und der Wechsel zwischen flach, Unterhaltungen und Gruppen (_viewFlags) bauen die Liste um
+  const umbau = run => {
+    merken();
+    try {
+      return run();
+    } finally {
+      waehlen(); // ohne onSortChanged (gesammelte Änderungen) hier nachholen
+    }
+  };
+  const huellen = () => {
+    const wrapper = win.gViewWrapper;
+    if (!wrapper || wrapper.sort.__mcSortMerk) {
+      return;
+    }
+    const own = Object.prototype.hasOwnProperty.call(wrapper, "sort") ? wrapper.sort : null;
+    wrapper.sort = function (...args) {
+      return umbau(() => (own || Object.getPrototypeOf(this).sort).apply(this, args));
+    };
+    wrapper.sort.__mcSortMerk = { own };
+    const flags = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(wrapper), "_viewFlags");
+    if (flags?.set) {
+      Object.defineProperty(wrapper, "_viewFlags", {
+        configurable: true,
+        enumerable: false,
+        get() {
+          return flags.get.call(this);
+        },
+        set(value) {
+          if (this._viewUpdateDepth || !this.dbView) {
+            flags.set.call(this, value);
+          } else {
+            umbau(() => flags.set.call(this, value));
+          }
+        },
+      });
+    }
+  };
+  const created = win.dbViewWrapperListener && wrapFn(win.dbViewWrapperListener, "onCreatedView", orig => function (...args) {
+    const result = orig.apply(this, args);
+    try {
+      huellen();
+    } catch (e) {
+      log("sort wrap error", e);
+    }
+    return result;
+  });
+  huellen();
+  win.__mcSortUmbau = umbau;
+  return {
+    merken,
+    waehlen,
+    loesen() {
+      created?.restore();
+      delete win.__mcSortUmbau;
+      const wrapper = win.gViewWrapper, hull = wrapper?.sort?.__mcSortMerk;
+      if (hull) {
+        delete wrapper._viewFlags;
+        delete wrapper.sort;
+        if (hull.own) {
+          wrapper.sort = hull.own;
+        }
+      }
+    },
+  };
+}
+
 // Ziel, wenn die Auswahl nur auf ausgeblendeten Kopien derselben Mail steht (dupSelect): ab cur in Laufrichtung step
 // (+1 oder -1) die nächste Zeile, für die isDup(k) false ist; am Rand ohne Treffer zurück zur nächsten sichtbaren Zeile
 // gegen die Laufrichtung; -1, wenn es keine gibt (nur Kopien)
@@ -2516,8 +2707,11 @@ class EnhancerMailliste {
         closed.push(view.getMsgHdrAt(i));
       }
     }
-    view.sort(type2, order2);
-    wrapper.sort(column, order);
+    // schon das erste Sortieren verstellt die Auswahl: beide zusammen behalten die gewählten Mails (sortAuswahl)
+    (a3.__mcSortUmbau ?? (run => run()))(() => {
+      view.sort(type2, order2);
+      wrapper.sort(column, order);
+    });
     for (const hdr of closed) {
       const i = view.findIndexOfMsgHdr(hdr, false);
       if (i >= 0 && view.isContainer(i) && view.isContainerOpen(i)) {
@@ -2815,8 +3009,10 @@ class EnhancerMailliste {
         if (column != "dateCol" || this.dbView != view) {
           return Object.getPrototypeOf(this).sort.call(this, column, order);
         }
-        bySendTime(order);
-        this.listener.onSortChanged();
+        (win.__mcSortUmbau ?? (run => run()))(() => {
+          bySendTime(order);
+          this.listener.onSortChanged();
+        });
         return undefined;
       };
       bySendTime(Ci.nsMsgViewSortOrder.ascending);
@@ -3204,6 +3400,21 @@ class EnhancerMailliste {
         return origChanged.call(this, delaySelect, changed ? false : suppressEvent);
       };
     }
+    // gewählte Mails über jedes Umsortieren behalten (sortAuswahl)
+    const sortWache = sortAuswahl(win, {
+      // sichtbare Zeile zur Zeile i (bei einer ausgeblendeten Kopie die Karte derselben Mail), -1: keine
+      sichtbar: (view, i) => (enhancer.isDuplicateIndex(view, i) ? twinOf(view, i) : i),
+      // Auswahl setzen, ohne dass die Bereinigung der Kopien (dupSelect) dazwischenkommt
+      still: run => {
+        const busy = dupBusy;
+        dupBusy = true;
+        try {
+          run();
+        } finally {
+          dupBusy = busy;
+        }
+      },
+    });
     // nach jedem Sortieren gezeigte und gewählte Mail abgleichen (sortAbgleich); Thunderbird ruft onSortChanged danach
     const sortListener = win.dbViewWrapperListener;
     const sortOwn = !!sortListener && Object.prototype.hasOwnProperty.call(sortListener, "onSortChanged");
@@ -3215,7 +3426,7 @@ class EnhancerMailliste {
           const tree = win.threadTree;
           const view = win.gDBView;
           const shown = win.messageBrowser?.contentWindow?.gMessage;
-          if (tree && view) {
+          if (!sortWache.waehlen() && tree && view) {
             const keyOf = hdr => (hdr ? `${hdr.folder?.URI}#${hdr.messageKey}` : null);
             const picked = tree.selectedIndices.map(i => keyOf(view.getMsgHdrAt(i)));
             let row = shown ? view.findIndexOfMsgHdr(shown, false) : -1;
@@ -3237,6 +3448,7 @@ class EnhancerMailliste {
       };
     }
     this.addWinRestorer(win, () => {
+      sortWache.loesen();
       if (typeof origSorted == "function") {
         if (sortOwn) {
           sortListener.onSortChanged = origSorted;

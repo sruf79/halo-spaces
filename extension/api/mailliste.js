@@ -103,6 +103,8 @@ function sortAuswahl(win, { sichtbar, still }) {
   const GROUP_HEAD = 0x20000000;
   const idOf = hdr => (hdr ? `${hdr.folder?.URI}#${hdr.messageKey}` : null);
   const isHead = (view, i) => !!(view.getFlagsAt(i) & GROUP_HEAD);
+  // zugeklappte Unterhaltung: ein Befehl auf ihre Zeile gilt allen ihren Mails
+  const isClosed = (view, i) => view.isContainer(i) && !view.isContainerOpen(i);
   let merk = null;
   const merken = () => {
     const tree = win.threadTree, view = win.gDBView;
@@ -114,7 +116,7 @@ function sortAuswahl(win, { sichtbar, still }) {
         return null;
       }
       const hdr = view.getMsgHdrAt(i);
-      return { hdr, key: hdr.messageKey, ordner: hdr.folder.URI, offen: view.isContainer(i) && view.isContainerOpen(i) };
+      return { hdr, key: hdr.messageKey, ordner: hdr.folder.URI, zu: isClosed(view, i) };
     };
     merk = { view, mails: [], platz: null };
     try {
@@ -140,8 +142,8 @@ function sortAuswahl(win, { sichtbar, still }) {
       i => (isHead(view, i) ? null : view.getKeyAt(i)), i => view.getMsgHdrAt(i).folder?.URI);
     let rows = suchen();
     if (aufklappen && !win.gViewWrapper.showUnthreaded) {
-      // die Unterhaltung einer gewählten Antwort öffnen (höchstens 200, sonst bleibt sie abgewählt) und die vorher
-      // offenen wieder öffnen, sonst gälte ein Befehl der ganzen Unterhaltung
+      // die Unterhaltung einer gewählten Antwort öffnen (höchstens 200, sonst bleibt sie abgewählt), ebenso jede, von der
+      // nur die erste Mail gewählt war (Unterhaltung offen oder flache Liste), sonst gälte ein Befehl der ganzen
       let opened = 0;
       alt.mails.forEach((m, n) => {
         if (rows[n] < 0 && opened < 200) {
@@ -154,8 +156,8 @@ function sortAuswahl(win, { sichtbar, still }) {
       if (opened) {
         rows = suchen();
       }
-      const closed = alt.mails.map((m, n) => (m.offen ? rows[n] : -1))
-        .filter(i => i >= 0 && view.isContainer(i) && !view.isContainerOpen(i)).sort((a, b) => b - a);
+      const closed = alt.mails.map((m, n) => (m.zu ? -1 : rows[n]))
+        .filter(i => i >= 0 && isClosed(view, i)).sort((a, b) => b - a);
       for (const i of closed) {
         view.toggleOpenState(i);
       }
@@ -164,7 +166,9 @@ function sortAuswahl(win, { sichtbar, still }) {
       }
     }
     const karte = i => (i >= 0 ? sichtbar(view, i) : -1);
-    const next = [...new Set(alt.mails.map((m, n) => karte(rows[n])).filter(i => i >= 0))];
+    // ließ sich eine Unterhaltung nicht öffnen, bleibt sie abgewählt
+    const next = [...new Set(alt.mails.map((m, n) => [karte(rows[n]), m.zu])
+      .filter(([i, zu]) => i >= 0 && (zu || !isClosed(view, i))).map(([i]) => i))];
     const platz = alt.platz ? karte(rows[rows.length - 1]) : -1;
     // Leseansicht nur neu laden, wenn rechts nicht schon die gewählten Mails stehen
     const before = new Set(alt.mails.map(m => `${m.ordner}#${m.key}`));
@@ -234,12 +238,22 @@ function sortAuswahl(win, { sichtbar, still }) {
     return result;
   });
   huellen();
+  // nach Umsortieren und Ansichtswechsel klappt Thunderbird evtl. noch alle Unterhaltungen zu
+  const zustand = typeof win.threadPane?.restoreThreadState == "function" && wrapFn(win.threadPane, "restoreThreadState", orig => function (...args) {
+    const run = () => orig.apply(this, args);
+    const klapptZu = win.gViewWrapper && !win.gViewWrapper._threadExpandAll && win.gDBView?.viewFlags & Ci.nsMsgViewFlagsType.kExpandAll;
+    return klapptZu ? umbau(run) : run();
+  });
   win.__mcSortUmbau = umbau;
   return {
     merken,
     waehlen,
+    vergessen() {
+      merk = null;
+    },
     loesen() {
       created?.restore();
+      zustand && zustand.restore();
       delete win.__mcSortUmbau;
       const wrapper = win.gViewWrapper, hull = wrapper?.sort?.__mcSortMerk;
       if (hull) {
@@ -255,14 +269,25 @@ function sortAuswahl(win, { sichtbar, still }) {
 
 // Kommt in einer Unterhaltung eine neue Mail an, rückt Thunderbird die Unterhaltung nach oben und stellt die Auswahl ebenso
 // nur nach Nummern wieder her, ohne sort(): Es unterdrückt die Auswahl-Ereignisse, leert die Auswahl und füllt sie neu.
-// Genau diese Folge am Auswahl-Objekt der Liste abfangen und die gemerkten Mails wählen (wache: sortAuswahl); was die Liste
-// selbst setzt (setSelectedIndices), bleibt unberührt. Gibt eine Funktion zurück, die alles wieder löst
+// Diese Folge am Auswahl-Objekt der Liste abfangen und die gemerkten Mails wählen (wache: sortAuswahl). Befehle wie
+// „Markierte Nachrichten auswählen“ (cmd_selectFlagged) unterdrücken, leeren und füllen ebenso, wollen aber eine neue
+// Auswahl: Nur das Wiederherstellen (nsMsgDBView::RestoreSelection) setzt vor dem Freigeben auch den Tastatur-Platz über
+// threadPane._jsTree, den sonst niemand setzt; ohne dieses Zeichen gilt die neue Auswahl. Was die Liste selbst setzt
+// (setSelectedIndices), bleibt unberührt. Gibt eine Funktion zurück, die alles wieder löst
 function umzugAuswahl(win, wache) {
-  const tree = win.threadTree;
-  if (!tree) {
+  const tree = win.threadTree, jsTree = win.threadPane?._jsTree;
+  const platz = jsTree && Object.getOwnPropertyDescriptor(jsTree, "currentIndex");
+  if (!tree || !platz?.set) {
     return () => {};
   }
-  let listeSetzt = false, umzug = false;
+  let listeSetzt = false, umzug = false, zurueck = false;
+  Object.defineProperty(jsTree, "currentIndex", {
+    ...platz,
+    set(index) {
+      zurueck = umzug;
+      platz.set.call(this, index);
+    },
+  });
   const setzen = wrapFn(tree, "setSelectedIndices", orig => function (...args) {
     const before = listeSetzt;
     listeSetzt = true;
@@ -293,8 +318,13 @@ function umzugAuswahl(win, wache) {
       },
       set(value) {
         if (!value && umzug) {
-          umzug = false;
-          wache.waehlen(false);
+          const gleiche = zurueck;
+          umzug = zurueck = false;
+          if (gleiche) {
+            wache.waehlen(false);
+          } else {
+            wache.vergessen();
+          }
         }
         desc.set.call(this, value);
       },
@@ -304,6 +334,7 @@ function umzugAuswahl(win, wache) {
   huelle();
   return () => {
     setzen.restore();
+    Object.defineProperty(jsTree, "currentIndex", platz);
     tree.removeEventListener("viewchange", huelle);
     if (tree._selection) {
       delete tree._selection.selectEventsSuppressed;

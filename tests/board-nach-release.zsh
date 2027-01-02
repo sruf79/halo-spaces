@@ -55,6 +55,9 @@
 #     Release“) vor Commit nur auf einem Zweig („wartet auf Zweig“) vor Release-Stand (Entscheid; director 27.12.2026)
 #   - Klammer („(Teil von <Kurz-ID>)“ in Titeln der Teile): kein offener Teil mehr, mindestens einer im Archivverzeichnis,
 #     keine offene Abnahme → Notiz „alle Teile erledigt, automatisch geschlossen“, Done
+#   - Teil („(Teil von <Kurz-ID>)“) ohne eigenes Urteil (Maintainer 2.1.2027, ENTSCHEIDUNGEN.md, Ä3): das „abgenommen“ des
+#     Haupteintrags (letzter Vermerk dort, Haupteintrag noch offen am Board) zählt, wenn es jünger ist als der neueste Commit des
+#     Teils; Notiz „abgenommen mit Haupteintrag <Kurz-ID> am <Datum>“. Eigener Mangel oder Rest geht vor
 #   - Zweifel (Teil-Fix, Revert ohne späteren Vermerk „Fehlversuch“/„zurückgenommen“, Todo mit letztem Vermerk
 #     „committet“, offener Rest oder offene Frage, neuere Arbeit nicht auf main): Stand-Datei Art entscheid
 #     (Entscheid-Schritt), Zeile im Zweifel-Protokoll (nur Protokoll, je Version einmal)
@@ -176,6 +179,7 @@ jq -e '.items | type == "array"' $T/board.json >/dev/null 2>&1 || melde "Board n
 HEUTE=${HALO_BNR_HEUTE:-$(TZ=Europe/Vienna date +%F)}
 LAGE=$LAGE BER=$T/berichtigt KTL=$T/kontrolle FRIST=$FRIST ZWEIG_TAGE=$ZWEIG_TAGE HEUTE=$HEUTE MAIN=$MAIN STAND=$STAND ARCHIV=$ARCHIV python3 -I - $T/board.json $T/commits $T/patchids $BIS $VERSION $ZWEIFEL $T/betreffe $T/imrelease $T/schl $T/boardlog > $T/plan <<'PY' || melde "Auswertung gescheitert"
 import datetime as dt, hashlib, json, os, re, subprocess, sys
+from zoneinfo import ZoneInfo
 board, commits_f, patch_f, bis, version, zweifel_f, betreff_f, rel_f, schl_f, boardlog_f = sys.argv[1:11]
 e = os.environ
 heute = dt.date.fromisoformat(e["HEUTE"])
@@ -389,6 +393,28 @@ for z in lies(e["ARCHIV"]):
     if len(f) >= 4:
         for k in TEIL.findall(f[3]): teile_archiv.add(k)
 
+nach_kurz = {(it.get("id") or "")[-5:]: it for it in items}
+def von_haupt(titel, abs_, shas):
+    """Teil ohne eigenes Urteil: → „abgenommen mit Haupteintrag <Kurz-ID> am <Datum>“, wenn der Haupteintrag nach dem neuesten
+    Commit des Teils abgenommen wurde, sonst ''; am selben Tag nur, wenn der geprüfte Stand („main <Hash>“) den Commit enthält"""
+    m = TEIL.search(titel)
+    h = nach_kurz.get(m.group(1)) if m else None
+    if not h or not shas or any(re.match(r"\s*abgenommen", a, re.I) or NACHB.search(a) for a in abs_): return ""
+    ha = re.split(r"\n\s*\n", h.get("body") or "")
+    i = abg_letzt(ha)
+    if i is None: return ""
+    t = re.search(r"(\d{4})-(\d{2})-(\d{2})", ha[i])
+    d = t and datum(t.group(0))
+    if not d:
+        t = re.search(r"(\d{1,2})\.\s?(\d{1,2})\.\s?(\d{4})", ha[i])
+        d = t and datum("%s-%s-%s" % (t.group(3), t.group(2).zfill(2), t.group(1).zfill(2)))
+    if not d: return ""
+    neuest = max(shas, key=zeit)
+    tag = dt.datetime.fromtimestamp(zeit(neuest), ZoneInfo("Europe/Vienna")).date()
+    stand = re.search(r"\bmain ([0-9a-f]{7,40})\b", ha[i])
+    if d < tag or (d == tag and not (stand and anc(neuest, stand.group(1)))): return ""
+    return "abgenommen mit Haupteintrag %s am %s" % (m.group(1), d.isoformat())
+
 def hashes_in(a):   # Hashes eines Absatzes ohne „gepusht <Spitze>“ und ohne Lauf-Nummern bzw. Cherry-Pick-Ursprung außerhalb
     push = {m.start(1) for m in PUSH_HASH.finditer(a)}; pick = {m.start(1) for m in PICK_HASH.finditer(a)}   # Stellen, nicht Werte
     loes = []
@@ -543,6 +569,8 @@ def eintrag(it, st, iid, titel, body):
     kurz = neu[:7]
     if st == "Wartet auf OK": aus("okwarten", iid, kurz, titel, "", st, ""); return
     if st == "Pausiert": aus("pausiert", iid, kurz, titel, "", st, ""); return   # (22.11.2026: bewusst zurückgestellt, nie schließen)
+    mit_haupt = "" if abgen else von_haupt(titel, abs_, list(treffer) + [x[0] for x in b_aktiv])
+    if mit_haupt: abgen = True
     # Abnahme-Urteil Rest oder Mangel nach dem letzten „zur Abnahme“: kein Zweifel, der Eintrag ist für den Bau wählbar
     if za and not abgen and any(NACHB.search(a) for a in abs_[za[-1] + 1:]):
         if st == "Wartet auf Prüfung": zweifel(kurz, "Abnahme-Urteil Rest oder Mangel, Status trotzdem Wartet auf Prüfung")
@@ -604,7 +632,7 @@ def eintrag(it, st, iid, titel, body):
         return                         # (Notiz schon da: bei Wartet auf Prüfung greift das Auffangnetz)
     frueher = neu not in im_bereich
     da = ("erledigt %s v%s" % (frueher and "bis" or "in", version)) in body
-    aus("schliessen", iid, kurz, titel, da and "notiz-da" or frueher and (abgen and "frueher-abg" or "frueher") or "", st, "")
+    aus("schliessen", iid, kurz, titel, da and "notiz-da" or frueher and (abgen and "frueher-abg" or "frueher") or "", st, mit_haupt)   # (letztes Feld: Notiz vor dem Schließen)
 
 IM_RELEASE = ("bereich", "frueher")
 def zweig_arbeit(akt, c_abs):   # → Zweig mit der neuesten Arbeit, sonst „-“ (Board-Zeile vor Notiz)
@@ -737,7 +765,8 @@ while IFS=$'\t' read -r art id hash titel extra st seit; do
         && schreibe status $id ok && print -r -- "Reihe vermerkt (Schritt $extra), Wartet auf OK: $id $titel"; fi ;;
     schliessen)
       ZU+=1
-      if [[ -n $PROBE ]]; then ZUID[$id]=1; print -r -- "würde schließen: $id $titel ($hash)"; continue; fi
+      if [[ -n $PROBE ]]; then ZUID[$id]=1; print -r -- "würde schließen: $id $titel ($hash)${${seit:#-}:+, $seit}"; continue; fi
+      if [[ $seit == "abgenommen mit Haupteintrag "* ]]; then schreibe notiz $id "$seit" || continue; fi
       if [[ $extra == frueher-abg ]]; then schreibe notiz $id "erledigt bis v$VERSION ($hash, nach Abnahme), automatisch geschlossen" || continue
       elif [[ $extra == frueher ]]; then schreibe notiz $id "erledigt bis v$VERSION ($hash), automatisch geschlossen" || continue
       elif [[ $extra != notiz-da ]]; then schreibe notiz $id "erledigt in v$VERSION ($hash), automatisch geschlossen" || continue; fi

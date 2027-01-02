@@ -208,7 +208,7 @@ function absender(displayName, emailAddress) {
 }
 
 test("Absender im Mailkopf: eine fremde Adresse als Name wird nicht gezeigt, sondern der wahre Anbieter; die Adresse steht im Tooltip", () => {
-  assert.deepEqual(absender("service@bank.example", "x@boese.invalid"), { text: "Boese", tooltip: "x@boese.invalid" });
+  assert.deepEqual(absender("service@bank.example", "x@boese.invalid"), { text: "boese.invalid", tooltip: "x@boese.invalid" });
   assert.deepEqual(absender("Anna Berg", "anna@firma.example"), { text: "Anna Berg", tooltip: "anna@firma.example" });
 });
 

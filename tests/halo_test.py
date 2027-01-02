@@ -27743,6 +27743,94 @@ def server_checks(m, results):
             return ok, f"{res} gesendet: { {f: len(sent(f)) for f in ('vorher', 'dabei', 'regulaer')} }"
         check("Testkonto: Später senden – geänderte Mail, alte Fassung noch im Postausgang, dann „Send Unsent Messages“: genau eine Zustellung mit neuem Text; beim Fortschritt ist die Mail schon gelöscht", postausgang_alt, results)
 
+        def vorlage_aus_geplanter():
+            # Geplante Mail öffnen und als Vorlage sichern (06c1edbe, 4da93764). Fall „zu“: unverändert sichern und
+            # schließen. Fall „sofort“: Text ändern, als Vorlage sichern und, während die Meldung „gespeichert“ offen ist,
+            # gleich speichern. Beide: die Vorlage bleibt, zur Zeit geht genau eine Mail hinaus
+            m.cmd("WebDriver:SetTimeouts", {"script": 90000})
+            before = len(servers.smtp.sent)
+            sent = lambda n: [g for g in servers.smtp.sent[before:] if f"Halo Vorlagenfall {n}" in g[2]]
+            vorlagen = r"""
+              const vorlagen = t => MailServices.accounts.allFolders.filter(f => f.getFlag(Ci.nsMsgFolderFlags.Templates))
+                .flatMap(f => alle(f, t).filter(h => !(h.flags & (Ci.nsMsgMessageFlags.Expunged | Ci.nsMsgMessageFlags.IMAPDeleted))).map(h => ({ f, h })));
+            """
+            js = geraet_js + vorlagen
+            res = {}
+            try:
+                for fall in ("zu", "sofort"):
+                    r = res[fall] = m.js(js + r"""
+                      const fall = %s, TITEL = "Halo Vorlagenfall " + fall, out = {};
+                      hinweise.length = 0;
+                      const neu = await verfassen(TITEL, "Geplanter Text."), at = Date.now() + 30000;
+                      w.__mcVorlAt = at;
+                      SL.schedule(neu, new Date(at)); await bis(() => neu.closed, "geplant", 20000);
+                      const h = await findDraft(TITEL); await bis(() => !SL.busy, "keine Runde läuft", 20000);
+                      const melden = ident.showSaveMsgDlg, fragen = [];
+                      const beobachter = { observe(sub) { fragen.push(sub); } };
+                      Services.obs.addObserver(beobachter, "common-dialog-loaded");
+                      const zu = x => x.document.getElementById("commonDialog").acceptDialog();
+                      try {
+                        ident.showSaveMsgDlg = fall == "sofort";
+                        const cw = await oeffne(drafts, h);
+                        await bis(() => cw.__mcPlan, "Fenster kennt die Planung", 8000); await ruhig(1000);
+                        if (fall == "sofort") {
+                          cw.document.getElementById("messageEditor").contentDocument.body.textContent = "Neuer Text."; cw.gContentChanged = true;
+                        }
+                        const sichern = cw.SaveAsTemplate();
+                        if (fall == "sofort") {
+                          await bis(() => fragen.length, "Meldung „gespeichert“", 20000);
+                          await ruhig(500);
+                          const speichern = cw.SaveAsDraft();
+                          await SL.check(true);
+                          out.waehrend = geplant(drafts, TITEL).length;
+                          zu(fragen.shift());
+                          await speichern;
+                        }
+                        await sichern;
+                        await bis(() => !cw.gSaveOperationInProgress && !cw.gWindowLocked && !cw.__mcTemplateSaving, "gesichert", 20000);
+                        await bis(() => vorlagen(TITEL).length, "Vorlage", 15000);
+                        if (fall == "sofort") {
+                          await until(() => fragen.length, 3000);
+                          while (fragen.length) zu(fragen.shift());
+                          await bis(() => !cw.gSaveOperationInProgress && !cw.gWindowLocked, "Entwurf gespeichert", 20000);
+                          // Thunderbird löscht den bisherigen Entwurf erst, nachdem seine Meldung geschlossen ist (im selben Aufruf
+                          // liefe „Schließen“ ihm davon, schneller als ein Mensch, und der Zwischenstand bliebe liegen)
+                          await bis(() => geplant(drafts, TITEL).filter(h => !(h.flags & Ci.nsMsgMessageFlags.IMAPDeleted)).length == 1, "bisheriger Entwurf abgelöst", 20000);
+                        }
+                        cw.goDoCommand("cmd_close");
+                        out.zu = !!(await until(() => cw.closed, 20000));
+                      } finally {
+                        ident.showSaveMsgDlg = melden;
+                        Services.obs.removeObserver(beobachter, "common-dialog-loaded");
+                      }
+                      out.vorDerZeit = at - Date.now() > 0;
+                      await bis(() => Date.now() > at, "Sendezeit", 31000); await runde();
+                      return out;""" % json.dumps(fall))
+                    warte_smtp(lambda: sent(fall))
+                    time.sleep(5)  # feste Wartezeit: es soll keine zweite Mail nachkommen
+                    r["nachher"] = m.js(js + r"""
+                      const TITEL = "Halo Vorlagenfall " + %s;
+                      await runde(); await ruhig(500);
+                      const v = vorlagen(TITEL), inhalt = v.length ? await SL.readRaw(v[0].h) : "";
+                      return { vorlage: v.length, kopfzeile: /x-halo-/i.test(inhalt), entwurf: geplant(drafts, TITEL).filter(h => !(h.flags & Ci.nsMsgMessageFlags.IMAPDeleted)).length,
+                               auftraege: SL.jobs.size, post: post(), hinweise: [...hinweise] };""" % json.dumps(fall))
+            finally:
+                m.js(js + r"""
+                  for (const x of [...Services.wm.getEnumerator("msgcompose")]) { x.gContentChanged = false; x.close(); }
+                  for (const j of [...(SL.jobs?.values() || [])]) await SL.dropJob(j);
+                  for (const n of ["zu", "sofort"]) for (const { f, h } of vorlagen("Halo Vorlagenfall " + n)) f.deleteMessages([h], null, true, false, null, false);
+                  hinweiseAus(); delete w.__mcVorlAt;
+                  await cleanup("Halo Vorlagenfall sofort");
+                  return await cleanup("Halo Vorlagenfall zu");""")
+                m.cmd("WebDriver:SetTimeouts", {"script": 30000})
+            nachher = {"vorlage": 1, "kopfzeile": False, "entwurf": 0, "auftraege": 0, "post": [], "hinweise": []}
+            text = {"zu": "Geplanter Text.", "sofort": "Neuer Text."}
+            ok = (all(res[f].get("nachher") == nachher and res[f].get("zu") and res[f].get("vorDerZeit") for f in text)
+                  and res["sofort"].get("waehrend") == 1
+                  and all(len(sent(f)) == 1 and text[f] in sent(f)[0][2] and "x-halo-" not in sent(f)[0][2].lower() for f in text))
+            return ok, f"{res} gesendet: { {f: len(sent(f)) for f in text} }"
+        check("Testkonto: Später senden – Vorlage aus geplanter Mail (auch gleich gespeichert): genau eine Mail geht hinaus, die Vorlage bleibt", vorlage_aus_geplanter, results)
+
         def geraet_a10():
             # A10 – U2pOc, Kontextmenü „Send“ im Postausgang (Menüpunkt selbst ausgelöst). (a) online, mit „Später senden“
             # zurückgehaltene Mail: geht hinaus. (b) offline, Mail im Postausgang (wie nach einem Netzfehler, ohne

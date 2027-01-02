@@ -50,7 +50,15 @@ def umfeld(daten, breite, n=2):
 def auswerten(daten, richtung):
     """Richtungswechsel beim Verkleinern (bzw. Vergrößern): Suchfeld, Pillen, Überlauf, Today-Pane, Abstandhalter."""
     s = 1 if richtung == "kleiner" else -1  # erwartet: nicht breiter (kleiner) bzw. nicht schmaler (groesser)
-    out = {"suche": [], "pillen": [], "today": [], "lupe": [], "fenster": []}
+    out = {"suche": [], "pillen": [], "today": [], "lupe": [], "fenster": [], "nicht_angekommen": [], "anfang": []}
+    for x in daten:
+        if x.get("an") == 0:
+            out["nicht_angekommen"].append(x["w"])
+        # Beginn der Knöpfe folgt der Mailliste (höchstens 1 px), solange das Suchfeld breiter als die Lupe ist
+        lg = x.get("lage") or {}
+        if x["search"] is not None and x["search"] > 41 and lg.get("anfang") is not None and lg.get("anfangSoll") is not None \
+                and abs(lg["anfang"] - lg["anfangSoll"]) > 1:
+            out["anfang"].append((x["w"], lg["anfang"], lg["anfangSoll"]))
     for a, b in zip(daten, daten[1:]):
         if (a["w"] - b["w"]) * s < 0 and not b.get("ruhe"):
             out["fenster"].append((a["w"], b["w"]))

@@ -230,11 +230,11 @@ test("swapCard: neue Fassung an derselben Stelle, Rahmen und Beobachtung wandern
   c.observer = { observe: k => rufe.push(["an", k]), unobserve: k => rufe.push(["ab", k]) };
   c.refreshToolbar = () => rufe.push(["leiste"]);
   const alt = { classList: klassen("mc-selected"), replaceWith: k => rufe.push(["tausch", k]) };
-  assert.equal(c.swapCard(alt, "h"), neueKarte);
+  assert.ok(c.swapCard(alt, "h") === neueKarte);
   assert.equal(neueKarte.hdr, "h");
   assert.equal(neueKarte.classList.contains("mc-selected"), true);
   assert.deepEqual(rufe.map(r => r[0]), ["ab", "tausch", "an", "leiste"]);
-  assert.equal(rufe[0][1], alt);
+  assert.ok(rufe[0][1] === alt);
 });
 
 test("leftOutbox und syncSent: nur IMAP-Gesendet abgleichen, nur wenn eine gezeigte Mail den Postausgang verlassen hat", () => {
@@ -273,7 +273,7 @@ test("renderStack: oberste Mail als Karte, dahinter höchstens drei Blätter; ni
     c.thread = true;
     c.renderStack({ messageId: "m" }, anzahl);
     const [box] = c.pane.kinder;
-    assert.equal(c.box, box);
+    assert.ok(c.box === box);
     assert.equal(box.className, "mc-stack");
     const [pile] = box.children;
     assert.deepEqual(pile.children.slice(0, -1).map(s => Number(s.dataset.n)), blaetter);

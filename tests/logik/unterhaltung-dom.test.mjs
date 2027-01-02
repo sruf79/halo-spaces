@@ -196,7 +196,7 @@ test("Ältere Mails: Knopf in der Lücke, Zahl höchstens 30, ein Knopfdruck hol
   assert.deepEqual(a.daten().slice(-2), [90, 100]);
   assert.equal(knopf.textContent, "Show 1 Earlier Message");
   knopf.sende("click");
-  assert.equal(a.box.querySelector(".mc-conv-more"), null);
+  assert.ok(a.box.querySelector(".mc-conv-more") === null);
   assert.equal(a.daten()[0], 50);
   const u = lueckeMit(true, 2);
   u.conv.placeMore(u.box);
@@ -294,7 +294,7 @@ test("Konversation aufbauen: Betreff, Zahl, Karten in der gelieferten Folge, Hin
   Object.assign(conv, { retire() {}, watchSeen() {}, fitWindowTop() {}, loadCard: c => geladen.push(c.__mcHdr.date), select: c => geladen.push(`wahl ${c.__mcHdr.date}`) });
   conv.render([mail(3), mail(2), mail(1)], mail(2), { indexed: false, thread: true });
   const box = conv.box;
-  assert.equal(box.parentNode, pane);
+  assert.ok(box.parentNode === pane);
   assert.equal(box.querySelector(".mc-conv-title").textContent, "Betreff 2");
   assert.ok(box.querySelector(".mc-conv-note"));
   assert.deepEqual(box.querySelectorAll(".mc-conv-card").map(c => c.__mcHdr.date), [3, 2, 1]);
@@ -408,6 +408,7 @@ test("Zitat einklappen: nur ein Zitat am Ende mit eigenem Text davor, samt „sc
     const eigen = new El("p"), prefix = new El(), zitat = new El("blockquote"), ende = new El("p");
     prefix.className = "moz-cite-prefix";
     eigen.textContent = davor;
+    Object.defineProperty(eigen, "firstChild", { value: { nodeType: 3, data: davor, nextSibling: null } });
     ende.textContent = danach;
     body.append(eigen, prefix, zitat, ende);
     [eigen, prefix, zitat, ende].forEach(e => {
@@ -417,7 +418,6 @@ test("Zitat einklappen: nur ein Zitat am Ende mit eigenem Text davor, samt „sc
     zitat.parentElement = { closest: () => null };
     const knoepfe = [];
     const d = { body, documentURI: "imap:x", querySelectorAll: () => (outlook ? [] : [zitat]), getElementById: id => (outlook && id === "appendonsend" ? zitat : null),
-      createRange: () => ({ setStart() {}, setEndBefore() {}, toString: () => davor }),
       createElement: t => { const b = new El(t); b.before = () => {}; knoepfe.push(b); return b; } };
     zitat.before = prefix.before = ende.before = () => {};
     fold(d);
@@ -485,7 +485,7 @@ test("Älteste oben: nach dem Nachladen ist die Karte unter dem Knopf als Lesest
   const fix = u.box.children[1];
   fix.rect = { top: 40 };
   u.conv.showEarlier(u.box);
-  assert.equal(u.box.__mcHold.el, fix);
+  assert.ok(u.box.__mcHold.el === fix);
   assert.equal(u.box.__mcHold.y, 40);
 });
 

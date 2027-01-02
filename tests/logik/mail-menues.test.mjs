@@ -212,7 +212,7 @@ test("Später senden, eigene Zeit: erneut geöffnet dasselbe Fenster mit frische
   const erstes = s.panel();
   s.feld().value = "2030-01-01T00:00";
   s.frage();
-  assert.equal(s.panel(), erstes);
+  assert.ok(s.panel() === erstes);
   assert.equal(s.feld().value, "2026-11-05T10:00");
   s.ok();
   assert.equal(s.geplant.length, 1);

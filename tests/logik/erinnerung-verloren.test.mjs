@@ -6,14 +6,14 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import vm from "node:vm";
 import { lade } from "./lader.mjs";
-import { bekannterFehler } from "./bekannt.mjs";
 
 const MIN = 60_000, STD = 60 * MIN;
 const ZEHN = new Date(2027, 0, 4, 10, 0).getTime(); // Mo, 4.1.2027, 10:00
 const quelle = name => readFileSync(new URL(`../../extension/api/${name}`, import.meta.url), "utf8");
 
 // Uhr und Zeitgeber von Hand: bis(t) lässt Fälliges der Reihe nach laufen, schlafen(t) stellt nur die Uhr vor
-// (Ruhezustand: überfällige Zeitgeber laufen erst beim nächsten bis())
+// (Ruhezustand: überfällige Zeitgeber laufen erst beim nächsten bis()); mit steht = true bleiben die Zeitgeber im Schlaf
+// stehen und laufen danach mit ihrer Restzeit weiter
 function uhr(context, jetzt) {
   const wecker = new Map();
   let n = 0;
@@ -29,7 +29,12 @@ function uhr(context, jetzt) {
   context.clearTimeout = id => wecker.delete(id);
   const ruhe = () => new Promise(r => setImmediate(r));
   return {
-    schlafen: t => { jetzt = t; },
+    schlafen(t, steht = false) {
+      for (const w of steht ? wecker.values() : []) {
+        w.um += t - jetzt;
+      }
+      jetzt = t;
+    },
     async bis(t) {
       for (;;) {
         const [id, w] = [...wecker].filter(([, x]) => x.um <= t).sort((a, b) => a[1].um - b[1].um)[0] || [];
@@ -55,6 +60,7 @@ function termin(vorher, start) {
   const alarms = vorher.map(m => ({ action: "DISPLAY", icalString: `-PT${m}M`, m }));
   const calendar = { name: "Abo", getProperty: () => false, getItem: async () => item };
   const item = { id: "t", hashId: "abo#t", title: "Halo", status: "CONFIRMED", beginn: ZEHN, calendar, recurrenceId: null,
+    get endDate() { return { nativeTime: (this.beginn + STD) * 1000 }; }, // eine Stunde lang
     getAlarms: () => alarms, getProperty: () => "" };
   const gezeigt = [];
   const zeigen = () => gezeigt.push((context.Date.now() - ZEHN) / MIN);
@@ -63,7 +69,7 @@ function termin(vorher, start) {
   AA.service = { dismissAlarm() {}, removeObserver() {} };
   AA.alarmMs = (it, al) => it.beginn - al.m * MIN;
   AA.text = () => "";
-  return { AA, item, alarms, calendar, gezeigt, u };
+  return { AA, item, alarms, calendar, context, gezeigt, u };
 }
 
 test("Terminerinnerung: 15 und 5 Minuten vorher, beide pünktlich und je einmal", async () => {
@@ -95,8 +101,7 @@ test("Terminerinnerung: Aufwachen innerhalb einer Minute nach der Zeit meldet di
   assert.equal(gezeigt.length, 2);
 });
 
-// fire() hält jede Abweichung über einer Minute für einen verschobenen Termin
-bekannterFehler("Terminerinnerung: wacht der Rechner drei Minuten nach der zweiten Erinnerung auf, kommt sie noch vor dem Termin", async () => {
+test("Terminerinnerung: wacht der Rechner drei Minuten nach der zweiten Erinnerung auf, kommt sie noch vor dem Termin", async () => {
   const { AA, item, alarms, gezeigt, u } = termin([15, 5], ZEHN - 15 * MIN);
   AA.onAlarm(item, alarms[0]);
   u.schlafen(ZEHN - 2 * MIN);
@@ -104,8 +109,34 @@ bekannterFehler("Terminerinnerung: wacht der Rechner drei Minuten nach der zweit
   assert.equal(gezeigt.length, 2);
 });
 
-// keep() stellt keinen neuen Zeitgeber, solange der zur alten Zeit noch läuft; der läuft ab und meldet nichts
-bekannterFehler("Terminerinnerung: Termin nach der ersten Erinnerung um fünf Minuten verschoben, die zweite kommt zur neuen Zeit", async () => {
+test("Terminerinnerung: Zeitgeber stehen im Ruhezustand still, die zweite Erinnerung kommt trotzdem spätestens eine gute Minute nach dem Aufwachen", async () => {
+  const { AA, item, alarms, gezeigt, u } = termin([60, 30], ZEHN - 60 * MIN);
+  AA.onAlarm(item, alarms[0]);
+  await u.bis(ZEHN - 59 * MIN);
+  u.schlafen(ZEHN - 20 * MIN, true);
+  await u.bis(ZEHN + STD);
+  assert.equal(gezeigt.length, 2);
+  assert.ok(gezeigt[1] >= -20 && gezeigt[1] < -18.5, `gemeldet bei ${gezeigt[1]}`);
+});
+
+test("Terminerinnerung: wacht der Rechner erst nach dem Ende des Termins auf, kommt die zweite nicht mehr", async () => {
+  const { AA, item, alarms, gezeigt, u } = termin([15, 5], ZEHN - 15 * MIN);
+  AA.onAlarm(item, alarms[0]);
+  u.schlafen(ZEHN + STD + 2 * MIN);
+  await u.bis(ZEHN + 2 * STD);
+  assert.equal(gezeigt.length, 1);
+});
+
+test("Terminerinnerung: Termin auf früher verschoben, der alte Zeitgeber meldet die zweite nicht zur alten Zeit", async () => {
+  const { AA, item, alarms, gezeigt, u } = termin([15, 5], ZEHN - 15 * MIN);
+  AA.onAlarm(item, alarms[0]);
+  await u.bis(ZEHN - 14 * MIN);
+  item.beginn = ZEHN - 9 * MIN; // zweite damit jetzt fällig: das meldet Thunderbird beim Ändern selbst
+  await u.bis(ZEHN + STD);
+  assert.equal(gezeigt.length, 1);
+});
+
+test("Terminerinnerung: Termin nach der ersten Erinnerung um fünf Minuten verschoben, die zweite kommt zur neuen Zeit", async () => {
   const { AA, item, alarms, gezeigt, u } = termin([15, 5], ZEHN - 15 * MIN);
   AA.onAlarm(item, alarms[0]);
   await u.bis(ZEHN - 14 * MIN);
@@ -116,8 +147,7 @@ bekannterFehler("Terminerinnerung: Termin nach der ersten Erinnerung um fünf Mi
   assert.deepEqual(gezeigt.map(Math.round), [-15, -10, 0]);
 });
 
-// fire() fragt „schon gemeldet?“ ohne Zeitgrenze, onAlarm() nur für die letzte Minute
-bekannterFehler("Terminerinnerung: nach beiden Erinnerungen um zwölf Minuten verschoben, auch die zweite kommt noch einmal", async () => {
+test("Terminerinnerung: nach beiden Erinnerungen um zwölf Minuten verschoben, auch die zweite kommt noch einmal", async () => {
   const { AA, item, alarms, gezeigt, u } = termin([15, 5], ZEHN - 15 * MIN);
   AA.onAlarm(item, alarms[0]);
   await u.bis(ZEHN - 4 * MIN);
@@ -129,7 +159,7 @@ bekannterFehler("Terminerinnerung: nach beiden Erinnerungen um zwölf Minuten ve
   assert.deepEqual(gezeigt.map(Math.round), [-15, -5, -3, 7]);
 });
 
-bekannterFehler("Terminerinnerung: lässt sich der Termin gerade nicht lesen (Server weg), kommt die zweite Erinnerung trotzdem", async () => {
+test("Terminerinnerung: lässt sich der Termin gerade nicht lesen (Server weg), kommt die zweite Erinnerung trotzdem", async () => {
   const { AA, item, alarms, calendar, gezeigt, u } = termin([15, 5], ZEHN - 15 * MIN);
   AA.onAlarm(item, alarms[0]);
   calendar.getItem = async () => {
@@ -139,8 +169,23 @@ bekannterFehler("Terminerinnerung: lässt sich der Termin gerade nicht lesen (Se
   assert.equal(gezeigt.length, 2);
 });
 
-// fire() prüft den Beobachter nur vor dem Lesen
-bekannterFehler("Terminerinnerung: während des Lesens abgeschaltet, danach keine Mitteilung mehr", async () => {
+test("Terminerinnerung: Kalender inzwischen entfernt und nicht mehr lesbar, keine zweite Mitteilung", async () => {
+  const { AA, item, alarms, calendar, context, gezeigt, u } = termin([15, 5], ZEHN - 15 * MIN);
+  const laden = context.ChromeUtils.importESModule;
+  context.ChromeUtils.importESModule = name => {
+    const m = laden(name);
+    m.cal.manager.getCalendarById = () => null;
+    return m;
+  };
+  AA.onAlarm(item, alarms[0]);
+  calendar.getItem = async () => {
+    throw new Error("NS_ERROR_NOT_INITIALIZED");
+  };
+  await u.bis(ZEHN);
+  assert.equal(gezeigt.length, 1);
+});
+
+test("Terminerinnerung: während des Lesens abgeschaltet, danach keine Mitteilung mehr", async () => {
   const { AA, item, alarms, calendar, gezeigt, u } = termin([15, 5], ZEHN - 15 * MIN);
   AA.onAlarm(item, alarms[0]);
   let fertig;
@@ -175,7 +220,7 @@ test("Mail erinnern, Zeiten über die Zeitumstellung: eine echte Stunde, morgen 
 });
 
 // save() behält nur die letzten 500 Einträge, verschoben werden alle
-bekannterFehler("Mail erinnern: 501 Mails auf einmal, jede nach „Remind Me“ gelegte Mail hat ihren Eintrag", async () => {
+test("Mail erinnern: 501 Mails auf einmal, jede nach „Remind Me“ gelegte Mail hat ihren Eintrag", async () => {
   const { Remind, liste } = mail(ZEHN);
   const posteingang = { URI: "imap://x/INBOX" }, ziel = { URI: "imap://x/Remind Me" };
   Remind.folderFor = async () => ziel;
@@ -189,8 +234,26 @@ bekannterFehler("Mail erinnern: 501 Mails auf einmal, jede nach „Remind Me“ 
   assert.equal(liste().length, verschoben);
 });
 
+// Thunderbird nimmt in einer Einstellung höchstens 1 MB an und wirft darüber
+test("Mail erinnern: passen die Einträge nicht mehr in die Einstellung, bleibt alles liegen und es kommt eine Mitteilung", async () => {
+  const { Remind, liste, context } = mail(ZEHN);
+  Remind.folderFor = async () => ({ URI: "imap://x/Remind Me" });
+  let verschoben = 0;
+  Remind.move = async () => (verschoben++, true);
+  const gemeldet = [];
+  Remind.notify = (e, titel) => gemeldet.push(`${titel}: ${e.subject}`);
+  context.Services.prefs.setStringPref = () => {
+    throw new Error("NS_ERROR_ILLEGAL_VALUE");
+  };
+  const posteingang = { URI: "imap://x/INBOX" };
+  await Remind.remind(["a@x", "b@x"].map(messageId => ({ messageId, folder: posteingang })), new Date(ZEHN + STD)).catch(() => {});
+  assert.equal(verschoben, 0);
+  assert.equal(liste().length, 0);
+  assert.deepEqual(gemeldet, ["Reminder Not Set: 2 messages"]);
+});
+
 // der Ordner liegt auf dem Server, der Eintrag nur in diesem Profil: auf dem zweiten Rechner gibt es keinen
-bekannterFehler("Mail erinnern: Mail liegt ohne Eintrag in „Remind Me“, die Wahl einer Zeit wirkt oder wird als gescheitert gemeldet", async () => {
+test("Mail erinnern: Mail liegt ohne Eintrag in „Remind Me“, die Wahl einer Zeit wirkt oder wird als gescheitert gemeldet", async () => {
   const { Remind, liste } = mail(ZEHN);
   const ziel = { URI: "imap://x/Remind Me" };
   Remind.folderFor = async () => ziel;
@@ -202,10 +265,10 @@ bekannterFehler("Mail erinnern: Mail liegt ohne Eintrag in „Remind Me“, die 
 
 // ---------- Schnellfenster und Aufgabe: Ausschnitte aus dem Quelltext mit Attrappen ----------
 // Erinnerung „on date“: Zone, in der die gewählte Uhrzeit gilt (Termin in der Zone von New York, Nutzer in Wien)
-function festeZeit(eventZone) {
+function festeZeit(eventZone, mode = "event") {
   const m = quelle("kalenderfenster.js").match(/\n( +)const alarmOf = (spec => \{\n[\s\S]*?\n)\1\};\n/);
   const context = vm.createContext({
-    CalAlarm: class {}, Ci: { calIAlarm: {} }, state: { mode: "event" }, cal: { dtz: { UTC: "UTC" } }, eventZone,
+    CalAlarm: class {}, Ci: { calIAlarm: {} }, state: { mode }, cal: { dtz: { UTC: "UTC" } }, eventZone,
     toCal: (js, dateOnly, zone = "Europe/Vienna") => ({ getInTimezone: () => `${js.getHours()}:00 ${zone}` }),
   });
   return vm.runInContext(`(${m[2]}})`, context)({ kind: "date", at: new Date(ZEHN) }).alarmDate;
@@ -215,9 +278,12 @@ test("Schnellfenster: feste Erinnerungszeit gilt in der Zone des Nutzers, wenn d
   assert.equal(festeZeit(() => "Europe/Vienna"), "10:00 Europe/Vienna");
 });
 
-// fill() belegt Datum und Uhrzeit mit dem Beginn in der Zone des Termins vor, alarmOf() liest sie in der des Nutzers:
-// OK ohne Änderung erinnert sechs Stunden vor dem Beginn
-bekannterFehler("Schnellfenster: feste Erinnerungszeit eines Termins in New York gilt nach der New Yorker Uhr wie der Beginn", () => {
+test("Schnellfenster: feste Erinnerungszeit einer Aufgabe gilt in der Zone des Nutzers, auch wenn vorher eine andere gewählt war", () => {
+  assert.equal(festeZeit(() => "America/New_York", "task"), "10:00 Europe/Vienna");
+});
+
+// fill() belegt Datum und Uhrzeit mit dem Beginn in der Zone des Termins vor, alarmOf() muss sie in derselben lesen
+test("Schnellfenster: feste Erinnerungszeit eines Termins in New York gilt nach der New Yorker Uhr wie der Beginn", () => {
   assert.equal(festeZeit(() => "America/New_York"), "10:00 America/New_York");
 });
 
@@ -229,6 +295,6 @@ test("Aufgabe: das Menü der Erinnerung erkennt 15 Minuten vorher und zum Zeitpu
   assert.equal(minuten(0), 0);
 });
 
-bekannterFehler("Aufgabe: 15 Minuten nach der Fälligkeit ist im Menü nicht als „15 minutes before“ angehakt", () => {
+test("Aufgabe: 15 Minuten nach der Fälligkeit ist im Menü nicht als „15 minutes before“ angehakt", () => {
   assert.notEqual(minuten(900), 15);
 });

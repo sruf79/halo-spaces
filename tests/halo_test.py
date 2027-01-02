@@ -53679,6 +53679,34 @@ x
     check("Nachrichtenfenster: schmal (520, 495 px) schrumpfen die Kapselstücke nicht, Überzähliges weicht ins „»“ aus",
           message_window_narrow, results)
 
+    def message_window_link_address():
+        # Eigenes Mailfenster, Adresse des Links unter der Maus (designer-Abnahme 2.1.2027): nur ein Kasten, das Textfeld
+        # darin ohne eigene Fläche und Rand, Schrift zu Fläche mindestens 4,5 (dunkel stand helle Schrift auf hellem Feld)
+        res = m.js(MESSAGE_JS + r"""
+          const { MailUtils } = ChromeUtils.importESModule("resource:///modules/MailUtils.sys.mjs");
+          MailUtils.openMessageInNewWindow(a3.gDBView.hdrForFirstSelectedMessage);
+          const mw = await bis(() => [...Services.wm.getEnumerator("mail:messageWindow")].find(x => x.document.readyState == "complete"), "Mailfenster offen", 8000);
+          try {
+            await bis(() => mw.document.getElementById("statusbar-display") && mw.MsgStatusFeedback, "Feld der Linkadresse", 8000);
+            await ruhig(600);
+            mw.MsgStatusFeedback.setOverLink("https://example.invalid/unterlagen", null);
+            const box = mw.document.getElementById("statusbar-display");
+            await bis(() => box.getBoundingClientRect().width > 0, "Adresse sichtbar", 3000);
+            const b = mw.getComputedStyle(box), t = mw.getComputedStyle(box.querySelector(".statuspanel-label"));
+            return { grund: b.backgroundColor, text: t.color, feld: t.backgroundColor, rand: t.borderTopWidth + " " + t.borderTopStyle,
+              schatten: t.boxShadow, dunkel: mw.matchMedia("(prefers-color-scheme: dark)").matches };
+          } finally { mw.close(); await ruhig(300); }""")
+        def lum(c):
+            r, g, b = (int(x) / 255 for x in re.findall(r"\d+", c)[:3])
+            return sum(k * (v / 12.92 if v <= 0.03928 else ((v + 0.055) / 1.055) ** 2.4) for k, v in ((0.2126, r), (0.7152, g), (0.0722, b)))
+        x, y = sorted((lum(res["text"]), lum(res["grund"])), reverse=True)
+        kontrast = (x + 0.05) / (y + 0.05)
+        ok = (kontrast >= 4.5 and res["feld"] == "rgba(0, 0, 0, 0)" and (res["rand"].startswith("0px") or res["rand"].endswith("none"))
+              and res["schatten"] == "none")
+        return ok, f"Kontrast {kontrast:.1f} {res}"
+    check("Nachrichtenfenster: Linkadresse in einem Kasten, Textfeld ohne eigene Fläche und Rand, Kontrast mindestens 4,5",
+          message_window_link_address, results)
+
     def message_window_capsule_press():
         # Eigenes Mailfenster, Kapsel gedrückt (Maintainer 22.12.2026 „ja passt“, Eintrag T4dhE Teil B): wird ein Stück
         # der Antworten-Kapsel gedrückt, wird die ganze Kapsel hell (Schleier als innerer Schatten je Stück, Rand mit

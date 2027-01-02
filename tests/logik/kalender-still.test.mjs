@@ -94,7 +94,7 @@ test("Alle folgenden löschen: ein Schritt an der Serie; abgelehnt steht es im P
   assert.deepEqual(nichtGeloescht.protokoll, ["series delete following error"]);
 });
 
-bekannterFehler("Alle folgenden löschen: lehnt der Kalender ab, bleiben die Termine ohne jeden Hinweis stehen", () => {
+test("Alle folgenden löschen: lehnt der Kalender ab und bleiben die Termine stehen, kommt ein Hinweis", () => {
   assert.ok(nichtGeloescht.hinweise.length > 0);
 });
 
@@ -150,7 +150,7 @@ test("Aufgaben: lehnt die Liste ab, bleibt die Aufgabe unverändert, der Versuch
 });
 
 for (const [was, u] of [["Archivieren", archiv], ["Wieder öffnen", offen], ["Menü „Status“", menue]]) {
-  bekannterFehler(`Aufgaben, ${was}: lehnt die Liste ab, gibt es keinen Hinweis`, () => {
-    assert.ok(u.hinweise.length > 0);
+  test(`Aufgaben, ${was}: lehnt die Liste ab, kommt ein Hinweis mit Aufgabe und Liste`, () => {
+    assert.deepEqual(u.hinweise, [`“${u.versuche[0][1]}” couldn’t be saved to “Einkauf”.`]);
   });
 }

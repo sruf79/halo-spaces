@@ -71,7 +71,7 @@ test("Umschalter: nur im neuen Dialog, einmal, über dem Formular; Fenster wäch
   const h = dialog();
   h.context.addTypeSwitch(h.iw);
   assert.equal(h.body.children.length, 2);
-  assert.equal(h.body.children[0], h.seg());
+  assert.ok(h.body.children[0] === h.seg());
   assert.deepEqual(h.seg().children.map(b => [b.textContent, b.hasAttribute("selected")]), [["Event", true], ["Task", false]]);
   assert.deepEqual(h.getan, [38]);
   h.seg().children[0].fire("click");

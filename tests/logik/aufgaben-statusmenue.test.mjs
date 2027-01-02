@@ -17,13 +17,15 @@ function aufbau(gewaehlt = [], { stand = t => t } = {}) {
   x.context.log = (...a) => protokoll.push(a);
   const protokoll = [], gespeichert = [], folge = [];
   x.context.ChromeUtils.importESModule = () => ({ cal: { acl: { isCalendarWritable: c => c.schreibbar, userCanModifyItem: t => !t.fremd } } });
-  x.context.saveTaskChange = async (_w, task, change) => {
+  x.context.saveTaskChange = async (_w, task, change, commit) => {
     if (task.scheitert) throw new Error("Server sagt nein");
     const next = change(stand(task));
-    next && gespeichert.push(next);
-    folge.push("gespeichert");
+    if (next) {
+      await commit("modify", next.item, next.calendar, next.old, null);
+      gespeichert.push(next);
+    }
   };
-  const win = fenster({ getSelectedTasks: () => gewaehlt, startBatchTransaction: () => folge.push("auf"), endBatchTransaction: () => folge.push("zu") });
+  const win = fenster({ getSelectedTasks: () => gewaehlt, doTransaction: async () => folge.push("gespeichert"), startBatchTransaction: () => folge.push("auf"), endBatchTransaction: () => folge.push("zu") });
   const d = win.document;
   const popup = el(d, "menupopup", { is: "calendar-task-progress-menupopup" },
     ...[0, 25, 50, 75, 100].map(p => el(d, "menuitem", { command: `calendar_percentComplete-${p}_command` })));
@@ -96,7 +98,7 @@ test("Status-Menü: mehrere Aufgaben in einem Schritt, nur die mit anderem Zusta
   assert.deepEqual(a.gespeichert.map(s => s.old), [offen]);
   assert.equal(a.gespeichert[0].item.percentComplete, 50);
   assert.equal(offen.percentComplete, 0, "nur die Kopie geändert");
-  assert.deepEqual(a.folge, ["auf", "gespeichert", "zu"]);
+  assert.deepEqual(a.folge, ["auf", "zu", "gespeichert"], "Schritt beendet, bevor der Server antwortet");
   // alle haben den Zustand schon: nicht einmal ein leerer Rückgängig-Schritt
   const b = aufbau([laeuft]);
   b.zeige();
@@ -122,7 +124,7 @@ test("Status-Menü: gilt der frische Stand – inzwischen gelöscht oder schon s
     a.zeige();
     await a.waehle(2);
     assert.equal(a.gespeichert.length, 0);
-    assert.deepEqual(a.folge.filter(f => f != "gespeichert"), ["auf", "zu"]);
+    assert.deepEqual(a.folge, [], "auch kein leerer Rückgängig-Schritt");
   }
 });
 
@@ -131,7 +133,7 @@ test("Status-Menü: scheitert eine Aufgabe, werden die übrigen gespeichert und 
   a.zeige();
   await a.waehle(2);
   assert.equal(a.gespeichert.length, 1);
-  assert.equal(a.folge.at(-1), "zu");
+  assert.deepEqual(a.folge, ["auf", "zu", "gespeichert"]);
   assert.equal(a.protokoll.length, 1);
 });
 

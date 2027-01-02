@@ -3,7 +3,6 @@ process.env.TZ = "Europe/Vienna";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { lade } from "./lader.mjs";
-import { bekannterFehler } from "./bekannt.mjs";
 
 class El {
   constructor() { this.attrs = {}; this.children = []; this.hoerer = {}; this.state = "closed"; }
@@ -32,7 +31,7 @@ const hm = t => wallHM(t).map(x => String(x).padStart(2, "0")).join(":");
 
 function menue(io) {
   const doc = { createXULElement: () => new El(), querySelector: () => null, documentElement: new El() };
-  const edit = { box: new El(), pick() {} };
+  const edit = { box: new El(), pick() {}, drop() {} };
   const list = context.endTimeMenu({ document: doc }, edit, io);
   const taste = (key, extra = {}) => edit.box.sende("keydown", { key, target: {}, ...extra });
   return { list, edit, doc, taste, maus: () => edit.box.sende("mousedown") };
@@ -87,9 +86,9 @@ test("Endzeit-Liste: mit der Maus geöffnet gehören Pfeile und Eingabetaste nic
   assert.equal(taste("Enter").verhindert, undefined);
 });
 
-// Schnellfenster mit anderer Zone des Kalenders: die Zeilen rechnen mit io.plus (Zone), die Eingabetaste mit den
-// Millisekunden des Rechners. Über die Umstellung des Rechners (28.3.2027, 2 Uhr) weichen beide voneinander ab
-bekannterFehler("Endzeit-Liste: Eingabetaste übernimmt eine andere Uhrzeit als die gewählte Zeile (io.plus wird übergangen)", () => {
+// Schnellfenster mit anderer Zone des Kalenders: die Zeilen rechnen mit io.plus (Zone), nicht mit den Millisekunden
+// des Rechners. Über seine Umstellung (28.3.2027, 2 Uhr) weichen beide voneinander ab
+test("Endzeit-Liste: Eingabetaste übernimmt genau die gewählte Zeile, auch in der Zone des Kalenders", () => {
   const zone = "Asia/Tokyo", gesetzt = [];
   const start = wallDateAt(2027, 2, 28, 1, 0);
   const { list, taste } = menue({ start: () => start, end: () => zoneShift(zone, start, 60), usable: () => true,

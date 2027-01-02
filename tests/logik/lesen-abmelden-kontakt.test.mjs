@@ -31,14 +31,16 @@ test("rememberUnsubscribed: ohne Doppelte, neueste zuletzt, höchstens 500, leer
   assert.deepEqual([stand().length, stand()[0], stand().at(-1)], [500, "k1", "neu"]);
 });
 
-test("unsubscribeKey: List-ID vor Absender, klein geschrieben", () => {
+test("unsubscribeKey: List-ID vor Absender, klein geschrieben, dazu das Konto; ohne Konto kein Vermerk", () => {
   const [g, key] = hole({}, "unsubscribeKey");
   vm.runInContext("MailServices", g.context).headerParser = { parseDecodedHeader: h => (h ? [{ email: h }] : []) };
-  const hdr = { author: "News@Example.invalid" };
-  assert.equal(key({ "list-id": { headerValue: "Neues <News.Example.invalid>" } }, hdr), "list:news.example.invalid");
-  assert.equal(key({ "list-id": { headerValue: " Abc " } }, hdr), "list:abc");
-  assert.equal(key({}, hdr), "from:news@example.invalid");
-  assert.equal(key(null, { author: "" }), "");
+  const folder = { server: { key: "server1", type: "imap" } };
+  const hdr = { author: "News@Example.invalid", folder };
+  assert.equal(key({ "list-id": { headerValue: "Neues <News.Example.invalid>" } }, hdr), "list:news.example.invalid|server1");
+  assert.equal(key({ "list-id": { headerValue: " Abc " } }, hdr), "list:abc|server1");
+  assert.equal(key({}, hdr), "from:news@example.invalid|server1");
+  assert.equal(key(null, { author: "", folder }), "");
+  assert.equal(key({}, { author: "News@Example.invalid" }), "");
   assert.equal(key(null, undefined), "");
 });
 

@@ -115,6 +115,61 @@ function onStop(win, fn) {
   win.addEventListener("unload", drop, { once: true });
 }
 
+// Eigenes Mailfenster: die Adresse des Links unter der Maus als Einblendung (userChrome.css, #statusbar-display). Im
+// Hauptfenster hat Thunderbird dieses Feld selbst, hier fehlt es: setOverLink (mailWindow.js) schreibt bei „hidden“ der
+// Leiste in dessen „label“, sonst in die unsichtbare Leiste. Umkehrzeichen sind dort schon entschärft. Ohne unser
+// Design bleibt Thunderbirds eigene Statuszeile sichtbar: dann nichts tun. Rückgabe: Abschalten
+function linkAdresse(win) {
+  if (!Services.prefs.getBoolPref("extensions.mailcards.bundledTheme", true)) {
+    return () => {};
+  }
+  const doc = win.document;
+  const leiste = doc.getElementById("status-bar");
+  if (!leiste || doc.getElementById("statusbar-display")) {
+    return () => {};
+  }
+  const feld = doc.createXULElement("hbox");
+  feld.id = "statusbar-display";
+  feld.hidden = true;
+  const text = doc.createXULElement("label");
+  text.className = "statuspanel-label";
+  text.setAttribute("crop", "center");
+  feld.append(text);
+  Object.defineProperty(feld, "label", {
+    get: () => text.getAttribute("value") || "",
+    set(url) {
+      text.setAttribute("value", url || "");
+      feld.hidden = !url;
+    },
+  });
+  leiste.after(feld);
+  // (legt Thunderbird MsgStatusFeedback erst später an, findet es das Feld selbst über die id)
+  if (win.MsgStatusFeedback) {
+    win.MsgStatusFeedback._statusPanel = feld;
+  }
+  // „Show Status Bar“ bewirkt hier nichts, nähme der Leiste aber „hidden“ und damit der Einblendung die Adresse
+  const eintrag = doc.getElementById("menu_showTaskbar");
+  const vorher = [leiste, eintrag].filter(Boolean).map(e => [e, e.hidden]);
+  for (const [e] of vorher) {
+    e.hidden = true;
+  }
+  return () => {
+    for (const [e, war] of vorher) {
+      e.hidden = war;
+    }
+    if (win.MsgStatusFeedback?._statusPanel == feld) {
+      win.MsgStatusFeedback._statusPanel = null;
+    }
+    feld.remove();
+  };
+}
+
+// Anhangname für Tooltips: ohne unsichtbare Zeichen, die die Schreibrichtung umkehren – sonst liest sich
+// „rechnung‹RLO›fdp.exe“ als „rechnungexe.pdf“. Gespeichert und geöffnet wird weiter mit dem echten Namen
+function attTipName(name) {
+  return name.replace(/[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, "");
+}
+
 // Anhang-Kachel: passt der Name nicht in zwei Zeilen, wird nur er gekürzt und die Endung steht dahinter
 // ([mc-long]), damit sie immer ganz zu sehen ist. Neu gemessen wird bei neuem Namen und sobald die Kachel
 // sichtbar wird bzw. sich ihre Größe ändert
@@ -179,7 +234,7 @@ function attachmentRow(doc, win, list, view) {
     more.textContent = open ? "" : `+${row.more}`;
     more.setAttribute("aria-label", text);
     more.setAttribute("aria-expanded", String(open));
-    more.title = open ? text : items().slice(row.cols).map(i => i.getAttribute("name") || i.attachment?.name || "").join("\n");
+    more.title = open ? text : items().slice(row.cols).map(i => attTipName(i.getAttribute("name") || i.attachment?.name || "")).join("\n");
   };
   const stopRoll = () => {
     win.cancelAnimationFrame(frame);
@@ -412,7 +467,7 @@ function decorateAttachments(target) {
     // erst später ein
     const tips = () => {
       for (const item of list.querySelectorAll(":scope > .attachmentItem")) {
-        const full = item.getAttribute("name") || item.attachment?.name || "";
+        const full = attTipName(item.getAttribute("name") || item.attachment?.name || "");
         const size = item.querySelector(".attachmentcell-size");
         const bytes = size && !size.hidden ? size.textContent.trim() : "";
         const tip = bytes ? `${full} (${bytes})` : full;
@@ -684,6 +739,10 @@ function mailZoomBase(clientWidth, z, strip = 0) {
   return Math.round(clientWidth * z) - strip;
 }
 
+// Adressen, unter denen Thunderbird eine Mail zeigt (Exchange: x-moz-ews:, x-moz-graph:); dieselben stehen in den
+// Stilblättern für den Mailtext (@-moz-document)
+const MAIL_ADDRESSES = /^(imap|mailbox|news|nntp|ews|owl|x-moz-ews|x-moz-graph|file):/;
+
 function applyMailStrip(target) {
   try {
     const doc = target?.document || target?.ownerDocument || target;
@@ -697,7 +756,7 @@ function applyMailStrip(target) {
     const root = mdoc?.documentElement;
     // Karten der Unterhaltung scrollen nicht selbst, sie behalten den Rand beidseitig
     const on = !doc.documentElement.hasAttribute("mc-conv-card") && !!root &&
-      /^(imap|mailbox|news|nntp|ews|owl|file):/.test(mdoc.documentURI || "");
+      MAIL_ADDRESSES.test(mdoc.documentURI || "");
     mp.toggleAttribute("mc-strip", on);
     if (!on) {
       return;
@@ -771,7 +830,7 @@ function fitWideMessage(target) {
     const mp = doc?.getElementById?.("messagepane");
     const win = mp?.contentWindow;
     const mdoc = mp?.contentDocument;
-    if (!win || !mdoc?.body || !/^(imap|mailbox|news|nntp|ews|owl|file):/.test(mdoc.documentURI)) {
+    if (!win || !mdoc?.body || !MAIL_ADDRESSES.test(mdoc.documentURI)) {
       return;
     }
     const body = mdoc.body;
@@ -1277,7 +1336,7 @@ function applyMailZoom(target) {
 }
 
 // Verteiler, bei denen die Ein-Klick-Abmeldung geklappt hat (List-ID, sonst
-// Absenderadresse), als Liste in einer Einstellung – höchstens die letzten 500
+// Absenderadresse, dazu das Konto), als Liste in einer Einstellung – höchstens die letzten 500
 const UNSUBSCRIBED_PREF = "extensions.mailcards.unsubscribedLists";
 function unsubscribedLists() {
   try {
@@ -1295,7 +1354,45 @@ function rememberUnsubscribed(key) {
   list.push(key);
   Services.prefs.setStringPref(UNSUBSCRIBED_PREF, JSON.stringify(list.slice(-500)));
 }
+// Server des Kontos, an das die Mail ging; in lokalen Ordnern (POP im gemeinsamen Posteingang) nennt es die Mail selbst
+function unsubscribeServer(hdr) {
+  const server = hdr?.folder?.server;
+  if (server?.type == "none" && hdr.accountKey) {
+    try {
+      return MailServices.accounts.getAccount(hdr.accountKey)?.incomingServer?.key || server.key;
+    } catch {} // gewollt: Konto gibt es nicht mehr, dann der lokale Ordner
+  }
+  return server?.key || "";
+}
+// Abgemeldet ist nur die Adresse dieses Kontos. Ältere Vermerke nennen kein Konto: sie gelten nur, solange es
+// höchstens ein Mailkonto gibt, sonst wird „Unsubscribe“ lieber noch einmal angeboten
+function isUnsubscribed(data, hdr) {
+  const list = unsubscribedLists();
+  const key = unsubscribeKey(data, hdr);
+  if (!key || list.includes(key)) {
+    return !!key;
+  }
+  if (!list.includes(listKeyOf(data, hdr))) {
+    return false;
+  }
+  try {
+    return MailServices.accounts.accounts.filter(a => a.incomingServer && a.incomingServer.type != "none").length < 2;
+  } catch {
+    return false;
+  }
+}
+// "" ohne Verteiler oder ohne Konto (z. B. geöffnete .eml-Datei)
 function unsubscribeKey(data, hdr) {
+  const key = listKeyOf(data, hdr);
+  const server = unsubscribeServer(hdr);
+  return key && server ? `${key}|${server}` : "";
+}
+// Ziele aus List-Unsubscribe. Leerraum in den spitzen Klammern gehört nicht zur Adresse (RFC 2369, Abschnitt 2):
+// er stammt vom Umbruch der Kopfzeile, als %20 ginge die Abmeldung an eine falsche Adresse
+function unsubscribeLinks(value) {
+  return (value || "").match(/<[^>]+>/g)?.map(l => l.slice(1, -1).replace(/\s+/g, "")) || [];
+}
+function listKeyOf(data, hdr) {
   const id = (data?.["list-id"]?.headerValue || "").match(/<([^>]+)>/)?.[1] || data?.["list-id"]?.headerValue || "";
   if (id.trim()) {
     return "list:" + id.trim().toLowerCase();
@@ -1930,7 +2027,7 @@ function hookComposeApple(win, cleanups) {
         item.insertBefore(title, name);
         title.append(...[name, ext].filter(Boolean));
       }
-      const full = item.getAttribute("name") || item.attachment?.name || name?.textContent || "";
+      const full = attTipName(item.getAttribute("name") || item.attachment?.name || name?.textContent || "");
       const size = item.querySelector(":scope > .attachmentcell-size")?.textContent.trim();
       const tip = size ? `${full} (${size})` : full;
       if (full && item.getAttribute("tooltiptext") != tip) {
@@ -2674,9 +2771,14 @@ function contactPickerGroups(entries, query = "", locale = undefined) {
   const hit = e => !q || e.name.toLowerCase().includes(q) || (e.emails || [e.email]).some(a => a && a.toLowerCase().includes(q));
   const seen = new Set();
   let list = [];
-  for (const e of entries) {
+  const has = text => !!text && text.toLowerCase().includes(q);
+  for (let e of entries) {
     if (!hit(e)) {
       continue;
+    }
+    // über eine weitere Adresse gefunden (weder Name noch Hauptadresse passen): diese gilt beim Wählen
+    if (q && !has(e.name) && !has(e.email)) {
+      e = { ...e, email: e.emails.find(has) };
     }
     // zwei Kontakte mit verschiedenen Namen und derselben Adresse bleiben beide stehen
     const key = e.email ? "@" + e.email.toLowerCase() + "|" + e.name.toLowerCase() : "#" + e.name.toLowerCase();
@@ -3205,13 +3307,16 @@ function appleForwardHeader(win) {
       const label = row => row.querySelector("th")?.textContent.replace(/[:\s]+$/, "").trim();
       // Datum in Ortszeit, lang wie Apple („23. October 2026 at 13:21:33 CEST“);
       // die Zeile erkennt man am Inhalt (RFC-Datum), die Beschriftung ist übersetzt
-      for (const row of rows) {
+      const dated = rows.filter(row => /\b\d{1,2} \w{3} \d{4} \d{1,2}:\d{2}(:\d{2})? [+-]\d{4}\b/.test(row.querySelector("td")?.textContent));
+      // (die erste Zeile ist immer der Betreff: besteht er selbst nur aus so einem Datum, bleibt er)
+      if (dated.length > 1 && dated[0] == rows[0]) {
+        dated.shift();
+      }
+      for (const row of dated) {
         const td = row.querySelector("td");
-        if (td && /\b\d{1,2} \w{3} \d{4} \d{1,2}:\d{2}(:\d{2})? [+-]\d{4}\b/.test(td.textContent)) {
-          const date = new Date(td.textContent.trim());
-          if (!isNaN(date)) {
-            td.textContent = new Intl.DateTimeFormat(regionLocale(), { dateStyle: "long", timeStyle: "long" }).format(date);
-          }
+        const date = new Date(td.textContent.trim());
+        if (!isNaN(date)) {
+          td.textContent = new Intl.DateTimeFormat(regionLocale(), { dateStyle: "long", timeStyle: "long" }).format(date);
         }
       }
       // Absender zuerst wie bei Apple (From, Subject, Date, To)

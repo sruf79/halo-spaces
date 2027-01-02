@@ -1,6 +1,8 @@
 // Kleines DOM für Logik-Tests: gerade so viel, wie die Funktionen brauchen, die Knoten bauen, suchen und umhängen
 // (Attribute, Klassen, dataset, style, Ereignisse mit Einfangen und Aufsteigen, einfache Selektoren). Kein Layout:
 // Lage und Maße setzt der Test über el.rect. Unbekannte Selektoren werfen, statt still nichts zu finden.
+import assert from "node:assert/strict";
+import { isDeepStrictEqual } from "node:util";
 
 const teile = (s, trenner) => {
   const out = [];
@@ -279,4 +281,24 @@ export function el(doc, name, attrs = {}, ...kinder) {
   for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v);
   e.append(...kinder);
   return e;
+}
+
+// Schutz vor dem Auslagern: scheitert assert.equal, deepEqual usw. an einem Knoten oder Fenster, schreibt Node für die
+// Meldung den ganzen verketteten Baum aus (ab etwa 30 Zeilen mehrere GB, außerhalb der Heapgrenze). Ob eine Prüfung
+// hält, bleibt gleich; nur die Meldung eines roten Vergleichs ist hier kurz
+const knotenIn = (v, tiefe = 3) => v instanceof Ziel || (tiefe > 0 && v !== null && typeof v == "object"
+  && Object.values(Object.getOwnPropertyDescriptors(v)).some(d => knotenIn(d.value, tiefe - 1)));
+const kurz = v => (v instanceof Element ? `<${v.localName}${v.id ? `#${v.id}` : ""}>` : v instanceof Ziel ? "Knoten"
+  : v !== null && typeof v == "object" ? (Array.isArray(v) ? `[${v.map(kurz).join(", ")}]` : "Objekt mit Knoten") : String(v));
+for (const [name, haelt] of [["equal", Object.is], ["strictEqual", Object.is], ["deepEqual", isDeepStrictEqual],
+  ["deepStrictEqual", isDeepStrictEqual], ["notEqual", (a, b) => !Object.is(a, b)], ["notStrictEqual", (a, b) => !Object.is(a, b)],
+  ["notDeepEqual", (a, b) => !isDeepStrictEqual(a, b)], ["notDeepStrictEqual", (a, b) => !isDeepStrictEqual(a, b)]]) {
+  const pruefe = assert[name];
+  assert[name] = function (ist, soll, meldung) {
+    if ((knotenIn(ist) || knotenIn(soll)) && !haelt(ist, soll)) {
+      throw meldung instanceof Error ? meldung : new assert.AssertionError({
+        message: `${meldung ? `${meldung}: ` : ""}assert.${name} mit Knoten: ${kurz(ist)} gegen ${kurz(soll)}`, operator: name });
+    }
+    return pruefe.apply(this, arguments);
+  };
 }

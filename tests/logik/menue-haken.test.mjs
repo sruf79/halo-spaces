@@ -46,7 +46,7 @@ function knopfFenster() {
 
 test("hookMenuToggle: Klick, Eingabe- und Leertaste blenden die Menüleiste ein und aus und merken es", () => {
   const { bar, btn, spaces, persist, ereignis } = knopfFenster();
-  assert.equal(spaces.danach, btn);
+  assert.ok(spaces.danach === btn);
   assert.equal(btn.attrs.tooltiptext, "Show Menu Bar");
   ereignis("mousedown");
   assert.equal(bar.hasAttribute("autohide"), false);
@@ -78,7 +78,7 @@ test("hookMenuToggle: nur einmal; Abbau stellt Platz und Tooltip her; auf dem Ma
   context.hookMenuToggle(win, restorers);
   assert.equal(restorers.length, 1);
   restorers[0]();
-  assert.equal(home.eingefuegt, btn);
+  assert.ok(home.eingefuegt === btn);
   assert.equal(btn.attrs.tooltiptext, "App Menu");
   assert.equal(btn.hasAttribute("aria-pressed"), false);
   assert.equal(btn.zahl(), 0);
@@ -123,7 +123,7 @@ test("hookMenuToggle: Abbau ohne früheren Tooltip und mit altem Platz vor dem N
     restorers[0]();
     assert.equal(btn.hasAttribute("tooltiptext"), false);
     assert.equal(btn.__mcMenuToggle, false);
-    assert.deepEqual(eingefuegt, verbunden ? [nachbar] : []);
+    assert.ok(eingefuegt.length === (verbunden ? 1 : 0) && (!verbunden || eingefuegt[0] === nachbar));
   }
 });
 

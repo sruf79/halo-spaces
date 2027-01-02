@@ -200,7 +200,7 @@ function hookMenubar(win, restorers) {
     remindPopup.replaceChildren(...Remind.choices().map(([label, when]) => {
       const it = doc.createXULElement("menuitem");
       it.setAttribute("label", `${tr(label)} (${fmt.format(when)})`);
-      it.addEventListener("command", () => !cardHdr() && Remind.remind(selected(), when).catch(e => log("remind error", e)));
+      it.addEventListener("command", () => !cardHdr() && Remind.remind(tab()?.mode?.name == "mail3PaneTab" ? Remind.picked(a3()) : selected(), when).catch(e => log("remind error", e)));
       return it;
     }));
   });
@@ -735,7 +735,10 @@ function hookFolderContextExtras(a3, restorers) {
     if (event.target != popup) {
       return;
     }
-    const folder = a3.folderPaneContextMenu?.activeFolder;
+    // mehrere Ordner gewählt und einer davon angeklickt: keiner dieser Befehle, wie Thunderbirds eigene für einen Ordner
+    // (sie träfen nur einen der gewählten, nicht unbedingt den angeklickten)
+    const several = a3.folderTree?.selection?.size > 1 && !a3.folderPaneContextMenu?._overrideFolder;
+    const folder = several ? null : a3.folderPaneContextMenu?.activeFolder;
     const mail = !!folder && !folder.isServer && !folder.getFlag(Ci.nsMsgFolderFlags.Virtual);
     byDate.hidden = !mail;
     junk.hidden = !mail || folder.server?.type == "nntp" || folder.server?.type == "rss";

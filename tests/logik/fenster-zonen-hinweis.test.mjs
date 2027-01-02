@@ -73,3 +73,13 @@ test("showSaveFailed: vom Nutzer geschlossen oder Fenster zu – nichts mehr zu 
   weg();
   assert.equal(box.entfernt.length, 0);
 });
+
+test("showTasksNotSaved: eine Aufgabe mit Titel in Anführungszeichen, mehrere als Anzahl ohne", async () => {
+  const { box, w } = fenster();
+  const privat = { name: "Privat" };
+  context.showTasksNotSaved(w, [{ title: "Essen", calendar: privat }]);
+  context.showTasksNotSaved(w, ["a", "b", "c"].map(title => ({ title, calendar: privat })));
+  await tick();
+  assert.deepEqual(box.liste.map(n => n.props.label),
+    ["“Essen” couldn’t be saved to “Privat”.", "3 tasks couldn’t be saved to “Privat”."]);
+});

@@ -123,7 +123,11 @@ function hookAppearanceChoice(cw, restorers = null) {
   restorers?.push(stop);
   list.addEventListener("command", async () => {
     const addon = APPEARANCE_THEMES[list.value] && await AddonManager.getAddonByID(APPEARANCE_THEMES[list.value]);
-    await addon?.enable();
+    if (addon) {
+      await addon.enable();
+    } else {
+      sync(); // Theme fehlt: die Auswahl zeigt wieder das geltende
+    }
   });
 }
 
@@ -311,10 +315,16 @@ function buildRulesPane(cw, box) {
   const save = l => {
     try {
       l.saveToDefaultFile();
+      return true;
     } catch (e) {
       log("rules save", e);
+      return false;
     }
   };
+  // Speichern gescheitert: Nach dem Neustart gälte wieder die alte Datei. Der Aufrufer nimmt die Änderung vorher
+  // zurück, damit Liste, laufende Regeln und Datei übereinstimmen
+  const undone = () => Services.prompt.alert(cw, tr("Rules"),
+    tr("The rules couldn’t be saved. Your change was undone. Check that there is enough free disk space and try again."));
   const indexOf = (l, f) => {
     for (let i = 0; i < l.filterCount; i++) {
       if (l.getFilterAt(i) == f) {
@@ -359,8 +369,12 @@ function buildRulesPane(cw, box) {
             check.checked = false;
             return;
           }
+          const before = filter.enabled;
           filter.enabled = check.checked;
-          save(l);
+          if (!save(l)) {
+            filter.enabled = check.checked = before;
+            undone();
+          }
         });
         const text = el("div", "mc-rule-text");
         text.append(el("div", "mc-rule-name", filter.filterName));
@@ -401,7 +415,13 @@ function buildRulesPane(cw, box) {
     }
     l.removeFilter(filter);
     l.insertFilterAt(to > from ? to - 1 : to, filter);
-    save(l);
+    if (!save(l)) {
+      l.removeFilter(filter);
+      l.insertFilterAt(from, filter);
+      fill();
+      undone();
+      return false;
+    }
     fill();
     const n = indexOf(l, filter) + 1;
     say.textContent = tr("{name}, {n} of {total}", { name: filter.filterName, n, total: l.filterCount });
@@ -506,11 +526,17 @@ function buildRulesPane(cw, box) {
     mailWin()?.openDialog("chrome://messenger/content/FilterEditor.xhtml", "FilterEditor",
       "chrome,modal,titlebar,resizable,centerscreen", args);
     if (args.refresh) {
-      save(l);
+      const saved = save(l);
       if (args.newFilter) {
         selected = { list: l, filter: args.newFilter };
       }
       fill();
+      // Hier nichts zurücknehmen: Der Editor hat die Regel schon geändert, und die Eingaben wären verloren. Sie gilt
+      // im laufenden Thunderbird, das nächste gelungene Speichern dieses Kontos schreibt sie mit
+      if (!saved) {
+        Services.prompt.alert(cw, tr("Rules"), tr("The rule “{name}” couldn’t be saved. It only applies until you quit Thunderbird. To try again, edit the rule and click OK.",
+          { name: (args.newFilter || args.filter)?.filterName || "" }));
+      }
     }
   };
   const newRule = l => editor(l, { filterPosition: l.filterCount });
@@ -605,10 +631,18 @@ function buildRulesPane(cw, box) {
     const ok = Services.prompt.confirmEx(cw, tr("Rules"), tr("Remove the rule “{name}”?", { name: filter.filterName }),
       Services.prompt.STD_YES_NO_BUTTONS, "", "", "", null, {}) == 0;
     if (ok) {
+      const at = indexOf(l, filter);
       l.removeFilter(filter);
-      save(l);
-      selected = null;
+      const saved = save(l);
+      if (saved) {
+        selected = null;
+      } else if (at >= 0) { // sonst war die Regel schon weg, und Stelle -1 läge weit hinter dem Ende (Absturz)
+        l.insertFilterAt(at, filter);
+      }
       fill();
+      if (!saved) {
+        undone();
+      }
     }
   });
   list.addEventListener("keydown", e => {

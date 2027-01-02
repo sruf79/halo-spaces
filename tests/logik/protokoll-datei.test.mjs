@@ -4,7 +4,6 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import vm from "node:vm";
 import { lade } from "./lader.mjs";
-import { bekannterFehler } from "./bekannt.mjs";
 
 const DEBUG = "extensions.mailcards.debug";
 const BEREINIGT = "extensions.mailcards.logBereinigt";
@@ -129,7 +128,7 @@ test("logLine ohne „Detailed log“: mehrere Adressen je Zeile, auch in Klamme
 });
 
 // store/privacy-en.md: nur mit „Detailed log“ dürfen Absenderadressen im Protokoll stehen
-bekannterFehler("Protokoll ohne „Detailed log“: Adressen mit Umlaut-Endung (firma.рф) oder ohne Punkt (u@intranet) bleiben lesbar", () => {
+test("Protokoll ohne „Detailed log“: Adressen mit Umlaut-Endung (firma.рф) oder ohne Punkt (u@intranet) werden gekürzt", () => {
   const { logLine } = lade();
   for (const adresse of ["ivan@firma.рф", "anna@intranet"]) {
     assert.ok(!logLine(["avatar error", adresse], false).includes("@"), adresse);

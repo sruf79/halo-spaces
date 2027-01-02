@@ -10,6 +10,7 @@ function klassen() {
   const s = new Set();
   return { add: c => s.add(c), remove: c => s.delete(c), contains: c => s.has(c) };
 }
+const ruhe = () => new Promise(r => setImmediate(r));
 const gleich = (a, b) => assert.deepEqual(JSON.parse(JSON.stringify(a)), b);
 const SPAM = 0x40000000, EINGANG = 0x1000;
 
@@ -46,7 +47,10 @@ function ansicht({ ordner = new Ordner("Gesendet"), felder = {}, prefs = {}, bes
     setMessageClassification: (uri, war, wird) => r.gelernt.push([uri, war, wird]),
   });
   const MailServices = vm.runInContext("MailServices", context);
-  MailServices.copy.copyMessages = kopieren?.(r) || ((von, hdrs, nach, verschieben) => r.kopiert.push([von.name, hdrs.map(x => x.messageKey), nach.name, verschieben]));
+  MailServices.copy.copyMessages = kopieren?.(r) || ((von, hdrs, nach, verschieben, hoerer) => {
+    r.kopiert.push([von.name, hdrs.map(x => x.messageKey), nach.name, verschieben]);
+    r.antwort = status => (hoerer?.onStopCopy(status), ruhe()); // der Server hat geantwortet
+  });
   MailServices.tags.getAllTags = () => [{ key: "$label1", color: "#f00" }, { key: "$label2", color: "#0f0" }];
   const MailUtils = {
     confirmDelete(sofort, view, f) {
@@ -129,12 +133,15 @@ test("Karte löschen: scheitert es (Ordner beschäftigt), bleibt die Karte stehe
   assert.deepEqual(b.steht(), [1, 2]);
 });
 
-test("Karte verschieben und kopieren: nur beim Verschieben geht die Karte; das Ziel wird gemerkt", () => {
+test("Karte verschieben und kopieren: nur beim Verschieben geht die Karte, erst mit der Zusage des Servers; das Ziel wird gemerkt", async () => {
   const ziel = new Ordner("Ziel");
   for (const [befehl, weg] of [["cmd_moveMessage", true], ["cmd_copyMessage", false]]) {
     const a = ansicht();
     a.cc.doCommand(befehl, ziel);
     gleich(a.kopiert, [["Gesendet", [1], "Ziel", weg]]);
+    await ruhe();
+    assert.deepEqual(a.steht(), [1, 2], "vor der Antwort");
+    await a.antwort(0);
     assert.deepEqual(a.steht(), weg ? [2] : [1, 2]);
     assert.equal(a.h.prefs.get("mail.last_msg_movecopy_target_uri"), ziel.URI);
     assert.equal(a.h.prefs.get("mail.last_msg_movecopy_was_move"), weg);
@@ -160,19 +167,21 @@ test("Karte verschieben: in denselben Ordner, ohne Ordner oder bei einem Fehler 
   }
 });
 
-test("Karte verschieben: ältere Fassung mit Nachrichtenfenster statt Ja/Nein, genau einmal kopiert", () => {
-  const a = ansicht({ kopieren: r => (von, hdrs, nach, verschieben, _l, fenster) => {
+test("Karte verschieben: ältere Fassung mit Nachrichtenfenster statt Ja/Nein, genau einmal kopiert", async () => {
+  const a = ansicht({ kopieren: r => (von, hdrs, nach, verschieben, hoerer, fenster) => {
     if (fenster === true) {
       throw new Error("NS_ERROR_XPC_BAD_CONVERT_JS");
     }
     r.kopiert.push([nach.name, hdrs.length, verschieben]);
+    hoerer.onStopCopy(0);
   } });
   a.cc.doCommand("cmd_moveMessage", new Ordner("Ziel"));
+  await ruhe();
   gleich(a.kopiert, [["Ziel", 1, true]]);
   assert.deepEqual(a.steht(), [2]);
 });
 
-test("Karte „Erneut verschieben“: gemerkter Ordner und gemerkte Art; ohne Ordner oder im Ziel selbst gesperrt", () => {
+test("Karte „Erneut verschieben“: gemerkter Ordner und gemerkte Art; ohne Ordner oder im Ziel selbst gesperrt", async () => {
   const ziel = new Ordner("Ziel");
   const mit = (wert, ordner) => {
     const a = ansicht({ ordner, prefs: { "mail.last_msg_movecopy_target_uri": ziel.URI, "mail.last_msg_movecopy_was_move": wert } });
@@ -185,6 +194,7 @@ test("Karte „Erneut verschieben“: gemerkter Ordner und gemerkte Art; ohne Or
     assert.deepEqual(a.anListe, []);
   }
   gleich(verschieben.kopiert, [["Gesendet", [1], "Ziel", true]]);
+  await verschieben.antwort(0);
   assert.deepEqual(verschieben.steht(), [2]);
   gleich(kopieren.kopiert, [["Gesendet", [1], "Ziel", false]]);
   assert.deepEqual(kopieren.steht(), [1, 2]);
@@ -218,6 +228,16 @@ test("Karte als Spam: Einstufung, Lernen und Ablage nach den Einstellungen des K
   const loeschen = mit({ manualMark: true, manualMarkMode: 1 });
   gleich(loeschen.ordner.ruf[3], ["löschen", [1], false, false, true]);
   assert.deepEqual(loeschen.steht(), [2]);
+});
+
+// Thunderbird löscht dann nicht („If this is in the trash, let's not delete“, nsMsgDBFolder::DetermineActionsForJunkChange);
+// dort löschte deleteMessages endgültig und ohne Rückfrage
+test("Karte als Spam im Papierkorb: bei „Spam löschen“ nur einstufen, nie endgültig löschen", () => {
+  const a = ansicht({ ordner: new Ordner("Papierkorb", { flags: 0x100, spam: { manualMark: true, manualMarkMode: 1 } }) });
+  a.cc.doCommand("cmd_markAsJunk");
+  assert.equal(a.ordner.ruf.filter(([was]) => was == "löschen").length, 0);
+  assert.ok(a.ordner.ruf.some(([was, , feld, wert]) => was == "db" && feld == "junkscore" && wert == "100"));
+  assert.equal(a.gelernt.length, 1);
 });
 
 test("Karte „Kein Spam“: aus dem Spam-Ordner in den Eingang, sonst nur umstufen; nie löschen", () => {

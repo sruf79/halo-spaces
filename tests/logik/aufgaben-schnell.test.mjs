@@ -82,6 +82,45 @@ test("Aufgaben: nach dem Wechsel der Liste landet die nächste Änderung in der 
   assert.equal(ziel.daten.get("a").title, "neu");
 });
 
+test("Aufgaben: gleiche Kennung in zwei Listen – jede Änderung bleibt in ihrer Liste, keine wartet auf die andere", async () => {
+  const { c, win } = kalender(), { c: b } = kalender();
+  Object.assign(c, { id: "A" });
+  Object.assign(b, { id: "B" });
+  const a = c.lege("x", { title: "a" }), z = b.lege("x", { title: "b" });
+  await Promise.all([saveTaskChange(win, a, setze({ title: "a2" })), saveTaskChange(win, z, setze({ title: "b2" }))]);
+  assert.deepEqual([c.daten.get("x").title, b.daten.get("x").title, c.zugleich], ["a2", "b2", 2]);
+});
+
+test("Aufgaben: „Move to List“ hin und zurück – Änderungen aus beiden Listen warten und treffen die Aufgabe, danach ist alles leer", async () => {
+  const { c, win } = kalender(), { c: b } = kalender();
+  Object.assign(c, { id: "A" });
+  Object.assign(b, { id: "B" });
+  const a = c.lege("x", { title: "alt", due: 1 });
+  const hin = saveTaskChange(win, a, setze({ calendar: b }));
+  await pause(5); // der Umzug läuft: die neue Liste zeigt die Aufgabe schon
+  const dort = Object.assign(a.clone(), { calendar: b });
+  await Promise.all([hin, saveTaskChange(win, dort, setze({ title: "neu" })), saveTaskChange(win, a, setze({ due: 2 })),
+    saveTaskChange(win, dort, setze({ calendar: c })), saveTaskChange(win, dort, setze({ rang: 3 })), saveTaskChange(win, a, setze({ ort: 4 }))]);
+  const { title, due, rang, ort } = c.daten.get("x");
+  assert.deepEqual([title, due, rang, ort, b.daten.size, c.zugleich], ["neu", 2, 3, 4, 0, 1]);
+  await pause(0);
+  assert.equal(TASK_SAVES.size, 0);
+});
+
+test("Aufgaben: scheitert „Move to List“, bleibt eine gleichnamige Aufgabe der anderen Liste unberührt", async () => {
+  const { c, win } = kalender(), { c: b } = kalender();
+  Object.assign(c, { id: "A" });
+  Object.assign(b, { id: "B" });
+  const a = c.lege("x", { title: "a" }), z = b.lege("x", { title: "b" });
+  c.scheitern = 1;
+  const hin = saveTaskChange(win, a, setze({ calendar: b }));
+  await pause(5);
+  const danach = [saveTaskChange(win, z, setze({ title: "b2" })), saveTaskChange(win, a, setze({ title: "a2" }))];
+  await assert.rejects(hin, /abgelehnt/);
+  await Promise.all(danach);
+  assert.deepEqual([c.daten.get("x").title, b.daten.get("x").title], ["a2", "b2"]);
+});
+
 test("Aufgaben: inzwischen gelöscht – nichts wird gespeichert", async () => {
   const { c, win } = kalender();
   const a = c.lege("a", { title: "alt" });

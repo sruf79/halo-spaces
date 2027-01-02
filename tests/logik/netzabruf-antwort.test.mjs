@@ -79,11 +79,14 @@ function umleitung(ziel) {
     const nach = neu(ziel);
     k.requestSucceeded = false;
     k.responseStatus = 302;
-    k.notificationCallbacks.asyncOnChannelRedirect(k, nach, 0, { onRedirectVerifyCallback: c => antworten.push(c) });
-    if (antworten.at(-1) === 0) {
-      h.onStopRequest(k, 0); // alter Kanal: zählt nicht
-      u.liefern(h, nach, "neu");
-    }
+    // (die Antwort kann später kommen: das Ziel wird vorher nachgesehen)
+    k.notificationCallbacks.asyncOnChannelRedirect(k, nach, 0, { onRedirectVerifyCallback: c => {
+      antworten.push(c);
+      if (c === 0) {
+        h.onStopRequest(k, 0); // alter Kanal: zählt nicht
+        u.liefern(h, nach, "neu");
+      }
+    } });
   });
   return { ...u, antworten };
 }

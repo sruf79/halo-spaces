@@ -89,7 +89,7 @@ test("Chat & More: der Abbau gibt Thunderbirds Beschriftungen und die Chat-Einst
   assert.equal(s.titel.hasAttribute("data-l10n-id"), false);
   s.restorers.forEach(f => f());
   assert.deepEqual([s.name, s.titel].map(e => e.getAttribute("data-l10n-id")), ["pane-chat-title", "pane-chat-title"]);
-  assert.equal(s.doc.getElementById("mcFifthGroup"), null);
+  assert.ok(s.doc.getElementById("mcFifthGroup") === null);
   assert.equal(s.art(), null);
   assert.equal(s.beobachter.length, 0);
 });
@@ -103,7 +103,7 @@ test("Chat-Symbol: jede neue Nachricht aktualisiert „99+“, Lesen nimmt es zu
   const ab = [];
   CardEnhancer.prototype.hookChatBadge.call({ addWinRestorer: (_w, f) => ab.push(f) }, w);
   const [mo] = w.beobachter;
-  assert.equal(mo.ziele[0].z, zaehler);
+  assert.ok(mo.ziele[0].z === zaehler);
   const stand = n => {
     zaehler.setAttribute("data-l10n-args", JSON.stringify({ count: n }));
     mo.fn();

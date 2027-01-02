@@ -101,7 +101,7 @@ function aufbau({ buecher, ids = ["addressRowTo", "addressRowCc"], vorhanden = {
 }
 
 test("ohne Zeilen, mit vorhandenem Fenster oder ohne Einsetz-Funktion wird nichts gebaut", () => {
-  assert.equal(aufbau({ ids: [] }).panel, undefined);
+  assert.ok(aufbau({ ids: [] }).panel === undefined);
   const doppelt = aufbau({ vorhanden: { mcContactPicker: knoten() } });
   assert.equal(doppelt.plus("addressRowTo"), null);
   const u = lade();
@@ -125,7 +125,7 @@ test("Öffnen: Bücher ohne Fernverzeichnis, Listen darunter, Kontakte ohne Vert
   a.plus("addressRowTo").getBoundingClientRect = () => ({ bottom: 120 });
   a.auf();
   assert.equal(a.panel.state, "open");
-  assert.equal(a.panel.auf[0], a.plus("addressRowTo"));
+  assert.ok(a.panel.auf[0] === a.plus("addressRowTo"));
   assert.equal(a.panel.auf[3], 16);
   assert.equal(a.rows.addressRowTo.getAttribute("mc-cp-open"), "true");
   assert.deepEqual(a.buecher().map(b => [b.dataset.key, b.textContent]), [["all", "All Contacts"], ["b:d1", "Contacts"], ["l:l1", "Team"], ["b:d2", "All Firma"]]);
@@ -299,6 +299,6 @@ test("Aufräumen entfernt ⊕, Fenster und Lauscher", () => {
   assert.equal(a.plus("addressRowTo"), null);
   assert.equal(a.plus("addressRowCc"), null);
   assert.equal(a.rows.addressRowTo.getAttribute("mc-cp-open"), null);
-  assert.equal(a.panel.parentNode, null);
+  assert.ok(a.panel.parentNode === null);
   assert.equal(a.win.listeners.length, 0);
 });

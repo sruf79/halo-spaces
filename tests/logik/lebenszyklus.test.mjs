@@ -132,7 +132,7 @@ function welt({ prefs = {}, os = "Darwin" } = {}) {
   const zeilen = [];
   c.log = (...t) => zeilen.push(t.map(String).join(" "));
   // (die Oberklasse ist eine Attrappe, darum ohne new)
-  const karten = { extension: erweiterung };
+  const karten = { extension: { ...erweiterung, startupReason: "APP_STARTUP" } };
   const P = c.mailCards.prototype;
   return {
     ...x, innen, offen, std, uhr, blaetter, ersatz, addons, zeilen,
@@ -142,9 +142,13 @@ function welt({ prefs = {}, os = "Darwin" } = {}) {
     gespeichert: () => Object.fromEntries([...x.prefs].filter(([k, v]) => std.get(k) !== v)),
     fremd: () => Object.fromEntries([...x.prefs].filter(([k]) => !k.startsWith(EIGEN)).sort()),
     fehler: () => zeilen.filter(z => /error/i.test(z)),
-    hoch: () => P.onStartup.call(karten),
+    // grund wie Extension.startupReason in Thunderbird: APP_STARTUP, ADDON_INSTALL, ADDON_UPGRADE, ADDON_ENABLE …
+    hoch: (grund = "APP_STARTUP") => {
+      karten.extension.startupReason = grund;
+      P.onStartup.call(karten);
+    },
     runter: (beenden = false) => P.onShutdown.call(karten, beenden),
-    seite: () => P.getAPI.call(karten, { extension: erweiterung }).mailCards,
+    seite: () => P.getAPI.call(karten, { extension: karten.extension }).mailCards,
     melde: was => [...addons].forEach(l => l[was]?.({ id: ID })),
     // Nutzer schaltet ab bzw. entfernt (Meldungen in Thunderbirds Reihenfolge)
     abschalten() {
@@ -256,61 +260,86 @@ test("Entfernen (auch erst abschalten, dann entfernen): keine eigene Einstellung
 });
 
 // Nachweis für alte geplante Entwürfe (SendLater.start): „all“ heißt, vorhandene Entwürfe mit X-Halo-Send-At dürfen hinaus.
-// Nach einer Neuinstallation gilt keiner (spaeter-senden.test.mjs). Die Kopfzeile bleibt beim Entfernen aber in
-// mailnews.customDBHeaders stehen, und daran erkennt start() ein Update
-bekannterFehler("Entfernen und neu installieren: alte geplante Entwürfe gelten wie nach einem Update als freigegeben und gehen hinaus", () => {
+// Nach einer Neuinstallation gilt keiner (spaeter-senden.test.mjs). Die Kopfzeile bleibt beim Entfernen in
+// mailnews.customDBHeaders stehen, darum zählt auch der Startgrund
+test("Entfernen und neu installieren: alte geplante Entwürfe gelten nicht als freigegeben", () => {
   const w = welt();
-  w.hoch();
+  w.hoch("ADDON_INSTALL");
   w.entfernen();
   const neu = welt({ prefs: w.gespeichert() });
-  neu.hoch();
+  neu.hoch("ADDON_INSTALL");
   assert.equal(JSON.stringify(neu.innen("SendLater.proof().altPending")), "[]");
+});
+
+test("Update aus einer Fassung ohne Nachweis (gleich, beim Programmstart oder nach dem Wiedereinschalten): vorhandene geplante Entwürfe bleiben freigegeben", () => {
+  for (const grund of ["ADDON_UPGRADE", "APP_STARTUP", "ADDON_ENABLE"]) {
+    const w = welt({ prefs: { "mailnews.customDBHeaders": "x-halo-send-at" } });
+    w.hoch(grund);
+    assert.equal(w.innen("SendLater.proof().altPending"), "all", grund);
+  }
 });
 
 // Geplante Mail, halo.spaces lange aus (oder entfernt und neu installiert; die Ablage im Profil bleibt liegen)
 const TAG = 24 * 60 * 60 * 1000;
-async function geplant(tage) {
+// alt: Entwurf aus einer früheren Fassung (nur X-Halo-Send-At, mit Nachweis) statt eines Auftrags
+async function geplant(tage, alt = false) {
   const at = Date.now() - tage * TAG, id = "00000000-0000-4000-8000-000000000001";
-  const x = lade();
+  const x = lade({ prefs: alt ? { "extensions.mailcards.sendLaterProof": JSON.stringify({ ids: ["m@x"], told: [], altPending: [] }) } : {} });
   const c = x.context;
-  const dateien = new Map([[`/p/halo-spaces/send-later/${id}.json`, { id, at, messageId: "m@x", folder: "mailbox://l/Drafts" }]]);
+  const dateien = new Map(alt ? [] : [[`/p/halo-spaces/send-later/${id}.json`, { id, at, messageId: "m@x", folder: "mailbox://l/Drafts" }]]);
   c.PathUtils = { profileDir: "/p", join: (...t) => t.join("/"), parent: f => f.slice(0, f.lastIndexOf("/")) };
   c.IOUtils = {
     exists: async p => [...dateien.keys()].some(k => k.startsWith(p)), getChildren: async () => [...dateien.keys()],
     readJSON: async p => ({ ...dateien.get(p) }), remove: async p => dateien.delete(p), makeDirectory: async () => {}, writeJSON: async () => {},
   };
   c.Services.io.offline = false;
-  const zeilen = { "x-halo-scheduled": `${at} ${id}` };
+  const zeilen = alt ? { "x-halo-send-at": String(at) } : { "x-halo-scheduled": `${at} ${id}` };
   const hdr = { flags: 0, messageId: "m@x", getStringProperty: k => zeilen[k] ?? "", setStringProperty: (k, v) => { zeilen[k] = v; } };
-  const ordner = { URI: "mailbox://l/Drafts", server: { type: "none" }, msgDatabase: { enumerateMessages: () => [hdr] }, deleteMessages() {} };
-  const raus = [];
-  Object.assign(x.SendLater, { draftFolders: async () => [ordner], outbox: () => ({}), openDrafts: () => new Set(), tell() {},
-    queueJob: async j => { raus.push(j.id); return true; } });
+  const entwuerfe = [hdr], raus = [], hinweise = [];
+  const ordner = { URI: "mailbox://l/Drafts", server: { type: "none" }, msgDatabase: { enumerateMessages: () => [...entwuerfe] },
+    deleteMessages: weg => weg.forEach(h => entwuerfe.splice(entwuerfe.indexOf(h), 1)) };
+  // look: zu lange überfällig, nur nachsehen; im Postausgang liegt hier nichts
+  const ab = async (_mail, _ziel, _alive, look) => look ? null : raus.push("m@x") > 0;
+  Object.assign(x.SendLater, { draftFolders: async () => [ordner], outbox: () => ({}), openDrafts: () => new Set(),
+    tell: (_id, text) => hinweise.push(text), queueJob: ab, queueWithoutHeader: ab });
   await x.SendLater.check(true);
-  return raus.length;
+  await x.SendLater.check();
+  // Gesendete, Entwürfe, Hinweise, Auftragsdateien, noch als geplant gezählt
+  return [raus.length, entwuerfe.length, hinweise.length, dateien.size, x.SendLater.scheduledAt(hdr) > 0 && entwuerfe.length > 0];
+}
+const GESENDET = [1, 0, 0, 0, false], LIEGT = [0, 1, 1, 0, false];
+
+test("Geplante Mail: nach kurzem Abschalten (bis knapp 24 Stunden) geht sie beim ersten Lauf hinaus, genau einmal", async () => {
+  for (const tage of [0.01, 0.5, 0.99]) {
+    assert.deepEqual(await geplant(tage), GESENDET, `${tage} Tage`);
+    assert.deepEqual(await geplant(tage, true), GESENDET, `${tage} Tage, frühere Fassung`);
+  }
+});
+
+for (const [was, alt] of [["Geplante Mail", false], ["Geplanter Entwurf aus einer früheren Fassung", true]]) {
+  for (const tage of [1.01, 3, 90]) {
+    test(`${was}: halo.spaces war ${tage} Tage aus – nicht gesendet, liegt mit genau einem Hinweis in den Entwürfen`, async () => {
+      assert.deepEqual(await geplant(tage, alt), LIEGT);
+    });
+  }
 }
 
-test("Geplante Mail: nach kurzem Abschalten (1 Tag) geht sie beim ersten Lauf hinaus", async () => {
-  assert.equal(await geplant(1), 1);
-});
-
-bekannterFehler("Geplante Mail: halo.spaces war 90 Tage aus oder entfernt – sie geht beim ersten Lauf ohne Rückfrage hinaus", async () => {
-  assert.equal(await geplant(90), 0);
-});
-
-// Ein Dienst wirft beim Start: startBasics() ruft ihn ungeschützt, alles danach fällt aus
+// Ein Dienst wirft beim Start: alles danach läuft weiter, das Abschalten räumt ebenso vollständig auf
 for (const [name, code] of [["Später senden", "SendLater"], ["Verbindungszustand der Konten", "KontoStatus"]]) {
-  bekannterFehler(`Start: wirft „${name}“, fehlen bis zum Neustart das Design und der Beobachter für das Entfernen`, () => {
+  test(`Start: wirft „${name}“, sind Design und Beobachter für das Entfernen trotzdem da`, () => {
     const w = welt();
     w.innen(`${code}.start = () => { throw new Error("kaputt"); }`);
     w.hoch();
     assert.equal(w.ersatz.get("mailcards"), "root");
     assert.equal(w.addons.size, 1);
+    assert.equal(w.fehler().length, 1, "der Fehler steht im Protokoll");
+    w.runter();
+    assert.deepEqual(w.offen(), {});
   });
 }
 
-// Ersteinrichtung merkt sich einen schon gleichen Wert als Wert des Nutzers (eigene-werte.test.mjs); nach dem ersten
-// Abschalten ist das vergessen, und das Wiedereinschalten hält ihn für einen von halo.spaces
+// Ersteinrichtung merkt sich einen schon gleichen Wert als Wert des Nutzers (eigene-werte.test.mjs), das
+// Wiedereinschalten nach dem Abschalten ebenso
 test("Abschalten: war Löschen schon vorher ohne Rückfrage, bleibt es so", () => {
   const w = welt({ prefs: { "calendar.item.promptDelete": false } });
   w.hoch();
@@ -318,7 +347,7 @@ test("Abschalten: war Löschen schon vorher ohne Rückfrage, bleibt es so", () =
   assert.equal(w.wert("calendar.item.promptDelete"), false);
 });
 
-bekannterFehler("Aus, ein, aus: war Löschen schon vorher ohne Rückfrage, geht dieser eigene Wert beim zweiten Abschalten verloren", () => {
+test("Aus, ein, aus: war Löschen schon vorher ohne Rückfrage, bleibt dieser eigene Wert auch beim zweiten Abschalten", () => {
   const w = welt({ prefs: { "calendar.item.promptDelete": false } });
   w.hoch();
   w.abschalten();
@@ -329,26 +358,49 @@ bekannterFehler("Aus, ein, aus: war Löschen schon vorher ohne Rückfrage, geht 
 });
 
 // Thunderbird speichert keinen Nutzerwert, der gleich der Vorgabe ist; halo.spaces ändert die Vorgabe auf genau diesen Wert
-bekannterFehler("Eigene Wahl gleich der Vorgabe von halo.spaces (Startseite aus, Terminerinnerungen aus) ist nach einem Neustart und Abschalten verloren", () => {
-  const eigen = { "mailnews.start_page.enabled": false, "calendar.alarms.show": false };
+test("Eigene Wahl gleich der Vorgabe von halo.spaces (Startseite aus, Terminerinnerungen aus, Senden im Hintergrund) übersteht Neustart und Abschalten", () => {
+  const eigen = { "mailnews.start_page.enabled": false, "calendar.alarms.show": false, "mailnews.sendInBackground": true,
+    "mailnews.show_send_progress": false, "intl.regional_prefs.use_os_locales": true, "calendar.events.defaultActionEdit": true,
+    "mailnews.attachments.display.start_expanded": true, "mailnews.default_sort_order": 2 };
   const w = welt({ prefs: eigen });
   w.hoch();
   w.runter(true); // Thunderbird beendet
   const neu = welt({ prefs: w.gespeichert() });
   neu.hoch();
-  neu.abschalten();
-  assert.deepEqual([neu.wert("mailnews.start_page.enabled"), neu.wert("calendar.alarms.show")], [false, false]);
+  neu.runter(true); // (auch über mehrere Neustarts)
+  const dritter = welt({ prefs: neu.gespeichert() });
+  dritter.hoch();
+  dritter.abschalten();
+  assert.deepEqual(Object.fromEntries(Object.keys(eigen).map(k => [k, dritter.wert(k)])), eigen);
+  assert.equal(dritter.prefs.has(`${EIGEN}ownChoices`), false, "danach nichts mehr gemerkt");
 });
 
-bekannterFehler("Entfernen: vor der Installation selbst Gewähltes kommt nicht zurück (globale Suche aus, Karten einzeilig)", () => {
-  const eigen = { "mailnews.database.global.indexer.enabled": false, "mail.threadpane.cardsview.rowcount": 1 };
+test("Eigene Wahl gleich der Vorgabe: wer sie später selbst ändert, behält das Neue; ohne eigene Wahl bleibt nichts im Profil", () => {
+  const w = welt({ prefs: { "mailnews.start_page.enabled": false } });
+  w.hoch();
+  w.context.Services.prefs.setBoolPref("mailnews.start_page.enabled", true);
+  w.runter(true);
+  const neu = welt({ prefs: w.gespeichert() });
+  neu.hoch();
+  neu.abschalten();
+  assert.equal(neu.wert("mailnews.start_page.enabled"), true);
+  const ohne = welt();
+  ohne.hoch();
+  ohne.abschalten();
+  const beruehrt = ["mailnews.start_page.enabled", "calendar.alarms.show", "mailnews.sendInBackground", "mailnews.default_sort_order"];
+  assert.deepEqual(beruehrt.filter(k => ohne.prefs.has(k)), []);
+});
+
+test("Entfernen: vor der Installation selbst Gewähltes kommt zurück (globale Suche aus, Karten einzeilig, Symbolleiste mit Text)", () => {
+  const eigen = { "mailnews.database.global.indexer.enabled": false, "mail.threadpane.cardsview.rowcount": 1, "toolbar.unifiedtoolbar.buttonstyle": 1 };
   const w = welt({ prefs: eigen });
   w.hoch();
   w.entfernen();
-  assert.deepEqual([w.wert("mailnews.database.global.indexer.enabled"), w.wert("mail.threadpane.cardsview.rowcount")], [false, 1]);
+  assert.deepEqual(Object.keys(eigen).map(k => w.wert(k)), Object.values(eigen));
+  assert.deepEqual([...w.prefs.keys()].filter(k => k.startsWith(EIGEN)), []);
 });
 
-bekannterFehler("Start über die Hintergrundseite (Reserve): die Projektadresse fehlt, „Recommend“ im Info-Fenster tut nichts", async () => {
+test("Start über die Hintergrundseite (Reserve): die Projektadresse ist da, „Recommend“ im Info-Fenster geht", async () => {
   const w = welt();
   await w.seite().start({});
   assert.equal(w.innen("extensionHomepage"), "https://example.com/");

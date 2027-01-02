@@ -102,8 +102,10 @@ class Zeit {
   clone() { return new Zeit(this.s, this.isDate); }
   getInTimezone() { return this.clone(); }
   compare(o) { return Math.sign(this.s - o.s); }
-  addDuration(d) { this.s += d; }
+  addDuration(d) { this.s += d.inSeconds; }
+  subtractDate(o) { return dauer(this.s - o.s); }
 }
+const dauer = inSeconds => ({ inSeconds, clone() { return dauer(this.inSeconds); } });
 class Regel {
   constructor({ count = 0, until = null, isNegative = false } = {}) {
     Object.assign(this, { count, untilDate: until, isNegative });
@@ -116,6 +118,9 @@ class Regel {
       out.push(new Zeit(start.s + i * TAG));
     }
     return out;
+  }
+  getNextOccurrence(start, nach) {
+    return this.getOccurrences(start, start, new Zeit(nach.s + 2 * TAG)).find(d => d.compare(nach) > 0) ?? null;
   }
 }
 const datum = (s, isNegative = false) => ({ date: new Zeit(s), isNegative, clone: () => datum(s, isNegative) });
@@ -131,7 +136,7 @@ function serie(regeln, { ausnahmen = [], isDate = false } = {}) {
   });
   const start = new Zeit(0, isDate);
   const termin = (id, ri) => ({
-    id, startDate: start.clone(), endDate: Object.assign(new Zeit(3600), { subtractDate: o => 3600 - o.s }), recurrenceInfo: ri,
+    id, startDate: start.clone(), endDate: new Zeit(3600), recurrenceInfo: ri,
     clone() { return termin(id, this.recurrenceInfo.clone()); },
   });
   return termin("alt", info(regeln, ausnahmen));
@@ -140,7 +145,7 @@ function teilen(parent, rid) {
   const { context } = lade();
   context.Ci.calIRecurrenceRule = Regel;
   const sekunden = { "-P1D": -TAG, "-PT1S": -1 };
-  context.ChromeUtils.importESModule = () => ({ cal: { createDuration: s => sekunden[s], getUUID: () => "neu" } });
+  context.ChromeUtils.importESModule = () => ({ cal: { createDuration: s => dauer(s === undefined ? 0 : sekunden[s]), getUUID: () => "neu" } });
   return offen(context, "splitSeries")(parent, rid);
 }
 

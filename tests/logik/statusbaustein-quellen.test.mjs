@@ -73,9 +73,9 @@ test("Statusbaustein: kurzer Vorgang neben einem sichtbaren zeigt sein Ende, all
 });
 
 // „mehrere Vorgänge ergeben einen Balken mit dem Mittel und dem Text des jüngsten“ (zuletzt gestartet). Läuft der Balken
-// schon, wird der Beginn des neuen Vorgangs um seine Wartezeit zurückdatiert (damit er ohne Lücke erscheint); danach
-// wird auch sortiert, der eben gestartete Import gilt so als älter als ein Abruf, der 0,2 s vorher begann
-bekannterFehler("Statusbaustein: startet ein Import kurz nach einem Abruf, steht sein Text im Balken (jüngster Vorgang)", () => {
+// schon, wird der Beginn des neuen Vorgangs um seine Wartezeit zurückdatiert (damit er ohne Lücke erscheint), er bleibt
+// trotzdem der jüngste
+test("Statusbaustein: startet ein Import kurz nach einem Abruf, steht sein Text im Balken (jüngster Vorgang)", () => {
   const { statusNeu, statusMelden, statusAnzeige } = teil();
   const z = statusNeu();
   statusMelden(z, "mail", { start: true, warten: 0, text: "Downloading message 1 of 5" }, 1000);
@@ -249,7 +249,7 @@ test("Listenkopf: laufender Vorgang geht vor dem Dauerzustand, ohne beides steht
   const s = t.statusSteuerung({ jetzt: () => jetzt, spaeter: () => 1, abbrechen() {} });
   const aus = t.statusKopf(w, s);
   const zeile = () => text.querySelector(":scope > .mc-lh-status");
-  assert.equal(zeile(), null);
+  assert.ok(zeile() === null);
   t.KontoStatus.setzeFehler("s1", "verbindung", { text: "x" });
   w.weiter(0);
   assert.equal(zeile().textContent, "No connection to iCloud");
@@ -259,31 +259,31 @@ test("Listenkopf: laufender Vorgang geht vor dem Dauerzustand, ohne beides steht
   s.melden("mail", { start: true, warten: 0, text: "Downloading message 1 of 2" });
   assert.equal(zeile().textContent, "Downloading message 1 of 2");
   assert.equal(zeile().title, "Downloading message 1 of 2");
-  assert.equal(zeile().querySelector(".mc-lh-warn"), null);
+  assert.ok(zeile().querySelector(".mc-lh-warn") === null);
   // Ende: 3 s der letzte Text, danach wieder das Dreieck
   s.melden("mail", { stopp: true });
   jetzt = 2999;
   s.anzeigen();
-  assert.equal(zeile().querySelector(".mc-lh-warn"), null);
+  assert.ok(zeile().querySelector(".mc-lh-warn") === null);
   jetzt = 3000;
   s.anzeigen();
   assert.equal(zeile().textContent, "No connection to iCloud");
   // behoben: Zahl
   t.KontoStatus.geglueckt("s1");
   w.weiter(0);
-  assert.equal(zeile(), null);
+  assert.ok(zeile() === null);
   assert.equal(text.hasAttribute("mc-status"), false);
   // Seitenleiste wieder da: kein Text im Listenkopf
   s.melden("mail", { start: true, warten: 0, text: "Downloading" });
   a3.document.getElementById("folderPane").className = "";
   s.anzeigen();
-  assert.equal(zeile(), null);
+  assert.ok(zeile() === null);
   a3.document.getElementById("folderPane").className = "collapsed-by-splitter";
   s.anzeigen();
   aus();
-  assert.equal(zeile(), null);
+  assert.ok(zeile() === null);
   s.anzeigen();
-  assert.equal(zeile(), null, "abgeschaltet: zeichnet nicht mehr");
+  assert.ok(zeile() === null, "abgeschaltet: zeichnet nicht mehr");
   assert.equal(w.zahlHoerer("unload"), 0);
 });
 
@@ -319,7 +319,7 @@ test("Verfassen: Baustein folgt Thunderbirds Balken, „Später senden“ erst n
   t.statusCompose(w)();
   assert.equal(area.querySelectorAll(".mc-vstatus").length, 1);
   aus();
-  assert.equal(area.querySelector(".mc-vstatus"), null);
+  assert.ok(area.querySelector(".mc-vstatus") === null);
   assert.deepEqual(w.gFocusAreas.map(a => a.root.id), ["messageArea", "status-bar"]);
   assert.equal(leiste.hidden, false);
   assert.equal(w.zahlHoerer("compose-send-message"), 0);

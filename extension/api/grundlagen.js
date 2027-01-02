@@ -239,20 +239,36 @@ function debugLog(...parts) {
   }
 }
 
-// Zeile des Protokolls; ohne ausführliches Protokoll ohne Mail- und Ordneradressen
+// Ohne „Detailed log“ darf im Protokoll nichts Privates stehen: keine Mail- und Ordneradressen, keine Pfade (sie nennen
+// den Benutzer, oft auch Ordner). Im Zweifel fällt mehr weg; Programmstellen (moz-extension://…, resource://…) bleiben.
+const LOG_RULES = [
+  // Pfade, auch mit Leerzeichen und als file:///… oder mailbox:///…: bis zum schließenden Zeichen oder „: “; hinter
+  // einem Paket (….xpi!/) bleibt die Programmstelle
+  [/(?:(?<![a-z0-9+.-])(?!(?:resource|chrome|moz-[a-z]+|https?):)[a-z][a-z0-9+.-]*:\/\/(?=\/)|(?<![\p{L}\p{N}_.%\/\\-]|\.(?:xpi|ja)!))(?:\/[^\/\s"'`<>]+\/|(?<!\p{L})[a-z]:[\\\/]|\\{2,4}[^\\\s"]+\\)(?:(?!["`]|:\s|\s@\s|'(?=[\s:.,;)\]]|$)(?![^"`\n:]*(?:[\/\\]|':))|(?<=\.(?:xpi|ja))!\/)[^\n])*/giu, "<pfad>"],
+  // Ordner-, Konto- und Verzeichnisadressen: jedes Schema außer denen für Programmstellen und Webseiten
+  [/(?<![a-z0-9+.-])(?!(?:resource|chrome|moz-(?:extension|src|icon)|https?):)[a-z][a-z0-9+.-]*:\/\/[^\s"<>]+/gi, "<ordner>"],
+  // Webadressen ohne Anmeldenamen und ohne Angaben hinter „?“ oder „#“
+  [/(https?:\/\/)[^\/\s"<>?#]*@/gi, "$1"],
+  [/(https?:\/\/[^\s"<>?#]*)[?#][^\s"<>]*/gi, "$1?…"],
+  // Mailadressen mit jeder Endung, auch ohne Punkt, als IP-Adresse, mit Namen in Anführungszeichen oder abgeschnitten;
+  // „funktion@moz-extension://…“ ist eine Programmstelle
+  [/(?:\\?"[^"\n]*"|(?<![^\s"'<>(),;:])[^\s"'<>(),;:][^\s"<>(),;:]*)@(?![a-z][a-z0-9+.-]*:\/\/|(?:jar|about):)(?:\[[^\]\s]*\]|[^\s"'<>(),;:]*)/gi, "<adresse>"],
+  [/(?<![^\s"'<>(),;:\/?&=])[^\s"'<>(),;:\/?&=][^\s"<>(),;:\/?&=]*%(?:25)*40[^\s"'<>(),;:\/?&=]*/gi, "<adresse>"],
+];
+
+// Sehr lange Teile vorher kürzen (die Regeln brauchen sonst bei vielen Apostrophen zu lange), ohne angeschnittenes Wort
+const LOG_PART_MAX = 4000;
+const logCut = t => (t.length > LOG_PART_MAX ? `${t.slice(0, LOG_PART_MAX).replace(/\S*$/, "")}…` : t);
+
+// Zeile des Protokolls; ohne ausführliches Protokoll jeder Teil für sich nach LOG_RULES gekürzt
 function logLine(parts, detailed) {
-  let text = parts
+  const text = parts
     // Fehler aus anderen Bereichen sind kein „instanceof Error“ – an message erkennen
     .map(p => (p && typeof p == "object" && typeof p.message == "string"
       ? `${p.name || "Error"}: ${p.message}${p.stack ? ` @ ${String(p.stack).split("\n")[0]}` : ""}`
       : typeof p == "string" ? p : JSON.stringify(p)))
+    .map(t => (detailed || !t ? t : LOG_RULES.reduce((s, [muster, ersatz]) => s.replace(muster, ersatz), logCut(t))))
     .join(" ");
-  if (!detailed) {
-    // Ordner- und Kontoadressen zuerst (sie enthalten „%40“ oder „@“)
-    text = text
-      .replace(/\b(imap|mailbox|pop3|news|nntp|owl|ews|rss|jmap|smtp|moz-abmdbdirectory|jsaddrbook)(-message)?:\/\/[^\s"']+/gi, "<ordner>")
-      .replace(/[^\s"'<>(),;:]+@[^\s"'<>(),;]+\.[a-z]{2,}/gi, "<adresse>");
-  }
   return new Date().toISOString() + " " + text + "\n";
 }
 
@@ -515,9 +531,17 @@ function headerDateText(d, now = new Date(), make = opts => new Services.intl.Da
 // Absender ohne eigenen Namen (nur die Adresse, oft auch als Name
 // wiederholt): wie Apple Mail der Firmenname aus der Domain
 // („rueckgabe@amazon.de“ → „Amazon“). Bei Freemail-Adressen bleibt die Adresse.
+// Nennt der Name dagegen die Adresse einer anderen Firma („Bank service@bank.example“ von einer fremden Adresse), so
+// tarnen sich betrügerische Mails: dann steht die wahre Hauptdomain mit Endung da („bank-secure.com“, ein Firmenname
+// „Bank-secure“ sähe wieder echt aus), die wahre Adresse stünde sonst nur im Tooltip
 function senderLabel(name, email) {
   name = (name || "").trim();
-  if (name && !/^[^\s@]+@[^\s@]+$/.test(name)) {
+  const real = orgDomain((email || "").split("@")[1] || "");
+  const foreign = real && (name.match(/[^\s@<>()"'„“”«»,;:]+@[^\s@<>()"'„“”«»,;:]+\.[^\s@<>()"'„“”«»,;:]+/g) || [])
+    .map(a => a.toLowerCase().replace(/\.+$/, ""))
+    // bei Freemail gehört jede Adresse jemand anderem
+    .some(a => (FREEMAIL.has(real) ? a != email.toLowerCase() : orgDomain(a.split("@")[1]) != real));
+  if (name && !foreign && !/^[^\s@]+@[^\s@]+$/.test(name)) {
     return name;
   }
   email ||= name.toLowerCase();
@@ -525,6 +549,9 @@ function senderLabel(name, email) {
   const org = domain ? orgDomain(domain) : "";
   if (!org || FREEMAIL.has(org)) {
     return email;
+  }
+  if (foreign) {
+    return org;
   }
   const label = org.split(".")[0];
   return label.charAt(0).toUpperCase() + label.slice(1);
@@ -876,8 +903,10 @@ function isPublicHttps(url, eigenesNetz = false) {
     if (!eigenesNetz && u.port != -1 && u.port != 443) {
       return false;
     }
-    const host = u.host.toLowerCase();
-    return !(host == "localhost" || host.endsWith(".local") || host.endsWith(".localhost") ||
+    // Punkt am Ende („nas.local.“) ist derselbe Name; home.arpa: Heimnetz (RFC 8375)
+    const host = u.host.toLowerCase().replace(/\.+$/, "");
+    return !(host == "localhost" || host == "home.arpa" || host.endsWith(".home.arpa") ||
+      host.endsWith(".local") || host.endsWith(".localhost") ||
       /\.(invalid|example|test|onion)$/.test(host) || host.endsWith(".example.com") ||
       host.endsWith(".internal") || host.endsWith(".lan") || host.endsWith(".home") ||
       /^[\d.]+$/.test(host) || host.includes(":") || !host.includes("."));
@@ -924,16 +953,82 @@ function gegenstelleUrteil(remote, { eigenesNetz = false, nurErgebnis = false } 
   return nurErgebnis ? "ergebnis" : "abbruch";
 }
 
+// Adressen des Namens vor dem Verbinden ansehen: ist eine davon privat, geht gar keine Anfrage hinaus. Mit Proxy
+// (oder wenn er sich nicht ermitteln lässt) keine eigene DNS-Frage: den Namen löst dann der Proxy auf. Die Prüfung in
+// onStartRequest bleibt für den Fall, dass der Name beim Verbinden eine andere Adresse liefert.
+async function gegenstelleVorab(uri) {
+  const direkt = await new Promise(resolve => {
+    try {
+      Cc["@mozilla.org/network/protocol-proxy-service;1"].getService(Ci.nsIProtocolProxyService).asyncResolve(uri, 0, {
+        QueryInterface: ChromeUtils.generateQI(["nsIProtocolProxyCallback"]),
+        onProxyAvailable(request, asked, info, status) {
+          resolve(Components.isSuccessCode(status) && (!info || info.type == "direct"));
+        },
+      });
+    } catch {
+      resolve(false);
+    }
+  });
+  if (!direkt) {
+    return;
+  }
+  const adressen = await new Promise((resolve, reject) => {
+    Services.dns.asyncResolve(uri.asciiHost, Ci.nsIDNSService.RESOLVE_TYPE_DEFAULT, 0, null, {
+      QueryInterface: ChromeUtils.generateQI(["nsIDNSListener"]),
+      onLookupComplete(request, record, status) {
+        if (!Components.isSuccessCode(status)) {
+          reject(new Error(`network error 0x${(status >>> 0).toString(16)}`));
+          return;
+        }
+        try {
+          const liste = [];
+          record.QueryInterface(Ci.nsIDNSAddrRecord);
+          while (record.hasMore()) {
+            liste.push(record.getNextAddrAsString());
+          }
+          resolve(liste);
+        } catch (e) {
+          reject(e);
+        }
+      },
+    }, Services.tm.mainThread, {});
+  });
+  if (adressen.some(isPrivateAddress)) {
+    throw new Error("blocked address");
+  }
+}
+
 // Zeitüberschreitungen zählen: dann kein „kein Logo“ merken (nur langsames Netz)
 let fetchTimeouts = 0;
+
+// Kontaktbilder eingeschaltet? Vor jeder einzelnen Anfrage gefragt, nicht nur am Anfang der Suche. Abgebrochene
+// Suchen zählen wie Zeitüberschreitungen: kein „kein Logo“ merken
+let photoStops = 0;
+function photosAllowed() {
+  if (Services.prefs.getBoolPref(CONTACT_PHOTOS_PREF, true)) {
+    return true;
+  }
+  photoStops++;
+  return false;
+}
+
+// Abruf für Absenderbilder und Kontaktfotos: nur, solange die Kontaktbilder eingeschaltet sind
+async function fetchPhoto(win, url, options = {}) {
+  if (!photosAllowed()) {
+    throw new Error("contact photos off");
+  }
+  return fetchWithTimeout(win, url, { ...options, allowed: photosAllowed });
+}
 
 // Abruf über einen eigenen Kanal statt fetch: fetch folgt Umleitungen, bevor
 // sich ihr Ziel prüfen lässt – der Absender könnte so auf Geräte im lokalen
 // Netz umleiten. Hier wird jedes Umleitungsziel vor dem Verbinden geprüft.
 // Zeitlimit und Größengrenze (max Bytes) gelten für die ganze Antwort, danach
 // wird abgebrochen; mit truncate liefert eine längere Antwort nur ihren Anfang.
+// Vor dem Verbinden (auch nach jeder Umleitung) werden die Adressen des Namens geprüft und allowed() gefragt; false
+// heißt: nichts senden.
 // Ergebnis wie bei fetch: ok, status, url, headers.get(), text(), arrayBuffer()
-function fetchWithTimeout(win, url, { method = "GET", headers = {}, body = null, max = 2 * 1024 * 1024, truncate = false, followRedirects = true, eigenesNetz = false, nurErgebnis = false } = {}) {
+function fetchWithTimeout(win, url, { method = "GET", headers = {}, body = null, max = 2 * 1024 * 1024, truncate = false, followRedirects = true, eigenesNetz = false, nurErgebnis = false, allowed = () => true } = {}) {
   return new Promise((resolve, reject) => {
     if (!isPublicHttps(url, eigenesNetz)) {
       reject(new Error("blocked url"));
@@ -1009,6 +1104,15 @@ function fetchWithTimeout(win, url, { method = "GET", headers = {}, body = null,
       fetchTimeouts++;
       fail(new Error("timeout"));
     }, FETCH_TIMEOUT);
+    // eigenes Netz erlaubt oder Ein-Klick-Abmeldung (Verteiler im eigenen Netz): keine Adressprüfung
+    const beforeSend = async uri => {
+      if (!eigenesNetz && !nurErgebnis) {
+        await gegenstelleVorab(uri);
+      }
+      if (!settled && !allowed()) {
+        throw new Error("no longer allowed");
+      }
+    };
     channel.notificationCallbacks = {
       QueryInterface: ChromeUtils.generateQI(["nsIInterfaceRequestor", "nsIChannelEventSink"]),
       getInterface(iid) {
@@ -1030,67 +1134,77 @@ function fetchWithTimeout(win, url, { method = "GET", headers = {}, body = null,
           fail(new Error("blocked redirect"));
           return;
         }
-        current = newChannel;
-        callback.onRedirectVerifyCallback(Cr.NS_OK);
-      },
-    };
-    try {
-      channel.asyncOpen({
-        QueryInterface: ChromeUtils.generateQI(["nsIStreamListener", "nsIRequestObserver"]),
-        onStartRequest(request) {
-          current = request;
-          // Gegenstelle ansehen: zeigt der Name auf eine private Adresse, abbrechen
-          // (über einen Proxy ist die Gegenstelle der Proxy, dann keine Prüfung)
-          let remote = "";
-          try {
-            if (!request.QueryInterface(Ci.nsIProxiedChannel).proxyInfo) {
-              remote = request.QueryInterface(Ci.nsIHttpChannelInternal).remoteAddress;
-            }
-          } catch {} // gewollt: Kanal ohne diese Angaben, dann keine Prüfung
-          const urteil = gegenstelleUrteil(remote, { eigenesNetz, nurErgebnis });
-          if (urteil == "abbruch") {
-            fail(new Error("blocked address"));
-          } else if (urteil == "ergebnis") {
-            // Verteiler im eigenen Netz: die Anfrage ist angekommen, nichts lesen
-            finish(request);
-            try {
-              request.cancel(Cr.NS_BINDING_ABORTED);
-            } catch {} // gewollt: Anfrage schon beendet
-          }
-        },
-        onDataAvailable(request, stream, offset, count) {
-          const input = Cc["@mozilla.org/binaryinputstream;1"].createInstance(Ci.nsIBinaryInputStream);
-          input.setInputStream(stream);
-          const chunk = new Uint8Array(count);
-          input.readArrayBuffer(count, chunk.buffer);
-          if (size + count > max) {
-            if (!truncate) {
-              fail(new Error("too large"));
-              return;
-            }
-            parts.push(chunk.subarray(0, max - size));
-            size = max;
-            finish(request);
-            request.cancel(Cr.NS_BINDING_ABORTED);
+        beforeSend(newChannel.URI).then(() => {
+          if (settled) { // Zeitlimit während der Prüfung
+            callback.onRedirectVerifyCallback(Cr.NS_ERROR_ABORT);
             return;
           }
-          parts.push(chunk);
-          size += count;
-        },
-        onStopRequest(request, status) {
-          if (request != current) {
-            return; // alter Kanal nach einer Umleitung
+          current = newChannel;
+          callback.onRedirectVerifyCallback(Cr.NS_OK);
+        }, e => {
+          callback.onRedirectVerifyCallback(Cr.NS_ERROR_ABORT);
+          fail(e);
+        });
+      },
+    };
+    const listener = {
+      QueryInterface: ChromeUtils.generateQI(["nsIStreamListener", "nsIRequestObserver"]),
+      onStartRequest(request) {
+        current = request;
+        // Gegenstelle ansehen: zeigt der Name auf eine private Adresse, abbrechen
+        // (über einen Proxy ist die Gegenstelle der Proxy, dann keine Prüfung)
+        let remote = "";
+        try {
+          if (!request.QueryInterface(Ci.nsIProxiedChannel).proxyInfo) {
+            remote = request.QueryInterface(Ci.nsIHttpChannelInternal).remoteAddress;
           }
-          if (Components.isSuccessCode(status)) {
-            finish(request);
-          } else {
-            fail(new Error(`network error 0x${(status >>> 0).toString(16)}`));
+        } catch {} // gewollt: Kanal ohne diese Angaben, dann keine Prüfung
+        const urteil = gegenstelleUrteil(remote, { eigenesNetz, nurErgebnis });
+        if (urteil == "abbruch") {
+          fail(new Error("blocked address"));
+        } else if (urteil == "ergebnis") {
+          // Verteiler im eigenen Netz: die Anfrage ist angekommen, nichts lesen
+          finish(request);
+          try {
+            request.cancel(Cr.NS_BINDING_ABORTED);
+          } catch {} // gewollt: Anfrage schon beendet
+        }
+      },
+      onDataAvailable(request, stream, offset, count) {
+        const input = Cc["@mozilla.org/binaryinputstream;1"].createInstance(Ci.nsIBinaryInputStream);
+        input.setInputStream(stream);
+        const chunk = new Uint8Array(count);
+        input.readArrayBuffer(count, chunk.buffer);
+        if (size + count > max) {
+          if (!truncate) {
+            fail(new Error("too large"));
+            return;
           }
-        },
-      });
-    } catch (e) {
-      fail(e);
-    }
+          parts.push(chunk.subarray(0, max - size));
+          size = max;
+          finish(request);
+          request.cancel(Cr.NS_BINDING_ABORTED);
+          return;
+        }
+        parts.push(chunk);
+        size += count;
+      },
+      onStopRequest(request, status) {
+        if (request != current) {
+          return; // alter Kanal nach einer Umleitung
+        }
+        if (Components.isSuccessCode(status)) {
+          finish(request);
+        } else {
+          fail(new Error(`network error 0x${(status >>> 0).toString(16)}`));
+        }
+      },
+    };
+    beforeSend(channel.URI).then(() => {
+      if (!settled) {
+        channel.asyncOpen(listener);
+      }
+    }).catch(fail);
   });
 }
 
@@ -1380,12 +1494,16 @@ const MacPhotos = {
     return (name || "").normalize("NFC").replace(/\s+/g, " ").trim().toLowerCase();
   },
 
+  // true, wenn die Liste gelesen ist und gilt
   async load() {
     if (!Services.prefs.getBoolPref(CONTACT_PHOTOS_PREF, true)) {
-      return; // Kontaktbilder ausgeschaltet
+      return false; // Kontaktbilder ausgeschaltet
     }
     try {
       const list = await IOUtils.readJSON(PathUtils.join(this.folder(), "index.json"));
+      if (!Services.prefs.getBoolPref(CONTACT_PHOTOS_PREF, true)) {
+        return false; // während des Lesens ausgeschaltet (forget)
+      }
       this.byEmail.clear();
       this.byName.clear();
       for (const entry of list) {
@@ -1401,7 +1519,9 @@ const MacPhotos = {
       }
       this.version++;
       log("mac photos loaded", { photos: list.length, emails: this.byEmail.size });
+      return true;
     } catch {} // Kandidat fürs Protokoll: Bilder aus Fotos nicht ladbar
+    return false;
   },
 
   // Dateipfad zum Foto eines Kontakts (über E-Mail-Adressen, sonst Name)
@@ -1454,8 +1574,7 @@ const MacPhotos = {
       log("mac photos sync", { ms: Date.now() - t0, exitCode, photos: out.trim(), err: err.trim().slice(0, 160) });
       // unverändert: nichts neu laden und die Absenderbilder behalten
       const geaendert = out.trim().split(" ")[1] != "0";
-      if (exitCode == 0 && (geaendert || this.version == 0)) {
-        await this.load();
+      if (exitCode == 0 && (geaendert || this.version == 0) && await this.load()) {
         // Dateien von Kontakten, die es nicht mehr gibt, entfernen
         const keep = new Set([...this.byEmail.values(), ...this.byName.values()]);
         for (const child of await IOUtils.getChildren(dir)) {
@@ -1739,6 +1858,10 @@ class AvatarResolver {
     this.generation++;
     this.byEmail.clear();
     this.pending.clear();
+    // aus: die laufende Suche bricht ab; nach dem Einschalten neu suchen statt auf ihr leeres Ergebnis zu warten
+    if (!Services.prefs.getBoolPref(CONTACT_PHOTOS_PREF, true)) {
+      this.domainPending.clear();
+    }
   }
 
   resolve(email, hint = {}) {
@@ -2017,7 +2140,7 @@ class AvatarResolver {
       return null;
     }
     try {
-      const res = await fetchWithTimeout(win, url, { eigenesNetz: true });
+      const res = await fetchPhoto(win, url, { eigenesNetz: true });
       const type = (res.headers.get("content-type") || "").split(";")[0].trim();
       // Anmeldeseiten (iCloud: 401 mit HTML) sind kein Foto – dann Initialen
       if (!res.ok || !type.startsWith("image/")) {
@@ -2078,7 +2201,7 @@ class AvatarResolver {
           return null;
         }
         let found = null;
-        const timeoutsBefore = fetchTimeouts;
+        const timeoutsBefore = fetchTimeouts, stopsBefore = photoStops;
         // Nur die Hauptdomain: eine vom Absender frei gewählte Unterdomain darf das Gerät nie verlassen
         // (weder DNS-Frage noch Abruf), sonst verrät der Abruf, dass seine Mail gezeigt wurde
         found = await this.bimi(win, org);
@@ -2093,17 +2216,24 @@ class AvatarResolver {
         } else if (found) {
           found = { src: await this.normalize(found.src), small: false, n: 6, source: found.source };
         }
-        if (found || fetchTimeouts == timeoutsBefore) {
+        if (found || (fetchTimeouts == timeoutsBefore && photoStops == stopsBefore)) {
           this.cache.set(key, found || { src: null, v: LOGO_MISS_V });
         }
         return found;
-      })().finally(() => this.domainPending.delete(key));
+      })().finally(() => {
+        if (this.domainPending.get(key) == p) {
+          this.domainPending.delete(key);
+        }
+      });
       this.domainPending.set(key, p);
     }
     return this.domainPending.get(key);
   }
 
   async bimi(win, domain) {
+    if (!photosAllowed()) {
+      return null;
+    }
     let records;
     try {
       records = await DNS.txt(`default._bimi.${domain}`);
@@ -2120,7 +2250,7 @@ class AvatarResolver {
         continue;
       }
       try {
-        const res = await fetchWithTimeout(win, m[1], { max: 256 * 1024 });
+        const res = await fetchPhoto(win, m[1], { max: 256 * 1024 });
         if (!res.ok) {
           continue;
         }
@@ -2149,7 +2279,7 @@ class AvatarResolver {
     // Icons aus dem <head> der Startseite (apple-touch-icon bevorzugt)
     for (const home of [`https://www.${org}/`, `https://${org}/`]) try {
       // nur der Anfang mit dem <head> wird gebraucht
-      const res = await fetchWithTimeout(win, home, {
+      const res = await fetchPhoto(win, home, {
         headers: { Accept: "text/html" },
         max: 1000000,
         truncate: true,
@@ -2199,7 +2329,7 @@ class AvatarResolver {
         if (!scored.length && manifest) {
           try {
             const murl = Services.io.newURI(base).resolve(manifest);
-            const mres = await fetchWithTimeout(win, murl, { max: 64 * 1024 });
+            const mres = await fetchPhoto(win, murl, { max: 64 * 1024 });
             if (mres.ok) {
               const mbase = mres.url;
               for (const src of manifestIcons(await mres.text()).slice(0, 3)) {
@@ -2231,7 +2361,7 @@ class AvatarResolver {
         continue;
       }
       try {
-        const res = await fetchWithTimeout(win, url, { max: 512 * 1024 });
+        const res = await fetchPhoto(win, url, { max: 512 * 1024 });
         const type = (res.headers.get("content-type") || "").split(";")[0];
         if (!res.ok || !type.startsWith("image/")) {
           continue;
@@ -3120,7 +3250,11 @@ const EarlyTheme = {
     }
     return (await IOUtils.readUTF8(path)).slice(0, 4096);
   },
-  async sync() {
+  // (nacheinander: ein noch laufendes Schreiben legte die Kopie sonst nach dem Entfernen wieder an)
+  sync() {
+    return (this.syncing = (this.syncing || Promise.resolve()).then(() => this.syncNow()));
+  },
+  async syncNow() {
     try {
       if (Services.prefs.getBoolPref(EARLY_THEME_PREF, false) && Services.prefs.getBoolPref("extensions.mailcards.bundledTheme", true)) {
         await this.write();

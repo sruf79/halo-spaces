@@ -209,7 +209,7 @@ test("Mehrwochen-Scrollen: der alte Monatsname im Kopf blendet beim Scrollen aus
   const [geist] = blende(false);
   assert.deepEqual([geist.textContent, geist.style.left, geist.getAttribute("aria-hidden")], ["October 2026", "10px", "true"]);
   await new Promise(r => setImmediate(r));
-  assert.equal(geist.parentNode, null);
+  assert.ok(geist.parentNode === null);
   assert.equal(blende(true).length, 0);
 });
 

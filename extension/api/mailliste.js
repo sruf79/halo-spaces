@@ -320,14 +320,19 @@ function folderReorder(win, tree, refresh) {
   };
   const apply = (p, uri) => {
     // Abstand 100: Thunderbird reiht später angelegte Ordner in die Lücken ein, ohne die übrigen neu zu nummerieren
+    // (ein Ordner kann seit dem Loslassen verschwunden sein, auch der oberste: das Konto nennt irgendeiner der übrigen)
+    let key = null;
     p.rows.forEach((row, i) => {
       const folder = lookup(row);
       if (folder) {
+        key ??= folder.server.key;
         folder.userSortOrder = (i + 1) * 100;
         pane.setOrderToRowInAllModes(folder, folder.userSortOrder);
       }
     });
-    const key = lookup(p.rows[0]).server.key;
+    if (!key) {
+      return;
+    }
     Services.prefs.setStringPref(FOLDERS_ORDERED_PREF, [...new Set([...orderedServers(), key])].join(","));
     refresh();
     const moved = tree.rows.indexOf(tree.rows.find(r => r.uri == uri && r.modeName == "all"));
@@ -375,8 +380,11 @@ function folderReorder(win, tree, refresh) {
   // Thunderbirds Befehl zum Zurücksetzen (Kontextmenü des Kontos) hat die Plätze gelöscht: wieder die übliche Folge
   const onReset = () => {
     const kept = orderedServers().filter(key => {
-      const root = MailServices.accounts.getIncomingServer(key)?.rootFolder;
-      return root?.descendants.some(f => f.userSortOrder != NONE &&
+      let server = null;
+      try {
+        server = MailServices.accounts.getIncomingServer(key);
+      } catch {} // gewollt: Konto inzwischen gelöscht, sein Schlüssel fällt aus der Liste
+      return server?.rootFolder?.descendants.some(f => f.userSortOrder != NONE &&
         (f.parent.isServer || (f.parent.parent?.isServer && /^\[(Gmail|Google Mail)\]$/.test(f.parent.name))));
     });
     // Thunderbird reiht die zurückgesetzten Zeilen nach der Beschriftung ein. Ordner derselben Aufgabe heißen hier gleich
@@ -668,9 +676,10 @@ class EnhancerMailliste {
   // Liste (die am Mac sonst die Auswahl umschaltet) und vor cmd_space; Umschalt+Leertaste, Eingabefelder und alles
   // außerhalb der Liste bleiben bei Thunderbird
   hookSpaceKey(win) {
-    const soft = { pane: null, target: 0, at: 0 };
-    const smoothTo = (pane, top) => {
+    const soft = { pane: null, mail: null, target: 0, at: 0 };
+    const smoothTo = (pane, mail, top) => {
       soft.pane = pane;
+      soft.mail = mail;
       soft.target = top;
       soft.at = Date.now();
       pane.scrollTo({ top, behavior: "smooth" }); // flüssig wie Apple Mail (folgt der Systemeinstellung für sanftes Blättern)
@@ -684,7 +693,9 @@ class EnhancerMailliste {
       const visible = !!win.paneLayout?.messagePaneVisible;
       const cards = visible ? this.spaceCards(win) : null;
       let single = false;
+      let mail = null; // Zeile und Mail: das Fenster der Leseansicht bleibt beim Wechsel der Mail dasselbe
       try {
+        mail = `${i} ${view?.getMsgHdrAt(i)?.messageId}`;
         // ein zugeklappter Faden zählt als eine Zeile mit mehreren Mails – mit Karten ist er eine Konversation
         single = !!view && i >= 0 && !!view.getMsgHdrAt(i) && (view.numSelected == 1 || (!!cards && view.selection.count == 1));
       } catch {
@@ -700,7 +711,7 @@ class EnhancerMailliste {
       // läuft noch ein weiches Blättern (Druck innerhalb einer Sekunde), zählt dessen Ziel als Ausgangspunkt,
       // damit zwei schnelle Drücke genau zwei Höhen ergeben
       const now = Date.now();
-      const pend = pane && soft.pane === pane && now - soft.at < 1000 ? soft.target : null;
+      const pend = pane && soft.pane === pane && soft.mail === mail && now - soft.at < 1000 ? soft.target : null;
       const baseY = pend ?? (cards ? pane.scrollTop : pane?.scrollY) ?? 0;
       const height = (cards ? pane?.clientHeight : pane?.innerHeight) ?? 0;
       const maxY = (cards ? pane.scrollHeight - height : pane?.scrollMaxY) ?? 0;
@@ -713,11 +724,11 @@ class EnhancerMailliste {
       if (action == "native") {
         win.top.goDoCommand("cmd_space", event); // mit dem Ereignis, damit Thunderbird die Umschalttaste sieht
       } else if (action == "back") {
-        smoothTo(pane, Math.max(0, baseY - height));
+        smoothTo(pane, mail, Math.max(0, baseY - height));
       } else if (action == "show") {
         win.top.goDoCommand("cmd_toggleMessagePane"); // wie F8, die markierte Mail erscheint
       } else if (action == "scroll") {
-        smoothTo(pane, Math.min(maxY, baseY + height));
+        smoothTo(pane, mail, Math.min(maxY, baseY + height));
       } else {
         // ausgeblendete Kopien derselben Mail (data-mc-dup) wie Gruppenköpfe überspringen
         const next = nextMailRow(view.rowCount, i, k => !(view.getFlagsAt(k) & 0x20000000) && !this.isDuplicateIndex(view, k));
@@ -774,15 +785,16 @@ class EnhancerMailliste {
     }
     if ((spec == "about:blank" || (startHost && host == startHost)) && !win.gDBView?.numSelected) {
       pane.clearAll?.({ alwaysClearWebBrowser: true });
-      log("start page cleared", { spec: spec.slice(0, 60) });
+      log("start page cleared", { blank: spec == "about:blank" }); // ohne Adresse: sie kann eine eigene sein
     }
   }
 
   // Konversation (Leseansicht: about:3pane, eigenes Fenster: dessen about:message): Befehle der Tasten,
   // der Symbol- und Menüleiste und des Rechtsklick-Menüs wirken auf die umrandete Karte bzw. die unter
   // dem Zeiger. listHdrs: die Mails, auf die Thunderbird selbst wirken würde. Ergebnis: menuCard() und
-  // hookController(commandController, answerCard(Befehl), restore) für Antworten und Weiterleiten
-  hookCardCommands(win, conv, { owner, listHdrs: ownHdrs }) {
+  // hookController(commandController, answerCard(Befehl), restore) für Antworten und Weiterleiten.
+  // opened (nur eigenes Fenster): die geöffnete Mail; ihr gelten die Befehle, solange keine Karte umrandet ist
+  hookCardCommands(win, conv, { owner, listHdrs: ownHdrs, opened = null }) {
     const self = this;
     const CONV_CMDS = new Set([...ANSWER_CMDS, "cmd_editAsNew"]);
     // Löschen, Umschalt+Entf, Archivieren, Verschieben, Kopieren, Gelesen, Stern,
@@ -818,7 +830,41 @@ class EnhancerMailliste {
     const menuGoneNow = () => !!(conv.menuOpen && conv.menuCard && (!conv.menuCard.isConnected || conv.menuCard.__mcGone));
     // Lesebefehle, die ohne Kartenziel an Thunderbird gehen (Liste, Faden, Ordner)
     const READ_CMDS = new Set(["cmd_markAsRead", "cmd_toggleRead", "cmd_markThreadAsRead", "cmd_markReadByDate", "cmd_markAllRead"]);
-    const cardTarget = command => {
+    // Eigenes Fenster ohne Rahmen (nach Esc): nur die geöffnete Mail. Liegt der Fokus noch in einer anderen Karte,
+    // führt das Fenster den Befehl aus; ist die geöffnete Mail weg oder zeigt das Fenster eine andere, tut er nichts.
+    // Leseansicht ohne Rahmen: die Auswahl der Liste, auch wenn der Fokus noch in einer anderen Karte liegt (Löschen und
+    // Archivieren reicht Thunderbirds Karte selbst an die Liste weiter, Spam, Stern und Schlagwort nicht)
+    const openedTarget = (command, view) => {
+      if (conv.menuOpen || win.mailContextMenu?.selectionIsOverridden) {
+        return null;
+      }
+      if (!opened) {
+        if (!view || conv.box.classList.contains("mc-stack")) {
+          return null;
+        }
+        let hdrs = [];
+        try {
+          hdrs = ownHdrs();
+        } catch {} // gewollt: ohne Ansicht keine gewählten Mails
+        return hdrs.length == 1 && sameMail(view.gMessage, hdrs[0]) ? null : "liste";
+      }
+      const hdr = opened();
+      if (!hdr?.folder) {
+        return null;
+      }
+      const shown = sameMail(win.gMessage, hdr);
+      if (!view) {
+        return shown || !CARD_GONE.has(command) ? null : "gesperrt";
+      }
+      if (sameMail(view.gMessage, hdr)) {
+        return null;
+      }
+      const card = [...conv.box.querySelectorAll(".mc-conv-card")].find(c => sameMail(c.__mcHdr, hdr));
+      return shown && card && !card.__mcGone ? "liste" : "gesperrt";
+    };
+    // view: Mailansicht, deren Verteiler den Befehl bekam (Fokus in einer Karte). Ergebnis wie cardCommandTarget, dazu
+    // „liste“: Ziel ist die Mail der Liste bzw. des Fensters, view zeigt aber eine andere
+    const cardTarget = (command, view = null) => {
       if (!CARD_DO.has(command) && !CARD_OFF.has(command)) {
         return null;
       }
@@ -832,13 +878,13 @@ class EnhancerMailliste {
       const selectedCard = box?.isConnected ? box.querySelector(".mc-conv-card.mc-selected") : null, onCard = menuCard();
       // (häufigster Fall ohne Rahmen: die Auswahl der Liste gar nicht erst abfragen)
       if (!selectedCard && !onCard && !conv.gesperrt && !menuGone) {
-        return null;
+        return openedTarget(command, view);
       }
       let listHdrs = [];
       try {
         listHdrs = ownHdrs();
       } catch {} // gewollt: ohne Ansicht keine gewählten Mails
-      const t = cardCommandTarget({
+      const pick = hdrs => cardCommandTarget({
         stack: !!box?.classList.contains("mc-stack"),
         menuOpen: conv.menuOpen,
         menuCard: onCard,
@@ -846,9 +892,14 @@ class EnhancerMailliste {
         overridden: !!win.mailContextMenu?.selectionIsOverridden,
         selectedCard,
         gesperrt: !!conv.gesperrt,
-        listHdrs,
+        listHdrs: hdrs,
       });
-      return t == "gesperrt" && !CARD_GONE.has(command) && !menuGone ? null : t;
+      const t = pick(listHdrs);
+      // (ohne die Mails der Liste nennt pick die Karte selbst)
+      if (!t && view && listHdrs.length == 1 && !sameMail(view.gMessage, listHdrs[0]) && pick([])) {
+        return "liste";
+      }
+      return t == "gesperrt" && !CARD_GONE.has(command) && !menuGone ? openedTarget(command, view) : t;
     };
     const lastTarget = () => {
       try {
@@ -884,6 +935,10 @@ class EnhancerMailliste {
       let dest = null;
       if (junk && !inJunk && settings?.manualMark && f.canDeleteMessages) {
         if (settings.manualMarkMode == Ci.nsISpamSettings.MANUAL_MARK_MODE_DELETE) {
+          // im Papierkorb wäre das endgültig: dort nur einstufen, wie Thunderbird (DetermineActionsForJunkChange)
+          if (f.isSpecialFolder(Ci.nsMsgFolderFlags.Trash, true)) {
+            return false;
+          }
           f.deleteMessages([hdr], userAction(null), false, false, null, true);
           return true;
         }
@@ -974,9 +1029,14 @@ class EnhancerMailliste {
           ? "The archives folder for this identity could not be found. Select a different folder and try again."
           : "The selected messages could not be archived."));
     };
-    // Die Karte geht erst, wenn das Archivieren gelungen ist. Solange sie steht, tun Löschen usw. auf ihr nichts;
-    // die Sperre fängt ein Entf ab, falls die Konversation inzwischen neu gebaut wurde (nie die Auswahl der Liste)
-    const awaitArchive = async (t, hdr, result, fluent) => {
+    // die Konversation kann inzwischen neu gebaut sein: dann gilt die neue Karte derselben Mail
+    const cardOf = (t, key) => t.isConnected ? t : [...(conv.box?.isConnected ? conv.box.querySelectorAll(".mc-conv-card") : [])]
+      .find(c => c.__mcHdr?.folder && mailKey(c.__mcHdr) == key);
+    const OPEN = Symbol("offen"); // Verschieben ohne Rückruf des Kopierdiensts: weder gelungen noch gescheitert
+    // Die Karte geht erst, wenn das Archivieren oder Verschieben gelungen ist. Solange sie steht, tun Löschen usw. auf
+    // ihr nichts; die Sperre fängt ein Entf ab, falls die Konversation inzwischen neu gebaut wurde (nie die Auswahl der
+    // Liste). Scheitert das Verschieben, meldet es Thunderbird selbst
+    const awaitArchive = async (t, hdr, result, fluent, command = "cmd_archive") => {
       const key = mailKey(hdr);
       const locked = !conv.gesperrt && t.classList.contains("mc-selected");
       conv.archiving.add(key);
@@ -984,18 +1044,16 @@ class EnhancerMailliste {
         conv.gesperrt = true;
       }
       refreshCommands();
-      let error = null;
+      let error = null, open = false;
       try {
-        await result;
+        open = await result === OPEN;
       } catch (e) {
         error = e || new Error("Archive failed");
-        log("card command error", "cmd_archive", e);
+        log("card command error", command, e);
       }
       conv.archiving.delete(key);
-      // die Konversation kann inzwischen neu gebaut sein: dann gilt die neue Karte derselben Mail
-      const card = t.isConnected ? t : [...(conv.box?.isConnected ? conv.box.querySelectorAll(".mc-conv-card") : [])]
-        .find(c => c.__mcHdr?.folder && mailKey(c.__mcHdr) == key);
-      if (!error) {
+      const card = cardOf(t, key);
+      if (!error && !open) {
         dropCard(card || t);
       } else if (locked && card?.classList.contains("mc-selected")) {
         conv.gesperrt = false;
@@ -1004,7 +1062,7 @@ class EnhancerMailliste {
       if (!win.closed) {
         refreshCommands();
       }
-      if (error) {
+      if (error && command == "cmd_archive") {
         await archiveError(error, fluent);
       }
     };
@@ -1014,21 +1072,57 @@ class EnhancerMailliste {
       }
       const hdr = t.__mcHdr, f = hdr.folder;
       const msgWindow = win.top?.msgWindow || null;
+      // Ergebnis beim Verschieben: Promise, das der Rückruf des Kopierdiensts entscheidet (der Server kann noch
+      // ablehnen). Bleibt er eine Minute aus, ist die Karte wieder bedienbar; ein später Erfolg nimmt sie noch weg
       const copy = (dest, isMove) => {
         if (!(dest instanceof Ci.nsIMsgFolder) || dest == f) {
-          return false;
+          return null;
+        }
+        let listener = null, result = null;
+        if (isMove) {
+          const key = mailKey(hdr);
+          result = new Promise((resolve, reject) => {
+            let late = false;
+            const timer = setTimeout(() => {
+              late = true;
+              log("card move timeout", dest.URI);
+              resolve(OPEN);
+            }, 60 * 1000);
+            listener = {
+              QueryInterface: ChromeUtils.generateQI(["nsIMsgCopyServiceListener"]),
+              onStartCopy() {},
+              onProgress() {},
+              setMessageKey() {},
+              getMessageId() {
+                return null;
+              },
+              onStopCopy(status) {
+                clearTimeout(timer);
+                if (!Components.isSuccessCode(status)) {
+                  reject(new Error(`Move failed: ${status}`));
+                  return;
+                }
+                resolve();
+                const card = late && cardOf(t, key);
+                if (card) {
+                  dropCard(card);
+                  refreshCommands();
+                }
+              },
+            };
+          });
         }
         try {
-          MailServices.copy.copyMessages(f, [hdr], dest, isMove, null, true, true);
+          MailServices.copy.copyMessages(f, [hdr], dest, isMove, listener, true, true);
         } catch {
           // ältere Fassung: msgWindow statt „interactive“
-          MailServices.copy.copyMessages(f, [hdr], dest, isMove, null, msgWindow, true);
+          MailServices.copy.copyMessages(f, [hdr], dest, isMove, listener, msgWindow, true);
         }
         Services.prefs.setStringPref("mail.last_msg_movecopy_target_uri", dest.URI);
         Services.prefs.setBoolPref("mail.last_msg_movecopy_was_move", isMove);
-        return isMove;
+        return result;
       };
-      let gone = false;
+      let gone = false, moving = null;
       try {
         switch (command) {
           case "cmd_deleteMessage":
@@ -1059,10 +1153,10 @@ class EnhancerMailliste {
           }
           case "cmd_moveMessage":
           case "cmd_copyMessage":
-            gone = copy(args[0], command == "cmd_moveMessage");
+            moving = copy(args[0], command == "cmd_moveMessage");
             break;
           case "cmd_moveToFolderAgain":
-            gone = copy(lastTarget(), Services.prefs.getBoolPref("mail.last_msg_movecopy_was_move", true));
+            moving = copy(lastTarget(), Services.prefs.getBoolPref("mail.last_msg_movecopy_was_move", true));
             break;
           case "cmd_markAsRead":
           case "cmd_markAsUnread":
@@ -1148,6 +1242,10 @@ class EnhancerMailliste {
         }
       } catch (e) {
         log("card command error", command, e);
+        return;
+      }
+      if (moving) {
+        awaitArchive(t, hdr, moving, false, command).catch(e => log("card command error", command, e));
         return;
       }
       if (gone) {
@@ -1291,7 +1389,8 @@ class EnhancerMailliste {
     // hookCardCommands: ein fremdes (stehen geblieben nach fehlgeschlagenem Abschalten vor einem Update) gehört
     // zu toten Karten und gilt nicht als Umleitung
     const mark = {};
-    const hookController = (cc, answerCard, restore = true) => {
+    // view: bei einer Mailansicht unter bzw. in den Karten deren Fenster
+    const hookController = (cc, answerCard, restore = true, view = null) => {
       if (!commandRedirectReady(cc)) {
         return false;
       }
@@ -1310,7 +1409,10 @@ class EnhancerMailliste {
         if (listRow) {
           return isOn.call(this, command, ...rest);
         }
-        const t = cardTarget(command);
+        const t = cardTarget(command, view);
+        if (t == "liste") {
+          return win.commandController.isCommandEnabled(command, ...rest);
+        }
         if (t) {
           return cardEnabled(command, t);
         }
@@ -1320,7 +1422,14 @@ class EnhancerMailliste {
         }
         // Antworten und Weiterleiten nie auf einen Entwurf
         const card = CONV_CMDS.has(command) && answerCard(command);
-        return card ? !(ANSWER_CMDS.has(command) && isDraft(card.__mcHdr)) : isOn.call(this, command, ...rest);
+        if (!card) {
+          return isOn.call(this, command, ...rest);
+        }
+        if (ANSWER_CMDS.has(command) && isDraft(card.__mcHdr)) {
+          return false;
+        }
+        const fits = answerFits(command, card);
+        return fits ?? command != "cmd_replyGroup";
       };
       cc.doCommand = function (command, ...rest) {
         // Doppelklick und Eingabetaste in der Liste öffnen bzw. bearbeiten die Zeile (auch einen Entwurf), nie
@@ -1333,7 +1442,12 @@ class EnhancerMailliste {
             listRow = false;
           }
         }
-        const t = cardTarget(command);
+        const t = cardTarget(command, view);
+        // umrandet ist die Mail der Liste bzw. des Fensters, der Fokus liegt in einer anderen Karte: deren eigener
+        // Befehl löschte bzw. archivierte die falsche Mail
+        if (t == "liste") {
+          return win.commandController.doCommand(command, ...rest);
+        }
         if (t) {
           return cardRun(command, t, rest);
         }
@@ -1342,7 +1456,7 @@ class EnhancerMailliste {
         }
         const card = CONV_CMDS.has(command) && answerCard(command);
         if (card) {
-          return self.cardAction({}, card, command);
+          return answerFits(command, card) === false ? undefined : self.cardAction({}, card, command, rest[0]);
         }
         return READ_CMDS.has(command) && conv.userReads ? conv.userReads(() => doIt.call(this, command, ...rest)) : doIt.call(this, command, ...rest);
       };
@@ -1398,7 +1512,10 @@ class EnhancerMailliste {
         hdrs,
       });
     };
-    const listTarget = () => menuCard() || (conv.thread || conv.copies ? conv.threadTarget() : null);
+    // „Antwort an Liste“: die umrandete Karte; ohne Rahmen nur beim zugeklappten Faden die neueste. Ein Kontextmenü
+    // der Liste auf einer nicht gewählten Zeile bleibt bei Thunderbird
+    const listTarget = () => menuCard() || (win.mailContextMenu?.selectionIsOverridden ? null
+      : conv.thread || conv.copies || conv.box?.querySelector(".mc-conv-card.mc-selected") ? conv.threadTarget() : null);
     // Befehle und Rechtsklick-Menü auf die Karten lenken; Antworten und Weiterleiten auf die
     // angeklickte bzw. neueste Karte
     const cards = this.hookCardCommands(win, conv, {
@@ -1419,7 +1536,7 @@ class EnhancerMailliste {
     // auf die angeklickte bzw. neueste Karte lenken (Board Qywmk)
     // (Karten verschwinden samt Mailansicht: nur Thunderbirds eigene Ansicht bekommt einen Restorer)
     const hookMessageWindow = (cw, restore = true) => cards.hookController(cw?.commandController,
-      command => command != "cmd_replylist" && (menuCard() || conv.threadTarget()), restore);
+      command => command == "cmd_replylist" ? listTarget() : menuCard() || conv.threadTarget(), restore, cw);
     conv.onCardWindow = cw => hookMessageWindow(cw, false);
     const one = pane.displayMessage, many = pane.displayMessages;
     // Thunderbird leert die Leseansicht auch ohne displayMessage (Ordnerwechsel:
@@ -1721,6 +1838,7 @@ class EnhancerMailliste {
         const card = [...(conv.box?.querySelectorAll(".mc-conv-card") || [])].find(c => sameMail(c.__mcHdr, shown));
         return shown ? [card ? card.__mcHdr : shown] : [];
       },
+      opened: () => conv.selectedHdr,
     });
     // Antworten: die Karte unter dem Rechtsklick; ein gewählter Entwurf wird nicht beantwortet
     const answerCard = command => {
@@ -1732,7 +1850,17 @@ class EnhancerMailliste {
     if (!conv.cardsSelectable) {
       log("conversation window: no command redirect, cards not selectable");
     }
-    conv.onCardWindow = cw => cards.hookController(cw.commandController, answerCard, false);
+    // Fokus in einer Karte (nach Klick hinein): Kürzel und Menü nehmen deren Befehle. Auch dort gilt die umrandete
+    // Karte, ohne Rahmen die geöffnete Mail, wie bei den Knöpfen oben; Alt+↓/↑ und Esc bewegen den Fokus nicht
+    // (ist es die Karte selbst, bleibt es bei Thunderbird)
+    const focusTarget = cw => {
+      const list = conv.box?.isConnected ? [...conv.box.querySelectorAll(".mc-conv-card")] : [];
+      const opened = conv.selectedHdr;
+      const card = cards.menuCard() || list.find(c => c.classList.contains("mc-selected")) ||
+        (opened?.folder ? list.find(c => sameMail(c.__mcHdr, opened)) || { __mcHdr: opened } : null);
+      return card && !isDraft(card.__mcHdr) && card.querySelector?.(".mc-conv-browser")?.contentWindow == cw ? null : card;
+    };
+    conv.onCardWindow = cw => cards.hookController(cw.commandController, () => focusTarget(cw), false, cw);
     // über wrapFn: das Abschalten ohne Neustart bringt Thunderbirds displayMessage in jeder Reihenfolge zurück, auch
     // unter oder über der Hülle der Einladungsleiste (hookImipReset); eine fremde Hülle obenauf bleibt
     const { outer: wrapped, restore } = wrapFn(mwin, "displayMessage", orig => function (uri, ...rest) {
@@ -2307,6 +2435,11 @@ class EnhancerMailliste {
     Services.obs.addObserver(observer, "mail:composeSendProgressStop");
     this.restorers.push(() => Services.obs.removeObserver(observer, "mail:composeSendProgressStop"));
     this.restorers.push(() => clearTimeout(this.outboxTimer));
+    // ebenso das erneute Zählen für „Send Later“ (countScheduled), auch wenn gerade noch gezählt wird
+    this.restorers.push(() => {
+      this.scheduledEnded = true;
+      clearTimeout(this.scheduledRetry);
+    });
   }
 
   // Zustand der „Outbox“ unter den Favoriten neu bestimmen (outboxStep) und bei Wechsel die Ordnerlisten nachziehen
@@ -2375,7 +2508,7 @@ class EnhancerMailliste {
       return;
     }
     const subject = hdr?.mime2DecodedSubject || "";
-    const detail = [subject && `„${subject}“`, message, tr("The message was kept in the Outbox.")].filter(Boolean).join("\n\n");
+    const detail = [subject && tr("“{s}”", { s: subject }), message, tr("The message was kept in the Outbox.")].filter(Boolean).join("\n\n");
     const P = Services.prompt;
     const flags = P.BUTTON_POS_0 * P.BUTTON_TITLE_OK + P.BUTTON_POS_1 * P.BUTTON_TITLE_IS_STRING;
     const result = await P.asyncConfirmEx(win.browsingContext.top, P.MODAL_TYPE_WINDOW,
@@ -2599,6 +2732,65 @@ class EnhancerMailliste {
     });
   }
 
+  // Gewählte Mails ohne die ausgeblendeten Kopien (dieselbe Mail aus einem anderen Ordner) in zugeklappten
+  // Unterhaltungen, für „Remind Me“. Welche Kopie halo ausblendet, zeigt erst die aufgeklappte Ansicht: kurz aufklappen,
+  // nachsehen, zuklappen. Was sie aus anderem Grund nicht zeigt (gelesene Mails in „Themen: Ungelesene“), bleibt dabei
+  selectedWithoutCopies(win) {
+    const view = win.gDBView, tree = win.threadTree;
+    const all = [...(view?.getSelectedMsgHdrs?.() || [])];
+    if (!tree || !view?.selection || !(view.numSelected > view.selection.count)) {
+      return all;
+    }
+    const keyOf = hdr => `${hdr.folder?.URI}#${hdr.messageKey}`;
+    const hidden = new Set();
+    const picked = [...tree.selectedIndices], current = tree.currentIndex;
+    let touched = false;
+    try {
+      for (const i of picked) {
+        // (0x20000000: Gruppenkopf bei „Grouped by Sort“, wie in hookCollapsedCommands)
+        if (!view.isContainer(i) || view.isContainerOpen(i) || view.getFlagsAt(i) & 0x20000000) {
+          continue;
+        }
+        const thread = view.getThreadContainingIndex(i);
+        const mails = Array.from({ length: thread.numChildren }, (_, n) => thread.getChildHdrAt(n)).filter(Boolean);
+        const ids = mails.map(h => h.messageId).filter(Boolean);
+        if (new Set(ids).size == ids.length) {
+          continue; // keine Kopie dabei
+        }
+        const before = view.rowCount, shown = [];
+        touched = true;
+        view.toggleOpenState(i);
+        try {
+          for (let k = i; k <= i + view.rowCount - before; k++) {
+            if (k == i || !this.isDuplicateIndex(view, k)) {
+              shown.push(view.getMsgHdrAt(k));
+            }
+          }
+        } finally {
+          view.toggleOpenState(i);
+        }
+        const keys = new Set(shown.map(keyOf)), seen = new Set(shown.map(h => h.messageId).filter(Boolean));
+        for (const h of mails) {
+          if (!keys.has(keyOf(h)) && seen.has(h.messageId)) {
+            hidden.add(keyOf(h));
+          }
+        }
+      }
+    } catch (e) {
+      log("selected without copies error", String(e).slice(0, 160));
+    } finally {
+      if (touched) {
+        tree.setSelectedIndices(picked, true);
+        if (tree.currentIndex != current) {
+          // (der Setter der Liste rollte zur Zeile)
+          tree._selection.currentIndex = current;
+          tree._updateCurrentIndexClasses();
+        }
+      }
+    }
+    return all.filter(h => !hidden.has(keyOf(h)));
+  }
+
   // Doppelklick (bzw. Enter, „Öffnen“) auf eine zugeklappte Konversation:
   // wie Apple Mail ein Fenster mit der neuesten Mail. Thunderbird zählt zur
   // Auswahl einer zugeklappten Konversation alle ihre Mails und öffnete für
@@ -2647,7 +2839,9 @@ class EnhancerMailliste {
   // ausgeblendeten Kopien derselben Mail aus anderen Ordnern. Thunderbird nimmt alle Mails der Unterhaltung
   // (MailUtils.confirmDelete: selection.count != numSelected) und lässt sich dabei nicht filtern. Deshalb für die
   // Dauer des Befehls aufklappen, nur die sichtbaren Zeilen wählen, danach wieder zuklappen. Umhüllt werden die
-  // Einträge der Befehlstabelle (wie hookOpenThread), nicht cc.doCommand (das umhüllt schon die Karten-Hülle)
+  // Einträge der Befehlstabelle (wie hookOpenThread), nicht cc.doCommand (das umhüllt schon die Karten-Hülle).
+  // Ziehen und der Stern auf der Karte laufen nicht über die Tabelle: collapsedDrag und onFlag unten;
+  // mit dem Finger: __mcShownSelection
   hookCollapsedCommands(win) {
     const table = win.commandController?._callbackCommands;
     if (!table || table.__mcCollapsed) {
@@ -2658,6 +2852,7 @@ class EnhancerMailliste {
     const DUMMY = 0x20000000; // Gruppenkopf („Grouped by Sort“), wie ROW_DUMMY in mailkarten.js
     const names = ["cmd_deleteMessage", "cmd_shiftDeleteMessage", "cmd_archive", "cmd_moveMessage", "cmd_copyMessage",
       "cmd_moveToFolderAgain", "cmd_markAsRead", "cmd_markAsUnread", "cmd_toggleRead", "cmd_markAsFlagged", "cmd_markAsJunk",
+      "cmd_markAsNotJunk", "cmd_applyFiltersToSelection", "cmd_copyDecryptedTo",
       ...Array.from({ length: 9 }, (_, n) => `cmd_tag${n + 1}`), "cmd_addTag", "cmd_removeTags", "cmd_toggleTag"];
     // dieselbe Message-ID mehrfach in der Unterhaltung an Zeile i?
     const copies = (view, i) => {
@@ -2690,7 +2885,8 @@ class EnhancerMailliste {
         const hdr = view.getMsgHdrAt(i), before = view.rowCount;
         view.toggleOpenState(i);
         const added = view.rowCount - before;
-        if (added > 0) {
+        // (auch ohne neue Zeile: in „Themen: Ungelesene“ kann alles Übrige gelesen sein, offen ist die Unterhaltung trotzdem)
+        if (added > 0 || view.isContainerOpen(i)) {
           roots.push(hdr);
         }
         return Math.max(added, 0);
@@ -2699,6 +2895,11 @@ class EnhancerMailliste {
         tree.setSelectedIndices(out, true);
       }
       return roots;
+    };
+    // Tastatur-Platz zurückstellen, ohne zu rollen (wie dupSelect): der Setter der Liste rollt immer zur Zeile
+    const putCurrent = (tree, i) => {
+      tree._selection.currentIndex = i;
+      tree._updateCurrentIndexClasses();
     };
     const fold = (view, tree, roots, current) => {
       for (const hdr of roots) {
@@ -2710,11 +2911,92 @@ class EnhancerMailliste {
       }
       const c = rowOf(view, current);
       if (c >= 0) {
-        tree.currentIndex = c;
+        putCurrent(tree, c);
+      }
+    };
+    // ist eine zugeklappte Unterhaltung mit Kopie gewählt?
+    const pickedCopies = (view, tree) => !!view?.selection && !!tree && view.numSelected > view.selection.count &&
+      tree.selectedIndices.some(i => collapsedWithCopies(view, i));
+    const currentHdr = (view, tree) => {
+      try {
+        return tree.currentIndex >= 0 ? view.getMsgHdrAt(tree.currentIndex) : null;
+      } catch {
+        return null; // gewollt: Gruppenkopf hat keine Mail
+      }
+    };
+    // Befehle (commandWithRest), Ziehen und Stern: von allen Mails (all) nur auslassen, was aufgeklappt nicht sichtbar ist (shown) und dessen Message-ID
+    // eine sichtbare Mail trägt. Was die Ansicht aus anderem Grund nicht zeigt (gelesene Mails in „Themen: Ungelesene“,
+    // ignorierte Teilbäume), geht mit wie bei Thunderbird
+    const withoutCopies = (all, shown) => {
+      const keyOf = hdr => `${hdr.folder?.URI}#${hdr.messageKey}`;
+      const keys = new Set(shown.map(keyOf));
+      const ids = new Set(shown.map(hdr => hdr.messageId).filter(Boolean));
+      return all.filter(hdr => keys.has(keyOf(hdr)) || !ids.has(hdr.messageId));
+    };
+    // Löschen und Spam treffen nur die gezeigten Zeilen: Thunderbird führt sie in der Ansicht selbst aus, und was sie
+    // auch aufgeklappt nicht zeigt, bleibt liegen. Nicht nachholen: Löschen in zwei Schritten ginge auch los, wenn Thunderbird
+    // gerade nicht löscht, und bräuchte zweimal Rückgängig
+    const SHOWN_ONLY = new Set(["cmd_deleteMessage", "cmd_shiftDeleteMessage", "cmd_markAsJunk", "cmd_markAsNotJunk"]);
+    // die übrigen Befehle fragen gDBView.getSelectedMsgHdrs() und bekommen dort genau die Mails kept. gDBView liest
+    // gViewWrapper.dbView, dort steht so lange ein Stellvertreter. Sein Ziel ist ein leeres Objekt: die Eigenschaften der
+    // echten Ansicht sind fest, ein Proxy darauf dürfte nichts anderes liefern. Was ein Befehl anders erledigt (Thunderbird
+    // vor 162: doCommand), läuft an der echten Ansicht, also nur mit den gezeigten Zeilen
+    const commandWithRest = (view, kept, run) => {
+      const wrapper = win.gViewWrapper;
+      const standIn = new Proxy({}, {
+        get: (_, key) => (key == "getSelectedMsgHdrs" ? () => [...kept] : typeof view[key] == "function" ? view[key].bind(view) : view[key]),
+        has: (_, key) => key in view,
+        set: (_, key, value) => {
+          view[key] = value;
+          return true;
+        },
+      });
+      wrapper.dbView = standIn;
+      try {
+        return run();
+      } finally {
+        if (wrapper.dbView === standIn) {
+          wrapper.dbView = view;
+        }
+      }
+    };
+    // Mails der Auswahl, alle und ohne die ausgeblendeten Kopien; nur kurz nachsehen, danach ist alles wieder zugeklappt
+    const peekSelection = (view, tree) => {
+      const all = [...view.getSelectedMsgHdrs()];
+      const current = currentHdr(view, tree);
+      const roots = spread(view, tree);
+      try {
+        return { all, kept: withoutCopies(all, [...view.getSelectedMsgHdrs()]) };
+      } finally {
+        fold(view, tree, roots, current);
       }
     };
     let busy = false;
     const restore = [];
+    // Ziehen mit dem Finger (hookTouchMailDrag) verschiebt selbst: Mails der Auswahl ohne die ausgeblendeten Kopien, nach
+    // derselben Regel wie mit der Maus (peekSelection); null, wenn keine Unterhaltung mit Kopie gewählt ist
+    win.__mcShownSelection = () => {
+      const view = win.gDBView, tree = win.threadTree;
+      if (!pickedCopies(view, tree)) {
+        return null;
+      }
+      return peekSelection(view, tree).kept;
+    };
+    restore.push(() => delete win.__mcShownSelection);
+    // „Kein Spam“ führt Thunderbird in einer eigenen Tabelle, die doCommand zuerst fragt: als Eintrag dieser Tabelle umhüllen
+    const viewCommands = win.commandController._viewCommands, NOT_JUNK = "cmd_markAsNotJunk";
+    if (viewCommands && NOT_JUNK in viewCommands && !(NOT_JUNK in table)) {
+      const type = viewCommands[NOT_JUNK];
+      const notJunk = () => win.gDBView.doCommand(type);
+      table[NOT_JUNK] = notJunk;
+      delete viewCommands[NOT_JUNK];
+      restore.push(() => {
+        viewCommands[NOT_JUNK] = type;
+        if (table[NOT_JUNK] === notJunk) {
+          delete table[NOT_JUNK];
+        }
+      });
+    }
     for (const name of names) {
       const orig = table[name];
       if (typeof orig != "function") {
@@ -2722,12 +3004,11 @@ class EnhancerMailliste {
       }
       const wrapped = function (...args) {
         const view = win.gDBView, tree = win.threadTree;
-        let roots = [], current = null;
+        let roots = [], current = null, all = null, kept = null;
         try {
           // (numSelected > count: mindestens eine zugeklappte Unterhaltung ist gewählt; erst ohne Aufklappen prüfen,
           // ob eine davon eine Kopie enthält, sonst fragte beim Löschen danach Thunderbird noch einmal, Ä11)
-          if (!busy && view?.selection && tree && view.numSelected > view.selection.count &&
-              tree.selectedIndices.some(i => collapsedWithCopies(view, i))) {
+          if (!busy && pickedCopies(view, tree)) {
             if (name == "cmd_deleteMessage" || name == "cmd_shiftDeleteMessage") {
               const { MailUtils } = ChromeUtils.importESModule("resource:///modules/MailUtils.sys.mjs");
               const folder = win.gFolder || view.hdrForFirstSelectedMessage?.folder;
@@ -2743,9 +3024,8 @@ class EnhancerMailliste {
                 return undefined;
               }
             }
-            try {
-              current = tree.currentIndex >= 0 ? view.getMsgHdrAt(tree.currentIndex) : null;
-            } catch {} // gewollt: Gruppenkopf hat keine Mail
+            all = SHOWN_ONLY.has(name) ? null : [...view.getSelectedMsgHdrs()];
+            current = currentHdr(view, tree);
             roots = spread(view, tree);
           }
         } catch (e) {
@@ -2754,9 +3034,18 @@ class EnhancerMailliste {
         if (!roots.length) {
           return orig.apply(this, args);
         }
+        try {
+          // (nur wenn außer den gezeigten Zeilen noch Mails dazugehören)
+          const shown = all && win.gViewWrapper?.dbView === view ? [...view.getSelectedMsgHdrs()] : null;
+          const rest = shown && withoutCopies(all, shown);
+          kept = rest?.length > shown?.length ? rest : null;
+        } catch (e) {
+          log("collapsed command rest error", String(e).slice(0, 160));
+        }
         busy = true;
         try {
-          return orig.apply(this, args);
+          const run = () => orig.apply(this, args);
+          return kept ? commandWithRest(view, kept, run) : run();
         } finally {
           busy = false;
           try {
@@ -2773,9 +3062,135 @@ class EnhancerMailliste {
         }
       });
     }
+    // Ziehen: Thunderbird legt jede Mail der Auswahl in event.dataTransfer. Aufgeklappt bleiben darf die Unterhaltung dabei
+    // nicht (die gezogene Zeile stünde woanders), deshalb nur kurz nachsehen (peekSelection) und die ausgeblendeten
+    // Kopien beim Füllen auslassen; Thunderbird zählt die Mails in der Reihenfolge von getSelectedMsgHdrs. Rückgabe: Ereignis für Thunderbird; null, wenn es nichts auszulassen gibt
+    const collapsedDrag = event => {
+      const view = win.gDBView, tree = win.threadTree;
+      const row = event.target?.closest?.('tr[is^="thread-"]');
+      if (!view || !tree || !row || win.gViewWrapper?.isExpandedGroupedByHeaderAtIndex(row.index)) {
+        return null;
+      }
+      if (!tree.selectedIndices.includes(row.index)) {
+        if (event.ctrlKey || event.shiftKey) {
+          return null;
+        }
+        tree.selectedIndex = row.index; // wie Thunderbird: eine nicht gewählte Zeile zuerst wählen
+      }
+      if (!pickedCopies(view, tree)) {
+        return null;
+      }
+      const { all, kept } = peekSelection(view, tree);
+      const keep = new Set(kept);
+      let count = 0;
+      const place = all.map(hdr => (keep.has(hdr) ? count++ : -1));
+      if (!count || count == all.length) {
+        return null;
+      }
+      const through = (obj, own) => new Proxy(obj, {
+        get: (t, key) => (key in own ? own[key] : typeof t[key] == "function" ? t[key].bind(t) : t[key]),
+        set: (t, key, value) => {
+          t[key] = value;
+          return true;
+        },
+      });
+      const dataTransfer = through(event.dataTransfer, {
+        mozSetDataAt(type, data, index) {
+          if (place[index] >= 0) {
+            event.dataTransfer.mozSetDataAt(type, data, place[index]);
+          }
+        },
+      });
+      // das Bild am Zeiger nennt sonst die Zahl mit den Kopien
+      const image = () => {
+        if (count == 1) {
+          const box = row.getBoundingClientRect();
+          event.dataTransfer.setDragImage(row, event.clientX - box.x, event.clientY - box.y);
+        } else {
+          ChromeUtils.importESModule("moz-src:///comm/mail/modules/DragUtils.sys.mjs").DragUtils.setMultiDragImage(event, count);
+        }
+      };
+      return { event: through(event, { dataTransfer }), image };
+    };
+    if (typeof win.threadPane?._onDragStart == "function") {
+      restore.push(wrapFn(win.threadPane, "_onDragStart", orig => function (event) {
+        let drag = null;
+        try {
+          drag = collapsedDrag(event);
+        } catch (e) {
+          log("collapsed drag error", String(e).slice(0, 160));
+        }
+        const result = orig.call(this, drag ? drag.event : event);
+        try {
+          drag?.image();
+        } catch (e) {
+          log("collapsed drag image error", String(e).slice(0, 160));
+        }
+        return result;
+      }).restore);
+    }
+    // Mails, die Thunderbird bei der zugeklappten Zeile i nimmt (bei Schnellfilter oder „Ungelesene“ nicht die ganze
+    // Unterhaltung). Ohne getCollapsedMsgHdrsAt (bis Thunderbird 161, auch ESR 153) die Zeile dafür allein wählen;
+    // die Auswahl stellt der Aufrufer zurück
+    const hdrsAtRow = (view, tree, i) => {
+      if (typeof view.getCollapsedMsgHdrsAt == "function") {
+        return [...view.getCollapsedMsgHdrsAt(i)];
+      }
+      tree.setSelectedIndices([i], true);
+      return [...view.getSelectedMsgHdrs()];
+    };
+    // Stern auf der Karte: Thunderbird nimmt alle Mails der Unterhaltung in dieser Zeile (hdrsAtRow), gewählt oder nicht. Vor
+    // seinem Empfänger (Capture) die ausgeblendeten Kopien bestimmen und nur die übrigen umstellen; gibt es nichts
+    // auszulassen, macht es Thunderbird selbst
+    const onFlag = event => {
+      const view = win.gDBView, tree = win.threadTree, i = event.detail?.index;
+      try {
+        if (!view || !(i >= 0) || !collapsedWithCopies(view, i)) {
+          return;
+        }
+        const picked = tree.selectedIndices, current = tree.currentIndex, before = view.rowCount;
+        const flagged = view.getMsgHdrAt(i).isFlagged, shown = [];
+        let all = [];
+        try {
+          all = hdrsAtRow(view, tree, i);
+          view.toggleOpenState(i);
+          try {
+            for (let k = i; k <= i + view.rowCount - before; k++) {
+              if (k == i || !self.isDuplicateIndex(view, k)) {
+                shown.push(view.getMsgHdrAt(k));
+              }
+            }
+          } finally {
+            view.toggleOpenState(i);
+          }
+        } finally {
+          tree.setSelectedIndices(picked, true);
+          if (tree.currentIndex != current) {
+            putCurrent(tree, current);
+          }
+        }
+        const kept = withoutCopies(all, shown);
+        if (kept.length == all.length) {
+          return;
+        }
+        // (selbst nach Ordnern trennen: MailUtils.batchByFolder fehlt in Thunderbird 159)
+        const byFolder = new Map();
+        for (const hdr of kept) {
+          byFolder.set(hdr.folder, [...(byFolder.get(hdr.folder) || []), hdr]);
+        }
+        event.stopImmediatePropagation();
+        byFolder.forEach((hdrs, folder) => folder.markMessagesFlagged(hdrs, !flagged));
+      } catch (e) {
+        log("collapsed star error", String(e).slice(0, 160));
+      }
+    };
+    const flagTree = win.threadTree;
+    flagTree?.addEventListener?.("toggle-flag", onFlag, true);
+    restore.push(() => flagTree?.removeEventListener?.("toggle-flag", onFlag, true));
     table.__mcCollapsed = true;
     this.addWinRestorer(win, () => {
-      restore.forEach(fn => fn());
+      // (rückwärts: „Kein Spam“ erst aus der Hülle nehmen, dann an seinen Platz zurück)
+      restore.reverse().forEach(fn => fn());
       delete table.__mcCollapsed;
     });
   }

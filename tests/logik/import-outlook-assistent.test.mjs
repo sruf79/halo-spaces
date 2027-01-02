@@ -46,11 +46,11 @@ function assistent({ ohneQuellen = false, brueckeFehlt = false } = {}) {
 test("Outlook-Assistent: eigene Auswahl steht vor „Import from a file“, der Bereich vor der Fußzeile; zweites Einhängen ändert nichts", () => {
   const a = assistent();
   const wahl = a.doc.getElementById("mcPstSource");
-  assert.equal(wahl.nextElementSibling, a.datei);
+  assert.ok(wahl.nextElementSibling === a.datei);
   assert.equal(a.pane.nextElementSibling.id, "importFooter");
   assert.equal(a.pane.hidden, true);
   assert.equal(a.flow.radio.value, "halo-pst");
-  assert.equal(a.P.hookWizard(a.win), a.flow);
+  assert.ok(a.P.hookWizard(a.win) === a.flow);
   assert.equal(a.doc.querySelectorAll("#tabPane-halopst").length, 1);
   assert.deepEqual(a.ruf, ["bruecke"]);
 });
@@ -59,8 +59,8 @@ test("Outlook-Assistent: ohne Startseite oder ohne Brücke bleibt der Assistent 
   for (const wie of [{ ohneQuellen: true }, { brueckeFehlt: true }]) {
     const a = assistent(wie);
     assert.ok(!a.flow);
-    assert.equal(a.doc.getElementById("tabPane-halopst"), null);
-    assert.equal(a.doc.getElementById("mcPstSource"), null);
+    assert.ok(a.doc.getElementById("tabPane-halopst") === null);
+    assert.ok(a.doc.getElementById("mcPstSource") === null);
   }
 });
 
@@ -146,10 +146,10 @@ test("Outlook-Assistent: der Lauf bekommt die Auswahl, sperrt Zurück und Schrit
   a.knopf.start.feuere("click");
   const erster = args;
   a.knopf.start.feuere("click"); // zweiter Klick startet nicht noch einmal
-  assert.equal(args, erster);
+  assert.ok(args === erster);
   const [source, win, status, progress, teile] = args;
   assert.equal(source, q);
-  assert.equal(win, a.win);
+  assert.ok(win === a.win);
   assert.deepEqual([teile.mail, [...teile.folders], teile.contacts, teile.calendar], [true, ["Eingang", "Eingang\u0000Alt"], true, true]);
   assert.equal(a.knopf.zurueck.disabled, true);
   assert.deepEqual(a.schritte.map(s => s.disabled), [true, true]);

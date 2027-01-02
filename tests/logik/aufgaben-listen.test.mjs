@@ -202,7 +202,7 @@ test("Archiv: Kontextmenü und Taste A, alle übrigen Aufgabenlisten lassen Arch
 
   restorers.forEach(r => r());
   assert.equal(Filter.prototype.propertyFilter, echt);
-  assert.deepEqual(menu.kinder, [marke]);
+  assert.ok(menu.kinder.length === 1 && menu.kinder[0] === marke);
   taste("a");
   assert.equal(archiv.length, 2);
 });

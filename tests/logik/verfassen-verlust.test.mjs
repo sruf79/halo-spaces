@@ -3,7 +3,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { lade } from "./lader.mjs";
-import { bekannterFehler } from "./bekannt.mjs";
 import { fenster, el } from "./minidom.mjs";
 
 // ---- Weiterleiten im Text ----
@@ -77,7 +76,7 @@ test("Weiterleitung: ein Betreff mit gewöhnlichem Datum bleibt, wie er ist", ()
   assert.equal(w.wert("Subject"), "Termin am 12 Oct 2026 um 10:00");
 });
 
-bekannterFehler("Weiterleitung: besteht der Betreff nur aus einem Datum im Mailformat, wird er im Kopf der Weiterleitung umgeschrieben", () => {
+test("Weiterleitung: besteht der Betreff nur aus einem Datum im Mailformat, wird er im Kopf der Weiterleitung umgeschrieben", () => {
   const w = weiterleitung({ betreff: DATUM });
   w.context.appleForwardHeader(w.win);
   assert.equal(w.wert("Subject"), DATUM);
@@ -232,7 +231,7 @@ test("Kontaktauswahl: Suche nach dem Namen oder der Hauptadresse setzt die Haupt
   }
 });
 
-bekannterFehler("Kontaktauswahl: wer die zweite Adresse eines Kontakts sucht, bekommt beim Wählen die Hauptadresse eingesetzt (Mail geht an die Firma statt privat)", () => {
+test("Kontaktauswahl: wer die zweite Adresse eines Kontakts sucht, bekommt beim Wählen diese eingesetzt (nicht die Hauptadresse)", () => {
   const { contactPickerGroups, contactPickerEntry } = lade();
   const treffer = contactPickerGroups([contactPickerEntry(zweiAdressen)], "clara@privat.invalid").flatMap(g => [...g.items]);
   assert.ok(treffer.some(e => e.email == "clara@privat.invalid"));

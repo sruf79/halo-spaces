@@ -37,7 +37,7 @@ test("Zugeklappt: eigene Rückfrage nur, wenn Thunderbird danach keine Löschwar
 // Attrappe: eine zugeklappte Unterhaltung aus drei Mails an Zeile 0; mit Kopie ist die dritte dieselbe Mail wie die zweite
 function aufbau({ kopie, antwort = true }) {
   const { CardEnhancer, context } = lade();
-  const st = { open: false, toggles: 0, fragen: 0, orig: 0, auswahl: null, gewaehlt: [] };
+  const st = { open: false, toggles: 0, fragen: 0, orig: 0, platz: 0, auswahl: null, gewaehlt: [] };
   context.ChromeUtils.importESModule = () => ({
     MailUtils: { confirmDelete: () => (st.fragen++, antwort) },
   });
@@ -63,6 +63,8 @@ function aufbau({ kopie, antwort = true }) {
   const tree = {
     selectedIndices: [0],
     currentIndex: 0,
+    _selection: {},
+    _updateCurrentIndexClasses: () => st.platz++,
     setSelectedIndices: l => (st.auswahl = l),
     toggleSelectionAtIndex: i => st.gewaehlt.push(i),
   };
@@ -98,6 +100,7 @@ test("Zugeklappt: Unterhaltung mit Kopie, eine Rückfrage, Befehl aufgeklappt oh
   assert.equal(st.open, false);
   assert.equal(st.toggles, 2);
   assert.deepEqual(st.gewaehlt, [0]);
+  assert.equal(st.platz, 1); // Tastatur-Platz zurückgestellt
 });
 
 test("Zugeklappt: Abbrechen in der Rückfrage lässt Liste und Auswahl unverändert", () => {

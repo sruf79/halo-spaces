@@ -48,6 +48,13 @@ test("Anhänge: was nicht in die Reihe passt, steht hinter „+N“ mit den Name
   assert.equal(passt.more.hidden, true);
 });
 
+test("Anhänge: Umkehrzeichen im Namen täuschen im Tooltip von „+N“ keine andere Endung vor", () => {
+  const h = bau();
+  h.kacheln[3].setAttribute("name", "rechnung\u202efdp.exe");
+  h.reihe.layout();
+  assert.equal(h.more.title, "datei2\nrechnungfdp.exe\ndatei4");
+});
+
 test("Anhänge aufrollen: höchstens bis ans Ende, erste Reihe oben; zurück auf Anfang", () => {
   const h = bau();
   h.klick();

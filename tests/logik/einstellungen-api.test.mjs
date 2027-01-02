@@ -5,7 +5,6 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import vm from "node:vm";
 import { lade } from "./lader.mjs";
-import { bekannterFehler } from "./bekannt.mjs";
 
 const P = "extensions.mailcards.";
 const sections = vm.runInNewContext(`${readFileSync(new URL("../../extension/options/sections.js", import.meta.url), "utf8")}\nSECTIONS;`);
@@ -141,9 +140,22 @@ test("Seite: jede Zeile hat eine Einstellung dahinter, jede angebotene Auswahl l
   assert.deepEqual(Object.keys(s.SETTINGS).filter(k => !aufSeite.has(k)), ["composeFormatBar", "discardTo"], "nur diese stehen nicht auf der Seite");
 });
 
-bekannterFehler("Speichern: gibt eine Richtlinie eine andere, nicht gesperrte Vorgabe, lässt sich der Standard von halo.spaces nicht wählen (der Wert wird gelöscht statt gespeichert)", async () => {
+test("Speichern: gibt eine Richtlinie eine andere, nicht gesperrte Vorgabe, lässt sich der Standard von halo.spaces trotzdem wählen", async () => {
   const s = starte();
   const p = s.context.Services.prefs, lies = p.getBoolPref;
   p.getBoolPref = (k, def) => lies(k, k == `${P}contactPhotos` ? false : def); // Vorgabe „aus“, kein Nutzerwert
   assert.equal(await s.api.setSetting("contactPhotos", true), true);
+  assert.equal(s.prefs.get(`${P}contactPhotos`), true);
+  assert.equal(await s.api.setSetting("contactPhotos", null), false, "Zurücksetzen: Vorgabe der Richtlinie");
+  assert.equal(s.prefs.has(`${P}contactPhotos`), false);
+});
+
+test("Speichern: gesperrte andere Vorgabe – der Standard landet nicht als wirkungsloser Wert im Profil", async () => {
+  const s = starte({ gesperrt: [`${P}contactPhotos`] });
+  const p = s.context.Services.prefs, lies = p.getBoolPref;
+  let geschrieben = 0;
+  p.getBoolPref = (k, def) => lies(k, k == `${P}contactPhotos` ? false : def);
+  p.setBoolPref = () => geschrieben++;
+  assert.equal(await s.api.setSetting("contactPhotos", true), false);
+  assert.equal(geschrieben, 0);
 });

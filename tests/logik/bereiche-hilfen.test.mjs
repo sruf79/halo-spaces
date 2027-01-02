@@ -2,7 +2,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { lade } from "./lader.mjs";
-import { bekannterFehler } from "./bekannt.mjs";
 
 const eq = (a, b) => assert.deepEqual(JSON.parse(JSON.stringify(a)), b);
 
@@ -33,8 +32,10 @@ test("Fünfter Bereich: Adresse ohne Schema bekommt https, nur http(s) mit volls
   }
 });
 
-bekannterFehler("Fünfter Bereich: Adresse mit Port ohne Schema („nas.example.org:5001“) gilt als Webadresse", () => {
+test("Fünfter Bereich: Adresse mit Port ohne Schema („nas.example.org:5001“) gilt als Webadresse", () => {
   assert.equal(fuenfter().normalizeURL("nas.example.org:5001"), "https://nas.example.org:5001/");
+  assert.equal(fuenfter().normalizeURL("nas.example.org:5001/web?x=1"), "https://nas.example.org:5001/web?x=1");
+  assert.equal(fuenfter().normalizeURL("mailto:5001@example.org"), null);
 });
 
 const MODUS = "extensions.mailcards.fifthSpace", ADDON = "extensions.mailcards.fifthSpaceAddon", ADRESSE = "extensions.mailcards.fifthSpaceUrl";
@@ -124,7 +125,7 @@ test("Wetter: Ort aus dem Namen – Koordinaten und „Stadt, Land“, unbekannt
   const { Weather, context } = lade({ locale: "de-AT" });
   const adressen = [];
   let treffer = [{ name: "Wien", country: "Österreich", latitude: 48.2, longitude: 16.4 }];
-  context.fetchWithTimeout = async (w, url) => (adressen.push(url), { text: async () => JSON.stringify({ results: treffer }) });
+  context.fetchWithTimeout = async (w, url) => (adressen.push(url), { ok: true, text: async () => JSON.stringify({ results: treffer }) });
   eq(await Weather.geocode({}, "Wien & Umgebung"), { lat: 48.2, lon: 16.4, place: "Wien, Österreich" });
   assert.match(adressen[0], /language=de&name=Wien%20%26%20Umgebung$/);
   treffer = [{ name: "Insel", latitude: 1, longitude: 2 }];

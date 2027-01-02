@@ -95,7 +95,7 @@ test("Warndreieck: Popover einmal je Dokument, Inhalt folgt dem Zustand, Thunder
   const t = teil(), { d, btn } = popover(t);
   t.KontoStatus.setzeFehler("s1", "verbindung", { text: "Connection to server a timed out." });
   const panel = t.kontoWarnOeffnen(btn, false);
-  assert.equal(t.kontoWarnPanel(d), panel);
+  assert.ok(t.kontoWarnPanel(d) === panel);
   const zeile = panel.querySelector(".mc-warn-line"), detail = panel.querySelector(".mc-warn-detail");
   assert.equal(zeile.textContent, "Cannot connect to iCloud.");
   assert.equal(detail.textContent, "Connection to server a timed out.");
@@ -107,7 +107,7 @@ test("Warndreieck: Popover einmal je Dokument, Inhalt folgt dem Zustand, Thunder
   t.kontoWarnFuellen(panel, btn);
   assert.equal(detail.getAttribute("data-l10n-id"), "cert-error-expired");
   assert.equal(detail.textContent, "");
-  assert.equal(panel.querySelector(".mc-warn-button"), erster);
+  assert.ok(panel.querySelector(".mc-warn-button") === erster);
   // offline: kein Text darunter, ein anderer Knopf, der Fluent-Text ist weg
   t.KontoStatus.setzeOffline("gewaehlt");
   t.kontoWarnFuellen(panel, btn);
@@ -127,14 +127,14 @@ test("Warndreieck: per Taste geöffnet steht der Fokus auf dem ersten Knopf und 
   t.KontoStatus.setzeFehler("s1", "anmeldung", { text: "x" });
   let zurueck = 0;
   const panel = t.kontoWarnOeffnen(btn, true, () => zurueck++);
-  assert.equal(d.activeElement, panel.querySelector(".mc-warn-button"));
+  assert.ok(d.activeElement === panel.querySelector(".mc-warn-button"));
   const ev = d.activeElement.feuere("keydown", { key: "Escape" });
   assert.equal(ev.defaultPrevented, true);
   assert.equal(panel.state, "closed");
   assert.equal(zurueck, 1);
   d.body.focus();
   t.kontoWarnOeffnen(btn, false, () => zurueck++);
-  assert.equal(d.activeElement, d.body);
+  assert.ok(d.activeElement === d.body);
   panel.feuere("keydown", { key: "a" });
   assert.equal(panel.state, "open");
   panel.hidePopup();

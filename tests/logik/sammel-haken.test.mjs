@@ -84,7 +84,7 @@ test("Kalender-Dreieck: Text am Symbol, solange Thunderbird die Zeile als fehler
   assert.equal(k.li.hasAttribute("mc-problem"), true);
   assert.ok(k.img.title.includes("Arbeit"), k.img.title);
   assert.equal(k.img.getAttribute("aria-label"), k.img.title);
-  assert.equal(k.beob[0].ziel, k.list);
+  assert.ok(k.beob[0].ziel === k.list);
   assert.equal(k.beob[0].o.attributes, true);
   assert.equal(k.beob[0].o.subtree, true);
   k.li.removeAttribute("calendar-readfailed");
@@ -108,7 +108,7 @@ test("Kalender-Dreieck: Klick öffnet nur das Popover, „Aktualisieren“ lädt
   const down = k.list.fire("mousedown", { target: k.img, button: 0 });
   assert.deepEqual([down.prevented, down.stopped, !!k.panel()], [true, true, false]);
   k.list.fire("click", { target: k.img, button: 2 });
-  assert.equal(k.panel(), undefined);
+  assert.ok(k.panel() === undefined);
   k.list.fire("click", { target: k.img, button: 0 });
   const panel = k.panel();
   assert.equal(panel.state, "open");
@@ -293,9 +293,12 @@ function statusMenue({ tab = false, stufen = [0, 0] } = {}) {
   const cal = { acl: { isCalendarWritable: c => !c.nurLesen, userCanModifyItem: () => true } };
   context.ChromeUtils.importESModule = () => ({ cal });
   const gespeichert = [], stapel = [];
-  context.saveTaskChange = async (win, task, fn) => {
+  context.saveTaskChange = async (win, task, fn, commit) => {
     const r = fn({ ...task, clone: () => ({ ...task }) });
-    r && gespeichert.push(r.item);
+    if (r) {
+      await commit("modify", r.item, r.calendar, r.old, null);
+      gespeichert.push(r.item);
+    }
     if (task.kaputt) {
       throw new Error("x");
     }
@@ -314,7 +317,7 @@ function statusMenue({ tab = false, stufen = [0, 0] } = {}) {
   popup.parentElement = menu;
   const doc = { documentElement: element("html"), querySelectorAll: () => [popup], createXULElement: t => element(t) };
   const win = { document: doc, getSelectedTasks: () => aufgaben, gTabmail: { currentTabInfo: { mode: { type: tab ? "calendarTask" : "tasks" } } },
-    startBatchTransaction: () => stapel.push("an"), endBatchTransaction: () => stapel.push("aus") };
+    doTransaction: async () => {}, startBatchTransaction: () => stapel.push("an"), endBatchTransaction: () => stapel.push("aus") };
   const restorers = [];
   const hook = vm.runInContext("hookTaskStageMenus", context);
   hook(win, restorers);
@@ -621,7 +624,7 @@ test("Kalender-Dreieck: dasselbe Popover wieder, Fokus nur nach Tastatur, ohne F
   panel.state = "closed";
   k.list.fire("click", { target: k.img, button: 0 });
   assert.equal(k.popupset.children.length, 1);
-  assert.equal(k.panel(), panel);
+  assert.ok(k.panel() === panel);
   assert.equal(panel.offen.length, 2);
   // Fehler behoben: „Show Problem“ öffnet nichts mehr
   panel.state = "closed";

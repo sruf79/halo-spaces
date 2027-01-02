@@ -1843,6 +1843,7 @@ function hookMonthIsMultiweek(win, restorers) {
   syncMenu();
   const defaults = Services.prefs.getDefaultBranch("");
   monthWeeksDefault ??= defaults.getIntPref("calendar.weeks.inview", 4);
+  rememberOwnChoice("calendar.weeks.inview", MONTH_WEEKS, monthWeeksDefault);
   defaults.setIntPref("calendar.weeks.inview", MONTH_WEEKS);
   // die Ansicht merkt sich die Zahl beim Start und hört nur aktiv auf die
   // Einstellung – ohne eigenen Wert gleich auf die neue Vorgabe (Messung:
@@ -1877,6 +1878,7 @@ function hookMonthIsMultiweek(win, restorers) {
     monthCmd?.removeAttribute("checked");
     try {
       defaults.setIntPref("calendar.weeks.inview", monthWeeksDefault);
+      restoreOwnChoice("calendar.weeks.inview", MONTH_WEEKS);
       syncWeeks();
     } catch {} // Kandidat fürs Protokoll: Zahl der Wochen bleibt nach dem Entladen verstellt
   });
@@ -2200,6 +2202,12 @@ function timeSegEdit(win, io) {
       write(value);
     }
   };
+  // Angefangenes verwerfen: eine Uhrzeit aus der Auswahlliste gilt stattdessen
+  const drop = () => {
+    pending = null;
+    buf = "";
+    render();
+  };
   // gewähltes Feld als Merkmal (nicht :focus – das gilt nur im aktiven Fenster)
   const mark = target => {
     for (const el of segs) {
@@ -2271,9 +2279,7 @@ function timeSegEdit(win, io) {
     } else if (event.key == "ArrowLeft" || event.key == "ArrowRight") {
       pick(segs[i + (event.key == "ArrowRight" ? 1 : -1)]);
     } else if (event.key == "Backspace" || event.key == "Delete") {
-      pending = null;
-      buf = "";
-      render();
+      drop();
     } else {
       // Eingabe, Tab o. ä.: Angefangenes übernehmen
       commit();
@@ -2301,14 +2307,17 @@ function timeSegEdit(win, io) {
     sum -= units;
     const r = box.getBoundingClientRect();
     const onHour = event.clientX < r.left + r.width / 2;
-    const [h, m] = io.get() || [0, 0];
+    // von der angefangenen Ziffer weiter (wie ↑/↓), sonst überschriebe sie den Wert später
+    const [h, m] = pending || io.get() || [0, 0];
+    pending = null;
+    buf = "";
     // Rad nach oben (deltaY < 0) zählt hoch, wie bei macOS-Uhrzeitfeldern
     const total = ((onHour ? h * 60 + m - units * 60 : h * 60 + m - units) % 1440 + 1440) % 1440;
     write([Math.floor(total / 60), total % 60]);
   }, { passive: false });
   render();
   sync();
-  return { box, segs, pick, render, sync };
+  return { box, segs, pick, drop, render, sync };
 }
 
 // Uhrzeitfeld eines Thunderbird-timepickers als Text zum Eintippen: ersetzt
@@ -2336,7 +2345,9 @@ function inlineTimeEdit(win, tp, set = v => (tp.value = v)) {
 // Ende kommt so zurück, wenn die Uhrzeit wieder nach dem Beginn liegt – auch
 // beim Tippen von Stunden und dann Minuten); ein längerer behält seinen Endtag
 function endFromTime(start, end, [h, m]) {
-  const span = end.getTime() - start.getTime();
+  // (nach der Uhr gerechnet: der Tag einer Zeitumstellung hat 23 oder 25 Stunden)
+  const wall = d => Date.UTC(d.getFullYear(), d.getMonth(), d.getDate(), ...wallHM(d));
+  const span = wall(end) - wall(start);
   const t = new Date((span >= 0 && span < 86400000 ? start : end).getTime());
   t.setHours(h, m, 0, 0);
   if (t < start && t.getFullYear() == start.getFullYear() && t.getMonth() == start.getMonth() &&
@@ -2402,12 +2413,15 @@ function endTimeMenu(win, edit, io, host = null) {
   list.setAttribute("ignorekeys", "true");
   list.id = `mc-end-list-${++endListCount}`; // ids der Zeilen für Vorleser
   (host || doc.querySelector("popupset") || doc.documentElement).append(list);
+  let zeiten = []; // Uhrzeiten der Zeilen
   const fill = () => {
     const start = io.start(), end = io.end();
     list.replaceChildren();
+    zeiten = [];
     for (let k = 1; k <= 6; k++) {
       // (io.plus/instant/label: Schnellfenster rechnet in seiner Zeitzone)
       const t = io.plus ? io.plus(start, k * 30) : new Date(start.getTime() + k * 30 * 60000);
+      zeiten.push(t);
       const item = doc.createXULElement("menuitem");
       item.id = `${list.id}-${k}`;
       item.setAttribute("type", "checkbox");
@@ -2417,7 +2431,10 @@ function endTimeMenu(win, edit, io, host = null) {
       if (end && at(t) == at(end)) {
         item.setAttribute("checked", "true");
       }
-      item.addEventListener("command", () => io.set(t));
+      item.addEventListener("command", () => {
+        edit.drop(); // angefangene Ziffer, sonst überschreibt sie die Wahl beim Verlassen des Felds
+        io.set(t);
+      });
       list.append(item);
     }
   };
@@ -2483,7 +2500,7 @@ function endTimeMenu(win, edit, io, host = null) {
       zeigeAktiv();
     } else if (offen && perTaste && event.key == "Enter" && aktiv >= 0) {
       // Wahl als Zeitpunkt merken: pick kann __mcRefill auslösen und aktiv neu setzen
-      const gewaehlt = new Date(io.start().getTime() + (aktiv + 1) * 30 * 60000);
+      const gewaehlt = zeiten[aktiv];
       edit.pick(event.target.closest?.(".mc-time-seg")); // angefangene Ziffer zuerst übernehmen
       io.set(gewaehlt);
       list.hidePopup();
@@ -2638,7 +2655,7 @@ const AlarmAlerts = {
   // Thunderbirds dismissAlarm nimmt die Zeitgeber ALLER Erinnerungen des Termins weg und stellt die übrigen nur neu,
   // wenn das Speichern gelingt (schreibgeschützter Kalender oder abgelehntes Speichern: die zweite Erinnerung käme
   // nie; wann genau er sie wegnimmt, hängt von der Version ab). Deshalb stellt halo.spaces für die übrigen
-  // Erinnerungen eigene Zeitgeber, unabhängig von Thunderbirds Liste: own (Schlüssel → Zeitgeber), seen (Schlüssel →
+  // Erinnerungen eigene Zeitgeber, unabhängig von Thunderbirds Liste: own (Schlüssel → { at, timer }), seen (Schlüssel →
   // Zeit der letzten Mitteilung), damit keine Erinnerung doppelt kommt, wenn Thunderbird sie doch selbst meldet.
   own: new Map(),
   seen: new Map(),
@@ -2646,6 +2663,9 @@ const AlarmAlerts = {
   KEEP_LATE_MS: 1500,
   // weiter voraus stellt halo.spaces keine eigenen Zeitgeber (Thunderbird lädt seine Erinnerungen regelmäßig neu)
   KEEP_AHEAD_MS: 6 * 3600 * 1000,
+  // spätestens so oft sieht ein eigener Zeitgeber auf die Uhr: im Ruhezustand kann er stehen bleiben und käme sonst
+  // um die Schlafzeit zu spät (Thunderbird stellt seine beim Aufwachen neu)
+  KEEP_STEP_MS: 60000,
   // zurückgestelltes „erledigt“ (Bearbeiten-Fenster offen): Schlüssel → { item, alarm, snooze, zu }
   pending: new Map(),
   pendingTimer: null,
@@ -2661,15 +2681,21 @@ const AlarmAlerts = {
   // wie Thunderbirds addAlarmsForItem); null ohne Zeit
   alarmMs(item, alarm) {
     const { cal } = ChromeUtils.importESModule("resource:///modules/calendar/calUtils.sys.mjs");
-    let d = cal.alarms.calculateAlarmDate(item, alarm);
-    if (!d) {
-      return null;
-    }
+    const d = cal.alarms.calculateAlarmDate(item, alarm);
+    return d ? this.dateMs(cal, d) : null;
+  },
+  dateMs(cal, d) {
     if (d.isDate || d.timezone?.isFloating) {
       d = d.getInTimezone(cal.dtz.defaultTimezone);
       d.isDate = false;
     }
     return d.nativeTime / 1000;
+  },
+  // Termin schon zu Ende bzw. Aufgabe schon fällig gewesen? (ohne Zeit: nein)
+  over(item) {
+    const { cal } = ChromeUtils.importESModule("resource:///modules/calendar/calUtils.sys.mjs");
+    const d = item.endDate || item.dueDate || item.startDate || item.entryDate;
+    return !!d && this.dateMs(cal, d) < Date.now();
   },
   // nach einer Mitteilung: für die übrigen, noch kommenden Erinnerungen desselben Termins eigene Zeitgeber stellen
   keep(item, fired) {
@@ -2684,22 +2710,36 @@ const AlarmAlerts = {
       if (alarm.action != "DISPLAY" || alarm.icalString == fired.icalString) {
         continue;
       }
-      const key = this.key(item, alarm);
       let at = null;
       try {
         at = this.alarmMs(item, alarm);
       } catch (e) {
         log("alarm keep time error", String(e).slice(0, 120));
       }
-      if (at == null || at <= now || at - now > this.KEEP_AHEAD_MS || this.own.has(key)) {
-        continue;
+      if (at != null && at > now) {
+        this.arm(item, alarm, at);
       }
-      const timer = setTimeout(() => {
-        this.own.delete(key);
-        this.fire(key, item, alarm).catch(e => log("alarm keep fire error", String(e).slice(0, 120)));
-      }, at - now + this.KEEP_LATE_MS);
-      this.own.set(key, timer);
     }
+  },
+  // eigener Zeitgeber für die Zeit at; einer zu einer anderen Zeit (Termin verschoben) wird ersetzt
+  arm(item, alarm, at) {
+    const key = this.key(item, alarm), old = this.own.get(key);
+    if (at - Date.now() > this.KEEP_AHEAD_MS || old?.at == at) {
+      return;
+    }
+    clearTimeout(old?.timer);
+    const entry = { at, timer: null };
+    const tick = () => {
+      const rest = at + this.KEEP_LATE_MS - Date.now();
+      if (rest > 0) {
+        entry.timer = setTimeout(tick, Math.min(rest, this.KEEP_STEP_MS));
+        return;
+      }
+      this.own.delete(key);
+      this.fire(key, item, alarm, at).catch(e => log("alarm keep fire error", String(e).slice(0, 120)));
+    };
+    this.own.set(key, entry);
+    tick();
   },
   // der Termin bzw. das Vorkommen, wie es jetzt im Kalender steht; null, wenn es das nicht mehr gibt
   async current(calendar, item) {
@@ -2731,24 +2771,62 @@ const AlarmAlerts = {
     }
     return besteht ? info.getOccurrenceFor(rid) || null : null;
   },
+  // Klick auf die Mitteilung: den Termin öffnen, wie er jetzt im Kalender steht. Der gemeldete Stand ist schon durch
+  // „erledigt“ überholt: aus ihm bearbeitet, lehnte ein lokaler Kalender das Sichern ab, ein Serverkalender verlor
+  // Neueres. Inzwischen gelöscht: nur das Fenster nach vorn
+  openCurrent(cal, item) {
+    const show = it => {
+      const w = cal.window.getCalendarWindow();
+      it ? w?.openEventDialogForViewing(it) : w?.focus();
+    };
+    if (!item.calendar?.getItem) {
+      return show(item);
+    }
+    return this.current(item.calendar, item).catch(e => {
+      log("alarm open current error", String(e).slice(0, 120));
+      return item;
+    }).then(show);
+  },
   // eigener Zeitgeber abgelaufen: nur melden, wenn Thunderbird es nicht selbst getan hat und den Termin samt
-  // dieser Erinnerung noch gibt (gelöscht, abgesagt, Kalender aus oder Erinnerung geändert: nichts)
-  async fire(key, item, alarm) {
-    if (this.seen.has(key) || !this.observer) {
+  // dieser Erinnerung noch gibt (gelöscht, abgesagt, Kalender aus oder Erinnerung geändert: nichts).
+  // planned: Zeit, für die der Zeitgeber gestellt war
+  async fire(key, item, alarm, planned) {
+    const observer = this.observer;
+    if (!observer) {
       return;
     }
     const calendar = item.calendar;
     if (!calendar || calendar.getProperty("disabled") || calendar.getProperty("suppressAlarms")) {
       return;
     }
-    const fresh = await this.current(calendar, item);
-    // erledigte Aufgaben melden nicht (wie Thunderbird)
-    if (!fresh || fresh.status == "CANCELLED" || fresh.isCompleted || this.seen.has(key)) {
+    let fresh = null;
+    try {
+      fresh = await this.current(calendar, item);
+    } catch (e) {
+      // gerade nicht lesbar (Server weg): mit dem zuletzt bekannten Stand melden, außer der Kalender ist entfernt
+      log("alarm keep read error", String(e).slice(0, 120));
+      const { cal } = ChromeUtils.importESModule("resource:///modules/calendar/calUtils.sys.mjs");
+      fresh = cal.manager.getCalendarById(calendar.id) ? item : null;
+    }
+    // während des Lesens abgeschaltet; erledigte Aufgaben melden nicht (wie Thunderbird)
+    if (this.observer != observer || !fresh || fresh.status == "CANCELLED" || fresh.isCompleted) {
       return;
     }
     const same = fresh.getAlarms().find(a => a.action == "DISPLAY" && a.icalString == alarm.icalString);
     const at = same ? this.alarmMs(fresh, same) : null;
-    if (at == null || Math.abs(Date.now() - at) > 60000 + this.KEEP_LATE_MS) {
+    // zu dieser Zeit schon gemeldet; eine Mitteilung zur Zeit vor dem Verschieben zählt nicht
+    if (at == null || (this.seen.get(key) ?? -Infinity) >= at - 60000) {
+      return;
+    }
+    const late = Date.now() - at;
+    if (late < -60000 - this.KEEP_LATE_MS) {
+      // auf später verschoben: zur neuen Zeit
+      this.arm(fresh, same, at);
+      return;
+    }
+    // zu spät: nach einem Ruhezustand noch melden, solange der Termin nicht vorbei ist (wie Thunderbird); auf früher
+    // verschoben: das meldet Thunderbird beim Ändern selbst
+    if (late > 60000 + this.KEEP_LATE_MS && ((planned ?? at) != at || this.over(fresh))) {
       return;
     }
     this.onAlarm(fresh, same);
@@ -2852,7 +2930,8 @@ const AlarmAlerts = {
       if (!args || args.GetString(1) != "MODIFICATION_FAILED" || ![...this.writing.keys()].some(n => n && args.GetString(0).includes(n))) {
         return false;
       }
-      log("alarm dismiss failed, error window closed", args.GetString(2).slice(0, 120));
+      // nur die Fehlernummern: der Text kann die Antwort des Kalenderservers enthalten
+      log("alarm dismiss failed, error window closed", (args.GetString(2).match(/\b(?:0x[0-9a-f]{8}|[1-5]\d\d)\b/gi) || []).join(" "));
       const close = () => win.close();
       win.document.readyState == "complete" ? close() : win.addEventListener("load", close, { once: true });
       return true;
@@ -2867,6 +2946,7 @@ const AlarmAlerts = {
     }
     const defaults = Services.prefs.getDefaultBranch("");
     this.showBefore = defaults.getBoolPref(ALARM_SHOW_PREF, true);
+    rememberOwnChoice(ALARM_SHOW_PREF, false, this.showBefore);
     defaults.setBoolPref(ALARM_SHOW_PREF, false);
     try {
       this.service = Cc["@mozilla.org/calendar/alarm-service;1"].getService(Ci.calIAlarmService);
@@ -2926,7 +3006,7 @@ const AlarmAlerts = {
       // gewollt: der Dienst ist beim Beenden schon fort
     }
     this.observer = null;
-    for (const timer of this.own.values()) {
+    for (const { timer } of this.own.values()) {
       clearTimeout(timer);
     }
     this.own.clear();
@@ -2938,6 +3018,7 @@ const AlarmAlerts = {
     this.pending.clear();
     if (this.showBefore != null) {
       Services.prefs.getDefaultBranch("").setBoolPref(ALARM_SHOW_PREF, this.showBefore);
+      restoreOwnChoice(ALARM_SHOW_PREF, false);
       this.showBefore = null;
     }
   },
@@ -2995,7 +3076,7 @@ const AlarmAlerts = {
         text: this.text(cal, item),
         textClickable: true,
       };
-      const open = () => cal.window.getCalendarWindow()?.openEventDialogForViewing(item);
+      const open = () => this.openCurrent(cal, item);
       // wie Thunderbird selbst (ab 159 mit Rückrufen; ältere Versionen über observe)
       try {
         if (typeof notice.initWithObject == "function" && typeof alerts.showAlertWithCallbacks == "function") {
@@ -3672,6 +3753,11 @@ function parseNatural(text, now = new Date(), baseDay = now) {
     }
     day = new Date(now.getFullYear(), now.getMonth(), now.getDate() + diff);
   }
+  // Datum 2026-12-31; „2026-99-17“ oder ein Teil einer längeren Nummer ist keines
+  if (!day && (m = take(new RegExp(`(?<![\\p{L}\\p{N}_/.-])(?:(?:(?<!\\d\\s*)am|on)\\s+)?((?:19|20)\\d{2})-(0[1-9]|1[0-2])-(0[1-9]|[12]\\d|3[01])(?![\\p{L}\\p{N}_/-]|\\.[\\p{L}\\p{N}])`, "iu")))) {
+    want = [Number(m[2]) - 1, Number(m[3])];
+    day = new Date(Number(m[1]), ...want);
+  }
   // Dauer (vor den Uhrzeiten, sonst wird „für 2h“ als 02:00 gelesen)
   let duration = null;
   if ((m = take(new RegExp(`${B}(?:für|for)\\s+(\\d+(?:[.,]5)?)\\s*(stunden?|std\\.?|hours?|hrs?|h|minuten|min\\.?|minutes?|mins?)${E}`, "iu")))) {
@@ -3681,6 +3767,9 @@ function parseNatural(text, now = new Date(), baseDay = now) {
   // Uhrzeit: Zeitraum oder Einzelzeit
   const T = "(\\d{1,2})(?:[:.](\\d{2}))?\\s*(am|pm|a\\.m\\.|p\\.m\\.)?";
   const toMinutes = (h, min, ap) => {
+    if (Number(min || 0) > 59) {
+      return Infinity; // „10:75“: keine gültige Uhrzeit, unten wie „25:00“ nicht erkannt
+    }
     let hh = Number(h);
     if (ap && /p/i.test(ap) && hh < 12) hh += 12;
     if (ap && /a/i.test(ap) && hh == 12) hh = 0;
@@ -3750,16 +3839,21 @@ function parseNatural(text, now = new Date(), baseDay = now) {
     result.duration = duration;
   }
   if (!result.allDay && startMin != null) {
-    result.start = new Date(base.getFullYear(), base.getMonth(), base.getDate(), Math.floor(startMin / 60), startMin % 60);
+    // (wallDateAt merkt sich eine Uhrzeit, die es nur am Rechner nicht gibt)
+    const at = min => wallDateAt(base.getFullYear(), base.getMonth(), base.getDate(), 0, min);
+    result.start = at(startMin);
     let end = endMin != null ? endMin : startMin + (duration ?? 60);
     if (endMin != null && end <= startMin) {
       // Ende vor dem Beginn: „9-5“ → 17:00, „22-2 Uhr“ → 02:00 am Folgetag;
       // 12-Stunden-Lesart nur bei Beginn bis Mittag („18-7 Uhr“ endet um 7 Uhr früh)
       end += !range[6] && startMin < 13 * 60 && end < 12 * 60 && end + 12 * 60 > startMin ? 12 * 60 : 24 * 60;
     }
-    result.end = new Date(base.getFullYear(), base.getMonth(), base.getDate(), Math.floor(end / 60), end % 60);
+    result.end = at(end > startMin ? end : startMin + 60);
     if (result.end <= result.start) {
-      result.end = new Date(result.start.getTime() + 3600 * 1000);
+      // Beginn am Rechner eine Stunde weitergerückt: das Ende ebenso, die gemeinte Uhrzeit bleibt gemerkt
+      const meant = wallHM(result.end);
+      result.end = new Date(result.end.getTime() + 3600 * 1000);
+      result.end.__mcHM = meant;
     }
   } else {
     result.start = base;
@@ -4026,16 +4120,23 @@ const CalSearch = {
     }
     row.setAttribute("selected", "");
     row.setAttribute("aria-selected", "true");
-    this.state(w).selected = item.hashId;
+    const st = this.state(w);
+    st.selected = item.hashId;
+    st.picked = item;
     try {
       const view = w.currentView();
       const start = item.startDate;
       if (start && (view.startDate.compare(start) > 0 || view.endDate.compare(start) <= 0)) {
         view.goToDay(start);
         await view.ready;
+        // Inzwischen kann ein anderer Treffer markiert oder die Suche zu sein: nie den von vorhin wählen, sonst träfe
+        // Entf einen anderen Termin als den markierten
+        if (!st.selected) {
+          return;
+        }
       }
-      view.setSelectedItems([item], true);
-      w.calendarController?.onSelectionChanged({ detail: [item] });
+      view.setSelectedItems([st.picked], true);
+      w.calendarController?.onSelectionChanged({ detail: [st.picked] });
     } catch (e) {
       log("cal search select error", e);
     }
@@ -4356,7 +4457,8 @@ function occurrenceBefore(info, start, at) {
 // Serie, die vor rid endet (Regeln mit Zahl oder späterem Ende enden vor rid,
 // spätere Zusatztermine und geänderte Vorkommen fallen weg); tail = neue Serie ab
 // rid (neue UID, Dauer wie die Serie, Regeln mit Zahl um die schon gewesenen
-// Vorkommen gekürzt, frühere Zusatz-/Ausnahmedaten und geänderte Vorkommen weg).
+// Vorkommen gekürzt, frühere Zusatz-/Ausnahmedaten und geänderte Vorkommen weg);
+// ist rid ein Zusatztermin, beginnt sie am nächsten Regeltermin und behält ihn als Zusatztermin.
 // null, wenn vor rid kein Vorkommen liegt (dann ist „ab hier“ die ganze Serie)
 function splitSeries(parent, rid) {
   const { cal } = ChromeUtils.importESModule("resource:///modules/calendar/calUtils.sys.mjs");
@@ -4367,11 +4469,35 @@ function splitSeries(parent, rid) {
   }
   const at = rid.getInTimezone(start.timezone);
   at.isDate = start.isDate;
-  if (!occurrenceBefore(info, start, at)) {
+  const isRule = r => r instanceof Ci.calIRecurrenceRule;
+  // Zusatztermine können vor dem Serienbeginn liegen, ebenso geänderte Vorkommen, deren Platz keine Regel mehr ergibt
+  // (Thunderbird zeigt auch sie); die Suche nach einem früheren Vorkommen beginnt am frühesten
+  const extras = info.getRecurrenceItems().filter(r => !isRule(r) && !r.isNegative && r.date.isDate == start.isDate).map(r => r.date);
+  const first = [...extras, ...info.getExceptionIds().filter(id => id.isDate == start.isDate)].reduce((a, d) => (d.compare(a) < 0 ? d : a), start);
+  if (!occurrenceBefore(info, first, at)) {
     return null;
   }
   const until = untilBefore(at);
-  const isRule = r => r instanceof Ci.calIRecurrenceRule;
+  // Beginn der Serie item umsetzen. Ohne Wiederholung: sonst verschiebt Thunderbird Regeln, Ausnahmen und
+  // Ausnahmedaten um dieselbe Spanne mit (onStartDateChange). addDuration rechnet auf der Uhr, die Dauer der Serie liest
+  // Thunderbird aber in verstrichener Zeit zurück: Was über eine Zeitumstellung fehlt oder zu viel ist, kommt dazu.
+  // Nicht über UTC rechnen: getInTimezone irrt zurück in die Zone Stunden um die Umstellung herum um eine Stunde
+  const duration = parent.duration?.clone?.() ?? parent.endDate.subtractDate(start);
+  const moveStart = (item, date) => {
+    const ri = item.recurrenceInfo;
+    item.recurrenceInfo = null;
+    item.startDate = date.clone();
+    const end = date.clone();
+    end.addDuration(duration);
+    const rest = cal.createDuration();
+    rest.inSeconds = duration.inSeconds - end.subtractDate(date).inSeconds;
+    end.addDuration(rest);
+    item.endDate = end;
+    item.recurrenceInfo = ri;
+  };
+  // vor rid liegen nur solche: Der Beginn zählt immer als Vorkommen, der vordere Teil muss also am frühesten davon
+  // beginnen (sonst bliebe der erste Regeltermin auch vorn stehen), und die Regeln (ab dem bisherigen Beginn) gehören ganz zum neuen Teil
+  const onlyExtras = at.compare(start) <= 0 && first.compare(at) < 0;
   const dropExceptions = (ri, keep) => {
     for (const exid of ri.getExceptionIds()) {
       if (!keep(exid.compare(at) < 0)) {
@@ -4385,6 +4511,9 @@ function splitSeries(parent, rid) {
   const headItems = [];
   for (const r of hi.getRecurrenceItems()) {
     const c = r.clone();
+    if (onlyExtras && isRule(c) && !c.isNegative) {
+      continue;
+    }
     if (isRule(c)) {
       // Regel mit Zahl nur kürzen, wenn sie noch Vorkommen ab rid hat – sonst würde
       // UNTIL sie bis vor rid verlängern (z. B. COUNT=3 und ein späterer Zusatztermin)
@@ -4400,23 +4529,35 @@ function splitSeries(parent, rid) {
   }
   hi.setRecurrenceItems(headItems);
   dropExceptions(hi, before => before);
+  if (onlyExtras) {
+    moveStart(head, first.getInTimezone(start.timezone));
+  }
 
   const tail = parent.clone();
   tail.id = cal.getUUID();
   const ti = tail.recurrenceInfo;
-  // ohne Wiederholung umsetzen: sonst verschiebt Thunderbird Regeln, Ausnahmen und
-  // Ausnahmedaten um dieselbe Spanne mit (onStartDateChange)
-  const duration = parent.duration?.clone?.() ?? parent.endDate.subtractDate(start);
-  tail.recurrenceInfo = null;
-  tail.startDate = at.clone();
-  const end = at.clone();
-  end.addDuration(duration);
-  tail.endDate = end;
-  tail.recurrenceInfo = ti;
+  // Die Regeln nehmen Tag, Uhrzeit und Takt vom Beginn. Ist rid ein Zusatztermin, beginnt der neue Teil darum am nächsten
+  // Regeltermin (vor dem Serienbeginn: an diesem) und der Zusatztermin bleibt einer. Ohne weiteren Regeltermin beginnt er
+  // an rid und hat keine Regel mehr: Sie zählte sonst von dort neu, oder eine bisher nicht ausgewertete zweite gälte
+  let from = at;
+  let rulesOver = false;
+  if (at.compare(start) < 0) {
+    from = start;
+  } else if (at.compare(start) > 0 && extras.some(d => d.compare(at) == 0)) {
+    // nur die erste Regel: weitere wertet Thunderbird nicht aus (CalRecurrenceInfo, MAX_RULES)
+    const rule = info.getRecurrenceItems().find(r => isRule(r) && !r.isNegative);
+    const next = rule?.getNextOccurrence(start, until);
+    from = next?.getInTimezone(start.timezone) ?? at;
+    rulesOver = !next;
+  }
+  moveStart(tail, from);
   const tailItems = [];
   for (const r of ti.getRecurrenceItems()) {
     const c = r.clone();
     if (isRule(c)) {
+      if (rulesOver && !c.isNegative) {
+        continue;
+      }
       if (!c.isNegative && c.isByCount) {
         const past = r.getOccurrences(start, start, at, 0).filter(d => d.compare(at) < 0).length;
         if (c.count - past <= 0) {
@@ -4439,15 +4580,151 @@ function splitSeries(parent, rid) {
 // Stand lehnt der Kalender das Kürzen ab, und die alte Serie liefe neben der neuen weiter.
 // Scheitert das Nachlesen, wird mit dem bekannten Stand gekürzt (wie bei einer nicht mehr gefundenen Serie):
 // sonst wäre der neue Teil schon angelegt und die alte Serie liefe ungekürzt weiter
-async function currentHead(parent, rid, split) {
-  let head = null, now = null;
+// head ist null, wenn der sonst unveränderten Serie inzwischen alle früheren Termine fehlen (anderswo gelöscht): dann
+// bleibt kein vorderer Teil, und die alte Serie wird gelöscht statt gekürzt. Wurde sie anderswo umgebaut (Beginn, Regel),
+// ist nicht mehr zu sagen, welche Termine gemeint waren: Fehler, nichts wird gelöscht. Mit replaced (ein neuer Teil
+// ersetzt die Termine ab rid) gilt das auch, wenn noch frühere da sind: der neue Teil kennt nur die Regel vom Öffnen,
+// und was es nur in der umgebauten Serie gibt (anderswo verlängert), verschwände ohne Hinweis
+async function currentHead(parent, rid, split, replaced = false) {
+  let now = null;
   try {
     now = await parent.calendar.getItem(parent.id);
-    head = now && splitSeries(now, rid)?.head;
+    const fresh = now && splitSeries(now, rid);
+    // (beginnt sie jetzt erst ab rid, hält ein geändertes Vorkommen von früher splitSeries nicht vom Kürzen ab: das Ende
+    // läge vor dem Beginn, und alle Termine nach dem neuen Beginn gingen verloren)
+    const startsLater = now?.startDate && now.startDate.compare(rid) >= 0 && now.startDate.compare(parent.startDate) != 0;
+    const rebuilt = replaced && fresh && now.recurrenceInfo && reachesFrom(now.recurrenceInfo, rid) && !sameCourse(now, parent);
+    if (fresh && !startsLater && !rebuilt) {
+      return { head: fresh.head, old: now };
+    }
   } catch (e) {
     log("series reread error", String(e).slice(0, 160));
+    return { head: split.head, old: parent };
   }
-  return head ? { head, old: now } : { head: split.head, old: parent };
+  if (!now?.startDate) {
+    return { head: split.head, old: parent };
+  }
+  if (!now.recurrenceInfo && now.startDate.compare(rid) < 0) {
+    return { head: now.clone(), old: now }; // inzwischen ohne Wiederholung: der einzelne frühere Termin bleibt, wie er ist
+  }
+  if (!onlyEarlierGone(now, parent)) {
+    throw new Error("series changed elsewhere");
+  }
+  return { head: null, old: now };
+}
+
+// Unterscheiden sich zwei Serien höchstens durch einzelne Termine (gleicher Beginn, gleiche Regeln)?
+function sameCourse(a, b) {
+  const isRule = r => r instanceof Ci.calIRecurrenceRule;
+  const rules = item => item.recurrenceInfo.getRecurrenceItems().filter(isRule).map(r => r.icalString).sort().join("\n");
+  return a.startDate.isDate == b.startDate.isDate && a.startDate.compare(b.startDate) == 0 && rules(a) == rules(b);
+}
+
+// Kann die Wiederholung info ab rid noch Termine haben? Nicht, wenn sie schon gekürzt ist (auch durch ein Kürzen,
+// dessen Antwort verloren ging)
+function reachesFrom(info, rid) {
+  const isRule = r => r instanceof Ci.calIRecurrenceRule;
+  return info.getRecurrenceItems().some(r => !r.isNegative && (isRule(r)
+    ? r.isByCount || !r.untilDate || r.untilDate.compare(rid) >= 0 : r.date.compare(rid) >= 0));
+}
+
+// Unterscheidet sich die Serie now von parent nur durch einzelne Termine, und liegt auch vor ihrem Beginn keiner?
+// (Zusatztermine dort sieht splitSeries nicht)
+function onlyEarlierGone(now, parent) {
+  const isRule = r => r instanceof Ci.calIRecurrenceRule;
+  if (!now.recurrenceInfo || !sameCourse(now, parent)) {
+    return false;
+  }
+  const dates = now.recurrenceInfo.getRecurrenceItems().filter(r => !isRule(r));
+  return !dates.some(r => !r.isNegative && r.date.compare(now.startDate) < 0 &&
+    !dates.some(x => x.isNegative && x.date.compare(r.date) == 0));
+}
+
+// Nach dem Löschen: Steht die Serie noch im Kalender? Ein Kalender mit Zwischenspeicher (CalDAV) verschluckt beim Löschen
+// Fehler des Servers (CalCachedCalendar.deleteItem). Offline bleibt sie dort stehen, ist aber zum Löschen vermerkt
+async function assertDeleted(calendar, id) {
+  const item = await calendar.getItem(id);
+  const cache = (calendar.wrappedJSObject || calendar).mCachedCalendar;
+  if (item && (await cache?.getItemOfflineFlag(item)) != Ci.calIChangeLog.OFFLINE_FLAG_DELETED_RECORD) {
+    throw new Error("series still there after delete");
+  }
+}
+
+// Was seit dem Öffnen des Dialogs anderswo an Terminen nach rid geschah: gelöschte, zusätzliche (added, removed: Einträge
+// der Wiederholung), einzeln geänderte (changed) und auf den Stand der Serie zurückgesetzte Termine (reset). Verglichen
+// wird die Serie beim Öffnen (parent) mit der im Kalender. Der gewählte Termin selbst zählt nicht: er bleibt, wie der
+// Nutzer ihn gerade speichert. null: nicht zu sagen
+async function changesElsewhere(parent, rid) {
+  try {
+    const was = parent.recurrenceInfo;
+    const now = (await parent.calendar.getItem(parent.id))?.recurrenceInfo;
+    const isRule = r => r instanceof Ci.calIRecurrenceRule;
+    // endet die Serie schon vor rid, sagt sie über die späteren nichts
+    if (!was || !now || !reachesFrom(now, rid)) {
+      return null;
+    }
+    const dates = info => info.getRecurrenceItems().filter(r => !isRule(r) && r.date.compare(rid) > 0);
+    const missingIn = (list, others) => list.filter(r => !others.some(o => sameDate(r, o))).map(r => r.clone());
+    return { added: missingIn(dates(now), dates(was)), removed: missingIn(dates(was), dates(now)),
+      reset: was.getExceptionIds().filter(id => id.compare(rid) > 0 && !now.getExceptionFor(id)).map(id => id.clone()),
+      changed: now.getExceptionIds().filter(id => id.compare(rid) > 0).map(id => now.getExceptionFor(id))
+        .filter(ex => was.getExceptionFor(ex.recurrenceId)?.icalString != ex.icalString).map(ex => ex.clone()) };
+  } catch (e) {
+    log("series compare error", String(e).slice(0, 160));
+    return null;
+  }
+}
+const sameDate = (x, y) => x.isNegative == y.isNegative && x.date.compare(y.date) == 0;
+
+// Neuer Teil item (aus dem Dialog, entstanden aus tail) samt changes (changesElsewhere). Hat der Nutzer den Beginn
+// verschoben, wandern die Plätze mit, wie bei Thunderbirds onStartDateChange. Der Dialog behält die Wiederholung vom
+// Öffnen, deshalb bei jedem Speichern wieder anzuwenden. Scheitert es, gilt item unverändert
+function withChanges(item, changes, tail) {
+  if (!item.recurrenceInfo || !changes || !Object.values(changes).some(list => list.length)) {
+    return item;
+  }
+  try {
+    const { cal } = ChromeUtils.importESModule("resource:///modules/calendar/calUtils.sys.mjs");
+    const isRule = r => r instanceof Ci.calIRecurrenceRule;
+    const merged = item.clone(); // der Dialog übergibt einen unveränderlichen Termin
+    const info = merged.recurrenceInfo;
+    const from = tail.startDate, to = merged.startDate;
+    const moved = from.compare(to) != 0 || from.isDate != to.isDate;
+    const place = date => {
+      const d = moved ? date.getInTimezone(to.timezone) : date.clone();
+      if (moved) {
+        d.addDuration(to.getInTimezone(cal.dtz.UTC).subtractDate(from.getInTimezone(cal.dtz.UTC)));
+        d.isDate = to.isDate;
+      }
+      return d;
+    };
+    const placed = r => {
+      const c = r.clone();
+      c.date = place(r.date);
+      return c;
+    };
+    const gone = changes.removed.map(placed), added = changes.added.map(placed);
+    const items = info.getRecurrenceItems().filter(r => isRule(r) || !gone.some(g => sameDate(g, r)));
+    items.push(...added.filter(r => !items.some(o => !isRule(o) && sameDate(r, o))));
+    info.setRecurrenceItems(items);
+    for (const c of added.filter(r => r.isNegative)) {
+      info.removeExceptionFor(c.date);
+    }
+    for (const id of changes.reset) {
+      info.removeExceptionFor(place(id));
+    }
+    for (const ex of changes.changed) {
+      const c = ex.clone();
+      c.parentItem = merged;
+      c.id = merged.id;
+      c.recurrenceId = place(ex.recurrenceId);
+      info.modifyException(c, true);
+    }
+    return merged;
+  } catch (e) {
+    log("series merge error", String(e).slice(0, 160));
+    return item;
+  }
 }
 
 // Thunderbirds Rückfrage mit eingeblendetem „… und alle zukünftigen“; Antwort
@@ -4671,7 +4948,7 @@ function seriesBatchStarted(win) {
 
 function hookFollowingOccurrences(win, restorers) {
   const { cal } = ChromeUtils.importESModule("resource:///modules/calendar/calUtils.sys.mjs");
-  const { CalModifyTransaction } = ChromeUtils.importESModule("resource:///modules/CalTransactionManager.sys.mjs");
+  const { CalModifyTransaction, CalDeleteTransaction } = ChromeUtils.importESModule("resource:///modules/CalTransactionManager.sys.mjs");
   const ctrl = win.calendarViewController;
   const origModify = win.modifyEventWithDialog;
   // einmal je Fenster (hookTaskOpen legt seine Hülle darüber oder darunter)
@@ -4747,41 +5024,92 @@ function hookFollowingOccurrences(win, restorers) {
     // Bearbeiten-Dialog für den neuen Teil; erst beim Speichern kommt der neue Teil
     // dazu und erst danach endet die alte Serie vor dem Vorkommen (ein Schritt zum
     // Rückgängigmachen) – scheitert das Anlegen (z. B. Server lehnt ab), bleibt die alte
-    // Serie unverändert; „Speichern“ ohne Schließen ein weiteres Mal ändert nur noch den neuen Teil
-    let added = false;
-    const onSave = (newItem, calendar, originalItem, listener, extResponse = null) => {
-      if (added) {
-        return win.doTransaction("modify", newItem, calendar, originalItem, listener, extResponse);
+    // Serie unverändert; „Speichern“ ohne Schließen ein weiteres Mal ändert nur noch den neuen Teil und holt
+    // ein gescheitertes Kürzen nach (sonst liefe die alte Serie neben der neuen weiter)
+    let batch = null; // gesetzt, sobald der neue Teil angelegt ist
+    let cut = false;
+    let saving = Promise.resolve(); // ein Speichern nach dem anderen, sonst entstünde der neue Teil zweimal
+    let changes = null; // was anderswo geschah; nach dem Kürzen ist es der alten Serie nicht mehr anzusehen
+    let headIn = null; // neuer Kalender, in den der alte Teil schon umgezogen ist, während er im alten noch steht
+    const cutOld = async calendar => {
+      const { id, calendar: from } = parent;
+      if (headIn && await headIn.getItem(id)) {
+        // (ohne eigenen Schritt: der Umzug steht schon im Stapel, sein Rückgängig bringt die alte Serie wieder)
+        const left = await from.getItem(id);
+        left && await from.deleteItem(left);
+        return assertDeleted(from, id);
       }
-      win.startBatchTransaction();
-      const batch = win.gCalBatchTransaction;
-      if (!seriesBatchStarted(win)) {
-        win.endBatchTransaction();
-        log("following: no batch after start, nothing added");
-        throw new Error("no batch transaction");
+      const { head, old } = await currentHead(parent, occ.recurrenceId, split, true);
+      // (wechselt der Kalender, zieht der alte Teil mit um: sonst bliebe er im alten Kalender zurück, der Termin wäre doppelt)
+      const target = calendar?.id && calendar.id != from.id ? calendar : from;
+      if (head && target != from) {
+        head.calendar = target;
       }
-      added = true;
-      let adding;
+      const step = head ? new CalModifyTransaction(head, target, old, null) : new CalDeleteTransaction(old, from, null, null);
       try {
-        adding = win.doTransaction("add", newItem, calendar, null, listener, extResponse);
-      } finally {
-        win.endBatchTransaction();
-      }
-      return adding.then(
-        // (wechselt der Kalender, zieht der alte Teil mit um: sonst bliebe er im alten Kalender zurück, der Termin wäre doppelt)
-        async () => {
-          const { head, old } = await currentHead(parent, occ.recurrenceId, split);
-          const target = calendar?.id && calendar.id != parent.calendar.id ? calendar : parent.calendar;
-          if (target != parent.calendar) {
-            head.calendar = target;
-          }
-          return batch.commit(new CalModifyTransaction(head, target, old, null));
-        },
-        e => {
-          added = false;
-          throw e;
+        await batch.commit(step);
+        if (!head || target != from) {
+          await assertDeleted(from, id);
         }
-      );
+      } catch (e) {
+        // der Schritt gehört nur dann zum Rückgängigmachen, wenn er etwas bewirkt hat
+        const steps = batch.transactions || [], at = steps.indexOf(step);
+        const copied = !!head && target != from && !!(await target.getItem(id).catch(() => null)); // gewollt: nicht lesbar gilt als nicht umgezogen
+        if (copied) {
+          headIn = target;
+          at < 0 && steps.push(step);
+        } else if (at >= 0) {
+          steps.splice(at, 1);
+        }
+        throw e;
+      }
+      return undefined;
+    };
+    const onSave = (newItem, calendar, originalItem, listener, extResponse = null) => {
+      let started = null;
+      if (!batch) {
+        win.startBatchTransaction();
+        const ok = seriesBatchStarted(win);
+        started = win.gCalBatchTransaction;
+        win.endBatchTransaction();
+        if (!ok) {
+          log("following: no batch after start, nothing added");
+          throw new Error("no batch transaction");
+        }
+      }
+      const save = async () => {
+        if (!cut) {
+          changes = await changesElsewhere(parent, occ.recurrenceId) || changes;
+        }
+        const item = withChanges(newItem, changes, split.tail);
+        if (batch) {
+          await win.doTransaction("modify", item, calendar, originalItem, listener, extResponse);
+        } else {
+          // doTransaction nimmt den Stapel beim Aufruf; danach gilt wieder der vorige
+          const other = win.gCalBatchTransaction;
+          let adding;
+          win.gCalBatchTransaction = started;
+          try {
+            adding = win.doTransaction("add", item, calendar, null, listener, extResponse);
+          } finally {
+            win.gCalBatchTransaction = other;
+          }
+          await adding;
+          batch = started;
+        }
+        if (!cut) {
+          try {
+            await cutOld(calendar);
+          } catch (e) {
+            log("following: old series not shortened", String(e).slice(0, 160));
+            Services.prompt.alert(win, parent.title || "", tr("Your changes were saved, but the original series couldn’t be shortened. Some events may appear twice."));
+            throw e;
+          }
+          cut = true;
+        }
+      };
+      saving = saving.then(save, save);
+      return saving;
     };
     win.openEventDialog(split.tail, parent.calendar, "modify", onSave, initialDate);
     return undefined;
@@ -4790,6 +5118,10 @@ function hookFollowingOccurrences(win, restorers) {
 
   const origDelete = ctrl.deleteOccurrences;
   ctrl.deleteOccurrences = function (items, useParent, noConfirm, ...rest) {
+    // Aufgaben: über die Speicher-Reihe (aufgabeninfo.js)
+    if (Array.isArray(items) && items.length && items.every(t => t?.isTodo?.())) {
+      return deleteTasks(win, items, useParent, noConfirm, ...rest).catch(e => log("task delete error", e));
+    }
     const occ = !useParent && !noConfirm ? occurrenceOf(items) : null;
     if (!occ) {
       return origDelete.call(this, items, useParent, noConfirm, ...rest);
@@ -4808,8 +5140,12 @@ function hookFollowingOccurrences(win, restorers) {
     }
     if (split) {
       currentHead(parent, occ.recurrenceId, split)
-        .then(({ head, old }) => win.doTransaction("modify", head, parent.calendar, old, null))
-        .catch(e => log("series delete following error", String(e).slice(0, 160)));
+        .then(({ head, old }) => (head ? win.doTransaction("modify", head, parent.calendar, old, null)
+          : win.doTransaction("delete", old, parent.calendar, null, null).then(() => assertDeleted(parent.calendar, parent.id))))
+        .catch(e => {
+          log("series delete following error", String(e).slice(0, 160));
+          Services.prompt.alert(win, parent.title || "", tr("The events couldn’t be deleted. The series may have been changed on another device."));
+        });
     }
     return undefined;
   };

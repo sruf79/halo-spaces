@@ -391,7 +391,7 @@ test("Ordnerliste: „Auf meinem Mac“ verschwindet, solange dort nichts liegt,
   assert.equal(zustand(lokal).weg, true);
   assert.ok(["Auf meinem Mac", "Auf diesem Computer"].includes(lokal.label.textContent), lokal.label.textContent);
   assert.equal(papier.hasAttribute("data-mc-hide"), true);
-  assert.equal(o.beob.alle[0].ziel, o.tree);
+  assert.ok(o.beob.alle[0].ziel === o.tree);
   o.tree.querySelectorAll = s => (s == 'li[is="folder-tree-row"]' ? [] : s.startsWith("[data-mc-hide]") ? [lokal, papier, post, flaches] : []);
   o.restorer[0]();
   assert.deepEqual([lokal, papier, flaches].map(r => r.hasAttribute("data-mc-hide") || r.hasAttribute("data-mc-flatten")), [false, false, false]);
@@ -421,7 +421,7 @@ test("Rand neben der Mail: nachgeladene Bilder werden in der Einfangphase gehör
   const m = mailrand();
   assert.equal(m.mdoc.listeners[0].capture, true);
   assert.equal(m.mo.alle[0].o.attributes, true);
-  assert.equal(m.ro.alle[0].ziel, m.root);
+  assert.ok(m.ro.alle[0].ziel === m.root);
 });
 
 test("Listenkopf: nach dem Schließen des Fensters zeichnet ein neuer Kontozustand nicht mehr; abgemeldet wird einmal", () => {

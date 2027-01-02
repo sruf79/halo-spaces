@@ -82,7 +82,7 @@ test("Umsortieren: nach dem Loslassen steht die Linie 150 ms, dann Folge, Auffri
   assert.equal(a.ordner.get("k1://Gamma").userSortOrder, 200);
   assert.equal(a.x.prefs.get(PREF), "k1");
   assert.equal(a.aufgefrischt(), 1);
-  assert.equal(a.tree.selectedRow, a.zeile("Gamma"));
+  assert.ok(a.tree.selectedRow === a.zeile("Gamma"));
   await Promise.resolve();
   assert.equal(klassen, 1, "Markierung erneuert, wenn die Liste sie der Zeile genommen hat");
 });
@@ -121,7 +121,8 @@ test("Umsortieren: gezogenes Abbild ist die Zeile allein, nur für einen einzeln
   const a = aufbau(), bilder = [];
   const mehr = { setDragImage: (...b) => bilder.push(b) };
   a.ziehe("dragstart", "Beta", "Beta", 47, mehr);
-  assert.deepEqual(bilder, [[a.zeile("Beta").querySelector(".container"), 20, 7]]);
+  assert.deepEqual(bilder.map(([, x, y]) => [x, y]), [[20, 7]]);
+  assert.ok(bilder[0][0] === a.zeile("Beta").querySelector(".container"));
   assert.equal(a.zeile("Beta").hasAttribute("mc-drag-image"), true);
   a.win.weiter(0);
   assert.equal(a.zeile("Beta").hasAttribute("mc-drag-image"), false);

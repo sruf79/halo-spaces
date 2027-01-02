@@ -6,7 +6,6 @@ import { readFileSync } from "node:fs";
 import vm from "node:vm";
 import { lade } from "./lader.mjs";
 import { fenster, el } from "./minidom.mjs";
-import { bekannterFehler } from "./bekannt.mjs";
 
 const ruhe = () => new Promise(r => setImmediate(r));
 const THEMA = { auto: "default-theme@mozilla.org", light: "thunderbird-compact-light@mozilla.org", dark: "thunderbird-compact-dark@mozilla.org" };
@@ -62,13 +61,13 @@ test("Darstellung: ein zweiter Aufruf folgt nur der Sichtbarkeit; Abbau und gesc
   assert.equal(s.doc.getElementById("mcAppearanceGroup").hidden, true);
   s.restorers.forEach(f => f());
   assert.equal(s.lauscher.size, 0);
-  assert.equal(s.doc.getElementById("mcAppearanceGroup"), null);
+  assert.ok(s.doc.getElementById("mcAppearanceGroup") === null);
   const t = await darstellung();
   t.cw.rufe({ type: "unload" }, false);
   assert.equal(t.lauscher.size, 0);
 });
 
-bekannterFehler("Darstellung: fehlt das gewählte Theme, bleibt die Auswahl auf dem nicht geltenden Wert stehen", async () => {
+test("Darstellung: fehlt das gewählte Theme, bleibt die Auswahl auf dem nicht geltenden Wert stehen", async () => {
   const s = await darstellung({ da: [THEMA.auto, THEMA.light] });
   await s.waehle("dark");
   assert.equal(s.stand.aktiv, THEMA.auto);
@@ -207,7 +206,7 @@ test("Eigene Wörter: jede Eingabe wird sofort gespeichert, „gespeichert“ bl
   assert.equal(s.blinken, 1);
 });
 
-bekannterFehler("Eigene Wörter: scheitert das Speichern, blinkt trotzdem „gespeichert“", async () => {
+test("Eigene Wörter: scheitert das Speichern, blinkt trotzdem „gespeichert“", async () => {
   const s = eigeneWoerter(async () => { throw new Error("nicht gespeichert"); });
   s.feld.tippe("Chor = x");
   await ruhe();

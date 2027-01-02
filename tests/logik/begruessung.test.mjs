@@ -5,7 +5,6 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { lade } from "./lader.mjs";
 import { fenster } from "./minidom.mjs";
-import { bekannterFehler } from "./bekannt.mjs";
 
 const HTML = readFileSync(new URL("../../extension/about/welcome.html", import.meta.url), "utf8");
 const ruhe = async () => { for (let i = 0; i < 5; i++) await new Promise(r => setImmediate(r)); };
@@ -91,10 +90,10 @@ test("Begrüßung: Blättern setzt Seite, Punkte, Knopftexte und Fokus; am Ende 
   const lage = () => [b.root.dataset.page, b.doc.querySelectorAll(".page").map(p => (p.inert ? "-" : "x")).join(""),
     b.doc.querySelectorAll(".dots i").map(d => (d.classList.contains("on") ? "x" : "-")).join(""), b.$("primary").textContent, b.$("secondary").textContent];
   assert.deepEqual(lage(), ["0", "x---", "x---", "Continue", "Skip"]);
-  assert.equal(b.doc.activeElement, b.$("primary"));
+  assert.ok(b.doc.activeElement === b.$("primary"));
   await b.weiter();
   assert.deepEqual(lage(), ["1", "-x--", "-x--", "Continue", "Back"]);
-  assert.equal(b.doc.activeElement, b.zeile("weather", "off"));
+  assert.ok(b.doc.activeElement === b.zeile("weather", "off"));
   await b.weiter(2);
   assert.deepEqual(lage(), ["3", "---x", "---x", "Done", "Back"]);
   await b.klick(b.$("secondary"));
@@ -137,7 +136,7 @@ test("Begrüßung: Pfeile und Leertaste wählen in der Gruppe, eine Tab-Station,
   assert.equal(b.wahl("glow"), "no");
   assert.equal(b.$("page-glow").dataset.glow, "no");
   assert.deepEqual(b.$("glow-group").querySelectorAll(".row").map(r => r.tabIndex), [-1, 0]);
-  assert.equal(b.doc.activeElement, b.zeile("glow", "no"));
+  assert.ok(b.doc.activeElement === b.zeile("glow", "no"));
   await b.taste(b.zeile("glow", "no"), "ArrowDown");
   await b.taste(b.zeile("glow", "no"), " ");
   assert.deepEqual(b.ruf, [["farben", false], ["farben", true], ["farben", false]]);
@@ -175,7 +174,7 @@ test("Begrüßung: eine Stadt wird mit „Continue“ übernommen; ungültig ble
   await b.weiter();
   await b.klick(b.zeile("weather", "city"));
   const feld = b.$("city-input"), unter = b.doc.querySelector("#page-weather [data-sub]");
-  assert.equal(b.doc.activeElement, feld);
+  assert.ok(b.doc.activeElement === feld);
   feld.value = "Nirgends";
   await b.weiter();
   assert.deepEqual([b.root.dataset.page, unter.textContent, unter.classList.contains("bad")], ["1", "No place found", true]);
@@ -204,11 +203,11 @@ test("Begrüßung: Ortsvorschläge mit Maus und Tastatur, Escape schließt zuers
   await b.tippe(feld, "Wi");
   assert.deepEqual([b.ruf, liste.hidden, liste.childElementCount], [[["suche", "Wi"]], false, 2]);
   await b.taste(feld, "ArrowDown");
-  assert.equal(b.doc.activeElement, liste.children[0]);
+  assert.ok(b.doc.activeElement === liste.children[0]);
   await b.taste(liste.children[0], "ArrowDown");
-  assert.equal(b.doc.activeElement, liste.children[1]);
+  assert.ok(b.doc.activeElement === liste.children[1]);
   await b.taste(liste.children[0], "ArrowUp");
-  assert.equal(b.doc.activeElement, feld);
+  assert.ok(b.doc.activeElement === feld);
   await b.taste(feld, "Escape");
   assert.deepEqual([liste.hidden, b.hw.closed], [true, false]);
   await b.tippe(feld, "Wien");
@@ -237,7 +236,8 @@ test("Begrüßung: fünfter Bereich wirkt sofort; eine Website erst mit gültige
   assert.deepEqual(b.ruf, [["fuenfter", "none", ""]]);
   await b.klick(b.zeile("fifth", "web"));
   const feld = b.$("web-input");
-  assert.deepEqual([b.ruf.length, feld.hidden, b.doc.activeElement], [1, false, feld]);
+  assert.deepEqual([b.ruf.length, feld.hidden], [1, false]);
+  assert.ok(b.doc.activeElement === feld);
   feld.value = "unsinn";
   await b.weiter();
   assert.deepEqual([b.root.dataset.page, b.$("fifth-sub").textContent], ["2", "Not a valid web address"]);
@@ -295,7 +295,7 @@ test("Begrüßung: Bilder werden nur so weit kleiner wie nötig, höchstens bis 
 
 // „Searching …“ läuft noch, der Nutzer wählt „Not now“: applyCity prüft nach dem Warten nicht, ob „City …“ noch gewählt
 // ist, und merkt sich die Stadt als gültige Wahl; die Temperatur steht dann unter „Not now“
-bekannterFehler("Begrüßung: „Not now“ während der Ortssuche gilt, das späte Ergebnis der Stadt erscheint nicht", async () => {
+test("Begrüßung: „Not now“ während der Ortssuche gilt, das späte Ergebnis der Stadt erscheint nicht", async () => {
   const suche = spaeter();
   const b = begruessung({ setWeather: async an => (an ? suche.p : { ok: true, text: "" }) });
   await b.weiter();
@@ -306,7 +306,7 @@ bekannterFehler("Begrüßung: „Not now“ während der Ortssuche gilt, das sp�
   await suche.los({ ok: true, text: "Graz 9°" });
   assert.equal(b.$("weather-status").textContent, "");
 });
-bekannterFehler("Begrüßung: „Not now“ während ein gewählter Ortsvorschlag lädt gilt, sein spätes Ergebnis erscheint nicht", async () => {
+test("Begrüßung: „Not now“ während ein gewählter Ortsvorschlag lädt gilt, sein spätes Ergebnis erscheint nicht", async () => {
   const lade1 = spaeter();
   const b = begruessung({ choosePlace: () => lade1.p });
   await b.weiter();
@@ -316,4 +316,81 @@ bekannterFehler("Begrüßung: „Not now“ während ein gewählter Ortsvorschla
   await b.klick(b.zeile("weather", "off"));
   await lade1.los({ ok: true, text: "Wien 12°" });
   assert.equal(b.$("weather-status").textContent, "");
+});
+// Thunderbird meldet nach „Not now“ für die späte Suche { ok: false, text: "" }: unter „Not now“ stand dann „No place found“
+test("Begrüßung: nach „Not now“ während der Ortssuche steht auch kein „No place found“ da", async () => {
+  const suche = spaeter();
+  const b = begruessung({ setWeather: async an => (an ? suche.p : { ok: true, text: "" }) });
+  await b.weiter();
+  await b.klick(b.zeile("weather", "city"));
+  b.$("city-input").value = "Graz";
+  await b.taste(b.$("city-input"), "Enter");
+  await b.klick(b.zeile("weather", "off"));
+  await suche.los({ ok: false, text: "" });
+  assert.equal(b.doc.querySelector("#page-weather [data-sub]").classList.contains("bad"), false);
+});
+test("Begrüßung: nach „Not now“ während der Ortssuche wird dieselbe Stadt später wirklich wieder eingeschaltet", async () => {
+  const suche = spaeter();
+  const b = begruessung({ setWeather: async (...x) => (b.ruf.push(x), x[0] ? suche.p : { ok: true, text: "" }) });
+  await b.weiter();
+  await b.klick(b.zeile("weather", "city"));
+  b.$("city-input").value = "Graz";
+  await b.taste(b.$("city-input"), "Enter");
+  await b.klick(b.zeile("weather", "off"));
+  await suche.los({ ok: true, text: "Graz 9°" });
+  await b.klick(b.zeile("weather", "city"));
+  b.$("city-input").value = "Graz";
+  await b.taste(b.$("city-input"), "Enter");
+  assert.deepEqual(b.ruf, [[true, "Graz"], [false], [true, "Graz"]]);
+  assert.equal(b.$("weather-status").textContent, "Graz 9°");
+});
+test("Begrüßung: Feld während der Ortssuche geleert und Return: die vorige Wahl gilt, auch gespeichert", async () => {
+  const suche = spaeter();
+  const b = begruessung({ setWeather: async (...x) => (b.ruf.push(x), x[0] ? suche.p : { ok: true, text: "" }) });
+  await b.weiter();
+  await b.klick(b.zeile("weather", "city"));
+  b.$("city-input").value = "Graz";
+  await b.taste(b.$("city-input"), "Enter");
+  b.$("city-input").value = "";
+  await b.taste(b.$("city-input"), "Enter");
+  await suche.los({ ok: true, text: "Graz 9°" });
+  assert.deepEqual([b.wahl("weather"), b.$("weather-status").textContent, b.ruf], ["off", "", [[true, "Graz"], [false]]]);
+});
+test("Begrüßung: „Continue“ während der Ortssuche geht nach „Not now“ mit dieser Wahl weiter", async () => {
+  const suche = spaeter();
+  const b = begruessung({ setWeather: async an => (an ? suche.p : { ok: true, text: "" }) });
+  await b.weiter();
+  await b.klick(b.zeile("weather", "city"));
+  b.$("city-input").value = "Graz";
+  await b.weiter();
+  await b.klick(b.zeile("weather", "off"));
+  await suche.los({ ok: true, text: "Graz 9°" });
+  assert.deepEqual([b.root.dataset.page, b.wahl("weather")], ["2", "off"]);
+});
+
+// die echten Einstellungen hinter der Seite (openWelcomeWindow); das Laden des Orts beendet der Test selbst
+async function speicher() {
+  const h = lade();
+  const { CardEnhancer, Weather, context } = h, P = context.Services.prefs;
+  let api;
+  context.Services.wm.getEnumerator = () => [];
+  const ich = { closeWithMain() {}, whenLoaded: (w, hw, url, marke, fertig) => fertig(), wireWelcomeWindow: (hw, a) => (api = a) };
+  await CardEnhancer.prototype.openWelcomeWindow.call(ich, { openDialog: () => ({}) });
+  const laden = spaeter(), ort = { label: "Wien, Österreich", lat: 48.2, lon: 16.4 };
+  Weather.refresh = () => laden.p;
+  return { api, laden, ort, stand: () => api.weather() };
+}
+test("Begrüßung: war das Wetter schon an, schaltet ein spät geladener Ortsvorschlag es nach „Not now“ nicht wieder ein", async () => {
+  const s = await speicher();
+  s.api.setWeather(true, "");
+  s.api.choosePlace(s.ort);
+  await s.api.setWeather(false);
+  await s.laden.los();
+  assert.deepEqual({ ...s.stand() }, { on: false, place: "" });
+});
+test("Begrüßung: ein gewählter Ortsvorschlag schaltet das Wetter mit diesem Ort ein", async () => {
+  const s = await speicher();
+  s.api.choosePlace(s.ort);
+  await s.laden.los();
+  assert.deepEqual({ ...s.stand() }, { on: true, place: "Wien, Österreich" });
 });

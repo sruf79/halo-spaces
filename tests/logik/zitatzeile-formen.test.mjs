@@ -4,7 +4,6 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import vm from "node:vm";
 import { lade } from "./lader.mjs";
-import { bekannterFehler } from "./bekannt.mjs";
 import { fenster, el } from "./minidom.mjs";
 
 const x = lade();
@@ -41,7 +40,7 @@ test("Zitatzeile: Formen von Apple Mail, Gmail, Outlook und Roundcube in den fü
 
 // Gmail setzt die Adresse im Spanischen in runde Klammern: „Name (<adresse>) escribió:“. Die Adresse fällt weg, die
 // leeren Klammern bleiben am Namen („Mostrar más de Ben Muster ( )“)
-bekannterFehler("Zitatzeile: Gmail auf Spanisch, Adresse in runden Klammern – Name ohne leere Klammern", () => {
+test("Zitatzeile: Gmail auf Spanisch, Adresse in runden Klammern – Name ohne leere Klammern", () => {
   assert.equal(name("El mar, 29 dic 2026 a las 9:16, Ben Muster (<ben@example.invalid>) escribió:"), "Ben Muster");
 });
 

@@ -306,7 +306,7 @@ function dialog(knopf) {
 test("Sendefehler-Dialog: Betreff, Grund und Hinweis; „OK“ öffnet nichts", async () => {
   const { p, ruf } = dialog(0);
   await p.ich.showSendError({ mime2DecodedSubject: "Rechnung" }, "Server lehnt ab");
-  assert.deepEqual(ruf, [["dialog", "„Rechnung“\n\nServer lehnt ab\n\nThe message was kept in the Outbox."]]);
+  assert.deepEqual(ruf, [["dialog", "“Rechnung”\n\nServer lehnt ab\n\nThe message was kept in the Outbox."]]);
 });
 
 test("Sendefehler-Dialog: „Show Outbox“ holt das Hauptfenster vor und öffnet den Ordner der Mail bzw. den Postausgang", async () => {
@@ -343,7 +343,7 @@ test("Sortiermenü: zum Öffnen aus dem Untermenü herausgehoben, beim Schließe
   zurueck({ target: {} });
   assert.equal(m.popup.parentNode, "neben outer");
   zurueck({ target: m.popup });
-  assert.equal(m.popup.parentNode, m.home);
+  assert.ok(m.popup.parentNode === m.home);
   assert.equal(m.hoerer.size, 0);
 });
 
@@ -933,13 +933,13 @@ test("Warndreieck-Popover: je Dokument eines, mit Zeile und Knöpfen; erneutes �
   const w = warnfenster({ inhalt: { zeile: "Keine Verbindung", text: "Zeitüberschreitung", knoepfe: ["nochmal", "einstellungen"] } });
   const panel = w.oeffne(w.btn, false);
   assert.equal(panel.state, "open");
-  assert.equal(panel.auf[0], w.btn);
+  assert.ok(panel.auf[0] === w.btn);
   assert.equal(panel.querySelector(".mc-warn-line").textContent, "Keine Verbindung");
   assert.equal(panel.querySelector(".mc-warn-detail").hidden, false);
   const knoepfe = panel.querySelector(".mc-warn-buttons").kinder;
   assert.deepEqual(roh(knoepfe.map(b => [b.dataset.what, b.textContent])), [["nochmal", "Try Again"], ["einstellungen", "Account Settings…"]]);
-  assert.equal(w.oeffne(w.btn, false), panel);
-  assert.equal(panel.querySelector(".mc-warn-buttons").kinder[0], knoepfe[0]);
+  assert.ok(w.oeffne(w.btn, false) === panel);
+  assert.ok(panel.querySelector(".mc-warn-buttons").kinder[0] === knoepfe[0]);
   assert.equal(w.root.kinder.length, 1);
 });
 
@@ -1313,7 +1313,7 @@ test("Kopfmenü: Tabelle/Karten, „Ausblenden“ und Trennlinien weg; alte „K
   ich.hookViewChoice(doc);
   const versteckt = () => [...ids.slice(0, 4).map(id => doc.getElementById(id).hidden), hide.hidden];
   assert.deepEqual(versteckt(), [true, true, true, true, true]);
-  assert.equal(doc.getElementById("mcContactPhoto"), null);
+  assert.ok(doc.getElementById("mcContactPhoto") === null);
   assert.equal(aufraeumen.length, 1);
   aufraeumen[0]();
   assert.deepEqual(versteckt(), [false, false, false, false, false]);
@@ -1397,7 +1397,7 @@ test("Sortiermenü: Aufräumen stellt Folge, Namen und Sichtbarkeit her, auch be
   s.popup.remove();
   s.aufraeumen.forEach(fn => fn());
   assert.equal(s.popup.zu, true);
-  assert.equal(s.popup.parentNode, s.home);
+  assert.ok(s.popup.parentNode === s.home);
   assert.deepEqual(s.popup.children.map(c => c.id), s.vorher);
   assert.equal(s.el(s.byKey("Extra")).hidden, false);
   assert.equal(s.el("threadPaneSortThreaded").getAttribute("label"), "Threaded");
@@ -1550,18 +1550,18 @@ test("Knopfzeile: „»“ führt die ausgeblendeten Befehle aus; gesperrte blei
   item.hoerer.get("command")();
   assert.deepEqual(z.befehle, ["a-erweiterung"]);
   menu.hoerer.get("popuphidden")({ target: menu });
-  assert.equal(z.el("mcToolbarOverflowMenu"), null);
+  assert.ok(z.el("mcToolbarOverflowMenu") === null);
 });
 
 test("Knopfzeile: nur im Mailfenster selbst und nur einmal; Aufräumen entfernt „»“ und Merkmale", () => {
   const fremd = knopfzeile({ fenster: "conversationBrowser" });
-  assert.equal(fremd.el("mcHdrOverflowButton"), null);
+  assert.ok(fremd.el("mcHdrOverflowButton") === null);
   const z = knopfzeile({ breite: 250 });
   z.ich.hookHeaderOverflow(z.mwin, z.bar);
   assert.equal(z.bar.children.filter(c => c.id == "mcHdrOverflowButton").length, 1);
   assert.equal(z.aufraeumen.length, 1);
   z.aufraeumen[0]();
-  assert.equal(z.el("mcHdrOverflowButton"), null);
+  assert.ok(z.el("mcHdrOverflowButton") === null);
   assert.ok(z.bar.children.every(c => !c.hasAttribute("mc-squeezed") && !c.hasAttribute("mc-lead")));
 });
 

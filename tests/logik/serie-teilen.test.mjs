@@ -19,8 +19,9 @@ class Zeit {
     else if (d == "-PT1S") this.date.setTime(this.date.getTime() - 1000);
     else this.date.setTime(this.date.getTime() + d.ms);
   }
-  subtractDate(o) { return { ms: this.date - o.date }; }
+  subtractDate(o) { return dauer(this.date - o.date); }
 }
+const dauer = ms => ({ ms, get inSeconds() { return this.ms / 1000; }, set inSeconds(n) { this.ms = n * 1000; }, clone() { return dauer(this.ms); } });
 const um = (m, d, h = 9, min = 0) => new Zeit(new Date(2027, m - 1, d, h, min));
 const tag = (m, d) => new Zeit(new Date(2027, m - 1, d), true);
 const s = z => `${z.date.getMonth() + 1}-${z.date.getDate()} ${z.date.getHours()}:${String(z.date.getMinutes()).padStart(2, "0")}:${String(z.date.getSeconds()).padStart(2, "0")}`;
@@ -29,6 +30,7 @@ class Regel {
   constructor(o) { Object.assign(this, { isNegative: false, isByCount: false, count: 0, untilDate: null, termine: [] }, o); }
   clone() { return new Regel(this); }
   getOccurrences(start, von, bis) { return this.termine.filter(t => t.compare(von) >= 0 && t.compare(bis) <= 0); } // Ende mitgezählt: die Teilung filtert selbst
+  getNextOccurrence(start, nach) { return this.termine.find(t => t.compare(nach) > 0) ?? null; }
 }
 const zusatz = (date, isNegative = false) => ({ date, isNegative, clone() { return zusatz(date.clone(), isNegative); } });
 
@@ -52,7 +54,7 @@ function umgebung() {
   const api = lade();
   const { context } = api;
   context.Ci = { calIRecurrenceRule: Regel };
-  context.ChromeUtils.importESModule = () => ({ cal: { createDuration: x => x, getUUID: () => "neu" } });
+  context.ChromeUtils.importESModule = () => ({ cal: { createDuration: x => x ?? dauer(0), getUUID: () => "neu" } });
   return context;
 }
 

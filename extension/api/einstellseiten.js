@@ -556,7 +556,9 @@ function accountReorder(container, rowOf, keyOf, targetKeyOf = keyOf) {
       try {
         local = MailServices.accounts.findAccountForServer(MailServices.accounts.localFoldersServer)?.key;
       } catch {} // gewollt: ohne „Lokale Ordner“
-      if (local && local != key && !Services.prefs.getBoolPref(ACCOUNTS_ORDERED_PREF, false)) {
+      // (in Thunderbird verborgen fehlen sie in accounts; reorderAccounts bekommt dann wie aus Thunderbirds Kontoeinstellungen
+      // nur die sichtbaren Konten)
+      if (keys.includes(local) && !Services.prefs.getBoolPref(ACCOUNTS_ORDERED_PREF, false)) {
         keys.splice(keys.indexOf(local), 1);
         keys.unshift(local);
       }
@@ -756,7 +758,7 @@ function downloadStarredForOffline(w) {
   if (!folder || folder.isServer) {
     return result;
   }
-  result.folder = folder.prettyName || folder.name || "";
+  result.folder = folderPlainName(folder);
   let folders = [folder];
   if (folder.flags & Ci.nsMsgFolderFlags.Virtual) {
     try {

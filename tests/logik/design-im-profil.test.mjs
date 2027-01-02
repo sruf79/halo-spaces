@@ -3,7 +3,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { lade } from "./lader.mjs";
-import { bekannterFehler } from "./bekannt.mjs";
 
 const AN = "extensions.mailcards.earlyTheme";
 const GESETZT = "extensions.mailcards.earlyThemeSetLegacy";
@@ -116,7 +115,7 @@ test("Design im Profil: ist der Ordner nicht beschreibbar, steht es im Protokoll
   assert.equal(x.prefs.has(LEGACY), false);
 });
 
-bekannterFehler("Design im Profil: schnell ein- und wieder ausgeschaltet – das noch laufende Schreiben legt die Kopie nach dem Entfernen an", async () => {
+test("Design im Profil: schnell ein- und wieder ausgeschaltet – das noch laufende Schreiben legt die Kopie nach dem Entfernen an", async () => {
   const x = profil({ prefs: { [AN]: true } });
   const ein = x.E.sync();
   x.prefs.set(AN, false);

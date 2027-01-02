@@ -170,10 +170,10 @@ test("Einfügungen einer älteren Fassung werden entfernt, die eigenen übernomm
   const { ownedElement, context } = lade();
   let weg = 0;
   const alt = { __mcOwner: {}, remove: () => weg++ };
-  assert.equal(ownedElement({ getElementById: () => alt }, "x"), null);
+  assert.ok(ownedElement({ getElementById: () => alt }, "x") === null);
   assert.equal(weg, 1);
   // ganz ohne Kennung gilt auch als fremd
-  assert.equal(ownedElement({ getElementById: () => ({ remove: () => weg++ }) }, "x"), null);
+  assert.ok(ownedElement({ getElementById: () => ({ remove: () => weg++ }) }, "x") === null);
   assert.equal(weg, 2);
   const eigen = { __mcOwner: vm.runInContext("HOOK_OWNER", context), remove: () => assert.fail("eigenes Element entfernt") };
   assert.equal(ownedElement({ getElementById: id => (id == "x" ? eigen : null) }, "x"), eigen);
@@ -211,6 +211,6 @@ test("Markierte Mails laden: ein Suchordner lädt aus den Ordnern dahinter, ein 
   assert.deepEqual(geladen, [1]);
 });
 
-bekannterFehler("Markierte Mails laden: Rückmeldung nennt Ordner ohne prettyName (Thunderbird 162) mit dem übersetzten Namen", () => {
+test("Markierte Mails laden: Rückmeldung nennt Ordner ohne prettyName (Thunderbird 162) mit dem übersetzten Namen", () => {
   assert.equal(laden([], { prettyName: undefined, localizedName: "Posteingang" }).lauf().folder, "Posteingang");
 });

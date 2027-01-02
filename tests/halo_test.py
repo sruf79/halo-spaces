@@ -14,6 +14,7 @@ Ergebnis: eine Zeile je Prüfung (OK/FEHLER), Rückgabewert 0 nur wenn alles OK 
 
 import argparse
 import base64
+import contextlib
 import glob
 import json
 import math
@@ -422,6 +423,16 @@ def teil_schluessel(name, nach=None):
     if nach is None:
         return name
     return TEIL_SCHLUESSEL.get(nach)
+
+
+@contextlib.contextmanager
+def fenster_wie_vorher(m):
+    # Prüfungen, die die Größe des Hauptfensters ändern: die vorgefundene am Ende wiederherstellen, auch nach einem Fehler
+    b, h = m.js("return [w.outerWidth, w.outerHeight];")
+    try:
+        yield (b, h)
+    finally:
+        m.js(f"await groesse({b}, {h}); return 1;")
 
 
 def check(name, fn, results, immer=False, bekannt=False, nach=None):
@@ -32131,11 +32142,15 @@ def run_checks(m, version, profile, results):
           const { MailUtils } = ChromeUtils.importESModule("resource:///modules/MailUtils.sys.mjs");
           MailUtils.openMessageInNewWindow(a3.gDBView.hdrForFirstSelectedMessage);
           const mw = await bis(() => [...Services.wm.getEnumerator("mail:messageWindow")].find(x => x.document.readyState == "complete"), "Mailfenster offen", 8000);
+          const ow = mw.outerWidth, oh = mw.outerHeight;
           try {
             const md = await bis(() => { const x = mw.document.getElementById("messageBrowser")?.contentDocument; return x?.documentElement.hasAttribute("mc-standalone") && x; }, "Mail im Fenster", 8000);
             mw.resizeTo(1200, 760); mw.focus(); await until(() => Services.focus.activeWindow == mw, 3000); await ruhig(1200);
             await kfPruefen("Mailfenster", [...md.querySelectorAll("#header-view-toolbar > :is(toolbarbutton, button), #header-view-toolbar > toolbaritem toolbarbutton")]);
-          } finally { mw.close(); w.focus(); }
+          } finally {
+            // Größe wie vorgefunden: das nächste Nachrichtenfenster übernimmt die des zuletzt geschlossenen
+            try { await groesse(ow, oh, 300, { x: mw }); } finally { mw.close(); w.focus(); }
+          }
           await ruhig(300);
           return kfOut;""")
         res2 = m.js(COMPOSE_CHECK_JS + KAPSELFOKUS_JS + r"""
@@ -34386,7 +34401,8 @@ def run_checks(m, version, profile, results):
         # Hell/Dunkel/Auto gleich groß; kein Kasten um die Wahl, die gewählte zeigt einen Ring in der Systemfarbe mit
         # Abstand zum Bild, der Name steht darunter mittig in Textfarbe, gewählt halbfett. Themes unter Add-ons: Vorschau
         # als abgerundetes Bild mit feiner Kante in der Karte statt randlos mit Strich darunter. Mit HALO_SHOTS Bilder
-        res = m.js(SNAP_JS + r"""
+        with fenster_wie_vorher(m):
+            res = m.js(SNAP_JS + r"""
           w.resizeTo(1400, 1000);
           w.openPreferencesTab("paneAppearance");
           await bis(() => { const x = tm.currentTabInfo?.browser?.contentDocument, e = x?.getElementById("mcAppearance");
@@ -35318,11 +35334,12 @@ def run_checks(m, version, profile, results):
     def star_button():
         # Symbolleiste: Verschieben ohne Trennstrich; Markieren als geteilter Stern-Knopf – Stern
         # setzt/entfernt „Starred“ an der Testmail, der Pfeil öffnet das Menü, Hervorhebung je Hälfte
-        # Breite der Mailliste vom Anfang merken und am Ende wiederherstellen: die folgende Prüfung „Knöpfe: Kreis unter
+        # Fenstergröße wie vorgefunden wiederherstellen (auch nach einem Fehler): die folgende Prüfung „Knöpfe: Kreis unter
         # der Maus …“ fand sonst eine breitere Liste vor, und die Mindestbreite des Fensters ließ ihre alte Breite nicht zu
-        vorher = m.js("const p = tm.currentAbout3Pane?.document.getElementById('threadPane'); return { b: w.outerWidth, h: w.outerHeight, "
-                      "liste: p?.getBoundingClientRect().width || 0 };")
-        res = m.js(MESSAGE_JS + '''
+        liste = "tm.currentAbout3Pane?.document.getElementById('threadPane')?.getBoundingClientRect().width || 0"
+        with fenster_wie_vorher(m) as vorher:
+            listeVorher = m.js(f"return {liste};")
+            res = m.js(MESSAGE_JS + '''
           await groesse(1500, 900, 1000);
           const hdr = a3.gDBView.hdrForFirstSelectedMessage; if (hdr.isFlagged) { hdr.folder.markMessagesFlagged([hdr], false); await ruhig(300); }
           const li = d.querySelector('#unifiedToolbarContent > li[item-id="mark-as"]'); const btn = li.querySelector("button");
@@ -35366,11 +35383,7 @@ def run_checks(m, version, profile, results):
             hdr.folder.markMessagesFlagged([hdr], false); await ruhig(300);
           }
           return out;''')
-        res["liste"] = m.js(f"""const v = {json.dumps(vorher)}, p = tm.currentAbout3Pane?.document.getElementById("threadPane");
-          const breite = () => p?.getBoundingClientRect().width || 0, a = [w.outerWidth, breite()];
-          // (die Liste wächst und schrumpft mit dem Fenster: um den Unterschied verkleinern bzw. vergrößern)
-          if (v.liste && Math.abs(breite() - v.liste) >= 1) await groesse(Math.round(w.outerWidth - (breite() - v.liste)), w.outerHeight);
-          return {{ vorher: [v.b, v.liste], nachTest: a, jetzt: [w.outerWidth, breite()] }};""")
+        res["liste"] = {"vorher": [vorher[0], listeVorher], "jetzt": m.js(f"return [w.outerWidth, {liste}];")}
         tabs_ok = (res.get("tabOther", {}).get("starred") is False and res.get("tabBack", {}).get("starred") is True
                    and res.get("tabAgain", {}).get("starred") is False)
         ok = (tabs_ok and res["moveLine"] == "none" and res["markLine"] != "none" and not res["disabled"] and res["flagged"] and res["starred"]
@@ -36545,9 +36558,11 @@ def run_checks(m, version, profile, results):
     def wide_newsletter():
         # breiter Newsletter (feste 700 px) wird wie in Apple Mail auf die Lesebreite verkleinert statt rechts
         # abgeschnitten; eine schmale Mail bleibt in Originalgröße
-        res = m.js(r"""
+        with fenster_wie_vorher(m):
+            res = m.js(r"""
           const { MailServices } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
           const root = MailServices.accounts.localFoldersServer.rootFolder;
+          await groesse(1500, 900);  // eigene Breite: bei breiter Leseansicht passt die Tabelle ohne Verkleinern
           if (!root.containsChildNamed("Schrift")) { root.createSubfolder("Schrift", null); await bis(() => root.containsChildNamed("Schrift"), "Ordner Schrift angelegt", 4000); }
           const f = root.getChildNamed("Schrift"); const lf = f.QueryInterface(Ci.nsIMsgLocalMailFolder);
           const a3 = await toMail(); a3.displayFolder(f.URI); await bis(() => a3.gFolder?.URI == f.URI && (a3.gDBView?.rowCount > 0 || !f.getTotalMessages(false)), "Ordner Schrift angezeigt", 5000); await ruhig(800);
@@ -43718,7 +43733,8 @@ x
         # Themes als Kacheln (E39, Festlegungen des designers 23.12.2026): 118 × 76 mit Abstand 26 und Name darunter, genau
         # ein Ring am gewählten; Klick bzw. Eingabetaste schaltet das Theme ein, „…“ und rechte Maustaste öffnen das Menü,
         # ohne einzuschalten; ein Theme ohne Vorschaubild zeigt ein kleines Fenster in seinen Farben
-        res = m.js(r'''
+        with fenster_wie_vorher(m):
+            res = m.js(r'''
           const { AddonManager } = ChromeUtils.importESModule("resource://gre/modules/AddonManager.sys.mjs");
           const THEMES = { auto: "default-theme@mozilla.org", light: "thunderbird-compact-light@mozilla.org", dark: "thunderbird-compact-dark@mozilla.org" };
           const active = async () => (await AddonManager.getAddonsByTypes(["theme"])).find(a => a.isActive)?.id;
@@ -43820,7 +43836,8 @@ x
         # Eine Liste ohne „Enabled“/„Disabled“ (Maintainer 19.12.2026): zwei Test-Erweiterungen, die erste im Alphabet wird
         # über ihren Schalter aus- und wieder eingeschaltet. Ihre Karte bleibt an ihrer Stelle, ohne Abschnittsüberschrift,
         # ausgeschaltet nicht blasser
-        res = m.js(r'''
+        with fenster_wie_vorher(m):
+            res = m.js(r'''
           const { AddonManager } = ChromeUtils.importESModule("resource://gre/modules/AddonManager.sys.mjs");
           const added = [], out = { steps: [] };
           try {
@@ -50026,7 +50043,8 @@ x
     def settings_cards():
         # Einstellungen: Grundschrift 13 px, Seitenleiste bündig, Listen mit Haarlinie, sicheres DNS als Karte,
         # Export für Mobilgeräte ohne Marineblau, leere Abstandhalter weg, Unterdialoge (Offline, Bäume)
-        res = m.js(r'''
+        with fenster_wie_vorher(m):
+            res = m.js(r'''
           w.resizeTo(1500, 950); w.openPreferencesTab("paneGeneral"); await until(() => w.outerWidth == 1500 && w.outerHeight == 950, 2500); await bis(() => tm.currentTabInfo.browser?.contentDocument?.readyState == "complete" && tm.currentTabInfo.browser.contentDocument.querySelector("#categories > richlistitem") && tm.currentTabInfo.browser.contentDocument.getElementById("preferencesContainer"), "Einstellungen-Tab geladen", 8000); await ruhig(2500);
           const cw = tm.currentTabInfo.browser.contentWindow; const cd = cw.document;
           const cs = e => e.ownerDocument.defaultView.getComputedStyle(e);
@@ -54656,6 +54674,7 @@ x
           const out = { tbStar: tic ? w.getComputedStyle(tic).maskImage : null };
           MailUtils.openMessageInNewWindow(hdr);
           const mw = await until(() => [...Services.wm.getEnumerator("mail:messageWindow")].find(x => x.document.readyState == "complete"), 8000);
+          const ow = mw.outerWidth, oh = mw.outerHeight;
           try {
             await until(() => mw.document.title.includes("Treffen"), 6000);
             // feste Breite: das Fenster öffnet so groß wie das zuletzt geschlossene, schmal steht der Stern im Menü „»“
@@ -54723,7 +54742,10 @@ x
               hdr.folder.markMessagesFlagged([hdr], true); await bis(() => st.classList.contains("flagged"), "Stern markiert", 3000); await ruhig(300);
               out.starOn = await star();
             }
-          } finally { mw.close(); w.focus(); hdr.folder.markMessagesFlagged([hdr], flagged); }
+          } finally {
+            // Größe wie vorgefunden: das nächste Nachrichtenfenster übernimmt die des zuletzt geschlossenen
+            try { await groesse(ow, oh, 300, { x: mw }); } finally { mw.close(); w.focus(); hdr.folder.markMessagesFlagged([hdr], flagged); }
+          }
           await ruhig(300);
           return out;""")
         if res.get("mail") is False:

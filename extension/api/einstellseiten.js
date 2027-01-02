@@ -3,7 +3,7 @@
  * Lädt implementation.js an der alten Stelle (nach einstellungen.js: PREF_TOOLS braucht
  * beim Laden RULES_PANE) in dieselbe Umgebung (gemeinsamer
  * globaler Bereich der Experiment-API): eingebettete Seiten (embedPage,
- * loadOptionsPane), Unterpunkte (SUBNAV, attachSubnav), Reihenfolge der Konten (accountReorder)
+ * loadOptionsPane), Kontoseite (hookAccountPage), Unterpunkte (SUBNAV, attachSubnav), Reihenfolge der Konten (accountReorder)
  * und die Werkzeuge der Einstellungsseiten (PREF_TOOLS, addPrefTools)
  * stehen danach dort direkt zur Verfügung. Zur Ladezeit nur Namen nutzen, die
  * vorher schon da sind; Namen aus implementation.js (tr, log …) erst zur Laufzeit.
@@ -233,6 +233,180 @@ function watchAccountPage(browserEl, topWin, isShown) {
       topWin.MsgAccountManager = topWin.MsgAccountManager.__mcOrig;
     }
   };
+}
+
+// Zeile eines Kontos im Kontenbaum der Seite (key "smtp": Postausgang), mit page
+// die seiner Unterseite; gesucht über _account, kaputte Konten haben keine id
+function accountTreeRow(aw, key, page = null) {
+  const tree = aw?.document?.getElementById("accounttree");
+  const li = [...(tree?.children || [])].find(l => (l._account?.key || l.id) == key) || null;
+  return li && page
+    ? [...li.querySelectorAll(":scope > ul > li")].find(k => k.getAttribute("PageTag") == page) || null
+    : li;
+}
+// Seite eines Kontos öffnen, wie ein Klick im Kontenbaum: Thunderbird prüft und
+// speichert dabei die alte Seite (und bleibt bei ungültigen Angaben auf ihr)
+function openAccountPage(aw, key, page = null) {
+  const row = accountTreeRow(aw, key, page);
+  if (!row) {
+    return false;
+  }
+  const tree = aw.document.getElementById("accounttree");
+  const top = accountTreeRow(aw, key);
+  if (row != top && top.classList.contains("collapsed")) {
+    tree.expandRow(top); // zugeklappt stehen die Unterseiten nicht in rows
+  }
+  const i = tree.rows.indexOf(row);
+  if (i < 0) {
+    return false;
+  }
+  tree.selectedIndex = i;
+  return true;
+}
+
+// Kopf der Kontoseite: Art des Zeichens und zweite Zeile (Adresse, bei Konten ohne
+// Mail die Art des Kontos; „Lokale Ordner“ ohne zweite Zeile)
+function accountSummary({ type = "", email = "", user = "", protocol = "" } = {}) {
+  switch (type) {
+    case "none":
+      return { kind: "local", line: "" };
+    case "rss":
+      return { kind: "feed", line: tr("Feeds") };
+    case "nntp":
+      return { kind: "news", line: tr("Newsgroups") };
+    case "im":
+      return { kind: "chat", line: protocol || tr("Chat") };
+  }
+  return { kind: "mail", line: email || user };
+}
+
+// Hauptseiten eines Kontos in den Einstellungen (eingebettet, siehe embedPage): Kopf mit
+// Zeichen, Name und Adresse statt „Account Settings - …“, der Kontoname als erste
+// Zeile der Karte „Default Identity“, die Unterseiten als Zeilen mit „›“, unten rechts
+// „Set as Default“ und „Remove Account…“. Thunderbirds Felder und Knöpfe werden
+// verschoben, nicht nachgebaut: Es findet, sperrt und speichert sie über ihre id.
+// In Thunderbirds eigenem Tab (mit Kontenliste daneben) bleibt die Seite, wie sie ist
+const ACCOUNT_MAIN_PAGE = /\/am-(main|serverwithnoidentities|newsblog|im)\.xhtml$/;
+function hookAccountPage(win) {
+  const doc = win.document;
+  const aw = win.parent;
+  const box = doc.getElementById("containerBox");
+  const tree = aw?.document?.getElementById("accounttree");
+  if (win.frameElement?.id != "contentFrame" || !aw.document.documentElement.hasAttribute("mc-embedded") ||
+      !box || !tree || doc.getElementById("mcAccountHead")) {
+    return;
+  }
+  const el = (name, className, ...kids) => {
+    const e = doc.createElementNS("http://www.w3.org/1999/xhtml", name);
+    e.className = className;
+    e.append(...kids);
+    return e;
+  };
+  const mark = el("span", "mc-account-mark");
+  const title = el("div", "mc-account-title");
+  title.setAttribute("role", "heading");
+  title.setAttribute("aria-level", "1");
+  const line = el("div", "mc-account-line");
+  const head = el("div", "mc-account-head", mark, el("div", "mc-account-names", title, line));
+  head.id = "mcAccountHead";
+  box.prepend(head);
+
+  // Kontoname samt Farbe als erste Zeile der Karte „Default Identity“
+  const firstRow = doc.querySelector(".identity-table tr");
+  const nameBox = doc.getElementById("server.prettyName")?.closest(".input-container");
+  const nameLabel = doc.getElementById("server.prettyName.label");
+  if (firstRow && nameBox && nameLabel) {
+    nameBox.classList.add("mc-account-field");
+    firstRow.before(el("tr", "", el("th", "", nameLabel), el("td", "", nameBox)));
+  }
+
+  const pages = el("div", "mc-account-pages");
+  pages.id = "mcAccountPages";
+  box.append(pages);
+  const buttons = ["defaultAccount", "deleteAccount"].map(id => doc.getElementById(id)).filter(Boolean);
+  if (buttons.length) {
+    const foot = el("div", "mc-account-foot", ...buttons);
+    foot.id = "mcAccountFoot";
+    box.append(foot);
+  }
+  const remove = doc.getElementById("deleteAccount");
+  if (remove) {
+    const text = () => remove.setAttribute("label", tr("Remove Account…"));
+    remove.removeAttribute("data-l10n-id");
+    text();
+    // (eine schon begonnene Übersetzung der Seite schriebe „Delete“ noch darüber)
+    doc.l10n?.ready?.then(text, () => {});
+  }
+  doc.documentElement.setAttribute("mc-account-page", "");
+
+  let shown = "";
+  const render = () => {
+    const account = aw.pendingAccount || aw.currentAccount;
+    const server = account?.incomingServer;
+    if (!server) {
+      return;
+    }
+    const info = accountSummary({
+      type: server.type, email: account.defaultIdentity?.email, user: server.username,
+      protocol: server.type == "im" ? server.wrappedJSObject?.imAccount?.protocol?.name : "",
+    });
+    mark.dataset.kind = info.kind;
+    title.textContent = title.title = server.prettyName;
+    line.textContent = line.title = info.line;
+    line.hidden = !info.line;
+    // nur, was Thunderbird für dieses Konto anbietet; Unverändertes bleibt stehen (Fokus)
+    const kids = [...(accountTreeRow(aw, account.key)?.querySelectorAll(":scope > ul > li") || [])]
+      .map(k => [k.getAttribute("PageTag"), k.querySelector(".name")?.textContent.trim() || k.title]);
+    const now = JSON.stringify([account.key, kids]);
+    if (now == shown) {
+      return;
+    }
+    shown = now;
+    pages.hidden = !kids.length;
+    pages.replaceChildren(...kids.map(([page, label]) => {
+      const row = el("div", "mc-account-row", el("span", "mc-account-row-name", label));
+      row.dataset.page = page;
+      row.setAttribute("role", "button");
+      row.tabIndex = 0;
+      const go = () => openAccountPage(aw, account.key, page);
+      row.addEventListener("click", go);
+      row.addEventListener("keydown", ev => {
+        if (keyActivates(ev)) {
+          ev.preventDefault();
+          go();
+        }
+      });
+      return row;
+    }));
+  };
+  const update = () => {
+    // (lädt gerade eine andere Seite, gehört das neue Konto nicht mehr in diese)
+    if (aw.pendingPageId) {
+      return;
+    }
+    try {
+      render();
+    } catch (e) {
+      log("account page error", e);
+    }
+  };
+  try {
+    render();
+  } catch (e) {
+    log("account page error", e);
+  }
+  // Von Konto zu Konto lädt Thunderbird dieselbe Seite nicht neu, es füllt nur die
+  // Felder; Namen und Unterseiten ändern sich auch beim Umbenennen und Neuaufbau des Baums
+  win.addEventListener("load", update, { once: true });
+  tree.addEventListener("select", update);
+  const mo = new win.MutationObserver(update);
+  mo.observe(tree, { subtree: true, childList: true });
+  // geänderte Adresse (Thunderbird speichert vorher, am Feld selbst)
+  doc.addEventListener("change", update);
+  win.addEventListener("unload", () => {
+    tree.removeEventListener("select", update);
+    mo.disconnect();
+  }, { once: true });
 }
 
 // Unterpunkte der eingebetteten Seite (Konten mit ihren Seiten bzw.

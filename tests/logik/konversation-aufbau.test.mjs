@@ -128,6 +128,49 @@ test("Konversation: Karte ohne Höhe (noch nicht vermessen) nie gesehen, niedrig
   assert.equal(cardSeen(60, 1000, 0, 100), false);
 });
 
+test("Konversation: unter einer noch ladenden Karte im Bild gilt keine als gesehen, nach dem Vermessen oder 5 s wieder", () => {
+  const { ConversationCards } = lade();
+  const karte = (top, bottom, mehr) => ({ getBoundingClientRect: () => ({ top, bottom }), __mcShown: true, __mcFitted: true, ...mehr });
+  const gelesen = (...cards) => {
+    const out = [];
+    const box = { isConnected: true, classList: { contains: () => false }, querySelectorAll: () => cards,
+      getBoundingClientRect: () => ({ top: 0, bottom: 800 }) };
+    ConversationCards.prototype.markSeen.call({ box, windowActive: () => true, markCardRead: c => out.push(cards.indexOf(c)) });
+    return out;
+  };
+  const jetzt = Date.now();
+  // die neueste lädt noch (niedriger Rahmen), die nächste ist schon fertig und steht kurz im Bild
+  assert.deepEqual(gelesen(karte(0, 100, { __mcShown: false, __mcFitted: false, __mcLoadStart: jetzt }), karte(110, 300)), []);
+  // wartet noch auf einen freien Platz
+  assert.deepEqual(gelesen(karte(0, 100, { __mcShown: false, __mcFitted: false }), karte(110, 300)), []);
+  // vermessen: lang schiebt sie die nächste aus dem Bild, kurz bleiben beide darin
+  assert.deepEqual(gelesen(karte(0, 1600), karte(1610, 1800)), [0]);
+  assert.deepEqual(gelesen(karte(0, 100), karte(110, 300)), [0, 1]);
+  // lädt sie gar nicht, zählen die Karten darunter nach 5 s doch
+  assert.deepEqual(gelesen(karte(0, 100, { __mcShown: false, __mcFitted: false, __mcLoadStart: jetzt - 6000 }), karte(110, 300)), [1]);
+  // ladende Karte über oder unter dem Bild hält nichts auf
+  assert.deepEqual(gelesen(karte(-200, -10, { __mcShown: false, __mcFitted: false, __mcLoadStart: jetzt }), karte(0, 300)), [1]);
+  assert.deepEqual(gelesen(karte(0, 790), karte(900, 1000, { __mcShown: false, __mcFitted: false, __mcLoadStart: jetzt })), [0]);
+});
+
+test("Konversation: jede ladende Karte merkt ihren Beginn, und nach Ablauf der 5 s wird erneut geprüft, was gesehen ist", () => {
+  const { ConversationCards } = lade();
+  const karte = { getBoundingClientRect: () => ({ top: 0, bottom: 100 }) };
+  const box = { isConnected: true, classList: { contains: () => false }, querySelectorAll: () => [karte],
+    getBoundingClientRect: () => ({ top: 0, bottom: 800 }) };
+  const wecker = [];
+  let geladen = 0, geprueft = 0;
+  const davor = Date.now();
+  ConversationCards.prototype.loadNext.call({ box, wanted: new Set([karte]), win: { setTimeout: (fn, ms) => wecker.push({ fn, ms }) },
+    loaded() {}, loadCard: () => { geladen++; }, scheduleSeen: () => { geprueft++; } });
+  assert.equal(geladen, 1);
+  assert.ok(karte.__mcLoadStart >= davor && karte.__mcLoadStart <= Date.now());
+  // ohne diesen Wecker blieben die Karten unter einer Mail, die nie lädt, bis zum nächsten Scrollen ungelesen
+  assert.equal(geprueft, 0);
+  wecker.filter(w => w.ms > 5000).forEach(w => w.fn());
+  assert.equal(geprueft, 1);
+});
+
 test("Konversation: die in der Liste gewählte Mail wird auch als anderes Objekt erkannt (Ordner und Schlüssel)", () => {
   const { ConversationCards } = lade();
   const kopf = (uri, messageKey) => ({ folder: { URI: uri }, messageKey });

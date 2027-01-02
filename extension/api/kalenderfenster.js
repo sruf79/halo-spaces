@@ -3449,6 +3449,13 @@ class EnhancerKalender {
       if (doc?.body && !doc.__mcDescSheet) {
         cw.windowUtils.loadSheetUsingURIString(`resource://mailcards/event-description.css?v=${extensionVersion}`, cw.windowUtils.USER_SHEET);
         doc.__mcDescSheet = true;
+        // Windows, Linux: Inter für Platzhalter und Notiz, als erste Schrift der Liste – unter Linux ersetzt das
+        // System schon „-apple-system“ durch DejaVu Sans, ein Name dahinter käme nie dran
+        if (Services.appinfo.OS != "Darwin") {
+          cw.windowUtils.loadSheetUsingURIString(`data:text/css,${encodeURIComponent('body { font-family: "Inter", system-ui, sans-serif; }')}`,
+            cw.windowUtils.USER_SHEET);
+        }
+        addDocumentFont(iw, cw); // die Schrift selbst: das Dokument darf sie nicht laden
       }
       if (tries < 20) {
         iw.setTimeout(() => this.styleItemDescription(iw, tries + 1, selector), 250);

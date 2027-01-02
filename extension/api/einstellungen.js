@@ -1498,3 +1498,195 @@ function restoreAddonMenuOrder() {
   }
   addonMenuDocs.clear();
 }
+
+// Add-ons-Verwaltung: für jede Art eine Liste ohne „Enabled“/„Disabled“ (Maintainer 19.12.2026: „wozu haben wir die
+// addons noch in die kategorien enabled/disabled unterteilt wenn man das sowieso am schiebeschalter sieht?“). Aus
+// Thunderbirds zwei Abschnitten wird einer mit beiden Filtern: alphabetisch, ohne Überschrift, und eine Karte bleibt
+// beim Aus- und Einschalten an ihrer Stelle (reines CSS könnte nur optisch umsortieren). Baut Thunderbird die Seite
+// anders auf (keine zwei Abschnitte), bleibt sie wie sie ist
+const addonListDocs = new Set();
+// Themes als Kacheln (Designvorgaben E39, Festlegungen des designers 23.12.2026): ein Klick auf die Kachel (oder
+// Eingabe- bzw. Leertaste) schaltet das Theme ein, Details und Entfernen liegen unter „…“ und auf der rechten Maustaste
+function themeTile(card) {
+  const addon = card.addon;
+  if (addon?.type != "theme") {
+    return;
+  }
+  let preview = card.card?.querySelector("theme-preview");
+  // ESR 153 hat noch keinen Baustein theme-preview, nur das img in der Karte: denselben Rahmen darum legen
+  const image = !preview && card.card?.querySelector(":scope > .card-heading-image");
+  if (image) {
+    preview = image.ownerDocument.createElement("theme-preview");
+    preview.setAttribute("mc-own", "");
+    image.before(preview);
+    preview.append(image);
+  }
+  if (!preview) {
+    return;
+  }
+  preview.setAttribute("role", "button");
+  preview.setAttribute("tabindex", "0");
+  preview.setAttribute("aria-label", addon.name);
+  preview.setAttribute("aria-pressed", String(!!addon.isActive));
+  // ein Tab-Halt je Kachel: der Name ist kein eigener mehr
+  card.card.querySelector(".addon-name-link")?.setAttribute("tabindex", "-1");
+  // Theme ohne Vorschaubild: kleines neutrales Fenster in seinen Farben (das CSS blendet es neben einem Bild aus)
+  if (!preview.querySelector(".mc-theme-blank")) {
+    const blank = preview.ownerDocument.createElement("span");
+    blank.className = "mc-theme-blank";
+    preview.prepend(blank);
+    try {
+      themeColors(preview.ownerDocument.defaultView, addon, blank);
+    } catch (e) {
+      log("theme colors error", String(e).slice(0, 120));
+    }
+  }
+}
+function themeColors(win, addon, blank) {
+  // eigener Kanal: die Richtlinie von about:addons sperrt der Seite das Laden aus resource: und file:
+  const channel = NetUtil.newChannel({ uri: addon.getResourceURI("manifest.json"), loadUsingSystemPrincipal: true });
+  const stream = channel.open();
+  const manifest = JSON.parse(NetUtil.readInputStreamToString(stream, stream.available(), { charset: "UTF-8" }));
+  stream.close();
+  const dark = win.matchMedia("(prefers-color-scheme: dark)").matches;
+  const colors = (dark && manifest.dark_theme?.colors) || manifest.theme?.colors || {};
+  for (const [name, value] of [["--mc-frame", colors.frame], ["--mc-toolbar", colors.toolbar]]) {
+    const color = Array.isArray(value) ? `rgb(${value.slice(0, 3).join(",")})` : value;
+    // nur echte Farben: der Wert stammt aus dem fremden Theme
+    if (typeof color == "string" && win.CSS.supports("color", color)) {
+      blank.style.setProperty(name, color);
+    }
+  }
+}
+function themeTileCard(event) {
+  return event.target.closest?.("addon-list[mc-tiles] addon-card");
+}
+function enableThemeTile(card) {
+  // über Thunderbirds (ausgeblendeten) Knopf „Enable“; auf dem gewählten hieße er „Disable“
+  if (!card.addon.isActive) {
+    card.card.querySelector(".theme-enable-button:not([hidden])")?.click();
+  }
+}
+const THEME_TILE_EVENTS = {
+  click(event) {
+    const card = themeTileCard(event);
+    if (!card || event.target.closest(".more-options-button, .theme-enable-button, addon-options, moz-message-bar")) {
+      return;
+    }
+    // sonst öffnete der Klick die Detailseite
+    event.preventDefault();
+    event.stopPropagation();
+    enableThemeTile(card);
+  },
+  keydown(event) {
+    const card = themeTileCard(event);
+    if (card && event.target.localName == "theme-preview" && (event.key == "Enter" || event.key == " ")) {
+      event.preventDefault();
+      enableThemeTile(card);
+    }
+  },
+  contextmenu(event) {
+    const card = themeTileCard(event);
+    const button = card?.card.querySelector(".more-options-button:not([hidden])");
+    if (button) {
+      event.preventDefault();
+      card.panel.toggle(event, button);
+    }
+  },
+  // (Thunderbird meldet so jede neu gezeichnete Karte, z. B. nach dem Ein- und Ausschalten)
+  update(event) {
+    if (event.target.matches?.("addon-list[mc-tiles] addon-card")) {
+      themeTile(event.target);
+    }
+  },
+};
+function hookAddonList(win) {
+  win.customElements?.whenDefined("addon-list").then(() => {
+    const List = win.customElements.get("addon-list"), Card = win.customElements.get("addon-card");
+    const P = List?.prototype, C = Card?.prototype;
+    if (!P || !C || P.__mcOne || win.closed || typeof P.setSections != "function" || typeof C.updateMessage != "function") {
+      return;
+    }
+    const orig = { setSections: P.setSections, createSectionHeading: P.createSectionHeading, renderSection: P.renderSection,
+      insertCardInto: P.insertCardInto, updateMessage: C.updateMessage };
+    P.__mcOne = orig;
+    P.setSections = function (sections) {
+      const [on, off] = sections;
+      const one = sections.length == 2 && on.sectionClass == `${this.type}-enabled-section` &&
+        off.sectionClass == `${this.type}-disabled-section`;
+      this.toggleAttribute("mc-one", one);
+      this.toggleAttribute("mc-tiles", one && this.type == "theme");
+      this.toggleAttribute("mc-touch", Services.prefs.getIntPref("mail.uidensity", 1) == 2);
+      return orig.setSections.call(this, one
+        ? [{ ...on, sectionClass: undefined, filterFn: a => on.filterFn(a) || off.filterFn(a) }]
+        : sections);
+    };
+    P.createSectionHeading = function (index) {
+      return this.hasAttribute("mc-one") ? this.ownerDocument.createDocumentFragment() : orig.createSectionHeading.call(this, index);
+    };
+    // Themes: statt Thunderbirds Karte um die Karten (mit Überschrift, aufklappbar) ein schlichter Abschnitt fürs Raster
+    P.renderSection = function (addons, index) {
+      const node = orig.renderSection.call(this, addons, index);
+      if (!this.hasAttribute("mc-tiles")) {
+        return node;
+      }
+      const section = this.ownerDocument.createElement("section");
+      section.setAttribute("section", index);
+      const cards = [...node.querySelectorAll(":scope > addon-card")];
+      section.append(...cards);
+      cards.forEach(themeTile);
+      return section;
+    };
+    P.insertCardInto = function (card, index) {
+      orig.insertCardInto.call(this, card, index);
+      if (this.hasAttribute("mc-tiles")) {
+        themeTile(card);
+      }
+    };
+    for (const [type, listener] of Object.entries(THEME_TILE_EVENTS)) {
+      win.document.addEventListener(type, listener, true);
+    }
+    // Thunderbird liest am Abschnitt ab, ob die Karte ausgeschaltet ist (Hinweis bei eingeschränkt gesperrten
+    // Add-ons) – für diese Abfrage trägt der eine Abschnitt kurz dessen Klasse
+    C.updateMessage = function () {
+      const section = !this.expanded && !this.addon.isActive && this.closest("addon-list[mc-one] [section]");
+      const cls = section && `${this.addon.type}-disabled-section`;
+      if (cls) {
+        section.classList.add(cls);
+      }
+      try {
+        return orig.updateMessage.call(this);
+      } finally {
+        if (cls) {
+          section.classList.remove(cls);
+        }
+      }
+    };
+    addonListDocs.add(Cu.getWeakReference(win));
+    // schon gebaute Liste neu aufbauen
+    for (const list of win.document.querySelectorAll("addon-list")) {
+      if (list.sections?.length == 2) {
+        list.setSections(list.sections);
+        list.render();
+      }
+    }
+  }).catch(e => log("addon list error", String(e).slice(0, 120)));
+}
+function restoreAddonList() {
+  for (const ref of addonListDocs) {
+    try {
+      const win = ref.get();
+      const P = win?.customElements?.get("addon-list")?.prototype;
+      if (P?.__mcOne) {
+        const { setSections, createSectionHeading, renderSection, insertCardInto, updateMessage } = P.__mcOne;
+        Object.assign(P, { setSections, createSectionHeading, renderSection, insertCardInto });
+        for (const [type, listener] of Object.entries(THEME_TILE_EVENTS)) {
+          win.document.removeEventListener(type, listener, true);
+        }
+        win.customElements.get("addon-card").prototype.updateMessage = updateMessage;
+        delete P.__mcOne;
+      }
+    } catch {} // gewollt: Fenster schon zu
+  }
+  addonListDocs.clear();
+}

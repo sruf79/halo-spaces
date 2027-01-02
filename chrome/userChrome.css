@@ -4542,6 +4542,12 @@ findbar .findbar-closebutton[data-mc-label] > .toolbarbutton-icon {
 :root[windowtype="mail:messageWindow"] #statusbar-display > .statuspanel-label {
   min-width: 0 !important;
   margin: 0 !important;
+  padding: 0 !important;
+  /* Thunderbirds Feld bringt eigene Fläche und Rand mit: nur der Kasten außen (dunkel sonst unlesbar) */
+  background: none !important;
+  border: none !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
   color: inherit !important;
 }
 

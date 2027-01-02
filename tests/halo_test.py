@@ -4309,10 +4309,14 @@ def loeschen_checks(m, results):
         # gewählt sind C und Z (markiert), nicht wieder K. „erste“: flach nur B gewählt, Wechsel zu Unterhaltungen: Befehle
         # treffen nur B, nicht N. „antwort“: flach N und Z gewählt, Wechsel zu Unterhaltungen und zurück. „zugeklappt“: die
         # zugeklappte Unterhaltung B mit N und dazu Z gewählt, umsortiert: weiter zugeklappt und gewählt, Befehle treffen alle
-        # drei. Danach jeweils Entf
+        # drei. Danach jeweils Entf. Nur bei „zugeklappt“ fragt Thunderbird vorher einmal nach. Eine Rückfrage beendet einen
+        # wartenden Aufruf von Marionette ohne Wert, deshalb läuft der Ablauf für sich und wird in kurzen Aufrufen gelesen;
+        # vor dieser Entf-Taste hält er an („bereit“, „los“), damit keine Lesung auf die offene Rückfrage trifft (Marionette schlösse sie)
         m.cmd("WebDriver:SetTimeouts", {"script": 150000})
         try:
-            res = m.js(nummern_js + r"""
+            m.js(nummern_js + r"""
+          const lauf = w.__haloAnsicht = { out, bereit: false, los: false, fertig: false, fehler: null };
+          (async () => {
           const mitAntwort = async art => { const L = await lageNr("LoW", art);
             L.f1.QueryInterface(Ci.nsIMsgLocalMailFolder).addMessage(raw(L.brief("n", 15, "b")));
             await bis(() => L.zeile("n") >= 0 || V().getFlagsAt(L.zeile("b")) & 0x40000000, "Antwort da " + L.T, 6000); await ruhig(800);
@@ -4332,8 +4336,24 @@ def loeschen_checks(m, results):
             if (V().isContainerOpen(L.zeile("b"))) { V().toggleOpenState(L.zeile("b")); await ruhig(500); }
             await klickAuf(L.zeile("z")); await klickAuf(L.zeile("b"), { shiftKey: true }); await ruhig(500); r.davor = L.trifft();
             a3.threadPane.onSortChanged({ column: "dateCol" }); await ruhig(1000);
-            r.zu = !V().isContainerOpen(L.zeile("b")); r.trifft = L.trifft(); await L.entf(r); }
-          return out;""")
+            r.zu = !V().isContainerOpen(L.zeile("b")); r.trifft = L.trifft();
+            lauf.bereit = true; await bis(() => lauf.los, "Freigabe für Entf", 20000); await ruhig(300); await L.entf(r); }
+          })().catch(e => { lauf.fehler = `${e} ${e?.stack || ""}`.slice(0, 400); }).finally(() => { lauf.fertig = true; });
+          return true;""")
+            lauf, ende, los = None, time.time() + 150, False
+            while time.time() < ende:
+                time.sleep(1)  # feste Pause mit Grund: Takt der Lesungen
+                try:
+                    lauf = m.js("const l = w.__haloAnsicht; return l && { out: l.out, bereit: l.bereit, fertig: l.fertig, fehler: l.fehler };") or lauf
+                    if lauf and lauf["bereit"] and not los:
+                        los = True
+                        m.js("w.__haloAnsicht.los = true; return true;")
+                        time.sleep(6)  # feste Pause mit Grund: solange die Rückfrage offen sein kann, kein Aufruf
+                except RuntimeError as e:  # unerwartete Rückfrage: Marionette schließt sie, das Ergebnis wird dann rot
+                    print(f"Hinweis: Ansichtswechsel, Lesung gestört – {e}", flush=True)
+                if lauf and lauf["fertig"]:
+                    break
+            m.js("delete w.__haloAnsicht; return true;")
         finally:
             m.cmd("WebDriver:SetTimeouts", {"script": 30000})
         B, C, N, K, Z = "b:eins#2", "c:eins#3", "n:eins#4", "k:zwei#1", "z:zwei#2"
@@ -4341,15 +4361,20 @@ def loeschen_checks(m, results):
                 "erste": ([B], [B], {"eins": ["a", "c", "n"], "zwei": ["k", "z"], "papierkorb": ["b"]}),
                 "antwort": ([N, Z], [N, Z], {"eins": ["a", "b", "c"], "zwei": ["k"], "papierkorb": ["n", "z"]}),
                 "zugeklappt": ([B, N, Z], [B, N, Z], {"eins": ["a", "c"], "zwei": ["k"], "papierkorb": ["b", "n", "z"]})}
+        res = (lauf or {}).get("out") or {}
         bad = []
+        if not lauf or not lauf["fertig"] or lauf["fehler"]:
+            bad.append(f"Ablauf: {lauf and lauf['fehler'] or 'nicht fertig'}")
         for name, (davor, trifft, stand) in soll.items():
             r = res.get(name) or {}
             if r.get("davor") != davor:
                 bad.append(f"{name}: Aufbau")
             if r.get("trifft") != trifft:
                 bad.append(f"{name}: Befehle treffen {r.get('trifft')} statt {trifft}")
-            if r.get("stand") != stand:
+            if not r.get("entf") or r.get("stand") != stand:
                 bad.append(f"{name}: nach Entf {r.get('stand')}")
+            if len(r.get("fragen") or []) != (1 if name == "zugeklappt" else 0):
+                bad.append(f"{name}: Rückfragen {r.get('fragen')}")
         if (res.get("antwort") or {}).get("faeden") != [N, Z] or not (res.get("zugeklappt") or {}).get("zu"):
             bad.append("Unterhaltungen: Zwischenstand")
         return not bad, f"{bad} {res}"

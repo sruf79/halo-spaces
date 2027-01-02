@@ -143,7 +143,8 @@ function sortAuswahl(win, { sichtbar, still }) {
     let rows = suchen();
     if (aufklappen && !win.gViewWrapper.showUnthreaded) {
       // die Unterhaltung einer gewählten Antwort öffnen (höchstens 200, sonst bleibt sie abgewählt), ebenso jede, von der
-      // nur die erste Mail gewählt war (Unterhaltung offen oder flache Liste), sonst gälte ein Befehl der ganzen
+      // nur die erste Mail gewählt war (Unterhaltung offen oder flache Liste), sonst gälte ein Befehl der
+      // ganzen Unterhaltung
       let opened = 0;
       alt.mails.forEach((m, n) => {
         if (rows[n] < 0 && opened < 200) {

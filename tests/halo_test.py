@@ -6825,6 +6825,8 @@ def reading_checks(m, results):
             const cc = a3.commandController;
             // ohne Rahmen: Antworten und Weiterleiten auf die empfangene Mail, nicht auf den neueren Entwurf
             a3.commandController.doCommand("cmd_reply"); a3.commandController.doCommand("cmd_forward");
+            // Antworten aus einer Karte fragt erst den markierten Text ab, ComposeMessage kommt später; die feste Pause fängt Doppeltes
+            await until(() => sent.length >= 2, 5000); await wait(300);
             out.ohne = sent.splice(0).map(x => x == String(hdr(eingang, "halo-ew-1").messageKey) ? "empfangen" : "entwurf");
             // Entwurf gewählt: gesperrt, auch mit dem Fokus in seiner Karte
             d.dispatchEvent(new a3.MouseEvent("click", { bubbles: true })); await ruhig(300);
@@ -6832,10 +6834,11 @@ def reading_checks(m, results):
             const kc = d.querySelector(".mc-conv-browser").contentWindow.commandController;
             out.karteGesperrt = !kc.isCommandEnabled("cmd_reply");
             cc.doCommand("cmd_reply"); cc.doCommand("cmd_forward"); kc.doCommand("cmd_reply");
+            await wait(500);   // feste Pause: ein verspäteter Aufruf trotz Sperre muss hier mitzählen
             out.nichts = sent.splice(0).length;
             // Gegenprobe: empfangene Karte gewählt
             karte(a3, "halo-ew-1").dispatchEvent(new a3.MouseEvent("click", { bubbles: true })); await ruhig(300);
-            cc.doCommand("cmd_reply"); out.gegenprobe = sent.splice(0).length;
+            cc.doCommand("cmd_reply"); await until(() => sent.length >= 1, 5000); await wait(300); out.gegenprobe = sent.splice(0).length;
             // neu gespeichert: neue Fassung dazu, alte gelöscht – eine Karte, weiter Entwurf
             const alt = hdr(entwuerfe, "halo-ew-2");
             add(entwuerfe, ich, anna, "Re: Halo Entwurf", "halo-ew-2", "halo-ew-1", 5);
@@ -58253,10 +58256,12 @@ x
         # (mit Trefferzahl) zählt nicht als Inhalt, ein Ordner mit Mails schon
         res = m.js(ENH_JS + '''
           const sf = enh.searchFolder(true);
-          const empty = { hasSubFolders: false, getTotalMessages: () => 0 };
-          const full = { hasSubFolders: false, getTotalMessages: () => 3 };
+          const empty = { hasSubFolders: false, getTotalMessages: () => 0, flags: Ci.nsMsgFolderFlags.Inbox };
+          // eigener Ordner (ohne Standard-Ordnertyp): zählt auch leer
+          const custom = { hasSubFolders: false, getTotalMessages: () => 0, flags: 0 };
+          const full = { hasSubFolders: false, getTotalMessages: () => 3, flags: Ci.nsMsgFolderFlags.Inbox };
           // gleicher Name, aber kein eigener Suchordner: zählt mit Trefferzahl
-          const foreign = { name: sf?.name, hasSubFolders: false, getTotalMessages: () => 3, getFlag: () => true, parent: sf?.parent, server: null };
+          const foreign = { name: sf?.name, hasSubFolders: false, getTotalMessages: () => 3, getFlag: () => true, parent: sf?.parent, server: null, flags: Ci.nsMsgFolderFlags.Inbox };
           const root = subFolders => ({ subFolders });
           // Suchordner mit Treffern (wie nach einer Suche): als eigener Suchordner erkannt
           const hits = { hasSubFolders: false, getTotalMessages: () => 5 };
@@ -58264,11 +58269,12 @@ x
           enh.isSearchFolder = f => f === hits || own.call(enh, f);
           try {
             return { search: own.call(enh, sf), onlySearch: enh.localIsEmpty(root([sf, empty])), withHits: enh.localIsEmpty(root([hits, empty])),
-                     withMail: enh.localIsEmpty(root([sf, hits, empty, full])), foreign: enh.localIsEmpty(root([foreign, empty])) };
+                     withMail: enh.localIsEmpty(root([sf, hits, empty, full])), foreign: enh.localIsEmpty(root([foreign, empty])),
+                     custom: enh.localIsEmpty(root([sf, custom, empty])) };
           } finally {
             delete enh.isSearchFolder;
           }''')
-        ok = res["search"] and res["onlySearch"] is True and res["withHits"] is True and res["withMail"] is False and res["foreign"] is False
+        ok = res["search"] and res["onlySearch"] is True and res["withHits"] is True and res["withMail"] is False and res["foreign"] is False and res["custom"] is False
         return ok, f"{res}"
     check("Ordnerliste: „Auf meinem Mac“ klappt trotz Suchordner mit Treffern zu, mit eigenen Mails nicht", local_collapse, results)
 

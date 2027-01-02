@@ -81,9 +81,9 @@ wächter möchte ich vermeiden“; zum Vorschlag unten: „Ja“. Kein eigener L
 Je Zeile Datum, Beleg, Lehre; höchstens 60 Zeilen; älter als 8 Wochen fällt heraus, außer „bleibt“. Am Ende jedes
 Auftrags prüfen, ob etwas dazugekommen ist, und hier eintragen (eigener Commit, nur `.md`, braucht keine CI).
 
-- 19.11.2026, `ENTSCHEIDUNGEN.md` „Dashboard: Cloud-Sitzung darf es immer ohne Rückfrage bearbeiten“: Erlaubnisse des
+- 19.11.2026, `docs/entscheidungen/2026-11.md` „Dashboard: Cloud-Sitzung darf es immer ohne Rückfrage bearbeiten“: Erlaubnisse des
   Maintainers sofort mit Wortlaut eintragen, sonst sind sie nach `/clear` weg. bleibt
-- 20.11.2026, `ENTSCHEIDUNGEN.md` „Kontingent-Drossel nach der Kalenderwoche“: Die Woche läuft immer Dienstag 01:00
+- 20.11.2026, `docs/entscheidungen/2026-11.md` „Kontingent-Drossel nach der Kalenderwoche“: Die Woche läuft immer Dienstag 01:00
   bis Dienstag 01:00; Soll ist die vergangene Wochenzeit, die Ampel vergleicht Verbrauch mit ihr. bleibt
 - 19.11.2026, `docs/testrechner.md` „Titel“: Texte nicht abkürzen, lieber weniger Abstand (M: „wenn weniger abstand
   wäre müsste man den text nicht abkürzen“). bleibt

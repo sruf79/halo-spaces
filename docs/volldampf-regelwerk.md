@@ -3,7 +3,7 @@
 Volldampf ist ein Schalter über dem Alltagsmodus (`docs/alltagsmodus.md`); Überblick über Zustände, Bremsen und Aufgabenzuteilung: `docs/regelwerk-kontingent.md`. Maintainer 17.11.2026: „volldampf
 bedeutet maximale produktivität. … das betrifft die anzahl der gleichzeitigen agents, die anzahl der releases,
 einfach alles.“ und „wir wollen keine defekten releases veröffentlichen … von daher sollten die tests weiterhin
-laufen wie bisher.“ (ENTSCHEIDUNGEN.md ab :743). Einzelheiten und Verlauf: `docs/testrechner.md` „Volldampf“.
+laufen wie bisher.“ (docs/entscheidungen/2026-11.md ab :738). Einzelheiten und Verlauf: `docs/testrechner.md` „Volldampf“.
 
 ## Ein- und Ausschalten (nur auf neon, nur auf Zuruf des Maintainers)
 

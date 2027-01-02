@@ -436,7 +436,7 @@ Nachtrag 26.12.2026 (Fassung 48, Wechsel ohne Linie; Punkte 4, 5, 6, 7 und 10): 
 |---|---|---|
 | Strichstärke | 1.7 bei 16 px; gestaffelt nach Eigengröße `{8: 2.8, 12: 2.1, 16: 1.7, 20: 1.6, 24: 1.5}` (viewBox 24), Enden rund | `STROKE` in `icons/make_icons.py`, `WIDTHS` in `icons/make_iconvars.py`; Befund B `…GYrXA` (8.11.2026): Staffelung gewollt; siehe F5 |
 | Gefüllte Symbole | „müssen fein gezeichnet werden (ausdrücklich verlangt)“ | M `spaces-leiste-aktiv` (2.11.2026) |
-| Eigene Symbole | „Its own icons throughout: toolbar, folders, menus“ | README.md Z. 68 |
+| Eigene Symbole | „Its own icons throughout: toolbar, folders, menus“ | README.md Z. 72 |
 | Form und Farbe | Apples Bildidee und Ruhe in eigener halo-Geometrie (keine Nachzeichnung), Farbe nach Ort (Leiste Textfarbe, Seitenleiste Akzent, Zeilen grau, Zustände farbig) | Eichfall E27 (Maintainer 16.11.2026) |
 
 ### Pixelgenau verlangt
